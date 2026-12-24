@@ -86,7 +86,7 @@ export function CartDialog({ children, content }: { children: ReactNode; content
         onClick={event => {
           if (event.target === event.currentTarget) close();
         }}
-        className="m-auto max-h-[92dvh] w-[min(1160px,96vw)] max-w-none overflow-y-auto overscroll-contain rounded-[20px] bg-white text-foreground shadow-2xl backdrop:bg-[#2a211e]/40 backdrop:backdrop-blur-md">
+        className="m-auto max-h-[92dvh] w-[min(1160px,96vw)] has-[[data-compact]]:w-[min(360px,92vw)] max-w-none overflow-y-auto overscroll-contain rounded-[20px] bg-white text-foreground shadow-2xl backdrop:bg-[#2a211e]/40 backdrop:backdrop-blur-md">
         {visible && content}
       </dialog>
     </CartDialogContext.Provider>
