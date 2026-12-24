@@ -31,7 +31,7 @@ export class Motion {
     this.resize(bones, scale);
     this.now = new Float32Array(bones.length * 12); this.late = new Float32Array(bones.length * 12); this.first = true;
     this.time = 0; this.walk = 0; this.lick = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
-    this.breath = 0; this.breathPhase = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
+    this.breath = 0; this.breathPhase = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];
   }
   // 치수가 바뀌면 관절 자리만 다시 놓는다(하던 동작은 이어진다). mouth: 바닥에 닿아야 하는 입의 자리
@@ -104,7 +104,8 @@ export class Motion {
     B.head.getWorldQuaternion(_q); const fwd = _a.set(0, 0, 1).applyQuaternion(_q), pitch = -Math.asin(clamp(fwd.y, -1, 1)) / D2R, vp = clamp((pitch - this.lastPitch) / Math.max(dt, 1e-3), -300, 300); this.lastPitch = pitch;
     ['earL', 'earR'].forEach((n, i) => {
       const g = -0.80 * Math.max(0, pitch) + S2 * 4 * w, sub = 4, h = dt / sub; for (let k = 0; k < sub; k++) { this.earVel[i] += ((g - this.earLag[i]) * 190 - this.earVel[i] * 13 - vp * 2.2) * h; this.earLag[i] += this.earVel[i] * h; }
-      const e = clamp(this.earLag[i], -75, 25); rot(n, e, 0, (i ? -1 : 1) * (1.5 * S2 * w + Math.abs(e) * 0.08)); B[n].updateMatrixWorld(true);
+      const e = clamp(this.earLag[i], -75, 25) * this.earSwing;   // 선 귀는 고개를 숙여도 거의 처지지 않는다
+       rot(n, e, 0, (i ? -1 : 1) * (1.5 * S2 * w + Math.abs(e) * 0.08)); B[n].updateMatrixWorld(true);
     });
 
     const phase = { hL: 0, fL: 0.75, hR: 0.5, fR: 0.25 };

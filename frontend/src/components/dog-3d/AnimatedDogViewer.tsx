@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { DogLook } from "./dogLook";
 import { EmptyFloor } from "./EmptyFloor";
 
 export type DogAction = "lick" | "walk";
@@ -14,8 +15,9 @@ export type DogSize = {
 };
 
 type Stage = {
-  load(baseUrl: string, size: DogSize): Promise<void>;
+  load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
   setSize(size: DogSize): void;
+  setLook(look: DogLook | null): void;
   setStill(on: boolean): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
@@ -29,6 +31,8 @@ type AnimatedDogViewerProps = {
   baseUrl: string;
   /** 보여주기용이다. 옷 사이즈 판정에는 쓰지 않는다. */
   size: DogSize;
+  /** 사진에서 읽은 특징. 없으면 기본 강아지가 나온다. */
+  look?: DogLook | null;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -46,6 +50,7 @@ export function AnimatedDogViewer({
   label,
   baseUrl,
   size,
+  look = null,
   loadingMessage,
   fallback,
   still = false,
@@ -62,10 +67,10 @@ export function AnimatedDogViewer({
   const ready = stage !== null;
   const failed = failedUrl === baseUrl;
 
-  const latest = useRef({ size, onActionChange, onReadyChange });
+  const latest = useRef({ size, look, onActionChange, onReadyChange });
   useEffect(() => {
-    latest.current = { size, onActionChange, onReadyChange };
-  }, [size, onActionChange, onReadyChange]);
+    latest.current = { size, look, onActionChange, onReadyChange };
+  }, [size, look, onActionChange, onReadyChange]);
 
   useEffect(() => {
     let stopped = false;
@@ -76,7 +81,7 @@ export function AnimatedDogViewer({
         if (stopped || !box.current) return;
         made = createDogStage(box.current) as Stage;
         made.onAction((next) => latest.current.onActionChange?.(next));
-        await made.load(baseUrl, latest.current.size);
+        await made.load(baseUrl, latest.current.size, latest.current.look);
         if (stopped) return;
         setFailedUrl(null);
         setLoaded({ baseUrl, stage: made });
@@ -102,6 +107,10 @@ export function AnimatedDogViewer({
   useEffect(() => {
     stage?.setSize({ neckCm, chestCm, backCm, weightKg });
   }, [stage, neckCm, chestCm, backCm, weightKg]);
+
+  useEffect(() => {
+    stage?.setLook(look);
+  }, [stage, look]);
 
   useEffect(() => {
     stage?.setStill(still);

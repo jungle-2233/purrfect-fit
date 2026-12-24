@@ -118,8 +118,8 @@ export function createDogStage(box) {
   }
 
   return {
-    /** 처음부터 치수에 맞는 모습으로 나타나게 치수도 함께 받는다. */
-    async load(baseUrl, size) {
+    /** 처음부터 닮은 모습으로 나타나게 치수와 특징도 함께 받는다. */
+    async load(baseUrl, size, look = null) {
       const loaded = await loadDog(renderer, baseUrl, stopping.signal);
       if (stopping.signal.aborted) { loaded.dispose(); return; }
       dog = loaded;
@@ -127,6 +127,7 @@ export function createDogStage(box) {
       const [yaw, pitch] = START.map(THREE.MathUtils.degToRad);
       camera.position.setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw).add(controls.target);
       dog.setFit(size);
+      dog.setLook(look);
       frame();
       watcher.observe(box);
       resize();
@@ -135,6 +136,11 @@ export function createDogStage(box) {
     /** 치수(cm)에 맞춰 몸 모양을 바꾼다. 모르는 값은 null */
     setSize(size) {
       dog.setFit(size);
+      frame();
+    },
+    /** 특징 값(DogLook)에 맞춰 귀, 털 색, 곱슬함, 비율을 바꾼다. null이면 기본 강아지 */
+    setLook(look) {
+      dog.setLook(look);
       frame();
     },
     setStill(on) {
