@@ -9,6 +9,7 @@ import {
   logoutMockSession,
   restorePetSnapshot,
   selectActivePet,
+  signupWithEmail,
   subscribeAuth,
   updatePetProfile,
 } from "./sessionStore";
@@ -29,6 +30,7 @@ export function useMockSession() {
     pets: auth.pets,
     activePet,
     login: loginWithEmail,
+    signup: signupWithEmail,
     loginWithSocial,
     logout: logoutMockSession,
     selectActivePet,

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { HeaderMenu } from "./HeaderMenu";
@@ -14,7 +15,12 @@ const item = "w-full cursor-pointer rounded-xl px-3 py-2 hover:bg-surface-muted"
 
 export function PetMenu() {
   const { session, pets, activePet, selectActivePet } = useMockSession();
+  const pathname = usePathname();
   const profile = useDogProfile();
+  const loginHref =
+    pathname && pathname !== "/" && pathname !== "/login" && pathname !== "/signup"
+      ? `/login?next=${encodeURIComponent(pathname)}`
+      : "/login";
 
   // shortcut: 예시 강아지와 저장한 프로필을 잇는 번호가 없어 이름으로 맞춘다. 강아지 API가 생기면 하나로 합친다.
   const saved = profile.status === "ready" && profile.dog?.name === activePet?.name ? profile.dog : null;
@@ -70,7 +76,7 @@ export function PetMenu() {
             </Link>
           </>
         ) : (
-          <Link href="/login" onClick={close} className={`${item} block text-center font-bold text-brand`}>
+          <Link href={loginHref} onClick={close} className={`${item} block text-center font-bold text-brand`}>
             로그인하고 선택하기
           </Link>
         )

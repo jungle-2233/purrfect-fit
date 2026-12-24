@@ -6,7 +6,9 @@ import { useCartDialog } from "@/components/CartDialog";
 import { products } from "@/entities/product/shopProducts";
 import { useCart } from "@/entities/cart/useCart";
 import { CART_LIMIT, summarize, won } from "@/entities/cart/cart";
+import { useMockSession } from "@/entities/session/useMockSession";
 import { CartRow } from "./CartRow";
+import { GuestCartNotice } from "./GuestCartNotice";
 import { cartReturnPath } from "../cartReturnPath";
 
 export function CartScreen({ from, popup = false }: { from?: string | string[]; popup?: boolean }) {
@@ -14,9 +16,12 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   const Container = popup ? "section" : "main";
   const closeStyle = "grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted";
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
+  const { session } = useMockSession();
   const { lines, count, error, dispatch, ready } = useCart();
   const { rows, subtotal, shipping, total, remaining } = summarize(lines, products);
   const closeHref = cartReturnPath(from, products);
+
+  if (popup && ready && !session && !count && !error) return <GuestCartNotice />;
 
   return (
     <Container className={popup ? "min-h-[min(65dvh,640px)]" : "flex min-h-dvh flex-1 justify-center bg-[#7f7a78] p-2 sm:p-6 lg:py-[50px]"}>
@@ -72,8 +77,8 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 </div>
                 <p className="mt-3 text-xs text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
               </section>
-              <button type="button" disabled
-                className="h-14 w-full cursor-not-allowed rounded-[18px] bg-brand font-bold text-white">
+              <button type="button" onClick={() => navigateFromCart("/order")}
+                className="h-14 w-full rounded-[18px] bg-brand font-bold text-white hover:bg-brand-hover">
                 주문하기
               </button>
               <p className="text-xs leading-relaxed text-foreground-muted">

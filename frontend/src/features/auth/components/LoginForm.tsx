@@ -1,21 +1,24 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { PawIcon } from "@/components/icons";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { SocialAuthProvider } from "@/entities/session/types";
 import { useMockSession } from "@/entities/session/useMockSession";
+import { resolveSafeReturnPath } from "../returnPath";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
+import { PasswordInput } from "./PasswordInput";
+import { PawCheckbox } from "./PawCheckbox";
 import { SocialLoginButtons } from "./SocialLoginButtons";
 
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { session, login, loginWithSocial, logout } = useMockSession();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
@@ -23,10 +26,14 @@ export function LoginForm() {
     return <ActiveSessionPanel session={session} onLogout={logout} />;
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const nextParam = searchParams.get("next");
+  const returnPath = resolveSafeReturnPath(nextParam);
+  const signupHref = nextParam
+    ? `/signup?next=${encodeURIComponent(nextParam)}`
+    : "/signup";
 
-    const result = login(email, password, rememberMe);
+  function loginWith(loginEmail: string, loginPassword: string) {
+    const result = login(loginEmail, loginPassword, rememberMe);
     if (!result.ok) {
       setErrorMessage(result.error ?? "로그인에 실패했습니다.");
       setNoticeMessage(null);
@@ -35,7 +42,12 @@ export function LoginForm() {
 
     setErrorMessage(null);
     setNoticeMessage(null);
-    router.push("/");
+    router.push(returnPath);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    loginWith(email, password);
   }
 
   function handleSocialLogin(provider: SocialAuthProvider) {
@@ -47,7 +59,7 @@ export function LoginForm() {
 
     setErrorMessage(null);
     setNoticeMessage(null);
-    router.push("/");
+    router.push(returnPath);
   }
 
   function showPendingNotice(label: string) {
@@ -83,34 +95,20 @@ export function LoginForm() {
             />
           </div>
 
-          <div>
-            <label htmlFor="login-password" className="mb-1.5 block text-xs font-bold text-[#332a26]">
-              비밀번호
-            </label>
-            <div className="relative">
-              <input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="비밀번호를 입력해 주세요"
-                className="h-11 w-full rounded-[6px] border border-surface-border bg-[#f8f4f0]/60 px-3.5 pr-11 text-sm text-[#1f1917] placeholder:text-[#9c8f87] transition focus:border-[#1f1917] focus:bg-white focus:outline-none"
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 flex w-10 cursor-pointer items-center justify-center text-[#786b63] transition hover:text-[#1f1917]"
-              >
-                <PasswordVisibilityIcon visible={showPassword} />
-              </button>
-            </div>
-          </div>
+          <PasswordInput
+            id="login-password"
+            label="비밀번호"
+            value={password}
+            onChange={setPassword}
+            placeholder="비밀번호를 입력해 주세요"
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <RememberMeCheckbox checked={rememberMe} onChange={setRememberMe} />
+            <PawCheckbox
+              checked={rememberMe}
+              onChange={setRememberMe}
+              label="로그인 상태 유지"
+            />
 
             <div className="flex items-center gap-2 whitespace-nowrap text-[#786b63]">
               <button type="button" onClick={() => showPendingNotice("이메일 찾기")} className="cursor-pointer hover:text-[#1f1917]">
@@ -141,6 +139,15 @@ export function LoginForm() {
           >
             로그인
           </button>
+
+          {/* shortcut: 지금은 어떤 비밀번호든 로그인되는 예시 로그인이다. 인증 API가 생기면 이 버튼을 지운다. */}
+          <button
+            type="button"
+            onClick={() => loginWith("demo@purrfect.test", "demo")}
+            className="h-11 w-full cursor-pointer rounded-[6px] border border-dashed border-brand text-sm font-bold text-brand transition hover:bg-surface-muted"
+          >
+            테스트 계정으로 바로 로그인
+          </button>
         </form>
 
         <div className="my-6 flex items-center gap-3">
@@ -151,98 +158,26 @@ export function LoginForm() {
 
         <SocialLoginButtons onSelect={handleSocialLogin} />
 
-        <LoginFooterLinks onPendingAction={showPendingNotice} />
+        <div className="mt-6 flex items-center justify-between border-t border-[#f1eeec] pt-5 text-xs">
+          <span className="text-[#786b63]">아직 회원이 아니신가요?</span>
+          <Link
+            href={signupHref}
+            className="whitespace-nowrap font-bold text-[#1f1917] underline underline-offset-4 hover:text-brand"
+          >
+            회원가입
+          </Link>
+        </div>
+
+        <div className="mt-3 text-center">
+          <button
+            type="button"
+            onClick={() => showPendingNotice("비회원 주문조회")}
+            className="cursor-pointer whitespace-nowrap text-xs text-[#8b7e76] hover:text-[#1f1917]"
+          >
+            비회원 주문조회
+          </button>
+        </div>
       </div>
     </section>
-  );
-}
-
-function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-[18px]"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {visible ? (
-        <>
-          <path d="M2.5 12s3.8-6.5 9.5-6.5S21.5 12 21.5 12s-3.8 6.5-9.5 6.5S2.5 12 2.5 12Z" />
-          <circle cx="12" cy="12" r="2.8" />
-        </>
-      ) : (
-        <>
-          <path d="M10.7 5.7A9.7 9.7 0 0 1 12 5.5c5.7 0 9.5 6.5 9.5 6.5a17.2 17.2 0 0 1-2.8 3.6" />
-          <path d="M6.3 6.8A16.8 16.8 0 0 0 2.5 12s3.8 6.5 9.5 6.5a9.4 9.4 0 0 0 4.3-1" />
-          <path d="M14.1 14.1a2.8 2.8 0 0 1-4.2-3.9" />
-          <path d="M3.5 3.5l17 17" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function RememberMeCheckbox({
-  checked,
-  onChange,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="group flex cursor-pointer select-none items-center gap-2 whitespace-nowrap text-[#5c4e46]">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="peer sr-only"
-      />
-      <span
-        aria-hidden="true"
-        className={`flex size-[18px] shrink-0 items-center justify-center rounded-[4px] border transition peer-focus-visible:ring-2 peer-focus-visible:ring-brand/30 peer-focus-visible:ring-offset-1 ${
-          checked
-            ? "border-brand bg-brand text-white"
-            : "border-[#d6cbc3] bg-white text-[#e2dad4] group-hover:border-brand/60 group-hover:text-brand/40"
-        }`}
-      >
-        <PawIcon className="w-[12px]" />
-      </span>
-      <span>로그인 상태 유지</span>
-    </label>
-  );
-}
-
-function LoginFooterLinks({
-  onPendingAction,
-}: {
-  onPendingAction: (label: string) => void;
-}) {
-  return (
-    <>
-      <div className="mt-6 flex items-center justify-between border-t border-[#f1eeec] pt-5 text-xs">
-        <span className="text-[#786b63]">아직 회원이 아니신가요?</span>
-        <button
-          type="button"
-          onClick={() => onPendingAction("회원가입")}
-          className="cursor-pointer whitespace-nowrap font-bold text-[#1f1917] underline underline-offset-4 hover:text-brand"
-        >
-          회원가입
-        </button>
-      </div>
-
-      <div className="mt-3 text-center">
-        <button
-          type="button"
-          onClick={() => onPendingAction("비회원 주문조회")}
-          className="cursor-pointer whitespace-nowrap text-xs text-[#8b7e76] hover:text-[#1f1917]"
-        >
-          비회원 주문조회
-        </button>
-      </div>
-    </>
   );
 }
