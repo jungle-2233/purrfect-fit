@@ -1,5 +1,5 @@
 import type { DogProfile } from "@/entities/pet/types";
-import { ageOn } from "@/lib/date";
+import { ageOn, monthsOn } from "@/lib/date";
 import type { Standard } from "./types";
 
 const PARTS = [
@@ -10,7 +10,8 @@ const PARTS = [
 
 /** 예: "약 7살 · 말티즈 · 4.2kg". 모르는 값은 뺀다. */
 export function basicInfo(dog: DogProfile, today: string): string {
-  const age = dog.birthDate && `${dog.isBirthDateEstimated ? "약 " : ""}${ageOn(dog.birthDate, today)}살`;
+  const years = dog.birthDate ? ageOn(dog.birthDate, today) : 0;
+  const age = dog.birthDate && `${dog.isBirthDateEstimated ? "약 " : ""}${years > 0 ? `${years}살` : `${monthsOn(dog.birthDate, today)}개월`}`;
   return [age, dog.breed, dog.weightKg !== null && `${dog.weightKg}kg`].filter(Boolean).join(" · ");
 }
 
