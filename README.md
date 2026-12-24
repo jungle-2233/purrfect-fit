@@ -41,7 +41,8 @@ npm run dev
   - 백엔드: `feat(be): 후기 목록 API 추가`
   - 공통 문서·설정: `chore: README 실행 방법 수정`
   - 앞 단어: feat(기능), fix(버그), refactor(정리), docs(문서), chore(설정)
-- PR도 프론트와 백으로 나누는 것이 기본입니다. 이미 쓰는 API의 형식을 바꿀 때만 한 PR에 올리고, 그때도 커밋은 나눕니다.
+- 브랜치 이름은 기능 단위로 `<type>/<기능>` 형식입니다 (영어 소문자와 `-`만). 예: `feat/review-list`, `fix/login-error`
+- 기능 하나에 브랜치 하나, PR 하나입니다. 프론트와 백을 함께 고쳐도 PR은 하나로 올리고, 커밋 제목만 `feat(fe)`, `feat(be)`로 나눕니다.
 
 ## 파일을 나누는 이유
 
