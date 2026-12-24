@@ -124,6 +124,12 @@ export function createDogViewer(box) {
       const a = THREE.MathUtils.degToRad(front);
       const forward = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
       const toWeb = new THREE.Matrix4().makeBasis(forward, new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)), new THREE.Vector3(0, 1, 0));
+      if (fit.feet) {
+        // 머리와 꼬리까지 넣은 상자의 가운데가 아니라 네 발의 가운데를 받침 가운데에 맞춰요.
+        const feet = new THREE.Box3().setFromPoints(fit.feet.map((foot) => new THREE.Vector3(...foot).applyMatrix4(toWeb)));
+        controls.target.x = (feet.min.x + feet.max.x) / 2;
+        controls.target.z = (feet.min.z + feet.max.z) / 2;
+      }
       const body = readBody(fit);
       const toDog = toWeb.clone().invert();
       const press = [createFur(dog, body, toDog)];
