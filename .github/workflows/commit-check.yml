@@ -1,0 +1,17 @@
+name: commit-check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  commit-scope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: frontend/ + backend/ 혼합 커밋 검사
+        run: bash .github/scripts/check-commit-scope.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
