@@ -112,7 +112,7 @@ export function HomeBannerCarousel() {
   const logicalIndex = ((trackPos % SLIDE_COUNT) + SLIDE_COUNT) % SLIDE_COUNT;
 
   return (
-    <section id="exhibitions" aria-label="기획전 배너" className="bg-white pb-4 pt-6">
+    <section id="exhibitions" aria-label="기획전 배너" className="scroll-mt-[98px] bg-white pb-4 pt-6 md:scroll-mt-[126px]">
       <div className="relative overflow-hidden">
         <div
           onTransitionEnd={handleTransitionEnd}
