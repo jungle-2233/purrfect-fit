@@ -58,6 +58,9 @@ export interface EvaluatedProduct {
   isPreviousMismatch: boolean;
 }
 
+/** 오른쪽 칸에 보이는 화면: 추천 상품, 내 옷장, 채팅 결과 */
+export type WorkspaceView = "recommend" | "closet" | "results";
+
 export type ScenarioId =
   | "home"
   | "default"

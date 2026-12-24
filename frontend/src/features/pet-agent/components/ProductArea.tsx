@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { WorkspaceView } from "../types";
 import { ClosetFrame } from "./ClosetFrame";
 import { ClosetHangers, ClosetShelves } from "./ClosetInterior";
 
@@ -14,7 +15,7 @@ const SCROLLBAR =
 
 interface ProductAreaProps {
   /** 지금 보여 주는 화면. 바뀌면 새 내용이 서서히 나타난다. */
-  view: "recommend" | "closet" | "results";
+  view: WorkspaceView;
   /** 옷장에 놓인 상품 수 */
   closetItemCount: number;
   /** 이 값이 바뀌면 스크롤을 맨 위로 돌린다. */

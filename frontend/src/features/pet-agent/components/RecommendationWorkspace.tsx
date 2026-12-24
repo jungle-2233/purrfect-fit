@@ -3,6 +3,7 @@
 import { emptyHomeText } from "../homeProducts";
 import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useRecommendationWorkspace } from "../hooks/useRecommendationWorkspace";
+import type { WorkspaceView } from "../types";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
@@ -18,11 +19,11 @@ export function RecommendationWorkspace() {
   const {
     activePet,
     scenarioId,
-    isHomeMode,
-    isClosetOpen,
+    view,
     homeProducts,
     handleShowHome,
     handleOpenCloset,
+    handleCloseCloset,
     categoryTab,
     setCategoryTab,
     activeConditions,
@@ -48,9 +49,11 @@ export function RecommendationWorkspace() {
     if (firstBlockingId) handleRemoveCondition(firstBlockingId);
   };
 
-  const homeTitle = isClosetOpen
-    ? `${activePet?.name ?? "아이"}의 옷장`
-    : `${activePet ? `${activePet.name}를` : "아이에게"} 위한 상품`;
+  const titles: Record<WorkspaceView, string> = {
+    recommend: `${activePet ? `${activePet.name}를` : "아이에게"} 위한 상품`,
+    closet: `${activePet?.name ?? "아이"}의 옷장`,
+    results: "조건별 추천 탐색",
+  };
 
   return (
     <div className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
@@ -71,16 +74,20 @@ export function RecommendationWorkspace() {
           <div className="flex flex-col lg:absolute lg:inset-0">
             <div className="flex min-h-[28px] shrink-0 flex-wrap items-center justify-between gap-2">
               <h1 className="whitespace-nowrap text-[20px] font-black sm:text-[24px] leading-none text-foreground">
-                {isHomeMode ? homeTitle : "조건별 추천 탐색"}
+                {titles[view]}
               </h1>
               {/* 지금 보고 있지 않은 화면으로 가는 버튼만 보여 준다. 채팅 결과에서는 둘 다 보인다. */}
               <div className="ml-auto flex shrink-0 gap-1.5 sm:gap-2">
-                {(!isHomeMode || isClosetOpen) && (
-                  <button type="button" onClick={handleShowHome} className={SWITCH_BUTTON}>
+                {view !== "recommend" && (
+                  <button
+                    type="button"
+                    onClick={view === "closet" ? handleCloseCloset : handleShowHome}
+                    className={SWITCH_BUTTON}
+                  >
                     추천 상품
                   </button>
                 )}
-                {!isClosetOpen && (
+                {view !== "closet" && (
                   <button type="button" onClick={handleOpenCloset} className={SWITCH_BUTTON}>
                     내 옷장
                   </button>
@@ -92,21 +99,21 @@ export function RecommendationWorkspace() {
               <CategoryTabs
                 categoryTab={categoryTab}
                 onChangeCategory={setCategoryTab}
-                showBasis={!isHomeMode}
+                showBasis={view === "results"}
               />
             </div>
 
             <ProductArea
-              view={isClosetOpen ? "closet" : isHomeMode ? "recommend" : "results"}
+              view={view}
               closetItemCount={homeProducts.length}
-              contentKey={`${scenarioId}/${isClosetOpen}/${categoryTab}`}
+              contentKey={`${scenarioId}/${view}/${categoryTab}`}
               noticeText={noticeText}
             >
-              {isHomeMode ? (
+              {view !== "results" ? (
                 <HomeProductGrid
                   products={homeProducts}
                   emptyText={
-                    isClosetOpen
+                    view === "closet"
                       ? "옷장에 이 종류의 상품이 없어요"
                       : emptyHomeText(activePet?.name, categoryTab)
                   }

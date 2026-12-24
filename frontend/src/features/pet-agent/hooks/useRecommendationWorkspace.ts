@@ -13,6 +13,7 @@ import type {
   ProfileProposal,
   ProposalScope,
   ScenarioId,
+  WorkspaceView,
 } from "../types";
 
 export interface ConversationNotice {
@@ -35,6 +36,7 @@ export function useRecommendationWorkspace() {
   const [scenarioId, setScenarioId] = useState<ScenarioId>("home");
   const [isClosetOpen, setIsClosetOpen] = useState(false);
   const [categoryTab, setCategoryTab] = useState<ProductCategory>("all");
+  const [closetCategoryTab, setClosetCategoryTab] = useState<ProductCategory>("all");
   const [activeConditions, setActiveConditions] = useState<ActiveCondition[]>([]);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [previousRecommendedIds, setPreviousRecommendedIds] = useState<string[]>(
@@ -93,15 +95,12 @@ export function useRecommendationWorkspace() {
 
   const handleShowHome = () => handleSelectScenario("home");
 
-  // 옷장은 home 화면에서만 보인다. 채팅 결과에서 열어도 보이도록 home으로 돌린 뒤 연다.
-  const handleOpenCloset = () => {
-    handleShowHome();
-    setIsClosetOpen(true);
-  };
+  // 옷장은 보던 화면 위에 잠깐 여는 것이라, 조건·제안·대화·종류 탭은 건드리지 않는다.
+  const handleOpenCloset = () => setIsClosetOpen(true);
+  const handleCloseCloset = () => setIsClosetOpen(false);
 
   const applyMessage = (text: string) => {
     setIsClosetOpen(false);
-    if (isClosetOpen) setCategoryTab("all"); // 옷장에서 고른 종류가 추천 결과를 거르지 않게
     const parsed = parseUtterance(text, scenarioId === "ai_failure");
     if (scenarioId === "home") setScenarioId("default");
     setLastNotice({
@@ -197,16 +196,19 @@ export function useRecommendationWorkspace() {
     setDismissedMismatchIds((prev) => (prev.includes(productId) ? prev : [...prev, productId]));
   };
 
+  const recommendView: WorkspaceView = scenarioId === "home" ? "recommend" : "results";
+  const view: WorkspaceView = isClosetOpen ? "closet" : recommendView;
+
   return {
     activePet,
     scenarioId,
-    isHomeMode: scenarioId === "home",
-    isClosetOpen,
-    homeProducts: isClosetOpen ? fetchClosetProducts(categoryTab) : pickHomeProducts(evaluation),
+    view,
+    homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation),
     handleShowHome,
     handleOpenCloset,
-    categoryTab,
-    setCategoryTab,
+    handleCloseCloset,
+    categoryTab: isClosetOpen ? closetCategoryTab : categoryTab,
+    setCategoryTab: isClosetOpen ? setClosetCategoryTab : setCategoryTab,
     activeConditions,
     evaluation,
     proposals,
