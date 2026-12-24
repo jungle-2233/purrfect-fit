@@ -1,6 +1,6 @@
 # 공통 규칙
 
-프론트엔드 규칙은 `frontend/AGENTS.md`에 있다.
+프론트엔드 규칙은 `frontend/AGENTS.md`, 백엔드 규칙은 `backend/AGENTS.md`에 있다.
 
 ## 커밋
 
@@ -17,7 +17,7 @@
 
 ## 프로젝트
 
-- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI(예정).
+- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI.
 
 ## 브랜치
 

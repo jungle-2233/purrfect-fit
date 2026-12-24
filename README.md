@@ -1,6 +1,6 @@
 # 이렇개 딱맞냥
 
-AI 펫 쇼핑몰. 프론트엔드는 `frontend/`(Next.js), 백엔드는 `backend/`(FastAPI, 예정)에 둡니다.
+AI 펫 쇼핑몰. 프론트엔드는 `frontend/`(Next.js), 백엔드는 `backend/`(FastAPI)에 둡니다.
 
 ## 프론트엔드 실행 방법
 
@@ -19,6 +19,25 @@ npm run dev
 브라우저에서 http://localhost:3000 을 엽니다.
 
 > `NEXT_PUBLIC_`로 시작하는 환경 변수는 브라우저에 그대로 공개됩니다. 비밀 키는 넣지 마세요.
+
+## 백엔드 실행 방법
+
+[uv](https://docs.astral.sh/uv/)와 Docker Desktop이 필요합니다 (Mac은 `brew install uv`). Python 3.14는 uv가 알아서 받습니다.
+
+```bash
+cd backend
+uv sync
+cp .env.example .env
+docker compose up -d --wait db
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+```
+
+http://localhost:8000/ready 에 `{"status":"ok"}`가 나오면 성공입니다. API 목록은 http://localhost:8000/docs 에서 봅니다.
+
+- dev를 받은 뒤에는 `uv sync`와 `uv run alembic upgrade head`를 다시 실행합니다.
+- DB는 `docker compose stop`으로 끕니다. `docker compose down -v`는 DB 데이터를 모두 지웁니다.
+- 폴더 역할과 코드 규칙은 `backend/AGENTS.md`에 있습니다.
 
 ## 처음 시작하는 팀원이 자주 하는 실수
 
