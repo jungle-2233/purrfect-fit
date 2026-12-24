@@ -1,24 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useCartDialog } from "./CartDialog";
 import { useCart } from "@/entities/cart/useCart";
 
 export function CartLink() {
   const { count } = useCart();
-  const router = useRouter();
-
-  function openCart() {
-    const { pathname, search, hash } = window.location;
-    router.push(`/cart?from=${encodeURIComponent(pathname + search + hash)}`);
-  }
+  const { open } = useCartDialog();
   return (
-    <Link href="/cart" aria-label={`장바구니 ${count}개`}
-      onNavigate={event => {
-        event.preventDefault();
-        openCart();
-      }}
+    <button type="button" aria-haspopup="dialog" aria-label={`장바구니 ${count}개`} onClick={open}
       className="relative flex items-center gap-2 hover:opacity-80">
       <Image src="/figma-1223/icon-bag.svg" alt="" width={22} height={22} />
       {count > 0 && (
@@ -27,6 +17,6 @@ export function CartLink() {
         </span>
       )}
       <span className="hidden lg:inline">장바구니</span>
-    </Link>
+    </button>
   );
 }
