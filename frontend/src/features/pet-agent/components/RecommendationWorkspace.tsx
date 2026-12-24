@@ -114,11 +114,7 @@ export function RecommendationWorkspace() {
                       ? "옷장에 이 종류의 상품이 없어요"
                       : emptyHomeText(activePet?.name, categoryTab)
                   }
-                  onAction={(product) =>
-                    isClosetOpen
-                      ? showNotice(`${product.actionLabel}는 준비 중이에요`)
-                      : handleTogglePin(product.productId)
-                  }
+                  onAction={(product) => showNotice(`${product.actionLabel}는 준비 중이에요`)}
                 />
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">

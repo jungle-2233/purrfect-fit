@@ -207,7 +207,6 @@ export function useRecommendationWorkspace() {
   };
 
   const handleTogglePin = (productId: string) => {
-    if (scenarioId === "home") setScenarioId("default");
     setPinnedIds((prev) =>
       prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
     );
