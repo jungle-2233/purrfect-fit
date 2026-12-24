@@ -6,6 +6,7 @@ export type DogProfileForm = {
   ageMode: "birthDate" | "age";
   birthDate: string;
   age: string;
+  ageUnit: "year" | "month";
   weightKg: string;
   neckCm: string;
   chestCm: string;

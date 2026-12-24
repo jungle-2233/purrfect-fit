@@ -8,11 +8,10 @@ type Props = {
   placeholder: string;
   items: string[];
   onChange: (items: string[]) => void;
-  dark?: boolean;
-  stacked?: boolean;
+  suggestions: string[];
 };
 
-export function ChipList({ id, itemLabel, placeholder, items, onChange, dark, stacked }: Props) {
+export function ChipList({ id, itemLabel, placeholder, items, onChange, suggestions }: Props) {
   const [isAdding, setIsAdding] = useState(false);
   const [text, setText] = useState("");
 
@@ -24,13 +23,23 @@ export function ChipList({ id, itemLabel, placeholder, items, onChange, dark, st
   }
 
   return (
-    <ul className={`flex gap-2 ${stacked ? "flex-col items-start" : "flex-wrap"}`}>
-      {items.map((item) => (
+    <ul className="flex flex-wrap gap-2">
+      {suggestions.map((item) => (
+        <li key={item}>
+          <button
+            type="button"
+            aria-pressed={items.includes(item)}
+            onClick={() => onChange(items.includes(item) ? items.filter((other) => other !== item) : [...items, item])}
+            className="min-h-[30px] cursor-pointer rounded-2xl border border-(--line) bg-white px-3.5 text-[13px] font-bold aria-pressed:border-(--brand) aria-pressed:bg-(--brand) aria-pressed:text-white"
+          >
+            {item}
+          </button>
+        </li>
+      ))}
+      {items.filter((item) => !suggestions.includes(item)).map((item) => (
         <li
           key={item}
-          className={`flex min-h-[30px] max-w-full items-center rounded-2xl pl-3.5 text-[13px] font-bold ${
-            dark ? "bg-(--brand) text-white" : "bg-(--chip) text-(--brand)"
-          }`}
+          className="flex min-h-[30px] max-w-full items-center rounded-2xl bg-(--brand) pl-3.5 text-[13px] font-bold text-white"
         >
           <span className="min-w-0 py-1 break-words">{item}</span>
           <button
@@ -66,11 +75,11 @@ export function ChipList({ id, itemLabel, placeholder, items, onChange, dark, st
           <button
             id={id}
             type="button"
-            aria-label={`${itemLabel} 추가`}
+            aria-label={`${itemLabel} 직접 입력`}
             onClick={() => setIsAdding(true)}
             className="h-[30px] cursor-pointer rounded-full border border-(--line) bg-white px-3.5 text-[13px] font-bold text-(--sub)"
           >
-            + 추가
+            + 직접 입력
           </button>
         )}
       </li>

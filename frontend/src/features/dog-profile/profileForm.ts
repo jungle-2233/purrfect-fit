@@ -1,5 +1,5 @@
 import type { DogProfile } from "@/entities/pet/types";
-import { ageOn } from "@/lib/date";
+import { ageOn, monthsOn, toDateString } from "@/lib/date";
 import { numberError } from "@/lib/numberError";
 import type { DogProfileForm, FormErrors } from "./types";
 
@@ -9,6 +9,7 @@ export const emptyForm: DogProfileForm = {
   ageMode: "age",
   birthDate: "",
   age: "",
+  ageUnit: "year",
   weightKg: "",
   neckCm: "",
   chestCm: "",
@@ -26,10 +27,11 @@ const numberFields = [
   ["backCm", "등 길이는"],
 ] as const;
 
-function birthDateFromAge(age: number, today: string): string {
-  // 2월 29일에서 몇 년을 빼면 없는 날짜가 될 수 있다.
-  const monthDay = today.slice(5) === "02-29" ? "02-28" : today.slice(5);
-  return `${Number(today.slice(0, 4)) - age}-${monthDay}`;
+function birthDateFromMonths(months: number, today: string): string {
+  const [year, month, day] = today.split("-").map(Number);
+  // 5월 31일에서 석 달을 빼면 없는 날짜가 된다. 그달의 마지막 날로 맞춘다.
+  const lastDay = new Date(year, month - months, 0).getDate();
+  return toDateString(new Date(year, month - 1 - months, Math.min(day, lastDay)));
 }
 
 function toNumber(text: string): number | null {
@@ -39,15 +41,15 @@ function toNumber(text: string): number | null {
 export function toForm(profile: DogProfile, today: string): DogProfileForm {
   const { birthDate, isBirthDateEstimated } = profile;
   const knowsBirthDate = birthDate !== null && !isBirthDateEstimated;
+  const estimatedMonths = birthDate !== null && isBirthDateEstimated ? monthsOn(birthDate, today) : null;
+  const isUnderOne = estimatedMonths !== null && estimatedMonths < 12;
   return {
     name: profile.name,
     breed: profile.breed ?? "",
     ageMode: knowsBirthDate ? "birthDate" : "age",
     birthDate: knowsBirthDate ? birthDate : "",
-    age:
-      birthDate !== null && isBirthDateEstimated
-        ? String(ageOn(birthDate, today))
-        : "",
+    age: estimatedMonths === null ? "" : String(isUnderOne ? estimatedMonths : Math.floor(estimatedMonths / 12)),
+    ageUnit: isUnderOne ? "month" : "year",
     weightKg: profile.weightKg?.toString() ?? "",
     neckCm: profile.neckCm?.toString() ?? "",
     chestCm: profile.chestCm?.toString() ?? "",
@@ -79,6 +81,17 @@ export function validate(form: DogProfileForm, today: string): FormErrors {
   return errors;
 }
 
+/** 처음 등록할 때 단계마다 확인하는 칸. 마지막 단계는 저장하면서 전부 확인한다. */
+const STEP_FIELDS: Record<number, (keyof FormErrors)[]> = {
+  1: ["name", "birthDate", "age"],
+  2: ["allergies"],
+};
+
+export function validateStep(form: DogProfileForm, step: number, today: string): FormErrors {
+  const errors = validate(form, today);
+  return Object.fromEntries(Object.entries(errors).filter(([key]) => STEP_FIELDS[step].includes(key as keyof FormErrors)));
+}
+
 /** validate를 통과한 값만 넣는다. */
 export function toProfile(
   form: DogProfileForm,
@@ -93,10 +106,10 @@ export function toProfile(
     const keepsSaved =
       saved?.isBirthDateEstimated &&
       saved.birthDate !== null &&
-      ageOn(saved.birthDate, today) === age;
+      (form.ageUnit === "month" ? monthsOn : ageOn)(saved.birthDate, today) === age;
     if (age === null) birthDate = null;
     else if (keepsSaved) birthDate = saved.birthDate;
-    else birthDate = birthDateFromAge(age, today);
+    else birthDate = birthDateFromMonths(form.ageUnit === "month" ? age : age * 12, today);
   }
   return {
     name: form.name.trim(),
