@@ -3,11 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { products } from "@/entities/product/shopProducts";
 import { won } from "@/entities/cart/cart";
 import { useOrder } from "../hooks/useOrder";
 
 export function OrderScreen() {
-  const { quote, ready, receipt, error, placeOrder } = useOrder();
+  const { quote, ready, receipt, history, error, placeOrder, showHistory } = useOrder();
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
   const [approvedQuote, setApprovedQuote] = useState<string>();
   const approved = approvedQuote === quoteKey;
@@ -15,7 +16,45 @@ export function OrderScreen() {
   return (
     <main className="mx-auto w-full max-w-[1240px] px-5 py-9">
       {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-danger">{error}</p>}
-      {receipt ? (
+      {history ? (
+        <section className="mx-auto max-w-[800px] space-y-4">
+          <h1 className="text-3xl font-black">구매 기록</h1>
+          {!history.length && <p>아직 주문 내역이 없어요.</p>}
+          {history.map(order => (
+            <article key={order.id} className="rounded-2xl border border-surface-border bg-white p-5">
+              <h2 className="font-bold">
+                <time dateTime={order.createdAt}>
+                  {new Date(order.createdAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short", hour12: false })}
+                </time>
+              </h2>
+              <p className="mb-3 break-all text-xs text-foreground-muted">주문 번호 {order.id}</p>
+              <ul className="space-y-2">{order.items.map(item => {
+                const product = products.find(product => product.productId === item.productId);
+                const imageUrl = item.imageUrl ?? product?.imageUrl;
+                const imageFit = item.imageFit ?? product?.imageFit;
+
+                return (
+                  <li key={item.productId + ":" + item.option} className="flex items-center gap-3 py-1">
+                    <Link href={`/products/${encodeURIComponent(item.productId)}`}
+                      className="flex min-w-0 items-center gap-3 hover:underline">
+                      {imageUrl && (
+                        <span className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-surface">
+                          <Image src={imageUrl} alt="" fill sizes="56px"
+                            className={imageFit === "contain" ? "object-contain" : "object-cover"} />
+                        </span>
+                      )}
+                      <span>{item.name}</span>
+                    </Link>
+                    <span className="shrink-0 text-sm text-foreground-muted">{item.option} · {item.quantity}개</span>
+                  </li>
+                );
+              })}</ul>
+              <p className="mt-3 font-black">{won(order.total)}</p>
+            </article>
+          ))}
+          <Link className="inline-block underline" href="/products">상품 목록으로</Link>
+        </section>
+      ) : receipt ? (
         <section className="mx-auto max-w-[800px] space-y-5">
           <div role="status" className="rounded-2xl bg-white p-6">
             <h1 className="text-2xl font-black">주문이 완료됐어요</h1>
@@ -28,8 +67,9 @@ export function OrderScreen() {
             <span>주문한 상품 {receipt.items.reduce((n, item) => n + item.quantity, 0)}개</span>
             <span>{won(receipt.total)}</span>
           </div>
-          <div className="grid gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Link href="/pet-agent" className="rounded-2xl bg-brand p-4 text-center font-bold text-white">콩이 화면으로</Link>
+            <button type="button" onClick={showHistory} className="rounded-2xl border border-brand bg-white p-4 font-bold">주문 내역 보기</button>
           </div>
         </section>
       ) : (
@@ -43,6 +83,7 @@ export function OrderScreen() {
             <div className="space-y-4 rounded-2xl bg-white p-6">
               <p>주문할 상품이 없어요.</p>
               <Link href="/products" className="font-bold underline">상품 둘러보기</Link>
+              <button type="button" className="ml-5 font-bold underline" onClick={showHistory}>구매 기록 보기</button>
             </div>
           ) : (
             <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_420px]">
