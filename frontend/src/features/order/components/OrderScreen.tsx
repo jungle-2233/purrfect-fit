@@ -4,9 +4,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { products } from "@/entities/product/shopProducts";
-import { won } from "@/entities/cart/cart";
+import { CART_LIMIT, won } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
+
+export function InvalidOrderQuantity() {
+  return (
+    <main className="mx-auto w-full max-w-[800px] px-5 py-9">
+      <div className="space-y-4 rounded-2xl bg-white p-6">
+        <h1 className="text-2xl font-black">구매 수량을 확인해 주세요</h1>
+        <p role="alert">상품 상세에서 1개부터 {CART_LIMIT}개까지 선택한 뒤 다시 주문해 주세요.</p>
+        <Link href="/products" className="inline-block font-bold underline">상품 목록으로</Link>
+      </div>
+    </main>
+  );
+}
 
 export function OrderScreen({ direct }: { direct?: CartLine }) {
   const { quote, ready, receipt, history, error, placeOrder, showHistory } = useOrder(direct);
