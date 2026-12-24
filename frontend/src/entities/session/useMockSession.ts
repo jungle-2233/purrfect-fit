@@ -10,7 +10,7 @@ import {
   selectActivePet,
   subscribeAuth,
   updatePetProfile,
-} from "../sessionStore";
+} from "./sessionStore";
 
 export function useMockSession() {
   const auth = useSyncExternalStore(

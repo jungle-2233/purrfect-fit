@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import type { MockPetProfile } from "@/features/auth/types";
+import type { MockPetProfile } from "@/entities/pet/types";
 import { HOME_QUICK_CHIPS } from "../fixtures/scenarios";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import type { ProposalScope } from "../types";

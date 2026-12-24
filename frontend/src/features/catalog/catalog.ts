@@ -1,4 +1,4 @@
-import { SAMPLE_CATALOG } from "@/features/pet-agent/fixtures/catalog";
+import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 
 export const categories = {
   clothes: "의류·하네스",

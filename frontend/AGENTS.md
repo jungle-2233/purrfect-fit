@@ -21,8 +21,17 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - `app/`: 주소별 `page.tsx`, `layout.tsx`. `page.tsx`는 컴포넌트를 불러와 배치만 한다.
 - `features/<기능>/`: 기능별 코드. `components/`(화면), `hooks/`(상태·동작), `api.ts`(서버 호출), `types.ts`(타입)로 나눈다.
 - `components/`: 두 기능 이상에서 쓰는 공통 화면 요소.
+- `entities/<데이터>/`: 여러 기능이 함께 쓰는 데이터의 타입·API·저장소. 화면 요소는 두지 않는다.
+  - `pet/`: 강아지 프로필, `product/`: 상품, `session/`: 로그인 상태
+  - 타입을 바꾸면 쓰는 기능이 모두 영향을 받으므로 PR에 적고 팀에 알린다.
 - `lib/`: 공통 함수와 API 기본 설정.
 - 빈 폴더는 미리 만들지 않는다.
+
+## import 방향
+
+- `app` → `features` → `components` → `entities` → `lib` 순서로만 가져다 쓴다. 거꾸로는 안 된다 (ESLint가 막는다).
+- 기능끼리는 서로 가져다 쓰지 않는다. 두 기능이 같은 데이터를 쓰면 `entities/`로 옮기고, 두 기능 화면을 함께 보여 줘야 하면 `app/`의 페이지에서 조합한다.
+- 처음엔 기능 안에 두고, 두 번째 기능이 쓰게 될 때 `entities/`나 `components/`로 옮긴다.
 
 ## 코드 작성 규칙
 

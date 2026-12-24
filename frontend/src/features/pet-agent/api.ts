@@ -1,5 +1,5 @@
-import type { MockPetProfile } from "@/features/auth/types";
-import { SAMPLE_CATALOG } from "./fixtures/catalog";
+import type { MockPetProfile } from "@/entities/pet/types";
+import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 import { evaluateCatalog } from "./evaluator";
 import { parseUserUtteranceMock } from "./parser";
 import type {

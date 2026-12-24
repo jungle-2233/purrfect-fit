@@ -1,4 +1,4 @@
-import type { MockPetProfile } from "@/features/auth/types";
+import type { MockPetProfile } from "@/entities/pet/types";
 import type {
   ActiveCondition,
   CatalogProduct,

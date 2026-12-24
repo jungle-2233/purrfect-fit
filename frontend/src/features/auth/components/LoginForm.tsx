@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { DEMO_ACCOUNT } from "../sessionStore";
-import { useMockSession } from "../hooks/useMockSession";
+import { DEMO_ACCOUNT } from "@/entities/session/sessionStore";
+import { useMockSession } from "@/entities/session/useMockSession";
 
 export function LoginForm() {
   const router = useRouter();

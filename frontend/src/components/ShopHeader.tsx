@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useMockSession } from "@/features/auth/hooks/useMockSession";
+import { useMockSession } from "@/entities/session/useMockSession";
 
 export function ShopHeader({ query = "" }) {
   const { session, pets, activePet, logout, selectActivePet } = useMockSession();

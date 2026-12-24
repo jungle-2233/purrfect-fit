@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchDogProfile, saveDogProfile } from "../api";
+import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
 import { checkPhoto, readPhoto } from "../photo";
 import { emptyForm, toDateString, toForm, toProfile, validate } from "../profileForm";
-import type { DogProfile, DogProfileForm, FormErrors, SetField } from "../types";
+import type { DogProfile } from "@/entities/pet/types";
+import type { DogProfileForm, FormErrors, SetField } from "../types";
 
 type Status = "loading" | "loadFailed" | "ready" | "saving" | "saved" | "saveFailed";
 
