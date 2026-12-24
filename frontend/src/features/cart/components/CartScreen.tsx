@@ -10,7 +10,7 @@ import { CartRow } from "./CartRow";
 import { cartReturnPath } from "../cartReturnPath";
 
 export function CartScreen({ from, popup = false }: { from?: string | string[]; popup?: boolean }) {
-  const { close } = useCartDialog();
+  const { close, navigateFromCart } = useCartDialog();
   const Container = popup ? "section" : "main";
   const closeStyle = "grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted";
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
@@ -36,7 +36,10 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
               <Image src="/figma-1223/icon-bag.svg" alt="" width={34} height={34} />
             </div>
             <p className="text-lg font-bold">장바구니가 비어 있어요.</p>
-            <Link href="/products" onNavigate={close} className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
+            <Link href="/products" onNavigate={event => {
+                event.preventDefault();
+                navigateFromCart("/products");
+              }} className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
               상품 둘러보기
             </Link>
           </div>
