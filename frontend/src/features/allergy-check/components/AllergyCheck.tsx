@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useDogProfile } from "../hooks/useDogProfile";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { judge } from "../ingredients";
 import type { Snack } from "../types";
 import { tableNotes } from "../verdictText";
