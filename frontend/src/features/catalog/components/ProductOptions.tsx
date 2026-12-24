@@ -1,5 +1,7 @@
 "use client";
 
+import { HeartIcon } from "./HeartIcon";
+import { useWishlist } from "../hooks/useWishlist";
 import { useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
 import { CART_LIMIT } from "@/entities/cart/cart";
@@ -7,6 +9,7 @@ import { useCart } from "@/entities/cart/useCart";
 import type { Product } from "../types";
 
 export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
+  const { liked, toggle } = useWishlist(item.productId);
   const [choice, select] = useState(item.selected);
   const { count, dispatch, error, ready } = useCart();
   const { open } = useCartDialog();
@@ -45,10 +48,16 @@ export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
       <div aria-live="polite" className="my-5 flex items-center justify-between border-t border-surface-border pt-4">
         <span>선택한 옵션 · {choice}</span><strong className="text-xl">{item.price}</strong>
       </div>
-      <button type="button" aria-haspopup="dialog" disabled={!ready || !available || count >= CART_LIMIT} onClick={addToCart}
-        className="w-full rounded-xl bg-[#214c38] py-4 font-bold text-white enabled:hover:bg-safe disabled:opacity-60">
-        {available ? "장바구니 담기" : "가격 확인 후 담을 수 있어요"}
-      </button>
+      <div className="flex gap-2">
+        <button type="button" aria-label="찜하기" aria-pressed={liked} onClick={toggle}
+          className="grid shrink-0 place-items-center rounded-xl border border-surface-border bg-white px-3">
+          <HeartIcon filled={liked} />
+        </button>
+        <button type="button" aria-haspopup="dialog" disabled={!ready || !available || count >= CART_LIMIT} onClick={addToCart}
+          className="w-full rounded-xl bg-[#214c38] py-4 font-bold text-white enabled:hover:bg-safe disabled:opacity-60">
+          {available ? "장바구니 담기" : "가격 확인 후 담을 수 있어요"}
+        </button>
+      </div>
       {count >= CART_LIMIT && (
         <p className="mt-3 text-sm">최대 {CART_LIMIT}개까지 담을 수 있어요. <button type="button" className="underline" onClick={open}>장바구니 보기</button></p>
       )}
