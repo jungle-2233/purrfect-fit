@@ -2,6 +2,7 @@
 
 :root {
   --background: #f6ebe1;
+  --personalized: #faf2ea;
   --surface: #fcf8f5;
   --surface-card: rgba(255, 255, 255, 0.52);
   --surface-muted: #f3e7de;
@@ -21,6 +22,7 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-personalized: var(--personalized);
   --color-surface: var(--surface);
   --color-surface-card: var(--surface-card);
   --color-surface-muted: var(--surface-muted);
