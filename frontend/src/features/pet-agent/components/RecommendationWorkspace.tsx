@@ -11,8 +11,6 @@ import { RecommendationBuckets } from "./RecommendationBuckets";
 import { ScenarioToggleBar } from "./ScenarioToggleBar";
 import { StagePanel } from "./StagePanel";
 
-const SWITCH_BUTTON = "h-[28px] w-[74px] whitespace-nowrap rounded-[14px] text-[12px] font-bold transition sm:w-[92px]";
-
 export function RecommendationWorkspace() {
   const {
     activePet,
@@ -72,22 +70,13 @@ export function RecommendationWorkspace() {
               <h1 className="whitespace-nowrap text-[20px] font-black sm:text-[24px] leading-none text-foreground">
                 {isHomeMode ? homeTitle : "조건별 추천 탐색"}
               </h1>
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={isHomeMode ? handleToggleCloset : () => handleSelectScenario("home")}
-                  className={`${SWITCH_BUTTON} bg-brand text-white hover:bg-brand-hover`}
-                >
-                  {isHomeMode ? homeSwitchLabel : "1-1 메인으로"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectScenario("default")}
-                  className={`${SWITCH_BUTTON} border border-surface-border bg-surface text-foreground-muted hover:bg-surface-muted`}
-                >
-                  전체 보기
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={isHomeMode ? handleToggleCloset : () => handleSelectScenario("home")}
+                className="h-[28px] w-[74px] shrink-0 whitespace-nowrap rounded-[14px] bg-brand text-[12px] font-bold text-white transition hover:bg-brand-hover sm:w-[92px]"
+              >
+                {isHomeMode ? homeSwitchLabel : "1-1 메인으로"}
+              </button>
             </div>
 
             <div className="mb-[6px] mt-[8px] shrink-0">
