@@ -1,5 +1,10 @@
 import type { MockPetProfile } from "@/entities/pet/types";
-import type { AuthState, LoginResult, SocialAuthProvider } from "./types";
+import type {
+  AuthProvider,
+  AuthState,
+  LoginResult,
+  SocialAuthProvider,
+} from "./types";
 
 const STORAGE_KEY = "purrfect-fit-mock-auth-v1";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -118,6 +123,8 @@ function writeStateToSingleStorage(next: AuthState, target: StorageKind) {
   emitChange();
 }
 
+// 불변식: writeStateToSingleStorage가 항상 반대편 저장소를 비워 단일 저장소만 유지한다.
+// 따라서 sessionStorage에 값이 있으면 localStorage의 로그인 상태를 가리지 않는다는 전제로 우선 읽는다.
 function ensureHydrated() {
   if (hydratedFromStorage || typeof window === "undefined") {
     return;
@@ -142,6 +149,10 @@ function ensureHydrated() {
 function deriveDisplayNameFromEmail(email: string): string {
   const localPart = email.split("@")[0]?.trim();
   return localPart || "회원";
+}
+
+function buildMockUserId(provider: AuthProvider, email: string): string {
+  return provider === "email" ? `email:${email}` : `social:${provider}`;
 }
 
 export function subscribeAuth(listener: () => void): () => void {
@@ -180,7 +191,7 @@ export function loginWithEmail(
   const nextState: AuthState = {
     ...memoryState,
     session: {
-      userId: "user-demo-1",
+      userId: buildMockUserId("email", normalizedEmail),
       email: normalizedEmail,
       displayName: deriveDisplayNameFromEmail(normalizedEmail),
       provider: "email",
@@ -194,13 +205,13 @@ export function loginWithEmail(
 
 export function loginWithSocial(
   provider: SocialAuthProvider,
-  rememberMe = true,
+  rememberMe = false,
 ): LoginResult {
   const profile = SOCIAL_PROFILES[provider];
   const nextState: AuthState = {
     ...memoryState,
     session: {
-      userId: "user-demo-1",
+      userId: buildMockUserId(provider, profile.email),
       email: profile.email,
       displayName: profile.displayName,
       provider,
