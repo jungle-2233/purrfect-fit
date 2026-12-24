@@ -24,7 +24,7 @@ export function HomePersonalizedSection() {
   return (
     <section
       id="for-pet"
-      className="scroll-mt-[120px] border-y border-[#e7d7c8] bg-personalized py-14"
+      className="scroll-mt-[98px] border-y border-[#e7d7c8] bg-personalized py-14 md:scroll-mt-[126px]"
     >
       <div className="mx-auto max-w-[1280px] px-5 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
