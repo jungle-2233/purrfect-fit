@@ -16,7 +16,12 @@ export function MyMenu() {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
 
-  if (!session) return <Link href="/login" className={button}>{icon}로그인</Link>;
+  const loginHref =
+    pathname && pathname !== "/" && pathname !== "/login" && pathname !== "/signup"
+      ? `/login?next=${encodeURIComponent(pathname)}`
+      : "/login";
+
+  if (!session) return <Link href={loginHref} className={button}>{icon}로그인</Link>;
   if (pathname !== "/my-page") return <Link href="/my-page" className={button}>{icon}마이</Link>;
 
   return (

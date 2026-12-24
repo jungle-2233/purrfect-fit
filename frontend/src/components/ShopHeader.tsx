@@ -13,6 +13,10 @@ export function ShopHeader({ query = "" }) {
   const pathname = usePathname();
   const [petMenuOpen, setPetMenuOpen] = useState(false);
   const showAiSearch = pathname !== "/pet-agent";
+  const loginHref =
+    pathname && pathname !== "/" && pathname !== "/login" && pathname !== "/signup"
+      ? `/login?next=${encodeURIComponent(pathname)}`
+      : "/login";
 
   return (
     <header className="sticky top-0 z-30 md:h-[76px] w-full bg-white">
@@ -104,7 +108,7 @@ export function ShopHeader({ query = "" }) {
                   </>
                 ) : (
                   <Link
-                    href="/login"
+                    href={loginHref}
                     onClick={() => setPetMenuOpen(false)}
                     className="block rounded-xl px-3 py-2 text-center font-bold text-brand hover:bg-surface-muted"
                   >

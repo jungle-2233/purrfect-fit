@@ -16,7 +16,19 @@ export interface MockUserSession {
   email: string;
   displayName: string;
   provider?: AuthProvider;
+  marketingOptIn?: boolean;
   activePetId: string | null;
+}
+
+export interface SignupPayload {
+  name: string;
+  email: string;
+  password: string;
+  passwordConfirm: string;
+  agreedTerms: boolean;
+  agreedPrivacy: boolean;
+  marketingOptIn: boolean;
+  rememberMe?: boolean;
 }
 
 export interface AuthState {
