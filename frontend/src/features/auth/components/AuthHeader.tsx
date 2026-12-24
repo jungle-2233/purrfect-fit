@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PawIcon } from "@/components/icons";
+import { AuthCartButton } from "./AuthCartButton";
 
 interface AuthHeaderProps {
   actionLabel?: string;
@@ -51,12 +52,7 @@ export function AuthHeader({
             >
               전체 상품
             </Link>
-            <Link
-              href="/cart"
-              className="hidden shrink-0 whitespace-nowrap hover:text-[#1f1917] md:inline"
-            >
-              장바구니
-            </Link>
+            <AuthCartButton />
             <Link
               href={actionHref}
               className="shrink-0 whitespace-nowrap rounded-[6px] border border-surface-border px-3 py-1.5 text-xs font-bold text-[#332a26] transition hover:bg-[#fafafa]"
