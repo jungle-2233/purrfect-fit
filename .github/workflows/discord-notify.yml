@@ -1,0 +1,34 @@
+name: Discord 알림
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+    branches: [dev, main]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 디스코드로 보내기
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          DEV_HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV }}
+          MAIN_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN }}
+        run: |
+          if [ "$BASE" = dev ] && [ "$MERGED" = true ]; then
+            HOOK="$DEV_HOOK"
+            MSG="✅ **dev 머지됨** — $TITLE (by $AUTHOR)
+          $URL"
+          elif [ "$BASE" = main ] && [ "$ACTION" != closed ]; then
+            HOOK="$MAIN_HOOK"
+            MSG="👀 **main PR 리뷰 요청** — $TITLE (by $AUTHOR)
+          $URL"
+          else
+            exit 0
+          fi
+          jq -n --arg c "$MSG" '{content: $c}' | curl -sf -H 'Content-Type: application/json' -d @- "$HOOK"
