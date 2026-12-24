@@ -4,13 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMockSession } from "@/features/auth/hooks/useMockSession";
 
-export function ShopHeader() {
+export function ShopHeader({ query = "" }) {
   const { session, pets, activePet, logout, selectActivePet } = useMockSession();
   const [petMenuOpen, setPetMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-30 h-[76px] w-full bg-white">
-      <div className="mx-auto flex h-full max-w-[1440px] items-center gap-6 px-6 xl:px-[120px]">
+    <header className="sticky top-0 z-30 md:h-[76px] w-full bg-white">
+      <div className="mx-auto flex h-full max-w-[1440px] flex-wrap items-center gap-2 px-3 py-2 md:flex-nowrap md:gap-4 md:px-6 md:py-0 xl:px-[120px]">
         <Link href="/" className="flex shrink-0 items-center gap-[11px]">
           <span className="flex size-[34px] items-center justify-center rounded-[10px] bg-brand">
             <img
@@ -20,22 +20,20 @@ export function ShopHeader() {
               height={20}
             />
           </span>
-          <span className="text-[22px] font-black tracking-[-0.03em] text-brand">
+          <span className="text-base lg:text-[22px] font-black tracking-[-0.03em] text-brand">
             이렇개 딱맞냥
           </span>
         </Link>
 
-        <div className="hidden h-[46px] max-w-[584px] flex-1 items-center gap-2.5 rounded-[10px] border border-surface-border bg-[#f8f4f0] px-[13px] md:flex">
-          <img
-            src="/figma-1223/icon-search.svg"
-            alt=""
-            width={22}
-            height={22}
-          />
-          <span className="text-[15px] text-foreground-muted">상품 검색</span>
-        </div>
+        <form action="/products" role="search" className="order-last flex h-10 w-full md:order-none md:h-[46px] md:max-w-[584px] md:min-w-0 md:flex-1 items-center gap-2.5 rounded-[10px] border border-surface-border bg-[#f8f4f0] px-[13px]">
+          <button type="submit" aria-label="검색">
+            <img src="/figma-1223/icon-search.svg" alt="" width={22} height={22} />
+          </button>
+          <input key={query} type="search" name="q" defaultValue={query} aria-label="상품 검색"
+            placeholder="상품명이나 브랜드를 검색해 보세요" className="min-w-0 flex-1 text-sm" />
+        </form>
 
-        <nav className="ml-auto flex shrink-0 items-center gap-5 text-[14px] font-bold text-foreground">
+        <nav className="ml-auto flex shrink-0 items-center gap-2 text-[13px] lg:gap-5 font-bold text-foreground">
           <div className="relative">
             <button
               type="button"
@@ -49,7 +47,7 @@ export function ShopHeader() {
                 height={30}
                 className="size-[30px] rounded-full object-cover"
               />
-              <span className="text-[13px]">
+              <span className="sr-only lg:not-sr-only">
                 {activePet ? `내 반려동물 (${activePet.name})` : "내 반려동물"}
               </span>
             </button>
@@ -108,7 +106,7 @@ export function ShopHeader() {
               width={22}
               height={22}
             />
-            <span>장바구니</span>
+            <span className="sr-only lg:not-sr-only">장바구니</span>
           </button>
 
           {session ? (
