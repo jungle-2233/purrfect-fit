@@ -2,28 +2,32 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useCartDialog } from "@/components/CartDialog";
 import { products } from "@/entities/product/shopProducts";
 import { useCart } from "@/entities/cart/useCart";
 import { CART_LIMIT, summarize, won } from "@/entities/cart/cart";
 import { CartRow } from "./CartRow";
 import { cartReturnPath } from "../cartReturnPath";
 
-export function CartScreen({ from }: { from?: string | string[] }) {
+export function CartScreen({ from, popup = false }: { from?: string | string[]; popup?: boolean }) {
+  const { close, navigateFromCart } = useCartDialog();
+  const Container = popup ? "section" : "main";
+  const closeStyle = "grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted";
+  const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
   const { lines, count, error, dispatch, ready } = useCart();
   const { rows, subtotal, shipping, total, remaining } = summarize(lines, products);
-  const [review, setReview] = useState(false);
   const closeHref = cartReturnPath(from, products);
 
   return (
-    <main className="flex min-h-dvh flex-1 justify-center bg-[#7f7a78] p-2 sm:p-6 lg:py-[50px]">
+    <Container className={popup ? "min-h-[min(65dvh,640px)]" : "flex min-h-dvh flex-1 justify-center bg-[#7f7a78] p-2 sm:p-6 lg:py-[50px]"}>
       <div className="w-full max-w-[1160px] rounded-[20px] bg-white px-4 pt-5 pb-10 sm:px-8">
         <header className="mb-6 flex items-center justify-between">
-          <h1 className="text-[22px] font-black">{review && count ? "주문 확인" : "장바구니"}</h1>
-          <Link href={closeHref} replace aria-label="장바구니 닫기"
-            className="grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted">
-            <Image src="/cart/close.svg" alt="" width={16} height={16} />
-          </Link>
+          <h1 className="text-[22px] font-black">장바구니</h1>
+          {popup ? (
+            <button type="button" onClick={close} aria-label="장바구니 닫기" className={closeStyle}>{icon}</button>
+          ) : (
+            <Link href={closeHref} replace aria-label="장바구니 닫기" className={closeStyle}>{icon}</Link>
+          )}
         </header>
         {error && <p role="alert" className="mb-4 text-danger">{error}</p>}
         {!ready ? <p role="status">장바구니를 불러오고 있어요.</p> : !count ? (
@@ -32,7 +36,10 @@ export function CartScreen({ from }: { from?: string | string[] }) {
               <Image src="/figma-1223/icon-bag.svg" alt="" width={34} height={34} />
             </div>
             <p className="text-lg font-bold">장바구니가 비어 있어요.</p>
-            <Link href="/products" className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
+            <Link href="/products" onNavigate={event => {
+                event.preventDefault();
+                navigateFromCart("/products");
+              }} className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
               상품 둘러보기
             </Link>
           </div>
@@ -41,7 +48,7 @@ export function CartScreen({ from }: { from?: string | string[] }) {
             <ul className="space-y-4" aria-label="담은 상품">
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.option} product={product} line={line}
-                  amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} review={review} />
+                  amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} />
               ))}
             </ul>
             <aside className="space-y-4 lg:sticky lg:top-6">
@@ -65,22 +72,17 @@ export function CartScreen({ from }: { from?: string | string[] }) {
                 </div>
                 <p className="mt-3 text-xs text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
               </section>
-              <button type="button" onClick={() => setReview(!review)}
-                className="h-14 w-full rounded-[18px] bg-brand font-bold text-white hover:bg-brand-hover">
-                {review ? "장바구니 수정하기" : "주문하기"}
+              <button type="button" disabled
+                className="h-14 w-full cursor-not-allowed rounded-[18px] bg-brand font-bold text-white">
+                주문하기
               </button>
-              <p className="text-xs leading-relaxed text-foreground-muted" role="status">
-                {review ? "주문 내역 미리보기입니다. 주문 생성과 결제는 아직 지원하지 않아요." : (
-                  <>주문 내용을 확인한 후 승인해야 결제돼요.<br />한 번에 {CART_LIMIT}개까지 담을 수 있어요.</>
-                )}
+              <p className="text-xs leading-relaxed text-foreground-muted">
+                한 번에 {CART_LIMIT}개까지 담을 수 있어요.
               </p>
-              <Link className="block text-center text-sm font-bold text-brand underline underline-offset-4" href="/products">
-                쇼핑 계속하기
-              </Link>
             </aside>
           </div>
         )}
       </div>
-    </main>
+    </Container>
   );
 }

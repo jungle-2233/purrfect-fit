@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useDogProfile } from "../hooks/useDogProfile";
 import { AllergyCard } from "./AllergyCard";
 import { BasicInfoCard } from "./BasicInfoCard";
@@ -10,6 +11,14 @@ import { PreferenceCard } from "./PreferenceCard";
 
 export function DogProfileForm() {
   const { status, isNew, form, errors, setField, pickPhoto, save } = useDogProfile();
+
+  // 마이페이지의 "가슴둘레 넣기"처럼 /dog-profile#chestCm으로 오면 그 칸으로 간다.
+  const isLoaded = status !== "loading" && status !== "loadFailed";
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!isLoaded || !id) return;
+    (document.getElementById(id) ?? document.getElementsByName(id)[0])?.focus();
+  }, [isLoaded]);
 
   if (status === "loading") return <p role="status">프로필을 불러오는 중이에요.</p>;
   if (status === "loadFailed") {

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
 import { checkPhoto, readPhoto } from "../photo";
-import { emptyForm, toDateString, toForm, toProfile, validate } from "../profileForm";
+import { emptyForm, toForm, toProfile, validate } from "../profileForm";
+import { toDateString } from "@/lib/date";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
