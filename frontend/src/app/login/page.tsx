@@ -1,13 +1,15 @@
-import { ShopHeader } from "@/components/ShopHeader";
+import { AuthHeader } from "@/features/auth/components/AuthHeader";
 import { LoginForm } from "@/features/auth/components/LoginForm";
+import { HomeFooter } from "@/features/catalog/components/HomeFooter";
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen flex-col">
-      <ShopHeader />
-      <main className="flex flex-1 items-start">
+    <div className="flex min-h-screen flex-col bg-white text-[#1f1917]">
+      <AuthHeader />
+      <main className="flex flex-1 items-start justify-center bg-white">
         <LoginForm />
       </main>
+      <HomeFooter />
     </div>
   );
 }

@@ -10,7 +10,7 @@ export function HomeBestSection() {
   const items = getBestProducts(activeTab);
 
   return (
-    <section id="best" className="scroll-mt-[120px] bg-white py-14">
+    <section id="best" className="scroll-mt-[98px] bg-white py-14 md:scroll-mt-[126px]">
       <div className="mx-auto max-w-[1280px] px-5 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

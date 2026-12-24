@@ -86,12 +86,6 @@ export const RECOMMENDATION_SCENARIOS: ScenarioDefinition[] = [
   },
 ];
 
-export const HOME_QUICK_CHIPS = [
-  { label: "눈길 여행 준비물", text: "이번 금요일부터 강원도 2박 3일 눈길 여행 가. 패딩이랑 간식 5만원 안으로 골라줘" },
-  { label: "먹던 사료 품절", text: "먹던 사료가 품절인데 닭 없는 사료나 간식 찾아줘" },
-  { label: "소포장 간식", text: "부드러운 소포장 간식 2만원 안으로 찾아줘" },
-];
-
 export const DEV_TEST_UTTERANCES = [
   "다리 끼우는 옷 싫어해",
   "연어 먹으면 긁어",

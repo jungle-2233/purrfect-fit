@@ -13,7 +13,7 @@ export function ShopHeader({ query = "" }) {
   const showAiSearch = pathname !== "/pet-agent";
 
   return (
-    <header className="sticky top-0 z-30 md:h-[76px] w-full bg-white">
+    <header className="sticky top-0 z-40 md:h-[76px] w-full bg-white">
       <div className="mx-auto flex h-full max-w-[1440px] flex-wrap items-center gap-2 px-3 py-2 md:flex-nowrap md:gap-4 md:px-6 md:py-0 xl:px-[120px]">
         <Logo />
 

@@ -23,7 +23,7 @@ export function HomeShowcase() {
       <HomePersonalizedSection />
       <HomeBestSection />
 
-      <section id="food-snack" className="scroll-mt-[120px] border-t border-[#f1eeec] bg-white py-14">
+      <section id="food-snack" className="scroll-mt-[98px] border-t border-[#f1eeec] bg-white py-14 md:scroll-mt-[126px]">
         <div className="mx-auto max-w-[1280px] px-5 lg:px-8">
           <div className="flex items-end justify-between gap-2">
             <div>
@@ -50,7 +50,7 @@ export function HomeShowcase() {
         </div>
       </section>
 
-      <section id="popular" className="scroll-mt-[120px] border-t border-[#f1eeec] bg-white py-14">
+      <section id="popular" className="scroll-mt-[98px] border-t border-[#f1eeec] bg-white py-14 md:scroll-mt-[126px]">
         <div className="mx-auto max-w-[1280px] px-5 lg:px-8">
           <div className="flex items-end justify-between gap-2">
             <div>
