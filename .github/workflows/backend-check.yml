@@ -1,0 +1,32 @@
+name: backend-check
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+# 같은 PR에 새 커밋이 올라오면 이전 검사를 취소한다
+concurrency:
+  group: backend-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: cp .env.example .env
+      - run: docker compose up -d --wait db
+      # 변경 이력이 두 갈래면 여기서 실패한다
+      - run: uv run alembic upgrade head
+      # 모델만 고치고 변경 파일을 빼먹으면 여기서 실패한다
+      - run: uv run alembic check
+      - run: uv run pytest

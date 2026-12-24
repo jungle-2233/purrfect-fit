@@ -14,8 +14,17 @@ export function MyMenu() {
   const pathname = usePathname();
   const router = useRouter();
 
+  const loginHref =
+    pathname && pathname !== "/" && pathname !== "/login" && pathname !== "/signup"
+      ? `/login?next=${encodeURIComponent(pathname)}`
+      : "/login";
+
   if (!session) {
-    return <Link href="/login" className="flex shrink-0 items-center gap-1.5 hover:opacity-80">{icon}로그인</Link>;
+    return (
+      <Link href={loginHref} className="flex shrink-0 items-center gap-1.5 hover:opacity-80">
+        {icon}로그인
+      </Link>
+    );
   }
   if (pathname !== "/my-page") {
     return <Link href="/my-page" aria-label="마이페이지" title="마이페이지" className="hover:opacity-80">{icon}</Link>;

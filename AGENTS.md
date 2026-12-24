@@ -1,6 +1,6 @@
 # 공통 규칙
 
-프론트엔드 규칙은 `frontend/AGENTS.md`에 있다.
+프론트엔드 규칙은 `frontend/AGENTS.md`, 백엔드 규칙은 `backend/AGENTS.md`에 있다.
 
 ## 커밋
 
@@ -13,10 +13,11 @@
 ## PR
 
 - 기능 하나에 브랜치 하나, PR 하나. 프론트와 백을 함께 고쳐도 PR은 하나로 올리고 커밋만 나눈다.
+- PR 본문은 `.github/pull_request_template.md` 형식을 따른다.
 
 ## 프로젝트
 
-- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI(예정).
+- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI.
 
 ## 브랜치
 

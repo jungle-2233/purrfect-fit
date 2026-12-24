@@ -3,6 +3,7 @@ import type {
   AuthProvider,
   AuthState,
   LoginResult,
+  SignupPayload,
   SocialAuthProvider,
 } from "./types";
 
@@ -200,6 +201,50 @@ export function loginWithEmail(
   };
 
   writeStateToSingleStorage(nextState, rememberMe ? "local" : "session");
+  return { ok: true };
+}
+
+export function signupWithEmail(payload: SignupPayload): LoginResult {
+  const displayName = payload.name.trim();
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
+  if (!displayName) {
+    return { ok: false, error: "이름(닉네임)을 입력해 주세요." };
+  }
+
+  if (!normalizedEmail) {
+    return { ok: false, error: "이메일을 입력해 주세요." };
+  }
+
+  if (!EMAIL_PATTERN.test(normalizedEmail)) {
+    return { ok: false, error: "이메일 형식을 확인해 주세요." };
+  }
+
+  if (!payload.password) {
+    return { ok: false, error: "비밀번호를 입력해 주세요." };
+  }
+
+  if (payload.password !== payload.passwordConfirm) {
+    return { ok: false, error: "비밀번호가 일치하지 않습니다." };
+  }
+
+  if (!payload.agreedTerms || !payload.agreedPrivacy) {
+    return { ok: false, error: "필수 약관에 동의해 주세요." };
+  }
+
+  const nextState: AuthState = {
+    ...memoryState,
+    session: {
+      userId: buildMockUserId("email", normalizedEmail),
+      email: normalizedEmail,
+      displayName,
+      provider: "email",
+      marketingOptIn: payload.marketingOptIn,
+      activePetId: memoryState.pets[0]?.petId ?? null,
+    },
+  };
+
+  writeStateToSingleStorage(nextState, payload.rememberMe ? "local" : "session");
   return { ok: true };
 }
 
