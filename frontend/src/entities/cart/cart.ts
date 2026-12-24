@@ -1,0 +1,91 @@
+import type { CartAction, CartLine } from "./types";
+
+export const CART_LIMIT = 10;
+export const FREE_SHIPPING = 50000;
+const DELIVERY_FEE = 3000;
+
+type SaleItem = { productId: string; choices: string[]; unitPrice: number | null };
+
+function match(a: CartLine, b: Pick<CartLine, "productId" | "option">) {
+  return a.productId === b.productId && a.option === b.option;
+}
+
+function merge(lines: CartLine[], next: CartLine) {
+  const existing = lines.find(line => match(line, next));
+  if (!existing) return [...lines, next];
+  return lines.map(line => line === existing
+    ? { ...line, quantity: line.quantity + next.quantity }
+    : line);
+}
+
+export function itemCount(lines: CartLine[]) {
+  return lines.reduce((sum, line) => sum + line.quantity, 0);
+}
+
+function findItem<T extends SaleItem>(items: T[], line: CartLine) {
+  return items.find(item => item.productId === line.productId &&
+    item.unitPrice !== null && item.choices.includes(line.option));
+}
+
+// 가격과 상품 정보는 저장하지 않고 현재 카탈로그에서 다시 확인한다.
+export function readLines(raw: string | null, items: SaleItem[]) {
+  if (!raw) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  let lines: CartLine[] = [];
+  for (const entry of data) {
+    if (!entry || !Number.isInteger(entry.quantity) || entry.quantity < 1 ||
+        entry.quantity + itemCount(lines) > CART_LIMIT || !findItem(items, entry)) continue;
+    const { productId, option, quantity } = entry;
+    lines = merge(lines, { productId, option, quantity });
+  }
+  return lines;
+}
+
+export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]) {
+  if (action.type === "add") {
+    const next = { productId: action.productId, option: action.option, quantity: 1 };
+    if (!findItem(items, next)) throw new Error("가격과 옵션을 확인해 주세요.");
+    if (itemCount(lines) >= CART_LIMIT) throw new Error("한 번에 10개까지 담을 수 있어요.");
+    return merge(lines, next);
+  }
+
+  const target = lines.find(line => match(line, action.line));
+  if (!target) throw new Error("장바구니가 변경됐어요. 다시 확인해 주세요.");
+  if (action.type === "remove") return lines.filter(line => line !== target);
+  if (action.type === "quantity") {
+    const quantity = target.quantity + action.delta;
+    if (quantity < 1 || itemCount(lines) + action.delta > CART_LIMIT) return lines;
+    return lines.map(line => line === target ? { ...line, quantity } : line);
+  }
+
+  const changed = { ...target, option: action.option };
+  if (!findItem(items, changed)) throw new Error("선택할 수 없는 옵션이에요.");
+  if (lines.some(line => line !== target && match(line, changed))) {
+    return merge(lines.filter(line => line !== target), changed);
+  }
+  return lines.map(line => line === target ? changed : line);
+}
+
+export function summarize<T extends SaleItem>(lines: CartLine[], items: T[]) {
+  const rows = lines.flatMap(line => {
+    const product = findItem(items, line);
+    if (!product || product.unitPrice === null) return [];
+    return [{ line, product, amount: product.unitPrice * line.quantity }];
+  });
+  const subtotal = rows.reduce((sum, row) => sum + row.amount, 0);
+  const shipping = rows.length && subtotal < FREE_SHIPPING ? DELIVERY_FEE : 0;
+  return {
+    rows, subtotal, shipping, total: subtotal + shipping,
+    remaining: Math.max(0, FREE_SHIPPING - subtotal),
+  };
+}
+
+export function won(value: number) {
+  return value.toLocaleString("ko-KR") + "원";
+}

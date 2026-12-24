@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EmptyFloor } from "./EmptyFloor";
 
 type Cm = { neck?: number | null; chest: number; back: number };
 
@@ -24,7 +25,9 @@ type DogFittingViewerProps = {
   tailUrl?: string;
   fitUrl: string;
   frontAngle?: number;
-  /** 불러오는 중이거나 실패했을 때 대신 보여줄 화면 */
+  /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
+  loadingMessage: string;
+  /** 불러오지 못했을 때만 대신 보여줄 화면 */
   fallback: ReactNode;
   /** 털 살랑거리기 */
   sway?: boolean;
@@ -47,6 +50,7 @@ export function DogFittingViewer({
   tailUrl,
   fitUrl,
   frontAngle = -90,
+  loadingMessage,
   fallback,
   sway = false,
   wag = false,
@@ -136,22 +140,43 @@ export function DogFittingViewer({
     viewer?.wag(wag);
   }, [viewer, wag]);
 
-  const message = failed
-    ? "3D를 열지 못해 사진으로 보여드려요"
-    : ready
-      ? garmentUrl && garmentError
-      : "3D를 불러오는 중이에요";
+  const loading = !ready && !failed;
+  const message = failed ? "3D를 열지 못해 사진으로 보여드려요" : garmentUrl && garmentError;
 
   return (
     <div className="relative size-full">
+      {/* 받침대는 3D가 다 나타난 뒤(0.3초)에 치운다. 먼저 치우면 받침대가 깜빡인다. */}
+      {!failed && (
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            ready
+              ? "invisible transition-[visibility] delay-300 duration-0 motion-reduce:transition-none"
+              : ""
+          }`}
+        >
+          <EmptyFloor />
+        </div>
+      )}
       <div
         ref={box}
         role="img"
         aria-label={label}
         aria-hidden={!ready}
-        className={`absolute inset-0 ${ready ? "cursor-grab active:cursor-grabbing" : "invisible"}`}
+        className={`absolute inset-0 ${
+          ready
+            ? "cursor-grab opacity-100 transition-opacity duration-300 active:cursor-grabbing motion-reduce:transition-none"
+            : "pointer-events-none opacity-0"
+        }`}
       />
-      {!ready && fallback}
+      {failed && fallback}
+      {loading && (
+        <p
+          role="status"
+          className="shadow-pawfit-sm absolute bottom-[12px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[15px] bg-white px-[13px] py-[5px] text-[12px] font-medium text-foreground-muted"
+        >
+          {loadingMessage}
+        </p>
+      )}
       {message && (
         <p
           role="status"

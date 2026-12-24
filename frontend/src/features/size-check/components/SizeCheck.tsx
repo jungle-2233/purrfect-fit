@@ -27,49 +27,50 @@ export function SizeCheck({ product }: { product: Product }) {
   const selectedName = pickedName ?? recommendedName;
 
   return (
-    <div className="grid items-start gap-6 rounded-[20px] bg-white p-5 md:p-8 lg:grid-cols-[420px_1fr]">
-      <div>
-        <div className="relative h-[280px] overflow-hidden rounded-2xl bg-(--notice)">
-          <Image src={product.imageUrl} alt={product.name} fill sizes="420px" className="object-cover" />
+    <div className="grid gap-4 md:grid-cols-2">
+      <section aria-labelledby="product-name" className="grid items-start gap-8 rounded-[20px] bg-white p-5 md:col-span-2 md:grid-cols-2 md:p-6">
+        <div className="relative h-[280px] overflow-hidden rounded-2xl bg-(--notice) md:h-[440px]">
+          <Image src={product.imageUrl} alt={product.name} fill priority sizes="(min-width:768px) 560px, 100vw" className="object-cover" />
         </div>
-        <h1 className="mt-4 text-lg font-bold">{product.name}</h1>
-        <p className="text-2xl font-bold">{product.price.toLocaleString("ko-KR")}원</p>
-        <fieldset className="mt-4 mb-5 flex flex-wrap items-center gap-2">
-          <legend className="float-left mr-6 text-[13px] font-bold">사이즈</legend>
-          {product.sizes.map(({ name }) => (
-            <label
-              key={name}
-              className="flex h-8 cursor-pointer items-center rounded-full border border-(--line) px-4 text-[13px] font-bold has-checked:border-(--brand) has-checked:bg-(--brand) has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--brand)"
-            >
-              <input type="radio" name="size" className="sr-only" checked={selectedName === name} onChange={() => setPickedName(name)} />
-              {name === recommendedName ? `${name} · 추천` : name}
-            </label>
-          ))}
-        </fieldset>
-        <Card title="옷 치수">
-          <ul className="text-[13px] leading-[21px] text-(--sub)">
-            {product.sizes.map((size) => (
-              <li key={size.name}>
-                {size.name} · {PARTS.map(({ key, label }) => `${label} ${size[key] === null ? "미기재" : `${size[key]}cm`}`).join(" / ")}
-              </li>
+        <div className="@container min-w-0">
+          <p className="text-[13px] font-bold text-(--sub)">의류·하네스 · {product.brand}</p>
+          <h1 id="product-name" className="mt-1 text-[28px] leading-10 font-bold">{product.name}</h1>
+          <p className="mt-1 border-b border-(--line) pb-4 text-2xl font-bold">{product.price.toLocaleString("ko-KR")}원</p>
+          <fieldset className="my-4 flex flex-wrap items-center gap-2">
+            <legend className="float-left mr-6 text-[13px] font-bold">사이즈</legend>
+            {product.sizes.map(({ name }) => (
+              <label
+                key={name}
+                className="flex h-8 cursor-pointer items-center rounded-full border border-(--line) px-4 text-[13px] font-bold has-checked:border-(--brand) has-checked:bg-(--brand) has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--brand)"
+              >
+                <input type="radio" name="size" className="sr-only" checked={selectedName === name} onChange={() => setPickedName(name)} />
+                {name === recommendedName ? `${name} · 추천` : name}
+              </label>
             ))}
-          </ul>
-        </Card>
-      </div>
-
-      <div className="grid gap-3">
-        {dog.profile ? (
-          <VerdictCard verdict={verdict} measures={dog.profile} dog={dog} />
-        ) : (
-          <Card title="우리 아이에게 맞는지 보려면">
-            <p className="mb-3 text-[13px]">강아지 프로필을 먼저 등록해 주세요. 치수는 비워 둬도 돼요.</p>
-            <Link href="/dog-profile" className="self-start rounded-[10px] bg-(--brand) px-4 py-2 text-sm font-bold text-white">
-              프로필 등록하기
-            </Link>
-          </Card>
-        )}
-        <SizeSummary sizes={product.sizes} dog={measures} verdict={verdict} selected={product.sizes.find(({ name }) => name === selectedName)} />
-      </div>
+          </fieldset>
+          {dog.profile ? (
+            <VerdictCard verdict={verdict} measures={dog.profile} dog={dog} />
+          ) : (
+            <Card title="우리 아이에게 맞는지 보려면">
+              <p className="mb-3 text-[13px]">강아지 프로필을 먼저 등록해 주세요. 치수는 비워 둬도 돼요.</p>
+              <Link href="/dog-profile" className="self-start rounded-[10px] bg-(--brand) px-4 py-2 text-sm font-bold text-white">
+                프로필 등록하기
+              </Link>
+            </Card>
+          )}
+          <p className="mt-4 text-[13px] text-(--sub)">{selectedName ? `선택한 사이즈 · ${selectedName}` : "사이즈를 골라 주세요"}</p>
+        </div>
+      </section>
+      <SizeSummary sizes={product.sizes} dog={measures} verdict={verdict} selected={product.sizes.find(({ name }) => name === selectedName)} />
+      <Card title="옷 치수">
+        <ul className="text-[13px] leading-[21px] text-(--sub)">
+          {product.sizes.map((size) => (
+            <li key={size.name}>
+              {size.name} · {PARTS.map(({ key, label }) => `${label} ${size[key] === null ? "미기재" : `${size[key]}cm`}`).join(" / ")}
+            </li>
+          ))}
+        </ul>
+      </Card>
     </div>
   );
 }

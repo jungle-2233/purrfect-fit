@@ -7,6 +7,7 @@ export type ProductSize = Measures & { name: string };
 
 export type Product = {
   name: string;
+  brand: string;
   price: number;
   imageUrl: string;
   /** 작은 사이즈부터 순서대로 */
