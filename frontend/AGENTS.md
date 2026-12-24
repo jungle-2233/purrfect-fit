@@ -35,6 +35,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## 코드 작성 규칙
 
+- 새 화면이나 요소를 만들기 전에 `src/components/`·`src/entities/`·`src/lib/`에 이미 있는 공통 컴포넌트·데이터·함수를 먼저 확인해 재사용한다.
+- 공통 컴포넌트·공통 데이터를 수정할 때는 모든 사용처를 먼저 확인하고, 다른 화면의 레이아웃·색상·동작이 의도치 않게 바뀌지 않게 한다. 영향이 있으면 먼저 알린다.
 - 파일 하나는 한 가지 역할만 맡는다.
 - 코드를 추가하기 전에 어느 파일에 둘지 먼저 정한다. 300줄을 넘길 것 같으면 먼저 나눈다 (ESLint `max-lines`가 막는다).
 - 서버 호출과 계산 코드를 화면 컴포넌트 안에 쓰지 않는다.
