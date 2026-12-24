@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { getHomeProductMeta } from "../homeData";
 import { HeartIcon } from "./HeartIcon";
-import { useWishlist } from "../hooks/useWishlist";
+import { useWishlist } from "@/entities/product/useWishlist";
 import type { Product } from "../types";
 
 export interface HomeProductCardProps {
