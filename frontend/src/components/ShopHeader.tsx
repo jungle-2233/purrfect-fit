@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { CartLink } from "./CartLink";
 import { usePathname } from "next/navigation";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { PawIcon } from "./icons";
@@ -113,18 +114,7 @@ export function ShopHeader({ query = "" }) {
             )}
           </div>
 
-          <button
-            type="button"
-            className="flex items-center gap-1.5 hover:opacity-80"
-          >
-            <img
-              src="/figma-1223/icon-bag.svg"
-              alt=""
-              width={22}
-              height={22}
-            />
-            <span className="sr-only lg:not-sr-only">장바구니</span>
-          </button>
+          <CartLink />
 
           {session ? (
             <button

@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { BagIcon, PawIcon, SearchIcon, UserIcon } from "./icons";
+import { PawIcon, SearchIcon, UserIcon } from "./icons";
+import { CartLink } from "./CartLink";
 
-// 검색, 장바구니, 마이는 화면이 생기면 연결한다.
+// 검색, 마이는 화면이 생기면 연결한다.
 const pending = "flex items-center gap-1.5 disabled:cursor-default";
 
 export function SiteHeader() {
@@ -25,10 +26,7 @@ export function SiteHeader() {
             </span>
             <span className="max-sm:sr-only">내 반려동물</span>
           </Link>
-          <button type="button" disabled title="준비 중" className={pending}>
-            <BagIcon className="size-[22px] text-(--brand)" />
-            <span className="max-sm:sr-only">장바구니</span>
-          </button>
+          <CartLink />
           <button type="button" disabled title="준비 중" className={pending}>
             <UserIcon className="size-5 text-(--brand)" />
             <span className="max-sm:sr-only">마이</span>
