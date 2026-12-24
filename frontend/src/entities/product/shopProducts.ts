@@ -1,8 +1,8 @@
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 
 export const categories = {
-  clothes: "의류·하네스",
-  harness: "의류·하네스",
+  clothes: "의류·패션",
+  harness: "산책·외출",
   gear: "산책·외출",
   food: "사료",
   snack: "간식",
@@ -54,7 +54,8 @@ export const products = [
     const sized = item.category === "clothes" || item.category === "harness" || item.productId === "prod-snow-shoes";
     return {
       productId: item.productId, name: item.name.replaceAll("\n", " "),
-      brand: item.brand, category: categories[item.category],
+      brand: item.brand,
+      category: item.productId === "prod-snow-shoes" ? categories.clothes : categories[item.category],
       unitPrice: item.price,
       description: item.ingredients.length ? `주원료 · ${item.ingredients.join(", ")}` : item.tags.join(" · "),
       tags: [...item.tags, ...item.ingredients],
