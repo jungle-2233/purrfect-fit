@@ -1,9 +1,11 @@
 import type { MockPetProfile } from "@/entities/pet/types";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 import { evaluateCatalog } from "./evaluator";
+import { SAMPLE_CLOSET_PRODUCT_IDS } from "./fixtures/closet";
 import { parseUserUtteranceMock } from "./parser";
 import type {
   ActiveCondition,
+  CatalogProduct,
   ParsedUtteranceResult,
   ProductCategory,
   RecommendationEvaluationResult,
@@ -16,6 +18,13 @@ export function parseUtterance(
   simulateAiFailure: boolean,
 ): ParsedUtteranceResult {
   return parseUserUtteranceMock(text, simulateAiFailure);
+}
+
+/** 내 옷장에 있는 상품. 순서는 예시 목록을 따른다. */
+export function fetchClosetProducts(categoryTab: ProductCategory): CatalogProduct[] {
+  return SAMPLE_CLOSET_PRODUCT_IDS.flatMap((id) =>
+    SAMPLE_CATALOG.filter((product) => product.productId === id),
+  ).filter((product) => categoryTab === "all" || product.category === categoryTab);
 }
 
 export function fetchRecommendations(params: {

@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { fetchRecommendations, parseUtterance } from "../api";
+import { fetchClosetProducts, fetchRecommendations, parseUtterance } from "../api";
 import { RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
+import { pickHomeProducts } from "../homeProducts";
 import { buildProposalsFromChanges, mergeActiveConditions } from "../proposalHelpers";
 import type {
   ActiveCondition,
@@ -13,6 +14,7 @@ import type {
   ProposalScope,
   ScenarioId,
 } from "../types";
+import { useClosetDoor } from "./useClosetDoor";
 
 export interface ConversationNotice {
   intent: IntentKind;
@@ -20,6 +22,12 @@ export interface ConversationNotice {
   replyMessage: string;
   followUpQuestion?: string;
 }
+
+/** 오른쪽 화면을 통째로 바꾸는 동작. 옷장이 열리거나 닫히면 문 뒤에서 바꾼다. */
+type ViewAction =
+  | { type: "closet" }
+  | { type: "scenario"; id: ScenarioId }
+  | { type: "message"; text: string };
 
 const INITIAL_PREVIOUS_RECOMMENDED = [
   "prod-padding-b",
@@ -32,6 +40,7 @@ export function useRecommendationWorkspace() {
   const { activePet, updatePetProfile, restorePetSnapshot } = useMockSession();
 
   const [scenarioId, setScenarioId] = useState<ScenarioId>("home");
+  const [isClosetOpen, setIsClosetOpen] = useState(false);
   const [categoryTab, setCategoryTab] = useState<ProductCategory>("all");
   const [activeConditions, setActiveConditions] = useState<ActiveCondition[]>([]);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
@@ -69,9 +78,10 @@ export function useRecommendationWorkspace() {
       preferences: Array.from(new Set([...pet.preferences, value])),
     }));
 
-  const handleSelectScenario = (nextId: ScenarioId) => {
+  const showScenario = (nextId: ScenarioId) => {
     const def = RECOMMENDATION_SCENARIOS.find((item) => item.id === nextId);
     if (!def) return;
+    setIsClosetOpen(false);
     setScenarioId(nextId);
     setCategoryTab("all");
     setActiveConditions(def.initialConditions);
@@ -88,9 +98,14 @@ export function useRecommendationWorkspace() {
     );
   };
 
-  const handleSendMessage = (overrideText?: string) => {
-    const text = (overrideText ?? inputText).trim();
-    if (!text) return;
+  const openCloset = () => {
+    setIsClosetOpen(true);
+    setCategoryTab("all");
+  };
+
+  const applyMessage = (text: string) => {
+    setIsClosetOpen(false);
+    if (isClosetOpen) setCategoryTab("all"); // 옷장에서 고른 종류가 추천 결과를 거르지 않게
     const parsed = parseUtterance(text, scenarioId === "ai_failure");
     if (scenarioId === "home") setScenarioId("default");
     setLastNotice({
@@ -99,7 +114,6 @@ export function useRecommendationWorkspace() {
       replyMessage: parsed.replyMessage,
       followUpQuestion: parsed.followUpQuestion,
     });
-    setInputText("");
     if (parsed.intent === "question_or_hypothetical" || parsed.intent === "ai_failure") return;
 
     if (parsed.extractedConditions.length > 0) {
@@ -118,6 +132,28 @@ export function useRecommendationWorkspace() {
         ...prev.filter((item) => !created.some((next) => next.id === item.id)),
       ]);
     }
+  };
+
+  const { doorPhase, request, requestOnce } = useClosetDoor<ViewAction>({
+    isClosetOpen,
+    leadsToCloset: (action) => action.type === "closet",
+    apply: (action) => {
+      if (action.type === "closet") openCloset();
+      else if (action.type === "scenario") showScenario(action.id);
+      else applyMessage(action.text);
+    },
+  });
+
+  const handleToggleCloset = () =>
+    requestOnce(isClosetOpen ? { type: "scenario", id: "home" } : { type: "closet" });
+
+  const handleSelectScenario = (id: ScenarioId) => request({ type: "scenario", id });
+
+  const handleSendMessage = (overrideText?: string) => {
+    const text = (overrideText ?? inputText).trim();
+    if (!text) return;
+    setInputText("");
+    request({ type: "message", text });
   };
 
   const handleConfirmProposal = (proposalId: string, scope: ProposalScope) => {
@@ -185,6 +221,10 @@ export function useRecommendationWorkspace() {
     activePet,
     scenarioId,
     isHomeMode: scenarioId === "home",
+    isClosetOpen,
+    doorPhase,
+    homeProducts: isClosetOpen ? fetchClosetProducts(categoryTab) : pickHomeProducts(evaluation),
+    handleToggleCloset,
     categoryTab,
     setCategoryTab,
     activeConditions,

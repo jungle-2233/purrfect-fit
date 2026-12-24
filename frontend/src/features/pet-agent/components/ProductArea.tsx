@@ -1,0 +1,65 @@
+"use client";
+
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import type { DoorPhase } from "../hooks/useClosetDoor";
+import { ClosetDoors } from "./ClosetDoors";
+import { ClosetFrame } from "./ClosetFrame";
+
+// 스크롤바(8px)는 카드 오른쪽 여백에 놓인다. 안쪽 폭은 바깥 폭으로 계산해서 스크롤바가 생겨도 카드 폭이 그대로다.
+const SCROLLBAR =
+  "[&::-webkit-scrollbar]:w-[8px] [&::-webkit-scrollbar-track]:bg-transparent " +
+  "[&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-solid " +
+  "[&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[#8a6a52]/35 [&::-webkit-scrollbar-thumb]:bg-clip-padding " +
+  "hover:[&::-webkit-scrollbar-thumb]:bg-[#8a6a52]/60 " +
+  "supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-color:#cfbfb1_transparent] supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-width:thin]";
+
+interface ProductAreaProps {
+  inCloset: boolean;
+  doorPhase: DoorPhase | null;
+  /** 이 값이 바뀌면 스크롤을 맨 위로 돌린다. */
+  contentKey: string;
+  noticeText: string | null;
+  children: ReactNode;
+}
+
+/** 상품이 들어가는 칸. 넓은 화면(lg)에서는 이 안에서만 스크롤된다. */
+export function ProductArea({
+  inCloset,
+  doorPhase,
+  contentKey,
+  noticeText,
+  children,
+}: ProductAreaProps) {
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    scroller.current?.scrollTo({ top: 0, behavior: "instant" });
+  }, [contentKey]);
+
+  return (
+    <div className="@container relative -mx-[18px] lg:min-h-0 lg:flex-1">
+      {inCloset && <ClosetFrame />}
+      <div
+        ref={scroller}
+        className={`relative m-[8px] rounded-[6px] lg:absolute lg:top-[8px] lg:left-[8px] lg:right-0 lg:m-0 lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:rounded-r-none ${
+          inCloset ? "lg:bottom-[8px]" : "lg:bottom-0"
+        } ${SCROLLBAR}`}
+      >
+        <div className="w-[calc(100cqw-16px)] lg:h-full">{children}</div>
+      </div>
+
+      {doorPhase && <ClosetDoors phase={doorPhase} />}
+
+      <div
+        role="status"
+        className="pointer-events-none sticky bottom-[24px] z-20 -mt-[36px] flex h-[36px] items-center justify-center lg:absolute lg:inset-x-0 lg:mt-0"
+      >
+        {noticeText && (
+          <span className="shadow-pawfit rounded-full bg-brand px-4 py-2 text-[13px] font-bold text-white">
+            {noticeText}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+import type { CatalogProduct, ProductCategory, RecommendationEvaluationResult } from "./types";
+
+/**
+ * 첫 화면 "추천 상품"에 놓을 상품. 원래 첫 화면에 있던 showOnHome 상품을 앞에 그대로 두고, 나머지를 뒤에 더한다.
+ * 알레르기 성분이 든 상품(isSafetyConflict)은 showOnHome이어도 넣지 않는다.
+ * 더할 때 제외로 판정된 상품(이미 산 상품 등)은 개수를 채우려고 넣지 않는다.
+ */
+export function pickHomeProducts(evaluation: RecommendationEvaluationResult): CatalogProduct[] {
+  const usable = [...evaluation.recommended, ...evaluation.needsCheck];
+  return [
+    ...[...usable, ...evaluation.excluded].filter(
+      (item) => item.product.showOnHome && !item.isSafetyConflict,
+    ),
+    ...usable.filter((item) => !item.product.showOnHome),
+  ].map((item) => item.product);
+}
+
+const CATEGORY_OBJECT: Record<ProductCategory, string> = {
+  all: "상품을",
+  clothes: "옷을",
+  harness: "하네스를",
+  food: "사료를",
+  snack: "간식을",
+  gear: "용품을",
+};
+
+/** 고른 종류에 보여줄 상품이 없을 때의 문구. 예: "콩이에게 맞는 사료를 찾지 못했어요" */
+export function emptyHomeText(petName: string | undefined, category: ProductCategory): string {
+  return `${petName ?? "아이"}에게 맞는 ${CATEGORY_OBJECT[category]} 찾지 못했어요`;
+}

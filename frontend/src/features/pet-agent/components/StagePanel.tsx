@@ -43,15 +43,15 @@ export function StagePanel({
   };
 
   return (
-    <aside className="relative flex w-full flex-col lg:sticky lg:top-[100px] xl:w-[468px]">
-      <div className="mb-3 flex items-center justify-between gap-2">
+    <aside className="relative flex w-full flex-col lg:min-h-[632px] xl:w-[468px]">
+      <div className="mb-2 flex h-[28px] items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h2 className="text-[24px] font-black leading-none text-foreground">
             {activePet ? activePet.name : "아이 미선택"}
           </h2>
           <Link
             href="/"
-            className="shadow-pawfit-sm rounded-full bg-white/85 px-3 py-1 text-[11px] font-bold text-foreground hover:bg-white"
+            className="rounded-full border border-surface-border bg-surface px-3 py-1 text-[11px] font-bold text-foreground hover:bg-surface-muted"
           >
             ← 홈으로 돌아가기
           </Link>
@@ -99,7 +99,7 @@ export function StagePanel({
         </div>
       )}
 
-      <div className="shadow-pawfit relative mb-1 rounded-[18px] bg-surface px-4 py-3.5">
+      <div className="shadow-pawfit-sm relative z-10 mb-1 rounded-[18px] border border-surface-border bg-surface px-4 py-3">
         {lastNotice ? (
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -127,7 +127,7 @@ export function StagePanel({
             <p className="text-[16px] font-bold leading-snug text-foreground">
               필요한 걸 말해 주면 같이 골라 볼게요.
             </p>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {HOME_QUICK_CHIPS.map((chip) => (
                 <button
                   key={chip.label}
@@ -141,18 +141,22 @@ export function StagePanel({
             </div>
           </>
         )}
-        <img
-          src="/figma-1223/bubble-tail.svg"
-          alt=""
+        {/* 말풍선 꼬리: 말풍선 테두리와 이어지도록 양옆에만 선을 긋는다. */}
+        <svg
+          viewBox="0 0 22 13"
           width={22}
-          height={12}
-          className="pointer-events-none absolute -bottom-[11px] left-[275px]"
-        />
+          height={13}
+          aria-hidden
+          className="pointer-events-none absolute -bottom-[13px] left-[275px] fill-surface stroke-surface-border"
+        >
+          <path d="M0 0H22L11 12Z" stroke="none" />
+          <path d="M0 0.5L11 12L22 0.5" fill="none" />
+        </svg>
       </div>
 
       <PetStage />
 
-      <div className="shadow-pawfit mt-1 rounded-[18px] bg-[#fffcfa]/95 p-3">
+      <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
         <div className="mb-2 flex items-center justify-between gap-2 px-1">
           <p className="text-[12px] font-medium text-foreground-muted">
             말해 주면 프로필과 구매 이력을 함께 보고 골라요.
