@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { HOME_QUICK_CHIPS } from "../fixtures/scenarios";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
@@ -46,17 +45,9 @@ export function StagePanel({
     // 높이 632px에서 최대 40px까지 늘려 입력칸을 내린다. 낮은 화면에서는 입력칸이 잘리지 않을 만큼만 늘린다.
     <aside className="relative flex w-full flex-col lg:min-h-[calc(632px+clamp(0px,100vh-740px,40px))] xl:w-[468px]">
       <div className="mb-2 flex h-[28px] items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-[24px] font-black leading-none text-foreground">
-            {activePet ? activePet.name : "아이 미선택"}
-          </h2>
-          <Link
-            href="/"
-            className="rounded-full border border-surface-border bg-surface px-3 py-1 text-[11px] font-bold text-foreground hover:bg-surface-muted"
-          >
-            ← 홈으로 돌아가기
-          </Link>
-        </div>
+        <h2 className="text-[24px] font-black leading-none text-foreground">
+          {activePet ? activePet.name : "아이 미선택"}
+        </h2>
         <button
           type="button"
           onClick={() => setShowProfile((prev) => !prev)}
