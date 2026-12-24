@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMockSession } from "@/features/auth/hooks/useMockSession";
+import { useMockSession } from "@/entities/session/useMockSession";
 import { fetchRecommendations, parseUtterance } from "../api";
 import { RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
 import { buildProposalsFromChanges, mergeActiveConditions } from "../proposalHelpers";

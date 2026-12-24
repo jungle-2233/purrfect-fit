@@ -1,5 +1,5 @@
 import { ShopHeader } from "@/components/ShopHeader";
-import { HomeShowcase } from "@/components/HomeShowcase";
+import { HomeShowcase } from "@/features/catalog/components/HomeShowcase";
 
 export default function Home() {
   return (

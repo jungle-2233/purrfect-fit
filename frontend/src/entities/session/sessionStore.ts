@@ -1,4 +1,5 @@
-import type { AuthState, LoginResult, MockPetProfile } from "./types";
+import type { MockPetProfile } from "@/entities/pet/types";
+import type { AuthState, LoginResult } from "./types";
 
 const STORAGE_KEY = "purrfect-fit-mock-auth-v1";
 

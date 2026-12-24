@@ -1,15 +1,4 @@
-export interface MockPetProfile {
-  petId: string;
-  name: string;
-  breed: string;
-  ageYears: number;
-  weightKg: number;
-  chestCm: number | null;
-  backLengthCm: number | null;
-  confirmedAllergens: string[];
-  preferences: string[];
-  missingMeasurements: string[];
-}
+import type { MockPetProfile } from "@/entities/pet/types";
 
 export interface MockUserSession {
   userId: string;

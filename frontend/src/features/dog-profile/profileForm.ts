@@ -1,4 +1,5 @@
-import type { DogProfile, DogProfileForm, FormErrors } from "./types";
+import type { DogProfile } from "@/entities/pet/types";
+import type { DogProfileForm, FormErrors } from "./types";
 
 export const emptyForm: DogProfileForm = {
   name: "",
