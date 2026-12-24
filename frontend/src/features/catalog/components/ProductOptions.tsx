@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { HeartIcon } from "./HeartIcon";
 import { useWishlist } from "../hooks/useWishlist";
 import { useState } from "react";
@@ -54,10 +55,19 @@ export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
           <HeartIcon filled={liked} />
         </button>
         <button type="button" aria-haspopup="dialog" disabled={!ready || !available || count >= CART_LIMIT} onClick={addToCart}
-          className="w-full rounded-xl bg-[#214c38] py-4 font-bold text-white enabled:hover:bg-safe disabled:opacity-60">
-          {available ? "장바구니 담기" : "가격 확인 후 담을 수 있어요"}
+          className="flex-1 rounded-xl border border-safe py-4 font-bold text-safe enabled:hover:bg-safe-soft disabled:opacity-60">
+          장바구니 담기
         </button>
+        {available ? (
+          <Link href={{ pathname: "/order", query: { product: item.productId, option: choice } }}
+            className="flex-1 rounded-xl bg-safe py-4 text-center font-bold text-white hover:opacity-90">
+            즉시 구매
+          </Link>
+        ) : (
+          <button type="button" disabled className="flex-1 rounded-xl bg-safe py-4 font-bold text-white opacity-60">즉시 구매</button>
+        )}
       </div>
+      {!available && <p className="mt-2 text-sm">가격 확인 후 구매할 수 있어요.</p>}
       {count >= CART_LIMIT && (
         <p className="mt-3 text-sm">최대 {CART_LIMIT}개까지 담을 수 있어요. <button type="button" className="underline" onClick={open}>장바구니 보기</button></p>
       )}
