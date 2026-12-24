@@ -41,6 +41,7 @@ export function createDogViewer(box) {
   let parts = null; // 옷, 털, 꼬리에 필요한 것: 몸 모양, 옷에 닿는 털 누르기, 움직이는 털
   let worn = null;
   let change = null; // 옷을 갈아입는 중: { leaving: 벗을 옷들, done }
+  let arriving = null; // 새 강아지의 점이 화면에 나오기를 기다리는 중: { meshes, frames, done }
   let wagging = false;
   let swaying = false;
   const garments = new Map();
@@ -54,6 +55,7 @@ export function createDogViewer(box) {
     if (!w || !h) return;
     renderer.setSize(w, h);
     camera.aspect = w / h;
+    camera.zoom = Math.min(1, camera.aspect); // 좁은 화면에서는 같은 그림을 그대로 줄여요. EmptyFloor와 자리가 맞아요.
     camera.updateProjectionMatrix();
     redraw();
   }
@@ -63,7 +65,7 @@ export function createDogViewer(box) {
 
   function distance() {
     const half = THREE.MathUtils.degToRad(camera.fov / 2);
-    return (radius / Math.sin(half)) * Math.max(1, 1 / camera.aspect);
+    return radius / Math.sin(half);
   }
 
   function place(yaw, pitch, far = distance()) {
@@ -147,10 +149,22 @@ export function createDogViewer(box) {
     place(front + VIEWS.start[0], VIEWS.start[1]);
     controls.update();
     redraw();
-    return true;
+    // 점은 정렬이 끝난 뒤에야 화면에 나와요. 그때까지 기다려야 빈 받침만 먼저 보이지 않아요.
+    return new Promise((done) => { arriving = { meshes: [dog, ...(parts?.hair ?? []).map((h) => h.mesh)], frames: 0, done }; });
+  }
+
+  function finishArriving(shown) {
+    arriving?.done(shown);
+    arriving = null;
+  }
+
+  function dogOnScreen() {
+    if (++arriving.frames > 300) return true; // 혹시 신호가 안 와도 강아지는 보여 줘요.
+    return arriving.meshes.every((mesh) => spark.display.mapping.some(({ node }) => node === mesh));
   }
 
   function clear() {
+    finishArriving(false);
     swapClothes(null);
     finishChange();
     for (const x of new Set([dog, ...(parts?.hair ?? []).map((h) => h.mesh)])) if (x) { scene.remove(x); x.dispose(); }
@@ -255,6 +269,7 @@ export function createDogViewer(box) {
     const moving = (parts?.hair ?? []).map((h) => h.motion.step(Math.min(seconds, 0.1)));
     if (moving.some(Boolean)) { dirty = true; keepSmooth(seconds); }
     if (change && pointsReady()) finishChange();
+    if (arriving && dogOnScreen()) finishArriving(true);
     if (!dirty) return;
     dirty = false;
     sun.position.copy(camera.position).sub(controls.target).normalize().multiplyScalar(0.7).add(new THREE.Vector3(0, 1, 0)); // 빛은 늘 보는 쪽 위에서
