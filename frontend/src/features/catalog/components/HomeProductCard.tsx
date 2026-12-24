@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { getHomeProductMeta } from "../homeData";
+import { HeartIcon } from "./HeartIcon";
+import { useWishlist } from "../hooks/useWishlist";
 import type { Product } from "../types";
 
 export interface HomeProductCardProps {
@@ -15,22 +17,6 @@ export interface HomeProductCardProps {
   action?: "quick_buy" | "try_on" | "buy_detail";
 }
 
-function HeartIcon({ filled }: { filled: boolean }) {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill={filled ? "#9c3d35" : "none"}
-      stroke={filled ? "#9c3d35" : "#8b7e76"}
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-    </svg>
-  );
-}
-
 export function HomeProductCard({
   product,
   personalized = false,
@@ -39,7 +25,7 @@ export function HomeProductCard({
   tone = "safe",
   action,
 }: HomeProductCardProps) {
-  const [liked, setLiked] = useState(false);
+  const { liked, toggle } = useWishlist(product.productId);
   const [addedNotice, setAddedNotice] = useState(false);
   const { unit, reviewCount } = getHomeProductMeta(product);
 
@@ -77,7 +63,7 @@ export function HomeProductCard({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              setLiked((prev) => !prev);
+              toggle();
             }}
             className={`absolute bottom-2.5 right-2.5 flex size-[32px] items-center justify-center rounded-full bg-white/95 shadow-sm transition hover:scale-105 ${
               liked ? "opacity-100" : "opacity-80 group-hover:opacity-100"

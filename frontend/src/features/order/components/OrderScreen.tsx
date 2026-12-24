@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { products } from "@/entities/product/shopProducts";
 import { won } from "@/entities/cart/cart";
+import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
 
-export function OrderScreen() {
-  const { quote, ready, receipt, history, error, placeOrder, showHistory } = useOrder();
+export function OrderScreen({ direct }: { direct?: CartLine }) {
+  const { quote, ready, receipt, history, error, placeOrder, showHistory } = useOrder(direct);
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
   const [approvedQuote, setApprovedQuote] = useState<string>();
   const approved = approvedQuote === quoteKey;
@@ -75,7 +76,9 @@ export function OrderScreen() {
       ) : (
         <>
           <div className="mb-6">
-            <Link href="/cart" className="text-sm text-foreground-muted underline">장바구니로</Link>
+            <Link href={direct ? "/products" : "/cart"} className="text-sm text-foreground-muted underline">
+              {direct ? "상품 목록으로" : "장바구니로"}
+            </Link>
             <h1 className="mt-2 text-3xl font-black">주문 확인</h1>
             <p className="mt-2 text-sm text-foreground-muted">담은 상품과 테스트 결제 금액을 확인해 주세요.</p>
           </div>
