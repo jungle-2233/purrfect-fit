@@ -6,9 +6,10 @@ import { CartLink } from "./CartLink";
 import { usePathname } from "next/navigation";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { PawIcon } from "./icons";
+import { MyMenu } from "./MyMenu";
 
 export function ShopHeader({ query = "" }) {
-  const { session, pets, activePet, logout, selectActivePet } = useMockSession();
+  const { session, pets, activePet, selectActivePet } = useMockSession();
   const pathname = usePathname();
   const [petMenuOpen, setPetMenuOpen] = useState(false);
   const showAiSearch = pathname !== "/pet-agent";
@@ -94,7 +95,7 @@ export function ShopHeader({ query = "" }) {
                       선택 안 함
                     </button>
                     <Link
-                      href="/dog-profile"
+                      href="/my-page"
                       onClick={() => setPetMenuOpen(false)}
                       className="mt-1 block border-t border-surface-border px-3 pt-2 pb-1 text-center font-bold text-brand hover:underline"
                     >
@@ -114,33 +115,8 @@ export function ShopHeader({ query = "" }) {
             )}
           </div>
 
+          <MyMenu />
           <CartLink />
-
-          {session ? (
-            <button
-              type="button"
-              onClick={logout}
-              className="flex items-center gap-1.5 hover:opacity-80"
-            >
-              <img
-                src="/figma-1223/icon-user.svg"
-                alt=""
-                width={20}
-                height={20}
-              />
-              <span>로그아웃</span>
-            </button>
-          ) : (
-            <Link href="/login" className="flex items-center gap-1.5 hover:opacity-80">
-              <img
-                src="/figma-1223/icon-user.svg"
-                alt=""
-                width={20}
-                height={20}
-              />
-              <span>로그인</span>
-            </Link>
-          )}
         </nav>
       </div>
     </header>
