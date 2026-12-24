@@ -13,7 +13,7 @@ const START = [50, 16];
 const PLATE = 0.62;
 const EYE_LEVEL = 0.502;
 const BASE_LENGTH = 0.56; // 기본 강아지의 주둥이 끝에서 꼬리털 끝까지(m)
-const GROW = [0.8, 1.16]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 더 크면 받침 밖으로 나간다
+const GROW = [0.8, 1.08]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 1.1보다 크면 휴대폰에서 돌릴 때 옆이 잘린다
 
 const SLOW_MS = 36; // 한 장면이 이보다 오래 걸리면 느린 것으로 본다 (약 28장면/초)
 const MIN_STRANDS = 70000;
