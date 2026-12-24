@@ -8,7 +8,9 @@ Node 버전은 저장소 최상위 `.nvmrc`를 따릅니다 (`nvm use`).
 
 ```bash
 git clone https://github.com/jungle-2233/purrfect-fit.git
-cd purrfect-fit/frontend
+cd purrfect-fit
+git switch dev
+cd frontend
 npm ci
 cp .env.example .env.local
 npm run dev
