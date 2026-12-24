@@ -19,13 +19,13 @@ export function HomeFooter() {
         <div className="space-y-2">
           <p className="font-bold text-[#2d2420]">쇼핑 안내</p>
           <p>
-            <a href="#best" className="hover:text-foreground">베스트 상품</a>
+            <Link href="/#best" className="hover:text-foreground">베스트 상품</Link>
           </p>
           <p>
-            <a href="#exhibitions" className="hover:text-foreground">기획전</a>
+            <Link href="/#exhibitions" className="hover:text-foreground">기획전</Link>
           </p>
           <p>
-            <a href="#food-snack" className="hover:text-foreground">사료·간식</a>
+            <Link href="/#food-snack" className="hover:text-foreground">사료·간식</Link>
           </p>
           <p>
             <Link href="/products" className="hover:text-foreground">전체 상품</Link>

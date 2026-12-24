@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
-import { AuthCartButton } from "./AuthCartButton";
 
 interface AuthHeaderProps {
   actionLabel?: string;
@@ -37,15 +36,8 @@ export function AuthHeader({
             className="flex shrink-0 items-center gap-4 text-[13px] font-bold text-[#332a26] sm:gap-5"
           >
             <Link
-              href="/products"
-              className="hidden shrink-0 whitespace-nowrap hover:text-[#1f1917] md:inline"
-            >
-              전체 상품
-            </Link>
-            <AuthCartButton />
-            <Link
               href={actionHref}
-              className="shrink-0 whitespace-nowrap rounded-[6px] border border-surface-border px-3 py-1.5 text-xs font-bold text-[#332a26] transition hover:bg-[#fafafa]"
+              className="shrink-0 whitespace-nowrap text-[13px] font-bold text-foreground transition hover:opacity-80"
             >
               {actionLabel}
             </Link>

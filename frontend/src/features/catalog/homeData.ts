@@ -147,8 +147,13 @@ const PERSONALIZED_IDS = [
 ];
 
 export function getPersonalizedHomeItems(activePet: MockPetProfile | null): PersonalizedHomeItem[] {
+  // 선택된 반려동물이 없을 때 기본 프로필(콩이) 기준으로 오인되지 않도록 빈 배열을 반환한다.
+  if (!activePet) {
+    return [];
+  }
+
   const products = selectProducts(PERSONALIZED_IDS);
-  const isBori = activePet?.petId === "pet-bori";
+  const isBori = activePet.petId === "pet-bori";
 
   return products.map((product): PersonalizedHomeItem => {
     if (product.productId === "prod-baileypet-snowpop") {
