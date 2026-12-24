@@ -1,14 +1,14 @@
 const CLIP_X = [16, 104];
 
-/** 옷 봉에 걸려 카드 위쪽을 집고 있는 옷걸이. className으로 화면 폭에 따라 숨긴다. */
-export function ClosetHanger({ className }: { className: string }) {
+/** 옷 봉에 걸려 카드 위쪽을 집고 있는 옷걸이 */
+export function ClosetHanger() {
   return (
     <svg
       viewBox="0 0 130 34"
       width={130}
       height={34}
       aria-hidden
-      className={`pointer-events-none absolute -top-[25px] left-1/2 z-10 -translate-x-1/2 ${className}`}
+      className="absolute -top-[25px] left-1/2 -translate-x-1/2"
     >
       <path
         d="M59.5 8.5 A5.8 5.8 0 1 1 67.6 12.6 Q65 13.8 65 16.5 V22"

@@ -97,14 +97,14 @@ export function RecommendationWorkspace() {
             </div>
 
             <ProductArea
-              inCloset={isClosetOpen}
+              view={isClosetOpen ? "closet" : isHomeMode ? "recommend" : "results"}
+              closetItemCount={homeProducts.length}
               contentKey={`${scenarioId}/${isClosetOpen}/${categoryTab}`}
               noticeText={noticeText}
             >
               {isHomeMode ? (
                 <HomeProductGrid
                   products={homeProducts}
-                  inCloset={isClosetOpen}
                   emptyText={
                     isClosetOpen
                       ? "옷장에 이 종류의 상품이 없어요"
