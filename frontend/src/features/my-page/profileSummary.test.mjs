@@ -18,6 +18,7 @@ const kong = {
 
 test("모르는 기본 정보는 빼고 보여 준다", () => {
   assert.equal(basicInfo(kong, "2026-12-24"), "약 7살 · 말티즈 · 4.2kg");
+  assert.equal(basicInfo({ ...kong, birthDate: "2026-06-24" }, "2026-12-24"), "약 6개월 · 말티즈 · 4.2kg");
   assert.equal(basicInfo({ ...kong, birthDate: null, breed: null }, "2026-12-24"), "4.2kg");
   assert.equal(basicInfo({ ...kong, birthDate: null, breed: null, weightKg: null }, "2026-12-24"), "");
 });
