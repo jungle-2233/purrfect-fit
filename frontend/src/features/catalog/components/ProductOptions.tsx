@@ -1,13 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CART_LIMIT } from "@/entities/cart/cart";
+import { useCart } from "@/entities/cart/useCart";
 import type { Product } from "../types";
 
 export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
   const [choice, select] = useState(item.selected);
+  const { count, dispatch, error, ready } = useCart();
+  const router = useRouter();
+  const [adding, startAdding] = useTransition();
+  const available = item.unitPrice !== null;
+  const cartHref = `/cart?from=${item.productId}`;
+
+  function addToCart() {
+    if (adding || !ready || !available || count >= CART_LIMIT) return;
+    if (!dispatch({ type: "add", productId: item.productId, option: choice })) return;
+    startAdding(() => router.push(cartHref));
+  }
   return (
     <>
-      <fieldset className="mt-6">
+      <fieldset className="mt-6" disabled={adding}>
         <legend className="mb-2 font-bold">{item.option}</legend>
         <div className="flex gap-2">
           {item.choices.map(value => (
@@ -33,7 +48,14 @@ export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
       <div aria-live="polite" className="my-5 flex items-center justify-between border-t border-surface-border pt-4">
         <span>선택한 옵션 · {choice}</span><strong className="text-xl">{item.price}</strong>
       </div>
-      <button disabled className="w-full rounded-xl bg-[#214c38] py-4 font-bold text-white">장바구니 담기 · 준비 중</button>
+      <button type="button" disabled={adding || !ready || !available || count >= CART_LIMIT} onClick={addToCart}
+        className="w-full rounded-xl bg-[#214c38] py-4 font-bold text-white enabled:hover:bg-safe disabled:opacity-60">
+        {adding ? "장바구니로 이동 중…" : available ? "장바구니 담기" : "가격 확인 후 담을 수 있어요"}
+      </button>
+      {count >= CART_LIMIT && (
+        <p className="mt-3 text-sm">최대 {CART_LIMIT}개까지 담을 수 있어요. <Link className="underline" href={cartHref}>장바구니 보기</Link></p>
+      )}
+      {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
     </>
   );
 }

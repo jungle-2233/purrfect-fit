@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "이렇개 딱맞냥",
+  title: "이렇개딱맞냥",
   description: "AI 펫 쇼핑몰",
 };
 
