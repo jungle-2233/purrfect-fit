@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { PawIcon, SearchIcon, UserIcon } from "./icons";
+import { PawIcon, SearchIcon } from "./icons";
 import { CartLink } from "./CartLink";
+import { MyMenu } from "./MyMenu";
 
 // 검색은 화면이 생기면 연결한다.
 
@@ -25,11 +26,8 @@ export function SiteHeader() {
             </span>
             <span className="max-sm:sr-only">내 반려동물</span>
           </Link>
+          <MyMenu />
           <CartLink />
-          <Link href="/my-page" className="flex items-center gap-1.5">
-            <UserIcon className="size-5 text-(--brand)" />
-            <span className="max-sm:sr-only">마이</span>
-          </Link>
         </nav>
       </div>
     </header>
