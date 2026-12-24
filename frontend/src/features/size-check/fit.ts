@@ -1,5 +1,8 @@
 import type { Measures, PartKey, ProductSize, Verdict } from "./types";
 
+// shortcut: 백엔드가 없어 사이즈 판정을 임시로 프론트에서 한다. 판정 API가 생기면 이 파일의 규칙과 테스트를
+// 백엔드로 옮기고, 화면은 API가 준 결과만 보여 주도록 수정해야 한다.
+
 export const PARTS = [
   { key: "neckCm", label: "목", fullLabel: "목둘레" },
   { key: "chestCm", label: "가슴", fullLabel: "가슴둘레" },
