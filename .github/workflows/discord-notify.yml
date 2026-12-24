@@ -13,22 +13,43 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
           ACTION: ${{ github.event.action }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           MERGED: ${{ github.event.pull_request.merged }}
           TITLE: ${{ github.event.pull_request.title }}
           URL: ${{ github.event.pull_request.html_url }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
-          DEV_HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV }}
-          MAIN_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN }}
+          DEV_REVIEW_HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV_REVIEW }}
+          DEV_MERGE_HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV }}
+          MAIN_REVIEW_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN }}
+          MAIN_MERGE_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN_MERGE }}
         run: |
-          if [ "$BASE" = dev ] && [ "$MERGED" = true ]; then
-            HOOK="$DEV_HOOK"
-            MSG="✅ **dev 머지됨** — $TITLE (by $AUTHOR)
-          $URL"
+          if [ "$ACTION" != closed ] && [ "$DRAFT" = true ]; then
+            exit 0
+          fi
+
+          if [ "$BASE" = dev ] && [ "$ACTION" != closed ]; then
+            HOOK="$DEV_REVIEW_HOOK"
+            MSG="🛠️ 👀 **dev PR 리뷰 요청** — $TITLE (by $AUTHOR)
+          <$URL>"
+          elif [ "$BASE" = dev ] && [ "$MERGED" = true ]; then
+            HOOK="$DEV_MERGE_HOOK"
+            MSG="🛠️ ✅ **dev 머지됨** — $TITLE (by $AUTHOR)
+          <$URL>"
           elif [ "$BASE" = main ] && [ "$ACTION" != closed ]; then
-            HOOK="$MAIN_HOOK"
-            MSG="👀 **main PR 리뷰 요청** — $TITLE (by $AUTHOR)
-          $URL"
+            HOOK="$MAIN_REVIEW_HOOK"
+            MSG="🚀 👀 **main PR 리뷰 요청** — $TITLE (by $AUTHOR)
+          <$URL>"
+          elif [ "$BASE" = main ] && [ "$MERGED" = true ]; then
+            HOOK="$MAIN_MERGE_HOOK"
+            MSG="🚀 ✅ **main 머지됨** — $TITLE (by $AUTHOR)
+          <$URL>"
           else
             exit 0
           fi
-          jq -n --arg c "$MSG" '{content: $c}' | curl -sf -H 'Content-Type: application/json' -d @- "$HOOK"
+
+          if [ -z "$HOOK" ]; then
+            echo "Webhook secret이 설정되어 있지 않습니다. (base=$BASE, action=$ACTION, merged=$MERGED)" >&2
+            exit 1
+          fi
+
+          jq -n --arg c "$MSG" '{content: $c}' | curl -sfS -H 'Content-Type: application/json' -d @- "$HOOK"
