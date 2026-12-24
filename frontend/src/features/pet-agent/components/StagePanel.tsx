@@ -2,8 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import type { MockPetProfile } from "@/entities/pet/types";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import type { ProposalScope } from "../types";
+import { PetProfileCard } from "./PetProfileCard";
 import { PetStage } from "./PetStage";
 
 const INTENT_LABELS: Record<ConversationNotice["intent"], string> = {
@@ -34,6 +36,7 @@ export function StagePanel({
   onSend,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
+  const profile = useDogProfile();
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -57,31 +60,10 @@ export function StagePanel({
       </div>
 
       {showProfile && activePet && (
-        <div className="shadow-pawfit-sm mb-3 rounded-[16px] border border-surface-border bg-surface px-4 py-3 text-xs">
-          <p className="font-bold text-foreground">
-            {activePet.breed} · {activePet.ageYears}살 · {activePet.weightKg}kg
-          </p>
-          <p className="mt-1 text-foreground-muted">
-            가슴 {activePet.chestCm ?? "미확인"}cm · 등 {activePet.backLengthCm ?? "미확인"}cm
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {activePet.confirmedAllergens.length > 0 && (
-              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger">
-                제외: {activePet.confirmedAllergens.join(", ")}
-              </span>
-            )}
-            {activePet.preferences.map((pref) => (
-              <span key={pref} className="rounded-full bg-safe-soft px-2 py-0.5 text-[11px] font-semibold text-safe">
-                선호: {pref}
-              </span>
-            ))}
-            {activePet.missingMeasurements.length > 0 && (
-              <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">
-                누락: {activePet.missingMeasurements.join(", ")}
-              </span>
-            )}
-          </div>
-        </div>
+        <PetProfileCard
+          activePet={activePet}
+          savedProfile={profile.status === "ready" ? profile.dog : null}
+        />
       )}
 
       {lastNotice && (
