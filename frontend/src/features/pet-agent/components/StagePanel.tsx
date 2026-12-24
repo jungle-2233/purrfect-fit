@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import type { MockPetProfile } from "@/entities/pet/types";
-import { HOME_QUICK_CHIPS } from "../fixtures/scenarios";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import type { ProposalScope } from "../types";
+import { PetProfileCard } from "./PetProfileCard";
 import { PetStage } from "./PetStage";
 
 const INTENT_LABELS: Record<ConversationNotice["intent"], string> = {
@@ -23,7 +23,7 @@ interface StagePanelProps {
   onChangeInput: (value: string) => void;
   selectedScope: ProposalScope;
   onChangeScope: (scope: ProposalScope) => void;
-  onSend: (overrideText?: string) => void;
+  onSend: () => void;
 }
 
 export function StagePanel({
@@ -36,6 +36,7 @@ export function StagePanel({
   onSend,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
+  const profile = useDogProfile();
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -43,19 +44,11 @@ export function StagePanel({
   };
 
   return (
-    <aside className="relative flex w-full flex-col lg:min-h-[632px] xl:w-[468px]">
+    <aside className="relative flex w-full flex-col lg:min-h-(--column-height) xl:w-[468px]">
       <div className="mb-2 flex h-[28px] items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-[24px] font-black leading-none text-foreground">
-            {activePet ? activePet.name : "아이 미선택"}
-          </h2>
-          <Link
-            href="/"
-            className="rounded-full border border-surface-border bg-surface px-3 py-1 text-[11px] font-bold text-foreground hover:bg-surface-muted"
-          >
-            ← 홈으로 돌아가기
-          </Link>
-        </div>
+        <h2 className="text-[24px] font-black leading-none text-foreground">
+          {activePet ? activePet.name : "아이 미선택"}
+        </h2>
         <button
           type="button"
           onClick={() => setShowProfile((prev) => !prev)}
@@ -66,31 +59,10 @@ export function StagePanel({
       </div>
 
       {showProfile && activePet && (
-        <div className="shadow-pawfit-sm mb-3 rounded-[16px] border border-surface-border bg-surface px-4 py-3 text-xs">
-          <p className="font-bold text-foreground">
-            {activePet.breed} · {activePet.ageYears}살 · {activePet.weightKg}kg
-          </p>
-          <p className="mt-1 text-foreground-muted">
-            가슴 {activePet.chestCm ?? "미확인"}cm · 등 {activePet.backLengthCm ?? "미확인"}cm
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {activePet.confirmedAllergens.length > 0 && (
-              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger">
-                제외: {activePet.confirmedAllergens.join(", ")}
-              </span>
-            )}
-            {activePet.preferences.map((pref) => (
-              <span key={pref} className="rounded-full bg-safe-soft px-2 py-0.5 text-[11px] font-semibold text-safe">
-                선호: {pref}
-              </span>
-            ))}
-            {activePet.missingMeasurements.length > 0 && (
-              <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">
-                누락: {activePet.missingMeasurements.join(", ")}
-              </span>
-            )}
-          </div>
-        </div>
+        <PetProfileCard
+          activePet={activePet}
+          savedProfile={profile.status === "ready" ? profile.dog : null}
+        />
       )}
 
       {lastNotice && (
@@ -123,23 +95,9 @@ export function StagePanel({
             )}
           </div>
         ) : (
-          <>
-            <p className="text-[16px] font-bold leading-snug text-foreground">
-              필요한 걸 말해 주면 같이 골라 볼게요.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {HOME_QUICK_CHIPS.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  onClick={() => onSend(chip.text)}
-                  className="h-[30px] rounded-[15px] bg-[#4a2f27]/9 px-[11px] text-[12px] font-bold text-brand transition hover:bg-[#4a2f27]/16"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          </>
+          <p className="text-[16px] font-bold leading-snug text-foreground">
+            필요한 걸 말해 주면 같이 골라 볼게요.
+          </p>
         )}
         {/* 말풍선 꼬리: 말풍선 테두리와 이어지도록 양옆에만 선을 긋는다. */}
         <svg

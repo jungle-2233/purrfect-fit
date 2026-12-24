@@ -1,15 +1,22 @@
 import { useId } from "react";
+import { VIEW_SCALE, VIEW_SIDE_SCALE } from "./viewScale.js";
+
+const SIZE = 430;
+// 3D와 같은 비율로 줄도록 그림 둘레에 빈자리를 둔다.
+const BOX_WIDTH = SIZE / VIEW_SIDE_SCALE;
+const BOX_HEIGHT = SIZE / VIEW_SCALE;
+const VIEW_BOX = `${(SIZE - BOX_WIDTH) / 2} ${(SIZE - BOX_HEIGHT) / 2} ${BOX_WIDTH} ${BOX_HEIGHT}`;
 
 /**
  * 3D를 불러오는 동안 보여주는 빈 받침대.
- * dog-viewer.js가 처음 그리는 받침대의 위치와 색을 재서 옮긴 값이다 (높이 430px 기준).
+ * dog-viewer.js가 처음 그리는 받침대의 위치와 색을 재서 옮긴 값이다 (그림 높이 430px 기준).
  * dog-viewer.js의 VIEWS.start나 createFloor를 바꾸면 여기도 다시 맞춰야 한다.
  */
 export function EmptyFloor() {
   const sideId = useId();
 
   return (
-    <svg viewBox="0 0 430 430" aria-hidden className="size-full">
+    <svg viewBox={VIEW_BOX} aria-hidden className="size-full">
       <linearGradient id={sideId}>
         <stop offset="0" stopColor="#c3baac" />
         <stop offset="0.05" stopColor="#c9bfb1" />
