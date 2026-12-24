@@ -1,26 +1,56 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6ebe1;
+  --surface: #fcf8f5;
+  --surface-card: rgba(255, 255, 255, 0.52);
+  --surface-muted: #f3e7de;
+  --surface-border: #ebe3dd;
+  --foreground: #2a211e;
+  --foreground-muted: #6b5d57;
+  --brand: #4a2f27;
+  --brand-hover: #35201a;
+  --brand-soft: #ebd3c3;
+  --safe: #2d5a43;
+  --safe-soft: #e3f0e8;
+  --warn: #8c5a14;
+  --warn-soft: #f9eed9;
+  --danger: #8f2d27;
+  --danger-soft: #f9e4e2;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-card: var(--surface-card);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-border: var(--surface-border);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-foreground-muted: var(--foreground-muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-safe: var(--safe);
+  --color-safe-soft: var(--safe-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: var(--font-geist-sans), "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  word-break: keep-all;
+}
+
+.shadow-pawfit {
+  box-shadow: 0 14px 30px rgba(92, 61, 38, 0.13);
+}
+
+.shadow-pawfit-sm {
+  box-shadow: 0 4px 14px rgba(74, 47, 39, 0.1);
 }
