@@ -3,8 +3,12 @@
 import Link from "next/link";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
 
-// 카드 사진은 가운데를 기준으로 잘린다. 상품이 아래쪽에 찍힌 사진만 따로 맞춘다.
-const PHOTO_POSITION: Record<string, string> = { "prod-snow-shoes": "object-bottom" };
+// 카드 사진은 가운데를 기준으로 잘린다. 상품이 위나 아래로 치우쳐 잘리는 사진만 따로 맞춘다.
+const PHOTO_POSITION: Record<string, string> = {
+  "prod-snow-shoes": "object-bottom",
+  "prod-padding-a": "object-[50%_25%]",
+  "prod-drnuto-salmon": "object-[50%_25%]",
+};
 
 interface HomeProductCardProps {
   product: CatalogProduct;
@@ -13,8 +17,9 @@ interface HomeProductCardProps {
 
 export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
   return (
-    <article className="relative flex h-[240px] flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
-      <div className="flex h-[98px] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
+    <article className="relative flex h-(--card-height) flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
+      {/* 142px은 글자와 버튼 자리. 카드가 낮아지면 사진만 줄어든다. */}
+      <div className="flex h-[calc(var(--card-height)-142px)] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
         <img
           src={product.imageUrl}
           alt={product.name.replaceAll("\n", " ")}
@@ -84,7 +89,7 @@ export function ProductCard({
       }`}
     >
       <div>
-        <div className="relative h-[128px] w-full overflow-hidden rounded-[14px] bg-white">
+        <div className="relative h-[140px] w-full overflow-hidden rounded-[14px] bg-white">
           <img
             src={product.imageUrl}
             alt={product.name.replaceAll("\n", " ")}
