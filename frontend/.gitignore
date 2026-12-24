@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 3D 강아지 파일: 사진 사용 허락을 확인하기 전이라 올리지 않는다
+/public/dogs/
