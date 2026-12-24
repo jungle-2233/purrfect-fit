@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import type { MockPetProfile } from "@/entities/pet/types";
-import { HOME_QUICK_CHIPS } from "../fixtures/scenarios";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import type { ProposalScope } from "../types";
 import { PetStage } from "./PetStage";
@@ -22,7 +21,7 @@ interface StagePanelProps {
   onChangeInput: (value: string) => void;
   selectedScope: ProposalScope;
   onChangeScope: (scope: ProposalScope) => void;
-  onSend: (overrideText?: string) => void;
+  onSend: () => void;
 }
 
 export function StagePanel({
@@ -115,23 +114,9 @@ export function StagePanel({
             )}
           </div>
         ) : (
-          <>
-            <p className="text-[16px] font-bold leading-snug text-foreground">
-              필요한 걸 말해 주면 같이 골라 볼게요.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {HOME_QUICK_CHIPS.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  onClick={() => onSend(chip.text)}
-                  className="h-[30px] rounded-[15px] bg-[#4a2f27]/9 px-[11px] text-[12px] font-bold text-brand transition hover:bg-[#4a2f27]/16"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          </>
+          <p className="text-[16px] font-bold leading-snug text-foreground">
+            필요한 걸 말해 주면 같이 골라 볼게요.
+          </p>
         )}
         {/* 말풍선 꼬리: 말풍선 테두리와 이어지도록 양옆에만 선을 긋는다. */}
         <svg
