@@ -1,70 +1,22 @@
 import Link from "next/link";
 
-const HOME_CATEGORIES = [
-  "전체 카테고리",
-  "사료",
-  "간식",
-  "의류·하네스",
-  "산책·외출",
-  "생활용품",
-  "기획전",
-];
+import { featured, selectProducts } from "@/features/catalog/catalog";
+import { CategoryNav } from "@/features/catalog/components/CategoryNav";
+import { ProductGrid } from "@/features/catalog/components/ProductGrid";
 
 const QUICK_MENUS = [
   { title: "콩이 맞춤 탐색", desc: "치수와 원료 기준", href: "/pet-agent" },
   { title: "내 옷장", desc: "산 옷 입혀보기", href: "/pet-agent" },
   { title: "내 반려동물", desc: "치수 · 알레르기 · 용품", href: "/login" },
-  { title: "소포장 간식", desc: "부담 없는 첫 급여", href: "/pet-agent" },
-  { title: "겨울옷", desc: "방한복과 신발", href: "/pet-agent" },
-  { title: "인기 상품", desc: "많이 본 상품", href: "/pet-agent" },
+  { title: "소포장 간식", desc: "부담 없는 첫 급여", href: "/products?q=소포장" },
+  { title: "겨울옷", desc: "방한복과 신발", href: "/products?q=방한" },
+  { title: "인기 상품", desc: "많이 본 상품", href: "/products" },
 ];
 
-const PREVIEW_PRODUCTS = [
-  {
-    name: "방한 패딩 B",
-    price: "41,000원",
-    image: "/figma-1223/prod-padding-b.png",
-    fit: "object-contain",
-  },
-  {
-    name: "펫베오 워크윗 H형 하네스",
-    price: "27,000원",
-    image: "/figma-1223/prod-petbeo-harness.png",
-    fit: "object-cover",
-  },
-  {
-    name: "더리얼 필렛 연어 20g",
-    price: "3,900원",
-    image: "/figma-1223/prod-thereal-salmon.png",
-    fit: "object-contain",
-  },
-  {
-    name: "와이즈테일 오븐베이크 독 1.3kg",
-    price: "26,900원",
-    image: "/figma-1223/prod-wisetail-food.png",
-    fit: "object-contain",
-  },
-];
-
-// 시연용_5분 (1132:10) 쇼핑몰 홈 최소 뼈대. 실제 상품/배너 API 연결 전 임시 진입 화면.
 export function HomeShowcase() {
   return (
     <div className="relative min-h-[calc(100vh-76px)] bg-background pb-24">
-      <div className="border-b border-surface-border bg-white">
-        <nav
-          aria-label="쇼핑몰 카테고리"
-          className="mx-auto flex h-[48px] max-w-[1440px] items-center gap-7 overflow-x-auto px-6 text-[14px] font-bold text-foreground xl:px-[120px]"
-        >
-          {HOME_CATEGORIES.map((category) => (
-            <span
-              key={category}
-              className="shrink-0 cursor-default whitespace-nowrap hover:text-brand"
-            >
-              {category}
-            </span>
-          ))}
-        </nav>
-      </div>
+      <CategoryNav />
 
       <div className="mx-auto max-w-[1440px] space-y-6 px-6 pt-6 xl:px-[120px]">
         <section className="shadow-pawfit grid overflow-hidden rounded-[24px] bg-[#efe0d2] md:grid-cols-[1fr_1.1fr]">
@@ -128,36 +80,14 @@ export function HomeShowcase() {
               </p>
             </div>
             <Link
-              href="/pet-agent"
+              href="/products"
               className="rounded-full bg-white/80 px-3.5 py-1.5 text-[12px] font-bold text-brand hover:bg-white"
             >
-              에이전트 화면으로 이동 ›
+              전체 상품 보기 ›
             </Link>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {PREVIEW_PRODUCTS.map((product) => (
-              <Link
-                key={product.name}
-                href="/pet-agent"
-                className="shadow-pawfit-sm rounded-[20px] bg-white/60 p-3 transition hover:bg-white/90"
-              >
-                <div className="h-[160px] w-full overflow-hidden rounded-[14px] bg-white">
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                    className={`size-full ${product.fit}`}
-                  />
-                </div>
-                <p className="mt-3 text-[14px] font-bold text-foreground">
-                  {product.name}
-                </p>
-                <p className="mt-0.5 text-[13px] text-foreground-muted">
-                  {product.price}
-                </p>
-              </Link>
-            ))}
-          </div>
+          <ProductGrid items={selectProducts(featured)} />
         </section>
       </div>
 

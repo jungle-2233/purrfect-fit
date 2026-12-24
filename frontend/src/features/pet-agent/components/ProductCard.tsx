@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
 
 interface HomeProductCardProps {
@@ -9,7 +10,7 @@ interface HomeProductCardProps {
 
 export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
   return (
-    <article className="shadow-pawfit flex min-h-[280px] flex-col rounded-[20px] bg-white/55 p-[12px] backdrop-blur-[14px]">
+    <article className="shadow-pawfit relative flex min-h-[280px] flex-col rounded-[20px] bg-white/55 p-[12px] backdrop-blur-[14px]">
       <div className="flex h-[128px] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
         <img
           src={product.imageUrl}
@@ -21,7 +22,9 @@ export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
       </div>
 
       <h4 className="mt-[12px] min-h-[40px] whitespace-pre-line px-[4px] text-[15px] font-bold leading-[20px] text-foreground">
-        {product.name}
+        <Link href={`/products/${product.productId}`} className="after:absolute after:inset-0 after:rounded-[20px] hover:underline">
+          {product.name}
+        </Link>
       </h4>
       <p className="mt-[4px] px-[4px] text-[14px] leading-[22px] text-foreground">
         {product.price !== null
@@ -32,7 +35,7 @@ export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
       <button
         type="button"
         onClick={() => onAction(product.productId)}
-        className="mt-auto h-[38px] w-full shrink-0 rounded-[18px] bg-white/75 text-[13px] font-bold text-brand transition hover:bg-white"
+        className="relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] bg-white/75 text-[13px] font-bold text-brand transition hover:bg-white"
       >
         {product.actionLabel}
       </button>
@@ -73,7 +76,7 @@ export function ProductCard({
 
   return (
     <article
-      className={`shadow-pawfit flex flex-col justify-between rounded-[20px] p-[12px] backdrop-blur-[14px] ${
+      className={`shadow-pawfit relative flex flex-col justify-between rounded-[20px] p-[12px] backdrop-blur-[14px] ${
         bucket === "excluded" ? "bg-white/35 opacity-85" : "bg-white/60"
       }`}
     >
@@ -99,7 +102,9 @@ export function ProductCard({
         </div>
 
         <h4 className="mt-2.5 whitespace-pre-line px-1 text-[14px] font-bold leading-[19px] text-foreground">
-          {product.name}
+          <Link href={`/products/${product.productId}`} className="after:absolute after:inset-0 after:rounded-[20px] hover:underline">
+            {product.name}
+          </Link>
         </h4>
         <p className="mt-0.5 px-1 text-[13px] text-foreground-muted">
           {product.price !== null
@@ -120,7 +125,7 @@ export function ProductCard({
         </p>
       </div>
 
-      <div className="mt-2.5 flex gap-1.5">
+      <div className="relative mt-2.5 flex gap-1.5">
         <button
           type="button"
           onClick={() => onTogglePin(product.productId)}
