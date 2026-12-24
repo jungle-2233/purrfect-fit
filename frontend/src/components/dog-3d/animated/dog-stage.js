@@ -5,6 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { VIEW_SCALE, VIEW_SIDE_SCALE } from "../viewScale.js";
 import { loadDog } from "./dog.js";
 import { createFloor } from "./floor.js";
+import { createUserView } from "./user-view.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
 const START = [50, 16];
@@ -39,7 +40,7 @@ export function createDogStage(box) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.enablePan = false;
-  controls.enableZoom = false; // 강아지 위에서 휠을 굴려도 페이지가 스크롤되게
+  controls.enableZoom = false; // 확대·축소는 user-view.js가 한다
   renderer.domElement.style.touchAction = "pan-y"; // 휴대폰에서 위아래로 밀면 페이지가 움직이게
 
   const stopping = new AbortController();
@@ -51,17 +52,22 @@ export function createDogStage(box) {
   let onActionChange = () => {};
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
+  const view = createUserView(renderer.domElement, controls, redraw);
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = box;
     if (!w || !h) return;
     renderer.setSize(w, h);
     camera.aspect = w / h;
-    camera.zoom = Math.min(VIEW_SCALE, camera.aspect * VIEW_SIDE_SCALE);
-    camera.updateProjectionMatrix();
+    applyZoom();
     if (dog) draw(0); // 크기를 바꾸면 그림이 지워져서 바로 다시 그린다
   }
   const watcher = new ResizeObserver(resize);
+
+  function applyZoom() {
+    camera.zoom = Math.min(VIEW_SCALE, camera.aspect * VIEW_SIDE_SCALE) * view.zoom;
+    camera.updateProjectionMatrix();
+  }
 
   /**
    * 강아지 크기가 달라져도 받침이 화면에서 같은 자리에 오게 카메라 거리를 맞춘다. 돌려 보던 각도는 그대로 둔다.
@@ -80,7 +86,7 @@ export function createDogStage(box) {
   }
 
   function draw(seconds) {
-    dog.update(seconds, camera, renderer.domElement.height);
+    dog.update(seconds, camera, renderer.domElement.height * view.zoom);
     floor.lookFrom(camera, controls.target);
     renderer.clear();
     renderer.render(floor.scene, camera);
@@ -96,6 +102,9 @@ export function createDogStage(box) {
     controls.update();
     if (still && !dirty) return;
     dirty = false;
+    const { turn, grow } = view.step(ms / 1000, still);
+    applyZoom();
+    if (!still) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
     if (!still) strands.measure(ms, now);
     if (dog.motion.action !== action) {
@@ -114,6 +123,7 @@ export function createDogStage(box) {
   /** 동작을 끝내고 네 발로 서 있는 자세가 될 때까지 시간을 미리 돌린다. */
   function settle() {
     dog.motion.play(null);
+    dog.motion.calmSway();
     for (let i = 0; i < 60; i++) dog.motion.update(1 / 30);
   }
 
@@ -160,6 +170,7 @@ export function createDogStage(box) {
       renderer.setAnimationLoop(null);
       document.removeEventListener("visibilitychange", run);
       watcher.disconnect();
+      view.dispose();
       controls.dispose();
       dog?.dispose();
       floor.dispose();

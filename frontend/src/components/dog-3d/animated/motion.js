@@ -15,14 +15,33 @@ const JAW_SHUT = -11.5;                               // 원래 모형은 입을
 
 // 꼬리 흔드는 모양: [좌우 폭, 위아래 폭, 두 움직임의 어긋남, 들어 올림(+뒤로 눕힘), 빠르기, 시간]
 const WAGS = [
-  [42, 4, 0, 0, 2.3, 3.4],                            // 좌우
-  [34, 22, 0, 4, 2.4, 2.8],                           // 대각선(오른쪽 위 ↔ 왼쪽 아래)
-  [44, 7, 0.25, -9, 2.8, 2.6],                        // 위로 세우고 신나게 좌우
-  [34, 22, 0.5, 4, 2.4, 2.8],                         // 반대 대각선
-  [32, 26, 0.25, 6, 2.0, 2.6],                        // 빙글빙글
-  [10, 24, 0.0, 6, 1.9, 2.4],                          // 위아래로
-  [20, 8, 0.1, 9, 1.5, 2.2],                          // 살랑살랑
+  [31, 3, 0, 0, 1.1, 6.8],                            // 좌우
+  [25, 16, 0, 4, 1.15, 5.6],                          // 대각선(오른쪽 위 ↔ 왼쪽 아래)
+  [33, 5, 0.25, -9, 1.3, 5.2],                        // 위로 세우고 신나게 좌우
+  [25, 16, 0.5, 4, 1.15, 5.6],                        // 반대 대각선
+  [24, 19, 0.25, 6, 1.0, 5.2],                        // 빙글빙글
+  [8, 18, 0.0, 6, 0.95, 4.8],                         // 위아래로
+  [15, 6, 0.1, 9, 0.8, 4.4],                          // 살랑살랑
 ];
+
+// 사용자가 강아지를 돌리거나 확대·축소할 때 귀와 꼬리가 늦게 따라오는 정도.
+// perTurn = 1초에 1도 돌 때 밀리는 각도, perZoom = 확대 빠르기 1마다 들리는 각도, max = 빨라질수록 다가가는 각도(출렁이는 순간에는 1.3배까지 간다)
+// stiff = 제자리로 당기는 힘(크면 빨리 출렁), damp = 가라앉히는 힘(크면 덜 출렁)
+export const SWAY = {
+  earSide: { perTurn: 0.11, max: 15 },                // 귀 좌우
+  earFront: { perTurn: 0.07, max: 10 },               // 귀 앞뒤(왼쪽과 오른쪽이 반대로)
+  earLift: { perZoom: 3.5, max: 6 },                  // 확대·축소할 때 귀 위아래
+  earInward: 5,                                       // 귀가 머리 쪽으로 기울 수 있는 최대 각도. 더 크면 머리를 뚫는다
+  earLeast: 0.35,                                     // 선 귀도 늘어진 귀의 이만큼은 흔들린다
+  earSpring: { stiff: 190, damp: 11 },
+  tailSide: { perTurn: 0.16, max: 26 },               // 꼬리 좌우(네 마디를 더한 각도)
+  tailLift: { perZoom: 4, max: 7 },                   // 확대·축소할 때 꼬리 위아래
+  tailSpring: { stiff: 95, damp: 7.5 },
+  tailShare: [0.30, 0.28, 0.24, 0.18],                // 꼬리 마디마다 나눠 갖는 몫
+};
+const held = (rate, per, max) => max * Math.tanh(rate * per / max);   // 느리면 빠르기만큼, 빨라질수록 max에 가까워진다
+// 용수철 한 걸음. s = [지금 각도, 빠르기]
+const spring = (s, goal, { stiff, damp }, dt) => { for (let k = 0, h = dt / 4; k < 4; k++) { s[1] += ((goal - s[0]) * stiff - s[1] * damp) * h; s[0] += s[1] * h; } return s[0]; };
 
 export class Motion {
   constructor(bones, scale = 1) {       // bones: 관절 표 [{name, parent, at:[x,y,z]}] (m, 기본 자세). scale: 전체 크기, 걸음 폭 같은 길이에 곱한다
@@ -32,6 +51,7 @@ export class Motion {
     this.now = new Float32Array(bones.length * 12); this.late = new Float32Array(bones.length * 12); this.first = true;
     this.time = 0; this.walk = 0; this.lick = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
     this.breath = 0; this.breathPhase = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
+    this.calmSway();
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];
   }
   // 치수가 바뀌면 관절 자리만 다시 놓는다(하던 동작은 이어진다). mouth: 바닥에 닿아야 하는 입의 자리
@@ -55,6 +75,9 @@ export class Motion {
     turn('pelvis', this.tilt(0)); turn('spine', this.tilt(1)); turn('chest', this.tilt(2)); turn('neck1', this.tilt(3)); turn('neck2', this.tilt(4)); turn('head', this.tilt(5));
   }
   tilt(i) { const k = this.bend, d = this.dip * 90; return [3 + d, 9 * k + d, 10 * k + d, 43 * k, 37 * k, -44 - 99 * (k - 1) - 3 * d][i]; }   // 핥을 때 마디마다 굽히는 각도. 머리가 바닥을 보는 각도는 그대로 둔다
+  calmSway() { this.turn = 0; this.grow = 0; this.earSide = [[0, 0], [0, 0]]; this.earFront = [0, 0]; this.tailSide = [0, 0]; this.tailLift = [0, 0]; }
+  // 사용자가 돌리고 확대하는 빠르기. 매 장면 update 전에 부른다. turn = 도/초(왼쪽 +), grow = 초당 배율의 로그
+  nudge(turn, grow) { this.turn = turn; this.grow = grow; }
   play(name) { this.action = name; this.left = name ? TIMES[name] : 0; if (name === 'lick' && this.lick < 0.05) this.lickT = 0; }
 
   update(dt) {
@@ -74,8 +97,9 @@ export class Motion {
     this.wagT += dt; if (this.wagT > this.wagNow[5]) { this.wagT = 0; this.wagI = (this.wagI + 1) % WAGS.length; }
     for (let i = 0; i < 6; i++) this.wagNow[i] += (WAGS[this.wagI][i] - this.wagNow[i]) * (i === 5 ? 1 : 1 - Math.exp(-dt * 3.2));
     const [wa, wb, wo, wl, wf] = this.wagNow; this.wag += dt * wf * mix(1, 0.85, w); const calm = mix(1, 0.72, Math.max(w, l * 0.5));
+    const pull = spring(this.tailSide, held(this.turn, SWAY.tailSide.perTurn, SWAY.tailSide.max), SWAY.tailSpring, dt), lift = spring(this.tailLift, held(this.grow, SWAY.tailLift.perZoom, SWAY.tailLift.max), SWAY.tailSpring, dt);
     for (let i = 0; i < 4; i++) {
-      const ph = TAU * this.wag - i * 0.62, k = [0.60, 0.44, 0.30, 0.22][i] * calm, side = wa * k * Math.sin(ph), up = wb * k * Math.sin(ph + TAU * wo) - wl * [0.6, 0.3, 0.1, 0][i];
+      const ph = TAU * this.wag - i * 0.62, k = [0.60, 0.44, 0.30, 0.22][i] * calm, side = wa * k * Math.sin(ph) - pull * SWAY.tailShare[i], up = lift * SWAY.tailShare[i] + wb * k * Math.sin(ph + TAU * wo) - wl * [0.6, 0.3, 0.1, 0][i];
       const d = _a.copy(R['tail' + Math.min(3, i + 1)]).sub(R['tail' + Math.min(2, i)]).normalize();          // 이 마디가 뻗은 방향
       _q.setFromAxisAngle(_b.crossVectors(X, d).normalize(), side * D2R); _p.setFromAxisAngle(X, up * D2R); B['tail' + i].quaternion.copy(_q).multiply(_p);
     }
@@ -102,10 +126,13 @@ export class Motion {
     this.root.updateMatrixWorld(true);
     // 귀: 고개를 숙이면 중력 쪽으로 늘어지고, 움직임보다 조금 늦게 따라온다
     B.head.getWorldQuaternion(_q); const fwd = _a.set(0, 0, 1).applyQuaternion(_q), pitch = -Math.asin(clamp(fwd.y, -1, 1)) / D2R, vp = clamp((pitch - this.lastPitch) / Math.max(dt, 1e-3), -300, 300); this.lastPitch = pitch;
+    const loose = Math.max(this.earSwing, SWAY.earLeast), push = held(this.turn, SWAY.earSide.perTurn, SWAY.earSide.max), flap = held(Math.abs(this.grow), SWAY.earLift.perZoom, SWAY.earLift.max), front = spring(this.earFront, held(this.turn, SWAY.earFront.perTurn, SWAY.earFront.max), SWAY.earSpring, dt);
     ['earL', 'earR'].forEach((n, i) => {
       const g = -0.80 * Math.max(0, pitch) + S2 * 4 * w, sub = 4, h = dt / sub; for (let k = 0; k < sub; k++) { this.earVel[i] += ((g - this.earLag[i]) * 190 - this.earVel[i] * 13 - vp * 2.2) * h; this.earLag[i] += this.earVel[i] * h; }
       const e = clamp(this.earLag[i], -75, 25) * this.earSwing;   // 선 귀는 고개를 숙여도 거의 처지지 않는다
-       rot(n, e, 0, (i ? -1 : 1) * (1.5 * S2 * w + Math.abs(e) * 0.08)); B[n].updateMatrixWorld(true);
+       const out = i ? -1 : 1;
+      const lean = Math.max(out * spring(this.earSide[i], out * flap - push, SWAY.earSpring, dt) * loose, -SWAY.earInward);   // 바깥쪽이 +
+      rot(n, e - out * front * loose, 0, out * (1.5 * S2 * w + Math.abs(e) * 0.08 + lean)); B[n].updateMatrixWorld(true);
     });
 
     const phase = { hL: 0, fL: 0.75, hR: 0.5, fR: 0.25 };
