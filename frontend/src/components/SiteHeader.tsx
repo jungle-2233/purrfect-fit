@@ -2,8 +2,7 @@ import Link from "next/link";
 import { PawIcon, SearchIcon, UserIcon } from "./icons";
 import { CartLink } from "./CartLink";
 
-// 검색, 마이는 화면이 생기면 연결한다.
-const pending = "flex items-center gap-1.5 disabled:cursor-default";
+// 검색은 화면이 생기면 연결한다.
 
 export function SiteHeader() {
   return (
@@ -27,10 +26,10 @@ export function SiteHeader() {
             <span className="max-sm:sr-only">내 반려동물</span>
           </Link>
           <CartLink />
-          <button type="button" disabled title="준비 중" className={pending}>
+          <Link href="/my-page" className="flex items-center gap-1.5">
             <UserIcon className="size-5 text-(--brand)" />
             <span className="max-sm:sr-only">마이</span>
-          </button>
+          </Link>
         </nav>
       </div>
     </header>

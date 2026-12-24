@@ -1,4 +1,4 @@
-import { toDateString } from "../profileForm";
+import { toDateString } from "@/lib/date";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 import { Card, ErrorText } from "@/components/Card";
 import { SegmentedControl } from "./SegmentedControl";
