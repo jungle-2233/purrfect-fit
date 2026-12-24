@@ -1,0 +1,47 @@
+type Props = { className?: string };
+
+const line = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
+export function PawIcon({ className }: Props) {
+  return (
+    <svg viewBox="4.4 6 22 19" className={className} fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden>
+      <path d="M15.4 15.657c-3.337 0-6.16 2.952-6.16 5.647 0 1.925 1.54 2.823 3.208 2.823 1.284 0 1.925-.513 2.952-.513s1.668.513 2.952.513c1.668 0 3.208-.898 3.208-2.823 0-2.695-2.823-5.647-6.16-5.647Z" />
+      <circle cx="7.187" cy="14.116" r="1.925" />
+      <circle cx="12.063" cy="8.984" r="2.053" />
+      <circle cx="18.737" cy="8.984" r="2.053" />
+      <circle cx="23.614" cy="14.116" r="1.925" />
+    </svg>
+  );
+}
+
+export function SearchIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 22 22" className={className} strokeWidth="1.7" {...line}>
+      <circle cx="9.9" cy="9.9" r="5.317" />
+      <path d="m13.75 13.75 3.667 3.667" />
+    </svg>
+  );
+}
+
+export function BagIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 22 22" className={className} strokeWidth="1.7" {...line}>
+      <path d="M4.583 7.333h12.834l.916 11H3.667l.916-11ZM8.25 8.25V5.5a2.75 2.75 0 0 1 5.5 0v2.75" />
+    </svg>
+  );
+}
+
+export function UserIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 20 20" className={className} strokeWidth="2" {...line}>
+      <path d="M15.833 17.5v-1.667A3.333 3.333 0 0 0 12.5 12.5h-5a3.333 3.333 0 0 0-3.333 3.333V17.5" />
+      <circle cx="10" cy="5.833" r="3.333" />
+    </svg>
+  );
+}
