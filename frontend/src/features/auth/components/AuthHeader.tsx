@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PawIcon } from "@/components/icons";
+import { Logo } from "@/components/Logo";
 import { AuthCartButton } from "./AuthCartButton";
 
 interface AuthHeaderProps {
@@ -30,17 +30,7 @@ export function AuthHeader({
 
       <header className="border-b border-surface-border bg-white">
         <div className="mx-auto flex h-[68px] max-w-[1280px] items-center justify-between gap-4 px-4 sm:h-[76px] sm:px-6 lg:px-8">
-          <Link
-            href="/"
-            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
-          >
-            <span className="flex size-[32px] shrink-0 items-center justify-center rounded-[10px] bg-brand sm:size-[34px]">
-              <PawIcon className="w-[20px] text-white sm:w-[22px]" />
-            </span>
-            <span className="text-[18px] font-black tracking-[-0.035em] text-brand sm:text-[22px]">
-              이렇개딱맞냥
-            </span>
-          </Link>
+          <Logo />
 
           <nav
             aria-label="로그인 상단 메뉴"
