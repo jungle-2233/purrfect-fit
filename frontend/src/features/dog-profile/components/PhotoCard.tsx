@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRef } from "react";
 import { PHOTO_TYPES } from "../photo";
-import { Card, ErrorText } from "./Card";
+import { Card, ErrorText } from "@/components/Card";
 
 type Props = { photoUrl: string | null; name: string; error?: string; onPick: (file: File) => void };
 

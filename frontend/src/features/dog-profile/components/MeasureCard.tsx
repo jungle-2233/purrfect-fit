@@ -1,6 +1,6 @@
 import type { DogProfileForm, FormErrors, SetField } from "../types";
-import { Card, ErrorText, Note } from "./Card";
-import { TextField } from "./TextField";
+import { Card, ErrorText, Note } from "@/components/Card";
+import { TextField } from "@/components/TextField";
 
 type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField; isNew: boolean };
 

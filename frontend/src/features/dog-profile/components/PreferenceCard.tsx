@@ -1,5 +1,5 @@
 import type { DogProfileForm, SetField } from "../types";
-import { Card, Note } from "./Card";
+import { Card, Note } from "@/components/Card";
 import { ChipList } from "./ChipList";
 
 type Props = { form: DogProfileForm; setField: SetField };
