@@ -44,12 +44,13 @@ export function ProductArea({
   }, [contentKey]);
 
   return (
-    <div className="@container relative -mx-[18px] lg:min-h-0 lg:flex-1">
+    // 넓은 화면에서는 입력칸 끝보다 20px 더 내려와 둘째 줄의 그림자·선반(12px)과 옷장 테두리(8px)가 잘리지 않게 한다.
+    <div className="@container relative -mx-[18px] lg:-mb-[20px] lg:min-h-0 lg:flex-1">
       <ClosetFrame isVisible={inCloset} />
       <div
         ref={scroller}
         className={`relative m-[8px] rounded-[6px] lg:absolute lg:top-[8px] lg:left-[8px] lg:right-0 lg:m-0 lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:rounded-r-none ${
-          inCloset ? "lg:bottom-[8px]" : "lg:bottom-0"
+          view === "results" ? "lg:bottom-[20px]" : "lg:bottom-[8px]"
         } ${SCROLLBAR}`}
       >
         <div className="relative w-[calc(100cqw-16px)] lg:min-h-full">
@@ -66,7 +67,7 @@ export function ProductArea({
 
       <div
         role="status"
-        className="pointer-events-none sticky bottom-[24px] z-20 -mt-[36px] flex h-[36px] items-center justify-center lg:absolute lg:inset-x-0 lg:mt-0"
+        className="pointer-events-none sticky bottom-[24px] z-20 -mt-[36px] flex h-[36px] items-center justify-center lg:absolute lg:bottom-[44px] lg:inset-x-0 lg:mt-0"
       >
         {noticeText && (
           <span className="shadow-pawfit rounded-full bg-brand px-4 py-2 text-[13px] font-bold text-white">

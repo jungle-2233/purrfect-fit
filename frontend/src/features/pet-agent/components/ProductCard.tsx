@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { CARD_HEIGHT } from "../closetLayout";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
 
 // 카드 사진은 가운데를 기준으로 잘린다. 상품이 위나 아래로 치우쳐 잘리는 사진만 따로 맞춘다.
@@ -18,11 +17,9 @@ interface HomeProductCardProps {
 
 export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
   return (
-    <article
-      className="relative flex flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]"
-      style={{ height: CARD_HEIGHT }}
-    >
-      <div className="flex h-[140px] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
+    <article className="relative flex h-(--card-height) flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
+      {/* 142px은 글자와 버튼 자리. 카드가 낮아지면 사진만 줄어든다. */}
+      <div className="flex h-[calc(var(--card-height)-142px)] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
         <img
           src={product.imageUrl}
           alt={product.name.replaceAll("\n", " ")}

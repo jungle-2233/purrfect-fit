@@ -1,4 +1,4 @@
-import { CARD_AREA, CARD_GRID, CARD_HEIGHT, SHELF_HEIGHT, closetFade } from "../closetLayout";
+import { CARD_AREA, CARD_GRID, SHELF_HEIGHT, closetFade } from "../closetLayout";
 import { HORIZONTAL_GRAIN, VERTICAL_GRAIN, WOOD_COLOR } from "../closetWood";
 import { ClosetHanger } from "./ClosetHanger";
 
@@ -32,8 +32,11 @@ export function ClosetShelves({ isVisible, itemCount }: ClosetInteriorProps) {
       <div className="absolute inset-x-0 top-[7px] h-[7px]" style={ROD_STYLE} />
       <div className={CARD_GRID}>
         {Array.from({ length: itemCount }, (_, index) => (
-          // 카드 높이 282px + 선반 12px = 294px
-          <div key={index} className="relative" style={{ height: CARD_HEIGHT + SHELF_HEIGHT }}>
+          <div
+            key={index}
+            className="relative"
+            style={{ height: `calc(var(--card-height) + ${SHELF_HEIGHT}px)` }}
+          >
             <div
               className="absolute bottom-0 -left-[1000px] w-[3000px]"
               style={{ ...SHELF_STYLE, height: SHELF_HEIGHT }}

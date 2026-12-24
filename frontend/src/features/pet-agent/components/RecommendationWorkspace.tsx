@@ -1,5 +1,6 @@
 "use client";
 
+import { WORKSPACE_HEIGHTS } from "../closetLayout";
 import { emptyHomeText } from "../homeProducts";
 import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useRecommendationWorkspace } from "../hooks/useRecommendationWorkspace";
@@ -57,8 +58,10 @@ export function RecommendationWorkspace() {
 
   return (
     <div className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
-      {/* 넓은 화면의 윗여백: 높이 632px인 내용이 메뉴와 아래 테스트 버튼 줄 사이 가운데에 오는 값. 늘어난 높이는 아래로만 간다. */}
-      <div className="mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] lg:content-start lg:pb-[14px] lg:pt-[max(24px,calc(50vh-396px))] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)]">
+      {/* 메뉴와 아래 테스트 버튼 줄 사이에서 세로 가운데 */}
+      <div
+        className={`mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] lg:pt-[16px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)] ${WORKSPACE_HEIGHTS}`}
+      >
         <StagePanel
           activePet={activePet}
           lastNotice={lastNotice}
