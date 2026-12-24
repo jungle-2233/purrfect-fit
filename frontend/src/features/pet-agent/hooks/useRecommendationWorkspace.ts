@@ -13,8 +13,8 @@ import type {
   ProfileProposal,
   ProposalScope,
   ScenarioId,
+  WorkspaceView,
 } from "../types";
-import { useClosetDoor } from "./useClosetDoor";
 
 export interface ConversationNotice {
   intent: IntentKind;
@@ -22,12 +22,6 @@ export interface ConversationNotice {
   replyMessage: string;
   followUpQuestion?: string;
 }
-
-/** 오른쪽 화면을 통째로 바꾸는 동작. 옷장이 열리거나 닫히면 문 뒤에서 바꾼다. */
-type ViewAction =
-  | { type: "closet" }
-  | { type: "scenario"; id: ScenarioId }
-  | { type: "message"; text: string };
 
 const INITIAL_PREVIOUS_RECOMMENDED = [
   "prod-padding-b",
@@ -42,6 +36,7 @@ export function useRecommendationWorkspace() {
   const [scenarioId, setScenarioId] = useState<ScenarioId>("home");
   const [isClosetOpen, setIsClosetOpen] = useState(false);
   const [categoryTab, setCategoryTab] = useState<ProductCategory>("all");
+  const [closetCategoryTab, setClosetCategoryTab] = useState<ProductCategory>("all");
   const [activeConditions, setActiveConditions] = useState<ActiveCondition[]>([]);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [previousRecommendedIds, setPreviousRecommendedIds] = useState<string[]>(
@@ -78,7 +73,7 @@ export function useRecommendationWorkspace() {
       preferences: Array.from(new Set([...pet.preferences, value])),
     }));
 
-  const showScenario = (nextId: ScenarioId) => {
+  const handleSelectScenario = (nextId: ScenarioId) => {
     const def = RECOMMENDATION_SCENARIOS.find((item) => item.id === nextId);
     if (!def) return;
     setIsClosetOpen(false);
@@ -98,14 +93,14 @@ export function useRecommendationWorkspace() {
     );
   };
 
-  const openCloset = () => {
-    setIsClosetOpen(true);
-    setCategoryTab("all");
-  };
+  const handleShowHome = () => handleSelectScenario("home");
+
+  // 옷장은 보던 화면 위에 잠깐 여는 것이라, 조건·제안·대화·종류 탭은 건드리지 않는다.
+  const handleOpenCloset = () => setIsClosetOpen(true);
+  const handleCloseCloset = () => setIsClosetOpen(false);
 
   const applyMessage = (text: string) => {
     setIsClosetOpen(false);
-    if (isClosetOpen) setCategoryTab("all"); // 옷장에서 고른 종류가 추천 결과를 거르지 않게
     const parsed = parseUtterance(text, scenarioId === "ai_failure");
     if (scenarioId === "home") setScenarioId("default");
     setLastNotice({
@@ -134,26 +129,11 @@ export function useRecommendationWorkspace() {
     }
   };
 
-  const { doorPhase, request, requestOnce } = useClosetDoor<ViewAction>({
-    isClosetOpen,
-    leadsToCloset: (action) => action.type === "closet",
-    apply: (action) => {
-      if (action.type === "closet") openCloset();
-      else if (action.type === "scenario") showScenario(action.id);
-      else applyMessage(action.text);
-    },
-  });
-
-  const handleToggleCloset = () =>
-    requestOnce(isClosetOpen ? { type: "scenario", id: "home" } : { type: "closet" });
-
-  const handleSelectScenario = (id: ScenarioId) => request({ type: "scenario", id });
-
   const handleSendMessage = (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
     if (!text) return;
     setInputText("");
-    request({ type: "message", text });
+    applyMessage(text);
   };
 
   const handleConfirmProposal = (proposalId: string, scope: ProposalScope) => {
@@ -207,7 +187,6 @@ export function useRecommendationWorkspace() {
   };
 
   const handleTogglePin = (productId: string) => {
-    if (scenarioId === "home") setScenarioId("default");
     setPinnedIds((prev) =>
       prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
     );
@@ -217,16 +196,19 @@ export function useRecommendationWorkspace() {
     setDismissedMismatchIds((prev) => (prev.includes(productId) ? prev : [...prev, productId]));
   };
 
+  const recommendView: WorkspaceView = scenarioId === "home" ? "recommend" : "results";
+  const view: WorkspaceView = isClosetOpen ? "closet" : recommendView;
+
   return {
     activePet,
     scenarioId,
-    isHomeMode: scenarioId === "home",
-    isClosetOpen,
-    doorPhase,
-    homeProducts: isClosetOpen ? fetchClosetProducts(categoryTab) : pickHomeProducts(evaluation),
-    handleToggleCloset,
-    categoryTab,
-    setCategoryTab,
+    view,
+    homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation),
+    handleShowHome,
+    handleOpenCloset,
+    handleCloseCloset,
+    categoryTab: isClosetOpen ? closetCategoryTab : categoryTab,
+    setCategoryTab: isClosetOpen ? setClosetCategoryTab : setCategoryTab,
     activeConditions,
     evaluation,
     proposals,
