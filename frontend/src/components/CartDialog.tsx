@@ -15,7 +15,13 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   const [visible, setVisible] = useState(false);
 
   useLayoutEffect(() => {
-    if (visible) ref.current?.showModal();
+    const dialog = ref.current;
+    if (!visible || !dialog) return;
+
+    dialog.showModal();
+    const closeOnHistoryNavigation = () => dialog.close();
+    window.addEventListener("popstate", closeOnHistoryNavigation);
+    return () => window.removeEventListener("popstate", closeOnHistoryNavigation);
   }, [visible]);
 
   function close() {
