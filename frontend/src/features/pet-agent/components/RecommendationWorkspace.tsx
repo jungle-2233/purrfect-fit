@@ -11,6 +11,9 @@ import { RecommendationBuckets } from "./RecommendationBuckets";
 import { ScenarioToggleBar } from "./ScenarioToggleBar";
 import { StagePanel } from "./StagePanel";
 
+const SWITCH_BUTTON =
+  "h-[28px] w-[74px] shrink-0 whitespace-nowrap rounded-[14px] bg-brand text-[12px] font-bold text-white transition hover:bg-brand-hover sm:w-[92px]";
+
 export function RecommendationWorkspace() {
   const {
     activePet,
@@ -18,7 +21,8 @@ export function RecommendationWorkspace() {
     isHomeMode,
     isClosetOpen,
     homeProducts,
-    handleToggleCloset,
+    handleShowHome,
+    handleOpenCloset,
     categoryTab,
     setCategoryTab,
     activeConditions,
@@ -47,7 +51,6 @@ export function RecommendationWorkspace() {
   const homeTitle = isClosetOpen
     ? `${activePet?.name ?? "아이"}의 옷장`
     : `${activePet ? `${activePet.name}를` : "아이에게"} 위한 상품`;
-  const homeSwitchLabel = isClosetOpen ? "추천 상품" : "내 옷장";
 
   return (
     <div className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
@@ -66,17 +69,23 @@ export function RecommendationWorkspace() {
         {/* 넓은 화면에서는 높이를 왼쪽(강아지~입력창)에 맞춘다. */}
         <section className="lg:relative">
           <div className="flex flex-col lg:absolute lg:inset-0">
-            <div className="flex h-[28px] shrink-0 items-center justify-between gap-2">
+            <div className="flex min-h-[28px] shrink-0 flex-wrap items-center justify-between gap-2">
               <h1 className="whitespace-nowrap text-[20px] font-black sm:text-[24px] leading-none text-foreground">
                 {isHomeMode ? homeTitle : "조건별 추천 탐색"}
               </h1>
-              <button
-                type="button"
-                onClick={isHomeMode ? handleToggleCloset : () => handleSelectScenario("home")}
-                className="h-[28px] w-[74px] shrink-0 whitespace-nowrap rounded-[14px] bg-brand text-[12px] font-bold text-white transition hover:bg-brand-hover sm:w-[92px]"
-              >
-                {isHomeMode ? homeSwitchLabel : "1-1 메인으로"}
-              </button>
+              {/* 지금 보고 있지 않은 화면으로 가는 버튼만 보여 준다. 채팅 결과에서는 둘 다 보인다. */}
+              <div className="ml-auto flex shrink-0 gap-1.5 sm:gap-2">
+                {(!isHomeMode || isClosetOpen) && (
+                  <button type="button" onClick={handleShowHome} className={SWITCH_BUTTON}>
+                    추천 상품
+                  </button>
+                )}
+                {!isClosetOpen && (
+                  <button type="button" onClick={handleOpenCloset} className={SWITCH_BUTTON}>
+                    내 옷장
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mb-[6px] mt-[8px] shrink-0">

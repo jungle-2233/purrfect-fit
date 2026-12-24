@@ -91,13 +91,12 @@ export function useRecommendationWorkspace() {
     );
   };
 
-  const handleToggleCloset = () => {
-    if (isClosetOpen) {
-      handleSelectScenario("home");
-      return;
-    }
+  const handleShowHome = () => handleSelectScenario("home");
+
+  // 옷장은 home 화면에서만 보인다. 채팅 결과에서 열어도 보이도록 home으로 돌린 뒤 연다.
+  const handleOpenCloset = () => {
+    handleShowHome();
     setIsClosetOpen(true);
-    setCategoryTab("all");
   };
 
   const applyMessage = (text: string) => {
@@ -204,7 +203,8 @@ export function useRecommendationWorkspace() {
     isHomeMode: scenarioId === "home",
     isClosetOpen,
     homeProducts: isClosetOpen ? fetchClosetProducts(categoryTab) : pickHomeProducts(evaluation),
-    handleToggleCloset,
+    handleShowHome,
+    handleOpenCloset,
     categoryTab,
     setCategoryTab,
     activeConditions,
