@@ -18,12 +18,36 @@ const weights: Record<string, string> = {
 
 export const products = [
   {
-    productId: vestId, name: "하네스 겸용 패딩 조끼", brand: "pawfit",
+    productId: vestId, name: "하네스 겸용 패딩 조끼", brand: "이렇개딱맞냥",
     category: categories.clothes, unitPrice: 39000, tags: ["방한복", "겨울", "산책"],
     imageUrl: "/catalog/vest.png", imageFit: "contain",
     option: "사이즈", choices: sizes, selected: "M",
     description: "방한복 · 앞지퍼 · 하네스 겸용",
     summary: "앞지퍼와 등 중앙 연결부가 있어 하네스 위에 입힐 수 있어요.",
+  },
+  {
+    productId: "prod-baileypet-snowpop", name: "베일리펫 스노우팝 코튼블루", brand: "베일리펫",
+    category: categories.clothes, unitPrice: 32900, tags: ["방한복", "겨울", "패딩", "의류"],
+    imageUrl: "/home/prod-baileypet.png", imageFit: "cover",
+    option: "사이즈", choices: sizes, selected: "M",
+    description: "방한복 · 겨울 · 패딩 · 의류",
+    summary: "겨울 산책용 경량 패딩 예시 상품이에요.",
+  },
+  {
+    productId: "prod-pposiraegi-cube", name: "뽀시래기 동결건조 큐브 트릿", brand: "뽀시래기",
+    category: categories.snack, unitPrice: 16490, tags: ["간식", "동결건조", "큐브"],
+    imageUrl: "/home/prod-pposiraegi.png", imageFit: "cover",
+    option: "옵션", choices: ["단일 상품"], selected: "단일 상품",
+    description: "간식 · 동결건조 · 큐브",
+    summary: "동결건조 간식 예시 상품이에요.",
+  },
+  {
+    productId: "prod-jogong-goatmilk", name: "조공 산양유 좋아해 15g×4p", brand: "조공",
+    category: categories.snack, unitPrice: 5000, tags: ["간식", "소포장", "스틱"],
+    imageUrl: "/home/prod-jogong.png", imageFit: "cover",
+    option: "용량", choices: ["15g×4p"], selected: "15g×4p",
+    description: "간식 · 소포장 · 스틱",
+    summary: "소포장 스틱 간식 예시 상품이에요.",
   },
   ...SAMPLE_CATALOG.map((item) => {
     const weight = weights[item.productId];
