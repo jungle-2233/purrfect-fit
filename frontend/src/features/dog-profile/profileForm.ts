@@ -1,4 +1,5 @@
 import type { DogProfile } from "@/entities/pet/types";
+import { ageOn } from "@/lib/date";
 import { numberError } from "@/lib/numberError";
 import type { DogProfileForm, FormErrors } from "./types";
 
@@ -24,17 +25,6 @@ const numberFields = [
   ["chestCm", "가슴둘레는"],
   ["backCm", "등 길이는"],
 ] as const;
-
-export function toDateString(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-export function ageOn(birthDate: string, today: string): number {
-  const years = Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4));
-  return today.slice(5) < birthDate.slice(5) ? years - 1 : years;
-}
 
 function birthDateFromAge(age: number, today: string): string {
   // 2월 29일에서 몇 년을 빼면 없는 날짜가 될 수 있다.
