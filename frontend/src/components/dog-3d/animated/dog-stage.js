@@ -8,10 +8,12 @@ import { createFloor } from "./floor.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
 const START = [50, 16];
-// 받침 반지름 = 강아지 길이 × PLATE, 카메라가 바라보는 높이 = 받침 반지름 × EYE_LEVEL.
+// 받침 반지름 = 기본 강아지 길이 × PLATE, 카메라가 바라보는 높이 = 받침 반지름 × EYE_LEVEL.
 // EmptyFloor.tsx의 그림이 이 값에 맞춰져 있어서, 바꾸면 그쪽도 다시 맞춰야 한다.
 const PLATE = 0.62;
 const EYE_LEVEL = 0.502;
+const BASE_LENGTH = 0.56; // 기본 강아지의 주둥이 끝에서 꼬리털 끝까지(m)
+const GROW = [0.8, 1.16]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 더 크면 받침 밖으로 나간다
 
 const SLOW_MS = 36; // 한 장면이 이보다 오래 걸리면 느린 것으로 본다 (약 28장면/초)
 const MIN_STRANDS = 70000;
@@ -61,9 +63,13 @@ export function createDogStage(box) {
   }
   const watcher = new ResizeObserver(resize);
 
-  /** 강아지 크기가 달라져도 받침이 화면에서 같은 자리에 오게 카메라 거리를 맞춘다. 돌려 보던 각도는 그대로 둔다. */
+  /**
+   * 강아지 크기가 달라져도 받침이 화면에서 같은 자리에 오게 카메라 거리를 맞춘다. 돌려 보던 각도는 그대로 둔다.
+   * 실제 크기 차이는 제곱근만큼만 보여준다. 그대로 보여주면 큰 강아지가 받침 밖으로 나간다.
+   */
   function frame() {
-    const radius = dog.length * PLATE;
+    const grow = THREE.MathUtils.clamp(Math.sqrt(dog.length / BASE_LENGTH), ...GROW);
+    const radius = (dog.length * PLATE) / grow;
     const from = camera.position.clone().sub(controls.target).normalize();
     controls.target.set(0, radius * EYE_LEVEL, dog.feetZ);
     camera.position.copy(from).multiplyScalar(radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))).add(controls.target);
