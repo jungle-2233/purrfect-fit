@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchDogProfile } from "@/entities/pet/api";
-import type { DogProfile } from "@/entities/pet/types";
+import { fetchDogProfile } from "./api";
+import type { DogProfile } from "./types";
 
 type State = { status: "loading" } | { status: "failed" } | { status: "ready"; dog: DogProfile | null };
 
