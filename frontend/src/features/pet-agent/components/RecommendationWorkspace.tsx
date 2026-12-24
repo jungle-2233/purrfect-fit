@@ -19,7 +19,6 @@ export function RecommendationWorkspace() {
     scenarioId,
     isHomeMode,
     isClosetOpen,
-    doorPhase,
     homeProducts,
     handleToggleCloset,
     categoryTab,
@@ -101,7 +100,6 @@ export function RecommendationWorkspace() {
 
             <ProductArea
               inCloset={isClosetOpen}
-              doorPhase={doorPhase}
               contentKey={`${scenarioId}/${isClosetOpen}/${categoryTab}`}
               noticeText={noticeText}
             >

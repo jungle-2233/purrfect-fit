@@ -1,8 +1,6 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import type { DoorPhase } from "../hooks/useClosetDoor";
-import { ClosetDoors } from "./ClosetDoors";
 import { ClosetFrame } from "./ClosetFrame";
 
 // 스크롤바(8px)는 카드 오른쪽 여백에 놓인다. 안쪽 폭은 바깥 폭으로 계산해서 스크롤바가 생겨도 카드 폭이 그대로다.
@@ -15,7 +13,6 @@ const SCROLLBAR =
 
 interface ProductAreaProps {
   inCloset: boolean;
-  doorPhase: DoorPhase | null;
   /** 이 값이 바뀌면 스크롤을 맨 위로 돌린다. */
   contentKey: string;
   noticeText: string | null;
@@ -23,13 +20,7 @@ interface ProductAreaProps {
 }
 
 /** 상품이 들어가는 칸. 넓은 화면(lg)에서는 이 안에서만 스크롤된다. */
-export function ProductArea({
-  inCloset,
-  doorPhase,
-  contentKey,
-  noticeText,
-  children,
-}: ProductAreaProps) {
+export function ProductArea({ inCloset, contentKey, noticeText, children }: ProductAreaProps) {
   const scroller = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -47,8 +38,6 @@ export function ProductArea({
       >
         <div className="w-[calc(100cqw-16px)] lg:h-full">{children}</div>
       </div>
-
-      {doorPhase && <ClosetDoors phase={doorPhase} />}
 
       <div
         role="status"

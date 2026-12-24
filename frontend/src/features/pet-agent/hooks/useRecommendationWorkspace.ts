@@ -14,7 +14,6 @@ import type {
   ProposalScope,
   ScenarioId,
 } from "../types";
-import { useClosetDoor } from "./useClosetDoor";
 
 export interface ConversationNotice {
   intent: IntentKind;
@@ -22,12 +21,6 @@ export interface ConversationNotice {
   replyMessage: string;
   followUpQuestion?: string;
 }
-
-/** 오른쪽 화면을 통째로 바꾸는 동작. 옷장이 열리거나 닫히면 문 뒤에서 바꾼다. */
-type ViewAction =
-  | { type: "closet" }
-  | { type: "scenario"; id: ScenarioId }
-  | { type: "message"; text: string };
 
 const INITIAL_PREVIOUS_RECOMMENDED = [
   "prod-padding-b",
@@ -78,7 +71,7 @@ export function useRecommendationWorkspace() {
       preferences: Array.from(new Set([...pet.preferences, value])),
     }));
 
-  const showScenario = (nextId: ScenarioId) => {
+  const handleSelectScenario = (nextId: ScenarioId) => {
     const def = RECOMMENDATION_SCENARIOS.find((item) => item.id === nextId);
     if (!def) return;
     setIsClosetOpen(false);
@@ -98,7 +91,11 @@ export function useRecommendationWorkspace() {
     );
   };
 
-  const openCloset = () => {
+  const handleToggleCloset = () => {
+    if (isClosetOpen) {
+      handleSelectScenario("home");
+      return;
+    }
     setIsClosetOpen(true);
     setCategoryTab("all");
   };
@@ -134,26 +131,11 @@ export function useRecommendationWorkspace() {
     }
   };
 
-  const { doorPhase, request, requestOnce } = useClosetDoor<ViewAction>({
-    isClosetOpen,
-    leadsToCloset: (action) => action.type === "closet",
-    apply: (action) => {
-      if (action.type === "closet") openCloset();
-      else if (action.type === "scenario") showScenario(action.id);
-      else applyMessage(action.text);
-    },
-  });
-
-  const handleToggleCloset = () =>
-    requestOnce(isClosetOpen ? { type: "scenario", id: "home" } : { type: "closet" });
-
-  const handleSelectScenario = (id: ScenarioId) => request({ type: "scenario", id });
-
   const handleSendMessage = (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
     if (!text) return;
     setInputText("");
-    request({ type: "message", text });
+    applyMessage(text);
   };
 
   const handleConfirmProposal = (proposalId: string, scope: ProposalScope) => {
@@ -221,7 +203,6 @@ export function useRecommendationWorkspace() {
     scenarioId,
     isHomeMode: scenarioId === "home",
     isClosetOpen,
-    doorPhase,
     homeProducts: isClosetOpen ? fetchClosetProducts(categoryTab) : pickHomeProducts(evaluation),
     handleToggleCloset,
     categoryTab,
