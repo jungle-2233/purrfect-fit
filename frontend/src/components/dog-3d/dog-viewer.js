@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { buildGarment, compareSize, createCoatCover, createFur, loadGarment, readBody, shapeGarment } from "./garment-fit.js";
 import { createSway } from "./fur-sway.js";
+import { VIEW_SCALE, VIEW_SIDE_SCALE } from "./viewScale.js";
 
 // 보는 방향: [좌우 각도, 위아래 각도]. 강아지 얼굴이 정면으로 보이는 쪽이 0도예요.
 export const VIEWS = {
@@ -55,7 +56,7 @@ export function createDogViewer(box) {
     if (!w || !h) return;
     renderer.setSize(w, h);
     camera.aspect = w / h;
-    camera.zoom = Math.min(1, camera.aspect); // 좁은 화면에서는 같은 그림을 그대로 줄여요. EmptyFloor와 자리가 맞아요.
+    camera.zoom = Math.min(VIEW_SCALE, camera.aspect * VIEW_SIDE_SCALE); // 좁은 화면에서는 같은 그림을 그대로 줄여요. EmptyFloor와 자리가 맞아요.
     camera.updateProjectionMatrix();
     redraw();
   }
