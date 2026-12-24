@@ -43,7 +43,8 @@ export function StagePanel({
   };
 
   return (
-    <aside className="relative flex w-full flex-col lg:min-h-[632px] xl:w-[468px]">
+    // 높이 632px에서 최대 40px까지 늘려 입력칸을 내린다. 낮은 화면에서는 입력칸이 잘리지 않을 만큼만 늘린다.
+    <aside className="relative flex w-full flex-col lg:min-h-[calc(632px+clamp(0px,100vh-740px,40px))] xl:w-[468px]">
       <div className="mb-2 flex h-[28px] items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h2 className="text-[24px] font-black leading-none text-foreground">

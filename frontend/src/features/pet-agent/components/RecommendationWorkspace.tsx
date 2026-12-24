@@ -54,8 +54,8 @@ export function RecommendationWorkspace() {
 
   return (
     <div className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
-      {/* 메뉴와 아래 테스트 버튼 줄 사이에서 세로 가운데. 화면이 낮아도 위아래로 24px은 띄운다. */}
-      <div className="mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)]">
+      {/* 넓은 화면의 윗여백: 높이 632px인 내용이 메뉴와 아래 테스트 버튼 줄 사이 가운데에 오는 값. 늘어난 높이는 아래로만 간다. */}
+      <div className="mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] lg:content-start lg:pb-[14px] lg:pt-[max(24px,calc(50vh-396px))] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)]">
         <StagePanel
           activePet={activePet}
           lastNotice={lastNotice}
