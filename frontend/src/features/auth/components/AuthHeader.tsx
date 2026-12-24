@@ -1,7 +1,15 @@
 import Link from "next/link";
 import { PawIcon } from "@/components/icons";
 
-export function AuthHeader() {
+interface AuthHeaderProps {
+  actionLabel?: string;
+  actionHref?: string;
+}
+
+export function AuthHeader({
+  actionLabel = "홈으로",
+  actionHref = "/",
+}: AuthHeaderProps) {
   return (
     <>
       <div className="bg-[#2c1c16] text-[#f9f3ee]">
@@ -50,10 +58,10 @@ export function AuthHeader() {
               장바구니
             </Link>
             <Link
-              href="/"
+              href={actionHref}
               className="shrink-0 whitespace-nowrap rounded-[6px] border border-surface-border px-3 py-1.5 text-xs font-bold text-[#332a26] transition hover:bg-[#fafafa]"
             >
-              홈으로
+              {actionLabel}
             </Link>
           </nav>
         </div>

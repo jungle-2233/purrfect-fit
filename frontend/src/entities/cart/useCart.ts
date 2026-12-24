@@ -4,7 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { products } from "@/entities/product/shopProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { itemCount, readLines, updateCart } from "./cart";
-import type { CartAction } from "./types";
+import type { CartAction, CartLine } from "./types";
 
 const event = "pawfit-cart-change";
 
@@ -47,5 +47,24 @@ export function useCart() {
     }
   }
 
-  return { lines, count: itemCount(lines), dispatch, error, ready: raw !== undefined };
+  function completeCheckout<T>(
+    expected: CartLine[],
+    save: (raw: string | null) => { order: T; rollback: () => void },
+  ) {
+    const current = localStorage.getItem(key);
+    if (!expected.length || JSON.stringify(readLines(current, products)) !== JSON.stringify(expected)) {
+      throw new Error("장바구니가 변경됐어요. 상품과 금액을 다시 확인해 주세요.");
+    }
+    const { order, rollback } = save(current);
+    try {
+      localStorage.removeItem(key);
+    } catch (cause) {
+      rollback();
+      throw cause;
+    }
+    window.dispatchEvent(new Event(event));
+    return order;
+  }
+
+  return { lines, count: itemCount(lines), dispatch, completeCheckout, error, ready: raw !== undefined };
 }
