@@ -1,0 +1,158 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EmptyFloor } from "./EmptyFloor";
+
+export type DogAction = "lick" | "walk";
+
+/** 몸 모양을 맞출 치수. 모르는 값은 null */
+export type DogSize = {
+  neckCm: number | null;
+  chestCm: number | null;
+  backCm: number | null;
+  weightKg: number | null;
+};
+
+type Stage = {
+  load(baseUrl: string, size: DogSize): Promise<void>;
+  setSize(size: DogSize): void;
+  setStill(on: boolean): void;
+  play(action: DogAction | null): void;
+  onAction(callback: (action: DogAction | null) => void): void;
+  dispose(): void;
+};
+
+type AnimatedDogViewerProps = {
+  /** 화면 읽기 프로그램이 읽을 설명 */
+  label: string;
+  /** dog.bin과 dog-more.bin이 있는 폴더 주소. "/"로 끝난다. */
+  baseUrl: string;
+  /** 보여주기용이다. 옷 사이즈 판정에는 쓰지 않는다. */
+  size: DogSize;
+  /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
+  loadingMessage: string;
+  /** 불러오지 못했을 때만 대신 보여줄 화면 */
+  fallback: ReactNode;
+  /** 움직이지 않고 서 있는 모습만 보여준다. */
+  still?: boolean;
+  /** 지금 시킬 동작. 정해진 시간이 지나 끝나면 onActionChange(null)로 알린다. */
+  action?: DogAction | null;
+  onActionChange?: (action: DogAction | null) => void;
+  onReadyChange?: (ready: boolean) => void;
+};
+
+/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. */
+export function AnimatedDogViewer({
+  label,
+  baseUrl,
+  size,
+  loadingMessage,
+  fallback,
+  still = false,
+  action = null,
+  onActionChange,
+  onReadyChange,
+}: AnimatedDogViewerProps) {
+  const box = useRef<HTMLDivElement>(null);
+  // 어떤 강아지의 결과인지 함께 기억해서, 주소가 바뀌면 저절로 "불러오는 중"이 된다.
+  const [loaded, setLoaded] = useState<{ baseUrl: string; stage: Stage } | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  const stage = loaded?.baseUrl === baseUrl ? loaded.stage : null;
+  const ready = stage !== null;
+  const failed = failedUrl === baseUrl;
+
+  const latest = useRef({ size, onActionChange, onReadyChange });
+  useEffect(() => {
+    latest.current = { size, onActionChange, onReadyChange };
+  }, [size, onActionChange, onReadyChange]);
+
+  useEffect(() => {
+    let stopped = false;
+    let made: Stage | undefined;
+    // 3D 도구는 브라우저에서만 돌아가서, 화면이 뜬 뒤에 불러온다.
+    import("./animated/dog-stage")
+      .then(async ({ createDogStage }) => {
+        if (stopped || !box.current) return;
+        made = createDogStage(box.current) as Stage;
+        made.onAction((next) => latest.current.onActionChange?.(next));
+        await made.load(baseUrl, latest.current.size);
+        if (stopped) return;
+        setFailedUrl(null);
+        setLoaded({ baseUrl, stage: made });
+      })
+      .catch(() => {
+        if (stopped) return;
+        made?.dispose();
+        made = undefined;
+        setFailedUrl(baseUrl);
+      });
+    return () => {
+      stopped = true;
+      setLoaded(null);
+      made?.dispose();
+    };
+  }, [baseUrl]);
+
+  useEffect(() => {
+    latest.current.onReadyChange?.(ready);
+  }, [ready]);
+
+  const { neckCm, chestCm, backCm, weightKg } = size;
+  useEffect(() => {
+    stage?.setSize({ neckCm, chestCm, backCm, weightKg });
+  }, [stage, neckCm, chestCm, backCm, weightKg]);
+
+  useEffect(() => {
+    stage?.setStill(still);
+  }, [stage, still]);
+
+  useEffect(() => {
+    if (!still) stage?.play(action);
+  }, [stage, still, action]);
+
+  return (
+    <div className="relative size-full">
+      {/* 받침대는 3D가 다 나타난 뒤(0.3초)에 치운다. 먼저 치우면 받침대가 깜빡인다. */}
+      {!failed && (
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            ready
+              ? "invisible transition-[visibility] delay-300 duration-0 motion-reduce:transition-none"
+              : ""
+          }`}
+        >
+          <EmptyFloor />
+        </div>
+      )}
+      <div
+        ref={box}
+        role="img"
+        aria-label={label}
+        aria-hidden={!ready}
+        className={`absolute inset-0 ${
+          ready
+            ? "cursor-grab opacity-100 transition-opacity duration-300 active:cursor-grabbing motion-reduce:transition-none"
+            : "pointer-events-none opacity-0"
+        }`}
+      />
+      {failed && fallback}
+      {!ready && !failed && (
+        <p
+          role="status"
+          className="shadow-pawfit-sm absolute bottom-[12px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[15px] bg-white px-[13px] py-[5px] text-[12px] font-medium text-foreground-muted"
+        >
+          {loadingMessage}
+        </p>
+      )}
+      {failed && (
+        <p
+          role="status"
+          className="absolute inset-x-0 bottom-0 text-center text-[12px] font-medium text-foreground-muted"
+        >
+          3D를 열지 못해 사진으로 보여드려요
+        </p>
+      )}
+    </div>
+  );
+}

@@ -5,11 +5,9 @@ import { fitDog, fitPos, fitUniforms, FIT_GLSL } from './fit.js';
 
 const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(0.70, 0.735, 0.78), LOW = new THREE.Color(0.40, 0.385, 0.375);
 
-async function read(url, onProgress) {
-  const res = await fetch(url); if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const total = +res.headers.get('content-length') || 0, parts = []; let got = 0; const rd = res.body.getReader();
-  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onProgress && onProgress(got, total); }
-  let blob = new Blob(parts); const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+async function read(url, signal) {
+  const res = await fetch(url, { signal }); if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  let blob = await res.blob(); const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
   if (head[0] === 0x1f && head[1] === 0x8b) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
   const buf = await blob.arrayBuffer(), n = new DataView(buf).getUint32(0, true), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), T = { float32: Float32Array, uint32: Uint32Array, uint16: Uint16Array, uint8: Uint8Array, int8: Int8Array };
   const a = {}; for (const [k, [ty, off, len]] of Object.entries(meta.arrays)) a[k] = new T[ty](buf, 4 + n + off, len); return { meta, a };
@@ -64,9 +62,10 @@ const CAST_VERT = /* glsl */`
 in vec4 aNor, aCol, aBone, aWgt;
 void main() { vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = bones(uNow, aBone.xyz, w); vec3 q = fitPos(position), p = vec4(puff(q, q, aWgt.z) + aNor.xyz * aWgt.w * .05 * .72 * uFit.w, 1.) * A; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`;
 const GROUND_FRAG = /* glsl */`
-in vec3 vP; out vec4 o; uniform vec3 uPaw[4]; uniform vec3 uBody; uniform float uTravel, uMove, uBig;
+in vec3 vP; out vec4 o; uniform vec3 uPaw[4]; uniform vec3 uBody; uniform float uTravel, uMove, uBig; uniform vec2 uDisc;
 float r(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
+  if (length(vP.xz - vec2(0., uDisc.x)) > uDisc.y) discard;   // 받침 밖에는 그림자를 그리지 않는다
   float s = 0., a = r(gl_FragCoord.xy) * 6.283; for (int i = 0; i < 20; i++) { float k = (float(i) + .5) / 20., g = a + float(i) * 2.4; vec4 q = uSunMat * vec4(vP, 1.); vec3 u = q.xyz * .5 + .5; s += step(texture(uShade, u.xy + vec2(cos(g), sin(g)) * sqrt(k) * .020).r + .002, u.z); } s /= 20.;
   float c = 0.; for (int i = 0; i < 4; i++) { vec2 d = (vP.xz - uPaw[i].xz) / uFit.w - vec2(0., .006); c = max(c, exp(-dot(d, d) / .00055) * exp(-max(0., uPaw[i].y / uFit.w - .022) / .012)); }
   vec2 b = (vP.xz - uBody.xz) / (vec2(.085, .20) * uFit.w); float body = exp(-dot(b, b) * 1.1) * .30, far = 1. - smoothstep(.32, .62, length(vP.xz) / uBig);
@@ -103,14 +102,14 @@ class Tongue {
   }
 }
 
-export async function loadDog(renderer, base, onProgress) {
-  const { meta, a } = await read(base + 'dog.bin', onProgress), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
+export async function loadDog(renderer, base, signal) {
+  const { meta, a } = await read(base + 'dog.bin', signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
   const defines = { NB3: NB * 3, K }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
-  const vec4s = f => { const r = []; for (let i = 0; i < NB * 3; i++) r.push(new THREE.Vector4()); return r; };
+  const vec4s = () => { const r = []; for (let i = 0; i < NB * 3; i++) r.push(new THREE.Vector4()); return r; };
   const U = { uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uMid: { value: 0.228 }, uBig: { value: 1 }, uNow: { value: vec4s() }, uLate: { value: vec4s() }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
-    uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 } };
+    uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uDisc: { value: new THREE.Vector2(0, 1) } };
   const mat = (v, f, o = {}) => new THREE.ShaderMaterial({ glslVersion: G, defines, uniforms: U, vertexShader: COMMON + v, fragmentShader: COMMON + f, ...o });
 
   // 피부
@@ -125,8 +124,9 @@ export async function loadDog(renderer, base, onProgress) {
   fg.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); fg.setIndex(ix);
   const hair = new THREE.Mesh(fg, mat(FUR_VERT, FLAT, { side: THREE.DoubleSide })); hair.frustumCulled = false; group.add(hair);
   const attach = () => {
+    fg.dispose();   // 먼저 올려 둔 25만 올을 그래픽 메모리에서 비운다. 다음에 그릴 때 새로 올라간다
     [['aRoot', 'root', true], ['aCol', 'col', true], ['aBone', 'bone', false], ['aWgt', 'wgt', true], ['aNor', 'nor', true]].forEach(([n, k, norm]) => fg.setAttribute(n, new THREE.InstancedBufferAttribute(k === 'bone' ? fur.bone : fur[k], 4, norm)));
-    const h = Math.ceil(fur.n * K / TW), px = new Uint32Array(TW * h); px.set(fur.pts); const t = new THREE.DataTexture(px, TW, h, THREE.RedIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'R32UI'; t.needsUpdate = true; U.uPts.value && U.uPts.value.dispose(); U.uPts.value = t;
+    const h = Math.ceil(fur.n * K / TW), px = new Uint32Array(TW * h); px.set(fur.pts); const t = new THREE.DataTexture(px, TW, h, THREE.RedIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'R32UI'; t.needsUpdate = true; U.uPts.value?.dispose(); U.uPts.value = t;
   };
   attach();
 
@@ -147,14 +147,18 @@ export async function loadDog(renderer, base, onProgress) {
     tongue.size = f.scale * f.head; tongue.from = at([0, 0.2836, 0.238]);
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
     cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.far = 1.9 * Math.max(1, big); cam.position.set(0, mid, 0).addScaledVector(sun, Math.max(1, big)); cam.lookAt(0, mid, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
-    U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); ground.scale.setScalar(big); return f;
+    U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); ground.scale.setScalar(big);
+    dog.feetZ = (at([0.043, 0.015, 0.124])[2] + at([0.043, 0.015, -0.15])[2]) / 2; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; return f;
   }
   let shown = 0;
   const dog = {
-    group, motion, setFit, get big() { return U.uBig.value; }, get strands() { return shown; }, get loaded() { return fur.n; }, full: meta.full,
+    group, motion, setFit, get strands() { return shown; }, get loaded() { return fur.n; }, full: meta.full,
     setStrands(n) { shown = Math.min(n, fur.n); fg.instanceCount = shown; U.uWide.value = Math.pow(meta.full / shown, 0.62) * 0.80; },   // 올이 적으면 조금 굵게 그려 빈틈을 막는다
-    async loadAll(cb) {
-      if (fur.n >= meta.full) return; const x = await read(base + 'dog-more.bin', cb);
+    // 네 발 가운데의 앞뒤 자리와, 주둥이 끝에서 꼬리털 끝까지의 길이(m). 받침 크기와 카메라 거리를 정하는 데 쓴다
+    feetZ: 0, length: 0.56,
+    setDisc(radius) { U.uDisc.value.set(dog.feetZ, radius); },
+    async loadAll(signal) {
+      if (fur.n >= meta.full) return; const x = await read(base + 'dog-more.bin', signal);
       for (const k of ['root', 'col', 'bone', 'wgt', 'nor', 'pts']) { const m = new fur[k].constructor(fur[k].length + x.a[k].length); m.set(fur[k]); m.set(x.a[k], fur[k].length); fur[k] = m; } fur.n += x.meta.strands; attach();
     },
     update(dt, camera, height) {
@@ -162,6 +166,10 @@ export async function loadDog(renderer, base, onProgress) {
       const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); tongue.set(motion.tongue, motion.curl, motion.now.subarray(jaw, jaw + 12));
       U.uPixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
       const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(caster, cam); renderer.setRenderTarget(old);
+    },
+    dispose() {
+      for (const o of [group, caster]) o.traverse(x => { x.geometry?.dispose(); x.material?.dispose(); });
+      U.uPts.value.dispose(); rt.depthTexture.dispose(); rt.dispose();
     },
   };
   dog.setStrands(fur.n); return dog;

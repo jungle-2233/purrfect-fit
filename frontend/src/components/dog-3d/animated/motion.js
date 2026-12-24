@@ -49,8 +49,8 @@ export class Motion {
     const find = (key, a, b) => { for (let i = 0; i < 18; i++) { this[key] = (a + b) / 2; if (at() > goal) a = this[key]; else b = this[key]; } };
     this.dip = 0; find('bend', 0.6, 1.4); if (at() > goal + 0.001) find('dip', 0, 0.12);
   }
-  lickPose(l, extra = 0) {
-    const B = this.b, R = this.rest, k = this.bend, m = this.scale, d = D2R * l, turn = (n, x) => B[n].quaternion.setFromAxisAngle(X, x * d);
+  lickPose(l) {
+    const B = this.b, R = this.rest, m = this.scale, d = D2R * l, turn = (n, x) => B[n].quaternion.setFromAxisAngle(X, x * d);
     B.pelvis.position.set(0, R.pelvis.y - (0.006 + this.dip * 0.4) * l * m, R.pelvis.z - 0.008 * l * m);
     turn('pelvis', this.tilt(0)); turn('spine', this.tilt(1)); turn('chest', this.tilt(2)); turn('neck1', this.tilt(3)); turn('neck2', this.tilt(4)); turn('head', this.tilt(5));
   }
