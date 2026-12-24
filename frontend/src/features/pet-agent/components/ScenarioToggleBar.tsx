@@ -15,7 +15,7 @@ export function ScenarioToggleBar({
   onSendTestUtterance,
 }: ScenarioToggleBarProps) {
   return (
-    <footer className="border-t border-surface-border/80 bg-white/50">
+    <footer className="border-t border-surface-border/80 bg-surface">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3 xl:px-[120px]">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-[11px] font-bold text-foreground-muted">
