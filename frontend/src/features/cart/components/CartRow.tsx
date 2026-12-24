@@ -16,18 +16,24 @@ interface RowProps {
 export function CartRow({ product, line, amount, full, dispatch }: RowProps) {
   const vest = product.productId === vestId;
   const label = `${product.name} ${line.option}`;
-  const { close } = useCartDialog();
+  const { navigateFromCart } = useCartDialog();
   const href = `/products/${line.productId}`;
 
   return (
     <li className="grid grid-cols-[76px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-2xl border border-surface-border p-3 sm:grid-cols-[116px_minmax(0,1fr)] sm:gap-x-5 sm:p-[15px]">
-      <Link href={href} onNavigate={close} aria-label={product.name} className="relative aspect-square overflow-hidden rounded-xl border border-surface-border sm:row-span-2">
+      <Link href={href} onNavigate={event => {
+                event.preventDefault();
+                navigateFromCart(href);
+              }} aria-label={product.name} className="relative aspect-square overflow-hidden rounded-xl border border-surface-border sm:row-span-2">
         <Image fill sizes="116px" src={product.imageUrl} alt=""
           className={product.imageFit === "contain" ? "object-contain" : "object-cover"} />
       </Link>
       <div>
         <div className="flex items-start justify-between gap-2">
-          <Link href={href} onNavigate={close} className="font-bold leading-6 hover:underline">{product.name}</Link>
+          <Link href={href} onNavigate={event => {
+                event.preventDefault();
+                navigateFromCart(href);
+              }} className="font-bold leading-6 hover:underline">{product.name}</Link>
           <button type="button" aria-label={`${label} 삭제`} onClick={() => dispatch({ type: "remove", line })}
             className="shrink-0 rounded-full border border-surface-border bg-surface px-3.5 py-1 text-xs hover:bg-surface-muted">
             삭제
