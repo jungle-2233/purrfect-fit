@@ -6,6 +6,7 @@ import type { MockPetProfile } from "@/entities/pet/types";
 import { HOME_QUICK_CHIPS } from "../fixtures/scenarios";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import type { ProposalScope } from "../types";
+import { PetStage } from "./PetStage";
 
 const INTENT_LABELS: Record<ConversationNotice["intent"], string> = {
   search: "찾기",
@@ -34,7 +35,6 @@ export function StagePanel({
   onChangeScope,
   onSend,
 }: StagePanelProps) {
-  const [motion, setMotion] = useState<"idle" | "shake" | "walk" | "rotate">("idle");
   const [showProfile, setShowProfile] = useState(false);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -150,74 +150,7 @@ export function StagePanel({
         />
       </div>
 
-      <div className="relative flex h-[438px] items-end justify-center pt-2">
-        <div className="absolute left-0 top-[118px] z-10 flex flex-col gap-[6px]">
-          {(
-            [
-              { id: "shake", label: "몸털기", icon: "/figma-1223/icon-shake.svg" },
-              { id: "walk", label: "걸어보기", icon: "/figma-1223/icon-walk.svg" },
-              { id: "rotate", label: "자동회전", icon: "/figma-1223/icon-rotate.svg" },
-            ] as const
-          ).map((item) => {
-            const active = motion === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setMotion(active ? "idle" : item.id)}
-                className={`shadow-pawfit-sm flex h-[50px] w-[56px] flex-col items-center justify-center gap-[2px] rounded-[14px] transition ${
-                  active ? "bg-brand text-white" : "bg-white/80 text-brand hover:bg-white"
-                }`}
-              >
-                <img
-                  src={item.icon}
-                  alt=""
-                  width={18}
-                  height={18}
-                  className={active ? "invert" : ""}
-                />
-                <span className="text-[11px] font-bold leading-none">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <img
-          src="/figma-1223/ring-360.svg"
-          alt=""
-          width={380}
-          height={88}
-          className="pointer-events-none absolute bottom-[22px] left-1/2 -translate-x-1/2"
-        />
-        <img
-          src="/figma-1223/dog-shadow.svg"
-          alt=""
-          width={270}
-          height={30}
-          className="pointer-events-none absolute bottom-[48px] left-1/2 -translate-x-1/2"
-        />
-        <img
-          src="/figma-1223/kong-front.png"
-          alt="콩이 미리보기"
-          width={292}
-          height={392}
-          className={`pointer-events-none relative z-0 mb-[28px] h-[386px] w-[288px] object-contain transition-transform duration-300 ${
-            motion === "shake"
-              ? "rotate-3 scale-102"
-              : motion === "walk"
-                ? "-translate-y-2"
-                : motion === "rotate"
-                  ? "scale-x-[-1]"
-                  : ""
-          }`}
-        />
-        <div className="shadow-pawfit-sm absolute bottom-[12px] left-1/2 flex -translate-x-1/2 items-center gap-[6px] whitespace-nowrap rounded-[15px] bg-white px-[13px] py-[5px]">
-          <span className="text-[13px] font-bold text-brand">360°</span>
-          <span className="text-[12px] font-medium text-foreground-muted">
-            드래그해서 돌려 보기
-          </span>
-        </div>
-      </div>
+      <PetStage />
 
       <div className="shadow-pawfit mt-1 rounded-[18px] bg-[#fffcfa]/95 p-3">
         <div className="mb-2 flex items-center justify-between gap-2 px-1">
