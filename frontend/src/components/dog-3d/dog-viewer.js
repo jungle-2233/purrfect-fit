@@ -290,6 +290,7 @@ export function createDogViewer(box) {
       watcher.disconnect();
       controls.dispose();
       clear();
+      spark.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },
