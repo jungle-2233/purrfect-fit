@@ -1,4 +1,4 @@
-import { CARD_AREA, CARD_GRID } from "../closetLayout";
+import { CARD_AREA, CARD_GRID, SHELF_HEIGHT } from "../closetLayout";
 import type { CatalogProduct } from "../types";
 import { HomeProductCard } from "./ProductCard";
 
@@ -15,7 +15,7 @@ export function HomeProductGrid({ products, emptyText, onAction }: HomeProductGr
       {products.length > 0 ? (
         <div className={CARD_GRID}>
           {products.map((product) => (
-            <div key={product.productId} className="grid pb-[12px]">
+            <div key={product.productId} className="grid" style={{ paddingBottom: SHELF_HEIGHT }}>
               <HomeProductCard product={product} onAction={() => onAction(product)} />
             </div>
           ))}
