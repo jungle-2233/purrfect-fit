@@ -28,3 +28,14 @@
 - 요청받은 기능과 폴더만 고친다. 다른 곳도 고쳐야 하면 먼저 물어본다.
 - 새 패키지는 이유를 설명하고 승인받은 뒤 설치한다.
 - 비밀 키와 `.env.local`은 커밋하지 않는다.
+
+## Git·npm 안전 규칙 (README "처음 시작하는 팀원이 자주 하는 실수"와 같은 내용)
+
+- 작업 전 `git branch`로 현재 브랜치를 확인한다. dev·main이면 새 브랜치부터 만든다.
+- `git add .`/`-A` 대신 `git status`로 확인하고 고친 파일만 add한다.
+- 의존성은 `npm ci`로 설치한다. `npm install`은 패키지를 추가할 때만 쓰고, `package-lock.json` 변경을 알린다.
+- dev를 받은 뒤 `package-lock.json`이 바뀌었으면 `npm ci`를 다시 실행한다.
+- `.env.example`에 변수가 추가되면 사용자에게 `.env.local`에도 넣으라고 알린다.
+- `git push --force`, `git reset --hard`, 브랜치 삭제는 사용자 승인 없이 하지 않는다.
+- 충돌(conflict)은 임의로 해결하지 말고 내용을 보여준 뒤 확인받는다.
+- 에러는 요약하지 말고 메시지 원문을 함께 보고한다.
