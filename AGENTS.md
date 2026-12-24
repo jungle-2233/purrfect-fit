@@ -1,0 +1,30 @@
+# 공통 규칙
+
+프론트엔드 규칙은 `frontend/AGENTS.md`에 있다.
+
+## 커밋
+
+- 커밋 하나에 `frontend/`와 `backend/` 변경을 함께 넣지 않는다. 둘 다 고쳤으면 나눈다. (CI `commit-check`가 검사)
+- 제목 형식: `<type>(fe|be): 내용`. 공통 문서·설정은 범위 없이 `<type>: 내용`.
+  - 예: `feat(fe): 후기 목록 화면 추가`, `feat(be): 후기 목록 API 추가`, `chore: README 실행 방법 수정`
+  - type: feat(기능), fix(버그), refactor(정리), docs(문서), chore(설정)
+- 커밋 메시지와 PR 본문에 AI를 공동 작성자로 넣지 않는다 (`Co-authored-by: Claude`, `Co-authored-by: Copilot` 등, "Generated with ..." 문구 포함).
+
+## PR
+
+- 프론트와 백은 PR을 나누는 것이 기본이다.
+- 이미 쓰는 API의 형식을 바꿀 때만 한 PR에 올리고, 그때도 커밋은 나눈다.
+
+## 프로젝트
+
+- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI(예정).
+
+## 브랜치
+
+- 최신 dev에서 새 브랜치를 만들고 PR도 dev로 올린다. main과 dev에 직접 push하지 않는다.
+
+## 작업 범위
+
+- 요청받은 기능과 폴더만 고친다. 다른 곳도 고쳐야 하면 먼저 물어본다.
+- 새 패키지는 이유를 설명하고 승인받은 뒤 설치한다.
+- 비밀 키와 `.env.local`은 커밋하지 않는다.

@@ -31,3 +31,11 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - 서버 호출과 계산 코드를 화면 컴포넌트 안에 쓰지 않는다.
 - `"use client"`는 필요한 작은 컴포넌트에만 붙인다.
 - 규칙을 피하려고 `eslint-disable`을 쓰지 않는다.
+
+## 서버 호출
+
+- 서버 주소는 `NEXT_PUBLIC_API_URL`만 쓰고 코드에 직접 적지 않는다. `NEXT_PUBLIC_` 값은 브라우저에 공개되므로 비밀 키를 넣지 않는다.
+
+## 끝내기 전 확인
+
+- `frontend/`에서 `npm run lint`와 `npm run build`를 통과시키고 결과를 알린다.
