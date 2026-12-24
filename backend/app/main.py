@@ -1,0 +1,30 @@
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+
+from app.core.config import settings
+from app.core.db import DbSession, import_models
+
+import_models()
+
+app = FastAPI(title="이렇개 딱맞냥 API")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 기능 라우터는 여기에 추가한다: app.include_router(reviews_router, prefix="/api")
+
+
+@app.get("/ready")
+def ready(db: DbSession) -> dict[str, str]:
+    """서버가 DB까지 연결됐는지 확인한다."""
+    try:
+        db.execute(text("SELECT 1"))
+    except OperationalError as error:
+        raise HTTPException(status_code=503, detail="DB에 연결할 수 없습니다.") from error
+    return {"status": "ok"}
