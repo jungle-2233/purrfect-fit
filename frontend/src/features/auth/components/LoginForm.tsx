@@ -32,10 +32,8 @@ export function LoginForm() {
     ? `/signup?next=${encodeURIComponent(nextParam)}`
     : "/signup";
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const result = login(email, password, rememberMe);
+  function loginWith(loginEmail: string, loginPassword: string) {
+    const result = login(loginEmail, loginPassword, rememberMe);
     if (!result.ok) {
       setErrorMessage(result.error ?? "로그인에 실패했습니다.");
       setNoticeMessage(null);
@@ -45,6 +43,11 @@ export function LoginForm() {
     setErrorMessage(null);
     setNoticeMessage(null);
     router.push(returnPath);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    loginWith(email, password);
   }
 
   function handleSocialLogin(provider: SocialAuthProvider) {
@@ -135,6 +138,15 @@ export function LoginForm() {
             className="h-12 w-full cursor-pointer rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover"
           >
             로그인
+          </button>
+
+          {/* shortcut: 지금은 어떤 비밀번호든 로그인되는 예시 로그인이다. 인증 API가 생기면 이 버튼을 지운다. */}
+          <button
+            type="button"
+            onClick={() => loginWith("demo@purrfect.test", "demo")}
+            className="h-11 w-full cursor-pointer rounded-[6px] border border-dashed border-brand text-sm font-bold text-brand transition hover:bg-surface-muted"
+          >
+            테스트 계정으로 바로 로그인
           </button>
         </form>
 
