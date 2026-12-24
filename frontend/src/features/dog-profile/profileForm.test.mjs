@@ -1,7 +1,14 @@
 // 실행: node --test src/features/dog-profile/profileForm.test.mjs
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { ageOn, emptyForm, toForm, toProfile, validate } from "./profileForm.ts";
+
+// node는 "@/" 주소를 몰라서 src/ 아래 파일로 바꿔 준다.
+registerHooks({
+  resolve: (name, context, next) =>
+    next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
+});
+const { ageOn, emptyForm, toForm, toProfile, validate } = await import("./profileForm.ts");
 
 const today = "2026-12-24";
 const kong = { ...emptyForm, name: "콩이" };

@@ -1,5 +1,8 @@
 import type { DogAllergy, IngredientRow, Verdict } from "./types";
 
+// shortcut: 백엔드가 없어 알레르기 판정을 임시로 프론트에서 한다. 판정 API가 생기면 이 파일의 원료 사전, 규칙, 테스트를
+// 백엔드로 옮기고, 화면은 API가 준 결과만 보여 주도록 수정해야 한다.
+
 // 같은 원료의 다른 이름. 띄어쓰기 없이 소문자로 적는다. 여기에 없는 이름은 '미확인'이 된다.
 // shortcut: 예시 상품에 필요한 만큼만 있다. 실제 상품 데이터가 들어오면 원료 사전을 늘린다.
 const ALIASES: Record<string, string[]> = {

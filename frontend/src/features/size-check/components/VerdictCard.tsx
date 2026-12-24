@@ -22,6 +22,9 @@ export function VerdictCard({ verdict, measures, dog }: Props) {
   const { badge, title, body } = verdictText(verdict, measures, dog.formMode);
   const isFit = verdict.status === "fit" && dog.formMode !== "all";
 
+  // 입력칸이 여러 개면 옆자리가 좁아 소수점이 잘리므로 글 아래에 놓는다.
+  const isStacked = isFormOpen && dog.formParts.length > 1;
+
   async function save() {
     const saved = await dog.save();
     if (saved) focusTitle();
@@ -30,11 +33,11 @@ export function VerdictCard({ verdict, measures, dog }: Props) {
   return (
     <section
       aria-labelledby={TITLE_ID}
-      className={`flex min-h-[112px] flex-col justify-between gap-4 rounded-2xl border px-5 py-3.5 md:flex-row ${
+      className={`flex min-h-[108px] flex-col justify-between gap-4 rounded-2xl border px-5 py-3.5 ${isStacked ? "" : "@lg:flex-row"} ${
         isFit ? "border-(--chip) bg-(--notice)" : "border-[#8c6456] bg-white"
       }`}
     >
-      <div>
+      <div className="min-w-0">
         <div className="flex items-center gap-3">
           <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold text-white ${isFit ? "bg-(--brand)" : "bg-(--sub)"}`}>
             {badge}
@@ -59,12 +62,12 @@ export function VerdictCard({ verdict, measures, dog }: Props) {
         <button
           type="button"
           onClick={() => dog.openForm("missing")}
-          className="h-[38px] shrink-0 cursor-pointer self-start rounded-[10px] border border-(--brand) bg-white px-4 text-sm font-bold text-(--brand) md:self-center"
+          className="h-[38px] shrink-0 cursor-pointer self-start rounded-[10px] border border-(--brand) bg-white px-4 text-sm font-bold text-(--brand) @lg:self-center"
         >
           치수 넣기
         </button>
       ) : (
-        <div className="shrink-0 text-xs md:text-right">
+        <div className="shrink-0 text-xs @lg:text-right">
           {dog.message && <p className="mb-1 text-(--sub)">{dog.message.text}</p>}
           {verdict.status !== "unknownProduct" && (
             <button type="button" onClick={() => dog.openForm("all")} className="cursor-pointer font-bold text-(--brand)">

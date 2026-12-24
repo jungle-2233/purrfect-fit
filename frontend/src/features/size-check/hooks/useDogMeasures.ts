@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
-import { numberError } from "@/features/dog-profile/profileForm";
 import type { DogProfile } from "@/entities/pet/types";
+import { numberError } from "@/lib/numberError";
 import { labelOf, PARTS } from "../fit";
 import type { Measures, PartKey } from "../types";
 

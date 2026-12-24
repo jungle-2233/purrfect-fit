@@ -4,6 +4,7 @@ import type { Product } from "./types";
 export async function fetchProduct(): Promise<Product> {
   return {
     name: "도그아이 스웨이드 무스탕 패딩",
+    brand: "도그아이",
     price: 16900,
     imageUrl: "/figma-1223/prod-dogi-mustang.png",
     sizes: [
