@@ -1,7 +1,8 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import get_db
 from app.core.schemas import ApiModel
 from app.main import app
@@ -15,14 +16,28 @@ def test_ready():
     assert response.json() == {"status": "ok"}
 
 
-def test_ready_returns_503_when_db_is_down():
-    dead = create_engine("postgresql+psycopg://x:x@127.0.0.1:1/x")
-    app.dependency_overrides[get_db] = lambda: Session(dead)
+def ready_status(engine: Engine) -> int:
+    def override():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override
     try:
-        response = client.get("/ready")
+        return client.get("/ready").status_code
     finally:
         app.dependency_overrides.clear()
-    assert response.status_code == 503
+
+
+def test_ready_returns_503_when_db_is_down():
+    assert ready_status(create_engine("postgresql+psycopg://x:x@127.0.0.1:1/x")) == 503
+
+
+def test_ready_returns_503_when_pool_is_exhausted():
+    url = settings.database_url.get_secret_value()
+    full = create_engine(url, pool_size=1, max_overflow=0, pool_timeout=0.1)
+    with full.connect():
+        assert ready_status(full) == 503
+    full.dispose()
 
 
 def test_cors_allows_only_frontend():

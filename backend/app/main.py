@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.db import DbSession, import_models
@@ -25,6 +25,6 @@ def ready(db: DbSession) -> dict[str, str]:
     """서버가 DB까지 연결됐는지 확인한다."""
     try:
         db.execute(text("SELECT 1"))
-    except OperationalError as error:
+    except SQLAlchemyError as error:  # 커넥션 풀 고갈(TimeoutError)도 포함한다
         raise HTTPException(status_code=503, detail="DB에 연결할 수 없습니다.") from error
     return {"status": "ok"}

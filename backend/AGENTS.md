@@ -18,7 +18,9 @@
 ## DB
 
 - DB를 쓰는 라우터 함수와 의존성은 `def`로 만들고 `DbSession`을 받는다. `async def` 안에서 DB를 부르면 서버 전체가 멈춘다.
-- AI 호출은 `async def`로 한다. 필요한 DB 데이터는 `def` 의존성에서 먼저 읽어 넘긴다.
+- 저장은 `service.py`에서 `db.commit()`까지 한다. 빼먹으면 에러 없이 저장되지 않는다.
+- AI 호출은 `async def`로 한다. 이 라우터에는 `DbSession`도, `DbSession`을 받는 의존성도 쓰지 않는다. AI 응답을 기다리는 내내 DB 커넥션을 붙잡아, 동시 요청 10개면 다른 API까지 막힌다.
+  - 필요한 데이터는 `def` 의존성에서 `with Session(engine) as db:`로 읽고, `with` 안에서 스키마로 바꿔 반환한다. 테이블 객체를 그대로 반환하면 세션이 닫힌 뒤 에러가 날 수 있다.
 - 기본 키는 `uuid4`로 만든 UUID다: `id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)`
 - `CheckConstraint`에는 `name`을 꼭 적는다.
 
