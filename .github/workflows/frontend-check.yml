@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# 같은 PR에 새 커밋이 올라오면 이전 검사를 취소한다
+concurrency:
+  group: frontend-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   lint-build:
     runs-on: ubuntu-latest
