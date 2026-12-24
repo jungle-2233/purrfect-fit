@@ -8,9 +8,14 @@ export default async function Page({ searchParams }: PageProps<"/order">) {
   return (
     <>
       <ShopHeader />
-      {order.kind === "invalid-quantity"
-        ? <InvalidOrderQuantity />
-        : <OrderScreen direct={order.kind === "direct" ? order.line : undefined} />}
+      {order.kind === "invalid-quantity" ? (
+        <InvalidOrderQuantity />
+      ) : (
+        <OrderScreen
+          key={order.kind === "direct" ? JSON.stringify(order.line) : "cart"}
+          direct={order.kind === "direct" ? order.line : undefined}
+        />
+      )}
     </>
   );
 }

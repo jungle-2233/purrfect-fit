@@ -15,3 +15,8 @@ export function monthsOn(birthDate: string, today: string): number {
   const months = (year - birthYear) * 12 + month - birthMonth;
   return today.slice(8) < birthDate.slice(8) ? months - 1 : months;
 }
+
+/** "2026-12-24" → "2026.12.24" */
+export function toDotDate(date: string): string {
+  return date.replaceAll("-", ".");
+}

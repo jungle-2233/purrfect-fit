@@ -4,9 +4,9 @@ import { useState } from "react";
 import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
 import { summarize, readLines } from "@/entities/cart/cart";
+import { orderKey, readOrders, saveReceipt, submitOrder, type Receipt } from "@/entities/order/storage";
 import { products } from "@/entities/product/shopProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { readOrders, saveReceipt, submitOrder, type Receipt } from "../storage";
 
 export function useOrder(direct?: CartLine) {
   const { session } = useMockSession();
@@ -15,7 +15,7 @@ export function useOrder(direct?: CartLine) {
   const [receipt, setReceipt] = useState<Receipt>();
   const [history, setHistory] = useState<Receipt[]>();
   const [error, setError] = useState("");
-  const key = `pawfit-orders-v1:${session?.userId ?? "guest"}`;
+  const key = orderKey(session?.userId);
 
   function showHistory() {
     try {
