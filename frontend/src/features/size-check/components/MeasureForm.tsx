@@ -12,7 +12,7 @@ export function MeasureForm({ dog, onClose, onSave }: Props) {
   return (
     <form
       noValidate
-      className="relative w-full shrink-0 md:w-auto"
+      className={`relative w-full shrink-0 ${isSingle ? "@lg:w-auto" : ""}`}
       onSubmit={(event) => {
         event.preventDefault();
         onSave();
@@ -20,7 +20,7 @@ export function MeasureForm({ dog, onClose, onSave }: Props) {
     >
       <div className="flex items-end gap-2">
         {formParts.map(({ key, label, fullLabel }) => (
-          <div key={key} className={isSingle ? "flex-1 md:w-[140px] md:flex-none" : "flex-1 md:w-20 md:flex-none"}>
+          <div key={key} className={isSingle ? "flex-1 @lg:w-[140px] @lg:flex-none" : "flex-1"}>
             <TextField id={key} label={isSingle ? fullLabel : label} unit="cm" value={inputs[key]} error={errors[key]} onChange={(value) => setInput(key, value)} />
           </div>
         ))}

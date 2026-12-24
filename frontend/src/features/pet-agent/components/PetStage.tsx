@@ -24,6 +24,7 @@ export function PetStage() {
       <DogFittingViewer
         {...DOG_FILES}
         label={DOG_LABEL}
+        loadingMessage="콩이를 불러오는 중이에요"
         sway={moving}
         wag={moving}
         onReadyChange={setReady}
