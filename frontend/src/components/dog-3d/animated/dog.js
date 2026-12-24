@@ -108,7 +108,7 @@ export async function loadDog(renderer, base, signal) {
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
   const vec4s = () => { const r = []; for (let i = 0; i < NB * 3; i++) r.push(new THREE.Vector4()); return r; };
-  const U = { uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uMid: { value: 0.228 }, uBig: { value: 1 }, uNow: { value: vec4s() }, uLate: { value: vec4s() }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
+  const U = { uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uBelly: { value: 1 }, uMid: { value: 0.228 }, uBig: { value: 1 }, uNow: { value: vec4s() }, uLate: { value: vec4s() }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
     uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uDisc: { value: new THREE.Vector2(0, 1) } };
   const mat = (v, f, o = {}) => new THREE.ShaderMaterial({ glslVersion: G, defines, uniforms: U, vertexShader: COMMON + v, fragmentShader: COMMON + f, ...o });
 
@@ -141,7 +141,7 @@ export async function loadDog(renderer, base, signal) {
   // 치수(cm)와 사진 비율에 맞춰 모양을 바꾼다. 값을 비우면 기본 모형
   const rest = rigid.children.map(o => o.geometry.attributes.position.array.slice()), MOUTH = [0, 0.272, 0.285];
   function setFit(size, photo) {
-    const f = fitDog(size, photo), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uMid.value = at([0, 0.228, 0])[1];
+    const f = fitDog(size, photo), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uMid.value = at([0, 0.228, 0])[1];
     motion.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
     rigid.children.forEach((o, i) => { const g = o.geometry.attributes.position, r = rest[i]; for (let k = 0; k < r.length; k += 3) g.array.set(at([r[k], r[k + 1], r[k + 2]]), k); g.needsUpdate = true; });
     tongue.size = f.scale * f.head; tongue.from = at([0, 0.2836, 0.238]);
