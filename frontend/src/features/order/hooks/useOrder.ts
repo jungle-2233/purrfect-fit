@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
 import { summarize, readLines } from "@/entities/cart/cart";
 import { products } from "@/entities/product/shopProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { readOrders, type Receipt } from "../storage";
 
-export function useOrder() {
+export function useOrder(direct?: CartLine) {
   const { session } = useMockSession();
   const { lines, ready, completeCheckout } = useCart();
-  const quote = summarize(lines, products);
+  const quote = summarize(direct ? [direct] : lines, products);
   const [receipt, setReceipt] = useState<Receipt>();
   const [history, setHistory] = useState<Receipt[]>();
   const [error, setError] = useState("");
@@ -28,8 +29,7 @@ export function useOrder() {
   function placeOrder() {
     if (receipt || !ready || !quote.rows.length) return;
     try {
-      const order = completeCheckout(lines, raw => {
-        const current = summarize(readLines(raw, products), products);
+      function save(current: typeof quote) {
         const next: Receipt = {
           id: crypto.randomUUID(),
           createdAt: new Date().toISOString(),
@@ -45,7 +45,10 @@ export function useOrder() {
           if (previous === null) localStorage.removeItem(key);
           else localStorage.setItem(key, previous);
         } };
-      });
+      }
+      const order = direct
+        ? save(quote).order
+        : completeCheckout(lines, raw => save(summarize(readLines(raw, products), products)));
       setReceipt(order);
       setError("");
     } catch (cause) {
