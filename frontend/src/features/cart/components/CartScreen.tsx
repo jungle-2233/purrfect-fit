@@ -72,8 +72,8 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 </div>
                 <p className="mt-3 text-xs text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
               </section>
-              <button type="button" disabled
-                className="h-14 w-full cursor-not-allowed rounded-[18px] bg-brand font-bold text-white">
+              <button type="button" onClick={() => navigateFromCart("/order")}
+                className="h-14 w-full rounded-[18px] bg-brand font-bold text-white hover:bg-brand-hover">
                 주문하기
               </button>
               <p className="text-xs leading-relaxed text-foreground-muted">
