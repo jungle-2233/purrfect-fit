@@ -1,5 +1,5 @@
 import type { DogProfileForm, FormErrors, SetField } from "../types";
-import { Card, ErrorText, Note } from "./Card";
+import { Card, ErrorText, Note } from "@/components/Card";
 import { ChipList } from "./ChipList";
 import { SegmentedControl } from "./SegmentedControl";
 

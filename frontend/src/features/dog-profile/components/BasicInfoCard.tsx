@@ -1,8 +1,8 @@
 import { toDateString } from "../profileForm";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
-import { Card, ErrorText } from "./Card";
+import { Card, ErrorText } from "@/components/Card";
 import { SegmentedControl } from "./SegmentedControl";
-import { TextField } from "./TextField";
+import { TextField } from "@/components/TextField";
 
 type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField };
 

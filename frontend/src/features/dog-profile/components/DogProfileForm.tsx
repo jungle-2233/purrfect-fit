@@ -3,7 +3,7 @@
 import { useDogProfile } from "../hooks/useDogProfile";
 import { AllergyCard } from "./AllergyCard";
 import { BasicInfoCard } from "./BasicInfoCard";
-import { Card } from "./Card";
+import { Card } from "@/components/Card";
 import { MeasureCard } from "./MeasureCard";
 import { PhotoCard } from "./PhotoCard";
 import { PreferenceCard } from "./PreferenceCard";

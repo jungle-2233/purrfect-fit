@@ -67,6 +67,13 @@ export function toForm(profile: DogProfile, today: string): DogProfileForm {
   };
 }
 
+/** 빈칸은 '모름'이라 오류가 아니다. label에는 조사까지 넣는다. 예: "가슴둘레는" */
+export function numberError(text: string, label: string): string | undefined {
+  const value = text.trim();
+  if (!value || (/^\d+(\.\d+)?$/.test(value) && Number(value) > 0)) return undefined;
+  return `${label} 0보다 큰 숫자로 입력해 주세요.`;
+}
+
 export function validate(form: DogProfileForm, today: string): FormErrors {
   const errors: FormErrors = {};
   if (!form.name.trim()) errors.name = "이름을 입력해 주세요.";
@@ -77,10 +84,8 @@ export function validate(form: DogProfileForm, today: string): FormErrors {
     errors.age = "나이는 숫자로 입력해 주세요. 예: 3";
   }
   for (const [key, label] of numberFields) {
-    const text = form[key].trim();
-    if (text && !(/^\d+(\.\d+)?$/.test(text) && Number(text) > 0)) {
-      errors[key] = `${label} 0보다 큰 숫자로 입력해 주세요.`;
-    }
+    const error = numberError(form[key], label);
+    if (error) errors[key] = error;
   }
   // '있어요'인데 원료가 없으면 간식 판정에서 빠뜨릴 수 있다.
   if (form.allergyStatus === "has" && form.allergies.length === 0) {
