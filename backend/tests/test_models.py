@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine
 from app.orders.models import Order, OrderItem
+from app.pet_models.models import PetModel
 from app.pets.models import Pet, PetAllergy
 from app.products.models import Product, ProductOption
 from app.reviews.models import Review
@@ -31,6 +32,12 @@ def product(db):
             name="패딩", brand="테스트", category="clothes", price=1000, s3_key="products/a.png"
         ),
     )
+
+
+@pytest.fixture
+def pet(db):
+    user = add(db, User(email="test@example.com", display_name="보호자"))
+    return add(db, Pet(user_id=user.id, name="콩이"))
 
 
 def test_collected_review_keeps_unknown_values_null(db, product):
@@ -117,3 +124,35 @@ def test_required_list_is_never_null(db):
 def test_stock_cannot_be_negative(db, product):
     with pytest.raises(IntegrityError):
         add(db, ProductOption(product_id=product.id, name="M", stock=-1, sort_order=1))
+
+
+def test_one_pet_model_per_pet(db, pet):
+    model = add(db, PetModel(pet_id=pet.id))
+    assert model.status == "processing"
+    with pytest.raises(IntegrityError, match="uq_pet_models_pet_id"):
+        add(db, PetModel(pet_id=pet.id))
+
+
+def test_pet_model_rejects_wrong_status(db, pet):
+    with pytest.raises(IntegrityError, match="ck_pet_models_status"):
+        add(db, PetModel(pet_id=pet.id, status="done"))
+
+
+def test_deleting_pet_removes_pet_model(db, pet):
+    model_id = add(db, PetModel(pet_id=pet.id, base_model="shiba", status="ready")).id
+    db.delete(pet)
+    db.flush()
+    assert db.scalar(select(PetModel.id).where(PetModel.id == model_id)) is None
+
+
+def test_pet_model_look_none_is_db_null(db, pet):
+    model = add(db, PetModel(pet_id=pet.id, look=None))
+    is_null = select(PetModel.id).where(PetModel.id == model.id, PetModel.look.is_(None))
+    assert db.scalar(is_null) == model.id
+
+    model.look = {"color": "cream"}
+    db.flush()
+    assert db.scalar(is_null) is None
+    model.look = None  # 고칠 때도 JSON null이 아니라 DB null이 된다
+    db.flush()
+    assert db.scalar(is_null) == model.id
