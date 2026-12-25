@@ -1,6 +1,21 @@
 import type { CartLine } from "@/entities/cart/types";
 
+export interface DeliveryAddress {
+  recipient: string;
+  phone: string;
+  postalCode: string;
+  address: string;
+  detail: string;
+}
+
+export interface Checkout {
+  delivery: DeliveryAddress;
+  request: string;
+  payment: string;
+}
+
 export interface Receipt {
+  checkout?: Checkout;
   id: string;
   createdAt: string;
   items: (CartLine & { name: string; unitPrice: number; imageUrl?: string; imageFit?: string })[];
