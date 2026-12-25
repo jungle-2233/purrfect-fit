@@ -8,6 +8,33 @@ import { CART_LIMIT, won } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
 import { CheckoutFields } from "./CheckoutFields";
+import { receiptProducts } from "../receiptProducts";
+import type { Receipt } from "@/entities/order/storage";
+
+function ReceiptSummary({ receipt }: { receipt: Receipt }) {
+  const items = receiptProducts(receipt.items);
+  return (
+    <section className="rounded-2xl bg-white p-5">
+      <div className="flex flex-wrap justify-between gap-2 font-bold">
+        <h2>주문한 상품 {items.length}종</h2>
+        <span>{won(receipt.total)}</span>
+      </div>
+      <ul className="mt-4 space-y-3 border-t border-surface-border pt-4">
+        {items.map(item => (
+          <li key={item.productId} className="flex items-center gap-3">
+            {item.imageUrl && (
+              <span className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-surface">
+                <Image src={item.imageUrl} alt="" fill sizes="56px"
+                  className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
+              </span>
+            )}
+            <span className="min-w-0 text-sm font-bold break-words">{item.name}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export function InvalidOrderQuantity() {
   return (
@@ -91,10 +118,7 @@ export function OrderScreen({ direct }: { direct?: CartLine }) {
           </div>
           <Image src="/figma-1223/kong-front.png" alt="콩이" width={300} height={370}
             className="mx-auto h-64 w-auto object-contain" />
-          <div className="flex justify-between rounded-2xl bg-white p-5 font-bold">
-            <span>주문한 상품 {receipt.items.reduce((n, item) => n + item.quantity, 0)}개</span>
-            <span>{won(receipt.total)}</span>
-          </div>
+          <ReceiptSummary receipt={receipt} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Link href="/pet-agent" className="rounded-2xl bg-brand p-4 text-center font-bold text-white">콩이 화면으로</Link>
             <button type="button" onClick={showHistory} className="rounded-2xl border border-brand bg-white p-4 font-bold">주문 내역 보기</button>
