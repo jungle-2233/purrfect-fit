@@ -10,6 +10,22 @@ const items = [
 const vest = { productId: "vest", option: "M", quantity: 1 };
 const add = (lines, option) => updateCart(lines, {type: "add", productId: "vest", option}, items);
 
+test("선택 상태가 다른 옵션은 변경 방향과 관계없이 합친 수량 전체를 미선택으로 둔다", () => {
+  const large = { ...vest, option: "L", quantity: 3, selected: false };
+  for (const [line, option] of [[vest, "L"], [large, "M"]]) {
+    const merged = updateCart([vest, large], { type: "change", line, option }, items);
+    assert.deepEqual(merged, [{ ...vest, option, quantity: 4, selected: false }]);
+    assert.deepEqual(selectedLines(merged), []);
+    const chosen = updateCart(merged, { type: "select", line: merged[0], selected: true }, items);
+    assert.equal(selectedLines(chosen)[0].quantity, 4);
+  }
+});
+
+test("미선택 상품을 다시 담아도 저장 후 자동 선택되지 않는다", () => {
+  const merged = add([{ ...vest, selected: false, quantity: 3 }], "M");
+  assert.deepEqual(readLines(JSON.stringify(merged), items), [{ ...vest, quantity: 4, selected: false }]);
+});
+
 test("장바구니 아이콘은 수량, 옵션, 선택 여부와 관계없이 상품 종류만 센다", () => {
   const food = { productId: "food", option: "1kg", quantity: 5 };
   const large = { ...vest, option: "L", selected: false };

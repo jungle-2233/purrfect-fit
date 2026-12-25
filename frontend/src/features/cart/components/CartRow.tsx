@@ -26,6 +26,9 @@ export function CartRow({ product, line, amount, full, dispatch }: RowProps) {
           checked={line.selected !== false}
           onChange={event => dispatch({ type: "select", line, selected: event.target.checked })} />
         {line.option}
+        {line.selected === false && (
+          <span className="text-xs text-foreground-muted">주문하려면 선택해 주세요.</span>
+        )}
       </label>
       <Link href={href} onNavigate={event => {
                 event.preventDefault();

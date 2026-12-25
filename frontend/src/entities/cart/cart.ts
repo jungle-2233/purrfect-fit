@@ -13,10 +13,10 @@ function match(a: CartLine, b: Pick<CartLine, "productId" | "option">) {
 function merge(lines: CartLine[], next: CartLine) {
   const existing = lines.find(line => match(line, next));
   if (!existing) return [...lines, next];
-  return lines.map(line => line === existing
-    ? { ...line, quantity: line.quantity + next.quantity,
-        ...(line.selected === false && next.selected !== false ? { selected: true } : {}) }
-    : line);
+  // 미선택 수량이 하나라도 섞이면 합친 수량 전체를 다시 선택해야 한다.
+  const merged = { ...existing, quantity: existing.quantity + next.quantity };
+  if (next.selected === false) merged.selected = false;
+  return lines.map(line => line === existing ? merged : line);
 }
 
 export function distinctProductCount(lines: CartLine[]) {
@@ -61,6 +61,26 @@ export function remainingLines(lines: CartLine[], expected: CartLine[], all = fa
     throw new Error("장바구니가 변경됐어요. 상품과 금액을 다시 확인해 주세요.");
   }
   return all ? [] : lines.filter(line => line.selected === false);
+}
+
+export function checkoutCart<T>(
+  key: string,
+  expected: CartLine[],
+  items: SaleItem[],
+  save: () => { order: T; rollback: () => void },
+  storage = localStorage,
+) {
+  const remaining = remainingLines(readLines(storage.getItem(key), items), expected);
+  if (!selectedLines(expected).length) throw new Error("주문할 상품을 선택해 주세요.");
+  const { order, rollback } = save();
+  try {
+    if (remaining.length) storage.setItem(key, JSON.stringify(remaining));
+    else storage.removeItem(key);
+  } catch (cause) {
+    rollback();
+    throw cause;
+  }
+  return order;
 }
 
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]) {

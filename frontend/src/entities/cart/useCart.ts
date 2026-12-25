@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { products } from "@/entities/product/shopProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { itemCount, readLines, remainingLines, selectedLines, updateCart } from "./cart";
+import { checkoutCart, itemCount, readLines, updateCart } from "./cart";
 import type { CartAction, CartLine } from "./types";
 
 const event = "pawfit-cart-change";
@@ -51,17 +51,7 @@ export function useCart() {
     expected: CartLine[],
     save: () => { order: T; rollback: () => void },
   ) {
-    const current = localStorage.getItem(key);
-    const remaining = remainingLines(readLines(current, products), expected);
-    if (!selectedLines(expected).length) throw new Error("주문할 상품을 선택해 주세요.");
-    const { order, rollback } = save();
-    try {
-      if (remaining.length) localStorage.setItem(key, JSON.stringify(remaining));
-      else localStorage.removeItem(key);
-    } catch (cause) {
-      rollback();
-      throw cause;
-    }
+    const order = checkoutCart(key, expected, products, save);
     window.dispatchEvent(new Event(event));
     return order;
   }
