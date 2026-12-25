@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readLines, summarize, updateCart } from "./cart.ts";
+import { distinctProductCount, selectedLines, remainingLines, readLines, summarize, updateCart } from "./cart.ts";
 
 const items = [
   { productId: "vest", choices: ["M", "L"], unitPrice: 39000 },
@@ -9,6 +9,31 @@ const items = [
 ];
 const vest = { productId: "vest", option: "M", quantity: 1 };
 const add = (lines, option) => updateCart(lines, {type: "add", productId: "vest", option}, items);
+
+test("선택 상태가 다른 옵션은 변경 방향과 관계없이 합친 수량 전체를 미선택으로 둔다", () => {
+  const large = { ...vest, option: "L", quantity: 3, selected: false };
+  for (const [line, option] of [[vest, "L"], [large, "M"]]) {
+    const merged = updateCart([vest, large], { type: "change", line, option }, items);
+    assert.deepEqual(merged, [{ ...vest, option, quantity: 4, selected: false }]);
+    assert.deepEqual(selectedLines(merged), []);
+    const chosen = updateCart(merged, { type: "select", line: merged[0], selected: true }, items);
+    assert.equal(selectedLines(chosen)[0].quantity, 4);
+  }
+});
+
+test("미선택 상품을 다시 담아도 저장 후 자동 선택되지 않는다", () => {
+  const merged = add([{ ...vest, selected: false, quantity: 3 }], "M");
+  assert.deepEqual(readLines(JSON.stringify(merged), items), [{ ...vest, quantity: 4, selected: false }]);
+});
+
+test("장바구니 아이콘은 수량, 옵션, 선택 여부와 관계없이 상품 종류만 센다", () => {
+  const food = { productId: "food", option: "1kg", quantity: 5 };
+  const large = { ...vest, option: "L", selected: false };
+  assert.equal(distinctProductCount([]), 0);
+  assert.equal(distinctProductCount([food]), 1);
+  assert.equal(distinctProductCount([large]), 1);
+  assert.equal(distinctProductCount([food, vest, large]), 2);
+});
 
 test("같은 옵션은 합치고 다른 옵션은 분리하며 옵션 변경 시 수량을 보존한다", () => {
   const lines = add(add([vest], "M"), "L");
@@ -61,4 +86,31 @@ test("잘못된 수량은 담기를 거부하고 주문 금액에도 반영하�
     assert.throws(() => updateCart([], { type: "add", ...invalid }, items));
     assert.deepEqual(summarize([invalid, vest], items), summarize([vest], items));
   }
+});
+
+test("선택한 옵션만 주문하거나 삭제하고 나머지는 보존한다", () => {
+  const lines = updateCart(add([vest], "L"), { type: "select", line: vest, selected: false }, items);
+  const restored = readLines(JSON.stringify(lines), items);
+  assert.deepEqual(selectedLines(restored), [{ ...vest, option: "L" }]);
+  assert.equal(summarize(selectedLines(restored), items).total, 42000);
+  const remaining = remainingLines(restored, lines);
+  assert.deepEqual(remaining, [{ ...vest, selected: false }]);
+  assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines, all: false }, items), remaining);
+  assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines, all: true }, items), []);
+});
+
+test("전체 해제 시 0원, 전체 선택 시 무료배송을 다시 적용한다", () => {
+  const lines = updateCart(add([vest], "L"), { type: "select", selected: false }, items);
+  assert.equal(summarize(selectedLines(lines), items).total, 0);
+  const all = updateCart(lines, { type: "select", selected: true }, items);
+  assert.equal(summarize(selectedLines(all), items).total, 78000);
+  assert.throws(() => remainingLines(lines, all), /변경/);
+});
+
+test("선택 해제한 상품의 수량과 옵션을 바꿔도 선택하지 않는다", () => {
+  const lines = [{ ...vest, selected: false }];
+  const more = updateCart(lines, { type: "quantity", line: vest, delta: 1 }, items);
+  const changed = updateCart(more, { type: "change", line: vest, option: "L" }, items);
+  assert.deepEqual(selectedLines(changed), []);
+  assert.equal(changed[0].quantity, 2);
 });

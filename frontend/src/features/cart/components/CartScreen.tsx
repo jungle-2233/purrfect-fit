@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCartDialog } from "@/components/CartDialog";
 import { products } from "@/entities/product/shopProducts";
 import { useCart } from "@/entities/cart/useCart";
-import { CART_LIMIT, summarize, won } from "@/entities/cart/cart";
+import { CART_LIMIT, itemCount, selectedLines, summarize, won } from "@/entities/cart/cart";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { CartRow } from "./CartRow";
 import { GuestCartNotice } from "./GuestCartNotice";
@@ -18,7 +18,16 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
   const { session } = useMockSession();
   const { lines, count, error, dispatch, ready } = useCart();
-  const { rows, subtotal, shipping, total, remaining } = summarize(lines, products);
+  const { rows } = summarize(lines, products);
+  const selected = selectedLines(lines);
+  const { subtotal, shipping, total, remaining } = summarize(selected, products);
+  const empty = selected.length === 0;
+  const allSelected = selected.length === lines.length;
+
+  function removeMany(all: boolean) {
+    const message = all ? "장바구니의 모든 상품을 삭제할까요?" : "선택한 상품을 삭제할까요?";
+    if (window.confirm(message)) dispatch({ type: "removeMany", expected: lines, all });
+  }
   const closeHref = cartReturnPath(from, products);
 
   if (popup && ready && !session && !count && !error) return <GuestCartNotice />;
@@ -50,36 +59,51 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
           </div>
         ) : (
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_364px]">
-            <ul className="space-y-4" aria-label="담은 상품">
+            <div>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-3 text-sm">
+                <label className="flex cursor-pointer items-center gap-2 font-bold">
+                  <input type="checkbox" className="size-5 accent-brand" checked={allSelected}
+                    ref={input => { if (input) input.indeterminate = !empty && !allSelected; }}
+                    onChange={event => dispatch({ type: "select", selected: event.target.checked })} />
+                  전체 선택 ({selected.length}/{lines.length})
+                </label>
+                <div className="flex gap-3">
+                  <button type="button" disabled={empty} onClick={() => removeMany(false)}
+                    className="py-2 disabled:opacity-40">선택 삭제</button>
+                  <button type="button" onClick={() => removeMany(true)} className="py-2 text-danger">전체 삭제</button>
+                </div>
+              </div>
+              <ul className="space-y-4" aria-label="담은 상품">
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.option} product={product} line={line}
                   amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} />
               ))}
-            </ul>
+              </ul>
+            </div>
             <aside className="space-y-4 lg:sticky lg:top-6">
               <section className="rounded-2xl bg-surface p-5 text-sm" aria-live="polite">
                 <h2 className="mb-5 text-base font-bold">주문 금액</h2>
                 <dl>
                   <div className="mb-3 flex justify-between">
-                    <dt className="text-foreground-muted">상품 금액 ({count}개)</dt>
+                    <dt className="text-foreground-muted">상품 금액 ({itemCount(selected)}개)</dt>
                     <dd className="font-bold">{won(subtotal)}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-foreground-muted">배송비</dt>
-                    <dd className="font-bold">{shipping ? won(shipping) : "무료"}</dd>
+                    <dd className="font-bold">{empty ? won(0) : shipping ? won(shipping) : "무료"}</dd>
                   </div>
                 </dl>
                 <p className="mt-3 text-xs text-brand">
-                  {remaining ? `${won(remaining)} 더 담으면 무료배송이에요.` : "50,000원 이상이라 배송비가 무료예요."}
+                  {empty ? "주문할 상품을 선택해 주세요." : remaining ? `${won(remaining)} 더 담으면 무료배송이에요.` : "50,000원 이상이라 배송비가 무료예요."}
                 </p>
                 <div className="mt-5 flex items-center justify-between border-t border-surface-border pt-5 font-bold">
                   결제 예정 금액 <strong className="text-2xl font-black">{won(total)}</strong>
                 </div>
                 <p className="mt-3 text-xs text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
               </section>
-              <button type="button" onClick={() => navigateFromCart("/order")}
-                className="h-14 w-full rounded-[18px] bg-brand font-bold text-white hover:bg-brand-hover">
-                주문하기
+              <button type="button" disabled={empty} onClick={() => navigateFromCart("/order")}
+                className="h-14 w-full rounded-[18px] bg-brand font-bold text-white enabled:hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40">
+                선택 상품 주문하기
               </button>
               <p className="text-xs leading-relaxed text-foreground-muted">
                 한 번에 {CART_LIMIT}개까지 담을 수 있어요.

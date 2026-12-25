@@ -21,6 +21,15 @@ export function CartRow({ product, line, amount, full, dispatch }: RowProps) {
 
   return (
     <li className="grid grid-cols-[76px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-2xl border border-surface-border p-3 sm:grid-cols-[116px_minmax(0,1fr)] sm:gap-x-5 sm:p-[15px]">
+      <label className="col-span-2 flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+        <input type="checkbox" className="size-5 accent-brand" aria-label={`${label} 선택`}
+          checked={line.selected !== false}
+          onChange={event => dispatch({ type: "select", line, selected: event.target.checked })} />
+        {line.option}
+        {line.selected === false && (
+          <span className="text-xs text-foreground-muted">주문하려면 선택해 주세요.</span>
+        )}
+      </label>
       <Link href={href} onNavigate={event => {
                 event.preventDefault();
                 navigateFromCart(href);

@@ -3,12 +3,14 @@
 import Image from "next/image";
 import { useCartDialog } from "./CartDialog";
 import { useCart } from "@/entities/cart/useCart";
+import { distinctProductCount } from "@/entities/cart/cart";
 
 export function CartLink() {
-  const { count } = useCart();
+  const { lines } = useCart();
+  const count = distinctProductCount(lines);
   const { open } = useCartDialog();
   return (
-    <button type="button" aria-haspopup="dialog" aria-label={`장바구니 ${count}개`} title="장바구니" onClick={open}
+    <button type="button" aria-haspopup="dialog" aria-label={`장바구니 상품 ${count}종`} title="장바구니" onClick={open}
       className="relative flex cursor-pointer items-center hover:opacity-80">
       <Image src="/figma-1223/icon-bag.svg" alt="" width={22} height={22} />
       {count > 0 && (

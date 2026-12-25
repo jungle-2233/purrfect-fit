@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
-import { summarize, readLines } from "@/entities/cart/cart";
+import { summarize, selectedLines } from "@/entities/cart/cart";
 import { orderKey, readOrders, saveReceipt, submitOrder, type Receipt } from "@/entities/order/storage";
 import { products } from "@/entities/product/shopProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
@@ -11,7 +11,7 @@ import { useMockSession } from "@/entities/session/useMockSession";
 export function useOrder(direct?: CartLine) {
   const { session } = useMockSession();
   const { lines, ready, completeCheckout } = useCart();
-  const quote = summarize(direct ? [direct] : lines, products);
+  const quote = summarize(direct ? [direct] : selectedLines(lines), products);
   const [receipt, setReceipt] = useState<Receipt>();
   const [history, setHistory] = useState<Receipt[]>();
   const [error, setError] = useState("");
@@ -44,7 +44,7 @@ export function useOrder(direct?: CartLine) {
       const order = submitOrder(
         direct,
         () => save(quote),
-        () => completeCheckout(lines, raw => save(summarize(readLines(raw, products), products))),
+        () => completeCheckout(lines, () => save(quote)),
       );
       setReceipt(order);
       setError("");
