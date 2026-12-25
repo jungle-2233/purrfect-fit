@@ -89,6 +89,18 @@ def test_one_review_per_order_item(db, product):
         add(db, Review(product_id=product.id, order_item_id=item.id, source="agent"))
 
 
+def test_review_external_id_is_unique_and_aspects_keeps_empty_list(db, product):
+    # external_id가 없는 후기는 여러 개여도 된다
+    add(db, Review(product_id=product.id, source="form"))
+    add(db, Review(product_id=product.id, source="form", aspects=[]))
+    add(db, Review(product_id=product.id, source="collected", external_id="shop:1"))
+    # null(아직 안 뽑음)과 [](뽑았는데 없음)는 DB에서 구분된다
+    not_extracted = select(Review).where(Review.product_id == product.id, Review.aspects.is_(None))
+    assert len(db.scalars(not_extracted).all()) == 2
+    with pytest.raises(IntegrityError):
+        add(db, Review(product_id=product.id, source="collected", external_id="shop:1"))
+
+
 def test_deleting_pet_keeps_review_and_removes_allergies(db, product):
     user = add(db, User(email="test@example.com", display_name="보호자"))
     pet = add(db, Pet(user_id=user.id, name="콩이"))
