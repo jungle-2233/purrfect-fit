@@ -8,6 +8,16 @@ const items = [
   { productId: "unknown", choices: ["M"], unitPrice: null },
 ];
 const vest = { productId: "vest", option: "M", quantity: 1 };
+
+test("찜 목록에서 선택한 상품만 한꺼번에 담고 한도 초과 시 일부도 저장하지 않는다", () => {
+  const existing = [{ ...vest, selected: false, quantity: 8 }];
+  const picked = [{ ...vest, option: "L" }, { productId: "food", option: "1kg", quantity: 1 }];
+  const batch = { type: "addMany", lines: picked };
+  assert.deepEqual(updateCart(existing, batch, items), [...existing, ...picked]);
+  const full = [{ ...vest, quantity: 9 }];
+  assert.throws(() => updateCart(full, batch, items), /10개/);
+  assert.deepEqual(full, [{ ...vest, quantity: 9 }]);
+});
 const add = (lines, option) => updateCart(lines, {type: "add", productId: "vest", option}, items);
 
 test("선택 상태가 다른 옵션은 변경 방향과 관계없이 합친 수량 전체를 미선택으로 둔다", () => {
