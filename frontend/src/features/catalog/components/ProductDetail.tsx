@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ShopHeader } from "@/components/ShopHeader";
 import { products, related, selectProducts, vestId } from "../catalog";
 import { reviewSummary } from "../productInfo";
+import { AskPetLabel } from "./AskPetLabel";
 import { CategoryNav } from "./CategoryNav";
 import { PetFitCards } from "./PetFitCards";
 import { ProductGrid } from "./ProductGrid";
@@ -61,7 +62,7 @@ export function ProductDetail({ productId }: { productId: string }) {
       </main>
       <Link href="/pet-agent" className="fixed right-5 bottom-5 flex items-center gap-2 rounded-full bg-safe p-2 pr-4 text-sm font-bold text-white shadow-lg">
         <Image src="/figma-1223/kong-avatar.png" width={32} height={32} alt="" className="rounded-full" />
-        내 반려동물에게 물어보기
+        <AskPetLabel />
       </Link>
     </div>
   );
