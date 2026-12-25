@@ -7,7 +7,7 @@ from app.core.db import engine
 from app.orders.models import Order, OrderItem
 from app.pet_models.models import PetModel
 from app.pets.models import Pet, PetAllergy
-from app.products.models import Product, ProductOption
+from app.products.models import Product, ProductOption, ProductSize
 from app.reviews.models import Review
 from app.users.models import User
 
@@ -156,3 +156,20 @@ def test_pet_model_look_none_is_db_null(db, pet):
     model.look = None  # 고칠 때도 JSON null이 아니라 DB null이 된다
     db.flush()
     assert db.scalar(is_null) == model.id
+
+
+@pytest.mark.parametrize(
+    "chest",
+    [{"chest_min_cm": 28, "chest_cm": 32}, {"chest_cm": 32}, {}],
+)
+def test_size_accepts_range_single_value_and_unknown(db, product, chest):
+    size = add(db, ProductSize(product_id=product.id, size_label="S", sort_order=1, **chest))
+    assert (size.chest_min_cm, size.chest_cm) == (chest.get("chest_min_cm"), chest.get("chest_cm"))
+
+
+@pytest.mark.parametrize("part", ["neck", "chest", "back"])
+@pytest.mark.parametrize("smallest", [0, 33])
+def test_size_rejects_wrong_min(db, product, part, smallest):
+    values = {f"{part}_min_cm": smallest, f"{part}_cm": 32}
+    with pytest.raises(IntegrityError, match=f"ck_product_sizes_{part}_min_cm"):
+        add(db, ProductSize(product_id=product.id, size_label="S", sort_order=1, **values))
