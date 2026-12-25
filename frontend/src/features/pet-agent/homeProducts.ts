@@ -11,7 +11,7 @@ const clothesDisplay = [
  * 알레르기 성분이 든 상품(isSafetyConflict)은 showOnHome이어도 넣지 않는다.
  * 더할 때 제외로 판정된 상품(이미 산 상품 등)은 개수를 채우려고 넣지 않는다.
  */
-export function pickHomeProducts(evaluation: RecommendationEvaluationResult, clothesTab = false): CatalogProduct[] {
+export function pickHomeProducts(evaluation: RecommendationEvaluationResult, defaultTab?: ProductCategory): CatalogProduct[] {
   const usable = [...evaluation.recommended, ...evaluation.needsCheck];
   const items = [
     ...[...usable, ...evaluation.excluded].filter(
@@ -19,7 +19,10 @@ export function pickHomeProducts(evaluation: RecommendationEvaluationResult, clo
     ),
     ...usable.filter((item) => !item.product.showOnHome),
   ].map((item) => item.product);
-  if (!clothesTab) return items;
+  if (defaultTab === "all") {
+    return items.filter(item => item.category !== "clothes" || clothesDisplay.includes(item.productId));
+  }
+  if (defaultTab !== "clothes") return items;
   const byId = new Map(items.map(item => [item.productId, item]));
   return clothesDisplay.flatMap(id => byId.get(id) ?? []);
 }

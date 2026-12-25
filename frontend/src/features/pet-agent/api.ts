@@ -1,5 +1,6 @@
 import type { MockPetProfile } from "@/entities/pet/types";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
+import { products } from "@/entities/product/shopProducts";
 import { evaluateCatalog } from "./evaluator";
 import { SAMPLE_CLOSET_PRODUCT_IDS } from "./fixtures/closet";
 import { parseUserUtteranceMock } from "./parser";
@@ -36,8 +37,9 @@ export function fetchRecommendations(params: {
   dismissedMismatchIds: string[];
   scenarioId: ScenarioId;
 }): RecommendationEvaluationResult {
+  const soldOutIds = new Set(products.filter(item => item.soldOut).map(item => item.productId));
   return evaluateCatalog({
-    catalog: SAMPLE_CATALOG,
+    catalog: SAMPLE_CATALOG.filter(item => !soldOutIds.has(item.productId)),
     ...params,
   });
 }
