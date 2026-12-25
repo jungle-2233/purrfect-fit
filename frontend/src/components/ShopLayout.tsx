@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Noto_Sans_KR } from "next/font/google";
-import { SiteHeader } from "./SiteHeader";
+import { ShopHeader } from "./ShopHeader";
 
 const notoSansKr = Noto_Sans_KR({ subsets: ["latin"] });
 
@@ -10,9 +10,12 @@ const colors =
 
 export function ShopLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={`${notoSansKr.className} ${colors} flex-1 bg-(--page) text-[#2a211e]`}>
-      <SiteHeader />
-      <main className="mx-auto max-w-[1240px] px-5 pt-5 pb-16">{children}</main>
-    </div>
+    <>
+      {/* 메인과 똑같이 보이도록 이 레이아웃의 글꼴과 색 밖에 둔다. */}
+      <ShopHeader />
+      <div className={`${notoSansKr.className} ${colors} flex-1 bg-(--page) text-[#2a211e]`}>
+        <main className="mx-auto max-w-[1240px] px-5 pt-5 pb-16">{children}</main>
+      </div>
+    </>
   );
 }
