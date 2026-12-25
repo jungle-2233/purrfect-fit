@@ -30,8 +30,14 @@ class Review(Base):
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     source: Mapped[str]  # example은 화면에 "예시 데이터"로 표시한다
-    # 화면 문구가 아니라 코드로 저장한다. 예: {"size": "fit"}
+    # 모아 온 후기를 두 번 넣지 않기 위한 원본 번호. 예: "petfriends:12345"
+    external_id: Mapped[str | None] = mapped_column(unique=True)
+    # 보호자가 고른 답. 화면 문구가 아니라 공통코드로 저장한다. 예: {"size": "right"}
     answers: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
+    # AI가 후기 글에서 뽑은 속성. null은 아직 안 뽑음, []는 뽑았는데 없음.
+    # 글을 고치면 null로 되돌린다.
+    # 예: [{"aspect": "size", "value": "small", "quote": "가슴이 꽉 껴요"}]
+    aspects: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True))
     rating: Mapped[int | None]
     content: Mapped[str | None]
     breed: Mapped[str | None]
