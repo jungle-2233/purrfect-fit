@@ -52,3 +52,26 @@ test("모든 상품에 예시 후기가 있고, 먹는 상품의 예시 원료�
     for (const name of mainIngredients(item.productId)) assert.ok(EXAMPLE_INGREDIENTS[item.productId].includes(name));
   }
 });
+
+test("추가한 네 상품의 상세 후기 수와 홈·추천 표본 수가 일치한다", async () => {
+  const { SAMPLE_CATALOG } = await import("../../entities/product/catalog.ts");
+  const { getHomeProductMeta } = await import("./homeData.ts");
+  for (const [id, count] of [
+    ["prod-baileypet-snowpop", 4], ["prod-dogi-neckwarmer", 1],
+    ["prod-jogong-goatmilk", 3], ["prod-penefit-chicken", 1],
+  ]) {
+    const sample = SAMPLE_CATALOG.find(item => item.productId === id);
+    assert.equal(exampleReviews(id).length, count, id);
+    assert.equal(sample.review.sampleCount, count, id);
+    assert.equal(getHomeProductMeta(find(id)).reviewCount, count, id);
+  }
+});
+
+test("치킨 트릿의 주원료와 상세 표기가 일치하고 닭 알레르기 판정에 반영된다", () => {
+  const id = "prod-penefit-chicken";
+  assert.deepEqual(mainIngredients(id), ["닭"]);
+  assert.equal(EXAMPLE_INGREDIENTS[id], "닭, 기타 원료 미기재");
+  const fit = petFit(find(id), dog);
+  assert.equal(fit.verdict.status, "has");
+  assert.equal(fit.recommended, false);
+});

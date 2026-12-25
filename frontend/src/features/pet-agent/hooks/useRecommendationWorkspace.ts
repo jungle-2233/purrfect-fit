@@ -26,7 +26,6 @@ const INITIAL_PREVIOUS_RECOMMENDED = [
   "prod-padding-b",
   "prod-thereal-salmon",
   "prod-fleece-allinone",
-  "prod-drnuto-salmon",
 ];
 
 const FIRST_VISIT: WorkspaceSnapshot = {
@@ -252,13 +251,16 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     selectedScope,
   };
 
+  const defaultTab = activeConditions.length === 0 ? categoryTab : undefined;
   return {
     snapshot,
     activePet,
     scenarioId,
     view,
     arrival,
-    homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation),
+    homeProducts: isClosetOpen
+      ? fetchClosetProducts(closetCategoryTab)
+      : pickHomeProducts(evaluation, defaultTab),
     handleShowHome,
     handleOpenCloset,
     handleCloseCloset,

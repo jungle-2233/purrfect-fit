@@ -1,3 +1,4 @@
+import { snowpop, goatMilk } from "@/entities/product/agentSamples";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 
 export const categories = {
@@ -16,7 +17,13 @@ const weights: Record<string, string> = {
   "prod-wisetail-food": "1.3kg",
   "prod-thereal-salmon": "20g",
   "prod-drnuto-salmon": "45g",
+  "prod-penefit-chicken": "70g",
 };
+
+// 스노우팝과 산양유는 상단에 전용 옵션과 설명으로 한 번만 진열한다.
+const remainingProducts = SAMPLE_CATALOG.filter(
+  item => item.productId !== snowpop.productId && item.productId !== goatMilk.productId,
+);
 
 export const products = [
   {
@@ -28,9 +35,9 @@ export const products = [
     summary: "앞지퍼와 등 중앙 연결부가 있어 하네스 위에 입힐 수 있어요.",
   },
   {
-    productId: "prod-baileypet-snowpop", name: "베일리펫 스노우팝 코튼블루", brand: "베일리펫",
-    category: categories.clothes, unitPrice: 32900, tags: ["방한복", "겨울", "패딩", "의류"],
-    imageUrl: "/home/prod-baileypet.png", imageFit: "cover",
+    productId: snowpop.productId, name: snowpop.name.replaceAll("\n", " "), brand: snowpop.brand,
+    category: categories[snowpop.category], unitPrice: snowpop.price, tags: snowpop.tags,
+    imageUrl: snowpop.imageUrl, imageFit: snowpop.imageFit,
     option: "사이즈", choices: sizes, selected: "M",
     description: "방한복 · 겨울 · 패딩 · 의류",
     summary: "겨울 산책용 경량 패딩 예시 상품이에요.",
@@ -44,14 +51,14 @@ export const products = [
     summary: "동결건조 간식 예시 상품이에요.",
   },
   {
-    productId: "prod-jogong-goatmilk", name: "조공 산양유 좋아해 15g×4p", brand: "조공",
-    category: categories.snack, unitPrice: 5000, tags: ["간식", "소포장", "스틱"],
-    imageUrl: "/home/prod-jogong.png", imageFit: "cover",
+    productId: goatMilk.productId, name: goatMilk.name.replaceAll("\n", " "), brand: goatMilk.brand,
+    category: categories[goatMilk.category], unitPrice: goatMilk.price, tags: goatMilk.tags,
+    imageUrl: goatMilk.imageUrl, imageFit: goatMilk.imageFit,
     option: "용량", choices: ["15g×4p"], selected: "15g×4p",
     description: "간식 · 소포장 · 스틱",
     summary: "소포장 스틱 간식 예시 상품이에요.",
   },
-  ...SAMPLE_CATALOG.map((item) => {
+  ...remainingProducts.map((item) => {
     const weight = weights[item.productId];
     const sized = item.category === "clothes" || item.category === "harness" || item.productId === "prod-snow-shoes";
     return {

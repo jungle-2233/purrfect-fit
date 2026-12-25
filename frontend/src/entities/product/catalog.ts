@@ -1,3 +1,4 @@
+import { neckwarmer, chickenTreat, snowpop, goatMilk } from "@/entities/product/agentSamples";
 import type { CatalogProduct } from "./types";
 
 // Figma 1223 (943:1166, 889:246) 상품 사진 + 탐색용 예시 판정 데이터
@@ -279,4 +280,8 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     actionLabel: "자세히 보기",
     showOnHome: false,
   },
+  neckwarmer,
+  chickenTreat,
+  snowpop,
+  goatMilk,
 ];
