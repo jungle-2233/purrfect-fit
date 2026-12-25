@@ -69,7 +69,8 @@ class ReviewSummary(Base):
     review_key: Mapped[str]  # 후기 번호와 수정 시각으로 만든 키
     source_review_ids: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
     sample_count: Mapped[int]
-    pros: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
-    cons: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
+    # 문장마다 근거 후기 번호를 붙인다. 예: [{"text": "따뜻해요", "reviewIds": ["..."]}]
+    pros: Mapped[list[dict[str, str | list[str]]]] = mapped_column(JSONB(none_as_null=True))
+    cons: Mapped[list[dict[str, str | list[str]]]] = mapped_column(JSONB(none_as_null=True))
     size_opinion: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
