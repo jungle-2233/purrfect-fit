@@ -90,7 +90,7 @@ export function HomeShowcase() {
           height={38}
           className="size-[38px] rounded-full bg-white object-cover"
         />
-        <span>콩이에게 물어보기</span>
+        <span>내 반려동물에게 물어보기</span>
       </Link>
     </div>
   );
