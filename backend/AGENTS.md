@@ -8,6 +8,7 @@
 - `app/core/`: 설정, DB 연결 등 모든 기능이 쓰는 코드. 기능 코드를 가져다 쓰지 않는다.
 - `migrations/versions/`: Alembic이 만든 테이블 변경 파일.
 - 새 라우터는 `app/main.py`에 `prefix="/api"`로 등록한다. `models.py`는 자동으로 등록된다.
+- 새로 만들기 전에 `app/core/`와 관련 기능 폴더를 먼저 찾아본다. 한쪽만 고치면 버그가 되는 코드만 두 번째로 쓸 때 `app/core/`로 옮기고, 모양만 비슷하면 그대로 둔다.
 
 ## API 형식
 
