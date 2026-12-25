@@ -27,7 +27,8 @@ CODES = [
     ("INGREDIENT", "salmon", "연어"),
     # 후기에서 보호자가 고르는 답. reviews.answers에 코드로 저장한다
     ("REVIEW_SIZE", "small", "작았어요"),
-    ("REVIEW_SIZE", "right", "딱 맞았어요"),  # 사이즈 판정의 fit과 헷갈리지 않게 right로 쓴다
+    # 사이즈 판정의 fit, 사진 방향의 right와 헷갈리지 않게 just_right로 쓴다
+    ("REVIEW_SIZE", "just_right", "딱 맞았어요"),
     ("REVIEW_SIZE", "large", "컸어요"),
     ("REVIEW_COMFORT", "comfortable", "편해했어요"),
     ("REVIEW_COMFORT", "awkward", "조금 어색해했어요"),
@@ -65,6 +66,7 @@ CODES = [
     ("BREED", "golden_retriever", "골든 리트리버"),
     ("BREED", "jindo", "진돗개"),
     ("BREED", "mix", "믹스"),
+    ("BREED", "etc", "기타"),  # 목록에 없는 견종. 견종을 모르면 null로 둔다
 ]
 
 
