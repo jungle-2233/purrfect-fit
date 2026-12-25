@@ -42,6 +42,8 @@ class ProductSize(Timestamps, Base):
         CheckConstraint("neck_cm > 0", name="neck_cm"),
         CheckConstraint("chest_cm > 0", name="chest_cm"),
         CheckConstraint("back_cm > 0", name="back_cm"),
+        CheckConstraint("sleeve_cm > 0", name="sleeve_cm"),
+        CheckConstraint("width_cm > 0", name="width_cm"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -50,6 +52,9 @@ class ProductSize(Timestamps, Base):
     neck_cm: Mapped[float | None]
     chest_cm: Mapped[float | None]
     back_cm: Mapped[float | None]
+    # 옷 입혀 보기에만 쓴다. 해당 없는 옷은 null
+    sleeve_cm: Mapped[float | None]  # 소매 길이
+    width_cm: Mapped[float | None]  # 판초 가로 폭
     sort_order: Mapped[int]  # 보여 줄 순서. 예: S, M, L
 
 

@@ -57,7 +57,9 @@ class PetImage(Base):
 
     __tablename__ = "pet_images"
     __table_args__ = (
-        CheckConstraint("angle IN ('front', 'side', 'back', 'unknown')", name="angle"),
+        CheckConstraint(
+            "angle IN ('front', 'left', 'right', 'back', 'belly', 'unknown')", name="angle"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

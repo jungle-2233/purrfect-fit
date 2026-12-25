@@ -1,8 +1,8 @@
 """add shared tables
 
-Revision ID: 32256d14254e
+Revision ID: 6e029a92dae6
 Revises: none
-Create Date: 2026-12-25 19:21:29.734261
+Create Date: 2026-12-25 19:22:46.226557
 
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = '32256d14254e'
+revision = '6e029a92dae6'
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -125,12 +125,16 @@ def upgrade() -> None:
     sa.Column('neck_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('chest_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('back_cm', sa.Numeric(asdecimal=False), nullable=True),
+    sa.Column('sleeve_cm', sa.Numeric(asdecimal=False), nullable=True),
+    sa.Column('width_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('sort_order', sa.Integer(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.CheckConstraint('back_cm > 0', name=op.f('ck_product_sizes_back_cm')),
     sa.CheckConstraint('chest_cm > 0', name=op.f('ck_product_sizes_chest_cm')),
     sa.CheckConstraint('neck_cm > 0', name=op.f('ck_product_sizes_neck_cm')),
+    sa.CheckConstraint('sleeve_cm > 0', name=op.f('ck_product_sizes_sleeve_cm')),
+    sa.CheckConstraint('width_cm > 0', name=op.f('ck_product_sizes_width_cm')),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], name=op.f('fk_product_sizes_product_id_products')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_product_sizes')),
     sa.UniqueConstraint('product_id', 'size_label', name=op.f('uq_product_sizes_product_id'))
@@ -165,7 +169,7 @@ def upgrade() -> None:
     sa.Column('angle', sa.Text(), nullable=False),
     sa.Column('is_main', sa.Boolean(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-    sa.CheckConstraint("angle IN ('front', 'side', 'back', 'unknown')", name=op.f('ck_pet_images_angle')),
+    sa.CheckConstraint("angle IN ('front', 'left', 'right', 'back', 'belly', 'unknown')", name=op.f('ck_pet_images_angle')),
     sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_pet_images_pet_id_pets'), ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_pet_images'))
     )
