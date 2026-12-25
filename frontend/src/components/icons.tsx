@@ -20,15 +20,6 @@ export function PawIcon({ className }: Props) {
   );
 }
 
-export function SearchIcon({ className }: Props) {
-  return (
-    <svg viewBox="0 0 22 22" className={className} strokeWidth="1.7" {...line}>
-      <circle cx="9.9" cy="9.9" r="5.317" />
-      <path d="m13.75 13.75 3.667 3.667" />
-    </svg>
-  );
-}
-
 export function BagIcon({ className }: Props) {
   return (
     <svg viewBox="0 0 22 22" className={className} strokeWidth="1.7" {...line}>
