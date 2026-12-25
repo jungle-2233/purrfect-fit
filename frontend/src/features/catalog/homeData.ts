@@ -158,15 +158,14 @@ export function getPersonalizedHomeItems(activePet: MockPetProfile | null): Pers
   return products.map((product): PersonalizedHomeItem => {
     if (product.productId === "prod-baileypet-snowpop") {
       return isBori
-        ? { product, reason: "등 길이 입력 후 확인 권장", tone: "neutral", action: "try_on" }
-        : { product, reason: "M 권장 · 가슴 3cm 여유 (예시)", tone: "safe", action: "try_on" };
+        ? { product, reason: "등 길이 입력 후 확인 권장", tone: "neutral", action: "quick_buy" }
+        : { product, reason: "M 권장 · 가슴 3cm 여유 (예시)", tone: "safe", action: "quick_buy" };
     }
 
     if (product.productId === "prod-petbeo-harness") {
-      // TODO: 옵션 선택 모달 도입 시 상세 이동 대신 모달 오픈으로 전환
       return isBori
-        ? { product, reason: "가슴 42cm 조절 범위 안", tone: "safe", action: "buy_detail" }
-        : { product, reason: "가슴 조절 범위 안 · H형", tone: "safe", action: "buy_detail" };
+        ? { product, reason: "가슴 42cm 조절 범위 안", tone: "safe", action: "quick_buy" }
+        : { product, reason: "가슴 조절 범위 안 · H형", tone: "safe", action: "quick_buy" };
     }
 
     if (product.productId === "prod-thereal-salmon") {

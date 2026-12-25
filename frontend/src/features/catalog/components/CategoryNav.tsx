@@ -117,7 +117,7 @@ export function CategoryNav({
 
   const buildCategoryHref = (category?: string) => ({
     pathname: "/products",
-    query: { ...(query && { q: query }), ...(category && { category }) },
+    query: category ? { category } : {},
   });
 
   return (
@@ -174,9 +174,8 @@ export function CategoryNav({
             </>
           ) : (
             <Link
-              href={buildCategoryHref("기획전")}
-              aria-current={active === "기획전" ? "page" : undefined}
-              className="border-b-2 border-transparent py-[13px] transition hover:text-safe aria-[current]:border-safe aria-[current]:font-bold aria-[current]:text-safe"
+              href="/#exhibitions"
+              className="border-b-2 border-transparent py-[13px] transition hover:text-safe"
             >
               기획전
             </Link>

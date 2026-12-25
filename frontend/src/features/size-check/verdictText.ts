@@ -9,7 +9,11 @@ export function verdictText(
   formMode: "missing" | "all" | "closed",
 ): Text {
   if (formMode === "all") {
-    return { badge: "수정", title: "치수를 고쳐 주세요", body: "비워 둔 곳은 ‘모름’으로 바뀌어요." };
+    return {
+      badge: "수정",
+      title: "치수를 고쳐 주세요",
+      body: "비워 둔 곳은 ‘모름’으로 바뀌어요. 최소 한 곳은 입력해 주세요.",
+    };
   }
 
   const known = PARTS.filter(({ key }) => dog[key] !== null)
