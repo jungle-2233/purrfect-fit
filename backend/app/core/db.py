@@ -1,10 +1,11 @@
 from collections.abc import Iterator
+from datetime import datetime
 from importlib import import_module
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import MetaData, create_engine
+from sqlalchemy import DateTime, MetaData, Numeric, Text, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from app.core.config import settings
@@ -19,6 +20,12 @@ engine = create_engine(
 
 
 class Base(DeclarativeBase):
+    # models.py의 Python 타입을 DB 타입으로 바꾸는 규칙
+    type_annotation_map = {
+        str: Text,
+        float: Numeric(asdecimal=False),
+        datetime: DateTime(timezone=True),
+    }
     # 제약 조건 이름을 고정해야 나중에 마이그레이션에서 지우거나 바꿀 수 있다
     metadata = MetaData(
         naming_convention={
