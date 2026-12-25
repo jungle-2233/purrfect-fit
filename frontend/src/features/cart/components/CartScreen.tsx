@@ -2,6 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useState } from "react";
+import type { CartLine } from "@/entities/cart/types";
+import { CartDeleteDialog } from "./CartDeleteDialog";
 import { useCartDialog } from "@/components/CartDialog";
 import { products } from "@/entities/product/shopProducts";
 import { useCart } from "@/entities/cart/useCart";
@@ -24,10 +27,10 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   const empty = selected.length === 0;
   const allSelected = selected.length === lines.length;
 
-  function removeMany(all: boolean) {
-    const message = all ? "장바구니의 모든 상품을 삭제할까요?" : "선택한 상품을 삭제할까요?";
-    if (window.confirm(message)) dispatch({ type: "removeMany", expected: lines, all });
-  }
+  const [pending, setPending] = useState<{
+    expected: CartLine[];
+    target: CartLine | "selected" | "all";
+  }>();
   const closeHref = cartReturnPath(from, products);
 
   if (popup && ready && !session && !count && !error) return <GuestCartNotice />;
@@ -68,14 +71,15 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                   전체 선택 ({selected.length}/{lines.length})
                 </label>
                 <div className="flex gap-3">
-                  <button type="button" disabled={empty} onClick={() => removeMany(false)}
+                  <button type="button" disabled={empty} onClick={() => setPending({ expected: lines, target: "selected" })}
                     className="py-2 disabled:opacity-40">선택 삭제</button>
-                  <button type="button" onClick={() => removeMany(true)} className="py-2 text-danger">전체 삭제</button>
+                  <button type="button" onClick={() => setPending({ expected: lines, target: "all" })} className="py-2 text-danger">전체 삭제</button>
                 </div>
               </div>
               <ul className="space-y-4" aria-label="담은 상품">
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.option} product={product} line={line}
+                  onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} />
               ))}
               </ul>
@@ -112,6 +116,19 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
           </div>
         )}
       </div>
+      {pending && pending.expected === lines && (
+        <CartDeleteDialog
+          message={pending.target === "all" ? "장바구니의 모든 상품을 삭제할까요?"
+            : pending.target === "selected" ? `선택한 상품 ${selected.length}개를 삭제할까요?`
+            : "이 상품을 삭제할까요?"}
+          cancel={() => setPending(undefined)}
+          confirm={() => {
+            setPending(undefined);
+            dispatch(typeof pending.target === "string"
+              ? { type: "removeMany", expected: pending.expected, all: pending.target === "all" }
+              : { type: "remove", line: pending.target });
+          }} />
+      )}
     </Container>
   );
 }
