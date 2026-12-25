@@ -1,6 +1,5 @@
 import type { CartAction, CartLine } from "./types";
 
-export const CART_LIMIT = 10;
 export const FREE_SHIPPING = 50000;
 const DELIVERY_FEE = 3000;
 
@@ -43,9 +42,12 @@ export function readLines(raw: string | null, items: SaleItem[]) {
   }
   if (!Array.isArray(data)) return [];
   let lines: CartLine[] = [];
+  let subtotal = 0;
   for (const entry of data) {
-    if (!entry || !Number.isInteger(entry.quantity) || entry.quantity < 1 ||
-        entry.quantity + itemCount(lines) > CART_LIMIT || !findItem(items, entry)) continue;
+    if (!entry || !Number.isSafeInteger(entry.quantity) || entry.quantity < 1) continue;
+    const price = findItem(items, entry)?.unitPrice;
+    if (price == null || !Number.isSafeInteger(subtotal + price * entry.quantity)) continue;
+    subtotal += price * entry.quantity;
     const { productId, option, quantity } = entry;
     lines = merge(lines, { productId, option, quantity, ...(entry.selected === false ? { selected: false } : {}) });
   }
@@ -94,10 +96,13 @@ export function updateCart(lines: CartLine[], action: CartAction, items: SaleIte
   }
   if (action.type === "add") {
     const quantity = action.quantity ?? 1;
-    if (!Number.isInteger(quantity) || quantity < 1) throw new Error("수량을 확인해 주세요.");
+    if (!Number.isSafeInteger(quantity) || quantity < 1) throw new Error("수량을 확인해 주세요.");
     const next = { productId: action.productId, option: action.option, quantity };
-    if (!findItem(items, next)) throw new Error("가격과 옵션을 확인해 주세요.");
-    if (itemCount(lines) + quantity > CART_LIMIT) throw new Error("한 번에 10개까지 담을 수 있어요.");
+    const price = findItem(items, next)?.unitPrice;
+    if (price == null) throw new Error("가격과 옵션을 확인해 주세요.");
+    if (!Number.isSafeInteger(summarize(lines, items).subtotal + price * quantity)) {
+      throw new Error("수량을 확인해 주세요.");
+    }
     return merge(lines, next);
   }
 
@@ -106,7 +111,10 @@ export function updateCart(lines: CartLine[], action: CartAction, items: SaleIte
   if (action.type === "remove") return lines.filter(line => line !== target);
   if (action.type === "quantity") {
     const quantity = target.quantity + action.delta;
-    if (quantity < 1 || itemCount(lines) + action.delta > CART_LIMIT) return lines;
+    if (quantity < 1 || !Number.isSafeInteger(quantity)) return lines;
+    if (action.delta === 1) {
+      return updateCart(lines, { type: "add", productId: target.productId, option: target.option }, items);
+    }
     return lines.map(line => line === target ? { ...line, quantity } : line);
   }
 
@@ -120,10 +128,12 @@ export function updateCart(lines: CartLine[], action: CartAction, items: SaleIte
 
 export function summarize<T extends SaleItem>(lines: CartLine[], items: T[]) {
   const rows = lines.flatMap(line => {
-    if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > CART_LIMIT) return [];
+    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) return [];
     const product = findItem(items, line);
     if (!product || product.unitPrice === null) return [];
-    return [{ line, product, amount: product.unitPrice * line.quantity }];
+    const amount = product.unitPrice * line.quantity;
+    if (!Number.isSafeInteger(amount)) return [];
+    return [{ line, product, amount }];
   });
   const subtotal = rows.reduce((sum, row) => sum + row.amount, 0);
   const shipping = rows.length && subtotal < FREE_SHIPPING ? DELIVERY_FEE : 0;

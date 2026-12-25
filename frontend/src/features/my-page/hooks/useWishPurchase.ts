@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/entities/cart/useCart";
-import { CART_LIMIT } from "@/entities/cart/cart";
 import { products } from "@/entities/product/shopProducts";
 import { useWishedProducts } from "@/entities/product/useWishlist";
 
@@ -36,10 +35,6 @@ export function useWishPurchase() {
   function purchase(requested: WishProduct[], order: boolean) {
     const targets = requested.filter(canPurchase);
     if (!targets.length) return;
-    if (targets.length > CART_LIMIT) {
-      notify({ text: `한 번에 ${CART_LIMIT}개까지 선택해 주세요.`, failed: true });
-      return;
-    }
     const lines = targets.map(p => ({ productId: p.productId, option: option(p), quantity: 1 }));
     if (order) {
       const params = new URLSearchParams();

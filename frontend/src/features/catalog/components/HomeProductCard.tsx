@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
-import { CART_LIMIT } from "@/entities/cart/cart";
 import { useCart } from "@/entities/cart/useCart";
 import { getHomeProductMeta } from "../homeData";
 import { HeartIcon } from "@/components/HeartIcon";
@@ -47,7 +46,7 @@ export function HomeProductCard({
   action,
 }: HomeProductCardProps) {
   const { liked, toggle } = useWishlist(product.productId);
-  const { count, dispatch, error, ready } = useCart();
+  const { dispatch, error, ready } = useCart();
   const [addedNotice, setAddedNotice] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   const { unit, reviewCount } = getHomeProductMeta(product);
@@ -56,7 +55,7 @@ export function HomeProductCard({
     ? "bg-white border-[#efe4da]"
     : "bg-[#f7f6f5] border-[#f0ece9]";
   const imgPadCls = product.imageFit === "contain" ? "p-3" : "";
-  const canAdd = ready && product.unitPrice !== null && count + 1 <= CART_LIMIT;
+  const canAdd = ready && product.unitPrice !== null;
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
