@@ -21,13 +21,30 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # 큐가 만든 병합 결과가 PR 코드와 같으면 PR에서 이미 검사했으므로 건너뛴다
+      - id: tested
+        if: github.event_name == 'merge_group'
+        run: |
+          if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.tested.outputs.skip != 'true'
       - run: uv sync --locked
+        if: steps.tested.outputs.skip != 'true'
       - run: uv run ruff check .
+        if: steps.tested.outputs.skip != 'true'
       - run: cp .env.example .env
+        if: steps.tested.outputs.skip != 'true'
       - run: docker compose up -d --wait db
+        if: steps.tested.outputs.skip != 'true'
       # 변경 이력이 두 갈래면 여기서 실패한다
       - run: uv run alembic upgrade head
+        if: steps.tested.outputs.skip != 'true'
       # 모델만 고치고 변경 파일을 빼먹으면 여기서 실패한다
       - run: uv run alembic check
+        if: steps.tested.outputs.skip != 'true'
       - run: uv run pytest
+        if: steps.tested.outputs.skip != 'true'
