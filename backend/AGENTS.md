@@ -25,6 +25,7 @@
 - 기본 키는 `uuid4`로 만든 UUID다: `id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)`
 - `CheckConstraint`에는 `name`을 꼭 적는다.
 - 카테고리와 원료 코드(`category`, `ingredient_code`)는 DB가 검사하지 않는다. 저장하기 전에 `common_codes`에 있는 값인지 `service.py`에서 확인한다.
+- 옵션의 `size_id`와 주문한 상품의 `option_id`가 같은 상품의 것인지 DB는 검사하지 않는다. 저장하기 전에 `product_id`가 같은지 `service.py`에서 확인한다.
 - `ingredient_aliases.alias`는 저장할 때와 찾을 때 모두 같은 함수로 정리한다: 유니코드 NFC, 비율(`30%`)과 모든 공백 제거, 영어 소문자. 예: `닭 고기` → `닭고기`, `Chicken 30%` → `chicken`
 - 사이즈 판정, 알레르기 판정, 추천 결과는 저장하지 않고 계산한다.
 

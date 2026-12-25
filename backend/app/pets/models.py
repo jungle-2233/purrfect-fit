@@ -5,10 +5,10 @@ from sqlalchemy import CheckConstraint, ForeignKey, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base
+from app.core.db import Base, Timestamps
 
 
-class Pet(Base):
+class Pet(Timestamps, Base):
     """강아지 한 마리. 한 보호자에 3마리까지이고, 저장할 때 service.py에서 검사한다."""
 
     __tablename__ = "pets"
@@ -16,6 +16,10 @@ class Pet(Base):
         CheckConstraint("gender IN ('male', 'female', 'unknown')", name="gender"),
         CheckConstraint("neuter_status IN ('neutered', 'intact', 'unknown')", name="neuter_status"),
         CheckConstraint("allergy_status IN ('unknown', 'none', 'has')", name="allergy_status"),
+        CheckConstraint("weight_kg > 0", name="weight_kg"),
+        CheckConstraint("neck_cm > 0", name="neck_cm"),
+        CheckConstraint("chest_cm > 0", name="chest_cm"),
+        CheckConstraint("back_cm > 0", name="back_cm"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -31,7 +35,10 @@ class Pet(Base):
     chest_cm: Mapped[float | None]
     back_cm: Mapped[float | None]
     allergy_status: Mapped[str] = mapped_column(default="unknown")
-    preferences: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # 좋아하는 것과 싫어하는 것. 예: {"like": ["부드러움"], "dislike": ["바스락거림"]}
+    preferences: Mapped[dict[str, list[str]]] = mapped_column(
+        JSONB(none_as_null=True), default=lambda: {"like": [], "dislike": []}
+    )
 
 
 class PetAllergy(Base):
@@ -40,7 +47,7 @@ class PetAllergy(Base):
     __tablename__ = "pet_allergies"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    pet_id: Mapped[UUID] = mapped_column(ForeignKey("pets.id"), index=True)
+    pet_id: Mapped[UUID] = mapped_column(ForeignKey("pets.id", ondelete="CASCADE"), index=True)
     ingredient_code: Mapped[str | None]  # 공통코드 INGREDIENT. 목록에 없으면 null
     raw_name: Mapped[str]  # 보호자가 고르거나 적은 이름
 
@@ -54,7 +61,7 @@ class PetImage(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    pet_id: Mapped[UUID] = mapped_column(ForeignKey("pets.id"), index=True)
+    pet_id: Mapped[UUID] = mapped_column(ForeignKey("pets.id", ondelete="CASCADE"), index=True)
     s3_key: Mapped[str]
     angle: Mapped[str] = mapped_column(default="unknown")
     is_main: Mapped[bool] = mapped_column(default=False)

@@ -1,53 +1,66 @@
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey
+from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base
+from app.core.db import Base, Timestamps
 
 
-class Product(Base):
+class Product(Timestamps, Base):
     """상품 하나. 강아지마다 달라지는 판정과 추천 결과는 저장하지 않고 계산한다."""
 
     __tablename__ = "products"
     __table_args__ = (
         CheckConstraint("size_measure_type IN ('garment', 'body')", name="size_measure_type"),
+        CheckConstraint("price >= 0", name="price"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     name: Mapped[str]
     brand: Mapped[str]
     category: Mapped[str] = mapped_column(index=True)  # 공통코드 CATEGORY
-    price: Mapped[int | None]  # 원
+    price: Mapped[int]  # 원
     s3_key: Mapped[str]
     raw_ingredients: Mapped[str | None]  # 상품에 적힌 글자 그대로
     raw_materials: Mapped[str | None]  # 상품에 적힌 글자 그대로
-    tags: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    tags: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True), default=list)
     # 글·사진 블록 배열. 사진 블록에는 s3_key를 넣는다
     description: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     is_stretchy: Mapped[bool | None]
     size_measure_type: Mapped[str | None]  # 옷 치수(garment) / 권장 몸 치수(body)
+    is_active: Mapped[bool] = mapped_column(default=True)  # 판매를 멈추면 지우지 않고 false
 
 
-class ProductSize(Base):
+class ProductSize(Timestamps, Base):
     """상품의 사이즈 하나."""
 
     __tablename__ = "product_sizes"
+    __table_args__ = (
+        UniqueConstraint("product_id", "size_label"),
+        CheckConstraint("neck_cm > 0", name="neck_cm"),
+        CheckConstraint("chest_cm > 0", name="chest_cm"),
+        CheckConstraint("back_cm > 0", name="back_cm"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), index=True)
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
     size_label: Mapped[str]
     neck_cm: Mapped[float | None]
     chest_cm: Mapped[float | None]
     back_cm: Mapped[float | None]
+    sort_order: Mapped[int]  # 보여 줄 순서. 예: S, M, L
 
 
-class ProductOption(Base):
+class ProductOption(Timestamps, Base):
     """살 때 고르는 옵션 하나. 옵션이 없는 상품도 "단일 상품" 한 줄을 넣는다."""
 
     __tablename__ = "product_options"
+    __table_args__ = (
+        CheckConstraint("extra_price >= 0", name="extra_price"),
+        CheckConstraint("stock >= 0", name="stock"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), index=True)
@@ -56,6 +69,7 @@ class ProductOption(Base):
     extra_price: Mapped[int] = mapped_column(default=0)
     stock: Mapped[int]  # 0이면 품절
     is_active: Mapped[bool] = mapped_column(default=True)  # 판매를 끝내면 지우지 않고 false
+    sort_order: Mapped[int]  # 보여 줄 순서
 
 
 class ProductIngredient(Base):

@@ -1,8 +1,8 @@
 """add shared tables
 
-Revision ID: 6af5ea7308b1
+Revision ID: 32256d14254e
 Revises: none
-Create Date: 2026-12-25 17:44:36.978080
+Create Date: 2026-12-25 19:21:29.734261
 
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = '6af5ea7308b1'
+revision = '32256d14254e'
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -35,15 +35,19 @@ def upgrade() -> None:
     sa.Column('name', sa.Text(), nullable=False),
     sa.Column('brand', sa.Text(), nullable=False),
     sa.Column('category', sa.Text(), nullable=False),
-    sa.Column('price', sa.Integer(), nullable=True),
+    sa.Column('price', sa.Integer(), nullable=False),
     sa.Column('s3_key', sa.Text(), nullable=False),
     sa.Column('raw_ingredients', sa.Text(), nullable=True),
     sa.Column('raw_materials', sa.Text(), nullable=True),
-    sa.Column('tags', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column('tags', postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False),
     sa.Column('description', postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True),
     sa.Column('is_stretchy', sa.Boolean(), nullable=True),
     sa.Column('size_measure_type', sa.Text(), nullable=True),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.CheckConstraint("size_measure_type IN ('garment', 'body')", name=op.f('ck_products_size_measure_type')),
+    sa.CheckConstraint('price >= 0', name=op.f('ck_products_price')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_products'))
     )
     op.create_index(op.f('ix_products_category'), 'products', ['category'], unique=False)
@@ -51,8 +55,11 @@ def upgrade() -> None:
     sa.Column('id', sa.Uuid(), nullable=False),
     sa.Column('email', sa.Text(), nullable=False),
     sa.Column('display_name', sa.Text(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_users'))
     )
+    op.create_index('uq_users_email_lower', 'users', [sa.literal_column('lower(email)')], unique=True)
     op.create_table('orders',
     sa.Column('id', sa.Uuid(), nullable=False),
     sa.Column('user_id', sa.Uuid(), nullable=False),
@@ -62,9 +69,14 @@ def upgrade() -> None:
     sa.Column('total', sa.Integer(), nullable=False),
     sa.Column('recipient_name', sa.Text(), nullable=False),
     sa.Column('phone', sa.Text(), nullable=False),
+    sa.Column('postal_code', sa.Text(), nullable=False),
     sa.Column('address', sa.Text(), nullable=False),
+    sa.Column('address_detail', sa.Text(), nullable=True),
     sa.Column('delivery_request', sa.Text(), nullable=True),
     sa.Column('payment_method', sa.Text(), nullable=False),
+    sa.CheckConstraint('shipping >= 0', name=op.f('ck_orders_shipping')),
+    sa.CheckConstraint('subtotal >= 0', name=op.f('ck_orders_subtotal')),
+    sa.CheckConstraint('total >= 0', name=op.f('ck_orders_total')),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], name=op.f('fk_orders_user_id_users')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_orders'))
     )
@@ -83,10 +95,16 @@ def upgrade() -> None:
     sa.Column('chest_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('back_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('allergy_status', sa.Text(), nullable=False),
-    sa.Column('preferences', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column('preferences', postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.CheckConstraint("allergy_status IN ('unknown', 'none', 'has')", name=op.f('ck_pets_allergy_status')),
     sa.CheckConstraint("gender IN ('male', 'female', 'unknown')", name=op.f('ck_pets_gender')),
     sa.CheckConstraint("neuter_status IN ('neutered', 'intact', 'unknown')", name=op.f('ck_pets_neuter_status')),
+    sa.CheckConstraint('back_cm > 0', name=op.f('ck_pets_back_cm')),
+    sa.CheckConstraint('chest_cm > 0', name=op.f('ck_pets_chest_cm')),
+    sa.CheckConstraint('neck_cm > 0', name=op.f('ck_pets_neck_cm')),
+    sa.CheckConstraint('weight_kg > 0', name=op.f('ck_pets_weight_kg')),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], name=op.f('fk_pets_user_id_users')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_pets'))
     )
@@ -107,18 +125,24 @@ def upgrade() -> None:
     sa.Column('neck_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('chest_cm', sa.Numeric(asdecimal=False), nullable=True),
     sa.Column('back_cm', sa.Numeric(asdecimal=False), nullable=True),
+    sa.Column('sort_order', sa.Integer(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.CheckConstraint('back_cm > 0', name=op.f('ck_product_sizes_back_cm')),
+    sa.CheckConstraint('chest_cm > 0', name=op.f('ck_product_sizes_chest_cm')),
+    sa.CheckConstraint('neck_cm > 0', name=op.f('ck_product_sizes_neck_cm')),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], name=op.f('fk_product_sizes_product_id_products')),
-    sa.PrimaryKeyConstraint('id', name=op.f('pk_product_sizes'))
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_product_sizes')),
+    sa.UniqueConstraint('product_id', 'size_label', name=op.f('uq_product_sizes_product_id'))
     )
-    op.create_index(op.f('ix_product_sizes_product_id'), 'product_sizes', ['product_id'], unique=False)
     op.create_table('review_summaries',
     sa.Column('id', sa.Uuid(), nullable=False),
     sa.Column('product_id', sa.Uuid(), nullable=False),
     sa.Column('review_key', sa.Text(), nullable=False),
-    sa.Column('source_review_ids', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column('source_review_ids', postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False),
     sa.Column('sample_count', sa.Integer(), nullable=False),
-    sa.Column('pros', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-    sa.Column('cons', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column('pros', postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False),
+    sa.Column('cons', postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False),
     sa.Column('size_opinion', sa.Text(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], name=op.f('fk_review_summaries_product_id_products')),
@@ -130,7 +154,7 @@ def upgrade() -> None:
     sa.Column('pet_id', sa.Uuid(), nullable=False),
     sa.Column('ingredient_code', sa.Text(), nullable=True),
     sa.Column('raw_name', sa.Text(), nullable=False),
-    sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_pet_allergies_pet_id_pets')),
+    sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_pet_allergies_pet_id_pets'), ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_pet_allergies'))
     )
     op.create_index(op.f('ix_pet_allergies_pet_id'), 'pet_allergies', ['pet_id'], unique=False)
@@ -142,7 +166,7 @@ def upgrade() -> None:
     sa.Column('is_main', sa.Boolean(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.CheckConstraint("angle IN ('front', 'side', 'back', 'unknown')", name=op.f('ck_pet_images_angle')),
-    sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_pet_images_pet_id_pets')),
+    sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_pet_images_pet_id_pets'), ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_pet_images'))
     )
     op.create_index(op.f('ix_pet_images_pet_id'), 'pet_images', ['pet_id'], unique=False)
@@ -154,6 +178,11 @@ def upgrade() -> None:
     sa.Column('extra_price', sa.Integer(), nullable=False),
     sa.Column('stock', sa.Integer(), nullable=False),
     sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('sort_order', sa.Integer(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.CheckConstraint('extra_price >= 0', name=op.f('ck_product_options_extra_price')),
+    sa.CheckConstraint('stock >= 0', name=op.f('ck_product_options_stock')),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], name=op.f('fk_product_options_product_id_products')),
     sa.ForeignKeyConstraint(['size_id'], ['product_sizes.id'], name=op.f('fk_product_options_size_id_product_sizes')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_product_options'))
@@ -168,6 +197,8 @@ def upgrade() -> None:
     sa.Column('option', sa.Text(), nullable=False),
     sa.Column('quantity', sa.Integer(), nullable=False),
     sa.Column('unit_price', sa.Integer(), nullable=False),
+    sa.CheckConstraint('quantity > 0', name=op.f('ck_order_items_quantity')),
+    sa.CheckConstraint('unit_price >= 0', name=op.f('ck_order_items_unit_price')),
     sa.ForeignKeyConstraint(['option_id'], ['product_options.id'], name=op.f('fk_order_items_option_id_product_options')),
     sa.ForeignKeyConstraint(['order_id'], ['orders.id'], name=op.f('fk_order_items_order_id_orders')),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], name=op.f('fk_order_items_product_id_products')),
@@ -192,11 +223,13 @@ def upgrade() -> None:
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.CheckConstraint("source IN ('form', 'agent', 'collected', 'example')", name=op.f('ck_reviews_source')),
+    sa.CheckConstraint('chest_cm > 0', name=op.f('ck_reviews_chest_cm')),
     sa.CheckConstraint('rating BETWEEN 1 AND 5', name=op.f('ck_reviews_rating')),
+    sa.CheckConstraint('weight_kg > 0', name=op.f('ck_reviews_weight_kg')),
     sa.ForeignKeyConstraint(['order_item_id'], ['order_items.id'], name=op.f('fk_reviews_order_item_id_order_items')),
-    sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_reviews_pet_id_pets')),
+    sa.ForeignKeyConstraint(['pet_id'], ['pets.id'], name=op.f('fk_reviews_pet_id_pets'), ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], name=op.f('fk_reviews_product_id_products')),
-    sa.ForeignKeyConstraint(['user_id'], ['users.id'], name=op.f('fk_reviews_user_id_users')),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], name=op.f('fk_reviews_user_id_users'), ondelete='SET NULL'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_reviews')),
     sa.UniqueConstraint('order_item_id', name=op.f('uq_reviews_order_item_id'))
     )
@@ -208,7 +241,7 @@ def upgrade() -> None:
     sa.Column('review_id', sa.Uuid(), nullable=False),
     sa.Column('s3_key', sa.Text(), nullable=False),
     sa.Column('sort_order', sa.Integer(), nullable=False),
-    sa.ForeignKeyConstraint(['review_id'], ['reviews.id'], name=op.f('fk_review_images_review_id_reviews')),
+    sa.ForeignKeyConstraint(['review_id'], ['reviews.id'], name=op.f('fk_review_images_review_id_reviews'), ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_review_images'))
     )
     op.create_index(op.f('ix_review_images_review_id'), 'review_images', ['review_id'], unique=False)
@@ -233,7 +266,6 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_pet_allergies_pet_id'), table_name='pet_allergies')
     op.drop_table('pet_allergies')
     op.drop_table('review_summaries')
-    op.drop_index(op.f('ix_product_sizes_product_id'), table_name='product_sizes')
     op.drop_table('product_sizes')
     op.drop_index(op.f('ix_product_ingredients_product_id'), table_name='product_ingredients')
     op.drop_table('product_ingredients')
@@ -241,6 +273,7 @@ def downgrade() -> None:
     op.drop_table('pets')
     op.drop_index(op.f('ix_orders_user_id'), table_name='orders')
     op.drop_table('orders')
+    op.drop_index('uq_users_email_lower', table_name='users')
     op.drop_table('users')
     op.drop_index(op.f('ix_products_category'), table_name='products')
     op.drop_table('products')

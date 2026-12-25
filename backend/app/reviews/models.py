@@ -15,14 +15,20 @@ class Review(Base):
     __table_args__ = (
         CheckConstraint("source IN ('form', 'agent', 'collected', 'example')", name="source"),
         CheckConstraint("rating BETWEEN 1 AND 5", name="rating"),
+        CheckConstraint("weight_kg > 0", name="weight_kg"),
+        CheckConstraint("chest_cm > 0", name="chest_cm"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), index=True)
-    # 모아 온 후기는 강아지, 구매, 작성자가 없다
-    pet_id: Mapped[UUID | None] = mapped_column(ForeignKey("pets.id"), index=True)
+    # 모아 온 후기는 강아지, 구매, 작성자가 없다. 강아지나 회원을 지워도 후기는 남긴다
+    pet_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("pets.id", ondelete="SET NULL"), index=True
+    )
     order_item_id: Mapped[UUID | None] = mapped_column(ForeignKey("order_items.id"), unique=True)
-    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
     source: Mapped[str]  # example은 화면에 "예시 데이터"로 표시한다
     # 화면 문구가 아니라 코드로 저장한다. 예: {"size": "fit"}
     answers: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
@@ -42,7 +48,9 @@ class ReviewImage(Base):
     __tablename__ = "review_images"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    review_id: Mapped[UUID] = mapped_column(ForeignKey("reviews.id"), index=True)
+    review_id: Mapped[UUID] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
     s3_key: Mapped[str]
     sort_order: Mapped[int]
 
@@ -56,9 +64,9 @@ class ReviewSummary(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
     review_key: Mapped[str]  # 후기 번호와 수정 시각으로 만든 키
-    source_review_ids: Mapped[list[str]] = mapped_column(JSONB)
+    source_review_ids: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
     sample_count: Mapped[int]
-    pros: Mapped[list[str]] = mapped_column(JSONB)
-    cons: Mapped[list[str]] = mapped_column(JSONB)
+    pros: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
+    cons: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
     size_opinion: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

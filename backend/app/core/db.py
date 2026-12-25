@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import DateTime, MetaData, Numeric, Text, create_engine
-from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy import DateTime, MetaData, Numeric, Text, create_engine, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from app.core.config import settings
 
@@ -35,6 +35,15 @@ class Base(DeclarativeBase):
             "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
             "pk": "pk_%(table_name)s",
         }
+    )
+
+
+class Timestamps:
+    """만든 시각과 고친 시각이 필요한 테이블이 Base와 함께 상속한다."""
+
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), sort_order=100)
+    updated_at: Mapped[datetime] = mapped_column(
+        server_default=func.now(), onupdate=func.now(), sort_order=100
     )
 
 

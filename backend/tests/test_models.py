@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine
 from app.orders.models import Order, OrderItem
+from app.pets.models import Pet, PetAllergy
 from app.products.models import Product, ProductOption
 from app.reviews.models import Review
 from app.users.models import User
@@ -25,7 +26,10 @@ def add(db: Session, row):
 @pytest.fixture
 def product(db):
     return add(
-        db, Product(name="패딩", brand="테스트", category="clothes", s3_key="products/a.png")
+        db,
+        Product(
+            name="패딩", brand="테스트", category="clothes", price=1000, s3_key="products/a.png"
+        ),
     )
 
 
@@ -46,7 +50,7 @@ def test_review_rejects_wrong_values(db, product, wrong):
 
 def test_one_review_per_order_item(db, product):
     user = add(db, User(email="test@example.com", display_name="보호자"))
-    option = add(db, ProductOption(product_id=product.id, name="단일 상품", stock=1))
+    option = add(db, ProductOption(product_id=product.id, name="단일 상품", stock=1, sort_order=1))
     order = add(
         db,
         Order(
@@ -56,6 +60,7 @@ def test_one_review_per_order_item(db, product):
             total=1000,
             recipient_name="보호자",
             phone="010-0000-0000",
+            postal_code="01234",
             address="주소",
             payment_method="카드",
         ),
@@ -75,3 +80,40 @@ def test_one_review_per_order_item(db, product):
     add(db, Review(product_id=product.id, order_item_id=item.id, source="form"))
     with pytest.raises(IntegrityError):
         add(db, Review(product_id=product.id, order_item_id=item.id, source="agent"))
+
+
+def test_deleting_pet_keeps_review_and_removes_allergies(db, product):
+    user = add(db, User(email="test@example.com", display_name="보호자"))
+    pet = add(db, Pet(user_id=user.id, name="콩이"))
+    add(db, PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
+    review = add(db, Review(product_id=product.id, pet_id=pet.id, source="form"))
+    assert pet.preferences == {"like": [], "dislike": []}
+
+    pet_id = pet.id
+    db.delete(pet)
+    db.flush()
+    db.expire_all()
+    assert review.pet_id is None
+    assert db.scalar(select(PetAllergy).where(PetAllergy.pet_id == pet_id)) is None
+
+
+def test_email_is_unique_ignoring_case(db):
+    add(db, User(email="test@example.com", display_name="보호자"))
+    with pytest.raises(IntegrityError):
+        add(db, User(email="Test@Example.com", display_name="다른 사람"))
+
+
+def test_required_list_is_never_null(db):
+    row = Product(name="a", brand="b", category="toy", price=0, s3_key="c", tags=None)
+    product = add(db, row)
+    db.refresh(product)
+    assert product.tags == []  # 새로 저장할 때 None이면 기본값이 들어간다
+
+    product.tags = None  # 고칠 때 None이면 JSON null로 저장되지 않고 거절된다
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_stock_cannot_be_negative(db, product):
+    with pytest.raises(IntegrityError):
+        add(db, ProductOption(product_id=product.id, name="M", stock=-1, sort_order=1))
