@@ -3,13 +3,14 @@ name: backend-check
 on:
   pull_request:
     branches: [dev, main]
+  merge_group:
 
 permissions:
   contents: read
 
 # 같은 PR에 새 커밋이 올라오면 이전 검사를 취소한다
 concurrency:
-  group: backend-check-${{ github.event.pull_request.number }}
+  group: backend-check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
