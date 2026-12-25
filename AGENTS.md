@@ -14,10 +14,12 @@
 
 - 기능 하나에 브랜치 하나, PR 하나. 프론트와 백을 함께 고쳐도 PR은 하나로 올리고 커밋만 나눈다.
 - PR 본문은 `.github/pull_request_template.md` 형식을 따른다.
-- PR을 올릴 때 리뷰어를 넣는다 (`gh pr create --reviewer <아이디>`). GitHub Reviewers 칸의 "Recently edited these files"와 같은 기준이다.
-  - 바꾼 파일을 최근에 고친 사람: `gh api "repos/jungle-2233/purrfect-fit/commits?path=<파일>&sha=dev&per_page=5" --jq '.[].author.login'`
-  - 관련 이슈가 있으면 그 이슈의 담당자도 넣는다.
-  - PR 작성자와 머지 커밋만 남긴 사람은 빼고, 많이 고친 순서로 2명까지 넣는다. 새 파일뿐이면 같은 폴더를 기준으로 찾는다.
+- PR을 올릴 때 리뷰어 2명을 넣는다 (`gh pr create --reviewer <아이디>`). dev는 승인 2명이 필요하다. PR 작성자는 빼고 아래 순서로 2명을 채운다.
+  1. 팀장 `yeooonee`
+  2. 바꾼 파일을 최근에 많이 고친 사람 (머지 커밋만 남긴 사람은 뺀다): `gh api "repos/jungle-2233/purrfect-fit/commits?path=<파일>&sha=dev&per_page=5" --jq '.[].author.login'`
+  3. 관련 이슈의 담당자
+  4. 같은 폴더(기능)를 최근에 고친 사람
+  5. 팀원(`chan95821`, `silverzzo`, `hoon2005`, `ljw0320`) 중 열린 PR의 리뷰 요청이 가장 적은 사람: `gh pr list --state open --json reviewRequests --jq '[.[].reviewRequests[].login] | group_by(.) | map("\(.[0]) \(length)") | .[]'` (목록에 없는 사람은 0건)
 
 ## 프로젝트
 
