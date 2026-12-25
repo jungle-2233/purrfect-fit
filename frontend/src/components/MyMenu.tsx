@@ -2,13 +2,31 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { HeaderMenu } from "./HeaderMenu";
 import { UserIcon } from "./icons";
 
 const icon = <UserIcon className="size-[22px] text-brand" />;
 
-/** 로그인 전에는 로그인, 로그인하면 마이페이지로 간다. 마이페이지에서 누르면 로그아웃 메뉴를 연다. */
+const items = [
+  { label: "내 옷장", href: "/pet-agent" },
+  { label: "주문/배송 내역", href: "/my-page/orders" },
+  { label: "찜한 상품", href: "/my-page/wishlist" },
+  { label: "후기 모음", href: "/my-page/reviews" },
+  { label: "상품 문의", href: "/my-page/inquiries" },
+];
+
+const row = "block w-full rounded-lg px-3 py-2.5 text-left hover:bg-surface-muted";
+const SCREEN_GAP = 12;
+
+/** 아이콘 가운데에 맞춘 상자가 화면 오른쪽으로 넘치면 넘친 만큼 왼쪽으로 옮긴다. */
+function keepOnScreen(box: HTMLDivElement | null) {
+  if (!box) return;
+  const over = box.getBoundingClientRect().right + SCREEN_GAP - document.documentElement.clientWidth;
+  if (over > 0) box.style.marginLeft = `${-over}px`;
+}
+
+/** 로그인 전에는 로그인 링크, 로그인하면 마이페이지 아이콘과 바로가기 목록을 보여준다. */
 export function MyMenu() {
   const { session, logout } = useMockSession();
   const pathname = usePathname();
@@ -26,23 +44,105 @@ export function MyMenu() {
       </Link>
     );
   }
-  if (pathname !== "/my-page") {
-    return <Link href="/my-page" aria-label="마이페이지" title="마이페이지" className="hover:opacity-80">{icon}</Link>;
-  }
   return (
-    <HeaderMenu label="마이" button={icon}>
-      {() => (
+    <ShortcutMenu
+      isMyPage={pathname === "/my-page"}
+      onLogout={() => {
+        logout();
+        router.push("/");
+      }}
+    />
+  );
+}
+
+/**
+ * 마우스를 올리거나 Tab으로 들어오면 열린다. 아이콘은 마이페이지로 가는 링크다.
+ * 마이페이지에서는 아이콘이 목록을 여는 버튼이 되고, 목록 끝에 로그아웃이 있다. 터치 화면에서도 로그아웃할 수 있어야 해서다.
+ */
+function ShortcutMenu({ isMyPage, onLogout }: { isMyPage: boolean; onLogout: () => void }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => setIsOpen(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // 목록 안에 있던 초점이 사라지지 않게 아이콘으로 돌려준다
+      if (menu.current?.contains(document.activeElement)) menu.current.querySelector<HTMLElement>("a, button")?.focus();
+      setIsOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [isOpen]);
+
+  const trigger = {
+    "aria-label": "마이페이지",
+    "aria-expanded": isOpen,
+    className: `-m-2 block cursor-pointer rounded-full p-2 ${isOpen ? "bg-surface-muted" : ""}`,
+  };
+
+  return (
+    <div
+      ref={menu}
+      className="relative"
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setIsOpen(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") close();
+      }}
+      onFocus={(event) => {
+        if (event.target.matches(":focus-visible")) setIsOpen(true);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) close();
+      }}
+    >
+      {isMyPage ? (
         <button
           type="button"
-          onClick={() => {
-            logout();
-            router.push("/");
+          {...trigger}
+          onClick={(event) => {
+            // 마우스와 키보드는 이미 열린 채로 누르므로 닫지 않는다. 터치만 누를 때마다 열고 닫는다.
+            const isTouch = (event.nativeEvent as PointerEvent).pointerType === "touch";
+            setIsOpen(!(isTouch && isOpen));
           }}
-          className="w-full cursor-pointer rounded-xl px-3 py-2 text-center font-bold hover:bg-surface-muted"
         >
-          로그아웃
+          {icon}
         </button>
+      ) : (
+        <Link href="/my-page" {...trigger}>{icon}</Link>
       )}
-    </HeaderMenu>
+      {isOpen && (
+        // 위쪽 여백도 메뉴에 속해서 아이콘에서 상자로 내려가는 동안 닫히지 않는다
+        <div ref={keepOnScreen} className="absolute top-full left-1/2 z-40 -translate-x-1/2 pt-4">
+          <div className="shadow-pawfit w-44 rounded-2xl border border-surface-border bg-white p-2 text-[15px] font-medium text-foreground">
+            <ul>
+              {items.map(({ label, href }) => (
+                <li key={href}>
+                  <Link href={href} onClick={close} className={row}>{label}</Link>
+                </li>
+              ))}
+            </ul>
+            {isMyPage && (
+              <div className="mt-2 border-t border-surface-border pt-2">
+                <button type="button" onClick={onLogout} className={`${row} cursor-pointer`}>로그아웃</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {isOpen && (
+        <span aria-hidden className="absolute top-[calc(100%+11px)] left-1/2 z-40 size-3 -translate-x-1/2 rotate-45 border-t border-l border-surface-border bg-white" />
+      )}
+    </div>
   );
 }
