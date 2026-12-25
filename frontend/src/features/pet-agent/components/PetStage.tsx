@@ -6,6 +6,8 @@ import {
   type DogAction,
   type DogSize,
 } from "@/components/dog-3d/AnimatedDogViewer";
+import { BreedTestPicker } from "../breed-test/BreedTestPicker";
+import { useBreedTest } from "../breed-test/useBreedTest";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 
 const DOG_LABEL = "콩이 미리보기";
@@ -27,49 +29,54 @@ export function PetStage({ size }: PetStageProps) {
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DogAction | null>(null);
+  const breedTest = useBreedTest(DOG_URL, size);
 
   return (
-    <div className="relative h-[410px] lg:h-auto lg:min-h-[260px] lg:flex-1">
-      <div className="absolute inset-x-0 bottom-0 top-[8px]">
-        <AnimatedDogViewer
-          baseUrl={DOG_URL}
-          label={DOG_LABEL}
-          size={size}
-          loadingMessage="콩이를 불러오는 중이에요"
-          still={still}
-          action={action}
-          onActionChange={setAction}
-          onReadyChange={setReady}
-          fallback={
-            <img
-              src="/figma-1223/kong-front.png"
-              alt={DOG_LABEL}
-              width={270}
-              height={362}
-              className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
-            />
-          }
-        />
-        {ready && !still && (
-          <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
-            {ACTIONS.map(({ action: name, label }) => (
-              <button
-                key={name}
-                type="button"
-                aria-pressed={action === name}
-                onClick={() => setAction(action === name ? null : name)}
-                className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
-                  action === name
-                    ? "bg-brand text-white"
-                    : "bg-white text-foreground-muted hover:text-brand"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+    <>
+      <div className="relative h-[410px] lg:h-auto lg:min-h-[260px] lg:flex-1">
+        <div className="absolute inset-x-0 bottom-0 top-[8px]">
+          <AnimatedDogViewer
+            baseUrl={breedTest.baseUrl}
+            label={DOG_LABEL}
+            size={breedTest.size}
+            loadingMessage="콩이를 불러오는 중이에요"
+            still={still}
+            action={action}
+            onActionChange={setAction}
+            onReadyChange={setReady}
+            fallback={
+              <img
+                src="/figma-1223/kong-front.png"
+                alt={DOG_LABEL}
+                width={270}
+                height={362}
+                className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
+              />
+            }
+          />
+          {ready && !still && (
+            <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
+              {ACTIONS.map(({ action: name, label }) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={action === name}
+                  onClick={() => setAction(action === name ? null : name)}
+                  className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
+                    action === name
+                      ? "bg-brand text-white"
+                      : "bg-white text-foreground-muted hover:text-brand"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+      {/* 테스트용. 지울 때는 breed-test 폴더와 함께 지운다. */}
+      <BreedTestPicker breedId={breedTest.breedId} onPick={breedTest.setBreedId} />
+    </>
   );
 }
