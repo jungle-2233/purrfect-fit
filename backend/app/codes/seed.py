@@ -3,13 +3,15 @@
 uv run python -m app.codes.seed
 """
 
+from collections import Counter
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
 from app.core.db import engine
 
-# (group_code, code, name). 화면에는 적힌 순서대로 보인다.
+# (group_code, code, name). 화면에는 같은 분류 안에서 적힌 순서대로 보인다.
 # code는 다른 표에 저장되므로 한 번 정하면 바꾸지 않는다. name과 순서는 바꿔도 된다.
 CODES = [
     ("CATEGORY", "food", "사료"),
@@ -31,10 +33,14 @@ def sync_codes(db: Session) -> None:
 
     목록에서 뺀 코드는 DB에서 지우지 않는다. 그 코드를 쓰는 상품이 남아 있을 수 있다.
     """
-    rows = [
-        {"group_code": group_code, "code": code, "name": name, "sort_order": sort_order}
-        for sort_order, (group_code, code, name) in enumerate(CODES, start=1)
-    ]
+    # 순서는 분류마다 1부터 매긴다. 한 분류에 코드를 더해도 다른 분류의 번호는 그대로다
+    counts: Counter[str] = Counter()
+    rows = []
+    for group_code, code, name in CODES:
+        counts[group_code] += 1
+        rows.append(
+            {"group_code": group_code, "code": code, "name": name, "sort_order": counts[group_code]}
+        )
     statement = insert(CommonCode).values(rows)
     db.execute(
         statement.on_conflict_do_update(

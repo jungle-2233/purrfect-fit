@@ -22,5 +22,7 @@ def test_sync_codes_can_run_twice_and_fixes_names():
         db.refresh(food)
 
         assert food.name == "사료"
+        first_ingredient = next(code for group, code, _ in CODES if group == "INGREDIENT")
+        assert db.get(CommonCode, ("INGREDIENT", first_ingredient)).sort_order == 1
         count = len(db.scalars(select(CommonCode)).all())
         assert count >= len(CODES)
