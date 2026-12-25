@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { HeartIcon } from "./HeartIcon";
-import { useWishlist } from "../hooks/useWishlist";
+import { useWishlist } from "@/entities/product/useWishlist";
 import { CART_LIMIT } from "@/entities/cart/cart";
 import { useProductOptions } from "../hooks/useProductOptions";
 import type { Product } from "../types";
