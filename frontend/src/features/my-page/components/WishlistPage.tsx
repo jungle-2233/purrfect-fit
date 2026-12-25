@@ -59,9 +59,6 @@ export function WishlistPage() {
           <div className="flex flex-col items-center gap-3 py-16 text-center">
             <p className="text-lg font-bold">아직 찜한 상품이 없어요</p>
             <p className="text-sm text-(--sub)">마음에 드는 상품의 하트를 누르면 여기에 모여요.</p>
-            <Link href="/products" className="mt-2 rounded-[14px] bg-(--brand) px-5 py-3 text-sm font-bold text-white">
-              상품 둘러보기
-            </Link>
           </div>
         )}
       </section>
