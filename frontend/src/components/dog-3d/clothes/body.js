@@ -2,6 +2,7 @@
 // 옷 틀은 모두 이 관 위에 얹는다. 좌표는 m, 위 +Y, 앞 +Z.
 import { fitPos } from "../animated/fit.js";
 import { blur, clamp, COLS, fill, mix } from "./grid.js";
+import { measureLegLoft, measureLoft } from "./loft.js";
 import { curve, STEPS } from "./spine.js";
 
 const ROWS = 132; // 앞뒤 방향 칸 수
@@ -17,6 +18,7 @@ const AXIS = [
   [0.2, 0.322],
   [0.226, 0.345],
 ]; // 몸통 가운데 선 [z, y]. 엉덩이 → 머리
+export const NECK_SQUASH = 0.18; // 목둘레는 털을 꽤 누르고 맞는다
 const LEG_Y = 0.15; // 이보다 아래는 다리로 본다
 const LOOK_Z = 220;
 const LOOK_Y = 180;
@@ -26,7 +28,7 @@ const LOOK_Y = 180;
  * @param fit fitDog의 결과
  */
 export function makeBody(dog, fit) {
-  const { meta, skin, reach } = dog,
+  const { meta, skin } = dog,
     scale = fit.scale,
     names = meta.bones.map((b) => b.name),
     at = (p) => fitPos(fit, p);
@@ -181,17 +183,9 @@ export function makeBody(dog, fit) {
     );
   }
 
-  // 옷이 털을 얼마나 누르는가: 등 털 길이에 맞춘다
-  const { root } = dog.fur,
-    lens = [];
-  for (let i = 0; i < Math.min(root.length / 4, 40000); i += 7) {
-    const y = (root[i * 4 + 1] / 65535) * meta.size[1] + meta.lo[1],
-      z = (root[i * 4 + 2] / 65535) * meta.size[2] + meta.lo[2];
-    if (y > 0.27 && Math.abs(z) < 0.06) lens.push((root[i * 4 + 3] / 65535) * reach * scale);
-  }
-  lens.sort((a, b) => a - b);
-  const hair = lens[lens.length >> 1] ?? 0.01,
-    press = Math.min(0.0065, hair * 0.32) + 0.0015;
+  const along = (bone) => polar(...at(meta.bones[id(bone)].at))[0];
+  const legLoft = measureLegLoft(dog, scale);
+  const loft = measureLoft(dog, { away, at, polar, read, R, rows: ROWS, legY: LEG_Y, scale, total });
   const legs = ["L", "R"].map((k) => {
     const zs = LEG[k].map((p) => p[2]);
     const lo = Math.min(...zs),
@@ -200,6 +194,7 @@ export function makeBody(dog, fit) {
       side: k === "L" ? 1 : -1,
       z: LEG[k].reduce((a, p) => a + p[2], 0) / zs.length,
       half: (hi - lo) / 2,
+      loft: legLoft, // 다리털이 서 있는 높이
     };
   });
   return {
@@ -216,19 +211,22 @@ export function makeBody(dog, fit) {
     B, // 숨 쉴 때 부푸는 정도
     boneIds: BODY.map(id),
     read,
-    press, // 옷과 피부 사이에 눌려 남는 털의 두께
+    /** 피부에서 옷까지의 거리(m). squash = 털이 서 있던 높이 가운데 옷에 눌리고도 남는 몫 */
+    lay: (s, c, squash) => 0.0022 + squash * read(loft, s, c),
     legs, // 앞다리 두 개의 자리와 굵기
     withers: at([0, 0.306, 0.1]), // 목 뒤 아래쪽
+    tail: along("tail0"), // 꼬리가 시작되는 자리 s
+    head: along("head"), // 머리가 시작되는 자리 s
   };
 }
 
-/** s 자리에서 몸 둘레(m). extra만큼 띄워서 잰다. */
-export function girthAt(body, s, extra) {
+/** s 자리에서 몸 둘레(m). 털이 squash만큼 눌린 겉을 잰다. */
+export function girthAt(body, s, squash) {
   let sum = 0,
     px = 0,
     py = 0;
   for (let c = 0; c <= COLS; c++) {
-    const r = body.read(body.R, s, c) + extra,
+    const r = body.read(body.R, s, c) + body.lay(s, c, squash),
       g = (c / COLS) * 2 * Math.PI,
       x = Math.sin(g) * r,
       y = Math.cos(g) * r;
@@ -241,15 +239,19 @@ export function girthAt(body, s, extra) {
 
 /**
  * 목솔기가 놓일 자리 s. 목 뒤 아래쪽에서 시작해 옷의 목둘레가 들어맞는 곳까지 올라간다.
- * give = 목둘레가 조금 작아도 늘어나서 맞는 정도
+ * give = 목둘레가 조금 작아도 늘어나서 맞는 정도, collar = 목솔기 위로 세운 목의 높이(m)
  */
-export function neckSeam(body, neckLen, give) {
+export function neckSeam(body, neckLen, give, collar = 0) {
   const top = COLS / 2,
     backZ = (s) => body.place(s, top, body.read(body.R, s, top))[2];
   let base = 0;
   while (base < body.total - 0.004 && backZ(base) < body.withers[2] - 0.004) base += 0.002;
-  const highest = Math.min(base + 0.045 * body.scale, body.total - 0.004);
+  // 옷의 목이 좁아도 옷깃이 머리 속으로 들어가지는 않는다
+  const highest = Math.max(
+    base,
+    Math.min(base + 0.045 * body.scale, body.head + 0.003 * body.scale - collar),
+  );
   let neck = base;
-  while (neck < highest && girthAt(body, neck, body.press * 0.75) > neckLen * give) neck += 0.001;
+  while (neck < highest && girthAt(body, neck, NECK_SQUASH) > neckLen * give) neck += 0.001;
   return neck;
 }

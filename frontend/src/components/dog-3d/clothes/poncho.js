@@ -1,10 +1,9 @@
 // 판초의 틀. 옷본을 자르고(poncho-cut.js) 몸 위에 늘어뜨린 뒤(poncho-drape.js) 접힌 목과 술을 단다.
-import { neckSeam, girthAt } from "./body.js";
+import { girthAt, neckSeam, NECK_SQUASH } from "./body.js";
 import { makeFringe } from "./fringe.js";
 import { clamp, COLS, mix } from "./grid.js";
-import { coverPoncho } from "./poncho-cover.js";
 import { AROUND, BACK, cutPoncho, dist, lerp, ROWS } from "./poncho-cut.js";
-import { drape, pushOut } from "./poncho-drape.js";
+import { drape, pushOut, SQUASH } from "./poncho-drape.js";
 
 const TOP = COLS / 2; // 등 가운데 칸
 
@@ -36,13 +35,15 @@ export function makePoncho(body, item, size) {
   const { shape, material } = item,
     back = size.backCm / 100,
     neckLen = size.neckCm / 100,
-    press = body.press,
-    thick = (material.thicknessMm ?? 3) / 1000;
+    thick = (material.thicknessMm ?? 3) / 1000,
+    roll = clamp((size.collarCm ?? 0) / 200, 0.012, 0.055); // 접힌 목의 높이
   // 1. 목솔기 자리: 옷의 목둘레가 털 위로 들어맞는 곳
-  const neck = neckSeam(body, neckLen, 1.1);
-  const slack = Math.max(0, neckLen - girthAt(body, neck, press * 0.75)) / (2 * Math.PI),
+  const neck = neckSeam(body, neckLen, 1.1, roll);
+  const slack = Math.max(0, neckLen - girthAt(body, neck, NECK_SQUASH)) / (2 * Math.PI),
     ringR = (angle, s = neck) =>
-      body.read(body.R, s, colAt(angle)) + press * 0.75 + slack * (0.35 + (1.3 * (1 - Math.cos(angle))) / 2),
+      body.read(body.R, s, colAt(angle)) +
+      body.lay(s, colAt(angle), NECK_SQUASH) +
+      slack * (0.35 + (1.3 * (1 - Math.cos(angle))) / 2),
     ringAt = (angle) => body.place(neck, colAt(angle), ringR(angle));
   // 목둘레를 앞판과 뒤판이 옷본의 길이대로 반씩 나눠 갖게 한다
   const FINE = 360,
@@ -82,8 +83,7 @@ export function makePoncho(body, item, size) {
   // 2. 옷본. 비스듬한 목 때문에 남는 등 길이(spare)는 옷깃 밑으로 넣는다
   const spare = Math.max(0, (IN[0][2] + IN[BACK][2]) / 2 - IN[BACK / 2][2]) * 1.15;
   const pattern = cutPoncho(shape, size, spare),
-    { wide } = pattern,
-    lift = press + thick * 0.4,
+    lift = thick * 0.4,
     collide = pushOut(body);
   // 3. 몸 위에 늘어뜨리기
   const X = drape(body, pattern, { points: IN, angles, center, tilt }, lift, collide);
@@ -109,9 +109,11 @@ export function makePoncho(body, item, size) {
       row[j] = p;
     });
   }
-  const uv = (p) => [
-      0.5 + (p[0] / wide) * shape.photoHalf,
-      1 - mix(shape.photoTop, shape.photoBottom, clamp(p[1] / back, 0, 1)),
+  // 무늬는 사진 속 옷의 cm 그대로 붙인다. 큰 사이즈는 사진 바깥에 이어 붙인 옷감까지 보인다
+  const { fabric } = shape,
+    uv = (p) => [
+      0.5 + ((p[0] * 200) / fabric.widthCm) * shape.photoHalf,
+      1 - clamp(mix(shape.photoTop, shape.photoBottom, (p[1] * 100) / fabric.backCm), shape.photoTop, 0.998),
     ],
     between = (T, i, j) => {
       const a = T[i >> 1][j >> 1],
@@ -135,7 +137,10 @@ export function makePoncho(body, item, size) {
       for (let j = from; j <= to; j++) {
         const p = F[i][j % (AROUND * 2)],
           w = where(p),
-          hang = Math.max(0, body.polar(...p)[2] - body.read(body.R, w[0], w[1]) - lift - 0.012);
+          hang = Math.max(
+            0,
+            body.polar(...p)[2] - body.read(body.R, w[0], w[1]) - body.lay(w[0], w[1], SQUASH) - lift - 0.012,
+          );
         part.pos.push(...p);
         part.uv.push(...uv(between(T, i, j - from)));
         part.edge.push(1, 9);
@@ -148,8 +153,7 @@ export function makePoncho(body, item, size) {
   sheet(0, BACK * 2, pattern.back);
   sheet(BACK * 2, AROUND * 2, pattern.front);
   // 접힌 골지 목: 목솔기에서 위로 올라갔다가 바깥으로 한 번 접힌다
-  const roll = clamp((size.collarCm ?? 0) / 200, 0.012, 0.055),
-    line = [
+  const line = [
       [-0.1, 0.001],
       [-0.12, 0.0045],
       [-0.06, 0.0068],
@@ -169,7 +173,7 @@ export function makePoncho(body, item, size) {
             body.read(body.R, Math.min(s, body.total), colAt(g)),
             body.read(body.R, neck, colAt(g)) * 1.03,
           ) +
-          press * 0.75 +
+          body.lay(Math.min(s, body.total), colAt(g), NECK_SQUASH) +
           slack * (0.35 + (1.3 * (1 - Math.cos(g))) / 2) * (1 - 0.35 * Math.max(h, 0)) +
           o;
       collar.pos.push(...body.place(s, colAt(g), r));
@@ -183,13 +187,8 @@ export function makePoncho(body, item, size) {
       collar.c.push(((colAt(g) % COLS) + COLS) % COLS);
     }
   parts.push(collar);
-  if (shape.fringeCm) parts.push(makeFringe(body, item, F, back, collide, press + 0.0035));
-  const ring = (s, c) => body.place(s, c, ringR(((TOP - c) / COLS) * 2 * Math.PI, s));
-  return {
-    parts,
-    cover: {
-      ...coverPoncho(body, F, { low: Math.min(...parts[0].s) - 0.01, neck, high: neck + roll * 0.95 }, ring),
-      sleeves: [],
-    },
-  };
+  if (shape.fringeCm) parts.push(makeFringe(body, item, F, back, collide, 0.0035));
+  // 열린 가장자리: 밑단과 접힌 목의 위쪽 끝
+  const top = collar.pos.slice((line.length - 1) * collar.cols * 3);
+  return { parts, rims: [...F.at(-1).flat(), ...top] };
 }

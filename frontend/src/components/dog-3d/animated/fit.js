@@ -31,7 +31,7 @@ export function fitPos(f, p) {
   const w = ss(0.3, 0.72, t) * (1 - ss(0.9, 1.25, t)) * (1 - ss(0.046, 0.056, ax)) * (f.neck - 1);
   X += w * x; Y -= w * v * 0.6314; Z += w * v * 0.7754;
   // 다리 길이(발은 그대로), 주둥이, 머리 크기, 꼬리 길이
-  Y += (f.legs - 1) * clamp(y - 0.02, 0, 0.125);
+  Y += (f.legs - 1) * 0.125 * ss(0.005, 0.16, y);
   Z += (f.muzzle - 1) * 0.07 * ss(0.236, 0.3, z) * ss(0.235, 0.25, y);
   const hw = Math.max(ss(0.85, 1.2, t), ss(0.046, 0.056, ax) * ss(0.262, 0.285, y) * ss(0.12, 0.135, z)) * (f.head - 1);
   X += hw * x; Y += hw * (y - 0.315); Z += hw * (z - 0.165);
@@ -56,7 +56,7 @@ vec3 fitPos(vec3 p){
   float dy=p.y-.245,dz=p.z-.115,t=(dy*.7754+dz*.6314)/.09027,v=dz*.7754-dy*.6314-.004;
   float w=smoothstep(.3,.72,t)*(1.-smoothstep(.9,1.25,t))*(1.-smoothstep(.046,.056,ax))*(uFit.y-1.);
   q.x+=w*p.x;q.y-=w*v*.6314;q.z+=w*v*.7754;
-  q.y+=(uFit2.x-1.)*clamp(p.y-.02,0.,.125);
+  q.y+=(uFit2.x-1.)*.125*smoothstep(.005,.16,p.y);
   q.z+=(uFit2.z-1.)*.07*smoothstep(.236,.3,p.z)*smoothstep(.235,.25,p.y);
   float hw=max(smoothstep(.85,1.2,t),smoothstep(.046,.056,ax)*smoothstep(.262,.285,p.y)*smoothstep(.12,.135,p.z))*(uFit2.y-1.);
   q+=hw*(p-vec3(0.,.315,.165));

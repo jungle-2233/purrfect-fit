@@ -2,7 +2,8 @@
 import * as THREE from "three";
 import { makeBody } from "./body.js";
 import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT } from "./cloth-shader.js";
-import { hideFur, hideSkin } from "./hair.js";
+import { makeClothGrid } from "./cloth-grid.js";
+import { coverSkin, fitFur } from "./hair.js";
 import { pack } from "./pack.js";
 import { makePoncho } from "./poncho.js";
 import { makeTube } from "./tube.js";
@@ -25,17 +26,17 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
   let body = null; // 지금 치수의 몸. 치수가 바뀌면 다시 만든다
   let worn = null; // { item, size }
   let meshes = [];
-  let cover = null;
+  let touch = null; // 털과 살이 옷에 닿는지 볼 때 쓰는 표
   let turn = 0;
   let shown = 0; // 지금 그리는 털 수
   let marked = 0; // 옷에 덮였는지 표시해 둔 털 수
   const loader = new THREE.TextureLoader();
 
-  /** 옷에 덮인 털과 살에 표시한다. 안 입었으면 모두 0 */
-  function hideCovered() {
-    const hair = new Uint8Array(dog.fur.root.length / 4);
-    const under = cover ? hideSkin(body, cover) : new Uint8Array(skin.attributes.position.count);
-    fur.setAttribute("aHide", new THREE.InstancedBufferAttribute(hair, 1, true));
+  /** 옷에 닿는 털과 살에 표시한다. 안 입었으면 모두 0 */
+  function markAll() {
+    const hair = new Uint8Array(dog.fur.root.length);
+    const under = touch ? touch.cover.under : new Uint8Array(skin.attributes.position.count);
+    fur.setAttribute("aHide", new THREE.InstancedBufferAttribute(hair, 4, true));
     skin.setAttribute("aUnder", new THREE.BufferAttribute(under, 1));
     marked = 0;
     markFur();
@@ -43,10 +44,11 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
 
   /** 지금 그리는 털까지만 표시한다. 아직 안 그리는 털은 늘어날 때 이어서 계산한다. */
   function markFur() {
-    if (!cover || marked >= shown) return;
+    if (!touch || marked >= shown) return;
     const hair = fur.attributes.aHide;
-    hideFur(body, cover, dog.fur, hair.array, marked, shown);
-    hair.addUpdateRange(marked, shown - marked);
+    const look = { curl: U.uCurl.value, long: U.uFurLong.value };
+    fitFur(body, touch.grid, touch.cover, dog.fur, look, hair.array, marked, shown);
+    hair.addUpdateRange(marked * 4, (shown - marked) * 4);
     hair.needsUpdate = true;
     marked = shown;
   }
@@ -58,7 +60,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
       m.material.dispose();
     }
     meshes = [];
-    cover = null;
+    touch = null;
   }
   /** 입고 있는 옷을 지금 강아지 치수에 맞춰 새로 만든다. */
   function build() {
@@ -66,7 +68,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
     if (worn && fit) {
       body ??= makeBody(dog, fit);
       const made = TEMPLATES[worn.item.templateType](body, worn.item, worn.size);
-      const geometry = toGeometry(pack(body, made.parts));
+      const sewn = pack(body, made.parts);
+      const geometry = toGeometry(sewn);
       const cloth = new THREE.Mesh(geometry, mat(CLOTH_VERT, CLOTH_FRAG, { side: THREE.DoubleSide }));
       const shade = { ...U, uShade: { value: null }, uCloth: { value: null } };
       const cast = new THREE.Mesh(
@@ -77,12 +80,13 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
       group.add(cloth);
       caster.add(cast);
       meshes = [cloth, cast];
-      cover = made.cover;
+      const grid = makeClothGrid(sewn, made.rims);
+      touch = { grid, cover: coverSkin(body, grid, made.rims) };
     }
     // 속성의 자료를 바꿔 끼우려면 그래픽 카드에 올린 옛 자료를 먼저 버려야 한다
     fur.dispose();
     skin.dispose();
-    hideCovered();
+    markAll();
   }
 
   return {
@@ -126,7 +130,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
       if (worn) build();
     },
     /** 털을 더 받아 털 자료가 바뀌었을 때 */
-    refur: hideCovered,
+    refur: markAll,
     /** 그리는 털 수가 바뀌었을 때 */
     show(strands) {
       shown = strands;

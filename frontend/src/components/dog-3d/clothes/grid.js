@@ -17,7 +17,9 @@ export function blur(grid, rows, cols, sr, sc) {
 /** 가운데에서 멀어질수록 작아지는 무게. 길이는 홀수이고 합은 1 */
 function kernel(spread) {
   const n = Math.max(1, Math.ceil(spread * 2.6));
-  const weights = Array.from({ length: n * 2 + 1 }, (_, i) => Math.exp(-((i - n) ** 2) / (2 * spread * spread)));
+  const weights = Array.from({ length: n * 2 + 1 }, (_, i) =>
+    Math.exp(-((i - n) ** 2) / (2 * spread * spread)),
+  );
   const total = weights.reduce((a, b) => a + b);
   return Float64Array.from(weights, (v) => v / total);
 }

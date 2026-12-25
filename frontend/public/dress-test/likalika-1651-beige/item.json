@@ -55,18 +55,22 @@
   "shape": {
     "hemHalf": 0.632,
     "tipY": 0.358,
-    "photoTop": 0.2457,
-    "photoBottom": 0.9921,
-    "photoHalf": 0.4608,
-    "collarTop": 0.0287,
-    "collarBottom": 0.2011,
-    "collarHalf": 0.1622,
+    "photoTop": 0.2083,
+    "photoBottom": 0.841,
+    "photoHalf": 0.3781,
+    "collarTop": 0.0243,
+    "collarBottom": 0.1705,
+    "collarHalf": 0.1331,
     "frontLength": 0.45,
     "fringeCm": 5.3,
     "fringeCount": [
       30,
       13
-    ]
+    ],
+    "fabric": {
+      "widthCm": 34,
+      "backCm": 28
+    }
   },
   "points": {
     "center": 499.5,

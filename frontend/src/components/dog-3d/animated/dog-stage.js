@@ -15,7 +15,7 @@ const START = [50, 16];
 const PLATE = 0.62;
 const EYE_LEVEL = 0.502;
 const BASE_LENGTH = 0.56; // 기본 강아지의 주둥이 끝에서 꼬리털 끝까지(m)
-const GROW = [0.8, 1.08]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 1.1보다 크면 휴대폰에서 돌릴 때 옆이 잘린다
+const GROW = [0.5, 1.1]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 1.1보다 크면 휴대폰에서 돌릴 때 옆이 잘린다
 
 export function createDogStage(box) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
@@ -70,10 +70,10 @@ export function createDogStage(box) {
 
   /**
    * 강아지 크기가 달라져도 받침이 화면에서 같은 자리에 오게 카메라 거리를 맞춘다. 돌려 보던 각도는 그대로 둔다.
-   * 실제 크기 차이는 제곱근만큼만 보여준다. 그대로 보여주면 큰 강아지가 받침 밖으로 나간다.
+   * 작은 강아지는 실제 크기 비율대로 작게 보인다. GROW보다 큰 강아지만 받침 밖으로 나가지 않게 줄여서 보여준다.
    */
   function frame() {
-    const grow = THREE.MathUtils.clamp(Math.sqrt(dog.length / BASE_LENGTH), ...GROW);
+    const grow = THREE.MathUtils.clamp(dog.length / BASE_LENGTH, ...GROW);
     const radius = (dog.length * PLATE) / grow;
     const from = camera.position.clone().sub(controls.target).normalize();
     controls.target.set(0, radius * EYE_LEVEL, dog.feetZ);
