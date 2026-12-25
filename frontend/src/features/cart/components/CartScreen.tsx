@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCartDialog } from "@/components/CartDialog";
 import { products } from "@/entities/product/shopProducts";
 import { useCart } from "@/entities/cart/useCart";
-import { CART_LIMIT, summarize, won } from "@/entities/cart/cart";
+import { CART_LIMIT, selectedLines, summarize, won } from "@/entities/cart/cart";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { CartRow } from "./CartRow";
 import { GuestCartNotice } from "./GuestCartNotice";
@@ -19,6 +19,14 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   const { session } = useMockSession();
   const { lines, count, error, dispatch, ready } = useCart();
   const { rows, subtotal, shipping, total, remaining } = summarize(lines, products);
+  const selected = selectedLines(lines);
+  const empty = selected.length === 0;
+  const allSelected = selected.length === lines.length;
+
+  function removeMany(all: boolean) {
+    const message = all ? "장바구니의 모든 상품을 삭제할까요?" : "선택한 상품을 삭제할까요?";
+    if (window.confirm(message)) dispatch({ type: "removeMany", expected: lines, all });
+  }
   const closeHref = cartReturnPath(from, products);
 
   if (popup && ready && !session && !count && !error) return <GuestCartNotice />;
@@ -50,12 +58,27 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
           </div>
         ) : (
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_364px]">
-            <ul className="space-y-4" aria-label="담은 상품">
+            <div>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-3 text-sm">
+                <label className="flex cursor-pointer items-center gap-2 font-bold">
+                  <input type="checkbox" className="size-5 accent-brand" checked={allSelected}
+                    ref={input => { if (input) input.indeterminate = !empty && !allSelected; }}
+                    onChange={event => dispatch({ type: "select", selected: event.target.checked })} />
+                  전체 선택 ({selected.length}/{lines.length})
+                </label>
+                <div className="flex gap-3">
+                  <button type="button" disabled={empty} onClick={() => removeMany(false)}
+                    className="py-2 disabled:opacity-40">선택 삭제</button>
+                  <button type="button" onClick={() => removeMany(true)} className="py-2 text-danger">전체 삭제</button>
+                </div>
+              </div>
+              <ul className="space-y-4" aria-label="담은 상품">
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.option} product={product} line={line}
                   amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} />
               ))}
-            </ul>
+              </ul>
+            </div>
             <aside className="space-y-4 lg:sticky lg:top-6">
               <section className="rounded-2xl bg-surface p-5 text-sm" aria-live="polite">
                 <h2 className="mb-5 text-base font-bold">주문 금액</h2>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readLines, summarize, updateCart } from "./cart.ts";
+import { selectedLines, remainingLines, readLines, summarize, updateCart } from "./cart.ts";
 
 const items = [
   { productId: "vest", choices: ["M", "L"], unitPrice: 39000 },
@@ -61,4 +61,22 @@ test("잘못된 수량은 담기를 거부하고 주문 금액에도 반영하�
     assert.throws(() => updateCart([], { type: "add", ...invalid }, items));
     assert.deepEqual(summarize([invalid, vest], items), summarize([vest], items));
   }
+});
+
+test("선택한 옵션만 삭제하고 나머지는 보존한다", () => {
+  const lines = updateCart(add([vest], "L"), { type: "select", line: vest, selected: false }, items);
+  const restored = readLines(JSON.stringify(lines), items);
+  assert.deepEqual(selectedLines(restored), [{ ...vest, option: "L" }]);
+  const remaining = remainingLines(restored, lines);
+  assert.deepEqual(remaining, [{ ...vest, selected: false }]);
+  assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines, all: false }, items), remaining);
+  assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines, all: true }, items), []);
+});
+
+test("선택 해제한 상품의 수량과 옵션을 바꿔도 선택하지 않는다", () => {
+  const lines = [{ ...vest, selected: false }];
+  const more = updateCart(lines, { type: "quantity", line: vest, delta: 1 }, items);
+  const changed = updateCart(more, { type: "change", line: vest, option: "L" }, items);
+  assert.deepEqual(selectedLines(changed), []);
+  assert.equal(changed[0].quantity, 2);
 });

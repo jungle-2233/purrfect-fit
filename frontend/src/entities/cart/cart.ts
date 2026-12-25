@@ -14,7 +14,8 @@ function merge(lines: CartLine[], next: CartLine) {
   const existing = lines.find(line => match(line, next));
   if (!existing) return [...lines, next];
   return lines.map(line => line === existing
-    ? { ...line, quantity: line.quantity + next.quantity }
+    ? { ...line, quantity: line.quantity + next.quantity,
+        ...(line.selected === false && next.selected !== false ? { selected: true } : {}) }
     : line);
 }
 
@@ -42,12 +43,28 @@ export function readLines(raw: string | null, items: SaleItem[]) {
     if (!entry || !Number.isInteger(entry.quantity) || entry.quantity < 1 ||
         entry.quantity + itemCount(lines) > CART_LIMIT || !findItem(items, entry)) continue;
     const { productId, option, quantity } = entry;
-    lines = merge(lines, { productId, option, quantity });
+    lines = merge(lines, { productId, option, quantity, ...(entry.selected === false ? { selected: false } : {}) });
   }
   return lines;
 }
 
+export function selectedLines(lines: CartLine[]) {
+  return lines.filter(line => line.selected !== false);
+}
+
+export function remainingLines(lines: CartLine[], expected: CartLine[], all = false) {
+  if (JSON.stringify(lines) !== JSON.stringify(expected)) {
+    throw new Error("장바구니가 변경됐어요. 상품과 금액을 다시 확인해 주세요.");
+  }
+  return all ? [] : lines.filter(line => line.selected === false);
+}
+
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]) {
+  if (action.type === "removeMany") return remainingLines(lines, action.expected, action.all);
+  if (action.type === "select") {
+    return lines.map(line => !action.line || match(line, action.line)
+      ? { ...line, selected: action.selected } : line);
+  }
   if (action.type === "add") {
     const quantity = action.quantity ?? 1;
     if (!Number.isInteger(quantity) || quantity < 1) throw new Error("수량을 확인해 주세요.");
