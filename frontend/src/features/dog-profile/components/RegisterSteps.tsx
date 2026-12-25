@@ -9,11 +9,11 @@ import { SaveMessage } from "./SaveMessage";
 const steps = ["기본 정보", "알레르기", "사진과 치수"];
 
 export function RegisterSteps({ profile }: { profile: ReturnType<typeof useDogProfile> }) {
-  const { status, form, errors, setField, pickPhoto, checkStep, save } = profile;
+  const { status, form, errors, setField, photos, checkStep, save } = profile;
   const [step, setStep] = useState(1);
   const progress = useRef<HTMLParagraphElement>(null);
   const isLast = step === steps.length;
-  const isLastEmpty = !form.photoUrl && ![form.neckCm, form.chestCm, form.backCm, form.weightKg].some((text) => text.trim());
+  const isLastEmpty = form.images.length === 0 && ![form.neckCm, form.chestCm, form.backCm, form.weightKg].some((text) => text.trim());
 
   function goTo(next: number) {
     setStep(next);
@@ -44,7 +44,7 @@ export function RegisterSteps({ profile }: { profile: ReturnType<typeof useDogPr
         {step === 2 && <AllergyCard form={form} errors={errors} setField={setField} />}
         {isLast && (
           <>
-            <PhotoCard photoUrl={form.photoUrl} name={form.name} error={errors.photoUrl} onPick={pickPhoto} />
+            <PhotoCard photos={photos} />
             <MeasureCard form={form} errors={errors} setField={setField} isOpen />
           </>
         )}
@@ -57,7 +57,7 @@ export function RegisterSteps({ profile }: { profile: ReturnType<typeof useDogPr
         )}
         <button
           type="submit"
-          disabled={status === "saving"}
+          disabled={status === "saving" || photos.isLoading}
           onClick={(event) => {
             if (event.detail > 1) event.preventDefault(); // 두 번 눌러도 다음 단계를 건너뛰지 않게 한다.
           }}

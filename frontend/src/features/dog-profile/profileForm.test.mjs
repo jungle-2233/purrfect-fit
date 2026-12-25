@@ -66,3 +66,11 @@ test("알레르기가 있다면 원료가 필요하고, 없음으로 바꾸면 �
   const none = { ...kong, allergyStatus: "none", allergies: ["닭"] };
   assert.deepEqual(toProfile(none, null, today).allergies, []);
 });
+
+test("photoUrl에는 정면 사진이 들어가고, 정면을 지우면 비운다", () => {
+  const front = { angle: "front", imageUrl: "data:front" };
+  const saved = toProfile({ ...kong, images: [front] }, null, today);
+  assert.equal(saved.photoUrl, "data:front");
+  assert.equal(toProfile({ ...kong, images: [] }, saved, today).photoUrl, null);
+  assert.deepEqual(toForm({ ...saved, images: [] }, today).images, [front]); // 예전 프로필
+});

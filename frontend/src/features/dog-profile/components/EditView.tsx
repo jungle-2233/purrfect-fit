@@ -9,7 +9,7 @@ import { PreferenceCard } from "./PreferenceCard";
 import { SaveMessage } from "./SaveMessage";
 
 export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile> }) {
-  const { status, form, errors, setField, pickPhoto, save } = profile;
+  const { status, form, errors, setField, photos, save } = profile;
   // 이 화면이 처음 나올 때 이미 저장된 상태면 방금 등록을 마친 것이다.
   const [isJustRegistered, setIsJustRegistered] = useState(status === "saved");
   const title = useRef<HTMLHeadingElement>(null);
@@ -36,7 +36,7 @@ export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile
         <MeasureHint form={form} />
         <div className="grid items-start gap-4 md:grid-cols-2">
           <div className="grid gap-4">
-            <PhotoCard photoUrl={form.photoUrl} name={form.name} error={errors.photoUrl} onPick={pickPhoto} />
+            <PhotoCard photos={photos} />
             <BasicInfoCard form={form} errors={errors} setField={setField} />
           </div>
           <div className="grid gap-4">
@@ -48,7 +48,7 @@ export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile
       </div>
       <button
         type="submit"
-        disabled={status === "saving"}
+        disabled={status === "saving" || photos.isLoading}
         className="mt-5 h-14 w-full cursor-pointer rounded-[18px] bg-(--brand) font-bold text-white disabled:opacity-60"
       >
         {status === "saving" ? "저장하는 중" : "저장하기"}

@@ -78,7 +78,7 @@ test("비워 둔 항목은 상업용 안내 문구로 나중에 채우도록 알
     needs: ["allergy"],
     selectedAllergies: ["닭고기"],
     discomfortNote: "닭고기 먹으면 귀를 긁어요",
-    photoUrl: "data:image/png;base64,abc",
+    images: [{ angle: "front", imageUrl: "data:image/jpeg;base64,abc" }],
     photoConfirmed: true,
   };
   const copy = buildClosingCopy(draft);
@@ -122,6 +122,7 @@ test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다",
     allergies: ["소고기"],
     preferences: ["실내복"],
     photoUrl: null,
+    images: [],
   };
   const draft = { ...createInitialOnboardingDraft(), name: "콩이" };
   const merged = buildDogProfileFromDraft(draft, existing);
@@ -133,4 +134,18 @@ test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다",
   assert.equal(merged.allergyStatus, "has");
   assert.deepEqual(merged.allergies, ["소고기"]);
   assert.deepEqual(merged.preferences, ["실내복"]);
+});
+
+test("이미 저장한 사진은 새로 고른 방향만 바꾸고 photoUrl에는 정면을 넣는다", () => {
+  const existing = {
+    ...buildDogProfileFromDraft({ ...createInitialOnboardingDraft(), name: "콩이" }, null),
+    photoUrl: "data:old-front",
+    images: [{ angle: "belly", imageUrl: "data:old-belly" }],
+  };
+  const draft = { ...createInitialOnboardingDraft(), name: "콩이" };
+  assert.equal(buildDogProfileFromDraft(draft, existing).photoUrl, "data:old-front");
+
+  const merged = buildDogProfileFromDraft({ ...draft, images: [{ angle: "front", imageUrl: "data:new" }] }, existing);
+  assert.equal(merged.photoUrl, "data:new");
+  assert.deepEqual(merged.images.map(({ angle }) => angle).sort(), ["belly", "front"]);
 });

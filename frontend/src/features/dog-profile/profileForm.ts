@@ -1,3 +1,4 @@
+import { imagesOf, imageUrlOf } from "@/entities/pet/images";
 import type { DogProfile } from "@/entities/pet/types";
 import { ageOn, monthsOn, toDateString } from "@/lib/date";
 import { numberError } from "@/lib/numberError";
@@ -17,7 +18,7 @@ export const emptyForm: DogProfileForm = {
   allergyStatus: "unknown",
   allergies: [],
   preferences: [],
-  photoUrl: null,
+  images: [],
 };
 
 const numberFields = [
@@ -57,7 +58,7 @@ export function toForm(profile: DogProfile, today: string): DogProfileForm {
     allergyStatus: profile.allergyStatus,
     allergies: profile.allergies,
     preferences: profile.preferences,
-    photoUrl: profile.photoUrl,
+    images: imagesOf(profile),
   };
 }
 
@@ -123,6 +124,7 @@ export function toProfile(
     allergyStatus: form.allergyStatus,
     allergies: form.allergyStatus === "has" ? form.allergies : [],
     preferences: form.preferences,
-    photoUrl: form.photoUrl,
+    photoUrl: imageUrlOf(form.images, "front"),
+    images: form.images,
   };
 }

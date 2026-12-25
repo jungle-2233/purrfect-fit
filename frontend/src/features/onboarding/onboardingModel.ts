@@ -1,3 +1,4 @@
+import { imagesOf, imageUrlOf, setImage } from "@/entities/pet/images";
 import type { AllergyStatus, DogProfile } from "@/entities/pet/types";
 import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
 
@@ -27,7 +28,7 @@ export function createInitialOnboardingDraft(): OnboardingDraft {
     customAllergies: [],
     allergyChoice: "idle",
     discomfortNote: "",
-    photoUrl: null,
+    images: [],
     photoConfirmed: false,
   };
 }
@@ -90,13 +91,14 @@ export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed):
     return parts.length > 0 ? parts.join(" · ") : "미확인 (비워둠)";
   }
 
-  return draft.photoUrl ? "사진 등록됨 · 3D 준비 중" : "나중에 올리기";
+  return imageUrlOf(draft.images, "front") ? "사진 등록됨 · 3D 준비 중" : "나중에 올리기";
 }
 
 /**
- * 기존 DogProfile 스키마를 변경하지 않고 확정된 값만 정직하게 옮긴다.
+ * 확정된 값만 정직하게 옮긴다.
  * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
  * - 알레르기를 건너뛴 경우 unknown을 유지한다.
+ * - 이미 저장한 사진은 새로 고른 방향만 바꾼다.
  */
 export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfile {
   const excluded = collectExcludedAllergies(draft);
@@ -112,6 +114,11 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
         ? []
         : existing?.allergies ?? [];
 
+  const images = draft.images.reduce(
+    (merged, { angle, imageUrl }) => setImage(merged, angle, imageUrl),
+    existing ? imagesOf(existing) : [],
+  );
+
   return {
     name: trimmedName || existing?.name || "우리 아이",
     breed: existing?.breed ?? null,
@@ -124,7 +131,8 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
     allergyStatus: resolvedAllergyStatus,
     allergies: resolvedAllergies,
     preferences: existing?.preferences ?? [],
-    photoUrl: draft.photoUrl ?? existing?.photoUrl ?? null,
+    photoUrl: imageUrlOf(images, "front"),
+    images,
   };
 }
 
@@ -164,9 +172,10 @@ export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy 
   }
 
   const notes: string[] = [];
-  if (draft.photoUrl && draft.photoConfirmed) {
+  const hasPhoto = imageUrlOf(draft.images, "front") !== null;
+  if (hasPhoto && draft.photoConfirmed) {
     notes.push("3D 모습은 계속 준비 중이에요. 다 되면 바로 입혀볼 수 있어요.");
-  } else if (draft.photoUrl) {
+  } else if (hasPhoto) {
     notes.push("올려주신 사진으로 3D 모습도 함께 준비하고 있어요.");
   }
   if (draft.discomfortNote.trim()) {

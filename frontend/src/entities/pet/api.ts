@@ -7,7 +7,14 @@ export const DOG_PROFILE_CHANGE = "dog-profile-change";
 
 export async function fetchDogProfile(): Promise<DogProfile | null> {
   const saved = localStorage.getItem(STORAGE_KEY);
-  return saved ? (JSON.parse(saved) as DogProfile) : null;
+  if (!saved) return null;
+  const profile = JSON.parse(saved) as DogProfile;
+  return { ...profile, images: profile.images ?? [] }; // 방향별 사진을 받기 전에 저장한 프로필에는 images가 없다
+}
+
+/** 사진이 커서 브라우저 저장 공간이 모자란 실패인지 */
+export function isStorageFull(error: unknown): boolean {
+  return error instanceof DOMException && ["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"].includes(error.name);
 }
 
 export async function saveDogProfile(profile: DogProfile): Promise<void> {

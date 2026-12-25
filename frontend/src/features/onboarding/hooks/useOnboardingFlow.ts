@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
+import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
+import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { imageUrlOf, isFrontMissing } from "@/entities/pet/images";
 import type { PawAuraTone } from "../components/PawGradientMark";
 import {
   applyAddCustomIngredient,
@@ -17,7 +19,6 @@ import {
   createInitialOnboardingDraft,
   sortNeedsByFlow,
 } from "../onboardingModel";
-import { readOnboardingPhotoAsDataUrl, validateOnboardingPhoto } from "../photo";
 import type { OnboardingAllergyChoice, OnboardingDraft, OnboardingNeed, OnboardingScreen } from "../types";
 
 function resolveAuraTone(draft: OnboardingDraft): PawAuraTone {
@@ -30,13 +31,37 @@ function resolveAuraTone(draft: OnboardingDraft): PawAuraTone {
   return draft.needs.length >= 2 ? "mixed" : "default";
 }
 
+function getSaveErrorText(error: unknown): string {
+  return isStorageFull(error)
+    ? "저장 공간이 모자라요. 사진을 줄이거나 빼고 다시 저장해 주세요."
+    : "프로필을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
+}
+
+/** 정면 사진이 빠졌을 때 사진 항목을 다시 연다. */
+function reopenPhotoSection(draft: OnboardingDraft): OnboardingDraft {
+  return {
+    ...draft,
+    needs: sortNeedsByFlow([...draft.needs, "photo"]),
+    activeSection: "photo",
+    doneSections: { ...draft.doneSections, photo: false },
+  };
+}
+
 export function useOnboardingFlow() {
   const [screen, setScreen] = useState<OnboardingScreen>("name");
   const [draft, setDraft] = useState<OnboardingDraft>(createInitialOnboardingDraft);
   const [isSaving, setIsSaving] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const bridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const photos = usePetPhotos(draft.images, (update) => {
+    setSaveError(null);
+    setDraft((prev) => {
+      const images = update(prev.images);
+      const hasFront = imageUrlOf(images, "front") !== null;
+      return { ...prev, images, photoConfirmed: hasFront && (screen === "stack" || prev.photoConfirmed) };
+    });
+  });
 
   function clearBridgeTimer() {
     if (bridgeTimerRef.current === null) return;
@@ -67,18 +92,18 @@ export function useOnboardingFlow() {
   }
 
   function confirmPhotoAndContinue() {
+    if (!photos.checkFront()) return;
     // shortcut: 3D 생성 API가 연결되면 이 시점에 백그라운드 생성 요청을 호출한다.
     setDraft((prev) => ({
       ...prev,
-      photoConfirmed: Boolean(prev.photoUrl),
+      photoConfirmed: true,
       needs: prev.needs.filter((item) => item !== "photo"),
     }));
     startBridgeToNeeds();
   }
 
   function skipPhotoFirst() {
-    setPhotoError(null);
-    setDraft((prev) => ({ ...prev, photoUrl: null, photoConfirmed: false }));
+    photos.clear();
     startBridgeToNeeds();
   }
 
@@ -103,6 +128,12 @@ export function useOnboardingFlow() {
 
   async function finalizeOnboarding(targetDraft: OnboardingDraft) {
     clearBridgeTimer();
+    if (isFrontMissing(targetDraft.images)) {
+      photos.checkFront();
+      setDraft(reopenPhotoSection);
+      setScreen("stack");
+      return;
+    }
     setSaveError(null);
     setIsSaving(true);
 
@@ -110,16 +141,17 @@ export function useOnboardingFlow() {
       const existing = await fetchDogProfile();
       await saveDogProfile(buildDogProfileFromDraft(targetDraft, existing));
       setScreen("done");
-    } catch {
-      setSaveError("프로필을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } catch (error) {
+      setSaveError(getSaveErrorText(error));
     } finally {
       setIsSaving(false);
     }
   }
 
-  function finishSection(need: OnboardingNeed) {
+  function finishSection(need: OnboardingNeed, changes: Partial<OnboardingDraft> = {}) {
     const nextDraft: OnboardingDraft = {
       ...draft,
+      ...changes,
       doneSections: { ...draft.doneSections, [need]: true },
     };
     const idx = nextDraft.needs.indexOf(need);
@@ -136,29 +168,14 @@ export function useOnboardingFlow() {
     void finalizeOnboarding(nextDraft);
   }
 
-  async function selectPhoto(file: File) {
-    const error = validateOnboardingPhoto(file);
-    if (error) {
-      setPhotoError(error);
-      return;
-    }
-
-    setPhotoError(null);
-    try {
-      const photoUrl = await readOnboardingPhotoAsDataUrl(file);
-      setDraft((prev) => ({
-        ...prev,
-        photoUrl,
-        photoConfirmed: screen === "stack" ? true : prev.photoConfirmed,
-      }));
-    } catch {
-      setPhotoError("사진을 불러오지 못했어요. 다른 사진으로 시도해 주세요.");
-    }
+  function skipPhotoSection() {
+    photos.clear();
+    finishSection("photo", { images: [], photoConfirmed: false });
   }
 
   function restart() {
     clearBridgeTimer();
-    setPhotoError(null);
+    photos.clear();
     setSaveError(null);
     setDraft(createInitialOnboardingDraft());
     setScreen("name");
@@ -169,7 +186,7 @@ export function useOnboardingFlow() {
     draft,
     auraTone: resolveAuraTone(draft),
     isSaving,
-    photoError,
+    photos,
     saveError,
     goToScreen: setScreen,
     updateName: (name: string) => setDraft((prev) => ({ ...prev, name })),
@@ -180,8 +197,14 @@ export function useOnboardingFlow() {
     toggleNeed,
     enterStack,
     selectSection: (need: OnboardingNeed) => setDraft((prev) => ({ ...prev, activeSection: need })),
-    finishSection,
-    finishAll: () => void finalizeOnboarding(draft),
+    // 줄이는 중인 사진이 빠진 채로 저장되지 않게 기다린다.
+    finishSection: (need: OnboardingNeed) => {
+      if (!photos.isLoading) finishSection(need);
+    },
+    skipPhotoSection,
+    finishAll: () => {
+      if (!photos.isLoading) void finalizeOnboarding(draft);
+    },
     pickSizeTier: (index: number) => setDraft((prev) => applySizeTier(prev, index)),
     changeExactKg: (kg: number) => setDraft((prev) => applyExactKg(prev, kg)),
     clearSize: () => setDraft((prev) => ({ ...prev, sizeTierIdx: null, exactKg: null })),
@@ -190,11 +213,6 @@ export function useOnboardingFlow() {
     removeCustomIngredient: (item: string) => setDraft((prev) => applyRemoveCustomIngredient(prev, item)),
     setAllergyChoice: (choice: OnboardingAllergyChoice) => setDraft((prev) => applyAllergyChoice(prev, choice)),
     changeDiscomfortNote: (note: string) => setDraft((prev) => ({ ...prev, discomfortNote: note })),
-    selectPhoto,
-    clearPhoto: () => {
-      setPhotoError(null);
-      setDraft((prev) => ({ ...prev, photoUrl: null, photoConfirmed: false }));
-    },
     restart,
   };
 }
