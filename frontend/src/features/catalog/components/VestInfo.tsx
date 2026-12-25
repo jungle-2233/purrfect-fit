@@ -1,5 +1,7 @@
 import Image from "next/image";
 import { FeatureCards, InfoTabs, ShippingInfo } from "./InfoParts";
+import { PetReviews } from "./PetReviews";
+import type { Product } from "../types";
 
 const features = [
   ["앞지퍼 간편 착용", "머리나 뒷다리를 끼우지 않고 앞으로 감싸 지퍼로 잠가요."],
@@ -8,11 +10,11 @@ const features = [
 ];
 
 const tabs = [
-  ["detail", "상품 상세"], ["size", "사이즈·소재"], ["reviews", "맞춤 후기 480"],
+  ["detail", "상품 상세"], ["size", "사이즈·소재"], ["reviews", "맞춤 후기"],
   ["questions", "Q&A 24"], ["shipping", "배송·교환·반품"],
 ];
 
-export function VestInfo() {
+export function VestInfo({ item }: { item: Product }) {
   return (
     <>
       <InfoTabs tabs={tabs} />
@@ -61,15 +63,7 @@ export function VestInfo() {
           </div>
         </div>
       </section>
-      <section id="reviews" className="scroll-mt-32 border-t border-surface-border py-8">
-        <h2 className="text-xl font-bold">구매 후기 480</h2>
-        <div className="my-5 flex flex-wrap gap-6 rounded-xl bg-[#f5f8f5] p-6">
-          <strong>4.8 <span className="text-amber-600">★★★★★</span></strong>
-          <p>콩이와 체형이 비슷한 12마리 중 9마리가 M이 맞았어요.</p>
-        </div>
-        <p className="text-sm text-foreground-muted">말티즈 · 4.0kg · 가슴 37cm · M 구매</p>
-        <p className="mt-2">가슴이 끼지 않고 딱 좋아요. 한 치수 크게 안 사도 돼요.</p>
-      </section>
+      <PetReviews item={item} />
       <section id="questions" className="scroll-mt-32 border-t border-surface-border py-8">
         <h2 className="mb-5 text-xl font-bold">상품 Q&A 24</h2>
         <details open>

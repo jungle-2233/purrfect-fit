@@ -1,13 +1,9 @@
+import { withParticle } from "./particle";
 import type { Verdict } from "./types";
 
 type Text = { badge: string; title: string; body: string };
 
-/** 받침이 있으면 '이', 없으면 '가'를 붙인다. 한글이 아니면 둘 다 적는다. */
-function withSubject(word: string): string {
-  const code = word.charCodeAt(word.length - 1) - 0xac00;
-  if (code < 0 || code > 11171) return `${word}이(가)`;
-  return word + (code % 28 > 0 ? "이" : "가");
-}
+const withSubject = (word: string) => withParticle(word, "이", "가");
 
 export function verdictText(verdict: Verdict, dog: { name: string; allergies: string[] }): Text {
   const allergens = withSubject(dog.allergies.join(", "));
