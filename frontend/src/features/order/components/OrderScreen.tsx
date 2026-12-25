@@ -64,7 +64,7 @@ function TestPayment({ quoteKey, fromCart }: { quoteKey: string; fromCart: boole
   );
 }
 
-export function OrderScreen({ direct }: { direct?: CartLine }) {
+export function OrderScreen({ direct }: { direct?: CartLine[] }) {
   const { quote, ready, receipt, history, error, placeOrder, showHistory, key } = useOrder(direct);
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
 

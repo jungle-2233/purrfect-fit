@@ -4,6 +4,22 @@ import { CART_LIMIT, summarize } from "../../entities/cart/cart.ts";
 import { parseOrder } from "./directOrder.ts";
 
 const params = { product: "vest", option: "M" };
+
+test("여러 상품을 즉시 주문하면 상품별 옵션과 수량을 유지한다", () => {
+  const product = ["vest", "food"];
+  const option = ["L", "1kg"];
+  assert.deepEqual(parseOrder({ product, option }, CART_LIMIT), {
+    kind: "multiple", lines: [
+      { productId: "vest", option: "L", quantity: 1 },
+      { productId: "food", option: "1kg", quantity: 1 },
+    ],
+  });
+  for (const input of [{ product, option: "L" }, { product, option, quantity: "2" },
+    { product: ["vest", "vest"], option }]) {
+    assert.equal(parseOrder(input, CART_LIMIT).kind, "invalid-quantity");
+  }
+  assert.equal(parseOrder({ product, option }, 1).kind, "invalid-quantity");
+});
 const direct = quantity => parseOrder({ ...params, quantity }, CART_LIMIT);
 
 test("장바구니 주문과 수량을 생략한 기존 즉시 구매 링크를 구분한다", () => {

@@ -53,7 +53,7 @@ export function saveReceipt(key: string, order: Receipt, storage = localStorage)
 }
 
 export function submitOrder(
-  direct: CartLine | undefined,
+  direct: CartLine | CartLine[] | undefined,
   saveDirectOrder: () => SavedOrder,
   checkoutCart: () => Receipt,
 ): Receipt {
