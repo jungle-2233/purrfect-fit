@@ -1,4 +1,4 @@
-// 실행: node --test src/features/allergy-check/ingredients.test.mjs
+// 실행: node --test src/features/catalog/ingredients.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
 import { judge, splitIngredients } from "./ingredients.ts";

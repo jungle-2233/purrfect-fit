@@ -5,7 +5,7 @@ import { CATEGORY_MENU_GROUPS } from "../categoryMenu";
 import type { Search } from "../types";
 import { CategoryNav } from "./CategoryNav";
 import { HomeFooter } from "./HomeFooter";
-import { HomeProductCard } from "./HomeProductCard";
+import { ProductResults } from "./ProductResults";
 
 function buildListHref(category: string, query?: string) {
   return {
@@ -106,11 +106,7 @@ export function ProductList({ search }: { search: Search }) {
         )}
 
         {items.length ? (
-          <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-9 md:grid-cols-4 lg:gap-x-5">
-            {items.map((product) => (
-              <HomeProductCard key={product.productId} product={product} />
-            ))}
-          </div>
+          <ProductResults items={items} />
         ) : (
           <div className="mt-7 rounded-[12px] border border-surface-border bg-surface px-6 py-20 text-center">
             <p className="text-[16px] font-bold text-[#1f1917]">
