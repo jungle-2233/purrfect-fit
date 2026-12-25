@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
@@ -7,7 +8,7 @@ import { CART_LIMIT } from "@/entities/cart/cart";
 import { useProductOptions } from "../hooks/useProductOptions";
 import type { Product } from "../types";
 
-export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
+export function ProductOptions({ item, vest, children }: {item: Product; vest: boolean; children?: ReactNode}) {
   const { liked, toggle } = useWishlist(item.productId);
   const {
     choice, select, quantity, changeQuantity, total, available, exceedsLimit,
@@ -66,6 +67,7 @@ export function ProductOptions({ item, vest }: {item: Product; vest: boolean}) {
           </div>
         </div>
       )}
+      {children}
       <div aria-live="polite" className="my-5 flex items-center justify-between border-t border-surface-border pt-4">
         <span>선택한 옵션 · {choice}</span>
         <strong className="text-xl">{total}</strong>

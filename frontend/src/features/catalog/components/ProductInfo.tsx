@@ -1,23 +1,25 @@
 import Image from "next/image";
-import { categories } from "@/entities/product/shopProducts";
-import { descriptions, mainIngredients, reviewSummary } from "../productInfo";
+import { EXAMPLE_INGREDIENTS } from "../exampleIngredients";
+import { isEdible } from "../petFit";
+import { descriptions, mainIngredients } from "../productInfo";
 import type { Product } from "../types";
 import { FeatureCards, InfoTabs, ShippingInfo } from "./InfoParts";
+import { IngredientCheck } from "./IngredientCheck";
+import { PetReviews } from "./PetReviews";
 
 const UNKNOWN = "확인 필요";
 
 export function ProductInfo({ item }: { item: Product }) {
   const description = descriptions[item.productId];
-  const edible = item.category === categories.food || item.category === categories.snack;
+  const edible = isEdible(item);
   const specTitle = edible ? "원료 · 용량" : "사이즈 · 소재";
-  const review = reviewSummary(item.productId);
   const specs = edible
-    ? [["주원료", mainIngredients(item.productId).join(", ") || UNKNOWN], ["전체 원료", UNKNOWN], [item.option, item.choices.join(" · ")]]
+    ? [["주원료", mainIngredients(item.productId).join(", ") || UNKNOWN], ["전체 원료", EXAMPLE_INGREDIENTS[item.productId] ? `${EXAMPLE_INGREDIENTS[item.productId]} (예시)` : UNKNOWN], [item.option, item.choices.join(" · ")]]
     : [[item.option, item.choices.join(" · ")], ["상세 치수", UNKNOWN], ["소재", UNKNOWN], ["세탁 방법", UNKNOWN]];
 
   return (
     <>
-      <InfoTabs tabs={[["detail", "상품 상세"], ["size", specTitle], ["reviews", "후기"], ["questions", "Q&A"], ["shipping", "배송·교환·반품"]]} />
+      <InfoTabs tabs={[["detail", "상품 상세"], ["size", specTitle], ["reviews", "맞춤 후기"], ["questions", "Q&A"], ["shipping", "배송·교환·반품"]]} />
       {description && (
         <section id="detail" className="scroll-mt-32 space-y-5">
           <div className="grid overflow-hidden rounded-2xl bg-[#fbf5ef] md:grid-cols-[2fr_3fr]">
@@ -45,12 +47,10 @@ export function ProductInfo({ item }: { item: Product }) {
             </div>
           ))}
         </dl>
+        {edible && <IngredientCheck item={item} />}
         {edible && <p className="mt-3 text-sm">알레르기가 있는 아이는 먹이기 전에 포장지의 전체 원료를 꼭 확인해 주세요.</p>}
       </section>
-      <section id="reviews" className="scroll-mt-32 border-t border-surface-border py-8">
-        <h2 className="mb-4 text-xl font-bold">구매 후기</h2>
-        {review ? <p className="rounded-xl bg-[#f5f8f5] p-6">후기 요약 (예시) · {review}</p> : <p>아직 후기가 없어요.</p>}
-      </section>
+      <PetReviews item={item} />
       <section id="questions" className="scroll-mt-32 border-t border-surface-border py-8">
         <h2 className="mb-4 text-xl font-bold">상품 Q&A</h2>
         <p>아직 등록된 질문이 없어요.</p>

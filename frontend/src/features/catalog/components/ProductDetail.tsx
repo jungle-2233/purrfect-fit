@@ -5,6 +5,7 @@ import { ShopHeader } from "@/components/ShopHeader";
 import { products, related, selectProducts, vestId } from "../catalog";
 import { reviewSummary } from "../productInfo";
 import { CategoryNav } from "./CategoryNav";
+import { PetFitCards } from "./PetFitCards";
 import { ProductGrid } from "./ProductGrid";
 import { ProductInfo } from "./ProductInfo";
 import { ProductOptions } from "./ProductOptions";
@@ -47,10 +48,12 @@ export function ProductDetail({ productId }: { productId: string }) {
               <p className="text-sm text-safe">{item.tags.join(" · ")}</p>
               {review && <p>후기 요약 · {review}</p>}
             </div>}
-            <ProductOptions item={item} vest={vest} />
+            <ProductOptions item={item} vest={vest}>
+              {!vest && <PetFitCards item={item} />}
+            </ProductOptions>
           </section>
         </div>
-        {vest ? <VestInfo /> : <ProductInfo item={item} />}
+        {vest ? <VestInfo item={item} /> : <ProductInfo item={item} />}
         <section className="mt-10 border-t border-surface-border pt-8">
           <h2 className="mb-5 text-xl font-black">함께 보기 좋은 상품</h2>
           <ProductGrid items={selectProducts(related.filter(id => id !== productId))} />
