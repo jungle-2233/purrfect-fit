@@ -61,7 +61,7 @@ export interface EvaluatedProduct {
 /** 오른쪽 칸에 보이는 화면: 추천 상품, 내 옷장, 채팅 결과 */
 export type WorkspaceView = "recommend" | "closet" | "results";
 
-/** 화면이 바뀌는 방법. slide: 버튼으로 바꿔 옆으로 밀기, unfold: 조건을 보내 추천 후보 상자를 펼치기 */
+/** 화면이 바뀌는 방법. slide: 버튼으로 바꿔 옆으로 밀기, unfold: 조건을 보내 추천 후보 상자가 펼쳐지며 보던 상품을 밀어내기 */
 export type ViewArrival = "slide" | "unfold";
 
 export type ScenarioId =
