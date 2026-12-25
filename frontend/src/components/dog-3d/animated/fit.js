@@ -83,20 +83,22 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : nul
 
 // 모르는 칸은 null. 결과의 guessed = 입력이 없어 짐작한 것, off = 모양 한계 때문에 못 맞춘 것
 // photo = 사진 비율 { legs, head, muzzle, tail }: 등 길이로 나눈 비율이 기본 모형의 몇 배인지. 보여 주는 데만 쓰고 옷 사이즈 판정에는 쓰지 않는다
-export function fitDog(input = {}, photo = {}) {
+// breed = 강아지 파일의 품종 값(dog.js). 모르는 치수는 품종의 보통 크기(breed.cm), 모르는 비율은 품종 비율(breed.ratios)을 쓴다
+export function fitDog(input = {}, photo = {}, breed = null) {
+  const usual = { ...BASE, ...breed?.cm }, own = breed?.ratios ?? {};
   let n = num(input.neckCm), c = num(input.chestCm), b = num(input.backCm); const w = num(input.weightKg);
-  if (n) n /= BASE.neckCm; if (c) c /= BASE.chestCm; if (b) b /= BASE.backCm;
+  if (n) n /= usual.neckCm; if (c) c /= usual.chestCm; if (b) b /= usual.backCm;
   const guessed = ['legs', 'head', 'muzzle', 'tail'].filter(k => !num(photo[k])); // 사진 비율도 없으면 전체 크기를 따라간다
-  const wr = w && w / BASE.weightKg; // 몸무게 ∝ 등 길이 × 가슴둘레²
+  const wr = w && w / usual.weightKg; // 몸무게 ∝ 등 길이 × 가슴둘레²
   const known = b && c;
   if (!b) { guessed.push('backCm'); b = wr && c ? clamp(wr / (c * c), c * 0.8, c * 1.25) : c || (wr ? Math.cbrt(wr) : n || 1); }
   if (!c) { guessed.push('chestCm'); c = wr ? clamp(Math.sqrt(wr / b), b * 0.8, b * 1.25) : b; }
   if (!n) { guessed.push('neckCm'); n = c; }
-  const want = { neckCm: n * BASE.neckCm, chestCm: c * BASE.chestCm, backCm: b * BASE.backCm };
-  const f = { ...PLAIN, scale: Math.sqrt(b * c) };
+  const want = { neckCm: n * usual.neckCm, chestCm: c * usual.chestCm, backCm: b * usual.backCm };
+  const back = want.backCm / BASE.backCm, f = { ...PLAIN, ...own, scale: Math.sqrt(back * want.chestCm / BASE.chestCm) };
   // 등과 가슴이 같은 강아지의 예상 몸무게보다 무거우면 배를 통통하게, 가벼우면 날씬하게. 굵기는 몸무게의 제곱근에 비례한다
   if (wr && known) f.belly = clamp(Math.sqrt(wr / (b * c * c)), 1 - BELLY_RANGE, 1 + BELLY_RANGE);
-  for (const k of ['legs', 'head', 'muzzle', 'tail']) if (num(photo[k])) f[k] = clamp(photo[k] * b / f.scale, ...LIMIT[k]);
+  for (const k of ['legs', 'head', 'muzzle', 'tail']) if (num(photo[k])) f[k] = clamp(photo[k] * back / f.scale, ...LIMIT[k]);
   const back0 = BASE.backCm / 100;
   for (let i = 0; i < 25; i++) { // 바꾼 몸을 다시 재면서 맞춘다
     const m = measure(f);

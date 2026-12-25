@@ -34,28 +34,29 @@ function forScreen(c) {
 const pick = (v, limit) => (typeof v === 'number' && Number.isFinite(v) ? THREE.MathUtils.clamp(v, ...limit) : null);
 
 /** 셰이더 값을 바꾸고, 뼈대와 치수 맞추기에 쓸 값을 돌려준다. look이 없거나 null인 칸은 기본 강아지를 따른다. */
-export function applyLook(U, look) {
+// breed가 있으면(말티푸가 아니면) 귀 모양·곱슬함은 품종 파일에 이미 들어 있으므로 바꾸지 않고 색, 털 길이, 비율만 바꾼다.
+export function applyLook(U, look, breed = null) {
   const known = look?.version === 1 ? look : {};
   PARTS.forEach((name, i) => {
     const hex = known.colors?.[name], t = U.uTint.value[i], ok = /^#[0-9a-f]{6}$/i.test(hex ?? '');
     const c = forScreen(new THREE.Color(ok ? hex : '#000000')); t.set(c.r, c.g, c.b, ok ? 1 : 0);
   });
-  U.uCurl.value = pick(known.curl, LOOK_LIMIT.curl) ?? 1;
+  U.uCurl.value = breed ? 1 : pick(known.curl, LOOK_LIMIT.curl) ?? 1;
   U.uFurLong.value = pick(known.furLength, LOOK_LIMIT.furLength) ?? 1;
-  const ear = EARS[known.ears?.shape] ?? EARS.drop, rad = THREE.MathUtils.degToRad;
+  const ear = breed ? { ...EARS.drop, swing: breed.earSwing } : EARS[known.ears?.shape] ?? EARS.drop, rad = THREE.MathUtils.degToRad;
   U.uEar.value.set(rad(ear.lift), rad(ear.fold), rad(ear.yaw), ear.taper);
-  U.uEar2.value.set(ear.long * (pick(known.ears?.length, LOOK_LIMIT.earLength) ?? 1), ear.hair);
+  U.uEar2.value.set(breed ? 1 : ear.long * (pick(known.ears?.length, LOOK_LIMIT.earLength) ?? 1), ear.hair);
   const r = known.ratios ?? {}, ratios = Object.fromEntries(['legs', 'head', 'muzzle', 'tail'].filter(k => typeof r[k] === 'number').map(k => [k, r[k]]));
   return { ratios, earSwing: ear.swing, widen: Math.pow(U.uFurLong.value, -0.35) }; // 털이 짧으면 조금 굵게 그려 살이 비치지 않게 한다
 }
 
 // 몸, 털, 그림자 셰이더가 모두 이 함수를 써서 귀의 살과 털이 함께 움직인다. EAR_L, EAR_R은 귀뼈 번호
 export const LOOK_GLSL = /* glsl */`
-uniform vec4 uTint[9]; uniform float uCurl, uFurLong; uniform vec4 uEar; uniform vec2 uEar2;
+uniform vec4 uTint[9]; uniform float uCoatRef, uCurl, uFurLong; uniform vec4 uEar; uniform vec2 uEar2;
 const vec3 EAR_AT = vec3(.041, .360, .180); const vec2 EAR_DOWN = vec2(.292, -.956);   // 귀뿌리, 늘어진 귀가 뻗은 방향
 // 귀에 속한 정도. 귀뼈 비율은 귀뿌리 쪽에서 일부러 줄여 둔 값이라 되돌려서 쓴다
 float earPart(vec3 p, vec3 id, vec3 w) {
-  vec3 on = step(abs(id - float(EAR_L)), vec3(.5)) + step(abs(id - float(EAR_R)), vec3(.5)); float e = dot(on, w);
+  vec3 on = step(abs(id - float(EAR_L)), vec3(.5)) + step(abs(id - float(EAR_R)), vec3(.5)); float e = dot(on, w); if (EAR_UP == 1) return smoothstep(.25, .7, e);
   return smoothstep(.25, .7, e / max(1. - smoothstep(.340, .366, p.y), .06)) * step(p.y, .364);
 }
 mat2 spin(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
@@ -87,7 +88,7 @@ vec3 tint(vec3 alb, vec3 p, float ear) {
   m[0] = 1.; m[1] = smoothstep(.225, .262, p.y); m[2] = (1. - smoothstep(.185, .212, p.y)) * smoothstep(-.12, -.07, p.z) * (1. - smoothstep(.03, .07, p.z)) * (1. - smoothstep(.030, .044, ax) * (1. - smoothstep(-.07, -.03, p.z))); m[3] = smoothstep(.09, .125, p.z) * (1. - smoothstep(.235, .265, p.y));
   m[4] = leg; m[5] = head; m[6] = smoothstep(.232, .252, p.z) * (1. - smoothstep(.318, .334, p.y)); m[7] = tail; m[8] = ear;
   vec4 c = vec4(0.); for (int i = 0; i < 9; i++) c = mix(c, vec4(uTint[i].rgb, 1.), m[i] * uTint[i].a);
-  float shade = clamp(dot(alb, vec3(.3333)) / .84, .3, 1.12); return mix(alb, c.rgb * shade, c.a);
+  float shade = clamp(dot(alb, vec3(.3333)) / uCoatRef, .3, 1.12); return mix(alb, c.rgb * shade, c.a);
 }
 // 곧은 털이 눕는 방향
 vec3 flow(vec3 p, float ear) {

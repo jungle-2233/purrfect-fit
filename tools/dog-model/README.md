@@ -9,6 +9,7 @@
 | 위치 | 하는 일 |
 | --- | --- |
 | `src/build.py` | 몸에 털 42만 올을 심고 그늘을 계산해 웹용 파일로 저장한다 |
+| `src/split.py` | 이미 만든 파일에서 먼저 받을 털 수를 바꾼다 |
 | `src/fur.py` | 털 심기. 부위별 길이, 곱슬 정도, 색 |
 | `src/rig.py` | 뼈대. `J`가 관절 위치의 원본이다 |
 | `src/shape.py` | 몸의 모양(거리 함수) |
@@ -24,10 +25,11 @@
 
 ```bash
 pip install numpy scipy
-python src/build.py 0.385 ../../frontend/public/dogs/curly-white 250000 420000
+python src/build.py 0.385 ../../frontend/public/dogs/curly-white 70000 420000
 ```
 
 숫자는 차례로 털 빽빽함, 먼저 받을 털 수, 전체 털 수다.
+먼저 받을 털 수는 화면이 휴대폰에서 쓰는 단계(`animated/dog.js`의 `LEVELS`)와 맞춘다. 이미 만든 파일은 `python src/split.py 강아지폴더 70000`으로 바꿀 수 있다.
 
 `.bin`은 gzip이다. 풀면 앞 4바이트가 머리말 길이, 그다음이 JSON(관절표 `bones`, 배열 위치 `arrays`), 그다음이 숫자들이다.
 

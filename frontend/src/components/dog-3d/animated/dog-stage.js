@@ -1,10 +1,11 @@
-// 움직이는 강아지를 화면에 띄운다: 카메라, 조명, 받침, 그리기 반복, 털 수 조절.
+// 움직이는 강아지를 화면에 띄운다: 카메라, 조명, 받침, 그리기 반복.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { VIEW_SCALE, VIEW_SIDE_SCALE } from "../viewScale.js";
 import { loadDog } from "./dog.js";
 import { createFloor } from "./floor.js";
+import { keepSmooth, topLevel } from "./quality.js";
 import { createUserView } from "./user-view.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
@@ -15,10 +16,6 @@ const PLATE = 0.62;
 const EYE_LEVEL = 0.502;
 const BASE_LENGTH = 0.56; // 기본 강아지의 주둥이 끝에서 꼬리털 끝까지(m)
 const GROW = [0.8, 1.08]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 1.1보다 크면 휴대폰에서 돌릴 때 옆이 잘린다
-
-const SLOW_MS = 36; // 한 장면이 이보다 오래 걸리면 느린 것으로 본다 (약 28장면/초)
-const MIN_STRANDS = 70000;
-const MORE_AFTER_MS = 1500; // 이만큼 매끄럽게 움직이면 나머지 털을 받는다
 
 export function createDogStage(box) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
@@ -94,7 +91,7 @@ export function createDogStage(box) {
     renderer.render(scene, camera);
   }
 
-  const strands = keepSmooth(() => dog, redraw, stopping.signal);
+  const quality = keepSmooth(() => dog, topLevel(), redraw, stopping.signal);
 
   function tick(now) {
     const ms = last ? now - last : 16;
@@ -106,7 +103,7 @@ export function createDogStage(box) {
     applyZoom();
     if (!still) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
-    if (!still) strands.measure(ms, now);
+    if (!still) quality.measure(ms, now);
     if (dog.motion.action !== action) {
       action = dog.motion.action;
       onActionChange(action);
@@ -115,7 +112,7 @@ export function createDogStage(box) {
 
   function run() {
     last = 0;
-    strands.reset();
+    quality.reset();
     renderer.setAnimationLoop(dog && !document.hidden ? tick : null);
   }
   document.addEventListener("visibilitychange", run);
@@ -155,7 +152,7 @@ export function createDogStage(box) {
     },
     setStill(on) {
       still = on;
-      if (still) { settle(); strands.loadRest(); }
+      if (still) { settle(); quality.finest(); }
       last = 0;
       redraw();
     },
@@ -191,53 +188,4 @@ function createEnvironment(renderer) {
   room.dispose();
   maker.dispose();
   return target;
-}
-
-/** 25만 올로 시작해 매끄러우면 나머지를 받아 42만 올로 늘리고, 느리면 털 수를 줄인다. */
-function keepSmooth(getDog, redraw, signal) {
-  let frames = [];
-  let checked = 0;
-  let slow = 0;
-  let smoothSince = 0;
-  let trimmed = false;
-  let asked = false;
-
-  async function loadRest() {
-    if (asked) return;
-    asked = true;
-    const dog = getDog();
-    try {
-      await dog.loadAll(signal);
-    } catch {
-      return; // 못 받아도 25만 올로 계속 보여 준다
-    }
-    if (signal.aborted || trimmed) return;
-    dog.setStrands(dog.full);
-    frames = [];
-    redraw();
-  }
-
-  return {
-    loadRest,
-    reset() { frames = []; slow = smoothSince = 0; },
-    measure(ms, now) {
-      if (ms < 2000) frames.push(ms);
-      if (frames.length > 90) frames.shift();
-      if (now - checked < 400 || frames.length < 20) return;
-      checked = now;
-      const dog = getDog();
-      if (frames.reduce((a, b) => a + b, 0) / frames.length <= SLOW_MS) {
-        slow = 0;
-        smoothSince ||= now;
-        if (!trimmed && now - smoothSince > MORE_AFTER_MS) loadRest();
-        return;
-      }
-      smoothSince = 0;
-      if (++slow <= 3 || dog.strands <= MIN_STRANDS) return;
-      trimmed = true;
-      dog.setStrands(Math.max(MIN_STRANDS, Math.round(dog.strands * 0.75)));
-      frames = [];
-      slow = 0;
-    },
-  };
 }

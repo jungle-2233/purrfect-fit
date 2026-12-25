@@ -11,7 +11,7 @@ const X = V(1, 0, 0), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), 
 
 const MOUTH_LOW = 0.02346;   // 기본 모형이 핥을 때 입의 높이(m)
 export const TIMES = { lick: 8, walk: 10 };          // 버튼을 누르면 이만큼(초) 되풀이하고 다시 서 있는다
-const JAW_SHUT = -11.5;                               // 원래 모형은 입을 벌리고 있어서 다물게 하는 각도
+const JAW_SHUT = -11.5;                                // 원래 모형은 입을 벌리고 있어서 다물게 하는 각도
 
 // 꼬리 흔드는 모양: [좌우 폭, 위아래 폭, 두 움직임의 어긋남, 들어 올림(+뒤로 눕힘), 빠르기, 시간]
 const WAGS = [
@@ -44,7 +44,9 @@ const held = (rate, per, max) => max * Math.tanh(rate * per / max);   // 느리�
 const spring = (s, goal, { stiff, damp }, dt) => { for (let k = 0, h = dt / 4; k < 4; k++) { s[1] += ((goal - s[0]) * stiff - s[1] * damp) * h; s[0] += s[1] * h; } return s[0]; };
 
 export class Motion {
-  constructor(bones, scale = 1) {       // bones: 관절 표 [{name, parent, at:[x,y,z]}] (m, 기본 자세). scale: 전체 크기, 걸음 폭 같은 길이에 곱한다
+  constructor(bones, scale = 1) {
+    this.jawShut = JAW_SHUT; this.wagScale = 1;   // 품종마다 다르다(dog.js의 breed)
+          // bones: 관절 표 [{name, parent, at:[x,y,z]}] (m, 기본 자세). scale: 전체 크기, 걸음 폭 같은 길이에 곱한다
     this.names = bones.map(b => b.name); this.rest = {}; this.b = {}; this.root = new THREE.Group(); this.bend = 1; this.dip = 0;
     for (const b of bones) { this.b[b.name] = new THREE.Object3D(); (b.parent ? this.b[b.parent] : this.root).add(this.b[b.name]); }
     this.resize(bones, scale);
@@ -96,7 +98,7 @@ export class Motion {
     // 꼬리: 모양을 바꿔 가며 계속
     this.wagT += dt; if (this.wagT > this.wagNow[5]) { this.wagT = 0; this.wagI = (this.wagI + 1) % WAGS.length; }
     for (let i = 0; i < 6; i++) this.wagNow[i] += (WAGS[this.wagI][i] - this.wagNow[i]) * (i === 5 ? 1 : 1 - Math.exp(-dt * 3.2));
-    const [wa, wb, wo, wl, wf] = this.wagNow; this.wag += dt * wf * mix(1, 0.85, w); const calm = mix(1, 0.72, Math.max(w, l * 0.5));
+    const [wa, wb, wo, wl, wf] = this.wagNow; this.wag += dt * wf * mix(1, 0.85, w); const calm = mix(1, 0.72, Math.max(w, l * 0.5)) * this.wagScale;
     const pull = spring(this.tailSide, held(this.turn, SWAY.tailSide.perTurn, SWAY.tailSide.max), SWAY.tailSpring, dt), lift = spring(this.tailLift, held(this.grow, SWAY.tailLift.perZoom, SWAY.tailLift.max), SWAY.tailSpring, dt);
     for (let i = 0; i < 4; i++) {
       const ph = TAU * this.wag - i * 0.62, k = [0.60, 0.44, 0.30, 0.22][i] * calm, side = wa * k * Math.sin(ph) - pull * SWAY.tailShare[i], up = lift * SWAY.tailShare[i] + wb * k * Math.sin(ph + TAU * wo) - wl * [0.6, 0.3, 0.1, 0][i];
@@ -121,7 +123,7 @@ export class Motion {
     rot('neck1', this.tilt(3) * l + 5 * w + S2 * 1.2 * w - 0.7 * br + idle * 0.4, look * 0.3, 0);
     rot('neck2', this.tilt(4) * l + 3 * w - 0.5 * br + idle * 0.3 + 3 * lap, look * 0.35, 0);
     rot('head', this.tilt(5) * l - 6 * w - S2 * 1.6 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 0.8 * S1 * w, look * 0.25);
-    rot('jaw', JAW_SHUT + (13 * (0.25 + 0.75 * step(0.0, 0.5, out)) * (inSet < 5 && l > 0.7 ? 1 : 0)) * step(0.7, 0.9, l));
+    rot('jaw', this.jawShut + (13 * (0.25 + 0.75 * step(0.0, 0.5, out)) * (inSet < 5 && l > 0.7 ? 1 : 0)) * step(0.7, 0.9, l));
 
     this.root.updateMatrixWorld(true);
     // 귀: 고개를 숙이면 중력 쪽으로 늘어지고, 움직임보다 조금 늦게 따라온다
