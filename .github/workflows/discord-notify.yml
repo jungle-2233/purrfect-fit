@@ -2,8 +2,11 @@ name: Discord 알림
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, closed]
+    types: [opened, reopened, ready_for_review, review_requested, closed]
     branches: [dev, main]
+
+permissions:
+  pull-requests: read
 
 jobs:
   notify:
@@ -18,6 +21,14 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
           URL: ${{ github.event.pull_request.html_url }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          REVIEWER: ${{ github.event.requested_reviewer.login }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          # 모두가 바로 알아야 하는 공통 영역. 여기를 고친 dev PR은 리뷰 요청에 전체 멘션을 붙인다.
+          SHARED: ^(frontend/src/(components|entities|lib)/|backend/app/core/|backend/app/[^/]+/models\.py$|backend/migrations/|(frontend/|backend/)?AGENTS\.md$|frontend/package\.json$|backend/pyproject\.toml$|\.github/)
+          # 깃허브 아이디와 디스코드 사용자 ID 대응표. 예: {"yeooonee":"123456789012345678"}
+          DISCORD_IDS: ${{ vars.DISCORD_USER_IDS }}
           DEV_REVIEW_HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV_REVIEW }}
           DEV_MERGE_HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV }}
           MAIN_REVIEW_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN }}
@@ -27,9 +38,24 @@ jobs:
             exit 0
           fi
 
-          if [ "$BASE" = dev ] && [ "$ACTION" != closed ]; then
+          if [ "$ACTION" = review_requested ]; then
+            # 팀을 리뷰어로 넣은 경우에는 사람 아이디가 없어 보내지 않는다.
+            [ -n "$REVIEWER" ] || exit 0
+            # 대응표에 없는 사람은 멘션 대신 깃허브 아이디로 적는다.
+            ID=$(jq -rn --arg u "$REVIEWER" --arg m "$DISCORD_IDS" '(try ($m | fromjson) catch {})[$u] // empty')
+            WHO="${ID:+<@$ID>}"
+            [ "$BASE" = dev ] && HOOK="$DEV_REVIEW_HOOK" || HOOK="$MAIN_REVIEW_HOOK"
+            MSG="🙋 리뷰어 지정: ${WHO:-$REVIEWER}
+          — [$TITLE (by $AUTHOR)](<$URL>)"
+          elif [ "$BASE" = dev ] && [ "$ACTION" != closed ]; then
             HOOK="$DEV_REVIEW_HOOK"
-            MSG="🛠️ 👀 dev PR 리뷰 요청
+            # 파일 목록을 못 읽으면 전체 멘션 없이 보낸다.
+            FILES=$(gh api "repos/$REPO/pulls/$NUMBER/files" --paginate --jq '.[].filename' || true)
+            HERE=""
+            if printf '%s\n' "$FILES" | grep -Eq "$SHARED"; then
+              HERE=" @here 공통 영역 변경"
+            fi
+            MSG="🛠️ 👀 dev PR 리뷰 요청$HERE
           — [$TITLE (by $AUTHOR)](<$URL>)"
           elif [ "$BASE" = dev ] && [ "$MERGED" = true ]; then
             HOOK="$DEV_MERGE_HOOK"
