@@ -44,3 +44,21 @@ test("유효하지 않은 옵션, 가격 미정 상품, 손상된 저장값은 �
   const raw = JSON.stringify([null, {...vest, quantity: -2}, {...vest, option: "S"}, {...vest, unitPrice: 1}]);
   assert.deepEqual(readLines(raw, items), [vest]);
 });
+
+test("여러 개를 담을 때 다른 옵션까지 합산해 8+2는 허용하고 8+3은 거부한다", () => {
+  const lines = [{ ...vest, quantity: 6 }, { ...vest, option: "L", quantity: 2 }];
+  const addMany = quantity => updateCart(lines, { type: "add", ...vest, quantity }, items);
+  const full = addMany(2);
+  assert.deepEqual(full.map(line => line.quantity), [8, 2]);
+  assert.equal(summarize(full, items).total, 390000);
+  assert.throws(() => addMany(3), /10개/);
+  assert.deepEqual(lines.map(line => line.quantity), [6, 2]);
+});
+
+test("잘못된 수량은 담기를 거부하고 주문 금액에도 반영하지 않는다", () => {
+  for (const quantity of [-1, 0, 1.5, 11, NaN]) {
+    const invalid = { ...vest, quantity };
+    assert.throws(() => updateCart([], { type: "add", ...invalid }, items));
+    assert.deepEqual(summarize([invalid, vest], items), summarize([vest], items));
+  }
+});

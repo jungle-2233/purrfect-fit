@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import importBoundaries from "./eslint-rules/import-boundaries.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -12,18 +13,11 @@ const eslintConfig = defineConfig([
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
     },
   },
-  // 층 규칙: app → features → components → entities → lib 방향으로만 import한다
+  // 폴더 규칙: AGENTS.md "import 방향". 테스트(.mjs)는 node가 @/를 읽지 못해 상대 경로를 쓰므로 검사하지 않는다
   {
-    files: ["src/entities/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", { patterns: [{ group: ["@/app/*", "@/features/*", "@/components/*"], message: "entities는 lib만 가져다 쓴다." }] }],
-    },
-  },
-  {
-    files: ["src/components/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", { patterns: [{ group: ["@/app/*", "@/features/*"], message: "components는 features를 가져다 쓰지 않는다. 필요한 데이터는 entities로 옮긴다." }] }],
-    },
+    files: ["src/**/*.{ts,tsx,js}"],
+    plugins: { local: { rules: { "import-boundaries": importBoundaries } } },
+    rules: { "local/import-boundaries": "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

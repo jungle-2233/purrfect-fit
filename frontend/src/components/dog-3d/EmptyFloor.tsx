@@ -9,8 +9,8 @@ const VIEW_BOX = `${(SIZE - BOX_WIDTH) / 2} ${(SIZE - BOX_HEIGHT) / 2} ${BOX_WID
 
 /**
  * 3D를 불러오는 동안 보여주는 빈 받침대.
- * dog-viewer.js가 처음 그리는 받침대의 위치와 색을 재서 옮긴 값이다 (그림 높이 430px 기준).
- * dog-viewer.js의 VIEWS.start나 createFloor를 바꾸면 여기도 다시 맞춰야 한다.
+ * animated/dog-stage.js가 처음 그리는 받침대의 위치와 색을 재서 옮긴 값이다 (그림 높이 430px 기준).
+ * dog-stage.js의 START·PLATE·EYE_LEVEL이나 floor.js를 바꾸면 여기도 다시 맞춰야 한다.
  */
 export function EmptyFloor() {
   const sideId = useId();

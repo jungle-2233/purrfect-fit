@@ -49,9 +49,11 @@ export function readLines(raw: string | null, items: SaleItem[]) {
 
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]) {
   if (action.type === "add") {
-    const next = { productId: action.productId, option: action.option, quantity: 1 };
+    const quantity = action.quantity ?? 1;
+    if (!Number.isInteger(quantity) || quantity < 1) throw new Error("수량을 확인해 주세요.");
+    const next = { productId: action.productId, option: action.option, quantity };
     if (!findItem(items, next)) throw new Error("가격과 옵션을 확인해 주세요.");
-    if (itemCount(lines) >= CART_LIMIT) throw new Error("한 번에 10개까지 담을 수 있어요.");
+    if (itemCount(lines) + quantity > CART_LIMIT) throw new Error("한 번에 10개까지 담을 수 있어요.");
     return merge(lines, next);
   }
 
@@ -74,6 +76,7 @@ export function updateCart(lines: CartLine[], action: CartAction, items: SaleIte
 
 export function summarize<T extends SaleItem>(lines: CartLine[], items: T[]) {
   const rows = lines.flatMap(line => {
+    if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > CART_LIMIT) return [];
     const product = findItem(items, line);
     if (!product || product.unitPrice === null) return [];
     return [{ line, product, amount: product.unitPrice * line.quantity }];
