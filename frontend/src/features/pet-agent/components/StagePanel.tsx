@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
+import { toDogSize } from "../dogSize";
 import type { ProposalScope } from "../types";
 import { PetProfileCard } from "./PetProfileCard";
 import { PetStage } from "./PetStage";
@@ -37,6 +38,7 @@ export function StagePanel({
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
   const profile = useDogProfile();
+  const savedProfile = profile.status === "ready" ? profile.dog : null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -59,10 +61,7 @@ export function StagePanel({
       </div>
 
       {showProfile && activePet && (
-        <PetProfileCard
-          activePet={activePet}
-          savedProfile={profile.status === "ready" ? profile.dog : null}
-        />
+        <PetProfileCard activePet={activePet} savedProfile={savedProfile} />
       )}
 
       {lastNotice && (
@@ -112,7 +111,7 @@ export function StagePanel({
         </svg>
       </div>
 
-      <PetStage />
+      <PetStage size={toDogSize(activePet, savedProfile)} />
 
       <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
         <div className="mb-2 flex items-center justify-between gap-2 px-1">

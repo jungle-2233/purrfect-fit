@@ -1,0 +1,22 @@
+[project]
+name = "dog-look"
+version = "0.1.0"
+description = "강아지 사진에서 3D 강아지의 특징 값(DogLook)을 읽는다"
+requires-python = ">=3.14"
+# 실제로 설치한 정확한 버전은 requirements.txt에 있다. 여기를 바꾸면 README의 명령으로 다시 만든다.
+dependencies = [
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "scipy>=1.18.1",
+    "torch>=2.16.0",
+    "torchvision>=0.29.2",
+    "transformers>=5.27.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "dog_look"
+module-root = "src"
