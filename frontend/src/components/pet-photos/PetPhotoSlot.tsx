@@ -31,24 +31,26 @@ interface PetPhotoSlotProps {
   tone: PetPhotoTone;
   imageUrl: string | null;
   isLoading: boolean;
+  isLocked: boolean;
   hasError: boolean;
   onPick: (file: File) => void;
   onRemove: () => void;
 }
 
-export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, hasError, onPick, onRemove }: PetPhotoSlotProps) {
+export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, isLocked, hasError, onPick, onRemove }: PetPhotoSlotProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLButtonElement>(null);
   const style = TONES[tone];
   const isFront = angle === "front";
   const choose = () => input.current?.click();
-  const smallButton = `h-9 flex-1 cursor-pointer whitespace-nowrap border bg-white text-[12px] font-bold transition ${style.button}`;
+  const smallButton = `h-9 flex-1 cursor-pointer whitespace-nowrap border bg-white text-[12px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${style.button}`;
 
   return (
     <li className="flex min-w-0 flex-col">
       <input
         ref={input}
         type="file"
+        disabled={isLocked}
         accept={PHOTO_TYPES.join(",")}
         aria-label={`${label} 사진 고르기`}
         className="hidden"
@@ -62,22 +64,20 @@ export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, hasError
         ref={box}
         id={isFront ? FRONT_PHOTO_ID : undefined}
         type="button"
+        disabled={isLocked}
         onClick={choose}
         aria-label={`${label} 사진 ${imageUrl ? "바꾸기" : "올리기"}`}
         aria-busy={isLoading}
-        className={`relative flex aspect-square w-full cursor-pointer items-center justify-center overflow-hidden border-[1.5px] transition ${
+        className={`relative flex aspect-square w-full cursor-pointer items-center justify-center overflow-hidden border-[1.5px] transition disabled:cursor-not-allowed disabled:opacity-60 ${
           imageUrl ? style.filled : hasError ? style.error : style.empty
         }`}
       >
         {imageUrl ? (
           <Image src={imageUrl} alt={`${label} 사진 미리보기`} fill unoptimized className="object-cover" />
         ) : (
-          <>
-            {isFront && <Image src="/onboarding/guide-silhouette.png" alt="" fill unoptimized className="object-contain p-2" />}
-            <span aria-hidden className="relative text-[22px] leading-none">
-              +
-            </span>
-          </>
+          <span aria-hidden className="text-[22px] leading-none">
+            +
+          </span>
         )}
         {isLoading && (
           <span role="status" className="absolute inset-0 flex items-center justify-center bg-white/80 text-[12px] font-bold">
@@ -90,11 +90,12 @@ export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, hasError
       </p>
       {imageUrl && (
         <div className="mt-1.5 flex gap-1">
-          <button type="button" onClick={choose} aria-label={`${label} 사진 바꾸기`} className={smallButton}>
+          <button type="button" disabled={isLocked} onClick={choose} aria-label={`${label} 사진 바꾸기`} className={smallButton}>
             바꾸기
           </button>
           <button
             type="button"
+            disabled={isLocked}
             onClick={() => {
               onRemove();
               box.current?.focus(); // 누른 단추가 사라지므로 칸으로 돌아간다.

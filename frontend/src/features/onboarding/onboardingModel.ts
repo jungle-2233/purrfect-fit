@@ -1,5 +1,5 @@
 import { imagesOf, imageUrlOf, setImage } from "@/entities/pet/images";
-import type { AllergyStatus, DogProfile } from "@/entities/pet/types";
+import type { AllergyStatus, DogProfile, PetImage, PetImageAngle } from "@/entities/pet/types";
 import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
 
 export const NEED_ORDER: OnboardingNeed[] = ["size", "allergy", "photo"];
@@ -29,8 +29,31 @@ export function createInitialOnboardingDraft(): OnboardingDraft {
     allergyChoice: "idle",
     discomfortNote: "",
     images: [],
+    savedImages: null,
+    changedAngles: [],
     photoConfirmed: false,
   };
+}
+
+/** 저장된 사진을 칸에 채운다. 그 사이 사용자가 바꾼 방향은 건드리지 않는다. */
+export function fillSavedPhotos(draft: OnboardingDraft, savedImages: PetImage[]): OnboardingDraft {
+  const isChanged = ({ angle }: PetImage) => draft.changedAngles.includes(angle);
+  const images = [...savedImages.filter((image) => !isChanged(image)), ...draft.images.filter(isChanged)];
+  return { ...draft, images, savedImages };
+}
+
+/** 한 방향의 사진을 넣거나 바꾼다. imageUrl이 null이면 지운다. */
+export function changePhoto(draft: OnboardingDraft, angle: PetImageAngle, imageUrl: string | null): OnboardingDraft {
+  return {
+    ...draft,
+    images: setImage(draft.images, angle, imageUrl),
+    changedAngles: [...draft.changedAngles.filter((item) => item !== angle), angle],
+  };
+}
+
+/** 사진을 건너뛰면 이번에 바꾼 것을 버리고 저장된 사진으로 되돌린다. */
+export function skipPhotos(draft: OnboardingDraft): OnboardingDraft {
+  return { ...draft, images: draft.savedImages ?? [], changedAngles: [], photoConfirmed: false };
 }
 
 export function getDisplayPetName(name: string): string {
@@ -98,7 +121,7 @@ export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed):
  * 확정된 값만 정직하게 옮긴다.
  * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
  * - 알레르기를 건너뛴 경우 unknown을 유지한다.
- * - 이미 저장한 사진은 새로 고른 방향만 바꾼다.
+ * - 사진은 칸에 보이는 그대로 옮긴다. 저장된 사진을 아직 못 불러왔으면 여기서 채운다.
  */
 export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfile {
   const excluded = collectExcludedAllergies(draft);
@@ -114,10 +137,7 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
         ? []
         : existing?.allergies ?? [];
 
-  const images = draft.images.reduce(
-    (merged, { angle, imageUrl }) => setImage(merged, angle, imageUrl),
-    existing ? imagesOf(existing) : [],
-  );
+  const { images } = draft.savedImages || !existing ? draft : fillSavedPhotos(draft, imagesOf(existing));
 
   return {
     name: trimmedName || existing?.name || "우리 아이",

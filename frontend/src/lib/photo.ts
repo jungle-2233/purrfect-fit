@@ -4,8 +4,9 @@ const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_SIDE = 1280;
 const QUALITY = 0.8;
 
+/** 형식을 모르는 사진(type이 빈 값)은 막지 않는다. shrinkPhoto가 열어 보고 못 열면 실패한다. */
 export function checkPhoto(file: File): string | null {
-  if (!PHOTO_TYPES.includes(file.type)) {
+  if (file.type && !PHOTO_TYPES.includes(file.type)) {
     return "JPG, PNG, WEBP 사진만 올릴 수 있어요.";
   }
   return file.size > MAX_BYTES ? "15MB 이하인 사진을 골라 주세요." : null;

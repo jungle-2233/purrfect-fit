@@ -11,12 +11,16 @@ registerHooks({
 const {
   buildClosingCopy,
   buildDogProfileFromDraft,
+  changePhoto,
   createInitialOnboardingDraft,
+  fillSavedPhotos,
   getNeedsCtaLabel,
   getStackHeaderCopy,
   resolveAllergyStatus,
   resolveSizeTierIndexForKg,
+  skipPhotos,
 } = await import("./onboardingModel.ts");
+const { imagesOf, isFrontMissing } = await import("../../entities/pet/images.ts");
 
 test("3개 이상 선택하면 조사 '만'을 뺀다", () => {
   assert.equal(getNeedsCtaLabel(1), "1개만 설정하기");
@@ -136,16 +140,56 @@ test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다",
   assert.deepEqual(merged.preferences, ["실내복"]);
 });
 
-test("이미 저장한 사진은 새로 고른 방향만 바꾸고 photoUrl에는 정면을 넣는다", () => {
-  const existing = {
-    ...buildDogProfileFromDraft({ ...createInitialOnboardingDraft(), name: "콩이" }, null),
-    photoUrl: "data:old-front",
-    images: [{ angle: "belly", imageUrl: "data:old-belly" }],
-  };
-  const draft = { ...createInitialOnboardingDraft(), name: "콩이" };
-  assert.equal(buildDogProfileFromDraft(draft, existing).photoUrl, "data:old-front");
+const front = { angle: "front", imageUrl: "data:front" };
+const left = { angle: "left", imageUrl: "data:left" };
+const newDraft = () => ({ ...createInitialOnboardingDraft(), name: "콩이" });
+const profileWith = (photos) => ({ ...buildDogProfileFromDraft(newDraft(), null), ...photos });
+const openWith = (saved) => fillSavedPhotos(newDraft(), imagesOf(saved));
 
-  const merged = buildDogProfileFromDraft({ ...draft, images: [{ angle: "front", imageUrl: "data:new" }] }, existing);
-  assert.equal(merged.photoUrl, "data:new");
-  assert.deepEqual(merged.images.map(({ angle }) => angle).sort(), ["belly", "front"]);
+test("저장된 정면이 있으면 왼쪽만 새로 골라도 저장된다", () => {
+  const saved = profileWith({ photoUrl: "data:front", images: [front] });
+  const draft = changePhoto(openWith(saved), "left", "data:left");
+  assert.equal(isFrontMissing(draft.images), false);
+  const merged = buildDogProfileFromDraft(draft, saved);
+  assert.deepEqual(merged.images, [front, left]);
+  assert.equal(merged.photoUrl, "data:front");
+});
+
+test("칸에서 지운 사진은 저장된 프로필에서도 지운다", () => {
+  const saved = profileWith({ photoUrl: "data:front", images: [front, left] });
+  const withoutLeft = changePhoto(openWith(saved), "left", null);
+  assert.deepEqual(buildDogProfileFromDraft(withoutLeft, saved).images, [front]);
+
+  const empty = buildDogProfileFromDraft(changePhoto(withoutLeft, "front", null), saved);
+  assert.deepEqual(empty.images, []);
+  assert.equal(empty.photoUrl, null);
+});
+
+test("사진을 건너뛰면 저장된 사진이 그대로 남는다", () => {
+  const saved = profileWith({ photoUrl: "data:front", images: [front, left] });
+  const changed = changePhoto(changePhoto(openWith(saved), "front", "data:new"), "left", null);
+  assert.deepEqual(buildDogProfileFromDraft(skipPhotos(changed), saved).images, [front, left]);
+  // 저장된 사진을 못 불러온 채 건너뛰어도 남는다
+  assert.deepEqual(buildDogProfileFromDraft(skipPhotos(newDraft()), saved).images, [front, left]);
+});
+
+test("photoUrl만 있는 예전 프로필은 정면 칸에 채운다", () => {
+  const saved = profileWith({ photoUrl: "data:old", images: [] });
+  const draft = openWith(saved);
+  assert.deepEqual(draft.images, [{ angle: "front", imageUrl: "data:old" }]);
+  assert.equal(buildDogProfileFromDraft(changePhoto(draft, "front", null), saved).photoUrl, null);
+});
+
+test("저장된 프로필이 없으면 칸이 비어 있고 고른 사진만 저장한다", () => {
+  const draft = fillSavedPhotos(newDraft(), []);
+  assert.deepEqual(draft.images, []);
+  assert.equal(isFrontMissing(changePhoto(draft, "left", "data:left").images), true);
+  assert.deepEqual(buildDogProfileFromDraft(changePhoto(draft, "front", "data:front"), null).images, [front]);
+});
+
+test("저장된 사진을 불러오는 동안 먼저 고르거나 지운 방향은 덮어쓰지 않는다", () => {
+  const belly = { angle: "belly", imageUrl: "data:belly" };
+  const picked = changePhoto(changePhoto(newDraft(), "front", "data:new"), "left", null);
+  const filled = fillSavedPhotos(picked, [front, left, belly]);
+  assert.deepEqual(filled.images, [belly, { angle: "front", imageUrl: "data:new" }]);
 });

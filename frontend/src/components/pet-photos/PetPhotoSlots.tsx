@@ -25,6 +25,7 @@ export function PetPhotoSlots({ photos, tone }: { photos: PetPhotos; tone: PetPh
             tone={tone}
             imageUrl={imageUrlOf(photos.images, angle)}
             isLoading={Boolean(photos.loading[angle])}
+            isLocked={photos.isLocked}
             hasError={Boolean(photos.errors[angle])}
             onPick={(file) => photos.pick(angle, file)}
             onRemove={() => photos.remove(angle)}

@@ -7,6 +7,7 @@ import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/a
 import { focusField } from "../focusField";
 import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
+import { setImage } from "@/entities/pet/images";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
@@ -43,8 +44,8 @@ export function useDogProfile() {
     setStatus("ready");
   };
 
-  const photos = usePetPhotos(form.images, (update) => {
-    setForm((current) => ({ ...current, images: update(current.images) }));
+  const photos = usePetPhotos(form.images, status === "saving", (angle, imageUrl) => {
+    setForm((current) => ({ ...current, images: setImage(current.images, angle, imageUrl) }));
     setStatus("ready");
   });
 

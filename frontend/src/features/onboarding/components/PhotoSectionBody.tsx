@@ -28,7 +28,8 @@ export function PhotoSectionBody({
         <button
           type="button"
           onClick={onSkip}
-          className="cursor-pointer text-[13px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 hover:text-foreground"
+          disabled={photos.isLocked}
+          className="cursor-pointer text-[13px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 hover:text-foreground disabled:opacity-60"
         >
           나중에 올릴게요
         </button>

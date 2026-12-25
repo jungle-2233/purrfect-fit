@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/api";
-import { imageUrlOf, isFrontMissing } from "@/entities/pet/images";
+import { isFrontMissing } from "@/entities/pet/images";
 import type { PawAuraTone } from "../components/PawGradientMark";
 import {
   applyAddCustomIngredient,
@@ -17,9 +16,11 @@ import {
   BRIDGE_DURATION_MS,
   buildDogProfileFromDraft,
   createInitialOnboardingDraft,
+  skipPhotos,
   sortNeedsByFlow,
 } from "../onboardingModel";
 import type { OnboardingAllergyChoice, OnboardingDraft, OnboardingNeed, OnboardingScreen } from "../types";
+import { useOnboardingPhotos } from "./useOnboardingPhotos";
 
 function resolveAuraTone(draft: OnboardingDraft): PawAuraTone {
   const hasAllergy = draft.needs.includes("allergy");
@@ -54,13 +55,10 @@ export function useOnboardingFlow() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const bridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const photos = usePetPhotos(draft.images, (update) => {
-    setSaveError(null);
-    setDraft((prev) => {
-      const images = update(prev.images);
-      const hasFront = imageUrlOf(images, "front") !== null;
-      return { ...prev, images, photoConfirmed: hasFront && (screen === "stack" || prev.photoConfirmed) };
-    });
+  const { photos, loadSavedPhotos } = useOnboardingPhotos(draft, setDraft, {
+    isInStack: screen === "stack",
+    isSaving,
+    onChange: () => setSaveError(null),
   });
 
   function clearBridgeTimer() {
@@ -102,8 +100,9 @@ export function useOnboardingFlow() {
     startBridgeToNeeds();
   }
 
+  /** 칸이 비어 있을 때만 나오는 단추다. 저장된 사진을 칸에서 지웠다면 지운 대로 둔다. */
   function skipPhotoFirst() {
-    photos.clear();
+    photos.reset();
     startBridgeToNeeds();
   }
 
@@ -169,15 +168,17 @@ export function useOnboardingFlow() {
   }
 
   function skipPhotoSection() {
-    photos.clear();
-    finishSection("photo", { images: [], photoConfirmed: false });
+    if (isSaving) return;
+    photos.reset();
+    finishSection("photo", skipPhotos(draft));
   }
 
   function restart() {
     clearBridgeTimer();
-    photos.clear();
+    photos.reset();
     setSaveError(null);
     setDraft(createInitialOnboardingDraft());
+    loadSavedPhotos();
     setScreen("name");
   }
 
