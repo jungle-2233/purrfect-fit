@@ -7,7 +7,7 @@ const TOP = COLS / 2; // 등 가운데 칸
 const NC = 12; // 목의 줄 수
 
 /**
- * @param cloth tube.js가 만든 겉면. spot(점, 더 띄울 거리, 목 쪽으로 당길 거리) => 자리, sAt = 점마다 몸의 자리, ring = 목솔기의 반지름, zOf(점) = 두께를 더하기 전의 앞뒤 자리(헐렁한 옷은 sAt이 null이고 둘 다 놓인 자리에서 잰다)
+ * @param cloth tube.js가 만든 겉면. spot(점, 더 띄울 거리, 목 쪽으로 당길 거리) => 자리, sAt = 점마다 몸의 자리, ring = 목솔기의 반지름(헐렁한 옷은 null이고 놓인 자리에서 잰다), arms = 앞다리 구멍(armholes.js)
  * @returns parts: 그릴 조각들(pack.js), rims: 옷이 열린 가장자리의 점들(cloth-grid.js)
  */
 export function sew(body, item, size, cloth) {
@@ -99,20 +99,20 @@ export function sew(body, item, size, cloth) {
   return { parts, rims };
 }
 
-function makeSleeves(body, item, size, { spot, zOf, hole, away, arms, thick, fabric, grow }) {
-  const zs = Float32Array.from(hole, (_, e) => zOf(e));
-  return arms.holes.map(({ leg, ra, mid, half }) => {
+function makeSleeves(body, item, size, { spot, arms, thick, fabric }) {
+  const { hole, holes, away, along, widen } = arms;
+  return holes.map(({ leg, front, back, mid, half }) => {
     const ring = (g) => {
       const cos = Math.cos(g),
         sin = Math.sin(g),
         k = 1.03 / (Math.abs(sin) ** 2.4 + Math.abs(cos) ** 2.4) ** (1 / 2.4),
-        z = leg.z + 0.002 + sin * k * ra,
+        y = sin * k * (sin > 0 ? front : back),
         x = (mid + cos * k * half) * leg.side;
       let best = 9,
         found = 0;
       for (let e = 0; e < hole.length; e++) {
         if (away[e] * leg.side < 0 || hole[e] < 0) continue; // 구멍 안쪽 칸에 붙이면 솔기가 벌어진다
-        const d = (zs[e] - z) ** 2 + (away[e] - x) ** 2;
+        const d = (along[e] - y) ** 2 + (away[e] - x) ** 2;
         if (d < best) {
           best = d;
           found = e;
@@ -120,6 +120,6 @@ function makeSleeves(body, item, size, { spot, zOf, hole, away, arms, thick, fab
       }
       return spot(found, -thick * 0.5);
     };
-    return makeSleeve(body, leg, ring, item, size, fabric, grow);
+    return makeSleeve(body, leg, ring, item, size, fabric, widen);
   });
 }

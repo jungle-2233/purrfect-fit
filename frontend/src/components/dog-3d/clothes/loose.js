@@ -1,5 +1,4 @@
 // 옷이 강아지보다 클 때: 남는 천이 얼마인지 재고, 등과 어깨에 얹힌 채 배와 옆으로 처지게 한다.
-import { armholes } from "./armholes.js";
 import { blur, clamp, COLS, mix, smooth } from "./grid.js";
 import { keepOut, settle } from "./settle.js";
 
@@ -34,10 +33,10 @@ export const dropOf = (spare) => spare / 2;
  * @param base (줄, 칸) => 몸에 붙였을 때의 자리
  * @param share 칸마다 등 가운데 0 ~ 배 가운데 1. 옷감에서 잰 몫이다
  * @param lens 칸마다 놓인 길이, cut = 칸마다 옷감의 길이(m)
- * @param grow 옷이 몸통보다 몇 배 큰지. 앞다리 구멍도 이만큼 크다
+ * @param hole (줄, 칸)의 자리를 알려 주면 앞다리 구멍을 정하는 함수(armholes.js)
  * @returns pos: 점마다 자리, nor: 겉을 보는 방향, arms: 앞다리 구멍(armholes.js)
  */
-export function hangLoose(body, { rows, base, share, spare, squash, lens, cut, thick, grow }) {
+export function hangLoose(body, { rows, base, share, spare, squash, lens, cut, thick, hole }) {
   const pos = new Float32Array(rows * COLS * 3),
     line = Array.from({ length: TOP + 1 }, () => [0, 0, 0]);
   const drops = new Float32Array(rows);
@@ -76,12 +75,12 @@ export function hangLoose(body, { rows, base, share, spare, squash, lens, cut, t
         for (let k = 0; k < 3; k++) to[k] = grid[(i * COLS + c) * 3 + k];
         return to;
       },
-    first = armholes(body, rows, on(pos), grow),
+    arms = hole(on(pos)), // 구멍은 옷감이 처지기 전에 한 번만 정한다
     out = keepOut(body, thick * 0.6),
     long = Float32Array.from(lens, (l, c) => clamp(cut[c], l, l * LONGER)),
-    moved = settle({ from: pos, rows, lens: long, squash, hole: first.hole, out });
+    moved = settle({ from: pos, rows, lens: long, squash, hole: arms.hole, out });
   const push = () => {
-    for (let e = COLS; e < rows * COLS; e++) out(moved, e * 3, squash[(e / COLS) | 0], first.hole[e] < 0.004);
+    for (let e = COLS; e < rows * COLS; e++) out(moved, e * 3, squash[(e / COLS) | 0], arms.hole[e] < 0.004);
   };
   soften(moved, rows);
   settleBy(moved, base, spare, rows);
@@ -91,7 +90,7 @@ export function hangLoose(body, { rows, base, share, spare, squash, lens, cut, t
     soften(moved, rows);
   }
   push();
-  return { pos: moved, nor: normals(moved, rows), arms: armholes(body, rows, on(moved), grow) };
+  return { pos: moved, nor: normals(moved, rows), arms };
 }
 
 /** 점의 자리를 이웃과 고르게 한다. 목솔기는 그대로 둔다 */

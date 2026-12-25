@@ -142,7 +142,7 @@ export function makeTube(body, item, size) {
   // 6. 앞다리 구멍
   const spare = spareCloth(wants, fulls, trunk),
     grow = Math.max(1, chestLen / trunk),
-    flat = armholes(body, ROWS, at);
+    flat = armholes(body, { rows: ROWS, at, down, backLen });
   // 7. 두께를 더해 몸에 얹힌 옷 겉면을 만든다
   const lift = new Float32Array(N),
     fold = new Float32Array(N),
@@ -178,11 +178,11 @@ export function makeTube(body, item, size) {
             lens,
             cut: Float32Array.from({ length: COLS }, (_, c) => (share(c) < 0.5 ? backLen * lerpList(shape.hem, share(c) * 2) : 0)),
             thick,
-            grow,
+            hole: (on) => armholes(body, { rows: ROWS, at: on, down, backLen, fitted: flat, grow }),
           })
         : null,
     arms = hung?.arms ?? flat,
-    { hole, away, angle } = arms;
+    { hole, angle } = arms;
   for (let e = 0; e < N; e++) {
     const c = e % COLS;
     fold[e] =
@@ -212,16 +212,13 @@ export function makeTube(body, item, size) {
     spot,
     sAt: hung ? null : sAt,
     ring: ring0,
-    zOf: hung ? (e) => hung.pos[e * 3 + 2] : (e) => at((e / COLS) | 0, e % COLS, 0)[2],
     crease,
     hole,
-    away,
     arms,
     down,
     lens,
     share,
     wants,
-    grow: hung ? grow : 1,
     neck,
     collar,
     thick,

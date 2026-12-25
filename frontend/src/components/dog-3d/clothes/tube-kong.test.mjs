@@ -1,4 +1,8 @@
 import test from "node:test";
-import { checkHems } from "./test-dogs.mjs";
+import { checkArmholes, checkHems, dressAll } from "./test-dogs.mjs";
 
-test("콩이: 옆 사이즈와 배 밑단이 끊기지 않고 이어진다", () => checkHems("curly-white"));
+const dressed = dressAll("curly-white");
+
+test("콩이: 옆 사이즈와 배 밑단이 끊기지 않고 이어진다", () => checkHems(dressed));
+
+test("콩이: 앞다리 구멍이 양쪽에 하나씩이고 어깨 천이 남는다", () => checkArmholes(dressed));

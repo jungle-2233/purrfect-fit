@@ -79,7 +79,7 @@ export function keepOut(body, thick) {
  * @param from 옷의 점마다 처음 자리 x, y, z (rows × COLS). 둘레는 이미 옷의 길이만큼 늘어져 있다
  * @param lens 칸마다 목솔기에서 밑단까지의 옷감 길이(m)
  * @param squash 줄마다 털이 눌리고 남는 정도
- * @param hole 점마다 앞다리 구멍까지의 거리. 음수면 구멍 안
+ * @param hole 점마다 앞다리 구멍까지의 거리. 음수면 구멍 안. 구멍은 다리에 걸려 있어서 천이 처져도 앞뒤로 미끄러지지 않는다
  * @returns 내려앉은 자리
  */
 export function settle({ from, rows, lens, squash, hole, out }) {
@@ -100,7 +100,10 @@ export function settle({ from, rows, lens, squash, hole, out }) {
       press[n] = squash[(e / COLS) | 0];
       open[n] = hole[e] < 0.004 ? 1 : 0;
     }
-  const start = X.slice(),
+  const caught = [0, 1].map((right) =>
+      Array.from({ length: N }, (_, n) => n).filter((n) => open[n] && (n % AROUND > AROUND / 2) === !!right),
+    ),
+    start = X.slice(),
     gap = (a, b) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2]),
     ties = []; // 점 둘, 옷감에서 잰 거리, 줄어들 때 버티는 정도
   for (let i = 1; i < DOWN; i++)
@@ -141,6 +144,11 @@ export function settle({ from, rows, lens, squash, hole, out }) {
         X[b] -= dx * mb;
         X[b + 1] -= dy * mb;
         X[b + 2] -= dz * mb;
+      }
+      for (const ring of caught) {
+        let slid = 0;
+        for (const n of ring) slid += (X[n * 3 + 2] - start[n * 3 + 2]) / ring.length;
+        for (const n of ring) X[n * 3 + 2] -= slid;
       }
       for (let n = AROUND; n < N; n++) touch[n] = out(X, n * 3, press[n], open[n]) ? 1 : 0;
     }

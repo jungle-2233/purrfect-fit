@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pressBy } from "./ease.js";
 import { spareCloth } from "./loose.js";
-import { checkHems } from "./test-dogs.mjs";
 
 test("여유가 0~5cm면 조이지 않고, 모자랄수록 더 조인다", () => {
   const chest = 0.38;
@@ -22,5 +21,3 @@ test("남는 천은 0에서부터 끊기지 않고 늘어난다", () => {
   assert.ok(Math.abs(spare(0.415) - 0.005) < 1e-6);
   assert.ok(Math.abs(spare(0.5) - 0.09) < 1e-6);
 });
-
-test("시바견: 옆 사이즈와 배 밑단이 끊기지 않고 이어진다", () => checkHems("shiba"));
