@@ -22,8 +22,16 @@ test("이름이 다르거나 괄호 안에 있어도 같은 원료면 '포함'�
   assert.equal(statusOf("연어", { allergyStatus: "has", allergies: ["닭", "salmon"] }), "has");
 });
 
+test("부위와 가공품도 같은 원료로 본다", () => {
+  for (const name of ["닭 지방", "닭 간", "닭고기 분말 10%", "닭가슴살 육수", "육류(닭 껍질)", "Chicken Fat"]) {
+    assert.equal(statusOf(`연어, ${name}`), "has", name);
+  }
+  assert.equal(statusOf("소 간, 연어 오일"), "safe");
+  assert.equal(statusOf("연어 오일", { allergyStatus: "has", allergies: ["연어"] }), "has");
+});
+
 test("애매하거나 사전에 없는 이름이 하나라도 있으면 '안전'이라고 하지 않는다", () => {
-  for (const name of ["가금류 분말", "육류", "동물성 지방", "닭 지방", "글리세린", "계란", "연어 등", "기타"]) {
+  for (const name of ["가금류 분말", "육류", "동물성 지방", "닭새우", "글리세린", "계란", "연어 등", "기타"]) {
     const { verdict, rows } = judge(`감자 60%, ${name} 30%`, chicken);
     assert.equal(verdict.status, "check", name);
     assert.deepEqual(verdict.names, [name]);

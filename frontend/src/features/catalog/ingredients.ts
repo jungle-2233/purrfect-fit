@@ -30,6 +30,14 @@ const ALIASES: Record<string, string[]> = {
   글리세린: ["식물성글리세린"],
 };
 
+// 고기와 생선은 이름 뒤에 부위나 가공품이 붙어도 같은 원료다. 예: 닭 지방, 소고기 분말, 연어 오일
+// "닭새우"처럼 다른 원료일 수 있어, 앞 글자만 보지 않고 아래 낱말이 붙은 이름만 넣는다.
+const ANIMALS = ["닭", "오리", "칠면조", "소", "돼지", "양", "연어", "참치"];
+const BODY_PARTS = ["지방", "기름", "오일", "간", "심장", "껍질", "연골", "뼈", "육수", "분말", "fat", "oil", "liver", "meal"];
+for (const animal of ANIMALS) {
+  ALIASES[animal].push(...ALIASES[animal].flatMap((alias) => BODY_PARTS.map((part) => alias + part)));
+}
+
 // 닭 알레르기가 있을 때 계란도 피해야 하는지는 팀이 정하지 않았다. 정할 때까지 '미확인'으로 둔다.
 const UNDECIDED: Record<string, string[]> = { 닭: ["계란"] };
 
