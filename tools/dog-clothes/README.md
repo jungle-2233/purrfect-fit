@@ -45,6 +45,7 @@ uv pip install -r requirements.txt
 
 ## 한계
 
+- 무늬는 사이즈가 달라도 실제 cm 그대로 보인다. 사진 속 옷(`photoSize`)보다 큰 사이즈의 바깥쪽 옷감은 이어 붙여 짐작으로 채운다. 등 가운데의 큰 그림이 작은 사이즈에 다 들어가지 않으면 그때만 줄인다.
 - 배 쪽은 사진에 없어서, 등판의 옷감을 이어 붙여 짐작으로 채운다. 배 쪽의 단추, 지퍼, 주머니는 나오지 않는다.
 - 모자, 치마, 올인원(다리가 넷 다 덮이는 옷)의 틀은 없다.
 - 배경과 옷의 색이 거의 같거나 옷이 접혀 있으면 윤곽을 잘못 찾을 수 있다.
@@ -57,6 +58,7 @@ uv pip install -r requirements.txt
 | `src/photo.py` | 배경에서 옷만 떼기 |
 | `src/tube_points.py`, `src/tube_texture.py` | 조끼·티셔츠의 점 찾기, 무늬 펴기 |
 | `src/quilt.py` | 배 쪽 옷감 이어 붙이기 |
+| `src/widen.py` | 가장 큰 사이즈까지 닿게 무늬 그림의 옆과 아래를 넓히기 |
 | `src/poncho.py` | 판초의 점 찾기, 무늬 펴기 |
 | `products/` | 상품마다 사람이 적은 값 |
 | `frontend/public/dress-test/` | 만들어진 자료. 상품마다 폴더 하나이고, 출처는 `source.txt`에 있다. 시험이 끝나면 폴더째 지운다 |

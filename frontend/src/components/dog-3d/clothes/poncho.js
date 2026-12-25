@@ -83,7 +83,6 @@ export function makePoncho(body, item, size) {
   // 2. 옷본. 비스듬한 목 때문에 남는 등 길이(spare)는 옷깃 밑으로 넣는다
   const spare = Math.max(0, (IN[0][2] + IN[BACK][2]) / 2 - IN[BACK / 2][2]) * 1.15;
   const pattern = cutPoncho(shape, size, spare),
-    { wide } = pattern,
     lift = thick * 0.4,
     collide = pushOut(body);
   // 3. 몸 위에 늘어뜨리기
@@ -110,9 +109,11 @@ export function makePoncho(body, item, size) {
       row[j] = p;
     });
   }
-  const uv = (p) => [
-      0.5 + (p[0] / wide) * shape.photoHalf,
-      1 - mix(shape.photoTop, shape.photoBottom, clamp(p[1] / back, 0, 1)),
+  // 무늬는 사진 속 옷의 cm 그대로 붙인다. 큰 사이즈는 사진 바깥에 이어 붙인 옷감까지 보인다
+  const { fabric } = shape,
+    uv = (p) => [
+      0.5 + ((p[0] * 200) / fabric.widthCm) * shape.photoHalf,
+      1 - clamp(mix(shape.photoTop, shape.photoBottom, (p[1] * 100) / fabric.backCm), shape.photoTop, 0.998),
     ],
     between = (T, i, j) => {
       const a = T[i >> 1][j >> 1],

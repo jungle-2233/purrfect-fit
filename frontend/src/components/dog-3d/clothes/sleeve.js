@@ -56,12 +56,13 @@ function measureLeg(body, side) {
   return { mid, wide, found };
 }
 
-/** ring(각도) = 몸통 옷의 구멍 가장자리. 바깥쪽 0, 앞쪽 AROUND/4 */
-export function makeSleeve(body, leg, ring, item, size, backLen) {
+/** grow = 옷이 몸통보다 몇 배 큰지. 큰 옷은 소매도 그만큼 넓다. fabric = 무늬를 cm로 붙이는 함수(fabric.js)
+ * ring(각도) = 몸통 옷의 구멍 가장자리. 바깥쪽 0, 앞쪽 AROUND/4 */
+export function makeSleeve(body, leg, ring, item, size, fabric, grow) {
   const { mid, wide, found } = measureLeg(body, leg.side),
     S = body.scale,
     thick = (item.material.thicknessMm ?? 2) / 1000,
-    gap = 0.002 + leg.loft * 0.35 + thick * 0.5,
+    gap = 0.002 + leg.loft * 0.35 + thick * 0.5 + leg.half * (grow - 1),
     start = Array.from({ length: AROUND }, (_, e) => ring((e / AROUND) * 2 * Math.PI)),
     topY = Math.max(...start.map((p) => p[1]));
   const cuffY = clamp(topY - size.sleeveCm / 100, mid[0][1], mid[LEVELS - 2][1]),
@@ -110,7 +111,11 @@ export function makeSleeve(body, leg, ring, item, size, backLen) {
         turn = Math.abs((((c / AROUND) * 2 + 0.5) % 2) - 1);
       part.pos.push(...row[e]);
       part.edge.push(1, 9);
-      part.uv.push(0.75 + (turn - 0.5) * 0.36, 1 - (0.34 + ((t * size.sleeveCm) / 100 / backLen) * 0.9));
+      // 옆선 가까이의 옷감에서 소매 폭만큼 읽는다
+      part.uv.push(
+        fabric.u(1, 0.5 + (turn - 0.5) * 0.72, fabric.photo.chestCm),
+        1 - fabric.v(fabric.photo.backCm * 0.34 + t * size.sleeveCm),
+      );
     }
   }
   // 뼈: 가까운 다리 살의 값을 섞는다

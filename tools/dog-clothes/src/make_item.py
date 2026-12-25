@@ -17,6 +17,7 @@ import poncho
 import tube_points
 import tube_texture
 from photo import cut_out, read_photo, write_image
+from widen import widen
 
 CHECK = Path(__file__).parent.parent / "check"
 KEEP = ("productId", "name", "color", "templateType", "sizes", "material", "lining", "fringeColor")
@@ -41,6 +42,7 @@ def main(product_file, photo_file, result_folder):
 
     item = {key: product[key] for key in KEEP if key in product}
     item |= {"textureUrl": "texture.webp", "shape": shape | product.get("shape", {}), "points": points}
+    texture, item["shape"] = widen(texture, item, product.get("photoSize", "L"))
     item["status"] = "ready"
     folder = Path(result_folder) / product["productId"]
     folder.mkdir(parents=True, exist_ok=True)

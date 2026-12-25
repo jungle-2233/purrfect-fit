@@ -90,3 +90,27 @@ test("화면을 떠나면 심다가 멈춘다", async () => {
   const many = { ...meta, full: 400000 };
   await assert.rejects(growFur(makeFur(), makeSkin(), many, REACH, leaving.signal), { name: "AbortError" });
 });
+
+test("멀리 있는 털을 따라 하지 않는다", async () => {
+  // 몸(뼈 3)에서 멀리 떨어진 곳에 다른 뼈(뼈 7)를 따르는 털을 넓게 흩어 둔다. 칸 번호가 우연히 같아도 섞이면 안 된다
+  const near = makeFur();
+  const far = 30000;
+  const n = near.n + far;
+  const wide = { ...meta, full: n + 20000, size: [SIZE, 4, 4] };
+  const fur = { n };
+  for (const k of ["root", "pts", "col", "bone", "wgt", "nor"]) {
+    const each = near[k].length / near.n;
+    fur[k] = new near[k].constructor(n * each);
+    fur[k].set(near[k]);
+    for (let i = near.n; i < n; i++) fur[k].copyWithin(i * each, 0, each);
+  }
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = i < near.n ? [((i * 0.618034) % 1) * 0.5, 0.05, ((i + 0.5) / near.n) * SIZE] : [(i * 0.618034) % 1, 0.5 + ((i * 0.7548777) % 1) * 3.4, ((i * 0.5698403) % 1) * 3.9];
+    fur.root.set([x * 65535, (y / 4) * 65535, (z / 4) * 65535], i * 4);
+    if (i >= near.n) fur.bone.fill(7, i * 4, i * 4 + 4);
+  }
+  const grown = await growFur(fur, makeSkin(), wide, REACH);
+  let wrong = 0;
+  for (let i = n; i < grown.n; i++) if (grown.bone[i * 4] !== 3) wrong++;
+  assert.equal(wrong, 0, `새 털 ${wrong}올이 먼 곳의 뼈를 따른다`);
+});

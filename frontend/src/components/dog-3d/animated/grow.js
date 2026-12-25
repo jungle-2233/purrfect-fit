@@ -50,9 +50,12 @@ function createGrid(pos) {
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dz = -1; dz <= 1; dz++) {
-          const h = slot(at(x) + dx, at(y) + dy, at(z) + dz);
+          const [cx, cy, cz] = [at(x) + dx, at(y) + dy, at(z) + dz];
+          const h = slot(cx, cy, cz);
           for (let m = start[h]; m < start[h + 1]; m++) {
             const j = members[m];
+            // 번호가 우연히 같은 먼 칸의 점은 건너뛴다. 섞이면 귀에 난 털이 다리뼈를 따라 움직인다
+            if (at(pos[j * 3]) !== cx || at(pos[j * 3 + 1]) !== cy || at(pos[j * 3 + 2]) !== cz) continue;
             visit(j, (pos[j * 3] - x) ** 2 + (pos[j * 3 + 1] - y) ** 2 + (pos[j * 3 + 2] - z) ** 2);
           }
         }

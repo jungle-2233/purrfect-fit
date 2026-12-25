@@ -8,8 +8,9 @@ const HALF = COLS / 2;
  * @param at (줄, 칸, 띄울 거리, 담을 곳) => 옷이 놓인 몸의 자리
  * @returns hole: 점마다 구멍 가장자리까지의 거리(음수면 구멍 안), holes: 구멍 두 개의 크기와 자리, away: 배 가운데에서 옆으로 잰 거리,
  *   angle: 가까운 쪽 구멍의 가운데에서 본 방향(라디안)
+ * @param grow 옷이 몸통보다 몇 배 큰지. 큰 옷은 구멍도 그만큼 크다
  */
-export function armholes(body, rows, at) {
+export function armholes(body, rows, at, grow = 1) {
   const { scale: S } = body,
     N = rows * COLS,
     hole = new Float32Array(N).fill(9),
@@ -32,9 +33,10 @@ export function armholes(body, rows, at) {
       }
     }
   const holes = [],
-    armTop = body.at([0.05, 0.199, 0.09])[1];
+    armTop = body.at([0.05, 0.199, 0.09])[1],
+    inner = 0.0145 * S * body.fit.girth; // 배 가운데에서 다리 안쪽까지
   for (const leg of body.legs) {
-    const ra = leg.half + leg.loft * 0.35 + 0.004 * S;
+    const ra = (leg.half + leg.loft * 0.35 + 0.004 * S) * grow;
     let row = 0,
       best = 9;
     for (let i = 0; i < rows; i++) {
@@ -49,7 +51,11 @@ export function armholes(body, rows, at) {
       at(row, (leg.side * col + COLS) % COLS, 0, p);
       if (p[1] > armTop) break;
     }
-    const b0 = 0.0145 * S * body.fit.girth,
+    // 헐렁한 옷은 배가 둥글게 처져서, 옆으로 inner만큼 간 자리까지의 천이 더 길다
+    let near = 1;
+    if (grow > 1)
+      while (near < col && Math.abs(at(row, (leg.side * near + COLS) % COLS, 0, p)[0]) < inner) near++;
+    const b0 = grow > 1 ? Math.abs(away[row * COLS + ((leg.side * near + COLS) % COLS)]) : inner,
       b1 = Math.abs(away[row * COLS + ((leg.side * col + COLS) % COLS)]),
       mid = (b0 + b1) / 2,
       half = (b1 - b0) / 2;

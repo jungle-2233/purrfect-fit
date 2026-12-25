@@ -67,7 +67,17 @@
       0.346
     ],
     "collar": 0.0,
-    "hemBand": 0.142
+    "hemBand": 0.142,
+    "fabric": {
+      "neckCm": 29.5,
+      "chestCm": 44,
+      "backCm": 28,
+      "aroundCm": 57.66,
+      "seam": 0.0,
+      "end": 0.8833,
+      "bodyCm": 30.92,
+      "motifCm": 22.3
+    }
   },
   "points": {
     "center": 504.0,
