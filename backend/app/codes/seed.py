@@ -25,6 +25,10 @@ CODES = [
     ("INGREDIENT", "chicken", "닭"),
     ("INGREDIENT", "beef", "소"),
     ("INGREDIENT", "salmon", "연어"),
+    ("INGREDIENT", "duck", "오리"),
+    ("INGREDIENT", "milk", "우유"),
+    ("INGREDIENT", "sweet_potato", "고구마"),
+    ("INGREDIENT", "wheat", "밀"),
 ]
 
 

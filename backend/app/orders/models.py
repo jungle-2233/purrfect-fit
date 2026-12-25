@@ -19,7 +19,7 @@ class Order(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
     subtotal: Mapped[int]
     shipping: Mapped[int]
     total: Mapped[int]
@@ -39,6 +39,9 @@ class OrderItem(Base):
     __table_args__ = (
         CheckConstraint("quantity > 0", name="quantity"),
         CheckConstraint("unit_price >= 0", name="unit_price"),
+        CheckConstraint(
+            "status IN ('new', 'preparing', 'shipping', 'delivered')", name="status"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -49,3 +52,9 @@ class OrderItem(Base):
     option: Mapped[str]
     quantity: Mapped[int]
     unit_price: Mapped[int]
+    status: Mapped[str] = mapped_column(default="new", server_default="new", index=True)
+    carrier: Mapped[str | None]
+    tracking_number: Mapped[str | None]
+    confirmed_at: Mapped[datetime | None]
+    shipped_at: Mapped[datetime | None]
+    delivered_at: Mapped[datetime | None]

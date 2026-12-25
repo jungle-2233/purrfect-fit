@@ -38,6 +38,9 @@ class Review(Base):
     weight_kg: Mapped[float | None]
     chest_cm: Mapped[float | None]
     size_label: Mapped[str | None]
+    seller_reply: Mapped[str | None]
+    seller_replied_at: Mapped[datetime | None]
+    seller_reply_updated_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
