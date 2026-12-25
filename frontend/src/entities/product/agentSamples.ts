@@ -1,3 +1,4 @@
+import { agentReviewRows } from "@/entities/product/agentReviewRows";
 import type { CatalogProduct } from "./types";
 
 export const snowpop: CatalogProduct = {
@@ -17,7 +18,7 @@ export const snowpop: CatalogProduct = {
   ingredients: [],
   unknownIngredients: [],
   alreadyPurchased: false,
-  review: { sampleCount: 0, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["prod-baileypet-snowpop"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };
 
@@ -38,7 +39,7 @@ export const neckwarmer: CatalogProduct = {
   ingredients: [],
   unknownIngredients: [],
   alreadyPurchased: false,
-  review: { sampleCount: 0, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["prod-dogi-neckwarmer"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };
 
@@ -60,7 +61,7 @@ export const goatMilk: CatalogProduct = {
   unknownIngredients: ["전체 원료 미기재"],
   alreadyPurchased: true,
   purchasedLabel: "집에 있는 간식으로 1월 20일까지 충분해요. (예시)",
-  review: { sampleCount: 0, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["prod-jogong-goatmilk"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };
 
@@ -81,6 +82,6 @@ export const chickenTreat: CatalogProduct = {
   ingredients: ["닭"],
   unknownIngredients: ["전체 원료 미기재"],
   alreadyPurchased: false,
-  review: { sampleCount: 0, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["prod-penefit-chicken"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };

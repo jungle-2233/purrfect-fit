@@ -20,6 +20,11 @@ const weights: Record<string, string> = {
   "prod-penefit-chicken": "70g",
 };
 
+// 스노우팝과 산양유는 상단에 전용 옵션과 설명으로 한 번만 진열한다.
+const remainingProducts = SAMPLE_CATALOG.filter(
+  item => item.productId !== snowpop.productId && item.productId !== goatMilk.productId,
+);
+
 export const products = [
   {
     productId: vestId, name: "하네스 겸용 패딩 조끼", brand: "이렇개딱맞냥",
@@ -53,7 +58,7 @@ export const products = [
     description: "간식 · 소포장 · 스틱",
     summary: "소포장 스틱 간식 예시 상품이에요.",
   },
-  ...SAMPLE_CATALOG.map((item) => {
+  ...remainingProducts.map((item) => {
     const weight = weights[item.productId];
     const sized = item.category === "clothes" || item.category === "harness" || item.productId === "prod-snow-shoes";
     return {

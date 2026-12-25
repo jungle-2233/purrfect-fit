@@ -1,25 +1,16 @@
+import { agentReviewRows } from "@/entities/product/agentReviewRows";
 import type { PetReview } from "./types";
 
 // shortcut: 후기 API가 없어 화면 확인용으로 지어낸 예시 후기다. 실제 구매 후기가 아니다.
 // 백엔드에 후기가 생기면 이 파일을 지우고 API 값으로 바꾼다. 이 값을 보여 주는 화면에는 꼭 "예시"라고 표시한다.
-const rows: Record<string, [string, number, number, string, number, PetReview["result"], string][]> = {
+type ReviewRow = readonly [string, number, number, string, number, PetReview["result"], string];
+const rows: Record<string, readonly ReviewRow[]> = {
+  ...agentReviewRows,
   "harness-padding-vest": [
     ["말티즈", 4.0, 6, "M", 5, "good", "가슴이 끼지 않고 딱 좋아요. 한 치수 크게 안 사도 돼요."],
     ["푸들", 4.8, 4, "M", 4, "good", "하네스 위에 입혀도 편해 보여요."],
     ["포메라니안", 3.4, 3, "S", 3, "ok", "따뜻한데 목이 살짝 여유 있어요."],
     ["비숑", 6.2, 5, "L", 5, "good", "지퍼라 입히기 쉬워요."],
-  ],
-  "prod-baileypet-snowpop": [
-    ["말티즈", 3.9, 5, "M", 5, "good", "가벼워서 입고도 잘 걸어요."],
-    ["포메라니안", 3.2, 2, "S", 4, "good", "털이 눌리지 않고 잘 맞아요."],
-    ["푸들", 5.6, 6, "L", 3, "ok", "등 길이가 조금 짧았어요."],
-    ["비숑", 7.0, 4, "L", 4, "good", "색이 사진과 비슷해요."],
-  ],
-  "prod-dogi-neckwarmer": [
-    ["푸들", 4.8, 5, "M", 4, "good", "목까지 덮여서 산책할 때 잘 입혀요."],
-  ],
-  "prod-penefit-chicken": [
-    ["비숑", 5.2, 4, "70g", 4, "good", "산책 가방에 넣어 다니기 편했어요."],
   ],
   "prod-moyapet-vest": [
     ["말티즈", 4.3, 8, "M", 4, "good", "다리를 안 끼워도 돼서 노견에게 편해요."],
@@ -85,11 +76,6 @@ const rows: Record<string, [string, number, number, string, number, PetReview["r
     ["말티즈", 4.4, 5, "단일 상품", 4, "good", "작아서 훈련할 때 주기 좋아요."],
     ["푸들", 5.0, 3, "단일 상품", 2, "bad", "냄새만 맡고 안 먹었어요."],
     ["비숑", 6.6, 2, "단일 상품", 5, "good", "통에 담겨 있어 보관이 쉬워요."],
-  ],
-  "prod-jogong-goatmilk": [
-    ["말티즈", 3.7, 9, "15g×4p", 5, "good", "핥아 먹어서 이가 약해도 괜찮아요."],
-    ["포메라니안", 3.4, 4, "15g×4p", 4, "good", "약 먹일 때 섞어 줘요."],
-    ["푸들", 5.4, 6, "15g×4p", 3, "ok", "조금씩만 먹어요."],
   ],
 };
 const DATES = ["2026-12-15", "2026-12-08", "2026-12-01", "2026-11-24"];

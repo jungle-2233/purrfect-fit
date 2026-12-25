@@ -252,13 +252,16 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     selectedScope,
   };
 
+  const isDefaultClothesTab = categoryTab === "clothes" && activeConditions.length === 0;
   return {
     snapshot,
     activePet,
     scenarioId,
     view,
     arrival,
-    homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation, categoryTab === "clothes" && activeConditions.length === 0),
+    homeProducts: isClosetOpen
+      ? fetchClosetProducts(closetCategoryTab)
+      : pickHomeProducts(evaluation, isDefaultClothesTab),
     handleShowHome,
     handleOpenCloset,
     handleCloseCloset,

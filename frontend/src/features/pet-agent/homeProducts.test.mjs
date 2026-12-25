@@ -12,11 +12,12 @@ const hooks = registerHooks({
 const { fetchRecommendations } = await import("./api.ts");
 const { pickHomeProducts } = await import("./homeProducts.ts");
 const { products } = await import("../../entities/product/shopProducts.ts");
+const { SAMPLE_CATALOG } = await import("../../entities/product/catalog.ts");
 hooks.deregister();
 
-function evaluate(categoryTab) {
+function evaluate(categoryTab, allergens = ["닭"]) {
   return fetchRecommendations({
-    pet: { confirmedAllergens: ["닭"], preferences: [] },
+    pet: allergens === null ? null : { confirmedAllergens: allergens, preferences: [] },
     categoryTab, activeConditions: [], pinnedIds: [], previousRecommendedIds: [],
     dismissedMismatchIds: [], scenarioId: "home",
   });
@@ -42,4 +43,21 @@ test("연어는 추천하고 보유한 산양유와 닭 알레르기 간식은 �
   assert.ok(milk.product.alreadyPurchased && !milk.isSafetyConflict);
   assert.ok(chicken.isSafetyConflict);
   assert.equal(chicken.product.price, 10425);
+});
+
+test("프로필 미등록, 알레르기 없음, 연어 알레르기에서도 기본 옷 6개의 순서가 같다", () => {
+  const ids = allergens => pickHomeProducts(evaluate("clothes", allergens), true).map(item => item.productId);
+  const expected = ids(["닭"]);
+  for (const allergens of [null, [], ["연어"]]) assert.deepEqual(ids(allergens), expected);
+});
+
+test("공통 카탈로그 상품은 쇼핑몰과 추천 판정에 한 번씩만 들어간다", () => {
+  const { recommended, needsCheck, excluded } = evaluate("all");
+  const evaluated = [...recommended, ...needsCheck, ...excluded].map(item => item.product.productId);
+  const ids = SAMPLE_CATALOG.map(item => item.productId);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(evaluated.sort(), ids.sort());
+  for (const id of ids) assert.equal(products.filter(item => item.productId === id).length, 1, id);
+  assert.equal(products.find(item => item.productId === "prod-baileypet-snowpop").selected, "M");
+  assert.equal(products.find(item => item.productId === "prod-jogong-goatmilk").selected, "15g×4p");
 });

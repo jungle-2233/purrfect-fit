@@ -18,6 +18,7 @@ test("패딩 조끼를 뺀 모든 상품에 설명과 특징 3개가 있다", ()
 
 test("등록된 후기와 원료가 없으면 지어내지 않는다", () => {
   assert.equal(reviewSummary("prod-jogong-goatmilk"), null);
-  assert.deepEqual(mainIngredients("prod-jogong-goatmilk"), []);
+  assert.deepEqual(mainIngredients("prod-jogong-goatmilk"), ["산양유"]);
+  assert.deepEqual(mainIngredients("prod-pposiraegi-cube"), []);
   assert.deepEqual(mainIngredients("prod-thereal-salmon"), ["연어"]);
 });
