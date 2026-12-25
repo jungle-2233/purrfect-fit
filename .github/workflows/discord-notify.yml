@@ -29,20 +29,20 @@ jobs:
 
           if [ "$BASE" = dev ] && [ "$ACTION" != closed ]; then
             HOOK="$DEV_REVIEW_HOOK"
-            MSG="🛠️ 👀 **dev PR 리뷰 요청** — $TITLE (by $AUTHOR)
-          <$URL>"
+            MSG="🛠️ 👀 dev PR 리뷰 요청
+          — [$TITLE (by $AUTHOR)](<$URL>)"
           elif [ "$BASE" = dev ] && [ "$MERGED" = true ]; then
             HOOK="$DEV_MERGE_HOOK"
-            MSG="🛠️ ✅ **dev 머지됨** — $TITLE (by $AUTHOR)
-          <$URL>"
+            MSG="🛠️ ✅ dev 머지됨
+          — [$TITLE (by $AUTHOR)](<$URL>)"
           elif [ "$BASE" = main ] && [ "$ACTION" != closed ]; then
             HOOK="$MAIN_REVIEW_HOOK"
-            MSG="🚀 👀 **main PR 리뷰 요청** — $TITLE (by $AUTHOR)
-          <$URL>"
+            MSG="🚀 👀 main PR 리뷰 요청
+          — [$TITLE (by $AUTHOR)](<$URL>)"
           elif [ "$BASE" = main ] && [ "$MERGED" = true ]; then
             HOOK="$MAIN_MERGE_HOOK"
-            MSG="🚀 ✅ **main 머지됨** — $TITLE (by $AUTHOR)
-          <$URL>"
+            MSG="🚀 ✅ main 머지됨
+          — [$TITLE (by $AUTHOR)](<$URL>)"
           else
             exit 0
           fi
