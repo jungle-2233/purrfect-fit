@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { HeartIcon } from "./HeartIcon";
+import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { CART_LIMIT } from "@/entities/cart/cart";
 import { useProductOptions } from "../hooks/useProductOptions";

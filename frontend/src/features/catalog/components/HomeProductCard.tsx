@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { getHomeProductMeta } from "../homeData";
-import { HeartIcon } from "./HeartIcon";
+import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import type { Product } from "../types";
 
