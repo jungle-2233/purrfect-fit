@@ -68,7 +68,8 @@ export function buildProposalsFromChanges(params: {
       continue;
     }
 
-    if (selectedScope === "profile_save" && activePet) {
+    // 비선호(dislike_fit)는 MockPetProfile.preferences("선호: ...")에 섞어 저장하지 않는다.
+    if (selectedScope === "profile_save" && activePet && change.kind === "like_trait") {
       onApplyPreferenceToProfile(activePet.petId, change.value);
     }
 

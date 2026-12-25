@@ -46,7 +46,7 @@ const FIRST_VISIT: WorkspaceSnapshot = {
 
 /** start를 주면 그 상태에서 시작한다. 다른 화면에 갔다가 돌아왔을 때 쓴다. */
 export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISIT) {
-  const { activePet, updatePetProfile, restorePetSnapshot } = useMockSession();
+  const { activePet, updatePetProfile } = useMockSession();
 
   const [scenarioId, setScenarioId] = useState(start.scenarioId);
   const [isClosetOpen, setIsClosetOpen] = useState(start.isClosetOpen);
@@ -181,7 +181,7 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
           confirmedAllergens: Array.from(new Set([...pet.confirmedAllergens, target.value])),
         }));
       }
-    } else if (scope === "profile_save" && activePet) {
+    } else if (scope === "profile_save" && activePet && target.kind === "like_trait") {
       applyPref(activePet.petId, target.value);
     }
     setProposals((prev) =>
@@ -192,8 +192,24 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
   const handleUndoOrRejectProposal = (proposalId: string) => {
     const target = proposals.find((item) => item.id === proposalId);
     if (!target) return;
-    if (target.status === "applied" && target.beforePetSnapshot) {
-      restorePetSnapshot(target.beforePetSnapshot);
+    if (target.status === "applied" && activePet) {
+      if (
+        target.kind === "exclude_ingredient" &&
+        !target.beforePetSnapshot?.confirmedAllergens.includes(target.value)
+      ) {
+        updatePetProfile(activePet.petId, (pet) => ({
+          ...pet,
+          confirmedAllergens: pet.confirmedAllergens.filter((item) => item !== target.value),
+        }));
+      } else if (
+        target.kind === "like_trait" &&
+        !target.beforePetSnapshot?.preferences.includes(target.value)
+      ) {
+        updatePetProfile(activePet.petId, (pet) => ({
+          ...pet,
+          preferences: pet.preferences.filter((item) => item !== target.value),
+        }));
+      }
     }
     setActiveConditions((prev) =>
       prev.filter((cond) => !(cond.kind === target.kind && cond.value === target.value)),

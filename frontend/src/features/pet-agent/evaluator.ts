@@ -57,7 +57,13 @@ function evaluateSingleProduct(
   pinnedIds: string[],
   previousRecommendedIds: string[],
 ): EvaluatedProduct | null {
-  if (categoryTab !== "all" && product.category !== categoryTab) {
+  const isPinned = pinnedIds.includes(product.productId);
+  const categoryCond = activeConditions.find((cond) => cond.kind === "category");
+  const matchesTab =
+    categoryTab === "all"
+      ? !categoryCond || product.category === categoryCond.value
+      : product.category === categoryTab;
+  if (!matchesTab && !isPinned) {
     return null;
   }
 
@@ -65,7 +71,6 @@ function evaluateSingleProduct(
   const conflictReasons: string[] = [];
   let isSafetyConflict = false;
 
-  const isPinned = pinnedIds.includes(product.productId);
   const matchedAllergens = product.ingredients.filter((ingredient) =>
     excludedAllergens.some((allergen) => ingredient.includes(allergen)),
   );
@@ -89,7 +94,8 @@ function evaluateSingleProduct(
 
   const dislikeConds = activeConditions.filter((cond) => cond.kind === "dislike_fit");
   for (const dislike of dislikeConds) {
-    if (product.tags.some((tag) => tag.includes(dislike.value))) {
+    // "다리 끼움" 조건이 "다리 끼움 없음" 태그까지 제외하지 않도록 정확 일치로 비교한다.
+    if (product.tags.some((tag) => tag === dislike.value)) {
       conflictReasons.push(`비선호 요소 포함: ${dislike.value}`);
     }
   }
@@ -143,6 +149,19 @@ function evaluateSingleProduct(
     }
   }
 
+  const situationConds = activeConditions.filter((cond) => cond.kind === "situation");
+  for (const situation of situationConds) {
+    if (product.tags.some((tag) => tag.includes(situation.value))) {
+      reasons.push(`상황 반영: ${situation.label}`);
+    }
+  }
+
+  for (const pref of pet?.preferences ?? []) {
+    if (product.tags.some((tag) => tag.includes(pref))) {
+      reasons.push(`프로필 선호 반영: ${pref}`);
+    }
+  }
+
   return {
     product,
     bucket: "recommended",
@@ -190,6 +209,15 @@ export function evaluateCatalog(params: {
 
     if (evaluated.isPinned) {
       pinnedItems.push(evaluated);
+    }
+
+    const categoryCond = params.activeConditions.find((cond) => cond.kind === "category");
+    const matchesCurrentView =
+      params.categoryTab === "all"
+        ? !categoryCond || product.category === categoryCond.value
+        : product.category === params.categoryTab;
+    if (!matchesCurrentView) {
+      continue;
     }
 
     if (

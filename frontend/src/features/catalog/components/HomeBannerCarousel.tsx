@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { HOME_BANNERS, type HomeBannerSlide } from "../homeData";
@@ -65,21 +65,23 @@ export function HomeBannerCarousel() {
   const [trackPos, setTrackPos] = useState(SLIDE_COUNT);
   const [animate, setAnimate] = useState(true);
   const [autoplay, setAutoplay] = useState(true);
-  const [translatePx, setTranslatePx] = useState<number | null>(null);
-  const [slideWidth, setSlideWidth] = useState(960);
+  const [layout, setLayout] = useState<{ vw: number; slideWidth: number } | null>(null);
+  const isTransitioningRef = useRef(false);
+  const unlockTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const updateLayout = () => {
       const vw = window.innerWidth;
-      const nextWidth = vw <= 640 ? vw * 0.88 : Math.min(vw * 0.8, 960);
-      setSlideWidth(nextWidth);
-      setTranslatePx(trackPos * (nextWidth + SLIDE_GAP_PX) - (vw - nextWidth) / 2);
+      const slideWidth = vw <= 640 ? vw * 0.88 : Math.min(vw * 0.8, 960);
+      setLayout({ vw, slideWidth });
     };
 
     updateLayout();
     window.addEventListener("resize", updateLayout);
     return () => window.removeEventListener("resize", updateLayout);
-  }, [trackPos]);
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(unlockTimerRef.current), []);
 
   useEffect(() => {
     if (!autoplay) {
@@ -87,14 +89,30 @@ export function HomeBannerCarousel() {
     }
 
     const timer = window.setInterval(() => {
+      if (isTransitioningRef.current) {
+        return;
+      }
+      isTransitioningRef.current = true;
+      window.clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = window.setTimeout(() => {
+        isTransitioningRef.current = false;
+      }, 500);
       setAnimate(true);
       setTrackPos((prev) => prev + 1);
     }, 4800);
 
     return () => window.clearInterval(timer);
-  }, [autoplay]);
+  }, [autoplay, trackPos]);
 
-  const handleTransitionEnd = () => {
+  const handleTransitionEnd = (event: React.TransitionEvent<HTMLDivElement>) => {
+    // 내부 <img> 호버 확대 트랜지션의 종료 이벤트는 무시한다.
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+
+    window.clearTimeout(unlockTimerRef.current);
+    isTransitioningRef.current = false;
+
     if (trackPos >= SLIDE_COUNT * 2) {
       setAnimate(false);
       setTrackPos((prev) => prev - SLIDE_COUNT);
@@ -105,10 +123,23 @@ export function HomeBannerCarousel() {
   };
 
   const step = (delta: number) => {
+    // 전환 중 연타로 RING_SLIDES 범위를 벗어나 빈 칸이 보이지 않도록 막는다.
+    if (isTransitioningRef.current) {
+      return;
+    }
+    isTransitioningRef.current = true;
+    window.clearTimeout(unlockTimerRef.current);
+    unlockTimerRef.current = window.setTimeout(() => {
+      isTransitioningRef.current = false;
+    }, 500);
     setAnimate(true);
     setTrackPos((prev) => prev + delta);
   };
 
+  const slideWidth = layout?.slideWidth ?? 960;
+  const translatePx = layout
+    ? trackPos * (layout.slideWidth + SLIDE_GAP_PX) - (layout.vw - layout.slideWidth) / 2
+    : null;
   const logicalIndex = ((trackPos % SLIDE_COUNT) + SLIDE_COUNT) % SLIDE_COUNT;
 
   return (
