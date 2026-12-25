@@ -55,7 +55,7 @@ export function ProductDetail({ productId }: { productId: string }) {
       </main>
       <Link href="/pet-agent" className="fixed right-5 bottom-5 flex items-center gap-2 rounded-full bg-safe p-2 pr-4 text-sm font-bold text-white shadow-lg">
         <Image src="/figma-1223/kong-avatar.png" width={32} height={32} alt="" className="rounded-full" />
-        콩이에게 물어보기
+        내 반려동물에게 물어보기
       </Link>
     </div>
   );
