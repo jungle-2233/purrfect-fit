@@ -8,33 +8,7 @@ import { won } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
 import { CheckoutFields } from "./CheckoutFields";
-import { receiptProducts } from "../receiptProducts";
-import type { Receipt } from "@/entities/order/storage";
-
-function ReceiptSummary({ receipt }: { receipt: Receipt }) {
-  const items = receiptProducts(receipt.items);
-  return (
-    <section className="rounded-2xl bg-white p-5">
-      <div className="flex flex-wrap justify-between gap-2 font-bold">
-        <h2>주문한 상품 {items.length}종</h2>
-        <span>{won(receipt.total)}</span>
-      </div>
-      <ul className="mt-4 space-y-3 border-t border-surface-border pt-4">
-        {items.map(item => (
-          <li key={item.productId} className="flex items-center gap-3">
-            {item.imageUrl && (
-              <span className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-surface">
-                <Image src={item.imageUrl} alt="" fill sizes="56px"
-                  className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
-              </span>
-            )}
-            <span className="min-w-0 text-sm font-bold break-words">{item.name}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
+import { OrderComplete } from "./OrderComplete";
 
 export function InvalidOrderQuantity() {
   return (
@@ -110,20 +84,7 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
           <Link className="inline-block underline" href="/">홈으로</Link>
         </section>
       ) : receipt ? (
-        <section className="mx-auto max-w-[800px] space-y-5">
-          <div role="status" className="rounded-2xl bg-white p-6">
-            <h1 className="text-2xl font-black">주문이 완료됐어요</h1>
-            <p className="mt-2 break-all text-sm text-foreground-muted">주문 번호 {receipt.id}</p>
-            <p className="mt-2 font-bold text-safe">테스트 결제 완료</p>
-          </div>
-          <Image src="/figma-1223/kong-front.png" alt="콩이" width={300} height={370}
-            className="mx-auto h-64 w-auto object-contain" />
-          <ReceiptSummary receipt={receipt} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Link href="/pet-agent" className="rounded-2xl bg-brand p-4 text-center font-bold text-white">콩이 화면으로</Link>
-            <button type="button" onClick={showHistory} className="rounded-2xl border border-brand bg-white p-4 font-bold">주문 내역 보기</button>
-          </div>
-        </section>
+        <OrderComplete receipt={receipt} showHistory={showHistory} />
       ) : (
         <>
           <div className="mb-6">
