@@ -1,5 +1,5 @@
 import { parseReviews } from "./reviews";
-import type { MyInquiry, MyReview, Purchase } from "./types";
+import type { FrequentPurchase, MyInquiry, MyReview, Purchase } from "./types";
 
 // shortcut: 주문과 아직 이어지지 않아 예시 구매 상품을 돌려준다. 주문 API가 생기면 실제로 받은 상품으로 바꾼다.
 export async function fetchPurchases(): Promise<Purchase[]> {
@@ -9,6 +9,16 @@ export async function fetchPurchases(): Promise<Purchase[]> {
     { id: "example-3", productId: "prod-gatigati-bag", option: "단일 상품", purchasedOn: "2026-12-15" },
     { id: "example-4", productId: "prod-thereal-salmon", option: "20g", purchasedOn: "2026-12-12" },
     { id: "example-5", productId: "harness-padding-vest", option: "M", purchasedOn: "2026-12-12" },
+  ];
+}
+
+// shortcut: 주문 기록이 거의 없어 화면 확인용 예시를 함께 보여 준다. 주문 API가 생기면 이 함수와 화면의 "예시" 표시를 지운다.
+export async function fetchFrequentExamples(): Promise<FrequentPurchase[]> {
+  return [
+    { productId: "prod-drnuto-salmon", option: "45g", times: 4, lastOn: "2026-12-18", isExample: true },
+    { productId: "prod-thereal-salmon", option: "20g", times: 3, lastOn: "2026-12-12", isExample: true },
+    { productId: "prod-wisetail-food", option: "1.3kg", times: 2, lastOn: "2026-12-18", isExample: true },
+    { productId: "prod-jogong-goatmilk", option: "15g×4p", times: 2, lastOn: "2026-12-05", isExample: true },
   ];
 }
 
