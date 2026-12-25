@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
-import { CART_LIMIT, won } from "@/entities/cart/cart";
+import { won } from "@/entities/cart/cart";
 import { useCart } from "@/entities/cart/useCart";
 import type { Product } from "../types";
 
@@ -9,12 +9,11 @@ export function useProductOptions(item: Product) {
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const timer = useRef<number | undefined>(undefined);
-  const { count, dispatch, error, ready } = useCart();
+  const { dispatch, error, ready } = useCart();
   const { open } = useCartDialog();
   const available = item.unitPrice !== null;
   const total = item.unitPrice === null ? item.price : won(item.unitPrice * quantity);
-  const exceedsLimit = count + quantity > CART_LIMIT;
-  const canAdd = ready && available && !exceedsLimit;
+  const canAdd = ready && available;
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -31,7 +30,7 @@ export function useProductOptions(item: Product) {
 
   function changeQuantity(delta: -1 | 1) {
     const next = quantity + delta;
-    if (next < 1 || next > CART_LIMIT) return;
+    if (next < 1 || !Number.isSafeInteger(next)) return;
     dismiss();
     setQuantity(next);
   }
@@ -50,7 +49,7 @@ export function useProductOptions(item: Product) {
   }
 
   return {
-    choice, select, quantity, changeQuantity, total, available, exceedsLimit,
+    choice, select, quantity, changeQuantity, total, available,
     added, dismiss, canAdd, addToCart, openCart, error,
   };
 }

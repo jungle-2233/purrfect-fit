@@ -4,14 +4,13 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { HeartIcon } from "./HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
-import { CART_LIMIT } from "@/entities/cart/cart";
 import { useProductOptions } from "../hooks/useProductOptions";
 import type { Product } from "../types";
 
 export function ProductOptions({ item, vest, children }: {item: Product; vest: boolean; children?: ReactNode}) {
   const { liked, toggle } = useWishlist(item.productId);
   const {
-    choice, select, quantity, changeQuantity, total, available, exceedsLimit,
+    choice, select, quantity, changeQuantity, total, available,
     added, dismiss, canAdd, addToCart, openCart, error,
   } = useProductOptions(item);
 
@@ -47,8 +46,8 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
             onClick={() => changeQuantity(-1)} className="size-10 disabled:opacity-30">
             −
           </button>
-          <span className="w-10 text-center" aria-live="polite">{quantity}</span>
-          <button type="button" aria-label="수량 늘리기" disabled={quantity >= CART_LIMIT}
+          <span className="min-w-10 px-1 text-center" aria-live="polite">{quantity}</span>
+          <button type="button" aria-label="수량 늘리기"
             onClick={() => changeQuantity(1)} className="size-10 disabled:opacity-30">
             +
           </button>
@@ -91,9 +90,6 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
         )}
       </div>
       {!available && <p className="mt-2 text-sm">가격 확인 후 구매할 수 있어요.</p>}
-      {exceedsLimit && (
-        <p className="mt-3 text-sm">최대 {CART_LIMIT}개까지 담을 수 있어요. <button type="button" className="underline" aria-haspopup="dialog" onClick={openCart}>장바구니 보기</button></p>
-      )}
       {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
     </>
   );

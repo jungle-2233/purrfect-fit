@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CART_LIMIT, summarize } from "../../entities/cart/cart.ts";
+import { summarize } from "../../entities/cart/cart.ts";
 import { parseOrder } from "./directOrder.ts";
 
 const params = { product: "vest", option: "M" };
-const direct = quantity => parseOrder({ ...params, quantity }, CART_LIMIT);
+const direct = quantity => parseOrder({ ...params, quantity });
 
 test("장바구니 주문과 수량을 생략한 기존 즉시 구매 링크를 구분한다", () => {
-  assert.equal(parseOrder({}, CART_LIMIT).kind, "cart");
+  assert.equal(parseOrder({}).kind, "cart");
   assert.deepEqual(direct(undefined), {
     kind: "direct", line: { productId: "vest", option: "M", quantity: 1 },
   });
-  assert.equal(direct("10").line.quantity, 10);
+  assert.equal(direct("100").line.quantity, 100);
 });
 
 test("즉시 구매 수량이 잘못되면 장바구니 주문으로 전환하지 않는다", () => {
-  for (const value of ["", "0", "-1", "1.5", "11", "abc", "1e1", " 2 ", ["2", "3"]]) {
+  for (const value of ["", "0", "-1", "1.5", "9007199254740992", "abc", "1e1", " 2 ", ["2", "3"]]) {
     assert.equal(direct(value).kind, "invalid-quantity", String(value));
   }
 });

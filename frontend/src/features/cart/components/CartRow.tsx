@@ -9,12 +9,11 @@ interface RowProps {
   product: (typeof products)[number];
   line: CartLine;
   amount: number;
-  full: boolean;
   onRemove: () => void;
   dispatch: (action: CartAction) => void;
 }
 
-export function CartRow({ product, line, amount, full, dispatch, onRemove }: RowProps) {
+export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps) {
   const vest = product.productId === vestId;
   const label = `${product.name} ${line.option}`;
   const { navigateFromCart } = useCartDialog();
@@ -66,9 +65,9 @@ export function CartRow({ product, line, amount, full, dispatch, onRemove }: Row
           <button type="button" className="size-8 rounded-full enabled:hover:bg-surface-muted disabled:opacity-30"
             disabled={line.quantity === 1} aria-label={`${label} 수량 줄이기`}
             onClick={() => dispatch({ type: "quantity", line, delta: -1 })}>−</button>
-          <span className="w-10 text-center">{line.quantity}</span>
+          <span className="min-w-10 px-1 text-center">{line.quantity}</span>
           <button type="button" className="size-8 rounded-full enabled:hover:bg-surface-muted disabled:opacity-30"
-            disabled={full} aria-label={`${label} 수량 늘리기`}
+            aria-label={`${label} 수량 늘리기`}
             onClick={() => dispatch({ type: "quantity", line, delta: 1 })}>+</button>
         </div>
         <strong className="text-xl font-black">{won(amount)}</strong>

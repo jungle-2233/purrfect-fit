@@ -8,7 +8,7 @@ import { CartDeleteDialog } from "./CartDeleteDialog";
 import { useCartDialog } from "@/components/CartDialog";
 import { products } from "@/entities/product/shopProducts";
 import { useCart } from "@/entities/cart/useCart";
-import { CART_LIMIT, itemCount, selectedLines, summarize, won } from "@/entities/cart/cart";
+import { itemCount, selectedLines, summarize, won } from "@/entities/cart/cart";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { CartRow } from "./CartRow";
 import { GuestCartNotice } from "./GuestCartNotice";
@@ -80,7 +80,7 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.option} product={product} line={line}
                   onRemove={() => setPending({ expected: lines, target: line })}
-                  amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} />
+                  amount={amount} dispatch={dispatch} />
               ))}
               </ul>
             </div>
@@ -109,9 +109,6 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 className="h-14 w-full rounded-[18px] bg-brand font-bold text-white enabled:hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40">
                 선택 상품 주문하기
               </button>
-              <p className="text-xs leading-relaxed text-foreground-muted">
-                한 번에 {CART_LIMIT}개까지 담을 수 있어요.
-              </p>
             </aside>
           </div>
         )}

@@ -52,14 +52,13 @@ test("5만원부터 무료 배송, 삭제 시 재계산, 빈 장바구니는 0�
   assert.equal(summarize([], items).total, 0);
 });
 
-test("수량 하한과 총 10개 제한을 지킨다", () => {
+test("최소 1개를 유지하고 10개를 넘어도 수량을 늘리고 다른 옵션을 담을 수 있다", () => {
   const quantity = (lines, delta) => updateCart(lines, {type: "quantity", line: vest, delta}, items);
   assert.deepEqual(quantity([vest], -1), [vest]);
-  const full = quantity([{...vest, quantity: 9}], 1);
-  assert.equal(summarize(full, items).total, 390000);
-  assert.deepEqual(quantity(full, 1), full);
-  assert.throws(() => add(full, "L"), /10개/);
-  assert.equal(quantity(full, -1)[0].quantity, 9);
+  const eleven = quantity([{ ...vest, quantity: 10 }], 1);
+  assert.equal(eleven[0].quantity, 11);
+  assert.equal(summarize(add(eleven, "L"), items).total, 468000);
+  assert.equal(quantity(eleven, -1)[0].quantity, 10);
 });
 
 test("유효하지 않은 옵션, 가격 미정 상품, 손상된 저장값은 제외한다", () => {
@@ -70,18 +69,17 @@ test("유효하지 않은 옵션, 가격 미정 상품, 손상된 저장값은 �
   assert.deepEqual(readLines(raw, items), [vest]);
 });
 
-test("여러 개를 담을 때 다른 옵션까지 합산해 8+2는 허용하고 8+3은 거부한다", () => {
-  const lines = [{ ...vest, quantity: 6 }, { ...vest, option: "L", quantity: 2 }];
-  const addMany = quantity => updateCart(lines, { type: "add", ...vest, quantity }, items);
-  const full = addMany(2);
-  assert.deepEqual(full.map(line => line.quantity), [8, 2]);
-  assert.equal(summarize(full, items).total, 390000);
-  assert.throws(() => addMany(3), /10개/);
-  assert.deepEqual(lines.map(line => line.quantity), [6, 2]);
+test("100개를 추가한 뒤 다시 불러와도 기존 옵션과 선택 상태, 합계가 유지된다", () => {
+  const lines = [{ ...vest, quantity: 6 }, { ...vest, option: "L", quantity: 5, selected: false }];
+  const added = updateCart(lines, { type: "add", ...vest, quantity: 100 }, items);
+  const restored = readLines(JSON.stringify(added), items);
+  assert.deepEqual(restored, [{ ...vest, quantity: 106 }, lines[1]]);
+  assert.equal(summarize(selectedLines(restored), items).total, 4134000);
+  assert.equal(distinctProductCount(restored), 1);
 });
 
 test("잘못된 수량은 담기를 거부하고 주문 금액에도 반영하지 않는다", () => {
-  for (const quantity of [-1, 0, 1.5, 11, NaN]) {
+  for (const quantity of [-1, 0, 1.5, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1, NaN]) {
     const invalid = { ...vest, quantity };
     assert.throws(() => updateCart([], { type: "add", ...invalid }, items));
     assert.deepEqual(summarize([invalid, vest], items), summarize([vest], items));
