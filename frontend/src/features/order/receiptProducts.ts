@@ -14,13 +14,14 @@ export function estimatedArrival(createdAt: string) {
   const arrival = new Date(createdAt);
   if (Number.isNaN(arrival.getTime())) return null;
   arrival.setUTCDate(arrival.getUTCDate() + 3);
-  const date = arrival.toLocaleDateString("ko-KR", {
-    timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short",
-  });
-  return date.replace(" (", "(");
+  const parts = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", month: "numeric", day: "numeric", weekday: "short",
+  }).formatToParts(arrival);
+  const { month, day, weekday } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${month}월 ${day}일(${weekday})`;
 }
 
-// #19에서 착용 시안이 있는 상품 중 주문서에 먼저 나온 옷을 보여 준다.
+// 착용 이미지가 있는 옷 중 주문서에 먼저 나온 옷을 보여 준다.
 const outfits = new Map([
   ["prod-baileypet-snowpop", "/order/kong-snowpop.png"],
   ["prod-moyapet-vest", "/order/kong-floral.png"],
@@ -35,6 +36,8 @@ export function receiptDog(items: Receipt["items"]) {
 }
 
 export function receiptLabel(item: Receipt["items"][number]) {
-  const { name, option } = item;
-  return !option || option === "단일 상품" || name.endsWith(option) ? name : name + " " + option;
+  const { name, option, quantity } = item;
+  const showOption = option && option !== "단일 상품" && name.trimEnd().split(/\s+/).at(-1) !== option;
+  const label = showOption ? `${name} ${option}` : name;
+  return quantity > 1 ? `${label} · ${quantity}개` : label;
 }
