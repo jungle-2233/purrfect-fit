@@ -1,16 +1,16 @@
 """add size min columns
 
-Revision ID: df4aee73d8f5
-Revises: 9c3cea657cb9
-Create Date: 2026-12-25 23:12:39.188781
+Revision ID: ca7d12cf8079
+Revises: 996fe447b7d0
+Create Date: 2026-12-25 23:37:14.056729
 
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = 'df4aee73d8f5'
-down_revision = '9c3cea657cb9'
+revision = 'ca7d12cf8079'
+down_revision = '996fe447b7d0'
 branch_labels = None
 depends_on = None
 
