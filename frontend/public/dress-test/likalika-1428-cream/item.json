@@ -1,0 +1,87 @@
+{
+  "productId": "likalika-1428-cream",
+  "name": "모먼트 니트",
+  "color": "크림",
+  "templateType": "vest",
+  "sizes": [
+    {
+      "sizeLabel": "SM",
+      "neckCm": 22.5,
+      "chestCm": 33,
+      "backCm": 21
+    },
+    {
+      "sizeLabel": "M",
+      "neckCm": 26,
+      "chestCm": 38,
+      "backCm": 24.5
+    },
+    {
+      "sizeLabel": "L",
+      "neckCm": 29.5,
+      "chestCm": 44,
+      "backCm": 28
+    },
+    {
+      "sizeLabel": "XL",
+      "neckCm": 33,
+      "chestCm": 50,
+      "backCm": 31.5
+    },
+    {
+      "sizeLabel": "2XL",
+      "neckCm": 36.5,
+      "chestCm": 56,
+      "backCm": 35
+    }
+  ],
+  "material": {
+    "thicknessMm": 2.5
+  },
+  "lining": "#b9b9b4",
+  "textureUrl": "texture.webp",
+  "shape": {
+    "hem": [
+      1.0,
+      1.003,
+      1.006,
+      1.02,
+      1.038,
+      1.062,
+      1.04,
+      0.991,
+      0.766
+    ],
+    "width": [
+      0.74,
+      0.879,
+      0.951,
+      0.986,
+      0.999,
+      0.985,
+      0.984,
+      0.972,
+      0.958,
+      0.924,
+      0.839,
+      0.346
+    ],
+    "collar": 0.0,
+    "hemBand": 0.142
+  },
+  "points": {
+    "center": 504.0,
+    "top": 294,
+    "bottom": 936,
+    "sleeve": false,
+    "neckHalf": 134.0,
+    "collar": 0,
+    "neckFront": 364,
+    "neckFrontBy": "경계선",
+    "bottomCenter": 935,
+    "hemBand": 80,
+    "neckBand": 62,
+    "bellyBy": "옷감 이어 붙이기"
+  },
+  "status": "ready"
+}

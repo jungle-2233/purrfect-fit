@@ -1,0 +1,99 @@
+{
+  "productId": "likalika-1650-cream",
+  "name": "페블 도트 리버서블 패딩",
+  "color": "크림베이지",
+  "templateType": "vest",
+  "sizes": [
+    {
+      "sizeLabel": "SM",
+      "neckCm": 29,
+      "chestCm": 44,
+      "backCm": 25
+    },
+    {
+      "sizeLabel": "M",
+      "neckCm": 32,
+      "chestCm": 48,
+      "backCm": 28
+    },
+    {
+      "sizeLabel": "L",
+      "neckCm": 35,
+      "chestCm": 53,
+      "backCm": 31
+    },
+    {
+      "sizeLabel": "XL",
+      "neckCm": 38,
+      "chestCm": 58,
+      "backCm": 34
+    },
+    {
+      "sizeLabel": "2XL",
+      "neckCm": 41,
+      "chestCm": 63,
+      "backCm": 37
+    },
+    {
+      "sizeLabel": "3XL",
+      "neckCm": 46,
+      "chestCm": 70,
+      "backCm": 42
+    },
+    {
+      "sizeLabel": "4XL",
+      "neckCm": 51,
+      "chestCm": 77,
+      "backCm": 47
+    }
+  ],
+  "material": {
+    "thicknessMm": 7
+  },
+  "lining": "#5a4638",
+  "textureUrl": "texture.webp",
+  "shape": {
+    "hem": [
+      1.0,
+      0.989,
+      0.978,
+      0.973,
+      0.97,
+      0.97,
+      0.922,
+      0.857,
+      0.73
+    ],
+    "width": [
+      0.665,
+      0.741,
+      0.881,
+      0.933,
+      0.977,
+      0.985,
+      0.99,
+      0.995,
+      0.992,
+      0.937,
+      0.801,
+      0.235
+    ],
+    "collar": 0.111,
+    "hemBand": 0.067
+  },
+  "points": {
+    "center": 499.0,
+    "top": 335,
+    "bottom": 995,
+    "sleeve": false,
+    "neckHalf": 130.0,
+    "collar": 72,
+    "neckFront": 363,
+    "neckFrontBy": "경계선",
+    "bottomCenter": 993,
+    "hemBand": 39,
+    "neckBand": 0,
+    "bellyBy": "옷감 이어 붙이기"
+  },
+  "status": "ready"
+}

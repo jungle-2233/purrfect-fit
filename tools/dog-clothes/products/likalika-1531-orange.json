@@ -1,0 +1,18 @@
+{
+  "productId": "likalika-1531-orange",
+  "name": "팔레트 스트라이프 티셔츠",
+  "color": "오렌지",
+  "sourceUrl": "https://likalika.com/product/x/1531/",
+  "templateType": "tshirt",
+  "material": {
+    "thicknessMm": 1.4
+  },
+  "lining": "#c8472a",
+  "sizes": [
+    { "sizeLabel": "SM", "neckCm": 24, "chestCm": 33, "backCm": 22, "sleeveCm": 11 },
+    { "sizeLabel": "M", "neckCm": 26, "chestCm": 37, "backCm": 25, "sleeveCm": 12 },
+    { "sizeLabel": "L", "neckCm": 29, "chestCm": 43, "backCm": 28, "sleeveCm": 13 },
+    { "sizeLabel": "XL", "neckCm": 32, "chestCm": 49, "backCm": 31, "sleeveCm": 14 },
+    { "sizeLabel": "2XL", "neckCm": 35, "chestCm": 55, "backCm": 34, "sleeveCm": 15 }
+  ]
+}

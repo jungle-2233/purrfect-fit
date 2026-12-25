@@ -5,7 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { VIEW_SCALE, VIEW_SIDE_SCALE } from "../viewScale.js";
 import { loadDog } from "./dog.js";
 import { createFloor } from "./floor.js";
-import { keepSmooth, topLevel } from "./quality.js";
+import { keepSmooth } from "./quality.js";
 import { createUserView } from "./user-view.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
@@ -47,6 +47,8 @@ export function createDogStage(box) {
   let last = 0;
   let action = null;
   let onActionChange = () => {};
+  let strands = 0;
+  let onStrandsChange = () => {};
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
   const view = createUserView(renderer.domElement, controls, redraw);
@@ -91,7 +93,11 @@ export function createDogStage(box) {
     renderer.render(scene, camera);
   }
 
-  const quality = keepSmooth(() => dog, topLevel(), redraw, stopping.signal);
+  const quality = keepSmooth(() => dog, {
+    redraw,
+    warm: (level) => dog.warm(level, camera, scene),
+    signal: stopping.signal,
+  });
 
   function tick(now) {
     const ms = last ? now - last : 16;
@@ -107,6 +113,10 @@ export function createDogStage(box) {
     if (dog.motion.action !== action) {
       action = dog.motion.action;
       onActionChange(action);
+    }
+    if (dog.strands !== strands) {
+      strands = dog.strands;
+      onStrandsChange(strands);
     }
   }
 
@@ -150,6 +160,13 @@ export function createDogStage(box) {
       dog.setLook(look);
       frame();
     },
+    /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 옷 모양을 계산하는 동안 화면이 잠깐 멈춘다. */
+    async wear(outfit) {
+      await dog.wear(outfit);
+      last = 0;
+      quality.reset(); // 멈춘 시간을 버벅임으로 세지 않게
+      redraw();
+    },
     setStill(on) {
       still = on;
       if (still) { settle(); quality.finest(); }
@@ -162,6 +179,8 @@ export function createDogStage(box) {
     },
     /** 동작이 시작되거나 저절로 끝날 때 알려 준다. */
     onAction(callback) { onActionChange = callback; },
+    /** 기기에 맞춰 털 수가 바뀔 때 알려 준다. */
+    onStrands(callback) { onStrandsChange = callback; },
     dispose() {
       stopping.abort();
       renderer.setAnimationLoop(null);

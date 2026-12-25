@@ -8,6 +8,8 @@ import {
 } from "@/components/dog-3d/AnimatedDogViewer";
 import { BreedTestPicker } from "../breed-test/BreedTestPicker";
 import { useBreedTest } from "../breed-test/useBreedTest";
+import { DressTestPicker } from "../dress-test/DressTestPicker";
+import { useDressTest } from "../dress-test/useDressTest";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 
 const DOG_LABEL = "콩이 미리보기";
@@ -29,7 +31,9 @@ export function PetStage({ size }: PetStageProps) {
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DogAction | null>(null);
+  const [strands, setStrands] = useState(0);
   const breedTest = useBreedTest(DOG_URL, size);
+  const dressTest = useDressTest();
 
   return (
     <>
@@ -39,11 +43,14 @@ export function PetStage({ size }: PetStageProps) {
             baseUrl={breedTest.baseUrl}
             label={DOG_LABEL}
             size={breedTest.size}
+            outfit={dressTest.outfit}
+            onOutfitError={dressTest.onWearError}
             loadingMessage="콩이를 불러오는 중이에요"
             still={still}
             action={action}
             onActionChange={setAction}
             onReadyChange={setReady}
+            onStrandsChange={setStrands}
             fallback={
               <img
                 src="/figma-1223/kong-front.png"
@@ -75,8 +82,22 @@ export function PetStage({ size }: PetStageProps) {
           )}
         </div>
       </div>
-      {/* 테스트용. 지울 때는 breed-test 폴더와 함께 지운다. */}
-      <BreedTestPicker breedId={breedTest.breedId} onPick={breedTest.setBreedId} />
+      {/* 테스트용. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 강아지 아래에 놓는다. 지울 때는 dress-test, breed-test 폴더와 함께 지운다. */}
+      <div className="mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
+        <DressTestPicker
+          clothes={dressTest.clothes}
+          worn={dressTest.outfit?.item ?? null}
+          sizeLabel={dressTest.sizeLabel}
+          error={dressTest.error}
+          onToggle={dressTest.toggle}
+          onPickSize={dressTest.pickSize}
+        />
+        <BreedTestPicker
+          breedId={breedTest.breedId}
+          strands={strands}
+          onPick={breedTest.setBreedId}
+        />
+      </div>
     </>
   );
 }

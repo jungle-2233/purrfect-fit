@@ -1,0 +1,20 @@
+{
+  "productId": "likalika-1650-cream",
+  "name": "페블 도트 리버서블 패딩",
+  "color": "크림베이지",
+  "sourceUrl": "https://likalika.com/product/x/1650/",
+  "templateType": "vest",
+  "material": {
+    "thicknessMm": 7
+  },
+  "lining": "#5a4638",
+  "sizes": [
+    { "sizeLabel": "SM", "neckCm": 29, "chestCm": 44, "backCm": 25 },
+    { "sizeLabel": "M", "neckCm": 32, "chestCm": 48, "backCm": 28 },
+    { "sizeLabel": "L", "neckCm": 35, "chestCm": 53, "backCm": 31 },
+    { "sizeLabel": "XL", "neckCm": 38, "chestCm": 58, "backCm": 34 },
+    { "sizeLabel": "2XL", "neckCm": 41, "chestCm": 63, "backCm": 37 },
+    { "sizeLabel": "3XL", "neckCm": 46, "chestCm": 70, "backCm": 42 },
+    { "sizeLabel": "4XL", "neckCm": 51, "chestCm": 77, "backCm": 47 }
+  ]
+}
