@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { validateCheckout } from "../checkout";
+import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
 import { summarize, selectedLines } from "@/entities/cart/cart";
@@ -26,11 +28,24 @@ export function useOrder(direct?: CartLine) {
     }
   }
 
-  function placeOrder() {
+  function placeOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (receipt || !ready || !quote.rows.length) return;
+    const form = event.currentTarget;
+    const result = validateCheckout(new FormData(form));
+    if ("message" in result) {
+      const field = form.elements.namedItem(result.field);
+      if (field instanceof HTMLInputElement) {
+        field.setCustomValidity(result.message);
+        field.reportValidity();
+      }
+      return;
+    }
+    const checkout: Checkout = result;
     try {
       function save(current: typeof quote) {
         const next: Receipt = {
+          checkout,
           id: crypto.randomUUID(),
           createdAt: new Date().toISOString(),
           items: current.rows.map(({ line, product, amount }) => ({
@@ -54,5 +69,5 @@ export function useOrder(direct?: CartLine) {
     }
   }
 
-  return { quote, ready, receipt, history, error, placeOrder, showHistory };
+  return { quote, ready, receipt, history, error, placeOrder, showHistory, key };
 }
