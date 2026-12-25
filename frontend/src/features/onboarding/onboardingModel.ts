@@ -1,0 +1,177 @@
+import type { AllergyStatus, DogProfile } from "@/entities/pet/types";
+import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
+
+export const NEED_ORDER: OnboardingNeed[] = ["size", "allergy", "photo"];
+
+export const DEFAULT_INGREDIENTS = ["닭고기", "소고기", "연어", "곡물", "유제품"] as const;
+
+export const SIZE_TIERS: SizeTierOption[] = [
+  { key: "xs", label: "아주 작아요", rangeLabel: "3kg 미만", minKg: 1, maxKg: 2.9, defaultSliderKg: 2.0 },
+  { key: "s", label: "작은 편", rangeLabel: "3~6kg", minKg: 3, maxKg: 5.9, defaultSliderKg: 4.5 },
+  { key: "m", label: "중간 정도", rangeLabel: "6~15kg", minKg: 6, maxKg: 14.9, defaultSliderKg: 9.5 },
+  { key: "l", label: "큰 편", rangeLabel: "15kg 이상", minKg: 15, maxKg: 35, defaultSliderKg: 20.0 },
+];
+
+export const BRIDGE_DURATION_MS = 1900;
+
+export function createInitialOnboardingDraft(): OnboardingDraft {
+  return {
+    name: "",
+    needs: [],
+    activeSection: null,
+    doneSections: {},
+    sizeTierIdx: null,
+    exactKg: null,
+    sliderDisplayKg: 4.5,
+    selectedAllergies: [],
+    customAllergies: [],
+    allergyChoice: "idle",
+    discomfortNote: "",
+    photoUrl: null,
+    photoConfirmed: false,
+  };
+}
+
+export function getDisplayPetName(name: string): string {
+  const trimmed = name.trim();
+  return trimmed.length > 0 ? trimmed : "우리 아이";
+}
+
+export function resolveSizeTierIndexForKg(kg: number): number {
+  if (kg < 3) return 0;
+  if (kg < 6) return 1;
+  if (kg < 15) return 2;
+  return 3;
+}
+
+export function sortNeedsByFlow(needs: OnboardingNeed[]): OnboardingNeed[] {
+  return NEED_ORDER.filter((need) => needs.includes(need));
+}
+
+export function getNeedsCtaLabel(count: number): string {
+  if (count <= 0) return "다음";
+  return count >= 3 ? `${count}개 설정하기` : `${count}개만 설정하기`;
+}
+
+export function getStackHeaderCopy(petName: string, count: number): string {
+  if (count <= 1) return `${petName}, 이것만 알려주세요`;
+  return count >= 3 ? `고르신 ${count}가지 가볍게 볼게요` : `고르신 ${count}가지만 가볍게 볼게요`;
+}
+
+export function collectExcludedAllergies(draft: OnboardingDraft): string[] {
+  return [...draft.selectedAllergies, ...draft.customAllergies];
+}
+
+export function resolveAllergyStatus(draft: OnboardingDraft): AllergyStatus {
+  const excluded = collectExcludedAllergies(draft);
+  if (excluded.length > 0) return "has";
+  if (draft.allergyChoice === "none") return "none";
+  return "unknown";
+}
+
+export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed): string {
+  if (!draft.doneSections[need]) return "대기";
+
+  if (need === "size") {
+    if (draft.exactKg !== null) return `${draft.exactKg.toFixed(1)}kg (상세 입력)`;
+    if (draft.sizeTierIdx !== null) {
+      const tier = SIZE_TIERS[draft.sizeTierIdx];
+      return `${tier.label} (${tier.rangeLabel})`;
+    }
+    return "미확인 (비워둠)";
+  }
+
+  if (need === "allergy") {
+    const excluded = collectExcludedAllergies(draft);
+    const parts: string[] = [];
+    if (excluded.length > 0) parts.push(`${excluded.join(", ")} 제외`);
+    else if (draft.allergyChoice === "none") parts.push("딱히 없음");
+    if (draft.discomfortNote.trim()) parts.push("메모 있음");
+    return parts.length > 0 ? parts.join(" · ") : "미확인 (비워둠)";
+  }
+
+  return draft.photoUrl ? "사진 등록됨 · 3D 준비 중" : "나중에 올리기";
+}
+
+/**
+ * 기존 DogProfile 스키마를 변경하지 않고 확정된 값만 정직하게 옮긴다.
+ * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
+ * - 알레르기를 건너뛴 경우 unknown을 유지한다.
+ */
+export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfile {
+  const excluded = collectExcludedAllergies(draft);
+  const allergyStatus = resolveAllergyStatus(draft);
+  const trimmedName = draft.name.trim();
+
+  const resolvedAllergyStatus =
+    allergyStatus === "unknown" && existing ? existing.allergyStatus : allergyStatus;
+  const resolvedAllergies =
+    allergyStatus === "has"
+      ? excluded
+      : allergyStatus === "none"
+        ? []
+        : existing?.allergies ?? [];
+
+  return {
+    name: trimmedName || existing?.name || "우리 아이",
+    breed: existing?.breed ?? null,
+    birthDate: existing?.birthDate ?? null,
+    isBirthDateEstimated: existing?.isBirthDateEstimated ?? false,
+    weightKg: draft.exactKg !== null ? draft.exactKg : (existing?.weightKg ?? null),
+    neckCm: existing?.neckCm ?? null,
+    chestCm: existing?.chestCm ?? null,
+    backCm: existing?.backCm ?? null,
+    allergyStatus: resolvedAllergyStatus,
+    allergies: resolvedAllergies,
+    preferences: existing?.preferences ?? [],
+    photoUrl: draft.photoUrl ?? existing?.photoUrl ?? null,
+  };
+}
+
+export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy {
+  const name = getDisplayPetName(draft.name);
+  const highlights: string[] = [];
+  const unknowns: string[] = [];
+
+  if (draft.needs.includes("size") && draft.exactKg !== null) {
+    highlights.push(`${draft.exactKg.toFixed(1)}kg 기준 옷부터 맞추고`);
+  } else if (draft.needs.includes("size") && draft.sizeTierIdx !== null) {
+    const tier = SIZE_TIERS[draft.sizeTierIdx];
+    highlights.push(`${tier.label}(${tier.rangeLabel}) 옷부터 맞추고`);
+  } else {
+    unknowns.push("사이즈");
+  }
+
+  const excluded = collectExcludedAllergies(draft);
+  if (draft.needs.includes("allergy") && excluded.length > 0) {
+    highlights.push(`${excluded.join(", ")}은 빼고`);
+  } else if (draft.needs.includes("allergy") && draft.allergyChoice === "none") {
+    highlights.push("특별히 피할 재료 없이");
+  } else {
+    unknowns.push("피할 재료");
+  }
+
+  const notes: string[] = [];
+  if (draft.photoUrl && draft.photoConfirmed) {
+    notes.push("3D 모습은 계속 준비 중이에요. 다 되면 바로 입혀볼 수 있어요.");
+  } else if (draft.photoUrl) {
+    notes.push("올려주신 사진으로 3D 모습도 함께 준비하고 있어요.");
+  }
+  if (draft.discomfortNote.trim()) {
+    notes.push(`남겨주신 메모(“${draft.discomfortNote.trim()}”)도 기억해둘게요.`);
+  }
+  if (unknowns.length > 0) {
+    const joined = unknowns.length === 2 ? `${unknowns[0]}와 ${unknowns[1]}` : unknowns[0];
+    notes.push(`${joined}는 나중에 채우면 그때부터 맞춰드려요.`);
+  }
+
+  const headline =
+    highlights.length > 0
+      ? `${name}에겐 ${highlights.join(", ")} 먼저 보여드릴게요.`
+      : `준비 끝났어요. ${name} 기준으로 천천히 같이 볼게요.`;
+
+  return {
+    headline,
+    note: notes.length > 0 ? notes.join(" ") : "필요하면 언제든 바꿀 수 있어요.",
+  };
+}
