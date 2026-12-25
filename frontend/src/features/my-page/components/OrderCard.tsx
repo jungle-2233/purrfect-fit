@@ -27,11 +27,11 @@ function OrderItem({ item }: { item: Receipt["items"][number] }) {
         </p>
       </div>
       <Link
-        href={`/order?${new URLSearchParams({ product: productId, option })}`}
-        aria-label={`${name} 다시 사기`}
+        href={product?.soldOut ? `/products/${productId}/alternatives` : `/order?${new URLSearchParams({ product: productId, option })}`}
+        aria-label={product?.soldOut ? `${name} 품절, 대체 상품 보기` : `${name} 다시 사기`}
         className="shrink-0 rounded-full border border-(--line) bg-(--field) px-3 py-1.5 text-xs font-bold text-(--brand) hover:border-(--brand)"
       >
-        다시 사기
+        {product?.soldOut ? "품절 · 대체 상품 보기" : "다시 사기"}
       </Link>
     </li>
   );

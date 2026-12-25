@@ -8,6 +8,18 @@ import { CART_LIMIT } from "@/entities/cart/cart";
 import { useProductOptions } from "../hooks/useProductOptions";
 import type { Product } from "../types";
 
+function SoldOutButtons({ productId }: { productId: string }) {
+  return (
+    <>
+      <button type="button" disabled className="flex-1 rounded-xl bg-surface-muted py-4 font-bold text-foreground-muted">품절</button>
+      <Link href={`/products/${productId}/alternatives`}
+        className="flex-1 rounded-xl bg-safe py-4 text-center font-bold text-white hover:opacity-90">
+        대체 상품 보기
+      </Link>
+    </>
+  );
+}
+
 export function ProductOptions({ item, vest, children }: {item: Product; vest: boolean; children?: ReactNode}) {
   const { liked, toggle } = useWishlist(item.productId);
   const {
@@ -77,20 +89,22 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
           className="grid shrink-0 place-items-center rounded-xl border border-surface-border bg-white px-3">
           <HeartIcon filled={liked} />
         </button>
-        <button type="button" disabled={!canAdd} onClick={addToCart}
+        {item.soldOut && <SoldOutButtons productId={item.productId} />}
+        {!item.soldOut && <button type="button" disabled={!canAdd} onClick={addToCart}
           className="flex-1 rounded-xl border border-safe py-4 font-bold text-safe enabled:hover:bg-safe-soft disabled:opacity-60">
           장바구니 담기
-        </button>
-        {available ? (
+        </button>}
+        {!item.soldOut && (available ? (
           <Link href={{ pathname: "/order", query: { product: item.productId, option: choice, quantity } }}
             className="flex-1 rounded-xl bg-safe py-4 text-center font-bold text-white hover:opacity-90">
             즉시 구매
           </Link>
         ) : (
           <button type="button" disabled className="flex-1 rounded-xl bg-safe py-4 font-bold text-white opacity-60">즉시 구매</button>
-        )}
+        ))}
       </div>
-      {!available && <p className="mt-2 text-sm">가격 확인 후 구매할 수 있어요.</p>}
+      {item.soldOut ? <p className="mt-2 text-sm">지금은 품절이라 살 수 없어요. (예시)</p>
+        : !available && <p className="mt-2 text-sm">가격 확인 후 구매할 수 있어요.</p>}
       {exceedsLimit && (
         <p className="mt-3 text-sm">최대 {CART_LIMIT}개까지 담을 수 있어요. <button type="button" className="underline" aria-haspopup="dialog" onClick={openCart}>장바구니 보기</button></p>
       )}
