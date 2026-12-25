@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { selectedLines, remainingLines, readLines, summarize, updateCart } from "./cart.ts";
+import { distinctProductCount, selectedLines, remainingLines, readLines, summarize, updateCart } from "./cart.ts";
 
 const items = [
   { productId: "vest", choices: ["M", "L"], unitPrice: 39000 },
@@ -9,6 +9,15 @@ const items = [
 ];
 const vest = { productId: "vest", option: "M", quantity: 1 };
 const add = (lines, option) => updateCart(lines, {type: "add", productId: "vest", option}, items);
+
+test("장바구니 아이콘은 수량, 옵션, 선택 여부와 관계없이 상품 종류만 센다", () => {
+  const food = { productId: "food", option: "1kg", quantity: 5 };
+  const large = { ...vest, option: "L", selected: false };
+  assert.equal(distinctProductCount([]), 0);
+  assert.equal(distinctProductCount([food]), 1);
+  assert.equal(distinctProductCount([large]), 1);
+  assert.equal(distinctProductCount([food, vest, large]), 2);
+});
 
 test("같은 옵션은 합치고 다른 옵션은 분리하며 옵션 변경 시 수량을 보존한다", () => {
   const lines = add(add([vest], "M"), "L");

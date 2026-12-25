@@ -19,6 +19,10 @@ function merge(lines: CartLine[], next: CartLine) {
     : line);
 }
 
+export function distinctProductCount(lines: CartLine[]) {
+  return new Set(lines.map(line => line.productId)).size;
+}
+
 export function itemCount(lines: CartLine[]) {
   return lines.reduce((sum, line) => sum + line.quantity, 0);
 }
