@@ -97,7 +97,7 @@ export function OrderScreen({ direct }: { direct?: CartLine }) {
           {!ready ? <p role="status">주문 상품을 불러오고 있어요.</p> : !quote.rows.length ? (
             <div className="space-y-4 rounded-2xl bg-white p-6">
               <p>주문할 상품이 없어요.</p>
-              <Link href="/products" className="font-bold underline">상품 둘러보기</Link>
+              <Link href="/" className="font-bold underline">상품 둘러보기</Link>
               <button type="button" className="ml-5 font-bold underline" onClick={showHistory}>구매 기록 보기</button>
             </div>
           ) : (

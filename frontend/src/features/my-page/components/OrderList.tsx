@@ -17,7 +17,7 @@ function Orders() {
       <section className="flex flex-col items-center gap-3 rounded-2xl border border-(--line) bg-white px-6 py-14 text-center">
         <h2 className="text-[22px] font-bold">아직 주문한 상품이 없어요</h2>
         <p className="text-sm text-(--sub)">상품을 주문하면 여기에서 볼 수 있어요.</p>
-        <Link href="/products" className="rounded-[14px] bg-(--brand) px-5 py-3 text-sm font-bold text-white">
+        <Link href="/" className="rounded-[14px] bg-(--brand) px-5 py-3 text-sm font-bold text-white">
           상품 둘러보기
         </Link>
       </section>
