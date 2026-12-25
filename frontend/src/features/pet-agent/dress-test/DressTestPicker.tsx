@@ -1,11 +1,16 @@
 import type { ClothItem } from "@/components/dog-3d/clothItem";
 import { clothUrl } from "./api";
+import type { FitNote } from "./clothFit";
 
 interface DressTestPickerProps {
   clothes: ClothItem[];
   /** 입고 있는 옷. 벗었으면 null */
   worn: ClothItem | null;
   sizeLabel: string;
+  /** 추천 사이즈와 고른 사이즈의 여유. 강아지 치수를 아직 모르면 null */
+  fit: FitNote | null;
+  /** 우리 강아지가 아니라 품종 평균 치수로 비교했는지 */
+  isBreedAverage: boolean;
   error: string | null;
   onToggle: (item: ClothItem) => void;
   onPickSize: (sizeLabel: string) => void;
@@ -16,6 +21,8 @@ export function DressTestPicker({
   clothes,
   worn,
   sizeLabel,
+  fit,
+  isBreedAverage,
   error,
   onToggle,
   onPickSize,
@@ -58,15 +65,27 @@ export function DressTestPicker({
               type="button"
               aria-pressed={size.sizeLabel === sizeLabel}
               onClick={() => onPickSize(size.sizeLabel)}
-              className={`h-[24px] rounded-full px-2 text-[11px] font-bold transition ${
+              className={`min-h-[24px] break-keep rounded-full px-2 text-[11px] font-bold leading-tight transition ${
                 size.sizeLabel === sizeLabel
                   ? "bg-brand text-white"
                   : "bg-surface-muted text-foreground-muted hover:text-brand"
               }`}
             >
               {size.sizeLabel}
+              {fit?.pick?.sizeLabel === size.sizeLabel && (
+                <span className="text-[10px]"> {fit.pick.fits ? "추천" : "가장 가까움"}</span>
+              )}
             </button>
           ))}
+        </div>
+      )}
+      {worn && fit && (
+        <div role="status" className="mt-1 break-keep text-[11px] font-medium leading-snug text-foreground-muted">
+          {fit.slack && <p className="font-bold text-foreground">{fit.slack}</p>}
+          {fit.reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+          {isBreedAverage && <p>품종 평균 치수 기준</p>}
         </div>
       )}
       {error && (

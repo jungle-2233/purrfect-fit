@@ -1,6 +1,7 @@
 // 몸통을 감싸는 옷(조끼, 민소매, 티셔츠)의 틀. 사이즈표의 cm대로 목·가슴·등을 만들고 몸 위에 얹는다.
 import { armholes } from "./armholes.js";
-import { neckSeam, NECK_SQUASH } from "./body.js";
+import { girthAt, neckSeam, NECK_SQUASH } from "./body.js";
+import { bellyLine, pressBy, PUFF } from "./ease.js";
 import { makeFabric } from "./fabric.js";
 import { blur, clamp, COLS, mix, smooth } from "./grid.js";
 import { hangLoose, spareCloth, trunkGirth } from "./loose.js";
@@ -14,11 +15,9 @@ const HALF = COLS / 2;
 const cm = 0.01;
 const BELLY = 0.56; // 배판이 끝나는 자리. 등 길이의 몇 배
 const BELLY_MOST = 0.64; // 더 길면 뒷다리에 걸린다
-const PUFF = 0.5; // 옷이 넉넉할 때 옷 밑에 남는 털 두께. 서 있던 높이의 몇 배
-const SAG = 0.007; // 남는 천이 처지는 한도(m)
-const BIG = 0.015; // 가슴둘레가 이만큼(m) 넘게 남으면 등 길이도 헐렁하게 놓는다
+const BIG = 0.08; // 가슴둘레가 이만큼(m) 남으면 등 쪽 밑단이 꼬리 양옆으로 엉덩이까지 다 내려온다
 const THIGH = 1.1; // 배 쪽 몸이 이만큼 굵어지면 뒷다리가 시작된 것으로 본다
-const GIVE = 1.06; // 사이즈표보다 늘어나는 정도
+const GIVE = 1.05; // 목둘레가 사이즈표보다 늘어나는 정도
 
 const lerpList = (list, t) => {
   const u = clamp(t, 0, 1) * (list.length - 1),
@@ -45,7 +44,7 @@ export function makeTube(body, item, size) {
         : (backLen * shape.collar) / (1 - shape.collar)
       : 0; // 표에 목 높이가 없으면 사진 비율로
   // 1. 목솔기 자리: 목 뒤 아래쪽에서 시작해 옷의 목둘레가 들어맞는 곳까지 올라간다
-  const neck = neckSeam(body, neckLen, 1.05, collar);
+  const neck = neckSeam(body, neckLen, GIVE, collar);
   // 2. 둘레 방향 눈금 a: 등 가운데 0, 배 가운데 1. 가슴 자리에서 잰 길이로 정한다
   const legZ = (body.legs[0].z + body.legs[1].z) / 2;
   let chestS = 0;
@@ -62,15 +61,15 @@ export function makeTube(body, item, size) {
   //    등 길이가 강아지보다 긴 옷은 꼬리 앞에서 멈추고, 남는 길이는 주름이 된다
   const lay = (s, c) => body.lay(s, c, 0.3) + thick,
     backPath = walk(body, TOP, neck, lay),
-    // 가슴 자리에서 옷이 남으면 헐렁한 옷이다. 헐렁한 옷의 남는 등 길이는 꼬리 양옆으로 엉덩이까지 내려온다
+    // 가슴 자리에서 옷이 남을수록 남는 등 길이가 꼬리 양옆으로 엉덩이까지 더 내려온다
     trunk = trunkGirth(body, chestS, thick),
-    big = chestLen > trunk + BIG * S,
-    rump = (a) => mix(body.tail + 0.003 * S, body.tail * 0.35, big ? smooth(0.14, 0.3, a) : 0),
+    big = smooth(0, BIG * S, chestLen - trunk),
+    rump = (a) => mix(body.tail + 0.003 * S, body.tail * 0.35, big * smooth(0.14, 0.3, a)),
     backTo = (d, a = 0) => Math.max(backPath(d), rump(a)),
     side = lerpList(shape.hem, 1),
-    belly = Math.min(size.bellyCm ? size.bellyCm / size.backCm : BELLY, BELLY_MOST),
+    bellyPart = Math.min(size.bellyCm ? size.bellyCm / size.backCm : BELLY, BELLY_MOST),
     legBack = legZ - body.legs[0].half - 0.032 * S;
-  let bellyS = backTo(backLen * belly);
+  let bellyS = backTo(backLen * bellyPart);
   while (bellyS > 0.01 && body.place(bellyS, 0, 0)[2] > legBack) bellyS -= 0.002;
   // 배 쪽 밑단은 뒷다리가 시작되는 자리를 넘지 않는다. 넘으면 허벅지를 덮어 자루처럼 튀어나온다
   const thighAt = (c) => {
@@ -108,7 +107,7 @@ export function makeTube(body, item, size) {
     rBody[e] = body.read(body.R, sAt[e], e % COLS);
     down[e] = (lens[e % COLS] * ((e / COLS) | 0)) / (ROWS - 1);
   }
-  // 5. 줄마다 옷 둘레가 들어맞을 때까지 털을 누른다. 다 눌러도 모자라면 꽉 끼는 것이고, 천이 남으면 배 쪽으로 처진다
+  // 5. 줄마다 남거나 모자라는 천. 사이즈표와 같은 기준으로 가슴과 목을 비교해 털이 눌리는 정도를 정한다
   const at = (i, c, off, to = [0, 0, 0]) => body.place(sAt[i * COLS + c], c, rBody[i * COLS + c] + off, to),
     around = (i, squash) => {
       let sum = 0;
@@ -122,73 +121,70 @@ export function makeTube(body, item, size) {
       }
       return sum;
     },
+    chest = body.fit.measured.chestCm * cm,
+    neckEase = Math.min(0, neckLen * GIVE - girthAt(body, neck, NECK_SQUASH)), // 목이 남으면 목솔기가 내려와 맞는다
     squash = new Float32Array(ROWS),
-    ease = new Float32Array(ROWS),
     tight = new Float32Array(ROWS),
     wants = new Float32Array(ROWS), // 줄마다 옷의 둘레(m)
     fulls = new Float32Array(ROWS), // 줄마다 털 위로 잰 몸 둘레
-    mosts = new Float32Array(ROWS),
     wide = Math.max(...shape.width);
   for (let i = 0; i < ROWS; i++) {
     const t = i / (ROWS - 1),
       profile = Math.max(lerpList(shape.width, t) / wide, smooth(0.6, 0.75, t) * 0.9), // 밑단 모서리가 둥글어 좁게 찍힌 것은 둘레가 아니다
       open = smooth(0, 0.34, t),
-      own = mix(neckLen, chestLen * profile, open),
-      want = own * GIVE,
-      most = mix(NECK_SQUASH, PUFF, smooth(0, 0.16, t)) * mix(1, 0.55, smooth(0.84, 1, t)); // 목과 밑단은 조금 더 눌린다
-    const full = around(i, most);
-    wants[i] = own;
-    fulls[i] = full;
-    mosts[i] = mix(NECK_SQUASH, PUFF, smooth(0, 0.16, t));
-    let [low, high] = [0.06, most];
-    if (full <= want) low = most;
-    else
-      for (let k = 0; k < 7; k++) {
-        const middle = (low + high) / 2;
-        if (around(i, middle) > want) high = middle;
-        else low = middle;
-      }
-    squash[i] = low;
-    ease[i] = Math.max(0, want - full) / (2 * Math.PI);
-    tight[i] = full > want ? clamp(1 - want / around(i, 0.06), 0, 0.3) / 0.3 : 0;
+      most = mix(NECK_SQUASH, PUFF, smooth(0, 0.16, t)) * mix(1, 0.55, smooth(0.84, 1, t)), // 목과 밑단은 조금 더 눌린다
+      press = pressBy(mix(neckEase, chestLen - chest, open), chest);
+    wants[i] = mix(neckLen, chestLen * profile, open);
+    fulls[i] = around(i, most);
+    squash[i] = Math.min(most, press.squash);
+    tight[i] = press.tight;
   }
-  const calm = (v) => {
-    for (let k = 0; k < 6; k++)
-      for (let i = 1; i < ROWS - 1; i++) v[i] = (v[i - 1] + v[i] * 2 + v[i + 1]) / 4;
-  };
-  calm(squash);
-  calm(ease);
-  calm(tight);
   // 6. 앞다리 구멍
-  const { spare, loose: isLoose } = spareCloth(wants, fulls, trunk),
+  const spare = spareCloth(wants, fulls, trunk),
     grow = Math.max(1, chestLen / trunk),
-    hung = isLoose
-      ? hangLoose(body, {
-          rows: ROWS,
-          base: (i, c) => at(i, c, body.lay(sAt[i * COLS + c], c, mosts[i]) + thick),
-          share,
-          spare,
-          squash: mosts,
-          lens,
-          cut: Float32Array.from({ length: COLS }, (_, c) => (share(c) < 0.5 ? backLen * lerpList(shape.hem, share(c) * 2) : 0)),
-          thick,
-          grow,
-        })
-      : null,
-    arms = hung?.arms ?? armholes(body, ROWS, at),
-    { hole, away, angle } = arms;
-  // 7. 두께와 처짐을 더해 옷 겉면을 만든다
+    flat = armholes(body, ROWS, at);
+  // 7. 두께를 더해 몸에 얹힌 옷 겉면을 만든다
   const lift = new Float32Array(N),
     fold = new Float32Array(N),
     puff = (x, w) => Math.sqrt(clamp(1 - (1 - clamp(x / w, 0, 1)) ** 2, 0, 1));
   for (let e = 0; e < N; e++) {
     const i = (e / COLS) | 0,
       c = e % COLS,
-      top = (1 + Math.cos(((c - TOP) / HALF) * Math.PI)) / 2,
       hem = Math.min(lens[c] - down[e], collar ? 1 : down[e] + 0.004),
-      edge = Math.min(hem, hole[e]),
-      slack = SAG * S * (1 - Math.exp(-ease[i] / (SAG * S))), // 아주 남는 천은 다 처지지 않고 주름으로 접힌다
-      hang = slack * (0.12 + 1.75 * (1 - top) ** 1.2) * mix(1, 0.35, smooth(0.6, 1, i / (ROWS - 1))); // 밑단은 몸 쪽으로 오므라든다
+      edge = Math.min(hem, flat.hole[e]);
+    lift[e] =
+      body.lay(sAt[e], c, squash[i] * mix(0.75, 1, smooth(0, 0.02, flat.hole[e]))) * (1 - 0.35 * tight[i]) +
+      thick * (0.35 + 0.65 * puff(edge, 0.011) * (1 - 0.4 * tight[i]));
+  }
+  // 천은 몸의 오목한 곳까지 따라 들어가지 않고 건너간다. 두꺼운 옷일수록 더 그렇다
+  const smoothLift = blur(lift, ROWS, COLS, 0.9, 0.9),
+    outer = smoothLift.map((v, e) => v + rBody[e]),
+    across = blur(outer, ROWS, COLS, 9, 7),
+    stiff = mix(0.45, 0.85, smooth(0.001, 0.006, thick)),
+    belly = blur(bellyLine(outer, down, { rows: ROWS, share, tight }), ROWS, COLS, 2, 3),
+    snug = smoothLift.map((v, e) => {
+      const edge = Math.min(lens[e % COLS] - down[e], down[e], flat.hole[e]);
+      return v + Math.max(belly[e], clamp(across[e] - outer[e], 0, 0.007 * S) * stiff * smooth(0, 0.04, edge));
+    });
+  // 8. 남는 천은 배와 옆으로 처진다
+  const hung =
+      Math.max(...spare) > 0
+        ? hangLoose(body, {
+            rows: ROWS,
+            base: (i, c) => at(i, c, snug[i * COLS + c]),
+            share,
+            spare,
+            squash,
+            lens,
+            cut: Float32Array.from({ length: COLS }, (_, c) => (share(c) < 0.5 ? backLen * lerpList(shape.hem, share(c) * 2) : 0)),
+            thick,
+            grow,
+          })
+        : null,
+    arms = hung?.arms ?? flat,
+    { hole, away, angle } = arms;
+  for (let e = 0; e < N; e++) {
+    const c = e % COLS;
     fold[e] =
       wrinkle(
         {
@@ -198,29 +194,16 @@ export function makeTube(body, item, size) {
           hole: hole[e] / S,
           angle: angle[e],
           side: share(c),
-          loose: (hung ? spare[i] * 0.25 : slack) / S,
+          loose: (spare[(e / COLS) | 0] * 0.25) / S,
         },
         thick,
       ) * S;
-    lift[e] =
-      body.lay(sAt[e], c, squash[i] * mix(0.75, 1, smooth(0, 0.02, hole[e]))) * (1 - 0.35 * tight[i]) +
-      thick * (0.35 + 0.65 * puff(edge, 0.011) * (1 - 0.4 * tight[i])) +
-      hang * clamp(edge / 0.018, 0.35, 1);
   }
-  // 천은 몸의 오목한 곳까지 따라 들어가지 않고 건너간다. 두꺼운 옷일수록 더 그렇다
-  const smoothLift = blur(lift, ROWS, COLS, 0.9, 0.9),
-    outer = smoothLift.map((v, e) => v + rBody[e]),
-    across = blur(outer, ROWS, COLS, 9, 7),
-    stiff = mix(0.45, 0.85, smooth(0.001, 0.006, thick)),
-    snug = smoothLift.map((v, e) => {
-      const edge = Math.min(lens[e % COLS] - down[e], down[e], hole[e]);
-      return v + clamp(across[e] - outer[e], 0, 0.007 * S) * stiff * smooth(0, 0.04, edge) + fold[e];
-    }),
-    off = hung ? fold : snug,
+  const off = hung ? fold : snug.map((v, e) => v + fold[e]),
     calmOff = blur(off, ROWS, COLS, 3, 3),
     crease = off.map((v, e) => clamp(1 + (v - calmOff[e]) * 170, 0.55, 1.06)), // 골에 지는 그늘
     ring0 = Array.from({ length: COLS }, (_, c) => rBody[c] + off[c]);
-  // 8. 옷 겉면의 점. extra만큼 겉으로 더 띄우고 up만큼 목 쪽으로 당긴다
+  // 9. 옷 겉면의 점. extra만큼 겉으로 더 띄우고 up만큼 목 쪽으로 당긴다
   const spot = hung
     ? (e, extra = 0) => [0, 1, 2].map((k) => hung.pos[e * 3 + k] + hung.nor[e * 3 + k] * (off[e] + extra))
     : (e, extra = 0, up = 0) => body.place(sAt[e] + up, e % COLS, rBody[e] + off[e] + extra);

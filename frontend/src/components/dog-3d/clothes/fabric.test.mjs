@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { makeFabric } from "./fabric.js";
-import { spareCloth } from "./loose.js";
 
 const items = ["1428-cream", "1429-blue", "1531-orange", "1650-cream"].map((name) =>
   JSON.parse(readFileSync(new URL(`../../../../public/dress-test/likalika-${name}/item.json`, import.meta.url))),
@@ -29,11 +28,4 @@ test("등의 큰 그림은 작은 사이즈에서도 밑단 띠 앞에서 끝난
       const { scale } = makeFabric(shape, size);
       assert.ok(shape.fabric.motifCm * scale <= size.backCm * (1 - (shape.hemBand ?? 0)) + 1e-9);
     }
-});
-
-test("맞거나 작은 옷은 헐렁한 옷으로 보지 않는다", () => {
-  const rows = (v) => new Float32Array(40).fill(v);
-  assert.equal(spareCloth(rows(0.4), rows(0.42), 0.41).loose, false);
-  assert.equal(spareCloth(rows(0.42), rows(0.42), 0.41).loose, false);
-  assert.equal(spareCloth(rows(0.5), rows(0.42), 0.41).loose, true);
 });
