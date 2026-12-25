@@ -24,10 +24,12 @@
   - 필요한 데이터는 `def` 의존성에서 `with Session(engine) as db:`로 읽고, `with` 안에서 스키마로 바꿔 반환한다. 테이블 객체를 그대로 반환하면 세션이 닫힌 뒤 에러가 날 수 있다.
 - 기본 키는 `uuid4`로 만든 UUID다: `id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)`
 - `CheckConstraint`에는 `name`을 꼭 적는다.
+- 카테고리와 원료 코드(`category`, `ingredient_code`)는 DB가 검사하지 않는다. 저장하기 전에 `common_codes`에 있는 값인지 `service.py`에서 확인한다.
+- 사이즈 판정, 알레르기 판정, 추천 결과는 저장하지 않고 계산한다.
 
 ## 마이그레이션
 
-- 테이블은 담당자만 고친다. 다른 사람 테이블을 고쳐야 하면 먼저 물어본다.
+- 테이블은 최상위 `AGENTS.md`의 "공통 DB" 규칙대로 승인받은 뒤에만 고친다. 다른 사람 테이블이면 담당자의 확인도 받는다.
 - 모델을 고쳤으면 `uv run alembic revision --autogenerate -m "add pets"`로 변경 파일을 만들고, 내용을 읽어 확인한 뒤 함께 커밋한다. 이름을 바꾼 칸은 삭제 후 추가로 만들어질 수 있어 데이터가 사라진다.
 - dev에 합쳐진 변경 파일은 고치지 않고 새로 만든다.
 - `Multiple head revisions` 에러가 나면 나중에 합치는 사람이 고친다. 자기 변경을 `uv run alembic downgrade`로 되돌리고 자기 파일을 지운 뒤, 최신 dev를 받아 `upgrade head` 하고 다시 만든다.
