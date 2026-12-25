@@ -83,10 +83,22 @@ test("비워 둔 항목은 상업용 안내 문구로 나중에 채우도록 알
   };
   const copy = buildClosingCopy(draft);
 
-  assert.match(copy.headline, /닭고기/);
+  assert.match(copy.headline, /닭고기는 빼고/);
   assert.match(copy.note, /3D 모습은 계속 준비 중이에요/);
   assert.match(copy.note, /사이즈는 나중에 채우면 그때부터 맞춰드려요/);
   assert.match(copy.note, /귀를 긁어요/);
+});
+
+test("받침이 있는 제외 재료에는 조사 '은'을 붙인다", () => {
+  const draft = {
+    ...createInitialOnboardingDraft(),
+    name: "콩이",
+    needs: ["allergy"],
+    selectedAllergies: ["곡물"],
+  };
+  const copy = buildClosingCopy(draft);
+
+  assert.match(copy.headline, /곡물은 빼고/);
 });
 
 test("사이즈와 피할 재료를 모두 비워 두면 자연스러운 조사로 안내한다", () => {

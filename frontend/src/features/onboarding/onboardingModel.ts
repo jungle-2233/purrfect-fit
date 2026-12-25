@@ -128,6 +128,18 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
   };
 }
 
+function hasFinalConsonant(word: string): boolean {
+  const lastChar = word.trim().at(-1);
+  if (!lastChar) return false;
+  const code = lastChar.charCodeAt(0);
+  if (code < 0xac00 || code > 0xd7a3) return false;
+  return (code - 0xac00) % 28 !== 0;
+}
+
+function withTopicParticle(word: string): string {
+  return `${word}${hasFinalConsonant(word) ? "은" : "는"}`;
+}
+
 export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy {
   const name = getDisplayPetName(draft.name);
   const highlights: string[] = [];
@@ -144,7 +156,7 @@ export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy 
 
   const excluded = collectExcludedAllergies(draft);
   if (draft.needs.includes("allergy") && excluded.length > 0) {
-    highlights.push(`${excluded.join(", ")}은 빼고`);
+    highlights.push(`${withTopicParticle(excluded.join(", "))} 빼고`);
   } else if (draft.needs.includes("allergy") && draft.allergyChoice === "none") {
     highlights.push("특별히 피할 재료 없이");
   } else {
@@ -162,7 +174,7 @@ export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy 
   }
   if (unknowns.length > 0) {
     const joined = unknowns.length === 2 ? `${unknowns[0]}와 ${unknowns[1]}` : unknowns[0];
-    notes.push(`${joined}는 나중에 채우면 그때부터 맞춰드려요.`);
+    notes.push(`${withTopicParticle(joined)} 나중에 채우면 그때부터 맞춰드려요.`);
   }
 
   const headline =
