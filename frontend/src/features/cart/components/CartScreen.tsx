@@ -29,7 +29,7 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
 
   const [pending, setPending] = useState<{
     expected: CartLine[];
-    target: "selected" | "all";
+    target: CartLine | "selected" | "all";
   }>();
   const closeHref = cartReturnPath(from, products);
 
@@ -79,6 +79,7 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
               <ul className="space-y-4" aria-label="담은 상품">
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.option} product={product} line={line}
+                  onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} full={count >= CART_LIMIT} dispatch={dispatch} />
               ))}
               </ul>
@@ -118,11 +119,14 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
       {pending && pending.expected === lines && (
         <CartDeleteDialog
           message={pending.target === "all" ? "장바구니의 모든 상품을 삭제할까요?"
-            : `선택한 상품 ${selected.length}개를 삭제할까요?`}
+            : pending.target === "selected" ? `선택한 상품 ${selected.length}개를 삭제할까요?`
+            : "이 상품을 삭제할까요?"}
           cancel={() => setPending(undefined)}
           confirm={() => {
             setPending(undefined);
-            dispatch({ type: "removeMany", expected: pending.expected, all: pending.target === "all" });
+            dispatch(typeof pending.target === "string"
+              ? { type: "removeMany", expected: pending.expected, all: pending.target === "all" }
+              : { type: "remove", line: pending.target });
           }} />
       )}
     </Container>

@@ -10,10 +10,11 @@ interface RowProps {
   line: CartLine;
   amount: number;
   full: boolean;
+  onRemove: () => void;
   dispatch: (action: CartAction) => void;
 }
 
-export function CartRow({ product, line, amount, full, dispatch }: RowProps) {
+export function CartRow({ product, line, amount, full, dispatch, onRemove }: RowProps) {
   const vest = product.productId === vestId;
   const label = `${product.name} ${line.option}`;
   const { navigateFromCart } = useCartDialog();
@@ -43,7 +44,8 @@ export function CartRow({ product, line, amount, full, dispatch }: RowProps) {
                 event.preventDefault();
                 navigateFromCart(href);
               }} className="font-bold leading-6 hover:underline">{product.name}</Link>
-          <button type="button" aria-label={`${label} 삭제`} onClick={() => dispatch({ type: "remove", line })}
+          <button type="button" aria-label={`${label} 삭제`} aria-haspopup="dialog"
+            onClick={onRemove}
             className="shrink-0 rounded-full border border-surface-border bg-surface px-3.5 py-1 text-xs hover:bg-surface-muted">
             삭제
           </button>
