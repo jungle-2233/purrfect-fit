@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { FeatureCards, InfoTabs, ShippingInfo } from "./InfoParts";
 
 const features = [
   ["앞지퍼 간편 착용", "머리나 뒷다리를 끼우지 않고 앞으로 감싸 지퍼로 잠가요."],
@@ -14,11 +15,7 @@ const tabs = [
 export function VestInfo() {
   return (
     <>
-      <nav className="my-7 flex gap-6 overflow-x-auto border-y border-surface-border text-sm font-bold md:gap-12">
-        {tabs.map(([id,title]) => (
-          <a className="shrink-0 border-b-2 border-transparent py-5 hover:border-safe focus:border-safe" key={id} href={`#${id}`}>{title}</a>
-        ))}
-      </nav>
+      <InfoTabs tabs={tabs} />
       <section id="detail" className="scroll-mt-32 space-y-5">
         <div className="grid overflow-hidden rounded-2xl bg-[#fbf5ef] md:grid-cols-[2fr_3fr]">
           <div className="self-center p-8 lg:p-12">
@@ -30,14 +27,7 @@ export function VestInfo() {
             <Image fill sizes="720px" src="/catalog/snow.png" alt="눈길에서 패딩을 입은 강아지" className="object-cover" />
           </div>
         </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          {features.map(([title,desc],i) => (
-            <div key={title} className="rounded-xl bg-[#f5f8f5] p-6">
-              <b className="text-sm text-safe">0{i+1}</b><h3 className="my-2 font-bold">{title}</h3>
-              <p className="text-sm">{desc}</p>
-            </div>
-          ))}
-        </div>
+        <FeatureCards features={features} />
         <div className="grid gap-5 sm:grid-cols-2">
           {features.slice(0,2).map(([title,desc],i) => (
             <figure key={title} className="overflow-hidden rounded-xl border border-surface-border">
@@ -87,11 +77,7 @@ export function VestInfo() {
           <p className="mt-3">같은 하네스를 쓰는 보호자 5명 중 4명이 편하게 착용했어요. 큰 D링은 빡빡할 수 있어요.</p>
         </details>
       </section>
-      <section id="shipping" className="scroll-mt-32 border-t border-surface-border py-8 leading-8">
-        <h2 className="mb-4 text-xl font-bold">배송 · 교환 · 반품 안내</h2>
-        <p>배송비 3,000원 (50,000원 이상 무료) · 평일 오후 2시 이전 주문 시 당일 출고</p>
-        <p>수령 후 7일 이내 접수 · 단순 변심 반품 배송비 3,000원 (교환 왕복 6,000원)</p>
-      </section>
+      <ShippingInfo />
     </>
   );
 }

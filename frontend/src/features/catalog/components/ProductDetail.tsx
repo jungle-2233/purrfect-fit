@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ShopHeader } from "@/components/ShopHeader";
 import { products, related, selectProducts, vestId } from "../catalog";
+import { reviewSummary } from "../productInfo";
 import { CategoryNav } from "./CategoryNav";
 import { ProductGrid } from "./ProductGrid";
+import { ProductInfo } from "./ProductInfo";
 import { ProductOptions } from "./ProductOptions";
 import { VestGallery } from "./VestGallery";
 import { VestInfo } from "./VestInfo";
@@ -13,6 +15,7 @@ export function ProductDetail({ productId }: { productId: string }) {
   const item = products.find(product => product.productId === productId);
   if (!item) notFound();
   const vest = productId === vestId;
+  const review = reviewSummary(productId);
 
   return (
     <div className="min-h-screen bg-white text-[#18231d]">
@@ -42,12 +45,12 @@ export function ProductDetail({ productId }: { productId: string }) {
             <p className="mt-3 border-b border-surface-border pb-5 text-2xl font-bold">{item.price}</p>
             {!vest && <div className="mt-5 space-y-3">
               <p className="text-sm text-safe">{item.tags.join(" · ")}</p>
-              {item.summary && <p>후기 요약 · {item.summary}</p>}
+              {review && <p>후기 요약 · {review}</p>}
             </div>}
             <ProductOptions item={item} vest={vest} />
           </section>
         </div>
-        {vest && <VestInfo />}
+        {vest ? <VestInfo /> : <ProductInfo item={item} />}
         <section className="mt-10 border-t border-surface-border pt-8">
           <h2 className="mb-5 text-xl font-black">함께 보기 좋은 상품</h2>
           <ProductGrid items={selectProducts(related.filter(id => id !== productId))} />
