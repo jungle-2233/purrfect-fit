@@ -6,7 +6,7 @@ import { useWishlist } from "@/entities/product/useWishlist";
 import { withParticle } from "../particle";
 import { type PetFit, resultLabels } from "../petFit";
 import type { Product } from "../types";
-import { HeartIcon } from "./HeartIcon";
+import { HeartIcon } from "@/components/HeartIcon";
 
 const tones = {
   good: { badge: "bg-safe-soft text-safe", border: "border-surface-border" },
