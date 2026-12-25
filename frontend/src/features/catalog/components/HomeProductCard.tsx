@@ -6,7 +6,7 @@ import { AssetImage } from "@/components/AssetImage";
 import { CART_LIMIT } from "@/entities/cart/cart";
 import { useCart } from "@/entities/cart/useCart";
 import { getHomeProductMeta } from "../homeData";
-import { HeartIcon } from "./HeartIcon";
+import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import type { Product } from "../types";
 

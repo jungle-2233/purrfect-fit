@@ -10,10 +10,12 @@ import { orderKey, readOrders, saveReceipt, submitOrder, type Receipt } from "@/
 import { products } from "@/entities/product/shopProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
 
-export function useOrder(direct?: CartLine) {
+export function useOrder(direct?: CartLine[]) {
   const { session } = useMockSession();
   const { lines, ready, completeCheckout } = useCart();
-  const quote = summarize(direct ? [direct] : selectedLines(lines), products);
+  const summary = summarize(direct ?? selectedLines(lines), products);
+  const invalid = direct && summary.rows.length !== direct.length;
+  const quote = invalid ? summarize([], products) : summary;
   const [receipt, setReceipt] = useState<Receipt>();
   const [history, setHistory] = useState<Receipt[]>();
   const [error, setError] = useState("");
@@ -69,5 +71,5 @@ export function useOrder(direct?: CartLine) {
     }
   }
 
-  return { quote, ready, receipt, history, error, placeOrder, showHistory, key };
+  return { quote, ready, receipt, history, error: invalid ? "주문할 상품의 가격과 옵션을 다시 확인해 주세요." : error, placeOrder, showHistory, key };
 }
