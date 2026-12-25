@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { DogOutfit } from "./clothItem";
 import type { DogLook } from "./dogLook";
 import { EmptyFloor } from "./EmptyFloor";
 
@@ -18,9 +19,11 @@ type Stage = {
   load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
   setSize(size: DogSize): void;
   setLook(look: DogLook | null): void;
+  wear(outfit: DogOutfit | null): Promise<void>;
   setStill(on: boolean): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
+  onStrands(callback: (strands: number) => void): void;
   dispose(): void;
 };
 
@@ -33,6 +36,10 @@ type AnimatedDogViewerProps = {
   size: DogSize;
   /** 사진에서 읽은 특징. 없으면 기본 강아지가 나온다. */
   look?: DogLook | null;
+  /** 입힐 옷. 없으면 벗은 모습이다. 바꿀 때만 새 객체를 넘긴다. */
+  outfit?: DogOutfit | null;
+  /** 옷을 입히지 못했을 때 */
+  onOutfitError?: () => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -43,6 +50,8 @@ type AnimatedDogViewerProps = {
   action?: DogAction | null;
   onActionChange?: (action: DogAction | null) => void;
   onReadyChange?: (ready: boolean) => void;
+  /** 이 기기에 맞춰 그리는 털 수가 바뀔 때 */
+  onStrandsChange?: (strands: number) => void;
 };
 
 /** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. */
@@ -51,12 +60,15 @@ export function AnimatedDogViewer({
   baseUrl,
   size,
   look = null,
+  outfit = null,
+  onOutfitError,
   loadingMessage,
   fallback,
   still = false,
   action = null,
   onActionChange,
   onReadyChange,
+  onStrandsChange,
 }: AnimatedDogViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   // 어떤 강아지의 결과인지 함께 기억해서, 주소가 바뀌면 저절로 "불러오는 중"이 된다.
@@ -67,10 +79,10 @@ export function AnimatedDogViewer({
   const ready = stage !== null;
   const failed = failedUrl === baseUrl;
 
-  const latest = useRef({ size, look, onActionChange, onReadyChange });
+  const latest = useRef({ size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange });
   useEffect(() => {
-    latest.current = { size, look, onActionChange, onReadyChange };
-  }, [size, look, onActionChange, onReadyChange]);
+    latest.current = { size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange };
+  }, [size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange]);
 
   useEffect(() => {
     let stopped = false;
@@ -81,6 +93,7 @@ export function AnimatedDogViewer({
         if (stopped || !box.current) return;
         made = createDogStage(box.current) as Stage;
         made.onAction((next) => latest.current.onActionChange?.(next));
+        made.onStrands((strands) => latest.current.onStrandsChange?.(strands));
         await made.load(baseUrl, latest.current.size, latest.current.look);
         if (stopped) return;
         setFailedUrl(null);
@@ -111,6 +124,10 @@ export function AnimatedDogViewer({
   useEffect(() => {
     stage?.setLook(look);
   }, [stage, look]);
+
+  useEffect(() => {
+    stage?.wear(outfit).catch(() => latest.current.onOutfitError?.());
+  }, [stage, outfit]);
 
   useEffect(() => {
     stage?.setStill(still);

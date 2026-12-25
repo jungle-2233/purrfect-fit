@@ -1,0 +1,82 @@
+{
+  "productId": "likalika-1651-beige",
+  "name": "포니 니트 판초",
+  "color": "베이지",
+  "templateType": "poncho",
+  "sizes": [
+    {
+      "sizeLabel": "SM",
+      "neckCm": 26.5,
+      "backCm": 22,
+      "widthCm": 28,
+      "collarCm": 8.5,
+      "chestCm": null
+    },
+    {
+      "sizeLabel": "M",
+      "neckCm": 29.5,
+      "backCm": 25,
+      "widthCm": 31,
+      "collarCm": 8.5,
+      "chestCm": null
+    },
+    {
+      "sizeLabel": "L",
+      "neckCm": 32.5,
+      "backCm": 28,
+      "widthCm": 34,
+      "collarCm": 8.5,
+      "chestCm": null
+    },
+    {
+      "sizeLabel": "XL",
+      "neckCm": 35.5,
+      "backCm": 31,
+      "widthCm": 37,
+      "collarCm": 9.5,
+      "chestCm": null
+    },
+    {
+      "sizeLabel": "2XL",
+      "neckCm": 37.5,
+      "backCm": 34,
+      "widthCm": 40,
+      "collarCm": 10.5,
+      "chestCm": null
+    }
+  ],
+  "material": {
+    "thicknessMm": 3,
+    "bump": 2
+  },
+  "lining": "#8f786c",
+  "fringeColor": "#b09488",
+  "textureUrl": "texture.webp",
+  "shape": {
+    "hemHalf": 0.632,
+    "tipY": 0.358,
+    "photoTop": 0.2457,
+    "photoBottom": 0.9921,
+    "photoHalf": 0.4608,
+    "collarTop": 0.0287,
+    "collarBottom": 0.2011,
+    "collarHalf": 0.1622,
+    "frontLength": 0.45,
+    "fringeCm": 5.3,
+    "fringeCount": [
+      30,
+      13
+    ]
+  },
+  "points": {
+    "center": 499.5,
+    "collarTop": 337,
+    "neck": 489,
+    "neckHalf": 136.5,
+    "tipY": 662,
+    "tipHalf": 285.5,
+    "hemY": 972,
+    "hemHalf": 180.5
+  },
+  "status": "ready"
+}

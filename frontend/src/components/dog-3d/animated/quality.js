@@ -1,72 +1,150 @@
-// 기기가 매끄럽게 그릴 수 있는 만큼만 털을 곱게 그린다. 단계는 dog.js의 LEVELS에 있다.
+// 기기가 매끄럽게 그릴 수 있는 데까지 털을 조금씩 늘린다. 단계는 dog.js의 LEVELS에 있다.
 import { LEVELS } from "./dog.js";
 
-const FULL = LEVELS.length - 1; // 나머지 털 파일(dog-more.bin)이 있어야 하는 단계
-const GOOD_MS = 17.4; // 한 장면이 이보다 빠르면(약 58장면/초) 한 단계 곱게 그려 본다
-const BAD_MS = 20.5; // 이보다 느리면(약 49장면/초) 한 단계 가볍게 그린다
-const SETTLE_MS = 400; // 단계를 바꾼 직후의 끊김은 세지 않는다
-const LOOK_MS = 1000; // 그 뒤 이만큼 재서 정한다
+const FULL = LEVELS.length - 1;
+const SHADED = LEVELS.findIndex((level) => !level.light); // 털끼리의 그림자를 켜는 첫 단계
+const GOOD_MS = 17.4; // 한 장면이 이보다 빠르면(약 58장면/초) 한 단계 올려 본다
+const BAD_MS = 19; // 잘 그리던 단계가 이보다 느려지면(약 53장면/초) 한 단계 내린다
+const SETTLE_MS = 500; // 단계를 바꾸고 털이 다 늘어날 때까지는 세지 않는다
+const LOOK_MS = 600; // 그 뒤 이만큼 재서 정한다
+const SKIP = 2; // 잴 때마다 가장 느린 장면 몇 개는 뺀다. 화면의 다른 일 때문에 잠깐 끊긴 것이다
+const REST_MS = 5000; // 내려온 뒤 이만큼 쉬었다가 한 번만 다시 올려 본다
 
-/** 휴대폰과 태블릿은 칸이 작아 차이가 거의 안 보이므로, 큰 파일을 받아야 하는 마지막 단계는 쓰지 않는다. */
-export function topLevel() {
-  return window.matchMedia("(pointer: coarse)").matches ? FULL - 1 : FULL;
+/** 이 기기에서 올라갈 수 있는 단계. 강아지를 바꾸거나 다른 화면에 갔다 와도 기억하고, 새로고침하면 다시 잰다. */
+const thisDevice = { highest: FULL };
+
+/** 휴대폰과 태블릿은 멈춘 화면에서 속도를 잴 수 없으므로, 처음 받은 털까지만 쓴다. */
+function isTouch() {
+  return window.matchMedia("(pointer: coarse)").matches;
 }
 
-/** 가장 가벼운 단계에서 시작해, 매끄러우면 한 단계씩 곱게 그리고 버벅이면 되돌아가 거기에 머문다. */
-export function keepSmooth(getDog, top, redraw, signal) {
-  let highest = top;
+/**
+ * 가장 가벼운 단계에서 시작해, 매끄러우면 한 단계씩 올리고 버벅이면 되돌아간다. 두 번 버벅인 단계로는 다시 올라가지 않는다.
+ * 다 올라간 뒤에도 계속 재서, 기기가 뜨거워져 느려지면 내린다.
+ * @param warm (단계) => Promise. 그 단계의 셰이더를 미리 준비한다
+ */
+export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), device = thisDevice }) {
+  let ladder = LEVELS.map((_, level) => level); // 이 강아지가 쓸 수 있는 단계
+  let { highest } = device;
   let frames = [];
   let since = 0;
-  let loading = null;
+  let climbing = false; // 방금 올린 단계를 처음 재는 중
+  let rehearsing = false; // 나머지 털을 받기 전에, 받아도 되는지 무게만 재는 중
+  let busy = false; // 털 파일이나 셰이더를 기다리는 중
+  let slow = 0; // 연달아 느렸던 횟수
+  let restUntil = 0;
+  const falls = {}; // 단계마다 버벅여서 내려온 횟수
+
+  const above = (level) => ladder.find((next) => next > level && next <= highest);
+  const below = (level) => ladder.findLast((next) => next < level) ?? level;
 
   function restart() {
     frames = [];
     since = 0;
   }
 
-  function change(level) {
-    getDog().setLevel(level);
+  function change(level, slowly) {
+    getDog().setLevel(level, slowly);
+    slow = 0;
     restart();
     redraw();
   }
 
-  /** 나머지 털을 받은 뒤 마지막 단계로 올린다. 못 받으면 그 아래 단계까지만 쓴다. */
-  function goFull() {
-    loading ??= getDog()
-      .loadAll(signal)
-      .then(() => {
-        if (!signal.aborted && highest === FULL) change(FULL);
-      })
-      .catch(() => {
-        highest = Math.min(highest, FULL - 1);
-        if (!signal.aborted && getDog().level < highest) change(highest);
-      });
+  function limitTo(level) {
+    highest = level;
+    if (ladder.length === LEVELS.length) device.highest = level; // 털이 적은 강아지에서 잰 것은 다른 강아지에 맞지 않는다
   }
 
-  function raise(level) {
-    if (level === FULL) goFull();
-    else change(level);
+  function fall(now) {
+    const { level } = getDog();
+    if (level === ladder[0]) return;
+    falls[level] = (falls[level] ?? 0) + 1;
+    if (falls[level] > 1) limitTo(below(level));
+    climbing = false;
+    restUntil = now + REST_MS;
+    change(below(level), true);
+  }
+
+  /** 나머지 털을 받는다. 없거나 못 받으면 처음 받은 털로 갈 수 있는 단계만 남긴다. */
+  async function loadRest() {
+    try {
+      await getDog().loadAll(signal);
+    } catch {
+      const { loaded } = getDog();
+      ladder = ladder.filter((level) => LEVELS[level].strands <= loaded || !LEVELS[level].light);
+    }
+  }
+
+  async function climb(level) {
+    busy = true;
+    if (LEVELS[level].light !== LEVELS[getDog().level].light) await warm(level);
+    busy = false;
+    if (signal.aborted) return;
+    climbing = true;
+    change(level, true);
+  }
+
+  function rise() {
+    const dog = getDog();
+    const next = above(dog.level);
+    if (next === undefined) return;
+    if (ladder.length === LEVELS.length && LEVELS[next].strands > dog.loaded) {
+      rehearsing = true;
+      dog.rehearse(LEVELS[next].strands);
+    } else {
+      climb(next);
+    }
+  }
+
+  /** 연습이 매끄러웠으면 나머지 털을 받는다. 버벅였으면 큰 파일을 받지 않는다. */
+  async function endRehearsal(ms, now) {
+    const dog = getDog();
+    dog.rehearse(0);
+    rehearsing = false;
+    if (ms >= GOOD_MS) {
+      const next = above(dog.level);
+      falls[next] = (falls[next] ?? 0) + 1;
+      if (falls[next] > 1) limitTo(dog.level);
+      restUntil = now + REST_MS;
+      return;
+    }
+    busy = true;
+    await loadRest();
+    busy = false;
+    restart();
   }
 
   return {
     reset: restart,
-    /** 움직이지 않을 때는 속도를 잴 수 없고 가끔만 그리므로, 이 기기에서 가장 고운 단계로 올린다. */
-    finest() {
-      if (getDog().level < highest) raise(highest);
+    /** 움직이지 않을 때는 속도를 잴 수 없고 가끔만 그리므로, 이 기기에서 가장 고운 단계로 바로 올린다. */
+    async finest() {
+      const dog = getDog();
+      if (!touch && LEVELS[highest].strands > dog.loaded) await loadRest();
+      if (signal.aborted) return;
+      const top = Math.min(highest, touch ? SHADED : FULL);
+      const best = ladder.findLast((level) => level <= top);
+      if (dog.level < best) change(best);
     },
     measure(ms, now) {
       since ||= now;
       if (now - since < SETTLE_MS) return;
       if (ms < 1000) frames.push(ms);
       if (now - since < SETTLE_MS + LOOK_MS || frames.length < 12) return;
-      const { level } = getDog();
-      const average = frames.reduce((a, b) => a + b, 0) / frames.length;
+      const counted = frames.sort((a, b) => a - b).slice(0, -SKIP);
+      const average = counted.reduce((a, b) => a + b, 0) / counted.length;
       restart();
-      if (average > BAD_MS && level > 0) {
-        highest = level - 1;
-        change(highest);
-      } else if (average < GOOD_MS && level < highest) {
-        raise(level + 1);
+      if (busy) return;
+      if (rehearsing) {
+        endRehearsal(average, now);
+      } else if (average < GOOD_MS) {
+        climbing = false;
+        slow = 0;
+        if (now > restUntil) rise();
+      } else if (climbing) {
+        fall(now);
+      } else {
+        slow = average > BAD_MS ? slow + 1 : 0;
+        if (slow > 1) fall(now);
       }
     },
   };

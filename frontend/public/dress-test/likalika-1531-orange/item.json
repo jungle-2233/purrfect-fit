@@ -1,0 +1,96 @@
+{
+  "productId": "likalika-1531-orange",
+  "name": "팔레트 스트라이프 티셔츠",
+  "color": "오렌지",
+  "templateType": "tshirt",
+  "sizes": [
+    {
+      "sizeLabel": "SM",
+      "neckCm": 24,
+      "chestCm": 33,
+      "backCm": 22,
+      "sleeveCm": 11
+    },
+    {
+      "sizeLabel": "M",
+      "neckCm": 26,
+      "chestCm": 37,
+      "backCm": 25,
+      "sleeveCm": 12
+    },
+    {
+      "sizeLabel": "L",
+      "neckCm": 29,
+      "chestCm": 43,
+      "backCm": 28,
+      "sleeveCm": 13
+    },
+    {
+      "sizeLabel": "XL",
+      "neckCm": 32,
+      "chestCm": 49,
+      "backCm": 31,
+      "sleeveCm": 14
+    },
+    {
+      "sizeLabel": "2XL",
+      "neckCm": 35,
+      "chestCm": 55,
+      "backCm": 34,
+      "sleeveCm": 15
+    }
+  ],
+  "material": {
+    "thicknessMm": 1.4
+  },
+  "lining": "#c8472a",
+  "textureUrl": "texture.webp",
+  "shape": {
+    "hem": [
+      1.0,
+      1.001,
+      1.005,
+      1.012,
+      1.023,
+      1.032,
+      1.025,
+      0.964,
+      0.759
+    ],
+    "width": [
+      0.743,
+      0.783,
+      0.822,
+      0.862,
+      0.901,
+      0.94,
+      0.98,
+      1.003,
+      0.969,
+      0.926,
+      0.85,
+      0.59
+    ],
+    "collar": 0.0,
+    "hemBand": 0.0
+  },
+  "points": {
+    "center": 503.5,
+    "top": 365,
+    "bottom": 922,
+    "sleeve": true,
+    "sleeveRows": [
+      577,
+      703
+    ],
+    "neckHalf": 132.5,
+    "collar": 0,
+    "neckFront": 410,
+    "neckFrontBy": "윤곽",
+    "bottomCenter": 922,
+    "hemBand": 0,
+    "neckBand": 0,
+    "bellyBy": "옷감 이어 붙이기"
+  },
+  "status": "ready"
+}

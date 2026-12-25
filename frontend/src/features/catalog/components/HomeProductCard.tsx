@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
+import { useCart } from "@/entities/cart/useCart";
 import { getHomeProductMeta } from "../homeData";
-import { HeartIcon } from "./HeartIcon";
+import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import type { Product } from "../types";
 
@@ -17,6 +18,25 @@ export interface HomeProductCardProps {
   action?: "quick_buy" | "try_on" | "buy_detail";
 }
 
+function BagIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 22 22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4.58333 7.33333H17.4167L18.3333 18.3333H3.66667L4.58333 7.33333Z" />
+      <path d="M8.25 8.25V5.5C8.25 4.77065 8.53973 4.07118 9.05546 3.55546C9.57118 3.03973 10.2707 2.75 11 2.75C11.7293 2.75 12.4288 3.03973 12.9445 3.55546C13.4603 4.07118 13.75 4.77065 13.75 5.5V8.25" />
+    </svg>
+  );
+}
+
 export function HomeProductCard({
   product,
   personalized = false,
@@ -26,17 +46,34 @@ export function HomeProductCard({
   action,
 }: HomeProductCardProps) {
   const { liked, toggle } = useWishlist(product.productId);
+  const { dispatch, error, ready } = useCart();
   const [addedNotice, setAddedNotice] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
   const { unit, reviewCount } = getHomeProductMeta(product);
 
   const imgBoxCls = personalized
     ? "bg-white border-[#efe4da]"
     : "bg-[#f7f6f5] border-[#f0ece9]";
   const imgPadCls = product.imageFit === "contain" ? "p-3" : "";
+  const canAdd = ready && product.unitPrice !== null;
 
-  const handleQuickBuy = () => {
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const handleAddToCart = () => {
+    window.clearTimeout(timerRef.current);
+    if (!canAdd) return;
+    if (
+      !dispatch({
+        type: "add",
+        productId: product.productId,
+        option: product.selected,
+        quantity: 1,
+      })
+    ) {
+      return;
+    }
     setAddedNotice(true);
-    window.setTimeout(() => setAddedNotice(false), 1800);
+    timerRef.current = window.setTimeout(() => setAddedNotice(false), 2000);
   };
 
   return (
@@ -74,17 +111,25 @@ export function HomeProductCard({
         </div>
 
         <div className="pt-3">
-          <p className="text-[12px] font-semibold text-[#786b63]">{product.brand}</p>
-          <h3 className="mt-0.5 line-clamp-2 text-[14px] font-medium leading-[1.4] text-[#1f1917] group-hover:underline">
+          {!personalized && (
+            <p className="text-[12px] font-semibold text-[#786b63]">{product.brand}</p>
+          )}
+          <h3
+            className={`line-clamp-2 text-[14px] font-medium leading-[1.4] text-[#1f1917] group-hover:underline ${
+              personalized ? "" : "mt-0.5"
+            }`}
+          >
             {product.name}
           </h3>
           <p className="mt-1.5 text-[17px] font-black tracking-[-0.02em] text-[#1f1917]">
             {product.price}
           </p>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#8b7e76]">
-            <span>{unit}</span>
-            {reviewCount !== null && <span>· 후기 {reviewCount}</span>}
-          </div>
+          {!personalized && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#8b7e76]">
+              <span>{unit}</span>
+              {reviewCount !== null && <span>· 후기 {reviewCount}</span>}
+            </div>
+          )}
           {reason && (
             <p
               className={`mt-2 inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-[11.5px] font-bold ${
@@ -104,11 +149,14 @@ export function HomeProductCard({
         <div className="mt-3">
           <button
             type="button"
-            onClick={handleQuickBuy}
-            className="w-full rounded-[6px] bg-brand py-2 text-[13px] font-bold text-white transition hover:bg-brand-hover"
+            disabled={!canAdd}
+            onClick={handleAddToCart}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[6px] bg-brand py-2 text-[13px] font-bold text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {addedNotice ? "담기 완료 (예시)" : "구매하기"}
+            <BagIcon />
+            <span>{addedNotice ? "장바구니에 담았어요" : "장바구니 담기"}</span>
           </button>
+          {error && <p className="mt-1 text-[11px] text-danger">{error}</p>}
         </div>
       )}
 

@@ -1,0 +1,158 @@
+// 강아지에게 옷을 입히고 벗긴다. 옷 모양은 누를 때 사이즈표와 강아지 치수로 그 자리에서 만든다.
+import * as THREE from "three";
+import { makeBody } from "./body.js";
+import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT } from "./cloth-shader.js";
+import { hideFur, hideSkin } from "./hair.js";
+import { pack } from "./pack.js";
+import { makePoncho } from "./poncho.js";
+import { makeTube } from "./tube.js";
+
+/** 옷 종류마다 틀 하나. 여기에 없는 종류는 3D로 입히지 않는다. */
+const TEMPLATES = { vest: makeTube, tshirt: makeTube, poncho: makePoncho };
+
+/**
+ * 강아지 한 마리의 옷 입히기. animated/dog.js가 강아지를 만들 때 함께 만든다.
+ * @param dog { meta, reach, skin, fur } 강아지 파일에서 읽은 값
+ * @param U 강아지와 함께 쓰는 셰이더 값
+ * @param fur 털의 geometry
+ * @param skin 피부의 geometry
+ * @param group 화면에 그릴 것을 담는 곳
+ * @param caster 그림자를 드리울 것을 담는 곳
+ * @param mat (정점 셰이더, 조각 셰이더, 설정) => 재질
+ */
+export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
+  let fit = null;
+  let body = null; // 지금 치수의 몸. 치수가 바뀌면 다시 만든다
+  let worn = null; // { item, size }
+  let meshes = [];
+  let cover = null;
+  let turn = 0;
+  let shown = 0; // 지금 그리는 털 수
+  let marked = 0; // 옷에 덮였는지 표시해 둔 털 수
+  const loader = new THREE.TextureLoader();
+
+  /** 옷에 덮인 털과 살에 표시한다. 안 입었으면 모두 0 */
+  function hideCovered() {
+    const hair = new Uint8Array(dog.fur.root.length / 4);
+    const under = cover ? hideSkin(body, cover) : new Uint8Array(skin.attributes.position.count);
+    fur.setAttribute("aHide", new THREE.InstancedBufferAttribute(hair, 1, true));
+    skin.setAttribute("aUnder", new THREE.BufferAttribute(under, 1));
+    marked = 0;
+    markFur();
+  }
+
+  /** 지금 그리는 털까지만 표시한다. 아직 안 그리는 털은 늘어날 때 이어서 계산한다. */
+  function markFur() {
+    if (!cover || marked >= shown) return;
+    const hair = fur.attributes.aHide;
+    hideFur(body, cover, dog.fur, hair.array, marked, shown);
+    hair.addUpdateRange(marked, shown - marked);
+    hair.needsUpdate = true;
+    marked = shown;
+  }
+
+  function clear() {
+    for (const m of meshes) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      m.material.dispose();
+    }
+    meshes = [];
+    cover = null;
+  }
+  /** 입고 있는 옷을 지금 강아지 치수에 맞춰 새로 만든다. */
+  function build() {
+    clear();
+    if (worn && fit) {
+      body ??= makeBody(dog, fit);
+      const made = TEMPLATES[worn.item.templateType](body, worn.item, worn.size);
+      const geometry = toGeometry(pack(body, made.parts));
+      const cloth = new THREE.Mesh(geometry, mat(CLOTH_VERT, CLOTH_FRAG, { side: THREE.DoubleSide }));
+      const shade = { ...U, uShade: { value: null }, uCloth: { value: null } };
+      const cast = new THREE.Mesh(
+        geometry,
+        mat(CLOTH_VERT, CLOTH_SHADOW, { side: THREE.DoubleSide, uniforms: shade }),
+      );
+      cloth.frustumCulled = cast.frustumCulled = false;
+      group.add(cloth);
+      caster.add(cast);
+      meshes = [cloth, cast];
+      cover = made.cover;
+    }
+    // 속성의 자료를 바꿔 끼우려면 그래픽 카드에 올린 옛 자료를 먼저 버려야 한다
+    fur.dispose();
+    skin.dispose();
+    hideCovered();
+  }
+
+  return {
+    /**
+     * @param outfit null이면 벗는다. { item, sizeLabel, baseUrl }이면 입힌다. baseUrl은 무늬 그림이 있는 폴더 주소
+     * @returns 입혔으면 true, 그림을 받는 동안 다른 옷을 골랐으면 false
+     */
+    async wear(outfit) {
+      const mine = ++turn;
+      if (!outfit) {
+        if (worn) {
+          worn = null;
+          build();
+        }
+        return true;
+      }
+      const { item, sizeLabel, baseUrl } = outfit;
+      const size = item.sizes.find((row) => row.sizeLabel === sizeLabel);
+      if (!size || !TEMPLATES[item.templateType]) {
+        throw new Error(`3D로 입힐 수 없는 옷: ${item.productId} ${sizeLabel}`);
+      }
+      const texture = await loader.loadAsync(baseUrl + item.textureUrl);
+      if (mine !== turn) {
+        texture.dispose();
+        return false;
+      }
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.anisotropy = 8;
+      U.uCloth.value?.dispose();
+      U.uCloth.value = texture;
+      U.uLining.value.set(item.lining);
+      U.uBump.value = item.material.bump ?? 1.6;
+      worn = { item, size };
+      build();
+      return true;
+    },
+    /** 강아지 치수가 바뀌었을 때 */
+    setFit(next) {
+      fit = next;
+      body = null;
+      if (worn) build();
+    },
+    /** 털을 더 받아 털 자료가 바뀌었을 때 */
+    refur: hideCovered,
+    /** 그리는 털 수가 바뀌었을 때 */
+    show(strands) {
+      shown = strands;
+      markFur();
+    },
+    dispose() {
+      turn++; // 받고 있던 그림이 와도 입히지 않는다
+      clear();
+      U.uCloth.value?.dispose();
+    },
+  };
+}
+
+function toGeometry(cloth) {
+  const geometry = new THREE.BufferGeometry();
+  const parts = {
+    position: [cloth.pos, 3],
+    aNor: [cloth.nor, 3],
+    aUv: [cloth.uv, 2],
+    aEdge: [cloth.edge, 2],
+    aBone: [cloth.bone, 4],
+    aWgt: [cloth.wgt, 3],
+    aTint: [cloth.tint, 4],
+    aFree: [cloth.free, 1],
+  };
+  for (const [name, [data, size]] of Object.entries(parts))
+    geometry.setAttribute(name, new THREE.BufferAttribute(data, size));
+  return geometry.setIndex(new THREE.BufferAttribute(cloth.index, 1));
+}

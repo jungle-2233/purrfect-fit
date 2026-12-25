@@ -86,6 +86,9 @@ export function checkoutCart<T>(
 }
 
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]): CartLine[] {
+  if (action.type === "addMany") {
+    return action.lines.reduce((current, line) => updateCart(current, { ...line, type: "add" }, items), lines);
+  }
   if (action.type === "removeMany") return remainingLines(lines, action.expected, action.all);
   if (action.type === "select") {
     return lines.map(line => !action.line || match(line, action.line)

@@ -6,6 +6,28 @@ import { parseOrder } from "./directOrder.ts";
 const params = { product: "vest", option: "M" };
 const direct = quantity => parseOrder({ ...params, quantity });
 
+test("여러 상품을 즉시 주문하면 상품별 옵션과 수량을 유지한다", () => {
+  const product = ["vest", "food"];
+  const option = ["L", "1kg"];
+  assert.deepEqual(parseOrder({ product, option }), {
+    kind: "multiple", lines: [
+      { productId: "vest", option: "L", quantity: 1 },
+      { productId: "food", option: "1kg", quantity: 1 },
+    ],
+  });
+  for (const input of [{ product, option: "L" }, { product, option, quantity: "2" },
+    { product: ["vest", "vest"], option }]) {
+    assert.equal(parseOrder(input).kind, "invalid-quantity");
+  }
+});
+
+test("찜한 상품 11종을 한 번에 주문할 수 있다", () => {
+  const product = Array.from({ length: 11 }, (_, i) => `item-${i}`);
+  const order = parseOrder({ product, option: product.map(() => "M") });
+  assert.equal(order.kind, "multiple");
+  assert.deepEqual(order.lines.map(line => line.productId), product);
+});
+
 test("장바구니 주문과 수량을 생략한 기존 즉시 구매 링크를 구분한다", () => {
   assert.equal(parseOrder({}).kind, "cart");
   assert.deepEqual(direct(undefined), {
