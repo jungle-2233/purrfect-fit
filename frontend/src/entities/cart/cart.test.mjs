@@ -63,14 +63,23 @@ test("잘못된 수량은 담기를 거부하고 주문 금액에도 반영하�
   }
 });
 
-test("선택한 옵션만 삭제하고 나머지는 보존한다", () => {
+test("선택한 옵션만 주문하거나 삭제하고 나머지는 보존한다", () => {
   const lines = updateCart(add([vest], "L"), { type: "select", line: vest, selected: false }, items);
   const restored = readLines(JSON.stringify(lines), items);
   assert.deepEqual(selectedLines(restored), [{ ...vest, option: "L" }]);
+  assert.equal(summarize(selectedLines(restored), items).total, 42000);
   const remaining = remainingLines(restored, lines);
   assert.deepEqual(remaining, [{ ...vest, selected: false }]);
   assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines, all: false }, items), remaining);
   assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines, all: true }, items), []);
+});
+
+test("전체 해제 시 0원, 전체 선택 시 무료배송을 다시 적용한다", () => {
+  const lines = updateCart(add([vest], "L"), { type: "select", selected: false }, items);
+  assert.equal(summarize(selectedLines(lines), items).total, 0);
+  const all = updateCart(lines, { type: "select", selected: true }, items);
+  assert.equal(summarize(selectedLines(all), items).total, 78000);
+  assert.throws(() => remainingLines(lines, all), /변경/);
 });
 
 test("선택 해제한 상품의 수량과 옵션을 바꿔도 선택하지 않는다", () => {
