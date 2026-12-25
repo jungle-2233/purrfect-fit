@@ -61,12 +61,6 @@ export function HomeShowcase() {
                 의류 · 하네스 · 이동가방 · 간식까지
               </p>
             </div>
-            <Link
-              href="/products"
-              className="text-[13px] font-bold text-[#332a26] hover:underline"
-            >
-              상품 전체보기 ›
-            </Link>
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4 lg:gap-x-5">

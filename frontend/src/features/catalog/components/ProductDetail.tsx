@@ -29,7 +29,7 @@ export function ProductDetail({ productId }: { productId: string }) {
             <Link href="/products?category=간식" className="rounded-full bg-white px-4 py-2">여행용 간식</Link>
             <Link href="/products/prod-snow-shoes" className="rounded-full bg-white px-4 py-2">눈길용 신발</Link>
           </>}
-          <Link href="/products" className="ml-auto rounded-full bg-white px-4 py-2">‹ 목록으로</Link>
+          <Link href="/" className="ml-auto rounded-full bg-white px-4 py-2">‹ 홈으로</Link>
         </div>
         <p className="mb-3 text-xs text-foreground-muted"><Link href="/">홈</Link> / {item.category} / {vest ? "방한복" : item.brand}</p>
         <div className="grid items-start gap-8 md:grid-cols-2">
