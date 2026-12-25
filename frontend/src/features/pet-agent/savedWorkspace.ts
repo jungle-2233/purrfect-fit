@@ -1,7 +1,7 @@
 import type { ConversationNotice } from "./hooks/useRecommendationWorkspace";
 import type { ActiveCondition, ProductCategory, ProfileProposal, ProposalScope, ScenarioId } from "./types";
 
-/** 상품 페이지에 갔다가 뒤로 왔을 때 되살릴 화면 상태 */
+/** 다른 화면에 갔다가 돌아왔을 때 되살릴 상태 */
 export interface WorkspaceSnapshot {
   scenarioId: ScenarioId;
   isClosetOpen: boolean;
@@ -17,14 +17,17 @@ export interface WorkspaceSnapshot {
   selectedScope: ProposalScope;
 }
 
-export interface SavedVisit {
-  /** 브라우저 방문 기록 한 칸마다 다른 번호 */
-  id: string;
+/** 상품 칸과 페이지의 스크롤 위치(px) */
+export interface ScrollPosition {
+  pane: number;
+  page: number;
+}
+
+export interface SavedWorkspace {
   /** 로그인한 사람과 고른 강아지. 달라지면 되살리지 않는다. */
   owner: string;
   snapshot: WorkspaceSnapshot;
-  /** 상품 칸과 페이지의 스크롤 위치(px) */
-  scroll: { pane: number; page: number };
+  scroll: ScrollPosition;
 }
 
 type Check = (value: unknown) => boolean;
@@ -58,8 +61,7 @@ const isPet = shape({
   missingMeasurements: listOf(isString),
 });
 
-const isVisit = shape({
-  id: isString,
+const isSaved = shape({
   owner: isString,
   scroll: shape({ pane: isPosition, page: isPosition }),
   snapshot: shape({
@@ -106,20 +108,13 @@ const isVisit = shape({
   }),
 });
 
-/** 저장된 글자를 읽는다. 깨졌거나 형식이 다른 것은 버린다. */
-export function parseVisits(raw: string | null): SavedVisit[] {
-  if (!raw) return [];
+/** 저장된 글자를 읽는다. 깨졌거나 형식이 다르면 버린다. */
+export function parseSaved(raw: string | null): SavedWorkspace | null {
+  if (!raw) return null;
   try {
     const saved: unknown = JSON.parse(raw);
-    return Array.isArray(saved) ? saved.filter((visit): visit is SavedVisit => isVisit(visit)) : [];
+    return isSaved(saved) ? (saved as SavedWorkspace) : null;
   } catch {
-    return [];
+    return null;
   }
-}
-
-const MAX_VISITS = 5;
-
-/** 같은 방문은 바꾸고, 새 방문은 앞에 더한다. 오래된 방문은 버린다. */
-export function putVisit(visits: SavedVisit[], visit: SavedVisit): SavedVisit[] {
-  return [visit, ...visits.filter(({ id }) => id !== visit.id)].slice(0, MAX_VISITS);
 }

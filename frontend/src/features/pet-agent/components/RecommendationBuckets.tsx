@@ -8,8 +8,6 @@ const isNotPinned = (item: EvaluatedProduct) => !item.isPinned;
 
 interface RecommendationBucketsProps {
   evaluation: RecommendationEvaluationResult;
-  /** 처음 나타날 때 추천 후보 상자를 위에서 아래로 펼칠지 */
-  unfoldsCandidates: boolean;
   onTogglePin: (productId: string) => void;
   onDismissMismatch: (productId: string) => void;
   onRelaxBlockingCondition: () => void;
@@ -17,7 +15,6 @@ interface RecommendationBucketsProps {
 
 export function RecommendationBuckets({
   evaluation,
-  unfoldsCandidates,
   onTogglePin,
   onDismissMismatch,
   onRelaxBlockingCondition,
@@ -80,39 +77,7 @@ export function RecommendationBuckets({
         </section>
       )}
 
-      <UnfoldingBox
-        label={`추천 후보 (${candidates.length})`}
-        unfolds={unfoldsCandidates}
-        after={
-          <>
-            {needsCheck.length > 0 && (
-              <section className="space-y-2.5">
-                <h3 className="text-[13px] font-bold text-warn">
-                  확인 필요 · 미확인 ({needsCheck.length})
-                </h3>
-                <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
-                  {needsCheck.map((item) => (
-                    <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {excluded.length > 0 && (
-              <section className="space-y-2.5">
-                <h3 className="text-[13px] font-bold text-danger">
-                  제외 · 기구매 ({excluded.length})
-                </h3>
-                <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
-                  {excluded.map((item) => (
-                    <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
-                  ))}
-                </div>
-              </section>
-            )}
-          </>
-        }
-      >
+      <UnfoldingBox label={`추천 후보 (${candidates.length})`}>
         {recommended.length > 0 && candidates.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm font-bold text-foreground">
             추천 후보를 모두 고정했어요.
@@ -143,6 +108,32 @@ export function RecommendationBuckets({
           </div>
         )}
       </UnfoldingBox>
+
+      {needsCheck.length > 0 && (
+        <section className="space-y-2.5">
+          <h3 className="text-[13px] font-bold text-warn">
+            확인 필요 · 미확인 ({needsCheck.length})
+          </h3>
+          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+            {needsCheck.map((item) => (
+              <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {excluded.length > 0 && (
+        <section className="space-y-2.5">
+          <h3 className="text-[13px] font-bold text-danger">
+            제외 · 기구매 ({excluded.length})
+          </h3>
+          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+            {excluded.map((item) => (
+              <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -39,7 +39,7 @@ function shiftOf(element: HTMLElement) {
 const at = (percent: number) => ({ transform: `translateX(${percent}%)` });
 
 /**
- * 보는 화면이 바뀌면 전 화면과 새 화면을 나란히 붙여 옆으로 민다.
+ * 버튼으로 화면이 바뀌면 전 화면과 새 화면을 나란히 붙여 옆으로 민다.
  * 움직이는 중에 또 바뀌면 그 자리에서 이어서 움직여 빈 곳이 생기지 않는다.
  * 돌려준 track의 자식은 leaving 순서대로, 그다음 current 하나여야 한다.
  */
@@ -50,8 +50,13 @@ export function useViewSlide(view: WorkspaceView, content: ReactNode, arrival: V
   const track = useRef<HTMLDivElement>(null);
 
   if (current.view !== view) {
-    setCurrent({ id: current.id + 1, view, content });
-    setSlide(arrival === "slide" && !reducedMotion ? nextSlide(slide, current, view) : null);
+    if (arrival === "slide") {
+      setCurrent({ id: current.id + 1, view, content });
+      setSlide(reducedMotion ? null : nextSlide(slide, current, view));
+    } else {
+      // 칸(id)은 그대로 두고 내용만 바꾼다. 그 칸이 안에서 원래 상품을 밀어낸다.
+      setCurrent({ id: current.id, view, content });
+    }
   } else if (current.content !== content) {
     setCurrent({ ...current, content });
   }

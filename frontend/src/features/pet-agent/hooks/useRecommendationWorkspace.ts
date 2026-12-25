@@ -6,7 +6,7 @@ import { fetchClosetProducts, fetchRecommendations, parseUtterance } from "../ap
 import { RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
 import { pickHomeProducts } from "../homeProducts";
 import { buildProposalsFromChanges, mergeActiveConditions } from "../proposalHelpers";
-import type { WorkspaceSnapshot } from "../savedVisit";
+import type { WorkspaceSnapshot } from "../savedWorkspace";
 import type {
   IntentKind,
   ProposalScope,
@@ -44,7 +44,7 @@ const FIRST_VISIT: WorkspaceSnapshot = {
   selectedScope: "profile_save",
 };
 
-/** start를 주면 그 상태에서 시작한다. 뒤로 가기로 돌아왔을 때 쓴다. */
+/** start를 주면 그 상태에서 시작한다. 다른 화면에 갔다가 돌아왔을 때 쓴다. */
 export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISIT) {
   const { activePet, updatePetProfile, restorePetSnapshot } = useMockSession();
 

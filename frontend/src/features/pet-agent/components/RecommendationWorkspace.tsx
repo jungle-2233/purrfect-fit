@@ -5,10 +5,9 @@ import { WORKSPACE_HEIGHTS } from "../closetLayout";
 import { emptyHomeText } from "../homeProducts";
 import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useRecommendationWorkspace } from "../hooks/useRecommendationWorkspace";
-import { useReturningVisit, useVisitSaver } from "../hooks/useSavedVisit";
-import type { SavedVisit } from "../savedVisit";
+import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../hooks/useSavedWorkspace";
 import type { WorkspaceView } from "../types";
-import { HIDE_WHILE_RESTORING } from "../visitStorage";
+import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
@@ -20,18 +19,18 @@ import { StagePanel } from "./StagePanel";
 const SWITCH_BUTTON =
   "h-[28px] w-[74px] shrink-0 whitespace-nowrap rounded-[14px] bg-brand text-[12px] font-bold text-white transition hover:bg-brand-hover sm:w-[92px]";
 
-/** 뒤로 가기로 돌아왔으면 보던 상태에서, 새로 들어왔으면 추천 상품 화면에서 시작한다. */
+/** 이 탭에서 마지막에 보던 상태로 시작한다. 없으면 추천 상품 화면으로 시작한다. */
 export function RecommendationWorkspace() {
-  const { visit, isTakingOver } = useReturningVisit();
+  const start = useWorkspaceStart();
   return (
     <>
-      {isTakingOver && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
-      <Workspace key={visit?.id ?? "new"} visit={visit} isReady={!isTakingOver} />
+      {start.owner === null && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
+      <Workspace key={start.key} start={start} />
     </>
   );
 }
 
-function Workspace({ visit, isReady }: { visit: SavedVisit | null; isReady: boolean }) {
+function Workspace({ start }: { start: WorkspaceStart }) {
   const {
     snapshot,
     activePet,
@@ -59,14 +58,9 @@ function Workspace({ visit, isReady }: { visit: SavedVisit | null; isReady: bool
     handleRemoveCondition,
     handleTogglePin,
     handleDismissMismatch,
-  } = useRecommendationWorkspace(visit?.snapshot);
-  const paneScrollRef = useRef(visit?.scroll.pane ?? 0);
-  const saveNow = useVisitSaver({
-    visit,
-    isReady,
-    snapshot,
-    getPaneScroll: () => paneScrollRef.current,
-  });
+  } = useRecommendationWorkspace(start.snapshot);
+  const paneScrollRef = useRef(start.scroll?.pane ?? 0);
+  const saveNow = useWorkspaceSaver(start, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
 
   const handleRelaxBlockingCondition = () => {
@@ -163,7 +157,6 @@ function Workspace({ visit, isReady }: { visit: SavedVisit | null; isReady: bool
                   <div className="pt-[10px]">
                     <RecommendationBuckets
                       evaluation={evaluation}
-                      unfoldsCandidates={arrival === "unfold"}
                       onTogglePin={handleTogglePin}
                       onDismissMismatch={handleDismissMismatch}
                       onRelaxBlockingCondition={handleRelaxBlockingCondition}
