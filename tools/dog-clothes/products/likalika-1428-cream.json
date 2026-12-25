@@ -1,0 +1,18 @@
+{
+  "productId": "likalika-1428-cream",
+  "name": "모먼트 니트",
+  "color": "크림",
+  "sourceUrl": "https://likalika.com/product/x/1428/",
+  "templateType": "vest",
+  "material": {
+    "thicknessMm": 2.5
+  },
+  "lining": "#b9b9b4",
+  "sizes": [
+    { "sizeLabel": "SM", "neckCm": 22.5, "chestCm": 33, "backCm": 21 },
+    { "sizeLabel": "M", "neckCm": 26, "chestCm": 38, "backCm": 24.5 },
+    { "sizeLabel": "L", "neckCm": 29.5, "chestCm": 44, "backCm": 28 },
+    { "sizeLabel": "XL", "neckCm": 33, "chestCm": 50, "backCm": 31.5 },
+    { "sizeLabel": "2XL", "neckCm": 36.5, "chestCm": 56, "backCm": 35 }
+  ]
+}

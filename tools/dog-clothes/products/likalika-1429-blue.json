@@ -1,0 +1,21 @@
+{
+  "productId": "likalika-1429-blue",
+  "name": "깅엄 써모 히트 패딩",
+  "color": "블루",
+  "sourceUrl": "https://likalika.com/product/x/1429/",
+  "templateType": "vest",
+  "material": {
+    "thicknessMm": 6,
+    "adjustable": true
+  },
+  "lining": "#3a3d42",
+  "sizes": [
+    { "sizeLabel": "SM", "neckCm": 39, "collarCm": 5, "backCm": 25, "chestCm": 42, "bellyCm": 19 },
+    { "sizeLabel": "M", "neckCm": 44, "collarCm": 5, "backCm": 28, "chestCm": 46, "bellyCm": 22 },
+    { "sizeLabel": "L", "neckCm": 47, "collarCm": 5, "backCm": 31, "chestCm": 50, "bellyCm": 24 },
+    { "sizeLabel": "XL", "neckCm": 50, "collarCm": 5, "backCm": 33.5, "chestCm": 55, "bellyCm": 27 },
+    { "sizeLabel": "2XL", "neckCm": 54, "collarCm": 6.5, "backCm": 37, "chestCm": 60, "bellyCm": 29 },
+    { "sizeLabel": "3XL", "neckCm": 58, "collarCm": 8, "backCm": 40, "chestCm": 64, "bellyCm": 31 },
+    { "sizeLabel": "4XL", "neckCm": 62, "collarCm": 9.5, "backCm": 44, "chestCm": 68, "bellyCm": 34 }
+  ]
+}

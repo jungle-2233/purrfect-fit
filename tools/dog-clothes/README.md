@@ -1,0 +1,62 @@
+# 상품 사진으로 3D 옷 자료 만들기
+
+펼친 옷 사진 1장과 사이즈표로, `/pet-agent`의 3D 강아지가 입을 옷 자료를 만든다. 사이트 빌드에는 들어가지 않는다.
+옷 모양은 여기서 만들지 않는다. 여기서는 무늬 그림과 숫자만 만들고, 모양은 옷을 누를 때 화면 코드(`frontend/src/components/dog-3d/clothes/`)가 강아지 치수와 사이즈표로 계산한다.
+
+## 새 옷 한 벌 넣기
+
+처음 한 번만 설치한다. `tools/dog-clothes` 폴더에서 실행한다.
+
+```bash
+uv venv
+uv pip install -r requirements.txt
+```
+
+1. **사진을 고른다.** 옷만 반듯하게 펼쳐 놓고 등 쪽을 찍은 사진이어야 한다. 배경은 단색이고, 옷이 잘리지 않아야 한다. 강아지가 입은 사진으로는 안 된다.
+2. **`products/<상품>.json`을 만든다.** 비슷한 옷의 파일을 복사해서 아래 표대로 고친다.
+3. **실행한다.** 한 벌에 몇 초에서 십몇 초 걸린다.
+
+   ```bash
+   uv run python src/make_item.py products/likalika-1650-cream.json 등사진.jpg ../../frontend/public/dress-test
+   ```
+
+4. **`check/<상품>.jpg`를 눈으로 본다.** 옷이 아닌 곳은 어둡고, 선이 제자리에 있으면 된다. 초록은 목선, 분홍은 세운 목의 끝, 파랑은 밑단 띠의 시작, 빨강은 맨 위와 맨 아래다.
+5. `/pet-agent`의 "테스트용 옷" 칸에 저절로 나온다.
+
+점이 틀렸으면 `products/<상품>.json`에 틀린 것만 적고 다시 실행한다. 이름은 만들어진 `item.json`의 `points`와 같다. 예: `"fix": { "neckFront": 372 }`
+
+## 사람이 적는 것
+
+| 칸 | 뜻 |
+| --- | --- |
+| `productId`, `name`, `color`, `sourceUrl` | 상품 정보. 색이 다르면 상품을 따로 만든다 |
+| `templateType` | 옷의 틀. `vest`(조끼·민소매), `tshirt`(소매 있는 옷), `poncho`(판초) |
+| `sizes` | 사이즈표. 목(`neckCm`)과 가슴(`chestCm`)은 한 바퀴 길이, 등(`backCm`)은 목솔기에서 밑단까지. 단면으로 적힌 표는 2배로 적는다 |
+| `sizes`의 `collarCm`, `sleeveCm`, `bellyCm`, `widthCm` | 세운 목 높이, 소매 길이, 배 쪽 길이, 판초의 가로 폭. 표에 있을 때만 적는다. `tshirt`는 `sleeveCm`, `poncho`는 `widthCm`가 꼭 필요하다 |
+| `material` | `thicknessMm`(천 두께, 눈으로 짐작), `adjustable`(끈이나 벨크로로 조이는 옷), `bump`(결이 도드라지는 정도) |
+| `lining` | 안감 색 |
+| `photoSize` | 사진 속 옷의 사이즈. 안 적으면 L로 본다 |
+| `shape`, `fringeColor` | 판초만. 앞판 길이(`frontLength`, 등 길이의 몇 배), 술 길이(`fringeCm`)와 개수(`fringeCount`, 뒤와 앞), 술 색 |
+
+## 저절로 찾는 것
+
+목 폭, 앞쪽 목선, 세운 목, 목 띠, 소매, 밑단 띠, 밑단 모양, 옆선, 무늬의 실제 크기.
+처음 넣은 5벌은 모두 고친 점 없이 만들었다(2026-12-25).
+
+## 한계
+
+- 배 쪽은 사진에 없어서, 등판의 옷감을 이어 붙여 짐작으로 채운다. 배 쪽의 단추, 지퍼, 주머니는 나오지 않는다.
+- 모자, 치마, 올인원(다리가 넷 다 덮이는 옷)의 틀은 없다.
+- 배경과 옷의 색이 거의 같거나 옷이 접혀 있으면 윤곽을 잘못 찾을 수 있다.
+
+## 파일
+
+| 위치 | 하는 일 |
+| --- | --- |
+| `src/make_item.py` | 실행하는 파일 |
+| `src/photo.py` | 배경에서 옷만 떼기 |
+| `src/tube_points.py`, `src/tube_texture.py` | 조끼·티셔츠의 점 찾기, 무늬 펴기 |
+| `src/quilt.py` | 배 쪽 옷감 이어 붙이기 |
+| `src/poncho.py` | 판초의 점 찾기, 무늬 펴기 |
+| `products/` | 상품마다 사람이 적은 값 |
+| `frontend/public/dress-test/` | 만들어진 자료. 상품마다 폴더 하나이고, 출처는 `source.txt`에 있다. 시험이 끝나면 폴더째 지운다 |
