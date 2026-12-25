@@ -24,7 +24,8 @@ export function useWishPurchase() {
 
   const liked = new Set(wished?.map(p => p.productId));
   const visible = products.filter(p => liked.has(p.productId) || retained.includes(p.productId));
-  const available = visible.filter(p => p.unitPrice !== null);
+  const canPurchase = (p: WishProduct) => liked.has(p.productId) && p.unitPrice !== null;
+  const available = visible.filter(canPurchase);
   const selected = available.filter(p => checked.includes(p.productId));
   const all = available.length > 0 && selected.length === available.length;
 
@@ -32,7 +33,8 @@ export function useWishPurchase() {
     return options[p.productId] ?? (p.choices.includes(p.selected) ? p.selected : p.choices[0]);
   }
 
-  function purchase(targets: WishProduct[], order: boolean) {
+  function purchase(requested: WishProduct[], order: boolean) {
+    const targets = requested.filter(canPurchase);
     if (!targets.length) return;
     if (targets.length > CART_LIMIT) {
       notify({ text: `한 번에 ${CART_LIMIT}개까지 선택해 주세요.`, failed: true });
@@ -53,12 +55,15 @@ export function useWishPurchase() {
   }
 
   return {
-    visible, count: wished?.length, all, selected, purchase, option, notice,
+    visible, count: wished?.length, all, selected, purchase, canPurchase, option, notice,
     error: cart.error, selectable: available.length > 0,
     selectAll: () => check(all ? [] : available.map(p => p.productId)),
     select: (id: string) => check(ids => ids.includes(id) ? ids.filter(v => v !== id) : [...ids, id]),
     change: (id: string, value: string) => setOptions(prev => ({ ...prev, [id]: value })),
-    // 해제한 카드도 현재 화면에서는 다시 찜할 수 있게 남긴다.
-    keep: (id: string) => retain(ids => ids.includes(id) ? ids : [...ids, id]),
+    // 다시 찜할 수 있도록 카드는 유지하되 이전 구매 선택은 복원하지 않는다.
+    onWishToggle(id: string) {
+      retain(ids => ids.includes(id) ? ids : [...ids, id]);
+      check(ids => ids.filter(value => value !== id));
+    },
   };
 }

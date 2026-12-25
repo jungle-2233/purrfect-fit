@@ -17,7 +17,7 @@ const primary = button + " bg-brand text-white hover:bg-brand-hover";
 function WishCard({ product, actions }: { product: WishProduct; actions: Actions }) {
   const { productId, name } = product;
   const { liked, toggle } = useWishlist(productId);
-  const disabled = product.unitPrice === null;
+  const disabled = !actions.canPurchase(product);
 
   return (
     <li className="flex min-w-0 flex-col">
@@ -32,12 +32,12 @@ function WishCard({ product, actions }: { product: WishProduct; actions: Actions
             className={product.imageFit === "contain" ? "object-contain p-3" : "object-cover"}
           />
         </Link>
-        <label className="absolute top-2 left-2 grid size-8 cursor-pointer place-items-center rounded-lg bg-white/95 shadow-sm">
+        <label className="absolute top-2 left-2 grid size-8 cursor-pointer place-items-center rounded-lg bg-white/95 shadow-sm has-disabled:cursor-not-allowed">
           <input type="checkbox" className="size-5 accent-brand" aria-label={name + " 선택"}
             disabled={disabled} checked={actions.selected.includes(product)} onChange={() => actions.select(productId)} />
         </label>
         <button type="button" aria-pressed={liked} aria-label={name + (liked ? " 찜 해제" : " 찜하기")}
-          onClick={() => { actions.keep(productId); toggle(); }}
+          onClick={() => { actions.onWishToggle(productId); toggle(); }}
           className="absolute right-2.5 bottom-2.5 grid size-8 cursor-pointer place-items-center rounded-full bg-white/95 shadow-sm hover:scale-105">
           <HeartIcon filled={liked} />
         </button>
