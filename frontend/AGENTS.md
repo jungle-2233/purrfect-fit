@@ -34,7 +34,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - 다른 폴더의 코드는 `@/`로 가져온다. `../`는 같은 기능 안에서만 쓴다.
 - 이 규칙들은 ESLint `local/import-boundaries`가 막는다 (`eslint-rules/`). 테스트 파일(`.test.mjs`)은 `@/`를 쓸 수 없어 검사하지 않는다.
 - 기능끼리는 서로 가져다 쓰지 않는다. 두 기능이 같은 데이터를 쓰면 `entities/`로 옮기고, 두 기능 화면을 함께 보여 줘야 하면 `app/`의 페이지에서 조합한다.
-- 처음엔 기능 안에 두고, 두 번째 기능이 쓰게 될 때 `entities/`나 `components/`로 옮긴다.
+- 처음엔 기능 안에 두고, 두 번째 기능이 쓰게 될 때 `entities/`나 `components/`로 옮긴다. 모양만 비슷하고 따로 바뀔 코드는 합치지 않는다.
 
 ## 공통 데이터
 
