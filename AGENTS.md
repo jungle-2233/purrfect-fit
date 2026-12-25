@@ -1,6 +1,6 @@
 # 공통 규칙
 
-프론트엔드 규칙은 `frontend/AGENTS.md`에 있다.
+프론트엔드 규칙은 `frontend/AGENTS.md`, 백엔드 규칙은 `backend/AGENTS.md`에 있다.
 
 ## 커밋
 
@@ -13,10 +13,11 @@
 ## PR
 
 - 기능 하나에 브랜치 하나, PR 하나. 프론트와 백을 함께 고쳐도 PR은 하나로 올리고 커밋만 나눈다.
+- PR 본문은 `.github/pull_request_template.md` 형식을 따른다.
 
 ## 프로젝트
 
-- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI(예정).
+- AI 펫 쇼핑몰 "이렇개 딱맞냥". `frontend/`는 Next.js, `backend/`는 FastAPI.
 
 ## 브랜치
 
@@ -33,6 +34,7 @@
 
 - 작업 전 `git branch`로 현재 브랜치를 확인한다. dev·main이면 새 브랜치부터 만든다.
 - `git add .`/`-A` 대신 `git status`로 확인하고 고친 파일만 add한다.
+- npm 명령은 `frontend/`에서만 실행한다. 최상위에 생긴 `package-lock.json`은 커밋하지 않는다.
 - 의존성은 `npm ci`로 설치한다. `npm install`은 패키지를 추가할 때만 쓰고, `package-lock.json` 변경을 알린다.
 - dev를 받은 뒤 `package-lock.json`이 바뀌었으면 `npm ci`를 다시 실행한다.
 - `.env.example`에 변수가 추가되면 사용자에게 `.env.local`에도 넣으라고 알린다.

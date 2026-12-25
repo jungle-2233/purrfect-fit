@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { CART_LIMIT, summarize } from "../../entities/cart/cart.ts";
+import { parseOrder } from "./directOrder.ts";
+
+const params = { product: "vest", option: "M" };
+const direct = quantity => parseOrder({ ...params, quantity }, CART_LIMIT);
+
+test("장바구니 주문과 수량을 생략한 기존 즉시 구매 링크를 구분한다", () => {
+  assert.equal(parseOrder({}, CART_LIMIT).kind, "cart");
+  assert.deepEqual(direct(undefined), {
+    kind: "direct", line: { productId: "vest", option: "M", quantity: 1 },
+  });
+  assert.equal(direct("10").line.quantity, 10);
+});
+
+test("즉시 구매 수량이 잘못되면 장바구니 주문으로 전환하지 않는다", () => {
+  for (const value of ["", "0", "-1", "1.5", "11", "abc", "1e1", " 2 ", ["2", "3"]]) {
+    assert.equal(direct(value).kind, "invalid-quantity", String(value));
+  }
+});
+
+test("즉시 구매 수량으로 상품 금액과 무료 배송을 계산한다", () => {
+  const items = [{ productId: "vest", choices: ["M"], unitPrice: 18900 }];
+  const quote = summarize([direct("3").line], items);
+  assert.equal(quote.subtotal, 56700);
+  assert.equal(quote.shipping, 0);
+  assert.equal(quote.total, 56700);
+});

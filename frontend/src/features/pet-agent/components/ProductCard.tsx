@@ -3,6 +3,13 @@
 import Link from "next/link";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
 
+// 카드 사진은 가운데를 기준으로 잘린다. 상품이 위나 아래로 치우쳐 잘리는 사진만 따로 맞춘다.
+const PHOTO_POSITION: Record<string, string> = {
+  "prod-snow-shoes": "object-bottom",
+  "prod-padding-a": "object-[50%_25%]",
+  "prod-drnuto-salmon": "object-[50%_25%]",
+};
+
 interface HomeProductCardProps {
   product: CatalogProduct;
   onAction: (productId: string) => void;
@@ -10,23 +17,24 @@ interface HomeProductCardProps {
 
 export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
   return (
-    <article className="shadow-pawfit relative flex min-h-[280px] flex-col rounded-[20px] bg-white/55 p-[12px] backdrop-blur-[14px]">
-      <div className="flex h-[128px] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
+    <article className="relative flex h-(--card-height) flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
+      {/* 142px은 글자와 버튼 자리. 카드가 낮아지면 사진만 줄어든다. */}
+      <div className="flex h-[calc(var(--card-height)-142px)] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
         <img
           src={product.imageUrl}
           alt={product.name.replaceAll("\n", " ")}
           className={`size-full rounded-[14px] ${
             product.imageFit === "contain" ? "object-contain" : "object-cover"
-          }`}
+          } ${PHOTO_POSITION[product.productId] ?? ""}`}
         />
       </div>
 
-      <h4 className="mt-[12px] min-h-[40px] whitespace-pre-line px-[4px] text-[15px] font-bold leading-[20px] text-foreground">
+      <h4 className="mt-[8px] min-h-[40px] whitespace-pre-line px-[4px] text-[15px] font-bold leading-[20px] text-foreground">
         <Link href={`/products/${product.productId}`} className="after:absolute after:inset-0 after:rounded-[20px] hover:underline">
           {product.name}
         </Link>
       </h4>
-      <p className="mt-[4px] px-[4px] text-[14px] leading-[22px] text-foreground">
+      <p className="mt-[2px] px-[4px] text-[14px] leading-[22px] text-foreground">
         {product.price !== null
           ? `${product.price.toLocaleString("ko-KR")}원`
           : "가격 확인 필요"}
@@ -35,7 +43,7 @@ export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
       <button
         type="button"
         onClick={() => onAction(product.productId)}
-        className="relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] bg-white/75 text-[13px] font-bold text-brand transition hover:bg-white"
+        className="relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] bg-[#f5ece4] text-[13px] font-bold text-brand transition hover:bg-brand-soft"
       >
         {product.actionLabel}
       </button>
@@ -76,12 +84,12 @@ export function ProductCard({
 
   return (
     <article
-      className={`shadow-pawfit relative flex flex-col justify-between rounded-[20px] p-[12px] backdrop-blur-[14px] ${
-        bucket === "excluded" ? "bg-white/35 opacity-85" : "bg-white/60"
+      className={`relative flex flex-col justify-between rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)] ${
+        bucket === "excluded" ? "opacity-75" : ""
       }`}
     >
       <div>
-        <div className="relative h-[128px] w-full overflow-hidden rounded-[14px] bg-white">
+        <div className="relative h-[140px] w-full overflow-hidden rounded-[14px] bg-white">
           <img
             src={product.imageUrl}
             alt={product.name.replaceAll("\n", " ")}
@@ -132,7 +140,7 @@ export function ProductCard({
           className={`h-[36px] flex-1 rounded-[18px] text-[12px] font-bold transition ${
             isPinned
               ? "bg-brand text-white hover:bg-brand-hover"
-              : "bg-white/80 text-brand hover:bg-white"
+              : "bg-[#f5ece4] text-brand hover:bg-brand-soft"
           }`}
         >
           {isPinned ? "고정됨" : "고정하기"}

@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
 import { checkPhoto, readPhoto } from "../photo";
-import { emptyForm, toDateString, toForm, toProfile, validate } from "../profileForm";
+import { focusField } from "../focusField";
+import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
+import { toDateString } from "@/lib/date";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
@@ -53,14 +55,21 @@ export function useDogProfile() {
     }
   }
 
-  async function save() {
-    const today = toDateString(new Date());
-    const found = validate(form, today);
+  function showErrors(found: FormErrors): boolean {
     setErrors(found);
     const firstError = Object.keys(found)[0];
-    if (firstError) {
+    if (firstError) focusField(firstError);
+    return firstError !== undefined;
+  }
+
+  function checkStep(step: number): boolean {
+    return !showErrors(validateStep(form, step, toDateString(new Date())));
+  }
+
+  async function save() {
+    const today = toDateString(new Date());
+    if (showErrors(validate(form, today))) {
       setStatus("ready");
-      document.getElementById(firstError)?.focus();
       return;
     }
     setStatus("saving");
@@ -74,5 +83,5 @@ export function useDogProfile() {
     }
   }
 
-  return { status, isNew: saved === null, form, errors, setField, pickPhoto, save };
+  return { status, isNew: saved === null, form, errors, setField, pickPhoto, checkStep, save };
 }

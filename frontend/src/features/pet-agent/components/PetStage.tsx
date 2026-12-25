@@ -1,0 +1,75 @@
+"use client";
+
+import { useState } from "react";
+import {
+  AnimatedDogViewer,
+  type DogAction,
+  type DogSize,
+} from "@/components/dog-3d/AnimatedDogViewer";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
+
+const DOG_LABEL = "콩이 미리보기";
+const DOG_URL = "/dogs/curly-white/";
+
+const ACTIONS: { action: DogAction; label: string }[] = [
+  { action: "lick", label: "바닥 핥기" },
+  { action: "walk", label: "걷기" },
+];
+
+interface PetStageProps {
+  /** 몸 모양을 보여주는 데만 쓴다. 옷 사이즈 판정에는 쓰지 않는다. */
+  size: DogSize;
+}
+
+/** 말풍선 아래 강아지 자리: 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼 */
+export function PetStage({ size }: PetStageProps) {
+  // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
+  const still = usePrefersReducedMotion();
+  const [ready, setReady] = useState(false);
+  const [action, setAction] = useState<DogAction | null>(null);
+
+  return (
+    <div className="relative h-[410px] lg:h-auto lg:min-h-[260px] lg:flex-1">
+      <div className="absolute inset-x-0 bottom-0 top-[8px]">
+        <AnimatedDogViewer
+          baseUrl={DOG_URL}
+          label={DOG_LABEL}
+          size={size}
+          loadingMessage="콩이를 불러오는 중이에요"
+          still={still}
+          action={action}
+          onActionChange={setAction}
+          onReadyChange={setReady}
+          fallback={
+            <img
+              src="/figma-1223/kong-front.png"
+              alt={DOG_LABEL}
+              width={270}
+              height={362}
+              className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
+            />
+          }
+        />
+        {ready && !still && (
+          <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
+            {ACTIONS.map(({ action: name, label }) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={action === name}
+                onClick={() => setAction(action === name ? null : name)}
+                className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
+                  action === name
+                    ? "bg-brand text-white"
+                    : "bg-white text-foreground-muted hover:text-brand"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

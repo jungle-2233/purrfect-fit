@@ -1,7 +1,15 @@
 // 실행: node --test src/features/dog-profile/profileForm.test.mjs
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { ageOn, emptyForm, toForm, toProfile, validate } from "./profileForm.ts";
+
+// node는 "@/" 주소를 몰라서 src/ 아래 파일로 바꿔 준다.
+registerHooks({
+  resolve: (name, context, next) =>
+    next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
+});
+const { ageOn, monthsOn } = await import("../../lib/date.ts");
+const { emptyForm, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
 
 const today = "2026-12-24";
 const kong = { ...emptyForm, name: "콩이" };
@@ -24,6 +32,28 @@ test("나이만 알면 추정한 생일로 저장하고, 다시 저장해도 날
   assert.equal(saved.isBirthDateEstimated, true);
   const later = "2027-06-01";
   assert.equal(toProfile(toForm(saved, later), saved, later).birthDate, "2023-12-24");
+});
+
+test("한 살이 안 된 아이는 개월로 저장하고 다시 보여 준다", () => {
+  const saved = toProfile({ ...kong, age: "6", ageUnit: "month" }, null, today);
+  assert.equal(saved.birthDate, "2026-06-24");
+  const form = toForm(saved, today);
+  assert.deepEqual([form.age, form.ageUnit], ["6", "month"]);
+  assert.equal(toProfile(toForm(saved, "2027-01-02"), saved, "2027-01-02").birthDate, "2026-06-24");
+  assert.equal(toForm(saved, "2027-06-24").ageUnit, "year");
+});
+
+test("없는 날짜가 되면 그달의 마지막 날로 맞춘다", () => {
+  const birthDate = (age, ageUnit, on) => toProfile({ ...kong, age, ageUnit }, null, on).birthDate;
+  assert.equal(birthDate("3", "month", "2026-05-31"), "2026-02-28");
+  assert.equal(birthDate("1", "year", "2028-02-29"), "2027-02-28");
+  assert.equal(monthsOn("2026-02-28", "2026-05-31"), 3);
+});
+
+test("단계마다 그 단계의 칸만 확인한다", () => {
+  const form = { ...emptyForm, allergyStatus: "has", chestCm: "abc" };
+  assert.deepEqual(Object.keys(validateStep(form, 1, today)), ["name"]);
+  assert.deepEqual(Object.keys(validateStep(form, 2, today)), ["allergies"]);
 });
 
 test("생일이 지나야 한 살을 더한다", () => {

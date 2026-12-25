@@ -1,0 +1,94 @@
+"use client";
+
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+
+const historyChange = "cart-dialog-history-change";
+const historyMarker = "pawfitCartDialog";
+
+function subscribe(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  window.addEventListener(historyChange, notify);
+  return () => {
+    window.removeEventListener("popstate", notify);
+    window.removeEventListener(historyChange, notify);
+  };
+}
+
+function isCartEntry() {
+  return window.history.state?.[historyMarker] === true;
+}
+
+const CartDialogContext = createContext<{
+  open: () => void;
+  close: () => void;
+  navigateFromCart: (href: string) => void;
+} | null>(null);
+
+export function useCartDialog() {
+  const dialog = useContext(CartDialogContext);
+  if (!dialog) throw new Error("CartDialog가 필요합니다.");
+  return dialog;
+}
+
+export function CartDialog({ children, content }: { children: ReactNode; content: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false);
+  const router = useRouter();
+  const visible = useSyncExternalStore(subscribe, isCartEntry, () => false);
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (!visible) {
+      closing.current = false;
+      dialog.close();
+    } else if (!dialog.open) {
+      dialog.showModal();
+    }
+  }, [visible]);
+
+  function open() {
+    if (isCartEntry()) return;
+    window.history.pushState({ [historyMarker]: true }, "");
+    window.dispatchEvent(new Event(historyChange));
+  }
+
+  function close() {
+    if (!isCartEntry() || closing.current) return;
+    closing.current = true;
+    window.history.back();
+  }
+
+  function navigateFromCart(href: string) {
+    if (!isCartEntry()) {
+      router.push(href);
+      return;
+    }
+    if (new URL(href, window.location.href).href === window.location.href) {
+      close();
+      return;
+    }
+    if (closing.current) return;
+    // 모달 전용 기록을 이동할 페이지로 교체해 뒤로 가면 모달을 열었던 화면으로 돌아간다.
+    window.history.replaceState(null, "");
+    window.dispatchEvent(new Event(historyChange));
+    router.replace(href);
+  }
+
+  return (
+    <CartDialogContext.Provider value={{ open, close, navigateFromCart }}>
+      {children}
+      <dialog ref={ref} aria-label="장바구니" onCancel={event => {
+        event.preventDefault();
+        close();
+      }}
+        onClick={event => {
+          if (event.target === event.currentTarget) close();
+        }}
+        className="m-auto max-h-[92dvh] w-[min(1160px,96vw)] has-[[data-compact]]:w-[min(360px,92vw)] max-w-none overflow-y-auto overscroll-contain rounded-[20px] bg-white text-foreground shadow-2xl backdrop:bg-[#2a211e]/40 backdrop:backdrop-blur-md">
+        {visible && content}
+      </dialog>
+    </CartDialogContext.Provider>
+  );
+}

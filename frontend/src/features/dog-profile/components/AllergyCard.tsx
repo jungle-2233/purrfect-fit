@@ -3,6 +3,9 @@ import { Card, ErrorText, Note } from "@/components/Card";
 import { ChipList } from "./ChipList";
 import { SegmentedControl } from "./SegmentedControl";
 
+// 알레르기 판정이 아는 이름만 넣는다. 모르는 이름은 모든 간식이 '미확인'이 된다.
+const suggestions = ["닭", "소고기", "우유", "밀", "연어"];
+
 type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField };
 
 const notes = {
@@ -26,10 +29,10 @@ export function AllergyCard({ form, errors, setField }: Props) {
         ]}
       />
       {form.allergyStatus === "has" && (
-        <div className="mt-4 flex gap-5">
-          <p className="shrink-0 pt-1.5 text-[13px] text-(--sub)">제외할 원료</p>
-          <div className="min-w-0 space-y-2">
-            <ChipList id="allergies" itemLabel="제외할 원료" placeholder="예: 닭" dark items={form.allergies} onChange={(items) => setField("allergies", items)} />
+        <div className="mt-4 space-y-2">
+          <p className="text-[13px] text-(--sub)">제외할 원료를 눌러 주세요</p>
+          <div className="space-y-2">
+            <ChipList id="allergies" itemLabel="제외할 원료" placeholder="예: 오리" suggestions={suggestions} items={form.allergies} onChange={(items) => setField("allergies", items)} />
             <ErrorText id="allergies-error">{errors.allergies}</ErrorText>
           </div>
         </div>

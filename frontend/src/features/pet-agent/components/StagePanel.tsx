@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import type { MockPetProfile } from "@/entities/pet/types";
-import { HOME_QUICK_CHIPS } from "../fixtures/scenarios";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
+import { toDogSize } from "../dogSize";
 import type { ProposalScope } from "../types";
+import { PetProfileCard } from "./PetProfileCard";
+import { PetStage } from "./PetStage";
 
 const INTENT_LABELS: Record<ConversationNotice["intent"], string> = {
   search: "찾기",
@@ -22,7 +24,7 @@ interface StagePanelProps {
   onChangeInput: (value: string) => void;
   selectedScope: ProposalScope;
   onChangeScope: (scope: ProposalScope) => void;
-  onSend: (overrideText?: string) => void;
+  onSend: () => void;
 }
 
 export function StagePanel({
@@ -34,8 +36,9 @@ export function StagePanel({
   onChangeScope,
   onSend,
 }: StagePanelProps) {
-  const [motion, setMotion] = useState<"idle" | "shake" | "walk" | "rotate">("idle");
   const [showProfile, setShowProfile] = useState(false);
+  const profile = useDogProfile();
+  const savedProfile = profile.status === "ready" ? profile.dog : null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -43,19 +46,11 @@ export function StagePanel({
   };
 
   return (
-    <aside className="relative flex w-full flex-col lg:sticky lg:top-[100px] xl:w-[468px]">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-[24px] font-black leading-none text-foreground">
-            {activePet ? activePet.name : "아이 미선택"}
-          </h2>
-          <Link
-            href="/"
-            className="shadow-pawfit-sm rounded-full bg-white/85 px-3 py-1 text-[11px] font-bold text-foreground hover:bg-white"
-          >
-            ← 홈으로 돌아가기
-          </Link>
-        </div>
+    <aside className="relative flex w-full flex-col lg:min-h-(--column-height) xl:w-[468px]">
+      <div className="mb-2 flex h-[28px] items-center justify-between gap-2">
+        <h2 className="text-[24px] font-black leading-none text-foreground">
+          {activePet ? activePet.name : "아이 미선택"}
+        </h2>
         <button
           type="button"
           onClick={() => setShowProfile((prev) => !prev)}
@@ -66,31 +61,7 @@ export function StagePanel({
       </div>
 
       {showProfile && activePet && (
-        <div className="shadow-pawfit-sm mb-3 rounded-[16px] border border-surface-border bg-surface px-4 py-3 text-xs">
-          <p className="font-bold text-foreground">
-            {activePet.breed} · {activePet.ageYears}살 · {activePet.weightKg}kg
-          </p>
-          <p className="mt-1 text-foreground-muted">
-            가슴 {activePet.chestCm ?? "미확인"}cm · 등 {activePet.backLengthCm ?? "미확인"}cm
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {activePet.confirmedAllergens.length > 0 && (
-              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger">
-                제외: {activePet.confirmedAllergens.join(", ")}
-              </span>
-            )}
-            {activePet.preferences.map((pref) => (
-              <span key={pref} className="rounded-full bg-safe-soft px-2 py-0.5 text-[11px] font-semibold text-safe">
-                선호: {pref}
-              </span>
-            ))}
-            {activePet.missingMeasurements.length > 0 && (
-              <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">
-                누락: {activePet.missingMeasurements.join(", ")}
-              </span>
-            )}
-          </div>
-        </div>
+        <PetProfileCard activePet={activePet} savedProfile={savedProfile} />
       )}
 
       {lastNotice && (
@@ -99,7 +70,7 @@ export function StagePanel({
         </div>
       )}
 
-      <div className="shadow-pawfit relative mb-1 rounded-[18px] bg-surface px-4 py-3.5">
+      <div className="shadow-pawfit-sm relative z-10 mb-1 rounded-[18px] border border-surface-border bg-surface px-4 py-3">
         {lastNotice ? (
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -123,103 +94,26 @@ export function StagePanel({
             )}
           </div>
         ) : (
-          <>
-            <p className="text-[16px] font-bold leading-snug text-foreground">
-              필요한 걸 말해 주면 같이 골라 볼게요.
-            </p>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {HOME_QUICK_CHIPS.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  onClick={() => onSend(chip.text)}
-                  className="h-[30px] rounded-[15px] bg-[#4a2f27]/9 px-[11px] text-[12px] font-bold text-brand transition hover:bg-[#4a2f27]/16"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          </>
+          <p className="text-[16px] font-bold leading-snug text-foreground">
+            필요한 걸 말해 주면 같이 골라 볼게요.
+          </p>
         )}
-        <img
-          src="/figma-1223/bubble-tail.svg"
-          alt=""
+        {/* 말풍선 꼬리: 말풍선 테두리와 이어지도록 양옆에만 선을 긋는다. */}
+        <svg
+          viewBox="0 0 22 13"
           width={22}
-          height={12}
-          className="pointer-events-none absolute -bottom-[11px] left-[275px]"
-        />
+          height={13}
+          aria-hidden
+          className="pointer-events-none absolute -bottom-[13px] left-[275px] fill-surface stroke-surface-border"
+        >
+          <path d="M0 0H22L11 12Z" stroke="none" />
+          <path d="M0 0.5L11 12L22 0.5" fill="none" />
+        </svg>
       </div>
 
-      <div className="relative flex h-[438px] items-end justify-center pt-2">
-        <div className="absolute left-0 top-[118px] z-10 flex flex-col gap-[6px]">
-          {(
-            [
-              { id: "shake", label: "몸털기", icon: "/figma-1223/icon-shake.svg" },
-              { id: "walk", label: "걸어보기", icon: "/figma-1223/icon-walk.svg" },
-              { id: "rotate", label: "자동회전", icon: "/figma-1223/icon-rotate.svg" },
-            ] as const
-          ).map((item) => {
-            const active = motion === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setMotion(active ? "idle" : item.id)}
-                className={`shadow-pawfit-sm flex h-[50px] w-[56px] flex-col items-center justify-center gap-[2px] rounded-[14px] transition ${
-                  active ? "bg-brand text-white" : "bg-white/80 text-brand hover:bg-white"
-                }`}
-              >
-                <img
-                  src={item.icon}
-                  alt=""
-                  width={18}
-                  height={18}
-                  className={active ? "invert" : ""}
-                />
-                <span className="text-[11px] font-bold leading-none">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      <PetStage size={toDogSize(activePet, savedProfile)} />
 
-        <img
-          src="/figma-1223/ring-360.svg"
-          alt=""
-          width={380}
-          height={88}
-          className="pointer-events-none absolute bottom-[22px] left-1/2 -translate-x-1/2"
-        />
-        <img
-          src="/figma-1223/dog-shadow.svg"
-          alt=""
-          width={270}
-          height={30}
-          className="pointer-events-none absolute bottom-[48px] left-1/2 -translate-x-1/2"
-        />
-        <img
-          src="/figma-1223/kong-front.png"
-          alt="콩이 미리보기"
-          width={292}
-          height={392}
-          className={`pointer-events-none relative z-0 mb-[28px] h-[386px] w-[288px] object-contain transition-transform duration-300 ${
-            motion === "shake"
-              ? "rotate-3 scale-102"
-              : motion === "walk"
-                ? "-translate-y-2"
-                : motion === "rotate"
-                  ? "scale-x-[-1]"
-                  : ""
-          }`}
-        />
-        <div className="shadow-pawfit-sm absolute bottom-[12px] left-1/2 flex -translate-x-1/2 items-center gap-[6px] whitespace-nowrap rounded-[15px] bg-white px-[13px] py-[5px]">
-          <span className="text-[13px] font-bold text-brand">360°</span>
-          <span className="text-[12px] font-medium text-foreground-muted">
-            드래그해서 돌려 보기
-          </span>
-        </div>
-      </div>
-
-      <div className="shadow-pawfit mt-1 rounded-[18px] bg-[#fffcfa]/95 p-3">
+      <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
         <div className="mb-2 flex items-center justify-between gap-2 px-1">
           <p className="text-[12px] font-medium text-foreground-muted">
             말해 주면 프로필과 구매 이력을 함께 보고 골라요.

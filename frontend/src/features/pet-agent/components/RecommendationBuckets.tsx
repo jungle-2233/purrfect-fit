@@ -1,10 +1,9 @@
 "use client";
 
 import type { RecommendationEvaluationResult } from "../types";
-import { HomeProductCard, ProductCard } from "./ProductCard";
+import { ProductCard } from "./ProductCard";
 
 interface RecommendationBucketsProps {
-  isHomeMode: boolean;
   evaluation: RecommendationEvaluationResult;
   onTogglePin: (productId: string) => void;
   onDismissMismatch: (productId: string) => void;
@@ -12,7 +11,6 @@ interface RecommendationBucketsProps {
 }
 
 export function RecommendationBuckets({
-  isHomeMode,
   evaluation,
   onTogglePin,
   onDismissMismatch,
@@ -26,26 +24,6 @@ export function RecommendationBuckets({
     previousMismatches,
     blockedByConditionIds,
   } = evaluation;
-
-  if (isHomeMode) {
-    const allItems = [...recommended, ...needsCheck, ...excluded];
-    const homeCards = allItems
-      .filter((item) => item.product.showOnHome)
-      .slice(0, 6);
-    const displayCards = homeCards.length > 0 ? homeCards : allItems.slice(0, 6);
-
-    return (
-      <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
-        {displayCards.map((item) => (
-          <HomeProductCard
-            key={item.product.productId}
-            product={item.product}
-            onAction={onTogglePin}
-          />
-        ))}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-5">
