@@ -7,6 +7,7 @@ import { getNeedsCtaLabel } from "../onboardingModel";
 interface NeedCardsProps {
   selectedNeeds: OnboardingNeed[];
   showPhotoCard: boolean;
+  saveError: string | null;
   onToggleNeed: (need: OnboardingNeed) => void;
   onBack: () => void;
   onContinue: () => void;
@@ -65,6 +66,7 @@ const NEED_OPTIONS: NeedOption[] = [
 export function NeedCards({
   selectedNeeds,
   showPhotoCard,
+  saveError,
   onToggleNeed,
   onBack,
   onContinue,
@@ -153,6 +155,12 @@ export function NeedCards({
           );
         })}
       </div>
+
+      {saveError && (
+        <p role="alert" className="mt-4 text-center text-[13px] font-semibold text-danger">
+          {saveError}
+        </p>
+      )}
 
       <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
         <button

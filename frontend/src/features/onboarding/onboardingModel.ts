@@ -1,4 +1,5 @@
-import type { AllergyStatus, DogProfile } from "@/entities/pet/types";
+import { imagesOf, imageUrlOf, setImage } from "@/entities/pet/images";
+import type { AllergyStatus, DogProfile, PetImage, PetImageAngle } from "@/entities/pet/types";
 import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
 
 export const NEED_ORDER: OnboardingNeed[] = ["size", "allergy", "photo"];
@@ -27,9 +28,32 @@ export function createInitialOnboardingDraft(): OnboardingDraft {
     customAllergies: [],
     allergyChoice: "idle",
     discomfortNote: "",
-    photoUrl: null,
+    images: [],
+    savedImages: null,
+    changedAngles: [],
     photoConfirmed: false,
   };
+}
+
+/** 저장된 사진을 칸에 채운다. 그 사이 사용자가 바꾼 방향은 건드리지 않는다. */
+export function fillSavedPhotos(draft: OnboardingDraft, savedImages: PetImage[]): OnboardingDraft {
+  const isChanged = ({ angle }: PetImage) => draft.changedAngles.includes(angle);
+  const images = [...savedImages.filter((image) => !isChanged(image)), ...draft.images.filter(isChanged)];
+  return { ...draft, images, savedImages };
+}
+
+/** 한 방향의 사진을 넣거나 바꾼다. imageUrl이 null이면 지운다. */
+export function changePhoto(draft: OnboardingDraft, angle: PetImageAngle, imageUrl: string | null): OnboardingDraft {
+  return {
+    ...draft,
+    images: setImage(draft.images, angle, imageUrl),
+    changedAngles: [...draft.changedAngles.filter((item) => item !== angle), angle],
+  };
+}
+
+/** 사진을 건너뛰면 이번에 바꾼 것을 버리고 저장된 사진으로 되돌린다. */
+export function skipPhotos(draft: OnboardingDraft): OnboardingDraft {
+  return { ...draft, images: draft.savedImages ?? [], changedAngles: [], photoConfirmed: false };
 }
 
 export function getDisplayPetName(name: string): string {
@@ -90,13 +114,14 @@ export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed):
     return parts.length > 0 ? parts.join(" · ") : "미확인 (비워둠)";
   }
 
-  return draft.photoUrl ? "사진 등록됨 · 3D 준비 중" : "나중에 올리기";
+  return imageUrlOf(draft.images, "front") ? "사진 등록됨 · 3D 준비 중" : "나중에 올리기";
 }
 
 /**
- * 기존 DogProfile 스키마를 변경하지 않고 확정된 값만 정직하게 옮긴다.
+ * 확정된 값만 정직하게 옮긴다.
  * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
  * - 알레르기를 건너뛴 경우 unknown을 유지한다.
+ * - 사진은 칸에 보이는 그대로 옮긴다. 저장된 사진을 아직 못 불러왔으면 여기서 채운다.
  */
 export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfile {
   const excluded = collectExcludedAllergies(draft);
@@ -112,6 +137,8 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
         ? []
         : existing?.allergies ?? [];
 
+  const { images } = draft.savedImages || !existing ? draft : fillSavedPhotos(draft, imagesOf(existing));
+
   return {
     name: trimmedName || existing?.name || "우리 아이",
     breed: existing?.breed ?? null,
@@ -124,7 +151,8 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
     allergyStatus: resolvedAllergyStatus,
     allergies: resolvedAllergies,
     preferences: existing?.preferences ?? [],
-    photoUrl: draft.photoUrl ?? existing?.photoUrl ?? null,
+    photoUrl: imageUrlOf(images, "front"),
+    images,
   };
 }
 
@@ -164,9 +192,10 @@ export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy 
   }
 
   const notes: string[] = [];
-  if (draft.photoUrl && draft.photoConfirmed) {
+  const hasPhoto = imageUrlOf(draft.images, "front") !== null;
+  if (hasPhoto && draft.photoConfirmed) {
     notes.push("3D 모습은 계속 준비 중이에요. 다 되면 바로 입혀볼 수 있어요.");
-  } else if (draft.photoUrl) {
+  } else if (hasPhoto) {
     notes.push("올려주신 사진으로 3D 모습도 함께 준비하고 있어요.");
   }
   if (draft.discomfortNote.trim()) {

@@ -45,11 +45,8 @@ export function OnboardingFlow() {
         {screen === "photo-first" && (
           <PhotoFirstStep
             petName={petName}
-            photoUrl={draft.photoUrl}
-            photoError={flow.photoError}
+            photos={flow.photos}
             onBackToName={() => flow.goToScreen("name")}
-            onSelectPhoto={flow.selectPhoto}
-            onClearPhoto={flow.clearPhoto}
             onConfirmPhoto={flow.confirmPhotoAndContinue}
             onSkipPhoto={flow.skipPhotoFirst}
           />
@@ -74,6 +71,7 @@ export function OnboardingFlow() {
             onToggleNeed={flow.toggleNeed}
             onBack={() => flow.goToScreen("photo-first")}
             onContinue={flow.enterStack}
+            saveError={flow.saveError}
             onSkipToDone={flow.finishAll}
           />
         )}
@@ -81,11 +79,12 @@ export function OnboardingFlow() {
         {screen === "stack" && (
           <FocusStack
             draft={draft}
-            photoError={flow.photoError}
+            photos={flow.photos}
             saveError={flow.saveError}
             onBackToNeeds={() => flow.goToScreen("needs")}
             onSelectSection={flow.selectSection}
             onFinishSection={flow.finishSection}
+            onSkipPhoto={flow.skipPhotoSection}
             onPickSizeTier={flow.pickSizeTier}
             onChangeExactKg={flow.changeExactKg}
             onClearSize={flow.clearSize}
@@ -94,8 +93,6 @@ export function OnboardingFlow() {
             onRemoveCustomIngredient={flow.removeCustomIngredient}
             onSetAllergyChoice={flow.setAllergyChoice}
             onChangeDiscomfortNote={flow.changeDiscomfortNote}
-            onSelectPhoto={flow.selectPhoto}
-            onClearPhoto={flow.clearPhoto}
             onFinishAll={flow.finishAll}
           />
         )}

@@ -1,5 +1,6 @@
 "use client";
 
+import type { PetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { getDisplayPetName, getSectionSummary, getStackHeaderCopy } from "../onboardingModel";
 import type { OnboardingAllergyChoice, OnboardingDraft, OnboardingNeed } from "../types";
 import { AllergySectionBody } from "./AllergySectionBody";
@@ -9,11 +10,12 @@ import { SizeSectionBody } from "./SizeSectionBody";
 
 interface FocusStackProps {
   draft: OnboardingDraft;
-  photoError: string | null;
+  photos: PetPhotos;
   saveError: string | null;
   onBackToNeeds: () => void;
   onSelectSection: (need: OnboardingNeed) => void;
   onFinishSection: (need: OnboardingNeed) => void;
+  onSkipPhoto: () => void;
   onPickSizeTier: (index: number) => void;
   onChangeExactKg: (kg: number) => void;
   onClearSize: () => void;
@@ -22,8 +24,6 @@ interface FocusStackProps {
   onRemoveCustomIngredient: (ingredient: string) => void;
   onSetAllergyChoice: (choice: OnboardingAllergyChoice) => void;
   onChangeDiscomfortNote: (note: string) => void;
-  onSelectPhoto: (file: File) => void;
-  onClearPhoto: () => void;
   onFinishAll: () => void;
 }
 
@@ -129,15 +129,12 @@ export function FocusStack(props: FocusStackProps) {
 
                     {need === "photo" && (
                       <PhotoSectionBody
-                        photoUrl={draft.photoUrl}
-                        photoError={props.photoError}
+                        photos={props.photos}
                         isLast={isLastSection("photo")}
-                        onSelectPhoto={props.onSelectPhoto}
-                        onSkip={() => {
-                          props.onClearPhoto();
-                          props.onFinishSection("photo");
+                        onSkip={props.onSkipPhoto}
+                        onNext={() => {
+                          if (props.photos.checkFront()) props.onFinishSection("photo");
                         }}
-                        onNext={() => props.onFinishSection("photo")}
                       />
                     )}
                   </div>
@@ -161,7 +158,8 @@ export function FocusStack(props: FocusStackProps) {
         <button
           type="button"
           onClick={props.onFinishAll}
-          className="cursor-pointer text-[13px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 transition hover:text-foreground hover:decoration-foreground"
+          disabled={props.photos.isLoading}
+          className="cursor-pointer text-[13px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 transition hover:text-foreground hover:decoration-foreground disabled:opacity-60"
         >
           이대로 마무리하기
         </button>

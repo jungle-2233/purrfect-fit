@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
-import { checkPhoto, readPhoto } from "../photo";
+import { FRONT_PHOTO_ID } from "@/components/pet-photos/PetPhotoSlot";
+import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
+import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/api";
 import { focusField } from "../focusField";
 import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
+import { setImage } from "@/entities/pet/images";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
-type Status = "loading" | "loadFailed" | "ready" | "saving" | "saved" | "saveFailed";
+type Status = "loading" | "loadFailed" | "ready" | "saving" | "saved" | "saveFailed" | "storageFull";
 
 export function useDogProfile() {
   const [status, setStatus] = useState<Status>("loading");
@@ -42,18 +44,10 @@ export function useDogProfile() {
     setStatus("ready");
   };
 
-  async function pickPhoto(file: File) {
-    const problem = checkPhoto(file);
-    if (problem) {
-      setErrors((current) => ({ ...current, photoUrl: problem }));
-      return;
-    }
-    try {
-      setField("photoUrl", await readPhoto(file));
-    } catch {
-      setErrors((current) => ({ ...current, photoUrl: "사진을 읽지 못했어요. 다시 골라 주세요." }));
-    }
-  }
+  const photos = usePetPhotos(form.images, status === "saving", (angle, imageUrl) => {
+    setForm((current) => ({ ...current, images: setImage(current.images, angle, imageUrl) }));
+    setStatus("ready");
+  });
 
   function showErrors(found: FormErrors): boolean {
     setErrors(found);
@@ -72,16 +66,21 @@ export function useDogProfile() {
       setStatus("ready");
       return;
     }
+    if (!photos.checkFront()) {
+      focusField(FRONT_PHOTO_ID);
+      setStatus("ready");
+      return;
+    }
     setStatus("saving");
     try {
       const profile = toProfile(form, saved, today);
       await saveDogProfile(profile);
       setSaved(profile);
       setStatus("saved");
-    } catch {
-      setStatus("saveFailed");
+    } catch (error) {
+      setStatus(isStorageFull(error) ? "storageFull" : "saveFailed");
     }
   }
 
-  return { status, isNew: saved === null, form, errors, setField, pickPhoto, checkStep, save };
+  return { status, isNew: saved === null, form, errors, setField, photos, checkStep, save };
 }

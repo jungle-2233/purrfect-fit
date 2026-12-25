@@ -1,3 +1,5 @@
+import type { PetImage, PetImageAngle } from "@/entities/pet/types";
+
 export type OnboardingScreen = "photo-first" | "name" | "bridge" | "needs" | "stack" | "done";
 
 export type OnboardingNeed = "size" | "allergy" | "photo";
@@ -27,7 +29,12 @@ export interface OnboardingDraft {
   customAllergies: string[];
   allergyChoice: OnboardingAllergyChoice;
   discomfortNote: string;
-  photoUrl: string | null;
+  /** 사진 칸에 보이는 사진 */
+  images: PetImage[];
+  /** 전에 저장한 사진. 아직 불러오지 못했으면 null */
+  savedImages: PetImage[] | null;
+  /** 사용자가 넣거나 바꾸거나 지운 방향 */
+  changedAngles: PetImageAngle[];
   /** Q1 사진 확인([이 사진으로 할게요]) 또는 Q4 사진 등록 후 true. 백그라운드 3D 생성 트리거 기준. */
   photoConfirmed: boolean;
 }
