@@ -55,12 +55,15 @@ interface ProductCardProps {
   item: EvaluatedProduct;
   onTogglePin: (productId: string) => void;
   onDismissMismatch?: (productId: string) => void;
+  /** 고정한 상품의 버튼 글자 */
+  pinnedLabel?: string;
 }
 
 export function ProductCard({
   item,
   onTogglePin,
   onDismissMismatch,
+  pinnedLabel = "고정됨",
 }: ProductCardProps) {
   const { product, bucket, reasons, conflictReasons, isPinned, isSafetyConflict } = item;
 
@@ -143,7 +146,7 @@ export function ProductCard({
               : "bg-[#f5ece4] text-brand hover:bg-brand-soft"
           }`}
         >
-          {isPinned ? "고정됨" : "고정하기"}
+          {isPinned ? pinnedLabel : "고정하기"}
         </button>
         {onDismissMismatch && (
           <button

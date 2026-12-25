@@ -1,10 +1,15 @@
 "use client";
 
-import type { RecommendationEvaluationResult } from "../types";
+import type { EvaluatedProduct, RecommendationEvaluationResult } from "../types";
 import { ProductCard } from "./ProductCard";
+import { UnfoldingBox } from "./UnfoldingBox";
+
+const isNotPinned = (item: EvaluatedProduct) => !item.isPinned;
 
 interface RecommendationBucketsProps {
   evaluation: RecommendationEvaluationResult;
+  /** 처음 나타날 때 추천 후보 상자를 위에서 아래로 펼칠지 */
+  unfoldsCandidates: boolean;
   onTogglePin: (productId: string) => void;
   onDismissMismatch: (productId: string) => void;
   onRelaxBlockingCondition: () => void;
@@ -12,18 +17,17 @@ interface RecommendationBucketsProps {
 
 export function RecommendationBuckets({
   evaluation,
+  unfoldsCandidates,
   onTogglePin,
   onDismissMismatch,
   onRelaxBlockingCondition,
 }: RecommendationBucketsProps) {
-  const {
-    recommended,
-    needsCheck,
-    excluded,
-    pinnedItems,
-    previousMismatches,
-    blockedByConditionIds,
-  } = evaluation;
+  const { recommended, pinnedItems, blockedByConditionIds } = evaluation;
+  // 고정한 상품은 "고른 상품 유지"에만 보여 주고 다른 칸과 개수에서는 뺀다
+  const candidates = recommended.filter(isNotPinned);
+  const needsCheck = evaluation.needsCheck.filter(isNotPinned);
+  const excluded = evaluation.excluded.filter(isNotPinned);
+  const previousMismatches = evaluation.previousMismatches.filter(isNotPinned);
 
   return (
     <div className="space-y-5">
@@ -39,13 +43,16 @@ export function RecommendationBuckets({
           </div>
           <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
             {pinnedItems.map((item) => (
-              <div key={`pinned-${item.product.productId}`} className="space-y-1">
+              <div key={`pinned-${item.product.productId}`} className="flex flex-col gap-1">
                 {item.conflictReasons.length > 0 && (
                   <p className="rounded-lg bg-danger-soft px-2 py-1 text-[11px] font-bold text-danger">
                     새 조건과 충돌: {item.conflictReasons[0]}
                   </p>
                 )}
-                <ProductCard item={item} onTogglePin={onTogglePin} />
+                {/* 남은 높이를 카드가 채워서 같은 줄 카드의 아래쪽과 버튼이 맞는다 */}
+                <div className="grid flex-1">
+                  <ProductCard item={item} onTogglePin={onTogglePin} pinnedLabel="고정 해제" />
+                </div>
               </div>
             ))}
           </div>
@@ -73,11 +80,44 @@ export function RecommendationBuckets({
         </section>
       )}
 
-      <section className="relative rounded-[26px] border-[1.5px] border-dashed border-[#4a2f27]/60 p-[10px]">
-        <span className="absolute -top-[14px] right-[20px] rounded-[8px] bg-brand px-[12px] py-[4px] text-[12px] font-bold text-white">
-          추천 후보 ({recommended.length})
-        </span>
-        {recommended.length === 0 ? (
+      <UnfoldingBox
+        label={`추천 후보 (${candidates.length})`}
+        unfolds={unfoldsCandidates}
+        after={
+          <>
+            {needsCheck.length > 0 && (
+              <section className="space-y-2.5">
+                <h3 className="text-[13px] font-bold text-warn">
+                  확인 필요 · 미확인 ({needsCheck.length})
+                </h3>
+                <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+                  {needsCheck.map((item) => (
+                    <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {excluded.length > 0 && (
+              <section className="space-y-2.5">
+                <h3 className="text-[13px] font-bold text-danger">
+                  제외 · 기구매 ({excluded.length})
+                </h3>
+                <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+                  {excluded.map((item) => (
+                    <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        }
+      >
+        {recommended.length > 0 && candidates.length === 0 ? (
+          <p className="px-4 py-10 text-center text-sm font-bold text-foreground">
+            추천 후보를 모두 고정했어요.
+          </p>
+        ) : candidates.length === 0 ? (
           <div className="px-4 py-10 text-center">
             <p className="text-sm font-bold text-foreground">
               조건과 근거를 모두 충족하는 상품이 0건입니다.
@@ -97,38 +137,12 @@ export function RecommendationBuckets({
           </div>
         ) : (
           <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
-            {recommended.map((item) => (
+            {candidates.map((item) => (
               <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
             ))}
           </div>
         )}
-      </section>
-
-      {needsCheck.length > 0 && (
-        <section className="space-y-2.5">
-          <h3 className="text-[13px] font-bold text-warn">
-            확인 필요 · 미확인 ({needsCheck.length})
-          </h3>
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
-            {needsCheck.map((item) => (
-              <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {excluded.length > 0 && (
-        <section className="space-y-2.5">
-          <h3 className="text-[13px] font-bold text-danger">
-            제외 · 기구매 ({excluded.length})
-          </h3>
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
-            {excluded.map((item) => (
-              <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
-            ))}
-          </div>
-        </section>
-      )}
+      </UnfoldingBox>
     </div>
   );
 }
