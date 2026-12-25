@@ -48,6 +48,23 @@ CODES = [
     ("REVIEW_STATIC", "no", "정전기가 없어요"),
     ("REVIEW_PUT_ON", "easy", "입히기 쉬워요"),
     ("REVIEW_PUT_ON", "hard", "입히기 어려워요"),
+    # 견종. pets.breed와 reviews.breed에 코드로 저장한다. 앞의 7개는 3D 강아지가 있는 견종이다
+    ("BREED", "maltipoo", "말티푸"),
+    ("BREED", "maltese", "말티즈"),
+    ("BREED", "pomeranian", "포메라니안"),
+    ("BREED", "shih_tzu", "시추"),
+    ("BREED", "chihuahua", "치와와"),
+    ("BREED", "pug", "퍼그"),
+    ("BREED", "shiba", "시바견"),
+    ("BREED", "poodle", "푸들"),
+    ("BREED", "bichon", "비숑"),
+    ("BREED", "yorkshire_terrier", "요크셔테리어"),
+    ("BREED", "dachshund", "닥스훈트"),
+    ("BREED", "welsh_corgi", "웰시코기"),
+    ("BREED", "french_bulldog", "프렌치불독"),
+    ("BREED", "golden_retriever", "골든 리트리버"),
+    ("BREED", "jindo", "진돗개"),
+    ("BREED", "mix", "믹스"),
 ]
 
 
