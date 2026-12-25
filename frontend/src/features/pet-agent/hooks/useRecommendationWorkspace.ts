@@ -258,7 +258,7 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     scenarioId,
     view,
     arrival,
-    homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation),
+    homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation, categoryTab === "clothes" && activeConditions.length === 0),
     handleShowHome,
     handleOpenCloset,
     handleCloseCloset,

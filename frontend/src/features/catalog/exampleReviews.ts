@@ -15,6 +15,12 @@ const rows: Record<string, [string, number, number, string, number, PetReview["r
     ["푸들", 5.6, 6, "L", 3, "ok", "등 길이가 조금 짧았어요."],
     ["비숑", 7.0, 4, "L", 4, "good", "색이 사진과 비슷해요."],
   ],
+  "prod-dogi-neckwarmer": [
+    ["푸들", 4.8, 5, "M", 4, "good", "목까지 덮여서 산책할 때 잘 입혀요."],
+  ],
+  "prod-penefit-chicken": [
+    ["비숑", 5.2, 4, "70g", 4, "good", "산책 가방에 넣어 다니기 편했어요."],
+  ],
   "prod-moyapet-vest": [
     ["말티즈", 4.3, 8, "M", 4, "good", "다리를 안 끼워도 돼서 노견에게 편해요."],
     ["시츄", 5.1, 7, "M", 2, "bad", "배 쪽이 꽉 껴서 바꿨어요."],

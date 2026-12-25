@@ -1,18 +1,27 @@
 import type { CatalogProduct, ProductCategory, RecommendationEvaluationResult } from "./types";
 
+// 옷 탭의 기본 진열 순서. 기존 패딩 A·B는 내 옷장과 조건 검색에서 유지한다.
+const clothesDisplay = [
+  "prod-baileypet-snowpop", "prod-fleece-allinone", "prod-dogwag-tweed",
+  "prod-dogi-mustang", "prod-moyapet-vest", "prod-dogi-neckwarmer",
+];
+
 /**
  * 첫 화면 "추천 상품"에 놓을 상품. 원래 첫 화면에 있던 showOnHome 상품을 앞에 그대로 두고, 나머지를 뒤에 더한다.
  * 알레르기 성분이 든 상품(isSafetyConflict)은 showOnHome이어도 넣지 않는다.
  * 더할 때 제외로 판정된 상품(이미 산 상품 등)은 개수를 채우려고 넣지 않는다.
  */
-export function pickHomeProducts(evaluation: RecommendationEvaluationResult): CatalogProduct[] {
+export function pickHomeProducts(evaluation: RecommendationEvaluationResult, clothesTab = false): CatalogProduct[] {
   const usable = [...evaluation.recommended, ...evaluation.needsCheck];
-  return [
+  const items = [
     ...[...usable, ...evaluation.excluded].filter(
       (item) => item.product.showOnHome && !item.isSafetyConflict,
     ),
     ...usable.filter((item) => !item.product.showOnHome),
   ].map((item) => item.product);
+  if (!clothesTab) return items;
+  const byId = new Map(items.map(item => [item.productId, item]));
+  return clothesDisplay.flatMap(id => byId.get(id) ?? []);
 }
 
 const CATEGORY_OBJECT: Record<ProductCategory, string> = {

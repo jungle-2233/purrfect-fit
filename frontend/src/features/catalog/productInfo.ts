@@ -14,6 +14,24 @@ export const descriptions: Record<string, ProductDescription> = {
       ["차분한 색감", "잔잔한 블루 톤이라 다른 용품과 맞추기 쉬워요."],
     ],
   },
+  "prod-dogi-neckwarmer": {
+    headline: "목까지 감싸는 카키 패딩",
+    intro: "목도리를 따로 챙기지 않아도 되는 넥워머 패딩이에요.",
+    features: [
+      ["넥워머", "목을 덮는 디자인이에요."],
+      ["카키 색상", "차분한 카키 톤이에요."],
+      ["사이즈 선택", "목둘레와 가슴둘레를 함께 확인해 주세요."],
+    ],
+  },
+  "prod-penefit-chicken": {
+    headline: "닭이 들어간 트릿 간식",
+    intro: "닭 알레르기가 있는 아이에게는 다른 간식을 골라 주세요.",
+    features: [
+      ["주원료", "닭이 들어 있어요."],
+      ["용량", "한 봉지에 70g이에요."],
+      ["원료 확인", "그 밖의 원료는 포장지에서 확인해 주세요."],
+    ],
+  },
   "prod-moyapet-vest": {
     headline: "꽃무늬 하나로,\n산책길이 화사하게.",
     intro: "꽃무늬가 돋보이는 누빔 조끼예요.",

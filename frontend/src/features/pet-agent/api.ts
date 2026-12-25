@@ -1,3 +1,4 @@
+import { goatMilk, snowpop } from "@/entities/product/agentSamples";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 import { evaluateCatalog } from "./evaluator";
@@ -11,6 +12,8 @@ import type {
   RecommendationEvaluationResult,
   ScenarioId,
 } from "./types";
+
+const agentCatalog = [...SAMPLE_CATALOG, snowpop, goatMilk];
 
 // BE 연결 시 이 파일의 함수 내부만 실제 API 호출로 교체하면 화면·훅 계층은 유지된다.
 export function parseUtterance(
@@ -37,7 +40,7 @@ export function fetchRecommendations(params: {
   scenarioId: ScenarioId;
 }): RecommendationEvaluationResult {
   return evaluateCatalog({
-    catalog: SAMPLE_CATALOG,
+    catalog: agentCatalog,
     ...params,
   });
 }
