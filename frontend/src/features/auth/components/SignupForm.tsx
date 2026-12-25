@@ -54,7 +54,7 @@ export function SignupForm() {
 
     setErrorMessage(null);
     setNoticeMessage(null);
-    router.push("/dog-profile");
+    router.push("/onboarding");
   }
 
   function handleSocialSignup(provider: SocialAuthProvider) {
@@ -66,7 +66,7 @@ export function SignupForm() {
 
     setErrorMessage(null);
     setNoticeMessage(null);
-    router.push("/dog-profile");
+    router.push("/onboarding");
   }
 
   function handleToggleAll(checked: boolean) {

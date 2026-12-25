@@ -1,0 +1,243 @@
+@property --aura-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4a2f27;
+}
+
+@property --aura-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c47d54;
+}
+
+@property --aura-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ebd3c3;
+}
+
+@property --aura-4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #35201a;
+}
+
+@property --aura-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(74, 47, 39, 0.14);
+}
+
+.auraTransition {
+  transition:
+    --aura-1 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-2 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-3 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-4 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-glow 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pawWrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 80px;
+  margin-bottom: 28px;
+  transition:
+    --aura-1 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-2 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-3 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-4 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --aura-glow 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pawSvg {
+  width: 82px;
+  height: 72px;
+  overflow: hidden;
+}
+
+.blob {
+  transform-origin: center;
+}
+
+.blob1 {
+  animation: flow1 9s ease-in-out infinite alternate;
+}
+
+.blob2 {
+  animation: flow2 11s ease-in-out infinite alternate;
+}
+
+.blob3 {
+  animation: flow3 8.5s ease-in-out infinite alternate;
+}
+
+.blob4 {
+  animation: flow4 12s ease-in-out infinite alternate;
+}
+
+/* Loading state: gentle kneading toes + subtle pad cushion + slight paw lean */
+.wigPad {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.wigToe {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.loading .pawSvg {
+  animation: pawLean 1.4s ease-in-out infinite;
+}
+
+.loading .wigPad {
+  animation: padCushion 1.4s ease-in-out infinite 0.14s;
+}
+
+.loading .wt1 {
+  animation: toeKnead 1.4s ease-in-out infinite 0s;
+}
+
+.loading .wt2 {
+  animation: toeKnead 1.4s ease-in-out infinite 0.16s;
+}
+
+.loading .wt3 {
+  animation: toeKnead 1.4s ease-in-out infinite 0.32s;
+}
+
+.loading .wt4 {
+  animation: toeKnead 1.4s ease-in-out infinite 0.48s;
+}
+
+.ambientHalo {
+  position: fixed;
+  top: 230px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--aura-glow) 0%, rgba(255, 255, 255, 0) 68%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.screenStage {
+  transition:
+    opacity 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: opacity, transform;
+}
+
+.screenEnter {
+  animation: rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.screenExit {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+/* Smooth CSS grid accordion for FocusStack */
+.accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease;
+}
+
+.accordionOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.accordionInner {
+  overflow: hidden;
+}
+
+.genDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  animation: gentlePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes flow1 {
+  0% { transform: translate(-5px, -3px) scale(1); }
+  100% { transform: translate(7px, 5px) scale(1.18); }
+}
+
+@keyframes flow2 {
+  0% { transform: translate(6px, -4px) scale(1.06); }
+  100% { transform: translate(-7px, 4px) scale(0.96); }
+}
+
+@keyframes flow3 {
+  0% { transform: translate(-5px, 5px) scale(0.94); }
+  100% { transform: translate(6px, -5px) scale(1.16); }
+}
+
+@keyframes flow4 {
+  0% { transform: translate(3px, 4px) scale(1.08); }
+  100% { transform: translate(-4px, -6px) scale(0.92); }
+}
+
+@keyframes toeKnead {
+  0%, 55%, 100% { transform: translateY(0) scaleY(1); }
+  24% { transform: translateY(0.85px) scaleY(0.84) scaleX(1.08); }
+  40% { transform: translateY(-0.35px) scaleY(1.04); }
+}
+
+@keyframes padCushion {
+  0%, 62%, 100% { transform: translateY(0) scaleY(1) scaleX(1); }
+  28% { transform: translateY(0.45px) scaleY(0.95) scaleX(1.03); }
+  46% { transform: translateY(-0.2px) scaleY(1.02) scaleX(0.99); }
+}
+
+@keyframes pawLean {
+  0%, 100% { transform: rotate(-2deg) translateY(0); }
+  25% { transform: rotate(-0.6deg) translateY(0.8px); }
+  50% { transform: rotate(2deg) translateY(-0.5px); }
+  75% { transform: rotate(0.5deg) translateY(0.6px); }
+}
+
+@keyframes gentlePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blob1,
+  .blob2,
+  .blob3,
+  .blob4,
+  .loading .pawSvg,
+  .loading .wigPad,
+  .loading .wt1,
+  .loading .wt2,
+  .loading .wt3,
+  .loading .wt4,
+  .screenEnter,
+  .genDot {
+    animation: none;
+  }
+
+  .screenStage,
+  .accordion,
+  .pawWrap,
+  .auraTransition {
+    transition: none;
+  }
+}
