@@ -10,6 +10,8 @@ export const categories = {
 
 export const vestId = "harness-padding-vest";
 const sizes = ["S", "M", "L"];
+// shortcut: 재고 데이터가 없어 화면 확인용으로 한 상품만 품절로 둔다. 재고 API가 생기면 이 줄을 지우고 API 값으로 바꾼다.
+const EXAMPLE_SOLD_OUT = new Set(["prod-drnuto-salmon"]);
 const weights: Record<string, string> = {
   "prod-wisetail-food": "1.3kg",
   "prod-thereal-salmon": "20g",
@@ -68,5 +70,6 @@ export const products = [
   }),
 ].map(product => ({
   ...product,
+  soldOut: EXAMPLE_SOLD_OUT.has(product.productId),
   price: product.unitPrice === null ? "가격 확인 필요" : product.unitPrice.toLocaleString("ko-KR") + "원",
 }));

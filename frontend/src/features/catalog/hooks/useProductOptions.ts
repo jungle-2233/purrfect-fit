@@ -11,7 +11,7 @@ export function useProductOptions(item: Product) {
   const timer = useRef<number | undefined>(undefined);
   const { dispatch, error, ready } = useCart();
   const { open } = useCartDialog();
-  const available = item.unitPrice !== null;
+  const available = item.unitPrice !== null && !item.soldOut;
   const total = item.unitPrice === null ? item.price : won(item.unitPrice * quantity);
   const canAdd = ready && available;
 

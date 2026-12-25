@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMyReviews } from "../hooks/useMyReviews";
-import type { MyInquiry } from "../types";
+import type { FrequentPurchase, MyInquiry } from "../types";
 import { ActivityCards } from "./ActivityCards";
+import { FrequentSection } from "./FrequentSection";
 import { MyPageFrame } from "./MyPageFrame";
 import { PetCard } from "./PetCard";
 import { Shortcuts } from "./Shortcuts";
 import { StandardCards } from "./StandardCards";
 
-export function MyPage({ inquiries }: { inquiries: MyInquiry[] }) {
+export function MyPage({ inquiries, frequentExamples }: { inquiries: MyInquiry[]; frequentExamples: FrequentPurchase[] }) {
   const state = useDogProfile();
   const { reviews } = useMyReviews();
 
@@ -37,7 +38,8 @@ export function MyPage({ inquiries }: { inquiries: MyInquiry[] }) {
           <p className="text-[13px] text-(--sub)">치수와 알레르기는 몰라도 괜찮아요. 나중에 넣을 수 있어요.</p>
         </section>
       )}
-      {/* 예시 후기와 문의는 등록한 아이가 있을 때만 보여 준다. */}
+      {/* 예시 구매와 후기, 문의는 등록한 아이가 있을 때만 보여 준다. */}
+      <FrequentSection examples={dog ? frequentExamples : []} limit={3} />
       <ActivityCards reviews={reviews.filter((review) => dog || !review.isExample)} inquiries={dog ? inquiries : []} />
       <Shortcuts dogName={dog?.name} />
     </MyPageFrame>

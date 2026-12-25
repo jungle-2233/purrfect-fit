@@ -3,6 +3,7 @@ import { AssetImage } from "@/components/AssetImage";
 import { selectProducts } from "@/features/catalog/catalog";
 import { CategoryNav } from "@/features/catalog/components/CategoryNav";
 import { HOME_FOOD_SNACK_IDS, HOME_POPULAR_IDS } from "@/features/catalog/homeData";
+import { AskPetLabel } from "./AskPetLabel";
 import { HomeBannerCarousel } from "./HomeBannerCarousel";
 import { HomeBestSection } from "./HomeBestSection";
 import { HomeFooter } from "./HomeFooter";
@@ -84,7 +85,7 @@ export function HomeShowcase() {
           height={38}
           className="size-[38px] rounded-full bg-white object-cover"
         />
-        <span>내 반려동물에게 물어보기</span>
+        <span><AskPetLabel /></span>
       </Link>
     </div>
   );
