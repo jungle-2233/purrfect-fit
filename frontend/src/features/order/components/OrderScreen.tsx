@@ -21,11 +21,25 @@ export function InvalidOrderQuantity() {
   );
 }
 
+function TestPayment({ quoteKey, fromCart }: { quoteKey: string; fromCart: boolean }) {
+  const [approvedQuote, setApprovedQuote] = useState<string | undefined>(fromCart ? quoteKey : undefined);
+  const approved = approvedQuote === quoteKey;
+  return (
+    <>
+      <label className="mt-6 flex items-start gap-2 text-sm">
+        <input type="checkbox" required className="mt-0.5 accent-safe" checked={approved}
+          onChange={event => setApprovedQuote(event.target.checked ? quoteKey : undefined)} />
+        상품과 금액을 확인했으며 테스트 주문에 동의해요.
+      </label>
+      <button type="submit" disabled={!approved}
+        className="mt-4 w-full rounded-xl bg-safe px-4 py-3 font-bold text-white disabled:opacity-50">테스트 결제하기</button>
+    </>
+  );
+}
+
 export function OrderScreen({ direct }: { direct?: CartLine }) {
   const { quote, ready, receipt, history, error, placeOrder, showHistory, key } = useOrder(direct);
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
-  const [approvedQuote, setApprovedQuote] = useState<string>();
-  const approved = approvedQuote === quoteKey;
 
   return (
     <main className="mx-auto w-full max-w-[1240px] px-5 py-9">
@@ -130,13 +144,7 @@ export function OrderScreen({ direct }: { direct?: CartLine }) {
                   <div className="flex justify-between"><dt>배송비</dt><dd>{quote.shipping ? won(quote.shipping) : "무료"}</dd></div>
                   <div className="flex justify-between border-t border-surface-border pt-3 font-black"><dt>결제 예정 금액</dt><dd>{won(quote.total)}</dd></div>
                 </dl>
-                <label className="mt-6 flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-0.5 accent-safe" checked={approved}
-                    onChange={event => setApprovedQuote(event.target.checked ? quoteKey : undefined)} />
-                  상품과 금액을 확인했으며 테스트 주문에 동의해요.
-                </label>
-                <button type="submit" disabled={!approved}
-                  className="mt-4 w-full rounded-xl bg-safe px-4 py-3 font-bold text-white disabled:opacity-50">테스트 결제하기</button>
+                <TestPayment quoteKey={quoteKey} fromCart={!direct} />
                 <p className="mt-3 text-xs text-foreground-muted">실제 결제는 발생하지 않아요.</p>
               </section>
             </form>

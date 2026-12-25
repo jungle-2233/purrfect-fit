@@ -2,6 +2,14 @@ import type { Checkout, Receipt } from "@/entities/order/storage";
 
 export const payments = ["신용·체크카드", "간편결제", "계좌이체"];
 
+export const sampleDelivery = {
+  recipient: "김콩이",
+  phone: "01000000000",
+  postalCode: "01234",
+  address: "서울시 예시로 10",
+  detail: "101동 202호",
+};
+
 export function validateCheckout(data: FormData): Checkout | { field: string; message: string } {
   const read = (key: string) => String(data.get(key) ?? "").trim();
   const recipient = read("recipient");

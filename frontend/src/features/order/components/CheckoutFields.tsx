@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Card } from "@/components/Card";
 import { useOrders } from "@/entities/order/useOrders";
-import { payments, recentAddresses } from "../checkout";
+import { payments, recentAddresses, sampleDelivery } from "../checkout";
 
 const control = "mt-1.5 block w-full min-w-0 rounded-xl border border-surface-border bg-white px-3 py-3 text-base font-normal focus:outline-2 focus:outline-brand";
 
@@ -63,19 +63,21 @@ function DeliveryRequest() {
 
 export function CheckoutFields() {
   const state = useOrders();
-  const addresses = state.status === "ready" ? recentAddresses(state.orders) : [];
-  const [selection, setSelection] = useState("");
-  const selected = addresses.find(address => JSON.stringify(address) === selection);
+  const addresses = state.status === "ready" ? recentAddresses(state.orders)
+    .filter(address => JSON.stringify(address) !== JSON.stringify(sampleDelivery)) : [];
+  const [selection, setSelection] = useState("sample");
+  const selected = selection === "sample" ? sampleDelivery
+    : addresses.find(address => JSON.stringify(address) === selection);
 
   return (
     <>
       <Card title="배송지">
         <div className="grid min-w-0 gap-4 text-sm font-bold sm:grid-cols-2">
-          {!!addresses.length && (
             <label className="min-w-0 sm:col-span-2">
-              최근 배송지
+              배송지 선택
               <select className={control} value={selected ? selection : ""}
                 onChange={event => setSelection(event.target.value)}>
+                <option value="sample">예시 배송지</option>
                 <option value="">새 배송지 입력</option>
                 {addresses.map(address => (
                   <option key={JSON.stringify(address)} value={JSON.stringify(address)}>
@@ -84,7 +86,6 @@ export function CheckoutFields() {
                 ))}
               </select>
             </label>
-          )}
           <div key={selected ? selection : ""} className="contents">
             <label>받는 분
               <input className={control} name="recipient" autoComplete="shipping name" required
@@ -116,7 +117,7 @@ export function CheckoutFields() {
           <legend className="sr-only">테스트 결제 수단</legend>
           {payments.map(payment => (
             <label key={payment} className="flex cursor-pointer items-center gap-2 rounded-xl border border-surface-border p-3 text-sm font-bold has-checked:border-brand has-checked:bg-surface">
-              <input type="radio" name="payment" required value={payment} className="accent-brand" />
+              <input type="radio" name="payment" required value={payment} defaultChecked={payment === payments[0]} className="accent-brand" />
               {payment}
             </label>
           ))}
