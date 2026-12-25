@@ -14,7 +14,7 @@ export function InvalidOrderQuantity() {
       <div className="space-y-4 rounded-2xl bg-white p-6">
         <h1 className="text-2xl font-black">구매 수량을 확인해 주세요</h1>
         <p role="alert">상품 상세에서 1개부터 {CART_LIMIT}개까지 선택한 뒤 다시 주문해 주세요.</p>
-        <Link href="/products" className="inline-block font-bold underline">상품 목록으로</Link>
+        <Link href="/" className="inline-block font-bold underline">홈으로</Link>
       </div>
     </main>
   );
@@ -65,7 +65,7 @@ export function OrderScreen({ direct }: { direct?: CartLine }) {
               <p className="mt-3 font-black">{won(order.total)}</p>
             </article>
           ))}
-          <Link className="inline-block underline" href="/products">상품 목록으로</Link>
+          <Link className="inline-block underline" href="/">홈으로</Link>
         </section>
       ) : receipt ? (
         <section className="mx-auto max-w-[800px] space-y-5">
@@ -88,8 +88,8 @@ export function OrderScreen({ direct }: { direct?: CartLine }) {
       ) : (
         <>
           <div className="mb-6">
-            <Link href={direct ? "/products" : "/cart"} className="text-sm text-foreground-muted underline">
-              {direct ? "상품 목록으로" : "장바구니로"}
+            <Link href={direct ? "/" : "/cart"} className="text-sm text-foreground-muted underline">
+              {direct ? "홈으로" : "장바구니로"}
             </Link>
             <h1 className="mt-2 text-3xl font-black">주문 확인</h1>
             <p className="mt-2 text-sm text-foreground-muted">담은 상품과 테스트 결제 금액을 확인해 주세요.</p>

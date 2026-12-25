@@ -27,9 +27,6 @@ export function HomeFooter() {
           <p>
             <Link href="/#food-snack" className="hover:text-foreground">사료·간식</Link>
           </p>
-          <p>
-            <Link href="/products" className="hover:text-foreground">전체 상품</Link>
-          </p>
         </div>
 
         <div className="space-y-2">

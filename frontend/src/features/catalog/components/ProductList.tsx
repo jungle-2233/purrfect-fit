@@ -131,10 +131,10 @@ export function ProductList({ search }: { search: Search }) {
                 </Link>
               )}
               <Link
-                href="/products"
+                href="/"
                 className="rounded-full border border-[#d9c7b8] bg-white px-5 py-2 text-[13px] font-bold text-brand transition hover:border-brand"
               >
-                전체 상품 보기
+                홈으로
               </Link>
             </div>
           </div>

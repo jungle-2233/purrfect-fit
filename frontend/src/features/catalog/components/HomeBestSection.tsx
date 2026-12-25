@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { getBestProducts, HOME_BEST_TABS, type BestTabKey } from "../homeData";
 import { HomeProductCard } from "./HomeProductCard";
 
@@ -21,9 +20,6 @@ export function HomeBestSection() {
               후기와 관심도가 높은 인기 상품을 모았어요.
             </p>
           </div>
-          <Link href="/products" className="text-[13px] font-bold text-[#332a26] hover:underline">
-            전체보기 ›
-          </Link>
         </div>
 
         <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
