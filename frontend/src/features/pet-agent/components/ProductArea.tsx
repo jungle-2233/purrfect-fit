@@ -1,9 +1,8 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { WorkspaceView } from "../types";
-import { ClosetFrame } from "./ClosetFrame";
-import { ClosetHangers, ClosetShelves } from "./ClosetInterior";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useViewSlide } from "../hooks/useViewSlide";
+import type { ViewArrival, WorkspaceView } from "../types";
 
 // 스크롤바(8px)는 카드 오른쪽 여백에 놓인다. 안쪽 폭은 바깥 폭으로 계산해서 스크롤바가 생겨도 카드 폭이 그대로다.
 const SCROLLBAR =
@@ -14,12 +13,13 @@ const SCROLLBAR =
   "supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-color:#cfbfb1_transparent] supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-width:thin]";
 
 interface ProductAreaProps {
-  /** 지금 보여 주는 화면. 바뀌면 새 내용이 서서히 나타난다. */
   view: WorkspaceView;
-  /** 옷장에 놓인 상품 수 */
-  closetItemCount: number;
+  /** view가 바뀔 때의 효과 */
+  arrival: ViewArrival;
   /** 이 값이 바뀌면 스크롤을 맨 위로 돌린다. */
   contentKey: string;
+  /** 상품 칸의 스크롤 위치. 처음 나타날 때 이 자리에서 시작하고, 스크롤할 때마다 적어 둔다. */
+  paneScrollRef: RefObject<number>;
   noticeText: string | null;
   children: ReactNode;
 }
@@ -27,42 +27,49 @@ interface ProductAreaProps {
 /** 상품이 들어가는 칸. 넓은 화면(lg)에서는 이 안에서만 스크롤된다. */
 export function ProductArea({
   view,
-  closetItemCount,
+  arrival,
   contentKey,
+  paneScrollRef,
   noticeText,
   children,
 }: ProductAreaProps) {
-  const inCloset = view === "closet";
-  const scroller = useRef<HTMLDivElement>(null);
+  const { track, current, leaving } = useViewSlide(view, children, arrival);
 
-  // 옷장이 사라지는 동안에도 마지막에 보이던 선반과 옷걸이를 그대로 둔다.
-  const [shownItemCount, setShownItemCount] = useState(0);
-  if (inCloset && shownItemCount !== closetItemCount) setShownItemCount(closetItemCount);
+  const shownKey = useRef(contentKey);
 
   useLayoutEffect(() => {
-    scroller.current?.scrollTo({ top: 0, behavior: "instant" });
-  }, [contentKey]);
+    if (shownKey.current !== contentKey) {
+      shownKey.current = contentKey;
+      paneScrollRef.current = 0;
+    }
+    track.current?.lastElementChild?.scrollTo({ top: paneScrollRef.current, behavior: "instant" });
+  }, [track, contentKey, paneScrollRef]);
 
   return (
-    // 넓은 화면에서는 입력칸 끝보다 20px 더 내려와 둘째 줄의 그림자·선반(12px)과 옷장 테두리(8px)가 잘리지 않게 한다.
+    // 넓은 화면에서는 입력칸 끝보다 20px 더 내려와 둘째 줄 카드의 그림자가 잘리지 않게 한다.
     <div className="@container relative -mx-[18px] lg:-mb-[20px] lg:min-h-0 lg:flex-1">
-      <ClosetFrame isVisible={inCloset} />
+      {/* 옆으로 움직이는 상품은 이 칸 밖에서 가린다 */}
       <div
-        ref={scroller}
-        className={`relative m-[8px] rounded-[6px] lg:absolute lg:top-[8px] lg:left-[8px] lg:right-0 lg:m-0 lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:rounded-r-none ${
-          view === "results" ? "lg:bottom-[20px]" : "lg:bottom-[8px]"
-        } ${SCROLLBAR}`}
+        ref={track}
+        className="relative m-[8px] overflow-clip lg:absolute lg:top-[8px] lg:right-0 lg:bottom-[8px] lg:left-[8px] lg:m-0"
       >
-        <div className="relative w-[calc(100cqw-16px)] lg:min-h-full">
-          <ClosetShelves isVisible={inCloset} itemCount={shownItemCount} />
-          <div
-            key={view}
-            className="relative transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none"
-          >
-            {children}
-          </div>
-          <ClosetHangers isVisible={inCloset} itemCount={shownItemCount} />
-        </div>
+        {[...leaving, current].map((pane) => {
+          const isLeaving = pane !== current;
+          return (
+            <div
+              key={pane.id}
+              inert={isLeaving}
+              onScroll={(event) => {
+                if (!isLeaving) paneScrollRef.current = event.currentTarget.scrollTop;
+              }}
+              className={`lg:absolute lg:inset-x-0 lg:top-0 lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain ${
+                isLeaving ? "max-lg:absolute max-lg:inset-x-0 max-lg:top-0" : ""
+              } ${pane.view === "results" ? "lg:bottom-[12px]" : "lg:bottom-0"} ${SCROLLBAR}`}
+            >
+              <div className="w-[calc(100cqw-16px)]">{pane.content}</div>
+            </div>
+          );
+        })}
       </div>
 
       <div

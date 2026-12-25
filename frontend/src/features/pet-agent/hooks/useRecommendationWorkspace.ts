@@ -6,13 +6,12 @@ import { fetchClosetProducts, fetchRecommendations, parseUtterance } from "../ap
 import { RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
 import { pickHomeProducts } from "../homeProducts";
 import { buildProposalsFromChanges, mergeActiveConditions } from "../proposalHelpers";
+import type { WorkspaceSnapshot } from "../savedVisit";
 import type {
-  ActiveCondition,
   IntentKind,
-  ProductCategory,
-  ProfileProposal,
   ProposalScope,
   ScenarioId,
+  ViewArrival,
   WorkspaceView,
 } from "../types";
 
@@ -30,23 +29,40 @@ const INITIAL_PREVIOUS_RECOMMENDED = [
   "prod-drnuto-salmon",
 ];
 
-export function useRecommendationWorkspace() {
+const FIRST_VISIT: WorkspaceSnapshot = {
+  scenarioId: "home",
+  isClosetOpen: false,
+  categoryTab: "all",
+  closetCategoryTab: "all",
+  activeConditions: [],
+  pinnedIds: [],
+  previousRecommendedIds: INITIAL_PREVIOUS_RECOMMENDED,
+  dismissedMismatchIds: [],
+  proposals: [],
+  lastNotice: null,
+  inputText: "",
+  selectedScope: "profile_save",
+};
+
+/** start를 주면 그 상태에서 시작한다. 뒤로 가기로 돌아왔을 때 쓴다. */
+export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISIT) {
   const { activePet, updatePetProfile, restorePetSnapshot } = useMockSession();
 
-  const [scenarioId, setScenarioId] = useState<ScenarioId>("home");
-  const [isClosetOpen, setIsClosetOpen] = useState(false);
-  const [categoryTab, setCategoryTab] = useState<ProductCategory>("all");
-  const [closetCategoryTab, setClosetCategoryTab] = useState<ProductCategory>("all");
-  const [activeConditions, setActiveConditions] = useState<ActiveCondition[]>([]);
-  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
-  const [previousRecommendedIds, setPreviousRecommendedIds] = useState<string[]>(
-    INITIAL_PREVIOUS_RECOMMENDED,
+  const [scenarioId, setScenarioId] = useState(start.scenarioId);
+  const [isClosetOpen, setIsClosetOpen] = useState(start.isClosetOpen);
+  const [arrival, setArrival] = useState<ViewArrival>("slide");
+  const [categoryTab, setCategoryTab] = useState(start.categoryTab);
+  const [closetCategoryTab, setClosetCategoryTab] = useState(start.closetCategoryTab);
+  const [activeConditions, setActiveConditions] = useState(start.activeConditions);
+  const [pinnedIds, setPinnedIds] = useState(start.pinnedIds);
+  const [previousRecommendedIds, setPreviousRecommendedIds] = useState(
+    start.previousRecommendedIds,
   );
-  const [dismissedMismatchIds, setDismissedMismatchIds] = useState<string[]>([]);
-  const [proposals, setProposals] = useState<ProfileProposal[]>([]);
-  const [lastNotice, setLastNotice] = useState<ConversationNotice | null>(null);
-  const [inputText, setInputText] = useState("");
-  const [selectedScope, setSelectedScope] = useState<ProposalScope>("profile_save");
+  const [dismissedMismatchIds, setDismissedMismatchIds] = useState(start.dismissedMismatchIds);
+  const [proposals, setProposals] = useState(start.proposals);
+  const [lastNotice, setLastNotice] = useState(start.lastNotice);
+  const [inputText, setInputText] = useState(start.inputText);
+  const [selectedScope, setSelectedScope] = useState(start.selectedScope);
 
   const evaluation = useMemo(
     () =>
@@ -77,6 +93,7 @@ export function useRecommendationWorkspace() {
     const def = RECOMMENDATION_SCENARIOS.find((item) => item.id === nextId);
     if (!def) return;
     setIsClosetOpen(false);
+    setArrival("slide");
     setScenarioId(nextId);
     setCategoryTab("all");
     setActiveConditions(def.initialConditions);
@@ -96,11 +113,16 @@ export function useRecommendationWorkspace() {
   const handleShowHome = () => handleSelectScenario("home");
 
   // 옷장은 보던 화면 위에 잠깐 여는 것이라, 조건·제안·대화·종류 탭은 건드리지 않는다.
-  const handleOpenCloset = () => setIsClosetOpen(true);
-  const handleCloseCloset = () => setIsClosetOpen(false);
+  const toggleCloset = (isOpen: boolean) => {
+    setIsClosetOpen(isOpen);
+    setArrival("slide");
+  };
+  const handleOpenCloset = () => toggleCloset(true);
+  const handleCloseCloset = () => toggleCloset(false);
 
   const applyMessage = (text: string) => {
     setIsClosetOpen(false);
+    setArrival("unfold");
     const parsed = parseUtterance(text, scenarioId === "ai_failure");
     if (scenarioId === "home") setScenarioId("default");
     setLastNotice({
@@ -199,10 +221,27 @@ export function useRecommendationWorkspace() {
   const recommendView: WorkspaceView = scenarioId === "home" ? "recommend" : "results";
   const view: WorkspaceView = isClosetOpen ? "closet" : recommendView;
 
+  const snapshot: WorkspaceSnapshot = {
+    scenarioId,
+    isClosetOpen,
+    categoryTab,
+    closetCategoryTab,
+    activeConditions,
+    pinnedIds,
+    previousRecommendedIds,
+    dismissedMismatchIds,
+    proposals,
+    lastNotice,
+    inputText,
+    selectedScope,
+  };
+
   return {
+    snapshot,
     activePet,
     scenarioId,
     view,
+    arrival,
     homeProducts: isClosetOpen ? fetchClosetProducts(closetCategoryTab) : pickHomeProducts(evaluation),
     handleShowHome,
     handleOpenCloset,

@@ -1,4 +1,4 @@
-import { CARD_AREA, CARD_GRID, SHELF_HEIGHT } from "../closetLayout";
+import { CARD_AREA, CARD_GRID } from "../closetLayout";
 import type { CatalogProduct } from "../types";
 import { HomeProductCard } from "./ProductCard";
 
@@ -8,16 +8,14 @@ interface HomeProductGridProps {
   onAction: (product: CatalogProduct) => void;
 }
 
-/** 추천 상품과 내 옷장이 함께 쓰는 카드 배치. 봉·옷걸이·선반 자리는 늘 비워 두어 카드가 움직이지 않는다. */
+/** 추천 상품과 내 옷장이 함께 쓰는 카드 배치 */
 export function HomeProductGrid({ products, emptyText, onAction }: HomeProductGridProps) {
   return (
     <div className={CARD_AREA}>
       {products.length > 0 ? (
         <div className={CARD_GRID}>
           {products.map((product) => (
-            <div key={product.productId} className="grid" style={{ paddingBottom: SHELF_HEIGHT }}>
-              <HomeProductCard product={product} onAction={() => onAction(product)} />
-            </div>
+            <HomeProductCard key={product.productId} product={product} onAction={() => onAction(product)} />
           ))}
         </div>
       ) : (
