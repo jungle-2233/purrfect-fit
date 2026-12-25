@@ -12,7 +12,8 @@ from photo import column_ends, edges, to_lab
 from quilt import quilt
 
 WIDTH, HEIGHT = 1024, 768
-BELLY_FROM = 0.72  # 그림 가로의 이 자리부터 배 쪽 옷감을 이어 붙인다
+BELLY_FROM = 0.72  # 그림 가로의 이 자리부터 배 쪽 옷감을 이어 붙인다. 0.75 = 옆선
+BELLY_FROM_SLEEVE = 0.75  # 소매가 있는 옷은 다리 구멍 테두리가 안 보여서 옆선까지 사진을 쓴다
 
 
 class BackPanel:
@@ -30,7 +31,10 @@ class BackPanel:
         self.length = self.end - self.start
         half = self._half_width()
         self.half = soften(half, 4)
-        self.clean = soften(half * (1 - self._side_trim(half)), 5) - self.inset
+        self.clean = np.minimum(soften(half * (1 - self._side_trim(half)), 5), half) - self.inset
+        if points["sleeve"]:  # 소매와 몸통 사이로 배경이 비치는 자리를 피한다
+            under = slice(points["sleeveRows"][0], points["sleeveRows"][1] + int(0.1 * self.tall))
+            self.clean[under] -= 0.015 * self.tall
         self.widest = np.percentile(self.half[self.row(0.3) : self.row(0.75)], 90)
         self.hem_line = soften(column_ends(mask, missing=0)[1].astype(float), 3)
 
@@ -76,10 +80,19 @@ class BackPanel:
         hem = [np.interp(self.center + side * x, columns, self.hem_line) for side in (1, -1)]
         last = np.maximum(np.minimum(*hem), self.top + 0.72 * self.tall) - self.inset
         last = np.where(across < 0.05, self.end, last - 2 * self.inset * across**8)
+        return self.start - self.neck_rise(across), last
+
+    def neck_rise(self, across):
+        """목선은 가운데가 파여 있다. 그 자리의 목선이 가운데보다 얼마나 위에 있는지"""
         if self.collar:
-            return np.full_like(across, self.start), last
-        rise = np.clip(across * self.widest / self.points["neckHalf"], 0, 1) ** 2.2
-        return self.start - (self.start - (self.top + self.inset)) * rise, last
+            return np.zeros_like(across)
+        deep = self.start - (self.top + self.inset)
+        return deep * across**2.2
+
+
+def smooth_step(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
 
 
 def main_colors(colors, count, least):
@@ -102,9 +115,12 @@ def unwrap(photo, mask, points, size):
     # 옆으로 갈수록 천이 뒤로 말려 좁게 찍힌다. 사진 가운데의 무늬가 실제 크기로 나오게 그만큼 편다
     bend = float(np.clip((size["chestCm"] / 4 / (panel.widest * cm) - 1) / (np.pi / 2 - 1), 0, 1))
 
-    texture = read_panel(panel, collar, hem_band, cm, bend, size["chestCm"])
+    # 줄무늬가 곧게 펴진 그림을 먼저 만들고, 휜 목선은 맨 나중에 맞춘다. lead = 목선보다 위에 있는 줄 수
+    lead = round(float(panel.neck_rise(np.float64(1)) / panel.length * HEIGHT))
+    texture = read_panel(panel, collar, hem_band, cm, bend, size["chestCm"], lead)
     texture, brightness = even_light(texture)
-    texture, done = add_belly(panel, texture, collar, cm, brightness, size["chestCm"])
+    texture, done = add_belly(panel, texture, collar, cm, brightness, size["chestCm"], lead)
+    texture = curve_neck(panel, texture, lead)
     points["bellyBy"] = "옷감 이어 붙이기" if done else "등판 옆부분 되접기"
 
     first, last = panel.rows_at(np.linspace(0, 1, 9))
@@ -121,24 +137,20 @@ def unwrap(photo, mask, points, size):
     return texture, shape
 
 
-def read_panel(panel, collar, hem_band, cm, bend, chest):
+def read_panel(panel, collar, hem_band, cm, bend, chest, lead):
     """그림의 자리마다 사진의 어디를 읽을지 정해서 읽는다."""
     points = panel.points
-    down = np.linspace(0, 1, HEIGHT)[:, None]
+    down = np.arange(-lead, HEIGHT)[:, None] / (HEIGHT - 1)
     around = np.linspace(-1, 1, WIDTH)[None]
     turn = np.abs(around)  # 0 = 등 가운데, 0.5 = 옆선, 1 = 배 가운데
     on_back = turn < 0.5
     side = np.where(around < 0, -1, 1)
     across = np.minimum(turn * 2, 1)
 
-    # 세로: 목선에서 밑단까지. 목 띠와 밑단 띠는 늘어나지 않게 따로 읽는다
-    first, last = panel.rows_at(across)
+    # 세로: 목선에서 밑단까지
     depth = (down - collar) / (1 - collar)
-    y = first + depth * panel.length
     band = points["hemBand"]
-    y = np.minimum(y, np.where(on_back, last - (band and band + 2), panel.end - band - 4))
-    if band:
-        y = np.where(depth > 1 - hem_band, last - (1 - depth) * panel.length, y)
+    y = np.minimum(panel.start + depth * panel.length, panel.end - (band and band + 2))
     if panel.collar:
         inner = points["neckFront"] + 1
         y = np.where(down < collar, inner + (panel.start - inner) * down / collar, y)
@@ -158,13 +170,32 @@ def read_panel(panel, collar, hem_band, cm, bend, chest):
     fold = np.where(fold > most - least, 2 * (most - least) - fold, fold)
     x = np.where((x > most) | (x < least), least + fold, x)
     if points["neckBand"]:
-        is_neck = ~on_back & (depth * panel.length < points["neckBand"] + 1)
-        y = np.where(is_neck, panel.start + depth * panel.length, y)
+        from_edge = (depth + lead / HEIGHT) * panel.length
+        is_neck = ~on_back & (from_edge < points["neckBand"] + 1)
+        y = np.where(is_neck, panel.start + from_edge, y)
         x = np.where(is_neck, np.abs(((turn - 0.5) * 4) % 2 - 1) * 0.4 * points["neckHalf"], x)
 
-    where = [np.broadcast_to(v, (HEIGHT, WIDTH)).astype("f4") for v in (panel.center + side * x, y)]
+    if band:  # 밑단 띠는 모서리가 둥글지 않은 안쪽에서만 읽는다
+        is_hem = depth > 1 - hem_band
+        inside = np.where(on_back, 0.85 * across, np.abs(((turn - 0.5) * 6) % 2 - 1) * 0.55 + 0.3)
+        y = np.where(is_hem, panel.rows_at(inside)[1] - (1 - depth) * panel.length, y)
+        x = np.where(is_hem, inside * panel.widest, x)
+
+    where = [np.broadcast_to(v, (HEIGHT + lead, WIDTH)).astype("f4") for v in (panel.center + side * x, y)]
     how = cv2.INTER_AREA if panel.length > HEIGHT else cv2.INTER_CUBIC
     return cv2.remap(panel.photo, *where, how, borderMode=cv2.BORDER_REFLECT)
+
+
+def curve_neck(panel, texture, lead):
+    """그림의 맨 윗줄이 휜 목선에 오게 한다. 목 가까이에서만 당겨서 그 아래의 줄무늬는 곧게 남는다."""
+    if not lead:
+        return texture
+    turn = np.abs(np.linspace(-1, 1, WIDTH))
+    rise = panel.neck_rise(np.minimum(turn * 2, 1)) / panel.length * HEIGHT
+    row = np.arange(HEIGHT)[:, None]
+    row = lead + row - rise[None] * (1 - smooth_step(row / (0.25 * HEIGHT)))
+    column = np.broadcast_to(np.arange(WIDTH), row.shape)
+    return cv2.remap(texture, column.astype("f4"), row.astype("f4"), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
 
 def even_light(texture):
@@ -180,7 +211,7 @@ def even_light(texture):
 
 
 def plain_fabric(panel):
-    """등판에서 글자, 그림, 테두리가 없는 자리(1)"""
+    """등판에서 글자, 그림, 테두리가 없는 자리(1). 되풀이되는 무늬까지 뺀 자리도 함께 돌려준다."""
     rows = range(panel.row(0.2), panel.row(0.8), 3)
     spots = [(y, side * q) for y in rows for side in (1, -1) for q in np.linspace(0.62, 0.92, 14)]
     sample = np.array([panel.lab[y, int(panel.center + q * panel.half[y])] for y, q in spots])
@@ -192,31 +223,57 @@ def plain_fabric(panel):
     usable[aside > panel.half[:, None] * (0.8 if panel.points["sleeve"] else 0.88)] = 0
     usable[: int(panel.start + panel.points["neckBand"] + 0.06 * panel.tall)] = 0
     usable[int(panel.end - panel.points["hemBand"] - 0.03 * panel.tall) :] = 0
-    usable[cv2.dilate(odd, np.ones((9, 9))) > 0] = 0
-    return usable
+    without = usable * (cv2.dilate(odd, np.ones((9, 9))) == 0)
+    odd[repeated(panel, odd)] = 0
+    return usable * (cv2.dilate(odd, np.ones((9, 9))) == 0), without
 
 
-def add_belly(panel, texture, collar, cm, brightness, chest):
+def repeated(panel, odd):
+    """물방울처럼 옷 여기저기에 되풀이되는 작은 무늬(True). 글자나 그림과 달리 옷감으로 본다."""
+    _, tags, stats, middles = cv2.connectedComponentsWithStats(odd)
+    least, most = (0.025 * panel.tall) ** 2, (0.12 * panel.tall) ** 2
+    marks = [i for i in range(1, len(stats)) if least < stats[i, 4] < most and panel.mask[tags == i].all()]
+    colors = {i: np.median(panel.lab[tags == i], 0) for i in marks}
+    same = []
+    for i in marks:
+        like = [
+            j
+            for j in marks
+            if np.linalg.norm(colors[i] - colors[j]) < 14 and 0.5 < stats[i, 4] / stats[j, 4] < 2
+        ]
+        spread = np.ptp(middles[like], axis=0) > (0.6 * panel.widest, 0.4 * panel.tall)
+        if len(like) >= 6 and spread.all():
+            same.append(i)
+    return np.isin(tags, same)
+
+
+def add_belly(panel, texture, collar, cm, brightness, chest, lead):
     """배 쪽 두 끝을 옷감 조각으로 채운다. 채웠는지도 돌려준다."""
-    usable = plain_fabric(panel)
+    fabrics = plain_fabric(panel)
     grow_x = WIDTH / chest * cm
     grow_y = HEIGHT * (1 - collar) / panel.length
     fabric = cv2.resize(panel.photo, None, fx=grow_x, fy=grow_y, interpolation=cv2.INTER_CUBIC)
     light = cv2.GaussianBlur(cv2.cvtColor(fabric, cv2.COLOR_BGR2GRAY).astype("f4"), (0, 0), 60)
     even = (brightness / np.maximum(light, 30))[..., None] ** 0.5
     fabric = np.clip(fabric * even, 0, 255).astype(np.uint8)
-    usable = cv2.resize(usable, (fabric.shape[1], fabric.shape[0]), interpolation=cv2.INTER_NEAREST)
+    size = fabric.shape[1], fabric.shape[0]
+    usable, plain = [cv2.resize(part, size, interpolation=cv2.INTER_NEAREST) for part in fabrics]
 
     neck_band, hem_band = panel.points["neckBand"], panel.points["hemBand"]
     seam = int(HEIGHT * collar)
-    first = seam + int(neck_band * grow_y) + (2 if collar or neck_band else 0)
-    last = HEIGHT - (int(hem_band * grow_y) + 3 if hem_band else 0)
-    areas = [((first, last), 5)] + ([((0, seam), 3)] if collar else [])
-    for rows, seed in areas:
+    first = seam + (int(neck_band * grow_y) + 2 if neck_band else 0)
+    last = lead + HEIGHT - (int(hem_band * grow_y) + 3 if hem_band else 0)
+    shift = int(panel.start * grow_y) - seam - lead  # 무늬 그림의 줄 → 같은 높이인 옷감의 줄
+    start = int(WIDTH * (BELLY_FROM_SLEEVE if panel.points["sleeve"] else BELLY_FROM))
+    areas = [((first, last), usable, 5)] + ([((0, seam), plain, 3)] if collar else [])  # 목 띠에는 물방울을 넣지 않는다
+    for rows, usable, seed in areas:
         for flip in (1, -1):  # 오른쪽 끝을 채우고, 뒤집어서 왼쪽 끝도 채운다
             pieces = [v[:, ::flip].copy() for v in (texture, fabric, usable)]
-            filled = quilt(pieces[0], int(WIDTH * BELLY_FROM), rows, *pieces[1:], seed + (flip < 0))
+            filled = quilt(pieces[0], start, rows, *pieces[1:], seed + (flip < 0), shift)
             if filled is None:
                 return texture, False
             texture = filled[:, ::flip].copy()
+    if collar:  # 목 띠를 이은 자리의 박음질 그늘
+        for side in np.s_[: WIDTH - start], np.s_[start:]:
+            texture[seam : seam + 2, side] = texture[seam : seam + 2, side] * 0.82
     return texture, True

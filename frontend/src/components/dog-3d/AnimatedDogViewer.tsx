@@ -30,7 +30,7 @@ type Stage = {
 type AnimatedDogViewerProps = {
   /** 화면 읽기 프로그램이 읽을 설명 */
   label: string;
-  /** dog.bin과 dog-more.bin이 있는 폴더 주소. "/"로 끝난다. */
+  /** dog.bin이 있는 폴더 주소. "/"로 끝난다. */
   baseUrl: string;
   /** 보여주기용이다. 옷 사이즈 판정에는 쓰지 않는다. */
   size: DogSize;

@@ -2,23 +2,26 @@
 import { AROUND, BACK, dist, ROWS } from "./poncho-cut.js";
 
 export const FPS = 60;
+export const SQUASH = 0.36; // 천 무게에 눌리고 남는 털 높이. 서 있던 높이의 몇 배
 const STEPS = 230;
 const FREE_STEPS = 145; // 이때까지는 등 쪽 천을 뒤로 당겨 편다. 그 뒤로는 털에 걸려 멈춘다
 
-/** 몸이나 앞다리 속으로 들어간 점을 밖으로 밀어내는 함수를 만든다. q[o], q[o + 1], q[o + 2]가 점 하나다. */
+/**
+ * 몸이나 앞다리 속으로 들어간 점을 눌린 털 위로 밀어내는 함수를 만든다.
+ * q[o], q[o + 1], q[o + 2]가 점 하나이고 lift는 눌린 털에서 더 띄울 거리(m)다.
+ */
 export function pushOut(body) {
-  const { press } = body,
-    legs = body.legs.map((leg) => ({
+  const legs = body.legs.map((leg) => ({
       x: Math.abs(body.at([0.045, 0.1, 0.08])[0]) * leg.side,
       z: leg.z,
-      r: leg.half + press * 0.8,
+      r: leg.half + leg.loft * SQUASH + 0.002,
     })),
     legTop = body.at([0, 0.165, 0])[1];
   return (q, o, lift) => {
     let hit = false;
     const [s, c, r] = body.polar(q[o], q[o + 1], q[o + 2]);
     if (s > 0.004) {
-      const want = body.read(body.R, s, c) + lift;
+      const want = body.read(body.R, s, c) + body.lay(s, c, SQUASH) + lift;
       if (r < want) {
         const p = body.place(s, c, want);
         q[o] = p[0];
@@ -45,13 +48,12 @@ export function pushOut(body) {
 /**
  * @param cut cutPoncho의 결과
  * @param seam 목솔기: points(점마다의 자리), angles(목 둘레의 각도), center와 tilt(목솔기 평면의 가운데와 방향)
- * @param lift 천이 피부에서 떠 있는 높이(m)
+ * @param lift 천이 눌린 털에서 떠 있는 높이(m)
  * @returns 점마다 x, y, z
  */
 export function drape(body, cut, seam, lift, collide) {
   const { back, front, rest } = cut,
-    { points: IN, angles, center, tilt } = seam,
-    { press } = body;
+    { points: IN, angles, center, tilt } = seam;
   // 1. 처음 자리: 옷본의 줄을 몸 위에 곧게 펴서 눕힌다
   const N = ROWS * AROUND,
     X = new Float32Array(N * 3),
@@ -98,7 +100,7 @@ export function drape(body, cut, seam, lift, collide) {
         }
         const l = Math.hypot(...step) || 1,
           r = p.map((v, k) => v + ((step[k] / l) * len) / (ROWS - 1));
-        collide(r, 0, press);
+        collide(r, 0, 0);
         return r;
       });
       row = next.map((p, j) => {

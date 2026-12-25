@@ -7,17 +7,26 @@ export const clothUniforms = () => ({
   uBump: { value: 1 },
 });
 
-// aTint.a = 1이면 사진 대신 aTint 색의 꼬인 실로 그린다(술). aFree = 몸보다 늦게 따라오는 정도
+// aEdge = 주름 골의 그늘(1 = 없음), 앞다리 구멍까지의 거리(m). aTint.a = 1이면 사진 대신 aTint 색의 꼬인 실로 그린다(술). aFree = 몸보다 늦게 따라오는 정도
 export const CLOTH_VERT = /* glsl */ `
 in vec4 aBone, aTint; in vec3 aWgt, aNor; in vec2 aUv, aEdge; in float aFree; out vec3 vN, vP; out vec2 vU, vE; out vec4 vT;
 void main() {
   vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = NOW(aBone.xyz, w); vec4 h = vec4(puff(position, position, aWgt.z), 1.);
   vec3 p = mix(h * A, h * LATE(aBone.xyz, w), aFree); p.y = max(p.y, .002);
   vN = vec4(aNor, 0.) * A; vP = p; vU = aUv; vE = aEdge; vT = aTint; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+  // 옷 안쪽 면은 뒤로 물린다. 옷에 덮인 털과 살도 뒤로 물려 있어서(animated/dog.js), 그대로 두면 안쪽 면이 그 앞에 보인다
+  float inner = smoothstep(0., .25, dot(normalize(vN), normalize(p - cameraPosition))) * (1. - aTint.a);
+  if (inner > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p + normalize(p - cameraPosition) * inner * .026 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }
 }`;
 export const CLOTH_FRAG = /* glsl */ `
 in vec3 vN, vP; in vec2 vU, vE; in vec4 vT; out vec4 o; uniform sampler2D uCloth; uniform vec3 uLining; uniform float uBump;
 vec3 photo(vec2 u) { vec3 c = texture(uCloth, u).rgb; return c * c; }
+// 그림자의 가장자리를 부드럽게: 둘레를 돌며 여러 번 재서 평균한다
+float softly(vec3 p) {
+  float turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283, sum = 0.;
+  for (int i = 0; i < 10; i++) { float a = turn + float(i) * 2.4; sum += lit(p, vec2(cos(a), sin(a)) * sqrt((float(i) + .5) / 10.) * .016); }
+  return sum / 10.;
+}
 void main() {
   if (vE.y < 0.) discard;   // 앞다리 구멍
   vec3 N = normalize(vN), V = normalize(cameraPosition - vP); bool inside = !gl_FrontFacing;
@@ -25,10 +34,10 @@ void main() {
   vec3 dx = dFdx(vP), dy = dFdy(vP); vec2 ux = dFdx(vU), uy = dFdy(vU); vec3 Tu = normalize(dx * uy.y - dy * ux.y + 1e-9), Tv = normalize(dy * ux.x - dx * uy.x + 1e-9);
   vec3 alb = t; float ao = 1.;
   if (vT.a > .5) { float twist = fract(vU.x * 2. + vU.y); alb = vT.rgb * vT.rgb * mix(.72, 1.08, smoothstep(0., .35, twist) * smoothstep(1., .65, twist)); }
-  else if (inside) { N = -N; alb = uLining; ao = .4; }
+  else if (inside) { N = -N; alb = uLining; ao = .75; }
   else N = normalize(N - (Tu * (lx - l) + Tv * (ly - l)) * uBump);   // 무늬의 밝고 어두운 결로 올록볼록하게
-  ao *= mix(.55, 1., smoothstep(0., .0035, vE.y));
-  float s = lit(vP + N * .008 + uSun * .004, vec2(0.)); vec3 c = shade(alb, N, V, ao, s * .95);
+  ao *= mix(.55, 1., smoothstep(0., .0035, vE.y)) * vE.x;
+  float s = softly(vP + N * .008 + uSun * .004); vec3 c = shade(alb, N, V, ao, s * .95);
   o = vec4(tone(c + uSky * pow(1. - max(0., dot(N, V)), 4.) * .04), 1.);
 }`;
 export const CLOTH_SHADOW = "in vec2 vE; out vec4 o; void main() { if (vE.y < 0.) discard; o = vec4(1.); }";

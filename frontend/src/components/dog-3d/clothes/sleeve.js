@@ -61,7 +61,7 @@ export function makeSleeve(body, leg, ring, item, size, backLen) {
   const { mid, wide, found } = measureLeg(body, leg.side),
     S = body.scale,
     thick = (item.material.thicknessMm ?? 2) / 1000,
-    gap = body.press * 0.8 + thick,
+    gap = 0.002 + leg.loft * 0.35 + thick * 0.5,
     start = Array.from({ length: AROUND }, (_, e) => ring((e / AROUND) * 2 * Math.PI)),
     topY = Math.max(...start.map((p) => p[1]));
   const cuffY = clamp(topY - size.sleeveCm / 100, mid[0][1], mid[LEVELS - 2][1]),
@@ -118,10 +118,15 @@ export function makeSleeve(body, leg, ring, item, size, backLen) {
     near = found.filter((_, i) => i % 2 === 0);
   for (let i = 0; i < part.pos.length; i += 3) {
     const total = new Map();
+    const away = near.map(
+        ([, x, y, z]) => (x - part.pos[i]) ** 2 + (y - part.pos[i + 1]) ** 2 + (z - part.pos[i + 2]) ** 2,
+      ),
+      least = away.reduce((a, d) => Math.min(a, d), 9);
     let breath = 0,
       sum = 0;
-    for (const [v, x, y, z] of near) {
-      const d = (x - part.pos[i]) ** 2 + (y - part.pos[i + 1]) ** 2 + (z - part.pos[i + 2]) ** 2;
+    for (let k = 0; k < near.length; k++) {
+      const v = near[k][0],
+        d = away[k] - least; // 가장 가까운 살에서부터 재서, 털이 길어 소매가 멀리 떠 있어도 빈 값이 없다
       if (d > 0.0016 * S) continue;
       const w = Math.exp(-d / (0.00012 * S));
       sum += w;
@@ -135,29 +140,5 @@ export function makeSleeve(body, leg, ring, item, size, backLen) {
     }
     part.binds.push([[...total].map(([id, w]) => [w, id]), sum ? breath / sum : 0]);
   }
-  /** 이 소매가 덮는 털인가: 덮이면 그 자리 소매의 굵기, 아니면 null */
-  const cuff = cuffY + 0.002,
-    reach = 0.05 * S;
-  function covers(x, y, z) {
-    if (y < cuff || y > topY || x * leg.side < 0) return null;
-    const u = Math.min(level(y), LEVELS - 1.001),
-      k = u | 0,
-      b = u - k,
-      dx = (x - mix(mid[k][0], mid[k + 1][0], b)) * leg.side,
-      dz = z - mix(mid[k][2], mid[k + 1][2], b),
-      r = Math.hypot(dx, dz);
-    if (r > reach) return null;
-    const a = ((Math.atan2(dz, dx) / (2 * Math.PI) + 1) % 1) * AROUND,
-      e = Math.round(a) % AROUND;
-    if (y > start[e][1] + 0.002) return null;
-    const t = clamp((start[e][1] - y) / (start[e][1] - cuffY), 0, 1) * DOWN,
-      i = Math.min(DOWN - 1, t | 0),
-      p = rows[i][e],
-      q = rows[i + 1][e],
-      f = t - i,
-      cx = (mix(p[0], q[0], f) - mix(mid[k][0], mid[k + 1][0], b)) * leg.side,
-      cz = mix(p[2], q[2], f) - mix(mid[k][2], mid[k + 1][2], b);
-    return [r, Math.hypot(cx, cz), y - cuff];
-  }
-  return { part, covers };
+  return { part, cuff: rows.at(-3) };
 }

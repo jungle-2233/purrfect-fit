@@ -6,12 +6,14 @@ const HALF = COLS / 2;
 /**
  * @param rows 옷의 앞뒤 방향 줄 수
  * @param at (줄, 칸, 띄울 거리, 담을 곳) => 옷이 놓인 몸의 자리
- * @returns hole: 점마다 구멍 가장자리까지의 거리(음수면 구멍 안), holes: 구멍 두 개의 크기와 자리, away: 배 가운데에서 옆으로 잰 거리
+ * @returns hole: 점마다 구멍 가장자리까지의 거리(음수면 구멍 안), holes: 구멍 두 개의 크기와 자리, away: 배 가운데에서 옆으로 잰 거리,
+ *   angle: 가까운 쪽 구멍의 가운데에서 본 방향(라디안)
  */
 export function armholes(body, rows, at) {
-  const { press, scale: S } = body,
+  const { scale: S } = body,
     N = rows * COLS,
     hole = new Float32Array(N).fill(9),
+    angle = new Float32Array(N),
     p = [0, 0, 0],
     p2 = [0, 0, 0],
     away = new Float32Array(N); // away = 배 가운데에서 옆으로 잰 거리
@@ -32,7 +34,7 @@ export function armholes(body, rows, at) {
   const holes = [],
     armTop = body.at([0.05, 0.199, 0.09])[1];
   for (const leg of body.legs) {
-    const ra = leg.half + press * 0.9 + 0.003 * S;
+    const ra = leg.half + leg.loft * 0.35 + 0.004 * S;
     let row = 0,
       best = 9;
     for (let i = 0; i < rows; i++) {
@@ -59,7 +61,8 @@ export function armholes(body, rows, at) {
         v = (away[e] * leg.side - mid) / half,
         k = (Math.abs(u) ** 2.4 + Math.abs(v) ** 2.4) ** (1 / 2.4);
       hole[e] = Math.min(hole[e], (k - 1) * ra);
+      angle[e] = Math.atan2(v * half, u * ra);
     }
   }
-  return { hole, holes, away };
+  return { hole, holes, away, angle };
 }

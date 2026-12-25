@@ -29,8 +29,8 @@ export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), de
   let frames = [];
   let since = 0;
   let climbing = false; // 방금 올린 단계를 처음 재는 중
-  let rehearsing = false; // 나머지 털을 받기 전에, 받아도 되는지 무게만 재는 중
-  let busy = false; // 털 파일이나 셰이더를 기다리는 중
+  let rehearsing = false; // 털을 더 심기 전에, 심어도 되는지 무게만 재는 중
+  let busy = false; // 털을 심거나 셰이더를 준비하는 중
   let slow = 0; // 연달아 느렸던 횟수
   let restUntil = 0;
   const falls = {}; // 단계마다 버벅여서 내려온 횟수
@@ -65,7 +65,7 @@ export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), de
     change(below(level), true);
   }
 
-  /** 나머지 털을 받는다. 없거나 못 받으면 처음 받은 털로 갈 수 있는 단계만 남긴다. */
+  /** 털을 끝까지 심는다. 못 심으면 처음 받은 털로 갈 수 있는 단계만 남긴다. */
   async function loadRest() {
     try {
       await getDog().loadAll(signal);
@@ -96,7 +96,7 @@ export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), de
     }
   }
 
-  /** 연습이 매끄러웠으면 나머지 털을 받는다. 버벅였으면 큰 파일을 받지 않는다. */
+  /** 연습이 매끄러웠으면 털을 더 심는다. 버벅였으면 심지 않는다. */
   async function endRehearsal(ms, now) {
     const dog = getDog();
     dog.rehearse(0);

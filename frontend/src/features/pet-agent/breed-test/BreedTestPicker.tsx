@@ -13,10 +13,10 @@ export function BreedTestPicker({ breedId, strands, onPick }: BreedTestPickerPro
     <div role="group" aria-label="테스트용 강아지 고르기" className="w-0 min-w-full">
       <p className="mb-1 break-keep text-[11px] font-bold leading-tight text-foreground-muted">
         테스트용 강아지
-        {strands > 0 && <span className="font-medium"> (지금 털 {Math.round(strands / 10000)}만 올)</span>}
+        {strands > 0 && <span className="font-medium"> (지금 털 {Math.round(strands / 10000)}만 올, 최대 42만 올)</span>}
       </p>
       <div className="flex gap-1 overflow-x-auto pb-1 xl:grid xl:grid-cols-1 xl:overflow-x-visible min-[100rem]:grid-cols-2 min-[116.25rem]:grid-cols-4">
-        {BREED_DOGS.map(({ id, name, coat, hairs }) => (
+        {BREED_DOGS.map(({ id, name, coat, size }) => (
           <button
             key={id}
             type="button"
@@ -37,8 +37,8 @@ export function BreedTestPicker({ breedId, strands, onPick }: BreedTestPickerPro
             <span className="block whitespace-nowrap text-[10px] font-medium leading-tight text-foreground-muted">
               {coat}
             </span>
-            <span className="block text-[10px] font-medium leading-tight text-foreground-muted">
-              최대 {hairs}
+            <span className="block whitespace-nowrap text-[10px] font-medium leading-tight text-foreground-muted">
+              {size}
             </span>
           </button>
         ))}
