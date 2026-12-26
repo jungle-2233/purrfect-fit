@@ -6,6 +6,7 @@ import {
   type DogAction,
   type DogSize,
 } from "@/components/dog-3d/AnimatedDogViewer";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { BreedTestPicker } from "../breed-test/BreedTestPicker";
 import { useBreedTest } from "../breed-test/useBreedTest";
 import { DressTestPicker } from "../dress-test/DressTestPicker";
@@ -15,7 +16,9 @@ import { CoatPicker } from "../my-dog/CoatPicker";
 import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
 import { useMyDog } from "../my-dog/useMyDog";
 
-const DOG_LABEL = "콩이 미리보기";
+// 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
+const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
+const DEMO_DOG_TEXT = { label: "콩이 미리보기", loading: "콩이를 불러오는 중이에요" };
 const DOG_URL = "/dogs/curly-white/";
 
 const ACTIONS: { action: DogAction; label: string }[] = [
@@ -35,12 +38,15 @@ export function PetStage({ size }: PetStageProps) {
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DogAction | null>(null);
   const [strands, setStrands] = useState(0);
+  const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
   const isWaiting = isMine && (myDog.isLoading || myDog.isMaking);
+  const isRegistered = profile.status !== "ready" || profile.dog !== null;
+  const text = isMine && isRegistered ? MY_DOG_TEXT : DEMO_DOG_TEXT;
   const coat = isMine && !isWaiting ? myDog.coat : null;
 
   return (
@@ -55,12 +61,12 @@ export function PetStage({ size }: PetStageProps) {
           ) : (
             <AnimatedDogViewer
               baseUrl={breedTest.baseUrl}
-              label={DOG_LABEL}
+              label={text.label}
               size={breedTest.size}
               look={isMine ? myDog.look : null}
               outfit={dressTest.outfit}
               onOutfitError={dressTest.onWearError}
-              loadingMessage="콩이를 불러오는 중이에요"
+              loadingMessage={text.loading}
               still={still}
               action={action}
               onActionChange={setAction}
@@ -70,7 +76,7 @@ export function PetStage({ size }: PetStageProps) {
               fallback={
                 <img
                   src="/figma-1223/kong-front.png"
-                  alt={DOG_LABEL}
+                  alt={text.label}
                   width={270}
                   height={362}
                   className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
