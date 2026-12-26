@@ -37,7 +37,7 @@
 
 - 한 부위라도 `unfit`이면 다른 부위의 치수를 몰라도 `unfit`입니다. `unfit`이 없고 모르는 치수가 있으면 `unknown`입니다. 모두 알면 가장 나쁜 판정을 따릅니다.
 - `isStretchy`가 `null`이면 안 늘어나는 옷 기준을 씁니다.
-- "28\~32cm"처럼 범위로 적힌 치수는 몸이 범위 안이면 여유 0cm이고 `fit`입니다. 몸이 28cm보다 작으면 28cm, 32cm보다 크면 32cm와 비교합니다. 조여서 맞출 수 있으므로 여유가 적다는 이유로 `ambiguous`가 되지는 않습니다.
+- "28\~32cm"처럼 범위로 적힌 치수는 몸이 범위 안이면 여유 0cm이고 `fit`입니다. 몸이 28cm보다 작으면 28cm, 32cm보다 크면 32cm와 비교합니다. 조여서 맞출 수 있으므로 여유가 적다는 이유로 `ambiguous`가 되지는 않습니다. 몸이 범위보다 커서 옷이 작으면 위 표를 그대로 따릅니다. 예: 등 28\~32cm인 옷에 몸이 33cm면 1cm 짧아 `ambiguous`입니다.
 - 근거: 펫프렌즈 상품 사이즈표의 안내(오차 1\~3cm, 패딩은 2\~3cm 여유 권장, 신축성이 없거나 두꺼울수록 여유 있게)와 해외 강아지 스웨터 도안([여유 2.5\~5cm](https://www.ravelry.com/patterns/library/playtime-dog-sweater), [2.5cm 작은 것부터 5cm 큰 것까지](https://www.ravelry.com/patterns/library/ursa-canis))입니다.
 - 안 늘어나는 옷의 가슴: `fit`의 끝 7.5cm는 겨울 패딩 권장 여유의 최댓값, `ambiguous`의 끝 10cm는 대형견 권장 여유의 최댓값입니다.
   - 겨울 패딩 5.5\~7.5cm: [TooHooPet](https://toohoopet.com/guides/how-to-measure-a-dog-for-clothes) (제조사)
