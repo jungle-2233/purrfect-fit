@@ -1,0 +1,41 @@
+# 공통 DB
+
+> ❓ **"✅"가 붙은 부분, DB 코드에 있는 것, [팀 결정](decisions.md)에서 정한 것을 빼고 모두 제안입니다.** AI는 제안으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
+
+## ✅ 표와 칸
+
+표와 칸 목록은 여기에 적지 않습니다. 코드와 문서가 서로 달라지는 것을 막기 위해서입니다.
+
+| 볼 것 | 위치 |
+| --- | --- |
+| 강아지 | `backend/app/pets/models.py`, `backend/app/pet_models/models.py` |
+| 상품 | `backend/app/products/models.py` |
+| 후기 | `backend/app/reviews/models.py` |
+| 주문 | `backend/app/orders/models.py` |
+| 회원 | `backend/app/users/models.py` |
+| 판매자센터 | `backend/app/seller/models.py` |
+| 공통코드 | `backend/app/codes/models.py`, 값은 `backend/app/codes/seed.py` |
+
+표를 고치는 규칙은 최상위 `AGENTS.md`의 "공통 DB"를 따릅니다. 승인 없이 고치지 않습니다.
+
+## ✅ 알아 둘 것
+
+- DB의 칸 이름은 `weight_kg`처럼 쓰고, 화면에 보낼 때는 `weightKg`로 바뀝니다. DB의 `id`는 화면에서 `productId`, `petId`처럼 부릅니다.
+- `order_items`의 `name`과 `unit_price`는 주문할 때의 값을 남겨 둡니다. 나중에 상품 가격이 바뀌어도 주문 내역은 그대로여야 합니다.
+- `product_sizes`는 옷의 치수, `product_options`는 살 때 고르는 것과 재고입니다. 색이 달라도 M의 치수는 한 번만 저장하고 `size_id`로 이어 씁니다. 옵션이 없는 상품도 "단일 상품" 한 줄을 넣습니다.
+- 모아 온 후기는 주문이 없으므로 `order_item_id`를 비워 둡니다. 값이 있으면 주문한 상품 하나에 후기 하나만 쓸 수 있습니다.
+- `product_changes`와 `notifications`는 지금 만들지 않고, 그 기능을 시작할 때 만듭니다. 알림은 종류가 늘어나도 `notifications` 하나에 모으고, 기능마다 알림 표를 따로 만들지 않습니다.
+- **표로 만들지 않는 것**: 사이즈 판정, 간식 판정, 추천 결과는 그때그때 계산합니다. 저장하면 몸무게가 바뀌어도 옛날 결과가 남습니다. 구매 기록은 주문에서 꺼냅니다.
+- **DB가 막는 값**: 0 이하의 치수·몸무게·수량, 0보다 작은 가격·재고·금액. 모르는 치수는 null로 둡니다.
+- **목록 칸**: `tags`, `pros`, `cons`는 null로 저장할 수 없습니다. 내용이 없으면 빈 목록 `[]`로 둡니다.
+- **취향 칸**: `preferences`도 null로 저장할 수 없습니다. 내용이 없으면 `[]`가 아니라 `{"like": [], "dislike": []}`로 둡니다.
+- **지울 때**: 강아지를 지우면 알레르기와 강아지 사진은 함께 지우고, 후기는 남기고 `pet_id`만 비웁니다. 후기를 지우면 후기 사진도 지웁니다. 강아지나 주문이 있는 회원은 바로 지울 수 없습니다.
+
+## 나중에 만들 표 (제안)
+
+아직 DB에 없습니다. 그 기능을 시작할 때 확인받고 만듭니다.
+
+| 순서 | 표 | 한 줄이 뜻하는 것 | 주요 칸 | 가리키는 표 | 담당 제안 |
+| --- | --- | --- | --- | --- | --- |
+| 나중에 | `product_changes` | 상품 수정 한 번 | `id`: 변경 번호<br>· `product_id`: 어느 상품인지<br>· `changes`: 바뀐 항목의 전과 후(`JSONB`). 예: 원료 "연어" → "연어, 닭고기"<br>· `changed_by`: 누가 바꿨는지<br>· `created_at`: 바꾼 시각 | `products`, `users` | 미정 (상품 수정 기능을 만드는 사람) |
+| 나중에 | `notifications` | 한 사람에게 보낸 알림 하나 | `id`: 알림 번호<br>· `user_id`: 받는 사람<br>· `type`: 알림 종류(`product_changed`, `question_answered` 등)<br>· `message`: 보여 줄 글<br>· `link`: 누르면 갈 곳<br>· `created_at`: 보낸 시각<br>· `read_at`: 읽은 시각. 안 읽었으면 null | `users` | 미정 (알림을 처음 만드는 사람) |

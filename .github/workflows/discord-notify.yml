@@ -4,12 +4,19 @@ on:
   pull_request:
     types: [opened, reopened, ready_for_review, review_requested, closed]
     branches: [dev, main]
+  pull_request_review:
+    types: [submitted]
 
 permissions:
   pull-requests: read
 
 jobs:
   notify:
+    # 리뷰는 변경 요청(request changes)일 때만 보낸다. 리뷰 이벤트는 branches로 거를 수 없어 여기서 거른다.
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event.review.state == 'changes_requested' &&
+        contains(fromJSON('["dev","main"]'), github.event.pull_request.base.ref))
     runs-on: ubuntu-latest
     steps:
       - name: 디스코드로 보내기
@@ -21,7 +28,8 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
           URL: ${{ github.event.pull_request.html_url }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
-          REVIEWER: ${{ github.event.requested_reviewer.login }}
+          REVIEWER: ${{ github.event.requested_reviewer.login || github.event.review.user.login }}
+          REVIEW_URL: ${{ github.event.review.html_url }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
@@ -34,18 +42,25 @@ jobs:
           MAIN_REVIEW_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN }}
           MAIN_MERGE_HOOK: ${{ secrets.DISCORD_WEBHOOK_MAIN_MERGE }}
         run: |
-          if [ "$ACTION" != closed ] && [ "$DRAFT" = true ]; then
+          if [ "$ACTION" != closed ] && [ "$ACTION" != submitted ] && [ "$DRAFT" = true ]; then
             exit 0
           fi
 
-          if [ "$ACTION" = review_requested ]; then
+          # 대응표에 없는 사람은 멘션 대신 깃허브 아이디로 적는다.
+          mention() {
+            ID=$(jq -rn --arg u "$1" --arg m "$DISCORD_IDS" '(try ($m | fromjson) catch {})[$u] // empty')
+            [ -n "$ID" ] && echo "<@$ID>" || echo "$1"
+          }
+
+          if [ "$ACTION" = submitted ]; then
+            [ "$BASE" = dev ] && HOOK="$DEV_REVIEW_HOOK" || HOOK="$MAIN_REVIEW_HOOK"
+            MSG="🛑🔁 변경 요청: $(mention "$AUTHOR") (리뷰어 $REVIEWER)
+          — [$TITLE](<$REVIEW_URL>)"
+          elif [ "$ACTION" = review_requested ]; then
             # 팀을 리뷰어로 넣은 경우에는 사람 아이디가 없어 보내지 않는다.
             [ -n "$REVIEWER" ] || exit 0
-            # 대응표에 없는 사람은 멘션 대신 깃허브 아이디로 적는다.
-            ID=$(jq -rn --arg u "$REVIEWER" --arg m "$DISCORD_IDS" '(try ($m | fromjson) catch {})[$u] // empty')
-            WHO="${ID:+<@$ID>}"
             [ "$BASE" = dev ] && HOOK="$DEV_REVIEW_HOOK" || HOOK="$MAIN_REVIEW_HOOK"
-            MSG="🙋 리뷰어 지정: ${WHO:-$REVIEWER}
+            MSG="🙋 리뷰어 지정: $(mention "$REVIEWER")
           — [$TITLE (by $AUTHOR)](<$URL>)"
           elif [ "$BASE" = dev ] && [ "$ACTION" != closed ]; then
             HOOK="$DEV_REVIEW_HOOK"
