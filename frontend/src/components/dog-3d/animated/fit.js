@@ -13,6 +13,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 // girth = 몸통 굵기, neck = 목 굵기, stretch = 몸통을 늘리는 길이(m), belly = 배와 허리 굵기, scale = 전체 크기
+// rise = 목이 길어서 머리가 [위로, 앞으로] 옮겨 가는 거리(m). 목둘레를 재는 자리는 통째로 옮겨 가므로 목둘레는 그대로다
 // 아래 FIT_GLSL도 같은 계산을 한다. 하나를 고치면 다른 하나도 똑같이 고친다
 export function fitPos(f, p) {
   const [x, y, z] = p, g = f.girth - 1, ax = Math.abs(x);
@@ -33,7 +34,11 @@ export function fitPos(f, p) {
   // 다리 길이(발은 그대로), 주둥이, 머리 크기, 꼬리 길이
   Y += (f.legs - 1) * 0.125 * ss(0.005, 0.16, y);
   Z += (f.muzzle - 1) * 0.07 * ss(0.236, 0.3, z) * ss(0.235, 0.25, y);
-  const hw = Math.max(ss(0.85, 1.2, t), ss(0.046, 0.056, ax) * ss(0.262, 0.285, y) * ss(0.12, 0.135, z)) * (f.head - 1);
+  // 늘어진 귀. 목보다 아래까지 내려와도 머리와 같이 옮긴다
+  const ear = ss(0.046, 0.056, ax) * ss(0.262, 0.285, y) * ss(0.142, 0.155, z);
+  const up = Math.max(ss(0.25, 1, t), ear);
+  Y += up * f.rise[0]; Z += up * f.rise[1];
+  const hw = Math.max(ss(0.85, 1.2, t), ear) * (f.head - 1);
   X += hw * x; Y += hw * (y - 0.315); Z += hw * (z - 0.165);
   const tw = ss(0.275, 0.3, y) * (1 - ss(-0.155, -0.14, z)) * (f.tail - 1);
   X += tw * x; Y += tw * (y - 0.279); Z += tw * (z + 0.162);
@@ -44,6 +49,7 @@ export const FIT_GLSL = `
 uniform vec4 uFit;  // 몸통 굵기, 목 굵기, 늘리는 길이, 전체 크기
 uniform vec4 uFit2; // 다리, 머리, 주둥이, 꼬리
 uniform float uBelly; // 배와 허리 굵기
+uniform vec2 uRise; // 머리가 옮겨 가는 거리(위로, 앞으로)
 vec3 fitPos(vec3 p){
   float g=uFit.x-1.,ax=abs(p.x),head=smoothstep(.18,.21,p.z+(p.y-.25)*.5);
   float leg=1.-smoothstep(.12,.17,p.y),trunk=(1.-smoothstep(.295,.325,p.y))*(1.-head);
@@ -58,12 +64,14 @@ vec3 fitPos(vec3 p){
   q.x+=w*p.x;q.y-=w*v*.6314;q.z+=w*v*.7754;
   q.y+=(uFit2.x-1.)*.125*smoothstep(.005,.16,p.y);
   q.z+=(uFit2.z-1.)*.07*smoothstep(.236,.3,p.z)*smoothstep(.235,.25,p.y);
-  float hw=max(smoothstep(.85,1.2,t),smoothstep(.046,.056,ax)*smoothstep(.262,.285,p.y)*smoothstep(.12,.135,p.z))*(uFit2.y-1.);
+  float ear=smoothstep(.046,.056,ax)*smoothstep(.262,.285,p.y)*smoothstep(.142,.155,p.z);
+  q.yz+=max(smoothstep(.25,1.,t),ear)*uRise;
+  float hw=max(smoothstep(.85,1.2,t),ear)*(uFit2.y-1.);
   q+=hw*(p-vec3(0.,.315,.165));
   q+=(uFit2.w-1.)*smoothstep(.275,.3,p.y)*(1.-smoothstep(-.155,-.14,p.z))*(p-vec3(0.,.279,-.162));
   return q*uFit.w;
 }`;
-export const fitUniforms = f => ({ uFit: [f.girth, f.neck, f.stretch, f.scale], uFit2: [f.legs, f.head, f.muzzle, f.tail], uBelly: f.belly });
+export const fitUniforms = f => ({ uFit: [f.girth, f.neck, f.stretch, f.scale], uFit2: [f.legs, f.head, f.muzzle, f.tail], uBelly: f.belly, uRise: f.rise });
 
 function pathCm(f, pts, closed) {
   const q = pts.map(p => fitPos(f, p)); let s = 0;
@@ -72,7 +80,7 @@ function pathCm(f, pts, closed) {
 }
 export const measure = f => ({ neckCm: pathCm(f, RINGS.neck, true), chestCm: pathCm(f, RINGS.chest, true), backCm: pathCm(f, RINGS.back, false) });
 
-const PLAIN = { girth: 1, neck: 1, stretch: 0, belly: 1, scale: 1, legs: 1, head: 1, muzzle: 1, tail: 1 };
+const PLAIN = { girth: 1, neck: 1, stretch: 0, belly: 1, scale: 1, legs: 1, head: 1, muzzle: 1, tail: 1, rise: [0, 0] };
 export const BASE = Object.freeze({ ...measure(PLAIN), weightKg: 6.3 }); // 6.3kg은 실제로 잰 값이 아니라 모형 부피(6.3L)를 물과 같은 무게로 보고 짐작한 값
 // 이 범위를 넘으면 모양이 부자연스러워져서 멈춘다(전체 크기로 나눈 비율)
 export const LIMIT = { girth: [0.72, 1.45], neck: [0.65, 1.5], back: [0.72, 1.5], legs: [0.55, 1.4], head: [0.75, 1.35], muzzle: [0.4, 1.6], tail: [0.4, 1.4] };
@@ -83,7 +91,7 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : nul
 
 // 모르는 칸은 null. 결과의 guessed = 입력이 없어 짐작한 것, off = 모양 한계 때문에 못 맞춘 것
 // photo = 사진 비율 { legs, head, muzzle, tail }: 등 길이로 나눈 비율이 기본 모형의 몇 배인지. 보여 주는 데만 쓰고 옷 사이즈 판정에는 쓰지 않는다
-// breed = 강아지 파일의 품종 값(dog.js). 모르는 치수는 품종의 보통 크기(breed.cm), 모르는 비율은 품종 비율(breed.ratios)을 쓴다
+// breed = 강아지 파일의 품종 값(dog.js). 모르는 치수는 품종의 보통 크기(breed.cm), 모르는 비율은 품종 비율(breed.ratios)을 쓴다. 목이 긴 품종은 머리를 breed.rise만큼 옮긴다
 export function fitDog(input = {}, photo = {}, breed = null) {
   const usual = { ...BASE, ...breed?.cm }, own = breed?.ratios ?? {};
   let n = num(input.neckCm), c = num(input.chestCm), b = num(input.backCm); const w = num(input.weightKg);
@@ -95,7 +103,7 @@ export function fitDog(input = {}, photo = {}, breed = null) {
   if (!c) { guessed.push('chestCm'); c = wr ? clamp(Math.sqrt(wr / b), b * 0.8, b * 1.25) : b; }
   if (!n) { guessed.push('neckCm'); n = c; }
   const want = { neckCm: n * usual.neckCm, chestCm: c * usual.chestCm, backCm: b * usual.backCm };
-  const back = want.backCm / BASE.backCm, f = { ...PLAIN, ...own, scale: Math.sqrt(back * want.chestCm / BASE.chestCm) };
+  const back = want.backCm / BASE.backCm, f = { ...PLAIN, ...own, rise: breed?.rise ?? PLAIN.rise, scale: Math.sqrt(back * want.chestCm / BASE.chestCm) };
   // 등과 가슴이 같은 강아지의 예상 몸무게보다 무거우면 배를 통통하게, 가벼우면 날씬하게. 굵기는 몸무게의 제곱근에 비례한다
   if (wr && known) f.belly = clamp(Math.sqrt(wr / (b * c * c)), 1 - BELLY_RANGE, 1 + BELLY_RANGE);
   for (const k of ['legs', 'head', 'muzzle', 'tail']) if (num(photo[k])) f[k] = clamp(photo[k] * back / f.scale, ...LIMIT[k]);
