@@ -7,6 +7,7 @@ from app.auth.dependencies import CurrentUserStrict
 from app.core.db import DbSession
 from app.seller import service
 from app.seller.models import SellerStore
+from app.seller.reviews_router import reviews_router
 from app.seller.schemas import SellerAccessResponse, SellerDashboardResponse
 
 
@@ -27,6 +28,7 @@ def require_seller_store(
 SellerStoreDep = Annotated[SellerStore, Depends(require_seller_store)]
 
 router = APIRouter(prefix="/seller", tags=["seller"])
+router.include_router(reviews_router)
 
 
 @router.get("/access", response_model=SellerAccessResponse)

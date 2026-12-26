@@ -12,10 +12,12 @@ from sqlalchemy.sql import Select
 from app.core.config import settings
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
+from app.reviews.models import Review
 from app.seller.models import (
     SellerAiInspection,
     SellerInquiry,
     SellerProductConfig,
+    SellerReviewReply,
     SellerSpecCell,
     SellerStore,
 )
@@ -92,6 +94,17 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
             select(func.count(SellerInquiry.id)).where(
                 SellerInquiry.product_id.in_(owned_product_ids),
                 SellerInquiry.status == "pending_seller",
+            )
+        )
+        or 0
+    )
+    unanswered_reviews = (
+        db.scalar(
+            select(func.count(Review.id))
+            .outerjoin(SellerReviewReply, SellerReviewReply.review_id == Review.id)
+            .where(
+                Review.product_id.in_(owned_product_ids),
+                (SellerReviewReply.id.is_(None)) | (func.trim(SellerReviewReply.reply) == ""),
             )
         )
         or 0
@@ -230,7 +243,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         total_stock = stock_by_product.get(prod.id, 0)
         effective_sale_status = (
             "sold_out"
-            if cfg.sale_status == "sold_out" or total_stock <= 0
+            if cfg.sale_status == "on_sale" and total_stock <= 0
             else cfg.sale_status
         )
 
@@ -258,6 +271,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
             pending_orders=pending_orders,
             preparing_orders=preparing_orders,
             pending_qna=pending_qna,
+            unanswered_reviews=unanswered_reviews,
             pending_inspections=pending_inspections,
             fit_corrections=fit_corrections,
         ),
@@ -265,6 +279,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
             today_new_orders=today_new_orders,
             preparing_orders=preparing_orders,
             unanswered_qna=pending_qna,
+            unanswered_reviews=unanswered_reviews,
             pending_inspections=pending_inspections,
         ),
         urgent_requests=urgent_requests,

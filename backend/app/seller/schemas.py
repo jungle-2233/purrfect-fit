@@ -23,6 +23,7 @@ class SellerDashboardBadgesSchema(ApiModel):
     pending_orders: int
     preparing_orders: int
     pending_qna: int
+    unanswered_reviews: int
     pending_inspections: int
     fit_corrections: int
 
@@ -31,6 +32,7 @@ class SellerDashboardKpisSchema(ApiModel):
     today_new_orders: int
     preparing_orders: int
     unanswered_qna: int
+    unanswered_reviews: int
     pending_inspections: int
 
 
