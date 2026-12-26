@@ -179,11 +179,16 @@ export function useSellerReviews() {
     () => (data ? data.reviews.filter((review) => matchesReviewFilters(review, filters)) : []),
     [data, filters],
   );
+  // 답글 등록·수정 직후에도 좌측 메뉴 배지가 상단 미답변 수와 즉시 일치하도록 단일 원천에서 계산한다.
+  const syncedBadges = useMemo(
+    () => (data ? { ...badges, unansweredReviews: data.summary.unansweredCount } : badges),
+    [badges, data],
+  );
 
   return {
     data,
     storeName,
-    badges,
+    badges: syncedBadges,
     loading,
     error,
     filters,

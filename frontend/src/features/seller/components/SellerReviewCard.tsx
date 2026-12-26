@@ -41,16 +41,15 @@ export function SellerReviewCard({
   const tags = deriveReviewTags(review.answers);
   const fitIssue = hasReviewFitIssue(review.answers);
   const imageUrls = review.imageUrls ?? [];
-  const ratingValue = review.rating ?? 0;
+  const ratingLabel = review.rating !== null ? `★ ${review.rating.toFixed(1)}` : "별점 없음";
   const contentText = review.content ?? "";
 
   const replyInputId = `review-reply-${review.reviewId}`;
   const errorId = `review-reply-err-${review.reviewId}`;
   const showForm = !review.sellerReply || editingReply;
-  const activeDraft = editingReply && !draft ? (review.sellerReply ?? "") : draft;
 
   async function handleSubmit() {
-    const ok = await onSubmitReply(activeDraft);
+    const ok = await onSubmitReply(draft);
     if (ok) {
       setEditingReply(false);
     }
@@ -61,8 +60,8 @@ export function SellerReviewCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-(--chip) px-2.5 py-0.5 text-xs font-bold text-(--brand)">
-              ★ {ratingValue.toFixed(1)}
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${review.rating !== null ? "bg-(--chip) text-(--brand)" : "bg-(--field) text-(--sub)"}`}>
+              {ratingLabel}
             </span>
             <h3 className="text-sm font-bold text-foreground">{review.productName}</h3>
             {fitIssue && <SellerStatusBadge tone="warn" label="치수·적합성 이슈" />}
@@ -151,7 +150,7 @@ export function SellerReviewCard({
           <textarea
             id={replyInputId}
             rows={2}
-            value={activeDraft}
+            value={draft}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : undefined}
             onChange={(event) => onChangeDraft(event.target.value)}
