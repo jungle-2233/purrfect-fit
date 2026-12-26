@@ -30,6 +30,7 @@ export function useMissingMeasures(parts: MeasurePart[], onSaved: () => void) {
       document.getElementById(inputId(wrong.cm))?.focus();
       return;
     }
+    // 빠진 치수만 받으므로 비교할 저장값이 없다.
     const huge = hugeNumbers(measures, null);
     if (huge.length > 0 && !(await confirm(`${huge.join(", ")}가 맞나요?`, "네, 저장할게요"))) return;
     setSaving(true);
