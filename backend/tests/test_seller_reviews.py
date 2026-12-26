@@ -182,6 +182,14 @@ def test_seller_reviews_auth_isolation_and_atomic_reply(
             )
             assert bad_res.status_code == 400
 
+            # 2000자 초과 답글은 422
+            too_long_res = client_a.post(
+                f"/api/seller/reviews/{r1.id}/reply",
+                json={"sellerReply": "가" * 2001},
+                headers=origin,
+            )
+            assert too_long_res.status_code == 422
+
             # 타 스토어 리뷰 답글 시도는 404
             cross_res = client_a.post(
                 f"/api/seller/reviews/{r_other.id}/reply",
@@ -228,5 +236,46 @@ def test_seller_reviews_auth_isolation_and_atomic_reply(
             b_res = client_b.get("/api/seller/reviews")
             assert b_res.status_code == 200
             assert b_res.json()["summary"]["totalCount"] == 1
+            assert b_res.json()["summary"]["averageRating"] == 5.0
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_unrated_only_reviews_return_none_average_rating(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller = _create_user_with_email(db_session, password)
+    store = SellerStore(user_id=seller.id, store_name="무별점 스토어")
+    product = Product(
+        name="무별점 상품",
+        brand="테스트브랜드",
+        category="clothes",
+        price=15000,
+        s3_key="products/unrated/main.png",
+    )
+    db_session.add_all([store, product])
+    db_session.flush()
+    db_session.add(SellerProductConfig(product_id=product.id, store_id=store.id))
+    db_session.add(
+        Review(
+            product_id=product.id,
+            source="form",
+            answers={"size": "just_right"},
+            rating=None,
+            content="별점 없이 작성한 후기",
+        )
+    )
+    db_session.flush()
+
+    def _override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        with TestClient(app) as client:
+            _login(client, seller.email, password)
+            res = client.get("/api/seller/reviews")
+            assert res.status_code == 200
+            assert res.json()["summary"]["totalCount"] == 1
+            assert res.json()["summary"]["averageRating"] is None
     finally:
         app.dependency_overrides.pop(get_db, None)

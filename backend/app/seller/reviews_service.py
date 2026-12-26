@@ -103,7 +103,7 @@ def get_seller_reviews(db: Session, store_id: UUID) -> SellerReviewListResponse:
     images_by_review = _load_review_image_urls(db, review_ids)
 
     ratings = [r.rating for r in reviews if r.rating is not None]
-    average_rating = round(sum(ratings) / len(ratings), 2) if ratings else 0.0
+    average_rating = round(sum(ratings) / len(ratings), 2) if ratings else None
     unanswered_count = sum(
         1
         for r in reviews

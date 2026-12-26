@@ -8,7 +8,7 @@ from app.core.schemas import ApiModel
 
 class SellerReviewSummarySchema(ApiModel):
     total_count: int
-    average_rating: float
+    average_rating: float | None = None
     unanswered_count: int
     fit_issue_count: int
 
@@ -46,4 +46,4 @@ class SellerReviewListResponse(ApiModel):
 
 
 class ReplyReviewRequest(ApiModel):
-    seller_reply: str
+    seller_reply: str = Field(max_length=2000)
