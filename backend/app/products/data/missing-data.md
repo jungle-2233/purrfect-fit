@@ -45,6 +45,12 @@ uv run python -m app.seller.link_demo_products
 - 모든 옵션에 sizeLabel을 명시한다. 치수표가 있으면 같은 상품의 사이즈명(예: M)을, 없으면 null을 넣는다. 베이지 / M과 블랙 / M은 같은 M 행을 참조할 수 있다. 옵션명은 연결에 사용하지 않는다. 사이즈와 옵션 ID는 저장 시 생성하고 sortOrder는 0부터 시작한다.
 - 신발은 clothes, H형 하네스와 이동가방은 outdoor로 분류했다. S/M/L은 개발용 선택지다.
 
+## 기존 DB의 스노우팝·올인원 후리스 치수 보완
+
+이미 상품을 적재했다면 backend에서 `uv run python -m app.products.backfill_sizes`를 실행한다.
+두 상품의 S/M/L 실측(cm), 신축성, 기존 옵션의 치수 연결만 보완한다.
+기존 값과 충돌하거나 옵션이 누락·중복되면 전체 작업을 취소한다. 신규 DB는 일반 시드로 충분하다.
+
 ## 로컬 알레르기 판정용 예시 (선택)
 
 일반 시드를 마친 로컬 Compose DB에서 다음 순서로 실행한다. 운영·공유 DB에서는 실행하지 않는다.
@@ -81,7 +87,7 @@ uv run python -m app.products.read_ingredients
 | 기존 ID | 상품명 | 확인할 내용 |
 | --- | --- | --- |
 | harness-padding-vest | 하네스 겸용 패딩 조끼 | 예시 치수 3행 검증 · S/M/L 실제 판매 여부 |
-| prod-baileypet-snowpop | 베일리펫 스노우팝 코튼블루 | 치수표 없음 · S/M/L 실제 판매 여부 |
+| prod-baileypet-snowpop | 베일리펫 스노우팝 코튼블루 | S/M/L 실측 반영 · 신축성 없음 |
 | prod-pposiraegi-cube | 뽀시래기 동결건조 큐브 트릿 | 전체 원료 원문 없음 · 주원료 미확인 · 단일 옵션 확인 |
 | prod-jogong-goatmilk | 조공 산양유 좋아해 15g×4p | 전체 원료 원문 없음 · 주원료 후보 산양유 |
 | prod-moyapet-vest | 모야펫 꽃무늬 코튼 누빔 조끼 | 지정가 99,999원 · 치수표 없음 · S/M/L 실제 판매 여부 |
@@ -94,7 +100,7 @@ uv run python -m app.products.read_ingredients
 | prod-snow-shoes | 눈길 미끄럼 방지 강아지 신발 | clothes 확정 · 신발은 의류 치수 판정 제외 필요 · 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-padding-b | 방한 패딩 B | 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-padding-a | 방한 패딩 A | 지정가 99,999원 · 치수표 없음 · S/M/L 실제 판매 여부 |
-| prod-fleece-allinone | 슈퍼펫 겨울 올인원 후리스 | 치수표 없음 · S/M/L 실제 판매 여부 |
+| prod-fleece-allinone | 슈퍼펫 겨울 올인원 후리스 | S/M/L 실측 반영 · 신축성 있음 |
 | prod-gatigati-bag | 가티가티 파노라마 이동가방 | 단일 옵션 확인 |
 | prod-dogi-neckwarmer | 도그아이 넥워머패딩 카키 | 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-penefit-chicken | 페네핏 뽀각뽀각 치킨 트릿 70g | 전체 원료 원문 없음 · 주원료 후보 닭 |
