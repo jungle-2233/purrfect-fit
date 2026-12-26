@@ -1,0 +1,36 @@
+// 부품을 붙일 자리가 옷 위에 있는지 본다. 자리는 보통 길이의 옷을 보고 적은 cm라서, 짧은 옷에서는 밑단을 넘을 수 있다.
+const HEM = 0.002; // 밑단에서 이만큼(m)은 떨어져야 걸리지 않는다
+const STEP = 0.001; // 주머니를 올려 보는 간격(m)
+const EDGE = [-1, -0.5, 0, 0.5, 1]; // 주머니 테두리에서 확인할 자리
+
+/** 밑단을 넘거나 밑단에 걸리지 않는 단추의 자리만 남긴다. */
+export function buttonSpots(surface, { atCm, widthCm = 1.3 }) {
+  const r = widthCm / 200;
+  return atCm.filter(([x, y]) => {
+    const [side, low] = [x / 100, y / 100 + r];
+    return [-r, 0, r].every((dx) => surface.room(side + dx, low) >= HEM);
+  });
+}
+
+/**
+ * 주머니가 밑단을 넘으면 다 들어가는 자리까지 위로 올린다. 왼쪽과 오른쪽이 어긋나지 않게 모두 같이 올린다.
+ * @param band 밑단 띠의 높이(m). 올린 주머니는 띠에도 걸치지 않게 한다
+ * @returns 올릴 거리(m). 0이면 적힌 자리 그대로. 올려도 앞다리 구멍이나 목솔기에 걸리면 null
+ */
+export function pocketRise(surface, { atCm, widthCm, heightCm, flapCm = 0 }, band = 0) {
+  const w = (widthCm / 200) * (flapCm ? 1.06 : 1), // 덮개는 주머니보다 조금 넓다
+    h = heightCm / 200,
+    spots = atCm.map(([x, y]) => [x / 100, y / 100]),
+    clear = (up, gap) =>
+      spots.every(([x, y]) => EDGE.every((k) => surface.room(x + k * w, y - up + h) >= gap));
+  if (clear(0, 0)) return 0;
+  const most = Math.min(...spots.map(([, y]) => y - h));
+  for (let up = STEP; up <= most; up += STEP)
+    if (clear(up, band + HEM)) {
+      const onCloth = spots.every(([x, y]) =>
+        EDGE.every((k) => EDGE.every((v) => surface.covers(x + k * w, y - up + v * h))),
+      );
+      return onCloth ? up : null;
+    }
+  return null;
+}
