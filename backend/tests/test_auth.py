@@ -155,17 +155,14 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient, db_session: Se
     new_refresh = rotated.cookies[REFRESH_COOKIE_NAME]
     assert new_refresh != old_refresh
 
-    # 유예 구간(10초 이내) 재사용은 family를 유지하고 단순 401 + 쿠키 삭제 헤더만 반환한다.
+    # 유예 구간(10초 이내) 재사용은 family와 최신 쿠키를 모두 유지한 채 401만 반환한다.
     client.cookies.clear()
     within_grace = client.post(
         "/api/auth/refresh",
         headers={"Cookie": f"{REFRESH_COOKIE_NAME}={old_refresh}"},
     )
     assert within_grace.status_code == 401
-    set_cookie_headers = " ".join(within_grace.headers.get_list("set-cookie"))
-    assert ACCESS_COOKIE_NAME in set_cookie_headers
-    assert REFRESH_COOKIE_NAME in set_cookie_headers
-    assert "Max-Age=0" in set_cookie_headers
+    assert within_grace.headers.get_list("set-cookie") == []
 
     still_valid = client.post(
         "/api/auth/refresh",
@@ -174,7 +171,7 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient, db_session: Se
     assert still_valid.status_code == 200
     latest_refresh = still_valid.cookies[REFRESH_COOKIE_NAME]
 
-    # 유예 구간이 지난 뒤 교체된 토큰 재사용은 탈취로 간주해 family 전체를 폐기한다.
+    # 유예 구간이 지난 뒤 교체된 토큰 재사용은 탈취로 간주해 family 폐기 + 쿠키 삭제한다.
     old_session = db_session.scalar(
         select(AuthSession).where(AuthSession.token_hash == hash_token(old_refresh))
     )
@@ -188,6 +185,10 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient, db_session: Se
         headers={"Cookie": f"{REFRESH_COOKIE_NAME}={old_refresh}"},
     )
     assert reused.status_code == 401
+    set_cookie_headers = " ".join(reused.headers.get_list("set-cookie"))
+    assert ACCESS_COOKIE_NAME in set_cookie_headers
+    assert REFRESH_COOKIE_NAME in set_cookie_headers
+    assert "Max-Age=0" in set_cookie_headers
 
     after_reuse = client.post(
         "/api/auth/refresh",

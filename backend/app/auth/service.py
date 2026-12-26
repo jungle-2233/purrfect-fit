@@ -26,6 +26,14 @@ INVALID_CREDENTIALS_MESSAGE = "이메일 또는 비밀번호가 올바르지 않
 _DUMMY_PASSWORD_HASH = hash_password("dummy-password-for-timing-protection")
 
 
+class RecentRefreshRotationError(Exception):
+    """교체 직후 유예 구간 내 중복 Refresh 요청 (새 쿠키를 지우면 안 됨)."""
+
+    def __init__(self, detail: str = "이미 갱신된 세션입니다. 다시 시도해 주세요.") -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
 @dataclass(frozen=True)
 class IssuedAuthResult:
     user: AuthUserResponse
@@ -247,10 +255,7 @@ def rotate_refresh_session(
             and now - current.revoked_at <= grace_window
         )
         if is_recent_rotation:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="이미 갱신된 세션입니다. 다시 시도해 주세요.",
-            )
+            raise RecentRefreshRotationError()
 
         store.revoke_family(current.family_id, revoked_at=now)
         db.commit()
