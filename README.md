@@ -31,6 +31,7 @@ cp .env.example .env
 docker compose up -d --wait db
 uv run alembic upgrade head
 uv run python -m app.codes.seed
+uv run python -m app.auth.seed
 uv run uvicorn app.main:app --reload
 ```
 
@@ -38,6 +39,7 @@ http://localhost:8000/ready 에 `{"status":"ok"}`가 나오면 성공입니다. 
 
 - dev를 받은 뒤에는 `uv sync`, `uv run alembic upgrade head`, `uv run python -m app.codes.seed`, `uv run python -m app.products.aliases`(원료 사전)를 다시 실행합니다.
 - 상품을 넣은 뒤에는 `uv run python -m app.products.read_ingredients`로 원료를 읽습니다.
+- `uv run python -m app.auth.seed`는 로그인 화면의 "테스트 계정 정보 자동 입력"에 쓰는 테스트 계정(`demo@purrfect.test`)을 로컬 DB에 넣습니다. `COOKIE_SECURE=false`일 때만 실행됩니다.
 - 카테고리, 원료 같은 공통코드는 `backend/app/codes/seed.py`의 목록에 한 줄을 더해 추가합니다.
 - DB는 `docker compose stop`으로 끕니다. `docker compose down -v`는 DB 데이터를 모두 지웁니다.
 - 폴더 역할과 코드 규칙은 `backend/AGENTS.md`에 있습니다.
