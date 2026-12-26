@@ -30,7 +30,7 @@ const MENU_GROUPS: SellerMenuGroup[] = [
     title: "고객 응대",
     items: [
       { label: "상품 문의 (Q&A)", isUpcoming: true },
-      { label: "리뷰 관리", isUpcoming: true },
+      { label: "리뷰 관리", href: "/seller/reviews", badgeKey: "unansweredReviews" },
     ],
   },
   {

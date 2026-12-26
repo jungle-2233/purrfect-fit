@@ -1,5 +1,5 @@
 import { imagesOf, imageUrlOf, setImage } from "@/entities/pet/images";
-import type { AllergyStatus, DogProfile, PetImage, PetImageAngle } from "@/entities/pet/types";
+import type { AllergyStatus, DogProfile, DogProfileInput, PetAllergy, PetImage, PetImageAngle } from "@/entities/pet/types";
 import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
 
 export const NEED_ORDER: OnboardingNeed[] = ["size", "allergy", "photo"];
@@ -121,21 +121,21 @@ export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed):
  * 확정된 값만 정직하게 옮긴다.
  * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
  * - 알레르기를 건너뛴 경우 unknown을 유지한다.
+ * - 고른 원료는 저장된 원료에 더한다. 코드는 서버가 이름으로 찾는다.
  * - 사진은 칸에 보이는 그대로 옮긴다. 저장된 사진을 아직 못 불러왔으면 여기서 채운다.
  */
-export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfile {
+export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfileInput {
   const excluded = collectExcludedAllergies(draft);
   const allergyStatus = resolveAllergyStatus(draft);
   const trimmedName = draft.name.trim();
 
   const resolvedAllergyStatus =
     allergyStatus === "unknown" && existing ? existing.allergyStatus : allergyStatus;
-  const resolvedAllergies =
-    allergyStatus === "has"
-      ? excluded
-      : allergyStatus === "none"
-        ? []
-        : existing?.allergies ?? [];
+  const savedAllergies = existing?.allergies ?? [];
+  const picked: PetAllergy[] = excluded
+    .filter((name) => !savedAllergies.some((allergy) => allergy.name === name))
+    .map((name) => ({ code: null, name }));
+  const resolvedAllergies = allergyStatus === "none" ? [] : [...savedAllergies, ...picked];
 
   const { images } = draft.savedImages || !existing ? draft : fillSavedPhotos(draft, imagesOf(existing));
 
@@ -150,7 +150,7 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
     backCm: existing?.backCm ?? null,
     allergyStatus: resolvedAllergyStatus,
     allergies: resolvedAllergies,
-    preferences: existing?.preferences ?? [],
+    preferences: existing?.preferences ?? { like: [], dislike: [] },
     photoUrl: imageUrlOf(images, "front"),
     images,
   };

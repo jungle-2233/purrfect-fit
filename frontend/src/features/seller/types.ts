@@ -10,6 +10,7 @@ export interface SellerDashboardBadges {
   pendingOrders: number;
   preparingOrders: number;
   pendingQna: number;
+  unansweredReviews: number;
   pendingInspections: number;
   fitCorrections: number;
 }
@@ -18,6 +19,7 @@ export interface SellerDashboardKpis {
   todayNewOrders: number;
   preparingOrders: number;
   unansweredQna: number;
+  unansweredReviews: number;
   pendingInspections: number;
 }
 

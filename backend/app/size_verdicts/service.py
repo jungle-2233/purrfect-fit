@@ -1,0 +1,102 @@
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.pets import service as pets
+from app.pets.schemas import PetRead
+from app.products import service as products
+from app.products.schemas import ProductDetail, Size
+from app.size_verdicts.schemas import PartVerdict, ProductSizeVerdict, SizeVerdict, Verdict
+
+# 여유(cm) 기준. docs/data-format/verdict.md의 표와 같다. 착용 후기를 보고 고칠 때 함께 바꾼다.
+# (이보다 작으면 안 맞음, 이보다 작으면 애매)
+CHEST_LIMITS = (0, 2)
+STRETCHY_CHEST_LIMITS = (-2, 0)
+NECK_BACK_LIMITS = (0, 0)
+FIT_MAX = 5  # 이보다 크면 애매
+AMBIGUOUS_MAX = 7  # 이보다 크면 안 맞음
+
+UNKNOWN = PartVerdict(verdict="unknown", slack_cm=None)
+
+
+def get_size_verdict(
+    db: Session, user_id: UUID, pet_id: UUID, product_id: UUID
+) -> ProductSizeVerdict:
+    pet = pets.get_pet(db, user_id, pet_id)
+    product = products.get_product(db, product_id)
+    if product is None:
+        raise HTTPException(404, "상품을 찾을 수 없습니다.")
+    return judge_product(pet, product)
+
+
+def judge_product(pet: PetRead, product: ProductDetail) -> ProductSizeVerdict:
+    judged = [_judge_size(pet, product, size) for size in product.sizes]
+    sizes = [size for size, _ in judged]
+    found = {size.verdict for size in sizes}
+    # 모르는 사이즈가 맞을 수도 있으니 "안 맞음"이라고 하기 전에 "모름"을 먼저 본다
+    order: tuple[Verdict, ...] = ("fit", "ambiguous", "unknown", "unfit")
+    verdict = next((verdict for verdict in order if verdict in found), "unknown")
+    closest = None
+    if verdict in ("ambiguous", "unfit"):
+        # "모름"인 사이즈는 벗어난 정도를 알 수 없어 뺀다.
+        # 똑같이 벗어났으면 작은 사이즈다.
+        candidates = [(size, off) for size, off in judged if size.verdict == verdict]
+        closest = min(candidates, key=lambda item: item[1])[0].size_id
+    return ProductSizeVerdict(
+        verdict=verdict,
+        # 상품의 사이즈는 작은 것부터 온다
+        recommended_size_id=next((s.size_id for s in sizes if s.verdict == "fit"), None),
+        closest_size_id=closest,
+        sizes=sizes,
+    )
+
+
+def _judge_size(pet: PetRead, product: ProductDetail, size: Size) -> tuple[SizeVerdict, float]:
+    """사이즈 판정과, 가장 많이 벗어난 부위가 "맞음" 기준에서 벗어난 정도(cm)"""
+    if product.size_measure_type == "garment":
+        chest_limits = STRETCHY_CHEST_LIMITS if product.is_stretchy else CHEST_LIMITS
+        neck, neck_off = _judge_part(pet.neck_cm, size.neck_min_cm, size.neck_cm, NECK_BACK_LIMITS)
+        chest, chest_off = _judge_part(pet.chest_cm, size.chest_min_cm, size.chest_cm, chest_limits)
+        back, back_off = _judge_part(pet.back_cm, size.back_min_cm, size.back_cm, NECK_BACK_LIMITS)
+    else:  # 권장 몸 치수이거나 어느 쪽인지 모르면 여유를 계산할 수 없다
+        neck = chest = back = UNKNOWN
+        neck_off = chest_off = back_off = 0
+
+    found = {neck.verdict, chest.verdict, back.verdict}
+    # 한 부위라도 안 맞으면 나머지를 몰라도 결과가 같다
+    order: tuple[Verdict, ...] = ("unfit", "unknown", "ambiguous", "fit")
+    judged = SizeVerdict(
+        size_id=size.size_id,
+        size_label=size.size_label,
+        verdict=next(verdict for verdict in order if verdict in found),
+        neck=neck,
+        chest=chest,
+        back=back,
+    )
+    return judged, max(neck_off, chest_off, back_off)
+
+
+def _judge_part(
+    body: float | None, min_cm: float | None, max_cm: float | None, limits: tuple[int, int]
+) -> tuple[PartVerdict, float]:
+    if body is None or max_cm is None:
+        return UNKNOWN, 0
+    unfit_below, ambiguous_below = limits
+    if min_cm is None:
+        slack = max_cm - body
+    else:
+        # 28~32cm처럼 조절되는 옷은 몸에서 가까운 쪽 치수와 비교한다. 몸이 범위 안이면 0이다.
+        slack = min(max_cm - body, 0) or max(min_cm - body, 0)
+        # 조여서 맞출 수 있으니 여유가 적다는 이유로 애매하다고 하지 않는다
+        ambiguous_below = 0
+    slack = round(slack, 2)  # 0.1 + 0.2 같은 소수 오차로 경계가 어긋나지 않게 한다
+
+    if slack < unfit_below or slack > AMBIGUOUS_MAX:
+        verdict = "unfit"
+    elif slack < ambiguous_below or slack > FIT_MAX:
+        verdict = "ambiguous"
+    else:
+        verdict = "fit"
+    off = max(ambiguous_below - slack, slack - FIT_MAX, 0)
+    return PartVerdict(verdict=verdict, slack_cm=slack), round(off, 2)

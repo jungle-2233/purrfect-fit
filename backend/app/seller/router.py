@@ -8,6 +8,7 @@ from app.core.db import DbSession
 from app.seller import service
 from app.seller.models import SellerStore
 from app.seller.orders_router import orders_router
+from app.seller.reviews_router import reviews_router
 from app.seller.schemas import SellerAccessResponse, SellerDashboardResponse
 
 
@@ -29,6 +30,7 @@ SellerStoreDep = Annotated[SellerStore, Depends(require_seller_store)]
 
 router = APIRouter(prefix="/seller", tags=["seller"])
 router.include_router(orders_router)
+router.include_router(reviews_router)
 
 
 @router.get("/access", response_model=SellerAccessResponse)
