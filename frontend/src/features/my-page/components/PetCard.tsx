@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PawIcon } from "@/components/icons";
 import type { DogProfile } from "@/entities/pet/types";
 import { toDateString } from "@/lib/date";
-import { basicInfo } from "../profileSummary";
+import { basicInfo, preferenceTexts } from "../profileSummary";
 
 const chip = "rounded-full px-3 py-1.5 text-[13px] font-bold";
 
@@ -26,10 +26,10 @@ export function PetCard({ dog }: { dog: DogProfile }) {
           {dog.allergyStatus === "unknown" && (
             <li className={`${chip} border border-(--line) text-(--sub)`}>알레르기 아직 몰라요</li>
           )}
-          {dog.allergies.map((name) => (
+          {dog.allergies.map(({ name }) => (
             <li key={name} className={`${chip} bg-(--brand) text-white`}>{name} 제외</li>
           ))}
-          {dog.preferences.map((text) => (
+          {preferenceTexts(dog.preferences).map((text) => (
             <li key={text} className={`${chip} bg-(--chip) text-(--brand)`}>{text}</li>
           ))}
         </ul>

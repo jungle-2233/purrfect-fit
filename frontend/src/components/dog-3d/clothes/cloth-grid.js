@@ -116,7 +116,7 @@ export function makeClothGrid(cloth, rims) {
         }
     return best < 2 ? best : -1;
   }
-  return { cross, hit, lo, hi };
+  return { cross, hit, nor, lo, hi };
 }
 
 /** 점에서 가장 가까운 가장자리까지의 거리(m) */

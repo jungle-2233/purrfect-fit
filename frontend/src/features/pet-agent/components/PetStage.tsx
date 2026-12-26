@@ -6,13 +6,19 @@ import {
   type DogAction,
   type DogSize,
 } from "@/components/dog-3d/AnimatedDogViewer";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { BreedTestPicker } from "../breed-test/BreedTestPicker";
 import { useBreedTest } from "../breed-test/useBreedTest";
 import { DressTestPicker } from "../dress-test/DressTestPicker";
 import { useDressTest } from "../dress-test/useDressTest";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
+import { CoatPicker } from "../my-dog/CoatPicker";
+import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
+import { useMyDog } from "../my-dog/useMyDog";
 
-const DOG_LABEL = "콩이 미리보기";
+// 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
+const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
+const DEMO_DOG_TEXT = { label: "콩이 미리보기", loading: "콩이를 불러오는 중이에요" };
 const DOG_URL = "/dogs/curly-white/";
 
 const ACTIONS: { action: DogAction; label: string }[] = [
@@ -32,39 +38,55 @@ export function PetStage({ size }: PetStageProps) {
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DogAction | null>(null);
   const [strands, setStrands] = useState(0);
-  const breedTest = useBreedTest(DOG_URL, size);
+  const profile = useDogProfile();
+  const myDog = useMyDog(DOG_URL);
+  const breedTest = useBreedTest(myDog.baseUrl, size);
   const dressTest = useDressTest(breedTest.measured);
+  // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
+  const isMine = !breedTest.isBreedAverage;
+  const isWaiting = isMine && (myDog.isLoading || myDog.isMaking);
+  const isRegistered = profile.status !== "ready" || profile.dog !== null;
+  const text = isMine && isRegistered ? MY_DOG_TEXT : DEMO_DOG_TEXT;
+  const coat = isMine && !isWaiting ? myDog.coat : null;
 
   return (
     <>
       <div className="relative h-[410px] lg:h-auto lg:min-h-[260px] lg:flex-1">
         <div className="absolute inset-x-0 bottom-0 top-[8px]">
-          <AnimatedDogViewer
-            baseUrl={breedTest.baseUrl}
-            label={DOG_LABEL}
-            size={breedTest.size}
-            outfit={dressTest.outfit}
-            onOutfitError={dressTest.onWearError}
-            loadingMessage="콩이를 불러오는 중이에요"
-            still={still}
-            action={action}
-            onActionChange={setAction}
-            onReadyChange={setReady}
-            onStrandsChange={setStrands}
-            onUsualSize={breedTest.onUsualSize}
-            fallback={
-              <img
-                src="/figma-1223/kong-front.png"
-                alt={DOG_LABEL}
-                width={270}
-                height={362}
-                className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
-              />
-            }
-          />
-          {ready && !still && (
+          {isMine && !isWaiting && (
+            <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
+          )}
+          {isWaiting ? (
+            <MakingStage message={myDog.isMaking ? "내 강아지를 만드는 중이에요" : null} />
+          ) : (
+            <AnimatedDogViewer
+              baseUrl={breedTest.baseUrl}
+              label={text.label}
+              size={breedTest.size}
+              look={isMine ? myDog.look : null}
+              outfit={dressTest.outfit}
+              onOutfitError={dressTest.onWearError}
+              loadingMessage={text.loading}
+              still={still}
+              action={action}
+              onActionChange={setAction}
+              onReadyChange={setReady}
+              onStrandsChange={setStrands}
+              onUsualSize={breedTest.onUsualSize}
+              fallback={
+                <img
+                  src="/figma-1223/kong-front.png"
+                  alt={text.label}
+                  width={270}
+                  height={362}
+                  className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
+                />
+              }
+            />
+          )}
+          {ready && !isWaiting && (
             <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
-              {ACTIONS.map(({ action: name, label }) => (
+              {!still && ACTIONS.map(({ action: name, label }) => (
                 <button
                   key={name}
                   type="button"
@@ -79,6 +101,7 @@ export function PetStage({ size }: PetStageProps) {
                   {label}
                 </button>
               ))}
+              {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
             </div>
           )}
         </div>

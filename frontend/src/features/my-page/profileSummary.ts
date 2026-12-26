@@ -1,3 +1,4 @@
+import { breedName } from "@/entities/pet/breeds";
 import type { DogProfile } from "@/entities/pet/types";
 import { ageOn, monthsOn } from "@/lib/date";
 import type { Standard } from "./types";
@@ -12,7 +13,7 @@ const PARTS = [
 export function basicInfo(dog: DogProfile, today: string): string {
   const years = dog.birthDate ? ageOn(dog.birthDate, today) : 0;
   const age = dog.birthDate && `${dog.isBirthDateEstimated ? "약 " : ""}${years > 0 ? `${years}살` : `${monthsOn(dog.birthDate, today)}개월`}`;
-  return [age, dog.breed, dog.weightKg !== null && `${dog.weightKg}kg`].filter(Boolean).join(" · ");
+  return [age, breedName(dog.breed), dog.weightKg !== null && `${dog.weightKg}kg`].filter(Boolean).join(" · ");
 }
 
 function measureStandard(dog: DogProfile): Standard {
@@ -37,7 +38,7 @@ function measureStandard(dog: DogProfile): Standard {
 function allergyStandard({ allergyStatus, allergies }: DogProfile): Standard {
   const title = "알레르기";
   if (allergyStatus === "has") {
-    return { title, state: "있어요", value: allergies.join(", "), description: "다르게 적힌 원료 이름도 함께 찾아요." };
+    return { title, state: "있어요", value: allergies.map(({ name }) => name).join(", "), description: "다르게 적힌 원료 이름도 함께 찾아요." };
   }
   if (allergyStatus === "none") {
     return { title, state: "없어요", value: "없음", description: "알레르기가 생기면 언제든 바꿀 수 있어요." };
@@ -51,10 +52,16 @@ function allergyStandard({ allergyStatus, allergies }: DogProfile): Standard {
   };
 }
 
+/** 좋아하는 것은 그대로, 싫어하는 것은 앞에 "싫어함:"을 붙인다. */
+export function preferenceTexts({ like, dislike }: DogProfile["preferences"]): string[] {
+  return [...like, ...dislike.map((text) => `싫어함: ${text}`)];
+}
+
 function preferenceStandard({ preferences }: DogProfile): Standard {
-  const [first, ...rest] = preferences;
+  const all = preferenceTexts(preferences);
+  const [first, ...rest] = all;
   const value = first === undefined ? "아직 없어요" : rest.length ? `${first} 외 ${rest.length}개` : first;
-  return { title: "취향", state: `${preferences.length}개`, value, description: "상품을 추천할 때 참고만 해요." };
+  return { title: "취향", state: `${all.length}개`, value, description: "상품을 추천할 때 참고만 해요." };
 }
 
 export function toStandards(dog: DogProfile): Standard[] {

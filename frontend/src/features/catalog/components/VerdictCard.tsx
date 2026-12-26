@@ -1,6 +1,5 @@
 import Link from "next/link";
-import type { DogProfile } from "@/entities/pet/types";
-import type { Verdict } from "../types";
+import type { MemberDog, Verdict } from "../types";
 import { verdictText } from "../verdictText";
 
 const plain = { card: "border-surface-border bg-white", badge: "bg-foreground-muted", title: "text-brand" };
@@ -12,7 +11,7 @@ const styles: Record<Verdict["status"], typeof plain> = {
   noAllergy: plain,
 };
 
-export function VerdictCard({ verdict, dog, loginHref }: { verdict: Verdict; dog: DogProfile | null; loginHref: string | null }) {
+export function VerdictCard({ verdict, dog, loginHref }: { verdict: Verdict; dog: MemberDog | null; loginHref: string | null }) {
   if (!dog) {
     return (
       <section aria-labelledby="allergy-verdict" className={`rounded-2xl border px-5 py-3.5 ${plain.card}`}>

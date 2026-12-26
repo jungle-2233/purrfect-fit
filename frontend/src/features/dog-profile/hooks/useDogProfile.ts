@@ -3,21 +3,35 @@
 import { useEffect, useState } from "react";
 import { FRONT_PHOTO_ID } from "@/components/pet-photos/PetPhotoSlot";
 import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
-import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { useConfirm } from "@/components/useConfirm";
+import { fetchConfirmed, fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { eraseQuestion } from "@/entities/pet/changes";
 import { focusField } from "../focusField";
-import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
+import { emptyForm, hugeNumbers, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
-import { setImage } from "@/entities/pet/images";
+import { imagesOf, setImage } from "@/entities/pet/images";
+import { syncPetModel } from "@/entities/pet/petModel";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
-type Status = "loading" | "loadFailed" | "ready" | "saving" | "saved" | "saveFailed" | "storageFull";
+type Status =
+  | "loading"
+  | "loadFailed"
+  | "loginRequired"
+  | "ready"
+  | "saving"
+  | "saved"
+  | "saveFailed"
+  | "storageFull"
+  | "loggedOut" // 저장하려는데 로그인이 끝나 있음
+  | "alreadyRegistered"; // 이 화면을 연 뒤 다른 곳에서 먼저 등록함
 
 export function useDogProfile() {
   const [status, setStatus] = useState<Status>("loading");
   const [saved, setSaved] = useState<DogProfile | null>(null);
   const [form, setForm] = useState<DogProfileForm>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
+  const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
     let ignore = false;
@@ -30,8 +44,8 @@ export function useDogProfile() {
         }
         setStatus("ready");
       })
-      .catch(() => {
-        if (!ignore) setStatus("loadFailed");
+      .catch((error: unknown) => {
+        if (!ignore) setStatus(isLoginRequired(error) ? "loginRequired" : "loadFailed");
       });
     return () => {
       ignore = true;
@@ -39,6 +53,7 @@ export function useDogProfile() {
   }, []);
 
   const setField: SetField = (key, value) => {
+    if (status === "saving") return; // 저장이 끝나면 서버가 준 값으로 칸을 다시 채운다
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
     setStatus("ready");
@@ -73,14 +88,29 @@ export function useDogProfile() {
     }
     setStatus("saving");
     try {
-      const profile = toProfile(form, saved, today);
-      await saveDogProfile(profile);
+      const next = toProfile(form, saved, today);
+      const huge = hugeNumbers(next, saved);
+      const isSizeRight = huge.length === 0 || (await confirm(`${huge.join(", ")}가 맞나요?`, "네, 저장할게요"));
+      const confirmed = isSizeRight
+        ? await fetchConfirmed((latest) => eraseQuestion(next, saved, latest), (question) => confirm(question, "지우고 저장"))
+        : null;
+      if (!confirmed) {
+        setStatus("ready");
+        return;
+      }
+      if (!saved && confirmed.latest) {
+        setStatus("alreadyRegistered");
+        return;
+      }
+      const profile = await saveDogProfile(next, saved, confirmed.latest);
       setSaved(profile);
+      setForm(toForm(profile, today));
       setStatus("saved");
+      void syncPetModel(imagesOf(profile));
     } catch (error) {
-      setStatus(isStorageFull(error) ? "storageFull" : "saveFailed");
+      setStatus(isLoginRequired(error) ? "loggedOut" : isStorageFull(error) ? "storageFull" : "saveFailed");
     }
   }
 
-  return { status, isNew: saved === null, form, errors, setField, photos, checkStep, save };
+  return { status, isNew: saved === null, form, errors, setField, photos, checkStep, save, dialog };
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { DogLook } from "@/entities/pet/dogLook";
 import type { DogOutfit } from "./clothItem";
-import type { DogLook } from "./dogLook";
 import { EmptyFloor } from "./EmptyFloor";
 
 export type DogAction = "lick" | "walk";
