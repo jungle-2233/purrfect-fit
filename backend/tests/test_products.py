@@ -145,6 +145,14 @@ def test_missing_image_keys_and_empty_base_url(client, db):
     ]
 
 
+@pytest.mark.parametrize(("field", "limit"), [("q", 100), ("category", 50)])
+def test_query_length(client, field, limit):
+    assert client.get("/api/products", params={field: "가" * limit}).status_code == 200
+    response = client.get("/api/products", params={field: "가" * (limit + 1)})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", field]
+
+
 @pytest.mark.parametrize("suffix", ["?page=0", "?sort=invalid", "/invalid"])
 def test_bad_request(client, suffix):
     assert client.get("/api/products" + suffix).status_code == 422

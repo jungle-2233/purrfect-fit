@@ -14,8 +14,8 @@ router = APIRouter(prefix="/products", tags=["상품"])
 def list_products(
     db: DbSession,
     page: Annotated[int, Query(ge=1)] = 1,
-    q: str = "",
-    category: str = "",
+    q: Annotated[str, Query(max_length=100)] = "",
+    category: Annotated[str, Query(max_length=50)] = "",
     sort: ProductSort = "latest",
 ) -> ProductPage:
     return service.list_products(db, page, q.strip(), category.strip(), sort)
