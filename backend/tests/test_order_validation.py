@@ -8,12 +8,14 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, text
+from sqlalchemy import delete, event, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.auth.schemas import AuthUserResponse
 from app.auth.security import create_access_token
 from app.core.db import engine, get_db
+from app.orders.models import Order, OrderItem
 from app.orders.service import (
     AuthenticatedCheckout,
     OrderCheckout,
@@ -39,6 +41,82 @@ def make_selection(db):
     db.add(option)
     db.flush()
     return OrderSelection(product.id, option.id, 1, 10500)
+
+
+@pytest.fixture
+def buyer(db, selection):
+    user = User(email=f"{uuid4()}@example.com", display_name="구매자")
+    db.add(user)
+    db.commit()
+    return OrderCheckout(
+        db, AuthUserResponse(user_id=user.id, email=user.email, display_name=user.display_name)
+    )
+
+
+def test_create_order_snapshots_and_totals(db, buyer, selection, checkout):
+    other = make_selection(db)
+    fee = Mock(return_value=3000)
+    order_id = buyer.create(checkout, [selection, other, selection], calculate_shipping=fee)
+    fee.assert_called_once_with(31500)
+    assert not db.in_transaction()
+    order = db.get(Order, order_id)
+    assert order.user_id == buyer.user_id
+    assert (order.subtotal, order.shipping, order.total) == (31500, 3000, 34500)
+    assert (order.recipient_name, order.postal_code, order.payment_method) == (
+        "김콩이",
+        "01234",
+        "간편결제",
+    )
+    product = db.get(Product, selection.product_id)
+    option = db.get(ProductOption, selection.option_id)
+    assert option.stock == 0
+    assert db.get(ProductOption, other.option_id).stock == 1
+    product.name, product.price, option.name = "변경", 1, "L"
+    db.flush()
+    db.expire_all()
+    items = db.scalars(select(OrderItem).where(OrderItem.order_id == order_id)).all()
+    assert len(items) == 2
+    item = next(i for i in items if i.option_id == selection.option_id)
+    assert item.product_id == selection.product_id
+    assert (item.name, item.option, item.unit_price, item.quantity, item.status) == (
+        "테스트",
+        "M",
+        10500,
+        2,
+        "new",
+    )
+
+
+@pytest.mark.parametrize("model", [Order, OrderItem])
+def test_insert_failure_restores_order_and_stock(db, buyer, selection, checkout, model):
+    inserted = []
+
+    def fail_after_insert(mapper, connection, target):
+        inserted.append(target.id)
+        raise SQLAlchemyError("private database error")
+
+    event.listen(model, "after_insert", fail_after_insert)
+    try:
+        with pytest.raises(HTTPException) as failure:
+            buyer.create(checkout, [selection], calculate_shipping=lambda _: 0)
+    finally:
+        event.remove(model, "after_insert", fail_after_insert)
+    assert inserted
+    assert failure.value.status_code == 500
+    assert "private" not in failure.value.detail
+    assert not db.in_transaction()
+    assert db.scalar(select(Order.id).where(Order.user_id == buyer.user_id)) is None
+    assert db.scalar(select(OrderItem.id).where(OrderItem.option_id == selection.option_id)) is None
+    assert db.get(ProductOption, selection.option_id).stock == 2
+
+
+@pytest.mark.parametrize("fee", [-1, True, None])
+def test_invalid_shipping_rolls_back_stock(db, buyer, selection, checkout, fee):
+    with pytest.raises(HTTPException) as failure:
+        buyer.create(checkout, [selection], calculate_shipping=lambda _: fee)
+    assert failure.value.status_code == 500
+    assert not db.in_transaction()
+    assert db.get(ProductOption, selection.option_id).stock == 2
 
 
 def test_subtotal_includes_extra_price_without_deducting_stock(db, selection):

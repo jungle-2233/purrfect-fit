@@ -1,4 +1,5 @@
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import CurrentUserStrict
 from app.core.db import DbSession
-from app.orders.models import OrderItem
+from app.orders.models import Order, OrderItem
 from app.orders.schemas import CheckoutInput
 from app.products.models import Product, ProductOption
 
@@ -58,6 +59,41 @@ class OrderCheckout:
                 self.db.rollback()
             raise
         return PreparedOrder(self.user_id, data, subtotal, items)
+
+    def create(
+        self,
+        checkout: dict[str, object],
+        selections: list[OrderSelection],
+        *,
+        calculate_shipping: Callable[[int], int],
+    ) -> UUID:
+        """서버 배송비 정책을 적용하고 재고와 주문 전체를 한 번에 확정한다."""
+        try:
+            prepared = self.prepare(checkout, selections)
+            shipping = calculate_shipping(prepared.subtotal)
+            if type(shipping) is not int or shipping < 0:
+                raise HTTPException(status_code=500, detail="배송비를 계산하지 못했습니다.")
+            order = Order(
+                user_id=prepared.user_id,
+                subtotal=prepared.subtotal,
+                shipping=shipping,
+                total=prepared.subtotal + shipping,
+                **prepared.checkout.model_dump(),
+            )
+            self.db.add(order)
+            self.db.flush()
+            order_id = order.id
+            for item in prepared.items:
+                item.order_id = order_id
+            self.db.add_all(prepared.items)
+            self.db.commit()
+            return order_id
+        except SQLAlchemyError as exc:
+            self.db.rollback()
+            raise HTTPException(status_code=500, detail="주문을 저장하지 못했습니다.") from exc
+        except Exception:
+            self.db.rollback()
+            raise
 
 
 AuthenticatedCheckout = Annotated[OrderCheckout, Depends(OrderCheckout)]
