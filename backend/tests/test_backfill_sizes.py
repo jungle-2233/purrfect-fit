@@ -16,6 +16,9 @@ from app.products.service import get_product
     "source,stretchy,measurements",
     [
         ("prod-baileypet-snowpop", False, [(29, 40, 24), (33, 45, 27), (37, 51, 32)]),
+        ("prod-dogi-neckwarmer", False, [(30, 34, 24), (32, 40, 27), (34, 48, 32)]),
+        ("prod-moyapet-vest", None, [(None, 30, 20), (None, 35, 25), (None, 40, 30)]),
+        ("prod-dogwag-tweed", None, [(None, 32, 23), (None, 36, 26), (None, 40, 28)]),
         ("prod-fleece-allinone", True, [(26, 32, 23), (30, 38, 28), (34, 44, 32)]),
     ],
 )
@@ -45,6 +48,13 @@ def test_backfill_preserves_existing_options(source, stretchy, measurements):
         assert list(sizes) == list("SML")
         assert {o.name: o.size_id for o in detail.options} == sizes
         assert {o.id: (o.stock, o.extra_price) for o in db.scalars(options)} == before
+        if source == "prod-dogi-neckwarmer":
+            assert [s.chest_min_cm for s in detail.sizes] == [30, 35, 44]
+        if stretchy is None:
+            db.get(Product, row.product_id).is_stretchy = True
+            assert fill_sizes(db, row) == 0
+            assert db.get(Product, row.product_id).is_stretchy is True
+            return
         db.get(Product, row.product_id).is_stretchy = not stretchy
         with pytest.raises(ValueError, match="신축성"):
             fill_sizes(db, row)
