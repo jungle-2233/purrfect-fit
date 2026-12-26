@@ -98,6 +98,7 @@ def test_seller_access_401_403_and_200_with_real_login(db_session: Session) -> N
                 "pendingOrders": 0,
                 "preparingOrders": 0,
                 "pendingQna": 0,
+                "unansweredReviews": 0,
                 "pendingInspections": 0,
                 "fitCorrections": 0,
             }
@@ -274,3 +275,57 @@ def test_seed_uses_s3_keys_in_description_blocks() -> None:
     text = seed_source.read_text(encoding="utf-8")
     assert '"imageUrl"' not in text
     assert text.count('"s3_key": "products/') == 4
+
+
+def test_dashboard_sale_status_preserves_pending_review_and_marks_empty_on_sale_sold_out(
+    db_session: Session,
+) -> None:
+    ensure_seller_seed(db_session)
+    owner = _create_user_with_email(db_session, f"Pw-{uuid4().hex}")
+    store = SellerStore(user_id=owner.id, store_name="품절 검증 스토어")
+    pending_prod = Product(
+        name="검수 대기 상품",
+        brand="테스트",
+        category="clothes",
+        price=20000,
+        s3_key="products/pending/main.png",
+        is_active=False,
+    )
+    empty_stock_on_sale = Product(
+        name="재고 0 판매중 상품",
+        brand="테스트",
+        category="clothes",
+        price=25000,
+        s3_key="products/empty/main.png",
+        is_active=True,
+    )
+    db_session.add_all([store, pending_prod, empty_stock_on_sale])
+    db_session.flush()
+    db_session.add_all(
+        [
+            SellerProductConfig(
+                product_id=pending_prod.id,
+                store_id=store.id,
+                sale_status="pending_review",
+            ),
+            SellerProductConfig(
+                product_id=empty_stock_on_sale.id,
+                store_id=store.id,
+                sale_status="on_sale",
+            ),
+        ]
+    )
+    db_session.flush()
+
+    dash = get_seller_dashboard(db_session, store.id)
+    by_id = {item.product_id: item for item in dash.products}
+    assert by_id[pending_prod.id].sale_status == "pending_review"
+    assert by_id[empty_stock_on_sale.id].sale_status == "sold_out"
+
+    # 시드에서 pending_review 상품(vest)이 is_active=False로 유지되는지 정적 검증
+    from pathlib import Path
+
+    seed_source = Path(__file__).resolve().parents[1] / "app" / "seller" / "seed.py"
+    vest_block = seed_source.read_text(encoding="utf-8").split("# 2. 하네스", 1)[0]
+    assert 's3_key="products/vest/main.png"' in vest_block
+    assert "is_active=False" in vest_block
