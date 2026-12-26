@@ -22,6 +22,8 @@ from app.users.models import AuthIdentity, AuthSession, User, UserConsent
 
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 INVALID_CREDENTIALS_MESSAGE = "이메일 또는 비밀번호가 올바르지 않습니다."
+# 없는 이메일 로그인 시에도 Argon2 검증 비용을 맞춰 응답 시간 차이를 줄인다.
+_DUMMY_PASSWORD_HASH = hash_password("dummy-password-for-timing-protection")
 
 
 @dataclass(frozen=True)
@@ -196,7 +198,14 @@ def authenticate_with_email(
         .join(AuthIdentity, AuthIdentity.user_id == User.id)
         .where(User.email == normalized_email, AuthIdentity.provider == "email")
     ).first()
-    if row is None or not row[1] or not verify_password(payload.password, row[1]):
+    if row is None or not row[1]:
+        verify_password(payload.password, _DUMMY_PASSWORD_HASH)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=INVALID_CREDENTIALS_MESSAGE,
+        )
+
+    if not verify_password(payload.password, row[1]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=INVALID_CREDENTIALS_MESSAGE,
@@ -229,8 +238,20 @@ def rotate_refresh_session(
             detail="로그인이 필요합니다.",
         )
 
-    # 폐기/교체된 Refresh 토큰 재사용은 탈취로 간주해 로그인 계열 전체를 폐기한다.
+    # 교체 직후 유예 시간 내 재사용은 다중 탭 동시 요청으로 보고 family를 유지한다.
     if current.revoked_at is not None or current.replaced_by_id is not None:
+        grace_window = timedelta(seconds=settings.refresh_reuse_grace_seconds)
+        is_recent_rotation = (
+            current.replaced_by_id is not None
+            and current.revoked_at is not None
+            and now - current.revoked_at <= grace_window
+        )
+        if is_recent_rotation:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="이미 갱신된 세션입니다. 다시 시도해 주세요.",
+            )
+
         store.revoke_family(current.family_id, revoked_at=now)
         db.commit()
         raise HTTPException(

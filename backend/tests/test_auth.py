@@ -1,5 +1,6 @@
 # ruff: noqa: S105, S106, S107
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -9,6 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME
+from app.auth.security import hash_token
+from app.core.config import Settings
 from app.core.db import engine, get_db
 from app.main import app
 from app.users.models import AuthIdentity, AuthSession, User, UserConsent
@@ -142,7 +145,7 @@ def test_login_and_me_flow(client: TestClient):
     assert me.json()["email"] == "login@auth.test"
 
 
-def test_refresh_rotation_and_reuse_detection(client: TestClient):
+def test_refresh_rotation_and_reuse_detection(client: TestClient, db_session: Session):
     signup_res = client.post("/api/auth/signup", json=_signup_payload(email="rotate@auth.test"))
     assert signup_res.status_code == 201
     old_refresh = signup_res.cookies[REFRESH_COOKIE_NAME]
@@ -152,7 +155,33 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient):
     new_refresh = rotated.cookies[REFRESH_COOKIE_NAME]
     assert new_refresh != old_refresh
 
-    # 이전 refresh 토큰을 다시 제출하면 family 전체가 즉시 폐기되어야 한다.
+    # 유예 구간(10초 이내) 재사용은 family를 유지하고 단순 401 + 쿠키 삭제 헤더만 반환한다.
+    client.cookies.clear()
+    within_grace = client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"{REFRESH_COOKIE_NAME}={old_refresh}"},
+    )
+    assert within_grace.status_code == 401
+    set_cookie_headers = " ".join(within_grace.headers.get_list("set-cookie"))
+    assert ACCESS_COOKIE_NAME in set_cookie_headers
+    assert REFRESH_COOKIE_NAME in set_cookie_headers
+    assert "Max-Age=0" in set_cookie_headers
+
+    still_valid = client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"{REFRESH_COOKIE_NAME}={new_refresh}"},
+    )
+    assert still_valid.status_code == 200
+    latest_refresh = still_valid.cookies[REFRESH_COOKIE_NAME]
+
+    # 유예 구간이 지난 뒤 교체된 토큰 재사용은 탈취로 간주해 family 전체를 폐기한다.
+    old_session = db_session.scalar(
+        select(AuthSession).where(AuthSession.token_hash == hash_token(old_refresh))
+    )
+    assert old_session is not None
+    old_session.revoked_at = datetime.now(UTC) - timedelta(seconds=30)
+    db_session.commit()
+
     client.cookies.clear()
     reused = client.post(
         "/api/auth/refresh",
@@ -162,9 +191,24 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient):
 
     after_reuse = client.post(
         "/api/auth/refresh",
-        headers={"Cookie": f"{REFRESH_COOKIE_NAME}={new_refresh}"},
+        headers={"Cookie": f"{REFRESH_COOKIE_NAME}={latest_refresh}"},
     )
     assert after_reuse.status_code == 401
+
+
+def test_production_settings_reject_insecure_jwt_secret():
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
+        Settings(
+            database_url="postgresql+psycopg://x:x@localhost:5432/x",
+            cookie_secure=True,
+        )
+
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
+        Settings(
+            database_url="postgresql+psycopg://x:x@localhost:5432/x",
+            cookie_secure=True,
+            jwt_secret_key="too-short",
+        )
 
 
 def test_logout_all_invalidates_other_device_immediately(db_session: Session):

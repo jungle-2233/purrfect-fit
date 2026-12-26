@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 
 from app.auth.dependencies import (
     ACCESS_COOKIE_NAME,
@@ -87,20 +88,25 @@ def login(payload: LoginRequest, response: Response, db: DbSession) -> AuthUserR
     response_model=AuthUserResponse,
     dependencies=[Depends(ensure_allowed_origin)],
 )
-def refresh(request: Request, response: Response, db: DbSession) -> AuthUserResponse:
+def refresh(request: Request, response: Response, db: DbSession) -> AuthUserResponse | JSONResponse:
     raw_refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
     if not raw_refresh_token:
-        _clear_auth_cookies(response)
-        raise HTTPException(
+        error_response = JSONResponse(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="로그인이 필요합니다.",
+            content={"detail": "로그인이 필요합니다."},
         )
+        _clear_auth_cookies(error_response)
+        return error_response
 
     try:
         result = rotate_refresh_session(db, raw_refresh_token)
-    except HTTPException:
-        _clear_auth_cookies(response)
-        raise
+    except HTTPException as error:
+        error_response = JSONResponse(
+            status_code=error.status_code,
+            content={"detail": error.detail},
+        )
+        _clear_auth_cookies(error_response)
+        return error_response
 
     _set_auth_cookies(response, result)
     return result.user
