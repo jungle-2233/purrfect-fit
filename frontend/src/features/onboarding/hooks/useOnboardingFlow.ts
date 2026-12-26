@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/api";
-import { isFrontMissing } from "@/entities/pet/images";
+import { imagesOf, isFrontMissing } from "@/entities/pet/images";
+import { prepareModel, syncPetModel } from "@/entities/pet/petModel";
 import type { PawAuraTone } from "../components/PawGradientMark";
 import {
   applyAddCustomIngredient,
@@ -91,7 +92,7 @@ export function useOnboardingFlow() {
 
   function confirmPhotoAndContinue() {
     if (!photos.checkFront()) return;
-    // shortcut: 3D 생성 API가 연결되면 이 시점에 백그라운드 생성 요청을 호출한다.
+    prepareModel(draft.images); // 기다리지 않는다. 같은 사진으로 저장하면 이 결과를 쓴다.
     setDraft((prev) => ({
       ...prev,
       photoConfirmed: true,
@@ -137,8 +138,9 @@ export function useOnboardingFlow() {
     setIsSaving(true);
 
     try {
-      const existing = await fetchDogProfile();
-      await saveDogProfile(buildDogProfileFromDraft(targetDraft, existing));
+      const profile = buildDogProfileFromDraft(targetDraft, await fetchDogProfile());
+      await saveDogProfile(profile);
+      void syncPetModel(imagesOf(profile));
       setScreen("done");
     } catch (error) {
       setSaveError(getSaveErrorText(error));
