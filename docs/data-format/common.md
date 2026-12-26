@@ -10,6 +10,9 @@
 - 견종 코드(`BREED`)와 후기 답 코드(`REVIEW_SIZE` 등)도 `seed.py`에 있습니다.
 - `code`는 다른 표에 저장되므로 한 번 정하면 바꾸지 않습니다.
 - 사진 파일은 `backend/app/core/storage.py`로만 저장하고 지우고 주소로 바꿉니다. S3 버킷은 비공개이고 `imageUrl`은 15분 동안만 열립니다. 화면은 `imageUrl`을 저장해 두지 않고 다시 조회해서 받습니다.
+- ❓ **제안** (아직 팀이 정하지 않음): 사진 주소는 두 가지로 나눕니다.
+  - 강아지 사진은 비공개입니다. 잠깐만 열리는 주소를 `storage.image_url`로 만듭니다.
+  - 상품과 후기 사진은 공개입니다. 언제나 열리는 주소를 `IMAGE_BASE_URL`과 `s3_key`로 만듭니다.
 - `s3_key`의 파일 이름은 서버가 새로 만듭니다. 예: `pets/<petId>/<새 UUID>.jpg`
 - 필드 이름을 camelCase로 쓰는 것, `s3_key`를 백엔드가 `imageUrl`로 바꿔 보내는 것, id가 UUID인 것은 `AGENTS.md`와 `backend/AGENTS.md`에 있는 규칙입니다.
 
