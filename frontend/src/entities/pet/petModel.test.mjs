@@ -4,9 +4,12 @@ import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
 
-// node는 확장자 없는 주소를 몰라서 .ts를 붙여 준다.
+// node는 "@/" 주소와 확장자가 없는 주소를 몰라서 바꿔 준다.
 registerHooks({
-  resolve: (name, context, next) => next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context),
+  resolve: (name, context, next) => {
+    if (name.startsWith("@/")) return next(new URL(`../../${name.slice(2)}.ts`, import.meta.url).href, context);
+    return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
+  },
 });
 const { COAT_MODELS, modelUrlOf } = await import("./coatModels.ts");
 
@@ -228,9 +231,9 @@ test("두 강아지의 3D 정보가 섞이지 않는다", async () => {
 });
 
 test("만드는 도중 강아지가 바뀌어도 결과는 처음 그 강아지에게만 저장한다", async () => {
-  const { startPetModel } = await reload();
-  const kong = startPetModel(KONG, A);
-  const bori = startPetModel(BORI, B);
+  const { syncPetModel } = await reload();
+  const kong = syncPetModel(KONG, A);
+  const bori = syncPetModel(BORI, B);
   calls[0].reply(200, answer("shiba"));
   await kong;
   assert.deepEqual([saved(KONG).baseModel, saved(BORI).status, saved(BORI).baseModel], ["shiba", "processing", null]);
@@ -240,15 +243,15 @@ test("만드는 도중 강아지가 바뀌어도 결과는 처음 그 강아지�
 });
 
 test("사진은 있는데 3D 정보가 없으면 한 번만 만든다", async () => {
-  const { startPetModel } = await reload();
-  await startPetModel(KONG, []);
+  const { syncPetModel } = await reload();
+  await syncPetModel(KONG, []);
   assert.equal(calls.length, 0, "사진이 없으면 만들지 않는다");
-  const first = startPetModel(KONG, A);
-  const again = startPetModel(KONG, A); // 저장 직후에는 화면과 저장하는 쪽이 함께 부른다
+  const first = syncPetModel(KONG, A);
+  const again = syncPetModel(KONG, A); // 저장 직후에는 화면과 저장하는 쪽이 함께 부른다
   assert.equal(calls.length, 1);
   calls[0].reply(422, { failureReason: "no_dog" });
   await Promise.all([first, again]);
-  await startPetModel(KONG, A);
+  await syncPetModel(KONG, A);
   assert.equal(calls.length, 1, "실패한 뒤에는 저절로 다시 만들지 않는다");
   assert.equal(saved().status, "failed");
 });

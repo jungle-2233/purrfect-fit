@@ -8,7 +8,10 @@ import { readDog } from "../../../components/dog-3d/clothes/test-dogs.mjs";
 
 // node는 확장자 없는 주소를 몰라서 .ts를 붙여 준다.
 registerHooks({
-  resolve: (name, context, next) => next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context),
+  resolve: (name, context, next) => {
+    if (name.startsWith("@/")) return next(new URL(`../../../${name.slice(2)}.ts`, import.meta.url).href, context);
+    return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
+  },
 });
 const { syncPetModel } = await import("../../../entities/pet/petModel.ts");
 const { toStageLook } = await import("./stageLook.ts");

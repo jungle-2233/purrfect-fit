@@ -18,6 +18,19 @@ export function fitSize(width: number, height: number): { width: number; height:
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, data] = dataUrl.split(",");
+  return new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type: head.slice("data:".length).split(";")[0] });
+}
+
+export async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = "";
+  // 한꺼번에 넘기면 인자가 너무 많아 멈춘다
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return `data:${blob.type};base64,${btoa(text)}`;
+}
+
 /** 사진을 줄여 JPEG data URL로 만든다. 브라우저가 휴대폰 사진의 회전 정보를 반영해 바로 세워 그린다. */
 export async function shrinkPhoto(file: File): Promise<string> {
   const url = URL.createObjectURL(file);

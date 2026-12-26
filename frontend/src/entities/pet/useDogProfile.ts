@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { DOG_PROFILE_CHANGE, fetchDogProfile, isLoginRequired } from "./api";
+import { DOG_PROFILE_CHANGE, fetchDogProfile, isLoginRequired, removeOldPhotos } from "./api";
 import type { DogProfile } from "./types";
 
 type State = { status: "loading" } | { status: "failed" } | { status: "ready"; dog: DogProfile | null; needsLogin: boolean };
@@ -17,6 +17,8 @@ let wasLoggedIn = false;
 export function useDogProfile(): State {
   const userId = useMockSession().session?.userId ?? null;
   const [loaded, setLoaded] = useState<{ userId: string | null; state: State }>({ userId: null, state: LOADING });
+
+  useEffect(removeOldPhotos, []);
 
   useEffect(() => {
     if (userId !== null) wasLoggedIn = true;
