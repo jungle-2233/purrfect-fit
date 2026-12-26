@@ -13,9 +13,10 @@
 
 ## ✅ 상품 조회 API (2026-12-26)
 
-- `GET /api/products`는 `page`(1부터, 20개 고정), `q`(상품명 부분 검색),
+- `GET /api/products`는 `page`(1부터, 20개 고정), `q`(상품명·브랜드·태그 부분 검색),
   `category`(공통코드), `sort`(`latest` 기본, `priceAsc`, `priceDesc`)를 받습니다.
   `q`는 최대 100자, `category`는 최대 50자입니다. 초과하면 422를 반환합니다.
+  공백으로 나눈 검색어 각각이 상품명·브랜드·개별 태그 중 하나에 포함되어야 합니다.
   응답은 `items`, 전체 검색 결과 수 `total`, `page`, `pageSize`입니다.
   목록 항목은 `productId`, `name`, `brand`, `category`, `price`, `imageUrl`, `isSoldOut`입니다.
 - `GET /api/products/{productId}`는 목록 항목에 `sizes`(최소 치수 포함),
@@ -30,6 +31,12 @@
 - 대표 사진과 상세 사진은 `IMAGE_BASE_URL`에 객체 키를 붙여 `imageUrl`로 보냅니다.
   주소를 비워 두면 사이트 루트 기준 경로를 반환합니다.
   상세 사진의 `s3_key`가 없거나 빈 값이거나 문자열이 아니면 해당 사진만 제외합니다.
+
+## ✅ 프론트 연동
+
+- 초기 상품 18개와 신규 상품 모두 `productId`는 UUID입니다. 기존 ID 변환 함수 없이 각 기능에서 교체합니다.
+- S3 연동 전에는 초기 상품 UUID로 로컬 대표 이미지를 찾습니다.
+- 상품 목록은 API 정렬 순서를 유지합니다. 다른 화면의 추천 로직은 유지합니다.
 
 ## 상품 정보
 
