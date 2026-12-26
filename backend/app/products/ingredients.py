@@ -14,8 +14,14 @@ CLOSE = ")]}）"
 SEPARATORS = ",，、;/\n·ㆍ・"
 
 PERCENT = re.compile(r"\d+(\.\d+)?\s*%")
-# 원료가 아니라 원산지나 손질한 상태를 적은 말. "터키"는 칠면조(turkey)일 수도 있어 "터키산"만 뺀다
-NOT_INGREDIENT = {"국산", "국내산", "외국산", "수입산", "원양산", "터키산", "정육"}
+# "상세페이지 참조", "원료 별도 표기"처럼 원료가 아니라 안내만 적힌 글
+NOT_LISTED = re.compile(
+    r"(원료|원재료|원재료명|성분|상품|제품|상세|페이지|정보|설명|이미지|사진|포장지|라벨|별도|하단|내|및)*"
+    r"(참조|참고|별도표기)(바랍니다|하세요|해주세요)?\.?"
+)
+
+# --- 원산지와 손질 표시 ---
+# 원료가 아니므로 이름에서 떼거나 통째로 뺀다. 관련 규칙은 모두 여기에 둔다.
 COUNTRIES = (
     "한국|대한민국|북한|미국|캐나다|멕시코|브라질|아르헨티나|칠레|페루|에콰도르|우루과이|파라과이|콜롬비아"
     "|호주|뉴질랜드|중국|일본|대만|태국|베트남|인도네시아|인도|말레이시아|필리핀|미얀마|캄보디아"
@@ -23,17 +29,30 @@ COUNTRIES = (
     "|독일|네덜란드|벨기에|스페인|포르투갈|이탈리아|오스트리아|스위스|폴란드|헝가리|체코|루마니아|불가리아"
     "|그리스|튀르키예|이집트|모로코|남아프리카공화국|남아공|세네갈|모리타니"
 )
-ORIGIN = re.compile(rf"({COUNTRIES})산?등?")
-# "국내산 닭고기", "닭고기 국내산"처럼 이름 앞뒤에 붙은 원산지. "산"으로 끝나는 말만 뗀다.
-# "뉴질랜드산양"은 산양(염소)일 수 있어, 붙여 쓴 "산양"에서는 떼지 않는다
+# "산"으로 끝나는 원산지. "터키"는 칠면조(turkey)일 수도 있어 "터키산"만 원산지로 본다
 ORIGIN_WORD = rf"(국|국내|외국|수입|원양|터키|{COUNTRIES})산"
+# 이름 전체가 원산지나 손질 표시인 것. 예: "호주", "국내산", "미국산 등", "정육"
+NOT_INGREDIENT = re.compile(rf"({ORIGIN_WORD}|{COUNTRIES})등?|정육")
+# "국내산 닭고기", "닭고기 국내산"처럼 이름 앞뒤에 붙은 원산지.
+# 붙여 쓴 "산양"에서는 떼지 않는다. "뉴질랜드산양"은 뉴질랜드의 산양(염소)일 수 있어,
+# "뉴질랜드산"을 떼면 염소를 양으로 잘못 읽는다
 ORIGIN_AT_START = re.compile(rf"^{ORIGIN_WORD}(?!양)\s*")
 ORIGIN_AT_END = re.compile(rf"\s*{ORIGIN_WORD}$")
-# "상세페이지 참조", "원료 별도 표기"처럼 원료가 아니라 안내만 적힌 글
-NOT_LISTED = re.compile(
-    r"(원료|원재료|원재료명|성분|상품|제품|상세|페이지|정보|설명|이미지|사진|포장지|라벨|별도|하단|내|및)*"
-    r"(참조|참고|별도표기)(바랍니다|하세요|해주세요)?\.?"
-)
+
+
+def is_not_ingredient(name: str) -> bool:
+    """normalize_name으로 정리한 이름 전체가 원산지나 손질 표시인지 본다."""
+    return NOT_INGREDIENT.fullmatch(name) is not None
+
+
+def drop_origin(text: str) -> str:
+    """이름의 맨 앞과 맨 뒤에 붙은 원산지를 뗀다. 예: "호주산 소고기 30%" -> "소고기"
+
+    normalize_name이 공백을 없애기 전에 뗀다. 공백이 없으면 "뉴질랜드산 양"(양)과
+    "뉴질랜드 산양"(염소)이 같은 글자가 되어 구별할 수 없다.
+    """
+    text = PERCENT.sub("", unicodedata.normalize("NFC", text)).strip()
+    return ORIGIN_AT_END.sub("", ORIGIN_AT_START.sub("", text))
 
 
 class ReadIngredient(NamedTuple):
@@ -50,13 +69,6 @@ def normalize_name(text: str) -> str:
     """
     text = PERCENT.sub("", unicodedata.normalize("NFC", text))
     return re.sub(r"\s", "", text).lower()
-
-
-def drop_origin(text: str) -> str:
-    """이름의 맨 앞과 맨 뒤에 붙은 원산지를 뗀다. 예: "호주산 소고기 30%" -> "소고기" """
-    # 띄어쓰기로 "호주산 양"과 "호주 산양"을 구별하므로, 공백을 없애기 전에 뗀다
-    text = PERCENT.sub("", unicodedata.normalize("NFC", text)).strip()
-    return ORIGIN_AT_END.sub("", ORIGIN_AT_START.sub("", text))
 
 
 def split_ingredients(raw: str) -> list[str]:
@@ -96,8 +108,10 @@ def names_in(raw_name: str) -> list[str]:
             pieces.append("")
         else:
             pieces[-1] += char
+    # 원산지를 떼면 "미국산 등"은 "등"만 남으므로, 떼기 전에도 확인한다
+    pieces = [piece for piece in pieces if not is_not_ingredient(normalize_name(piece))]
     names = [normalize_name(drop_origin(piece)) for piece in pieces]
-    return [n for n in names if n and n not in NOT_INGREDIENT and not ORIGIN.fullmatch(n)]
+    return [name for name in names if name and not is_not_ingredient(name)]
 
 
 def read_ingredients(raw: str, aliases: Mapping[str, str]) -> list[ReadIngredient]:

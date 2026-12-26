@@ -7,8 +7,7 @@ from app.codes.seed import sync_codes
 from app.core.db import engine
 from app.products.aliases import OTHERS, list_aliases, sync_aliases
 from app.products.ingredients import (
-    NOT_INGREDIENT,
-    ORIGIN,
+    is_not_ingredient,
     normalize_name,
     read_ingredients,
     split_ingredients,
@@ -140,6 +139,7 @@ def test_origin_is_not_an_ingredient():
     [
         ("국내산 닭고기", "chicken"),
         ("호주산 소고기", "beef"),
+        ("미국산 닭고기", "chicken"),
         ("닭고기 국내산", "chicken"),
         ("국내산닭고기 30%", "chicken"),
         ("닭고기 30% 중국산", "chicken"),
@@ -158,12 +158,24 @@ def test_origin_next_to_name(raw, code):
     assert read_ingredients(raw, ALIASES) == [(raw, code)]
 
 
+@pytest.mark.parametrize("origin", ["호주산등", "미국산 등", "국내산 등", "호주산, 미국산 등"])
+def test_origin_and_others_is_not_an_ingredient(origin):
+    raw = f"소고기({origin})"
+    assert read_ingredients(raw, ALIASES) == [(raw, "beef")]
+
+
+def test_ingredient_and_others_stays_unknown():
+    raw = "생선(연어 등)"
+    assert read_ingredients("연어 등", ALIASES) == [("연어 등", None)]
+    assert read_ingredients(raw, ALIASES) == [(raw, None)]
+
+
 def test_aliases_are_clean_and_have_one_code():
     pairs = list_aliases()
     assert len(pairs) == len(ALIASES)
     for alias in ALIASES:
         assert alias == normalize_name(alias)
-        assert alias not in NOT_INGREDIENT and not ORIGIN.fullmatch(alias)
+        assert not is_not_ingredient(alias)
     assert normalize_name("Chicken 30%") == "chicken"
     assert normalize_name("닭 고기") == "닭고기"  # 자음과 모음이 나뉜 글자(NFD)
 
