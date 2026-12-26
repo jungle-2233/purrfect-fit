@@ -106,7 +106,7 @@ export function useDogProfile() {
       setSaved(profile);
       setForm(toForm(profile, today));
       setStatus("saved");
-      void syncPetModel(imagesOf(profile));
+      void syncPetModel(profile.petId, imagesOf(profile));
     } catch (error) {
       setStatus(isLoginRequired(error) ? "loggedOut" : isStorageFull(error) ? "storageFull" : "saveFailed");
     }

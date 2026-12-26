@@ -60,7 +60,7 @@ async function saveDraft(draft: OnboardingDraft, confirm: ReturnType<typeof useC
   );
   if (!confirmed) return false;
   const profile = await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
-  void syncPetModel(imagesOf(profile)); // 3D는 기다리지 않는다
+  void syncPetModel(profile.petId, imagesOf(profile)); // 3D는 기다리지 않는다
   return true;
 }
 
@@ -109,7 +109,8 @@ export function useOnboardingFlow() {
 
   function confirmPhotoAndContinue() {
     if (!photos.checkFront()) return;
-    prepareModel(draft.images); // 기다리지 않는다. 같은 사진으로 저장하면 이 결과를 쓴다.
+    // 기다리지 않는다. 같은 사진으로 저장하면 이 결과를 쓴다. 저장된 사진 그대로면 새로 만들 것이 없다.
+    if (draft.changedAngles.length > 0) prepareModel(draft.images);
     setDraft((prev) => ({
       ...prev,
       photoConfirmed: true,
