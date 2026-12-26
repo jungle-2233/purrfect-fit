@@ -16,6 +16,7 @@ from app.products.models import (
     ProductSize,
 )
 from app.products.schemas import ImageBlock, ProductDetail, ProductPage, ProductSort, ProductSummary
+from app.products.tags import SEARCH_ALIASES
 from app.seller.models import SellerProductConfig
 
 PAGE_SIZE = 20
@@ -67,12 +68,32 @@ def list_products(
     )
     tags = func.jsonb_array_elements_text(tag_array).table_valued(column("value", Text))
     for term in query.split():
-        tag_match = select(1).select_from(tags).where(tags.c.value.icontains(term, autoescape=True))
+        matching_codes = select(CommonCode.code).where(
+            CommonCode.group_code == "PRODUCT_TAG", CommonCode.name.icontains(term, autoescape=True)
+        )
+        tag_match = (
+            select(1)
+            .select_from(tags)
+            .where(
+                or_(
+                    tags.c.value.in_(matching_codes),
+                    # 전환 전 한글 태그도 조회하되 영문 코드 자체로는 검색하지 않는다.
+                    tags.c.value.bool_op("~")("[가-힣]")
+                    & tags.c.value.icontains(term, autoescape=True),
+                )
+            )
+        )
+        aliases = [
+            SellerProductConfig.search_keywords.contains([name])
+            for name in SEARCH_ALIASES
+            if term in name
+        ]
         stmt = stmt.where(
             or_(
                 Product.name.icontains(term, autoescape=True),
                 Product.brand.icontains(term, autoescape=True),
                 tag_match.exists(),
+                *aliases,
             )
         )
     if category:
