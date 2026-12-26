@@ -35,17 +35,31 @@ async function readErrorDetail(response: Response): Promise<string> {
   return "요청 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.";
 }
 
-async function requestRefreshSingleFlight(): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = fetch(`${resolveApiBaseUrl()}/api/auth/refresh`, {
+async function executeRefreshRequest(): Promise<boolean> {
+  try {
+    const res = await fetch(`${resolveApiBaseUrl()}/api/auth/refresh`, {
       method: "POST",
       credentials: "include",
-    })
-      .then((res) => res.ok)
-      .catch(() => false)
-      .finally(() => {
-        refreshInFlight = null;
-      });
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function requestRefreshSingleFlight(): Promise<boolean> {
+  if (!refreshInFlight) {
+    // 같은 출처의 여러 탭이 동시에 /refresh를 호출하지 않도록 Web Locks API로 직렬화한다.
+    const runWithCrossTabLock = async (): Promise<boolean> => {
+      if (typeof navigator !== "undefined" && navigator.locks?.request) {
+        return navigator.locks.request("purrfect-auth-refresh", executeRefreshRequest);
+      }
+      return executeRefreshRequest();
+    };
+
+    refreshInFlight = runWithCrossTabLock().finally(() => {
+      refreshInFlight = null;
+    });
   }
 
   return refreshInFlight;

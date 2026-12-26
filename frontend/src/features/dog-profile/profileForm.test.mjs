@@ -9,7 +9,7 @@ registerHooks({
     next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
 });
 const { ageOn, monthsOn } = await import("../../lib/date.ts");
-const { emptyForm, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
+const { emptyForm, hugeNumbers, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
 
 const today = "2026-12-24";
 const kong = { ...emptyForm, name: "콩이" };
@@ -65,6 +65,20 @@ test("알레르기가 있다면 원료가 필요하고, 없음으로 바꾸면 �
   assert.ok(validate({ ...kong, allergyStatus: "has" }, today).allergies);
   const none = { ...kong, allergyStatus: "none", allergies: ["닭"] };
   assert.deepEqual(toProfile(none, null, today).allergies, []);
+});
+
+test("저장된 원료의 코드는 지키고, 새로 적은 원료의 코드는 서버에 맡긴다", () => {
+  const chicken = { code: "chicken", name: "닭" };
+  const saved = { ...toProfile(kong, null, today), allergyStatus: "has", allergies: [chicken] };
+  const form = toForm(saved, today);
+  assert.deepEqual(form.allergies, ["닭"]);
+  assert.deepEqual(toProfile({ ...form, allergies: ["닭", "오리"] }, saved, today).allergies, [chicken, { code: null, name: "오리" }]);
+});
+
+test("너무 큰 치수는 이번에 고친 것만 다시 묻는다", () => {
+  const next = toProfile({ ...kong, chestCm: "380", neckCm: "100" }, null, today);
+  assert.deepEqual(hugeNumbers(next, null), ["가슴둘레 380cm"]);
+  assert.deepEqual(hugeNumbers(next, next), []);
 });
 
 test("photoUrl에는 정면 사진이 들어가고, 정면을 지우면 비운다", () => {

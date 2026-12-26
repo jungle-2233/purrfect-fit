@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { PetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { getDisplayPetName, getSectionSummary, getStackHeaderCopy } from "../onboardingModel";
 import type { OnboardingAllergyChoice, OnboardingDraft, OnboardingNeed } from "../types";
@@ -11,7 +12,7 @@ import { SizeSectionBody } from "./SizeSectionBody";
 interface FocusStackProps {
   draft: OnboardingDraft;
   photos: PetPhotos;
-  saveError: string | null;
+  saveError: ReactNode;
   onBackToNeeds: () => void;
   onSelectSection: (need: OnboardingNeed) => void;
   onFinishSection: (need: OnboardingNeed) => void;

@@ -8,6 +8,11 @@ from pathlib import Path
 from .reader import VIEWS, read_look
 
 NAMES = {"front": "정면", "right": "오른쪽", "left": "왼쪽", "back": "뒤", "belly": "배"}
+FAILURES = {
+    "bad_photo": "사진 파일을 열 수 없음",
+    "no_dog": "강아지를 찾지 못함",
+    "belly_only": "배 사진 말고 다른 방향 사진이 필요함",
+}
 
 
 def main() -> None:
@@ -29,10 +34,13 @@ def main() -> None:
             parser.error("결과 파일이 사진을 덮어쓰게 됩니다")
 
     result = read_look({view: path.read_bytes() for view, path in paths.items()})
+    if result["failure"]:
+        sys.exit(f"읽지 못했습니다: {FAILURES[result['failure']]}")
     args.out.write_text(
         json.dumps(result["look"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    print(f"저장: {args.out}")
+    similar = " (비슷한 모습)" if result["isSimilar"] else ""
+    print(f"저장: {args.out} / 3D 묶음 {result['kind']}{similar}, 털 길이 {result['coat']}")
     for view, why in result["unused"].items():
         print(f"쓰지 못한 사진 - {NAMES[view]}: {why}", file=sys.stderr)
     for item, why in result["missing"].items():
