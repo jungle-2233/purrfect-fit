@@ -2,7 +2,7 @@ from collections.abc import Collection
 from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import Text, column, delete, func, or_, select
 from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
@@ -60,8 +60,17 @@ def list_products(
     db: Session, page: int, query: str, category: str, sort: ProductSort
 ) -> ProductPage:
     stmt = _visible_products()
-    if query:
-        stmt = stmt.where(Product.name.icontains(query, autoescape=True))
+    # 각 단어가 상품명, 브랜드, 개별 태그 중 하나에 포함되어야 한다.
+    tags = func.jsonb_array_elements_text(Product.tags).table_valued(column("value", Text))
+    for term in query.split():
+        tag_match = select(1).select_from(tags).where(tags.c.value.icontains(term, autoescape=True))
+        stmt = stmt.where(
+            or_(
+                Product.name.icontains(term, autoescape=True),
+                Product.brand.icontains(term, autoescape=True),
+                tag_match.exists(),
+            )
+        )
     if category:
         stmt = stmt.where(Product.category == category)
     total = db.scalar(stmt.with_only_columns(func.count(Product.id))) or 0

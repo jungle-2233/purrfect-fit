@@ -64,6 +64,17 @@ def test_search_and_pagination(client, db):
     assert client.get("/api/products", params={**params, "page": 3}).json()["items"] == []
 
 
+def test_search_brand_and_individual_tags(client, db):
+    prefix = str(uuid4())
+    pid = add_product(db, prefix, tags=["겨울%", "겨울%용"])
+    add_product(db, prefix, tags=["겨울옷"])
+    params = {"q": f"{prefix} 테스트 겨울%"}
+    result = client.get("/api/products", params=params).json()
+    assert result["total"] == 1
+    assert result["items"][0]["productId"] == str(pid)
+    assert client.get("/api/products", params={**params, "category": "food"}).json()["total"] == 0
+
+
 def test_visibility_and_stock(client, db):
     name = str(uuid4())
     store = SellerStore(store_name="테스트")
