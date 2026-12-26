@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password
 from app.codes.seed import sync_codes
+from app.core.db import engine
 from app.orders.models import Order, OrderItem
+from app.products.aliases import sync_aliases
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
 from app.reviews.models import Review
 from app.seller.models import (
@@ -55,11 +57,38 @@ def _get_or_create_user(db: Session, email: str, display_name: str) -> User:
     return user
 
 
+def _get_or_create_demo_seller_user(db: Session) -> tuple[User, SellerStore | None]:
+    existing_user = db.scalar(
+        select(User).where(func.lower(User.email) == DEMO_SELLER_EMAIL.lower())
+    )
+    if existing_user is not None:
+        existing_store = db.scalar(
+            select(SellerStore).where(SellerStore.user_id == existing_user.id)
+        )
+        if existing_store is None:
+            raise RuntimeError(
+                f"데모 이메일({DEMO_SELLER_EMAIL})이 이미 일반 계정으로 가입되어 있어 "
+                "판매자 스토어를 연결할 수 없습니다."
+            )
+        return existing_user, existing_store
+
+    user = User(email=DEMO_SELLER_EMAIL, display_name="이렇개딱맞냥 판매자")
+    db.add(user)
+    db.flush()
+    return user, None
+
+
 def ensure_seller_seed(db: Session) -> None:
     """판매자센터 데모용 초기 데이터를 멱등하게 적재한다."""
     sync_codes(db)
+    sync_aliases(db)
 
-    seller_user = _get_or_create_user(db, DEMO_SELLER_EMAIL, "이렇개딱맞냥 판매자")
+    seller_user, existing_store = _get_or_create_demo_seller_user(db)
+    if existing_store is not None:
+        _ensure_demo_seller_identity(db, seller_user)
+        db.flush()
+        return
+
     _ensure_demo_seller_identity(db, seller_user)
 
     if db.scalar(select(SellerStore.id).limit(1)) is not None:
@@ -708,7 +737,7 @@ def ensure_seller_seed(db: Session) -> None:
         answers={"size": "small"},
         rating=4,
         content="예쁘고 따뜻한데 M사이즈 표기(38cm)보다 실착이 작게 느껴집니다.",
-        breed="푸들",
+        breed="poodle",
         weight_kg=4.5,
         chest_cm=36.5,
         size_label="M",
@@ -722,13 +751,13 @@ def ensure_seller_seed(db: Session) -> None:
                 order_item_id=item_deliv.id,
                 user_id=buyer_2.id,
                 source="form",
-                answers={"size": "small", "stretch": "none"},
+                answers={"size": "small"},
                 rating=4,
                 content=(
                     "디자인은 예쁜데 가슴둘레 36cm인 아이에게 M이 생각보다 딱 맞아요. "
                     "한 치수 크게 추천합니다."
                 ),
-                breed="말티푸",
+                breed="maltipoo",
                 weight_kg=4.3,
                 chest_cm=36.0,
                 size_label="M",
@@ -737,10 +766,10 @@ def ensure_seller_seed(db: Session) -> None:
                 product_id=vest.id,
                 user_id=buyer_1.id,
                 source="form",
-                answers={"size": "tight"},
+                answers={"size": "small"},
                 rating=3,
                 content="가슴 부분이 살짝 타이트해서 벨크로 끝쪽에 겨우 채웠어요.",
-                breed="비숑 프리제",
+                breed="bichon",
                 weight_kg=4.8,
                 chest_cm=37.0,
                 size_label="M",
@@ -750,10 +779,10 @@ def ensure_seller_seed(db: Session) -> None:
                 product_id=harness.id,
                 user_id=buyer_3.id,
                 source="form",
-                answers={"size": "fit"},
+                answers={"size": "just_right"},
                 rating=5,
                 content="메쉬가 부드럽고 목이 안 졸려서 산책할 때 훨씬 편해해요.",
-                breed="포메라니안",
+                breed="pomeranian",
                 weight_kg=3.1,
                 chest_cm=33.0,
                 size_label="S",
@@ -762,10 +791,10 @@ def ensure_seller_seed(db: Session) -> None:
                 product_id=food.id,
                 user_id=buyer_2.id,
                 source="form",
-                answers={"palatability": "high"},
+                answers={"appetite": "well"},
                 rating=5,
                 content="연어 사료로 바꾸고 눈물 자국이 많이 줄었어요. 기호성도 좋습니다.",
-                breed="말티즈",
+                breed="maltese",
                 weight_kg=3.4,
                 chest_cm=32.0,
                 size_label=None,
@@ -783,3 +812,9 @@ def ensure_seller_seed(db: Session) -> None:
     )
 
     db.commit()
+
+
+if __name__ == "__main__":
+    with Session(engine) as session:
+        ensure_seller_seed(session)
+    print("판매자센터 시드 데이터를 반영했습니다.")

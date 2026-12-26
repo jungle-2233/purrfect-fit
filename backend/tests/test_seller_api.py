@@ -8,12 +8,15 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user_strict
 from app.auth.schemas import AuthUserResponse
+from app.auth.security import hash_password
 from app.core.db import engine, get_db
 from app.main import app
 from app.products.models import ProductIngredient, ProductSize
 from app.reviews.models import ReviewImage
 from app.seller.models import SellerSpecCell, SellerStore
 from app.seller.router import require_seller_store
+from app.seller.seed import ensure_seller_seed
+from app.users.models import AuthIdentity, User
 
 
 @pytest.fixture()
@@ -31,11 +34,15 @@ def db_session() -> Iterator[Session]:
 
 @pytest.fixture()
 def client(db_session: Session) -> Iterator[TestClient]:
+    ensure_seller_seed(db_session)
+    seeded_store = db_session.scalar(select(SellerStore).limit(1))
+    assert seeded_store is not None
+
     def _override_get_db() -> Iterator[Session]:
         yield db_session
 
     def _override_seller_store() -> SellerStore:
-        return SellerStore(id=uuid4(), store_name="이렇개딱맞냥 공식 스토어")
+        return seeded_store
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[require_seller_store] = _override_seller_store
@@ -530,3 +537,166 @@ def test_reviews_summary_and_reply(client: TestClient, db_session: Session) -> N
 
     rev_after = client.get("/api/seller/reviews").json()
     assert rev_after["summary"]["unansweredCount"] == data["summary"]["unansweredCount"] - 1
+
+
+def test_real_login_cookie_grants_seller_and_blocks_buyer(db_session: Session) -> None:
+    ensure_seller_seed(db_session)
+    seller_email = f"real-seller-{uuid4().hex[:8]}@example.com"
+    buyer_email = f"real-buyer-{uuid4().hex[:8]}@example.com"
+    password = f"Test-{uuid4().hex}"
+
+    seller_user = User(email=seller_email, display_name="실제판매자")
+    buyer_user = User(email=buyer_email, display_name="실제구매자")
+    db_session.add_all([seller_user, buyer_user])
+    db_session.flush()
+    db_session.add_all(
+        [
+            AuthIdentity(
+                user_id=seller_user.id,
+                provider="email",
+                password_hash=hash_password(password),
+            ),
+            AuthIdentity(
+                user_id=buyer_user.id,
+                provider="email",
+                password_hash=hash_password(password),
+            ),
+            SellerStore(user_id=seller_user.id, store_name="실제 인증 테스트 스토어"),
+        ]
+    )
+    db_session.flush()
+
+    def _override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        headers = {"Origin": "http://localhost:3000"}
+        with TestClient(app) as seller_client:
+            login_res = seller_client.post(
+                "/api/auth/login",
+                json={"email": seller_email, "password": password},
+                headers=headers,
+            )
+            assert login_res.status_code == 200
+            access_res = seller_client.get("/api/seller/access")
+            assert access_res.status_code == 200
+            assert access_res.json()["storeName"] == "실제 인증 테스트 스토어"
+            assert seller_client.get("/api/seller/dashboard").status_code == 200
+
+        with TestClient(app) as buyer_client:
+            login_res = buyer_client.post(
+                "/api/auth/login",
+                json={"email": buyer_email, "password": password},
+                headers=headers,
+            )
+            assert login_res.status_code == 200
+            assert buyer_client.get("/api/seller/access").status_code == 403
+            assert buyer_client.get("/api/seller/dashboard").status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_publish_uses_official_save_ingredients_and_clears_stale(
+    client: TestClient, db_session: Session
+) -> None:
+    payload = {
+        "name": "원료 파싱 검증 간식",
+        "brand": "도그아이",
+        "category": "snack",
+        "categoryDetail": "트릿",
+        "price": 12000,
+        "imageUrl": "/home/prod-jogong.png",
+        "rawIngredients": "치킨, 채소, 정제소금, 밀크씨슬, 영양제",
+        "tags": [],
+        "sizes": [],
+        "options": [{"name": "100g", "extraPrice": 0, "stock": 5, "sortOrder": 1}],
+        "searchKeywords": [],
+        "noticeInfo": {
+            "origin": "대한민국",
+            "manufacturer": "도그아이",
+            "expirationDate": "제조일로부터 12개월",
+            "storageMethod": "서늘한 곳",
+        },
+        "shippingPolicy": {
+            "shippingFee": 3000,
+            "freeThreshold": 50000,
+            "courier": "CJ대한통운",
+            "returnFee": 3000,
+            "exchangeFee": 6000,
+            "returnNotice": "수령 후 7일 이내 반품 가능",
+        },
+        "action": "publish",
+    }
+    created = client.post("/api/seller/products", json=payload)
+    assert created.status_code == 201
+    product_id = UUID(created.json()["productId"])
+
+    codes = {
+        row.ingredient_code
+        for row in db_session.scalars(
+            select(ProductIngredient).where(ProductIngredient.product_id == product_id)
+        ).all()
+    }
+    assert "chicken" in codes
+    assert "beef" not in codes
+    assert "wheat" not in codes
+    assert "lamb" not in codes
+
+    updated_payload = {**payload, "rawIngredients": "연어 100%"}
+    updated = client.put(f"/api/seller/products/{product_id}", json=updated_payload)
+    assert updated.status_code == 200
+    codes_after = {
+        row.ingredient_code
+        for row in db_session.scalars(
+            select(ProductIngredient).where(ProductIngredient.product_id == product_id)
+        ).all()
+        if row.ingredient_code is not None
+    }
+    assert codes_after == {"salmon"}
+
+
+def test_size_below_min_cm_returns_400_not_500(
+    client: TestClient, db_session: Session
+) -> None:
+    dash = client.get("/api/seller/dashboard").json()
+    harness = next(p for p in dash["products"] if "하네스" in p["name"])
+    product_id = UUID(harness["productId"])
+    detail = client.get(f"/api/seller/products/{product_id}").json()
+    size_row = db_session.scalar(
+        select(ProductSize).where(
+            ProductSize.product_id == product_id,
+            ProductSize.size_label == detail["sizes"][0]["sizeLabel"],
+        )
+    )
+    assert size_row is not None
+    size_row.neck_min_cm = 30.0
+    size_row.neck_cm = 35.0
+    db_session.flush()
+
+    bad_sizes = [dict(s) for s in detail["sizes"]]
+    bad_sizes[0]["neckCm"] = 25.0
+    update_payload = {
+        "name": detail["name"],
+        "brand": detail["brand"],
+        "category": detail["category"],
+        "categoryDetail": detail["categoryDetail"],
+        "price": detail["price"],
+        "imageUrl": detail["imageUrl"],
+        "rawIngredients": detail["rawIngredients"],
+        "rawMaterials": detail["rawMaterials"],
+        "tags": detail["tags"],
+        "description": detail["description"],
+        "isStretchy": detail["isStretchy"],
+        "sizeMeasureType": detail["sizeMeasureType"],
+        "sizes": bad_sizes,
+        "options": detail["options"],
+        "specCells": detail["specCells"],
+        "searchKeywords": detail["searchKeywords"],
+        "noticeInfo": detail["noticeInfo"],
+        "shippingPolicy": detail["shippingPolicy"],
+        "action": "publish",
+    }
+    res = client.put(f"/api/seller/products/{product_id}", json=update_payload)
+    assert res.status_code == 400
+    assert "neck_min_cm" in res.json()["detail"]

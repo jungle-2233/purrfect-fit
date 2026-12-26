@@ -9,9 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine, get_db
 from app.main import app
-from app.products.models import ProductIngredient, ProductOption, ProductSize
+from app.orders.models import Order, OrderItem
+from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
 from app.seller.models import SellerInquiry, SellerProductConfig, SellerSpecCell, SellerStore
 from app.seller.router import require_seller_store
+from app.seller.seed import ensure_seller_seed
+from app.users.models import User
 
 
 @pytest.fixture()
@@ -29,11 +32,15 @@ def db_session() -> Iterator[Session]:
 
 @pytest.fixture()
 def client(db_session: Session) -> Iterator[TestClient]:
+    ensure_seller_seed(db_session)
+    seeded_store = db_session.scalar(select(SellerStore).limit(1))
+    assert seeded_store is not None
+
     def _override_get_db() -> Iterator[Session]:
         yield db_session
 
     def _override_seller_store() -> SellerStore:
-        return SellerStore(id=uuid4(), store_name="이렇개딱맞냥 공식 스토어")
+        return seeded_store
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[require_seller_store] = _override_seller_store
@@ -692,3 +699,342 @@ def test_payload_keys_match_frontend_types_1_to_1(client: TestClient) -> None:
         "sellerReplyUpdatedAt",
         "createdAt",
     }
+
+
+def test_cross_store_access_returns_404_and_empty_lists(
+    client: TestClient, db_session: Session
+) -> None:
+    dash_a = client.get("/api/seller/dashboard").json()
+    product_a_id = dash_a["products"][0]["productId"]
+    order_a_id = client.get("/api/seller/orders").json()["orders"][0]["orderId"]
+    qna_a = client.get("/api/seller/qna").json()
+    inquiry_a_id = qna_a["pendingClusters"][0]["representativeInquiryId"]
+    inspection_a_id = client.get("/api/seller/inspections").json()["items"][0]["inspectionId"]
+    review_a_id = client.get("/api/seller/reviews").json()["reviews"][0]["reviewId"]
+
+    other_user = User(email=f"other-{uuid4().hex[:8]}@example.com", display_name="타판매자")
+    db_session.add(other_user)
+    db_session.flush()
+    store_b = SellerStore(user_id=other_user.id, store_name="다른 스토어")
+    db_session.add(store_b)
+    db_session.flush()
+
+    app.dependency_overrides[require_seller_store] = lambda: store_b
+
+    access_b = client.get("/api/seller/access")
+    assert access_b.status_code == 200
+    assert access_b.json() == {
+        "status": "ok",
+        "storeId": str(store_b.id),
+        "storeName": "다른 스토어",
+    }
+
+    dash_b = client.get("/api/seller/dashboard").json()
+    assert dash_b["products"] == []
+    assert dash_b["urgentRequests"] == []
+    assert dash_b["badges"] == {
+        "pendingOrders": 0,
+        "preparingOrders": 0,
+        "pendingQna": 0,
+        "pendingInspections": 0,
+        "fitCorrections": 0,
+    }
+
+    orders_b = client.get("/api/seller/orders").json()
+    assert orders_b["orders"] == []
+    assert orders_b["counts"]["all"] == 0
+
+    qna_b = client.get("/api/seller/qna").json()
+    assert qna_b["pendingClusters"] == []
+    assert qna_b["aiAnsweredList"] == []
+
+    inspections_b = client.get("/api/seller/inspections").json()
+    assert inspections_b["items"] == []
+    assert inspections_b["pendingCount"] == 0
+
+    reviews_b = client.get("/api/seller/reviews").json()
+    assert reviews_b["reviews"] == []
+    assert reviews_b["summary"]["totalCount"] == 0
+
+    assert client.get(f"/api/seller/products/{product_a_id}").status_code == 404
+    assert (
+        client.put(
+            f"/api/seller/products/{product_a_id}",
+            json=_valid_snack_payload(),
+        ).status_code
+        == 404
+    )
+    assert client.post(f"/api/seller/products/{product_a_id}/ai-extract").status_code == 404
+    assert client.post(f"/api/seller/orders/{order_a_id}/confirm").status_code == 404
+    assert (
+        client.post(
+            f"/api/seller/orders/{order_a_id}/ship",
+            json={"carrier": "CJ대한통운", "trackingNumber": "123456"},
+        ).status_code
+        == 404
+    )
+    assert client.post(f"/api/seller/orders/{order_a_id}/deliver").status_code == 404
+    assert (
+        client.post(
+            f"/api/seller/qna/{inquiry_a_id}/resolve",
+            json={"actionType": "reply_only", "answerText": "타 스토어 답변 시도"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/seller/inspections/{inspection_a_id}/decide",
+            json={"decision": "rejected"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/seller/reviews/{review_a_id}/reply",
+            json={"sellerReply": "타 스토어 답글 시도"},
+        ).status_code
+        == 404
+    )
+
+
+def test_orders_status_validation_pagination_and_order_code_search(client: TestClient) -> None:
+    bad = client.get("/api/seller/orders?status=invalid_status")
+    assert bad.status_code == 400
+
+    all_orders_res = client.get("/api/seller/orders").json()
+    total = all_orders_res["counts"]["all"]
+    assert total >= 2
+
+    page_1 = client.get("/api/seller/orders?limit=1&offset=0").json()
+    page_2 = client.get("/api/seller/orders?limit=1&offset=1").json()
+    assert page_1["counts"]["all"] == total
+    assert len(page_1["orders"]) == 1
+    assert len(page_2["orders"]) == 1
+    assert page_1["orders"][0]["orderId"] != page_2["orders"][0]["orderId"]
+
+    target = all_orders_res["orders"][0]
+    found = client.get(f"/api/seller/orders?q={target['orderCode']}").json()
+    assert found["counts"]["all"] == total
+    assert [o["orderId"] for o in found["orders"]] == [target["orderId"]]
+
+
+def test_seed_refuses_preexisting_non_seller_demo_email(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hijacked_email = f"hijack-{uuid4().hex[:8]}@example.com"
+    monkeypatch.setattr("app.seller.seed.DEMO_SELLER_EMAIL", hijacked_email)
+    db_session.add(User(email=hijacked_email, display_name="선점 일반계정"))
+    db_session.flush()
+
+    with pytest.raises(RuntimeError, match="일반 계정"):
+        ensure_seller_seed(db_session)
+
+
+def test_publish_prefers_seller_edited_size_over_stale_ai_cell(client: TestClient) -> None:
+    create_payload = {
+        **_valid_snack_payload(),
+        "name": "치수 덮어쓰기 방지 티",
+        "category": "clothes",
+        "categoryDetail": "티셔츠",
+        "rawIngredients": None,
+        "sizes": [{"sizeLabel": "M", "chestCm": 35.0, "sortOrder": 1}],
+        "options": [{"name": "M", "sizeLabel": "M", "extraPrice": 0, "stock": 5, "sortOrder": 1}],
+        "specCells": [
+            {
+                "sizeLabel": "M",
+                "measureKey": "chest_cm",
+                "extractedValue": "35",
+                "confirmedValue": "35",
+                "confidence": 0.99,
+                "cellStatus": "approved",
+                "measureBasis": "circumference",
+            }
+        ],
+        "noticeInfo": {
+            "material": "면 100%",
+            "origin": "대한민국",
+            "manufacturer": "도그아이",
+            "careMethod": "손세탁",
+        },
+    }
+    created = client.post("/api/seller/products", json=create_payload)
+    assert created.status_code == 201
+    detail = created.json()
+    assert detail["sizes"][0]["chestCm"] == 35.0
+
+    # 판매자가 사이즈표를 35 -> 40으로 직접 수정하고 예전 AI 셀(35)은 그대로 둔다
+    edited_sizes = [dict(detail["sizes"][0], chestCm=40.0)]
+    updated = client.put(
+        f"/api/seller/products/{detail['productId']}",
+        json={**create_payload, "sizes": edited_sizes, "specCells": detail["specCells"]},
+    )
+    assert updated.status_code == 200
+    after = updated.json()
+    assert after["sizes"][0]["chestCm"] == 40.0
+    chest_cell = next(
+        c for c in after["specCells"] if c["sizeLabel"] == "M" and c["measureKey"] == "chest_cm"
+    )
+    assert chest_cell["confirmedValue"] == "40.0"
+    assert chest_cell["isPublishedSynced"] is True
+
+
+def test_draft_saves_all_fields_and_blocks_on_sale(
+    client: TestClient, db_session: Session
+) -> None:
+    bad_draft = _valid_snack_payload(action="draft", price=0, noticeInfo={}, saleStatus="on_sale")
+    assert client.post("/api/seller/products", json=bad_draft).status_code == 400
+
+    create_draft = _valid_snack_payload(
+        action="draft",
+        name="초안 상품",
+        price=0,
+        category="clothes",
+        rawIngredients="닭고기",
+        noticeInfo={},
+        sizes=[{"sizeLabel": "M", "chestCm": 35.0, "sortOrder": 1}],
+    )
+    created = client.post("/api/seller/products", json=create_draft)
+    assert created.status_code == 201
+    draft_id = UUID(created.json()["productId"])
+    assert created.json()["sizes"][0]["chestCm"] == 35.0
+    prod_row = db_session.get(Product, draft_id)
+    assert prod_row is not None and prod_row.is_active is False
+
+    edited = client.put(
+        f"/api/seller/products/{draft_id}",
+        json={
+            **create_draft,
+            "name": "수정된 초안",
+            "price": 9900,
+            "rawIngredients": "연어 100%",
+        },
+    )
+    assert edited.status_code == 200
+    assert edited.json()["name"] == "수정된 초안"
+    assert edited.json()["price"] == 9900
+    assert edited.json()["rawIngredients"] == "연어 100%"
+
+    # 발행된 상품을 draft로 sold_out 처리하면 Product.is_active도 False로 동기화된다
+    pub = client.post("/api/seller/products", json=_valid_snack_payload(name="판매중 간식"))
+    assert pub.status_code == 201
+    pub_id = UUID(pub.json()["productId"])
+    sold_out_res = client.put(
+        f"/api/seller/products/{pub_id}",
+        json=_valid_snack_payload(
+            name="판매중 간식", action="draft", saleStatus="sold_out"
+        ),
+    )
+    assert sold_out_res.status_code == 200
+    assert sold_out_res.json()["saleStatus"] == "sold_out"
+    pub_row = db_session.get(Product, pub_id)
+    assert pub_row is not None
+    db_session.refresh(pub_row)
+    assert pub_row.is_active is False
+
+
+def test_publish_deactivates_removed_options_and_no_fake_stock(
+    client: TestClient, db_session: Session
+) -> None:
+    created = client.post(
+        "/api/seller/products",
+        json=_valid_snack_payload(
+            name="옵션 정리 간식",
+            options=[
+                {"name": "100g", "extraPrice": 0, "stock": 5, "sortOrder": 1},
+                {"name": "200g", "extraPrice": 5000, "stock": 7, "sortOrder": 2},
+            ],
+        ),
+    )
+    assert created.status_code == 201
+    detail = created.json()
+    keep_opt = next(o for o in detail["options"] if o["name"] == "100g")
+    drop_opt = next(o for o in detail["options"] if o["name"] == "200g")
+
+    updated = client.put(
+        f"/api/seller/products/{detail['productId']}",
+        json=_valid_snack_payload(name="옵션 정리 간식", options=[keep_opt]),
+    )
+    assert updated.status_code == 200
+    dropped_row = db_session.get(ProductOption, UUID(drop_opt["optionId"]))
+    assert dropped_row is not None
+    assert dropped_row.is_active is False
+
+    no_opt_res = client.post(
+        "/api/seller/products",
+        json=_valid_snack_payload(name="옵션 없는 간식", options=[]),
+    )
+    assert no_opt_res.status_code == 201
+    assert no_opt_res.json()["options"] == []
+
+
+def test_multistore_order_hides_other_store_amount(
+    client: TestClient, db_session: Session
+) -> None:
+    dash_a = client.get("/api/seller/dashboard").json()
+    prod_a_id = UUID(dash_a["products"][0]["productId"])
+    opt_a = db_session.scalar(
+        select(ProductOption).where(ProductOption.product_id == prod_a_id)
+    )
+    assert opt_a is not None
+
+    other_user = User(email=f"ms-{uuid4().hex[:8]}@example.com", display_name="타스토어")
+    buyer = User(email=f"buyer-{uuid4().hex[:8]}@example.com", display_name="구매자")
+    db_session.add_all([other_user, buyer])
+    db_session.flush()
+
+    store_b = SellerStore(user_id=other_user.id, store_name="스토어B")
+    prod_b = Product(
+        name="타스토어 상품", brand="B", category="snack", price=40000, s3_key="/x.png"
+    )
+    db_session.add_all([store_b, prod_b])
+    db_session.flush()
+    db_session.add(SellerProductConfig(product_id=prod_b.id, store_id=store_b.id))
+    opt_b = ProductOption(product_id=prod_b.id, name="기본", stock=10, sort_order=1)
+    db_session.add(opt_b)
+    db_session.flush()
+
+    mixed_order = Order(
+        user_id=buyer.id,
+        subtotal=95000,
+        shipping=3000,
+        total=98000,
+        recipient_name="멀티구매자",
+        phone="010-1111-2222",
+        postal_code="01234",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add(mixed_order)
+    db_session.flush()
+    db_session.add_all(
+        [
+            OrderItem(
+                order_id=mixed_order.id,
+                product_id=prod_a_id,
+                option_id=opt_a.id,
+                name="내상품",
+                option="기본",
+                quantity=1,
+                unit_price=15000,
+            ),
+            OrderItem(
+                order_id=mixed_order.id,
+                product_id=prod_b.id,
+                option_id=opt_b.id,
+                name="남의상품",
+                option="기본",
+                quantity=2,
+                unit_price=40000,
+            ),
+        ]
+    )
+    db_session.flush()
+
+    res = client.get("/api/seller/orders?q=멀티구매자")
+    assert res.status_code == 200
+    assert len(res.json()["orders"]) == 1
+    found = res.json()["orders"][0]
+    assert len(found["items"]) == 1
+    assert found["subtotal"] == 15000
+    assert found["shipping"] == 0
+    assert found["total"] == 15000

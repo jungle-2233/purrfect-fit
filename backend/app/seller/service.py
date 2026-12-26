@@ -5,12 +5,14 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, case, cast, delete, func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import Select
 
 from app.codes.models import CommonCode
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.products.service import save_ingredients
 from app.reviews.models import Review, ReviewImage
 from app.seller.models import (
     SellerAiInspection,
@@ -55,7 +57,6 @@ from app.seller.schemas import (
     ShippingPolicySchema,
     UrgentRequestSchema,
 )
-from app.seller.seed import ensure_seller_seed
 
 SIZE_MEASURE_KEYS = ("neck_cm", "chest_cm", "back_cm", "sleeve_cm", "width_cm")
 MEASURE_KEY_ALIASES: dict[str, str] = {
@@ -88,7 +89,12 @@ REQUIRED_NOTICE_KEYS_BY_CATEGORY: dict[str, tuple[str, ...]] = {
     "health": ("origin", "manufacturer", "expirationDate", "storageMethod"),
 }
 
-FIT_ISSUE_SIZE_ANSWERS = {"small", "tight", "large", "loose"}
+FIT_ISSUE_SIZE_ANSWERS = {"small", "large"}
+MIN_COL_BY_MEASURE_KEY: dict[str, str] = {
+    "neck_cm": "neck_min_cm",
+    "chest_cm": "chest_min_cm",
+    "back_cm": "back_min_cm",
+}
 
 
 def _normalize_measure_key(raw_key: str) -> str:
@@ -130,33 +136,53 @@ def _validate_common_code(db: Session, group_code: str, code: str, label: str) -
         )
 
 
-def _get_default_store(db: Session) -> SellerStore:
-    store = db.scalar(select(SellerStore).limit(1))
+def _get_store_by_id(db: Session, store_id: UUID) -> SellerStore:
+    store = db.get(SellerStore, store_id)
     if store is None:
         raise HTTPException(status_code=404, detail="판매자 스토어를 찾을 수 없습니다.")
     return store
 
 
-def _ensure_product_config(
-    db: Session, product: Product, store: SellerStore
-) -> SellerProductConfig:
-    config = db.scalar(
-        select(SellerProductConfig).where(SellerProductConfig.product_id == product.id)
-    )
-    if config is None:
-        config = SellerProductConfig(
-            product_id=product.id,
-            store_id=store.id,
-            sale_status="on_sale" if product.is_active else "pending_review",
-            published_spec_version=1,
-            ai_extract_status="idle",
-            search_keywords=[],
-            notice_info={},
-            shipping_policy=ShippingPolicySchema().model_dump(by_alias=True),
+def _owned_product_ids_select(store_id: UUID) -> Select[tuple[UUID]]:
+    return select(SellerProductConfig.product_id).where(SellerProductConfig.store_id == store_id)
+
+
+def _get_owned_product_and_config(
+    db: Session, product_id: UUID, store_id: UUID
+) -> tuple[Product, SellerProductConfig]:
+    row = db.execute(
+        select(Product, SellerProductConfig)
+        .join(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(
+            Product.id == product_id,
+            SellerProductConfig.store_id == store_id,
         )
-        db.add(config)
-        db.flush()
-    return config
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다.")
+    return row[0], row[1]
+
+
+def _get_owned_order_and_items_for_update(
+    db: Session, order_id: UUID, store_id: UUID
+) -> tuple[Order, list[OrderItem]]:
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
+
+    owned_product_ids = _owned_product_ids_select(store_id)
+    items = db.scalars(
+        select(OrderItem)
+        .where(
+            OrderItem.order_id == order.id,
+            OrderItem.product_id.in_(owned_product_ids),
+        )
+        .with_for_update()
+    ).all()
+    if not items:
+        # 다른 스토어 주문 ID 존재 여부를 노출하지 않는다
+        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
+    return order, list(items)
 
 
 def _build_shipping_policy(raw_policy: dict[str, Any] | None) -> ShippingPolicySchema:
@@ -392,17 +418,136 @@ def _merge_cells_for_validation(
     return [*merged_by_id.values(), *extra_inputs]
 
 
+def _ensure_not_below_min(size_row: ProductSize, measure_key: str, value: float | None) -> None:
+    if value is None:
+        return
+    min_col = MIN_COL_BY_MEASURE_KEY.get(measure_key)
+    if min_col is None:
+        return
+    min_val = getattr(size_row, min_col)
+    if min_val is not None and value < min_val:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"사이즈 '{size_row.size_label}'의 {measure_key} 값({value})은 "
+                f"최소값 {min_col}({min_val})보다 작을 수 없습니다."
+            ),
+        )
+
+
+def _apply_sale_status(
+    product: Product, config: SellerProductConfig, sale_status: str
+) -> None:
+    config.sale_status = sale_status
+    product.is_active = sale_status == "on_sale"
+
+
+def _commit_product_with_ingredients(db: Session, product_id: UUID) -> None:
+    db.flush()
+    try:
+        save_ingredients(db, product_id)
+    except ValueError as err:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(err)) from err
+
+
+def _sync_draft_sizes(
+    db: Session, product_id: UUID, payload: SellerProductUpsertRequest
+) -> None:
+    """미발행(draft) 상품의 사이즈표를 저장한다."""
+    existing_sizes = db.scalars(
+        select(ProductSize).where(ProductSize.product_id == product_id)
+    ).all()
+    sizes_by_label = {s.size_label: s for s in existing_sizes}
+    for idx, size_in in enumerate(payload.sizes):
+        size_row = sizes_by_label.get(size_in.size_label)
+        if size_row is None:
+            size_row = ProductSize(
+                product_id=product_id,
+                size_label=size_in.size_label,
+                sort_order=size_in.sort_order or (idx + 1),
+            )
+            db.add(size_row)
+            sizes_by_label[size_in.size_label] = size_row
+
+        _ensure_not_below_min(size_row, "neck_cm", size_in.neck_cm)
+        _ensure_not_below_min(size_row, "chest_cm", size_in.chest_cm)
+        _ensure_not_below_min(size_row, "back_cm", size_in.back_cm)
+        size_row.neck_cm = size_in.neck_cm
+        size_row.chest_cm = size_in.chest_cm
+        size_row.back_cm = size_in.back_cm
+        size_row.sleeve_cm = size_in.sleeve_cm
+        size_row.width_cm = size_in.width_cm
+        size_row.sort_order = size_in.sort_order or (idx + 1)
+
+
+def _sync_draft_options(
+    db: Session, product_id: UUID, payload: SellerProductUpsertRequest
+) -> None:
+    """미발행(draft) 상품의 옵션을 동기화한다. 비어 있을 때만 재고 0 단일 옵션을 만든다."""
+    existing_options = db.scalars(
+        select(ProductOption).where(ProductOption.product_id == product_id)
+    ).all()
+    options_by_id = {o.id: o for o in existing_options}
+    seen_ids: set[UUID] = set()
+
+    if payload.options:
+        for idx, opt_in in enumerate(payload.options):
+            if opt_in.option_id is not None:
+                opt_row = options_by_id.get(opt_in.option_id)
+                if opt_row is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="다른 상품의 옵션 ID를 사용할 수 없습니다.",
+                    )
+                seen_ids.add(opt_row.id)
+            else:
+                opt_row = ProductOption(
+                    product_id=product_id,
+                    size_id=None,
+                    name=opt_in.name,
+                    stock=opt_in.stock,
+                    sort_order=opt_in.sort_order or (idx + 1),
+                )
+                db.add(opt_row)
+            opt_row.name = opt_in.name
+            opt_row.extra_price = opt_in.extra_price
+            opt_row.stock = opt_in.stock
+            opt_row.is_active = opt_in.is_active
+            opt_row.sort_order = opt_in.sort_order or (idx + 1)
+        for existing in existing_options:
+            if existing.id not in seen_ids:
+                existing.is_active = False
+    elif not existing_options:
+        db.add(
+            ProductOption(
+                product_id=product_id,
+                size_id=None,
+                name="단일 상품",
+                extra_price=0,
+                stock=0,
+                is_active=True,
+                sort_order=1,
+            )
+        )
+
+
 def _sync_published_sizes_and_options(
     db: Session,
     product: Product,
     payload: SellerProductUpsertRequest,
     cells: list[SellerSpecCell],
+    old_size_values: dict[tuple[str, str], float | None],
+    old_cell_state: dict[tuple[str, str], tuple[str | None, str]],
 ) -> None:
     existing_sizes = db.scalars(
         select(ProductSize).where(ProductSize.product_id == product.id)
     ).all()
     sizes_by_label = {s.size_label: s for s in existing_sizes}
+    cells_by_key = {(c.size_label, _normalize_measure_key(c.measure_key)): c for c in cells}
 
+    # 1) 판매자가 보낸 사이즈표 적용 (변경된 칸은 판매자 입력이 최우선)
+    explicitly_changed_keys: set[tuple[str, str]] = set()
     for idx, size_in in enumerate(payload.sizes):
         size_row = sizes_by_label.get(size_in.size_label)
         if size_row is None:
@@ -414,14 +559,21 @@ def _sync_published_sizes_and_options(
             db.add(size_row)
             sizes_by_label[size_in.size_label] = size_row
 
-        size_row.neck_cm = size_in.neck_cm
-        size_row.chest_cm = size_in.chest_cm
-        size_row.back_cm = size_in.back_cm
-        size_row.sleeve_cm = size_in.sleeve_cm
-        size_row.width_cm = size_in.width_cm
+        for key in SIZE_MEASURE_KEYS:
+            new_val = getattr(size_in, key)
+            old_val = old_size_values.get((size_in.size_label, key))
+            _ensure_not_below_min(size_row, key, new_val)
+            setattr(size_row, key, new_val)
+            if new_val != old_val:
+                explicitly_changed_keys.add((size_in.size_label, key))
+                # 대응 AI 셀도 같은 값으로 동기화해 이중 상태 불일치를 제거한다
+                matched_cell = cells_by_key.get((size_in.size_label, key))
+                if matched_cell is not None and new_val is not None:
+                    matched_cell.confirmed_value = str(new_val)
+                    matched_cell.is_published_synced = True
         size_row.sort_order = size_in.sort_order or (idx + 1)
 
-    # 확정된 AI 셀만 공식 ProductSize에 반영 (미확정/반려 셀은 절대 임의 추정치 반영 금지)
+    # 2) 확정된 AI 셀은 이번 요청에서 새로 바뀐 셀이거나 사이즈표가 비어 있을 때만 반영
     for cell in cells:
         measure_key = _normalize_measure_key(cell.measure_key)
         if measure_key not in SIZE_MEASURE_KEYS:
@@ -432,12 +584,23 @@ def _sync_published_sizes_and_options(
         if cell.cell_status not in ("verified", "approved", "missing_fixed"):
             continue
 
+        key = (cell.size_label, measure_key)
+        if key in explicitly_changed_keys:
+            continue
+
         raw_val = cell.confirmed_value
         if raw_val is None and cell.cell_status == "verified":
             raw_val = cell.extracted_value
 
         parsed_val = _parse_positive_float(raw_val, f"{cell.size_label} {measure_key}")
+        old_val, old_status = old_cell_state.get(key, (None, ""))
+        cell_changed = (cell.confirmed_value != old_val) or (cell.cell_status != old_status)
+
         size_row = sizes_by_label.get(cell.size_label)
+        current_size_val = getattr(size_row, measure_key) if size_row is not None else None
+        if not cell_changed and current_size_val is not None:
+            continue
+
         if size_row is None and parsed_val is not None:
             size_row = ProductSize(
                 product_id=product.id,
@@ -447,6 +610,7 @@ def _sync_published_sizes_and_options(
             db.add(size_row)
             sizes_by_label[cell.size_label] = size_row
         if size_row is not None and parsed_val is not None:
+            _ensure_not_below_min(size_row, measure_key, parsed_val)
             setattr(size_row, measure_key, parsed_val)
             cell.is_published_synced = True
 
@@ -456,92 +620,64 @@ def _sync_published_sizes_and_options(
         select(ProductOption).where(ProductOption.product_id == product.id)
     ).all()
     options_by_id = {o.id: o for o in existing_options}
+    submitted_option_ids: set[UUID] = set()
 
-    if payload.options:
-        for idx, opt_in in enumerate(payload.options):
-            target_size_id: UUID | None = None
-            if opt_in.size_label:
-                matched_size = sizes_by_label.get(opt_in.size_label)
-                if matched_size is None:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            f"옵션 '{opt_in.name}'의 사이즈 '{opt_in.size_label}'가 "
-                            "상품에 없습니다."
-                        ),
-                    )
-                target_size_id = matched_size.id
-
-            if opt_in.option_id is not None:
-                opt_row = options_by_id.get(opt_in.option_id)
-                if opt_row is None:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="다른 상품의 옵션 ID를 사용할 수 없습니다.",
-                    )
-            else:
-                opt_row = ProductOption(
-                    product_id=product.id,
-                    name=opt_in.name,
-                    stock=opt_in.stock,
-                    sort_order=opt_in.sort_order or (idx + 1),
+    for idx, opt_in in enumerate(payload.options):
+        target_size_id: UUID | None = None
+        if opt_in.size_label:
+            matched_size = sizes_by_label.get(opt_in.size_label)
+            if matched_size is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"옵션 '{opt_in.name}'의 사이즈 '{opt_in.size_label}'가 "
+                        "상품에 없습니다."
+                    ),
                 )
-                db.add(opt_row)
+            target_size_id = matched_size.id
 
-            opt_row.size_id = target_size_id
-            opt_row.name = opt_in.name
-            opt_row.extra_price = opt_in.extra_price
-            opt_row.stock = opt_in.stock
-            opt_row.is_active = opt_in.is_active
-            opt_row.sort_order = opt_in.sort_order or (idx + 1)
-    elif not existing_options:
-        db.add(
-            ProductOption(
+        if opt_in.option_id is not None:
+            opt_row = options_by_id.get(opt_in.option_id)
+            if opt_row is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="다른 상품의 옵션 ID를 사용할 수 없습니다.",
+                )
+            submitted_option_ids.add(opt_row.id)
+        else:
+            opt_row = ProductOption(
                 product_id=product.id,
-                size_id=None,
-                name="단일 상품",
-                extra_price=0,
-                stock=10,
-                is_active=True,
-                sort_order=1,
+                name=opt_in.name,
+                stock=opt_in.stock,
+                sort_order=opt_in.sort_order or (idx + 1),
             )
-        )
+            db.add(opt_row)
 
+        opt_row.size_id = target_size_id
+        opt_row.name = opt_in.name
+        opt_row.extra_price = opt_in.extra_price
+        opt_row.stock = opt_in.stock
+        opt_row.is_active = opt_in.is_active
+        opt_row.sort_order = opt_in.sort_order or (idx + 1)
 
-def _sync_product_ingredients(db: Session, product: Product) -> None:
-    if not product.raw_ingredients:
-        return
-    codes = db.scalars(
-        select(CommonCode).where(CommonCode.group_code == "INGREDIENT")
-    ).all()
-    existing_codes = {
-        row.ingredient_code
-        for row in db.scalars(
-            select(ProductIngredient).where(ProductIngredient.product_id == product.id)
-        ).all()
-    }
-    for code_row in codes:
-        if code_row.name in product.raw_ingredients and code_row.code not in existing_codes:
-            db.add(
-                ProductIngredient(
-                    product_id=product.id,
-                    ingredient_code=code_row.code,
-                    raw_name=code_row.name,
-                )
-            )
+    # 요청에서 빠진 기존 옵션은 주문 FK 보호를 위해 삭제하지 않고 비활성화한다
+    for existing_opt in existing_options:
+        if existing_opt.id not in submitted_option_ids:
+            existing_opt.is_active = False
 
 
 # --- 1. Dashboard (#155) ---
 
 
-def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
-    ensure_seller_seed(db)
-    store = _get_default_store(db)
+def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse:
+    store = _get_store_by_id(db, store_id)
+    owned_product_ids = _owned_product_ids_select(store_id)
 
     pending_orders = (
         db.scalar(
             select(func.count(func.distinct(OrderItem.order_id))).where(
-                OrderItem.status == "new"
+                OrderItem.product_id.in_(owned_product_ids),
+                OrderItem.status == "new",
             )
         )
         or 0
@@ -549,21 +685,26 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
     preparing_orders = (
         db.scalar(
             select(func.count(func.distinct(OrderItem.order_id))).where(
-                OrderItem.status == "preparing"
+                OrderItem.product_id.in_(owned_product_ids),
+                OrderItem.status == "preparing",
             )
         )
         or 0
     )
     pending_qna = (
         db.scalar(
-            select(func.count(SellerInquiry.id)).where(SellerInquiry.status == "pending_seller")
+            select(func.count(SellerInquiry.id)).where(
+                SellerInquiry.product_id.in_(owned_product_ids),
+                SellerInquiry.status == "pending_seller",
+            )
         )
         or 0
     )
     pending_inspections = (
         db.scalar(
             select(func.count(SellerAiInspection.id)).where(
-                SellerAiInspection.status == "pending"
+                SellerAiInspection.product_id.in_(owned_product_ids),
+                SellerAiInspection.status == "pending",
             )
         )
         or 0
@@ -571,6 +712,7 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
     fit_corrections = (
         db.scalar(
             select(func.count(SellerAiInspection.id)).where(
+                SellerAiInspection.product_id.in_(owned_product_ids),
                 SellerAiInspection.status == "pending",
                 SellerAiInspection.inspection_type == "fit_correction",
             )
@@ -578,21 +720,30 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
         or 0
     )
 
-    products = db.scalars(select(Product).order_by(Product.updated_at.desc(), Product.name)).all()
+    product_config_rows = db.execute(
+        select(Product, SellerProductConfig)
+        .join(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(SellerProductConfig.store_id == store_id)
+        .order_by(Product.updated_at.desc(), Product.name)
+    ).all()
+    products = [row[0] for row in product_config_rows]
     product_map = {p.id: p for p in products}
-    configs = {
-        c.product_id: c
-        for c in db.scalars(select(SellerProductConfig)).all()
-    }
+    configs = {row[1].product_id: row[1] for row in product_config_rows}
 
     stock_by_product: dict[UUID, int] = defaultdict(int)
-    for opt in db.scalars(select(ProductOption).where(ProductOption.is_active.is_(True))).all():
+    for opt in db.scalars(
+        select(ProductOption).where(
+            ProductOption.product_id.in_(owned_product_ids),
+            ProductOption.is_active.is_(True),
+        )
+    ).all():
         stock_by_product[opt.product_id] += opt.stock
 
     pending_cells_by_product: dict[UUID, int] = defaultdict(int)
     for cell in db.scalars(
         select(SellerSpecCell).where(
-            SellerSpecCell.cell_status.in_(("pending_anomaly", "pending_low_confidence"))
+            SellerSpecCell.product_id.in_(owned_product_ids),
+            SellerSpecCell.cell_status.in_(("pending_anomaly", "pending_low_confidence")),
         )
     ).all():
         pending_cells_by_product[cell.product_id] += 1
@@ -600,7 +751,10 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
     pending_insp_by_product: dict[UUID, int] = defaultdict(int)
     pending_inspections_list = db.scalars(
         select(SellerAiInspection)
-        .where(SellerAiInspection.status == "pending")
+        .where(
+            SellerAiInspection.product_id.in_(owned_product_ids),
+            SellerAiInspection.status == "pending",
+        )
         .order_by(SellerAiInspection.created_at.desc())
     ).all()
     for insp in pending_inspections_list:
@@ -609,7 +763,10 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
     pending_qna_by_product: dict[UUID, int] = defaultdict(int)
     ingredient_inquiries: list[SellerInquiry] = []
     for inq in db.scalars(
-        select(SellerInquiry).where(SellerInquiry.status == "pending_seller")
+        select(SellerInquiry).where(
+            SellerInquiry.product_id.in_(owned_product_ids),
+            SellerInquiry.status == "pending_seller",
+        )
     ).all():
         pending_qna_by_product[inq.product_id] += 1
         if inq.inquiry_type == "ingredient_source":
@@ -662,7 +819,7 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
 
     product_items: list[DashboardProductItemSchema] = []
     for prod in products:
-        cfg = configs.get(prod.id) or _ensure_product_config(db, prod, store)
+        cfg = configs[prod.id]
         pending_count = pending_cells_by_product.get(prod.id, 0)
         insp_count = pending_insp_by_product.get(prod.id, 0)
         qna_count = pending_qna_by_product.get(prod.id, 0)
@@ -700,8 +857,6 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
             )
         )
 
-    db.commit()
-
     return SellerDashboardResponse(
         store=SellerStoreSchema(store_id=store.id, store_name=store.store_name),
         badges=SellerDashboardBadgesSchema(
@@ -725,22 +880,17 @@ def get_seller_dashboard(db: Session) -> SellerDashboardResponse:
 # --- 2. Products & AI Exception Gate (#156) ---
 
 
-def get_seller_product(db: Session, product_id: UUID) -> SellerProductDetailResponse:
-    ensure_seller_seed(db)
-    store = _get_default_store(db)
-    product = db.get(Product, product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다.")
-    config = _ensure_product_config(db, product, store)
-    db.commit()
+def get_seller_product(
+    db: Session, product_id: UUID, store_id: UUID
+) -> SellerProductDetailResponse:
+    product, config = _get_owned_product_and_config(db, product_id, store_id)
     return _build_product_detail(db, product, config)
 
 
 def create_seller_product(
-    db: Session, payload: SellerProductUpsertRequest
+    db: Session, payload: SellerProductUpsertRequest, store_id: UUID
 ) -> SellerProductDetailResponse:
-    ensure_seller_seed(db)
-    store = _get_default_store(db)
+    store = _get_store_by_id(db, store_id)
     _validate_common_code(db, "CATEGORY", payload.category, "카테고리")
     _validate_payload_numbers(payload)
 
@@ -753,10 +903,13 @@ def create_seller_product(
             cell_inputs,
         )
         sale_status = "sold_out" if payload.sale_status == "sold_out" else "on_sale"
-        is_active = sale_status == "on_sale"
     else:
+        if payload.sale_status == "on_sale":
+            raise HTTPException(
+                status_code=400,
+                detail="임시저장(draft) 상태에서는 'on_sale'로 설정할 수 없습니다.",
+            )
         sale_status = payload.sale_status or "pending_review"
-        is_active = sale_status == "on_sale"
 
     product = Product(
         name=payload.name.strip(),
@@ -770,7 +923,7 @@ def create_seller_product(
         description=payload.description,
         is_stretchy=payload.is_stretchy,
         size_measure_type=payload.size_measure_type,
-        is_active=is_active,
+        is_active=(sale_status == "on_sale"),
     )
     db.add(product)
     db.flush()
@@ -797,51 +950,22 @@ def create_seller_product(
     )
 
     if payload.action == "publish":
-        _sync_published_sizes_and_options(db, product, payload, cells)
-        _sync_product_ingredients(db, product)
+        _sync_published_sizes_and_options(db, product, payload, cells, {}, {})
+        _commit_product_with_ingredients(db, product.id)
     else:
-        # draft에서는 공식 ProductSize를 생성/변경하지 않고 기본 옵션만 확보한다
-        if payload.options:
-            for idx, opt_in in enumerate(payload.options):
-                db.add(
-                    ProductOption(
-                        product_id=product.id,
-                        size_id=None,
-                        name=opt_in.name,
-                        extra_price=opt_in.extra_price,
-                        stock=opt_in.stock,
-                        is_active=opt_in.is_active,
-                        sort_order=opt_in.sort_order or (idx + 1),
-                    )
-                )
-        else:
-            db.add(
-                ProductOption(
-                    product_id=product.id,
-                    size_id=None,
-                    name="단일 상품",
-                    extra_price=0,
-                    stock=0,
-                    is_active=True,
-                    sort_order=1,
-                )
-            )
+        _sync_draft_sizes(db, product.id, payload)
+        _sync_draft_options(db, product.id, payload)
+        db.commit()
 
-    db.commit()
     db.refresh(product)
     db.refresh(config)
     return _build_product_detail(db, product, config)
 
 
 def update_seller_product(
-    db: Session, product_id: UUID, payload: SellerProductUpsertRequest
+    db: Session, product_id: UUID, payload: SellerProductUpsertRequest, store_id: UUID
 ) -> SellerProductDetailResponse:
-    ensure_seller_seed(db)
-    store = _get_default_store(db)
-    product = db.get(Product, product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다.")
-    config = _ensure_product_config(db, product, store)
+    product, config = _get_owned_product_and_config(db, product_id, store_id)
 
     _validate_common_code(db, "CATEGORY", payload.category, "카테고리")
     _validate_payload_numbers(payload)
@@ -849,6 +973,20 @@ def update_seller_product(
     existing_cells = db.scalars(
         select(SellerSpecCell).where(SellerSpecCell.product_id == product.id)
     ).all()
+    old_cell_state = {
+        (c.size_label, _normalize_measure_key(c.measure_key)): (c.confirmed_value, c.cell_status)
+        for c in existing_cells
+    }
+    existing_sizes = db.scalars(
+        select(ProductSize).where(ProductSize.product_id == product.id)
+    ).all()
+    old_size_values = {
+        (s.size_label, key): getattr(s, key)
+        for s in existing_sizes
+        for key in SIZE_MEASURE_KEYS
+    }
+
+    was_published_active = config.sale_status == "on_sale" or product.is_active
 
     if payload.action == "publish":
         effective_cells = _merge_cells_for_validation(existing_cells, payload.spec_cells)
@@ -876,14 +1014,36 @@ def update_seller_product(
         cells = existing_cells
 
     if payload.action == "draft":
-        # draft는 공식 ProductSize 및 published_spec_version을 절대 변경하지 않는다
+        if payload.sale_status == "on_sale" and not was_published_active:
+            raise HTTPException(
+                status_code=400,
+                detail="임시저장(draft) 상태에서는 'on_sale'로 설정할 수 없습니다.",
+            )
         if payload.sale_status is not None:
-            config.sale_status = payload.sale_status
+            _apply_sale_status(product, config, payload.sale_status)
+
+        if not was_published_active:
+            # 미발행 상품은 draft에서 이름·가격·원료·사이즈·옵션을 모두 저장한다
+            product.name = payload.name.strip()
+            product.brand = payload.brand.strip()
+            product.category = payload.category
+            product.price = payload.price
+            product.s3_key = payload.image_url or product.s3_key
+            product.is_stretchy = payload.is_stretchy
+            product.size_measure_type = payload.size_measure_type
+            product.raw_ingredients = payload.raw_ingredients
+            product.raw_materials = payload.raw_materials
+            product.tags = payload.tags
+            product.description = payload.description
+            _sync_draft_sizes(db, product.id, payload)
+            _sync_draft_options(db, product.id, payload)
+
         has_pending = any(
             c.cell_status in ("pending_anomaly", "pending_low_confidence") for c in cells
         )
         if has_pending:
             config.ai_extract_status = "needs_review"
+        db.commit()
     else:
         product.name = payload.name.strip()
         product.brand = payload.brand.strip()
@@ -898,28 +1058,25 @@ def update_seller_product(
         product.description = payload.description
 
         sale_status = "sold_out" if payload.sale_status == "sold_out" else "on_sale"
-        config.sale_status = sale_status
-        product.is_active = sale_status == "on_sale"
+        _apply_sale_status(product, config, sale_status)
         config.published_spec_version += 1
         config.ai_extract_status = "verified"
 
-        _sync_published_sizes_and_options(db, product, payload, cells)
-        _sync_product_ingredients(db, product)
+        _sync_published_sizes_and_options(
+            db, product, payload, cells, old_size_values, old_cell_state
+        )
+        _commit_product_with_ingredients(db, product.id)
 
-    db.commit()
     db.refresh(product)
     db.refresh(config)
     return _build_product_detail(db, product, config)
 
 
-def trigger_ai_extract(db: Session, product_id: UUID) -> SellerProductDetailResponse:
+def trigger_ai_extract(
+    db: Session, product_id: UUID, store_id: UUID
+) -> SellerProductDetailResponse:
     """상세 정보에서 AI 검수용 draft 셀만 생성/갱신하며 공식 ProductSize는 건드리지 않는다."""
-    ensure_seller_seed(db)
-    store = _get_default_store(db)
-    product = db.get(Product, product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다.")
-    config = _ensure_product_config(db, product, store)
+    product, config = _get_owned_product_and_config(db, product_id, store_id)
 
     existing_cells = {
         (c.size_label, _normalize_measure_key(c.measure_key)): c
@@ -1023,7 +1180,12 @@ def trigger_ai_extract(db: Session, product_id: UUID) -> SellerProductDetailResp
 
 
 def _build_order_code(order: Order) -> str:
-    return f"ORD-{order.created_at.strftime('%y%m%d')}-{str(order.id).split('-')[0].upper()}"
+    created_utc = (
+        order.created_at.astimezone(UTC)
+        if order.created_at.tzinfo is not None
+        else order.created_at.replace(tzinfo=UTC)
+    )
+    return f"ORD-{created_utc.strftime('%y%m%d')}-{str(order.id).split('-')[0].upper()}"
 
 
 def _derive_order_status(items: list[OrderItem]) -> str:
@@ -1039,9 +1201,27 @@ def _derive_order_status(items: list[OrderItem]) -> str:
     return "new"
 
 
-def _to_order_schema(order: Order, items: list[OrderItem]) -> SellerOrderSchema:
+def _is_partial_store_order(db: Session, order_id: UUID, owned_item_count: int) -> bool:
+    total_count = (
+        db.scalar(select(func.count(OrderItem.id)).where(OrderItem.order_id == order_id)) or 0
+    )
+    return total_count > owned_item_count
+
+
+def _to_order_schema(
+    order: Order, items: list[OrderItem], is_partial_store_order: bool = False
+) -> SellerOrderSchema:
     derived_status = _derive_order_status(items)
     primary = next((i for i in items if i.tracking_number), items[0] if items else None)
+    if is_partial_store_order:
+        # 멀티스토어 주문에서는 타 스토어 매출액이 노출되지 않도록 내 스토어 상품 금액만 계산한다
+        subtotal = sum(item.unit_price * item.quantity for item in items)
+        shipping = 0
+        total = subtotal
+    else:
+        subtotal = order.subtotal
+        shipping = order.shipping
+        total = order.total
     return SellerOrderSchema(
         order_id=order.id,
         order_code=_build_order_code(order),
@@ -1054,9 +1234,9 @@ def _to_order_schema(order: Order, items: list[OrderItem]) -> SellerOrderSchema:
         address_detail=order.address_detail,
         delivery_request=order.delivery_request,
         payment_method=order.payment_method,
-        subtotal=order.subtotal,
-        shipping=order.shipping,
-        total=order.total,
+        subtotal=subtotal,
+        shipping=shipping,
+        total=total,
         carrier=primary.carrier if primary else None,
         tracking_number=primary.tracking_number if primary else None,
         confirmed_at=next((i.confirmed_at for i in items if i.confirmed_at), None),
@@ -1077,62 +1257,133 @@ def _to_order_schema(order: Order, items: list[OrderItem]) -> SellerOrderSchema:
 
 
 def get_seller_orders(
-    db: Session, status: str | None = None, q: str | None = None
+    db: Session,
+    store_id: UUID,
+    order_status: str | None = None,
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
 ) -> SellerOrderListResponse:
-    ensure_seller_seed(db)
-    all_orders = db.scalars(select(Order).order_by(Order.created_at.desc())).all()
-    all_items = db.scalars(select(OrderItem)).all()
-    items_by_order: dict[UUID, list[OrderItem]] = defaultdict(list)
-    for item in all_items:
-        items_by_order[item.order_id].append(item)
-
-    statuses_by_order = {
-        o.id: _derive_order_status(items_by_order.get(o.id, [])) for o in all_orders
-    }
-    counts = SellerOrderCountsSchema(
-        all=len(all_orders),
-        new=sum(1 for s in statuses_by_order.values() if s == "new"),
-        preparing=sum(1 for s in statuses_by_order.values() if s == "preparing"),
-        shipping=sum(1 for s in statuses_by_order.values() if s == "shipping"),
-        delivered=sum(1 for s in statuses_by_order.values() if s == "delivered"),
-    )
-
-    if status and status != "all" and status not in ("new", "preparing", "shipping", "delivered"):
+    if (
+        order_status
+        and order_status != "all"
+        and order_status not in ("new", "preparing", "shipping", "delivered")
+    ):
         raise HTTPException(
-            status_code=400, detail=f"유효하지 않은 주문 상태 필터입니다: '{status}'"
+            status_code=400, detail=f"유효하지 않은 주문 상태 필터입니다: '{order_status}'"
         )
 
-    query_text = q.strip().lower() if q else ""
-    filtered_schemas: list[SellerOrderSchema] = []
-    for order in all_orders:
-        if status and status != "all" and statuses_by_order[order.id] != status:
-            continue
-        order_items = items_by_order.get(order.id, [])
-        schema = _to_order_schema(order, order_items)
-        if query_text:
-            haystack = " ".join(
-                [
-                    schema.order_code,
-                    schema.recipient_name,
-                    schema.phone,
-                    schema.tracking_number or "",
-                    *(item.name for item in order_items),
-                ]
-            ).lower()
-            if query_text not in haystack:
-                continue
-        filtered_schemas.append(schema)
+    owned_product_ids = _owned_product_ids_select(store_id)
 
-    db.commit()
-    return SellerOrderListResponse(counts=counts, orders=filtered_schemas)
+    item_total = func.count(OrderItem.id)
+    delivered_count = func.count(case((OrderItem.status == "delivered", 1)))
+    shipping_count = func.count(case((OrderItem.status == "shipping", 1)))
+    preparing_count = func.count(case((OrderItem.status == "preparing", 1)))
+    derived_status_expr = case(
+        (delivered_count == item_total, "delivered"),
+        (shipping_count > 0, "shipping"),
+        (preparing_count > 0, "preparing"),
+        else_="new",
+    )
+
+    order_status_subq = (
+        select(
+            OrderItem.order_id.label("order_id"),
+            derived_status_expr.label("derived_status"),
+        )
+        .where(OrderItem.product_id.in_(owned_product_ids))
+        .group_by(OrderItem.order_id)
+        .subquery()
+    )
+
+    count_rows = db.execute(
+        select(order_status_subq.c.derived_status, func.count()).group_by(
+            order_status_subq.c.derived_status
+        )
+    ).all()
+    count_map = {row[0]: int(row[1]) for row in count_rows}
+    counts = SellerOrderCountsSchema(
+        all=sum(count_map.values()),
+        new=count_map.get("new", 0),
+        preparing=count_map.get("preparing", 0),
+        shipping=count_map.get("shipping", 0),
+        delivered=count_map.get("delivered", 0),
+    )
+
+    orders_stmt = (
+        select(Order)
+        .join(order_status_subq, order_status_subq.c.order_id == Order.id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    )
+    if order_status and order_status != "all":
+        orders_stmt = orders_stmt.where(order_status_subq.c.derived_status == order_status)
+
+    query_text = q.strip() if q else ""
+    if query_text:
+        pattern = f"%{query_text}%"
+        order_code_expr = func.upper(
+            func.concat(
+                "ORD-",
+                func.to_char(func.timezone("UTC", Order.created_at), "YYMMDD"),
+                "-",
+                func.split_part(cast(Order.id, String), "-", 1),
+            )
+        )
+        matching_item_order_ids = select(OrderItem.order_id).where(
+            OrderItem.product_id.in_(owned_product_ids),
+            or_(
+                OrderItem.name.ilike(pattern),
+                OrderItem.tracking_number.ilike(pattern),
+            ),
+        )
+        orders_stmt = orders_stmt.where(
+            or_(
+                order_code_expr.ilike(pattern),
+                Order.recipient_name.ilike(pattern),
+                Order.phone.ilike(pattern),
+                Order.id.in_(matching_item_order_ids),
+            )
+        )
+
+    page_orders = db.scalars(orders_stmt.offset(offset).limit(limit)).all()
+    if not page_orders:
+        return SellerOrderListResponse(counts=counts, orders=[])
+
+    page_order_ids = [order.id for order in page_orders]
+    page_items = db.scalars(
+        select(OrderItem).where(
+            OrderItem.order_id.in_(page_order_ids),
+            OrderItem.product_id.in_(owned_product_ids),
+        )
+    ).all()
+    items_by_order: dict[UUID, list[OrderItem]] = defaultdict(list)
+    for item in page_items:
+        items_by_order[item.order_id].append(item)
+
+    total_item_counts = {
+        row[0]: int(row[1])
+        for row in db.execute(
+            select(OrderItem.order_id, func.count(OrderItem.id))
+            .where(OrderItem.order_id.in_(page_order_ids))
+            .group_by(OrderItem.order_id)
+        ).all()
+    }
+
+    return SellerOrderListResponse(
+        counts=counts,
+        orders=[
+            _to_order_schema(
+                order,
+                owned := items_by_order.get(order.id, []),
+                is_partial_store_order=total_item_counts.get(order.id, 0) > len(owned),
+            )
+            for order in page_orders
+        ],
+    )
 
 
-def confirm_order(db: Session, order_id: UUID) -> SellerOrderSchema:
-    ensure_seller_seed(db)
-    order = db.get(Order, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
-    items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
+def confirm_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSchema:
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
     current_status = _derive_order_status(items)
     if current_status != "new":
         raise HTTPException(
@@ -1145,11 +1396,14 @@ def confirm_order(db: Session, order_id: UUID) -> SellerOrderSchema:
             item.status = "preparing"
             item.confirmed_at = now
     db.commit()
-    return _to_order_schema(order, items)
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )
 
 
-def ship_order(db: Session, order_id: UUID, payload: ShipOrderRequest) -> SellerOrderSchema:
-    ensure_seller_seed(db)
+def ship_order(
+    db: Session, order_id: UUID, payload: ShipOrderRequest, store_id: UUID
+) -> SellerOrderSchema:
     carrier = payload.carrier.strip()
     tracking_number = payload.tracking_number.strip()
     if not carrier or not tracking_number:
@@ -1158,10 +1412,7 @@ def ship_order(db: Session, order_id: UUID, payload: ShipOrderRequest) -> Seller
             detail="택배사와 운송장 번호를 모두 입력해야 발송 처리할 수 있습니다.",
         )
 
-    order = db.get(Order, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
-    items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
     current_status = _derive_order_status(items)
     if current_status != "preparing":
         raise HTTPException(
@@ -1180,15 +1431,13 @@ def ship_order(db: Session, order_id: UUID, payload: ShipOrderRequest) -> Seller
             item.tracking_number = tracking_number
             item.shipped_at = now
     db.commit()
-    return _to_order_schema(order, items)
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )
 
 
-def deliver_order(db: Session, order_id: UUID) -> SellerOrderSchema:
-    ensure_seller_seed(db)
-    order = db.get(Order, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
-    items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
+def deliver_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSchema:
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
     current_status = _derive_order_status(items)
     if current_status != "shipping":
         raise HTTPException(
@@ -1205,16 +1454,24 @@ def deliver_order(db: Session, order_id: UUID) -> SellerOrderSchema:
             item.status = "delivered"
             item.delivered_at = now
     db.commit()
-    return _to_order_schema(order, items)
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )
 
 
 # --- 4. Product Q&A & Spec Recovery (#158) ---
 
 
-def _build_qna_response(db: Session) -> SellerQnaResponse:
-    products_by_id = {p.id: p.name for p in db.scalars(select(Product)).all()}
+def _build_qna_response(db: Session, store_id: UUID) -> SellerQnaResponse:
+    owned_product_ids = _owned_product_ids_select(store_id)
+    products_by_id = {
+        p.id: p.name
+        for p in db.scalars(select(Product).where(Product.id.in_(owned_product_ids))).all()
+    }
     inquiries = db.scalars(
-        select(SellerInquiry).order_by(SellerInquiry.created_at.desc())
+        select(SellerInquiry)
+        .where(SellerInquiry.product_id.in_(owned_product_ids))
+        .order_by(SellerInquiry.created_at.desc())
     ).all()
 
     pending_groups: dict[tuple[UUID, str], list[SellerInquiry]] = defaultdict(list)
@@ -1285,11 +1542,8 @@ def _build_qna_response(db: Session) -> SellerQnaResponse:
     )
 
 
-def get_seller_qna(db: Session) -> SellerQnaResponse:
-    ensure_seller_seed(db)
-    response = _build_qna_response(db)
-    db.commit()
-    return response
+def get_seller_qna(db: Session, store_id: UUID) -> SellerQnaResponse:
+    return _build_qna_response(db, store_id)
 
 
 def _upsert_spec_cell_and_size(
@@ -1321,6 +1575,7 @@ def _upsert_spec_cell_and_size(
                 sort_order=10,
             )
             db.add(size_row)
+        _ensure_not_below_min(size_row, normalized_key, numeric_value)
         setattr(size_row, normalized_key, numeric_value)
 
     cell = db.scalar(
@@ -1348,10 +1603,15 @@ def _upsert_spec_cell_and_size(
 
 
 def resolve_qna_cluster(
-    db: Session, inquiry_id: UUID, payload: ResolveQnaRequest
+    db: Session, inquiry_id: UUID, payload: ResolveQnaRequest, store_id: UUID
 ) -> ResolveQnaResponse:
-    ensure_seller_seed(db)
-    rep = db.get(SellerInquiry, inquiry_id)
+    owned_product_ids = _owned_product_ids_select(store_id)
+    rep = db.scalar(
+        select(SellerInquiry).where(
+            SellerInquiry.id == inquiry_id,
+            SellerInquiry.product_id.in_(owned_product_ids),
+        )
+    )
     if rep is None:
         raise HTTPException(status_code=404, detail="문의 내역을 찾을 수 없습니다.")
 
@@ -1487,7 +1747,7 @@ def resolve_qna_cluster(
     return ResolveQnaResponse(
         resolved_count=len(cluster_rows),
         affected_waiting_pets=affected_pets,
-        qna=_build_qna_response(db),
+        qna=_build_qna_response(db, store_id),
     )
 
 
@@ -1516,11 +1776,16 @@ def _to_inspection_schema(
     )
 
 
-def get_seller_inspections(db: Session) -> SellerInspectionListResponse:
-    ensure_seller_seed(db)
-    products_by_id = {p.id: p.name for p in db.scalars(select(Product)).all()}
+def get_seller_inspections(db: Session, store_id: UUID) -> SellerInspectionListResponse:
+    owned_product_ids = _owned_product_ids_select(store_id)
+    products_by_id = {
+        p.id: p.name
+        for p in db.scalars(select(Product).where(Product.id.in_(owned_product_ids))).all()
+    }
     rows = db.scalars(
-        select(SellerAiInspection).order_by(
+        select(SellerAiInspection)
+        .where(SellerAiInspection.product_id.in_(owned_product_ids))
+        .order_by(
             (SellerAiInspection.status != "pending"),
             SellerAiInspection.created_at.desc(),
         )
@@ -1534,7 +1799,6 @@ def get_seller_inspections(db: Session) -> SellerInspectionListResponse:
     fit_correction_count = sum(
         1 for r in rows if r.status == "pending" and r.inspection_type == "fit_correction"
     )
-    db.commit()
     return SellerInspectionListResponse(
         pending_count=pending_count,
         fit_correction_count=fit_correction_count,
@@ -1543,10 +1807,15 @@ def get_seller_inspections(db: Session) -> SellerInspectionListResponse:
 
 
 def decide_inspection(
-    db: Session, inspection_id: UUID, payload: DecideInspectionRequest
+    db: Session, inspection_id: UUID, payload: DecideInspectionRequest, store_id: UUID
 ) -> SellerInspectionItemSchema:
-    ensure_seller_seed(db)
-    insp = db.get(SellerAiInspection, inspection_id)
+    owned_product_ids = _owned_product_ids_select(store_id)
+    insp = db.scalar(
+        select(SellerAiInspection).where(
+            SellerAiInspection.id == inspection_id,
+            SellerAiInspection.product_id.in_(owned_product_ids),
+        )
+    )
     if insp is None:
         raise HTTPException(status_code=404, detail="검수 항목을 찾을 수 없습니다.")
     if insp.status != "pending":
@@ -1650,18 +1919,36 @@ def _to_review_schema(
     )
 
 
-def get_seller_reviews(db: Session) -> SellerReviewListResponse:
-    ensure_seller_seed(db)
-    products_by_id = {p.id: p.name for p in db.scalars(select(Product)).all()}
-    reviews = db.scalars(select(Review).order_by(Review.created_at.desc())).all()
-    replies_by_review = {
-        row.review_id: row for row in db.scalars(select(SellerReviewReply)).all()
+def get_seller_reviews(db: Session, store_id: UUID) -> SellerReviewListResponse:
+    owned_product_ids = _owned_product_ids_select(store_id)
+    products_by_id = {
+        p.id: p.name
+        for p in db.scalars(select(Product).where(Product.id.in_(owned_product_ids))).all()
     }
+    reviews = db.scalars(
+        select(Review)
+        .where(Review.product_id.in_(owned_product_ids))
+        .order_by(Review.created_at.desc())
+    ).all()
+    review_ids = [r.id for r in reviews]
+    replies_by_review = (
+        {
+            row.review_id: row
+            for row in db.scalars(
+                select(SellerReviewReply).where(SellerReviewReply.review_id.in_(review_ids))
+            ).all()
+        }
+        if review_ids
+        else {}
+    )
     images_by_review: dict[UUID, list[str]] = defaultdict(list)
-    for img in db.scalars(
-        select(ReviewImage).order_by(ReviewImage.sort_order, ReviewImage.id)
-    ).all():
-        images_by_review[img.review_id].append(img.s3_key)
+    if review_ids:
+        for img in db.scalars(
+            select(ReviewImage)
+            .where(ReviewImage.review_id.in_(review_ids))
+            .order_by(ReviewImage.sort_order, ReviewImage.id)
+        ).all():
+            images_by_review[img.review_id].append(img.s3_key)
 
     ratings = [r.rating for r in reviews if r.rating is not None]
     average_rating = round(sum(ratings) / len(ratings), 2) if ratings else 0.0
@@ -1693,7 +1980,6 @@ def get_seller_reviews(db: Session) -> SellerReviewListResponse:
         if count >= 2
     ]
 
-    db.commit()
     return SellerReviewListResponse(
         summary=SellerReviewSummarySchema(
             total_count=len(reviews),
@@ -1715,14 +2001,19 @@ def get_seller_reviews(db: Session) -> SellerReviewListResponse:
 
 
 def reply_review(
-    db: Session, review_id: UUID, payload: ReplyReviewRequest
+    db: Session, review_id: UUID, payload: ReplyReviewRequest, store_id: UUID
 ) -> SellerReviewItemSchema:
-    ensure_seller_seed(db)
     reply_text = payload.seller_reply.strip()
     if not reply_text:
         raise HTTPException(status_code=400, detail="판매자 답글 내용을 입력해주세요.")
 
-    review = db.get(Review, review_id)
+    owned_product_ids = _owned_product_ids_select(store_id)
+    review = db.scalar(
+        select(Review).where(
+            Review.id == review_id,
+            Review.product_id.in_(owned_product_ids),
+        )
+    )
     if review is None:
         raise HTTPException(status_code=404, detail="리뷰를 찾을 수 없습니다.")
 

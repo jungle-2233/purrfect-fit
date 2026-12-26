@@ -37,6 +37,12 @@ class SellerStoreSchema(ApiModel):
     store_name: str
 
 
+class SellerAccessResponse(ApiModel):
+    status: str
+    store_id: UUID
+    store_name: str
+
+
 class SellerDashboardBadgesSchema(ApiModel):
     pending_orders: int
     preparing_orders: int
