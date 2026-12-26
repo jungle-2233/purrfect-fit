@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LoginCard } from "@/components/LoginCard";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMyReviews } from "../hooks/useMyReviews";
 import type { FrequentPurchase, MyInquiry } from "../types";
@@ -19,7 +20,7 @@ export function MyPage({ inquiries, frequentExamples }: { inquiries: MyInquiry[]
   if (state.status === "failed") {
     return <p role="alert">강아지 정보를 불러오지 못했어요. 새로고침해 주세요.</p>;
   }
-  const { dog } = state;
+  const { dog, needsLogin } = state;
 
   return (
     <MyPageFrame title="마이페이지">
@@ -28,6 +29,8 @@ export function MyPage({ inquiries, frequentExamples }: { inquiries: MyInquiry[]
           <PetCard dog={dog} />
           <StandardCards dog={dog} />
         </>
+      ) : needsLogin ? (
+        <LoginCard next="/my-page">로그인하면 아이 정보와 맞춤 기준을 볼 수 있어요.</LoginCard>
       ) : (
         <section className="flex flex-col items-center gap-3 rounded-2xl border border-(--line) bg-white px-6 py-14 text-center">
           <h2 className="text-[22px] font-bold">아직 등록한 아이가 없어요</h2>

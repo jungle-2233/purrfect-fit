@@ -34,6 +34,11 @@ export function HomeFooter() {
           <p>이용안내 · 자주 묻는 질문</p>
           <p>교환 · 반품 안내</p>
           <p>이용약관 · 개인정보처리방침</p>
+          <p>
+            <Link href="/seller" className="hover:text-foreground">
+              판매자센터
+            </Link>
+          </p>
         </div>
       </div>
     </footer>

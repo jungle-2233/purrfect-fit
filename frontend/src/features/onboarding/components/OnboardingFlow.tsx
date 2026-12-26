@@ -19,8 +19,18 @@ export function OnboardingFlow() {
   const petName = getDisplayPetName(draft.name);
   const closingCopy = screen === "done" ? buildClosingCopy(draft) : null;
 
+  const saveError = flow.keepForLogin ? (
+    <>
+      로그인이 필요해요.{" "}
+      <Link href="/login?next=/onboarding" onClick={flow.keepForLogin} className="underline">로그인하기</Link>
+      <br />
+      로그인하면 이 화면으로 돌아와요. 적은 내용은 그대로 있어요.
+    </>
+  ) : flow.saveError;
+
   return (
     <main className="relative z-[5] flex flex-1 flex-col items-center justify-start px-6 pb-20 pt-10 sm:pt-16">
+      {flow.dialog}
       <div className="mb-3 flex h-7 items-center justify-center">
         {draft.photoConfirmed && (
           <div
@@ -71,7 +81,7 @@ export function OnboardingFlow() {
             onToggleNeed={flow.toggleNeed}
             onBack={() => flow.goToScreen("photo-first")}
             onContinue={flow.enterStack}
-            saveError={flow.saveError}
+            saveError={saveError}
             onSkipToDone={flow.finishAll}
           />
         )}
@@ -80,7 +90,7 @@ export function OnboardingFlow() {
           <FocusStack
             draft={draft}
             photos={flow.photos}
-            saveError={flow.saveError}
+            saveError={saveError}
             onBackToNeeds={() => flow.goToScreen("needs")}
             onSelectSection={flow.selectSection}
             onFinishSection={flow.finishSection}

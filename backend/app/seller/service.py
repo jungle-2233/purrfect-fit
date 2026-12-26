@@ -1,0 +1,272 @@
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.sql import Select
+
+from app.core.config import settings
+from app.orders.models import Order, OrderItem
+from app.products.models import Product, ProductOption
+from app.seller.models import (
+    SellerAiInspection,
+    SellerInquiry,
+    SellerProductConfig,
+    SellerSpecCell,
+    SellerStore,
+)
+from app.seller.schemas import (
+    DashboardProductItemSchema,
+    SellerDashboardBadgesSchema,
+    SellerDashboardKpisSchema,
+    SellerDashboardResponse,
+    SellerStoreSchema,
+    UrgentRequestSchema,
+)
+
+KST = ZoneInfo("Asia/Seoul")
+
+
+def build_image_url(key: str) -> str:
+    """S3 객체 키를 공개 이미지 URL로 변환한다 (PR #215와 동일 규칙)."""
+    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
+
+
+def owned_product_ids_select(store_id: UUID) -> Select[tuple[UUID]]:
+    """스토어가 소유한 상품 ID 서브쿼리."""
+    return select(SellerProductConfig.product_id).where(SellerProductConfig.store_id == store_id)
+
+
+def get_store_by_id(db: Session, store_id: UUID) -> SellerStore:
+    store = db.get(SellerStore, store_id)
+    if store is None:
+        raise HTTPException(status_code=404, detail="판매자 스토어를 찾을 수 없습니다.")
+    return store
+
+
+def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse:
+    store = get_store_by_id(db, store_id)
+    owned_product_ids = owned_product_ids_select(store_id)
+
+    pending_orders = (
+        db.scalar(
+            select(func.count(func.distinct(OrderItem.order_id))).where(
+                OrderItem.product_id.in_(owned_product_ids),
+                OrderItem.status == "new",
+            )
+        )
+        or 0
+    )
+    now_kst = datetime.now(KST)
+    today_start_utc = now_kst.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+    tomorrow_start_utc = today_start_utc + timedelta(days=1)
+    today_new_orders = (
+        db.scalar(
+            select(func.count(func.distinct(OrderItem.order_id)))
+            .join(Order, Order.id == OrderItem.order_id)
+            .where(
+                OrderItem.product_id.in_(owned_product_ids),
+                OrderItem.status == "new",
+                Order.created_at >= today_start_utc,
+                Order.created_at < tomorrow_start_utc,
+            )
+        )
+        or 0
+    )
+
+    preparing_orders = (
+        db.scalar(
+            select(func.count(func.distinct(OrderItem.order_id))).where(
+                OrderItem.product_id.in_(owned_product_ids),
+                OrderItem.status == "preparing",
+            )
+        )
+        or 0
+    )
+    pending_qna = (
+        db.scalar(
+            select(func.count(SellerInquiry.id)).where(
+                SellerInquiry.product_id.in_(owned_product_ids),
+                SellerInquiry.status == "pending_seller",
+            )
+        )
+        or 0
+    )
+    pending_inspections = (
+        db.scalar(
+            select(func.count(SellerAiInspection.id)).where(
+                SellerAiInspection.product_id.in_(owned_product_ids),
+                SellerAiInspection.status == "pending",
+            )
+        )
+        or 0
+    )
+    fit_corrections = (
+        db.scalar(
+            select(func.count(SellerAiInspection.id)).where(
+                SellerAiInspection.product_id.in_(owned_product_ids),
+                SellerAiInspection.status == "pending",
+                SellerAiInspection.inspection_type == "fit_correction",
+            )
+        )
+        or 0
+    )
+
+    product_config_rows = db.execute(
+        select(Product, SellerProductConfig)
+        .join(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(SellerProductConfig.store_id == store_id)
+        .order_by(Product.updated_at.desc(), Product.name)
+    ).all()
+    products = [row[0] for row in product_config_rows]
+    product_map = {p.id: p for p in products}
+    configs = {row[1].product_id: row[1] for row in product_config_rows}
+
+    stock_by_product: dict[UUID, int] = defaultdict(int)
+    for opt in db.scalars(
+        select(ProductOption).where(
+            ProductOption.product_id.in_(owned_product_ids),
+            ProductOption.is_active.is_(True),
+        )
+    ).all():
+        stock_by_product[opt.product_id] += opt.stock
+
+    pending_cells_by_product: dict[UUID, int] = defaultdict(int)
+    for cell in db.scalars(
+        select(SellerSpecCell).where(
+            SellerSpecCell.product_id.in_(owned_product_ids),
+            SellerSpecCell.cell_status.in_(("pending_anomaly", "pending_low_confidence")),
+        )
+    ).all():
+        pending_cells_by_product[cell.product_id] += 1
+
+    pending_insp_by_product: dict[UUID, int] = defaultdict(int)
+    pending_inspections_list = db.scalars(
+        select(SellerAiInspection)
+        .where(
+            SellerAiInspection.product_id.in_(owned_product_ids),
+            SellerAiInspection.status == "pending",
+        )
+        .order_by(SellerAiInspection.created_at.desc())
+    ).all()
+    for insp in pending_inspections_list:
+        pending_insp_by_product[insp.product_id] += 1
+
+    pending_qna_by_product: dict[UUID, int] = defaultdict(int)
+    ingredient_inquiries: list[SellerInquiry] = []
+    for inq in db.scalars(
+        select(SellerInquiry).where(
+            SellerInquiry.product_id.in_(owned_product_ids),
+            SellerInquiry.status == "pending_seller",
+        )
+    ).all():
+        pending_qna_by_product[inq.product_id] += 1
+        if inq.inquiry_type == "ingredient_source":
+            ingredient_inquiries.append(inq)
+
+    urgent_requests: list[UrgentRequestSchema] = []
+    for insp in pending_inspections_list:
+        prod = product_map.get(insp.product_id)
+        if prod is None:
+            continue
+        is_fit = insp.inspection_type == "fit_correction"
+        urgent_requests.append(
+            UrgentRequestSchema(
+                request_id=insp.id,
+                product_id=prod.id,
+                product_name=prod.name,
+                type=insp.inspection_type,  # type: ignore[arg-type]
+                title=(
+                    f"[{insp.size_label or '공통'}] 실착 치수 보정 제안 ({insp.target_field})"
+                    if is_fit
+                    else f"[{insp.size_label or '공통'}] 상세 치수 확인 요청 ({insp.target_field})"
+                ),
+                summary=insp.evidence_summary,
+                severity="danger" if is_fit else "warn",
+                target_href="/seller",
+            )
+        )
+
+    seen_ingredient_clusters: set[tuple[UUID, str]] = set()
+    for inq in ingredient_inquiries:
+        key = (inq.product_id, inq.cluster_key)
+        if key in seen_ingredient_clusters:
+            continue
+        seen_ingredient_clusters.add(key)
+        prod = product_map.get(inq.product_id)
+        if prod is None:
+            continue
+        urgent_requests.append(
+            UrgentRequestSchema(
+                request_id=inq.id,
+                product_id=prod.id,
+                product_name=prod.name,
+                type="ingredient_check",
+                title=f"알레르기 원료 확인 요청 ({inq.target_field or '성분'})",
+                summary=inq.question_text,
+                severity="danger" if inq.waiting_pet_count >= 3 else "warn",
+                target_href="/seller",
+            )
+        )
+
+    product_items: list[DashboardProductItemSchema] = []
+    for prod in products:
+        cfg = configs[prod.id]
+        pending_count = pending_cells_by_product.get(prod.id, 0)
+        insp_count = pending_insp_by_product.get(prod.id, 0)
+        qna_count = pending_qna_by_product.get(prod.id, 0)
+
+        if pending_count > 0 or insp_count > 0:
+            inspection_status = "needs_review"
+        elif qna_count > 0 or cfg.sale_status == "pending_review":
+            inspection_status = "unconfirmed"
+        else:
+            inspection_status = "verified"
+
+        total_stock = stock_by_product.get(prod.id, 0)
+        effective_sale_status = (
+            "sold_out"
+            if cfg.sale_status == "sold_out" or total_stock <= 0
+            else cfg.sale_status
+        )
+
+        product_items.append(
+            DashboardProductItemSchema(
+                product_id=prod.id,
+                name=prod.name,
+                brand=prod.brand,
+                category=prod.category,
+                category_detail=cfg.category_detail,
+                price=prod.price,
+                stock=total_stock,
+                sale_status=effective_sale_status,  # type: ignore[arg-type]
+                inspection_status=inspection_status,  # type: ignore[arg-type]
+                pending_cell_count=pending_count,
+                published_spec_version=cfg.published_spec_version,
+                image_url=build_image_url(prod.s3_key),
+                updated_at=cfg.updated_at,
+            )
+        )
+
+    return SellerDashboardResponse(
+        store=SellerStoreSchema(store_id=store.id, store_name=store.store_name),
+        badges=SellerDashboardBadgesSchema(
+            pending_orders=pending_orders,
+            preparing_orders=preparing_orders,
+            pending_qna=pending_qna,
+            pending_inspections=pending_inspections,
+            fit_corrections=fit_corrections,
+        ),
+        kpis=SellerDashboardKpisSchema(
+            today_new_orders=today_new_orders,
+            preparing_orders=preparing_orders,
+            unanswered_qna=pending_qna,
+            pending_inspections=pending_inspections,
+        ),
+        urgent_requests=urgent_requests,
+        products=product_items,
+    )

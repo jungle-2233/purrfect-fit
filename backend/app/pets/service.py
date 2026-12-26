@@ -7,12 +7,13 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.codes.ingredients import clean_name, find_ingredient_codes
+from app.codes.ingredients import find_ingredient_codes
 from app.codes.models import CommonCode
 from app.core import storage
 from app.core.images import Image
 from app.pets.models import Pet, PetAllergy, PetImage
 from app.pets.schemas import Allergy, Angle, PetCreate, PetImageRead, PetRead, PetUpdate
+from app.products.ingredients import normalize_name
 from app.users.models import User
 
 MAX_PETS = 3
@@ -146,7 +147,7 @@ def _with_codes(db: Session, allergies: list[dict[str, Any]]) -> list[dict[str, 
     codes = find_ingredient_codes(db, [item["name"] for item in allergies])
     found = {}
     for item in allergies:
-        name = clean_name(item["name"])
+        name = normalize_name(item["name"])
         code = codes.get(name)
         if item["code"] not in (None, code):
             raise HTTPException(

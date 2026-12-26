@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     db_max_overflow: int = 5
     cors_origins: list[str] = ["http://localhost:3000"]
+    image_base_url: str = ""
 
     jwt_secret_key: SecretStr = SecretStr("dev-only-change-me-jwt-secret-key-min-32-bytes")
     jwt_algorithm: str = "HS256"
