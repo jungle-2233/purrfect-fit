@@ -1,12 +1,18 @@
 from collections.abc import Collection
+from urllib.parse import quote
 from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
+from app.core.config import settings
 from app.products.ingredients import ReadIngredient, read_ingredients
 from app.products.models import IngredientAlias, Product, ProductIngredient
+
+
+def image_url(key: str) -> str:
+    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
 
 
 def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:
