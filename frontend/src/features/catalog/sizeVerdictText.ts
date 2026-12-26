@@ -1,0 +1,103 @@
+import type { PurchaseProduct } from "@/entities/product/api";
+import { withParticle } from "./particle";
+import type { MemberDog, ProductSizeVerdict, SizeVerdict } from "./types";
+
+type Item = Pick<PurchaseProduct, "sizes" | "sizeMeasureType" | "isStretchy" | "options" | "soldOut">;
+type Dog = Pick<MemberDog, "name" | "neckCm" | "chestCm" | "backCm">;
+export type SizeVerdictText = { badge: string; title: string; lines: string[]; needsMeasure: boolean };
+
+const PARTS = [
+  { key: "neck", cm: "neckCm", label: "목", full: "목둘레", small: "작아요" },
+  { key: "chest", cm: "chestCm", label: "가슴", full: "가슴둘레", small: "작아요" },
+  { key: "back", cm: "backCm", label: "등", full: "등 길이", small: "짧아요" },
+] as const;
+type Part = (typeof PARTS)[number];
+
+const ASK_SELLER = "사기 전에 판매자에게 확인해 주세요.";
+const NOT_STRETCHY = "신축성이 적혀 있지 않아서 안 늘어나는 옷으로 보고 판정했어요.";
+
+function misfit({ label, small }: Part, slack: number): string {
+  if (slack < 0) return `${withParticle(label, "이", "가")} ${-slack}cm ${small}`;
+  // 여유 5cm까지는 남아서 걸리는 일이 없다. 여기서 걸렸다면 여유가 모자란 것이다.
+  if (slack <= 5) return `${label} 여유가 ${slack}cm뿐이에요`;
+  return `${withParticle(label, "이", "가")} ${slack}cm 남아요`;
+}
+
+/** 맞지 않거나 애매한 부위의 이유. 예: ["목이 11cm 남아요", "등이 1cm 짧아요"] */
+function misfits(size: SizeVerdict): string[] {
+  return PARTS.flatMap((part) => {
+    const { verdict, slackCm } = size[part.key];
+    return verdict === "fit" || slackCm === null ? [] : [misfit(part, slackCm)];
+  });
+}
+
+function slacks(size: SizeVerdict): string {
+  return PARTS.map(({ key, label }) => `${label} ${size[key].slackCm}cm`).join(" · ");
+}
+
+function isSoldOut(item: Item, sizeId: string): boolean {
+  const options = item.options.filter((option) => option.sizeId === sizeId);
+  return item.soldOut || (options.length > 0 && options.every((option) => option.stock <= 0));
+}
+
+function unknownLines({ sizes }: ProductSizeVerdict, item: Item, missing: Part[]): string[] {
+  if (item.sizes.length === 0) return [`상품에 사이즈표가 없어요. ${ASK_SELLER}`];
+  if (item.sizeMeasureType === "body") return [`사이즈표가 옷 치수가 아니라 권장 몸 치수라서 비교하지 않았어요. ${ASK_SELLER}`];
+  if (item.sizeMeasureType === null) return [`사이즈표가 옷 치수인지 몸 치수인지 적혀 있지 않아요. ${ASK_SELLER}`];
+  if (missing.length > 0) return [`우리 아이의 ${missing.map(({ full }) => full).join(", ")}를 넣으면 비교할 수 있어요.`];
+
+  const unknown = sizes.filter(({ verdict }) => verdict === "unknown");
+  const size = unknown.find((candidate) => misfits(candidate).length === 0) ?? unknown[0];
+  const fits = PARTS.filter(({ key }) => size[key].verdict === "fit").map(({ label }) => label);
+  const blank = PARTS.filter(({ key }) => size[key].verdict === "unknown").map(({ full }) => full);
+  const known = [...(fits.length > 0 ? [`${withParticle(fits.join("·"), "은", "는")} 맞아요`] : []), ...misfits(size)];
+  return [
+    ...(known.length > 0 ? [`${size.sizeLabel} 사이즈 · ${known.join(", ")}.`] : []),
+    `${blank.join(", ")}는 상품에 적혀 있지 않아요. ${ASK_SELLER}`,
+  ];
+}
+
+function describe(result: ProductSizeVerdict, item: Item, dog: Dog): SizeVerdictText {
+  const find = (sizeId: string | null) => result.sizes.find((size) => size.sizeId === sizeId);
+
+  const recommended = find(result.recommendedSizeId);
+  if (result.verdict === "fit" && recommended) {
+    const lines = [`여유 · ${slacks(recommended)}`];
+    if (isSoldOut(item, recommended.sizeId)) {
+      const others = result.sizes.filter(
+        (size) => size.verdict === "fit" && size !== recommended && !isSoldOut(item, size.sizeId),
+      );
+      lines.push(`${recommended.sizeLabel} 사이즈는 지금 품절이에요.`);
+      lines.push(...others.map((size) => `${size.sizeLabel} 사이즈도 맞아요. 여유 · ${slacks(size)}`));
+    }
+    return { badge: "맞음", title: `${dog.name}에게 ${recommended.sizeLabel} 사이즈를 추천해요`, lines, needsMeasure: false };
+  }
+
+  const closest = find(result.closestSizeId);
+  if (closest && result.verdict !== "unknown") {
+    const ambiguous = result.verdict === "ambiguous";
+    return {
+      badge: ambiguous ? "애매" : "안 맞음",
+      title: ambiguous ? `${dog.name}에게 맞는지 애매해요` : `${dog.name}에게 맞는 사이즈가 없어요`,
+      lines: [`그나마 가까운 ${closest.sizeLabel} 사이즈 · ${misfits(closest).join(", ")}.`, "그래서 사이즈를 추천하지 않았어요."],
+      needsMeasure: false,
+    };
+  }
+
+  const comparable = item.sizes.length > 0 && item.sizeMeasureType === "garment";
+  const missing = comparable ? PARTS.filter(({ cm }) => dog[cm] === null) : [];
+  return {
+    badge: "모름",
+    title: `${dog.name}에게 맞는지 아직 몰라요`,
+    lines: unknownLines(result, item, missing),
+    needsMeasure: missing.length > 0,
+  };
+}
+
+/** 판정은 서버가 한다. 여기서는 결과를 글로 바꾸기만 한다. */
+export function sizeVerdictText(result: ProductSizeVerdict, item: Item, dog: Dog): SizeVerdictText {
+  const text = describe(result, item, dog);
+  // 신축성은 가슴 기준에만 쓰므로, 가슴을 비교한 결과를 보여 줄 때만 알린다.
+  const usedChest = !text.needsMeasure && result.sizes.some(({ chest }) => chest.slackCm !== null);
+  return item.isStretchy === null && usedChest ? { ...text, lines: [...text.lines, NOT_STRETCHY] } : text;
+}

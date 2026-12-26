@@ -12,6 +12,7 @@ import { PetFitCards } from "./PetFitCards";
 import { ProductGrid } from "./ProductGrid";
 import { ProductSpecs } from "./ProductSpecs";
 import { ProductOptions } from "./ProductOptions";
+import { SizeVerdictCard } from "./SizeVerdictCard";
 import { VestGallery } from "./VestGallery";
 
 export async function ProductDetail({ productId }: { productId: string }) {
@@ -54,6 +55,7 @@ export async function ProductDetail({ productId }: { productId: string }) {
               {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
             <ProductOptions item={item}>
+              {item.option === "사이즈" && <SizeVerdictCard item={item} />}
               {!vest && <PetFitCards item={item} />}
             </ProductOptions>
           </section>
