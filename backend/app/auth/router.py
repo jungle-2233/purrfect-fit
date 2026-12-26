@@ -1,0 +1,139 @@
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+
+from app.auth.dependencies import (
+    ACCESS_COOKIE_NAME,
+    REFRESH_COOKIE_NAME,
+    CurrentUserStrict,
+    ensure_allowed_origin,
+)
+from app.auth.schemas import AuthUserResponse, LoginRequest, MessageResponse, SignupRequest
+from app.auth.service import (
+    IssuedAuthResult,
+    authenticate_with_email,
+    register_user_with_email,
+    revoke_all_user_sessions,
+    revoke_session_family_by_refresh_token,
+    rotate_refresh_session,
+)
+from app.core.config import settings
+from app.core.db import DbSession
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _set_auth_cookies(response: Response, result: IssuedAuthResult) -> None:
+    response.set_cookie(
+        key=ACCESS_COOKIE_NAME,
+        value=result.access_token,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        max_age=settings.access_token_expire_minutes * 60,
+        path="/",
+    )
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=result.refresh_token,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        max_age=result.refresh_max_age_seconds,
+        path="/api/auth",
+    )
+
+
+def _clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie(
+        key=ACCESS_COOKIE_NAME,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        path="/",
+    )
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        path="/api/auth",
+    )
+
+
+@router.post(
+    "/signup",
+    response_model=AuthUserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(ensure_allowed_origin)],
+)
+def signup(payload: SignupRequest, response: Response, db: DbSession) -> AuthUserResponse:
+    result = register_user_with_email(db, payload)
+    _set_auth_cookies(response, result)
+    return result.user
+
+
+@router.post(
+    "/login",
+    response_model=AuthUserResponse,
+    dependencies=[Depends(ensure_allowed_origin)],
+)
+def login(payload: LoginRequest, response: Response, db: DbSession) -> AuthUserResponse:
+    result = authenticate_with_email(db, payload)
+    _set_auth_cookies(response, result)
+    return result.user
+
+
+@router.post(
+    "/refresh",
+    response_model=AuthUserResponse,
+    dependencies=[Depends(ensure_allowed_origin)],
+)
+def refresh(request: Request, response: Response, db: DbSession) -> AuthUserResponse:
+    raw_refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_refresh_token:
+        _clear_auth_cookies(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="로그인이 필요합니다.",
+        )
+
+    try:
+        result = rotate_refresh_session(db, raw_refresh_token)
+    except HTTPException:
+        _clear_auth_cookies(response)
+        raise
+
+    _set_auth_cookies(response, result)
+    return result.user
+
+
+@router.post(
+    "/logout",
+    response_model=MessageResponse,
+    dependencies=[Depends(ensure_allowed_origin)],
+)
+def logout(request: Request, response: Response, db: DbSession) -> MessageResponse:
+    revoke_session_family_by_refresh_token(db, request.cookies.get(REFRESH_COOKIE_NAME))
+    _clear_auth_cookies(response)
+    return MessageResponse(detail="로그아웃되었습니다.")
+
+
+@router.post(
+    "/logout-all",
+    response_model=MessageResponse,
+    dependencies=[Depends(ensure_allowed_origin)],
+)
+def logout_all(
+    response: Response,
+    db: DbSession,
+    current_user: CurrentUserStrict,
+) -> MessageResponse:
+    revoke_all_user_sessions(db, current_user.user_id)
+    _clear_auth_cookies(response)
+    return MessageResponse(detail="모든 기기에서 로그아웃되었습니다.")
+
+
+@router.get("/me", response_model=AuthUserResponse)
+def get_me(
+    current_user: CurrentUserStrict,
+) -> AuthUserResponse:
+    return current_user
