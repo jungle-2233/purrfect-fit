@@ -1,0 +1,366 @@
+import re
+from collections import defaultdict
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.orders.models import Order, OrderItem
+from app.seller.orders_schemas import (
+    SellerOrderCountsSchema,
+    SellerOrderItemSchema,
+    SellerOrderListResponse,
+    SellerOrderSchema,
+    ShipOrderRequest,
+)
+from app.seller.service import KST, build_order_status_subquery, owned_product_ids_select
+
+VALID_ORDER_STATUSES = frozenset({"new", "preparing", "shipping", "delivered"})
+TRACKING_NUMBER_PATTERN = re.compile(r"^[0-9-]{8,20}$")
+
+
+def _validate_tracking_fields(carrier: str, tracking_number: str) -> tuple[str, str]:
+    trimmed_carrier = carrier.strip()
+    trimmed_tracking = tracking_number.strip()
+    if not trimmed_carrier or not trimmed_tracking:
+        raise HTTPException(
+            status_code=400,
+            detail="택배사와 운송장 번호를 모두 입력해야 처리할 수 있습니다.",
+        )
+    if (
+        not TRACKING_NUMBER_PATTERN.fullmatch(trimmed_tracking)
+        or len(trimmed_tracking.replace("-", "")) < 8
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="송장번호는 숫자와 하이픈만 사용해 8~20자(숫자 8자리 이상)로 입력해 주세요.",
+        )
+    return trimmed_carrier, trimmed_tracking
+
+
+def _escape_like_pattern(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+
+
+def _build_order_code(order: Order) -> str:
+    created_utc = (
+        order.created_at.astimezone(UTC)
+        if order.created_at.tzinfo is not None
+        else order.created_at.replace(tzinfo=UTC)
+    )
+    created_kst = created_utc.astimezone(KST)
+    return f"ORD-{created_kst.strftime('%y%m%d')}-{str(order.id).split('-')[0].upper()}"
+
+
+def _derive_order_status(items: list[OrderItem]) -> str:
+    """처리해야 할 단계가 남은 쪽(new > preparing > shipping > delivered)을 대표 상태로 삼는다."""
+    if not items:
+        return "new"
+    statuses = {item.status for item in items}
+    if statuses == {"delivered"}:
+        return "delivered"
+    if "new" in statuses:
+        return "new"
+    if "preparing" in statuses:
+        return "preparing"
+    return "shipping"
+
+
+def _is_partial_store_order(db: Session, order_id: UUID, owned_item_count: int) -> bool:
+    total_count = (
+        db.scalar(select(func.count(OrderItem.id)).where(OrderItem.order_id == order_id)) or 0
+    )
+    return total_count > owned_item_count
+
+
+def _get_owned_order_and_items_for_update(
+    db: Session, order_id: UUID, store_id: UUID
+) -> tuple[Order, list[OrderItem]]:
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
+
+    owned_product_ids = owned_product_ids_select(store_id)
+    items = db.scalars(
+        select(OrderItem)
+        .where(
+            OrderItem.order_id == order.id,
+            OrderItem.product_id.in_(owned_product_ids),
+        )
+        .order_by(OrderItem.id)
+        .with_for_update()
+    ).all()
+    if not items:
+        # 다른 스토어 주문 ID의 존재 여부를 노출하지 않는다.
+        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.")
+    return order, list(items)
+
+
+def _to_order_schema(
+    order: Order, items: list[OrderItem], is_partial_store_order: bool = False
+) -> SellerOrderSchema:
+    derived_status = _derive_order_status(items)
+    primary = (
+        next((i for i in items if i.status == "shipping" and i.tracking_number), None)
+        or next((i for i in items if i.tracking_number), None)
+        or (items[0] if items else None)
+    )
+
+    if is_partial_store_order:
+        # 멀티스토어 주문에서는 타 스토어 매출액이 노출되지 않도록 내 스토어 상품 금액만 계산한다.
+        subtotal = sum(item.unit_price * item.quantity for item in items)
+        shipping = 0
+        total = subtotal
+    else:
+        subtotal = order.subtotal
+        shipping = order.shipping
+        total = order.total
+
+    return SellerOrderSchema(
+        order_id=order.id,
+        order_code=_build_order_code(order),
+        created_at=order.created_at,
+        status=derived_status,  # type: ignore[arg-type]
+        is_partial_store_order=is_partial_store_order,
+        recipient_name=order.recipient_name,
+        phone=order.phone,
+        postal_code=order.postal_code,
+        address=order.address,
+        address_detail=order.address_detail,
+        delivery_request=order.delivery_request,
+        payment_method=order.payment_method,
+        subtotal=subtotal,
+        shipping=shipping,
+        total=total,
+        carrier=primary.carrier if primary else None,
+        tracking_number=primary.tracking_number if primary else None,
+        confirmed_at=next((i.confirmed_at for i in items if i.confirmed_at), None),
+        shipped_at=next((i.shipped_at for i in items if i.shipped_at), None),
+        delivered_at=next((i.delivered_at for i in items if i.delivered_at), None),
+        items=[
+            SellerOrderItemSchema(
+                order_item_id=item.id,
+                product_id=item.product_id,
+                option_id=item.option_id,
+                name=item.name,
+                option=item.option,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                status=item.status,  # type: ignore[arg-type]
+                carrier=item.carrier,
+                tracking_number=item.tracking_number,
+                confirmed_at=item.confirmed_at,
+                shipped_at=item.shipped_at,
+                delivered_at=item.delivered_at,
+            )
+            for item in items
+        ],
+    )
+
+
+def get_seller_orders(
+    db: Session,
+    store_id: UUID,
+    order_status: str | None = None,
+    q: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> SellerOrderListResponse:
+    if order_status and order_status != "all" and order_status not in VALID_ORDER_STATUSES:
+        raise HTTPException(
+            status_code=400, detail=f"유효하지 않은 주문 상태 필터입니다: '{order_status}'"
+        )
+
+    owned_product_ids = owned_product_ids_select(store_id)
+    order_status_subq = build_order_status_subquery(owned_product_ids)
+
+    count_rows = db.execute(
+        select(order_status_subq.c.derived_status, func.count()).group_by(
+            order_status_subq.c.derived_status
+        )
+    ).all()
+    count_map = {row[0]: int(row[1]) for row in count_rows}
+    counts = SellerOrderCountsSchema(
+        all=sum(count_map.values()),
+        new=count_map.get("new", 0),
+        preparing=count_map.get("preparing", 0),
+        shipping=count_map.get("shipping", 0),
+        delivered=count_map.get("delivered", 0),
+    )
+
+    orders_stmt = (
+        select(Order)
+        .join(order_status_subq, order_status_subq.c.order_id == Order.id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    )
+    if order_status and order_status != "all":
+        orders_stmt = orders_stmt.where(order_status_subq.c.derived_status == order_status)
+
+    query_text = q.strip() if q else ""
+    if query_text:
+        pattern = f"%{_escape_like_pattern(query_text)}%"
+        order_code_expr = func.upper(
+            func.concat(
+                "ORD-",
+                func.to_char(func.timezone("Asia/Seoul", Order.created_at), "YYMMDD"),
+                "-",
+                func.split_part(cast(Order.id, String), "-", 1),
+            )
+        )
+        matching_item_order_ids = select(OrderItem.order_id).where(
+            OrderItem.product_id.in_(owned_product_ids),
+            or_(
+                OrderItem.name.ilike(pattern, escape="\\"),
+                OrderItem.tracking_number.ilike(pattern, escape="\\"),
+            ),
+        )
+        orders_stmt = orders_stmt.where(
+            or_(
+                order_code_expr.ilike(pattern, escape="\\"),
+                Order.recipient_name.ilike(pattern, escape="\\"),
+                Order.phone.ilike(pattern, escape="\\"),
+                Order.id.in_(matching_item_order_ids),
+            )
+        )
+
+    filtered_total = (
+        db.scalar(select(func.count()).select_from(orders_stmt.order_by(None).subquery())) or 0
+    )
+    page_orders = db.scalars(orders_stmt.offset(offset).limit(limit)).all()
+    if not page_orders:
+        return SellerOrderListResponse(
+            counts=counts,
+            total_count=filtered_total,
+            limit=limit,
+            offset=offset,
+            orders=[],
+        )
+
+    page_order_ids = [order.id for order in page_orders]
+    page_items = db.scalars(
+        select(OrderItem)
+        .where(
+            OrderItem.order_id.in_(page_order_ids),
+            OrderItem.product_id.in_(owned_product_ids),
+        )
+        .order_by(OrderItem.id)
+    ).all()
+    items_by_order: dict[UUID, list[OrderItem]] = defaultdict(list)
+    for item in page_items:
+        items_by_order[item.order_id].append(item)
+
+    total_item_counts = {
+        row[0]: int(row[1])
+        for row in db.execute(
+            select(OrderItem.order_id, func.count(OrderItem.id))
+            .where(OrderItem.order_id.in_(page_order_ids))
+            .group_by(OrderItem.order_id)
+        ).all()
+    }
+
+    return SellerOrderListResponse(
+        counts=counts,
+        total_count=filtered_total,
+        limit=limit,
+        offset=offset,
+        orders=[
+            _to_order_schema(
+                order,
+                owned := items_by_order.get(order.id, []),
+                is_partial_store_order=total_item_counts.get(order.id, 0) > len(owned),
+            )
+            for order in page_orders
+        ],
+    )
+
+
+def confirm_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSchema:
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
+    target_items = [item for item in items if item.status == "new"]
+    if not target_items:
+        raise HTTPException(
+            status_code=400,
+            detail="신규 주문(new) 상태의 상품이 없어 발주 확인할 수 없습니다.",
+        )
+
+    now = datetime.now(UTC)
+    for item in target_items:
+        item.status = "preparing"
+        item.confirmed_at = now
+    db.commit()
+
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )
+
+
+def ship_order(
+    db: Session, order_id: UUID, payload: ShipOrderRequest, store_id: UUID
+) -> SellerOrderSchema:
+    carrier, tracking_number = _validate_tracking_fields(payload.carrier, payload.tracking_number)
+
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
+    target_items = [item for item in items if item.status == "preparing"]
+    if not target_items:
+        raise HTTPException(
+            status_code=400,
+            detail="배송 준비(preparing) 상태의 상품이 없어 송장 발송할 수 없습니다.",
+        )
+
+    now = datetime.now(UTC)
+    for item in target_items:
+        item.status = "shipping"
+        item.carrier = carrier
+        item.tracking_number = tracking_number
+        item.shipped_at = now
+    db.commit()
+
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )
+
+
+def update_order_tracking(
+    db: Session, order_id: UUID, payload: ShipOrderRequest, store_id: UUID
+) -> SellerOrderSchema:
+    """배송 중(shipping) 품목의 택배사·송장번호 오기입을 정정한다."""
+    carrier, tracking_number = _validate_tracking_fields(payload.carrier, payload.tracking_number)
+
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
+    target_items = [item for item in items if item.status == "shipping"]
+    if not target_items:
+        raise HTTPException(
+            status_code=400,
+            detail="배송 중(shipping) 상태의 상품이 없어 송장을 수정할 수 없습니다.",
+        )
+
+    for item in target_items:
+        item.carrier = carrier
+        item.tracking_number = tracking_number
+    db.commit()
+
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )
+
+
+def deliver_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSchema:
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
+    target_items = [item for item in items if item.status == "shipping"]
+    if not target_items:
+        raise HTTPException(
+            status_code=400,
+            detail="배송 중(shipping) 상태의 상품이 없어 배송 완료 처리할 수 없습니다.",
+        )
+
+    now = datetime.now(UTC)
+    for item in target_items:
+        item.status = "delivered"
+        item.delivered_at = now
+    db.commit()
+
+    return _to_order_schema(
+        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    )

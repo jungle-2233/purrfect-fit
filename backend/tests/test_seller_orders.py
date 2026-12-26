@@ -1,0 +1,518 @@
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.auth.security import hash_password
+from app.core.db import engine, get_db
+from app.main import app
+from app.orders.models import Order, OrderItem
+from app.products.models import Product, ProductOption
+from app.seller.models import SellerProductConfig, SellerStore
+from app.users.models import AuthIdentity, User
+
+ORIGIN = {"Origin": "http://localhost:3000"}
+
+
+@pytest.fixture()
+def db_session() -> Iterator[Session]:
+    connection = engine.connect()
+    transaction = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+
+def _create_user(db: Session, password: str, label: str = "테스트") -> User:
+    user = User(email=f"seller-orders-{uuid4().hex[:8]}@example.com", display_name=label)
+    db.add(user)
+    db.flush()
+    db.add(
+        AuthIdentity(
+            user_id=user.id,
+            provider="email",
+            password_hash=hash_password(password),
+        )
+    )
+    db.flush()
+    return user
+
+
+def _login(client: TestClient, email: str, password: str) -> None:
+    res = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": password},
+        headers=ORIGIN,
+    )
+    assert res.status_code == 200
+
+
+def _create_store_product(
+    db: Session, owner: User, store_name: str, product_name: str, price: int
+) -> tuple[SellerStore, Product, ProductOption]:
+    store = SellerStore(user_id=owner.id, store_name=store_name)
+    product = Product(
+        name=product_name,
+        brand="도그아이",
+        category="clothes",
+        price=price,
+        s3_key="products/vest/main.png",
+    )
+    db.add_all([store, product])
+    db.flush()
+    db.add(SellerProductConfig(product_id=product.id, store_id=store.id))
+    option = ProductOption(product_id=product.id, name="M", stock=10, sort_order=1)
+    db.add(option)
+    db.flush()
+    return store, product, option
+
+
+def test_orders_auth_validation_and_store_isolation(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller_a = _create_user(db_session, password, "판매자A")
+    seller_b = _create_user(db_session, password, "판매자B")
+    buyer = _create_user(db_session, password, "구매자")
+
+    _, prod_a, opt_a = _create_store_product(db_session, seller_a, "스토어A", "상품A", 30000)
+    _, prod_b, opt_b = _create_store_product(db_session, seller_b, "스토어B", "상품B", 20000)
+
+    order_b = Order(
+        user_id=buyer.id,
+        subtotal=20000,
+        shipping=3000,
+        total=23000,
+        recipient_name="타스토어고객",
+        phone="010-1111-2222",
+        postal_code="06236",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add(order_b)
+    db_session.flush()
+    db_session.add(
+        OrderItem(
+            order_id=order_b.id,
+            product_id=prod_b.id,
+            option_id=opt_b.id,
+            name=prod_b.name,
+            option=opt_b.name,
+            quantity=1,
+            unit_price=20000,
+            status="new",
+        )
+    )
+    db_session.flush()
+
+    def _override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        with TestClient(app) as anon_client:
+            assert anon_client.get("/api/seller/orders").status_code == 401
+
+        with TestClient(app) as buyer_client:
+            _login(buyer_client, buyer.email, password)
+            assert buyer_client.get("/api/seller/orders").status_code == 403
+
+        with TestClient(app) as client_a:
+            _login(client_a, seller_a.email, password)
+            bad_status = client_a.get("/api/seller/orders", params={"status": "cancelled"})
+            assert bad_status.status_code == 400
+
+            list_res = client_a.get("/api/seller/orders")
+            assert list_res.status_code == 200
+            assert list_res.json()["orders"] == []
+            assert list_res.json()["counts"]["all"] == 0
+
+            # 다른 스토어 주문은 존재 여부를 노출하지 않고 404를 반환한다.
+            confirm_other = client_a.post(
+                f"/api/seller/orders/{order_b.id}/confirm", headers=ORIGIN
+            )
+            assert confirm_other.status_code == 404
+            ship_other = client_a.post(
+                f"/api/seller/orders/{order_b.id}/ship",
+                json={"carrier": "CJ대한통운", "trackingNumber": "1234567890"},
+                headers=ORIGIN,
+            )
+            assert ship_other.status_code == 404
+            tracking_other = client_a.patch(
+                f"/api/seller/orders/{order_b.id}/tracking",
+                json={"carrier": "CJ대한통운", "trackingNumber": "1234567890"},
+                headers=ORIGIN,
+            )
+            assert tracking_other.status_code == 404
+            deliver_other = client_a.post(
+                f"/api/seller/orders/{order_b.id}/deliver", headers=ORIGIN
+            )
+            assert deliver_other.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+    assert prod_a.id != prod_b.id
+    assert opt_a.id != opt_b.id
+
+
+def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller_a = _create_user(db_session, password, "판매자A")
+    seller_b = _create_user(db_session, password, "판매자B")
+    buyer = _create_user(db_session, password, "구매자")
+
+    _, prod_a1, opt_a1 = _create_store_product(db_session, seller_a, "스토어A", "겨울 패딩", 40000)
+    prod_a2 = Product(
+        name="방수 조끼",
+        brand="도그아이",
+        category="clothes",
+        price=15000,
+        s3_key="products/vest/main.png",
+    )
+    db_session.add(prod_a2)
+    db_session.flush()
+    store_a = db_session.query(SellerStore).filter_by(user_id=seller_a.id).one()
+    db_session.add(SellerProductConfig(product_id=prod_a2.id, store_id=store_a.id))
+    opt_a2 = ProductOption(product_id=prod_a2.id, name="L", stock=5, sort_order=1)
+    db_session.add(opt_a2)
+    _, prod_b, opt_b = _create_store_product(
+        db_session, seller_b, "스토어B", "타스토어 간식", 25000
+    )
+
+    order = Order(
+        user_id=buyer.id,
+        created_at=datetime(2026, 12, 25, 23, 30, tzinfo=UTC),
+        subtotal=80000,
+        shipping=3000,
+        total=83000,
+        recipient_name="홍길동",
+        phone="010-2222-3333",
+        postal_code="06236",
+        address="서울 강남구",
+        payment_method="card",
+    )
+    db_session.add(order)
+    db_session.flush()
+    item_new = OrderItem(
+        order_id=order.id,
+        product_id=prod_a1.id,
+        option_id=opt_a1.id,
+        name=prod_a1.name,
+        option=opt_a1.name,
+        quantity=1,
+        unit_price=40000,
+        status="new",
+    )
+    item_shipping = OrderItem(
+        order_id=order.id,
+        product_id=prod_a2.id,
+        option_id=opt_a2.id,
+        name=prod_a2.name,
+        option=opt_a2.name,
+        quantity=1,
+        unit_price=15000,
+        status="shipping",
+        carrier="한진택배",
+        tracking_number="99887766",
+    )
+    item_other_store = OrderItem(
+        order_id=order.id,
+        product_id=prod_b.id,
+        option_id=opt_b.id,
+        name=prod_b.name,
+        option=opt_b.name,
+        quantity=1,
+        unit_price=25000,
+        status="new",
+    )
+    db_session.add_all([item_new, item_shipping, item_other_store])
+    db_session.flush()
+
+    def _override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        with TestClient(app) as client_a:
+            _login(client_a, seller_a.email, password)
+
+            res = client_a.get("/api/seller/orders")
+            assert res.status_code == 200
+            body = res.json()
+            assert body["counts"] == {
+                "all": 1,
+                "new": 1,
+                "preparing": 0,
+                "shipping": 0,
+                "delivered": 0,
+            }
+            order_data = body["orders"][0]
+            assert order_data["isPartialStoreOrder"] is True
+            assert order_data["subtotal"] == 55000
+            assert order_data["shipping"] == 0
+            assert order_data["total"] == 55000
+            assert order_data["status"] == "new"
+            assert {i["orderItemId"] for i in order_data["items"]} == {
+                str(item_new.id),
+                str(item_shipping.id),
+            }
+            assert {i["optionId"] for i in order_data["items"]} == {
+                str(opt_a1.id),
+                str(opt_a2.id),
+            }
+            assert order_data["orderCode"].startswith("ORD-261226-")
+
+            # 부분 발송 데드락 없이 shipping 품목을 먼저 배송 완료할 수 있다.
+            deliver_res = client_a.post(
+                f"/api/seller/orders/{order.id}/deliver", headers=ORIGIN
+            )
+            assert deliver_res.status_code == 200
+            assert deliver_res.json()["status"] == "new"
+
+            # 남은 new 품목 발주 확인 -> 송장 발송 -> 배송 완료.
+            confirm_res = client_a.post(
+                f"/api/seller/orders/{order.id}/confirm", headers=ORIGIN
+            )
+            assert confirm_res.status_code == 200
+            assert confirm_res.json()["status"] == "preparing"
+
+            blank_ship = client_a.post(
+                f"/api/seller/orders/{order.id}/ship",
+                json={"carrier": "   ", "trackingNumber": "111"},
+                headers=ORIGIN,
+            )
+            assert blank_ship.status_code == 400
+
+            for bad_tracking in ("asdf1234", "1234567", "--------", "1" * 21):
+                bad_format_ship = client_a.post(
+                    f"/api/seller/orders/{order.id}/ship",
+                    json={"carrier": "CJ대한통운", "trackingNumber": bad_tracking},
+                    headers=ORIGIN,
+                )
+                assert bad_format_ship.status_code == 400
+
+            ship_res = client_a.post(
+                f"/api/seller/orders/{order.id}/ship",
+                json={"carrier": "CJ대한통운", "trackingNumber": "1234567890"},
+                headers=ORIGIN,
+            )
+            assert ship_res.status_code == 200
+            assert ship_res.json()["status"] == "shipping"
+            original_shipped_at = ship_res.json()["shippedAt"]
+
+            # 송장 오타 정정 시 shippedAt은 유지하고 택배사·송장번호만 바꾼다.
+            tracking_res = client_a.patch(
+                f"/api/seller/orders/{order.id}/tracking",
+                json={"carrier": "롯데택배", "trackingNumber": "9876-5432-1098"},
+                headers=ORIGIN,
+            )
+            assert tracking_res.status_code == 200
+            tracking_body = tracking_res.json()
+            assert tracking_body["carrier"] == "롯데택배"
+            assert tracking_body["trackingNumber"] == "9876-5432-1098"
+            assert tracking_body["shippedAt"] == original_shipped_at
+
+            final_deliver = client_a.post(
+                f"/api/seller/orders/{order.id}/deliver", headers=ORIGIN
+            )
+            assert final_deliver.status_code == 200
+            assert final_deliver.json()["status"] == "delivered"
+
+            # 배송 완료 후 송장 수정은 400이다.
+            assert (
+                client_a.patch(
+                    f"/api/seller/orders/{order.id}/tracking",
+                    json={"carrier": "한진택배", "trackingNumber": "111122223333"},
+                    headers=ORIGIN,
+                ).status_code
+                == 400
+            )
+
+            # 이미 모두 배송 완료된 주문에 중복 전이는 400이다.
+            assert (
+                client_a.post(f"/api/seller/orders/{order.id}/confirm", headers=ORIGIN).status_code
+                == 400
+            )
+            # 타 스토어 품목은 영향받지 않아야 한다.
+            db_session.refresh(item_other_store)
+            assert item_other_store.status == "new"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_order_search_kst_code_and_like_escape(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller = _create_user(db_session, password, "판매자")
+    buyer = _create_user(db_session, password, "구매자")
+    _, prod, opt = _create_store_product(db_session, seller, "검색스토어", "100% 면티", 19000)
+
+    utc_order = Order(
+        user_id=buyer.id,
+        created_at=datetime(2026, 12, 25, 23, 55, tzinfo=UTC),
+        subtotal=19000,
+        shipping=3000,
+        total=22000,
+        recipient_name="김철수",
+        phone="010-5555-6666",
+        postal_code="01234",
+        address="서울",
+        payment_method="card",
+    )
+    other_order = Order(
+        user_id=buyer.id,
+        created_at=datetime(2026, 12, 24, 12, 0, tzinfo=UTC),
+        subtotal=19000,
+        shipping=3000,
+        total=22000,
+        recipient_name="박영희",
+        phone="010-7777-8888",
+        postal_code="01234",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add_all([utc_order, other_order])
+    db_session.flush()
+    db_session.add_all(
+        [
+            OrderItem(
+                order_id=utc_order.id,
+                product_id=prod.id,
+                option_id=opt.id,
+                name="100% 면티",
+                option="M",
+                quantity=1,
+                unit_price=19000,
+                status="new",
+            ),
+            OrderItem(
+                order_id=other_order.id,
+                product_id=prod.id,
+                option_id=opt.id,
+                name="일반 조끼",
+                option="M",
+                quantity=1,
+                unit_price=19000,
+                status="new",
+            ),
+        ]
+    )
+    db_session.flush()
+
+    def _override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        with TestClient(app) as client:
+            _login(client, seller.email, password)
+            # UTC 기준 12/25 23:55는 KST 기준 12/26 08:55이므로 ORD-261226으로 검색된다.
+            kst_res = client.get("/api/seller/orders", params={"q": "ORD-261226"})
+            assert kst_res.status_code == 200
+            assert [o["orderId"] for o in kst_res.json()["orders"]] == [str(utc_order.id)]
+
+            prev_day_res = client.get("/api/seller/orders", params={"q": "ORD-261225"})
+            assert prev_day_res.status_code == 200
+            assert prev_day_res.json()["orders"] == []
+
+            # '%'가 와일드카드가 아닌 리터럴로 이스케이프되어 해당 상품만 매칭된다.
+            pct_res = client.get("/api/seller/orders", params={"q": "100%"})
+            assert pct_res.status_code == 200
+            assert [o["orderId"] for o in pct_res.json()["orders"]] == [str(utc_order.id)]
+
+            under_res = client.get("/api/seller/orders", params={"q": "_"})
+            assert under_res.status_code == 200
+            assert under_res.json()["orders"] == []
+            assert under_res.json()["totalCount"] == 0
+
+            # 페이지네이션 totalCount / limit / offset 확인
+            paged_1 = client.get("/api/seller/orders", params={"limit": 1, "offset": 0})
+            assert paged_1.status_code == 200
+            assert paged_1.json()["totalCount"] == 2
+            assert paged_1.json()["limit"] == 1
+            assert len(paged_1.json()["orders"]) == 1
+
+            paged_2 = client.get("/api/seller/orders", params={"limit": 1, "offset": 1})
+            assert paged_2.status_code == 200
+            assert paged_2.json()["totalCount"] == 2
+            assert paged_2.json()["orders"][0]["orderId"] != paged_1.json()["orders"][0]["orderId"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_dashboard_badges_match_derived_order_tab_counts(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller = _create_user(db_session, password, "판매자")
+    buyer = _create_user(db_session, password, "구매자")
+    store, prod_1, opt_1 = _create_store_product(db_session, seller, "정합스토어", "상품1", 10000)
+    prod_2 = Product(
+        name="상품2",
+        brand="도그아이",
+        category="clothes",
+        price=12000,
+        s3_key="products/vest/main.png",
+    )
+    db_session.add(prod_2)
+    db_session.flush()
+    db_session.add(SellerProductConfig(product_id=prod_2.id, store_id=store.id))
+    opt_2 = ProductOption(product_id=prod_2.id, name="L", stock=5, sort_order=1)
+    db_session.add(opt_2)
+
+    mixed_order = Order(
+        user_id=buyer.id,
+        subtotal=22000,
+        shipping=3000,
+        total=25000,
+        recipient_name="혼합고객",
+        phone="010-1234-5678",
+        postal_code="01234",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add(mixed_order)
+    db_session.flush()
+    db_session.add_all(
+        [
+            OrderItem(
+                order_id=mixed_order.id,
+                product_id=prod_1.id,
+                option_id=opt_1.id,
+                name="상품1",
+                option="M",
+                quantity=1,
+                unit_price=10000,
+                status="new",
+            ),
+            OrderItem(
+                order_id=mixed_order.id,
+                product_id=prod_2.id,
+                option_id=opt_2.id,
+                name="상품2",
+                option="L",
+                quantity=1,
+                unit_price=12000,
+                status="preparing",
+            ),
+        ]
+    )
+    db_session.flush()
+
+    def _override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        with TestClient(app) as client:
+            _login(client, seller.email, password)
+            orders_res = client.get("/api/seller/orders").json()
+            dash_res = client.get("/api/seller/dashboard").json()
+            assert orders_res["counts"]["new"] == 1
+            assert orders_res["counts"]["preparing"] == 0
+            assert dash_res["badges"]["pendingOrders"] == orders_res["counts"]["new"]
+            assert dash_res["badges"]["preparingOrders"] == orders_res["counts"]["preparing"]
+    finally:
+        app.dependency_overrides.clear()

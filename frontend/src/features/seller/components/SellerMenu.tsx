@@ -22,7 +22,7 @@ const MENU_GROUPS: SellerMenuGroup[] = [
   {
     title: "주문 · 배송",
     items: [
-      { label: "주문 · 발송 관리", isUpcoming: true },
+      { label: "주문 · 발송 관리", href: "/seller/orders", badgeKey: "pendingOrders" },
       { label: "취소 · 교환 · 반품", isUpcoming: true },
     ],
   },
