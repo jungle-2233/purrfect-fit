@@ -10,6 +10,9 @@
 - 견종은 `seed.py`의 `BREED` 코드로 저장합니다. 목록에 없는 견종은 `etc`, 모르면 `null`입니다.
 - 3D 강아지 정보는 `pet_models` 표에 있습니다. 아래 제안에는 없는 내용입니다.
 - 강아지 API는 `GET/POST /api/pets`, `GET/PATCH /api/pets/{petId}`, `POST /api/pets/{petId}/allergies`입니다. 필드는 아래 "강아지 정보" 표에서 `imageUrl`만 뺀 것입니다. 사진은 S3가 생기면 추가합니다.
+- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 사진(`images`, `photoUrl`)만 더 있습니다. 사진은 S3가 생길 때까지 그 브라우저에만 강아지별로 저장합니다.
+- 견종을 화면에 보여 줄 때는 `frontend/src/entities/pet/breeds.ts`의 이름을 씁니다. `seed.py`의 `BREED`를 고치면 이 파일도 똑같이 고칩니다.
+- 화면은 고친 칸만 PATCH로 보냅니다. 알레르기는 저장하기 직전에 다시 읽어, 그 사이 다른 곳에서 더한 원료를 지우지 않습니다.
 - 알레르기 저장 규칙
   - PATCH로 보낸 `allergies`는 저장된 목록을 전부 바꿉니다. 하나만 더할 때는 `POST /api/pets/{petId}/allergies`를 씁니다.
   - `code`를 안 보내면 백엔드가 이름으로 찾습니다. 사전에 없는 이름은 `code`를 `null`로 저장하고 "모름"으로 판정합니다. 이름과 맞지 않는 `code`는 422입니다.
@@ -20,8 +23,8 @@
 
 따라 하지 않습니다. 이 코드를 고치는 것도 먼저 확인받습니다.
 
-- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)에는 `petId`, `gender`, `neuterStatus`가 없습니다. `allergies`와 `preferences`는 `string[]`이고, 사진은 `photoUrl`입니다.
-- 같은 파일의 `MockPetProfile`은 데모 로그인용이고 `backLengthCm`, `confirmedAllergens`를 씁니다.
+- 프론트에는 `gender`, `neuterStatus`를 넣는 칸이 아직 없습니다. API는 받습니다.
+- `frontend/src/entities/pet/types.ts`의 `MockPetProfile`은 데모 로그인용이고 `backLengthCm`, `confirmedAllergens`를 씁니다.
 
 ## 강아지 정보
 
