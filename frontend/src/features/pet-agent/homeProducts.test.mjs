@@ -13,6 +13,8 @@ const { fetchClosetProducts, fetchRecommendations } = await import("./api.ts");
 const { pickHomeProducts } = await import("./homeProducts.ts");
 const { products } = await import("../../entities/product/shopProducts.ts");
 const { SAMPLE_CATALOG } = await import("../../entities/product/catalog.ts");
+const { matchesTag, tagLabels, productTagNames } = await import("../../entities/product/tags.ts");
+const { evaluateCatalog } = await import("./evaluator.ts");
 hooks.deregister();
 
 function evaluate(categoryTab, allergens = ["닭"]) {
@@ -82,4 +84,36 @@ test("공통 상품은 쇼핑몰에 한 번씩 등록하고 판매 중인 상품
   for (const id of ids) assert.equal(products.filter(item => item.productId === id).length, 1, id);
   assert.equal(products.find(item => item.productId === "d489b7d8-5fcf-460a-9486-417548256161").selected, "M");
   assert.equal(products.find(item => item.productId === "9a2c2ed3-1763-4c66-8560-1b4aca85c5db").selected, "15g×4p");
+});
+
+test("상품 태그 표시명과 취향 비교는 상품 코드만 사용한다", () => {
+  assert.equal(productTagNames.size, 37);
+  assert.deepEqual(tagLabels(["chicken", "thickness_thick", "waterproof"]), ["치킨", "두꺼움", "방수"]);
+  for (const product of products) assert.equal(tagLabels(product.tags).length, product.tags.length);
+  const matches = (tags, value, category = "clothes") => matchesTag({ tags, category }, value);
+  assert.ok(matches(["lightweight"], "가벼운 옷"));
+  assert.ok(!matches(["lightweight"], "가벼운 옷", "gear"));
+  assert.ok(matches(["soft_texture"], "부드러운 간식", "snack"));
+  assert.ok(matches(["rustling"], "바스락거리는 소리"));
+  assert.ok(!matches(["no_leg_insertion"], "다리 끼움"));
+  assert.ok(!matches([], "다리 끼우는 옷"));
+  assert.ok(matches(["all_in_one"], "다리 끼우는 옷"));
+  assert.ok(matches(["all_in_one", "no_leg_insertion"], "다리 끼우는 옷"));
+});
+
+test("다리 끼움 비선호는 올인원 충돌을 우선하고 미확인 상품은 단정하지 않는다", () => {
+  const evaluateTags = (tags) => evaluateCatalog({
+    catalog: [{ ...SAMPLE_CATALOG[0], category: "clothes", tags, sizeVerdict: "fit",
+      alreadyPurchased: false, price: 100, unknownIngredients: [] }],
+    pet: { confirmedAllergens: [], preferences: [], dislikes: ["다리 끼우는 옷"] },
+    categoryTab: "all", activeConditions: [], pinnedIds: [], previousRecommendedIds: [],
+    dismissedMismatchIds: [], scenarioId: "home",
+  });
+  for (const tags of [["all_in_one"], ["leg_insertion"], ["all_in_one", "no_leg_insertion"]]) {
+    const [item] = evaluateTags(tags).excluded;
+    assert.deepEqual(item.conflictReasons, ["비선호 요소 포함: 다리 끼우는 옷"]);
+    assert.deepEqual(item.reasons, []);
+  }
+  assert.ok(evaluateTags(["no_leg_insertion"]).recommended[0].reasons.includes("다리 끼움 없음"));
+  assert.ok(!evaluateTags([]).recommended[0].reasons.includes("다리 끼움 없음"));
 });
