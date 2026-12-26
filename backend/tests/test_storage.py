@@ -76,6 +76,7 @@ def test_local_files_cannot_escape_the_folder(tmp_path, monkeypatch):
     (folder / "pets" / "a.txt").write_bytes(b"text")
     monkeypatch.setattr(storage, "UPLOAD_DIR", folder)
     monkeypatch.setattr(settings, "s3_bucket", "")
+    monkeypatch.setattr(settings, "cookie_secure", False)
     client = TestClient(app)
     assert client.get("/api/files/pets/a.jpg").content == b"photo"
     for path in ["pets/a.txt", "pets/none.jpg", "..%2Fsecret.jpg", "pets%2F..%2F..%2Fsecret.jpg",
@@ -83,6 +84,11 @@ def test_local_files_cannot_escape_the_folder(tmp_path, monkeypatch):
         assert client.get(f"/api/files/{path}").status_code == 404
     monkeypatch.setattr(settings, "s3_bucket", "test-bucket")
     assert client.get("/api/files/pets/a.jpg").status_code == 404
+
+
+def test_production_starts_without_bucket():
+    production = Settings(cookie_secure=True, jwt_secret_key="x" * 32, s3_bucket="", s3_region="")
+    assert production.s3_bucket == ""
 
 
 def test_bucket_and_region_go_together():

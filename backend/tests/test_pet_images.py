@@ -18,6 +18,7 @@ WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"webp"
 def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(settings, "s3_bucket", "")
+    monkeypatch.setattr(settings, "cookie_secure", False)
     return tmp_path
 
 
@@ -144,6 +145,9 @@ def test_wrong_form_is_rejected(client, pet):
     assert client.put(f"{url}/front", files=two).status_code == 422
     assert client.put(f"{url}/front", json={}).status_code == 422
     assert client.put(f"{url}/front", content=b"broken", headers=broken).status_code == 422
+    no_type = client.put(f"{url}/front", content=b"broken")
+    assert "content-type" not in no_type.request.headers
+    assert no_type.status_code == 422
     assert client.put(f"{url}/top", files={"file": JPG}).status_code == 422
 
 
@@ -154,6 +158,22 @@ def test_failed_file_save_leaves_nothing_in_db(client, db, pet, monkeypatch, tmp
     monkeypatch.setattr(storage, "UPLOAD_DIR", blocked)
     assert upload(client, pet["petId"], PNG).status_code == 503
     assert client.get(f"/api/pets/{pet['petId']}").json()["images"] == before
+
+
+def test_production_without_bucket_only_rejects_uploads(
+    client, db, pet, folder, monkeypatch, caplog
+):
+    url = upload(client, pet["petId"]).json()["images"][0]["imageUrl"]
+    [old] = files(folder)
+    monkeypatch.setattr(settings, "cookie_secure", True)
+    assert upload(client, pet["petId"], PNG, angle="left").status_code == 503
+    assert "S3_BUCKET" in caplog.text
+    assert files(folder) == [old]
+    assert [row.angle for row in saved(db, pet["petId"])] == ["front"]
+    assert client.get(url).status_code == 404
+    # 다른 API는 그대로 쓸 수 있다
+    assert client.get("/ready").status_code == 200
+    assert client.get(f"/api/pets/{pet['petId']}").status_code == 200
 
 
 def test_failed_db_save_removes_new_file_and_keeps_old(client, db, pet, folder, monkeypatch):

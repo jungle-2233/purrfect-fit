@@ -42,6 +42,8 @@ async def read_image(request: Request) -> Image:
     FastAPI의 File()은 로그인을 확인하기 전에 파일을 끝까지 받는다. 그래서 직접 읽으며,
     라우터 함수에서 로그인 의존성보다 뒤에 적어야 로그인하지 않은 요청의 파일을 받지 않는다.
     """
+    if "content-type" not in request.headers:  # 없으면 MultiPartParser가 KeyError를 낸다
+        raise HTTPException(422, "file 칸에 사진 한 장을 보내야 합니다.")
     parser = MultiPartParser(request.headers, _limited(request), max_files=1, max_fields=0)
     try:
         form = await parser.parse()

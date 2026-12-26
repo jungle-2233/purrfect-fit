@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     cookie_samesite: str = "lax"
 
-    # 사진을 저장할 S3. 비어 있으면 이 컴퓨터의 폴더에 저장한다 (app/core/storage.py)
+    # 사진을 저장할 S3. 비어 있으면 개발에서는 이 컴퓨터의 폴더에 저장하고,
+    # 운영에서는 저장하지 않는다
     s3_bucket: str = ""
     s3_region: str = ""
     local_api_url: str = "http://localhost:8000"  # 폴더에 저장한 사진의 주소 앞부분
