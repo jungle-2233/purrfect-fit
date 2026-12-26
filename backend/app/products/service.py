@@ -13,8 +13,9 @@ from app.products.models import (
     Product,
     ProductIngredient,
     ProductOption,
+    ProductSize,
 )
-from app.products.schemas import ProductPage, ProductSort, ProductSummary
+from app.products.schemas import ImageBlock, ProductDetail, ProductPage, ProductSort, ProductSummary
 from app.seller.models import SellerProductConfig
 
 PAGE_SIZE = 20
@@ -81,6 +82,73 @@ def list_products(
         )
         items = [_summary(product, sold_out) for product, sold_out in rows]
     return ProductPage(items=items, total=total, page=page, page_size=PAGE_SIZE)
+
+
+def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
+    row = db.execute(_visible_products().where(Product.id == product_id)).one_or_none()
+    if row is None:
+        return None
+    product, sold_out = row
+    sizes = (
+        db.execute(
+            select(
+                ProductSize.id.label("size_id"),
+                ProductSize.size_label,
+                ProductSize.neck_min_cm,
+                ProductSize.neck_cm,
+                ProductSize.chest_min_cm,
+                ProductSize.chest_cm,
+                ProductSize.back_min_cm,
+                ProductSize.back_cm,
+                ProductSize.sleeve_cm,
+                ProductSize.width_cm,
+            )
+            .where(ProductSize.product_id == product_id)
+            .order_by(ProductSize.sort_order, ProductSize.id)
+        )
+        .mappings()
+        .all()
+    )
+    options = (
+        db.execute(
+            select(
+                ProductOption.id.label("option_id"),
+                ProductOption.size_id,
+                ProductOption.name,
+                ProductOption.extra_price,
+                ProductOption.stock,
+            )
+            .where(ProductOption.product_id == product_id, ProductOption.is_active)
+            .order_by(ProductOption.sort_order, ProductOption.id)
+        )
+        .mappings()
+        .all()
+    )
+    ingredients = db.scalars(
+        select(ProductIngredient)
+        .where(ProductIngredient.product_id == product_id)
+        .order_by(ProductIngredient.id)
+    ).all()
+    description = None
+    if product.description is not None:
+        description = [
+            ImageBlock(type="image", image_url=image_url(block["s3_key"]))
+            if block["type"] == "image"
+            else block
+            for block in product.description
+        ]
+    return ProductDetail(
+        **_summary(product, sold_out).model_dump(),
+        sizes=sizes,
+        options=options,
+        ingredients=ingredients,
+        description=description,
+        tags=product.tags,
+        raw_ingredients=product.raw_ingredients,
+        raw_materials=product.raw_materials,
+        is_stretchy=product.is_stretchy,
+        size_measure_type=product.size_measure_type,
+    )
 
 
 def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:

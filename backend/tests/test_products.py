@@ -5,9 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
-from app.products.models import Product
+from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.seller.models import SellerProductConfig, SellerStore
 
 
 @pytest.fixture
@@ -59,3 +61,65 @@ def test_search_and_pagination(client, db):
         page = client.get("/api/products", params={**params, "page": 2, "sort": sort}).json()
         assert [p["price"] for p in page["items"]] == [last]
     assert client.get("/api/products", params={**params, "page": 3}).json()["items"] == []
+
+
+def test_visibility_and_stock(client, db):
+    name = str(uuid4())
+    store = SellerStore(store_name="테스트")
+    db.add(store)
+    db.flush()
+    inactive = add_product(db, name, is_active=False)
+    pending, sold, empty, normal = [add_product(db, name) for _ in range(4)]
+    for pid, status in [(pending, "pending_review"), (sold, "sold_out"), (empty, "on_sale")]:
+        db.add(SellerProductConfig(product_id=pid, store_id=store.id, sale_status=status))
+    for pid in (normal, sold, empty):
+        db.add(ProductOption(product_id=pid, name="단일", stock=int(pid != empty), sort_order=1))
+    db.flush()
+    items = client.get("/api/products", params={"q": name}).json()["items"]
+    assert {p["productId"]: p["isSoldOut"] for p in items} == {
+        str(normal): False,
+        str(sold): True,
+        str(empty): True,
+    }
+    for pid in (inactive, pending, uuid4()):
+        assert client.get(f"/api/products/{pid}").status_code == 404
+    assert client.get(f"/api/products/{sold}").json()["isSoldOut"] is True
+
+
+def test_detail(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "image_base_url", "https://example.org/img/")
+    pid = add_product(
+        db,
+        "상의",
+        description=[
+            {"type": "text", "text": "소개"},
+            {"type": "image", "s3_key": "products/detail.png"},
+        ],
+    )
+    size = ProductSize(product_id=pid, size_label="M", chest_min_cm=30, chest_cm=35, sort_order=2)
+    db.add_all([size, ProductSize(product_id=pid, size_label="S", sort_order=1)])
+    db.flush()
+    db.add_all(
+        [
+            ProductOption(product_id=pid, name="M", size_id=size.id, stock=0, sort_order=1),
+            ProductOption(product_id=pid, name="숨김", stock=5, is_active=False, sort_order=2),
+            ProductIngredient(product_id=pid, raw_name="가금류"),
+        ]
+    )
+    db.flush()
+    data = client.get(f"/api/products/{pid}").json()
+    assert data["imageUrl"] == "https://example.org/img/products/a%20b.jpg"
+    assert data["description"] == [
+        {"type": "text", "text": "소개"},
+        {"type": "image", "imageUrl": "https://example.org/img/products/detail.png"},
+    ]
+    assert [s["sizeLabel"] for s in data["sizes"]] == ["S", "M"]
+    assert data["sizes"][1]["chestMinCm"] == 30
+    assert data["isSoldOut"] is True
+    assert [o["sizeId"] for o in data["options"]] == [str(size.id)]
+    assert data["ingredients"] == [{"rawName": "가금류", "ingredientCode": None}]
+
+
+@pytest.mark.parametrize("suffix", ["?page=0", "?sort=invalid", "/invalid"])
+def test_bad_request(client, suffix):
+    assert client.get("/api/products" + suffix).status_code == 422

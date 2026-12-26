@@ -21,3 +21,51 @@ class ProductPage(ApiModel):
     total: int
     page: int
     page_size: int
+
+
+class Size(ApiModel):
+    size_id: UUID
+    size_label: str
+    neck_min_cm: float | None
+    neck_cm: float | None
+    chest_min_cm: float | None
+    chest_cm: float | None
+    back_min_cm: float | None
+    back_cm: float | None
+    sleeve_cm: float | None
+    width_cm: float | None
+
+
+class Option(ApiModel):
+    option_id: UUID
+    size_id: UUID | None
+    name: str
+    extra_price: int
+    stock: int
+
+
+class Ingredient(ApiModel):
+    raw_name: str
+    ingredient_code: str | None
+
+
+class TextBlock(ApiModel):
+    type: Literal["text"]
+    text: str
+
+
+class ImageBlock(ApiModel):
+    type: Literal["image"]
+    image_url: str
+
+
+class ProductDetail(ProductSummary):
+    sizes: list[Size]
+    options: list[Option]
+    ingredients: list[Ingredient]
+    raw_ingredients: str | None
+    raw_materials: str | None
+    tags: list[str]
+    description: list[TextBlock | ImageBlock] | None
+    is_stretchy: bool | None
+    size_measure_type: Literal["garment", "body"] | None
