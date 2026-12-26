@@ -4,6 +4,10 @@
 1. 배경의 밝은 무채색(벽, 바닥 등)을 흰색으로 본다. 틀릴 수 있어서 일부만 고친다.
 2. 강아지 털에는 푸른색과 초록색이 없으므로, 그렇게 보이면 조명 탓으로 보고 없앤다.
 3. 그늘은 털을 어둡게만 만들므로, 여러 장이면 밝게 나온 쪽의 밝기를 쓴다.
+
+시바견처럼 색 있는 털과 흰 털이 함께 있으면 둘을 나눠 읽는다. 섞어서 읽으면 칙칙한 중간색이 된다.
+이때 부위별 색은 색 있는 털의 색이고, 흰 털의 색은 white에 따로 담는다.
+흰 털이 차지하는 비율도 함께 돌려주어, 한 색 3D가 더 넓은 쪽 색을 고를 수 있게 한다.
 """
 
 import numpy as np
@@ -12,6 +16,7 @@ from scipy.ndimage import distance_transform_edt
 from .models import EARS, EYES, HIPS, NOSE, PAWS, SHOULDERS, Dog
 
 PARTS = ("base", "back", "belly", "chest", "legs", "head", "muzzle", "tail", "ears")
+KEYS = (*PARTS, "white")
 WHOLE_BODY_VIEWS = ("front", "right", "left", "back")
 
 LIT = (50, 90)  # 밝기 순서로 이 구간(%)의 털만 쓴다. 아래는 그늘, 위는 번쩍이는 털이다
@@ -20,7 +25,18 @@ MAX_GAIN = 1.25  # 밝기 보정 한계
 SAME = 9.0  # 바탕색과 이보다 덜 다르면 같은 색으로 본다. 그늘 때문에 생기는 차이다
 SPREAD = 14.0  # 사진끼리 이보다 더 다르면 색을 정하지 않는다
 MIN_PIXELS = 150
+TONE_GAP = 0.27  # 색 있는 털과 흰 털의 채도(1 - 파랑÷빨강)가 이만큼은 달라야 두 색으로 본다
+TONE_SHARE = 0.12  # 두 색이 각각 이만큼은 보여야 한다
+DARK = 0.12  # 밝은 털의 이만큼보다 어두우면 검은 털로 본다
+MAX_DARK = 0.25  # 검은 털이 이보다 많으면 채도로 나눌 수 없다
+CREAM = 0.3  # 흰 털의 채도가 이보다 크면 노란 조명인지 크림색 털인지 알 수 없다
+TOO_BRIGHT = 1.6  # 색 있는 털이 바탕보다 이만큼 넘게 밝으면 귀 안쪽 살이나 빛 번짐이다
+# 초록이 파랑과 빨강 사이의 어디쯤인지. 털은 이 안에 있고, 벗어나면 조명 때문에 분홍빛이나 연두빛이 도는 것이다
+DEEP_HUE = (0.28, 0.46)  # 색 있는 털
+PALE_HUE = (0.4, 0.6)  # 흰 털
+WHITE_LEVEL = 0.92  # 흰 털의 가장 밝은 성분. 흰 털의 밝기는 조명 때문에 알 수 없어 색감만 읽는다
 SKIN_RED = 3.0  # 같은 사진의 다른 털보다 이만큼 붉으면 맨살이 비치는 것으로 본다
+LAB_WEIGHT = (0.5, 1, 1)  # 밝기는 그늘 때문에도 달라지므로 색의 차이를 잴 때 절반만 친다
 MAX_SKIN = 0.35  # 맨살이 이보다 많이 보이면 털 색으로 쓰지 않는다
 
 
@@ -48,8 +64,8 @@ def _lab(linear: np.ndarray) -> np.ndarray:
 
 
 def _distance(a: np.ndarray, b: np.ndarray) -> float:
-    """두 색의 차이. 밝기는 그늘 때문에도 달라지므로 절반만 친다."""
-    return float(np.linalg.norm((_lab(a) - _lab(b)) * (0.5, 1, 1)))
+    """두 색의 차이"""
+    return float(np.linalg.norm((_lab(a) - _lab(b)) * LAB_WEIGHT))
 
 
 def _light(dog: Dog, pixels: np.ndarray) -> np.ndarray:
@@ -82,12 +98,47 @@ def _fur_like(color: np.ndarray) -> np.ndarray:
     return np.array([red, green, blue])
 
 
+def _vivid(pixels: np.ndarray) -> np.ndarray:
+    """채도. 흰색·회색은 0에 가깝고 황색·갈색은 1에 가깝다. 그늘져도 거의 그대로다."""
+    return 1 - pixels[..., 2] / np.maximum(pixels[..., 0], 1e-4)
+
+
+def _tones(pixels: np.ndarray) -> tuple[float, float] | None:
+    """흰 털과 색 있는 털의 평균 채도. 한 가지 색이거나 검은 털이 많으면 None"""
+    luminance = pixels.mean(1)
+    bright = np.percentile(luminance, 90)
+    lit = _vivid(pixels[luminance > 0.35 * bright])
+    if len(lit) < 2 * MIN_PIXELS or (luminance < DARK * bright).mean() > MAX_DARK:
+        return None
+    best, tones = 0.0, None
+    for cut in np.arange(0.1, 0.8, 0.02):  # 두 무리의 차이가 가장 뚜렷한 자리에서 나눈다
+        share = (lit < cut).mean()
+        if TONE_SHARE < share < 1 - TONE_SHARE:
+            low, high = float(lit[lit < cut].mean()), float(lit[lit >= cut].mean())
+            clear = share * (1 - share) * (high - low) ** 2
+            if clear > best:
+                best, tones = clear, (low, high)
+    return tones if tones and tones[1] - tones[0] > TONE_GAP else None
+
+
+def _in_hue(color: np.ndarray, between: tuple[float, float]) -> np.ndarray:
+    """초록과 파랑을 반대로 조금씩 옮겨 털에 있는 색감으로 되돌린다. 빨강과 전체 밝기는 그대로 둔다."""
+    red, green, blue = _fur_like(color)
+    if red - blue < 1e-3:
+        return np.array([red, green, blue])
+    want = np.clip((green - blue) / (red - blue), *between)
+    move = (want * (red - blue) - (green - blue)) / (2 - want)
+    return np.array([red, green + move, max(blue - move, 0.0)])
+
+
 class _Fur:
     """사진 한 장의 털. 조명을 보정한 색과, 털이 아닌 곳을 뺀 자리를 갖고 있다."""
 
     def __init__(self, dog: Dog):
         raw = _linear(np.asarray(dog.image, float))
         self.dog = dog
+        self.white: np.ndarray | None = None  # 색 있는 털과 나눈 흰 털의 색
+        self.white_share: float | None = None  # 두 색일 때 흰 털이 차지하는 비율(0~1)
         self.pixels = raw * _light(dog, raw)
         ys, xs = np.nonzero(dog.mask)
         self.size = float(np.hypot(np.ptp(ys), np.ptp(xs)))
@@ -105,6 +156,34 @@ class _Fur:
         if whole is not None:
             self.pixels = self.pixels * (_fur_like(whole) / np.maximum(whole, 1e-3))
 
+    def split(self) -> bool:
+        """색 있는 털과 흰 털이 함께 있으면 fur에는 색 있는 털만 남기고 흰 털 색을 따로 둔다."""
+        tones = _tones(self.pixels[self.fur])
+        if tones is None:
+            return False
+        # 두 색이 섞여 자라는 경계는 빼고, 색이 또렷한 쪽만 쓴다
+        vivid = _vivid(self.pixels)
+        self.white_share = self._share(vivid < tones[0], vivid > tones[1])
+        self.white = self.color(vivid < tones[0])
+        self.fur &= vivid > tones[1]
+        return True
+
+    def _share(self, pale: np.ndarray, deep: np.ndarray) -> float | None:
+        """검은 털을 뺀 털 가운데 흰 털에 더 가까운 털의 비율. pale, deep은 두 색이 또렷한 자리다.
+
+        흰 털에 바닥 색이 비치면 채도만으로는 갈색 털과 헷갈려서 밝기도 함께 본다.
+        """
+        luminance = self.pixels.mean(-1)
+        counted = self.fur & (luminance >= DARK * np.percentile(luminance[self.fur], 90))
+        if not (counted & pale).any() or not (counted & deep).any():
+            return None
+        lab = _lab(self.pixels) * LAB_WEIGHT
+        to_white, to_colored = (
+            np.linalg.norm(lab[counted] - np.median(lab[counted & area], axis=0), axis=-1)
+            for area in (pale, deep)
+        )
+        return float((to_white < to_colored).mean())
+
     def near(self, point: np.ndarray, radius: float) -> np.ndarray:
         return np.hypot(self.columns - point[0], self.rows - point[1]) < radius
 
@@ -118,7 +197,12 @@ class _Fur:
             return None
         luminance = found.mean(1)
         low, high = np.percentile(luminance, LIT)
-        return np.median(found[(luminance >= low) & (luminance <= high)], axis=0)
+        lit = np.median(found[(luminance >= low) & (luminance <= high)], axis=0)
+        if self.white is None:
+            return lit
+        # 색 있는 털은 밝은 쪽일수록 빛이 번져 옅게 찍힌다. 색감은 전체에서, 밝기만 밝은 쪽에서 읽는다
+        hue = np.median(found / np.maximum(luminance, 1e-3)[:, None], axis=0)
+        return hue * lit.mean() / hue.mean()
 
     def areas(self, view: str) -> dict[str, np.ndarray]:
         """이 사진에서 믿고 고를 수 있는 부위의 자리"""
@@ -146,9 +230,13 @@ class _Fur:
         return found
 
 
-def _agree(colors: list[np.ndarray]) -> np.ndarray | None:
-    """사진마다 읽은 색의 가운데 값. 서로 너무 다르면 None"""
-    middle = np.median(colors, axis=0)
+def _agree(colors: list[np.ndarray], hue_only: bool = False) -> np.ndarray | None:
+    """사진마다 읽은 색의 가운데 값. 서로 너무 다르면 None. hue_only면 밝기 차이는 조명 탓으로 보고 무시한다."""
+    if hue_only:
+        level = np.mean([c.mean() for c in colors])
+        colors = [c * level / max(c.mean(), 1e-3) for c in colors]
+    # 밝기를 맞춘 색은 카메라마다 조금씩 치우치므로 평균을 낸다
+    middle = np.mean(colors, axis=0) if hue_only else np.median(colors, axis=0)
     return middle if max(_distance(c, middle) for c in colors) <= SPREAD else None
 
 
@@ -177,21 +265,52 @@ def _belly(dog: Dog, base: np.ndarray) -> tuple[np.ndarray | None, str | None]:
     return _fur_like(base * color / np.maximum(others, 1e-3)), None
 
 
-def read_colors(dogs: dict[str, Dog]) -> tuple[dict[str, str | None], dict[str, str]]:
-    """돌려주는 값: {부위: "#rrggbb"}, {못 읽은 부위: 이유}. 배 사진은 배 색에만 쓴다."""
-    colors: dict[str, str | None] = dict.fromkeys(PARTS)
+def _white_share(furs: dict[str, _Fur]) -> float | None:
+    """사진들의 평균. 정면은 가슴이, 뒤는 엉덩이가 크게 보이므로 옆 사진이 있으면 옆 사진만 쓴다."""
+    shares = {view: fur.white_share for view, fur in furs.items() if fur.white_share is not None}
+    sides = [share for view, share in shares.items() if view in ("right", "left")]
+    return round(float(np.mean(sides or list(shares.values()))), 2) if shares else None
+
+
+def read_colors(
+    dogs: dict[str, Dog],
+) -> tuple[dict[str, str | None], float | None, dict[str, str]]:
+    """돌려주는 값: {부위: "#rrggbb"}, 흰 털의 비율, {못 읽은 부위: 이유}. 배 사진은 배 색에만 쓴다.
+
+    흰 털의 비율은 두 색일 때만 있고, 아니면 None이다.
+    """
+    colors: dict[str, str | None] = dict.fromkeys(KEYS)
     furs = {view: _Fur(dogs[view]) for view in WHOLE_BODY_VIEWS if view in dogs}
+    split = {view for view, fur in furs.items() if fur.split()}
+    two_tone = len(split) * 2 >= len(furs) > 0
+    if two_tone:  # 두 색으로 나뉘지 않은 사진은 흰 털이 섞여 있으므로 쓰지 않는다
+        furs = {view: fur for view, fur in furs.items() if view in split}
+    elif split:
+        furs = {view: _Fur(dogs[view]) for view in furs}
     bodies = {view: color for view, fur in furs.items() if (color := fur.color()) is not None}
     if not bodies:
-        return colors, dict.fromkeys(PARTS, "온몸 털이 보이는 사진(정면, 옆, 뒤)이 없음")
-    base = _agree(list(bodies.values()))
+        return colors, None, dict.fromkeys(KEYS, "온몸 털이 보이는 사진(정면, 옆, 뒤)이 없음")
+    base = _agree(list(bodies.values()), hue_only=two_tone)
     if base is not None:
+        base = _in_hue(base, DEEP_HUE) if two_tone else base
         base = base * np.percentile([body.mean() for body in bodies.values()], 75) / base.mean()
     if base is None:
-        return colors, dict.fromkeys(PARTS, "사진마다 털 색이 너무 다르게 나옴")
+        return colors, None, dict.fromkeys(KEYS, "사진마다 털 색이 너무 다르게 나옴")
     colors["base"] = _hex(base)
 
     missing: dict[str, str] = {}
+    if two_tone:
+        whites = [fur.white / fur.white.max() for fur in furs.values() if fur.white is not None]
+        white = _agree(whites, hue_only=True) if whites else None
+        if white is None:
+            missing["white"] = "흰 털의 색이 사진마다 다르게 나옴"
+        elif _vivid(white) > CREAM:
+            missing["white"] = "조명이 노래서 흰 털의 색을 알 수 없음"
+        else:
+            white = _in_hue(white, PALE_HUE)
+            colors["white"] = _hex(white / white.max() * WHITE_LEVEL)
+    else:
+        missing["white"] = "색 있는 털과 흰 털이 뚜렷하게 나뉘지 않음"
     seen: dict[str, list[np.ndarray]] = {}
     for view, fur in furs.items():
         for part, area in fur.areas(view).items():
@@ -199,8 +318,11 @@ def read_colors(dogs: dict[str, Dog]) -> tuple[dict[str, str | None], dict[str, 
             if color is not None and view in bodies:
                 # 사진마다 밝기가 다르므로 같은 사진의 온몸 색과 견준 비율로 옮긴다
                 moved = base * color / np.maximum(bodies[view], 1e-3)
-                seen.setdefault(part, []).append(_fur_like(moved))
-    if "belly" in dogs:
+                moved = _in_hue(moved, DEEP_HUE) if two_tone else _fur_like(moved)
+                seen.setdefault(part, []).append(moved)
+    if "belly" in dogs and two_tone:
+        missing["belly"] = "흰 털이 섞인 강아지는 배 색을 따로 읽지 않음"
+    elif "belly" in dogs:
         color, why = _belly(dogs["belly"], base)
         if color is not None:
             seen["belly"] = [color]
@@ -216,7 +338,9 @@ def read_colors(dogs: dict[str, Dog]) -> tuple[dict[str, str | None], dict[str, 
         color = _agree(seen[part])
         if color is None:
             missing[part] = "사진마다 색이 너무 다르게 나옴"
+        elif two_tone and color.mean() > TOO_BRIGHT * base.mean():
+            missing[part] = "빛을 받아 이 부위만 너무 밝게 찍힘"
         else:
             colors[part] = _hex(base if _distance(color, base) < SAME else color)
     missing["tail"] = "꼬리만 따로 고를 기준이 없음"
-    return colors, missing
+    return colors, _white_share(furs) if two_tone else None, missing
