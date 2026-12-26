@@ -23,8 +23,8 @@ export function useWishPurchase() {
   }, [notice]);
 
   const liked = new Set(wished);
-  const { products: visible, ready, error } = useProducts([...(wished ?? []), ...retained]);
-  const canPurchase = (p: WishProduct) => liked.has(p.productId) && !p.soldOut && cart.ready;
+  const { products: visible, ready, error, retry } = useProducts([...(wished ?? []), ...retained]);
+  const canPurchase = (p: WishProduct) => ready && !error && liked.has(p.productId) && !p.soldOut && cart.ready;
   const available = visible.filter(canPurchase);
   const selected = available.filter(p => checked.includes(p.productId));
   const all = available.length > 0 && selected.length === available.length;
@@ -55,7 +55,7 @@ export function useWishPurchase() {
   }
 
   return {
-    visible, count: ready ? wished?.length : undefined, loadError: error, all, selected, purchase, canPurchase, option, notice,
+    visible, count: ready ? wished?.length : undefined, loadError: error, retry, all, selected, purchase, canPurchase, option, notice,
     error: cart.error, selectable: available.length > 0,
     selectAll: () => check(all ? [] : available.map(p => p.productId)),
     select: (id: string) => check(ids => ids.includes(id) ? ids.filter(v => v !== id) : [...ids, id]),

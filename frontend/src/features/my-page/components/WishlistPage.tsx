@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductLoadError } from "@/components/ProductLoadError";
 import Image from "next/image";
 import Link from "next/link";
 import { HeartIcon } from "@/components/HeartIcon";
@@ -94,7 +95,7 @@ function WishList() {
             )}
           </div>
         )}
-        {actions.loadError ? <p role="alert">{actions.loadError}</p> : count === undefined ? (
+        {actions.loadError ? <ProductLoadError message={actions.loadError} retry={actions.retry} /> : count === undefined ? (
           <p role="status" className="py-16 text-center text-sm">찜한 상품을 불러오는 중이에요.</p>
         ) : visible.length ? (
           <>

@@ -19,17 +19,27 @@ export async function fetchProducts(ids: string[], signal?: AbortSignal) {
 // 장바구니와 찜의 상품은 현재 목록 페이지와 무관하게 조회한다.
 export function useProducts(ids: string[]) {
   const key = JSON.stringify([...new Set(ids)].sort());
-  const [state, setState] = useState<{ key: string; products: PurchaseProduct[]; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ key: string; attempt: number; products: PurchaseProduct[]; error?: string }>();
   useEffect(() => {
     if (key === "[]") return;
     const controller = new AbortController();
     fetchProducts(JSON.parse(key), controller.signal).then(products => {
-      if (!controller.signal.aborted) setState({ key, products });
+      if (!controller.signal.aborted) setState({ key, attempt, products });
     }).catch(() => {
-      if (!controller.signal.aborted) setState({ key, products: [], error: "상품 정보를 불러오지 못했어요. 새로고침해 주세요." });
+      if (!controller.signal.aborted) setState({ key, attempt, products: [], error: "상품 정보를 불러오지 못했어요." });
     });
     return () => controller.abort();
-  }, [key]);
-  const current = state?.key === key ? state : undefined;
-  return { products: current?.products ?? [], ready: key === "[]" || !!current, error: current?.error };
+  }, [key, attempt]);
+  const current = state?.key === key && state.attempt === attempt ? state : undefined;
+  // 삭제 후 남은 항목은 그대로 보여 주되, 새 응답이 올 때까지 주문은 막는다.
+  const cached = state?.products.filter(p => ids.includes(p.productId)) ?? [];
+  const refreshing = !current && ids.length > 0 && ids.every(id => cached.some(p => p.productId === id));
+  return {
+    products: current?.products ?? cached,
+    ready: key === "[]" || !!current,
+    refreshing,
+    error: current?.error,
+    retry: () => setAttempt(value => value + 1),
+  };
 }
