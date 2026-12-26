@@ -15,7 +15,7 @@
   - 방향마다 한 장입니다. 같은 방향에 다시 올리면 바뀝니다.
   - 강아지를 조회하면 `images: [{ angle, imageUrl }]`이 함께 옵니다. 사진이 없으면 빈 목록입니다.
   - JPG, PNG, WebP만 15MB까지 받습니다. 확장자가 아니라 파일 내용으로 확인합니다.
-- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 사진(`images`, `photoUrl`)만 더 있습니다. 사진은 S3가 생길 때까지 그 브라우저에만 강아지별로 저장합니다.
+- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 정면 사진 주소인 `photoUrl`만 더 있습니다. 화면은 새로 고른 방향만 올리고 지운 방향만 지웁니다. 3D 정보는 아직 그 브라우저에만 강아지별로 저장합니다.
 - 견종을 화면에 보여 줄 때는 `frontend/src/entities/pet/breeds.ts`의 이름을 씁니다. `seed.py`의 `BREED`를 고치면 이 파일도 똑같이 고칩니다.
 - 화면은 고친 칸만 PATCH로 보냅니다. 알레르기는 저장하기 직전에 다시 읽어, 그 사이 다른 곳에서 더한 원료를 지우지 않습니다.
 - 알레르기 저장 규칙
