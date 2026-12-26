@@ -35,9 +35,11 @@ function slacks(size: SizeVerdict): string {
   return PARTS.map(({ key, label }) => `${label} ${size[key].slackCm}cm`).join(" · ");
 }
 
-function isSoldOut(item: Item, sizeId: string): boolean {
+/** 살 수 없는 이유. 살 수 있으면 null이다. 옵션이 없으면 치수표에만 있고 팔지 않는 사이즈다. */
+function whyNotForSale(item: Item, sizeId: string): string | null {
   const options = item.options.filter((option) => option.sizeId === sizeId);
-  return item.soldOut || (options.length > 0 && options.every((option) => option.stock <= 0));
+  if (!item.soldOut && options.length === 0) return "지금 살 수 없어요";
+  return item.soldOut || options.every((option) => option.stock <= 0) ? "지금 품절이에요" : null;
 }
 
 function unknownLines({ sizes }: ProductSizeVerdict, item: Item, missing: Part[]): string[] {
@@ -63,11 +65,12 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog): SizeVerdict
   const recommended = find(result.recommendedSizeId);
   if (result.verdict === "fit" && recommended) {
     const lines = [`여유 · ${slacks(recommended)}`];
-    if (isSoldOut(item, recommended.sizeId)) {
+    const reason = whyNotForSale(item, recommended.sizeId);
+    if (reason) {
       const others = result.sizes.filter(
-        (size) => size.verdict === "fit" && size !== recommended && !isSoldOut(item, size.sizeId),
+        (size) => size.verdict === "fit" && size !== recommended && !whyNotForSale(item, size.sizeId),
       );
-      lines.push(`${recommended.sizeLabel} 사이즈는 지금 품절이에요.`);
+      lines.push(`${recommended.sizeLabel} 사이즈는 ${reason}.`);
       lines.push(...others.map((size) => `${size.sizeLabel} 사이즈도 맞아요. 여유 · ${slacks(size)}`));
     }
     return { badge: "맞음", title: `${dog.name}에게 ${recommended.sizeLabel} 사이즈를 추천해요`, lines, needsMeasure: false };

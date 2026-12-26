@@ -35,6 +35,16 @@ test("추천 사이즈가 품절이면 알리고, 맞고 재고가 있는 사이
   assert.deepEqual(all.lines.slice(1), ["S 사이즈는 지금 품절이에요."]);
 });
 
+test("치수표에만 있고 옵션이 없는 사이즈는 살 수 없다고 알리고, 대신 권하지 않는다", () => {
+  const verdict = result("fit", [fit("S"), fit("M")], { recommendedSizeId: "S" });
+  // 추천 S는 품절, M은 옵션 없음, 재고는 L에만 있다
+  assert.deepEqual(sizeVerdictText(verdict, item({ S: 0, L: 1 }), dog).lines.slice(1), ["S 사이즈는 지금 품절이에요."]);
+  // 추천 S에 옵션이 없고 M은 재고가 있다
+  assert.deepEqual(sizeVerdictText(verdict, item({ M: 1 }), dog).lines.slice(1), [
+    "S 사이즈는 지금 살 수 없어요.", "M 사이즈도 맞아요. 여유 · 목 2cm · 가슴 4cm · 등 1cm",
+  ]);
+});
+
 test("애매하거나 안 맞으면 추천하지 않고 이유를 보여 준다", () => {
   const loose = size("M", "ambiguous", ["ambiguous", 11], ["ambiguous", 1], ["ambiguous", -1]);
   const text = sizeVerdictText(result("ambiguous", [loose], { closestSizeId: "M" }), item(), dog);
