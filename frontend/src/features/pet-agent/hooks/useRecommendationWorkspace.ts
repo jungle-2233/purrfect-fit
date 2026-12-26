@@ -23,9 +23,9 @@ export interface ConversationNotice {
 }
 
 const INITIAL_PREVIOUS_RECOMMENDED = [
-  "prod-padding-b",
-  "prod-thereal-salmon",
-  "prod-fleece-allinone",
+  "9c9818a0-7221-4d4d-ae3a-21221d5ce66b",
+  "a0b5c680-d5bd-4dda-aabe-c6992958610e",
+  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce",
 ];
 
 const FIRST_VISIT: WorkspaceSnapshot = {

@@ -5,16 +5,22 @@ import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
-import { summarize, selectedLines } from "@/entities/cart/cart";
+import { orderIssue, summarize, selectedLines, verifyOrder } from "@/entities/cart/cart";
 import { orderKey, readOrders, saveReceipt, submitOrder, type Receipt } from "@/entities/order/storage";
-import { products } from "@/entities/product/shopProducts";
+import { useProducts, fetchProducts } from "@/entities/product/useProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
 
 export function useOrder(direct?: CartLine[]) {
   const { session } = useMockSession();
-  const { lines, ready, completeCheckout } = useCart();
-  const summary = summarize(direct ?? selectedLines(lines), products);
-  const invalid = direct && summary.rows.length !== direct.length;
+  const { lines, ready: cartReady, completeCheckout } = useCart();
+  const requested = direct ?? selectedLines(lines);
+  const ids = requested.map(line => line.productId);
+  const result = useProducts(ids);
+  const ready = cartReady && result.ready;
+  const { products } = result;
+  const summary = summarize(requested, products);
+  const invalid = ready && summary.rows.length !== requested.length;
+  const [submitting, setSubmitting] = useState(false);
   const quote = invalid ? summarize([], products) : summary;
   const [receipt, setReceipt] = useState<Receipt>();
   const [history, setHistory] = useState<Receipt[]>();
@@ -30,9 +36,9 @@ export function useOrder(direct?: CartLine[]) {
     }
   }
 
-  function placeOrder(event: FormEvent<HTMLFormElement>) {
+  async function placeOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (receipt || !ready || !quote.rows.length) return;
+    if (submitting || receipt || !ready || !quote.rows.length) return;
     const form = event.currentTarget;
     const result = validateCheckout(new FormData(form));
     if ("message" in result) {
@@ -44,8 +50,10 @@ export function useOrder(direct?: CartLine[]) {
       return;
     }
     const checkout: Checkout = result;
+    setSubmitting(true);
     try {
-      function save(current: typeof quote) {
+      const checked = verifyOrder(requested, quote, await fetchProducts(ids));
+      function save(current: typeof checked) {
         const next: Receipt = {
           checkout,
           id: crypto.randomUUID(),
@@ -60,16 +68,18 @@ export function useOrder(direct?: CartLine[]) {
       }
       const order = submitOrder(
         direct,
-        () => save(quote),
-        () => completeCheckout(lines, () => save(quote)),
+        () => save(checked),
+        () => completeCheckout(lines, checked, save),
       );
       setReceipt(order);
       setError("");
     } catch (cause) {
       setError(cause instanceof Error && !(cause instanceof DOMException)
         ? cause.message : "테스트 주문을 저장하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  return { quote, ready, receipt, history, error: invalid ? "주문할 상품의 가격과 옵션을 다시 확인해 주세요." : error, placeOrder, showHistory, key };
+  return { quote, ready, receipt, history, submitting, loadError: result.error, retry: result.retry, error: invalid ? orderIssue(requested, products) : error, placeOrder, showHistory, key };
 }

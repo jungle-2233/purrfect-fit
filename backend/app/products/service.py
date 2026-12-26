@@ -2,7 +2,7 @@ from collections.abc import Collection
 from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import Text, case, column, delete, func, or_, select
 from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
@@ -60,8 +60,21 @@ def list_products(
     db: Session, page: int, query: str, category: str, sort: ProductSort
 ) -> ProductPage:
     stmt = _visible_products()
-    if query:
-        stmt = stmt.where(Product.name.icontains(query, autoescape=True))
+    # 각 단어가 상품명, 브랜드, 개별 태그 중 하나에 포함되어야 한다.
+    # 배열 이외의 값도 상품명과 브랜드로는 검색할 수 있어야 한다.
+    tag_array = case(
+        (func.jsonb_typeof(Product.tags) == "array", Product.tags), else_=func.jsonb_build_array()
+    )
+    tags = func.jsonb_array_elements_text(tag_array).table_valued(column("value", Text))
+    for term in query.split():
+        tag_match = select(1).select_from(tags).where(tags.c.value.icontains(term, autoescape=True))
+        stmt = stmt.where(
+            or_(
+                Product.name.icontains(term, autoescape=True),
+                Product.brand.icontains(term, autoescape=True),
+                tag_match.exists(),
+            )
+        )
     if category:
         stmt = stmt.where(Product.category == category)
     total = db.scalar(stmt.with_only_columns(func.count(Product.id))) or 0
@@ -146,7 +159,7 @@ def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
         options=options,
         ingredients=ingredients,
         description=description,
-        tags=product.tags,
+        tags=product.tags if isinstance(product.tags, list) else [],
         raw_ingredients=product.raw_ingredients,
         raw_materials=product.raw_materials,
         is_stretchy=product.is_stretchy,

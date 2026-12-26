@@ -11,7 +11,7 @@ const workspace = (snapshot = {}) => ({
     categoryTab: "all",
     closetCategoryTab: "food",
     activeConditions: [{ id: "c", kind: "budget", priority: "required", label: "예산", value: "50000" }],
-    pinnedIds: ["prod-padding-b"],
+    pinnedIds: ["9c9818a0-7221-4d4d-ae3a-21221d5ce66b"],
     previousRecommendedIds: [],
     dismissedMismatchIds: [],
     proposals: [],
@@ -32,7 +32,7 @@ test("깨졌거나 형식이 다른 값은 버린다", () => {
   }
   const broken = [
     { scenarioId: "none" },
-    { pinnedIds: "prod-padding-b" },
+    { pinnedIds: "9c9818a0-7221-4d4d-ae3a-21221d5ce66b" },
     { activeConditions: [{ id: "c" }] },
     { proposals: [null] },
     { lastNotice: undefined },

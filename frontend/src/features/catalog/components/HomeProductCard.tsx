@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
-import { useCart } from "@/entities/cart/useCart";
+import { useQuickAdd } from "@/entities/cart/useQuickAdd";
 import { getHomeProductMeta } from "../homeData";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
@@ -46,7 +46,7 @@ export function HomeProductCard({
   action,
 }: HomeProductCardProps) {
   const { liked, toggle } = useWishlist(product.productId);
-  const { dispatch, error, ready } = useCart();
+  const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected);
   const [addedNotice, setAddedNotice] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   const { unit, reviewCount } = getHomeProductMeta(product);
@@ -59,19 +59,11 @@ export function HomeProductCard({
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     window.clearTimeout(timerRef.current);
     if (!canAdd) return;
-    if (
-      !dispatch({
-        type: "add",
-        productId: product.productId,
-        option: product.selected,
-        quantity: 1,
-      })
-    ) {
-      return;
-    }
+    setAddedNotice(false);
+    if (!(await add())) return;
     setAddedNotice(true);
     timerRef.current = window.setTimeout(() => setAddedNotice(false), 2000);
   };
@@ -150,13 +142,16 @@ export function HomeProductCard({
           <button
             type="button"
             disabled={!canAdd}
+            aria-busy={pending}
             onClick={handleAddToCart}
             className="flex w-full items-center justify-center gap-1.5 rounded-[6px] bg-brand py-2 text-[13px] font-bold text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             <BagIcon />
             <span>{addedNotice ? "장바구니에 담았어요" : "장바구니 담기"}</span>
           </button>
-          {error && <p className="mt-1 text-[11px] text-danger">{error}</p>}
+          {error && <p role="alert" className="mt-1 text-[11px] text-danger">
+            {error} <Link className="underline" href={`/products/${product.productId}`}>상품 상세 보기</Link>
+          </p>}
         </div>
       )}
 

@@ -2,11 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { products } from "./shopProducts";
+
 
 // shortcut: 찜 API가 없어 이 브라우저에만 저장한다. 찜한 날짜도 없다. API가 생기면 이 파일을 바꾼다.
 const change = "pawfit-wishlist-change";
-const wishKey = (userId: string | undefined, productId: string) => `pawfit-wish:${userId ?? "guest"}:${productId}`;
+const wishKey = (userId: string | undefined, productId: string) => `pawfit-wish-v2:${userId ?? "guest"}:${productId}`;
 
 function subscribe(notify: () => void) {
   window.addEventListener(change, notify);
@@ -31,14 +31,16 @@ export function useWishlist(productId: string) {
   return { liked, toggle };
 }
 
-/** 찜한 상품 목록. 아직 읽기 전이면 undefined다. */
-export function useWishedProducts() {
+/** 현재 목록 페이지에 없거나 신규 등록된 상품도 저장된 UUID로 조회한다. */
+export function useWishedIds() {
   const { session } = useMockSession();
-  // 배열은 매번 새로 만들어져 끝없이 다시 그려지므로 글자로 이어 붙여 비교한다.
+  const prefix = wishKey(session?.userId, "");
   const ids = useSyncExternalStore(
     subscribe,
-    () => products.map(({ productId }) => productId).filter((id) => localStorage.getItem(wishKey(session?.userId, id)) === "1").join(","),
+    () => Object.keys(localStorage)
+      .filter(key => key.startsWith(prefix) && localStorage.getItem(key) === "1")
+      .map(key => key.slice(prefix.length)).sort().join(","),
     () => undefined,
   );
-  return ids === undefined ? undefined : products.filter(({ productId }) => ids.split(",").includes(productId));
+  return ids === undefined ? undefined : ids.split(",").filter(Boolean);
 }

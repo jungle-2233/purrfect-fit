@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { ShopHeader } from "@/components/ShopHeader";
-import { searchProducts } from "../catalog";
+import { categoryName, listProducts } from "@/entities/product/api";
 import { CATEGORY_MENU_GROUPS } from "../categoryMenu";
 import type { Search } from "../types";
 import { CategoryNav } from "./CategoryNav";
 import { HomeFooter } from "./HomeFooter";
-import { ProductResults } from "./ProductResults";
+import { CatalogItems } from "./CatalogItems";
 
 function buildListHref(category: string, query?: string) {
   return {
@@ -14,10 +14,20 @@ function buildListHref(category: string, query?: string) {
   };
 }
 
-export function ProductList({ search }: { search: Search }) {
+export async function ProductList({ search }: { search: Search & { sort?: string; page?: string } }) {
   const query = typeof search.q === "string" ? search.q.trim() : "";
-  const category = typeof search.category === "string" ? search.category : "";
-  const items = searchProducts(query, category);
+  const category = typeof search.category === "string" ? categoryName(search.category) : "";
+  const sort = search.sort === "priceAsc" || search.sort === "priceDesc" ? search.sort : "latest";
+  const requested = typeof search.page === "string" ? Number(search.page) : 1;
+  const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
+  const tooLong = [...query].length > 100 || [...category].length > 50;
+  const { items, total, pageSize } = tooLong
+    ? { items: [], total: 0, pageSize: 20 }
+    : await listProducts(query, category, sort, page);
+  const pages = Math.ceil(total / pageSize);
+  const href = (target: number, order: string = sort) => ({
+    pathname: "/products", query: { category, q: query, page: target, sort: order },
+  });
 
   const activeGroup = CATEGORY_MENU_GROUPS.find((group) => group.category === category);
   const activeSubItem = activeGroup?.items.find((item) => item.query === query);
@@ -67,10 +77,17 @@ export function ProductList({ search }: { search: Search }) {
               {heading}
             </h1>
             <p className="mt-1 text-[14px] text-[#786b63]">
-              상품 {items.length}개
+              상품 {total}개
             </p>
           </div>
         </div>
+
+        <nav aria-label="상품 정렬" className="mt-4 flex justify-end gap-4 text-sm">
+          {Object.entries({ latest: "최신순", priceAsc: "낮은 가격순", priceDesc: "높은 가격순" }).map(([key, label]) => (
+            <Link key={key} href={href(1, key)} aria-current={sort === key ? "true" : undefined}
+              className={sort === key ? "font-bold text-brand" : "text-foreground-muted"}>{label}</Link>
+          ))}
+        </nav>
 
         {activeGroup && (
           <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
@@ -105,8 +122,10 @@ export function ProductList({ search }: { search: Search }) {
           </div>
         )}
 
-        {items.length ? (
-          <ProductResults items={items} />
+        {tooLong ? (
+          <p role="alert" className="py-12 text-center">검색어는 100자, 카테고리는 50자까지 입력해 주세요.</p>
+        ) : items.length ? (
+          <CatalogItems items={items} />
         ) : (
           <div className="mt-7 rounded-[12px] border border-surface-border bg-surface px-6 py-20 text-center">
             <p className="text-[16px] font-bold text-[#1f1917]">
@@ -134,6 +153,13 @@ export function ProductList({ search }: { search: Search }) {
               </Link>
             </div>
           </div>
+        )}
+        {(pages > 1 || page > 1) && (
+          <nav aria-label="상품 페이지" className="mt-10 flex justify-center gap-6 text-sm">
+            {page > 1 && <Link href={href(page > pages ? 1 : page - 1)}>{page > pages ? "첫 페이지" : "이전"}</Link>}
+            {page <= pages && <span aria-current="page">{page} / {pages}</span>}
+            {page < pages && <Link href={href(page + 1)}>다음</Link>}
+          </nav>
         )}
       </main>
 

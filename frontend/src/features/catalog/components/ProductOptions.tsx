@@ -5,13 +5,14 @@ import Link from "next/link";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { useProductOptions } from "../hooks/useProductOptions";
-import type { Product } from "../types";
+import { products } from "@/entities/product/shopProducts";
+import type { PurchaseProduct } from "@/entities/product/api";
 
 function SoldOutButtons({ productId }: { productId: string }) {
   return (
     <>
       <button type="button" disabled className="flex-1 rounded-xl bg-surface-muted py-4 font-bold text-foreground-muted">품절</button>
-      <Link href={`/products/${productId}/alternatives`}
+      <Link href={products.some(p => p.productId === productId) ? `/products/${productId}/alternatives` : "/products"}
         className="flex-1 rounded-xl bg-safe py-4 text-center font-bold text-white hover:opacity-90">
         대체 상품 보기
       </Link>
@@ -19,10 +20,10 @@ function SoldOutButtons({ productId }: { productId: string }) {
   );
 }
 
-export function ProductOptions({ item, vest, children }: {item: Product; vest: boolean; children?: ReactNode}) {
+export function ProductOptions({ item, children }: {item: PurchaseProduct; children?: ReactNode}) {
   const { liked, toggle } = useWishlist(item.productId);
   const {
-    choice, select, quantity, changeQuantity, total, available,
+    choice, selected, select, quantity, changeQuantity, total, available,
     added, dismiss, canAdd, addToCart, openCart, error,
   } = useProductOptions(item);
 
@@ -43,11 +44,13 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
       )}
       <fieldset className="mt-6">
         <legend className="mb-2 font-bold">{item.option}</legend>
-        <div className="flex gap-2">
-          {item.choices.map(value => (
-            <button key={value} type="button" aria-pressed={value === choice} onClick={() => select(value)}
-              className="min-w-16 rounded-lg border border-[#ccd8cf] px-5 py-3 font-bold aria-pressed:bg-safe aria-pressed:text-white">
-              {value}{vest && value === "M" && " · 콩이 추천"}
+        <div className="flex flex-wrap gap-2">
+          {item.options.map(option => (
+            <button key={option.optionId} type="button" disabled={!option.stock || item.soldOut}
+              aria-pressed={option.optionId === choice} onClick={() => select(option.optionId)}
+              className="min-w-16 rounded-lg border border-[#ccd8cf] px-5 py-3 font-bold disabled:opacity-50 aria-pressed:bg-safe aria-pressed:text-white">
+              {option.name}{option.extraPrice > 0 && ' +' + option.extraPrice.toLocaleString("ko-KR") + '원'}
+              {option.stock && !item.soldOut ? ' · 재고 ' + option.stock + '개' : ' · 품절'}
             </button>
           ))}
         </div>
@@ -59,28 +62,16 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
             −
           </button>
           <span className="min-w-10 px-1 text-center" aria-live="polite">{quantity}</span>
-          <button type="button" aria-label="수량 늘리기"
+          <button type="button" aria-label="수량 늘리기" disabled={!available || quantity >= (selected?.stock ?? 0)}
             onClick={() => changeQuantity(1)} className="size-10 disabled:opacity-30">
             +
           </button>
         </div>
         <span className="text-sm">총 {quantity}개</span>
       </div>
-      {vest && (
-        <div className="mt-4 space-y-3 text-safe">
-          <div className="rounded-xl bg-[#eff6f0] p-5">
-            <b>콩이에게 M을 추천해요</b>
-            <p className="mt-2 text-sm">가슴둘레 38cm에 옷 41cm로, 3cm 여유가 있어요.</p>
-          </div>
-          <div className="rounded-xl bg-safe-soft p-5">
-            <b>콩이 H형 하네스와 잘 맞아요</b>
-            <p className="mt-2 text-sm">같은 하네스를 쓰는 보호자가 편하게 착용했다고 작성했어요.</p>
-          </div>
-        </div>
-      )}
       {children}
       <div aria-live="polite" className="my-5 flex items-center justify-between border-t border-surface-border pt-4">
-        <span>선택한 옵션 · {choice}</span>
+        <span>선택한 옵션 · {selected?.name ?? "없음"}</span>
         <strong className="text-xl">{total}</strong>
       </div>
       <div className="flex gap-2">
@@ -94,7 +85,7 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
           장바구니 담기
         </button>}
         {!item.soldOut && (available ? (
-          <Link href={{ pathname: "/order", query: { product: item.productId, option: choice, quantity } }}
+          <Link href={{ pathname: "/order", query: { product: item.productId, optionId: choice, quantity } }}
             className="flex-1 rounded-xl bg-safe py-4 text-center font-bold text-white hover:opacity-90">
             즉시 구매
           </Link>
@@ -102,7 +93,7 @@ export function ProductOptions({ item, vest, children }: {item: Product; vest: b
           <button type="button" disabled className="flex-1 rounded-xl bg-safe py-4 font-bold text-white opacity-60">즉시 구매</button>
         ))}
       </div>
-      {item.soldOut ? <p className="mt-2 text-sm">지금은 품절이라 살 수 없어요. (예시)</p>
+      {item.soldOut ? <p className="mt-2 text-sm">지금은 품절이라 살 수 없어요.</p>
         : !available && <p className="mt-2 text-sm">가격 확인 후 구매할 수 있어요.</p>}
       {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
     </>

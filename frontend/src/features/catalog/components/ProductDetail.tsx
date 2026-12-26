@@ -2,20 +2,24 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ShopHeader } from "@/components/ShopHeader";
-import { products, related, selectProducts, vestId } from "../catalog";
+import { ApiError } from "@/lib/apiClient";
+import { getProduct, purchaseProduct } from "@/entities/product/api";
+import { related, selectProducts, vestId } from "../catalog";
 import { reviewSummary } from "../productInfo";
 import { AskPetLabel } from "./AskPetLabel";
 import { CategoryNav } from "./CategoryNav";
 import { PetFitCards } from "./PetFitCards";
 import { ProductGrid } from "./ProductGrid";
-import { ProductInfo } from "./ProductInfo";
+import { ProductSpecs } from "./ProductSpecs";
 import { ProductOptions } from "./ProductOptions";
 import { VestGallery } from "./VestGallery";
-import { VestInfo } from "./VestInfo";
 
-export function ProductDetail({ productId }: { productId: string }) {
-  const item = products.find(product => product.productId === productId);
-  if (!item) notFound();
+export async function ProductDetail({ productId }: { productId: string }) {
+  const detail = await getProduct(productId).catch(error => {
+    if (error instanceof ApiError && [404, 422].includes(error.status)) notFound();
+    throw error;
+  });
+  const item = purchaseProduct(detail);
   const vest = productId === vestId;
   const review = reviewSummary(productId);
 
@@ -29,7 +33,7 @@ export function ProductDetail({ productId }: { productId: string }) {
             <span>눈길 여행 준비물</span>
             <span className="rounded-full bg-safe px-4 py-2 text-white">조끼형 패딩</span>
             <Link href="/products?category=간식" className="rounded-full bg-white px-4 py-2">여행용 간식</Link>
-            <Link href="/products/prod-snow-shoes" className="rounded-full bg-white px-4 py-2">눈길용 신발</Link>
+            <Link href="/products/3267bcac-9b4f-43aa-82ce-c3ee471591be" className="rounded-full bg-white px-4 py-2">눈길용 신발</Link>
           </>}
           <Link href="/" className="ml-auto rounded-full bg-white px-4 py-2">‹ 홈으로</Link>
         </div>
@@ -37,7 +41,7 @@ export function ProductDetail({ productId }: { productId: string }) {
         <div className="grid items-start gap-8 md:grid-cols-2">
           {vest ? <VestGallery /> : (
             <div className="relative aspect-[586/459] overflow-hidden rounded-2xl bg-surface">
-              <Image src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
+              <Image unoptimized src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
                 className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
             </div>
           )}
@@ -47,14 +51,14 @@ export function ProductDetail({ productId }: { productId: string }) {
             <p className="mt-3 border-b border-surface-border pb-5 text-2xl font-bold">{item.price}</p>
             {!vest && <div className="mt-5 space-y-3">
               <p className="text-sm text-safe">{item.tags.join(" · ")}</p>
-              {review && <p>후기 요약 · {review}</p>}
+              {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
-            <ProductOptions item={item} vest={vest}>
+            <ProductOptions item={item}>
               {!vest && <PetFitCards item={item} />}
             </ProductOptions>
           </section>
         </div>
-        {vest ? <VestInfo item={item} /> : <ProductInfo item={item} />}
+        <ProductSpecs detail={detail} item={item} />
         <section className="mt-10 border-t border-surface-border pt-8">
           <h2 className="mb-5 text-xl font-black">함께 보기 좋은 상품</h2>
           <ProductGrid items={selectProducts(related.filter(id => id !== productId))} />

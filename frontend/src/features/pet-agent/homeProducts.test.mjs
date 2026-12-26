@@ -26,8 +26,8 @@ function evaluate(categoryTab, allergens = ["닭"]) {
 test("기본 옷 탭의 여섯 상품이 쇼핑몰에 같은 가격으로 한 번씩 등록된다", () => {
   const clothes = pickHomeProducts(evaluate("clothes"), "clothes");
   assert.deepEqual(clothes.map(item => item.productId), [
-    "prod-baileypet-snowpop", "prod-fleece-allinone", "prod-dogwag-tweed",
-    "prod-dogi-mustang", "prod-moyapet-vest", "prod-dogi-neckwarmer",
+    "d489b7d8-5fcf-460a-9486-417548256161", "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", "88bc61b8-3e71-4d13-8ca3-655694bb7607",
+    "39644be5-8709-4bcc-a28e-57fd3902bf53", "c9422494-27a5-49c8-b730-18c170ac1c99", "5047062e-0e8e-476c-be72-ea29012289c4",
   ]);
   for (const item of clothes) {
     const matches = products.filter(product => product.productId === item.productId);
@@ -37,9 +37,9 @@ test("기본 옷 탭의 여섯 상품이 쇼핑몰에 같은 가격으로 한 �
 
 test("연어는 추천하고 보유한 산양유와 닭 알레르기 간식은 구분해 제외한다", () => {
   const { recommended, excluded } = evaluate("snack");
-  assert.ok(recommended.some(item => item.product.productId === "prod-thereal-salmon"));
-  const milk = excluded.find(item => item.product.productId === "prod-jogong-goatmilk");
-  const chicken = excluded.find(item => item.product.productId === "prod-penefit-chicken");
+  assert.ok(recommended.some(item => item.product.productId === "a0b5c680-d5bd-4dda-aabe-c6992958610e"));
+  const milk = excluded.find(item => item.product.productId === "9a2c2ed3-1763-4c66-8560-1b4aca85c5db");
+  const chicken = excluded.find(item => item.product.productId === "674e4aaf-8f21-45b7-940a-fd16489f09a6");
   assert.ok(milk.product.alreadyPurchased && !milk.isSafetyConflict);
   assert.ok(chicken.isSafetyConflict);
   assert.equal(chicken.product.price, 10425);
@@ -52,7 +52,7 @@ test("프로필 미등록, 알레르기 없음, 연어 알레르기에서도 기
 });
 
 test("품절 연어 트릿은 추천에서 빼고 옷장에는 남긴다", () => {
-  const id = "prod-drnuto-salmon";
+  const id = "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf";
   assert.equal(products.find(item => item.productId === id).soldOut, true);
   for (const tab of ["all", "snack"]) {
     const result = evaluate(tab, []);
@@ -66,7 +66,7 @@ test("기본 전체와 옷 탭의 의류가 일치하고 패딩은 옷장과 조
   const all = evaluate("all");
   const ids = items => items.filter(item => item.category === "clothes").map(item => item.productId).sort();
   assert.deepEqual(ids(pickHomeProducts(all, "all")), ids(pickHomeProducts(evaluate("clothes"), "clothes")));
-  for (const id of ["prod-padding-a", "prod-padding-b"]) {
+  for (const id of ["bc749f0d-e842-43b0-8378-7ebb9247f453", "9c9818a0-7221-4d4d-ae3a-21221d5ce66b"]) {
     assert.ok(ids(fetchClosetProducts("clothes")).includes(id));
     assert.ok(ids(pickHomeProducts(all)).includes(id));
   }
@@ -80,6 +80,6 @@ test("공통 상품은 쇼핑몰에 한 번씩 등록하고 판매 중인 상품
   const available = products.filter(item => !item.soldOut).map(item => item.productId);
   assert.deepEqual(evaluated.sort(), ids.filter(id => available.includes(id)).sort());
   for (const id of ids) assert.equal(products.filter(item => item.productId === id).length, 1, id);
-  assert.equal(products.find(item => item.productId === "prod-baileypet-snowpop").selected, "M");
-  assert.equal(products.find(item => item.productId === "prod-jogong-goatmilk").selected, "15g×4p");
+  assert.equal(products.find(item => item.productId === "d489b7d8-5fcf-460a-9486-417548256161").selected, "M");
+  assert.equal(products.find(item => item.productId === "9a2c2ed3-1763-4c66-8560-1b4aca85c5db").selected, "15g×4p");
 });
