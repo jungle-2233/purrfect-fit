@@ -1,0 +1,103 @@
+"""상품에 적힌 원료 글자를 나누고, 이름을 사전에서 찾는다. DB는 모른다.
+
+알레르기 판정에 쓰이므로 짐작하지 않는다. 사전에 똑같은 이름이 없으면 모르는 원료로 남긴다.
+"""
+
+import re
+import unicodedata
+from collections.abc import Mapping
+from typing import NamedTuple
+
+OPEN = "([{（"
+CLOSE = ")]}）"
+SEPARATORS = ",，、;/\n"
+
+PERCENT = re.compile(r"\d+(\.\d+)?\s*%")
+# 원료가 아니라 원산지나 손질한 상태를 적은 말. "터키"는 칠면조(turkey)일 수도 있어 "터키산"만 뺀다
+NOT_INGREDIENT = {"국산", "국내산", "외국산", "수입산", "원양산", "터키산", "정육"}
+COUNTRIES = (
+    "한국|대한민국|북한|미국|캐나다|멕시코|브라질|아르헨티나|칠레|페루|에콰도르|우루과이|파라과이|콜롬비아"
+    "|호주|뉴질랜드|중국|일본|대만|태국|베트남|인도네시아|인도|말레이시아|필리핀|미얀마|캄보디아"
+    "|파키스탄|스리랑카|러시아|우크라이나|노르웨이|덴마크|스웨덴|핀란드|아이슬란드|영국|아일랜드|프랑스"
+    "|독일|네덜란드|벨기에|스페인|포르투갈|이탈리아|오스트리아|스위스|폴란드|헝가리|체코|루마니아|불가리아"
+    "|그리스|튀르키예|이집트|모로코|남아프리카공화국|남아공|세네갈|모리타니"
+)
+ORIGIN = re.compile(rf"({COUNTRIES})산?등?")
+# "상세페이지 참조", "원료 별도 표기"처럼 원료가 아니라 안내만 적힌 글
+NOT_LISTED = re.compile(
+    r"(원료|원재료|원재료명|성분|상품|제품|상세|페이지|정보|설명|이미지|사진|포장지|라벨|별도|하단|내|및)*"
+    r"(참조|참고|별도표기)(바랍니다|하세요|해주세요)?\.?"
+)
+
+
+class ReadIngredient(NamedTuple):
+    """product_ingredients에 저장할 한 줄"""
+
+    raw_name: str
+    ingredient_code: str | None
+
+
+def normalize_name(text: str) -> str:
+    """ingredient_aliases.alias를 저장할 때와 찾을 때 함께 쓰는 이름 정리.
+
+    유니코드 NFC, 비율과 모든 공백 제거, 영어 소문자. 예: "Chicken 30%" -> "chicken"
+    """
+    text = PERCENT.sub("", unicodedata.normalize("NFC", text))
+    return re.sub(r"\s", "", text).lower()
+
+
+def split_ingredients(raw: str) -> list[str]:
+    """괄호 밖의 쉼표 등에서만 나눈다. "육류(닭, 오리) 50%, 감자" -> ["육류(닭, 오리) 50%", "감자"]
+
+    원료가 적혀 있지 않으면 빈 목록을 돌려준다.
+    """
+    items = [""]
+    depth = 0
+    for char in raw:
+        if char in OPEN:
+            depth += 1
+        elif char in CLOSE:
+            depth = max(0, depth - 1)
+        if depth == 0 and char in SEPARATORS:
+            items.append("")
+        else:
+            items[-1] += char
+    names = [item.strip() for item in items if item.strip()]
+    if all(NOT_LISTED.fullmatch(normalize_name(name)) for name in names):
+        return []
+    return names
+
+
+def names_in(raw_name: str) -> list[str]:
+    """원료 하나의 괄호 안팎에 적힌 이름을 모두 꺼내 정리한다. 원산지는 뺀다."""
+    pieces = [""]
+    depth = 0
+    for char in raw_name:
+        if char in OPEN:
+            depth += 1
+            pieces.append("")
+        elif char in CLOSE:
+            depth = max(0, depth - 1)
+            pieces.append("")
+        elif char in SEPARATORS or (depth > 0 and char == ":"):
+            pieces.append("")
+        else:
+            pieces[-1] += char
+    names = [normalize_name(piece) for piece in pieces]
+    return [n for n in names if n and n not in NOT_INGREDIENT and not ORIGIN.fullmatch(n)]
+
+
+def read_ingredients(raw: str, aliases: Mapping[str, str]) -> list[ReadIngredient]:
+    """원료 글자 -> 저장할 줄들. aliases는 {정리한 이름: 원료 코드}
+
+    원료 하나에서 찾은 코드마다 한 줄이다. 사전에 없는 이름이 섞여 있으면 모르는 원료가 숨지 않게
+    코드가 None인 줄을 하나 더 만든다.
+    """
+    rows = []
+    for raw_name in split_ingredients(raw):
+        codes = [aliases.get(name) for name in names_in(raw_name)] or [None]
+        found = list(dict.fromkeys(code for code in codes if code is not None))
+        rows += [ReadIngredient(raw_name, code) for code in found]
+        if None in codes:
+            rows.append(ReadIngredient(raw_name, None))
+    return rows

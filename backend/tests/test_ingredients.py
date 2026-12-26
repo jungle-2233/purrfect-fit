@@ -1,0 +1,197 @@
+import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.codes.models import CommonCode
+from app.codes.seed import sync_codes
+from app.core.db import engine
+from app.products.aliases import list_aliases, sync_aliases
+from app.products.ingredients import (
+    NOT_INGREDIENT,
+    ORIGIN,
+    normalize_name,
+    read_ingredients,
+    split_ingredients,
+)
+from app.products.models import IngredientAlias, Product, ProductIngredient
+from app.products.read_ingredients import read_all
+from app.products.service import save_ingredients
+
+ALIASES = dict(list_aliases())
+
+# (적힌 글자, 나와야 하는 코드, 모름으로 남아야 하는 원료)
+CASES = {
+    "06-salmon-ad-trap": (
+        "계육 62%, 쌀가루 20%, 감자전분 12%, 식물성 글리세린 5%, 로즈마리 추출물 1%",
+        {"chicken", "rice", "potato", "vegetable_glycerin", "rosemary"},
+        [],
+    ),
+    "07-ambiguous": (
+        "곡물류, 육분, 가금류 분말, 동물성 단백질, 계유, 식물성 단백질류, "
+        "비타민 보충제(비타민 A, 비타민 D), 미네랄 보충제(철, 아연)",
+        {"chicken"},
+        [
+            "곡물류",
+            "육분",
+            "가금류 분말",
+            "동물성 단백질",
+            "식물성 단백질류",
+            "비타민 보충제(비타민 A, 비타민 D)",
+            "미네랄 보충제(철, 아연)",
+        ],
+    ),
+    "t1-canned": (
+        "정제수, 육류(닭고기, 쇠고기), 겔화제(구아검, 카라기난 검), 해바라기유",
+        {"chicken", "beef"},
+        ["정제수", "육류(닭고기, 쇠고기)", "겔화제(구아검, 카라기난 검)", "해바라기유"],
+    ),
+    "t2-chew": (
+        "닭고기, 소 힘줄, 칠면조, 글리세린, 전분, 소금",
+        {"chicken", "beef", "turkey"},
+        ["글리세린", "전분", "소금"],
+    ),
+    "t3-hydrolyzed": (
+        "가수분해단백질(닭), Chicken Fat 5%, 닭 고기",
+        {"chicken"},
+        ["가수분해단백질(닭)"],
+    ),
+    "t4-lookalike": ("닭새우, 연어 등, 기타", set(), ["닭새우", "연어 등", "기타"]),
+    "t5-see-detail": ("상세페이지 참조", set(), []),
+    "t6-empty": ("", set(), []),
+}
+
+
+@pytest.fixture
+def db():
+    # 저장 함수가 commit해도 바깥 트랜잭션을 되돌리므로 DB에 남지 않는다
+    with engine.connect() as connection, connection.begin() as outer:
+        with Session(connection, join_transaction_mode="create_savepoint") as session:
+            sync_codes(session)
+            sync_aliases(session)
+            session.commit()
+            yield session
+        outer.rollback()
+
+
+def add_product(db: Session, raw_ingredients: str | None, name: str = "간식") -> Product:
+    product = Product(
+        name=name,
+        brand="테스트",
+        category="snack",
+        price=1000,
+        s3_key="products/a.png",
+        raw_ingredients=raw_ingredients,
+    )
+    db.add(product)
+    db.commit()
+    return product
+
+
+def saved(db: Session, product: Product) -> list[tuple[str, str | None]]:
+    rows = db.scalars(select(ProductIngredient).where(ProductIngredient.product_id == product.id))
+    return sorted(((r.raw_name, r.ingredient_code) for r in rows), key=str)
+
+
+@pytest.mark.parametrize(("raw", "codes", "unknown"), CASES.values(), ids=CASES.keys())
+def test_reads_answers(raw, codes, unknown):
+    rows = read_ingredients(raw, ALIASES)
+    assert {r.ingredient_code for r in rows if r.ingredient_code} == codes
+    assert [r.raw_name for r in rows if r.ingredient_code is None] == unknown
+
+
+def test_split_matches_frontend():
+    # frontend/src/features/catalog/ingredients.test.mjs와 같은 예시
+    assert split_ingredients("육류(닭, 오리) 50%, 감자") == ["육류(닭, 오리) 50%", "감자"]
+    for raw in ["", "  ", ",", "상세페이지 참조", "원료 별도 표기"]:
+        assert split_ingredients(raw) == []
+    for raw in ["100%", "국내산"]:
+        assert read_ingredients(raw, ALIASES) == [(raw, None)]
+
+
+def test_split_knows_every_separator_and_bracket():
+    assert split_ingredients("닭，소、쌀;밀/감자\n당근") == ["닭", "소", "쌀", "밀", "감자", "당근"]
+    raw = "가[나, 다], 라{마(바, 사), 아}, 자（차, 카）"
+    assert split_ingredients(raw) == ["가[나, 다]", "라{마(바, 사), 아}", "자（차, 카）"]
+
+
+def test_ingredient_next_to_notice_is_not_hidden():
+    for raw in ["닭고기(상세페이지 참조)", "닭고기, 상세페이지 참조"]:
+        assert "chicken" in {r.ingredient_code for r in read_ingredients(raw, ALIASES)}
+
+
+def test_origin_is_not_an_ingredient():
+    raw = "쇠고기 86%[외국산(뉴질랜드, 호주, 미국 등)], 닭고기(정육, 국내산), 오리(원산지:중국산)"
+    rows = read_ingredients(raw, ALIASES)
+    assert rows[:2] == [(raw.split(", 닭")[0], "beef"), ("닭고기(정육, 국내산)", "chicken")]
+    # "원산지"는 사전에 없는 이름이므로 모름으로 남는다
+    assert [r.ingredient_code for r in rows[2:]] == ["duck", None]
+
+
+def test_aliases_are_clean_and_have_one_code():
+    pairs = list_aliases()
+    assert len(pairs) == len(ALIASES)
+    for alias in ALIASES:
+        assert alias == normalize_name(alias)
+        assert alias not in NOT_INGREDIENT and not ORIGIN.fullmatch(alias)
+    assert normalize_name("Chicken 30%") == "chicken"
+    assert normalize_name("닭 고기") == "닭고기"  # 자음과 모음이 나뉜 글자(NFD)
+
+
+def test_saving_twice_does_not_add_rows(db):
+    raw = "육류(닭고기, 쇠고기) 50%, 고구마"
+    product = add_product(db, raw)
+    save_ingredients(db, product.id)
+    save_ingredients(db, product.id)
+    assert saved(db, product) == [
+        ("고구마", "sweet_potato"),
+        ("육류(닭고기, 쇠고기) 50%", "beef"),
+        ("육류(닭고기, 쇠고기) 50%", "chicken"),
+        ("육류(닭고기, 쇠고기) 50%", None),
+    ]
+    assert product.raw_ingredients == raw
+
+
+def test_not_listed_removes_old_rows(db):
+    product = add_product(db, "닭고기")
+    save_ingredients(db, product.id)
+    product.raw_ingredients = "상세페이지 참조"
+    db.commit()
+    assert save_ingredients(db, product.id) == []
+    assert saved(db, product) == []
+
+
+def test_unknown_code_saves_nothing(db):
+    product = add_product(db, "닭고기")
+    save_ingredients(db, product.id)
+    db.add(IngredientAlias(alias="캥거루", ingredient_code="kangaroo"))
+    product.raw_ingredients = "고구마, 캥거루"
+    db.commit()
+    with pytest.raises(ValueError, match="kangaroo"):
+        save_ingredients(db, product.id)
+    db.rollback()
+    assert saved(db, product) == [("닭고기", "chicken")]  # 예전 줄이 그대로 남는다
+
+
+def test_empty_dictionary_saves_nothing(db):
+    product = add_product(db, "닭고기")
+    db.execute(delete(IngredientAlias))
+    db.commit()
+    with pytest.raises(ValueError, match="사전이 비어"):
+        save_ingredients(db, product.id)
+
+
+def test_aliases_need_codes_and_can_run_twice(db):
+    before = len(db.scalars(select(IngredientAlias)).all())
+    sync_aliases(db)
+    assert len(db.scalars(select(IngredientAlias)).all()) == before
+    db.execute(delete(CommonCode).where(CommonCode.code == "chicken"))
+    with pytest.raises(ValueError, match="chicken"):
+        sync_aliases(db)
+
+
+def test_read_all_reports_counts(db):
+    add_product(db, "육류(닭고기, 쇠고기), 고구마", name="시험 간식 1")
+    add_product(db, "상세페이지 참조", name="시험 간식 2")
+    add_product(db, None, name="시험 간식 3")
+    report = [line for line in read_all(db) if line.startswith("시험 간식")]
+    assert report == ["시험 간식 1: 원료 2개, 모름 1개", "시험 간식 2: 원료가 적혀 있지 않음"]
