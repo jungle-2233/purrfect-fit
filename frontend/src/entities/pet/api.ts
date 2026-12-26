@@ -12,8 +12,18 @@ export const DOG_PROFILE_CHANGE = "dog-profile-change";
 const photoKey = (petId: string) => `dog-photos:${petId}`;
 const NEW_PHOTO_KEY = photoKey("new");
 
+/** 사진 값이 깨져 있으면 사진 없이 돌려준다. 사진 때문에 프로필까지 못 열면 안 된다. */
+function readPhotos(petId: string): PetImage[] {
+  try {
+    return JSON.parse(localStorage.getItem(photoKey(petId)) ?? "[]") as PetImage[];
+  } catch (error) {
+    console.error("저장된 사진을 읽지 못했어요.", error);
+    return [];
+  }
+}
+
 function toProfile(pet: PetResponse): DogProfile {
-  const images = JSON.parse(localStorage.getItem(photoKey(pet.petId)) ?? "[]") as PetImage[];
+  const images = readPhotos(pet.petId);
   return { ...pet, images, photoUrl: imageUrlOf(images, "front") };
 }
 
@@ -22,6 +32,24 @@ export async function fetchDogProfile(): Promise<DogProfile | null> {
   // shortcut: 1주차는 한 마리만 다룬다. 여러 마리로 늘릴 때 petId를 받는다.
   const [pet] = await apiRequest<PetResponse[]>("/api/pets");
   return pet ? toProfile(pet) : null;
+}
+
+/**
+ * 저장하기 직전의 강아지를 읽는다. 물을 문구가 있으면 묻고, 묻는 동안 바뀌었을 수 있어 다시 읽는다.
+ * 문구가 달라졌으면 다시 묻는다. 보호자가 취소하면 null이다.
+ */
+export async function fetchConfirmed(
+  questionOf: (latest: DogProfile | null) => string | null,
+  ask: (question: string) => Promise<boolean>,
+): Promise<{ latest: DogProfile | null } | null> {
+  let answered: string | null = null;
+  while (true) {
+    const latest = await fetchDogProfile();
+    const question = questionOf(latest);
+    if (question === null || question === answered) return { latest };
+    if (!(await ask(question))) return null;
+    answered = question;
+  }
 }
 
 export function isLoginRequired(error: unknown): boolean {

@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import { FRONT_PHOTO_ID } from "@/components/pet-photos/PetPhotoSlot";
 import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { useConfirm } from "@/components/useConfirm";
-import { fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { fetchConfirmed, fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
 import { focusField } from "../focusField";
 import { emptyForm, hugeNumbers, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
 import { setImage } from "@/entities/pet/images";
-import type { DogProfile, DogProfileInput } from "@/entities/pet/types";
+import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
 type Status =
@@ -74,14 +74,6 @@ export function useDogProfile() {
     return !showErrors(validateStep(form, step, toDateString(new Date())));
   }
 
-  /** 되살릴 수 없거나 잘못 적은 것 같은 값을 보호자에게 확인받는다. */
-  async function confirmSave(next: DogProfileInput, latest: DogProfile | null): Promise<boolean> {
-    const huge = hugeNumbers(next, saved);
-    if (huge.length > 0 && !(await confirm(`${huge.join(", ")}가 맞나요?`, "네, 저장할게요"))) return false;
-    const question = eraseQuestion(next, saved, latest);
-    return question === null || confirm(question, "지우고 저장");
-  }
-
   async function save() {
     const today = toDateString(new Date());
     if (showErrors(validate(form, today))) {
@@ -95,17 +87,21 @@ export function useDogProfile() {
     }
     setStatus("saving");
     try {
-      const latest = await fetchDogProfile();
-      if (!saved && latest) {
-        setStatus("alreadyRegistered");
-        return;
-      }
       const next = toProfile(form, saved, today);
-      if (!(await confirmSave(next, latest))) {
+      const huge = hugeNumbers(next, saved);
+      const isSizeRight = huge.length === 0 || (await confirm(`${huge.join(", ")}가 맞나요?`, "네, 저장할게요"));
+      const confirmed = isSizeRight
+        ? await fetchConfirmed((latest) => eraseQuestion(next, saved, latest), (question) => confirm(question, "지우고 저장"))
+        : null;
+      if (!confirmed) {
         setStatus("ready");
         return;
       }
-      const profile = await saveDogProfile(next, saved, latest);
+      if (!saved && confirmed.latest) {
+        setStatus("alreadyRegistered");
+        return;
+      }
+      const profile = await saveDogProfile(next, saved, confirmed.latest);
       setSaved(profile);
       setForm(toForm(profile, today));
       setStatus("saved");

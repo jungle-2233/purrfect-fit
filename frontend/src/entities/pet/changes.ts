@@ -2,22 +2,24 @@ import type { DogProfile, DogProfileInput, PetAllergy } from "./types";
 
 const PLAIN_FIELDS = ["name", "breed", "birthDate", "isBirthDateEstimated", "weightKg", "neckCm", "chestCm", "backCm"] as const;
 
-const hasName = (allergies: PetAllergy[], name: string) => allergies.some((allergy) => allergy.name === name);
+/** 이름이 달라도 코드가 같으면 같은 원료다. 새로 적은 원료와 사전에 없는 원료는 코드가 없어 이름으로 비교한다. */
+const hasIngredient = (allergies: PetAllergy[], { code, name }: PetAllergy) =>
+  allergies.some((allergy) => allergy.name === name || (code !== null && allergy.code === code));
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function isAllergyChanged(next: DogProfileInput, saved: DogProfile): boolean {
   return (
     next.allergyStatus !== saved.allergyStatus ||
     next.allergies.length !== saved.allergies.length ||
-    next.allergies.some(({ name }) => !hasName(saved.allergies, name))
+    next.allergies.some((allergy) => !hasIngredient(saved.allergies, allergy))
   );
 }
 
 /** 서버의 최신 목록에 보호자가 더하거나 뺀 원료만 반영한다. 그 사이 추천 대화가 더한 원료는 남는다. */
 function mergeAllergies(next: PetAllergy[], saved: PetAllergy[], latest: PetAllergy[]): PetAllergy[] {
   const merged = [
-    ...latest.filter(({ name }) => hasName(next, name) || !hasName(saved, name)),
-    ...next.filter(({ name }) => !hasName(saved, name) && !hasName(latest, name)),
+    ...latest.filter((allergy) => hasIngredient(next, allergy) || !hasIngredient(saved, allergy)),
+    ...next.filter((allergy) => !hasIngredient(saved, allergy) && !hasIngredient(latest, allergy)),
   ];
   return merged.length > 0 ? merged : next;
 }

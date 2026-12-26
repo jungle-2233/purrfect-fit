@@ -10,7 +10,7 @@ registerHooks({
     return next(name === "./images" || name === "./changes" ? `${name}.ts` : name, context);
   },
 });
-const { fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } = await import("./api.ts");
+const { fetchConfirmed, fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } = await import("./api.ts");
 const { eraseQuestion } = await import("./changes.ts");
 const { BREEDS, breedName } = await import("./breeds.ts");
 
@@ -55,6 +55,13 @@ test("먼저 등록한 강아지에 이 브라우저의 사진을 붙인다", as
   assert.equal(await fetchDogProfile(), null);
 });
 
+test("저장된 사진이 깨져 있어도 프로필은 읽는다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  photos.set("dog-photos:p1", "[{깨진 값");
+  answer(200, [pet]);
+  assert.deepEqual(await fetchDogProfile(), kong);
+});
+
 test("로그인이 필요한 실패를 구분한다", async () => {
   answer(401, { detail: "로그인이 필요합니다." });
   await assert.rejects(fetchDogProfile(), (error) => isLoginRequired(error));
@@ -90,6 +97,34 @@ test("알레르기를 고쳐도 그 사이 추천 대화가 더한 원료는 남
   await saveDogProfile({ ...kong, allergies: [chicken, duck] }, kong, latest);
   await saveDogProfile({ ...kong, allergies: [duck] }, kong, latest);
   assert.deepEqual(requests.map(({ body }) => body.allergies), [[chicken, beef, duck], [beef, duck]]);
+});
+
+test("이름이 달라도 코드가 같으면 같은 원료로 본다", async () => {
+  answer(200, pet);
+  const saved = { ...kong, allergies: [chicken, beef] };
+  const latest = { ...kong, allergies: [{ code: "chicken", name: "닭고기" }, beef] }; // 그 사이 이름만 바뀜
+  await saveDogProfile({ ...saved, allergies: [beef] }, saved, latest); // 닭을 뺌
+  await saveDogProfile({ ...saved, allergies: [chicken] }, saved, latest); // 소를 뺌
+  assert.deepEqual(requests.map(({ body }) => body.allergies), [[beef], [{ code: "chicken", name: "닭고기" }]]);
+});
+
+test("묻는 동안 원료가 더해지면 새 이름으로 다시 묻고, 마지막에 읽은 값을 돌려준다", async () => {
+  const none = { ...kong, allergyStatus: "none", allergies: [] };
+  const questionOf = (latest) => eraseQuestion(none, kong, latest);
+  const asked = [];
+  answer(200, [pet]);
+  const confirmed = await fetchConfirmed(questionOf, async (question) => {
+    asked.push(question);
+    answer(200, [{ ...pet, allergies: [chicken, beef] }]);
+    return true;
+  });
+  assert.deepEqual(asked, ["저장된 닭 알레르기가 지워져요. 바꿀까요?", "저장된 닭, 소 알레르기가 지워져요. 바꿀까요?"]);
+  assert.deepEqual(confirmed.latest.allergies, [chicken, beef]);
+
+  assert.equal(await fetchConfirmed(questionOf, async () => false), null); // 취소
+  requests = [];
+  await fetchConfirmed(() => null, assert.fail); // 물을 것이 없으면 한 번만 읽는다
+  assert.equal(requests.length, 1);
 });
 
 test("없음이나 모름으로 바꾸면 최신 원료 이름을 묻고 빈 목록을 보낸다", async () => {

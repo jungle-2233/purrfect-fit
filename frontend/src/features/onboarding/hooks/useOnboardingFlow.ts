@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
-import { fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { fetchConfirmed, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
 import { isFrontMissing } from "@/entities/pet/images";
 import type { PawAuraTone } from "../components/PawGradientMark";
@@ -53,11 +53,12 @@ function reopenPhotoSection(draft: OnboardingDraft): OnboardingDraft {
 
 /** 저장된 알레르기가 지워질 때 보호자가 취소하면 저장하지 않고 false를 돌려준다. */
 async function saveDraft(draft: OnboardingDraft, confirm: ReturnType<typeof useConfirm>["confirm"]): Promise<boolean> {
-  const existing = await fetchDogProfile();
-  const next = buildDogProfileFromDraft(draft, existing);
-  const question = eraseQuestion(next, existing, existing);
-  if (question !== null && !(await confirm(question, "지우고 저장"))) return false;
-  await saveDogProfile(next, existing);
+  const confirmed = await fetchConfirmed(
+    (latest) => eraseQuestion(buildDogProfileFromDraft(draft, latest), latest, latest),
+    (question) => confirm(question, "지우고 저장"),
+  );
+  if (!confirmed) return false;
+  await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
   return true;
 }
 
