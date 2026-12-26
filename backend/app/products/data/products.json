@@ -55,19 +55,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 1,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": "L"
       }
     ]
   },
@@ -114,19 +117,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -172,7 +178,8 @@
         "name": "단일 상품",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -218,7 +225,8 @@
         "name": "15g×4p",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -263,19 +271,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -342,19 +353,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": "L"
       }
     ]
   },
@@ -399,19 +413,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -455,7 +472,8 @@
         "name": "1.3kg",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -500,7 +518,8 @@
         "name": "45g",
         "sortOrder": 0,
         "stock": 0,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -545,7 +564,8 @@
         "name": "20g",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -590,19 +610,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -648,19 +671,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -705,19 +731,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -762,7 +791,8 @@
         "name": "단일 상품",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -808,19 +838,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -866,7 +899,8 @@
         "name": "70g",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -911,19 +945,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   },
@@ -967,19 +1004,22 @@
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
-        "extraPrice": 0
+        "extraPrice": 0,
+        "sizeLabel": null
       }
     ]
   }
