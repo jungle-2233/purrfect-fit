@@ -73,6 +73,9 @@ export function getProduct(id: string, signal?: AbortSignal) {
 
 // 상품 상세와 구매 화면은 같은 옵션 가격·재고를 사용한다.
 export function purchaseProduct(data: ProductDetail) {
+  const sized = data.sizes.length > 0 || data.options.some(o => o.sizeId) ||
+    (["clothes", "outdoor"].includes(data.category) &&
+      data.options.some(o => /^(?:X{0,3}[SL]|M)$/i.test(o.name.trim())));
   const available = data.options.filter(option => option.stock > 0);
   return {
     ...data,
@@ -84,7 +87,7 @@ export function purchaseProduct(data: ProductDetail) {
     soldOut: data.isSoldOut || !available.length,
     choices: data.options.map(option => option.name),
     selected: available[0]?.name ?? "",
-    option: data.sizes.length ? "사이즈" : "옵션",
+    option: sized ? "사이즈" : "옵션",
     description: data.tags.join(" · "),
     summary: data.rawIngredients ?? "",
   };
