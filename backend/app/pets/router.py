@@ -1,0 +1,37 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+
+from app.auth.dependencies import ensure_allowed_origin
+from app.core.db import DbSession
+from app.pets import service
+from app.pets.schemas import Allergy, PetCreate, PetRead, PetUpdate
+from app.users.service import CurrentUserId
+
+router = APIRouter(prefix="/pets", tags=["pets"], dependencies=[Depends(ensure_allowed_origin)])
+
+
+@router.get("")
+def list_pets(db: DbSession, user_id: CurrentUserId) -> list[PetRead]:
+    return service.list_pets(db, user_id)
+
+
+@router.post("", status_code=201)
+def create_pet(data: PetCreate, db: DbSession, user_id: CurrentUserId) -> PetRead:
+    return service.create_pet(db, user_id, data)
+
+
+@router.get("/{pet_id}")
+def get_pet(pet_id: UUID, db: DbSession, user_id: CurrentUserId) -> PetRead:
+    return service.get_pet(db, user_id, pet_id)
+
+
+@router.patch("/{pet_id}")
+def update_pet(pet_id: UUID, data: PetUpdate, db: DbSession, user_id: CurrentUserId) -> PetRead:
+    return service.update_pet(db, user_id, pet_id, data)
+
+
+@router.post("/{pet_id}/allergies", status_code=201)
+def add_allergy(pet_id: UUID, data: Allergy, db: DbSession, user_id: CurrentUserId) -> PetRead:
+    """저장된 알레르기는 그대로 두고 하나만 더한다."""
+    return service.add_allergy(db, user_id, pet_id, data)
