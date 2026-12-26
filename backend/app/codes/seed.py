@@ -25,6 +25,10 @@ CODES = [
     ("INGREDIENT", "chicken", "닭"),
     ("INGREDIENT", "beef", "소"),
     ("INGREDIENT", "salmon", "연어"),
+    ("INGREDIENT", "duck", "오리"),
+    ("INGREDIENT", "milk", "우유"),
+    ("INGREDIENT", "sweet_potato", "고구마"),
+    ("INGREDIENT", "wheat", "밀"),
     # 후기에서 보호자가 고르는 답. reviews.answers에 코드로 저장한다
     ("REVIEW_SIZE", "small", "작았어요"),
     # 사이즈 판정의 fit, 사진 방향의 right와 헷갈리지 않게 just_right로 쓴다
