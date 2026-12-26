@@ -13,5 +13,11 @@ test("찜 여러 상품의 옵션 ID 순서를 유지하고 누락을 거부한�
   const product = ["a", "b"];
   const order = parseOrder({ product, optionId: ["x", "y"] });
   assert.deepEqual(order.lines.map(line => line.optionId), ["x", "y"]);
-  assert.equal(parseOrder({ product, optionId: ["x"] }).kind, "invalid-quantity");
+  assert.equal(parseOrder({ product, optionId: ["x"] }).kind, "invalid-option");
+});
+test("즉시 구매 주소의 상품 누락과 옵션 오류를 수량 오류와 구분한다", () => {
+  assert.equal(parseOrder({ optionId: "id" }).kind, "invalid-product");
+  for (const optionId of ["", undefined, ["x", "y"]]) {
+    assert.equal(parseOrder({ product: "p", optionId }).kind, "invalid-option");
+  }
 });
