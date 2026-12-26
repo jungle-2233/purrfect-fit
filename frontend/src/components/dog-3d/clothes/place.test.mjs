@@ -55,6 +55,16 @@ for (const [kind, backCm] of [
     for (const [above, below] of pockets) assert.ok(below > above * 0.8, `위 ${above}cm, 아래 ${below}cm`);
   });
 
+for (const [dog, name, backCm] of [
+  ["pomeranian", "포메라니안", 16],
+  ["maltese", "말티즈", 15],
+])
+  test(`${name}: 등 길이 ${backCm}cm 코트의 주머니는 앞다리 구멍을 지나 더 올려서 단다`, () => {
+    const pockets = pocketsOf(makeTube(readBody(dog), read("coat"), short(backCm)));
+    assert.equal(pockets.length, 4); // 주머니 두 개와 덮개 두 개
+    for (const [above, below] of pockets) assert.ok(below > above * 0.8, `위 ${above}cm, 아래 ${below}cm`);
+  });
+
 test("올려도 들어가지 않는 주머니는 빼고, 그 덮개에 단 단추도 뺀다", () => {
   const item = read("tweed-vest");
   const tall = { ...item, parts: { ...item.parts, pockets: { ...item.parts.pockets, heightCm: 14 } } };
