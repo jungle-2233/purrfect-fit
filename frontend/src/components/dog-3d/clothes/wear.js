@@ -3,10 +3,13 @@ import * as THREE from "three";
 import { makeBody } from "./body.js";
 import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT } from "./cloth-shader.js";
 import { makeClothGrid } from "./cloth-grid.js";
+import { makeFabric } from "./fabric.js";
 import { coverSkin, fitFur } from "./hair.js";
 import { pack } from "./pack.js";
 import { makePoncho } from "./poncho.js";
+import { withKind } from "./kinds.js";
 import { makeTube } from "./tube.js";
+import { grainOf, weaveImage, WEAVES } from "./weave.js";
 
 /** 옷 종류마다 틀 하나. 여기에 없는 종류는 3D로 입히지 않는다. */
 const TEMPLATES = { vest: makeTube, tshirt: makeTube, poncho: makePoncho };
@@ -62,6 +65,25 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
     meshes = [];
     touch = null;
   }
+  /** 옷감의 결을 셰이더에 넘긴다. */
+  function setWeave({ material, shape }, size) {
+    const { weave = "plain", trim = weave } = material,
+      { data, size: side } = weaveImage(weave, trim),
+      picture = new THREE.DataTexture(data, side, side),
+      cm = shape.fabric.aroundCm ? makeFabric(shape, size).cm : [1, 1]; // 판초는 결을 따로 붙이지 않는다
+    picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
+    picture.magFilter = THREE.LinearFilter;
+    picture.minFilter = THREE.LinearMipmapLinearFilter;
+    picture.generateMipmaps = true;
+    picture.anisotropy = 8;
+    picture.needsUpdate = true;
+    U.uWeave.value?.dispose();
+    U.uWeave.value = picture;
+    U.uGrain.value.fromArray(grainOf(weave, cm));
+    U.uTrim.value.fromArray(grainOf(trim, cm));
+    U.uGloss.value.set(WEAVES[weave].shine, WEAVES[weave].fuzz);
+  }
+
   /** 입고 있는 옷을 지금 강아지 치수에 맞춰 새로 만든다. */
   function build() {
     clear();
@@ -71,7 +93,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
       const sewn = pack(body, made.parts);
       const geometry = toGeometry(sewn);
       const cloth = new THREE.Mesh(geometry, mat(CLOTH_VERT, CLOTH_FRAG, { side: THREE.DoubleSide }));
-      const shade = { ...U, uShade: { value: null }, uCloth: { value: null } };
+      const shade = { ...U, uShade: { value: null }, uCloth: { value: null }, uWeave: { value: null } };
       const cast = new THREE.Mesh(
         geometry,
         mat(CLOTH_VERT, CLOTH_SHADOW, { side: THREE.DoubleSide, uniforms: shade }),
@@ -103,7 +125,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
         }
         return true;
       }
-      const { item, sizeLabel, baseUrl } = outfit;
+      const { sizeLabel, baseUrl } = outfit,
+        item = withKind(outfit.item);
       const size = item.sizes.find((row) => row.sizeLabel === sizeLabel);
       if (!size || !TEMPLATES[item.templateType]) {
         throw new Error(`3D로 입힐 수 없는 옷: ${item.productId} ${sizeLabel}`);
@@ -120,6 +143,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
       U.uLining.value.set(item.lining);
       U.uBump.value = item.material.bump ?? 1.6;
       worn = { item, size };
+      setWeave(item, size);
       build();
       return true;
     },
@@ -140,6 +164,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
       turn++; // 받고 있던 그림이 와도 입히지 않는다
       clear();
       U.uCloth.value?.dispose();
+      U.uWeave.value?.dispose();
     },
   };
 }
@@ -155,6 +180,7 @@ function toGeometry(cloth) {
     aWgt: [cloth.wgt, 3],
     aTint: [cloth.tint, 4],
     aFree: [cloth.free, 1],
+    aHow: [cloth.how, 2],
   };
   for (const [name, [data, size]] of Object.entries(parts))
     geometry.setAttribute(name, new THREE.BufferAttribute(data, size));

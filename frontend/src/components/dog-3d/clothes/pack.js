@@ -10,6 +10,7 @@ export function pack(body, parts) {
     wgt = new Float32Array(total * 3),
     tint = new Float32Array(total * 4),
     free = new Float32Array(total),
+    how = new Float32Array(total * 2),
     index = [];
   let o = 0;
   for (const p of parts) {
@@ -19,6 +20,7 @@ export function pack(body, parts) {
     edge.set(p.edge, o * 2);
     if (p.tint) tint.set(p.tint, o * 4);
     if (p.free) free.set(p.free, o);
+    if (p.how) for (let i = 0; i < n; i++) how.set(p.how, (o + i) * 2);
     for (let i = 0; i < p.rows - 1; i++)
       if (!p.strips || (i + 1) % p.strips)
         for (let j = 0; j < p.cols - 1; j++) {
@@ -77,5 +79,5 @@ export function pack(body, parts) {
     nor[i + 1] /= l;
     nor[i + 2] /= l;
   }
-  return { pos, nor, uv, edge, bone, wgt, tint, free, index: new Uint32Array(index) };
+  return { pos, nor, uv, edge, bone, wgt, tint, free, how, index: new Uint32Array(index) };
 }

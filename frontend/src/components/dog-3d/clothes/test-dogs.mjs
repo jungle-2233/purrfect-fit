@@ -35,8 +35,8 @@ export function readDog(id) {
   return { meta, a };
 }
 
-/** curly-white는 콩이의 치수로, 나머지는 품종의 보통 치수로 만든다. */
-function readBody(id) {
+/** id = 강아지 폴더 이름. curly-white는 콩이의 치수로, 나머지는 품종의 보통 치수로 만든다. */
+export function readBody(id) {
   const { meta, a } = readDog(id);
   const fur = { n: meta.strands };
   for (const name of ["root", "col", "bone", "wgt", "nor", "pts"]) fur[name] = a[name];

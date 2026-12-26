@@ -31,6 +31,11 @@ export type DogLook = {
     ears: LookColor;
     white: LookColor;
   };
+  /**
+   * 흰 털과 색 있는 털이 함께 있을 때 흰 털이 차지하는 비율(0~1). 두 색이 아니면 null이다.
+   * 한 색 3D는 이것을 보고 더 넓은 쪽 색을 온몸에 쓴다. 이 칸이 생기기 전에 만든 값에는 없다.
+   */
+  whiteShare?: number | null;
   /** 0은 곧은 털, 1은 기본 강아지만큼 곱슬곱슬한 털 */
   curl: number | null;
   /** 기본 털 길이의 몇 배인지 */

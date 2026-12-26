@@ -107,7 +107,7 @@ def read_look(photos: Mapping[str, bytes | Image.Image]) -> LookResult:
         sides = {view: dog for view, dog in standing.items() if view in ("right", "left")}
         ears, no_ears = read_ears(standing)
         curl, no_curl = read_curl(bodies)
-        colors, no_colors = read_colors(dogs)
+        colors, white_share, no_colors = read_colors(dogs)
         ratios, no_ratios = read_ratios(sides)
 
     missing = {
@@ -127,6 +127,7 @@ def read_look(photos: Mapping[str, bytes | Image.Image]) -> LookResult:
             "version": 2,
             "ears": {"shape": ears, "length": None},
             "colors": colors,
+            "whiteShare": white_share,
             "curl": curl,
             "furLength": None,
             "ratios": ratios,
