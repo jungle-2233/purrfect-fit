@@ -3,7 +3,7 @@ import { COLS } from "./grid.js";
 import { makeRing, makeZipper } from "./hardware.js";
 import { makeHood } from "./hood.js";
 import { makeLapel } from "./lapel.js";
-import { buttonSpots, pocketRise } from "./place.js";
+import { buttonSpots, pocketPatches, pocketRise, spotsOnPockets } from "./place.js";
 import { makeSkirt } from "./skirt.js";
 import { makeSurface } from "./surface.js";
 import { makeButtons, makePockets } from "./trims.js";
@@ -23,15 +23,20 @@ export function attachParts(body, parts, cloth, ring, band = 0) {
     for (const p of more) rims.push(...p);
   };
   if (parts?.skirt) add(makeSkirt(body, parts.skirt, on));
-  const rise = parts?.pockets ? pocketRise(on.surface, parts.pockets, band * cloth.lens[COLS / 2]) : 0,
-    lift = ({ atCm }) => atCm.map(([x, y]) => [x, y - (rise ?? 0) * 100]);
-  if (parts?.pockets && rise !== null)
-    made.push(...makePockets(body, on.surface, fabric, thick, { ...parts.pockets, atCm: lift(parts.pockets) }));
-  if (parts?.buttons) {
-    const { buttons } = parts,
-      onPocket = buttons.onMm > 0, // 주머니 덮개에 단 단추는 주머니를 따라간다
-      atCm = !onPocket ? buttons.atCm : rise === null ? [] : lift(buttons);
-    made.push(...makeButtons(body, on.surface, { ...buttons, atCm: buttonSpots(on.surface, { ...buttons, atCm }) }));
+  const { pockets, buttons } = parts ?? {},
+    rise = pockets ? pocketRise(on.surface, pockets, band * cloth.lens[COLS / 2]) : null,
+    lifted = { ...pockets, atCm: rise === null ? [] : pockets.atCm.map(([x, y]) => [x, y - rise * 100]) },
+    patches = pocketPatches(on.surface, lifted);
+  if (pockets) made.push(...makePockets(body, on.surface, fabric, thick, lifted, patches));
+  if (buttons) {
+    // 주머니 덮개에 단 단추는 주머니를 따라간다. 주머니가 빠지면 같이 빠진다
+    const spots =
+      buttons.onMm > 0
+        ? rise === null
+          ? []
+          : spotsOnPockets(patches, pockets, buttons)
+        : buttons.atCm.map(([x, y]) => on.surface.point(x / 100, y / 100));
+    made.push(...makeButtons(body, on.surface, buttonSpots(on.surface, spots, buttons), buttons));
   }
   if (parts?.zipper) made.push(...makeZipper(body, on.surface, cloth.lens[COLS / 2], thick, parts.zipper));
   if (parts?.ring) made.push(...makeRing(body, on.surface, thick, parts.ring));
