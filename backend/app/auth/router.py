@@ -10,6 +10,7 @@ from app.auth.dependencies import (
 from app.auth.schemas import AuthUserResponse, LoginRequest, MessageResponse, SignupRequest
 from app.auth.service import (
     IssuedAuthResult,
+    RecentRefreshRotationError,
     authenticate_with_email,
     register_user_with_email,
     revoke_all_user_sessions,
@@ -100,6 +101,12 @@ def refresh(request: Request, response: Response, db: DbSession) -> AuthUserResp
 
     try:
         result = rotate_refresh_session(db, raw_refresh_token)
+    except RecentRefreshRotationError as error:
+        # 다중 탭 동시 갱신에서 이미 저장된 최신 쿠키를 덮어쓰지 않도록 쿠키를 지우지 않는다.
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={"detail": error.detail},
+        )
     except HTTPException as error:
         error_response = JSONResponse(
             status_code=error.status_code,
