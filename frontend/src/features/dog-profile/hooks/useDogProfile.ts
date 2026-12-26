@@ -31,7 +31,7 @@ export function useDogProfile() {
   const [saved, setSaved] = useState<DogProfile | null>(null);
   const [form, setForm] = useState<DogProfileForm>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
-  const [photoError, setPhotoError] = useState("");
+  const [photoError, setPhotoError] = useState(""); // 다음 저장이 성공할 때까지 남긴다. 칸을 고쳐 status가 바뀌어도 지우지 않는다.
   const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
@@ -106,6 +106,7 @@ export function useDogProfile() {
       const profile = await saveDogProfile(next, saved, confirmed.latest);
       setSaved(profile);
       setForm(toForm(profile, today));
+      setPhotoError("");
       setStatus("saved");
       void syncPetModel(profile.petId, imagesOf(profile));
     } catch (error) {

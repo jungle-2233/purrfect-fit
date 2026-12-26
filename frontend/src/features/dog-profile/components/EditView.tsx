@@ -30,7 +30,7 @@ export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile
     >
       <h1 ref={title} tabIndex={-1} className="mb-5 text-[26px] leading-8 font-bold outline-none">아이 프로필</h1>
       {isJustRegistered && (
-        <p role="status" className="-mt-3 mb-5 text-sm">{status === "photoFailed" ? photoError : "등록했어요. 여기서 언제든 고칠 수 있어요."}</p>
+        <p role="status" className="-mt-3 mb-5 text-sm">{photoError || "등록했어요. 여기서 언제든 고칠 수 있어요."}</p>
       )}
       <div className="grid gap-4">
         <MeasureHint form={form} />
