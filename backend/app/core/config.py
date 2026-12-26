@@ -1,4 +1,6 @@
-from pydantic import SecretStr, model_validator
+from typing import Literal
+
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _INSECURE_JWT_DEFAULTS = {
@@ -35,6 +37,22 @@ class Settings(BaseSettings):
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"
     current_marketing_version: str = "2026-12-01"
+
+    # AI 공통 기본 설정. 비어 있거나 미설정이면 AI 기능 호출 시 AiCallError("unconfigured")가 난다
+    llm_provider: Literal["openai", "google"] | None = None
+    llm_model: str | None = None
+    llm_api_mode: Literal["responses", "chat"] | None = None
+    openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+
+    @field_validator("llm_provider", "llm_api_mode", mode="before")
+    @classmethod
+    def empty_str_to_none(cls, value: object) -> object:
+        # .env에 LLM_PROVIDER= 처럼 빈 값만 둔 경우를 미설정(None)으로 통일한다.
+        # 오타 값은 그대로 Literal 검증에서 실패한다.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def validate_s3(self) -> "Settings":
