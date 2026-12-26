@@ -5,22 +5,20 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
-from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
 from app.pets.models import Pet
 from app.products.models import IngredientAlias
-from app.users import service as users_service
 from app.users.models import User
 
 CHICKEN = {"code": "chicken", "name": "닭"}
 
 
 @pytest.fixture
-def db(monkeypatch):
+def db():
     # API가 commit해도 바깥 트랜잭션을 되돌려 내 DB에 테스트 값이 남지 않는다
-    monkeypatch.setattr(settings, "test_user_email", f"{uuid4()}@example.com")
     with engine.connect() as connection, connection.begin() as transaction:
         with Session(connection, join_transaction_mode="create_savepoint") as session:
             sync_codes(session)
@@ -38,8 +36,12 @@ def db(monkeypatch):
 
 @pytest.fixture
 def client(db):
+    user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
+    db.add(user)
+    db.commit()
+    token = create_access_token(user_id=user.id, family_id=uuid4(), token_version=0)
     app.dependency_overrides[get_db] = lambda: db
-    yield TestClient(app)
+    yield TestClient(app, headers={"Authorization": f"Bearer {token}"})
     app.dependency_overrides.clear()
 
 
@@ -186,12 +188,10 @@ def test_cannot_see_or_change_other_users_pet(client, db):
     assert pet.name == "남의 강아지"
 
 
-def test_test_user_works_only_with_local_db(client, monkeypatch):
-    class RemoteEngine:
-        url = engine.url.set(host="db.example.com")
-
-    monkeypatch.setattr(users_service, "engine", RemoteEngine)
-    assert client.get("/api/pets").status_code == 401
-    monkeypatch.undo()
-    monkeypatch.setattr(settings, "test_user_email", None)
-    assert client.get("/api/pets").status_code == 401
+def test_login_and_allowed_origin_are_required(client):
+    url = "/api/pets"
+    evil = {"Origin": "https://evil.example.com"}
+    assert client.post(url, json={"name": "콩이"}, headers=evil).status_code == 403
+    del client.headers["Authorization"]
+    assert client.get(url).status_code == 401
+    assert client.post(url, json={"name": "콩이"}).status_code == 401

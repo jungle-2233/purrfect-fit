@@ -1,13 +1,14 @@
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
 from app.pets import service
 from app.pets.schemas import Allergy, PetCreate, PetRead, PetUpdate
 from app.users.service import CurrentUserId
 
-router = APIRouter(prefix="/pets", tags=["pets"])
+router = APIRouter(prefix="/pets", tags=["pets"], dependencies=[Depends(ensure_allowed_origin)])
 
 
 @router.get("")
