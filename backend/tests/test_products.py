@@ -121,6 +121,16 @@ def test_detail(client, db, monkeypatch):
     assert data["ingredients"] == [{"rawName": "가금류", "ingredientCode": None}]
 
 
+def test_no_options_is_sold_out(client, db):
+    name = str(uuid4())
+    pid = add_product(db, name)
+    items = client.get("/api/products", params={"q": name}).json()["items"]
+    assert [item["isSoldOut"] for item in items] == [True]
+    detail = client.get(f"/api/products/{pid}").json()
+    assert detail["options"] == []
+    assert detail["isSoldOut"] is True
+
+
 def test_missing_image_keys_and_empty_base_url(client, db):
     pid = add_product(
         db,
