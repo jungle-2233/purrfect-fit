@@ -3,6 +3,8 @@ import { blur, clamp, COLS, mix } from "./grid.js";
 
 const HALF = COLS / 2;
 const POWER = 2.4; // 2면 타원, 클수록 네모에 가깝다
+const ARCH = 0.95; // 소매가 없는 옷의 구멍은 위아래를 다리 폭의 이 몫만큼만 둥글린 긴 모양이다
+const ROOMY = 1.12; // 소매가 없는 옷은 다리 앞뒤로 이만큼 여유를 둔다
 const WIDER = 0.3; // 옷이 커진 만큼에서 구멍이 따라 커지는 몫
 const WIDEST = 1.15; // 큰 옷도 구멍은 딱 맞는 옷의 이 배까지만 커진다
 const ELBOW = 1.3; // 팔꿈치가 걸리지 않게 뒤쪽은 앞쪽보다 이만큼 더 판다
@@ -15,10 +17,11 @@ const SHOULDER_SHARE = 0.08; // 작은 옷은 등 길이의 이 몫만큼
  * @param at (줄, 칸, 띄울 거리, 담을 곳) => 처지기 전 옷감이 놓인 자리
  * @param down 점마다 목솔기에서 잰 길이, backLen = 옷의 등 길이
  * @param fitted 딱 맞는 옷이었을 때의 결과. 헐렁한 옷은 구멍이 이것보다 조금만 커진다. grow = 옷이 몸통보다 몇 배 큰지
+ * @param sleeved 소매를 다는 옷인지. 소매가 없으면 구멍의 위쪽이 뾰족하지 않게 둥근 아치로 판다
  * @returns hole: 점마다 구멍 가장자리까지의 거리(음수면 구멍 안), away, along: 점마다 다리 가운데에서 앞쪽(목 쪽)으로 잰 길이,
  *   holes: 구멍 두 개의 크기와 자리, angle: 가까운 쪽 구멍의 가운데에서 본 방향(라디안), widen: 구멍이 커진 배수
  */
-export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 1 }) {
+export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 1, sleeved = true }) {
   const { scale: S } = body,
     N = rows * COLS,
     hole = new Float32Array(N).fill(9),
@@ -33,33 +36,61 @@ export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 
     const { mids, spots, slant } = legLine(rows, at, down, away, leg),
       first = spots.findIndex(({ x }) => x >= inner),
       last = spots.findIndex(({ y }, k) => k > first && (y > armTop || k === HALF - 5)),
-      from = mix(spots[first - 1].wide, spots[first].wide, (inner - spots[first - 1].x) / (spots[first].x - spots[first - 1].x)),
+      from = mix(
+        spots[first - 1].wide,
+        spots[first].wide,
+        (inner - spots[first - 1].x) / (spots[first].x - spots[first - 1].x),
+      ),
       half = Math.min((spots[last].wide - from) / 2, fitted ? fitted.holes[n].half * widen : 9),
       mid = from + half,
-      ra = (leg.half + leg.loft * 0.35 + 0.004 * S) * widen * slant,
-      back = ra * ELBOW;
+      ra = (leg.half + leg.loft * 0.35 + 0.004 * S) * widen * (sleeved ? slant : ROOMY),
+      back = ra * ELBOW,
+      cap = sleeved ? 1 : Math.min(1, (ra * ARCH) / half), // 위아래에서 둥근 부분의 몫
+      bow = (y) => Math.max(0, Math.abs(y - mid) / half - 1 + cap) / cap;
     // 목솔기 쪽은 어깨 천이 남는 데까지만 연다
     let front = ra;
     for (let k = first; k <= last; k++) {
-      const v = Math.min(1, Math.abs(spots[k].wide - mid) / half),
+      const v = Math.min(1, bow(spots[k].wide)),
         round = (1 - v ** POWER) ** (1 / POWER);
-      if (round > 0.3) front = Math.min(front, (mids[k] - shoulder) / round);
+      if (round > 0.3) front = Math.min(front, (mids[k] - shoulder) / round / (sleeved ? 1 : slant));
     }
+    const place = sleeved ? null : besideLeg(leg, spots);
     for (let e = 0; e < N; e++) {
       const c = e % COLS,
         k = Math.min(c, COLS - c);
       if (away[e] * leg.side < 0) continue;
-      along[e] = mids[k] - down[e];
+      if (place) [along[e], away[e]] = place(at((e / COLS) | 0, c, 0));
+      else along[e] = mids[k] - down[e];
       const long = along[e] > 0 ? front : back,
         u = along[e] / long,
         v = (away[e] * leg.side - mid) / half,
-        far = (Math.abs(u) ** POWER + Math.abs(v) ** POWER) ** (1 / POWER);
+        far = (Math.abs(u) ** POWER + bow(away[e] * leg.side) ** POWER) ** (1 / POWER);
       hole[e] = Math.min(hole[e], (far - 1) * long);
       angle[e] = Math.atan2(v * half, along[e]);
     }
     return { leg, front, back, mid, half };
   });
   return { hole, holes, away, along, angle, widen };
+}
+
+/**
+ * 옷감은 비스듬히 놓여 있어서, 옷감의 줄과 칸대로 판 구멍은 한쪽으로 쏠려 뾰족해진다. 그래서 옆에서 본 자리로 잰다.
+ * @returns 자리 => [다리 가운데에서 목 쪽으로 간 길이, 다리를 지나는 단면을 따라 배 가운데에서 옆으로 간 길이(오른쪽은 음수)]
+ */
+function besideLeg(leg, spots) {
+  return ([px, py, pz]) => {
+    const x = Math.abs(px);
+    let best = 1e9,
+      wide = 0;
+    for (let k = 0; k < HALF; k++) {
+      const [a, b] = [spots[k], spots[k + 1]],
+        [dx, dy] = [b.x - a.x, b.y - a.y],
+        t = clamp(((x - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1),
+        d = (a.x + dx * t - x) ** 2 + (a.y + dy * t - py) ** 2;
+      if (d < best) [best, wide] = [d, mix(a.wide, b.wide, t)];
+    }
+    return [pz - leg.z, wide * leg.side];
+  };
 }
 
 /** 배 가운데에서 옆으로 잰 길이. 왼쪽은 양수, 오른쪽은 음수 */
