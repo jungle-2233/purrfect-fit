@@ -1,0 +1,57 @@
+export type SellerSaleStatus = "on_sale" | "sold_out" | "pending_review";
+export type SellerInspectionStatus = "verified" | "needs_review" | "unconfirmed";
+
+export interface SellerStore {
+  storeId: string;
+  storeName: string;
+}
+
+export interface SellerDashboardBadges {
+  pendingOrders: number;
+  preparingOrders: number;
+  pendingQna: number;
+  pendingInspections: number;
+  fitCorrections: number;
+}
+
+export interface SellerDashboardKpis {
+  todayNewOrders: number;
+  preparingOrders: number;
+  unansweredQna: number;
+  pendingInspections: number;
+}
+
+export interface SellerUrgentRequest {
+  id: string;
+  productId: string;
+  productName: string;
+  type: "ai_extract" | "fit_correction" | "ingredient_check";
+  title: string;
+  summary: string;
+  severity: "warn" | "danger";
+  targetHref: string;
+}
+
+export interface SellerDashboardProduct {
+  productId: string;
+  name: string;
+  brand: string;
+  category: string;
+  categoryDetail: string | null;
+  price: number;
+  stock: number;
+  saleStatus: SellerSaleStatus;
+  inspectionStatus: SellerInspectionStatus;
+  pendingCellCount: number;
+  publishedSpecVersion: number;
+  imageUrl: string;
+  updatedAt: string;
+}
+
+export interface SellerDashboardData {
+  store: SellerStore;
+  badges: SellerDashboardBadges;
+  kpis: SellerDashboardKpis;
+  urgentRequests: SellerUrgentRequest[];
+  products: SellerDashboardProduct[];
+}
