@@ -9,7 +9,12 @@
 - DB는 `backend/app/pets/models.py`에 있습니다. 성별, 중성화, 알레르기 상태, 사진 방향의 값은 아래 제안과 같습니다.
 - 견종은 `seed.py`의 `BREED` 코드로 저장합니다. 목록에 없는 견종은 `etc`, 모르면 `null`입니다.
 - 3D 강아지 정보는 `pet_models` 표에 있습니다. 아래 제안에는 없는 내용입니다.
-- 강아지 API는 `GET/POST /api/pets`, `GET/PATCH /api/pets/{petId}`, `POST /api/pets/{petId}/allergies`입니다. 필드는 아래 "강아지 정보" 표에서 `imageUrl`만 뺀 것입니다. 사진은 S3가 생기면 추가합니다.
+- 강아지 API는 `GET/POST /api/pets`, `GET/PATCH /api/pets/{petId}`, `POST /api/pets/{petId}/allergies`입니다. 필드는 아래 "강아지 정보" 표에서 `imageUrl`을 빼고 `images`를 더한 것입니다.
+- 강아지 사진 (`pet_images`)
+  - 올리기와 바꾸기는 `PUT /api/pets/{petId}/images/{angle}`, 지우기는 `DELETE /api/pets/{petId}/images/{angle}`입니다. 사진은 form의 `file` 칸에 한 장씩 보냅니다. 올리면 강아지 정보 전체를 돌려줍니다.
+  - 방향마다 한 장입니다. 같은 방향에 다시 올리면 바뀝니다.
+  - 강아지를 조회하면 `images: [{ angle, imageUrl }]`이 함께 옵니다. 사진이 없으면 빈 목록입니다.
+  - JPG, PNG, WebP만 15MB까지 받습니다. 확장자가 아니라 파일 내용으로 확인합니다.
 - 알레르기 저장 규칙
   - PATCH로 보낸 `allergies`는 저장된 목록을 전부 바꿉니다. 하나만 더할 때는 `POST /api/pets/{petId}/allergies`를 씁니다.
   - `code`를 안 보내면 백엔드가 이름으로 찾습니다. 사전에 없는 이름은 `code`를 `null`로 저장하고 "모름"으로 판정합니다. 이름과 맞지 않는 `code`는 422입니다.
