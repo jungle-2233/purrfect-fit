@@ -9,8 +9,8 @@ export type ClothSize = {
   /** 목솔기에서 밑단까지 */
   backCm: number;
   /** 세운 목이나 접힌 목의 높이 */
-  collarCm?: number;
-  sleeveCm?: number;
+  collarCm?: number | null;
+  sleeveCm?: number | null;
   /** 목솔기에서 배 쪽 밑단까지 */
   bellyCm?: number;
   /** 판초의 가로 폭 */
