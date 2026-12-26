@@ -1,0 +1,231 @@
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.auth.security import create_access_token
+from app.codes.seed import sync_codes
+from app.core.db import engine, get_db
+from app.main import app
+from app.orders.models import Order, OrderItem
+from app.products.models import Product, ProductOption, ProductSize
+from app.reviews.models import Review
+from app.reviews.service import review_stats
+from app.users.models import User
+
+CLOTHES_ANSWERS = {"size": "just_right", "comfort": "comfortable"}
+
+
+@pytest.fixture
+def db():
+    # API가 commit해도 바깥 트랜잭션을 되돌려 내 DB에 테스트 값이 남지 않는다
+    with engine.connect() as connection, connection.begin() as transaction:
+        with Session(connection, join_transaction_mode="create_savepoint") as session:
+            sync_codes(session)
+            session.flush()
+            yield session
+        transaction.rollback()
+
+
+def add_user(db):
+    user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
+    db.add(user)
+    db.commit()
+    return user
+
+
+def login(user):
+    token = create_access_token(user_id=user.id, family_id=uuid4(), token_version=0)
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
+
+
+@pytest.fixture
+def user(db):
+    return add_user(db)
+
+
+@pytest.fixture
+def client(db, user):
+    app.dependency_overrides[get_db] = lambda: db
+    yield login(user)
+    app.dependency_overrides.clear()
+
+
+def buy(db, user, category="clothes", size_label="M"):
+    """상품 하나를 만들고 그 보호자가 산 것으로 넣는다. 구매한 상품을 돌려준다."""
+    product = Product(name="겨울 패딩", brand="테스트", category=category, price=10000, s3_key="a")
+    db.add(product)
+    db.flush()
+    size_id = None
+    if size_label:
+        size = ProductSize(product_id=product.id, size_label=size_label, sort_order=1)
+        db.add(size)
+        db.flush()
+        size_id = size.id
+    name = size_label or "단일 상품"
+    option = ProductOption(
+        product_id=product.id, size_id=size_id, name=name, stock=1, sort_order=1
+    )
+    order = Order(
+        user_id=user.id,
+        subtotal=10000,
+        shipping=0,
+        total=10000,
+        recipient_name="테스트",
+        phone="01000000000",
+        postal_code="01234",
+        address="서울",
+        payment_method="카드",
+    )
+    db.add_all([option, order])
+    db.flush()
+    item = OrderItem(
+        order_id=order.id,
+        product_id=product.id,
+        option_id=option.id,
+        name=product.name,
+        option=option.name,
+        quantity=1,
+        unit_price=10000,
+    )
+    db.add(item)
+    db.commit()
+    return item
+
+
+def add_pet(client, **values):
+    response = client.post("/api/pets", json={"name": "콩이", **values})
+    assert response.status_code == 201, response.text
+    return response.json()["petId"]
+
+
+def write(client, item, pet_id, **values):
+    body = {
+        "orderItemId": str(item.id),
+        "petId": pet_id,
+        "answers": CLOTHES_ANSWERS,
+        "rating": 5,
+        **values,
+    }
+    return client.post("/api/reviews", json=body)
+
+
+def test_review_keeps_the_dog_as_it_was_when_written(client, db, user):
+    item = buy(db, user)
+    pet_id = add_pet(client, breed="maltese", weightKg=3.2, chestCm=35)
+
+    response = write(client, item, pet_id, content=" 따뜻해요 ")
+    assert response.status_code == 201, response.text
+    review = response.json()
+    assert review == {
+        "reviewId": review["reviewId"],
+        "productId": str(item.product_id),
+        "source": "form",
+        "createdAt": review["createdAt"],
+        "petId": pet_id,
+        "orderItemId": str(item.id),
+        "answers": CLOTHES_ANSWERS,
+        "rating": 5,
+        "content": "따뜻해요",
+        "breed": "maltese",
+        "weightKg": 3.2,
+        "chestCm": 35,
+        "sizeLabel": "M",
+        "aspects": None,
+        "imageUrls": [],
+    }
+
+    # 강아지가 자라도 후기에는 쓸 때의 몸무게가 남는다
+    client.patch(f"/api/pets/{pet_id}", json={"weightKg": 5})
+    assert client.get("/api/reviews/me").json() == [review]
+
+
+def test_product_reviews_are_public_and_newest_first_with_stats(client, db, user):
+    item = buy(db, user)
+    write(client, item, add_pet(client), rating=4)
+    db.add(Review(product_id=item.product_id, source="collected", content="모아 온 후기"))
+    db.commit()
+
+    response = TestClient(app).get(f"/api/products/{item.product_id}/reviews?limit=1")
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert page["totalCount"] == 2
+    assert page["ratingAverage"] == 4  # 별점이 없는 후기는 평균에서 뺀다
+    assert len(page["reviews"]) == 1
+
+    assert review_stats(db, [item.product_id, user.id]) == {
+        item.product_id: (2, 4.0),
+        user.id: (0, None),  # 후기가 없는 상품
+    }
+
+
+def test_answers_must_match_the_product_questions(client, db, user):
+    pet_id = add_pet(client)
+    clothes = buy(db, user)
+    snack = buy(db, user, category="snack", size_label=None)
+    toy = buy(db, user, category="toy", size_label=None)
+
+    assert write(client, clothes, pet_id, answers={"size": "just_right"}).status_code == 422
+    wrong_value = {"size": "fit", "comfort": "comfortable"}
+    assert write(client, clothes, pet_id, answers=wrong_value).status_code == 422
+    assert write(client, snack, pet_id).status_code == 422
+
+    snack_answers = {"appetite": "well", "afterEating": "fine"}
+    assert write(client, snack, pet_id, answers=snack_answers).status_code == 422
+    snack_answers = {"appetite": "well", "after_eating": "fine"}
+    assert write(client, snack, pet_id, answers=snack_answers).status_code == 201
+    toy_answers = {"satisfaction": "good", "comfort": "awkward"}
+    assert write(client, toy, pet_id, answers=toy_answers).json()["sizeLabel"] is None
+
+
+def test_only_the_buyer_writes_once_with_their_own_dog(client, db, user):
+    item = buy(db, user)
+    pet_id = add_pet(client)
+    other = add_user(db)
+    others_item = buy(db, other)
+    others_pet = add_pet(login(other))
+
+    assert TestClient(app).post("/api/reviews", json={}).status_code == 401
+    assert write(client, others_item, pet_id).status_code == 404
+    assert write(client, item, others_pet).status_code == 404
+    assert write(client, item, pet_id, rating=6).status_code == 422
+    assert write(client, item, pet_id, source="example").status_code == 422
+    assert write(client, item, pet_id, source="agent").status_code == 201
+    assert write(client, item, pet_id).status_code == 409
+
+
+def test_update_changes_only_sent_values_and_resets_aspects_when_text_changes(client, db, user):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client), content="따뜻해요").json()["reviewId"]
+    review = db.get(Review, review_id)
+    review.aspects = []
+    db.commit()
+    url = f"/api/reviews/{review_id}"
+
+    updated = client.patch(url, json={"rating": 3}).json()
+    assert (updated["rating"], updated["content"], updated["aspects"]) == (3, "따뜻해요", [])
+
+    updated = client.patch(url, json={"content": "가슴이 껴요"}).json()
+    assert (updated["content"], updated["aspects"]) == ("가슴이 껴요", None)
+    assert client.patch(url, json={"content": None}).json()["content"] is None
+
+    assert client.patch(url, json={"rating": None}).status_code == 422
+    assert client.patch(url, json={"answers": {"size": "small"}}).status_code == 422
+    assert client.patch(url, json={"petId": str(uuid4())}).status_code == 422
+    assert login(add_user(db)).patch(url, json={"rating": 1}).status_code == 404
+
+
+def test_delete_removes_the_review_and_frees_the_purchase(client, db, user):
+    item = buy(db, user)
+    pet_id = add_pet(client)
+    review_id = write(client, item, pet_id).json()["reviewId"]
+    collected = Review(product_id=item.product_id, source="collected")
+    db.add(collected)
+    db.commit()
+
+    assert login(add_user(db)).delete(f"/api/reviews/{review_id}").status_code == 404
+    assert client.delete(f"/api/reviews/{collected.id}").status_code == 404  # 주인이 없는 후기
+    assert client.delete(f"/api/reviews/{review_id}").status_code == 204
+    assert client.get("/api/reviews/me").json() == []
+    assert write(client, item, pet_id).status_code == 201

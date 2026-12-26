@@ -9,6 +9,7 @@ from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
 from app.pets.router import router as pets_router
 from app.products.router import router as products_router
+from app.reviews.router import router as reviews_router
 from app.seller.router import router as seller_router
 
 import_models()
@@ -26,6 +27,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
+app.include_router(reviews_router, prefix="/api")
 app.include_router(seller_router, prefix="/api")
 
 
