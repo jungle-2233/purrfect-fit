@@ -75,6 +75,15 @@ def test_search_brand_and_individual_tags(client, db):
     assert client.get("/api/products", params={**params, "category": "food"}).json()["total"] == 0
 
 
+@pytest.mark.parametrize("invalid", ["문자열", {"name": "객체"}, 123])
+def test_search_skips_non_array_tags(client, db, invalid):
+    name = str(uuid4())
+    pid = add_product(db, name, tags=invalid)
+    assert client.get("/api/products", params={"q": name}).json()["total"] == 1
+    assert client.get("/api/products", params={"q": f"{name} 객체"}).json()["total"] == 0
+    assert client.get(f"/api/products/{pid}").json()["tags"] == []
+
+
 def test_visibility_and_stock(client, db):
     name = str(uuid4())
     store = SellerStore(store_name="테스트")
