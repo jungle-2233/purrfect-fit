@@ -14,6 +14,7 @@
 
 - 기능 하나에 브랜치 하나, PR 하나. 프론트와 백을 함께 고쳐도 PR은 하나로 올리고 커밋만 나눈다.
 - PR 본문은 `.github/pull_request_template.md` 형식을 따른다.
+- PR을 올릴 때 담당자(assignee)에 본인을 넣는다 (`gh pr create --assignee @me`).
 - PR을 올릴 때 리뷰어 2명을 넣는다 (`gh pr create --reviewer <아이디>`). dev는 승인 2명이 필요하다. PR 작성자는 빼고 아래 순서로 2명을 채운다.
   1. 팀장 `yeooonee`
   2. 바꾼 파일을 최근에 많이 고친 사람 (머지 커밋만 남긴 사람은 뺀다): `gh api "repos/jungle-2233/purrfect-fit/commits?path=<파일>&sha=dev&per_page=5" --jq '.[].author.login'`
