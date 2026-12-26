@@ -3,17 +3,15 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { SocialAuthProvider } from "@/entities/session/types";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
 import { PasswordInput } from "./PasswordInput";
 import { SignupTerms } from "./SignupTerms";
-import { SocialLoginButtons } from "./SocialLoginButtons";
 
 export function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { session, signup, loginWithSocial, logout } = useMockSession();
+  const { session, signup, logout } = useMockSession();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -22,6 +20,7 @@ export function SignupForm() {
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [agreedPrivacy, setAgreedPrivacy] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
@@ -34,39 +33,35 @@ export function SignupForm() {
     ? `/login?next=${encodeURIComponent(nextParam)}`
     : "/login";
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
 
-    const result = signup({
-      name,
-      email,
-      password,
-      passwordConfirm,
-      agreedTerms,
-      agreedPrivacy,
-      marketingOptIn,
-    });
-    if (!result.ok) {
-      setErrorMessage(result.error ?? "회원가입에 실패했습니다.");
+    setIsSubmitting(true);
+    try {
+      const result = await signup({
+        name,
+        email,
+        password,
+        passwordConfirm,
+        agreedTerms,
+        agreedPrivacy,
+        marketingOptIn,
+      });
+      if (!result.ok) {
+        setErrorMessage(result.error ?? "회원가입에 실패했습니다.");
+        setNoticeMessage(null);
+        return;
+      }
+
+      setErrorMessage(null);
       setNoticeMessage(null);
-      return;
+      router.push("/onboarding");
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setErrorMessage(null);
-    setNoticeMessage(null);
-    router.push("/onboarding");
-  }
-
-  function handleSocialSignup(provider: SocialAuthProvider) {
-    const result = loginWithSocial(provider, true);
-    if (!result.ok) {
-      setErrorMessage(result.error ?? "간편 가입에 실패했습니다.");
-      return;
-    }
-
-    setErrorMessage(null);
-    setNoticeMessage(null);
-    router.push("/onboarding");
   }
 
   function handleToggleAll(checked: boolean) {
@@ -92,19 +87,7 @@ export function SignupForm() {
           </p>
         </div>
 
-        <div className="mt-8">
-          <SocialLoginButtons onSelect={handleSocialSignup} />
-        </div>
-
-        <div className="my-7 flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#f1eeec]" />
-          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-[#8b7e76]">
-            또는 이메일로 가입
-          </span>
-          <div className="h-px flex-1 bg-[#f1eeec]" />
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="mt-8 space-y-4" noValidate>
           <SignupIdentityFields
             name={name}
             email={email}
@@ -117,7 +100,7 @@ export function SignupForm() {
             label="비밀번호"
             value={password}
             onChange={setPassword}
-            placeholder="비밀번호를 입력해 주세요"
+            placeholder="8자 이상 입력해 주세요"
             autoComplete="new-password"
           />
 
@@ -161,9 +144,10 @@ export function SignupForm() {
 
           <button
             type="submit"
-            className="h-12 w-full cursor-pointer rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover"
+            disabled={isSubmitting}
+            className="h-12 w-full cursor-pointer rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            가입하고 시작하기
+            {isSubmitting ? "가입 처리 중..." : "가입하고 시작하기"}
           </button>
         </form>
 

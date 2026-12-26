@@ -3,22 +3,25 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { SocialAuthProvider } from "@/entities/session/types";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { resolveSafeReturnPath } from "../returnPath";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
 import { PasswordInput } from "./PasswordInput";
 import { PawCheckbox } from "./PawCheckbox";
-import { SocialLoginButtons } from "./SocialLoginButtons";
+
+const DEV_TEST_EMAIL = "demo@purrfect.test";
+const DEV_TEST_PASSWORD = "demo1234!";
+const SHOW_DEV_TEST_AUTOFILL = process.env.NODE_ENV !== "production";
 
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { session, login, loginWithSocial, logout } = useMockSession();
+  const { session, login, logout } = useMockSession();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
@@ -32,34 +35,34 @@ export function LoginForm() {
     ? `/signup?next=${encodeURIComponent(nextParam)}`
     : "/signup";
 
-  function loginWith(loginEmail: string, loginPassword: string) {
-    const result = login(loginEmail, loginPassword, rememberMe);
-    if (!result.ok) {
-      setErrorMessage(result.error ?? "로그인에 실패했습니다.");
-      setNoticeMessage(null);
-      return;
-    }
-
-    setErrorMessage(null);
-    setNoticeMessage(null);
-    router.push(returnPath);
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    loginWith(email, password);
-  }
-
-  function handleSocialLogin(provider: SocialAuthProvider) {
-    const result = loginWithSocial(provider, rememberMe);
-    if (!result.ok) {
-      setErrorMessage(result.error ?? "간편 로그인에 실패했습니다.");
+    if (isSubmitting) {
       return;
     }
 
+    setIsSubmitting(true);
+    try {
+      const result = await login(email, password, rememberMe);
+      if (!result.ok) {
+        setErrorMessage(result.error ?? "로그인에 실패했습니다.");
+        setNoticeMessage(null);
+        return;
+      }
+
+      setErrorMessage(null);
+      setNoticeMessage(null);
+      router.push(returnPath);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleAutofillTestAccount() {
+    setEmail(DEV_TEST_EMAIL);
+    setPassword(DEV_TEST_PASSWORD);
     setErrorMessage(null);
-    setNoticeMessage(null);
-    router.push(returnPath);
+    setNoticeMessage("테스트 계정 정보를 입력했습니다. 로그인 버튼을 눌러 인증하세요.");
   }
 
   function showPendingNotice(label: string) {
@@ -135,28 +138,22 @@ export function LoginForm() {
 
           <button
             type="submit"
-            className="h-12 w-full cursor-pointer rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover"
+            disabled={isSubmitting}
+            className="h-12 w-full cursor-pointer rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            로그인
+            {isSubmitting ? "로그인 중..." : "로그인"}
           </button>
 
-          {/* shortcut: 지금은 어떤 비밀번호든 로그인되는 예시 로그인이다. 인증 API가 생기면 이 버튼을 지운다. */}
-          <button
-            type="button"
-            onClick={() => loginWith("demo@purrfect.test", "demo")}
-            className="h-11 w-full cursor-pointer rounded-[6px] border border-dashed border-brand text-sm font-bold text-brand transition hover:bg-surface-muted"
-          >
-            테스트 계정으로 바로 로그인
-          </button>
+          {SHOW_DEV_TEST_AUTOFILL && (
+            <button
+              type="button"
+              onClick={handleAutofillTestAccount}
+              className="h-11 w-full cursor-pointer rounded-[6px] border border-dashed border-brand text-sm font-bold text-brand transition hover:bg-surface-muted"
+            >
+              테스트 계정 정보 자동 입력
+            </button>
+          )}
         </form>
-
-        <div className="my-6 flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#f1eeec]" />
-          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-[#8b7e76]">간편 로그인</span>
-          <div className="h-px flex-1 bg-[#f1eeec]" />
-        </div>
-
-        <SocialLoginButtons onSelect={handleSocialLogin} />
 
         <div className="mt-6 flex items-center justify-between border-t border-[#f1eeec] pt-5 text-xs">
           <span className="text-[#786b63]">아직 회원이 아니신가요?</span>
