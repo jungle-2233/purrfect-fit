@@ -22,8 +22,8 @@ jobs:
           SENDER: ${{ github.event.sender.login }}
           TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
           URL: ${{ github.event.comment.html_url || github.event.review.html_url }}
-          # 변경 요청은 discord-notify.yml이 PR 작성자를 이미 멘션하므로 여기서는 뺀다.
-          SKIP: ${{ github.event.review.state == 'changes_requested' && github.event.pull_request.user.login || '' }}
+          # dev·main PR의 변경 요청은 discord-notify.yml이 PR 작성자를 이미 멘션하므로 여기서는 뺀다.
+          SKIP: ${{ github.event.review.state == 'changes_requested' && contains(fromJSON('["dev","main"]'), github.event.pull_request.base.ref) && github.event.pull_request.user.login || '' }}
           # 깃허브 아이디와 디스코드 사용자 ID 대응표. 예: {"yeooonee":"123456789012345678"}
           DISCORD_IDS: ${{ vars.DISCORD_USER_IDS }}
           HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV_REVIEW }}
