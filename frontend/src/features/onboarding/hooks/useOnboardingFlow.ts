@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
-import { fetchConfirmed, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { fetchConfirmed, isLoginRequired, PhotoSaveError, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
 import { imagesOf, isFrontMissing } from "@/entities/pet/images";
 import { prepareModel, syncPetModel } from "@/entities/pet/petModel";
@@ -20,6 +20,7 @@ import {
   BRIDGE_DURATION_MS,
   buildDogProfileFromDraft,
   createInitialOnboardingDraft,
+  keepFailedPhotos,
   skipPhotos,
   sortNeedsByFlow,
 } from "../onboardingModel";
@@ -37,8 +38,8 @@ function resolveAuraTone(draft: OnboardingDraft): PawAuraTone {
 }
 
 function getSaveErrorText(error: unknown): string {
-  return isStorageFull(error)
-    ? "저장 공간이 모자라요. 사진을 줄이거나 빼고 다시 저장해 주세요."
+  return error instanceof PhotoSaveError
+    ? error.message
     : "프로필을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
 }
 
@@ -59,6 +60,7 @@ async function saveDraft(draft: OnboardingDraft, confirm: ReturnType<typeof useC
     (question) => confirm(question, "지우고 저장"),
   );
   if (!confirmed) return false;
+  // 사진 일부가 실패하면 여기서 멈춘다. 다시 저장할 때 미리 만들던 3D를 이어서 쓴다.
   const profile = await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
   void syncPetModel(profile.petId, imagesOf(profile)); // 3D는 기다리지 않는다
   return true;
@@ -158,6 +160,7 @@ export function useOnboardingFlow() {
     try {
       if (await saveDraft(targetDraft, confirm)) setScreen("done");
     } catch (error) {
+      if (error instanceof PhotoSaveError) setDraft((prev) => keepFailedPhotos(prev, error));
       setSaveError(error);
     } finally {
       setIsSaving(false);

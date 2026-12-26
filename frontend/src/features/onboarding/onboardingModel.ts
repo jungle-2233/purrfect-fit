@@ -1,3 +1,4 @@
+import type { PhotoSaveError } from "@/entities/pet/api";
 import { imagesOf, imageUrlOf, setImage } from "@/entities/pet/images";
 import type { AllergyStatus, DogProfile, DogProfileInput, PetAllergy, PetImage, PetImageAngle } from "@/entities/pet/types";
 import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
@@ -54,6 +55,11 @@ export function changePhoto(draft: OnboardingDraft, angle: PetImageAngle, imageU
 /** 사진을 건너뛰면 이번에 바꾼 것을 버리고 저장된 사진으로 되돌린다. */
 export function skipPhotos(draft: OnboardingDraft): OnboardingDraft {
   return { ...draft, images: draft.savedImages ?? [], changedAngles: [], photoConfirmed: false };
+}
+
+/** 사진 일부만 저장됐을 때. 저장된 사진은 다시 보내지 않고, 실패한 방향만 바꾼 것으로 남긴다. */
+export function keepFailedPhotos(draft: OnboardingDraft, { profile, images, angles }: PhotoSaveError): OnboardingDraft {
+  return { ...draft, images, savedImages: profile.images, changedAngles: angles };
 }
 
 export function getDisplayPetName(name: string): string {
@@ -122,7 +128,7 @@ export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed):
  * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
  * - 알레르기를 건너뛴 경우 unknown을 유지한다.
  * - 고른 원료는 저장된 원료에 더한다. 코드는 서버가 이름으로 찾는다.
- * - 사진은 칸에 보이는 그대로 옮긴다. 저장된 사진을 아직 못 불러왔으면 여기서 채운다.
+ * - 사진은 이번에 바꾼 방향만 옮기고, 나머지는 저장된 사진을 따른다. 그 사이 다른 곳에서 올린 사진을 지우지 않는다.
  */
 export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfileInput {
   const excluded = collectExcludedAllergies(draft);
@@ -137,7 +143,7 @@ export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogPr
     .map((name) => ({ code: null, name }));
   const resolvedAllergies = allergyStatus === "none" ? [] : [...savedAllergies, ...picked];
 
-  const { images } = draft.savedImages || !existing ? draft : fillSavedPhotos(draft, imagesOf(existing));
+  const { images } = existing ? fillSavedPhotos(draft, imagesOf(existing)) : draft;
 
   return {
     name: trimmedName || existing?.name || "우리 아이",

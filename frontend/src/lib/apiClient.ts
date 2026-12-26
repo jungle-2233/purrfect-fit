@@ -9,6 +9,7 @@ export class ApiError extends Error {
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
+  /** FormData면 그대로 보내고, 나머지는 JSON으로 바꿔 보낸다. */
   body?: unknown;
   skipRefresh?: boolean;
 }
@@ -74,7 +75,9 @@ export async function apiRequest<T>(
   const requestHeaders = new Headers(headers);
 
   let serializedBody: BodyInit | undefined;
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    serializedBody = body; // Content-Type은 브라우저가 경계 글자와 함께 넣는다
+  } else if (body !== undefined) {
     requestHeaders.set("Content-Type", "application/json");
     serializedBody = JSON.stringify(body);
   }

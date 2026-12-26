@@ -9,7 +9,7 @@ import { SaveMessage } from "./SaveMessage";
 const steps = ["기본 정보", "알레르기", "사진과 치수"];
 
 export function RegisterSteps({ profile }: { profile: ReturnType<typeof useDogProfile> }) {
-  const { status, form, errors, setField, photos, checkStep, save } = profile;
+  const { status, photoError, form, errors, setField, photos, checkStep, save } = profile;
   const [step, setStep] = useState(1);
   const progress = useRef<HTMLParagraphElement>(null);
   const isLast = step === steps.length;
@@ -66,7 +66,7 @@ export function RegisterSteps({ profile }: { profile: ReturnType<typeof useDogPr
           {!isLast ? "다음" : status === "saving" ? "저장하는 중" : isLastEmpty ? "건너뛰고 저장하기" : "저장하기"}
         </button>
       </div>
-      <SaveMessage status={status} />
+      <SaveMessage status={status} photoError={photoError} />
     </form>
   );
 }

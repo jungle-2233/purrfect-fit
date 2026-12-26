@@ -9,9 +9,9 @@ import { PreferenceCard } from "./PreferenceCard";
 import { SaveMessage } from "./SaveMessage";
 
 export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile> }) {
-  const { status, form, errors, setField, photos, save } = profile;
-  // 이 화면이 처음 나올 때 이미 저장된 상태면 방금 등록을 마친 것이다.
-  const [isJustRegistered, setIsJustRegistered] = useState(status === "saved");
+  const { status, photoError, form, errors, setField, photos, save } = profile;
+  // 이 화면이 처음 나올 때 저장된 상태면 방금 등록을 마친 것이다.
+  const [isJustRegistered, setIsJustRegistered] = useState(status === "saved" || status === "photoFailed");
   const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile
     >
       <h1 ref={title} tabIndex={-1} className="mb-5 text-[26px] leading-8 font-bold outline-none">아이 프로필</h1>
       {isJustRegistered && (
-        <p role="status" className="-mt-3 mb-5 text-sm">등록했어요. 여기서 언제든 고칠 수 있어요.</p>
+        <p role="status" className="-mt-3 mb-5 text-sm">{status === "photoFailed" ? photoError : "등록했어요. 여기서 언제든 고칠 수 있어요."}</p>
       )}
       <div className="grid gap-4">
         <MeasureHint form={form} />
@@ -53,7 +53,7 @@ export function EditView({ profile }: { profile: ReturnType<typeof useDogProfile
       >
         {status === "saving" ? "저장하는 중" : "저장하기"}
       </button>
-      {!isJustRegistered && <SaveMessage status={status} />}
+      {!isJustRegistered && <SaveMessage status={status} photoError={photoError} />}
     </form>
   );
 }
