@@ -42,6 +42,9 @@ class ProductSize(Timestamps, Base):
         CheckConstraint("neck_cm > 0", name="neck_cm"),
         CheckConstraint("chest_cm > 0", name="chest_cm"),
         CheckConstraint("back_cm > 0", name="back_cm"),
+        CheckConstraint("neck_min_cm > 0 AND neck_min_cm <= neck_cm", name="neck_min_cm"),
+        CheckConstraint("chest_min_cm > 0 AND chest_min_cm <= chest_cm", name="chest_min_cm"),
+        CheckConstraint("back_min_cm > 0 AND back_min_cm <= back_cm", name="back_min_cm"),
         CheckConstraint("sleeve_cm > 0", name="sleeve_cm"),
         CheckConstraint("width_cm > 0", name="width_cm"),
     )
@@ -49,8 +52,13 @@ class ProductSize(Timestamps, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
     size_label: Mapped[str]
+    # 28~32cm처럼 범위로 적힌 치수는 작은 값을 _min_cm에, 큰 값을 _cm에 넣는다.
+    # 숫자가 하나면 _min_cm은 null
+    neck_min_cm: Mapped[float | None]
     neck_cm: Mapped[float | None]
+    chest_min_cm: Mapped[float | None]
     chest_cm: Mapped[float | None]
+    back_min_cm: Mapped[float | None]
     back_cm: Mapped[float | None]
     # 옷 입혀 보기에만 쓴다. 해당 없는 옷은 null
     sleeve_cm: Mapped[float | None]  # 소매 길이

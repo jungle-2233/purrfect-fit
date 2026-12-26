@@ -7,7 +7,7 @@ from app.core.db import engine
 from app.orders.models import Order, OrderItem
 from app.pet_models.models import PetModel
 from app.pets.models import Pet, PetAllergy
-from app.products.models import Product, ProductOption
+from app.products.models import Product, ProductOption, ProductSize
 from app.reviews.models import Review
 from app.users.models import User
 
@@ -89,6 +89,18 @@ def test_one_review_per_order_item(db, product):
         add(db, Review(product_id=product.id, order_item_id=item.id, source="agent"))
 
 
+def test_review_external_id_is_unique_and_aspects_keeps_empty_list(db, product):
+    # external_id가 없는 후기는 여러 개여도 된다
+    add(db, Review(product_id=product.id, source="form"))
+    add(db, Review(product_id=product.id, source="form", aspects=[]))
+    add(db, Review(product_id=product.id, source="collected", external_id="shop:1"))
+    # null(아직 안 뽑음)과 [](뽑았는데 없음)는 DB에서 구분된다
+    not_extracted = select(Review).where(Review.product_id == product.id, Review.aspects.is_(None))
+    assert len(db.scalars(not_extracted).all()) == 2
+    with pytest.raises(IntegrityError):
+        add(db, Review(product_id=product.id, source="collected", external_id="shop:1"))
+
+
 def test_deleting_pet_keeps_review_and_removes_allergies(db, product):
     user = add(db, User(email="test@example.com", display_name="보호자"))
     pet = add(db, Pet(user_id=user.id, name="콩이"))
@@ -156,3 +168,20 @@ def test_pet_model_look_none_is_db_null(db, pet):
     model.look = None  # 고칠 때도 JSON null이 아니라 DB null이 된다
     db.flush()
     assert db.scalar(is_null) == model.id
+
+
+@pytest.mark.parametrize(
+    "chest",
+    [{"chest_min_cm": 28, "chest_cm": 32}, {"chest_cm": 32}, {}],
+)
+def test_size_accepts_range_single_value_and_unknown(db, product, chest):
+    size = add(db, ProductSize(product_id=product.id, size_label="S", sort_order=1, **chest))
+    assert (size.chest_min_cm, size.chest_cm) == (chest.get("chest_min_cm"), chest.get("chest_cm"))
+
+
+@pytest.mark.parametrize("part", ["neck", "chest", "back"])
+@pytest.mark.parametrize("smallest", [0, 33])
+def test_size_rejects_wrong_min(db, product, part, smallest):
+    values = {f"{part}_min_cm": smallest, f"{part}_cm": 32}
+    with pytest.raises(IntegrityError, match=f"ck_product_sizes_{part}_min_cm"):
+        add(db, ProductSize(product_id=product.id, size_label="S", sort_order=1, **values))

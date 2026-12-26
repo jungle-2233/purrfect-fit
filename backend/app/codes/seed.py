@@ -29,6 +29,48 @@ CODES = [
     ("INGREDIENT", "milk", "우유"),
     ("INGREDIENT", "sweet_potato", "고구마"),
     ("INGREDIENT", "wheat", "밀"),
+    # 후기에서 보호자가 고르는 답. reviews.answers에 코드로 저장한다
+    ("REVIEW_SIZE", "small", "작았어요"),
+    # 사이즈 판정의 fit, 사진 방향의 right와 헷갈리지 않게 just_right로 쓴다
+    ("REVIEW_SIZE", "just_right", "딱 맞았어요"),
+    ("REVIEW_SIZE", "large", "컸어요"),
+    ("REVIEW_COMFORT", "comfortable", "편해했어요"),
+    ("REVIEW_COMFORT", "awkward", "조금 어색해했어요"),
+    ("REVIEW_COMFORT", "disliked", "싫어했어요"),
+    ("REVIEW_APPETITE", "well", "잘 먹었어요"),
+    ("REVIEW_APPETITE", "some", "조금 먹었어요"),
+    ("REVIEW_APPETITE", "none", "안 먹었어요"),
+    ("REVIEW_AFTER_EATING", "fine", "괜찮았어요"),
+    ("REVIEW_AFTER_EATING", "upset", "탈이 났어요"),
+    ("REVIEW_AFTER_EATING", "unsure", "잘 모르겠어요"),
+    ("REVIEW_SATISFACTION", "good", "마음에 들어요"),
+    ("REVIEW_SATISFACTION", "ok", "보통이에요"),
+    ("REVIEW_SATISFACTION", "bad", "아쉬워요"),
+    # 보호자에게 묻지 않고 AI가 후기 글에서만 뽑는 속성
+    ("REVIEW_SHRINK", "yes", "세탁 후 줄었어요"),
+    ("REVIEW_SHRINK", "no", "세탁해도 줄지 않았어요"),
+    ("REVIEW_STATIC", "yes", "정전기가 나요"),
+    ("REVIEW_STATIC", "no", "정전기가 없어요"),
+    ("REVIEW_PUT_ON", "easy", "입히기 쉬워요"),
+    ("REVIEW_PUT_ON", "hard", "입히기 어려워요"),
+    # 견종. pets.breed와 reviews.breed에 코드로 저장한다. 앞의 7개는 3D 강아지가 있는 견종이다
+    ("BREED", "maltipoo", "말티푸"),
+    ("BREED", "maltese", "말티즈"),
+    ("BREED", "pomeranian", "포메라니안"),
+    ("BREED", "shih_tzu", "시추"),
+    ("BREED", "chihuahua", "치와와"),
+    ("BREED", "pug", "퍼그"),
+    ("BREED", "shiba", "시바견"),
+    ("BREED", "poodle", "푸들"),
+    ("BREED", "bichon", "비숑"),
+    ("BREED", "yorkshire_terrier", "요크셔테리어"),
+    ("BREED", "dachshund", "닥스훈트"),
+    ("BREED", "welsh_corgi", "웰시코기"),
+    ("BREED", "french_bulldog", "프렌치불독"),
+    ("BREED", "golden_retriever", "골든 리트리버"),
+    ("BREED", "jindo", "진돗개"),
+    ("BREED", "mix", "믹스"),
+    ("BREED", "etc", "기타"),  # 목록에 없는 견종. 견종을 모르면 null로 둔다
 ]
 
 
