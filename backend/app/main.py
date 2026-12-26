@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.db import DbSession, import_models
+from app.pets.router import router as pets_router
 
 import_models()
 
@@ -18,6 +19,7 @@ app.add_middleware(
 )
 
 # 기능 라우터는 여기에 추가한다: app.include_router(reviews_router, prefix="/api")
+app.include_router(pets_router, prefix="/api")
 
 
 @app.get("/ready")

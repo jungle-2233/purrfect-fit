@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     db_max_overflow: int = 5
     cors_origins: list[str] = ["http://localhost:3000"]
+    test_user_email: str | None = None  # 로그인이 생기기 전까지 내 컴퓨터에서만 쓰는 회원
 
 
 settings = Settings()
