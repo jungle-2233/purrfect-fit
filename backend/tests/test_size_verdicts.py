@@ -73,15 +73,18 @@ def part(response, name):
         (False, 0, "ambiguous"),
         (False, 1.9, "ambiguous"),
         (False, 2, "fit"),
-        (False, 5, "fit"),
-        (False, 5.1, "ambiguous"),
-        (False, 7, "ambiguous"),
-        (False, 7.1, "unfit"),
+        (False, 7.5, "fit"),
+        (False, 7.6, "ambiguous"),
+        (False, 10, "ambiguous"),
+        (False, 10.1, "unfit"),
         (None, 1, "ambiguous"),  # 모르면 안 늘어나는 옷으로 본다
+        (None, 7.5, "fit"),
         (True, -2.1, "unfit"),
         (True, -2, "ambiguous"),
         (True, 0, "fit"),
+        (True, 5, "fit"),
         (True, 5.1, "ambiguous"),
+        (True, 7, "ambiguous"),
         (True, 7.1, "unfit"),
     ],
 )
@@ -91,10 +94,22 @@ def test_chest_limits(judge, is_stretchy, slack, expected):
     assert response.json()["verdict"] == expected
 
 
-@pytest.mark.parametrize("name", ["neck", "back"])
 @pytest.mark.parametrize(
-    ("slack", "expected"),
-    [(-0.1, "unfit"), (0, "fit"), (5, "fit"), (5.1, "ambiguous"), (7, "ambiguous"), (7.1, "unfit")],
+    ("name", "slack", "expected"),
+    [
+        ("neck", -0.1, "unfit"),  # 목은 조이면 위험해 조금만 작아도 안 맞는다
+        ("neck", 0, "fit"),
+        ("neck", 5, "fit"),
+        ("neck", 5.1, "ambiguous"),
+        ("neck", 14, "ambiguous"),
+        ("back", -2.1, "unfit"),
+        ("back", -2, "ambiguous"),
+        ("back", -0.1, "ambiguous"),
+        ("back", 0, "fit"),
+        ("back", 5, "fit"),
+        ("back", 5.1, "ambiguous"),
+        ("back", 14, "ambiguous"),
+    ],
 )
 def test_neck_and_back_limits(judge, name, slack, expected):
     key = f"{name}_cm"
@@ -110,8 +125,8 @@ def test_neck_and_back_limits(judge, name, slack, expected):
         (38, 42, 0, "fit"),
         (34, 38, 0, "fit"),
         (39, 43, 1, "fit"),  # 가장 조여도 1cm 남을 뿐이라 애매하지 않다
-        (44, 48, 6, "ambiguous"),
-        (46, 50, 8, "unfit"),
+        (46, 50, 8, "ambiguous"),
+        (49, 53, 11, "unfit"),
         (33, 37, -1, "unfit"),
     ],
 )
@@ -130,7 +145,7 @@ def test_smallest_fitting_size_is_recommended(judge):
 
 
 def test_ambiguous_size_is_not_recommended(judge):
-    result = judge({**FIT, "chest_cm": 36}, {**FIT, "chest_cm": 44}).json()
+    result = judge({**FIT, "chest_cm": 36}, {**FIT, "chest_cm": 46}).json()
     assert (result["verdict"], result["recommendedSizeId"]) == ("ambiguous", None)
     assert result["closestSizeId"] == result["sizes"][1]["sizeId"]
 
@@ -138,9 +153,9 @@ def test_ambiguous_size_is_not_recommended(judge):
 @pytest.mark.parametrize(
     ("chests", "closest"),
     [
-        ((30, 35, 48), 1),  # 맞음 기준(2~5cm)에서 10, 5, 5cm 벗어난다. 같으면 작은 사이즈다
-        ((30, 47), 1),
-        ((37, 50), 0),
+        ((30, 35, 50.5), 1),  # 맞음 기준(2~7.5cm)에서 10, 5, 5cm 벗어난다. 같으면 작은 사이즈다
+        ((30, 49), 1),
+        ((37, 53), 0),
     ],
 )
 def test_closest_size_is_least_off(judge, chests, closest):
