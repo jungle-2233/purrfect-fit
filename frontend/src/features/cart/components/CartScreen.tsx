@@ -6,7 +6,8 @@ import { useState } from "react";
 import type { CartLine } from "@/entities/cart/types";
 import { CartDeleteDialog } from "./CartDeleteDialog";
 import { useCartDialog } from "@/components/CartDialog";
-import { products } from "@/entities/product/shopProducts";
+import { useProducts } from "@/entities/product/useProducts";
+import type { CartAction } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
 import { itemCount, selectedLines, summarize, won } from "@/entities/cart/cart";
 import { useMockSession } from "@/entities/session/useMockSession";
@@ -20,11 +21,18 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   const closeStyle = "grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted";
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
   const { session } = useMockSession();
-  const { lines, count, error, dispatch, ready } = useCart();
+  const cart = useCart();
+  const { lines, count } = cart;
+  const { products, ready: loaded, error: loadError } = useProducts(lines.map(line => line.productId));
+  const ready = cart.ready && loaded;
+  const error = loadError || cart.error;
+  const dispatch = (action: CartAction) => cart.dispatch(action, products);
   const { rows } = summarize(lines, products);
   const selected = selectedLines(lines);
   const { subtotal, shipping, total, remaining } = summarize(selected, products);
-  const empty = selected.length === 0;
+  const unavailable = lines.filter(line => !rows.some(row =>
+    row.line.optionId === line.optionId && row.line.productId === line.productId));
+  const empty = !selected.length || selected.some(line => unavailable.includes(line));
   const allSelected = selected.length === lines.length;
 
   const [pending, setPending] = useState<{
@@ -60,7 +68,7 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
               상품 둘러보기
             </Link>
           </div>
-        ) : (
+        ) : loadError ? null : (
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_364px]">
             <div>
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-3 text-sm">
@@ -77,8 +85,18 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 </div>
               </div>
               <ul className="space-y-4" aria-label="담은 상품">
+              {unavailable.map(line => (
+                <li key={line.optionId} className="flex items-center justify-between rounded-xl bg-surface p-4">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={line.selected !== false}
+                      onChange={event => dispatch({ type: "select", line, selected: event.target.checked })} />
+                    {products.find(p => p.productId === line.productId)?.name} {line.option} · 재고 또는 판매 상태를 확인해 주세요.
+                  </label>
+                  <button type="button" onClick={() => setPending({ expected: lines, target: line })}>삭제</button>
+                </li>
+              ))}
               {rows.map(({product, line, amount}) => (
-                <CartRow key={line.productId + ":" + line.option} product={product} line={line}
+                <CartRow key={line.productId + ":" + line.optionId} product={product} line={line}
                   onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} dispatch={dispatch} />
               ))}

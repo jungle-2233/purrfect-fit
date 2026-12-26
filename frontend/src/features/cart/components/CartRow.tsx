@@ -3,10 +3,10 @@ import Link from "next/link";
 import { useCartDialog } from "@/components/CartDialog";
 import type { CartAction, CartLine } from "@/entities/cart/types";
 import { won } from "@/entities/cart/cart";
-import { products, vestId } from "@/entities/product/shopProducts";
+import type { PurchaseProduct } from "@/entities/product/api";
 
 interface RowProps {
-  product: (typeof products)[number];
+  product: PurchaseProduct;
   line: CartLine;
   amount: number;
   onRemove: () => void;
@@ -14,7 +14,7 @@ interface RowProps {
 }
 
 export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps) {
-  const vest = product.productId === vestId;
+  const current = product.options.find(o => o.optionId === line.optionId);
   const label = `${product.name} ${line.option}`;
   const { navigateFromCart } = useCartDialog();
   const href = `/products/${line.productId}`;
@@ -34,7 +34,7 @@ export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps)
                 event.preventDefault();
                 navigateFromCart(href);
               }} aria-label={product.name} className="relative aspect-square overflow-hidden rounded-xl border border-surface-border sm:row-span-2">
-        <Image fill sizes="116px" src={product.imageUrl} alt=""
+        <Image unoptimized fill sizes="116px" src={product.imageUrl} alt=""
           className={product.imageFit === "contain" ? "object-contain" : "object-cover"} />
       </Link>
       <div>
@@ -51,11 +51,11 @@ export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps)
         </div>
         <p className="mt-0.5 text-xs text-foreground-muted">{product.description}</p>
         <div role="group" aria-label={`${label} 옵션`} className="mt-2 flex flex-wrap gap-2">
-          {product.choices.map(option => (
-            <button key={option} type="button" aria-pressed={option === line.option}
-              onClick={() => dispatch({ type: "change", line, option })}
+          {product.options.map(option => (
+            <button key={option.optionId} type="button" disabled={option.stock < line.quantity} aria-pressed={option.optionId === line.optionId}
+              onClick={() => dispatch({ type: "change", line, option: option.name, optionId: option.optionId })}
               className="min-w-11 rounded-full border border-surface-border px-3.5 py-1.5 text-xs font-bold hover:bg-surface aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-white">
-              {option}{vest && option === "M" && " · 콩이 추천"}
+              {option.name}{option.stock ? "" : " · 품절"}
             </button>
           ))}
         </div>
@@ -67,7 +67,7 @@ export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps)
             onClick={() => dispatch({ type: "quantity", line, delta: -1 })}>−</button>
           <span className="min-w-10 px-1 text-center">{line.quantity}</span>
           <button type="button" className="size-8 rounded-full enabled:hover:bg-surface-muted disabled:opacity-30"
-            aria-label={`${label} 수량 늘리기`}
+            disabled={line.quantity >= (current?.stock ?? 0)} aria-label={`${label} 수량 늘리기`}
             onClick={() => dispatch({ type: "quantity", line, delta: 1 })}>+</button>
         </div>
         <strong className="text-xl font-black">{won(amount)}</strong>

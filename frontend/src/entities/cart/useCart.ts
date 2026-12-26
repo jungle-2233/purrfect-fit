@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { products } from "@/entities/product/shopProducts";
+import type { SaleItem } from "./cart";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { checkoutCart, itemCount, readLines, updateCart } from "./cart";
 import type { CartAction, CartLine } from "./types";
@@ -27,14 +27,17 @@ function snapshot(key: string) {
 
 export function useCart() {
   const { session } = useMockSession();
-  const key = `pawfit-cart-v1:${session?.userId ?? "guest"}`;
+  const key = `pawfit-cart-v2:${session?.userId ?? "guest"}`;
   const raw = useSyncExternalStore(subscribe, () => snapshot(key), () => undefined);
-  const lines = useMemo(() => readLines(raw ?? null, products), [raw]);
+  const lines = useMemo(() => readLines(raw ?? null), [raw]);
   const [error, setError] = useState("");
 
-  function dispatch(action: CartAction) {
+  function dispatch(action: CartAction, products: SaleItem[] = []) {
     try {
-      const current = readLines(localStorage.getItem(key), products);
+      if (action.type === "add" && !action.optionId) {
+        throw new Error("상품 상세에서 실제 구매 옵션을 선택해 주세요.");
+      }
+      const current = readLines(localStorage.getItem(key));
       const next = updateCart(current, action, products);
       localStorage.setItem(key, JSON.stringify(next));
       window.dispatchEvent(new Event(event));
@@ -51,7 +54,7 @@ export function useCart() {
     expected: CartLine[],
     save: () => { order: T; rollback: () => void },
   ) {
-    const order = checkoutCart(key, expected, products, save);
+    const order = checkoutCart(key, expected, undefined, save);
     window.dispatchEvent(new Event(event));
     return order;
   }
