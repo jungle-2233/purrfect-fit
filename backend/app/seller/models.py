@@ -174,3 +174,15 @@ class SellerDailySale(Timestamps, Base):
     order_count: Mapped[int] = mapped_column(default=0, server_default="0")
     revenue: Mapped[int] = mapped_column(default=0, server_default="0")
     delivered_count: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class SellerReviewReply(Timestamps, Base):
+    """판매자 리뷰 답글. 공용 reviews.updated_at(후기 요약 review_key)을 건드리지 않도록 분리."""
+
+    __tablename__ = "seller_review_replies"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    review_id: Mapped[UUID] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), unique=True
+    )
+    reply: Mapped[str]
