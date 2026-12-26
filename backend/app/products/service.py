@@ -131,12 +131,15 @@ def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
     ).all()
     description = None
     if product.description is not None:
-        description = [
-            ImageBlock(type="image", image_url=image_url(block["s3_key"]))
-            if block["type"] == "image"
-            else block
-            for block in product.description
-        ]
+        description = []
+        for block in product.description:
+            if block["type"] != "image":
+                description.append(block)
+                continue
+            # 객체 키가 잘못된 사진만 건너뛰고 나머지 설명은 순서대로 보여 준다.
+            key = block.get("s3_key")
+            if isinstance(key, str) and key.strip():
+                description.append(ImageBlock(type="image", image_url=image_url(key)))
     return ProductDetail(
         **_summary(product, sold_out).model_dump(),
         sizes=sizes,

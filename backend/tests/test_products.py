@@ -21,7 +21,8 @@ def db():
 
 
 @pytest.fixture
-def client(db):
+def client(db, monkeypatch):
+    monkeypatch.setattr(settings, "image_base_url", "")
     app.dependency_overrides[get_db] = lambda: db
     try:
         with TestClient(app) as client:
@@ -118,6 +119,30 @@ def test_detail(client, db, monkeypatch):
     assert data["isSoldOut"] is True
     assert [o["sizeId"] for o in data["options"]] == [str(size.id)]
     assert data["ingredients"] == [{"rawName": "가금류", "ingredientCode": None}]
+
+
+def test_missing_image_keys_and_empty_base_url(client, db):
+    pid = add_product(
+        db,
+        "조끼",
+        description=[
+            {"type": "text", "text": "앞"},
+            {"type": "image", "imageUrl": "/legacy.png"},
+            {"type": "image", "s3_key": None},
+            {"type": "image", "s3_key": "  "},
+            {"type": "image", "s3_key": 123},
+            {"type": "image", "s3_key": "products/detail.png"},
+            {"type": "text", "text": "뒤"},
+        ],
+    )
+    response = client.get(f"/api/products/{pid}")
+    assert response.status_code == 200
+    assert response.json()["imageUrl"] == "/products/a%20b.jpg"
+    assert response.json()["description"] == [
+        {"type": "text", "text": "앞"},
+        {"type": "image", "imageUrl": "/products/detail.png"},
+        {"type": "text", "text": "뒤"},
+    ]
 
 
 @pytest.mark.parametrize("suffix", ["?page=0", "?sort=invalid", "/invalid"])
