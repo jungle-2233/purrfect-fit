@@ -11,6 +11,22 @@
 - "33\~36cm" 같은 치수 범위도 저장합니다. 작은 값은 `neck_min_cm`, `chest_min_cm`, `back_min_cm`에, 큰 값은 `neck_cm`, `chest_cm`, `back_cm`에 넣습니다. 숫자가 하나면 `_min_cm`은 `null`입니다. 아래 `sizes`와 예시 표에는 이 칸이 없습니다.
 - 판매자센터 표(`backend/app/seller/models.py`)가 있습니다. 판매 상태, 고시정보, 배송정책은 `seller_product_configs`에 둡니다.
 
+## ✅ 상품 조회 API (2026-12-26)
+
+- `GET /api/products`는 `page`(1부터, 20개 고정), `q`(상품명 부분 검색),
+  `category`(공통코드), `sort`(`latest` 기본, `priceAsc`, `priceDesc`)를 받습니다.
+  응답은 `items`, 전체 검색 결과 수 `total`, `page`, `pageSize`입니다.
+  목록 항목은 `productId`, `name`, `brand`, `category`, `price`, `imageUrl`, `isSoldOut`입니다.
+- `GET /api/products/{productId}`는 목록 항목에 `sizes`(최소 치수 포함),
+  `options`(활성 옵션의 추가금과 재고 포함), `ingredients`(원료명과 코드),
+  `rawIngredients`, `rawMaterials`, `tags`, `description`, `isStretchy`, `sizeMeasureType`을 더합니다.
+  판정·추천·후기는 별도로 조회합니다.
+- 판매 중단 또는 심사 중인 상품은 목록에서 제외하고 상세에서는 404를 보냅니다.
+  판매자 설정이 없으면 상품의 `isActive`를 따릅니다. 판매자 품절 지정 또는
+  재고가 있는 활성 옵션이 없는 경우에도 상품은 표시하고 `isSoldOut`을 true로 보냅니다.
+- 대표 사진과 상세 사진은 `IMAGE_BASE_URL`에 객체 키를 붙여 `imageUrl`로 보냅니다.
+  주소를 비워 두면 사이트 루트 기준 경로를 반환합니다.
+
 ## 상품 정보
 
 상품 자체의 정보만 담습니다. 강아지마다 달라지는 사이즈 판정, 구매 여부, 후기 요약은 상품에 넣지 않고 아래의 각 결과로 따로 받습니다.
