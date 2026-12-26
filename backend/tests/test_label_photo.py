@@ -1,4 +1,6 @@
 import asyncio
+from contextlib import nullcontext
+from uuid import uuid4
 
 import pytest
 from pydantic_ai.messages import BinaryContent, ModelResponse, ToolCallPart
@@ -7,11 +9,11 @@ from sqlalchemy import select
 
 from app.core.ai import AiCallError
 from app.core.images import Image
-from app.products import label_photo
+from app.products import label_photo, read_photo
 from app.products.label_photo import read_label
-from app.products.models import Product, ProductIngredient
+from app.products.models import IngredientAlias, Product, ProductIngredient
 from app.products.read_photo import load_photo
-from app.products.service import save_label_ingredients
+from app.products.service import read_with_saved_aliases, save_label_ingredients
 
 PHOTO = Image(b"\xff\xd8\xff", "jpg")
 
@@ -102,9 +104,13 @@ def add_product(db, raw_ingredients=None):
     return product
 
 
+def save(db, product, text):
+    return save_label_ingredients(db, product.id, text, read_with_saved_aliases(db, text))
+
+
 def test_saves_text_and_ingredients(db):
     product = add_product(db)
-    save_label_ingredients(db, product.id, "닭고기 60%, 정제소금")
+    save(db, product, "닭고기 60%, 정제소금")
     assert product.raw_ingredients == "닭고기 60%, 정제소금"
     rows = db.scalars(select(ProductIngredient).where(ProductIngredient.product_id == product.id))
     assert {(row.raw_name, row.ingredient_code) for row in rows} == {
@@ -115,12 +121,95 @@ def test_saves_text_and_ingredients(db):
 
 def test_replaces_a_note_that_is_not_ingredients(db):
     product = add_product(db, "상세페이지 참조")
-    save_label_ingredients(db, product.id, "닭고기")
+    save(db, product, "닭고기")
     assert product.raw_ingredients == "닭고기"
 
 
 def test_never_overwrites_written_ingredients(db):
     product = add_product(db, "연어 100%")
     with pytest.raises(ValueError):
-        save_label_ingredients(db, product.id, "닭고기")
+        save(db, product, "닭고기")
     assert product.raw_ingredients == "연어 100%"
+
+
+@pytest.fixture
+def run(db, ai, tmp_path, monkeypatch):
+    """명령을 실행한다. 가짜 AI는 text를 읽었다고 답하고, 사람은 저장하겠다고 답한다."""
+    photo = tmp_path / "라벨.jpg"
+    photo.write_bytes(PHOTO.data)
+    monkeypatch.setattr(read_photo, "Session", lambda engine: nullcontext(db))
+
+    def run(*args, text="닭고기", before_yes=lambda: None):
+        def confirm(message):
+            before_yes()
+            return "y"
+
+        ai[0].append(answer("read", text))
+        monkeypatch.setattr("builtins.input", confirm)
+        monkeypatch.setattr("sys.argv", ["read_photo", *map(str, args), str(photo)])
+        read_photo.main()
+
+    return run
+
+
+def test_save_reads_the_name_from_db_and_shows_the_target(db, ai, run, capsys):
+    product = add_product(db)
+    run("--save", product.id)
+    assert ai[1][0][0].parts[0].content[0] == "상품 이름: 간식"
+    assert f"저장할 상품: 테스트 / 간식 ({product.id})" in capsys.readouterr().out
+    assert product.raw_ingredients == "닭고기"
+
+
+def test_save_refuses_a_separate_name(db, ai, run):
+    product = add_product(db)
+    with pytest.raises(SystemExit):
+        run("--name", "연어 간식", "--save", product.id)
+    assert not ai[1]
+    assert product.raw_ingredients is None
+
+
+@pytest.mark.parametrize("raw_ingredients", ["연어 100%", None])
+def test_save_stops_before_asking_ai(db, ai, run, raw_ingredients):
+    product_id = add_product(db, raw_ingredients).id if raw_ingredients else uuid4()
+    with pytest.raises(SystemExit):
+        run("--save", product_id)
+    assert not ai[1]
+
+
+def test_preview_uses_the_same_aliases_as_saving(db, run, capsys):
+    db.add(IngredientAlias(alias="별난고기", ingredient_code="chicken"))  # DB에만 있는 이름
+    product = add_product(db)
+    run("--save", product.id, text="별난고기")
+    assert "chicken: 별난고기" in capsys.readouterr().out
+    codes = select(ProductIngredient.ingredient_code).where(
+        ProductIngredient.product_id == product.id
+    )
+    assert db.scalars(codes).all() == ["chicken"]
+
+
+def test_does_not_save_when_aliases_change_before_yes(db, run):
+    product_id = add_product(db).id
+    db.commit()
+
+    def change():
+        db.get(IngredientAlias, "닭고기").ingredient_code = "beef"
+        db.commit()
+
+    with pytest.raises(SystemExit, match="사전이 바뀌어"):
+        run("--save", product_id, before_yes=change)
+    db.rollback()
+    assert db.get(Product, product_id).raw_ingredients is None
+    assert not db.scalars(
+        select(ProductIngredient).where(ProductIngredient.product_id == product_id)
+    ).all()
+
+
+def test_tells_when_product_is_deleted_before_yes(db, run):
+    product = add_product(db)
+
+    def remove():
+        db.delete(product)
+        db.flush()
+
+    with pytest.raises(SystemExit, match="상품을 찾을 수 없습니다"):
+        run("--save", product.id, before_yes=remove)

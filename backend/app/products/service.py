@@ -180,19 +180,31 @@ def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:
         )
 
 
-def save_ingredients(db: Session, product_id: UUID) -> list[ReadIngredient]:
-    """상품의 raw_ingredients를 읽어 product_ingredients를 새로 채운다. 예전 줄은 지운다.
-
-    저장한 줄을 돌려준다. 빈 목록이면 상품에 원료가 적혀 있지 않은 것이다.
-    """
-    # 같은 상품을 동시에 읽어도 줄이 두 번 들어가지 않게 끝날 때까지 상품을 잠근다
-    product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
+def read_with_saved_aliases(db: Session, raw_ingredients: str) -> list[ReadIngredient]:
+    """DB의 원료 사전으로 원료를 읽는다. 저장하지 않는다."""
     aliases = {row.alias: row.ingredient_code for row in db.scalars(select(IngredientAlias))}
-    if not aliases:  # 사전이 비면 모든 원료가 "모름"으로 저장된다
+    if not aliases:  # 사전이 비면 모든 원료가 "모름"이 된다
         raise ValueError(
             "원료 사전이 비어 있습니다. 먼저 uv run python -m app.products.aliases 를 실행하세요."
         )
-    rows = read_ingredients(product.raw_ingredients or "", aliases)
+    return read_ingredients(raw_ingredients, aliases)
+
+
+def save_ingredients(
+    db: Session, product_id: UUID, confirmed: list[ReadIngredient] | None = None
+) -> list[ReadIngredient]:
+    """상품의 raw_ingredients를 읽어 product_ingredients를 새로 채운다. 예전 줄은 지운다.
+
+    저장한 줄을 돌려준다. 빈 목록이면 상품에 원료가 적혀 있지 않은 것이다.
+    confirmed는 사람이 확인한 결과다. 그 뒤에 사전이 바뀌어 결과가 달라졌으면 저장하지 않는다.
+    """
+    # 같은 상품을 동시에 읽어도 줄이 두 번 들어가지 않게 끝날 때까지 상품을 잠근다
+    product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
+    rows = read_with_saved_aliases(db, product.raw_ingredients or "")
+    if confirmed is not None and rows != confirmed:
+        raise ValueError(
+            "확인하는 동안 원료 사전이 바뀌어 저장하지 않았습니다. 다시 실행해 확인해 주세요."
+        )
     check_ingredient_codes(db, {row.ingredient_code for row in rows if row.ingredient_code})
 
     db.execute(delete(ProductIngredient).where(ProductIngredient.product_id == product_id))
@@ -202,9 +214,9 @@ def save_ingredients(db: Session, product_id: UUID) -> list[ReadIngredient]:
 
 
 def save_label_ingredients(
-    db: Session, product_id: UUID, raw_ingredients: str
+    db: Session, product_id: UUID, raw_ingredients: str, confirmed: list[ReadIngredient]
 ) -> list[ReadIngredient]:
-    """사람이 확인한 사진 속 원료 글자를 상품에 넣고 원료를 읽는다.
+    """사람이 확인한 사진 속 원료 글자와 원료를 상품에 저장한다.
 
     이미 원료가 적힌 상품은 덮어쓰지 않는다. "상세페이지 참조"처럼 안내만 적힌 글은 원료가 아니다.
     """
@@ -213,4 +225,4 @@ def save_label_ingredients(
         raise ValueError("이미 원료가 적힌 상품이라 저장하지 않았습니다.")
     product.raw_ingredients = raw_ingredients
     db.flush()  # save_ingredients가 상품을 다시 읽으므로 먼저 보낸다
-    return save_ingredients(db, product_id)
+    return save_ingredients(db, product_id, confirmed)
