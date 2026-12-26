@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.auth.router import router as auth_router
 from app.core.config import settings
 from app.core.db import DbSession, import_models
 from app.pets.router import router as pets_router
@@ -18,7 +19,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 기능 라우터는 여기에 추가한다: app.include_router(reviews_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 
 
