@@ -22,7 +22,7 @@ const TUBES = ["1428-cream", "1429-blue", "1531-orange", "1650-cream"].map((name
 );
 
 /** id = 강아지 폴더 이름. curly-white는 콩이의 치수로, 나머지는 품종의 보통 치수로 만든다. */
-function readBody(id) {
+export function readBody(id) {
   const mine = id === "curly-white";
   let file = readFileSync(new URL(`${mine ? "dogs" : "breed-test"}/${id}/dog.bin`, PUBLIC));
   if (file[0] === 0x1f && file[1] === 0x8b) file = gunzipSync(file);

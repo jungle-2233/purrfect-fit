@@ -1,0 +1,30 @@
+{
+  "sizes": [
+    { "sizeLabel": "S", "neckCm": 25, "chestCm": 34, "backCm": 22 },
+    { "sizeLabel": "M", "neckCm": 29, "chestCm": 39, "backCm": 25 },
+    { "sizeLabel": "L", "neckCm": 33, "chestCm": 45, "backCm": 28 },
+    { "sizeLabel": "XL", "neckCm": 37, "chestCm": 51, "backCm": 32 },
+    { "sizeLabel": "2XL", "neckCm": 41, "chestCm": 58, "backCm": 36 }
+  ],
+  "items": [
+    { "productId": "kind-padding-vest", "kind": "padding-vest", "name": "패딩 조끼", "color": "테라코타", "lining": "#5b3a2c", "look": { "base": "#c9653f" }, "stitch": { "kind": "rows", "everyCm": 5.2 } },
+    { "productId": "kind-padding-hood", "kind": "padding-hood", "name": "후드 패딩", "color": "딥그린", "lining": "#d9c7a4", "look": { "base": "#2f5b4a", "trim": "#264a3d" }, "stitch": { "kind": "rows", "everyCm": 4.4 } },
+    { "productId": "kind-harness-padding", "kind": "harness-padding", "name": "하네스 패딩", "color": "그레이블루", "lining": "#4b5866", "look": { "base": "#aebccb" }, "stitch": { "kind": "rows", "everyCm": 6.5 } },
+    { "productId": "kind-coat", "kind": "coat", "name": "코트", "color": "카멜", "lining": "#6d4c33", "look": { "base": "#b98552" } },
+    { "productId": "kind-mustang", "kind": "mustang", "name": "무스탕", "color": "베이지", "lining": "#efe2cd", "look": { "base": "#c2a07a", "trim": "#efe2cd" } },
+    { "productId": "kind-fleece-zip", "kind": "fleece-zip", "name": "후리스 집업", "color": "오트밀", "lining": "#e6d6bd", "look": { "base": "#e4d3b6" } },
+    { "productId": "kind-windbreaker", "kind": "windbreaker", "name": "바람막이", "color": "코발트", "lining": "#dfe6ee", "look": { "base": "#3f74b8", "trim": "#f2f2ee" } },
+    { "productId": "kind-raincoat", "kind": "raincoat", "name": "우비", "color": "옐로", "lining": "#f3e6a8", "look": { "base": "#f2c53d" } },
+    { "productId": "kind-quilted-vest", "kind": "quilted-vest", "name": "누빔 조끼", "color": "로즈 꽃무늬", "lining": "#f3e9dc", "look": { "base": "#c4607a", "trim": "#f3e9dc", "pattern": "flowers", "everyCm": 2.6, "wideCm": 1.3, "inks": ["#fbf3e6", "#f3c766", "#3f5f9c"], "heart": "#8c2f49", "leaf": "#4f7a52" }, "stitch": { "kind": "diamond", "everyCm": 4 } },
+    { "productId": "kind-tweed-vest", "kind": "tweed-vest", "name": "트위드 조끼", "color": "블루", "lining": "#eef1f4", "look": { "base": "#8fa9c8", "pattern": "flecks", "inks": ["#6f8db3", "#c9d6e6", "#f4f1ea"] } },
+    { "productId": "kind-sleeveless", "kind": "sleeveless", "name": "나시", "color": "민트 도트", "lining": "#e9f3ec", "look": { "base": "#bfe0cf", "trim": "#fbfaf5", "pattern": "dots", "everyCm": 1.8, "wideCm": 0.6, "ink": "#fbfaf5" } },
+    { "productId": "kind-reflective-vest", "kind": "reflective-vest", "name": "반사 조끼", "color": "네온옐로", "lining": "#8fa02a", "look": { "base": "#d3e23a", "trim": "#4a4f52", "pattern": "stripe", "everyCm": 8, "wideCm": 2, "ink": "#d9dcdd" } },
+    { "productId": "kind-tee", "kind": "tee", "name": "티셔츠", "color": "스트라이프", "lining": "#efeae0", "look": { "base": "#f4efe5", "trim": "#2f4a6d", "pattern": "stripe", "everyCm": 2, "wideCm": 0.8, "ink": "#2f4a6d" } },
+    { "productId": "kind-sweatshirt", "kind": "sweatshirt", "name": "맨투맨", "color": "멜란지 그레이", "lining": "#c9c9c7", "look": { "base": "#b9babb" } },
+    { "productId": "kind-hoodie", "kind": "hoodie", "name": "후드티", "color": "머스터드", "lining": "#c98f2c", "look": { "base": "#dba63c" } },
+    { "productId": "kind-knit", "kind": "knit", "name": "니트", "color": "아이보리", "lining": "#cfc3ad", "look": { "base": "#eadfca" } },
+    { "productId": "kind-shirt", "kind": "shirt", "name": "셔츠", "color": "스카이 체크", "lining": "#eef3f8", "look": { "base": "#f3f6f8", "pattern": "check", "everyCm": 1.4, "ink": "#6f9ac4" } },
+    { "productId": "kind-dress", "kind": "dress", "name": "원피스", "color": "체크", "lining": "#f3e4e4", "look": { "base": "#f6ece6", "pattern": "check", "everyCm": 2, "ink": "#c8536b" } },
+    { "productId": "kind-cool-vest", "kind": "cool-vest", "name": "쿨 조끼", "color": "아이스블루", "lining": "#7fb4c6", "look": { "base": "#a9d5e2", "trim": "#f2f7f8" } }
+  ]
+}
