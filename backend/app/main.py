@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.auth.router import router as auth_router
 from app.core.config import settings
 from app.core.db import DbSession, import_models
+from app.core.storage import router as files_router
 from app.pets.router import router as pets_router
 from app.products.router import router as products_router
 from app.seller.router import router as seller_router
@@ -23,6 +24,7 @@ app.add_middleware(
 
 app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
+app.include_router(files_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
 app.include_router(seller_router, prefix="/api")
 

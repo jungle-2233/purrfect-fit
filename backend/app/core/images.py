@@ -1,0 +1,92 @@
+"""올라온 사진을 받아 크기와 형식을 확인한다. 강아지, 상품, 후기 사진이 함께 쓴다."""
+
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+from fastapi import Depends, HTTPException, Request
+from python_multipart.exceptions import FormParserError
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+
+MAX_BYTES = 15 * 1024 * 1024
+FORM_BYTES = 16 * 1024  # 사진 말고 form 형식 자체가 차지하는 몫
+CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+
+# FastAPI의 File()을 쓰지 않아 API 문서에 직접 적는다
+IMAGE_BODY: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {"file": {"type": "string", "format": "binary"}},
+                }
+            }
+        },
+    }
+}
+
+
+@dataclass(frozen=True)
+class Image:
+    data: bytes
+    extension: str  # CONTENT_TYPES의 이름. 올린 파일의 이름이 아니라 내용을 보고 정한다
+
+
+async def read_image(request: Request) -> Image:
+    """form의 file 칸에서 사진 한 장을 꺼낸다.
+
+    FastAPI의 File()은 로그인을 확인하기 전에 파일을 끝까지 받는다. 그래서 직접 읽으며,
+    라우터 함수에서 로그인 의존성보다 뒤에 적어야 로그인하지 않은 요청의 파일을 받지 않는다.
+    """
+    if "content-type" not in request.headers:  # 없으면 MultiPartParser가 KeyError를 낸다
+        raise HTTPException(422, "file 칸에 사진 한 장을 보내야 합니다.")
+    parser = MultiPartParser(request.headers, _limited(request), max_files=1, max_fields=0)
+    try:
+        form = await parser.parse()
+    except (MultiPartException, FormParserError) as error:
+        raise HTTPException(422, "file 칸에 사진 한 장을 보내야 합니다.") from error
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(422, "file 칸에 사진 한 장을 보내야 합니다.")
+        data = await file.read()
+    finally:
+        await form.close()
+    if len(data) > MAX_BYTES:
+        raise _too_large()
+    extension = _extension(data)
+    if extension is None:
+        raise HTTPException(415, "JPG, PNG, WebP 사진만 올릴 수 있습니다.")
+    return Image(data, extension)
+
+
+ImageUpload = Annotated[Image, Depends(read_image)]
+
+
+async def _limited(request: Request) -> AsyncGenerator[bytes]:
+    """너무 큰 파일은 끝까지 받지 않고 멈춘다."""
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BYTES + FORM_BYTES:
+            raise _too_large()
+        yield chunk
+
+
+def _too_large() -> HTTPException:
+    return HTTPException(413, f"사진은 {MAX_BYTES // 1024 // 1024}MB까지 올릴 수 있습니다.")
+
+
+def _extension(data: bytes) -> str | None:
+    """파일 첫머리의 표시로 형식을 알아낸다."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR":
+        return "png"
+    if data.startswith(b"RIFF") and data[8:15] == b"WEBPVP8":
+        return "webp"
+    return None

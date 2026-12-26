@@ -2,47 +2,11 @@ from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
-from app.auth.security import create_access_token
-from app.codes.seed import sync_codes
-from app.core.db import engine, get_db
-from app.main import app
 from app.pets.models import Pet
-from app.products.models import IngredientAlias
 from app.users.models import User
 
 CHICKEN = {"code": "chicken", "name": "닭"}
-
-
-@pytest.fixture
-def db():
-    # API가 commit해도 바깥 트랜잭션을 되돌려 내 DB에 테스트 값이 남지 않는다
-    with engine.connect() as connection, connection.begin() as transaction:
-        with Session(connection, join_transaction_mode="create_savepoint") as session:
-            sync_codes(session)
-            for alias, code in {
-                "닭": "chicken",
-                "닭고기": "chicken",
-                "치킨": "chicken",
-                "소": "beef",
-            }.items():
-                session.merge(IngredientAlias(alias=alias, ingredient_code=code))
-            session.flush()
-            yield session
-        transaction.rollback()
-
-
-@pytest.fixture
-def client(db):
-    user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
-    db.add(user)
-    db.commit()
-    token = create_access_token(user_id=user.id, family_id=uuid4(), token_version=0)
-    app.dependency_overrides[get_db] = lambda: db
-    yield TestClient(app, headers={"Authorization": f"Bearer {token}"})
-    app.dependency_overrides.clear()
 
 
 def create(client, **values):
@@ -68,6 +32,7 @@ def test_unknown_values_stay_unknown(client):
         "allergyStatus": "unknown",
         "allergies": [],
         "preferences": {"like": [], "dislike": []},
+        "images": [],
     }
 
 

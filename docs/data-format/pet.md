@@ -9,7 +9,12 @@
 - DB는 `backend/app/pets/models.py`에 있습니다. 성별, 중성화, 알레르기 상태, 사진 방향의 값은 아래 제안과 같습니다.
 - 견종은 `seed.py`의 `BREED` 코드로 저장합니다. 목록에 없는 견종은 `etc`, 모르면 `null`입니다.
 - 3D 강아지 정보는 `pet_models` 표에 있습니다. 아래 제안에는 없는 내용입니다.
-- 강아지 API는 `GET/POST /api/pets`, `GET/PATCH /api/pets/{petId}`, `POST /api/pets/{petId}/allergies`입니다. 필드는 아래 "강아지 정보" 표에서 `imageUrl`만 뺀 것입니다. 사진은 S3가 생기면 추가합니다.
+- 강아지 API는 `GET/POST /api/pets`, `GET/PATCH /api/pets/{petId}`, `POST /api/pets/{petId}/allergies`입니다. 필드는 아래 "강아지 정보" 표에서 `imageUrl`을 빼고 `images`를 더한 것입니다.
+- 강아지 사진 (`pet_images`)
+  - 올리기와 바꾸기는 `PUT /api/pets/{petId}/images/{angle}`, 지우기는 `DELETE /api/pets/{petId}/images/{angle}`입니다. 사진은 form의 `file` 칸에 한 장씩 보냅니다. 올리면 강아지 정보 전체를 돌려줍니다.
+  - 방향마다 한 장입니다. 같은 방향에 다시 올리면 바뀝니다.
+  - 강아지를 조회하면 `images: [{ angle, imageUrl }]`이 함께 옵니다. 사진이 없으면 빈 목록입니다.
+  - JPG, PNG, WebP만 15MB까지 받습니다. 확장자가 아니라 파일 내용으로 확인합니다.
 - 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 사진(`images`, `photoUrl`)만 더 있습니다. 사진은 S3가 생길 때까지 그 브라우저에만 강아지별로 저장합니다.
 - 견종을 화면에 보여 줄 때는 `frontend/src/entities/pet/breeds.ts`의 이름을 씁니다. `seed.py`의 `BREED`를 고치면 이 파일도 똑같이 고칩니다.
 - 화면은 고친 칸만 PATCH로 보냅니다. 알레르기는 저장하기 직전에 다시 읽어, 그 사이 다른 곳에서 더한 원료를 지우지 않습니다.
