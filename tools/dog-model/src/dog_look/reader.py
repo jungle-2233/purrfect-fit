@@ -86,7 +86,7 @@ def read_look(photos: Mapping[str, bytes | Image.Image]) -> LookResult:
     }
     return {
         "look": {
-            "version": 1,
+            "version": 2,
             "ears": {"shape": ears, "length": None},
             "colors": colors,
             "curl": curl,
