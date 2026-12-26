@@ -1,18 +1,29 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from app.auth.security import create_access_token
+from app.core.db import engine, get_db
 from app.orders.service import (
+    AuthenticatedCheckout,
+    OrderCheckout,
     OrderSelection,
     OrderValidationError,
     validate_order,
     validate_price_and_stock,
 )
 from app.products.models import Product, ProductOption
+from app.users.models import AuthSession, User
 
 
 @pytest.fixture
@@ -163,3 +174,81 @@ def test_db_error_rolls_back_and_hides_details(checkout, selection):
     assert failure.value.status_code == 500
     assert "secret" not in failure.value.detail
     db.rollback.assert_called_once_with()
+
+
+@pytest.mark.parametrize("state", ["guest", "revoked", "old_version", "active"])
+def test_checkout_authentication(db, selection, checkout, state):
+    user = User(email=f"{uuid4()}@example.com", display_name="주문자")
+    db.add(user)
+    db.flush()
+    now = datetime.now(UTC)
+    family = uuid4()
+    db.add(
+        AuthSession(
+            user_id=user.id,
+            family_id=family,
+            token_hash=uuid4().hex,
+            expires_at=now + timedelta(days=1),
+            revoked_at=now if state == "revoked" else None,
+        )
+    )
+    db.commit()
+    app = FastAPI()
+    app.dependency_overrides[get_db] = lambda: db
+
+    @app.post("/test")
+    def prepare(order: AuthenticatedCheckout):
+        return order.prepare(checkout, [selection, selection]).user_id
+
+    with TestClient(app) as client:
+        if state != "guest":
+            client.cookies.set(
+                "purrfect_access",
+                create_access_token(
+                    user_id=user.id,
+                    family_id=family,
+                    token_version=1 if state == "old_version" else 0,
+                ),
+            )
+        response = client.post("/test")
+    if state == "active":
+        assert response.status_code == 200
+        assert response.json() == str(user.id)
+        assert db.get(ProductOption, selection.option_id).stock == 0
+        db.rollback()
+    else:
+        assert response.status_code == 401
+    assert db.get(ProductOption, selection.option_id).stock == 2
+
+
+def test_concurrent_orders_cannot_both_buy_last_stock(checkout):
+    # 독립된 DB 연결에서 같은 재고를 볼 수 있도록 이 테스트의 상품만 잠시 커밋한다.
+    with Session(engine) as db:
+        line = replace(make_selection(db), quantity=2)
+        db.commit()
+    ready = Barrier(2, timeout=10)
+
+    def buy():
+        with Session(engine) as session:
+            session.execute(text("SET LOCAL lock_timeout = '5s'"))
+            cached = session.get(ProductOption, line.option_id)
+            assert cached.stock == 2
+            ready.wait()
+            try:
+                OrderCheckout(session, Mock(user_id=uuid4())).prepare(checkout, [line])
+                session.commit()
+                return 200
+            except HTTPException as exc:
+                return exc.status_code
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(buy) for _ in range(2)]
+            assert sorted(f.result() for f in results) == [200, 409]
+        with Session(engine) as db:
+            assert db.get(ProductOption, line.option_id).stock == 0
+    finally:
+        with Session(engine) as db:
+            db.execute(delete(ProductOption).where(ProductOption.id == line.option_id))
+            db.execute(delete(Product).where(Product.id == line.product_id))
+            db.commit()

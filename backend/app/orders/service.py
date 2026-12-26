@@ -1,13 +1,17 @@
 from collections import Counter
 from dataclasses import dataclass
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import CurrentUserStrict
+from app.core.db import DbSession
+from app.orders.models import OrderItem
 from app.orders.schemas import CheckoutInput
 from app.products.models import Product, ProductOption
 
@@ -28,11 +32,51 @@ class OrderConflictError(OrderValidationError):
     """상품 상태가 바뀌어 재확인이 필요한 경우."""
 
 
+@dataclass(frozen=True)
+class PreparedOrder:
+    user_id: UUID
+    checkout: CheckoutInput
+    subtotal: int
+    items: list[OrderItem]
+
+
+class OrderCheckout:
+    """FastAPI가 Depends(OrderCheckout)으로 인증한 주문자와 DB 세션을 주입한다."""
+
+    def __init__(self, db: DbSession, current_user: CurrentUserStrict):
+        self.db = db
+        self.user_id = current_user.user_id
+
+    def prepare(
+        self, checkout: dict[str, object], selections: list[OrderSelection]
+    ) -> PreparedOrder:
+        """재고를 차감한다. 주문 저장까지 같은 트랜잭션에서 마친 뒤 호출자가 커밋한다."""
+        try:
+            data, subtotal, items = _validate_order(self.db, checkout, selections, deduct=True)
+        except HTTPException as exc:
+            if exc.status_code == 409:
+                self.db.rollback()
+            raise
+        return PreparedOrder(self.user_id, data, subtotal, items)
+
+
+AuthenticatedCheckout = Annotated[OrderCheckout, Depends(OrderCheckout)]
+
+
 def validate_order(
+    db: Session, checkout: dict[str, object], selections: list[OrderSelection]
+) -> tuple[CheckoutInput, int]:
+    data, subtotal, _ = _validate_order(db, checkout, selections, deduct=False)
+    return data, subtotal
+
+
+def _validate_order(
     db: Session,
     checkout: dict[str, object],
     selections: list[OrderSelection],
-) -> tuple[CheckoutInput, int]:
+    *,
+    deduct: bool = False,
+) -> tuple[CheckoutInput, int, list[OrderItem]]:
     """주문 저장 전 배송지·결제 수단과 상품을 확인한다."""
     try:
         validated = CheckoutInput.model_validate(checkout)
@@ -43,7 +87,8 @@ def validate_order(
         raise HTTPException(status_code=422, detail=detail) from None
 
     try:
-        return validated, validate_price_and_stock(db, selections)
+        subtotal, items = _check_items(db, selections, deduct=deduct)
+        return validated, subtotal, items
     except OrderConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OrderValidationError as exc:
@@ -54,6 +99,14 @@ def validate_order(
 
 
 def validate_price_and_stock(db: Session, selections: list[OrderSelection]) -> int:
+    subtotal, _ = _check_items(db, selections, deduct=False)
+    return subtotal
+
+
+def _check_items(
+    db: Session, selections: list[OrderSelection], *, deduct: bool
+) -> tuple[int, list[OrderItem]]:
+    """기본은 조회 전용이다. 차감 시 상품과 옵션을 잠근 뒤 최신 값으로 검증한다."""
     if not selections:
         raise OrderValidationError("주문할 상품을 선택해 주세요.")
 
@@ -72,6 +125,13 @@ def validate_price_and_stock(db: Session, selections: list[OrderSelection]) -> i
         .join(Product, Product.id == ProductOption.product_id)
         .where(ProductOption.id.in_(quantities), ProductOption.is_active, Product.is_active)
     )
+    if deduct:
+        # 장바구니 순서가 달라도 같은 순서로 잠그고, 세션에 남은 이전 재고를 갱신한다.
+        query = (
+            query.order_by(Product.id, ProductOption.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     options = {option.id: (option, price, name) for option, price, name in db.execute(query)}
     subtotal = 0
     for line in selections:
@@ -85,4 +145,20 @@ def validate_price_and_stock(db: Session, selections: list[OrderSelection]) -> i
         if unit_price != line.expected_unit_price:
             raise OrderConflictError("상품 가격이 변경되었습니다. 다시 확인해 주세요.")
         subtotal += unit_price * line.quantity
-    return subtotal
+    items = []
+    if deduct:
+        for option_id, quantity in quantities.items():
+            option, price, name = options[option_id]
+            option.stock -= quantity
+            items.append(
+                OrderItem(
+                    product_id=option.product_id,
+                    option_id=option.id,
+                    name=name,
+                    option=option.name,
+                    quantity=quantity,
+                    unit_price=price + option.extra_price,
+                )
+            )
+        db.flush()
+    return subtotal, items
