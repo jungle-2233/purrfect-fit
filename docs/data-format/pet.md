@@ -9,6 +9,12 @@
 - DB는 `backend/app/pets/models.py`에 있습니다. 성별, 중성화, 알레르기 상태, 사진 방향의 값은 아래 제안과 같습니다.
 - 견종은 `seed.py`의 `BREED` 코드로 저장합니다. 목록에 없는 견종은 `etc`, 모르면 `null`입니다.
 - 3D 강아지 정보는 `pet_models` 표에 있습니다. 아래 제안에는 없는 내용입니다.
+- 강아지 API는 `GET/POST /api/pets`, `GET/PATCH /api/pets/{petId}`, `POST /api/pets/{petId}/allergies`입니다. 필드는 아래 "강아지 정보" 표에서 `imageUrl`만 뺀 것입니다. 사진은 S3가 생기면 추가합니다.
+- 알레르기 저장 규칙
+  - PATCH로 보낸 `allergies`는 저장된 목록을 전부 바꿉니다. 하나만 더할 때는 `POST /api/pets/{petId}/allergies`를 씁니다.
+  - `code`를 안 보내면 백엔드가 이름으로 찾습니다. 사전에 없는 이름은 `code`를 `null`로 저장하고 "모름"으로 판정합니다. 이름과 맞지 않는 `code`는 422입니다.
+  - 저장된 원료가 있는데 `allergyStatus`만 `none`이나 `unknown`으로 보내면 422입니다. 지우면 되살릴 수 없으므로, 보호자에게 먼저 확인받고 `allergies: []`를 함께 보냅니다.
+  - `allergyStatus`가 `has`면 원료가 하나 이상 있어야 합니다. 알레르기가 있지만 원인을 모르면 `unknown`을 씁니다.
 
 ## ⚠️ 아직 맞지 않는 코드 (2026-12-26 dev)
 
