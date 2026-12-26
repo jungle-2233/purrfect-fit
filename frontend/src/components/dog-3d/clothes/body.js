@@ -131,7 +131,7 @@ export function makeBody(dog, fit) {
       z = skin.pos[i * 3 + 2],
       p = at([x, y, z]);
     pos.set(p, i * 3);
-    if (Math.abs(y - 0.125) < 0.004 && z > 0.03 && z < 0.13 && Math.abs(x) > 0.012)
+    if (Math.abs(y - 0.125) < 0.004 && z > 0.03 && z < 0.16 && Math.abs(x) > 0.012)
       LEG[x > 0 ? "L" : "R"].push(p);
     if (y < LEG_Y) continue;
     const w = [skin.wgt[i * 4] / 255, skin.wgt[i * 4 + 1] / 255, 0];
