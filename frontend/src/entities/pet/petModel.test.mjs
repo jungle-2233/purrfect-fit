@@ -142,6 +142,24 @@ test("새로고침하면서 끊긴 요청은 실패로 남기지 않는다", asy
   assert.equal(saved().status, "processing");
 });
 
+test("다른 탭에서 바꾼 3D 정보도 알려 주고, 그만 듣기로 하면 둘 다 멈춘다", async () => {
+  const { onPetModelChange, syncPetModel } = await reload();
+  const fromOtherTab = (key) => window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+  let heard = 0;
+  const stop = onPetModelChange(() => heard++);
+  fromOtherTab("pet-model");
+  fromOtherTab(null);
+  assert.equal(heard, 2);
+  fromOtherTab("dog-profile");
+  assert.equal(heard, 2, "다른 값이 바뀐 것은 무시한다");
+  void syncPetModel(A);
+  assert.equal(heard, 3, "이 탭에서 바꾼 것");
+  stop();
+  fromOtherTab("pet-model");
+  await syncPetModel([]);
+  assert.equal(heard, 3);
+});
+
 test("온보딩에서 미리 만든 결과는 저장할 때 이어서 쓴다", async () => {
   const { prepareModel, syncPetModel } = await reload();
   prepareModel(A);

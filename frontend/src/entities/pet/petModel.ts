@@ -31,7 +31,7 @@ const LOOK_URL = "/api/dog-look";
 const TIMEOUT_MS = 125_000; // next.config.ts의 proxyTimeout보다 조금 길게
 const LEAVE_MS = 300;
 /** 3D 정보가 바뀌면 이미 떠 있는 화면에 알린다. */
-export const PET_MODEL_CHANGE = "pet-model-change";
+const PET_MODEL_CHANGE = "pet-model-change";
 
 function read(): PetModel | null {
   try {
@@ -120,6 +120,19 @@ async function build(images: PetImage[], photoKey: string): Promise<void> {
   const { look, kind, coat, isSimilar } = result.made;
   const picked = withCoat({ ...look, kind, isSimilar, coat: { length: coat, pickedBy: "ai" } }, coat, "ai");
   write({ ...now, ...picked, status: "ready", failureReason: null });
+}
+
+/** 3D 정보가 바뀔 때마다 부른다. 다른 탭에서 바꾼 것도 알려 준다. 돌려주는 함수를 부르면 그만 듣는다. */
+export function onPetModelChange(listener: () => void): () => void {
+  function onStorage({ key }: StorageEvent) {
+    if (key === STORAGE_KEY || key === null) listener(); // null: 저장된 것을 모두 지웠다
+  }
+  window.addEventListener(PET_MODEL_CHANGE, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(PET_MODEL_CHANGE, listener);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 export async function fetchPetModel(): Promise<PetModel | null> {

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { fetchDogProfile } from "./api";
 import { imagesOf } from "./images";
-import { fetchPetModel, PET_MODEL_CHANGE, retryPetModel, syncPetModel, type PetModel } from "./petModel";
+import { fetchPetModel, onPetModelChange, retryPetModel, syncPetModel, type PetModel } from "./petModel";
 import type { PetImage } from "./types";
 
 type State = { status: "loading" } | { status: "ready"; model: PetModel | null };
@@ -29,10 +29,10 @@ export function usePetModel() {
       if (model?.status === "processing") await syncPetModel(await savedImages());
     }
     start().catch((error: unknown) => console.error("3D 정보를 불러오지 못했어요.", error));
-    window.addEventListener(PET_MODEL_CHANGE, load);
+    const stop = onPetModelChange(() => void load());
     return () => {
       ignore = true;
-      window.removeEventListener(PET_MODEL_CHANGE, load);
+      stop();
     };
   }, []);
 
