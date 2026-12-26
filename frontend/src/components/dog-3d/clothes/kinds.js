@@ -222,7 +222,10 @@ export const KINDS = {
   },
 };
 
-/** 종류의 기본값 위에 상품에 적힌 값을 덮는다. 종류가 없는 상품은 적힌 그대로 쓴다. 부품은 null로 적으면 뺀다. */
+/**
+ * 종류의 기본값 위에 상품에 적힌 값을 덮는다. 종류가 없는 상품은 적힌 그대로 쓴다. 부품은 null로 적으면 뺀다.
+ * 사이즈표에서 비었거나 null인 목 높이와 소매는 종류의 비율로 채운다. 0은 없다는 뜻이라 그대로 둔다.
+ */
 export function withKind(item) {
   const kind = KINDS[item.kind];
   if (!kind) return item;
@@ -231,7 +234,7 @@ export function withKind(item) {
     sizes = item.sizes.map((size) => {
       const full = { ...size };
       for (const [name, times] of Object.entries(share))
-        if (times && full[name] === undefined) full[name] = size.backCm * times;
+        if (times && full[name] == null) full[name] = size.backCm * times;
       return full;
     });
   return {
