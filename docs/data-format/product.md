@@ -8,6 +8,7 @@
 
 - DB는 `backend/app/products/models.py`에 있습니다. 아래에서 "추가 (제안)"인 `rawMaterials`, `description`, `isStretchy`, `sizeMeasureType`의 칸은 이미 DB에 있습니다.
 - 가격(`price`)은 필수입니다. 원 단위 정수이고 0 이상이며, `null`로 둘 수 없습니다.
+- ✅ 일반 의류 시드의 사이즈별 필수 치수는 가슴둘레와 등길이입니다. 목둘레는 선택이며 미입력 시 `null`입니다. 판초는 가슴둘레를 생략할 수 있습니다. 이 기준은 추후 변경될 수 있습니다(#242). 가슴 단면은 입력할 때 한 번만 2배로 환산하고 DB에는 둘레(cm)를 저장합니다.
 - "33\~36cm" 같은 치수 범위도 저장합니다. 작은 값은 `neck_min_cm`, `chest_min_cm`, `back_min_cm`에, 큰 값은 `neck_cm`, `chest_cm`, `back_cm`에 넣습니다. 숫자가 하나면 `_min_cm`은 `null`입니다. 아래 `sizes`와 예시 표에는 이 칸이 없습니다.
 - 판매자센터 표(`backend/app/seller/models.py`)가 있습니다. 판매 상태, 고시정보, 배송정책은 `seller_product_configs`에 둡니다.
 
