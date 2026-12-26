@@ -51,13 +51,17 @@ const DEFAULT_STATE: AuthState = {
 
 let memoryState: AuthState = DEFAULT_STATE;
 let hydratedFromServer = false;
+let sessionEpoch = 0;
 const listeners = new Set<() => void>();
 
 function emitChange() {
   listeners.forEach((listener) => listener());
 }
 
-function setSessionState(next: AuthState) {
+function setSessionState(next: AuthState, options: { bumpEpoch?: boolean } = {}) {
+  if (options.bumpEpoch) {
+    sessionEpoch += 1;
+  }
   memoryState = next;
   emitChange();
 }
@@ -86,8 +90,13 @@ function ensureHydratedFromServer() {
   }
 
   hydratedFromServer = true;
+  const requestEpoch = sessionEpoch;
   void fetchCurrentUser()
     .then((user) => {
+      // 요청 도중 로그인/로그아웃이 일어났다면 늦게 도착한 응답은 무시한다.
+      if (requestEpoch !== sessionEpoch) {
+        return;
+      }
       setSessionState({
         ...memoryState,
         session: toUserSession(user),
@@ -132,10 +141,13 @@ export async function loginWithEmail(
 
   try {
     const user = await loginWithEmailApi(normalizedEmail, password, rememberMe);
-    setSessionState({
-      ...memoryState,
-      session: toUserSession(user),
-    });
+    setSessionState(
+      {
+        ...memoryState,
+        session: toUserSession(user),
+      },
+      { bumpEpoch: true },
+    );
     return { ok: true };
   } catch (error) {
     return { ok: false, error: toErrorMessage(error, "로그인에 실패했습니다.") };
@@ -176,10 +188,13 @@ export async function signupWithEmail(payload: SignupPayload): Promise<LoginResu
 
   try {
     const user = await signupWithEmailApi(payload);
-    setSessionState({
-      ...memoryState,
-      session: toUserSession(user),
-    });
+    setSessionState(
+      {
+        ...memoryState,
+        session: toUserSession(user),
+      },
+      { bumpEpoch: true },
+    );
     return { ok: true };
   } catch (error) {
     return { ok: false, error: toErrorMessage(error, "회원가입에 실패했습니다.") };
@@ -196,10 +211,13 @@ export function loginWithSocial(
 }
 
 export function logoutMockSession() {
-  setSessionState({
-    ...memoryState,
-    session: null,
-  });
+  setSessionState(
+    {
+      ...memoryState,
+      session: null,
+    },
+    { bumpEpoch: true },
+  );
   void logoutApi().catch(() => {
     // 네트워크 오류가 나더라도 화면의 로그인 상태는 먼저 해제한다.
   });
