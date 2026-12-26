@@ -1,0 +1,55 @@
+{
+  "productId": "kind-knit",
+  "kind": "knit",
+  "name": "니트",
+  "color": "아이보리",
+  "sizes": [
+    {
+      "sizeLabel": "S",
+      "neckCm": 25,
+      "chestCm": 34,
+      "backCm": 22
+    },
+    {
+      "sizeLabel": "M",
+      "neckCm": 29,
+      "chestCm": 39,
+      "backCm": 25
+    },
+    {
+      "sizeLabel": "L",
+      "neckCm": 33,
+      "chestCm": 45,
+      "backCm": 28
+    },
+    {
+      "sizeLabel": "XL",
+      "neckCm": 37,
+      "chestCm": 51,
+      "backCm": 32
+    },
+    {
+      "sizeLabel": "2XL",
+      "neckCm": 41,
+      "chestCm": 58,
+      "backCm": 36
+    }
+  ],
+  "lining": "#cfc3ad",
+  "material": {},
+  "textureUrl": "texture.webp",
+  "shape": {
+    "fabric": {
+      "neckCm": 33,
+      "chestCm": 45,
+      "backCm": 28,
+      "aroundCm": 60.33,
+      "seam": 0.09,
+      "end": 0.9325,
+      "bodyCm": 37.44,
+      "motifCm": 0
+    }
+  },
+  "points": {},
+  "status": "ready"
+}

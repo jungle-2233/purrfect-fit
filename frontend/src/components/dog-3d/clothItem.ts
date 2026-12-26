@@ -1,3 +1,5 @@
+import type { KINDS } from "./clothes/kinds";
+
 /** 옷의 실제 치수 한 줄(cm). 둘레는 단면이 아니라 한 바퀴 길이다. 표에 없는 값은 비우거나 null */
 export type ClothSize = {
   sizeLabel: string;
@@ -15,6 +17,9 @@ export type ClothSize = {
   widthCm?: number;
 };
 
+/** 옷에 붙이는 부품. 이름마다 적는 값은 clothes/의 hood, lapel, skirt, trims, hardware에 있다. */
+type ClothPart = "hood" | "lapel" | "skirt" | "pockets" | "buttons" | "zipper" | "ring";
+
 /**
  * 3D로 입힐 옷 한 벌. tools/dog-clothes가 펼친 상품 사진과 사이즈표로 만든다.
  * 입은 모습을 보여주는 데만 쓴다. 옷 사이즈 판정에는 쓰지 않는다.
@@ -23,8 +28,10 @@ export type ClothItem = {
   productId: string;
   name: string;
   color: string;
-  /** 옷의 틀. 여기에 없는 종류는 3D로 입히지 못한다. */
-  templateType: "vest" | "tshirt" | "poncho";
+  /** 옷의 종류(패딩 조끼, 니트, 후드티…). 적으면 아래 값은 종류의 기본값(clothes/kinds.js)과 다른 것만 적어도 된다. */
+  kind?: keyof typeof KINDS;
+  /** 옷의 틀. 여기에 없는 종류는 3D로 입히지 못한다. kind가 있으면 비워도 된다. */
+  templateType?: "vest" | "tshirt" | "poncho";
   sizes: ClothSize[];
   material: {
     thicknessMm?: number;
@@ -32,7 +39,14 @@ export type ClothItem = {
     adjustable?: boolean;
     /** 무늬의 결이 올록볼록해 보이는 정도 */
     bump?: number;
+    /** 몸판 옷감의 결과, 목·소매 끝·밑단 띠의 결. 이름은 clothes/weave.js에 있다. */
+    weave?: string;
+    trim?: string;
   };
+  /** 누빔(clothes/relief.js). null이면 종류의 누빔을 뺀다. */
+  relief?: Record<string, unknown> | null;
+  /** 부품. null로 적으면 종류의 부품을 뺀다. */
+  parts?: Partial<Record<ClothPart, Record<string, unknown> | null>>;
   /** 옷 안쪽 색 */
   lining: string;
   fringeColor?: string;

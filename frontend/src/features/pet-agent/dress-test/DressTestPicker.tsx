@@ -30,7 +30,7 @@ export function DressTestPicker({
   return (
     <div role="group" aria-label="테스트용 옷 고르기" className="w-0 min-w-full">
       <p className="mb-1 text-[11px] font-bold text-foreground-muted">테스트용 옷</p>
-      <div className="flex gap-1 overflow-x-auto pb-1 xl:grid xl:grid-cols-1 xl:overflow-x-visible min-[100rem]:grid-cols-2 min-[116.25rem]:grid-cols-4">
+      <div className="flex gap-1 overflow-x-auto pb-1 xl:grid xl:max-h-[300px] xl:grid-cols-1 xl:overflow-y-auto xl:overflow-x-hidden min-[100rem]:grid-cols-2 min-[116.25rem]:grid-cols-4">
         {clothes.map((item) => {
           const picked = worn?.productId === item.productId;
           return (
