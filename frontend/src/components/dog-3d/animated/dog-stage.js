@@ -150,6 +150,8 @@ export function createDogStage(box) {
       resize();
       run();
     },
+    /** 강아지 파일에 적힌 그 품종의 보통 치수(cm). 없으면 null */
+    usualSize: () => dog?.breed.cm ?? null,
     /** 치수(cm)에 맞춰 몸 모양을 바꾼다. 모르는 값은 null */
     setSize(size) {
       dog.setFit(size);

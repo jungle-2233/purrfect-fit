@@ -56,7 +56,7 @@ function measureLeg(body, side) {
   return { mid, wide, found };
 }
 
-/** grow = 옷이 몸통보다 몇 배 큰지. 큰 옷은 소매도 그만큼 넓다. fabric = 무늬를 cm로 붙이는 함수(fabric.js)
+/** grow = 앞다리 구멍이 커진 배수. 소매도 그만큼 넓다. fabric = 무늬를 cm로 붙이는 함수(fabric.js)
  * ring(각도) = 몸통 옷의 구멍 가장자리. 바깥쪽 0, 앞쪽 AROUND/4 */
 export function makeSleeve(body, leg, ring, item, size, fabric, grow) {
   const { mid, wide, found } = measureLeg(body, leg.side),

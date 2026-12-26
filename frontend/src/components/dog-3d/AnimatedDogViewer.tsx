@@ -17,6 +17,7 @@ export type DogSize = {
 
 type Stage = {
   load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
+  usualSize(): DogSize | null;
   setSize(size: DogSize): void;
   setLook(look: DogLook | null): void;
   wear(outfit: DogOutfit | null): Promise<void>;
@@ -52,6 +53,8 @@ type AnimatedDogViewerProps = {
   onReadyChange?: (ready: boolean) => void;
   /** 이 기기에 맞춰 그리는 털 수가 바뀔 때 */
   onStrandsChange?: (strands: number) => void;
+  /** 강아지를 다 불러왔을 때, 파일에 적힌 그 품종의 보통 치수를 알려 준다. */
+  onUsualSize?: (size: DogSize | null) => void;
 };
 
 /** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. */
@@ -69,6 +72,7 @@ export function AnimatedDogViewer({
   onActionChange,
   onReadyChange,
   onStrandsChange,
+  onUsualSize,
 }: AnimatedDogViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   // 어떤 강아지의 결과인지 함께 기억해서, 주소가 바뀌면 저절로 "불러오는 중"이 된다.
@@ -79,10 +83,10 @@ export function AnimatedDogViewer({
   const ready = stage !== null;
   const failed = failedUrl === baseUrl;
 
-  const latest = useRef({ size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange });
+  const latest = useRef({ size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize });
   useEffect(() => {
-    latest.current = { size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange };
-  }, [size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange]);
+    latest.current = { size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  }, [size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize]);
 
   useEffect(() => {
     let stopped = false;
@@ -97,6 +101,7 @@ export function AnimatedDogViewer({
         await made.load(baseUrl, latest.current.size, latest.current.look);
         if (stopped) return;
         setFailedUrl(null);
+        latest.current.onUsualSize?.(made.usualSize());
         setLoaded({ baseUrl, stage: made });
       })
       .catch(() => {

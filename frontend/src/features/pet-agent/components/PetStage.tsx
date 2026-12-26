@@ -33,7 +33,7 @@ export function PetStage({ size }: PetStageProps) {
   const [action, setAction] = useState<DogAction | null>(null);
   const [strands, setStrands] = useState(0);
   const breedTest = useBreedTest(DOG_URL, size);
-  const dressTest = useDressTest();
+  const dressTest = useDressTest(breedTest.measured);
 
   return (
     <>
@@ -51,6 +51,7 @@ export function PetStage({ size }: PetStageProps) {
             onActionChange={setAction}
             onReadyChange={setReady}
             onStrandsChange={setStrands}
+            onUsualSize={breedTest.onUsualSize}
             fallback={
               <img
                 src="/figma-1223/kong-front.png"
@@ -88,6 +89,8 @@ export function PetStage({ size }: PetStageProps) {
           clothes={dressTest.clothes}
           worn={dressTest.outfit?.item ?? null}
           sizeLabel={dressTest.sizeLabel}
+          fit={dressTest.fit}
+          isBreedAverage={breedTest.isBreedAverage}
           error={dressTest.error}
           onToggle={dressTest.toggle}
           onPickSize={dressTest.pickSize}
