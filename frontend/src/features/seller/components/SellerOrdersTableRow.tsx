@@ -44,7 +44,7 @@ function TrackingInputs({
         aria-label={`${orderCode} 택배사`}
         value={carrier}
         onChange={(e) => onCarrierChange(e.target.value)}
-        className="h-8 rounded-lg border border-(--line) bg-white px-2 text-[11px] font-bold outline-none focus:border-(--brand)"
+        className="h-8 w-[112px] shrink-0 rounded-lg border border-(--line) bg-white px-2 text-[11px] font-bold outline-none focus:border-(--brand)"
       >
         {SELLER_CARRIERS.map((name) => (
           <option key={name} value={name}>
@@ -59,8 +59,8 @@ function TrackingInputs({
         aria-label={`${orderCode} 송장번호`}
         value={trackingNumber}
         onChange={(e) => onTrackingChange(e.target.value)}
-        placeholder="송장번호 (숫자·-)"
-        className="h-8 w-32 rounded-lg border border-(--line) bg-white px-2 text-[11px] font-bold outline-none focus:border-(--brand)"
+        placeholder="송장번호"
+        className="h-8 w-[118px] shrink-0 rounded-lg border border-(--line) bg-white px-2 text-[11px] font-bold outline-none focus:border-(--brand)"
       />
     </>
   );
@@ -120,7 +120,7 @@ export function SellerOrdersTableRow({
         <p className="text-xs font-bold text-foreground">{order.orderCode}</p>
         <p className="mt-0.5 text-[11px] text-(--sub)">{formatOrderDateTime(order.createdAt)}</p>
       </td>
-      <td className="max-w-[260px] px-3 py-3">
+      <td className="max-w-[210px] px-3 py-3">
         <p className="truncate text-xs font-bold text-foreground">
           {firstItem ? `${firstItem.name}${extraCount}` : "주문 상품"}
         </p>
@@ -148,61 +148,68 @@ export function SellerOrdersTableRow({
         <SellerStatusBadge tone={badge.tone} label={badge.label} />
       </td>
       <td className="px-2.5 py-3">
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {hasNewItems && (
-            <button type="button" disabled={busy} onClick={() => void onConfirm(order.orderId)} className="h-8 cursor-pointer rounded-lg bg-(--brand) px-3 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
-              {busy ? "처리 중" : "발주 확인"}
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+            {hasNewItems && (
+              <button type="button" disabled={busy} onClick={() => void onConfirm(order.orderId)} className="h-8 shrink-0 cursor-pointer rounded-lg bg-(--brand) px-3 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
+                {busy ? "처리 중" : "발주 확인"}
+              </button>
+            )}
+            {hasPreparingItems && (
+              <form className="flex flex-nowrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); handleShipSubmit(); }}>
+                <TrackingInputs
+                  orderCode={order.orderCode}
+                  carrier={carrier}
+                  trackingNumber={trackingNumber}
+                  onCarrierChange={(v) => { setCarrier(v); onClearError(order.orderId); }}
+                  onTrackingChange={(v) => { setTrackingNumber(v); onClearError(order.orderId); }}
+                />
+                <button type="submit" disabled={busy} className="h-8 shrink-0 cursor-pointer rounded-lg bg-(--brand) px-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
+                  발송
+                </button>
+              </form>
+            )}
+            {hasShippingItems && editingTracking && (
+              <form className="flex flex-nowrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void handleSaveTracking(); }}>
+                <TrackingInputs
+                  orderCode={`${order.orderCode} 수정`}
+                  carrier={editCarrier}
+                  trackingNumber={editTracking}
+                  onCarrierChange={(v) => { setEditCarrier(v); onClearError(order.orderId); }}
+                  onTrackingChange={(v) => { setEditTracking(v); onClearError(order.orderId); }}
+                />
+                <button type="submit" disabled={busy} className="h-8 shrink-0 cursor-pointer rounded-lg bg-(--brand) px-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
+                  저장
+                </button>
+                <button type="button" disabled={busy} onClick={() => { setEditingTracking(false); onClearError(order.orderId); }} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2 text-xs font-bold text-(--sub)">
+                  취소
+                </button>
+              </form>
+            )}
+            {hasShippingItems && !editingTracking && (
+              <>
+                <button type="button" disabled={busy} onClick={() => { setEditCarrier(shippingItem?.carrier ?? DEFAULT_SELLER_COURIER); setEditTracking(shippingItem?.trackingNumber ?? ""); setEditingTracking(true); }} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--sub) hover:border-(--brand) disabled:opacity-50">
+                  송장 수정
+                </button>
+                <button type="button" disabled={busy} onClick={() => onRequestDeliver(order)} className="h-8 shrink-0 cursor-pointer rounded-lg border border-safe bg-white px-2.5 text-xs font-bold text-safe hover:bg-safe-soft disabled:opacity-50">
+                  배송 완료
+                </button>
+              </>
+            )}
+            {!hasNewItems && !hasPreparingItems && !hasShippingItems && order.carrier && order.trackingNumber && (
+              <span className="text-[11px] tabular-nums whitespace-nowrap text-(--sub)">
+                {order.carrier} {order.trackingNumber}
+              </span>
+            )}
+            <button type="button" onClick={() => onOpenDetail(order)} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--brand) hover:bg-(--chip)">
+              상세
             </button>
-          )}
-          {hasPreparingItems && (
-            <form className="flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); handleShipSubmit(); }}>
-              <TrackingInputs
-                orderCode={order.orderCode}
-                carrier={carrier}
-                trackingNumber={trackingNumber}
-                onCarrierChange={(v) => { setCarrier(v); onClearError(order.orderId); }}
-                onTrackingChange={(v) => { setTrackingNumber(v); onClearError(order.orderId); }}
-              />
-              <button type="submit" disabled={busy} className="h-8 cursor-pointer rounded-lg bg-(--brand) px-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
-                발송
-              </button>
-            </form>
-          )}
-          {hasShippingItems && editingTracking && (
-            <form className="flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void handleSaveTracking(); }}>
-              <TrackingInputs
-                orderCode={`${order.orderCode} 수정`}
-                carrier={editCarrier}
-                trackingNumber={editTracking}
-                onCarrierChange={(v) => { setEditCarrier(v); onClearError(order.orderId); }}
-                onTrackingChange={(v) => { setEditTracking(v); onClearError(order.orderId); }}
-              />
-              <button type="submit" disabled={busy} className="h-8 cursor-pointer rounded-lg bg-(--brand) px-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
-                저장
-              </button>
-              <button type="button" disabled={busy} onClick={() => { setEditingTracking(false); onClearError(order.orderId); }} className="h-8 cursor-pointer rounded-lg border border-(--line) bg-white px-2 text-xs font-bold text-(--sub)">
-                취소
-              </button>
-            </form>
-          )}
-          {hasShippingItems && !editingTracking && (
-            <>
-              <button type="button" disabled={busy} onClick={() => { setEditCarrier(shippingItem?.carrier ?? DEFAULT_SELLER_COURIER); setEditTracking(shippingItem?.trackingNumber ?? ""); setEditingTracking(true); }} className="h-8 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--sub) hover:border-(--brand) disabled:opacity-50">
-                송장 수정
-              </button>
-              <button type="button" disabled={busy} onClick={() => onRequestDeliver(order)} className="h-8 cursor-pointer rounded-lg border border-safe bg-white px-2.5 text-xs font-bold text-safe hover:bg-safe-soft disabled:opacity-50">
-                배송 완료
-              </button>
-            </>
-          )}
-          {!hasNewItems && !hasPreparingItems && !editingTracking && order.carrier && order.trackingNumber && (
-            <span className="text-[11px] whitespace-nowrap text-(--sub)">
+          </div>
+          {!hasNewItems && !hasPreparingItems && hasShippingItems && !editingTracking && order.carrier && order.trackingNumber && (
+            <span className="text-[11px] tabular-nums whitespace-nowrap text-(--sub)">
               {order.carrier} {order.trackingNumber}
             </span>
           )}
-          <button type="button" onClick={() => onOpenDetail(order)} className="h-8 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--brand) hover:bg-(--chip)">
-            상세
-          </button>
         </div>
         {error && (
           <div className="mt-1 text-right">
