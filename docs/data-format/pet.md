@@ -21,18 +21,18 @@
 
 `DogProfile`을 기준으로 하나만 씁니다.
 
-| 필드 | 값 | 바뀌는 점 |  |
-| --- | --- | --- | --- |
-| `petId` | string | 추가 |  |
-| `name` | string |  |  |
-| `breed`, `birthDate`, `imageUrl` | string 또는 null | 나이는 저장하지 않고 `birthDate`로 계산 |  |
-| `isBirthDateEstimated` | boolean |  |  |
-| `weightKg`, `neckCm`, `chestCm`, `backCm` | number 또는 null | `backLengthCm`은 쓰지 않음 |  |
-| `allergyStatus` | `unknown` / `none` / `has` |  |  |
-| `allergies` | 별도 테이블 | `confirmedAllergens`는 쓰지 않음 | 공통코드 값 사용<br>· pet\_allergies 표 추가<br>· `allergies` \| `{ code, name }[]` \| `confirmedAllergens`는 쓰지 않음. `code`는 공통코드 `INGREDIENT` 값, 목록에 없는 원료는 `null`. DB에서는 `pet_allergies` 표에 저장 |
-| `preferences` | `{ like: string[], dislike: string[] }` | 좋아하는 것과 싫어하는 것을 나눈다. 없으면 빈 목록 |  |
-| `gender` | `male` / `female` / `unknown` |  |  |
-| `neuterStatus` | `neutered` / `intact` / `unknown` |  |  |
+| 필드 | 값 | 바뀌는 점 |
+| --- | --- | --- |
+| `petId` | string | 추가 |
+| `name` | string |  |
+| `breed`, `birthDate`, `imageUrl` | string 또는 null | 나이는 저장하지 않고 `birthDate`로 계산 |
+| `isBirthDateEstimated` | boolean |  |
+| `weightKg`, `neckCm`, `chestCm`, `backCm` | number 또는 null | `backLengthCm`은 쓰지 않음 |
+| `allergyStatus` | `unknown` / `none` / `has` |  |
+| `allergies` | `{ code, name }[]` | `confirmedAllergens`는 쓰지 않음. `code`는 공통코드 `INGREDIENT` 값이고, 목록에 없는 원료는 `null`. DB에서는 `pet_allergies` 표에 저장 |
+| `preferences` | `{ like: string[], dislike: string[] }` | 좋아하는 것과 싫어하는 것을 나눈다. 없으면 빈 목록 |
+| `gender` | `male` / `female` / `unknown` |  |
+| `neuterStatus` | `neutered` / `intact` / `unknown` |  |
 
 ## 강아지 사진 (`pet_images`)
 

@@ -54,6 +54,6 @@ DB의 id는 UUID입니다. 지금 프론트의 `prod-dogi-mustang` 같은 번호
 | `INGREDIENT` | `beef` | 소 | 2 |
 | `INGREDIENT` | `salmon` | 연어 | 3 |
 
-- 위의 영어 코드는 제안입니다. 원료는 예시로 3개만 적었습니다.
+- 원료는 예시로 3개만 적었습니다. 전체 목록은 `seed.py`에 있습니다.
 - `fit`, `unknown` 같은 판정 값과 성별, 중성화는 여기에 넣지 않고 코드에 정해 둡니다.
 - 예외: 후기에서 보호자가 고르는 답(`REVIEW_SIZE` 등)과 AI가 후기 글에서 뽑는 속성(`REVIEW_SHRINK` 등)은 화면 문구가 필요해 공통코드에 넣습니다. 사이즈 답의 가운데 값은 사이즈 판정의 `fit`, 사진 방향의 `right`와 겹치지 않게 `just_right`로 씁니다.
