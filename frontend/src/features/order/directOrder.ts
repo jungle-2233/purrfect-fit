@@ -2,11 +2,21 @@ import type { CartLine } from "@/entities/cart/types";
 
 type OrderParams = {
   product?: string | string[];
+  optionId?: string | string[];
   option?: string | string[];
   quantity?: string | string[];
 };
 
-export function parseOrder({ product, option, quantity }: OrderParams) {
+export function parseOrder({ product, optionId, option, quantity }: OrderParams) {
+  if (optionId !== undefined) {
+    if (Array.isArray(product)) {
+      if (!Array.isArray(optionId) || optionId.length !== product.length || !product.length ||
+          quantity !== undefined || new Set(product).size !== product.length) return { kind: "invalid-quantity" } as const;
+      const lines = product.map((productId, index) => ({ productId, optionId: optionId[index], option: "", quantity: 1 }));
+      return { kind: "multiple", lines } as const;
+    }
+    if (!product || typeof optionId !== "string") return { kind: "invalid-quantity" } as const;
+  }
   if (product === undefined) return { kind: "cart" } as const;
   if (Array.isArray(product)) {
     if (!Array.isArray(option) || option.length !== product.length || quantity !== undefined ||
@@ -25,6 +35,7 @@ export function parseOrder({ product, option, quantity }: OrderParams) {
 
   const line: CartLine = {
     productId: typeof product === "string" ? product : "",
+    ...(optionId ? { optionId } : {}),
     option: typeof option === "string" ? option : "",
     quantity: Number(raw),
   };
