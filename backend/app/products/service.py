@@ -1,12 +1,11 @@
 from collections.abc import Collection
-from urllib.parse import quote
 from uuid import UUID
 
 from sqlalchemy import Text, case, column, delete, func, or_, select
 from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
-from app.core.config import settings
+from app.core.images import build_public_image_url
 from app.products.ingredients import ReadIngredient, read_ingredients
 from app.products.models import (
     IngredientAlias,
@@ -19,10 +18,6 @@ from app.products.schemas import ImageBlock, ProductDetail, ProductPage, Product
 from app.seller.models import SellerProductConfig
 
 PAGE_SIZE = 20
-
-
-def image_url(key: str) -> str:
-    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
 
 
 def _visible_products():
@@ -51,7 +46,7 @@ def _summary(product: Product, is_sold_out: bool) -> ProductSummary:
         brand=product.brand,
         category=product.category,
         price=product.price,
-        image_url=image_url(product.s3_key),
+        image_url=build_public_image_url(product.s3_key),
         is_sold_out=is_sold_out,
     )
 
@@ -152,7 +147,7 @@ def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
             # 객체 키가 잘못된 사진만 건너뛰고 나머지 설명은 순서대로 보여 준다.
             key = block.get("s3_key")
             if isinstance(key, str) and key.strip():
-                description.append(ImageBlock(type="image", image_url=image_url(key)))
+                description.append(ImageBlock(type="image", image_url=build_public_image_url(key)))
     return ProductDetail(
         **_summary(product, sold_out).model_dump(),
         sizes=sizes,
