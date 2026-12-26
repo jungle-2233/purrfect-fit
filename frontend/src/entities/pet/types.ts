@@ -5,10 +5,14 @@ export type PetImageAngle = "front" | "left" | "right" | "back" | "belly";
 
 export type PetImage = { angle: PetImageAngle; imageUrl: string };
 
+/** 알레르기 원료 하나. code는 공통코드 INGREDIENT이고, 사전에 없는 원료면 null이다. */
+export type PetAllergy = { code: string | null; name: string };
+
 /** 저장되는 강아지 정보. 모르는 값은 0이 아니라 null이다. */
 export type DogProfile = {
+  petId: string;
   name: string;
-  breed: string | null;
+  breed: string | null; // 공통코드 BREED. 화면에는 breedName으로 바꿔 보여 준다
   birthDate: string | null; // YYYY-MM-DD
   isBirthDateEstimated: boolean;
   weightKg: number | null;
@@ -16,11 +20,14 @@ export type DogProfile = {
   chestCm: number | null;
   backCm: number | null;
   allergyStatus: AllergyStatus;
-  allergies: string[];
-  preferences: string[];
+  allergies: PetAllergy[];
+  preferences: { like: string[]; dislike: string[] };
   photoUrl: string | null; // 정면 사진. images의 front와 같다
   images: PetImage[];
 };
+
+/** 저장할 강아지 정보. petId는 서버가 정한다. */
+export type DogProfileInput = Omit<DogProfile, "petId">;
 
 // shortcut: 데모 로그인용 강아지 모양. DogProfile과 합칠 때까지 둘 다 둔다
 export interface MockPetProfile {

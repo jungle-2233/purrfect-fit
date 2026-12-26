@@ -1,12 +1,157 @@
 from collections.abc import Collection
+from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
+from app.core.config import settings
 from app.products.ingredients import ReadIngredient, read_ingredients
-from app.products.models import IngredientAlias, Product, ProductIngredient
+from app.products.models import (
+    IngredientAlias,
+    Product,
+    ProductIngredient,
+    ProductOption,
+    ProductSize,
+)
+from app.products.schemas import ImageBlock, ProductDetail, ProductPage, ProductSort, ProductSummary
+from app.seller.models import SellerProductConfig
+
+PAGE_SIZE = 20
+
+
+def image_url(key: str) -> str:
+    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
+
+
+def _visible_products():
+    in_stock = (
+        select(ProductOption.id)
+        .where(
+            ProductOption.product_id == Product.id,
+            ProductOption.is_active,
+            ProductOption.stock > 0,
+        )
+        .exists()
+    )
+    status = SellerProductConfig.sale_status
+    sold_out = or_(status.is_not_distinct_from("sold_out"), ~in_stock)
+    return (
+        select(Product, sold_out.label("is_sold_out"))
+        .outerjoin(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(Product.is_active, or_(status.is_(None), status != "pending_review"))
+    )
+
+
+def _summary(product: Product, is_sold_out: bool) -> ProductSummary:
+    return ProductSummary(
+        product_id=product.id,
+        name=product.name,
+        brand=product.brand,
+        category=product.category,
+        price=product.price,
+        image_url=image_url(product.s3_key),
+        is_sold_out=is_sold_out,
+    )
+
+
+def list_products(
+    db: Session, page: int, query: str, category: str, sort: ProductSort
+) -> ProductPage:
+    stmt = _visible_products()
+    if query:
+        stmt = stmt.where(Product.name.icontains(query, autoescape=True))
+    if category:
+        stmt = stmt.where(Product.category == category)
+    total = db.scalar(stmt.with_only_columns(func.count(Product.id))) or 0
+    order = {
+        "latest": Product.created_at.desc(),
+        "priceAsc": Product.price.asc(),
+        "priceDesc": Product.price.desc(),
+    }[sort]
+    items = []
+    offset = (page - 1) * PAGE_SIZE
+    if offset < total:
+        # 목록에서는 상세 설명과 원료 등 큰 필드를 읽지 않는다.
+        fields = load_only(
+            Product.id, Product.name, Product.brand, Product.category, Product.price, Product.s3_key
+        )
+        rows = db.execute(
+            stmt.options(fields).order_by(order, Product.id).offset(offset).limit(PAGE_SIZE)
+        )
+        items = [_summary(product, sold_out) for product, sold_out in rows]
+    return ProductPage(items=items, total=total, page=page, page_size=PAGE_SIZE)
+
+
+def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
+    row = db.execute(_visible_products().where(Product.id == product_id)).one_or_none()
+    if row is None:
+        return None
+    product, sold_out = row
+    sizes = (
+        db.execute(
+            select(
+                ProductSize.id.label("size_id"),
+                ProductSize.size_label,
+                ProductSize.neck_min_cm,
+                ProductSize.neck_cm,
+                ProductSize.chest_min_cm,
+                ProductSize.chest_cm,
+                ProductSize.back_min_cm,
+                ProductSize.back_cm,
+                ProductSize.sleeve_cm,
+                ProductSize.width_cm,
+            )
+            .where(ProductSize.product_id == product_id)
+            .order_by(ProductSize.sort_order, ProductSize.id)
+        )
+        .mappings()
+        .all()
+    )
+    options = (
+        db.execute(
+            select(
+                ProductOption.id.label("option_id"),
+                ProductOption.size_id,
+                ProductOption.name,
+                ProductOption.extra_price,
+                ProductOption.stock,
+            )
+            .where(ProductOption.product_id == product_id, ProductOption.is_active)
+            .order_by(ProductOption.sort_order, ProductOption.id)
+        )
+        .mappings()
+        .all()
+    )
+    ingredients = db.scalars(
+        select(ProductIngredient)
+        .where(ProductIngredient.product_id == product_id)
+        .order_by(ProductIngredient.id)
+    ).all()
+    description = None
+    if product.description is not None:
+        description = []
+        for block in product.description:
+            if block["type"] != "image":
+                description.append(block)
+                continue
+            # 객체 키가 잘못된 사진만 건너뛰고 나머지 설명은 순서대로 보여 준다.
+            key = block.get("s3_key")
+            if isinstance(key, str) and key.strip():
+                description.append(ImageBlock(type="image", image_url=image_url(key)))
+    return ProductDetail(
+        **_summary(product, sold_out).model_dump(),
+        sizes=sizes,
+        options=options,
+        ingredients=ingredients,
+        description=description,
+        tags=product.tags,
+        raw_ingredients=product.raw_ingredients,
+        raw_materials=product.raw_materials,
+        is_stretchy=product.is_stretchy,
+        size_measure_type=product.size_measure_type,
+    )
 
 
 def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:

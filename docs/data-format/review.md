@@ -10,6 +10,7 @@
 - `pros`와 `cons`는 DB에서 `null`이 될 수 없습니다. 요약하지 않았으면 DB에 줄을 만들지 않습니다. 아래의 "`null`로 둔다"는 화면에 보내는 형식 이야기입니다.
 - 강아지 수를 세는 규칙은 `backend/AGENTS.md`에도 있는 규칙입니다.
 - `answers`에 넣는 코드는 `seed.py`의 `REVIEW_SIZE`, `REVIEW_COMFORT`, `REVIEW_APPETITE`, `REVIEW_AFTER_EATING`, `REVIEW_SATISFACTION`에 있습니다.
+- 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
 - 판매자 답글은 `reviews`가 아니라 `seller_review_replies`에 저장합니다.
 
 ## 형식

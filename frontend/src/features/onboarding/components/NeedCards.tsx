@@ -7,7 +7,7 @@ import { getNeedsCtaLabel } from "../onboardingModel";
 interface NeedCardsProps {
   selectedNeeds: OnboardingNeed[];
   showPhotoCard: boolean;
-  saveError: string | null;
+  saveError: ReactNode;
   onToggleNeed: (need: OnboardingNeed) => void;
   onBack: () => void;
   onContinue: () => void;

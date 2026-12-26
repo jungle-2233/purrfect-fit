@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field, StringConstraints
 from app.core.schemas import ApiModel
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Angle = Literal["front", "left", "right", "back", "belly", "unknown"]  # 강아지 기준 방향
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 
@@ -51,5 +52,11 @@ class PetUpdate(PetCreate):
     name: Text = ""  # 안 보내도 되게 할 뿐, 이 빈 값은 저장하지 않는다
 
 
+class PetImageRead(StrictModel):
+    angle: Angle
+    image_url: str  # 잠깐만 열리는 주소라 저장해 두지 않고 강아지를 다시 조회해 받는다
+
+
 class PetRead(PetCreate):
     pet_id: UUID
+    images: list[PetImageRead] = []

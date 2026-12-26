@@ -72,7 +72,14 @@ test("알레르기 건너뜀(unknown), 없음(none), 있음(has)을 구분한다
   };
   const saved = buildDogProfileFromDraft(hasDraft, null);
   assert.equal(saved.allergyStatus, "has");
-  assert.deepEqual(saved.allergies, ["닭고기", "오리고기"]);
+  assert.deepEqual(saved.allergies, [{ code: null, name: "닭고기" }, { code: null, name: "오리고기" }]);
+});
+
+test("고른 원료는 저장된 원료에 더한다", () => {
+  const beef = { code: "beef", name: "소고기" };
+  const existing = { ...buildDogProfileFromDraft({ ...createInitialOnboardingDraft(), name: "콩이" }, null), allergyStatus: "has", allergies: [beef] };
+  const draft = { ...createInitialOnboardingDraft(), name: "콩이", selectedAllergies: ["소고기", "연어"], allergyChoice: "picked" };
+  assert.deepEqual(buildDogProfileFromDraft(draft, existing).allergies, [beef, { code: null, name: "연어" }]);
 });
 
 test("비워 둔 항목은 상업용 안내 문구로 나중에 채우도록 알린다", () => {
@@ -115,7 +122,7 @@ test("사이즈와 피할 재료를 모두 비워 두면 자연스러운 조사�
 test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다", () => {
   const existing = {
     name: "이전이름",
-    breed: "말티즈",
+    breed: "maltese",
     birthDate: "2023-01-01",
     isBirthDateEstimated: false,
     weightKg: 3.8,
@@ -123,8 +130,8 @@ test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다",
     chestCm: 34,
     backCm: 26,
     allergyStatus: "has",
-    allergies: ["소고기"],
-    preferences: ["실내복"],
+    allergies: [{ code: "beef", name: "소고기" }],
+    preferences: { like: ["실내복"], dislike: [] },
     photoUrl: null,
     images: [],
   };
@@ -132,12 +139,12 @@ test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다",
   const merged = buildDogProfileFromDraft(draft, existing);
 
   assert.equal(merged.name, "콩이");
-  assert.equal(merged.breed, "말티즈");
+  assert.equal(merged.breed, "maltese");
   assert.equal(merged.weightKg, 3.8);
   assert.equal(merged.chestCm, 34);
   assert.equal(merged.allergyStatus, "has");
-  assert.deepEqual(merged.allergies, ["소고기"]);
-  assert.deepEqual(merged.preferences, ["실내복"]);
+  assert.deepEqual(merged.allergies, [{ code: "beef", name: "소고기" }]);
+  assert.deepEqual(merged.preferences, { like: ["실내복"], dislike: [] });
 });
 
 const front = { angle: "front", imageUrl: "data:front" };

@@ -1,6 +1,7 @@
 import { COAT_MODELS, isCoatLength, isDogKind, type CoatLength, type DogKind } from "./coatModels";
 import type { DogLook } from "./dogLook";
-import type { PetImage } from "./types";
+import { imagesOf } from "./images";
+import type { DogProfile, PetImage } from "./types";
 
 /** 사진에서 읽은 특징과 고른 결과. pet_models.look에 그대로 들어갈 값이다. */
 export type PetLook = DogLook & {
@@ -26,29 +27,40 @@ type Made = { look: DogLook; kind: DogKind; coat: CoatLength; isSimilar: boolean
 type Result = { made: Made } | { failureReason: string };
 
 // shortcut: 강아지를 만드는 API가 없어 이 브라우저에만 저장한다. 생기면 이 파일만 바꾼다.
-const STORAGE_KEY = "pet-model";
+const storageKey = (petId: string) => `pet-model:${petId}`;
+/** 강아지를 나누지 않고 하나만 저장하던 때의 이름. 누구의 것인지 알 수 없어 옮기지 않고 지운다. */
+const OLD_STORAGE_KEY = "pet-model";
 const LOOK_URL = "/api/dog-look";
 const TIMEOUT_MS = 125_000; // next.config.ts의 proxyTimeout보다 조금 길게
 const LEAVE_MS = 300;
-/** 3D 정보가 바뀌면 이미 떠 있는 화면에 알린다. */
+/** 3D 정보가 바뀌면 이미 떠 있는 화면에 알린다. detail은 바뀐 강아지의 petId다. */
 const PET_MODEL_CHANGE = "pet-model-change";
 
-function read(): PetModel | null {
+function read(petId: string): PetModel | null {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as PetModel | null;
+    return JSON.parse(localStorage.getItem(storageKey(petId)) ?? "null") as PetModel | null;
   } catch {
     return null; // 깨진 값은 없는 것으로 본다
   }
 }
 
-function write(model: PetModel | null) {
+function write(petId: string, model: PetModel | null) {
   try {
-    if (model) localStorage.setItem(STORAGE_KEY, JSON.stringify(model));
-    else localStorage.removeItem(STORAGE_KEY);
+    if (model) localStorage.setItem(storageKey(petId), JSON.stringify(model));
+    else localStorage.removeItem(storageKey(petId));
   } catch (error) {
     console.error("3D 정보를 저장하지 못했어요.", error);
   }
-  window.dispatchEvent(new Event(PET_MODEL_CHANGE));
+  window.dispatchEvent(new CustomEvent(PET_MODEL_CHANGE, { detail: petId }));
+}
+
+/** 강아지를 나누지 않고 저장했던 옛 3D 정보를 지운다. */
+export function removeOldPetModel(): void {
+  try {
+    localStorage.removeItem(OLD_STORAGE_KEY);
+  } catch (error) {
+    console.error("옛 3D 정보를 지우지 못했어요.", error);
+  }
 }
 
 /** 사진 묶음을 알아보는 짧은 값(cyrb53). 휴대폰에서 http로 열면 crypto.subtle이 없어 직접 계산한다. */
@@ -104,69 +116,98 @@ function withCoat(look: PetLook, length: CoatLength, pickedBy: "ai" | "user"): P
   return { baseModel, look: { ...look, furLength, coat: { length, pickedBy } } };
 }
 
-async function build(images: PetImage[], photoKey: string): Promise<void> {
-  const before = read();
+/** 만드는 동안 로그인한 사람이 바뀌어도 결과는 처음 받은 petId에만 저장한다. */
+async function build(petId: string, images: PetImage[], photoKey: string): Promise<void> {
+  const before = read(petId);
   if (before?.photoKey !== photoKey || before.status !== "processing") {
-    write({ baseModel: before?.baseModel ?? null, look: before?.look ?? null, status: "processing", failureReason: null, photoKey });
+    write(petId, { baseModel: before?.baseModel ?? null, look: before?.look ?? null, status: "processing", failureReason: null, photoKey });
   }
   const result = await make(images, photoKey);
-  const now = read();
+  const now = read(petId);
   // 그 사이 사진을 바꿨거나 지웠거나, 다른 탭이 먼저 끝냈으면 버린다.
   if (now?.photoKey !== photoKey || now.status !== "processing") return;
   if ("failureReason" in result) {
-    write({ ...now, status: "failed", failureReason: result.failureReason });
+    write(petId, { ...now, status: "failed", failureReason: result.failureReason });
     return;
   }
   const { look, kind, coat, isSimilar } = result.made;
   const picked = withCoat({ ...look, kind, isSimilar, coat: { length: coat, pickedBy: "ai" } }, coat, "ai");
-  write({ ...now, ...picked, status: "ready", failureReason: null });
+  write(petId, { ...now, ...picked, status: "ready", failureReason: null });
 }
 
-/** 3D 정보가 바뀔 때마다 부른다. 다른 탭에서 바꾼 것도 알려 준다. 돌려주는 함수를 부르면 그만 듣는다. */
-export function onPetModelChange(listener: () => void): () => void {
-  function onStorage({ key }: StorageEvent) {
-    if (key === STORAGE_KEY || key === null) listener(); // null: 저장된 것을 모두 지웠다
+/** 이 강아지의 3D 정보가 바뀔 때마다 부른다. 다른 탭에서 바꾼 것도 알려 준다. 돌려주는 함수를 부르면 그만 듣는다. */
+export function onPetModelChange(petId: string, listener: () => void): () => void {
+  function onChange(event: Event) {
+    if ((event as CustomEvent<string>).detail === petId) listener();
   }
-  window.addEventListener(PET_MODEL_CHANGE, listener);
+  function onStorage({ key }: StorageEvent) {
+    if (key === storageKey(petId) || key === null) listener(); // null: 저장된 것을 모두 지웠다
+  }
+  window.addEventListener(PET_MODEL_CHANGE, onChange);
   window.addEventListener("storage", onStorage);
   return () => {
-    window.removeEventListener(PET_MODEL_CHANGE, listener);
+    window.removeEventListener(PET_MODEL_CHANGE, onChange);
     window.removeEventListener("storage", onStorage);
   };
 }
 
-export async function fetchPetModel(): Promise<PetModel | null> {
-  return read();
+export async function fetchPetModel(petId: string): Promise<PetModel | null> {
+  return read(petId);
 }
 
-/** 프로필을 저장하기 전에 미리 만들기 시작한다. 결과는 같은 사진으로 syncPetModel을 부를 때 쓴다. */
+/** 등록하기 전이라 petId가 없을 때 미리 만들기 시작한다. 저장하지 않고, 같은 사진으로 syncPetModel을 부를 때 쓴다. */
 export function prepareModel(images: PetImage[]): void {
-  if (images.length === 0) return;
-  const photoKey = photoKeyOf(images);
-  const saved = read();
-  if (saved?.photoKey !== photoKey || saved.status !== "ready") void make(images, photoKey);
+  if (images.length > 0) void make(images, photoKeyOf(images));
 }
 
 /** 저장된 사진에 3D 정보를 맞춘다. 사진이 그대로면 다시 만들지 않고, 만들다 멈춘 것은 다시 시작한다. */
-export async function syncPetModel(images: PetImage[]): Promise<void> {
+export async function syncPetModel(petId: string, images: PetImage[]): Promise<void> {
   if (images.length === 0) {
-    if (read()) write(null);
+    if (read(petId)) write(petId, null);
     return;
   }
   const photoKey = photoKeyOf(images);
-  const saved = read();
+  const saved = read(petId);
   if (saved?.photoKey === photoKey && saved.status !== "processing") return;
-  await build(images, photoKey);
+  await build(petId, images, photoKey);
+}
+
+/** 화면을 열 때 부른다. 3D 정보가 아직 없거나 만들다 멈췄을 때만 만든다. 실패한 것은 "다시 시도"를 기다린다. */
+export async function startPetModel(petId: string, images: PetImage[]): Promise<void> {
+  const saved = read(petId);
+  if (!saved || saved.status === "processing") await syncPetModel(petId, images);
+}
+
+/**
+ * 이 강아지의 3D 정보를 지금 한 번, 그리고 바뀔 때마다 알려 준다. 없으면 만들기 시작한다.
+ * 로그인하지 않았거나 강아지가 없으면(null) 아무것도 하지 않는다. 돌려주는 함수를 부르면 그만 알린다.
+ */
+export function watchPetModel(dog: DogProfile | null, onModel: (petId: string, model: PetModel | null) => void): () => void {
+  if (!dog) return () => {};
+  const { petId } = dog;
+  let isStopped = false;
+  const report = (error: unknown) => console.error("3D 정보를 불러오지 못했어요.", error);
+  async function load() {
+    const model = await fetchPetModel(petId);
+    if (!isStopped) onModel(petId, model);
+  }
+  const stopListening = onPetModelChange(petId, () => void load().catch(report));
+  startPetModel(petId, imagesOf(dog)).catch(report);
+  load().catch(report);
+  return () => {
+    isStopped = true;
+    stopListening();
+  };
 }
 
 /** 실패한 뒤 같은 사진으로 다시 만든다. */
-export async function retryPetModel(images: PetImage[]): Promise<void> {
-  if (images.length === 0) return syncPetModel(images);
-  await build(images, photoKeyOf(images));
+export async function retryPetModel(petId: string, images: PetImage[]): Promise<void> {
+  if (images.length === 0) return syncPetModel(petId, images);
+  await build(petId, images, photoKeyOf(images));
 }
 
 /** 사용자가 털 길이를 바꾼다. 사진은 다시 읽지 않는다. */
-export async function changeCoat(length: CoatLength): Promise<void> {
-  const saved = read();
-  if (saved?.look) write({ ...saved, ...withCoat(saved.look, length, "user") });
+export async function changeCoat(petId: string, length: CoatLength): Promise<void> {
+  const saved = read(petId);
+  if (saved?.look) write(petId, { ...saved, ...withCoat(saved.look, length, "user") });
 }

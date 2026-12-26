@@ -37,13 +37,12 @@ export function makeZipper(
     count = Math.floor((to - from) / 0.0022);
   for (let i = 0; i < count; i++) {
     const { p, right, tail, out } = surface.frame(
-      (i % 2 ? 1 : -1) * 0.0009,
-      from + (i + 0.5) * 0.0022,
+      surface.point((i % 2 ? 1 : -1) * 0.0009, from + (i + 0.5) * 0.0022),
       0.003,
     );
     teeth.push(box(p, right, tail, out, [0.0019, 0.00075, 0.0017 + thick * 0.1], metal, put));
   }
-  const { p, right, tail, out } = surface.frame(0, from + 0.004, 0.004);
+  const { p, right, tail, out } = surface.frame(surface.point(0, from + 0.004), 0.004);
   return [
     tape,
     ...teeth,
@@ -63,7 +62,7 @@ export function makeRing(
 ) {
   const [x, y] = atCm.map((v) => v / 100),
     r = widthCm / 200,
-    { p, right, tail, out } = surface.frame(x, y, 0.008),
+    { p, right, tail, out } = surface.frame(surface.point(x, y), 0.008),
     [s, c] = body.polar(...p),
     put = (part, q, tint, dark = 1) => {
       part.pos.push(...q);

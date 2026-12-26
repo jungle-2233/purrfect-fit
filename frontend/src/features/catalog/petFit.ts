@@ -1,9 +1,8 @@
-import type { DogProfile } from "@/entities/pet/types";
 import { categories } from "@/entities/product/shopProducts";
 import { EXAMPLE_INGREDIENTS } from "./exampleIngredients";
 import { exampleReviews } from "./exampleReviews";
 import { judge } from "./ingredients";
-import type { PetReview, Product, Verdict } from "./types";
+import type { MemberDog, PetReview, Product, Verdict } from "./types";
 
 // shortcut: 백엔드가 없어 비슷한 아이 고르기와 추천 순서를 임시로 프론트에서 정한다.
 // 추천·후기 API가 생기면 이 파일의 계산을 백엔드로 옮기고, 화면은 API가 준 결과만 보여 주도록 수정해야 한다.
@@ -45,7 +44,7 @@ function allergyBadge(verdict: Verdict, allergies: string[]): Pick<PetFit, "tone
   }
 }
 
-export function petFit(item: Product, dog: DogProfile): PetFit {
+export function petFit(item: Product, dog: MemberDog): PetFit {
   const similar = similarReviews(exampleReviews(item.productId), dog.weightKg);
   const goodCount = similar.filter((review) => review.result === "good").length;
   const liked = similar.length > 0 && goodCount / similar.length >= ENOUGH;
@@ -64,7 +63,7 @@ const ORDER = { good: 0, check: 1, bad: 2 };
 const goodRate = ({ similar, goodCount }: PetFit) => (similar.length ? goodCount / similar.length : 0);
 
 /** 추천, 확인 필요, 알레르기 포함 순서. 같은 칸에서는 비슷한 아이의 만족 비율이 높은 것부터 */
-export function rankForPet(items: Product[], dog: DogProfile) {
+export function rankForPet(items: Product[], dog: MemberDog) {
   return items
     .map((item) => ({ item, fit: petFit(item, dog) }))
     .sort((a, b) =>

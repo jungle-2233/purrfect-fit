@@ -37,3 +37,10 @@ test("종류마다 틀이 있고, 적힌 옷감의 결이 모두 있다", () => 
       if (weave) assert.ok(WEAVES[weave], `${name}: ${weave}`);
   }
 });
+
+test("소매와 목 높이가 null이면 종류의 비율로 채우고, 0이면 없는 것으로 둔다", () => {
+  const sized = (kind, more) => withKind({ ...item, kind, sizes: [{ ...item.sizes[0], ...more }] }).sizes[0];
+  assert.ok(Math.abs(sized("knit", { sleeveCm: null }).sleeveCm - 25 * KINDS.knit.usual.sleeve) < 1e-9);
+  assert.ok(Math.abs(sized("knit", { collarCm: null }).collarCm - 25 * KINDS.knit.usual.collar) < 1e-9);
+  assert.deepEqual([sized("knit", { sleeveCm: 0 }).sleeveCm, sized("knit", { collarCm: 0 }).collarCm], [0, 0]);
+});

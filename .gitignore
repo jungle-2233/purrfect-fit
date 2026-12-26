@@ -27,6 +27,9 @@ CLAUDE.local.md
 # 의존성
 node_modules/
 
+# 개발할 때 올린 사진 (S3 대신 쓰는 폴더)
+/backend/uploads/
+
 # Python (backend/)
 __pycache__/
 *.py[cod]

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { Card } from "@/components/Card";
+import { LoginCard } from "@/components/LoginCard";
 import { judge, PARTS } from "../fit";
 import { useDogMeasures } from "../hooks/useDogMeasures";
 import type { Measures, Product } from "../types";
@@ -50,6 +51,8 @@ export function SizeCheck({ product }: { product: Product }) {
           </fieldset>
           {dog.profile ? (
             <VerdictCard verdict={verdict} measures={dog.profile} dog={dog} />
+          ) : dog.needsLogin ? (
+            <LoginCard next="/size-check">로그인하면 우리 아이에게 맞는 사이즈를 알려 드려요.</LoginCard>
           ) : (
             <Card title="우리 아이에게 맞는지 보려면">
               <p className="mb-3 text-[13px]">강아지 프로필을 먼저 등록해 주세요. 치수는 비워 둬도 돼요.</p>

@@ -1,6 +1,6 @@
 // 테스트에서 실제 강아지 파일과 옷 자료를 읽는다. 화면에서는 쓰지 않는다.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { fitDog } from "../animated/fit.js";
 import { makeBody } from "./body.js";
@@ -20,6 +20,9 @@ const KONG = { neckCm: null, chestCm: 38, backCm: 27, weightKg: 4.2 }; // 데모
 const TUBES = ["1428-cream", "1429-blue", "1531-orange", "1650-cream"].map((name) =>
   JSON.parse(readFileSync(new URL(`dress-test/likalika-${name}/item.json`, PUBLIC))),
 );
+
+/** 품종 강아지의 폴더 이름 모두. 새 강아지를 넣으면 저절로 늘어난다 */
+export const DOGS = readdirSync(new URL("breed-test/", PUBLIC)).sort();
 
 /** id = 강아지 폴더 이름. 강아지 파일의 머리말(meta)과 배열(a) */
 export function readDog(id) {
@@ -45,10 +48,10 @@ export function readBody(id) {
   return makeBody({ meta, reach: breed.reach, skin, fur }, fitDog(id === "curly-white" ? KONG : {}, {}, breed));
 }
 
-/** 강아지에게 네 벌을 사이즈마다 입힌 결과. 계산이 길어 한 번만 하고, 강아지마다 테스트 파일을 나눠 동시에 돌린다. */
-export function dressAll(id) {
+/** 강아지에게 옷(기본은 네 벌)을 사이즈마다 입힌 결과. 계산이 길어 한 번만 하고, 강아지마다 테스트 파일을 나눠 동시에 돌린다. */
+export function dressAll(id, clothes = TUBES) {
   const body = readBody(id);
-  return TUBES.map((item) => ({ item, made: item.sizes.map((size) => makeTube(body, item, size)) }));
+  return clothes.map((item) => ({ item, made: item.sizes.map((size) => makeTube(body, item, size)) }));
 }
 
 /** 배 가운데 밑단의 높이(cm) */
@@ -92,6 +95,22 @@ export function checkArmholes(dressed) {
       }
       assert.ok(shoulder >= Math.min(2, size.backCm * 0.08), `${name}: 어깨 천 ${shoulder.toFixed(1)}cm`);
     });
+}
+
+/**
+ * 소매 티의 사이즈가 커질 때 소매 끝이 위로 올라가지 않는지 본다. 솔기가 등으로 튀면 한 사이즈만 소매가 사라진다.
+ * 허용치 1cm: 13마리에게 입혀 재 보니 이 티는 최대 0.01cm 미만, 종류별 견본까지 소매 옷 12벌은 최대 0.55cm(퍼그의 원피스) 올라갔다.
+ * 소매가 사라졌을 때는 4.3cm 올라갔다(짧은 털 포메라니안의 SM→M).
+ */
+export function checkSleeves(id) {
+  for (const { item, made } of dressAll(id, TUBES.filter(({ templateType }) => templateType === "tshirt"))) {
+    const ends = made.map(({ parts }) => Math.min(...parts.map(({ pos }) => pos.reduce((low, v, i) => (i % 3 === 1 ? Math.min(low, v) : low), 9))));
+    for (let i = 1; i < ends.length; i++) {
+      const name = `${item.productId} ${item.sizes[i - 1].sizeLabel}→${item.sizes[i].sizeLabel}`,
+        up = (ends[i] - ends[i - 1]) * 100;
+      assert.ok(up < 1, `${name}: 소매 끝이 ${up.toFixed(1)}cm 올라갔다`);
+    }
+  }
 }
 
 /** 목솔기부터 밑단 끝까지 이어진 몸판. 밑단 띠가 있으면 몸판 마지막 줄에서 띠가 시작된다. */
