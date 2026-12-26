@@ -1,0 +1,130 @@
+# 상품 (담당: ljw0320)
+
+> ❓ **이 문서는 "✅"가 붙은 부분을 빼고 모두 제안입니다.** AI는 이 내용으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
+
+## ✅ 정해진 것 (2026-12-26 dev)
+
+아래 제안과 다르면 이쪽이 기준입니다.
+
+- DB는 `backend/app/products/models.py`에 있습니다. 아래에서 "추가 (제안)"인 `rawMaterials`, `description`, `isStretchy`, `sizeMeasureType`의 칸은 이미 DB에 있습니다.
+- "33\~36cm" 같은 치수 범위도 저장합니다. 작은 값은 `neck_min_cm`, `chest_min_cm`, `back_min_cm`에, 큰 값은 `neck_cm`, `chest_cm`, `back_cm`에 넣습니다. 숫자가 하나면 `_min_cm`은 `null`입니다. 아래 `sizes`와 예시 표에는 이 칸이 없습니다.
+- 판매자센터 표(`backend/app/seller/models.py`)가 있습니다. 판매 상태, 고시정보, 배송정책은 `seller_product_configs`에 둡니다.
+
+## 상품 정보
+
+상품 자체의 정보만 담습니다. 강아지마다 달라지는 사이즈 판정, 구매 여부, 후기 요약은 상품에 넣지 않고 아래의 각 결과로 따로 받습니다.
+
+| 필드 | 값 | 바뀌는 점 |
+| --- | --- | --- |
+| `productId`, `name`, `brand`, `imageUrl` | string | 간식 판정의 `id`를 `productId`로. 실제 값은 UUID |
+| `category` | [팀 결정](decisions.md) 3번 | 공통코드 |
+| `price` | number (필수) | 상품 목록에서는 `price`가 글자, `unitPrice`가 숫자 |
+| `sizes` | 사이즈마다 `sizeLabel`, `neckCm`, `chestCm`, `backCm`, `sleeveCm`, `widthCm`. 모르면 null | 사이즈 이름을 `sizeLabel`로 통일. `products`에 칸을 만들지 않고 `product_sizes` 표에 저장. 사이즈가 없는 상품은 빈 목록 `[]` |
+| `rawIngredients` | string 또는 null | 상품에 적힌 글자 그대로. 원료를 하나씩 나눈 결과는 `product_ingredients` 표에 저장 |
+| `rawMaterials` | string 또는 null. 예: "겉감: 폴리에스터 95%, 스판덱스 5%" | 추가 (제안). 옷 재질을 상품에 적힌 글자 그대로. 사료·간식은 null |
+| `tags` | string\[\]. 예: "바스락거림", "다리 끼움 없음" | 상품의 특징. 정해 둔 목록에서 고른다. 아래 "상품 특징" 참고 |
+| `description` | 블록 배열. 글과 사진을 보여 줄 순서대로 담는다<br>· 글: `{ type: "text", text }`<br>· 사진: `{ type: "image", imageUrl }` | 추가 (제안). DB에는 `JSONB`로 저장하고, 사진 블록에는 `imageUrl` 대신 `s3_key`를 넣는다. 프론트에 블록 종류별로 그려 주는 컴포넌트가 필요하다 |
+| `isStretchy` | boolean 또는 null. 늘어나는 옷이면 true, 모르거나 옷이 아니면 null | 추가 (제안). 사이즈 여유 기준을 고를 때 쓴다 |
+| `sizeMeasureType` | garment(옷 치수) / body(권장 몸 치수) / null. 어느 쪽인지 모르거나 사이즈표가 없으면 null | 추가 (제안). null이면 사이즈 판정은 unknown |
+| `isActive` | boolean. 판매 중이면 true | 추가. 판매를 멈춘 상품은 지우지 않고 false로 바꾼다 |
+
+### 상품 특징(`tags`)과 강아지 취향 (제안)
+
+"바스락거리는 옷을 싫어함" 같은 취향은 상품의 특징과 비교합니다. 같은 재질도 특징이 다를 수 있어 재질 표는 따로 만들지 않습니다.
+
+| 상품 | `rawMaterials` (재질) | `tags` (특징) |
+| --- | --- | --- |
+| 바람막이 | 폴리에스터 100% | 바스락거림, 가벼움 |
+| 플리스 | 폴리에스터 100% | 부드러움 |
+
+- **누가 넣나**: AI가 설명과 재질을 보고 제안하면 판매자가 목록에서 확인합니다. 후기가 쌓이면 후기에서 찾은 특징도 제안합니다. 판매자센터가 없는 1차에는 팀이 직접 넣습니다.
+- 같은 특징은 같은 단어로 적습니다. `바스락`, `소리 남`처럼 섞어 쓰지 않습니다. 강아지 취향의 `like`와 `dislike`에도 같은 단어를 써야 비교할 수 있습니다.
+- 태그가 없다고 그 특징이 없다는 뜻은 아닙니다. 태그가 있을 때만 "바스락거릴 수 있어요"라고 알립니다.
+- **팀이 정할 것**: 싫어하는 특징이 있는 옷을 추천에서 뺄까, 순위만 낮출까? (추천: 순위만 낮추기)
+
+### product\_ingredients 표 (원료 원문을 하나씩 나눠 알레르기와 비교하는 표)
+
+원료 하나를 한 줄로 넣습니다. 아래는 원문이 "연어, 치킨, 가금류"인 간식의 예시입니다.
+
+| `id` | `product_id` | `ingredient_code` | `raw_name` |
+| --- | --- | --- | --- |
+| 1 | 1 (연어 간식) | `salmon` | 연어 |
+| 2 | 1 (연어 간식) | `chicken` | 치킨 |
+| 3 | 1 (연어 간식) | null | 가금류 |
+
+- `ingredient_code`는 공통코드 `INGREDIENT` 값입니다. `pet_allergies`의 코드와 같으면 그 상품을 추천에서 뺍니다.
+- 어떤 원료인지 모르면 코드를 null로 두고, 판정은 `unknown`입니다. 먹는 상품인데 줄이 하나도 없어도 `unknown`입니다.
+- 원문(`raw_ingredients`)을 고치면 이 표의 줄도 함께 다시 만듭니다.
+
+### ingredient\_aliases 표 (같은 원료의 여러 이름을 코드 하나로 모으는 표)
+
+이름 하나를 한 줄로 넣습니다. 상품에 적힌 이름을 여기서 찾아 `product_ingredients`의 `ingredient_code`를 채웁니다.
+
+| `alias` | `ingredient_code` |
+| --- | --- |
+| 닭고기 | `chicken` |
+| 치킨 | `chicken` |
+| 계육 | `chicken` |
+| 소고기 | `beef` |
+| 우육 | `beef` |
+
+- 같은 `alias`는 한 번만 넣습니다. "가금류"처럼 애매한 이름은 넣지 않습니다.
+- 이름이 정확히 같을 때만 연결합니다. 글자가 들어 있는지만 보면 "채소"를 소고기로 잘못 읽습니다.
+- 저장할 때와 찾을 때 모두 같은 방법으로 정리합니다: 유니코드 NFC, 비율(30%)과 모든 공백 제거, 영어 소문자. 예: "닭 고기" → "닭고기", "Chicken 30%" → "chicken"
+- AI가 찾은 이름은 사람이 확인한 뒤 넣습니다.
+- 처음 넣을 값은 지금 간식 판정 코드(`ingredients.ts`)에 있는 이름 목록을 옮겨 씁니다.
+
+### 상품과 강아지 알레르기의 연결
+
+```txt
+products ─ product_ingredients ─ 원료 코드(common_codes) ─ pet_allergies ─ pets
+연어 간식         chicken       =       닭        =       chicken       콩이
+```
+
+- 상품 하나에 원료가 여러 개, 원료 하나도 여러 상품에 들어갑니다(다대다). 그래서 가운데에 `product_ingredients`를 둡니다.
+- 강아지와 알레르기도 같은 관계라 `pet_allergies`를 둡니다.
+- 두 표의 `ingredient_code`가 같으면 알레르기 원료가 든 상품입니다.
+
+### product\_sizes 표 (위 표의 `sizes`를 DB에 저장하는 표)
+
+사이즈 하나를 한 줄로 넣습니다. 아래 숫자는 예시입니다.
+
+| `id` | `product_id` | `size_label` | `neck_cm` | `chest_cm` | `back_cm` | `sleeve_cm` | `width_cm` | `sort_order` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1 (겨울 패딩) | S | 28 | 40 | 25 | null | null | 1 |
+| 2 | 1 (겨울 패딩) | M | 32 | 46 | 30 | null | null | 2 |
+| 3 | 2 (니트) | S | 27 | 38 | null | 8 | null | 1 |
+
+- `products`에는 `sizes` 칸을 만들지 않습니다. 백엔드가 이 표의 줄을 모아 `sizes`로 화면에 보냅니다.
+- 모르는 치수는 `null`로 둡니다. 간식처럼 사이즈가 없는 상품은 줄을 넣지 않습니다.
+- 한 상품에 같은 `size_label`은 한 번만 넣을 수 있습니다. 화면에는 `sort_order` 순서로 보여 줍니다.
+- `sleeve_cm`(소매 길이)과 `width_cm`(판초 가로 폭)은 옷 입혀 보기에만 쓰고, 사이즈 판정에는 쓰지 않습니다.
+- 실제 `id`는 UUID입니다. 예시에는 `created_at`, `updated_at`을 뺐습니다.
+
+### product\_options 표 (살 때 고르는 옵션과 재고를 저장하는 표)
+
+옵션 하나를 한 줄로 넣습니다. 아래 값은 예시입니다.
+
+| `id` | `product_id` | `size_id` | `name` | `extra_price` | `stock` | `is_active` | `sort_order` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1 (겨울 패딩) | 2 (M) | 베이지 / M | 0 | 3 | true | 1 |
+| 2 | 1 (겨울 패딩) | 2 (M) | 검정 / M | 0 | 0 (품절) | true | 2 |
+| 3 | 3 (연어 간식) | null | 20g | 0 | 10 | true | 1 |
+
+- `size_id`는 위 `product_sizes`의 `id`입니다. 색이 달라도 M의 치수는 한 번만 저장합니다. 치수가 없는 상품은 null입니다.
+- `size_id`가 같은 상품의 사이즈인지는 DB가 검사하지 않습니다. 저장하기 전에 백엔드가 확인합니다. 주문한 상품의 `option_id`도 같습니다.
+- 파는 가격은 상품의 `price` + `extra_price`입니다.
+- 옵션이 없는 상품도 "단일 상품" 한 줄을 넣습니다. 판매를 끝낸 옵션은 지우지 않고 `is_active`를 false로 바꿉니다.
+- 상품설명을 어떻게 올리는지 고민 필요 → 사진으로(이면 몇개?) ? 글로?
+
+  **1. 블록 배열 (`JSONB`)**
+
+  *(추천)*
+
+  글·이미지 조각을 순서대로 배열에 저장
+
+  - 이미지에 `s3_key`만 넣기 딱 좋음
+  - 해킹 코드(스크립트 삽입) 위험이 적음
+  - 나중에 AI가 텍스트·이미지 블록만 골라 읽기 쉬움
+
+  프론트에서 블록 종류별로 그려주는 컴포넌트가 필요함

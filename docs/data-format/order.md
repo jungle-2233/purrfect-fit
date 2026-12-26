@@ -1,0 +1,20 @@
+# 주문과 구매 기록 (담당: ljw0320, yeooonee)
+
+> ❓ **이 문서는 "✅"가 붙은 부분을 빼고 모두 제안입니다.** AI는 이 내용으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
+
+## ✅ 정해진 것 (2026-12-26 dev)
+
+아래 제안과 다르면 이쪽이 기준입니다.
+
+- DB는 `backend/app/orders/models.py`에 있습니다.
+- 배송 상태가 `order_items`에 있습니다: `status`(`new`, `preparing`, `shipping`, `delivered`), `carrier`, `tracking_number`, `confirmed_at`, `shipped_at`, `delivered_at`. 아래 형식에는 없는 칸입니다.
+
+## 형식
+
+| 이름 | 필드 |
+| --- | --- |
+| 주문 | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
+| 주문한 상품 하나 | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice` |
+| 구매 기록 하나 | `orderItemId`, `productId`, `option`, `purchasedOn` |
+
+`orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다. 지금 프론트 코드에는 아직 없어서 추가해야 합니다.

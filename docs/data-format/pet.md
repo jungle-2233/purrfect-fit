@@ -1,0 +1,50 @@
+# 강아지 (담당: silverzzo)
+
+> ❓ **이 문서는 "✅"가 붙은 부분을 빼고 모두 제안입니다.** AI는 이 내용으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
+
+## ✅ 정해진 것 (2026-12-26 dev)
+
+아래 제안과 다르면 이쪽이 기준입니다.
+
+- DB는 `backend/app/pets/models.py`에 있습니다. 성별, 중성화, 알레르기 상태, 사진 방향의 값은 아래 제안과 같습니다.
+- 견종은 `seed.py`의 `BREED` 코드로 저장합니다. 목록에 없는 견종은 `etc`, 모르면 `null`입니다.
+- 3D 강아지 정보는 `pet_models` 표에 있습니다. 아래 제안에는 없는 내용입니다.
+
+## ⚠️ 아직 맞지 않는 코드 (2026-12-26 dev)
+
+따라 하지 않습니다. 이 코드를 고치는 것도 먼저 확인받습니다.
+
+- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)에는 `petId`, `gender`, `neuterStatus`가 없습니다. `allergies`와 `preferences`는 `string[]`이고, 사진은 `photoUrl`입니다.
+- 같은 파일의 `MockPetProfile`은 데모 로그인용이고 `backLengthCm`, `confirmedAllergens`를 씁니다.
+
+## 강아지 정보
+
+`DogProfile`을 기준으로 하나만 씁니다.
+
+| 필드 | 값 | 바뀌는 점 |  |
+| --- | --- | --- | --- |
+| `petId` | string | 추가 |  |
+| `name` | string |  |  |
+| `breed`, `birthDate`, `imageUrl` | string 또는 null | 나이는 저장하지 않고 `birthDate`로 계산 |  |
+| `isBirthDateEstimated` | boolean |  |  |
+| `weightKg`, `neckCm`, `chestCm`, `backCm` | number 또는 null | `backLengthCm`은 쓰지 않음 |  |
+| `allergyStatus` | `unknown` / `none` / `has` |  |  |
+| `allergies` | 별도 테이블 | `confirmedAllergens`는 쓰지 않음 | 공통코드 값 사용<br>· pet\_allergies 표 추가<br>· `allergies` \| `{ code, name }[]` \| `confirmedAllergens`는 쓰지 않음. `code`는 공통코드 `INGREDIENT` 값, 목록에 없는 원료는 `null`. DB에서는 `pet_allergies` 표에 저장 |
+| `preferences` | `{ like: string[], dislike: string[] }` | 좋아하는 것과 싫어하는 것을 나눈다. 없으면 빈 목록 |  |
+| `gender` | `male` / `female` / `unknown` |  |  |
+| `neuterStatus` | `neutered` / `intact` / `unknown` |  |  |
+
+## 강아지 사진 (`pet_images`)
+
+| 필드 | 값 |
+| --- | --- |
+| `imageId` | string |
+| `petId` | string |
+| `s3Key` | string. S3 안의 파일 위치. 화면에는 `imageUrl`로 바꿔 보낸다 |
+| `angle` | `front` / `left` / `right` / `back` / `belly` / `unknown`. 모르면 `unknown` |
+| `isMain` | boolean. 대표 사진이면 true |
+| `createdAt` | 시간대가 있는 ISO 8601 |
+
+- 커뮤니티에 올리는 사진이 개 사진이 아니면??
+  - 개 사진인데 콩이가 아니면?
+- angle 은 llm 이나,., 판정 모델같은거 붙이기
