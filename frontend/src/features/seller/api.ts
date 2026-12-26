@@ -16,8 +16,13 @@ export async function fetchSellerAccess(): Promise<SellerAccessState> {
   }
 }
 
-export function fetchSellerDashboard(): Promise<SellerDashboardData> {
-  return apiRequest<SellerDashboardData>("/api/seller/dashboard", {
-    cache: "no-store",
-  });
+export async function fetchSellerDashboard(): Promise<SellerDashboardData> {
+  try {
+    return await apiRequest<SellerDashboardData>("/api/seller/dashboard", {
+      cache: "no-store",
+    });
+  } catch (err: unknown) {
+    if (err instanceof ApiError) throw err;
+    throw new Error("판매자센터 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
+  }
 }
