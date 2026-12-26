@@ -16,6 +16,7 @@ from app.products.router import router as products_router
 from app.reviews.router import router as reviews_router
 from app.seller.router import router as seller_router
 from app.size_verdicts.router import router as size_verdicts_router
+from app.snack_verdicts.router import router as snack_verdicts_router
 
 import_models()
 
@@ -41,6 +42,7 @@ app.include_router(products_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")
 app.include_router(seller_router, prefix="/api")
 app.include_router(size_verdicts_router, prefix="/api")
+app.include_router(snack_verdicts_router, prefix="/api")
 
 
 @app.get("/ready")
