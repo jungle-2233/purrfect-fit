@@ -149,7 +149,10 @@ def resolve_model(
             label_prefix="compat",
         )
 
-    effective_provider: AiProvider = provider if provider is not None else cfg.llm_provider
+    effective_provider = provider if provider is not None else cfg.llm_provider
+    if effective_provider is None:
+        raise AiCallError("unconfigured", "LLM_PROVIDER가 설정되지 않았습니다.")
+
     effective_model = (model_name if model_name is not None else cfg.llm_model) or ""
     effective_model = effective_model.strip()
     if not effective_model:
@@ -165,7 +168,7 @@ def resolve_model(
         return GoogleModel(effective_model, provider=google_provider), f"google:{effective_model}"
 
     api_key = _require_secret(cfg.openai_api_key, "OPENAI_API_KEY")
-    effective_mode: AiApiMode = api_mode if api_mode is not None else cfg.llm_api_mode
+    effective_mode: AiApiMode = api_mode or cfg.llm_api_mode or "responses"
     # openai 경로는 공식 OpenAI 엔드포인트만 사용해 키가 타사 호스트로 전송되지 않게 한다.
     return _build_openai_model(
         model_name=effective_model,
@@ -193,6 +196,7 @@ def _log_run_metadata(
     elapsed_ms: int,
     usage: RunUsage | None = None,
     error_code: AiErrorCode | None = None,
+    error_detail: str | None = None,
 ) -> None:
     """프롬프트·응답 본문·시크릿은 남기지 않고 운영/비용 집계용 메타데이터만 기록한다."""
     payload = {
@@ -203,6 +207,7 @@ def _log_run_metadata(
         "output_tokens": getattr(usage, "output_tokens", None) if usage is not None else None,
         "requests": getattr(usage, "requests", None) if usage is not None else None,
         "error_code": error_code,
+        "error_detail": error_detail,
     }
     if error_code is None:
         logger.info("ai_call_succeeded %s", payload)
@@ -221,6 +226,9 @@ async def run_agent_guarded[TDeps, TOutput](
     purpose: str = "ai_call",
 ) -> AiRunResult[TOutput]:
     """호출자가 만든 Agent를 타임아웃·메타데이터 로깅·예외 정규화 가드 아래 실행한다."""
+    if timeout_seconds <= 0:
+        raise ValueError("timeout_seconds는 0보다 커야 합니다.")
+
     model_name = _resolve_model_label(model, agent)
     run_kwargs: dict[str, Any] = {}
     if deps is not None:
@@ -238,13 +246,15 @@ async def run_agent_guarded[TDeps, TOutput](
         )
     except TimeoutError as error:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
+        detail = f"AI 응답 시간 초과 ({timeout_seconds:g}s)"
         _log_run_metadata(
             purpose=purpose,
             model_name=model_name,
             elapsed_ms=elapsed_ms,
             error_code="timeout",
+            error_detail=detail,
         )
-        raise AiCallError("timeout", f"AI 응답 시간 초과 ({timeout_seconds:g}s)") from error
+        raise AiCallError("timeout", detail) from error
     except ModelHTTPError as error:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         code: AiErrorCode = "rate_limited" if error.status_code == 429 else "provider_error"
@@ -254,26 +264,31 @@ async def run_agent_guarded[TDeps, TOutput](
             model_name=model_name,
             elapsed_ms=elapsed_ms,
             error_code=code,
+            error_detail=detail,
         )
         raise AiCallError(code, detail) from error
     except UnexpectedModelBehavior as error:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
+        detail = type(error).__name__
         _log_run_metadata(
             purpose=purpose,
             model_name=model_name,
             elapsed_ms=elapsed_ms,
             error_code="validation_error",
+            error_detail=detail,
         )
-        raise AiCallError("validation_error", type(error).__name__) from error
+        raise AiCallError("validation_error", detail) from error
     except Exception as error:  # noqa: BLE001 - 외부 AI 장애는 타입명만 남겨 정규화한다
         elapsed_ms = int((time.perf_counter() - started) * 1000)
+        detail = type(error).__name__
         _log_run_metadata(
             purpose=purpose,
             model_name=model_name,
             elapsed_ms=elapsed_ms,
             error_code="provider_error",
+            error_detail=detail,
         )
-        raise AiCallError("provider_error", type(error).__name__) from error
+        raise AiCallError("provider_error", detail) from error
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     usage = result.usage

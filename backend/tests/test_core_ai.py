@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 import pytest
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 from pydantic_ai import Agent, models
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import (
@@ -52,6 +52,46 @@ def test_settings_has_no_shared_llm_base_url() -> None:
     assert not hasattr(cfg, "llm_base_url")
 
 
+@pytest.mark.parametrize("empty_value", ["", "   "])
+def test_settings_treats_empty_provider_and_api_mode_as_none(empty_value: str) -> None:
+    cfg = _make_settings(llm_provider=empty_value, llm_api_mode=empty_value)
+
+    assert cfg.llm_provider is None
+    assert cfg.llm_api_mode is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"llm_provider": "opeani"},
+        {"llm_api_mode": "invalid"},
+    ],
+)
+def test_settings_still_rejects_invalid_provider_or_api_mode(
+    overrides: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        _make_settings(**overrides)
+
+
+def test_resolve_model_requires_provider_when_env_is_unset() -> None:
+    with pytest.raises(AiCallError) as exc_info:
+        resolve_model(cfg=_make_settings(llm_provider=None))
+
+    assert exc_info.value.code == "unconfigured"
+    assert "LLM_PROVIDER" in exc_info.value.detail
+
+
+def test_resolve_model_uses_responses_when_api_mode_env_is_none() -> None:
+    model, label = resolve_model(
+        provider="openai",
+        cfg=_make_settings(llm_provider=None, llm_api_mode=None),
+    )
+
+    assert isinstance(model, OpenAIResponsesModel)
+    assert label == "openai_responses:gpt-6-luna"
+
+
 def test_resolve_model_uses_openai_responses_with_zero_retries_by_default() -> None:
     model, label = resolve_model(cfg=_make_settings())
 
@@ -91,6 +131,7 @@ def test_resolve_model_supports_native_google_provider_and_retry_mapping() -> No
     assert isinstance(default_model, GoogleModel)
     assert isinstance(retry_model, GoogleModel)
     assert label == "google:gemini-2.5-flash"
+    # google-genai 내부 속성에 의존하므로 SDK 업그레이드 시 경로가 바뀌면 이 확인을 갱신한다.
     assert default_model.client._api_client._http_options.retry_options.attempts == 1
     assert retry_model.client._api_client._http_options.retry_options.attempts == 3
 
@@ -267,6 +308,14 @@ def test_run_agent_guarded_forwards_message_history() -> None:
     assert seen_contents == ["수술했는데", "어떤 부위인가요?", "허벅지를 못 긁게 하래"]
 
 
+@pytest.mark.parametrize("bad_timeout", [0, -1.0])
+def test_run_agent_guarded_rejects_non_positive_timeout(bad_timeout: float) -> None:
+    agent = Agent(model=TestModel(), defer_model_check=True)
+
+    with pytest.raises(ValueError, match="0보다 커야"):
+        asyncio.run(run_agent_guarded(agent, "안녕", timeout_seconds=bad_timeout))
+
+
 def test_run_agent_guarded_maps_timeout_error() -> None:
     async def slow_model(messages: list[object], info: AgentInfo) -> ModelResponse:
         del messages, info
@@ -303,18 +352,22 @@ def test_run_agent_guarded_maps_429_to_rate_limited() -> None:
     assert "secret" not in str(exc_info.value)
 
 
-def test_run_agent_guarded_maps_503_to_provider_error() -> None:
+def test_run_agent_guarded_maps_503_to_provider_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     def unavailable_model(messages: list[object], info: AgentInfo) -> ModelResponse:
         del messages, info
         raise ModelHTTPError(status_code=503, model_name="gpt-6-luna", body="down")
 
     agent = Agent(model=FunctionModel(unavailable_model), defer_model_check=True)
+    caplog.set_level(logging.WARNING)
 
     with pytest.raises(AiCallError) as exc_info:
         asyncio.run(run_agent_guarded(agent, "안녕", purpose="unit_test_503"))
 
     assert exc_info.value.code == "provider_error"
     assert exc_info.value.detail == "HTTP 503"
+    assert "'error_detail': 'HTTP 503'" in caplog.text
 
 
 def test_run_agent_guarded_maps_validation_error() -> None:
@@ -347,3 +400,4 @@ def test_run_agent_guarded_maps_provider_error_without_leaking_secret(
     assert exc_info.value.detail == "RuntimeError"
     assert "sk-secret-must-not-leak" not in str(exc_info.value)
     assert "sk-secret-must-not-leak" not in caplog.text
+    assert "'error_detail': 'RuntimeError'" in caplog.text
