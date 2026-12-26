@@ -24,7 +24,7 @@ function WishCard({ product, actions }: { product: WishProduct; actions: Actions
       <div className="relative">
         <Link href={`/products/${productId}`} aria-label={name}
           className="relative block aspect-square overflow-hidden rounded-xl border border-(--line) bg-(--field)">
-          <Image
+          <Image unoptimized
             src={product.imageUrl}
             alt=""
             fill
@@ -45,17 +45,17 @@ function WishCard({ product, actions }: { product: WishProduct; actions: Actions
       <Link href={`/products/${productId}`} className="group block flex-1">
         <p className="mt-3 text-xs font-bold text-(--sub)">{product.brand}</p>
         <p className="mt-0.5 text-sm font-bold group-hover:underline">{product.name}</p>
-        <p className="mt-1 text-base font-bold">{product.price}</p>
+        <p className="mt-1 text-base font-bold">{(product.unitPrice + (actions.option(product)?.extraPrice ?? 0)).toLocaleString("ko-KR")}원</p>
       </Link>
       <div className="mt-2 flex min-h-9 items-center justify-between gap-2 text-xs text-foreground-muted">
-        {product.option}
+        {product.soldOut ? "품절" : product.option}
         {product.choices.length > 1 ? (
-          <select aria-label={name + " " + product.option} value={actions.option(product)}
+          <select aria-label={name + " " + product.option} value={actions.option(product)?.optionId ?? ""}
             onChange={event => actions.change(productId, event.target.value)}
             className="h-9 min-w-16 rounded-lg border border-surface-border px-2 text-foreground">
-            {product.choices.map(value => <option key={value}>{value}</option>)}
+            {product.options.map(o => <option key={o.optionId} value={o.optionId} disabled={!o.stock}>{o.name}{!o.stock && " · 품절"}</option>)}
           </select>
-        ) : <span>{actions.option(product)}</span>}
+        ) : <span>{actions.option(product)?.name ?? "품절"}</span>}
       </div>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <button type="button" className={secondary} disabled={disabled}
@@ -94,7 +94,7 @@ function WishList() {
             )}
           </div>
         )}
-        {count === undefined ? (
+        {actions.loadError ? <p role="alert">{actions.loadError}</p> : count === undefined ? (
           <p role="status" className="py-16 text-center text-sm">찜한 상품을 불러오는 중이에요.</p>
         ) : visible.length ? (
           <>
