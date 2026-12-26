@@ -38,13 +38,21 @@ const pick = (v, limit) => (typeof v === 'number' && Number.isFinite(v) ? THREE.
 /** 이 코드가 아는 형식의 특징 값인지 */
 export const isLook = (look) => look?.version === 2;
 
+/**
+ * 강아지에 칠할 부위별 색. 한 색 3D는 두 색을 나눠 칠할 자리가 없으므로, 흰 털이 더 넓으면 온몸을 흰 털 색으로 한다.
+ * 이때 흰 털의 색을 못 읽었으면 아무 색도 쓰지 않아 3D의 원래 색이 남는다.
+ */
+function coatColors({ colors, whiteShare }, tones) {
+  return tones || !(whiteShare > 0.5) ? colors : { base: colors?.white };
+}
+
 /** 셰이더 값을 바꾸고, 귀 흔들림과 털 굵기를 돌려준다. look이 없거나 null인 칸은 기본 강아지를 따른다. */
 // breed가 있으면(말티푸가 아니면) 귀 모양·곱슬함은 품종 파일에 이미 들어 있으므로 바꾸지 않고 색, 털 길이, 비율만 바꾼다.
 // tones = 기본 강아지의 흰 털과 색 있는 털(tones.js). 있으면 흰 털은 사진에서 흰 색을 읽었을 때만 바꾼다.
 export function applyLook(U, look, breed = null, tones = null) {
-  const known = isLook(look) ? look : {}, hasHex = (v) => /^#[0-9a-f]{6}$/i.test(v ?? '');
+  const known = isLook(look) ? look : {}, hasHex = (v) => /^#[0-9a-f]{6}$/i.test(v ?? ''), colors = coatColors(known, tones);
   PARTS.forEach((name, i) => {
-    const hex = known.colors?.[name], t = U.uTint.value[i], ok = hasHex(hex);
+    const hex = colors?.[name], t = U.uTint.value[i], ok = hasHex(hex);
     const c = forScreen(new THREE.Color(ok ? hex : '#000000')); t.set(c.r, c.g, c.b, ok ? 1 : 0);
   });
   const white = known.colors?.white, pale = new THREE.Color(hasHex(white) ? white : '#000000');
