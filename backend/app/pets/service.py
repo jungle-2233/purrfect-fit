@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session
 
 from app.codes.ingredients import clean_name, find_ingredient_codes
 from app.codes.models import CommonCode
-from app.pets.models import Pet, PetAllergy
-from app.pets.schemas import Allergy, PetCreate, PetRead, PetUpdate
+from app.core import storage
+from app.core.images import Image
+from app.pets.models import Pet, PetAllergy, PetImage
+from app.pets.schemas import Allergy, Angle, PetCreate, PetImageRead, PetRead, PetUpdate
 from app.users.models import User
 
 MAX_PETS = 3
@@ -50,6 +52,46 @@ def add_allergy(db: Session, user_id: UUID, pet_id: UUID, data: Allergy) -> PetR
     saved = _allergies(db, [pet])[pet.id]
     values = {"allergy_status": "has", "allergies": [*saved, data.model_dump()]}
     return _save(db, pet, values, saved)
+
+
+def save_image(db: Session, user_id: UUID, pet_id: UUID, angle: Angle, image: Image) -> PetRead:
+    _find(db, user_id, pet_id)
+    db.commit()  # 파일을 저장하는 동안 DB 연결을 붙잡지 않는다
+    key = storage.save_image(f"pets/{pet_id}", image)
+    try:
+        # 같은 방향을 동시에 올려도 한 장만 남게 강아지 줄을 잠근다
+        pet = _find(db, user_id, pet_id, lock=True)
+        old = _images(db, pet_id, angle)
+        old_keys = [row.s3_key for row in old]
+        is_main = any(row.is_main for row in old)
+        for row in old:
+            db.delete(row)
+        db.add(PetImage(pet_id=pet_id, s3_key=key, angle=angle, is_main=is_main))
+        db.commit()
+    except Exception:
+        storage.delete_image(key)
+        raise
+    for old_key in old_keys:
+        storage.delete_image(old_key)
+    return _read(db, [pet])[0]
+
+
+def delete_image(db: Session, user_id: UUID, pet_id: UUID, angle: Angle) -> None:
+    _find(db, user_id, pet_id, lock=True)
+    rows = _images(db, pet_id, angle)
+    if not rows:
+        raise HTTPException(404, "사진을 찾을 수 없습니다.")
+    keys = [row.s3_key for row in rows]
+    for row in rows:
+        db.delete(row)
+    db.commit()
+    for key in keys:
+        storage.delete_image(key)
+
+
+def _images(db: Session, pet_id: UUID, angle: Angle) -> list[PetImage]:
+    query = select(PetImage).where(PetImage.pet_id == pet_id, PetImage.angle == angle)
+    return list(db.scalars(query))
 
 
 def _find(db: Session, user_id: UUID, pet_id: UUID, lock: bool = False) -> Pet:
@@ -128,11 +170,18 @@ def _allergies(db: Session, pets: list[Pet]) -> dict[UUID, list[dict[str, Any]]]
 
 def _read(db: Session, pets: list[Pet]) -> list[PetRead]:
     allergies = _allergies(db, pets)
+    images = defaultdict(list)
+    query = select(PetImage).where(PetImage.pet_id.in_([pet.id for pet in pets]))
+    for row in db.scalars(query.order_by(PetImage.angle, PetImage.created_at)):
+        images[row.pet_id].append(
+            PetImageRead(angle=row.angle, image_url=storage.image_url(row.s3_key))
+        )
     fields = PetCreate.model_fields.keys() - {"allergies"}
     return [
         PetRead(
             pet_id=pet.id,
             allergies=allergies[pet.id],
+            images=images[pet.id],
             **{field: getattr(pet, field) for field in fields},
         )
         for pet in pets

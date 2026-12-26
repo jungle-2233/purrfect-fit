@@ -25,9 +25,20 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     cookie_samesite: str = "lax"
 
+    # 사진을 저장할 S3. 비어 있으면 이 컴퓨터의 폴더에 저장한다 (app/core/storage.py)
+    s3_bucket: str = ""
+    s3_region: str = ""
+    local_api_url: str = "http://localhost:8000"  # 폴더에 저장한 사진의 주소 앞부분
+
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"
     current_marketing_version: str = "2026-12-01"
+
+    @model_validator(mode="after")
+    def validate_s3(self) -> "Settings":
+        if bool(self.s3_bucket) != bool(self.s3_region):
+            raise ValueError("S3_BUCKET과 S3_REGION은 함께 적거나 함께 비워야 합니다.")
+        return self
 
     @model_validator(mode="after")
     def validate_production_jwt_secret(self) -> "Settings":
