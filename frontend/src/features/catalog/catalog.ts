@@ -2,8 +2,8 @@ import { products, vestId } from "@/entities/product/shopProducts";
 
 export { products, vestId };
 
-export const featured = [vestId, "prod-padding-b", "prod-petbeo-harness", "prod-thereal-salmon", "prod-wisetail-food"];
-export const related = ["prod-padding-b", "prod-snow-shoes", "prod-thereal-salmon", "prod-wisetail-food"];
+export const featured = [vestId, "9c9818a0-7221-4d4d-ae3a-21221d5ce66b", "c536a528-9a17-445b-8cd7-52ad51c749b4", "a0b5c680-d5bd-4dda-aabe-c6992958610e", "196f2992-c674-406e-88fe-27974e82c5f3"];
+export const related = ["9c9818a0-7221-4d4d-ae3a-21221d5ce66b", "3267bcac-9b4f-43aa-82ce-c3ee471591be", "a0b5c680-d5bd-4dda-aabe-c6992958610e", "196f2992-c674-406e-88fe-27974e82c5f3"];
 
 export function selectProducts(ids: string[]) {
   return ids.flatMap(id => products.filter(product => product.productId === id));

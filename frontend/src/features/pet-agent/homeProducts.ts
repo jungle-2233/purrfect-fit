@@ -2,8 +2,8 @@ import type { CatalogProduct, ProductCategory, RecommendationEvaluationResult } 
 
 // 옷 탭의 기본 진열 순서. 기존 패딩 A·B는 내 옷장과 조건 검색에서 유지한다.
 const clothesDisplay = [
-  "prod-baileypet-snowpop", "prod-fleece-allinone", "prod-dogwag-tweed",
-  "prod-dogi-mustang", "prod-moyapet-vest", "prod-dogi-neckwarmer",
+  "d489b7d8-5fcf-460a-9486-417548256161", "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", "88bc61b8-3e71-4d13-8ca3-655694bb7607",
+  "39644be5-8709-4bcc-a28e-57fd3902bf53", "c9422494-27a5-49c8-b730-18c170ac1c99", "5047062e-0e8e-476c-be72-ea29012289c4",
 ];
 
 /**

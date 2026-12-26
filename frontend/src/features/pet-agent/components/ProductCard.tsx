@@ -5,9 +5,9 @@ import type { CatalogProduct, EvaluatedProduct } from "../types";
 
 // 카드 사진은 가운데를 기준으로 잘린다. 상품이 위나 아래로 치우쳐 잘리는 사진만 따로 맞춘다.
 const PHOTO_POSITION: Record<string, string> = {
-  "prod-snow-shoes": "object-bottom",
-  "prod-padding-a": "object-[50%_25%]",
-  "prod-drnuto-salmon": "object-[50%_25%]",
+  "3267bcac-9b4f-43aa-82ce-c3ee471591be": "object-bottom",
+  "bc749f0d-e842-43b0-8378-7ebb9247f453": "object-[50%_25%]",
+  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf": "object-[50%_25%]",
 };
 
 interface HomeProductCardProps {

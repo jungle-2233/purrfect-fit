@@ -67,7 +67,7 @@ export const HOME_QUICK_CATEGORIES: HomeQuickCategory[] = [
   { label: "소포장 간식", href: "/products?q=소포장", imageSrc: "/figma-1223/prod-thereal-salmon.png", imageFit: "contain" },
   { label: "겨울옷", href: "/products?q=방한", imageSrc: "/figma-1223/prod-dogi-mustang.png", imageFit: "cover" },
   { label: "하네스·산책", href: "/products?category=산책·외출", imageSrc: "/figma-1223/prod-petbeo-harness.png", imageFit: "cover" },
-  { label: "이동가방", href: "/products/prod-gatigati-bag", imageSrc: "/figma-1223/prod-gatigati-bag.png", imageFit: "cover" },
+  { label: "이동가방", href: "/products/b287d559-7e8a-418d-b88e-e5cb69066b63", imageSrc: "/figma-1223/prod-gatigati-bag.png", imageFit: "cover" },
 ];
 
 export type BestTabKey = "all" | "wear" | "food" | "walk";
@@ -80,32 +80,32 @@ export const HOME_BEST_TABS: Array<{ key: BestTabKey; label: string }> = [
 ];
 
 export const HOME_FOOD_SNACK_IDS = [
-  "prod-wisetail-food",
-  "prod-drnuto-salmon",
-  "prod-pposiraegi-cube",
-  "prod-jogong-goatmilk",
+  "196f2992-c674-406e-88fe-27974e82c5f3",
+  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
+  "a746bfb2-9bdb-4675-af52-ba24578683e7",
+  "9a2c2ed3-1763-4c66-8560-1b4aca85c5db",
 ];
 
 export const HOME_POPULAR_IDS = [
-  "prod-dogi-mustang",
-  "prod-dogwag-tweed",
-  "prod-fleece-allinone",
-  "prod-snow-shoes",
-  "prod-gatigati-bag",
-  "prod-petbeo-harness",
+  "39644be5-8709-4bcc-a28e-57fd3902bf53",
+  "88bc61b8-3e71-4d13-8ca3-655694bb7607",
+  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce",
+  "3267bcac-9b4f-43aa-82ce-c3ee471591be",
+  "b287d559-7e8a-418d-b88e-e5cb69066b63",
+  "c536a528-9a17-445b-8cd7-52ad51c749b4",
   vestId,
-  "prod-thereal-salmon",
+  "a0b5c680-d5bd-4dda-aabe-c6992958610e",
 ];
 
 const EXTRA_UNIT_LABEL: Record<string, string> = {
-  "prod-baileypet-snowpop": "S · M · L",
-  "prod-pposiraegi-cube": "동결건조",
-  "prod-jogong-goatmilk": "4개입 스틱",
-  "prod-wisetail-food": "100g당 2,069원",
-  "prod-thereal-salmon": "소포장 · 20g",
-  "prod-drnuto-salmon": "45g · 부드러움",
-  "prod-snow-shoes": "발 둘레 확인",
-  "prod-gatigati-bag": "단일 상품",
+  "d489b7d8-5fcf-460a-9486-417548256161": "S · M · L",
+  "a746bfb2-9bdb-4675-af52-ba24578683e7": "동결건조",
+  "9a2c2ed3-1763-4c66-8560-1b4aca85c5db": "4개입 스틱",
+  "196f2992-c674-406e-88fe-27974e82c5f3": "100g당 2,069원",
+  "a0b5c680-d5bd-4dda-aabe-c6992958610e": "소포장 · 20g",
+  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf": "45g · 부드러움",
+  "3267bcac-9b4f-43aa-82ce-c3ee471591be": "발 둘레 확인",
+  "b287d559-7e8a-418d-b88e-e5cb69066b63": "단일 상품",
   [vestId]: "S · M · L",
 };
 
@@ -122,10 +122,10 @@ export function getHomeProductMeta(product: Product): { unit: string; reviewCoun
 
 export function getBestProducts(tab: BestTabKey): Product[] {
   const tabIds: Record<BestTabKey, string[]> = {
-    all: ["prod-dogi-mustang", "prod-dogwag-tweed", "prod-fleece-allinone", "prod-petbeo-harness"],
-    wear: ["prod-dogi-mustang", "prod-dogwag-tweed", "prod-fleece-allinone", vestId],
+    all: ["39644be5-8709-4bcc-a28e-57fd3902bf53", "88bc61b8-3e71-4d13-8ca3-655694bb7607", "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", "c536a528-9a17-445b-8cd7-52ad51c749b4"],
+    wear: ["39644be5-8709-4bcc-a28e-57fd3902bf53", "88bc61b8-3e71-4d13-8ca3-655694bb7607", "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", vestId],
     food: HOME_FOOD_SNACK_IDS,
-    walk: ["prod-snow-shoes", "prod-gatigati-bag", "prod-petbeo-harness", "prod-dogwag-tweed"],
+    walk: ["3267bcac-9b4f-43aa-82ce-c3ee471591be", "b287d559-7e8a-418d-b88e-e5cb69066b63", "c536a528-9a17-445b-8cd7-52ad51c749b4", "88bc61b8-3e71-4d13-8ca3-655694bb7607"],
   };
 
   return selectProducts(tabIds[tab]).slice(0, 4);
@@ -140,10 +140,10 @@ export interface PersonalizedHomeItem {
 
 // 콩이 프로필은 닭 알레르기 확정이므로 닭 포함 사료(와이즈테일)는 맞춤 추천에서 제외한다.
 const PERSONALIZED_IDS = [
-  "prod-baileypet-snowpop",
-  "prod-petbeo-harness",
-  "prod-thereal-salmon",
-  "prod-drnuto-salmon",
+  "d489b7d8-5fcf-460a-9486-417548256161",
+  "c536a528-9a17-445b-8cd7-52ad51c749b4",
+  "a0b5c680-d5bd-4dda-aabe-c6992958610e",
+  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
 ];
 
 export function getPersonalizedHomeItems(activePet: MockPetProfile | null): PersonalizedHomeItem[] {
@@ -156,19 +156,19 @@ export function getPersonalizedHomeItems(activePet: MockPetProfile | null): Pers
   const isBori = activePet.petId === "pet-bori";
 
   return products.map((product): PersonalizedHomeItem => {
-    if (product.productId === "prod-baileypet-snowpop") {
+    if (product.productId === "d489b7d8-5fcf-460a-9486-417548256161") {
       return isBori
         ? { product, reason: "등 길이 입력 후 확인 권장", tone: "neutral", action: "quick_buy" }
         : { product, reason: "M 권장 · 가슴 3cm 여유 (예시)", tone: "safe", action: "quick_buy" };
     }
 
-    if (product.productId === "prod-petbeo-harness") {
+    if (product.productId === "c536a528-9a17-445b-8cd7-52ad51c749b4") {
       return isBori
         ? { product, reason: "가슴 42cm 조절 범위 안", tone: "safe", action: "quick_buy" }
         : { product, reason: "가슴 조절 범위 안 · H형", tone: "safe", action: "quick_buy" };
     }
 
-    if (product.productId === "prod-thereal-salmon") {
+    if (product.productId === "a0b5c680-d5bd-4dda-aabe-c6992958610e") {
       return isBori
         ? { product, reason: "소포장 첫 급여용", tone: "safe", action: "quick_buy" }
         : { product, reason: "연어 원료 · 닭 미포함", tone: "safe", action: "quick_buy" };

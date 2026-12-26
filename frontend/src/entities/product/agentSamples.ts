@@ -2,7 +2,7 @@ import { agentReviewRows } from "@/entities/product/agentReviewRows";
 import type { CatalogProduct } from "./types";
 
 export const snowpop: CatalogProduct = {
-  productId: "prod-baileypet-snowpop",
+  productId: "d489b7d8-5fcf-460a-9486-417548256161",
   name: "베일리펫 스노우팝\n코튼블루",
   brand: "베일리펫",
   category: "clothes",
@@ -18,12 +18,12 @@ export const snowpop: CatalogProduct = {
   ingredients: [],
   unknownIngredients: [],
   alreadyPurchased: false,
-  review: { sampleCount: agentReviewRows["prod-baileypet-snowpop"].length, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["d489b7d8-5fcf-460a-9486-417548256161"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };
 
 export const neckwarmer: CatalogProduct = {
-  productId: "prod-dogi-neckwarmer",
+  productId: "5047062e-0e8e-476c-be72-ea29012289c4",
   name: "도그아이\n넥워머패딩 카키",
   brand: "도그아이",
   category: "clothes",
@@ -39,12 +39,12 @@ export const neckwarmer: CatalogProduct = {
   ingredients: [],
   unknownIngredients: [],
   alreadyPurchased: false,
-  review: { sampleCount: agentReviewRows["prod-dogi-neckwarmer"].length, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["5047062e-0e8e-476c-be72-ea29012289c4"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };
 
 export const goatMilk: CatalogProduct = {
-  productId: "prod-jogong-goatmilk",
+  productId: "9a2c2ed3-1763-4c66-8560-1b4aca85c5db",
   name: "조공 산양유 좋아해 15g×4p",
   brand: "조공",
   category: "snack",
@@ -61,12 +61,12 @@ export const goatMilk: CatalogProduct = {
   unknownIngredients: ["전체 원료 미기재"],
   alreadyPurchased: true,
   purchasedLabel: "집에 있는 간식으로 1월 20일까지 충분해요. (예시)",
-  review: { sampleCount: agentReviewRows["prod-jogong-goatmilk"].length, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["9a2c2ed3-1763-4c66-8560-1b4aca85c5db"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };
 
 export const chickenTreat: CatalogProduct = {
-  productId: "prod-penefit-chicken",
+  productId: "674e4aaf-8f21-45b7-940a-fd16489f09a6",
   name: "페네핏 뽀각뽀각\n치킨 트릿 70g",
   brand: "페네핏",
   category: "snack",
@@ -82,6 +82,6 @@ export const chickenTreat: CatalogProduct = {
   ingredients: ["닭"],
   unknownIngredients: ["전체 원료 미기재"],
   alreadyPurchased: false,
-  review: { sampleCount: agentReviewRows["prod-penefit-chicken"].length, summary: null, sourceReviewIds: [] },
+  review: { sampleCount: agentReviewRows["674e4aaf-8f21-45b7-940a-fd16489f09a6"].length, summary: null, sourceReviewIds: [] },
   showOnHome: false,
 };

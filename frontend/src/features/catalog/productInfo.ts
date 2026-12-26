@@ -5,7 +5,7 @@ export type ProductDescription = { headline: string; intro: string; features: [t
 // shortcut: 상품 설명 API가 없어 사진과 등록된 태그만 보고 쓴 예시 글이다. 백엔드에 상품 설명이 생기면 이 목록을 지우고 API 값으로 바꾼다.
 // 소재, 치수, 원료 비율, 효능은 확인된 자료가 없으니 여기에 적지 않는다.
 export const descriptions: Record<string, ProductDescription> = {
-  "prod-baileypet-snowpop": {
+  "d489b7d8-5fcf-460a-9486-417548256161": {
     headline: "포근한 겨울 산책,\n차분한 블루 한 벌.",
     intro: "겨울 산책에 어울리는 조끼 모양의 패딩이에요.",
     features: [
@@ -14,7 +14,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["차분한 색감", "잔잔한 블루 톤이라 다른 용품과 맞추기 쉬워요."],
     ],
   },
-  "prod-dogi-neckwarmer": {
+  "5047062e-0e8e-476c-be72-ea29012289c4": {
     headline: "목까지 감싸는 카키 패딩",
     intro: "목도리를 따로 챙기지 않아도 되는 넥워머 패딩이에요.",
     features: [
@@ -23,7 +23,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["사이즈 선택", "목둘레와 가슴둘레를 함께 확인해 주세요."],
     ],
   },
-  "prod-penefit-chicken": {
+  "674e4aaf-8f21-45b7-940a-fd16489f09a6": {
     headline: "닭이 들어간 트릿 간식",
     intro: "닭 알레르기가 있는 아이에게는 다른 간식을 골라 주세요.",
     features: [
@@ -32,7 +32,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["원료 확인", "그 밖의 원료는 포장지에서 확인해 주세요."],
     ],
   },
-  "prod-moyapet-vest": {
+  "c9422494-27a5-49c8-b730-18c170ac1c99": {
     headline: "꽃무늬 하나로,\n산책길이 화사하게.",
     intro: "꽃무늬가 돋보이는 누빔 조끼예요.",
     features: [
@@ -41,7 +41,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["방한용 누빔", "쌀쌀한 날 입히기 좋은 누빔 조끼예요."],
     ],
   },
-  "prod-dogwag-tweed": {
+  "88bc61b8-3e71-4d13-8ca3-655694bb7607": {
     headline: "산책도 외출도,\n단정한 트위드로.",
     intro: "트위드 느낌의 옷과 하네스를 하나로 합친 조끼예요.",
     features: [
@@ -50,7 +50,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["레이스 밑단", "밑단에 레이스가 달려 있어요."],
     ],
   },
-  "prod-dogi-mustang": {
+  "39644be5-8709-4bcc-a28e-57fd3902bf53": {
     headline: "보송한 안감으로,\n겨울 산책을 포근하게.",
     intro: "스웨이드 느낌의 겉면에 보송한 안감을 더한 겨울 외투예요.",
     features: [
@@ -59,7 +59,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["버클 여밈", "버클로 채워서 입혀요."],
     ],
   },
-  "prod-petbeo-harness": {
+  "c536a528-9a17-445b-8cd7-52ad51c749b4": {
     headline: "매일 하는 산책,\n가볍게 채우고 출발.",
     intro: "등에서 H 모양으로 이어지는 산책용 하네스예요.",
     features: [
@@ -68,7 +68,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["다양한 무늬", "사진에 분홍, 주황, 파랑 무늬가 있어요."],
     ],
   },
-  "prod-wisetail-food": {
+  "196f2992-c674-406e-88fe-27974e82c5f3": {
     headline: "오븐에 구운 한 끼,\n매일의 밥그릇에.",
     intro: "오븐베이크 방식의 강아지 사료예요.",
     features: [
@@ -77,7 +77,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["먹이기 전 원료 확인", "알레르기가 있다면 포장지의 원료를 꼭 확인해 주세요."],
     ],
   },
-  "prod-drnuto-salmon": {
+  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf": {
     headline: "연어로 채운,\n작은 보상 한 조각.",
     intro: "연어를 주원료로 한 강아지 간식이에요.",
     features: [
@@ -86,7 +86,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["45g 소포장", "외출할 때 챙기기 좋은 크기예요."],
     ],
   },
-  "prod-thereal-salmon": {
+  "a0b5c680-d5bd-4dda-aabe-c6992958610e": {
     headline: "한 번에 하나,\n여행길 연어 간식.",
     intro: "연어 필렛을 하나씩 포장한 강아지 간식이에요.",
     features: [
@@ -95,7 +95,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["20g 소포장", "한 봉씩 챙겨 나가기 좋아요."],
     ],
   },
-  "prod-pposiraegi-cube": {
+  "a746bfb2-9bdb-4675-af52-ba24578683e7": {
     headline: "작은 큐브 하나로,\n칭찬 시간을 즐겁게.",
     intro: "큐브 모양의 동결건조 간식이에요.",
     features: [
@@ -104,7 +104,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["뚜껑 있는 통", "통에 담겨 있어 먹고 닫아 둘 수 있어요."],
     ],
   },
-  "prod-jogong-goatmilk": {
+  "9a2c2ed3-1763-4c66-8560-1b4aca85c5db": {
     headline: "하나씩 뜯어 주는,\n산양유 스틱 간식.",
     intro: "산양유 간식을 스틱으로 나눠 담았어요.",
     features: [
@@ -113,7 +113,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["외출할 때 간편하게", "필요한 만큼만 챙겨 나갈 수 있어요."],
     ],
   },
-  "prod-snow-shoes": {
+  "3267bcac-9b4f-43aa-82ce-c3ee471591be": {
     headline: "눈길 산책도,\n발끝까지 든든하게.",
     intro: "눈길 산책을 위한 미끄럼 방지 신발이에요.",
     features: [
@@ -122,7 +122,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["발 둘레 확인", "아직 발 둘레 정보가 없어요. 사기 전에 치수를 확인해 주세요."],
     ],
   },
-  "prod-padding-b": {
+  "9c9818a0-7221-4d4d-ae3a-21221d5ce66b": {
     headline: "등에서 여미는,\n간편한 겨울 패딩.",
     intro: "등판 지퍼로 여미는 겨울 패딩이에요.",
     features: [
@@ -131,7 +131,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["두 가지 색 배색", "초록과 검정이 나뉜 디자인이에요."],
     ],
   },
-  "prod-padding-a": {
+  "bc749f0d-e842-43b0-8378-7ebb9247f453": {
     headline: "눈에 띄는 색으로,\n겨울 산책을 산뜻하게.",
     intro: "등을 덮어 입히는 누빔 모양의 겨울 외투예요.",
     features: [
@@ -140,7 +140,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["선명한 주황색", "멀리서도 눈에 잘 띄는 색이에요."],
     ],
   },
-  "prod-fleece-allinone": {
+  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce": {
     headline: "목부터 다리까지,\n폭신하게 감싸요.",
     intro: "다리까지 끼워 입히는 겨울 올인원이에요.",
     features: [
@@ -149,7 +149,7 @@ export const descriptions: Record<string, ProductDescription> = {
       ["폭신한 겉면", "보송보송한 후리스 느낌이에요."],
     ],
   },
-  "prod-gatigati-bag": {
+  "b287d559-7e8a-418d-b88e-e5cb69066b63": {
     headline: "창밖을 보며,\n함께 떠나는 외출.",
     intro: "투명한 창이 있는 등에 메는 이동가방이에요.",
     features: [
