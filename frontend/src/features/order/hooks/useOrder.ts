@@ -5,7 +5,7 @@ import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
-import { summarize, selectedLines } from "@/entities/cart/cart";
+import { orderIssue, summarize, selectedLines, verifyOrder } from "@/entities/cart/cart";
 import { orderKey, readOrders, saveReceipt, submitOrder, type Receipt } from "@/entities/order/storage";
 import { useProducts, fetchProducts } from "@/entities/product/useProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
@@ -52,12 +52,8 @@ export function useOrder(direct?: CartLine[]) {
     const checkout: Checkout = result;
     setSubmitting(true);
     try {
-      const checked = summarize(requested, await fetchProducts(ids));
-      if (checked.rows.length !== requested.length || checked.rows.some(({ amount, line }, i) =>
-        amount !== quote.rows[i].amount || line.option !== quote.rows[i].line.option)) {
-        throw new Error("옵션, 재고 또는 가격이 변경됐어요. 새로고침 후 다시 확인해 주세요.");
-      }
-      function save(current: typeof quote) {
+      const checked = verifyOrder(requested, quote, await fetchProducts(ids));
+      function save(current: typeof checked) {
         const next: Receipt = {
           checkout,
           id: crypto.randomUUID(),
@@ -73,7 +69,7 @@ export function useOrder(direct?: CartLine[]) {
       const order = submitOrder(
         direct,
         () => save(checked),
-        () => completeCheckout(lines, () => save(checked)),
+        () => completeCheckout(lines, checked, save),
       );
       setReceipt(order);
       setError("");
@@ -85,5 +81,5 @@ export function useOrder(direct?: CartLine[]) {
     }
   }
 
-  return { quote, ready, receipt, history, submitting, error: result.error || (invalid ? "주문할 상품의 가격과 옵션을 다시 확인해 주세요." : error), placeOrder, showHistory, key };
+  return { quote, ready, receipt, history, submitting, loadError: result.error, retry: result.retry, error: invalid ? orderIssue(requested, products) : error, placeOrder, showHistory, key };
 }

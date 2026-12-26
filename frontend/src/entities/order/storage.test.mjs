@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkoutCart, selectedLines } from "../cart/cart.ts";
+import { checkoutCart, selectedLines, summarize, verifyOrder } from "../cart/cart.ts";
 import { orderKey, parseOrders, readOrders, saveReceipt, submitOrder } from "./storage.ts";
 
 function memoryStorage(values) {
@@ -12,15 +12,18 @@ function memoryStorage(values) {
 }
 
 const cartKey = "pawfit-cart-v1:guest";
-const catalog = [{ productId: "vest", choices: ["M", "L"], unitPrice: 39000 }];
-const chosen = { productId: "vest", option: "M", quantity: 1 };
-const skipped = { ...chosen, option: "L", selected: false };
+const catalog = [{ productId: "vest", choices: ["M", "L"], unitPrice: 39000,
+  options: [{ optionId: "medium", name: "M", stock: 1, extraPrice: 0 }] }];
+const chosen = { productId: "vest", option: "M", quantity: 1, optionId: "medium" };
+const skipped = { ...chosen, optionId: "removed", option: "L", selected: false };
 
 function checkoutFixture(lines) {
   const original = JSON.stringify(lines);
   const storage = memoryStorage(new Map([[cartKey, original]]));
   const receipt = { id: "new", items: selectedLines(lines) };
-  const checkout = () => checkoutCart(cartKey, lines, catalog,
+  const selected = selectedLines(lines);
+  const checked = verifyOrder(selected, summarize(selected, catalog), catalog);
+  const checkout = () => checkoutCart(cartKey, lines, checked,
     () => saveReceipt(orderKey(), receipt, storage), storage);
   return { storage, original, checkout };
 }

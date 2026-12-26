@@ -75,16 +75,54 @@ export function remainingLines(lines: CartLine[], expected: CartLine[], all = fa
   return all ? [] : lines.filter(line => line.selected === false);
 }
 
-export function checkoutCart<T>(
+type Quote<P extends SaleItem> = ReturnType<typeof summarize<P>>;
+
+export function orderIssue(lines: CartLine[], items: SaleItem[]) {
+  for (const line of lines) {
+    const product = items.find(item => item.productId === line.productId);
+    if (!product || product.soldOut) return "판매가 중단되었거나 품절된 상품이 있어요.";
+    const option = product.options?.find(o => o.optionId === line.optionId);
+    if (!option) return "상품 옵션을 다시 선택해 주세요.";
+    if (option.stock < line.quantity) return "선택한 옵션의 재고가 부족해요. 수량을 확인해 주세요.";
+  }
+  return "주문할 상품의 가격과 옵션을 다시 확인해 주세요.";
+}
+
+const verified = Symbol("verified");
+export type VerifiedOrder<P extends SaleItem> = Quote<P> & { [verified]: true };
+
+// 주문 직전에 다시 받은 상품으로 선택한 옵션만 검증한다.
+export function verifyOrder<P extends SaleItem>(lines: CartLine[], quote: Quote<P>, fresh: P[]): VerifiedOrder<P> {
+  const checked = summarize(lines, fresh);
+  if (!lines.length || checked.rows.length !== lines.length) throw new Error(orderIssue(lines, fresh));
+  const changed = new Error("옵션, 수량 또는 가격이 변경됐어요. 다시 확인해 주세요.");
+  const previous = new Map(quote.rows.map(row => [row.line.optionId, row]));
+  if (previous.size !== lines.length || quote.rows.length !== lines.length) throw changed;
+  for (const { line, amount } of checked.rows) {
+    const before = previous.get(line.optionId);
+    if (!line.optionId || !before || before.line.productId !== line.productId ||
+        before.line.quantity !== line.quantity || before.line.option !== line.option || before.amount !== amount) {
+      throw changed;
+    }
+    previous.delete(line.optionId);
+  }
+  return { ...checked, [verified]: true };
+}
+
+export function checkoutCart<T, P extends SaleItem>(
   key: string,
   expected: CartLine[],
-  items: SaleItem[] | undefined,
-  save: () => { order: T; rollback: () => void },
+  checked: VerifiedOrder<P>,
+  save: (order: VerifiedOrder<P>) => { order: T; rollback: () => void },
   storage = localStorage,
 ) {
-  const remaining = remainingLines(readLines(storage.getItem(key), items), expected);
-  if (!selectedLines(expected).length) throw new Error("주문할 상품을 선택해 주세요.");
-  const { order, rollback } = save();
+  const remaining = remainingLines(readLines(storage.getItem(key)), expected);
+  const selected = selectedLines(expected);
+  if (!checked?.[verified] || !selected.length || selected.length !== checked.rows.length ||
+      selected.some(line => !checked.rows.some(row => match(line, row.line) && line.quantity === row.line.quantity))) {
+    throw new Error("주문할 상품을 다시 확인해 주세요.");
+  }
+  const { order, rollback } = save(checked);
   try {
     if (remaining.length) storage.setItem(key, JSON.stringify(remaining));
     else storage.removeItem(key);
@@ -111,9 +149,8 @@ export function updateCart(lines: CartLine[], action: CartAction, items: SaleIte
       ...(action.optionId ? { optionId: action.optionId } : {}) };
     const merged = merge(lines, next);
     const combined = merged.find(line => match(line, next))!;
-    if (!findItem(items, combined)) throw new Error("가격과 옵션, 재고를 확인해 주세요.");
-    const price = findItem(items, next)?.unitPrice;
-    if (price == null) throw new Error("가격과 옵션을 확인해 주세요.");
+    const price = findItem(items, combined)?.unitPrice;
+    if (price == null) throw new Error("가격과 옵션, 재고를 확인해 주세요.");
     if (!Number.isSafeInteger(summarize(lines, items).subtotal + price * quantity)) {
       throw new Error("수량을 확인해 주세요.");
     }

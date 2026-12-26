@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readLines, summarize, updateCart } from "./cart.ts";
+import { checkoutCart, readLines, summarize, updateCart, verifyOrder } from "./cart.ts";
 
 const item = {
   productId: "p", choices: ["M", "M", "S"], unitPrice: 10000,
@@ -32,4 +32,32 @@ test("주문에는 ID로 확인한 최신 옵션 이름을 사용하고 기존 �
   const old = { ...first, option: "변경 전" };
   assert.equal(summarize([old], [item]).rows[0].line.option, "M");
   assert.deepEqual(readLines(JSON.stringify([{ productId: "p", option: "M", quantity: 1 }])), []);
+});
+test("재고 부족 상품은 금액에서 제외하고 수량을 줄이면 다시 주문할 수 있다", () => {
+  const excessive = { ...first, quantity: 3 };
+  const lines = [excessive, second];
+  const quote = summarize(lines, [item]);
+  assert.deepEqual([quote.subtotal, quote.shipping, quote.total], [12000, 3000, 15000]);
+  assert.throws(() => verifyOrder(lines, quote, [item]), /재고/);
+  const reduced = updateCart(lines, { type: "quantity", line: excessive, delta: -1 }, [item]);
+  assert.equal(verifyOrder(reduced, summarize(reduced, [item]), [item]).rows.length, 2);
+  assert.deepEqual(updateCart(lines, { type: "removeMany", expected: lines }, [item]), []);
+});
+
+test("순서가 바뀌어도 UUID로 비교하고 옵션 변경과 가격 변경을 차단한다", () => {
+  const lines = [first, second];
+  const quote = summarize(lines, [item]);
+  assert.equal(verifyOrder([second, first], quote, [item]).total, quote.total);
+  assert.throws(() => verifyOrder(lines, quote, [{ ...item, unitPrice: 10001 }]), /가격/);
+  assert.throws(() => verifyOrder(lines, quote, []), /판매/);
+  assert.throws(() => verifyOrder([first, first], quote, [item]), /옵션/);
+  assert.throws(() => verifyOrder([{ ...first, optionId: "absent" }], quote, [item]), /옵션/);
+});
+
+test("검증되지 않은 견적이나 다른 선택 항목으로 주문을 저장하지 않는다", () => {
+  const quote = summarize([first], [item]);
+  const storage = { getItem: () => JSON.stringify([second]) };
+  for (const invalid of [undefined, quote, verifyOrder([first], quote, [item])]) {
+    assert.throws(() => checkoutCart("cart", [second], invalid, () => assert.fail(), storage), /다시 확인/);
+  }
 });

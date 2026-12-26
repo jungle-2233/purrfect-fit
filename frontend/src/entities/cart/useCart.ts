@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
-import type { SaleItem } from "./cart";
+import type { SaleItem, VerifiedOrder } from "./cart";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { checkoutCart, itemCount, readLines, updateCart } from "./cart";
 import type { CartAction, CartLine } from "./types";
@@ -50,11 +50,12 @@ export function useCart() {
     }
   }
 
-  function completeCheckout<T>(
+  function completeCheckout<T, P extends SaleItem>(
     expected: CartLine[],
-    save: () => { order: T; rollback: () => void },
+    checked: VerifiedOrder<P>,
+    save: (order: VerifiedOrder<P>) => { order: T; rollback: () => void },
   ) {
-    const order = checkoutCart(key, expected, undefined, save);
+    const order = checkoutCart(key, expected, checked, save);
     window.dispatchEvent(new Event(event));
     return order;
   }
