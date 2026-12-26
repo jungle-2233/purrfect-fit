@@ -123,13 +123,13 @@ def ensure_seller_seed(db: Session) -> None:
         brand="도그아이",
         category="clothes",
         price=34000,
-        s3_key="/catalog/vest.png",
+        s3_key="products/vest/main.png",
         raw_ingredients=None,
         raw_materials="겉감 폴리에스터 100%, 안감 오가닉 코튼 100%",
         tags=["가을겨울", "신축성보통", "가슴둘레중요"],
         description=[
             {"type": "text", "text": "가볍고 따뜻한 누빔 베스트입니다."},
-            {"type": "image", "imageUrl": "/catalog/vest.png"},
+            {"type": "image", "s3_key": "products/vest/detail.png"},
         ],
         is_stretchy=False,
         size_measure_type="garment",
@@ -141,13 +141,13 @@ def ensure_seller_seed(db: Session) -> None:
         brand="베일리펫",
         category="outdoor",
         price=29000,
-        s3_key="/home/prod-baileypet.png",
+        s3_key="products/baileypet/main.png",
         raw_ingredients=None,
         raw_materials="에어메쉬 폴리에스터, 3M 리플렉터 웨빙",
         tags=["산책용", "숨쉬는메쉬", "기관지보호"],
         description=[
             {"type": "text", "text": "목 압박이 적은 H형 에어 하네스입니다."},
-            {"type": "image", "imageUrl": "/home/prod-baileypet.png"},
+            {"type": "image", "s3_key": "products/baileypet/detail.png"},
         ],
         is_stretchy=True,
         size_measure_type="body",
@@ -159,13 +159,13 @@ def ensure_seller_seed(db: Session) -> None:
         brand="뽀시래기",
         category="food",
         price=42000,
-        s3_key="/home/prod-pposiraegi.png",
+        s3_key="products/pposiraegi/main.png",
         raw_ingredients="연어 45%, 고구마 28%, 완두콩, 연어오일, 비타민믹스",
         raw_materials=None,
         tags=["그레인프리", "피부피모", "저알러지"],
         description=[
             {"type": "text", "text": "단일 동물성 단백질 연어 기반의 데일리 사료입니다."},
-            {"type": "image", "imageUrl": "/home/prod-pposiraegi.png"},
+            {"type": "image", "s3_key": "products/pposiraegi/detail.png"},
         ],
         is_stretchy=None,
         size_measure_type=None,
@@ -177,13 +177,13 @@ def ensure_seller_seed(db: Session) -> None:
         brand="조공",
         category="snack",
         price=18500,
-        s3_key="/home/prod-jogong.png",
+        s3_key="products/jogong/main.png",
         raw_ingredients="국내산 닭가슴살 99%, 유산균 발효물(원료 출처 확인중)",
         raw_materials=None,
         tags=["동결건조", "고단백", "훈련간식"],
         description=[
             {"type": "text", "text": "신선한 국내산 닭가슴살을 그대로 동결건조했습니다."},
-            {"type": "image", "imageUrl": "/home/prod-jogong.png"},
+            {"type": "image", "s3_key": "products/jogong/detail.png"},
         ],
         is_stretchy=None,
         size_measure_type=None,
@@ -818,3 +818,8 @@ if __name__ == "__main__":
     with Session(engine) as session:
         ensure_seller_seed(session)
     print("판매자센터 시드 데이터를 반영했습니다.")
+    if not os.getenv("DEMO_SELLER_PASSWORD"):
+        print(
+            "안내: DEMO_SELLER_PASSWORD가 비어 있어 데모 판매자 로그인 비밀번호는 "
+            "생성/변경하지 않았습니다."
+        )

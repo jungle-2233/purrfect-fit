@@ -35,7 +35,7 @@ class SellerDashboardKpisSchema(ApiModel):
 
 
 class UrgentRequestSchema(ApiModel):
-    id: UUID
+    request_id: UUID
     product_id: UUID
     product_name: str
     type: Literal["ai_extract", "fit_correction", "ingredient_check"]

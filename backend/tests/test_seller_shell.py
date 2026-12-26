@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -7,10 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password
+from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
-from app.seller.models import SellerStore
+from app.orders.models import Order, OrderItem
+from app.products.models import Product, ProductOption
+from app.seller.models import SellerProductConfig, SellerStore
 from app.seller.seed import ensure_seller_seed
+from app.seller.service import build_image_url, get_seller_dashboard
 from app.users.models import AuthIdentity, User
 
 
@@ -162,3 +167,104 @@ def test_seed_refuses_preexisting_non_seller_demo_email(
 
     with pytest.raises(RuntimeError, match="일반 계정"):
         ensure_seller_seed(db_session)
+
+
+def test_dashboard_image_url_request_id_and_today_new_orders(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "image_base_url", "https://cdn.example.com/")
+    assert build_image_url("products/vest/main.png") == "https://cdn.example.com/products/vest/main.png"
+    assert build_image_url("/products/vest/main.png") == "https://cdn.example.com/products/vest/main.png"
+
+    owner = _create_user_with_email(db_session, f"Pw-{uuid4().hex}")
+    buyer = _create_user_with_email(db_session, f"Pw-{uuid4().hex}")
+    store = SellerStore(user_id=owner.id, store_name="검증 스토어")
+    product = Product(
+        name="테스트 베스트",
+        brand="도그아이",
+        category="clothes",
+        price=34000,
+        s3_key="products/vest/main.png",
+        description=[{"type": "image", "s3_key": "products/vest/detail.png"}],
+    )
+    db_session.add_all([store, product])
+    db_session.flush()
+    db_session.add(SellerProductConfig(product_id=product.id, store_id=store.id))
+    option = ProductOption(product_id=product.id, name="M", stock=5, sort_order=1)
+    db_session.add(option)
+    db_session.flush()
+
+    now_utc = datetime.now(UTC)
+    today_order = Order(
+        user_id=buyer.id,
+        created_at=now_utc,
+        subtotal=34000,
+        shipping=0,
+        total=34000,
+        recipient_name="오늘구매",
+        phone="010-0000-0001",
+        postal_code="01234",
+        address="서울",
+        payment_method="card",
+    )
+    yesterday_order = Order(
+        user_id=buyer.id,
+        created_at=now_utc - timedelta(days=1),
+        subtotal=34000,
+        shipping=0,
+        total=34000,
+        recipient_name="어제구매",
+        phone="010-0000-0002",
+        postal_code="01234",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add_all([today_order, yesterday_order])
+    db_session.flush()
+    db_session.add_all(
+        [
+            OrderItem(
+                order_id=today_order.id,
+                product_id=product.id,
+                option_id=option.id,
+                name="테스트 베스트",
+                option="M",
+                quantity=1,
+                unit_price=34000,
+                status="new",
+            ),
+            OrderItem(
+                order_id=yesterday_order.id,
+                product_id=product.id,
+                option_id=option.id,
+                name="테스트 베스트",
+                option="M",
+                quantity=1,
+                unit_price=34000,
+                status="new",
+            ),
+        ]
+    )
+    db_session.flush()
+
+    dash = get_seller_dashboard(db_session, store.id)
+    assert dash.products[0].image_url == "https://cdn.example.com/products/vest/main.png"
+    assert dash.badges.pending_orders == 2
+    assert dash.kpis.today_new_orders == 1
+
+    ensure_seller_seed(db_session)
+    seeded_store = db_session.scalar(select(SellerStore).limit(1))
+    assert seeded_store is not None
+    seeded_dash = get_seller_dashboard(db_session, seeded_store.id).model_dump(by_alias=True)
+    assert seeded_dash["urgentRequests"]
+    assert "requestId" in seeded_dash["urgentRequests"][0]
+    assert "id" not in seeded_dash["urgentRequests"][0]
+
+
+def test_seed_uses_s3_keys_in_description_blocks() -> None:
+    from pathlib import Path
+
+    seed_source = Path(__file__).resolve().parents[1] / "app" / "seller" / "seed.py"
+    text = seed_source.read_text(encoding="utf-8")
+    assert '"imageUrl"' not in text
+    assert text.count('"s3_key": "products/') == 4

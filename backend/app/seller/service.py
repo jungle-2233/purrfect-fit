@@ -1,12 +1,16 @@
 from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
-from app.orders.models import OrderItem
+from app.core.config import settings
+from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
 from app.seller.models import (
     SellerAiInspection,
@@ -23,6 +27,13 @@ from app.seller.schemas import (
     SellerStoreSchema,
     UrgentRequestSchema,
 )
+
+KST = ZoneInfo("Asia/Seoul")
+
+
+def build_image_url(key: str) -> str:
+    """S3 객체 키를 공개 이미지 URL로 변환한다 (PR #215와 동일 규칙)."""
+    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
 
 
 def owned_product_ids_select(store_id: UUID) -> Select[tuple[UUID]]:
@@ -50,6 +61,23 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         )
         or 0
     )
+    now_kst = datetime.now(KST)
+    today_start_utc = now_kst.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+    tomorrow_start_utc = today_start_utc + timedelta(days=1)
+    today_new_orders = (
+        db.scalar(
+            select(func.count(func.distinct(OrderItem.order_id)))
+            .join(Order, Order.id == OrderItem.order_id)
+            .where(
+                OrderItem.product_id.in_(owned_product_ids),
+                OrderItem.status == "new",
+                Order.created_at >= today_start_utc,
+                Order.created_at < tomorrow_start_utc,
+            )
+        )
+        or 0
+    )
+
     preparing_orders = (
         db.scalar(
             select(func.count(func.distinct(OrderItem.order_id))).where(
@@ -148,7 +176,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         is_fit = insp.inspection_type == "fit_correction"
         urgent_requests.append(
             UrgentRequestSchema(
-                id=insp.id,
+                request_id=insp.id,
                 product_id=prod.id,
                 product_name=prod.name,
                 type=insp.inspection_type,  # type: ignore[arg-type]
@@ -174,7 +202,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
             continue
         urgent_requests.append(
             UrgentRequestSchema(
-                id=inq.id,
+                request_id=inq.id,
                 product_id=prod.id,
                 product_name=prod.name,
                 type="ingredient_check",
@@ -219,7 +247,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
                 inspection_status=inspection_status,  # type: ignore[arg-type]
                 pending_cell_count=pending_count,
                 published_spec_version=cfg.published_spec_version,
-                image_url=prod.s3_key,
+                image_url=build_image_url(prod.s3_key),
                 updated_at=cfg.updated_at,
             )
         )
@@ -234,7 +262,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
             fit_corrections=fit_corrections,
         ),
         kpis=SellerDashboardKpisSchema(
-            today_new_orders=pending_orders,
+            today_new_orders=today_new_orders,
             preparing_orders=preparing_orders,
             unanswered_qna=pending_qna,
             pending_inspections=pending_inspections,
