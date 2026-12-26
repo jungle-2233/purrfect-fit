@@ -1,4 +1,4 @@
-import { matchesTag } from "@/entities/product/tags";
+import { matchesTag, normalizeTagName } from "@/entities/product/tags";
 import type { MockPetProfile } from "@/entities/pet/types";
 import type {
   ActiveCondition,
@@ -97,10 +97,15 @@ function evaluateSingleProduct(
     ...activeConditions.filter((cond) => cond.kind === "dislike_fit"),
     ...(pet?.dislikes ?? []).map((value) => ({ value })),
   ];
+  const seenDislikes = new Set<string>();
   for (const dislike of dislikeConds) {
+    const name = normalizeTagName(dislike.value);
+    if (seenDislikes.has(name)) continue;
+    seenDislikes.add(name);
+
     if (matchesTag(product, dislike.value)) {
       conflictReasons.push(`비선호 요소 포함: ${dislike.value}`);
-    } else if (["다리 끼우는 옷", "다리 끼움"].includes(dislike.value) && product.tags.includes("no_leg_insertion")) {
+    } else if (name === "다리 끼움" && product.tags.includes("no_leg_insertion")) {
       reasons.push("다리 끼움 없음");
     }
   }

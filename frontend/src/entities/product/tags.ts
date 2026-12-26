@@ -45,16 +45,23 @@ export function tagLabels(tags: readonly string[]) {
 
 const codesByName = new Map(Array.from(productTagNames, ([code, name]) => [name, code]));
 
+export function normalizeTagName(value: string) {
+  switch (value) {
+    case "다리 끼우는 옷": return "다리 끼움";
+    case "부드러운 간식": return "부드러운 식감";
+    case "바스락거리는 소리": return "바스락거림";
+    default: return value;
+  }
+}
+
 export function matchesTag(product: { category: string; tags: readonly string[] }, value: string) {
   const { tags, category } = product;
-  switch (value) {
+  const name = normalizeTagName(value);
+  switch (name) {
     case "가벼운 옷": return category === "clothes" && tags.includes("lightweight");
-    case "부드러운 간식": return tags.includes("soft_texture");
-    case "바스락거리는 소리": return tags.includes("rustling");
-    case "다리 끼우는 옷":
     case "다리 끼움": return tags.includes("leg_insertion") || tags.includes("all_in_one");
     default: {
-      const code = codesByName.get(value);
+      const code = codesByName.get(name);
       return code !== undefined && tags.includes(code);
     }
   }

@@ -102,11 +102,11 @@ test("상품 태그 표시명과 취향 비교는 상품 코드만 사용한다"
 });
 
 test("다리 끼움 비선호는 올인원 충돌을 우선하고 미확인 상품은 단정하지 않는다", () => {
-  const evaluateTags = (tags) => evaluateCatalog({
+  const evaluateTags = (tags, activeConditions = []) => evaluateCatalog({
     catalog: [{ ...SAMPLE_CATALOG[0], category: "clothes", tags, sizeVerdict: "fit",
       alreadyPurchased: false, price: 100, unknownIngredients: [] }],
     pet: { confirmedAllergens: [], preferences: [], dislikes: ["다리 끼우는 옷"] },
-    categoryTab: "all", activeConditions: [], pinnedIds: [], previousRecommendedIds: [],
+    categoryTab: "all", activeConditions, pinnedIds: [], previousRecommendedIds: [],
     dismissedMismatchIds: [], scenarioId: "home",
   });
   for (const tags of [["all_in_one"], ["leg_insertion"], ["all_in_one", "no_leg_insertion"]]) {
@@ -116,4 +116,10 @@ test("다리 끼움 비선호는 올인원 충돌을 우선하고 미확인 상�
   }
   assert.ok(evaluateTags(["no_leg_insertion"]).recommended[0].reasons.includes("다리 끼움 없음"));
   assert.ok(!evaluateTags([]).recommended[0].reasons.includes("다리 끼움 없음"));
+
+  const chat = [{ kind: "dislike_fit", value: "다리 끼움" }];
+  const [match] = evaluateTags(["no_leg_insertion"], chat).recommended;
+  assert.deepEqual(match.reasons.slice(0, 2), ["다리 끼움 없음", match.product.sizeReason]);
+  const [conflict] = evaluateTags(["leg_insertion"], chat).excluded;
+  assert.deepEqual(conflict.conflictReasons, ["비선호 요소 포함: 다리 끼움"]);
 });
