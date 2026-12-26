@@ -1,6 +1,9 @@
 import Image from "next/image";
 import type { ProductDetail, PurchaseProduct } from "@/entities/product/api";
 import { InfoTabs, ShippingInfo } from "./InfoParts";
+import { EXAMPLE_INGREDIENTS } from "../exampleIngredients";
+import { mainIngredients } from "../productInfo";
+import { IngredientCheck } from "./IngredientCheck";
 import { PetReviews } from "./PetReviews";
 import { exampleReviews } from "../exampleReviews";
 
@@ -10,6 +13,8 @@ function cm(min: number | null, max: number | null) {
 }
 
 export function ProductSpecs({ detail, item }: { detail: ProductDetail; item: PurchaseProduct }) {
+  const edible = ["food", "snack", "health"].includes(detail.category);
+  const example = edible && EXAMPLE_INGREDIENTS[item.productId];
   const reviews = exampleReviews(item.productId).length > 0;
   const tabs = [["detail", "상품 상세"], ["size", "상품 정보"]];
   if (reviews) tabs.push(["reviews", "맞춤 후기"]);
@@ -44,8 +49,14 @@ export function ProductSpecs({ detail, item }: { detail: ProductDetail; item: Pu
       <p>옵션 · {item.choices.join(" / ") || "없음"}</p>
       {detail.isStretchy !== null && <p>신축성 · {detail.isStretchy ? "있음" : "없음"}</p>}
       {detail.rawMaterials && <p>소재 · {detail.rawMaterials}</p>}
-      {(detail.rawIngredients || ["food", "snack", "health"].includes(detail.category)) &&
-        <p>전체 원료 · {detail.rawIngredients ?? "포장지에서 확인해 주세요."}</p>}
+      {detail.rawIngredients && detail.rawIngredients !== example && <p>전체 원료 · {detail.rawIngredients}</p>}
+      {example && <div className="space-y-3">
+        <h3 className="font-bold">알레르기 판정 근거 및 비교 (예시 데이터)</h3>
+        <p>주원료 (예시) · {mainIngredients(item.productId).join(", ") || "확인 필요"}</p>
+        <p>전체 원료 (예시) · {example}</p>
+        <IngredientCheck item={item} />
+      </div>}
+      {edible && <p>{example && "예시 판정은 실제 상품과 다를 수 있어요. "} 급여 전 포장지의 전체 원료를 확인해 주세요.</p>}
     </section>
     {reviews && <PetReviews item={item} />}
     <section id="questions" className="scroll-mt-32 border-t border-surface-border py-8">
