@@ -44,7 +44,7 @@
 | `weightKg`, `neckCm`, `chestCm`, `backCm` | number 또는 null | `backLengthCm`은 쓰지 않음 |
 | `allergyStatus` | `unknown` / `none` / `has` |  |
 | `allergies` | `{ code, name }[]` | `confirmedAllergens`는 쓰지 않음. `code`는 공통코드 `INGREDIENT` 값이고, 목록에 없는 원료는 `null`. DB에서는 `pet_allergies` 표에 저장 |
-| `preferences` | `{ like: string[], dislike: string[] }` | 좋아하는 것과 싫어하는 것을 나눈다. 없으면 빈 목록 |
+| `preferences` | `{ like: string[], dislike: string[] }` | ✅ 한글 문구로 저장하고 상품과 비교할 때만 [태그 대응표](product-tags.md)에서 영문 코드를 찾는다. 없으면 각 값은 빈 목록이다. |
 | `gender` | `male` / `female` / `unknown` |  |
 | `neuterStatus` | `neutered` / `intact` / `unknown` |  |
 
