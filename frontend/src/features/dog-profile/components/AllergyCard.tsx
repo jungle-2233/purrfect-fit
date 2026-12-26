@@ -30,7 +30,7 @@ export function AllergyCard({ form, errors, setField }: Props) {
       />
       {form.allergyStatus === "has" && (
         <div className="mt-4 space-y-2">
-          <p className="text-[13px] text-(--sub)">제외할 원료를 눌러 주세요</p>
+          <p className="text-[13px] text-(--sub)">제외할 원료를 눌러 주세요. 원인을 아직 모르면 ‘아직 몰라요’를 골라 주세요.</p>
           <div className="space-y-2">
             <ChipList id="allergies" itemLabel="제외할 원료" placeholder="예: 오리" suggestions={suggestions} items={form.allergies} onChange={(items) => setField("allergies", items)} />
             <ErrorText id="allergies-error">{errors.allergies}</ErrorText>

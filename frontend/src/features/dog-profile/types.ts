@@ -2,7 +2,7 @@ import type { AllergyStatus, PetImage } from "@/entities/pet/types";
 /** 입력 중인 값. 숫자도 입력한 글자 그대로 둔다. */
 export type DogProfileForm = {
   name: string;
-  breed: string;
+  breed: string; // 견종 코드. 모르면 빈 글자
   ageMode: "birthDate" | "age";
   birthDate: string;
   age: string;
@@ -13,7 +13,8 @@ export type DogProfileForm = {
   backCm: string;
   allergyStatus: AllergyStatus;
   allergies: string[];
-  preferences: string[];
+  likes: string[];
+  dislikes: string[];
   images: PetImage[];
 };
 

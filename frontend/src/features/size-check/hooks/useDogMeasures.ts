@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchDogProfile, saveDogProfile } from "@/entities/pet/api";
+import { fetchDogProfile, isLoginRequired, saveDogProfile } from "@/entities/pet/api";
 import type { DogProfile } from "@/entities/pet/types";
 import { numberError } from "@/lib/numberError";
 import { labelOf, PARTS } from "../fit";
@@ -14,6 +14,7 @@ const emptyInputs: Inputs = { neckCm: "", chestCm: "", backCm: "" };
 /** 판정에 쓰는 강아지 치수를 불러오고, 빠진 치수를 받아 프로필에 저장한다. */
 export function useDogMeasures() {
   const [status, setStatus] = useState<"loading" | "loadFailed" | "ready" | "saving">("loading");
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [profile, setProfile] = useState<DogProfile | null>(null);
   const [formMode, setFormMode] = useState<"missing" | "all" | "closed">("missing");
   const [inputs, setInputs] = useState<Inputs>(emptyInputs);
@@ -28,8 +29,11 @@ export function useDogMeasures() {
         setProfile(loaded);
         setStatus("ready");
       })
-      .catch(() => {
-        if (!ignore) setStatus("loadFailed");
+      .catch((error: unknown) => {
+        if (ignore) return;
+        // 로그인 전이어도 옷 치수는 보여 준다.
+        setNeedsLogin(isLoginRequired(error));
+        setStatus(isLoginRequired(error) ? "ready" : "loadFailed");
       });
     return () => {
       ignore = true;
@@ -91,8 +95,8 @@ export function useDogMeasures() {
     setStatus("saving");
     try {
       // 다른 탭에서 고친 프로필을 덮어쓰지 않게 저장하기 직전에 다시 읽는다.
-      const next = { ...((await fetchDogProfile()) ?? profile), ...measures };
-      await saveDogProfile(next);
+      const latest = (await fetchDogProfile()) ?? profile;
+      const next = await saveDogProfile({ ...latest, ...measures }, latest);
       setProfile(next);
       setInputs(emptyInputs);
       setFormMode("missing");
@@ -102,13 +106,14 @@ export function useDogMeasures() {
         isError: false,
       });
       return true;
-    } catch {
-      setMessage({ text: "저장하지 못했어요. 다시 눌러 주세요.", isError: true });
+    } catch (error) {
+      const text = isLoginRequired(error) ? "로그인이 끝났어요. 다시 로그인한 뒤 저장해 주세요." : "저장하지 못했어요. 다시 눌러 주세요.";
+      setMessage({ text, isError: true });
       return false;
     } finally {
       setStatus("ready");
     }
   }
 
-  return { status, profile, formMode, formParts, inputs, errors, message, openForm, closeForm, setInput, save };
+  return { status, needsLogin, profile, formMode, formParts, inputs, errors, message, openForm, closeForm, setInput, save };
 }

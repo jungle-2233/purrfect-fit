@@ -1,3 +1,4 @@
+import { BREEDS } from "@/entities/pet/breeds";
 import { toDateString } from "@/lib/date";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 import { Card, ErrorText } from "@/components/Card";
@@ -12,7 +13,7 @@ export function BasicInfoCard({ form, errors, setField }: Props) {
       <p className="-mt-2 mb-3 text-[13px] text-(--sub)">이름만 넣어도 저장할 수 있어요.</p>
       <div className="grid grid-cols-2 gap-3">
         <TextField id="name" label="이름 (필수)" placeholder="이름을 입력해 주세요" value={form.name} error={errors.name} onChange={(value) => setField("name", value)} />
-        <TextField id="breed" label="견종" placeholder="예: 말티즈" value={form.breed} onChange={(value) => setField("breed", value)} />
+        <BreedSelect value={form.breed} onChange={(value) => setField("breed", value)} />
         <div className="col-span-2">
           <p aria-hidden className="mb-1.5 text-xs text-(--sub)">생일 또는 나이</p>
           <SegmentedControl
@@ -52,5 +53,24 @@ export function BasicInfoCard({ form, errors, setField }: Props) {
         <ErrorText id="age-error">{form.ageMode === "age" ? errors.age : undefined}</ErrorText>
       </div>
     </Card>
+  );
+}
+
+function BreedSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const isListed = value === "" || BREEDS.some(({ code }) => code === value);
+  return (
+    <div className="min-w-0">
+      <label htmlFor="breed" className="mb-1.5 block text-xs text-(--sub)">견종</label>
+      <select
+        id="breed"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-[38px] w-full cursor-pointer rounded-[10px] border border-(--line) bg-(--field) px-3 text-sm font-bold focus:outline-2 focus:outline-(--brand)"
+      >
+        <option value="">모름</option>
+        {BREEDS.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+        {!isListed && <option value={value}>{value}</option>}
+      </select>
+    </div>
   );
 }

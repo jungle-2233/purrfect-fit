@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { useConfirm } from "@/components/useConfirm";
+import { fetchConfirmed, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { eraseQuestion } from "@/entities/pet/changes";
 import { imagesOf, isFrontMissing } from "@/entities/pet/images";
 import { prepareModel, syncPetModel } from "@/entities/pet/petModel";
 import type { PawAuraTone } from "../components/PawGradientMark";
+import { keepOnboarding, keptOnboarding } from "../keptOnboarding";
 import {
   applyAddCustomIngredient,
   applyAllergyChoice,
@@ -49,11 +52,24 @@ function reopenPhotoSection(draft: OnboardingDraft): OnboardingDraft {
   };
 }
 
+/** 저장된 알레르기가 지워질 때 보호자가 취소하면 저장하지 않고 false를 돌려준다. */
+async function saveDraft(draft: OnboardingDraft, confirm: ReturnType<typeof useConfirm>["confirm"]): Promise<boolean> {
+  const confirmed = await fetchConfirmed(
+    (latest) => eraseQuestion(buildDogProfileFromDraft(draft, latest), latest, latest),
+    (question) => confirm(question, "지우고 저장"),
+  );
+  if (!confirmed) return false;
+  const profile = await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
+  void syncPetModel(imagesOf(profile)); // 3D는 기다리지 않는다
+  return true;
+}
+
 export function useOnboardingFlow() {
-  const [screen, setScreen] = useState<OnboardingScreen>("name");
-  const [draft, setDraft] = useState<OnboardingDraft>(createInitialOnboardingDraft);
+  const [screen, setScreen] = useState<OnboardingScreen>(() => keptOnboarding()?.screen ?? "name");
+  const [draft, setDraft] = useState<OnboardingDraft>(() => keptOnboarding()?.draft ?? createInitialOnboardingDraft());
   const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const { confirm, dialog } = useConfirm();
   const bridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { photos, loadSavedPhotos } = useOnboardingPhotos(draft, setDraft, {
@@ -69,6 +85,7 @@ export function useOnboardingFlow() {
   }
 
   useEffect(() => () => clearBridgeTimer(), []);
+  useEffect(() => keepOnboarding(null), []); // 되살린 뒤에는 비워 다음에 열 때 또 나오지 않게 한다.
 
   function startBridgeToNeeds() {
     clearBridgeTimer();
@@ -138,12 +155,9 @@ export function useOnboardingFlow() {
     setIsSaving(true);
 
     try {
-      const profile = buildDogProfileFromDraft(targetDraft, await fetchDogProfile());
-      await saveDogProfile(profile);
-      void syncPetModel(imagesOf(profile));
-      setScreen("done");
+      if (await saveDraft(targetDraft, confirm)) setScreen("done");
     } catch (error) {
-      setSaveError(getSaveErrorText(error));
+      setSaveError(error);
     } finally {
       setIsSaving(false);
     }
@@ -190,7 +204,9 @@ export function useOnboardingFlow() {
     auraTone: resolveAuraTone(draft),
     isSaving,
     photos,
-    saveError,
+    saveError: saveError === null ? null : getSaveErrorText(saveError),
+    keepForLogin: isLoginRequired(saveError) ? () => keepOnboarding({ screen, draft }) : null,
+    dialog,
     goToScreen: setScreen,
     updateName: (name: string) => setDraft((prev) => ({ ...prev, name })),
     submitName,

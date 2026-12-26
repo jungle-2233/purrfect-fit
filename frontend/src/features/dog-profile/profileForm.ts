@@ -1,5 +1,5 @@
 import { imagesOf, imageUrlOf } from "@/entities/pet/images";
-import type { DogProfile } from "@/entities/pet/types";
+import type { DogProfile, DogProfileInput } from "@/entities/pet/types";
 import { ageOn, monthsOn, toDateString } from "@/lib/date";
 import { numberError } from "@/lib/numberError";
 import type { DogProfileForm, FormErrors } from "./types";
@@ -17,15 +17,17 @@ export const emptyForm: DogProfileForm = {
   backCm: "",
   allergyStatus: "unknown",
   allergies: [],
-  preferences: [],
+  likes: [],
+  dislikes: [],
   images: [],
 };
 
 const numberFields = [
-  ["weightKg", "몸무게는"],
-  ["neckCm", "목둘레는"],
-  ["chestCm", "가슴둘레는"],
-  ["backCm", "등 길이는"],
+  // max보다 크면 잘못 적었을 수 있어 저장할 때 한 번 더 묻는다. 넉넉하게 잡은 값이라 막지는 않는다.
+  { key: "weightKg", label: "몸무게", unit: "kg", max: 100 },
+  { key: "neckCm", label: "목둘레", unit: "cm", max: 100 },
+  { key: "chestCm", label: "가슴둘레", unit: "cm", max: 150 },
+  { key: "backCm", label: "등 길이", unit: "cm", max: 120 },
 ] as const;
 
 function birthDateFromMonths(months: number, today: string): string {
@@ -56,8 +58,9 @@ export function toForm(profile: DogProfile, today: string): DogProfileForm {
     chestCm: profile.chestCm?.toString() ?? "",
     backCm: profile.backCm?.toString() ?? "",
     allergyStatus: profile.allergyStatus,
-    allergies: profile.allergies,
-    preferences: profile.preferences,
+    allergies: profile.allergies.map(({ name }) => name),
+    likes: profile.preferences.like,
+    dislikes: profile.preferences.dislike,
     images: imagesOf(profile),
   };
 }
@@ -71,8 +74,8 @@ export function validate(form: DogProfileForm, today: string): FormErrors {
   if (form.ageMode === "age" && !/^\d{0,2}$/.test(form.age.trim())) {
     errors.age = "나이는 숫자로 입력해 주세요. 예: 3";
   }
-  for (const [key, label] of numberFields) {
-    const error = numberError(form[key], label);
+  for (const { key, label } of numberFields) {
+    const error = numberError(form[key], `${label}는`);
     if (error) errors[key] = error;
   }
   // '있어요'인데 원료가 없으면 간식 판정에서 빠뜨릴 수 있다.
@@ -93,12 +96,19 @@ export function validateStep(form: DogProfileForm, step: number, today: string):
   return Object.fromEntries(Object.entries(errors).filter(([key]) => STEP_FIELDS[step].includes(key as keyof FormErrors)));
 }
 
+/** 이번에 고친 치수 가운데 너무 큰 값. 예: ["가슴둘레 380cm"] */
+export function hugeNumbers(next: DogProfileInput, saved: DogProfile | null): string[] {
+  return numberFields
+    .filter(({ key, max }) => (next[key] ?? 0) > max && next[key] !== saved?.[key])
+    .map(({ key, label, unit }) => `${label} ${next[key]}${unit}`);
+}
+
 /** validate를 통과한 값만 넣는다. */
 export function toProfile(
   form: DogProfileForm,
   saved: DogProfile | null,
   today: string,
-): DogProfile {
+): DogProfileInput {
   const isAge = form.ageMode === "age";
   let birthDate: string | null = form.birthDate || null;
   if (isAge) {
@@ -114,7 +124,7 @@ export function toProfile(
   }
   return {
     name: form.name.trim(),
-    breed: form.breed.trim() || null,
+    breed: form.breed || null,
     birthDate,
     isBirthDateEstimated: isAge && birthDate !== null,
     weightKg: toNumber(form.weightKg),
@@ -122,8 +132,11 @@ export function toProfile(
     chestCm: toNumber(form.chestCm),
     backCm: toNumber(form.backCm),
     allergyStatus: form.allergyStatus,
-    allergies: form.allergyStatus === "has" ? form.allergies : [],
-    preferences: form.preferences,
+    allergies: form.allergyStatus === "has"
+      // 새로 적은 이름의 코드는 서버가 찾는다.
+      ? form.allergies.map((name) => saved?.allergies.find((allergy) => allergy.name === name) ?? { code: null, name })
+      : [],
+    preferences: { like: form.likes, dislike: form.dislikes },
     photoUrl: imageUrlOf(form.images, "front"),
     images: form.images,
   };

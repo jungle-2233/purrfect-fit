@@ -11,9 +11,9 @@ registerHooks({
 const { basicInfo, toStandards } = await import("./profileSummary.ts");
 
 const kong = {
-  name: "콩이", breed: "말티즈", birthDate: "2019-12-24", isBirthDateEstimated: true, weightKg: 4.2,
-  neckCm: 24, chestCm: 38, backCm: 30, allergyStatus: "has", allergies: ["닭"],
-  preferences: ["다리 끼우는 옷을 싫어함", "연어 간식을 좋아함"], photoUrl: null,
+  name: "콩이", breed: "maltese", birthDate: "2019-12-24", isBirthDateEstimated: true, weightKg: 4.2,
+  neckCm: 24, chestCm: 38, backCm: 30, allergyStatus: "has", allergies: [{ code: "chicken", name: "닭" }],
+  preferences: { like: ["연어 간식"], dislike: ["다리 끼우는 옷"] }, photoUrl: null,
 };
 
 test("모르는 기본 정보는 빼고 보여 준다", () => {
@@ -25,7 +25,12 @@ test("모르는 기본 정보는 빼고 보여 준다", () => {
 
 test("다 알면 채우라고 하지 않는다", () => {
   assert.deepEqual(toStandards(kong).map(({ action }) => action), [undefined, undefined, undefined]);
-  assert.equal(toStandards(kong)[2].value, "다리 끼우는 옷을 싫어함 외 1개");
+  assert.equal(toStandards(kong)[2].value, "연어 간식 외 1개");
+});
+
+test("알레르기는 이름으로, 싫어하는 것은 앞에 표시를 붙여 보여 준다", () => {
+  assert.equal(toStandards(kong)[1].value, "닭");
+  assert.equal(toStandards({ ...kong, preferences: { like: [], dislike: ["다리 끼우는 옷"] } })[2].value, "싫어함: 다리 끼우는 옷");
 });
 
 test("모르는 치수가 있으면 그 칸으로 보낸다", () => {
