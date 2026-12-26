@@ -22,7 +22,7 @@ const MENU_GROUPS: SellerMenuGroup[] = [
   {
     title: "주문 · 배송",
     items: [
-      { label: "주문 · 발송 관리", isUpcoming: true },
+      { label: "주문 · 발송 관리", href: "/seller/orders", badgeKey: "pendingOrders" },
       { label: "취소 · 교환 · 반품", isUpcoming: true },
     ],
   },
@@ -67,7 +67,8 @@ export function SellerMenu({
   activeHref?: string;
 }) {
   const pathname = usePathname();
-  const isDashboardActive = (activeHref ?? pathname) === "/seller";
+  const currentHref = activeHref ?? pathname;
+  const isDashboardActive = currentHref === "/seller";
 
   return (
     <nav aria-label="판매자센터 메뉴" className="flex flex-col gap-4 p-3 text-surface">
@@ -114,11 +115,13 @@ export function SellerMenu({
                 }
 
                 const badgeCount = badgeKey && badges ? (badges[badgeKey] ?? 0) : 0;
+                const isActive = href !== "/seller#products" && currentHref === href;
                 return (
                   <li key={label}>
                     <Link
                       href={href}
-                      className={`${ROW_CLASS} font-semibold text-surface hover:bg-white/10`}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`${ROW_CLASS} font-semibold text-surface hover:bg-white/10 aria-[current=page]:bg-background aria-[current=page]:text-brand-hover`}
                     >
                       <span className="min-w-0 truncate">{label}</span>
                       {badgeCount > 0 && (
