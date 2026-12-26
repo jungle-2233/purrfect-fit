@@ -135,6 +135,15 @@ def test_range_uses_nearest_end(judge, low, high, slack, expected):
     assert part(response, "chest") == (expected, slack)
 
 
+@pytest.mark.parametrize("name", ["chest", "back"])
+@pytest.mark.parametrize(("slack", "expected"), [(-1, "ambiguous"), (-3, "unfit")])
+def test_range_smaller_than_body(judge, name, slack, expected):
+    """늘어나는 옷의 가슴과 등은 범위로 적혀 있어도 2cm까지 작으면 애매하다"""
+    high = BODY[f"{name}_cm"] + slack
+    size = {**FIT, f"{name}_min_cm": high - 4, f"{name}_cm": high}
+    assert part(judge(size, is_stretchy=True), name) == (expected, slack)
+
+
 def test_smallest_fitting_size_is_recommended(judge):
     small = {**FIT, "chest_cm": 36}
     result = judge(small, FIT, {**FIT, "chest_cm": 42}).json()
