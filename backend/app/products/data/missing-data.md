@@ -2,21 +2,59 @@
 
 products.json에 dev ff1a448 기준 상품 18개와 옵션 40개를 통합했다. 모야펫 꽃무늬 조끼와 방한 패딩 A는 지정가 99,999원이다.
 
-## 적재 전 필수 작업
+## 로컬 DB 초기 적재
 
-18개 모두 S3 업로드를 보류했다. sourceImagePath는 frontend/public 기준 경로다. 업로드 후 실제 객체 키를 필수 컬럼 products.s3_key에 연결해야 한다. 로컬 경로나 빈 문자열을 그대로 저장하지 않는다.
+backend에서 로컬 DB 연결을 확인하고 아래 순서로 실행한다.
+
+```sh
+uv run alembic upgrade head
+uv run python -m app.codes.seed
+uv run python -m app.products.seed
+```
+
+기존 상품 UUID는 옵션까지 통째로 건너뛴다. 기존 데이터 수정이나 누락된 옵션 복구에는 사용하지 않는다. 새 상품은 한 트랜잭션으로 저장한다.
+
+sourceImagePath는 frontend/public 기준 로컬 경로다. 대표 키는 products/{productId}/main.{확장자}로 생성한다. 현재 18개는 모두 PNG다. 실제 S3 업로드는 보류하며 업로드 전에는 sourceImagePath로 원본을 찾는다. 기존 UUID는 재실행해도 키가 바뀌지 않으므로 이전 키를 쓰는 DB는 별도 보정이 필요하다.
 
 ## 초기값과 연결 규칙
 
+- description에는 글 또는 사진을 표시 순서대로 1개 이상 넣는다. 글은 최대 20개, 상세 이미지는 대표 사진과 별도로 최대 10장이다.
+- 상세 사진은 `{"type":"image","s3Key":"products/{productId}/detail/{imageId}.webp"}` 형태다. 같은 상품의 UUID를 사용한다. DB에는 s3_key로 저장한다.
+- JPEG, PNG, WebP를 허용한다. 장당 잠정 10MB(10,000,000바이트)이며 시드는 로컬에서 찾을 수 있는 대표 원본의 크기를 확인한다. 업로드 단계에서 대표·상세 모두 실제 파일 형식과 용량을 검사해야 한다.
+
 - productId는 products.id에 사용할 고정 UUID다. sourceProductId와 sourceImagePath는 기존 프론트 매핑에만 사용한다.
 - 옵션 추가금은 전부 0원이다. 닥터뉴토 연어 45g은 0개, 하네스 겸용 패딩 조끼 S는 1개, 나머지 38개 옵션은 각각 10개다. 재실행 시 기존 재고를 초기화하지 않는다.
-- 사이즈와 옵션 ID는 저장 시 생성한다. 같은 상품 안에서 옵션명과 sizeLabel이 일치할 때만 size_id를 연결한다. sortOrder는 0부터 시작한다.
+- 모든 옵션에 sizeLabel을 명시한다. 치수표가 있으면 같은 상품의 사이즈명(예: M)을, 없으면 null을 넣는다. 베이지 / M과 블랙 / M은 같은 M 행을 참조할 수 있다. 옵션명은 연결에 사용하지 않는다. 사이즈와 옵션 ID는 저장 시 생성하고 sortOrder는 0부터 시작한다.
 - 신발은 clothes, H형 하네스와 이동가방은 outdoor로 분류했다. S/M/L은 개발용 선택지다.
+
+## 로컬 알레르기 판정용 예시 (선택)
+
+일반 시드를 마친 로컬 Compose DB에서 다음 순서로 실행한다. 운영·공유 DB에서는 실행하지 않는다.
+
+```sh
+uv run python -m app.products.seed_example_ingredients
+uv run python -m app.products.aliases
+uv run python -m app.products.read_ingredients
+```
+
+기존 자체 분석기를 사용했다면 먼저 `uv run python -m app.codes.seed`로 새 공통코드를 반영한다.
+예시 시드가 0개를 추가해도 별칭 등록과 재분석은 필요하다. DB 초기화는 필요 없다.
+**주의** 마지막 명령은 원문이 있는 모든 상품의 개별 원료를 상품별로 교체한다.
+다른 상품을 유지해야 하면 전체 명령 대신 대상 UUID에만 `app.products.service.save_ingredients`를 호출한다.
+
+- `products.json`은 개발용 18개 상품 전용이다. `is_example_product(product.id)`로 판별하고 화면에는 **예시 원료**라고 표시한다. 이 판별은 상품 단위이며 실제 원료로 교체해도 ID는 예시로 남는다.
+- `example_ingredients.json`은 프론트 `frontend/src/features/catalog/exampleIngredients.ts`의 6개 값을 옮긴 파일이다. 페네핏은 `agentSamples.ts`의 닭과 ‘기타 원료 미기재’를 결합한다. 예시를 변경하면 두 곳을 함께 확인한다.
+- 예시 시드는 원문과 개별 원료가 모두 비어 있는 대상의 원문만 채운다. #196 분석기가 비율을 포함한 이름을 보존하고 미등록 코드는 NULL로 둔다. 미확인을 안전으로 판정하지 않는다.
+- 실제 원료를 확보하면 원문과 개별 행을 함께 검증·교체해야 한다. 재실행으로 기존 값이 바뀌지 않는다.
 
 ## 검증 전까지 비워 둔 정보
 
-- sizes가 빈 배열이면 확인된 치수표가 없다는 뜻이다. 옷의 신축성, 치수 기준, 범위 최소값, 소매 길이와 판초 폭은 미확인이다. rawMaterials는 하네스 겸용 패딩 조끼에만 있다.
-- 사료·간식 6개의 exampleIngredients.ts는 임의로 만든 예시라 제외했다. 원본 포장지 확인 후 rawIngredients와 개별 원료를 등록한다. 아래 주원료 후보는 전체 성분을 보장하지 않는다.
+신규 상품은 rawIngredients에 확인된 원료 원문을 입력한다. 생략하거나 null로 두면 DB에 NULL로 저장한다. 기존 상품은 JSON을 수정하고 시드를 다시 실행해도 원문이 바뀌지 않는다.
+
+- 치수표가 없으면 `sizes: []`로 유지한다. 치수 행은 옷 실측(garment)으로 취급한다. 기존 2개 상품의 치수는 개발용 예시이며 실제 판매 전 확인해야 한다.
+- 일반 의류는 sizeLabel, neckCm, chestCm, backCm을 입력한다. 판초는 상품에 `isPoncho: true`를 명시하면 가슴둘레를 생략할 수 있다. 소매 길이, 판초 폭, 신축성은 선택값이다.
+- 버클 등으로 조절되는 부위만 치수 행의 adjustableParts에 표시한다. 예를 들어 `"adjustableParts": ["chest"], "chestMinCm": 33, "chestCm": 38`은 옷 자체의 조절 범위다. neck과 back도 같은 방식이다. 신축 범위와 권장 신체 치수는 입력하지 않는다. isPoncho와 adjustableParts는 시드 검증에만 쓰고 DB에 저장하지 않는다.
+- 사료·간식 6개의 예시 원료는 일반 시드에서 제외한다. 아래 주원료 후보와 로컬 예시는 실제 성분을 보장하지 않는다.
 - description은 productInfo.ts와 조끼 상세 화면의 개발용 문구다. 판매자 확인 전 실제 사양으로 취급하지 않는다. 판매자 스토어와 판매 상태도 지정하지 않았다.
 - frontend/src/entities/product의 shopProducts.ts, catalog.ts, agentSamples.ts를 합쳤다. 예시 치수는 VestInfo.tsx와 size-check/api.ts에서 가져왔다. 별도 3D 테스트 의류 5개는 판매 목록에서 제외했다.
 
