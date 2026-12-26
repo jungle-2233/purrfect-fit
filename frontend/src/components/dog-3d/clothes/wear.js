@@ -33,6 +33,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
   let turn = 0;
   let shown = 0; // 지금 그리는 털 수
   let marked = 0; // 옷에 덮였는지 표시해 둔 털 수
+  let whole = false; // 털 모양을 통째로 다시 보내기로 했고 아직 안 그렸는지
   const loader = new THREE.TextureLoader();
 
   /** 옷에 닿는 털과 살에 표시한다. 안 입었으면 모두 0 */
@@ -41,6 +42,12 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
     const under = touch ? touch.cover.under : new Uint8Array(skin.attributes.position.count);
     fur.setAttribute("aHide", new THREE.InstancedBufferAttribute(hair, 4, true));
     skin.setAttribute("aUnder", new THREE.BufferAttribute(under, 1));
+    // 옷 위에 눕혀 둔 털을 원래 모양으로 되돌린다
+    const { value: shapes } = U.uPts;
+    shapes.image.data.set(dog.fur.pts);
+    shapes.clearUpdateRanges();
+    shapes.needsUpdate = whole = true;
+    shapes.onUpdate = () => (whole = false);
     marked = 0;
     markFur();
   }
@@ -50,10 +57,26 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat }) {
     if (!touch || marked >= shown) return;
     const hair = fur.attributes.aHide;
     const look = { curl: U.uCurl.value, long: U.uFurLong.value };
-    fitFur(body, touch.grid, touch.cover, dog.fur, look, hair.array, marked, shown);
+    fitFur(body, touch.grid, touch.cover, dog.fur, U.uPts.value.image.data, look, hair.array, marked, shown);
+    if (marked) sendShapes(marked, shown);
     hair.addUpdateRange(marked * 4, (shown - marked) * 4);
     hair.needsUpdate = true;
     marked = shown;
+  }
+
+  /** 털이 늘어날 때는 새로 그리는 털의 모양만 그래픽 카드로 보낸다. */
+  function sendShapes(from, to) {
+    if (whole) return;
+    const { value: shapes } = U.uPts,
+      { width } = shapes.image,
+      K = dog.meta.K;
+    // 구간은 한 줄 안에 있어야 하고, three.js가 점 하나를 값 네 개로 세므로 4를 곱한다
+    for (let at = from * K; at < to * K;) {
+      const end = Math.min(to * K, (Math.floor(at / width) + 1) * width);
+      shapes.addUpdateRange(at * 4, (end - at) * 4);
+      at = end;
+    }
+    shapes.needsUpdate = true;
   }
 
   function clear() {

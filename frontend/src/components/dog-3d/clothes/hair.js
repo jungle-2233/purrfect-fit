@@ -1,10 +1,11 @@
 // 옷에 닿는 털과 살을 찾는다. 옷의 실제 모양과 견주므로 옷의 종류나 품종이 달라도 그대로 쓴다.
 import { rimDistance } from "./cloth-grid.js";
+import { drape } from "./drape.js";
 import { clamp, mix, smooth } from "./grid.js";
 
 const CELL = 0.008; // 표의 칸 크기(m)
-const LIFTS = [0.1, 0.2, 0.32, 0.46, 0.6]; // 옷 위로 넘어가게 털을 들어 보는 정도
-export const LIFT_MAX = 0.6; // dog.js의 셰이더도 같은 값을 쓴다
+const LIT = 26; // 옷 위에 눕힌 털끝의 밝기(0~31, 31 = 그늘 없음)
+const OVER = [0.004, 0.014]; // 목이나 다리의 털이 옷 가장자리를 넘어 덮는 길이(m). 털마다 이 사이에서 고른다
 const DRAWN = [2, 3, 5, 6, 8]; // 화면에 털을 그릴 때 잇는 점(dog.js의 SOME). 뿌리는 뺐다
 const FREE = /^(head|jaw|ear|tail)/; // 옷과 따로 움직이는 곳
 /** 가장자리에서 깊이 들어가 안 보이는지. 옷이 떠 있을수록 틈으로 더 깊은 곳까지 보인다 */
@@ -101,10 +102,11 @@ export function coverSkin(body, grid, rims) {
 
 /**
  * from번째부터 to번째 앞까지의 털마다 out에 네 값(0~255)을 적는다.
- * [잘리는 정도(255 = 안 보임), 옷 위로 들리는 정도, 옷 가장자리에 붙어 그늘지는 정도, 옷 밑에서 자란 털인지]
+ * [잘리는 정도(255 = 안 보임), 옷 위에 눕힌 털인지, 옷 가장자리에 붙어 그늘지는 정도, 옷 밑에서 자란 털인지]
+ * @param laid 화면에 그릴 털의 모양(fur.pts와 같은 형식). 옷 위에 눕힌 털은 여기에 새 모양을 적는다
  * @param look { curl, long } 사진에서 읽은 곱슬함과 털 길이. 기본은 둘 다 1
  */
-export function fitFur(body, grid, cover, fur, look, out, from, to) {
+export function fitFur(body, grid, cover, fur, laid, look, out, from, to) {
   const { meta, reach } = body.dog,
     { root, bone, wgt, pts, nor } = fur,
     K = meta.K,
@@ -115,14 +117,11 @@ export function fitFur(body, grid, cover, fur, look, out, from, to) {
     P = new Float64Array(K * 3), // 털의 점들
     N = [0, 0, 0];
   let where = 0; // 옷을 만난 자리(점 번호)
-  /** 털을 lift만큼 들었을 때 뿌리부터 따라가며 처음 만나는 옷. 0 = 안 만남, 1 = 안에서 밖으로, -1 = 밖에서 안으로 */
-  function meet(lift) {
+  /** 뿌리부터 따라가며 처음 만나는 옷. 0 = 안 만남, 1 = 안에서 밖으로, -1 = 밖에서 안으로 */
+  function meet() {
     let [ax, ay, az] = P;
     for (let k = 1; k < K; k++) {
-      const up = (lift * k) / (K - 1),
-        bx = P[k * 3] + N[0] * up,
-        by = P[k * 3 + 1] + N[1] * up,
-        bz = P[k * 3 + 2] + N[2] * up,
+      const [bx, by, bz] = [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]],
         t = grid.cross(ax, ay, az, bx, by, bz);
       if (t >= 0) {
         where = k - 1 + t;
@@ -135,13 +134,12 @@ export function fitFur(body, grid, cover, fur, look, out, from, to) {
     return 0;
   }
   /** 화면에 그리는 모양대로 따라가며 처음 만나는 옷까지의 길이(0~1). 안 만나면 1 */
-  function drawn(keep, lift) {
+  function drawn(keep) {
     let [ax, ay, az] = P;
     for (const point of DRAWN) {
       const u = (point / 8) * (K - 1) * keep,
         k = Math.min(K - 2, u | 0),
-        up = (lift * u) / (K - 1),
-        [ex, ey, ez] = [0, 1, 2].map((a) => mix(P[k * 3 + a], P[k * 3 + 3 + a], u - k) + N[a] * up),
+        [ex, ey, ez] = [0, 1, 2].map((a) => mix(P[k * 3 + a], P[k * 3 + 3 + a], u - k)),
         steps = Math.max(1, Math.ceil(Math.hypot(ex - ax, ey - ay, ez - az) / 0.006));
       const [fx, fy, fz] = [ax, ay, az];
       for (let q = 1; q <= steps; q++) {
@@ -159,12 +157,21 @@ export function fitFur(body, grid, cover, fur, look, out, from, to) {
   }
   /** 그린 모양이 옷을 스치면 닿기 전까지만 남긴다. */
   function trim(b) {
-    const lift = (out[b + 1] / 255) * LIFT_MAX;
     for (let n = 0; n < 3 && out[b] < 255; n++) {
       const keep = 1 - out[b] / 255,
-        reach = drawn(keep, lift);
+        reach = drawn(keep);
       if (reach >= keep) return;
       out[b] = cut(Math.min(reach, keep * 0.9));
+    }
+  }
+  /** 눕힌 모양을 화면에 그릴 자료에 적는다. 다른 털에 가려져 있던 털끝이 옷 위로 나왔으므로 그늘도 걷는다 */
+  function write(i, p, len) {
+    for (let k = 0; k < K; k++) {
+      const [x, y, z] = [0, 1, 2].map((a) =>
+          clamp(Math.round(((P[k * 3 + a] - p[a]) / len + 1) * 255), 0, 511),
+        ),
+        light = Math.max(fur.pts[i * K + k] >>> 27, Math.round((LIT * k) / (K - 1)));
+      laid[i * K + k] = (x | (y << 9) | (z << 18) | (light << 27)) >>> 0;
     }
   }
   /** 털끝 위에도 옷이 있는지. 가장자리 밖으로 빠져나온 털은 아니다 */
@@ -212,8 +219,7 @@ export function fitFur(body, grid, cover, fur, look, out, from, to) {
     }
     if (look.curl < 1) straighten(P, K, at, N, len, look.curl);
     for (let k = 0; k < K; k++) for (let a = 0; a < 3; a++) P[k * 3 + a] += p[a];
-    let side = meet(0),
-      lift = 0;
+    const side = meet();
     if (covered) {
       // 옷 밑에서 자란 털: 옷에 닿기 조금 전에 자른다
       if (side) out[b] = cut(where / (K - 1) - 0.003 / len);
@@ -222,10 +228,16 @@ export function fitFur(body, grid, cover, fur, look, out, from, to) {
       trim(b);
       continue;
     }
-    // 옷 밖에서 자란 털: 옷 속으로 들어가면 들어 올려 옷 위로 넘긴다. 그래도 들어가면 옷에 닿는 데까지만 남긴다
-    for (let q = 0; side < 0 && q < LIFTS.length; q++) side = meet((lift = LIFTS[q]));
-    out[b + 1] = Math.round((lift / LIFT_MAX) * 255);
-    if (side) out[b] = cut(where / (K - 1));
+    // 옷 밖에서 자란 털: 옷 속으로 들어가면 옷 위에 눕힌다. 못 눕힌 곳부터는 자른다
+    if (side < 0) {
+      const pick = ((i * 7919) % 97) / 97, // 털마다 조금씩 다른 값(0~1)
+        // 머리와 꼬리의 긴 털은 끝까지 눕히고, 몸의 털은 가장자리만 살짝 덮는다. 길게 덮으면 고개를 숙일 때 옷 위로 선다
+        over = loose ? K : (mix(...OVER, pick) * body.scale * (K - 1)) / len,
+        last = Math.min(where + over, drape(P, K, grid, pick));
+      write(i, p, len);
+      out[b + 1] = 255;
+      if (last < K - 1) out[b] = cut(last / (K - 1));
+    } else if (side) out[b] = cut(where / (K - 1));
     trim(b);
     if (skin) out[b + 2] = Math.round(255 * (1 - smooth(0, 0.022, skin.rim)));
   }

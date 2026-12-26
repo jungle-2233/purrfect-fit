@@ -46,7 +46,8 @@ export function makeTube(body, item, size) {
       : shape.collar
         ? (backLen * shape.collar) / (1 - shape.collar)
         : 0, // 표에 목 높이가 없으면 사진 비율로
-    quilted = makeRelief(item.relief);
+    quilted = makeRelief(item.relief),
+    sleeved = item.templateType === "tshirt" && size.sleeveCm > 0;
   // 1. 목솔기 자리: 목 뒤 아래쪽에서 시작해 옷의 목둘레가 들어맞는 곳까지 올라간다
   const neck = neckSeam(body, neckLen, GIVE, collar);
   // 2. 둘레 방향 눈금 a: 등 가운데 0, 배 가운데 1. 가슴 자리에서 잰 길이로 정한다
@@ -146,7 +147,7 @@ export function makeTube(body, item, size) {
   // 6. 앞다리 구멍
   const spare = spareCloth(wants, fulls, trunk),
     grow = Math.max(1, chestLen / trunk),
-    flat = armholes(body, { rows: ROWS, at, down, backLen });
+    flat = armholes(body, { rows: ROWS, at, down, backLen, sleeved });
   // 7. 두께를 더해 몸에 얹힌 옷 겉면을 만든다
   const lift = new Float32Array(N),
     fold = new Float32Array(N),
@@ -186,7 +187,7 @@ export function makeTube(body, item, size) {
               share(c) < 0.5 ? backLen * lerpList(shape.hem, share(c) * 2) : 0,
             ),
             thick,
-            hole: (on) => armholes(body, { rows: ROWS, at: on, down, backLen, fitted: flat, grow }),
+            hole: (on) => armholes(body, { rows: ROWS, at: on, down, backLen, fitted: flat, grow, sleeved }),
           })
         : null,
     arms = hung?.arms ?? flat,
@@ -235,6 +236,7 @@ export function makeTube(body, item, size) {
     neck,
     collar,
     thick,
+    sleeved,
     fabric: makeFabric(shape, size),
   });
 }
