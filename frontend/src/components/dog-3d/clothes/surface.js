@@ -4,10 +4,13 @@ import { clamp, COLS, mix } from "./grid.js";
 const TOP = COLS / 2; // 등 가운데 칸
 
 /**
- * @param cloth tube.js가 만든 겉면. spot(점 번호, 더 띄울 거리) => 자리, lens = 칸마다의 길이(m), wants = 줄마다 옷의 둘레(m)
+ * @param cloth tube.js가 만든 겉면. spot(점 번호, 더 띄울 거리) => 자리, lens = 칸마다의 길이(m), wants = 줄마다 옷의 둘레(m), hole = 점마다 앞다리 구멍까지의 거리(안쪽은 음수)
  */
-export function makeSurface({ rows, spot, share, wants, lens }) {
+export function makeSurface({ rows, spot, share, wants, lens, hole }) {
   const parts = Float32Array.from({ length: TOP + 1 }, (_, k) => share(TOP - k)); // 등 가운데 0 ~ 배 가운데 1
+  const rowOf = (y) => clamp(Math.round((y / lens[TOP]) * (rows - 1)), 0, rows - 1);
+  /** 칸 c(소수)에서 목솔기부터 밑단까지의 길이 */
+  const longAt = (c) => mix(lens[(c | 0) % COLS], lens[((c | 0) + 1) % COLS], c % 1);
   /** 칸 c(소수)의 목솔기에서 y(m) 내려온 자리. 밑단을 넘으면 밑단에서 멈춘다 */
   function down(c, y, up = 0) {
     const col = ((c % COLS) + COLS) % COLS,
@@ -27,11 +30,18 @@ export function makeSurface({ rows, spot, share, wants, lens }) {
   }
   /** 등 가운데에서 옆으로 x(m)인 칸. 넘으면 배 가운데 */
   function columnOf(x, y) {
-    const i = clamp(Math.round((y / lens[TOP]) * (rows - 1)), 0, rows - 1),
-      goal = clamp((Math.abs(x) * 2) / wants[i], 0, 1);
+    const goal = clamp((Math.abs(x) * 2) / wants[rowOf(y)], 0, 1);
     let k = 1;
     while (k < TOP && parts[k] < goal) k++;
     return TOP + Math.sign(x) * (k - 1 + clamp((goal - parts[k - 1]) / (parts[k] - parts[k - 1] || 1), 0, 1));
+  }
+  /** (x, y)에서 밑단까지 남은 길이(m). 밑단을 넘은 자리면 음수 */
+  const room = (x, y) => longAt(columnOf(x, y)) - y;
+  /** (x, y)에 천이 있는지. 앞다리 구멍이거나 배 가운데를 넘으면 없다 */
+  function covers(x, y) {
+    const c = columnOf(x, y),
+      i = clamp(Math.round((y / longAt(c)) * (rows - 1)), 0, rows - 1);
+    return y >= 0 && Math.abs(x) * 2 <= wants[rowOf(y)] && hole[i * COLS + (Math.round(c) % COLS)] > 0;
   }
   const at = (x, y, up = 0) => down(columnOf(x, y), y, up);
   /** 자리와 그 자리의 세 방향: out = 겉, right = 옆(x가 커지는 쪽), tail = 밑단 쪽 */
@@ -42,7 +52,7 @@ export function makeSurface({ rows, spot, share, wants, lens }) {
       out = unit(cross(tail, right));
     return { p, right, tail, out };
   }
-  return { down, columnOf, at, frame };
+  return { down, columnOf, room, covers, at, frame };
 }
 
 export const minus = (a, b) => a.map((v, k) => v - b[k]);
