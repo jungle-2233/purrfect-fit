@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password
 from app.codes.seed import sync_codes
-from app.core.db import engine
+from app.core.db import engine, import_models
 from app.orders.models import Order, OrderItem
 from app.products.aliases import sync_aliases
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
@@ -80,6 +80,8 @@ def _get_or_create_demo_seller_user(db: Session) -> tuple[User, SellerStore | No
 
 def ensure_seller_seed(db: Session) -> None:
     """판매자센터 데모용 초기 데이터를 멱등하게 적재한다."""
+    # 단독 실행 시에도 후기의 외래 키가 참조하는 pets 등을 등록한다.
+    import_models()
     sync_codes(db)
     sync_aliases(db)
 
