@@ -4,10 +4,12 @@
 그래서 그 답은 쓰지 않고 비워 둔다.
 """
 
+from collections.abc import Sequence
+
 import numpy as np
 from PIL import Image
 
-from .models import Dog, match_texts
+from .models import Dog, match_texts, see_image
 
 EARS = {
     "drop": [
@@ -63,7 +65,7 @@ def read_ears(dogs: dict[str, Dog]) -> tuple[str | None, str | None]:
     faces = [dog for dog in dogs.values() if dog.scores[:5].min() >= FACE_SCORE]
     if not faces:
         return None, "얼굴이 보이는 사진이 없음"
-    results = [match_texts(_crop(dog, head=True), EARS) for dog in faces]
+    results = [match_texts(see_image(_crop(dog, head=True)), EARS) for dog in faces]
     score = {name: float(np.mean([result[name] for result in results])) for name in EARS}
     best, second = sorted(score, key=score.get, reverse=True)[:2]
     if best == "semi":
@@ -73,11 +75,14 @@ def read_ears(dogs: dict[str, Dog]) -> tuple[str | None, str | None]:
     return best, None
 
 
-def read_curl(dogs: dict[str, Dog]) -> tuple[float | None, str | None]:
+def see_bodies(dogs: dict[str, Dog]) -> list[np.ndarray]:
+    """배경을 지운 몸 사진들. 곱슬 여부와 견종을 고를 때 함께 쓴다."""
+    return [see_image(_crop(dog, head=False)) for dog in dogs.values()]
+
+
+def read_curl(bodies: Sequence[np.ndarray]) -> tuple[float | None, str | None]:
     """뚜렷하게 곱슬이면 1(기본 강아지만큼). 얼마나 곱슬인지는 사진으로 알 수 없다."""
-    if not dogs:
-        return None, "쓸 수 있는 사진이 없음"
-    results = [match_texts(_crop(dog, head=False), FUR) for dog in dogs.values()]
+    results = [match_texts(body, FUR) for body in bodies]
     if np.mean([result["curly"] - result["straight"] for result in results]) >= CURL_LEAD:
         return 1.0, None
     return None, "곱슬인지 뚜렷하지 않음 (곧은 털과 물결 털은 구분하지 못함)"

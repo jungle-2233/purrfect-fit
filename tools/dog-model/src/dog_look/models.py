@@ -3,6 +3,7 @@
 모두 Apache-2.0이고 유료 API는 쓰지 않는다.
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -104,13 +105,32 @@ def find_dog(image: Image.Image) -> Dog | None:
     return Dog(image, mask, pose["keypoints"].numpy().copy(), pose["scores"].numpy())
 
 
+def _unit(found) -> np.ndarray:
+    found = getattr(found, "pooler_output", found)
+    return torch.nn.functional.normalize(found, dim=-1).numpy()
+
+
+@cache
 @torch.no_grad()
-def match_texts(image: Image.Image, groups: dict[str, list[str]]) -> dict[str, float]:
-    """사진이 각 설명 묶음과 얼마나 맞는지. 숫자끼리의 차이만 뜻이 있다."""
+def _see_texts(texts: tuple[str, ...]) -> np.ndarray:
+    # 사진마다 다시 계산하면 아주 느려서 문장은 처음 한 번만 계산한다
     model, processor = _load("match")
-    texts = [f"this is a photo of {text}." for group in groups.values() for text in group]
-    inputs = processor(
-        text=texts, images=image, padding="max_length", max_length=64, return_tensors="pt"
-    )
-    logits = iter(model(**inputs).logits_per_image[0].tolist())
-    return {name: sum(next(logits) for _ in group) / len(group) for name, group in groups.items()}
+    sentences = [f"this is a photo of {text}." for text in texts]
+    inputs = processor(text=sentences, padding="max_length", max_length=64, return_tensors="pt")
+    return _unit(model.get_text_features(**inputs))
+
+
+@torch.no_grad()
+def see_image(image: Image.Image) -> np.ndarray:
+    """설명과 견줄 수 있게 바꾼 사진. match_texts에 넣는다."""
+    model, processor = _load("match")
+    return _unit(model.get_image_features(**processor(images=image, return_tensors="pt")))[0]
+
+
+def match_texts(view: np.ndarray, groups: Mapping[str, Sequence[str]]) -> dict[str, float]:
+    """사진이 각 설명 묶음과 얼마나 맞는지. 숫자끼리의 차이만 뜻이 있다."""
+    scale = _load("match")[0].logit_scale.exp().item()
+    return {
+        name: float((_see_texts(tuple(texts)) @ view).mean() * scale)
+        for name, texts in groups.items()
+    }

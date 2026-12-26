@@ -7,7 +7,8 @@ import { fetchDogProfile, isStorageFull, saveDogProfile } from "@/entities/pet/a
 import { focusField } from "../focusField";
 import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
-import { setImage } from "@/entities/pet/images";
+import { imagesOf, setImage } from "@/entities/pet/images";
+import { syncPetModel } from "@/entities/pet/petModel";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 
@@ -77,6 +78,7 @@ export function useDogProfile() {
       await saveDogProfile(profile);
       setSaved(profile);
       setStatus("saved");
+      void syncPetModel(imagesOf(profile));
     } catch (error) {
       setStatus(isStorageFull(error) ? "storageFull" : "saveFailed");
     }
