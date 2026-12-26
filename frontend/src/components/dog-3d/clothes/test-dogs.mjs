@@ -21,8 +21,8 @@ const TUBES = ["1428-cream", "1429-blue", "1531-orange", "1650-cream"].map((name
   JSON.parse(readFileSync(new URL(`dress-test/likalika-${name}/item.json`, PUBLIC))),
 );
 
-/** id = 강아지 폴더 이름. curly-white는 콩이의 치수로, 나머지는 품종의 보통 치수로 만든다. */
-function readBody(id) {
+/** id = 강아지 폴더 이름. 강아지 파일의 머리말(meta)과 배열(a) */
+export function readDog(id) {
   const mine = id === "curly-white";
   let file = readFileSync(new URL(`${mine ? "dogs" : "breed-test"}/${id}/dog.bin`, PUBLIC));
   if (file[0] === 0x1f && file[1] === 0x8b) file = gunzipSync(file);
@@ -32,11 +32,17 @@ function readBody(id) {
     a = {};
   for (const [name, [type, from, length]] of Object.entries(meta.arrays))
     a[name] = new TYPES[type](data, 4 + n + from, length);
+  return { meta, a };
+}
+
+/** curly-white는 콩이의 치수로, 나머지는 품종의 보통 치수로 만든다. */
+function readBody(id) {
+  const { meta, a } = readDog(id);
   const fur = { n: meta.strands };
   for (const name of ["root", "col", "bone", "wgt", "nor", "pts"]) fur[name] = a[name];
   const skin = { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt };
   const breed = { reach: 0.12, ...meta.breed };
-  return makeBody({ meta, reach: breed.reach, skin, fur }, fitDog(mine ? KONG : {}, {}, breed));
+  return makeBody({ meta, reach: breed.reach, skin, fur }, fitDog(id === "curly-white" ? KONG : {}, {}, breed));
 }
 
 /** 강아지에게 네 벌을 사이즈마다 입힌 결과. 계산이 길어 한 번만 하고, 강아지마다 테스트 파일을 나눠 동시에 돌린다. */

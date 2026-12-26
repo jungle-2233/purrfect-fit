@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { Motion } from './motion.js';
 import { fitDog, fitPos, fitUniforms, FIT_GLSL } from './fit.js';
 import { growFur } from './grow.js';
-import { applyLook, lookUniforms, LOOK_GLSL } from './look.js';
+import { applyLook, isLook, lookUniforms, LOOK_GLSL } from './look.js';
+import { readBasis, toRatios } from './proportions.js';
+import { readTones } from './tones.js';
 import { clothUniforms } from '../clothes/cloth-shader.js';
 import { LIFT_MAX } from '../clothes/hair.js';
 import { createWardrobe } from '../clothes/wear.js';
@@ -99,7 +101,7 @@ void main() {
 const FLAT = `in vec3 vC; out vec4 o; void main() { o = vec4(vC, 1.); }`;
 const SKIN_VERT = /* glsl */`
 in vec4 aNor, aCol, aBone, aWgt; in float aUnder; out vec3 vC, vN, vP; out float vAo, vUnder;   // aUnder = 옷에 덮인 살(1 = 가장자리 가까이, 2 = 깊이)
-void main() { vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = NOW(aBone.xyz, w); float ear = earPart(position, aBone.xyz, w); mat3 turn; vec3 q = fitPos(earShape(position, ear, turn)), p = vec4(puff(q, q, aWgt.z), 1.) * A; float open = earOpen(position, ear); vC = aCol.rgb * aCol.rgb; vC = mix(vC, tint(vec3(.62), position, ear), max(step(.01, aWgt.w), open) * .85 * uTint[0].a); vC = mix(vC, vC * .6 + vec3(.30, .19, .16), open * uTint[0].a * .5); vAo = mix(aCol.w, 1., open); vUnder = aUnder; vN = vec4(turn * aNor.xyz, 0.) * A; vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+void main() { vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = NOW(aBone.xyz, w); float ear = earPart(position, aBone.xyz, w); mat3 turn; vec3 q = fitPos(earShape(position, ear, turn)), p = vec4(puff(q, q, aWgt.z), 1.) * A; float open = earOpen(position, ear); vC = aCol.rgb * aCol.rgb; vC = mix(vC, tint(uPale.a > 0. ? vC : vec3(.62), position, ear), max(step(.01, aWgt.w), open) * .85 * uTint[0].a); vC = mix(vC, vC * .6 + vec3(.30, .19, .16), open * uTint[0].a * .5); vAo = mix(aCol.w, 1., open); vUnder = aUnder; vN = vec4(turn * aNor.xyz, 0.) * A; vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
   if (aUnder > 0.) { vAo *= .6; vec4 back = projectionMatrix * viewMatrix * vec4(p + normalize(p - cameraPosition) * .02 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; } }`;
 const SKIN_FRAG = /* glsl */`
 in vec3 vC, vN, vP; in float vAo, vUnder; out vec4 o;
@@ -220,7 +222,10 @@ export async function loadDog(renderer, base, signal, level = 0) {
     dog.feetZ = (at([0.043, 0.015, 0.124])[2] + at([0.043, 0.015, -0.15])[2]) / 2; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); return f;
   }
   // 특징 값(DogLook)에 맞춰 귀, 털, 비율을 바꾼다. null이면 기본 강아지
-  function setLook(look) { const r = applyLook(U, look, native ? null : breed); looks = look?.version === 1; hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, r.ratios); }
+  // 3D 파일을 재는 일은 사진 특징을 처음 받을 때 한 번만 한다
+  let basis = null, tones;
+  const measured = () => basis ??= readBasis({ meta, reach: breed.reach, skin: { pos: a.sPos, idx: a.sIdx }, fur, eye: a.EyeP }, breed);
+  function setLook(look) { if (isLook(look) && !native) tones ??= readTones(fur.col); const r = applyLook(U, look, native ? null : breed, tones), seen = isLook(look) ? look.ratios : null; looks = isLook(look); hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, Object.values(seen ?? {}).some(Number.isFinite) ? toRatios(seen, measured()) : {}); }
   let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     group, motion, breed, wear: wardrobe.wear, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },

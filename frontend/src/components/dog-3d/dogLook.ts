@@ -7,14 +7,18 @@ export type LookColor = string | null;
  * 보여주기용이다. 옷 사이즈 판정에는 쓰지 않는다.
  */
 export type DogLook = {
-  version: 1;
+  /** 2: ratios가 배율에서 사진에서 잰 값으로 바뀌고 colors.white가 생겼다. */
+  version: 2;
   ears: {
     /** prick: 선 귀, semi: 반 접힌 귀, drop: 늘어진 귀 */
     shape: "prick" | "semi" | "drop" | null;
     /** 기본 귀 길이의 몇 배인지 */
     length: number | null;
   };
-  /** base는 온몸의 바탕색이고, 나머지는 그 부위만 덮어쓴다. */
+  /**
+   * base는 온몸의 바탕색이고, 나머지는 그 부위만 덮어쓴다.
+   * 기본 강아지에 색 있는 털과 흰 털이 함께 있으면 색 있는 털에만 쓴다. white는 흰 털의 색이다.
+   */
   colors: {
     base: LookColor;
     back: LookColor;
@@ -25,12 +29,13 @@ export type DogLook = {
     muzzle: LookColor;
     tail: LookColor;
     ears: LookColor;
+    white: LookColor;
   };
   /** 0은 곧은 털, 1은 기본 강아지만큼 곱슬곱슬한 털 */
   curl: number | null;
   /** 기본 털 길이의 몇 배인지 */
   furLength: number | null;
-  /** 등 길이와 견준 비율이 기본 강아지의 몇 배인지 */
+  /** 옆모습에서 잰 비율. 몸통 길이로 나눈 값이고, muzzle만 눈가의 얼굴 두께로 나눈다. */
   ratios: {
     legs: number | null;
     tail: number | null;
