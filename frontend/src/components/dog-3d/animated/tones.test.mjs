@@ -24,7 +24,7 @@ const WHITE_PARTS = {
   배: (x, y, z) => Math.abs(x) < 0.02 && y < 0.18 && z > -0.06 && z < 0.03,
   발: (x, y) => y < 0.03,
 };
-const BACK = (x, y, z) => y > 0.27 && z > -0.1 && z < 0.05;
+const BACK = (x, y, z) => y > 0.27 && y < 0.31 && z > -0.05 && z < 0.05; // 말린 꼬리 끝의 흰 털은 뺀다
 
 for (const id of ["shiba", "shiba-black"]) {
   const dog = readDog(id);

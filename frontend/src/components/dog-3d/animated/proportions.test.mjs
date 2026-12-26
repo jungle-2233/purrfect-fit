@@ -26,8 +26,8 @@ test("사진에서 잰 비율이 3D에서도 그 비율로 나온다", () => {
 test("기준은 강아지 파일에서 나온다: 다리가 짧은 파일이면 기준도 짧아진다", () => {
   const short = readBasis(shiba, { ...breed, ratios: { ...breed.ratios, legs: 0.7 } });
   assert.ok(short.base.legs < basis.base.legs - 0.05);
-  const [curly, own] = load("curly-white");
-  assert.ok(Math.abs(readBasis(curly, own).base.legs - basis.base.legs) > 0.05);
+  const [shihTzu, own] = load("shih-tzu");
+  assert.ok(readBasis(shihTzu, own).base.legs < basis.base.legs - 0.05);
 });
 
 test("못 잰 값과 터무니없는 값은 원래 모양을 쓴다", () => {
