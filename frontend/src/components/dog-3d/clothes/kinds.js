@@ -64,7 +64,7 @@ export const KINDS = {
     parts: {
       lapel: { leafCm: 4.6, pointCm: 1.6, open: "back" },
       buttons: { atCm: pairs(2.2, [8.5, 13]), widthCm: 1.6, color: "#4a3526" },
-      pockets: { atCm: pairs(6.4, [17.5]), widthCm: 5.2, heightCm: 4.8, flapCm: 1.7 },
+      pockets: { atCm: pairs(6, [17.5]), widthCm: 5.2, heightCm: 4.8, flapCm: 1.7 },
     },
   },
   mustang: {
