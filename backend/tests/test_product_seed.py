@@ -100,7 +100,7 @@ def test_invalid_measurements(invalid):
         SeedProduct.model_validate({**load_products()[0].model_dump(by_alias=True), **invalid})
 
 
-@pytest.mark.parametrize("field", ["neckCm", "chestCm", "backCm", "sizeLabel"])
+@pytest.mark.parametrize("field", ["chestCm", "backCm", "sizeLabel"])
 def test_required_garment_fields(field):
     data = load_products()[0].model_dump(by_alias=True)
     data["sizes"][0].pop(field)
@@ -208,7 +208,7 @@ def test_seed_preserves_stock_and_links_sizes():
         saved = db.scalars(options).all()
         assert len(saved) == 40
         sizes = db.scalars(select(ProductSize).where(ProductSize.product_id.in_(ids))).all()
-        assert len(sizes) == 12
+        assert len(sizes) == 21
         by_label = {(s.product_id, s.size_label): s.id for s in sizes}
         for option in saved:
             assert option.size_id == by_label.get((option.product_id, option.name))

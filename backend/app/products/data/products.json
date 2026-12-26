@@ -289,28 +289,50 @@
         "text": "레이스 밑단 · 밑단에 레이스가 달려 있어요."
       }
     ],
-    "sizes": [],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": null,
+        "chestCm": 32,
+        "backCm": 23,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": null,
+        "chestCm": 36,
+        "backCm": 26,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": null,
+        "chestCm": 40,
+        "backCm": 28,
+        "sortOrder": 2
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
     ]
   },
@@ -880,30 +902,65 @@
         "text": "사이즈 선택 · 목둘레와 가슴둘레를 함께 확인해 주세요."
       }
     ],
-    "sizes": [],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": 30,
+        "chestCm": 34,
+        "backCm": 24,
+        "sortOrder": 0,
+        "chestMinCm": 30,
+        "adjustableParts": [
+          "chest"
+        ]
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": 32,
+        "chestCm": 40,
+        "backCm": 27,
+        "sortOrder": 1,
+        "chestMinCm": 35,
+        "adjustableParts": [
+          "chest"
+        ]
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": 34,
+        "chestCm": 48,
+        "backCm": 32,
+        "sortOrder": 2,
+        "chestMinCm": 44,
+        "adjustableParts": [
+          "chest"
+        ]
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
-    ]
+    ],
+    "isStretchy": false
   },
   {
     "productId": "674e4aaf-8f21-45b7-940a-fd16489f09a6",
@@ -987,28 +1044,50 @@
         "text": "방한용 누빔 · 쌀쌀한 날 입히기 좋은 누빔 조끼예요."
       }
     ],
-    "sizes": [],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": null,
+        "chestCm": 30,
+        "backCm": 20,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": null,
+        "chestCm": 35,
+        "backCm": 25,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": null,
+        "chestCm": 40,
+        "backCm": 30,
+        "sortOrder": 2
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
     ]
   },
