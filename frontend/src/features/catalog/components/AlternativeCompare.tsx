@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import type { DogProfile } from "@/entities/pet/types";
 import { type Alternative, findAlternatives, noPickReason, similarText } from "../alternatives";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { isEdible, petFit } from "../petFit";
-import type { Product } from "../types";
+import type { MemberDog, Product } from "../types";
 import { AlternativeCards, OriginalProduct } from "./AlternativeCards";
 import { AlternativeTable } from "./AlternativeTable";
 
-function Summary({ best, dog }: { best: Alternative; dog: DogProfile }) {
+function Summary({ best, dog }: { best: Alternative; dog: MemberDog }) {
   if (!best.fit?.recommended) return <p className="rounded-2xl bg-warn-soft p-5 text-sm">{noPickReason(best, dog)}</p>;
   return (
     <div className="rounded-2xl border border-safe/20 bg-safe-soft p-5">

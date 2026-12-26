@@ -1,17 +1,31 @@
+import { ApiError, apiRequest } from "@/lib/apiClient";
+import { changesOf } from "./changes";
 import { imageUrlOf } from "./images";
-import type { DogProfile } from "./types";
+import type { DogProfile, DogProfileInput, PetImage } from "./types";
 
-// shortcut: 백엔드가 없어 이 브라우저에만 저장한다. 강아지 API가 생기면 이 파일의 두 함수만 바꾼다.
-const STORAGE_KEY = "dog-profile";
+type PetResponse = Omit<DogProfile, "photoUrl" | "images">;
+
 /** 프로필을 저장하면 헤더 사진처럼 이미 떠 있는 화면에도 알린다. */
 export const DOG_PROFILE_CHANGE = "dog-profile-change";
 
+// shortcut: S3가 없어 사진은 이 브라우저에만 저장한다. 사진 API가 생기면 서버가 준 imageUrl로 바꾼다.
+const photoKey = (petId: string) => `dog-photos:${petId}`;
+const NEW_PHOTO_KEY = photoKey("new");
+
+function toProfile(pet: PetResponse): DogProfile {
+  const images = JSON.parse(localStorage.getItem(photoKey(pet.petId)) ?? "[]") as PetImage[];
+  return { ...pet, images, photoUrl: imageUrlOf(images, "front") };
+}
+
+/** 먼저 등록한 강아지 한 마리. 없으면 null이고, 로그인하지 않았으면 isLoginRequired인 오류를 던진다. */
 export async function fetchDogProfile(): Promise<DogProfile | null> {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (!saved) return null;
-  const profile = JSON.parse(saved) as DogProfile;
-  const images = profile.images ?? []; // 방향별 사진을 받기 전에 저장한 프로필에는 images가 없다
-  return { ...profile, images, photoUrl: imageUrlOf(images, "front") ?? profile.photoUrl };
+  // shortcut: 1주차는 한 마리만 다룬다. 여러 마리로 늘릴 때 petId를 받는다.
+  const [pet] = await apiRequest<PetResponse[]>("/api/pets");
+  return pet ? toProfile(pet) : null;
+}
+
+export function isLoginRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
 }
 
 /** 사진이 커서 브라우저 저장 공간이 모자란 실패인지 */
@@ -19,9 +33,34 @@ export function isStorageFull(error: unknown): boolean {
   return error instanceof DOMException && ["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"].includes(error.name);
 }
 
-export async function saveDogProfile(profile: DogProfile): Promise<void> {
-  // 정면 사진이 두 번 저장되지 않게 images에만 둔다. 읽을 때 photoUrl을 다시 채운다.
-  const photoUrl = imageUrlOf(profile.images, "front") === null ? profile.photoUrl : null;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...profile, photoUrl }));
+/**
+ * saved가 없으면 새로 등록하고, 있으면 고친 칸만 보낸다. 서버에 저장된 결과를 돌려준다.
+ * saved는 화면을 열 때의 값, latest는 저장하기 직전에 다시 읽은 값이다.
+ */
+export async function saveDogProfile(
+  next: DogProfileInput,
+  saved: DogProfile | null,
+  latest: DogProfile | null = saved,
+): Promise<DogProfile> {
+  const photos = JSON.stringify(next.images);
+  // 저장 공간이 모자라면 서버에 저장하기 전에 멈춘다. 등록한 뒤에 멈추면 다시 누를 때 두 마리가 된다.
+  localStorage.setItem(saved ? photoKey(saved.petId) : NEW_PHOTO_KEY, photos);
+  let pet: PetResponse;
+  try {
+    pet = saved
+      ? await apiRequest<PetResponse>(`/api/pets/${saved.petId}`, { method: "PATCH", body: changesOf(next, saved, latest ?? saved) })
+      : await apiRequest<PetResponse>("/api/pets", { method: "POST", body: toBody(next) });
+  } finally {
+    if (!saved) localStorage.removeItem(NEW_PHOTO_KEY);
+  }
+  if (!saved) localStorage.setItem(photoKey(pet.petId), photos);
   window.dispatchEvent(new Event(DOG_PROFILE_CHANGE));
+  return toProfile(pet);
+}
+
+/** 사진은 아직 서버가 받지 않는다. */
+function toBody({ images: _images, photoUrl: _photoUrl, ...body }: DogProfileInput) {
+  void _images;
+  void _photoUrl;
+  return body;
 }
