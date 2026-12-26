@@ -17,9 +17,11 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.models.test import TestModel
 
+from app.core import ai as ai_module
 from app.core.ai import (
     AiCallError,
     AiCompatEndpoint,
+    close_shared_models,
     resolve_model,
     run_agent_guarded,
 )
@@ -401,3 +403,85 @@ def test_run_agent_guarded_maps_provider_error_without_leaking_secret(
     assert "sk-secret-must-not-leak" not in str(exc_info.value)
     assert "sk-secret-must-not-leak" not in caplog.text
     assert "'error_detail': 'RuntimeError'" in caplog.text
+
+
+def test_resolve_model_shares_openai_and_google_instances_within_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    openai_key_val = "shared-openai-val-xyz"
+    gemini_key_val = "shared-gemini-val-xyz"
+    monkeypatch.setattr(ai_module.settings, "llm_provider", "openai")
+    monkeypatch.setattr(ai_module.settings, "llm_model", "gpt-6-luna")
+    monkeypatch.setattr(ai_module.settings, "llm_api_mode", "responses")
+    monkeypatch.setattr(ai_module.settings, "openai_api_key", SecretStr(openai_key_val))
+    monkeypatch.setattr(ai_module.settings, "gemini_api_key", SecretStr(gemini_key_val))
+
+    async def exercise() -> tuple[object, object, object, object, object]:
+        try:
+            o1, _ = resolve_model()
+            o2, _ = resolve_model()
+            o_retry, _ = resolve_model(max_retries=1)
+            g1, _ = resolve_model("gemini-2.5-flash", provider="google")
+            g2, _ = resolve_model("gemini-2.5-flash", provider="google")
+
+            loop = asyncio.get_running_loop()
+            registry_keys = repr(list(ai_module._shared_models_by_loop[loop].keys()))
+            assert openai_key_val not in registry_keys
+            assert gemini_key_val not in registry_keys
+
+            return o1, o2, o_retry, g1, g2
+        finally:
+            await close_shared_models()
+
+    o1, o2, o_retry, g1, g2 = asyncio.run(exercise())
+
+    assert o1 is o2
+    assert o1 is not o_retry
+    assert g1 is g2
+
+
+def test_resolve_model_does_not_share_across_loops_or_compat_endpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ai_module.settings, "llm_provider", "openai")
+    monkeypatch.setattr(ai_module.settings, "llm_model", "gpt-6-luna")
+    monkeypatch.setattr(ai_module.settings, "llm_api_mode", "responses")
+    monkeypatch.setattr(ai_module.settings, "openai_api_key", SecretStr("loop-test-key"))
+
+    async def resolve_once() -> tuple[object, object, object]:
+        try:
+            default_model, _ = resolve_model()
+            endpoint = AiCompatEndpoint(
+                base_url="https://compat.example.invalid/v1",
+                api_key=SecretStr("compat-key"),
+            )
+            compat1, _ = resolve_model("llama-3.3-70b", compat_endpoint=endpoint)
+            compat2, _ = resolve_model("llama-3.3-70b", compat_endpoint=endpoint)
+            return default_model, compat1, compat2
+        finally:
+            await close_shared_models()
+
+    first_default, compat1, compat2 = asyncio.run(resolve_once())
+    second_default, _, _ = asyncio.run(resolve_once())
+
+    assert first_default is not second_default
+    assert compat1 is not compat2
+
+
+def test_close_shared_models_clears_current_loop_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ai_module.settings, "llm_provider", "openai")
+    monkeypatch.setattr(ai_module.settings, "llm_model", "gpt-6-luna")
+    monkeypatch.setattr(ai_module.settings, "llm_api_mode", "responses")
+    monkeypatch.setattr(ai_module.settings, "openai_api_key", SecretStr("close-test-key"))
+
+    async def exercise() -> tuple[object, object]:
+        m1, _ = resolve_model()
+        await close_shared_models()
+        m2, _ = resolve_model()
+        await close_shared_models()
+        return m1, m2
+
+    m1, m2 = asyncio.run(exercise())
+    assert m1 is not m2

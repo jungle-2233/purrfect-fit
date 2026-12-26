@@ -13,11 +13,13 @@ DB 세션은 절대 받지 않는다. 호출자는 AI 호출 전후로 짧은 DB
 """
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
+from weakref import WeakKeyDictionary
 
 from google.genai.types import HttpRetryOptions
 from openai import AsyncOpenAI
@@ -50,6 +52,13 @@ AiErrorCode = Literal[
 # 실시간 파싱 외 배치(후기 요약·VLM) 호출자는 timeout_seconds를 넉넉히 지정한다.
 DEFAULT_TIMEOUT_SECONDS = 15.0
 
+# 고정 env(openai/google) 모델 인스턴스를 이벤트 루프별로 공유해 HTTP 커넥션을 재사용한다.
+# WeakKeyDictionary로 종료된 루프(예: 테스트의 asyncio.run)는 자동 수거된다.
+_ModelKey = tuple[AiProvider, str, AiApiMode | None, int, str]
+_shared_models_by_loop: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[_ModelKey, tuple[Model, str]]
+] = WeakKeyDictionary()
+
 
 class AiCallError(RuntimeError):
     """도메인 호출자가 실패 원인별로 복구 정책을 결정할 수 있게 정규화한 AI 실행 오류."""
@@ -79,6 +88,44 @@ class AiRunResult[TOutput]:
     model_name: str
     usage: RunUsage | None
     elapsed_ms: int
+
+
+def _hash_secret(secret: str) -> str:
+    """메모리 내 레지스트리 키에 평문 API 키가 남지 않도록 SHA-256 해시만 쓴다."""
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def _get_current_loop_registry() -> dict[_ModelKey, tuple[Model, str]] | None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+    return _shared_models_by_loop.setdefault(loop, {})
+
+
+async def _close_model_client(model: Model) -> None:
+    try:
+        if isinstance(model, (OpenAIResponsesModel, OpenAIChatModel)):
+            await model.client.close()
+        elif isinstance(model, GoogleModel):
+            await model.client.aio.aclose()
+    except Exception as error:  # noqa: BLE001 - 종료 시 다른 클라이언트 정리 계속 진행
+        logger.warning("ai_client_close_failed error_type=%s", type(error).__name__)
+
+
+async def close_shared_models() -> None:
+    """현재 이벤트 루프에서 공유 중인 AI 클라이언트 커넥션 풀을 닫고 비운다."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    registry = _shared_models_by_loop.pop(loop, None)
+    if not registry:
+        return
+
+    for model, _label in registry.values():
+        await _close_model_client(model)
 
 
 def _require_secret(secret: SecretStr | None, label: str) -> str:
@@ -160,17 +207,45 @@ def resolve_model(
 
     if effective_provider == "google":
         api_key = _require_secret(cfg.gemini_api_key, "GEMINI_API_KEY")
+        registry = _get_current_loop_registry() if cfg is settings else None
+        cache_key: _ModelKey = (
+            "google",
+            effective_model,
+            None,
+            max_retries,
+            _hash_secret(api_key),
+        )
+        if registry is not None and cache_key in registry:
+            return registry[cache_key]
+
         # google-genai 기본 HttpRetryOptions.attempts는 5이므로 명시적으로 덮어쓴다.
         google_provider = GoogleProvider(
             api_key=api_key,
             retry_options=HttpRetryOptions(attempts=max_retries + 1),
         )
-        return GoogleModel(effective_model, provider=google_provider), f"google:{effective_model}"
+        entry = (
+            GoogleModel(effective_model, provider=google_provider),
+            f"google:{effective_model}",
+        )
+        if registry is not None:
+            registry[cache_key] = entry
+        return entry
 
     api_key = _require_secret(cfg.openai_api_key, "OPENAI_API_KEY")
     effective_mode: AiApiMode = api_mode or cfg.llm_api_mode or "responses"
+    registry = _get_current_loop_registry() if cfg is settings else None
+    cache_key = (
+        "openai",
+        effective_model,
+        effective_mode,
+        max_retries,
+        _hash_secret(api_key),
+    )
+    if registry is not None and cache_key in registry:
+        return registry[cache_key]
+
     # openai 경로는 공식 OpenAI 엔드포인트만 사용해 키가 타사 호스트로 전송되지 않게 한다.
-    return _build_openai_model(
+    entry = _build_openai_model(
         model_name=effective_model,
         base_url=None,
         api_key=api_key,
@@ -178,6 +253,9 @@ def resolve_model(
         max_retries=max_retries,
         label_prefix="openai",
     )
+    if registry is not None:
+        registry[cache_key] = entry
+    return entry
 
 
 def _resolve_model_label(model: Model | str | None, agent: Agent[Any, Any]) -> str:
