@@ -15,7 +15,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: ["배 길이"],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한", "다리 끼움 없음"],
+    tags: ["cold_protection", "no_leg_insertion"],
     alreadyPurchased: false,
     review: { sampleCount: 2, summary: null, sourceReviewIds: ["rev-01"] },
     imageUrl: "/figma-1223/prod-moyapet-vest.png",
@@ -35,7 +35,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한", "하네스"],
+    tags: ["cold_protection", "harness"],
     alreadyPurchased: false,
     review: {
       sampleCount: 10,
@@ -59,7 +59,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한", "다리 끼움 없음"],
+    tags: ["cold_protection", "no_leg_insertion"],
     alreadyPurchased: false,
     review: {
       sampleCount: 8,
@@ -83,7 +83,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["하네스", "다리 끼움 없음"],
+    tags: ["harness", "no_leg_insertion"],
     alreadyPurchased: false,
     review: {
       sampleCount: 8,
@@ -107,7 +107,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: ["닭고기"],
     unknownIngredients: [],
-    tags: ["사료"],
+    tags: ["food"],
     alreadyPurchased: false,
     review: {
       sampleCount: 15,
@@ -131,7 +131,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: ["연어"],
     unknownIngredients: [],
-    tags: ["부드러운 식감", "소포장"],
+    tags: ["soft_texture", "small_pack"],
     alreadyPurchased: false,
     review: {
       sampleCount: 7,
@@ -155,7 +155,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: ["연어"],
     unknownIngredients: [],
-    tags: ["부드러운 식감", "소포장"],
+    tags: ["soft_texture", "small_pack"],
     alreadyPurchased: false,
     review: {
       sampleCount: 9,
@@ -179,7 +179,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: ["발 둘레"],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한", "눈길"],
+    tags: ["cold_protection", "snowy_road"],
     alreadyPurchased: false,
     review: { sampleCount: 2, summary: null, sourceReviewIds: ["rev-10"] },
     imageUrl: "/figma-1223/prod-snow-shoes.png",
@@ -199,7 +199,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한", "등판 지퍼", "다리 끼움 없음"],
+    tags: ["cold_protection", "back_zipper", "no_leg_insertion"],
     alreadyPurchased: false,
     review: {
       sampleCount: 14,
@@ -223,7 +223,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: ["배 길이"],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한"],
+    tags: ["cold_protection"],
     alreadyPurchased: false,
     review: { sampleCount: 1, summary: null, sourceReviewIds: ["rev-12"] },
     imageUrl: "/figma-1223/prod-padding-a.png",
@@ -243,7 +243,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["방한", "다리 끼움"],
+    tags: ["cold_protection", "leg_insertion", "all_in_one"],
     alreadyPurchased: false,
     review: {
       sampleCount: 11,
@@ -267,7 +267,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     missingParts: [],
     ingredients: [],
     unknownIngredients: [],
-    tags: ["이동", "여행"],
+    tags: ["transport", "travel"],
     alreadyPurchased: true,
     purchasedLabel: "이전 구매 기록 있음 (예시)",
     review: {
