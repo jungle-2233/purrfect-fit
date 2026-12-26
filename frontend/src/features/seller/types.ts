@@ -22,7 +22,7 @@ export interface SellerDashboardKpis {
 }
 
 export interface SellerUrgentRequest {
-  id: string;
+  requestId: string;
   productId: string;
   productName: string;
   type: "ai_extract" | "fit_correction" | "ingredient_check";

@@ -68,7 +68,7 @@ function UrgentRequestsCard({ requests }: { requests: SellerUrgentRequest[] }) {
       ) : (
         <ul className="divide-y divide-(--line)">
           {requests.slice(0, 5).map((request) => (
-            <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+            <li key={request.requestId} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <SellerStatusBadge
