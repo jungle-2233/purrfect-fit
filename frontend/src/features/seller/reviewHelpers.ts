@@ -56,26 +56,6 @@ const ANSWER_LABEL_MAP: Record<string, Record<string, string>> = {
   },
 };
 
-const BREED_LABELS: Record<string, string> = {
-  maltipoo: "말티푸",
-  maltese: "말티즈",
-  pomeranian: "포메라니안",
-  shih_tzu: "시추",
-  chihuahua: "치와와",
-  pug: "퍼그",
-  shiba: "시바견",
-  poodle: "푸들",
-  bichon: "비숑",
-  yorkshire_terrier: "요크셔테리어",
-  dachshund: "닥스훈트",
-  welsh_corgi: "웰시코기",
-  french_bulldog: "프렌치불독",
-  golden_retriever: "골든 리트리버",
-  jindo: "진돗개",
-  mix: "믹스",
-  etc: "기타",
-};
-
 const SOURCE_LABELS: Record<string, string> = {
   form: "직접 작성 후기",
   agent: "AI 대화 후기",
@@ -105,19 +85,14 @@ export function formatReviewSource(source: string): string {
   return SOURCE_LABELS[source] ?? source;
 }
 
-export function formatBreedLabel(breed: string | null): string | null {
-  if (!breed) return null;
-  return BREED_LABELS[breed] ?? breed;
-}
-
 export function formatPetProfile(
   review: Pick<
     SellerReviewItem,
-    "productCategory" | "breed" | "weightKg" | "chestCm" | "sizeLabel"
+    "productCategory" | "weightKg" | "chestCm" | "sizeLabel"
   >,
+  breedLabel: string | null = null,
 ): string[] {
   const parts: string[] = [];
-  const breedLabel = formatBreedLabel(review.breed);
   const hideChest = NON_WEARABLE_CATEGORIES.has(review.productCategory);
 
   if (breedLabel) parts.push(breedLabel);

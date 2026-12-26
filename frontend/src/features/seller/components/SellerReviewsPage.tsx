@@ -33,7 +33,11 @@ function ReviewsError({ message, onRetry }: { message: string; onRetry: () => vo
 function ReviewSummaryKpis({ summary }: { summary: SellerReviewsResponse["summary"] }) {
   const items = [
     { label: "전체 리뷰 수", value: `${summary.totalCount}건`, accent: false },
-    { label: "평균 평점", value: `${summary.averageRating.toFixed(1)}점`, accent: true },
+    {
+      label: "평균 평점",
+      value: summary.averageRating === null ? "-" : `${summary.averageRating.toFixed(1)}점`,
+      accent: summary.averageRating !== null,
+    },
     {
       label: "미답변 리뷰",
       value: `${summary.unansweredCount}건`,

@@ -1,6 +1,6 @@
 export interface SellerReviewSummary {
   totalCount: number;
-  averageRating: number;
+  averageRating: number | null;
   unansweredCount: number;
   fitIssueCount: number;
 }

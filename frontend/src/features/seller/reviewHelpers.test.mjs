@@ -6,7 +6,6 @@ const {
   deriveReviewTags,
   hasReviewFitIssue,
   formatReviewSource,
-  formatBreedLabel,
   formatPetProfile,
 } = await import("./reviewHelpers.ts");
 
@@ -35,37 +34,37 @@ test("hasReviewFitIssue: REVIEW_SIZE 불일치 코드만 이슈로 판별", () =
   assert.equal(hasReviewFitIssue(null), false);
 });
 
-test("formatReviewSource & formatBreedLabel & formatPetProfile: 공식 코드 및 카테고리 분기", () => {
+test("formatReviewSource & formatPetProfile: 공식 코드 및 카테고리 분기", () => {
   assert.equal(formatReviewSource("form"), "직접 작성 후기");
   assert.equal(formatReviewSource("agent"), "AI 대화 후기");
   assert.equal(formatReviewSource("collected"), "외부 수집 후기");
   assert.equal(formatReviewSource("example"), "예시 데이터");
   assert.equal(formatReviewSource("partner"), "partner");
 
-  assert.equal(formatBreedLabel("maltipoo"), "말티푸");
-  assert.equal(formatBreedLabel("shih_tzu"), "시추");
-  assert.equal(formatBreedLabel(null), null);
-
   assert.deepEqual(
-    formatPetProfile({
-      productCategory: "clothes",
-      breed: "maltese",
-      weightKg: 3.4,
-      chestCm: 34,
-      sizeLabel: "S",
-    }),
+    formatPetProfile(
+      {
+        productCategory: "clothes",
+        weightKg: 3.4,
+        chestCm: 34,
+        sizeLabel: "S",
+      },
+      "말티즈",
+    ),
     ["말티즈", "3.4kg", "가슴둘레 34cm", "구매 사이즈: S"],
   );
 
   // 사료·간식·영양제는 가슴둘레를 숨긴다
   assert.deepEqual(
-    formatPetProfile({
-      productCategory: "food",
-      breed: "maltese",
-      weightKg: 3.4,
-      chestCm: 32,
-      sizeLabel: null,
-    }),
+    formatPetProfile(
+      {
+        productCategory: "food",
+        weightKg: 3.4,
+        chestCm: 32,
+        sizeLabel: null,
+      },
+      "말티즈",
+    ),
     ["말티즈", "3.4kg"],
   );
 });

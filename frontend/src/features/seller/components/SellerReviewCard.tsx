@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { ErrorText } from "@/components/Card";
+import { breedName } from "@/entities/pet/breeds";
 import {
   deriveReviewTags,
   formatPetProfile,
@@ -37,7 +38,7 @@ export function SellerReviewCard({
   onSubmitReply,
 }: SellerReviewCardProps) {
   const [editingReply, setEditingReply] = useState(false);
-  const petParts = formatPetProfile(review);
+  const petParts = formatPetProfile(review, breedName(review.breed));
   const tags = deriveReviewTags(review.answers);
   const fitIssue = hasReviewFitIssue(review.answers);
   const imageUrls = review.imageUrls ?? [];
@@ -150,20 +151,23 @@ export function SellerReviewCard({
           <textarea
             id={replyInputId}
             rows={2}
+            maxLength={2000}
+            disabled={isSubmitting}
             value={draft}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : undefined}
             onChange={(event) => onChangeDraft(event.target.value)}
             placeholder="고객 피드백에 대한 감사 인사와 안내 사항을 입력해 주세요."
-            className="w-full rounded-[10px] border border-(--line) bg-white px-3 py-2 text-sm outline-none focus:border-(--brand)"
+            className="w-full rounded-[10px] border border-(--line) bg-white px-3 py-2 text-sm outline-none focus:border-(--brand) disabled:opacity-60"
           />
           <ErrorText id={errorId}>{error}</ErrorText>
           <div className="flex justify-end gap-2">
             {editingReply && (
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setEditingReply(false)}
-                className="cursor-pointer rounded-[10px] border border-(--line) bg-white px-3 py-1.5 text-xs font-bold text-(--sub) hover:border-(--brand)"
+                className="cursor-pointer rounded-[10px] border border-(--line) bg-white px-3 py-1.5 text-xs font-bold text-(--sub) hover:border-(--brand) disabled:cursor-not-allowed disabled:opacity-60"
               >
                 취소
               </button>
