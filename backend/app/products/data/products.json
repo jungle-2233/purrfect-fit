@@ -1,0 +1,1026 @@
+[
+  {
+    "productId": "310964d8-623b-406e-8e6c-61180748e307",
+    "sourceProductId": "harness-padding-vest",
+    "name": "하네스 겸용 패딩 조끼",
+    "brand": "이렇개딱맞냥",
+    "category": "clothes",
+    "price": 39000,
+    "sourceImagePath": "/catalog/vest.png",
+    "tags": [
+      "방한복",
+      "겨울",
+      "산책"
+    ],
+    "rawMaterials": "겉감 폴리에스터 100% · 충전재 경량 솜",
+    "description": [
+      {
+        "type": "text",
+        "text": "방한복 · 앞지퍼 · 하네스 겸용"
+      },
+      {
+        "type": "text",
+        "text": "앞지퍼와 등 중앙 연결부가 있어 하네스 위에 입힐 수 있어요."
+      },
+      {
+        "type": "text",
+        "text": "중성세제로 30°C 이하 찬물 손세탁 후 자연 건조해 주세요."
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": 22,
+        "chestCm": 35,
+        "backCm": 26,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": 26,
+        "chestCm": 41,
+        "backCm": 31,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": 29,
+        "chestCm": 46,
+        "backCm": 35,
+        "sortOrder": 2
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 1,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      }
+    ]
+  },
+  {
+    "productId": "d489b7d8-5fcf-460a-9486-417548256161",
+    "sourceProductId": "prod-baileypet-snowpop",
+    "name": "베일리펫 스노우팝 코튼블루",
+    "brand": "베일리펫",
+    "category": "clothes",
+    "price": 32900,
+    "sourceImagePath": "/home/prod-baileypet.png",
+    "tags": [
+      "방한복",
+      "겨울",
+      "패딩",
+      "의류"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "포근한 겨울 산책,\n차분한 블루 한 벌."
+      },
+      {
+        "type": "text",
+        "text": "겨울 산책에 어울리는 조끼 모양의 패딩이에요."
+      },
+      {
+        "type": "text",
+        "text": "소매 없는 조끼 모양 · 앞다리를 덮지 않는 모양이에요."
+      },
+      {
+        "type": "text",
+        "text": "등 쪽 고리 · 등 위쪽에 고리가 달려 있어요."
+      },
+      {
+        "type": "text",
+        "text": "차분한 색감 · 잔잔한 블루 톤이라 다른 용품과 맞추기 쉬워요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "a746bfb2-9bdb-4675-af52-ba24578683e7",
+    "sourceProductId": "prod-pposiraegi-cube",
+    "name": "뽀시래기 동결건조 큐브 트릿",
+    "brand": "뽀시래기",
+    "category": "snack",
+    "price": 16490,
+    "sourceImagePath": "/home/prod-pposiraegi.png",
+    "tags": [
+      "간식",
+      "동결건조",
+      "큐브"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "작은 큐브 하나로,\n칭찬 시간을 즐겁게."
+      },
+      {
+        "type": "text",
+        "text": "큐브 모양의 동결건조 간식이에요."
+      },
+      {
+        "type": "text",
+        "text": "동결건조 간식 · 동결건조 방식으로 만든 간식이에요."
+      },
+      {
+        "type": "text",
+        "text": "큐브 모양 · 작은 조각이라 하나씩 꺼내 주기 좋아요."
+      },
+      {
+        "type": "text",
+        "text": "뚜껑 있는 통 · 통에 담겨 있어 먹고 닫아 둘 수 있어요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "단일 상품",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "9a2c2ed3-1763-4c66-8560-1b4aca85c5db",
+    "sourceProductId": "prod-jogong-goatmilk",
+    "name": "조공 산양유 좋아해 15g×4p",
+    "brand": "조공",
+    "category": "snack",
+    "price": 5000,
+    "sourceImagePath": "/home/prod-jogong.png",
+    "tags": [
+      "간식",
+      "소포장",
+      "스틱"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "하나씩 뜯어 주는,\n산양유 스틱 간식."
+      },
+      {
+        "type": "text",
+        "text": "산양유 간식을 스틱으로 나눠 담았어요."
+      },
+      {
+        "type": "text",
+        "text": "스틱 포장 · 하나씩 뜯어서 줄 수 있어요."
+      },
+      {
+        "type": "text",
+        "text": "15g씩 4개 · 15g짜리 스틱 4개가 들어 있어요."
+      },
+      {
+        "type": "text",
+        "text": "외출할 때 간편하게 · 필요한 만큼만 챙겨 나갈 수 있어요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "15g×4p",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "88bc61b8-3e71-4d13-8ca3-655694bb7607",
+    "sourceProductId": "prod-dogwag-tweed",
+    "name": "도그웨그 트위드 하네스 조끼",
+    "brand": "도그웨그",
+    "category": "clothes",
+    "price": 18900,
+    "sourceImagePath": "/figma-1223/prod-dogwag-tweed.png",
+    "tags": [
+      "방한",
+      "하네스"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "산책도 외출도,\n단정한 트위드로."
+      },
+      {
+        "type": "text",
+        "text": "트위드 느낌의 옷과 하네스를 하나로 합친 조끼예요."
+      },
+      {
+        "type": "text",
+        "text": "하네스 일체형 · 옷과 하네스를 따로 챙기지 않아도 돼요."
+      },
+      {
+        "type": "text",
+        "text": "카라와 주머니 장식 · 둥근 카라와 주머니 장식이 있어요."
+      },
+      {
+        "type": "text",
+        "text": "레이스 밑단 · 밑단에 레이스가 달려 있어요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "39644be5-8709-4bcc-a28e-57fd3902bf53",
+    "sourceProductId": "prod-dogi-mustang",
+    "name": "도그아이 스웨이드 무스탕 패딩",
+    "brand": "도그아이",
+    "category": "clothes",
+    "price": 16900,
+    "sourceImagePath": "/figma-1223/prod-dogi-mustang.png",
+    "tags": [
+      "방한",
+      "다리 끼움 없음"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "보송한 안감으로,\n겨울 산책을 포근하게."
+      },
+      {
+        "type": "text",
+        "text": "스웨이드 느낌의 겉면에 보송한 안감을 더한 겨울 외투예요."
+      },
+      {
+        "type": "text",
+        "text": "보송한 안감 · 목과 가장자리에 보송한 안감이 보여요."
+      },
+      {
+        "type": "text",
+        "text": "다리 끼움 없음 · 다리를 소매에 끼우지 않고 입혀요."
+      },
+      {
+        "type": "text",
+        "text": "버클 여밈 · 버클로 채워서 입혀요."
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": 23,
+        "chestCm": 35,
+        "backCm": 28,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": 26,
+        "chestCm": 41,
+        "backCm": 31,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": 28,
+        "chestCm": 46,
+        "backCm": 34,
+        "sortOrder": 2
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      }
+    ]
+  },
+  {
+    "productId": "c536a528-9a17-445b-8cd7-52ad51c749b4",
+    "sourceProductId": "prod-petbeo-harness",
+    "name": "펫베오 워크윗 H형 하네스",
+    "brand": "펫베오",
+    "category": "outdoor",
+    "price": 27000,
+    "sourceImagePath": "/figma-1223/prod-petbeo-harness.png",
+    "tags": [
+      "하네스",
+      "다리 끼움 없음"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "매일 하는 산책,\n가볍게 채우고 출발."
+      },
+      {
+        "type": "text",
+        "text": "등에서 H 모양으로 이어지는 산책용 하네스예요."
+      },
+      {
+        "type": "text",
+        "text": "H형 모양 · 목과 가슴을 두르는 끈이 등에서 이어져요."
+      },
+      {
+        "type": "text",
+        "text": "다리 끼움 없음 · 다리를 끼우지 않고 채워요."
+      },
+      {
+        "type": "text",
+        "text": "다양한 무늬 · 사진에 분홍, 주황, 파랑 무늬가 있어요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "196f2992-c674-406e-88fe-27974e82c5f3",
+    "sourceProductId": "prod-wisetail-food",
+    "name": "와이즈테일 오븐베이크 독 1.3kg",
+    "brand": "와이즈테일",
+    "category": "food",
+    "price": 26900,
+    "sourceImagePath": "/figma-1223/prod-wisetail-food.png",
+    "tags": [
+      "사료"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "오븐에 구운 한 끼,\n매일의 밥그릇에."
+      },
+      {
+        "type": "text",
+        "text": "오븐베이크 방식의 강아지 사료예요."
+      },
+      {
+        "type": "text",
+        "text": "오븐베이크 · 이름처럼 오븐에 구운 사료예요."
+      },
+      {
+        "type": "text",
+        "text": "1.3kg 한 봉 · 용량은 1.3kg 한 가지예요."
+      },
+      {
+        "type": "text",
+        "text": "먹이기 전 원료 확인 · 알레르기가 있다면 포장지의 원료를 꼭 확인해 주세요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "1.3kg",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
+    "sourceProductId": "prod-drnuto-salmon",
+    "name": "닥터뉴토 프레시케어 트릿 순살 연어 45g",
+    "brand": "닥터뉴토",
+    "category": "snack",
+    "price": 13050,
+    "sourceImagePath": "/figma-1223/prod-drnuto-salmon.png",
+    "tags": [
+      "부드러운 식감",
+      "소포장"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "연어로 채운,\n작은 보상 한 조각."
+      },
+      {
+        "type": "text",
+        "text": "연어를 주원료로 한 강아지 간식이에요."
+      },
+      {
+        "type": "text",
+        "text": "주원료 연어 · 등록된 주원료는 연어예요."
+      },
+      {
+        "type": "text",
+        "text": "부드러운 식감 · 부드러운 식감으로 등록된 간식이에요."
+      },
+      {
+        "type": "text",
+        "text": "45g 소포장 · 외출할 때 챙기기 좋은 크기예요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "45g",
+        "sortOrder": 0,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "a0b5c680-d5bd-4dda-aabe-c6992958610e",
+    "sourceProductId": "prod-thereal-salmon",
+    "name": "더리얼 필렛 연어 20g",
+    "brand": "더리얼",
+    "category": "snack",
+    "price": 3900,
+    "sourceImagePath": "/figma-1223/prod-thereal-salmon.png",
+    "tags": [
+      "부드러운 식감",
+      "소포장"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "한 번에 하나,\n여행길 연어 간식."
+      },
+      {
+        "type": "text",
+        "text": "연어 필렛을 하나씩 포장한 강아지 간식이에요."
+      },
+      {
+        "type": "text",
+        "text": "주원료 연어 · 등록된 주원료는 연어예요."
+      },
+      {
+        "type": "text",
+        "text": "부드러운 식감 · 부드러운 식감으로 등록된 간식이에요."
+      },
+      {
+        "type": "text",
+        "text": "20g 소포장 · 한 봉씩 챙겨 나가기 좋아요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "20g",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "3267bcac-9b4f-43aa-82ce-c3ee471591be",
+    "sourceProductId": "prod-snow-shoes",
+    "name": "눈길 미끄럼 방지 강아지 신발",
+    "brand": "펫베오",
+    "category": "clothes",
+    "price": 12000,
+    "sourceImagePath": "/figma-1223/prod-snow-shoes.png",
+    "tags": [
+      "방한",
+      "눈길"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "눈길 산책도,\n발끝까지 든든하게."
+      },
+      {
+        "type": "text",
+        "text": "눈길 산책을 위한 미끄럼 방지 신발이에요."
+      },
+      {
+        "type": "text",
+        "text": "눈길용 신발 · 눈 오는 날 산책할 때 신겨요."
+      },
+      {
+        "type": "text",
+        "text": "미끄럼 방지 · 미끄럼 방지용으로 나온 신발이에요."
+      },
+      {
+        "type": "text",
+        "text": "발 둘레 확인 · 아직 발 둘레 정보가 없어요. 사기 전에 치수를 확인해 주세요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "9c9818a0-7221-4d4d-ae3a-21221d5ce66b",
+    "sourceProductId": "prod-padding-b",
+    "name": "방한 패딩 B",
+    "brand": "도그아이",
+    "category": "clothes",
+    "price": 41000,
+    "sourceImagePath": "/figma-1223/prod-padding-b.png",
+    "tags": [
+      "방한",
+      "등판 지퍼",
+      "다리 끼움 없음"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "등에서 여미는,\n간편한 겨울 패딩."
+      },
+      {
+        "type": "text",
+        "text": "등판 지퍼로 여미는 겨울 패딩이에요."
+      },
+      {
+        "type": "text",
+        "text": "등판 지퍼 · 등 쪽 지퍼로 여며요."
+      },
+      {
+        "type": "text",
+        "text": "다리 끼움 없음 · 다리를 소매에 끼우지 않고 입혀요."
+      },
+      {
+        "type": "text",
+        "text": "두 가지 색 배색 · 초록과 검정이 나뉜 디자인이에요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce",
+    "sourceProductId": "prod-fleece-allinone",
+    "name": "슈퍼펫 겨울 올인원 후리스",
+    "brand": "슈퍼펫",
+    "category": "clothes",
+    "price": 15210,
+    "sourceImagePath": "/figma-1223/prod-fleece-allinone.png",
+    "tags": [
+      "방한",
+      "다리 끼움"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "목부터 다리까지,\n폭신하게 감싸요."
+      },
+      {
+        "type": "text",
+        "text": "다리까지 끼워 입히는 겨울 올인원이에요."
+      },
+      {
+        "type": "text",
+        "text": "올인원 모양 · 몸통과 다리를 함께 감싸요."
+      },
+      {
+        "type": "text",
+        "text": "다리 끼움 있음 · 다리를 끼워 입히니, 싫어하는 아이는 먼저 확인해 주세요."
+      },
+      {
+        "type": "text",
+        "text": "폭신한 겉면 · 보송보송한 후리스 느낌이에요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "b287d559-7e8a-418d-b88e-e5cb69066b63",
+    "sourceProductId": "prod-gatigati-bag",
+    "name": "가티가티 파노라마 이동가방",
+    "brand": "가티가티",
+    "category": "outdoor",
+    "price": 32905,
+    "sourceImagePath": "/figma-1223/prod-gatigati-bag.png",
+    "tags": [
+      "이동",
+      "여행"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "창밖을 보며,\n함께 떠나는 외출."
+      },
+      {
+        "type": "text",
+        "text": "투명한 창이 있는 등에 메는 이동가방이에요."
+      },
+      {
+        "type": "text",
+        "text": "넓은 투명 창 · 안에서 밖을 볼 수 있고, 밖에서도 아이가 보여요."
+      },
+      {
+        "type": "text",
+        "text": "옆면 망사 · 옆면이 망사로 되어 있어요."
+      },
+      {
+        "type": "text",
+        "text": "등에 메는 모양 · 등에 메서 두 손이 자유로워요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "단일 상품",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "5047062e-0e8e-476c-be72-ea29012289c4",
+    "sourceProductId": "prod-dogi-neckwarmer",
+    "name": "도그아이 넥워머패딩 카키",
+    "brand": "도그아이",
+    "category": "clothes",
+    "price": 16900,
+    "sourceImagePath": "/home/prod-dogeye-neckwarmer.png",
+    "tags": [
+      "방한",
+      "넥워머",
+      "패딩"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "목까지 감싸는 카키 패딩"
+      },
+      {
+        "type": "text",
+        "text": "목도리를 따로 챙기지 않아도 되는 넥워머 패딩이에요."
+      },
+      {
+        "type": "text",
+        "text": "넥워머 · 목을 덮는 디자인이에요."
+      },
+      {
+        "type": "text",
+        "text": "카키 색상 · 차분한 카키 톤이에요."
+      },
+      {
+        "type": "text",
+        "text": "사이즈 선택 · 목둘레와 가슴둘레를 함께 확인해 주세요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "674e4aaf-8f21-45b7-940a-fd16489f09a6",
+    "sourceProductId": "prod-penefit-chicken",
+    "name": "페네핏 뽀각뽀각 치킨 트릿 70g",
+    "brand": "페네핏",
+    "category": "snack",
+    "price": 10425,
+    "sourceImagePath": "/home/prod-penefit-chicken.png",
+    "tags": [
+      "간식",
+      "트릿",
+      "치킨"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "닭이 들어간 트릿 간식"
+      },
+      {
+        "type": "text",
+        "text": "닭 알레르기가 있는 아이에게는 다른 간식을 골라 주세요."
+      },
+      {
+        "type": "text",
+        "text": "주원료 · 닭이 들어 있어요."
+      },
+      {
+        "type": "text",
+        "text": "용량 · 한 봉지에 70g이에요."
+      },
+      {
+        "type": "text",
+        "text": "원료 확인 · 그 밖의 원료는 포장지에서 확인해 주세요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "70g",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "c9422494-27a5-49c8-b730-18c170ac1c99",
+    "sourceProductId": "prod-moyapet-vest",
+    "name": "모야펫 꽃무늬 코튼 누빔 조끼",
+    "brand": "모야펫",
+    "category": "clothes",
+    "price": 99999,
+    "sourceImagePath": "/figma-1223/prod-moyapet-vest.png",
+    "tags": [
+      "방한",
+      "다리 끼움 없음"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "꽃무늬 하나로,\n산책길이 화사하게."
+      },
+      {
+        "type": "text",
+        "text": "꽃무늬가 돋보이는 누빔 조끼예요."
+      },
+      {
+        "type": "text",
+        "text": "화사한 꽃무늬 · 작은 꽃무늬가 몸판 전체에 들어가 있어요."
+      },
+      {
+        "type": "text",
+        "text": "다리 끼움 없음 · 다리를 소매에 끼우지 않고 입혀요."
+      },
+      {
+        "type": "text",
+        "text": "방한용 누빔 · 쌀쌀한 날 입히기 좋은 누빔 조끼예요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  },
+  {
+    "productId": "bc749f0d-e842-43b0-8378-7ebb9247f453",
+    "sourceProductId": "prod-padding-a",
+    "name": "방한 패딩 A",
+    "brand": "도그웨그",
+    "category": "clothes",
+    "price": 99999,
+    "sourceImagePath": "/figma-1223/prod-padding-a.png",
+    "tags": [
+      "방한"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "눈에 띄는 색으로,\n겨울 산책을 산뜻하게."
+      },
+      {
+        "type": "text",
+        "text": "등을 덮어 입히는 누빔 모양의 겨울 외투예요."
+      },
+      {
+        "type": "text",
+        "text": "덮어 입는 모양 · 등 위로 덮어서 입혀요."
+      },
+      {
+        "type": "text",
+        "text": "버클 여밈 · 버클로 채워서 입혀요."
+      },
+      {
+        "type": "text",
+        "text": "선명한 주황색 · 멀리서도 눈에 잘 띄는 색이에요."
+      }
+    ],
+    "sizes": [],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": null
+      }
+    ]
+  }
+]
