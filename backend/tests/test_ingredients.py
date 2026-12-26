@@ -127,6 +127,29 @@ def test_origin_is_not_an_ingredient():
     assert [r.ingredient_code for r in rows[2:]] == ["duck", None]
 
 
+@pytest.mark.parametrize(
+    ("raw", "code"),
+    [
+        ("국내산 닭고기", "chicken"),
+        ("호주산 소고기", "beef"),
+        ("닭고기 국내산", "chicken"),
+        ("국내산닭고기 30%", "chicken"),
+        ("닭고기 30% 중국산", "chicken"),
+        ("뉴질랜드산 양고기", "lamb"),
+        # 원산지를 떼도 사전에 없으면 모름
+        ("국내산 닭새우", None),
+        ("닭새우 국내산", None),
+        # 산양(염소)을 양으로 읽지 않는다
+        ("뉴질랜드 산양", None),
+        ("뉴질랜드산양", None),
+        # 가운데 있는 원산지는 떼지 않는다
+        ("닭 국내산 고기", None),
+    ],
+)
+def test_origin_next_to_name(raw, code):
+    assert read_ingredients(raw, ALIASES) == [(raw, code)]
+
+
 def test_aliases_are_clean_and_have_one_code():
     pairs = list_aliases()
     assert len(pairs) == len(ALIASES)
