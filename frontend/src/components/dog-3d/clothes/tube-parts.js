@@ -1,6 +1,7 @@
 // 몸통 옷의 겉면을 그릴 조각으로 묶는다: 몸판, 밑단 띠, 목, 소매. 열린 가장자리의 점도 함께 모은다.
 import { NECK_SQUASH } from "./body.js";
 import { clamp, COLS, smooth } from "./grid.js";
+import { attachParts } from "./parts.js";
 import { makeSleeve } from "./sleeve.js";
 
 const TOP = COLS / 2; // 등 가운데 칸
@@ -12,8 +13,9 @@ const NC = 12; // 목의 줄 수
  */
 export function sew(body, item, size, cloth) {
   const { rows: ROWS, spot, crease, hole, down, share, wants, neck, collar, thick, fabric } = cloth,
-    { shape } = item,
+    { shape, material } = item,
     S = body.scale,
+    trim = [material.trim ? 1 : 0, 0], // 목과 밑단 띠의 결(cloth-shader.js의 aHow)
     parts = [],
     widest = Math.max(...shape.width),
     // 사진의 가로는 줄마다 옷 폭에 맞춰 펴 놓았다. 그래서 사진 속 옷과 견준 둘레로 무늬의 자리를 정한다
@@ -29,8 +31,8 @@ export function sew(body, item, size, cloth) {
     ratio = Float32Array.from({ length: ROWS }, (_, i) => (wants[i] * 100) / photoWide(i)),
     uAt = (i, c) => fabric.u(c < TOP ? -1 : 1, share(c), ratio[i] * fabric.photo.chestCm);
   /** list의 줄마다 한 바퀴를 놓는다. 배 가운데(0번 칸)에서 무늬가 갈라지므로 그 칸은 양쪽에 하나씩 둔다 */
-  const add = (list) => {
-    const part = { pos: [], uv: [], edge: [], s: [], c: [], cols: COLS + 1, rows: list.length };
+  const add = (list, how = [0, 0]) => {
+    const part = { pos: [], uv: [], edge: [], s: [], c: [], how, cols: COLS + 1, rows: list.length };
     for (const row of list)
       for (let c = 0; c <= COLS; c++) {
         const q = row(c % COLS),
@@ -64,7 +66,7 @@ export function sew(body, item, size, cloth) {
     line = Array.from({ length: ROWS }, (_, i) => i),
     fold = (v) => [cell(ROWS - 1, v, 1), cell(ROWS - 1, v, 2)];
   add([...line.slice(0, cut + 1).map((i) => cell(i, bodyV)), ...(band ? [] : fold(bodyV))]);
-  if (band) add([...line.slice(cut).map((i) => cell(i, bandV)), ...fold(bandV)]);
+  if (band) add([...line.slice(cut).map((i) => cell(i, bandV)), ...fold(bandV)], trim);
   // 2. 목: 세운 목은 위로 올리고, 없으면 끝을 안으로 살짝 접는다
   const room = body.head + 0.003 * S - neck, // 목이 짧으면 세운 목이 턱에 닿기 전에 접힌다
     h1 = collar ? Math.min(collar, Math.max(room, collar * 0.5)) : 0.004,
@@ -84,28 +86,41 @@ export function sew(body, item, size, cloth) {
       let r = Math.max(inner, free) + (collar ? thick * 0.35 * Math.sin(Math.PI * Math.min(1, f * 1.02)) : 0);
       if (over) r -= thick * (0.55 + 0.55 * over);
       else if (f > 0.85) r -= thick * 0.5 * smooth(0.85, 1, f);
-      return { p: body.place(s, q.c, r), i: 0, crease: 1, hole: 9, v: fabric.collar(f - over * 0.4), s: on, c: q.c };
+      return {
+        p: body.place(s, q.c, r),
+        i: 0,
+        crease: 1,
+        hole: 9,
+        v: fabric.collar(f - over * 0.4),
+        s: on,
+        c: q.c,
+      };
     };
-  add(Array.from({ length: NC + 3 }, (_, k) => neckRow(NC + 2 - k)));
+  add(
+    Array.from({ length: NC + 3 }, (_, k) => neckRow(NC + 2 - k)),
+    collar ? trim : [0, 0],
+  );
   // 3. 소매: 구멍 가장자리의 옷 위에서 시작한다
   const sleeves = item.templateType === "tshirt" && size.sleeveCm ? makeSleeves(body, item, size, cloth) : [];
-  sleeves.forEach(({ part }) => parts.push(part));
+  sleeves.forEach((sleeve) => parts.push(...sleeve.parts));
   // 4. 열린 가장자리: 밑단, 목 끝, 소매 끝(소매가 없으면 앞다리 구멍)
   const rims = [],
     last = (ROWS - 1) * COLS;
   for (let c = 0; c < COLS; c++) rims.push(...spot(last + c), ...neckRow(NC)(c).p);
   for (const { cuff } of sleeves) for (const q of cuff) rims.push(...q);
   if (!sleeves.length) hole.forEach((d, e) => Math.abs(d) < 0.002 && rims.push(...spot(e)));
-  return { parts, rims };
+  // 5. 모자, 카라, 주머니 같은 부품
+  const more = attachParts(body, item.parts, cloth, ring);
+  return { parts: [...parts, ...more.parts], rims: [...rims, ...more.rims] };
 }
 
 function makeSleeves(body, item, size, { spot, arms, thick, fabric }) {
   const { hole, holes, away, along, widen } = arms;
   return holes.map(({ leg, front, back, mid, half }) => {
-    const ring = (g) => {
+    const ring = (g, wider = 0) => {
       const cos = Math.cos(g),
         sin = Math.sin(g),
-        k = 1.03 / (Math.abs(sin) ** 2.4 + Math.abs(cos) ** 2.4) ** (1 / 2.4),
+        k = (1.03 + wider) / (Math.abs(sin) ** 2.4 + Math.abs(cos) ** 2.4) ** (1 / 2.4),
         y = sin * k * (sin > 0 ? front : back),
         x = (mid + cos * k * half) * leg.side;
       let best = 9,

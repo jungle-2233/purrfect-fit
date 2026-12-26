@@ -4,6 +4,7 @@ import { girthAt, neckSeam, NECK_SQUASH } from "./body.js";
 import { bellyLine, pressBy, PUFF } from "./ease.js";
 import { makeFabric } from "./fabric.js";
 import { blur, clamp, COLS, mix, smooth } from "./grid.js";
+import { makeRelief } from "./relief.js";
 import { hangLoose, spareCloth, trunkGirth } from "./loose.js";
 import { sew } from "./tube-parts.js";
 import { walk } from "./walk.js";
@@ -17,6 +18,7 @@ const BELLY = 0.56; // 배판이 끝나는 자리. 등 길이의 몇 배
 const BELLY_MOST = 0.64; // 더 길면 뒷다리에 걸린다
 const BIG = 0.08; // 가슴둘레가 이만큼(m) 남으면 등 쪽 밑단이 꼬리 양옆으로 엉덩이까지 다 내려온다
 const THIGH = 1.1; // 배 쪽 몸이 이만큼 굵어지면 뒷다리가 시작된 것으로 본다
+const SKIRT = 0.8; // 표의 등 길이에 들어 있는 치맛단의 몫. 나머지는 옆으로 늘어진다
 const GIVE = 1.05; // 목둘레가 사이즈표보다 늘어나는 정도
 
 const lerpList = (list, t) => {
@@ -37,12 +39,14 @@ export function makeTube(body, item, size) {
     thick = (material.thicknessMm ?? 2) / 1000,
     neckLen = size.neckCm * cm,
     chestLen = size.chestCm * cm,
-    backLen = size.backCm * cm,
-    collar = shape.collar
-      ? size.collarCm
-        ? size.collarCm * cm
-        : (backLen * shape.collar) / (1 - shape.collar)
-      : 0; // 표에 목 높이가 없으면 사진 비율로
+    skirt = (item.parts?.skirt?.lengthCm ?? 0) * SKIRT * cm,
+    backLen = size.backCm * cm - skirt, // 치마가 있으면 몸판은 그만큼 짧다
+    collar = size.collarCm
+      ? size.collarCm * cm
+      : shape.collar
+        ? (backLen * shape.collar) / (1 - shape.collar)
+        : 0, // 표에 목 높이가 없으면 사진 비율로
+    quilted = makeRelief(item.relief);
   // 1. 목솔기 자리: 목 뒤 아래쪽에서 시작해 옷의 목둘레가 들어맞는 곳까지 올라간다
   const neck = neckSeam(body, neckLen, GIVE, collar);
   // 2. 둘레 방향 눈금 a: 등 가운데 0, 배 가운데 1. 가슴 자리에서 잰 길이로 정한다
@@ -64,7 +68,7 @@ export function makeTube(body, item, size) {
     // 가슴 자리에서 옷이 남을수록 남는 등 길이가 꼬리 양옆으로 엉덩이까지 더 내려온다
     trunk = trunkGirth(body, chestS, thick),
     big = smooth(0, BIG * S, chestLen - trunk),
-    rump = (a) => mix(body.tail + 0.003 * S, body.tail * 0.35, big * smooth(0.14, 0.3, a)),
+    rump = (a) => mix(body.tail + 0.003 * S + skirt, body.tail * 0.35, big * smooth(0.14, 0.3, a)),
     backTo = (d, a = 0) => Math.max(backPath(d), rump(a)),
     side = lerpList(shape.hem, 1),
     bellyPart = Math.min(size.bellyCm ? size.bellyCm / size.backCm : BELLY, BELLY_MOST),
@@ -164,7 +168,9 @@ export function makeTube(body, item, size) {
     belly = blur(bellyLine(outer, down, { rows: ROWS, share, tight }), ROWS, COLS, 2, 3),
     snug = smoothLift.map((v, e) => {
       const edge = Math.min(lens[e % COLS] - down[e], down[e], flat.hole[e]);
-      return v + Math.max(belly[e], clamp(across[e] - outer[e], 0, 0.007 * S) * stiff * smooth(0, 0.04, edge));
+      return (
+        v + Math.max(belly[e], clamp(across[e] - outer[e], 0, 0.007 * S) * stiff * smooth(0, 0.04, edge))
+      );
     });
   // 8. 남는 천은 배와 옆으로 처진다
   const hung =
@@ -176,7 +182,9 @@ export function makeTube(body, item, size) {
             spare,
             squash,
             lens,
-            cut: Float32Array.from({ length: COLS }, (_, c) => (share(c) < 0.5 ? backLen * lerpList(shape.hem, share(c) * 2) : 0)),
+            cut: Float32Array.from({ length: COLS }, (_, c) =>
+              share(c) < 0.5 ? backLen * lerpList(shape.hem, share(c) * 2) : 0,
+            ),
             thick,
             hole: (on) => armholes(body, { rows: ROWS, at: on, down, backLen, fitted: flat, grow }),
           })
@@ -184,20 +192,25 @@ export function makeTube(body, item, size) {
     arms = hung?.arms ?? flat,
     { hole, angle } = arms;
   for (let e = 0; e < N; e++) {
-    const c = e % COLS;
+    const c = e % COLS,
+      i = (e / COLS) | 0,
+      side = (c < TOP ? -1 : 1) * share(c),
+      seam = Math.min(lens[c] - down[e], down[e] + 0.004, hole[e]); // 가장 가까운 가장자리
     fold[e] =
+      quilted((side * wants[i]) / 2, down[e]) * smooth(0, 0.009, seam) * (1 - 0.5 * tight[i]) +
       wrinkle(
         {
-          x: ((c < TOP ? -1 : 1) * share(c) * arc[HALF]) / S,
+          x: (side * arc[HALF]) / S,
           y: down[e] / S,
           hem: Math.min(lens[c] - down[e], down[e]) / S,
           hole: hole[e] / S,
           angle: angle[e],
           side: share(c),
-          loose: (spare[(e / COLS) | 0] * 0.25) / S,
+          loose: (spare[i] * 0.25) / S,
         },
         thick,
-      ) * S;
+      ) *
+        S;
   }
   const off = hung ? fold : snug.map((v, e) => v + fold[e]),
     calmOff = blur(off, ROWS, COLS, 3, 3),

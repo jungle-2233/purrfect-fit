@@ -20,7 +20,19 @@ from photo import cut_out, read_photo, write_image
 from widen import widen
 
 CHECK = Path(__file__).parent.parent / "check"
-KEEP = ("productId", "name", "color", "templateType", "sizes", "material", "lining", "fringeColor")
+KEEP = (
+    "productId",
+    "kind",
+    "name",
+    "color",
+    "templateType",
+    "sizes",
+    "material",
+    "relief",
+    "parts",
+    "lining",
+    "fringeColor",
+)
 
 
 def main(product_file, photo_file, result_folder):
