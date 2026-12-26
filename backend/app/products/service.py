@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
 from app.core.config import settings
-from app.products.ingredients import ReadIngredient, read_ingredients
+from app.products.ingredients import ReadIngredient, read_ingredients, split_ingredients
 from app.products.models import (
     IngredientAlias,
     Product,
@@ -199,3 +199,18 @@ def save_ingredients(db: Session, product_id: UUID) -> list[ReadIngredient]:
     db.add_all(ProductIngredient(product_id=product_id, **row._asdict()) for row in rows)
     db.commit()
     return rows
+
+
+def save_label_ingredients(
+    db: Session, product_id: UUID, raw_ingredients: str
+) -> list[ReadIngredient]:
+    """사람이 확인한 사진 속 원료 글자를 상품에 넣고 원료를 읽는다.
+
+    이미 원료가 적힌 상품은 덮어쓰지 않는다. "상세페이지 참조"처럼 안내만 적힌 글은 원료가 아니다.
+    """
+    product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
+    if split_ingredients(product.raw_ingredients or ""):
+        raise ValueError("이미 원료가 적힌 상품이라 저장하지 않았습니다.")
+    product.raw_ingredients = raw_ingredients
+    db.flush()  # save_ingredients가 상품을 다시 읽으므로 먼저 보낸다
+    return save_ingredients(db, product_id)
