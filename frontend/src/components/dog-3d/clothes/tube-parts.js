@@ -1,4 +1,5 @@
 // 몸통 옷의 겉면을 그릴 조각으로 묶는다: 몸판, 밑단 띠, 목, 소매. 열린 가장자리의 점도 함께 모은다.
+import { bindArmholes } from "./binding.js";
 import { NECK_SQUASH } from "./body.js";
 import { clamp, COLS, smooth } from "./grid.js";
 import { attachParts } from "./parts.js";
@@ -101,8 +102,9 @@ export function sew(body, item, size, cloth) {
     collar ? trim : [0, 0],
   );
   // 3. 소매: 구멍 가장자리의 옷 위에서 시작한다
-  const sleeves = item.templateType === "tshirt" && size.sleeveCm ? makeSleeves(body, item, size, cloth) : [];
+  const sleeves = cloth.sleeved ? makeSleeves(body, item, size, cloth) : [];
   sleeves.forEach((sleeve) => parts.push(...sleeve.parts));
+  if (!cloth.sleeved) parts.push(...bindArmholes(body, cloth, material.trim)); // 소매가 없으면 구멍에 테두리를 두른다
   // 4. 열린 가장자리: 밑단, 목 끝, 소매 끝(소매가 없으면 앞다리 구멍)
   const rims = [],
     last = (ROWS - 1) * COLS;

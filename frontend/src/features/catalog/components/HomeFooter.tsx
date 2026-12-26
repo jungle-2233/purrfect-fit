@@ -3,7 +3,7 @@ import Link from "next/link";
 export function HomeFooter() {
   return (
     <footer className="border-t border-surface-border bg-[#fafafa] text-foreground-muted">
-      <div className="mx-auto grid max-w-[1280px] gap-8 px-5 py-12 text-[13px] md:grid-cols-[1.4fr_1fr_1fr] lg:px-8">
+      <div className="mx-auto grid max-w-[1280px] gap-8 px-5 pb-24 pt-12 text-[13px] md:grid-cols-[1.4fr_1fr_1fr] lg:px-8">
         <div>
           <p className="text-[19px] font-black tracking-[-0.025em] text-brand">이렇개딱맞냥</p>
           <p className="mt-2 leading-[1.6]">

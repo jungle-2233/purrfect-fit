@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
 import { fetchConfirmed, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
-import { isFrontMissing } from "@/entities/pet/images";
+import { imagesOf, isFrontMissing } from "@/entities/pet/images";
+import { prepareModel, syncPetModel } from "@/entities/pet/petModel";
 import type { PawAuraTone } from "../components/PawGradientMark";
 import { keepOnboarding, keptOnboarding } from "../keptOnboarding";
 import {
@@ -58,7 +59,8 @@ async function saveDraft(draft: OnboardingDraft, confirm: ReturnType<typeof useC
     (question) => confirm(question, "지우고 저장"),
   );
   if (!confirmed) return false;
-  await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
+  const profile = await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
+  void syncPetModel(imagesOf(profile)); // 3D는 기다리지 않는다
   return true;
 }
 
@@ -107,7 +109,7 @@ export function useOnboardingFlow() {
 
   function confirmPhotoAndContinue() {
     if (!photos.checkFront()) return;
-    // shortcut: 3D 생성 API가 연결되면 이 시점에 백그라운드 생성 요청을 호출한다.
+    prepareModel(draft.images); // 기다리지 않는다. 같은 사진으로 저장하면 이 결과를 쓴다.
     setDraft((prev) => ({
       ...prev,
       photoConfirmed: true,

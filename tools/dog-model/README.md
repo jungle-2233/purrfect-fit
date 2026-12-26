@@ -15,6 +15,8 @@
 | `src/rig.py` | 뼈대. `J`가 관절 위치의 원본이다 |
 | `src/shape.py` | 몸의 모양(거리 함수) |
 | `src/dog_look/` | 강아지 사진에서 특징 값(`DogLook`)을 읽는다. 바깥에서 부르는 함수는 `read_look` 하나다 |
+| `src/dog_look/pick.py` | 사진과 가장 비슷한 3D 묶음과 털 길이를 고른다 |
+| `src/dog_look/server.py` | 화면이 부르는 사진 읽는 서버 |
 | `requirements.txt` | `dog_look`에 필요한 패키지와 정확한 버전 |
 | `src/white-curly-dog.body.glb` | 블렌더로 만든 털 없는 몸 |
 | `frontend/public/dogs/curly-white/` | 만들어진 파일이 놓이는 곳 |
@@ -37,7 +39,7 @@ python src/build.py 0.385 ../../frontend/public/dogs/curly-white 70000 420000
 ## 강아지 사진에서 특징 값 읽기
 
 방향별 사진(정면, 오른쪽, 왼쪽, 뒤, 배)을 넣으면 `DogLook`이 나온다. 일부만 넣어도 된다.
-형식은 `frontend/src/components/dog-3d/dogLook.ts`에 있고, 화면에서는 `AnimatedDogViewer`의 `look`에 넣는다.
+형식은 `frontend/src/entities/pet/dogLook.ts`에 있고, 화면에서는 `AnimatedDogViewer`의 `look`에 넣는다.
 
 ### 설치 (Python 3.14)
 
@@ -70,6 +72,10 @@ from dog_look import load_models, read_look
 load_models()  # 서버가 켜질 때 한 번. 안 불러도 첫 사진에서 알아서 불러온다
 result = read_look({"front": front_bytes, "right": right_bytes})
 result["look"]     # DogLook. 못 읽은 값은 None
+result["kind"]     # 가장 비슷한 3D 묶음. "shiba" 등 8개. 강아지를 못 찾으면 None
+result["coat"]     # 털 길이. "short", "medium", "long"
+result["isSimilar"]  # 정확한 견종이 아니라 비슷한 3D이면 True
+result["failure"]  # 못 고른 이유. "bad_photo", "no_dog", "belly_only". 골랐으면 None
 result["missing"]  # {"colors.belly": "배 사진이 없음", ...}
 result["unused"]   # {"back": "강아지를 찾지 못함", ...}
 ```
@@ -79,6 +85,33 @@ result["unused"]   # {"back": "강아지를 찾지 못함", ...}
 - CPU로 몇 초 넘게 걸리는 일반 함수다. FastAPI의 `async def`에서는 `await run_in_threadpool(read_look, photos)`로 부른다.
 - 여러 요청이 와도 한 번에 하나씩 읽는다.
 - 사진 5장에 16코어 노트북은 약 12초, 코어 2개만 쓰면 약 30초 걸렸다. 메모리는 최대 약 3.6GB다. (Windows, GPU 없이 잰 값)
+
+### 사진 읽는 서버
+
+화면(온보딩, 프로필, `/pet-agent`)이 부르는 서버다. 켜져 있지 않으면 화면은 "내 강아지를 만들지 못했어요"와 다시 시도 버튼을 보여 준다.
+`tools/dog-model` 폴더에서 켠다. `http://127.0.0.1:8100`에 뜨고, 모델을 불러오는 데 약 13초 걸린다. 끌 때는 Ctrl+C.
+
+```bash
+uv run --no-project python -m dog_look.server
+```
+
+화면은 `/api/dog-look`으로 부르고, Next.js가 이 서버의 `/look`으로 넘긴다. 주소를 바꾸려면 `frontend/.env.local`의 `DOG_LOOK_URL`을 고친다.
+
+| 주소 | 하는 일 |
+| --- | --- |
+| `POST /look` | `{"images": [{"angle": "front", "imageUrl": "data:image/jpeg;base64,..."}]}`를 받아 `look`, `kind`, `coat`, `isSimilar`를 준다 |
+| `GET /health` | 켜져 있는지 확인한다 |
+
+- 실패하면 `{"failureReason": "..."}`를 준다. `bad_photo`(못 여는 사진), `no_dog`(강아지 없음), `belly_only`(배 사진뿐), `bad_request`(형식 오류), `too_large`(20MB 초과), `error`(그 밖).
+- 사진은 1~5장, JPEG·PNG·WEBP만 받는다. 저장하지 않고 로그에도 남기지 않는다.
+- 내 컴퓨터에서만 열린다. 로그인 확인이 없으므로 그대로 인터넷에 열지 않는다.
+- 여러 요청이 오면 한 번에 하나씩 읽는다. 앞 사람을 기다리다 2분이 넘으면 화면은 실패로 본다.
+
+### 3D와 털 길이를 고르는 방법
+
+- 사진마다 SigLIP2로 견종 설명 문장과 얼마나 맞는지 재고, 가장 맞는 묶음을 고른다. 배 사진은 쓰지 않는다.
+- 3D가 없는 견종은 비슷한 묶음으로 보내고 `isSimilar`를 켠다. (예: 웰시코기 → 시바견, 요크셔테리어 → 말티즈)
+- 묶음과 털 길이마다 어떤 3D를 어떤 털 배율로 쓸지는 `frontend/src/entities/pet/coatModels.ts` 표 한 곳에 있다.
 
 ### 테스트
 
@@ -110,7 +143,7 @@ uv run --no-project python -m unittest discover tests
 | [PekingU/rtdetr_r50vd](https://huggingface.co/PekingU/rtdetr_r50vd) | 강아지 찾기 |
 | [facebook/sam2.1-hiera-small](https://huggingface.co/facebook/sam2.1-hiera-small) | 오려내기 |
 | [usyd-community/vitpose-plus-base](https://huggingface.co/usyd-community/vitpose-plus-base) | 관절 찾기 |
-| [google/siglip2-base-patch16-224](https://huggingface.co/google/siglip2-base-patch16-224) | 귀 모양, 곱슬 여부 |
+| [google/siglip2-base-patch16-224](https://huggingface.co/google/siglip2-base-patch16-224) | 귀 모양, 곱슬 여부, 비슷한 3D, 털 길이 |
 
 ### 한계
 
@@ -120,7 +153,9 @@ uv run --no-project python -m unittest discover tests
 - 한 색 3D는 얼룩무늬를 그대로 그리지 못하고 더 넓은 쪽 색 하나로 칠한다. 흰 털과 색 있는 털이 반반에 가까우면 사진에 따라 어느 쪽이든 될 수 있다.
 - 흰 강아지도 조명 때문에 일부가 누렇게 찍히면 갈색 털이 있는 것으로 볼 수 있다.
 - 옷을 입은 사진은 옷 색을 털 색으로 읽을 수 있다. 귀가 가려져 있어도 귀 모양을 답할 수 있다.
-- 고양이 같은 다른 동물도 강아지로 볼 수 있다.
+- 견종 고르기는 시험 사진 29장으로만 확인했다. 털 길이를 가르는 기준은 견종마다 같은 사진 1~4마리를 보고 정한 값이라 새 사진에서는 더 틀릴 수 있다. 닥스훈트 한 마리는 긴 털로 잘못 골랐다. 털 길이는 화면에서 바꿀 수 있다.
+- 고양이 사진은 "강아지 없음"으로 답하지만 한 장으로만 확인했다. 다른 동물은 강아지로 볼 수 있다.
+- 읽은 색은 3D 6개에만 넣는다. 무늬가 뭉개지는 나머지 7개는 원래 색 그대로 보여 준다(`frontend/src/features/pet-agent/my-dog/stageLook.ts`).
 - 사진 원본은 공개 레포에 커밋하지 않는다.
 
 ## 화면에서 쓰는 법
