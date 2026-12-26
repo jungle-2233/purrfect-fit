@@ -112,7 +112,7 @@ export function sew(body, item, size, cloth) {
   for (const { cuff } of sleeves) for (const q of cuff) rims.push(...q);
   if (!sleeves.length) hole.forEach((d, e) => Math.abs(d) < 0.002 && rims.push(...spot(e)));
   // 5. 모자, 카라, 주머니 같은 부품
-  const more = attachParts(body, item.parts, cloth, ring);
+  const more = attachParts(body, item.parts, cloth, ring, band);
   return { parts: [...parts, ...more.parts], rims: [...rims, ...more.rims] };
 }
 

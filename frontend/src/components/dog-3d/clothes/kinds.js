@@ -64,7 +64,7 @@ export const KINDS = {
     parts: {
       lapel: { leafCm: 4.6, pointCm: 1.6, open: "back" },
       buttons: { atCm: pairs(2.2, [8.5, 13]), widthCm: 1.6, color: "#4a3526" },
-      pockets: { atCm: pairs(6.4, [17.5]), widthCm: 5.2, heightCm: 4.8, flapCm: 1.7 },
+      pockets: { atCm: pairs(6, [17.5]), widthCm: 5.2, heightCm: 4.8, flapCm: 1.7 },
     },
   },
   mustang: {
@@ -222,7 +222,11 @@ export const KINDS = {
   },
 };
 
-/** 종류의 기본값 위에 상품에 적힌 값을 덮는다. 종류가 없는 상품은 적힌 그대로 쓴다. 부품은 null로 적으면 뺀다. */
+/**
+ * 종류의 기본값 위에 상품에 적힌 값을 덮는다. 종류가 없는 상품은 적힌 그대로 쓴다. 부품은 null로 적으면 뺀다.
+ * 사이즈표에서 비었거나 null인 목 높이와 소매는 종류의 비율로 채운다. 0은 채우지 않고 그대로 둔다.
+ * 소매 0은 소매가 없다는 뜻이다. 목 높이 0은 shape.collar가 없을 때만 목이 없다는 뜻이고, 있으면 tube.js가 0이어도 사진 비율로 목을 만든다.
+ */
 export function withKind(item) {
   const kind = KINDS[item.kind];
   if (!kind) return item;
@@ -231,7 +235,7 @@ export function withKind(item) {
     sizes = item.sizes.map((size) => {
       const full = { ...size };
       for (const [name, times] of Object.entries(share))
-        if (times && full[name] === undefined) full[name] = size.backCm * times;
+        if (times && full[name] == null) full[name] = size.backCm * times;
       return full;
     });
   return {
