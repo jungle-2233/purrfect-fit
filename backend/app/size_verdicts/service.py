@@ -1,3 +1,4 @@
+from math import inf
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -10,12 +11,13 @@ from app.products.schemas import ProductDetail, Size
 from app.size_verdicts.schemas import PartVerdict, ProductSizeVerdict, SizeVerdict, Verdict
 
 # 여유(cm) 기준. docs/data-format/verdict.md의 표와 같다. 착용 후기를 보고 고칠 때 함께 바꾼다.
-# (이보다 작으면 안 맞음, 이보다 작으면 애매)
-CHEST_LIMITS = (0, 2)
-STRETCHY_CHEST_LIMITS = (-2, 0)
-NECK_BACK_LIMITS = (0, 0)
-FIT_MAX = 5  # 이보다 크면 애매
-AMBIGUOUS_MAX = 7  # 이보다 크면 안 맞음
+# 제조사와 옷본 자료를 참고한 임시 숫자다.
+# (이보다 작으면 안 맞음, 이보다 작으면 애매, 이보다 크면 애매, 이보다 크면 안 맞음)
+CHEST_LIMITS = (0, 2, 7.5, 10)
+STRETCHY_CHEST_LIMITS = (-2, 0, 5, 7)
+# 목과 등은 아무리 남아도 애매다. 너무 큰 옷은 가슴 기준이 거른다
+NECK_LIMITS = (0, 0, 5, inf)
+BACK_LIMITS = (-2, 0, 5, inf)
 
 UNKNOWN = PartVerdict(verdict="unknown", slack_cm=None)
 
@@ -56,9 +58,9 @@ def _judge_size(pet: PetRead, product: ProductDetail, size: Size) -> tuple[SizeV
     """사이즈 판정과, 가장 많이 벗어난 부위가 "맞음" 기준에서 벗어난 정도(cm)"""
     if product.size_measure_type == "garment":
         chest_limits = STRETCHY_CHEST_LIMITS if product.is_stretchy else CHEST_LIMITS
-        neck, neck_off = _judge_part(pet.neck_cm, size.neck_min_cm, size.neck_cm, NECK_BACK_LIMITS)
+        neck, neck_off = _judge_part(pet.neck_cm, size.neck_min_cm, size.neck_cm, NECK_LIMITS)
         chest, chest_off = _judge_part(pet.chest_cm, size.chest_min_cm, size.chest_cm, chest_limits)
-        back, back_off = _judge_part(pet.back_cm, size.back_min_cm, size.back_cm, NECK_BACK_LIMITS)
+        back, back_off = _judge_part(pet.back_cm, size.back_min_cm, size.back_cm, BACK_LIMITS)
     else:  # 권장 몸 치수이거나 어느 쪽인지 모르면 여유를 계산할 수 없다
         neck = chest = back = UNKNOWN
         neck_off = chest_off = back_off = 0
@@ -78,11 +80,14 @@ def _judge_size(pet: PetRead, product: ProductDetail, size: Size) -> tuple[SizeV
 
 
 def _judge_part(
-    body: float | None, min_cm: float | None, max_cm: float | None, limits: tuple[int, int]
+    body: float | None,
+    min_cm: float | None,
+    max_cm: float | None,
+    limits: tuple[float, float, float, float],
 ) -> tuple[PartVerdict, float]:
     if body is None or max_cm is None:
         return UNKNOWN, 0
-    unfit_below, ambiguous_below = limits
+    unfit_below, ambiguous_below, ambiguous_above, unfit_above = limits
     if min_cm is None:
         slack = max_cm - body
     else:
@@ -92,11 +97,11 @@ def _judge_part(
         ambiguous_below = 0
     slack = round(slack, 2)  # 0.1 + 0.2 같은 소수 오차로 경계가 어긋나지 않게 한다
 
-    if slack < unfit_below or slack > AMBIGUOUS_MAX:
+    if slack < unfit_below or slack > unfit_above:
         verdict = "unfit"
-    elif slack < ambiguous_below or slack > FIT_MAX:
+    elif slack < ambiguous_below or slack > ambiguous_above:
         verdict = "ambiguous"
     else:
         verdict = "fit"
-    off = max(ambiguous_below - slack, slack - FIT_MAX, 0)
+    off = max(ambiguous_below - slack, slack - ambiguous_above, 0)
     return PartVerdict(verdict=verdict, slack_cm=slack), round(off, 2)
