@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductLoadError } from "@/components/ProductLoadError";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -23,16 +24,17 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   const { session } = useMockSession();
   const cart = useCart();
   const { lines, count } = cart;
-  const { products, ready: loaded, error: loadError } = useProducts(lines.map(line => line.productId));
-  const ready = cart.ready && loaded;
+  const { products, ready: loaded, refreshing, retry, error: loadError } = useProducts(lines.map(line => line.productId));
+  const ready = cart.ready && (loaded || refreshing);
   const error = loadError || cart.error;
   const dispatch = (action: CartAction) => cart.dispatch(action, products);
   const { rows } = summarize(lines, products);
   const selected = selectedLines(lines);
-  const { subtotal, shipping, total, remaining } = summarize(selected, products);
+  const { rows: payable, subtotal, shipping, total, remaining } = summarize(selected, products);
   const unavailable = lines.filter(line => !rows.some(row =>
     row.line.optionId === line.optionId && row.line.productId === line.productId));
-  const empty = !selected.length || selected.some(line => unavailable.includes(line));
+  const empty = !selected.length;
+  const blocked = payable.length !== selected.length;
   const allSelected = selected.length === lines.length;
 
   const [pending, setPending] = useState<{
@@ -54,7 +56,7 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
             <Link href={closeHref} replace aria-label="장바구니 닫기" className={closeStyle}>{icon}</Link>
           )}
         </header>
-        {error && <p role="alert" className="mb-4 text-danger">{error}</p>}
+        {loadError ? <ProductLoadError message={loadError} retry={retry} /> : error && <p role="alert" className="mb-4 text-danger">{error}</p>}
         {!ready ? <p role="status">장바구니를 불러오고 있어요.</p> : !count ? (
           <div className="flex min-h-[50vh] flex-col items-center justify-center gap-5">
             <div className="grid size-20 place-items-center rounded-full bg-surface">
@@ -85,16 +87,23 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 </div>
               </div>
               <ul className="space-y-4" aria-label="담은 상품">
-              {unavailable.map(line => (
-                <li key={line.optionId} className="flex items-center justify-between rounded-xl bg-surface p-4">
+              {unavailable.map(line => {
+                const product = products.find(p => p.productId === line.productId);
+                const stock = product?.soldOut ? 0 : product?.options.find(o => o.optionId === line.optionId)?.stock;
+                return <li key={line.productId + ":" + line.optionId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-4">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={line.selected !== false}
                       onChange={event => dispatch({ type: "select", line, selected: event.target.checked })} />
-                    {products.find(p => p.productId === line.productId)?.name} {line.option} · 재고 또는 판매 상태를 확인해 주세요.
+                    {product?.name ?? "판매 중단 상품"} {line.option} · {line.quantity}개
+                    {stock && stock < line.quantity ? ` (남은 재고 ${stock}개)` : " · 구매 불가"}
                   </label>
+                  {!!stock && stock < line.quantity && (
+                    <button type="button" className="rounded-lg border bg-white px-3 py-2"
+                      onClick={() => dispatch({ type: "quantity", line, delta: -1 })}>수량 줄이기</button>
+                  )}
                   <button type="button" onClick={() => setPending({ expected: lines, target: line })}>삭제</button>
-                </li>
-              ))}
+                </li>;
+              })}
               {rows.map(({product, line, amount}) => (
                 <CartRow key={line.productId + ":" + line.optionId} product={product} line={line}
                   onRemove={() => setPending({ expected: lines, target: line })}
@@ -107,25 +116,25 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 <h2 className="mb-5 text-base font-bold">주문 금액</h2>
                 <dl>
                   <div className="mb-3 flex justify-between">
-                    <dt className="text-foreground-muted">상품 금액 ({itemCount(selected)}개)</dt>
+                    <dt className="text-foreground-muted">구매 가능 상품 금액 ({itemCount(payable.map(row => row.line))}개)</dt>
                     <dd className="font-bold">{won(subtotal)}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-foreground-muted">배송비</dt>
-                    <dd className="font-bold">{empty ? won(0) : shipping ? won(shipping) : "무료"}</dd>
+                    <dd className="font-bold">{!payable.length ? won(0) : shipping ? won(shipping) : "무료"}</dd>
                   </div>
                 </dl>
                 <p className="mt-3 text-xs text-brand">
-                  {empty ? "주문할 상품을 선택해 주세요." : remaining ? `${won(remaining)} 더 담으면 무료배송이에요.` : "50,000원 이상이라 배송비가 무료예요."}
+                  {empty ? "주문할 상품을 선택해 주세요." : blocked ? "구매 불가 상품은 금액에서 제외했어요. 수량을 줄이거나 선택을 해제해 주세요." : remaining ? `${won(remaining)} 더 담으면 무료배송이에요.` : "50,000원 이상이라 배송비가 무료예요."}
                 </p>
                 <div className="mt-5 flex items-center justify-between border-t border-surface-border pt-5 font-bold">
                   결제 예정 금액 <strong className="text-2xl font-black">{won(total)}</strong>
                 </div>
                 <p className="mt-3 text-xs text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
               </section>
-              <button type="button" disabled={empty} onClick={() => navigateFromCart("/order")}
+              <button type="button" disabled={empty || blocked || refreshing} onClick={() => navigateFromCart("/order")}
                 className="h-14 w-full rounded-[18px] bg-brand font-bold text-white enabled:hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40">
-                선택 상품 주문하기
+                {refreshing ? "재고 확인 중…" : "선택 상품 주문하기"}
               </button>
             </aside>
           </div>
