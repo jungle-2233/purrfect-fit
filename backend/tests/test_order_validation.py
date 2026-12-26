@@ -19,6 +19,7 @@ from app.orders.models import Order, OrderItem
 from app.orders.service import (
     AuthenticatedCheckout,
     OrderCheckout,
+    OrderConflictError,
     OrderSelection,
     OrderValidationError,
     validate_order,
@@ -51,6 +52,27 @@ def buyer(db, selection):
     return OrderCheckout(
         db, AuthUserResponse(user_id=user.id, email=user.email, display_name=user.display_name)
     )
+
+
+def test_all_changes_abort_before_deduction(db, buyer, selection, checkout):
+    other = make_selection(db)
+    valid = make_selection(db)
+    db.commit()
+    changed = replace(selection, expected_unit_price=9000, quantity=3)
+    fee = Mock()
+    with pytest.raises(HTTPException) as failure:
+        buyer.create(checkout, [valid, changed, replace(other, quantity=4)], calculate_shipping=fee)
+    assert failure.value.status_code == 409
+    conflict = failure.value.__cause__
+    assert isinstance(conflict, OrderConflictError)
+    first, second = conflict.issues
+    assert (first.selection, first.unit_price, first.stock) == (changed, 10500, 2)
+    assert len(first.reasons) == 2
+    assert second.selection.option_id == other.option_id
+    assert second.requested_quantity == 4
+    fee.assert_not_called()
+    assert all(db.get(ProductOption, s.option_id).stock == 2 for s in (selection, other, valid))
+    assert db.scalar(select(Order.id).where(Order.user_id == buyer.user_id)) is None
 
 
 def test_create_order_snapshots_and_totals(db, buyer, selection, checkout):

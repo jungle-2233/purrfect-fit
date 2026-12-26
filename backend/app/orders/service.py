@@ -29,8 +29,30 @@ class OrderValidationError(ValueError):
     """선택한 상품 또는 옵션을 다시 확인해야 하는 경우."""
 
 
+@dataclass(frozen=True)
+class OrderIssue:
+    selection: OrderSelection
+    requested_quantity: int
+    unit_price: int | None
+    stock: int | None
+
+    @property
+    def reasons(self) -> list[str]:
+        if self.stock is None:
+            return ["구매할 수 없는 상품 또는 옵션입니다."]
+        reasons = []
+        if self.stock < self.requested_quantity:
+            reasons.append("선택한 옵션의 재고가 부족합니다.")
+        if self.unit_price != self.selection.expected_unit_price:
+            reasons.append("상품 가격이 변경되었습니다. 다시 확인해 주세요.")
+        return reasons
+
+
 class OrderConflictError(OrderValidationError):
-    """상품 상태가 바뀌어 재확인이 필요한 경우."""
+    def __init__(self, issues: list[OrderIssue]):
+        self.issues = issues
+        reasons = dict.fromkeys(reason for issue in issues for reason in issue.reasons)
+        super().__init__(" ".join(reasons))
 
 
 @dataclass(frozen=True)
@@ -170,17 +192,21 @@ def _check_items(
         )
     options = {option.id: (option, price, name) for option, price, name in db.execute(query)}
     subtotal = 0
+    issues = []
     for line in selections:
         row = options.get(line.option_id)
+        quantity = quantities[line.option_id]
         if row is None or row[0].product_id != line.product_id:
-            raise OrderConflictError("구매할 수 없는 상품 또는 옵션입니다.")
+            issues.append(OrderIssue(line, quantity, None, None))
+            continue
         option, price, _ = row
-        if quantities[line.option_id] > option.stock:
-            raise OrderConflictError("선택한 옵션의 재고가 부족합니다.")
         unit_price = price + option.extra_price
-        if unit_price != line.expected_unit_price:
-            raise OrderConflictError("상품 가격이 변경되었습니다. 다시 확인해 주세요.")
+        issue = OrderIssue(line, quantity, unit_price, option.stock)
+        if issue.reasons:
+            issues.append(issue)
         subtotal += unit_price * line.quantity
+    if issues:
+        raise OrderConflictError(issues)
     items = []
     if deduct:
         for option_id, quantity in quantities.items():
