@@ -172,9 +172,23 @@ def test_seed_refuses_preexisting_non_seller_demo_email(
 def test_dashboard_image_url_request_id_and_today_new_orders(
     db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    ensure_seller_seed(db_session)
+    seeded_store = db_session.scalar(
+        select(SellerStore).where(SellerStore.store_name == "이렇개딱맞냥 공식 스토어")
+    )
+    assert seeded_store is not None
+    seeded_dash = get_seller_dashboard(db_session, seeded_store.id).model_dump(by_alias=True)
+    assert seeded_dash["urgentRequests"]
+    assert "requestId" in seeded_dash["urgentRequests"][0]
+    assert "id" not in seeded_dash["urgentRequests"][0]
+
     monkeypatch.setattr(settings, "image_base_url", "https://cdn.example.com/")
-    assert build_image_url("products/vest/main.png") == "https://cdn.example.com/products/vest/main.png"
-    assert build_image_url("/products/vest/main.png") == "https://cdn.example.com/products/vest/main.png"
+    assert build_image_url("products/vest/main.png") == (
+        "https://cdn.example.com/products/vest/main.png"
+    )
+    assert build_image_url("/products/vest/main.png") == (
+        "https://cdn.example.com/products/vest/main.png"
+    )
 
     owner = _create_user_with_email(db_session, f"Pw-{uuid4().hex}")
     buyer = _create_user_with_email(db_session, f"Pw-{uuid4().hex}")
@@ -251,14 +265,6 @@ def test_dashboard_image_url_request_id_and_today_new_orders(
     assert dash.products[0].image_url == "https://cdn.example.com/products/vest/main.png"
     assert dash.badges.pending_orders == 2
     assert dash.kpis.today_new_orders == 1
-
-    ensure_seller_seed(db_session)
-    seeded_store = db_session.scalar(select(SellerStore).limit(1))
-    assert seeded_store is not None
-    seeded_dash = get_seller_dashboard(db_session, seeded_store.id).model_dump(by_alias=True)
-    assert seeded_dash["urgentRequests"]
-    assert "requestId" in seeded_dash["urgentRequests"][0]
-    assert "id" not in seeded_dash["urgentRequests"][0]
 
 
 def test_seed_uses_s3_keys_in_description_blocks() -> None:
