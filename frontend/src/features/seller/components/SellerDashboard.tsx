@@ -1,17 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { Card } from "@/components/Card";
 import { fetchSellerDashboard } from "../api";
 import { formatSellerCategoryPath } from "../categories";
-import { humanizeSellerText } from "../formatters";
 import type {
   SellerDashboardData,
   SellerDashboardKpis,
   SellerDashboardProduct,
   SellerSaleStatus,
-  SellerUrgentRequest,
 } from "../types";
 import { SellerFrame } from "./SellerFrame";
 import { DashboardSkeletonBody, SELLER_PAGE_META } from "./SellerSkeletons";
@@ -20,6 +19,7 @@ import {
   getSaleStatusBadgeProps,
   SellerStatusBadge,
 } from "./SellerStatusBadge";
+import { UrgentRequestsCard } from "./UrgentRequestsCard";
 
 type SaleStatusFilter = "all" | SellerSaleStatus;
 
@@ -34,64 +34,52 @@ function KpiTiles({ kpis }: { kpis: SellerDashboardKpis }) {
   const tiles = [
     { label: "신규 주문", count: kpis.todayNewOrders, tone: "text-(--brand)" },
     { label: "발송 대기", count: kpis.preparingOrders, tone: "text-foreground" },
-    { label: "미답변 Q&A", count: kpis.unansweredQna, tone: "text-(--danger)" },
-    { label: "수정 제안", count: kpis.pendingInspections, tone: "text-warn" },
+    { label: "미답변 문의", count: kpis.unansweredQna, tone: "text-(--danger)" },
+    {
+      label: "미답변 리뷰",
+      count: kpis.unansweredReviews,
+      tone: "text-(--brand)",
+      href: "/seller/reviews",
+    },
   ];
 
   return (
     <section className="rounded-2xl border border-(--line) bg-white p-5">
       <h2 className="mb-3 text-base font-bold text-foreground">스토어 현황 요약</h2>
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        {tiles.map((tile) => (
-          <div
-            key={tile.label}
-            className="flex flex-col justify-between gap-2 rounded-xl border border-(--line) bg-(--field) px-3.5 py-3"
-          >
-            <span className="text-xs font-semibold text-(--sub)">{tile.label}</span>
-            <strong className={`text-xl font-extrabold ${tile.count > 0 ? tile.tone : "text-foreground"}`}>
-              {tile.count}
-            </strong>
-          </div>
-        ))}
+        {tiles.map((tile) => {
+          const content = (
+            <>
+              <span className="text-xs font-semibold text-(--sub)">{tile.label}</span>
+              <strong
+                className={`text-xl font-extrabold ${tile.count > 0 ? tile.tone : "text-foreground"}`}
+              >
+                {tile.count}
+              </strong>
+            </>
+          );
+          if (tile.href) {
+            return (
+              <Link
+                key={tile.label}
+                href={tile.href}
+                className="flex flex-col justify-between gap-2 rounded-xl border border-(--line) bg-(--field) px-3.5 py-3 transition hover:border-(--brand)"
+              >
+                {content}
+              </Link>
+            );
+          }
+          return (
+            <div
+              key={tile.label}
+              className="flex flex-col justify-between gap-2 rounded-xl border border-(--line) bg-(--field) px-3.5 py-3"
+            >
+              {content}
+            </div>
+          );
+        })}
       </div>
     </section>
-  );
-}
-
-function UrgentRequestsCard({ requests }: { requests: SellerUrgentRequest[] }) {
-  return (
-    <Card title={`확인 필요한 항목 (${requests.length})`}>
-      {requests.length === 0 ? (
-        <p className="rounded-xl bg-(--field) px-4 py-8 text-center text-xs text-(--sub)">
-          지금 확인이 필요한 항목이 없어요.
-        </p>
-      ) : (
-        <ul className="divide-y divide-(--line)">
-          {requests.slice(0, 5).map((request) => (
-            <li key={request.requestId} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <SellerStatusBadge
-                    tone={request.severity}
-                    label={
-                      request.type === "ingredient_check"
-                        ? "상품 문의"
-                        : request.type === "fit_correction"
-                          ? "실착 제안"
-                          : "정보 확인"
-                    }
-                  />
-                  <span className="truncate text-xs font-bold text-foreground">
-                    {humanizeSellerText(request.title)}
-                  </span>
-                </div>
-                <p className="mt-0.5 truncate text-[11px] text-(--sub)">{request.productName}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
   );
 }
 
@@ -273,7 +261,7 @@ export function SellerDashboard() {
       activeHref="/seller"
     >
       <KpiTiles kpis={data.kpis} />
-      <UrgentRequestsCard requests={data.urgentRequests} />
+      <UrgentRequestsCard badges={data.badges} />
       <ProductTableCard products={data.products} />
     </SellerFrame>
   );

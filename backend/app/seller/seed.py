@@ -133,7 +133,7 @@ def ensure_seller_seed(db: Session) -> None:
         ],
         is_stretchy=False,
         size_measure_type="garment",
-        is_active=True,
+        is_active=False,
     )
     # 2. 하네스 (정상 판매중)
     harness = Product(
