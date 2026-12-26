@@ -37,8 +37,8 @@ async function saveAnswer([kind, coat], share, white = WHITE) {
   const look = { version: 2, ears: { shape: null, length: null }, colors, ...share, curl: null, furLength: null, ratios: {} };
   const body = JSON.stringify({ look, kind, coat, isSimilar: false });
   globalThis.fetch = async () => new Response(body, { status: 200 });
-  await syncPetModel([{ angle: "front", imageUrl: `data:image/jpeg;base64,${photo++}` }]);
-  return JSON.parse(store.get("pet-model"));
+  await syncPetModel("kong", [{ angle: "front", imageUrl: `data:image/jpeg;base64,${photo++}` }]);
+  return JSON.parse(store.get("pet-model:kong"));
 }
 /** 셰이더에 들어가는 부위별 색. 넷째 값이 0이면 3D의 원래 색이다. */
 function paint(look, baseModel) {

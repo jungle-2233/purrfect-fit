@@ -2,43 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { fetchDogProfile } from "./api";
+import type { CoatLength } from "./coatModels";
 import { imagesOf } from "./images";
-import { fetchPetModel, onPetModelChange, retryPetModel, syncPetModel, type PetModel } from "./petModel";
-import type { PetImage } from "./types";
+import { changeCoat, removeOldPetModel, retryPetModel, watchPetModel, type PetModel } from "./petModel";
+import { useDogProfile } from "./useDogProfile";
 
-type State = { status: "loading" } | { status: "ready"; model: PetModel | null };
-
-async function savedImages(): Promise<PetImage[]> {
-  const dog = await fetchDogProfile();
-  return dog ? imagesOf(dog) : [];
-}
-
-/** 저장된 3D 정보. 만드는 중에 새로고침했으면 저장된 사진으로 다시 시작한다. */
+/** 로그인한 회원의 강아지의 3D 정보. 로그인하지 않았거나 강아지가 없으면 model은 null이다. */
 export function usePetModel() {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const profile = useDogProfile();
+  const dog = profile.status === "ready" ? profile.dog : null;
+  const petId = dog?.petId ?? null;
+  const [loaded, setLoaded] = useState<{ petId: string; model: PetModel | null } | null>(null);
 
-  useEffect(() => {
-    let ignore = false;
-    async function load() {
-      const model = await fetchPetModel();
-      if (!ignore) setState({ status: "ready", model });
-      return model;
-    }
-    async function start() {
-      const model = await load();
-      if (model?.status === "processing") await syncPetModel(await savedImages());
-    }
-    start().catch((error: unknown) => console.error("3D 정보를 불러오지 못했어요.", error));
-    const stop = onPetModelChange(() => void load());
-    return () => {
-      ignore = true;
-      stop();
-    };
-  }, []);
+  useEffect(removeOldPetModel, []);
 
+  useEffect(() => watchPetModel(dog, (petId, model) => setLoaded({ petId, model })), [dog]);
+
+  async function retry() {
+    if (petId === null) return;
+    try {
+      const latest = await fetchDogProfile(); // 다른 탭에서 사진을 바꿨을 수 있다
+      if (latest?.petId === petId) await retryPetModel(petId, imagesOf(latest));
+    } catch (error) {
+      console.error("3D를 다시 만들지 못했어요.", error);
+    }
+  }
+
+  // 강아지가 바뀐 직후에는 loaded가 앞 강아지의 것이라 쓰지 않는다.
+  const isLoaded = loaded !== null && loaded.petId === petId;
   return {
-    isLoading: state.status === "loading",
-    model: state.status === "ready" ? state.model : null,
-    retry: async () => retryPetModel(await savedImages()),
+    isLoading: profile.status === "loading" || (petId !== null && !isLoaded),
+    model: isLoaded ? loaded.model : null,
+    retry,
+    changeCoat: async (length: CoatLength) => {
+      if (petId !== null) await changeCoat(petId, length);
+    },
   };
 }
