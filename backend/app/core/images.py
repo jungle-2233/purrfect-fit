@@ -3,11 +3,14 @@
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Annotated, Any
+from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Request
 from python_multipart.exceptions import FormParserError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
+
+from app.core.config import settings
 
 MAX_BYTES = 15 * 1024 * 1024
 FORM_BYTES = 16 * 1024  # 사진 말고 form 형식 자체가 차지하는 몫
@@ -28,6 +31,11 @@ IMAGE_BODY: dict[str, Any] = {
         },
     }
 }
+
+
+def build_public_image_url(key: str) -> str:
+    """공개 이미지(S3 객체 키)를 IMAGE_BASE_URL 기준 공개 주소로 변환한다."""
+    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
 
 
 @dataclass(frozen=True)
