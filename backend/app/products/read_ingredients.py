@@ -22,7 +22,10 @@ def read_all(db: Session) -> list[str]:
     ).all()
     report = []
     for product_id, name in products:
-        rows = save_ingredients(db, product_id)
+        try:
+            rows = save_ingredients(db, product_id)
+        except Exception as error:
+            raise RuntimeError(f"{name}({product_id})의 원료를 읽지 못했습니다. {error}") from error
         if not rows:
             report.append(f"{name}: 원료가 적혀 있지 않음")
             continue

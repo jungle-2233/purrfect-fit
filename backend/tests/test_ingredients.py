@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.codes.models import CommonCode
 from app.codes.seed import sync_codes
 from app.core.db import engine
-from app.products.aliases import list_aliases, sync_aliases
+from app.products.aliases import OTHERS, list_aliases, sync_aliases
 from app.products.ingredients import (
     NOT_INGREDIENT,
     ORIGIN,
@@ -114,6 +114,14 @@ def test_split_knows_every_separator_and_bracket():
     assert split_ingredients(raw) == ["가[나, 다]", "라{마(바, 사), 아}", "자（차, 카）"]
 
 
+@pytest.mark.parametrize("dot", "·ㆍ・")
+def test_middle_dot_splits_like_comma(dot):
+    # 괄호 밖에서는 원료를, 괄호 안에서는 이름을 나눈다
+    assert read_ingredients(f"닭{dot}오리", ALIASES) == [("닭", "chicken"), ("오리", "duck")]
+    raw = f"육류(닭{dot}오리)"
+    assert read_ingredients(raw, ALIASES) == [(raw, "chicken"), (raw, "duck"), (raw, None)]
+
+
 def test_ingredient_next_to_notice_is_not_hidden():
     for raw in ["닭고기(상세페이지 참조)", "닭고기, 상세페이지 참조"]:
         assert "chicken" in {r.ingredient_code for r in read_ingredients(raw, ALIASES)}
@@ -210,6 +218,31 @@ def test_aliases_need_codes_and_can_run_twice(db):
     db.execute(delete(CommonCode).where(CommonCode.code == "chicken"))
     with pytest.raises(ValueError, match="chicken"):
         sync_aliases(db)
+
+
+def test_same_alias_is_merged(db, monkeypatch):
+    # "닭 지방"은 ANIMALS와 BODY_PARTS로 이미 만들어진다
+    monkeypatch.setitem(OTHERS, "chicken", [*OTHERS["chicken"], "닭 지방", "닭지방"])
+    assert [pair for pair in list_aliases() if pair[0] == "닭지방"] == [("닭지방", "chicken")]
+    assert sync_aliases(db) == len(ALIASES)
+
+
+def test_alias_with_two_codes_saves_nothing(db, monkeypatch):
+    db.execute(delete(IngredientAlias))
+    monkeypatch.setitem(OTHERS, "duck", [*OTHERS["duck"], "닭 지방"])
+    with pytest.raises(ValueError, match=r"닭지방\(chicken, duck\)"):
+        sync_aliases(db)
+    assert db.scalars(select(IngredientAlias)).all() == []
+
+
+def test_read_all_error_names_product(db):
+    db.add(IngredientAlias(alias="캥거루", ingredient_code="kangaroo"))
+    product = add_product(db, "캥거루", name="시험 캥거루 간식")
+    with pytest.raises(RuntimeError) as caught:
+        read_all(db)
+    message = str(caught.value)
+    assert "시험 캥거루 간식" in message and str(product.id) in message
+    assert "kangaroo" in message  # 원래 에러 내용도 남는다
 
 
 def test_read_all_reports_counts(db):

@@ -54,7 +54,7 @@ OTHERS = {
 
 
 def list_aliases() -> list[tuple[str, str]]:
-    """(정리한 이름, 원료 코드) 목록"""
+    """(정리한 이름, 원료 코드) 목록. 같은 이름은 하나로 합치고, 코드가 서로 다르면 에러를 낸다."""
     pairs = [
         (name + part, code)
         for code, names in ANIMALS.items()
@@ -62,7 +62,13 @@ def list_aliases() -> list[tuple[str, str]]:
         for part in ["", *BODY_PARTS]
     ]
     pairs += [(name, code) for code, names in OTHERS.items() for name in names]
-    return [(normalize_name(name), code) for name, code in pairs]
+    codes: dict[str, set[str]] = {}
+    for name, code in pairs:
+        codes.setdefault(normalize_name(name), set()).add(code)
+    conflicts = [f"{name}({', '.join(sorted(c))})" for name, c in codes.items() if len(c) > 1]
+    if conflicts:
+        raise ValueError(f"원료 사전에서 한 이름이 여러 코드를 가리킵니다: {', '.join(conflicts)}")
+    return [(name, code) for name, (code,) in codes.items()]
 
 
 def sync_aliases(db: Session) -> int:

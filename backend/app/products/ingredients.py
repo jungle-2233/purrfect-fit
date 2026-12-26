@@ -10,7 +10,8 @@ from typing import NamedTuple
 
 OPEN = "([{（"
 CLOSE = ")]}）"
-SEPARATORS = ",，、;/\n"
+# 뒤의 셋은 모양이 비슷한 가운뎃점(U+00B7, U+318D, U+30FB). 상품마다 다른 글자를 쓴다
+SEPARATORS = ",，、;/\n·ㆍ・"
 
 PERCENT = re.compile(r"\d+(\.\d+)?\s*%")
 # 원료가 아니라 원산지나 손질한 상태를 적은 말. "터키"는 칠면조(turkey)일 수도 있어 "터키산"만 뺀다
