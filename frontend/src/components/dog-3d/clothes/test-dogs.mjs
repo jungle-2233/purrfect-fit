@@ -94,6 +94,18 @@ export function checkArmholes(dressed) {
     });
 }
 
+/** 소매 티의 사이즈가 커질 때 소매 끝이 위로 올라가지 않는지 본다. 솔기가 등으로 튀면 한 사이즈만 소매가 사라진다. */
+export function checkSleeves(dressed) {
+  for (const { item, made } of dressed.filter(({ item }) => item.templateType === "tshirt")) {
+    const ends = made.map(({ parts }) => Math.min(...parts.map(({ pos }) => pos.reduce((low, v, i) => (i % 3 === 1 ? Math.min(low, v) : low), 9))));
+    for (let i = 1; i < ends.length; i++) {
+      const name = `${item.productId} ${item.sizes[i - 1].sizeLabel}→${item.sizes[i].sizeLabel}`,
+        up = (ends[i] - ends[i - 1]) * 100;
+      assert.ok(up < 1, `${name}: 소매 끝이 ${up.toFixed(1)}cm 올라갔다`);
+    }
+  }
+}
+
 /** 목솔기부터 밑단 끝까지 이어진 몸판. 밑단 띠가 있으면 몸판 마지막 줄에서 띠가 시작된다. */
 function panelOf(parts, item) {
   const width = parts[0].cols,

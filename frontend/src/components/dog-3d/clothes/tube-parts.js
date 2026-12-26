@@ -117,6 +117,11 @@ export function sew(body, item, size, cloth) {
 function makeSleeves(body, item, size, { spot, arms, thick, fabric }) {
   const { hole, holes, away, along, widen } = arms;
   return holes.map(({ leg, front, back, mid, half }) => {
+    // 털이 두꺼운 강아지에게 작은 옷을 입히면 등솔기 쪽에도 along과 away가 같은 칸이 있다. 그 칸을 고르면 소매가 짧아져 사라진다
+    let heart = 0;
+    for (let e = 0; e < hole.length; e++) if (away[e] * leg.side >= 0 && hole[e] < hole[heart]) heart = e;
+    const middle = spot(heart, 0),
+      sameHole = (e) => Math.hypot(...spot(e, 0).map((v, i) => v - middle[i])) < front + back + half;
     const ring = (g, wider = 0) => {
       const cos = Math.cos(g),
         sin = Math.sin(g),
@@ -128,7 +133,7 @@ function makeSleeves(body, item, size, { spot, arms, thick, fabric }) {
       for (let e = 0; e < hole.length; e++) {
         if (away[e] * leg.side < 0 || hole[e] < 0) continue; // 구멍 안쪽 칸에 붙이면 솔기가 벌어진다
         const d = (along[e] - y) ** 2 + (away[e] - x) ** 2;
-        if (d < best) {
+        if (d < best && sameHole(e)) {
           best = d;
           found = e;
         }
