@@ -39,7 +39,6 @@ def _make_settings(**overrides: object) -> Settings:
         "cookie_secure": False,
         "llm_provider": "openai",
         "llm_model": "gpt-6-luna",
-        "llm_base_url": "https://api.openai.com/v1",
         "llm_api_mode": "responses",
         "openai_api_key": SecretStr("test-openai-key"),
         "gemini_api_key": SecretStr("test-gemini-key"),
@@ -48,34 +47,57 @@ def _make_settings(**overrides: object) -> Settings:
     return Settings(**defaults)
 
 
-def test_resolve_model_uses_openai_responses_by_default() -> None:
+def test_settings_has_no_shared_llm_base_url() -> None:
+    cfg = _make_settings()
+    assert not hasattr(cfg, "llm_base_url")
+
+
+def test_resolve_model_uses_openai_responses_with_zero_retries_by_default() -> None:
     model, label = resolve_model(cfg=_make_settings())
 
     assert isinstance(model, OpenAIResponsesModel)
     assert label == "openai_responses:gpt-6-luna"
+    assert model.client.max_retries == 0
+    assert "api.openai.com" in str(model.client.base_url)
 
 
-def test_resolve_model_supports_openai_chat_and_blank_base_url() -> None:
+def test_resolve_model_supports_openai_chat_and_retry_override() -> None:
     model, label = resolve_model(
         "gpt-4o-mini",
         api_mode="chat",
-        cfg=_make_settings(llm_base_url="   "),
+        max_retries=2,
+        cfg=_make_settings(),
     )
 
     assert isinstance(model, OpenAIChatModel)
     assert label == "openai_chat:gpt-4o-mini"
     assert model.model_name == "gpt-4o-mini"
+    assert model.client.max_retries == 2
 
 
-def test_resolve_model_supports_native_google_provider() -> None:
-    model, label = resolve_model(
+def test_resolve_model_supports_native_google_provider_and_retry_mapping() -> None:
+    default_model, label = resolve_model(
         "gemini-2.5-flash",
         provider="google",
         cfg=_make_settings(openai_api_key=None),
     )
+    retry_model, _ = resolve_model(
+        "gemini-2.5-flash",
+        provider="google",
+        max_retries=2,
+        cfg=_make_settings(openai_api_key=None),
+    )
 
-    assert isinstance(model, GoogleModel)
+    assert isinstance(default_model, GoogleModel)
+    assert isinstance(retry_model, GoogleModel)
     assert label == "google:gemini-2.5-flash"
+    assert default_model.client._api_client._http_options.retry_options.attempts == 1
+    assert retry_model.client._api_client._http_options.retry_options.attempts == 3
+
+
+def test_resolve_model_rejects_negative_max_retries() -> None:
+    with pytest.raises(ValueError, match="0 이상"):
+        resolve_model(max_retries=-1, cfg=_make_settings())
 
 
 def test_resolve_model_does_not_fall_back_to_openai_key_for_google() -> None:
@@ -90,28 +112,41 @@ def test_resolve_model_does_not_fall_back_to_openai_key_for_google() -> None:
     assert "GEMINI_API_KEY" in exc_info.value.detail
 
 
+def test_compat_endpoint_hides_api_key_in_repr() -> None:
+    endpoint = AiCompatEndpoint(
+        base_url="https://compat.example.invalid/v1",
+        api_key=SecretStr("gsk-must-not-appear-in-repr"),
+        api_mode="chat",
+    )
+
+    assert "gsk-must-not-appear-in-repr" not in repr(endpoint)
+
+
 def test_resolve_model_supports_compat_endpoint_bundle() -> None:
     model, label = resolve_model(
         "llama-3.3-70b",
         compat_endpoint=AiCompatEndpoint(
             base_url="https://compat.example.invalid/v1",
-            api_key="compat-key",
+            api_key=SecretStr("compat-key"),
             api_mode="chat",
         ),
+        max_retries=1,
         cfg=_make_settings(openai_api_key=None),
     )
 
     assert isinstance(model, OpenAIChatModel)
     assert label == "compat_chat:llama-3.3-70b"
+    assert model.client.max_retries == 1
+    assert "compat.example.invalid" in str(model.client.base_url)
 
 
 @pytest.mark.parametrize(
     ("model_name", "provider", "endpoint"),
     [
-        (None, None, AiCompatEndpoint(base_url="https://x.invalid/v1", api_key="k")),
-        ("m", "google", AiCompatEndpoint(base_url="https://x.invalid/v1", api_key="k")),
-        ("m", None, AiCompatEndpoint(base_url="   ", api_key="k")),
-        ("m", None, AiCompatEndpoint(base_url="https://x.invalid/v1", api_key="   ")),
+        (None, None, AiCompatEndpoint(base_url="https://x.invalid/v1", api_key=SecretStr("k"))),
+        ("m", "google", AiCompatEndpoint(base_url="https://x.invalid/v1", api_key=SecretStr("k"))),
+        ("m", None, AiCompatEndpoint(base_url="   ", api_key=SecretStr("k"))),
+        ("m", None, AiCompatEndpoint(base_url="https://x.invalid/v1", api_key=SecretStr("   "))),
     ],
 )
 def test_resolve_model_rejects_invalid_compat_endpoint(

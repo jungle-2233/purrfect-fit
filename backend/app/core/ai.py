@@ -3,10 +3,11 @@
 pydantic-ai의 Agent 기능(output_type, deps, tool, streaming)은 감싸지 않고 그대로 사용한다.
 이 모듈은 두 가지 프로젝트 공통 책임만 소유한다:
 1. 프로바이더별 env 또는 compat 엔드포인트 세트로 Model을 생성한다 (resolve_model).
-   - openai는 OPENAI_API_KEY만, google은 GEMINI_API_KEY만 읽고,
+   - openai는 공식 OpenAI 엔드포인트와 OPENAI_API_KEY만 사용하고,
+     google은 GEMINI_API_KEY만 읽으며,
      타사 OpenAI 호환 엔드포인트는 AiCompatEndpoint(base_url, api_key) 세트로만 받는다.
+   - SDK 기본 재시도(OpenAI 2회, Google 총 5회)를 감추지 않고 max_retries(기본 0)로 통일한다.
 2. 이미 생성된 Agent 실행에 타임아웃, 메타데이터 로깅, 예외 정규화를 적용한다 (run_agent_guarded).
-   - 네트워크/429 자동 재시도는 0회이며, 출력 형식 오류는 호출자가 Agent(retries=1)로 제어한다.
 
 DB 세션은 절대 받지 않는다. 호출자는 AI 호출 전후로 짧은 DB 세션을 열고 닫아야 한다.
 """
@@ -16,8 +17,10 @@ import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
+from google.genai.types import HttpRetryOptions
+from openai import AsyncOpenAI
 from pydantic import SecretStr
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
@@ -43,11 +46,9 @@ AiErrorCode = Literal[
     "provider_error",
 ]
 
-DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+# reasoning 활성 모델이나 이미지 입력은 15초를 넘길 수 있으므로
+# 실시간 파싱 외 배치(후기 요약·VLM) 호출자는 timeout_seconds를 넉넉히 지정한다.
 DEFAULT_TIMEOUT_SECONDS = 15.0
-
-TDeps = TypeVar("TDeps")
-TOutput = TypeVar("TOutput")
 
 
 class AiCallError(RuntimeError):
@@ -63,11 +64,12 @@ class AiCallError(RuntimeError):
 class AiCompatEndpoint:
     """타사 OpenAI 호환 엔드포인트(Groq, vLLM, Ollama 등).
 
-    기본 OPENAI_API_KEY가 다른 호스트로 새지 않도록 base_url과 api_key를 필수 세트로 묶는다.
+    기본 OPENAI_API_KEY가 다른 호스트로 새지 않도록 base_url과 api_key(SecretStr)를
+    필수 세트로 묶는다.
     """
 
     base_url: str
-    api_key: str
+    api_key: SecretStr
     api_mode: AiApiMode = "chat"
 
 
@@ -89,12 +91,16 @@ def _require_secret(secret: SecretStr | None, label: str) -> str:
 def _build_openai_model(
     *,
     model_name: str,
-    base_url: str,
+    base_url: str | None,
     api_key: str,
     api_mode: AiApiMode,
+    max_retries: int,
     label_prefix: str,
 ) -> tuple[Model, str]:
-    provider = OpenAIProvider(base_url=base_url, api_key=api_key)
+    # OpenAIProvider가 내부에서 만든 AsyncOpenAI는 기본 max_retries=2이므로,
+    # 직접 클라이언트를 생성해 프로젝트 정책(기본 0회)을 정확히 반영한다.
+    client = AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=max_retries)
+    provider = OpenAIProvider(openai_client=client)
     # reasoning 활성 OpenAI 모델은 Chat Completions 도구 호출을 거부할 수 있어
     # openai 기본값은 responses로 두고, 호환 모델은 chat을 선택할 수 있게 한다.
     if api_mode == "chat":
@@ -111,9 +117,17 @@ def resolve_model(
     provider: AiProvider | None = None,
     api_mode: AiApiMode | None = None,
     compat_endpoint: AiCompatEndpoint | None = None,
+    max_retries: int = 0,
     cfg: Settings = settings,
 ) -> tuple[Model, str]:
-    """기본 env(openai/google) 또는 compat 엔드포인트 세트로 pydantic-ai Model을 만든다."""
+    """기본 env(openai/google) 또는 compat 엔드포인트 세트로 pydantic-ai Model을 만든다.
+
+    max_retries는 네트워크/429 자동 재시도 횟수(기본 0회). OpenAI는 max_retries=N,
+    Google은 총 시도 횟수 attempts=N+1로 변환해 두 SDK의 동작을 일치시킨다.
+    """
+    if max_retries < 0:
+        raise ValueError("max_retries는 0 이상이어야 합니다.")
+
     if compat_endpoint is not None:
         if provider is not None:
             raise AiCallError(
@@ -121,18 +135,17 @@ def resolve_model(
             )
         target_model = (model_name or "").strip()
         target_url = compat_endpoint.base_url.strip()
-        target_key = compat_endpoint.api_key.strip()
+        target_key = _require_secret(compat_endpoint.api_key, "compat_endpoint.api_key")
         if not target_model:
             raise AiCallError("unconfigured", "compat_endpoint 사용 시 model_name이 필요합니다.")
         if not target_url:
             raise AiCallError("unconfigured", "compat_endpoint.base_url이 비어 있습니다.")
-        if not target_key:
-            raise AiCallError("unconfigured", "compat_endpoint.api_key가 비어 있습니다.")
         return _build_openai_model(
             model_name=target_model,
             base_url=target_url,
             api_key=target_key,
             api_mode=compat_endpoint.api_mode,
+            max_retries=max_retries,
             label_prefix="compat",
         )
 
@@ -144,17 +157,22 @@ def resolve_model(
 
     if effective_provider == "google":
         api_key = _require_secret(cfg.gemini_api_key, "GEMINI_API_KEY")
-        google_provider = GoogleProvider(api_key=api_key)
+        # google-genai 기본 HttpRetryOptions.attempts는 5이므로 명시적으로 덮어쓴다.
+        google_provider = GoogleProvider(
+            api_key=api_key,
+            retry_options=HttpRetryOptions(attempts=max_retries + 1),
+        )
         return GoogleModel(effective_model, provider=google_provider), f"google:{effective_model}"
 
     api_key = _require_secret(cfg.openai_api_key, "OPENAI_API_KEY")
-    base_url = (cfg.llm_base_url or "").strip() or DEFAULT_OPENAI_BASE_URL
     effective_mode: AiApiMode = api_mode if api_mode is not None else cfg.llm_api_mode
+    # openai 경로는 공식 OpenAI 엔드포인트만 사용해 키가 타사 호스트로 전송되지 않게 한다.
     return _build_openai_model(
         model_name=effective_model,
-        base_url=base_url,
+        base_url=None,
         api_key=api_key,
         api_mode=effective_mode,
+        max_retries=max_retries,
         label_prefix="openai",
     )
 
@@ -192,7 +210,7 @@ def _log_run_metadata(
         logger.warning("ai_call_failed %s", payload)
 
 
-async def run_agent_guarded(
+async def run_agent_guarded[TDeps, TOutput](
     agent: Agent[TDeps, TOutput],
     prompt: str | Sequence[UserContent],
     *,

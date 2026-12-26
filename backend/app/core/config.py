@@ -41,7 +41,6 @@ class Settings(BaseSettings):
     # AI 공통 기본 설정. 비어 있으면 AI 기능 호출 시 AiCallError("unconfigured")가 난다
     llm_provider: Literal["openai", "google"] = "openai"
     llm_model: str | None = None
-    llm_base_url: str | None = None
     llm_api_mode: Literal["responses", "chat"] = "responses"
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
