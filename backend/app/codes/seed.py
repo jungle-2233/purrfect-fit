@@ -44,6 +44,18 @@ CODES = [
     ("INGREDIENT", "tapioca", "타피오카"),
     ("INGREDIENT", "rosemary", "로즈마리"),
     ("INGREDIENT", "vegetable_glycerin", "식물성 글리세린"),
+    # 후기 속성 이름. reviews.answers의 키와 reviews.aspects의 aspect에 쓴다.
+    # 값은 "REVIEW_" + 이름 대문자 분류에서 찾는다. 예: size -> REVIEW_SIZE
+    ("REVIEW_ASPECT", "size", "사이즈"),
+    ("REVIEW_ASPECT", "comfort", "착용감"),
+    ("REVIEW_ASPECT", "appetite", "먹은 정도"),
+    ("REVIEW_ASPECT", "after_eating", "먹은 뒤"),
+    ("REVIEW_ASPECT", "satisfaction", "만족도"),
+    ("REVIEW_ASPECT", "shrink", "세탁 후 줄어듦"),
+    ("REVIEW_ASPECT", "static", "정전기"),
+    ("REVIEW_ASPECT", "put_on", "입히기"),
+    # 목록에 없는 속성. 값은 공통코드가 아니라 AI가 쓴 글이고 숫자 세기에 쓰지 않는다
+    ("REVIEW_ASPECT", "other", "기타"),
     # 후기에서 보호자가 고르는 답. reviews.answers에 코드로 저장한다
     ("REVIEW_SIZE", "small", "작았어요"),
     # 사이즈 판정의 fit, 사진 방향의 right와 헷갈리지 않게 just_right로 쓴다
