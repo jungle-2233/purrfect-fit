@@ -367,8 +367,37 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
         item["productId"] for item in named_clothes.json()["result"]["recommended"]
     ] == [str(product.id)]
 
+    without_size = Product(
+        name="근거없는산책복", brand="검증", category="clothes", price=9000,
+        s3_key="products/no-size.png", tags=["walking"],
+    )
+    db.add(without_size)
+    db.flush()
+    db.add(ProductOption(product_id=without_size.id, name="단일 상품", stock=1, sort_order=0))
+    db.flush()
+    output["search_quote"] = "근거없는산책복"
+    without_evidence = client.post(
+        "/api/pet-agent/turns",
+        json={"petId": pet_id, "message": "콩이 산책 근거없는산책복 옷 찾아줘"},
+    ).json()
+    assert without_evidence["result"]["needsCheck"] == []
+    assert "치수표" in without_evidence["reply"]
 
-def test_chat_turn_searches_catalog_without_promoting_matches_to_recommendations(
+    changed_pet = client.patch(
+        f"/api/pets/{pet_id}", json={"preferences": {"like": [], "dislike": ["leg_insertion"]}}
+    )
+    assert changed_pet.status_code == 200, changed_pet.text
+    output["search_quote"] = "판정검증전용"
+    needs_check = client.post(
+        "/api/pet-agent/turns",
+        json={"petId": pet_id, "message": "콩이 산책 판정검증전용 옷 찾아줘"},
+    ).json()
+    [checked_item] = needs_check["result"]["needsCheck"]
+    assert checked_item["size"]["recommendedSizeId"] == str(large.id)
+    assert "다리를 끼우는 방식인지" in checked_item["needsCheckAction"]
+
+
+def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
     client, db, monkeypatch
 ):
     sync_codes(db)
@@ -403,38 +432,25 @@ def test_chat_turn_searches_catalog_without_promoting_matches_to_recommendations
         assert response.status_code == 200, response.text
         return response.json()
 
-    answer = turn("장난감 찾아줘")
-    assert answer["status"] == "searched"
-    assert answer["result"] is None
-    items = answer["catalogMatches"]["items"]
-    assert all(item["category"] == "toy" for item in items)
-    assert any(item["productId"] == str(toys.id) and not item["isSoldOut"] for item in items)
+    def assert_notice_only(answer):
+        assert answer["status"] == "clarification"
+        assert "콩이에게 맞는 상품을 확인해 드릴 수 없어요" in answer["reply"]
+        assert answer["result"] is None and answer["catalogMatches"] is None
+        assert answer["nextAction"] is None
+
+    assert_notice_only(turn("장난감 찾아줘"))
 
     output.update(category=None, search_quote="검증다람상점")
-    answer = turn("검증다람상점 찾아줘")
-    assert {item["category"]: item["isSoldOut"] for item in answer["catalogMatches"]["items"]} == {
-        "toy": False,
-        "snack": True,
-    }
+    assert_notice_only(turn("검증다람상점 찾아줘"))
 
     output.update(category=None, search_quote="검증노즈워크")
-    answer = turn("검증노즈워크 찾아줘")
-    assert [item["productId"] for item in answer["catalogMatches"]["items"]] == [str(toys.id)]
+    assert_notice_only(turn("검증노즈워크 찾아줘"))
 
     output.update(category={"code": "snack", "quote": "간식"}, search_quote=None)
-    answer = turn("간식 추천해줘")
-    assert answer["status"] == "searched"
-    assert "알레르기" in answer["reply"]
-    assert answer["result"] is None
-    items = answer["catalogMatches"]["items"]
-    assert all(item["category"] == "snack" for item in items)
-    assert any(item["productId"] == str(snack.id) and item["isSoldOut"] for item in items)
+    assert_notice_only(turn("간식 추천해줘"))
 
     output.update(search_quote="없는브랜드99")
-    empty = turn("없는브랜드99 간식 찾아줘")
-    assert empty["status"] == "searched"
-    assert empty["catalogMatches"]["items"] == []
-    assert empty["catalogMatches"]["total"] == 0
+    assert_notice_only(turn("없는브랜드99 간식 찾아줘"))
 
     output.update(category={"code": "all", "quote": "장난감"}, search_quote=None)
     assert turn("장난감 찾아줘")["status"] == "clarification"

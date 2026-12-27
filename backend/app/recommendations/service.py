@@ -201,8 +201,8 @@ def _evaluate_single_product(
             is_user_fixable = True
     if clothing_turn and size.availability in ("sold_out", "unlinked"):
         unknown_reasons.append(size.reason)
-    if clothing_turn:
-        unknown_reasons.extend(_clothing_preference_checks(record, dislike_traits))
+    clothing_checks = _clothing_preference_checks(record, dislike_traits) if clothing_turn else []
+    unknown_reasons.extend(clothing_checks)
     if allergy.status == "unknown":
         unknown_reasons.append(allergy.reason)
         if not allergy.unknown_ingredients:
@@ -229,9 +229,11 @@ def _evaluate_single_product(
     elif unknown_reasons:
         bucket = "needs_check"
         reasons.extend(unknown_reasons)
+        if clothing_checks and size.status == "fit" and size.reason not in reasons:
+            reasons.append(size.reason)
         needs_check_action = _resolve_needs_check_action(pet, size, allergy)
-        if clothing_turn and needs_check_action is None:
-            needs_check_action = "상품 상세에서 착용 방식과 특징을 확인해 주세요."
+        if clothing_checks:
+            needs_check_action = " ".join(filter(None, [needs_check_action, *clothing_checks]))
         is_previous_mismatch = False
     else:
         bucket = "recommended"
