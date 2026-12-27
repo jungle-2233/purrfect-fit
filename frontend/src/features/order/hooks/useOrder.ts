@@ -7,7 +7,7 @@ import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
 import { summarize, selectedLines, verifyOrder } from "@/entities/cart/cart";
 import type { PurchaseProduct } from "@/entities/product/api";
-import { editOrder, reviewLines } from "../review";
+import { checkChanges, editOrder, reviewLines } from "../review";
 import { orderKey, readOrders, saveReceipt, submitOrder, type Receipt } from "@/entities/order/storage";
 import { useProducts, fetchProducts } from "@/entities/product/useProducts";
 import { useMockSession } from "@/entities/session/useMockSession";
@@ -20,6 +20,7 @@ export function useOrder(direct?: CartLine[]) {
   const source = JSON.stringify([key, original]);
   const [draft, setDraft] = useState<{
     source: string; lines: CartLine[]; products: PurchaseProduct[]; before: PurchaseProduct[];
+    prices?: Map<string, number>; hadShortage: boolean; focus?: { index: number };
   }>();
   const current = draft?.source === source ? draft : undefined;
   const requested = current?.lines ?? original;
@@ -29,16 +30,20 @@ export function useOrder(direct?: CartLine[]) {
   const ready = cartReady && result.ready;
   const products = current?.products ?? result.products;
   const before = current?.before ?? products;
-  const rows = reviewLines(requested, products, before);
+  const rows = reviewLines(requested, products, before, current?.prices);
   const quote = summarize(requested, products);
   const blocked = rows.some(row => row.blocked) || quote.rows.length !== requested.length;
-  const [submitting, setSubmitting] = useState(false);
+  const [phase, setPhase] = useState<"checking" | "ordering">();
+  const submitting = !!phase;
+  const [failedSource, setFailedSource] = useState<string>();
+  const needsRetry = failedSource === source;
   const [receipt, setReceipt] = useState<Receipt>();
   const [history, setHistory] = useState<Receipt[]>();
   const [error, setError] = useState("");
   function edit(line: CartLine, quantity: number) {
     if (submitting) return;
-    setDraft({ source, lines: editOrder(requested, line, quantity), products, before });
+    setDraft({ source, lines: editOrder(requested, line, quantity), products, before,
+      prices: current?.prices, hadShortage: blocked || !!current?.hadShortage });
     setError("");
   }
 
@@ -53,7 +58,7 @@ export function useOrder(direct?: CartLine[]) {
 
   async function placeOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || receipt || !ready || blocked || !quote.rows.length) return;
+    if (needsRetry || submitting || receipt || !ready || blocked || !quote.rows.length) return;
     const form = event.currentTarget;
     const result = validateCheckout(new FormData(form));
     if ("message" in result) {
@@ -64,16 +69,29 @@ export function useOrder(direct?: CartLine[]) {
       }
       return;
     }
-    const checkout: Checkout = result;
-    setSubmitting(true);
+    await processOrder(result);
+  }
+
+  async function processOrder(checkout?: Checkout) {
+    if (submitting || receipt || !ready || blocked || !quote.rows.length) return;
+    setPhase(checkout ? "ordering" : "checking");
+    setError("");
     try {
-      const fresh = await fetchProducts(requested.map(line => line.productId));
-      const changes = reviewLines(requested, fresh, products);
-      if (changes.some(row => row.blocked || row.oldPrice != null)) {
-        setDraft({ source, lines: requested, products: fresh, before: products });
-        setError("주문 정보가 바뀌었어요. 상품별 변경 내용과 결제 예정 금액을 확인해 주세요.");
+      let fresh: PurchaseProduct[];
+      try {
+        fresh = await fetchProducts(requested.map(line => line.productId));
+      } catch {
+        setFailedSource(source);
         return;
       }
+      setFailedSource(undefined);
+      const { first, prices, shortage } = checkChanges(requested, fresh, products, current?.prices);
+      if (first >= 0) {
+        setDraft({ source, lines: requested, products: fresh, before: products, prices,
+          focus: { index: first }, hadShortage: shortage || !!current?.hadShortage });
+        return;
+      }
+      if (!checkout) return;
       const checked = verifyOrder(requested, quote, fresh);
       function save(current: typeof checked) {
         const next: Receipt = {
@@ -99,10 +117,12 @@ export function useOrder(direct?: CartLine[]) {
       setError(cause instanceof Error && !(cause instanceof DOMException)
         ? cause.message : "테스트 주문을 저장하지 못했어요. 다시 시도해 주세요.");
     } finally {
-      setSubmitting(false);
+      setPhase(undefined);
     }
   }
 
   return { quote, rows, blocked, edit, ready, receipt, history, submitting, loadError: result.error,
+    phase, needsRetry, recheck: () => processOrder(), focus: current?.focus,
+    showTotalLink: !!current?.hadShortage && !blocked && rows.length > 0,
     retry: result.retry, error, placeOrder, showHistory, key, revised: !!current };
 }

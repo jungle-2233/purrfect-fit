@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { editOrder, reviewLines, returnPath } from "./review.ts";
+import { checkChanges, editOrder, reviewLines, returnPath } from "./review.ts";
 import { checkoutCart, summarize, verifyOrder } from "../../entities/cart/cart.ts";
 
 const line = { productId: "p", option: "M", quantity: 3, optionId: "m" };
@@ -13,6 +13,32 @@ const original = [{ productId: "p", unitPrice: 18000, choices: ["M", "L"], optio
 const fresh = [{ ...original[0], unitPrice: 17000, options: original[0].options.map(
   option => ({ ...option, stock: option.stock - 1 }),
 ) }];
+
+test("같은 상품의 옵션별 직전 가격을 보존하고 이번 변경만 재확인한다", () => {
+  const both = [{ ...original[0], unitPrice: 20000 }];
+  const first = checkChanges(lines, both, original);
+  assert.equal(first.first, 0);
+  const same = checkChanges(lines, both, both, first.prices);
+  assert.equal(same.first, -1);
+  assert.deepEqual([...same.prices], [["m", 19000], ["l", 18000]]);
+  const next = structuredClone(both);
+  next[0].options[1].extraPrice = 500;
+  const second = checkChanges(lines, next, both, same.prices);
+  assert.equal(second.first, 1);
+  assert.deepEqual([...second.prices], [["m", 19000], ["l", 20000]]);
+  const removed = checkChanges([line], next, next, second.prices);
+  assert.deepEqual([...removed.prices], [["m", 19000]]);
+});
+
+test("가격이 그대로여도 재고가 부족하거나 옵션명이 바뀌면 재확인한다", () => {
+  const next = structuredClone(original);
+  next[0].options[1].stock = 0;
+  const change = checkChanges(lines, next, original);
+  assert.equal(change.first, 1);
+  assert.equal(change.shortage, true);
+  next[0].options[0].name = "M 변경";
+  assert.equal(checkChanges(lines, next, original).first, 0);
+});
 
 test("가격 인하와 부족·품절을 함께 표시하고 수정 후 새 총액으로 재검증한다", () => {
   const rows = reviewLines(lines, fresh, original);
