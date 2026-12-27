@@ -104,6 +104,7 @@ class ClothingTurnResponse(ApiModel):
     pet_id: UUID
     reply: str
     conditions: list[str] = Field(default_factory=list)
+    active_conditions: list[str] = Field(default_factory=list)
     result: RecommendationResultView | None = None
     catalog_matches: ProductPage | None = None
     next_action: str | None = None
@@ -119,6 +120,7 @@ class ChatSessionView(ApiModel):
     session_id: UUID
     pet_id: UUID
     messages: list[ChatMessageView]
+    active_conditions: list[str] = Field(default_factory=list)
 
 
 class EvaluateRequest(ApiModel):

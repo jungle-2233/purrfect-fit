@@ -166,6 +166,21 @@ def _has_actionable_clothing_check(item: EvaluatedProductView) -> bool:
     return not size.missing_dog_parts and 0 < len(size.missing_product_parts) < 3
 
 
+def _clothing_condition_labels(purpose: ClothingPurpose, query: str) -> list[str]:
+    labels = ["의류"]
+    if purpose == "walking":
+        labels.append("산책")
+    if query:
+        labels.append(query)
+    return labels
+
+
+def _active_condition_labels(state: SearchState) -> list[str]:
+    if state.scope is None or state.scope.category_code != "clothes":
+        return []
+    return _clothing_condition_labels(state.scope.purpose, state.scope.query)
+
+
 async def _recommend_clothing(
     context: TurnContext, purpose: ClothingPurpose, *, query: str
 ) -> ClothingTurnResponse:
@@ -195,17 +210,13 @@ async def _recommend_clothing(
             next_action = "다른 용도의 옷을 원하시면 알려 주세요."
     result = result.model_copy(update={"needs_check": visible_checks})
 
-    conditions = ["의류"]
-    if purpose == "walking":
-        conditions.append("산책")
     if query:
-        conditions.append(query)
         reply = f"‘{query}’ 검색 첫 페이지 기준이에요. {reply}"
     return ClothingTurnResponse(
         status="evaluated",
         pet_id=context.pet_id,
         reply=reply,
-        conditions=conditions,
+        conditions=_clothing_condition_labels(purpose, query),
         result=result,
         next_action=next_action,
     )
@@ -383,10 +394,18 @@ async def run_clothing_turn(user_id: UUID, payload: ClothingTurnRequest) -> Clot
     )
     answer, state = await _respond_to_interpretation(context, interpretation.output, previous)
     await store_turn(chat, payload.message, answer.reply, state.model_dump(mode="json"))
-    return answer.model_copy(update={"session_id": chat.session_id})
+    return answer.model_copy(update={
+        "session_id": chat.session_id,
+        "active_conditions": _active_condition_labels(state),
+    })
 
 
 async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> ChatSessionView:
     await to_thread(_read_owned_pet_name, user_id, pet_id)
     chat = await load_chat(user_id, pet_id, session_id)
-    return ChatSessionView(session_id=session_id, pet_id=pet_id, messages=chat.visible_messages())
+    return ChatSessionView(
+        session_id=session_id,
+        pet_id=pet_id,
+        messages=chat.visible_messages(),
+        active_conditions=_active_condition_labels(SearchState.model_validate(chat.metadata)),
+    )

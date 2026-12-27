@@ -538,11 +538,13 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
         category={"code": "clothes", "quote": "옷"},
     )
     assert answer["conditions"] == ["의류", "산책"]
+    assert answer["activeConditions"] == ["의류", "산책"]
     assert evaluations == [(pet_id, "walking", "")]
     assert histories == [[], ["산책할 때 쓸 거 찾아줘", clarification["reply"]]]
 
     restored = client.get(f"/api/pet-agent/sessions/{session_id}", params={"petId": pet_id})
     assert restored.status_code == 200
+    assert restored.json()["activeConditions"] == ["의류", "산책"]
     assert restored.json()["messages"] == [
         {"role": "user", "text": "산책할 때 쓸 거 찾아줘"},
         {"role": "assistant", "text": clarification["reply"]},
