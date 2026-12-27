@@ -25,6 +25,7 @@ export interface ClothingTurnResponse {
   petId: string;
   reply: string;
   conditions: string[];
+  activeConditions: string[];
   nextAction: string | null;
   sessionId: string;
   catalogMatches: { items: ProductSummary[]; total: number } | null;
@@ -35,10 +36,16 @@ export interface ClothingTurnResponse {
   } | null;
 }
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export interface ChatSession {
   sessionId: string;
   petId: string;
-  messages: { role: "user" | "assistant"; text: string }[];
+  messages: ChatMessage[];
+  activeConditions: string[];
 }
 
 export type IntentKind =

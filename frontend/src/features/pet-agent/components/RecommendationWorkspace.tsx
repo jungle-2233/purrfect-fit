@@ -128,6 +128,7 @@ function Workspace({ start, activePet, profileNotice }: {
           activePet={activePet}
           profileNotice={profileNotice}
           lastNotice={turnNotice || lastNotice}
+          liveConversation={turn ? { previousMessages: chat.previousMessages, activeConditions: chat.activeConditions } : undefined}
           inputText={inputText}
           onChangeInput={setInputText}
           onSend={() => send()}

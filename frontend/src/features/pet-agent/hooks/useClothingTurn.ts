@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/apiClient";
 import { fetchChatSession, sendClothingTurn } from "../api";
-import type { ClothingTurnResponse } from "../types";
+import type { ChatMessage, ClothingTurnResponse } from "../types";
 import { forgetChatSession, readChatSessionId, rememberChatSession } from "../workspaceStorage";
 
 type Turn =
@@ -14,6 +14,9 @@ type Turn =
 
 export function useClothingTurn(petId: string | null, owner: string | null) {
   const [turn, setTurn] = useState<Turn | null>(null);
+  const [conversation, setConversation] = useState<{ messages: ChatMessage[]; activeConditions: string[] }>(
+    { messages: [], activeConditions: [] },
+  );
   const pending = useRef<AbortController | null>(null);
   const restoring = useRef<AbortController | null>(null);
   const sessionId = useRef<string | undefined>(undefined);
@@ -31,6 +34,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
       if (request.signal.aborted || chat.petId !== petId || chat.sessionId !== saved) return;
       const [user, assistant] = chat.messages.slice(-2);
       if (user?.role === "user" && assistant?.role === "assistant") {
+        setConversation({ messages: chat.messages, activeConditions: chat.activeConditions ?? [] });
         setTurn({ status: "restored", text: user.text, reply: assistant.text });
       }
     }).catch((error: unknown) => {
@@ -49,6 +53,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     restoring.current?.abort();
     sessionId.current = undefined;
     if (owner) forgetChatSession(owner);
+    setConversation({ messages: [], activeConditions: [] });
     setTurn(null);
   }
 
@@ -66,8 +71,17 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
       const answer = await sendClothingTurn(petId, text, request.signal, sessionId.current);
       if (request.signal.aborted) return;
       if (answer.petId !== petId) throw new Error("반려견이 달라요.");
+      const previousSessionId = sessionId.current;
       sessionId.current = answer.sessionId;
       if (owner) rememberChatSession(owner, answer.sessionId);
+      setConversation(previous => ({
+        messages: [
+          ...(previousSessionId === answer.sessionId ? previous.messages : []),
+          { role: "user", text },
+          { role: "assistant", text: answer.reply },
+        ],
+        activeConditions: answer.activeConditions ?? answer.conditions,
+      }));
       setTurn({ status: "answered", text, answer });
     } catch (error) {
       if (request.signal.aborted) return;
@@ -77,6 +91,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
       } else if (error instanceof ApiError && error.status === 404 && sessionId.current) {
         sessionId.current = undefined;
         if (owner) forgetChatSession(owner);
+        setConversation({ messages: [], activeConditions: [] });
         message = "이전 대화를 이어갈 수 없어요. 찾을 상품과 조건을 다시 알려 주세요.";
       }
       setTurn({ status: "failed", text, message });
@@ -85,5 +100,8 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     }
   }
 
-  return { turn, clear, send };
+  const previousMessages = turn?.status === "answered" || turn?.status === "restored"
+    ? conversation.messages.slice(0, -2)
+    : conversation.messages;
+  return { turn, previousMessages, activeConditions: conversation.activeConditions, clear, send };
 }

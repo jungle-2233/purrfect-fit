@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { toDogSize } from "../dogSize";
+import type { ChatMessage } from "../types";
 import { PetProfileCard } from "./PetProfileCard";
 import { PetStage } from "./PetStage";
 
@@ -19,6 +20,7 @@ interface StagePanelProps {
   activePet: DogProfile | null;
   profileNotice: string | null;
   lastNotice: ConversationNotice | null;
+  liveConversation?: { previousMessages: ChatMessage[]; activeConditions: string[] };
   inputText: string;
   onChangeInput: (value: string) => void;
   onSend: () => void;
@@ -31,6 +33,7 @@ export function StagePanel({
   activePet,
   profileNotice,
   lastNotice,
+  liveConversation,
   inputText,
   onChangeInput,
   onSend,
@@ -40,7 +43,16 @@ export function StagePanel({
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const conversationRef = useRef<HTMLDivElement>(null);
+  const latestUserText = lastNotice?.userText;
+  const latestReply = lastNotice?.replyMessage;
+  const messageCount = liveConversation?.previousMessages.length;
   const prompt = activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기";
+
+  useEffect(() => {
+    const viewport = conversationRef.current;
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
+  }, [latestUserText, latestReply, messageCount]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -79,6 +91,29 @@ export function StagePanel({
       {showProfile && activePet && <PetProfileCard activePet={activePet} />}
       {profileNotice && <p role="status" className="mb-2 text-xs text-foreground-muted">{profileNotice}</p>}
 
+      <div
+        ref={liveConversation ? conversationRef : undefined}
+        role={liveConversation ? "region" : undefined}
+        aria-label={liveConversation ? "현재 대화" : undefined}
+        tabIndex={liveConversation ? 0 : undefined}
+        className={liveConversation ? "mb-1 max-h-52 overflow-y-auto overscroll-contain px-1" : undefined}
+      >
+        {liveConversation && liveConversation.activeConditions.length > 0 && (
+          <div className="sticky top-0 z-20 mb-2 flex flex-wrap items-baseline gap-x-2 rounded-xl border border-surface-border bg-surface px-3 py-2 text-[12px]">
+            <strong className="text-brand">현재 적용 중</strong>
+            <span className="min-w-0 break-words text-foreground-muted">
+              {liveConversation.activeConditions.join(" · ")}
+            </span>
+          </div>
+        )}
+        {liveConversation?.previousMessages.map((message, index) => (
+          <div key={index} className={`mb-2 max-w-[92%] break-words rounded-2xl px-4 py-2 text-[13px] ${
+            message.role === "user" ? "ml-auto bg-brand-soft text-brand" : "border border-surface-border bg-surface"
+          }`}>
+            <span className="sr-only">{message.role === "user" ? "보호자: " : "펫 에이전트: "}</span>
+            {message.text}
+          </div>
+        ))}
       {lastNotice && (
         <div className="mb-2 ml-auto max-w-[92%] rounded-bl-[18px] rounded-br-[4px] rounded-tl-[18px] rounded-tr-[18px] bg-brand-soft px-4 py-2 text-[13px] font-medium text-brand">
           {lastNotice.userText}
@@ -119,7 +154,7 @@ export function StagePanel({
           </p>
         )}
         {/* 말풍선 꼬리: 말풍선 테두리와 이어지도록 양옆에만 선을 긋는다. */}
-        <svg
+        {!liveConversation && <svg
           viewBox="0 0 22 13"
           width={22}
           height={13}
@@ -128,7 +163,8 @@ export function StagePanel({
         >
           <path d="M0 0H22L11 12Z" stroke="none" />
           <path d="M0 0.5L11 12L22 0.5" fill="none" />
-        </svg>
+        </svg>}
+      </div>
       </div>
 
       <PetStage size={toDogSize(activePet)} />
