@@ -1,0 +1,729 @@
+from contextlib import nullcontext
+from dataclasses import replace
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic_ai.models.test import TestModel
+
+from app.auth.security import create_access_token
+from app.codes.seed import sync_codes
+from app.main import app
+from app.orders.models import Order, OrderItem
+from app.pets.models import Pet, PetAllergy
+from app.pets.schemas import Allergy, PetRead, Preferences
+from app.pets.service import get_pet
+from app.products.aliases import sync_aliases
+from app.products.models import (
+    Product,
+    ProductIngredient,
+    ProductOption,
+    ProductSize,
+)
+from app.products.schemas import Ingredient, Option, ProductDetail, Size
+from app.recommendations import agent
+from app.recommendations.ports import (
+    AllergyResult,
+    DomainPorts,
+    ProductRecord,
+    PurchaseResult,
+    ReviewResult,
+    SizeResult,
+    compute_bayesian_score,
+    judge_allergy_default,
+    judge_size_via_service,
+)
+from app.recommendations.schemas import EvaluateRequest
+from app.recommendations.service import evaluate_clothing_turn, evaluate_products
+from app.reviews.models import Review, ReviewSummary
+from app.users.models import User
+
+
+def _make_pet(**overrides: object) -> PetRead:
+    defaults: dict[str, object] = {
+        "pet_id": uuid4(),
+        "name": "콩이",
+        "weight_kg": 4.2,
+        "neck_cm": 24.0,
+        "chest_cm": 36.0,
+        "back_cm": 28.0,
+        "allergy_status": "has",
+        "allergies": [Allergy(code="chicken", name="닭")],
+        "preferences": Preferences(like=[], dislike=[]),
+    }
+    defaults.update(overrides)
+    return PetRead(**defaults)
+
+
+def _make_record(
+    *,
+    name: str = "테스트 상품",
+    category: str = "clothes",
+    category_detail: str | None = None,
+    price: int = 20000,
+    is_sold_out: bool = False,
+    tags: list[str] | None = None,
+    sizes: list[Size] | None = None,
+    options: list[Option] | None = None,
+    ingredients: list[Ingredient] | None = None,
+    raw_ingredients: str | None = None,
+    is_stretchy: bool | None = False,
+    size_measure_type: str | None = "garment",
+) -> ProductRecord:
+    detail = ProductDetail(
+        product_id=uuid4(),
+        name=name,
+        brand="브랜드",
+        category=category,
+        price=price,
+        image_url="/media/test.png",
+        is_sold_out=is_sold_out,
+        sizes=sizes or [],
+        options=options or [],
+        ingredients=ingredients or [],
+        raw_ingredients=raw_ingredients,
+        raw_materials=None,
+        tags=tags or [],
+        description=None,
+        is_stretchy=is_stretchy,
+        size_measure_type=size_measure_type,  # type: ignore[arg-type]
+    )
+    return ProductRecord(detail=detail, category_detail=category_detail)
+
+
+def _make_size(
+    *,
+    label: str = "M",
+    neck_cm: float = 26.0,
+    chest_cm: float = 40.0,
+    back_cm: float = 30.0,
+) -> Size:
+    return Size(
+        size_id=uuid4(),
+        size_label=label,
+        neck_min_cm=None,
+        neck_cm=neck_cm,
+        chest_min_cm=None,
+        chest_cm=chest_cm,
+        back_min_cm=None,
+        back_cm=back_cm,
+        sleeve_cm=None,
+        width_cm=None,
+    )
+
+
+def _stub_ports(
+    *,
+    size_map: dict[UUID, SizeResult] | None = None,
+    allergy_map: dict[UUID, AllergyResult] | None = None,
+    review_map: dict[UUID, ReviewResult] | None = None,
+    purchase_map: dict[UUID, PurchaseResult] | None = None,
+) -> DomainPorts:
+    return DomainPorts(
+        judge_size=lambda rec, pet: (size_map or {}).get(
+            rec.detail.product_id, SizeResult(status="not_applicable")
+        ),
+        judge_allergy=lambda rec, pet, extra: (allergy_map or {}).get(
+            rec.detail.product_id, AllergyResult(status="not_applicable")
+        ),
+        read_reviews=lambda rec, pet: (review_map or {}).get(
+            rec.detail.product_id,
+            ReviewResult(
+                sample_count=0,
+                good_count=0,
+                satisfaction_rate=None,
+                ranking_score=None,
+                is_insufficient=True,
+            ),
+        ),
+        read_purchase=lambda rec: (purchase_map or {}).get(
+            rec.detail.product_id,
+            PurchaseResult(is_purchased=False, is_consumable=False),
+        ),
+    )
+
+
+def test_bayesian_score_prevents_small_sample_3_of_3_beating_27_of_30() -> None:
+    score_small = compute_bayesian_score(3, 3)
+    score_large = compute_bayesian_score(27, 30)
+
+    assert score_small is not None and score_large is not None
+    assert score_large > score_small
+    assert compute_bayesian_score(2, 2) is None
+
+
+def test_size_and_allergy_applicability_rules() -> None:
+    pet = _make_pet()
+    shoe = _make_record(name="눈길 미끄럼 방지 강아지 신발", category="clothes")
+    toy = _make_record(name="노즈워크 인형", category="toy")
+    vest = _make_record(name="패딩 조끼", category="clothes", sizes=[_make_size()])
+    health = _make_record(name="관절 영양제", category="health")
+
+    assert judge_size_via_service(shoe, pet).status == "not_applicable"
+    assert judge_size_via_service(toy, pet).status == "not_applicable"
+    assert judge_size_via_service(vest, pet).status == "fit"
+    assert judge_allergy_default(toy, pet, [], {}).status == "not_applicable"
+    assert judge_allergy_default(health, pet, [], {}).status == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("large_stock", "link_small", "bucket", "label"),
+    [(5, True, "recommended", "L"), (0, True, "needs_check", "M"),
+     (0, False, "needs_check", "M")],
+)
+def test_clothing_turn_uses_fit_sizes_and_linked_stock(large_stock, link_small, bucket, label):
+    small = _make_size(label="M")
+    large = _make_size(label="L", chest_cm=42)
+    unfit = _make_size(label="S", chest_cm=33)
+    options = [
+        Option(option_id=uuid4(), size_id=unfit.size_id, name="S", extra_price=0, stock=5),
+        Option(
+            option_id=uuid4(), size_id=large.size_id, name="L", extra_price=0, stock=large_stock
+        ),
+    ]
+    if link_small:
+        options.append(
+            Option(option_id=uuid4(), size_id=small.size_id, name="M", extra_price=0, stock=0)
+        )
+    record = _make_record(sizes=[unfit, small, large], options=options, tags=["walking"])
+    unrelated = _make_record(sizes=[large], options=options)
+    result = evaluate_products(
+        products=[record, unrelated],
+        pet=_make_pet(),
+        ports=replace(
+            _stub_ports(),
+            judge_size=lambda rec, pet: judge_size_via_service(
+                rec, pet, check_purchase_option=True
+            ),
+        ),
+        clothing_purpose="walking",
+    )
+    [item] = getattr(result, bucket)
+    assert item.size.recommended_size_label == label
+    assert item.product_id == record.detail.product_id
+    assert not result.excluded
+    if bucket == "needs_check":
+        assert result.blocked_by_reason and item.needs_check_action
+        assert ("연결" if not link_small else "품절") in item.reasons[0]
+
+
+def test_chat_turn_requires_authentication() -> None:
+    response = TestClient(app).post(
+        "/api/pet-agent/turns", json={"petId": str(uuid4()), "message": "산책 옷 찾아줘"}
+    )
+    assert response.status_code == 401
+
+
+def test_walking_turn_does_not_return_general_clothes_if_no_walking_tag() -> None:
+    size = _make_size()
+    option = Option(option_id=uuid4(), size_id=size.size_id, name="M", extra_price=0, stock=5)
+    result = evaluate_products(
+        products=[_make_record(sizes=[size], options=[option])],
+        pet=_make_pet(),
+        ports=replace(
+            _stub_ports(),
+            judge_size=lambda rec, pet: judge_size_via_service(
+                rec, pet, check_purchase_option=True
+            ),
+        ),
+        clothing_purpose="walking",
+    )
+
+    assert not (result.recommended or result.needs_check or result.excluded)
+    assert result.blocked_by_reason == "산책 용도가 확인된 옷을 찾지 못했어요."
+
+
+def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypatch):
+    pet = client.post(
+        "/api/pets",
+        json={
+            "name": "콩이", "neckCm": 24, "chestCm": 36, "backCm": 28, "allergyStatus": "none",
+        },
+    ).json()
+    pet_id = pet["petId"]
+    product = Product(
+        name="산책 판정검증전용 옷", brand="A", category="clothes", price=29000,
+        s3_key="products/test.png", tags=["walking"], is_stretchy=False,
+        size_measure_type="garment", is_active=True,
+    )
+    db.add(product)
+    db.flush()
+    medium = ProductSize(
+        product_id=product.id, size_label="M", sort_order=0, neck_cm=26, chest_cm=40, back_cm=30
+    )
+    large = ProductSize(
+        product_id=product.id, size_label="L", sort_order=1, neck_cm=27, chest_cm=42, back_cm=31
+    )
+    db.add_all([medium, large])
+    db.flush()
+    db.add_all([
+        ProductOption(
+            product_id=product.id, size_id=size.id, name=size.size_label, stock=stock, sort_order=0
+        )
+        for size, stock in [(medium, 0), (large, 5)]
+    ])
+    db.flush()
+
+    evaluations = []
+
+    def evaluate(context, purpose, *, query):
+        evaluations.append((context.pet_id, purpose))
+        return evaluate_clothing_turn(db, context.user_id, context.pet_id, purpose, query=query)
+
+    # 같은 롤백용 세션의 테스트 데이터를 읽고, 외부 모델 호출만 SDK의 테스트 모델로 대신한다.
+    monkeypatch.setattr(
+        agent, "_read_owned_pet_name", lambda user, pet: get_pet(db, user, pet).name
+    )
+    monkeypatch.setattr(agent, "_read_clothing_result", evaluate)
+    output = {
+        "intent": "recommendation",
+        "category": {"code": "clothes", "quote": "옷"},
+        "pet_name_quote": "콩이",
+        "conditions": [
+            {"kind": "product_tag", "value": "walking", "priority": "required",
+             "negated": False, "quote": "산책"},
+        ],
+    }
+    model = TestModel(custom_output_args=output)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+
+    denied = client.post(
+        "/api/pet-agent/turns", json={"petId": str(uuid4()), "message": "콩이 산책 옷 찾아줘"}
+    )
+    assert denied.status_code == 404
+    response = client.post(
+        "/api/pet-agent/turns", json={"petId": pet_id, "message": "콩이 산책 옷 찾아줘"}
+    )
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["petId"] == pet_id
+    assert answer["conditions"] == ["의류", "산책"]
+    item = next(
+        item for item in answer["result"]["recommended"] if item["productId"] == str(product.id)
+    )
+    assert item["size"]["recommendedSizeId"] == str(large.id)
+    assert item["size"]["availability"] == "available"
+
+    params = model.last_model_request_parameters
+    assert params is not None
+    assert not params.function_tools
+    [structured_output] = params.output_tools
+    fields = structured_output.parameters_json_schema["properties"]
+    assert set(fields) == {"intent", "category", "pet_name_quote", "conditions", "search_quote"}
+    assert all(field.get("description") for field in fields.values())
+
+    output["pet_name_quote"] = "보리"
+    need_confirmation = client.post(
+        "/api/pet-agent/turns", json={"petId": pet_id, "message": "보리 산책 옷 찾아줘"}
+    )
+    assert need_confirmation.status_code == 200, need_confirmation.text
+    assert need_confirmation.json()["status"] == "clarification"
+    assert need_confirmation.json()["result"] is None
+    output["pet_name_quote"] = "콩이"
+    output["conditions"].append({
+        "kind": "product_tag", "value": "waterproof", "priority": "required",
+        "negated": False, "quote": "방수",
+    })
+    unsupported = client.post(
+        "/api/pet-agent/turns", json={"petId": pet_id, "message": "콩이 방수 산책 옷만 찾아줘"}
+    )
+    assert unsupported.status_code == 200, unsupported.text
+    assert unsupported.json()["result"] is None
+    assert "방수" in unsupported.json()["reply"]
+
+    output["category"] = {"code": "snack", "quote": "간식"}
+    output["conditions"] = [{
+        "kind": "ingredient", "value": "chicken", "priority": "required",
+        "negated": True, "quote": "닭 없는",
+    }]
+    snack = client.post(
+        "/api/pet-agent/turns", json={"petId": pet_id, "message": "콩이 닭 없는 간식 찾아줘"}
+    )
+    assert snack.status_code == 200, snack.text
+    assert snack.json()["status"] == "clarification"
+    assert snack.json()["result"] is None
+    assert "닭 없는" in snack.json()["reply"]
+
+    output["category"] = {"code": "clothes", "quote": "옷"}
+    output["conditions"] = []
+    omitted = client.post(
+        "/api/pet-agent/turns", json={"petId": pet_id, "message": "콩이 산책 옷 찾아줘"}
+    )
+    assert omitted.status_code == 200, omitted.text
+    assert omitted.json()["result"] is None
+    assert evaluations == [(UUID(pet_id), "walking")]
+
+    output["search_quote"] = "판정검증전용"
+    output["conditions"] = [
+        {"kind": "product_tag", "value": "walking", "priority": "required",
+         "negated": False, "quote": "산책"},
+    ]
+    named_clothes = client.post(
+        "/api/pet-agent/turns",
+        json={"petId": pet_id, "message": "콩이 산책 판정검증전용 옷 찾아줘"},
+    )
+    assert named_clothes.status_code == 200, named_clothes.text
+    assert [
+        item["productId"] for item in named_clothes.json()["result"]["recommended"]
+    ] == [str(product.id)]
+
+
+def test_chat_turn_searches_catalog_without_promoting_matches_to_recommendations(
+    client, db, monkeypatch
+):
+    sync_codes(db)
+    pet = client.post("/api/pets", json={"name": "콩이", "allergyStatus": "none"}).json()
+    pet_id = pet["petId"]
+    toys = Product(
+        name="공 장난감", brand="검증다람상점", category="toy", price=9000,
+        s3_key="products/toy.png", tags=["검증노즈워크"],
+    )
+    snack = Product(
+        name="트릿", brand="검증다람상점", category="snack", price=7000,
+        s3_key="products/snack.png", tags=[],
+    )
+    db.add_all([toys, snack])
+    db.flush()
+    db.add(ProductOption(product_id=toys.id, name="단일 상품", stock=2, sort_order=0))
+    db.flush()
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    output = {
+        "intent": "recommendation",
+        "category": {"code": "toy", "quote": "장난감"},
+        "pet_name_quote": None,
+        "conditions": [],
+    }
+    monkeypatch.setattr(
+        agent, "resolve_model", lambda: (TestModel(custom_output_args=output), "test"),
+    )
+
+    def turn(message):
+        response = client.post("/api/pet-agent/turns", json={"petId": pet_id, "message": message})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    answer = turn("장난감 찾아줘")
+    assert answer["status"] == "searched"
+    assert answer["result"] is None
+    items = answer["catalogMatches"]["items"]
+    assert all(item["category"] == "toy" for item in items)
+    assert any(item["productId"] == str(toys.id) and not item["isSoldOut"] for item in items)
+
+    output.update(category=None, search_quote="검증다람상점")
+    answer = turn("검증다람상점 찾아줘")
+    assert {item["category"]: item["isSoldOut"] for item in answer["catalogMatches"]["items"]} == {
+        "toy": False,
+        "snack": True,
+    }
+
+    output.update(category=None, search_quote="검증노즈워크")
+    answer = turn("검증노즈워크 찾아줘")
+    assert [item["productId"] for item in answer["catalogMatches"]["items"]] == [str(toys.id)]
+
+    output.update(category={"code": "snack", "quote": "간식"}, search_quote=None)
+    answer = turn("간식 추천해줘")
+    assert answer["status"] == "searched"
+    assert "알레르기" in answer["reply"]
+    assert answer["result"] is None
+    items = answer["catalogMatches"]["items"]
+    assert all(item["category"] == "snack" for item in items)
+    assert any(item["productId"] == str(snack.id) and item["isSoldOut"] for item in items)
+
+    output.update(search_quote="없는브랜드99")
+    empty = turn("없는브랜드99 간식 찾아줘")
+    assert empty["status"] == "searched"
+    assert empty["catalogMatches"]["items"] == []
+    assert empty["catalogMatches"]["total"] == 0
+
+    output.update(category={"code": "all", "quote": "장난감"}, search_quote=None)
+    assert turn("장난감 찾아줘")["status"] == "clarification"
+
+    output.update(category=None, search_quote="검증다람상점")
+    assert turn("뭐가 좋을까?")["status"] == "clarification"
+
+    output.update(category=None, search_quote=None)
+    assert turn("뭐가 좋을까?")["status"] == "clarification"
+
+    output.update(category={"code": "toy", "quote": "장난감"}, conditions=[{
+        "kind": "other", "value": None, "priority": "required",
+        "negated": False, "quote": "안전한",
+    }])
+    limited = turn("안전한 장난감만 찾아줘")
+    assert limited["status"] == "clarification"
+    assert "안전한" in limited["reply"]
+    assert limited["catalogMatches"] is None
+
+
+def test_chicken_allergy_treats_egg_as_unknown_not_safe() -> None:
+    pet = _make_pet(allergies=[Allergy(code="chicken", name="닭")])
+    egg_snack = _make_record(
+        name="계란 트릿",
+        category="snack",
+        ingredients=[Ingredient(raw_name="계란", ingredient_code="egg")],
+    )
+
+    result = judge_allergy_default(egg_snack, pet, [], {"계란": "egg", "닭": "chicken"})
+
+    assert result.status == "unknown"
+    assert "계란" in result.unknown_ingredients
+    assert "보호자 확인" in result.reason
+
+
+def test_dislike_option_a_never_excludes_and_ranks_lower_with_warning() -> None:
+    pet = _make_pet(preferences=Preferences(like=["lightweight"], dislike=["leg_insertion"]))
+    clean = _make_record(name="가벼운 조끼", tags=["lightweight", "no_leg_insertion"])
+    disliked = _make_record(name="올인원", tags=["lightweight", "leg_insertion"])
+    ports = _stub_ports(
+        size_map={
+            clean.detail.product_id: SizeResult(status="fit", reason="M 추천"),
+            disliked.detail.product_id: SizeResult(status="fit", reason="M 추천"),
+        }
+    )
+
+    result = evaluate_products(products=[disliked, clean], pet=pet, ports=ports)
+
+    assert [item.name for item in result.recommended] == ["가벼운 조끼", "올인원"]
+    assert result.excluded == []
+    assert any("비선호 특징 포함: leg_insertion" in w for w in result.recommended[1].warnings)
+
+
+def test_ambiguous_ab_toggle_switches_bucket_and_keeps_fit_first() -> None:
+    pet = _make_pet()
+    fit_item = _make_record(name="딱맞는 패딩", sizes=[_make_size(chest_cm=40.0)])
+    # PR #230 기준: 안 늘어나는 옷 가슴 8.5cm 여유(7.5 초과 ~ 10)는 ambiguous
+    amb_item = _make_record(name="여유경계 패딩", sizes=[_make_size(chest_cm=44.5)])
+    ports = DomainPorts(
+        judge_size=judge_size_via_service,
+        judge_allergy=lambda rec, p, e: AllergyResult(status="not_applicable"),
+        read_reviews=lambda rec, p: ReviewResult(
+            sample_count=0,
+            good_count=0,
+            satisfaction_rate=None,
+            ranking_score=None,
+            is_insufficient=True,
+        ),
+        read_purchase=lambda rec: PurchaseResult(is_purchased=False, is_consumable=False),
+    )
+
+    mode_a = evaluate_products(
+        products=[amb_item, fit_item],
+        pet=pet,
+        ports=ports,
+        include_ambiguous=False,
+    )
+    mode_b = evaluate_products(
+        products=[amb_item, fit_item],
+        pet=pet,
+        ports=ports,
+        include_ambiguous=True,
+    )
+
+    assert [item.name for item in mode_a.recommended] == ["딱맞는 패딩"]
+    assert [item.name for item in mode_a.needs_check] == ["여유경계 패딩"]
+    assert [item.name for item in mode_b.recommended] == ["딱맞는 패딩", "여유경계 패딩"]
+    assert any("사이즈 애매" in w for w in mode_b.recommended[1].warnings)
+
+
+def test_budget_excludes_single_item_over_limit_only_when_provided() -> None:
+    pet = _make_pet()
+    cheap = _make_record(name="저렴 조끼", category="toy", price=15000)
+    pricey = _make_record(name="비싼 조끼", category="toy", price=45000)
+    ports = _stub_ports()
+
+    no_budget = evaluate_products(products=[cheap, pricey], pet=pet, ports=ports)
+    with_budget = evaluate_products(products=[cheap, pricey], pet=pet, ports=ports, budget=30000)
+
+    assert len(no_budget.recommended) == 2
+    assert [item.name for item in with_budget.recommended] == ["저렴 조끼"]
+    assert [item.name for item in with_budget.excluded] == ["비싼 조끼"]
+    assert "예산 초과" in with_budget.excluded[0].conflict_reasons[0]
+
+
+def test_recommendations_api_end_to_end_with_auth_and_ownership(
+    client,
+    db,
+) -> None:
+    sync_codes(db)
+    sync_aliases(db)
+
+    user = User(email="rec-owner@test.dev", display_name="보호자")
+    other_user = User(email="rec-other@test.dev", display_name="타인")
+    db.add_all([user, other_user])
+    db.flush()
+
+    pet = Pet(
+        user_id=user.id,
+        name="콩이",
+        weight_kg=4.2,
+        neck_cm=24.0,
+        chest_cm=36.0,
+        back_cm=28.0,
+        allergy_status="has",
+        preferences={"like": ["cold_protection"], "dislike": ["leg_insertion"]},
+    )
+    other_pet = Pet(user_id=other_user.id, name="남의아이", allergy_status="unknown")
+    db.add_all([pet, other_pet])
+    db.flush()
+    db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
+
+    fit_vest = Product(
+        name="딱맞는 조끼",
+        brand="A",
+        category="clothes",
+        price=29000,
+        s3_key="products/fit.png",
+        tags=["cold_protection", "no_leg_insertion"],
+        is_stretchy=False,
+        size_measure_type="garment",
+        is_active=True,
+    )
+    chicken_snack = Product(
+        name="치킨 트릿",
+        brand="B",
+        category="snack",
+        price=12000,
+        s3_key="products/chicken.png",
+        raw_ingredients="치킨 100%",
+        tags=[],
+        is_active=True,
+    )
+    bought_gear = Product(
+        name="보유 이동가방",
+        brand="C",
+        category="outdoor",
+        price=55000,
+        s3_key="products/bag.png",
+        tags=[],
+        is_active=True,
+    )
+    db.add_all([fit_vest, chicken_snack, bought_gear])
+    db.flush()
+
+    db.add(
+        ProductSize(
+            product_id=fit_vest.id,
+            size_label="M",
+            neck_cm=26.0,
+            chest_cm=40.0,
+            back_cm=30.0,
+            sort_order=0,
+        )
+    )
+    db.add(
+        ProductOption(product_id=fit_vest.id, name="M", extra_price=0, stock=5, sort_order=0)
+    )
+    db.add(
+        ProductOption(
+            product_id=chicken_snack.id, name="단일", extra_price=0, stock=5, sort_order=0
+        )
+    )
+    db.add(
+        ProductIngredient(
+            product_id=chicken_snack.id, ingredient_code="chicken", raw_name="치킨"
+        )
+    )
+    bag_opt = ProductOption(
+        product_id=bought_gear.id, name="단일", extra_price=0, stock=5, sort_order=0
+    )
+    db.add(bag_opt)
+    db.flush()
+
+    order = Order(
+        user_id=user.id,
+        subtotal=55000,
+        shipping=0,
+        total=55000,
+        recipient_name="보호자",
+        phone="01000000000",
+        postal_code="12345",
+        address="서울",
+        payment_method="card",
+    )
+    db.add(order)
+    db.flush()
+    db.add(
+        OrderItem(
+            order_id=order.id,
+            product_id=bought_gear.id,
+            option_id=bag_opt.id,
+            name=bought_gear.name,
+            option="단일",
+            quantity=1,
+            unit_price=55000,
+        )
+    )
+
+    # 공식 REVIEW_* 코드 기반 후기 3건 + ReviewSummary({text, reviewIds})
+    review_ids: list[str] = []
+    for idx in range(3):
+        rev = Review(
+            product_id=fit_vest.id,
+            source="collected",
+            external_id=f"test-rec-{uuid4()}",
+            answers={"size": "just_right", "satisfaction": "good"},
+            rating=5,
+            weight_kg=4.0 + idx * 0.2,
+            content="좋아요",
+        )
+        db.add(rev)
+        db.flush()
+        review_ids.append(str(rev.id))
+
+    db.add(
+        ReviewSummary(
+            product_id=fit_vest.id,
+            review_key=f"key-{uuid4()}",
+            source_review_ids=review_ids,
+            sample_count=3,
+            pros=[{"text": "따뜻해요", "reviewIds": review_ids[:2]}],
+            cons=[{"text": "목이 살짝 커요", "reviewIds": [review_ids[2]]}],
+            size_opinion="정사이즈예요",
+        )
+    )
+    db.commit()
+
+    token = create_access_token(user_id=user.id, family_id=uuid4(), token_version=0)
+    headers = {"Authorization": f"Bearer {token}"}
+    unauth = TestClient(app).get("/api/recommendations/feed")
+    assert unauth.status_code == 401
+
+    forbidden = client.get(f"/api/recommendations/feed?petId={other_pet.id}", headers=headers)
+    assert forbidden.status_code == 404
+
+    feed_resp = client.get(f"/api/recommendations/feed?petId={pet.id}", headers=headers)
+    assert feed_resp.status_code == 200
+    data = feed_resp.json()
+
+    rec_names = [item["name"] for item in data["recommended"]]
+    exc_names = [item["name"] for item in data["excluded"]]
+    assert "딱맞는 조끼" in rec_names
+    assert "치킨 트릿" in exc_names
+    assert "보유 이동가방" in exc_names
+
+    vest_item = next(item for item in data["recommended"] if item["name"] == "딱맞는 조끼")
+    assert vest_item["review"]["sampleCount"] == 3
+    assert vest_item["review"]["pros"] == [{"text": "따뜻해요", "reviewIds": review_ids[:2]}]
+    assert vest_item["review"]["rankingScore"] is not None
+
+    eval_resp = client.post(
+        "/api/recommendations/evaluate",
+        headers=headers,
+        json=EvaluateRequest(pet_id=pet.id, budget=20000).model_dump(
+            by_alias=True, mode="json"
+        ),
+    )
+    assert eval_resp.status_code == 200
+    eval_data = eval_resp.json()
+    assert all(item["price"] <= 20000 for item in eval_data["recommended"])
+    assert not any(item["name"] == "딱맞는 조끼" for item in eval_data["recommended"])
+    vest_excluded = next(
+        item for item in eval_data["excluded"] if item["name"] == "딱맞는 조끼"
+    )
+    assert any("예산 초과" in reason for reason in vest_excluded["conflictReasons"])
+
+
+@pytest.mark.parametrize("bad_budget", [-1])
+def test_evaluate_request_rejects_negative_budget(bad_budget: int) -> None:
+    with pytest.raises(ValueError):
+        EvaluateRequest(budget=bad_budget)

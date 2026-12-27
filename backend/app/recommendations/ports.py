@@ -1,0 +1,676 @@
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.orders.models import Order, OrderItem
+from app.pets.schemas import PetRead
+from app.products.ingredients import normalize_name, read_ingredients
+from app.products.models import (
+    IngredientAlias,
+    Product,
+    ProductIngredient,
+    ProductOption,
+    ProductSize,
+)
+from app.products.schemas import Ingredient, Option, ProductDetail, Size
+from app.products.service import image_url
+from app.recommendations.schemas import (
+    AllergyStatus,
+    ReviewSummaryItem,
+    SizeAvailability,
+    SizeStatus,
+)
+from app.reviews.models import Review, ReviewSummary
+from app.seller.models import SellerProductConfig
+from app.size_verdicts.schemas import SizeVerdict
+from app.size_verdicts.service import judge_product
+
+ALLERGY_CATEGORIES: frozenset[str] = frozenset({"food", "snack", "health"})
+CONSUMABLE_CATEGORIES: frozenset[str] = frozenset({"food", "snack"})
+MIN_REVIEW_SAMPLE = 3
+SIMILAR_WEIGHT_KG = 1.0
+BAYESIAN_PRIOR_MEAN = 0.70
+BAYESIAN_PRIOR_WEIGHT = 10.0
+
+PART_LABELS: dict[str, str] = {
+    "neck_cm": "목둘레",
+    "chest_cm": "가슴둘레",
+    "back_cm": "등길이",
+}
+_POSITIVE_ANSWERS: dict[str, frozenset[str]] = {
+    "size": frozenset({"just_right"}),
+    "appetite": frozenset({"well"}),
+    "after_eating": frozenset({"fine"}),
+    "satisfaction": frozenset({"good"}),
+}
+_NEGATIVE_ANSWERS: dict[str, frozenset[str]] = {
+    "size": frozenset({"small", "large"}),
+    "appetite": frozenset({"none"}),
+    "after_eating": frozenset({"upset"}),
+    "satisfaction": frozenset({"bad"}),
+}
+
+
+@dataclass(frozen=True)
+class ProductRecord:
+    detail: ProductDetail
+    category_detail: str | None = None
+    search_keywords: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SizeResult:
+    status: SizeStatus
+    recommended_size_id: UUID | None = None
+    recommended_size_label: str | None = None
+    closest_size_id: UUID | None = None
+    closest_size_label: str | None = None
+    reason: str = ""
+    is_recommended_size_sold_out: bool = False
+    availability: SizeAvailability | None = None
+    missing_dog_parts: list[str] = field(default_factory=list)
+    missing_product_parts: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class AllergyResult:
+    status: AllergyStatus
+    matched_ingredients: list[str] = field(default_factory=list)
+    unknown_ingredients: list[str] = field(default_factory=list)
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class ReviewResult:
+    sample_count: int
+    good_count: int
+    satisfaction_rate: float | None
+    ranking_score: float | None
+    is_insufficient: bool
+    pros: list[ReviewSummaryItem] | None = None
+    cons: list[ReviewSummaryItem] | None = None
+    size_opinion: str | None = None
+    source_review_ids: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PurchaseResult:
+    is_purchased: bool
+    is_consumable: bool
+    label: str | None = None
+
+
+@dataclass(frozen=True)
+class DomainPorts:
+    """외부 도메인(알레르기 판정·후기 요약·주문)이 API로 분리되면 어댑터만 교체한다."""
+
+    judge_size: Callable[[ProductRecord, PetRead | None], SizeResult]
+    judge_allergy: Callable[[ProductRecord, PetRead | None, list[str]], AllergyResult]
+    read_reviews: Callable[[ProductRecord, PetRead | None], ReviewResult]
+    read_purchase: Callable[[ProductRecord], PurchaseResult]
+
+
+def compute_bayesian_score(good_count: int, sample_count: int) -> float | None:
+    """소표본 착시(3/3 > 27/30)를 막기 위해 카테고리 사전 평균으로 수축한 점수를 반환한다."""
+    if sample_count < MIN_REVIEW_SAMPLE:
+        return None
+    numerator = good_count + BAYESIAN_PRIOR_WEIGHT * BAYESIAN_PRIOR_MEAN
+    denominator = sample_count + BAYESIAN_PRIOR_WEIGHT
+    return round(numerator / denominator, 4)
+
+
+def _is_shoe(record: ProductRecord) -> bool:
+    if record.category_detail == "신발":
+        return True
+    return "신발" in record.detail.name
+
+
+def should_judge_size(record: ProductRecord) -> bool:
+    """product_sizes가 있거나 의류(신발 제외)인 상품만 사이즈 판정 대상으로 본다."""
+    if record.detail.sizes:
+        return True
+    return record.detail.category == "clothes" and not _is_shoe(record)
+
+
+def should_judge_allergy(record: ProductRecord) -> bool:
+    """사료·간식·영양제 또는 원료 정보가 있는 상품만 알레르기 판정 대상으로 본다."""
+    if record.detail.category in ALLERGY_CATEGORIES:
+        return True
+    return bool(record.detail.raw_ingredients) or bool(record.detail.ingredients)
+
+
+def _is_size_sold_out(product: ProductDetail, size_id: UUID | None) -> bool:
+    if size_id is None:
+        return False
+    linked = [option for option in product.options if option.size_id == size_id]
+    if not linked:
+        return False
+    return all(option.stock <= 0 for option in linked)
+
+
+def _format_size_reason(size: SizeVerdict, *, is_recommended: bool) -> str:
+    details: list[str] = []
+    for key, label in (("neck", "목"), ("chest", "가슴"), ("back", "등")):
+        part = getattr(size, key)
+        if part.slack_cm is None:
+            continue
+        if part.verdict == "fit":
+            details.append(f"{label} {part.slack_cm:g}cm 여유")
+        elif part.slack_cm < 0:
+            details.append(f"{label} {-part.slack_cm:g}cm 작음")
+        else:
+            details.append(f"{label} {part.slack_cm:g}cm 여유")
+
+    summary = ", ".join(details)
+    if is_recommended:
+        return (
+            f"{size.size_label} 사이즈 추천 ({summary})"
+            if summary
+            else f"{size.size_label} 추천"
+        )
+    if size.verdict == "ambiguous":
+        return (
+            f"{size.size_label} 사이즈 여유가 경계 구간 ({summary})"
+            if summary
+            else f"{size.size_label} 사이즈 여유 경계 구간"
+        )
+    return f"{size.size_label} 사이즈 부적합 ({summary})" if summary else "맞는 사이즈 없음"
+
+
+def _missing_dog_parts(pet: PetRead) -> list[str]:
+    return [part for part in ("neck_cm", "chest_cm", "back_cm") if getattr(pet, part) is None]
+
+
+def _missing_product_parts(product: ProductDetail) -> list[str]:
+    if not product.sizes:
+        return ["neck_cm", "chest_cm", "back_cm"]
+    return [
+        part
+        for part in ("neck_cm", "chest_cm", "back_cm")
+        if all(getattr(size, part) is None for size in product.sizes)
+    ]
+
+
+def judge_size_via_service(
+    record: ProductRecord, pet: PetRead | None, *, check_purchase_option: bool = False
+) -> SizeResult:
+    """PR #225의 공식 app.size_verdicts.service.judge_product()를 재사용한다."""
+    if not should_judge_size(record):
+        return SizeResult(status="not_applicable", reason="사이즈 판정 대상이 아닌 상품입니다.")
+
+    product = record.detail
+    if not product.sizes:
+        return SizeResult(
+            status="unknown",
+            reason="상품 치수표가 없습니다.",
+            missing_product_parts=["neck_cm", "chest_cm", "back_cm"],
+        )
+
+    if product.size_measure_type != "garment":
+        return SizeResult(
+            status="unknown",
+            reason="옷 실측(garment) 치수 여부가 확인되지 않았습니다.",
+        )
+
+    if pet is None:
+        return SizeResult(
+            status="unknown",
+            reason="반려동물을 선택하면 사이즈를 판정할 수 있습니다.",
+            missing_dog_parts=["neck_cm", "chest_cm", "back_cm"],
+        )
+
+    verdict = judge_product(pet, product)
+    size_by_id = {size.size_id: size for size in verdict.sizes}
+
+    if verdict.verdict == "fit" and verdict.recommended_size_id is not None:
+        if check_purchase_option:
+            return _choose_purchasable_fit(product, verdict.sizes)
+        chosen = size_by_id[verdict.recommended_size_id]
+        sold_out = _is_size_sold_out(product, chosen.size_id)
+        reason = _format_size_reason(chosen, is_recommended=True)
+        if sold_out:
+            reason = f"{reason} · 해당 사이즈 품절"
+        return SizeResult(
+            status="fit",
+            recommended_size_id=chosen.size_id,
+            recommended_size_label=chosen.size_label,
+            reason=reason,
+            is_recommended_size_sold_out=sold_out,
+        )
+
+    if verdict.verdict in ("ambiguous", "unfit") and verdict.closest_size_id is not None:
+        closest = size_by_id[verdict.closest_size_id]
+        return SizeResult(
+            status=verdict.verdict,
+            closest_size_id=closest.size_id,
+            closest_size_label=closest.size_label,
+            reason=_format_size_reason(closest, is_recommended=False),
+            missing_dog_parts=_missing_dog_parts(pet) if verdict.verdict == "ambiguous" else [],
+        )
+
+    missing_dog = _missing_dog_parts(pet)
+    missing_prod = _missing_product_parts(product)
+    labels = ", ".join(PART_LABELS[part] for part in (missing_dog or missing_prod))
+    if missing_dog:
+        reason = f"강아지 치수({labels})가 입력되지 않았습니다."
+    elif missing_prod:
+        reason = f"상품 치수({labels})가 누락되어 판정할 수 없습니다."
+    else:
+        reason = "사이즈를 판정할 수 없습니다."
+    return SizeResult(
+        status="unknown",
+        reason=reason,
+        missing_dog_parts=missing_dog,
+        missing_product_parts=missing_prod,
+    )
+
+
+def _choose_purchasable_fit(product: ProductDetail, sizes: list[SizeVerdict]) -> SizeResult:
+    fits = [size for size in sizes if size.verdict == "fit"]
+    first_unlinked = None
+    for size in fits:
+        options = [option for option in product.options if option.size_id == size.size_id]
+        if any(option.stock > 0 for option in options):
+            return _size_for_purchase(size, "available")
+        if not options and first_unlinked is None:
+            first_unlinked = size
+    if first_unlinked is not None:
+        return _size_for_purchase(first_unlinked, "unlinked")
+    return _size_for_purchase(fits[0], "sold_out")
+
+
+def _size_for_purchase(size: SizeVerdict, availability: SizeAvailability) -> SizeResult:
+    if availability == "available":
+        parts = ((size.neck, "목둘레"), (size.chest, "가슴둘레"), (size.back, "등길이"))
+        allowances = [
+            (value, label) for part, label in parts if (value := part.slack_cm) is not None
+        ]
+        slack, label = min(allowances, key=lambda allowance: allowance[0])
+        reason = f"{size.size_label} 사이즈 · {label} {slack:g}cm 여유 · 구매 가능"
+    elif availability == "unlinked":
+        reason = f"{size.size_label}은 맞지만 치수표와 구매 옵션의 연결을 확인할 수 없어요."
+    else:
+        reason = f"{size.size_label} 사이즈는 맞지만 지금은 품절이에요."
+    return SizeResult(
+        status="fit",
+        recommended_size_id=size.size_id,
+        recommended_size_label=size.size_label,
+        reason=reason,
+        is_recommended_size_sold_out=availability == "sold_out",
+        availability=availability,
+    )
+
+
+def judge_allergy_default(
+    record: ProductRecord,
+    pet: PetRead | None,
+    extra_excluded_names: list[str],
+    alias_map: dict[str, str],
+) -> AllergyResult:
+    """알레르기 판정 임시 어댑터. silverzzo 공식 알레르기 판정 분리 시 교체한다.
+
+    decisions.md 4번: 닭(chicken) 알레르기가 있을 때 계란(egg)은 unknown으로 격리한다.
+    """
+    if not should_judge_allergy(record):
+        return AllergyResult(status="not_applicable", reason="원료 판정 대상이 아닌 상품입니다.")
+
+    target_codes: set[str] = set()
+    target_names: set[str] = set()
+    has_unmapped_pet_allergy = False
+
+    if pet is not None and pet.allergy_status == "has":
+        for entry in pet.allergies:
+            norm = normalize_name(entry.name)
+            resolved = entry.code or (alias_map.get(norm) if norm else None)
+            if resolved:
+                target_codes.add(resolved)
+            else:
+                has_unmapped_pet_allergy = True
+            if norm:
+                target_names.add(norm)
+
+    for raw_excl in extra_excluded_names:
+        norm = normalize_name(raw_excl)
+        if not norm:
+            continue
+        resolved = alias_map.get(norm)
+        if resolved:
+            target_codes.add(resolved)
+        target_names.add(norm)
+
+    if not target_codes and not target_names:
+        if pet is None:
+            return AllergyResult(
+                status="unknown",
+                reason="반려동물을 선택하면 알레르기를 확인할 수 있습니다.",
+            )
+        if pet.allergy_status == "none":
+            return AllergyResult(status="safe", reason="등록된 알레르기 없음")
+        return AllergyResult(
+            status="unknown",
+            reason="강아지 알레르기 정보가 등록되지 않았습니다.",
+        )
+
+    product = record.detail
+    if product.ingredients:
+        entries = [(ing.ingredient_code, ing.raw_name) for ing in product.ingredients]
+    elif product.raw_ingredients and product.raw_ingredients.strip():
+        parsed = read_ingredients(product.raw_ingredients, alias_map)
+        entries = [(row.ingredient_code, row.raw_name) for row in parsed]
+    else:
+        return AllergyResult(
+            status="unknown",
+            unknown_ingredients=["원료 미기재"],
+            reason="상품 원료 정보를 확인할 수 없습니다.",
+        )
+
+    if not entries:
+        return AllergyResult(
+            status="unknown",
+            unknown_ingredients=[product.raw_ingredients or "원료 미기재"],
+            reason="상품 원료 표기를 확인할 수 없습니다.",
+        )
+
+    matched: list[str] = []
+    unknown: list[str] = []
+    has_chicken_egg_check = False
+
+    for code, raw_name in entries:
+        norm = normalize_name(raw_name)
+        resolved = code or (alias_map.get(norm) if norm else None)
+        if (resolved is not None and resolved in target_codes) or norm in target_names:
+            matched.append(raw_name)
+        elif resolved is None:
+            unknown.append(raw_name)
+        elif "chicken" in target_codes and resolved == "egg":
+            has_chicken_egg_check = True
+            unknown.append(raw_name)
+
+    if matched:
+        return AllergyResult(
+            status="has",
+            matched_ingredients=matched,
+            reason=f"알레르기/제외 원료 포함: {', '.join(matched)}",
+        )
+    if has_chicken_egg_check:
+        return AllergyResult(
+            status="unknown",
+            unknown_ingredients=unknown,
+            reason="닭 알레르기가 있어 계란 원료는 보호자 확인이 필요합니다.",
+        )
+    if unknown:
+        return AllergyResult(
+            status="unknown",
+            unknown_ingredients=unknown,
+            reason=f"미확인 원료 표기: {', '.join(unknown)}",
+        )
+    if has_unmapped_pet_allergy:
+        return AllergyResult(
+            status="unknown",
+            reason="사전에 없는 알레르기 항목이 있어 원료표를 직접 확인해 주세요.",
+        )
+    return AllergyResult(status="safe", reason="확인된 알레르기/제외 원료 없음")
+
+
+def _classify_review_sentiment(review: Review) -> bool | None:
+    """공식 REVIEW_* 공통코드 기준으로 긍정/부정을 판단한다."""
+    if review.answers:
+        for aspect, positives in _POSITIVE_ANSWERS.items():
+            value = review.answers.get(aspect)
+            if value in _NEGATIVE_ANSWERS[aspect]:
+                return False
+            if value in positives:
+                return True
+    if review.rating is not None:
+        if review.rating >= 4:
+            return True
+        if review.rating <= 2:
+            return False
+    return None
+
+
+def _parse_summary_items(raw_items: object) -> list[ReviewSummaryItem]:
+    if not isinstance(raw_items, list):
+        return []
+    items: list[ReviewSummaryItem] = []
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        text = entry.get("text")
+        review_ids = entry.get("reviewIds", [])
+        if isinstance(text, str) and text.strip():
+            valid_ids = [str(rid) for rid in review_ids] if isinstance(review_ids, list) else []
+            items.append(ReviewSummaryItem(text=text.strip(), review_ids=valid_ids))
+    return items
+
+
+def _read_reviews_from_db(
+    db: Session,
+    record: ProductRecord,
+    pet: PetRead | None,
+) -> ReviewResult:
+    if pet is None or pet.weight_kg is None:
+        return ReviewResult(
+            sample_count=0,
+            good_count=0,
+            satisfaction_rate=None,
+            ranking_score=None,
+            is_insufficient=True,
+        )
+
+    all_reviews = db.scalars(
+        select(Review).where(Review.product_id == record.detail.product_id)
+    ).all()
+    similar = [
+        review
+        for review in all_reviews
+        if review.weight_kg is not None
+        and round(abs(review.weight_kg - pet.weight_kg) * 10) <= int(SIMILAR_WEIGHT_KG * 10)
+    ]
+
+    # sample_count는 서로 다른 강아지 수(pet_id 없는 수집 후기는 건수로 계산)
+    seen_dogs: set[str] = set()
+    good_dogs: set[str] = set()
+    for review in similar:
+        dog_key = f"pet:{review.pet_id}" if review.pet_id else f"review:{review.id}"
+        seen_dogs.add(dog_key)
+        if _classify_review_sentiment(review) is True:
+            good_dogs.add(dog_key)
+
+    sample_count = len(seen_dogs)
+    good_count = len(good_dogs)
+    is_insufficient = sample_count < MIN_REVIEW_SAMPLE
+    satisfaction_rate = round(good_count / sample_count, 4) if sample_count > 0 else None
+    ranking_score = compute_bayesian_score(good_count, sample_count)
+
+    if is_insufficient:
+        return ReviewResult(
+            sample_count=sample_count,
+            good_count=good_count,
+            satisfaction_rate=satisfaction_rate,
+            ranking_score=ranking_score,
+            is_insufficient=True,
+            source_review_ids=[str(review.id) for review in similar],
+        )
+
+    summary = db.scalars(
+        select(ReviewSummary)
+        .where(
+            ReviewSummary.product_id == record.detail.product_id,
+            ReviewSummary.sample_count >= MIN_REVIEW_SAMPLE,
+        )
+        .order_by(ReviewSummary.created_at.desc())
+    ).first()
+
+    return ReviewResult(
+        sample_count=sample_count,
+        good_count=good_count,
+        satisfaction_rate=satisfaction_rate,
+        ranking_score=ranking_score,
+        is_insufficient=False,
+        pros=_parse_summary_items(summary.pros) if summary else None,
+        cons=_parse_summary_items(summary.cons) if summary else None,
+        size_opinion=summary.size_opinion if summary else None,
+        source_review_ids=(
+            [str(rid) for rid in summary.source_review_ids]
+            if summary and isinstance(summary.source_review_ids, list)
+            else [str(review.id) for review in similar]
+        ),
+    )
+
+
+def load_alias_map(db: Session) -> dict[str, str]:
+    rows = db.scalars(select(IngredientAlias)).all()
+    return {
+        normalize_name(row.alias): row.ingredient_code
+        for row in rows
+        if normalize_name(row.alias)
+    }
+
+
+def load_visible_products(
+    db: Session, category: str | None = None, *, product_ids: set[UUID] | None = None
+) -> list[ProductRecord]:
+    """app.products.service._visible_products()와 같은 노출 기준으로 배치 조회한다."""
+    stmt = (
+        select(Product, SellerProductConfig)
+        .outerjoin(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(
+            Product.is_active,
+            or_(
+                SellerProductConfig.sale_status.is_(None),
+                SellerProductConfig.sale_status != "pending_review",
+            ),
+        )
+    )
+    if category and category != "all":
+        stmt = stmt.where(Product.category == category)
+    if product_ids is not None:
+        stmt = stmt.where(Product.id.in_(product_ids))
+    rows = db.execute(stmt).all()
+    if not rows:
+        return []
+
+    visible_ids = [product.id for product, _ in rows]
+
+    sizes_by_product: dict[UUID, list[Size]] = defaultdict(list)
+    for size in db.scalars(
+        select(ProductSize)
+        .where(ProductSize.product_id.in_(visible_ids))
+        .order_by(ProductSize.sort_order, ProductSize.id)
+    ).all():
+        sizes_by_product[size.product_id].append(
+            Size(
+                size_id=size.id,
+                size_label=size.size_label,
+                neck_min_cm=size.neck_min_cm,
+                neck_cm=size.neck_cm,
+                chest_min_cm=size.chest_min_cm,
+                chest_cm=size.chest_cm,
+                back_min_cm=size.back_min_cm,
+                back_cm=size.back_cm,
+                sleeve_cm=size.sleeve_cm,
+                width_cm=size.width_cm,
+            )
+        )
+
+    options_by_product: dict[UUID, list[Option]] = defaultdict(list)
+    for option in db.scalars(
+        select(ProductOption)
+        .where(ProductOption.product_id.in_(visible_ids), ProductOption.is_active)
+        .order_by(ProductOption.sort_order, ProductOption.id)
+    ).all():
+        options_by_product[option.product_id].append(
+            Option(
+                option_id=option.id,
+                size_id=option.size_id,
+                name=option.name,
+                extra_price=option.extra_price,
+                stock=option.stock,
+            )
+        )
+
+    ings_by_product: dict[UUID, list[Ingredient]] = defaultdict(list)
+    for ing in db.scalars(
+        select(ProductIngredient)
+        .where(ProductIngredient.product_id.in_(visible_ids))
+        .order_by(ProductIngredient.id)
+    ).all():
+        ings_by_product[ing.product_id].append(
+            Ingredient(raw_name=ing.raw_name, ingredient_code=ing.ingredient_code)
+        )
+
+    records: list[ProductRecord] = []
+    for product, seller_cfg in rows:
+        options = options_by_product[product.id]
+        has_stock = any(opt.stock > 0 for opt in options)
+        sale_status = seller_cfg.sale_status if seller_cfg is not None else None
+        is_sold_out = sale_status == "sold_out" or not has_stock
+        detail = ProductDetail(
+            product_id=product.id,
+            name=product.name,
+            brand=product.brand,
+            category=product.category,
+            price=product.price,
+            image_url=image_url(product.s3_key),
+            is_sold_out=is_sold_out,
+            sizes=sizes_by_product[product.id],
+            options=options,
+            ingredients=ings_by_product[product.id],
+            raw_ingredients=product.raw_ingredients,
+            raw_materials=product.raw_materials,
+            tags=product.tags if isinstance(product.tags, list) else [],
+            description=None,
+            is_stretchy=product.is_stretchy,
+            size_measure_type=product.size_measure_type,
+        )
+        keywords = (
+            tuple(seller_cfg.search_keywords)
+            if seller_cfg and isinstance(seller_cfg.search_keywords, list)
+            else ()
+        )
+        records.append(
+            ProductRecord(
+                detail=detail,
+                category_detail=seller_cfg.category_detail if seller_cfg else None,
+                search_keywords=keywords,
+            )
+        )
+    return records
+
+
+def build_db_ports(db: Session, user_id: UUID, *, clothing_turn: bool = False) -> DomainPorts:
+    alias_map = load_alias_map(db)
+    purchased_ids = set() if clothing_turn else set(
+        db.scalars(
+            select(OrderItem.product_id)
+            .join(Order, Order.id == OrderItem.order_id)
+            .where(Order.user_id == user_id)
+        ).all()
+    )
+
+    def read_purchase(record: ProductRecord) -> PurchaseResult:
+        is_consumable = record.detail.category in CONSUMABLE_CATEGORIES
+        if record.detail.product_id not in purchased_ids:
+            return PurchaseResult(is_purchased=False, is_consumable=is_consumable)
+        label = "이전 구매" if is_consumable else "보유 중인 상품"
+        return PurchaseResult(is_purchased=True, is_consumable=is_consumable, label=label)
+
+    return DomainPorts(
+        judge_size=lambda record, pet: judge_size_via_service(
+            record, pet, check_purchase_option=clothing_turn
+        ),
+        judge_allergy=lambda record, pet, extra: judge_allergy_default(
+            record, pet, extra, alias_map
+        ),
+        read_reviews=(
+            (lambda record, pet: ReviewResult(0, 0, None, None, True))
+            if clothing_turn
+            else (lambda record, pet: _read_reviews_from_db(db, record, pet))
+        ),
+        read_purchase=read_purchase,
+    )
