@@ -33,7 +33,7 @@ from app.recommendations.ports import (
     judge_allergy_default,
     judge_size_via_service,
 )
-from app.recommendations.schemas import EvaluateRequest
+from app.recommendations.schemas import EvaluateRequest, RecommendationResultView
 from app.recommendations.service import evaluate_clothing_turn, evaluate_products
 from app.reviews.models import Review, ReviewSummary
 from app.users.models import User
@@ -453,6 +453,136 @@ def test_chat_turn_searches_catalog_without_promoting_matches_to_recommendations
     assert limited["status"] == "clarification"
     assert "안전한" in limited["reply"]
     assert limited["catalogMatches"] is None
+
+
+@pytest.fixture
+def follow_up_chat(client, db, monkeypatch):
+    pet_id = client.post("/api/pets", json={"name": "콩이"}).json()["petId"]
+    evaluations = []
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+
+    def evaluate(context, purpose, *, query):
+        evaluations.append((str(context.pet_id), purpose, query))
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    monkeypatch.setattr(agent, "_read_clothing_result", evaluate)
+
+    def turn(
+        message, *, continuation=None, intent="recommendation", target_pet_id=pet_id,
+        **interpretation,
+    ):
+        model = TestModel(custom_output_args={
+            "intent": intent,
+            "category": None,
+            "pet_name_quote": None,
+            "conditions": [],
+            **interpretation,
+        })
+        monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+        response = client.post("/api/pet-agent/turns", json={
+            "petId": target_pet_id,
+            "message": message,
+            "continuation": continuation,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return turn, pet_id, evaluations
+
+
+def test_chat_continues_after_answer_to_product_question(follow_up_chat):
+    turn, pet_id, evaluations = follow_up_chat
+    clarification = turn("추천해줘", intent="unclear")
+    assert clarification["status"] == "clarification"
+    assert clarification["continuation"]
+    assert not evaluations
+
+    answer = turn(
+        "산책 옷",
+        continuation=clarification["continuation"],
+        intent="follow_up",
+        category={"code": "clothes", "quote": "옷"},
+        conditions=[{
+            "kind": "product_tag", "value": "walking", "priority": "required",
+            "negated": False, "quote": "산책",
+        }],
+    )
+    assert answer["conditions"] == ["의류", "산책"]
+    assert evaluations == [(pet_id, "walking", "")]
+
+
+def test_chat_narrows_previous_search_without_losing_walking_or_query(follow_up_chat):
+    turn, pet_id, evaluations = follow_up_chat
+    initial = turn(
+        "콩이 산책 패딩 옷 찾아줘",
+        category={"code": "clothes", "quote": "옷"},
+        pet_name_quote="콩이",
+        search_quote="패딩",
+        conditions=[{
+            "kind": "product_tag", "value": "walking", "priority": "required",
+            "negated": False, "quote": "산책",
+        }],
+    )
+    assert initial["continuation"]
+
+    answer = turn(
+        "그중 도그아이만",
+        continuation=initial["continuation"],
+        search_quote="도그아이",
+    )
+    assert answer["status"] == "evaluated"
+    assert answer["conditions"] == ["의류", "산책", "패딩 도그아이"]
+    assert evaluations == [(pet_id, "walking", "패딩"), (pet_id, "walking", "패딩 도그아이")]
+
+    independent = turn(
+        "옷 찾아줘",
+        continuation=answer["continuation"],
+        category={"code": "clothes", "quote": "옷"},
+    )
+    assert independent["conditions"] == ["의류"]
+    assert evaluations[-1] == (pet_id, "general", "")
+
+
+@pytest.mark.parametrize("continuation", [None, "invalid"])
+def test_chat_does_not_execute_relative_search_without_continuation(follow_up_chat, continuation):
+    turn, _, evaluations = follow_up_chat
+    answer = turn("그중 도그아이만", continuation=continuation, search_quote="도그아이")
+    assert answer["status"] == "clarification"
+    assert answer["result"] is None and answer["catalogMatches"] is None
+    assert not evaluations
+
+
+def test_chat_continuation_does_not_carry_over_to_another_pet(client, follow_up_chat):
+    turn, pet_id, evaluations = follow_up_chat
+    other_pet = client.post("/api/pets", json={"name": "보리"}).json()["petId"]
+    initial = turn("옷 찾아줘", category={"code": "clothes", "quote": "옷"})
+
+    answer = turn(
+        "그중 도그아이만",
+        target_pet_id=other_pet,
+        continuation=initial["continuation"],
+        intent="follow_up",
+        search_quote="도그아이",
+    )
+    assert answer["status"] == "clarification"
+    assert answer["petId"] == other_pet
+    assert evaluations == [(pet_id, "general", "")]
+
+
+def test_chat_follow_up_does_not_weaken_explicit_new_condition(follow_up_chat):
+    turn, _, evaluations = follow_up_chat
+    initial = turn("옷 찾아줘", category={"code": "clothes", "quote": "옷"})
+    answer = turn(
+        "그중 방수만",
+        continuation=initial["continuation"],
+        intent="follow_up",
+        conditions=[{
+            "kind": "product_tag", "value": "waterproof", "priority": "required",
+            "negated": False, "quote": "방수",
+        }],
+    )
+    assert answer["status"] == "clarification" and "방수" in answer["reply"]
+    assert len(evaluations) == 1
 
 
 def test_chicken_allergy_treats_egg_as_unknown_not_safe() -> None:

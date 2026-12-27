@@ -96,6 +96,7 @@ class RecommendationResultView(ApiModel):
 class ClothingTurnRequest(ApiModel):
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    continuation: str | None = Field(default=None, min_length=1, max_length=8192)
 
 
 class ClothingTurnResponse(ApiModel):
@@ -106,6 +107,7 @@ class ClothingTurnResponse(ApiModel):
     result: RecommendationResultView | None = None
     catalog_matches: ProductPage | None = None
     next_action: str | None = None
+    continuation: str | None = None
 
 
 class EvaluateRequest(ApiModel):

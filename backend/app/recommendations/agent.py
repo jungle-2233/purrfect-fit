@@ -15,6 +15,13 @@ from app.core.db import engine
 from app.pets.service import get_pet
 from app.products.schemas import ProductPage
 from app.products.service import list_products
+from app.recommendations.continuation import (
+    MAX_QUERY_LENGTH,
+    PreviousTurn,
+    SearchScope,
+    issue_continuation,
+    read_continuation,
+)
 from app.recommendations.schemas import (
     ClothingPurpose,
     ClothingTurnRequest,
@@ -55,10 +62,10 @@ class TurnInterpretation(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    intent: Literal["recommendation", "unclear", "not_recommendation"] = Field(
+    intent: Literal["recommendation", "follow_up", "unclear", "not_recommendation"] = Field(
         description=(
-            "지금 상품을 찾아 달라면 recommendation, 의도가 확실하지 않으면 unclear, "
-            "질문·가정 등 상품 추천을 실행하지 말아야 하면 not_recommendation."
+            "새 상품 요청은 recommendation, 앞 질문의 답이나 직전 검색 좁히기는 follow_up, "
+            "의도가 불확실하면 unclear, 질문·가정·상품 순번 참조는 not_recommendation."
         )
     )
     category: RequestedCategory | None = Field(description="언급한 상품군과 원문. 모르면 null.")
@@ -175,24 +182,23 @@ async def _recommend_clothing(
 
 
 async def _search_catalog(
-    context: TurnContext, interpretation: TurnInterpretation, query: str
+    context: TurnContext, scope: SearchScope, conditions: list[RequestedCondition]
 ) -> ClothingTurnResponse:
-    if interpretation.conditions:
-        condition = interpretation.conditions[0]
+    if conditions:
+        condition = conditions[0]
         if not _is_valid_quote(condition.quote, context.message):
             return _clarification(context, "어떤 조건을 원하시는지 조금 더 알려 주세요.")
         return _clarification(
             context, f"‘{condition.quote.strip()}’ 조건은 현재 확인할 수 없어요."
         )
 
-    category = interpretation.category
-    page = await to_thread(_read_catalog_matches, category.code if category else "", query)
+    page = await to_thread(_read_catalog_matches, scope.category_code, scope.query)
     if page is None:
         return _clarification(context, "어떤 종류의 상품을 찾으시는지 조금 더 알려 주세요.")
 
-    conditions = [category.quote.strip()] if category else []
-    if query and query not in conditions:
-        conditions.append(query)
+    labels = [scope.category_label] if scope.category_label else []
+    if scope.query and scope.query not in labels:
+        labels.append(scope.query)
     reply = (
         "검색 조건에 맞는 상품이에요. 반려견 적합성이나 알레르기는 판정하지 않았어요."
         if page.items
@@ -202,44 +208,106 @@ async def _search_catalog(
         status="searched",
         pet_id=context.pet_id,
         reply=reply,
-        conditions=conditions,
+        conditions=labels,
         catalog_matches=page,
         next_action=None if page.items else "다른 상품명이나 검색어를 알려 주세요.",
     )
 
 
-async def _respond_to_interpretation(
-    context: TurnContext, interpretation: TurnInterpretation
-) -> ClothingTurnResponse:
+def _resolve_search_scope(
+    context: TurnContext, interpretation: TurnInterpretation, previous: PreviousTurn | None
+) -> SearchScope | ClothingTurnResponse:
     if reply := _check_pet_name(context, interpretation.pet_name_quote):
         return _clarification(context, reply)
     if interpretation.intent == "not_recommendation":
         return _clarification(context, "찾고 싶은 상품이 있으면 이름이나 종류를 말해 주세요.")
 
+    explicitly_relative = context.message.startswith(("그중", "그 중", "그 가운데"))
+    is_follow_up = interpretation.intent == "follow_up" or explicitly_relative
+    if is_follow_up and (previous is None or (explicitly_relative and previous.search is None)):
+        return _clarification(
+            context, "이어서 볼 검색이 없어요. 찾을 상품과 조건을 다시 알려 주세요."
+        )
+
+    inherited = previous.search if is_follow_up and previous else None
     category = interpretation.category
     search_quote = interpretation.search_quote
-    if interpretation.intent == "unclear" or not (category or search_quote):
-        return _clarification(context, "어떤 상품을 찾으시는지 조금 더 알려 주세요.")
     if category is not None and (
-        not category.code.strip() or not _is_valid_quote(category.quote, context.message)
+        not category.code.strip()
+        or len(category.code) > 500
+        or not _is_valid_quote(category.quote, context.message)
     ):
         return _clarification(context, "어떤 상품을 찾으시는지 조금 더 알려 주세요.")
     if search_quote is not None and not _is_valid_quote(search_quote, context.message):
         return _clarification(context, "찾으시는 상품 이름이나 검색어를 알려 주세요.")
 
+    if interpretation.intent == "unclear" or not (category or search_quote or inherited):
+        answer = _clarification(context, "어떤 상품을 찾으시는지 조금 더 알려 주세요.")
+        if not (inherited or category or search_quote or interpretation.conditions):
+            answer.continuation = issue_continuation(
+                context.user_id, context.pet_id, PreviousTurn(search=None)
+            )
+        return answer
+
+    if inherited and not (search_quote or interpretation.conditions):
+        return _clarification(context, "앞 검색에서 어떤 상품이나 브랜드로 좁힐까요?")
+
+    category_code = category.code if category else ""
+    category_label = category.quote.strip() if category else ""
     query = search_quote.strip() if search_quote else ""
-    if category is None or category.code != "clothes":
-        return await _search_catalog(context, interpretation, query)
-    purpose = _resolve_clothing_purpose(context, interpretation.conditions)
-    if isinstance(purpose, ClothingTurnResponse):
-        return purpose
-    return await _recommend_clothing(context, purpose, query=query)
+    if inherited:
+        if category_code and inherited.category_code and category_code != inherited.category_code:
+            return _clarification(context, "앞 검색과 다른 상품군이에요. 새 요청으로 알려 주세요.")
+        category_code = category_code or inherited.category_code
+        category_label = category_label or inherited.category_label
+        terms = f"{inherited.query} {query}".split()
+        query = " ".join(dict.fromkeys(terms))
+        if len(query) > MAX_QUERY_LENGTH:
+            return _clarification(
+                context, "검색어가 너무 길어요. 필요한 조건을 새 요청으로 알려 주세요."
+            )
+
+    # 경로를 바꾸기 전에 현재 턴의 근거를 검증하고, 이전 산책 조건은 그대로 이어받는다.
+    purpose: ClothingPurpose = "general"
+    if category_code == "clothes":
+        current_purpose = _resolve_clothing_purpose(context, interpretation.conditions)
+        if isinstance(current_purpose, ClothingTurnResponse):
+            return current_purpose
+        if current_purpose == "walking" or (inherited and inherited.purpose == "walking"):
+            purpose = "walking"
+
+    return SearchScope(
+        category_code=category_code, category_label=category_label, query=query, purpose=purpose
+    )
+
+
+async def _respond_to_interpretation(
+    context: TurnContext, interpretation: TurnInterpretation, previous: PreviousTurn | None
+) -> ClothingTurnResponse:
+    scope = _resolve_search_scope(context, interpretation, previous)
+    if isinstance(scope, ClothingTurnResponse):
+        return scope
+
+    if scope.category_code == "clothes":
+        answer = await _recommend_clothing(context, scope.purpose, query=scope.query)
+    else:
+        answer = await _search_catalog(context, scope, interpretation.conditions)
+    if answer.status != "clarification":
+        answer.continuation = issue_continuation(
+            context.user_id, context.pet_id, PreviousTurn(search=scope)
+        )
+    return answer
 
 
 turn_interpreter = Agent(
     output_type=TurnInterpretation,
     instructions=(
         "반려견 쇼핑 요청에서 의도, 상품군, 반려견 이름, 조건을 추출한다. "
+        "상품 종류를 되묻고 나서 '산책 옷'처럼 답하거나, "
+        "'그중 도그아이만'처럼 직전 검색의 조건을 좁히는 말은 follow_up이다. "
+        "직전 조건을 그대로 복사하지 말고 이번 발화에 나온 정보만 추출한다. "
+        "새 요청은 이전 상태가 있어도 recommendation이다. "
+        "'그중 첫 번째'처럼 순번으로 이전 상품을 가리키면 not_recommendation이다. "
         "명확한 상품군은 해당 서비스 코드로 표현한다: 의류 clothes, 사료 food, 간식 snack, "
         "영양제·건강 health, 산책·외출 용품 outdoor, 위생·배변·목욕 hygiene, "
         "리빙·식기 living, 장난감·훈련 toy. 확실하지 않으면 category를 null로 둔다. "
@@ -263,8 +331,17 @@ turn_interpreter = Agent(
 async def run_clothing_turn(user_id: UUID, payload: ClothingTurnRequest) -> ClothingTurnResponse:
     pet_name = await to_thread(_read_owned_pet_name, user_id, payload.pet_id)
     context = TurnContext(user_id, payload.pet_id, pet_name, payload.message)
+    previous = (
+        read_continuation(payload.continuation, user_id, payload.pet_id)
+        if payload.continuation else None
+    )
+    prompt = payload.message
+    if previous:
+        prior_status = "직전 검색 있음" if previous.search else "상품 종류를 물어봤음"
+        prompt = f"이전 상태: {prior_status}\n이번 발화:\n{payload.message}"
+
     model, _ = resolve_model()
     interpretation = await run_agent_guarded(
-        turn_interpreter, payload.message, model=model, purpose="interpret_pet_agent_turn"
+        turn_interpreter, prompt, model=model, purpose="interpret_pet_agent_turn"
     )
-    return await _respond_to_interpretation(context, interpretation.output)
+    return await _respond_to_interpretation(context, interpretation.output, previous)
