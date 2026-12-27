@@ -9,7 +9,7 @@ const LIFT = 0.001; // 옷감 위로 띄우는 높이(m)
 const JUT = 0.006; // 이보다 많이 튀어나온 부품은 따라가지 않는다(m)
 
 export const backUniform = () => ({
-  value: Array.from({ length: RINGS }, () => new THREE.Vector4()),
+  value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, 0, 0)),
 });
 
 /**
