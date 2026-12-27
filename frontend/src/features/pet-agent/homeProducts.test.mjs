@@ -17,7 +17,10 @@ hooks.deregister();
 
 function evaluate(categoryTab, allergens = ["닭"]) {
   return fetchRecommendations({
-    pet: allergens === null ? null : { confirmedAllergens: allergens, preferences: [] },
+    pet: allergens === null ? null : {
+      allergies: allergens.map(name => ({ name, code: null })),
+      preferences: { like: [], dislike: [] },
+    },
     categoryTab, activeConditions: [], pinnedIds: [], previousRecommendedIds: [],
     dismissedMismatchIds: [], scenarioId: "home",
   });

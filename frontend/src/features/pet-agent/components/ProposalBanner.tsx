@@ -1,17 +1,15 @@
 "use client";
 
-import type { ProfileProposal, ProposalScope } from "../types";
+import type { ProfileProposal } from "../types";
 
 interface ProposalBannerProps {
   proposals: ProfileProposal[];
-  hasPet: boolean;
-  onConfirm: (id: string, scope: ProposalScope) => void;
+  onConfirm: (id: string) => void;
   onUndoOrReject: (id: string) => void;
 }
 
 export function ProposalBanner({
   proposals,
-  hasPet,
   onConfirm,
   onUndoOrReject,
 }: ProposalBannerProps) {
@@ -30,7 +28,7 @@ export function ProposalBanner({
           조건 반영 제안 · 확인 (#39)
         </h3>
         <span className="text-[11px] text-foreground-muted">
-          안전 조건은 확인 전 확정 저장 금지
+          이 대화에만 반영해요
         </span>
       </div>
 
@@ -63,9 +61,7 @@ export function ProposalBanner({
                     ? isSafety
                       ? "확인 대기 (pending_confirm)"
                       : "적용 확인 대기"
-                    : proposal.scope === "profile_save"
-                      ? "프로필 반영됨"
-                      : "이번만 적용됨"}
+                     : "이번만 적용됨"}
                 </span>
                 <span className="font-semibold text-foreground">{proposal.label}</span>
               </div>
@@ -79,18 +75,10 @@ export function ProposalBanner({
                 <>
                   <button
                     type="button"
-                    onClick={() => onConfirm(proposal.id, "session_only")}
+                    onClick={() => onConfirm(proposal.id)}
                     className="rounded-lg border border-surface-border bg-white px-2.5 py-1 font-medium text-foreground hover:bg-surface-muted"
                   >
                     이번만 적용
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!hasPet}
-                    onClick={() => onConfirm(proposal.id, "profile_save")}
-                    className="rounded-lg bg-brand px-2.5 py-1 font-semibold text-white hover:bg-brand-hover disabled:opacity-40"
-                  >
-                    확인 후 프로필 저장
                   </button>
                   <button
                     type="button"

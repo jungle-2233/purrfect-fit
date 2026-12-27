@@ -59,10 +59,11 @@ function unknownLines({ sizes }: ProductSizeVerdict, item: Item, missing: Part[]
   ];
 }
 
-function describe(result: ProductSizeVerdict, item: Item, dog: Dog): SizeVerdictText {
+function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSizeId?: string): SizeVerdictText {
   const find = (sizeId: string | null) => result.sizes.find((size) => size.sizeId === sizeId);
 
-  const recommended = find(result.recommendedSizeId);
+  const selected = selectedSizeId ? find(selectedSizeId) : undefined;
+  const recommended = selected?.verdict === "fit" ? selected : find(result.recommendedSizeId);
   if (result.verdict === "fit" && recommended) {
     const lines = [`여유 · ${slacks(recommended)}`];
     const reason = whyNotForSale(item, recommended.sizeId);
@@ -98,8 +99,8 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog): SizeVerdict
 }
 
 /** 판정은 서버가 한다. 여기서는 결과를 글로 바꾸기만 한다. */
-export function sizeVerdictText(result: ProductSizeVerdict, item: Item, dog: Dog): SizeVerdictText {
-  const text = describe(result, item, dog);
+export function sizeVerdictText(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSizeId?: string): SizeVerdictText {
+  const text = describe(result, item, dog, selectedSizeId);
   // 신축성은 가슴 기준에만 쓰므로, 가슴을 비교한 결과를 보여 줄 때만 알린다.
   const usedChest = !text.needsMeasure && result.sizes.some(({ chest }) => chest.slackCm !== null);
   return item.isStretchy === null && usedChest ? { ...text, lines: [...text.lines, NOT_STRETCHY] } : text;

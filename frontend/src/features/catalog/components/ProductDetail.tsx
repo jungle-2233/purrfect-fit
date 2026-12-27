@@ -12,10 +12,14 @@ import { PetFitCards } from "./PetFitCards";
 import { ProductGrid } from "./ProductGrid";
 import { ProductSpecs } from "./ProductSpecs";
 import { ProductOptions } from "./ProductOptions";
+import { RecommendedProductOptions } from "./RecommendedProductOptions";
 import { SizeVerdictCard } from "./SizeVerdictCard";
 import { VestGallery } from "./VestGallery";
 
-export async function ProductDetail({ productId }: { productId: string }) {
+export async function ProductDetail({ productId, recommendation }: {
+  productId: string;
+  recommendation?: { petId: string; sizeId: string };
+}) {
   const detail = await getProduct(productId).catch(error => {
     if (error instanceof ApiError && [404, 422].includes(error.status)) notFound();
     throw error;
@@ -54,10 +58,16 @@ export async function ProductDetail({ productId }: { productId: string }) {
               <p className="text-sm text-safe">{item.tags.join(" · ")}</p>
               {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
-            <ProductOptions item={item}>
-              {item.option === "사이즈" && <SizeVerdictCard item={item} />}
-              {!vest && <PetFitCards item={item} />}
-            </ProductOptions>
+            {recommendation && item.option === "사이즈" ? (
+              <RecommendedProductOptions item={item} {...recommendation}>
+                {!vest && <PetFitCards item={item} />}
+              </RecommendedProductOptions>
+            ) : (
+              <ProductOptions item={item}>
+                {item.option === "사이즈" && <SizeVerdictCard item={item} />}
+                {!vest && <PetFitCards item={item} />}
+              </ProductOptions>
+            )}
           </section>
         </div>
         <ProductSpecs detail={detail} item={item} />

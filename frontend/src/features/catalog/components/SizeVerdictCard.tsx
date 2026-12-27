@@ -20,8 +20,17 @@ function Verdict({ item, dog }: { item: PurchaseProduct; dog: MemberDog }) {
   if (state.status === "loading") return <p role="status" className="mt-4 text-sm">사이즈를 확인하는 중이에요.</p>;
   if (state.status === "failed") return <p role="alert" className="mt-4 text-sm text-danger">사이즈 판정을 불러오지 못했어요. 새로고침해 주세요.</p>;
 
-  const { badge, title, lines, needsMeasure } = sizeVerdictText(state.verdict, item, dog);
-  const style = styles[state.verdict.verdict];
+  return <SizeVerdictContent item={item} dog={dog} verdict={state.verdict} />;
+}
+
+export function SizeVerdictContent({ item, dog, verdict, selectedSizeId }: {
+  item: PurchaseProduct;
+  dog: MemberDog;
+  verdict: ProductSizeVerdict;
+  selectedSizeId?: string;
+}) {
+  const { badge, title, lines, needsMeasure } = sizeVerdictText(verdict, item, dog, selectedSizeId);
+  const style = styles[verdict.verdict];
   return (
     <section aria-labelledby="size-verdict" className={`mt-4 rounded-2xl border px-5 py-3.5 ${style.card}`}>
       <div className="flex items-start gap-3">
