@@ -26,6 +26,7 @@ export interface ClothingTurnResponse {
   reply: string;
   conditions: string[];
   nextAction: string | null;
+  continuation: string | null;
   catalogMatches: { items: ProductSummary[]; total: number } | null;
   result: {
     recommended: ClothingRecommendation[];

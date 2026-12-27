@@ -15,10 +15,15 @@ import type {
   ScenarioId,
 } from "./types";
 
-export function sendClothingTurn(petId: string, message: string, signal: AbortSignal) {
+export function sendClothingTurn(
+  petId: string,
+  message: string,
+  signal: AbortSignal,
+  continuation?: string,
+) {
   return apiRequest<ClothingTurnResponse>("/api/pet-agent/turns", {
     method: "POST",
-    body: { petId, message },
+    body: { petId, message, continuation },
     signal,
   });
 }

@@ -13,12 +13,14 @@ type Turn =
 export function useClothingTurn(petId: string | null) {
   const [turn, setTurn] = useState<Turn | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const previousTurn = useRef<{ petId: string; continuation: string } | null>(null);
 
   useEffect(() => () => pending.current?.abort(), []);
 
   function clear() {
     pending.current?.abort();
     pending.current = null;
+    previousTurn.current = null;
     setTurn(null);
   }
 
@@ -29,12 +31,15 @@ export function useClothingTurn(petId: string | null) {
       return;
     }
     const request = new AbortController();
+    const previous = previousTurn.current;
+    const continuation = previous?.petId === petId ? previous.continuation : undefined;
     pending.current = request;
     setTurn({ status: "sending", text });
     try {
-      const answer = await sendClothingTurn(petId, text, request.signal);
+      const answer = await sendClothingTurn(petId, text, request.signal, continuation);
       if (request.signal.aborted) return;
       if (answer.petId !== petId) throw new Error("반려견이 달라요.");
+      previousTurn.current = answer.continuation ? { petId, continuation: answer.continuation } : null;
       setTurn({ status: "answered", text, answer });
     } catch (error) {
       if (request.signal.aborted) return;
