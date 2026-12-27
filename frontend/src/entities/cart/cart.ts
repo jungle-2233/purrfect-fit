@@ -68,10 +68,14 @@ export function selectedLines(lines: CartLine[]) {
   return lines.filter(line => line.selected !== false);
 }
 
-export function remainingLines(lines: CartLine[], expected: CartLine[], all = false) {
+function assertUnchanged(lines: CartLine[], expected: CartLine[]) {
   if (JSON.stringify(lines) !== JSON.stringify(expected)) {
     throw new Error("장바구니가 변경됐어요. 상품과 금액을 다시 확인해 주세요.");
   }
+}
+
+export function remainingLines(lines: CartLine[], expected: CartLine[], all = false) {
+  assertUnchanged(lines, expected);
   return all ? [] : lines.filter(line => line.selected === false);
 }
 
@@ -116,12 +120,18 @@ export function checkoutCart<T, P extends SaleItem>(
   save: (order: VerifiedOrder<P>) => { order: T; rollback: () => void },
   storage = localStorage,
 ) {
-  const remaining = remainingLines(readLines(storage.getItem(key)), expected);
+  assertUnchanged(readLines(storage.getItem(key)), expected);
   const selected = selectedLines(expected);
-  if (!checked?.[verified] || !selected.length || selected.length !== checked.rows.length ||
-      selected.some(line => !checked.rows.some(row => match(line, row.line) && line.quantity === row.line.quantity))) {
+  if (!checked?.[verified] || !checked.rows.length ||
+      checked.rows.some(({ line }) => !selected.some(item => match(item, line) && item.quantity >= line.quantity))) {
     throw new Error("주문할 상품을 다시 확인해 주세요.");
   }
+  const remaining = expected.flatMap(item => {
+    const bought = checked.rows.find(({ line }) => match(item, line));
+    if (!bought) return [item];
+    const quantity = item.quantity - bought.line.quantity;
+    return quantity ? [{ ...item, quantity }] : [];
+  });
   const { order, rollback } = save(checked);
   try {
     if (remaining.length) storage.setItem(key, JSON.stringify(remaining));

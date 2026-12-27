@@ -8,6 +8,7 @@ import { products } from "@/entities/product/shopProducts";
 import { won } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
+import { returnPath } from "../review";
 import { CheckoutFields } from "./CheckoutFields";
 import { OrderComplete } from "./OrderComplete";
 
@@ -47,7 +48,8 @@ function TestPayment({ quoteKey, fromCart, submitting }: { quoteKey: string; fro
 }
 
 export function OrderScreen({ direct }: { direct?: CartLine[] }) {
-  const { quote, ready, receipt, history, submitting, error, loadError, retry, placeOrder, showHistory, key } = useOrder(direct);
+  const { quote, rows, blocked, edit, revised, ready, receipt, history, submitting,
+    error, loadError, retry, placeOrder, showHistory, key } = useOrder(direct);
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
 
   return (
@@ -96,16 +98,18 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
       ) : (
         <>
           <div className="mb-6">
-            <Link href={direct ? "/" : "/cart"} className="text-sm text-foreground-muted underline">
-              {direct ? "홈으로" : "장바구니로"}
+            <Link href={returnPath(direct)} className="text-sm text-foreground-muted underline">
+              {direct ? "상품 상세로" : "장바구니로"}
             </Link>
             <h1 className="mt-2 text-3xl font-black">주문서</h1>
             <p className="mt-2 text-sm text-foreground-muted">배송지와 결제 수단을 입력한 뒤 주문 내용을 확인해 주세요.</p>
           </div>
-          {loadError ? <ProductLoadError message={loadError} retry={retry} /> : !ready ? <p role="status">주문 상품을 불러오고 있어요.</p> : !quote.rows.length ? (
+          {loadError ? <ProductLoadError message={loadError} retry={retry} /> : !ready ? <p role="status">주문 상품을 불러오고 있어요.</p> : !rows.length ? (
             <div className="space-y-4 rounded-2xl bg-white p-6">
               {!error && <p>주문할 상품이 없어요.</p>}
-              <Link href="/" className="font-bold underline">상품 둘러보기</Link>
+              <Link href={returnPath(direct)} className="inline-block rounded-xl bg-safe px-4 py-3 font-bold text-white">
+                {direct ? "상품 상세로 돌아가기" : "장바구니로 돌아가기"}
+              </Link>
               <button type="button" className="ml-5 font-bold underline" onClick={showHistory}>구매 기록 보기</button>
             </div>
           ) : (
@@ -115,16 +119,29 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
               <div className="min-w-0 space-y-5">
               <section className="space-y-3">
                 <h2 className="text-xl font-black">주문 상품</h2>
-                <ul className="space-y-3">{quote.rows.map(({ product, line, amount }) => (
+                <ul className="space-y-3">{rows.map(({ product, line, option, stock, price, oldPrice, blocked: shortage }) => (
                   <li key={line.productId + ":" + (line.optionId ?? line.option)} className="flex items-center gap-4 rounded-xl border border-surface-border bg-white p-3">
-                    <div className="relative size-[72px] shrink-0 overflow-hidden rounded-lg bg-surface">
+                    {product && <div className="relative size-[72px] shrink-0 overflow-hidden rounded-lg bg-surface">
                       <Image unoptimized src={product.imageUrl} alt="" fill sizes="72px" className={product.imageFit === "contain" ? "object-contain" : "object-cover"} />
-                    </div>
+                    </div>}
                     <div className="flex-1">
-                      <p className="font-bold">{product.name}</p>
-                      <p className="text-sm text-foreground-muted">{line.option} · {line.quantity}개</p>
+                      <p className="font-bold">{product?.name ?? "판매 중단 상품"}</p>
+                      <p className="text-sm text-foreground-muted">{option} · {line.quantity}개</p>
+                      {oldPrice != null && price != null && <p className="text-sm font-bold text-danger">
+                        개당 가격 변경 <del>{won(oldPrice)}</del> → {won(price)}
+                      </p>}
+                      {shortage && <p className="text-sm font-bold text-danger">
+                        {price == null ? "판매가 중단됐거나 옵션이 없어요." : stock ? `남은 재고 ${stock}개` : "품절 · 재고 0개"}
+                      </p>}
+                      {(shortage || revised) && <div className="mt-2 flex flex-wrap gap-3 text-sm font-bold">
+                        {stock > 0 && line.quantity > 1 && <button type="button" disabled={submitting}
+                          className="rounded-lg bg-surface px-3 py-2" onClick={() => edit(line, Math.min(stock, line.quantity - 1))}>
+                          {shortage ? `${stock}개로 줄이기` : "1개 줄이기"}
+                        </button>}
+                        <button type="button" disabled={submitting} className="underline" onClick={() => edit(line, 0)}>주문에서 빼기</button>
+                      </div>}
                     </div>
-                    <strong>{won(amount)}</strong>
+                    {!shortage && price != null && <strong>{won(price * line.quantity)}</strong>}
                   </li>
                 ))}</ul>
               </section>
@@ -132,12 +149,16 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
               </div>
               <section className="rounded-2xl border border-surface-border bg-white p-5 lg:sticky lg:top-24">
                 <h2 className="mb-5 text-xl font-black">결제 금액</h2>
-                <dl className="space-y-3">
+                {blocked ? <p role="alert" className="rounded-xl bg-danger-soft p-3 text-danger">
+                  재고가 부족한 상품의 수량을 줄이거나 구매할 수 없는 상품을 빼면 새 결제 금액을 확인할 수 있어요.
+                </p> : <>
+                <dl className="space-y-3" aria-live="polite">
                   <div className="flex justify-between"><dt>상품 금액</dt><dd>{won(quote.subtotal)}</dd></div>
                   <div className="flex justify-between"><dt>배송비</dt><dd>{quote.shipping ? won(quote.shipping) : "무료"}</dd></div>
                   <div className="flex justify-between border-t border-surface-border pt-3 font-black"><dt>결제 예정 금액</dt><dd>{won(quote.total)}</dd></div>
                 </dl>
-                <TestPayment quoteKey={quoteKey} fromCart={!direct} submitting={submitting} />
+                <TestPayment key={quoteKey} quoteKey={quoteKey} fromCart={!direct && !revised} submitting={submitting} />
+                </>}
                 <p className="mt-3 text-xs text-foreground-muted">실제 결제는 발생하지 않아요.</p>
               </section>
             </form>
