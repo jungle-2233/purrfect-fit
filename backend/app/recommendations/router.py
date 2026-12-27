@@ -2,14 +2,17 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg import Error as PostgresError
+from pydantic_ai.conversation_store import ConversationConflict
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
 from app.core.db import DbSession
 from app.recommendations import service
-from app.recommendations.agent import run_clothing_turn
+from app.recommendations.agent import read_chat_session, run_clothing_turn
 from app.recommendations.schemas import (
+    ChatSessionView,
     ClothingTurnRequest,
     ClothingTurnResponse,
     EvaluateRequest,
@@ -33,10 +36,24 @@ async def send_clothing_turn(
 ) -> ClothingTurnResponse:
     try:
         return await run_clothing_turn(user_id, payload)
-    except (AiCallError, SQLAlchemyError) as error:
+    except ConversationConflict as error:
+        raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
+    except (AiCallError, PostgresError, SQLAlchemyError) as error:
         raise HTTPException(
             503, "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요."
         ) from error
+
+
+@agent_router.get("/sessions/{session_id}")
+async def get_chat_session(
+    session_id: UUID, user_id: CurrentUserId, pet_id: Annotated[UUID, Query(alias="petId")]
+) -> ChatSessionView:
+    try:
+        return await read_chat_session(user_id, pet_id, session_id)
+    except ConversationConflict as error:
+        raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
+    except (PostgresError, SQLAlchemyError) as error:
+        raise HTTPException(503, "대화를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.") from error
 
 
 @router.get("/feed", response_model=RecommendationResultView)
