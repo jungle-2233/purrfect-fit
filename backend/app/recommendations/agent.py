@@ -13,14 +13,13 @@ from app.codes.models import CommonCode
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.db import engine
 from app.pets.service import get_pet
-from app.products.schemas import ProductPage
-from app.products.service import list_products
 from app.recommendations.chat_store import load_chat, store_turn
 from app.recommendations.schemas import (
     ChatSessionView,
     ClothingPurpose,
     ClothingTurnRequest,
     ClothingTurnResponse,
+    EvaluatedProductView,
     RecommendationResultView,
 )
 from app.recommendations.service import evaluate_clothing_turn
@@ -112,11 +111,9 @@ def _read_clothing_result(
         return evaluate_clothing_turn(db, context.user_id, context.pet_id, purpose, query=query)
 
 
-def _read_catalog_matches(category: str, query: str) -> ProductPage | None:
+def _is_registered_category(category: str) -> bool:
     with Session(engine) as db:
-        if category and db.get(CommonCode, ("CATEGORY", category)) is None:
-            return None
-        return list_products(db, page=1, query=query, category=category, sort="latest")
+        return db.get(CommonCode, ("CATEGORY", category)) is not None
 
 
 def _clarification(context: TurnContext, reply: str) -> ClothingTurnResponse:
@@ -159,10 +156,21 @@ def _resolve_clothing_purpose(
     return "walking" if conditions else "general"
 
 
+def _has_actionable_clothing_check(item: EvaluatedProductView) -> bool:
+    size = item.size
+    if not item.needs_check_action:
+        return False
+    if size.status == "fit" or (size.status == "ambiguous" and size.closest_size_id):
+        return True
+    # A partial garment chart gives the owner a specific measurement to ask for.
+    return not size.missing_dog_parts and 0 < len(size.missing_product_parts) < 3
+
+
 async def _recommend_clothing(
     context: TurnContext, purpose: ClothingPurpose, *, query: str
 ) -> ClothingTurnResponse:
     result = await to_thread(_read_clothing_result, context, purpose, query=query)
+    visible_checks = [item for item in result.needs_check if _has_actionable_clothing_check(item)]
     if result.recommended:
         reply = (
             f"{context.pet_name}에게 맞고 지금 살 수 있는 옷을 "
@@ -171,14 +179,22 @@ async def _recommend_clothing(
         next_action = None
     else:
         reply = result.blocked_by_reason or "지금 추천할 수 있는 옷을 찾지 못했어요."
-        if result.needs_check:
-            next_action = result.needs_check[0].needs_check_action
+        if visible_checks:
+            reply = visible_checks[0].reasons[0]
+            next_action = visible_checks[0].needs_check_action
+        elif result.needs_check:
+            action = result.needs_check[0].needs_check_action
+            if action:
+                reply = f"{reply} {action}"
+            next_action = None
         elif result.excluded:
             next_action = "아래에서 제외한 이유를 확인해 주세요."
         elif query:
             next_action = "다른 상품명이나 검색어를 알려 주세요."
         else:
             next_action = "다른 용도의 옷을 원하시면 알려 주세요."
+    result = result.model_copy(update={"needs_check": visible_checks})
+
     conditions = ["의류"]
     if purpose == "walking":
         conditions.append("산책")
@@ -195,26 +211,16 @@ async def _recommend_clothing(
     )
 
 
-async def _search_catalog(context: TurnContext, scope: SearchScope) -> ClothingTurnResponse:
-    page = await to_thread(_read_catalog_matches, scope.category_code, scope.query)
-    if page is None:
+async def _explain_unavailable_recommendation(
+    context: TurnContext, category: str
+) -> ClothingTurnResponse:
+    if category and not await to_thread(_is_registered_category, category):
         return _clarification(context, "어떤 종류의 상품을 찾으시는지 조금 더 알려 주세요.")
 
-    labels = [scope.category_label] if scope.category_label else []
-    if scope.query and scope.query not in labels:
-        labels.append(scope.query)
-    reply = (
-        "검색 조건에 맞는 상품이에요. 반려견 적합성이나 알레르기는 판정하지 않았어요."
-        if page.items
-        else "검색 조건에 맞는 상품을 찾지 못했어요."
-    )
-    return ClothingTurnResponse(
-        status="searched",
-        pet_id=context.pet_id,
-        reply=reply,
-        conditions=labels,
-        catalog_matches=page,
-        next_action=None if page.items else "다른 상품명이나 검색어를 알려 주세요.",
+    return _clarification(
+        context,
+        f"이 요청에는 아직 {context.pet_name}에게 맞는 상품을 확인해 드릴 수 없어요. "
+        "일반 상품은 상품 목록에서 찾아볼 수 있어요.",
     )
 
 
@@ -321,7 +327,7 @@ async def _respond_to_interpretation(
     if scope.category_code == "clothes":
         answer = await _recommend_clothing(context, scope.purpose, query=scope.query)
     else:
-        answer = await _search_catalog(context, scope)
+        answer = await _explain_unavailable_recommendation(context, scope.category_code)
     return answer, state if answer.status != "clarification" else SearchState()
 
 

@@ -24,11 +24,18 @@ function ProductCard({ item, children }: {
   );
 }
 
-function ClothingCard({ item, petId }: { item: ClothingRecommendation; petId: string }) {
+function ClothingCard({ item, petId, needsCheck = false }: {
+  item: ClothingRecommendation; petId: string; needsCheck?: boolean;
+}) {
   const { liked, toggle } = useWishlist(item.productId);
   const sizeId = item.size.recommendedSizeId;
-  const href = sizeId
-    ? { pathname: `/products/${item.productId}`, query: { petId, sizeId } }
+  const query = {
+    petId,
+    ...(sizeId ? { sizeId } : {}),
+    ...(needsCheck ? { check: "1", checkAction: item.needsCheckAction ?? "" } : {}),
+  };
+  const href = needsCheck || sizeId
+    ? { pathname: `/products/${item.productId}`, query }
     : `/products/${item.productId}`;
 
   return (
@@ -47,26 +54,8 @@ function ClothingCard({ item, petId }: { item: ClothingRecommendation; petId: st
 }
 
 export function ClothingTurnResults({ answer }: { answer: ClothingTurnResponse }) {
-  const { result, catalogMatches, petId, conditions, nextAction } = answer;
-  if (catalogMatches) return (
-    <div className="space-y-4 px-3 pb-4">
-      <p className="text-xs font-bold text-foreground-muted">{conditions.join(" · ")}</p>
-      {nextAction && <p className="rounded-xl bg-warn-soft p-3 text-sm text-warn">{nextAction}</p>}
-      {catalogMatches.items.length > 0 && <section className="space-y-2">
-        <h3 className="text-sm font-bold text-brand">상품 검색 결과</h3>
-        {catalogMatches.total > catalogMatches.items.length && (
-          <p className="text-xs text-foreground-muted">
-            전체 {catalogMatches.total}개 중 {catalogMatches.items.length}개 표시
-          </p>
-        )}
-        {catalogMatches.items.map(item => <ProductCard key={item.productId} item={item}>
-          <p className="text-xs text-foreground-muted">{item.isSoldOut ? "품절" : "재고 있음"}</p>
-          <Link className="text-xs font-bold text-brand" href={`/products/${item.productId}`}>자세히 보기 ›</Link>
-        </ProductCard>)}
-      </section>}
-    </div>
-  );
-  if (!result) return null;
+  const { status, result, petId, conditions, nextAction } = answer;
+  if (status !== "evaluated" || !result) return null;
 
   return (
     <div className="space-y-4 px-3 pb-4">
@@ -78,7 +67,7 @@ export function ClothingTurnResults({ answer }: { answer: ClothingTurnResponse }
       </section>}
       {result.needsCheck.length > 0 && <section className="space-y-2">
         <h3 className="text-sm font-bold text-warn">확인이 필요한 옷</h3>
-        {result.needsCheck.map((item) => <ClothingCard key={item.productId} item={item} petId={petId} />)}
+        {result.needsCheck.map((item) => <ClothingCard key={item.productId} item={item} petId={petId} needsCheck />)}
       </section>}
       {result.excluded.length > 0 && (
         <details className="rounded-xl border border-surface-border p-3 text-sm">
