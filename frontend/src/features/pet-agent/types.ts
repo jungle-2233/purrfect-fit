@@ -26,13 +26,19 @@ export interface ClothingTurnResponse {
   reply: string;
   conditions: string[];
   nextAction: string | null;
-  continuation: string | null;
+  sessionId: string;
   catalogMatches: { items: ProductSummary[]; total: number } | null;
   result: {
     recommended: ClothingRecommendation[];
     needsCheck: ClothingRecommendation[];
     excluded: ClothingRecommendation[];
   } | null;
+}
+
+export interface ChatSession {
+  sessionId: string;
+  petId: string;
+  messages: { role: "user" | "assistant"; text: string }[];
 }
 
 export type IntentKind =

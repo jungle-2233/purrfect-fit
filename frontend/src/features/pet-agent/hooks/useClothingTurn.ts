@@ -2,25 +2,53 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/apiClient";
-import { sendClothingTurn } from "../api";
+import { fetchChatSession, sendClothingTurn } from "../api";
 import type { ClothingTurnResponse } from "../types";
+import { forgetChatSession, readChatSessionId, rememberChatSession } from "../workspaceStorage";
 
 type Turn =
   | { status: "sending"; text: string }
   | { status: "answered"; text: string; answer: ClothingTurnResponse }
+  | { status: "restored"; text: string; reply: string }
   | { status: "failed"; text: string; message: string };
 
-export function useClothingTurn(petId: string | null) {
+export function useClothingTurn(petId: string | null, owner: string | null) {
   const [turn, setTurn] = useState<Turn | null>(null);
   const pending = useRef<AbortController | null>(null);
-  const previousTurn = useRef<{ petId: string; continuation: string } | null>(null);
+  const restoring = useRef<AbortController | null>(null);
+  const sessionId = useRef<string | undefined>(undefined);
 
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!owner) return;
+    const saved = readChatSessionId(owner);
+    sessionId.current = saved;
+    if (!petId || !saved) return;
+
+    const request = new AbortController();
+    restoring.current = request;
+    void fetchChatSession(petId, saved, request.signal).then((chat) => {
+      if (request.signal.aborted || chat.petId !== petId || chat.sessionId !== saved) return;
+      const [user, assistant] = chat.messages.slice(-2);
+      if (user?.role === "user" && assistant?.role === "assistant") {
+        setTurn({ status: "restored", text: user.text, reply: assistant.text });
+      }
+    }).catch((error: unknown) => {
+      if (request.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 404) {
+        sessionId.current = undefined;
+        forgetChatSession(owner);
+      }
+    });
+    return () => request.abort();
+  }, [owner, petId]);
 
   function clear() {
     pending.current?.abort();
     pending.current = null;
-    previousTurn.current = null;
+    restoring.current?.abort();
+    sessionId.current = undefined;
+    if (owner) forgetChatSession(owner);
     setTurn(null);
   }
 
@@ -31,21 +59,26 @@ export function useClothingTurn(petId: string | null) {
       return;
     }
     const request = new AbortController();
-    const previous = previousTurn.current;
-    const continuation = previous?.petId === petId ? previous.continuation : undefined;
+    restoring.current?.abort();
     pending.current = request;
     setTurn({ status: "sending", text });
     try {
-      const answer = await sendClothingTurn(petId, text, request.signal, continuation);
+      const answer = await sendClothingTurn(petId, text, request.signal, sessionId.current);
       if (request.signal.aborted) return;
       if (answer.petId !== petId) throw new Error("반려견이 달라요.");
-      previousTurn.current = answer.continuation ? { petId, continuation: answer.continuation } : null;
+      sessionId.current = answer.sessionId;
+      if (owner) rememberChatSession(owner, answer.sessionId);
       setTurn({ status: "answered", text, answer });
     } catch (error) {
       if (request.signal.aborted) return;
-      const message = error instanceof ApiError && error.status === 401
-        ? "다시 로그인한 뒤 요청해 주세요."
-        : "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
+      let message = "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
+      if (error instanceof ApiError && error.status === 401) {
+        message = "다시 로그인한 뒤 요청해 주세요.";
+      } else if (error instanceof ApiError && error.status === 404 && sessionId.current) {
+        sessionId.current = undefined;
+        if (owner) forgetChatSession(owner);
+        message = "이전 대화를 이어갈 수 없어요. 찾을 상품과 조건을 다시 알려 주세요.";
+      }
       setTurn({ status: "failed", text, message });
     } finally {
       if (pending.current === request) pending.current = null;

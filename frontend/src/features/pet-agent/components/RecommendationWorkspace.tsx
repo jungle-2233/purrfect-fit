@@ -70,16 +70,18 @@ function Workspace({ start, activePet, profileNotice }: {
     handleTogglePin,
     handleDismissMismatch,
   } = useRecommendationWorkspace(activePet, start.snapshot);
-  const chat = useClothingTurn(activePet?.petId ?? null);
+  const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
-  const view = turn && demoView !== "closet" ? "results" : demoView;
+  const hasLiveTurn = Boolean(turn && turn.status !== "restored");
+  const view = hasLiveTurn && demoView !== "closet" ? "results" : demoView;
   const turnNotice: ConversationNotice | null = turn && {
     userText: turn.text,
     intent: turn.status === "answered"
       ? (turn.answer.status === "clarification" ? "missing_info" : "search")
       : turn.status === "failed" ? "ai_failure" : "search",
     replyMessage: turn.status === "answered" ? turn.answer.reply
-      : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
+      : turn.status === "restored" ? turn.reply
+        : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
   };
   const paneScrollRef = useRef(start.scroll?.pane ?? 0);
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
@@ -150,7 +152,7 @@ function Workspace({ start, activePet, profileNotice }: {
               </div>
             </div>
 
-            {(!turn || view === "closet") && <div className="mb-[6px] mt-[8px] shrink-0">
+            {(!hasLiveTurn || view === "closet") && <div className="mb-[6px] mt-[8px] shrink-0">
               <CategoryTabs
                 categoryTab={categoryTab}
                 onChangeCategory={setCategoryTab}
@@ -175,8 +177,8 @@ function Workspace({ start, activePet, profileNotice }: {
                   }
                   onAction={(product) => showNotice(`${product.actionLabel}는 준비 중이에요`)}
                 />
-              ) : turn ? (
-                turn.status === "answered" && <ClothingTurnResults answer={turn.answer} />
+              ) : hasLiveTurn ? (
+                turn?.status === "answered" && <ClothingTurnResults answer={turn.answer} />
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
                   <ConditionChips
