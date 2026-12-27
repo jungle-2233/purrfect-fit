@@ -10,12 +10,14 @@ import { useWishlist } from "@/entities/product/useWishlist";
 import type { Product } from "../types";
 
 export interface HomeProductCardProps {
-  product: Product;
+  product: Pick<Product, "productId" | "name" | "brand" | "imageUrl" | "imageFit" | "price">
+    & Partial<Pick<Product, "option" | "selected" | "unitPrice">>;
   personalized?: boolean;
   rank?: number;
   reason?: string;
   tone?: "safe" | "neutral";
   action?: "quick_buy" | "try_on" | "buy_detail";
+  recommendation?: { petId: string; sizeId: string; sizeLabel: string };
 }
 
 function BagIcon() {
@@ -44,9 +46,10 @@ export function HomeProductCard({
   reason,
   tone = "safe",
   action,
+  recommendation,
 }: HomeProductCardProps) {
   const { liked, toggle } = useWishlist(product.productId);
-  const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected);
+  const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected ?? "");
   const [addedNotice, setAddedNotice] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   const { unit, reviewCount } = getHomeProductMeta(product);
@@ -55,7 +58,11 @@ export function HomeProductCard({
     ? "bg-white border-[#efe4da]"
     : "bg-[#f7f6f5] border-[#f0ece9]";
   const imgPadCls = product.imageFit === "contain" ? "p-3" : "";
-  const canAdd = ready && product.unitPrice !== null;
+  const canAdd = ready && typeof product.unitPrice === "number";
+  const productPath = `/products/${product.productId}`;
+  const detailHref = recommendation
+    ? `${productPath}?${new URLSearchParams({ petId: recommendation.petId, sizeId: recommendation.sizeId })}`
+    : productPath;
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -70,7 +77,7 @@ export function HomeProductCard({
 
   return (
     <article className="group flex flex-col justify-between">
-      <Link href={`/products/${product.productId}`} className="block">
+      <Link href={detailHref} className="block">
         <div
           className={`relative aspect-square w-full overflow-hidden rounded-[8px] border ${imgBoxCls} ${imgPadCls}`}
         >
@@ -150,7 +157,7 @@ export function HomeProductCard({
             <span>{addedNotice ? "장바구니에 담았어요" : "장바구니 담기"}</span>
           </button>
           {error && <p role="alert" className="mt-1 text-[11px] text-danger">
-            {error} <Link className="underline" href={`/products/${product.productId}`}>상품 상세 보기</Link>
+            {error} <Link className="underline" href={detailHref}>상품 상세 보기</Link>
           </p>}
         </div>
       )}
@@ -169,10 +176,10 @@ export function HomeProductCard({
       {action === "buy_detail" && (
         <div className="mt-3">
           <Link
-            href={`/products/${product.productId}`}
+            href={detailHref}
             className="block w-full rounded-[6px] bg-brand py-2 text-center text-[13px] font-bold text-white transition hover:bg-brand-hover"
           >
-            구매하기
+            {recommendation ? `${recommendation.sizeLabel} 옵션 보기` : "구매하기"}
           </Link>
         </div>
       )}

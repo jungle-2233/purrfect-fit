@@ -1,7 +1,20 @@
 import type { AllergyStatus, DogProfile } from "@/entities/pet/types";
+import type { ProductSummary } from "@/entities/product/api";
 import type { products } from "./catalog";
 
 export type Product = (typeof products)[number];
+export type HomeRecommendationFeed = {
+  petId: string;
+  recommended: (ProductSummary & {
+    reasons: string[];
+    size: {
+      recommendedSizeId: string;
+      recommendedSizeLabel: string;
+    };
+  })[];
+  blockedByReason: string | null;
+  needsProfileMeasurements: boolean;
+};
 export type Search = { q?: string | string[]; category?: string | string[] };
 
 export type DogAllergy = { allergyStatus: AllergyStatus; allergies: string[] };

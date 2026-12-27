@@ -30,7 +30,7 @@ export async function ProductDetail({ productId, recommendation }: {
 
   return (
     <div className="min-h-screen bg-white text-[#18231d]">
-      <ShopHeader />
+      <ShopHeader showRegisteredPet={Boolean(recommendation)} />
       <CategoryNav active={item.category} />
       <main className="mx-auto max-w-[1440px] px-5 pb-20 xl:px-[120px]">
         <div className="my-5 flex flex-wrap items-center gap-3 rounded-xl bg-[#f4f8f5] p-3 text-xs font-bold text-safe">
@@ -58,7 +58,7 @@ export async function ProductDetail({ productId, recommendation }: {
               <p className="text-sm text-safe">{item.tags.join(" · ")}</p>
               {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
-            {recommendation && (item.option === "사이즈" || recommendation.needsCheck) ? (
+            {recommendation ? (
               <RecommendedProductOptions item={item} {...recommendation}>
                 {!vest && <PetFitCards item={item} />}
               </RecommendedProductOptions>
