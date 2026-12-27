@@ -167,6 +167,18 @@ def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
     )
 
 
+def lock_products(db: Session, product_ids: Collection[UUID]) -> set[UUID]:
+    """주문 확정과 판매자 설정 쓰기는 상품 행을 ID 순서로 먼저 잠근다."""
+    return set(
+        db.scalars(
+            select(Product.id)
+            .where(Product.id.in_(product_ids))
+            .order_by(Product.id)
+            .with_for_update()
+        )
+    )
+
+
 def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:
     """공통코드 INGREDIENT에 없는 코드가 있으면 에러를 낸다.
 
