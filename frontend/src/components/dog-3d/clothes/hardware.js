@@ -55,17 +55,17 @@ export function makeZipper(
 }
 
 /** 하네스 줄을 거는 D링. 가죽 조각으로 등에 달려 있다.
- * @param ring { atCm: [옆, 아래], widthCm, metalColor, leatherColor }
+ * @param ring { atCm: [옆, 아래](또는 at 겉면의 자리: surface.js의 seek), widthCm, metalColor, leatherColor }
  */
 export function makeRing(
   body,
   surface,
   thick,
-  { atCm = [0, 6], widthCm = 2.4, metalColor = "#c8a96a", leatherColor = "#8a5a34" },
+  { atCm = [0, 6], at, widthCm = 2.4, metalColor = "#c8a96a", leatherColor = "#8a5a34" },
 ) {
   const [x, y] = atCm.map((v) => v / 100),
     r = widthCm / 200,
-    { p, right, tail, out } = surface.frame(surface.point(x, y), 0.008),
+    { p, right, tail, out } = surface.frame(at ?? surface.point(x, y), 0.008),
     [s, c] = body.polar(...p),
     put = (part, q, tint, dark = 1) => {
       part.pos.push(...q);

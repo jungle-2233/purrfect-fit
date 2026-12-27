@@ -2,7 +2,7 @@
 import { AROUND, outline } from "./edge.js";
 import { mix } from "./grid.js";
 import { cross, minus, unit } from "./surface.js";
-import { emptyPart } from "./trims.js";
+import { emptyPart, rgb } from "./trims.js";
 
 const WIDE = 0.009; // 테두리의 폭(m)
 const STEPS = 5; // 폭을 나눠 옷 겉면을 재는 칸 수
@@ -28,9 +28,10 @@ const SEWN = 6.6; // 테두리를 박은 줄(PROFILE의 번호)
 
 /**
  * @param cloth tube.js가 만든 겉면. arms = 앞다리 구멍(armholes.js)
+ * @param color 테두리가 옷감과 다른 색일 때 그 색(#rrggbb)
  * @param trim 목과 밑단에 쓰는 테두리 옷감의 결(material.trim). 없으면 몸판의 결
  */
-export function bindArmholes(body, { spot, hole, arms, sAt, fabric }, trim) {
+export function bindArmholes(body, { spot, hole, arms, sAt, fabric }, trim, color) {
   const thick = trim === "fleece" ? FLUFFY : 1,
     wide = WIDE * Math.sqrt(body.scale) * thick,
     high = HIGH * thick,
@@ -65,7 +66,7 @@ export function bindArmholes(body, { spot, hole, arms, sAt, fabric }, trim) {
         part.pos.push(...p.map((v, a) => v + side[a] * facing * lip * high + out[a] * up * high));
         part.uv.push(...fabric.trim(lengths[k] * 100, share * wide * 100 + 0.3));
         part.edge.push(shade, 9);
-        part.tint.push(0, 0, 0, 0);
+        part.tint.push(...(color ? [...rgb(color), 0.5] : [0, 0, 0, 0]));
         part.s.push(s);
         part.c.push(c);
       }

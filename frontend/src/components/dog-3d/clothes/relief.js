@@ -12,7 +12,7 @@ const cushion = (part) => Math.sqrt(Math.max(0, 1 - Math.abs(part * 2 - 1) ** 2.
  * @returns (옷본에서 가운데에서 옆으로 잰 거리, 목솔기에서 아래로 잰 거리) => 올라오는 높이(m). 무늬와 같은 자리에서 읽어야 사진에 찍힌 박음질과 겹친다
  */
 export function makeRelief(relief) {
-  if (!relief) return () => 0;
+  if (!relief || relief.map) return () => 0; // map은 wrap.js가 읽는다
   const high = relief.highMm / 1000,
     every = (relief.everyCm ?? 5) / 100;
   if (relief.kind === "diamond")
@@ -57,7 +57,7 @@ function quiltLines({ kind, everyCm = 5, linesCm }) {
  * @returns [줄, 칸]의 목록들. 지나지 않는 칸은 null(stitches.js)
  */
 export function quiltPaths(relief, { rows, cols, at, keep }) {
-  if (!relief) return [];
+  if (!relief || relief.map) return [];
   return quiltLines(relief).flatMap(({ of, nth, start }) => {
     const paths = new Map();
     for (let j = 0; j < cols; j++) {

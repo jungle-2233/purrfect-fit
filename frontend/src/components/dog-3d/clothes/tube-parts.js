@@ -2,8 +2,11 @@
 import { bindArmholes } from "./binding.js";
 import { NECK_SQUASH } from "./body.js";
 import { clamp, COLS, mix, smooth } from "./grid.js";
+import { lineEdges } from "./lining.js";
 import { attachParts } from "./parts.js";
+import { bindEdge } from "./piping.js";
 import { bodySeams } from "./seams.js";
+import { joined, makeLegs } from "./legs.js";
 import { makeSleeves } from "./sleeve.js";
 import { stitchOf } from "./stitches.js";
 
@@ -43,6 +46,8 @@ export function sew(body, item, size, cloth) {
     },
     /** 몸판의 무늬. 옷본에서 읽는다 */
     sheet = (i, lane) => {
+      // 옆모습 사진으로 만든 무늬는 겉면의 비율(목 ~ 밑단, 등 ~ 배)로 바로 읽는다
+      if (fabric.photo.wrap) return fabric.wrap(cloth.armIn(i / (ROWS - 1), share(lane.c)), (lane.c < TOP ? -1 : 1) * share(lane.c));
       const [x, y] = onPattern(i, lane).map((v) => v * 100);
       return lane.under
         ? fabric.belly(x, y, bellyWide, flat(i, seam, true)[0] * 100, i / (ROWS - 1))
@@ -167,15 +172,43 @@ export function sew(body, item, size, cloth) {
     Array.from({ length: NC + 3 }, (_, k) => neckRow(NC + 2 - k)),
     collar ? trim : [0, 0],
   );
+  // 다른 색 테두리: 목 끝과 밑단
+  const { neck: neckBind, hem: hemBind } = shape.bind ?? {},
+    loop = (edge, back) => Array.from({ length: COLS }, (_, c) => ({ ...edge(c), back: back(c) })),
+    neckEnd = neckRow(NC),
+    neckIn = neckRow(NC - 3),
+    lastRow = (ROWS - 1) * COLS;
+  if (neckBind) {
+    const line = loop((c) => { const { p, s, c: at } = neckEnd(c); return { edge: p, s, c: at }; }, (c) => neckIn(c).p);
+    parts.push(bindEdge(line, neckBind, S));
+  }
+  if (hemBind) {
+    const line = loop((c) => ({ edge: spot(lastRow + c), none: Boolean(shape.legs) && joined(c), ...where(lastRow + c, spot(lastRow + c)) }), (c) => spot(lastRow - 4 * COLS + c));
+    parts.push(bindEdge(line, hemBind, S));
+  }
   // 3. 소매: 구멍 가장자리의 옷 위에서 시작한다
   const sleeves = cloth.sleeved ? makeSleeves(body, item, size, cloth) : [];
   sleeves.forEach((sleeve) => parts.push(...sleeve.parts));
-  if (!cloth.sleeved) parts.push(...bindArmholes(body, cloth, material.trim)); // 소매가 없으면 구멍에 테두리를 두른다
+  const legs = shape.legs ? makeLegs(body, item, size, cloth, shape.legs) : []; // 올인원의 뒷다리
+  legs.forEach((leg) => parts.push(...leg.parts));
+  if (!cloth.sleeved && !shape.open) parts.push(...bindArmholes(body, cloth, material.trim, shape.bind?.arm?.color)); // 소매가 없으면 구멍에 테두리를 두른다
+  if (item.parts?.lining) {
+    const at = (e) => { const p = spot(e), q = spot(e, 0.004); return { p, up: q.map((v, k) => v - p[k]), ...where(e, p) }; },
+      each = (row) => Array.from({ length: COLS }, (_, c) => row(c)),
+      neckRows = range(0, NC).map((k) => each(neckRow(NC - k))),
+      below = range(1, 16).map((i) => each((c) => at(i * COLS + c))), // 목이 짧으면 털 띠가 몸판까지 내려온다
+      hemRows = range(0, 24).map((k) => each((c) => ({ ...at(lastRow - k * COLS + c), none: Boolean(shape.legs) && joined(c) })));
+    parts.push(...lineEdges(body, { neck: [...neckRows, ...below], hem: hemRows }, cloth, item.parts.lining));
+  }
   // 4. 열린 가장자리: 밑단, 목 끝, 소매 끝(소매가 없으면 앞다리 구멍)
   const rims = [],
     last = (ROWS - 1) * COLS;
-  for (let c = 0; c < COLS; c++) rims.push(...spot(last + c), ...neckRow(NC)(c).p);
+  for (let c = 0; c < COLS; c++) {
+    if (!legs.length || !joined(c)) rims.push(...spot(last + c));
+    rims.push(...neckRow(NC)(c).p);
+  }
   for (const { cuff } of sleeves) for (const q of cuff) rims.push(...q);
+  for (const leg of legs) for (const q of leg.rims) rims.push(...q);
   if (!sleeves.length) hole.forEach((d, e) => Math.abs(d) < 0.002 && rims.push(...spot(e)));
   // 5. 모자, 카라, 주머니 같은 부품
   const more = attachParts(body, item.parts, { ...cloth, sleeves }, ring, band);

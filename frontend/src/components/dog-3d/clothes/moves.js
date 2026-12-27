@@ -19,6 +19,7 @@ export const KEY_POSES = {
 const ROOM = 0.012; // 살에서 이만큼 뜬 옷은 움직일 때 더 붙을 수 있다(m)
 const APART = 0.03; // 서 있을 때 닿아 있던 살에서 이보다 먼 살은 다른 곳의 살로 본다(m)
 const OUT = /^(jaw|ear|tail|shin|hmeta|hpaw|fmeta|fpaw)/; // 옷이 닿지 않는 뼈
+const LEGS = /^(shin|hmeta)/; // 올인원은 여기까지 덮는다
 const WIDTH = 1026; // 자료 그림의 가로. 점 하나가 여섯 칸을 쓴다
 export const TEXELS = 6;
 
@@ -40,7 +41,7 @@ const carry = (m, p, o, to, q) => {
 /** 옷이 닿을 수 있는 살의 점과 방향, 뼈 */
 function readSkin(body) {
   const { bone, wgt } = body.dog.skin,
-    out = body.dog.meta.bones.map((b) => OUT.test(b.name)),
+    out = body.dog.meta.bones.map((b) => OUT.test(b.name) && !(body.legged && LEGS.test(b.name))),
     list = [];
   for (let v = 0; v < bone.length / 4; v++) {
     const w = [wgt[v * 4], wgt[v * 4 + 1], 255 - wgt[v * 4] - wgt[v * 4 + 1]];
@@ -67,7 +68,7 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
   const total = sewn.pos.length / 3,
     net = makeNet(sewn, nets),
     pairs = sewnPairs(net),
-    ties = follow(sewn, net),
+    ties = follow(sewn, net, parts),
     welds = samePlaces(sewn.pos, nets),
     sleeves = sleeveLines(net),
     fore = (side) => body.dog.meta.bones.findIndex((b) => b.name === (side > 0 ? "foreL" : "foreR")) * 12,

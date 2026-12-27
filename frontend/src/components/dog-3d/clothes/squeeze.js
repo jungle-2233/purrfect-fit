@@ -24,11 +24,12 @@ export const softness = (share) => mix(SPINE, 1, smooth(0.08, 0.4, share));
 
 /**
  * 눌린 몸을 만든다.
- * @param cloth deep = 줄마다 눌리는 깊이, share, rows, sAt = 점마다 몸의 자리, hole = 앞다리 구멍까지의 거리(음수면 구멍 안. 소매가 있으면 null), top = 옷의 목 끝 자리 s
+ * @param cloth deep = 줄마다 눌리는 깊이, share, rows, sAt = 점마다 몸의 자리, hole = 앞다리 구멍까지의 거리(음수면 구멍 안. 소매가 있으면 null), top = 옷의 목 끝 자리 s,
+ *   legged = 밑단의 칸 c에 바지가 이어져 있는지(올인원)
  * @returns 살이 옮겨진 몸. pushHair = 털도 함께 옮기는 함수,
  *   marks = 살의 점마다 [옮긴 거리, 살이 기운 정도 x, y, z](-127~127)
  */
-export function squeeze(body, { deep, share, rows, sAt, hole, top }) {
+export function squeeze(body, { deep, share, rows, sAt, hole, top, legged = () => false }) {
   if (Math.max(...deep) < 0.0003) return body;
   const n = body.R.length / COLS,
     S = body.scale,
@@ -45,8 +46,10 @@ export function squeeze(body, { deep, share, rows, sAt, hole, top }) {
       while (i > 0 && sAt[i * COLS + c] < s) i--;
       const e = i * COLS + c,
         much = deep[i] * softness(share(c)),
-        d = Math.max(sAt[(rows - 1) * COLS + c] - s, s - top, hole ? -hole[e] : -1);
-      grid[k * COLS + c] = d > 0 ? outside(d, much) : -much;
+        below = sAt[(rows - 1) * COLS + c] - s,
+        d = Math.max(legged(c) ? -1 : below, s - top, hole ? -hole[e] : -1);
+      // 바지가 이어진 밑단은 밖으로 부풀지 않고 눌린 채로 서서히 풀린다
+      grid[k * COLS + c] = d > 0 ? outside(d, much) : -much * (1 - smooth(0, REACH, below / S));
     }
   }
   const press = blur(grid, n, COLS, 0.7, 1.2),
