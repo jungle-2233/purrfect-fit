@@ -31,18 +31,26 @@ export function InvalidOrder({ reason }: { reason: keyof typeof invalidMessages 
   );
 }
 
-function TestPayment({ quoteKey, fromCart, submitting }: { quoteKey: string; fromCart: boolean; submitting: boolean }) {
-  const [approvedQuote, setApprovedQuote] = useState<string | undefined>(fromCart ? quoteKey : undefined);
-  const approved = approvedQuote === quoteKey;
+function TestPayment({ fromCart, phase, needsRetry, recheck }: {
+  fromCart: boolean;
+} & Pick<ReturnType<typeof useOrder>, "phase" | "needsRetry" | "recheck">) {
+  const [approved, setApproved] = useState(fromCart);
   return (
     <>
       <label className="mt-6 flex items-start gap-2 text-sm">
-        <input type="checkbox" required className="mt-0.5 accent-safe" checked={approved}
-          onChange={event => setApprovedQuote(event.target.checked ? quoteKey : undefined)} />
+        <input type="checkbox" required disabled={!!phase} className="mt-0.5 accent-safe" checked={approved}
+          onChange={event => setApproved(event.target.checked)} />
         상품과 금액을 확인했으며 테스트 주문에 동의해요.
       </label>
-      <button type="submit" disabled={!approved || submitting}
-        className="mt-4 w-full rounded-xl bg-safe px-4 py-3 font-bold text-white disabled:opacity-50">테스트 결제하기</button>
+      {needsRetry && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger">
+        상품 정보를 불러오지 못했어요. 다시 확인한 뒤 결제해 주세요.
+      </p>}
+      <button type={needsRetry ? "button" : "submit"} onClick={needsRetry ? recheck : undefined}
+        disabled={!!phase || (!needsRetry && !approved)} aria-live="polite"
+        className="mt-4 w-full rounded-xl bg-safe px-4 py-3 font-bold text-white disabled:opacity-50">
+        {phase === "checking" ? "상품 확인 중…" : phase === "ordering" ? "주문 처리 중…" :
+    error, loadError, retry, placeOrder, showHistory, key, phase, needsRetry, recheck } = useOrder(direct);
+      </button>
     </>
   );
 }
@@ -116,7 +124,7 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
             <form key={key} onSubmit={placeOrder} aria-busy={submitting} onInput={event => {
               if (event.target instanceof HTMLInputElement) event.target.setCustomValidity("");
             }} className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_420px]">
-              <div className="min-w-0 space-y-5">
+              <fieldset disabled={submitting} className="min-w-0 space-y-5">
               <section className="space-y-3">
                 <h2 className="text-xl font-black">주문 상품</h2>
                 <ul className="space-y-3">{rows.map(({ product, line, option, stock, price, oldPrice, blocked: shortage }) => (
@@ -146,7 +154,7 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
                 ))}</ul>
               </section>
               <CheckoutFields />
-              </div>
+              </fieldset>
               <section className="rounded-2xl border border-surface-border bg-white p-5 lg:sticky lg:top-24">
                 <h2 className="mb-5 text-xl font-black">결제 금액</h2>
                 {blocked ? <p role="alert" className="rounded-xl bg-danger-soft p-3 text-danger">
@@ -157,7 +165,7 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
                   <div className="flex justify-between"><dt>배송비</dt><dd>{quote.shipping ? won(quote.shipping) : "무료"}</dd></div>
                   <div className="flex justify-between border-t border-surface-border pt-3 font-black"><dt>결제 예정 금액</dt><dd>{won(quote.total)}</dd></div>
                 </dl>
-                <TestPayment key={quoteKey} quoteKey={quoteKey} fromCart={!direct && !revised} submitting={submitting} />
+                <TestPayment key={quoteKey} fromCart={!direct && !revised} phase={phase} needsRetry={needsRetry} recheck={recheck} />
                 </>}
                 <p className="mt-3 text-xs text-foreground-muted">실제 결제는 발생하지 않아요.</p>
               </section>
