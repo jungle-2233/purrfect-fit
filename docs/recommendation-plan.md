@@ -58,7 +58,7 @@
 
 ### 이터레이션 1. 에이전트에서 맞는 상품 고르기
 
-팀 공유와 후속 PR 리뷰에는 [펫 에이전트 대화 스펙](pet-agent-conversation-spec.md)을 기준으로 사용한다.
+팀 공유와 후속 PR 리뷰에는 [펫 에이전트 대화 스펙](pet-agent-conversation-spec.md)을 기준으로 사용한다. [이터레이션 1 구현 흐름도](pet-agent-iteration-1-flow.html)에서 전체 분기와 호출 관계, 대화 상태 흐름, 재현 결과를 볼 수 있다.
 
 - **대화 흐름의 완료 목표:** 로그인한 보호자가 같은 반려견의 조건을 다시 설명하지 않고 대화를 이어가며, 상품 상세에서 현재 치수·재고 근거를 보고 구매하거나 보류한다. 일반 검색은 상품 탐색까지 제공하며, 먹거리의 개인화 원료 판정은 별도로 연결한다.
 - **완료 검증:**
@@ -77,9 +77,9 @@
 
 **의류 구현·검증 기록**
 
-- **구현한 것:** `/pet-agent`에서 실제 프로필과 `petId`를 읽고, `POST /api/pet-agent/turns`에서 로그인·반려견 소유권을 확인한다. [`turn_interpreter`](../backend/app/recommendations/agent.py)는 발화를 구조화하고, 서버가 되묻기·지원 범위 안내·추천 실행을 결정한다. [`evaluate_clothing_turn()`](../backend/app/recommendations/service.py)은 일반 의류 또는 산책 의류의 치수·옵션 재고·관련 비선호를 확인해 추천·확인 필요·제외와 근거를 반환한다. [상품 상세 연결](../frontend/src/features/catalog/components/RecommendedProductOptions.tsx)은 같은 아이의 추천 사이즈와 최신 재고를 다시 확인한다. DB 스키마와 마이그레이션은 변경하지 않았다.
+- **구현한 것:** `/pet-agent`에서 실제 프로필과 `petId`를 읽고, `POST /api/pet-agent/turns`에서 로그인·반려견 소유권을 확인한다. [`turn_interpreter`](../backend/app/recommendations/agent.py)는 발화를 구조화하고, 서버가 되묻기·지원 범위 안내·추천 실행을 결정한다. [`evaluate_clothing_turn()`](../backend/app/recommendations/service.py)은 일반 의류 또는 산책 의류의 치수·옵션 재고·관련 비선호를 확인해 추천·확인 필요·제외와 근거를 반환한다. [상품 상세 연결](../frontend/src/features/catalog/components/RecommendedProductOptions.tsx)은 같은 아이의 추천 사이즈와 최신 재고를 다시 확인한다. 대화 복원 후속 변경에선 [대화 전용 `pet_agent_harness` 스키마](../backend/migrations/versions/20261227_1600_4af950525ca8_add_pet_agent_harness_namespace.py)를 추가했다.
 - **확인한 것:** 실제 Luna로 “콩이한테 맞는 옷 찾아줘” → 도그아이 스웨이드 무스탕 패딩 **M** → 상세의 같은 **M 옵션**까지 브라우저에서 확인했다. 모의 상품이 없을 때 “콩이 산책 옷 찾아줘”는 착용 방식 미확인으로 추천 0건과 확인 필요를 표시했다. `dev`의 `e1d5db36` 반영 후 모의 상품을 포함한 같은 발화로 추천·확인 필요·제외와 추천 상세의 M 옵션을 브라우저에서 확인했다.
-- **의류에 남은 검증:** 추천 직후 상세를 여는 사이 추천 옵션만 품절되는 상황은 브라우저에서 별도로 확인한다.
+- **상세 재검증:** 추천 카드가 나온 뒤 M 옵션만 품절시키고 상세를 열었다. 상세는 M 품절을 표시했고, 재고가 남은 S를 자동 선택하지 않았다.
 
 **먹거리 연동·검증 계획**
 
