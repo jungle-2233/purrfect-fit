@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { toDogSize } from "../dogSize";
@@ -24,6 +24,7 @@ interface StagePanelProps {
   onSend: () => void;
   isSending: boolean;
   onRetry?: () => void;
+  onStartNewChat?: () => void;
 }
 
 export function StagePanel({
@@ -35,8 +36,10 @@ export function StagePanel({
   onSend,
   isSending,
   onRetry,
+  onStartNewChat,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const prompt = activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기";
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -47,13 +50,27 @@ export function StagePanel({
   return (
     <aside className="relative flex w-full flex-col lg:min-h-(--column-height) xl:w-[468px]">
       <div className="mb-2 flex h-[28px] items-center justify-between gap-2">
-        <h2 className="text-[24px] font-black leading-none text-foreground">
-          {activePet ? activePet.name : "아이 미선택"}
-        </h2>
+        <div className="flex min-w-0 items-center gap-3">
+          <h2 className="truncate text-[24px] font-black leading-none text-foreground">
+            {activePet ? activePet.name : "아이 미선택"}
+          </h2>
+          {onStartNewChat && (
+            <button
+              type="button"
+              onClick={() => {
+                onStartNewChat();
+                inputRef.current?.focus();
+              }}
+              className="min-h-7 shrink-0 whitespace-nowrap text-[13px] font-bold text-brand hover:underline"
+            >
+              새 대화
+            </button>
+          )}
+        </div>
         {activePet && <button
           type="button"
           onClick={() => setShowProfile((prev) => !prev)}
-          className="text-[13px] font-bold text-brand hover:underline"
+          className="shrink-0 text-[13px] font-bold text-brand hover:underline"
         >
           {showProfile ? "프로필 닫기 ×" : "프로필 보기 ›"}
         </button>}
@@ -126,6 +143,7 @@ export function StagePanel({
           className="flex h-[42px] items-center gap-2 rounded-[12px] bg-surface-muted pl-[14px] pr-1"
         >
           <input
+            ref={inputRef}
             aria-label={prompt}
             type="text"
             value={inputText}

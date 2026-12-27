@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { WORKSPACE_HEIGHTS } from "../closetLayout";
@@ -72,8 +72,9 @@ function Workspace({ start, activePet, profileNotice }: {
   } = useRecommendationWorkspace(activePet, start.snapshot);
   const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
-  const hasLiveTurn = Boolean(turn && turn.status !== "restored");
-  const view = hasLiveTurn && demoView !== "closet" ? "results" : demoView;
+  const [isBrowsingRecommendations, setIsBrowsingRecommendations] = useState(false);
+  const showLiveResults = Boolean(turn && turn.status !== "restored" && !isBrowsingRecommendations);
+  const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
   const turnNotice: ConversationNotice | null = turn && {
     userText: turn.text,
     intent: turn.status === "answered"
@@ -87,12 +88,23 @@ function Workspace({ start, activePet, profileNotice }: {
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
 
-  const send = () => {
-    const text = inputText.trim();
+  const send = (text = inputText.trim()) => {
     if (!text || turn?.status === "sending") return;
+    setIsBrowsingRecommendations(false);
     setInputText("");
     void chat.send(text);
     if (demoView === "closet") handleCloseCloset();
+  };
+
+  const showRecommendations = () => {
+    setIsBrowsingRecommendations(true);
+    handleShowHome();
+  };
+
+  const startNewChat = () => {
+    chat.clear();
+    setInputText("");
+    showRecommendations();
   };
 
   const handleRelaxBlockingCondition = () => {
@@ -118,9 +130,10 @@ function Workspace({ start, activePet, profileNotice }: {
           lastNotice={turnNotice || lastNotice}
           inputText={inputText}
           onChangeInput={setInputText}
-          onSend={send}
+          onSend={() => send()}
           isSending={turn?.status === "sending"}
-          onRetry={turn?.status === "failed" && activePet ? () => void chat.send(turn.text) : undefined}
+          onRetry={turn?.status === "failed" && activePet ? () => send(turn.text) : undefined}
+          onStartNewChat={activePet && turn ? startNewChat : undefined}
         />
 
         {/* 넓은 화면에서는 높이를 왼쪽(강아지~입력창)에 맞춘다. */}
@@ -135,10 +148,7 @@ function Workspace({ start, activePet, profileNotice }: {
                 {view !== "recommend" && (
                   <button
                     type="button"
-                    onClick={view === "closet" ? handleCloseCloset : () => {
-                      chat.clear();
-                      handleShowHome();
-                    }}
+                    onClick={view === "closet" ? handleCloseCloset : showRecommendations}
                     className={SWITCH_BUTTON}
                   >
                     추천 상품
@@ -152,7 +162,7 @@ function Workspace({ start, activePet, profileNotice }: {
               </div>
             </div>
 
-            {(!hasLiveTurn || view === "closet") && <div className="mb-[6px] mt-[8px] shrink-0">
+            {(!showLiveResults || view === "closet") && <div className="mb-[6px] mt-[8px] shrink-0">
               <CategoryTabs
                 categoryTab={categoryTab}
                 onChangeCategory={setCategoryTab}
@@ -162,7 +172,7 @@ function Workspace({ start, activePet, profileNotice }: {
 
             <ProductArea
               view={view}
-              arrival={turn ? "unfold" : arrival}
+              arrival={showLiveResults && view === "results" ? "unfold" : arrival}
               contentKey={`${scenarioId}/${view}/${categoryTab}/${turn?.text ?? ""}`}
               paneScrollRef={paneScrollRef}
               noticeText={noticeText}
@@ -177,7 +187,7 @@ function Workspace({ start, activePet, profileNotice }: {
                   }
                   onAction={(product) => showNotice(`${product.actionLabel}는 준비 중이에요`)}
                 />
-              ) : hasLiveTurn ? (
+              ) : showLiveResults ? (
                 turn?.status === "answered" && <ClothingTurnResults answer={turn.answer} />
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
