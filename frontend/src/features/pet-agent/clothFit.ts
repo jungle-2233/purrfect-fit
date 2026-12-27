@@ -42,7 +42,7 @@ function slackOf(size: ClothSize, dog: DogSize, part: Part): number | null {
 /** 기준(여유 0~5cm)에서 벗어난 거리(cm). 조이는 끈이 있는 옷은 목이 커도 맞는다. */
 function missOf(item: FitItem, part: Part, slack: number): number {
   if (slack < 0) return -slack;
-  return part === "neckCm" && item.material.adjustable ? 0 : Math.max(0, slack - MAX_SLACK);
+  return part === "neckCm" && item.material?.adjustable ? 0 : Math.max(0, slack - MAX_SLACK);
 }
 
 function worstPart(item: FitItem, size: ClothSize, dog: DogSize, parts: Part[]) {
@@ -69,6 +69,14 @@ export function pickSize(item: FitItem, dog: DogSize): SizePick | null {
     .map(({ sizeLabel }, order) => ({ sizeLabel, order, miss: worstPart(item, item.sizes[order], dog, parts).miss }))
     .sort((a, b) => a.miss - b.miss || a.order - b.order);
   return best ? { sizeLabel: best.sizeLabel, fits: best.miss === 0 } : null;
+}
+
+const FIRST_SIZE = "M"; // 고를 근거가 없을 때 처음 입히는 사이즈
+
+/** 처음 입힐 사이즈. 강아지 치수에 가장 가까운 것이고, 치수를 모르면 M이다. */
+export function startSize(item: FitItem, dog: DogSize | null): string {
+  const pick = dog && pickSize(item, dog);
+  return (item.sizes.find(({ sizeLabel }) => sizeLabel === (pick?.sizeLabel ?? FIRST_SIZE)) ?? item.sizes[0]).sizeLabel;
 }
 
 function describeSlack(size: ClothSize, dog: DogSize): string {
