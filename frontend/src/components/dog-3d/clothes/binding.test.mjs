@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { withKind } from "./kinds.js";
-import { readBody } from "./test-dogs.mjs";
-import { makeTube } from "./tube.js";
+import { readBody, tubeOf } from "./test-dogs.mjs";
 
 const PUBLIC = new URL("../../../../public/dress-test/", import.meta.url),
   body = readBody("shiba"),
   read = (kind) => withKind(JSON.parse(readFileSync(new URL(`kind-${kind}/item.json`, PUBLIC)))),
   AROUND = 73; // 테두리를 도는 점 수(binding.js의 AROUND에 첫 점을 한 번 더)
 
-/** 옷 조각 가운데 테두리만. 다른 조각은 칸 수가 다르다 */
-const bindings = (kind, size) => makeTube(body, read(kind), size).parts.filter(({ cols }) => cols === AROUND);
+/** 옷 조각 가운데 테두리만. 소매도 칸 수가 같지만 옷감(net)이라 뺀다 */
+const bindings = (kind, size) =>
+  tubeOf(body, read(kind), size).parts.filter(({ cols, net }) => cols === AROUND && !net);
 
 for (const kind of ["padding-vest", "quilted-vest", "reflective-vest", "sleeveless"])
   for (const pick of [0, -1])

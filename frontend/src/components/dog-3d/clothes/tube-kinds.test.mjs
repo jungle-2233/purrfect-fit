@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { KINDS, withKind } from "./kinds.js";
-import { readBody } from "./test-dogs.mjs";
-import { makeTube } from "./tube.js";
+import { readBody, tubeOf } from "./test-dogs.mjs";
 
 const PUBLIC = new URL("../../../../public/dress-test/", import.meta.url),
   samples = Object.keys(KINDS).filter((kind) => kind !== "poncho"), // 판초는 사진에서 잰 비율이 있어야 만든다
@@ -15,7 +14,7 @@ for (const kind of samples)
     const sample = withKind(JSON.parse(readFileSync(new URL(`kind-${kind}/item.json`, PUBLIC))));
     assert.equal(sample.kind, kind);
     for (const size of [sample.sizes[0], sample.sizes.at(-1)]) {
-      const { parts } = makeTube(body, sample, size);
+      const { parts } = tubeOf(body, sample, size);
       for (const { pos, uv, rows, cols } of parts) {
         assert.equal(pos.length, rows * cols * 3);
         assert.equal(uv.length, rows * cols * 2);
