@@ -15,6 +15,7 @@
 | 회원 | `backend/app/users/models.py` |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 공통코드 | `backend/app/codes/models.py`, 값은 `backend/app/codes/seed.py` |
+| 대화 저장소 | `pet_agent_harness` 네임스페이스는 마이그레이션으로 만들고, 저장 테이블은 `PostgresConversationStore`가 처음 사용할 때 만든다. |
 
 표를 고치는 규칙은 최상위 `AGENTS.md`의 "공통 DB"를 따릅니다. 승인 없이 고치지 않습니다.
 
