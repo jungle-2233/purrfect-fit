@@ -105,7 +105,7 @@
       <li class="node branch">
         <ul class="flow" aria-label="서버가 선택하는 세 경로">
           <li class="node check"><span class="stage">04A · 정보 부족 또는 미지원</span><h3><code>clarification</code></h3><p>질문이나 확인 범위를 알려줍니다. 상품 카드 없이 응답합니다.</p></li>
-          <li class="node"><span class="stage">04B · 일반 카탈로그</span><h3><code>searched</code></h3><p>검색에 맞는 상품과 상품 단위 재고를 보여줍니다.</p></li>
+          <li class="node"><span class="stage">04B · 지원 범위 안내</span><h3><code>clarification</code></h3><p>개인화하지 못하는 요청에는 안내만 표시합니다.</p></li>
           <li class="node success"><span class="stage">04C · 의류 <code>clothes</code></span><h3><code>evaluated</code></h3><p>치수·맞는 옵션 재고와 적용 가능한 조건을 근거로 분류합니다.</p></li>
         </ul>
       </li>
@@ -148,21 +148,21 @@
     </details>
     <details>
       <summary>후보 조회 → 판정 · 검색 결과와 추천의 차이</summary>
-      <p><strong>일반 상품:</strong> <code>_search_catalog()</code> → <code>_read_catalog_matches()</code>가 기존 <code>list_products()</code>를 호출합니다. 카테고리 코드를 검증한 뒤 검색어의 각 단어가 상품명·브랜드·태그 중 하나에 포함되는 후보를 최신순 첫 페이지로 조회합니다. 브랜드나 상품명만으로도 찾을 수 있습니다. 응답은 <code>catalogMatches</code>와 재고이며 반려견 적합·알레르기를 판정하지 않았다고 표시합니다.</p>
+      <p><strong>개인화할 수 없는 요청:</strong> <code>_explain_unavailable_recommendation()</code>이 상품군을 확인해 <code>clarification</code>을 반환합니다. 에이전트는 일반 상품을 조회하거나 카드와 이동 버튼을 표시하지 않습니다.</p>
       <p><strong>의류:</strong> <code>_recommend_clothing()</code> → <code>_read_clothing_result()</code> → <code>evaluate_clothing_turn()</code>이 최신 프로필을 읽습니다. 검색어가 있으면 해당 첫 페이지의 의류 ID로 후보를 좁힙니다. <code>load_visible_products()</code>가 노출 상품과 치수·활성 옵션·원료를 읽고, <code>evaluate_products()</code>가 착용 판정 대상과 산책 태그(<code>walking</code>, <code>산책</code>, <code>산책용</code>)를 확인합니다.</p>
       <p><code>_evaluate_single_product()</code> → <code>judge_size_via_service()</code> → <code>judge_product()</code>가 사이즈별 목·가슴·등 실측을 비교합니다. <code>_choose_purchasable_fit()</code>은 맞는 사이즈 중 해당 <code>size_id</code>에 연결되고 재고가 있는 옵션을 찾습니다. 검색 시점에는 M과 L이 둘 다 맞으면 M 품절 시 구매 가능한 L을 추천할 수 있습니다. 적용 대상에 한해 기존 원료 검사와 등록된 관련 비선호도 고려합니다. 이 의류 경로에서 후기와 주문 이력을 읽지 않습니다.</p>
       <ul class="flow">
         <li class="node success"><strong>추천</strong><p>맞는 사이즈와 구매 가능 옵션을 확인했습니다. 근거는 예를 들어 목둘레 여유와 사이즈입니다.</p></li>
-        <li class="node check"><strong>확인 필요</strong><p>치수 누락·경계, 맞는 옵션만 품절 또는 미연결, 착용 방식·소재 등 확인할 항목을 보여줍니다.</p></li>
+        <li class="node check"><strong>확인 필요</strong><p>경계 치수나 착용 방식 등 구체적인 확인 항목이 있을 때 카드를 표시합니다. 판단할 치수표 자체가 없으면 대화에서 보류 이유를 안내합니다.</p></li>
         <li class="node excluded"><strong>제외</strong><p>치수 부적합, 상품 전체 품절, 적용 대상의 원료 충돌 등 확인된 이유가 있습니다.</p></li>
       </ul>
-      <p>서버가 같은 결과에서 <code>reply</code>와 <code>result</code> 또는 <code>catalogMatches</code>를 만듭니다. <code>Workspace</code>가 말풍선을, <code>ClothingTurnResults()</code>가 조건·카드·<code>nextAction</code>을 그립니다. 정상 조회 0건은 이유와 다음 행동을 표시하고 임의로 검색을 넓히지 않습니다.</p>
+      <p>서버가 의류 판정에서 <code>reply</code>와 <code>result</code>를 만듭니다. <code>Workspace</code>가 말풍선을, <code>ClothingTurnResults()</code>가 조건·카드·<code>nextAction</code>을 그립니다. 정상 조회 0건은 이유와 다음 행동을 표시하고 임의로 검색을 넓히지 않습니다.</p>
       <p class="sources"><a href="../backend/app/products/service.py"><code>products/service.py</code></a><a href="../backend/app/recommendations/service.py"><code>recommendations/service.py</code></a><a href="../backend/app/recommendations/ports.py"><code>ports.py</code></a><a href="../backend/app/size_verdicts/service.py"><code>size_verdicts/service.py</code></a><a href="../frontend/src/features/pet-agent/components/ClothingTurnResults.tsx"><code>ClothingTurnResults.tsx</code></a></p>
     </details>
     <details>
       <summary>추천 카드 → 같은 사이즈 검증 → 대화 복귀</summary>
       <p><code>ClothingCard()</code> → <code>/products/{productId}?petId=…&amp;sizeId=…</code> → <code>ProductDetail()</code>이 현재 상품과 옵션을 불러옵니다. <code>RecommendedProductOptions()</code>가 추천받은 반려견인지 확인한 뒤, <code>VerifiedOptions()</code>의 <code>useSizeVerdict()</code>로 <code>/api/pets/{petId}/size-verdicts/{productId}</code>를 다시 읽습니다.</p>
-      <p>같은 <code>sizeId</code>가 여전히 <code>fit</code>이고 해당 옵션에 재고가 있을 때만 <code>ProductOptions()</code>에 초기 사이즈를 넘깁니다. M으로 상세를 열었는데 M이 품절이면 S에 재고가 있어도 자동 선택하지 않습니다. 반려견이 다르거나 판정을 가져오지 못해도 자동 선택하지 않습니다. 일반 카탈로그 카드에는 추천 사이즈가 없으므로 기존 상세 경로를 사용합니다.</p>
+      <p>구매 가능 추천은 같은 <code>sizeId</code>가 여전히 <code>fit</code>이고 해당 옵션에 재고가 있을 때만 <code>ProductOptions()</code>에 초기 사이즈를 넘깁니다. M이 품절이거나 반려견이 다르거나 판정을 가져오지 못하면 자동 선택하지 않습니다. 확인 필요 카드는 <code>check=1</code>과 <code>checkAction</code>으로 진입하며, 같은 반려견 기준으로 확인 사유를 보여주고 옵션을 비워 둡니다.</p>
       <p>뒤로 가거나 펫 에이전트로 돌아오면 탭에 남은 세션 참조를 사용합니다. <code>useClothingTurn()</code> → <code>fetchChatSession()</code> → <code>GET /api/pet-agent/sessions/{session_id}?petId=…</code>가 텍스트 내역을 읽습니다. 화면에는 최근 두 말풍선만 복원되며, 이전 상품 결과는 저장·복원하지 않습니다. 새 턴에서 다시 조회합니다.</p>
       <p class="sources"><a href="../frontend/src/features/catalog/components/ProductDetail.tsx"><code>ProductDetail.tsx</code></a><a href="../frontend/src/features/catalog/components/RecommendedProductOptions.tsx"><code>RecommendedProductOptions.tsx</code></a><a href="../frontend/src/features/catalog/hooks/useProductOptions.ts"><code>useProductOptions.ts</code></a><a href="../frontend/src/features/pet-agent/hooks/useClothingTurn.ts"><code>useClothingTurn.ts</code></a></p>
     </details>
@@ -192,7 +192,7 @@
       <article class="card"><h3>자동 테스트와 남은 확인</h3><ul>
         <li>모델에 넘기는 대화 이력과 복원 메시지, 다른 반려견의 세션 거절, 미지원 조건, 오래된 저장 충돌·중간 실패 롤백을 테스트합니다.</li>
         <li>새 대화 이후 이전 상세 방문 기록을 다시 거쳐 복귀하는 경로는 위 새로고침 시나리오와 별도입니다. 현재 기록에는 그 복합 경로의 독립 검증 결과가 없습니다.</li>
-        <li>홈의 실제 맞춤 발견은 이터레이션 2입니다. 사료·간식 등은 일반 검색이 가능하며, 먹거리의 공식 원료 판정 연결은 <a href="https://github.com/jungle-2233/purrfect-fit/pull/247">#247</a> 후속입니다.</li>
+        <li>홈의 실제 맞춤 발견은 이터레이션 2입니다. 사료·간식 등 일반 검색은 상품 목록에서 제공하며, 먹거리의 공식 원료 판정 연결은 <a href="https://github.com/jungle-2233/purrfect-fit/pull/247">#247</a> 후속입니다.</li>
       </ul></article>
     </div>
     <p class="sources"><a href="../backend/tests/test_recommendations.py"><code>test_recommendations.py</code></a><a href="pet-agent-conversation-spec.md#리뷰어가-확인할-것">대화 스펙의 확인 절차</a></p>
