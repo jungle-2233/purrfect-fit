@@ -23,13 +23,14 @@ function Verdict({ item, dog }: { item: PurchaseProduct; dog: MemberDog }) {
   return <SizeVerdictContent item={item} dog={dog} verdict={state.verdict} />;
 }
 
-export function SizeVerdictContent({ item, dog, verdict, selectedSizeId }: {
+export function SizeVerdictContent({ item, dog, verdict, selectedSizeId, needsCheck }: {
   item: PurchaseProduct;
   dog: MemberDog;
   verdict: ProductSizeVerdict;
   selectedSizeId?: string;
+  needsCheck?: boolean;
 }) {
-  const { badge, title, lines, needsMeasure } = sizeVerdictText(verdict, item, dog, selectedSizeId);
+  const { badge, title, lines, needsMeasure } = sizeVerdictText(verdict, item, dog, selectedSizeId, needsCheck);
   const style = styles[verdict.verdict];
   return (
     <section aria-labelledby="size-verdict" className={`mt-4 rounded-2xl border px-5 py-3.5 ${style.card}`}>
