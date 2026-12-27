@@ -1,4 +1,4 @@
-"""의류 5종의 기존 옵션에 시드 실측을 연결한다."""
+"""의류 4종의 기존 옵션에 시드 실측을 연결한다."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,20 +8,17 @@ from app.products.models import Product, ProductOption, ProductSize
 from app.products.seed import SeedProduct, load_products
 
 VESTS = {"prod-moyapet-vest", "prod-dogwag-tweed"}
-TARGETS = VESTS | {"prod-baileypet-snowpop", "prod-fleece-allinone", "prod-dogi-neckwarmer"}
+TARGETS = VESTS | {"prod-baileypet-snowpop", "prod-fleece-allinone"}
 
 
 def fill_sizes(db: Session, row: SeedProduct) -> int:
     product = db.get(Product, row.product_id, with_for_update=True)
     if product is None:
         raise ValueError(f"{row.name}: app.products.seed를 먼저 실행하세요.")
-    if (
-        row.is_stretchy is not None and product.is_stretchy not in (None, row.is_stretchy)
-    ) or product.size_measure_type not in (
-        None,
-        "garment",
-    ):
-        raise ValueError(f"{row.name}: 기존 신축성 또는 치수 기준이 다릅니다.")
+    if row.is_stretchy is not None and product.is_stretchy not in (None, row.is_stretchy):
+        raise ValueError(f"{row.name}: 기존 신축성이 다릅니다.")
+    if product.size_measure_type not in (None, "garment"):
+        raise ValueError(f"{row.name}: 기존 치수 기준이 다릅니다.")
     if row.is_stretchy is not None:
         product.is_stretchy = row.is_stretchy
     product.size_measure_type = "garment"
@@ -78,7 +75,7 @@ def backfill_sizes(db: Session) -> int:
         or [o.size_label for o in p.options] != list("SML")
         for p in targets
     ):
-        raise ValueError("대상 상품 5개의 S/M/L 실측 및 옵션을 확인하세요.")
+        raise ValueError("대상 상품 4개의 S/M/L 실측 및 옵션을 확인하세요.")
     return sum(fill_sizes(db, row) for row in targets)
 
 
@@ -88,4 +85,4 @@ if __name__ == "__main__":
             count = backfill_sizes(db)
     except ValueError as error:
         raise SystemExit(str(error)) from None
-    print(f"상품 5개 신축성 및 옵션 연결 확인, 신규 치수 {count}개")
+    print(f"상품 4개 신축성 및 옵션 연결 확인, 신규 치수 {count}개")

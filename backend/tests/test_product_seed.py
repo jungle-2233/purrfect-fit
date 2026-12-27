@@ -208,7 +208,7 @@ def test_seed_preserves_stock_and_links_sizes():
         saved = db.scalars(options).all()
         assert len(saved) == 40
         sizes = db.scalars(select(ProductSize).where(ProductSize.product_id.in_(ids))).all()
-        assert len(sizes) == 21
+        assert len(sizes) == 18
         by_label = {(s.product_id, s.size_label): s.id for s in sizes}
         for option in saved:
             assert option.size_id == by_label.get((option.product_id, option.name))

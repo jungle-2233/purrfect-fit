@@ -902,65 +902,30 @@
         "text": "사이즈 선택 · 목둘레와 가슴둘레를 함께 확인해 주세요."
       }
     ],
-    "sizes": [
-      {
-        "sizeLabel": "S",
-        "neckCm": 30,
-        "chestCm": 34,
-        "backCm": 24,
-        "sortOrder": 0,
-        "chestMinCm": 30,
-        "adjustableParts": [
-          "chest"
-        ]
-      },
-      {
-        "sizeLabel": "M",
-        "neckCm": 32,
-        "chestCm": 40,
-        "backCm": 27,
-        "sortOrder": 1,
-        "chestMinCm": 35,
-        "adjustableParts": [
-          "chest"
-        ]
-      },
-      {
-        "sizeLabel": "L",
-        "neckCm": 34,
-        "chestCm": 48,
-        "backCm": 32,
-        "sortOrder": 2,
-        "chestMinCm": 44,
-        "adjustableParts": [
-          "chest"
-        ]
-      }
-    ],
+    "sizes": [],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": "S"
+        "sizeLabel": null
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": "M"
+        "sizeLabel": null
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": "L"
+        "sizeLabel": null
       }
-    ],
-    "isStretchy": false
+    ]
   },
   {
     "productId": "674e4aaf-8f21-45b7-940a-fd16489f09a6",
