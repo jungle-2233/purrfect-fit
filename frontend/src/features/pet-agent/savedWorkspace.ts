@@ -1,5 +1,5 @@
 import type { ConversationNotice } from "./hooks/useRecommendationWorkspace";
-import type { ActiveCondition, ProductCategory, ProfileProposal, ProposalScope, ScenarioId } from "./types";
+import type { ActiveCondition, ProductCategory, ProfileProposal, ScenarioId } from "./types";
 
 /** 다른 화면에 갔다가 돌아왔을 때 되살릴 상태 */
 export interface WorkspaceSnapshot {
@@ -14,7 +14,6 @@ export interface WorkspaceSnapshot {
   proposals: ProfileProposal[];
   lastNotice: ConversationNotice | null;
   inputText: string;
-  selectedScope: ProposalScope;
 }
 
 /** 상품 칸과 페이지의 스크롤 위치(px) */
@@ -45,21 +44,6 @@ const shape = (fields: Record<string, Check>): Check => (value) =>
   Object.entries(fields).every(([key, check]) => check((value as Record<string, unknown>)[key]));
 
 const isCategory = oneOf("all", "clothes", "harness", "food", "snack", "gear");
-const isScope = oneOf("session_only", "profile_save");
-const isNumberOrNull = nullable((value) => typeof value === "number");
-
-const isPet = shape({
-  petId: isString,
-  name: isString,
-  breed: isString,
-  ageYears: isPosition,
-  weightKg: isPosition,
-  chestCm: isNumberOrNull,
-  backLengthCm: isNumberOrNull,
-  confirmedAllergens: listOf(isString),
-  preferences: listOf(isString),
-  missingMeasurements: listOf(isString),
-});
 
 const isSaved = shape({
   owner: isString,
@@ -86,13 +70,11 @@ const isSaved = shape({
       shape({
         id: isString,
         risk: oneOf("preference", "safety"),
-        scope: isScope,
         status: oneOf("pending_confirm", "applied", "cancelled"),
         kind: oneOf("exclude_ingredient", "dislike_fit", "like_trait"),
         label: isString,
         value: isString,
         sourceQuote: isString,
-        beforePetSnapshot: nullable(isPet),
       }),
     ),
     lastNotice: nullable(
@@ -104,7 +86,6 @@ const isSaved = shape({
       }),
     ),
     inputText: isString,
-    selectedScope: isScope,
   }),
 });
 

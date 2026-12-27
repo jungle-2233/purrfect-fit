@@ -1,44 +1,43 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import type { MockPetProfile } from "@/entities/pet/types";
-import { useDogProfile } from "@/entities/pet/useDogProfile";
+import type { DogProfile } from "@/entities/pet/types";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { toDogSize } from "../dogSize";
-import type { ProposalScope } from "../types";
 import { PetProfileCard } from "./PetProfileCard";
 import { PetStage } from "./PetStage";
 
 const INTENT_LABELS: Record<ConversationNotice["intent"], string> = {
   search: "찾기",
   modify_condition: "조건 수정",
-  question_or_hypothetical: "질문·가정 (조건 미변경)",
-  missing_info: "정보 부족 (되묻기)",
-  ai_failure: "AI 실패 fallback",
+  question_or_hypothetical: "질문",
+  missing_info: "확인 필요",
+  ai_failure: "다시 시도",
 };
 
 interface StagePanelProps {
-  activePet: MockPetProfile | null;
+  activePet: DogProfile | null;
+  profileNotice: string | null;
   lastNotice: ConversationNotice | null;
   inputText: string;
   onChangeInput: (value: string) => void;
-  selectedScope: ProposalScope;
-  onChangeScope: (scope: ProposalScope) => void;
   onSend: () => void;
+  isSending: boolean;
+  onRetry?: () => void;
 }
 
 export function StagePanel({
   activePet,
+  profileNotice,
   lastNotice,
   inputText,
   onChangeInput,
-  selectedScope,
-  onChangeScope,
   onSend,
+  isSending,
+  onRetry,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
-  const profile = useDogProfile();
-  const savedProfile = profile.status === "ready" ? profile.dog : null;
+  const prompt = activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기";
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -51,18 +50,17 @@ export function StagePanel({
         <h2 className="text-[24px] font-black leading-none text-foreground">
           {activePet ? activePet.name : "아이 미선택"}
         </h2>
-        <button
+        {activePet && <button
           type="button"
           onClick={() => setShowProfile((prev) => !prev)}
           className="text-[13px] font-bold text-brand hover:underline"
         >
           {showProfile ? "프로필 닫기 ×" : "프로필 보기 ›"}
-        </button>
+        </button>}
       </div>
 
-      {showProfile && activePet && (
-        <PetProfileCard activePet={activePet} savedProfile={savedProfile} />
-      )}
+      {showProfile && activePet && <PetProfileCard activePet={activePet} />}
+      {profileNotice && <p role="status" className="mb-2 text-xs text-foreground-muted">{profileNotice}</p>}
 
       {lastNotice && (
         <div className="mb-2 ml-auto max-w-[92%] rounded-bl-[18px] rounded-br-[4px] rounded-tl-[18px] rounded-tr-[18px] bg-brand-soft px-4 py-2 text-[13px] font-medium text-brand">
@@ -86,11 +84,16 @@ export function StagePanel({
                 {INTENT_LABELS[lastNotice.intent]}
               </span>
             </div>
-            <p className="text-[14px] font-bold leading-snug text-foreground">
+            <p role="status" className="text-[14px] font-bold leading-snug text-foreground">
               {lastNotice.replyMessage}
             </p>
             {lastNotice.followUpQuestion && (
               <p className="text-[12px] font-medium text-warn">{lastNotice.followUpQuestion}</p>
+            )}
+            {onRetry && (
+              <button type="button" className="text-xs font-bold text-brand" onClick={onRetry}>
+                다시 시도
+              </button>
             )}
           </div>
         ) : (
@@ -111,50 +114,29 @@ export function StagePanel({
         </svg>
       </div>
 
-      <PetStage size={toDogSize(activePet, savedProfile)} />
+      <PetStage size={toDogSize(activePet)} />
 
       <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
-        <div className="mb-2 flex items-center justify-between gap-2 px-1">
-          <p className="text-[12px] font-medium text-foreground-muted">
-            말해 주면 프로필과 구매 이력을 함께 보고 골라요.
-          </p>
-          <div className="flex shrink-0 gap-0.5 rounded-full bg-surface-muted p-0.5 text-[10px] font-bold">
-            <button
-              type="button"
-              onClick={() => onChangeScope("session_only")}
-              className={`rounded-full px-2 py-0.5 ${
-                selectedScope === "session_only" ? "bg-white text-brand" : "text-foreground-muted"
-              }`}
-            >
-              이번만
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeScope("profile_save")}
-              className={`rounded-full px-2 py-0.5 ${
-                selectedScope === "profile_save" ? "bg-white text-brand" : "text-foreground-muted"
-              }`}
-            >
-              저장
-            </button>
-          </div>
-        </div>
+        <p className="mb-2 px-1 text-[12px] font-medium text-foreground-muted">
+          예: 우리 아이 산책 옷 찾아줘. 대화 내용은 등록 프로필에 저장하지 않아요.
+        </p>
 
         <form
           onSubmit={handleSubmit}
           className="flex h-[42px] items-center gap-2 rounded-[12px] bg-surface-muted pl-[14px] pr-1"
         >
           <input
-            aria-label="콩이에게 말하기"
+            aria-label={prompt}
             type="text"
             value={inputText}
             onChange={(event) => onChangeInput(event.target.value)}
-            placeholder="콩이에게 말하기"
+            placeholder={prompt}
             className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-foreground outline-none placeholder:text-foreground-muted"
           />
           <button
             type="submit"
             aria-label="전송"
+            disabled={isSending || !inputText.trim()}
             className="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-brand transition hover:bg-brand-hover"
           >
             <img src="/figma-1223/icon-arrow-up.svg" alt="" width={20} height={20} />

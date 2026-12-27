@@ -1,4 +1,4 @@
-import type { MockPetProfile } from "@/entities/pet/types";
+import type { DogProfile } from "@/entities/pet/types";
 import type {
   ActiveCondition,
   CatalogProduct,
@@ -37,10 +37,10 @@ function applyScenarioOverlay(
 }
 
 function getAllergensToExclude(
-  pet: MockPetProfile | null,
+  pet: DogProfile | null,
   activeConditions: ActiveCondition[],
 ): string[] {
-  const fromPet = pet?.confirmedAllergens ?? [];
+  const fromPet = pet?.allergies.map(({ name }) => name) ?? [];
   const fromConditions = activeConditions
     .filter((cond) => cond.kind === "exclude_ingredient")
     .map((cond) => cond.value);
@@ -50,7 +50,7 @@ function getAllergensToExclude(
 
 function evaluateSingleProduct(
   product: CatalogProduct,
-  pet: MockPetProfile | null,
+  pet: DogProfile | null,
   activeConditions: ActiveCondition[],
   categoryTab: ProductCategory,
   excludedAllergens: string[],
@@ -156,7 +156,7 @@ function evaluateSingleProduct(
     }
   }
 
-  for (const pref of pet?.preferences ?? []) {
+  for (const pref of pet?.preferences.like ?? []) {
     if (product.tags.some((tag) => tag.includes(pref))) {
       reasons.push(`프로필 선호 반영: ${pref}`);
     }
@@ -176,7 +176,7 @@ function evaluateSingleProduct(
 // 3값 판정(추천 / 확인 필요 / 제외)을 코드가 독점 계산. 모름·미확인을 추천으로 승격하지 않음.
 export function evaluateCatalog(params: {
   catalog: CatalogProduct[];
-  pet: MockPetProfile | null;
+  pet: DogProfile | null;
   activeConditions: ActiveCondition[];
   categoryTab: ProductCategory;
   pinnedIds: string[];

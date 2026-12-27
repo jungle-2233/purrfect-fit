@@ -32,8 +32,12 @@ function startFor(owner: string | null, key: number, isDocumentLoad: boolean): W
  * 마지막에 보던 상태를 찾는다. 로그아웃하거나 강아지를 바꾸면 처음 상태로 다시 시작한다.
  * 서버가 그린 화면을 이어받는 동안에는 서버와 똑같이 그려야 하므로, 끝난 뒤에 찾는다.
  */
-export function useWorkspaceStart(): WorkspaceStart {
-  const owner = useSyncExternalStore(subscribeAuth, currentOwner, () => null);
+export function useWorkspaceStart(petId: string | null | undefined): WorkspaceStart {
+  const owner = useSyncExternalStore(
+    subscribeAuth,
+    () => petId === undefined ? null : currentOwner(petId),
+    () => null,
+  );
   const [start, setStart] = useState(() => startFor(owner, 0, false));
   if (start.owner !== owner) {
     const isTakenOver = start.owner === null;
@@ -52,6 +56,7 @@ export function useWorkspaceStart(): WorkspaceStart {
 /** 화면 상태가 바뀔 때와 화면을 떠날 때 저장한다. 돌려준 함수는 화면을 누르는 순간에 부른다. */
 export function useWorkspaceSaver(
   { owner, scroll }: WorkspaceStart,
+  petId: string | null,
   snapshot: WorkspaceSnapshot,
   getPaneScroll: () => number,
 ) {
@@ -62,7 +67,7 @@ export function useWorkspaceSaver(
     if (owner === null) return;
     latestSave.current = () => {
       // 로그아웃하거나 강아지를 바꿔서 사라지는 화면은 저장하지 않는다
-      if (owner !== currentOwner()) return;
+      if (owner !== currentOwner(petId)) return;
       writeSaved({ owner, snapshot, scroll: { pane: getPaneScroll(), page: window.scrollY } });
     };
     markHistory();
