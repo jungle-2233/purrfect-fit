@@ -7,6 +7,7 @@ from app.pets.schemas import PetRead
 from app.products.service import list_products
 from app.recommendations.ports import (
     MIN_REVIEW_SAMPLE,
+    PART_LABELS,
     AllergyResult,
     DomainPorts,
     ProductRecord,
@@ -199,7 +200,7 @@ def _evaluate_single_product(
         unknown_reasons.append(size.reason)
         if size.missing_dog_parts:
             is_user_fixable = True
-    if clothing_turn and size.availability in ("sold_out", "unlinked"):
+    if size.availability in ("sold_out", "unlinked"):
         unknown_reasons.append(size.reason)
     clothing_checks = _clothing_preference_checks(record, dislike_traits) if clothing_turn else []
     unknown_reasons.extend(clothing_checks)
@@ -343,14 +344,16 @@ def evaluate_products(
     dismissed_mismatch_ids: list[UUID] | None = None,
     include_ambiguous: bool = False,
     clothing_purpose: ClothingPurpose | None = None,
+    use_profile_preferences: bool = True,
 ) -> RecommendationResultView:
     """판정 포트 결과만으로 3버킷 분류와 결정론적 정렬을 수행한다 (LLM 호출 0회)."""
-    effective_likes = list(pet.preferences.like if pet is not None else [])
+    preferences = pet.preferences if pet is not None and use_profile_preferences else None
+    effective_likes = list(preferences.like if preferences is not None else [])
     if like_traits:
         effective_likes.extend(like_traits)
 
     # dislike A안: 절대 excluded로 빼지 않고 순위 하향 + 주의 표시만 한다.
-    effective_dislikes = list(pet.preferences.dislike if pet is not None else [])
+    effective_dislikes = list(preferences.dislike if preferences is not None else [])
     if dislike_traits:
         effective_dislikes.extend(dislike_traits)
 
@@ -506,6 +509,80 @@ def get_recommendation_feed(
         ports=ports,
         category=category,
         include_ambiguous=include_ambiguous,
+    )
+
+
+def _home_clothing_preference_evidence(
+    tags: set[str], likes: set[str], dislikes: set[str]
+) -> list[str] | None:
+    """None은 비선호 충돌 또는 관련 착용 방식 미확인으로 홈에서 보류한다는 뜻이다."""
+    evidence = []
+    if dislikes & {"다리 끼우는 옷", "다리 끼움", "leg_insertion"}:
+        if tags & {"leg_insertion", "all_in_one", "다리 끼움", "올인원"}:
+            return None
+        if not tags & {"no_leg_insertion", "다리 끼움 없음"}:
+            return None
+        evidence.append("다리 끼움 없음")
+
+    if dislikes & {"바스락거리는 소리", "바스락거림", "rustling"} and tags & {
+        "rustling", "바스락거림",
+    }:
+        return None
+    if likes & {"가벼운 옷", "lightweight"} and tags & {"lightweight", "가벼움"}:
+        evidence.append("가벼운 옷 선호")
+    return evidence
+
+
+def get_home_recommendation_feed(
+    db: Session, user_id: UUID, pet_id: UUID | None
+) -> RecommendationResultView:
+    if pet_id is None:
+        return RecommendationResultView(blocked_by_reason="추천받을 반려견을 등록해 주세요.")
+
+    pet = pets_service.get_pet(db, user_id, pet_id)
+    missing_measurements = [
+        label for part, label in PART_LABELS.items() if getattr(pet, part) is None
+    ]
+    if missing_measurements:
+        labels = "·".join(missing_measurements)
+        return RecommendationResultView(
+            pet_id=pet_id,
+            needs_profile_measurements=True,
+            blocked_by_reason=f"{labels} 치수를 채우면 맞는 옷을 찾아드려요.",
+        )
+
+    likes = {trait.strip() for trait in pet.preferences.like}
+    dislikes = {trait.strip() for trait in pet.preferences.dislike}
+    candidates = []
+    preferences_by_product = {}
+    # 먹거리는 홈과 상세에서 공식 원료 판정을 함께 사용할 수 있을 때 추가한다.
+    for record in load_visible_products(db, category="clothes"):
+        if not should_judge_size(record):
+            continue
+        evidence = _home_clothing_preference_evidence(set(record.detail.tags), likes, dislikes)
+        if evidence is not None:
+            candidates.append(record)
+            preferences_by_product[record.detail.product_id] = evidence
+
+    evaluated = evaluate_products(
+        products=candidates,
+        pet=pet,
+        ports=build_db_ports(db, user_id, check_purchase_option=True),
+        use_profile_preferences=False,
+    )
+    purchasable = [
+        item for item in evaluated.recommended
+        if item.size.status == "fit" and item.size.availability == "available"
+    ]
+    purchasable.sort(key=lambda item: -len(preferences_by_product[item.product_id]))
+    recommended = []
+    for item in purchasable[:4]:
+        reason = " · ".join([item.size.reason, *preferences_by_product[item.product_id]])
+        recommended.append(item.model_copy(update={"reasons": [reason]}))
+
+    blocked_by_reason = None if recommended else "치수와 취향에 맞고 지금 살 수 있는 옷이 없어요."
+    return RecommendationResultView(
+        pet_id=pet_id, recommended=recommended, blocked_by_reason=blocked_by_reason,
     )
 
 

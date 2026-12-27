@@ -643,7 +643,9 @@ def load_visible_products(
     return records
 
 
-def build_db_ports(db: Session, user_id: UUID, *, clothing_turn: bool = False) -> DomainPorts:
+def build_db_ports(
+    db: Session, user_id: UUID, *, clothing_turn: bool = False, check_purchase_option: bool = False
+) -> DomainPorts:
     alias_map = load_alias_map(db)
     purchased_ids = set() if clothing_turn else set(
         db.scalars(
@@ -662,7 +664,7 @@ def build_db_ports(db: Session, user_id: UUID, *, clothing_turn: bool = False) -
 
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
-            record, pet, check_purchase_option=clothing_turn
+            record, pet, check_purchase_option=clothing_turn or check_purchase_option
         ),
         judge_allergy=lambda record, pet, extra: judge_allergy_default(
             record, pet, extra, alias_map
