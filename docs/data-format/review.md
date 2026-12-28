@@ -13,6 +13,13 @@
 - 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `kibble_size`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
 - 후기 사진은 후기를 저장한 뒤 `POST /api/reviews/{reviewId}/images`로 한 장씩 올립니다(form의 `file` 칸, 후기 하나에 5장까지). 응답의 `imageUrls`에 올린 순서대로 들어갑니다. 후기를 지우면 사진도 지웁니다. 저장은 `app/core/storage.py`가 맡아, 로컬에서는 `backend/uploads/`에 저장됩니다.
 - 사진 한 장은 `DELETE /api/reviews/{reviewId}/images/{imageId}`로 지웁니다. `imageId`는 후기 응답의 `imageIds`(`imageUrls`와 같은 순서의 사진 번호)에서 고릅니다. 자리가 아니라 번호로 지우므로 같은 요청이 두 번 와도 다른 사진은 지워지지 않고 404로 답합니다. 새로 올린 사진은 늘 맨 뒤에 옵니다.
+- 후기 글의 속성(`aspects`)은 후기를 저장하거나 글을 고친 뒤, 응답을 보내고 나서 AI가 뽑습니다. 보호자는 AI를 기다리지 않습니다. 코드는 `backend/app/reviews/ai.py`에 있습니다.
+  - 모양은 `[{ aspect, value, quote }]`입니다. `aspect`는 `REVIEW_ASPECT`, `value`는 그 속성의 답 코드, `quote`는 후기 글에 그대로 있는 말입니다. null은 아직 안 뽑음, `[]`는 뽑았는데 없음입니다.
+  - 공통코드에 없는 속성과 값, 후기 글에 그대로 있지 않은 인용은 버립니다. 목록에 없는 특징은 `aspect`를 `other`로, `value`를 30자 이내의 말로 저장하고 숫자 세기에 쓰지 않습니다.
+  - 보호자가 답을 고른 속성도 글에서 다시 뽑습니다. 둘이 달라도 어느 쪽이 맞는지 고르지 않고 둘 다 남깁니다.
+  - AI에게는 후기 글만 넘깁니다. 실패하면 한 번 더 부르고, 그래도 안 되면 null로 둡니다. 후기 저장은 그대로 됩니다.
+  - 속성을 채울 때 `updated_at`은 바꾸지 않습니다. 글을 고치면 `aspects`를 null로 되돌리고 다시 뽑습니다.
+  - 예시 후기나 모아 온 후기를 넣은 뒤, 또는 실패해 null로 남은 후기는 `uv run python -m app.reviews.ai`로 한꺼번에 채웁니다. `LLM_PROVIDER`, `LLM_MODEL`, API 키가 있어야 합니다.
 - 비슷한 아이 요약은 `GET /api/products/{productId}/review-summary?petId=`로 받습니다(로그인 필요). 저장하지 않고 조회할 때마다 계산하는 값은 아래와 같습니다. 기준은 `backend/app/reviews/summary.py`에 있습니다.
   - `stage`: 3마리 이상 모인 가장 좁은 묶음. 사이즈가 있는 상품은 `breed_weight_chest` → `breed_weight` → `weight`, 그 밖의 상품은 `weight`만 봅니다. 3마리가 안 되면 null입니다. 그 강아지가 직접 쓴 후기는 뺍니다.
   - `counts`, `overallCounts`: 질문마다 답별 마리 수(예: `{ "size": { "just_right": 4 } }`). `counts`는 비슷한 아이만, `overallCounts`는 상품의 전체 후기입니다. 보호자가 고른 답으로 세고, 답이 없는 후기는 `aspects`의 값으로 셉니다.
