@@ -6,7 +6,7 @@ import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
 import { pickHomeProducts } from "../homeProducts";
-import { useClothingTurn } from "../hooks/useClothingTurn";
+import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
@@ -39,7 +39,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const petName = pet?.name ?? null;
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const chat = useClothingTurn(pet?.petId ?? null, owner);
+  const chat = useShoppingTurn(pet?.petId ?? null, owner);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
@@ -50,8 +50,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
   }), "clothes"), [pet]);
   const worn = clothes.find(({ productId }) => productId === wornProductId) ?? null;
-  const answer = turn?.status === "answered" ? turn.answer : undefined;
-  useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, answer), wornProductId);
+  useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
   const send = (message: string) => {
@@ -80,7 +79,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onRetry={() => send(turn.text)} onStartOver={startOver} />
+              onReply={send} onRetry={() => send(turn.text)} onStartOver={startOver} />
           ) : (
             <StageIntro worn={worn} notice={notice} isBusy={isBusy} onAsk={send} />
           )}
@@ -93,7 +92,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         {turn ? (
           <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
-            <BagPanel petName={petName} turn={turn} wornProductId={wornProductId} onTryOn={toggleWorn} />
+            <BagPanel petName={petName} turn={turn} answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn} />
           </aside>
         ) : (
           <>

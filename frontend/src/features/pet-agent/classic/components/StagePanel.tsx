@@ -74,7 +74,7 @@ export function StagePanel({ activePet, profileNotice, stageRef, onStartNewChat,
           conversation.onSend();
         }}
         prompt={activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기"} />
-      <PetStage size={toDogSize(activePet)} stageRef={stageRef} profile={profile} tryOn={tryOn} />
+      <PetStage size={toDogSize(activePet)} stageRef={stageRef} profile={profile} tryOn={tryOn} showTestPickers={false} />
     </aside>
   );
 }

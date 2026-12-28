@@ -5,7 +5,7 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { WORKSPACE_HEIGHTS } from "../closetLayout";
 import { emptyHomeText } from "../../homeProducts";
 import { useBriefNotice } from "../hooks/useBriefNotice";
-import { useClothingTurn } from "../../hooks/useClothingTurn";
+import { useShoppingTurn } from "../../hooks/useShoppingTurn";
 import { useRecommendationWorkspace, type ConversationNotice } from "../../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../../hooks/useSavedWorkspace";
 import { tryOnIds } from "../../try-on/readyOutfits";
@@ -14,7 +14,7 @@ import { useReadyOutfits } from "../../try-on/useReadyOutfits";
 import type { WorkspaceView } from "../../types";
 import { HIDE_WHILE_RESTORING } from "../../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
-import { ClothingSearchSkeleton, ClothingTurnResults } from "./ClothingTurnResults";
+import { ShoppingSearchSkeleton, ShoppingTurnResults } from "./ShoppingTurnResults";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
 import { ProposalBanner } from "./ProposalBanner";
@@ -54,8 +54,8 @@ function Workspace({ start, profile }: {
     ? "등록한 반려견을 확인하는 중이에요."
     : profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요." : null;
   const profilePrompt = profile.status === "ready" && profile.needsLogin
-    ? "로그인하면 등록한 반려견에게 맞는 옷을 찾아드려요."
-    : "반려견을 등록하면 아이에게 맞는 옷을 찾아드려요.";
+    ? "로그인하면 등록한 반려견을 위해 상품을 찾아드려요."
+    : "반려견을 등록하면 아이를 위해 상품을 찾아드려요.";
   const {
     snapshot,
     scenarioId,
@@ -79,7 +79,7 @@ function Workspace({ start, profile }: {
     handleTogglePin,
     handleDismissMismatch,
   } = useRecommendationWorkspace(activePet, start.snapshot);
-  const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
+  const chat = useShoppingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
   const isSending = turn?.status === "sending";
   const showLiveResults = chat.panel !== null;
@@ -98,7 +98,7 @@ function Workspace({ start, profile }: {
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
-  useReadyOutfits(profile, tryOnIds(view, homeProducts, resultTurn?.answer), wornProductId);
+  useReadyOutfits(profile, tryOnIds(view, homeProducts, chat.panel ?? undefined), wornProductId);
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
@@ -208,7 +208,7 @@ function Workspace({ start, profile }: {
                 />
               ) : chat.panel ? (
                 <div className="pt-6" aria-busy={isSending}>
-                  <ClothingTurnResults
+                  <ShoppingTurnResults
                     answer={chat.panel}
                     question={turn?.status === "answered" && turn.answer.status === "clarification"
                       ? turn.text : ""}
@@ -217,7 +217,7 @@ function Workspace({ start, profile }: {
                   />
                 </div>
               ) : showLiveResults && isSending ? (
-                <ClothingSearchSkeleton />
+                <ShoppingSearchSkeleton />
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
                   <ConditionChips

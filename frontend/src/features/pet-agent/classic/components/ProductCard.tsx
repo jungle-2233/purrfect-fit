@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { type LinkProps } from "next/link";
 import { useState, type ReactNode } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { BUCKET_PHOTO, CARD_PHOTO } from "../closetLayout";
@@ -36,6 +36,7 @@ interface DisplayCardProps {
   title: ReactNode;
   isWorn: boolean;
   onAction: () => void;
+  detailHref?: LinkProps["href"];
   children?: ReactNode;
 }
 
@@ -43,7 +44,7 @@ export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, 
   return <DisplayCard product={product} title={<ProductTitle product={product} />} {...actions} />;
 }
 
-export function DisplayCard({ product, title, isWorn, onAction, children }: DisplayCardProps) {
+export function DisplayCard({ product, title, isWorn, onAction, detailHref, children }: DisplayCardProps) {
   return (
     <article className="relative flex min-h-(--card-height) min-w-0 flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] max-sm:p-[8px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
       <div className={`flex w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white ${CARD_PHOTO}`}>
@@ -67,7 +68,11 @@ export function DisplayCard({ product, title, isWorn, onAction, children }: Disp
       </p>
 
       {children}
-      <button
+      {detailHref ? (
+        <Link href={detailHref} className="relative mt-auto flex h-[38px] w-full items-center justify-center rounded-[18px] bg-[#f5ece4] text-[13px] font-bold text-brand transition hover:bg-brand-soft">
+          상세 보기
+        </Link>
+      ) : <button
         type="button"
         onClick={onAction}
         className={`relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] text-[13px] font-bold transition ${
@@ -75,7 +80,7 @@ export function DisplayCard({ product, title, isWorn, onAction, children }: Disp
         }`}
       >
         {isWorn ? "벗기기" : product.actionLabel}
-      </button>
+      </button>}
     </article>
   );
 }

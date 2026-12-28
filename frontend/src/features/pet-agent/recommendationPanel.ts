@@ -1,4 +1,72 @@
-import type { ClothingTurnResponse } from "./types";
+import type { ShoppingProduct, ShoppingTurnResponse } from "./types";
+
+const parts = { neck: "목둘레", chest: "가슴둘레", back: "등길이" };
+const checks = {
+  leg_insertion: { conflict: "다리를 끼워 입는 옷이에요.", unknown: "다리를 끼우는 방식인지 확인해 주세요." },
+  rustling: { conflict: "바스락거리는 소재예요.", unknown: "바스락거리는 소재인지 확인해 주세요." },
+  thickness_thick: { conflict: "두꺼운 옷이에요.", unknown: "두께를 확인해 주세요." },
+};
+const allergyChecks = {
+  pet_allergy_unknown: "반려견의 알레르기 정보를 등록해 주세요.",
+  no_ingredients: "원료 정보가 없어 원료표 확인이 필요해요.",
+  unlisted_allergy: "등록된 알레르기 중 대조하지 못한 항목이 있어요. 원료표를 확인해 주세요.",
+  unread_ingredient: "확인되지 않은 원료가 있어요. 원료표를 확인해 주세요.",
+  egg_with_chicken: "닭을 피한다면 계란 원료도 확인해 주세요.",
+};
+
+function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
+  if (size.status === "unknown") {
+    return size.missingDogParts.length ? "반려견의 치수를 입력해 주세요." : "상품 치수표를 확인해 주세요.";
+  }
+  if (size.status === "ambiguous") return "사이즈가 경계에 있어요. 상세 치수를 확인해 주세요.";
+  if (size.status !== "fit") return null;
+
+  const label = size.recommendedSizeLabel ? `${size.recommendedSizeLabel} 사이즈` : "추천 사이즈";
+  if (size.availability === "sold_out") return `${label}는 현재 품절이에요.`;
+  if (size.availability === "unlinked") return `${label}의 구매 옵션을 확인해 주세요.`;
+  const slack = size.limitingPart && size.slackCm != null ? `${parts[size.limitingPart]} ${size.slackCm}cm 여유` : null;
+  return [label, slack, !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
+}
+
+export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
+  const reasons: string[] = [];
+  const { size, allergy, preferenceChecks } = item;
+  for (const code of Object.keys(checks) as (keyof typeof checks)[]) {
+    const status = preferenceChecks[code];
+    if (status) reasons.push(checks[code][status]);
+  }
+  if (allergy.status === "unknown") {
+    reasons.push((allergy.reasonCode && allergyChecks[allergy.reasonCode]) || "원료표를 확인해 주세요.");
+  } else if (allergy.status === "safe") {
+    reasons.push(allergy.registeredStatus === "none"
+      ? "등록된 알레르기가 없어요."
+      : "등록된 알레르기와 충돌하는 원료가 확인되지 않았어요.");
+    if (allergy.checkedExclusions.length) {
+      reasons.push(`등록 원료에서 ${allergy.checkedExclusions.join(", ")} 성분을 찾지 못했어요.`);
+    }
+  }
+  const fit = sizeReason(size, needsCheck);
+  if (fit) reasons.push(fit);
+  if (!needsCheck && size.status === "not_applicable" && allergy.status === "not_applicable") {
+    reasons.push("찾으신 조건으로 골라봤어요.");
+  }
+  return reasons;
+}
+
+export function exclusionReason(item: ShoppingProduct) {
+  if (item.allergy.status === "has") return `알레르기 또는 제외 원료 포함: ${item.allergy.matchedIngredients.join(", ")}`;
+  if (item.size.status === "unfit") return "맞는 사이즈가 없어요.";
+  if (item.isSoldOut) return "현재 품절이에요.";
+  return "요청한 조건에 맞지 않아요.";
+}
+
+export function nextAction(answer: ShoppingTurnResponse) {
+  const { result } = answer;
+  if (!result || result.recommended.length) return null;
+  if (result.needsCheck.length) return cardReasons(result.needsCheck[0], true)[0];
+  if (result.excluded.length) return "아래에서 제외한 이유를 확인해 주세요.";
+  return "다른 조건으로도 찾아볼 수 있어요.";
+}
 
 export function mentionsProduct(message: string, name: string) {
   const normalizedName = name.replace(/\s/g, "");
@@ -6,9 +74,9 @@ export function mentionsProduct(message: string, name: string) {
 }
 
 export function nextPanel(
-  previous: ClothingTurnResponse | null,
-  answer: ClothingTurnResponse,
-): ClothingTurnResponse | null {
+  previous: ShoppingTurnResponse | null,
+  answer: ShoppingTurnResponse,
+): ShoppingTurnResponse | null {
   if (answer.status === "evaluated" && answer.result) return answer;
   if (previous?.petId !== answer.petId || previous.sessionId !== answer.sessionId) return null;
   return previous;
