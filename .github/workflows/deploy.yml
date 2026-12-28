@@ -1,0 +1,100 @@
+name: deploy
+
+on:
+  # 머지가 잦아 1시간마다 모아서 배포한다. 정각에는 GitHub이 붐벼 자주 늦어진다
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch: # 급하면 바로 배포한다
+
+permissions:
+  actions: read # 이미 배포한 커밋인지 본다
+  contents: read
+  id-token: write # 비밀 키 없이 AWS에 로그인한다
+
+# 한 번에 하나만 배포한다. 배포 중에는 취소하지 않는다
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # AWS 준비가 끝나 변수를 넣기 전에는 건너뛴다 (deploy/README.md)
+    if: github.ref == 'refs/heads/dev' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    outputs:
+      tried: ${{ steps.runs.outputs.tried }}
+    steps:
+      # 실패한 커밋도 다시 하지 않는다. 켜지지 않는 버전 때문에 매시간 사이트가 끊기지 않게 한다
+      - id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tried=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --commit "$GITHUB_SHA" \
+            --json conclusion --jq 'any(.[]; .conclusion == "success" or .conclusion == "failure")')
+          echo "tried=$tried" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.tried == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          mask-aws-account-id: true
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/purrfect-fit:backend-${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: frontend
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/purrfect-fit:frontend-${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: tools/dog-model
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/purrfect-fit:dog-look-${{ github.sha }}
+          cache-from: type=gha,scope=dog-look
+          cache-to: type=gha,scope=dog-look,mode=max
+      - name: 서버에서 새 버전 켜기
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          REPOSITORY: ${{ steps.ecr.outputs.registry }}/purrfect-fit
+        run: |
+          release=/opt/purrfect-fit/releases/$GITHUB_SHA
+          jq -n --arg release "$release" --arg repository "$REPOSITORY" \
+            --arg files "$(tar -C deploy -cz . | base64 -w0)" '{
+              commands: [
+                "set -e",
+                "mkdir -p \($release)",
+                "echo \($files) | base64 -d | tar -xz -C \($release)",
+                "\($release)/deploy.sh \($repository)"
+              ],
+              executionTimeout: ["2400"]
+            }' > parameters.json
+          id=$(aws ssm send-command --document-name AWS-RunShellScript \
+            --instance-ids "$INSTANCE_ID" --parameters file://parameters.json \
+            --query Command.CommandId --output text)
+          status=Pending
+          while [[ $status =~ ^(Pending|InProgress|Delayed)$ ]]; do
+            sleep 10
+            # 잠깐 조회하지 못해도 서버의 배포는 계속되므로 다시 물어본다
+            status=$(aws ssm get-command-invocation --command-id "$id" \
+              --instance-id "$INSTANCE_ID" --query Status --output text || echo Pending)
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text
+          [ "$status" = Success ]

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { toDogSize } from "../dogSize";
@@ -27,6 +27,7 @@ interface StagePanelProps {
   isSending: boolean;
   onRetry?: () => void;
   onStartNewChat?: () => void;
+  stageRef: RefObject<HTMLDivElement | null>;
 }
 
 export function StagePanel({
@@ -40,6 +41,7 @@ export function StagePanel({
   isSending,
   onRetry,
   onStartNewChat,
+  stageRef,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -167,7 +169,7 @@ export function StagePanel({
       </div>
       </div>
 
-      <PetStage size={toDogSize(activePet)} />
+      <PetStage size={toDogSize(activePet)} stageRef={stageRef} />
 
       <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
         <p className="mb-2 px-1 text-[12px] font-medium text-foreground-muted">

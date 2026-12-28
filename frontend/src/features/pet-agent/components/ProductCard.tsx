@@ -12,10 +12,12 @@ const PHOTO_POSITION: Record<string, string> = {
 
 interface HomeProductCardProps {
   product: CatalogProduct;
+  /** 강아지에게 입혀 둔 상품인지 */
+  isWorn: boolean;
   onAction: (productId: string) => void;
 }
 
-export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
+export function HomeProductCard({ product, isWorn, onAction }: HomeProductCardProps) {
   return (
     <article className="relative flex h-(--card-height) flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
       {/* 142px은 글자와 버튼 자리. 카드가 낮아지면 사진만 줄어든다. */}
@@ -43,9 +45,11 @@ export function HomeProductCard({ product, onAction }: HomeProductCardProps) {
       <button
         type="button"
         onClick={() => onAction(product.productId)}
-        className="relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] bg-[#f5ece4] text-[13px] font-bold text-brand transition hover:bg-brand-soft"
+        className={`relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] text-[13px] font-bold transition ${
+          isWorn ? "bg-brand text-white hover:bg-brand-hover" : "bg-[#f5ece4] text-brand hover:bg-brand-soft"
+        }`}
       >
-        {product.actionLabel}
+        {isWorn ? "벗기기" : product.actionLabel}
       </button>
     </article>
   );

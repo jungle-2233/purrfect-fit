@@ -10,7 +10,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /**
  * @param cloth tube.js가 만든 겉면. spot(점 번호, 더 띄울 거리) => 자리, lens = 칸마다의 길이(m), wants = 줄마다 옷의 둘레(m), hole = 점마다 앞다리 구멍까지의 거리(안쪽은 음수)
  */
-export function makeSurface({ rows, spot, share, wants, lens, hole }) {
+export function makeSurface({ rows, spot, share, wants, lens, hole, armIn = (part) => part }) {
   const parts = Float32Array.from({ length: TOP + 1 }, (_, k) => share(TOP - k)); // 등 가운데 0 ~ 배 가운데 1
   const rowOf = (y) => clamp(Math.round((y / lens[TOP]) * (rows - 1)), 0, rows - 1);
   /** 칸 c(소수)에서 목솔기부터 밑단까지의 길이 */
@@ -44,6 +44,34 @@ export function makeSurface({ rows, spot, share, wants, lens, hole }) {
   }
   /** 등 가운데에서 옆으로 x(m), 목솔기에서 y(m)인 자리. [칸, 그 칸에서 내려온 길이]로 적는다 */
   const point = (x, y) => [columnOf(x, y), y];
+  /** 배 가운데에서 옆으로 x(m), 목솔기에서 y(m)인 자리 */
+  const below = (x, y) => {
+    const half = wants[rowOf(y)] / 2;
+    return [columnOf(x < 0 ? half + x : x - half || -half, y), y];
+  };
+  /** 사진에 찍힌 자리(무늬 그림의 비율)를 겉면에서 찾는다. turn = 왼쪽 배 가운데 -1 ~ 등 가운데 0 ~ 오른쪽 배 가운데 1, part = 목솔기 0 ~ 밑단 1 */
+  const turned = (turn, part) => {
+    const goal = clamp(Math.abs(turn), 0, 1);
+    let k = 1;
+    while (k < TOP && parts[k] < goal) k++;
+    const c = TOP + (turn < 0 ? -1 : 1) * (k - 1 + clamp((goal - parts[k - 1]) / (parts[k] - parts[k - 1] || 1), 0, 1));
+    let row = 0; // 무늬에서 그 줄이 처음 나오는 자리(wrap.js)
+    while (row < 1 && armIn(row, goal) < part) row += 0.004;
+    return [c, clamp(row, 0, 1) * longAt(c)];
+  };
+  /**
+   * 부품에 적힌 자리를 겉면에서 찾는다. 사진에서 읽은 자리(atTurn)는 무늬와 꼭 맞고, 사람이 적은 자리(atCm, atShare)는 cm로 잰다.
+   * @param part { atTurn [둘레, 줄] | atCm [옆, 아래] | atShare [옆 cm, 아래로 간 몫], on "belly"면 배 가운데에서 잰다 }, dx·dy = 더 옮길 거리(m)
+   */
+  const seek = ({ on, atTurn, atCm, atShare }, dx = 0, dy = 0) => {
+    if (atTurn) {
+      const [c, y] = turned(...atTurn);
+      return [c + (dx * COLS) / wants[rowOf(y)], y + dy];
+    }
+    const under = on === "belly",
+      [x, y] = atCm ? atCm.map((v) => v / 100) : [atShare[0] / 100, atShare[1] * lens[under ? 0 : TOP]];
+    return (under ? below : point)(x + dx, y + dy);
+  };
   const at = (x, y, up = 0) => down(columnOf(x, y), y, up);
   /** 자리에서 밑단까지 남은 길이(m). 밑단을 넘은 자리면 음수 */
   const room = ([c, y]) => longAt(c) - y;
@@ -119,7 +147,7 @@ export function makeSurface({ rows, spot, share, wants, lens, hole }) {
       );
     };
   }
-  return { down, point, room, covers, at, frame, patch };
+  return { down, point, below, turned, seek, room, covers, at, frame, patch };
 }
 
 export const minus = (a, b) => a.map((v, k) => v - b[k]);

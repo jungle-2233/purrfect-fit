@@ -4,7 +4,8 @@ import type { NextConfig } from "next";
 const DOG_LOOK_URL = process.env.DOG_LOOK_URL || "http://127.0.0.1:8100";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // 배포용 Docker 이미지에 필요한 파일만 모은다 (frontend/Dockerfile)
+  output: "standalone",
   // Cache Components 꺼둠 (partialPrefetching은 cacheComponents가 필요해서 함께 제거)
   cacheComponents: false,
   async rewrites() {

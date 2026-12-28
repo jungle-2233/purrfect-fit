@@ -1,6 +1,6 @@
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
-export const PHOTO_GUIDE = "JPG, PNG, WEBP · 15MB 이하";
-const MAX_BYTES = 15 * 1024 * 1024;
+export const PHOTO_GUIDE = "JPG, PNG, WEBP · 50MB 이하";
+const MAX_BYTES = 50 * 1024 * 1024;
 const MAX_SIDE = 1280;
 const QUALITY = 0.8;
 
@@ -9,7 +9,7 @@ export function checkPhoto(file: File): string | null {
   if (file.type && !PHOTO_TYPES.includes(file.type)) {
     return "JPG, PNG, WEBP 사진만 올릴 수 있어요.";
   }
-  return file.size > MAX_BYTES ? "15MB 이하인 사진을 골라 주세요." : null;
+  return file.size > MAX_BYTES ? "50MB 이하인 사진을 골라 주세요." : null;
 }
 
 /** 긴 쪽을 1280px 이하로 줄인 크기. 작은 사진은 키우지 않는다. */

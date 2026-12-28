@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 from app.auth.security import hash_password
 from app.core.config import settings
 from app.core.db import engine, get_db
+from app.core.images import build_public_image_url
 from app.main import app
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
 from app.seller.models import SellerProductConfig, SellerStore
 from app.seller.seed import ensure_seller_seed
-from app.seller.service import build_image_url, get_seller_dashboard
+from app.seller.service import get_seller_dashboard
 from app.users.models import AuthIdentity, User
 
 
@@ -184,10 +185,10 @@ def test_dashboard_image_url_request_id_and_today_new_orders(
     assert "id" not in seeded_dash["urgentRequests"][0]
 
     monkeypatch.setattr(settings, "image_base_url", "https://cdn.example.com/")
-    assert build_image_url("products/vest/main.png") == (
+    assert build_public_image_url("products/vest/main.png") == (
         "https://cdn.example.com/products/vest/main.png"
     )
-    assert build_image_url("/products/vest/main.png") == (
+    assert build_public_image_url("/products/vest/main.png") == (
         "https://cdn.example.com/products/vest/main.png"
     )
 

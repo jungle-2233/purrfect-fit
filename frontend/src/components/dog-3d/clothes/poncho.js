@@ -31,7 +31,8 @@ function finer(X) {
   });
 }
 
-export function makePoncho(body, item, size) {
+/** 판초를 만든다. 오래 걸려서 중간중간 쉰다(turns.js) */
+export function* makePoncho(body, item, size) {
   const { shape, material } = item,
     back = size.backCm / 100,
     neckLen = size.neckCm / 100,
@@ -86,7 +87,7 @@ export function makePoncho(body, item, size) {
     lift = thick * 0.4,
     collide = pushOut(body);
   // 3. 몸 위에 늘어뜨리기
-  const X = drape(body, pattern, { points: IN, angles, center, tilt }, lift, collide);
+  const X = yield* drape(body, pattern, { points: IN, angles, center, tilt }, lift, collide);
   // 4. 그릴 조각: 천
   const at = (i, j) => {
       const o = (i * AROUND + j) * 3;
@@ -132,6 +133,7 @@ export function makePoncho(body, item, size) {
       rows,
       flip: true,
       open: true,
+      net: true,
     };
     for (let i = 0; i < rows; i++)
       for (let j = from; j <= to; j++) {

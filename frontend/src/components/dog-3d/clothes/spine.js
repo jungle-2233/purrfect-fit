@@ -2,6 +2,45 @@
 import { clamp, mix } from "./grid.js";
 
 export const STEPS = 240;
+const BEND = 0.6; // 선이 굽은 정도 × 등 쪽 살까지의 거리. 1이면 굽은 안쪽의 겉면이 한 점으로 모이고, 넘으면 뒤집혀 접힌다
+const PASSES = 120;
+const NEAR = 0.006; // 굽은 정도와 살까지의 거리를 잴 때 앞뒤로 보는 길이(m)
+
+/**
+ * 목이 가파르게 서는 강아지는 가운데 선이 목 뿌리에서 급하게 꺾여, 목 뒤의 옷감이 접히고 단추가 그 속에 파묻힌다.
+ * 등 쪽 겉면이 접히지 않을 만큼만 선을 편다.
+ * @param points 선이 지나는 점 [z, y], back = 등 가운데의 살 [z, y]
+ */
+export function gentle(points, back) {
+  const spots = points.map((p) => [...p]);
+  for (let pass = 0; pass < PASSES; pass++) {
+    const bend = sharpest(curve(spots), back);
+    if (bend.by <= BEND) break;
+    const away = spots.map(([z, y]) => Math.hypot(z - bend.z, y - bend.y)).slice(1, -1),
+      i = away.indexOf(Math.min(...away)) + 1,
+      [a, p, b] = [spots[i - 1], spots[i], spots[i + 1]],
+      chord = mix(a[1], b[1], (p[0] - a[0]) / (b[0] - a[0]));
+    p[1] = mix(p[1], chord, 0.1);
+  }
+  return spots;
+}
+
+/** 등 쪽으로 가장 많이 굽은 자리 { by: 굽은 정도 × 살까지의 거리, z, y } */
+function sharpest({ line, total }, back) {
+  const reach = Math.round((NEAR * STEPS) / total),
+    turn = (i) => Math.atan2(line[i * 4 + 3], line[i * 4 + 2]);
+  let worst = { by: 0 };
+  for (let i = reach; i <= STEPS - reach; i++) {
+    const [z, y, tz, ty] = line.slice(i * 4, i * 4 + 4),
+      curl = (turn(i + reach) - turn(i - reach)) / ((2 * reach * total) / STEPS);
+    let high = 0;
+    for (const [bz, by] of back)
+      if (Math.abs((bz - z) * tz + (by - y) * ty) < NEAR)
+        high = Math.max(high, (by - y) * tz - (bz - z) * ty);
+    if (curl * high > worst.by) worst = { by: curl * high, z, y };
+  }
+  return worst;
+}
 
 /** 점들을 지나는 매끈한 선(자연 3차 곡선)을 같은 간격으로 나눈다. line = [z, y, 방향 z, 방향 y]의 나열 */
 export function curve(points) {

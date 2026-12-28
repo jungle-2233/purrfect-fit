@@ -1,3 +1,4 @@
+import { tagLabels } from "@/entities/product/tags";
 import { snowpop, goatMilk } from "@/entities/product/agentSamples";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 
@@ -28,7 +29,7 @@ const remainingProducts = SAMPLE_CATALOG.filter(
 export const products = [
   {
     productId: vestId, name: "하네스 겸용 패딩 조끼", brand: "이렇개딱맞냥",
-    category: categories.clothes, unitPrice: 39000, tags: ["방한복", "겨울", "산책"],
+    category: categories.clothes, unitPrice: 39000, tags: ["winter_wear", "winter", "walking"],
     imageUrl: "/catalog/vest.png", imageFit: "contain",
     option: "사이즈", choices: sizes, selected: "M",
     description: "방한복 · 앞지퍼 · 하네스 겸용",
@@ -44,7 +45,7 @@ export const products = [
   },
   {
     productId: "a746bfb2-9bdb-4675-af52-ba24578683e7", name: "뽀시래기 동결건조 큐브 트릿", brand: "뽀시래기",
-    category: categories.snack, unitPrice: 16490, tags: ["간식", "동결건조", "큐브"],
+    category: categories.snack, unitPrice: 16490, tags: ["snack", "freeze_dried", "cube"],
     imageUrl: "/home/prod-pposiraegi.png", imageFit: "cover",
     option: "옵션", choices: ["단일 상품"], selected: "단일 상품",
     description: "간식 · 동결건조 · 큐브",
@@ -66,8 +67,9 @@ export const products = [
       brand: item.brand,
       category: item.productId === "3267bcac-9b4f-43aa-82ce-c3ee471591be" ? categories.clothes : categories[item.category],
       unitPrice: item.price,
-      description: item.ingredients.length ? `주원료 · ${item.ingredients.join(", ")}` : item.tags.join(" · "),
-      tags: [...item.tags, ...item.ingredients],
+      description: item.ingredients.length ? `주원료 · ${item.ingredients.join(", ")}` : tagLabels(item.tags).join(" · "),
+      tags: item.tags,
+      searchIngredients: item.ingredients,
       imageUrl: item.imageUrl, imageFit: item.imageFit,
       option: sized ? "사이즈" : weight ? "용량" : "옵션",
       choices: sized ? sizes : [weight ?? "단일 상품"],

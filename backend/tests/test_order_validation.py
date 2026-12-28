@@ -1,7 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from queue import Queue
+from threading import Barrier, Event
+from time import monotonic, sleep
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -26,6 +28,9 @@ from app.orders.service import (
     validate_price_and_stock,
 )
 from app.products.models import Product, ProductOption
+from app.products.service import lock_products
+from app.seller import link_demo_products as linker
+from app.seller.models import SellerProductConfig, SellerStore
 from app.users.models import AuthSession, User
 
 
@@ -75,6 +80,41 @@ def test_all_changes_abort_before_deduction(db, buyer, selection, checkout):
     assert db.scalar(select(Order.id).where(Order.user_id == buyer.user_id)) is None
 
 
+@pytest.mark.parametrize("sale_status", ["sold_out", "pending_review"])
+def test_seller_status_blocks_checkout_and_keeps_other_conflicts(
+    db, buyer, selection, checkout, sale_status
+):
+    store = SellerStore(store_name="테스트")
+    db.add(store)
+    db.flush()
+    db.add(
+        SellerProductConfig(
+            product_id=selection.product_id, store_id=store.id, sale_status=sale_status
+        )
+    )
+    other = make_selection(db)
+    valid = make_selection(db)
+    db.commit()
+    changed = replace(other, expected_unit_price=9000, quantity=3)
+
+    with pytest.raises(HTTPException) as precheck:
+        validate_order(db, checkout, [selection])
+    assert precheck.value.status_code == 409
+    assert precheck.value.detail == "구매할 수 없는 상품 또는 옵션입니다."
+
+    fee = Mock()
+    with pytest.raises(HTTPException) as failure:
+        buyer.create(checkout, [valid, selection, changed], calculate_shipping=fee)
+    assert failure.value.status_code == 409
+    assert failure.value.detail == (
+        "구매할 수 없는 상품 또는 옵션입니다. "
+        "선택한 옵션의 재고가 부족합니다. 상품 가격이 변경되었습니다. 다시 확인해 주세요."
+    )
+    fee.assert_not_called()
+    assert all(db.get(ProductOption, s.option_id).stock == 2 for s in (selection, other, valid))
+    assert db.scalar(select(Order.id).where(Order.user_id == buyer.user_id)) is None
+
+
 def test_create_order_snapshots_and_totals(db, buyer, selection, checkout):
     other = make_selection(db)
     fee = Mock(return_value=3000)
@@ -111,6 +151,8 @@ def test_create_order_snapshots_and_totals(db, buyer, selection, checkout):
 
 @pytest.mark.parametrize("model", [Order, OrderItem])
 def test_insert_failure_restores_order_and_stock(db, buyer, selection, checkout, model):
+    other = make_selection(db)
+    db.commit()
     inserted = []
 
     def fail_after_insert(mapper, connection, target):
@@ -120,7 +162,7 @@ def test_insert_failure_restores_order_and_stock(db, buyer, selection, checkout,
     event.listen(model, "after_insert", fail_after_insert)
     try:
         with pytest.raises(HTTPException) as failure:
-            buyer.create(checkout, [selection], calculate_shipping=lambda _: 0)
+            buyer.create(checkout, [selection, other], calculate_shipping=lambda _: 0)
     finally:
         event.remove(model, "after_insert", fail_after_insert)
     assert inserted
@@ -128,8 +170,9 @@ def test_insert_failure_restores_order_and_stock(db, buyer, selection, checkout,
     assert "private" not in failure.value.detail
     assert not db.in_transaction()
     assert db.scalar(select(Order.id).where(Order.user_id == buyer.user_id)) is None
-    assert db.scalar(select(OrderItem.id).where(OrderItem.option_id == selection.option_id)) is None
-    assert db.get(ProductOption, selection.option_id).stock == 2
+    for line in (selection, other):
+        assert db.scalar(select(OrderItem.id).where(OrderItem.option_id == line.option_id)) is None
+        assert db.get(ProductOption, line.option_id).stock == 2
 
 
 @pytest.mark.parametrize("fee", [-1, True, None])
@@ -276,7 +319,7 @@ def test_db_error_rolls_back_and_hides_details(checkout, selection):
     db.rollback.assert_called_once_with()
 
 
-@pytest.mark.parametrize("state", ["guest", "revoked", "old_version", "active"])
+@pytest.mark.parametrize("state", ["guest", "expired", "revoked", "old_version", "active"])
 def test_checkout_authentication(db, selection, checkout, state):
     user = User(email=f"{uuid4()}@example.com", display_name="주문자")
     db.add(user)
@@ -288,7 +331,7 @@ def test_checkout_authentication(db, selection, checkout, state):
             user_id=user.id,
             family_id=family,
             token_hash=uuid4().hex,
-            expires_at=now + timedelta(days=1),
+            expires_at=now + timedelta(days=-1 if state == "expired" else 1),
             revoked_at=now if state == "revoked" else None,
         )
     )
@@ -297,8 +340,8 @@ def test_checkout_authentication(db, selection, checkout, state):
     app.dependency_overrides[get_db] = lambda: db
 
     @app.post("/test")
-    def prepare(order: AuthenticatedCheckout):
-        return order.prepare(checkout, [selection, selection]).user_id
+    def create(order: AuthenticatedCheckout):
+        return order.create(checkout, [selection, selection], calculate_shipping=lambda _: 0)
 
     with TestClient(app) as client:
         if state != "guest":
@@ -313,42 +356,277 @@ def test_checkout_authentication(db, selection, checkout, state):
         response = client.post("/test")
     if state == "active":
         assert response.status_code == 200
-        assert response.json() == str(user.id)
-        assert db.get(ProductOption, selection.option_id).stock == 0
-        db.rollback()
+        order = db.scalars(select(Order).filter_by(user_id=user.id)).one()
+        assert response.json() == str(order.id)
     else:
         assert response.status_code == 401
-    assert db.get(ProductOption, selection.option_id).stock == 2
+    assert_checkout_result(db, replace(selection, quantity=2), user.id, ordered=state == "active")
 
 
-def test_concurrent_orders_cannot_both_buy_last_stock(checkout):
-    # 독립된 DB 연결에서 같은 재고를 볼 수 있도록 이 테스트의 상품만 잠시 커밋한다.
-    with Session(engine) as db:
+@pytest.fixture(params=["sold_out", "pending_review"])
+def blocked_config(db, selection, request):
+    store = SellerStore(store_name="테스트")
+    db.add(store)
+    db.flush()
+    config = SellerProductConfig(
+        product_id=selection.product_id, store_id=store.id, sale_status=request.param
+    )
+    db.add(config)
+    db.commit()
+    return config
+
+
+@pytest.mark.parametrize("stock", [0, 2])
+def test_sale_resumes_only_with_stock(db, buyer, checkout, selection, blocked_config, stock):
+    with pytest.raises(HTTPException) as blocked:
+        validate_order(db, checkout, [selection])
+    assert blocked.value.status_code == 409
+    blocked_config.sale_status = "on_sale"
+    db.get(ProductOption, selection.option_id).stock = stock
+    db.commit()
+    if stock:
+        assert validate_order(db, checkout, [selection])[1] == 10500
+        buyer.create(checkout, [selection], calculate_shipping=lambda _: 0)
+        assert db.get(ProductOption, selection.option_id).stock == stock - 1
+    else:
+        with pytest.raises(HTTPException) as precheck:
+            validate_order(db, checkout, [selection])
+        with pytest.raises(HTTPException) as create:
+            buyer.create(checkout, [selection], calculate_shipping=lambda _: 0)
+        assert precheck.value.status_code == create.value.status_code == 409
+        assert "재고" in create.value.detail
+        assert db.get(ProductOption, selection.option_id).stock == 0
+        assert db.scalar(select(Order.id).filter_by(user_id=buyer.user_id)) is None
+
+
+def test_all_options_blocked(db, buyer, selection, checkout, blocked_config):
+    option = ProductOption(
+        product_id=selection.product_id, name="L", stock=2, extra_price=500, sort_order=2
+    )
+    db.add(option)
+    valid = make_selection(db)
+    second = replace(selection, option_id=option.id)
+    db.commit()
+    mixed = [valid, selection, second]
+    for lines in ([selection], [second], [selection, second], mixed):
+        with pytest.raises(HTTPException) as failure:
+            buyer.create(checkout, lines, calculate_shipping=lambda _: 0)
+        assert failure.value.status_code == 409
+        assert failure.value.detail == "구매할 수 없는 상품 또는 옵션입니다."
+    assert all(db.get(ProductOption, item.option_id).stock == 2 for item in mixed)
+    assert db.scalar(select(Order.id).filter_by(user_id=buyer.user_id)) is None
+
+
+@pytest.fixture
+def committed_checkout():
+    # 독립된 DB 연결이 같은 상품과 구매자를 볼 수 있도록 이 테스트의 데이터만 커밋한다.
+    with Session(engine) as db, db.begin():
         line = replace(make_selection(db), quantity=2)
-        db.commit()
+        other = make_selection(db)
+        user = User(email=f"{uuid4()}@example.com", display_name="구매자")
+        store = SellerStore(store_name="테스트")
+        db.add_all([user, store])
+        db.flush()
+        user_id, store_id = user.id, store.id
+        cfg = SellerProductConfig(
+            product_id=line.product_id, store_id=store_id, sale_status="on_sale"
+        )
+        db.add(cfg)
+        db.flush()
+        config_id = cfg.id
+    try:
+        yield line, user_id, config_id, other
+    finally:
+        with Session(engine) as db, db.begin():
+            orders = select(Order.id).where(Order.user_id == user_id)
+            db.execute(delete(OrderItem).where(OrderItem.order_id.in_(orders)))
+            db.execute(delete(Order).where(Order.user_id == user_id))
+            db.execute(delete(SellerProductConfig).where(SellerProductConfig.id == config_id))
+            for item in (line, other):
+                db.execute(delete(ProductOption).where(ProductOption.id == item.option_id))
+                db.execute(delete(Product).where(Product.id == item.product_id))
+            db.execute(delete(SellerStore).where(SellerStore.id == store_id))
+            db.execute(delete(User).where(User.id == user_id))
+
+
+def assert_checkout_result(db, line, user_id, *, ordered, stock=None):
+    orders = db.scalars(select(Order.id).where(Order.user_id == user_id)).all()
+    items = db.scalars(select(OrderItem).where(OrderItem.option_id == line.option_id)).all()
+    assert len(orders) == len(items) == int(ordered)
+    if stock is None:
+        stock = 0 if ordered else 2
+    assert db.get(ProductOption, line.option_id).stock == stock
+    if ordered:
+        assert (items[0].order_id, items[0].quantity) == (orders[0], line.quantity)
+        assert items[0].unit_price == line.expected_unit_price
+
+
+@pytest.mark.parametrize("multi_product", [False, True])
+def test_concurrent_orders_cannot_both_buy_last_stock(checkout, committed_checkout, multi_product):
+    line, user_id, _, other = committed_checkout
+    lines = [line, other] if multi_product else [line]
     ready = Barrier(2, timeout=10)
 
-    def buy():
+    def buy(selections):
         with Session(engine) as session:
             session.execute(text("SET LOCAL lock_timeout = '5s'"))
             cached = session.get(ProductOption, line.option_id)
             assert cached.stock == 2
             ready.wait()
             try:
-                OrderCheckout(session, Mock(user_id=uuid4())).prepare(checkout, [line])
-                session.commit()
+                OrderCheckout(session, Mock(user_id=user_id)).create(
+                    checkout, selections, calculate_shipping=lambda _: 0
+                )
                 return 200
             except HTTPException as exc:
                 return exc.status_code
 
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(buy, lines), pool.submit(buy, lines[::-1])]
+        assert sorted(f.result(timeout=15) for f in results) == [200, 409]
+    with Session(engine) as db:
+        assert_checkout_result(db, line, user_id, ordered=True)
+        if multi_product:
+            assert db.get(ProductOption, other.option_id).stock == 1
+            items = db.scalars(
+                select(OrderItem).where(OrderItem.option_id == other.option_id)
+            ).all()
+            assert len(items) == 1
+            assert items[0].quantity == 1
+
+
+def wait_for_product_lock(db, worker_pid):
+    # 시작 신호만으로는 경쟁을 보장할 수 없어 PostgreSQL이 실제 대기를 감지할 때까지 기다린다.
+    pid = worker_pid.get(timeout=5)
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        if db.scalar(text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}):
+            return
+        sleep(0.01)
+    pytest.fail("두 번째 트랜잭션이 첫 번째 트랜잭션의 잠금을 기다리지 않았습니다.")
+
+
+def apply_change(db, line, config_id, change, *, ordered):
+    if change == "link":
+        assert linker.link_demo_products(db) == 17
+        return
+    if change == "stock":
+        option = db.get(ProductOption, line.option_id, with_for_update=True)
+        assert option.stock == (0 if ordered else 2)
+        option.stock += 3 if ordered else -1
+    elif change == "price":
+        db.get(Product, line.product_id, with_for_update=True).price = 12000
+    else:
+        lock_products(db, {line.product_id})
+        db.get(SellerProductConfig, config_id).sale_status = "sold_out"
+    db.flush()
+
+
+@pytest.fixture(params=["sold_out", "price", "stock", "link"])
+def change(request, committed_checkout, monkeypatch):
+    if request.param != "link":
+        yield request.param
+        return
+    line, user_id, config_id, other = committed_checkout
+    rows = [row.model_copy() for row in linker.load_products()]
+    with Session(engine) as db, db.begin():
+        cfg = db.get(SellerProductConfig, config_id)
+        cfg.search_keywords = ["기존"]
+        db.get(SellerStore, cfg.store_id).user_id = user_id
+        monkeypatch.setattr(linker, "DEMO_SELLER_EMAIL", db.get(User, user_id).email)
+        extras = [make_selection(db) for _ in rows[2:]]
+        ids = [item.product_id for item in [line, other, *extras]]
+        for row, pid in zip(rows, ids, strict=True):
+            row.product_id = pid
+        monkeypatch.setattr(linker, "load_products", lambda: rows)
     try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = [pool.submit(buy) for _ in range(2)]
-            assert sorted(f.result() for f in results) == [200, 409]
-        with Session(engine) as db:
-            assert db.get(ProductOption, line.option_id).stock == 0
+        yield "link"
     finally:
+        with Session(engine) as db, db.begin():
+            db.execute(
+                delete(SellerProductConfig).where(SellerProductConfig.product_id.in_(ids[1:]))
+            )
+            db.execute(delete(ProductOption).where(ProductOption.product_id.in_(ids[2:])))
+            db.execute(delete(Product).where(Product.id.in_(ids[2:])))
+
+
+def assert_change(db, change, config_id, line):
+    cfg = db.get(SellerProductConfig, config_id)
+    if change == "link":
+        assert cfg.search_keywords == ["기존"]
+        assert linker.link_demo_products(db) == 0
+        configs = db.scalars(select(SellerProductConfig).filter_by(store_id=cfg.store_id)).all()
+        assert len(configs) == 18
+        assert all(item.sale_status == "on_sale" for item in configs)
+    elif change == "price":
+        assert db.get(Product, line.product_id).price == 12000
+    elif change == "sold_out":
+        assert cfg.sale_status == "sold_out"
+
+
+def test_change_commits_before_checkout(checkout, committed_checkout, change):
+    line, user_id, config_id, other = committed_checkout
+    if change == "link":
+        line = replace(other, quantity=2)
+    worker_pid = Queue()
+
+    def buy():
         with Session(engine) as db:
-            db.execute(delete(ProductOption).where(ProductOption.id == line.option_id))
-            db.execute(delete(Product).where(Product.id == line.product_id))
-            db.commit()
+            db.execute(text("SET LOCAL lock_timeout = '10s'"))
+            assert validate_order(db, checkout, [line])[1] == 21000
+            worker_pid.put(db.scalar(text("SELECT pg_backend_pid()")))
+            buyer = OrderCheckout(db, Mock(user_id=user_id))
+            if change == "link":
+                buyer.create(checkout, [line], calculate_shipping=lambda _: 0)
+                return
+            with pytest.raises(HTTPException) as failure:
+                buyer.create(checkout, [line], calculate_shipping=lambda _: 0)
+            assert failure.value.status_code == 409
+            reason = {"sold_out": "구매할 수 없는", "stock": "재고", "price": "가격"}
+            assert reason[change] in failure.value.detail
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(engine) as db, db.begin():
+            apply_change(db, line, config_id, change, ordered=False)
+            result = pool.submit(buy)
+            wait_for_product_lock(db, worker_pid)
+        result.result(timeout=10)
+    with Session(engine) as db:
+        assert_checkout_result(
+            db, line, user_id, ordered=change == "link", stock=1 if change == "stock" else None
+        )
+        assert_change(db, change, config_id, line)
+
+
+def test_checkout_commits_before_change(checkout, committed_checkout, change):
+    line, user_id, config_id, other = committed_checkout
+    if change == "link":
+        line = replace(other, quantity=2)
+    worker_pid = Queue()
+    order_locked = Event()
+
+    def change_status():
+        assert order_locked.wait(timeout=5)
+        with Session(engine) as db, db.begin():
+            db.execute(text("SET LOCAL lock_timeout = '10s'"))
+            worker_pid.put(db.scalar(text("SELECT pg_backend_pid()")))
+            apply_change(db, line, config_id, change, ordered=True)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(change_status)
+        with Session(engine) as db:
+
+            def calculate_shipping(_):
+                order_locked.set()
+                wait_for_product_lock(db, worker_pid)
+                return 0
+
+            OrderCheckout(db, Mock(user_id=user_id)).create(
+                checkout, [line], calculate_shipping=calculate_shipping
+            )
+        result.result(timeout=10)
+    with Session(engine) as db:
+        assert_checkout_result(
+            db, line, user_id, ordered=True, stock=3 if change == "stock" else None
+        )
+        assert_change(db, change, config_id, line)

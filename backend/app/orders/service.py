@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException
 from pydantic import ValidationError
@@ -13,8 +14,12 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import CurrentUserStrict
 from app.core.db import DbSession
 from app.orders.models import Order, OrderItem
-from app.orders.schemas import CheckoutInput
+from app.orders.schemas import CheckoutInput, PurchaseRead
 from app.products.models import Product, ProductOption
+from app.products.service import lock_products
+from app.reviews.models import Review
+from app.reviews.service import questions_for
+from app.seller.models import SellerProductConfig
 
 
 @dataclass(frozen=True)
@@ -178,19 +183,32 @@ def _check_items(
             raise OrderValidationError("상품 단가를 확인해 주세요.")
         quantities[line.option_id] += line.quantity
 
+    product_ids = {line.product_id for line in selections}
+    if deduct:
+        product_ids = lock_products(db, product_ids)
     query = (
-        select(ProductOption, Product.price, Product.name)
+        select(ProductOption, Product.price, Product.name, SellerProductConfig.sale_status)
         .join(Product, Product.id == ProductOption.product_id)
-        .where(ProductOption.id.in_(quantities), ProductOption.is_active, Product.is_active)
+        .outerjoin(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(
+            Product.id.in_(product_ids),
+            ProductOption.id.in_(quantities),
+            ProductOption.is_active,
+            Product.is_active,
+        )
     )
     if deduct:
         # 장바구니 순서가 달라도 같은 순서로 잠그고, 세션에 남은 이전 재고를 갱신한다.
         query = (
             query.order_by(Product.id, ProductOption.id)
-            .with_for_update()
+            .with_for_update(of=ProductOption)
             .execution_options(populate_existing=True)
         )
-    options = {option.id: (option, price, name) for option, price, name in db.execute(query)}
+    options = {
+        option.id: (option, price, name)
+        for option, price, name, sale_status in db.execute(query)
+        if sale_status not in {"sold_out", "pending_review"}
+    }
     subtotal = 0
     issues = []
     for line in selections:
@@ -224,3 +242,29 @@ def _check_items(
             )
         db.flush()
     return subtotal, items
+
+
+def list_purchases(db: Session, user_id: UUID) -> list[PurchaseRead]:
+    """내가 산 상품을 최근 것부터 준다. 후기 화면이 쓸 수 있는 후기를 고르는 데 쓴다."""
+    rows = db.execute(
+        select(OrderItem, Order.created_at, Review.id, Product.category, ProductOption.size_id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .join(Product, Product.id == OrderItem.product_id)
+        .join(ProductOption, ProductOption.id == OrderItem.option_id)
+        .outerjoin(Review, Review.order_item_id == OrderItem.id)
+        .where(Order.user_id == user_id)
+        .order_by(Order.created_at.desc(), OrderItem.id)
+    )
+    return [
+        PurchaseRead(
+            order_item_id=item.id,
+            product_id=item.product_id,
+            name=item.name,
+            option=item.option,
+            # 자정 무렵 주문도 보호자가 본 날짜로 보이게 한국 시간으로 바꾼다
+            purchased_on=created_at.astimezone(ZoneInfo("Asia/Seoul")).date(),
+            review_id=review_id,
+            questions=questions_for(category, size_id is not None),
+        )
+        for item, created_at, review_id, category, size_id in rows
+    ]

@@ -6,7 +6,7 @@ import { useMemberDog } from "../hooks/useMemberDog";
 import { useSizeVerdict } from "../hooks/useSizeVerdict";
 import type { MemberDog } from "../types";
 import { ProductOptions } from "./ProductOptions";
-import { SizeVerdictContent } from "./SizeVerdictCard";
+import { SizeVerdictContent, useMeasureSaveFocus } from "./SizeVerdictCard";
 
 export function RecommendedProductOptions({ item, petId, sizeId, needsCheck, checkAction, children }: {
   item: PurchaseProduct;
@@ -44,6 +44,7 @@ function VerifiedOptions({ item, dog, sizeId, needsCheck, children }: {
   children?: ReactNode;
 }) {
   const state = useSizeVerdict(dog, item.productId);
+  const measureSaveFocus = useMeasureSaveFocus();
   if (state.status === "loading") return <p role="status">추천받은 사이즈를 다시 확인하고 있어요.</p>;
   if (state.status === "failed") {
     return <ProductOptions item={item} initialSizeId={null}>
@@ -56,7 +57,10 @@ function VerifiedOptions({ item, dog, sizeId, needsCheck, children }: {
   return (
     <ProductOptions item={item} initialSizeId={!needsCheck && stillFits && inStock ? sizeId : null}>
       {!needsCheck && !stillFits && <p role="status">추천받은 사이즈가 지금도 맞는지 확인할 수 없어요. 최신 판정을 봐 주세요.</p>}
-      <SizeVerdictContent item={item} dog={dog} verdict={state.verdict} selectedSizeId={sizeId} needsCheck={needsCheck} />
+      <SizeVerdictContent
+        item={item} dog={dog} verdict={state.verdict}
+        selectedSizeId={sizeId} needsCheck={needsCheck} {...measureSaveFocus}
+      />
       {children}
     </ProductOptions>
   );
