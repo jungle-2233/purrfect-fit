@@ -16,7 +16,8 @@ const dependencies = {
   "@/entities/cart/useQuickAdd": "export const useQuickAdd = () => ({ ready: false });",
   "@/entities/product/useWishlist": "export const useWishlist = () => ({ liked: false });",
   "@/entities/product/wornProduct": "export const wearProduct = () => {};",
-  "../homeData": "export const getHomeProductMeta = () => ({ unit: '', reviewCount: null });",
+  "../homeData": "export const getHomeProductMeta = () => ({ unit: '' });",
+  "../hooks/useReviewCount": "export const useReviewCount = () => null;",
 };
 
 registerHooks({
