@@ -1,6 +1,5 @@
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -9,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
-from app.core.config import settings
+from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
 from app.reviews.models import Review
@@ -31,11 +30,6 @@ from app.seller.schemas import (
 )
 
 KST = ZoneInfo("Asia/Seoul")
-
-
-def build_image_url(key: str) -> str:
-    """S3 객체 키를 공개 이미지 URL로 변환한다 (PR #215와 동일 규칙)."""
-    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
 
 
 def owned_product_ids_select(store_id: UUID) -> Select[tuple[UUID]]:
@@ -260,7 +254,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
                 inspection_status=inspection_status,  # type: ignore[arg-type]
                 pending_cell_count=pending_count,
                 published_spec_version=cfg.published_spec_version,
-                image_url=build_image_url(prod.s3_key),
+                image_url=build_public_image_url(prod.s3_key),
                 updated_at=cfg.updated_at,
             )
         )
