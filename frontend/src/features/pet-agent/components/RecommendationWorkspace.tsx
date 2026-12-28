@@ -129,7 +129,7 @@ function Workspace({ start, profile }: {
     <div data-pet-agent onClickCapture={saveNow} className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
       {/* 메뉴와 아래 테스트 버튼 줄 사이에서 세로 가운데 */}
       <div
-        className={`mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] lg:pt-[16px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)] ${WORKSPACE_HEIGHTS}`}
+        className={`mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] max-sm:px-4 lg:pt-[16px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)] ${WORKSPACE_HEIGHTS}`}
       >
         <StagePanel
           activePet={activePet}
