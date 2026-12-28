@@ -7,20 +7,21 @@ import { useWishedIds } from "@/entities/product/useWishlist";
 
 export type WishProduct = PurchaseProduct;
 
-export function useWishPurchase() {
+/** onAdded는 장바구니에 담은 뒤, onFail은 담지 못했을 때 이유와 함께 부른다. onFail은 매번 새로 만들지 않은 함수여야 한다. */
+export function useWishPurchase(onAdded: () => void, onFail: (reason: string) => void) {
   const wished = useWishedIds();
   const router = useRouter();
   const cart = useCart();
   const [retained, retain] = useState<string[]>([]);
   const [checked, check] = useState<string[]>([]);
   const [options, setOptions] = useState<Record<string, string>>({});
-  const [notice, notify] = useState<{ text: string; failed: boolean }>();
+  // 같은 이유로 또 실패해도 다시 알리도록 객체로 둔다.
+  const [failure, setFailure] = useState<object>();
 
   useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => notify(undefined), 3000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+    // 실패한 이유는 dispatch 다음 렌더의 cart.error에 들어온다.
+    if (failure && cart.error) onFail(cart.error);
+  }, [failure, cart.error, onFail]);
 
   const liked = new Set(wished);
   const { products: visible, ready, error, retry } = useProducts([...(wished ?? []), ...retained]);
@@ -50,13 +51,13 @@ export function useWishPurchase() {
       router.push("/order?" + params.toString());
       return;
     }
-    const added = cart.dispatch({ type: "addMany", lines }, targets);
-    notify({ text: added ? "상품이 장바구니에 담겼습니다" : "", failed: !added });
+    if (cart.dispatch({ type: "addMany", lines }, targets)) onAdded();
+    else setFailure({});
   }
 
   return {
-    visible, count: ready ? wished?.length : undefined, loadError: error, retry, all, selected, purchase, canPurchase, option, notice,
-    error: cart.error, selectable: available.length > 0,
+    visible, count: ready ? wished?.length : undefined, loadError: error, retry, all, selected, purchase, canPurchase, option,
+    selectable: available.length > 0,
     selectAll: () => check(all ? [] : available.map(p => p.productId)),
     select: (id: string) => check(ids => ids.includes(id) ? ids.filter(v => v !== id) : [...ids, id]),
     change: (id: string, value: string) => setOptions(prev => ({ ...prev, [id]: value })),

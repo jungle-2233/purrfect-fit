@@ -22,10 +22,23 @@ export type ProductCloth = {
   hex: string;
 };
 
-async function readJson<T>(url: string): Promise<T> {
+const files = new Map<string, Promise<unknown>>(); // 한 번 읽은 파일은 다시 받지 않는다
+
+async function download(url: string): Promise<unknown> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return (await response.json()) as T;
+  return response.json();
+}
+
+async function readJson<T>(url: string): Promise<T> {
+  const file = files.get(url) ?? download(url);
+  files.set(url, file);
+  try {
+    return (await file) as T;
+  } catch (error) {
+    files.delete(url); // 못 읽었으면 다음에 다시 받는다
+    throw error;
+  }
 }
 
 /** 백엔드가 만든 3D 옷. 백엔드에 연결하지 못했으면 null */

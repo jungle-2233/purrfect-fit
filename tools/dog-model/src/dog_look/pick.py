@@ -74,6 +74,7 @@ LONG_FROM = {
     "chihuahua": -1.5,
 }
 UNSURE = 0.3  # 기준에서 이 안이면 중간 길이
+TEXTS = (*(breed.texts for breed in BREEDS.values()), *SHIBA_COLORS.values(), *LENGTHS.values())
 
 
 def _average(views: Sequence[np.ndarray], groups: dict[str, tuple[str, ...]]) -> dict[str, float]:

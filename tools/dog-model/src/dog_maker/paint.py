@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 import numpy as np
-import torch
+from dog_look.models import each
 from PIL import Image
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
@@ -12,7 +12,7 @@ from scipy.spatial import cKDTree
 from . import white
 from .breeds import Ctx
 from .cam import Ro, proj
-from .dino import MEAN, STD, dino_model, each
+from .dino import features
 from .memory import in_pieces
 from .shape import CORES, PARTS, V, eye_gap, fold, grad, nrm, sdf, step, weights
 from .table import BLUE_EYED, DARK_BACK, PATTERNED
@@ -32,16 +32,6 @@ LIN = lin(np.arange(256) / 255.0)
 def rgb(a):
     """사진의 색(0~255)을 빛의 세기(0~1)로. 256가지뿐이라 미리 계산한 표에서 찾는다"""
     return LIN[np.asarray(a)]
-
-
-@torch.no_grad()
-def feat(ims):
-    a = np.stack([(np.asarray(im, np.float32) / 255 - MEAN) / STD for im in ims])
-    h = a.shape[1] // 14
-    o = dino_model()(
-        pixel_values=torch.from_numpy(a).permute(0, 3, 1, 2), interpolate_pos_encoding=True
-    ).last_hidden_state[:, 1:]
-    return torch.nn.functional.normalize(o, dim=-1).numpy().reshape(len(ims), h, h, -1)
 
 
 def glow(b, alb, ao):
@@ -138,14 +128,15 @@ def med_(c, kk, yx):
 
 
 def collars(ph):
-    """목줄과 하네스 자리(사진마다 참·거짓 그림). 털 색으로 칠하지 않게 뺀다"""
+    """목줄과 하네스 자리(사진마다 참·거짓 그림)와 그때 본 특징. 털 색으로 칠하지 않게 뺀다"""
     z = np.load(DATA / "collar.npz")
     w, b = z["w"], z["b"]
 
     def find(k):
         im, m = ph[k]
         c, kk, bx = crop(im, m, 630)
-        s = nd.zoom((feat([c])[0] @ w + b), 14, order=1)
+        f = features(c, kk)
+        s = nd.zoom((f @ w + b), 14, order=1)
         s = nd.binary_dilation((s > 0) & kk, iterations=7)
         o = np.zeros(m.shape, bool)
         W = bx[2] - bx[0]
@@ -153,7 +144,7 @@ def collars(ph):
         x0, y0 = max(bx[0], 0), max(bx[1], 0)
         a = q[y0 - bx[1] : y0 - bx[1] + m.shape[0] - y0, x0 - bx[0] : x0 - bx[0] + m.shape[1] - x0]
         o[y0 : y0 + a.shape[0], x0 : x0 + a.shape[1]] = a
-        return o & m
+        return o & m, f
 
     return dict(zip(ph, each(find, ph)))
 
@@ -163,14 +154,19 @@ say = lambda *a: log.debug(" ".join(str(x) for x in a))
 
 def cut(job):
     """사진마다 (그림, 강아지인 자리). 목줄과 하네스는 뺀다. 3D가 없어도 되는 일이라 얼굴을 맞추는 동안 같이 한다"""
+    if job.cut:  # 같은 사진을 몸무게만 바꿔 다시 만들 때
+        return job.cut
     ph = {}
     for n, im in job.images.items():
         m = np.asarray(Image.fromarray(job.found[n].mask).resize(im.size, Image.NEAREST)) > 0
         ph[n] = (im, nd.binary_fill_holes(nd.binary_opening(m, iterations=2)))
-    for k, o in collars(ph).items():
+    for k, (o, f) in collars(ph).items():
         if o.sum() > 40:
             say(k, "목줄", round(float(o.sum() / ph[k][1].sum()), 3))
             ph[k] = (ph[k][0], ph[k][1] & ~o)
+        else:
+            job.seen[k] = f
+    job.cut = ph
     return ph
 
 
@@ -257,7 +253,10 @@ def look(job, C_, B, ph):
         c = crop(
             Image.fromarray(np.rot90(im1[k], r)), np.rot90(ph[k][1], r), 630 if k in C_ else 448
         )
-        return r, c, feat([c[0]])[0]
+        if k in C_ and k in job.seen and np.abs(EX[k] - 1).max() < 0.25:
+            # 목줄을 찾을 때 본 그림과 밝기만 조금 다르다. 그때 본 특징을 써도 털 색 차이가 눈에 안 보인다
+            return r, c, job.seen[k]
+        return r, c, features(*c[:2])
 
     SH = {k: [] for k in ph}
     for (k, _), v in zip(turn, each(see, turn)):
@@ -473,6 +472,11 @@ def paint(job, V, C_, B, b, seen=None):
         OP[k] = float(op)
         JZ = jaw
         say(k, "혀", round(float(op), 2))
+        az = np.degrees(np.arctan2(cp[0], -0.20 - cp[1]))
+        if op > 0.15 and abs(az) > 40 and any(o["sil"] < c["sil"] for o in C_.values()):
+            # 벌어진 턱과 그늘이 볼에 찍힌다
+            say(k, "입을 크게 벌린 옆모습이라 다른 사진의 얼굴을 씀")
+            continue
         L = col @ LUM
         pt_ = job.read["photos"][k]["pt"]
         zk = np.median(
@@ -621,7 +625,9 @@ def paint(job, V, C_, B, b, seen=None):
     SEEN = np.zeros(len(P))
     gain = {}
     if n:
-        rows, rhs = [np.ones(n) * 0.3], [np.zeros(3)]
+        # 사진끼리 색을 맞출 때는 얼굴이 더 잘 보이는 사진의 색을 따른다
+        big = np.array([(out[k][1][head] ** 4).sum() for k in ks]) + 1e-6
+        rows, rhs = [big / big.sum()], [np.zeros(3)]
         for i in range(n):
             for j in range(i + 1, n):
                 o = head & (np.minimum(out[ks[i]][1], out[ks[j]][1]) > 0.12)
@@ -941,7 +947,7 @@ def paint(job, V, C_, B, b, seen=None):
     def shoot(v):
         im, i = splat(b, PP, I, PV, *v, S)
         c = crop(Image.fromarray(im), i >= 0, 448)
-        return c[2], i, feat([c[0]])[0]
+        return c[2], i, features(*c[:2])
 
     F, ID = [], []
     for bx, i, f in each(shoot, VW):

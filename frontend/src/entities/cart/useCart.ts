@@ -26,7 +26,8 @@ function snapshot(key: string) {
 }
 
 export function useCart() {
-  const { session } = useMockSession();
+  const { session, restoring, cartMerge } = useMockSession();
+  const waiting = restoring || cartMerge?.status === "pending";
   const key = `pawfit-cart-v2:${session?.userId ?? "guest"}`;
   const raw = useSyncExternalStore(subscribe, () => snapshot(key), () => undefined);
   const lines = useMemo(() => readLines(raw ?? null), [raw]);
@@ -34,6 +35,9 @@ export function useCart() {
 
   function dispatch(action: CartAction, products: SaleItem[] = []) {
     try {
+      if (waiting || cartMerge?.status === "failed") {
+        throw new Error("장바구니 병합을 완료한 후 다시 시도해 주세요.");
+      }
       if (action.type === "add" && !action.optionId) {
         throw new Error("상품 상세에서 실제 구매 옵션을 선택해 주세요.");
       }
@@ -60,5 +64,5 @@ export function useCart() {
     return order;
   }
 
-  return { lines, count: itemCount(lines), dispatch, completeCheckout, error, ready: raw !== undefined };
+  return { lines, count: itemCount(lines), dispatch, completeCheckout, error, ready: !waiting && raw !== undefined };
 }

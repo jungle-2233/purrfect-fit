@@ -1,6 +1,6 @@
 import { tagLabels } from "@/entities/product/tags";
 import { products } from "./catalog";
-import { withParticle } from "./particle";
+import { withParticle } from "@/lib/particle";
 import { isEdible, type PetFit, rankForPet, resultLabels } from "./petFit";
 import { mainIngredients } from "./productInfo";
 import type { MemberDog, Product, SnackVerdicts } from "./types";

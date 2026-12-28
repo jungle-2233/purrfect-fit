@@ -8,8 +8,10 @@ import cv2
 import numpy as np
 
 from cover import see_through
+from doubt import check_faces
 from landmarks import hanging_quad, trace_face, trace_side
 from settle import settle
+from silhouette import GARMENT
 from snap import Picture
 from views import on_photo
 
@@ -33,6 +35,7 @@ def fill(reading, photos):
         spots[side] = Spots(photo, reading[side])
         told = settle(spots[side], told, side)
         made[side] = _side(spots[side], told) if side == "side" else _face(spots[side], told, side)
+    check_faces(spots, made, told)
     return made | {"details": _details(told, spots, made, main)}
 
 
@@ -42,9 +45,10 @@ class Spots:
     def __init__(self, photo, read):
         self.photo, self.picture = photo, Picture(photo)
         self.points = {name: on_photo(spot, photo) for name, spot in read["points"].items()}
+        self.hem_said = float(self.points["hem_middle"][1])  # settle.py가 고치기 전의 밑단. doubt.py가 견준다
         self.every = [
-            (part["label"], on_photo(np.reshape(part["box"], (2, 2)), photo).ravel())
-            for part in read["boxes"]
+            (part["label"], on_photo(box, photo).ravel())
+            for part, box in zip(read["boxes"], _upright(read["boxes"], self.picture, photo))
         ]
         self.boxes = dict(reversed(self.every))  # 같은 이름이 여럿이면 먼저 적은 것
         self.collar = self.belly = None  # 옆모습 사진에서 settle_side.py가 찾은 긴 목의 끝과 배의 선
@@ -52,6 +56,24 @@ class Spots:
     def within(self, name, spots):
         """네모 안의 자리들(0~1)을 사진의 자리로 바꾼다."""
         return _within(self.boxes[name], spots)
+
+
+def _upright(parts, picture, photo):
+    """AI가 가끔 네모의 가로와 세로를 뒤집어 답한다. 옷의 윤곽과 더 잘 맞는 쪽을 쓴다."""
+    boxes = np.array([part["box"] for part in parts], float).reshape(-1, 2, 2)
+    mine = [part["label"] in GARMENT for part in parts]
+    if not any(mine):
+        return boxes
+    down, across = np.where(picture.deep > 0)
+    size = picture.deep.shape[::-1]
+    cloth = np.array([[across.min(), down.min()], [across.max(), down.max()]]) / size
+
+    def miss(some):
+        spots = np.array([on_photo(box, photo) for box in some[mine]])
+        return np.abs(np.array([spots[:, 0].min(0), spots[:, 1].max(0)]) - cloth).sum()
+
+    turned = boxes[:, :, ::-1]
+    return turned if miss(boxes) > 0.3 and miss(turned) < 0.5 * miss(boxes) else boxes
 
 
 def _face(spots, told, side):

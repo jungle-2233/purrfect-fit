@@ -7,7 +7,7 @@ export interface CartLine {
 }
 
 export type CartAction =
-  | { type: "purchased"; expected: CartLine[]; items: CartLine[] }
+  | { type: "purchased"; expected: CartLine[]; items: CartLine[]; guestSelection?: CartLine[] }
   | { type: "addMany"; lines: CartLine[] }
   | { type: "select"; line?: CartLine; selected: boolean }
   | { type: "removeMany"; expected: CartLine[]; all: boolean }

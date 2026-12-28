@@ -12,7 +12,7 @@ const LOGGED_OUT: State = { status: "ready", dog: null, needsLogin: true };
 
 /** 로그인한 회원의 강아지. 로그인하지 않았으면 dog는 null이고 needsLogin이 true다. */
 export function useDogProfile(): State {
-  const { session, checkingSession } = useMockSession();
+  const { session, restoring } = useMockSession();
   const userId = session?.userId ?? null;
   const [loaded, setLoaded] = useState<{ userId: string | null; state: State }>({ userId: null, state: LOADING });
 
@@ -39,6 +39,6 @@ export function useDogProfile(): State {
     };
   }, [userId]);
 
-  if (userId === null) return checkingSession ? LOADING : LOGGED_OUT;
+  if (userId === null) return restoring ? LOADING : LOGGED_OUT;
   return loaded.userId === userId ? loaded.state : LOADING;
 }

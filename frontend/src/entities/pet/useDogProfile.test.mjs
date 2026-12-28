@@ -27,9 +27,9 @@ const { useDogProfile } = await import("./useDogProfile.ts");
 test("세션 확인 중과 비로그인 상태에서는 여러 화면이 마운트돼도 프로필을 조회하지 않는다", () => {
   globalThis.window = new EventTarget();
   globalThis.requests = 0;
-  globalThis.auth = { checkingSession: true, session: null };
+  globalThis.auth = { restoring: true, session: null };
   assert.equal(useDogProfile().status, "loading");
-  globalThis.auth.checkingSession = false;
+  globalThis.auth.restoring = false;
   const menu = useDogProfile();
   const recommendations = useDogProfile();
   assert.deepEqual(menu, { status: "ready", dog: null, needsLogin: true });

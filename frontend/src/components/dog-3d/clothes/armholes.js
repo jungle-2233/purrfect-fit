@@ -112,18 +112,27 @@ function fillStray(hole, away, limit) {
  * @returns 자리 => [다리 가운데에서 목 쪽으로 간 길이, 다리를 지나는 단면을 따라 배 가운데에서 옆으로 간 길이(오른쪽은 음수)]
  */
 function besideLeg(leg, spots) {
+  const xs = Float64Array.from(spots, ({ x }) => x),
+    ys = Float64Array.from(spots, ({ y }) => y);
   return ([px, py, pz]) => {
     const x = Math.abs(px);
     let best = 1e9,
-      wide = 0;
+      near = 0,
+      share = 0;
     for (let k = 0; k < HALF; k++) {
-      const [a, b] = [spots[k], spots[k + 1]],
-        [dx, dy] = [b.x - a.x, b.y - a.y],
-        t = clamp(((x - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1),
-        d = (a.x + dx * t - x) ** 2 + (a.y + dy * t - py) ** 2;
-      if (d < best) [best, wide] = [d, mix(a.wide, b.wide, t)];
+      const ax = xs[k],
+        ay = ys[k],
+        dx = xs[k + 1] - ax,
+        dy = ys[k + 1] - ay,
+        t = clamp(((x - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1),
+        d = (ax + dx * t - x) ** 2 + (ay + dy * t - py) ** 2;
+      if (d < best) {
+        best = d;
+        near = k;
+        share = t;
+      }
     }
-    return [pz - leg.z, wide * leg.side];
+    return [pz - leg.z, mix(spots[near].wide, spots[near + 1].wide, share) * leg.side];
   };
 }
 

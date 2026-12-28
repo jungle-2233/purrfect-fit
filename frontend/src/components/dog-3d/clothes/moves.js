@@ -2,7 +2,7 @@
 // 그래서 옷을 만들 때 크게 움직인 자세 몇 가지에서 옷감을 몸 밖에 고르게 펴 두고, 셰이더가 자세의 정도만큼 섞는다.
 import * as THREE from "three";
 import { makeClothGrid } from "./cloth-grid.js";
-import { mix, smooth } from "./grid.js";
+import { length3, mix, smooth } from "./grid.js";
 import { makeNearSkin, skinNormals } from "./near-skin.js";
 import { nearest } from "./nearest.js";
 import { coarse, follow, makeNet, samePlaces, sewnPairs, sleeveLines } from "./net.js";
@@ -25,12 +25,14 @@ export const TEXELS = 6;
 
 /** 뼈마다의 행렬(now)로 점 v를 옮기는 3×4 행렬을 m에 담는다 */
 function blend(now, bone, wgt, v, m) {
-  const w = [wgt[v * 3], wgt[v * 3 + 1], Math.max(0, 1 - wgt[v * 3] - wgt[v * 3 + 1])];
-  m.fill(0);
+  const w0 = wgt[v * 3],
+    w1 = wgt[v * 3 + 1];
+  for (let j = 0; j < 12; j++) m[j] = 0;
   for (let k = 0; k < 3; k++) {
-    if (!w[k]) continue;
+    const w = k === 0 ? w0 : k === 1 ? w1 : Math.max(0, 1 - w0 - w1);
+    if (!w) continue;
     const o = bone[v * 4 + k] * 12;
-    for (let j = 0; j < 12; j++) m[j] += now[o + j] * w[k];
+    for (let j = 0; j < 12; j++) m[j] += now[o + j] * w;
   }
 }
 const carry = (m, p, o, to, q) => {
@@ -44,11 +46,15 @@ function readSkin(body) {
     out = body.dog.meta.bones.map((b) => OUT.test(b.name) && !(body.legged && LEGS.test(b.name))),
     list = [];
   for (let v = 0; v < bone.length / 4; v++) {
-    const w = [wgt[v * 4], wgt[v * 4 + 1], 255 - wgt[v * 4] - wgt[v * 4 + 1]];
-    if (w.reduce((sum, x, k) => sum + (out[bone[v * 4 + k]] ? x : 0), 0) < 128) list.push(v);
+    const o = v * 4,
+      far =
+        (out[bone[o]] ? wgt[o] : 0) +
+        (out[bone[o + 1]] ? wgt[o + 1] : 0) +
+        (out[bone[o + 2]] ? 255 - wgt[o] - wgt[o + 1] : 0);
+    if (far < 128) list.push(v);
   }
   const share = new Float32Array((bone.length / 4) * 3);
-  for (const v of list) share.set([wgt[v * 4] / 255, wgt[v * 4 + 1] / 255], v * 3);
+  for (const v of list) for (let k = 0; k < 2; k++) share[v * 3 + k] = wgt[v * 4 + k] / 255;
   return { list, bone, share, nor: skinNormals(body.dog.skin) };
 }
 
@@ -81,9 +87,10 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
       v < 0 ? room : Math.min(room, rest.lift(v, ...net.pos.subarray(n * 3, n * 3 + 3))),
     ),
     /** 자세가 바뀌어 다른 곳의 살(몸판에 닿은 앞다리)과 만났는지 */
-    met = (n, v) =>
-      home[n] < 0 ||
-      Math.hypot(...[0, 1, 2].map((k) => body.pos[v * 3 + k] - body.pos[home[n] * 3 + k])) > APART,
+    met = (n, v) => {
+      const [a, b, p] = [v * 3, home[n] * 3, body.pos];
+      return b < 0 || length3(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]) > APART;
+    },
     m = new Float32Array(12);
   /** 자세 하나에서 [옮길 거리, 방향의 차이]를 서 있는 자세의 좌표로. pulled = 다리가 몸 쪽으로 뻗어 눌리는 소매들 */
   const solve = (now, pulled) => {
@@ -98,7 +105,7 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
       carry(m, body.pos, v * 3, flesh, v * 3);
       m[3] = m[7] = m[11] = 0;
       carry(m, skin.nor, v * 3, out, v * 3);
-      const l = Math.hypot(out[v * 3], out[v * 3 + 1], out[v * 3 + 2]) || 1;
+      const l = length3(out[v * 3], out[v * 3 + 1], out[v * 3 + 2]) || 1;
       for (let k = 0; k < 3; k++) out[v * 3 + k] /= l;
     }
     const touch = makeNearSkin(flesh, out, skin.list);
@@ -131,7 +138,7 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
       blend(now, sewn.bone, sewn.wgt, v, m);
       undo(m, far, v * 3, far);
       undo(m, faces, v * 3, turn);
-      const l = Math.hypot(turn[v * 3], turn[v * 3 + 1], turn[v * 3 + 2]) || 1;
+      const l = length3(turn[v * 3], turn[v * 3 + 1], turn[v * 3 + 2]) || 1;
       for (let k = 0; k < 3; k++) turn[v * 3 + k] = turn[v * 3 + k] / l - sewn.nor[v * 3 + k];
     }
     return { now, far, turn, grid: makeClothGrid({ ...sewn, index: rough, pos: placed, nor: faces }, toRim) };
@@ -147,10 +154,22 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
 
 /** 3×4 행렬의 앞 3×3을 거꾸로 푼다 */
 function undo(m, p, o, to) {
-  const [a, b, c, , d, e, f, , g, h, i] = m,
-    [A, B, C] = [e * i - f * h, f * g - d * i, d * h - e * g],
+  const a = m[0],
+    b = m[1],
+    c = m[2],
+    d = m[4],
+    e = m[5],
+    f = m[6],
+    g = m[8],
+    h = m[9],
+    i = m[10],
+    A = e * i - f * h,
+    B = f * g - d * i,
+    C = d * h - e * g,
     det = a * A + b * B + c * C || 1e-9,
-    [x, y, z] = [p[o] / det, p[o + 1] / det, p[o + 2] / det];
+    x = p[o] / det,
+    y = p[o + 1] / det,
+    z = p[o + 2] / det;
   to[o] = A * x + (c * h - b * i) * y + (b * f - c * e) * z;
   to[o + 1] = B * x + (a * i - c * g) * y + (c * d - a * f) * z;
   to[o + 2] = C * x + (b * g - a * h) * y + (a * e - b * d) * z;
@@ -165,17 +184,20 @@ function toPicture(body, { pos }, { lick, reach, push, kick }, twin) {
     middle = body.at([0, 0.2, -0.03])[2],
     half = THREE.DataUtils.toHalfFloat;
   for (let v = 0; v < total; v++) {
-    const [x, , z] = pos.subarray(v * 3, v * 3 + 3),
+    const x = pos[v * 3],
+      z = pos[v * 3 + 2],
       front = z > middle,
       left = x >= 0,
       from = left ? v : twin[v],
       share = smooth(0, 0.012 * S, Math.abs(x)) * smooth(0, 0.04 * S, Math.abs(z - middle)),
       [ahead, behind] = front ? [reach, push] : [push, kick],
-      put = (n, list, at, flip, w = 0) =>
-        data.set(
-          [half(list[at * 3] * (flip ? -1 : 1)), half(list[at * 3 + 1]), half(list[at * 3 + 2]), half(w)],
-          (v * TEXELS + n) * 4,
-        );
+      put = (n, list, at, flip, w = 0) => {
+        const o = (v * TEXELS + n) * 4;
+        data[o] = half(list[at * 3] * (flip ? -1 : 1));
+        data[o + 1] = half(list[at * 3 + 1]);
+        data[o + 2] = half(list[at * 3 + 2]);
+        data[o + 3] = half(w);
+      };
     // 다리 번호: 앞 왼쪽 0, 앞 오른쪽 1, 뒤 왼쪽 2, 뒤 오른쪽 3
     put(0, lick.far, v, false, (front ? 0 : 2) + (left ? 0 : 1));
     put(1, lick.turn, v, false, share);
