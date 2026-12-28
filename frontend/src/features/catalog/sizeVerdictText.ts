@@ -94,7 +94,8 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSize
   }
 
   const comparable = item.sizes.length > 0 && item.sizeMeasureType === "garment";
-  const missing = comparable ? PARTS.filter(({ cm }) => dog[cm] === null) : [];
+  // 상품에 없는 치수는 아이 치수를 넣어도 비교할 수 없으니 넣어 달라고 하지 않는다.
+  const missing = comparable ? PARTS.filter(({ cm }) => dog[cm] === null && item.sizes.some((size) => size[cm] !== null)) : [];
   return {
     badge: "모름",
     title: `${dog.name}에게 맞는지 아직 몰라요`,
