@@ -16,11 +16,23 @@ export type SavedReview = {
   orderItemId: string | null;
   writtenOn: string;
   answers: Record<string, string>;
+  rating: number | null;
   text: string;
 };
 
-/** 화면에 보여 줄 내 후기. answers는 화면 문구다. */
-export type MyReview = { id: string; productId: string; name: string; option: string; writtenOn: string; answers: string[]; text: string };
+/** 화면에 보여 줄 내 후기. answers는 화면 문구이고, answerCodes와 questions는 고칠 때 쓴다. */
+export type MyReview = {
+  id: string;
+  productId: string;
+  name: string;
+  option: string;
+  writtenOn: string;
+  answers: string[];
+  answerCodes: Record<string, string>;
+  questions: string[];
+  rating: number | null;
+  text: string;
+};
 
 /** 후기 모음에 보여 줄 상태. login은 로그인해야 볼 수 있다는 뜻이다. */
 export type ReviewState =
