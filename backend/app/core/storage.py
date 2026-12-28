@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from app.core.config import settings
-from app.core.images import CONTENT_TYPES, Image
+from app.core.images import CONTENT_TYPES, Image, to_image
 
 UPLOAD_DIR = Path(__file__).parents[2] / "uploads"
 URL_SECONDS = 15 * 60  # S3 주소가 열려 있는 시간
@@ -54,6 +54,24 @@ def save_image(folder: str, image: Image) -> str:
         delete_image(key)  # 저장됐는데 응답만 못 받았거나 쓰다 만 파일이 남았을 수 있다
         raise _save_failed() from error
     return key
+
+
+def load_image(key: str) -> Image | None:
+    """저장한 사진을 읽는다. 없거나 사진이 아니면 None이고 로그를 남긴다."""
+    try:
+        if settings.s3_bucket:
+            data = _s3().get_object(Bucket=settings.s3_bucket, Key=key)["Body"].read()
+        elif _KEY.fullmatch(key):  # 정해진 모양의 이름만 받아 폴더 밖의 파일을 읽지 못하게 한다
+            data = (UPLOAD_DIR / key).read_bytes()
+        else:
+            data = b""
+    except _FAILURES as error:
+        logger.error("사진을 읽지 못했습니다: %s (%s)", key, _reason(error))
+        return None
+    image = to_image(data)
+    if image is None:
+        logger.error("사진이 아닙니다: %s", key)
+    return image
 
 
 def delete_image(key: str) -> None:

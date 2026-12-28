@@ -11,18 +11,19 @@ registerHooks({
   },
 });
 const { answerLabels } = await import("../../entities/review/answers.ts");
-const { isDelivered, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
+const { isDelivered, photoChanges, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
 
 const purchase = { id: "a", productId: "p", name: "패딩", option: "M", purchasedOn: "2026-12-01", status: "delivered", reviewId: "r", questions: ["size", "comfort"] };
-const saved = { id: "r", productId: "p", orderItemId: "a", writtenOn: "2026-12-24", answers: { comfort: "awkward", size: "just_right" }, rating: 4, text: "", imageUrls: [] };
+const saved = { id: "r", productId: "p", orderItemId: "a", writtenOn: "2026-12-24", answers: { comfort: "awkward", size: "just_right" }, rating: 4, text: "", imageUrls: [], imageIds: [] };
 
 test("답 코드를 화면 문구로 바꾸고 모르는 답은 뺀다", () => {
   assert.deepEqual(answerLabels(saved.answers), ["딱 맞았어요", "조금 어색해했어요"]);
-  assert.deepEqual(answerLabels({ size: "fit", kibble_size: "small" }), []);
+  assert.deepEqual(answerLabels({ appetite: "well", after_eating: "fine", kibble_size: "just_right" }), ["잘 먹었어요", "괜찮았어요", "적당했어요"]);
+  assert.deepEqual(answerLabels({ size: "fit", smell: "good" }), []);
 });
 
 test("후기에 구매한 상품 이름과 옵션, 고칠 때 물을 질문을 붙인다", () => {
-  const review = { id: "r", productId: "p", writtenOn: "2026-12-24", rating: 4, text: "", imageUrls: [], answers: ["딱 맞았어요", "조금 어색해했어요"], answerCodes: saved.answers };
+  const review = { id: "r", productId: "p", writtenOn: "2026-12-24", rating: 4, text: "", imageUrls: [], imageIds: [], answers: ["딱 맞았어요", "조금 어색해했어요"], answerCodes: saved.answers };
   assert.deepEqual(toMyReviews([saved], [purchase]), [{ ...review, name: "패딩", option: "M", questions: ["size", "comfort"] }]);
   // 구매를 못 찾으면 저장된 답의 질문을 다시 묻는다.
   assert.deepEqual(toMyReviews([saved], []), [{ ...review, name: "", option: "", questions: ["comfort", "size"] }]);
@@ -52,3 +53,11 @@ test("로그아웃하면 읽어 둔 구매와 후기를 바로 가리고, 다른
   assert.deepEqual(visibleState(null, false, loaded), { status: "loading" });
   assert.deepEqual(visibleState("other", false, loaded), { status: "loading" });
 });
+
+test("고치기 창에서 뺀 사진의 번호와 새로 고른 사진을 고른다", () => {
+  const saved = { imageUrls: ["/a.jpg", "/b.jpg", "/c.jpg"], imageIds: ["A", "B", "C"] };
+  assert.deepEqual(photoChanges(saved, saved.imageUrls), { removed: [], added: [] });
+  assert.deepEqual(photoChanges(saved, ["/a.jpg", "data:new", "/c.jpg"]), { removed: ["B"], added: ["data:new"] });
+  assert.deepEqual(photoChanges(saved, []), { removed: ["A", "B", "C"], added: [] });
+});
+

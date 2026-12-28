@@ -9,16 +9,17 @@
 - DB는 `backend/app/reviews/models.py`에 있습니다. 요약 표(`review_summaries`)도 이미 있습니다.
 - `pros`와 `cons`는 DB에서 `null`이 될 수 없습니다. 요약하지 않았으면 DB에 줄을 만들지 않습니다. 아래의 "`null`로 둔다"는 화면에 보내는 형식 이야기입니다.
 - 강아지 수를 세는 규칙은 `backend/AGENTS.md`에도 있는 규칙입니다.
-- `answers`에 넣는 코드는 `seed.py`의 `REVIEW_SIZE`, `REVIEW_COMFORT`, `REVIEW_APPETITE`, `REVIEW_AFTER_EATING`, `REVIEW_SATISFACTION`에 있습니다.
-- 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
+- `answers`에 넣는 코드는 `seed.py`의 `REVIEW_SIZE`, `REVIEW_COMFORT`, `REVIEW_APPETITE`, `REVIEW_AFTER_EATING`, `REVIEW_KIBBLE_SIZE`, `REVIEW_SATISFACTION`에 있습니다. 사료·간식은 먹은 정도, 먹은 뒤, 알갱이 크기를 묻고, 영양제·건강은 먹은 정도와 먹은 뒤만 묻습니다. 사이즈가 있는 옵션을 산 상품은 사이즈와 착용감, 그 밖은 만족도와 착용감을 묻습니다.
+- 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `kibble_size`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
 - 후기 사진은 후기를 저장한 뒤 `POST /api/reviews/{reviewId}/images`로 한 장씩 올립니다(form의 `file` 칸, 후기 하나에 5장까지). 응답의 `imageUrls`에 올린 순서대로 들어갑니다. 후기를 지우면 사진도 지웁니다. 저장은 `app/core/storage.py`가 맡아, 로컬에서는 `backend/uploads/`에 저장됩니다.
+- 사진 한 장은 `DELETE /api/reviews/{reviewId}/images/{imageId}`로 지웁니다. `imageId`는 후기 응답의 `imageIds`(`imageUrls`와 같은 순서의 사진 번호)에서 고릅니다. 자리가 아니라 번호로 지우므로 같은 요청이 두 번 와도 다른 사진은 지워지지 않고 404로 답합니다. 새로 올린 사진은 늘 맨 뒤에 옵니다.
 - 판매자 답글은 `reviews`가 아니라 `seller_review_replies`에 저장합니다.
 
 ## 형식
 
 | 이름 | 필드 |
 | --- | --- |
-| 후기 하나 | `reviewId`, `productId`, `source`, `createdAt`: string. `petId`, `orderItemId`, `answers`, `rating`, `content`, `breed`, `weightKg`, `chestCm`, `sizeLabel`, `aspects`: 없거나 모르면 null. `imageUrls`: string\[\], 최대 5장 |
+| 후기 하나 | `reviewId`, `productId`, `source`, `createdAt`: string. `petId`, `orderItemId`, `answers`, `rating`, `content`, `breed`, `weightKg`, `chestCm`, `sizeLabel`, `aspects`: 없거나 모르면 null. `imageUrls`: string\[\], 최대 5장. `imageIds`: string\[\], `imageUrls`와 같은 순서의 사진 번호 |
 | 비슷한 아이 요약 | `productId`, `petId`, `sampleCount`(몇 마리), `sourceReviewIds`: string\[\]. `pros`, `cons`: `{ text, reviewIds }[]`. 문장마다 그 말이 나온 후기 번호를 붙인다. 예: `{ "text": "따뜻해요", "reviewIds": ["후기1", "후기3"] }`. `sizeOpinion`: string 또는 null |
 
 후기가 모자라 요약하지 않았으면 `pros`와 `cons`를 `null`로 둡니다. 지금 추천은 요약을 글 하나(`summary`)로 받습니다.

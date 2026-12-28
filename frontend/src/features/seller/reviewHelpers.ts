@@ -33,6 +33,12 @@ const ANSWER_LABEL_MAP: Record<string, Record<string, string>> = {
     upset: "탈이 났어요",
     unsure: "잘 모르겠어요",
   },
+  // 판매자 화면은 질문 없이 답만 보여 줘서, 사이즈 답과 헷갈리지 않게 무엇의 크기인지 적는다.
+  kibble_size: {
+    small: "알갱이가 작았어요",
+    just_right: "알갱이 크기가 적당했어요",
+    large: "알갱이가 컸어요",
+  },
   satisfaction: {
     good: "마음에 들어요",
     ok: "보통이에요",

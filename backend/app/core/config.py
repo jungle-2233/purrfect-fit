@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     s3_region: str = ""
     local_api_url: str = "http://localhost:8000"  # 폴더에 저장한 사진의 주소 앞부분
 
+    # 상품 사진으로 3D 옷을 만드는 서버(tools/dog-clothes).
+    # 비어 있으면 새 상품의 3D 옷을 만들지 않는다
+    dog_clothes_url: str = ""
+
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"
     current_marketing_version: str = "2026-12-01"

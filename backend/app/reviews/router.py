@@ -52,3 +52,11 @@ def add_image(
 ) -> ReviewRead:
     """후기에 사진 한 장을 더한다. 5장까지 올릴 수 있다."""
     return service.add_image(db, user_id, review_id, image)
+
+
+@router.delete("/reviews/{review_id}/images/{image_id}")
+def remove_image(
+    review_id: UUID, image_id: UUID, db: DbSession, user_id: CurrentUserId
+) -> ReviewRead:
+    """후기의 사진 한 장을 지운다. image_id는 응답 imageIds의 사진 번호다."""
+    return service.remove_image(db, user_id, review_id, image_id)

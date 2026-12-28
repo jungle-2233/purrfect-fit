@@ -1,5 +1,6 @@
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,8 @@ from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
 from app.orders.router import router as orders_router
 from app.pets.router import router as pets_router
+from app.product_models.router import router as product_models_router
+from app.product_models.watch import watch
 from app.products.router import router as products_router
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
@@ -24,9 +27,16 @@ from app.users.router import router as users_router
 
 import_models()
 
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # 새로 등록된 옷 상품의 3D 옷을 뒤에서 만든다
+    watching = asyncio.create_task(watch()) if settings.dog_clothes_url else None
     yield
+    if watching is not None:
+        watching.cancel()
+        with suppress(asyncio.CancelledError):
+            await watching
     await close_shared_models()
 
 
@@ -43,6 +53,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
+app.include_router(product_models_router, prefix="/api")
 app.include_router(orders_router, prefix="/api")
 app.include_router(recommendations_router, prefix="/api")
 app.include_router(agent_router, prefix="/api")

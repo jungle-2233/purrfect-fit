@@ -8,7 +8,7 @@ import { checkPhoto, PHOTO_GUIDE, PHOTO_TYPES, shrinkPhoto } from "@/lib/photo";
 /** 서버도 후기 하나에 5장까지만 받는다. */
 const MAX_PHOTOS = 5;
 
-/** 후기에 올릴 사진을 고른다. photos는 줄인 사진의 data URL이다. */
+/** 후기에 올릴 사진을 고른다. photos는 줄인 사진의 data URL이고, 고칠 때는 저장된 사진 주소도 들어 있다. */
 export function ReviewPhotoPicker({ photos, onChange }: { photos: string[]; onChange: (photos: string[]) => void }) {
   const [error, setError] = useState("");
 

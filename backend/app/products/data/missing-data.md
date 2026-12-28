@@ -10,6 +10,8 @@ backend에서 로컬 DB 연결을 확인하고 아래 순서로 실행한다.
 uv run alembic upgrade head
 uv run python -m app.codes.seed
 uv run python -m app.products.seed
+uv run python -m app.products.aliases
+uv run python -m app.products.refresh_snack_ingredients
 ```
 
 기존 상품 UUID는 옵션까지 통째로 건너뛴다. 기존 데이터 수정이나 누락된 옵션 복구에는 사용하지 않는다. 새 상품은 한 트랜잭션으로 저장한다.
@@ -54,9 +56,30 @@ uv run python -m app.seller.link_demo_products
 - 도그웨그 가슴 단면 16/18/20cm는 둘레 32/36/40cm로 환산해 저장했다. 시드에서 다시 환산하지 않는다.
 기존 값과 충돌하거나 옵션이 누락·중복되면 전체 작업을 취소한다. 신규 DB는 일반 시드로 충분하다.
 
+## 간식 3종 원료 갱신 (#8)
+
+신규 DB는 위 초기 적재 순서에 포함되어 있다. 기존 로컬 DB는 backend에서 다음 명령만 실행한다.
+
+```sh
+uv run python -m app.codes.seed
+uv run python -m app.products.aliases
+uv run python -m app.products.refresh_snack_ingredients
+```
+
+마지막 명령은 아래 세 상품의 고정 UUID만 조회하고 원문과 판정 행을 함께 갱신한다.
+빈 데이터와 기존 예시를 교체하고 이미 일치하는 데이터는 건너뛴다.
+수동 수정 등으로 원문이나 개별 원료가 예상과 다르면 전체 갱신을 취소한다. 해당 상품의 실제 저장값을 먼저 확인한다.
+최초 실행 후 다시 실행하면 `간식 원료 0개 갱신, 3개 유지`가 출력된다. DB 초기화나 스키마 변경은 없다.
+#286에서 세 상품의 예시 표시가 사라지므로 기존 예시가 남은 DB를 사용자에게 노출하기 전에 갱신한다.
+
+- [닥터뉴토](https://lifet.co.kr/store/product/detail?productCode=P01614) 사용 원료에 연어와 유산균배양건조물이 있다. 전성분 여부는 미확인이다.
+- [더리얼](https://m.pet-friends.co.kr/product/detail/231657)은 연어 외 원료를 확인하지 못했다.
+- 페네핏은 [팀 협의 기록](https://app.notion.com/p/4433b4e1462a80488ee4e138163be71d)의 닭가슴살 100%를 적용했다.
+- 전성분이 확인되지 않은 두 상품에 붙인 ‘기타 원료 미기재’는 누락 표시다. 코드가 없는 항목은 기존 판정 규칙에 따라 처리한다.
+
 ## 로컬 알레르기 판정용 예시 (선택)
 
-일반 시드를 마친 로컬 Compose DB에서 다음 순서로 실행한다. 운영·공유 DB에서는 실행하지 않는다.
+위 갱신까지 마친 로컬 Compose DB에서 다음 순서로 실행한다. 운영·공유 DB에서는 실행하지 않는다.
 
 ```sh
 uv run python -m app.products.seed_example_ingredients
@@ -69,8 +92,7 @@ uv run python -m app.products.read_ingredients
 **주의** 마지막 명령은 원문이 있는 모든 상품의 개별 원료를 상품별로 교체한다.
 다른 상품을 유지해야 하면 전체 명령 대신 대상 UUID에만 `app.products.service.save_ingredients`를 호출한다.
 
-- `products.json`은 개발용 18개 상품 전용이다. `is_example_product(product.id)`로 판별하고 화면에는 **예시 원료**라고 표시한다. 이 판별은 상품 단위이며 실제 원료로 교체해도 ID는 예시로 남는다.
-- `example_ingredients.json`은 프론트 `frontend/src/features/catalog/exampleIngredients.ts`의 6개 값을 옮긴 파일이다. 페네핏은 `agentSamples.ts`의 닭과 ‘기타 원료 미기재’를 결합한다. 예시를 변경하면 두 곳을 함께 확인한다.
+- `example_ingredients.json`의 와이즈테일·뽀시래기·조공만 예시 원료로 표시한다. 프론트의 `productInfo.ts`와 같은 상품을 가리킨다.
 - 예시 시드는 원문과 개별 원료가 모두 비어 있는 대상의 원문만 채운다. #196 분석기가 비율을 포함한 이름을 보존하고 미등록 코드는 NULL로 둔다. 미확인을 안전으로 판정하지 않는다.
 - 실제 원료를 확보하면 원문과 개별 행을 함께 검증·교체해야 한다. 재실행으로 기존 값이 바뀌지 않는다.
 
@@ -81,7 +103,7 @@ uv run python -m app.products.read_ingredients
 - 치수표가 없으면 `sizes: []`로 유지한다. 치수 행은 옷 실측(garment)으로 취급한다. 기존 2개 상품의 치수는 개발용 예시이며 실제 판매 전 확인해야 한다.
 - 일반 의류는 sizeLabel, neckCm, chestCm, backCm을 입력한다. 판초는 상품에 `isPoncho: true`를 명시하면 가슴둘레를 생략할 수 있다. 소매 길이, 판초 폭, 신축성은 선택값이다.
 - 버클 등으로 조절되는 부위만 치수 행의 adjustableParts에 표시한다. 예를 들어 `"adjustableParts": ["chest"], "chestMinCm": 33, "chestCm": 38`은 옷 자체의 조절 범위다. neck과 back도 같은 방식이다. 신축 범위와 권장 신체 치수는 입력하지 않는다. isPoncho와 adjustableParts는 시드 검증에만 쓰고 DB에 저장하지 않는다.
-- 사료·간식 6개의 예시 원료는 일반 시드에서 제외한다. 아래 주원료 후보와 로컬 예시는 실제 성분을 보장하지 않는다.
+- 사료·간식 3개의 예시 원료는 일반 시드에서 제외한다. 아래 주원료 후보와 로컬 예시는 실제 성분을 보장하지 않는다.
 - description은 productInfo.ts와 조끼 상세 화면의 개발용 문구다. 판매자 확인 전 실제 사양으로 취급하지 않는다. 판매자 스토어와 판매 상태도 지정하지 않았다.
 - frontend/src/entities/product의 shopProducts.ts, catalog.ts, agentSamples.ts를 합쳤다. 예시 치수는 VestInfo.tsx와 size-check/api.ts에서 가져왔다. 별도 3D 테스트 의류 5개는 판매 목록에서 제외했다.
 
@@ -98,12 +120,12 @@ uv run python -m app.products.read_ingredients
 | prod-dogi-mustang | 도그아이 스웨이드 무스탕 패딩 | 예시 치수 3행 검증 · S/M/L 실제 판매 여부 |
 | prod-petbeo-harness | 펫베오 워크윗 H형 하네스 | 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-wisetail-food | 와이즈테일 오븐베이크 독 1.3kg | 전체 원료 원문 없음 · 주원료 후보 닭고기 |
-| prod-drnuto-salmon | 닥터뉴토 프레시케어 트릿 순살 연어 45g | 전체 원료 원문 없음 · 주원료 후보 연어 · 개발용 품절 |
-| prod-thereal-salmon | 더리얼 필렛 연어 20g | 전체 원료 원문 없음 · 주원료 후보 연어 |
+| prod-drnuto-salmon | 닥터뉴토 프레시케어 트릿 순살 연어 45g | 연어, 유산균배양건조물, 기타 원료 미기재 · 개발용 품절 |
+| prod-thereal-salmon | 더리얼 필렛 연어 20g | 연어, 기타 원료 미기재 |
 | prod-snow-shoes | 눈길 미끄럼 방지 강아지 신발 | clothes 확정 · 신발은 의류 치수 판정 제외 필요 · 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-padding-b | 방한 패딩 B | 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-padding-a | 방한 패딩 A | 지정가 99,999원 · 치수표 없음 · S/M/L 실제 판매 여부 |
 | prod-fleece-allinone | 슈퍼펫 겨울 올인원 후리스 | S/M/L 실측 반영 · 신축성 있음 |
 | prod-gatigati-bag | 가티가티 파노라마 이동가방 | 단일 옵션 확인 |
 | prod-dogi-neckwarmer | 도그아이 넥워머패딩 카키 | 가슴 범위 의미 확인 필요 · S/M/L 실제 판매 여부 |
-| prod-penefit-chicken | 페네핏 뽀각뽀각 치킨 트릿 70g | 전체 원료 원문 없음 · 주원료 후보 닭 |
+| prod-penefit-chicken | 페네핏 뽀각뽀각 치킨 트릿 70g | 닭가슴살 100% |
