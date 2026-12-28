@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ApiError } from "@/lib/apiClient";
@@ -24,6 +24,7 @@ export function useMyReviews() {
   const dog = useDogProfile();
   const isLoggedOut = dog.status === "ready" && dog.needsLogin;
   const [loaded, setLoaded] = useState<{ userId: string; state: ReviewState } | null>(null);
+  const lastRead = useRef(0);
 
   useEffect(() => {
     // 로그인한 사람이 없으면 읽지 않는다. 로그아웃 요청이 끝나기 전에 읽으면 앞사람의 구매와 후기가 온다.
@@ -43,9 +44,12 @@ export function useMyReviews() {
   async function change<T>(save: () => Promise<T>): Promise<T> {
     if (userId === null) throw new Error("로그인이 필요해요.");
     const result = await save();
+    const turn = ++lastRead.current;
     const next = await read();
+    // 연달아 바꾸면 먼저 시작한 읽기가 늦게 도착해 방금 바꾼 것을 되돌려 보여 줄 수 있다.
+    // 가장 나중에 시작한 읽기만 쓴다.
     // 저장하는 사이 로그아웃했거나 계정이 바뀌었으면 visibleState가 이 결과를 쓰지 않는다.
-    setLoaded({ userId, state: next });
+    if (turn === lastRead.current) setLoaded({ userId, state: next });
     return result;
   }
 
