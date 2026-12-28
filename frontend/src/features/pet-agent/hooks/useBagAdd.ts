@@ -1,0 +1,37 @@
+import { useState } from "react";
+import { useCart } from "@/entities/cart/useCart";
+import { getProduct, purchaseProduct } from "@/entities/product/api";
+import type { ClothingRecommendation } from "../types";
+import { optionToAdd } from "../bag";
+
+/** 고른 옷을 추천 사이즈로 한꺼번에 장바구니에 담는다. */
+export function useBagAdd() {
+  const { dispatch, ready, error } = useCart();
+  const [isAdding, setIsAdding] = useState(false);
+  const [notAdded, setNotAdded] = useState<string[]>([]);
+
+  /** 하나라도 담았으면 true */
+  async function add(items: ClothingRecommendation[]): Promise<boolean> {
+    if (!ready || isAdding) return false;
+    setIsAdding(true);
+    setNotAdded([]);
+    const details = await Promise.allSettled(items.map(({ productId }) => getProduct(productId)));
+    const failed = items.filter((item, index) => {
+      const detail = details[index];
+      if (detail.status === "rejected") return true;
+      const option = detail.value.isSoldOut ? null : optionToAdd(detail.value.options, item.size.recommendedSizeId);
+      return !option || !dispatch(
+        { type: "add", productId: item.productId, optionId: option.optionId, option: option.name },
+        [purchaseProduct(detail.value)],
+      );
+    });
+    setNotAdded(failed.map(({ name }) => name));
+    setIsAdding(false);
+    return failed.length < items.length;
+  }
+
+  const problem = notAdded.length
+    ? `${notAdded.join(", ")}은(는) 담지 못했어요. 상품 화면에서 옵션을 확인해 주세요.`
+    : null;
+  return { add, isAdding, ready: ready && !isAdding, problem: error || problem };
+}

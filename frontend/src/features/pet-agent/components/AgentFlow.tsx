@@ -1,0 +1,116 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { fetchRecommendations } from "../api";
+import { PetStage } from "./PetStage";
+import { toDogSize } from "../dogSize";
+import { pickHomeProducts } from "../homeProducts";
+import { useClothingTurn } from "../hooks/useClothingTurn";
+import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
+import { tryOnIds } from "../try-on/readyOutfits";
+import { useCardAction } from "../try-on/useCardAction";
+import { useTryOn } from "../try-on/useTryOn";
+import { useReadyOutfits } from "../try-on/useReadyOutfits";
+import { BagPanel } from "./BagPanel";
+import { ClothesStrip } from "./ClothesStrip";
+import { CommandBar } from "./CommandBar";
+import { StageIntro } from "./StageIntro";
+import { TalkLog } from "./TalkLog";
+import { WornCard } from "./WornCard";
+
+// 두 화면은 같은 칸을 다르게 늘어놓은 것이다. 강아지와 입력칸은 그대로 남아서 3D를 다시 불러오지 않는다.
+const STAGE =
+  "[grid-template-areas:'talk'_'dog'_'side'_'bar'_'strip'] lg:[grid-template-areas:'talk_dog_side'_'strip_strip_strip'_'bar_bar_bar'] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto]";
+const TALK =
+  "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
+const APPEAR = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
+
+/** 콩이 무대에서 시작해, 말을 걸면 대화와 고른 옷이 함께 보이는 화면으로 넘어간다. */
+export function AgentFlow() {
+  const profile = useDogProfile();
+  const petId = profile.status === "ready" ? profile.dog?.petId : null;
+  const start = useWorkspaceStart(profile.status === "loading" ? undefined : petId ?? null);
+  return <Flow key={start.key} owner={start.owner} profile={profile} />;
+}
+
+function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<typeof useDogProfile> }) {
+  const pet = profile.status === "ready" ? profile.dog : null;
+  const petName = pet?.name ?? null;
+  const [text, setText] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const chat = useClothingTurn(pet?.petId ?? null, owner);
+  const { turn } = chat;
+  const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
+  const tryOn = useTryOn(profile);
+  const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
+  const toggleWorn = (productId: string) => onCardAction({ productId, actionLabel: "입혀보기" });
+
+  const clothes = useMemo(() => pickHomeProducts(fetchRecommendations({
+    pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
+  }), "clothes"), [pet]);
+  const worn = clothes.find(({ productId }) => productId === wornProductId) ?? null;
+  const answer = turn?.status === "answered" ? turn.answer : undefined;
+  useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, answer), wornProductId);
+
+  const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
+  const send = (message: string) => {
+    const trimmed = message.trim();
+    if (!trimmed || isBusy) return;
+    setText("");
+    window.scrollTo({ top: 0 }); // 휴대폰에서는 답변이 맨 위에 나온다
+    void chat.send(trimmed, (draft) => setText((current) => current || draft));
+  };
+  const startOver = () => {
+    chat.clear();
+    setText("");
+    inputRef.current?.focus({ preventScroll: true });
+  };
+  const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
+    : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
+
+  return (
+    <div
+      className="flex flex-1 flex-col bg-personalized transition-colors duration-500 motion-reduce:transition-none"
+      style={wornHex ? { backgroundColor: `color-mix(in srgb, ${wornHex} 22%, white)` } : undefined}
+    >
+      <div
+        className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE}`}
+      >
+        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
+          {turn ? (
+            <TalkLog chat={chat} turn={turn} needsLogin={profile.status === "ready" && profile.needsLogin}
+              onRetry={() => send(turn.text)} onStartOver={startOver} />
+          ) : (
+            <StageIntro worn={worn} notice={notice} isBusy={isBusy} onAsk={send} />
+          )}
+        </section>
+
+        <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
+          <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
+            showTryOnBar={Boolean(turn) || !worn} showTestPickers={false} />
+        </div>
+
+        {turn ? (
+          <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
+            <BagPanel petName={petName} turn={turn} wornProductId={wornProductId} onTryOn={toggleWorn} />
+          </aside>
+        ) : (
+          <>
+            <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
+              {worn && <WornCard worn={worn} tryOn={tryOn} />}
+            </aside>
+            <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
+              <ClothesStrip clothes={clothes} wornProductId={wornProductId} onTryOn={toggleWorn} />
+            </div>
+          </>
+        )}
+
+        <div className="mx-auto w-full max-w-[760px] [grid-area:bar]">
+          <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
+            text={text} onChange={setText} onSend={() => send(text)} isBusy={isBusy} />
+        </div>
+      </div>
+    </div>
+  );
+}

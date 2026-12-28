@@ -1,6 +1,6 @@
 "use client";
 
-import type { ActiveCondition, ProductCategory } from "../types";
+import type { ActiveCondition, ProductCategory } from "../../types";
 
 const CATEGORY_TABS: Array<{ id: ProductCategory; label: string }> = [
   { id: "all", label: "전체" },

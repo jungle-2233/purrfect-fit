@@ -1,7 +1,7 @@
 "use client";
 
-import { DEV_TEST_UTTERANCES, RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
-import type { ScenarioId } from "../types";
+import { DEV_TEST_UTTERANCES, RECOMMENDATION_SCENARIOS } from "../../fixtures/scenarios";
+import type { ScenarioId } from "../../types";
 
 interface ScenarioToggleBarProps {
   scenarioId: ScenarioId;
