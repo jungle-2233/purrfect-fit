@@ -177,6 +177,8 @@ def _find(db: Session, user_id: UUID, review_id: UUID, lock: bool = False) -> Re
 def questions_for(category: str, has_size: bool) -> tuple[str, ...]:
     """상품 종류마다 보호자에게 묻는 속성. 화면은 구매 기록의 questions로 받아 그대로 묻는다."""
     if category in ("food", "snack"):
+        return ("appetite", "after_eating", "kibble_size")
+    if category == "health":  # 영양제도 먹는 것이지만 알갱이 크기는 묻지 않는다
         return ("appetite", "after_eating")
     if has_size:
         return ("size", "comfort")

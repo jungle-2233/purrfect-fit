@@ -175,10 +175,18 @@ def test_answers_must_match_the_product_questions(client, db, user):
     assert write(client, clothes, pet_id, answers=wrong_value).status_code == 422
     assert write(client, snack, pet_id).status_code == 422
 
-    snack_answers = {"appetite": "well", "afterEating": "fine"}
-    assert write(client, snack, pet_id, answers=snack_answers).status_code == 422
-    snack_answers = {"appetite": "well", "after_eating": "fine"}
+    eaten = {"appetite": "well", "after_eating": "fine"}
+    assert write(client, snack, pet_id, answers=eaten).status_code == 422  # 알갱이 크기가 빠졌다
+    wrong_name = {"appetite": "well", "afterEating": "fine", "kibble_size": "small"}
+    assert write(client, snack, pet_id, answers=wrong_name).status_code == 422
+    assert write(client, snack, pet_id, answers=eaten | {"kibble_size": "big"}).status_code == 422
+    snack_answers = eaten | {"kibble_size": "just_right"}
     assert write(client, snack, pet_id, answers=snack_answers).status_code == 201
+
+    # 영양제는 먹은 정도와 먹은 뒤만 묻는다
+    health = buy(db, user, category="health", size_label=None)
+    assert write(client, health, pet_id, answers=snack_answers).status_code == 422
+    assert write(client, health, pet_id, answers=eaten).status_code == 201
     toy_answers = {"satisfaction": "good", "comfort": "awkward"}
     assert write(client, toy, pet_id, answers=toy_answers).json()["sizeLabel"] is None
 
@@ -263,14 +271,16 @@ def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
 def test_questions_from_my_purchases_are_what_the_review_accepts(client, db, user):
     pet_id = add_pet(client)
     values = {"appetite": "well", "after_eating": "fine", "satisfaction": "good"}
-    values |= CLOTHES_ANSWERS
+    values |= CLOTHES_ANSWERS | {"kibble_size": "large"}
     buy(db, user, category="snack", size_label=None)
+    buy(db, user, category="health", size_label=None)
     buy(db, user, category="toy", size_label=None)
     buy(db, user)
 
     purchases = client.get("/api/orders/me").json()
     assert sorted(purchase["questions"] for purchase in purchases) == [
         ["appetite", "after_eating"],
+        ["appetite", "after_eating", "kibble_size"],
         ["satisfaction", "comfort"],
         ["size", "comfort"],
     ]
