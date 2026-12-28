@@ -21,7 +21,7 @@
 - 같은 사용자가 같은 키로 다시 요청하면 현재 가격·재고·판매 상태를 확인하기 전에 저장된 주문과 비교합니다. 같은 내용이면 기존 주문 번호를 반환하고, 다른 내용이면 HTTP 409로 거절합니다. 최초 저장이 실패해 롤백됐다면 같은 키로 다시 시도할 수 있습니다.
 - 상품과 옵션별 수량 합계, 받는 분·연락처·우편번호·주소·상세 주소, 배송 요청사항, 결제수단을 비교합니다. 상품 순서와 동일 옵션의 행 분할은 결과에 영향을 주지 않습니다.
 - 응답을 받지 못하면 동일 키와 내용으로 먼저 결과를 확인합니다. 의도적으로 다시 구매할 때는 같은 상품이라도 새 키를 발급합니다.
-- 현재 화면은 브라우저의 테스트 주문 기록으로 저장 결과를 확인합니다. 주문 생성 API 연결(#11) 때는 서버에 기존 키와 주문 내용을 다시 보내 확인해야 합니다. 주문 번호와 요청 키는 서로 다릅니다.
+- 주문 번호와 요청 키는 서로 다릅니다. 응답 유실과 새로고침 시 `POST /api/orders/attempt`에 `expectedUserId`, `idempotencyKey`를 보내 저장된 영수증 또는 `null`을 받습니다. 생성과 같은 잠금으로 진행 중인 저장을 기다립니다. 탭에 요청 키, 주문 내용의 해시, 장바구니 복구용 상품 정보만 남기고 배송지 원문은 추가 저장하지 않습니다.
 
 ## ✅ 주문 시 판매 상태 검증
 
@@ -29,12 +29,25 @@
 - 한 항목이라도 검증에 실패하면 주문 전체를 중단하고 재고를 유지합니다. 기존 HTTP 409의 `detail` 문자열에 공통 구매 불가 문구와 다른 항목의 가격 변경·재고 부족 사유를 함께 보냅니다.
 - 주문 확정과 판매자 설정 쓰기는 상품 행을 ID 순서로 먼저 잠급니다. 주문이 잠금을 얻은 뒤 판매 상태를 다시 읽습니다.
 
+## ✅ 테스트 주문 생성과 완료 화면 (#11, 이정욱)
+
+- 로그인 후 장바구니와 즉시 구매 모두 `POST /api/orders`를 호출합니다. 실제 결제는 하지 않습니다. 주문자는 인증 세션으로 결정하며 `expectedUserId`는 화면을 작성한 계정이 맞는지 확인하는 용도입니다. 다르면 409로 중단합니다.
+- 요청에는 `expectedUserId`, `idempotencyKey`, `checkout`(아래 주문의 수령인부터 결제수단까지), `items`(각각 `productId`, `optionId`, `quantity`, `expectedUnitPrice`)를 보냅니다. 총액은 서버에서 계산합니다. 판매자 구분 없이 전체 상품 합계 50,000원 미만은 배송비 3,000원, 이상은 무료입니다.
+- 성공 시 200과 아래 주문 전체를 반환합니다. 상품별 409는 기존 `detail` 문구와 함께 `issues` 배열에 `productId`, `optionId`, `codes`를 보냅니다. 코드는 `price_changed`, `out_of_stock`, `unavailable`입니다. 가격이 달라지면 다시 확인받습니다.
+- 성공한 장바구니 주문만 구매 수량을 뺍니다. 정리 실패는 주문 완료와 별도로 안내합니다. 바로 구매 및 주문 실패 시 장바구니를 유지합니다. 완료 화면의 구매 기록은 `GET /api/orders/me`로 확인합니다.
+- 주문서에서만 `GET /api/orders/recent-addresses?expectedUserId=…`로 본인의 중복 없는 최근 배송지 최대 5개를 받습니다. 응답에는 `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`만 포함합니다. 브라우저 테스트 기록은 이관하거나 삭제하지 않습니다.
+
+## #23 연동 명세 · 이서연 담당, #11 구현 범위 밖
+
+- 본인 주문 목록 `GET /api/orders`는 주문 번호별 최신순 10건씩 ‘더 보기’로 이어서 조회합니다. 주문 번호·시각, 상품 목록과 상품별 실제 배송 상태, 상품 합계·배송비·총액을 표시합니다. 수령인·연락처·주소·배송 요청은 목록에서 제외합니다.
+- 자주 산 상품은 서버 주문을 기준으로 계산합니다. 후기용 `GET /api/orders/me` 계약은 유지합니다. 별도 주문 상세 화면과 상세 조회 API는 이번 범위에서 제외합니다.
+
 ## 형식
 
 | 이름 | 필드 |
 | --- | --- |
-| 주문 | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
-| 주문한 상품 하나 | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice` |
+| 주문 ✅ | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
+| 주문한 상품 하나 ✅ | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice`, `status`, `imageUrl` |
 | 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `purchasedOn`, `status`(배송 상태. `delivered`여야 후기를 쓸 수 있다). `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
 
-`orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다. 지금 프론트 코드에는 아직 없어서 추가해야 합니다.
+`orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다.

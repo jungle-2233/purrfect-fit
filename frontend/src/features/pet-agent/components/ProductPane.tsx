@@ -48,7 +48,7 @@ export function ProductPane({ view, isLeaving, onScroll, children }: ProductPane
               isOutgoing ? "lg:overflow-y-hidden" : "lg:overflow-y-auto"
             } ${layer.view === "results" ? "lg:bottom-[12px]" : "lg:bottom-0"} ${SCROLLBAR}`}
           >
-            <div className="w-[calc(100cqw-16px)]">{layer.content}</div>
+            <div className="w-[calc(100cqw-16px)] max-sm:w-[calc(100cqw-12px)]">{layer.content}</div>
           </div>
         );
       })}

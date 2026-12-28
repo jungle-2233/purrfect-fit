@@ -12,6 +12,7 @@ from app.core import storage
 from app.core.images import Image
 from app.orders.models import Order, OrderItem
 from app.pets import service as pets_service
+from app.pets.schemas import PetRead
 from app.products.models import Product, ProductOption, ProductSize
 from app.reviews.models import Review, ReviewImage
 from app.reviews.schemas import ReviewCreate, ReviewList, ReviewRead, ReviewUpdate
@@ -38,20 +39,37 @@ def review_stats(db: Session, product_ids: Collection[UUID]) -> dict[UUID, Revie
     return {product_id: found.get(product_id, ReviewStats(0, None)) for product_id in product_ids}
 
 
-def list_product_reviews(db: Session, product_id: UUID, limit: int, offset: int) -> ReviewList:
+def list_product_reviews(
+    db: Session, product_id: UUID, limit: int, offset: int, pet: PetRead | None = None
+) -> ReviewList:
+    """최신순으로 준다. pet을 주면 그 강아지와 몸무게, 가슴둘레가 가까운 후기를 앞에 둔다."""
     stats = review_stats(db, [product_id])[product_id]
-    reviews = db.scalars(
+    newest = (
         select(Review)
         .where(Review.product_id == product_id)
         .order_by(Review.created_at.desc(), Review.id)
-        .limit(limit)
-        .offset(offset)
     )
+    if pet is None:
+        reviews = list(db.scalars(newest.limit(limit).offset(offset)))
+    else:
+        # shortcut: 상품의 후기를 모두 읽어 정렬한다, 후기가 상품당 수천 개가 되면 DB에서 정렬한다
+        ordered = sorted(db.scalars(newest), key=lambda review: _closeness(review, pet))
+        reviews = ordered[offset : offset + limit]
     return ReviewList(
         total_count=stats.count,
         rating_average=stats.rating_average,
-        reviews=_read(db, list(reviews)),
+        reviews=_read(db, reviews),
     )
+
+
+def _closeness(review: Review, pet: PetRead) -> float:
+    """그 강아지와 몸무게, 가슴둘레가 얼마나 다른지. 작을수록 가깝고, 견줄 값이 없으면 맨 뒤다."""
+    if pet.weight_kg is None or review.weight_kg is None:
+        return float("inf")
+    distance = abs(review.weight_kg - pet.weight_kg) / pet.weight_kg
+    if pet.chest_cm is not None and review.chest_cm is not None:
+        distance += abs(review.chest_cm - pet.chest_cm) / pet.chest_cm
+    return distance
 
 
 def list_my_reviews(db: Session, user_id: UUID) -> list[ReviewRead]:

@@ -1,8 +1,8 @@
 import re
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import ConfigDict, field_validator
+from pydantic import ConfigDict, Field, StrictInt, field_validator
 
 from app.core.schemas import ApiModel
 
@@ -80,3 +80,55 @@ class PurchaseRead(ApiModel):
     status: str  # 배송 상태. delivered여야 후기를 쓸 수 있다
     review_id: UUID | None
     questions: list[str]  # 후기에서 물을 속성 이름. 예: ["size", "comfort"]
+
+
+class SelectionInput(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product_id: UUID
+    option_id: UUID
+    quantity: StrictInt = Field(gt=0)
+    expected_unit_price: StrictInt = Field(ge=0)
+
+
+class AttemptInput(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_user_id: UUID
+    idempotency_key: UUID
+
+
+class CreateOrderInput(AttemptInput):
+    checkout: CheckoutInput
+    items: list[SelectionInput] = Field(min_length=1)
+
+
+class DeliveryRead(ApiModel):
+    recipient_name: str
+    phone: str
+    postal_code: str
+    address: str
+    address_detail: str | None
+
+
+class ReceiptItem(ApiModel):
+    order_item_id: UUID
+    product_id: UUID
+    option_id: UUID
+    name: str
+    option: str
+    quantity: int
+    unit_price: int
+    status: str
+    image_url: str
+
+
+class ReceiptRead(DeliveryRead):
+    order_id: UUID
+    created_at: datetime
+    subtotal: int
+    shipping: int
+    total: int
+    delivery_request: str | None
+    payment_method: str
+    items: list[ReceiptItem]

@@ -144,6 +144,20 @@ export function checkoutCart<T, P extends SaleItem>(
 }
 
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]): CartLine[] {
+  if (action.type === "purchased") {
+    assertUnchanged(lines, action.expected);
+    const selected = selectedLines(lines);
+    if (action.items.some(item => !selected.some(line =>
+      match(line, item) && item.quantity > 0 && item.quantity <= line.quantity))) {
+      throw new Error("주문한 상품과 장바구니가 달라졌어요.");
+    }
+    return lines.flatMap(line => {
+      const purchased = action.items.find(item => match(line, item));
+      if (!purchased) return [line];
+      const quantity = line.quantity - purchased.quantity;
+      return quantity ? [{ ...line, quantity }] : [];
+    });
+  }
   if (action.type === "addMany") {
     return action.lines.reduce((current, line) => updateCart(current, { ...line, type: "add" }, items), lines);
   }

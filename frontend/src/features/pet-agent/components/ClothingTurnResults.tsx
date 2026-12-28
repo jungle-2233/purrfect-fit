@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { productImage } from "@/entities/product/api";
 import { useWishlist } from "@/entities/product/useWishlist";
-import { CARD_GRID } from "../closetLayout";
+import { CARD_GRID, CARD_PHOTO } from "../closetLayout";
 import type { ClothingRecommendation, ClothingTurnResponse } from "../types";
 import { CARD_HIT_AREA, DisplayCard } from "./ProductCard";
 
@@ -57,8 +57,8 @@ export function ClothingSearchSkeleton() {
       <div className="mb-2 h-5 w-32 rounded-full bg-surface-muted" />
       <div className={`${CARD_GRID} motion-safe:animate-pulse`}>
         {[0, 1, 2].map((index) => (
-          <div key={index} className="rounded-[20px] border border-surface-border bg-surface p-[11px] max-sm:not-first:hidden max-lg:last:hidden">
-            <div className="h-[calc(var(--card-height)-142px)] rounded-[14px] bg-surface-muted" />
+          <div key={index} className="rounded-[20px] border border-surface-border bg-surface p-[11px] max-sm:p-[8px] max-lg:last:hidden">
+            <div className={`rounded-[14px] bg-surface-muted ${CARD_PHOTO}`} />
             <div className="mt-3 h-4 w-4/5 rounded-full bg-surface-muted" />
             <div className="mt-3 h-3 w-2/5 rounded-full bg-surface-muted" />
             <div className="mt-5 h-3 w-3/4 rounded-full bg-surface-muted" />

@@ -130,19 +130,22 @@ class OrderCheckout:
             self.db.rollback()
             raise
 
+    def find_attempt(self, key: UUID) -> Order | None:
+        # 아직 주문 행이 없을 때도 동일 요청은 직렬화한다. 잠금 대기 후 별도 SELECT로
+        # 먼저 커밋된 주문을 읽는다. 해시가 겹쳐도 실제 조회는 두 UUID를 모두 비교한다.
+        lock_id = func.hashtextextended(f"orders:{self.user_id}:{key}", 0)
+        self.db.execute(select(func.pg_advisory_xact_lock(lock_id)))
+        return self.db.scalar(
+            select(Order).where(Order.user_id == self.user_id, Order.idempotency_key == key)
+        )
+
     def _replay(
         self,
         key: UUID,
         checkout: dict[str, object],
         selections: list[OrderSelection],
     ) -> UUID | None:
-        # 아직 주문 행이 없을 때도 동일 요청은 직렬화한다. 잠금 대기 후 별도 SELECT로
-        # 먼저 커밋된 주문을 읽는다. 해시가 겹쳐도 실제 조회는 두 UUID를 모두 비교한다.
-        lock_id = func.hashtextextended(f"orders:{self.user_id}:{key}", 0)
-        self.db.execute(select(func.pg_advisory_xact_lock(lock_id)))
-        order = self.db.scalar(
-            select(Order).where(Order.user_id == self.user_id, Order.idempotency_key == key)
-        )
+        order = self.find_attempt(key)
         if order is None:
             return None
 
