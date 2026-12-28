@@ -13,6 +13,7 @@ export function usePetModel() {
   const profile = useDogProfile();
   const dog = profile.status === "ready" ? profile.dog : null;
   const petId = dog?.petId ?? null;
+  const [tries, setTries] = useState(0);
   const [loaded, setLoaded] = useState<{ petId: string; model: PetModel | null } | null>(null);
 
   useEffect(removeOldPetModel, []);
@@ -21,6 +22,7 @@ export function usePetModel() {
 
   async function retry() {
     if (petId === null) return;
+    setTries((count) => count + 1);
     try {
       const latest = await fetchDogProfile(); // 다른 탭에서 사진을 바꿨을 수 있다
       if (latest?.petId === petId) await retryPetModel(petId, imagesOf(latest));
@@ -31,7 +33,7 @@ export function usePetModel() {
 
   // 강아지가 바뀐 직후에는 loaded가 앞 강아지의 것이라 쓰지 않는다.
   const isLoaded = loaded !== null && loaded.petId === petId;
-  const custom = useCustomDog(dog, isLoaded && loaded.model !== null && loaded.model.status !== "processing");
+  const custom = useCustomDog(dog, tries);
   return {
     isLoading: profile.status === "loading" || (petId !== null && !isLoaded) || custom.isOpening,
     model: isLoaded ? loaded.model : null,

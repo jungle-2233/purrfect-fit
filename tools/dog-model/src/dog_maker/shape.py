@@ -402,9 +402,10 @@ _POOL = ThreadPoolExecutor(CORES)
 
 
 def spread(f, *many):
-    """점 묶음마다 f를 여러 코어로 나눠 계산한다. 잘게 나누면 스레드끼리 차례를 기다리느라 더 느려져서, 이어 붙여 4만~20만 점씩 크게 나눈다"""
+    """점 묶음마다 f를 여러 코어로 나눠 계산한다. 5만 점보다 잘게 나누면 스레드끼리 차례를 기다리느라, 크게 나누면 메모리를 오가느라 느려진다"""
+    many = [p.astype(np.float32, copy=False) for p in many]
     n = [p.size // 3 for p in many]
-    w = max(min(CORES, sum(n) // 60000), sum(n) // 200000, min(CORES, sum(n) // 40000, 2))
+    w = sum(n) // 50000
     if w < 2 or min(n) < 20000 or getattr(_seen, "inside", False):
         return [f(p) for p in many]  # 이미 나눠 맡은 일 안에서는 더 나누지 않는다
     r = list(
@@ -481,7 +482,8 @@ def field(f, x, y, z, stride=4):
         t = (axes[k] - few[k][i]) / (few[k][i + 1] - few[k][i])
         t = t.reshape([-1 if a == k else 1 for a in range(3)]).astype(np.float32)
         d = np.take(d, i, k) * (1 - t) + np.take(d, i + 1, k) * t
-    near = np.stack(np.nonzero(np.abs(d) < 2.0 * stride * (x[1] - x[0])), -1)
+    # 이웃 값으로 채운 거리는 성긴 칸의 대각선 절반(0.87칸)까지 틀릴 수 있다. 겉면에서 한 칸 안은 모두 다시 잰다
+    near = np.stack(np.nonzero(np.abs(d) < (0.87 * stride + 1) * (x[1] - x[0])), -1)
     d[tuple(near.T)] = f(np.stack([a[near[:, k]] for k, a in enumerate(axes)], -1))
     return d
 
@@ -573,8 +575,11 @@ def _sdf(p):
     return smax(b, -op, 0.0015)
 
 
-def grad(f, p, e=4e-4):
+def grad(f, p, e=4e-4, here=None):
+    """거리가 커지는 쪽. p에서 잰 거리(here)를 알면 한쪽만 더 재서 절반만 계산한다"""
     d = [V(*(e if i == k else 0 for i in range(3))) for k in range(3)]
+    if here is not None:
+        return nrm(np.stack(spread(f, *(shift(np.add, p, v) for v in d)), -1) - here[:, None])
     a = spread(f, *(shift(op, p, v) for v in d for op in (np.add, np.subtract)))
     return nrm(np.stack([a[2 * k] - a[2 * k + 1] for k in range(3)], -1))
 

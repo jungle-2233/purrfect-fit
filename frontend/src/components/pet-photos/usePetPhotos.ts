@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { readPhotoEarly } from "@/entities/pet/customDog";
 import { isFrontMissing } from "@/entities/pet/images";
 import type { PetImage, PetImageAngle } from "@/entities/pet/types";
 import { checkPhoto, shrinkPhoto } from "@/lib/photo";
@@ -44,8 +45,10 @@ export function usePetPhotos(
     });
     if (latest.current[angle] !== turn) return;
     setLoading((current) => ({ ...current, [angle]: false }));
-    if (imageUrl) onChange(angle, imageUrl);
-    else setErrors((current) => ({ ...current, [angle]: "사진을 읽지 못했어요. 다른 사진을 골라 주세요." }));
+    if (imageUrl) {
+      readPhotoEarly({ angle, imageUrl });
+      onChange(angle, imageUrl);
+    } else setErrors((current) => ({ ...current, [angle]: "사진을 읽지 못했어요. 다른 사진을 골라 주세요." }));
   }
 
   const needsFront = isFrontMissing(images);

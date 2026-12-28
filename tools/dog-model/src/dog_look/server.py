@@ -18,8 +18,7 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import AfterValidator, BaseModel, Field
 
-from .models import load_models
-from .reader import VIEWS, Failure, read_look
+from .reader import VIEWS, Failure, get_ready, read_look
 
 HOST, PORT = "127.0.0.1", 8100
 MAX_PHOTOS = len(VIEWS)
@@ -49,7 +48,7 @@ class LookRequest(BaseModel):
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
-    load_models()
+    get_ready()
     yield
 
 
