@@ -19,7 +19,7 @@ export function AuthHeader({
             |
           </span>
           <Link
-            href="/#exhibitions"
+            href="/shop#exhibitions"
             className="whitespace-nowrap underline decoration-[#b89b8d] underline-offset-2 hover:text-white"
           >
             겨울 산책 준비 기획전 보기

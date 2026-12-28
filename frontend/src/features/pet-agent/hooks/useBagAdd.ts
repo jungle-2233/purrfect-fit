@@ -8,13 +8,13 @@ import { optionToAdd } from "../bag";
 export function useBagAdd() {
   const { dispatch, ready, error } = useCart();
   const [isAdding, setIsAdding] = useState(false);
-  const [notAdded, setNotAdded] = useState<string[]>([]);
+  const [notAdded, setNotAdded] = useState<{ names: string[]; hasAdded: boolean } | null>(null);
 
   /** 하나라도 담았으면 true */
   async function add(items: ShoppingProduct[]): Promise<boolean> {
     if (!ready || isAdding) return false;
     setIsAdding(true);
-    setNotAdded([]);
+    setNotAdded(null);
     const details = await Promise.allSettled(items.map(({ productId }) => getProduct(productId)));
     const failed = items.filter((item, index) => {
       const detail = details[index];
@@ -25,13 +25,16 @@ export function useBagAdd() {
         [purchaseProduct(detail.value)],
       );
     });
-    setNotAdded(failed.map(({ name }) => name));
+    const hasAdded = failed.length < items.length;
+    if (failed.length) setNotAdded({ names: failed.map(({ name }) => name), hasAdded });
     setIsAdding(false);
-    return failed.length < items.length;
+    return hasAdded;
   }
 
-  const problem = notAdded.length
-    ? `${notAdded.join(", ")}은(는) 담지 못했어요. 상품 화면에서 옵션을 확인해 주세요.`
-    : null;
-  return { add, isAdding, ready: ready && !isAdding, problem: error || problem };
+  const problem = notAdded && [
+    `${notAdded.names.join(", ")}은(는) 담지 못했어요.`,
+    error || "상품 화면에서 옵션을 확인해 주세요.",
+    notAdded.hasAdded && "나머지는 담겼어요.",
+  ].filter(Boolean).join(" ");
+  return { add, isAdding, ready: ready && !isAdding, problem: problem || error };
 }

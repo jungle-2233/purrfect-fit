@@ -5,21 +5,21 @@ const AUTH_ROUTES = new Set(["/login", "/signup"]);
  */
 export function resolveSafeReturnPath(raw: string | null | undefined): string {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) {
-    return "/";
+    return "/pet-agent";
   }
 
   try {
     const resolved = new URL(raw, "http://localhost");
     if (resolved.origin !== "http://localhost") {
-      return "/";
+      return "/pet-agent";
     }
   } catch {
-    return "/";
+    return "/pet-agent";
   }
 
   const [pathname] = raw.split(/[?#]/, 1);
   if (AUTH_ROUTES.has(pathname)) {
-    return "/";
+    return "/pet-agent";
   }
 
   return raw;

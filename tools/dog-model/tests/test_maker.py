@@ -21,7 +21,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 from dog_look import models
-from dog_maker import bake, maker, read_photos, rig, server, shape
+from dog_maker import bake, cam, maker, paint, read_photos, rig, server, shape
 from dog_maker.anydog import Any
 from dog_maker.memory import in_pieces
 from dog_maker.table import T
@@ -64,6 +64,45 @@ class Shape(unittest.TestCase):
         near = np.abs(real) < 0.0014
         np.testing.assert_allclose(found[near], real[near], atol=1e-6)
         self.assertTrue(((found < 0) == (real < 0)).all())
+
+
+class BodyColor(unittest.TestCase):
+    def test_finds_the_side_a_photo_was_taken_from(self):
+        points = np.random.default_rng(0).uniform([-0.06, -0.25, 0.0], [0.06, 0.25, 0.3], (300, 3))
+        for yaw in (0, 80, -80, 180):
+            with self.subTest(yaw):
+                truth = cam.start(yaw, 15, 0, 1.2, np.array([0, 0, 0.15]))
+                seen, _ = cam.proj(points, truth, 900, 600, 800)
+                seen[::5] += 150  # 짝을 잘못 지은 자리가 섞여 있어도 찾는다
+                found, off = cam.fit_body(points, seen, np.ones(300), 100, 900, 600, 800)
+                self.assertLess(off, 0.1)
+                again, _ = cam.proj(points, found, 900, 600, 800)
+                self.assertLess(np.median(np.abs(again - seen)), 5)
+
+    def test_black_back_is_fur_and_black_belly_is_shade(self):
+        row, col = np.mgrid[:4, :12]
+        at = np.stack([row.ravel(), col.ravel()], 1).astype(float)
+        nothing = np.zeros(len(at))
+        back = paint.black_fur(at, row.ravel() < 2, nothing)
+        self.assertGreater(back.min(), 0.9)
+        belly = paint.black_fur(at, np.zeros(len(at), bool), nothing)
+        self.assertEqual(belly.max(), 0)
+        collar = paint.black_fur(at, row.ravel() < 2, nothing + 1)
+        self.assertEqual(collar.max(), 0)
+
+    def test_dark_spot_on_leg_goes_away_only_if_another_photo_shows_it_bright(self):
+        up, round_ = np.mgrid[:20, :6]
+        at = np.stack([round_.ravel() * 0.008, np.zeros(120), up.ravel() * 0.01], 1)
+        color = np.full((120, 3), np.log(0.7))
+        spot = np.array([62, 63, 68])
+        color[spot] = np.log(0.1)
+        same = paint.clear_shade(color, at, np.full(120, 0.1))
+        np.testing.assert_allclose(same, color)
+        clean = np.exp(paint.clear_shade(color, at, np.full(120, 0.7)))
+        self.assertGreater(clean[spot].min(), 0.6)
+        color[:60] = np.log(0.05)  # 위쪽이 다 검은 다리는 그대로 둔다
+        half = paint.clear_shade(color, at, np.full(120, 0.7))
+        np.testing.assert_allclose(half[:36], color[:36])
 
 
 class Ear(unittest.TestCase):
