@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -46,8 +46,11 @@ def get_recommendation_feed(
     pet_id: Annotated[UUID | None, Query(alias="petId")] = None,
     category: Annotated[str | None, Query(max_length=50)] = None,
     include_ambiguous: Annotated[bool, Query(alias="includeAmbiguous")] = False,
+    surface: Annotated[Literal["home"] | None, Query()] = None,
 ) -> RecommendationResultView:
     """메인(/) · 목록용 결정론적 맞춤 추천을 반환한다 (LLM 호출 없음)."""
+    if surface == "home":
+        return service.get_home_recommendation_feed(db, user_id, pet_id)
     return service.get_recommendation_feed(
         db,
         user_id,

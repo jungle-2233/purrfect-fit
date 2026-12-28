@@ -10,6 +10,7 @@ from PIL import Image
 from scipy import ndimage as nd
 
 from .dino import MEAN, STD, dino_model
+from .memory import give_back
 from .table import T
 
 DATA = Path(__file__).parent / "data"
@@ -262,7 +263,7 @@ def _ratio(dog):
 
 
 def ready():
-    """AI를 모두 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다"""
+    """AI를 모두 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다. 문장은 이것이 전부라서, 문장 읽는 부분은 치운다"""
     models.load_models()
     dino_model()
     for t in [
@@ -271,6 +272,10 @@ def ready():
         *((t,) for t in WHT + SOL + ONE + TWO + CURLY + BRUSHED + list(SHADE)),
     ]:
         models._see_texts(t)
+    model, processor = models._load("match")
+    del model.text_model
+    del processor.tokenizer
+    give_back()
 
 
 def read(images):

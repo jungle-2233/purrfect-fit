@@ -6,6 +6,10 @@
 		rewrite * /look
 		reverse_proxy dog-look:8100
 	}
+	# 사진으로 3D 강아지를 만드는 서버. 여기도 로그인 확인이 없다. 한 번에 한 마리만 만들고 5마리 넘게 밀리면 안 받는다
+	handle_path /api/dog-maker/* {
+		reverse_proxy dog-maker:8200
+	}
 	handle /api/* {
 		reverse_proxy backend:8000
 	}
