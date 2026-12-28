@@ -13,7 +13,7 @@ import { useCardAction } from "../try-on/useCardAction";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
-import { ClothingTurnResults } from "./ClothingTurnResults";
+import { ClothingSearchSkeleton, ClothingTurnResults } from "./ClothingTurnResults";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
 import { ProposalBanner } from "./ProposalBanner";
@@ -74,8 +74,7 @@ function Workspace({ start, activePet, profileNotice }: {
   const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
   const isSending = turn?.status === "sending";
-  const resultTurn = turn?.status === "sending" ? turn.previous : turn?.status === "answered" ? turn : undefined;
-  const showingPreviousResult = isSending && resultTurn?.answer.status === "evaluated";
+  const resultTurn = turn?.status === "answered" ? turn : undefined;
   const [isBrowsingRecommendations, setIsBrowsingRecommendations] = useState(false);
   const showLiveResults = Boolean(turn && turn.status !== "restored" && !isBrowsingRecommendations);
   const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
@@ -179,8 +178,8 @@ function Workspace({ start, activePet, profileNotice }: {
 
             <ProductArea
               view={view}
-              arrival={showLiveResults && view === "results" ? "unfold" : arrival}
-              contentKey={`${scenarioId}/${view}/${categoryTab}/${resultTurn?.text ?? ""}`}
+              arrival={showLiveResults && view === "results" ? "replace" : arrival}
+              contentKey={`${scenarioId}/${view}/${categoryTab}/${turn?.text ?? ""}`}
               paneScrollRef={paneScrollRef}
               noticeText={noticeText}
             >
@@ -196,18 +195,14 @@ function Workspace({ start, activePet, profileNotice }: {
                   onAction={onCardAction}
                 />
               ) : showLiveResults ? (
-                <div>
-                  <p role="status" className="min-h-6 px-3 text-xs font-medium text-foreground-muted">
-                    {showingPreviousResult ? "이전 추천 · 새 조건으로 찾는 중" : isSending ? "조건에 맞는 옷을 찾는 중" : ""}
-                  </p>
+                <div className="pt-6" aria-busy={isSending}>
+                  {isSending && <ClothingSearchSkeleton />}
                   {resultTurn && (
-                    <div inert={showingPreviousResult} className={showingPreviousResult ? "opacity-65" : undefined}>
-                      <ClothingTurnResults
-                        answer={resultTurn.answer}
-                        wornProductId={wornProductId}
-                        onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
-                      />
-                    </div>
+                    <ClothingTurnResults
+                      answer={resultTurn.answer}
+                      wornProductId={wornProductId}
+                      onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
+                    />
                   )}
                 </div>
               ) : (
