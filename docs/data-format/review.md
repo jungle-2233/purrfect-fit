@@ -12,6 +12,7 @@
 - `answers`에 넣는 코드는 `seed.py`의 `REVIEW_SIZE`, `REVIEW_COMFORT`, `REVIEW_APPETITE`, `REVIEW_AFTER_EATING`, `REVIEW_SATISFACTION`에 있습니다.
 - 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
 - 후기 사진은 후기를 저장한 뒤 `POST /api/reviews/{reviewId}/images`로 한 장씩 올립니다(form의 `file` 칸, 후기 하나에 5장까지). 응답의 `imageUrls`에 올린 순서대로 들어갑니다. 후기를 지우면 사진도 지웁니다. 저장은 `app/core/storage.py`가 맡아, 로컬에서는 `backend/uploads/`에 저장됩니다.
+- 사진 한 장은 `DELETE /api/reviews/{reviewId}/images/{position}`으로 지웁니다. `position`은 `imageUrls`에서의 자리(0부터)입니다. 여러 장을 지울 때는 뒤 자리부터 지웁니다. 새로 올린 사진은 늘 맨 뒤에 옵니다.
 - 판매자 답글은 `reviews`가 아니라 `seller_review_replies`에 저장합니다.
 
 ## 형식
