@@ -2,25 +2,35 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ErrorText } from "@/components/Card";
-import { findProduct, questionsFor } from "../productInfo";
+import { breedName } from "@/entities/pet/breeds";
+import type { DogProfile } from "@/entities/pet/types";
+import { ApiError } from "@/lib/apiClient";
+import { questionsFor } from "../productInfo";
 import type { Purchase } from "../types";
 import { ProductLine } from "./ProductLine";
 
 type Props = {
   purchase: Purchase;
-  dogName: string;
+  dog: DogProfile;
   onClose: () => void;
-  onSubmit: (answers: string[], text: string) => Promise<void>;
+  /** answers는 속성 이름과 답 코드다. 예: { size: "just_right" } */
+  onSubmit: (answers: Record<string, string>, rating: number, text: string) => Promise<void>;
 };
+
+const RATINGS = [1, 2, 3, 4, 5];
+const choice = "flex min-h-12 cursor-pointer items-center justify-center rounded-[10px] border border-(--line) px-2 text-center text-sm font-bold hover:border-(--brand) has-checked:border-(--brand) has-checked:bg-(--brand) has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--brand)";
 
 const MAX_TEXT = 500;
 const button = "h-12 cursor-pointer rounded-[14px] px-7 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-40";
 
-export function ReviewDialog({ purchase, dogName, onClose, onSubmit }: Props) {
+export function ReviewDialog({ purchase, dog, onClose, onSubmit }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const product = findProduct(purchase.productId);
-  const questions = product ? questionsFor(product) : [];
+  const questions = questionsFor(purchase.questions);
+  // 질문 순서대로 고른 답 코드. 아직 안 골랐으면 빈 글자다.
   const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ""));
+  const [rating, setRating] = useState(0);
+  // 어느 아이의 후기로 남는지 보호자가 확인하게 한다.
+  const dogInfo = [breedName(dog.breed), dog.weightKg && `${dog.weightKg}kg`].filter(Boolean).join(", ");
   const [step, setStep] = useState<1 | 2>(1);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -32,9 +42,10 @@ export function ReviewDialog({ purchase, dogName, onClose, onSubmit }: Props) {
     setIsSaving(true);
     setError("");
     try {
-      await onSubmit(answers, text);
-    } catch {
-      setError("후기를 저장하지 못했어요. 다시 눌러 주세요.");
+      await onSubmit(Object.fromEntries(questions.map(({ name }, index) => [name, answers[index]])), rating, text);
+    } catch (error) {
+      // 다른 탭에서 이미 쓴 후기(409)는 다시 눌러도 저장되지 않아 서버가 준 이유를 보여 준다.
+      setError(error instanceof ApiError && error.status === 409 ? error.message : "후기를 저장하지 못했어요. 다시 눌러 주세요.");
       setIsSaving(false);
     }
   }
@@ -48,14 +59,15 @@ export function ReviewDialog({ purchase, dogName, onClose, onSubmit }: Props) {
       </div>
 
       <div className="border-b border-(--line) py-5">
-        <ProductLine productId={purchase.productId} option={purchase.option} />
+        <ProductLine productId={purchase.productId} name={purchase.name} option={purchase.option} />
+        <p className="mt-3 text-[13px] text-(--sub)">{dog.name}{dogInfo && `(${dogInfo})`}의 후기예요.</p>
       </div>
 
       <p className="flex flex-wrap items-center justify-center gap-2 border-b border-(--line) py-6 text-[15px] font-bold">
-        {dogName}에게
-        {questions.map(({ title, blank }, index) => (
+        {dog.name}에게
+        {questions.map(({ title, blank, choices }, index) => (
           <span key={title} className={`rounded-lg px-3 py-1.5 ${answers[index] ? "bg-(--chip) text-(--brand)" : "bg-(--field) text-(--sub)"}`}>
-            {answers[index] || blank}
+            {choices.find(({ code }) => code === answers[index])?.label ?? blank}
           </span>
         ))}
       </p>
@@ -66,23 +78,35 @@ export function ReviewDialog({ purchase, dogName, onClose, onSubmit }: Props) {
             <fieldset key={title} className="mt-6">
               <legend className="mb-3 text-base font-bold">{title}</legend>
               <div className="grid gap-2 sm:grid-cols-3">
-                {choices.map((choice) => (
-                  <label key={choice} className="flex min-h-12 cursor-pointer items-center justify-center rounded-[10px] border border-(--line) px-2 text-center text-sm font-bold hover:border-(--brand) has-checked:border-(--brand) has-checked:bg-(--brand) has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--brand)">
+                {choices.map(({ code, label }) => (
+                  <label key={code} className={choice}>
                     <input
                       type="radio"
                       name={title}
-                      checked={answers[index] === choice}
-                      onChange={() => setAnswers(answers.map((answer, i) => (i === index ? choice : answer)))}
+                      checked={answers[index] === code}
+                      onChange={() => setAnswers(answers.map((answer, i) => (i === index ? code : answer)))}
                       className="sr-only"
                     />
-                    {choice}
+                    {label}
                   </label>
                 ))}
               </div>
             </fieldset>
           ))}
+          <fieldset className="mt-6">
+            <legend className="mb-3 text-base font-bold">별점을 골라 주세요</legend>
+            <div className="grid grid-cols-5 gap-2">
+              {RATINGS.map((value) => (
+                <label key={value} className={choice}>
+                  <input type="radio" name="rating" checked={rating === value} onChange={() => setRating(value)} className="sr-only" />
+                  <span aria-hidden="true">★ </span>
+                  {value}점
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div className="mt-8 flex justify-end">
-            <button type="button" disabled={!questions.length || answers.includes("")} onClick={() => setStep(2)} className={`${button} bg-(--brand) text-white`}>다음</button>
+            <button type="button" disabled={!questions.length || answers.includes("") || !rating} onClick={() => setStep(2)} className={`${button} bg-(--brand) text-white`}>다음</button>
           </div>
         </>
       ) : (

@@ -1,7 +1,31 @@
-export type Purchase = { id: string; productId: string; option: string; purchasedOn: string };
+/** 산 상품 하나. id는 주문한 상품 번호(orderItemId)다. reviewId가 있으면 이미 후기를 썼다. */
+export type Purchase = {
+  id: string;
+  productId: string;
+  name: string; // 주문할 때의 상품 이름
+  option: string;
+  purchasedOn: string;
+  reviewId: string | null;
+  questions: string[]; // 후기에서 물을 속성 이름. 예: ["size", "comfort"]
+};
 
-/** id는 구매 id와 같다. 산 상품 하나에 후기 하나만 쓴다. */
-export type MyReview = Purchase & { writtenOn: string; answers: string[]; text: string; isExample?: boolean };
+/** 서버에 저장된 내 후기. answers는 속성 이름과 답 코드다. 예: { size: "just_right" } */
+export type SavedReview = {
+  id: string;
+  productId: string;
+  orderItemId: string | null;
+  writtenOn: string;
+  answers: Record<string, string>;
+  text: string;
+};
+
+/** 화면에 보여 줄 내 후기. answers는 화면 문구다. */
+export type MyReview = { id: string; productId: string; name: string; option: string; writtenOn: string; answers: string[]; text: string };
+
+/** 후기 모음에 보여 줄 상태. login은 로그인해야 볼 수 있다는 뜻이다. */
+export type ReviewState =
+  | { status: "loading" | "failed" | "login" }
+  | { status: "ready"; purchases: Purchase[]; reviews: SavedReview[] };
 
 /** 두 번 이상 주문한 상품. option은 마지막에 산 옵션이다. */
 export type FrequentPurchase = { productId: string; option: string; times: number; lastOn: string; isExample?: boolean };

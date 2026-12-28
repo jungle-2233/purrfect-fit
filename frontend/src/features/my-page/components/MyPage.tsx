@@ -41,9 +41,9 @@ export function MyPage({ inquiries, frequentExamples }: { inquiries: MyInquiry[]
           <p className="text-[13px] text-(--sub)">치수와 알레르기는 몰라도 괜찮아요. 나중에 넣을 수 있어요.</p>
         </section>
       )}
-      {/* 예시 구매와 후기, 문의는 등록한 아이가 있을 때만 보여 준다. */}
+      {/* 예시 구매와 문의는 등록한 아이가 있을 때만 보여 준다. */}
       <FrequentSection examples={dog ? frequentExamples : []} limit={3} />
-      <ActivityCards reviews={reviews.filter((review) => dog || !review.isExample)} inquiries={dog ? inquiries : []} />
+      <ActivityCards reviews={reviews} inquiries={dog ? inquiries : []} />
       <Shortcuts dogName={dog?.name} />
     </MyPageFrame>
   );
