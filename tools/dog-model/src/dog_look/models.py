@@ -3,9 +3,14 @@
 모두 Apache-2.0이고 유료 API는 쓰지 않는다.
 """
 
-from collections.abc import Mapping, Sequence
+import hashlib
+import os
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from copy import copy
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, wraps
 
 import numpy as np
 import torch
@@ -30,7 +35,13 @@ MATCH = ("google/siglip2-base-patch16-224", "75de2d55ec2d0b4efc50b3e9ad70dba96a7
 ANIMALS = {"dog", "cat", "sheep", "teddy bear", "horse", "cow", "bear"}
 # 또렷한 강아지 사진은 대개 0.85를 넘었고, 아무것도 없는 잡음 그림도 0.53까지 나왔다
 FOUND = 0.6
+SEGMENT_SIDE = 1024  # SAM 2가 배운 그림 크기
 ANIMAL_POSE = 3  # ViTPose++에서 동물 관절을 찾는 번호
+
+# 진짜 코어 수. 컴퓨터가 코어 하나를 둘로 나눠 보여 줘도 하나로 센다
+CORES = torch.get_num_threads()
+TEAM = min(os.cpu_count() or 1, 4)  # 한 번에 읽는 사진 수. 많을수록 메모리를 더 쓴다
+KEEP = 10  # 답을 기억하는 사진 수
 
 # 관절 번호
 NOSE, EYES, EARS, SHOULDERS, PAWS, HIPS = 0, (1, 2), (3, 4), (5, 6), (9, 10), (11, 12)
@@ -46,8 +57,16 @@ class Dog:
     scores: np.ndarray  # 관절마다 얼마나 확실한지 0~1
 
 
-@cache
+_one_at_a_time = threading.Lock()
+
+
 def _load(kind: str):
+    with _one_at_a_time:  # 사진 여러 장을 같이 읽다가 같은 모델을 두 번 불러오지 않게 한다
+        return _load_once(kind)
+
+
+@cache
+def _load_once(kind: str):
     model, processor, (name, revision) = {
         "detect": (RTDetrForObjectDetection, AutoProcessor, DETECT),
         "segment": (Sam2Model, Sam2Processor, SEGMENT),
@@ -60,12 +79,60 @@ def _load(kind: str):
     )
 
 
+@torch.no_grad()
+def touch(model: torch.nn.Module) -> None:
+    """모델 파일을 끝까지 읽어 둔다. 불러오기만 하면 처음 쓸 때 디스크에서 읽느라 첫 사용자가 오래 기다린다."""
+    for weight in model.parameters():
+        weight.sum()
+
+
 def load_models() -> None:
     """모델을 미리 불러온다. 서버가 켜질 때 부르면 첫 요청이 느리지 않다."""
     for kind in ("detect", "segment", "pose", "match"):
-        _load(kind)
+        touch(_load(kind)[0])
 
 
+def each[A, B](work: Callable[[A], B], items: Iterable[A]) -> list[B]:
+    """사진(문장)마다 work(AI로 보는 일)를 동시에 한다. 답은 차례로 할 때와 같다.
+    두 장부터는 한 장에 코어를 하나씩만 쓴다. 한 장을 여럿이 나눠 쓰면 서로 기다리느라 느려진다."""
+    items = list(items)
+    team = max(1, min(len(items), TEAM))
+    # 화면을 그리는 브라우저처럼 같이 도는 프로그램에 하나를 남긴다
+    alone = CORES if (os.cpu_count() or 1) > CORES else max(1, CORES - 1)
+    threads = alone if team == 1 else 1
+    with ThreadPoolExecutor(team, initializer=torch.set_num_threads, initargs=(threads,)) as pool:
+        return list(pool.map(work, items))
+
+
+def once[B](work: Callable[[Image.Image], B]) -> Callable[[Image.Image], B]:
+    """같은 사진은 한 번만 보고 답을 나눠 쓴다. 비슷한 강아지 고르기와 3D 만들기가 같은 사진을 나란히 읽는다."""
+    answers: dict[bytes, Future[B]] = {}
+    lock = threading.Lock()
+
+    @wraps(work)
+    def look(image: Image.Image) -> B:
+        text = f"{image.mode} {image.size}".encode()
+        key = hashlib.sha256(text + image.tobytes()).digest()
+        with lock:
+            answer = answers.get(key)
+            is_mine = answer is None
+            if is_mine:
+                answer = answers[key] = Future()
+                for old in list(answers)[:-KEEP]:
+                    del answers[old]
+        if is_mine:
+            try:
+                answer.set_result(work(image))
+            except BaseException as error:  # 같이 기다리던 쪽도 풀어 주고, 다음에는 다시 해 본다
+                with lock:
+                    answers.pop(key, None)
+                answer.set_exception(error)
+        return answer.result()
+
+    return look
+
+
+@once
 @torch.no_grad()
 def find_dog(image: Image.Image) -> Dog | None:
     """가장 크게 나온 강아지 한 마리를 찾아 오려내고 관절을 찾는다. 없으면 None"""
@@ -86,16 +153,57 @@ def find_dog(image: Image.Image) -> Dog | None:
         return None
     box = max(found)[1]
 
-    model, processor = _load("segment")
-    inputs = processor(images=image, input_boxes=[[box]], return_tensors="pt")
+    mask = _cut_out(image, box)
+    return None if mask is None else find_joints(image, mask, box)
+
+
+@cache
+def _segmenter(side: int):
+    """한 변이 side인 그림을 받는 SAM 2. 숫자(weight)는 원래 모델과 같이 쓰고 크기만 바꾼다"""
+    model, processor = (copy(thing) for thing in _load("segment"))
+    model._modules = dict(model._modules)
+    prompt = model.prompt_encoder = copy(model.prompt_encoder)
+    cells = side // model.config.prompt_encoder_config.patch_size
+    model.backbone_feature_sizes = [(cells * k, cells * k) for k in (4, 2, 1)]
+    prompt.image_embedding_size = (cells, cells)
+    prompt.mask_input_size = (cells * 4, cells * 4)
+    prompt.input_image_size = side
+    processor.image_processor = copy(processor.image_processor)
+    processor.image_processor.size = {"height": side, "width": side}
+    processor.target_size = side
+    return model, processor
+
+
+def _cut_out(image: Image.Image, box: Sequence[float]) -> np.ndarray | None:
+    """네모 안의 강아지 자리. 강아지 둘레만 잘라 보면 배경을 보는 시간이 빠지고, 작게 나온 강아지도 잘 오려진다"""
+    left, top, right, bottom = box
+    x, y, half = (left + right) / 2, (top + bottom) / 2, max(right - left, bottom - top) * 0.55
+    near = [max(int(x - half), 0), max(int(y - half), 0)]
+    near += [min(int(x + half) + 1, image.width), min(int(y + half) + 1, image.height)]
+    # 강아지가 사진 전체를 넣을 때와 같은 크기로 보이게 한다
+    side = SEGMENT_SIDE * 2 * half / max(image.size)
+    model, processor = _segmenter(min(max(-int(-side // 64) * 64, 512), SEGMENT_SIDE))
+    inputs = processor(
+        images=image.crop(near),
+        input_boxes=[[[left - near[0], top - near[1], right - near[0], bottom - near[1]]]],
+        return_tensors="pt",
+    )
     masks = processor.post_process_masks(
         model(**inputs, multimask_output=False).pred_masks, inputs["original_sizes"]
     )
     pieces, count = label(masks[0][0, 0].numpy() > 0)
     if not count:
         return None
-    mask = pieces == np.bincount(pieces.ravel())[1:].argmax() + 1  # 가장 큰 덩어리만
+    mask = np.zeros((image.height, image.width), bool)
+    mask[near[1] : near[3], near[0] : near[2]] = (
+        pieces == np.bincount(pieces.ravel())[1:].argmax() + 1  # 가장 큰 덩어리만
+    )
+    return mask
 
+
+@torch.no_grad()
+def find_joints(image: Image.Image, mask: np.ndarray, box: Sequence[float]) -> Dog:
+    """강아지 자리(mask)와 그 네모(왼쪽, 위, 오른쪽, 아래)를 알 때 관절을 찾는다"""
     model, processor = _load("pose")
     boxes = [np.array([[box[0], box[1], box[2] - box[0], box[3] - box[1]]])]
     inputs = processor(image, boxes=boxes, return_tensors="pt")
@@ -112,14 +220,16 @@ def _unit(found) -> np.ndarray:
 
 @cache
 @torch.no_grad()
-def _see_texts(texts: tuple[str, ...]) -> np.ndarray:
+def see_texts(texts: tuple[str, ...]) -> np.ndarray:
     # 사진마다 다시 계산하면 아주 느려서 문장은 처음 한 번만 계산한다
     model, processor = _load("match")
     sentences = [f"this is a photo of {text}." for text in texts]
-    inputs = processor(text=sentences, padding="max_length", max_length=64, return_tensors="pt")
+    with _one_at_a_time:  # 문장을 나누는 도구는 여럿이 같이 쓰면 에러가 난다
+        inputs = processor(text=sentences, padding="max_length", max_length=64, return_tensors="pt")
     return _unit(model.get_text_features(**inputs))
 
 
+@once
 @torch.no_grad()
 def see_image(image: Image.Image) -> np.ndarray:
     """설명과 견줄 수 있게 바꾼 사진. match_texts에 넣는다."""
@@ -131,6 +241,6 @@ def match_texts(view: np.ndarray, groups: Mapping[str, Sequence[str]]) -> dict[s
     """사진이 각 설명 묶음과 얼마나 맞는지. 숫자끼리의 차이만 뜻이 있다."""
     scale = _load("match")[0].logit_scale.exp().item()
     return {
-        name: float((_see_texts(tuple(texts)) @ view).mean() * scale)
+        name: float((see_texts(tuple(texts)) @ view).mean() * scale)
         for name, texts in groups.items()
     }

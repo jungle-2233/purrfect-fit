@@ -1,6 +1,5 @@
 """사진의 작은 칸마다 특징을 내는 모델(DINOv2). Apache-2.0"""
 
-from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 
 import numpy as np
@@ -11,8 +10,6 @@ NAME = "facebook/dinov2-base"
 REVISION = "f9e44c814b77203eaa57a6bdbbd535f21ede1415"  # 모델이 바뀌어도 결과가 같게 고정한다
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
-# 이 컴퓨터의 코어 수. 서버가 하나 줄이기 전에 이 파일을 불러와야 맞게 센다
-CORES = torch.get_num_threads()
 
 
 @cache
@@ -20,10 +17,22 @@ def dino_model():
     return AutoModel.from_pretrained(NAME, revision=REVISION).eval()
 
 
-def each(f, items):
-    """그림마다 f(AI로 보는 일)를 동시에 한다. 답은 차례로 할 때와 같다.
-    한 장에 코어를 하나씩만 쓴다. 여럿이 나눠 쓰면 다른 프로그램이 돌 때 서로 기다리느라 몇 배 느려진다"""
-    items = list(items)
-    team = min(len(items), CORES)
-    with ThreadPoolExecutor(team, initializer=torch.set_num_threads, initargs=(1,)) as pool:
-        return list(pool.map(f, items))
+@torch.no_grad()
+def features(im, inside):
+    """그림을 14px 칸으로 나눈 칸마다의 특징(길이 1). inside(강아지 자리, 그림과 같은 크기)에 걸친 칸만 낸다. 나머지는 0이다.
+    배경은 아홉 칸에 한 칸만 보여 줘도 답이 거의 같고(코사인 0.98) 그만큼 빠르다. 배경을 다 빼면 답이 거칠어져 털에 얼룩이 진다"""
+    a = (np.asarray(im, np.float32) / 255 - MEAN) / STD
+    h = len(a) // 14
+    on = inside.reshape(h, 14, h, 14).any((1, 3))
+    look = on.copy()
+    look[::3, ::3] = True
+    model = dino_model()
+    x = model.embeddings(torch.from_numpy(a).permute(2, 0, 1)[None])
+    x = x[
+        :, torch.from_numpy(np.flatnonzero(np.r_[True, look.ravel()]))
+    ]  # 맨 앞은 그림 전체를 보는 칸이다
+    x = model.layernorm(model.encoder(x).last_hidden_state)[0, 1:]
+    out = np.zeros((h, h, x.shape[1]), np.float32)
+    out[look] = torch.nn.functional.normalize(x, dim=1).numpy()
+    out[~on] = 0
+    return out
