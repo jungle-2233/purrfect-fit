@@ -17,16 +17,30 @@ const { matchesTag, tagLabels, productTagNames } = await import("../../entities/
 const { evaluateCatalog } = await import("./evaluator.ts");
 hooks.deregister();
 
-function evaluate(categoryTab, allergens = ["닭"]) {
+function evaluate(categoryTab, allergens = ["닭"], activeConditions = []) {
   return fetchRecommendations({
     pet: allergens === null ? null : {
       allergies: allergens.map(name => ({ name, code: null })),
       preferences: { like: [], dislike: [] },
     },
-    categoryTab, activeConditions: [], pinnedIds: [], previousRecommendedIds: [],
+    categoryTab, activeConditions, pinnedIds: [], previousRecommendedIds: [],
     dismissedMismatchIds: [], scenarioId: "home",
   });
 }
+
+test("아이 미선택 시 모야펫 조끼의 등록가가 홈과 옷장에 표시되고 예산 판정에 반영된다", () => {
+  const id = "c9422494-27a5-49c8-b730-18c170ac1c99";
+  const home = pickHomeProducts(evaluate("all", null), "all");
+  for (const items of [home, fetchClosetProducts("all")]) {
+    const vest = items.find(item => item.productId === id);
+    assert.equal(vest.price, 11900);
+    assert.doesNotMatch(vest.sizeReason, /가격/);
+  }
+  const atPrice = evaluate("clothes", null, [{ kind: "budget", value: 11900 }]);
+  assert.ok(atPrice.needsCheck.some(item => item.product.productId === id));
+  const { excluded } = evaluate("clothes", null, [{ kind: "budget", value: 11899 }]);
+  assert.ok(excluded.some(item => item.product.productId === id && item.conflictReasons.some(reason => reason.includes("예산 초과"))));
+});
 
 test("기본 옷 탭의 여섯 상품이 쇼핑몰에 같은 가격으로 한 번씩 등록된다", () => {
   const clothes = pickHomeProducts(evaluate("clothes"), "clothes");
