@@ -1,0 +1,87 @@
+// 실행: node --test src/features/pet-agent/productConclusion.test.mjs
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import test from "node:test";
+
+const src = new URL("../../", import.meta.url);
+registerHooks({
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL(`${name.slice(2)}.ts`, src).href, context);
+    return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
+  },
+});
+const { legPoint, reviewPoint, sizeConclusion, snackConclusion } = await import("./productConclusion.ts");
+
+const dog = {
+  petId: "d", name: "콩이", neckCm: 20, chestCm: 31, backCm: 24, allergyStatus: "has", allergies: ["닭"], unlistedAllergies: [],
+  preferences: { like: [], dislike: ["다리 끼우는 옷"] },
+};
+const size = (id, verdict, chest, back) => ({
+  sizeId: id, sizeLabel: id.toUpperCase(), verdict,
+  neck: { verdict: "fit", slackCm: 1 }, chest: { verdict, slackCm: chest }, back: { verdict: "fit", slackCm: back },
+});
+const item = {
+  productId: "p", name: "조끼", sizes: [{ sizeId: "s", chestCm: 33 }], sizeMeasureType: "garment", isStretchy: null, soldOut: false,
+  options: [{ sizeId: "s", stock: 1 }, { sizeId: "m", stock: 1 }, { sizeId: "l", stock: 1 }],
+};
+const sizes = [size("s", "fit", 2, 1), size("m", "ambiguous", 7, 3), size("l", "unfit", 15, 6)];
+const judged = (verdict, more) => ({ verdict, recommendedSizeId: null, closestSizeId: null, sizes, ...more });
+const tones = ({ points }) => points.map(({ tone }) => tone);
+
+test("추천 사이즈로 말하다가, 다른 사이즈를 고르면 그 사이즈의 판정으로 바뀐다", () => {
+  const fit = judged("fit", { recommendedSizeId: "s" });
+  const recommended = sizeConclusion(fit, item, dog, null);
+  assert.deepEqual(recommended.title, ["콩이한테", "딱 맞아요"]);
+  assert.equal(recommended.points[0].text, "가슴 2cm, 등 1cm 여유가 있어요");
+  assert.match(recommended.note, /안 늘어나는 옷/);
+  assert.equal(sizeConclusion(fit, item, dog, "m").title[1], "맞는지 애매해요");
+  const large = sizeConclusion(fit, item, dog, "l");
+  assert.equal(large.title[1], "안 맞아요");
+  assert.deepEqual(large.points, [{ tone: "warn", text: "가슴이 15cm 남아요", sub: "L 사이즈 기준" }]);
+});
+
+test("맞는 사이즈가 없거나, 모르거나, 품절이면 맞는다고만 하지 않는다", () => {
+  const none = sizeConclusion(judged("unfit", { closestSizeId: "l" }), item, dog, null);
+  assert.equal(none.title[1], "안 맞아요");
+  assert.equal(none.points[0].sub, "그나마 가까운 L 사이즈 기준");
+  const unknown = sizeConclusion(judged("unknown", { sizes: [] }), { ...item, sizes: [] }, dog, null);
+  assert.equal(unknown.title[1], "맞는지 아직 몰라요");
+  assert.match(unknown.points[0].text, /사이즈표가 없어요/);
+  const soldOut = sizeConclusion(judged("fit", { recommendedSizeId: "s" }), { ...item, options: [{ sizeId: "s", stock: 0 }] }, dog, null);
+  assert.deepEqual(tones(soldOut), ["good", "warn"]);
+});
+
+const snack = { productId: "p", rawIngredients: "연어 70%, 고구마(국산, 분말) 20%, 완두콩 10%" };
+const answer = (verdict, more) => ({ verdict, reason: null, allergens: [], ingredients: [{ rawName: "닭 30%", verdict }], ...more });
+
+test("간식은 안전할 때만 먹어도 된다고 하고, 가장 많이 든 원료를 알린다", () => {
+  const safe = snackConclusion(answer("safe"), snack, dog);
+  assert.deepEqual(safe.title, ["콩이가", "먹어도 돼요"]);
+  assert.deepEqual(safe.points.map(({ text }) => text), ["닭이 없어요", "연어가 70%예요"]);
+  assert.equal(safe.points[1].sub, "나머지는 고구마(국산, 분말), 완두콩");
+  assert.equal(snackConclusion(answer("safe"), { ...snack, rawIngredients: "닭, 기타 원료 미기재" }, dog).points.length, 1);
+  const has = snackConclusion(answer("has", { allergens: ["닭"] }), snack, dog);
+  assert.deepEqual([has.title[1], ...tones(has)], ["먹으면 안 돼요", "warn"]);
+  const unknown = snackConclusion(answer("unknown", { reason: "no_ingredients" }), snack, dog);
+  assert.deepEqual([unknown.title[1], ...tones(unknown)], ["먹어도 되는지 몰라요", "warn"]);
+});
+
+test("후기 줄은 3마리부터 보여 주고, 나쁜 답이 많으면 주의로 바꾼다", () => {
+  const fit = { withinCm: 2, dogCount: 8, sizeLabel: "S", sizeDogCount: 7, justRightDogCount: 5, smallDogCount: 1, largeDogCount: 0 };
+  const state = (summary) => ({ status: "ready", totalCount: 1, ratingAverage: 5, reviews: [], summary: { stage: "weight", sampleCount: 8, sourceReviewIds: [], counts: {}, closeFit: null, ...summary } });
+  const good = reviewPoint(state({ closeFit: fit }), true);
+  assert.deepEqual([good.tone, good.text], ["good", "비슷한 아이 8마리 중 7마리가 S 사이즈를 입어요"]);
+  assert.match(good.sub, /작았어요 1마리/);
+  assert.equal(reviewPoint(state({ closeFit: { ...fit, smallDogCount: 6 } }), true).tone, "warn");
+  assert.equal(reviewPoint(state({ closeFit: { ...fit, dogCount: 2 } }), true), null);
+  assert.equal(reviewPoint(state({ counts: { appetite: { well: 6, none: 1 } } }), false).text, "비슷한 아이 7마리 중 6마리가 잘 먹었어요");
+  assert.equal(reviewPoint(state({ counts: { appetite: { well: 2 } } }), false), null);
+  assert.equal(reviewPoint({ status: "failed" }, true), null);
+});
+
+test("다리를 끼우는 옷은 싫어하는 아이에게만 주의로 알린다", () => {
+  assert.equal(legPoint(["다리 끼움 없음"], dog).tone, "good");
+  assert.equal(legPoint(["leg_insertion"], dog).tone, "warn");
+  assert.equal(legPoint(["leg_insertion"], null).tone, "good");
+  assert.equal(legPoint(["방한"], dog), null);
+});

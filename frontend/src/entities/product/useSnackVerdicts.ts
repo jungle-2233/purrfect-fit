@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { fetchSnackVerdict } from "../api";
-import type { MemberDog, SnackVerdicts } from "../types";
+import type { MemberDog } from "@/entities/pet/memberDog";
+import { fetchSnackVerdict, type SnackVerdicts } from "./snackVerdict";
 
 /**
  * 상품마다 간식 판정을 묻는다. 모두 답할 때까지 null이고, 못 불러온 상품은 "failed"다.

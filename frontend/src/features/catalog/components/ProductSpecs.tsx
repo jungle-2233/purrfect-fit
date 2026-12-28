@@ -2,7 +2,7 @@ import Image from "next/image";
 import type { ProductDetail, PurchaseProduct } from "@/entities/product/api";
 import { InfoTabs, ShippingInfo } from "./InfoParts";
 import { isEdible } from "../petFit";
-import { hasExampleIngredients } from "../productInfo";
+import { hasExampleIngredients } from "@/entities/product/exampleIngredients";
 import { IngredientCheck } from "./IngredientCheck";
 import { PetReviews } from "./PetReviews";
 

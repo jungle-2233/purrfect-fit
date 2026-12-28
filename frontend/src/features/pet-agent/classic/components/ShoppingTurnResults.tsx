@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { productImage } from "@/entities/product/api";
 import { tagLabels } from "@/entities/product/tags";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { CARD_GRID, CARD_PHOTO } from "../closetLayout";
 import { cardReasons, exclusionReason, mentionsProduct, nextAction } from "../../recommendationPanel";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../../types";
+import { ProductDialogButton } from "../../components/ProductDialog";
 import { CARD_HIT_AREA, DisplayCard } from "./ProductCard";
 
 interface TryOnProps {
@@ -26,18 +26,17 @@ function ResultCard({ item, petId, needsCheck = false, wornProductId, onTryOn, q
     ...(sizeId ? { sizeId } : {}),
     ...(needsCheck ? { check: "1", checkAction: reasons.join(" ") } : {}),
   };
-  const href = { pathname: `/products/${item.productId}`, query };
   const canTryOn = item.category === "clothes";
 
   return (
     <DisplayCard
       product={{ ...item, imageUrl: productImage(item), imageFit: "cover", actionLabel: canTryOn ? "입혀보기" : "자세히 보기" }}
-      detailHref={canTryOn ? undefined : href}
-      title={<Link href={href} className={CARD_HIT_AREA}>
+      detailQuery={canTryOn ? undefined : query}
+      title={<ProductDialogButton productId={item.productId} query={query} className={CARD_HIT_AREA}>
         {mentionsProduct(question, item.name)
           ? <mark className="bg-warn-soft text-brand">{item.name}</mark>
           : item.name}
-      </Link>}
+      </ProductDialogButton>}
       isWorn={wornProductId === item.productId}
       onAction={() => onTryOn(item.productId)}
     >

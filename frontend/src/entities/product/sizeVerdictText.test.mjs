@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { recommendedSizeText, sizeVerdictText } = await import("./sizeVerdictText.ts");
+const { sizeVerdictText } = await import("./sizeVerdictText.ts");
 
 const dog = { name: "콩이", neckCm: 20, chestCm: 31, backCm: 24 };
 const part = (verdict, slackCm) => ({ verdict, slackCm });
@@ -120,15 +120,4 @@ test("신축성이 안 적힌 옷은 안 늘어나는 옷으로 봤다고 알린
   const noChest = size("S", "unknown", ["fit", 2], ["unknown", null], ["fit", 1]);
   assert.doesNotMatch(last([noChest], "unknown", null), /늘어나는/);
   assert.doesNotMatch(last([noNeck], "unknown", null, { ...dog, neckCm: null }), /늘어나는/);
-});
-
-test("추천 사이즈 칸에 사이즈 이름을 쓰고, 품절이거나 추천이 없으면 이유를 쓴다", () => {
-  const verdict = result("fit", [fit("S")], { recommendedSizeId: "S" });
-  assert.deepEqual(recommendedSizeText(verdict, item()), { text: "S", canBuy: true });
-  assert.deepEqual(recommendedSizeText(verdict, item({ S: 0, M: 1 })), { text: "S · 지금 품절이에요", canBuy: false });
-  // closestSizeId는 추천이 아니라서 사이즈 이름을 쓰지 않는다
-  const none = (status) => recommendedSizeText(result(status, [fit("S")], { closestSizeId: "S" }), item()).text;
-  assert.deepEqual(["unfit", "ambiguous", "unknown"].map(none), [
-    "추천 없음 · 맞는 사이즈가 없어요", "추천 없음 · 맞는지 애매해요", "추천 없음 · 아직 몰라요",
-  ]);
 });

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { usedExampleIngredients } from "../productInfo";
-import { useSnackVerdicts } from "../hooks/useSnackVerdicts";
-import type { MemberDog, ProductSnackVerdict } from "../types";
-import { verdictText } from "../verdictText";
+import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
+import type { ProductSnackVerdict } from "@/entities/product/snackVerdict";
+import type { MemberDog } from "../types";
+import { verdictText } from "@/entities/product/snackVerdictText";
 
 const plain = { card: "border-surface-border bg-white", badge: "bg-foreground-muted", title: "text-brand" };
 const styles: Record<ProductSnackVerdict["verdict"], typeof plain> = {

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { useCartDialog } from "@/components/CartDialog";
@@ -8,6 +7,7 @@ import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { cardReasons, exclusionReason, nextAction } from "../recommendationPanel";
 import { canPick, firstPicks } from "../bag";
 import type { Turn } from "../talkStore";
+import { ProductDialogButton } from "./ProductDialog";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 interface RowProps {
@@ -28,24 +28,23 @@ function Row({ item, petId, needsCheck = false, isWorn, onTryOn, pick }: RowProp
     ...(sizeId ? { sizeId } : {}),
     ...(needsCheck ? { check: "1", checkAction: notes.join(" ") } : {}),
   };
-  const href = { pathname: `/products/${item.productId}`, query };
 
   return (
     <li className={`flex gap-3 rounded-[22px] p-2.5 transition ${pick?.isPicked ? "bg-white" : "bg-white/55"}`}>
       <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Link href={href} className="text-[14px] font-bold leading-[1.35] text-foreground hover:underline">
+        <ProductDialogButton productId={item.productId} query={query} className="text-[14px] font-bold leading-[1.35] text-foreground hover:underline">
           {item.name}
-        </Link>
+        </ProductDialogButton>
         {notes.map((note) => (
           <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
         ))}
         <div className="mt-auto flex items-center justify-between gap-2">
           <span className="text-[14px] font-bold tabular-nums">{won(item.price)}</span>
           {item.category !== "clothes" ? (
-            <Link href={href} className="flex min-h-9 items-center rounded-full bg-surface-muted px-3.5 text-[13px] font-bold text-brand hover:bg-brand-soft">
+            <ProductDialogButton productId={item.productId} query={query} className="flex min-h-9 items-center rounded-full bg-surface-muted px-3.5 text-[13px] font-bold text-brand hover:bg-brand-soft">
               상세 보기
-            </Link>
+            </ProductDialogButton>
           ) : <button
             type="button"
             aria-pressed={isWorn}

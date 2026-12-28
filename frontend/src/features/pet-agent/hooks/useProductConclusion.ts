@@ -1,0 +1,45 @@
+import { toMemberDog } from "@/entities/pet/memberDog";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { categoryName, type PurchaseProduct } from "@/entities/product/api";
+import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
+import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
+import { useProductReviews } from "@/entities/review/useProductReviews";
+import { legPoint, reviewPoint, sizeConclusion, snackConclusion, type Conclusion } from "../productConclusion";
+
+// 간식 판정 API가 받는 분류
+const EDIBLE = ["food", "snack", "health"].map(categoryName);
+
+export type ConclusionState = Conclusion & { role?: "status" | "alert" };
+
+/** 상품 창의 결론과 추천 사이즈. sizeId는 직접 고른 사이즈이고, 아직 고르지 않았으면 undefined다. */
+export function useProductConclusion(item: PurchaseProduct, sizeId: string | null | undefined): { conclusion: ConclusionState; recommendedSizeId: string | null } {
+  const profile = useDogProfile();
+  const dog = profile.status === "ready" && profile.dog ? toMemberDog(profile.dog) : null;
+  const isSized = item.option === "사이즈";
+  const isEdible = EDIBLE.includes(item.category);
+  const size = useSizeVerdict(isSized && profile.status === "ready" ? profile.dog : null, item.productId);
+  const snack = useSnackVerdicts(isEdible ? dog : null, isEdible ? [item.productId] : [])?.[item.productId];
+  const reviews = useProductReviews(item.productId, dog?.petId ?? null);
+
+  const recommendedSizeId = size.status === "ready" ? size.verdict.recommendedSizeId : null;
+  const extra = [reviewPoint(reviews, isSized), isSized ? legPoint(item.tags, dog) : null].filter((point) => point !== null);
+  const done = (conclusion: ConclusionState) => {
+    // 시안 순서: 판정 → 후기 → 나머지
+    const [first, ...rest] = conclusion.points;
+    return { conclusion: { ...conclusion, points: first ? [first, ...extra, ...rest] : extra }, recommendedSizeId };
+  };
+
+  if (!isSized && !isEdible) return done({ title: [item.name, ""], points: [] });
+  const [subject, question] = isSized ? ["우리 아이한테", "맞는지 볼까요?"] : ["우리 아이가", "먹어도 되는지 볼까요?"];
+  if (profile.status === "failed") return done({ role: "alert", title: ["아이 프로필을", "불러오지 못했어요"], points: [] });
+  if (profile.status === "ready" && !dog) {
+    return done({
+      title: [subject, question], points: [],
+      link: profile.needsLogin ? { href: "/login?next=/pet-agent", text: "로그인하고 확인하기" } : { href: "/dog-profile", text: "아이 프로필 등록하기" },
+    });
+  }
+  if (!dog || (isSized ? size.status === "loading" : !snack)) return done({ role: "status", title: ["우리 아이한테", "맞춰 보는 중이에요"], points: [] });
+  if (isSized && size.status === "ready") return done(sizeConclusion(size.verdict, item, dog, sizeId ?? null));
+  if (!isSized && snack && snack !== "failed") return done(snackConclusion(snack, item, dog));
+  return done({ role: "alert", title: ["판정을", "불러오지 못했어요"], points: [], note: "창을 닫고 다시 열어 주세요." });
+}
