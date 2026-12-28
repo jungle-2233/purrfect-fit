@@ -12,6 +12,7 @@ import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
+import { AskHints } from "./AskHints";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
 import { CommandBar } from "./CommandBar";
@@ -21,7 +22,7 @@ import { WornCard } from "./WornCard";
 
 // 두 화면은 같은 칸을 다르게 늘어놓은 것이다. 강아지와 입력칸은 그대로 남아서 3D를 다시 불러오지 않는다.
 const STAGE =
-  "[grid-template-areas:'talk'_'dog'_'side'_'bar'_'strip'] lg:[grid-template-areas:'talk_dog_side'_'strip_strip_strip'_'bar_bar_bar'] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto]";
+  "[grid-template-areas:'talk'_'dog'_'strip'_'side'_'bar'] lg:[grid-template-areas:'talk_dog_side'_'strip_strip_strip'_'bar_bar_bar'] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto]";
 const TALK =
   "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
 const APPEAR = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
@@ -82,7 +83,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             <TalkLog chat={chat} turn={turn} needsLogin={profile.status === "ready" && profile.needsLogin}
               onRetry={() => send(turn.text)} onStartOver={startOver} />
           ) : (
-            <StageIntro worn={worn} notice={notice} isBusy={isBusy} onAsk={send} />
+            <StageIntro isWearing={wornProductId !== null} notice={notice} />
           )}
         </section>
 
@@ -108,7 +109,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         <div className="mx-auto w-full max-w-[760px] [grid-area:bar]">
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
+            placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
             text={text} onChange={setText} onSend={() => send(text)} isBusy={isBusy} />
+          {!turn && <div className="mt-2 lg:-mb-3"><AskHints isBusy={isBusy} onAsk={send} /></div>}
         </div>
       </div>
     </div>
