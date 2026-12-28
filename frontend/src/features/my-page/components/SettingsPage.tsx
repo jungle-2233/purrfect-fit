@@ -30,7 +30,7 @@ function MemberInfo() {
 
 export function SettingsPage() {
   return (
-    <MyPageFrame title="설정">
+    <MyPageFrame title="회원 정보">
       <MemberInfo />
     </MyPageFrame>
   );
