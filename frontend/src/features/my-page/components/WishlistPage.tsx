@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useCartDialog } from "@/components/CartDialog";
+import { useToast } from "@/components/useToast";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { useWishPurchase, type WishProduct } from "../hooks/useWishPurchase";
@@ -75,8 +76,14 @@ export function WishlistPage() {
 
 function WishList() {
   const { open } = useCartDialog();
-  const actions = useWishPurchase();
-  const { visible, selected, count, notice } = actions;
+  const { showToast, toast } = useToast();
+  const actions = useWishPurchase(() => showToast(
+    <>
+      상품이 장바구니에 담겼습니다
+      <button type="button" aria-haspopup="dialog" onClick={open} className="ml-3 cursor-pointer underline">바로가기</button>
+    </>,
+  ), showToast);
+  const { visible, selected, count } = actions;
 
   return (
     <MyPageFrame title="찜한 상품">
@@ -84,17 +91,6 @@ function WishList() {
         <h2 aria-live="polite" className="border-b-2 border-(--brand) pb-3 text-lg font-bold">
           전체 {count}
         </h2>
-        {notice && (
-          <div role={notice.failed ? "alert" : "status"}
-            className="fixed bottom-8 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 rounded-2xl bg-brand px-5 py-4 text-center text-sm font-bold text-white shadow-xl">
-            {notice.text || actions.error}
-            {!notice.failed && (
-              <button type="button" aria-haspopup="dialog" onClick={open} className="ml-3 cursor-pointer underline">
-                바로가기
-              </button>
-            )}
-          </div>
-        )}
         {actions.loadError ? <ProductLoadError message={actions.loadError} retry={actions.retry} /> : count === undefined ? (
           <p role="status" className="py-16 text-center text-sm">찜한 상품을 불러오는 중이에요.</p>
         ) : visible.length ? (
@@ -127,6 +123,7 @@ function WishList() {
           </div>
         )}
       </section>
+      {toast}
     </MyPageFrame>
   );
 }
