@@ -7,6 +7,7 @@ import base64
 import copy
 import io
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -167,6 +168,16 @@ class Server(unittest.TestCase):
         with mock.patch.object(time, "time", return_value=time.time() + server.KEEP_SECONDS + 60):
             server._clean()
         self.assertFalse(old.exists())
+
+    def test_dog_that_is_still_looked_at_is_kept(self):
+        dog_id = self.ask()
+        self.work_once(lambda photos, on_step, weight: b"dog")
+        file = server._file(dog_id)
+        long_ago = time.time() - server.KEEP_SECONDS - 60
+        os.utime(file, (long_ago, long_ago))
+        self.assertEqual(json_of(server.status(uuid.UUID(dog_id)))["status"], "done")
+        server._clean()
+        self.assertTrue(file.exists())
 
 
 if __name__ == "__main__":

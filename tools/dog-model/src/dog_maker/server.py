@@ -34,7 +34,8 @@ from pydantic import Field
 HOST, PORT = "127.0.0.1", 8200
 MAX_WAITING = 5  # 이보다 많이 밀리면 받지 않는다
 VERSION = 2  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
-KEEP_SECONDS = 7 * 24 * 3600  # 다 만든 파일을 두는 시간. 지워진 뒤에 화면을 열면 다시 만든다
+KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
+JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
 FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "dog-maker")
 
 log = logging.getLogger("uvicorn.error")
@@ -69,6 +70,15 @@ def _file(dog_id: str) -> Path:
     return FOLDER / f"v{VERSION}-{dog_id}.bin"
 
 
+def _use_file(dog_id: str) -> bool:
+    """다 만든 파일이 있는지. 있으면 지금 본 것으로 적어, 계속 보는 강아지는 지워지지 않게 한다"""
+    try:
+        os.utime(_file(dog_id))
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def _make(dog_id: str, job: Job) -> None:
     from .maker import (  # 불러오는 데 오래 걸려서, 서버가 먼저 열리게 여기서 부른다
         NoDog,
@@ -92,12 +102,13 @@ def _make(dog_id: str, job: Job) -> None:
 
 
 def _clean() -> None:
-    old = time.time() - KEEP_SECONDS
+    now = time.time()
     with lock:
+        old = now - JOB_SECONDS
         for dog_id in [k for k, job in jobs.items() if job.made < old and job.photos is None]:
             del jobs[dog_id]
     for file in FOLDER.glob("*.bin"):
-        if file.stat().st_mtime < old:
+        if file.stat().st_mtime < now - KEEP_SECONDS:
             file.unlink(missing_ok=True)
 
 
@@ -166,7 +177,8 @@ def start(body: DogRequest) -> Response:
 
 @app.get("/dogs/{dog_id}")
 def status(dog_id: uuid.UUID) -> Response:
-    if _file(dog_id.hex).exists():  # 서버를 껐다 켜도 다 만든 파일은 남아 있다
+    # 화면은 열 때마다 이 주소로 먼저 묻는다. 서버를 껐다 켜도 다 만든 파일은 남아 있다
+    if _use_file(dog_id.hex):
         return JSONResponse({"status": "done"})
     job = jobs.get(dog_id.hex)
     if job is None or job.status == "done":
