@@ -15,12 +15,18 @@
 - 주문 항목에는 구매 당시 옵션명 `option`과 추가금을 포함한 개당 가격 `unitPrice`를 보존합니다.
 - UUID 전환 시 기존 상품 ID 기반 테스트 기록은 이관하지 않습니다.
 
+## ✅ 주문 시 판매 상태 검증
+
+- 주문 전 확인과 실제 주문 확정에서 판매자 상태가 `sold_out` 또는 `pending_review`인 상품을 차단합니다. 판매자 설정이 없는 활성 상품은 기존 옵션·가격·재고 기준으로 주문을 허용합니다.
+- 한 항목이라도 검증에 실패하면 주문 전체를 중단하고 재고를 유지합니다. 기존 HTTP 409의 `detail` 문자열에 공통 구매 불가 문구와 다른 항목의 가격 변경·재고 부족 사유를 함께 보냅니다.
+- 주문 확정과 판매자 설정 쓰기는 상품 행을 ID 순서로 먼저 잠급니다. 주문이 잠금을 얻은 뒤 판매 상태를 다시 읽습니다.
+
 ## 형식
 
 | 이름 | 필드 |
 | --- | --- |
 | 주문 | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
 | 주문한 상품 하나 | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice` |
-| 구매 기록 하나 | `orderItemId`, `productId`, `option`, `purchasedOn` |
+| 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `purchasedOn`. `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
 
 `orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다. 지금 프론트 코드에는 아직 없어서 추가해야 합니다.

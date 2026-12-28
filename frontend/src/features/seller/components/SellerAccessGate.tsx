@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import { fetchSellerAccess, type SellerAccessState } from "../api";
@@ -29,8 +30,10 @@ function AccessShell({ children }: { children: ReactNode }) {
 }
 
 export function SellerAccessGate({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [state, setState] = useState<SellerAccessState | "loading">("loading");
   const [retryKey, setRetryKey] = useState(0);
+  const loginHref = `/login?next=${encodeURIComponent(pathname || "/seller")}`;
 
   useEffect(() => {
     let active = true;
@@ -65,7 +68,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <Link
-              href="/login?next=/seller"
+              href={loginHref}
               className="inline-flex h-10 items-center rounded-xl bg-(--brand) px-5 text-sm font-bold text-white transition hover:bg-brand-hover"
             >
               로그인하기

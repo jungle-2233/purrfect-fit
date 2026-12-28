@@ -1,0 +1,163 @@
+# 배포
+
+1시간마다 GitHub Actions(`deploy`)가 dev의 최신 코드로 이미지를 만들어 ECR에 올리고, EC2에서 `deploy.sh`를 실행합니다.
+새 버전이 켜지지 않으면 이전 버전으로 되돌립니다.
+새로 머지된 것이 없거나 이미 시도한 커밋이면 건너뜁니다. 예약 실행은 GitHub 사정으로 늦거나 빠질 수 있습니다.
+**바로 배포하거나 실패한 배포를 다시 하려면** Actions → `deploy` → **Run workflow**(dev)를 누릅니다.
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `compose.yaml` | 서버에서 켜는 것: Caddy(HTTPS), 프론트, 백엔드, 강아지 사진 서버, 3D 강아지 만드는 서버 |
+| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`은 사진 서버, `/api/dog-maker`는 3D 만드는 서버, 나머지는 프론트 |
+| `deploy.sh` | 비밀 값 받기 → 이미지 받기 → DB 반영 → 켜기 → 실패하면 되돌리기 |
+
+## 처음 한 번 할 일 (AWS 콘솔)
+
+지역은 모두 **서울(ap-northeast-2)** 입니다.
+아래 `계정번호`는 콘솔 오른쪽 위 계정 이름을 누르면 나오는 숫자 12자리, `인스턴스ID`는 `i-`로 시작하는 EC2 번호입니다.
+
+### 0. 먼저 있어야 하는 것
+
+- RDS PostgreSQL 17, 고정 IP, 도메인. 도메인의 A 레코드는 고정 IP로 둡니다
+- EC2 `purrfect-fit`: **t3.xlarge(메모리 16GB) 이상**, x86, Amazon Linux 2023, 디스크 50GB. 사진 서버가 메모리를 최대 5GB까지 씁니다
+  - Docker 25 이상, Compose 2.30 이상. `sudo docker version`, `sudo docker compose version`으로 확인합니다
+  - 메타데이터 응답 홉 제한 **2**. 1이면 컨테이너가 S3에 로그인하지 못합니다
+  - 보안 그룹은 80, 443만 엽니다
+- EC2 역할 `purrfect-fit-server`
+  - 관리형 정책 `AmazonSSMManagedInstanceCore`, `AmazonEC2ContainerRegistryReadOnly`
+  - 인라인 정책은 아래와 같습니다. Parameter Store는 기본 키(`aws/ssm`)로 저장합니다. 다른 키를 쓰면 `kms:Decrypt`도 필요합니다
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::purrfect-fit-images-2233/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
+      "Resource": [
+        "arn:aws:ssm:ap-northeast-2:계정번호:parameter/purrfect-fit",
+        "arn:aws:ssm:ap-northeast-2:계정번호:parameter/purrfect-fit/*"
+      ]
+    }
+  ]
+}
+```
+
+### 1. ECR 저장소
+
+1. ECR → **Private repositories** → **Create repository**
+2. 이름 `purrfect-fit`, 태그는 **Mutable** → **Create**
+3. 저장소 선택 → **Actions** → **Lifecycle policies** → **Create rule** → Image status **Any**, Match criteria **Image count** `30`, Rule action **Expire** → **Save**
+
+### 2. GitHub 로그인 연결
+
+IAM → **Identity providers** → **Add provider** → **OpenID Connect**
+
+- Provider URL: `https://token.actions.githubusercontent.com`
+- Audience: `sts.amazonaws.com`
+
+### 3. 배포용 역할
+
+1. IAM → **Roles** → **Create role** → **Custom trust policy**에 아래를 붙여 넣고 `계정번호`를 바꿉니다. `sub` 값은 그대로 둡니다. 2026년 7월 15일 뒤에 만든 저장소는 이름 뒤에 `@번호`가 붙는 형식이 기본이고, `gh api repos/jungle-2233/purrfect-fit/actions/oidc/customization/sub`로 확인할 수 있습니다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::계정번호:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:jungle-2233@372610698/purrfect-fit@1508218829:ref:refs/heads/dev"
+        }
+      }
+    }
+  ]
+}
+```
+
+2. 권한은 고르지 않고 넘어가 이름을 `purrfect-fit-deploy`로 만듭니다.
+3. 만든 역할 → **Permissions** → **Add permissions** → **Create inline policy** → **JSON**에 아래를 넣습니다 (`계정번호`, `인스턴스ID` 바꾸기).
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*" },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart"
+      ],
+      "Resource": "arn:aws:ecr:ap-northeast-2:계정번호:repository/purrfect-fit"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:ap-northeast-2:*:document/AWS-RunShellScript",
+        "arn:aws:ec2:ap-northeast-2:계정번호:instance/인스턴스ID"
+      ]
+    },
+    { "Effect": "Allow", "Action": "ssm:GetCommandInvocation", "Resource": "*" }
+  ]
+}
+```
+
+### 4. Parameter Store
+
+Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부분이 백엔드 환경 변수 이름이 됩니다.
+
+| 이름 | 종류 | 값 |
+| --- | --- | --- |
+| `/purrfect-fit/DATABASE_URL` | SecureString | `postgresql+psycopg://purrfect:암호@RDS주소:5432/purrfect?sslmode=require` |
+| `/purrfect-fit/JWT_SECRET_KEY` | SecureString | `openssl rand -hex 32`로 만든 값 |
+| `/purrfect-fit/DOMAIN` | String | `https://`를 뺀 사이트 주소. 도메인의 A 레코드는 고정 IP로 둡니다 |
+| `/purrfect-fit/IMAGE_BASE_URL` | String | (선택) CloudFront 주소. 넣기 전에는 상품 사진이 안 보입니다 |
+| `/purrfect-fit/OPENAI_API_KEY` 등 | SecureString | (선택) AI 기능 값. 이름은 `backend/.env.example` |
+
+값을 바꾸면 다음 배포 때 반영됩니다. 바로 반영하려면 Actions → `deploy` → **Run workflow**(dev)를 누릅니다.
+
+### 5. GitHub 변수
+
+저장소 Settings → Secrets and variables → Actions → **Variables**에 넣습니다. 첫 번째 값이 없으면 배포를 건너뜁니다.
+
+- `AWS_DEPLOY_ROLE_ARN`: `arn:aws:iam::계정번호:role/purrfect-fit-deploy`
+- `EC2_INSTANCE_ID`: `인스턴스ID`
+
+## 서버에서 확인하기
+
+EC2 → 연결 → Session Manager로 들어갑니다. 저장소가 공개라 GitHub에는 실패한 단계만 나오고, 자세한 내용은 서버에 있습니다.
+
+```bash
+sudo cat /opt/purrfect-fit/deploy.log
+sudo docker logs --tail 100 purrfect-fit-server-backend-1
+```
+
+상품은 배포할 때 자동으로 들어가지 않습니다. 필요하면 첫 배포 뒤 한 번만 실행합니다.
+
+```bash
+sudo docker exec purrfect-fit-server-backend-1 python -m app.products.seed
+```
+
+## 알아둘 점
+
+- 되돌리기는 코드만 됩니다. DB 표는 새 버전 상태로 남으므로, 칸을 지우거나 이름을 바꾸는 변경은 두 번에 나눠 배포합니다.
+- 배포할 때 몇 초 동안 사이트가 끊깁니다.
+- 첫 배포는 사진 서버가 모델(약 2.3GB)을 받느라 더 걸립니다. 3D 만드는 서버는 켜진 뒤에 모델 하나(약 350MB)를 더 받습니다.
+- 서버 메모리는 16GB가 필요합니다. 사진 서버와 3D 만드는 서버가 같이 일하면 최대 약 5GB를 쓰고, 한도(`mem_limit`)는 합쳐서 9GB입니다.

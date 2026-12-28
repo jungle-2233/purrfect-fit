@@ -1,4 +1,5 @@
-import type { MockPetProfile } from "@/entities/pet/types";
+import type { DogProfile } from "@/entities/pet/types";
+import { matchesTag, normalizeTagName } from "@/entities/product/tags";
 import type {
   ActiveCondition,
   CatalogProduct,
@@ -37,10 +38,10 @@ function applyScenarioOverlay(
 }
 
 function getAllergensToExclude(
-  pet: MockPetProfile | null,
+  pet: DogProfile | null,
   activeConditions: ActiveCondition[],
 ): string[] {
-  const fromPet = pet?.confirmedAllergens ?? [];
+  const fromPet = pet?.allergies.map(({ name }) => name) ?? [];
   const fromConditions = activeConditions
     .filter((cond) => cond.kind === "exclude_ingredient")
     .map((cond) => cond.value);
@@ -50,7 +51,7 @@ function getAllergensToExclude(
 
 function evaluateSingleProduct(
   product: CatalogProduct,
-  pet: MockPetProfile | null,
+  pet: DogProfile | null,
   activeConditions: ActiveCondition[],
   categoryTab: ProductCategory,
   excludedAllergens: string[],
@@ -92,11 +93,20 @@ function evaluateSingleProduct(
     );
   }
 
-  const dislikeConds = activeConditions.filter((cond) => cond.kind === "dislike_fit");
+  const dislikeConds = [
+    ...activeConditions.filter((cond) => cond.kind === "dislike_fit"),
+    ...(pet?.preferences.dislike ?? []).map((value) => ({ value })),
+  ];
+  const seenDislikes = new Set<string>();
   for (const dislike of dislikeConds) {
-    // "다리 끼움" 조건이 "다리 끼움 없음" 태그까지 제외하지 않도록 정확 일치로 비교한다.
-    if (product.tags.some((tag) => tag === dislike.value)) {
+    const name = normalizeTagName(dislike.value);
+    if (seenDislikes.has(name)) continue;
+    seenDislikes.add(name);
+
+    if (matchesTag(product, dislike.value)) {
       conflictReasons.push(`비선호 요소 포함: ${dislike.value}`);
+    } else if (name === "다리 끼움" && product.tags.includes("no_leg_insertion")) {
+      reasons.push("다리 끼움 없음");
     }
   }
 
@@ -144,20 +154,20 @@ function evaluateSingleProduct(
   reasons.push(product.sizeReason);
   const likeConds = activeConditions.filter((cond) => cond.kind === "like_trait");
   for (const like of likeConds) {
-    if (product.tags.some((tag) => tag.includes(like.value))) {
+    if (matchesTag(product, like.value)) {
       reasons.push(`선호 반영: ${like.value}`);
     }
   }
 
   const situationConds = activeConditions.filter((cond) => cond.kind === "situation");
   for (const situation of situationConds) {
-    if (product.tags.some((tag) => tag.includes(situation.value))) {
+    if (matchesTag(product, situation.value)) {
       reasons.push(`상황 반영: ${situation.label}`);
     }
   }
 
-  for (const pref of pet?.preferences ?? []) {
-    if (product.tags.some((tag) => tag.includes(pref))) {
+  for (const pref of pet?.preferences.like ?? []) {
+    if (matchesTag(product, pref)) {
       reasons.push(`프로필 선호 반영: ${pref}`);
     }
   }
@@ -176,7 +186,7 @@ function evaluateSingleProduct(
 // 3값 판정(추천 / 확인 필요 / 제외)을 코드가 독점 계산. 모름·미확인을 추천으로 승격하지 않음.
 export function evaluateCatalog(params: {
   catalog: CatalogProduct[];
-  pet: MockPetProfile | null;
+  pet: DogProfile | null;
   activeConditions: ActiveCondition[];
   categoryTab: ProductCategory;
   pinnedIds: string[];

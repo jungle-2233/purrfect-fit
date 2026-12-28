@@ -12,13 +12,17 @@ from app.core.ai import close_shared_models
 from app.core.config import settings
 from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
+from app.orders.router import router as orders_router
 from app.pets.router import router as pets_router
 from app.product_models.router import router as product_models_router
 from app.product_models.watch import watch
 from app.products.router import router as products_router
+from app.recommendations.router import agent_router
+from app.recommendations.router import router as recommendations_router
 from app.reviews.router import router as reviews_router
 from app.seller.router import router as seller_router
 from app.size_verdicts.router import router as size_verdicts_router
+from app.snack_verdicts.router import router as snack_verdicts_router
 
 import_models()
 
@@ -49,9 +53,13 @@ app.include_router(pets_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
 app.include_router(product_models_router, prefix="/api")
+app.include_router(orders_router, prefix="/api")
+app.include_router(recommendations_router, prefix="/api")
+app.include_router(agent_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")
 app.include_router(seller_router, prefix="/api")
 app.include_router(size_verdicts_router, prefix="/api")
+app.include_router(snack_verdicts_router, prefix="/api")
 
 
 @app.get("/ready")

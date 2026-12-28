@@ -7,11 +7,7 @@
     "category": "clothes",
     "price": 39000,
     "sourceImagePath": "/catalog/vest.png",
-    "tags": [
-      "방한복",
-      "겨울",
-      "산책"
-    ],
+    "tags": ["winter_wear", "winter", "walking"],
     "rawMaterials": "겉감 폴리에스터 100% · 충전재 경량 솜",
     "description": [
       {
@@ -82,12 +78,7 @@
     "category": "clothes",
     "price": 32900,
     "sourceImagePath": "/home/prod-baileypet.png",
-    "tags": [
-      "방한복",
-      "겨울",
-      "패딩",
-      "의류"
-    ],
+    "tags": ["winter_wear", "winter", "padded_jacket", "clothes"],
     "rawMaterials": null,
     "description": [
       {
@@ -168,11 +159,7 @@
     "category": "snack",
     "price": 16490,
     "sourceImagePath": "/home/prod-pposiraegi.png",
-    "tags": [
-      "간식",
-      "동결건조",
-      "큐브"
-    ],
+    "tags": ["snack", "freeze_dried", "cube"],
     "rawMaterials": null,
     "description": [
       {
@@ -215,11 +202,7 @@
     "category": "snack",
     "price": 5000,
     "sourceImagePath": "/home/prod-jogong.png",
-    "tags": [
-      "간식",
-      "소포장",
-      "스틱"
-    ],
+    "tags": ["snack", "small_pack", "stick"],
     "rawMaterials": null,
     "description": [
       {
@@ -262,10 +245,7 @@
     "category": "clothes",
     "price": 18900,
     "sourceImagePath": "/figma-1223/prod-dogwag-tweed.png",
-    "tags": [
-      "방한",
-      "하네스"
-    ],
+    "tags": ["cold_protection", "harness"],
     "rawMaterials": null,
     "description": [
       {
@@ -344,10 +324,7 @@
     "category": "clothes",
     "price": 16900,
     "sourceImagePath": "/figma-1223/prod-dogi-mustang.png",
-    "tags": [
-      "방한",
-      "다리 끼움 없음"
-    ],
+    "tags": ["cold_protection", "no_leg_insertion"],
     "rawMaterials": null,
     "description": [
       {
@@ -426,10 +403,7 @@
     "category": "outdoor",
     "price": 27000,
     "sourceImagePath": "/figma-1223/prod-petbeo-harness.png",
-    "tags": [
-      "하네스",
-      "다리 끼움 없음"
-    ],
+    "tags": ["harness", "no_leg_insertion"],
     "rawMaterials": null,
     "description": [
       {
@@ -486,9 +460,7 @@
     "category": "food",
     "price": 26900,
     "sourceImagePath": "/figma-1223/prod-wisetail-food.png",
-    "tags": [
-      "사료"
-    ],
+    "tags": ["food"],
     "rawMaterials": null,
     "description": [
       {
@@ -531,10 +503,7 @@
     "category": "snack",
     "price": 13050,
     "sourceImagePath": "/figma-1223/prod-drnuto-salmon.png",
-    "tags": [
-      "부드러운 식감",
-      "소포장"
-    ],
+    "tags": ["soft_texture", "small_pack"],
     "rawMaterials": null,
     "description": [
       {
@@ -577,10 +546,7 @@
     "category": "snack",
     "price": 3900,
     "sourceImagePath": "/figma-1223/prod-thereal-salmon.png",
-    "tags": [
-      "부드러운 식감",
-      "소포장"
-    ],
+    "tags": ["soft_texture", "small_pack"],
     "rawMaterials": null,
     "description": [
       {
@@ -623,10 +589,7 @@
     "category": "clothes",
     "price": 12000,
     "sourceImagePath": "/figma-1223/prod-snow-shoes.png",
-    "tags": [
-      "방한",
-      "눈길"
-    ],
+    "tags": ["cold_protection", "snowy_road"],
     "rawMaterials": null,
     "description": [
       {
@@ -683,11 +646,7 @@
     "category": "clothes",
     "price": 41000,
     "sourceImagePath": "/figma-1223/prod-padding-b.png",
-    "tags": [
-      "방한",
-      "등판 지퍼",
-      "다리 끼움 없음"
-    ],
+    "tags": ["cold_protection", "back_zipper", "no_leg_insertion"],
     "rawMaterials": null,
     "description": [
       {
@@ -744,10 +703,7 @@
     "category": "clothes",
     "price": 15210,
     "sourceImagePath": "/figma-1223/prod-fleece-allinone.png",
-    "tags": [
-      "방한",
-      "다리 끼움"
-    ],
+    "tags": ["cold_protection", "leg_insertion", "all_in_one"],
     "rawMaterials": null,
     "description": [
       {
@@ -828,10 +784,7 @@
     "category": "outdoor",
     "price": 32905,
     "sourceImagePath": "/figma-1223/prod-gatigati-bag.png",
-    "tags": [
-      "이동",
-      "여행"
-    ],
+    "tags": ["transport", "travel"],
     "rawMaterials": null,
     "description": [
       {
@@ -874,11 +827,7 @@
     "category": "clothes",
     "price": 16900,
     "sourceImagePath": "/home/prod-dogeye-neckwarmer.png",
-    "tags": [
-      "방한",
-      "넥워머",
-      "패딩"
-    ],
+    "tags": ["cold_protection", "neck_warmer", "padded_jacket"],
     "rawMaterials": null,
     "description": [
       {
@@ -935,11 +884,7 @@
     "category": "snack",
     "price": 10425,
     "sourceImagePath": "/home/prod-penefit-chicken.png",
-    "tags": [
-      "간식",
-      "트릿",
-      "치킨"
-    ],
+    "tags": ["snack", "treat", "chicken"],
     "rawMaterials": null,
     "description": [
       {
@@ -982,10 +927,7 @@
     "category": "clothes",
     "price": 99999,
     "sourceImagePath": "/figma-1223/prod-moyapet-vest.png",
-    "tags": [
-      "방한",
-      "다리 끼움 없음"
-    ],
+    "tags": ["cold_protection", "no_leg_insertion"],
     "rawMaterials": null,
     "description": [
       {
@@ -1064,9 +1006,7 @@
     "category": "clothes",
     "price": 99999,
     "sourceImagePath": "/figma-1223/prod-padding-a.png",
-    "tags": [
-      "방한"
-    ],
+    "tags": ["cold_protection"],
     "rawMaterials": null,
     "description": [
       {

@@ -1,10 +1,52 @@
-import type { MockPetProfile } from "@/entities/pet/types";
+import type { ProductSummary } from "@/entities/product/api";
 import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/product/types";
 
 export type { CatalogProduct, ProductCategory, ReviewInfo };
 
 
 export type RecommendationBucket = "recommended" | "needs_check" | "excluded";
+
+export interface ClothingRecommendation {
+  productId: string;
+  name: string;
+  price: number;
+  imageUrl: string;
+  reasons: string[];
+  conflictReasons: string[];
+  needsCheckAction: string | null;
+  size: {
+    recommendedSizeId: string | null;
+    availability: "available" | "sold_out" | "unlinked" | null;
+  };
+}
+
+export interface ClothingTurnResponse {
+  status: "evaluated" | "searched" | "clarification";
+  petId: string;
+  reply: string;
+  conditions: string[];
+  activeConditions: string[];
+  nextAction: string | null;
+  sessionId: string;
+  catalogMatches: { items: ProductSummary[]; total: number } | null;
+  result: {
+    recommended: ClothingRecommendation[];
+    needsCheck: ClothingRecommendation[];
+    excluded: ClothingRecommendation[];
+  } | null;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface ChatSession {
+  sessionId: string;
+  petId: string;
+  messages: ChatMessage[];
+  activeConditions: string[];
+}
 
 export type IntentKind =
   | "search"
@@ -33,19 +75,16 @@ export interface ActiveCondition {
 }
 
 export type ProposalRisk = "preference" | "safety";
-export type ProposalScope = "session_only" | "profile_save";
 export type ProposalStatus = "pending_confirm" | "applied" | "cancelled";
 
 export interface ProfileProposal {
   id: string;
   risk: ProposalRisk;
-  scope: ProposalScope;
   status: ProposalStatus;
   kind: "exclude_ingredient" | "dislike_fit" | "like_trait";
   label: string;
   value: string;
   sourceQuote: string;
-  beforePetSnapshot: MockPetProfile | null;
 }
 
 export interface EvaluatedProduct {
@@ -62,7 +101,7 @@ export interface EvaluatedProduct {
 export type WorkspaceView = "recommend" | "closet" | "results";
 
 /** 화면이 바뀌는 방법. slide: 버튼으로 바꿔 옆으로 밀기, unfold: 조건을 보내 추천 후보 상자가 펼쳐지며 보던 상품을 밀어내기 */
-export type ViewArrival = "slide" | "unfold";
+export type ViewArrival = "slide" | "unfold" | "replace";
 
 export type ScenarioId =
   | "home"

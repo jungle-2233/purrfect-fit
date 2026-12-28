@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useRef } from "react";
 import type { PurchaseProduct } from "@/entities/product/api";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { useSizeVerdict } from "../hooks/useSizeVerdict";
 import { sizeVerdictText } from "../sizeVerdictText";
 import type { MemberDog, ProductSizeVerdict } from "../types";
+import { MissingMeasureForm } from "./MissingMeasureForm";
 
 const plain = { card: "border-surface-border bg-white", badge: "bg-foreground-muted", title: "text-brand" };
 const styles: Record<ProductSizeVerdict["verdict"], typeof plain> = {
@@ -15,23 +17,54 @@ const styles: Record<ProductSizeVerdict["verdict"], typeof plain> = {
   unknown: plain,
 };
 
+export function useMeasureSaveFocus() {
+  const pendingFocus = useRef(false);
+
+  const onMeasureSaved = useCallback(() => {
+    pendingFocus.current = true;
+  }, []);
+
+  // 재판정 중 입력 폼이 사라져도 새 결과 제목에 초점을 돌려준다.
+  const verdictHeadingRef = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading || !pendingFocus.current) return;
+    pendingFocus.current = false;
+    heading.focus();
+  }, []);
+
+  return { onMeasureSaved, verdictHeadingRef };
+}
+
 function Verdict({ item, dog }: { item: PurchaseProduct; dog: MemberDog }) {
   const state = useSizeVerdict(dog, item.productId);
+  const measureSaveFocus = useMeasureSaveFocus();
+
   if (state.status === "loading") return <p role="status" className="mt-4 text-sm">사이즈를 확인하는 중이에요.</p>;
   if (state.status === "failed") return <p role="alert" className="mt-4 text-sm text-danger">사이즈 판정을 불러오지 못했어요. 새로고침해 주세요.</p>;
 
-  const { badge, title, lines, needsMeasure } = sizeVerdictText(state.verdict, item, dog);
-  const style = styles[state.verdict.verdict];
+  return <SizeVerdictContent item={item} dog={dog} verdict={state.verdict} {...measureSaveFocus} />;
+}
+
+export function SizeVerdictContent({ item, dog, verdict, onMeasureSaved, verdictHeadingRef, selectedSizeId, needsCheck }: {
+  item: PurchaseProduct;
+  dog: MemberDog;
+  verdict: ProductSizeVerdict;
+  onMeasureSaved: () => void;
+  verdictHeadingRef: (heading: HTMLHeadingElement | null) => void;
+  selectedSizeId?: string;
+  needsCheck?: boolean;
+}) {
+  const { badge, title, lines, missing } = sizeVerdictText(verdict, item, dog, selectedSizeId, needsCheck);
+  const style = styles[verdict.verdict];
+
   return (
     <section aria-labelledby="size-verdict" className={`mt-4 rounded-2xl border px-5 py-3.5 ${style.card}`}>
       <div className="flex items-start gap-3">
         <span className={`mt-0.5 shrink-0 rounded-full px-2.5 py-1 text-xs font-bold text-white ${style.badge}`}>{badge}</span>
-        <h2 id="size-verdict" className={`text-lg leading-7 font-bold ${style.title}`}>{title}</h2>
+        <h2 id="size-verdict" ref={verdictHeadingRef} tabIndex={-1} className={`text-lg leading-7 font-bold outline-none ${style.title}`}>{title}</h2>
       </div>
       {lines.map((line) => <p key={line} className="mt-1.5 text-[13px] leading-[21px]">{line}</p>)}
-      <Link href="/dog-profile" className="mt-1.5 inline-block text-xs font-bold text-brand">
-        {needsMeasure ? "치수 넣기 ›" : "아이 치수 고치기 ›"}
-      </Link>
+      {missing.length > 0 && <MissingMeasureForm parts={missing} onSaved={onMeasureSaved} />}
+      <Link href="/dog-profile" className="mt-1.5 inline-block text-xs font-bold text-brand">아이 치수 고치기 ›</Link>
     </section>
   );
 }

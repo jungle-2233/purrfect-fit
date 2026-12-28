@@ -84,6 +84,16 @@ test("털이 없던 곳에는 심지 않고, 있던 곳에는 빈 데 없이 심
   assert.ok(spots.size >= 195, `200칸 가운데 ${spots.size}칸에만 남`);
 });
 
+test("털이 없는 곳에 넓이가 0인 면이 있어도 새 털을 심는다", async () => {
+  const skin = makeSkin();
+  const corner = skin.idx.at(-1); // 털이 없는 오른쪽 끝
+  const flat = { ...skin, idx: new Uint32Array([...skin.idx, corner, corner, corner]) };
+  const grown = await growFur(makeFur(), flat, meta, REACH);
+  const spots = new Set();
+  for (let i = 0; i < meta.full; i++) spots.add(`${grown.root[i * 4]},${grown.root[i * 4 + 2]}`);
+  assert.ok(spots.size > meta.full * 0.95, `새 털이 처음 털과 겹쳐 ${spots.size}자리에만 남`);
+});
+
 test("화면을 떠나면 심다가 멈춘다", async () => {
   const leaving = new AbortController();
   leaving.abort();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMockSession } from "@/entities/session/useMockSession";
+import type { DogProfile } from "@/entities/pet/types";
 import { fetchClosetProducts, fetchRecommendations, parseUtterance } from "../api";
 import { RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
 import { pickHomeProducts } from "../homeProducts";
@@ -9,7 +9,6 @@ import { buildProposalsFromChanges, mergeActiveConditions } from "../proposalHel
 import type { WorkspaceSnapshot } from "../savedWorkspace";
 import type {
   IntentKind,
-  ProposalScope,
   ScenarioId,
   ViewArrival,
   WorkspaceView,
@@ -40,13 +39,10 @@ const FIRST_VISIT: WorkspaceSnapshot = {
   proposals: [],
   lastNotice: null,
   inputText: "",
-  selectedScope: "profile_save",
 };
 
 /** start를 주면 그 상태에서 시작한다. 다른 화면에 갔다가 돌아왔을 때 쓴다. */
-export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISIT) {
-  const { activePet, updatePetProfile } = useMockSession();
-
+export function useRecommendationWorkspace(activePet: DogProfile | null, start: WorkspaceSnapshot = FIRST_VISIT) {
   const [scenarioId, setScenarioId] = useState(start.scenarioId);
   const [isClosetOpen, setIsClosetOpen] = useState(start.isClosetOpen);
   const [arrival, setArrival] = useState<ViewArrival>("slide");
@@ -61,7 +57,6 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
   const [proposals, setProposals] = useState(start.proposals);
   const [lastNotice, setLastNotice] = useState(start.lastNotice);
   const [inputText, setInputText] = useState(start.inputText);
-  const [selectedScope, setSelectedScope] = useState(start.selectedScope);
 
   const evaluation = useMemo(
     () =>
@@ -81,12 +76,6 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     setPreviousRecommendedIds(evaluation.recommended.map((item) => item.product.productId));
     setDismissedMismatchIds([]);
   };
-
-  const applyPref = (petId: string, value: string) =>
-    updatePetProfile(petId, (pet) => ({
-      ...pet,
-      preferences: Array.from(new Set([...pet.preferences, value])),
-    }));
 
   const handleSelectScenario = (nextId: ScenarioId) => {
     const def = RECOMMENDATION_SCENARIOS.find((item) => item.id === nextId);
@@ -137,12 +126,7 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
       setActiveConditions((prev) => mergeActiveConditions(prev, parsed.extractedConditions));
     }
     if (parsed.proposedChanges.length > 0) {
-      const created = buildProposalsFromChanges({
-        changes: parsed.proposedChanges,
-        selectedScope,
-        activePet,
-        onApplyPreferenceToProfile: applyPref,
-      });
+      const created = buildProposalsFromChanges(parsed.proposedChanges);
       setProposals((prev) => [
         ...created,
         ...prev.filter((item) => !created.some((next) => next.id === item.id)),
@@ -157,7 +141,7 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     applyMessage(text);
   };
 
-  const handleConfirmProposal = (proposalId: string, scope: ProposalScope) => {
+  const handleConfirmProposal = (proposalId: string) => {
     const target = proposals.find((item) => item.id === proposalId);
     if (!target) return;
     snapshotPrev();
@@ -174,42 +158,15 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
           },
         ]),
       );
-      if (scope === "profile_save" && activePet) {
-        updatePetProfile(activePet.petId, (pet) => ({
-          ...pet,
-          confirmedAllergens: Array.from(new Set([...pet.confirmedAllergens, target.value])),
-        }));
-      }
-    } else if (scope === "profile_save" && activePet && target.kind === "like_trait") {
-      applyPref(activePet.petId, target.value);
     }
     setProposals((prev) =>
-      prev.map((item) => (item.id === proposalId ? { ...item, scope, status: "applied" } : item)),
+      prev.map((item) => (item.id === proposalId ? { ...item, status: "applied" } : item)),
     );
   };
 
   const handleUndoOrRejectProposal = (proposalId: string) => {
     const target = proposals.find((item) => item.id === proposalId);
     if (!target) return;
-    if (target.status === "applied" && activePet) {
-      if (
-        target.kind === "exclude_ingredient" &&
-        !target.beforePetSnapshot?.confirmedAllergens.includes(target.value)
-      ) {
-        updatePetProfile(activePet.petId, (pet) => ({
-          ...pet,
-          confirmedAllergens: pet.confirmedAllergens.filter((item) => item !== target.value),
-        }));
-      } else if (
-        target.kind === "like_trait" &&
-        !target.beforePetSnapshot?.preferences.includes(target.value)
-      ) {
-        updatePetProfile(activePet.petId, (pet) => ({
-          ...pet,
-          preferences: pet.preferences.filter((item) => item !== target.value),
-        }));
-      }
-    }
     setActiveConditions((prev) =>
       prev.filter((cond) => !(cond.kind === target.kind && cond.value === target.value)),
     );
@@ -248,13 +205,11 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     proposals,
     lastNotice,
     inputText,
-    selectedScope,
   };
 
   const defaultTab = activeConditions.length === 0 ? categoryTab : undefined;
   return {
     snapshot,
-    activePet,
     scenarioId,
     view,
     arrival,
@@ -272,8 +227,6 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
     lastNotice,
     inputText,
     setInputText,
-    selectedScope,
-    setSelectedScope,
     handleSelectScenario,
     handleSendMessage,
     handleConfirmProposal,

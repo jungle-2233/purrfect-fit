@@ -3,14 +3,15 @@ import { parseSaved, type SavedWorkspace } from "./savedWorkspace";
 
 // 마지막에 보던 상태 하나를 이 탭의 sessionStorage에 둔다.
 // 방문 기록(history.state)에는 다녀간 칸이라는 표시만 남겨, 뒤로·앞으로 왔을 때 스크롤까지 되살린다.
-const STORAGE_KEY = "purrfect-fit-pet-agent-v2";
+const STORAGE_KEY = "purrfect-fit-pet-agent-v3";
+const CHAT_KEY = "purrfect-fit-pet-agent-chat";
 const HISTORY_KEY = "petAgentVisited";
 const HIDE_STYLE_ID = "pet-agent-restoring";
 
 /** 지금 로그인한 사람과 고른 강아지 */
-export function currentOwner(): string {
+export function currentOwner(petId: string | null): string {
   const { session } = getAuthSnapshot();
-  return JSON.stringify([session?.userId ?? null, session?.activePetId ?? null]);
+  return JSON.stringify([session?.userId ?? null, session ? petId : null]);
 }
 
 /** 이 사람과 강아지로 마지막에 보던 상태 */
@@ -31,11 +32,52 @@ export function writeSaved(saved: SavedWorkspace) {
   }
 }
 
+function readChatLocation(): { owner: string; sessionId: string } | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) ?? "null");
+    return saved && typeof saved.owner === "string" && typeof saved.sessionId === "string"
+      ? { owner: saved.owner, sessionId: saved.sessionId }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readChatSessionId(owner: string): string | undefined {
+  const saved = readChatLocation();
+  if (saved?.owner === owner) return saved.sessionId;
+  if (saved) forgetChatSession(saved.owner);
+}
+
+export function rememberChatSession(owner: string, sessionId: string) {
+  try {
+    sessionStorage.setItem(CHAT_KEY, JSON.stringify({ owner, sessionId }));
+  } catch {
+    // 이 페이지를 보고 있는 동안에는 메모리의 세션 ID로 이어갈 수 있다.
+  }
+}
+
+export function forgetChatSession(owner: string) {
+  try {
+    if (readChatLocation()?.owner === owner) sessionStorage.removeItem(CHAT_KEY);
+  } catch {
+    // 브라우저가 저장소를 막았으면 기록이 없다.
+  }
+}
+
 // 로그아웃하거나 다른 강아지를 고르면 어느 화면에서든 이전 상태를 지운다
 if (typeof window !== "undefined") {
   subscribeAuth(() => {
-    if (readSaved(currentOwner())) return;
+    const { session } = getAuthSnapshot();
     try {
+      const chat = readChatLocation();
+      if (chat && JSON.parse(chat.owner)[0] !== (session?.userId ?? null)) {
+        forgetChatSession(chat.owner);
+      }
+      const saved = parseSaved(sessionStorage.getItem(STORAGE_KEY));
+      if (!saved) return;
+      const [ownerUserId] = JSON.parse(saved.owner);
+      if (ownerUserId === (session?.userId ?? null)) return;
       sessionStorage.removeItem(STORAGE_KEY);
     } catch {
       // 저장소를 막아 둔 브라우저에는 지울 것도 없다

@@ -1,3 +1,4 @@
+import { tagLabels } from "@/entities/product/tags";
 import { apiRequest } from "@/lib/apiClient";
 import { localImages } from "./localImages";
 
@@ -55,7 +56,7 @@ export function categoryName(code: string) {
   return Object.hasOwn(labels, code) ? labels[code] : code;
 }
 
-export function productImage(item: ProductSummary) {
+export function productImage(item: Pick<ProductSummary, "productId" | "imageUrl">) {
   return localImages[item.productId] ?? item.imageUrl;
 }
 
@@ -88,7 +89,7 @@ export function purchaseProduct(data: ProductDetail) {
     choices: data.options.map(option => option.name),
     selected: available[0]?.name ?? "",
     option: sized ? "사이즈" : "옵션",
-    description: data.tags.join(" · "),
+    description: tagLabels(data.tags).join(" · "),
     summary: data.rawIngredients ?? "",
   };
 }

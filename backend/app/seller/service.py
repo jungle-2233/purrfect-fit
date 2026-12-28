@@ -1,15 +1,14 @@
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import Select
+from sqlalchemy.sql import Select, Subquery
 
-from app.core.config import settings
+from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
 from app.reviews.models import Review
@@ -33,14 +32,32 @@ from app.seller.schemas import (
 KST = ZoneInfo("Asia/Seoul")
 
 
-def build_image_url(key: str) -> str:
-    """S3 객체 키를 공개 이미지 URL로 변환한다 (PR #215와 동일 규칙)."""
-    return f"{settings.image_base_url.rstrip('/')}/{quote(key.lstrip('/'))}"
-
-
 def owned_product_ids_select(store_id: UUID) -> Select[tuple[UUID]]:
     """스토어가 소유한 상품 ID 서브쿼리."""
     return select(SellerProductConfig.product_id).where(SellerProductConfig.store_id == store_id)
+
+
+def build_order_status_subquery(owned_product_ids: Select[tuple[UUID]]) -> Subquery:
+    """1주문 = 잔여 작업 우선(new > preparing > shipping > delivered) 대표 상태 서브쿼리."""
+    item_total = func.count(OrderItem.id)
+    delivered_count = func.count(case((OrderItem.status == "delivered", 1)))
+    new_count = func.count(case((OrderItem.status == "new", 1)))
+    preparing_count = func.count(case((OrderItem.status == "preparing", 1)))
+    derived_status_expr = case(
+        (delivered_count == item_total, "delivered"),
+        (new_count > 0, "new"),
+        (preparing_count > 0, "preparing"),
+        else_="shipping",
+    )
+    return (
+        select(
+            OrderItem.order_id.label("order_id"),
+            derived_status_expr.label("derived_status"),
+        )
+        .where(OrderItem.product_id.in_(owned_product_ids))
+        .group_by(OrderItem.order_id)
+        .subquery()
+    )
 
 
 def get_store_by_id(db: Session, store_id: UUID) -> SellerStore:
@@ -54,15 +71,16 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
     store = get_store_by_id(db, store_id)
     owned_product_ids = owned_product_ids_select(store_id)
 
-    pending_orders = (
-        db.scalar(
-            select(func.count(func.distinct(OrderItem.order_id))).where(
-                OrderItem.product_id.in_(owned_product_ids),
-                OrderItem.status == "new",
+    order_status_subq = build_order_status_subquery(owned_product_ids)
+    order_status_counts = {
+        row[0]: int(row[1])
+        for row in db.execute(
+            select(order_status_subq.c.derived_status, func.count()).group_by(
+                order_status_subq.c.derived_status
             )
-        )
-        or 0
-    )
+        ).all()
+    }
+    pending_orders = order_status_counts.get("new", 0)
     now_kst = datetime.now(KST)
     today_start_utc = now_kst.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     tomorrow_start_utc = today_start_utc + timedelta(days=1)
@@ -80,15 +98,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         or 0
     )
 
-    preparing_orders = (
-        db.scalar(
-            select(func.count(func.distinct(OrderItem.order_id))).where(
-                OrderItem.product_id.in_(owned_product_ids),
-                OrderItem.status == "preparing",
-            )
-        )
-        or 0
-    )
+    preparing_orders = order_status_counts.get("preparing", 0)
     pending_qna = (
         db.scalar(
             select(func.count(SellerInquiry.id)).where(
@@ -260,7 +270,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
                 inspection_status=inspection_status,  # type: ignore[arg-type]
                 pending_cell_count=pending_count,
                 published_spec_version=cfg.published_spec_version,
-                image_url=build_image_url(prod.s3_key),
+                image_url=build_public_image_url(prod.s3_key),
                 updated_at=cfg.updated_at,
             )
         )

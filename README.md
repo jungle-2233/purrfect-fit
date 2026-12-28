@@ -2,6 +2,17 @@
 
 AI 펫 쇼핑몰. 프론트엔드는 `frontend/`(Next.js), 백엔드는 `backend/`(FastAPI)에 둡니다.
 
+## 로컬 개발 빠른 시작
+
+Node.js 26, uv, Docker를 준비하고 저장소 최상위에서 실행합니다.
+
+| 처음 설치 | 매일 실행 | dev 반영 후 | PR 전 검사 |
+| --- | --- | --- | --- |
+| `node dev.mjs setup` | `node dev.mjs dev` | `node dev.mjs sync` | `node dev.mjs check` |
+
+Ctrl+C로 서버를 종료하고 `node dev.mjs stop`으로 DB를 중지합니다.
+[전체 명령어 가이드](docs/commands.md)에서 시연 데이터, 원료 분석, 개별 검사와 실행 순서 미리보기를 확인하세요.
+
 ## 프론트엔드 실행 방법
 
 Node 버전은 저장소 최상위 `.nvmrc`를 따릅니다 (`nvm use`).
@@ -52,7 +63,7 @@ http://localhost:8000/ready 에 `{"status":"ok"}`가 나오면 성공입니다. 
 3. **`npm install`을 함부로 쓰지 않기**: `package-lock.json`이 바뀌어 의도치 않은 변경이 커밋에 섞입니다. 평소에는 `npm ci`만 씁니다.
 4. **dev에서 바로 작업하지 않기**: 커밋 전에 `git branch`로 현재 브랜치를 확인합니다. 실수로 dev에 커밋했다면 push하지 말고 팀에 물어봅니다.
 5. **`git add .` 대신 확인 후 추가**: `git status`로 바뀐 파일을 보고, 내가 고친 파일만 add합니다.
-6. **PR에 충돌(conflict)이 뜨면**: 혼자 해결하지 말고 팀원과 같이 봅니다.
+6. **PR에 충돌(conflict)이 뜨면**: 그 PR의 작성자가 최신 dev를 합쳐 직접 풉니다. 상대 코드를 왜 그렇게 고쳤는지 모를 때만 그 코드를 쓴 사람에게 물어봅니다.
 7. **상의 없이 쓰지 않을 명령**: `git push --force`, `git reset --hard`
 8. **`.env.example`이 바뀌었을 때**: 새로 생긴 환경 변수를 내 `.env.local`에도 직접 추가합니다.
 9. **PR 머지 후**: 작업 브랜치는 지우고, 다음 작업은 최신 dev에서 새 브랜치로 시작합니다.

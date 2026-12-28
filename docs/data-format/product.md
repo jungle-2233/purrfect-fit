@@ -63,7 +63,7 @@
 | `sizes` | 사이즈마다 `sizeLabel`, `neckCm`, `chestCm`, `backCm`, `sleeveCm`, `widthCm`. 모르면 null | 사이즈 이름을 `sizeLabel`로 통일. `products`에 칸을 만들지 않고 `product_sizes` 표에 저장. 사이즈가 없는 상품은 빈 목록 `[]` |
 | `rawIngredients` | string 또는 null | 상품에 적힌 글자 그대로. 원료를 하나씩 나눈 결과는 `product_ingredients` 표에 저장 |
 | `rawMaterials` | string 또는 null. 예: "겉감: 폴리에스터 95%, 스판덱스 5%" | 추가 (제안). 옷 재질을 상품에 적힌 글자 그대로. 사료·간식은 null |
-| `tags` | `string[]` | 현재 한글 태그를 [상품 태그 영문 코드](product-tags.md)로 전환할 예정입니다. |
+| `tags` | `string[]` | ✅ [상품 태그 영문 코드](product-tags.md) 배열입니다. 없으면 []입니다. |
 | `description` | 블록 배열. 글과 사진을 보여 줄 순서대로 담는다<br>· 글: `{ type: "text", text }`<br>· 사진: `{ type: "image", imageUrl }` | 추가 (제안). DB에는 `JSONB`로 저장하고, 사진 블록에는 `imageUrl` 대신 `s3_key`를 넣는다. 프론트에 블록 종류별로 그려 주는 컴포넌트가 필요하다 |
 | `isStretchy` | boolean 또는 null. 늘어나는 옷이면 true, 모르거나 옷이 아니면 null | 추가 (제안). 사이즈 여유 기준을 고를 때 쓴다 |
 | `sizeMeasureType` | garment(옷 치수) / body(권장 몸 치수) / null. 어느 쪽인지 모르거나 사이즈표가 없으면 null | 추가 (제안). null이면 사이즈 판정은 unknown |
@@ -71,7 +71,7 @@
 
 ### ✅ 상품 특징 저장 기준
 
-[상품 태그 37종 대응표](product-tags.md)에 판매자센터 태그 4종을 포함한 등록 기준과 취향 비교 규칙을 정리했습니다. 상품 태그는 화면 표시와 검색을 함께 준비한 뒤 영문 코드로 전환합니다. 프로필 취향은 한글로 유지합니다.
+[상품 태그 37종 대응표](product-tags.md)에 판매자센터 태그 4종을 포함한 등록 기준과 취향 비교 규칙을 정리했습니다. 상품 태그는 영문 코드로 저장하고 한글로 표시·검색합니다. 프로필 취향은 한글로 유지합니다.
 
 재질이 같아도 소리나 무게는 다를 수 있습니다. 재질은 `rawMaterials`에 기록하고, 확인된 특징만 `tags`에 넣습니다. 아래는 전환 후 예시입니다.
 
