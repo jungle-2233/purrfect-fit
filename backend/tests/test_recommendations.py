@@ -651,6 +651,91 @@ def test_home_feed_returns_only_purchasable_clothes_in_preference_order(client, 
     assert items[0]["reasons"][0].startswith("L 사이즈")
     assert client.get("/api/recommendations/feed", headers=headers, params=params).json() == body
 
+    add_clothes("여유 후보 1", ["no_leg_insertion"])
+    add_clothes("여유 후보 2", ["no_leg_insertion"])
+    pet.allergy_status = "none"
+    pet.preferences = {"like": ["가벼운 옷", "부드러운 간식"], "dislike": ["다리 끼우는 옷"]}
+    snack.tags = ["soft_texture"]
+    db.flush()
+
+    mixed = client.get("/api/recommendations/feed", headers=headers, params=params).json()
+    categories = [item["category"] for item in mixed["recommended"]]
+    assert categories == ["clothes", "snack", "clothes", "clothes"]
+    assert mixed["recommended"][0]["productId"] == str(preferred.id)
+    assert mixed["recommended"][1]["productId"] == str(snack.id)
+
+
+def test_home_food_uses_official_verdict_without_requiring_measurements(client, db) -> None:
+    user = User(email="home-food@test.dev", display_name="보호자")
+    db.add(user)
+    db.flush()
+    pet = Pet(
+        user_id=user.id, name="콩이", allergy_status="has",
+        preferences={"like": ["부드러운 간식"], "dislike": []},
+    )
+    db.add(pet)
+    db.flush()
+    allergy = PetAllergy(pet_id=pet.id, raw_name="산양유")
+    db.add(allergy)
+
+    def add_food(name, *, ingredient=None, stock=5, tags=None):
+        product = Product(
+            name=name, brand="브랜드", category="snack", price=2000,
+            s3_key="products/snack.png", tags=tags or [],
+        )
+        db.add(product)
+        db.flush()
+        db.add(ProductOption(
+            product_id=product.id, name="단일", stock=stock, sort_order=0,
+        ))
+        if ingredient:
+            raw_name, code = ingredient
+            db.add(ProductIngredient(
+                product_id=product.id, raw_name=raw_name, ingredient_code=code,
+            ))
+        return product
+
+    conflict = add_food("산양유 간식", ingredient=("혼합유(산양유)", None), tags=["soft_texture"])
+    unread = add_food("원료 미확인 간식", tags=["soft_texture"])
+    plain = add_food("취향 근거 없는 간식")
+    beef = add_food("쇠고기 간식", ingredient=("쇠고기", "beef"))
+    add_food("품절 간식", tags=["soft_texture"], stock=0)
+    db.flush()
+    headers = {"Authorization": "Bearer " + create_access_token(
+        user_id=user.id, family_id=uuid4(), token_version=0,
+    )}
+    params = {"petId": str(pet.id), "surface": "home"}
+
+    def home_items():
+        response = client.get("/api/recommendations/feed", headers=headers, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["recommended"]
+
+    def official_verdict(product):
+        path = f"/api/pets/{pet.id}/snack-verdicts/{product.id}"
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()["verdict"]
+
+    assert official_verdict(conflict) == "has"
+    assert official_verdict(unread) == "unknown"
+    assert home_items() == []
+
+    allergy.raw_name, allergy.ingredient_code = "닭", "chicken"
+    db.flush()
+    assert official_verdict(beef) == "safe"
+    [item] = home_items()
+    assert item["productId"] == str(beef.id)
+    assert item["size"]["recommendedSizeId"] is None
+
+    db.delete(allergy)
+    pet.allergy_status = "none"
+    db.flush()
+    assert official_verdict(unread) == "safe"
+    items = {item["productId"]: item for item in home_items()}
+    assert str(plain.id) not in items
+    assert items[str(unread.id)]["reasons"] == ["부드러운 간식 선호"]
+
 
 def test_home_feed_distinguishes_missing_measurements_from_no_match(client, db) -> None:
     user = User(email="home-feed-empty@test.dev", display_name="보호자")
