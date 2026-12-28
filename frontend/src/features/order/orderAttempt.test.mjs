@@ -99,3 +99,14 @@ for (const [name, before, after] of [
     assert.equal(readAttempt("user", storage), null);
   });
 }
+
+test("응답 유실 후 비회원 선택 수량과 기존 회원 수량을 구분해서 복구한다", async () => {
+  const { storage } = setup();
+  const guest = { id: "guest-attempt", lines: [line] };
+  const cart = [{ ...line, quantity: 4, selected: false }];
+  const first = await beginAttempt("user", checkout, [line], cart, storage, guest);
+  assert.deepEqual(readAttempt("user", storage).guestCheckout, guest);
+  const direct = await beginAttempt("user", checkout, [line], null, storage);
+  assert.equal(first.idempotencyKey, direct.idempotencyKey);
+  assert.equal(readAttempt("user", storage).guestCheckout, undefined);
+});

@@ -5,6 +5,7 @@ import { beginAttempt, lookupPending, readAttempt } from "../orderAttempt";
 import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
+import { clearGuestCheckout, restoreGuestCheckout } from "@/entities/cart/guestCart";
 import { useCart } from "@/entities/cart/useCart";
 import { summarize, selectedLines, verifyOrder } from "@/entities/cart/cart";
 import type { PurchaseProduct } from "@/entities/product/api";
@@ -32,9 +33,10 @@ async function resolveConflict(
   return true;
 }
 
-export function useOrder(userId: string, direct?: CartLine[]) {
+export function useOrder(userId: string, direct?: CartLine[], guestId?: string) {
   const { lines, ready: cartReady, dispatch } = useCart();
-  const original = direct ?? selectedLines(lines);
+  const guest = guestId && cartReady ? restoreGuestCheckout(guestId, userId, lines) : null;
+  const original = direct ?? (guestId ? guest ?? [] : selectedLines(lines));
   const key = orderKey(userId);
   const source = JSON.stringify([key, original]);
   const [draft, setDraft] = useState<{
@@ -75,10 +77,13 @@ export function useOrder(userId: string, direct?: CartLine[]) {
     setError("");
     if (mismatch) {
       setError("수정 전 주문이 먼저 완료됐어요. 변경한 내용은 적용되지 않았고 장바구니는 그대로 두었어요.");
-    } else if (attempt.cart && !dispatch({ type: "purchased", expected: attempt.cart, items: order.items })) {
+    } else if (attempt.cart && !dispatch({
+      type: "purchased", expected: attempt.cart, items: order.items, guestSelection: attempt.guestCheckout?.lines,
+    })) {
       setError("주문은 완료됐지만 장바구니를 정리하지 못했어요. 구매한 상품을 확인해 주세요.");
     }
     try {
+      if (attempt.guestCheckout) clearGuestCheckout(attempt.guestCheckout.id);
       attempt.finish();
     } catch {
       setError("주문은 완료됐어요. 브라우저의 주문 시도 기록을 정리하지 못했어요.");
@@ -128,16 +133,8 @@ export function useOrder(userId: string, direct?: CartLine[]) {
     event.preventDefault();
     if (needsRetry || submitting || receipt || !ready || blocked || !quote.rows.length) return;
     const form = event.currentTarget;
-    const result = validateCheckout(new FormData(form));
-    if ("message" in result) {
-      const field = form.elements.namedItem(result.field);
-      if (field instanceof HTMLInputElement) {
-        field.setCustomValidity(result.message);
-        field.reportValidity();
-      }
-      return;
-    }
-    await processOrder(result);
+    const checkout = readCheckout(form);
+    if (checkout) await processOrder(checkout);
   }
 
   async function processOrder(checkout?: Checkout) {
@@ -162,7 +159,8 @@ export function useOrder(userId: string, direct?: CartLine[]) {
       }
       if (!checkout) return;
       const checked = verifyOrder(requested, quote, fresh);
-      const attempt = await beginAttempt(key, checkout, requested, direct ? null : lines);
+      const attempt = await beginAttempt(key, checkout, requested, direct ? null : lines,
+        sessionStorage, guestId && guest ? { id: guestId, lines: guest } : undefined);
       if (getAuthSnapshot().session?.userId !== userId) return;
       try {
         const order = await createOrder(userId, attempt.idempotencyKey, checkout, checked.rows);
@@ -187,8 +185,23 @@ export function useOrder(userId: string, direct?: CartLine[]) {
     }
   }
 
-  return { quote, rows, blocked, edit, ready, receipt, history, submitting, loadError: result.error,
+  const returnToCart = !!guestId && recovery === "ready" && !receipt && !history && ready &&
+    !result.error && (!guest || blocked);
+  return { returnToCart, quote, rows, blocked, edit, ready, receipt, history, submitting, loadError: result.error,
     phase, needsRetry, recovery, recover: retryRecovery, recheck: () => processOrder(), focus: current?.focus,
     showTotalLink: !!current?.hadShortage && !blocked && rows.length > 0,
     retry: result.retry, error, placeOrder, showHistory, key, revised: !!current };
+}
+
+function readCheckout(form: HTMLFormElement) {
+  const result = validateCheckout(new FormData(form));
+  if ("message" in result) {
+    const field = form.elements.namedItem(result.field);
+    if (field instanceof HTMLInputElement) {
+      field.setCustomValidity(result.message);
+      field.reportValidity();
+    }
+    return;
+  }
+  return result;
 }
