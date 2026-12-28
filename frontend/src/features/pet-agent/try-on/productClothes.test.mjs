@@ -1,0 +1,33 @@
+// 실행: node --test src/features/pet-agent/try-on/productClothes.test.mjs
+// 사이트에서 파는 옷의 3D 자료가 빠짐없이 있고, 실제 강아지에게 입힐 수 있는지 본다.
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+import { withKind } from "../../../components/dog-3d/clothes/kinds.js";
+import { readBody, tubeOf } from "../../../components/dog-3d/clothes/test-dogs.mjs";
+
+const FOLDER = new URL("../../../../public/product-clothes/", import.meta.url);
+const readJson = (path) => JSON.parse(readFileSync(new URL(path, FOLDER)));
+const index = readJson("index.json");
+const body = readBody("shiba");
+
+test("적어 둔 폴더와 실제 폴더가 같다", () => {
+  const listed = Object.values(index).flatMap((colors) => colors.map(({ folder }) => folder));
+  const made = readdirSync(FOLDER, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  assert.deepEqual(listed.toSorted(), made.map(({ name }) => name).toSorted());
+});
+
+for (const [productId, colors] of Object.entries(index)) {
+  test(`${readJson(`${colors[0].folder}/item.json`).name}: 색상마다 자료가 있고 모든 사이즈가 만들어진다`, () => {
+    for (const { folder, color, hex } of colors) {
+      const item = readJson(`${folder}/item.json`);
+      assert.equal(item.productId, productId);
+      assert.equal(item.color, color);
+      assert.match(hex, /^#[0-9a-f]{6}$/);
+      assert.ok(existsSync(new URL(`${folder}/${item.textureUrl}`, FOLDER)));
+    }
+    const item = withKind(readJson(`${colors[0].folder}/item.json`));
+    for (const size of item.sizes)
+      for (const { pos } of tubeOf(body, item, size).parts) assert.ok(pos.length > 0 && pos.every(Number.isFinite));
+  });
+}

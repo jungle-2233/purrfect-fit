@@ -120,7 +120,7 @@ export function sewnPairs({ pos, grids, ids }) {
 }
 
 /** 옷의 모든 점이 그물의 어느 점들을 따라갈지. 옷감은 둘레의 네 점, 부품은 서 있을 때 가까운 점들 */
-export function follow(sewn, net) {
+export function follow(sewn, net, parts = []) {
   const total = sewn.pos.length / 3,
     near = new Uint32Array(total * 4),
     part = new Float32Array(total * 4),
@@ -140,9 +140,16 @@ export function follow(sewn, net) {
       }
   const all = Array.from(net.ids.keys()).filter((n) => !net.open[n]),
     find = nearest(net.pos, all);
+  // 버클처럼 딱딱한 부품은 모든 점이 가운데와 똑같이 옮겨 가야 휘지 않는다
+  const stiff = new Map();
+  let first = 0;
+  for (const { pos, stiff: middle } of parts) {
+    if (middle) for (let v = first; v < first + pos.length / 3; v++) stiff.set(v, middle);
+    first += pos.length / 3;
+  }
   for (let v = 0; v < total; v++) {
     if (done[v]) continue;
-    const found = find(sewn.pos.subarray(v * 3, v * 3 + 3), 4),
+    const found = find(stiff.get(v) ?? sewn.pos.subarray(v * 3, v * 3 + 3), 4),
       weights = found.map(([d]) => 1 / (d + 1e-6)),
       sum = weights.reduce((a, b) => a + b, 0);
     found.forEach(([, n], k) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type RefObject } from "react";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
@@ -25,6 +25,7 @@ interface StagePanelProps {
   selectedScope: ProposalScope;
   onChangeScope: (scope: ProposalScope) => void;
   onSend: () => void;
+  stageRef: RefObject<HTMLDivElement | null>;
 }
 
 export function StagePanel({
@@ -35,6 +36,7 @@ export function StagePanel({
   selectedScope,
   onChangeScope,
   onSend,
+  stageRef,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
   const profile = useDogProfile();
@@ -111,7 +113,7 @@ export function StagePanel({
         </svg>
       </div>
 
-      <PetStage size={toDogSize(activePet, savedProfile)} />
+      <PetStage size={toDogSize(activePet, savedProfile)} stageRef={stageRef} />
 
       <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
         <div className="mb-2 flex items-center justify-between gap-2 px-1">

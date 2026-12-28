@@ -66,6 +66,8 @@ export function makeFabric(shape, size, points = {}, relief = null) {
       ]);
   return {
     scale,
+    /** 옆모습 사진을 감은 무늬(tools/dog-clothes의 side_view.py)의 [u, v]. part = 목솔기 0 ~ 밑단 1, turn = 왼쪽 배 가운데 -1 ~ 등 가운데 0 ~ 오른쪽 배 가운데 1 */
+    wrap: (part, turn) => [0.5 + turn * 0.499, 1 - mix(fabric.seam, fabric.end, clamp(part, 0.002, 0.998))],
     neckTrim: (trimCm * scale) / 100, // 목솔기 바로 아래에 찍힌 시보리의 높이(m). 없으면 0
     /** 그 시보리. part = 목솔기 0 ~ 시보리 끝 1 */
     trimRow: (part) => picture(trimCm * part),
@@ -96,6 +98,23 @@ export function makeFabric(shape, size, points = {}, relief = null) {
         0.02 + across * 0.92,
         1 - (fabric.seam + (fabric.end - fabric.seam) * clamp(down / fabric.bodyCm, 0.01, 0.99)),
       ];
+    },
+    /** 사진에 따로 찍힌 조각(소매, 바짓단)의 [u, v]. turn = 다리를 도는 방향(0 = 바깥쪽, 0.25 = 앞쪽), part = 솔기 0 ~ 끝 1. 사진에는 바깥쪽만 보이므로 안쪽은 뒤집어 쓴다. 그런 조각이 없으면 null */
+    cut(name, turn, part) {
+      const at = fabric.cuts?.[name];
+      if (!at) return null;
+      const across = 1 - Math.abs((((((turn + 0.75) % 1) + 1) % 1) * 2) - 1);
+      return [mix(at[0], at[1], across), 1 - mix(at[2], at[3], clamp(part, 0, 1))];
+    },
+    /** 사진에서 따로 떼어 둔 조각(모자, 카라)의 [u, v]. across·down = 0 ~ 1. 그런 조각이 없으면 null */
+    patch(name, across, down) {
+      const at = fabric.cuts?.[name];
+      return at ? [mix(at[0], at[1], clamp(across, 0.01, 0.99)), 1 - mix(at[2], at[3], clamp(down, 0.01, 0.99))] : null;
+    },
+    /** 떼어 둔 조각을 실제 크기로 되풀이해 두르는 자리의 [u, v]. 카라나 프릴처럼 긴 부품에 쓴다 */
+    run(name, xCm, yCm) {
+      const cm = fabric.cutCm?.[name];
+      return cm ? this.patch(name, bounce(xCm / scale, cm[0]) / cm[0], bounce(yCm / scale, cm[1]) / cm[1]) : null;
     },
     /** 목과 밑단 띠에 쓰는 옷감(시보리, 양털 테두리)에서 잘라 낸 조각의 [u, v]. 그런 옷감이 없으면 몸판의 옷감 */
     trim(xCm, yCm) {

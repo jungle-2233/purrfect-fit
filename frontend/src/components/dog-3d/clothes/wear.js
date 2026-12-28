@@ -5,6 +5,7 @@ import { makeBody } from "./body.js";
 import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT, POSED } from "./cloth-shader.js";
 import { makeDress, TEMPLATES } from "./dress.js";
 import { makeFabric } from "./fabric.js";
+import { FUR_FRAG, furVert } from "./fur.js";
 import { withKind } from "./kinds.js";
 import { createMarks } from "./marks.js";
 import { STITCH_FRAG, stitchVert } from "./stitches.js";
@@ -77,7 +78,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, poser })
   function put(next) {
     clear();
     if (next) {
-      const { geometry, thread, picture } = next,
+      const { geometry, thread, picture, fur: pile } = next,
         cloth = new THREE.Mesh(geometry, mat(CLOTH_VERT, CLOTH_FRAG, { side: THREE.DoubleSide })),
         uniforms = { ...U, uShade: { value: null }, uCloth: { value: null }, uWeave: { value: null } },
         cast = new THREE.Mesh(geometry, mat(CLOTH_VERT, CLOTH_SHADOW, { side: THREE.DoubleSide, uniforms }));
@@ -88,6 +89,11 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, poser })
         const stitches = new THREE.Mesh(thread, mat(stitchVert(POSED), STITCH_FRAG));
         group.add(stitches);
         meshes.push(stitches);
+      }
+      if (pile) {
+        const tufts = new THREE.Mesh(pile, mat(furVert(POSED, pile.instanceCount), FUR_FRAG, { side: THREE.DoubleSide }));
+        group.add(tufts);
+        meshes.push(tufts);
       }
       for (const mesh of meshes) mesh.frustumCulled = false;
       U.uMoves.value = picture;

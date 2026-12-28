@@ -39,6 +39,8 @@ type AnimatedDogViewerProps = {
   look?: DogLook | null;
   /** 입힐 옷. 없으면 벗은 모습이다. 바꿀 때만 새 객체를 넘긴다. */
   outfit?: DogOutfit | null;
+  /** 옷을 다 입혔거나(outfit) 벗겼을 때(null) */
+  onOutfitReady?: (outfit: DogOutfit | null) => void;
   /** 옷을 입히지 못했을 때 */
   onOutfitError?: () => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
@@ -64,6 +66,7 @@ export function AnimatedDogViewer({
   size,
   look = null,
   outfit = null,
+  onOutfitReady,
   onOutfitError,
   loadingMessage,
   fallback,
@@ -83,10 +86,11 @@ export function AnimatedDogViewer({
   const ready = stage !== null;
   const failed = failedUrl === baseUrl;
 
-  const latest = useRef({ size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize });
+  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const latest = useRef(props);
   useEffect(() => {
-    latest.current = { size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
-  }, [size, look, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize]);
+    latest.current = props;
+  });
 
   useEffect(() => {
     let stopped = false;
@@ -131,7 +135,10 @@ export function AnimatedDogViewer({
   }, [stage, look]);
 
   useEffect(() => {
-    stage?.wear(outfit).catch(() => latest.current.onOutfitError?.());
+    stage
+      ?.wear(outfit)
+      .then(() => latest.current.onOutfitReady?.(outfit))
+      .catch(() => latest.current.onOutfitError?.());
   }, [stage, outfit]);
 
   useEffect(() => {

@@ -11,14 +11,28 @@ export type ClothSize = {
   /** 세운 목이나 접힌 목의 높이 */
   collarCm?: number | null;
   sleeveCm?: number | null;
+  /** 올인원의 뒷다리 길이 */
+  legCm?: number;
   /** 목솔기에서 배 쪽 밑단까지 */
   bellyCm?: number;
   /** 판초의 가로 폭 */
   widthCm?: number;
 };
 
-/** 옷에 붙이는 부품. 이름마다 적는 값은 clothes/의 hood, lapel, skirt, trims, hardware에 있다. */
-type ClothPart = "hood" | "lapel" | "skirt" | "pockets" | "buttons" | "zipper" | "ring";
+/** 옷에 붙이는 부품. 이름마다 적는 값은 clothes/의 같은 이름 파일과 trims, hardware에 있다. */
+type ClothPart =
+  | "hood"
+  | "lapel"
+  | "skirt"
+  | "frill"
+  | "pockets"
+  | "buttons"
+  | "zipper"
+  | "ring"
+  | "cords"
+  | "straps"
+  | "velcro"
+  | "lining";
 
 /**
  * 3D로 입힐 옷 한 벌. tools/dog-clothes가 펼친 상품 사진과 사이즈표로 만든다.
@@ -31,9 +45,11 @@ export type ClothItem = {
   /** 옷의 종류(패딩 조끼, 니트, 후드티…). 적으면 아래 값은 종류의 기본값(clothes/kinds.js)과 다른 것만 적어도 된다. */
   kind?: keyof typeof KINDS;
   /** 옷의 틀. 여기에 없는 종류는 3D로 입히지 못한다. kind가 있으면 비워도 된다. */
-  templateType?: "vest" | "tshirt" | "poncho";
+  templateType?: "vest" | "tshirt" | "poncho" | "coverall";
   sizes: ClothSize[];
-  material: {
+  /** 상품에 사이즈표가 없어 치수를 짐작했는지 */
+  sizesGuessed?: boolean;
+  material?: {
     thicknessMm?: number;
     /** 끈이나 벨크로로 몸에 맞춰 조이는 옷 */
     adjustable?: boolean;

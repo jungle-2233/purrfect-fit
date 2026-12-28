@@ -7,6 +7,7 @@ import { useQuickAdd } from "@/entities/cart/useQuickAdd";
 import { getHomeProductMeta } from "../homeData";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
+import { wearProduct } from "@/entities/product/wornProduct";
 import type { Product } from "../types";
 
 export interface HomeProductCardProps {
@@ -159,6 +160,7 @@ export function HomeProductCard({
         <div className="mt-3">
           <Link
             href="/pet-agent"
+            onClick={() => wearProduct(product.productId)}
             className="block w-full rounded-[6px] border border-[#d9c7b8] bg-[#f2e5d9] py-2 text-center text-[13px] font-bold text-brand transition hover:bg-[#e8d5c4]"
           >
             입혀보기

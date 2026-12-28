@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import {
   AnimatedDogViewer,
   type DogAction,
   type DogSize,
 } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { wearProduct } from "@/entities/product/wornProduct";
 import { BreedTestPicker } from "../breed-test/BreedTestPicker";
 import { useBreedTest } from "../breed-test/useBreedTest";
 import { DressTestPicker } from "../dress-test/DressTestPicker";
@@ -15,6 +16,8 @@ import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { CoatPicker } from "../my-dog/CoatPicker";
 import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
 import { useMyDog } from "../my-dog/useMyDog";
+import { TryOnBar } from "../try-on/TryOnBar";
+import { useTryOn } from "../try-on/useTryOn";
 
 // 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
@@ -29,10 +32,12 @@ const ACTIONS: { action: DogAction; label: string }[] = [
 interface PetStageProps {
   /** 몸 모양을 보여주는 데만 쓴다. 옷 사이즈 판정에는 쓰지 않는다. */
   size: DogSize;
+  /** 강아지가 있는 칸. 옷을 입힐 때 화면 안으로 스크롤하는 데 쓴다. */
+  stageRef: RefObject<HTMLDivElement | null>;
 }
 
 /** 말풍선 아래 강아지 자리: 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼 */
-export function PetStage({ size }: PetStageProps) {
+export function PetStage({ size, stageRef }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
@@ -41,6 +46,7 @@ export function PetStage({ size }: PetStageProps) {
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
+  const tryOn = useTryOn(breedTest.measured);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
@@ -51,7 +57,7 @@ export function PetStage({ size }: PetStageProps) {
 
   return (
     <>
-      <div className="relative h-[410px] lg:h-auto lg:min-h-[260px] lg:flex-1">
+      <div ref={stageRef} className="relative h-[410px] scroll-mt-[90px] lg:h-auto lg:min-h-[260px] lg:flex-1">
         <div className="absolute inset-x-0 bottom-0 top-[8px]">
           {isMine && !isWaiting && (
             <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
@@ -64,8 +70,9 @@ export function PetStage({ size }: PetStageProps) {
               label={text.label}
               size={breedTest.size}
               look={isMine ? myDog.look : null}
-              outfit={dressTest.outfit}
-              onOutfitError={dressTest.onWearError}
+              outfit={tryOn.outfit ?? dressTest.outfit}
+              onOutfitReady={tryOn.onOutfitReady}
+              onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
               loadingMessage={text.loading}
               still={still}
               action={action}
@@ -83,6 +90,11 @@ export function PetStage({ size }: PetStageProps) {
                 />
               }
             />
+          )}
+          {ready && !isWaiting && (
+            <div className="absolute inset-x-0 bottom-[44px] flex justify-center">
+              <TryOnBar tryOn={tryOn} />
+            </div>
           )}
           {ready && !isWaiting && (
             <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
@@ -115,7 +127,10 @@ export function PetStage({ size }: PetStageProps) {
           fit={dressTest.fit}
           isBreedAverage={breedTest.isBreedAverage}
           error={dressTest.error}
-          onToggle={dressTest.toggle}
+          onToggle={(item) => {
+            wearProduct(null);
+            dressTest.toggle(item);
+          }}
           onPickSize={dressTest.pickSize}
         />
         <BreedTestPicker

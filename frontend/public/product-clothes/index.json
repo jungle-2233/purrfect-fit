@@ -1,0 +1,120 @@
+{
+  "d489b7d8-5fcf-460a-9486-417548256161": [
+    {
+      "folder": "snowpop-blue",
+      "color": "블루",
+      "hex": "#a5afaf"
+    }
+  ],
+  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce": [
+    {
+      "folder": "fleece-allinone-beige",
+      "color": "베이지",
+      "hex": "#b2a99c"
+    },
+    {
+      "folder": "fleece-allinone-yellow",
+      "color": "옐로우",
+      "hex": "#cba76b"
+    },
+    {
+      "folder": "fleece-allinone-pink",
+      "color": "핑크",
+      "hex": "#c5aeaa"
+    },
+    {
+      "folder": "fleece-allinone-charcoal",
+      "color": "차콜",
+      "hex": "#3b3d41"
+    }
+  ],
+  "39644be5-8709-4bcc-a28e-57fd3902bf53": [
+    {
+      "folder": "suede-mustang-beige",
+      "color": "베이지",
+      "hex": "#ab9c8c"
+    },
+    {
+      "folder": "suede-mustang-brown",
+      "color": "브라운",
+      "hex": "#754728"
+    },
+    {
+      "folder": "suede-mustang-pink",
+      "color": "핑크",
+      "hex": "#c19491"
+    },
+    {
+      "folder": "suede-mustang-navy",
+      "color": "네이비",
+      "hex": "#212f52"
+    }
+  ],
+  "5047062e-0e8e-476c-be72-ea29012289c4": [
+    {
+      "folder": "neckwarmer-padding-khaki",
+      "color": "카키",
+      "hex": "#18453b"
+    },
+    {
+      "folder": "neckwarmer-padding-orange",
+      "color": "오렌지",
+      "hex": "#db3f2b"
+    },
+    {
+      "folder": "neckwarmer-padding-yellow",
+      "color": "옐로우",
+      "hex": "#d9a024"
+    },
+    {
+      "folder": "neckwarmer-padding-ivory",
+      "color": "아이보리",
+      "hex": "#cdc3ad"
+    },
+    {
+      "folder": "neckwarmer-padding-gray",
+      "color": "그레이",
+      "hex": "#5b647b"
+    }
+  ],
+  "88bc61b8-3e71-4d13-8ca3-655694bb7607": [
+    {
+      "folder": "tweed-harness-blue",
+      "color": "블루",
+      "hex": "#8795a5"
+    },
+    {
+      "folder": "tweed-harness-pink",
+      "color": "핑크",
+      "hex": "#bba7a2"
+    }
+  ],
+  "c9422494-27a5-49c8-b730-18c170ac1c99": [
+    {
+      "folder": "floral-quilted-pink",
+      "color": "핑크",
+      "hex": "#b77286"
+    }
+  ],
+  "bc749f0d-e842-43b0-8378-7ebb9247f453": [
+    {
+      "folder": "padding-a-orange",
+      "color": "오렌지",
+      "hex": "#b94d32"
+    }
+  ],
+  "9c9818a0-7221-4d4d-ae3a-21221d5ce66b": [
+    {
+      "folder": "padding-b-green",
+      "color": "그린·블랙",
+      "hex": "#1b2123"
+    }
+  ],
+  "310964d8-623b-406e-8e6c-61180748e307": [
+    {
+      "folder": "harness-padding-orange",
+      "color": "오렌지",
+      "hex": "#bb5d3b"
+    }
+  ]
+}
