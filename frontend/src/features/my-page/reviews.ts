@@ -17,9 +17,15 @@ export function toMyReviews(saved: SavedReview[], purchases: Purchase[]): MyRevi
   });
 }
 
-/** 산 상품 중 아직 후기를 쓰지 않은 것 */
+/** 산 상품 중 아직 후기를 쓰지 않은 것. 배송이 끝나 지금 쓸 수 있는 것을 앞에 둔다. */
 export function withoutReview(purchases: Purchase[]): Purchase[] {
-  return purchases.filter(({ reviewId }) => reviewId === null);
+  const waiting = purchases.filter(({ reviewId }) => reviewId === null);
+  return [...waiting.filter(isDelivered), ...waiting.filter((purchase) => !isDelivered(purchase))];
+}
+
+/** 배송이 끝난 상품에만 후기를 쓸 수 있다. 서버도 같은 검사를 한다. */
+export function isDelivered({ status }: Pick<Purchase, "status">): boolean {
+  return status === "delivered";
 }
 
 /**

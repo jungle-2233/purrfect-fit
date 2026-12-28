@@ -5,6 +5,7 @@ export type Purchase = {
   name: string; // 주문할 때의 상품 이름
   option: string;
   purchasedOn: string;
+  status: string; // 배송 상태. delivered여야 후기를 쓸 수 있다
   reviewId: string | null;
   questions: string[]; // 후기에서 물을 속성 이름. 예: ["size", "comfort"]
 };

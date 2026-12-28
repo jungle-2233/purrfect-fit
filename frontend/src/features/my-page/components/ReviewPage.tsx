@@ -9,6 +9,7 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { toDotDate } from "@/lib/date";
 import { useMyReviews } from "../hooks/useMyReviews";
 import { findProduct } from "../productInfo";
+import { isDelivered } from "../reviews";
 import type { MyReview, Purchase } from "../types";
 import { MyPageFrame } from "./MyPageFrame";
 import { ProductLine } from "./ProductLine";
@@ -32,9 +33,13 @@ function WritableList({ items, hasDog, onWrite }: { items: Purchase[]; hasDog: b
           <li key={purchase.id} className="grid items-center gap-4 py-6 sm:grid-cols-[1fr_auto_auto] sm:gap-8">
             <ProductLine productId={purchase.productId} name={purchase.name} option={purchase.option} />
             <p className="text-sm text-(--sub)">{toDotDate(purchase.purchasedOn)} 구매</p>
-            <button type="button" aria-haspopup="dialog" disabled={!hasDog} onClick={() => onWrite(purchase)} className="h-12 cursor-pointer rounded-[10px] border border-(--line) px-7 text-sm font-bold hover:border-(--brand) disabled:cursor-not-allowed disabled:opacity-40">
-              후기 쓰기
-            </button>
+            {isDelivered(purchase) ? (
+              <button type="button" aria-haspopup="dialog" disabled={!hasDog} onClick={() => onWrite(purchase)} className="h-12 cursor-pointer rounded-[10px] border border-(--line) px-7 text-sm font-bold hover:border-(--brand) disabled:cursor-not-allowed disabled:opacity-40">
+                후기 쓰기
+              </button>
+            ) : (
+              <p className="text-[13px] text-(--sub)">배송이 끝나면 쓸 수 있어요</p>
+            )}
           </li>
         ))}
       </ul>
@@ -120,7 +125,7 @@ export function ReviewPage() {
   }
 
   const tabs = [
-    { key: "writable", label: "쓸 수 있는 후기", count: writable.length },
+    { key: "writable", label: "쓸 수 있는 후기", count: writable.filter(isDelivered).length },
     { key: "written", label: "쓴 후기", count: reviews.length },
   ] as const;
 
