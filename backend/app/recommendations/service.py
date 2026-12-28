@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
-from app.products.service import list_products
+from app.products.service import search_candidate_products
 from app.recommendations.ports import (
     MIN_REVIEW_SAMPLE,
     PART_LABELS,
@@ -35,6 +35,17 @@ from app.snack_verdicts.service import EDIBLE
 _LEG_INSERTION_DISLIKES = {"다리 끼우는 옷", "다리 끼움", "leg_insertion"}
 _RUSTLING_DISLIKES = {"바스락거리는 소리", "바스락거림", "rustling"}
 _HOME_CARD_LIMIT = 4
+
+
+def clothing_dislike_codes(dislikes: list[str]) -> set[str]:
+    codes = set()
+    if set(dislikes) & _LEG_INSERTION_DISLIKES:
+        codes.add("leg_insertion")
+    if set(dislikes) & _RUSTLING_DISLIKES:
+        codes.add("rustling")
+    if "thickness_thick" in dislikes:
+        codes.add("thickness_thick")
+    return codes
 
 
 def _safe_judge_size(
@@ -337,17 +348,23 @@ def _has_rustling_tag(tags: set[str]) -> bool:
 def _clothing_preference_checks(record: ProductRecord, dislikes: list[str]) -> list[str]:
     tags = set(record.detail.tags)
     reasons = []
-    if set(dislikes) & _LEG_INSERTION_DISLIKES:
+    codes = clothing_dislike_codes(dislikes)
+    if "leg_insertion" in codes:
         method = _wearing_method(tags)
         if method == "step_in":
-            reasons.append("평소 피하는 다리 끼움 방식이에요.")
+            reasons.append("다리를 끼워 입는 옷이에요.")
         elif method == "unknown":
             reasons.append("다리를 끼우는 방식인지 확인이 필요해요.")
-    if set(dislikes) & _RUSTLING_DISLIKES:
+    if "rustling" in codes:
         if _has_rustling_tag(tags):
-            reasons.append("평소 피하는 바스락거리는 소재예요.")
+            reasons.append("바스락거리는 소재예요.")
         else:
             reasons.append("바스락거리는 소재인지 확인이 필요해요.")
+    if "thickness_thick" in codes:
+        if tags & {"thickness_thick", PRODUCT_TAGS["thickness_thick"]}:
+            reasons.append("두꺼운 옷으로 등록돼 있어요.")
+        elif not tags & {"thickness_thin", PRODUCT_TAGS["thickness_thin"]}:
+            reasons.append("두께 정보가 없어 확인이 필요해요.")
     return reasons
 
 
@@ -496,21 +513,66 @@ def evaluate_products(
     )
 
 
+def _load_clothing_candidates(
+    db: Session, ids: list[UUID], excluded: list[str],
+) -> list[ProductRecord]:
+    products = load_visible_products(db, category="clothes", product_ids=set(ids))
+    # 착용 방식·소리·두께 미표기는 기존 확인 필요 판정까지 남긴다.
+    return [
+        product for product in products
+        if all(_matches_clothing_trait(set(product.detail.tags), code, False) for code in excluded)
+    ]
+
+
 def evaluate_clothing_turn(
-    db: Session, user_id: UUID, pet_id: UUID, purpose: ClothingPurpose, *, query: str = ""
+    db: Session, user_id: UUID, pet_id: UUID, purpose: ClothingPurpose, *, query: str = "",
+    traits: dict[str, bool] | None = None, budget: int | None = None,
+    preferred_tags: list[str] | None = None,
 ) -> RecommendationResultView:
     pet = pets_service.get_pet(db, user_id, pet_id)
-    matching_ids = None
-    if query:
-        page = list_products(db, page=1, query=query, category="clothes", sort="latest")
-        matching_ids = {product.product_id for product in page.items}
-    products = load_visible_products(db, category="clothes", product_ids=matching_ids)
+    traits = traits or {}
+    required = [code for code, wanted in traits.items() if wanted]
+    excluded_tags = [code for code, wanted in traits.items() if not wanted]
+    if purpose == "walking":
+        required.append("walking")
+    matching_ids = search_candidate_products(
+        db, category="clothes", query=query, required_tags=required, budget=budget,
+    )
+    if not matching_ids:
+        return RecommendationResultView(
+            pet_id=pet_id,
+            blocked_by_reason="검색어와 조건을 함께 만족하는 의류를 찾지 못했어요.",
+        )
+
+    products = _load_clothing_candidates(db, matching_ids, excluded_tags)
+    if not products and excluded_tags:
+        labels = ", ".join(PRODUCT_TAGS[code] for code in excluded_tags)
+        return RecommendationResultView(
+            pet_id=pet_id, blocked_by_reason=f"‘{labels}’ 제외 조건을 적용하면 후보가 없어요.",
+        )
+
+    dislikes = [
+        item for item in pet.preferences.dislike
+        if not clothing_dislike_codes([item]).intersection(traits)
+    ]
+    dislikes.extend(code for code, wanted in traits.items() if not wanted)
     return evaluate_products(
         products=products,
         pet=pet,
         ports=build_db_ports(db, user_id, clothing_turn=True),
         clothing_purpose=purpose,
+        use_profile_preferences=False,
+        like_traits=[*pet.preferences.like, *(preferred_tags or [])],
+        dislike_traits=dislikes,
     )
+
+
+def _matches_clothing_trait(tags: set[str], code: str, wanted: bool) -> bool:
+    if code == "leg_insertion":
+        method = _wearing_method(tags)
+        return method == "step_in" if wanted else method != "step_in"
+    present = bool(tags & {code, PRODUCT_TAGS[code]})
+    return present == wanted
 
 
 def get_recommendation_feed(
