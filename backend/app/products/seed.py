@@ -169,22 +169,27 @@ class SeedProduct(SeedRow):
         return value
 
 
-def load_products() -> list[SeedProduct]:
-    rows = TypeAdapter(list[SeedProduct]).validate_json(DATA.read_bytes())
+def parse_products(data: bytes) -> list[SeedProduct]:
+    rows = TypeAdapter(list[SeedProduct]).validate_json(data)
     if len({p.product_id for p in rows}) != len(rows) or len(
         {p.source_product_id for p in rows}
     ) != len(rows):
         raise ValueError("중복된 상품 ID가 있습니다.")
-    public = DATA.parents[4] / "frontend" / "public"
     for p in rows:
-        # 백엔드 전용 컨테이너에서는 원본 파일을 마운트하지 않을 수 있다.
-        source = public / p.source_image_path.removeprefix("/")
-        if source.is_file() and source.stat().st_size > MAX_IMAGE_BYTES:
-            raise ValueError(f"{p.source_product_id}: 대표 이미지 용량 초과")
         if len({o.name for o in p.options}) != len(p.options) or len(
             {s.size_label for s in p.sizes}
         ) != len(p.sizes):
             raise ValueError(f"{p.source_product_id}: 사이즈 또는 옵션 중복")
+    return rows
+
+
+def load_products() -> list[SeedProduct]:
+    rows = parse_products(DATA.read_bytes())
+    public = DATA.parents[4] / "frontend" / "public"
+    for p in rows:
+        source = public / p.source_image_path.removeprefix("/")
+        if source.is_file() and source.stat().st_size > MAX_IMAGE_BYTES:
+            raise ValueError(f"{p.source_product_id}: 대표 이미지 용량 초과")
     return rows
 
 
