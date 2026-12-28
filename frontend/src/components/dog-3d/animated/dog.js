@@ -9,6 +9,7 @@ import { readTones } from './tones.js';
 import { clothUniforms } from '../clothes/cloth-shader.js';
 import { backUniform } from '../clothes/back.js';
 import { createWardrobe } from '../clothes/wear.js';
+import { createFitMap } from '../clothes/fit-map.js';
 import { callAhead } from '../clothes/hire.js';
 
 const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(0.70, 0.735, 0.78), LOW = new THREE.Color(0.40, 0.385, 0.375);
@@ -225,17 +226,18 @@ export async function loadDog(renderer, base, signal, level = 0) {
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
     cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.far = 1.9 * Math.max(1, big); cam.position.set(0, mid, 0).addScaledVector(sun, Math.max(1, big)); cam.lookAt(0, mid, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); ground.scale.setScalar(big);
-    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); return f;
+    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); fitMap.setFit(f); return f;
   }
   // 특징 값(DogLook)에 맞춰 귀, 털, 비율을 바꾼다. null이면 기본 강아지
   // 3D 파일을 재는 일은 사진 특징을 처음 받을 때 한 번만 한다
   let basis = null, tones;
   const measured = () => basis ??= readBasis({ meta, reach: breed.reach, skin: { pos: a.sPos, idx: a.sIdx }, fur, eye: rest[1] }, breed);
   function setLook(look) { if (isLook(look) && !native) tones ??= readTones(fur.col); const r = applyLook(U, look, native ? null : breed, tones), seen = isLook(look) ? look.ratios : null; looks = isLook(look); hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, Object.values(seen ?? {}).some(Number.isFinite) ? toRatios(seen, measured()) : {}); }
+  const fitMap = createFitMap(U);   // 끼고 남는 부위 표시
   let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, wear: wardrobe.wear, planOutfits: wardrobe.plan, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
+    group, motion, breed, wear: wardrobe.wear, fitMap, planOutfits: wardrobe.plan, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {

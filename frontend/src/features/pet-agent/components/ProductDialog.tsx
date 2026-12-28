@@ -37,7 +37,7 @@ function PointRow({ tone, text, sub }: Point) {
 function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; close: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const pickedOption = item.options.find(({ optionId }) => optionId === picked);
-  const { conclusion, recommendedSizeId } = useProductConclusion(item, pickedOption?.sizeId);
+  const { conclusion, recommendedSizeId, size } = useProductConclusion(item, pickedOption?.sizeId);
   const isSized = item.option === "사이즈";
   // 직접 고르기 전에는 살 수 있는 추천 사이즈를, 옵션이 하나뿐이면 그 옵션을 골라 둔다.
   const option = pickedOption ?? item.options.find(({ sizeId, stock }) =>
@@ -53,7 +53,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
     <div className="grid md:min-h-[446px] md:grid-cols-[2fr_3fr]">
       <div className="relative h-[260px] bg-surface-muted md:h-auto">
         {item.category === CLOTHES
-          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} sizeLabel={isSized ? option?.name : undefined} />
+          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} sizeLabel={size?.sizeLabel ?? (isSized ? option?.name : undefined)} verdict={size} />
           : <AssetImage src={item.imageUrl} alt={item.name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />}
       </div>
       <div className="flex flex-col justify-center gap-5 px-6 py-7 md:px-9 md:py-9">

@@ -1,5 +1,6 @@
 // 털 카라, 모자의 털 테두리, 뽀글이처럼 털이 선 부품. 조각을 겉으로 조금씩 띄워 여러 겹 그리고, 겹마다 털이 있는 점만 남긴다.
 import * as THREE from "three";
+import { MARKED } from "./cloth-shader.js";
 
 const MOST = 26; // 그리는 겹의 수. 털이 짧으면 덜 그린다
 
@@ -52,17 +53,18 @@ export function makeFur({ pos, index }, parts, like) {
 
 /** @param posed 옷감의 점을 지금 자세로 옮기는 셰이더(cloth-shader.js의 POSED) */
 export const furVert = (posed, layers) => /* glsl */ `
-in vec4 aBone, aTint, aHair; in vec3 aWgt, aNor; in vec2 aUv, aEdge; in float aFree; out vec3 vN, vP; out vec2 vU; out vec4 vT; out vec3 vH; out float vL;
+in vec4 aBone, aTint, aHair; in vec3 aWgt, aNor; in vec2 aUv, aEdge; in float aFree; out vec3 vN, vP; out vec2 vU; out vec4 vT; out vec3 vH; out float vL; out vec3 vR;
 ${posed}
 void main() {
   vec3 p, n; posed(gl_VertexID, position, aNor, aBone.xyz, aWgt.xy, aWgt.z, aFree, p, n); n = normalize(n);
   float high = (float(gl_InstanceID) + .6) / ${layers.toFixed(1)}, len = aHair.z;
   p += n * len * high * (1. - .25 * high); p.y -= len * .34 * high * high;   // 끝으로 갈수록 무게로 처진다
-  vN = n; vP = p; vU = aUv; vT = aTint; vH = vec3(aHair.xy, high); vL = aHair.w * step(.0004, len) - step(len, .0004) * 9.;
+  vN = n; vP = p; vU = aUv; vR = position; vT = aTint; vH = vec3(aHair.xy, high); vL = aHair.w * step(.0004, len) - step(len, .0004) * 9.;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
 export const FUR_FRAG = /* glsl */ `
 in vec3 vN, vP; in vec2 vU; in vec4 vT; in vec3 vH; in float vL; out vec4 o; uniform sampler2D uCloth;
+${MARKED}
 float rnd(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
 void main() {
@@ -71,7 +73,7 @@ void main() {
   q += vL * h * 1.1 * vec2(sin(h * 9. + rnd(floor(vH.xy * .4)) * 6.), cos(h * 9. + rnd(floor(vH.xy * .4) + 7.) * 6.));
   vec2 id = floor(q), at = fract(q) - .5 - (vec2(rnd(id), rnd(id + 17.)) - .5) * .5; float tall = mix(.55, 1., rnd(id + 5.));
   if (h > tall || length(at) > .62 * sqrt(1. - h / tall) + .06) discard;
-  vec3 c = vT.a > .25 ? vT.rgb : texture(uCloth, vU).rgb; vec3 alb = c * c * mix(.82, 1.16, rnd(id + 3.));
+  vec3 c = vT.a > .25 ? vT.rgb : texture(uCloth, vU).rgb; vec3 alb = marked(c * c) * mix(.82, 1.16, rnd(id + 3.));
   vec3 N = normalize(normalize(vN) + vec3(lean.x, .25 * h, lean.y) * 1.1 + (vec3(rnd(id), rnd(id + 1.), rnd(id + 2.)) - .5) * .7), V = normalize(cameraPosition - vP);
   float s = lit(vP + normalize(vN) * .008 + uSun * .004, vec2(0.)); vec3 k = shade(alb, N, V, mix(.42, 1.08, sqrt(h)), s * .95);
   float low = max(0., min(k.r, min(k.g, k.b)) * uExposure); o = vec4(tone(k + (low < .04 ? sqrt(low / 6.25) - low : .04) / uExposure), 1.);

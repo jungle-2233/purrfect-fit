@@ -22,11 +22,14 @@ const SIZE_TITLES: Record<SizeVerdict["verdict"], string> = {
   unknown: "맞는지 아직 몰라요",
 };
 
-/** 고른 사이즈의 결론. 고르지 않았으면 추천 사이즈, 추천이 없으면 가장 가까운 사이즈로 말한다. */
-export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduct, dog: MemberDog, sizeId: string | null): Conclusion {
+/** 결론을 말할 사이즈. 고르지 않았으면 추천 사이즈, 추천이 없으면 가장 가까운 사이즈다. */
+export function sizeInUse(verdict: ProductSizeVerdict, sizeId: string | null): SizeVerdict | undefined {
   const find = (id: string | null) => verdict.sizes.find((size) => size.sizeId === id);
-  const picked = find(sizeId);
-  const size = picked ?? find(verdict.recommendedSizeId) ?? (verdict.verdict === "unknown" ? undefined : find(verdict.closestSizeId));
+  return find(sizeId) ?? find(verdict.recommendedSizeId) ?? (verdict.verdict === "unknown" ? undefined : find(verdict.closestSizeId));
+}
+
+export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduct, dog: MemberDog, sizeId: string | null): Conclusion {
+  const size = sizeInUse(verdict, sizeId);
   const status = size?.verdict ?? verdict.verdict;
   const text = sizeVerdictText(verdict, item, dog);
   const link = { href: "/dog-profile", text: text.missing.length > 0 ? "아이 치수 넣기" : "아이 치수 고치기" };
@@ -48,7 +51,7 @@ export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduc
       points.push({ tone: "warn", text: `${size.sizeLabel} 사이즈는 지금 살 수 없어요` });
     }
   } else {
-    points.push({ tone: "warn", text: misfits(size).join(", "), sub: `${picked ? "" : "그나마 가까운 "}${size.sizeLabel} 사이즈 기준` });
+    points.push({ tone: "warn", text: misfits(size).join(", "), sub: `${size.sizeId === sizeId ? "" : "그나마 가까운 "}${size.sizeLabel} 사이즈 기준` });
   }
   // 신축성은 가슴 기준에만 쓴다.
   const note = item.isStretchy === null && size.chest.slackCm !== null ? "신축성이 적혀 있지 않아 안 늘어나는 옷으로 봤어요." : undefined;
