@@ -1,8 +1,8 @@
 """add product models
 
-Revision ID: 9716b4b6803c
-Revises: 8c921b3e6af4
-Create Date: 2026-12-28 14:40:03.553751
+Revision ID: 056c9197279e
+Revises: 8903b88349c1
+Create Date: 2026-12-28 14:58:31.855606
 
 """
 
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = '9716b4b6803c'
-down_revision = '8c921b3e6af4'
+revision = '056c9197279e'
+down_revision = '8903b88349c1'
 branch_labels = None
 depends_on = None
 
