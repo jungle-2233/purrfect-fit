@@ -1,5 +1,5 @@
 import { numberError } from "@/lib/numberError";
-import type { MeasurePart } from "./sizeVerdictText";
+import type { MeasurePart } from "@/entities/product/sizeVerdictText";
 
 export type MeasureInputs = Partial<Record<MeasurePart["cm"], string>>;
 

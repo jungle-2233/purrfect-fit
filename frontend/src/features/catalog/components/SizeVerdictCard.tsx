@@ -5,8 +5,8 @@ import { useCallback, useRef } from "react";
 import type { PurchaseProduct } from "@/entities/product/api";
 import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 import { useMemberDog } from "../hooks/useMemberDog";
-import { useSizeVerdict } from "../hooks/useSizeVerdict";
-import { sizeVerdictText } from "../sizeVerdictText";
+import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
+import { sizeVerdictText } from "@/entities/product/sizeVerdictText";
 import type { MemberDog } from "../types";
 import { MissingMeasureForm } from "./MissingMeasureForm";
 

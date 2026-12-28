@@ -5,10 +5,10 @@ import { ReviewPhotos } from "@/components/ReviewPhotos";
 import { breedName } from "@/entities/pet/breeds";
 import { answerLabels } from "@/entities/review/answers";
 import { useMemberDog } from "../hooks/useMemberDog";
-import { useProductReviews } from "../hooks/useProductReviews";
-import { withParticle } from "../particle";
-import { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } from "../reviewSummary";
-import type { ProductReview } from "../types";
+import { useProductReviews } from "@/entities/review/useProductReviews";
+import { withParticle } from "@/lib/particle";
+import { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } from "@/entities/review/reviewSummary";
+import type { ProductReview } from "@/entities/review/types";
 
 function Stars({ rating }: { rating: number }) {
   const filled = Math.round(rating);
