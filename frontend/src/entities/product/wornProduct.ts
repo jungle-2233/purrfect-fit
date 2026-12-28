@@ -50,8 +50,3 @@ export function wearLinkedProduct() {
 export function useWornProduct(): string | null {
   return useSyncExternalStore(subscribe, readWorn, () => null);
 }
-
-/** 콩이가 이 상품을 입은 작은 그림. null이면 안 입은 모습. 첫 화면에 진열하는 옷에만 있다. */
-export function wornPicture(productId: string | null): string {
-  return `/worn-dog/${productId ?? "none"}.webp`;
-}
