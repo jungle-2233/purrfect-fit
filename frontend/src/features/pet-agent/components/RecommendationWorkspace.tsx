@@ -99,7 +99,7 @@ function Workspace({ start, profile }: {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
     setIsBrowsingRecommendations(false);
     setInputText("");
-    void chat.send(text);
+    void chat.send(text, draft => setInputText(current => current || draft));
     if (demoView === "closet") handleCloseCloset();
   };
 
@@ -133,7 +133,10 @@ function Workspace({ start, profile }: {
       >
         <StagePanel
           activePet={activePet}
-          profileNotice={chat.isRestoring ? "이전 대화를 불러오는 중이에요." : profileNotice}
+          profileNotice={chat.isRestoring ? "이전 대화를 불러오는 중이에요."
+            : turn?.status === "restored" && turn.conflict
+              ? "대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요."
+              : profileNotice}
           lastNotice={turnNotice || lastNotice}
           liveConversation={turn ? { previousMessages: chat.previousMessages, activeConditions: chat.activeConditions } : undefined}
           inputText={inputText}

@@ -12,8 +12,20 @@ type Turn =
   | { status: "needs_profile"; text: string }
   | { status: "sending"; text: string }
   | AnsweredTurn
-  | { status: "restored"; text: string; reply: string }
+  | { status: "restored"; text: string; reply: string; conflict?: boolean }
   | { status: "failed"; text: string; message: string };
+
+async function readConversation(petId: string, id: string, signal: AbortSignal) {
+  const chat = await fetchChatSession(petId, id, signal);
+  if (signal.aborted || chat.petId !== petId || chat.sessionId !== id) return;
+
+  const [user, assistant] = chat.messages.slice(-2);
+  if (user?.role !== "user" || assistant?.role !== "assistant") return;
+  return {
+    conversation: { messages: chat.messages, activeConditions: chat.activeConditions ?? [] },
+    turn: { status: "restored" as const, text: user.text, reply: assistant.text },
+  };
+}
 
 export function useClothingTurn(petId: string | null, owner: string | null) {
   const [turn, setTurn] = useState<Turn | null>(null);
@@ -35,15 +47,12 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     async function restoreConversation(petId: string, owner: string) {
       const saved = readChatSessionId(owner);
       if (!saved) return;
-      const chat = await fetchChatSession(petId, saved, request.signal);
-      if (request.signal.aborted || chat.petId !== petId || chat.sessionId !== saved) return;
-      const [user, assistant] = chat.messages.slice(-2);
-      if (user?.role === "user" && assistant?.role === "assistant") {
-        // 화면에 복원된 조건만 다음 요청에 이어 붙인다.
-        sessionId.current = saved;
-        setConversation({ messages: chat.messages, activeConditions: chat.activeConditions ?? [] });
-        setTurn({ status: "restored", text: user.text, reply: assistant.text });
-      }
+      const restored = await readConversation(petId, saved, request.signal);
+      if (request.signal.aborted || !restored) return;
+
+      sessionId.current = saved;
+      setConversation(restored.conversation);
+      setTurn(restored.turn);
     }
 
     void restoreConversation(petId, owner).catch((error: unknown) => {
@@ -69,7 +78,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     setTurn(null);
   }
 
-  async function send(text: string) {
+  async function send(text: string, restoreDraft: (draft: string) => void) {
     if (!text || pending.current || isRestoring) return;
     if (!petId) {
       setTurn({ status: "needs_profile", text });
@@ -98,7 +107,24 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     } catch (error) {
       if (request.signal.aborted) return;
       let message = "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
-      if (error instanceof ApiError && error.status === 401) {
+      if (error instanceof ApiError && error.status === 409 && sessionId.current) {
+        // 충돌한 문장을 바뀐 조건으로 자동 재전송하지 않는다.
+        const latest = await readConversation(petId, sessionId.current, request.signal)
+          .catch(() => undefined);
+        if (request.signal.aborted) return;
+
+        restoreDraft(text);
+        if (latest) {
+          setConversation(latest.conversation);
+          setTurn({ ...latest.turn, conflict: true });
+          return;
+        }
+
+        sessionId.current = undefined;
+        if (owner) forgetChatSession(owner);
+        setConversation({ messages: [], activeConditions: [] });
+        message = "바뀐 대화를 불러오지 못했어요. 다음 메시지는 새 대화로 시작해요.";
+      } else if (error instanceof ApiError && error.status === 401) {
         message = "다시 로그인한 뒤 요청해 주세요.";
       } else if (error instanceof ApiError && error.status === 404 && sessionId.current) {
         sessionId.current = undefined;
