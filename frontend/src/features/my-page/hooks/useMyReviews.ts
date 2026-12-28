@@ -55,7 +55,9 @@ export function useMyReviews() {
     writable: state.status === "ready" ? withoutReview(state.purchases) : [],
     /** 올리지 못한 사진 수를 돌려준다. */
     addReview: (review: NewReview, photos: string[]) => change(() => saveMyReview(review, photos)),
-    editReview: (reviewId: string, values: ReviewChange) => change(() => updateMyReview(reviewId, values)),
+    /** 지우거나 올리지 못한 사진 수를 돌려준다. */
+    editReview: (reviewId: string, values: ReviewChange, removed: string[], added: string[]) =>
+      change(() => updateMyReview(reviewId, values, removed, added)),
     removeReview: (reviewId: string) => change(() => deleteMyReview(reviewId)),
   } as const;
 }

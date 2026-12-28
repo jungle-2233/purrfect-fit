@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/apiClient";
+import { ApiError, apiRequest } from "@/lib/apiClient";
 import { toDateString } from "@/lib/date";
 import { dataUrlToBlob } from "@/lib/photo";
 import type { FrequentPurchase, MyInquiry, Purchase, SavedReview } from "./types";
@@ -13,6 +13,7 @@ type ReviewResponse = {
   rating: number | null;
   content: string | null;
   imageUrls: string[];
+  imageIds: string[];
 };
 
 /** 고칠 수 있는 값. 상품, 강아지, 구매는 바꿀 수 없다. */
@@ -28,7 +29,7 @@ export async function fetchPurchases(): Promise<Purchase[]> {
 
 export async function fetchMyReviews(): Promise<SavedReview[]> {
   const rows = await apiRequest<ReviewResponse[]>("/api/reviews/me");
-  return rows.map(({ reviewId, productId, orderItemId, createdAt, answers, rating, content, imageUrls }) => ({
+  return rows.map(({ reviewId, productId, orderItemId, createdAt, answers, rating, content, imageUrls, imageIds }) => ({
     id: reviewId,
     productId,
     orderItemId,
@@ -37,6 +38,7 @@ export async function fetchMyReviews(): Promise<SavedReview[]> {
     rating,
     text: content ?? "",
     imageUrls,
+    imageIds,
   }));
 }
 
@@ -46,6 +48,11 @@ export async function fetchMyReviews(): Promise<SavedReview[]> {
  */
 export async function saveMyReview(review: NewReview, photos: string[]): Promise<number> {
   const { reviewId } = await apiRequest<ReviewResponse>("/api/reviews", { method: "POST", body: review });
+  return uploadPhotos(reviewId, photos);
+}
+
+/** 사진(줄인 사진의 data URL)을 한 장씩 올리고, 올리지 못한 수를 돌려준다. */
+async function uploadPhotos(reviewId: string, photos: string[]): Promise<number> {
   let failed = 0;
   for (const photo of photos) {
     const body = new FormData();
@@ -60,8 +67,24 @@ export async function saveMyReview(review: NewReview, photos: string[]): Promise
   return failed;
 }
 
-export async function updateMyReview(reviewId: string, change: ReviewChange): Promise<void> {
-  await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: "PATCH", body: change });
+/**
+ * 후기를 고친 뒤 뺀 사진을 지우고 더한 사진을 올린다. removed는 저장된 사진의 번호, added는 data URL이다.
+ * 지우거나 올리지 못한 사진 수를 돌려준다. 그때도 후기와 나머지 사진은 저장돼 있다.
+ */
+export async function updateMyReview(reviewId: string, change: ReviewChange, removed: string[], added: string[]): Promise<number> {
+  const url = `/api/reviews/${encodeURIComponent(reviewId)}`;
+  await apiRequest(url, { method: "PATCH", body: change });
+  let failed = 0;
+  for (const imageId of removed) {
+    try {
+      await apiRequest(`${url}/images/${encodeURIComponent(imageId)}`, { method: "DELETE" });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) continue; // 다른 창에서 먼저 지웠다
+      console.error("후기 사진을 지우지 못했어요.", error);
+      failed += 1;
+    }
+  }
+  return failed + (await uploadPhotos(reviewId, added));
 }
 
 /** 지우면 되돌릴 수 없고, 그 구매에 후기를 다시 쓸 수 있다. */

@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.security import create_access_token
@@ -13,7 +14,7 @@ from app.core.db import engine, get_db
 from app.main import app
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption, ProductSize
-from app.reviews.models import Review
+from app.reviews.models import Review, ReviewImage
 from app.reviews.service import review_stats
 from app.users.models import User
 
@@ -138,6 +139,7 @@ def test_review_keeps_the_dog_as_it_was_when_written(client, db, user):
         "sizeLabel": "M",
         "aspects": None,
         "imageUrls": [],
+        "imageIds": [],
     }
 
     # 강아지가 자라도 후기에는 쓸 때의 몸무게가 남는다
@@ -348,3 +350,51 @@ def test_review_photos_are_shown_in_order_up_to_five_and_removed_with_the_review
 
     assert client.delete(f"/api/reviews/{review_id}").status_code == 204
     assert list(folder.rglob("*.png")) == []
+
+
+def test_one_photo_can_be_removed_and_new_ones_go_to_the_end(client, db, user, folder):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    url = f"/api/reviews/{review_id}/images"
+    for _ in range(3):
+        review = client.post(url, files={"file": PNG}).json()
+    first, second, third = review["imageUrls"]
+    _, second_id, _ = review["imageIds"]
+    assert client.get("/api/reviews/me").json()[0]["imageIds"] == review["imageIds"]
+
+    assert TestClient(app).delete(f"{url}/{second_id}").status_code == 401
+    assert login(add_user(db)).delete(f"{url}/{second_id}").status_code == 404  # 남의 후기
+    assert client.delete(f"{url}/{uuid4()}").status_code == 404  # 없는 사진
+    assert client.delete(f"{url}/1").status_code == 422  # 자리로는 지울 수 없다
+
+    assert client.delete(f"{url}/{second_id}").json()["imageUrls"] == [first, third]
+    assert len(list(folder.rglob("*.png"))) == 2  # 파일도 지운다
+
+    added = client.post(url, files={"file": PNG}).json()["imageUrls"]
+    assert added[:2] == [first, third] and len(added) == 3  # 새 사진은 맨 뒤에 온다
+    assert second not in added
+
+
+def test_same_photo_delete_sent_twice_keeps_the_other_photos(client, db, user, folder):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    url = f"/api/reviews/{review_id}/images"
+    for _ in range(3):
+        review = client.post(url, files={"file": PNG}).json()
+    a_id, b_id, c_id = review["imageIds"]
+    a_url, _, c_url = review["imageUrls"]
+
+    # 응답을 못 받아 다시 보냈거나 두 창에서 같은 사진을 지운 경우다
+    assert client.delete(f"{url}/{b_id}").status_code == 200
+    assert client.delete(f"{url}/{b_id}").status_code == 404
+
+    rows = db.scalars(select(ReviewImage).where(ReviewImage.review_id == review_id)).all()
+    assert {str(row.id) for row in rows} == {a_id, c_id}
+    assert len(list(folder.rglob("*.png"))) == 2
+    assert client.get(a_url).status_code == 200 and client.get(c_url).status_code == 200
+
+    # 다른 후기의 사진 번호로는 지울 수 없다
+    other = write(client, buy(db, user), add_pet(client, name="보리")).json()["reviewId"]
+    assert client.delete(f"/api/reviews/{other}/images/{a_id}").status_code == 404
+    assert len(list(folder.rglob("*.png"))) == 2
+
