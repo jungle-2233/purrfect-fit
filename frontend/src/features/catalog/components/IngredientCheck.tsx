@@ -1,26 +1,31 @@
 "use client";
 
+import type { PurchaseProduct } from "@/entities/product/api";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { selectProducts, products } from "../catalog";
-import { EXAMPLE_INGREDIENTS } from "../exampleIngredients";
-import { judge } from "../ingredients";
+import { useSnackVerdicts } from "../hooks/useSnackVerdicts";
+import { readIngredients } from "../ingredientNames";
 import { petFit, pricePer100g, resultLabels } from "../petFit";
-import type { Product } from "../types";
-import { tableNotes } from "../verdictText";
+import { usedExampleIngredients } from "../productInfo";
+import { tableNote } from "../verdictText";
 import { IngredientTable } from "./IngredientTable";
 
 const toneText = { good: "text-safe", check: "text-warn", bad: "text-danger" };
 
 /** 원료별 판정 표와 같은 종류 상품 비교표 */
-export function IngredientCheck({ item }: { item: Product }) {
+export function IngredientCheck({ item }: { item: PurchaseProduct }) {
   const { profile } = useMemberDog();
-  if (profile.status !== "ready") return null;
-
-  const { dog } = profile;
-  const { verdict, rows } = judge(EXAMPLE_INGREDIENTS[item.productId] ?? null, dog);
+  const dog = profile.status === "ready" ? profile.dog : null;
   const others = products.filter((product) => product.category === item.category && product.productId !== item.productId);
   const compared = selectProducts([item.productId, ...others.slice(0, 2).map((product) => product.productId)]);
-  const fits = dog && compared.map((product) => petFit(product, dog));
+  const verdicts = useSnackVerdicts(dog, [...new Set([item.productId, ...compared.map((product) => product.productId)])]);
+  if (profile.status !== "ready") return null;
+  if (!verdicts) return <p role="status" className="text-sm">원료를 비교하는 중이에요.</p>;
+
+  const verdict = verdicts[item.productId] ?? null;
+  // 아이의 알레르기를 모르면 원료마다 "모름"으로 보여 준다.
+  const judged = verdict && verdict !== "failed" && verdict.reason !== "pet_allergy_unknown" ? verdict.ingredients : [];
+  const fits = dog && compared.map((product) => petFit(product, dog, verdicts));
 
   const lines: [string, string[]][] = [
     ["가격", compared.map((product) => product.price)],
@@ -30,10 +35,15 @@ export function IngredientCheck({ item }: { item: Product }) {
 
   return (
     <div className="mt-5 grid items-start gap-5 lg:grid-cols-2">
-      <IngredientTable rows={rows} dogName={dog?.name ?? "우리 아이"} note={tableNotes[verdict.status]} />
+      <IngredientTable
+        rows={readIngredients(item.ingredients, item.rawIngredients)}
+        verdicts={new Map(judged.map((row) => [row.rawName, row.verdict]))}
+        dogName={dog?.name ?? "우리 아이"}
+        note={tableNote(verdict, dog)}
+      />
       {compared.length > 1 && (
         <section aria-labelledby="compare-title" className="overflow-x-auto rounded-xl border border-surface-border bg-white p-6">
-          <h3 id="compare-title" className="mb-2 font-bold">{item.category} {compared.length}종 비교</h3>
+          <h4 id="compare-title" className="mb-2 font-bold">{item.category} {compared.length}종 비교</h4>
           <table aria-labelledby="compare-title" className="w-full min-w-[440px] text-left text-[13px]">
             <thead>
               <tr className="align-top">
@@ -68,7 +78,7 @@ export function IngredientCheck({ item }: { item: Product }) {
               )}
             </tbody>
           </table>
-          {dog && <p className="mt-4 text-xs text-foreground-muted">알레르기와 후기는 화면 확인용 예시로 비교했어요.</p>}
+          {dog && <p className="mt-4 text-xs text-foreground-muted">후기는 화면 확인용 예시예요.{usedExampleIngredients(verdicts) && " 일부 상품은 예시 원료로 판정했어요."}</p>}
         </section>
       )}
     </div>

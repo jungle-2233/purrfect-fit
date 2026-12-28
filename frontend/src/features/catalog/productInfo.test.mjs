@@ -7,13 +7,22 @@ registerHooks({
   resolve: (name, context, next) =>
     next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name, context),
 });
-const { products, vestId } = await import("../../entities/product/shopProducts.ts");
-const { descriptions, mainIngredients, reviewSummary } = await import("./productInfo.ts");
+const { products } = await import("../../entities/product/shopProducts.ts");
+const { hasExampleIngredients, mainIngredients, reviewSummary, usedExampleIngredients } = await import("./productInfo.ts");
 
-test("패딩 조끼를 뺀 모든 상품에 설명과 특징 3개가 있다", () => {
-  const ids = products.map((product) => product.productId).filter((id) => id !== vestId);
-  assert.deepEqual(Object.keys(descriptions).sort(), ids.sort());
-  for (const id of ids) assert.equal(descriptions[id].features.length, 3, id);
+test("예시 원료라고 표시하는 상품은 와이즈테일, 뽀시래기, 조공 3개뿐이다", () => {
+  const names = products.filter(({ productId }) => hasExampleIngredients(productId)).map(({ name }) => name.split(" ")[0]);
+  assert.deepEqual(names.sort(), ["뽀시래기", "와이즈테일", "조공"]);
+});
+
+test("원료가 없거나 판정을 못 불러왔으면 예시 원료로 판정했다고 하지 않는다", () => {
+  const wisetail = "196f2992-c674-406e-88fe-27974e82c5f3";
+  const read = (rows) => ({ verdict: "safe", reason: null, allergens: [], ingredients: rows });
+  assert.equal(usedExampleIngredients({ [wisetail]: read([{ rawName: "닭고기 45%", verdict: "safe" }]) }), true);
+  assert.equal(usedExampleIngredients({ [wisetail]: read([]) }), false);
+  assert.equal(usedExampleIngredients({ [wisetail]: "failed" }), false);
+  const unknownPet = { ...read([{ rawName: "닭고기 45%", verdict: "unknown" }]), verdict: "unknown", reason: "pet_allergy_unknown" };
+  assert.equal(usedExampleIngredients({ [wisetail]: unknownPet }), false);
 });
 
 test("등록된 후기와 원료가 없으면 지어내지 않는다", () => {
