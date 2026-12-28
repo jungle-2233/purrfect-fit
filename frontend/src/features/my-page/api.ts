@@ -87,6 +87,11 @@ export async function updateMyReview(reviewId: string, change: ReviewChange, rem
   return failed + (await uploadPhotos(reviewId, added));
 }
 
+/** 배송 중인 상품을 받았다고 확인한다. 되돌릴 수 없고, 그 뒤로 후기를 쓸 수 있다. */
+export async function receivePurchase(orderItemId: string): Promise<void> {
+  await apiRequest(`/api/orders/items/${encodeURIComponent(orderItemId)}/receive`, { method: "POST" });
+}
+
 /** 지우면 되돌릴 수 없고, 그 구매에 후기를 다시 쓸 수 있다. */
 export async function deleteMyReview(reviewId: string): Promise<void> {
   await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: "DELETE" });
