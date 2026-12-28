@@ -9,6 +9,7 @@ import { forgetChatSession, readChatSessionId, rememberChatSession } from "../wo
 type AnsweredTurn = { status: "answered"; text: string; answer: ClothingTurnResponse };
 
 type Turn =
+  | { status: "needs_profile"; text: string }
   | { status: "sending"; text: string; previous: AnsweredTurn | undefined }
   | AnsweredTurn
   | { status: "restored"; text: string; reply: string }
@@ -62,7 +63,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
   async function send(text: string) {
     if (!text || pending.current) return;
     if (!petId) {
-      setTurn({ status: "failed", text, message: "로그인하고 반려견을 등록하면 맞는 옷을 찾아드려요." });
+      setTurn({ status: "needs_profile", text });
       return;
     }
     const request = new AbortController();

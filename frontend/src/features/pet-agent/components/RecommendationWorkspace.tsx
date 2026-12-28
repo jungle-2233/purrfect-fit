@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { WORKSPACE_HEIGHTS } from "../closetLayout";
 import { emptyHomeText } from "../homeProducts";
@@ -27,25 +26,28 @@ const SWITCH_BUTTON =
 /** 이 탭에서 마지막에 보던 상태로 시작한다. 없으면 추천 상품 화면으로 시작한다. */
 export function RecommendationWorkspace() {
   const profile = useDogProfile();
-  const activePet = profile.status === "ready" ? profile.dog : null;
-  const start = useWorkspaceStart(profile.status === "loading" ? undefined : activePet?.petId ?? null);
-  const profileNotice = profile.status === "loading"
-    ? "등록한 반려견을 확인하는 중이에요."
-    : profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요." : null;
+  const petId = profile.status === "ready" ? profile.dog?.petId : null;
+  const start = useWorkspaceStart(profile.status === "loading" ? undefined : petId ?? null);
 
   return (
     <>
       {start.owner === null && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
-      <Workspace key={start.key} start={start} activePet={activePet} profileNotice={profileNotice} />
+      <Workspace key={start.key} start={start} profile={profile} />
     </>
   );
 }
 
-function Workspace({ start, activePet, profileNotice }: {
+function Workspace({ start, profile }: {
   start: WorkspaceStart;
-  activePet: DogProfile | null;
-  profileNotice: string | null;
+  profile: ReturnType<typeof useDogProfile>;
 }) {
+  const activePet = profile.status === "ready" ? profile.dog : null;
+  const profileNotice = profile.status === "loading"
+    ? "등록한 반려견을 확인하는 중이에요."
+    : profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요." : null;
+  const profilePrompt = profile.status === "ready" && profile.needsLogin
+    ? "로그인하면 등록한 반려견에게 맞는 옷을 찾아드려요."
+    : "반려견을 등록하면 아이에게 맞는 옷을 찾아드려요.";
   const {
     snapshot,
     scenarioId,
@@ -76,16 +78,17 @@ function Workspace({ start, activePet, profileNotice }: {
   const isSending = turn?.status === "sending";
   const resultTurn = turn?.status === "answered" ? turn : undefined;
   const [isBrowsingRecommendations, setIsBrowsingRecommendations] = useState(false);
-  const showLiveResults = Boolean(turn && turn.status !== "restored" && !isBrowsingRecommendations);
+  const showLiveResults = Boolean(turn && turn.status !== "restored" && turn.status !== "needs_profile" && !isBrowsingRecommendations);
   const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
   const turnNotice: ConversationNotice | null = turn && {
     userText: turn.text,
     intent: turn.status === "answered"
       ? (turn.answer.status === "clarification" ? "missing_info" : "search")
-      : turn.status === "failed" ? "ai_failure" : "search",
+      : turn.status === "needs_profile" ? "missing_info" : turn.status === "failed" ? "ai_failure" : "search",
     replyMessage: turn.status === "answered" ? turn.answer.reply
       : turn.status === "restored" ? turn.reply
-        : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
+        : turn.status === "needs_profile" ? profileNotice ?? profilePrompt
+          : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
   };
   const paneScrollRef = useRef(start.scroll?.pane ?? 0);
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
@@ -93,7 +96,7 @@ function Workspace({ start, activePet, profileNotice }: {
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
 
   const send = (text = inputText.trim()) => {
-    if (!text || turn?.status === "sending") return;
+    if (!text || turn?.status === "sending" || profile.status === "loading") return;
     setIsBrowsingRecommendations(false);
     setInputText("");
     void chat.send(text);
