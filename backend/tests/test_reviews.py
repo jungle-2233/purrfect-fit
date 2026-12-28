@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
+from app.core import storage
+from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
 from app.orders.models import Order, OrderItem
@@ -295,3 +297,44 @@ def test_review_waits_until_the_item_is_delivered(client, db, user, status):
     item.status = "delivered"
     db.commit()
     assert write(client, item, pet_id).status_code == 201
+
+
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"png"
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    """사진을 내 컴퓨터의 임시 폴더에 저장하게 한다."""
+    monkeypatch.setattr(storage, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(settings, "s3_bucket", "")
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    return tmp_path
+
+
+def test_review_photos_are_shown_in_order_up_to_five_and_removed_with_the_review(
+    client, db, user, folder
+):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    url = f"/api/reviews/{review_id}/images"
+
+    assert TestClient(app).post(url, files={"file": PNG}).status_code == 401
+    assert login(add_user(db)).post(url, files={"file": PNG}).status_code == 404  # 남의 후기
+    assert client.post(url, files={"file": b"not a photo"}).status_code == 415
+
+    first = client.post(url, files={"file": PNG})
+    assert first.status_code == 201, first.text
+    for _ in range(4):
+        urls = client.post(url, files={"file": PNG}).json()["imageUrls"]
+    assert len(urls) == 5
+    assert urls[0] == first.json()["imageUrls"][0]  # 올린 순서대로 보인다
+    assert client.get(urls[0]).content == PNG
+    assert client.post(url, files={"file": PNG}).status_code == 409  # 여섯 번째
+    assert len(list(folder.rglob("*.png"))) == 5  # 거절한 사진은 파일도 남기지 않는다
+
+    public = TestClient(app).get(f"/api/products/{item.product_id}/reviews").json()
+    assert public["reviews"][0]["imageUrls"] == urls
+    assert client.get("/api/reviews/me").json()[0]["imageUrls"] == urls
+
+    assert client.delete(f"/api/reviews/{review_id}").status_code == 204
+    assert list(folder.rglob("*.png")) == []

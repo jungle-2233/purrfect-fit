@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { LoginCard } from "@/components/LoginCard";
+import { ReviewPhotos } from "@/components/ReviewPhotos";
 import { useConfirm } from "@/components/useConfirm";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { toDotDate } from "@/lib/date";
@@ -55,7 +56,7 @@ function WrittenList({ items, onEdit, onDelete }: WrittenProps) {
   return (
     <ul className="divide-y divide-(--line)">
       {items.map((review) => {
-        const { id, productId, name, option, writtenOn, answers, rating, text } = review;
+        const { id, productId, name, option, writtenOn, answers, rating, text, imageUrls } = review;
         const productName = findProduct(productId)?.name ?? (name || "상품");
         return (
         <li key={id} className="grid gap-4 py-6">
@@ -76,6 +77,7 @@ function WrittenList({ items, onEdit, onDelete }: WrittenProps) {
             ))}
           </ul>
           {text && <p className="text-sm leading-6 break-words whitespace-pre-line">{text}</p>}
+          <ReviewPhotos urls={imageUrls} />
         </li>
         );
       })}
@@ -93,13 +95,13 @@ export function ReviewPage() {
   const [writing, setWriting] = useState<Purchase | null>(null);
   const [message, setMessage] = useState("");
 
-  async function submit(orderItemId: string, petId: string, answers: Record<string, string>, rating: number, text: string) {
-    await addReview({ orderItemId, petId, answers, rating, content: text.trim() || null });
+  async function submit(orderItemId: string, petId: string, answers: Record<string, string>, rating: number, text: string, photos: string[]) {
+    const failed = await addReview({ orderItemId, petId, answers, rating, content: text.trim() || null }, photos);
     // 창이 사라진 뒤에야 목록으로 포커스를 옮길 수 있다.
     flushSync(() => {
       setWriting(null);
       setTab("written");
-      setMessage("후기를 등록했어요.");
+      setMessage(failed ? `후기를 등록했어요. 사진 ${failed}장은 올리지 못했어요.` : "후기를 등록했어요.");
     });
     document.getElementById("tab-written")?.focus();
   }
@@ -176,7 +178,7 @@ export function ReviewPage() {
           purchase={writing}
           dog={dog}
           onClose={() => setWriting(null)}
-          onSubmit={(answers, rating, text) => submit(writing.id, dog.petId, answers, rating, text)}
+          onSubmit={(answers, rating, text, photos) => submit(writing.id, dog.petId, answers, rating, text, photos)}
         />
       )}
     </MyPageFrame>

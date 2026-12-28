@@ -1,33 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
-import type { DogSize } from "@/components/dog-3d/AnimatedDogViewer";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import type { useDogProfile } from "@/entities/pet/useDogProfile";
+import { fetchSizeVerdict } from "@/entities/product/sizeVerdict";
 import { useWornProduct, wearLinkedProduct, wearProduct } from "@/entities/product/wornProduct";
-import { startSize } from "../clothFit";
-import { fetchProductClothes, type ProductCloth } from "./api";
+import { fetchProductClothes } from "./api";
+import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
 const MAKING = "이 옷을 3D로 만드는 중이에요. 잠시 뒤에 다시 눌러 주세요";
 const LOAD_FAILED = "옷을 불러오지 못했어요. 다시 눌러 주세요";
 const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요";
+const VERDICT_WAIT_MS = 2_000; // 이만큼 기다려도 사이즈 판정이 없으면 먼저 입힌다
 
-type Loaded = {
-  productId: string;
-  clothes: ProductCloth[];
-  color: string;
-  /** 직접 고른 사이즈. 고르기 전(null)에는 강아지 치수에 가까운 사이즈를 따라간다. */
-  sizeLabel: string | null;
-};
-
-/** 입혀보기로 고른 상품의 3D 옷과 지금 고른 색상·사이즈. dogSize를 아직 모르면 null */
-export function useTryOn(dogSize: DogSize | null) {
+/** 입혀보기로 고른 상품의 3D 옷과 지금 고른 색상·사이즈. 처음 사이즈는 상품 상세와 같은 판정으로 고른다. */
+export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
   const productId = useWornProduct();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [state, dispatch] = useReducer(tryOnReducer, NOTHING_WORN);
   const [shown, setShown] = useState<DogOutfit | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(wearLinkedProduct, []);
 
   useEffect(() => {
+    dispatch({ type: "start", productId });
     if (productId === null) return;
     let ignore = false;
     const giveUp = (reason: string) => {
@@ -35,23 +30,41 @@ export function useTryOn(dogSize: DogSize | null) {
       setFailure(reason);
       wearProduct(null);
     };
+    const timer = setTimeout(() => dispatch({ type: "late", productId }), VERDICT_WAIT_MS);
     fetchProductClothes(productId)
       .then(({ clothes, isMaking }) => {
         if (!clothes.length) return giveUp(isMaking ? MAKING : NOT_MADE);
         if (ignore) return;
         setFailure(null);
-        setLoaded({ productId, clothes, color: clothes[0].color, sizeLabel: null });
+        dispatch({ type: "clothes", productId, clothes });
       })
       .catch(() => giveUp(LOAD_FAILED));
     return () => {
       ignore = true;
+      clearTimeout(timer);
     };
   }, [productId]);
 
-  // 다른 옷을 고르면 그 옷을 불러올 때까지 입고 있던 옷을 그대로 둔다.
-  const wearing = productId === null ? null : loaded;
-  const cloth = wearing?.clothes.find(({ color }) => color === wearing.color) ?? null;
-  const sizeLabel = cloth && (wearing?.sizeLabel ?? startSize(cloth.item, dogSize));
+  const isProfileLoading = profile.status === "loading";
+  const dog = profile.status === "ready" ? profile.dog : null;
+  const petId = dog?.petId ?? null;
+  // 치수를 고치면 다시 묻는다.
+  const measures = [dog?.neckCm, dog?.chestCm, dog?.backCm].join("/");
+  useEffect(() => {
+    if (productId === null || isProfileLoading) return;
+    let ignore = false;
+    (petId === null ? Promise.resolve(null) : fetchSizeVerdict(petId, productId).catch(() => null)).then((verdict) => {
+      if (!ignore) dispatch({ type: "verdict", productId, verdict });
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [productId, isProfileLoading, petId, measures]);
+
+  const worn = productId === null ? null : state.worn;
+  const wearing = useMemo(() => wearingOf(worn), [worn]);
+  const cloth = wearing?.cloth ?? null;
+  const sizeLabel = wearing?.sizeLabel ?? null;
   const outfit = useMemo<DogOutfit | null>(
     () => (cloth && sizeLabel ? { item: cloth.item, sizeLabel, baseUrl: cloth.baseUrl } : null),
     [cloth, sizeLabel],
@@ -60,14 +73,14 @@ export function useTryOn(dogSize: DogSize | null) {
   return {
     outfit,
     productId,
-    colors: wearing?.clothes ?? [],
+    colors: worn?.clothes ?? [],
     color: cloth?.color ?? null,
     /** 옷을 불러오거나 입히는 중인지. 처음 입히면 몇 초 걸린다. */
-    isDressing: productId !== null && (wearing?.productId !== productId || shown !== outfit),
+    isDressing: productId !== null && (worn?.productId !== productId || shown !== outfit),
     failure: productId === null ? failure : null,
     closeFailure: () => setFailure(null),
-    pickColor: (color: string) => setLoaded((prev) => prev && { ...prev, color }),
-    pickSize: (next: string) => setLoaded((prev) => prev && { ...prev, sizeLabel: next }),
+    pickColor: (color: string) => dispatch({ type: "color", color }),
+    pickSize: (next: string) => dispatch({ type: "size", sizeLabel: next }),
     onOutfitReady: setShown,
     onWearError() {
       setFailure(WEAR_FAILED);
