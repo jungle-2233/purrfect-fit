@@ -19,6 +19,19 @@ function recoverOrder(key: string, userId: string) {
   return lookupPending(key, attemptKey => lookupAttempt(userId, attemptKey));
 }
 
+// 같은 키의 이전 요청이 먼저 저장된 충돌이면 상품 재확인 대신 실제 영수증을 복구한다.
+async function resolveConflict(
+  key: string, userId: string,
+  onSaved: (result: Awaited<ReturnType<typeof recoverOrder>>) => void,
+  onFailure: () => void,
+) {
+  const result = await recoverOrder(key, userId).catch(() => null);
+  if (result && !result.saved) return false;
+  if (result) onSaved(result);
+  else onFailure();
+  return true;
+}
+
 export function useOrder(userId: string, direct?: CartLine[]) {
   const { lines, ready: cartReady, dispatch } = useCart();
   const original = direct ?? selectedLines(lines);
@@ -157,17 +170,7 @@ export function useOrder(userId: string, direct?: CartLine[]) {
       } catch (cause) {
         if (cause instanceof ApiError && cause.status < 500 && cause.status !== 408) {
           if (cause.status === 409) {
-            // 이전 요청이 먼저 저장된 경우에는 변경된 주문 대신 실제 영수증을 보여 준다.
-            try {
-              const result = await recoverOrder(key, userId);
-              if (result.saved) {
-                applyResult(result);
-                return;
-              }
-            } catch {
-              recoveryFailed();
-              return;
-            }
+            if (await resolveConflict(key, userId, applyResult, recoveryFailed)) return;
             setFailedSource(source);
           }
           // 이번 요청이 거절되어도 앞선 요청까지 실패했다고 볼 수 없다.
