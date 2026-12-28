@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Motion } from './motion.js';
 import { fitDog, fitPos, fitUniforms, FIT_GLSL } from './fit.js';
 import { growFur } from './grow.js';
+import { gatherOf } from './ears.js';
 import { applyLook, isLook, lookUniforms, LOOK_GLSL } from './look.js';
 import { readBasis, toRatios } from './proportions.js';
 import { readTones } from './tones.js';
@@ -187,6 +188,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   const { meta, a } = await read(base + 'dog.bin', signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = { ...FIRST_DOG, ...meta.breed }, native = !meta.breed || meta.breed.native === true, motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
   const poser = new Motion(meta.bones);   // 옷이 자세마다 몸 밖에 있는지 미리 볼 때만 쓴다(clothes/moves.js)
   motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing; motion.nod = poser.nod = breed.nod ?? 0;   // nod: 서 있을 때 고개를 숙이는 각도
+  if (!breed.earUp) motion.earGather = poser.earGather = ['earL', 'earR'].map(n => { const i = motion.names.indexOf(n); return gatherOf({ pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, i, meta.bones[i].at); });
   const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
