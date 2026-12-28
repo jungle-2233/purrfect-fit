@@ -13,6 +13,17 @@ CLOSE = ")]}）"
 # 뒤의 셋은 모양이 비슷한 가운뎃점(U+00B7, U+318D, U+30FB). 상품마다 다른 글자를 쓴다
 SEPARATORS = ",，、;/\n·ㆍ・"
 
+# 원료 사이의 마침표만 인식한다. 12.5%, 2.500IU, 영문 약어는 유지한다.
+LIST_DOT = re.compile(r"(?:(?<=[가-힣%)）])|(?<=mg)|(?<=IU))\.(?=\s*(?:[가-힣]|L-))")
+# 습식사료 표시에서 구분자가 생략된 단위와 다음 원료의 경계.
+LABEL_BOUNDARY = re.compile(
+    r"(?<=\))(?=채소\d)|(?<=%)(?=\s*(?:건조|연어유|비타민|미네랄|L-))"
+    r"|(?<=mg)(?=\s*(?:아연|망간|글루코사민))|(?<=IU)(?=\s*비타민)"
+    r"|(?<=미네랄) (?=건조 다시마)"
+)
+# 건조 원료의 환산 비율 표기에서만 수식어를 떼고 원문은 보존한다.
+DRIED_GROUP = re.compile(r"\(건조([가-힣.]+?)\d+(?:\.\d+)?%에서\)")
+
 PERCENT = re.compile(r"\d+(\.\d+)?\s*%")
 # "상세페이지 참조", "원료 별도 표기"처럼 원료가 아니라 안내만 적힌 글
 NOT_LISTED = re.compile(
@@ -78,12 +89,14 @@ def split_ingredients(raw: str) -> list[str]:
     """
     items = [""]
     depth = 0
-    for char in raw:
+    for i, char in enumerate(raw):
+        if depth == 0 and LABEL_BOUNDARY.match(raw, i):
+            items.append("")
         if char in OPEN:
             depth += 1
         elif char in CLOSE:
             depth = max(0, depth - 1)
-        if depth == 0 and char in SEPARATORS:
+        if depth == 0 and (char in SEPARATORS or LIST_DOT.match(raw, i)):
             items.append("")
         else:
             items[-1] += char
@@ -97,14 +110,15 @@ def names_in(raw_name: str) -> list[str]:
     """원료 하나의 괄호 안팎에 적힌 이름을 모두 꺼내 정리한다. 원산지는 뺀다."""
     pieces = [""]
     depth = 0
-    for char in raw_name:
+    raw_name = DRIED_GROUP.sub(r"(\1)", raw_name)
+    for i, char in enumerate(raw_name):
         if char in OPEN:
             depth += 1
             pieces.append("")
         elif char in CLOSE:
             depth = max(0, depth - 1)
             pieces.append("")
-        elif char in SEPARATORS or (depth > 0 and char == ":"):
+        elif char in SEPARATORS or LIST_DOT.match(raw_name, i) or (depth > 0 and char == ":"):
             pieces.append("")
         else:
             pieces[-1] += char

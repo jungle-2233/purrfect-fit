@@ -43,7 +43,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const petName = pet?.name ?? null;
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const chat = useShoppingTurn(pet?.petId ?? null, owner);
+  const chat = useShoppingTurn(pet?.petId ?? null, owner, setText);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
@@ -62,9 +62,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const send = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || isBusy) return;
-    setText("");
+    setText((current) => (current.trim() === trimmed ? "" : current)); // 다시 시도할 때 새로 쓰던 글은 남긴다
     window.scrollTo({ top: 0 }); // 휴대폰에서는 답변이 맨 위에 나온다
-    void chat.send(trimmed, (draft) => setText((current) => current || draft));
+    void chat.send(trimmed);
   };
   const startOver = () => {
     chat.clear();
@@ -92,7 +92,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onReply={send} onRetry={() => send(turn.text)} onStartOver={startOver} />
+              onReply={send} onRetry={() => send((turn.status === "restored" && turn.unsent) || turn.text)} onStartOver={startOver} />
           ) : (
             <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send} />
           )}
