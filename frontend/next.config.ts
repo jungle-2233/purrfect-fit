@@ -9,6 +9,8 @@ const DOG_LOOK_URL = process.env.DOG_LOOK_URL || "http://127.0.0.1:8100";
 const nextConfig: NextConfig = {
   // 배포용 Docker 이미지에 필요한 파일만 모은다 (frontend/Dockerfile)
   output: "standalone",
+  // 상품 사진을 주는 CloudFront. 다른 주소의 사진까지 우리 서버가 줄여 주지 않게 이곳만 허용한다
+  images: { remotePatterns: [new URL("https://d3n2vv3im4ryug.cloudfront.net/products/**")] },
   // Cache Components 꺼둠 (partialPrefetching은 cacheComponents가 필요해서 함께 제거)
   cacheComponents: false,
   async rewrites() {
