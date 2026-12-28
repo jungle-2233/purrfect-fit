@@ -64,6 +64,13 @@ jobs:
           cache-to: type=gha,scope=frontend,mode=max
       - uses: docker/build-push-action@v7
         with:
+          context: tools/dog-clothes
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/purrfect-fit:dog-clothes-${{ github.sha }}
+          cache-from: type=gha,scope=dog-clothes
+          cache-to: type=gha,scope=dog-clothes,mode=max
+      - uses: docker/build-push-action@v7
+        with:
           context: tools/dog-model
           push: true
           tags: ${{ steps.ecr.outputs.registry }}/purrfect-fit:dog-look-${{ github.sha }}

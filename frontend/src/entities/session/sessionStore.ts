@@ -1,3 +1,4 @@
+import { cancelGuestMerge, mergeGuestCart } from "@/entities/cart/guestCart";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { ApiError } from "@/lib/apiClient";
 import {
@@ -5,11 +6,13 @@ import {
   loginWithEmailApi,
   logoutApi,
   signupWithEmailApi,
+  updateMemberInfoApi,
   type AuthUserDto,
 } from "./authApi";
 import type {
   AuthState,
   LoginResult,
+  MemberInfoChange,
   SignupPayload,
   SocialAuthProvider,
 } from "./types";
@@ -45,6 +48,7 @@ export const INITIAL_DEMO_PETS: MockPetProfile[] = [
 ];
 
 const DEFAULT_STATE: AuthState = {
+  restoring: true,
   session: null,
   pets: INITIAL_DEMO_PETS,
 };
@@ -62,8 +66,42 @@ function setSessionState(next: AuthState, options: { bumpEpoch?: boolean } = {})
   if (options.bumpEpoch) {
     sessionEpoch += 1;
   }
-  memoryState = next;
-  emitChange();
+  const changed = memoryState.session?.userId !== next.session?.userId;
+  memoryState = changed ? { ...next, restoring: false, cartMerge: undefined } : next;
+  if (changed && next.session) void retryCartMerge();
+  else emitChange();
+}
+
+export async function retryCartMerge() {
+  const userId = memoryState.session?.userId;
+  if (!userId || memoryState.cartMerge?.status === "pending") return;
+  const epoch = sessionEpoch;
+  const active = () => epoch === sessionEpoch && userId === memoryState.session?.userId;
+  setSessionState({ ...memoryState, cartMerge: { status: "pending" } });
+  const result = await mergeGuestCart(userId, undefined, active);
+  if (!active()) return;
+  const cartMerge = result.status === "empty" ? undefined :
+    result.status === "merged" ? { status: "merged" as const } : result;
+  setSessionState({ ...memoryState, cartMerge });
+  return result.status;
+}
+
+export function cancelCartMerge() {
+  const userId = memoryState.session?.userId;
+  if (!userId || memoryState.cartMerge?.status !== "failed") return;
+  if (cancelGuestMerge(userId)) {
+    setSessionState({ ...memoryState, cartMerge: undefined });
+    return;
+  }
+  setSessionState({ ...memoryState, cartMerge: {
+    status: "failed", message: "진행 중인 병합이나 회원 저장 기록을 확인할 수 없어 취소하지 못했어요. 저장 설정을 확인하고 다시 시도해 주세요.",
+  } });
+}
+
+export function dismissCartMerge() {
+  if (memoryState.cartMerge?.status === "merged") {
+    setSessionState({ ...memoryState, cartMerge: undefined });
+  }
 }
 
 function toUserSession(user: AuthUserDto) {
@@ -103,7 +141,7 @@ function ensureHydratedFromServer() {
       });
     })
     .catch(() => {
-      // 비로그인 상태이거나 서버에 닿지 않으면 기본 비로그인 상태를 유지한다.
+      if (requestEpoch === sessionEpoch) setSessionState({ ...memoryState, restoring: false });
     });
 }
 
@@ -214,12 +252,27 @@ export function logoutMockSession() {
   setSessionState(
     {
       ...memoryState,
+      restoring: false,
       session: null,
     },
     { bumpEpoch: true },
   );
   void logoutApi().catch(() => {
     // 네트워크 오류가 나더라도 화면의 로그인 상태는 먼저 해제한다.
+  });
+}
+
+/** 이름과 마케팅 수신 동의를 고친다. 실패하면 ApiError를 그대로 던진다. */
+export async function updateMemberInfo(change: MemberInfoChange): Promise<void> {
+  const requestEpoch = sessionEpoch;
+  const user = await updateMemberInfoApi(change);
+  // 저장하는 사이 로그아웃했거나 계정이 바뀌었으면 화면의 로그인 상태를 건드리지 않는다.
+  if (requestEpoch !== sessionEpoch || !memoryState.session) {
+    return;
+  }
+  setSessionState({
+    ...memoryState,
+    session: { ...toUserSession(user), activePetId: memoryState.session.activePetId },
   });
 }
 

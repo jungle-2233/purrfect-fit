@@ -1,6 +1,7 @@
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -323,3 +324,22 @@ def list_purchases(db: Session, user_id: UUID) -> list[PurchaseRead]:
         )
         for item, created_at, review_id, category, size_id in rows
     ]
+
+
+def receive_item(db: Session, user_id: UUID, order_item_id: UUID) -> None:
+    """구매자가 배송 중인 상품을 받았다고 확인한다. 판매자의 배송 완료 처리와 같은 상태가 된다."""
+    item = db.scalar(
+        select(OrderItem)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(OrderItem.id == order_item_id, Order.user_id == user_id)
+        .with_for_update(of=OrderItem)  # 판매자의 배송 완료 처리와 동시에 눌러도 한 번만 바뀐다
+    )
+    if item is None:  # 남의 구매도 있는지 알 수 없게 똑같이 404로 답한다
+        raise HTTPException(404, "구매한 상품을 찾을 수 없습니다.")
+    if item.status == "delivered":  # 두 번 눌렀거나 판매자가 먼저 처리했다
+        return
+    if item.status != "shipping":  # 보내지도 않은 상품을 받았다고 할 수 없다
+        raise HTTPException(409, "배송 중인 상품만 구매확정할 수 있습니다.")
+    item.status = "delivered"
+    item.delivered_at = datetime.now(UTC)
+    db.commit()

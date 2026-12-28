@@ -1,5 +1,5 @@
 // 자세 하나에서 옷감을 고르게 편다: 몸 밖으로 밀어내고, 늘어나지 않게 붙들고, 이웃과 고르게 하는 일을 되풀이한다.
-import { smooth } from "./grid.js";
+import { length3, smooth } from "./grid.js";
 
 const PASSES = 20;
 const LOOK = 4; // 가장 가까운 살은 이만큼마다 다시 찾는다. 한 번에 조금씩만 움직이므로 그 사이에는 거의 그대로다
@@ -43,11 +43,12 @@ export function relax(net, pairs, at, skin, gap, room, sleeves) {
   };
   const hold = () => {
     for (let q = 0; q < lengths.length; q++) {
-      const [a, b] = [ties[q * 2] * 3, ties[q * 2 + 1] * 3],
+      const a = ties[q * 2] * 3,
+        b = ties[q * 2 + 1] * 3,
         dx = X[b] - X[a],
         dy = X[b + 1] - X[a + 1],
         dz = X[b + 2] - X[a + 2],
-        l = Math.hypot(dx, dy, dz),
+        l = length3(dx, dy, dz),
         m = ((l - lengths[q] * STRETCH) / l) * 0.45;
       if (!(m > 0)) continue;
       X[a] += dx * m;
@@ -87,8 +88,12 @@ export function relax(net, pairs, at, skin, gap, room, sleeves) {
         b = ties[q * 2 + 1],
         p = a * 3,
         r = b * 3,
-        [px, py, pz] = [X[p], X[p + 1], X[p + 2]],
-        [rx, ry, rz] = [X[r], X[r + 1], X[r + 2]],
+        px = X[p],
+        py = X[p + 1],
+        pz = X[p + 2],
+        rx = X[r],
+        ry = X[r + 1],
+        rz = X[r + 2],
         l = Math.sqrt((rx - px) ** 2 + (ry - py) ** 2 + (rz - pz) ** 2) / lengths[q];
       if (l < least[a]) least[a] = l;
       if (l < least[b]) least[b] = l;
@@ -106,7 +111,8 @@ export function relax(net, pairs, at, skin, gap, room, sleeves) {
     }
     for (let q = 0; q < pairs.length; q += 2)
       for (let k = 0; k < 3; k++) {
-        const [a, b] = [pairs[q] * 3 + k, pairs[q + 1] * 3 + k],
+        const a = pairs[q] * 3 + k,
+          b = pairs[q + 1] * 3 + k,
           far = (X[a] - at[a] + X[b] - at[b]) / 2;
         X[a] = at[a] + far;
         X[b] = at[b] + far;

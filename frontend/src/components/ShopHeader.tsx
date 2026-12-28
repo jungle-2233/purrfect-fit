@@ -8,7 +8,7 @@ import { MyMenu } from "./MyMenu";
 import { NotificationMenu } from "./NotificationMenu";
 import { PetMenu } from "./PetMenu";
 
-export function ShopHeader({ query = "", showRegisteredPet = false }) {
+export function ShopHeader({ query = "" }) {
   const pathname = usePathname();
   const showAiSearch = pathname !== "/pet-agent";
 
@@ -37,7 +37,7 @@ export function ShopHeader({ query = "", showRegisteredPet = false }) {
         </form>
 
         <nav aria-label="내 메뉴" className="ml-auto flex shrink-0 items-center gap-3 text-[13px] font-bold text-foreground lg:gap-5">
-          <PetMenu showRegisteredPet={showRegisteredPet} />
+          <PetMenu />
           <NotificationMenu />
           <MyMenu />
           <CartLink />

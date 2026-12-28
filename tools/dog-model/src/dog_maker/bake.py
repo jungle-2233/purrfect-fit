@@ -53,7 +53,7 @@ def _solid(B):
     half = np.flatnonzero(x > 0)
     solid = np.zeros(SHAPE, np.float32)
     solid[half] = step(
-        0.0008, -0.0012, field(sdf, *(a.astype(np.float32) for a in (x[half], y, z)), 2)
+        0.0008, -0.0012, field(sdf, *(a.astype(np.float32) for a in (x[half], y, z)))
     )
     for i in half:
         solid[int(round((-x[i] - CORNER[0]) / CELL - 0.5))] = solid[i]
@@ -97,12 +97,13 @@ class _Shade:
     def march(self, p, d, steps, k):
         """p에서 d 쪽으로 나아가며 털에 막히지 않고 남는 빛"""
         total, prev = np.zeros(p.shape[:-1], np.float32), steps[0] * 0.5
-        across, flat = [np.ascontiguousarray(p[..., c]) for c in range(3)], self.density.ravel()
+        flat = self.density.ravel()
+        across = [((p[..., c] - CORNER[c]) / CELL).astype(np.float32) for c in range(3)]
         for i, x in enumerate(steps):
             nxt = (x + steps[i + 1]) / 2 if i + 1 < len(steps) else x * 1.15
             cell = 0  # at과 같은 칸을 x, y, z 따로 계산한다
-            for v, go, lo, n in zip(across, d * x, CORNER, SHAPE):
-                cell = cell * n + np.clip(((v + go - lo) / CELL).astype(np.int32), 0, n - 1)
+            for v, go, n in zip(across, d * x / CELL, SHAPE):
+                cell = cell * n + np.clip((v + np.float32(go)).astype(np.int32), 0, n - 1)
             total += flat[cell] * (nxt - prev)
             prev = nxt
         return np.exp(-total * k * self.k)
@@ -114,7 +115,9 @@ def _light_fur(B, H, shade):
     eye = lambda q: step(0.030, 0.015, np.linalg.norm(fold(q) - B.EYE, axis=1))
     lit = getattr(B, "EYELIT", (0.26, 0.46, 0.6))  # 눈 둘레 털의 가장 어두운 정도(뿌리, 끝, 햇빛)
 
-    half = pos[:, ::2]
+    # 가까운 털끼리 이어서 재면 격자에서 가까운 자리를 이어 읽어 빠르다
+    near = np.lexsort(((root - CORNER) / 0.02).astype(np.int32).T)
+    half = pos[near, ::2]
     ao, total = np.zeros(half.shape[:2], np.float32), 0
     sky, steps = _sky(), [0.002, 0.0045, 0.008, 0.014, 0.024, 0.040, 0.064]
     with ThreadPoolExecutor() as pool:
@@ -122,7 +125,7 @@ def _light_fur(B, H, shade):
             w = 0.55 + 0.45 * d[2]
             ao += w * light
             total += w
-    ao /= total
+    ao[near] = ao / total
     ao = np.stack(
         [
             ao[:, i // 2] if i % 2 == 0 else (ao[:, i // 2] + ao[:, i // 2 + 1]) / 2

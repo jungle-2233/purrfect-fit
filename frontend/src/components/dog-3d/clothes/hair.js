@@ -2,7 +2,7 @@
 import { beardLine } from "./beard.js";
 import { deep, FREE } from "./cover.js";
 import { drape } from "./drape.js";
-import { clamp, mix, smooth } from "./grid.js";
+import { clamp, length3, mix, smooth } from "./grid.js";
 import { cut, NEAR } from "./hair-moves.js";
 import { REACH } from "./squeeze.js";
 
@@ -39,9 +39,13 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
   let where = 0; // 옷을 만난 자리(점 번호)
   /** 뿌리부터 따라가며 처음 만나는 옷. 0 = 안 만남, 1 = 안에서 밖으로, -1 = 밖에서 안으로 */
   function meet() {
-    let [ax, ay, az] = P;
+    let ax = P[0],
+      ay = P[1],
+      az = P[2];
     for (let k = 1; k < K; k++) {
-      const [bx, by, bz] = [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]],
+      const bx = P[k * 3],
+        by = P[k * 3 + 1],
+        bz = P[k * 3 + 2],
         t = grid.cross(ax, ay, az, bx, by, bz);
       if (t >= 0) {
         where = k - 1 + t;
@@ -55,17 +59,27 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
   }
   /** 화면에 그리는 모양대로 따라가며 처음 만나는 옷까지의 길이(0~1). 안 만나면 1 */
   function drawn(keep) {
-    let [ax, ay, az] = P;
-    for (const point of DRAWN) {
-      const u = (point / 8) * (K - 1) * keep,
+    let ax = P[0],
+      ay = P[1],
+      az = P[2];
+    for (let n = 0; n < DRAWN.length; n++) {
+      const point = DRAWN[n],
+        u = (point / 8) * (K - 1) * keep,
         k = Math.min(K - 2, u | 0),
-        [ex, ey, ez] = [0, 1, 2].map((a) => mix(P[k * 3 + a], P[k * 3 + 3 + a], u - k)),
-        steps = Math.max(1, Math.ceil(Math.hypot(ex - ax, ey - ay, ez - az) / 0.006));
-      const [fx, fy, fz] = [ax, ay, az];
+        o = k * 3,
+        ex = mix(P[o], P[o + 3], u - k),
+        ey = mix(P[o + 1], P[o + 4], u - k),
+        ez = mix(P[o + 2], P[o + 5], u - k),
+        steps = Math.max(1, Math.ceil(length3(ex - ax, ey - ay, ez - az) / 0.006)),
+        fx = ax,
+        fy = ay,
+        fz = az;
       for (let q = 1; q <= steps; q++) {
-        const [bx, by, bz] = [mix(fx, ex, q / steps), mix(fy, ey, q / steps), mix(fz, ez, q / steps)];
+        const bx = mix(fx, ex, q / steps),
+          by = mix(fy, ey, q / steps),
+          bz = mix(fz, ez, q / steps);
         if (grid.cross(ax, ay, az, bx, by, bz) >= 0) {
-          const before = point === DRAWN[0] ? 0 : DRAWN[DRAWN.indexOf(point) - 1];
+          const before = n ? DRAWN[n - 1] : 0;
           return (keep * mix(before, point, (q - 1) / steps)) / 8;
         }
         ax = bx;
@@ -86,12 +100,10 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
   }
   /** 눕힌 모양을 화면에 그릴 자료에 적는다. 다른 털에 가려져 있던 털끝이 옷 위로 나왔으므로 그늘도 걷는다 */
   function write(i, p, len) {
+    const at = (k, a) => clamp(Math.round(((P[k * 3 + a] - p[a]) / len + 1) * 255), 0, 511);
     for (let k = 0; k < K; k++) {
-      const [x, y, z] = [0, 1, 2].map((a) =>
-          clamp(Math.round(((P[k * 3 + a] - p[a]) / len + 1) * 255), 0, 511),
-        ),
-        light = Math.max(fur.pts[i * K + k] >>> 27, Math.round((LIT * k) / (K - 1)));
-      laid[i * K + k] = (x | (y << 9) | (z << 18) | (light << 27)) >>> 0;
+      const light = Math.max(fur.pts[i * K + k] >>> 27, Math.round((LIT * k) / (K - 1)));
+      laid[i * K + k] = (at(k, 0) | (at(k, 1) << 9) | (at(k, 2) << 18) | (light << 27)) >>> 0;
     }
   }
   /** 털끝 위에도 옷이 있는지. 가장자리 밖으로 빠져나온 털은 아니다 */
@@ -110,10 +122,18 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
       p = body.at(at),
       len = (root[b + 3] / 65535) * reach * body.scale * look.long;
     const around = len + (body.pushHair ? REACH * body.scale : 0);
-    if (p.some((v, k) => v < lo[k] - around || v > hi[k] + around)) continue;
+    if (
+      p[0] < lo[0] - around ||
+      p[0] > hi[0] + around ||
+      p[1] < lo[1] - around ||
+      p[1] > hi[1] + around ||
+      p[2] < lo[2] - around ||
+      p[2] > hi[2] + around
+    )
+      continue;
     const w0 = wgt[b],
       w1 = wgt[b + 1],
-      nl = Math.hypot(nor[b], nor[b + 1], nor[b + 2]) || 1;
+      nl = length3(nor[b], nor[b + 1], nor[b + 2]) || 1;
     for (let k = 0; k < 3; k++) N[k] = (nor[b + k] / nl) * len;
     for (let k = 0; k < K; k++) {
       const v = pts[i * K + k];

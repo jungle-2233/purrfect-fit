@@ -9,6 +9,7 @@ import { CartDeleteDialog } from "./CartDeleteDialog";
 import { useCartDialog } from "@/components/CartDialog";
 import { useProducts } from "@/entities/product/useProducts";
 import type { CartAction } from "@/entities/cart/types";
+import { rememberGuestCheckout } from "@/entities/cart/guestCart";
 import { useCart } from "@/entities/cart/useCart";
 import { itemCount, selectedLines, summarize, won } from "@/entities/cart/cart";
 import { useMockSession } from "@/entities/session/useMockSession";
@@ -16,17 +17,18 @@ import { CartRow } from "./CartRow";
 import { GuestCartNotice } from "./GuestCartNotice";
 import { cartReturnPath } from "../cartReturnPath";
 
-export function CartScreen({ from, popup = false }: { from?: string | string[]; popup?: boolean }) {
+export function CartScreen({ from, popup = false, orderIssue }: { from?: string | string[]; popup?: boolean; orderIssue?: boolean }) {
   const { close, navigateFromCart } = useCartDialog();
   const Container = popup ? "section" : "main";
   const closeStyle = "grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted";
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
-  const { session } = useMockSession();
+  const { session, cartMerge, retryCartMerge, cancelCartMerge } = useMockSession();
+  const [checkoutError, setCheckoutError] = useState("");
   const cart = useCart();
   const { lines, count } = cart;
   const { products, ready: loaded, refreshing, retry, error: loadError } = useProducts(lines.map(line => line.productId));
   const ready = cart.ready && (loaded || refreshing);
-  const error = loadError || cart.error;
+  const error = loadError || cart.error || checkoutError;
   const dispatch = (action: CartAction) => cart.dispatch(action, products);
   const { rows } = summarize(lines, products);
   const selected = selectedLines(lines);
@@ -43,6 +45,16 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
   }>();
   const closeHref = cartReturnPath(from, products);
 
+  function checkout() {
+    if (session) return navigateFromCart("/order");
+    try {
+      const id = rememberGuestCheckout(lines);
+      navigateFromCart("/login?next=" + encodeURIComponent("/order?guestCheckout=" + id));
+    } catch {
+      setCheckoutError("주문할 상품을 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.");
+    }
+  }
+
   if (popup && ready && !session && !count && !error) return <GuestCartNotice />;
 
   return (
@@ -56,20 +68,20 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
             <Link href={closeHref} replace aria-label="장바구니 닫기" className={closeStyle}>{icon}</Link>
           )}
         </header>
+        {orderIssue && <p role="alert" className="mb-4 text-danger">
+          로그인 전에 선택한 상품을 주문할 수 없어요. 옵션과 수량, 재고를 다시 확인해 주세요.
+        </p>}
         {loadError ? <ProductLoadError message={loadError} retry={retry} /> : error && <p role="alert" className="mb-4 text-danger">{error}</p>}
-        {!ready ? <p role="status">장바구니를 불러오고 있어요.</p> : !count ? (
-          <div className="flex min-h-[50vh] flex-col items-center justify-center gap-5">
-            <div className="grid size-20 place-items-center rounded-full bg-surface">
-              <Image src="/figma-1223/icon-bag.svg" alt="" width={34} height={34} />
-            </div>
-            <p className="text-lg font-bold">장바구니가 비어 있어요.</p>
-            <Link href="/" onNavigate={event => {
-                event.preventDefault();
-                navigateFromCart("/");
-              }} className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
-              상품 둘러보기
-            </Link>
+        {cartMerge?.status === "failed" ? (
+          <div className="space-y-4 p-5">
+            <p role="alert">{cartMerge.message}</p>
+            <button type="button" className="rounded-xl bg-brand px-4 py-3 font-bold text-white"
+              onClick={() => void retryCartMerge()}>장바구니 병합 다시 시도</button>
+            <p className="text-sm">이번 병합을 취소하면 로그인 전 주문 선택은 해제돼요. 비회원 상품은 이 브라우저에 남아 다음 로그인이나 새로고침 때 다시 병합을 시도해요.</p>
+            <button type="button" className="underline" onClick={cancelCartMerge}>이번 병합 취소하고 회원 장바구니 사용</button>
           </div>
+        ) : !ready ? <p role="status">장바구니를 불러오고 있어요.</p> : !count ? (
+          <EmptyCart />
         ) : loadError ? null : (
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_364px]">
             <div>
@@ -132,7 +144,7 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
                 </div>
                 <p className="mt-3 text-xs text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
               </section>
-              <button type="button" disabled={empty || blocked || refreshing} onClick={() => navigateFromCart("/order")}
+              <button type="button" disabled={empty || blocked || refreshing} onClick={checkout}
                 className="h-14 w-full rounded-[18px] bg-brand font-bold text-white enabled:hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40">
                 {refreshing ? "재고 확인 중…" : "선택 상품 주문하기"}
               </button>
@@ -154,5 +166,23 @@ export function CartScreen({ from, popup = false }: { from?: string | string[]; 
           }} />
       )}
     </Container>
+  );
+}
+
+function EmptyCart() {
+  const { navigateFromCart } = useCartDialog();
+  return (
+    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-5">
+      <div className="grid size-20 place-items-center rounded-full bg-surface">
+        <Image src="/figma-1223/icon-bag.svg" alt="" width={34} height={34} />
+      </div>
+      <p className="text-lg font-bold">장바구니가 비어 있어요.</p>
+      <Link href="/" onNavigate={event => {
+          event.preventDefault();
+          navigateFromCart("/");
+        }} className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
+        상품 둘러보기
+      </Link>
+    </div>
   );
 }

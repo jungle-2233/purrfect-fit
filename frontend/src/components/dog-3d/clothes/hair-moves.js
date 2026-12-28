@@ -34,24 +34,31 @@ export function furMoves(body, { lick, reach, push, kick }, rims) {
   };
   /** 자세 하나에서 잘리는 정도(0~255). 가장자리에서 leave보다 깊이 덮이면 안 보인다. side = -1이면 좌우를 뒤집어 본다. 걷는 자세는 왼쪽 다리에 맞춰 두었다 */
   function cutAt({ now, grid }, b, P, N, len, leave, side = 1) {
-    const w = [fur.wgt[b] / 255, fur.wgt[b + 1] / 255, 0];
-    w[2] = Math.max(0, 1 - w[0] - w[1]);
-    A.fill(0);
-    for (let k = 0; k < 3; k++)
-      if (w[k]) {
-        const o = (side < 0 ? twin[fur.bone[b + k]] : fur.bone[b + k]) * 12;
-        for (let j = 0; j < 12; j++) A[j] += now[o + j] * w[k];
-      }
+    const w0 = fur.wgt[b] / 255,
+      w1 = fur.wgt[b + 1] / 255;
+    for (let j = 0; j < 12; j++) A[j] = 0;
+    for (let k = 0; k < 3; k++) {
+      const w = k === 0 ? w0 : k === 1 ? w1 : Math.max(0, 1 - w0 - w1);
+      if (!w) continue;
+      const o = (side < 0 ? twin[fur.bone[b + k]] : fur.bone[b + k]) * 12;
+      for (let j = 0; j < 12; j++) A[j] += now[o + j] * w;
+    }
     // 몸이 기울면 털은 아래로 처진다(dog.js의 셰이더와 같다)
     const droop = mix(0.05, 0.62, fur.bone[b + 3] / 255) * len,
-      fall = [A[1], A[5] - 1, A[9]];
+      fallX = A[1],
+      fallY = A[5] - 1,
+      fallZ = A[9];
     carry(P[0] * side, P[1], P[2], a);
-    const [x, y, z] = a;
+    const x = a[0],
+      y = a[1],
+      z = a[2];
     // 화면에 그리는 털도 점을 하나씩 건너뛰며 잇는다(dog.js의 SOME)
     for (let k = SKIP; k < K; k += SKIP) {
       carry(P[k * 3] * side, P[k * 3 + 1], P[k * 3 + 2], q);
       const sag = droop * (k / (K - 1)) ** 2;
-      for (let n = 0; n < 3; n++) q[n] += fall[n] * sag;
+      q[0] += fallX * sag;
+      q[1] += fallY * sag;
+      q[2] += fallZ * sag;
       // 털끝은 조금 더 뻗어 본다. 옷에 닿을 듯한 털도 잘라야 움직일 때 삐져나오지 않는다
       const more = k === K - 1 ? TIP : 1,
         t =
@@ -61,12 +68,12 @@ export function furMoves(body, { lick, reach, push, kick }, rims) {
         if (grid.hit.out && grid.hit.rim > leave) return 255;
         return cut((k - SKIP + SKIP * t) / (K - 1) - (grid.hit.out ? UNDER / len : 0));
       }
-      [a[0], a[1], a[2]] = q;
+      for (let n = 0; n < 3; n++) a[n] = q[n];
     }
     // 옷에 닿지 않는 짧은 털: 바로 위에 옷이 깊이 덮고 있으면 안 보인다
     const far = (0.03 * S) / len,
-      up = [0, 4, 8].map((o) => (A[o] * N[0] * side + A[o + 1] * N[1] + A[o + 2] * N[2]) * far);
-    return grid.cross(x, y, z, x + up[0], y + up[1], z + up[2]) >= 0 && grid.hit.rim > leave ? 255 : 0;
+      up = (o) => (A[o] * N[0] * side + A[o + 1] * N[1] + A[o + 2] * N[2]) * far;
+    return grid.cross(x, y, z, x + up(0), y + up(4), z + up(8)) >= 0 && grid.hit.rim > leave ? 255 : 0;
   }
   return (b, P, N, len, hide, out, rim) => {
     const front = P[2] > middle,
@@ -84,9 +91,8 @@ export function furMoves(body, { lick, reach, push, kick }, rims) {
     }
     const leave = LEAVE[hide < 255 ? 1 : 0] * S;
     out[b] = cutAt(lick, b, P, N, len, leave);
-    const [ahead, behind] = front ? [reach, push] : [push, kick];
-    out[b + 1] = cutAt(ahead, b, P, N, len, leave, left ? 1 : -1);
-    out[b + 2] = cutAt(behind, b, P, N, len, leave, left ? 1 : -1);
+    out[b + 1] = cutAt(front ? reach : push, b, P, N, len, leave, left ? 1 : -1);
+    out[b + 2] = cutAt(front ? push : kick, b, P, N, len, leave, left ? 1 : -1);
   };
 }
 

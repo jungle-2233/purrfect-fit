@@ -3,9 +3,26 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation as Ro
 
 
+def turn(v):
+    """회전 벡터 → 회전 행렬. 얼굴을 맞출 때 몇만 번 부르는데, scipy의 Rotation은 부를 때마다 준비가 길다"""
+    a = float(np.sqrt(v @ v))
+    if a < 1e-8:
+        return Ro.from_rotvec(v).as_matrix()
+    x, y, z = v / a
+    s, c = np.sin(a), np.cos(a)
+    k = 1 - c
+    return np.array(
+        [
+            [c + x * x * k, x * y * k - z * s, x * z * k + y * s],
+            [y * x * k + z * s, c + y * y * k, y * z * k - x * s],
+            [z * x * k - y * s, z * y * k + x * s, c + z * z * k],
+        ]
+    )
+
+
 # 카메라: x 오른쪽, y 아래, z 앞
 def proj(P, c, f, w, h):
-    q = Ro.from_rotvec(c[:3]).apply(P) + c[3:6]
+    q = P @ turn(c[:3]).T + c[3:6]
     return np.stack([q[:, 0] / q[:, 2] * f + w / 2, q[:, 1] / q[:, 2] * f + h / 2], 1), q[:, 2]
 
 

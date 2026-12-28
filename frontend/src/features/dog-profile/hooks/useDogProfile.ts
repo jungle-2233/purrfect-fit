@@ -6,6 +6,7 @@ import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { useConfirm } from "@/components/useConfirm";
 import { fetchConfirmed, fetchDogProfile, isLoginRequired, PhotoSaveError, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
+import { startCustomDog } from "@/entities/pet/customDog";
 import { focusField } from "../focusField";
 import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
@@ -110,6 +111,7 @@ export function useDogProfile() {
       setPhotoError("");
       setStatus("saved");
       void syncPetModel(profile.petId, imagesOf(profile));
+      void startCustomDog(profile);
     } catch (error) {
       if (error instanceof PhotoSaveError) {
         // 이미 등록됐으니 다음 저장은 새로 등록하지 않고 고친다. 실패한 사진은 칸에 남긴다.

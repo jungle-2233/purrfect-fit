@@ -1,5 +1,5 @@
 // 헐렁한 옷을 몸 위에 내려앉힌다. 천을 듬성한 점으로 보고, 점 사이의 거리를 옷감의 길이로 되돌리는 일을 되풀이한다.
-import { clamp, COLS, mix, smooth } from "./grid.js";
+import { clamp, COLS, length2, mix, smooth } from "./grid.js";
 
 const DOWN = 44; // 목솔기에서 밑단까지의 점 수
 const AROUND = COLS / 2;
@@ -35,14 +35,19 @@ function legColumns(body) {
   return (q, o) => {
     const y = q[o + 1];
     if (y >= top) return;
-    for (const leg of legs) {
-      const [x0, x1, z0, z1] = leg[clamp(((y / top) * LEG_LEVELS) | 0, 0, LEG_LEVELS - 1)];
+    const level = clamp(((y / top) * LEG_LEVELS) | 0, 0, LEG_LEVELS - 1);
+    for (let n = 0; n < legs.length; n++) {
+      const box = legs[n][level],
+        x0 = box[0],
+        x1 = box[1],
+        z0 = box[2],
+        z1 = box[3];
       if (x0 > x1) continue;
       const rx = (x1 - x0) / 2 + fur,
         rz = (z1 - z0) / 2 + fur,
         dx = (q[o] - (x0 + x1) / 2) / rx,
         dz = (q[o + 2] - (z0 + z1) / 2) / rz,
-        d = Math.hypot(dx, dz);
+        d = length2(dx, dz);
       if (d >= 1 || d < 1e-6) continue;
       q[o] += (dx / d - dx) * rx;
       q[o + 2] += (dz / d - dz) * rz;
@@ -56,13 +61,17 @@ export function keepOut(body, thick) {
     legs = legColumns(body),
     names = body.dog.meta.bones,
     tail = body.at(names.find((b) => b.name === "tail0").at);
+  const pushed = [0, 0, 0];
   return (q, o, squash, inHole) => {
     let touched = false;
-    const [s, c, r] = body.polar(q[o], q[o + 1], q[o + 2]);
+    const spot = body.polar(q[o], q[o + 1], q[o + 2]),
+      s = spot[0],
+      c = spot[1],
+      r = spot[2];
     if (s > 0.003) {
       const want = body.read(body.R, s, c) + body.lay(s, c, squash) + thick;
       if (r < want) {
-        const p = body.place(s, c, want);
+        const p = body.place(s, c, want, pushed);
         q[o] = p[0];
         q[o + 1] = p[1];
         q[o + 2] = p[2];
@@ -128,7 +137,10 @@ export function* settle({ from, rows, cut, halves, squash, hole, out }) {
       if (i > 2) ties.push(n - AROUND * 3, n, tall * 3, 0.08);
     }
   }
-  const tie = Float64Array.from(ties);
+  const count = ties.length / 4,
+    ends = Int32Array.from({ length: count * 2 }, (_, q) => ties[(q >> 1) * 4 + (q & 1)] * 3), // 이은 두 점의 자리
+    long = Float64Array.from({ length: count }, (_, q) => ties[q * 4 + 2]),
+    firm = Float64Array.from({ length: count }, (_, q) => ties[q * 4 + 3]);
   for (let step = 0; step < STEPS; step++) {
     P.set(X);
     for (let o = AROUND * 3; o < X.length; o += 3) {
@@ -136,15 +148,15 @@ export function* settle({ from, rows, cut, halves, squash, hole, out }) {
       for (let k = 0; k < 3; k++) X[o + k] += V[o + k];
     }
     for (let pass = 0; pass < PASSES; pass++) {
-      for (let q = 0; q < tie.length; q += 4) {
-        const a = tie[q] * 3,
-          b = tie[q + 1] * 3,
+      for (let q = 0; q < count; q++) {
+        const a = ends[q * 2],
+          b = ends[q * 2 + 1],
           dx = X[b] - X[a],
           dy = X[b + 1] - X[a + 1],
           dz = X[b + 2] - X[a + 2],
           l = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9,
-          over = l - tie[q + 2],
-          m = (over / l) * (over > 0 ? 0.9 : tie[q + 3]),
+          over = l - long[q],
+          m = (over / l) * (over > 0 ? 0.9 : firm[q]),
           held = a < AROUND * 3, // 목솔기는 그 자리에 있다
           ma = held ? 0 : m / 2,
           mb = held ? m : m / 2;

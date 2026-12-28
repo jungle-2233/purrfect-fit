@@ -8,11 +8,13 @@ import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useClothingTurn } from "../hooks/useClothingTurn";
 import { useRecommendationWorkspace, type ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../hooks/useSavedWorkspace";
+import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
+import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
-import { ClothingTurnResults } from "./ClothingTurnResults";
+import { ClothingSearchSkeleton, ClothingTurnResults } from "./ClothingTurnResults";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
 import { ProposalBanner } from "./ProposalBanner";
@@ -30,7 +32,14 @@ export function RecommendationWorkspace() {
 
   return (
     <>
-      {start.owner === null && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
+      {start.owner === null && (
+        // 서버가 보낸 HTML에서만 실행한다. 브라우저에서 그릴 때는 type을 바꿔 React의 script 경고를 막는다.
+        <script
+          type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }}
+        />
+      )}
       <Workspace key={start.key} start={start} profile={profile} />
     </>
   );
@@ -89,6 +98,7 @@ function Workspace({ start, profile }: {
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
+  useReadyOutfits(profile, tryOnIds(view, homeProducts, resultTurn?.answer), wornProductId);
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
@@ -121,7 +131,7 @@ function Workspace({ start, profile }: {
   return (
     <div data-pet-agent onClickCapture={saveNow} className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
       <div
-        className={`mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] lg:pt-[16px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)] ${WORKSPACE_HEIGHTS}`}
+        className={`mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] max-sm:px-4 lg:pt-[16px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)] ${WORKSPACE_HEIGHTS}`}
       >
         <StagePanel
           wornProductId={wornProductId}
@@ -206,6 +216,8 @@ function Workspace({ start, profile }: {
                     onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
                   />
                 </div>
+              ) : showLiveResults && isSending ? (
+                <ClothingSearchSkeleton />
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
                   <ConditionChips

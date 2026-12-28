@@ -58,65 +58,70 @@ export function PetStage({ size, stageRef }: PetStageProps) {
 
   return (
     <>
-      <div ref={stageRef} className={`relative flex scroll-mt-[150px] scroll-mb-[120px] flex-col lg:order-1 lg:h-auto lg:flex-1 ${
-        tryOn.productId ? "h-[clamp(340px,52dvh,520px)] lg:min-h-[340px]" : "h-[180px] sm:h-[220px] lg:min-h-[240px]"
-      }`}>
-        <div className="relative min-h-0 flex-1">
-          {isMine && !isWaiting && (
-            <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
-          )}
-          {isWaiting ? (
-            <MakingStage message={myDog.isMaking ? "내 강아지를 만드는 중이에요" : null} />
-          ) : (
-            <AnimatedDogViewer
-              baseUrl={breedTest.baseUrl}
-              label={text.label}
-              size={breedTest.size}
-              look={isMine ? myDog.look : null}
-              outfit={tryOn.outfit ?? dressTest.outfit}
-              onOutfitReady={tryOn.onOutfitReady}
-              onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
-              loadingMessage={text.loading}
-              still={still}
-              action={action}
-              onActionChange={setAction}
-              onReadyChange={setReady}
-              onStrandsChange={setStrands}
-              onUsualSize={breedTest.onUsualSize}
-              fallback={
-                <img
-                  src="/figma-1223/kong-front.png"
-                  alt={text.label}
-                  width={270}
-                  height={362}
-                  className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
-                />
-              }
-            />
-          )}
-          {ready && !isWaiting && (
-            <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
-              {!still && ACTIONS.map(({ action: name, label }) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={action === name}
-                  onClick={() => setAction(action === name ? null : name)}
-                  className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
-                    action === name
-                      ? "bg-brand text-white"
-                      : "bg-white text-foreground-muted hover:text-brand"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-              {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
-            </div>
-          )}
+      <div ref={stageRef} className="relative flex scroll-mt-[150px] scroll-mb-[120px] flex-col lg:order-1 lg:flex-1">
+        <div className={`relative lg:h-auto lg:flex-1 ${
+          tryOn.productId
+            ? "h-[clamp(340px,52dvh,520px)] lg:min-h-[340px]"
+            : "h-[320px] lg:min-h-[260px]"
+        }`}>
+          <div className="absolute inset-x-0 bottom-0 top-[8px]">
+            {isMine && !isWaiting && (
+              <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
+            )}
+            {isWaiting ? (
+              <MakingStage message={myDog.isMaking ? "내 강아지를 만드는 중이에요" : null} />
+            ) : (
+              <AnimatedDogViewer
+                baseUrl={breedTest.baseUrl}
+                label={text.label}
+                size={breedTest.size}
+                look={isMine ? myDog.look : null}
+                outfit={tryOn.outfit ?? dressTest.outfit}
+                onOutfitReady={tryOn.onOutfitReady}
+                onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
+                loadingMessage={text.loading}
+                still={still}
+                action={action}
+                onActionChange={setAction}
+                onReadyChange={setReady}
+                onStrandsChange={setStrands}
+                onUsualSize={breedTest.onUsualSize}
+                fallback={
+                  <img
+                    src="/figma-1223/kong-front.png"
+                    alt={text.label}
+                    width={270}
+                    height={362}
+                    className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
+                  />
+                }
+              />
+            )}
+            {ready && !isWaiting && (
+              <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
+                {!still && ACTIONS.map(({ action: name, label }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={action === name}
+                    onClick={() => setAction(action === name ? null : name)}
+                    className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
+                      action === name
+                        ? "bg-brand text-white"
+                        : "bg-white text-foreground-muted hover:text-brand"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
+              </div>
+            )}
+          </div>
         </div>
+        {/* 강아지 발을 가리지 않게 아래에 놓는다. */}
         {(tryOn.productId || tryOn.failure) && (
-          <div className="flex shrink-0 justify-center py-2">
+          <div className="mt-2 flex shrink-0 justify-center">
             <TryOnBar tryOn={tryOn} />
           </div>
         )}

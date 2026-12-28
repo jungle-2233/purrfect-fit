@@ -41,11 +41,11 @@ export function ProductArea({
 
   return (
     // 넓은 화면에서는 입력칸 끝보다 20px 더 내려와 둘째 줄 카드의 그림자가 잘리지 않게 한다.
-    <div className="@container relative -mx-[18px] lg:-mb-[20px] lg:min-h-0 lg:flex-1">
+    <div className="@container relative -mx-[18px] max-sm:-mx-[16px] lg:-mb-[20px] lg:min-h-0 lg:flex-1">
       {/* 옆으로 움직이는 상품은 이 칸 밖에서 가린다 */}
       <div
         ref={track}
-        className="relative m-[8px] overflow-clip lg:absolute lg:top-[8px] lg:right-0 lg:bottom-[8px] lg:left-[8px] lg:m-0"
+        className="relative m-[8px] max-sm:mx-[6px] overflow-clip lg:absolute lg:top-[8px] lg:right-0 lg:bottom-[8px] lg:left-[8px] lg:m-0"
       >
         {[...leaving, current].map((pane) => (
           <ProductPane

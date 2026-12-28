@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { AssetImage } from "@/components/AssetImage";
+import { BUCKET_PHOTO, CARD_PHOTO } from "../closetLayout";
 import { ClothingDialog } from "./ClothingDialog";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
 
@@ -31,7 +32,6 @@ const PHOTO_POSITION: Record<string, string> = {
 };
 
 interface DisplayCardProps {
-  horizontal?: boolean;
   product: Pick<CatalogProduct, "productId" | "name" | "price" | "imageUrl" | "imageFit" | "actionLabel">;
   title: ReactNode;
   isWorn: boolean;
@@ -43,15 +43,10 @@ export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, 
   return <DisplayCard product={product} title={<ProductTitle product={product} />} {...actions} />;
 }
 
-export function DisplayCard({ product, title, isWorn, onAction, children, horizontal }: DisplayCardProps) {
+export function DisplayCard({ product, title, isWorn, onAction, children }: DisplayCardProps) {
   return (
-    <article className={`relative min-w-0 rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)] ${
-      horizontal ? "grid min-h-48 grid-cols-[38%_minmax(0,1fr)] grid-rows-[auto_auto_1fr_auto] gap-x-3 sm:gap-x-6" : "flex min-h-(--card-height) flex-col"
-    }`}>
-      {/* 142px은 글자와 버튼 자리. 카드가 낮아지면 사진만 줄어든다. */}
-      <div className={`flex w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white ${
-        horizontal ? "row-span-4 min-h-0" : "h-[calc(var(--card-height)-142px)]"
-      }`}>
+    <article className="relative flex min-h-(--card-height) min-w-0 flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] max-sm:p-[8px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
+      <div className={`flex w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white ${CARD_PHOTO}`}>
         <AssetImage
           src={product.imageUrl}
           loading="eager"
@@ -62,10 +57,10 @@ export function DisplayCard({ product, title, isWorn, onAction, children, horizo
         />
       </div>
 
-      <h4 className={`mt-2 whitespace-pre-line wrap-anywhere px-1 text-[15px] font-bold leading-5 text-foreground ${horizontal ? "sm:text-lg" : "min-h-10"}`}>
+      <h4 className="mt-[8px] min-h-[40px] whitespace-pre-line wrap-anywhere px-[4px] text-[15px] font-bold leading-[20px] text-foreground max-sm:break-keep max-sm:text-[14px]">
         {title}
       </h4>
-      <p className="mt-[2px] px-[4px] text-[14px] leading-[22px] text-foreground">
+      <p className="mt-[2px] px-[4px] text-[14px] leading-[22px] text-foreground max-lg:mb-[6px]">
         {product.price !== null
           ? `${product.price.toLocaleString("ko-KR")}원`
           : "가격 확인 필요"}
@@ -121,12 +116,12 @@ export function ProductCard({
 
   return (
     <article
-      className={`relative flex flex-col justify-between rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)] ${
+      className={`relative flex flex-col justify-between rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] max-sm:p-[8px] shadow-[0_3px_9px_rgba(92,61,38,0.1)] ${
         bucket === "excluded" ? "opacity-75" : ""
       }`}
     >
       <div>
-        <div className="relative h-[140px] w-full overflow-hidden rounded-[14px] bg-white">
+        <div className={`relative w-full overflow-hidden rounded-[14px] bg-white ${BUCKET_PHOTO}`}>
           <img
             src={product.imageUrl}
             alt={product.name.replaceAll("\n", " ")}

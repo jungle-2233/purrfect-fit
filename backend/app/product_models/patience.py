@@ -1,4 +1,4 @@
-"""AI가 막혔을 때 얼마나 기다렸다가 다시 부를지 정하고, AI 회사가 보낸 이유를 로그에 남긴다."""
+"""AI가 막혔을 때 얼마나 기다렸다가 다시 부를지, 답이 이상할 때 다시 읽을지 정한다."""
 
 import asyncio
 import logging
@@ -15,6 +15,7 @@ from pydantic_ai.exceptions import (
 )
 
 from app.core.ai import AiCallError
+from app.product_models.maker import CannotMakeError
 
 TRIES = 4
 WAIT_SECONDS = 20  # AI 회사가 기다릴 시간을 알려 주지 않았을 때. 부를 때마다 이만큼씩 늘린다
@@ -45,6 +46,13 @@ def is_rejected(error: AiCallError) -> bool:
     return isinstance(cause, ModelRequestRejectedError) and not isinstance(
         cause, ModelAuthenticationError
     )
+
+
+def is_misread(error: Exception) -> bool:
+    """AI가 필요한 점을 빠뜨렸거나 엉뚱한 자리를 짚었는지. 같은 사진도 다시 읽으면 될 때가 많다."""
+    if isinstance(error, AiCallError):
+        return error.code == "validation_error"
+    return isinstance(error, CannotMakeError) and str(error) == "cannot_make"
 
 
 def why(error: AiCallError) -> str:

@@ -12,17 +12,18 @@ import styles from "./onboarding.module.css";
 import { PawGradientMark } from "./PawGradientMark";
 import { PhotoFirstStep } from "./PhotoFirstStep";
 
-export function OnboardingFlow() {
+export function OnboardingFlow({ order }: { order?: string }) {
   const flow = useOnboardingFlow();
   const { draft } = flow;
   const { displayedScreen: screen, isExiting } = useScreenTransition(flow.screen);
   const petName = getDisplayPetName(draft.name);
   const closingCopy = screen === "done" ? buildClosingCopy(draft) : null;
 
+  const next = order ? "/onboarding?next=" + encodeURIComponent(order) : "/onboarding";
   const saveError = flow.keepForLogin ? (
     <>
       로그인이 필요해요.{" "}
-      <Link href="/login?next=/onboarding" onClick={flow.keepForLogin} className="underline">로그인하기</Link>
+      <Link href={"/login?next=" + encodeURIComponent(next)} onClick={flow.keepForLogin} className="underline">로그인하기</Link>
       <br />
       로그인하면 이 화면으로 돌아와요. 적은 내용은 그대로 있어요.
     </>
@@ -108,7 +109,7 @@ export function OnboardingFlow() {
         )}
 
         {screen === "done" && closingCopy && (
-          <DoneStep petName={petName} copy={closingCopy} onRestart={flow.restart} />
+          <DoneStep order={order} petName={petName} copy={closingCopy} onRestart={flow.restart} />
         )}
       </div>
     </main>
@@ -198,11 +199,13 @@ function BridgeStep({ petName, onSkipNow }: { petName: string; onSkipNow: () => 
 }
 
 function DoneStep({
+  order,
   petName,
   copy,
   onRestart,
 }: {
   petName: string;
+  order?: string;
   copy: OnboardingClosingCopy;
   onRestart: () => void;
 }) {
@@ -214,10 +217,10 @@ function DoneStep({
       <p className="mt-3 text-[15px] leading-[1.55] text-foreground-muted">{copy.note}</p>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-5">
         <Link
-          href="/"
+          href={order ?? "/"}
           className="inline-flex h-[46px] items-center rounded-full bg-brand px-6 text-[14px] font-bold text-white transition hover:bg-brand-hover"
         >
-          {petName} 기준으로 보기
+          {order ? "주문서로 돌아가기" : petName + " 기준으로 보기"}
         </Link>
         <button
           type="button"

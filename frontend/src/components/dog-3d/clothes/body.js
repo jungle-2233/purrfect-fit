@@ -1,7 +1,7 @@
 // 치수를 반영한 강아지 몸을 "몸통 가운데 선을 따라 감은 관"으로 바꿔 둔다.
 // 옷 틀은 모두 이 관 위에 얹는다. 좌표는 m, 위 +Y, 앞 +Z.
 import { fitPos } from "../animated/fit.js";
-import { blur, clamp, COLS, fill, mix, smooth } from "./grid.js";
+import { blur, clamp, COLS, fill, length2, mix, smooth } from "./grid.js";
 import { measureLegLoft, measureLoft } from "./loft.js";
 import { curve, gentle, STEPS } from "./spine.js";
 
@@ -75,7 +75,7 @@ export function makeBody(dog, fit) {
       ty = line[k + 3];
     const down = -dy * tz + dz * ty;
     out[0] = (k / 4) * step + clamp(dz * tz + dy * ty, -step, step);
-    out[2] = Math.hypot(x, down);
+    out[2] = length2(x, down);
     let a = (Math.atan2(x, down) / (2 * Math.PI)) * COLS;
     if (a < 0) a += COLS;
     out[1] = a;
@@ -184,7 +184,7 @@ export function makeBody(dog, fit) {
     const fi = clamp((s / total) * (ROWS - 1), 0, ROWS - 1.001),
       i = fi | 0,
       b = fi - i,
-      cc = ((c % COLS) + COLS) % COLS,
+      cc = c >= 0 && c < COLS ? wrapped(c) : ((c % COLS) + COLS) % COLS,
       j = cc | 0,
       d = cc - j,
       j1 = (j + 1) % COLS;
@@ -246,6 +246,12 @@ export function makeBody(dog, fit) {
     tail: along("tail0"), // 꼬리가 시작되는 자리 s
     head: along("head"), // 머리가 시작되는 자리 s
   };
+}
+
+/** 0 ~ COLS의 c를 한 바퀴 더했다 뺀다. 나머지(%)로 셈한 것과 끝자리까지 같고, 느린 나눗셈을 하지 않는다 */
+function wrapped(c) {
+  const over = c + COLS;
+  return over < COLS * 2 ? over - COLS : 0;
 }
 
 /** 몸통의 등 가운데를 지나는 살 [z, y]. away = 뼈마다 몸통이 아닌지 */

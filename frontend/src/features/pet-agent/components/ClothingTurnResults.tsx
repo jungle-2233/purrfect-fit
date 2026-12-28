@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { productImage } from "@/entities/product/api";
 import { useWishlist } from "@/entities/product/useWishlist";
-import { CARD_GRID } from "../closetLayout";
+import { CARD_GRID, CARD_PHOTO } from "../closetLayout";
 import { mentionsProduct } from "../recommendationPanel";
 import type { ClothingRecommendation, ClothingTurnResponse } from "../types";
 import { CARD_HIT_AREA, DisplayCard } from "./ProductCard";
@@ -14,8 +14,8 @@ interface TryOnProps {
   onTryOn: (productId: string) => void;
 }
 
-function ClothingCard({ item, petId, needsCheck = false, horizontal, wornProductId, onTryOn, question }: TryOnProps & {
-  item: ClothingRecommendation; petId: string; needsCheck?: boolean; horizontal?: boolean;
+function ClothingCard({ item, petId, needsCheck = false, wornProductId, onTryOn, question }: TryOnProps & {
+  item: ClothingRecommendation; petId: string; needsCheck?: boolean;
 }) {
   const { liked, toggle } = useWishlist(item.productId);
   const sizeId = item.size.recommendedSizeId;
@@ -31,7 +31,6 @@ function ClothingCard({ item, petId, needsCheck = false, horizontal, wornProduct
 
   return (
     <DisplayCard
-      horizontal={horizontal}
       product={{ ...item, imageUrl: productImage(item), imageFit: "cover", actionLabel: "입혀보기" }}
       title={<Link href={href} className={CARD_HIT_AREA}>
         {mentionsProduct(question, item.name)
@@ -57,6 +56,26 @@ function ClothingCard({ item, petId, needsCheck = false, horizontal, wornProduct
   );
 }
 
+export function ClothingSearchSkeleton() {
+  return (
+    <div aria-hidden className="px-[10px] opacity-100 transition-opacity delay-150 duration-100 starting:opacity-0">
+      <div className="mb-5 h-4 w-24 rounded-full bg-surface-muted" />
+      <div className="mb-2 h-5 w-32 rounded-full bg-surface-muted" />
+      <div className={`${CARD_GRID} motion-safe:animate-pulse`}>
+        {[0, 1, 2].map((index) => (
+          <div key={index} className="rounded-[20px] border border-surface-border bg-surface p-[11px] max-sm:p-[8px] max-lg:last:hidden">
+            <div className={`rounded-[14px] bg-surface-muted ${CARD_PHOTO}`} />
+            <div className="mt-3 h-4 w-4/5 rounded-full bg-surface-muted" />
+            <div className="mt-3 h-3 w-2/5 rounded-full bg-surface-muted" />
+            <div className="mt-5 h-3 w-3/4 rounded-full bg-surface-muted" />
+            <div className="mt-5 h-[38px] rounded-full bg-surface-muted" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ClothingTurnResults({ answer, ...tryOn }: TryOnProps & { answer: ClothingTurnResponse }) {
   const { status, result, petId, conditions, nextAction } = answer;
   if (status !== "evaluated" || !result) return null;
@@ -67,9 +86,9 @@ export function ClothingTurnResults({ answer, ...tryOn }: TryOnProps & { answer:
       {nextAction && <p className="rounded-xl bg-warn-soft p-3 text-sm text-warn">{nextAction}</p>}
       {result.recommended.length > 0 && <section className="space-y-2">
         <h3 className="text-sm font-bold text-safe">바로 살 수 있는 옷</h3>
-        <div className={result.recommended.length === 1 ? "" : CARD_GRID}>
+        <div className={CARD_GRID}>
           {result.recommended.map((item) => (
-            <ClothingCard key={item.productId} item={item} petId={petId} horizontal={result.recommended.length === 1} {...tryOn} />
+            <ClothingCard key={item.productId} item={item} petId={petId} {...tryOn} />
           ))}
         </div>
       </section>}

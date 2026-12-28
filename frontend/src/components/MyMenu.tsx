@@ -9,11 +9,10 @@ import { UserIcon } from "./icons";
 const icon = <UserIcon className="size-[22px] text-brand" />;
 
 const items = [
+  { label: "마이페이지 홈", href: "/my-page" },
   { label: "내 옷장", href: "/pet-agent" },
-  { label: "주문/배송 내역", href: "/my-page/orders" },
+  { label: "주문 · 배송", href: "/my-page/orders" },
   { label: "찜한 상품", href: "/my-page/wishlist" },
-  { label: "후기 모음", href: "/my-page/reviews" },
-  { label: "상품 문의", href: "/my-page/inquiries" },
 ];
 
 const row = "block w-full rounded-lg px-3 py-2.5 text-left hover:bg-surface-muted";
@@ -56,8 +55,8 @@ export function MyMenu() {
 }
 
 /**
- * 마우스를 올리거나 Tab으로 들어오면 열린다. 아이콘은 마이페이지로 가는 링크다.
- * 마이페이지에서는 아이콘이 목록을 여는 버튼이 되고, 목록 끝에 로그아웃이 있다. 터치 화면에서도 로그아웃할 수 있어야 해서다.
+ * 마우스를 올리거나 Tab으로 들어오면 열린다. 목록은 모든 화면에서 같다. 아이콘은 마이페이지로 가는 링크다.
+ * 마이페이지에서는 아이콘이 목록을 여는 버튼이 된다. 터치 화면에서도 로그아웃할 수 있어야 해서다.
  */
 function ShortcutMenu({ isMyPage, onLogout }: { isMyPage: boolean; onLogout: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -132,11 +131,9 @@ function ShortcutMenu({ isMyPage, onLogout }: { isMyPage: boolean; onLogout: () 
                 </li>
               ))}
             </ul>
-            {isMyPage && (
-              <div className="mt-2 border-t border-surface-border pt-2">
-                <button type="button" onClick={onLogout} className={`${row} cursor-pointer`}>로그아웃</button>
-              </div>
-            )}
+            <div className="mt-2 border-t border-surface-border pt-2">
+              <button type="button" onClick={onLogout} className={`${row} cursor-pointer`}>로그아웃</button>
+            </div>
           </div>
         </div>
       )}
