@@ -1,4 +1,4 @@
-import { CHOICES } from "@/entities/review/answers";
+import { CHOICES } from "./answers";
 import { withParticle } from "@/lib/particle";
 import type { CloseFit, ProductReview, ReviewSummary } from "./types";
 

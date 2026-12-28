@@ -5,6 +5,7 @@ import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
 import { clothingVerdict } from "../clothingVerdict";
 import { useClothingDetail } from "../useClothingDetail";
 import { ClothingVerdictPanel } from "./ClothingVerdictPanel";
+import { SimilarReviewsPanel } from "./SimilarReviewsPanel";
 
 const panel = "rounded-2xl border border-[#eaded6] p-4";
 const closeStyle = "w-full rounded-2xl border border-brand py-3 font-bold text-brand hover:bg-brand-soft";
@@ -73,12 +74,14 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
           <Feature title="하네스 호환" value={result.harness} />
           <Feature title="후기 속 착용 정보" value="준비 중" />
         </div>
-        {["비슷한 아이 후기 요약", "상품 Q&A"].map(title => (
-          <section key={title} className={panel + " flex-1"}>
-            <h4 className="font-bold">{title}</h4>
-            <p className="mt-3 text-foreground-muted">준비 중</p>
-          </section>
-        ))}
+        <section className={panel + " flex-1"}>
+          <h4 className="font-bold">비슷한 아이 후기 요약</h4>
+          <SimilarReviewsPanel productId={id} profile={profile} />
+        </section>
+        <section className={panel + " flex-1"}>
+          <h4 className="font-bold">상품 Q&A</h4>
+          <p className="mt-3 text-foreground-muted">준비 중</p>
+        </section>
       </div>
       <button type="button" onClick={close} className={closeStyle}>닫고 계속 쇼핑하기</button>
     </div>
