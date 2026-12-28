@@ -91,11 +91,13 @@ class RecommendationResultView(ApiModel):
     pinned_items: list[EvaluatedProductView] = Field(default_factory=list)
     previous_mismatches: list[EvaluatedProductView] = Field(default_factory=list)
     blocked_by_reason: str | None = None
+    needs_profile_measurements: bool = False
 
 
 class ClothingTurnRequest(ApiModel):
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    session_id: UUID | None = None
 
 
 class ClothingTurnResponse(ApiModel):
@@ -103,9 +105,23 @@ class ClothingTurnResponse(ApiModel):
     pet_id: UUID
     reply: str
     conditions: list[str] = Field(default_factory=list)
+    active_conditions: list[str] = Field(default_factory=list)
     result: RecommendationResultView | None = None
     catalog_matches: ProductPage | None = None
     next_action: str | None = None
+    session_id: UUID | None = None
+
+
+class ChatMessageView(ApiModel):
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class ChatSessionView(ApiModel):
+    session_id: UUID
+    pet_id: UUID
+    messages: list[ChatMessageView]
+    active_conditions: list[str] = Field(default_factory=list)
 
 
 class EvaluateRequest(ApiModel):

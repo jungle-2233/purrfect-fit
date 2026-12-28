@@ -50,7 +50,11 @@ export function useViewSlide(view: WorkspaceView, content: ReactNode, arrival: V
   const track = useRef<HTMLDivElement>(null);
 
   if (current.view !== view) {
-    if (arrival === "slide") {
+    if (arrival === "replace") {
+      // 대화 검색은 이전 상품을 밀어내지 않고 같은 자리에 로딩 카드를 표시한다.
+      setCurrent({ id: current.id + 1, view, content });
+      setSlide(null);
+    } else if (arrival === "slide") {
       setCurrent({ id: current.id + 1, view, content });
       setSlide(reducedMotion ? null : nextSlide(slide, current, view));
     } else {
