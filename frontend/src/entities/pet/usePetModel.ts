@@ -5,6 +5,7 @@ import { fetchDogProfile } from "./api";
 import type { CoatLength } from "./coatModels";
 import { imagesOf } from "./images";
 import { changeCoat, removeOldPetModel, retryPetModel, watchPetModel, type PetModel } from "./petModel";
+import { useCustomDog } from "./useCustomDog";
 import { useDogProfile } from "./useDogProfile";
 
 /** 로그인한 회원의 강아지의 3D 정보. 로그인하지 않았거나 강아지가 없으면 model은 null이다. */
@@ -30,9 +31,12 @@ export function usePetModel() {
 
   // 강아지가 바뀐 직후에는 loaded가 앞 강아지의 것이라 쓰지 않는다.
   const isLoaded = loaded !== null && loaded.petId === petId;
+  const custom = useCustomDog(dog, isLoaded && loaded.model !== null && loaded.model.status !== "processing");
   return {
-    isLoading: profile.status === "loading" || (petId !== null && !isLoaded),
+    isLoading: profile.status === "loading" || (petId !== null && !isLoaded) || custom.isOpening,
     model: isLoaded ? loaded.model : null,
+    /** 사진으로 만든 이 강아지만의 3D. 있으면 model의 비슷한 강아지 대신 보여준다. */
+    customUrl: custom.url,
     retry,
     changeCoat: async (length: CoatLength) => {
       if (petId !== null) await changeCoat(petId, length);

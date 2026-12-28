@@ -1,0 +1,810 @@
+"""사진에서 읽은 눈, 코, 윤곽에 얼굴과 귀 모양을 맞추고, 사진을 찍은 각도(카메라)를 찾는다."""
+
+import logging
+import time
+
+import numpy as np
+from scipy import ndimage as nd
+from scipy.optimize import least_squares
+from scipy.spatial import cKDTree
+from skimage import measure
+
+from . import anydog, shape
+from .cam import Ro, proj, start
+from .shape import fold, length, shift, smin, step, together
+from .table import T
+
+log = logging.getLogger(__name__)
+
+
+def fit(job):
+    """→ (부위 값 look, 사진마다의 카메라)"""
+    RD = job.read
+    t0 = time.time()
+
+    def say(*a):
+        log.debug(" ".join(str(x) for x in a))
+
+    # 1. 품종 점수로 부위 값을 섞는다. 숫자는 가중 평균, 종류(귀·꼬리·털)는 가장 센 쪽
+    def tail_seen():
+        """옆모습 사진의 윤곽에서 꼬리가 등 위로 섰는지(up), 아래로 처졌는지(hang)"""
+        r = []
+        for n in RD["photos"]:
+            g = job.found[n]
+            m = nd.binary_opening(g.mask, iterations=1)
+            P = g.points.copy()
+            sc = g.scores
+            if min(sc[[5, 6, 11, 12]].max(), 1) < 0.3:
+                continue
+            sx, hx = P[[5, 6], 0].mean(), P[[11, 12], 0].mean()
+            y, x = np.nonzero(m)
+            if abs(sx - hx) < 0.28 * np.ptp(x):
+                continue
+            if sx < hx:
+                m = m[:, ::-1]
+                w = m.shape[1] - 1
+                sx, hx = w - sx, w - hx
+            g = sx - hx
+            T0 = [np.flatnonzero(m[:, int(v)]) for v in np.linspace(hx + 0.3 * g, hx + 0.7 * g, 12)]
+            T0 = [t for t in T0 if len(t) > 4]
+            if len(T0) < 6:
+                continue
+            back = np.median([t.min() for t in T0])
+            belly = np.percentile([t.max() for t in T0], 25)
+            H = max(belly - back, 4)
+            y, x = np.nonzero(m)
+            up = (x < hx + 0.15 * g) & (y < back - 0.22 * H)
+            mid = m[int(back + 0.45 * H)]
+            rear = int(hx)
+            while rear > 0 and mid[rear]:
+                rear -= 1
+            hang = (x < rear - 0.10 * g) & (y > back) & (y < back + 0.75 * H)
+            a, b = up.sum() / H**2, hang.sum() / H**2
+            over = float((x[up] > rear + 0.05 * g).mean()) if up.sum() > 5 else 0
+            r.append((a, b, over))
+            say(
+                n,
+                "꼬리 윤곽 위",
+                round(float(a), 2),
+                "뒤",
+                round(float(b), 2),
+                "등 위로",
+                round(over, 2),
+            )
+        if not r:
+            return None, 0
+        a, b, o = np.median(np.array(r), 0)
+        return ("up" if a > 0.10 and a > b * 0.8 else "hang" if b > 0.07 else "none"), o
+
+    def prior(k=5, beta=1.1):
+        kg = job.weight_kg  # 손님이 넣은 몸무게: 품종의 보통 몸무게와 많이 다르면 그 품종을 덜 믿는다(강아지·성견 차이를 봐서 1.6배까지는 봐준다)
+        far = lambda n: (
+            min(4.0, 1.2 * (max(abs(np.log(kg / T[n]["cm"]["weightKg"])) - 0.47, 0) / 0.40) ** 2)
+            if kg
+            else 0
+        )
+        br = sorted(
+            [(n, s - far(n)) for n, s in RD["breeds"] if not n.startswith("mixed")],
+            key=lambda a: -a[1],
+        )[:k]
+        s = np.array([v for _, v in br])
+        w = np.exp((s - s[0]) * beta)
+        w /= w.sum()
+        say("품종", [(n, round(float(x), 2)) for (n, _), x in zip(br, w)])
+        vs = [T[n] for n, _ in br]
+        A = RD["ask"]["ear"]
+        dp = A["drop"] - A["prick"]
+        ew = []
+        for v, x in zip(vs, w):
+            ty = v["ear"]["type"]
+            up = ty in ("prick", "semi")
+            ew.append(
+                x * (np.exp(np.clip(-dp, -6, 6) * (1 if up else -1) * 0.55) if abs(dp) > 0.8 else 1)
+            )
+        # 사진에서 바로 읽은 값(품종 이름과 따로): 털 길이 9, 귀 종류 5, 털 종류 6, 꼬리 5 ...
+        AT = (
+            np.mean([p["attr"] for p in RD["photos"].values()], 0)
+            if all("attr" in p for p in RD["photos"].values())
+            else None
+        )
+        ET = ["drop", "prick", "semi", "button", "rose"]
+        CT = ["smooth", "dense", "long", "wavy", "curly", "wire"]
+        cw = w.copy()
+        if AT is not None:
+            ew = [
+                x * np.clip(AT[9 + ET.index(v["ear"]["type"])], 0.08, 1) ** 0.8
+                for v, x in zip(vs, ew)
+            ]
+            cw = np.array(
+                [
+                    x * np.clip(AT[14 + CT.index(v["coat"]["type"])], 0.08, 1) ** 0.8
+                    for v, x in zip(vs, w)
+                ]
+            )
+            cw /= cw.sum()
+            say(
+                "사진에서 읽은 털 길이(mm) 몸",
+                round(float(np.exp(AT[0])) * 1e3, 1),
+                "다리",
+                round(float(np.exp(AT[2])) * 1e3, 1),
+                "이마",
+                round(float(np.exp(AT[4])) * 1e3, 1),
+                "귀",
+                round(float(np.exp(AT[7])) * 1e3, 1),
+                "털",
+                dict(zip(CT, AT[14:20].round(2).tolist())),
+                "귀",
+                dict(zip(ET, AT[9:14].round(2).tolist())),
+            )
+        ew = np.array(ew) / sum(ew)
+
+        def cat(f, ww):
+            c = {}
+            [c.__setitem__(f(v), c.get(f(v), 0) + x) for v, x in zip(vs, ww)]
+            return max(c, key=c.get)
+
+        def avg(ds, ww):
+            K = set().union(*[d.keys() for d in ds])
+            o = {}
+            for q in K:
+                z = [(d[q], x) for d, x in zip(ds, ww) if q in d]
+                if isinstance(z[0][0], (int, float)):
+                    o[q] = float(sum(a * b for a, b in z) / sum(b for _, b in z))
+                elif isinstance(z[0][0], (tuple, list)):
+                    o[q] = (
+                        np.array([np.array(a, float) * b for a, b in z]).sum(0)
+                        / sum(b for _, b in z)
+                    ).tolist()
+                else:
+                    o[q] = max(z, key=lambda a: a[1])[0]
+            return o
+
+        et = cat(lambda v: v["ear"]["type"], ew)
+        tt = cat(lambda v: v["tail"]["type"], w)
+        seen, over = tail_seen()
+        ct = cat(lambda v: v["coat"]["type"], cw)
+        sel = lambda key, ty, ww: (
+            [v[key] for v in vs if v[key]["type"] == ty],
+            [x for v, x in zip(vs, ww) if v[key]["type"] == ty],
+        )
+        V = dict(
+            face=avg([v["face"] for v in vs], w),
+            ear=avg(*sel("ear", et, ew)),
+            tail=avg(*sel("tail", tt, w)),
+            body=avg([v["body"] for v in vs], w),
+            cm=avg([v["cm"] for v in vs], w),
+        )
+        co, cw = sel("coat", ct, w)
+        cw = np.array(cw) / sum(cw)
+        L = [
+            np.array([np.array(c["L"][i], float) * x for c, x in zip(co, cw)]).sum(0)
+            for i in range(9)
+        ]
+        ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
+        cp = lambda i: (
+            -0.10 if ro == 2 and i in (4, 6) else -1.05,
+            0.12 if ct == "smooth" else 0.35,
+        )
+        L = [
+            l
+            * (np.exp(np.clip(0.5 * (AT[i] - np.log(np.mean(l))), *cp(i))) if AT is not None else 1)
+            for i, l in enumerate(L)
+        ]
+        L[7] = (
+            np.minimum(L[7], 0.0085) if et in ("prick", "semi") and np.mean(L[7]) < 0.022 else L[7]
+        )
+        V["coat"] = {**co[int(np.argmax(cw))], "L": [l.tolist() for l in L]}
+        V["label"] = br[0][0]
+        G = {"curl": "up", "plume": "up", "up": "up", "hang": "hang", "dock": "none"}
+        if (
+            seen
+            and seen != "none"
+            and G[tt] != seen
+            and not (tt == "dock" and seen == "up" and V["tail"]["len"] < 0.75)
+        ):
+            V["tail"] = dict(
+                type="hang" if seen == "hang" else ("curl" if over > 0.5 else "up"),
+                len=1.0,
+                thick=V["tail"]["thick"],
+            )
+        say("귀", et, round(dp, 1), "꼬리", tt, "→", V["tail"]["type"], "털", ct)
+        return V
+
+    V = prior()
+
+    def bright():
+        v = []
+        for n in RD["photos"]:
+            im = np.asarray(job.images[n], float)
+            m = job.found[n].mask
+            m = (
+                nd.zoom(
+                    m.astype(np.uint8),
+                    (im.shape[0] / m.shape[0], im.shape[1] / m.shape[1]),
+                    order=0,
+                )
+                > 0
+            )
+            L = im @ np.array([0.3, 0.59, 0.11])
+            v.append(np.percentile(L[m], 65) / max(np.percentile(L, 96), 90))
+        return float(np.median(v))
+
+    V["bright"] = round(bright(), 2)
+    say("밝기", V["bright"])
+    B = anydog.Any().load(V)
+    shape.B = B
+
+    def headfur():
+        """머리 윤곽이 살보다 얼마나 바깥에 있는지(털 두께)"""
+        c = V["coat"]
+        k = {
+            "smooth": 0.20,
+            "dense": 0.42,
+            "long": 0.16,
+            "wavy": 0.30,
+            "curly": 0.50,
+            "wire": 0.42,
+        }[c["type"]] * (1.2 if c.get("round") else 1)
+        cr, br, be = [float(np.mean(c["L"][i])) for i in (4, 5, 6)]
+        return (
+            cr * k + 0.0006,
+            br * 0.35 + 0.0006,
+            be * k + 0.0006,
+            float(np.mean(c["L"][7])) * k * 0.6 + 0.0006,
+        )
+
+    MN = (
+        0.30
+        if V["coat"]["type"] == "dense"
+        and V["ear"]["type"] == "drop"
+        and np.mean(V["coat"]["L"][1]) > 0.050
+        else 1.0
+    )  # 사자 갈기가 있는 큰 개: 윤곽은 머리가 아니라 갈기라서, 머리가 윤곽보다 작은 것은 조금만 틀린 것으로 본다
+    HF = headfur()
+    CF = [1.0]  # CF: 머리털 두께가 짐작의 몇 배인지. 윤곽에 맞추며 같이 찾는다
+    # 2. 쓸 사진: 코와 눈이 보이는 것
+    PH = {}
+    for n, r in RD["photos"].items():
+        p = r["pt"]
+        w, h = r["size"]
+        if not p["nose"] or not p["eyes"]:
+            continue
+        e = np.array([v[:2] for v in p["eyes"]])
+        no = np.array(p["nose"][:2])
+        f = 1.0 * max(w, h)
+        m = e.mean(0)
+        d = np.hypot(*(no - m))
+        if len(e) == 2:
+            a, b = e[1] - e[0], no - m
+            if a[0] * b[1] - a[1] * b[0] < 0:
+                e = e[::-1]  # [왼쪽 화면(e-), 오른쪽 화면(e+)]
+            ev = [(1, e[1]), (-1, e[0])]
+            sp = np.hypot(*(e[1] - e[0]))
+        else:
+            sp = 0
+            ev = [(1 if no[0] < e[0][0] else -1, e[0])]
+        PH[n] = dict(
+            f=f,
+            w=w,
+            h=h,
+            ev=ev,
+            nose=no,
+            nw=p["nw"],
+            d=d,
+            sp=sp,
+            sz=max(d, sp),
+            sc=min(v[2] for v in p["eyes"] + [p["nose"]]),
+        )
+    if not PH:
+        say("얼굴이 보이는 사진이 없음. 품종 값 그대로 씀")
+        return V, {}
+
+    def flip(o):
+        v = o["nose"] - np.mean([v for _, v in o["ev"]], 0)
+        return v[1] < -0.35 * np.hypot(*v)  # 코가 눈보다 위: 뒤집힌 얼굴
+
+    ok = [n for n in PH if not flip(PH[n])]
+    names = sorted(ok or list(PH), key=lambda n: -PH[n]["sz"] * PH[n]["sc"])[:3]
+
+    def R_(c):
+        return Ro.from_rotvec(c[:3]).as_matrix()
+
+    def P3(s):
+        return B.EYE * np.array([s, 1, 1]) + B.GAZE * np.array([s, 1, 1]) * B.EYE_R * 0.9
+
+    def NP():
+        return B.NOSE + np.array([0, -0.004, -0.001])
+
+    NOT_FACE = {"el", "ew", "eo", "eb", "eh", "et", "ey", "ez", "er"}
+    NOT_EAR = {
+        "fw",
+        "st",
+        "fz",
+        "fy",
+        "cw",
+        "ny",
+        "nz",
+        "ns",
+        "mw",
+        "ex",
+        "ez",
+        "er",
+        "cf",
+    }  # 얼굴 살의 모양과 귀의 모양에 듣지 않는 값
+
+    def face_(q, fur):
+        with together(q):
+            s, m = B.bones(q)
+            j = B.jaw(q)
+            r = length(shift(np.subtract, shift(np.subtract, q, B.NOSE), V_(0, 0.010, 0.004)))
+            near = step(0.012, 0.034, r)
+            low = step(0.002, 0.012, B.NOSE[2] - q[..., 2]) * step(-0.215, -0.232, q[..., 1])
+            off = (HF[1] + (HF[0] * CF[0] - HF[1]) * near) * (1 - low) + HF[2] * low
+            return smin(s, smin(m, j, 0.004), B.STOP) - off * fur
+
+    def headsdf(p, fur=1.0, seen=None):
+        """머리털 겉면까지의 거리. seen: 같은 점 p에서 전에 잰 값들. 그 뒤로 관계없는 값만 바뀌었으면 다시 쓴다"""
+        if seen is None:
+            q = fold(p)
+            return smin(face_(q, fur), B.ear_field(q) - HF[3], 0.004)
+        if "q" not in seen:
+            seen["q"] = fold(p)
+        a = (fur, CF[0], *(v for k, v in B.P.items() if k not in NOT_FACE))
+        b = tuple(v for k, v in B.P.items() if k not in NOT_EAR)
+        if a not in seen:
+            seen[a] = face_(seen["q"], fur)
+        if b not in seen:
+            seen[b] = B.ear_field(seen["q"]) - HF[3]
+        return smin(seen[a], seen[b], 0.004)
+
+    V_ = lambda *a: np.array(a, np.float32)
+
+    def bound(k):
+        o = PH[k]
+        z = job.found[k].mask
+        z = nd.binary_opening(nd.binary_fill_holes(z), iterations=2)
+        e = z & ~nd.binary_erosion(z)
+        y, x = np.nonzero(e)
+        ok = (x > 3) & (y > 3) & (x < z.shape[1] - 4) & (y < z.shape[0] - 4)
+        q = np.stack([x[ok], y[ok]], 1).astype(float)
+        q *= o["w"] / z.shape[1]
+        c = np.mean([v for _, v in o["ev"]] + [o["nose"]], 0)
+        q = q[np.hypot(*(q - c).T) < 2.6 * o["sz"]]
+        return q[np.random.default_rng(0).permutation(len(q))]
+
+    def ears_only(k, q):
+        """처진 귀: 윤곽을 정수리에서 아래로 따라가다 처음 안으로 꺾이는 곳(귀 끝이 몸과 만나는 곳)부터는 귀가 아니라 등이나 가슴이라 뺀다"""
+        o = PH[k]
+        if len(o["ev"]) < 2 or V["ear"]["type"] != "drop" or len(q) < 20:
+            return q
+        z = job.found[k].mask
+        z = np.pad(nd.binary_opening(nd.binary_fill_holes(z), iterations=2), 1)
+        c = max(measure.find_contours(z.astype(float), 0.5), key=len)[:, ::-1] - 1
+        c = c * o["w"] / (z.shape[1] - 2)
+        c = np.stack([nd.gaussian_filter1d(c[:, t], 2, mode="wrap") for t in (0, 1)], 1)
+        a = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        n = int(a[-1] / (0.04 * o["sz"]))
+        if n < 40:
+            return q
+        c = np.stack(
+            [np.interp(np.linspace(0, a[-1], n, endpoint=False), a, c[:, t]) for t in (0, 1)], 1
+        )
+        area = np.sign(np.sum(c[:, 0] * np.roll(c[:, 1], -1) - c[:, 1] * np.roll(c[:, 0], -1)))
+        m = np.mean([v for _, v in o["ev"]], 0)
+        d = o["nose"] - m
+        L = np.hypot(*d)
+        d = d / L
+        a, b = (c - m) @ d / L, (c - m) @ np.array([-d[1], d[0]]) / L
+        top = np.flatnonzero((np.abs(b) < 0.45) & (a < 0))
+        if not len(top):
+            return q
+        i0 = top[a[top].argmin()]
+        keep = [i0]
+        w = 5
+        g = np.roll(c, w, 0)
+        u, v = c - g, np.roll(c, -w, 0) - c
+        turn = np.degrees(np.arctan2(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0], (u * v).sum(1))) * area
+        for z_ in (1, -1):
+            for t in range(1, n // 2):
+                i = (i0 + z_ * t) % n
+                if a[i] > 0.25 and turn[i] < -38 or np.hypot(*(c[i] - m)) > 3 * o["sz"]:
+                    break
+                keep.append(i)
+        return q[cKDTree(c[keep]).query(q)[0] < 0.06 * o["sz"]]
+
+    BD = {k: ears_only(k, bound(k)) for k in names}
+
+    def inner(k):
+        """처진 귀와 볼 사이: 사진에서 강아지로 이어져 있는 자리는 3D에서도 비어 보이면 안 된다"""
+        o = PH[k]
+        if (
+            len(o["ev"]) < 2
+            or not (B.FLAT and B.kind == "drop")
+            or np.mean(V["coat"]["L"][1]) > 0.030
+        ):
+            return np.zeros((0, 2))
+        z = job.found[k].mask
+        s = o["w"] / z.shape[1]
+        y, x = np.nonzero(nd.binary_erosion(nd.binary_fill_holes(z), iterations=3))
+        q = np.stack([x, y], 1) * s
+        m = np.mean([v for _, v in o["ev"]], 0)
+        d = o["nose"] - m
+        L = np.hypot(*d)
+        d = d / L
+        a, b = (q - m) @ d / L, np.abs((q - m) @ np.array([-d[1], d[0]])) / o["sp"]
+        q = q[(a > -0.6) & (a < 0.85) & (b > 0.75) & (b < 2.2)]
+        return q[np.random.default_rng(0).permutation(len(q))][:60]
+
+    IN = {k: inner(k) for k in names}
+
+    def rays(c, q, o, n=30, near=0.10):
+        R = R_(c)
+        d = np.c_[(q[:, 0] - o["w"] / 2) / o["f"], (q[:, 1] - o["h"] / 2) / o["f"], np.ones(len(q))]
+        z0 = (R @ np.array([0, -0.20, 0.33]) + c[3:])[2]
+        z = np.linspace(max(z0 - near, 0.02), z0 + near, n)
+        return ((d[:, None] * z[None, :, None] - c[3:]) @ R).astype(np.float32), z
+
+    SEEN = {}  # (점 묶음, 카메라) → 광선과, 그 위에서 잰 거리들. 카메라가 그대로면 다시 쓴다
+
+    def sil(c, q, o, fur=1.0, keep=False):
+        k = (id(q), c.tobytes())
+        if not keep:
+            p, z = rays(c, q, o)
+            d = headsdf(p, fur)
+        else:
+            if k not in SEEN:
+                old = [a for a in SEEN if a[0] == k[0]]
+                [SEEN.pop(a) for a in old[1:]]
+                SEEN[k] = (
+                    *rays(c, q, o),
+                    {},
+                )  # 처음 자리(res가 잰 카메라)와 방금 잰 자리 하나만 남긴다
+            p, z, seen = SEEN[k]
+            d = headsdf(p, fur, seen)
+        i = d.argmin(1)
+        return d[np.arange(len(q)), i] * o["f"] / z[i]
+
+    def pick(c, q, o, lim):
+        p, z = rays(c, q, o)
+        d = headsdf(p)
+        f = fold(p)
+        t, n, l = shape.trunk(f)
+        body = np.mean(V["coat"]["L"][1]) * 0.45
+        bod = np.minimum(t, n) - body
+        i = d.argmin(1)
+        a = np.arange(len(q))
+        m = d[a, i] * o["f"] / z[i]
+        e = bod.min(1) * o["f"] / z[i]
+        c3 = np.mean([v for _, v in o["ev"]] + [o["nose"]], 0)
+        u = -(R_(c) @ np.array([0, 0, 1.0]))[:2] * [1, 1]
+        u = u / max(np.hypot(*u), 1e-6)
+        w = (q - c3) / np.maximum(np.hypot(*(q - c3).T), 1)[:, None]
+        top = (w @ -u) > 0.6  # 머리 위쪽 윤곽은 뒤에 몸이 있어도 거의 머리다
+        far = np.where(
+            top,
+            1.6 * lim,
+            np.minimum(lim, lim if V["coat"]["type"] == "smooth" else 5 * 0.035 * o["sz"]),
+        )
+        return (
+            (m > -1.6 * lim * np.where(top, 1, 0.6))
+            & (m < far)
+            & ((e > np.abs(m) * np.where(top, 0.4, 1.2)) | ((m < 0) & top))
+        )  # m<0: 3D 머리가 사진 윤곽 밖으로 나온 곳. 정수리는 뒤에 몸이 있어도 틀린 곳이다. 볼 옆으로 부푼 털은 뒤에서 따로 잰다
+
+    def pts(c, o):
+        S = 0.035 * o["sz"]
+        X = np.array([P3(s) for s, _ in o["ev"]] + [NP()])
+        u, z = proj(X, c, o["f"], o["w"], o["h"])
+        y = np.array([v for _, v in o["ev"]] + [o["nose"]])
+        r = ((u - y) / S).ravel()
+        r[-2:] *= 0.8
+        if o["nw"] and len(o["ev"]) == 2 and 0.36 * o["sp"] < o["nw"]["w"] < 0.85 * o["sp"]:
+            r = np.r_[r, (2 * 0.0138 * B.NOSE_S[0] * o["f"] / z[-1] - o["nw"]["w"]) / S / 2.0]
+        if len(o["ev"]) == 1:  # 옆얼굴: 안 보이는 눈은 머리 뒤에 있어야 한다
+            s = -o["ev"][0][0]
+            v = R_(c) @ np.array([s, 0, 0.0])
+            r = np.r_[r, max(0, 0.55 - v[2]) * 4]
+        return r
+
+    def surf(n=2600):
+        g = np.random.default_rng(1)
+        p = np.stack(
+            [
+                g.uniform(-0.10, 0.10, 60000),
+                g.uniform(-0.33, -0.14, 60000),
+                g.uniform(0.27, 0.43, 60000),
+            ],
+            1,
+        ).astype(np.float32)
+        p = p[p[:, 1] < -0.150]
+        d = headsdf(p, 0.6)
+        p = p[np.abs(d) < 0.0035]
+        return p[:n]
+
+    SF = surf()
+    MK = {}
+    for k in names:
+        z = job.found[k].mask
+        MK[k] = (nd.distance_transform_edt(~z) * PH[k]["w"] / z.shape[1], PH[k]["w"] / z.shape[1])
+
+    def outside(c, k):
+        """3D 머리와 귀가 사진 속 강아지 밖으로 삐져나온 정도(머리 크기로 나눈 값)"""
+        o = PH[k]
+        u, z = proj(SF, c, o["f"], o["w"], o["h"])
+        ok = (u[:, 0] >= 0) & (u[:, 1] >= 0) & (u[:, 0] < o["w"] - 1) & (u[:, 1] < o["h"] - 1)
+        if ok.sum() < 100:
+            return 1.0
+        M, s = MK[k]
+        j = (u[ok] / s).astype(int)
+        return float(
+            np.clip(
+                M[j[:, 1].clip(0, M.shape[0] - 1), j[:, 0].clip(0, M.shape[1] - 1)] / o["sz"],
+                0,
+                0.5,
+            ).mean()
+        )
+
+    at_u = [None]
+
+    def NYX(u):
+        if at_u[0] == tuple(u):
+            return
+        at_u[0] = tuple(u)
+        B.set(
+            **{
+                **V["face"],
+                "ny": float(np.clip(V["face"]["ny"] + (u[0] - 1) * 0.012, -0.330, -0.243)),
+                "ex": float(np.clip(V["face"]["ex"] + (u[1] - 1) * 0.0028, 0.018, 0.034)),
+                "nz": float(np.clip(V["face"]["nz"] - (u[2] - 1) * 0.007, 0.284, 0.322)),
+            }
+        )
+
+    cams = {}
+
+    def roll_of(o, s=0):
+        """사진 속 얼굴이 옆으로 기운 각도(시계 방향 +)"""
+        e = dict(o["ev"])
+        if len(o["ev"]) == 2:
+            return np.degrees(np.arctan2(*(e[1] - e[-1])[::-1]))
+        v = o["nose"] - o["ev"][0][1]
+        return (np.degrees(np.arctan2(v[1], v[0])) - (152 if s > 0 else 28) + 180) % 360 - 180
+
+    def el_(c):
+        """얼굴을 내려다본 각도(도)"""
+        p = -R_(c).T @ c[3:] - np.array([0, -0.2, 0.33])
+        return float(np.degrees(np.arcsin(p[2] / np.linalg.norm(p))))
+
+    def pose(c):
+        p = -R_(c).T @ c[3:] - np.array([0, -0.2, 0.33])
+        return round(float(np.degrees(np.arctan2(p[0], -p[1])))), round(
+            float(np.degrees(np.arcsin(p[2] / np.linalg.norm(p))))
+        )
+
+    for k in names:
+        CD = []
+        o = PH[k]
+        best = None
+        AT = np.array([0, -0.22, 0.325])
+        two = len(o["ev"]) == 2
+        Dp = (0.052 if two else 0.06) * o["f"] / max(o["sp"] if two else o["d"], 1)
+        ev0 = o["ev"]
+        q = BD[k][:220]
+        S = 0.035 * o["sz"]
+        for sd in (0,) if two else (1, -1):
+            if sd:
+                o["ev"] = [(sd, ev0[0][1])]
+            r0 = roll_of(o, sd)
+            for y in (-50, -18, 0, 18, 50) if two else (sd * 55, sd * 90):
+                for p in (-18, 8, 34):
+                    for r in (r0,) if two else (r0 - 15, r0 + 15):
+                        s = least_squares(
+                            lambda u: (
+                                NYX(u[6:]),
+                                np.r_[
+                                    (
+                                        lambda c: np.r_[
+                                            pts(c, o),
+                                            (c[5] - Dp) / Dp * 1.5,
+                                            (
+                                                R_(c)[0] @ np.array([0, 0, 1.0])
+                                                - np.sin(np.radians(r))
+                                            )
+                                            * (0.3 if two else 0.8),
+                                            (el_(c) - 8) / 20 if two else 0,
+                                        ]
+                                    )(u[:6]),
+                                    (u[6:] - 1) * 0.9,
+                                ],
+                            )[1],
+                            np.r_[start(y, p, r, Dp, AT), 1, 1, 1],
+                            loss="soft_l1",
+                            x_scale=np.r_[0.1, 0.1, 0.1, Dp * 0.1, Dp * 0.1, Dp * 0.2, 1, 1, 1],
+                            max_nfev=30,
+                        )
+                        NYX(s.x[6:])
+                        s.x = s.x[:6]
+                        m = pick(s.x, q, o, 8 * S)
+                        v = np.abs(sil(s.x, q[m], o)).mean() / S if m.sum() > 12 else 8
+                        tilt = np.degrees(
+                            np.arcsin(np.clip(-(R_(s.x) @ np.array([0, 0, 1.0]))[2], -1, 1))
+                        )
+                        out, ps = outside(s.x, k), pose(s.x)
+                        sc = (
+                            s.cost
+                            + v * 0.7
+                            - m.sum() * 0.012
+                            + 1.2 * (1 - np.cos(np.radians(r0)))
+                            + 0.0010 * max(abs(tilt - 6) - 22, 0) ** 2
+                            + 45 * out
+                            + (
+                                0.004 * max(abs(ps[0]) - 25, 0) ** 2
+                                + 0.004 * max(abs(ps[1] - 8) - 20, 0) ** 2
+                                if two
+                                else 0
+                            )
+                        )
+                        CD.append(
+                            (
+                                round(float(sc), 2),
+                                ps,
+                                round(float(s.cost), 2),
+                                round(float(v), 2),
+                                int(m.sum()),
+                                round(out, 3),
+                            )
+                        )
+                        if s.x[5] > 0.02 and (best is None or sc < best[0]):
+                            best = (
+                                sc,
+                                s.x,
+                                int(m.sum()),
+                                (
+                                    y,
+                                    p,
+                                    round(float(r)),
+                                    "기울기",
+                                    round(float(tilt)),
+                                    "밖",
+                                    round(out, 3),
+                                ),
+                                o["ev"],
+                            )
+        say(k, "후보", sorted({c[1]: c for c in sorted(CD, reverse=True)}.values())[:7])
+        cams[k] = best[1]
+        o["ev"] = best[4]
+        say(k, "시작", round(best[0], 2), best[2], best[3], round(time.time() - t0))
+    KEYS = ["fw", "st", "sw", "sh", "fz", "fy", "cw", "ny", "nz", "ns", "mw", "ex", "ez", "er"]
+    SIG = dict(
+        fw=0.10,
+        st=0.003,
+        sw=0.06,
+        sh=0.10,
+        fz=0.004,
+        fy=0.004,
+        cw=0.12,
+        ny=0.008,
+        nz=0.007,
+        ns=0.12,
+        mw=0.12,
+        ex=0.0026,
+        ez=0.0032,
+        er=0.0006,
+        el=0.20,
+        ew=0.16,
+        eo=9.0,
+        eb=0.0035,
+        eh=0.004,
+    )
+    KEYS += (
+        ["el", "ew", "eo", "eb", "eh"]
+        if B.EAR_UP
+        else ["ew", "eo", "eb", "eh"] + ["et"] * (B.FLAT and B.kind == "drop")
+    )
+    SIG["et"] = 0.35
+    SIG["eb"] = 0.006 if B.kind == "drop" else SIG["eb"]
+    KEYS += ["cf"] * (HF[0] > 0.006) + ["ey"]
+    SIG["ey"] = 0.006
+    SIG["cf"] = 0.30
+    e = V["ear"]
+    V["face"].update(
+        el=e["len"],
+        ew=e["wid"],
+        eo=e["out"],
+        eb=e["x"],
+        eh=e["z"],
+        cf=1.0,
+        ey=0.0,
+        et=float(step(0.095, 0.065, np.float32(e["len"]))) * 0.8,
+    )
+    B0 = np.array([V["face"].get(k, B.P0.get(k)) for k in KEYS], float)
+    sg = np.array([SIG[k] * (b if k in ("el", "ew") else 1) for k, b in zip(KEYS, B0)])
+    base = dict(V["face"])
+    x = np.zeros(len(KEYS) + 6 * len(names))
+    nk = len(KEYS)
+
+    def put(x):
+        v = {**base, **dict(zip(KEYS, B0 + np.clip(x[:nk], -2.6, 2.6) * sg))}
+        CF[0] = v["cf"]
+        B.set(**v)
+
+    for it in range(3):
+        sel = {}
+        for k in names:
+            o = PH[k]
+            S = 0.035 * o["sz"]
+            q = BD[k]
+            m = pick(cams[k], q, o, (16, 10, 7)[it] * S)
+            sel[k] = q[m][:130]
+        c0 = {k: cams[k].copy() for k in names}
+        xs = {k: np.r_[0.1, 0.1, 0.1, [c0[k][5] * 0.05] * 2, c0[k][5] * 0.1] for k in names}
+
+        def one(x, i):
+            k = names[i]
+            o = PH[k]
+            c = c0[k] + x[nk + 6 * i : nk + 6 * i + 6] * xs[k]
+            v = sil(c, sel[k], o, keep=True) / (0.035 * o["sz"]) / 1.3
+            v = np.where(v > 0, v * MN, v)
+            g_ = (
+                np.maximum(sil(c, IN[k], o, keep=True) / (0.035 * o["sz"]) / 1.3, 0)
+                if len(IN[k]) > 20
+                else np.zeros(0)
+            )
+            return np.r_[
+                pts(c, o) * 2.5,
+                0.5 * (el_(c) - 8) / 20 if len(o["ev"]) == 2 else 0,
+                np.sign(v) * np.sqrt(np.log1p(v * v)) * 6 / np.sqrt(max(len(v), 40)),
+                np.sqrt(np.log1p(g_ * g_)) * 5 / np.sqrt(max(len(g_), 40)),
+            ]
+
+        last = [None, None]
+
+        def res(x):
+            SEEN.clear()
+            put(x)
+            r = [one(x, i) for i in range(len(names))]
+            last[:] = x.copy(), r
+            return np.concatenate([x[:nk] * 0.8] + r)
+
+        def jac(x, h=0.03):
+            if not np.array_equal(x, last[0]):
+                res(x)  # 방금 잰 자리면 다시 재지 않는다
+            r = last[1]
+            at_ = np.cumsum([nk] + [len(v) for v in r])
+            J = np.zeros((at_[-1], len(x)))
+            J[:nk, :nk] = np.eye(nk) * 0.8
+            for i in range(len(names)):  # 카메라 값은 그 사진에만 듣는다
+                for j in range(nk + 6 * i, nk + 6 * i + 6):
+                    y = x.copy()
+                    y[j] += h
+                    J[at_[i] : at_[i + 1], j] = (one(y, i) - r[i]) / h
+            for j in range(nk):
+                y = x.copy()
+                y[j] += h
+                put(y)
+                for i in range(len(names)):
+                    J[at_[i] : at_[i + 1], j] = (one(y, i) - r[i]) / h
+            return J
+
+        x[nk:] = 0
+        s = least_squares(res, x, jac=jac, max_nfev=(12, 8, 8)[it])
+        x = s.x
+        put(x)
+        for i, k in enumerate(names):
+            cams[k] = c0[k] + x[nk + 6 * i : nk + 6 * i + 6] * xs[k]
+        say(it, "cost", round(s.cost, 2), {k: len(sel[k]) for k in names}, round(time.time() - t0))
+    F = {**base, **{k: float(v) for k, v in zip(KEYS, B0 + np.clip(x[:nk], -2.6, 2.6) * sg)}}
+    V["face"] = F
+    say("값", {k: (round(F[k], 4), round(float(z), 1)) for k, z in zip(KEYS, x[:nk])})
+    return V, {
+        k: dict(
+            cam=cams[k].tolist(),
+            f=PH[k]["f"],
+            w=PH[k]["w"],
+            h=PH[k]["h"],
+            sil=float(np.median(np.abs(sil(cams[k], sel[k], PH[k]))) / PH[k]["sz"])
+            if len(sel[k])
+            else 9.0,
+            sz=float(PH[k]["sz"]),
+        )
+        for k in names
+    }

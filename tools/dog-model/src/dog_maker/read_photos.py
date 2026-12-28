@@ -1,0 +1,346 @@
+"""사진마다 강아지 자리, 눈과 코의 자리, 품종 점수, 털과 귀의 종류를 읽는다."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+from dog_look import kind, models, photo_ratio
+from PIL import Image
+from scipy import ndimage as nd
+
+from .dino import MEAN, STD, dino_model
+from .memory import give_back
+from .table import T
+
+DATA = Path(__file__).parent / "data"
+
+
+@dataclass
+class Job:
+    """강아지 한 마리를 만드는 동안 메모리에만 두는 것"""
+
+    images: dict  # 방향 → 사진(RGB)
+    found: dict  # 방향 → dog_look.models.Dog
+    read: dict  # 사진에서 읽은 값
+    weight_kg: float | None = None
+
+
+G = {n: (f"a {n} dog" if "dog" not in n else f"a {n}",) for n in T}
+ASK = dict(
+    ear=dict(
+        drop=kind.EARS["drop"],
+        prick=kind.EARS["prick"],
+        tip=["a dog whose ear tips fold forward", "a rough collie with tipped ears"],
+        button=["a jack russell terrier with button ears", "a dog with small folded ears"],
+        rose=["a dog with small rose ears folded back", "a greyhound with ears folded back"],
+    ),
+    coat=dict(
+        smooth=["a dog with a short smooth coat"],
+        dense=["a dog with a thick fluffy double coat"],
+        long=["a dog with long silky straight hair hanging to the floor"],
+        wavy=["a dog with feathered wavy fur"],
+        curly=["a dog with tightly curled fur"],
+        wire=["a dog with a rough wiry coat"],
+    ),
+    tail=dict(
+        curl=["a dog with a tail curled over its back"],
+        hang=["a dog with a long tail hanging down"],
+        up=["a dog holding its tail up"],
+        dock=["a dog with a very short docked tail"],
+    ),
+)
+BK = {k: np.load(DATA / f"{k}bank.npz")["f"].astype(np.float32) for k in ("nose", "eye")}
+
+
+@torch.no_grad()
+def patches(im):
+    a = (np.asarray(im, np.float32) / 255 - MEAN) / STD
+    h = a.shape[0] // 14
+    o = dino_model()(
+        pixel_values=torch.from_numpy(a).permute(2, 0, 1)[None], interpolate_pos_encoding=True
+    ).last_hidden_state[0, 1:]
+    return torch.nn.functional.normalize(o, dim=1).numpy().reshape(h, h, -1)
+
+
+def face(im, p):
+    """눈과 코: 자리를 표시해 둔 사진들의 특징과 견줘 찾는다(data/nosebank.npz, data/eyebank.npz)"""
+    sz = max(np.ptp(p[:5, 0]), np.ptp(p[:5, 1]))
+    c0 = p[:5].mean(0)
+    for go in (0, 1):
+        x, y = c0
+        b = [x - sz, y - sz, x + sz, y + sz]
+        c = im.crop([int(v) for v in b]).resize((560, 560), Image.LANCZOS)
+        f = patches(c)
+        h = 40
+        Y, X = np.mgrid[:h, :h]
+        R = {}
+        for k, n, q in (("nose", 6, 1), ("eye", 10, 2)):
+            s = np.sort(f @ BK[k].T, -1)[..., -n:].mean(-1)
+            z = s.copy()
+            P = []
+            for _ in range(q):
+                i, j = np.unravel_index(z.argmax(), z.shape)
+                a = np.exp((s - s[i, j]) / 0.03) * (np.hypot(X - j, Y - i) < 2.3)
+                a /= a.sum()
+                P.append(
+                    (
+                        b[0] + ((a * X).sum() + 0.5) / h * 2 * sz,
+                        b[1] + ((a * Y).sum() + 0.5) / h * 2 * sz,
+                        float(s[i, j]),
+                    )
+                )
+                z[np.hypot(X - j, Y - i) < 4] = -1
+            R[k] = P
+        e = [v for v in R["eye"] if v[2] > 0.62]
+        no = R["nose"][0]
+        if not e or no[2] < 0.55:
+            return e, no if no[2] > 0.55 else None, sz
+        m = np.mean([v[:2] for v in e], 0)
+        d = np.hypot(*(np.array(no[:2]) - m))
+        c0 = (m + np.array(no[:2])) / 2 - np.array([0, 0.25 * d])
+        s2 = max(2.0 * d, 1.5 * (np.hypot(*(np.array(e[0][:2]) - e[1][:2])) if len(e) > 1 else 0))
+        if go == 0 and 0.6 < s2 / sz < 1.7 and np.hypot(*(c0 - p[:5].mean(0))) < 0.35 * sz:
+            break
+        sz = s2
+    return e, no, sz
+
+
+def width(L, m, n, d):
+    """코 폭: 찾은 자리에서 이어지는 까만 덩어리의 가로"""
+    r = 0.40 * d
+    x0, y0 = max(int(n[0] - r), 0), max(int(n[1] - r), 0)
+    c = nd.gaussian_filter(L[y0 : int(n[1] + r), x0 : int(n[0] + r)], max(0.02 * d, 0.5))
+    Y, X = np.mgrid[: c.shape[0], : c.shape[1]]
+    q = np.hypot(X + x0 - n[0], Y + y0 - n[1])
+    lo = np.percentile(c[q < 0.10 * d], 20)
+    hi = np.percentile(c[(q > 0.28 * d)], 60)
+    if hi - lo < 18:
+        return None
+    lb, k = nd.label(c < lo + 0.42 * (hi - lo))
+    u = lb[q < 0.10 * d]
+    u = u[u > 0]
+    if not len(u):
+        return None
+    y, x = np.nonzero(lb == np.bincount(u).argmax())
+    w, h = np.ptp(x) + 1, np.ptp(y) + 1
+    ok = x.min() > 1 and y.min() > 1 and x.max() < c.shape[1] - 2 and w < 0.62 * d and w > 0.12 * d
+    return (
+        dict(
+            x=float((x.min() + x.max()) / 2 + x0),
+            y=float((y.min() + y.max()) / 2 + y0),
+            w=float(w),
+            h=float(h),
+        )
+        if ok
+        else None
+    )
+
+
+WHT = [
+    "a white dog",
+    "a cream white dog",
+    "a dog with white markings on its face",
+    "a black and white dog",
+    "a brown and white dog",
+]
+SOL = [
+    "a solid gray dog",
+    "a solid black dog",
+    "a solid brown dog",
+    "a solid red dog",
+    "a blue gray short haired dog",
+    "a tan dog",
+]
+AW = np.load(DATA / "attr_w.npz")
+unit = lambda v: v / v.norm(dim=-1, keepdim=True)
+ONE = [
+    "a dog with a solid single color coat",
+    "a dog that is one color all over",
+    "a solid gray dog",
+    "a solid black dog",
+    "a solid brown dog",
+    "a solid white dog",
+    "a solid red dog",
+]
+TWO = [
+    "a dog with patches of different colors",
+    "a two-tone dog",
+    "a bicolor dog with white markings",
+    "a tricolor dog",
+    "a merle dog with spots",
+    "a dog with a dark mask and lighter body",
+    "a brindle dog",
+    "a spotted dog",
+    "a black and tan dog",
+    "a dog with a dark back and tan legs",
+]
+CURLY = ["a dog with tight curly fur", "a dog with curly woolly fur"]
+BRUSHED = ["a dog with fluffy brushed straight fur", "a dog with a smooth powder puff haircut"]
+# 색 이름마다의 보통 밝기(0~1). 어둡게 찍힌 사진을 얼마나 밝힐지 정할 때 쓴다. 0은 여러 색이 섞인 강아지
+SHADE = {
+    "a white dog": 0.75,
+    "a cream colored dog": 0.58,
+    "a light tan dog": 0.42,
+    "a golden colored dog": 0.30,
+    "a red orange dog": 0.19,
+    "a reddish brown dog": 0.14,
+    "a chocolate brown dog": 0.065,
+    "a dark brown dog": 0.05,
+    "a black dog": 0.022,
+    "a gray dog": 0.18,
+    "a light silver gray dog": 0.36,
+    "a fawn colored dog": 0.34,
+    "a black and white dog": 0,
+    "a black and tan dog": 0,
+    "a brown and white dog": 0,
+    "a dog with a dark back and light legs": 0,
+}
+
+
+def shade(views):
+    """털색의 보통 밝기, 한 가지 색이라고 믿는 정도(0~1), 흑백·회색이라고 믿는 정도(0~1)"""
+    q = [models.match_texts(v, {t: (t,) for t in SHADE}) for v in views]
+    s = np.array([np.mean([a[t] for a in q]) for t in SHADE])
+    w = np.exp((s - s.max()) * 1.6)
+    w /= w.sum()
+    L = np.array(list(SHADE.values()))
+    one = L > 0
+    gray = np.array(
+        [
+            ("white" in t or "black" in t or "gray" in t)
+            and "brown" not in t
+            and "tan" not in t
+            and "cream" not in t
+            for t in SHADE
+        ]
+    )
+    return (
+        float(np.exp((w[one] * np.log(L[one])).sum() / w[one].sum())),
+        float(w[one].sum()),
+        float(w[gray].sum() / w[:-1].sum()),
+    )
+
+
+def versus(views, a, b):
+    """사진이 a의 문장들과 b의 문장들 중 어느 쪽에 가까운지(+면 a)"""
+    return float(
+        np.mean(
+            [
+                max(q[t] for t in a) - max(q[t] for t in b)
+                for v in views
+                for q in [models.match_texts(v, {t: (t,) for t in a + b})]
+            ]
+        )
+    )
+
+
+@torch.no_grad()
+def attr(im, m):
+    """부위 값(털 길이·종류, 귀, 꼬리...)을 사진에서 바로 읽기. attr_fit.py가 품종 사진으로 만든 식"""
+    y, x = np.nonzero(m)
+    k = im.width / m.shape[1]
+    cx, cy = (x.max() + x.min()) / 2 * k, (y.max() + y.min()) / 2 * k
+    r = max(np.ptp(x), np.ptp(y)) * 0.56 * k
+    b = [max(cx - r, 0), max(cy - r, 0), min(cx + r, im.width), min(cy + r, im.height)]
+    a = np.asarray(im.crop([int(v) for v in b]).resize((224, 224), Image.BICUBIC), np.float32) / 255
+    o = dino_model()(
+        pixel_values=torch.from_numpy((a - MEAN) / STD).permute(2, 0, 1)[None]
+    ).last_hidden_state
+    s = models._load("match")[0].get_image_features(
+        pixel_values=torch.from_numpy(a * 2 - 1).permute(2, 0, 1)[None]
+    )
+    s = s if torch.is_tensor(s) else s.pooler_output
+    v = torch.cat([unit(o[:, 0]), unit(o[:, 1:].mean(1)), unit(s)], 1).numpy()[0]
+    return (v - AW["mu"]) @ AW["W"] + AW["b"]
+
+
+def _ratio(dog):
+    try:
+        return photo_ratio._measure(dog)
+    except IndexError:
+        return {}, {}, False  # 강아지가 잘린 옆모습
+
+
+def ready():
+    """AI를 모두 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다. 문장은 이것이 전부라서, 문장 읽는 부분은 치운다"""
+    models.load_models()
+    dino_model()
+    for t in [
+        *G.values(),
+        *(tuple(t) for A in ASK.values() for t in A.values()),
+        *((t,) for t in WHT + SOL + ONE + TWO + CURLY + BRUSHED + list(SHADE)),
+    ]:
+        models._see_texts(t)
+    model, processor = models._load("match")
+    del model.text_model
+    del processor.tokenizer
+    give_back()
+
+
+def read(images):
+    """사진들(이름 → RGB)에서 만들 때 필요한 것을 모두 읽는다 → Job. 강아지가 없으면 None"""
+    found, out = {}, dict(photos={})
+    for n, im in images.items():
+        im = im.copy()
+        im.thumbnail((1600, 1600))
+        g = models.find_dog(im)
+        if g is None:
+            continue
+        found[n] = g
+        p = g.points
+        L = np.array(im) @ np.array([0.3, 0.59, 0.11])
+        e, no, sz = face(im, p)
+        d_ = (
+            np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz * 0.5
+        )
+        r = _ratio(g)
+        out["photos"][n] = dict(
+            size=im.size,
+            pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
+            ratio={k: float(v) for k, v in r[0].items()},
+            curled=bool(r[2]),
+            attr=attr(im, g.mask).tolist(),
+        )
+    if not found:
+        return None
+    V = {n: models.see_image(kind._crop(g, False)) for n, g in found.items()}
+    H = {
+        n: models.see_image(kind._crop(g, True))
+        for n, g in found.items()
+        if g.scores[:5].min() > 0.25
+    }
+    S = [models.match_texts(v, G) for v in V.values()]
+    Sh = [models.match_texts(v, G) for v in H.values()]
+    m = {
+        k: float(np.mean([s[k] for s in S]) + (np.mean([s[k] for s in Sh]) * 0.6 if Sh else 0))
+        for k in G
+    }
+    out["breeds"] = sorted(m.items(), key=lambda x: -x[1])[:12]
+    out["ask"] = {
+        q: {
+            k: float(
+                np.mean(
+                    [
+                        models.match_texts(v, {k: t_})[k]
+                        for v in ((H or V) if q == "ear" else V).values()
+                    ]
+                )
+            )
+            for k, t_ in A.items()
+        }
+        for q, A in ASK.items()
+    }
+    out["white"] = float(
+        np.mean(
+            [
+                max(q[t_] for t_ in WHT) - max(q[t_] for t_ in SOL)
+                for v in V.values()
+                for q in [models.match_texts(v, {t_: (t_,) for t_ in WHT + SOL})]
+            ]
+        )
+    )  # 흰 털이 있는 강아지인지(흰색 맞춤을 할지)
+    out["solid"] = versus(V.values(), ONE, TWO)
+    out["curly"] = versus(V.values(), CURLY, BRUSHED)  # 온몸이 한 색인지, 털이 곱슬인지
+    out["shade"], out["one"], out["neutral"] = shade(V.values())
+    return Job(images={n: g.image for n, g in found.items()}, found=found, read=out)

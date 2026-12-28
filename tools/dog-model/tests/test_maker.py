@@ -1,0 +1,169 @@
+"""실행: tools/dog-model 폴더에서 uv run --no-project python -m unittest discover tests
+
+AI 모델과 사진 없이, 부위 값으로 모양을 만드는 식과 서버의 순서만 확인한다.
+"""
+
+import base64
+import copy
+import io
+import json
+import tempfile
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+from PIL import Image
+from scipy.ndimage import gaussian_filter
+
+from dog_maker import bake, maker, read_photos, rig, server, shape
+from dog_maker.anydog import Any
+from dog_maker.memory import in_pieces
+from dog_maker.table import T
+
+
+def breed_with_ear(kind: str) -> dict:
+    return next(values for values in T.values() if values["ear"]["type"] == kind)
+
+
+class Shape(unittest.TestCase):
+    def test_every_ear_type_makes_a_dog_with_two_ears(self):
+        for kind in ("drop", "prick", "semi", "button", "rose"):
+            with self.subTest(kind):
+                dog = Any().load(breed_with_ear(kind))
+                points = np.random.default_rng(0).uniform(
+                    [-0.12, -0.33, 0.2], [0.12, -0.1, 0.45], (20000, 3)
+                )
+                points[:, 0] = np.abs(points[:, 0])
+                field = dog.ear_field(points.astype(np.float32))
+                self.assertTrue(np.isfinite(field).all())
+                self.assertGreater((field < 0).sum(), 20)
+
+    def test_eye_moves_smoothly_when_the_head_gets_wider(self):
+        """눈 자리가 뚝뚝 끊겨 움직이면 사진에 얼굴을 맞추는 계산이 도중에 멈춘다."""
+        values = T["shiba inu"]
+        dog = Any().load(values)
+        width = values["face"].get("sw", 1.0)
+        depths = [
+            dog.set(**{**values["face"], "sw": width + step * 0.0005}).EYE[1] for step in range(40)
+        ]
+        steps = np.diff(depths)
+        self.assertLess(np.abs(steps - np.median(steps)).max(), 5e-5)
+
+
+class Ear(unittest.TestCase):
+    def test_only_skin_near_the_ear_follows_it(self):
+        """귀에서 먼 어깨 살이 귀를 따라가면 옷에 안 가려지고, 고개를 숙일 때 늘어난다"""
+        side = (
+            np.linspace(0.03, 0.09, 31),
+            np.linspace(-0.23, -0.10, 66),
+            np.linspace(0.20, 0.37, 86),
+        )
+        points = np.stack(np.meshgrid(*side), -1).reshape(-1, 3).astype(np.float32)
+        for name in ("wire haired dachshund", "otterhound", "standard poodle"):
+            with self.subTest(name):
+                dog = Any().load(copy.deepcopy(T[name]))
+                shape.use(dog)
+                rig.setup()
+                ear = points[dog.ear_field(points) < 0]
+                skin = points[np.abs(shape.sdf(points)) < 0.001]
+                far = np.linalg.norm(skin[:, None] - ear[None], axis=-1).min(1) > 0.012
+                share = rig.bones(skin)[:, rig.ID["earL"]]
+                self.assertGreater(share.max(), 0.9)
+                self.assertLess(share[far].max(), 0.2)
+
+    def test_sharing_work_between_cores_does_not_change_the_answer(self):
+        shape.use(Any().load(copy.deepcopy(T["standard poodle"])))
+        points = np.random.default_rng(0).uniform((-0.1, -0.3, 0), (0.1, 0.25, 0.45), (260_000, 3))
+        points = shape.fold(points.astype(np.float32))
+        with mock.patch.object(shape, "CORES", 1):
+            alone = shape.grad(shape.sdf, points)
+        with mock.patch.object(shape, "CORES", 4):
+            np.testing.assert_array_equal(shape.grad(shape.sdf, points), alone)
+
+        grid = np.random.default_rng(1).random((21, 34, 27), np.float32)
+        np.testing.assert_array_equal(bake._blur(grid, 1.5), gaussian_filter(grid, 1.5))
+
+    def test_working_in_pieces_does_not_change_the_answer(self):
+        near = np.random.default_rng(2).random((1000, 40, 9), np.float32)
+        np.testing.assert_array_equal(
+            in_pieces(lambda at: near[at].mean(1), len(near), 64), near.mean(1)
+        )
+
+
+def photo() -> str:
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 64), (200, 180, 160)).save(buffer, "JPEG")
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def json_of(answer) -> dict:
+    return json.loads(answer.body)
+
+
+class Server(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(mock.patch.object(server, "FOLDER", Path(folder.name)))
+        self.enterContext(mock.patch.dict(server.jobs, clear=True))
+        server.waiting.queue.clear()
+
+    def ask(self) -> str:
+        body = server.DogRequest.model_validate(
+            {"images": [{"angle": "front", "imageUrl": photo()}]}
+        )
+        answer = server.start(body)
+        self.assertEqual(answer.status_code, 202)
+        return json_of(answer)["id"]
+
+    def work_once(self, make):
+        with mock.patch.object(maker, "make_dog", make):
+            dog_id = server.waiting.get_nowait()
+            server.work_on(dog_id)
+
+    def test_same_photo_is_made_once_and_file_is_served(self):
+        first, second = self.ask(), self.ask()
+        self.assertEqual(first, second)
+        self.assertEqual(server.waiting.qsize(), 1)
+        self.work_once(lambda photos, on_step, weight: b"dog")
+        self.assertEqual(json_of(server.status(uuid.UUID(first)))["status"], "done")
+        self.assertEqual(server.dog_bin(uuid.UUID(first)).status_code, 200)
+        self.assertIsNone(server.jobs[first].photos)
+
+    def test_new_version_does_not_use_old_files(self):
+        first = self.ask()
+        self.work_once(lambda photos, on_step, weight: b"dog")
+        with mock.patch.object(server, "VERSION", server.VERSION + 1):
+            self.assertEqual(server.status(uuid.UUID(first)).status_code, 404)
+            self.assertNotEqual(self.ask(), first)
+
+    def test_no_dog_is_reported_and_can_be_tried_again(self):
+        def no_dog(photos, on_step, weight):
+            raise maker.NoDog
+
+        dog_id = self.ask()
+        self.work_once(no_dog)
+        answer = json_of(server.status(uuid.UUID(dog_id)))
+        self.assertEqual((answer["status"], answer["failureReason"]), ("failed", "no_dog"))
+        self.ask()
+        self.assertEqual(server.waiting.qsize(), 1)
+
+    def test_server_keeps_going_when_ai_cannot_be_loaded_early(self):
+        broken = mock.patch.object(read_photos, "ready", side_effect=OSError("offline"))
+        with broken, mock.patch.object(server.torch, "set_num_threads"):
+            with self.assertLogs("uvicorn.error", "ERROR"):
+                server._get_ready()
+
+    def test_old_files_are_removed(self):
+        old = server.FOLDER / "old.bin"
+        old.write_bytes(b"dog")
+        with mock.patch.object(time, "time", return_value=time.time() + server.KEEP_SECONDS + 60):
+            server._clean()
+        self.assertFalse(old.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

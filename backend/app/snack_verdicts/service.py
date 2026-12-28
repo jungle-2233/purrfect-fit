@@ -24,10 +24,10 @@ def get_snack_verdict(
         raise HTTPException(404, "상품을 찾을 수 없습니다.")
     if product.category not in EDIBLE:
         raise HTTPException(422, "먹는 상품만 판정할 수 있습니다.")
-    return judge_product(pet, product)
+    return judge_allergy(pet, product)
 
 
-def judge_product(pet: PetRead, product: ProductDetail) -> ProductSnackVerdict:
+def judge_allergy(pet: PetRead, product: ProductDetail) -> ProductSnackVerdict:
     """추천과 상품 상세가 함께 쓴다. 먹는 상품(EDIBLE)만 넣는다."""
     verdict, reason, allergens = _judge(pet, product.ingredients)
     # "육류(닭고기, 쇠고기)"처럼 여러 줄로 저장된 원료를 하나로 모은다

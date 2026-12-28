@@ -37,4 +37,4 @@ jobs:
             댓글 내용은 `claude-review-comment.md`에 쓰고, 마지막에 아래 명령으로 한 번만 올린다.
             gh pr comment ${{ github.event.pull_request.number }} --body-file claude-review-comment.md
           claude_args: |
-            --allowedTools "Read,Grep,Glob,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(git log:*)"
+            --allowedTools "Read,Grep,Glob,Write,Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(git log:*)"

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { type Alternative, findAlternatives, noPickReason, similarText } from "../alternatives";
+import { type Alternative, findAlternatives, noPickReason, similarText, verdictIds } from "../alternatives";
 import { useMemberDog } from "../hooks/useMemberDog";
+import { useSnackVerdicts } from "../hooks/useSnackVerdicts";
 import { isEdible, petFit } from "../petFit";
+import { usedExampleIngredients } from "../productInfo";
 import type { MemberDog, Product } from "../types";
 import { AlternativeCards, OriginalProduct } from "./AlternativeCards";
 import { AlternativeTable } from "./AlternativeTable";
@@ -32,11 +34,14 @@ function ProfileGuide({ loggedIn, productId }: { loggedIn: boolean; productId: s
 /** 원래 사던 상품 대신 살 수 있는 상품. 고르는 데 필요한 것만 먼저 보이고 나머지는 펼쳐 본다. */
 export function AlternativeCompare({ item }: { item: Product }) {
   const { loggedIn, profile } = useMemberDog();
+  const verdicts = useSnackVerdicts(profile.status === "ready" ? profile.dog : null, verdictIds(item));
   if (profile.status === "loading") return <p role="status" className="mt-6 text-sm">우리 아이 정보를 확인하는 중이에요.</p>;
   if (profile.status === "failed") return <p role="alert" className="mt-6 text-sm text-danger">아이 프로필을 불러오지 못했어요. 새로고침해 주세요.</p>;
 
+  if (!verdicts) return <p role="status" className="mt-6 text-sm">알레르기 원료를 확인하는 중이에요.</p>;
+
   const { dog } = profile;
-  const { picked, excluded } = findAlternatives(item, dog);
+  const { picked, excluded } = findAlternatives(item, dog, verdicts);
 
   return (
     <div className="mt-6 space-y-5">
@@ -45,7 +50,7 @@ export function AlternativeCompare({ item }: { item: Product }) {
         <>
           {dog ? <Summary best={picked[0]} dog={dog} /> : <ProfileGuide loggedIn={loggedIn} productId={item.productId} />}
           <AlternativeCards original={item} choices={picked} dogName={dog?.name} />
-          <AlternativeTable item={item} columns={[{ item, fit: dog && petFit(item, dog) }, ...picked]} />
+          <AlternativeTable item={item} columns={[{ item, fit: dog && petFit(item, dog, verdicts) }, ...picked]} />
         </>
       ) : (
         <div className="rounded-2xl border border-surface-border p-10 text-center">
@@ -59,7 +64,7 @@ export function AlternativeCompare({ item }: { item: Product }) {
         </p>
       )}
       <p className="text-xs text-foreground-muted">
-        품절{dog && ", 원료 판정, 후기"} 정보는 화면 확인용 예시예요.{isEdible(item) && " 새로 먹일 때는 포장지의 전체 원료를 확인하고 조금씩 주세요."}
+        품절{dog && ", 후기"} 정보는 화면 확인용 예시예요.{usedExampleIngredients(verdicts, dog) && " 일부 상품은 예시 원료로 판정했어요."}{isEdible(item) && " 새로 먹일 때는 포장지의 전체 원료를 확인하고 조금씩 주세요."}
       </p>
     </div>
   );

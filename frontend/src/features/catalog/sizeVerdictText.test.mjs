@@ -45,6 +45,19 @@ test("치수표에만 있고 옵션이 없는 사이즈는 살 수 없다고 알
   ]);
 });
 
+test("에이전트가 고른 맞는 사이즈의 치수와 최신 품절 상태를 보여 준다", () => {
+  const verdict = result("fit", [fit("M"), fit("L")], { recommendedSizeId: "M" });
+  const inStock = sizeVerdictText(verdict, item({ M: 0, L: 1 }), dog, "L");
+  assert.match(inStock.title, /L 사이즈/);
+  const soldOut = sizeVerdictText(verdict, item({ M: 1, L: 0 }), dog, "L");
+  assert.match(soldOut.title, /L 사이즈/);
+  assert.ok(soldOut.lines.includes("L 사이즈는 지금 품절이에요."));
+
+  const needsCheck = sizeVerdictText(verdict, item(), dog, "L", true);
+  assert.equal(needsCheck.title, "콩이에게 L 사이즈 치수는 맞아요");
+  assert.deepEqual(needsCheck.missing, []);
+});
+
 test("애매하거나 안 맞으면 추천하지 않고 이유를 보여 준다", () => {
   const loose = size("M", "ambiguous", ["ambiguous", 11], ["ambiguous", 1], ["ambiguous", -1]);
   const text = sizeVerdictText(result("ambiguous", [loose], { closestSizeId: "M" }), item(), dog);
