@@ -2,12 +2,11 @@
 import * as THREE from "three";
 import { poseBack } from "./back.js";
 import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT, POSED } from "./cloth-shader.js";
-import { TEMPLATES } from "./dress.js";
 import { makeFabric } from "./fabric.js";
 import { FUR_FRAG, furVert } from "./fur.js";
-import { withKind } from "./kinds.js";
 import { createMarks, firstHairs } from "./marks.js";
 import { nextInOrder } from "./next.js";
+import { readOutfit } from "./order.js";
 import { createPrints } from "./prints.js";
 import { STITCH_FRAG, stitchVert } from "./stitches.js";
 import { createTailor } from "./tailor.js";
@@ -106,17 +105,11 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     marks.put(next);
   }
 
-  /** 이 옷의 3D를 만들 수 있으면 { item, size, outfit }, 아니면 null */
-  function read(outfit) {
-    const item = withKind(outfit.item),
-      size = item.sizes.find((row) => row.sizeLabel === outfit.sizeLabel);
-    return size && TEMPLATES[item.templateType] ? { item, size, outfit } : null;
-  }
   const print = ({ item, outfit }) => prints.cloth(outfit.baseUrl + item.textureUrl);
 
   /** 곧 입을 것 같은 옷을 쉬는 동안 미리 만들고 무늬 그림도 받아 둔다 */
   function prepare() {
-    const next = nextInOrder(coming, worn?.outfit).map(read).filter(Boolean);
+    const next = nextInOrder(coming, worn?.outfit).map(readOutfit).filter(Boolean);
     for (const one of tailor.plan(next)) print(one).catch(() => {}); // 못 받으면 입힐 때 다시 받는다
   }
 
@@ -134,7 +127,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
         prepare();
         return true;
       }
-      const next = read(outfit);
+      const next = readOutfit(outfit);
       if (!next) throw new Error(`3D로 입힐 수 없는 옷: ${outfit.item.productId} ${outfit.sizeLabel}`);
       const { item, size } = next,
         alive = () => mine === turn,

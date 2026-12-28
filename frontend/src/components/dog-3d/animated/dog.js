@@ -10,6 +10,7 @@ import { readTones } from './tones.js';
 import { clothUniforms } from '../clothes/cloth-shader.js';
 import { backUniform } from '../clothes/back.js';
 import { createWardrobe } from '../clothes/wear.js';
+import { callAhead } from '../clothes/hire.js';
 
 // 품종마다 다른 값. 강아지 파일(dog.bin)의 머리말 breed에 들어 있고, 없으면 처음 만든 말티푸(curly-white)의 값을 쓴다.
 // reach = 털 한 올의 최대 길이(m), cm = 치수를 모를 때 쓰는 크기, ratios = 품종의 다리·머리·주둥이·꼬리 비율, rise = 목이 긴 품종의 머리를 옮기는 거리(위로, 앞으로, m), jawShut = 입을 다무는 각도,
@@ -185,6 +186,7 @@ export const LEVELS = [
 ];
 
 export async function loadDog(renderer, base, signal, level = 0) {
+  callAhead();
   const { meta, a } = await read(base + 'dog.bin', signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = { ...FIRST_DOG, ...meta.breed }, native = !meta.breed || meta.breed.native === true, motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
   motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing; motion.nod = breed.nod ?? 0;   // nod: 서 있을 때 고개를 숙이는 각도
   if (!breed.earUp) motion.earGather = ['earL', 'earR'].map(n => { const i = motion.names.indexOf(n); return gatherOf({ pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, i, meta.bones[i].at); });

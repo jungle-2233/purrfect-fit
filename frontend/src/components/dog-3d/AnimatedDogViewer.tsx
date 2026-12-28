@@ -97,11 +97,13 @@ export function AnimatedDogViewer({
   useEffect(() => {
     let stopped = false;
     let made: Stage | undefined;
+    let stopPlans = () => {};
     // 3D 도구는 브라우저에서만 돌아가서, 화면이 뜬 뒤에 불러온다.
     import("./animated/dog-stage")
       .then(async ({ createDogStage }) => {
         if (stopped || !box.current) return;
         made = createDogStage(box.current) as Stage;
+        stopPlans = watchNextOutfits((outfits) => made?.planOutfits(outfits)); // 강아지가 다 뜨기 전부터 만든다
         made.onAction((next) => latest.current.onActionChange?.(next));
         made.onStrands((strands) => latest.current.onStrandsChange?.(strands));
         await made.load(baseUrl, latest.current.size, latest.current.look);
@@ -118,6 +120,7 @@ export function AnimatedDogViewer({
       });
     return () => {
       stopped = true;
+      stopPlans();
       setLoaded(null);
       made?.dispose();
     };
@@ -142,10 +145,6 @@ export function AnimatedDogViewer({
       .then((isDone) => isDone && latest.current.onOutfitReady?.(outfit)) // 그사이 다른 옷을 골랐으면 알리지 않는다
       .catch(() => latest.current.onOutfitError?.());
   }, [stage, outfit]);
-
-  useEffect(() => {
-    if (stage) return watchNextOutfits((outfits) => stage.planOutfits(outfits));
-  }, [stage]);
 
   useEffect(() => {
     stage?.setStill(still);

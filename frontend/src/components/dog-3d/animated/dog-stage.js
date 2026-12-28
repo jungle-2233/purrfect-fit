@@ -42,6 +42,7 @@ export function createDogStage(box) {
 
   const stopping = new AbortController();
   let dog = null;
+  let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   let still = false;
   let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 그린다
   let last = 0;
@@ -142,6 +143,7 @@ export function createDogStage(box) {
       if (stopping.signal.aborted) { loaded.dispose(); return; }
       dog = loaded;
       dog.onRedraw = redraw;
+      dog.planOutfits(coming); // 치수를 받으면 바로 만들기 시작한다
       scene.add(dog.group);
       const [yaw, pitch] = START.map(THREE.MathUtils.degToRad);
       camera.position.setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw).add(controls.target);
@@ -177,8 +179,11 @@ export function createDogStage(box) {
         redraw();
       }
     },
-    /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 누르면 바로 입는다. */
-    planOutfits(outfits) { dog.planOutfits(outfits); },
+    /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 누르면 바로 입는다. 강아지를 불러오는 동안에도 부를 수 있다. */
+    planOutfits(outfits) {
+      coming = outfits;
+      dog?.planOutfits(outfits);
+    },
     setStill(on) {
       still = on;
       if (still) { settle(); quality.finest(); }
