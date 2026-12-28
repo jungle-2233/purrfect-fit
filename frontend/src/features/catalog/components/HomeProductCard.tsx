@@ -5,18 +5,21 @@ import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { useQuickAdd } from "@/entities/cart/useQuickAdd";
 import { getHomeProductMeta } from "../homeData";
+import { useReviewCount } from "../hooks/useReviewCount";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { wearProduct } from "@/entities/product/wornProduct";
 import type { Product } from "../types";
 
 export interface HomeProductCardProps {
-  product: Product;
+  product: Pick<Product, "productId" | "name" | "brand" | "imageUrl" | "imageFit" | "price">
+    & Partial<Pick<Product, "option" | "selected" | "unitPrice">>;
   personalized?: boolean;
   rank?: number;
   reason?: string;
   tone?: "safe" | "neutral";
   action?: "quick_buy" | "try_on" | "buy_detail";
+  recommendation?: { petId: string; sizeId?: string | null; sizeLabel?: string | null };
 }
 
 function BagIcon() {
@@ -45,18 +48,27 @@ export function HomeProductCard({
   reason,
   tone = "safe",
   action,
+  recommendation,
 }: HomeProductCardProps) {
   const { liked, toggle } = useWishlist(product.productId);
-  const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected);
+  const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected ?? "");
   const [addedNotice, setAddedNotice] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
-  const { unit, reviewCount } = getHomeProductMeta(product);
+  const { unit } = getHomeProductMeta(product);
+  const reviewCount = useReviewCount(product.productId);
 
   const imgBoxCls = personalized
     ? "bg-white border-[#efe4da]"
     : "bg-[#f7f6f5] border-[#f0ece9]";
   const imgPadCls = product.imageFit === "contain" ? "p-3" : "";
-  const canAdd = ready && product.unitPrice !== null;
+  const canAdd = ready && typeof product.unitPrice === "number";
+  const productPath = `/products/${product.productId}`;
+  const detailParams = new URLSearchParams();
+  if (recommendation) {
+    detailParams.set("petId", recommendation.petId);
+    if (recommendation.sizeId) detailParams.set("sizeId", recommendation.sizeId);
+  }
+  const detailHref = recommendation ? `${productPath}?${detailParams}` : productPath;
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -71,7 +83,7 @@ export function HomeProductCard({
 
   return (
     <article className="group flex flex-col justify-between">
-      <Link href={`/products/${product.productId}`} className="block">
+      <Link href={detailHref} className="block">
         <div
           className={`relative aspect-square w-full overflow-hidden rounded-[8px] border ${imgBoxCls} ${imgPadCls}`}
         >
@@ -120,7 +132,7 @@ export function HomeProductCard({
           {!personalized && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#8b7e76]">
               <span>{unit}</span>
-              {reviewCount !== null && <span>· 후기 {reviewCount}</span>}
+              {!!reviewCount && <span>· 후기 {reviewCount}</span>}
             </div>
           )}
           {reason && (
@@ -151,7 +163,7 @@ export function HomeProductCard({
             <span>{addedNotice ? "장바구니에 담았어요" : "장바구니 담기"}</span>
           </button>
           {error && <p role="alert" className="mt-1 text-[11px] text-danger">
-            {error} <Link className="underline" href={`/products/${product.productId}`}>상품 상세 보기</Link>
+            {error} <Link className="underline" href={detailHref}>상품 상세 보기</Link>
           </p>}
         </div>
       )}
@@ -171,10 +183,12 @@ export function HomeProductCard({
       {action === "buy_detail" && (
         <div className="mt-3">
           <Link
-            href={`/products/${product.productId}`}
+            href={detailHref}
             className="block w-full rounded-[6px] bg-brand py-2 text-center text-[13px] font-bold text-white transition hover:bg-brand-hover"
           >
-            구매하기
+            {recommendation?.sizeLabel
+              ? `${recommendation.sizeLabel} 옵션 보기`
+              : recommendation ? "원료 확인하기" : "구매하기"}
           </Link>
         </div>
       )}

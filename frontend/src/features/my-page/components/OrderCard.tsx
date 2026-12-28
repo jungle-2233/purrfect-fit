@@ -58,7 +58,10 @@ export function OrderCard({ order, isDelivered }: { order: Receipt; isDelivered:
           <OrderItem key={`${item.productId}:${item.optionId ?? item.option}`} item={item} />
         ))}
       </ul>
-      <p className="mt-4 flex flex-wrap items-center justify-between gap-x-3 border-t border-(--line) pt-3">
+      <p className="mt-3 text-right">
+        <Link href="/my-page/reviews" className="text-[13px] font-bold text-(--brand) hover:underline">후기 쓰기 ›</Link>
+      </p>
+      <p className="mt-3 flex flex-wrap items-center justify-between gap-x-3 border-t border-(--line) pt-3">
         <span className="text-[13px] text-(--sub)">테스트 결제 완료 · 배송비 {order.shipping ? won(order.shipping) : "무료"}</span>
         <span className="text-sm font-bold">총 {won(order.total)}</span>
       </p>

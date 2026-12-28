@@ -13,9 +13,10 @@ import { IngredientTable } from "./IngredientTable";
 const toneText = { good: "text-safe", check: "text-warn", bad: "text-danger" };
 
 /** 원료별 판정 표와 같은 종류 상품 비교표 */
-export function IngredientCheck({ item }: { item: PurchaseProduct }) {
+export function IngredientCheck({ item, recommendedPetId }: { item: PurchaseProduct; recommendedPetId?: string }) {
   const { profile } = useMemberDog();
-  const dog = profile.status === "ready" ? profile.dog : null;
+  const currentDog = profile.status === "ready" ? profile.dog : null;
+  const dog = !recommendedPetId || currentDog?.petId === recommendedPetId ? currentDog : null;
   const others = products.filter((product) => product.category === item.category && product.productId !== item.productId);
   const compared = selectProducts([item.productId, ...others.slice(0, 2).map((product) => product.productId)]);
   const verdicts = useSnackVerdicts(dog, [...new Set([item.productId, ...compared.map((product) => product.productId)])]);

@@ -1,5 +1,3 @@
-import { SAMPLE_CATALOG } from "@/entities/product/catalog";
-import type { MockPetProfile } from "@/entities/pet/types";
 import { selectProducts, vestId } from "./catalog";
 import type { Product } from "./types";
 
@@ -109,15 +107,12 @@ const EXTRA_UNIT_LABEL: Record<string, string> = {
   [vestId]: "S · M · L",
 };
 
-const reviewCountById = new Map(
-  SAMPLE_CATALOG.map((item) => [item.productId, item.review.sampleCount]),
-);
-
-export function getHomeProductMeta(product: Product): { unit: string; reviewCount: number | null } {
+export function getHomeProductMeta(
+  product: Pick<Product, "productId"> & Partial<Pick<Product, "option" | "selected">>,
+): { unit: string } {
   const unit = EXTRA_UNIT_LABEL[product.productId]
-    ?? (product.option === "사이즈" ? "S · M · L" : product.selected);
-  const reviewCount = reviewCountById.get(product.productId) ?? null;
-  return { unit, reviewCount };
+    ?? (product.option === "사이즈" ? "S · M · L" : product.selected ?? "");
+  return { unit };
 }
 
 export function getBestProducts(tab: BestTabKey): Product[] {
@@ -129,70 +124,4 @@ export function getBestProducts(tab: BestTabKey): Product[] {
   };
 
   return selectProducts(tabIds[tab]).slice(0, 4);
-}
-
-export interface PersonalizedHomeItem {
-  product: Product;
-  reason: string;
-  tone: "safe" | "neutral";
-  action: "quick_buy" | "try_on" | "buy_detail";
-}
-
-// 콩이 프로필은 닭 알레르기 확정이므로 닭 포함 사료(와이즈테일)는 맞춤 추천에서 제외한다.
-const PERSONALIZED_IDS = [
-  "d489b7d8-5fcf-460a-9486-417548256161",
-  "c536a528-9a17-445b-8cd7-52ad51c749b4",
-  "a0b5c680-d5bd-4dda-aabe-c6992958610e",
-  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
-];
-
-export function getPersonalizedHomeItems(activePet: MockPetProfile | null): PersonalizedHomeItem[] {
-  // 선택된 반려동물이 없을 때 기본 프로필(콩이) 기준으로 오인되지 않도록 빈 배열을 반환한다.
-  if (!activePet) {
-    return [];
-  }
-
-  const products = selectProducts(PERSONALIZED_IDS);
-  const isBori = activePet.petId === "pet-bori";
-
-  return products.map((product): PersonalizedHomeItem => {
-    if (product.productId === "d489b7d8-5fcf-460a-9486-417548256161") {
-      return isBori
-        ? { product, reason: "등 길이 입력 후 확인 권장", tone: "neutral", action: "quick_buy" }
-        : { product, reason: "M 권장 · 가슴 3cm 여유 (예시)", tone: "safe", action: "quick_buy" };
-    }
-
-    if (product.productId === "c536a528-9a17-445b-8cd7-52ad51c749b4") {
-      return isBori
-        ? { product, reason: "가슴 42cm 조절 범위 안", tone: "safe", action: "quick_buy" }
-        : { product, reason: "가슴 조절 범위 안 · H형", tone: "safe", action: "quick_buy" };
-    }
-
-    if (product.productId === "a0b5c680-d5bd-4dda-aabe-c6992958610e") {
-      return isBori
-        ? { product, reason: "소포장 첫 급여용", tone: "safe", action: "quick_buy" }
-        : { product, reason: "연어 원료 · 닭 미포함", tone: "safe", action: "quick_buy" };
-    }
-
-    return isBori
-      ? { product, reason: "부드러운 식감 · 훈련용", tone: "safe", action: "quick_buy" }
-      : { product, reason: "연어 원료 · 닭 미포함", tone: "safe", action: "quick_buy" };
-  });
-}
-
-export function getPetSubtitle(activePet: MockPetProfile | null): string {
-  if (!activePet) {
-    return "반려동물을 선택하면 치수와 원료 기준 추천을 보여드려요.";
-  }
-
-  const measureParts = [
-    activePet.chestCm !== null ? `가슴 ${activePet.chestCm}cm` : null,
-    activePet.backLengthCm !== null ? `등 ${activePet.backLengthCm}cm` : "등 길이 미입력",
-  ].filter(Boolean);
-
-  const allergyPart = activePet.confirmedAllergens.length > 0
-    ? `${activePet.confirmedAllergens.join(", ")} 알레르기 기준`
-    : "등록된 알레르기 없음";
-
-  return `${measureParts.join(" · ")} · ${allergyPart}으로 골랐어요.`;
 }

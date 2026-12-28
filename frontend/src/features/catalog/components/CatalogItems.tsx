@@ -20,6 +20,12 @@ function CatalogCard({ product }: { product: ProductSummary }) {
         <p className="mt-3 text-xs text-foreground-muted">{product.brand}</p>
         <h2 className="mt-1 font-medium group-hover:underline">{product.name}</h2>
         <p className="mt-1 text-lg font-bold">{won(product.price)}</p>
+        {product.reviewCount > 0 && (
+          <p className="mt-1 text-xs text-foreground-muted">
+            {product.ratingAverage !== null && <><span aria-hidden="true" className="text-amber-600">★</span> <span className="sr-only">별점 </span>{product.ratingAverage.toFixed(1)} · </>}
+            후기 {product.reviewCount}
+          </p>
+        )}
       </Link>
       <button type="button" onClick={toggle} aria-pressed={liked} aria-label={product.name + " 찜하기"}
         className="absolute right-2 top-2 rounded-full bg-white/90 p-2 shadow-sm">

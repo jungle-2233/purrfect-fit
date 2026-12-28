@@ -25,13 +25,27 @@ export interface ClothingTurnResponse {
   petId: string;
   reply: string;
   conditions: string[];
+  activeConditions: string[];
   nextAction: string | null;
+  sessionId: string;
   catalogMatches: { items: ProductSummary[]; total: number } | null;
   result: {
     recommended: ClothingRecommendation[];
     needsCheck: ClothingRecommendation[];
     excluded: ClothingRecommendation[];
   } | null;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface ChatSession {
+  sessionId: string;
+  petId: string;
+  messages: ChatMessage[];
+  activeConditions: string[];
 }
 
 export type IntentKind =
@@ -87,7 +101,7 @@ export interface EvaluatedProduct {
 export type WorkspaceView = "recommend" | "closet" | "results";
 
 /** 화면이 바뀌는 방법. slide: 버튼으로 바꿔 옆으로 밀기, unfold: 조건을 보내 추천 후보 상자가 펼쳐지며 보던 상품을 밀어내기 */
-export type ViewArrival = "slide" | "unfold";
+export type ViewArrival = "slide" | "unfold" | "replace";
 
 export type ScenarioId =
   | "home"

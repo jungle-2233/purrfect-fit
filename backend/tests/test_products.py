@@ -14,6 +14,7 @@ from app.products.convert_tags import convert_tags
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
 from app.products.service import PAGE_SIZE, search_candidate_products
 from app.products.tags import validate_tags
+from app.reviews.models import Review
 from app.seller.models import SellerProductConfig, SellerStore
 
 
@@ -353,3 +354,23 @@ def test_tag_conversion(client, db):
         check(vest, ["가을겨울", "가을"])
         vest.is_active, config.sale_status = False, "pending_review"
         db.flush()
+
+
+def test_list_and_detail_show_review_count_and_average(client, db):
+    rated = add_product(db, "후기 있는 상품")
+    empty = add_product(db, "후기 없는 상품")
+    db.add_all(
+        [
+            Review(product_id=rated, source="example", rating=5),
+            Review(product_id=rated, source="example", rating=4),
+            Review(product_id=rated, source="collected"),  # 별점이 없으면 평균에서 뺀다
+        ]
+    )
+    db.flush()
+
+    items = client.get("/api/products", params={"q": "후기"}).json()["items"]
+    found = {item["productId"]: (item["reviewCount"], item["ratingAverage"]) for item in items}
+    assert found == {str(rated): (3, 4.5), str(empty): (0, None)}
+
+    detail = client.get(f"/api/products/{rated}").json()
+    assert (detail["reviewCount"], detail["ratingAverage"]) == (3, 4.5)

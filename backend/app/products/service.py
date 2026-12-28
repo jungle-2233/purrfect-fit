@@ -16,6 +16,7 @@ from app.products.models import (
 )
 from app.products.schemas import ImageBlock, ProductDetail, ProductPage, ProductSort, ProductSummary
 from app.products.tags import SEARCH_ALIASES
+from app.reviews.service import ReviewStats, review_stats
 from app.seller.models import SellerProductConfig
 
 PAGE_SIZE = 20
@@ -56,7 +57,7 @@ def search_candidate_products(
     return list(db.scalars(stmt))
 
 
-def _summary(product: Product, is_sold_out: bool) -> ProductSummary:
+def _summary(product: Product, is_sold_out: bool, stats: ReviewStats) -> ProductSummary:
     return ProductSummary(
         product_id=product.id,
         name=product.name,
@@ -65,6 +66,8 @@ def _summary(product: Product, is_sold_out: bool) -> ProductSummary:
         price=product.price,
         image_url=build_public_image_url(product.s3_key),
         is_sold_out=is_sold_out,
+        review_count=stats.count,
+        rating_average=stats.rating_average,
     )
 
 
@@ -124,8 +127,10 @@ def list_products(
         )
         rows = db.execute(
             stmt.options(fields).order_by(order, Product.id).offset(offset).limit(PAGE_SIZE)
-        )
-        items = [_summary(product, sold_out) for product, sold_out in rows]
+        ).all()
+        # 카드마다 따로 세지 않게 이 페이지의 후기 개수와 평균 별점을 한 번에 센다
+        stats = review_stats(db, [product.id for product, _ in rows])
+        items = [_summary(product, sold_out, stats[product.id]) for product, sold_out in rows]
     return ProductPage(items=items, total=total, page=page, page_size=PAGE_SIZE)
 
 
@@ -186,7 +191,7 @@ def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
             if isinstance(key, str) and key.strip():
                 description.append(ImageBlock(type="image", image_url=build_public_image_url(key)))
     return ProductDetail(
-        **_summary(product, sold_out).model_dump(),
+        **_summary(product, sold_out, review_stats(db, [product.id])[product.id]).model_dump(),
         sizes=sizes,
         options=options,
         ingredients=ingredients,

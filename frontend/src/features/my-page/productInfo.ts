@@ -1,5 +1,5 @@
 import { products } from "@/entities/product/shopProducts";
-import { CHOICES } from "./reviews";
+import { CHOICES } from "@/entities/review/answers";
 
 type ShopProduct = (typeof products)[number];
 export type Question = { name: string; title: string; blank: string; choices: { code: string; label: string }[] };

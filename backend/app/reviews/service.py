@@ -8,11 +8,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
+from app.core import storage
+from app.core.images import Image
 from app.orders.models import Order, OrderItem
 from app.pets import service as pets_service
 from app.products.models import Product, ProductOption, ProductSize
-from app.reviews.models import Review
+from app.reviews.models import Review, ReviewImage
 from app.reviews.schemas import ReviewCreate, ReviewList, ReviewRead, ReviewUpdate
+
+MAX_IMAGES = 5
 
 
 class ReviewStats(NamedTuple):
@@ -46,7 +50,7 @@ def list_product_reviews(db: Session, product_id: UUID, limit: int, offset: int)
     return ReviewList(
         total_count=stats.count,
         rating_average=stats.rating_average,
-        reviews=[_read(review) for review in reviews],
+        reviews=_read(db, list(reviews)),
     )
 
 
@@ -56,7 +60,7 @@ def list_my_reviews(db: Session, user_id: UUID) -> list[ReviewRead]:
         .where(Review.user_id == user_id)
         .order_by(Review.created_at.desc(), Review.id)
     )
-    return [_read(review) for review in reviews]
+    return _read(db, list(reviews))
 
 
 def create_review(db: Session, user_id: UUID, data: ReviewCreate) -> ReviewRead:
@@ -67,6 +71,8 @@ def create_review(db: Session, user_id: UUID, data: ReviewCreate) -> ReviewRead:
     )
     if item is None:  # 남의 구매도 있는지 알 수 없게 똑같이 404로 답한다
         raise HTTPException(404, "구매한 상품을 찾을 수 없습니다.")
+    if item.status != "delivered":  # 받아 보지 않은 상품의 후기는 받지 않는다
+        raise HTTPException(409, "배송이 끝난 상품에만 후기를 쓸 수 있습니다.")
     if db.scalar(select(Review.id).where(Review.order_item_id == item.id)) is not None:
         raise HTTPException(409, "이 구매에는 이미 후기를 썼습니다.")
 
@@ -96,7 +102,7 @@ def create_review(db: Session, user_id: UUID, data: ReviewCreate) -> ReviewRead:
     except IntegrityError as error:  # 같은 구매에 동시에 두 번 쓴 경우
         db.rollback()
         raise HTTPException(409, "이 구매에는 이미 후기를 썼습니다.") from error
-    return _read(review)
+    return _read(db, [review])[0]
 
 
 def update_review(db: Session, user_id: UUID, review_id: UUID, data: ReviewUpdate) -> ReviewRead:
@@ -112,18 +118,57 @@ def update_review(db: Session, user_id: UUID, review_id: UUID, data: ReviewUpdat
     for field, value in values.items():
         setattr(review, field, value)
     db.commit()
-    return _read(review)
+    return _read(db, [review])[0]
 
 
 def delete_review(db: Session, user_id: UUID, review_id: UUID) -> None:
     """DB에서 실제로 지운다. 지우면 그 구매에 다시 후기를 쓸 수 있다."""
-    db.delete(_find(db, user_id, review_id))
+    review = _find(db, user_id, review_id, lock=True)
+    keys = [row.s3_key for row in _images(db, [review_id])]
+    db.delete(review)  # review_images 줄은 DB가 함께 지운다
     db.commit()
+    for key in keys:
+        storage.delete_image(key)
 
 
-def _find(db: Session, user_id: UUID, review_id: UUID) -> Review:
+def add_image(db: Session, user_id: UUID, review_id: UUID, image: Image) -> ReviewRead:
+    """후기에 사진 한 장을 더한다. 화면은 후기를 저장한 뒤 사진을 한 장씩 올린다."""
+    _find(db, user_id, review_id)
+    _check_image_count(db, review_id)  # 꽉 찬 후기는 파일을 저장하기 전에 거절한다
+    db.commit()  # 파일을 저장하는 동안 DB 연결을 붙잡지 않는다
+    key = storage.save_image(f"reviews/{review_id}", image)
+    try:
+        # 동시에 올려도 5장을 넘지 않게 후기 줄을 잠그고 다시 센다
+        review = _find(db, user_id, review_id, lock=True)
+        count = _check_image_count(db, review_id)
+        db.add(ReviewImage(review_id=review_id, s3_key=key, sort_order=count + 1))
+        db.commit()
+    except Exception:
+        storage.delete_image(key)
+        raise
+    return _read(db, [review])[0]
+
+
+def _check_image_count(db: Session, review_id: UUID) -> int:
+    count = len(_images(db, [review_id]))
+    if count >= MAX_IMAGES:
+        raise HTTPException(409, f"사진은 {MAX_IMAGES}장까지 올릴 수 있습니다.")
+    return count
+
+
+def _images(db: Session, review_ids: Collection[UUID]) -> list[ReviewImage]:
+    rows = db.scalars(
+        select(ReviewImage)
+        .where(ReviewImage.review_id.in_(review_ids))
+        .order_by(ReviewImage.sort_order, ReviewImage.id)
+    )
+    return list(rows)
+
+
+def _find(db: Session, user_id: UUID, review_id: UUID, lock: bool = False) -> Review:
     # 모아 온 후기와 예시 후기는 user_id가 없어 아무도 고치거나 지울 수 없다
-    review = db.scalar(select(Review).where(Review.id == review_id, Review.user_id == user_id))
+    query = select(Review).where(Review.id == review_id, Review.user_id == user_id)
+    review = db.scalar(query.with_for_update() if lock else query)
     if review is None:  # 남의 후기도 있는지 알 수 없게 똑같이 404로 답한다
         raise HTTPException(404, "후기를 찾을 수 없습니다.")
     return review
@@ -159,10 +204,16 @@ def _check_answers(
             raise HTTPException(422, f"{groups[name]} 공통코드에 없는 값입니다: {value}")
 
 
-def _read(review: Review) -> ReviewRead:
+def _read(db: Session, reviews: list[Review]) -> list[ReviewRead]:
+    urls: dict[UUID, list[str]] = {review.id: [] for review in reviews}
+    for row in _images(db, list(urls)):
+        urls[row.review_id].append(storage.image_url(row.s3_key))
     fields = ReviewRead.model_fields.keys() - {"review_id", "image_urls"}
-    return ReviewRead(
-        review_id=review.id,
-        image_urls=[],  # shortcut: 사진 올리기가 아직 없다, 만들 때 review_images에서 채운다
-        **{field: getattr(review, field) for field in fields},
-    )
+    return [
+        ReviewRead(
+            review_id=review.id,
+            image_urls=urls[review.id],
+            **{field: getattr(review, field) for field in fields},
+        )
+        for review in reviews
+    ]

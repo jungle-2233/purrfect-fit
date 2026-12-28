@@ -10,6 +10,7 @@ from scipy.spatial import cKDTree
 
 from . import coat, rig
 from .binio import Bin
+from .memory import in_pieces
 from .shape import CORES, field, fold, nrm, sdf, step
 
 GROWN = 90_000  # 그늘을 계산할 때 심는 털 수
@@ -70,7 +71,9 @@ class _Shade:
             ok = ((q >= 0) & (q < SHAPE)).all(1)
             np.add.at(fur, tuple(q[ok].T), (length * width[:, None] / 3).reshape(-1)[ok])
         fur /= CELL**3
-        self.density = _blur(fur, 0.8) + solid * 900
+        self.density = _blur(fur, 0.8)
+        solid *= 900  # 격자 하나가 100MB라 새로 만들지 않고 그 자리에서 계산한다
+        self.density += solid
         self.curl = _blur(fur, 1.5)
         self.k = B.shade * 222e3 / len(pos)
 
@@ -144,8 +147,9 @@ def _light_fur(B, H, shade):
         )
         k = sleek[i]
         flat = getattr(B, "FLATAO", 0.0) * k[:, None]
-        ao[i] += (ao[g][j].mean(1) - ao[i]) * k[:, None]
-        sun[i] += (sun[g][j].mean(1) - sun[i]) * k
+        ao_g, sun_g = ao[g], sun[g]
+        ao[i] += (in_pieces(lambda at: ao_g[j[at]].mean(1), len(i)) - ao[i]) * k[:, None]
+        sun[i] += (in_pieces(lambda at: sun_g[j[at]].mean(1), len(i)) - sun[i]) * k
         ao[i] = (
             ao[i] * (1 - flat) + ao[i].mean(1, keepdims=True) * np.linspace(0.92, 1.06, K) * flat
         )
@@ -327,6 +331,7 @@ def bake(B, body, name="made"):
     H = {k: v[order] for k, v in H.items()}
     width = H["rad"] * 4.6  # 웹에서 그리는 굵기
     shade = _Shade(B, H["pos"], width, solid.result())
+    del solid
     ao, sun, normal, sleek, eye = _light_fur(B, H, shade)
 
     file = _File()

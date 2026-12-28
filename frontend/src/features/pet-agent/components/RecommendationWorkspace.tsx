@@ -1,7 +1,6 @@
 "use client";
 
-import { useRef } from "react";
-import type { DogProfile } from "@/entities/pet/types";
+import { useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { WORKSPACE_HEIGHTS } from "../closetLayout";
 import { emptyHomeText } from "../homeProducts";
@@ -13,7 +12,7 @@ import { useCardAction } from "../try-on/useCardAction";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
-import { ClothingTurnResults } from "./ClothingTurnResults";
+import { ClothingSearchSkeleton, ClothingTurnResults } from "./ClothingTurnResults";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
 import { ProposalBanner } from "./ProposalBanner";
@@ -27,25 +26,28 @@ const SWITCH_BUTTON =
 /** 이 탭에서 마지막에 보던 상태로 시작한다. 없으면 추천 상품 화면으로 시작한다. */
 export function RecommendationWorkspace() {
   const profile = useDogProfile();
-  const activePet = profile.status === "ready" ? profile.dog : null;
-  const start = useWorkspaceStart(profile.status === "loading" ? undefined : activePet?.petId ?? null);
-  const profileNotice = profile.status === "loading"
-    ? "등록한 반려견을 확인하는 중이에요."
-    : profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요." : null;
+  const petId = profile.status === "ready" ? profile.dog?.petId : null;
+  const start = useWorkspaceStart(profile.status === "loading" ? undefined : petId ?? null);
 
   return (
     <>
       {start.owner === null && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
-      <Workspace key={start.key} start={start} activePet={activePet} profileNotice={profileNotice} />
+      <Workspace key={start.key} start={start} profile={profile} />
     </>
   );
 }
 
-function Workspace({ start, activePet, profileNotice }: {
+function Workspace({ start, profile }: {
   start: WorkspaceStart;
-  activePet: DogProfile | null;
-  profileNotice: string | null;
+  profile: ReturnType<typeof useDogProfile>;
 }) {
+  const activePet = profile.status === "ready" ? profile.dog : null;
+  const profileNotice = profile.status === "loading"
+    ? "등록한 반려견을 확인하는 중이에요."
+    : profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요." : null;
+  const profilePrompt = profile.status === "ready" && profile.needsLogin
+    ? "로그인하면 등록한 반려견에게 맞는 옷을 찾아드려요."
+    : "반려견을 등록하면 아이에게 맞는 옷을 찾아드려요.";
   const {
     snapshot,
     scenarioId,
@@ -71,28 +73,45 @@ function Workspace({ start, activePet, profileNotice }: {
     handleTogglePin,
     handleDismissMismatch,
   } = useRecommendationWorkspace(activePet, start.snapshot);
-  const chat = useClothingTurn(activePet?.petId ?? null);
+  const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
-  const view = turn && demoView !== "closet" ? "results" : demoView;
+  const isSending = turn?.status === "sending";
+  const resultTurn = turn?.status === "answered" ? turn : undefined;
+  const [isBrowsingRecommendations, setIsBrowsingRecommendations] = useState(false);
+  const showLiveResults = Boolean(turn && turn.status !== "restored" && turn.status !== "needs_profile" && !isBrowsingRecommendations);
+  const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
   const turnNotice: ConversationNotice | null = turn && {
     userText: turn.text,
     intent: turn.status === "answered"
       ? (turn.answer.status === "clarification" ? "missing_info" : "search")
-      : turn.status === "failed" ? "ai_failure" : "search",
+      : turn.status === "needs_profile" ? "missing_info" : turn.status === "failed" ? "ai_failure" : "search",
     replyMessage: turn.status === "answered" ? turn.answer.reply
-      : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
+      : turn.status === "restored" ? turn.reply
+        : turn.status === "needs_profile" ? profileNotice ?? profilePrompt
+          : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
   };
   const paneScrollRef = useRef(start.scroll?.pane ?? 0);
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
 
-  const send = () => {
-    const text = inputText.trim();
-    if (!text || turn?.status === "sending") return;
+  const send = (text = inputText.trim()) => {
+    if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
+    setIsBrowsingRecommendations(false);
     setInputText("");
-    void chat.send(text);
+    void chat.send(text, draft => setInputText(current => current || draft));
     if (demoView === "closet") handleCloseCloset();
+  };
+
+  const showRecommendations = () => {
+    setIsBrowsingRecommendations(true);
+    handleShowHome();
+  };
+
+  const startNewChat = () => {
+    chat.clear();
+    setInputText("");
+    showRecommendations();
   };
 
   const handleRelaxBlockingCondition = () => {
@@ -114,13 +133,18 @@ function Workspace({ start, activePet, profileNotice }: {
       >
         <StagePanel
           activePet={activePet}
-          profileNotice={profileNotice}
+          profileNotice={chat.isRestoring ? "이전 대화를 불러오는 중이에요."
+            : turn?.status === "restored" && turn.conflict
+              ? "대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요."
+              : profileNotice}
           lastNotice={turnNotice || lastNotice}
+          liveConversation={turn ? { previousMessages: chat.previousMessages, activeConditions: chat.activeConditions } : undefined}
           inputText={inputText}
           onChangeInput={setInputText}
-          onSend={send}
-          isSending={turn?.status === "sending"}
-          onRetry={turn?.status === "failed" && activePet ? () => void chat.send(turn.text) : undefined}
+          onSend={() => send()}
+          isSending={isSending || chat.isRestoring || profile.status === "loading"}
+          onRetry={turn?.status === "failed" && activePet ? () => send(turn.text) : undefined}
+          onStartNewChat={activePet && turn ? startNewChat : undefined}
           stageRef={stageRef}
         />
 
@@ -136,10 +160,7 @@ function Workspace({ start, activePet, profileNotice }: {
                 {view !== "recommend" && (
                   <button
                     type="button"
-                    onClick={view === "closet" ? handleCloseCloset : () => {
-                      chat.clear();
-                      handleShowHome();
-                    }}
+                    onClick={view === "closet" ? handleCloseCloset : showRecommendations}
                     className={SWITCH_BUTTON}
                   >
                     추천 상품
@@ -153,7 +174,7 @@ function Workspace({ start, activePet, profileNotice }: {
               </div>
             </div>
 
-            {(!turn || view === "closet") && <div className="mb-[6px] mt-[8px] shrink-0">
+            {(!showLiveResults || view === "closet") && <div className="mb-[6px] mt-[8px] shrink-0">
               <CategoryTabs
                 categoryTab={categoryTab}
                 onChangeCategory={setCategoryTab}
@@ -163,7 +184,7 @@ function Workspace({ start, activePet, profileNotice }: {
 
             <ProductArea
               view={view}
-              arrival={turn ? "unfold" : arrival}
+              arrival={showLiveResults && view === "results" ? "replace" : arrival}
               contentKey={`${scenarioId}/${view}/${categoryTab}/${turn?.text ?? ""}`}
               paneScrollRef={paneScrollRef}
               noticeText={noticeText}
@@ -179,8 +200,17 @@ function Workspace({ start, activePet, profileNotice }: {
                   wornProductId={wornProductId}
                   onAction={onCardAction}
                 />
-              ) : turn ? (
-                turn.status === "answered" && <ClothingTurnResults answer={turn.answer} />
+              ) : showLiveResults ? (
+                <div className="pt-6" aria-busy={isSending}>
+                  {isSending && <ClothingSearchSkeleton />}
+                  {resultTurn && (
+                    <ClothingTurnResults
+                      answer={resultTurn.answer}
+                      wornProductId={wornProductId}
+                      onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
+                    />
+                  )}
+                </div>
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
                   <ConditionChips

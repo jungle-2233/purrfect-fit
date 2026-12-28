@@ -23,6 +23,7 @@ import { useTryOn } from "../try-on/useTryOn";
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
 const DEMO_DOG_TEXT = { label: "콩이 미리보기", loading: "콩이를 불러오는 중이에요" };
 const DOG_URL = "/dogs/curly-white/";
+const SHOW_TEST_PICKERS = process.env.NODE_ENV !== "production";
 
 const ACTIONS: { action: DogAction; label: string }[] = [
   { action: "lick", label: "바닥 핥기" },
@@ -36,7 +37,7 @@ interface PetStageProps {
   stageRef: RefObject<HTMLDivElement | null>;
 }
 
-/** 말풍선 아래 강아지 자리: 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼 */
+/** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({ size, stageRef }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -46,7 +47,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
-  const tryOn = useTryOn(breedTest.measured);
+  const tryOn = useTryOn(profile);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
@@ -57,7 +58,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
 
   return (
     <>
-      <div ref={stageRef} className="relative h-[410px] scroll-mt-[90px] lg:h-auto lg:min-h-[260px] lg:flex-1">
+      <div ref={stageRef} className="relative h-[240px] scroll-mt-[90px] sm:h-[300px] lg:order-1 lg:h-auto lg:min-h-[260px] lg:flex-1">
         <div className="absolute inset-x-0 bottom-0 top-[8px]">
           {isMine && !isWaiting && (
             <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
@@ -118,27 +119,29 @@ export function PetStage({ size, stageRef }: PetStageProps) {
           )}
         </div>
       </div>
-      {/* 테스트용. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 강아지 아래에 놓는다. 지울 때는 dress-test, breed-test 폴더와 함께 지운다. */}
-      <div className="mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
-        <DressTestPicker
-          clothes={dressTest.clothes}
-          worn={dressTest.outfit?.item ?? null}
-          sizeLabel={dressTest.sizeLabel}
-          fit={dressTest.fit}
-          isBreedAverage={breedTest.isBreedAverage}
-          error={dressTest.error}
-          onToggle={(item) => {
-            wearProduct(null);
-            dressTest.toggle(item);
-          }}
-          onPickSize={dressTest.pickSize}
-        />
-        <BreedTestPicker
-          breedId={breedTest.breedId}
-          strands={strands}
-          onPick={breedTest.setBreedId}
-        />
-      </div>
+      {/* 개발용. 배포된 사이트에서는 숨긴다. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
+      {SHOW_TEST_PICKERS && (
+        <div className="order-last mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
+          <DressTestPicker
+            clothes={dressTest.clothes}
+            worn={dressTest.outfit?.item ?? null}
+            sizeLabel={dressTest.sizeLabel}
+            fit={dressTest.fit}
+            isBreedAverage={breedTest.isBreedAverage}
+            error={dressTest.error}
+            onToggle={(item) => {
+              wearProduct(null);
+              dressTest.toggle(item);
+            }}
+            onPickSize={dressTest.pickSize}
+          />
+          <BreedTestPicker
+            breedId={breedTest.breedId}
+            strands={strands}
+            onPick={breedTest.setBreedId}
+          />
+        </div>
+      )}
     </>
   );
 }

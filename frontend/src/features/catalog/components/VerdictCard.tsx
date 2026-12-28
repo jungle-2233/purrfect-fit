@@ -50,13 +50,17 @@ function Verdict({ productId, dog }: { productId: string; dog: MemberDog }) {
 }
 
 /** 먹는 상품에만 쓴다. 다른 상품은 판정 API가 422로 답한다. */
-export function VerdictCard({ productId, dog, loggedIn }: { productId: string; dog: MemberDog | null; loggedIn: boolean }) {
+export function VerdictCard({ productId, dog, loggedIn, recommendedPetId }: {
+  productId: string; dog: MemberDog | null; loggedIn: boolean; recommendedPetId?: string;
+}) {
   if (dog) return <Verdict productId={productId} dog={dog} />;
+  const productPath = `/products/${productId}`;
+  const next = recommendedPetId ? `${productPath}?${new URLSearchParams({ petId: recommendedPetId })}` : productPath;
   return (
     <section aria-labelledby="allergy-verdict" className={`rounded-2xl border px-5 py-3.5 ${plain.card}`}>
       <h2 id="allergy-verdict" className="text-lg leading-7 font-bold text-brand">우리 아이가 먹어도 되는지 보려면</h2>
       <p className="mt-1.5 mb-3 text-[13px]">{loggedIn ? "아이 프로필을 먼저 등록해 주세요." : "로그인하면 아이 프로필의 알레르기로 확인해 드려요."}</p>
-      <Link href={loggedIn ? "/dog-profile" : `/login?next=/products/${productId}`} className="inline-block rounded-[10px] bg-brand px-4 py-2 text-sm font-bold text-white">
+      <Link href={loggedIn ? "/dog-profile" : `/login?${new URLSearchParams({ next })}`} className="inline-block rounded-[10px] bg-brand px-4 py-2 text-sm font-bold text-white">
         {loggedIn ? "프로필 등록하기" : "로그인하기"}
       </Link>
     </section>

@@ -1,6 +1,7 @@
 import type { PurchaseProduct } from "@/entities/product/api";
+import type { ProductSizeVerdict, SizeVerdict } from "@/entities/product/sizeVerdict";
 import { withParticle } from "./particle";
-import type { MemberDog, ProductSizeVerdict, SizeVerdict } from "./types";
+import type { MemberDog } from "./types";
 
 type Item = Pick<PurchaseProduct, "sizes" | "sizeMeasureType" | "isStretchy" | "options" | "soldOut">;
 type Dog = Pick<MemberDog, "name" | "neckCm" | "chestCm" | "backCm">;

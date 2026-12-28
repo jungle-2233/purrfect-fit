@@ -15,6 +15,14 @@
 - 주문 항목에는 구매 당시 옵션명 `option`과 추가금을 포함한 개당 가격 `unitPrice`를 보존합니다.
 - UUID 전환 시 기존 상품 ID 기반 테스트 기록은 이관하지 않습니다.
 
+## ✅ 중복 주문 방지 (#267)
+
+- 주문을 확정할 때 주문 시도별 UUID인 `idempotencyKey`를 사용합니다. 기존 주문과 판매자 예시 주문은 키가 없어도 됩니다. DB는 `orders.idempotency_key`에 저장하고 같은 사용자와 키의 조합을 한 번만 허용합니다.
+- 같은 사용자가 같은 키로 다시 요청하면 현재 가격·재고·판매 상태를 확인하기 전에 저장된 주문과 비교합니다. 같은 내용이면 기존 주문 번호를 반환하고, 다른 내용이면 HTTP 409로 거절합니다. 최초 저장이 실패해 롤백됐다면 같은 키로 다시 시도할 수 있습니다.
+- 상품과 옵션별 수량 합계, 받는 분·연락처·우편번호·주소·상세 주소, 배송 요청사항, 결제수단을 비교합니다. 상품 순서와 동일 옵션의 행 분할은 결과에 영향을 주지 않습니다.
+- 응답을 받지 못하면 동일 키와 내용으로 먼저 결과를 확인합니다. 의도적으로 다시 구매할 때는 같은 상품이라도 새 키를 발급합니다.
+- 현재 화면은 브라우저의 테스트 주문 기록으로 저장 결과를 확인합니다. 주문 생성 API 연결(#11) 때는 서버에 기존 키와 주문 내용을 다시 보내 확인해야 합니다. 주문 번호와 요청 키는 서로 다릅니다.
+
 ## ✅ 주문 시 판매 상태 검증
 
 - 주문 전 확인과 실제 주문 확정에서 판매자 상태가 `sold_out` 또는 `pending_review`인 상품을 차단합니다. 판매자 설정이 없는 활성 상품은 기존 옵션·가격·재고 기준으로 주문을 허용합니다.
@@ -27,6 +35,6 @@
 | --- | --- |
 | 주문 | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
 | 주문한 상품 하나 | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice` |
-| 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `purchasedOn`. `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
+| 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `purchasedOn`, `status`(배송 상태. `delivered`여야 후기를 쓸 수 있다). `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
 
 `orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다. 지금 프론트 코드에는 아직 없어서 추가해야 합니다.

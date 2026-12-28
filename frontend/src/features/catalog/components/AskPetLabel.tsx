@@ -1,9 +1,10 @@
 "use client";
 
-import { useMockSession } from "@/entities/session/useMockSession";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 
 export function AskPetLabel() {
-  const { activePet } = useMockSession();
+  const profile = useDogProfile();
+  const dog = profile.status === "ready" ? profile.dog : null;
 
-  return <>{activePet ? `${activePet.name}에게 물어보기` : "내 반려동물에게 물어보기"}</>;
+  return <>{dog ? `${dog.name}에게 물어보기` : "내 반려동물에게 물어보기"}</>;
 }
