@@ -28,24 +28,11 @@ export function ProductOptions({ item, children, initialSizeId }: {
   const { liked, toggle } = useWishlist(item.productId);
   const {
     choice, selected, select, quantity, changeQuantity, total, available,
-    added, dismiss, canAdd, addToCart, openCart, error,
+    canAdd, addToCart, error,
   } = useProductOptions(item, initialSizeId);
 
   return (
     <>
-      {added && (
-        <div role="status" className="fixed top-24 left-1/2 z-50 w-[min(360px,90vw)] -translate-x-1/2 rounded-xl border border-surface-border bg-white p-5 text-center shadow-xl">
-          <button type="button" aria-label="담기 알림 닫기" onClick={dismiss}
-            className="absolute top-2 right-3 text-xl">
-            ×
-          </button>
-          <p className="mb-3 text-sm">상품이 장바구니에 담겼습니다</p>
-          <button type="button" aria-haspopup="dialog" onClick={openCart}
-            className="rounded-lg border border-safe px-5 py-2 text-sm font-bold text-safe">
-            장바구니 바로가기 ›
-          </button>
-        </div>
-      )}
       <fieldset className="mt-6">
         <legend className="mb-2 font-bold">{item.option}</legend>
         <div className="flex flex-wrap gap-2">

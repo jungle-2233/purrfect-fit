@@ -1,10 +1,13 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { CartAddedNotice } from "./CartAddedNotice";
 
 const historyChange = "cart-dialog-history-change";
 const historyMarker = "pawfitCartDialog";
+/** 담았다는 알림이 떠 있는 시간 */
+const ADDED_MS = 3000;
 
 function subscribe(notify: () => void) {
   window.addEventListener("popstate", notify);
@@ -23,6 +26,9 @@ const CartDialogContext = createContext<{
   open: () => void;
   close: () => void;
   navigateFromCart: (href: string) => void;
+  /** 장바구니에 담은 뒤 부르면 "담겼습니다" 알림이 잠깐 뜬다. */
+  showAdded: () => void;
+  hideAdded: () => void;
 } | null>(null);
 
 export function useCartDialog() {
@@ -36,6 +42,16 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   const closing = useRef(false);
   const router = useRouter();
   const visible = useSyncExternalStore(subscribe, isCartEntry, () => false);
+  // 이어서 담으면 시간을 처음부터 다시 재도록 매번 새 객체로 둔다.
+  const [added, setAdded] = useState<object | null>(null);
+  const showAdded = useCallback(() => setAdded({}), []);
+  const hideAdded = useCallback(() => setAdded(null), []);
+
+  useEffect(() => {
+    if (!added) return;
+    const timer = window.setTimeout(hideAdded, ADDED_MS);
+    return () => window.clearTimeout(timer);
+  }, [added, hideAdded]);
 
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -49,6 +65,7 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   }, [visible]);
 
   function open() {
+    hideAdded();
     if (isCartEntry()) return;
     window.history.pushState({ [historyMarker]: true }, "");
     window.dispatchEvent(new Event(historyChange));
@@ -77,8 +94,9 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   }
 
   return (
-    <CartDialogContext.Provider value={{ open, close, navigateFromCart }}>
+    <CartDialogContext.Provider value={{ open, close, navigateFromCart, showAdded, hideAdded }}>
       {children}
+      {added && <CartAddedNotice onClose={hideAdded} onOpenCart={open} />}
       <dialog ref={ref} aria-label="장바구니" onCancel={event => {
         event.preventDefault();
         close();

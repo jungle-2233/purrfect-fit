@@ -1,8 +1,8 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
-import type { ChatMessage } from "../types";
+import type { ConversationNotice } from "../../hooks/useRecommendationWorkspace";
+import type { ChatMessage } from "../../types";
 
 export interface ConversationPanelProps {
   prompt: string;

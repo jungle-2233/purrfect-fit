@@ -44,6 +44,28 @@ export type ReviewState =
   | { status: "loading" | "failed" | "login" }
   | { status: "ready"; purchases: Purchase[]; reviews: SavedReview[] };
 
+/** 주문한 상품 하나. id는 주문한 상품 번호(orderItemId)다. reviewId가 있으면 이미 후기를 썼다. */
+export type OrderedItem = {
+  id: string;
+  productId: string;
+  optionId: string;
+  name: string; // 주문할 때의 상품 이름
+  option: string;
+  quantity: number;
+  unitPrice: number;
+  status: string; // 배송 상태: new, preparing, shipping, delivered
+  imageUrl: string;
+  reviewId: string | null;
+};
+
+/** 서버에 저장된 내 주문 한 번 */
+export type MyOrder = { orderId: string; createdAt: string; shipping: number; total: number; items: OrderedItem[] };
+
+/** 주문 · 배송에 보여 줄 상태. hasMore면 이어서 받을 주문이 있다. */
+export type OrdersState =
+  | { status: "loading" | "failed" | "login" }
+  | { status: "ready"; orders: MyOrder[]; hasMore: boolean };
+
 /** 두 번 이상 주문한 상품. option은 마지막에 산 옵션이다. */
 export type FrequentPurchase = { productId: string; option: string; times: number; lastOn: string };
 

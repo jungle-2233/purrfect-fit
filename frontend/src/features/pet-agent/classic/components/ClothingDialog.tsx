@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
-import { clothingVerdict } from "../clothingVerdict";
+import { clothingVerdict } from "../../clothingVerdict";
 import { useClothingDetail } from "../useClothingDetail";
-import { ClothingVerdictPanel } from "./ClothingVerdictPanel";
-import { SimilarReviewsPanel } from "./SimilarReviewsPanel";
+import { ClothingVerdictPanel } from "../../components/ClothingVerdictPanel";
+import { SimilarReviewsPanel } from "../../components/SimilarReviewsPanel";
 
 const panel = "rounded-2xl border border-[#eaded6] p-4";
 const closeStyle = "w-full rounded-2xl border border-brand py-3 font-bold text-brand hover:bg-brand-soft";
