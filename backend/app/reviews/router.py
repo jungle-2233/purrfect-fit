@@ -1,13 +1,20 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
-from app.auth.dependencies import ensure_allowed_origin
+from app.auth.dependencies import ensure_allowed_origin, get_current_claims
 from app.core.db import DbSession
 from app.core.images import IMAGE_BODY, ImageUpload
-from app.reviews import service
-from app.reviews.schemas import ReviewCreate, ReviewList, ReviewRead, ReviewUpdate
+from app.pets import service as pets_service
+from app.reviews import service, summary
+from app.reviews.schemas import (
+    ReviewCreate,
+    ReviewList,
+    ReviewRead,
+    ReviewSummaryRead,
+    ReviewUpdate,
+)
 from app.users.service import CurrentUserId
 
 router = APIRouter(tags=["reviews"], dependencies=[Depends(ensure_allowed_origin)])
@@ -16,12 +23,31 @@ router = APIRouter(tags=["reviews"], dependencies=[Depends(ensure_allowed_origin
 @router.get("/products/{product_id}/reviews")
 def list_product_reviews(
     product_id: UUID,
+    request: Request,
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    pet_id: Annotated[UUID | None, Query(alias="petId")] = None,
 ) -> ReviewList:
-    """상품의 후기를 최신순으로 준다. 로그인하지 않아도 볼 수 있다."""
-    return service.list_product_reviews(db, product_id, limit, offset)
+    """상품의 후기를 최신순으로 준다. 로그인하지 않아도 볼 수 있다.
+
+    petId를 보내면 그 강아지와 가까운 아이의 후기를 앞에 둔다. 이때는 로그인해야 한다.
+    """
+    pet = None
+    if pet_id is not None:
+        pet = pets_service.get_pet(db, get_current_claims(request).user_id, pet_id)
+    return service.list_product_reviews(db, product_id, limit, offset, pet)
+
+
+@router.get("/products/{product_id}/review-summary")
+def read_review_summary(
+    product_id: UUID,
+    db: DbSession,
+    user_id: CurrentUserId,
+    pet_id: Annotated[UUID, Query(alias="petId")],
+) -> ReviewSummaryRead:
+    """그 강아지와 비슷한 아이들의 후기를 세어 준다."""
+    return summary.read_summary(db, user_id, product_id, pet_id)
 
 
 @router.get("/reviews/me")
