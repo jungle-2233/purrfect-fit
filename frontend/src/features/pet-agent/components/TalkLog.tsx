@@ -77,10 +77,10 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
               ))}
             </div>
           )}
-          {turn.status === "restored" && turn.conflict && (
+          {turn.status === "restored" && turn.unsent && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
           )}
-          {turn.status === "failed" && (
+          {(turn.status === "failed" || (turn.status === "restored" && turn.unsent)) && (
             <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white px-5 text-[14px] font-bold text-brand">
               다시 시도
             </button>

@@ -10,6 +10,7 @@ test("기다리는 중과 실패를 구분해 알리고, 알릴 것이 없으면
   assert.equal(talkNotice({ status: "failed", text: "산책 옷", message: "" }).kind, "failed");
   assert.equal(talkNotice(null), null);
   assert.equal(talkNotice({ status: "restored", text: "산책 옷", reply: "" }), null);
+  assert.equal(talkNotice({ status: "restored", text: "산책 옷", reply: "", unsent: "더 따뜻한 옷" }).kind, "failed");
 });
 
 test("추천한 상품이 있을 때만 다 골랐다고 하고, 개수에 제외한 상품은 넣지 않는다", () => {

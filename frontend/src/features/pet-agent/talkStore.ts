@@ -4,12 +4,13 @@ import type { ChatMessage, ShoppingTurnResponse } from "./types";
 // 대화 화면 밖에 두어, 다른 화면을 보는 동안에도 답을 기다린다. 새로고침하거나 탭을 닫으면 사라진다.
 // 모든 화면이 불러오는 파일이라 서버 호출 코드(api.ts)는 가져오지 않는다.
 
+/** unsent: 저장이 충돌해 처리되지 못한 질문. 화면을 옮겨도 잃지 않도록 여기에 두고, 자동으로 다시 보내지 않는다. */
 export type Turn =
   | { status: "needs_profile"; text: string }
   | { status: "sending"; text: string }
   | { status: "answered"; text: string; answer: ShoppingTurnResponse }
-  | { status: "restored"; text: string; reply: string; conflict?: boolean }
-  | { status: "failed"; text: string; message: string };
+  | { status: "restored"; text: string; reply: string; unsent?: string }
+  | { status: "failed"; text: string; message: string; unsent?: string };
 
 export interface Conversation {
   messages: ChatMessage[];

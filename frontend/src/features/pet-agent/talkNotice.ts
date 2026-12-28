@@ -10,7 +10,8 @@ export interface TalkNoticeText {
 /** 다른 화면을 보는 동안 대화가 어떻게 됐는지 한 줄로 알린다. 알릴 것이 없으면 null. */
 export function talkNotice(turn: Turn | null): TalkNoticeText | null {
   if (turn?.status === "sending") return { kind: "sending", label: "고르고 있어요, 멍!", action: "자세히" };
-  if (turn?.status === "failed") return { kind: "failed", label: "이번엔 못 골랐어요", action: "이유 보기" };
+  // 저장이 충돌하면 지난 대화를 불러온 상태에 보내지 못한 질문이 남는다
+  if (turn?.status === "failed" || (turn?.status === "restored" && turn.unsent)) return { kind: "failed", label: "이번엔 못 골랐어요", action: "이유 보기" };
   if (turn?.status !== "answered") return null;
 
   // 확인이 필요하거나 제외한 상품은 개수에 넣지 않는다.

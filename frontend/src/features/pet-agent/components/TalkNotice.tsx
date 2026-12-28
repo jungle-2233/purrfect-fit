@@ -5,13 +5,15 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
+import { DOG_PROFILE_CHANGE } from "@/entities/pet/api";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { productImage } from "@/entities/product/api";
 import { talkNotice, type TalkNoticeText } from "../talkNotice";
 import { getTalk, NO_TALK, resetTalk, stopTurn, subscribeTalk, type Turn } from "../talkStore";
 
-// 대화 화면에서는 필요 없고, 입력이나 결제에 집중하는 화면과 판매자 화면에서는 방해가 된다.
-const HIDDEN = /^\/(pet-agent|login|signup|onboarding|order|seller)(\/|$)/;
+const TALK_PAGE = /^\/pet-agent(\/|$)/;
+// 입력이나 결제에 집중하는 화면과 판매자 화면에서는 방해가 된다.
+const HIDDEN = /^\/(login|signup|onboarding|order|seller)(\/|$)/;
 const PILL = "flex min-h-[58px] max-w-full items-center gap-3 rounded-full py-1.5 pl-[7px] text-left text-[15px] font-bold tracking-[-0.01em] shadow-[0_14px_30px_rgba(42,33,30,0.2)] sm:text-[16px]";
 const CIRCLE = "flex size-11 shrink-0 items-center justify-center rounded-full";
 const DOT = "size-[7px] animate-bounce rounded-full bg-brand-soft motion-reduce:animate-none";
@@ -68,18 +70,40 @@ function Finished({ turn, notice }: { turn: Turn; notice: TalkNoticeText }) {
   );
 }
 
-function Notice({ turn, notice, petId }: { turn: Turn; notice: TalkNoticeText; petId: string | null }) {
+/** 기다리는 질문이 지금 강아지의 것으로 확인됐는지. 다른 아이로 바뀌었으면 요청과 답을 버린다. */
+function useIsSamePet(petId: string | null) {
   const profile = useDogProfile();
-  const isOtherPet = profile.status === "ready" && (profile.dog?.petId ?? null) !== petId;
+  const [outdated, setOutdated] = useState<typeof profile | null>(null);
   useEffect(() => {
-    if (isOtherPet) resetTalk(); // 다른 아이로 바뀌면 이전 아이의 답은 쓰지 않는다
-  }, [isOtherPet]);
+    // 강아지 정보가 바뀌면 새로 불러올 때까지 지금 아는 정보를 믿지 않는다
+    const distrust = () => setOutdated(profile);
+    window.addEventListener(DOG_PROFILE_CHANGE, distrust);
+    return () => window.removeEventListener(DOG_PROFILE_CHANGE, distrust);
+  }, [profile]);
+
+  const isKnown = profile.status === "ready" && profile !== outdated;
+  const isSame = isKnown && (profile.dog?.petId ?? null) === petId;
+  useEffect(() => {
+    if (isKnown && !isSame) resetTalk();
+  }, [isKnown, isSame]);
+  return isSame;
+}
+
+/** 알림을 숨긴 화면에서도 떠 있으면서 강아지가 바뀌는지 지켜본다. */
+function Notice({ turn, petId, isHidden }: { turn: Turn; petId: string | null; isHidden: boolean }) {
+  const isSamePet = useIsSamePet(petId);
+  const notice = isSamePet && !isHidden ? talkNotice(turn) : null;
 
   // 위쪽은 카테고리 메뉴와 제목을 가린다. 휴대폰에서는 오른쪽 아래의 "콩이에게 물어보기"보다 위에 둔다.
   return (
-    <aside aria-label="펫 에이전트 알림" className="fixed bottom-24 left-4 z-30 max-w-[calc(100vw-32px)] md:bottom-6 md:left-6">
-      {turn.status === "sending" ? <Picking text={turn.text} label={notice.label} /> : <Finished turn={turn} notice={notice} />}
-    </aside>
+    <>
+      <p role="status" className="sr-only">{notice?.label}</p>
+      {notice && (
+        <aside aria-label="펫 에이전트 알림" className="fixed bottom-24 left-4 z-30 max-w-[calc(100vw-32px)] md:bottom-6 md:left-6">
+          {turn.status === "sending" ? <Picking text={turn.text} label={notice.label} /> : <Finished turn={turn} notice={notice} />}
+        </aside>
+      )}
+    </>
   );
 }
 
@@ -87,12 +111,7 @@ function Notice({ turn, notice, petId }: { turn: Turn; notice: TalkNoticeText; p
 export function TalkNotice() {
   const pathname = usePathname();
   const { turn, petId } = useSyncExternalStore(subscribeTalk, getTalk, () => NO_TALK);
-  const notice = HIDDEN.test(pathname) ? null : talkNotice(turn);
-
-  return (
-    <>
-      <p role="status" className="sr-only">{notice?.label}</p>
-      {turn && notice && <Notice turn={turn} notice={notice} petId={petId} />}
-    </>
-  );
+  // 대화 화면은 강아지가 바뀌는 것을 스스로 처리한다
+  if (!turn || TALK_PAGE.test(pathname)) return null;
+  return <Notice turn={turn} petId={petId} isHidden={HIDDEN.test(pathname)} />;
 }

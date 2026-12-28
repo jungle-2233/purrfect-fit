@@ -81,9 +81,10 @@ function Workspace({ start, profile }: {
     handleTogglePin,
     handleDismissMismatch,
   } = useRecommendationWorkspace(activePet, start.snapshot);
-  const chat = useShoppingTurn(activePet?.petId ?? null, start.owner);
+  const chat = useShoppingTurn(activePet?.petId ?? null, start.owner, setInputText);
   const turn = chat.turn;
   const isSending = turn?.status === "sending";
+  const retryText = turn?.status === "failed" ? turn.text : turn?.status === "restored" ? turn.unsent : undefined;
   const showLiveResults = chat.panel !== null;
   const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
   const turnNotice: ConversationNotice | null = turn && {
@@ -107,8 +108,8 @@ function Workspace({ start, profile }: {
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
-    setInputText("");
-    void chat.send(text, draft => setInputText(current => current || draft));
+    setInputText(current => (current.trim() === text ? "" : current));
+    void chat.send(text);
   };
 
   const showRecommendations = () => {
@@ -142,7 +143,7 @@ function Workspace({ start, profile }: {
           wornProductId={wornProductId}
           activePet={activePet}
           profileNotice={chat.isRestoring ? "이전 대화를 불러오는 중이에요."
-            : turn?.status === "restored" && turn.conflict
+            : turn?.status === "restored" && turn.unsent
               ? "대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요."
               : profileNotice}
           lastNotice={turnNotice || lastNotice}
@@ -151,7 +152,7 @@ function Workspace({ start, profile }: {
           onChangeInput={setInputText}
           onSend={() => send()}
           isSending={isSending || chat.isRestoring || profile.status === "loading"}
-          onRetry={turn?.status === "failed" && activePet ? () => send(turn.text) : undefined}
+          onRetry={retryText && activePet ? () => send(retryText) : undefined}
           onStartNewChat={activePet && turn ? startNewChat : undefined}
           stageRef={stageRef}
         />
