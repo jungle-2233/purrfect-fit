@@ -33,9 +33,9 @@ uv pip install -r requirements.txt
 | --- | --- |
 | `productId`, `name`, `color`, `sourceUrl` | 상품 정보. 색이 다르면 상품을 따로 만든다 |
 | `kind` | 옷의 종류. 안 적어도 되지만, 적으면 두께와 옷감의 결, 부품까지 그 종류답게 나온다 |
-| `templateType` | 옷의 틀. `vest`(조끼·민소매), `tshirt`(소매 있는 옷), `poncho`(판초) |
+| `templateType` | 옷의 틀. `vest`(조끼·민소매), `tshirt`(소매 있는 옷), `poncho`(판초), `coverall`(뒷다리까지 덮는 올인원) |
 | `sizes` | 사이즈표. 목(`neckCm`)과 가슴(`chestCm`)은 한 바퀴 길이, 등(`backCm`)은 목솔기에서 밑단까지. 단면으로 적힌 표는 2배로 적는다 |
-| `sizes`의 `collarCm`, `sleeveCm`, `bellyCm`, `widthCm` | 세운 목 높이, 소매 길이, 배 쪽 길이, 판초의 가로 폭. 표에 있을 때만 적는다. `kind` 없는 `tshirt`는 `sleeveCm`, `poncho`는 `widthCm`가 꼭 필요하다 |
+| `sizes`의 `collarCm`, `sleeveCm`, `bellyCm`, `widthCm`, `legCm` | 세운 목 높이, 소매 길이, 배 쪽 길이, 판초의 가로 폭, 올인원의 뒷다리 길이. 표에 있을 때만 적는다. `kind` 없는 `tshirt`는 `sleeveCm`, `poncho`는 `widthCm`가 꼭 필요하다 |
 | `material` | `thicknessMm`(천 두께, 눈으로 짐작), `adjustable`(끈이나 벨크로로 조이는 옷), `bump`(결이 도드라지는 정도), `weave`(몸판 옷감의 결), `trim`(목, 소매 끝, 밑단 띠의 결), `stitch`(튀어나온 박음질. `lines` 나란히 박은 줄 수, `everyMm` 땀 간격, `color` 실 색. 안 적으면 옷감에 맞게 정하고, `null`이면 없다) |
 | `relief`, `parts` | 누빔과 부품. 종류의 기본값과 다를 때만 적는다. `null`로 적으면 뺀다 |
 | `lining` | 안감 색 |
@@ -44,7 +44,7 @@ uv pip install -r requirements.txt
 
 ## 옷의 종류
 
-종류마다 새 틀을 만들지 않고, 틀 3개(`vest`, `tshirt`, `poncho`)에 옷감과 부품을 얹어 다르게 만든다. 값은 모두 `frontend/src/components/dog-3d/clothes/kinds.js`에 있다.
+종류마다 새 틀을 만들지 않고, 틀 4개(`vest`, `tshirt`, `poncho`, `coverall`)에 옷감과 부품을 얹어 다르게 만든다. 값은 모두 `frontend/src/components/dog-3d/clothes/kinds.js`에 있다.
 
 | 쇼핑몰 메뉴 | 종류(`kind`) |
 | --- | --- |
@@ -63,14 +63,20 @@ uv pip install -r requirements.txt
 
 | 부품(`parts`) | 적는 값 |
 | --- | --- |
-| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색 |
+| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색, `ears` 귀(`shape`는 `round`, `pointed`, `long`) |
 | `lapel` 카라 | `leafCm` 길이, `pointCm` 뾰족한 정도, `open` 벌어지는 쪽(`front`, `back`), `fluffy` 양털, `color` |
 | `skirt` 치맛단 | `lengthCm` 길이, `full` 풍성한 정도, `color`, `lace` 레이스 |
 | `pockets` 주머니 | `atCm`, `widthCm`, `heightCm`, `flapCm` 덮개, `color` |
 | `buttons` 단추 | `atCm`, `widthCm`, `color` |
 | `zipper` 지퍼 | `fromCm`, `toCm`, `tapeColor`, `metalColor` |
 | `ring` 하네스 고리 | `atCm`, `widthCm`, `metalColor`, `leatherColor` |
+| `straps` 끈과 버클 | 끈마다 `on`(`back`, `belly`), `atCm`, `turnDeg` 방향, `widthCm`, `lengthCm`, `color`, `buckles`(`kind`는 눌러 푸는 `release`, 길이 조절 고리 `slide`) |
+| `velcro` 벨크로 덮개 | 덮개마다 `on`, `atCm`, `turnDeg`, `lengthCm`, `widthCm`, `color`, `loopCm` 덮개 밖으로 보이는 벨크로 |
+| `lining` 털 안감 | `color`, `mm` 털 길이, `curl`, 겉으로 넘어온 폭 `neckCm`·`armCm`·`hemCm`(0이면 안쪽 털만 보인다), `lines` 솔기에 드러난 털 줄 |
+| `frill` 프릴 | `edge` 자리(`strap` 어깨끈, `neck` 목둘레), `lengthCm`, `full`, `color`, `lace` |
 | `cords` 조임끈 | `at` 다는 자리(`neck`, `cuff`, `hem`), `color` 끈과 스토퍼 색, `metalColor` 구멍 색 |
+
+`straps`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `buckle.js`, `velcro.js`, `lining.js`, `frill.js` 위쪽 설명에 있다.
 
 사진에 이미 찍힌 단추나 주머니와 겹치면 `null`로 빼거나 자리를 사진에 맞춘다.
 
@@ -84,6 +90,12 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 
 작은 사진(`thumb.webp`)은 이 명령이 만들지 않는다. 3D로 입힌 모습을 찍어 넣었다.
 
+## 사이트에서 파는 옷
+
+`frontend/public/product-clothes/`에는 사이트에 있는 상품의 3D 옷이 색상마다 한 폴더씩 있다. 내 옷장의 "입혀보기"가 이 자료를 읽는다. `index.json`에 상품 UUID별로 폴더, 색 이름, 색상 버튼에 칠할 색을 적는다. 여기에 없는 상품은 "아직 3D로 준비되지 않았어요"라고 나온다.
+
+치수는 상품 상세의 사이즈표로 적었다. 사이즈표가 없는 방한 패딩 A·B는 가상 치수이고 `item.json`에 `"sizesGuessed": true`가 있다. 입은 모습을 보여 주는 데만 쓰고, 사이즈가 맞는지는 이 자료로 판정하지 않는다.
+
 ## 저절로 찾는 것
 
 목 폭, 앞쪽 목선, 세운 목, 목 띠, 소매, 밑단 띠, 밑단 모양, 옆선, 무늬의 실제 크기.
@@ -92,8 +104,8 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 ## 한계
 
 - 무늬는 사이즈가 달라도 실제 cm 그대로 보인다. 사진 속 옷(`photoSize`)보다 큰 사이즈의 바깥쪽 옷감은 이어 붙여 짐작으로 채운다. 등 가운데의 큰 그림이 작은 사이즈에 다 들어가지 않으면 그때만 줄인다.
-- 배 쪽은 사진에 없어서, 등판의 옷감을 이어 붙여 짐작으로 채운다. 배 쪽의 단추, 지퍼, 주머니는 나오지 않는다.
-- 올인원(다리가 넷 다 덮이는 옷), 신발, 모자·스카프 같은 소품, 한복의 틀은 없다.
+- 등판 사진만 있으면 배 쪽은 등판의 옷감을 이어 붙여 짐작으로 채운다. 배 쪽의 단추, 지퍼, 주머니는 나오지 않는다. 아래 "사이트에서 파는 옷"은 배 쪽 사진까지 써서 만든 것이고, 그 도구는 아직 이 폴더에 없다.
+- 신발, 모자·스카프 같은 소품, 한복의 틀은 없다.
 - 모자는 쓰지 않고 뒤로 넘긴 모습만 있다. 판초에는 부품과 옷감의 결을 붙이지 못한다.
 - 사이즈표에 소매 길이가 없으면 종류의 보통 비율(`kinds.js`의 `usual`)로 짐작한다.
 - 배경과 옷의 색이 거의 같거나 옷이 접혀 있으면 윤곽을 잘못 찾을 수 있다.
@@ -110,4 +122,5 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 | `src/poncho.py` | 판초의 점 찾기, 무늬 펴기 |
 | `src/make_sample.py`, `samples/kinds.json` | 종류별 견본 만들기 |
 | `products/` | 상품마다 사람이 적은 값 |
+| `frontend/public/product-clothes/` | 사이트에서 파는 옷의 3D 자료 |
 | `frontend/public/dress-test/` | 만들어진 자료. 상품마다 폴더 하나이고, 출처는 `source.txt`에 있다. 시험이 끝나면 폴더째 지운다 |

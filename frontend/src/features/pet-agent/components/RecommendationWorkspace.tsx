@@ -9,6 +9,7 @@ import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useClothingTurn } from "../hooks/useClothingTurn";
 import { useRecommendationWorkspace, type ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../hooks/useSavedWorkspace";
+import { useCardAction } from "../try-on/useCardAction";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
@@ -84,6 +85,7 @@ function Workspace({ start, activePet, profileNotice }: {
   const paneScrollRef = useRef(start.scroll?.pane ?? 0);
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
+  const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
 
   const send = () => {
     const text = inputText.trim();
@@ -119,6 +121,7 @@ function Workspace({ start, activePet, profileNotice }: {
           onSend={send}
           isSending={turn?.status === "sending"}
           onRetry={turn?.status === "failed" && activePet ? () => void chat.send(turn.text) : undefined}
+          stageRef={stageRef}
         />
 
         {/* 넓은 화면에서는 높이를 왼쪽(강아지~입력창)에 맞춘다. */}
@@ -173,7 +176,8 @@ function Workspace({ start, activePet, profileNotice }: {
                       ? "옷장에 이 종류의 상품이 없어요"
                       : emptyHomeText(activePet?.name, categoryTab)
                   }
-                  onAction={(product) => showNotice(`${product.actionLabel}는 준비 중이에요`)}
+                  wornProductId={wornProductId}
+                  onAction={onCardAction}
                 />
               ) : turn ? (
                 turn.status === "answered" && <ClothingTurnResults answer={turn.answer} />

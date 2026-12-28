@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { makeBack } from "./back.js";
 import { makeClothGrid, rimsOf } from "./cloth-grid.js";
 import { coverSkin } from "./cover.js";
+import { makeFur } from "./fur.js";
 import { furMoves } from "./hair-moves.js";
 import { KEY_POSES, makeMoves } from "./moves.js";
 import { pack } from "./pack.js";
@@ -11,7 +12,7 @@ import { makeStitches, stitchOf } from "./stitches.js";
 import { makeTube } from "./tube.js";
 
 /** 옷 종류마다 틀 하나. 여기에 없는 종류는 3D로 입히지 않는다. */
-export const TEMPLATES = { vest: makeTube, tshirt: makeTube, poncho: makePoncho };
+export const TEMPLATES = { vest: makeTube, tshirt: makeTube, poncho: makePoncho, coverall: makeTube };
 
 /**
  * @param fitted 지금 치수의 몸(makeBody), poser = 자세를 미리 보는 뼈대(motion.js)
@@ -29,8 +30,10 @@ export function* makeDress(fitted, poser, item, size) {
   const cover = coverSkin(body, grid, rims);
   yield;
   const { picture, poses } = yield* makeMoves(body, sewn, parts, toRim, (pose) => poser.poseAt(pose));
+  const geometry = toGeometry(sewn);
   return {
-    geometry: toGeometry(sewn),
+    geometry,
+    fur: makeFur(sewn, parts, geometry),
     thread,
     picture,
     back: makeBack(body, sewn),

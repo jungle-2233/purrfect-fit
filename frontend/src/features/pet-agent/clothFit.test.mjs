@@ -1,11 +1,11 @@
-// 실행: node --test src/features/pet-agent/dress-test/clothFit.test.mjs
+// 실행: node --test src/features/pet-agent/clothFit.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { noteFit, pickSize } from "./clothFit.ts";
+import { noteFit, pickSize, startSize } from "./clothFit.ts";
 
 const item = (name) =>
-  JSON.parse(readFileSync(new URL(`../../../../public/dress-test/likalika-${name}/item.json`, import.meta.url)));
+  JSON.parse(readFileSync(new URL(`../../../public/dress-test/likalika-${name}/item.json`, import.meta.url)));
 const knit = item("1428-cream");
 const vest = item("1429-blue"); // 끈으로 조이는 옷
 const tshirt = item("1531-orange");
@@ -54,4 +54,11 @@ test("모르는 치수는 지어내지 않고 알려 준다", () => {
   assert.deepEqual(noChest.reasons, ["가슴둘레를 몰라 추천하지 못해요"]);
   assert.equal(noteFit(poncho, "L", dog(null, 38, null)).pick, null);
   assert.deepEqual(noteFit(knit, "M", shihTzu).reasons.filter((reason) => reason.includes("몰라")), []);
+});
+
+test("처음에는 치수에 가까운 사이즈를, 치수를 모르면 M을 입힌다", () => {
+  assert.equal(startSize(vest, kong), "SM");
+  assert.equal(startSize(knit, null), "M");
+  assert.equal(startSize({ ...knit, material: undefined }, kong), "M");
+  assert.equal(startSize({ ...knit, sizes: knit.sizes.filter(({ sizeLabel }) => sizeLabel !== "M") }, null), knit.sizes[0].sizeLabel);
 });

@@ -14,7 +14,7 @@ const BOTH = 12; // 안쪽에도 겉감을 댔다는 표시(cloth-shader.js의 a
  * @param on { surface, neck, ring, thick, fabric } 옷 겉면과 목솔기(tube-parts.js)
  */
 export function makeLapel(body, lapel, { surface, neck, ring, thick, fabric }) {
-  const { leafCm, pointCm = 0, standCm = 1.4, open = "front", fluffy = false, color } = lapel,
+  const { leafCm, pointCm = 0, standCm = 1.4, open = "front", fluffy = false, color, fur } = lapel,
     S = body.scale,
     room = Math.max(0.004, body.head + 0.004 * S - neck),
     stand = Math.min(standCm / 100, room),
@@ -71,12 +71,15 @@ export function makeLapel(body, lapel, { surface, neck, ring, thick, fabric }) {
         side = Math.min(j, AROUND - j),
         sewn = Math.min(side, part.rows - 3 - i); // 끝에서 두 칸 안쪽이 박음질이다
       part.pos.push(...p);
-      part.uv.push(...fabric[fluffy ? "trim" : "piece"]((j / AROUND) * girth * 100, y * 100));
+      // 사진에서 떼어 둔 카라가 있으면 그것을 실제 크기로 두른다. 갈라진 자리의 반대쪽이 사진 속 카라의 가운데다
+      const [x, down] = [(j / AROUND - 0.5) * girth * 100, y * 100];
+      part.uv.push(...(fabric.run("lapel", x, down) ?? fabric[fluffy ? "trim" : "piece"](x, down)));
       part.edge.push(!fluffy && sewn === 2 && i > UP ? 0.82 : 1, BOTH);
       part.tint.push(...tint);
       part.s.push(Math.min(s, body.total));
       part.c.push(c % COLS);
     }
+  if (fur) part.fur = { mm: 6, ...fur };
   // 4. 깃의 가장자리를 따라 박는다
   if (!fluffy) {
     const [low, end, near] = [UP + 1, part.rows - 5, 2];

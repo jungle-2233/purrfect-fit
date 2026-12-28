@@ -30,7 +30,7 @@ void posed(int id, vec3 rest, vec3 nor, vec3 bone, vec2 wgt, float breath, float
 }`;
 // aEdge = 주름 골의 그늘(1 = 없음), 앞다리 구멍까지의 거리(m. 10보다 크면 안쪽에도 겉감을 댄 카라). aFree = 몸보다 늦게 따라오는 정도
 // aTint = 사진 대신 쓰는 색. a = 0 사진, 0.5 색만(단추, 치맛단), 1 꼬인 실(술)
-// aHow = 결의 종류(0 = 몸판, 1 = 시보리, 2 = 단추처럼 딱딱한 것), 몸에서 떨어진 부품인지(1 = 안쪽 면을 뒤로 물리지 않는다)
+// aHow = 결의 종류(0 = 몸판, 1 = 시보리, 2 = 단추처럼 딱딱한 것, 3 = 결을 모양으로 이미 만든 천), 몸에서 떨어진 부품인지(1 = 안쪽 면을 뒤로 물리지 않는다)
 export const CLOTH_VERT = /* glsl */ `
 in vec4 aBone, aTint; in vec3 aWgt, aNor; in vec2 aUv, aEdge, aHow; in float aFree; out vec3 vN, vP; out vec2 vU, vE; out vec4 vT; out float vH;
 ${POSED}
@@ -52,7 +52,7 @@ float softly(vec3 p) {
 }
 void main() {
   if (vE.y < 0.) discard;   // 앞다리 구멍
-  vec3 N = normalize(vN), V = normalize(cameraPosition - vP); bool inside = !gl_FrontFacing, hard = vH > 1.5, trim = vH > .5;
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vP); bool inside = !gl_FrontFacing, hard = vH > 1.5 && vH < 2.5, ready = vH > 2.5, trim = vH > .5;
   vec2 px = 2. / vec2(textureSize(uCloth, 0)); vec3 t = photo(vU); float l = dot(t, vec3(.4)), lx = dot(photo(vU + vec2(px.x, 0.)), vec3(.4)), ly = dot(photo(vU + vec2(0., px.y)), vec3(.4));
   vec3 dx = dFdx(vP), dy = dFdy(vP); vec2 ux = dFdx(vU), uy = dFdy(vU); vec3 Tu = normalize(dx * uy.y - dy * ux.y + 1e-9), Tv = normalize(dy * ux.x - dx * uy.x + 1e-9);
   vec4 grain = trim ? uTrim : uGrain; vec2 at = vU * grain.xy, one = vec2(1. / 256.); vec3 g = vec3(texture(uWeave, at).rg, 0.), gx = vec3(texture(uWeave, at + vec2(one.x, 0.)).rg, 0.), gy = vec3(texture(uWeave, at + vec2(0., one.y)).rg, 0.);
@@ -63,7 +63,7 @@ void main() {
   else {
     if (inside) N = -N;
     if (vT.a > .25) alb = vT.rgb * vT.rgb; else N = normalize(N - (Tu * (lx - l) + Tv * (ly - l)) * uBump);   // 무늬의 밝고 어두운 결로 올록볼록하게
-    if (hard) { gloss = .22; fuzz = .02; }
+    if (hard) { gloss = .22; fuzz = .02; } else if (ready) { gloss = 0.; fuzz = .1; }
     else { N = normalize(N - (Tu * kx + Tv * ky) * grain.z); ao = mix(1. - grain.w, 1., knit); alb *= mix(1. - grain.w * .35, 1., knit); }
   }
   ao *= mix(.55, 1., smoothstep(0., .0035, vE.y)) * vE.x;
@@ -71,6 +71,9 @@ void main() {
   vec3 c = shade(alb, N, V, ao, s * .95);
   float rim = pow(1. - max(0., dot(N, V)), 4.); vec3 sheen = mix(vec3(1.), alb / max(max(alb.r, alb.g), max(alb.b, .02)), .55);   // 옷감의 광택은 옷 색을 띤다. 흰빛만 넓게 더하면 뿌연 얼룩으로 보인다
   c += uKey * sheen * pow(max(0., dot(N, normalize(uSun + V))), hard ? 60. : 30. + 90. * gloss) * gloss * s * ao;
-  o = vec4(tone(c + uSky * rim * .04 + uSky * alb * pow(1. - max(0., dot(N, V)), 2.5) * max(0., fuzz - .04) * ao), 1.);
+  c += uSky * rim * .04 + uSky * alb * pow(1. - max(0., dot(N, V)), 2.5) * max(0., fuzz - .04) * ao;
+  // 마지막 색 보정(tone)은 겉에서 반사된 흰빛 4%를 뺀다. 옷감에는 그 빛을 따로 안 넣었으므로 미리 더해 두어야 진한 색이 사진보다 더 진해지지 않는다
+  float low = max(0., min(c.r, min(c.g, c.b)) * uExposure);
+  o = vec4(tone(c + (low < .04 ? sqrt(low / 6.25) - low : .04) / uExposure), 1.);
 }`;
 export const CLOTH_SHADOW = "in vec2 vE; out vec4 o; void main() { if (vE.y < 0.) discard; o = vec4(1.); }";

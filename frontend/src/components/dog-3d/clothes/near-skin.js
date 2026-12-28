@@ -5,10 +5,10 @@ const CELL = 0.012; // 칸의 크기(m). 이보다 먼 살은 못 찾을 수 있
 
 /**
  * @param pos 점마다 x, y, z(m), nor = 점마다 겉을 보는 방향(길이 1)
- * @param list 담을 점의 번호
+ * @param list 담을 점의 번호, cell 칸의 크기(m). 두꺼운 허벅지처럼 옷감이 살 속 깊이 들어갈 수 있는 데서는 크게 준다
  * @returns find(x, y, z) => 가장 가까운 점의 번호(없으면 -1). off = 그 점의 겉에서 떨어진 거리(m, 살 속이면 음수). lift(점, x, y, z) => 이미 찾은 점의 겉에서 떨어진 거리
  */
-export function makeNearSkin(pos, nor, list) {
+export function makeNearSkin(pos, nor, list, cell = CELL) {
   const lo = [1e9, 1e9, 1e9],
     hi = [-1e9, -1e9, -1e9];
   for (const v of list)
@@ -16,9 +16,9 @@ export function makeNearSkin(pos, nor, list) {
       lo[k] = Math.min(lo[k], pos[v * 3 + k]);
       hi[k] = Math.max(hi[k], pos[v * 3 + k]);
     }
-  const size = hi.map((v, k) => Math.floor((v - lo[k]) / CELL) + 1),
+  const size = hi.map((v, k) => Math.floor((v - lo[k]) / cell) + 1),
     cellOf = (v) => {
-      const [i, j, k] = [0, 1, 2].map((a) => ((pos[v * 3 + a] - lo[a]) / CELL) | 0);
+      const [i, j, k] = [0, 1, 2].map((a) => ((pos[v * 3 + a] - lo[a]) / cell) | 0);
       return (i * size[1] + j) * size[2] + k;
     },
     first = new Uint32Array(size[0] * size[1] * size[2] + 1),
@@ -35,7 +35,7 @@ export function makeNearSkin(pos, nor, list) {
     return (x - pos[o]) * nor[o] + (y - pos[o + 1]) * nor[o + 1] + (z - pos[o + 2]) * nor[o + 2];
   }
   function find(x, y, z) {
-    const [ci, cj, ck] = [(x - lo[0]) / CELL, (y - lo[1]) / CELL, (z - lo[2]) / CELL].map(Math.floor);
+    const [ci, cj, ck] = [(x - lo[0]) / cell, (y - lo[1]) / cell, (z - lo[2]) / cell].map(Math.floor);
     let best = 1e9,
       found = -1;
     for (let i = Math.max(0, ci - 1); i <= Math.min(size[0] - 1, ci + 1); i++)
