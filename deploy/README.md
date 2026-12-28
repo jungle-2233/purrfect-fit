@@ -140,6 +140,38 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 - `AWS_DEPLOY_ROLE_ARN`: `arn:aws:iam::계정번호:role/purrfect-fit-deploy`
 - `EC2_INSTANCE_ID`: `인스턴스ID`
 
+## 3D 옷 저절로 만들기 켜기
+
+새 옷 상품이 DB에 들어오면 백엔드가 AI로 상세 사진을 읽고, 옷 만드는 서버(`dog-clothes`)가 3D 옷을 만듭니다.
+옷 만드는 서버는 배포하면 켜지지만, 아래 값을 넣기 전에는 아무것도 만들지 않고 AI 비용도 들지 않습니다.
+
+1. S3 → `purrfect-fit-images-2233` → **Permissions** → **Cross-origin resource sharing (CORS)** → **Edit**에 아래를 넣습니다. 없으면 옷을 입힐 때 실패합니다. 이미 적힌 규칙이 있으면 지우지 말고 `[ ]` 안에 더합니다.
+
+```json
+[
+  {
+    "AllowedHeaders": [],
+    "AllowedMethods": ["GET"],
+    "AllowedOrigins": ["https://사이트주소"],
+    "ExposeHeaders": []
+  }
+]
+```
+
+2. Parameter Store에 아래 값을 **한꺼번에** 넣습니다. AI 값 없이 `DOG_CLOTHES_URL`만 넣으면 그때 있던 옷 상품은 실패로 남고, 저절로 다시 만들지 않습니다.
+
+| 이름 | 종류 | 값 |
+| --- | --- | --- |
+| `/purrfect-fit/LLM_PROVIDER` | String | `google` 또는 `openai` |
+| `/purrfect-fit/LLM_MODEL` | String | 쓸 모델 이름 |
+| `/purrfect-fit/GEMINI_API_KEY` 또는 `OPENAI_API_KEY` | SecureString | 위 회사의 API 키 |
+| `/purrfect-fit/DOG_CLOTHES_URL` | String | `http://dog-clothes:8101` |
+
+3. Actions → `deploy` → **Run workflow**(dev)를 누릅니다. 이미 있던 옷 상품(시드 10개)도 하나씩 읽으므로 상품마다 AI를 3~4번, 많으면 10번 넘게 부릅니다.
+4. `https://사이트주소/api/products/상품번호/clothes`의 `status`가 `ready`이면 다 된 것입니다. `failed`이면 이유가 `product_models` 표의 `failure_reason`에 있습니다(`tools/dog-clothes/README.md`).
+
+끄려면 `/purrfect-fit/DOG_CLOTHES_URL`을 지우고 다시 배포합니다. 만들어 둔 옷은 그대로 입혀집니다.
+
 ## 서버에서 확인하기
 
 EC2 → 연결 → Session Manager로 들어갑니다. 저장소가 공개라 GitHub에는 실패한 단계만 나오고, 자세한 내용은 서버에 있습니다.

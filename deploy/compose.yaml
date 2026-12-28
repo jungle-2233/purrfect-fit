@@ -27,6 +27,16 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  # 상품 사진으로 3D 옷을 만든다. 바깥에는 열지 않고 백엔드만 부른다
+  dog-clothes:
+    <<: *common
+    image: ${REPOSITORY:?}:dog-clothes-${TAG:?}
+    mem_limit: 1536m # 보통 0.3GB, 아주 큰 사진이 40장인 상품은 1.2GB까지 쓴다. 넘쳐도 다른 서버는 살아 있게 한다
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8101/health')"]
+      start_period: 60s
+      start_interval: 2s
+
   backend:
     <<: *common
     image: ${REPOSITORY:?}:backend-${TAG:?}
