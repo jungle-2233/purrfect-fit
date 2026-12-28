@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchRecommendations } from "../api";
@@ -12,7 +13,6 @@ import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
-import { AskHints } from "./AskHints";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
 import { CommandBar } from "./CommandBar";
@@ -89,7 +89,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onRetry={() => send(turn.text)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} notice={notice} />
+            <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send} />
           )}
         </section>
 
@@ -118,7 +118,11 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
             text={text} onChange={setText} onSend={() => send(text)}
             onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy} />
-          {!turn && <div className="mt-2 lg:-mb-3"><AskHints isBusy={isBusy} onAsk={send} /></div>}
+          {!turn && (
+            <Link href="/products" className="mx-auto mt-2 flex min-h-11 w-fit items-center px-4 text-[14px] font-medium text-brand underline decoration-brand/35 underline-offset-[5px] hover:decoration-brand sm:text-[15px] lg:-mb-3">
+              전체 상품 보기
+            </Link>
+          )}
         </div>
       </div>
     </div>
