@@ -78,7 +78,7 @@ async def bad_request(_: Request, __: RequestValidationError) -> Response:
     return _fail(422, "bad_request")
 
 
-def _open(url: str) -> Image.Image | None:
+def open_photo(url: str) -> Image.Image | None:
     """data URL을 연다. 사진이 아니면 None. 그림은 읽을 때 풀리므로 크기부터 본다."""
     head, comma, data = url.partition(",")
     if not comma or not head.startswith("data:image/") or not head.endswith(";base64"):
@@ -93,7 +93,7 @@ def _open(url: str) -> Image.Image | None:
 # async def가 아니어서 FastAPI가 다른 스레드에서 부른다. 오래 걸려도 서버가 멈추지 않는다
 @app.post("/look")
 def look(body: LookRequest) -> Response:
-    photos = {photo.angle: _open(photo.imageUrl) for photo in body.images}
+    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
     if any(photo is None for photo in photos.values()):
         return _fail(422, "bad_photo")
     try:

@@ -45,7 +45,7 @@ const spring = (s, goal, { stiff, damp }, dt) => { for (let k = 0, h = dt / 4; k
 
 export class Motion {
   constructor(bones, scale = 1) {
-    this.jawShut = JAW_SHUT; this.wagScale = 1;   // 품종마다 다르다(dog.js의 breed)
+    this.jawShut = JAW_SHUT; this.wagScale = 1; this.nod = 0;   // 품종마다 다르다(dog.js의 breed)
           // bones: 관절 표 [{name, parent, at:[x,y,z]}] (m, 기본 자세). scale: 전체 크기, 걸음 폭 같은 길이에 곱한다
     this.names = bones.map(b => b.name); this.rest = {}; this.b = {}; this.root = new THREE.Group(); this.bend = 1; this.dip = 0;
     for (const b of bones) { this.b[b.name] = new THREE.Object3D(); (b.parent ? this.b[b.parent] : this.root).add(this.b[b.name]); }
@@ -126,7 +126,7 @@ export class Motion {
     const lap = out * l;
     rot('neck1', this.tilt(3) * l + 5 * w + S2 * 1.2 * w - 0.7 * br + idle * 0.4, look * 0.3, 0);
     rot('neck2', this.tilt(4) * l + 3 * w - 0.5 * br + idle * 0.3 + 3 * lap, look * 0.35, 0);
-    rot('head', this.tilt(5) * l - 6 * w - S2 * 1.6 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 0.8 * S1 * w, look * 0.25);
+    rot('head', this.tilt(5) * l + this.nod * (1 - l) - 6 * w - S2 * 1.6 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 0.8 * S1 * w, look * 0.25);
     rot('jaw', this.jawShut + (13 * (0.25 + 0.75 * step(0.0, 0.5, out)) * (inSet < 5 && l > 0.7 ? 1 : 0)) * step(0.7, 0.9, l));
 
     this.root.updateMatrixWorld(true);
