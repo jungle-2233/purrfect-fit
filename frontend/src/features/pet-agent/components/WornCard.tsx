@@ -2,10 +2,10 @@ import Link from "next/link";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
-import type { CatalogProduct } from "../types";
+import type { HomeProduct } from "../types";
 
 /** 첫 화면 오른쪽: 지금 입은 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
-export function WornCard({ worn, tryOn }: { worn: CatalogProduct; tryOn: ReturnType<typeof useTryOn> }) {
+export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType<typeof useTryOn> }) {
   const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
   const name = worn.name.replaceAll("\n", " ");

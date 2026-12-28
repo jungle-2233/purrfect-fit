@@ -1,3 +1,4 @@
+import type { DogProfile } from "@/entities/pet/types";
 import type { CatalogProduct, ProductCategory, RecommendationEvaluationResult } from "./types";
 
 // 옷 탭의 기본 진열 순서. 기존 패딩 A·B는 내 옷장과 조건 검색에서 유지한다.
@@ -37,6 +38,9 @@ const CATEGORY_OBJECT: Record<ProductCategory, string> = {
 };
 
 /** 고른 종류에 보여줄 상품이 없을 때의 문구. 예: "콩이에게 맞는 사료를 찾지 못했어요" */
-export function emptyHomeText(petName: string | undefined, category: ProductCategory): string {
-  return `${petName ?? "아이"}에게 맞는 ${CATEGORY_OBJECT[category]} 찾지 못했어요`;
+export function emptyHomeText(pet: Pick<DogProfile, "name" | "allergyStatus"> | null, category: ProductCategory): string {
+  if (pet?.allergyStatus === "unknown" && (category === "food" || category === "snack")) {
+    return `${pet.name}의 알레르기 정보를 등록하면 안전한 ${CATEGORY_OBJECT[category]} 찾아드려요`;
+  }
+  return `${pet?.name ?? "아이"}에게 맞는 ${CATEGORY_OBJECT[category]} 찾지 못했어요`;
 }

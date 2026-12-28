@@ -1,10 +1,10 @@
-import type { CatalogProduct } from "../types";
+import type { HomeProduct } from "../types";
 
 const ASKS = ["산책할 때 입을 옷 찾아줘", "더 따뜻한 옷 찾아줘", "다리 안 끼우는 옷 찾아줘"];
 
 /** 첫 화면 왼쪽: 강아지의 말과 바로 보낼 수 있는 부탁 */
 export function StageIntro({ worn, notice, isBusy, onAsk }: {
-  worn: CatalogProduct | null;
+  worn: HomeProduct | null;
   notice: string | null;
   isBusy: boolean;
   onAsk: (text: string) => void;

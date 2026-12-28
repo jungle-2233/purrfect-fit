@@ -5,16 +5,22 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useWornProduct } from "@/entities/product/wornProduct";
 import { toDogSize } from "../dogSize";
 import { fetchRecommendations } from "../api";
+import { pickTab } from "../firstProducts";
 import { pickHomeProducts } from "../homeProducts";
+import { getFirstProducts } from "../hooks/useFirstProducts";
 import { FIRST_VISIT } from "../hooks/useRecommendationWorkspace";
 import { savedDogs } from "../my-dog/savedDogs";
 import { earlyIds, outfitsInOrder, tryOnIds } from "./readyOutfits";
 import { readyFor } from "./useReadyOutfits";
 
 /** 내 옷장을 처음 열면 보일 옷들 */
-function firstClothes(dog: DogProfile): string[] {
-  const evaluation = fetchRecommendations({ pet: dog, ...FIRST_VISIT });
-  return tryOnIds("recommend", pickHomeProducts(evaluation, FIRST_VISIT.categoryTab));
+async function firstClothes(dog: DogProfile): Promise<string[]> {
+  const tab = "clothes";
+  const products = await getFirstProducts(dog).then(
+    (found) => pickTab(found, tab),
+    () => pickHomeProducts(fetchRecommendations({ pet: dog, ...FIRST_VISIT, categoryTab: tab }), tab), // 화면도 예시 상품을 보여 준다
+  );
+  return tryOnIds("recommend", products);
 }
 
 /**
@@ -31,7 +37,7 @@ export function useEarlyOutfits(isDressingRoom: boolean, productId: string | nul
     if (!dog) return;
     let ignore = false;
     async function prepare(dog: DogProfile) {
-      const ids = earlyIds([wornProductId, ...(isDressingRoom ? [] : [productId, ...firstClothes(dog)])], isTouchDevice());
+      const ids = earlyIds([wornProductId, ...(isDressingRoom ? [] : [productId, ...(await firstClothes(dog))])], isTouchDevice());
       const [dogs, ...results] = await Promise.all([
         savedDogs(dog),
         ...ids.map((id) => readyFor(id, dog.petId).catch(() => null)),
