@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemberDog } from "../hooks/useMemberDog";
-import { withParticle } from "../particle";
+import { withParticle } from "@/lib/particle";
 import { isEdible, resultLabels, similarSummary } from "../petFit";
 import type { Product } from "../types";
 import { VerdictCard } from "./VerdictCard";

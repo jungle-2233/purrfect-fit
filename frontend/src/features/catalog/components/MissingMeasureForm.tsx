@@ -1,7 +1,7 @@
 import { ErrorText } from "@/components/Card";
 import { TextField } from "@/components/TextField";
 import { inputId, useMissingMeasures } from "../hooks/useMissingMeasures";
-import type { MeasurePart } from "../sizeVerdictText";
+import type { MeasurePart } from "@/entities/product/sizeVerdictText";
 
 const HINTS: Record<MeasurePart["cm"], string> = {
   neckCm: "목줄이 닿는 곳",

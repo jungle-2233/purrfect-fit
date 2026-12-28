@@ -1,4 +1,4 @@
-import { withParticle } from "./particle";
+import { withParticle } from "@/lib/particle";
 import type { MemberDog, ProductSnackVerdict, SnackReason } from "./types";
 
 type Text = { badge: string; title: string; body: string };

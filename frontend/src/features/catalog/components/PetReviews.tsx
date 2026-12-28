@@ -6,7 +6,7 @@ import { breedName } from "@/entities/pet/breeds";
 import { answerLabels } from "@/entities/review/answers";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { useProductReviews } from "../hooks/useProductReviews";
-import { withParticle } from "../particle";
+import { withParticle } from "@/lib/particle";
 import { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } from "../reviewSummary";
 import type { ProductReview } from "../types";
 
