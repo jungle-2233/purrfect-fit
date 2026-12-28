@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beginAttempt, readAttempt } from "./orderAttempt.ts";
+import { beginAttempt, lookupPending, readAttempt } from "./orderAttempt.ts";
 
 const checkout = {
   delivery: { recipient: "김콩이", phone: "01012345678", postalCode: "12345", address: "서울로 1", detail: "" },
@@ -31,15 +31,44 @@ test("재시도는 순서와 중복 행에 관계없이 같은 키를 쓰고 완
   assert.notEqual((await start([line, other, line])).idempotencyKey, first.idempotencyKey);
 });
 
-test("주문 내용이나 계정이 바뀌면 새 키를 쓰며 이전 완료 처리가 다음 요청을 지우지 않는다", async () => {
-  const { start } = setup();
+for (const originalFirst of [true, false]) {
+  test(`복구 조회가 저장보다 앞서도 ${originalFirst ? "원본" : "수정본"} 하나만 저장된다`, async () => {
+    const { start, storage } = setup();
+    const orders = new Map();
+    const lookup = async key => orders.get(key) ?? null;
+    // 서버가 잠금을 얻은 순서대로 같은 키의 첫 주문만 확정한다.
+    function commit(attempt, receipt) {
+      if (orders.has(attempt.idempotencyKey)) return 409;
+      orders.set(attempt.idempotencyKey, receipt);
+      return 201;
+    }
+    const first = await start();
+    const original = { checkout, items: [line] };
+    const changed = { checkout: { ...checkout, delivery: { ...checkout.delivery, address: "새 주소" } },
+      items: [{ ...line, quantity: 2 }] };
+    assert.equal((await lookupPending("user", lookup, storage)).saved, null);
+    const retry = await beginAttempt("user", changed.checkout, changed.items, changed.items, storage);
+    const requests = [[first, original], [retry, changed]];
+    if (!originalFirst) requests.reverse();
+    assert.deepEqual(requests.map(args => commit(...args)), [201, 409]);
+    first.finish();
+    const result = await lookupPending("user", lookup, storage);
+    assert.deepEqual(result.saved, originalFirst ? original : changed);
+    assert.equal(result.mismatch, originalFirst);
+    assert.equal(orders.size, 1);
+    assert.notEqual((await start([line], checkout, "another")).idempotencyKey, first.idempotencyKey);
+  });
+}
+
+test("배송지만 수정한 재시도도 최초 주문이 저장됐으면 다른 내용임을 알린다", async () => {
+  const { start, storage } = setup();
   const first = await start();
-  const second = await start([other]);
-  first.finish();
-  assert.equal((await start([other])).idempotencyKey, second.idempotencyKey);
-  const attempts = [first, second, await start([other], { ...checkout, request: "경비실" }),
-    await start([other], { ...checkout, request: "경비실" }, "another")];
-  assert.equal(new Set(attempts.map(a => a.idempotencyKey)).size, 4);
+  const retry = await start([line], { ...checkout, delivery: { ...checkout.delivery, address: "새 주소" } });
+  assert.equal(retry.idempotencyKey, first.idempotencyKey);
+  const result = await lookupPending("user", async () => ({ checkout, items: [line] }), storage);
+  assert.equal(result.mismatch, true);
+  result.pending.finish();
+  assert.notEqual((await start()).idempotencyKey, first.idempotencyKey);
 });
 
 test("새로고침 후 요청 키와 장바구니만 복구하고 완료한 시도는 지운다", async () => {

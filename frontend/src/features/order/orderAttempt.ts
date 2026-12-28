@@ -1,5 +1,5 @@
 import type { CartLine } from "@/entities/cart/types";
-import type { Checkout } from "@/entities/order/storage";
+import type { Checkout, Receipt } from "@/entities/order/storage";
 
 // 서버와 같은 기준으로 동일 옵션을 합친다. 정렬 순서와 표시 가격은 주문 식별에서 제외한다.
 async function fingerprint(checkout: Checkout, lines: CartLine[]) {
@@ -37,14 +37,24 @@ export function readAttempt(owner: string, storage: Storage = sessionStorage) {
   };
 }
 
+export async function lookupPending(
+  owner: string, lookup: (key: string) => Promise<Receipt | null>, storage: Storage = sessionStorage,
+) {
+  const pending = readAttempt(owner, storage);
+  const saved = pending && await lookup(pending.idempotencyKey);
+  const mismatch = !!(pending && saved && (!saved.checkout ||
+    pending.signature !== await fingerprint(saved.checkout, saved.items)));
+  return { pending, saved, mismatch };
+}
+
 export async function beginAttempt(
   owner: string, checkout: Checkout, lines: CartLine[], cart: CartLine[] | null,
   storage: Storage = sessionStorage,
 ) {
   const signature = await fingerprint(checkout, lines);
   const previous = readAttempt(owner, storage);
-  // 같은 주문의 재시도 키만 유지하고, 차감 기준은 이번 제출 시점의 장바구니(즉시 구매는 null)로 갱신한다.
-  const idempotencyKey = previous?.signature === signature ? previous.idempotencyKey : crypto.randomUUID();
+  // 조회가 먼저 끝나도 최초 요청은 뒤늦게 저장될 수 있다. 영수증 확인 전에는 수정해도 키를 유지한다.
+  const idempotencyKey = previous?.idempotencyKey ?? crypto.randomUUID();
   const pending: Pending = { signature, idempotencyKey, cart };
   storage.setItem(owner + ":server-attempt", JSON.stringify(pending));
   return readAttempt(owner, storage)!;

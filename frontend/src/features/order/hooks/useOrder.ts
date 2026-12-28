@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
-import { beginAttempt, readAttempt } from "../orderAttempt";
+import { beginAttempt, lookupPending, readAttempt } from "../orderAttempt";
 import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
@@ -15,10 +15,8 @@ import { getAuthSnapshot } from "@/entities/session/sessionStore";
 import { ApiError } from "@/lib/apiClient";
 import { createOrder, fetchPurchases, lookupAttempt, type Purchase } from "../api";
 
-async function lookupPending(key: string, userId: string) {
-  const pending = readAttempt(key);
-  const saved = pending && await lookupAttempt(userId, pending.idempotencyKey);
-  return { pending, saved };
+function recoverOrder(key: string, userId: string) {
+  return lookupPending(key, attemptKey => lookupAttempt(userId, attemptKey));
 }
 
 export function useOrder(userId: string, direct?: CartLine[]) {
@@ -58,11 +56,13 @@ export function useOrder(userId: string, direct?: CartLine[]) {
 
   const [recovery, setRecovery] = useState<"checking" | "ready" | "failed">("checking");
 
-  function complete(order: Receipt, attempt: NonNullable<ReturnType<typeof readAttempt>>) {
+  function complete(order: Receipt, attempt: NonNullable<ReturnType<typeof readAttempt>>, mismatch = false) {
     setReceipt(order);
     setRecovery("ready");
     setError("");
-    if (attempt.cart && !dispatch({ type: "purchased", expected: attempt.cart, items: order.items })) {
+    if (mismatch) {
+      setError("수정 전 주문이 먼저 완료됐어요. 변경한 내용은 적용되지 않았고 장바구니는 그대로 두었어요.");
+    } else if (attempt.cart && !dispatch({ type: "purchased", expected: attempt.cart, items: order.items })) {
       setError("주문은 완료됐지만 장바구니를 정리하지 못했어요. 구매한 상품을 확인해 주세요.");
     }
     try {
@@ -72,12 +72,12 @@ export function useOrder(userId: string, direct?: CartLine[]) {
     }
   }
 
-  function applyResult({ pending, saved }: Awaited<ReturnType<typeof lookupPending>>) {
+  function applyResult({ pending, saved, mismatch }: Awaited<ReturnType<typeof lookupPending>>) {
     if (getAuthSnapshot().session?.userId !== userId) return;
-    if (saved && pending) complete(saved, pending);
+    if (saved && pending) complete(saved, pending, mismatch);
     else {
       setRecovery("ready");
-      if (pending) setError("저장된 주문이 없어요. 상품과 배송지를 다시 확인해 주세요.");
+      if (pending) setError("아직 주문 완료를 확인하지 못했어요. 다시 시도해도 먼저 처리된 주문 한 건만 저장돼요.");
     }
   }
 
@@ -88,14 +88,14 @@ export function useOrder(userId: string, direct?: CartLine[]) {
 
   function retryRecovery() {
     setRecovery("checking");
-    return lookupPending(key, userId).then(applyResult, recoveryFailed);
+    return recoverOrder(key, userId).then(applyResult, recoveryFailed);
   }
 
   const onResult = useEffectEvent(applyResult);
   const onFailure = useEffectEvent(recoveryFailed);
   useEffect(() => {
     let active = true;
-    lookupPending(key, userId).then(
+    recoverOrder(key, userId).then(
       result => { if (active) onResult(result); },
       () => { if (active) onFailure(); },
     );
@@ -156,8 +156,21 @@ export function useOrder(userId: string, direct?: CartLine[]) {
         complete(order, attempt);
       } catch (cause) {
         if (cause instanceof ApiError && cause.status < 500 && cause.status !== 408) {
-          if (cause.status === 409) setFailedSource(source);
-          attempt.finish();
+          if (cause.status === 409) {
+            // 이전 요청이 먼저 저장된 경우에는 변경된 주문 대신 실제 영수증을 보여 준다.
+            try {
+              const result = await recoverOrder(key, userId);
+              if (result.saved) {
+                applyResult(result);
+                return;
+              }
+            } catch {
+              recoveryFailed();
+              return;
+            }
+            setFailedSource(source);
+          }
+          // 이번 요청이 거절되어도 앞선 요청까지 실패했다고 볼 수 없다.
           throw cause;
         }
         await retryRecovery();
