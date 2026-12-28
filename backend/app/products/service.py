@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
 from app.core.images import build_public_image_url
-from app.core.config import settings
 from app.products.ingredients import ReadIngredient, read_ingredients, split_ingredients
 from app.products.models import (
     IngredientAlias,
