@@ -13,7 +13,9 @@ from app.seller.orders_schemas import (
     SellerOrderItemSchema,
     SellerOrderListResponse,
     SellerOrderSchema,
+    ShipmentSelector,
     ShipOrderRequest,
+    UpdateOrderTrackingRequest,
 )
 from app.seller.service import KST, build_order_status_subquery, owned_product_ids_select
 
@@ -323,17 +325,22 @@ def ship_order(
 
 
 def update_order_tracking(
-    db: Session, order_id: UUID, payload: ShipOrderRequest, store_id: UUID
+    db: Session, order_id: UUID, payload: UpdateOrderTrackingRequest, store_id: UUID
 ) -> SellerOrderSchema:
     """배송 중(shipping) 품목의 택배사·송장번호 오기입을 정정한다."""
     carrier, tracking_number = _validate_tracking_fields(payload.carrier, payload.tracking_number)
 
     order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
-    target_items = [item for item in items if item.status == "shipping"]
-    if not target_items:
+    target_items = _select_shipping_items(items, payload.shipment)
+    old_tracking = (payload.shipment.carrier, payload.shipment.tracking_number)
+    new_tracking = (carrier, tracking_number)
+    if new_tracking != old_tracking and any(
+        item.status == "shipping" and (item.carrier, item.tracking_number) == new_tracking
+        for item in items
+    ):
         raise HTTPException(
-            status_code=400,
-            detail="배송 중(shipping) 상태의 상품이 없어 송장을 수정할 수 없습니다.",
+            status_code=409,
+            detail="같은 택배사와 송장번호를 쓰는 배송 건이 이미 있어요.",
         )
 
     for item in target_items:
@@ -346,14 +353,11 @@ def update_order_tracking(
     )
 
 
-def deliver_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSchema:
+def deliver_order(
+    db: Session, order_id: UUID, shipment: ShipmentSelector, store_id: UUID
+) -> SellerOrderSchema:
     order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
-    target_items = [item for item in items if item.status == "shipping"]
-    if not target_items:
-        raise HTTPException(
-            status_code=400,
-            detail="배송 중(shipping) 상태의 상품이 없어 배송 완료 처리할 수 없습니다.",
-        )
+    target_items = _select_shipping_items(items, shipment)
 
     now = datetime.now(UTC)
     for item in target_items:
@@ -364,3 +368,19 @@ def deliver_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSch
     return _to_order_schema(
         order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
     )
+
+
+def _select_shipping_items(items: list[OrderItem], shipment: ShipmentSelector) -> list[OrderItem]:
+    target_items = [
+        item
+        for item in items
+        if item.status == "shipping"
+        and item.carrier == shipment.carrier
+        and item.tracking_number == shipment.tracking_number
+    ]
+    if not target_items:
+        raise HTTPException(
+            status_code=409,
+            detail="선택한 배송 건이 변경됐어요. 주문 목록을 다시 불러와 주세요.",
+        )
+    return target_items

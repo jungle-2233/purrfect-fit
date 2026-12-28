@@ -67,4 +67,17 @@ class SellerOrderListResponse(ApiModel):
 
 class ShipOrderRequest(ApiModel):
     carrier: str = Field(min_length=1, max_length=50)
-    tracking_number: str = Field(min_length=1, max_length=100)
+    tracking_number: str
+
+
+class ShipmentSelector(ApiModel):
+    carrier: str | None
+    tracking_number: str | None
+
+
+class DeliverOrderRequest(ApiModel):
+    shipment: ShipmentSelector
+
+
+class UpdateOrderTrackingRequest(ShipOrderRequest):
+    shipment: ShipmentSelector

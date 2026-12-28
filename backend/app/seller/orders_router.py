@@ -9,9 +9,11 @@ from app.core.db import DbSession
 from app.seller import orders_service
 from app.seller.models import SellerStore
 from app.seller.orders_schemas import (
+    DeliverOrderRequest,
     SellerOrderListResponse,
     SellerOrderSchema,
     ShipOrderRequest,
+    UpdateOrderTrackingRequest,
 )
 
 
@@ -57,9 +59,7 @@ def list_orders(
     response_model=SellerOrderSchema,
     dependencies=[Depends(ensure_allowed_origin)],
 )
-def confirm_order(
-    order_id: UUID, db: DbSession, store: StoreDep
-) -> SellerOrderSchema:
+def confirm_order(order_id: UUID, db: DbSession, store: StoreDep) -> SellerOrderSchema:
     return orders_service.confirm_order(db, order_id, store.id)
 
 
@@ -80,7 +80,7 @@ def ship_order(
     dependencies=[Depends(ensure_allowed_origin)],
 )
 def update_order_tracking(
-    order_id: UUID, payload: ShipOrderRequest, db: DbSession, store: StoreDep
+    order_id: UUID, payload: UpdateOrderTrackingRequest, db: DbSession, store: StoreDep
 ) -> SellerOrderSchema:
     return orders_service.update_order_tracking(db, order_id, payload, store.id)
 
@@ -91,6 +91,6 @@ def update_order_tracking(
     dependencies=[Depends(ensure_allowed_origin)],
 )
 def deliver_order(
-    order_id: UUID, db: DbSession, store: StoreDep
+    order_id: UUID, payload: DeliverOrderRequest, db: DbSession, store: StoreDep
 ) -> SellerOrderSchema:
-    return orders_service.deliver_order(db, order_id, store.id)
+    return orders_service.deliver_order(db, order_id, payload.shipment, store.id)

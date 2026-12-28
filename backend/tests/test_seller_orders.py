@@ -145,12 +145,18 @@ def test_orders_auth_validation_and_store_isolation(db_session: Session) -> None
             assert ship_other.status_code == 404
             tracking_other = client_a.patch(
                 f"/api/seller/orders/{order_b.id}/tracking",
-                json={"carrier": "CJ대한통운", "trackingNumber": "1234567890"},
+                json={
+                    "carrier": "CJ대한통운",
+                    "trackingNumber": "1234567890",
+                    "shipment": {"carrier": "CJ대한통운", "trackingNumber": "11111111"},
+                },
                 headers=ORIGIN,
             )
             assert tracking_other.status_code == 404
             deliver_other = client_a.post(
-                f"/api/seller/orders/{order_b.id}/deliver", headers=ORIGIN
+                f"/api/seller/orders/{order_b.id}/deliver",
+                json={"shipment": {"carrier": "CJ대한통운", "trackingNumber": "11111111"}},
+                headers=ORIGIN,
             )
             assert deliver_other.status_code == 404
     finally:
@@ -269,15 +275,15 @@ def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: S
 
             # 부분 발송 데드락 없이 shipping 품목을 먼저 배송 완료할 수 있다.
             deliver_res = client_a.post(
-                f"/api/seller/orders/{order.id}/deliver", headers=ORIGIN
+                f"/api/seller/orders/{order.id}/deliver",
+                json={"shipment": {"carrier": "한진택배", "trackingNumber": "99887766"}},
+                headers=ORIGIN,
             )
             assert deliver_res.status_code == 200
             assert deliver_res.json()["status"] == "new"
 
             # 남은 new 품목 발주 확인 -> 송장 발송 -> 배송 완료.
-            confirm_res = client_a.post(
-                f"/api/seller/orders/{order.id}/confirm", headers=ORIGIN
-            )
+            confirm_res = client_a.post(f"/api/seller/orders/{order.id}/confirm", headers=ORIGIN)
             assert confirm_res.status_code == 200
             assert confirm_res.json()["status"] == "preparing"
 
@@ -288,7 +294,7 @@ def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: S
             )
             assert blank_ship.status_code == 400
 
-            for bad_tracking in ("asdf1234", "1234567", "--------", "1" * 21):
+            for bad_tracking in ("", "asdf1234", "1234567", "--------", "1" * 21, "1" * 101):
                 bad_format_ship = client_a.post(
                     f"/api/seller/orders/{order.id}/ship",
                     json={"carrier": "CJ대한통운", "trackingNumber": bad_tracking},
@@ -308,7 +314,11 @@ def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: S
             # 송장 오타 정정 시 shippedAt은 유지하고 택배사·송장번호만 바꾼다.
             tracking_res = client_a.patch(
                 f"/api/seller/orders/{order.id}/tracking",
-                json={"carrier": "롯데택배", "trackingNumber": "9876-5432-1098"},
+                json={
+                    "carrier": "롯데택배",
+                    "trackingNumber": "9876-5432-1098",
+                    "shipment": {"carrier": "CJ대한통운", "trackingNumber": "1234567890"},
+                },
                 headers=ORIGIN,
             )
             assert tracking_res.status_code == 200
@@ -317,20 +327,27 @@ def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: S
             assert tracking_body["trackingNumber"] == "9876-5432-1098"
             assert tracking_body["shippedAt"] == original_shipped_at
 
+            corrected_shipment = {"carrier": "롯데택배", "trackingNumber": "9876-5432-1098"}
             final_deliver = client_a.post(
-                f"/api/seller/orders/{order.id}/deliver", headers=ORIGIN
+                f"/api/seller/orders/{order.id}/deliver",
+                json={"shipment": corrected_shipment},
+                headers=ORIGIN,
             )
             assert final_deliver.status_code == 200
             assert final_deliver.json()["status"] == "delivered"
 
-            # 배송 완료 후 송장 수정은 400이다.
+            # 배송 완료 후 같은 배송 건은 더 이상 수정할 수 없다.
             assert (
                 client_a.patch(
                     f"/api/seller/orders/{order.id}/tracking",
-                    json={"carrier": "한진택배", "trackingNumber": "111122223333"},
+                    json={
+                        "carrier": "한진택배",
+                        "trackingNumber": "111122223333",
+                        "shipment": corrected_shipment,
+                    },
                     headers=ORIGIN,
                 ).status_code
-                == 400
+                == 409
             )
 
             # 이미 모두 배송 완료된 주문에 중복 전이는 400이다.
@@ -341,6 +358,110 @@ def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: S
             # 타 스토어 품목은 영향받지 않아야 한다.
             db_session.refresh(item_other_store)
             assert item_other_store.status == "new"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("action", ["tracking", "deliver"])
+def test_order_action_only_changes_selected_shipment(db_session: Session, action: str) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller = _create_user(db_session, password, "판매자")
+    other_seller = _create_user(db_session, password, "다른 판매자")
+    buyer = _create_user(db_session, password, "구매자")
+    _, product, option = _create_store_product(db_session, seller, "스토어", "조끼", 10000)
+    _, other_product, other_option = _create_store_product(
+        db_session, other_seller, "다른 스토어", "패딩", 10000
+    )
+    order = Order(
+        user_id=buyer.id,
+        subtotal=40000,
+        shipping=0,
+        total=40000,
+        recipient_name="구매자",
+        phone="010-2222-3333",
+        postal_code="06236",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add(order)
+    db_session.flush()
+
+    def shipping_item(product: Product, option: ProductOption, tracking: str) -> OrderItem:
+        return OrderItem(
+            order_id=order.id,
+            product_id=product.id,
+            option_id=option.id,
+            name=product.name,
+            option=option.name,
+            quantity=1,
+            unit_price=10000,
+            status="shipping",
+            carrier="CJ대한통운",
+            tracking_number=tracking,
+        )
+
+    selected = [
+        shipping_item(product, option, "11111111"),
+        shipping_item(product, option, "11111111"),
+    ]
+    unselected = shipping_item(product, option, "22222222")
+    other_store = shipping_item(other_product, other_option, "11111111")
+    db_session.add_all([*selected, unselected, other_store])
+    db_session.flush()
+
+    def override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            _login(client, seller.email, password)
+            url = f"/api/seller/orders/{order.id}/{action}"
+            method = "PATCH" if action == "tracking" else "POST"
+            target = {"carrier": "CJ대한통운", "trackingNumber": "11111111"}
+            changes = (
+                {"carrier": "롯데택배", "trackingNumber": "33333333"}
+                if action == "tracking"
+                else {}
+            )
+            assert client.request(method, url, json=changes, headers=ORIGIN).status_code == 422
+            if action == "tracking":
+                collision = client.patch(
+                    url,
+                    json={
+                        "carrier": "CJ대한통운",
+                        "trackingNumber": "22222222",
+                        "shipment": target,
+                    },
+                    headers=ORIGIN,
+                )
+                assert collision.status_code == 409
+
+            response = client.request(
+                method, url, json={**changes, "shipment": target}, headers=ORIGIN
+            )
+            assert response.status_code == 200, response.text
+            items = {item["orderItemId"]: item for item in response.json()["items"]}
+            assert items[str(unselected.id)]["trackingNumber"] == "22222222"
+            assert items[str(unselected.id)]["status"] == "shipping"
+            assert str(other_store.id) not in items
+            for item in selected:
+                assert items[str(item.id)]["trackingNumber"] == (
+                    "33333333" if action == "tracking" else "11111111"
+                )
+                assert items[str(item.id)]["status"] == (
+                    "shipping" if action == "tracking" else "delivered"
+                )
+
+            # 목록에 남은 다른 배송 건으로 자동 전환하면 안 된다.
+            assert (
+                client.request(
+                    method, url, json={**changes, "shipment": target}, headers=ORIGIN
+                ).status_code
+                == 409
+            )
+            db_session.refresh(other_store)
+            assert (other_store.tracking_number, other_store.status) == ("11111111", "shipping")
     finally:
         app.dependency_overrides.clear()
 
