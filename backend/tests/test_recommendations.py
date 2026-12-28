@@ -849,12 +849,21 @@ def test_chat_applies_allergies_and_keeps_ingredient_exclusions(
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
-    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    pet = client.post("/api/pets", json={"name": "콩이", "weightKg": 4}).json()
     for name, price in [("스텐 식기", 4000), ("접이식 식기", 5000)]:
         product = Product(name=name, category="living", price=price, brand="비교검증",
-                          tags=[], s3_key="test.png")
+                          tags=[], s3_key="test.png", description=[
+                              {"type": "text", "text": f"{name} 설명"},
+                              {"type": "image", "s3_key": "private.png"},
+                              {"type": "text", "text": " 손세척 "},
+                          ])
         db.add(product)
         db.flush()
+        for source, weight, text in [
+            ("collected", 4, name), ("collected", 12, "큰 개"),
+            ("example", 4, "예시"), ("collected", 4, "  "),
+        ]:
+            db.add(Review(product_id=product.id, source=source, weight_kg=weight, content=text))
         db.add(ProductOption(product_id=product.id, name="단일", sort_order=0, stock=1))
     db.flush()
     observed = []
@@ -868,7 +877,7 @@ def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatc
                                              "search_quote": "비교검증"}),
             ToolCallPart("compare_products", {"indices": [0, 5]}),
             ToolCallPart("compare_products", {"indices": [0, 1]}),
-            ToolCallPart("product_detail", {"index": 0}),
+            ToolCallPart("product_detail", {"index": 0, "include_reviews": True}),
             ToolCallPart(info.output_tools[0].name, {"action": "results",
                 "reply": "스텐 식기가 1,000원 더 저렴해요.", "product_ids": [
                 item["product_id"] for item in parts[0].content["recommended"]
@@ -887,6 +896,12 @@ def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatc
         "스텐 식기": 4000, "접이식 식기": 5000,
     }
     assert observed[3]["product_id"] == observed[0]["recommended"][0]["product_id"]
+    name = observed[0]["recommended"][0]["name"]
+    assert observed[3]["description"] == f"{name} 설명\n손세척"
+    reviews = observed[3]["reviews"]
+    assert [row["content"] for row in reviews] == [name, "큰 개"]
+    assert all(not {"user_id", "pet_id", "order_item_id", "image_urls"} & row.keys()
+               for row in reviews)
     assert response.json()["reply"] == "스텐 식기가 1,000원 더 저렴해요."
 
 
@@ -1263,6 +1278,33 @@ def test_no_recommendation_distinguishes_missing_traits_from_sold_out():
     assert "후보" in reply and "두께" in reply and "다른 옷" in reply and "품절" in reply
 
 
+def test_review_excerpts_only_use_other_pets_and_same_product(client, db):
+    from types import SimpleNamespace
+
+    pet_id = UUID(client.post("/api/pets", json={"name": "콩이"}).json()["petId"])
+    context = SimpleNamespace(user_id=db.get(Pet, pet_id).user_id, pet_id=pet_id)
+    first, second = [
+        Product(name="동명 패딩", category="clothes", brand="검증", price=100, s3_key="a.png")
+        for _ in range(2)
+    ]
+    db.add_all([first, second])
+    db.flush()
+    db.add_all([
+        Review(product_id=first.id, source="form", pet_id=pet_id, content="본인 후기"),
+        Review(product_id=first.id, source="example", content="예시"),
+        Review(product_id=second.id, source="collected", content="다른 상품"),
+    ])
+    db.flush()
+    assert agent._review_excerpts(db, context, first.id) == []
+
+    for n in range(5):
+        db.add(Review(product_id=first.id, source="collected", content=str(n) * 500))
+    db.flush()
+    rows = agent._review_excerpts(db, context, first.id)
+    assert len(rows) == 3
+    assert all(row["truncated"] and len(row["content"]) == 400 for row in rows)
+
+
 @pytest.mark.parametrize("index", [-1, 0, 12])
 def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
     from types import SimpleNamespace
@@ -1271,9 +1313,10 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
     item.raw_materials = "면"
     calls = []
 
-    def read_detail(product_id):
+    def read_detail(product_id, review_context):
+        assert review_context is None
         calls.append(product_id)
-        return item
+        return item, None
 
     monkeypatch.setattr(agent, "_read_detail", read_detail)
     candidate = SimpleNamespace(
@@ -1286,6 +1329,9 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
     detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), index))
     assert calls == ([item.product_id] if index == 0 else [])
     assert (detail.get("raw_materials") == "면") == (index == 0)
+    assert "reviews" not in detail
+    if index == 0:
+        assert detail["description"] is None
 
 
 @pytest.mark.parametrize(("message", "focus", "label"), [

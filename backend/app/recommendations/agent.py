@@ -52,10 +52,14 @@ from app.recommendations.service import (
     clothing_dislike_codes,
     evaluate_shopping_turn,
 )
+from app.reviews.service import list_product_reviews
 
 logger = logging.getLogger(__name__)
 RESPONSE_TARGET_SECONDS = 5.0
 FINALIZATION_RESERVE_SECONDS = 1.0
+MAX_DESCRIPTION_CHARS = 1500
+MAX_REVIEW_CHARS = 400
+MAX_REVIEW_EXAMPLES = 3
 
 
 class ShoppingAnswer(BaseModel):
@@ -251,9 +255,33 @@ def _turn_prompt(previous: SearchState, message: str) -> str:
     )
 
 
-def _read_detail(product_id: UUID) -> ProductDetail | None:
+def _review_excerpts(db: Session, context: TurnContext, product_id: UUID) -> list[dict]:
+    pet = get_pet(db, context.user_id, context.pet_id)
+    page = list_product_reviews(db, product_id, limit=50, offset=0, pet=pet)
+    excerpts = []
+    for review in page.reviews:
+        content = (review.content or "").strip()
+        if review.source == "example" or review.pet_id == context.pet_id or not content:
+            continue
+
+        excerpts.append({
+            "content": content[:MAX_REVIEW_CHARS], "truncated": len(content) > MAX_REVIEW_CHARS,
+            "size_label": review.size_label, "weight_kg": review.weight_kg,
+            "chest_cm": review.chest_cm, "rating": review.rating,
+        })
+        if len(excerpts) == MAX_REVIEW_EXAMPLES:
+            break
+    return excerpts
+
+
+def _read_detail(
+    product_id: UUID, review_context: TurnContext | None,
+) -> tuple[ProductDetail | None, list[dict] | None]:
     with Session(engine) as db:
-        return get_product(db, product_id)
+        detail = get_product(db, product_id)
+        if not detail or detail.product_id != product_id or not review_context:
+            return detail, None
+        return detail, _review_excerpts(db, review_context, product_id)
 
 
 class RetryDeadlineExceeded(Exception):
@@ -390,8 +418,10 @@ def compare_products(ctx: RunContext[ShoppingTurn], indices: list[int]) -> dict:
 
 
 @shopper.tool(sequential=True)
-async def product_detail(ctx: RunContext[ShoppingTurn], index: int) -> dict:
-    """최근 조회의 recommended 다음 needs_check 순서로 0부터 센 후보의 등록 정보."""
+async def product_detail(
+    ctx: RunContext[ShoppingTurn], index: int, include_reviews: bool = False,
+) -> dict:
+    """최근 recommended 다음 needs_check 순서로 0부터 센 후보의 상세 설명과 선택적 후기 발췌."""
     turn = ctx.deps
     candidates = _visible_candidates(turn)
     if not 0 <= index < len(candidates):
@@ -399,11 +429,20 @@ async def product_detail(ctx: RunContext[ShoppingTurn], index: int) -> dict:
 
     turn.can_change_query = turn.can_change_category = False
     item = candidates[index]
-    detail = await to_thread(_read_detail, item.product_id)
+    detail, reviews = await to_thread(
+        _read_detail, item.product_id, turn.context if include_reviews else None,
+    )
     if not detail or detail.product_id != item.product_id:
         return {"error": "현재 상품 상세를 확인할 수 없어요."}
+    description = "\n".join(
+        block.text.strip() for block in detail.description or []
+        if block.type == "text" and block.text.strip()
+    )
     return {
         "product_id": str(item.product_id), "name": item.name, "tags": detail.tags,
+        "description": description[:MAX_DESCRIPTION_CHARS] or None,
+        "description_truncated": len(description) > MAX_DESCRIPTION_CHARS,
+        **({"reviews": reviews} if reviews is not None else {}),
         "raw_ingredients": detail.raw_ingredients,
         "ingredients": list(dict.fromkeys(row.raw_name for row in detail.ingredients)),
         "raw_materials": detail.raw_materials, "is_stretchy": detail.is_stretchy,

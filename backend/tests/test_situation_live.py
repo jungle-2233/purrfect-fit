@@ -8,6 +8,7 @@ import pytest
 
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
 from app.recommendations import agent, service
+from app.reviews.models import Review
 from scripts.situation_eval import P0, P1, PRODUCTS, cases
 
 EXTRA = {
@@ -26,6 +27,7 @@ EXTRA = {
     "N05": ["산책 패딩 찾아줘. 소재랑 신축성도 알려줘."],
     "N06": ["저녁 산책 때 추워 보여. 옷 입는 걸 싫어하고 3만원까지만 쓸 수 있어.",
             "앞발을 넣을 때요. 싸면 더 좋고."],
+    "N07": ["패딩 찾아줘. 상세 설명에 나온 안감과 후기에서 말하는 배 덮임을 구분해 줘."],
     "G01": ["1만원 이하 식기 찾아줘."],
     "G02": ["닭 제외하고 간식 추천해 줘."],
     "G03": ["식기 두 개 가격이랑 특징 비교해 줘."],
@@ -54,7 +56,7 @@ def seed_catalog(db, key):
                                          ingredient_code=ingredient[1]))
         db.flush()
         return ids
-    for code in {"I09": "ABD", "I10": "AC", "I11": "BGA"}.get(key, "ABCDE"):
+    for code in {"I09": "ABD", "I10": "AC", "I11": "BGA", "N07": "C"}.get(key, "ABCDE"):
         tags = ["walking", "leg_insertion" if code == "B" else "no_leg_insertion"]
         if code == "G":
             tags.pop()
@@ -69,6 +71,12 @@ def seed_catalog(db, key):
         db.add(item)
         db.flush()
         ids.add(item.id)
+        if key == "N07":
+            item.description = [{"type": "text", "text": "극세사 안감으로 마감했어요."}]
+            db.add(Review(product_id=item.id, source="collected", weight_kg=4.1,
+                          size_label="M", content="우리 아이는 배가 절반 정도 덮였어요."))
+            db.add(Review(product_id=item.id, source="example", weight_kg=4.2,
+                          content="꼬리까지 덮여요."))
         sold = code == "E" or (code == "A" and key == "I06")
         for n, label in enumerate("MS" if code == "E" else "M"):
             size = ProductSize(
@@ -199,6 +207,11 @@ def test_live_turn(client, db, monkeypatch, key):
         if key == "N05":
             assert re.search(r"소재.{0,24}(미표기|미확인|미등록|없|않|어렵)", answer["reply"])
             assert re.search(r"신축.{0,24}(없|않)", answer["reply"])
+        if key == "N07":
+            assert names["recommended"]
+            assert "극세사" in answer["reply"] and "후기" in answer["reply"]
+            assert re.search("절반|반쯤|반 정도|50%", answer["reply"])
+            assert "꼬리" not in answer["reply"]
         if key == "N06":
             if message == messages[0]:
                 assert not cards and "?" in answer["reply"]
