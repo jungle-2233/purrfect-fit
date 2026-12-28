@@ -1,0 +1,40 @@
+name: claude-review
+
+# PR이 열리면 Claude가 기능별 영향을 요약하고, 확인이 필요한 팀원을 태그한다.
+# 사용량을 아끼려고 커밋을 추가할 때는 다시 실행하지 않는다. 다시 보려면 댓글에 @claude 를 적는다(claude.yml).
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    branches: [dev]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # 포크 PR에는 비밀 값이 전달되지 않아 실행할 수 없다
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 파일을 최근에 고친 사람을 찾으려면 전체 기록이 필요하다
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            저장소: ${{ github.repository }}
+            PR 번호: ${{ github.event.pull_request.number }}
+            PR 작성자: ${{ github.event.pull_request.user.login }}
+
+            `.github/claude-review.md`를 읽고 그대로 따라 이 PR을 검토한다.
+            댓글 내용은 `claude-review-comment.md`에 쓰고, 마지막에 아래 명령으로 한 번만 올린다.
+            gh pr comment ${{ github.event.pull_request.number }} --body-file claude-review-comment.md
+          claude_args: |
+            --allowedTools "Read,Grep,Glob,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(git log:*)"
