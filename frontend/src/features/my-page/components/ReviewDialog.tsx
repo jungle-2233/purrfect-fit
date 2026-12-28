@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/apiClient";
 import { questionsFor } from "../productInfo";
 import type { Purchase } from "../types";
 import { ProductLine } from "./ProductLine";
+import { ReviewPhotoPicker } from "./ReviewPhotoPicker";
 
 type Props = {
   purchase: Pick<Purchase, "productId" | "name" | "option" | "questions">;
@@ -16,8 +17,8 @@ type Props = {
   /** 고칠 후기에 이미 저장된 값. 없으면 새로 쓰는 것이다. */
   initial?: { answers: Record<string, string>; rating: number | null; text: string };
   onClose: () => void;
-  /** answers는 속성 이름과 답 코드다. 예: { size: "just_right" } */
-  onSubmit: (answers: Record<string, string>, rating: number, text: string) => Promise<void>;
+  /** answers는 속성 이름과 답 코드다. 예: { size: "just_right" }. photos는 새로 쓸 때 고른 사진의 data URL이다. */
+  onSubmit: (answers: Record<string, string>, rating: number, text: string, photos: string[]) => Promise<void>;
 };
 
 const RATINGS = [1, 2, 3, 4, 5];
@@ -37,6 +38,7 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
   const title = initial ? "후기 고치기" : "후기 쓰기";
   const [step, setStep] = useState<1 | 2>(1);
   const [text, setText] = useState(initial?.text ?? "");
+  const [photos, setPhotos] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -46,7 +48,7 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
     setIsSaving(true);
     setError("");
     try {
-      await onSubmit(Object.fromEntries(questions.map(({ name }, index) => [name, answers[index]])), rating, text);
+      await onSubmit(Object.fromEntries(questions.map(({ name }, index) => [name, answers[index]])), rating, text, photos);
     } catch (error) {
       // 다른 탭에서 이미 쓴 후기(409)는 다시 눌러도 저장되지 않아 서버가 준 이유를 보여 준다.
       setError(error instanceof ApiError && error.status === 409 ? error.message : "후기를 저장하지 못했어요. 다시 눌러 주세요.");
@@ -129,6 +131,8 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
             className="w-full resize-none rounded-[10px] border border-(--line) bg-(--field) p-3.5 text-sm outline-(--brand) placeholder:text-(--sub)"
           />
           <p className="mb-2 text-right text-xs text-(--sub)">{text.length} / {MAX_TEXT}</p>
+          {/* shortcut: 사진은 새로 쓸 때만 올린다. 고칠 때 더하거나 빼려면 사진 지우기 API가 필요하다 */}
+          {!initial && <ReviewPhotoPicker photos={photos} onChange={setPhotos} />}
           <ErrorText id="review-error">{error}</ErrorText>
           <div className="mt-5 flex justify-between">
             <button type="button" onClick={() => setStep(1)} className={`${button} border border-(--line)`}>이전</button>

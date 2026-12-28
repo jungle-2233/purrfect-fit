@@ -19,6 +19,7 @@ export type SavedReview = {
   answers: Record<string, string>;
   rating: number | null;
   text: string;
+  imageUrls: string[];
 };
 
 /** 화면에 보여 줄 내 후기. answers는 화면 문구이고, answerCodes와 questions는 고칠 때 쓴다. */
@@ -33,6 +34,7 @@ export type MyReview = {
   questions: string[];
   rating: number | null;
   text: string;
+  imageUrls: string[];
 };
 
 /** 후기 모음에 보여 줄 상태. login은 로그인해야 볼 수 있다는 뜻이다. */

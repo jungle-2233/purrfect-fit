@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ReviewPhotos } from "@/components/ReviewPhotos";
 import { breedName } from "@/entities/pet/breeds";
 import { answerLabels } from "@/entities/review/answers";
 import { useMemberDog } from "../hooks/useMemberDog";
@@ -30,6 +31,7 @@ function ReviewItem({ review }: { review: ProductReview }) {
         <time dateTime={date} className="ml-auto text-xs text-foreground-muted">{date.replaceAll("-", ".")}</time>
       </div>
       {review.content && <p className="mt-2 break-words whitespace-pre-line">{review.content}</p>}
+      {review.imageUrls.length > 0 && <div className="mt-3"><ReviewPhotos urls={review.imageUrls} /></div>}
     </li>
   );
 }
