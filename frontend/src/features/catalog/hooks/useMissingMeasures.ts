@@ -3,7 +3,7 @@ import { useConfirm } from "@/components/useConfirm";
 import { fetchDogProfile, isLoginRequired, saveDogProfile } from "@/entities/pet/api";
 import { hugeNumbers } from "@/entities/pet/numberFields";
 import { type MeasureInputs, readMeasures } from "../missingMeasures";
-import type { MeasurePart } from "../sizeVerdictText";
+import type { MeasurePart } from "@/entities/product/sizeVerdictText";
 
 export const inputId = (cm: MeasurePart["cm"]) => `missing-${cm}`;
 

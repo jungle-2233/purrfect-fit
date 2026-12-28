@@ -2,10 +2,12 @@
 
 import { useRef, useState, type RefObject } from "react";
 import type { DogProfile } from "@/entities/pet/types";
-import { toDogSize } from "../dogSize";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { toDogSize } from "../../dogSize";
+import { useTryOn } from "../../try-on/useTryOn";
 import { ConversationPanel, type ConversationPanelProps } from "./ConversationPanel";
 import { PetProfileCard } from "./PetProfileCard";
-import { PetStage } from "./PetStage";
+import { PetStage } from "../../components/PetStage";
 
 interface StagePanelProps extends Omit<ConversationPanelProps, "prompt" | "inputRef" | "collapsed" | "tryingOn"> {
   wornProductId: string | null;
@@ -23,6 +25,8 @@ export function StagePanel({ activePet, profileNotice, stageRef, onStartNewChat,
   if (chat.productId !== wornProductId) {
     setChat({ productId: wornProductId, collapsed: tryingOn });
   }
+  const profile = useDogProfile();
+  const tryOn = useTryOn(profile);
 
   return (
     <aside className="relative flex min-w-0 w-full flex-col lg:min-h-(--column-height) xl:w-[468px]">
@@ -70,7 +74,7 @@ export function StagePanel({ activePet, profileNotice, stageRef, onStartNewChat,
           conversation.onSend();
         }}
         prompt={activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기"} />
-      <PetStage size={toDogSize(activePet)} stageRef={stageRef} />
+      <PetStage size={toDogSize(activePet)} stageRef={stageRef} profile={profile} tryOn={tryOn} />
     </aside>
   );
 }

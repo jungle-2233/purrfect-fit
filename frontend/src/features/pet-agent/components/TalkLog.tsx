@@ -1,0 +1,87 @@
+import Link from "next/link";
+import { useLayoutEffect, useRef } from "react";
+import type { useClothingTurn } from "../hooks/useClothingTurn";
+
+type Chat = ReturnType<typeof useClothingTurn>;
+export type Turn = NonNullable<Chat["turn"]>;
+
+const MINE = "ml-auto w-fit max-w-[88%] wrap-anywhere rounded-[22px] rounded-br-[6px] bg-brand-soft px-[18px] py-3 text-[15px] font-medium leading-[1.5] text-brand";
+
+function replyOf(turn: Turn): string {
+  switch (turn.status) {
+    case "sending": return "아이 정보와 맞춰 보며 찾고 있어요.";
+    case "answered": return turn.answer.reply;
+    case "restored": return turn.reply;
+    case "failed": return turn.message;
+    case "needs_profile": return "우리 아이에게 맞는 옷을 찾으려면 먼저 아이 정보가 필요해요.";
+  }
+}
+
+interface TalkLogProps {
+  chat: Chat;
+  turn: Turn;
+  needsLogin: boolean;
+  onRetry: () => void;
+  onStartOver: () => void;
+}
+
+/** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
+export function TalkLog({ chat, turn, needsLogin, onRetry, onStartOver }: TalkLogProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+  }, [turn]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <button
+        type="button"
+        onClick={onStartOver}
+        className="min-h-11 w-fit shrink-0 rounded-full bg-white/70 px-4 text-[14px] font-bold text-brand transition hover:bg-white"
+      >
+        ← 새 대화
+      </button>
+      <div
+        ref={viewport}
+        role="region"
+        aria-label="현재 대화"
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] [scrollbar-width:thin]"
+      >
+        <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1">
+          {chat.previousMessages.map((message, index) => (
+            <p key={index} className={message.role === "user" ? MINE : "wrap-anywhere text-[15px] leading-[1.6] text-foreground-muted"}>
+              <span className="sr-only">{message.role === "user" ? "보호자: " : "펫 에이전트: "}</span>
+              {message.text}
+            </p>
+          ))}
+          <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
+          <p role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
+            {replyOf(turn)}
+          </p>
+          {turn.status === "restored" && turn.conflict && (
+            <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
+          )}
+          {turn.status === "failed" && (
+            <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white px-5 text-[14px] font-bold text-brand">
+              다시 시도
+            </button>
+          )}
+          {turn.status === "needs_profile" && (
+            <Link href={needsLogin ? "/login" : "/onboarding"} className="flex min-h-11 w-fit items-center rounded-full bg-brand px-5 text-[14px] font-bold text-white hover:bg-brand-hover">
+              {needsLogin ? "로그인하기" : "아이 등록하기"}
+            </Link>
+          )}
+          {chat.activeConditions.length > 0 && (
+            <ul aria-label="현재 적용 중인 조건" className="flex flex-wrap gap-1.5">
+              {chat.activeConditions.map((condition) => (
+                <li key={condition} className="rounded-full bg-white px-3 py-1.5 text-[13px] font-bold text-brand">{condition}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

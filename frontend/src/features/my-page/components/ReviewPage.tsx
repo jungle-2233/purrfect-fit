@@ -11,21 +11,28 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { toDotDate } from "@/lib/date";
 import { useMyReviews } from "../hooks/useMyReviews";
 import { findProduct } from "../productInfo";
-import { isDelivered, photoChanges } from "../reviews";
+import { photoChanges } from "../reviews";
 import type { MyReview, Purchase } from "../types";
 import { MyPageFrame } from "./MyPageFrame";
 import { ProductLine } from "./ProductLine";
+import { PurchaseRow, rowAction } from "./PurchaseRow";
 import { ReviewDialog } from "./ReviewDialog";
 
 function Empty({ children }: { children: string }) {
   return <p className="py-16 text-center text-sm text-(--sub)">{children}</p>;
 }
 
-type WritableProps = { items: Purchase[]; hasDog: boolean; onWrite: (purchase: Purchase) => void; onReceive: (purchase: Purchase) => void };
-const action = "h-12 cursor-pointer rounded-[10px] border border-(--line) px-7 text-sm font-bold hover:border-(--brand) disabled:cursor-not-allowed disabled:opacity-40";
+type WritableProps = { items: Purchase[]; hasDog: boolean; onWrite: (purchase: Purchase) => void };
 
-function WritableList({ items, hasDog, onWrite, onReceive }: WritableProps) {
-  if (!items.length) return <Empty>지금 쓸 수 있는 후기가 없어요.</Empty>;
+function WritableList({ items, hasDog, onWrite }: WritableProps) {
+  if (!items.length) {
+    return (
+      <div className="py-16 text-center text-sm text-(--sub)">
+        <p>지금 쓸 수 있는 후기가 없어요.</p>
+        <p className="mt-1">상품을 받았다면 <Link href="/my-page/orders" className="font-bold text-(--brand) underline">주문 · 배송</Link>에서 구매확정해 주세요.</p>
+      </div>
+    );
+  }
   return (
     <>
       {!hasDog && (
@@ -35,22 +42,11 @@ function WritableList({ items, hasDog, onWrite, onReceive }: WritableProps) {
       )}
       <ul className="divide-y divide-(--line)">
         {items.map((purchase) => (
-          <li key={purchase.id} className="grid items-center gap-4 py-6 sm:grid-cols-[1fr_auto_auto] sm:gap-8">
-            <ProductLine productId={purchase.productId} name={purchase.name} option={purchase.option} />
-            <p className="text-sm text-(--sub)">{toDotDate(purchase.purchasedOn)} 구매</p>
-            {isDelivered(purchase) ? (
-              <button type="button" aria-haspopup="dialog" disabled={!hasDog} onClick={() => onWrite(purchase)} className={action}>
-                후기 쓰기
-              </button>
-            ) : purchase.status === "shipping" ? (
-              // 판매자가 보낸 상품만 받았다고 할 수 있다. 서버도 같은 검사를 한다.
-              <button type="button" aria-haspopup="dialog" aria-label={`${purchase.name} 구매확정`} onClick={() => onReceive(purchase)} className={action}>
-                구매확정
-              </button>
-            ) : (
-              <p className="text-[13px] text-(--sub)">배송이 끝나면 쓸 수 있어요</p>
-            )}
-          </li>
+          <PurchaseRow key={purchase.id} productId={purchase.productId} name={purchase.name} option={purchase.option} info={`${toDotDate(purchase.purchasedOn)} 구매`}>
+            <button type="button" aria-haspopup="dialog" aria-label={`${purchase.name} 후기 쓰기`} disabled={!hasDog} onClick={() => onWrite(purchase)} className={rowAction}>
+              후기 쓰기
+            </button>
+          </PurchaseRow>
         ))}
       </ul>
     </>
@@ -95,7 +91,7 @@ function WrittenList({ items, onEdit, onDelete }: WrittenProps) {
 }
 
 export function ReviewPage() {
-  const { status, reviews, writable, addReview, editReview, removeReview, receive: receiveItem } = useMyReviews();
+  const { status, reviews, writable, addReview, editReview, removeReview } = useMyReviews();
   const { confirm, dialog } = useConfirm();
   const [editing, setEditing] = useState<MyReview | null>(null);
   const dogState = useDogProfile();
@@ -125,17 +121,6 @@ export function ReviewPage() {
     document.getElementById("tab-written")?.focus();
   }
 
-  async function receive({ id }: Purchase) {
-    if (!(await confirm("상품을 받으셨나요? 구매확정은 되돌릴 수 없어요.", "구매확정"))) return;
-    try {
-      await receiveItem(id);
-      showToast("구매를 확정했어요. 이제 후기를 쓸 수 있어요.");
-    } catch {
-      showToast("구매를 확정하지 못했어요. 다시 눌러 주세요.");
-    }
-    document.getElementById("tab-writable")?.focus();
-  }
-
   async function remove({ id }: MyReview) {
     if (!(await confirm("이 후기를 지울까요? 지우면 되돌릴 수 없어요.", "지우기"))) return;
     try {
@@ -148,7 +133,7 @@ export function ReviewPage() {
   }
 
   const tabs = [
-    { key: "writable", label: "쓸 수 있는 후기", count: writable.filter(isDelivered).length },
+    { key: "writable", label: "쓸 수 있는 후기", count: writable.length },
     { key: "written", label: "쓴 후기", count: reviews.length },
   ] as const;
 
@@ -174,7 +159,7 @@ export function ReviewPage() {
                 </button>
               ))}
             </div>
-            {tab === "writable" ? <WritableList items={writable} hasDog={dog !== null} onWrite={setWriting} onReceive={receive} /> : <WrittenList items={reviews} onEdit={setEditing} onDelete={remove} />}
+            {tab === "writable" ? <WritableList items={writable} hasDog={dog !== null} onWrite={setWriting} /> : <WrittenList items={reviews} onEdit={setEditing} onDelete={remove} />}
           </>
         )}
       </section>

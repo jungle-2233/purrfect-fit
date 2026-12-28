@@ -40,7 +40,8 @@
 
 ## #23 연동 명세 · 이서연 담당, #11 구현 범위 밖
 
-- 본인 주문 목록 `GET /api/orders`는 주문 번호별 최신순 10건씩 ‘더 보기’로 이어서 조회합니다. 주문 번호·시각, 상품 목록과 상품별 실제 배송 상태, 상품 합계·배송비·총액을 표시합니다. 수령인·연락처·주소·배송 요청은 목록에서 제외합니다.
+- ✅ 본인 주문 목록 `GET /api/orders`는 주문 번호별 최신순 10건씩 ‘더 보기’로 이어서 조회합니다. 주문 번호·시각, 상품 목록과 상품별 실제 배송 상태, 상품 합계·배송비·총액을 표시합니다. 수령인·연락처·주소·배송 요청은 목록에서 제외합니다. 응답은 `orders`(아래 "주문 목록의 주문")와 `hasMore`이고, 이어서 받을 때는 `before`에 마지막 `orderId`를 보냅니다.
+- ✅ 구매확정 버튼은 주문 · 배송 화면에 둡니다. 후기 모음에는 배송이 끝나 후기를 쓸 수 있는 상품만 보입니다.
 - 자주 산 상품은 서버 주문을 기준으로 계산합니다. 후기용 `GET /api/orders/me` 계약은 유지합니다. 별도 주문 상세 화면과 상세 조회 API는 이번 범위에서 제외합니다.
 
 ## 형식
@@ -49,6 +50,7 @@
 | --- | --- |
 | 주문 ✅ | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
 | 주문한 상품 하나 ✅ | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice`, `status`, `imageUrl` |
+| 주문 목록의 주문 ✅ | `orderId`, `createdAt`, `subtotal`, `shipping`, `total`, `items`. `items`는 위 "주문한 상품 하나"에 `reviewId`(후기를 안 썼으면 null)를 더한 것입니다 |
 | 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `purchasedOn`, `status`(배송 상태. `delivered`여야 후기를 쓸 수 있다). `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
 
 `orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다.

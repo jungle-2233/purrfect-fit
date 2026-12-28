@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPush } from "../pushMotion";
-import type { WorkspaceView } from "../types";
-import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
+import type { WorkspaceView } from "../../types";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 
 /** 위쪽 점선과 이름표만 먼저 보여 주는 시간(ms). 사진이 늦으면 PHOTO_WAIT까지 기다린다. */
 const FIRST_LOOK = 120;

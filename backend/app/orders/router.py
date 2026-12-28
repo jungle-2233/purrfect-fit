@@ -11,12 +11,22 @@ from app.orders.schemas import (
     AttemptInput,
     CreateOrderInput,
     DeliveryRead,
+    OrderHistoryPage,
     PurchaseRead,
     ReceiptRead,
 )
 from app.users.service import CurrentUserId
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+
+@router.get("")
+def list_orders(
+    db: DbSession, user_id: CurrentUserId, response: Response, before: UUID | None = None
+) -> OrderHistoryPage:
+    """내 주문을 최근 것부터 10건씩 준다. before에 마지막 주문 번호를 넣으면 이어서 준다."""
+    response.headers["Cache-Control"] = "no-store"
+    return receipts.list_orders(db, user_id, before)
 
 
 @router.get("/me")

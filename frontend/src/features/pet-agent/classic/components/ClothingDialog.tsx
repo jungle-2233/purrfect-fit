@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
+import { clothingVerdict } from "../../clothingVerdict";
 import { useClothingDetail } from "../useClothingDetail";
+import { ClothingVerdictPanel } from "../../components/ClothingVerdictPanel";
+import { SimilarReviewsPanel } from "../../components/SimilarReviewsPanel";
 
 const panel = "rounded-2xl border border-[#eaded6] p-4";
 const closeStyle = "w-full rounded-2xl border border-brand py-3 font-bold text-brand hover:bg-brand-soft";
 
-function Feature({ title, value }: { title: string; value: string }) {
+function Feature({ title, value, needsCheck = value === "확인 필요" }: { title: string; value: string; needsCheck?: boolean }) {
   return (
     <section className={panel + " flex min-h-24 flex-col items-start gap-2"}>
       <h4 className="font-bold">{title}</h4>
       <span className={`rounded-xl px-2.5 py-1 text-xs font-semibold ${
-        value === "확인 필요" ? "bg-amber-100 text-amber-900" : "bg-brand-soft text-brand"
+        needsCheck ? "bg-amber-100 text-amber-900" : "bg-brand-soft text-brand"
       }`}>{value}</span>
     </section>
   );
@@ -18,7 +23,9 @@ function Feature({ title, value }: { title: string; value: string }) {
 
 function DetailBody({ id, close }: { id: string; close: () => void }) {
   const { result, retry } = useClothingDetail(id);
-  const [index, setIndex] = useState(0);
+  const profile = useDogProfile();
+  const sizeVerdict = useSizeVerdict(profile.status === "ready" ? profile.dog : null, id);
+  const [picked, setPicked] = useState<number | null>(null);
   if (result === "loading") return <p role="status" className="p-12 text-center">상품 정보를 불러오고 있어요.</p>;
   if (result === "failed") return (
     <div className="space-y-5 py-10 text-center">
@@ -27,6 +34,9 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
       <button type="button" className={closeStyle} onClick={close}>닫고 계속 쇼핑하기</button>
     </div>
   );
+  const verdict = clothingVerdict(profile, sizeVerdict, result.item);
+  // 직접 고르기 전에는 추천 사이즈를, 추천이 없으면 맨 앞 사이즈를 골라 둔다.
+  const index = picked ?? Math.max(0, result.sizes.findIndex(({ name }) => name === verdict.recommended));
   const size = result.sizes[index];
   return (
     <div className="grid gap-6 text-sm md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -42,7 +52,7 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
           <span className="w-14 font-bold">사이즈</span>
           {result.sizes.length === 0 && "확인 필요"}
           {result.sizes.map(({ name }, i) => (
-            <button key={name} type="button" aria-pressed={i === index} onClick={() => setIndex(i)}
+            <button key={name} type="button" aria-pressed={i === index} onClick={() => setPicked(i)}
               className="min-w-11 rounded-full border border-surface-border px-4 py-2 font-semibold aria-pressed:bg-brand aria-pressed:text-white">
               {name}
             </button>
@@ -57,22 +67,21 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
         </section>
       </div>
       <div className="flex flex-col gap-3 md:row-span-2">
-        <section className="rounded-2xl bg-[#f4e7dd] p-5 text-brand">
-          <h3 className="text-lg font-bold">우리 아이 맞춤 판정</h3>
-          <p className="mt-2">준비 중</p>
-        </section>
+        <ClothingVerdictPanel view={verdict} />
         <div className="grid grid-cols-2 gap-3">
-          <Feature title="추천 사이즈" value="준비 중" />
+          <Feature title="추천 사이즈" value={verdict.size.text} needsCheck={verdict.size.needsCheck} />
           <Feature title="착용 방식" value={result.wearing} />
           <Feature title="하네스 호환" value={result.harness} />
           <Feature title="후기 속 착용 정보" value="준비 중" />
         </div>
-        {["비슷한 아이 후기 요약", "상품 Q&A"].map(title => (
-          <section key={title} className={panel + " flex-1"}>
-            <h4 className="font-bold">{title}</h4>
-            <p className="mt-3 text-foreground-muted">준비 중</p>
-          </section>
-        ))}
+        <section className={panel + " flex-1"}>
+          <h4 className="font-bold">비슷한 아이 후기 요약</h4>
+          <SimilarReviewsPanel productId={id} profile={profile} />
+        </section>
+        <section className={panel + " flex-1"}>
+          <h4 className="font-bold">상품 Q&A</h4>
+          <p className="mt-3 text-foreground-muted">준비 중</p>
+        </section>
       </div>
       <button type="button" onClick={close} className={closeStyle}>닫고 계속 쇼핑하기</button>
     </div>

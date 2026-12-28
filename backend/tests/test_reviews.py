@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +17,9 @@ from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption, ProductSize
 from app.reviews.models import Review, ReviewImage
 from app.reviews.service import review_stats
+from app.seller import orders_service
+from app.seller.models import SellerProductConfig, SellerStore
+from app.seller.orders_schemas import ShipmentSelector
 from app.users.models import User
 
 CLOTHES_ANSWERS = {"size": "just_right", "comfort": "comfortable"}
@@ -426,3 +430,74 @@ def test_items_not_sent_yet_cannot_be_received(client, db, user, status):
     assert client.post(f"/api/orders/items/{item.id}/receive").status_code == 409
     db.refresh(item)
     assert item.status == status
+
+
+def test_buyer_and_seller_completing_one_shipment_keep_each_first_time(client, db, user):
+    """한 송장으로 보낸 두 상품 중 하나만 구매자가 확정해도 판매자는 나머지를 완료할 수 있다."""
+    first = buy(db, user, status="shipping")
+    second = buy(db, user, status="shipping")
+    second.order_id = first.order_id
+    store = SellerStore(user_id=add_user(db).id, store_name="테스트 스토어")
+    db.add(store)
+    db.flush()
+    for item in (first, second):
+        item.carrier, item.tracking_number = "CJ대한통운", "1234"
+        db.add(SellerProductConfig(product_id=item.product_id, store_id=store.id))
+    db.commit()
+    shipment = ShipmentSelector(carrier="CJ대한통운", tracking_number="1234")
+
+    assert client.post(f"/api/orders/items/{first.id}/receive").status_code == 204
+    db.refresh(first)
+    bought_at = first.delivered_at
+
+    order = orders_service.deliver_order(db, first.order_id, shipment, store.id)
+    db.refresh(first)
+    db.refresh(second)
+    assert (order.status, second.status) == ("delivered", "delivered")
+    assert first.delivered_at == bought_at  # 구매자가 먼저 확정한 시각은 그대로다
+    sold_at = second.delivered_at
+
+    # 판매자가 먼저 완료한 상품을 구매자가 뒤늦게 확정해도 시각은 그대로다
+    assert client.post(f"/api/orders/items/{second.id}/receive").status_code == 204
+    with pytest.raises(HTTPException) as error:  # 다 끝난 배송 건은 판매자도 다시 완료하지 못한다
+        orders_service.deliver_order(db, first.order_id, shipment, store.id)
+    assert error.value.status_code == 409
+    db.refresh(first)
+    db.refresh(second)
+    assert (first.delivered_at, second.delivered_at) == (bought_at, sold_at)
+
+
+def test_order_history_is_mine_newest_first_and_continues_after_ten(client, db, user):
+    same_time = datetime(2026, 12, 1, tzinfo=UTC)
+    mine = set()
+    for _ in range(12):
+        item = buy(db, user, status="shipping")
+        # 시각이 모두 같아도 이어 받을 때 겹치거나 빠지지 않아야 한다
+        db.get(Order, item.order_id).created_at = same_time
+        mine.add(str(item.order_id))
+    newest = buy(db, user)
+    other = buy(db, add_user(db))
+    db.commit()
+    assert TestClient(app).get("/api/orders").status_code == 401
+
+    first = client.get("/api/orders").json()
+    assert (len(first["orders"]), first["hasMore"]) == (10, True)
+    assert first["orders"][0]["orderId"] == str(newest.order_id)
+    last_id = first["orders"][-1]["orderId"]
+    second = client.get(f"/api/orders?before={last_id}").json()
+    assert (len(second["orders"]), second["hasMore"]) == (3, False)
+    seen = [order["orderId"] for order in first["orders"] + second["orders"]]
+    assert len(seen) == 13
+    assert set(seen) == mine | {str(newest.order_id)}
+    assert client.get(f"/api/orders?before={other.order_id}").status_code == 404
+
+
+def test_order_history_shows_status_and_review_without_delivery_info(client, db, user):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+
+    [order] = client.get("/api/orders").json()["orders"]
+    assert order.keys() == {"orderId", "createdAt", "subtotal", "shipping", "total", "items"}
+    [row] = order["items"]
+    assert (row["orderItemId"], row["status"]) == (str(item.id), "delivered")
+    assert row["reviewId"] == review_id
