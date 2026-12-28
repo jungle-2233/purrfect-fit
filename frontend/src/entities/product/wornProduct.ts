@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 // 입혀보기로 고른 상품 하나. 홈에서 누르고 내 옷장으로 오거나 상품 상세를 다녀와도 그대로 입고 있게 이 탭에 둔다.
 const KEY = "purrfect-fit-worn-product";
 const CHANGE = "purrfect-fit-worn-product-change";
+const LINK_PARAM = "wear";
 
 let worn: string | null | undefined;
 
@@ -33,6 +34,16 @@ export function wearProduct(productId: string | null) {
     // 저장하지 못하면 새로고침할 때 벗은 모습으로 시작한다
   }
   window.dispatchEvent(new Event(CHANGE));
+}
+
+/** 다른 화면에서 /pet-agent?wear=<상품 번호> 링크로 들어왔으면 그 상품을 입힌다. 새로고침할 때 또 입지 않게 주소에서는 지운다. */
+export function wearLinkedProduct() {
+  const url = new URL(window.location.href);
+  const productId = url.searchParams.get(LINK_PARAM);
+  if (!productId) return;
+  url.searchParams.delete(LINK_PARAM);
+  window.history.replaceState(null, "", url);
+  wearProduct(productId);
 }
 
 /** 입혀 보고 있는 상품의 UUID. 없으면 null */

@@ -9,7 +9,7 @@
 | 볼 것 | 위치 |
 | --- | --- |
 | 강아지 | `backend/app/pets/models.py`, `backend/app/pet_models/models.py` |
-| 상품 | `backend/app/products/models.py` |
+| 상품 | `backend/app/products/models.py`, `backend/app/product_models/models.py`(3D 옷) |
 | 후기 | `backend/app/reviews/models.py` |
 | 주문 | `backend/app/orders/models.py` |
 | 회원 | `backend/app/users/models.py` |

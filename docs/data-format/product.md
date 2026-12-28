@@ -29,6 +29,18 @@
 - 판매 중단 또는 심사 중인 상품은 목록에서 제외하고 상세에서는 404를 보냅니다.
   판매자 설정이 없으면 상품의 `isActive`를 따릅니다. 판매자 품절 지정 또는
   재고가 있는 활성 옵션이 없는 경우에도 상품은 표시하고 `isSoldOut`을 true로 보냅니다.
+
+## ✅ 상품의 3D 옷 (2026-12-27)
+
+- `GET /api/products/{productId}/clothes`는 `status`와 색상별 `clothes`를 보냅니다.
+  `status`는 `none`(아직 시작 안 함), `processing`(만드는 중), `ready`(완성), `failed`(실패)입니다.
+  다시 만드는 중이거나 실패했어도 전에 만든 옷이 있으면 `clothes`에 함께 보냅니다.
+- `clothes`의 한 줄은 `color`(색 이름), `hex`(색상 버튼 색), `item`, `textureUrl`(무늬 그림)입니다.
+  `item`은 프론트의 `ClothItem`(`frontend/src/components/dog-3d/clothItem.ts`)과 같은 모양이고, 백엔드는 내용을 고치지 않습니다.
+- 카테고리가 `clothes`이고 사이즈가 있는 상품이 DB에 들어오면 저절로 만듭니다. 상세 사진은 `description`의 `image`에서 읽습니다.
+  켜는 방법과 실패한 이유는 `tools/dog-clothes/README.md`에 있습니다.
+- 다른 화면에 "입혀보기"를 달 때는 `/pet-agent?wear=<productId>`로 보냅니다. 내 옷장이 열리고 강아지가 그 옷을 입습니다.
+- 입은 모습을 보여 주는 데만 씁니다. 사이즈가 맞는지는 이 자료로 판정하지 않습니다.
 - 대표 사진과 상세 사진은 `IMAGE_BASE_URL`에 객체 키를 붙여 `imageUrl`로 보냅니다.
   주소를 비워 두면 사이트 루트 기준 경로를 반환합니다.
   상세 사진의 `s3_key`가 없거나 빈 값이거나 문자열이 아니면 해당 사진만 제외합니다.
