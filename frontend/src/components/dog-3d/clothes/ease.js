@@ -4,7 +4,7 @@ import { clamp, COLS, mix, smooth } from "./grid.js";
 
 export const PUFF = 0.5; // 옷이 넉넉할 때 옷 밑에 남는 털 높이. 서 있던 높이의 몇 배
 const NATURAL = 0.34; // 여유가 없어도 조이지 않으면 남는 털 높이
-const FLAT = 0.06; // 옷이 많이 작아 다 눌린 털 높이
+export const FLAT = 0.06; // 옷이 많이 작아 다 눌린 털 높이
 const COMFORT = 0.05; // 여유가 이만큼(m)이면 털이 넉넉할 때만큼 선다
 const TIGHTEST = 0.2; // 둘레가 이 비율만큼 모자라면 가장 조인 모습이다
 const SLOPE = 0.3; // 배 쪽 천이 가슴에서 밑단으로 갈 때 몸 쪽으로 올라가는 기울기의 한도
@@ -12,7 +12,10 @@ const SLOPE = 0.3; // 배 쪽 천이 가슴에서 밑단으로 갈 때 몸 쪽�
 /** @param ease 옷 둘레 - 몸 둘레(m), girth = 몸 둘레(m) */
 export function pressBy(ease, girth) {
   const tight = clamp(-ease / (girth * TIGHTEST), 0, 1);
-  return { tight, squash: tight > 0 ? mix(NATURAL, FLAT, tight) : mix(NATURAL, PUFF, clamp(ease / COMFORT, 0, 1)) };
+  return {
+    tight,
+    squash: tight > 0 ? mix(NATURAL, FLAT, tight) : mix(NATURAL, PUFF, clamp(ease / COMFORT, 0, 1)),
+  };
 }
 
 /**

@@ -9,11 +9,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
+from app.codes.product_tags import PRODUCT_TAGS
 from app.core.db import engine
 
 # (group_code, code, name). 화면에는 같은 분류 안에서 적힌 순서대로 보인다.
 # code는 다른 표에 저장되므로 한 번 정하면 바꾸지 않는다. name과 순서는 바꿔도 된다.
 CODES = [
+    *(("PRODUCT_TAG", code, name) for code, name in PRODUCT_TAGS.items()),
     ("CATEGORY", "food", "사료"),
     ("CATEGORY", "snack", "간식"),
     ("CATEGORY", "health", "영양제·건강"),

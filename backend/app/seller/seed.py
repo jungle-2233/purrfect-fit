@@ -128,7 +128,7 @@ def ensure_seller_seed(db: Session) -> None:
         s3_key="products/vest/main.png",
         raw_ingredients=None,
         raw_materials="겉감 폴리에스터 100%, 안감 오가닉 코튼 100%",
-        tags=["가을겨울", "신축성보통", "가슴둘레중요"],
+        tags=[],
         description=[
             {"type": "text", "text": "가볍고 따뜻한 누빔 베스트입니다."},
             {"type": "image", "s3_key": "products/vest/detail.png"},
@@ -146,7 +146,7 @@ def ensure_seller_seed(db: Session) -> None:
         s3_key="products/baileypet/main.png",
         raw_ingredients=None,
         raw_materials="에어메쉬 폴리에스터, 3M 리플렉터 웨빙",
-        tags=["산책용", "숨쉬는메쉬", "기관지보호"],
+        tags=["walking", "breathable_mesh"],
         description=[
             {"type": "text", "text": "목 압박이 적은 H형 에어 하네스입니다."},
             {"type": "image", "s3_key": "products/baileypet/detail.png"},
@@ -164,7 +164,7 @@ def ensure_seller_seed(db: Session) -> None:
         s3_key="products/pposiraegi/main.png",
         raw_ingredients="연어 45%, 고구마 28%, 완두콩, 연어오일, 비타민믹스",
         raw_materials=None,
-        tags=["그레인프리", "피부피모", "저알러지"],
+        tags=["grain_free"],
         description=[
             {"type": "text", "text": "단일 동물성 단백질 연어 기반의 데일리 사료입니다."},
             {"type": "image", "s3_key": "products/pposiraegi/detail.png"},
@@ -182,7 +182,7 @@ def ensure_seller_seed(db: Session) -> None:
         s3_key="products/jogong/main.png",
         raw_ingredients="국내산 닭가슴살 99%, 유산균 발효물(원료 출처 확인중)",
         raw_materials=None,
-        tags=["동결건조", "고단백", "훈련간식"],
+        tags=["freeze_dried", "high_protein", "training_treat"],
         description=[
             {"type": "text", "text": "신선한 국내산 닭가슴살을 그대로 동결건조했습니다."},
             {"type": "image", "s3_key": "products/jogong/detail.png"},
@@ -204,7 +204,7 @@ def ensure_seller_seed(db: Session) -> None:
                 category_detail="패딩/아우터",
                 published_spec_version=1,
                 ai_extract_status="needs_review",
-                search_keywords=["강아지조끼", "누빔베스트", "겨울패딩"],
+                search_keywords=["강아지조끼", "누빔베스트", "겨울패딩", "가을겨울"],
                 notice_info={
                     "material": "겉감 폴리에스터 100%, 안감 면 100%",
                     "origin": "대한민국",
@@ -220,7 +220,7 @@ def ensure_seller_seed(db: Session) -> None:
                 category_detail="H형 하네스",
                 published_spec_version=2,
                 ai_extract_status="verified",
-                search_keywords=["강아지하네스", "에어메쉬", "목줄"],
+                search_keywords=["강아지하네스", "에어메쉬", "목줄", "산책용", "숨쉬는메쉬"],
                 notice_info={
                     "material": "에어메쉬 폴리에스터, POM 버클",
                     "origin": "대한민국",

@@ -150,7 +150,7 @@ function straighten(v, o = 0) {
  * @param skin 살 { pos, nor, idx }. dog.bin의 sPos, sNor, sIdx
  * @param meta dog.bin의 meta. 털 수를 meta.full까지 늘린다
  * @param reach 털 길이의 단위(m). root의 네 번째 값 65535가 이 길이다
- * @returns 앞부분은 fur와 같고 뒤에 새 털이 붙은 자료
+ * @returns 앞부분은 fur와 같고 뒤에 새 털이 붙은 자료. like = 새 털마다 모양을 따라 한 털의 번호
  */
 export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
   const { n } = fur;
@@ -175,6 +175,7 @@ export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
   });
   const grown = Object.fromEntries(parts);
   const { root, col, nor, pts } = grown;
+  const like = new Uint32Array(full - n); // 새 털마다 따라 한 털의 번호. 옷에 닿는 자리를 볼 때 쓴다(clothes/hair-moves.js)
   // 단계마다 앞에서부터 잘라 그리므로, 면의 순서대로 심되 자리는 섞어 둔다
   const order = Int32Array.from({ length: full - n }, (_, i) => n + i);
   for (let i = order.length - 1; i > 0; i--) {
@@ -255,6 +256,7 @@ export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
       share[2] = v + w > 1 ? 1 - w : w;
       share[0] = 1 - share[1] - share[2];
       stand(corner, share);
+      like[i - n] = parent;
       for (const [, all, each] of parts) all.copyWithin(i * each, parent * each, (parent + 1) * each);
       const o = i * 4;
       root[o + 3] = Math.min(65535, root[o + 3] * bend(i, parent, shade) * (0.85 + 0.2 * random()));
@@ -268,6 +270,10 @@ export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
     await turn();
   }
   // 이웃을 못 찾아 비운 자리는 처음 받은 털로 채운다
-  for (; made < order.length; made++) for (const [, all, each] of parts) all.copyWithin(order[made] * each, (made % n) * each, ((made % n) + 1) * each);
-  return { ...grown, n: full };
+  for (; made < order.length; made++) {
+    const parent = made % n;
+    like[order[made] - n] = parent;
+    for (const [, all, each] of parts) all.copyWithin(order[made] * each, parent * each, (parent + 1) * each);
+  }
+  return { ...grown, like, n: full };
 }

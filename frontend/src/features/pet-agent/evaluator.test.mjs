@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { evaluateCatalog } from "./evaluator.ts";
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL(`../../${name.slice(2)}.ts`, import.meta.url).href, context);
+    return next(name, context);
+  },
+});
+const { evaluateCatalog } = await import("./evaluator.ts");
+hooks.deregister();
 
 test("예시 비교에서 등록 프로필의 알레르기와 선호를 읽는다", () => {
   const product = {
     category: "snack",
-    tags: ["부드러운 식감"],
+    tags: ["soft_texture"],
     unknownIngredients: [],
     price: 5000,
     sizeVerdict: "not_applicable",

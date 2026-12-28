@@ -1,50 +1,99 @@
 // 몸통 옷의 겉면을 그릴 조각으로 묶는다: 몸판, 밑단 띠, 목, 소매. 열린 가장자리의 점도 함께 모은다.
 import { bindArmholes } from "./binding.js";
 import { NECK_SQUASH } from "./body.js";
-import { clamp, COLS, smooth } from "./grid.js";
+import { clamp, COLS, mix, smooth } from "./grid.js";
 import { attachParts } from "./parts.js";
-import { makeSleeve } from "./sleeve.js";
+import { bodySeams } from "./seams.js";
+import { makeSleeves } from "./sleeve.js";
+import { stitchOf } from "./stitches.js";
 
 const TOP = COLS / 2; // 등 가운데 칸
 const NC = 12; // 목의 줄 수
+const SINK = 0.006; // 모자 밑의 목솔기를 가라앉히는 깊이(m). 그대로 두면 몸판이 모자 안감 위로 테처럼 비친다
+const SKIN = 0.0015; // 가라앉힌 천과 살 사이에 남길 틈(m)
+const HOODED = [60, 68]; // 모자가 덮는 칸이 등 가운데에서 여기까지다(hood.js의 REACH)
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, k) => from + k);
 
 /**
  * @param cloth tube.js가 만든 겉면. spot(점, 더 띄울 거리, 목 쪽으로 당길 거리) => 자리, sAt = 점마다 몸의 자리, ring = 목솔기의 반지름(헐렁한 옷은 null이고 놓인 자리에서 잰다), arms = 앞다리 구멍(armholes.js)
  * @returns parts: 그릴 조각들(pack.js), rims: 옷이 열린 가장자리의 점들(cloth-grid.js)
  */
 export function sew(body, item, size, cloth) {
-  const { rows: ROWS, spot, crease, hole, down, share, wants, neck, collar, thick, fabric } = cloth,
+  const { rows: ROWS, spot, crease, hole, share, wants, neck, collar, thick, fabric } = cloth,
     { shape, material } = item,
     S = body.scale,
     trim = [material.trim ? 1 : 0, 0], // 목과 밑단 띠의 결(cloth-shader.js의 aHow)
     parts = [],
-    widest = Math.max(...shape.width),
-    // 사진의 가로는 줄마다 옷 폭에 맞춰 펴 놓았다. 그래서 사진 속 옷과 견준 둘레로 무늬의 자리를 정한다
-    photoWide = (i) => {
-      const t = i / (ROWS - 1),
-        u = t * (shape.width.length - 1),
-        k = Math.min(shape.width.length - 2, u | 0),
-        w = shape.width[k] + (shape.width[k + 1] - shape.width[k]) * (u - k),
-        profile = Math.max(w / widest, smooth(0.6, 0.75, t) * 0.9),
-        { neckCm, chestCm } = fabric.photo;
-      return neckCm + (chestCm * profile - neckCm) * smooth(0, 0.34, t);
+    { flat, seam } = cloth.pattern,
+    // 옆솔기에서 무늬가 갈라지므로 그 칸은 양쪽 판에 하나씩 둔다. 배 가운데(0번 칸)에도 처음과 끝에 하나씩 있다
+    lanes = [
+      ...range(0, TOP - seam).map((c) => ({ c, under: true })),
+      ...range(TOP - seam, TOP + seam).map((c) => ({ c, under: false })),
+      ...range(TOP + seam, COLS).map((c) => ({ c, under: true })),
+    ],
+    twins = [
+      [TOP - seam, TOP - seam + 1],
+      [TOP + seam + 1, TOP + seam + 2],
+    ], // 같은 자리에 겹쳐 있는 칸
+    bellyWide = Math.max(...range(0, ROWS - 1).map((i) => flat(i, seam, true)[0])) * 100,
+    /** 옷본의 자리(m). x는 등 가운데(배판은 배 가운데)에서 옆으로 잰다 */
+    onPattern = (i, { c, under }) => {
+      const [x, y] = flat(i, Math.abs(c - TOP), under);
+      return [c < TOP ? -x : x, y];
     },
-    ratio = Float32Array.from({ length: ROWS }, (_, i) => (wants[i] * 100) / photoWide(i)),
-    uAt = (i, c) => fabric.u(c < TOP ? -1 : 1, share(c), ratio[i] * fabric.photo.chestCm);
-  /** list의 줄마다 한 바퀴를 놓는다. 배 가운데(0번 칸)에서 무늬가 갈라지므로 그 칸은 양쪽에 하나씩 둔다 */
-  const add = (list, how = [0, 0]) => {
-    const part = { pos: [], uv: [], edge: [], s: [], c: [], how, cols: COLS + 1, rows: list.length };
+    /** 몸판의 무늬. 옷본에서 읽는다 */
+    sheet = (i, lane) => {
+      const [x, y] = onPattern(i, lane).map((v) => v * 100);
+      return lane.under
+        ? fabric.belly(x, y, bellyWide, flat(i, seam, true)[0] * 100, i / (ROWS - 1))
+        : fabric.back(x, y);
+    },
+    /** 띠처럼 한 바퀴를 두르는 천의 가로 */
+    around = (i, c) =>
+      fabric.back(
+        (c < TOP ? -1 : 1) * share(c) * wants[i] * 50,
+        (i / (ROWS - 1)) * fabric.photo.backCm * fabric.scale,
+      )[0];
+  /** list의 줄마다 한 바퀴를 놓는다 */
+  const add = (list, how = [0, 0], sewn = []) => {
+    const part = {
+      pos: [],
+      uv: [],
+      edge: [],
+      s: [],
+      c: [],
+      how,
+      cols: lanes.length,
+      rows: list.length,
+      twins,
+      sewn,
+      net: true,
+    };
     for (const row of list)
-      for (let c = 0; c <= COLS; c++) {
-        const q = row(c % COLS),
-          u = uAt(q.i, c % COLS);
+      for (const lane of lanes) {
+        const q = row(lane.c % COLS);
         part.pos.push(...q.p);
         part.edge.push(q.crease, q.hole);
-        part.uv.push(c === COLS ? 1 - u : u, 1 - q.v);
+        part.uv.push(...(q.v === undefined ? sheet(q.i, lane) : [around(q.i, lane.c), q.v]));
         part.s.push(q.s);
         part.c.push(q.c);
       }
     parts.push(part);
+  };
+  /** 모자 밑이라서 가라앉히는 몫(0~1). down = 목솔기에서 내려온 길이(m). 모자처럼 등 가운데에서 가장 길고 목 앞으로 갈수록 짧다 */
+  const sunk = (c, down) => {
+    if (!item.parts?.hood || collar) return 0;
+    const far = Math.abs(c - TOP),
+      long = mix(0.045, 0.012, Math.min(1, far / HOODED[1]) ** 2);
+    return (1 - smooth(...HOODED, far)) * (1 - smooth(long * 0.4, long, down));
+  };
+  /** 점 e를 가라앉히는 깊이(m). 살 밑으로 들어가면 그 자리의 털이 모자 밑으로 길게 빠져나오므로 살 위에서 멈춘다 */
+  const sink = (e) => {
+    const c = e % COLS,
+      much = sunk(c, (((e / COLS) | 0) / (ROWS - 1)) * cloth.lens[c]);
+    if (!much) return 0;
+    const [s, at, r] = body.polar(...spot(e));
+    return much * clamp(r - body.read(body.R, clamp(s, 0, body.total), at % COLS) - SKIN, 0, SINK);
   };
   /** 뼈를 읽을 몸의 자리 */
   const where = (e, p) => {
@@ -56,43 +105,60 @@ export function sew(body, item, size, cloth) {
     (i, v, under = 0) =>
     (c) => {
       const e = i * COLS + c,
-        p = spot(e, -(thick * 0.5 + 0.0008) * under, 0.004 * under);
-      return { p, i, crease: crease[e], hole: hole[e], v: v(e, i), ...where(e, p) };
+        low = (thick * 0.5 + 0.0008) * under + sink(e),
+        p = spot(e, -low, 0.004 * under);
+      return { p, i, crease: crease[e], hole: hole[e], v: v?.(i), ...where(e, p) };
     };
-  // 1. 몸판과 밑단 띠. 밑단은 끝을 안으로 접는다
+  // 1. 목 시보리(사진에 찍혔을 때), 몸판, 밑단 띠. 밑단은 끝을 안으로 접는다
   const band = shape.hemBand ?? 0,
+    first = Math.round((fabric.neckTrim / cloth.lens[TOP]) * (ROWS - 1)),
     cut = ROWS - 1 - Math.round(band * (ROWS - 1)),
-    bodyV = (e) => fabric.v(down[e] * 100),
-    bandV = (_, i) => fabric.band((i - cut) / (ROWS - 1 - cut)),
-    line = Array.from({ length: ROWS }, (_, i) => i),
+    trimV = (i) => fabric.trimRow(i / first),
+    bandV = (i) => 1 - fabric.band((i - cut) / (ROWS - 1 - cut)),
     fold = (v) => [cell(ROWS - 1, v, 1), cell(ROWS - 1, v, 2)];
-  add([...line.slice(0, cut + 1).map((i) => cell(i, bodyV)), ...(band ? [] : fold(bodyV))]);
-  if (band) add([...line.slice(cut).map((i) => cell(i, bandV)), ...fold(bandV)], trim);
+  if (first) add(range(0, first).map((i) => cell(i, trimV)));
+  const seams = bodySeams({
+    lanes,
+    rows: ROWS,
+    long: cloth.lens,
+    breaks: twins.map(([, second]) => second),
+    from: first,
+    to: cut,
+    folded: { neck: !first && !collar, hem: !band },
+    flat: (i, j) => onPattern(i, lanes[j]),
+    relief: item.relief,
+    look: stitchOf(material),
+  });
+  add([...range(first, cut).map((i) => cell(i)), ...(band ? [] : fold())], [0, 0], seams);
+  if (band) add([...range(cut, ROWS - 1).map((i) => cell(i, bandV)), ...fold(bandV)], trim);
   // 2. 목: 세운 목은 위로 올리고, 없으면 끝을 안으로 살짝 접는다
   const room = body.head + 0.003 * S - neck, // 목이 짧으면 세운 목이 턱에 닿기 전에 접힌다
     h1 = collar ? Math.min(collar, Math.max(room, collar * 0.5)) : 0.004,
     ring = Array.from({ length: COLS }, (_, c) => {
-      if (cloth.sAt) return { s: neck, c, r: cloth.ring[c] };
+      const low = sink(c);
+      if (cloth.sAt) return { s: neck, c, r: cloth.ring[c], low };
       const [s, at, r] = body.polar(...spot(c));
-      return { s, c: at, r };
+      return { s, c: at, r, low };
     }),
     neckRow = (k) => (c) => {
       const f = Math.min(k / NC, 1),
         over = Math.max(0, k - NC),
         q = ring[c],
-        s = q.s + h1 * f - (over ? h1 * (collar ? 0.8 : 0.35) * (over / 2) : 0),
+        flat = sunk(c, 0),
+        s = q.s + h1 * (1 - flat) * f - (over ? h1 * (collar ? 0.8 : 0.35) * (over / 2) : 0),
         on = Math.min(s, body.total),
         inner = body.read(body.R, on, q.c) + body.lay(on, q.c, NECK_SQUASH * 0.6) + thick * 0.6,
         free = q.r * (1 - (collar ? 0.1 : 0.03) * f);
       let r = Math.max(inner, free) + (collar ? thick * 0.35 * Math.sin(Math.PI * Math.min(1, f * 1.02)) : 0);
       if (over) r -= thick * (0.55 + 0.55 * over);
       else if (f > 0.85) r -= thick * 0.5 * smooth(0.85, 1, f);
+      r = mix(q.r, r, smooth(0, 0.25, f) * (1 - flat)) - q.low; // 목솔기에서는 몸판과 딱 이어진다
       return {
         p: body.place(s, q.c, r),
         i: 0,
         crease: 1,
         hole: 9,
-        v: fabric.collar(f - over * 0.4),
+        v: 1 - fabric.collar(f - over * 0.4),
         s: on,
         c: q.c,
       };
@@ -112,38 +178,6 @@ export function sew(body, item, size, cloth) {
   for (const { cuff } of sleeves) for (const q of cuff) rims.push(...q);
   if (!sleeves.length) hole.forEach((d, e) => Math.abs(d) < 0.002 && rims.push(...spot(e)));
   // 5. 모자, 카라, 주머니 같은 부품
-  const more = attachParts(body, item.parts, cloth, ring, band);
+  const more = attachParts(body, item.parts, { ...cloth, sleeves }, ring, band);
   return { parts: [...parts, ...more.parts], rims: [...rims, ...more.rims] };
-}
-
-function makeSleeves(body, item, size, { spot, arms, thick, fabric }) {
-  const { hole, holes, away, along, widen } = arms;
-  return holes.map(({ leg, front, back, mid, half }) => {
-    // 털이 두꺼운 강아지에게 작은 옷을 입히면 등솔기 쪽에도 along과 away가 같은 칸이 있다. 그 칸을 고르면 소매가 짧아져 사라진다
-    let heart = -1; // 이 다리 쪽에서 구멍 가운데에 가장 가까운 칸
-    for (let e = 0; e < hole.length; e++)
-      if (away[e] * leg.side >= 0 && (heart < 0 || hole[e] < hole[heart])) heart = e;
-    const middle = spot(heart, 0),
-      // along, away, front, back, half와 spot()의 자리는 모두 m라서 그대로 견준다
-      sameHole = (e) => Math.hypot(...spot(e, 0).map((v, i) => v - middle[i])) < front + back + half;
-    const ring = (g, wider = 0) => {
-      const cos = Math.cos(g),
-        sin = Math.sin(g),
-        k = (1.03 + wider) / (Math.abs(sin) ** 2.4 + Math.abs(cos) ** 2.4) ** (1 / 2.4),
-        y = sin * k * (sin > 0 ? front : back),
-        x = (mid + cos * k * half) * leg.side;
-      let best = 9,
-        found = heart; // 맞는 칸이 없으면 구멍 가운데에 붙인다
-      for (let e = 0; e < hole.length; e++) {
-        if (away[e] * leg.side < 0 || hole[e] < 0) continue; // 구멍 안쪽 칸에 붙이면 솔기가 벌어진다
-        const d = (along[e] - y) ** 2 + (away[e] - x) ** 2;
-        if (d < best && sameHole(e)) {
-          best = d;
-          found = e;
-        }
-      }
-      return spot(found, -thick * 0.5);
-    };
-    return makeSleeve(body, leg, ring, item, size, fabric, widen);
-  });
 }
