@@ -6,10 +6,10 @@ import { useCartDialog } from "./CartDialog";
 
 type Props = { productId: string; option: string; name: string; label: string; className: string };
 
-/** 한 개를 담고 장바구니를 열어 보여 준다. 담지 못하면 이유를 알린다. */
+/** 한 개를 담고 담겼다고 알린다. 담지 못하면 이유를 알린다. */
 export function AddToCartButton({ productId, option, name, label, className }: Props) {
   const { add, error, ready, pending } = useQuickAdd(productId, option);
-  const { open } = useCartDialog();
+  const { showAdded } = useCartDialog();
 
   return (
     <div>
@@ -19,7 +19,7 @@ export function AddToCartButton({ productId, option, name, label, className }: P
         disabled={!ready}
         aria-busy={pending}
         onClick={async () => {
-          if (await add()) open();
+          if (await add()) showAdded();
         }}
         className={className}
       >

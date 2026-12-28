@@ -75,14 +75,9 @@ export function WishlistPage() {
 }
 
 function WishList() {
-  const { open } = useCartDialog();
+  const { showAdded } = useCartDialog();
   const { showToast, toast } = useToast();
-  const actions = useWishPurchase(() => showToast(
-    <>
-      상품이 장바구니에 담겼습니다
-      <button type="button" aria-haspopup="dialog" onClick={open} className="ml-3 cursor-pointer underline">바로가기</button>
-    </>,
-  ), showToast);
+  const actions = useWishPurchase(showAdded, showToast);
   const { visible, selected, count } = actions;
 
   return (
