@@ -140,7 +140,7 @@ export function ConversationPanel({
             value={inputText}
             onChange={(event) => onChangeInput(event.target.value)}
             placeholder={prompt}
-            className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-foreground outline-none placeholder:text-foreground-muted"
+            className="min-w-0 flex-1 bg-transparent text-[16px] font-medium lg:text-[13px] text-foreground outline-none placeholder:text-foreground-muted"
           />
           <button type="submit" aria-label="전송" disabled={isSending || !inputText.trim()}
             className="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-brand transition hover:bg-brand-hover disabled:opacity-60">
