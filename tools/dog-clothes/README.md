@@ -38,7 +38,7 @@ uv run python src/server.py
 | --- | --- |
 | `no_photo`, `no_sizes` | 읽을 사진이나 사이즈표가 없다 |
 | `no_clothes_photo` | 옷 전체가 나온 사진이 없다 |
-| `cannot_make` | AI가 자리를 두 번 다 잘못 짚었다 |
+| `cannot_make` | AI가 자리를 두 번 다 잘못 짚었다. 옷처럼 안 생긴 몸판도 여기서 거른다(`src/doubt.py`) |
 | `maker_off` | 만드는 도중에 이 서버가 꺼졌다 |
 | `ai_rejected` | AI가 보낸 내용을 거절했다. 다시 해도 같으므로 로그의 이유를 보고 코드를 고친 뒤 손으로 다시 만든다 |
 | `ai_…` | AI를 부르지 못했다. 뒤의 글자는 `backend/app/core/ai.py`의 이유다 |
@@ -145,7 +145,7 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 
 - 무늬는 사이즈가 달라도 실제 cm 그대로 보인다. 사진 속 옷(`photoSize`)보다 큰 사이즈의 바깥쪽 옷감은 이어 붙여 짐작으로 채운다. 등 가운데의 큰 그림이 작은 사이즈에 다 들어가지 않으면 그때만 줄인다.
 - 등판 사진만 있으면 배 쪽은 등판의 옷감을 이어 붙여 짐작으로 채운다. 배 쪽의 단추, 지퍼, 주머니는 나오지 않는다. 옆모습 사진 한 장이면 안 보이는 쪽도 짐작이다.
-- AI에게 긴 선을 그리게 하지 않는다. gemini-3.5-flash-lite로 재니 좌표의 가로세로를 자주 뒤집었고, 바로잡아도 정답과 등 68%, 배 51%만 겹쳤다(2026-12-28). 점만 묻고 그대로 이으면 등 86%, 배 73%, 옆 41%였고, 네모와 윤곽을 먼저 믿게 고치자 같은 답으로 등 94%, 배 89%, 옆 91%가 됐다(정답 14벌, 이 옷들을 보며 고친 값). 프롬프트나 모델을 바꾸면 `backend/app/product_models/measure.py`로 다시 잰다. 이 서버를 켜 두어야 한다.
+- AI에게 긴 선을 그리게 하지 않는다. gemini-3.5-flash-lite로 재니 좌표의 가로세로를 자주 뒤집었고, 바로잡아도 정답과 등 68%, 배 51%만 겹쳤다(2026-12-28). 점만 묻고 그대로 이으면 등 86%, 배 73%, 옆 41%였다. 그래서 네모와 윤곽을 먼저 믿고, 점은 그것과 맞을 때만 쓴다(`src/settle.py`). 네모의 가로세로도 가끔 뒤집어 답해서 윤곽과 견줘 바로잡는다. 프롬프트나 모델을 바꾸면 `backend/app/product_models/measure.py`로 다시 잰다. 이 서버를 켜 두어야 한다.
 - 저절로 만들 때 사이즈표가 옷 치수가 아니라 맞는 강아지의 몸 치수면, 가슴에 3cm를 더해 옷 치수로 본다. 3cm는 짐작이다.
 - 저절로 만들 때는 판초를 만들지 못한다. 어깨가 끈으로만 이어진 옷은 어깨가 거칠게 나온다.
 - 신발, 모자·스카프 같은 소품, 한복의 틀은 없다.
@@ -168,6 +168,7 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 | `src/make_product.py` | 고른 사진과 AI가 읽은 값으로 색상마다 옷 만들기 |
 | `src/views.py`, `src/places.py`, `src/landmarks.py` | AI에게 보여 줄 사진 만들기, AI가 짚은 점과 네모로 옷의 선과 조각 자리 정하기 |
 | `src/settle.py`, `src/settle_belly.py`, `src/settle_side.py`, `src/silhouette.py` | AI가 짚은 점을 네모와 사진 속 옷의 윤곽에 맞춰 바로잡기 |
+| `src/doubt.py` | 찾은 몸판이 옷처럼 안 생겼으면 멈추기 |
 | `src/cutout.py`, `src/outline.py`, `src/snap.py` | 옷 자리 찾기, AI가 짚은 점을 실제 가장자리와 솔기에 맞추기 |
 | `src/parts.py`, `src/folded_hood.py` | 종류와 부품을 3D 값으로 바꾸기, 접힌 모자에서 옷감 떼기 |
 | `src/two_sides.py`, `src/side_view.py`, `src/surface.py` | 등·배 사진이나 옆모습 사진을 몸통에 감는 무늬 그림으로 펴기 |

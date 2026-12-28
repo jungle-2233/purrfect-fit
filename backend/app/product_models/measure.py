@@ -81,15 +81,23 @@ async def _measure_one(
     told = json.loads(path.read_text(encoding="utf-8"))
     answer = told["reading"]
     photos = {side: _photo(path.parent / name) for side, name in told["photos"].items()}
+    packed = {side: pack(photo) for side, photo in photos.items()}
     try:
-        reading = await read_photos(await views_of(photos))
-        if save is not None:
-            save.mkdir(parents=True, exist_ok=True)
-            (save / path.name).write_text(reading.model_dump_json(indent=1), encoding="utf-8")
-        packed = {side: pack(photo) for side, photo in photos.items()}
-        read = await ask_maker(
-            "/outline", {"photos": packed, "reading": reading.model_dump(exclude_none=True)}
-        )
+        views = await views_of(photos)
+        for attempt in (1, 2):  # make.py처럼, 옷처럼 안 생겼으면 한 번 더 읽는다
+            reading = await read_photos(views)
+            if save is not None:
+                save.mkdir(parents=True, exist_ok=True)
+                (save / path.name).write_text(reading.model_dump_json(indent=1), encoding="utf-8")
+            try:
+                read = await ask_maker(
+                    "/outline", {"photos": packed, "reading": reading.model_dump(exclude_none=True)}
+                )
+                break
+            except CannotMakeError as error:
+                if attempt == 2 or str(error) != "cannot_make":
+                    raise
+                print(f"{path.stem}: 이상해서 한 번 더 읽음")
     except (AiCallError, CannotMakeError) as error:
         reason = error.code if isinstance(error, AiCallError) else str(error)
         print(f"{path.stem}: 읽지 못함 ({reason})")
