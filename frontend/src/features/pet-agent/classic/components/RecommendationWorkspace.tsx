@@ -3,9 +3,11 @@
 import { useRef } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { WORKSPACE_HEIGHTS } from "../closetLayout";
+import { pickTab } from "../../firstProducts";
 import { emptyHomeText } from "../../homeProducts";
 import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useShoppingTurn } from "../../hooks/useShoppingTurn";
+import { useFirstProducts } from "../../hooks/useFirstProducts";
 import { useRecommendationWorkspace, type ConversationNotice } from "../../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../../hooks/useSavedWorkspace";
 import { tryOnIds } from "../../try-on/readyOutfits";
@@ -96,9 +98,12 @@ function Workspace({ start, profile }: {
   };
   const paneScrollRef = useRef(start.scroll?.pane ?? 0);
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
+  const firstProducts = useFirstProducts(profile);
+  const shownProducts = view !== "recommend" || firstProducts === null ? homeProducts
+    : firstProducts === "loading" ? "loading" : pickTab(firstProducts, categoryTab);
   const { noticeText, showNotice } = useBriefNotice();
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
-  useReadyOutfits(profile, tryOnIds(view, homeProducts, chat.panel ?? undefined), wornProductId);
+  useReadyOutfits(profile, tryOnIds(view, shownProducts === "loading" ? [] : shownProducts, chat.panel ?? undefined), wornProductId);
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
@@ -197,11 +202,11 @@ function Workspace({ start, profile }: {
             >
               {view !== "results" ? (
                 <HomeProductGrid
-                  products={homeProducts}
+                  products={shownProducts}
                   emptyText={
                     view === "closet"
                       ? "옷장에 이 종류의 상품이 없어요"
-                      : emptyHomeText(activePet?.name, categoryTab)
+                      : emptyHomeText(activePet, categoryTab)
                   }
                   wornProductId={wornProductId}
                   onAction={onCardAction}

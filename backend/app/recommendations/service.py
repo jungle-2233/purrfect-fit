@@ -381,6 +381,13 @@ _CHECK_REASONS = {
 }
 
 
+def has_disliked_feature(tags: set[str], dislikes: set[str]) -> bool:
+    """싫어하는 특징이 있다고 확인된 상품인지. 태그가 없어 모르는 상품은 False다."""
+    if dislikes & _LEG_INSERTION_DISLIKES and _wearing_method(tags) == "step_in":
+        return True
+    return bool(dislikes & _RUSTLING_DISLIKES) and _has_rustling_tag(tags)
+
+
 def _shopping_preference_checks(record: ProductRecord, dislikes: list[str]) -> PreferenceChecks:
     if record.detail.category != "clothes":
         return {}

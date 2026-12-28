@@ -1,17 +1,31 @@
 import type { DogProfile } from "@/entities/pet/types";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 import { products } from "@/entities/product/shopProducts";
+import { apiRequest } from "@/lib/apiClient";
 import { evaluateCatalog } from "./evaluator";
+import { toHomeProduct } from "./firstProducts";
 import { SAMPLE_CLOSET_PRODUCT_IDS } from "./fixtures/closet";
 import { parseUserUtteranceMock } from "./parser";
 import type {
   ActiveCondition,
+  FirstProduct,
+  HomeProduct,
   CatalogProduct,
   ParsedUtteranceResult,
   ProductCategory,
   RecommendationEvaluationResult,
   ScenarioId,
 } from "./types";
+
+/**
+ * DB에서 고른 첫 추천 상품. 알레르기 원료가 든 상품과 안 맞는 옷은 서버가 뺀다.
+ * @param dressableIds 화면이 3D 옷을 갖고 있는 상품. 옷 중에서 앞에 놓인다
+ */
+export async function fetchFirstProducts(petId: string, dressableIds: string[]): Promise<HomeProduct[]> {
+  const query = new URLSearchParams([["petId", petId], ...dressableIds.map((id) => ["dressableId", id])]);
+  const { products } = await apiRequest<{ products: FirstProduct[] }>(`/api/pet-agent/products?${query}`, { cache: "no-store" });
+  return products.map(toHomeProduct);
+}
 
 // 예시 진열과 옷장 전용. 실제 대화 요청은 shoppingApi.ts에서 처리한다.
 export function parseUtterance(

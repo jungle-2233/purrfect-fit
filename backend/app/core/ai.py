@@ -258,6 +258,22 @@ def resolve_model(
     return entry
 
 
+def resolve_photo_model(cfg: Settings = settings) -> tuple[Model, str]:
+    """사진을 읽을 Model을 만든다. 채팅과 다른 AI를 쓸 수 있게 설정을 나눈다.
+
+    PHOTO_LLM_PROVIDER와 PHOTO_LLM_MODEL이 모두 비어 있으면 공통 설정(LLM_*)을 쓴다.
+    """
+    model_name = (cfg.photo_llm_model or "").strip()
+    if cfg.photo_llm_provider is None and not model_name:
+        return resolve_model(cfg=cfg)
+    if cfg.photo_llm_provider is None or not model_name:
+        # 하나만 적힌 채 채팅의 설정과 섞이면 그 회사에 없는 모델을 부르게 된다
+        raise AiCallError(
+            "unconfigured", "PHOTO_LLM_PROVIDER와 PHOTO_LLM_MODEL은 함께 적어야 합니다."
+        )
+    return resolve_model(model_name, provider=cfg.photo_llm_provider, cfg=cfg)
+
+
 def _resolve_model_label(model: Model | str | None, agent: Agent[Any, Any]) -> str:
     target = model if model is not None else agent.model
     if isinstance(target, str):

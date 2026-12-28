@@ -1,18 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
-import { pickHomeProducts } from "../homeProducts";
+import { pickTab } from "../firstProducts";
+import { emptyHomeText, pickHomeProducts } from "../homeProducts";
 import { useShoppingTurn } from "../hooks/useShoppingTurn";
+import { useFirstProducts } from "../hooks/useFirstProducts";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
-import { AskHints } from "./AskHints";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
 import { CommandBar } from "./CommandBar";
@@ -47,9 +49,11 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const toggleWorn = (productId: string) => onCardAction({ productId, actionLabel: "입혀보기" });
 
-  const clothes = useMemo(() => pickHomeProducts(fetchRecommendations({
+  const found = useFirstProducts(profile);
+  const samples = useMemo(() => pickHomeProducts(fetchRecommendations({
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
   }), "clothes"), [pet]);
+  const clothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
   const worn = clothes.find(({ productId }) => productId === wornProductId) ?? null;
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
@@ -66,6 +70,12 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     setText("");
     inputRef.current?.focus({ preventScroll: true });
   };
+  const stop = () => {
+    if (turn) setText((current) => current || turn.text); // 고쳐서 다시 보낼 수 있게 남긴다
+    chat.stop();
+    inputRef.current?.focus({ preventScroll: true });
+  };
+  const facts = [["목", pet?.neckCm], ["가슴", pet?.chestCm], ["등", pet?.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
   const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
@@ -79,10 +89,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
       >
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
-            <TalkLog chat={chat} turn={turn} needsLogin={profile.status === "ready" && profile.needsLogin}
+            <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => send(turn.text)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} notice={notice} />
+            <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send} />
           )}
         </section>
 
@@ -101,7 +111,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
               {worn && <WornCard worn={worn} tryOn={tryOn} />}
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
-              <ClothesStrip clothes={clothes} wornProductId={wornProductId} onTryOn={toggleWorn} />
+              <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
+                wornProductId={wornProductId} onTryOn={toggleWorn} />
             </div>
           </>
         )}
@@ -109,8 +120,13 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <div className="mx-auto w-full max-w-[760px] [grid-area:bar]">
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
-            text={text} onChange={setText} onSend={() => send(text)} isBusy={isBusy} />
-          {!turn && <div className="mt-2 lg:-mb-3"><AskHints isBusy={isBusy} onAsk={send} /></div>}
+            text={text} onChange={setText} onSend={() => send(text)}
+            onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy} />
+          {!turn && (
+            <Link href="/products" className="mx-auto mt-2 flex min-h-11 w-fit items-center px-4 text-[14px] font-medium text-brand underline decoration-brand/35 underline-offset-[5px] hover:decoration-brand sm:text-[15px] lg:-mb-3">
+              전체 상품 보기
+            </Link>
+          )}
         </div>
       </div>
     </div>

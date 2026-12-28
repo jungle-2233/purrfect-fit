@@ -72,7 +72,7 @@ def ai(monkeypatch):
         )
 
     model = FunctionModel(reply)
-    monkeypatch.setattr(read_clothes, "resolve_model", lambda: (model, "fake"))
+    monkeypatch.setattr(read_clothes, "resolve_photo_model", lambda: (model, "fake"))
     # 실패해도 기다렸다가 다시 부르지 않는다. 그 일은 patience의 테스트에서 본다
     monkeypatch.setattr(read_clothes, "patiently", lambda ask, _purpose: ask())
     return answers

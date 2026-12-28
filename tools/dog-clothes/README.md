@@ -6,7 +6,7 @@
 
 ## 상품을 등록하면 저절로 만들기
 
-옷 만드는 서버를 켜 두고, `backend/.env`에 `DOG_CLOTHES_URL=http://127.0.0.1:8101`과 AI 설정(`LLM_PROVIDER`, `LLM_MODEL`, 키)을 적은 뒤 백엔드를 켠다.
+옷 만드는 서버를 켜 두고, `backend/.env`에 `DOG_CLOTHES_URL=http://127.0.0.1:8101`과 AI 설정(`LLM_PROVIDER`, `LLM_MODEL`, 키. 사진만 다른 AI로 읽으려면 `PHOTO_LLM_PROVIDER`, `PHOTO_LLM_MODEL`)을 적은 뒤 백엔드를 켠다.
 
 ```bash
 uv venv

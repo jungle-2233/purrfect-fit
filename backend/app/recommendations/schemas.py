@@ -14,6 +14,7 @@ PreferenceChecks = dict[
     Literal["leg_insertion", "rustling", "thickness_thick"], Literal["conflict", "unknown"]
 ]
 SizeAvailability = Literal["available", "sold_out", "unlinked"]
+ProductTab = Literal["clothes", "harness", "food", "snack", "gear"]  # 콩이 화면의 종류 탭
 
 
 class ReviewSummaryItem(ApiModel):
@@ -121,6 +122,23 @@ class RecommendationResultView(ApiModel):
     previous_mismatches: list[EvaluatedProductView] = Field(default_factory=list)
     blocked_by_reason: str | None = None
     needs_profile_measurements: bool = False
+
+
+class FirstScreenProduct(ApiModel):
+    product_id: UUID
+    name: str
+    brand: str
+    tab: ProductTab
+    price: int
+    image_url: str
+    tags: list[str] = Field(default_factory=list)
+    is_shoes: bool = False
+    check: str | None = None  # 사기 전에 확인할 것. 없으면 null
+
+
+class FirstScreenView(ApiModel):
+    pet_id: UUID
+    products: list[FirstScreenProduct] = Field(default_factory=list)  # 탭마다 보여 줄 순서
 
 
 class ShoppingTurnRequest(ApiModel):

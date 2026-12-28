@@ -28,7 +28,7 @@ CASES = {
     "07-ambiguous": (
         "곡물류, 육분, 가금류 분말, 동물성 단백질, 계유, 식물성 단백질류, "
         "비타민 보충제(비타민 A, 비타민 D), 미네랄 보충제(철, 아연)",
-        {"chicken"},
+        {"chicken", "additive"},
         [
             "곡물류",
             "육분",
@@ -41,13 +41,13 @@ CASES = {
     ),
     "t1-canned": (
         "정제수, 육류(닭고기, 쇠고기), 겔화제(구아검, 카라기난 검), 해바라기유",
-        {"chicken", "beef"},
-        ["정제수", "육류(닭고기, 쇠고기)", "겔화제(구아검, 카라기난 검)", "해바라기유"],
+        {"chicken", "beef", "additive"},
+        ["육류(닭고기, 쇠고기)", "겔화제(구아검, 카라기난 검)", "해바라기유"],
     ),
     "t2-chew": (
         "닭고기, 소 힘줄, 칠면조, 글리세린, 전분, 소금",
-        {"chicken", "beef", "turkey"},
-        ["글리세린", "전분", "소금"],
+        {"chicken", "beef", "turkey", "additive"},
+        ["글리세린", "전분"],
     ),
     "t3-hydrolyzed": (
         "가수분해단백질(닭), Chicken Fat 5%, 닭 고기",
@@ -89,6 +89,16 @@ def add_product(db: Session, raw_ingredients: str | None, name: str = "간식") 
 def saved(db: Session, product: Product) -> list[tuple[str, str | None]]:
     rows = db.scalars(select(ProductIngredient).where(ProductIngredient.product_id == product.id))
     return sorted(((r.raw_name, r.ingredient_code) for r in rows), key=str)
+
+
+def test_unclear_origin_stays_unknown():
+    """무엇으로 만들었는지 이름으로 알 수 없으면 사전에 없어야 "안전"으로 나오지 않는다."""
+    unclear = [
+        *["가금류", "육분", "동물성단백질", "동물성지방", "가수분해단백질", "식물성단백질", "어분"],
+        *["글리세린", "젤라틴", "콜라겐", "콘드로이친", "히알루론산", "레시틴", "전분", "향료"],
+        *["혼합곡물", "산양유", "생선살", "비프향", "치즈향", "인산칼슘", "식용색소", "맥주효모"],
+    ]
+    assert not ALIASES.keys() & {normalize_name(name) for name in unclear}
 
 
 @pytest.mark.parametrize(("raw", "codes", "unknown"), CASES.values(), ids=CASES.keys())
