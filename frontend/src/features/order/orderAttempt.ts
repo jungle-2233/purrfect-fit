@@ -18,24 +18,44 @@ async function fingerprint(checkout: Checkout, lines: CartLine[]) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function beginAttempt(
-  owner: string, checkout: Checkout, lines: CartLine[], receipts: () => Receipt[],
-  storage: Storage = sessionStorage,
-) {
-  const slot = owner + ":attempt";
-  const signature = await fingerprint(checkout, lines);
-  const pending = storage.getItem(slot);
-  const [previous, key] = pending?.split(":") ?? [];
-  // 현재 주문 결과의 원본은 이 브라우저의 구매 기록이다. #11 연결 시 서버에서 확인한다.
-  const saved = key ? receipts().find(order => order.idempotencyKey === key) : undefined;
-  const idempotencyKey = key && (saved || previous === signature) ? key : crypto.randomUUID();
-  const token = saved ? pending : signature + ":" + idempotencyKey;
-  if (token && token !== pending) storage.setItem(slot, token);
+type Pending = {
+  idempotencyKey: string;
+  signature: string;
+  cart: CartLine[] | null;
+};
+
+export function readAttempt(owner: string, storage: Storage = sessionStorage) {
+  const slot = owner + ":server-attempt";
+  const token = storage.getItem(slot);
+  if (!token) return null;
+  const pending: Pending = JSON.parse(token);
   return {
-    idempotencyKey,
-    saved,
+    ...pending,
     finish() {
       if (storage.getItem(slot) === token) storage.removeItem(slot);
     },
   };
+}
+
+export async function lookupPending(
+  owner: string, lookup: (key: string) => Promise<Receipt | null>, storage: Storage = sessionStorage,
+) {
+  const pending = readAttempt(owner, storage);
+  const saved = pending && await lookup(pending.idempotencyKey);
+  const mismatch = !!(pending && saved && (!saved.checkout ||
+    pending.signature !== await fingerprint(saved.checkout, saved.items)));
+  return { pending, saved, mismatch };
+}
+
+export async function beginAttempt(
+  owner: string, checkout: Checkout, lines: CartLine[], cart: CartLine[] | null,
+  storage: Storage = sessionStorage,
+) {
+  const signature = await fingerprint(checkout, lines);
+  const previous = readAttempt(owner, storage);
+  // 조회가 먼저 끝나도 최초 요청은 뒤늦게 저장될 수 있다. 영수증 확인 전에는 수정해도 키를 유지한다.
+  const idempotencyKey = previous?.idempotencyKey ?? crypto.randomUUID();
+  const pending: Pending = { signature, idempotencyKey, cart };
+  storage.setItem(owner + ":server-attempt", JSON.stringify(pending));
+  return readAttempt(owner, storage)!;
 }

@@ -772,3 +772,76 @@ def test_checkout_commits_before_change(checkout, committed_checkout, change):
             db, line, user_id, ordered=True, stock=3 if change == "stock" else None
         )
         assert_change(db, change, config_id, line)
+
+
+@pytest.fixture
+def order_api(db, buyer, selection, checkout):
+    from app.orders.router import router
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    app.dependency_overrides[get_db] = lambda: db
+    family = uuid4()
+    db.add(AuthSession(
+        user_id=buyer.user_id, family_id=family, token_hash=uuid4().hex,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    ))
+    db.commit()
+    body = {
+        "expectedUserId": str(buyer.user_id),
+        "idempotencyKey": str(uuid4()),
+        "checkout": checkout,
+        "items": [{
+            "productId": str(selection.product_id), "optionId": str(selection.option_id),
+            "quantity": 2, "expectedUnitPrice": selection.expected_unit_price,
+        }],
+    }
+    with TestClient(app) as client:
+        assert client.post("/api/orders", json=body).status_code == 401
+        token = create_access_token(user_id=buyer.user_id, family_id=family, token_version=0)
+        client.headers["Authorization"] = f"Bearer {token}"
+        yield client, body
+
+
+def test_order_api_receipt_and_recovery(order_api, db, selection):
+    client, body = order_api
+    attempt = {key: body[key] for key in ("expectedUserId", "idempotencyKey")}
+    assert client.post("/api/orders/attempt", json=attempt).json() is None
+    response = client.post("/api/orders", json=body)
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["subtotal"] == 21000 and receipt["total"] == 24000
+    assert receipt["phone"] == "01012345678"
+    item = receipt["items"][0]
+    assert item["status"] == "new" and item["imageUrl"] and item["quantity"] == 2
+    assert client.post("/api/orders", json=body).json() == receipt
+    assert client.post("/api/orders/attempt", json=attempt).json() == receipt
+    assert db.get(ProductOption, selection.option_id).stock == 0
+    purchases = client.get("/api/orders/me").json()
+    assert [p["orderItemId"] for p in purchases] == [item["orderItemId"]]
+    path = "/api/orders/recent-addresses"
+    addresses = client.get(path, params={"expectedUserId": body["expectedUserId"]})
+    assert addresses.json()[0]["address"] == receipt["address"]
+    assert client.get(path, params={"expectedUserId": str(uuid4())}).status_code == 409
+    body["items"][0]["quantity"] = 1
+    assert client.post("/api/orders", json=body).status_code == 409
+
+
+def test_order_api_conflicts(order_api, db, selection):
+    client, body = order_api
+    path = "/api/orders"
+    assert client.post(path, json={**body, "expectedUserId": str(uuid4())}).status_code == 409
+    assert client.post(path, json={**body, "total": 1}).status_code == 422
+    body["items"][0].update(quantity=3, expectedUnitPrice=1)
+    response = client.post(path, json=body)
+    assert response.status_code == 409
+    assert response.json()["issues"][0]["codes"] == ["out_of_stock", "price_changed"]
+    assert db.get(ProductOption, selection.option_id).stock == 2
+    assert not client.get("/api/orders/me").json()
+
+
+def test_shipping_threshold():
+    from app.orders.receipts import shipping_fee
+
+    assert shipping_fee(49999) == 3000
+    assert shipping_fee(50000) == 0

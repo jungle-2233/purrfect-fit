@@ -58,7 +58,7 @@ export function OrderComplete({ receipt, showHistory }: Props) {
         </Link>
         <button type="button" onClick={showHistory}
           className="min-h-14 rounded-[18px] border border-brand bg-white hover:bg-surface sm:min-h-16">
-          주문 내역 보기
+          구매 기록 보기
         </button>
       </div>
     </section>
