@@ -15,6 +15,7 @@ const dependencies = {
   "@/components/HeartIcon": "export const HeartIcon = () => null;",
   "@/entities/cart/useQuickAdd": "export const useQuickAdd = () => ({ ready: false });",
   "@/entities/product/useWishlist": "export const useWishlist = () => ({ liked: false });",
+  "@/entities/product/wornProduct": "export const wearProduct = () => {};",
   "../homeData": "export const getHomeProductMeta = () => ({ unit: '', reviewCount: null });",
 };
 
@@ -53,4 +54,21 @@ test("홈 맞춤 카드의 상품 링크와 옵션 링크가 모두 같은 반�
   ]);
   assert.match(html, /L 옵션 보기/);
   assert.doesNotMatch(html, /장바구니 담기/);
+});
+
+test("먹거리 카드가 사이즈 없이 같은 반려견을 상세에 전달한다", () => {
+  const html = renderToStaticMarkup(createElement(HomeProductCard, {
+    product: { ...product, productId: "snack" },
+    personalized: true,
+    reason: "부드러운 간식 선호",
+    action: "buy_detail",
+    recommendation: { petId: "kong" },
+  }));
+
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [
+    "/products/snack?petId=kong",
+    "/products/snack?petId=kong",
+  ]);
+  assert.match(html, /원료 확인하기/);
+  assert.doesNotMatch(html, /undefined|사이즈/);
 });

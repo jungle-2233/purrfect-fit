@@ -8,8 +8,8 @@ export type HomeRecommendationFeed = {
   recommended: (ProductSummary & {
     reasons: string[];
     size: {
-      recommendedSizeId: string;
-      recommendedSizeLabel: string;
+      recommendedSizeId: string | null;
+      recommendedSizeLabel: string | null;
     };
   })[];
   blockedByReason: string | null;

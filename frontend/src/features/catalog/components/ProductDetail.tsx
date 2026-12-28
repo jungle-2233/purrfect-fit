@@ -6,6 +6,7 @@ import { ShopHeader } from "@/components/ShopHeader";
 import { ApiError } from "@/lib/apiClient";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
 import { related, selectProducts, vestId } from "../catalog";
+import { isEdible } from "../petFit";
 import { reviewSummary } from "../productInfo";
 import { AskPetLabel } from "./AskPetLabel";
 import { CategoryNav } from "./CategoryNav";
@@ -28,6 +29,9 @@ export async function ProductDetail({ productId, recommendation }: {
   const item = purchaseProduct(detail);
   const vest = productId === vestId;
   const review = reviewSummary(productId);
+  const edible = isEdible(item);
+  const recommendedFoodPetId = edible ? recommendation?.petId : undefined;
+  const fitCards = !vest && <PetFitCards item={item} recommendedPetId={recommendedFoodPetId} />;
 
   return (
     <div className="min-h-screen bg-white text-[#18231d]">
@@ -59,19 +63,19 @@ export async function ProductDetail({ productId, recommendation }: {
               <p className="text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
               {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
-            {recommendation ? (
+            {recommendation && !edible && (recommendation.sizeId || recommendation.needsCheck) ? (
               <RecommendedProductOptions item={item} {...recommendation}>
-                {!vest && <PetFitCards item={item} />}
+                {fitCards}
               </RecommendedProductOptions>
             ) : (
               <ProductOptions item={item}>
                 {item.option === "사이즈" && <SizeVerdictCard item={item} />}
-                {!vest && <PetFitCards item={item} />}
+                {fitCards}
               </ProductOptions>
             )}
           </section>
         </div>
-        <ProductSpecs detail={detail} item={item} />
+        <ProductSpecs detail={detail} item={item} recommendedPetId={recommendedFoodPetId} />
         <section className="mt-10 border-t border-surface-border pt-8">
           <h2 className="mb-5 text-xl font-black">함께 보기 좋은 상품</h2>
           <ProductGrid items={selectProducts(related.filter(id => id !== productId))} />

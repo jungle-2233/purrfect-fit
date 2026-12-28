@@ -161,7 +161,7 @@ function PetRecommendations({ dog }: { dog: DogProfile }) {
               {dog.name} 맞춤 추천
             </h2>
             <p className="mt-1 text-[14px] text-foreground-muted">
-              등록한 치수로 맞는 옷과 구매 가능한 사이즈를 찾아드려요.
+              등록한 치수·알레르기·취향을 바탕으로 지금 살 수 있는 상품을 찾아드려요.
             </p>
           </div>
 
@@ -196,7 +196,7 @@ function HomeRecommendationCards({ dog }: { dog: DogProfile }) {
   const { state, retry } = useHomeRecommendations(dog);
   const messageStyle = "mt-6 text-sm text-foreground-muted";
   if (state.status === "loading") {
-    return <p role="status" className={messageStyle}>맞는 옷을 찾고 있어요.</p>;
+    return <p role="status" className={messageStyle}>맞는 상품을 찾고 있어요.</p>;
   }
   if (state.status === "failed") {
     return (
@@ -214,7 +214,7 @@ function HomeRecommendationCards({ dog }: { dog: DogProfile }) {
         {feed.needsProfileMeasurements ? (
           <Link href="/dog-profile" className="mt-2 inline-block font-bold text-brand underline">치수 입력하기</Link>
         ) : (
-          <Link href="/products?category=clothes" className="mt-2 inline-block font-bold text-brand underline">의류 둘러보기</Link>
+          <Link href="/products" className="mt-2 inline-block font-bold text-brand underline">상품 둘러보기</Link>
         )}
       </div>
     );

@@ -18,7 +18,7 @@ export interface HomeProductCardProps {
   reason?: string;
   tone?: "safe" | "neutral";
   action?: "quick_buy" | "try_on" | "buy_detail";
-  recommendation?: { petId: string; sizeId: string; sizeLabel: string };
+  recommendation?: { petId: string; sizeId?: string | null; sizeLabel?: string | null };
 }
 
 function BagIcon() {
@@ -61,9 +61,12 @@ export function HomeProductCard({
   const imgPadCls = product.imageFit === "contain" ? "p-3" : "";
   const canAdd = ready && typeof product.unitPrice === "number";
   const productPath = `/products/${product.productId}`;
-  const detailHref = recommendation
-    ? `${productPath}?${new URLSearchParams({ petId: recommendation.petId, sizeId: recommendation.sizeId })}`
-    : productPath;
+  const detailParams = new URLSearchParams();
+  if (recommendation) {
+    detailParams.set("petId", recommendation.petId);
+    if (recommendation.sizeId) detailParams.set("sizeId", recommendation.sizeId);
+  }
+  const detailHref = recommendation ? `${productPath}?${detailParams}` : productPath;
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -181,7 +184,9 @@ export function HomeProductCard({
             href={detailHref}
             className="block w-full rounded-[6px] bg-brand py-2 text-center text-[13px] font-bold text-white transition hover:bg-brand-hover"
           >
-            {recommendation ? `${recommendation.sizeLabel} 옵션 보기` : "구매하기"}
+            {recommendation?.sizeLabel
+              ? `${recommendation.sizeLabel} 옵션 보기`
+              : recommendation ? "원료 확인하기" : "구매하기"}
           </Link>
         </div>
       )}
