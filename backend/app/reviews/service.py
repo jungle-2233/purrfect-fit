@@ -129,13 +129,13 @@ def _find(db: Session, user_id: UUID, review_id: UUID) -> Review:
     return review
 
 
-def _questions(category: str, has_size: bool) -> set[str]:
-    """상품 종류마다 보호자에게 묻는 속성. 화면의 후기 질문과 같아야 한다."""
+def questions_for(category: str, has_size: bool) -> tuple[str, ...]:
+    """상품 종류마다 보호자에게 묻는 속성. 화면은 구매 기록의 questions로 받아 그대로 묻는다."""
     if category in ("food", "snack"):
-        return {"appetite", "after_eating"}
+        return ("appetite", "after_eating")
     if has_size:
-        return {"size", "comfort"}
-    return {"satisfaction", "comfort"}
+        return ("size", "comfort")
+    return ("satisfaction", "comfort")
 
 
 def _check_answers(
@@ -143,9 +143,9 @@ def _check_answers(
 ) -> None:
     """답이 그 상품의 질문과 맞고 값이 공통코드에 있는지 확인한다. DB는 검사하지 않는다."""
     category = db.scalar(select(Product.category).where(Product.id == product_id))
-    questions = _questions(category, size_label is not None)
-    if answers.keys() != questions:
-        raise HTTPException(422, f"answers에는 {', '.join(sorted(questions))}를 넣어야 합니다.")
+    questions = questions_for(category, size_label is not None)
+    if set(answers) != set(questions):
+        raise HTTPException(422, f"answers에는 {', '.join(questions)}를 넣어야 합니다.")
     # 값은 "REVIEW_" + 속성 이름 대문자 분류에 있다. 예: size -> REVIEW_SIZE
     groups = {name: f"REVIEW_{name.upper()}" for name in answers}
     rows = db.execute(

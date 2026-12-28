@@ -1,28 +1,29 @@
-import { categories, products } from "@/entities/product/shopProducts";
+import { products } from "@/entities/product/shopProducts";
+import { CHOICES } from "./reviews";
 
 type ShopProduct = (typeof products)[number];
-export type Question = { title: string; blank: string; choices: string[] };
+export type Question = { name: string; title: string; blank: string; choices: { code: string; label: string }[] };
 
 export function findProduct(productId: string): ShopProduct | undefined {
   return products.find((product) => product.productId === productId);
 }
 
-/** 상품 종류에 맞는 후기 질문. blank는 고르기 전에 보여 주는 빈칸 이름이다. */
-export function questionsFor(product: ShopProduct): Question[] {
-  if (product.category === categories.food || product.category === categories.snack) {
-    return [
-      { title: "잘 먹었나요?", blank: "먹은 정도", choices: ["잘 먹었어요", "조금 먹었어요", "안 먹었어요"] },
-      { title: "먹은 뒤에는 어땠나요?", blank: "먹은 뒤", choices: ["괜찮았어요", "탈이 났어요", "잘 모르겠어요"] },
-    ];
-  }
-  if (product.option === "사이즈") {
-    return [
-      { title: "사이즈가 어땠나요?", blank: "사이즈", choices: ["작았어요", "딱 맞았어요", "컸어요"] },
-      { title: "입거나 찼을 때 어땠나요?", blank: "착용감", choices: ["편해했어요", "조금 어색해했어요", "싫어했어요"] },
-    ];
-  }
-  return [
-    { title: "써 보니 어땠나요?", blank: "만족도", choices: ["마음에 들어요", "보통이에요", "아쉬워요"] },
-    { title: "아이가 편해했나요?", blank: "반응", choices: ["편해했어요", "조금 어색해했어요", "싫어했어요"] },
-  ];
+const TEXTS: Record<string, { title: string; blank: string }> = {
+  size: { title: "사이즈가 어땠나요?", blank: "사이즈" },
+  comfort: { title: "입거나 찼을 때 어땠나요?", blank: "착용감" },
+  appetite: { title: "잘 먹었나요?", blank: "먹은 정도" },
+  after_eating: { title: "먹은 뒤에는 어땠나요?", blank: "먹은 뒤" },
+  satisfaction: { title: "써 보니 어땠나요?", blank: "만족도" },
+};
+
+/** 서버가 알려 준 속성 이름으로 만든 후기 질문. blank는 고르기 전에 보여 주는 빈칸 이름이다. */
+export function questionsFor(names: string[]): Question[] {
+  // 화면이 모르는 질문이 하나라도 있으면 답을 다 채울 수 없어 서버가 거절한다. 그때는 묻지 않는다.
+  if (!names.every((name) => name in TEXTS)) return [];
+  return names.map((name) => ({
+    name,
+    // 사이즈가 없는 상품은 입는 것이 아니라서 다르게 묻는다.
+    ...(name === "comfort" && !names.includes("size") ? { title: "아이가 편해했나요?", blank: "반응" } : TEXTS[name]),
+    choices: CHOICES[name],
+  }));
 }
