@@ -1,7 +1,5 @@
 // 오래 걸리는 일을 나눠서 한다. 일은 yield로 쉬어도 되는 자리를 알려 주는 함수(generator)다.
 
-const BUSY = 8; // 쉬지 않고 이어서 하는 시간(ms). 넘으면 화면을 먼저 그린다
-
 /** 쉬지 않고 끝까지 한다 */
 export function finish(job) {
   let step = job.next();
@@ -10,19 +8,53 @@ export function finish(job) {
 }
 
 /**
- * 화면을 그려 가며 한다. 하는 동안에도 강아지가 계속 움직인다.
- * @param alive 계속해도 되는지. 아니면 그만두고 null을 돌려준다
+ * 맡은 일을 급한 것부터 한다. 하는 사이에 더 급한 일이 들어오면 그 일을 먼저 하고, 하던 일은 나중에 이어서 한다.
+ * @param busy 쉬지 않고 이어서 하는 시간(ms). 넘으면 화면이나 새 부탁에 차례를 넘긴다
  */
-export async function inTurns(job, alive) {
-  let since = performance.now(),
-    step = job.next();
-  while (!step.done) {
-    if (performance.now() - since > BUSY) {
-      await new Promise((next) => setTimeout(next));
-      if (!alive()) return null;
-      since = performance.now();
+export function createLine(busy) {
+  let jobs = []; // { id, rank, run, done }
+  let working = false;
+
+  function step(job) {
+    let state;
+    try {
+      state = job.run.next();
+      if (!state.done) return;
+    } catch (error) {
+      state = { error };
     }
-    step = job.next();
+    jobs = jobs.filter((other) => other !== job);
+    job.done(state.value, state.error);
   }
-  return step.value;
+
+  async function work() {
+    while (jobs.length) {
+      await new Promise((next) => setTimeout(next));
+      const since = performance.now();
+      while (jobs.length && performance.now() - since <= busy)
+        step(jobs.reduce((first, job) => (job.rank < first.rank ? job : first)));
+    }
+    working = false;
+  }
+
+  return {
+    /**
+     * @param rank 작을수록 급하다. 같으면 먼저 맡은 일부터 한다
+     * @param done (결과, 오류) 일을 마쳤을 때
+     */
+    add({ id, rank, run, done }) {
+      jobs.push({ id, rank, run, done });
+      if (working) return;
+      working = true;
+      work();
+    },
+    /** 맡긴 일이 얼마나 급한지 바꾼다 */
+    hurry(id, rank) {
+      for (const job of jobs) if (job.id === id) job.rank = rank;
+    },
+    /** 남겨 둘 일만 빼고 그만둔다. done은 부르지 않는다 */
+    drop(stays = () => false) {
+      jobs = jobs.filter(({ id }) => stays(id));
+    },
+  };
 }

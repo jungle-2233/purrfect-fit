@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from doubt import Misread
 from make_product import garment_sizes, make_clothes
 from panels import contact_sheet, likely, split
 from places import fill
@@ -123,7 +124,8 @@ def health() -> dict[str, str]:
 
 
 def _cannot_make(error: Exception) -> HTTPException:
-    log.error("옷을 만들다 실패함: %s", type(error).__name__)
+    # 우리가 쓴 이유(doubt.py)만 그대로 남긴다. 다른 에러의 글에는 받은 값이 들어 있을 수 있다
+    log.error("옷을 만들다 실패함: %s", error if isinstance(error, Misread) else type(error).__name__)
     return HTTPException(422, "cannot_make")
 
 

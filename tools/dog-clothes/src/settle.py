@@ -6,6 +6,8 @@ AI는 부품을 둘러싼 네모는 거의 정확하게 답하지만, 점은 자
 
 import numpy as np
 
+from cover import see_through
+from landmarks import Rim
 from settle_belly import settle_belly
 from settle_side import settle_side
 from silhouette import Silhouette, drop_labels
@@ -23,14 +25,20 @@ def settle(spots, told, side):
     if side == "side":
         settle_side(spots, told, shape)
         return told
-    if _has_straps(spots):
+    if not told["sleeves"] and (_has_straps(spots) or _has_gaps(spots, shape)):
         told["strappy"] = True
+    if told["skirt"] != "none" and "skirt" not in spots.boxes and side == "back" and not shape.flares():
+        told["skirt"] = "none"  # 치마의 네모도 없고 윤곽도 퍼지지 않는다
+    if "skirt" in spots.boxes and told["skirt"] == "none" and shape.legs_from() is not None:
+        told["legs"] = True  # 옆으로 뻗은 바짓다리를 치마로 둘러쌌다
     _neck(spots.points, spots.boxes, told, shape, side)
     if side == "belly":
         settle_belly(spots, told, shape)
     else:
         _hem(spots.points, spots.boxes, told, shape)
     if told["sleeves"]:
+        if not {"sleeve_left", "sleeve_right"} & spots.boxes.keys():
+            spots.boxes |= _find_sleeves(spots.points, shape)
         for hand, way in HANDS:
             if f"sleeve_{hand}" in spots.boxes:
                 _armpit(spots.points, spots.boxes[f"sleeve_{hand}"], shape, hand, way, side)
@@ -50,7 +58,48 @@ def _has_straps(spots):
     return min(straps, default=0) < -0.1 and max(straps, default=0) > 0.1
 
 
+def _has_gaps(spots, shape):
+    """어깨끈과 몸판 사이로 배경이 보이는 구멍이 위쪽 양옆에 같은 크기로 있는지"""
+    size = [shape.wide, shape.tall]
+    holes = [hole / shape.size for hole in Rim(spots.picture, see_through(spots.photo)).holes]
+    holes = [
+        ((hole.mean(0) - [shape.left, shape.top]) / size, np.ptp(hole[:, 1]) / shape.tall) for hole in holes
+    ]
+    holes = [(spot, long) for spot, long in holes if spot[1] < 0.3 and 0.08 < long < 0.3]
+    return any(
+        first[0] < 0.42 < 0.58 < last[0]
+        and abs(first[0] + last[0] - 1) < 0.12
+        and abs(first[1] - last[1]) < 0.04
+        and abs(long - other) < 0.04
+        for first, long in holes
+        for last, other in holes
+    )
+
+
+def _find_sleeves(points, shape):
+    """AI가 소매의 네모를 빠뜨렸을 때: 윤곽이 위쪽에서 옆으로 나왔다가 다시 들어가는 곳이 소매다."""
+    found = {}
+    for hand, way in HANDS:
+        rows = np.arange(points[f"neck_{hand}"][1], points[f"hem_{hand}"][1], 1 / shape.size[1])
+        out = np.array([way * shape.edge(y, hand) for y in rows])
+        upper = rows < shape.top + 0.62 * shape.tall
+        if not upper.any():
+            return {}
+        tip = int(out[upper].argmax())
+        pit = tip + int(out[tip : tip + round(0.3 * len(rows))].argmin())  # 소매는 짧은 사이에 들어간다
+        if out[tip] - out[pit] < 0.06 * shape.wide:
+            return {}
+        arm = rows[: pit + 1][out[: pit + 1] > out[pit]]
+        ends = sorted([way * out[tip], way * out[pit]])
+        found[f"sleeve_{hand}"] = np.array([ends[0], arm[0], ends[1], arm[-1]])
+    return found
+
+
 def _neck(points, boxes, told, shape, side):
+    if "hood" in boxes and "body" in boxes:
+        top, low = boxes["hood"][[1, 3]]
+        if told["hood"] == "down" and boxes["body"][1] > (top + low) / 2:
+            told["hood"] = "up"  # 모자의 네모가 몸판의 네모 위에 있으면 접힌 것이 아니다
     hooded = told["hood"] != "none"
     name = "hood" if hooded and "hood" in boxes else "collar"
     if name in boxes and (hooded or told["collarFluffy"]):
@@ -64,9 +113,14 @@ def _neck(points, boxes, told, shape, side):
             _under_cover(points, boxes[name], told, shape, side, ends)
         elif name == "hood" and side == "back":  # 등 위로 접힌 모자가 목을 가렸다
             told["hood"] = "down"
+            ends = [points[f"neck_{hand}"] for hand, _ in HANDS]
+            level = (np.mean([end[1] for end in ends]) - shape.top) / shape.tall
+            if max(map(shape.off, ends)) > 0.05 * shape.wide:
+                level = 0.1
+            level = shape.top + float(np.clip(level, 0.1, 0.2)) * shape.tall
             for hand, _ in HANDS:
-                points[f"neck_{hand}"] = shape.beside(shape.top + 0.1 * shape.tall, hand)
-            points["neck_middle"] = shape.middle(shape.top + 0.07 * shape.tall)
+                points[f"neck_{hand}"] = shape.beside(level, hand)
+            points["neck_middle"] = shape.middle(level - 0.03 * shape.tall)
     elif not hooded and told["collar"] in ("none", "stand") and not told["strappy"]:
         for hand, _ in HANDS:  # 목을 덮은 것이 없으면 옷의 위쪽 두 구석이 목의 끝이다
             points[f"neck_{hand}"] = shape.corner(hand, steep=-3)
@@ -117,7 +171,11 @@ def _hem(points, boxes, told, shape):
     middle = points["hem_middle"]
     if told["skirt"] != "none":
         level = middle[1]
-        if "skirt" in boxes:
+        body = boxes["body"][3] if "body" in boxes else shape.low
+        sure = abs(body - level) < 0.06 * shape.tall and body < shape.top + 0.9 * shape.tall
+        if sure:  # 망사 치마는 허리보다 위로 부풀어 있어서 치마의 네모가 너무 위에서 시작한다
+            pass
+        elif "skirt" in boxes:
             level = boxes["skirt"][1]
         elif level > shape.top + 0.92 * shape.tall:  # 치마의 끝을 짚었다. 허리는 보통 이쯤이다
             level = shape.top + 0.8 * shape.tall
@@ -125,6 +183,8 @@ def _hem(points, boxes, told, shape):
             middle[1] = level
         for hand, way in HANDS:
             waist = shape.waist(level, hand, boxes)
+            if sure and waist[1] < level - 0.05 * shape.tall:  # 부푼 치마에 옆선이 가렸다. 곧장 내린다
+                waist = np.array([waist[0], level])
             if (
                 abs(points[f"hem_{hand}"][1] - level) > 0.05 * shape.tall
                 or way * (points[f"hem_{hand}"][0] - waist[0]) > 0.03 * shape.wide
@@ -152,6 +212,8 @@ def _between_legs(points, boxes, shape):
         return
     start -= 0.012 * shape.tall
     middle = points["hem_middle"]
+    if middle[1] < start:  # 밑단은 다리 사이에 있다. 윗옷과 바지의 솔기를 짚었다
+        middle[1] = shape.end(middle[0]) - 0.02 * shape.tall
     middle[1] = max(middle[1], min(shape.end(middle[0]), middle[1] + 0.05 * shape.tall))
     for hand, way in HANDS:
         x = shape.edge(start, hand)

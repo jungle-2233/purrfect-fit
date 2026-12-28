@@ -12,5 +12,5 @@ RUN uv pip install --no-deps .
 ENV HF_HOME=/models
 RUN useradd --create-home app && install -d -o app /models /dogs
 USER app
-# 사진 읽는 서버. 3D 만드는 서버(dog_maker, 8200)도 이 이미지로 켜고, 명령은 deploy/compose.yaml에 있다
-CMD ["uvicorn", "dog_look.server:app", "--host", "0.0.0.0", "--port", "8100"]
+# 사진을 읽고 3D를 만드는 서버. 화면이 1초마다 묻는다. 기본값(5초)이면 묻는 순간에 연결이 끊길 때가 있다
+CMD ["uvicorn", "dog_maker.server:app", "--host", "0.0.0.0", "--port", "8200", "--timeout-keep-alive", "30"]

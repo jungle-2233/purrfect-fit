@@ -1,4 +1,6 @@
 // 옷 틀이 만든 조각들을 화면에 그릴 수 있는 자료 하나로 묶는다.
+import { length3 } from "./grid.js";
+
 /** 조각들을 하나로 합치고 법선과 뼈를 붙인다. */
 export function pack(body, parts) {
   const total = parts.reduce((n, p) => n + p.pos.length / 3, 0),
@@ -65,7 +67,9 @@ export function pack(body, parts) {
 export function facing(pos, index, parts) {
   const nor = new Float32Array(pos.length);
   for (let i = 0; i < index.length; i += 3) {
-    const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3],
+    const a = index[i] * 3,
+      b = index[i + 1] * 3,
+      c = index[i + 2] * 3,
       ux = pos[b] - pos[a],
       uy = pos[b + 1] - pos[a + 1],
       uz = pos[b + 2] - pos[a + 2],
@@ -75,7 +79,8 @@ export function facing(pos, index, parts) {
       x = uy * vz - uz * vy,
       y = uz * vx - ux * vz,
       z = ux * vy - uy * vx;
-    for (const q of [a, b, c]) {
+    for (let k = 0; k < 3; k++) {
+      const q = k === 0 ? a : k === 1 ? b : c;
       nor[q] += x;
       nor[q + 1] += y;
       nor[q + 2] += z;
@@ -92,7 +97,7 @@ export function facing(pos, index, parts) {
     o += p.rows * p.cols;
   }
   for (let i = 0; i < nor.length; i += 3) {
-    const l = Math.hypot(nor[i], nor[i + 1], nor[i + 2]) || 1;
+    const l = length3(nor[i], nor[i + 1], nor[i + 2]) || 1;
     nor[i] /= l;
     nor[i + 1] /= l;
     nor[i + 2] /= l;

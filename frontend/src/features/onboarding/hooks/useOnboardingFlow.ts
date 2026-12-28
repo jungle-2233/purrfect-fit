@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
 import { fetchConfirmed, isLoginRequired, PhotoSaveError, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
+import { prepareCustomDog, startCustomDog } from "@/entities/pet/customDog";
 import { imagesOf, isFrontMissing } from "@/entities/pet/images";
 import { prepareModel, syncPetModel } from "@/entities/pet/petModel";
 import type { PawAuraTone } from "../components/PawGradientMark";
@@ -63,6 +64,7 @@ async function saveDraft(draft: OnboardingDraft, confirm: ReturnType<typeof useC
   // 사진 일부가 실패하면 여기서 멈춘다. 다시 저장할 때 미리 만들던 3D를 이어서 쓴다.
   const profile = await saveDogProfile(buildDogProfileFromDraft(draft, confirmed.latest), confirmed.latest);
   void syncPetModel(profile.petId, imagesOf(profile)); // 3D는 기다리지 않는다
+  void startCustomDog(profile);
   return true;
 }
 
@@ -112,7 +114,10 @@ export function useOnboardingFlow() {
   function confirmPhotoAndContinue() {
     if (!photos.checkFront()) return;
     // 기다리지 않는다. 같은 사진으로 저장하면 이 결과를 쓴다. 저장된 사진 그대로면 새로 만들 것이 없다.
-    if (draft.changedAngles.length > 0) prepareModel(draft.images);
+    if (draft.changedAngles.length > 0) {
+      prepareModel(draft.images);
+      prepareCustomDog(draft.images);
+    }
     setDraft((prev) => ({
       ...prev,
       photoConfirmed: true,

@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 from skimage import measure
 
 from . import anydog, shape
-from .cam import Ro, proj, start
+from .cam import proj, start, turn
 from .shape import fold, length, shift, smin, step, together
 from .table import T
 
@@ -18,6 +18,27 @@ log = logging.getLogger(__name__)
 # 처진 귀는 사진을 찍은 순간 들려 있을 때가 많아, 윤곽에 맞춘 값을 서 있을 때의 귀로 되돌린다
 PERK = 9  # 이 각도나 품종 값에서 5도까지만 더 벌어진다
 WIDE = 0.42  # 반폭은 길이의 이만큼까지
+
+
+def trust(breeds, kg, k=5):
+    """믿을 품종 k개와 점수. 손님이 넣은 몸무게(kg)가 품종의 보통 몸무게와 많이 다르면 그 품종을 덜 믿는다(강아지·성견 차이를 봐서 1.6배까지는 봐준다)"""
+    far = lambda n: (
+        min(4.0, 1.2 * (max(abs(np.log(kg / T[n]["cm"]["weightKg"])) - 0.47, 0) / 0.40) ** 2)
+        if kg
+        else 0
+    )
+    return sorted(
+        [(n, s - far(n)) for n, s in breeds if not n.startswith("mixed")],
+        key=lambda a: -a[1],
+    )[:k]
+
+
+def mix(breeds, kg, beta=1.1):
+    """→ 믿을 품종 이름과 섞는 비율(합이 1)"""
+    br = trust(breeds, kg)
+    s = np.array([v for _, v in br])
+    w = np.exp((s - s[0]) * beta)
+    return [n for n, _ in br], w / w.sum()
 
 
 def fit(job):
@@ -79,22 +100,10 @@ def fit(job):
         a, b, o = np.median(np.array(r), 0)
         return ("up" if a > 0.10 and a > b * 0.8 else "hang" if b > 0.07 else "none"), o
 
-    def prior(k=5, beta=1.1):
-        kg = job.weight_kg  # 손님이 넣은 몸무게: 품종의 보통 몸무게와 많이 다르면 그 품종을 덜 믿는다(강아지·성견 차이를 봐서 1.6배까지는 봐준다)
-        far = lambda n: (
-            min(4.0, 1.2 * (max(abs(np.log(kg / T[n]["cm"]["weightKg"])) - 0.47, 0) / 0.40) ** 2)
-            if kg
-            else 0
-        )
-        br = sorted(
-            [(n, s - far(n)) for n, s in RD["breeds"] if not n.startswith("mixed")],
-            key=lambda a: -a[1],
-        )[:k]
-        s = np.array([v for _, v in br])
-        w = np.exp((s - s[0]) * beta)
-        w /= w.sum()
-        say("품종", [(n, round(float(x), 2)) for (n, _), x in zip(br, w)])
-        vs = [T[n] for n, _ in br]
+    def prior():
+        names, w = mix(RD["breeds"], job.weight_kg)
+        say("품종", [(n, round(float(x), 2)) for n, x in zip(names, w)])
+        vs = [T[n] for n in names]
         A = RD["ask"]["ear"]
         dp = A["drop"] - A["prick"]
         ew = []
@@ -197,7 +206,7 @@ def fit(job):
             np.minimum(L[7], 0.0085) if et in ("prick", "semi") and np.mean(L[7]) < 0.022 else L[7]
         )
         V["coat"] = {**co[int(np.argmax(cw))], "L": [l.tolist() for l in L]}
-        V["label"] = br[0][0]
+        V["label"] = names[0]
         G = {"curl": "up", "plume": "up", "up": "up", "hang": "hang", "dock": "none"}
         if (
             seen
@@ -310,7 +319,7 @@ def fit(job):
     names = sorted(ok or list(PH), key=lambda n: -PH[n]["sz"] * PH[n]["sc"])[:3]
 
     def R_(c):
-        return Ro.from_rotvec(c[:3]).as_matrix()
+        return turn(c[:3])
 
     def P3(s):
         return B.EYE * np.array([s, 1, 1]) + B.GAZE * np.array([s, 1, 1]) * B.EYE_R * 0.9
@@ -547,21 +556,6 @@ def fit(job):
             ).mean()
         )
 
-    at_u = [None]
-
-    def NYX(u):
-        if at_u[0] == tuple(u):
-            return
-        at_u[0] = tuple(u)
-        B.set(
-            **{
-                **V["face"],
-                "ny": float(np.clip(V["face"]["ny"] + (u[0] - 1) * 0.012, -0.330, -0.243)),
-                "ex": float(np.clip(V["face"]["ex"] + (u[1] - 1) * 0.0028, 0.018, 0.034)),
-                "nz": float(np.clip(V["face"]["nz"] - (u[2] - 1) * 0.007, 0.284, 0.322)),
-            }
-        )
-
     cams = {}
 
     def roll_of(o, s=0):
@@ -601,31 +595,17 @@ def fit(job):
                 for p in (-18, 8, 34):
                     for r in (r0,) if two else (r0 - 15, r0 + 15):
                         s = least_squares(
-                            lambda u: (
-                                NYX(u[6:]),
-                                np.r_[
-                                    (
-                                        lambda c: np.r_[
-                                            pts(c, o),
-                                            (c[5] - Dp) / Dp * 1.5,
-                                            (
-                                                R_(c)[0] @ np.array([0, 0, 1.0])
-                                                - np.sin(np.radians(r))
-                                            )
-                                            * (0.3 if two else 0.8),
-                                            (el_(c) - 8) / 20 if two else 0,
-                                        ]
-                                    )(u[:6]),
-                                    (u[6:] - 1) * 0.9,
-                                ],
-                            )[1],
-                            np.r_[start(y, p, r, Dp, AT), 1, 1, 1],
+                            lambda c: np.r_[
+                                pts(c, o),
+                                (c[5] - Dp) / Dp * 1.5,
+                                (R_(c)[0, 2] - np.sin(np.radians(r))) * (0.3 if two else 0.8),
+                                (el_(c) - 8) / 20 if two else 0,
+                            ],
+                            start(y, p, r, Dp, AT),
                             loss="soft_l1",
-                            x_scale=np.r_[0.1, 0.1, 0.1, Dp * 0.1, Dp * 0.1, Dp * 0.2, 1, 1, 1],
+                            x_scale=np.r_[0.1, 0.1, 0.1, Dp * 0.1, Dp * 0.1, Dp * 0.2],
                             max_nfev=30,
                         )
-                        NYX(s.x[6:])
-                        s.x = s.x[:6]
                         m = pick(s.x, q, o, 8 * S)
                         v = np.abs(sil(s.x, q[m], o)).mean() / S if m.sum() > 12 else 8
                         tilt = np.degrees(

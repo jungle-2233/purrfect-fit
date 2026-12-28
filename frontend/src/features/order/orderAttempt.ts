@@ -22,6 +22,7 @@ type Pending = {
   idempotencyKey: string;
   signature: string;
   cart: CartLine[] | null;
+  guestCheckout?: { id: string; lines: CartLine[] };
 };
 
 export function readAttempt(owner: string, storage: Storage = sessionStorage) {
@@ -49,13 +50,13 @@ export async function lookupPending(
 
 export async function beginAttempt(
   owner: string, checkout: Checkout, lines: CartLine[], cart: CartLine[] | null,
-  storage: Storage = sessionStorage,
+  storage: Storage = sessionStorage, guestCheckout?: Pending["guestCheckout"],
 ) {
   const signature = await fingerprint(checkout, lines);
   const previous = readAttempt(owner, storage);
   // 조회가 먼저 끝나도 최초 요청은 뒤늦게 저장될 수 있다. 영수증 확인 전에는 수정해도 키를 유지한다.
   const idempotencyKey = previous?.idempotencyKey ?? crypto.randomUUID();
-  const pending: Pending = { signature, idempotencyKey, cart };
+  const pending: Pending = { signature, idempotencyKey, cart, guestCheckout };
   storage.setItem(owner + ":server-attempt", JSON.stringify(pending));
   return readAttempt(owner, storage)!;
 }

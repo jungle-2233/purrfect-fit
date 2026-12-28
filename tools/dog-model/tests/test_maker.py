@@ -9,6 +9,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -19,6 +20,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
+from dog_look import models
 from dog_maker import bake, maker, read_photos, rig, server, shape
 from dog_maker.anydog import Any
 from dog_maker.memory import in_pieces
@@ -52,6 +54,16 @@ class Shape(unittest.TestCase):
         ]
         steps = np.diff(depths)
         self.assertLess(np.abs(steps - np.median(steps)).max(), 5e-5)
+
+    def test_empty_space_is_filled_without_moving_the_surface(self):
+        """겉면에서 먼 칸은 이웃 값으로 채운다. 겉면 둘레는 하나하나 잰 것과 똑같아야 한다"""
+        ball = lambda p: shape.length(p - np.float32([0.03, 0.01, 0])) - 0.031
+        x, y, z = (np.arange(-0.05, 0.07, 0.0014, dtype=np.float32) for _ in range(3))
+        found = shape.field(ball, x, y, z)
+        real = ball(np.stack(np.meshgrid(x, y, z, indexing="ij"), -1))
+        near = np.abs(real) < 0.0014
+        np.testing.assert_allclose(found[near], real[near], atol=1e-6)
+        self.assertTrue(((found < 0) == (real < 0)).all())
 
 
 class Ear(unittest.TestCase):
@@ -115,6 +127,71 @@ def json_of(answer) -> dict:
     return json.loads(answer.body)
 
 
+class Weight(unittest.TestCase):
+    """사진을 고르자마자 만들기 시작하고, 몸무게는 나중에 들어온다"""
+
+    def setUp(self):
+        self.breeds = [("toy poodle", 3.0), ("standard poodle", 2.5)]
+        self.reads = self.enterContext(
+            mock.patch.object(
+                maker,
+                "read",
+                side_effect=lambda _: read_photos.Job({}, {}, {"breeds": self.breeds}),
+            )
+        )
+        self.enterContext(mock.patch.dict(maker._jobs, clear=True))
+        self.made = []
+        self.weight = None
+        self.photos = {"front": Image.new("RGB", (8, 8))}
+
+    def make(self, meanwhile=lambda: None):
+        def fake(job, step):
+            step("face")
+            self.made.append(job.weight_kg)
+            meanwhile()
+            step("body")
+            return f"{job.weight_kg}".encode()
+
+        with mock.patch.object(maker, "_make", fake):
+            return maker.make_dog(self.photos, weight_of=lambda: self.weight)
+
+    def set_weight(self, value):
+        self.weight = value
+
+    def test_dog_is_not_made_again_when_weight_changes_nothing(self):
+        self.breeds[1] = ("standard poodle", -7.0)  # 몸무게로 점수가 깎여도 원래 거의 안 섞인다
+        self.assertEqual(self.make(lambda: self.set_weight(3.0)), b"None")
+        self.assertEqual(self.make(), b"None")
+        self.assertEqual((self.made, self.reads.call_count), ([None], 1))
+
+    def test_starts_over_without_reading_photos_when_weight_changes_the_breeds(self):
+        self.assertEqual(self.make(lambda: self.set_weight(3.0)), b"3.0")
+        self.assertEqual((self.made, self.reads.call_count), ([None, 3.0], 1))
+
+
+class Photos(unittest.TestCase):
+    def test_same_photo_is_seen_once_even_at_the_same_time(self):
+        seen = []
+
+        def work(image):
+            seen.append(image)
+            time.sleep(0.05)
+            return len(seen)
+
+        look = models.once(work)
+        red, blue = Image.new("RGB", (4, 4), "red"), Image.new("RGB", (4, 4), "blue")
+        self.assertEqual(models.each(look, [red, red.copy(), red]), [1, 1, 1])
+        self.assertEqual((look(blue), len(seen)), (2, 2))
+
+    def test_photo_that_failed_is_tried_again(self):
+        work = mock.Mock(side_effect=[MemoryError, "dog"], __name__="work")
+        look = models.once(work)
+        image = Image.new("RGB", (4, 4))
+        with self.assertRaises(MemoryError):
+            look(image)
+        self.assertEqual(look(image), "dog")
+
+
 class Server(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -123,9 +200,9 @@ class Server(unittest.TestCase):
         self.enterContext(mock.patch.dict(server.jobs, clear=True))
         server.waiting.queue.clear()
 
-    def ask(self) -> str:
+    def ask(self, weight_kg: float | None = None) -> str:
         body = server.DogRequest.model_validate(
-            {"images": [{"angle": "front", "imageUrl": photo()}]}
+            {"images": [{"angle": "front", "imageUrl": photo()}], "weightKg": weight_kg}
         )
         answer = server.start(body)
         self.assertEqual(answer.status_code, 202)
@@ -145,6 +222,33 @@ class Server(unittest.TestCase):
         self.assertEqual(server.dog_bin(uuid.UUID(first)).status_code, 200)
         self.assertIsNone(server.jobs[first].photos)
 
+    def test_order_of_photos_does_not_matter(self):
+        images = [{"angle": angle, "imageUrl": photo()} for angle in ("right", "front")]
+        ids = {
+            json_of(server.start(server.DogRequest.model_validate({"images": given})))["id"]
+            for given in (images, images[::-1])
+        }
+        self.assertEqual((len(ids), server.waiting.qsize()), (1, 1))
+
+    def test_weight_that_comes_later_joins_the_dog_being_made(self):
+        early = self.ask()
+        later = []
+        weights = []
+
+        def make(photos, on_step, weight_of):
+            weights.append(weight_of())
+            if not later:
+                later.append(self.ask(4.2))
+            return f"dog {weight_of()}".encode()
+
+        self.work_once(make)
+        self.assertNotEqual(early, later[0])
+        self.assertEqual(server.waiting.qsize(), 0)
+        self.assertEqual(weights, [None, 4.2])  # 넣은 몸무게로 다시 확인한다
+        for dog_id in (early, later[0]):
+            self.assertEqual(json_of(server.status(uuid.UUID(dog_id)))["status"], "done")
+            self.assertEqual(server._file(dog_id).read_bytes(), b"dog 4.2")
+
     def test_new_version_does_not_use_old_files(self):
         first = self.ask()
         self.work_once(lambda photos, on_step, weight: b"dog")
@@ -163,11 +267,20 @@ class Server(unittest.TestCase):
         self.ask()
         self.assertEqual(server.waiting.qsize(), 1)
 
+    def test_photo_picked_on_the_screen_is_read_early(self):
+        read = threading.Event()
+        body = server.Photo(angle="front", imageUrl=photo())
+        self.enterContext(mock.patch.object(server.is_ready, "wait"))
+        with mock.patch.object(read_photos, "see", side_effect=lambda image: read.set()):
+            self.assertEqual(server.read_early(body).status_code, 202)
+            self.assertTrue(read.wait(5))
+        bad = server.Photo(angle="front", imageUrl="data:image/png;base64,AAAA")
+        self.assertEqual(server.read_early(bad).status_code, 422)
+
     def test_server_keeps_going_when_ai_cannot_be_loaded_early(self):
         broken = mock.patch.object(read_photos, "ready", side_effect=OSError("offline"))
-        with broken, mock.patch.object(server.torch, "set_num_threads"):
-            with self.assertLogs("uvicorn.error", "ERROR"):
-                server._get_ready()
+        with broken, self.assertLogs("uvicorn.error", "ERROR"):
+            server._get_ready()
 
     def test_old_files_are_removed(self):
         old = server.FOLDER / "old.bin"

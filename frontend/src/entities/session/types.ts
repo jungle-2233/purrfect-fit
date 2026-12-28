@@ -38,6 +38,8 @@ export interface MemberInfoChange {
 }
 
 export interface AuthState {
+  cartMerge?: { status: "pending" | "merged" } | { status: "failed"; message: string };
+  restoring?: boolean;
   session: MockUserSession | null;
   pets: MockPetProfile[];
 }

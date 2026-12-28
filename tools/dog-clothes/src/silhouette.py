@@ -73,6 +73,14 @@ class Silhouette:
         spread = np.where(out[5:] - out[:-5] > 0.03 * self.wide)[0]
         return self.beside(rows[spread[0]] if len(spread) else y, hand)
 
+    def flares(self):
+        """옷의 아래쪽이 치마처럼 양옆으로 퍼지는지"""
+        rows = np.linspace(self.top + 0.5 * self.tall, self.top + 0.95 * self.tall, 90)
+        out = [
+            np.array([way * self.edge(y, hand) for y in rows]) for hand, way in (("left", -1), ("right", 1))
+        ]
+        return all((side[8:] - side[:-8]).max() > 0.03 * self.wide for side in out)
+
     def pinch(self, box):
         """box(모자나 털 카라) 아래에서 윤곽이 잘록해지는 두 점. 잘록하지 않으면 None"""
         _, top, _, low = box

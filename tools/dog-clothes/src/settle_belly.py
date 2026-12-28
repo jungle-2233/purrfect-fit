@@ -5,7 +5,11 @@ import numpy as np
 from cover import see_through
 from landmarks import Rim
 
-LOWEST = 0.88  # 밑단의 가운데가 이보다 아래면 배판이 아니라 옷의 맨 아래를 짚은 것이다
+HIGHEST, LOWEST = (
+    0.36,
+    0.8,
+)  # 밑단의 가운데가 있을 수 있는 높이(옷 길이의 비율). 더 아래면 옷의 맨 아래를 짚은 것이다
+USUAL = 0.6  # 밑단의 가운데가 보통 오는 높이. 다리가 달린 옷은 조금 더 위다
 POWERS = 1, 1.5, 2.2, 3.5  # 활이 얼마나 둥근지
 ALONG = np.linspace(0, 1, 40)
 
@@ -20,14 +24,15 @@ def settle_belly(spots, told, shape):
     tops = [boxes[name][1] for name in ("leg_left", "leg_right") if name in boxes]
     if told["legs"] and tops:
         limit = min(limit, min(tops) + 0.03 * shape.tall)
-    level = points["hem_middle"][1]
-    if "inside" in boxes and 0.25 < (boxes["inside"][1] - shape.top) / shape.tall < 0.9:
-        level = min(level, boxes["inside"][1])  # 안쪽 면이 보이기 시작하는 곳이 밑단이다
+    level = _level(points, boxes, told, shape, limit, ends)
     if told["skirt"] != "none" and "skirt" in boxes:  # 배판은 치마가 퍼지기 전에 끝난다
-        level = min(level, boxes["skirt"][1])
-        limit = max(level, *(shape.waist(boxes["skirt"][1], hand, boxes)[1] for hand in ("left", "right")))
-    elif level > min(limit, shape.top + LOWEST * shape.tall):
-        level = _search(shape, limit, ends)
+        waist = [shape.waist(boxes["skirt"][1], hand, boxes) for hand in ("left", "right")]
+        limit = max(level, *(spot[1] for spot in waist))
+        if max(spot[1] for spot in waist) < level - 0.05 * shape.tall and "body" in boxes:
+            _straight(
+                points, waist, level, float(np.clip(boxes["body"][3], level, level + 0.15 * shape.tall))
+            )
+            return
     quarters = [points[name] for name in ("hem_left_quarter", "hem_right_quarter") if name in points]
     hints = [spot for spot in quarters if spot[1] > level - 0.02]
     middle = shape.middle(level)
@@ -40,6 +45,34 @@ def settle_belly(spots, told, shape):
         points[f"neck_{hand}"] = shape.onto(points[f"neck_{hand}"], hand)
     if told["strappy"]:
         _bib(spots, shape)
+
+
+def _straight(points, waist, level, low):
+    """부푼 치마가 옆선과 밑단의 끝을 가렸다. 옆선은 치마가 시작되는 곳에서 곧장 내린다."""
+    points["hem_middle"] = middle = np.array([(waist[0][0] + waist[1][0]) / 2, level])
+    for hand, start in zip(("left", "right"), waist):
+        points[f"hem_{hand}"] = end = np.array([start[0], low])
+        points[f"hem_{hand}_quarter"] = (middle + end) / 2 - [0, 0.2 * (low - level)]
+        points[f"side_{hand}"] = start
+
+
+def _level(points, boxes, told, shape, limit, ends):
+    """밑단 가운데의 높이. AI의 점과 네모가 서로 다르면 색이 더 뚜렷하게 바뀌는 높이를 고른다."""
+    told_levels = [points["hem_middle"][1]]
+    if "inside" in boxes:  # 안쪽 면이 보이기 시작하는 곳이 밑단이다
+        told_levels.append(boxes["inside"][1])
+    elif told["skirt"] != "none" and "body" in boxes and boxes["body"][3] < shape.top + 0.9 * shape.tall:
+        told_levels = [boxes["body"][3]]
+    if len(told_levels) == 1 and told["skirt"] != "none" and "skirt" in boxes:
+        told_levels.append(boxes["skirt"][1])
+    first, last = (shape.top + share * shape.tall for share in (HIGHEST, LOWEST))
+    levels = [level for level in told_levels if first < level < min(limit, last)]
+    if not levels:
+        return _search(shape, limit, ends)
+    usual = shape.top + (USUAL - (0.1 if told["legs"] else 0)) * shape.tall
+    return max(
+        levels, key=lambda y: _arch(shape, shape.middle(y), limit, ends)[1] - abs(y - usual) / shape.tall
+    )
 
 
 def _search(shape, limit, ends):

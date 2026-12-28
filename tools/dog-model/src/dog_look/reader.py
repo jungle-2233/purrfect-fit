@@ -11,13 +11,13 @@ from typing import Any, Literal, TypedDict
 from PIL import Image, ImageOps
 
 from .color import read_colors
-from .kind import read_curl, read_ears, see_bodies
-from .models import Dog, find_dog
+from .kind import EARS, FUR, read_curl, read_ears, see_bodies
+from .models import each, find_dog, load_models, see_texts
 from .photo_ratio import read_ratios
-from .pick import Coat, pick_kind
+from .pick import TEXTS, Coat, pick_kind
 
 VIEWS = ("front", "right", "left", "back", "belly")
-MAX_SIDE = 1200  # 사진을 이 크기로 줄여서 읽는다
+MAX_SIDE = 1600  # 사진을 이 크기로 줄여서 읽는다
 UNREADABLE = "사진 파일을 열 수 없음"
 
 # 요청이 겹쳐도 한 번에 하나씩 읽어 메모리가 몇 배로 늘지 않게 한다
@@ -44,7 +44,7 @@ class LookResult(TypedDict):
     """아예 쓰지 못한 사진("back")과 그 이유"""
 
 
-def _open(photo: bytes | Image.Image) -> Image.Image:
+def open_image(photo: bytes | Image.Image) -> Image.Image:
     image = Image.open(io.BytesIO(photo)) if isinstance(photo, bytes) else photo
     image = ImageOps.exif_transpose(image)
     if image.has_transparency_data:
@@ -53,6 +53,12 @@ def _open(photo: bytes | Image.Image) -> Image.Image:
     image = image.convert("RGB")
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     return image
+
+
+def get_ready() -> None:
+    """모델을 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다. 서버가 켜질 때 부르면 첫 요청이 느리지 않다."""
+    load_models()
+    each(see_texts, [tuple(texts) for texts in (*EARS.values(), *FUR.values(), *TEXTS)])
 
 
 def _failed(failure: Failure, unused: dict[str, str]) -> LookResult:
@@ -76,22 +82,19 @@ def read_look(photos: Mapping[str, bytes | Image.Image]) -> LookResult:
     if unknown := set(photos) - set(VIEWS):
         raise ValueError(f"모르는 사진 방향: {', '.join(sorted(unknown))}")
 
-    dogs: dict[str, Dog] = {}
+    images: dict[str, Image.Image] = {}
     unused: dict[str, str] = {}
     with _one_at_a_time:
         for view in VIEWS:
             if view not in photos:
                 continue
             try:
-                image = _open(photos[view])
+                images[view] = open_image(photos[view])
             except OSError, ValueError, SyntaxError, Image.DecompressionBombError:
                 unused[view] = UNREADABLE
-                continue
-            dog = find_dog(image)
-            if dog is None:
-                unused[view] = "강아지를 찾지 못함"
-            else:
-                dogs[view] = dog
+        found = dict(zip(images, each(find_dog, images.values())))
+        dogs = {view: dog for view, dog in found.items() if dog is not None}
+        unused |= dict.fromkeys(images.keys() - dogs.keys(), "강아지를 찾지 못함")
 
         if not dogs:
             is_unreadable = all(why == UNREADABLE for why in unused.values())

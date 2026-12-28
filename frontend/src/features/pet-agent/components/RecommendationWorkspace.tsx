@@ -8,7 +8,9 @@ import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useClothingTurn } from "../hooks/useClothingTurn";
 import { useRecommendationWorkspace, type ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../hooks/useSavedWorkspace";
+import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
+import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
@@ -31,7 +33,14 @@ export function RecommendationWorkspace() {
 
   return (
     <>
-      {start.owner === null && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
+      {start.owner === null && (
+        // 서버가 보낸 HTML에서만 실행한다. 브라우저에서 그릴 때는 type을 바꿔 React의 script 경고를 막는다.
+        <script
+          type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }}
+        />
+      )}
       <Workspace key={start.key} start={start} profile={profile} />
     </>
   );
@@ -94,6 +103,7 @@ function Workspace({ start, profile }: {
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
+  useReadyOutfits(profile, tryOnIds(view, homeProducts, resultTurn?.answer), wornProductId);
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;

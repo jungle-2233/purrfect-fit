@@ -26,7 +26,7 @@ from app.core.images import Image, to_image
 from app.core.storage import delete_image, load_image, save_image
 from app.product_models import service
 from app.product_models.maker import CannotMakeError, ask_maker, pack, unpack, views_of
-from app.product_models.patience import is_rejected
+from app.product_models.patience import is_misread, is_rejected
 from app.product_models.read_clothes import PickedColor, pick_photos, read_photos
 
 ROUNDS = 6  # 자세가 다른 색을 따로 읽는 횟수. AI 비용이 끝없이 늘지 않게 한다
@@ -118,20 +118,20 @@ async def _make_colors(
     ]
     views = await views_of(photos[0])
     for attempt in (1, 2):
-        reading = await read_photos(views)
-        body = {
-            "colors": [
-                {"name": color.name, "photos": {side: pack(shot[side]) for side in shot}}
-                for color, shot in zip(colors, photos, strict=True)
-            ],
-            "reading": reading.model_dump(exclude_none=True),
-            "sizes": source.sizes,
-            "sizeMeasureType": source.size_measure_type,
-        }
         try:
+            reading = await read_photos(views)
+            body = {
+                "colors": [
+                    {"name": color.name, "photos": {side: pack(shot[side]) for side in shot}}
+                    for color, shot in zip(colors, photos, strict=True)
+                ],
+                "reading": reading.model_dump(exclude_none=True),
+                "sizes": source.sizes,
+                "sizeMeasureType": source.size_measure_type,
+            }
             return (await ask_maker("/make", body))["clothes"]
-        except CannotMakeError as error:
-            if attempt == 2 or str(error) != "cannot_make":
+        except (AiCallError, CannotMakeError) as error:
+            if attempt == 2 or not is_misread(error):
                 raise
             logger.info("자리를 잘못 읽어 한 번 더 읽습니다: %s", source.product_id)
     raise AssertionError("여기까지 오지 않는다")

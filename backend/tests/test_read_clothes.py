@@ -50,18 +50,31 @@ def places(points=BACK, boxes=(("body", BODY),), turn=True):
 
 @pytest.fixture
 def ai(monkeypatch):
-    """answers에 넣은 답을 차례로 돌려준다. 부품을 묻는 질문에는 늘 같은 답을 한다."""
+    """answers에 넣은 답을 차례로 돌려준다. 부품을 묻는 질문에는 늘 같은 답을 한다.
+
+    사진이 여러 장이면 동시에 물어서 묻는 차례가 그때그때 다르다. 그때는 (쪽, 답)으로 넣는다.
+    """
     answers = []
+
+    def next_answer(info):
+        for at, answer in enumerate(answers):
+            side, told = answer if isinstance(answer, tuple) else (None, answer)
+            if side is None or info.instructions == read_clothes.PLACES[side].strip():
+                del answers[at]
+                return told
+        raise AssertionError("넣어 둔 답보다 많이 물었다")
 
     def reply(_messages, info):
         tool = info.output_tools[0]
         is_details = "kind" in tool.parameters_json_schema["properties"]
         return ModelResponse(
-            parts=[ToolCallPart(tool.name, DETAILS if is_details else answers.pop(0))]
+            parts=[ToolCallPart(tool.name, DETAILS if is_details else next_answer(info))]
         )
 
     model = FunctionModel(reply)
     monkeypatch.setattr(read_clothes, "resolve_model", lambda: (model, "fake"))
+    # 실패해도 기다렸다가 다시 부르지 않는다. 그 일은 patience의 테스트에서 본다
+    monkeypatch.setattr(read_clothes, "patiently", lambda ask, _purpose: ask())
     return answers
 
 
@@ -131,10 +144,11 @@ def test_belly_hem_at_the_bottom_is_asked_once_more(ai):
     inside = [250, 500, 750, 930]
     found = [("body", BODY), ("inside", inside)]
     for first, second in ((places(), places(belly)), (places(), places())):
-        ai += [places(), first, second]
+        ai += [("back", places()), ("belly", first), ("belly", second)]
         reading = asyncio.run(read_clothes.read_photos({"back": PHOTO, "belly": PHOTO}))
         assert (reading.belly is not None, ai) == (True, [])
-    ai += [places(), places(boxes=found)]  # 안쪽 면의 네모가 있으면 다시 묻지 않는다
+    # 안쪽 면의 네모가 있으면 다시 묻지 않는다
+    ai += [("back", places()), ("belly", places(boxes=found))]
     reading = asyncio.run(read_clothes.read_photos({"back": PHOTO, "belly": PHOTO}))
     assert (reading.belly.boxes[1].box, ai) == (inside, [])
 
@@ -143,6 +157,16 @@ def test_wrong_twice_fails(ai):
     ai += [places({})] * 2
     with pytest.raises(AiCallError):
         asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+
+
+def test_unread_answers_are_logged(ai, caplog):
+    ai += [places({}), places({"ring": [500, 300]}, [])]
+    with pytest.raises(AiCallError):
+        asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+    first, second = [text for text in caplog.messages if "읽지 못한 AI의 답" in text]
+    assert "clothes_back 1번째" in first
+    assert '"box_2d":[90,240,930,760]' in first.replace(" ", "")
+    assert '"label":"ring"' in second.replace(" ", "")
 
 
 def test_side_photo_has_its_own_points(ai):

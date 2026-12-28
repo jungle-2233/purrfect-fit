@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { LoginCard } from "@/components/LoginCard";
 import { ReviewPhotos } from "@/components/ReviewPhotos";
 import { useConfirm } from "@/components/useConfirm";
+import { useToast } from "@/components/useToast";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { toDotDate } from "@/lib/date";
 import { useMyReviews } from "../hooks/useMyReviews";
@@ -101,7 +102,7 @@ export function ReviewPage() {
   const dog = dogState.status === "ready" ? dogState.dog : null;
   const [tab, setTab] = useState<"writable" | "written">("writable");
   const [writing, setWriting] = useState<Purchase | null>(null);
-  const [message, setMessage] = useState("");
+  const { showToast, toast } = useToast();
 
   async function submit(orderItemId: string, petId: string, answers: Record<string, string>, rating: number, text: string, photos: string[]) {
     const failed = await addReview({ orderItemId, petId, answers, rating, content: text.trim() || null }, photos);
@@ -109,7 +110,7 @@ export function ReviewPage() {
     flushSync(() => {
       setWriting(null);
       setTab("written");
-      setMessage(failed ? `후기를 등록했어요. 사진 ${failed}장은 올리지 못했어요.` : "후기를 등록했어요.");
+      showToast(failed ? `후기를 등록했어요. 사진 ${failed}장은 올리지 못했어요.` : "후기를 등록했어요.");
     });
     document.getElementById("tab-written")?.focus();
   }
@@ -119,7 +120,7 @@ export function ReviewPage() {
     const failed = await editReview(review.id, { answers, rating, content: text.trim() || null }, removed, added);
     flushSync(() => {
       setEditing(null);
-      setMessage(failed ? `후기를 고쳤어요. 사진 ${failed}장은 바꾸지 못했어요.` : "후기를 고쳤어요.");
+      showToast(failed ? `후기를 고쳤어요. 사진 ${failed}장은 바꾸지 못했어요.` : "후기를 고쳤어요.");
     });
     document.getElementById("tab-written")?.focus();
   }
@@ -128,9 +129,9 @@ export function ReviewPage() {
     if (!(await confirm("상품을 받으셨나요? 구매확정은 되돌릴 수 없어요.", "구매확정"))) return;
     try {
       await receiveItem(id);
-      setMessage(dog ? "구매를 확정했어요. 이제 후기를 쓸 수 있어요." : "구매를 확정했어요. 아이 프로필을 등록하면 후기를 쓸 수 있어요.");
+      showToast(dog ? "구매를 확정했어요. 이제 후기를 쓸 수 있어요." : "구매를 확정했어요. 아이 프로필을 등록하면 후기를 쓸 수 있어요.");
     } catch {
-      setMessage("구매를 확정하지 못했어요. 다시 눌러 주세요.");
+      showToast("구매를 확정하지 못했어요. 다시 눌러 주세요.");
     }
     document.getElementById("tab-writable")?.focus();
   }
@@ -139,9 +140,9 @@ export function ReviewPage() {
     if (!(await confirm("이 후기를 지울까요? 지우면 되돌릴 수 없어요.", "지우기"))) return;
     try {
       await removeReview(id);
-      setMessage("후기를 지웠어요. 이 상품의 후기를 다시 쓸 수 있어요.");
+      showToast("후기를 지웠어요. 이 상품의 후기를 다시 쓸 수 있어요.");
     } catch {
-      setMessage("후기를 지우지 못했어요. 다시 눌러 주세요.");
+      showToast("후기를 지우지 못했어요. 다시 눌러 주세요.");
     }
     document.getElementById("tab-written")?.focus();
   }
@@ -166,21 +167,18 @@ export function ReviewPage() {
                   id={`tab-${key}`}
                   type="button"
                   aria-pressed={tab === key}
-                  onClick={() => {
-                    setTab(key);
-                    setMessage("");
-                  }}
+                  onClick={() => setTab(key)}
                   className="-mb-px cursor-pointer border-b-[3px] border-transparent py-3 text-base font-bold text-(--sub) aria-pressed:border-(--brand) aria-pressed:text-(--brand)"
                 >
                   {label} {count}
                 </button>
               ))}
             </div>
-            <p role="status" className={message ? "mt-4 rounded-[10px] bg-(--notice) px-4 py-3 text-sm font-bold text-(--brand)" : ""}>{message}</p>
             {tab === "writable" ? <WritableList items={writable} hasDog={dog !== null} onWrite={setWriting} onReceive={receive} /> : <WrittenList items={reviews} onEdit={setEditing} onDelete={remove} />}
           </>
         )}
       </section>
+      {toast}
       {dialog}
       {editing && (
         <ReviewDialog
