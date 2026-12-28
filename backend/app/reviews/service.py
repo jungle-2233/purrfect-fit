@@ -140,12 +140,29 @@ def add_image(db: Session, user_id: UUID, review_id: UUID, image: Image) -> Revi
     try:
         # 동시에 올려도 5장을 넘지 않게 후기 줄을 잠그고 다시 센다
         review = _find(db, user_id, review_id, lock=True)
-        count = _check_image_count(db, review_id)
-        db.add(ReviewImage(review_id=review_id, s3_key=key, sort_order=count + 1))
+        _check_image_count(db, review_id)
+        # 가운데 사진을 지운 뒤에도 새 사진이 맨 뒤에 오게 마지막 순서 다음 번호를 준다
+        last = max((row.sort_order for row in _images(db, [review_id])), default=0)
+        db.add(ReviewImage(review_id=review_id, s3_key=key, sort_order=last + 1))
         db.commit()
     except Exception:
         storage.delete_image(key)
         raise
+    return _read(db, [review])[0]
+
+
+def remove_image(db: Session, user_id: UUID, review_id: UUID, position: int) -> ReviewRead:
+    """후기의 사진 한 장을 지운다. position은 imageUrls에서의 자리(0부터)다."""
+    # shortcut: 사진을 번호가 아니라 자리로 고른다. 두 창에서 동시에 지우면 다른 사진이
+    # 지워질 수 있어, 그런 일이 생기면 응답에 사진 번호를 넣고 번호로 지우게 바꾼다.
+    review = _find(db, user_id, review_id, lock=True)
+    rows = _images(db, [review_id])
+    if position >= len(rows):
+        raise HTTPException(404, "사진을 찾을 수 없습니다.")
+    key = rows[position].s3_key
+    db.delete(rows[position])
+    db.commit()
+    storage.delete_image(key)
     return _read(db, [review])[0]
 
 

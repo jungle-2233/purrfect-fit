@@ -338,3 +338,25 @@ def test_review_photos_are_shown_in_order_up_to_five_and_removed_with_the_review
 
     assert client.delete(f"/api/reviews/{review_id}").status_code == 204
     assert list(folder.rglob("*.png")) == []
+
+
+def test_one_photo_can_be_removed_and_new_ones_go_to_the_end(client, db, user, folder):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    url = f"/api/reviews/{review_id}/images"
+    for _ in range(3):
+        urls = client.post(url, files={"file": PNG}).json()["imageUrls"]
+    first, second, third = urls
+
+    assert TestClient(app).delete(f"{url}/1").status_code == 401
+    assert login(add_user(db)).delete(f"{url}/1").status_code == 404  # 남의 후기
+    assert client.delete(f"{url}/3").status_code == 404  # 없는 자리
+    assert client.delete(f"{url}/-1").status_code == 422
+
+    assert client.delete(f"{url}/1").json()["imageUrls"] == [first, third]
+    assert len(list(folder.rglob("*.png"))) == 2  # 파일도 지운다
+
+    added = client.post(url, files={"file": PNG}).json()["imageUrls"]
+    assert added[:2] == [first, third] and len(added) == 3  # 새 사진은 맨 뒤에 온다
+    assert second not in added
+
