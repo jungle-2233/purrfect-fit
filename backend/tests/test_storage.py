@@ -1,5 +1,6 @@
 """진짜 S3에는 연결하지 않는다. 요청과 응답은 botocore의 Stubber가 대신한다."""
 
+from io import BytesIO
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -94,3 +95,24 @@ def test_production_starts_without_bucket():
 def test_bucket_and_region_go_together():
     with pytest.raises(ValidationError, match="S3_REGION"):
         Settings(s3_bucket="test-bucket", s3_region="")
+
+
+def test_load_reads_the_type_from_the_content(s3):
+    webp = b"RIFF\x00\x00\x00\x00WEBPVP8 photo"  # 이름은 .jpg인데 내용은 WebP인 상품 사진이 많다
+    asked = {"Bucket": "test-bucket", "Key": "products/abc.jpg"}
+    s3.add_response("get_object", {"Body": BytesIO(webp)}, asked)
+    assert storage.load_image("products/abc.jpg") == Image(webp, "webp")
+    s3.add_response("get_object", {"Body": BytesIO(b"not a photo")}, asked)
+    assert storage.load_image("products/abc.jpg") is None
+    s3.add_client_error("get_object", "NoSuchKey", expected_params=asked)
+    assert storage.load_image("products/abc.jpg") is None
+
+
+def test_load_stays_inside_the_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(storage, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "s3_bucket", "")
+    (tmp_path / "secret.jpg").write_bytes(PHOTO.data)
+    key = storage.save_image("clothes/abc", PHOTO)
+    assert storage.load_image(key) == PHOTO
+    assert storage.load_image("../secret.jpg") is None
+    assert storage.load_image("clothes/abc/none.jpg") is None

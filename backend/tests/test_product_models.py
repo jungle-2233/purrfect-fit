@@ -1,0 +1,313 @@
+"""AI와 옷 만드는 서버(tools/dog-clothes)는 부르지 않는다. 정해 둔 답으로 순서와 저장만 본다."""
+
+import asyncio
+import base64
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import delete, select, update
+
+from app.core.ai import AiCallError
+from app.core.images import Image
+from app.product_models import make, service, watch
+from app.product_models.maker import CannotMakeError
+from app.product_models.models import ProductModel
+from app.product_models.read_clothes import PickedColor, Reading
+from app.products.models import Product, ProductSize
+
+PHOTO = Image(b"\xff\xd8\xffphoto", "jpg")
+TEXTURE = base64.b64encode(b"RIFF\x00\x00\x00\x00WEBPVP8 texture").decode()
+DETAILS = dict.fromkeys(
+    ("collarSeam", "hood", "lapel", "skirt", "leg", "ring", "inside"), None
+) | dict.fromkeys(("sleeves", "legs", "strappy", "plainBelly", "fluffy"), False)
+READING = Reading(details=DETAILS | {"kind": "tee", "edges": [], "quilt": "none", "thickMm": 1.5})
+
+
+def add_product(db, *, category="clothes", sized=True):
+    product = Product(
+        name="줄무늬 티",
+        brand="테스트",
+        price=100,
+        category=category,
+        s3_key="products/a/main.jpg",
+        description=[
+            {"type": "text", "text": "설명"},
+            {"type": "image", "s3_key": "products/a/detail.jpg"},
+        ],
+        size_measure_type="garment",
+    )
+    db.add(product)
+    db.flush()
+    if sized:
+        db.add(
+            ProductSize(
+                product_id=product.id, size_label="S", sort_order=0, chest_cm=34, back_cm=22
+            )
+        )
+        db.flush()
+    return product.id
+
+
+def add_model(db, product_id, status, reason=None, *, rested=False, days=0):
+    now = datetime.now(UTC)
+    db.add(
+        ProductModel(
+            product_id=product_id,
+            status=status,
+            failure_reason=reason,
+            created_at=now - timedelta(days=days, minutes=20),
+            updated_at=now - timedelta(minutes=20 if rested else 1),
+        )
+    )
+    db.flush()
+
+
+@pytest.fixture
+def empty_shop(db):
+    """내 DB에 있던 상품은 차례에서 뺀다. 테스트가 끝나면 되돌아간다."""
+    db.execute(update(Product).values(is_active=False))
+
+
+class Maker:
+    """옷 만드는 서버 대신 답한다. poses에 적힌 색끼리만 자세가 같다."""
+
+    def __init__(self, poses=(("빨강", "파랑"),)):
+        self.poses, self.asked, self.errors = poses, [], []
+
+    async def __call__(self, path, body):
+        if path == "/panels":
+            panel = base64.b64encode(PHOTO.data).decode()
+            return {"panels": [panel] * 6, "sheet": panel}
+        self.asked.append(body)
+        if self.errors:
+            raise self.errors.pop(0)
+        names = [color["name"] for color in body["colors"]]
+        same = next(pose for pose in self.poses if names[0] in pose)
+        return {
+            "clothes": [
+                {"color": name, "hex": "#aa0000", "item": {"kind": "tee"}, "texture": TEXTURE}
+                for name in names
+                if name in same
+            ]
+        }
+
+
+@pytest.fixture
+def maker(db, monkeypatch):
+    async def with_db(work, *args, **kwargs):
+        return work(db, *args, **kwargs)
+
+    async def pick(_name, _sheet, _count):
+        return [
+            PickedColor(name="빨강", back=0, belly=1, side=None),
+            PickedColor(name="파랑", back=2, belly=None, side=None),
+        ]
+
+    async def read(*_photos):
+        maker.reads += 1
+        return READING
+
+    async def no_wait(_seconds):
+        return None
+
+    maker = Maker()
+    maker.reads, maker.saved, maker.deleted = 0, [], []
+
+    def save(folder, _image):
+        maker.saved.append(f"{folder}/{len(maker.saved)}.webp")
+        return maker.saved[-1]
+
+    monkeypatch.setattr(make, "_with_db", with_db)
+    monkeypatch.setattr(make, "ask_maker", maker)
+    monkeypatch.setattr(make, "load_image", lambda _key: PHOTO)
+    monkeypatch.setattr(make, "save_image", save)
+    monkeypatch.setattr(make, "delete_image", maker.deleted.append)
+    monkeypatch.setattr(make, "pick_photos", pick)
+    monkeypatch.setattr(make, "read_clothes", read)
+    monkeypatch.setattr(make, "read_side", read)
+    monkeypatch.setattr(make.asyncio, "sleep", no_wait)
+    return maker
+
+
+def model_of(db, product_id):
+    db.expire_all()
+    return db.scalar(select(ProductModel).where(ProductModel.product_id == product_id))
+
+
+def test_clothes_of_a_product(client, db):
+    product_id = add_product(db)
+    url = f"/api/products/{product_id}/clothes"
+    assert client.get(url).json() == {"status": "none", "clothes": []}
+    service.start(db, product_id)
+    assert client.get(url).json() == {"status": "processing", "clothes": []}
+    cloth = {
+        "color": "빨강",
+        "hex": "#aa0000",
+        "item": {"kind": "tee"},
+        "s3_key": "clothes/a/b.webp",
+    }
+    service.save_ready(db, product_id, [cloth])
+    body = client.get(url).json()
+    assert body["status"] == "ready"
+    assert body["clothes"][0]["textureUrl"].endswith("clothes/a/b.webp")
+    assert body["clothes"][0]["item"] == {"kind": "tee"}
+    assert "s3Key" not in body["clothes"][0]
+
+
+def test_next_is_a_new_clothes_product_with_sizes(db, empty_shop):
+    add_product(db, category="food")
+    without_sizes = add_product(db, sized=False)
+    assert service.next_product(db) is None
+    db.add(ProductSize(product_id=without_sizes, size_label="S", sort_order=0, chest_cm=34))
+    db.flush()
+    assert service.next_product(db) == without_sizes
+    assert service.start(db, without_sizes)
+    assert service.next_product(db) is None
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "rested", "days", "again"),
+    [
+        ("processing", None, False, 0, False),
+        ("processing", None, True, 0, True),  # 만들다가 서버가 꺼졌다
+        ("failed", "ai_rate_limited", True, 0, True),
+        ("failed", "ai_rate_limited", False, 0, False),
+        ("failed", "ai_rate_limited", True, 1, False),  # 하루가 지나면 그만둔다
+        ("failed", "no_clothes_photo", True, 0, False),
+        ("ready", None, True, 0, False),
+    ],
+)
+def test_only_passing_trouble_is_tried_again(db, empty_shop, status, reason, rested, days, again):
+    product_id = add_product(db)
+    add_model(db, product_id, status, reason, rested=rested, days=days)
+    assert service.next_product(db) == (product_id if again else None)
+    assert service.start(db, product_id) == again
+
+
+def test_start_by_hand_waits_only_for_one_being_made(db):
+    product_id = add_product(db)
+    add_model(db, product_id, "processing")
+    assert not service.start(db, product_id, again=True)
+    service.save_failed(db, product_id, "no_clothes_photo")
+    assert service.start(db, product_id, again=True)
+    assert model_of(db, product_id).failure_reason is None
+
+
+def test_make_saves_every_color(db, maker):
+    product_id = add_product(db)
+    assert asyncio.run(make.make_model(product_id)) == "ready"
+    model = model_of(db, product_id)
+    assert [cloth["color"] for cloth in model.clothes] == ["빨강", "파랑"]
+    assert model.clothes[0]["item"]["productId"] == str(product_id)
+    assert model.clothes[0]["item"]["name"] == "줄무늬 티"
+    assert [cloth["s3_key"] for cloth in model.clothes] == maker.saved
+    asked = maker.asked[0]
+    assert [sorted(color["photos"]) for color in asked["colors"]] == [["back", "belly"], ["back"]]
+    assert asked["sizes"][0]["chestCm"] == 34
+    assert asked["sizeMeasureType"] == "garment"
+    assert maker.reads == 1  # 자세가 같은 색은 한 번만 읽는다
+
+
+def test_color_in_another_pose_is_read_again(db, maker):
+    maker.poses = (("빨강",), ("파랑",))
+    product_id = add_product(db)
+    assert asyncio.run(make.make_model(product_id)) == "ready"
+    assert [cloth["color"] for cloth in model_of(db, product_id).clothes] == ["빨강", "파랑"]
+    assert maker.reads == 2
+
+
+def test_one_bad_reading_is_read_again(db, maker):
+    maker.errors = [CannotMakeError("cannot_make")]
+    assert asyncio.run(make.make_model(add_product(db))) == "ready"
+    assert maker.reads == 2
+
+
+def test_one_bad_color_does_not_stop_the_others(db, maker):
+    maker.errors = [CannotMakeError("cannot_make")] * 2
+    product_id = add_product(db)
+    assert asyncio.run(make.make_model(product_id)) == "ready"
+    assert [cloth["color"] for cloth in model_of(db, product_id).clothes] == ["파랑"]
+
+
+def test_making_again_replaces_old_textures(db, maker):
+    product_id = add_product(db)
+    asyncio.run(make.make_model(product_id))
+    old = list(maker.saved)
+    assert asyncio.run(make.make_model(product_id, again=True)) == "ready"
+    assert maker.deleted == old
+
+
+def test_failure_keeps_old_clothes_and_leaves_no_files(db, maker, monkeypatch):
+    product_id = add_product(db)
+    asyncio.run(make.make_model(product_id))
+    before, old = model_of(db, product_id).clothes, len(maker.saved)
+
+    def broken(_db, _product_id, _clothes):
+        raise RuntimeError("DB가 끊겼다")
+
+    monkeypatch.setattr(service, "save_ready", broken)
+    assert asyncio.run(make.make_model(product_id, again=True)) == "failed"
+    model = model_of(db, product_id)
+    assert (model.status, model.failure_reason, model.clothes) == ("failed", "RuntimeError", before)
+    assert maker.deleted == maker.saved[old:]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason", "reads"),
+    [
+        (AiCallError("rate_limited", "429"), "ai_rate_limited", 3),
+        (AiCallError("validation_error", "모양이 다르다"), "ai_validation_error", 1),
+    ],
+)
+def test_ai_failure_is_written_down(db, maker, monkeypatch, error, reason, reads):
+    asked = []
+
+    async def fail(*args):
+        asked.append(args)
+        raise error
+
+    monkeypatch.setattr(make, "pick_photos", fail)
+    product_id = add_product(db)
+    assert asyncio.run(make.make_model(product_id)) == "failed"
+    assert model_of(db, product_id).failure_reason == reason
+    assert len(asked) == reads  # 잠깐 막힌 것만 다시 부른다
+
+
+def test_product_deleted_while_making(db, maker, monkeypatch):
+    product_id = add_product(db)
+
+    async def read(*_photos):
+        db.execute(delete(ProductSize).where(ProductSize.product_id == product_id))
+        db.execute(delete(Product).where(Product.id == product_id))
+        return READING
+
+    monkeypatch.setattr(make, "read_clothes", read)
+    assert asyncio.run(make.make_model(product_id)) == "failed"
+    assert maker.deleted == maker.saved != []
+    assert asyncio.run(make.make_model(uuid4())) == "failed"
+
+
+@pytest.mark.parametrize(
+    ("found", "is_on", "made", "wait"),
+    [
+        (None, True, 0, watch.EVERY_SECONDS),
+        ("상품", False, 0, watch.REST_SECONDS),
+        ("상품", True, 1, 0),
+    ],
+)
+def test_watch_makes_one_when_the_maker_is_on(monkeypatch, found, is_on, made, wait):
+    done = []
+
+    async def is_ready():
+        return is_on
+
+    async def make_model(product_id):
+        done.append(product_id)
+        return "ready"
+
+    monkeypatch.setattr(watch, "_find", lambda: found)
+    monkeypatch.setattr(watch, "is_maker_ready", is_ready)
+    monkeypatch.setattr(watch, "make_model", make_model)
+    assert asyncio.run(watch._make_next()) == wait
+    assert len(done) == made

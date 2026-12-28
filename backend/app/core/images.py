@@ -77,6 +77,12 @@ async def _limited(request: Request) -> AsyncGenerator[bytes]:
         yield chunk
 
 
+def to_image(data: bytes) -> Image | None:
+    """파일 내용을 보고 형식을 정한다. 이름은 .jpg인데 내용은 WebP인 상품 사진이 많다."""
+    extension = _extension(data)
+    return None if extension is None else Image(data, extension)
+
+
 def _too_large() -> HTTPException:
     return HTTPException(413, f"사진은 {MAX_BYTES // 1024 // 1024}MB까지 올릴 수 있습니다.")
 

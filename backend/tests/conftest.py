@@ -6,10 +6,17 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
+from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
 from app.products.models import IngredientAlias
 from app.users.models import User
+
+
+@pytest.fixture(autouse=True)
+def no_dog_clothes(monkeypatch):
+    # 내 .env에 옷 만드는 서버가 적혀 있어도, 테스트가 진짜 상품을 만들거나 AI를 부르지 않는다
+    monkeypatch.setattr(settings, "dog_clothes_url", "")
 
 
 @pytest.fixture
