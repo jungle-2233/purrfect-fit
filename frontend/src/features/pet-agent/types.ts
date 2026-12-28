@@ -1,4 +1,3 @@
-import type { ProductSummary } from "@/entities/product/api";
 import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/product/types";
 
 export type { CatalogProduct, ProductCategory, ReviewInfo };
@@ -24,33 +23,46 @@ export type HomeProduct = Pick<
 
 export type RecommendationBucket = "recommended" | "needs_check" | "excluded";
 
-export interface ClothingRecommendation {
+export interface ShoppingProduct {
   productId: string;
+  category: string;
   name: string;
   price: number;
   imageUrl: string;
-  reasons: string[];
-  conflictReasons: string[];
-  needsCheckAction: string | null;
+  isSoldOut: boolean;
+  matchedLikes: string[];
+  preferenceChecks: Partial<Record<"leg_insertion" | "rustling" | "thickness_thick", "conflict" | "unknown">>;
+  allergy: {
+    status: "safe" | "has" | "unknown" | "not_applicable";
+    registeredStatus: "unknown" | "none" | "has" | null;
+    reasonCode: "pet_allergy_unknown" | "no_ingredients" | "unlisted_allergy" | "unread_ingredient" | "egg_with_chicken" | null;
+    checkedExclusions: string[];
+    matchedIngredients: string[];
+  };
   size: {
+    status: "fit" | "ambiguous" | "unfit" | "unknown" | "not_applicable";
     recommendedSizeId: string | null;
+    recommendedSizeLabel: string | null;
+    limitingPart: "neck" | "chest" | "back" | null;
+    slackCm: number | null;
+    missingDogParts: string[];
+    missingProductParts: string[];
     availability: "available" | "sold_out" | "unlinked" | null;
   };
 }
 
-export interface ClothingTurnResponse {
-  status: "evaluated" | "searched" | "clarification";
+export interface ShoppingTurnResponse {
+  status: "evaluated" | "clarification";
   petId: string;
   reply: string;
+  quickReplies: string[];
   conditions: string[];
   activeConditions: string[];
-  nextAction: string | null;
   sessionId: string;
-  catalogMatches: { items: ProductSummary[]; total: number } | null;
   result: {
-    recommended: ClothingRecommendation[];
-    needsCheck: ClothingRecommendation[];
-    excluded: ClothingRecommendation[];
+    recommended: ShoppingProduct[];
+    needsCheck: ShoppingProduct[];
+    excluded: ShoppingProduct[];
   } | null;
 }
 

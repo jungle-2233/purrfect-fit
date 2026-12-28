@@ -8,36 +8,14 @@ import { SAMPLE_CLOSET_PRODUCT_IDS } from "./fixtures/closet";
 import { parseUserUtteranceMock } from "./parser";
 import type {
   ActiveCondition,
-  ChatSession,
   FirstProduct,
   HomeProduct,
-  ClothingTurnResponse,
   CatalogProduct,
   ParsedUtteranceResult,
   ProductCategory,
   RecommendationEvaluationResult,
   ScenarioId,
 } from "./types";
-
-export function sendClothingTurn(
-  petId: string,
-  message: string,
-  signal: AbortSignal,
-  sessionId?: string,
-) {
-  return apiRequest<ClothingTurnResponse>("/api/pet-agent/turns", {
-    method: "POST",
-    body: { petId, message, sessionId },
-    signal,
-  });
-}
-
-export function fetchChatSession(petId: string, sessionId: string, signal: AbortSignal) {
-  return apiRequest<ChatSession>(
-    `/api/pet-agent/sessions/${encodeURIComponent(sessionId)}?${new URLSearchParams({ petId })}`,
-    { signal },
-  );
-}
 
 /**
  * DB에서 고른 첫 추천 상품. 알레르기 원료가 든 상품과 안 맞는 옷은 서버가 뺀다.
@@ -49,7 +27,7 @@ export async function fetchFirstProducts(petId: string, dressableIds: string[]):
   return products.map(toHomeProduct);
 }
 
-// BE 연결 시 이 파일의 함수 내부만 실제 API 호출로 교체하면 화면·훅 계층은 유지된다.
+// 예시 진열과 옷장 전용. 실제 대화 요청은 shoppingApi.ts에서 처리한다.
 export function parseUtterance(
   text: string,
   simulateAiFailure: boolean,

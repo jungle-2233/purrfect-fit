@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useCart } from "@/entities/cart/useCart";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
-import type { ClothingRecommendation } from "../types";
+import type { ShoppingProduct } from "../types";
 import { optionToAdd } from "../bag";
 
 /** 고른 옷을 추천 사이즈로 한꺼번에 장바구니에 담는다. */
@@ -11,7 +11,7 @@ export function useBagAdd() {
   const [notAdded, setNotAdded] = useState<{ names: string[]; hasAdded: boolean } | null>(null);
 
   /** 하나라도 담았으면 true */
-  async function add(items: ClothingRecommendation[]): Promise<boolean> {
+  async function add(items: ShoppingProduct[]): Promise<boolean> {
     if (!ready || isAdding) return false;
     setIsAdding(true);
     setNotAdded(null);

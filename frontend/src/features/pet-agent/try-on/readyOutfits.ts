@@ -1,5 +1,5 @@
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
-import type { ClothingTurnResponse, HomeProduct, WorkspaceView } from "../types";
+import type { ShoppingTurnResponse, HomeProduct, WorkspaceView } from "../types";
 
 /** 상품 하나의 색상마다 처음 입힐 옷 */
 export type Ready = { productId: string; outfits: DogOutfit[] };
@@ -9,9 +9,11 @@ const isClothes = ({ category, actionLabel }: Pick<HomeProduct, "category" | "ac
   category === "clothes" && actionLabel === "입혀보기";
 
 /** 지금 화면에서 입혀 볼 수 있는 상품들. 보이는 순서대로 */
-export function tryOnIds(view: WorkspaceView, products: Pick<HomeProduct, "productId" | "category" | "actionLabel">[], answer?: ClothingTurnResponse): string[] {
+export function tryOnIds(view: WorkspaceView, products: Pick<HomeProduct, "productId" | "category" | "actionLabel">[], answer?: ShoppingTurnResponse): string[] {
   const { recommended = [], needsCheck = [] } = answer?.result ?? {};
-  const seen = view === "results" ? [...recommended, ...needsCheck] : products.filter(isClothes);
+  const seen = view === "results"
+    ? [...recommended, ...needsCheck].filter(({ category }) => category === "clothes")
+    : products.filter(isClothes);
   return seen.map(({ productId }) => productId);
 }
 
