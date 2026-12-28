@@ -11,7 +11,7 @@ registerHooks({
   },
 });
 const { answerLabels } = await import("../../entities/review/answers.ts");
-const { isDelivered, photoChanges, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
+const { photoChanges, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
 
 const purchase = { id: "a", productId: "p", name: "패딩", option: "M", purchasedOn: "2026-12-01", status: "delivered", reviewId: "r", questions: ["size", "comfort"] };
 const saved = { id: "r", productId: "p", orderItemId: "a", writtenOn: "2026-12-24", answers: { comfort: "awkward", size: "just_right" }, rating: 4, text: "", imageUrls: [], imageIds: [] };
@@ -31,12 +31,9 @@ test("후기에 구매한 상품 이름과 옵션, 고칠 때 물을 질문을 �
 
 test("후기를 쓴 상품은 쓸 수 있는 목록에서 빠진다", () => {
   const other = { ...purchase, id: "b", reviewId: null };
-  assert.deepEqual(withoutReview([purchase, other]), [other]);
-
-  // 배송 전 상품도 목록에는 보이지만 뒤로 가고, 후기는 배송이 끝난 것만 쓸 수 있다.
+  // 배송이 끝나지 않은 상품은 주문 · 배송에서 구매확정한 뒤에 보인다.
   const shipping = { ...other, id: "c", status: "shipping" };
-  assert.deepEqual(withoutReview([shipping, purchase, other]), [other, shipping]);
-  assert.deepEqual([other, shipping, { status: "new" }].map(isDelivered), [true, false, false]);
+  assert.deepEqual(withoutReview([shipping, purchase, other]), [other]);
 });
 
 test("로그아웃하면 읽어 둔 구매와 후기를 바로 가리고, 다른 계정의 것도 보여 주지 않는다", () => {
