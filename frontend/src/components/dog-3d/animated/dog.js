@@ -186,9 +186,8 @@ export const LEVELS = [
 
 export async function loadDog(renderer, base, signal, level = 0) {
   const { meta, a } = await read(base + 'dog.bin', signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = { ...FIRST_DOG, ...meta.breed }, native = !meta.breed || meta.breed.native === true, motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
-  const poser = new Motion(meta.bones);   // 옷이 자세마다 몸 밖에 있는지 미리 볼 때만 쓴다(clothes/moves.js)
-  motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing; motion.nod = poser.nod = breed.nod ?? 0;   // nod: 서 있을 때 고개를 숙이는 각도
-  if (!breed.earUp) motion.earGather = poser.earGather = ['earL', 'earR'].map(n => { const i = motion.names.indexOf(n); return gatherOf({ pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, i, meta.bones[i].at); });
+  motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing; motion.nod = breed.nod ?? 0;   // nod: 서 있을 때 고개를 숙이는 각도
+  if (!breed.earUp) motion.earGather = ['earL', 'earR'].map(n => { const i = motion.names.indexOf(n); return gatherOf({ pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, i, meta.bones[i].at); });
   const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
@@ -218,7 +217,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
     [['aRoot', 'root', true], ['aCol', 'col', true], ['aBone', 'bone', false], ['aWgt', 'wgt', true], ['aNor', 'nor', true]].forEach(([n, k, norm]) => fg.setAttribute(n, new THREE.InstancedBufferAttribute(k === 'bone' ? fur.bone : fur[k], 4, norm)));
     const h = Math.ceil(fur.n * K / TW), px = new Uint32Array(TW * h); px.set(fur.pts); const t = new THREE.DataTexture(px, TW, h, THREE.RedIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'R32UI'; t.needsUpdate = true; U.uPts.value?.dispose(); U.uPts.value = t; wardrobe.refur();
   };
-  const wardrobe = createWardrobe({ dog: { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur }, U, fur: fg, skin: sg, group, caster, mat, poser });
+  const wardrobe = createWardrobe({ dog: { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur }, U, fur: fg, skin: sg, group, caster, mat, pose: { nod: motion.nod, earGather: motion.earGather, mouth: breed.mouth }, redraw: () => dog.onRedraw() });
   attach();
 
   // 코·눈·눈꺼풀은 머리에, 혀는 턱에
@@ -234,7 +233,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   const rest = rigid.children.map(o => o.geometry.attributes.position.array.slice()), MOUTH = breed.mouth;
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
-    for (const m of [motion, poser]) m.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
+    motion.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
     rigid.children.forEach((o, i) => { const g = o.geometry.attributes.position, r = rest[i]; for (let k = 0; k < r.length; k += 3) g.array.set(at([r[k], r[k + 1], r[k + 2]]), k); g.needsUpdate = true; });
     tongue.size = f.scale * f.head * breed.tongueSize; tongue.from = at(breed.tongue);
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
@@ -249,7 +248,8 @@ export async function loadDog(renderer, base, signal, level = 0) {
   function setLook(look) { if (isLook(look) && !native) tones ??= readTones(fur.col); const r = applyLook(U, look, native ? null : breed, tones), seen = isLook(look) ? look.ratios : null; looks = isLook(look); hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, Object.values(seen ?? {}).some(Number.isFinite) ? toRatios(seen, measured()) : {}); }
   let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
-    group, motion, breed, wear: wardrobe.wear, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
+    onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
+    group, motion, breed, wear: wardrobe.wear, planOutfits: wardrobe.plan, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
@@ -261,6 +261,11 @@ export async function loadDog(renderer, base, signal, level = 0) {
     rehearse(n) { extra = Math.max(0, n - shown); spare.visible = extra > 0; spare.material = hair.material; },
     /** 단계 n의 셰이더를 미리 준비한다. 처음 그릴 때 준비하면 화면이 잠깐 멈춘다. */
     warm(n, camera, scene) { return renderer.compileAsync(new THREE.Mesh(fg, furMat(n)), camera, scene); },
+    /** 옷을 그리는 셰이더를 미리 준비한다. */
+    async warmClothes(camera, scene) {
+      const [cloth, shadow] = wardrobe.samples(), old = renderer.getRenderTarget(), seen = renderer.compileAsync(cloth, camera, scene);
+      renderer.setRenderTarget(rt); const cast = renderer.compileAsync(shadow, cam, caster); renderer.setRenderTarget(old); await Promise.all([seen, cast]);
+    },
     // 네 발 가운데의 앞뒤 자리(발목 관절은 발바닥 가운데보다 9mm 뒤에 있다)와, 주둥이 끝에서 꼬리털 끝까지의 길이(m). 받침 크기와 카메라 거리를 정하는 데 쓴다
     feetZ: 0, length: 0.56,
     setDisc(radius) { U.uDisc.value.set(dog.feetZ, radius); },

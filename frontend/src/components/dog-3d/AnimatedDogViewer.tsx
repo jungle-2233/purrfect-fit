@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DogLook } from "@/entities/pet/dogLook";
 import type { DogOutfit } from "./clothItem";
 import { EmptyFloor } from "./EmptyFloor";
+import { watchNextOutfits } from "./nextOutfits";
 
 export type DogAction = "lick" | "walk";
 
@@ -20,7 +21,8 @@ type Stage = {
   usualSize(): DogSize | null;
   setSize(size: DogSize): void;
   setLook(look: DogLook | null): void;
-  wear(outfit: DogOutfit | null): Promise<void>;
+  wear(outfit: DogOutfit | null): Promise<boolean>;
+  planOutfits(outfits: DogOutfit[]): void;
   setStill(on: boolean): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
@@ -137,9 +139,13 @@ export function AnimatedDogViewer({
   useEffect(() => {
     stage
       ?.wear(outfit)
-      .then(() => latest.current.onOutfitReady?.(outfit))
+      .then((isDone) => isDone && latest.current.onOutfitReady?.(outfit)) // 그사이 다른 옷을 골랐으면 알리지 않는다
       .catch(() => latest.current.onOutfitError?.());
   }, [stage, outfit]);
+
+  useEffect(() => {
+    if (stage) return watchNextOutfits((outfits) => stage.planOutfits(outfits));
+  }, [stage]);
 
   useEffect(() => {
     stage?.setStill(still);
