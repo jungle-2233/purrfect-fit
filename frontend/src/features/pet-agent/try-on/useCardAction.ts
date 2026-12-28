@@ -7,7 +7,7 @@ export function useCardAction(showNotice: (text: string) => void) {
   const wornProductId = useWornProduct();
   const stageRef = useRef<HTMLDivElement>(null);
 
-  const onCardAction = ({ productId, actionLabel }: CatalogProduct) => {
+  const onCardAction = ({ productId, actionLabel }: Pick<CatalogProduct, "productId" | "actionLabel">) => {
     if (actionLabel !== "입혀보기") {
       showNotice(`${actionLabel}는 준비 중이에요`);
       return;

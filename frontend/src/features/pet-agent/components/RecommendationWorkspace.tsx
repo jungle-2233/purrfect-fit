@@ -202,7 +202,11 @@ function Workspace({ start, activePet, profileNotice }: {
                   </p>
                   {resultTurn && (
                     <div inert={showingPreviousResult} className={showingPreviousResult ? "opacity-65" : undefined}>
-                      <ClothingTurnResults answer={resultTurn.answer} />
+                      <ClothingTurnResults
+                        answer={resultTurn.answer}
+                        wornProductId={wornProductId}
+                        onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
+                      />
                     </div>
                   )}
                 </div>
