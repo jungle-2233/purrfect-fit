@@ -5,7 +5,6 @@ import { isEdible } from "../petFit";
 import { hasExampleIngredients } from "../productInfo";
 import { IngredientCheck } from "./IngredientCheck";
 import { PetReviews } from "./PetReviews";
-import { exampleReviews } from "../exampleReviews";
 
 function cm(min: number | null, max: number | null) {
   if (max === null) return "—";
@@ -17,10 +16,7 @@ export function ProductSpecs({ detail, item, recommendedPetId }: {
 }) {
   const edible = isEdible(item);
   const example = hasExampleIngredients(item.productId) && detail.rawIngredients !== null;
-  const reviews = exampleReviews(item.productId).length > 0;
-  const tabs = [["detail", "상품 상세"], ["size", "상품 정보"]];
-  if (reviews) tabs.push(["reviews", "맞춤 후기"]);
-  tabs.push(["questions", "Q&A"], ["shipping", "배송·교환·반품"]);
+  const tabs = [["detail", "상품 상세"], ["size", "상품 정보"], ["reviews", "맞춤 후기"], ["questions", "Q&A"], ["shipping", "배송·교환·반품"]];
   return <>
     <InfoTabs tabs={tabs} />
     <section id="detail" className="scroll-mt-32 space-y-5">
@@ -59,7 +55,7 @@ export function ProductSpecs({ detail, item, recommendedPetId }: {
       </div>}
       {edible && <p>{example && "예시 원료는 실제 상품과 다를 수 있어요. "}급여 전 포장지의 전체 원료를 확인해 주세요.</p>}
     </section>
-    {reviews && <PetReviews item={item} />}
+    <PetReviews item={item} />
     <section id="questions" className="scroll-mt-32 border-t border-surface-border py-8">
       <h2 className="mb-4 text-xl font-bold">상품 Q&A</h2>
       <p>아직 등록된 질문이 없어요.</p>

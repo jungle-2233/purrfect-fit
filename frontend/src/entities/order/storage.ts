@@ -15,6 +15,7 @@ export interface Checkout {
 }
 
 export interface Receipt {
+  idempotencyKey?: string;
   checkout?: Checkout;
   id: string;
   createdAt: string;

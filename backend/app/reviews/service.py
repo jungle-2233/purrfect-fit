@@ -67,6 +67,8 @@ def create_review(db: Session, user_id: UUID, data: ReviewCreate) -> ReviewRead:
     )
     if item is None:  # 남의 구매도 있는지 알 수 없게 똑같이 404로 답한다
         raise HTTPException(404, "구매한 상품을 찾을 수 없습니다.")
+    if item.status != "delivered":  # 받아 보지 않은 상품의 후기는 받지 않는다
+        raise HTTPException(409, "배송이 끝난 상품에만 후기를 쓸 수 있습니다.")
     if db.scalar(select(Review.id).where(Review.order_item_id == item.id)) is not None:
         raise HTTPException(409, "이 구매에는 이미 후기를 썼습니다.")
 

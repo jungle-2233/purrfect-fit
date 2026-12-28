@@ -1636,8 +1636,10 @@ def paint(job, V, C_, B, b, seen=None):
     sd_ = rn.permutation(len(mid))[: len(mid) // 8]
     _, i = cKDTree(mid[sd_]).query(mid, workers=CORES)
     nz = (0.90 * rn.normal(0, 1, len(sd_))[i] + 0.42 * rn.normal(0, 1, len(mid))).clip(-2.2, 2.2)
-    am_ = am_ * QD
+    am_ = am_ * QD * (1 - 0.6 * wl[:, 0])  # 흰 털의 어두운 가닥은 털색이 아니라 그늘이다
     full = np.clip(full * np.exp(am_ * nz - am_**2 * 0.5)[:, None], 0.004, 1.0)
+    lr = B.lip_rim(Ctx(B, root.astype(np.float32), G.astype(np.float32)))[:, None]
+    full = full * (1 - 0.72 * lr) + 0.004 * lr  # 처진 윗입술의 어두운 끝선
     say(
         {
             p: (ENC(np.median(full[P_[p] > 0.6], 0)) * 255).round().astype(int).tolist()

@@ -19,10 +19,10 @@ export function resultLabels(item: Product): Record<PetReview["result"], string>
 }
 
 /** 몸무게 차이가 1kg 이하인 아이의 후기. 몸무게를 모르면 고르지 않는다. */
-export function similarReviews(reviews: PetReview[], weightKg: number | null): PetReview[] {
+export function similarReviews<T extends { weightKg: number | null }>(reviews: T[], weightKg: number | null): T[] {
   if (weightKg === null) return [];
-  // 5.2 - 4.2가 1.0000000000000002가 되지 않게 0.1kg 단위로 비교한다.
-  return reviews.filter((review) => Math.round(Math.abs(review.weightKg - weightKg) * 10) <= SIMILAR_KG * 10);
+  // 5.2 - 4.2가 1.0000000000000002가 되지 않게 0.1kg 단위로 비교한다. 몸무게가 없는 후기는 뺀다.
+  return reviews.filter((review) => review.weightKg !== null && Math.round(Math.abs(review.weightKg - weightKg) * 10) <= SIMILAR_KG * 10);
 }
 
 /** 비슷한 아이의 후기와 그중 만족한 아이 수 */
