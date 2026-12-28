@@ -18,7 +18,8 @@ const saved = { id: "r", productId: "p", orderItemId: "a", writtenOn: "2026-12-2
 
 test("답 코드를 화면 문구로 바꾸고 모르는 답은 뺀다", () => {
   assert.deepEqual(answerLabels(saved.answers), ["딱 맞았어요", "조금 어색해했어요"]);
-  assert.deepEqual(answerLabels({ size: "fit", kibble_size: "small" }), []);
+  assert.deepEqual(answerLabels({ appetite: "well", after_eating: "fine", kibble_size: "just_right" }), ["잘 먹었어요", "괜찮았어요", "적당했어요"]);
+  assert.deepEqual(answerLabels({ size: "fit", smell: "good" }), []);
 });
 
 test("후기에 구매한 상품 이름과 옵션, 고칠 때 물을 질문을 붙인다", () => {

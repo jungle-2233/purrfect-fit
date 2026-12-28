@@ -16,6 +16,7 @@ test("formatReviewAnswerTag & deriveReviewTags: 공통코드 라벨 매핑 및 �
   assert.equal(formatReviewAnswerTag("appetite", "well"), "잘 먹었어요");
   assert.equal(formatReviewAnswerTag("comfort", "comfortable"), "편해했어요");
   assert.equal(formatReviewAnswerTag("after_eating", "upset"), "탈이 났어요");
+  assert.equal(formatReviewAnswerTag("kibble_size", "just_right"), "알갱이 크기가 적당했어요");
   assert.equal(formatReviewAnswerTag("satisfaction", "good"), "마음에 들어요");
   assert.equal(formatReviewAnswerTag("custom", "value"), "custom: value");
 
