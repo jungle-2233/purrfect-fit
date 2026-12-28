@@ -1,0 +1,1085 @@
+"""어떤 품종이든 부위 값만으로 만드는 강아지. 값은 table.py(품종마다의 보통 값)와 사진에서 온다. 모양 파일을 따로 두지 않는다."""
+
+import numpy as np
+
+from . import shape
+from .breeds import MUZZLE, PAW, Breed, Drop, Mix, Pug, blend, interp, soft, srgb
+from .shape import (
+    BODY,
+    V,
+    blade,
+    cone,
+    ell,
+    length,
+    nrm,
+    rx,
+    ry,
+    sdf,
+    shift,
+    smax,
+    smin,
+    step,
+)
+
+PUG = Pug()
+lerp = lambda a, b, t: a + (b - a) * t
+NY = [
+    -0.318,
+    -0.2820,
+    -0.2630,
+    -0.2550,
+    -0.2455,
+]  # 코가 나온 정도마다의 입 자리 (긴 얼굴 → 납작한 얼굴)
+at = lambda ny, v: float(np.interp(ny, NY, v))
+EARS_ = ("drop", "prick", "semi", "button", "rose")
+TAILS = {  # 꼬리 관절 5개 (y, z), 굵기 5개
+    "curl": (
+        ((0.158, 0.270), (0.172, 0.302), (0.156, 0.330), (0.122, 0.338), (0.092, 0.326)),
+        (0.0130, 0.0122, 0.0112, 0.0098, 0.0062),
+    ),
+    "plume": (
+        ((0.165, 0.266), (0.184, 0.300), (0.176, 0.332), (0.144, 0.352), (0.106, 0.350)),
+        (0.0115, 0.0098, 0.0084, 0.0068, 0.0045),
+    ),
+    "up": (
+        ((0.165, 0.262), (0.196, 0.274), (0.224, 0.298), (0.240, 0.330), (0.242, 0.362)),
+        (0.0125, 0.0105, 0.0088, 0.0070, 0.0045),
+    ),
+    "hang": (
+        ((0.160, 0.262), (0.190, 0.248), (0.207, 0.212), (0.214, 0.170), (0.226, 0.130)),
+        (0.0125, 0.0108, 0.0092, 0.0074, 0.0045),
+    ),
+    "dock": (
+        ((0.158, 0.262), (0.172, 0.270), (0.181, 0.277), (0.188, 0.284), (0.193, 0.290)),
+        (0.0130, 0.0125, 0.0118, 0.0108, 0.0085),
+    ),
+}
+# 털 종류: 부위마다 lift(세우는 정도)·layer(쌓인 두께 = 길이의 배)·droop(처지는 정도)과 물결·뭉치
+W0 = dict(
+    amp=0,
+    lam=0.040,
+    rough=0.30,
+    loft=0.30,
+    t1=0,
+    t2=0.05,
+    t3=0.12,
+    big=0.015,
+    mid=0.0060,
+    swirl=0.10,
+)
+COATS = {
+    "smooth": dict(
+        lift=(0.035, 0.045, 0.045, 0.06, 0.035, 0.03, 0.03, 0.02, 0.06),
+        layer=0.08,
+        droop=(0.02, 0.03, 0.03, 0.04, 0.02, 0.02, 0.03, 0.02, 0.04),
+        wool=dict(body=W0),
+    ),
+    "dense": dict(
+        lift=(0.36, 0.40, 0.26, 0.14, 0.22, 0.07, 0.12, 0.10, 0.42),
+        layer=0.34,
+        droop=(0.05, 0.06, 0.10, 0.05, 0.05, 0.02, 0.14, 0.05, 0.12),
+        wool=dict(
+            body={
+                **W0,
+                "amp": 0.0008,
+                "lam": 0.060,
+                "t1": 0.03,
+                "t2": 0.07,
+                "t3": 0.10,
+                "mid": 0.0070,
+                "swirl": 0.14,
+            },
+            tail=dict(t2=0.18, t3=0.30),
+        ),
+    ),
+    "long": dict(
+        lift=(0.20, 0.20, 0.20, 0.18, 0.16, 0.08, 0.10, 0.14, 0.34),
+        layer=0.15,
+        droop=(0.62, 0.60, 0.55, 0.20, 0.45, 0.05, 0.60, 0.62, 0.50),
+        wool=dict(
+            body={
+                **W0,
+                "amp": 0.0016,
+                "lam": 0.070,
+                "loft": 0.25,
+                "t1": 0.22,
+                "t2": 0.30,
+                "t3": 0.40,
+                "big": 0.017,
+                "mid": 0.0070,
+                "swirl": 0.12,
+            },
+            muzzle=dict(t1=0.05, t2=0.18),
+            tail=dict(swirl=0.12),
+        ),
+    ),
+    "wavy": dict(
+        lift=(0.20, 0.20, 0.24, 0.16, 0.14, 0.07, 0.10, 0.24, 0.32),
+        layer=0.17,
+        droop=(0.28, 0.30, 0.38, 0.14, 0.10, 0.03, 0.40, 0.45, 0.45),
+        wool=dict(
+            body={
+                **W0,
+                "amp": 0.0022,
+                "lam": 0.046,
+                "loft": 0.40,
+                "t1": 0.14,
+                "t2": 0.30,
+                "t3": 0.34,
+                "big": 0.017,
+                "mid": 0.0074,
+                "swirl": 0.20,
+            },
+            head=dict(amp=0, t1=0, t2=0.05, t3=0.12),
+            muzzle=dict(amp=0, t1=0, t2=0.04, t3=0.08),
+            ear=dict(amp=0.0046, lam=0.032, loft=0.55, t1=0.35, t2=0.60, t3=0.70, swirl=0.22),
+        ),
+    ),
+    "curly": dict(
+        lift=(0.60, 0.60, 0.60, 0.50, 0.56, 0.16, 0.40, 0.40, 0.56),
+        layer=0.24,
+        droop=(0.10, 0.10, 0.10, 0.10, 0.10, 0.06, 0.22, 0.30, 0.16),
+        wool=dict(
+            body=dict(
+                amp=0.0042,
+                lam=0.021,
+                rough=0.80,
+                loft=0.95,
+                t1=0.22,
+                t2=0.62,
+                t3=0.60,
+                big=0.018,
+                mid=0.0078,
+                swirl=0.45,
+            ),
+            head=dict(amp=0.0038, mid=0.0074, swirl=0.34, t1=0.14, t2=0.66),
+            muzzle=dict(amp=0.0020, mid=0.0062, swirl=0.18, t1=0.10, t2=0.45),
+            ear=dict(swirl=0.20, t2=0.55),
+            leg=dict(amp=0.0038),
+            tail=dict(swirl=0.3),
+        ),
+    ),
+    "wire": dict(
+        lift=(0.30, 0.30, 0.36, 0.26, 0.26, 0.16, 0.26, 0.10, 0.30),
+        layer=0.20,
+        droop=(0.12, 0.12, 0.16, 0.10, 0.14, 0.05, 0.42, 0.08, 0.10),
+        wool=dict(
+            body={
+                **W0,
+                "amp": 0.0012,
+                "lam": 0.030,
+                "rough": 0.70,
+                "loft": 0.50,
+                "t1": 0.10,
+                "t2": 0.34,
+                "t3": 0.45,
+                "big": 0.012,
+                "mid": 0.0052,
+                "swirl": 0.42,
+            },
+            muzzle=dict(swirl=0.20, t2=0.30),
+            ear=dict(t2=0.05, swirl=0.1),
+        ),
+    ),
+}
+
+
+def leaf(p, base, tip, face, w, thick, tri=0.0):
+    """늘어진 귀 한 장. tri=0이면 위가 좁고 끝이 넓게 둥근 귀(바셋), 1이면 위가 넓고 끝으로 좁아지는 세모 귀(비글)"""
+    b, t = V(*base), V(*tip)
+    L = np.linalg.norm(t - b)
+    u = (t - b) / L
+    f = V(*face)
+    f = nrm(f - (f @ u) * u)
+    s = np.cross(u, f)
+    q = shift(np.subtract, p, b)
+    a, x, c = q @ u, q @ s, q @ f
+    k = np.clip(a / L, 0, 1)
+    r = np.maximum(k - 0.56, 0) / 0.44
+    wd = w * np.minimum(0.28 + 0.72 * step(-0.06, 0.46, k), np.sqrt(np.maximum(1 - r**2.1, 0)))
+    tri = float(np.clip(tri, 0, 1))
+    r = np.maximum(k - 0.22, 0) / 0.78
+    wd = wd * (1 - tri) + tri * w * np.minimum(
+        0.50 + 0.50 * step(-0.06, 0.18, k), np.maximum(1 - r**1.8, 0) ** 0.70
+    )
+    c = c + 0.0022 * np.sin(np.pi * k) * (1 - np.clip(x / np.maximum(wd, 0.002), -1, 1) ** 2)
+    e = np.maximum(np.abs(x) - wd, 0)
+    o = np.maximum(np.maximum(a - L, -a), 0)
+    return (
+        np.sqrt(e * e + o * o + c * c)
+        - thick
+        * (
+            0.55
+            + 0.45
+            * (1 - np.clip(np.abs(x) / np.maximum(wd, 0.002), 0, 1))
+            * np.clip(wd / (0.5 * w), 0, 1)
+        )
+    ) * 0.8
+
+
+class Any(Mix):
+    trim = None
+    TSM = 0.008
+    WINDOW = 0.0092  # WINDOW: 눈을 가리는 털을 비우는 반지름(눈알 반지름 1cm일 때)
+
+    def load(B, V, name="any"):
+        """V = 부위 값 한 벌(table.py의 칸과 같다)"""
+        B.V = V
+        B.mesh = "any-" + name
+        B.label = V.get("label", "사진 맞춤")
+        e = V["ear"]
+        B.kind = e["type"]
+        b = V["body"]
+        B.FRAME = {k: v for k, v in b.items() if k in BODY}
+        B.paw = b.get("paw", 1.05) * b.get("bone", 1.0) ** 0.5
+        B.RISE = (b.get("rise", 0.020), b.get("rise", 0.020) * 0.3 - 0.004)
+        B.ratios = dict(legs=b["legs"], head=b["head"], muzzle=1, tail=1)
+        B.cm = V["cm"]
+        y = V["tail"]
+        P, R = TAILS[y["type"]]
+        k = y.get("len", 1.0)
+        p0 = np.array(P[0])
+        B.TAIL = np.array([[0, *(p0 + (np.array(q) - p0) * k)] for q in P], np.float32)
+        B.TAIL_R = [r * y.get("thick", 1.0) for r in R]
+        B.wag = 0.45 if y["type"] in ("curl", "dock") else 0.8
+        c = V["coat"]
+        B.CF = float(V["face"].get("cf", 1.0))
+        B.fur(c)
+        B.skin_ = V.get("skin")
+        if B.skin_:
+            B.TINT = srgb(*B.skin_)
+        return B.set(**V["face"])
+
+    def fur(B, c):
+        K = COATS[c["type"]]
+        B.style = c["type"]
+        L = c["L"]
+        f = lambda v: float(np.mean(v))
+        B.LONG = c["type"] == "long"
+        B.FLAT = c["type"] in ("smooth", "dense", "wavy") and not c.get("round")
+        K = dict(K)
+        if c["type"] == "curly":
+            K["wool"] = (
+                {
+                    **K["wool"],
+                    "head": dict(
+                        amp=0.0072,
+                        lam=0.020,
+                        rough=1.0,
+                        loft=1.0,
+                        mid=0.0084,
+                        big=0.017,
+                        swirl=1.1,
+                        t1=0.30,
+                        t2=0.86,
+                    ),
+                    "body": {
+                        **K["wool"]["body"],
+                        "amp": 0.0060,
+                        "lam": 0.020,
+                        "t2": 0.78,
+                        "swirl": 0.8,
+                    },
+                    "ear": dict(
+                        amp=0.0070, lam=0.020, loft=1.0, mid=0.0084, swirl=0.8, t1=0.30, t2=0.84
+                    ),
+                }
+                if c.get("tight")
+                else {
+                    **K["wool"],
+                    "body": {
+                        **K["wool"]["body"],
+                        "amp": 0.0030,
+                        "lam": 0.024,
+                        "t1": 0.12,
+                        "t2": 0.50,
+                        "swirl": 0.34,
+                    },
+                    "ear": dict(swirl=0.26, t2=0.55),
+                }
+            )  # tight: 곱슬이 보이는 털, 아니면 빗어 부풀린 털
+        one = lambda i: f(L[i])
+        lay = tuple(
+            max(
+                0.0004 if c["type"] == "smooth" else 0.0012,
+                one(i) * K["layer"] * (1.2 if i in (0, 1) else B.CF if i == 4 else 1),
+            )
+            for i in range(9)
+        )
+        fl = lambda i, a, b: float(step(a, b, np.float32(one(i)))) * (c["type"] == "dense")
+        up = [
+            0.26 * fl(0, 0.028, 0.046),
+            0.30 * fl(1, 0.034, 0.060),
+            0.10 * fl(2, 0.018, 0.028),
+            0,
+            0.26 * fl(4, 0.013, 0.022),
+            0,
+            0.22 * fl(6, 0.014, 0.026),
+            0,
+            0.16 * fl(8, 0.05, 0.09),
+        ]
+        K = {
+            **K,
+            "lift": tuple(
+                (a + b) * (B.CF if i == 4 else 1) for i, (a, b) in enumerate(zip(K["lift"], up))
+            ),
+        }  # 스피츠처럼 길고 빽빽한 털은 더 선다
+        B.FUR = dict(L=tuple(L), lift=K["lift"], layer=lay, droop=K["droop"])
+        B.WOOL = K["wool"]
+        B.coatRef = float(np.clip(one(0) / 0.040, 0.3, 0.9))
+        B.EVEN = 0.85 if one(0) < 0.014 else 0.35
+        B.shade = (0.56 if one(0) < 0.014 else 0.46) * (
+            1
+            - (0.60 if one(0) < 0.014 else 0.45)
+            * float(step(0.45, 0.85, np.float32(B.V.get("bright", 0.6))))
+        )
+        B.BUSH = c.get("bush", 0.0)
+        sm = c["type"] == "smooth"
+        B.LIGHT = 1.12 if sm else 1.08
+        B.SKIN = 0.82 if sm else 0.72
+        B.FLATAO = 0.85 if sm else 0.0
+        B.claw = (
+            (0.045, 0.038, 0.036)
+            if c["type"] in ("smooth", "dense", "wire")
+            else (0.20, 0.16, 0.145)
+        )
+        B.BROWS = c.get("brows", 0.0)
+        if c["type"] == "wavy" and not c.get(
+            "round"
+        ):  # 세터, 스패니얼, 골든: 귀와 몸은 길어도 얼굴 털은 짧고 살에 붙는다
+            at_ = lambda v, **k: tuple(k.get("i%d" % i, x) for i, x in enumerate(v))
+            F_ = B.FUR
+            cap = lambda i, m: np.asarray(F_["L"][i], float) * min(1.0, m / one(i))
+            B.FUR = dict(
+                L=at_(F_["L"], i4=cap(4, 0.0100), i5=cap(5, 0.0040), i6=cap(6, 0.0070)),
+                lift=at_(F_["lift"], i4=0.055, i5=0.03, i6=0.04),
+                layer=at_(F_["layer"], i4=0.0012, i5=0.0008, i6=0.0009),
+                droop=at_(F_["droop"], i4=0.04, i6=0.06),
+            )
+            B.WOOL = {
+                **B.WOOL,
+                "head": dict(amp=0, t1=0, t2=0.03, t3=0.06, swirl=0.05),
+                "muzzle": dict(amp=0, t1=0, t2=0.02, t3=0.04, swirl=0.0),
+            }
+        B.PUFF = c.get("round") == 2
+        B.WINDOW = 0.0112 if c.get("round") else Any.WINDOW
+        B.ROUND = bool(c.get("round"))
+        B.BEARD = c["type"] == "wire" and float(np.mean(c["L"][6])) >= 0.022
+        if B.PUFF:
+            K = {**K, "lift": (*K["lift"][:4], 0.34, 0.46, 0.60, 0.34, K["lift"][8])}
+            B.FUR["lift"] = K["lift"]  # 비숑·푸들처럼 귀까지 한 공으로 깎은 머리
+        if c["type"] == "curly" or c.get("round"):
+            h = one(4) * 0.51 * B.CF
+            B.BALL = c.get("ball") or (h, h)
+            B.trim = B.ball
+            c = {
+                **c,
+                "L": [
+                    np.maximum(np.array(l, float), max(B.BALL) * 1.45)
+                    if i == 4 and c.get("ball")
+                    else l
+                    for i, l in enumerate(L)
+                ],
+            }
+            B.FUR["L"] = tuple(c["L"])
+            lay = list(B.FUR["layer"])
+            lay[4] = max(B.BALL) * 0.90
+            lay[5], lay[6] = 0.0130, 0.0200
+            br = B.FUR["L"]
+            B.FUR["L"] = (*br[:5], max(br[5], 0.0220), max(br[6], 0.040), *br[7:])
+            lay[7] = max(B.BALL) * 0.90 if B.PUFF else lay[7]
+            B.FUR["layer"] = tuple(
+                lay
+            )  # 머리털을 겹겹이 쌓아 둥근 겉면을 털 옆면으로 덮는다(끝만 보이면 지푸라기 같다)
+        else:
+            B.trim = None
+
+    def set(B, **P):
+        e = B.V["ear"]
+        B.P = P = {
+            **B.P0,
+            "wr": 0.0,
+            "el": e["len"],
+            "ew": e["wid"],
+            "eo": e["out"],
+            "eb": e["x"],
+            "eh": e["z"],
+            "ef": e.get("ef", 0.6),
+            "bend": e.get("bend", 128.0),
+            "ey": 0.0,
+            **P,
+        }
+        ny, nz, mw, md = P["ny"], P["nz"], P["mw"], P["md"]
+        B.NOSE = V(0, ny, nz)
+        B.NOSE_S = (
+            P["ns"],
+            P["ns"] * at(ny, (1, 1, 0.97, 0.92, 0.86)),
+            P["ns"] * 1.20 * P.get("nh", 1.0),
+        )
+        P["eh"] += 0.030 * (P["sh"] - 1)
+        h = at(ny, (0.0205, 0.0190, 0.0186, 0.0250, 0.0275)) - 0.009 * (1 - md)
+        mz = nz - h
+        half = at(ny, (0.058, 0.037, 0.0290, 0.0260, 0.0215))
+        B.MOUTH = (
+            (0, ny + at(ny, (0.052, 0.032, 0.0235, 0.0215, 0.0125)), mz),
+            (0.0175 * mw * (0.5 + 0.5 * B.slim()), half, 0.0024),
+            7,
+        )
+        B.SNOUT = at(ny, (1.2, 0.90, 0.62, 0.50, 0.42))
+        B.jawShut = -11.5 - 1.2 * (B.style == "smooth") - 680.0 * P.get("fl", 0.0)
+        B.BOW = at(ny, (-4.0, -5.0, -5.0, 6.0, 18.0))
+        B.NOTCH = at(ny, (0.0024, 0.0022, 0.0020, 0.0014, 0.0010))
+        B.JAW = (
+            ny + at(ny, (0.0100, 0.0090, 0.0080, 0.0045, 0.0030)),
+            mz - 0.0112 - 0.0015 * md - P.get("fl", 0.0) * 0.35,
+            mz + 0.0045,
+            0.0118 * mw * (1 - 14.0 * P.get("fl", 0.0)),
+        )
+        B.STOP = at(ny, (0.020, 0.013, 0.010, 0.009, 0.008))
+        y = np.linspace(-0.30, -0.15, 301, dtype=np.float32)
+        s, m = B.bones(np.stack([np.full_like(y, P["ex"]), y, np.full_like(y, P["ez"])], -1))
+        d = np.minimum(s, m)
+        i = max(int(np.argmax(d < 0)), 1)
+        at_ = float(
+            y[i - 1] + (y[i] - y[i - 1]) * np.clip(d[i - 1] / max(d[i - 1] - d[i], 1e-9), 0, 1)
+        )
+        B.EYE = V(P["ex"], at_ + 0.80 * P["er"], P["ez"])
+        B.EYE_R = P["er"]
+        B.GAZE = nrm(
+            V(at(ny, (0.50, 0.48, 0.43, 0.37, 0.36)), -1, at(ny, (0.24, 0.22, 0.16, 0.10, 0.04)))
+        )  # 긴 얼굴의 눈은 조금 위를 향해 열려, 위에서 봐도 동그랗다
+        B.APEX = 0.20
+        B.SOCKET = 0.020
+        B.LID = (0.0010, 0.0035)
+        B.OPEN = (
+            P["er"] * 0.80,
+            P["er"] * 0.80 * P.get("eo_", 0.80 if getattr(B, "PUFF", 0) or ny > -0.258 else 0.70),
+        )  # 눈알은 눈꺼풀이 열린 폭보다 조금 크다
+        B.SLANT = (
+            -0.12
+            if B.kind == "prick" and B.style == "dense"
+            else 0.05
+            if B.kind == "drop"
+            else -0.03
+        )
+        B.NOSE_RIM = (0.0145 * P["ns"], 0.0093 * P["ns"])
+        B.LOOK = nrm(
+            B.GAZE * V(0, 1, 1) + V(0.36 * -B.GAZE[1], 0, 0)
+        )  # 눈은 옆을 조금 보게 뚫려 있어도 눈동자는 앞을 본다
+        B.HUSH = 0.0 if B.style == "smooth" and P.get("fl", 0.0) < 0.004 else 0.9
+        B.fold = B.crease if P["wr"] > 0.05 else None
+        B.LIP = (0.0004, 0.0018) if B.ROUND or B.style in ("long", "curly") else (0.0010, 0.0030)
+        return B.ears(P)
+
+    def ears(B, P):
+        """귀 값: el 길이, ew 반폭(m), eo 바깥으로 기운 각도, eb·eh 뿌리 자리 x·z(m)"""
+        x, z, L, a = P["eb"], P["eh"], P["el"], np.radians(P["eo"])
+        k = B.kind
+        B.EAR_W = P["ew"]
+        B.EAR_T = 0.0044 if k != "button" else 0.0038
+        B.EAR_CUP = 0.34 * P["ew"]
+        B.EAR_OUT = 0.08
+        B.EAR_JOIN = 0.012
+        B.EAR_FACE = (0.38, -1, 0.02)
+        B.earBare = (
+            0.80
+            if B.style == "smooth"
+            else 0.12
+            if B.style == "dense"
+            else 0.42
+            if B.style == "wire"
+            else 0.30
+        )
+        B.earPink = 0.85 if B.style in ("smooth", "dense") else 0.5
+        B.EAR_UP = k != "drop"
+        B.XMAX = 0.115
+        if k == "drop":
+            B.EAR_FACE = (-0.77, 0.64, -0.1) if B.FLAT else (-1, 0, -0.1)
+            B.EAR_AT = (0.049, -0.180 + P["ey"], z)
+            B.EAR_TIP = (0.066, -0.176 + P["ey"], z - L)
+            B.earBare = 0.6
+            B.earSwing = 1.0
+            return B
+        y = -0.181 + P["ey"]
+        B.EAR_AT = (x, y, z)
+        up = V(np.sin(a), 0.04, np.cos(a))
+        B.earSwing = 0.12
+        if k == "prick":
+            B.EAR_TIP = tuple(V(*B.EAR_AT) + up * L)
+        elif k == "semi":
+            B.EAR_TIP = tuple(V(*B.EAR_AT) + up * L)
+            B.earSwing = 0.22
+        elif k == "button":
+            B.EAR_FACE = (-0.35, 0.55, -0.75)
+            B.EAR_TIP = tuple(V(*B.EAR_AT) + nrm(V(0.52 + 0.3 * np.sin(a), -0.62, -0.62)) * L)
+            B.earSwing = 0.25
+        elif k == "rose":
+            B.EAR_FACE = (0.80, 0.20, 0.45)
+            B.EAR_TIP = tuple(V(*B.EAR_AT) + nrm(V(0.20 + 0.5 * np.sin(a), 0.90, -0.10)) * L)
+            B.earSwing = 0.2
+        B.XMAX = float(
+            np.clip(max(B.EAR_TIP[0], B.EAR_AT[0]) + P["ew"] * 0.8 + 0.012, 0.115, 0.148)
+        )
+        return B
+
+    def ear_field(B, p):
+        P = B.P
+        k = B.kind
+        x, z, L, w = P["eb"], P["eh"], P["el"], P["ew"]
+        o_ = p
+        p = shift(np.subtract, p, V(0, P["ey"], 0))  # ey: 귀가 붙은 자리의 앞뒤
+        if k == "drop":
+            t = P["sw"] - 1
+            h = L * 0.5
+            o = np.sin(np.radians(P["eo"]))
+            top = ell(p, (x + 0.035 * t, -0.176, z), (0.014, 0.018, 0.008), ry(28))
+            x = x + 0.040 * t
+            if B.FLAT:
+                a = np.radians(P.get("ea", 40.0))
+                k_ = 0.45 * w * np.sin(a)
+                lo = leaf(
+                    p,
+                    (x + 0.0075 + k_, -0.176, z + 0.001),
+                    (x + 0.0085 + k_ + L * (0.10 + o), -0.186, z - L),
+                    (-np.cos(a), np.sin(a), -0.12),
+                    w,
+                    0.0054,
+                    P.get("et", 0.0),
+                )  # 귀는 옆에 납작 붙지 않고 뒤쪽이 벌어져 앞에서도 넓게 보인다
+            else:
+                lo = ell(
+                    p,
+                    (x + 0.016, -0.172, z + 0.006 - h),
+                    (0.0060, w, h),
+                    ry(-16 + P["eo"] - 10) @ rx(-4),
+                )
+            return smin(lo, top, 0.012)
+        p_, p = p, o_
+        if k == "prick":
+            return blade(
+                p,
+                B.EAR_AT,
+                B.EAR_TIP,
+                B.EAR_FACE,
+                w,
+                B.EAR_T,
+                B.EAR_CUP,
+                B.EAR_OUT,
+                B.V["ear"].get("blunt", 0.56),
+            )
+        if k == "semi":
+            # 서다가 위쪽이 앞으로 꺾인 귀: 꺾이는 줄에서 공간을 돌려, 곧은 귀 하나를 두 조각으로 이어 쓴다
+            A, u = V(*B.EAR_AT), nrm(V(*B.EAR_TIP) - V(*B.EAR_AT))
+            f = V(*B.EAR_FACE)
+            f = nrm(f - (f @ u) * u)
+            cut = L * P.get("ef", 0.60)
+            g = lambda q: blade(
+                q, B.EAR_AT, B.EAR_TIP, B.EAR_FACE, w, B.EAR_T, B.EAR_CUP * 0.6, 0.06, 0.50
+            )
+            q = p - A
+            h, c = q @ u - cut, q @ f
+            th = np.radians(P.get("bend", 128))
+            r = 0.0045
+            C_, S_ = np.cos(th), np.sin(th)
+            c1 = c - r
+            h2 = h * C_ + c1 * S_ - 0.0
+            c2 = -h * S_ + c1 * C_ + r  # 꺾인 뒤의 (길이, 두께) 자리
+            back = p + ((h2 - h)[..., None]) * u + ((c2 - c)[..., None]) * f
+            return smin(smax(g(p), h, 0.002), smax(g(back), -h2, 0.002), 0.005)
+        if k == "button":
+            e = blade(p, B.EAR_AT, B.EAR_TIP, B.EAR_FACE, w, B.EAR_T, -0.0035, 0, 0.75)
+            return smin(
+                e,
+                cone(
+                    p_,
+                    (x - 0.010, -0.190, z - 0.001),
+                    (x + 0.008, -0.178, z - 0.006),
+                    0.0052,
+                    0.0047,
+                ),
+                0.008,
+            )
+        e = blade(p, B.EAR_AT, B.EAR_TIP, B.EAR_FACE, w, B.EAR_T, -0.004, 0, 0.8)
+        return smin(
+            e,
+            cone(
+                p_, (x - 0.010, -0.186, z - 0.002), (x + 0.006, -0.176, z - 0.004), 0.0052, 0.0050
+            ),
+            0.008,
+        )
+
+    def ear_gap(B, p):
+        """처진 귀까지의 거리. ear_field는 납작한 타원의 옆쪽에서 실제보다 훨씬 가깝게 나와, 그대로 쓰면 귀 뒤의 어깨 살이 귀로 잡힌다"""
+        if B.kind != "drop" or B.FLAT:
+            return Breed.ear_gap(B, p)
+        P = B.P
+        w, h, t = P["ew"], P["el"] * 0.5, P["sw"] - 1
+        x, y, z = P["eb"], -0.172 + P["ey"], P["eh"]
+        q = (p - V(x + 0.040 * t + 0.016, y, z + 0.006 - h)) @ (
+            ry(-16 + P["eo"] - 10) @ rx(-4)
+        ).astype(np.float32)
+        flat = q[..., 1:]
+        a = length(flat / V(w, h))
+        wide = a * (a - 1) / np.maximum(length(flat / V(w * w, h * h)), 1e-6)
+        lo = np.hypot(
+            np.maximum(np.abs(q[..., 0]) - 0.0060, 0), np.maximum(wide, 0)
+        )  # 납작한 판의 두께 방향과 넓은 방향을 따로 잰다
+        top = length(
+            np.maximum(np.abs(p - V(x + 0.035 * t, y - 0.004, z)) - V(0.018, 0.018, 0.016), 0)
+        )
+        return np.minimum(lo, top)
+
+    def slim(B):
+        """긴 주둥이의 폭: 눈 사이가 좁은 강아지는 입가도 그만큼 좁다. 납작한 얼굴은 그대로"""
+        return 1 - (1 - float(step(-0.264, -0.250, np.float32(B.P["ny"])))) * (
+            1 - float(np.clip(B.P["ex"] / 0.0245, 0.70, 1.0))
+        )
+
+    def bones(B, p):
+        P = B.P
+        w, h, ny, nz, mw, md = P["sw"], P["sh"], P["ny"], P["nz"], P["mw"], P["md"]
+        dy, dz = ny + 0.2820, nz - 0.3080
+        b = float(step(-0.264, -0.250, np.float32(ny)))
+        kx = B.slim()
+        kl = 0.5 + 0.5 * kx
+        s = ell(p, (0, -0.187, 0.3380), (0.0450 * w, 0.052, 0.0430 * h))
+        s = smin(
+            s,
+            ell(p, (0, -0.214 - P["fy"], 0.3460 + P["fz"]), (0.0350 * w * P["fw"], 0.030, 0.0275)),
+            0.02,
+        )
+        s = smin(
+            s,
+            ell(
+                p,
+                (0.031 * w, -0.212, 0.3150 + dz * 0.3 * (1 - b)),
+                (0.0170 * P["cw"], 0.026, 0.0165),
+            ),
+            0.018,
+        )
+        L = lerp
+        kc = kx**0.6
+        m = (
+            0.5
+            * (1 + kc)
+            * cone(
+                shift(np.multiply, p, V(1 / kc, 1, 1)),
+                (0, -0.222 + 0.004 * b, L(0.3175 + dz * 0.35, 0.3170, b) + P["st"]),
+                (0, ny + max(L(0.016, 0.0145, b), 0.0165 * mw - 0.0030), nz - L(0.002, 0.0085, b)),
+                0.0230 * mw,
+                0.0165 * mw,
+            )
+        )
+        m = B.lips(
+            m,
+            p,
+            (L(0.0100, 0.0118, b) * mw * kl, ny + L(0.0140, 0.0122, b), nz - L(0.0115, 0.0183, b)),
+            (0.0130 * mw * kl, L(0.0165, 0.0130, b), 0.0122 * md),
+        )
+        m = smin(
+            m,
+            ell(
+                p,
+                (
+                    L(0.0170, 0.0200, b) * mw * kx,
+                    L(-0.240 + dy * 0.5, -0.229, b),
+                    nz - L(0.0050, 0.0135, b),
+                ),
+                (
+                    L(0.0130, 0.0110, b) * mw * kx,
+                    L(0.026 - dy * 0.25, 0.017, b),
+                    L(0.0130, 0.0120, b) * md,
+                ),
+            ),
+            0.01,
+        )
+        f = P.get("fl", 0.0)
+        if kx < 0.98:
+            g = min((1 - kx) / 0.20, 1.0)
+            m = smin(
+                m,
+                ell(
+                    p,
+                    (0.0225, -0.2245 + dy * 0.3, nz + 0.0030),
+                    (0.0170 * g, 0.0230 * g, 0.0160 * g),
+                ),
+                0.012,
+            )  # 주둥이가 좁으면 볼과 사이가 패인다. 볼에서 주둥이로 서서히 좁아지게 메운다
+        if f:
+            m = smin(
+                m,
+                ell(
+                    p,
+                    (0.0128 * mw * kx, ny + 0.0300, nz - 0.0170 - f * 0.55),
+                    (0.0070 * mw, 0.0220, 0.0090 + f * 0.55),
+                ),
+                0.008,
+            )  # 처진 윗입술
+        return s, m
+
+    def flews(B, p, side=1):
+        """처진 윗입술의 길이(m). side=0이면 처진 자리인 정도(0~1)"""
+        f = B.P.get("fl", 0.0)
+        u = step(B.P["ny"] + 0.066, B.P["ny"] + 0.040, p[..., 1])
+        return (
+            np.float32(f) * step(0.0030, 0.0100, p[..., 0]) * u if side else u * np.float32(f > 0)
+        )
+
+    def crease(B, p, hd):
+        q = p - (B.EYE - Pug.EYE) * V(1, 0.5, 1)
+        G = PUG
+        f = G.face(q)
+        up = 1 if B.P["wr"] > 0.95 else step(-0.010, 0.002, p[..., 2] - B.EYE[2])
+        return (
+            B.P["wr"]
+            * up
+            * (f - 0.45 * G.puff(q))
+            * step(B.EYE_R + 0.0020, B.EYE_R + 0.0060, np.linalg.norm(p - B.EYE, axis=-1))
+        )
+
+    def ball(B, C, q):
+        """둥글게 깎은 머리와 다리: 머리뼈 겉에서 머리털 길이만큼 떨어진 둥근 겉면 밖은 자른다"""
+        a, b = B.BALL
+        h = min(a, b) / 0.62
+        w = B.P["sw"]
+        ny = B.P["ny"]
+        e = ell(
+            q,
+            (0, -0.184, 0.3470 - max(0, a - b) * 0.35),
+            (0.0450 * w + a, 0.052 + (a + b) * 0.40, 0.0430 + b + max(0, a - b) * 0.35),
+        )
+        e = smin(
+            e,
+            ell(
+                q, (0, -0.200, 0.3130), (0.0430 * w + a * 0.96, 0.036 + a * 0.65, 0.028 + a * 0.60)
+            ),
+            0.012,
+        )
+        e = smin(
+            e,
+            ell(
+                q,
+                (0, ny + 0.030, B.P["nz"] - 0.0125),
+                (
+                    0.034 * B.P["mw"] + min(h, 0.028) * 0.66,
+                    0.034 + min(h, 0.028) * 0.20,
+                    0.022 + min(h, 0.028) * 0.48,
+                ),
+            ),
+            0.003,
+        )  # 도톰한 콧수염
+        x, y, z = q[..., 0], q[..., 1], q[..., 2]
+        r = np.mean(B.FUR["L"][2])
+        ya = np.where(
+            C.y[:, None] < 0.03, shape.fpaw() + 0.012, B.HPAW + 0.016 * step(0.03, 0.10, z)
+        )
+        g = np.hypot(x - 0.043, (y - ya) * 0.86) - (0.013 + r * 0.78 + 0.006 * step(0.02, 0.11, z))
+        g = g - 0.16 * np.clip(z - 0.105, 0, 1) - 0.9 * np.clip(z - 0.135, 0, 1)
+        if B.PUFF:  # 몸도 가위로 다듬어 겉면이 고르다
+            hb = B.FUR["L"][0] * 0.52
+            body = sdf(q.reshape(-1, 3)).reshape(q.shape[:-1]) - hb
+            g = np.where((C.body > 0.5)[:, None], body, np.where((C.leg > 0.6)[:, None], g, -1))
+            return np.where(
+                (C.hd > 0.5)[:, None], e, np.where((C.ear > 0.5)[:, None], e - 0.003, g)
+            )
+        return np.where(
+            (C.hd > 0.5)[:, None],
+            e,
+            np.where(
+                (C.ear > 0.5)[:, None] & B.PUFF, e - 0.003, np.where((C.leg > 0.6)[:, None], g, -1)
+            ),
+        )
+
+    def mane(B, c):
+        """갈기와 볼 털: 얼굴 뒤쪽 둘레에서 사진에서 잰 두께만큼 서서 뻗는 털. (두께, 그 자리인 정도)"""
+        R = B.V.get("ruff")
+        if not R or max(R["side"], R["top"]) < 0.004:
+            return None, None
+        up = step(0.30, 0.85, c.n[:, 2])
+        y0 = -0.222 + (0.050 * (1 - up) if B.kind == "drop" else 0)
+        w = (
+            step(y0, y0 + (0.030 if B.kind == "drop" else 0.046), c.y)
+            * step(-0.036, -0.112, c.y)
+            * step(0.215, 0.262, c.z)
+            * (1 - c.ear)
+        )
+        t = np.interp(
+            np.degrees(np.arctan2(np.abs(c.n[:, 0]), c.n[:, 2])), (20, 62, 88, 110, 130), R["prof"]
+        ).astype(np.float32)  # 정수리, 귀 옆, 볼, 턱 옆, 턱 밑
+        if B.kind != "drop":
+            t = t * (
+                1
+                - 0.75
+                * step(
+                    0.026, 0.010, np.linalg.norm(c.q - V(*B.EAR_AT) - V(0, -0.008, 0.004), axis=1)
+                )
+            )  # 귀뿌리 바로 앞은 귀를 가리지 않게
+        t = t + 0.020 * step(0.018, 0.040, t) * step(
+            -0.165, -0.135, c.y
+        )  # 목은 머리보다 가늘어서, 긴 갈기는 그만큼 더 길어야 얼굴 둘레로 보인다
+        if B.kind == "semi":
+            w = w * (
+                1 - 0.85 * step(0.30, 0.80, c.n[:, 2]) * step(-0.200, -0.170, c.y)
+            )  # 콜리 무리는 뒷덜미 털이 서지 않고 눕는다
+        return t, w * step(0.000, 0.010, t)
+
+    def fall(B, c):
+        """귀 앞뒤에서 볼 옆으로 늘어지는 긴 머리털: (두께, 그 자리인 정도)"""
+        t = B.V.get("fall")
+        if not t:
+            return None, None
+        return t, c.hd * (1 - c.w[:, MUZZLE]) * step(0.016, 0.030, np.abs(c.q[:, 0])) * step(
+            -0.226, -0.206, c.y
+        ) * step(0.282, 0.300, c.z)
+
+    def flow(B, c):
+        f, (_, g) = B.flow_(c), B.fall(c)
+        return (
+            f if g is None else nrm(f * (1 - g[:, None]) + c.side(0.72, 0.12, -0.55) * g[:, None])
+        )
+
+    def flow_(B, c):
+        t, g = B.mane(c)
+        up = step(0.30, 0.85, c.n[:, 2])
+        if g is None:
+            return B.lay(c)
+        g = (g * step(0.022, 0.050, t) * (0.45 + 0.37 * step(0.026, 0.044, t)))[:, None]
+        r = c.p - V(0, 0, 0.318)
+        r[:, 1] = -0.012 + 0.10 * up * (B.kind == "semi")
+        h = (
+            np.maximum(B.V["ruff"]["hang"], 0.55 * step(0.036, 0.024, t))
+            * step(0.95, 0.10, c.n[:, 2])
+        )[:, None]
+        r = nrm(r) * (1 - 0.30 * h) + V(0, 0.42, -0.62) * h
+        return nrm(
+            nrm(B.lay(c)) * (1 - g) + nrm(r) * g
+        )  # 긴 갈기는 바깥으로 섰다가 뒤와 아래로 흐른다
+
+    def lay(B, c):
+        if B.style == "long":
+            return Drop.flow(B, c)
+        f = Breed.flow(B, c)
+        k = 1.0 if B.style in ("curly", "wire") else 0.0
+        if k:
+            low = (c.w[:, MUZZLE] * step(0.0, 0.012, B.NOSE[2] - c.z))[:, None] * k
+            f = f * (1 - low) + c.side(0.40, -0.1, -0.85) * low
+        if (
+            B.ROUND or B.BEARD
+        ):  # 둥글게 깎은 얼굴과 네모난 수염: 주둥이 털은 코를 가운데로 퍼지고 아래로 처져 입을 덮는다
+            k = (c.w[:, MUZZLE] * step(0.016, 0.004, c.z - B.NOSE[2]))[:, None]
+            fan = np.stack([c.sg * (c.x + 0.002), np.full(c.m, -0.004), c.z - B.NOSE[2] - 0.003], 1)
+            f = nrm(f) * (1 - k) + (nrm(fan) + V(0, 0.05, -0.60)) * k
+        return nrm(f)
+
+    def tipped(B, c):
+        """앞으로 꺾여 내려온 귀 끝인 정도와 그 끝이 뻗는 방향"""
+        A, u = V(*B.EAR_AT), nrm(V(*B.EAR_TIP) - V(*B.EAR_AT))
+        f = V(*B.EAR_FACE)
+        f = nrm(f - (f @ u) * u)
+        q = c.q - A
+        th = np.radians(B.P.get("bend", 128))
+        cut = B.P["el"] * B.P.get("ef", 0.60)
+        return step(0.0005, 0.0020, q @ f - np.maximum(0.5 * (cut - q @ u), 0)) * step(
+            cut - B.P["el"], cut - B.P["el"] * 0.9, q @ u
+        ) * c.ear, u * np.cos(th) + f * np.sin(th)
+
+    def ear_back(B, c):
+        v = Breed.ear_back(B, c)
+        return (
+            v * (1 - 2 * B.tipped(c)[0]) if B.kind == "semi" else v
+        )  # 꺾인 끝은 귀의 바깥쪽이 앞을 본다
+
+    def ear_dir(B, c):
+        if B.kind == "drop":
+            f = Mix.ear_dir(B, c)
+            R = B.V.get("flare")
+            if not R or B.PUFF:
+                return f
+            t = np.interp((B.P["eh"] - c.z) / B.P["el"], (0.15, 0.5, 0.85, 1.15), R).astype(
+                np.float32
+            )
+            g = (step(0.008, 0.022, t) * step(-0.35, 0.10, B.ear_back(c)))[:, None]
+            return nrm(f * (1 - g) + c.side(0.95, 0.20, -0.62) * g)
+        f = Breed.ear_dir(B, c)
+        if B.kind == "semi":
+            k, d = B.tipped(c)
+            f = f * (1 - k[:, None]) + c.side(*d) * k[:, None]
+        return f
+
+    def rim(B, c):
+        """귀의 가장자리인 정도(귀 면이 아니라 옆을 보는 자리)"""
+        u = nrm(V(*B.EAR_TIP) - V(*B.EAR_AT))
+        a = np.radians(B.P.get("ea", 40.0))
+        f = V(-np.cos(a), np.sin(a), -0.12) if B.kind == "drop" and B.FLAT else V(*B.EAR_FACE)
+        f = nrm(f - (f @ u) * u)
+        return c.ear * step(0.75, 0.35, np.abs((c.n * c.side(*f)).sum(1)))
+
+    def coat(B, c):
+        r = np.linalg.norm(c.q - B.NOSE - V(0, 0.010, 0.004), axis=1)
+        near = step(0.012, max(0.034, 0.020 - (B.NOSE[1] + 0.224) * 0.5), r)
+        low = c.w[:, MUZZLE] * step(0.002, 0.012, B.NOSE[2] - c.z)
+        back = step(-0.2, 0.7, c.n[:, 1]) * step(0.05, 0.09, c.z)
+
+        def part(k, leg=lambda v: v):
+            b, n, l, p, cr, br, be, e, t = B.FUR[k]
+            hd = br + (cr - br) * near
+            hd = hd * (1 - low) + be * low
+            return blend(c, b, n, leg(l), p, hd, e, t)
+
+        L = part(
+            "L",
+            lambda v: (
+                interp(c.z, [0.03, 0.10, 0.18], v)
+                * (1 + 0.7 * back * (B.style not in ("smooth", "curly")))
+            ),
+        )
+        belly = step(-0.5, -0.95, c.n[:, 2]) * c.body
+        stop = (
+            max(
+                B.ROUND > 0,
+                step(0.018, 0.026, np.float32(np.mean(B.FUR["L"][4])))
+                * (B.style in ("long", "wire", "wavy")),
+            )
+            * step(B.P["ex"] + 0.012, B.P["ex"] - 0.002, c.x)
+            * step(0.036, 0.022, c.z - B.EYE[2])
+            * step(-0.020, -0.006, c.z - B.EYE[2])
+        )
+        L = L * (1 - 0.25 * belly * (np.mean(B.FUR["L"][0]) > 0.02))
+        L = (
+            L
+            * (1 - 0.62 * step(0.0065, 0.0005, c.dn - 0.013))
+            * (1 - 0.35 * step(0.020, 0.012, c.de))
+        )
+        L = np.where(
+            (c.hd > 0.5) & (L > 0.010),
+            np.minimum(
+                L,
+                np.maximum(
+                    0.0045
+                    + (
+                        1.7
+                        - (1.05 + 0.45 * step(0.028, 0.036, np.float32(np.mean(B.FUR["L"][4]))))
+                        * stop
+                    )
+                    * np.maximum(c.de - B.EYE_R, 0),
+                    0.004,
+                ),
+            ),
+            L,
+        )  # 눈 가까이는 눈을 덮지 않을 만큼 짧게
+        L = L * (1 - 0.28 * (B.style == "dense") * np.clip(c.body + c.leg, 0, 1))
+        lift, droop, layer = part("lift"), part("droop"), part("layer")
+        t, g = B.mane(c)
+        thick = 1.0
+        # 얇은 갈기는 볼 옆으로 뻗치지 않고 볼을 따라 눕는다
+        if g is not None:
+            h = np.maximum(B.V["ruff"]["hang"], 0.55 * step(0.036, 0.024, t)) * step(
+                0.95, 0.10, c.n[:, 2]
+            )
+            L = (
+                L
+                + np.maximum(
+                    (t + 0.006) * (1.45 - 0.30 * step(0.02, 0.045, t)) * (1 + 0.45 * h) - L, 0
+                )
+                * g
+            )
+            lift = lift + np.maximum(0.26 + 0.36 * step(0.020, 0.044, t) - lift, 0) * g
+            droop = droop * (1 - (0.4 + 0.45 * step(0.026, 0.044, t)) * g * (1 - h)) + 0.22 * h * g
+            layer = np.maximum(layer, t * 0.85 * g)
+            thick = 1 + (1.1 + 1.5 * step(0.02, 0.045, t)) * g
+        t, g = B.fall(c)
+        if g is not None:
+            L = L + np.maximum(0.050 + 1.0 * t - L, 0) * g
+            lift = lift + (0.50 - lift) * g
+            droop = droop + np.maximum(0.80 - droop, 0) * g
+            layer = np.maximum(layer, t * 0.80 * g)
+            thick = thick * (1 + 1.2 * g)
+        R = B.V.get("flare")
+        if (
+            R and B.kind == "drop" and not B.PUFF
+        ):  # 처진 귀의 긴 털: 사진에서 잰 두께만큼 밖으로 부풀린다
+            u = (B.P["eh"] - c.z) / B.P["el"]
+            t = np.interp(u, (0.15, 0.5, 0.85, 1.15), R).astype(np.float32)
+            g = c.ear * step(-0.35, 0.10, B.ear_back(c)) * step(0.006, 0.012, t)
+            L = L + np.maximum(1.75 * t + 0.010 - L, 0) * g
+            lift = lift + np.maximum(0.30 + 14.0 * t - lift, 0) * g
+            droop = droop * (1 - 0.35 * g * step(0.010, 0.022, t))
+            layer = np.maximum(layer, 0.80 * t * g)
+            thick = thick * (1 + (0.5 + 45.0 * t) * g)
+        if B.BEARD and not B.ROUND:  # 수염: 코 옆과 턱에서 두툼하게 부풀어 네모나게
+            g = c.w[:, MUZZLE] * step(-0.001, -0.011, c.z - B.NOSE[2])
+            lift = lift + (0.46 - lift) * g
+            droop = droop + (0.46 - droop) * g
+            layer = np.maximum(layer, 0.013 * g)
+            L = L + (np.clip(0.75 * L, 0.018, 0.030) - L) * g
+            thick = thick * (1 + 2.0 * g)
+        if B.BROWS:
+            L = L * (1 + B.BROWS * step(0.026, 0.017, c.de) * step(0.004, 0.012, c.z - B.EYE[2]))
+        if B.kind != "drop":
+            L = L * (
+                1
+                - 0.45
+                * c.ear
+                * step(
+                    0.02,
+                    0.40,
+                    ((c.q - V(*B.EAR_AT)) @ (V(*B.EAR_TIP) - V(*B.EAR_AT)))
+                    / float(((V(*B.EAR_TIP) - V(*B.EAR_AT)) ** 2).sum()),
+                )
+                * (np.mean(B.FUR["L"][7]) < 0.03)
+            )
+        if B.kind in ("prick", "semi") and B.style != "smooth":
+            g = c.ear * step(0.05, -0.35, B.ear_back(c))
+            L = L * (1 + 0.35 * g)
+            lift = lift + 0.14 * g
+            thick = thick * (
+                1 + (2.2 if B.style in ("dense", "long") else 1.0) * g
+            )  # 귓속 털: 성기면 어두운 살이 비쳐 얼룩져 보인다
+        edge = (
+            1
+            - 0.50 * B.rim(c)
+            - 0.45
+            * c.w[:, MUZZLE]
+            * step(-0.10, -0.65, c.n[:, 2])
+            * step(0.012, 0.004, c.z - B.MOUTH[0][2])
+        )  # 짧은 털은 귀 가장자리와 입술 끝에서 더 짧아 윤곽이 매끈하다
+        f = step(0.012, 0.040, L)
+        short = step(0.010, 0.005, L)
+        if B.style == "smooth":
+            return dict(
+                L=np.maximum(
+                    L,
+                    float(np.clip((38 / B.cm["backCm"]) ** 0.6, 0.62, 1))
+                    * (0.0088 - 0.0020 * np.maximum(c.ear, c.hd))
+                    * (1 - 0.55 * step(0.0085, 0.0005, c.dn - 0.013))
+                    * (1 - 0.35 * step(0.020, 0.012, c.de)),
+                )
+                * edge,
+                lift=part("lift"),
+                layer=np.minimum(part("layer"), 0.0022),
+                droop=part("droop"),
+                sp=0.0034,
+                cl=0.05,
+                wave=0,
+                turns=0.5,
+                rad=0.120,
+                mess=0.03,
+                den=1 + 1.4 * c.hd + 1.0 * c.ear + 0.4 * c.w[:, PAW] + 0.4 * c.tail,
+            )  # 짧고 매끈한 털은 퍼그처럼 살에 붙여 가지런히
+        return dict(
+            L=L,
+            lift=lift,
+            layer=layer,
+            droop=droop,
+            sp=0.0036 + 0.0025 * f,
+            cl=0.10,
+            wave=0,
+            turns=0.5,
+            mess=0.08
+            + 0.14 * f
+            + (0.25 if B.style == "wire" else 0)
+            + (0 if B.mane(c)[1] is None else 0.30 * B.mane(c)[1]),
+            rad=0.072 - 0.004 * f,
+            den=(1 + 1.2 * c.hd + 0.9 * c.ear + 0.5 * c.w[:, PAW] + 0.8 * c.tail + 0.4 * short)
+            * thick,
+        ) | soft(c, B.WOOL)

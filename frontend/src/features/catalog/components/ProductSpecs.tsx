@@ -11,7 +11,9 @@ function cm(min: number | null, max: number | null) {
   return min === null ? max : `${min}~${max}`;
 }
 
-export function ProductSpecs({ detail, item }: { detail: ProductDetail; item: PurchaseProduct }) {
+export function ProductSpecs({ detail, item, recommendedPetId }: {
+  detail: ProductDetail; item: PurchaseProduct; recommendedPetId?: string;
+}) {
   const edible = isEdible(item);
   const example = hasExampleIngredients(item.productId) && detail.rawIngredients !== null;
   const tabs = [["detail", "상품 상세"], ["size", "상품 정보"], ["reviews", "맞춤 후기"], ["questions", "Q&A"], ["shipping", "배송·교환·반품"]];
@@ -49,7 +51,7 @@ export function ProductSpecs({ detail, item }: { detail: ProductDetail; item: Pu
       {edible && <div className="space-y-3">
         <h3 className="font-bold">원료 정보{example && "(예시)"}</h3>
         <p>전체 원료 · {detail.rawIngredients ?? "확인 필요"}</p>
-        <IngredientCheck item={item} />
+        <IngredientCheck item={item} recommendedPetId={recommendedPetId} />
       </div>}
       {edible && <p>{example && "예시 원료는 실제 상품과 다를 수 있어요. "}급여 전 포장지의 전체 원료를 확인해 주세요.</p>}
     </section>

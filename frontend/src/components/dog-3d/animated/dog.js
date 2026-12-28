@@ -12,8 +12,8 @@ import { createWardrobe } from '../clothes/wear.js';
 
 // 품종마다 다른 값. 강아지 파일(dog.bin)의 머리말 breed에 들어 있고, 없으면 처음 만든 말티푸(curly-white)의 값을 쓴다.
 // reach = 털 한 올의 최대 길이(m), cm = 치수를 모를 때 쓰는 크기, ratios = 품종의 다리·머리·주둥이·꼬리 비율, rise = 목이 긴 품종의 머리를 옮기는 거리(위로, 앞으로, m), jawShut = 입을 다무는 각도,
-// earUp = 선 귀, earSwing = 귀가 흔들리는 정도, coatRef = 털 색의 평균 밝기, wag = 꼬리 흔드는 폭, tongue·mouth = 혀가 시작하는 자리와 바닥에 닿는 입의 자리
-const FIRST_DOG = { reach: 0.12, cm: null, ratios: {}, rise: [0, 0], jawShut: -11.5, earUp: false, earSwing: 1, coatRef: 0.84, wag: 1, tongue: [0, 0.2836, 0.238], mouth: [0, 0.272, 0.285], tongueSize: 1 };
+// earUp = 선 귀, earSwing = 귀가 흔들리는 정도, coatRef = 털 색의 평균 밝기, wag = 꼬리 흔드는 폭, tongue·mouth = 혀가 시작하는 자리와 바닥에 닿는 입의 자리, nose = 코 색
+const FIRST_DOG = { reach: 0.12, cm: null, ratios: {}, rise: [0, 0], jawShut: -11.5, earUp: false, earSwing: 1, coatRef: 0.84, wag: 1, tongue: [0, 0.2836, 0.238], mouth: [0, 0.272, 0.285], tongueSize: 1, nose: '#1b1718' };
 
 const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(0.70, 0.735, 0.78), LOW = new THREE.Color(0.40, 0.385, 0.375);
 
@@ -186,7 +186,7 @@ export const LEVELS = [
 export async function loadDog(renderer, base, signal, level = 0) {
   const { meta, a } = await read(base + 'dog.bin', signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = { ...FIRST_DOG, ...meta.breed }, native = !meta.breed || meta.breed.native === true, motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
   const poser = new Motion(meta.bones);   // 옷이 자세마다 몸 밖에 있는지 미리 볼 때만 쓴다(clothes/moves.js)
-  motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing;
+  motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing; motion.nod = poser.nod = breed.nod ?? 0;   // nod: 서 있을 때 고개를 숙이는 각도
   const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
@@ -222,12 +222,13 @@ export async function loadDog(renderer, base, signal, level = 0) {
   // 코·눈·눈꺼풀은 머리에, 혀는 턱에
   const rigid = new THREE.Group(), tongue = new Tongue(), jaw = motion.names.indexOf('jaw') * 12; rigid.matrixAutoUpdate = false; group.add(rigid, tongue.mesh);
   const part = (k, m, c) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a[k + 'P'], 3)); g.setAttribute('normal', new THREE.BufferAttribute(a[k + 'N'], 3)); if (c) g.setAttribute('color', new THREE.BufferAttribute(a.EyeC, 3)); g.setIndex(new THREE.BufferAttribute(a[k + 'I'], 1)); rigid.add(new THREE.Mesh(g, m)); };
-  part('Nose', new THREE.MeshPhysicalMaterial({ color: '#1b1718', roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.4, envMapIntensity: 0.8 })); part('Eye', eyeMaterial(), true); part('EyeRim', new THREE.MeshPhysicalMaterial({ color: '#1a1312', roughness: 0.42, envMapIntensity: 0.6 }));
+  part('Nose', new THREE.MeshPhysicalMaterial({ color: breed.nose, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.4, envMapIntensity: 0.8 })); part('Eye', eyeMaterial(), true); part('EyeRim', new THREE.MeshPhysicalMaterial({ color: '#1a1312', roughness: 0.42, envMapIntensity: 0.6 }));
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2), mat('out vec3 vP; void main() { vP = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }', GROUND_FRAG, { transparent: true, depthWrite: false })); ground.renderOrder = -1; group.add(ground);
 
   const rigidOf = (n, o) => { const i = motion.names.indexOf(n) * 12, m = motion.now; o.matrix.set(m[i], m[i + 1], m[i + 2], m[i + 3], m[i + 4], m[i + 5], m[i + 6], m[i + 7], m[i + 8], m[i + 9], m[i + 10], m[i + 11], 0, 0, 0, 1); o.matrixWorldNeedsUpdate = true; };
   let size = {}, ratios = {}, widen = 1;   // 마지막으로 받은 치수와 비율. 치수와 특징 중 하나만 바꿔도 나머지는 그대로 남는다
   // 치수(cm)와 사진 비율에 맞춰 모양을 바꾼다. 값을 비우면 기본 모형
+  // 코(0), 눈(1), 눈꺼풀(2)의 처음 자리. setFit이 a.EyeP를 바꾸므로 눈 자리를 재는 곳에서는 이것을 쓴다
   const rest = rigid.children.map(o => o.geometry.attributes.position.array.slice()), MOUTH = breed.mouth;
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
@@ -242,7 +243,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   // 특징 값(DogLook)에 맞춰 귀, 털, 비율을 바꾼다. null이면 기본 강아지
   // 3D 파일을 재는 일은 사진 특징을 처음 받을 때 한 번만 한다
   let basis = null, tones;
-  const measured = () => basis ??= readBasis({ meta, reach: breed.reach, skin: { pos: a.sPos, idx: a.sIdx }, fur, eye: a.EyeP }, breed);
+  const measured = () => basis ??= readBasis({ meta, reach: breed.reach, skin: { pos: a.sPos, idx: a.sIdx }, fur, eye: rest[1] }, breed);
   function setLook(look) { if (isLook(look) && !native) tones ??= readTones(fur.col); const r = applyLook(U, look, native ? null : breed, tones), seen = isLook(look) ? look.ratios : null; looks = isLook(look); hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, Object.values(seen ?? {}).some(Number.isFinite) ? toRatios(seen, measured()) : {}); }
   let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
@@ -264,7 +265,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
     /** 처음 받은 털 사이에 새로 심어 털을 끝까지 늘린다. */
     async loadAll(signal) {
       if (fur.n >= meta.full) return;
-      Object.assign(fur, await growFur(fur, { pos: a.sPos, nor: a.sNor, idx: a.sIdx }, meta, breed.reach, signal));
+      Object.assign(fur, await growFur(fur, { pos: a.sPos, nor: a.sNor, idx: a.sIdx }, meta, breed.reach, signal, rest[1]));
       attach();
     },
     update(dt, camera, height) {
