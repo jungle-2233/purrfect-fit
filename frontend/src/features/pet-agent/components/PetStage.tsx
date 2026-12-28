@@ -57,7 +57,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
 
   return (
     <>
-      <div ref={stageRef} className="relative h-[240px] scroll-mt-[90px] sm:h-[300px] lg:h-auto lg:min-h-[260px] lg:flex-1">
+      <div ref={stageRef} className="relative h-[240px] scroll-mt-[90px] sm:h-[300px] lg:order-1 lg:h-auto lg:min-h-[260px] lg:flex-1">
         <div className="absolute inset-x-0 bottom-0 top-[8px]">
           {isMine && !isWaiting && (
             <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />

@@ -36,8 +36,8 @@ export function StagePanel({ activePet, profileNotice, stageRef, ...conversation
       {showProfile && activePet && <PetProfileCard activePet={activePet} />}
       {profileNotice && <p role="status" className="mb-2 text-xs text-foreground-muted">{profileNotice}</p>}
 
-      <PetStage size={toDogSize(activePet)} stageRef={stageRef} />
       <ConversationPanel {...conversation} prompt={activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기"} />
+      <PetStage size={toDogSize(activePet)} stageRef={stageRef} />
     </aside>
   );
 }

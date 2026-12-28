@@ -105,7 +105,7 @@ export function ConversationPanel({
   }
 
   return (
-    <section aria-label="대화" className="mt-3 shrink-0 rounded-2xl border border-surface-border bg-surface">
+    <section aria-label="대화" className="mt-3 shrink-0 rounded-2xl border border-surface-border bg-surface lg:order-2">
       <div className="flex h-12 items-center justify-between px-3">
         <h3 className="text-sm font-bold text-foreground">대화</h3>
         {onStartNewChat && (
@@ -142,7 +142,7 @@ export function ConversationPanel({
             shouldFollowLatest.current = nearBottom;
             setShowLatest(!nearBottom);
           }}
-          className="h-44 space-y-2 overflow-y-auto overscroll-contain bg-white p-3 [overflow-anchor:none]"
+          className="h-44 space-y-2 overflow-y-auto overscroll-contain bg-white p-3 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {previousMessages.map((message, index) => (
             <div key={index} className={message.role === "user" ? USER_BUBBLE : REPLY_BUBBLE}>
