@@ -1,6 +1,9 @@
 """어떤 품종이든 부위 값만으로 만드는 강아지. 값은 table.py(품종마다의 보통 값)와 사진에서 온다. 모양 파일을 따로 두지 않는다."""
 
+from functools import lru_cache
+
 import numpy as np
+from scipy.spatial import cKDTree
 
 from . import shape
 from .breeds import MUZZLE, PAW, Breed, Drop, Mix, Pug, blend, interp, soft, srgb
@@ -184,37 +187,67 @@ COATS = {
 }
 
 
-def leaf(p, base, tip, face, w, thick, tri=0.0):
-    """늘어진 귀 한 장. tri=0이면 위가 좁고 끝이 넓게 둥근 귀(바셋), 1이면 위가 넓고 끝으로 좁아지는 세모 귀(비글)"""
-    b, t = V(*base), V(*tip)
-    L = np.linalg.norm(t - b)
-    u = (t - b) / L
-    f = V(*face)
-    f = nrm(f - (f @ u) * u)
-    s = np.cross(u, f)
-    q = shift(np.subtract, p, b)
-    a, x, c = q @ u, q @ s, q @ f
+def drape(p, at, lean, turn, w, L, thick, tri=0.0):
+    """늘어진 귀 한 장. 머리 옆에서 둥글게 넘어와 볼을 감싸며 내려온다.
+    at: 앞 가장자리가 머리에 붙는 자리, lean: 끝이 바깥으로 나가는 거리(길이의 몇 배), turn: 위와 아래에서 뒤쪽이 벌어지는 각도,
+    w: 반폭. tri=0이면 끝이 넓게 둥근 귀(바셋), 1이면 끝으로 갈수록 좁아지는 세모 귀(비글)"""
+    u = nrm(V(lean, 0.0, -1.0))
+    q = shift(np.subtract, p, V(*at))
+    a = q @ u
     k = np.clip(a / L, 0, 1)
-    r = np.maximum(k - 0.56, 0) / 0.44
-    wd = w * np.minimum(0.28 + 0.72 * step(-0.06, 0.46, k), np.sqrt(np.maximum(1 - r**2.1, 0)))
-    tri = float(np.clip(tri, 0, 1))
-    r = np.maximum(k - 0.22, 0) / 0.78
-    wd = wd * (1 - tri) + tri * w * np.minimum(
-        0.50 + 0.50 * step(-0.06, 0.18, k), np.maximum(1 - r**1.8, 0) ** 0.70
-    )
-    c = c + 0.0022 * np.sin(np.pi * k) * (1 - np.clip(x / np.maximum(wd, 0.002), -1, 1) ** 2)
-    e = np.maximum(np.abs(x) - wd, 0)
-    o = np.maximum(np.maximum(a - L, -a), 0)
-    return (
-        np.sqrt(e * e + o * o + c * c)
-        - thick
-        * (
-            0.55
-            + 0.45
-            * (1 - np.clip(np.abs(x) / np.maximum(wd, 0.002), 0, 1))
-            * np.clip(wd / (0.5 * w), 0, 1)
-        )
-    ) * 0.8
+    # 위는 머리에 붙어 있고 내려올수록 뒤쪽이 벌어진다
+    th = turn[1] - (turn[1] - turn[0]) * np.maximum(1 - k / 0.8, 0) ** 2
+    c_, s_ = np.cos(th), np.sin(th)
+    x = q[..., 0] * s_ + q[..., 1] * c_  # 앞 가장자리에서 뒤로
+    o = (q[..., 0] - lean * np.maximum(a, 0)) * c_ - q[..., 1] * s_  # 귀 면에서 바깥으로
+    e = _beside(_outline(tri, round(L / w, 1)), x / w, a / w) * w
+    m = np.clip(x / w - 1, -1, 1)
+    o = o - 0.0050 * (1 - m * m)  # 앞뒤 가장자리가 머리 쪽으로 살짝 말린다
+    r = min(FOLD, 0.17 * L)
+    # 위쪽 끝은 머리 속에서 나와 둥글게 넘어온다
+    bend = np.where((a < r) & (o > -r), np.abs(np.hypot(r - a, o + r) - r), np.hypot(a, o + r))
+    c = np.minimum(bend, np.hypot(np.maximum(r - a, 0), o))
+    d = np.sqrt(e * e + c * c)
+    return (d - thick * (0.55 + 0.45 * (1 - m * m))) * 0.85
+
+
+LEAN = 0.02  # 처진 귀가 저절로 벌어지는 정도(길이의 몇 배)
+FOLD = 0.013  # 귀가 머리에서 넘어오는 곳의 둥글기(m)
+
+
+@lru_cache(8)
+def _outline(tri, long, n=400):
+    """귀 모양 한 장: 칸마다 귀에서 떨어진 거리(반폭의 몇 배, 귀 안은 0). 위쪽은 뒤로 갈수록 낮게 붙어 어깨가 둥글다"""
+    k = np.linspace(0, 1, n)
+    g = np.sqrt(np.maximum(1 - (np.maximum(k - 0.44, 0) / 0.56) ** 2.2, 0))
+    t = np.sqrt(np.maximum(1 - (np.maximum(k - 0.26, 0) / 0.74) ** 1.8, 0))
+    g = g * (1 - tri) + t * tri
+    front = (1 - g) * (1 - 0.25 * tri)
+    back = 1 + g - 0.25 * tri * (1 - g)
+    back = smin(back, 0.40 + 1.75 * np.sin(np.pi / 2 * np.clip(k / 0.56, 0, 1)), 0.55)
+    x, a = np.meshgrid(np.arange(*X_, CELL), np.arange(A_, long - A_, CELL))
+    i = np.clip(np.rint(a / long * (n - 1)).astype(int), 0, n - 1)
+    inside = (a >= 0) & (a <= long) & (x >= front[i]) & (x <= back[i])
+    edge = np.concatenate([np.stack([v, k * long], 1) for v in (front, back)])
+    edge = np.concatenate([edge, np.stack([np.linspace(front[0], back[0], 20), np.zeros(20)], 1)])
+    d = cKDTree(edge).query(np.stack([x, a], -1))[0]
+    return np.where(inside, 0, d).astype(np.float32)
+
+
+X_, A_, CELL = (-0.8, 2.8), -0.8, 0.05  # 귀 모양 표의 범위와 한 칸(반폭의 몇 배)
+
+
+def _beside(table, x, a):
+    """귀 모양 표에서 거리 읽기. 표 밖은 표 끝까지의 거리를 더한다"""
+    h, w = table.shape
+    u, v = (x - X_[0]) / CELL, (a - A_) / CELL
+    u_, v_ = np.clip(u, 0, w - 1.001), np.clip(v, 0, h - 1.001)
+    i, j = u_.astype(np.int32), v_.astype(np.int32)
+    s, t = u_ - i, v_ - j
+    n = j * w + i
+    T = table.ravel()
+    d = (T[n] * (1 - s) + T[n + 1] * s) * (1 - t) + (T[n + w] * (1 - s) + T[n + w + 1] * s) * t
+    return d + np.hypot(u - u_, v - v_) * CELL
 
 
 class Any(Mix):
@@ -533,27 +566,34 @@ class Any(Mix):
             t = P["sw"] - 1
             h = L * 0.5
             o = np.sin(np.radians(P["eo"]))
-            top = ell(p, (x + 0.035 * t, -0.176, z), (0.014, 0.018, 0.008), ry(28))
-            x = x + 0.040 * t
             if B.FLAT:
                 a = np.radians(P.get("ea", 40.0))
-                k_ = 0.45 * w * np.sin(a)
-                lo = leaf(
+                lo = drape(
                     p,
-                    (x + 0.0075 + k_, -0.176, z + 0.001),
-                    (x + 0.0085 + k_ + L * (0.10 + o), -0.186, z - L),
-                    (-np.cos(a), np.sin(a), -0.12),
+                    (
+                        x + 0.040 * t + 0.0085 - 0.55 * w * np.sin(a),
+                        -0.176 - w * np.cos(a),
+                        z + 0.004,
+                    ),
+                    o + LEAN,
+                    (np.radians(14.0), a),
                     w,
+                    L,
                     0.0054,
-                    P.get("et", 0.0),
+                    round(float(np.clip(P.get("et", 0.0), 0, 1)), 3),
                 )  # 귀는 옆에 납작 붙지 않고 뒤쪽이 벌어져 앞에서도 넓게 보인다
-            else:
-                lo = ell(
-                    p,
-                    (x + 0.016, -0.172, z + 0.006 - h),
-                    (0.0060, w, h),
-                    ry(-16 + P["eo"] - 10) @ rx(-4),
+                root = ell(
+                    p, (x + 0.040 * t - 0.004, -0.188, z - 0.006), (0.012, 0.018, 0.012), ry(20)
                 )
+                return smin(lo, root, 0.010)
+            top = ell(p, (x + 0.035 * t, -0.176, z), (0.014, 0.018, 0.008), ry(28))
+            x = x + 0.040 * t
+            lo = ell(
+                p,
+                (x + 0.016, -0.172, z + 0.006 - h),
+                (0.0060, w, h),
+                ry(-16 + P["eo"] - 10) @ rx(-4),
+            )
             return smin(lo, top, 0.012)
         p_, p = p, o_
         if k == "prick":
