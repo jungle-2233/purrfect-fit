@@ -23,12 +23,14 @@ export function useDogProfile(): State {
     if (userId === null) return;
 
     let ignore = false;
+    let latest = 0;
     function load() {
+      const request = ++latest; // 조회가 겹치면 마지막 요청의 응답만 쓴다
       fetchDogProfile()
         .then((dog): State => ({ status: "ready", dog, needsLogin: false }))
         .catch((error: unknown): State => (isLoginRequired(error) ? LOGGED_OUT : { status: "failed" }))
         .then((state) => {
-          if (!ignore) setLoaded({ userId, state });
+          if (!ignore && request === latest) setLoaded({ userId, state });
         });
     }
     load();
