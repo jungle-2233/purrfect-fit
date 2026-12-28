@@ -1,10 +1,12 @@
-// 앞서 들어왔을 때 만들어 둔 옷을 다시 쓰는지, 다시 쓴 옷이 새로 만든 옷과 똑같은지 본다.
+// 다른 화면이나 앞서 들어왔을 때 만들어 둔 옷을 다시 쓰는지, 다시 쓴 옷이 새로 만든 옷과 똑같은지 본다.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fitDog } from "../animated/fit.js";
+import { createEarly } from "./early.js";
 import { hashOf } from "./hash.js";
 import { createTailor } from "./tailor.js";
-import { always, dogWith, fit, hireWorker, item, same, setUp, small, style, until } from "./test-tailor.mjs";
+import { always, dogWith, fit, hireWorker, item, large, same, setUp, small, style, until } from "./test-tailor.mjs";
 
 /** 브라우저 대신 메모리에 두는 shelf.js */
 function memoryShelf() {
@@ -110,6 +112,40 @@ test("강아지가 처음 뜰 때 보이는 털까지 보면 먼저 입히고, �
   same(dog, one, small);
   const [{ marks }] = shelf.clothes.values();
   assert.deepEqual(marks.map(({ from, to }) => [from, to]), [[0, 40000], [40000, 45000]], "다 본 것을 둔다");
+});
+
+test("강아지를 띄우지 않고 미리 만든 옷을, 강아지를 띄운 화면이 그대로 꺼내 쓴다", async (t) => {
+  const shelf = memoryShelf(),
+    folder = new URL("../../../../public/breed-test/", import.meta.url),
+    real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (url.startsWith("없는")) return new Response("", { status: 404 });
+    return new Response(readFileSync(new URL(url, folder)));
+  };
+  t.after(() => (globalThis.fetch = real));
+  const size = { neckCm: null, chestCm: 38, backCm: 27, weightKg: 4.2 },
+    outfits = [small, large].map(({ sizeLabel }) => ({ item, sizeLabel, baseUrl: "" }));
+  let isFirst;
+  const plan = createEarly(shelf, 10, (first) => (isFirst = first)),
+    dogs = ["없는 강아지/", "chihuahua/"].map((baseUrl) => ({ baseUrl, look: null }));
+  await plan({ dogs, size, outfits, isTouch: false });
+  await until(() => isFirst !== undefined);
+  assert.equal(isFirst, false, "앞의 강아지를 못 받아 다음 강아지로 만들었다고 알린다");
+  assert.equal(shelf.clothes.size, 2);
+
+  const { breedOf, motionOf, readDog } = await import("../animated/dog-file.js"), // 화면의 강아지(dog.js)가 하는 대로
+    { meta, a } = await readDog("chihuahua/"),
+    breed = breedOf(meta),
+    { nod, earGather } = motionOf({ meta, a }, breed),
+    fur = { root: a.root, col: a.col, bone: a.bone, wgt: a.wgt, nor: a.nor, pts: a.pts, n: meta.strands },
+    dog = { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur };
+  for (const made of shelf.clothes.values()) made.isKept = true;
+  const { sent } = hireWorker({ shelf }),
+    tailor = createTailor({ dog, pose: { nod, earGather, mouth: breed.mouth }, onMarks() {}, isTouch: false });
+  t.after(tailor.close);
+  tailor.refit(fitDog(size, {}, breed), { curl: 1, long: 1, trimMm: null });
+  await tailor.make(item, large, () => 40000, always);
+  assert.equal(sent[0].isKept, true);
 });
 
 test("한 글자나 숫자 하나만 달라도 이름이 다르고, 목록이 놓인 자리는 상관없다", () => {

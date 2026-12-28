@@ -8,7 +8,8 @@ import { firstSize } from "./tryOnState";
 
 const MOST = 8; // 한 번에 살펴볼 상품 수
 
-async function readyFor(productId: string, petId: string | null): Promise<Ready> {
+/** 이 상품의 3D 옷과, 색상마다 처음 입힐 사이즈 */
+export async function readyFor(productId: string, petId: string | null): Promise<Ready> {
   const [{ clothes }, verdict] = await Promise.all([
     fetchProductClothes(productId),
     petId === null ? null : fetchSizeVerdict(petId, productId).catch(() => null),

@@ -1,4 +1,5 @@
 // 옷을 만드는 일꾼(workroom.worker.js)을 부른다.
+// 다른 화면에서 미리 만든 옷(early.js)을 다시 쓰려면 같은 코드로 만든 옷이어야 해서, 부르는 곳이 달라도 모두 여기서 부른다.
 let waiting = null; // 미리 불러 둔 일꾼
 
 const open = () => new Worker(new URL("./workroom.worker.js", import.meta.url), { type: "module" });

@@ -19,3 +19,14 @@ export function outfitsInOrder(ready: Ready[], wornProductId: string | null): Do
     ...ready.filter((one) => !isWorn(one)).flatMap(({ outfits }) => outfits.slice(0, 1)),
   ];
 }
+
+const MOST_EARLY = { touch: 2, desk: 6 }; // 다른 화면에서 미리 만들 상품 수
+
+/**
+ * 다른 화면을 보는 동안 미리 만들 상품들.
+ * @param seen 곧 입혀볼 것 같은 순서대로. 입혀보기를 누른 상품, 보고 있는 상품, 내 옷장을 열면 처음 보일 상품. 없으면 null
+ */
+export function earlyIds(seen: (string | null)[], isTouch: boolean): string[] {
+  const ids = seen.filter((id) => id !== null);
+  return [...new Set(ids)].slice(0, isTouch ? MOST_EARLY.touch : MOST_EARLY.desk);
+}

@@ -1,7 +1,7 @@
 // 실행: node --test src/features/pet-agent/try-on/readyOutfits.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outfitsInOrder, tryOnIds } from "./readyOutfits.ts";
+import { earlyIds, outfitsInOrder, tryOnIds } from "./readyOutfits.ts";
 
 const outfitsOf = (...names) => names.map((name) => ({ item: { name }, sizeLabel: "M", baseUrl: "" }));
 const ready = [
@@ -27,4 +27,11 @@ test("입혀보기 버튼이 있는 상품만 보이는 순서대로 고른다",
   assert.deepEqual(tryOnIds("results", products, answer), ["a", "b"]);
   assert.deepEqual(tryOnIds("results", products), []);
   assert.deepEqual(tryOnIds("closet", products, answer), ["옷1", "옷2"]);
+});
+
+test("다른 화면에서는 곧 입혀볼 것부터 겹치지 않게 고르고, 휴대폰에서는 적게 고른다", () => {
+  const seen = ["입은 옷", null, "a", "입은 옷", "b", "c", "d", "e", "f"];
+  assert.deepEqual(earlyIds(seen, false), ["입은 옷", "a", "b", "c", "d", "e"]);
+  assert.deepEqual(earlyIds(seen, true), ["입은 옷", "a"]);
+  assert.deepEqual(earlyIds([null], false), []);
 });

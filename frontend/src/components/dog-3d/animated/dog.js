@@ -1,9 +1,8 @@
 // 블렌더로 만든 강아지를 불러와 뼈대에 붙이고 그린다. 털은 한 올씩 뼈를 따라 움직인다.
 import * as THREE from 'three';
-import { Motion } from './motion.js';
+import { breedOf, motionOf, readDog } from './dog-file.js';
 import { fitDog, fitPos, fitUniforms, FIT_GLSL } from './fit.js';
 import { growFur } from './grow.js';
-import { gatherOf } from './ears.js';
 import { applyLook, isLook, lookUniforms, LOOK_GLSL } from './look.js';
 import { readBasis, toRatios } from './proportions.js';
 import { readTones } from './tones.js';
@@ -12,20 +11,7 @@ import { backUniform } from '../clothes/back.js';
 import { createWardrobe } from '../clothes/wear.js';
 import { callAhead } from '../clothes/hire.js';
 
-// 품종마다 다른 값. 강아지 파일(dog.bin)의 머리말 breed에 들어 있고, 없으면 처음 만든 말티푸(curly-white)의 값을 쓴다.
-// reach = 털 한 올의 최대 길이(m), cm = 치수를 모를 때 쓰는 크기, ratios = 품종의 다리·머리·주둥이·꼬리 비율, rise = 목이 긴 품종의 머리를 옮기는 거리(위로, 앞으로, m), jawShut = 입을 다무는 각도,
-// earUp = 선 귀, earSwing = 귀가 흔들리는 정도, coatRef = 털 색의 평균 밝기, wag = 꼬리 흔드는 폭, tongue·mouth = 혀가 시작하는 자리와 바닥에 닿는 입의 자리, nose = 코 색
-const FIRST_DOG = { reach: 0.12, cm: null, ratios: {}, rise: [0, 0], jawShut: -11.5, earUp: false, earSwing: 1, coatRef: 0.84, wag: 1, tongue: [0, 0.2836, 0.238], mouth: [0, 0.272, 0.285], tongueSize: 1, nose: '#1b1718' };
-
 const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(0.70, 0.735, 0.78), LOW = new THREE.Color(0.40, 0.385, 0.375);
-
-async function read(url, signal) {
-  const res = await fetch(url, { signal }); if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  let blob = await res.blob(); const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-  if (head[0] === 0x1f && head[1] === 0x8b) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
-  const buf = await blob.arrayBuffer(), n = new DataView(buf).getUint32(0, true), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), T = { float32: Float32Array, uint32: Uint32Array, uint16: Uint16Array, uint8: Uint8Array, int8: Int8Array };
-  const a = {}; for (const [k, [ty, off, len]] of Object.entries(meta.arrays)) a[k] = new T[ty](buf, 4 + n + off, len); return { meta, a };
-}
 
 const COMMON = FIT_GLSL + LOOK_GLSL + /* glsl */`
 uniform float uMid; // 숨 쉴 때 부푸는 가운데 높이
@@ -187,9 +173,7 @@ export const LEVELS = [
 
 export async function loadDog(renderer, base, signal, level = 0) {
   callAhead();
-  const { meta, a } = await read(base + 'dog.bin', signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = { ...FIRST_DOG, ...meta.breed }, native = !meta.breed || meta.breed.native === true, motion = new Motion(meta.bones), sun = new THREE.Vector3(...meta.sun);
-  motion.jawShut = breed.jawShut; motion.wagScale = breed.wag; motion.earSwing = breed.earSwing; motion.nod = breed.nod ?? 0;   // nod: 서 있을 때 고개를 숙이는 각도
-  if (!breed.earUp) motion.earGather = ['earL', 'earR'].map(n => { const i = motion.names.indexOf(n); return gatherOf({ pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, i, meta.bones[i].at); });
+  const { meta, a } = await readDog(base, signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = breedOf(meta), native = !meta.breed || meta.breed.native === true, motion = motionOf({ meta, a }, breed), sun = new THREE.Vector3(...meta.sun);
   const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
