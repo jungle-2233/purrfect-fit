@@ -148,6 +148,20 @@ function transfer(userId: string, storage: Store, tab: Store): MergeResult {
   return incoming.length ? { status: "merged", lines } : { status: "empty" };
 }
 
+// 회원 기록을 쓰기 전 실패한 경우에만 이번 로그인에서 병합을 취소한다.
+// 중간 기록이 있으면 이미 더한 수량을 다시 주문할 수 있어 취소하지 않는다.
+export function cancelGuestMerge(userId: string, storage?: Store, tab?: Store) {
+  try {
+    const store = storage ?? localStorage;
+    if (!userId.trim() || userId === "guest" || store.getItem(journalKey) !== null) return false;
+    parseCart(store.getItem("pawfit-cart-v2:" + userId));
+    (tab ?? sessionStorage).removeItem(checkoutKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // 비회원 원본은 모든 탭과 계정이 공유하므로 회원별 잠금으로는 충분하지 않다.
 export async function mergeGuestCart(
   userId: string,
@@ -158,6 +172,7 @@ export async function mergeGuestCart(
     const storage = environment?.storage ?? localStorage;
     if (!storage.getItem(journalKey) && storage.getItem(guestKey) === null) return { status: "empty" };
     const locks = environment?.locks ?? navigator.locks;
+    if (!locks) return { status: "failed", message: "이 브라우저에서는 안전하게 합칠 수 없어요. HTTPS와 브라우저 지원 여부를 확인해 주세요." };
     return await locks.request(journalKey, (): MergeResult =>
       active() ? transfer(userId, storage, environment?.tab ?? sessionStorage) : { status: "empty" });
   } catch {

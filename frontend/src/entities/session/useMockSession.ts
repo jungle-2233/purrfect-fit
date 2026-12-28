@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  cancelCartMerge,
   dismissCartMerge,
   retryCartMerge,
   getAuthServerSnapshot,
@@ -33,6 +34,7 @@ export function useMockSession() {
     restoring: auth.restoring,
     cartMerge: auth.cartMerge,
     retryCartMerge,
+    cancelCartMerge,
     dismissCartMerge,
     pets: auth.pets,
     activePet,

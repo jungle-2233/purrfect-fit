@@ -1,4 +1,4 @@
-import { mergeGuestCart } from "@/entities/cart/guestCart";
+import { cancelGuestMerge, mergeGuestCart } from "@/entities/cart/guestCart";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { ApiError } from "@/lib/apiClient";
 import {
@@ -84,6 +84,18 @@ export async function retryCartMerge() {
     result.status === "merged" ? { status: "merged" as const } : result;
   setSessionState({ ...memoryState, cartMerge });
   return result.status;
+}
+
+export function cancelCartMerge() {
+  const userId = memoryState.session?.userId;
+  if (!userId || memoryState.cartMerge?.status !== "failed") return;
+  if (cancelGuestMerge(userId)) {
+    setSessionState({ ...memoryState, cartMerge: undefined });
+    return;
+  }
+  setSessionState({ ...memoryState, cartMerge: {
+    status: "failed", message: "진행 중인 병합이나 회원 저장 기록을 확인할 수 없어 취소하지 못했어요. 저장 설정을 확인하고 다시 시도해 주세요.",
+  } });
 }
 
 export function dismissCartMerge() {

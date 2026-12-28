@@ -65,3 +65,26 @@ test("회원 복원 후 저장소 오류가 나도 계정과 실패 안내를 �
   assert.equal(store.getAuthSnapshot().session.userId, "a");
   assert.equal(store.getAuthSnapshot().cartMerge, undefined);
 });
+
+test("잠금 미지원으로 실패해도 병합을 취소하면 로그인과 회원 장바구니를 유지한다", async t => {
+  const { store, response } = await delayedSession(t);
+  const storage = { getItem: key => key.endsWith(":guest") ? "[]" : null };
+  const removed = [];
+  for (const [key, value] of Object.entries({
+    localStorage: storage, sessionStorage: { removeItem: key => removed.push(key) }, navigator: {},
+  })) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else delete globalThis[key];
+    });
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+  }
+  response.resolve(Response.json({ userId: "a" }));
+  await setImmediate();
+  assert.equal(store.getAuthSnapshot().cartMerge.status, "failed");
+  store.cancelCartMerge();
+  assert.equal(store.getAuthSnapshot().session.userId, "a");
+  assert.equal(store.getAuthSnapshot().cartMerge, undefined);
+  assert.deepEqual(removed, ["pawfit-cart-v2:guest-checkout"]);
+});

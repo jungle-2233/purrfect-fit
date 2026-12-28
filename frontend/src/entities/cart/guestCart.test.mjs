@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  clearGuestCheckout, guestCheckoutLines, mergeGuestCart, rememberGuestCheckout, restoreGuestCheckout,
+  cancelGuestMerge, clearGuestCheckout, guestCheckoutLines, mergeGuestCart, rememberGuestCheckout, restoreGuestCheckout,
 } from "./guestCart.ts";
 import { readLines, summarize, updateCart } from "./cart.ts";
 
@@ -254,4 +254,26 @@ test("주문 선택을 계정에 연결한 뒤 정리가 중단되면 변경 전
   const { lines } = await run();
   assert.deepEqual(lines, [existing, large]);
   assert.equal(restoreGuestCheckout(id, "a", lines, tab), null);
+});
+
+test("비회원 옵션 중복으로 실패하면 양쪽 원본을 유지하고 이번 탭 주문만 취소한다", async () => {
+  const { data, run, storage, tab } = setup([small, small], [existing]);
+  rememberGuestCheckout([small], tab);
+  const before = new Map(data);
+  assert.equal((await run()).status, "failed");
+  assert.equal(cancelGuestMerge("a", storage, tab), true);
+  assert.equal(tab.getItem(prefix + "guest-checkout"), null);
+  assert.deepEqual(data, before);
+});
+
+test("중단 기록 또는 손상된 회원 데이터가 있으면 취소로 우회하지 않는다", () => {
+  const { data, storage, tab } = setup([small], [existing]);
+  rememberGuestCheckout([small], tab);
+  data.set(journal, JSON.stringify({ userId: "a" }));
+  assert.equal(cancelGuestMerge("a", storage, tab), false);
+  assert.ok(data.has(journal));
+  data.delete(journal);
+  data.set(member, "{");
+  assert.equal(cancelGuestMerge("a", storage, tab), false);
+  assert.ok(tab.getItem(prefix + "guest-checkout"));
 });

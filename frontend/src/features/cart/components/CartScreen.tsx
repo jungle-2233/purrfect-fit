@@ -22,7 +22,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
   const Container = popup ? "section" : "main";
   const closeStyle = "grid size-10 place-items-center rounded-full border border-surface-border bg-surface hover:bg-surface-muted";
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
-  const { session, cartMerge, retryCartMerge } = useMockSession();
+  const { session, cartMerge, retryCartMerge, cancelCartMerge } = useMockSession();
   const [checkoutError, setCheckoutError] = useState("");
   const cart = useCart();
   const { lines, count } = cart;
@@ -77,6 +77,8 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
             <p role="alert">{cartMerge.message}</p>
             <button type="button" className="rounded-xl bg-brand px-4 py-3 font-bold text-white"
               onClick={() => void retryCartMerge()}>장바구니 병합 다시 시도</button>
+            <p className="text-sm">이번 병합을 취소하면 로그인 전 주문 선택은 해제돼요. 비회원 상품은 이 브라우저에 남아 다음 로그인이나 새로고침 때 다시 병합을 시도해요.</p>
+            <button type="button" className="underline" onClick={cancelCartMerge}>이번 병합 취소하고 회원 장바구니 사용</button>
           </div>
         ) : !ready ? <p role="status">장바구니를 불러오고 있어요.</p> : !count ? (
           <EmptyCart />
