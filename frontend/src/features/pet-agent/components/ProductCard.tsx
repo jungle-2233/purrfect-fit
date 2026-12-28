@@ -1,23 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { AssetImage } from "@/components/AssetImage";
 import { ClothingDialog } from "./ClothingDialog";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
 
-function ProductTitle({ product, className }: { product: CatalogProduct; className: string }) {
+export const CARD_HIT_AREA = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
+
+function ProductTitle({ product }: { product: CatalogProduct }) {
   const [open, setOpen] = useState(false);
-  const hitArea = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
   return (
     <>
-      <h4 className={className}>
-        {product.category === "clothes" ? (
-          <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-            className={hitArea + " text-left whitespace-pre-line"}>{product.name}</button>
-        ) : (
-          <Link href={`/products/${product.productId}`} className={hitArea}>{product.name}</Link>
-        )}
-      </h4>
+      {product.category === "clothes" ? (
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+          className={CARD_HIT_AREA + " text-left whitespace-pre-line"}>{product.name}</button>
+      ) : (
+        <Link href={`/products/${product.productId}`} className={CARD_HIT_AREA}>{product.name}</Link>
+      )}
       {open && <ClothingDialog key={product.productId} id={product.productId} close={() => setOpen(false)} />}
     </>
   );
@@ -30,20 +30,26 @@ const PHOTO_POSITION: Record<string, string> = {
   "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf": "object-[50%_25%]",
 };
 
-interface HomeProductCardProps {
-  product: CatalogProduct;
-  /** 강아지에게 입혀 둔 상품인지 */
+interface DisplayCardProps {
+  product: Pick<CatalogProduct, "productId" | "name" | "price" | "imageUrl" | "imageFit" | "actionLabel">;
+  title: ReactNode;
   isWorn: boolean;
-  onAction: (productId: string) => void;
+  onAction: () => void;
+  children?: ReactNode;
 }
 
-export function HomeProductCard({ product, isWorn, onAction }: HomeProductCardProps) {
+export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, "isWorn" | "onAction"> & { product: CatalogProduct }) {
+  return <DisplayCard product={product} title={<ProductTitle product={product} />} {...actions} />;
+}
+
+export function DisplayCard({ product, title, isWorn, onAction, children }: DisplayCardProps) {
   return (
-    <article className="relative flex h-(--card-height) flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
+    <article className="relative flex min-h-(--card-height) min-w-0 flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
       {/* 142px은 글자와 버튼 자리. 카드가 낮아지면 사진만 줄어든다. */}
       <div className="flex h-[calc(var(--card-height)-142px)] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white">
-        <img
+        <AssetImage
           src={product.imageUrl}
+          loading="eager"
           alt={product.name.replaceAll("\n", " ")}
           className={`size-full rounded-[14px] ${
             product.imageFit === "contain" ? "object-contain" : "object-cover"
@@ -51,16 +57,19 @@ export function HomeProductCard({ product, isWorn, onAction }: HomeProductCardPr
         />
       </div>
 
-      <ProductTitle product={product} className="mt-[8px] min-h-[40px] whitespace-pre-line px-[4px] text-[15px] font-bold leading-[20px] text-foreground" />
+      <h4 className="mt-[8px] min-h-[40px] whitespace-pre-line wrap-anywhere px-[4px] text-[15px] font-bold leading-[20px] text-foreground">
+        {title}
+      </h4>
       <p className="mt-[2px] px-[4px] text-[14px] leading-[22px] text-foreground">
         {product.price !== null
           ? `${product.price.toLocaleString("ko-KR")}원`
           : "가격 확인 필요"}
       </p>
 
+      {children}
       <button
         type="button"
-        onClick={() => onAction(product.productId)}
+        onClick={onAction}
         className={`relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] text-[13px] font-bold transition ${
           isWorn ? "bg-brand text-white hover:bg-brand-hover" : "bg-[#f5ece4] text-brand hover:bg-brand-soft"
         }`}
@@ -132,7 +141,9 @@ export function ProductCard({
           )}
         </div>
 
-        <ProductTitle product={product} className="mt-2.5 whitespace-pre-line px-1 text-[14px] font-bold leading-[19px] text-foreground" />
+        <h4 className="mt-2.5 whitespace-pre-line px-1 text-[14px] font-bold leading-[19px] text-foreground">
+          <ProductTitle product={product} />
+        </h4>
         <p className="mt-0.5 px-1 text-[13px] text-foreground-muted">
           {product.price !== null
             ? `${product.price.toLocaleString("ko-KR")}원`
