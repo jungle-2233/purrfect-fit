@@ -21,6 +21,6 @@
 | --- | --- |
 | 주문 | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
 | 주문한 상품 하나 | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice` |
-| 구매 기록 하나 | `orderItemId`, `productId`, `option`, `purchasedOn` |
+| 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `purchasedOn`. `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
 
 `orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다. 지금 프론트 코드에는 아직 없어서 추가해야 합니다.
