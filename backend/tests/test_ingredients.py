@@ -273,3 +273,55 @@ def test_read_all_reports_counts(db):
     add_product(db, None, name="시험 간식 3")
     report = [line for line in read_all(db) if line.startswith("시험 간식")]
     assert report == ["시험 간식 1: 원료 2개, 모름 1개", "시험 간식 2: 원료가 적혀 있지 않음"]
+
+
+def test_reviewed_aliases_are_exact():
+    raw = "생닭고기, 돈피, 발아현미, 정제닭기름, 훈연 참치 분말, 양의 간, 연어유"
+    assert [r.ingredient_code for r in read_ingredients(raw, ALIASES)] == [
+        "chicken",
+        "pork",
+        "rice",
+        "chicken",
+        "tuna",
+        "lamb",
+        "salmon",
+    ]
+    for name in ["비프향", "가수분해단백질", "생닭고기향", "산양유"]:
+        assert read_ingredients(name, ALIASES) == [(name, None)]
+
+
+def test_wet_food_label_keeps_decimal_points_and_nested_ingredients():
+    group = "채소10% (건조감자.당근.완두콩1.8%에서)"
+    raw = f"치킨55.0%.현미18.5%(건조현미8%에서){group}.미네랄"
+    assert split_ingredients(raw) == ["치킨55.0%", "현미18.5%(건조현미8%에서)", group, "미네랄"]
+    assert read_ingredients(group, ALIASES) == [
+        (group, "potato"),
+        (group, "carrot"),
+        (group, "pea"),
+        (group, None),
+    ]
+    assert read_ingredients("건조감자", ALIASES) == [("건조감자", None)]
+    assert split_ingredients("이스트0.04%연어유0.3%.비타민A2.500IU. 비타민D3 350IU") == [
+        "이스트0.04%",
+        "연어유0.3%",
+        "비타민A2.500IU",
+        "비타민D3 350IU",
+    ]
+    assert split_ingredients("철15mg아연24mg.구리4mg") == ["철15mg", "아연24mg", "구리4mg"]
+    assert split_ingredients("L. casei, 유산균 1.5×10^9") == ["L. casei", "유산균 1.5×10^9"]
+
+
+def test_processed_ingredient_sources():
+    raw = (
+        "홍국쌀분말, 가수분해오리, 가수분해 닭고기분, 가수분해닭간, 가수분해닭고기, 가수분해 연어분"
+    )
+    assert [r.ingredient_code for r in read_ingredients(raw, ALIASES)] == [
+        "rice",
+        "duck",
+        "chicken",
+        "chicken",
+        "chicken",
+        "salmon",
+    ]
+    for name in ["소비장", "난각분말", "밀싹", "가쓰오부시농축액"]:
+        assert read_ingredients(name, ALIASES) == [(name, None)]

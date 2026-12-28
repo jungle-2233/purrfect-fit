@@ -1,5 +1,6 @@
 "use client";
 
+import Form from "next/form";
 import Link from "next/link";
 import { CartLink } from "./CartLink";
 import { usePathname } from "next/navigation";
@@ -18,7 +19,7 @@ export function ShopHeader({ query = "" }) {
       <div className="mx-auto flex h-full max-w-[1440px] flex-wrap items-center gap-2 px-3 py-2 md:flex-nowrap md:gap-4 md:px-6 md:py-0 xl:px-[120px]">
         <Logo />
 
-        <form action="/products" role="search" className="order-last flex h-10 min-w-0 grow basis-[calc(100%-144px)] md:order-none md:basis-0 md:h-[46px] md:max-w-[584px] md:flex-1 items-center gap-2.5 rounded-[10px] border border-surface-border bg-[#f8f4f0] pl-[13px] pr-[9px]">
+        <Form action="/products" role="search" className="order-last flex h-10 min-w-0 grow basis-[calc(100%-144px)] md:order-none md:basis-0 md:h-[46px] md:max-w-[584px] md:flex-1 items-center gap-2.5 rounded-[10px] border border-surface-border bg-[#f8f4f0] pl-[13px] pr-[9px]">
           <button type="submit" aria-label="검색" className="shrink-0">
             <img src="/figma-1223/icon-search.svg" alt="" width={22} height={22} />
           </button>
@@ -35,7 +36,7 @@ export function ShopHeader({ query = "" }) {
               <span>AI 검색</span>
             </Link>
           )}
-        </form>
+        </Form>
 
         {isPetAgent && (
           <Link

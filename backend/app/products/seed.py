@@ -169,18 +169,13 @@ class SeedProduct(SeedRow):
         return value
 
 
-def load_products() -> list[SeedProduct]:
-    rows = TypeAdapter(list[SeedProduct]).validate_json(DATA.read_bytes())
+def parse_products(data: bytes) -> list[SeedProduct]:
+    rows = TypeAdapter(list[SeedProduct]).validate_json(data)
     if len({p.product_id for p in rows}) != len(rows) or len(
         {p.source_product_id for p in rows}
     ) != len(rows):
         raise ValueError("중복된 상품 ID가 있습니다.")
-    public = DATA.parents[4] / "frontend" / "public"
     for p in rows:
-        # 백엔드 전용 컨테이너에서는 원본 파일을 마운트하지 않을 수 있다.
-        source = public / p.source_image_path.removeprefix("/")
-        if source.is_file() and source.stat().st_size > MAX_IMAGE_BYTES:
-            raise ValueError(f"{p.source_product_id}: 대표 이미지 용량 초과")
         if len({o.name for o in p.options}) != len(p.options) or len(
             {s.size_label for s in p.sizes}
         ) != len(p.sizes):
@@ -188,14 +183,29 @@ def load_products() -> list[SeedProduct]:
     return rows
 
 
+def load_products() -> list[SeedProduct]:
+    rows = parse_products(DATA.read_bytes())
+    public = DATA.parents[4] / "frontend" / "public"
+    for p in rows:
+        source = public / p.source_image_path.removeprefix("/")
+        if source.is_file() and source.stat().st_size > MAX_IMAGE_BYTES:
+            raise ValueError(f"{p.source_product_id}: 대표 이미지 용량 초과")
+    return rows
+
+
 def seed_products(db: Session, rows: list[SeedProduct]) -> int:
     """기존 상품의 가격, 옵션, 재고를 그대로 둔다. 호출자가 트랜잭션을 관리한다."""
+    return len(insert_products(db, rows))
+
+
+def insert_products(db: Session, rows: list[SeedProduct]) -> list[SeedProduct]:
+    """INSERT에 성공한 상품만 반환한다. UUID 충돌로 건너뛴 상품은 제외한다."""
     categories = db.scalars(select(CommonCode.code).where(CommonCode.group_code == "CATEGORY"))
     missing = {p.category for p in rows}.difference(categories)
     if missing:
         raise ValueError(f"미등록 CATEGORY: {sorted(missing)}. app.codes.seed 실행 여부 확인")
 
-    added = 0
+    added = []
     for p in rows:
         values = p.model_dump(
             exclude={"product_id", "source_product_id", "source_image_path", "sizes", "options"}
@@ -225,7 +235,7 @@ def seed_products(db: Session, rows: list[SeedProduct]) -> int:
                     **option.model_dump(exclude={"size_label"}),
                 )
             )
-        added += 1
+        added.append(p)
     db.flush()
     return added
 

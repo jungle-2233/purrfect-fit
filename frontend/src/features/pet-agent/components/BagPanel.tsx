@@ -6,8 +6,8 @@ import { productImage } from "@/entities/product/api";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { cardReasons, exclusionReason, nextAction } from "../recommendationPanel";
 import { canPick, firstPicks } from "../bag";
+import type { Turn } from "../talkStore";
 import { ProductDialogButton } from "./ProductDialog";
-import type { Turn } from "./TalkLog";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 interface RowProps {
