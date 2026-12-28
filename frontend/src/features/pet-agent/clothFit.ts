@@ -1,8 +1,8 @@
 import type { DogSize } from "@/components/dog-3d/AnimatedDogViewer";
 import type { ClothItem, ClothSize } from "@/components/dog-3d/clothItem";
 
-// shortcut: size-check/fit.ts의 임시 기준(여유 0~5cm면 맞음)과 같은 값을 여기에 한 번 더 적었다.
-// 기능끼리 import할 수 없어서다. 사이즈 판정 API가 생기거나 기준을 정하면 두 곳을 하나로 합쳐야 한다.
+// shortcut: 개발용 "테스트용 옷" 칸(dress-test)이 추천 사이즈를 고르는 임시 기준이다. 여유 0~5cm면 맞는 것으로 본다.
+// 상품의 "입혀보기"(try-on)는 사이즈 판정 API를 따르고, 이 파일에서는 sizeOrDefault만 쓴다.
 const MAX_SLACK = 5;
 
 const PARTS = {
