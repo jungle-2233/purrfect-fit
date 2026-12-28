@@ -96,7 +96,7 @@ function Workspace({ start, profile }: {
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
 
   const send = (text = inputText.trim()) => {
-    if (!text || turn?.status === "sending" || profile.status === "loading") return;
+    if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
     setIsBrowsingRecommendations(false);
     setInputText("");
     void chat.send(text);
@@ -133,13 +133,13 @@ function Workspace({ start, profile }: {
       >
         <StagePanel
           activePet={activePet}
-          profileNotice={profileNotice}
+          profileNotice={chat.isRestoring ? "이전 대화를 불러오는 중이에요." : profileNotice}
           lastNotice={turnNotice || lastNotice}
           liveConversation={turn ? { previousMessages: chat.previousMessages, activeConditions: chat.activeConditions } : undefined}
           inputText={inputText}
           onChangeInput={setInputText}
           onSend={() => send()}
-          isSending={isSending}
+          isSending={isSending || chat.isRestoring || profile.status === "loading"}
           onRetry={turn?.status === "failed" && activePet ? () => send(turn.text) : undefined}
           onStartNewChat={activePet && turn ? startNewChat : undefined}
           stageRef={stageRef}

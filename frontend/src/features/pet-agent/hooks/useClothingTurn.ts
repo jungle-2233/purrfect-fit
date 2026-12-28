@@ -10,7 +10,7 @@ type AnsweredTurn = { status: "answered"; text: string; answer: ClothingTurnResp
 
 type Turn =
   | { status: "needs_profile"; text: string }
-  | { status: "sending"; text: string; previous: AnsweredTurn | undefined }
+  | { status: "sending"; text: string }
   | AnsweredTurn
   | { status: "restored"; text: string; reply: string }
   | { status: "failed"; text: string; message: string };
@@ -22,30 +22,38 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
   );
   const pending = useRef<AbortController | null>(null);
   const restoring = useRef<AbortController | null>(null);
+  const [restoredOwner, setRestoredOwner] = useState<string | null>(null);
+  const isRestoring = Boolean(petId && owner && restoredOwner !== owner);
   const sessionId = useRef<string | undefined>(undefined);
 
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
-    if (!owner) return;
-    const saved = readChatSessionId(owner);
-    sessionId.current = saved;
-    if (!petId || !saved) return;
+    if (!owner || !petId) return;
 
     const request = new AbortController();
     restoring.current = request;
-    void fetchChatSession(petId, saved, request.signal).then((chat) => {
+    async function restoreConversation(petId: string, owner: string) {
+      const saved = readChatSessionId(owner);
+      if (!saved) return;
+      const chat = await fetchChatSession(petId, saved, request.signal);
       if (request.signal.aborted || chat.petId !== petId || chat.sessionId !== saved) return;
       const [user, assistant] = chat.messages.slice(-2);
       if (user?.role === "user" && assistant?.role === "assistant") {
+        // 화면에 복원된 조건만 다음 요청에 이어 붙인다.
+        sessionId.current = saved;
         setConversation({ messages: chat.messages, activeConditions: chat.activeConditions ?? [] });
         setTurn({ status: "restored", text: user.text, reply: assistant.text });
       }
-    }).catch((error: unknown) => {
+    }
+
+    void restoreConversation(petId, owner).catch((error: unknown) => {
       if (request.signal.aborted) return;
       if (error instanceof ApiError && error.status === 404) {
         sessionId.current = undefined;
         forgetChatSession(owner);
       }
+    }).finally(() => {
+      if (!request.signal.aborted) setRestoredOwner(owner);
     });
     return () => request.abort();
   }, [owner, petId]);
@@ -54,6 +62,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     pending.current?.abort();
     pending.current = null;
     restoring.current?.abort();
+    setRestoredOwner(owner);
     sessionId.current = undefined;
     if (owner) forgetChatSession(owner);
     setConversation({ messages: [], activeConditions: [] });
@@ -61,7 +70,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
   }
 
   async function send(text: string) {
-    if (!text || pending.current) return;
+    if (!text || pending.current || isRestoring) return;
     if (!petId) {
       setTurn({ status: "needs_profile", text });
       return;
@@ -69,7 +78,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     const request = new AbortController();
     restoring.current?.abort();
     pending.current = request;
-    setTurn({ status: "sending", text, previous: turn?.status === "answered" ? turn : undefined });
+    setTurn({ status: "sending", text });
     try {
       const answer = await sendClothingTurn(petId, text, request.signal, sessionId.current);
       if (request.signal.aborted) return;
@@ -106,5 +115,5 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
   const previousMessages = turn?.status === "answered" || turn?.status === "restored"
     ? conversation.messages.slice(0, -2)
     : conversation.messages;
-  return { turn, previousMessages, activeConditions: conversation.activeConditions, clear, send };
+  return { turn, isRestoring, previousMessages, activeConditions: conversation.activeConditions, clear, send };
 }
