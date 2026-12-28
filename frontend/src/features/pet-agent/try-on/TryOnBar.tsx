@@ -8,7 +8,7 @@ const TEXT_BUTTON = "whitespace-nowrap font-bold text-foreground-muted hover:tex
 
 /** 입혀 보고 있는 옷의 사이즈·색상을 바꾸고 벗기는 칸 */
 export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
-  const { outfit, productId, colors, color, isDressing, failure } = tryOn;
+  const { outfit, productId, colors, color, sizeText, isDressing, failure } = tryOn;
 
   if (failure) {
     return (
@@ -67,6 +67,12 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
             벗기기
           </button>
         </div>
+      )}
+      {sizeText && (
+        <p className="break-keep text-center font-bold text-foreground">
+          {sizeText.title}
+          {sizeText.reason && <span className="block text-[11px] font-medium">{sizeText.reason}</span>}
+        </p>
       )}
       <p role="status" className="break-keep text-center text-[11px] font-medium text-foreground-muted">
         {isDressing ? (
