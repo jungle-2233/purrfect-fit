@@ -1,5 +1,5 @@
 import type { ReadIngredient } from "../ingredientNames";
-import type { SnackVerdict } from "../types";
+import type { SnackVerdict } from "@/entities/product/snackVerdict";
 
 const marks = {
   safe: { text: "해당 없음", style: "bg-safe-soft text-safe" },

@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
 import type { CatalogProduct } from "../types";
+import { ProductDialogButton } from "./ProductDialog";
 
 /** 첫 화면 오른쪽: 지금 입은 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
 export function WornCard({ worn, tryOn }: { worn: CatalogProduct; tryOn: ReturnType<typeof useTryOn> }) {
@@ -14,7 +14,7 @@ export function WornCard({ worn, tryOn }: { worn: CatalogProduct; tryOn: ReturnT
     <div className="flex h-full flex-col justify-center gap-4">
       <div className="space-y-1.5">
         <h2 className="text-[20px] font-bold leading-[1.35] tracking-[-0.02em] text-foreground">
-          <Link href={`/products/${worn.productId}`} className="hover:underline">{name}</Link>
+          <ProductDialogButton key={worn.productId} productId={worn.productId} className="hover:underline">{name}</ProductDialogButton>
         </h2>
         <p className="text-[18px] font-medium tabular-nums text-foreground">
           {worn.price === null ? "가격 확인 필요" : won(worn.price)}

@@ -3,7 +3,8 @@ import { products } from "./catalog";
 import { withParticle } from "@/lib/particle";
 import { isEdible, type PetFit, rankForPet, resultLabels } from "./petFit";
 import { mainIngredients } from "./productInfo";
-import type { MemberDog, Product, SnackVerdicts } from "./types";
+import type { SnackVerdicts } from "@/entities/product/snackVerdict";
+import type { MemberDog, Product } from "./types";
 
 export type Alternative = { item: Product; fit: PetFit | null };
 

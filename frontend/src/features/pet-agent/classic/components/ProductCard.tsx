@@ -1,21 +1,18 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { BUCKET_PHOTO, CARD_PHOTO } from "../closetLayout";
-import { ProductDialog } from "./ProductDialog";
+import { ProductDialogButton } from "../../components/ProductDialog";
 import type { CatalogProduct, EvaluatedProduct } from "../../types";
 
 export const CARD_HIT_AREA = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
 
 function ProductTitle({ product }: { product: CatalogProduct }) {
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-        className={CARD_HIT_AREA + " text-left whitespace-pre-line"}>{product.name}</button>
-      {open && <ProductDialog key={product.productId} id={product.productId} close={() => setOpen(false)} />}
-    </>
+    <ProductDialogButton key={product.productId} productId={product.productId} className={`${CARD_HIT_AREA} whitespace-pre-line`}>
+      {product.name}
+    </ProductDialogButton>
   );
 }
 

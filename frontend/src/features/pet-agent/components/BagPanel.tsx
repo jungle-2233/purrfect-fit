@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { useCartDialog } from "@/components/CartDialog";
@@ -6,6 +5,7 @@ import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
 import type { ClothingRecommendation, ClothingTurnResponse } from "../types";
 import { canPick, firstPicks } from "../bag";
+import { ProductDialogButton } from "./ProductDialog";
 import type { Turn } from "./TalkLog";
 import { useBagAdd } from "../hooks/useBagAdd";
 
@@ -32,9 +32,9 @@ function Row({ item, petId, needsCheck = false, isWorn, onTryOn, pick }: RowProp
     <li className={`flex gap-3 rounded-[22px] p-2.5 transition ${pick?.isPicked ? "bg-white" : "bg-white/55"}`}>
       <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Link href={{ pathname: `/products/${item.productId}`, query }} className="text-[14px] font-bold leading-[1.35] text-foreground hover:underline">
+        <ProductDialogButton productId={item.productId} query={query} className="text-[14px] font-bold leading-[1.35] text-foreground hover:underline">
           {item.name}
-        </Link>
+        </ProductDialogButton>
         {notes.map((note) => (
           <p key={note} className={`text-[13px] leading-[1.4] ${note === item.needsCheckAction ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
         ))}
@@ -131,13 +131,13 @@ export function BagPanel({ petName, turn, wornProductId, onTryOn }: BagPanelProp
           <ul aria-label="찾은 상품" className="space-y-2.5">
             {found.map((item) => (
               <li key={item.productId}>
-                <Link href={`/products/${item.productId}`} className="flex items-center gap-3 rounded-[22px] bg-white/70 p-2.5 hover:bg-white">
+                <ProductDialogButton productId={item.productId} className="flex w-full items-center gap-3 rounded-[22px] bg-white/70 p-2.5 hover:bg-white">
                   <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[72px] shrink-0 rounded-[16px] object-cover" />
                   <span className="min-w-0 space-y-1 text-[14px] font-bold leading-[1.35]">
                     <span className="block">{item.name}</span>
                     <span className="block tabular-nums">{won(item.price)}</span>
                   </span>
-                </Link>
+                </ProductDialogButton>
               </li>
             ))}
           </ul>

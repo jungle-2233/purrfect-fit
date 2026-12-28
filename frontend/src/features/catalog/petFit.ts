@@ -1,6 +1,7 @@
 import { categories } from "@/entities/product/shopProducts";
 import { exampleReviews } from "./exampleReviews";
-import type { MemberDog, PetReview, Product, ProductSnackVerdict, SnackReason, SnackVerdicts } from "./types";
+import type { ProductSnackVerdict, SnackReason, SnackVerdicts } from "@/entities/product/snackVerdict";
+import type { MemberDog, PetReview, Product } from "./types";
 
 // shortcut: 백엔드가 없어 비슷한 아이 고르기와 추천 순서를 임시로 프론트에서 정한다. 알레르기는 판정 API의 결과를 쓴다.
 // 추천·후기 API가 생기면 이 파일의 계산을 백엔드로 옮기고, 화면은 API가 준 결과만 보여 주도록 수정해야 한다.
