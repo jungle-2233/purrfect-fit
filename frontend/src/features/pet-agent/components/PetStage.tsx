@@ -46,7 +46,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
-  const tryOn = useTryOn(breedTest.measured);
+  const tryOn = useTryOn(profile);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;

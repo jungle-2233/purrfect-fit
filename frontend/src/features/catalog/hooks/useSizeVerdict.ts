@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { fetchSizeVerdict } from "../api";
-import type { MemberDog, ProductSizeVerdict } from "../types";
+import { fetchSizeVerdict, type ProductSizeVerdict } from "@/entities/product/sizeVerdict";
+import type { MemberDog } from "../types";
 
 type State = { status: "loading" } | { status: "failed" } | { status: "ready"; verdict: ProductSizeVerdict };
 
