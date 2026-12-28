@@ -1,6 +1,7 @@
 // 강아지 뼈대를 움직인다: 숨쉬기·꼬리는 항상, 걷기·바닥 핥기는 시켰을 때만.
 // 좌표: 앞 = +Z, 위 = +Y, 강아지의 왼쪽 = +X. X축으로 +회전하면 앞쪽이 아래로 내려간다.
 import * as THREE from 'three';
+import { DROOP } from './ears.js';
 
 const D2R = Math.PI / 180, TAU = Math.PI * 2;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -52,7 +53,7 @@ export class Motion {
     this.resize(bones, scale);
     this.now = new Float32Array(bones.length * 12); this.late = new Float32Array(bones.length * 12); this.first = true;
     this.time = 0; this.walk = 0; this.lick = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
-    this.breath = 0; this.breathPhase = 0; this.low = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
+    this.breath = 0; this.breathPhase = 0; this.low = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.earGather = [0, 0]; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
     this.calmSway();
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];
   }
@@ -138,7 +139,8 @@ export class Motion {
       const e = clamp(this.earLag[i], -75, 25) * this.earSwing;   // 선 귀는 고개를 숙여도 거의 처지지 않는다
        const out = i ? -1 : 1;
       const lean = Math.max(out * spring(this.earSide[i], out * flap - push, SWAY.earSpring, dt) * loose, -SWAY.earInward);   // 바깥쪽이 +
-      rot(n, e - out * front * loose, 0, out * (1.5 * S2 * w + Math.abs(e) * 0.08 + lean)); B[n].updateMatrixWorld(true);
+      const most = this.earGather[i], tuck = most * step(0, DROOP, -e);   // 고개를 숙인 만큼 얼굴 쪽으로 모은다(ears.js)
+      rot(n, e - out * front * loose, 0, out * (1.5 * S2 * w + (most ? 0 : Math.abs(e) * 0.08) - tuck + lean)); B[n].updateMatrixWorld(true);
     });
 
     const phase = { hL: 0, fL: 0.75, hR: 0.5, fR: 0.25 };

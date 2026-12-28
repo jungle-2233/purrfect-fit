@@ -15,6 +15,9 @@ from .shape import fold, length, shift, smin, step, together
 from .table import T
 
 log = logging.getLogger(__name__)
+# 처진 귀는 사진을 찍은 순간 들려 있을 때가 많아, 윤곽에 맞춘 값을 서 있을 때의 귀로 되돌린다
+PERK = 9  # 이 각도나 품종 값에서 5도까지만 더 벌어진다
+WIDE = 0.42  # 반폭은 길이의 이만큼까지
 
 
 def fit(job):
@@ -793,6 +796,9 @@ def fit(job):
             cams[k] = c0[k] + x[nk + 6 * i : nk + 6 * i + 6] * xs[k]
         say(it, "cost", round(s.cost, 2), {k: len(sel[k]) for k in names}, round(time.time() - t0))
     F = {**base, **{k: float(v) for k, v in zip(KEYS, B0 + np.clip(x[:nk], -2.6, 2.6) * sg)}}
+    if B.FLAT and B.kind == "drop":
+        F["eo"] = min(F["eo"], max(e["out"], PERK) + 5)
+        F["ew"] = min(F["ew"], WIDE * F["el"])
     V["face"] = F
     say("값", {k: (round(F[k], 4), round(float(z), 1)) for k, z in zip(KEYS, x[:nk])})
     return V, {

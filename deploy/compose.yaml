@@ -62,7 +62,7 @@ services:
     mem_limit: 4g # 만들 때 약 1.8GB를 쓰고, 나머지는 모델 파일을 읽어 두는 자리다
     cpu_shares: 256 # 사이트가 바쁠 때만 CPU를 양보한다 (기본값 1024)
     environment:
-      DOG_MAKER_DIR: /dogs # 만든 3D를 7일 둔다. 새로 배포해도 남는다
+      DOG_MAKER_DIR: /dogs # 만든 3D를 두는 곳. 새로 배포해도 남는다
     volumes:
       - models:/models
       - dogs:/dogs

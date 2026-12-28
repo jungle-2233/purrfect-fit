@@ -7,6 +7,7 @@ import base64
 import copy
 import io
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -54,6 +55,17 @@ class Shape(unittest.TestCase):
 
 
 class Ear(unittest.TestCase):
+    def test_upper_half_of_a_hanging_ear_touches_the_head(self):
+        y, x = np.meshgrid(np.linspace(-0.25, -0.12, 60), np.linspace(0, 0.13, 130))
+        for breed in ("beagle", "dachshund", "great dane"):
+            with self.subTest(breed=breed):
+                dog = Any().load(T[breed])
+                for down in (0.1, 0.3):  # 귀가 붙은 자리에서 귀 길이의 몇 배 아래인지
+                    z = np.full(x.shape, dog.P["eh"] - down * dog.P["el"])
+                    points = np.stack([x, y, z], -1).astype(np.float32)
+                    ear = points[dog.ear_field(points) < 0]
+                    self.assertLess(np.minimum(*dog.bones(ear)).min(), -0.002)
+
     def test_only_skin_near_the_ear_follows_it(self):
         """귀에서 먼 어깨 살이 귀를 따라가면 옷에 안 가려지고, 고개를 숙일 때 늘어난다"""
         side = (
@@ -163,6 +175,16 @@ class Server(unittest.TestCase):
         with mock.patch.object(time, "time", return_value=time.time() + server.KEEP_SECONDS + 60):
             server._clean()
         self.assertFalse(old.exists())
+
+    def test_dog_that_is_still_looked_at_is_kept(self):
+        dog_id = self.ask()
+        self.work_once(lambda photos, on_step, weight: b"dog")
+        file = server._file(dog_id)
+        long_ago = time.time() - server.KEEP_SECONDS - 60
+        os.utime(file, (long_ago, long_ago))
+        self.assertEqual(json_of(server.status(uuid.UUID(dog_id)))["status"], "done")
+        server._clean()
+        self.assertTrue(file.exists())
 
 
 if __name__ == "__main__":

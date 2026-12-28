@@ -277,9 +277,22 @@ def refine(job, V, C):
                 prof=[round(min(v, 0.90 * nk), 4) for v in (top, mid, side, low, jaw)],
                 hang=round(float(step(0.022, 0.040, np.float32(side))), 2),
                 seen=n,
+                puff=round(
+                    (0.35 if V["ear"]["type"] == "drop" and side < 0.026 else 0.5)
+                    * side
+                    * (c["type"] == "dense"),
+                    4,
+                ),
             )
             # 선 귀 옆으로 길게 늘어진 머리털(요크셔테리어처럼): 양쪽이 비슷하게 부푼 만큼
         V["fall"] = None
+        if (
+            V["ear"]["type"] == "drop"
+            and c["type"] in ("long", "wavy", "wire")
+            and not c.get("round")
+            and np.mean(c["L"][4]) > 0.045
+        ):  # 올드 잉글리시 쉽독처럼 얼굴 털이 아주 긴 강아지: 늘어진 귀에 가려 윤곽으로는 못 재서 머리털 길이로 정한다
+            V["fall"] = round(float(np.clip(0.5 * np.mean(c["L"][4]), 0, 0.040)), 4)
         if V["ear"]["type"] != "drop" and c["type"] in ("long", "wavy") and c.get("round") != 2:
             w = []
             for k, yaw, h, ang, ear, Q in o:
