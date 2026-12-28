@@ -31,6 +31,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import Field
 
+from .memory import give_back, share_heap
+
 HOST, PORT = "127.0.0.1", 8200
 MAX_WAITING = 5  # 이보다 많이 밀리면 받지 않는다
 VERSION = 2  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
@@ -117,6 +119,7 @@ def work_on(dog_id: str) -> None:
     job.status = "working"
     _make(dog_id, job)
     job.photos = None
+    give_back()
     _clean()
 
 
@@ -144,6 +147,7 @@ def _work() -> None:
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    share_heap()
     FOLDER.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=_work, daemon=True).start()
     yield

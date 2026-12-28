@@ -195,7 +195,7 @@ export function parseUserUtteranceMock(
   return {
     intent: isModify ? "modify_condition" : "search",
     replyMessage: hasSafety
-      ? "안전 관련 조건(알레르기 등)은 보호자 확인 전까지 프로필에 저장하지 않습니다. 아래 확인 바에서 승인 여부를 선택해 주세요."
+      ? "알레르기 관련 조건은 확인 후 이번 대화에만 적용할 수 있어요."
       : "입력한 말에서 확인된 조건만 반영 후보로 정리했습니다.",
     extractedConditions,
     proposedChanges,

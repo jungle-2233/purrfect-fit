@@ -6,6 +6,7 @@ import { ShopHeader } from "@/components/ShopHeader";
 import { ApiError } from "@/lib/apiClient";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
 import { related, selectProducts, vestId } from "../catalog";
+import { isEdible } from "../petFit";
 import { reviewSummary } from "../productInfo";
 import { AskPetLabel } from "./AskPetLabel";
 import { CategoryNav } from "./CategoryNav";
@@ -13,10 +14,14 @@ import { PetFitCards } from "./PetFitCards";
 import { ProductGrid } from "./ProductGrid";
 import { ProductSpecs } from "./ProductSpecs";
 import { ProductOptions } from "./ProductOptions";
+import { RecommendedProductOptions } from "./RecommendedProductOptions";
 import { SizeVerdictCard } from "./SizeVerdictCard";
 import { VestGallery } from "./VestGallery";
 
-export async function ProductDetail({ productId }: { productId: string }) {
+export async function ProductDetail({ productId, recommendation }: {
+  productId: string;
+  recommendation?: { petId: string; sizeId?: string; needsCheck?: boolean; checkAction?: string };
+}) {
   const detail = await getProduct(productId).catch(error => {
     if (error instanceof ApiError && [404, 422].includes(error.status)) notFound();
     throw error;
@@ -24,10 +29,13 @@ export async function ProductDetail({ productId }: { productId: string }) {
   const item = purchaseProduct(detail);
   const vest = productId === vestId;
   const review = reviewSummary(productId);
+  const edible = isEdible(item);
+  const recommendedFoodPetId = edible ? recommendation?.petId : undefined;
+  const fitCards = !vest && <PetFitCards item={item} recommendedPetId={recommendedFoodPetId} />;
 
   return (
     <div className="min-h-screen bg-white text-[#18231d]">
-      <ShopHeader />
+      <ShopHeader showRegisteredPet={Boolean(recommendation)} />
       <CategoryNav active={item.category} />
       <main className="mx-auto max-w-[1440px] px-5 pb-20 xl:px-[120px]">
         <div className="my-5 flex flex-wrap items-center gap-3 rounded-xl bg-[#f4f8f5] p-3 text-xs font-bold text-safe">
@@ -55,13 +63,19 @@ export async function ProductDetail({ productId }: { productId: string }) {
               <p className="text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
               {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
-            <ProductOptions item={item}>
-              {item.option === "사이즈" && <SizeVerdictCard item={item} />}
-              {!vest && <PetFitCards item={item} />}
-            </ProductOptions>
+            {recommendation && !edible && (recommendation.sizeId || recommendation.needsCheck) ? (
+              <RecommendedProductOptions item={item} {...recommendation}>
+                {fitCards}
+              </RecommendedProductOptions>
+            ) : (
+              <ProductOptions item={item}>
+                {item.option === "사이즈" && <SizeVerdictCard item={item} />}
+                {fitCards}
+              </ProductOptions>
+            )}
           </section>
         </div>
-        <ProductSpecs detail={detail} item={item} />
+        <ProductSpecs detail={detail} item={item} recommendedPetId={recommendedFoodPetId} />
         <section className="mt-10 border-t border-surface-border pt-8">
           <h2 className="mb-5 text-xl font-black">함께 보기 좋은 상품</h2>
           <ProductGrid items={selectProducts(related.filter(id => id !== productId))} />

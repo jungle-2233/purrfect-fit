@@ -13,6 +13,7 @@ from . import white
 from .breeds import Ctx
 from .cam import Ro, proj
 from .dino import MEAN, STD, dino_model, each
+from .memory import in_pieces
 from .shape import CORES, PARTS, V, eye_gap, fold, grad, nrm, sdf, step, weights
 from .table import BLUE_EYED, DARK_BACK, PATTERNED
 from .views import splat
@@ -1121,9 +1122,14 @@ def paint(job, V, C_, B, b, seen=None):
     PT = np.r_[PM, PM]
     qn = np.c_[root, G * 0.014]
     d, i = cKDTree(X).query(qn, k=32, workers=CORES)
-    s = np.maximum(d[:, 5:6] * 0.7, 0.006)
-    a = np.exp(-((d / s) ** 2)) * CF[i] ** 5 * ((PT[i] * part[:, None]).sum(2) + 0.02)
-    body = np.exp((PC[i] * a[..., None]).sum(1) / a.sum(1)[:, None])
+
+    def near_color(at):
+        s = np.maximum(d[at, 5:6] * 0.7, 0.006)
+        a = np.exp(-((d[at] / s) ** 2)) * CF[i[at]] ** 5
+        a = a * ((PT[i[at]] * part[at, None]).sum(2) + 0.02)
+        return np.exp((PC[i[at]] * a[..., None]).sum(1) / a.sum(1)[:, None])
+
+    body = in_pieces(near_color, len(qn))
     if n:
         a_, w_ = RF
         o = w_ > 0.05

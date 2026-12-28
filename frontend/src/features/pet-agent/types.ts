@@ -1,10 +1,38 @@
-import type { MockPetProfile } from "@/entities/pet/types";
+import type { ProductSummary } from "@/entities/product/api";
 import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/product/types";
 
 export type { CatalogProduct, ProductCategory, ReviewInfo };
 
 
 export type RecommendationBucket = "recommended" | "needs_check" | "excluded";
+
+export interface ClothingRecommendation {
+  productId: string;
+  name: string;
+  price: number;
+  imageUrl: string;
+  reasons: string[];
+  conflictReasons: string[];
+  needsCheckAction: string | null;
+  size: {
+    recommendedSizeId: string | null;
+    availability: "available" | "sold_out" | "unlinked" | null;
+  };
+}
+
+export interface ClothingTurnResponse {
+  status: "evaluated" | "searched" | "clarification";
+  petId: string;
+  reply: string;
+  conditions: string[];
+  nextAction: string | null;
+  catalogMatches: { items: ProductSummary[]; total: number } | null;
+  result: {
+    recommended: ClothingRecommendation[];
+    needsCheck: ClothingRecommendation[];
+    excluded: ClothingRecommendation[];
+  } | null;
+}
 
 export type IntentKind =
   | "search"
@@ -33,19 +61,16 @@ export interface ActiveCondition {
 }
 
 export type ProposalRisk = "preference" | "safety";
-export type ProposalScope = "session_only" | "profile_save";
 export type ProposalStatus = "pending_confirm" | "applied" | "cancelled";
 
 export interface ProfileProposal {
   id: string;
   risk: ProposalRisk;
-  scope: ProposalScope;
   status: ProposalStatus;
   kind: "exclude_ingredient" | "dislike_fit" | "like_trait";
   label: string;
   value: string;
   sourceQuote: string;
-  beforePetSnapshot: MockPetProfile | null;
 }
 
 export interface EvaluatedProduct {

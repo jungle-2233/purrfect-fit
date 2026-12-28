@@ -2,4 +2,5 @@
 !requirements.txt
 !pyproject.toml
 !src/dog_look
+!src/dog_maker
 **/__pycache__
