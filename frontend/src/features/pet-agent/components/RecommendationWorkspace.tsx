@@ -8,7 +8,9 @@ import { useBriefNotice } from "../hooks/useBriefNotice";
 import { useClothingTurn } from "../hooks/useClothingTurn";
 import { useRecommendationWorkspace, type ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../hooks/useSavedWorkspace";
+import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
+import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
@@ -94,6 +96,7 @@ function Workspace({ start, profile }: {
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
   const { noticeText, showNotice } = useBriefNotice();
   const { wornProductId, stageRef, onCardAction } = useCardAction(showNotice);
+  useReadyOutfits(profile, tryOnIds(view, homeProducts, resultTurn?.answer), wornProductId);
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
