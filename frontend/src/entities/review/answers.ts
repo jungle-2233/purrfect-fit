@@ -20,6 +20,11 @@ export const CHOICES: Record<string, { code: string; label: string }[]> = {
     { code: "upset", label: "탈이 났어요" },
     { code: "unsure", label: "잘 모르겠어요" },
   ],
+  kibble_size: [
+    { code: "small", label: "작았어요" },
+    { code: "just_right", label: "적당했어요" },
+    { code: "large", label: "컸어요" },
+  ],
   comfort: [
     { code: "comfortable", label: "편해했어요" },
     { code: "awkward", label: "조금 어색해했어요" },

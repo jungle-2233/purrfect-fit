@@ -10,7 +10,7 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { toDotDate } from "@/lib/date";
 import { useMyReviews } from "../hooks/useMyReviews";
 import { findProduct } from "../productInfo";
-import { isDelivered } from "../reviews";
+import { isDelivered, photoChanges } from "../reviews";
 import type { MyReview, Purchase } from "../types";
 import { MyPageFrame } from "./MyPageFrame";
 import { ProductLine } from "./ProductLine";
@@ -106,11 +106,12 @@ export function ReviewPage() {
     document.getElementById("tab-written")?.focus();
   }
 
-  async function saveEdit(reviewId: string, answers: Record<string, string>, rating: number, text: string) {
-    await editReview(reviewId, { answers, rating, content: text.trim() || null });
+  async function saveEdit(review: MyReview, answers: Record<string, string>, rating: number, text: string, photos: string[]) {
+    const { removed, added } = photoChanges(review, photos);
+    const failed = await editReview(review.id, { answers, rating, content: text.trim() || null }, removed, added);
     flushSync(() => {
       setEditing(null);
-      setMessage("후기를 고쳤어요.");
+      setMessage(failed ? `후기를 고쳤어요. 사진 ${failed}장은 바꾸지 못했어요.` : "후기를 고쳤어요.");
     });
     document.getElementById("tab-written")?.focus();
   }
@@ -167,9 +168,9 @@ export function ReviewPage() {
           key={editing.id}
           purchase={editing}
           dog={dog}
-          initial={{ answers: editing.answerCodes, rating: editing.rating, text: editing.text }}
+          initial={{ answers: editing.answerCodes, rating: editing.rating, text: editing.text, imageUrls: editing.imageUrls }}
           onClose={() => setEditing(null)}
-          onSubmit={(answers, rating, text) => saveEdit(editing.id, answers, rating, text)}
+          onSubmit={(answers, rating, text, photos) => saveEdit(editing, answers, rating, text, photos)}
         />
       )}
       {writing && dog && (

@@ -52,6 +52,7 @@ CODES = [
     ("REVIEW_ASPECT", "comfort", "착용감"),
     ("REVIEW_ASPECT", "appetite", "먹은 정도"),
     ("REVIEW_ASPECT", "after_eating", "먹은 뒤"),
+    ("REVIEW_ASPECT", "kibble_size", "알갱이 크기"),
     ("REVIEW_ASPECT", "satisfaction", "만족도"),
     ("REVIEW_ASPECT", "shrink", "세탁 후 줄어듦"),
     ("REVIEW_ASPECT", "static", "정전기"),
@@ -72,6 +73,10 @@ CODES = [
     ("REVIEW_AFTER_EATING", "fine", "괜찮았어요"),
     ("REVIEW_AFTER_EATING", "upset", "탈이 났어요"),
     ("REVIEW_AFTER_EATING", "unsure", "잘 모르겠어요"),
+    # 사료와 간식에만 묻는다. 영양제에는 묻지 않는다
+    ("REVIEW_KIBBLE_SIZE", "small", "작았어요"),
+    ("REVIEW_KIBBLE_SIZE", "just_right", "적당했어요"),
+    ("REVIEW_KIBBLE_SIZE", "large", "컸어요"),
     ("REVIEW_SATISFACTION", "good", "마음에 들어요"),
     ("REVIEW_SATISFACTION", "ok", "보통이에요"),
     ("REVIEW_SATISFACTION", "bad", "아쉬워요"),

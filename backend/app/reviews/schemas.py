@@ -50,6 +50,7 @@ class ReviewRead(ApiModel):
     size_label: str | None
     aspects: list[dict[str, str]] | None
     image_urls: list[str]
+    image_ids: list[UUID]  # image_urls와 같은 순서의 사진 번호. 사진을 지울 때 쓴다
 
 
 class ReviewList(ApiModel):

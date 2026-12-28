@@ -15,9 +15,9 @@ type Props = {
   /** 새로 쓸 때는 이 아이의 후기로 남는다. 고칠 때는 처음 쓴 아이가 바뀌지 않아 이름만 쓴다. */
   dog: DogProfile | null;
   /** 고칠 후기에 이미 저장된 값. 없으면 새로 쓰는 것이다. */
-  initial?: { answers: Record<string, string>; rating: number | null; text: string };
+  initial?: { answers: Record<string, string>; rating: number | null; text: string; imageUrls: string[] };
   onClose: () => void;
-  /** answers는 속성 이름과 답 코드다. 예: { size: "just_right" }. photos는 새로 쓸 때 고른 사진의 data URL이다. */
+  /** answers는 속성 이름과 답 코드다. 예: { size: "just_right" }. photos는 창에 남은 사진이다. 새로 고른 사진은 data URL이고, 고칠 때는 저장된 사진 주소가 섞여 있다. */
   onSubmit: (answers: Record<string, string>, rating: number, text: string, photos: string[]) => Promise<void>;
 };
 
@@ -38,7 +38,8 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
   const title = initial ? "후기 고치기" : "후기 쓰기";
   const [step, setStep] = useState<1 | 2>(1);
   const [text, setText] = useState(initial?.text ?? "");
-  const [photos, setPhotos] = useState<string[]>([]);
+  // 고칠 때는 저장된 사진 주소로 시작하고, 새로 고른 사진은 data URL로 더해진다.
+  const [photos, setPhotos] = useState<string[]>(initial?.imageUrls ?? []);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -131,8 +132,7 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
             className="w-full resize-none rounded-[10px] border border-(--line) bg-(--field) p-3.5 text-sm outline-(--brand) placeholder:text-(--sub)"
           />
           <p className="mb-2 text-right text-xs text-(--sub)">{text.length} / {MAX_TEXT}</p>
-          {/* shortcut: 사진은 새로 쓸 때만 올린다. 고칠 때 더하거나 빼려면 사진 지우기 API가 필요하다 */}
-          {!initial && <ReviewPhotoPicker photos={photos} onChange={setPhotos} />}
+          <ReviewPhotoPicker photos={photos} onChange={setPhotos} />
           <ErrorText id="review-error">{error}</ErrorText>
           <div className="mt-5 flex justify-between">
             <button type="button" onClick={() => setStep(1)} className={`${button} border border-(--line)`}>이전</button>

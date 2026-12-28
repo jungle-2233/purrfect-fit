@@ -1,4 +1,4 @@
-const pages = new Set(["/", "/products", "/pet-agent", "/dog-profile", "/login", "/size-check"]);
+const pages = new Set(["/", "/products", "/pet-agent", "/dog-profile", "/login"]);
 
 export function cartReturnPath(from: string | string[] | undefined, products: { productId: string }[]) {
   if (typeof from !== "string") return "/";

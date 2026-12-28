@@ -20,6 +20,7 @@ export type SavedReview = {
   rating: number | null;
   text: string;
   imageUrls: string[];
+  imageIds: string[]; // imageUrls와 같은 순서의 사진 번호. 사진을 지울 때 쓴다
 };
 
 /** 화면에 보여 줄 내 후기. answers는 화면 문구이고, answerCodes와 questions는 고칠 때 쓴다. */
@@ -35,6 +36,7 @@ export type MyReview = {
   rating: number | null;
   text: string;
   imageUrls: string[];
+  imageIds: string[];
 };
 
 /** 후기 모음에 보여 줄 상태. login은 로그인해야 볼 수 있다는 뜻이다. */
