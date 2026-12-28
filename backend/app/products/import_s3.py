@@ -1,6 +1,6 @@
-"""python -m app.products.import_s3 raw/products-617.json [--apply]
+"""python -m app.products.import_s3 raw/products-617-v2.json [--apply]
 
-기본 실행은 INSERT까지 검증하고 롤백한다. --apply를 붙이면 전체를 한 번에 커밋한다.
+신규 상품과 원료를 검증하고 롤백한다. --apply를 붙이면 별칭 동기화까지 한 번에 커밋한다.
 """
 
 import argparse
@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.db import engine
 from app.core.storage import _s3
-from app.products.seed import ImageBlock, parse_products, seed_products
+from app.products.aliases import sync_aliases
+from app.products.seed import ImageBlock, insert_products, parse_products
+from app.products.service import save_ingredients
 
 MAX_BYTES = 16 * 1024 * 1024
 
@@ -41,10 +43,17 @@ def import_catalog(data: bytes, *, apply: bool = False) -> tuple[int, int]:
             ):
                 raise ValueError(f"{p.product_id}: 상세 이미지 경로 오류")
     with Session(engine) as db, db.begin() as transaction:
-        added = seed_products(db, rows)
+        inserted = insert_products(db, rows)
+        targets = [p for p in inserted if p.raw_ingredients]
+        if targets:
+            sync_aliases(db)
+        for product in targets:
+            # save_ingredients의 commit은 저장점까지만 적용한다.
+            with Session(db.connection(), join_transaction_mode="create_savepoint") as nested:
+                save_ingredients(nested, product.product_id)
         if not apply:
             transaction.rollback()
-    return added, len(rows) - added
+    return len(inserted), len(rows) - len(inserted)
 
 
 def main() -> None:

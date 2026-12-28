@@ -195,12 +195,17 @@ def load_products() -> list[SeedProduct]:
 
 def seed_products(db: Session, rows: list[SeedProduct]) -> int:
     """기존 상품의 가격, 옵션, 재고를 그대로 둔다. 호출자가 트랜잭션을 관리한다."""
+    return len(insert_products(db, rows))
+
+
+def insert_products(db: Session, rows: list[SeedProduct]) -> list[SeedProduct]:
+    """INSERT에 성공한 상품만 반환한다. UUID 충돌로 건너뛴 상품은 제외한다."""
     categories = db.scalars(select(CommonCode.code).where(CommonCode.group_code == "CATEGORY"))
     missing = {p.category for p in rows}.difference(categories)
     if missing:
         raise ValueError(f"미등록 CATEGORY: {sorted(missing)}. app.codes.seed 실행 여부 확인")
 
-    added = 0
+    added = []
     for p in rows:
         values = p.model_dump(
             exclude={"product_id", "source_product_id", "source_image_path", "sizes", "options"}
@@ -230,7 +235,7 @@ def seed_products(db: Session, rows: list[SeedProduct]) -> int:
                     **option.model_dump(exclude={"size_label"}),
                 )
             )
-        added += 1
+        added.append(p)
     db.flush()
     return added
 
