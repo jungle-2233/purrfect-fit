@@ -67,6 +67,12 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     setText("");
     inputRef.current?.focus({ preventScroll: true });
   };
+  const stop = () => {
+    if (turn) setText((current) => current || turn.text); // 고쳐서 다시 보낼 수 있게 남긴다
+    chat.stop();
+    inputRef.current?.focus({ preventScroll: true });
+  };
+  const facts = [["목", pet?.neckCm], ["가슴", pet?.chestCm], ["등", pet?.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
   const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
@@ -80,7 +86,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
       >
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
-            <TalkLog chat={chat} turn={turn} needsLogin={profile.status === "ready" && profile.needsLogin}
+            <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onRetry={() => send(turn.text)} onStartOver={startOver} />
           ) : (
             <StageIntro isWearing={wornProductId !== null} notice={notice} />
@@ -110,7 +116,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <div className="mx-auto w-full max-w-[760px] [grid-area:bar]">
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
-            text={text} onChange={setText} onSend={() => send(text)} isBusy={isBusy} />
+            text={text} onChange={setText} onSend={() => send(text)}
+            onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy} />
           {!turn && <div className="mt-2 lg:-mb-3"><AskHints isBusy={isBusy} onAsk={send} /></div>}
         </div>
       </div>
