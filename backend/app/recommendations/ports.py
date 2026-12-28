@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
 from app.pets.schemas import PetRead
 from app.products.ingredients import normalize_name, read_ingredients
@@ -17,7 +18,6 @@ from app.products.models import (
     ProductSize,
 )
 from app.products.schemas import Ingredient, Option, ProductDetail, Size
-from app.products.service import image_url
 from app.recommendations.schemas import (
     AllergyStatus,
     ReviewSummaryItem,
@@ -616,7 +616,7 @@ def load_visible_products(
             brand=product.brand,
             category=product.category,
             price=product.price,
-            image_url=image_url(product.s3_key),
+            image_url=build_public_image_url(product.s3_key),
             is_sold_out=is_sold_out,
             sizes=sizes_by_product[product.id],
             options=options,
