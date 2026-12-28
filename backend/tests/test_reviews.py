@@ -53,7 +53,7 @@ def client(db, user):
     app.dependency_overrides.clear()
 
 
-def buy(db, user, category="clothes", size_label="M"):
+def buy(db, user, category="clothes", size_label="M", status="delivered"):
     """상품 하나를 만들고 그 보호자가 산 것으로 넣는다. 구매한 상품을 돌려준다."""
     product = Product(name="겨울 패딩", brand="테스트", category=category, price=10000, s3_key="a")
     db.add(product)
@@ -89,6 +89,7 @@ def buy(db, user, category="clothes", size_label="M"):
         option=option.name,
         quantity=1,
         unit_price=10000,
+        status=status,
     )
     db.add(item)
     db.commit()
@@ -247,6 +248,7 @@ def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
             "name": "겨울 패딩",
             "option": "M",
             "purchasedOn": "2026-12-02",
+            "status": "delivered",
             "reviewId": None,
             "questions": ["size", "comfort"],
         }
@@ -278,3 +280,18 @@ def test_questions_from_my_purchases_are_what_the_review_accepts(client, db, use
             "rating": 5,
         }
         assert client.post("/api/reviews", json=body).status_code == 201, purchase
+
+
+@pytest.mark.parametrize("status", ["new", "preparing", "shipping"])
+def test_review_waits_until_the_item_is_delivered(client, db, user, status):
+    item = buy(db, user, status=status)
+    pet_id = add_pet(client)
+    assert client.get("/api/orders/me").json()[0]["status"] == status
+
+    response = write(client, item, pet_id)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "배송이 끝난 상품에만 후기를 쓸 수 있습니다."}
+
+    item.status = "delivered"
+    db.commit()
+    assert write(client, item, pet_id).status_code == 201

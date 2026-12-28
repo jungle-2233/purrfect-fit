@@ -263,6 +263,7 @@ def list_purchases(db: Session, user_id: UUID) -> list[PurchaseRead]:
             option=item.option,
             # 자정 무렵 주문도 보호자가 본 날짜로 보이게 한국 시간으로 바꾼다
             purchased_on=created_at.astimezone(ZoneInfo("Asia/Seoul")).date(),
+            status=item.status,
             review_id=review_id,
             questions=questions_for(category, size_id is not None),
         )
