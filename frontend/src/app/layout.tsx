@@ -4,6 +4,7 @@ import "./globals.css";
 import { CartDialog } from "@/components/CartDialog";
 import { CartMergeNotice } from "@/features/cart/components/CartMergeNotice";
 import { CartScreen } from "@/features/cart/components/CartScreen";
+import { EarlyOutfits } from "@/features/pet-agent/try-on/EarlyOutfits";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col has-[dialog:modal]:overflow-hidden">
         <CartMergeNotice />
         <CartDialog content={<CartScreen popup />}>{children}</CartDialog>
+        <EarlyOutfits />
       </body>
     </html>
   );

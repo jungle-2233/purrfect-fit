@@ -1,5 +1,5 @@
 // 옷이 강아지보다 클 때: 사이즈표의 치수대로 재단한 천을 몸에 걸치고, 남는 만큼 배와 옆, 엉덩이로 늘어지게 한다.
-import { blur, clamp, COLS, mix, smooth } from "./grid.js";
+import { blur, clamp, COLS, length3, mix, smooth } from "./grid.js";
 import { keepOut, settle } from "./settle.js";
 import { steady } from "./steady.js";
 
@@ -195,8 +195,12 @@ function* unfold(body, pos, rows) {
 }
 
 /** 점마다의 자리에서 한 축(k)의 값만 모은다 */
-const axisOf = (pos, k) => Float32Array.from({ length: pos.length / 3 }, (_, e) => pos[e * 3 + k]);
-const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+function axisOf(pos, k) {
+  const list = new Float32Array(pos.length / 3);
+  for (let e = 0; e < list.length; e++) list[e] = pos[e * 3 + k];
+  return list;
+}
+const dist = (a, b) => length3(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** 한 줄의 반쪽(등 가운데 → 배 가운데)을 drop만큼 처지게 해서 line에 담고 길이를 돌려준다. */
 function halfRow(base, i, drop, line) {
@@ -215,18 +219,30 @@ function halfRow(base, i, drop, line) {
 }
 
 function normals(pos, rows) {
-  const nor = new Float32Array(pos.length),
-    at = (i, c, k) => pos[(clamp(i, 0, rows - 1) * COLS + ((c + COLS) % COLS)) * 3 + k];
-  for (let i = 0; i < rows; i++)
+  const nor = new Float32Array(pos.length);
+  for (let i = 0; i < rows; i++) {
+    const up = Math.max(i - 1, 0) * COLS,
+      down = Math.min(i + 1, rows - 1) * COLS;
     for (let c = 0; c < COLS; c++) {
-      const a = [0, 1, 2].map((k) => at(i, c + 1, k) - at(i, c - 1, k)),
-        b = [0, 1, 2].map((k) => at(i + 1, c, k) - at(i - 1, c, k)),
-        n = [b[1] * a[2] - b[2] * a[1], b[2] * a[0] - b[0] * a[2], b[0] * a[1] - b[1] * a[0]],
-        l = Math.hypot(...n) || 1;
-      nor.set(
-        n.map((v) => v / l),
-        (i * COLS + c) * 3,
-      );
+      const o = (i * COLS + c) * 3,
+        right = (i * COLS + ((c + 1) % COLS)) * 3,
+        left = (i * COLS + ((c + COLS - 1) % COLS)) * 3,
+        below = (down + c) * 3,
+        above = (up + c) * 3,
+        ax = pos[right] - pos[left],
+        ay = pos[right + 1] - pos[left + 1],
+        az = pos[right + 2] - pos[left + 2],
+        bx = pos[below] - pos[above],
+        by = pos[below + 1] - pos[above + 1],
+        bz = pos[below + 2] - pos[above + 2],
+        x = by * az - bz * ay,
+        y = bz * ax - bx * az,
+        z = bx * ay - by * ax,
+        l = length3(x, y, z) || 1;
+      nor[o] = x / l;
+      nor[o + 1] = y / l;
+      nor[o + 2] = z / l;
     }
+  }
   return nor;
 }

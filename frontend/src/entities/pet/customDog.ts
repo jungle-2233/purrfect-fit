@@ -37,11 +37,14 @@ function read(petId: string): CustomDog | null {
   }
 }
 
-/** 이 사진으로 만들어 둔 3D가 적혀 있는지. 아직 만드는 중일 수도 있다. */
-export function hasCustomDog(petId: string, photoKey: string): boolean {
+/** 이 사진으로 만들어 둔 3D의 폴더 주소. 아직 만드는 중일 수도 있다. 없으면 null */
+export function savedCustomDogUrl(petId: string, photoKey: string): string | null {
   const saved = read(petId);
-  return saved !== null && saved.photoKey === photoKey && saved.id !== null;
+  return saved?.id && saved.photoKey === photoKey ? customDogUrlOf(saved.id) : null;
 }
+
+/** 이 사진으로 만들어 둔 3D가 적혀 있는지. 아직 만드는 중일 수도 있다. */
+export const hasCustomDog = (petId: string, photoKey: string) => savedCustomDogUrl(petId, photoKey) !== null;
 
 function write(petId: string, dog: CustomDog) {
   try {

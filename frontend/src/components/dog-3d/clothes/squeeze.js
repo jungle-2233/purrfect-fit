@@ -1,5 +1,5 @@
 // 작은 옷이 몸을 조이는 모습. 옷 밑의 살과 털은 눌려 들어가고, 눌린 만큼 옷 가장자리 바로 밖이 볼록하게 밀려 나온다.
-import { blur, clamp, COLS, mix, smooth } from "./grid.js";
+import { blur, clamp, COLS, length3, mix, smooth } from "./grid.js";
 
 const MOST = 0.015; // 살이 눌려 들어가는 깊이의 한도(m)
 const STRETCH = 1.02; // 옷감이 늘어나 주는 정도. 그래도 모자라면 살이 눌린다
@@ -58,14 +58,18 @@ export function squeeze(body, { deep, share, rows, sAt, hole, top, legged = () =
     pos = body.pos.slice(),
     marks = new Int8Array((pos.length / 3) * 4),
     dent = (x, y, z) => {
-      const [s, c] = body.polar(x, y, z);
-      return body.read(press, s, c);
+      const at = body.polar(x, y, z);
+      return body.read(press, at[0], at[1]);
     };
   /** 옷에 눌리는 살인지. 몸통에서 떨어져 있거나 따로 움직이는 살이면 0에 가깝다 */
-  const partOf = ([x, y, z], bones, wgts, o) => {
-    const [s, c, r] = body.polar(x, y, z);
+  const partOf = (p, bones, wgts, o) => {
+    const at = body.polar(p[0], p[1], p[2]),
+      s = at[0],
+      c = at[1],
+      r = at[2];
     if (s <= 0 || s >= body.total) return 0;
-    const [w0, w1] = [wgts[o], wgts[o + 1]],
+    const w0 = wgts[o],
+      w1 = wgts[o + 1],
       free =
         (loose[bones[o]] ? w0 : 0) +
         (loose[bones[o + 1]] ? w1 : 0) +
@@ -79,19 +83,23 @@ export function squeeze(body, { deep, share, rows, sAt, hole, top, legged = () =
   const pushHair = (p, P, n, bones, wgts, o) => {
     const part = partOf(p, bones, wgts, o);
     if (part < 0.01) return 0;
-    const go = dent(...p),
-      was = [0, 0, 0],
-      now = [0, 0, 0];
+    const go = dent(p[0], p[1], p[2]);
+    let [wasX, wasY, wasZ, nowX, nowY, nowZ] = [0, 0, 0, 0, 0, 0];
     for (let k = 3; k < P.length; k += 3) {
-      const at = [P[k], P[k + 1], P[k + 2]],
-        up = (dent(p[0] + at[0], p[1] + at[1], p[2] + at[2]) - go) * part,
-        to = at.map((v, a) => v + n[a] * up - now[a]),
-        long = Math.hypot(at[0] - was[0], at[1] - was[1], at[2] - was[2]),
-        same = long / (Math.hypot(...to) || 1); // 털의 길이는 그대로다
-      for (let a = 0; a < 3; a++) {
-        was[a] = at[a];
-        now[a] = P[k + a] = now[a] + to[a] * same;
-      }
+      const x = P[k],
+        y = P[k + 1],
+        z = P[k + 2],
+        up = (dent(p[0] + x, p[1] + y, p[2] + z) - go) * part,
+        toX = x + n[0] * up - nowX,
+        toY = y + n[1] * up - nowY,
+        toZ = z + n[2] * up - nowZ,
+        same = length3(x - wasX, y - wasY, z - wasZ) / (length3(toX, toY, toZ) || 1); // 털의 길이는 그대로다
+      wasX = x;
+      wasY = y;
+      wasZ = z;
+      nowX = P[k] = nowX + toX * same;
+      nowY = P[k + 1] = nowY + toY * same;
+      nowZ = P[k + 2] = nowZ + toZ * same;
     }
     const mark = whole((go * part) / (PRESS * S));
     for (let a = 0; a < 3; a++) p[a] += (n[a] * mark * PRESS * S) / 127;
