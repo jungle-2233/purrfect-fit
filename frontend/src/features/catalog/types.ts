@@ -46,6 +46,23 @@ export type PetReview = {
   date: string;
 };
 
+/** 서버에 저장된 상품 후기 하나. 견종·몸무게·사이즈는 후기를 쓸 때의 값이다. */
+export type ProductReview = {
+  reviewId: string;
+  petId: string | null;
+  source: string; // example이면 화면에 "예시 데이터"로 표시한다
+  createdAt: string;
+  rating: number | null;
+  content: string | null;
+  answers: Record<string, string> | null; // 속성 이름과 답 코드. 예: { size: "just_right" }
+  breed: string | null; // 공통코드 BREED
+  weightKg: number | null;
+  sizeLabel: string | null;
+  imageUrls: string[];
+};
+
+export type ProductReviews = { totalCount: number; ratingAverage: number | null; reviews: ProductReview[] };
+
 /** 사이즈 판정 API의 응답. 기준은 docs/data-format/verdict.md에 있다. */
 type SizeVerdictStatus = "fit" | "ambiguous" | "unfit" | "unknown";
 type PartVerdict = { verdict: SizeVerdictStatus; slackCm: number | null };

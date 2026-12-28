@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
+from app.core.images import IMAGE_BODY, ImageUpload
 from app.reviews import service
 from app.reviews.schemas import ReviewCreate, ReviewList, ReviewRead, ReviewUpdate
 from app.users.service import CurrentUserId
@@ -43,3 +44,11 @@ def update_review(
 @router.delete("/reviews/{review_id}", status_code=204)
 def delete_review(review_id: UUID, db: DbSession, user_id: CurrentUserId) -> None:
     service.delete_review(db, user_id, review_id)
+
+
+@router.post("/reviews/{review_id}/images", status_code=201, openapi_extra=IMAGE_BODY)
+def add_image(
+    review_id: UUID, db: DbSession, user_id: CurrentUserId, image: ImageUpload
+) -> ReviewRead:
+    """후기에 사진 한 장을 더한다. 5장까지 올릴 수 있다."""
+    return service.add_image(db, user_id, review_id, image)

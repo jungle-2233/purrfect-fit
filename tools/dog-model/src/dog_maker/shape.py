@@ -492,8 +492,9 @@ def mouth(p):
     p = p + (p[..., :1] ** 2 * B.BOW) * V(0, 0, 1)  # BOW: 입꼬리가 처진 정도
     d = ell(p, c, r, rx(deg))
     f = B.flews(p, 0)
+    w = 0.0075 - 0.0040 * getattr(B, "jowl", lambda: 0.0)()
     return np.maximum(
-        d, (x - 0.0075 + 0.02 * step(0.0070, 0.0090, x)) * f + (1 - f) * -1.0
+        d, (x - w + 0.02 * step(w - 0.0005, w + 0.0015, x)) * f + (1 - f) * -1.0
     )  # 처진 윗입술은 뚫지 않는다
 
 

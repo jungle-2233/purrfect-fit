@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
+from app.core import storage
+from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
 from app.orders.models import Order, OrderItem
@@ -53,7 +55,7 @@ def client(db, user):
     app.dependency_overrides.clear()
 
 
-def buy(db, user, category="clothes", size_label="M"):
+def buy(db, user, category="clothes", size_label="M", status="delivered"):
     """상품 하나를 만들고 그 보호자가 산 것으로 넣는다. 구매한 상품을 돌려준다."""
     product = Product(name="겨울 패딩", brand="테스트", category=category, price=10000, s3_key="a")
     db.add(product)
@@ -89,6 +91,7 @@ def buy(db, user, category="clothes", size_label="M"):
         option=option.name,
         quantity=1,
         unit_price=10000,
+        status=status,
     )
     db.add(item)
     db.commit()
@@ -247,6 +250,7 @@ def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
             "name": "겨울 패딩",
             "option": "M",
             "purchasedOn": "2026-12-02",
+            "status": "delivered",
             "reviewId": None,
             "questions": ["size", "comfort"],
         }
@@ -278,3 +282,59 @@ def test_questions_from_my_purchases_are_what_the_review_accepts(client, db, use
             "rating": 5,
         }
         assert client.post("/api/reviews", json=body).status_code == 201, purchase
+
+
+@pytest.mark.parametrize("status", ["new", "preparing", "shipping"])
+def test_review_waits_until_the_item_is_delivered(client, db, user, status):
+    item = buy(db, user, status=status)
+    pet_id = add_pet(client)
+    assert client.get("/api/orders/me").json()[0]["status"] == status
+
+    response = write(client, item, pet_id)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "배송이 끝난 상품에만 후기를 쓸 수 있습니다."}
+
+    item.status = "delivered"
+    db.commit()
+    assert write(client, item, pet_id).status_code == 201
+
+
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"png"
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    """사진을 내 컴퓨터의 임시 폴더에 저장하게 한다."""
+    monkeypatch.setattr(storage, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(settings, "s3_bucket", "")
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    return tmp_path
+
+
+def test_review_photos_are_shown_in_order_up_to_five_and_removed_with_the_review(
+    client, db, user, folder
+):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    url = f"/api/reviews/{review_id}/images"
+
+    assert TestClient(app).post(url, files={"file": PNG}).status_code == 401
+    assert login(add_user(db)).post(url, files={"file": PNG}).status_code == 404  # 남의 후기
+    assert client.post(url, files={"file": b"not a photo"}).status_code == 415
+
+    first = client.post(url, files={"file": PNG})
+    assert first.status_code == 201, first.text
+    for _ in range(4):
+        urls = client.post(url, files={"file": PNG}).json()["imageUrls"]
+    assert len(urls) == 5
+    assert urls[0] == first.json()["imageUrls"][0]  # 올린 순서대로 보인다
+    assert client.get(urls[0]).content == PNG
+    assert client.post(url, files={"file": PNG}).status_code == 409  # 여섯 번째
+    assert len(list(folder.rglob("*.png"))) == 5  # 거절한 사진은 파일도 남기지 않는다
+
+    public = TestClient(app).get(f"/api/products/{item.product_id}/reviews").json()
+    assert public["reviews"][0]["imageUrls"] == urls
+    assert client.get("/api/reviews/me").json()[0]["imageUrls"] == urls
+
+    assert client.delete(f"/api/reviews/{review_id}").status_code == 204
+    assert list(folder.rglob("*.png")) == []

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -92,15 +92,23 @@ class OrderCheckout:
         checkout: dict[str, object],
         selections: list[OrderSelection],
         *,
+        idempotency_key: UUID,
         calculate_shipping: Callable[[int], int],
     ) -> UUID:
         """서버 배송비 정책을 적용하고 재고와 주문 전체를 한 번에 확정한다."""
         try:
+            if not isinstance(idempotency_key, UUID):
+                raise HTTPException(status_code=422, detail="주문 요청 키를 확인해 주세요.")
+            previous = self._replay(idempotency_key, checkout, selections)
+            if previous is not None:
+                self.db.commit()
+                return previous
             prepared = self.prepare(checkout, selections)
             shipping = calculate_shipping(prepared.subtotal)
             if type(shipping) is not int or shipping < 0:
                 raise HTTPException(status_code=500, detail="배송비를 계산하지 못했습니다.")
             order = Order(
+                idempotency_key=idempotency_key,
                 user_id=prepared.user_id,
                 subtotal=prepared.subtotal,
                 shipping=shipping,
@@ -122,6 +130,40 @@ class OrderCheckout:
             self.db.rollback()
             raise
 
+    def _replay(
+        self,
+        key: UUID,
+        checkout: dict[str, object],
+        selections: list[OrderSelection],
+    ) -> UUID | None:
+        # 아직 주문 행이 없을 때도 동일 요청은 직렬화한다. 잠금 대기 후 별도 SELECT로
+        # 먼저 커밋된 주문을 읽는다. 해시가 겹쳐도 실제 조회는 두 UUID를 모두 비교한다.
+        lock_id = func.hashtextextended(f"orders:{self.user_id}:{key}", 0)
+        self.db.execute(select(func.pg_advisory_xact_lock(lock_id)))
+        order = self.db.scalar(
+            select(Order).where(Order.user_id == self.user_id, Order.idempotency_key == key)
+        )
+        if order is None:
+            return None
+
+        data = _validate_checkout(checkout)
+        try:
+            _validate_lines(selections)
+        except OrderValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        requested: Counter[tuple[UUID, UUID]] = Counter()
+        for line in selections:
+            requested[line.product_id, line.option_id] += line.quantity
+        items = self.db.scalars(select(OrderItem).where(OrderItem.order_id == order.id))
+        saved = {(item.product_id, item.option_id): item.quantity for item in items}
+        if requested != saved or any(
+            getattr(order, field) != value for field, value in data.model_dump().items()
+        ):
+            raise HTTPException(
+                status_code=409, detail="같은 요청 키로 주문 내용을 변경할 수 없습니다."
+            )
+        return order.id
+
 
 AuthenticatedCheckout = Annotated[OrderCheckout, Depends(OrderCheckout)]
 
@@ -133,6 +175,16 @@ def validate_order(
     return data, subtotal
 
 
+def _validate_checkout(checkout: dict[str, object]) -> CheckoutInput:
+    try:
+        return CheckoutInput.model_validate(checkout)
+    except ValidationError as exc:
+        error = exc.errors(include_input=False)[0]
+        reason = error.get("ctx", {}).get("error")
+        detail = str(reason) if reason else "배송지와 결제 수단 입력값을 확인해 주세요."
+        raise HTTPException(status_code=422, detail=detail) from None
+
+
 def _validate_order(
     db: Session,
     checkout: dict[str, object],
@@ -141,13 +193,7 @@ def _validate_order(
     deduct: bool = False,
 ) -> tuple[CheckoutInput, int, list[OrderItem]]:
     """주문 저장 전 배송지·결제 수단과 상품을 확인한다."""
-    try:
-        validated = CheckoutInput.model_validate(checkout)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False)[0]
-        reason = error.get("ctx", {}).get("error")
-        detail = str(reason) if reason else "배송지와 결제 수단 입력값을 확인해 주세요."
-        raise HTTPException(status_code=422, detail=detail) from None
+    validated = _validate_checkout(checkout)
 
     try:
         subtotal, items = _check_items(db, selections, deduct=deduct)
@@ -166,10 +212,7 @@ def validate_price_and_stock(db: Session, selections: list[OrderSelection]) -> i
     return subtotal
 
 
-def _check_items(
-    db: Session, selections: list[OrderSelection], *, deduct: bool
-) -> tuple[int, list[OrderItem]]:
-    """기본은 조회 전용이다. 차감 시 상품과 옵션을 잠근 뒤 최신 값으로 검증한다."""
+def _validate_lines(selections: list[OrderSelection]) -> Counter[UUID]:
     if not selections:
         raise OrderValidationError("주문할 상품을 선택해 주세요.")
 
@@ -182,6 +225,14 @@ def _check_items(
         if type(line.expected_unit_price) is not int or line.expected_unit_price < 0:
             raise OrderValidationError("상품 단가를 확인해 주세요.")
         quantities[line.option_id] += line.quantity
+    return quantities
+
+
+def _check_items(
+    db: Session, selections: list[OrderSelection], *, deduct: bool
+) -> tuple[int, list[OrderItem]]:
+    """기본은 조회 전용이다. 차감 시 상품과 옵션을 잠근 뒤 최신 값으로 검증한다."""
+    quantities = _validate_lines(selections)
 
     product_ids = {line.product_id for line in selections}
     if deduct:
@@ -263,6 +314,7 @@ def list_purchases(db: Session, user_id: UUID) -> list[PurchaseRead]:
             option=item.option,
             # 자정 무렵 주문도 보호자가 본 날짜로 보이게 한국 시간으로 바꾼다
             purchased_on=created_at.astimezone(ZoneInfo("Asia/Seoul")).date(),
+            status=item.status,
             review_id=review_id,
             questions=questions_for(category, size_id is not None),
         )

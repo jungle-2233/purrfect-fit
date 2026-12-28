@@ -1,66 +1,104 @@
 "use client";
 
 import { useState } from "react";
+import { ReviewPhotos } from "@/components/ReviewPhotos";
+import { breedName } from "@/entities/pet/breeds";
+import { answerLabels } from "@/entities/review/answers";
 import { useMemberDog } from "../hooks/useMemberDog";
-import { exampleReviews } from "../exampleReviews";
+import { useProductReviews } from "../hooks/useProductReviews";
 import { withParticle } from "../particle";
-import { resultLabels, similarReviews } from "../petFit";
-import type { Product } from "../types";
-
-const RESULTS = ["good", "ok", "bad"] as const;
-const resultStyle = { good: "bg-safe-soft text-safe", ok: "bg-surface-muted text-foreground-muted", bad: "bg-warn-soft text-warn" };
+import { similarReviews } from "../petFit";
+import { answerCounts, countDogs } from "../reviewSummary";
+import type { ProductReview } from "../types";
 
 function Stars({ rating }: { rating: number }) {
   const filled = Math.round(rating);
   return <span role="img" aria-label={`5점 중 ${rating}점`} className="tracking-tight text-amber-600">{"★".repeat(filled)}{"☆".repeat(5 - filled)}</span>;
 }
 
-export function PetReviews({ item }: { item: Product }) {
+function ReviewItem({ review }: { review: ProductReview }) {
+  const dog = [breedName(review.breed), review.weightKg !== null && `${review.weightKg.toFixed(1)}kg`, review.sizeLabel && `${review.sizeLabel} 구매`].filter(Boolean);
+  const date = review.createdAt.slice(0, 10);
+  return (
+    <li className="rounded-xl border border-surface-border p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {review.rating !== null && <span><Stars rating={review.rating} /> {review.rating.toFixed(1)}</span>}
+        {dog.length > 0 && <b>{dog.join(" · ")}</b>}
+        {answerLabels(review.answers ?? {}).map((label) => (
+          <span key={label} className="rounded-full bg-safe-soft px-3 py-1 text-xs font-bold text-safe">{label}</span>
+        ))}
+        {review.source === "example" && <span className="rounded-full bg-surface-muted px-3 py-1 text-xs text-foreground-muted">예시 데이터</span>}
+        <time dateTime={date} className="ml-auto text-xs text-foreground-muted">{date.replaceAll("-", ".")}</time>
+      </div>
+      {review.content && <p className="mt-2 break-words whitespace-pre-line">{review.content}</p>}
+      {review.imageUrls.length > 0 && <div className="mt-3"><ReviewPhotos urls={review.imageUrls} /></div>}
+    </li>
+  );
+}
+
+export function PetReviews({ item }: { item: { productId: string } }) {
   const { profile } = useMemberDog();
+  const state = useProductReviews(item.productId);
   const [showAll, setShowAll] = useState(false);
   const dog = profile.status === "ready" ? profile.dog : null;
-  const all = exampleReviews(item.productId);
+  const heading = "text-xl font-bold";
+  const section = "scroll-mt-32 border-t border-surface-border py-8";
+
+  if (state.status !== "ready" || state.reviews.length === 0) {
+    return (
+      <section id="reviews" className={section}>
+        <h2 className={`mb-4 ${heading}`}>구매 후기</h2>
+        {state.status === "loading" && <p role="status">후기를 불러오는 중이에요.</p>}
+        {state.status === "failed" && <p role="alert">후기를 불러오지 못했어요. 새로고침해 주세요.</p>}
+        {state.status === "ready" && <p>아직 등록된 후기가 없어요.</p>}
+      </section>
+    );
+  }
+
+  const all = state.reviews;
   const similar = similarReviews(all, dog?.weightKg ?? null);
   const onlySimilar = similar.length > 0 && !showAll;
   const shown = onlySimilar ? similar : all;
-  const labels = resultLabels(item);
-  const average = Number((all.reduce((sum, review) => sum + review.rating, 0) / all.length).toFixed(1));
-  const goodCount = shown.filter((review) => review.result === "good").length;
+  const counts = answerCounts(shown);
+  const dogs = countDogs(shown);
   const chip = "rounded-full border border-surface-border px-4 py-2 aria-pressed:border-safe aria-pressed:bg-safe aria-pressed:text-white";
 
   return (
-    <section id="reviews" className="scroll-mt-32 border-t border-surface-border py-8">
-      <h2 className="text-xl font-bold">
-        구매 후기 <span className="text-safe">{all.length}</span>
-        <span className="ml-2 rounded-full bg-safe-soft px-3 py-1 text-xs text-safe">예시 후기</span>
+    <section id="reviews" className={section}>
+      <h2 className={heading}>
+        구매 후기 <span className="text-safe">{state.totalCount}</span>
       </h2>
       <div className="my-5 grid items-center gap-6 rounded-xl bg-[#f5f8f5] p-6 md:grid-cols-[160px_1fr]">
         <div>
-          <strong className="text-3xl font-black">{average.toFixed(1)}</strong>
-          <p><Stars rating={average} /></p>
-          <p className="text-xs text-foreground-muted">전체 후기 {all.length}개 평균</p>
+          <strong className="text-3xl font-black">{state.ratingAverage === null ? "—" : state.ratingAverage.toFixed(1)}</strong>
+          {state.ratingAverage !== null && <p><Stars rating={state.ratingAverage} /></p>}
+          {/* 평균은 별점이 있는 후기만으로 낸다. 모아 온 후기처럼 별점이 없는 후기는 빠진다. */}
+          <p className="text-xs text-foreground-muted">
+            {state.ratingAverage === null ? "아직 별점을 남긴 후기가 없어요" : `전체 후기 ${state.totalCount}개 중 별점을 남긴 후기의 평균`}
+          </p>
         </div>
         <div className="text-sm">
           <b className="text-safe">
             {onlySimilar && dog ? `${withParticle(dog.name, "과", "와")} 비슷한 ` : "후기를 쓴 "}
-            {shown.length}마리 중 {goodCount}마리 {labels.good}
+            {dogs}마리의 답
           </b>
-          <dl className="mt-2 space-y-1.5">
-            {RESULTS.map((result) => {
-              const count = shown.filter((review) => review.result === result).length;
-              return (
-                <div key={result} className="flex items-center gap-3">
-                  <dt className="w-14 shrink-0 font-bold">{labels[result]}</dt>
+          {counts ? (
+            <dl className="mt-2 space-y-1.5">
+              {counts.map(({ label, count }) => (
+                <div key={label} className="flex items-center gap-3">
+                  <dt className="w-24 shrink-0 font-bold">{label}</dt>
                   <dd className="flex flex-1 items-center gap-3">
                     <span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-[#e3e8e4]">
-                      <span className={`block h-full rounded-full ${result === "good" ? "bg-safe" : "bg-[#a9bfb2]"}`} style={{ width: `${(count / shown.length) * 100}%` }} />
+                      <span className="block h-full rounded-full bg-safe" style={{ width: `${(count / dogs) * 100}%` }} />
                     </span>
                     {count}마리
                   </dd>
                 </div>
-              );
-            })}
-          </dl>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-2 text-foreground-muted">고른 답이 있는 후기가 아직 없어요.</p>
+          )}
         </div>
       </div>
       {dog && similar.length > 0 && (
@@ -77,18 +115,9 @@ export function PetReviews({ item }: { item: Product }) {
         </p>
       )}
       <ul className="space-y-3">
-        {shown.map((review) => (
-          <li key={review.text} className="rounded-xl border border-surface-border p-4 text-sm">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span><Stars rating={review.rating} /> {review.rating.toFixed(1)}</span>
-              <b>{review.breed} · {review.weightKg.toFixed(1)}kg · {review.ageYears}살 · {review.option} 구매</b>
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${resultStyle[review.result]}`}>{labels[review.result]}</span>
-              <time dateTime={review.date} className="ml-auto text-xs text-foreground-muted">{review.date.replaceAll("-", ".")}</time>
-            </div>
-            <p className="mt-2">{review.text}</p>
-          </li>
-        ))}
+        {shown.map((review) => <ReviewItem key={review.reviewId} review={review} />)}
       </ul>
+      {state.totalCount > all.length && <p className="mt-4 text-sm text-foreground-muted">최근 후기 {all.length}개만 보여 드려요.</p>}
     </section>
   );
 }

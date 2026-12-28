@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ApiError } from "@/lib/apiClient";
-import { fetchMyReviews, fetchPurchases, saveMyReview, type NewReview } from "../api";
+import { deleteMyReview, fetchMyReviews, fetchPurchases, saveMyReview, updateMyReview, type NewReview, type ReviewChange } from "../api";
 import { toMyReviews, visibleState, withoutReview } from "../reviews";
 import type { ReviewState } from "../types";
 
@@ -39,18 +39,23 @@ export function useMyReviews() {
 
   const state = visibleState(userId, isLoggedOut, loaded);
 
-  async function addReview(review: NewReview) {
+  /** 서버를 바꾼 뒤 목록을 다시 읽는다. */
+  async function change<T>(save: () => Promise<T>): Promise<T> {
     if (userId === null) throw new Error("로그인이 필요해요.");
-    await saveMyReview(review);
+    const result = await save();
     const next = await read();
     // 저장하는 사이 로그아웃했거나 계정이 바뀌었으면 visibleState가 이 결과를 쓰지 않는다.
     setLoaded({ userId, state: next });
+    return result;
   }
 
   return {
     status: state.status,
     reviews: state.status === "ready" ? toMyReviews(state.reviews, state.purchases) : [],
     writable: state.status === "ready" ? withoutReview(state.purchases) : [],
-    addReview,
+    /** 올리지 못한 사진 수를 돌려준다. */
+    addReview: (review: NewReview, photos: string[]) => change(() => saveMyReview(review, photos)),
+    editReview: (reviewId: string, values: ReviewChange) => change(() => updateMyReview(reviewId, values)),
+    removeReview: (reviewId: string) => change(() => deleteMyReview(reviewId)),
   } as const;
 }

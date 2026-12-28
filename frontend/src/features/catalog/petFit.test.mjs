@@ -64,9 +64,9 @@ test("모든 상품에 예시 후기가 있다", () => {
   }
 });
 
-test("추가한 네 상품의 상세 후기 수와 홈·추천 표본 수가 일치한다", async () => {
+// 홈 카드의 "후기 N"은 이제 서버의 실제 후기 개수라 여기서 검사하지 않는다.
+test("추가한 네 상품의 예시 후기 수와 추천 표본 수가 일치한다", async () => {
   const { SAMPLE_CATALOG } = await import("../../entities/product/catalog.ts");
-  const { getHomeProductMeta } = await import("./homeData.ts");
   for (const [id, count] of [
     ["d489b7d8-5fcf-460a-9486-417548256161", 4], ["5047062e-0e8e-476c-be72-ea29012289c4", 1],
     ["9a2c2ed3-1763-4c66-8560-1b4aca85c5db", 3], ["674e4aaf-8f21-45b7-940a-fd16489f09a6", 1],
@@ -74,7 +74,6 @@ test("추가한 네 상품의 상세 후기 수와 홈·추천 표본 수가 일
     const sample = SAMPLE_CATALOG.find(item => item.productId === id);
     assert.equal(exampleReviews(id).length, count, id);
     assert.equal(sample.review.sampleCount, count, id);
-    assert.equal(getHomeProductMeta(find(id)).reviewCount, count, id);
   }
 });
 
