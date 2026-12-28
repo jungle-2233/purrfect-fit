@@ -48,7 +48,7 @@ export function ActivityCards({ reviews, inquiries }: { reviews: MyReview[]; inq
         )}
         <AllLink href="/my-page/reviews" label="후기 모두 보기" />
       </Card>
-      <Card title={inquiries.length ? "상품 문의 (예시)" : "상품 문의"}>
+      <Card title="상품 문의">
         {inquiries.length ? (
           <ul className="grid gap-3">
             {inquiries.slice(0, 2).map(({ id, question, productId, answer }) => (
