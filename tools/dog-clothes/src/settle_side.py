@@ -25,7 +25,8 @@ def settle_side(spots, told, shape):
     front = _front_leg(spots, turn) if told["sleeves"] else None
     if front is not None:
         neck = [points[f"neck_{name}"] for name in ("top", "middle", "bottom")]
-        if np.mean([turn(spot)[0] for spot in neck]) - front > LONG_NECK * shape.wide:
+        ahead_of_leg = np.mean([turn(spot)[0] for spot in neck]) - front > LONG_NECK * shape.wide
+        if ahead_of_leg or shape.off(neck[2]) > 0.05 * shape.wide:  # 목의 아래 끝은 윤곽 위에 있어야 한다
             spots.collar = neck
             _neck(spots, shape, turn, end, front)
     if told["legs"]:
