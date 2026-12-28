@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext, capture_run_messages
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 
-from app.core.ai import AiCallError, resolve_model, run_agent_guarded
+from app.core.ai import AiCallError, resolve_photo_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
 from app.product_models.patience import patiently
 from app.product_models.prompts import DETAILS, KINDS, PICK, PLACES
@@ -264,7 +264,7 @@ async def read_photos(views: dict[str, Image]) -> Reading:
 async def _ask[TOutput](
     agent: Agent[None, TOutput], text: str, photos: Sequence[Image], purpose: str
 ) -> TOutput:
-    model, _ = resolve_model()
+    model, _ = resolve_photo_model()
     contents = [
         BinaryContent(
             data=photo.data,

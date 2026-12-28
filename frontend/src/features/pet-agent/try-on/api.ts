@@ -47,6 +47,11 @@ async function fetchMade(productId: string): Promise<MadeClothes | null> {
   return apiRequest<MadeClothes>(path, { cache: "no-store", skipRefresh: true }).catch(() => null);
 }
 
+/** 미리 만들어 둔 3D 옷이 있는 상품들. 목록을 못 읽으면 비어 있다. */
+export async function fetchPreparedIds(): Promise<string[]> {
+  return Object.keys(await readJson<Record<string, ColorEntry[]>>(`${FOLDER}index.json`).catch(() => ({})));
+}
+
 async function fetchPrepared(productId: string): Promise<ProductCloth[]> {
   const index = await readJson<Record<string, ColorEntry[]>>(`${FOLDER}index.json`);
   return Promise.all(

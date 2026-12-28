@@ -82,6 +82,7 @@ node dev.mjs dev
 | backend | `uv run ruff check .`, `uv run pytest` | 코드 검사와 전체 테스트 |
 | backend | `uv run pytest -k order -v`, `uv run pytest --lf` | 주문 관련 테스트, 직전 실패 재검사 |
 | backend | `uv run python -m app.products.backfill_sizes` | 기존 의류 옵션에 누락된 실측 연결 |
+| backend | `uv run python -m app.products.label_checks` | 원료를 저절로 읽지 못해 사람이 확인할 상품 보기 |
 | tools/dog-model | `uv run --no-project python -m dog_look.server` | [별도 설치 후 강아지 사진 분석 서버 실행](../tools/dog-model/README.md) |
 
 DB 초기화, Git 푸시, PR 생성은 통합 명령에 포함하지 않는다.

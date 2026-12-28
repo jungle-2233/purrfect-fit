@@ -5,8 +5,10 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
-import { pickHomeProducts } from "../homeProducts";
+import { pickTab } from "../firstProducts";
+import { emptyHomeText, pickHomeProducts } from "../homeProducts";
 import { useClothingTurn } from "../hooks/useClothingTurn";
+import { useFirstProducts } from "../hooks/useFirstProducts";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
@@ -47,9 +49,11 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const toggleWorn = (productId: string) => onCardAction({ productId, actionLabel: "입혀보기" });
 
-  const clothes = useMemo(() => pickHomeProducts(fetchRecommendations({
+  const found = useFirstProducts(profile);
+  const samples = useMemo(() => pickHomeProducts(fetchRecommendations({
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
   }), "clothes"), [pet]);
+  const clothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
   const worn = clothes.find(({ productId }) => productId === wornProductId) ?? null;
   const answer = turn?.status === "answered" ? turn.answer : undefined;
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, answer), wornProductId);
@@ -102,7 +106,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
               {worn && <WornCard worn={worn} tryOn={tryOn} />}
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
-              <ClothesStrip clothes={clothes} wornProductId={wornProductId} onTryOn={toggleWorn} />
+              <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
+                wornProductId={wornProductId} onTryOn={toggleWorn} />
             </div>
           </>
         )}

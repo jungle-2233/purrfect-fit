@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _INSECURE_JWT_DEFAULTS = {
@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # 비어 있으면 새 상품의 3D 옷을 만들지 않는다
     dog_clothes_url: str = ""
 
+    # 하루에 사진에서 원료를 저절로 읽을 먹는 상품 수. 0이면 읽지 않는다
+    read_labels_per_day: int = Field(default=0, ge=0)
+
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"
     current_marketing_version: str = "2026-12-01"
@@ -46,10 +49,13 @@ class Settings(BaseSettings):
     llm_provider: Literal["openai", "google"] | None = None
     llm_model: str | None = None
     llm_api_mode: Literal["responses", "chat"] | None = None
+    # 옷과 원료 사진을 읽을 AI. 둘 다 비어 있으면 위의 공통 설정을 쓴다
+    photo_llm_provider: Literal["openai", "google"] | None = None
+    photo_llm_model: str | None = None
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
 
-    @field_validator("llm_provider", "llm_api_mode", mode="before")
+    @field_validator("llm_provider", "llm_api_mode", "photo_llm_provider", mode="before")
     @classmethod
     def empty_str_to_none(cls, value: object) -> object:
         # .env에 LLM_PROVIDER= 처럼 빈 값만 둔 경우를 미설정(None)으로 통일한다.

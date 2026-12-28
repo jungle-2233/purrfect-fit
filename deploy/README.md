@@ -164,13 +164,37 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 | --- | --- | --- |
 | `/purrfect-fit/LLM_PROVIDER` | String | `google` 또는 `openai` |
 | `/purrfect-fit/LLM_MODEL` | String | 쓸 모델 이름 |
-| `/purrfect-fit/GEMINI_API_KEY` 또는 `OPENAI_API_KEY` | SecureString | 위 회사의 API 키 |
+| `/purrfect-fit/PHOTO_LLM_PROVIDER` | String | (선택) 사진 읽기만 다른 AI를 쓸 때. 예: `google` |
+| `/purrfect-fit/PHOTO_LLM_MODEL` | String | (선택) 위와 함께 넣습니다. 예: `gemini-3.5-flash-lite` |
+| `/purrfect-fit/GEMINI_API_KEY`, `OPENAI_API_KEY` | SecureString | 위에 적은 회사의 API 키. 두 회사를 쓰면 둘 다 |
 | `/purrfect-fit/DOG_CLOTHES_URL` | String | `http://dog-clothes:8101` |
 
 3. Actions → `deploy` → **Run workflow**(dev)를 누릅니다. 이미 있던 옷 상품(시드 10개)도 하나씩 읽으므로 상품마다 AI를 3~4번, 많으면 10번 넘게 부릅니다.
 4. `https://사이트주소/api/products/상품번호/clothes`의 `status`가 `ready`이면 다 된 것입니다. `failed`이면 이유가 `product_models` 표의 `failure_reason`에 있습니다(`tools/dog-clothes/README.md`).
 
 끄려면 `/purrfect-fit/DOG_CLOTHES_URL`을 지우고 다시 배포합니다. 만들어 둔 옷은 그대로 입혀집니다.
+
+## 원료 저절로 읽기 켜기
+
+새 사료·간식·영양제가 DB에 들어오면 백엔드가 원료를 저장합니다. 원료 글자(`raw_ingredients`)가 있으면 AI 없이 나누고, 없으면 AI가 상품 사진을 두 번 읽습니다.
+두 번이 같을 때만 저장합니다. 다르거나, 잘렸거나, 상품 이름에 있는 원료가 빠졌으면 저장하지 않고 확인할 목록에 남깁니다.
+
+Parameter Store에 위 표의 AI 값과 아래 값을 넣고 다시 배포합니다. 값이 없으면 아무것도 읽지 않습니다.
+
+| 이름 | 종류 | 값 |
+| --- | --- | --- |
+| `/purrfect-fit/READ_LABELS_PER_DAY` | String | 하루에 사진을 읽을 상품 수. 예: `100` |
+
+상품 하나에 AI를 두 번 부르고, 답의 형식이 틀리면 한 번씩 더 부릅니다. 옷 사진 읽기와 한도를 나눠 쓰므로 하루 한도의 절반보다 적게 적습니다.
+시연에 나올 상품은 저장된 원료를 눈으로 한 번 확인합니다. 두 번 다 똑같이 틀리면 알아낼 수 없습니다.
+
+확인할 상품은 서버에서 봅니다.
+
+```bash
+sudo docker exec purrfect-fit-server-backend-1 python -m app.products.label_checks
+```
+
+끄려면 값을 지우고 다시 배포합니다. 저장한 원료는 그대로 남습니다.
 
 ## 서버에서 확인하기
 

@@ -5,19 +5,24 @@ import { useState, type ReactNode } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { BUCKET_PHOTO, CARD_PHOTO } from "../closetLayout";
 import { ClothingDialog } from "./ClothingDialog";
-import type { CatalogProduct, EvaluatedProduct } from "../../types";
+import type { CatalogProduct, EvaluatedProduct, HomeProduct } from "../../types";
 
 export const CARD_HIT_AREA = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
 
-function ProductTitle({ product }: { product: CatalogProduct }) {
+/** 긴 상품명은 두 줄까지만 보여 준다. 다 보여 주면 카드마다 높이가 달라져 아랫줄 버튼이 잘린다. */
+function CardName({ name }: { name: string }) {
+  return <span className="line-clamp-2 whitespace-pre-line">{name}</span>;
+}
+
+function ProductTitle({ product }: { product: Pick<CatalogProduct, "productId" | "name" | "category"> }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       {product.category === "clothes" ? (
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-          className={CARD_HIT_AREA + " text-left whitespace-pre-line"}>{product.name}</button>
+          className={CARD_HIT_AREA + " block text-left"}><CardName name={product.name} /></button>
       ) : (
-        <Link href={`/products/${product.productId}`} className={CARD_HIT_AREA}>{product.name}</Link>
+        <Link href={`/products/${product.productId}`} className={CARD_HIT_AREA}><CardName name={product.name} /></Link>
       )}
       {open && <ClothingDialog key={product.productId} id={product.productId} close={() => setOpen(false)} />}
     </>
@@ -34,16 +39,20 @@ const PHOTO_POSITION: Record<string, string> = {
 interface DisplayCardProps {
   product: Pick<CatalogProduct, "productId" | "name" | "price" | "imageUrl" | "imageFit" | "actionLabel">;
   title: ReactNode;
+  /** 사기 전에 확인할 것. 가격 옆에 보여 준다. */
+  check?: string | null;
   isWorn: boolean;
   onAction: () => void;
   children?: ReactNode;
 }
 
-export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, "isWorn" | "onAction"> & { product: CatalogProduct }) {
-  return <DisplayCard product={product} title={<ProductTitle product={product} />} {...actions} />;
+export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, "isWorn" | "onAction"> & { product: HomeProduct }) {
+  return (
+    <DisplayCard product={product} title={<ProductTitle product={product} />} check={product.check} {...actions} />
+  );
 }
 
-export function DisplayCard({ product, title, isWorn, onAction, children }: DisplayCardProps) {
+export function DisplayCard({ product, title, check, isWorn, onAction, children }: DisplayCardProps) {
   return (
     <article className="relative flex min-h-(--card-height) min-w-0 flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] max-sm:p-[8px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
       <div className={`flex w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white ${CARD_PHOTO}`}>
@@ -60,11 +69,14 @@ export function DisplayCard({ product, title, isWorn, onAction, children }: Disp
       <h4 className="mt-[8px] min-h-[40px] whitespace-pre-line wrap-anywhere px-[4px] text-[15px] font-bold leading-[20px] text-foreground max-sm:break-keep max-sm:text-[14px]">
         {title}
       </h4>
-      <p className="mt-[2px] px-[4px] text-[14px] leading-[22px] text-foreground max-lg:mb-[6px]">
-        {product.price !== null
-          ? `${product.price.toLocaleString("ko-KR")}원`
-          : "가격 확인 필요"}
-      </p>
+      <div className="mt-[2px] flex flex-wrap justify-between gap-x-[6px] px-[4px] text-[14px] leading-[22px] text-foreground max-lg:mb-[6px]">
+        <p>
+          {product.price !== null
+            ? `${product.price.toLocaleString("ko-KR")}원`
+            : "가격 확인 필요"}
+        </p>
+        {check && <p className="text-xs leading-[22px] text-warn">{check}</p>}
+      </div>
 
       {children}
       <button

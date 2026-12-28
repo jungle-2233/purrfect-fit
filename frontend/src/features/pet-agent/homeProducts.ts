@@ -1,3 +1,4 @@
+import type { DogProfile } from "@/entities/pet/types";
 import type { CatalogProduct, ProductCategory, RecommendationEvaluationResult } from "./types";
 
 // 옷 탭의 기본 진열 순서. 기존 패딩 A·B는 내 옷장과 조건 검색에서 유지한다.
@@ -27,6 +28,15 @@ export function pickHomeProducts(evaluation: RecommendationEvaluationResult, def
   return clothesDisplay.flatMap(id => byId.get(id) ?? []);
 }
 
+/**
+ * 좁은 칸에 넣을 짧은 이름. 앞에 붙은 [무료배송] 같은 말과 브랜드를 뺀다.
+ * 예: "[무료배송] 도그아이 골지줄무늬티" → "골지줄무늬티"
+ */
+export function shortName(name: string, brand: string): string {
+  const words = name.replace(/^(\s*\[[^\]]*\]+)+/, "").trim().split(/\s+/);
+  return (words[0] === brand ? words.slice(1) : words).join(" ") || name;
+}
+
 const CATEGORY_OBJECT: Record<ProductCategory, string> = {
   all: "상품을",
   clothes: "옷을",
@@ -37,6 +47,9 @@ const CATEGORY_OBJECT: Record<ProductCategory, string> = {
 };
 
 /** 고른 종류에 보여줄 상품이 없을 때의 문구. 예: "콩이에게 맞는 사료를 찾지 못했어요" */
-export function emptyHomeText(petName: string | undefined, category: ProductCategory): string {
-  return `${petName ?? "아이"}에게 맞는 ${CATEGORY_OBJECT[category]} 찾지 못했어요`;
+export function emptyHomeText(pet: Pick<DogProfile, "name" | "allergyStatus"> | null, category: ProductCategory): string {
+  if (pet?.allergyStatus === "unknown" && (category === "food" || category === "snack")) {
+    return `${pet.name}의 알레르기 정보를 등록하면 안전한 ${CATEGORY_OBJECT[category]} 찾아드려요`;
+  }
+  return `${pet?.name ?? "아이"}에게 맞는 ${CATEGORY_OBJECT[category]} 찾지 못했어요`;
 }
