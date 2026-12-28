@@ -12,6 +12,8 @@ export const clothUniforms = () => ({
   uLick: { value: 0 }, // 핥으려고 숙인 정도(0~1)
   uSwing: { value: new THREE.Vector4() }, // 앞다리 왼쪽·오른쪽, 뒷다리 왼쪽·오른쪽이 앞으로(+) 또는 뒤로(-) 간 정도
   uThread: { value: 0.0005 }, // 박음질 실 굵기의 반(m). stitches.js
+  uMark: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, // 목·가슴·등에 칠할 색과 진한 정도(fit-map.js)
+  uSpot: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 0, 1)) }, // 칠할 자리: 면의 방향(y, z), 면의 자리, 폭의 반
   uGloss: { value: new THREE.Vector2() }, // 매끈하게 빛나는 정도, 가장자리가 보송하게 밝은 정도
 });
 
@@ -28,21 +30,29 @@ void posed(int id, vec3 rest, vec3 nor, vec3 bone, vec2 wgt, float breath, float
   vec3 w = vec3(wgt, max(0., 1. - wgt.x - wgt.y)); mat3x4 A = NOW(bone, w); vec4 h = vec4(puff(rest, rest, breath), 1.);
   p = h * A; if (late > 0.) p = mix(p, h * LATE(bone, w), late); p.y = max(p.y, .002); face = vec4(nor, 0.) * A;
 }`;
+// 끼거나 남는 부위의 옷감 색을 바꾼다. 옷감의 밝고 어두운 결은 남긴다. vR = 서 있을 때의 자리. fur.js도 같이 쓴다
+export const MARKED = /* glsl */ `
+in vec3 vR; uniform vec4 uMark[3], uSpot[3];
+vec3 marked(vec3 alb) {
+  for (int i = 0; i < 3; i++) if (uMark[i].a > 0.) { float far = abs(dot(vR.yz, uSpot[i].xy) - uSpot[i].z) / uSpot[i].w; alb = mix(alb, uMark[i].rgb * (.55 + .9 * dot(alb, vec3(.4))), uMark[i].a * (1. - smoothstep(.45, 1., far))); }
+  return alb;
+}`;
 // aEdge = 주름 골의 그늘(1 = 없음), 앞다리 구멍까지의 거리(m. 10보다 크면 안쪽에도 겉감을 댄 카라). aFree = 몸보다 늦게 따라오는 정도
 // aTint = 사진 대신 쓰는 색. a = 0 사진, 0.5 색만(단추, 치맛단), 1 꼬인 실(술)
 // aHow = 결의 종류(0 = 몸판, 1 = 시보리, 2 = 단추처럼 딱딱한 것, 3 = 결을 모양으로 이미 만든 천), 몸에서 떨어진 부품인지(1 = 안쪽 면을 뒤로 물리지 않는다)
 export const CLOTH_VERT = /* glsl */ `
-in vec4 aBone, aTint; in vec3 aWgt, aNor; in vec2 aUv, aEdge, aHow; in float aFree; out vec3 vN, vP; out vec2 vU, vE; out vec4 vT; out float vH;
+in vec4 aBone, aTint; in vec3 aWgt, aNor; in vec2 aUv, aEdge, aHow; in float aFree; out vec3 vN, vP; out vec2 vU, vE; out vec4 vT; out float vH; out vec3 vR;
 ${POSED}
 void main() {
   vec3 p; posed(gl_VertexID, position, aNor, aBone.xyz, aWgt.xy, aWgt.z, aFree, p, vN);
-  vP = p; vU = aUv; vE = aEdge; vT = aTint; vH = aHow.x; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+  vP = p; vU = aUv; vE = aEdge; vT = aTint; vH = aHow.x; vR = position; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
   // 옷 안쪽 면은 뒤로 물린다. 옷에 덮인 털과 살도 뒤로 물려 있어서(animated/dog.js), 그대로 두면 안쪽 면이 그 앞에 보인다
   float inner = smoothstep(0., .25, dot(normalize(vN), normalize(p - cameraPosition))) * (1. - step(.75, aTint.a)) * (1. - aHow.y);
   if (inner > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p + normalize(p - cameraPosition) * inner * .026 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }
 }`;
 export const CLOTH_FRAG = /* glsl */ `
 in vec3 vN, vP; in vec2 vU, vE; in vec4 vT; in float vH; out vec4 o; uniform sampler2D uCloth, uWeave; uniform vec3 uLining; uniform float uBump; uniform vec4 uGrain, uTrim; uniform vec2 uGloss;
+${MARKED}
 vec3 photo(vec2 u) { vec3 c = texture(uCloth, u).rgb; return c * c; }
 // 그림자의 가장자리를 부드럽게: 둘레를 돌며 여러 번 재서 평균한다
 float softly(vec3 p) {
@@ -66,6 +76,7 @@ void main() {
     if (hard) { gloss = .22; fuzz = .02; } else if (ready) { gloss = 0.; fuzz = .1; }
     else { N = normalize(N - (Tu * kx + Tv * ky) * grain.z); ao = mix(1. - grain.w, 1., knit); alb *= mix(1. - grain.w * .35, 1., knit); }
   }
+  if (!hard) alb = marked(alb);
   ao *= mix(.55, 1., smoothstep(0., .0035, vE.y)) * vE.x;
   float s = softly(vP + N * .008 + uSun * .004); if (inside) s = mix(.35, 1., s);   // 안쪽은 그늘이어도 천을 뚫고 들어온 빛이 있어 아주 검지는 않다
   vec3 c = shade(alb, N, V, ao, s * .95);

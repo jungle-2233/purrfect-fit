@@ -9,7 +9,8 @@ import { useMockSession } from "@/entities/session/useMockSession";
 import { HeaderMenu } from "./HeaderMenu";
 import { PawIcon } from "./icons";
 
-export function PetMenu() {
+/** isText면 사진 대신 "콩이 프로필"처럼 글자로 보여 준다. */
+export function PetMenu({ isText = false }) {
   const { session } = useMockSession();
   const pathname = usePathname();
   const profile = useDogProfile();
@@ -29,7 +30,12 @@ export function PetMenu() {
   return (
     <HeaderMenu
       label={registered ? `${registered.name}, 등록한 반려동물` : "등록한 반려동물"}
-      button={
+      opensRight={isText}
+      button={isText ? (
+        <span className="flex min-h-9 items-center rounded-full px-3 md:px-4">
+          <span className="max-w-24 truncate">{registered?.name ?? "반려동물"}</span>&nbsp;프로필
+        </span>
+      ) : (
         <>
           <span className="relative flex size-[30px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft">
             {photo ? (
@@ -41,7 +47,7 @@ export function PetMenu() {
           <span className="max-w-24 truncate">{registered?.name ?? "반려동물"}</span>
           <span aria-hidden className="text-[10px] text-foreground-muted">▾</span>
         </>
-      }
+      )}
     >
       {(close) =>
         session ? (

@@ -4,11 +4,11 @@ import type { PurchaseProduct } from "@/entities/product/api";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { useComparisonProducts } from "../hooks/useComparisonProducts";
 import { comparisonColumns } from "../ingredientComparison";
-import { useSnackVerdicts } from "../hooks/useSnackVerdicts";
+import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { readIngredients } from "../ingredientNames";
 import { petFit, resultLabels } from "../petFit";
 import { usedExampleIngredients } from "../productInfo";
-import { tableNote } from "../verdictText";
+import { tableNote } from "@/entities/product/snackVerdictText";
 import { IngredientTable } from "./IngredientTable";
 
 const toneText = { good: "text-safe", check: "text-warn", bad: "text-danger" };

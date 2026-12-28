@@ -27,7 +27,7 @@ function misfit({ label, small }: Part, slack: number): string {
 }
 
 /** 맞지 않거나 애매한 부위의 이유. 예: ["목이 11cm 남아요", "등이 1cm 짧아요"] */
-function misfits(size: SizeVerdict): string[] {
+export function misfits(size: SizeVerdict): string[] {
   return PARTS.flatMap((part) => {
     const { verdict, slackCm } = size[part.key];
     return verdict === "fit" || slackCm === null ? [] : [misfit(part, slackCm)];
@@ -111,16 +111,4 @@ export function sizeVerdictText(result: ProductSizeVerdict, item: Item, dog: Dog
   // 신축성은 가슴 기준에만 쓰므로, 가슴을 비교한 결과를 보여 줄 때만 알린다.
   const usedChest = text.missing.length === 0 && result.sizes.some(({ chest }) => chest.slackCm !== null);
   return item.isStretchy === null && usedChest ? { ...text, lines: [...text.lines, NOT_STRETCHY] } : text;
-}
-
-/** "추천 사이즈" 칸에 쓰는 짧은 글. 살 수 있는 추천 사이즈일 때만 canBuy가 true다. */
-export function recommendedSizeText(result: ProductSizeVerdict, item: Item): { text: string; canBuy: boolean } {
-  const size = result.sizes.find(({ sizeId }) => sizeId === result.recommendedSizeId);
-  if (size) {
-    const reason = whyNotForSale(item, size.sizeId);
-    return { text: reason ? `${size.sizeLabel} · ${reason}` : size.sizeLabel, canBuy: !reason };
-  }
-  if (result.verdict === "unfit") return { text: "추천 없음 · 맞는 사이즈가 없어요", canBuy: false };
-  if (result.verdict === "ambiguous") return { text: "추천 없음 · 맞는지 애매해요", canBuy: false };
-  return { text: "추천 없음 · 아직 몰라요", canBuy: false };
 }

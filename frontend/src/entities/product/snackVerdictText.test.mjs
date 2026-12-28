@@ -1,4 +1,4 @@
-// 실행: node --test src/features/catalog/verdictText.test.mjs
+// 실행: node --test src/entities/product/snackVerdictText.test.mjs
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
@@ -10,8 +10,8 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { verdictText, tableNote } = await import("./verdictText.ts");
-const { readIngredients } = await import("./ingredientNames.ts");
+const { verdictText, tableNote } = await import("./snackVerdictText.ts");
+const { readIngredients } = await import("../../features/catalog/ingredientNames.ts");
 
 const dog = (allergies, more) => ({ name: "콩이", allergyStatus: "has", allergies, unlistedAllergies: [], ...more });
 const answer = (verdict, reason, ingredients, allergens = []) => ({

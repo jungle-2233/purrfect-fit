@@ -4,7 +4,6 @@ import Form from "next/form";
 import Link from "next/link";
 import { CartLink } from "./CartLink";
 import { usePathname } from "next/navigation";
-import { StoreIcon } from "./icons";
 import { Logo } from "./Logo";
 import { MyMenu } from "./MyMenu";
 import { NotificationMenu } from "./NotificationMenu";
@@ -12,7 +11,7 @@ import { PetMenu } from "./PetMenu";
 
 export function ShopHeader({ query = "" }) {
   const pathname = usePathname();
-  const isPetAgent = pathname === "/pet-agent";
+  if (pathname === "/pet-agent") return <PetAgentHeader />;
 
   return (
     <header className="sticky top-0 z-40 md:h-[76px] w-full bg-white">
@@ -25,34 +24,41 @@ export function ShopHeader({ query = "" }) {
           </button>
           <input key={query} type="search" name="q" defaultValue={query} aria-label="상품 검색"
             placeholder="상품명이나 브랜드를 검색해 보세요" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
-          {!isPetAgent && (
-            <Link
-              href="/pet-agent"
-              className="flex h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] bg-[#f3e7de] px-2 text-[12px] font-bold text-brand transition hover:bg-brand-soft"
-            >
-              <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-brand">
-                <img src="/figma-1223/logo-star.svg" alt="" width={10} height={10} />
-              </span>
-              <span>AI 검색</span>
-            </Link>
-          )}
-        </Form>
-
-        {isPetAgent && (
           <Link
-            href="/shop"
-            className="order-last flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-brand-soft px-4 text-[13px] font-bold whitespace-nowrap text-brand transition hover:opacity-80 md:order-none"
+            href="/pet-agent"
+            className="flex h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] bg-[#f3e7de] px-2 text-[12px] font-bold text-brand transition hover:bg-brand-soft"
           >
-            <StoreIcon className="size-4" />
-            쇼핑몰로 가기
+            <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-brand">
+              <img src="/figma-1223/logo-star.svg" alt="" width={10} height={10} />
+            </span>
+            <span>AI 검색</span>
           </Link>
-        )}
+        </Form>
 
         <nav aria-label="내 메뉴" className="ml-auto flex shrink-0 items-center gap-3 text-[13px] font-bold text-foreground lg:gap-5">
           <PetMenu />
           <NotificationMenu />
           <MyMenu />
           <CartLink />
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+/** 콩이 화면은 대화 입력칸으로 상품도 찾으므로 검색창을 빼고, 뒤 배경이 비치는 글자 메뉴만 둔다. */
+function PetAgentHeader() {
+  return (
+    <header className="relative z-40 h-[108px] w-full md:h-[76px]">
+      <div className="mx-auto flex h-full max-w-[1440px] flex-wrap content-center items-center justify-between gap-x-1 px-4 sm:px-6 md:flex-nowrap xl:px-[120px]">
+        <Logo />
+        <Link href="/shop" className="flex min-h-11 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap text-foreground hover:bg-white/60 max-md:-mr-3 md:ml-auto md:px-4">
+          쇼핑몰로 가기
+        </Link>
+        <nav aria-label="내 메뉴" className="flex items-center gap-1 text-[15px] font-semibold whitespace-nowrap text-foreground max-md:w-full max-md:justify-between max-md:[&>:first-child]:-ml-3">
+          <PetMenu isText />
+          <MyMenu isText />
+          <CartLink isText />
         </nav>
       </div>
     </header>

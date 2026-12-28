@@ -1,10 +1,9 @@
 "use client";
 
-import Link, { type LinkProps } from "next/link";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { BUCKET_PHOTO, CARD_PHOTO } from "../closetLayout";
-import { ClothingDialog } from "./ClothingDialog";
+import { ProductDialogButton } from "../../components/ProductDialog";
 import type { CatalogProduct, EvaluatedProduct, HomeProduct } from "../../types";
 
 export const CARD_HIT_AREA = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
@@ -14,18 +13,11 @@ function CardName({ name }: { name: string }) {
   return <span className="line-clamp-2 whitespace-pre-line">{name}</span>;
 }
 
-function ProductTitle({ product }: { product: Pick<CatalogProduct, "productId" | "name" | "category"> }) {
-  const [open, setOpen] = useState(false);
+function ProductTitle({ product }: { product: Pick<CatalogProduct, "productId" | "name"> }) {
   return (
-    <>
-      {product.category === "clothes" ? (
-        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-          className={CARD_HIT_AREA + " block text-left"}><CardName name={product.name} /></button>
-      ) : (
-        <Link href={`/products/${product.productId}`} className={CARD_HIT_AREA}><CardName name={product.name} /></Link>
-      )}
-      {open && <ClothingDialog key={product.productId} id={product.productId} close={() => setOpen(false)} />}
-    </>
+    <ProductDialogButton key={product.productId} productId={product.productId} className={`${CARD_HIT_AREA} block`}>
+      <CardName name={product.name} />
+    </ProductDialogButton>
   );
 }
 
@@ -43,7 +35,8 @@ interface DisplayCardProps {
   check?: string | null;
   isWorn: boolean;
   onAction: () => void;
-  detailHref?: LinkProps["href"];
+  /** 입혀볼 수 없는 상품이 "상세 보기"로 열 창에 넘길 추천 정보 */
+  detailQuery?: Record<string, string>;
   children?: ReactNode;
 }
 
@@ -53,7 +46,7 @@ export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, 
   );
 }
 
-export function DisplayCard({ product, title, check, isWorn, onAction, detailHref, children }: DisplayCardProps) {
+export function DisplayCard({ product, title, check, isWorn, onAction, detailQuery, children }: DisplayCardProps) {
   return (
     <article className="relative flex min-h-(--card-height) min-w-0 flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] max-sm:p-[8px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
       <div className={`flex w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white ${CARD_PHOTO}`}>
@@ -80,10 +73,10 @@ export function DisplayCard({ product, title, check, isWorn, onAction, detailHre
       </div>
 
       {children}
-      {detailHref ? (
-        <Link href={detailHref} className="relative mt-auto flex h-[38px] w-full items-center justify-center rounded-[18px] bg-[#f5ece4] text-[13px] font-bold text-brand transition hover:bg-brand-soft">
+      {detailQuery ? (
+        <ProductDialogButton productId={product.productId} query={detailQuery} className="relative mt-auto flex h-[38px] w-full items-center justify-center rounded-[18px] bg-[#f5ece4] text-[13px] font-bold text-brand transition hover:bg-brand-soft">
           상세 보기
-        </Link>
+        </ProductDialogButton>
       ) : <button
         type="button"
         onClick={onAction}

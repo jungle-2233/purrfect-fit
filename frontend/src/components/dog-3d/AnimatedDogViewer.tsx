@@ -16,6 +16,14 @@ export type DogSize = {
   weightKg: number | null;
 };
 
+export type FitPart = "neck" | "chest" | "back";
+/** 끼거나 남는 부위. paint = 옷에 칠할 색. null이면 칠하지 않는다. */
+export type FitMark = { part: FitPart; paint: string | null };
+/** 부위마다 몸을 재는 선이 화면에서 놓인 자리(px). 목과 가슴은 위에서 아래로, 등은 꼬리에서 목으로 */
+export type FitLines = Record<FitPart, [number, number][]>;
+
+const NO_MARKS: FitMark[] = [];
+
 type Stage = {
   load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
   usualSize(): DogSize | null;
@@ -23,6 +31,7 @@ type Stage = {
   setLook(look: DogLook | null): void;
   wear(outfit: DogOutfit | null): Promise<boolean>;
   planOutfits(outfits: DogOutfit[]): void;
+  setFitMarks(marks: FitMark[], onLines: (lines: FitLines) => void): void;
   setStill(on: boolean): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
@@ -45,6 +54,10 @@ type AnimatedDogViewerProps = {
   onOutfitReady?: (outfit: DogOutfit | null) => void;
   /** 옷을 입히지 못했을 때 */
   onOutfitError?: () => void;
+  /** 옷에 표시할 부위. 판정은 부르는 쪽이 한다. 바꿀 때만 새 배열을 넘긴다. */
+  fitMarks?: FitMark[];
+  /** fitMarks가 있는 동안, 그릴 때마다 선의 자리를 알려 준다. */
+  onFitLines?: (lines: FitLines) => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -70,6 +83,8 @@ export function AnimatedDogViewer({
   outfit = null,
   onOutfitReady,
   onOutfitError,
+  fitMarks = NO_MARKS,
+  onFitLines,
   loadingMessage,
   fallback,
   still = false,
@@ -88,7 +103,7 @@ export function AnimatedDogViewer({
   const ready = stage !== null;
   const failed = failedUrl === baseUrl;
 
-  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const props = { size, look, onOutfitReady, onOutfitError, onFitLines, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -145,6 +160,10 @@ export function AnimatedDogViewer({
       .then((isDone) => isDone && latest.current.onOutfitReady?.(outfit)) // 그사이 다른 옷을 골랐으면 알리지 않는다
       .catch(() => latest.current.onOutfitError?.());
   }, [stage, outfit]);
+
+  useEffect(() => {
+    stage?.setFitMarks(fitMarks, (lines) => latest.current.onFitLines?.(lines));
+  }, [stage, fitMarks]);
 
   useEffect(() => {
     stage?.setStill(still);
