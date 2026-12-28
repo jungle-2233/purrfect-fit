@@ -7,7 +7,7 @@ const notoSansKr = Noto_Sans_KR({ subsets: ["latin"] });
 export function Logo() {
   return (
     <Link
-      href="/"
+      href="/pet-agent"
       className={`${notoSansKr.className} flex shrink-0 items-center gap-[11px] text-base font-black whitespace-nowrap text-brand lg:text-[25px]`}
     >
       <span className="flex size-[34px] items-center justify-center rounded-[10px] bg-brand">

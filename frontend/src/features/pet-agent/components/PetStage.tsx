@@ -35,6 +35,8 @@ interface PetStageProps {
   size: DogSize;
   /** 강아지가 있는 칸. 옷을 입힐 때 화면 안으로 스크롤하는 데 쓴다. */
   stageRef: RefObject<HTMLDivElement | null>;
+  /** 동작 버튼을 강아지 위쪽에 놓을지. 기본은 아래쪽 */
+  actionsOnTop?: boolean;
   /** 개발용 강아지·옷 고르는 칸을 보여 줄지. 배포된 사이트에서는 늘 숨긴다. */
   showTestPickers?: boolean;
   profile: ReturnType<typeof useDogProfile>;
@@ -45,7 +47,7 @@ interface PetStageProps {
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, showTestPickers = SHOW_TEST_PICKERS,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -66,7 +68,7 @@ export function PetStage({
     <>
       <div ref={stageRef} className="flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1">
         <div className="relative h-[320px] lg:h-auto lg:min-h-[260px] lg:flex-1">
-          <div className="absolute inset-x-0 bottom-0 top-[8px]">
+          <div className="absolute inset-x-0 bottom-0 top-[8px] [&_canvas]:size-full [&_canvas]:max-w-full">
             {isMine && !isWaiting && (
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
@@ -100,7 +102,10 @@ export function PetStage({
               />
             )}
             {ready && !isWaiting && (
-              <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
+              <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 gap-1.5 ${
+                // 위쪽에는 MyDogNotice가 먼저 있어 그 아래에 놓는다
+                !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
+              }`}>
                 {!still && ACTIONS.map(({ action: name, label }) => (
                   <button
                     key={name}

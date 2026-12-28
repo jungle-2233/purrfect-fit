@@ -177,9 +177,9 @@ function EmptyCart() {
         <Image src="/figma-1223/icon-bag.svg" alt="" width={34} height={34} />
       </div>
       <p className="text-lg font-bold">장바구니가 비어 있어요.</p>
-      <Link href="/" onNavigate={event => {
+      <Link href="/shop" onNavigate={event => {
           event.preventDefault();
-          navigateFromCart("/");
+          navigateFromCart("/shop");
         }} className="rounded-2xl bg-brand px-8 py-4 font-bold text-white hover:bg-brand-hover">
         상품 둘러보기
       </Link>

@@ -43,7 +43,7 @@ export function ActiveSessionPanel({
 
         <div className="mt-6 space-y-2.5">
           <Link
-            href="/"
+            href="/shop"
             className="flex h-12 w-full items-center justify-center rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover"
           >
             쇼핑 계속하기
