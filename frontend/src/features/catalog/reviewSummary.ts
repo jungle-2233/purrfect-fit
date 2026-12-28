@@ -47,5 +47,13 @@ export function stageText(stage: NonNullable<ReviewSummary["stage"]>): string {
 /** 가슴둘레가 가까운 아이들이 산 사이즈를 한 줄로 말한다. 서버가 센 숫자만 쓴다. */
 export function closeFitText(dogName: string, fit: CloseFit): string {
   const bought = `${withParticle(dogName, "과", "와")} 가슴둘레가 ${fit.withinCm}cm 이내인 아이 ${fit.dogCount}마리 중 ${fit.sizeDogCount}마리가 ${fit.sizeLabel} 사이즈를 샀어요.`;
-  return fit.justRightDogCount > 0 ? `${bought} 그중 ${fit.justRightDogCount}마리가 "딱 맞았어요"라고 답했어요.` : bought;
+  // 많이 샀어도 작거나 컸다는 답이 있으면 숨기지 않고 함께 말한다.
+  const answers = [
+    [fit.justRightDogCount, "딱 맞았어요"],
+    [fit.smallDogCount, "작았어요"],
+    [fit.largeDogCount, "컸어요"],
+  ].filter(([count]) => count);
+  if (!answers.length) return bought;
+  if (answers.length === 1) return `${bought} 그중 ${answers[0][0]}마리가 "${answers[0][1]}"라고 답했어요.`;
+  return `${bought} 그중 ${answers.map(([count, label]) => `${count}마리는 "${label}"`).join(", ")}라고 답했어요.`;
 }

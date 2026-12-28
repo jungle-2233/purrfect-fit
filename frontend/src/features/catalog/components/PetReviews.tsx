@@ -70,6 +70,8 @@ export function PetReviews({ item }: { item: { productId: string } }) {
     <section id="reviews" className={section}>
       <h2 className={heading}>
         구매 후기 <span className="text-safe">{state.totalCount}</span>
+        {/* 예시 후기로 센 숫자를 실제 후기의 숫자로 읽지 않게 알린다. */}
+        {all.some(({ source }) => source === "example") && <span className="ml-2 rounded-full bg-surface-muted px-3 py-1 text-xs font-normal text-foreground-muted">예시 데이터 포함</span>}
       </h2>
       <div className="my-5 grid items-center gap-6 rounded-xl bg-[#f5f8f5] p-6 md:grid-cols-[160px_1fr]">
         <div>
@@ -120,7 +122,8 @@ export function PetReviews({ item }: { item: { productId: string } }) {
           <button type="button" aria-pressed={!onlySimilar} onClick={() => setShowAll(true)} className={chip}>전체 ({all.length})</button>
         </div>
       )}
-      {dog && similar.length === 0 && (
+      {/* 요약을 못 받았을 때는 3마리가 안 된다고 말하지 않는다. 몇 마리인지 모르기 때문이다. */}
+      {dog && similar.length === 0 && (dog.weightKg === null || summary) && (
         <p className="mb-4 text-sm text-foreground-muted">
           {dog.weightKg === null ? "프로필에 몸무게를 넣으면 비슷한 아이의 후기를 먼저 보여 드려요." : `${withParticle(dog.name, "과", "와")} 비슷한 아이의 후기가 아직 3마리가 안 돼 전체 후기를 보여 드려요.`}
         </p>
