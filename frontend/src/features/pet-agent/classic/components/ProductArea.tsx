@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useViewSlide } from "../hooks/useViewSlide";
-import type { ViewArrival, WorkspaceView } from "../types";
+import type { ViewArrival, WorkspaceView } from "../../types";
 import { ProductPane } from "./ProductPane";
 
 interface ProductAreaProps {

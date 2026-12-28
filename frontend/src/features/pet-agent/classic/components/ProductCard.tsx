@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { BUCKET_PHOTO, CARD_PHOTO } from "../closetLayout";
 import { ProductDialog } from "./ProductDialog";
-import type { CatalogProduct, EvaluatedProduct } from "../types";
+import type { CatalogProduct, EvaluatedProduct } from "../../types";
 
 export const CARD_HIT_AREA = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
 

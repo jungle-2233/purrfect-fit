@@ -1,6 +1,6 @@
 "use client";
 
-import type { ProfileProposal } from "../types";
+import type { ProfileProposal } from "../../types";
 
 interface ProposalBannerProps {
   proposals: ProfileProposal[];

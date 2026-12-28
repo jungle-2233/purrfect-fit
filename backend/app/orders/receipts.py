@@ -1,13 +1,24 @@
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.orm import Session
 
 from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
-from app.orders.schemas import DeliveryRead, ReceiptItem, ReceiptRead
+from app.orders.schemas import (
+    DeliveryRead,
+    OrderHistory,
+    OrderHistoryItem,
+    OrderHistoryPage,
+    ReceiptItem,
+    ReceiptRead,
+)
 from app.orders.service import OrderCheckout
 from app.products.models import Product
+from app.reviews.models import Review
+
+PAGE_SIZE = 10
 
 
 def shipping_fee(subtotal: int) -> int:
@@ -40,20 +51,62 @@ def receipt(buyer: OrderCheckout, order_id: UUID) -> ReceiptRead:
         total=order.total,
         delivery_request=order.delivery_request,
         payment_method=order.payment_method,
-        items=[
-            ReceiptItem(
-                order_item_id=item.id,
-                product_id=item.product_id,
-                option_id=item.option_id,
-                name=item.name,
-                option=item.option,
-                quantity=item.quantity,
-                unit_price=item.unit_price,
-                status=item.status,
-                image_url=build_public_image_url(key),
+        items=[_item(item, key) for item, key in rows],
+    )
+
+
+def _item(item: OrderItem, s3_key: str) -> ReceiptItem:
+    return ReceiptItem(
+        order_item_id=item.id,
+        product_id=item.product_id,
+        option_id=item.option_id,
+        name=item.name,
+        option=item.option,
+        quantity=item.quantity,
+        unit_price=item.unit_price,
+        status=item.status,
+        image_url=build_public_image_url(s3_key),
+    )
+
+
+def list_orders(db: Session, user_id: UUID, before: UUID | None) -> OrderHistoryPage:
+    """내 주문을 최근 것부터 PAGE_SIZE건 준다. before가 있으면 그 주문보다 앞선 것부터 준다."""
+    query = select(Order).where(Order.user_id == user_id)
+    if before is not None:
+        last = db.scalar(query.where(Order.id == before))
+        if last is None:
+            raise HTTPException(404, "주문을 찾을 수 없습니다.")
+        query = query.where(tuple_(Order.created_at, Order.id) < tuple_(last.created_at, last.id))
+    # 더 있는지 알려고 한 건을 더 읽는다
+    orders = db.scalars(
+        query.order_by(Order.created_at.desc(), Order.id.desc()).limit(PAGE_SIZE + 1)
+    ).all()
+    page = orders[:PAGE_SIZE]
+    items: dict[UUID, list[OrderHistoryItem]] = {order.id: [] for order in page}
+    rows = db.execute(
+        select(OrderItem, Product.s3_key, Review.id)
+        .join(Product, Product.id == OrderItem.product_id)
+        .outerjoin(Review, Review.order_item_id == OrderItem.id)
+        .where(OrderItem.order_id.in_(items))
+        .order_by(OrderItem.id)
+    )
+    for item, key, review_id in rows:
+        items[item.order_id].append(
+            OrderHistoryItem(**_item(item, key).model_dump(), review_id=review_id)
+        )
+    return OrderHistoryPage(
+        orders=[
+            OrderHistory(
+                order_id=order.id,
+                created_at=order.created_at,
+                subtotal=order.subtotal,
+                shipping=order.shipping,
+                total=order.total,
+                items=items[order.id],
             )
-            for item, key in rows
+            for order in page
         ],
+        has_more=len(orders) > PAGE_SIZE,
     )
 
 

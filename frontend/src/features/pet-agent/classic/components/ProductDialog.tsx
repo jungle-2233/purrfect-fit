@@ -3,11 +3,11 @@ import { AssetImage } from "@/components/AssetImage";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { categoryName } from "@/entities/product/api";
 import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
-import { clothingVerdict } from "../clothingVerdict";
+import { clothingVerdict } from "../../clothingVerdict";
 import { useClothingDetail } from "../useClothingDetail";
-import { ClothingVerdictPanel } from "./ClothingVerdictPanel";
-import { useProductDialogParts } from "./ProductDialogParts";
-import { SimilarReviewsPanel } from "./SimilarReviewsPanel";
+import { ClothingVerdictPanel } from "../../components/ClothingVerdictPanel";
+import { useProductDialogParts } from "../../components/ProductDialogParts";
+import { SimilarReviewsPanel } from "../../components/SimilarReviewsPanel";
 
 // purchaseProduct가 바꿔 준 화면용 분류 이름
 const CLOTHES = categoryName("clothes");

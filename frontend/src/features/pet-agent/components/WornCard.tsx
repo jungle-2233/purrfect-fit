@@ -1,0 +1,79 @@
+import Link from "next/link";
+import { AddToCartButton } from "@/components/AddToCartButton";
+import { won } from "@/entities/cart/cart";
+import type { useTryOn } from "../try-on/useTryOn";
+import type { CatalogProduct } from "../types";
+
+/** 첫 화면 오른쪽: 지금 입은 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
+export function WornCard({ worn, tryOn }: { worn: CatalogProduct; tryOn: ReturnType<typeof useTryOn> }) {
+  const { colors, color, sizeText } = tryOn;
+  const outfit = tryOn.isLoading ? null : tryOn.outfit;
+  const name = worn.name.replaceAll("\n", " ");
+
+  return (
+    <div className="flex h-full flex-col justify-center gap-4">
+      <div className="space-y-1.5">
+        <h2 className="text-[20px] font-bold leading-[1.35] tracking-[-0.02em] text-foreground">
+          <Link href={`/products/${worn.productId}`} className="hover:underline">{name}</Link>
+        </h2>
+        <p className="text-[18px] font-medium tabular-nums text-foreground">
+          {worn.price === null ? "가격 확인 필요" : won(worn.price)}
+        </p>
+      </div>
+      {outfit ? (
+        <>
+          <div role="group" aria-label="사이즈" className="flex flex-wrap gap-2">
+            {outfit.item.sizes.map(({ sizeLabel }) => {
+              const isPicked = sizeLabel === outfit.sizeLabel;
+              return (
+                <button
+                  key={sizeLabel}
+                  type="button"
+                  aria-pressed={isPicked}
+                  onClick={() => tryOn.pickSize(sizeLabel)}
+                  className={`h-12 min-w-12 rounded-full px-3 text-[15px] font-bold transition ${
+                    isPicked ? "bg-brand text-white" : "bg-white text-brand hover:bg-brand-soft"
+                  }`}
+                >
+                  {sizeLabel}
+                </button>
+              );
+            })}
+          </div>
+          {colors.length > 1 && (
+            <div role="group" aria-label="입혀볼 색상" className="flex flex-wrap gap-2.5">
+              {colors.map((option) => (
+                <button
+                  key={option.color}
+                  type="button"
+                  aria-label={option.color}
+                  title={option.color}
+                  aria-pressed={option.color === color}
+                  onClick={() => tryOn.pickColor(option.color)}
+                  style={{ backgroundColor: option.hex }}
+                  className={`size-8 rounded-full border border-black/10 ${option.color === color ? "ring-2 ring-brand ring-offset-2" : ""}`}
+                />
+              ))}
+              {/* 상품 옵션에 색상이 없어 장바구니에는 사이즈만 담긴다. */}
+              <span className="self-center text-[13px] text-foreground-muted">색상은 입혀보기만 돼요</span>
+            </div>
+          )}
+          <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">
+            {sizeText ? `${sizeText.title}.` : (outfit.item.sizesGuessed ? "사이즈표가 없어 입은 크기는 예시예요." : "입은 모습은 참고용이에요.")}
+            {sizeText?.reason && <span className="block text-[13px]">{sizeText.reason}</span>}
+          </p>
+          <AddToCartButton
+            key={`${worn.productId} ${outfit.sizeLabel}`}
+            productId={worn.productId}
+            option={outfit.sizeLabel}
+            name={`${name} ${outfit.sizeLabel}`}
+            label="장바구니에 담기"
+            className="h-[52px] rounded-full bg-brand px-7 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
+          />
+        </>
+      ) : (
+        <p role="status" className="text-[14px] text-foreground-muted">옷을 입히는 중이에요.</p>
+      )}
+    </div>
+  );
+}
