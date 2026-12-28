@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DogSize } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
-import { useWornProduct, wearProduct } from "@/entities/product/wornProduct";
+import { useWornProduct, wearLinkedProduct, wearProduct } from "@/entities/product/wornProduct";
 import { startSize } from "../clothFit";
 import { fetchProductClothes, type ProductCloth } from "./api";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
+const MAKING = "이 옷을 3D로 만드는 중이에요. 잠시 뒤에 다시 눌러 주세요";
 const LOAD_FAILED = "옷을 불러오지 못했어요. 다시 눌러 주세요";
 const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요";
 
@@ -24,6 +25,8 @@ export function useTryOn(dogSize: DogSize | null) {
   const [shown, setShown] = useState<DogOutfit | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
+  useEffect(wearLinkedProduct, []);
+
   useEffect(() => {
     if (productId === null) return;
     let ignore = false;
@@ -33,8 +36,8 @@ export function useTryOn(dogSize: DogSize | null) {
       wearProduct(null);
     };
     fetchProductClothes(productId)
-      .then((clothes) => {
-        if (!clothes.length) return giveUp(NOT_MADE);
+      .then(({ clothes, isMaking }) => {
+        if (!clothes.length) return giveUp(isMaking ? MAKING : NOT_MADE);
         if (ignore) return;
         setFailure(null);
         setLoaded({ productId, clothes, color: clothes[0].color, sizeLabel: null });
