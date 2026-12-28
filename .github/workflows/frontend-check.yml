@@ -40,6 +40,16 @@ jobs:
         if: steps.tested.outputs.skip != 'true'
       - run: npm run lint
         if: steps.tested.outputs.skip != 'true'
+      # 3D 옷 테스트는 3분쯤 걸린다. 결과를 바꿀 수 있는 파일이 그대로면 뺀다 (비교하지 못하면 모두 돌린다)
+      # 이 테스트가 다른 곳의 파일도 읽게 되면 아래 목록에 더한다
+      - name: 3D 변경이 없으면 옷 테스트 빼기
+        if: steps.tested.outputs.skip != 'true'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- src/components/dog-3d public/breed-test public/dogs public/dress-test \
+            package.json package-lock.json ../.nvmrc ../.github/workflows/frontend-check.yml; then
+            rm src/components/dog-3d/clothes/*.test.mjs
+            echo "::notice::3D 변경이 없어 옷 테스트를 뺐습니다"
+          fi
       - run: npm test
         if: steps.tested.outputs.skip != 'true'
       - run: npm run build
