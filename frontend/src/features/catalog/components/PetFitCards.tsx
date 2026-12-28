@@ -1,10 +1,8 @@
 "use client";
 
 import { useMemberDog } from "../hooks/useMemberDog";
-import { EXAMPLE_INGREDIENTS } from "../exampleIngredients";
-import { judge } from "../ingredients";
 import { withParticle } from "../particle";
-import { isEdible, petFit, resultLabels } from "../petFit";
+import { isEdible, resultLabels, similarSummary } from "../petFit";
 import type { Product } from "../types";
 import { VerdictCard } from "./VerdictCard";
 
@@ -15,17 +13,17 @@ export function PetFitCards({ item }: { item: Product }) {
   if (profile.status === "failed") return <p role="alert" className="mt-4 text-sm text-danger">아이 프로필을 불러오지 못했어요. 새로고침해 주세요.</p>;
 
   const { dog } = profile;
-  const fit = dog && petFit(item, dog);
+  const reviews = dog && similarSummary(item.productId, dog);
 
   return (
     <div className="mt-4 space-y-3">
-      {isEdible(item) && <VerdictCard verdict={judge(EXAMPLE_INGREDIENTS[item.productId] ?? null, dog).verdict} dog={dog} loginHref={loggedIn ? null : `/login?next=/products/${item.productId}`} />}
-      {dog && fit && fit.similar.length > 0 && (
+      {isEdible(item) && <VerdictCard productId={item.productId} dog={dog} loggedIn={loggedIn} />}
+      {dog && reviews && reviews.similar.length > 0 && (
         <a href="#reviews" className="block rounded-2xl bg-[#f5f8f5] px-5 py-4 hover:bg-safe-soft">
           <b className="text-safe">
-            {withParticle(dog.name, "과", "와")} 비슷한 {fit.similar.length}마리 중 {fit.goodCount}마리 {resultLabels(item).good} (예시)
+            {withParticle(dog.name, "과", "와")} 비슷한 {reviews.similar.length}마리 중 {reviews.goodCount}마리 {resultLabels(item).good} (예시)
           </b>
-          <p className="mt-1 text-sm">{fit.similar[0].breed} {fit.similar[0].weightKg}kg · “{fit.similar[0].text}”</p>
+          <p className="mt-1 text-sm">{reviews.similar[0].breed} {reviews.similar[0].weightKg}kg · “{reviews.similar[0].text}”</p>
         </a>
       )}
     </div>

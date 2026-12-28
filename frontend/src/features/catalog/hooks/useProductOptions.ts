@@ -4,8 +4,12 @@ import { won } from "@/entities/cart/cart";
 import { useCart } from "@/entities/cart/useCart";
 import type { PurchaseProduct } from "@/entities/product/api";
 
-export function useProductOptions(item: PurchaseProduct) {
-  const [choice, setChoice] = useState(item.options.find(o => o.stock > 0)?.optionId ?? "");
+export function useProductOptions(item: PurchaseProduct, initialSizeId?: string | null) {
+  const [choice, setChoice] = useState(() => {
+    if (initialSizeId === null) return "";
+    return item.options.find(option => option.stock > 0 &&
+      (initialSizeId === undefined || option.sizeId === initialSizeId))?.optionId ?? "";
+  });
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const timer = useRef<number | undefined>(undefined);
