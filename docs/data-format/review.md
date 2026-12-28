@@ -16,7 +16,7 @@
   - `stage`: 3마리 이상 모인 가장 좁은 묶음. 사이즈가 있는 상품은 `breed_weight_chest` → `breed_weight` → `weight`, 그 밖의 상품은 `weight`만 봅니다. 3마리가 안 되면 null입니다. 그 강아지가 직접 쓴 후기는 뺍니다.
   - `counts`, `overallCounts`: 질문마다 답별 마리 수(예: `{ "size": { "just_right": 4 } }`). `counts`는 비슷한 아이만, `overallCounts`는 상품의 전체 후기입니다. 보호자가 고른 답으로 세고, 답이 없는 후기는 `aspects`의 값으로 셉니다.
   - `conflicts`: 고른 답과 `aspects`의 값이 다른 후기. `{ reviewId, aspect, answer, value, quote }`
-  - `closeFit`: 가슴둘레가 2cm 이내인 아이들이 가장 많이 산 사이즈. `{ withinCm, dogCount, sizeLabel, sizeDogCount, justRightDogCount }`. 사이즈가 있는 상품에서 3마리 이상일 때만 있습니다.
+  - `closeFit`: 가슴둘레가 2cm 이내인 아이들이 가장 많이 산 사이즈. `{ withinCm, dogCount, sizeLabel, sizeDogCount, justRightDogCount, smallDogCount, largeDogCount }`. 뒤의 셋은 그 사이즈를 산 아이 중 "딱 맞았어요", "작았어요", "컸어요"라고 답한 수입니다. 사이즈가 있는 상품에서 3마리 이상일 때만 있습니다. 없는 상품이면 404입니다.
 - 몸무게 구간(2, 3, 4, 5.5, 7.5, 10, 15, 25kg 경계)과 가슴둘레 구간(5cm 폭)은 **임시 값**입니다. 후기를 넣고 세어 본 뒤 확정합니다.
 - 후기 목록(`GET /api/products/{productId}/reviews`)에 `petId`를 보내면 그 강아지와 몸무게, 가슴둘레가 가까운 후기부터 줍니다(로그인 필요).
 - 예시 후기는 `uv run python -m app.reviews.seed`로 넣습니다. 사이즈가 있는 옷 상품 5개까지, 상품마다 12개입니다.
