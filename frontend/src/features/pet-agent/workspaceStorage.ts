@@ -3,14 +3,14 @@ import { parseSaved, type SavedWorkspace } from "./savedWorkspace";
 
 // 마지막에 보던 상태 하나를 이 탭의 sessionStorage에 둔다.
 // 방문 기록(history.state)에는 다녀간 칸이라는 표시만 남겨, 뒤로·앞으로 왔을 때 스크롤까지 되살린다.
-const STORAGE_KEY = "purrfect-fit-pet-agent-v2";
+const STORAGE_KEY = "purrfect-fit-pet-agent-v3";
 const HISTORY_KEY = "petAgentVisited";
 const HIDE_STYLE_ID = "pet-agent-restoring";
 
 /** 지금 로그인한 사람과 고른 강아지 */
-export function currentOwner(): string {
+export function currentOwner(petId: string | null): string {
   const { session } = getAuthSnapshot();
-  return JSON.stringify([session?.userId ?? null, session?.activePetId ?? null]);
+  return JSON.stringify([session?.userId ?? null, session ? petId : null]);
 }
 
 /** 이 사람과 강아지로 마지막에 보던 상태 */
@@ -34,8 +34,12 @@ export function writeSaved(saved: SavedWorkspace) {
 // 로그아웃하거나 다른 강아지를 고르면 어느 화면에서든 이전 상태를 지운다
 if (typeof window !== "undefined") {
   subscribeAuth(() => {
-    if (readSaved(currentOwner())) return;
+    const { session } = getAuthSnapshot();
     try {
+      const saved = parseSaved(sessionStorage.getItem(STORAGE_KEY));
+      if (!saved) return;
+      const [ownerUserId] = JSON.parse(saved.owner);
+      if (ownerUserId === (session?.userId ?? null)) return;
       sessionStorage.removeItem(STORAGE_KEY);
     } catch {
       // 저장소를 막아 둔 브라우저에는 지울 것도 없다

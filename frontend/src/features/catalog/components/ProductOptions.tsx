@@ -20,12 +20,16 @@ function SoldOutButtons({ productId }: { productId: string }) {
   );
 }
 
-export function ProductOptions({ item, children }: {item: PurchaseProduct; children?: ReactNode}) {
+export function ProductOptions({ item, children, initialSizeId }: {
+  item: PurchaseProduct;
+  children?: ReactNode;
+  initialSizeId?: string | null;
+}) {
   const { liked, toggle } = useWishlist(item.productId);
   const {
     choice, selected, select, quantity, changeQuantity, total, available,
     added, dismiss, canAdd, addToCart, openCart, error,
-  } = useProductOptions(item);
+  } = useProductOptions(item, initialSizeId);
 
   return (
     <>
