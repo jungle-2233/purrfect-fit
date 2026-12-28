@@ -11,7 +11,7 @@ registerHooks({
   },
 });
 const { answerLabels } = await import("../../entities/review/answers.ts");
-const { isDelivered, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
+const { isDelivered, photoChanges, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
 
 const purchase = { id: "a", productId: "p", name: "패딩", option: "M", purchasedOn: "2026-12-01", status: "delivered", reviewId: "r", questions: ["size", "comfort"] };
 const saved = { id: "r", productId: "p", orderItemId: "a", writtenOn: "2026-12-24", answers: { comfort: "awkward", size: "just_right" }, rating: 4, text: "", imageUrls: [] };
@@ -52,3 +52,11 @@ test("로그아웃하면 읽어 둔 구매와 후기를 바로 가리고, 다른
   assert.deepEqual(visibleState(null, false, loaded), { status: "loading" });
   assert.deepEqual(visibleState("other", false, loaded), { status: "loading" });
 });
+
+test("고치기 창에서 뺀 사진의 자리와 새로 고른 사진을 고른다", () => {
+  const saved = ["/a.jpg", "/b.jpg", "/c.jpg"];
+  assert.deepEqual(photoChanges(saved, saved), { removed: [], added: [] });
+  assert.deepEqual(photoChanges(saved, ["/a.jpg", "data:new", "/c.jpg"]), { removed: [1], added: ["data:new"] });
+  assert.deepEqual(photoChanges(saved, []), { removed: [0, 1, 2], added: [] });
+});
+

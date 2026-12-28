@@ -42,3 +42,14 @@ export function visibleState(
   // 계정이 바뀐 직후 앞 사람의 후기가 보이지 않게 한다.
   return loaded?.userId === userId ? loaded.state : { status: "loading" };
 }
+
+/**
+ * 고치기 창에 남은 사진과 저장된 사진을 견줘, 지울 사진의 자리(0부터)와 새로 올릴 사진을 고른다.
+ * photos에는 저장된 사진 주소와 새로 고른 사진(data URL)이 섞여 있다.
+ */
+export function photoChanges(saved: string[], photos: string[]): { removed: number[]; added: string[] } {
+  return {
+    removed: saved.flatMap((url, position) => (photos.includes(url) ? [] : [position])),
+    added: photos.filter((photo) => !saved.includes(photo)),
+  };
+}
