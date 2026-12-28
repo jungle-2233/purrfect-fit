@@ -7,7 +7,7 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
     ? next : undefined;
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-white text-foreground">
-      <AuthHeader actionLabel="나중에 둘러보기" actionHref={order ?? "/"} />
+      <AuthHeader actionLabel="나중에 둘러보기" actionHref={order ?? "/pet-agent"} />
       <OnboardingFlow order={order} />
     </div>
   );

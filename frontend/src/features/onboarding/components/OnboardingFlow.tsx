@@ -217,7 +217,7 @@ function DoneStep({
       <p className="mt-3 text-[15px] leading-[1.55] text-foreground-muted">{copy.note}</p>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-5">
         <Link
-          href={order ?? "/"}
+          href={order ?? "/pet-agent"}
           className="inline-flex h-[46px] items-center rounded-full bg-brand px-6 text-[14px] font-bold text-white transition hover:bg-brand-hover"
         >
           {order ? "주문서로 돌아가기" : petName + " 기준으로 보기"}
