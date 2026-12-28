@@ -27,6 +27,7 @@ export function useMockSession() {
     : null;
 
   return {
+    checkingSession: auth.checkingSession,
     session: auth.session,
     pets: auth.pets,
     activePet,

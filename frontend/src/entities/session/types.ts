@@ -38,6 +38,7 @@ export interface MemberInfoChange {
 }
 
 export interface AuthState {
+  checkingSession: boolean;
   session: MockUserSession | null;
   pets: MockPetProfile[];
 }

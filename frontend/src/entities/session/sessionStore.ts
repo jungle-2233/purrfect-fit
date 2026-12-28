@@ -47,6 +47,7 @@ export const INITIAL_DEMO_PETS: MockPetProfile[] = [
 ];
 
 const DEFAULT_STATE: AuthState = {
+  checkingSession: true,
   session: null,
   pets: INITIAL_DEMO_PETS,
 };
@@ -64,7 +65,7 @@ function setSessionState(next: AuthState, options: { bumpEpoch?: boolean } = {})
   if (options.bumpEpoch) {
     sessionEpoch += 1;
   }
-  memoryState = next;
+  memoryState = options.bumpEpoch ? { ...next, checkingSession: false } : next;
   emitChange();
 }
 
@@ -101,11 +102,15 @@ function ensureHydratedFromServer() {
       }
       setSessionState({
         ...memoryState,
+        checkingSession: false,
         session: toUserSession(user),
       });
     })
     .catch(() => {
       // 비로그인 상태이거나 서버에 닿지 않으면 기본 비로그인 상태를 유지한다.
+      if (requestEpoch === sessionEpoch) {
+        setSessionState({ ...memoryState, checkingSession: false });
+      }
     });
 }
 
