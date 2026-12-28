@@ -20,6 +20,7 @@ from scipy.ndimage import gaussian_filter
 
 from dog_maker import bake, maker, read_photos, rig, server, shape
 from dog_maker.anydog import Any
+from dog_maker.memory import in_pieces
 from dog_maker.table import T
 
 
@@ -84,6 +85,12 @@ class Ear(unittest.TestCase):
 
         grid = np.random.default_rng(1).random((21, 34, 27), np.float32)
         np.testing.assert_array_equal(bake._blur(grid, 1.5), gaussian_filter(grid, 1.5))
+
+    def test_working_in_pieces_does_not_change_the_answer(self):
+        near = np.random.default_rng(2).random((1000, 40, 9), np.float32)
+        np.testing.assert_array_equal(
+            in_pieces(lambda at: near[at].mean(1), len(near), 64), near.mean(1)
+        )
 
 
 def photo() -> str:
