@@ -1,7 +1,9 @@
 # 배포
 
-dev에 머지하면 GitHub Actions(`deploy`)가 이미지를 만들어 ECR에 올리고, EC2에서 `deploy.sh`를 실행합니다.
-새 버전이 켜지지 않으면 이전 버전으로 되돌립니다. 문서만 바뀐 머지는 배포하지 않습니다.
+1시간마다 GitHub Actions(`deploy`)가 dev의 최신 코드로 이미지를 만들어 ECR에 올리고, EC2에서 `deploy.sh`를 실행합니다.
+새 버전이 켜지지 않으면 이전 버전으로 되돌립니다.
+새로 머지된 것이 없거나 이미 시도한 커밋이면 건너뜁니다. 예약 실행은 GitHub 사정으로 늦거나 빠질 수 있습니다.
+**바로 배포하거나 실패한 배포를 다시 하려면** Actions → `deploy` → **Run workflow**(dev)를 누릅니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -11,8 +13,40 @@ dev에 머지하면 GitHub Actions(`deploy`)가 이미지를 만들어 ECR에 �
 
 ## 처음 한 번 할 일 (AWS 콘솔)
 
-지역은 모두 **서울(ap-northeast-2)** 입니다. RDS, EC2(`purrfect-fit`), EC2 역할(`purrfect-fit-server`), 고정 IP는 먼저 만들어 둡니다.
+지역은 모두 **서울(ap-northeast-2)** 입니다.
 아래 `계정번호`는 콘솔 오른쪽 위 계정 이름을 누르면 나오는 숫자 12자리, `인스턴스ID`는 `i-`로 시작하는 EC2 번호입니다.
+
+### 0. 먼저 있어야 하는 것
+
+- RDS PostgreSQL 17, 고정 IP, 도메인. 도메인의 A 레코드는 고정 IP로 둡니다
+- EC2 `purrfect-fit`: **t3.large(메모리 8GB) 이상**, x86, Amazon Linux 2023, 디스크 50GB. 사진 서버가 메모리를 최대 5GB까지 씁니다
+  - Docker 25 이상, Compose 2.30 이상. `sudo docker version`, `sudo docker compose version`으로 확인합니다
+  - 메타데이터 응답 홉 제한 **2**. 1이면 컨테이너가 S3에 로그인하지 못합니다
+  - 보안 그룹은 80, 443만 엽니다
+- EC2 역할 `purrfect-fit-server`
+  - 관리형 정책 `AmazonSSMManagedInstanceCore`, `AmazonEC2ContainerRegistryReadOnly`
+  - 인라인 정책은 아래와 같습니다. Parameter Store는 기본 키(`aws/ssm`)로 저장합니다. 다른 키를 쓰면 `kms:Decrypt`도 필요합니다
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::purrfect-fit-images-2233/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
+      "Resource": [
+        "arn:aws:ssm:ap-northeast-2:계정번호:parameter/purrfect-fit",
+        "arn:aws:ssm:ap-northeast-2:계정번호:parameter/purrfect-fit/*"
+      ]
+    }
+  ]
+}
+```
 
 ### 1. ECR 저장소
 
@@ -29,7 +63,7 @@ IAM → **Identity providers** → **Add provider** → **OpenID Connect**
 
 ### 3. 배포용 역할
 
-1. IAM → **Roles** → **Create role** → **Custom trust policy**에 아래를 붙여 넣고 `계정번호`를 바꿉니다. `@` 뒤 숫자는 우리 저장소 번호이므로 그대로 둡니다.
+1. IAM → **Roles** → **Create role** → **Custom trust policy**에 아래를 붙여 넣고 `계정번호`를 바꿉니다. `sub` 값은 그대로 둡니다. 2026년 7월 15일 뒤에 만든 저장소는 이름 뒤에 `@번호`가 붙는 형식이 기본이고, `gh api repos/jungle-2233/purrfect-fit/actions/oidc/customization/sub`로 확인할 수 있습니다.
 
 ```json
 {

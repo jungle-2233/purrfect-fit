@@ -3,9 +3,13 @@ import { armholes } from "./armholes.js";
 import { girthAt, neckSeam, NECK_SQUASH } from "./body.js";
 import { bellyLine, FLAT, pressBy, PUFF } from "./ease.js";
 import { makeFabric, profileOf } from "./fabric.js";
-import { blur, clamp, COLS, lerpList, mix, smooth } from "./grid.js";
+import { blur, clamp, COLS, mix, smooth } from "./grid.js";
+import { hemsOf } from "./hems.js";
+import { joined } from "./legs.js";
 import { flatten, seamColumn } from "./pattern.js";
 import { makeRelief } from "./relief.js";
+import { unroll } from "./unroll.js";
+import { emptyFrom, keepScale, matchArm, openUp, readOpen, readRelief } from "./wrap.js";
 import { halfCut, hangLoose, spareCloth, trunkGirth } from "./loose.js";
 import { dents, softness, squeeze } from "./squeeze.js";
 import { sew } from "./tube-parts.js";
@@ -16,11 +20,8 @@ const ROWS = 104; // 목솔기에서 밑단까지
 const TOP = COLS / 2; // 등 가운데 칸
 const HALF = COLS / 2;
 const cm = 0.01;
-const BELLY = 0.56; // 배판이 끝나는 자리. 등 길이의 몇 배
-const BELLY_MOST = 0.64; // 더 길면 뒷다리에 걸린다
-const BIG = 0.08; // 가슴둘레가 이만큼(m) 남으면 등 쪽 밑단이 꼬리 양옆으로 엉덩이까지 다 내려온다
-const THIGH = 1.1; // 배 쪽 몸이 이만큼 굵어지면 뒷다리가 시작된 것으로 본다
 const SKIRT = 0.8; // 표의 등 길이에 들어 있는 치맛단의 몫. 나머지는 옆으로 늘어진다
+const SLIVER = 0.004; // 트인 자리와 앞다리 구멍 사이에 이 두 배(m)보다 가늘게 남은 천은 없는 것으로 본다
 const GROOVE = 0.0005; // 옆솔기가 들어간 깊이(m)
 const GIVE = 1.05; // 목둘레가 사이즈표보다 늘어나는 정도
 
@@ -29,13 +30,14 @@ const GIVE = 1.05; // 목둘레가 사이즈표보다 늘어나는 정도
  * @param item 상품 자료(item.json)
  * @param size 사이즈표 한 줄. 옷의 실제 치수(cm)
  * 오래 걸려서 중간중간 쉰다(turns.js).
- * @returns parts: 그릴 조각들(pack.js), rims: 옷이 열린 가장자리의 점들(cloth-grid.js), body: 옷에 눌린 몸(squeeze.js)
+ * @returns parts: 그릴 조각들(pack.js), rims: 옷이 열린 가장자리의 점들(cloth-grid.js), body: 옷에 눌린 몸(squeeze.js). legged = 뒷다리까지 덮는 옷인지
  */
 export function* makeTube(body, item, size) {
+  const { share: apron } = item.parts?.skirt ?? {};
+  if (apron) item = { ...item, parts: { ...item.parts, skirt: { ...item.parts.skirt, lengthCm: apron * size.backCm } } }; // 등 길이의 몫으로 적힌 치마
   const { shape, material } = item,
     S = body.scale,
     thick = (material.thicknessMm ?? 2) / 1000,
-    neckLen = size.neckCm * cm,
     chestLen = size.chestCm * cm,
     skirt = (item.parts?.skirt?.lengthCm ?? 0) * SKIRT * cm,
     backLen = size.backCm * cm - skirt, // 치마가 있으면 몸판은 그만큼 짧다
@@ -45,9 +47,11 @@ export function* makeTube(body, item, size) {
         ? (backLen * shape.collar) / (1 - shape.collar)
         : 0, // 표에 목 높이가 없으면 사진 비율로
     quilted = makeRelief(item.relief),
-    sleeved = item.templateType === "tshirt" && size.sleeveCm > 0;
-  // 1. 목솔기 자리: 목 뒤 아래쪽에서 시작해 옷의 목둘레가 들어맞는 곳까지 올라간다
-  const neck = neckSeam(body, neckLen, GIVE, collar);
+    sleeved = item.templateType !== "vest" && size.sleeveCm > 0;
+  // 1. 목솔기 자리: 목 뒤 아래쪽에서 시작해 옷의 목둘레가 들어맞는 곳까지 올라간다.
+  //    어깨끈 옷은 목이 깊이 파여서 끈이 목 아래쪽에 걸린다
+  const neck = neckSeam(body, shape.open ? 9 : size.neckCm * cm, GIVE, collar),
+    neckLen = Math.max(size.neckCm * cm, shape.open ? girthAt(body, neck, NECK_SQUASH) : 0);
   // 2. 둘레 방향 눈금 a: 등 가운데 0, 배 가운데 1. 가슴 자리에서 잰 길이로 정한다
   const legZ = (body.legs[0].z + body.legs[1].z) / 2;
   let chestS = 0;
@@ -59,44 +63,12 @@ export function* makeTube(body, item, size) {
   for (let k = 1; k <= HALF; k++)
     arc.push(arc[k - 1] + Math.hypot(...ring[k].map((v, i) => v - ring[k - 1][i])));
   const share = (c) => arc[Math.min(Math.abs(c - TOP), HALF)] / arc[HALF];
-  // 3. 밑단 자리. 등은 사이즈표의 길이만큼, 옆은 사진의 밑단 모양대로, 배는 앞다리를 지나 배 가운데까지.
-  //    옷은 등의 같은 자리에서 몸을 가로질러 자른 단면을 따라 놓인다
-  //    등 길이가 강아지보다 긴 옷은 꼬리 앞에서 멈추고, 남는 길이는 주름이 된다
+  // 3. 밑단 자리(hems.js)
   const lay = (s, c) => body.lay(s, c, 0.3) + thick,
     backPath = walk(body, TOP, neck, lay),
-    // 가슴 자리에서 옷이 남을수록 남는 등 길이가 꼬리 양옆으로 엉덩이까지 더 내려온다
     trunk = trunkGirth(body, chestS, thick),
     over = chestLen - trunk, // 가슴에서 남는 둘레
-    big = smooth(0, BIG * S, over),
-    rump = (a) => mix(body.tail + 0.003 * S + skirt, body.tail * 0.35, big * smooth(0.14, 0.3, a)),
-    backTo = (d, a = 0) => Math.max(backPath(d), rump(a)),
-    side = lerpList(shape.hem, 1),
-    bellyPart = Math.min(size.bellyCm ? size.bellyCm / size.backCm : BELLY, BELLY_MOST),
-    legBack = legZ - body.legs[0].half - 0.032 * S;
-  let bellyS = backTo(backLen * bellyPart);
-  while (bellyS > 0.01 && body.place(bellyS, 0, 0)[2] > legBack) bellyS -= 0.002;
-  // 배 쪽 밑단은 뒷다리가 시작되는 자리를 넘지 않는다. 넘으면 허벅지를 덮어 자루처럼 튀어나온다
-  const thighAt = (c) => {
-    const wide = (s) => body.read(body.R, s, c) + lay(s, c);
-    let waist = chestS; // 허리에서 가장 잘록한 자리
-    for (let s = chestS; s > 0.06 * S; s -= 0.003) if (wide(s) < wide(waist)) waist = s;
-    let s = waist;
-    while (s > 0 && wide(s) < wide(waist) * THIGH) s -= 0.002;
-    return s;
-  };
-  /** 등에서 잰 길이로 본 칸마다의 밑단. 등은 사진의 밑단 모양대로, 배는 배판의 길이대로 */
-  const hemLen = (a) =>
-      backLen * (a < 0.5 ? lerpList(shape.hem, a * 2) : mix(side, bellyPart, smooth(0.5, 0.95, a))),
-    freeHems = Float32Array.from({ length: COLS }, (_, c) => {
-      const a = share(c);
-      return a < 0.5 ? backTo(hemLen(a), a) : mix(backTo(backLen * side, a), bellyS, smooth(0.5, 0.95, a));
-    }),
-    // 큰 옷은 옆이 허벅지 바깥을 덮고, 배 쪽만 뒷다리 앞에서 멈춘다
-    hems = freeHems.map((hem, c) => {
-      const a = share(c),
-        stop = mix(smooth(0.42, 0.56, a), smooth(0.62, 0.9, a), big);
-      return mix(hem, Math.max(hem, thighAt(c)), stop);
-    });
+    { side, rise, bellyPart, rump, hemLen, freeHems, hems } = hemsOf(body, { shape, size, share, lay, backPath, backLen, skirt, over, chestS, legZ });
   // 4. 몸 위에 길이대로 줄을 긋는다
   const N = ROWS * COLS,
     sAt = new Float32Array(N),
@@ -114,7 +86,7 @@ export function* makeTube(body, item, size) {
     const a = share(c),
       free = path.to(freeHems[c]) + Math.max(0, hemLen(a) - backPath.to(freeHems[c])),
       longer =
-        lens[c] + Math.max(0, backLen - backPath.to(rump(0))) * mix(side, bellyPart, smooth(0.5, 0.95, a)),
+        lens[c] + Math.max(0, backLen - backPath.to(rump(0))) * mix(side, bellyPart, rise(a)),
       whole = mix(free, longer, smooth(0.42, 0.56, a));
     cut[c] = Math.max(lens[c], mix(lens[c], whole, smooth(0.03, 0.42, a)));
     legPath[c] = path.to(chestS);
@@ -167,7 +139,22 @@ export function* makeTube(body, item, size) {
   // 6. 앞다리 구멍
   const spare = spareCloth(wants, fulls, trunk),
     grow = Math.max(1, chestLen / trunk),
-    flat = armholes(body, { rows: ROWS, at, down, backLen });
+    flat = armholes(body, { rows: ROWS, at, down, backLen }),
+    // 어깨끈 사이처럼 옷감이 없는 자리도 앞다리 구멍과 같은 방법으로 비운다
+    openAt = shape.open ? readOpen(shape.open) : null,
+    unrolled = (on, hole) =>
+      unroll(
+        { rows: ROWS, at: on, hole, share },
+        { hemAt: hemLen, sideLen: backLen * side, leg: shape.fabric.wrap.leg, free: shape.fabric.wrap.whole || shape.fabric.wrap.free, open: !!openAt },
+      ),
+    openRow = !openAt
+      ? null
+      : shape.fabric.wrap?.flat
+        ? unrolled((i, c) => at(i, c, lay(sAt[i * COLS + c], c)), flat.hole)
+        : matchArm({ rows: ROWS, hole: flat.hole, share }, shape.fabric.wrap?.arm),
+    empty = openAt ? emptyFrom(openAt, openRow, { rows: ROWS, share, chestLen }) : null,
+    hollow = (hole, on) => (empty ? openUp(hole, empty, ROWS, on, SLIVER * S) : hole);
+  flat.hole = hollow(flat.hole, (i, c) => at(i, c, thick));
   yield;
   // 7. 두께를 더해 몸에 얹힌 옷 겉면을 만든다
   const lift = new Float32Array(N),
@@ -217,7 +204,19 @@ export function* makeTube(body, item, size) {
         })
       : null,
     arms = hung?.arms ?? flat,
-    { hole, angle } = arms,
+    angle = arms.angle,
+    placed = hung
+      ? (i, c) => hung.pos.slice((i * COLS + (c % COLS)) * 3, (i * COLS + (c % COLS)) * 3 + 3)
+      : (i, c) => at(i, c, snug[i * COLS + c]),
+    hole = hung ? hollow(arms.hole, placed) : arms.hole,
+    armIn = empty
+      ? openRow
+      : shape.fabric.wrap?.flat
+        ? unrolled(placed, hole)
+        : shape.fabric.wrap && !shape.fabric.wrap.arm
+          ? keepScale({ lens: long, real: shape.fabric.wrap.whole ? () => backLen : hemLen, share })
+          : matchArm({ rows: ROWS, hole, share }, shape.fabric.wrap?.arm),
+    puffed = item.relief?.map ? readRelief(item.relief) : null,
     seam = seamColumn(flat, ROWS),
     // 큰 옷의 옷본은 맞는 옷의 옷본을 치수만큼 키운 것이다. 등 가운데에서 꼬리에 걸려 남는 천은 접힌 주름이 되어 무늬가 촘촘해진다
     grew = long[TOP - seam] / lens[TOP - seam],
@@ -241,7 +240,7 @@ export function* makeTube(body, item, size) {
       [x, y] = onPattern(i, k, k > seam),
       edge = Math.min(long[c] - reach[e], reach[e] + 0.004, hole[e]); // 가장 가까운 가장자리까지의 거리
     fold[e] =
-      quilted(c < TOP ? -x : x, y) * smooth(0, 0.009, edge) * (1 - 0.5 * tight[i]) +
+      (puffed ? puffed(armIn(i / (ROWS - 1), share(c)), side) : quilted(c < TOP ? -x : x, y)) * smooth(0, 0.009, edge) * (1 - 0.5 * tight[i]) +
       wrinkle(
         {
           half: arc[HALF] / S,
@@ -274,12 +273,14 @@ export function* makeTube(body, item, size) {
     sAt,
     hole: sleeved ? null : flat.hole,
     top: neck + (collar ? Math.min(collar, Math.max(0, body.head - neck)) : 0),
+    legged: shape.legs ? joined : undefined,
   });
   yield;
   const sewn = sew(dressed, item, size, {
     rows: ROWS,
     tight: tight[ROWS >> 1],
     pattern: { seam, flat: onPattern },
+    armIn,
     spot,
     sAt: hung ? null : sAt,
     ring: ring0,
@@ -296,5 +297,5 @@ export function* makeTube(body, item, size) {
     sleeved,
     fabric: makeFabric(shape, size, item.points, item.relief),
   });
-  return { ...sewn, body: dressed };
+  return { ...sewn, body: { ...dressed, legged: Boolean(shape.legs) } };
 }

@@ -17,7 +17,6 @@ const workspace = (snapshot = {}) => ({
     proposals: [],
     lastNotice: { intent: "search", userText: "추천해줘", replyMessage: "골라 봤어요" },
     inputText: "",
-    selectedScope: "profile_save",
     ...snapshot,
   },
 });

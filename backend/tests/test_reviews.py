@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -229,3 +230,51 @@ def test_delete_removes_the_review_and_frees_the_purchase(client, db, user):
     assert client.delete(f"/api/reviews/{review_id}").status_code == 204
     assert client.get("/api/reviews/me").json() == []
     assert write(client, item, pet_id).status_code == 201
+
+
+def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
+    item = buy(db, user)
+    buy(db, add_user(db))  # 남의 구매는 보이지 않는다
+    # 한국 시간으로는 12월 2일 0시 30분이다. 날짜는 보호자가 본 한국 날짜로 나와야 한다
+    db.get(Order, item.order_id).created_at = datetime(2026, 12, 1, 15, 30, tzinfo=UTC)
+    db.commit()
+    assert TestClient(app).get("/api/orders/me").status_code == 401
+
+    assert client.get("/api/orders/me").json() == [
+        {
+            "orderItemId": str(item.id),
+            "productId": str(item.product_id),
+            "name": "겨울 패딩",
+            "option": "M",
+            "purchasedOn": "2026-12-02",
+            "reviewId": None,
+            "questions": ["size", "comfort"],
+        }
+    ]
+
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    assert client.get("/api/orders/me").json()[0]["reviewId"] == review_id
+
+
+def test_questions_from_my_purchases_are_what_the_review_accepts(client, db, user):
+    pet_id = add_pet(client)
+    values = {"appetite": "well", "after_eating": "fine", "satisfaction": "good"}
+    values |= CLOTHES_ANSWERS
+    buy(db, user, category="snack", size_label=None)
+    buy(db, user, category="toy", size_label=None)
+    buy(db, user)
+
+    purchases = client.get("/api/orders/me").json()
+    assert sorted(purchase["questions"] for purchase in purchases) == [
+        ["appetite", "after_eating"],
+        ["satisfaction", "comfort"],
+        ["size", "comfort"],
+    ]
+    for purchase in purchases:  # 화면처럼 받은 질문 그대로 답해 저장한다
+        body = {
+            "orderItemId": purchase["orderItemId"],
+            "petId": pet_id,
+            "answers": {name: values[name] for name in purchase["questions"]},
+            "rating": 5,
+        }
+        assert client.post("/api/reviews", json=body).status_code == 201, purchase

@@ -2,9 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { DogSize } from "@/components/dog-3d/AnimatedDogViewer";
 import type { ClothItem, DogOutfit } from "@/components/dog-3d/clothItem";
 import { clothUrl, fetchTestClothes } from "./api";
-import { noteFit, pickSize } from "./clothFit";
+import { noteFit, startSize } from "../clothFit";
 
-const FIRST_SIZE = "M"; // 추천할 수 없을 때 처음 입히는 사이즈
 const LIST_FAILED = "옷 목록을 불러오지 못했어요. 새로고침해 주세요.";
 const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요.";
 
@@ -31,7 +30,7 @@ export function useDressTest(dogSize: DogSize | null) {
   }, []);
 
   const item = clothes.find((cloth) => cloth.productId === productId) ?? null;
-  const sizeLabel = chosenSize ?? (item ? firstSize(item, dogSize) : FIRST_SIZE);
+  const sizeLabel = chosenSize ?? (item ? startSize(item, dogSize) : "");
   const outfit = useMemo<DogOutfit | null>(
     () => (item ? { item, sizeLabel, baseUrl: clothUrl(item.productId) } : null),
     [item, sizeLabel],
@@ -59,10 +58,4 @@ export function useDressTest(dogSize: DogSize | null) {
       setProductId(null);
     },
   };
-}
-
-function firstSize(item: ClothItem, dogSize: DogSize | null): string {
-  const pick = dogSize && pickSize(item, dogSize);
-  if (pick) return pick.sizeLabel;
-  return (item.sizes.find((size) => size.sizeLabel === FIRST_SIZE) ?? item.sizes[0]).sizeLabel;
 }

@@ -1,5 +1,7 @@
 // 모자: 쓰지 않고 목 뒤로 넘겨 둔 모습. 목솔기에서 등 쪽으로 누운 주머니이고, 앞쪽 입구가 벌어져 안감이 보인다.
 import { clamp, COLS, mix, smooth } from "./grid.js";
+import { makeEars } from "./ears.js";
+import { bindEdge } from "./piping.js";
 import { cross, minus, unit } from "./surface.js";
 import { emptyPart, rgb } from "./trims.js";
 
@@ -26,17 +28,37 @@ const SECTION = [
   [0.32, 0.9],
 ];
 
+// 솜이나 털이 든 도톰한 모자의 단면. 목 뒤에 자루처럼 부풀고, 입구가 목에 붙어 안감이 거의 안 보인다
+const FULL = [
+  [0, 0],
+  [0.3, 0.01],
+  [0.58, 0.015],
+  [0.82, 0.04],
+  [0.96, 0.16],
+  [1.03, 0.36],
+  [1.02, 0.58],
+  [0.93, 0.79],
+  [0.77, 0.94],
+  [0.58, 1.02],
+  [0.39, 1.05],
+  [0.22, 1.03],
+  [0.1, 0.98],
+  [0.02, 0.88],
+];
+
 /**
- * @param hood { depthCm 모자의 깊이(목솔기에서 정수리까지. 없으면 등 길이의 비율), thickMm 천 두께, color 몸판과 다른 색일 때, rimColor 입구 테두리 색, cordColor 끈 색 }
+ * @param hood { depthCm 모자의 깊이(목솔기에서 정수리까지), deep 깊이가 cm로 없을 때 등 길이의 몇 배인지, thickMm 천 두께,
+ *   full 부푼 정도 0~1(0이면 납작하게 눕고, 1이면 패딩이나 털 모자처럼 자루 모양), color 몸판과 다른 색일 때, rimColor 입구 테두리 색, cordColor 끈 색,
+ *   fur 모자 천의 털(fur.js), rimFur 입구에 두른 털 { color, wideCm, mm }, ears 귀(ears.js) }
  */
 export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens }) {
-  const { thickMm = 3, color, rimColor, cordColor } = hood,
-    depthCm = hood.depthCm ?? lens[TOP] * 100 * USUAL,
+  const { thickMm = 3, full = 0, color, rimColor, cordColor, fur, rimFur, ears } = hood,
+    depthCm = hood.depthCm ?? lens[TOP] * 100 * (hood.deep ?? USUAL),
     S = body.scale,
-    fine = refine(SECTION, 3),
+    fine = refine(SECTION.map((spot, i) => spot.map((v, k) => mix(v, FULL[i][k], full))), 3),
     limp = 1 - smooth(1.6, 3, thickMm), // 1 = 바람막이처럼 얇은 천. 부풀지 않고 목 뒤에 주저앉아 구겨진다
-    back = (depthCm / 100) * mix(0.74, 0.5, limp), // 넘긴 모자가 등에 놓이는 길이. 나머지는 접혀서 위로 온다
-    high = back * mix(0.3, 0.27, limp) + thickMm / 1000,
+    back = (depthCm / 100) * mix(mix(0.74, 0.5, limp), 0.7, full), // 넘긴 모자가 등에 놓이는 길이. 나머지는 접혀서 위로 온다
+    high = back * mix(mix(0.3, 0.27, limp), 0.6, full) + thickMm / 1000,
     room = Math.max(0.003, body.head + 0.004 * S - neck),
     side = Math.min(0.018, room), // 목 옆에서 입구가 서는 높이
     rows = fine.length + 5,
@@ -45,9 +67,9 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
     lines = [];
   for (let j = -HALF; j <= HALF; j++) {
     const q = Math.abs(j) / HALF,
-      c = TOP + (j / HALF) * REACH * COLS,
+      c = TOP + (j / HALF) * mix(REACH, 0.48, full) * COLS,
       base = ring[((Math.round(c) % COLS) + COLS) % COLS],
-      deep = back * (1 - q ** 1.7) ** 0.85, // 등 가운데가 가장 길고 목 앞으로 갈수록 짧아진다
+      deep = back * (1 - q ** mix(1.7, 1.35, full)) ** 0.85, // 등 가운데가 가장 길고 목 앞으로 갈수록 짧아진다
       tall = high * (1 - q ** 2.6) ** 0.75,
       lap = (thickMm / 1000 + 0.001) * (1 - 0.92 * smooth(0.86, 1, q)),
       up = side * smooth(0.25, 0.7, q) * (1 - 0.9 * smooth(0.78, 1, q)), // 앞쪽 끝은 목선으로 낮아지며 사라진다
@@ -55,7 +77,9 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
       stand = standOn(c, base, deep),
       line = fine.map(([d, h], i) => {
         const t = i / (fine.length - 1),
-          crumple = limp * back * 0.11 * smooth(0.12, 0.4, t) * (1 - 0.5 * q) * creases(j / HALF, t),
+          crumple =
+            limp * back * 0.11 * smooth(0.12, 0.4, t) * (1 - 0.5 * q) * creases(j / HALF, t) +
+            full * back * 0.08 * smooth(0.15, 0.4, t) * (1 - smooth(0.82, 1, t)) * (1 - 0.6 * q) * folds(j / HALF, t),
           rim = smooth(0.55, 1, t); // 입구에 가까울수록 목 쪽으로 올라온다
         return stand(
           d * deep - up * rim,
@@ -80,7 +104,7 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
       line.push(end.map((v, k) => v + way[k] * f * lap + down[k] * d * lap));
     lines.push(line);
   }
-  smoothAcross(lines, limp ? 4 : 14);
+  smoothAcross(lines, Math.round(mix(limp ? 4 : 14, 5, full)));
   const whole = color ? [...rgb(color), 0.5] : [0, 0, 0, 0],
     tint = rimColor ? [...rgb(rimColor), 0.5] : null;
   for (let i = 0; i < rows; i++)
@@ -89,7 +113,10 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
         [s, c] = body.polar(...p),
         mid = Math.abs(j - HALF);
       part.pos.push(...p);
-      part.uv.push(...fabric.piece(((j - HALF) / HALF) * depthCm * 0.9 + 20, (i / rows) * depthCm * 1.7));
+      part.uv.push(
+        ...(fabric.patch("hood", j / (HALF * 2), Math.max(0, i - 6) / (rows - 12)) ?? // 사진 속 모자의 뒷모습
+          fabric.piece(((j - HALF) / HALF) * depthCm * 0.9 + 20, (i / rows) * depthCm * 1.7)),
+      );
       part.edge.push(mid === 0 ? 0.66 : i === rows - 7 ? 0.8 : 1, 9); // 가운데 솔기와 입구 박음질
       part.tint.push(...(tint && i >= rows - 7 ? tint : whole));
       part.s.push(clamp(s, 0, body.total));
@@ -102,6 +129,15 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
     ...[-0.8, 0.8].map((x) => Array.from({ length: rows - 11 }, (_, i) => [i + 3, HALF + x])),
   ];
   const parts = [part];
+  if (fur) part.fur = { mm: 7, ...fur };
+  if (rimFur) parts.push(...furRim(body, lines, rows - Math.round(full * 6), rimFur, S));
+  if (ears) {
+    const spot = (x, t) => {
+      const [i, j] = [clamp(t, 0, 1) * (fine.length - 1), clamp((x + 1) * HALF, 0, HALF * 2)];
+      return lines[Math.round(j)][Math.round(i)];
+    };
+    parts.push(...makeEars(body, { color: color ?? "#e8e2d8", ...ears }, spot, ears.fur ?? fur));
+  }
   if (cordColor)
     for (const j of [0, HALF * 2])
       parts.push(makeCord(body, lines[j].at(-3), surface, j ? 1 : -1, cordColor));
@@ -145,6 +181,12 @@ function creases(x, t) {
   const bend = Math.sin(x * 6.1 + 1.3) * 0.5 + Math.sin(t * 6 + x * 3.7) * 0.4,
     fold = (u) => 2 * Math.abs(Math.sin(u)) ** 0.6 - 1;
   return 0.5 * fold(t * 8 + bend * 2.2 + x * 2.4) + 0.5 * fold(x * 13 - t * 5 + bend * 2);
+}
+
+/** 도톰한 천이 제 무게로 접힌 굵은 골(-1~1). 가운데 솔기에서 양옆 목 쪽으로 비스듬히 내려간다 */
+function folds(x, t) {
+  const fold = (u) => 1 - 2 * Math.abs(Math.sin(u)) ** 1.6;
+  return 0.6 * fold(t * 7 - Math.abs(x) * 5 + 0.6) + 0.4 * fold(x * 5 + t * 3 + 1.1);
 }
 
 /** 모자 끈: 목 앞에서 가슴으로 늘어진다 */
@@ -208,4 +250,21 @@ function smoothAcross(lines, times) {
           : p.map((v, k) => mix(v, (was[j - 1][i][k] + was[j + 1][i][k]) / 2, 0.5)),
       );
   }
+}
+
+/** 모자 입구를 따라 두른 털 띠 */
+function furRim(body, lines, rows, { color, wideCm = 2.4, mm = 18, perCm = 7, curl = 0.1 }, scale) {
+  const end = rows - 4,
+    line = lines.map((row) => {
+      const [s, c] = body.polar(...row[end]);
+      return { edge: row[end], back: row[end - 6], s: clamp(s, 0, body.total), c: c % COLS };
+    }),
+    part = bindEdge(line, { color, wideCm }, scale);
+  // 입구는 앞에서 열려 있으므로 끝과 처음을 잇지 않는다
+  const { cols } = part;
+  for (const name of ["pos", "uv", "edge", "tint", "s", "c"]) {
+    const size = part[name].length / (cols * part.rows);
+    part[name] = part[name].filter((_, k) => ((k / size) | 0) % cols < cols - 1);
+  }
+  return [{ ...part, cols: cols - 1, open: true, fur: { mm, perCm, curl } }];
 }

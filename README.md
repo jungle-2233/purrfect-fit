@@ -2,6 +2,17 @@
 
 AI 펫 쇼핑몰. 프론트엔드는 `frontend/`(Next.js), 백엔드는 `backend/`(FastAPI)에 둡니다.
 
+## 로컬 개발 빠른 시작
+
+Node.js 26, uv, Docker를 준비하고 저장소 최상위에서 실행합니다.
+
+| 처음 설치 | 매일 실행 | dev 반영 후 | PR 전 검사 |
+| --- | --- | --- | --- |
+| `node dev.mjs setup` | `node dev.mjs dev` | `node dev.mjs sync` | `node dev.mjs check` |
+
+Ctrl+C로 서버를 종료하고 `node dev.mjs stop`으로 DB를 중지합니다.
+[전체 명령어 가이드](docs/commands.md)에서 시연 데이터, 원료 분석, 개별 검사와 실행 순서 미리보기를 확인하세요.
+
 ## 프론트엔드 실행 방법
 
 Node 버전은 저장소 최상위 `.nvmrc`를 따릅니다 (`nvm use`).

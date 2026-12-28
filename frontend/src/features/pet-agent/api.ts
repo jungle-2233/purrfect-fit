@@ -1,17 +1,27 @@
-import type { MockPetProfile } from "@/entities/pet/types";
+import type { DogProfile } from "@/entities/pet/types";
 import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 import { products } from "@/entities/product/shopProducts";
+import { apiRequest } from "@/lib/apiClient";
 import { evaluateCatalog } from "./evaluator";
 import { SAMPLE_CLOSET_PRODUCT_IDS } from "./fixtures/closet";
 import { parseUserUtteranceMock } from "./parser";
 import type {
   ActiveCondition,
+  ClothingTurnResponse,
   CatalogProduct,
   ParsedUtteranceResult,
   ProductCategory,
   RecommendationEvaluationResult,
   ScenarioId,
 } from "./types";
+
+export function sendClothingTurn(petId: string, message: string, signal: AbortSignal) {
+  return apiRequest<ClothingTurnResponse>("/api/pet-agent/turns", {
+    method: "POST",
+    body: { petId, message },
+    signal,
+  });
+}
 
 // BE 연결 시 이 파일의 함수 내부만 실제 API 호출로 교체하면 화면·훅 계층은 유지된다.
 export function parseUtterance(
@@ -29,7 +39,7 @@ export function fetchClosetProducts(categoryTab: ProductCategory): CatalogProduc
 }
 
 export function fetchRecommendations(params: {
-  pet: MockPetProfile | null;
+  pet: DogProfile | null;
   activeConditions: ActiveCondition[];
   categoryTab: ProductCategory;
   pinnedIds: string[];

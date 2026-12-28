@@ -6,8 +6,17 @@ const HIGH_Y = 0.15;
 const LEVELS = 22;
 const LEG_CELLS = 48; // 다리 굵기를 재는 방향의 수
 
-/** 앞다리를 높이마다 잰다. mid = 가운데 자리, wide = 방향별 굵기, found = 다리 살의 [점 번호, x, y, z]. side = 1이면 왼쪽, -1이면 오른쪽 */
-export function measureLeg(body, side) {
+/** 앞다리로 보는 곳 */
+const FORE = {
+  lowY: LOW_Y,
+  highY: HIGH_Y,
+  mine: (x, y, z) => x > 0.006 && z > 0.015 && z < 0.16 && y < HIGH_Y + 0.05,
+};
+/**
+ * 다리를 높이마다 잰다. mid = 가운데 자리, wide = 방향별 굵기, found = 다리 살의 [점 번호, x, y, z]. side = 1이면 왼쪽, -1이면 오른쪽
+ * @param where 강아지 파일의 원래 자리에서 다리로 보는 곳. lowY~highY = 재는 높이, mine(가운데에서 옆으로 잰 x, y, z, 살의 번호) => 이 다리의 살인지
+ */
+export function measureLeg(body, side, { lowY, highY, mine } = FORE) {
   const { skin } = body.dog,
     sum = Array.from({ length: LEVELS }, () => [0, 0, 0, 0]),
     found = [];
@@ -15,10 +24,10 @@ export function measureLeg(body, side) {
     const x = skin.pos[i * 3],
       y = skin.pos[i * 3 + 1],
       z = skin.pos[i * 3 + 2];
-    if (x * side < 0.006 || z < 0.015 || z > 0.16 || y < LOW_Y - 0.004 || y > HIGH_Y + 0.05) continue;
+    if (y < lowY - 0.004 || !mine(x * side, y, z, i)) continue;
     const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
     found.push([i, ...p]);
-    const k = Math.round(((y - LOW_Y) / (HIGH_Y - LOW_Y)) * (LEVELS - 1));
+    const k = Math.round(((y - lowY) / (highY - lowY)) * (LEVELS - 1));
     if (k >= 0 && k < LEVELS) {
       sum[k][0] += p[0];
       sum[k][1] += p[1];
@@ -31,7 +40,7 @@ export function measureLeg(body, side) {
     count = wide.map(() => new Float32Array(LEG_CELLS));
   for (const [i, px, , pz] of found) {
     const y = skin.pos[i * 3 + 1],
-      k = Math.round(((y - LOW_Y) / (HIGH_Y - LOW_Y)) * (LEVELS - 1));
+      k = Math.round(((y - lowY) / (highY - lowY)) * (LEVELS - 1));
     if (k < 0 || k >= LEVELS) continue;
     const dx = px - mid[k][0],
       dz = pz - mid[k][2],

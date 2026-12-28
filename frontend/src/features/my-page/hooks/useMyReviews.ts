@@ -1,48 +1,56 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { toDateString } from "@/lib/date";
-import { fetchMyReviews, fetchPurchases, saveMyReview } from "../api";
-import { withoutReview } from "../reviews";
-import type { MyReview, Purchase } from "../types";
+import { ApiError } from "@/lib/apiClient";
+import { fetchMyReviews, fetchPurchases, saveMyReview, type NewReview } from "../api";
+import { toMyReviews, visibleState, withoutReview } from "../reviews";
+import type { ReviewState } from "../types";
 
-type Loaded = { ownerId: string; purchases: Purchase[]; reviews: MyReview[] };
+async function read(): Promise<ReviewState> {
+  try {
+    const [purchases, reviews] = await Promise.all([fetchPurchases(), fetchMyReviews()]);
+    return { status: "ready", purchases, reviews };
+  } catch (error) {
+    return { status: error instanceof ApiError && error.status === 401 ? "login" : "failed" };
+  }
+}
 
 /** 로그인한 사람의 후기와, 아직 후기를 쓰지 않은 구매 상품 */
 export function useMyReviews() {
-  const { session } = useMockSession();
-  const ownerId = session?.userId ?? "guest";
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [isFailed, setIsFailed] = useState(false);
+  const userId = useMockSession().session?.userId ?? null;
+  // 로그아웃했는지는 강아지 정보가 이미 가려 준다. 로그인 확인 중이면 loading이다.
+  const dog = useDogProfile();
+  const isLoggedOut = dog.status === "ready" && dog.needsLogin;
+  const [loaded, setLoaded] = useState<{ userId: string; state: ReviewState } | null>(null);
 
   useEffect(() => {
+    // 로그인한 사람이 없으면 읽지 않는다. 로그아웃 요청이 끝나기 전에 읽으면 앞사람의 구매와 후기가 온다.
+    if (userId === null) return;
     let ignore = false;
-    Promise.all([fetchPurchases(), fetchMyReviews(ownerId)])
-      .then(([purchases, reviews]) => {
-        if (!ignore) setLoaded({ ownerId, purchases, reviews });
-      })
-      .catch(() => {
-        if (!ignore) setIsFailed(true);
-      });
+    read().then((state) => {
+      if (!ignore) setLoaded({ userId, state });
+    });
     return () => {
       ignore = true;
     };
-  }, [ownerId]);
+  }, [userId]);
 
-  // 계정이 바뀐 직후 앞 사람의 후기가 보이지 않게 한다.
-  const mine = loaded?.ownerId === ownerId ? loaded : null;
+  const state = visibleState(userId, isLoggedOut, loaded);
 
-  async function addReview(purchase: Purchase, answers: string[], text: string) {
-    await saveMyReview(ownerId, { ...purchase, answers, text: text.trim(), writtenOn: toDateString(new Date()) });
-    const reviews = await fetchMyReviews(ownerId);
-    setLoaded((current) => current && { ...current, reviews });
+  async function addReview(review: NewReview) {
+    if (userId === null) throw new Error("로그인이 필요해요.");
+    await saveMyReview(review);
+    const next = await read();
+    // 저장하는 사이 로그아웃했거나 계정이 바뀌었으면 visibleState가 이 결과를 쓰지 않는다.
+    setLoaded({ userId, state: next });
   }
 
   return {
-    status: isFailed ? "failed" : mine ? "ready" : "loading",
-    reviews: mine?.reviews ?? [],
-    writable: mine ? withoutReview(mine.purchases, mine.reviews) : [],
+    status: state.status,
+    reviews: state.status === "ready" ? toMyReviews(state.reviews, state.purchases) : [],
+    writable: state.status === "ready" ? withoutReview(state.purchases) : [],
     addReview,
   } as const;
 }

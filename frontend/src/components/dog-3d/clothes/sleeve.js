@@ -4,6 +4,7 @@ import { clamp, mix, smooth } from "./grid.js";
 import { legTube, measureLeg } from "./leg-shape.js";
 import { makeNearSkin, skinNormals } from "./near-skin.js";
 import { makeRelief, quiltPaths } from "./relief.js";
+import { bindCuff } from "./piping.js";
 import { stitchOf } from "./stitches.js";
 
 const DOWN = 28; // 솔기에서 소매 끝까지의 줄 수
@@ -115,11 +116,13 @@ function makeSleeve(body, arm, item, size, { spot, hole, arms, sAt, thick, fabri
       whole.pos.push(...row[e]);
       whole.edge.push(i < 0 ? 0.6 : mix(0.72, 1, smooth(0, 0.006, seam[e].p[1] - row[e][1])), 9);
       whole.binds.push(binds[e]);
-      // 무늬는 소매 끝에서 잰 높이로 읽어서 가로줄이 소매 끝과 나란히 다리를 두른다
-      const uv = fabric.piece(
-        lengths[(c + AROUND / 2) % (AROUND + 1)] * 100,
-        (row[e][1] - ends[e]) * 100 + 2,
-      );
+      // 무늬는 소매 끝에서 잰 높이로 읽어서 가로줄이 소매 끝과 나란히 다리를 두른다. 사진에서 떼어 둔 소매가 있으면 그것을 쓴다
+      const uv =
+        fabric.cut("sleeve", c / AROUND, clamp(i / DOWN, 0, 1)) ??
+        fabric.piece(
+          lengths[(c + AROUND / 2) % (AROUND + 1)] * 100,
+          (row[e][1] - ends[e]) * 100 + 2,
+        );
       whole.uv.push(...uv);
       whole.band.push(uv[0], fabric.hasBand ? 1 - fabric.band((i - from) / (DOWN + FOLD + 1 - from)) : uv[1]);
     }
@@ -171,11 +174,13 @@ function makeSleeve(body, arm, item, size, { spot, hole, arms, sAt, thick, fabri
           slice(from, last, [item.material.trim ? 1 : 0, 0], whole.band),
         ]
       : [slice(-1, last, [0, 0], whole.uv, panel0)];
+  const style = item.shape.bind?.cuff;
+  if (style) parts.push(bindCuff(rows, whole.binds, DOWN + 1, style, S));
   return { parts, cuff: rows[DOWN + 1] };
 }
 
 /** 한 바퀴를 도는 점들의 처음부터 잰 길이. 마지막은 한 바퀴의 길이 */
-function around(row) {
+export function around(row) {
   const out = [0];
   for (let e = 1; e <= row.length; e++) {
     const [a, b] = [row[e - 1], row[e % row.length]];
@@ -185,7 +190,7 @@ function around(row) {
 }
 
 /** 이웃과 고르게 편다. 시접과 솔기, 소매 끝은 그대로 둔다 */
-function soften(rows, down) {
+export function soften(rows, down) {
   for (let n = 0; n < 3; n++) {
     const old = rows.map((row) => row.map((p) => [...p]));
     for (let i = 2; i <= down; i++)
@@ -202,7 +207,7 @@ function soften(rows, down) {
 }
 
 /** 천은 다리의 오목한 곳을 따라 들어가지 않고 곧게 건너간다. 줄 a와 b 사이를 가운데에서 밖으로 편다 */
-function tauten(rows, a, b) {
+export function tauten(rows, a, b) {
   const mids = rows.map((row) => [0, 2].map((k) => row.reduce((sum, p) => sum + p[k], 0) / AROUND)),
     far = rows.map((row, i) => row.map((p) => Math.hypot(p[0] - mids[i][0], p[2] - mids[i][1]))),
     was = far.map((row) => [...row]);
@@ -217,7 +222,7 @@ function tauten(rows, a, b) {
 }
 
 /** (자리, 솔기의 자리, 솔기 0 ~ 소매 끝 1) => [뼈마다의 무게, 숨 쉴 때 부푸는 정도]. 솔기에서는 몸판과 같고, 내려갈수록 가까운 다리 살을 따른다 */
-function weigher(body, found) {
+export function weigher(body, found) {
   const { skin } = body.dog,
     S = body.scale,
     every = Math.ceil(found.length / NEAR), // 살의 점을 고르게 추린다
@@ -256,7 +261,7 @@ function weigher(body, found) {
 }
 
 /** 소매 끝으로 갈수록 한 바퀴의 뼈 무게를 같게 한다. 걸을 때 소매 끝이 비스듬히 벌어지지 않는다 */
-function ringWise(binds, share) {
+export function ringWise(binds, share) {
   if (share <= 0) return;
   const mean = new Map();
   for (const [list] of binds)

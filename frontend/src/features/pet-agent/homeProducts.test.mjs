@@ -19,7 +19,10 @@ hooks.deregister();
 
 function evaluate(categoryTab, allergens = ["닭"]) {
   return fetchRecommendations({
-    pet: allergens === null ? null : { confirmedAllergens: allergens, preferences: [] },
+    pet: allergens === null ? null : {
+      allergies: allergens.map(name => ({ name, code: null })),
+      preferences: { like: [], dislike: [] },
+    },
     categoryTab, activeConditions: [], pinnedIds: [], previousRecommendedIds: [],
     dismissedMismatchIds: [], scenarioId: "home",
   });
@@ -105,7 +108,7 @@ test("다리 끼움 비선호는 올인원 충돌을 우선하고 미확인 상�
   const evaluateTags = (tags, activeConditions = []) => evaluateCatalog({
     catalog: [{ ...SAMPLE_CATALOG[0], category: "clothes", tags, sizeVerdict: "fit",
       alreadyPurchased: false, price: 100, unknownIngredients: [] }],
-    pet: { confirmedAllergens: [], preferences: [], dislikes: ["다리 끼우는 옷"] },
+    pet: { allergies: [], preferences: { like: [], dislike: ["다리 끼우는 옷"] } },
     categoryTab: "all", activeConditions, pinnedIds: [], previousRecommendedIds: [],
     dismissedMismatchIds: [], scenarioId: "home",
   });
