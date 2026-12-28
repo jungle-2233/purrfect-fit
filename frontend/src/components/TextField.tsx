@@ -4,14 +4,15 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   error?: string;
-  type?: "text" | "date";
+  type?: "text" | "date" | "password";
+  autoComplete?: string;
   unit?: string;
   placeholder?: string;
   max?: string;
 };
 
 /** 오류 문구는 카드가 보여 주고, 여기서는 `<id>-error`로 연결만 한다. */
-export function TextField({ id, label, value, onChange, error, type = "text", unit, placeholder, max }: Props) {
+export function TextField({ id, label, value, onChange, error, type = "text", autoComplete, unit, placeholder, max }: Props) {
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-xs text-(--sub)">
@@ -25,6 +26,7 @@ export function TextField({ id, label, value, onChange, error, type = "text", un
         <input
           id={id}
           type={type}
+          autoComplete={autoComplete}
           inputMode={unit ? "decimal" : undefined}
           value={value}
           max={max}
