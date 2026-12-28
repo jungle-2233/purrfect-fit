@@ -14,11 +14,11 @@ const DEMO_PHOTOS: Record<string, string> = { "pet-kong": "/figma-1223/kong-avat
 
 const item = "w-full cursor-pointer rounded-xl px-3 py-2 hover:bg-surface-muted";
 
-export function PetMenu() {
+export function PetMenu({ showRegisteredPet = false }) {
   const { session, pets, activePet, selectActivePet } = useMockSession();
   const pathname = usePathname();
   const profile = useDogProfile();
-  const registeredPetOnly = pathname === "/pet-agent";
+  const registeredPetOnly = showRegisteredPet || pathname === "/" || pathname === "/pet-agent";
   const loginHref =
     pathname && pathname !== "/" && pathname !== "/login" && pathname !== "/signup"
       ? `/login?next=${encodeURIComponent(pathname)}`
