@@ -1,8 +1,12 @@
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.codes.models import CommonCode
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
@@ -17,19 +21,21 @@ from app.recommendations.ports import (
     ReviewResult,
     SizeResult,
     build_db_ports,
+    build_shopping_ports,
     load_visible_products,
     should_judge_size,
 )
 from app.recommendations.schemas import (
     AllergyJudgmentView,
-    ClothingPurpose,
     EvaluatedProductView,
     EvaluateRequest,
+    PreferenceChecks,
     PurchaseStatusView,
     RecommendationResultView,
     ReviewSummaryView,
     SizeJudgmentView,
 )
+from app.recommendations.search_scope import SearchScope
 from app.snack_verdicts.service import EDIBLE
 
 _LEG_INSERTION_DISLIKES = {"다리 끼우는 옷", "다리 끼움", "leg_insertion"}
@@ -153,6 +159,22 @@ def _resolve_needs_check_action(
     return None
 
 
+@dataclass(frozen=True)
+class EvaluationPolicy:
+    judge_size: Callable[[DomainPorts, ProductRecord, PetRead | None], SizeResult]
+    judge_allergy: Callable[[DomainPorts, ProductRecord, PetRead | None, list[str]], AllergyResult]
+    preference_checks: Callable[[ProductRecord, list[str]], PreferenceChecks]
+    include_review_warning: bool
+
+
+CATALOG_POLICY = EvaluationPolicy(
+    judge_size=_safe_judge_size,
+    judge_allergy=_safe_judge_allergy,
+    preference_checks=lambda record, dislikes: {},
+    include_review_warning=True,
+)
+
+
 def _evaluate_single_product(
     record: ProductRecord,
     pet: PetRead | None,
@@ -165,16 +187,12 @@ def _evaluate_single_product(
     previous_ids: set[UUID],
     dismissed_ids: set[UUID],
     include_ambiguous: bool,
-    clothing_turn: bool,
+    policy: EvaluationPolicy,
     ports: DomainPorts,
 ) -> tuple[EvaluatedProductView, int, int, int, bool, bool]:
     product = record.detail
-    size = ports.judge_size(record, pet) if clothing_turn else _safe_judge_size(ports, record, pet)
-    allergy = (
-        ports.judge_allergy(record, pet, extra_excluded)
-        if clothing_turn
-        else _safe_judge_allergy(ports, record, pet, extra_excluded)
-    )
+    size = policy.judge_size(ports, record, pet)
+    allergy = policy.judge_allergy(ports, record, pet, extra_excluded)
     review = _safe_read_reviews(ports, record, pet)
     purchase = _safe_read_purchase(ports, record)
 
@@ -220,8 +238,9 @@ def _evaluate_single_product(
             is_user_fixable = True
     if size.availability in ("sold_out", "unlinked"):
         unknown_reasons.append(size.reason)
-    clothing_checks = _clothing_preference_checks(record, dislike_traits) if clothing_turn else []
-    unknown_reasons.extend(clothing_checks)
+    checks = policy.preference_checks(record, dislike_traits)
+    check_reasons = [_CHECK_REASONS[code, status] for code, status in checks.items()]
+    unknown_reasons.extend(check_reasons)
     if allergy.status == "unknown":
         unknown_reasons.append(allergy.reason)
         if not allergy.unknown_ingredients:
@@ -248,11 +267,11 @@ def _evaluate_single_product(
     elif unknown_reasons:
         bucket = "needs_check"
         reasons.extend(unknown_reasons)
-        if clothing_checks and size.status == "fit" and size.reason not in reasons:
+        if checks and size.status == "fit" and size.reason not in reasons:
             reasons.append(size.reason)
         needs_check_action = _resolve_needs_check_action(pet, size, allergy)
-        if clothing_checks:
-            needs_check_action = " ".join(filter(None, [needs_check_action, *clothing_checks]))
+        if checks:
+            needs_check_action = " ".join(filter(None, [needs_check_action, *check_reasons]))
         is_previous_mismatch = False
     else:
         bucket = "recommended"
@@ -264,7 +283,7 @@ def _evaluate_single_product(
             reasons.append(purchase.label)
         for like in matched_likes:
             reasons.append(f"선호 반영: {like}")
-        if review.is_insufficient and not clothing_turn:
+        if review.is_insufficient and policy.include_review_warning:
             reasons.append("비슷한 아이 후기 표본 부족")
         is_previous_mismatch = False
 
@@ -279,6 +298,8 @@ def _evaluate_single_product(
         is_sold_out=product.is_sold_out,
         tags=list(product.tags),
         bucket=bucket,
+        matched_likes=matched_likes,
+        preference_checks=checks,
         reasons=reasons,
         warnings=warnings,
         conflict_reasons=conflict_reasons,
@@ -297,12 +318,17 @@ def _evaluate_single_product(
             availability=size.availability,
             missing_dog_parts=size.missing_dog_parts,
             missing_product_parts=size.missing_product_parts,
+            limiting_part=size.limiting_part,
+            slack_cm=size.slack_cm,
         ),
         allergy=AllergyJudgmentView(
             status=allergy.status,
+            registered_status=pet.allergy_status if pet and product.category in EDIBLE else None,
             matched_ingredients=allergy.matched_ingredients,
             unknown_ingredients=allergy.unknown_ingredients,
             reason=allergy.reason,
+            reason_code=allergy.reason_code,
+            checked_exclusions=extra_excluded if allergy.status == "safe" else [],
         ),
         review=ReviewSummaryView(
             sample_count=review.sample_count,
@@ -345,27 +371,45 @@ def _has_rustling_tag(tags: set[str]) -> bool:
     return bool(tags & {"rustling", PRODUCT_TAGS["rustling"]})
 
 
-def _clothing_preference_checks(record: ProductRecord, dislikes: list[str]) -> list[str]:
+_CHECK_REASONS = {
+    ("leg_insertion", "conflict"): "다리를 끼워 입는 옷이에요.",
+    ("leg_insertion", "unknown"): "다리를 끼우는 방식인지 확인이 필요해요.",
+    ("rustling", "conflict"): "바스락거리는 소재예요.",
+    ("rustling", "unknown"): "바스락거리는 소재인지 확인이 필요해요.",
+    ("thickness_thick", "conflict"): "두꺼운 옷으로 등록돼 있어요.",
+    ("thickness_thick", "unknown"): "두께 정보가 없어 확인이 필요해요.",
+}
+
+
+def _shopping_preference_checks(record: ProductRecord, dislikes: list[str]) -> PreferenceChecks:
+    if record.detail.category != "clothes":
+        return {}
     tags = set(record.detail.tags)
-    reasons = []
+    checks: PreferenceChecks = {}
     codes = clothing_dislike_codes(dislikes)
     if "leg_insertion" in codes:
         method = _wearing_method(tags)
         if method == "step_in":
-            reasons.append("다리를 끼워 입는 옷이에요.")
+            checks["leg_insertion"] = "conflict"
         elif method == "unknown":
-            reasons.append("다리를 끼우는 방식인지 확인이 필요해요.")
+            checks["leg_insertion"] = "unknown"
     if "rustling" in codes:
-        if _has_rustling_tag(tags):
-            reasons.append("바스락거리는 소재예요.")
-        else:
-            reasons.append("바스락거리는 소재인지 확인이 필요해요.")
+        checks["rustling"] = "conflict" if _has_rustling_tag(tags) else "unknown"
     if "thickness_thick" in codes:
         if tags & {"thickness_thick", PRODUCT_TAGS["thickness_thick"]}:
-            reasons.append("두꺼운 옷으로 등록돼 있어요.")
+            checks["thickness_thick"] = "conflict"
         elif not tags & {"thickness_thin", PRODUCT_TAGS["thickness_thin"]}:
-            reasons.append("두께 정보가 없어 확인이 필요해요.")
-    return reasons
+            checks["thickness_thick"] = "unknown"
+    return checks
+
+
+# 대화에서는 판정 장애를 정상적인 확인 필요 결과로 저장하지 않는다.
+SHOPPING_POLICY = EvaluationPolicy(
+    judge_size=lambda ports, record, pet: ports.judge_size(record, pet),
+    judge_allergy=lambda ports, record, pet, extra: ports.judge_allergy(record, pet, extra),
+    preference_checks=_shopping_preference_checks,
+    include_review_warning=False,
+)
 
 
 def evaluate_products(
@@ -382,8 +426,9 @@ def evaluate_products(
     previous_recommended_ids: list[UUID] | None = None,
     dismissed_mismatch_ids: list[UUID] | None = None,
     include_ambiguous: bool = False,
-    clothing_purpose: ClothingPurpose | None = None,
+    policy: EvaluationPolicy = CATALOG_POLICY,
     use_profile_preferences: bool = True,
+    check_deadline: Callable[[], None] | None = None,
 ) -> RecommendationResultView:
     """판정 포트 결과만으로 3버킷 분류와 결정론적 정렬을 수행한다 (LLM 호출 0회)."""
     preferences = pet.preferences if pet is not None and use_profile_preferences else None
@@ -408,14 +453,8 @@ def evaluate_products(
     previous_mismatches: list[EvaluatedProductView] = []
 
     for record in products:
-        if clothing_purpose is not None and (
-            record.detail.category != "clothes" or not should_judge_size(record)
-        ):
-            continue
-        if clothing_purpose == "walking" and not set(record.detail.tags) & {
-            "walking", "산책", "산책용",
-        }:
-            continue
+        if check_deadline:
+            check_deadline()
         if category and category != "all" and record.detail.category != category:
             continue
 
@@ -437,7 +476,7 @@ def evaluate_products(
             previous_ids=previous_set,
             dismissed_ids=dismissed_set,
             include_ambiguous=include_ambiguous,
-            clothing_turn=clothing_purpose is not None,
+            policy=policy,
             ports=ports,
         )
 
@@ -481,18 +520,7 @@ def evaluate_products(
 
     blocked_by_reason: str | None = None
     if not recommended:
-        if clothing_purpose == "walking" and not needs_check and not excluded:
-            blocked_by_reason = "산책 용도가 확인된 옷을 찾지 못했어요."
-        elif clothing_purpose is not None and needs_check:
-            blocked_by_reason = needs_check[0].reasons[0]
-        elif clothing_purpose is not None and excluded:
-            if all(item.size.status == "unfit" for item in excluded):
-                blocked_by_reason = "맞는 사이즈가 있는 옷을 찾지 못했어요."
-            elif all(item.is_sold_out for item in excluded):
-                blocked_by_reason = "찾은 상품이 모두 품절이에요."
-            else:
-                blocked_by_reason = "조건에 맞고 지금 살 수 있는 옷을 찾지 못했어요."
-        elif needs_check:
+        if needs_check:
             blocked_by_reason = "확실히 추천할 상품이 없어 확인 필요 상품을 먼저 살펴봐 주세요."
         elif excluded and budget is not None:
             blocked_by_reason = "조건(예산·안전·치수)을 모두 만족하는 상품이 없습니다."
@@ -513,38 +541,49 @@ def evaluate_products(
     )
 
 
-def _load_clothing_candidates(
-    db: Session, ids: list[UUID], excluded: list[str],
-) -> list[ProductRecord]:
-    products = load_visible_products(db, category="clothes", product_ids=set(ids))
-    # 착용 방식·소리·두께 미표기는 기존 확인 필요 판정까지 남긴다.
-    return [
-        product for product in products
-        if all(_matches_clothing_trait(set(product.detail.tags), code, False) for code in excluded)
-    ]
+def catalog_categories(db: Session) -> dict[str, str]:
+    rows = db.scalars(select(CommonCode).where(CommonCode.group_code == "CATEGORY")
+                      .order_by(CommonCode.sort_order, CommonCode.code))
+    return {row.code: "의류" if row.code == "clothes" else row.name for row in rows}
 
 
-def evaluate_clothing_turn(
-    db: Session, user_id: UUID, pet_id: UUID, purpose: ClothingPurpose, *, query: str = "",
-    traits: dict[str, bool] | None = None, budget: int | None = None,
-    preferred_tags: list[str] | None = None,
+def evaluate_shopping_turn(
+    db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
+    *, check_deadline: Callable[[], None] | None = None,
 ) -> RecommendationResultView:
+    if check_deadline:
+        check_deadline()
     pet = pets_service.get_pet(db, user_id, pet_id)
-    traits = traits or {}
+    traits = scope.traits
     required = [code for code, wanted in traits.items() if wanted]
     excluded_tags = [code for code, wanted in traits.items() if not wanted]
-    if purpose == "walking":
+    if scope.purpose == "walking":
         required.append("walking")
+    if check_deadline:
+        check_deadline()
     matching_ids = search_candidate_products(
-        db, category="clothes", query=query, required_tags=required, budget=budget,
+        db, category=scope.category_code or None, query=scope.query,
+        required_tags=required, budget=scope.budget,
     )
     if not matching_ids:
         return RecommendationResultView(
             pet_id=pet_id,
-            blocked_by_reason="검색어와 조건을 함께 만족하는 의류를 찾지 못했어요.",
+            blocked_by_reason="검색어와 조건을 함께 만족하는 상품을 찾지 못했어요.",
         )
 
-    products = _load_clothing_candidates(db, matching_ids, excluded_tags)
+    if check_deadline:
+        check_deadline()
+    products = load_visible_products(db, product_ids=set(matching_ids))
+    if check_deadline:
+        check_deadline()
+    if excluded_tags:
+        products = [
+            product for product in products
+            if product.detail.category == "clothes" and not any(
+                _has_excluded_clothing_trait(set(product.detail.tags), code)
+                for code in excluded_tags
+            )
+        ]
     if not products and excluded_tags:
         labels = ", ".join(PRODUCT_TAGS[code] for code in excluded_tags)
         return RecommendationResultView(
@@ -559,20 +598,20 @@ def evaluate_clothing_turn(
     return evaluate_products(
         products=products,
         pet=pet,
-        ports=build_db_ports(db, user_id, clothing_turn=True),
-        clothing_purpose=purpose,
+        ports=build_shopping_ports(db),
+        policy=SHOPPING_POLICY,
+        check_deadline=check_deadline,
+        excluded_ingredients=scope.excluded_ingredients,
         use_profile_preferences=False,
-        like_traits=[*pet.preferences.like, *(preferred_tags or [])],
+        like_traits=[*pet.preferences.like, *scope.preferred_tags],
         dislike_traits=dislikes,
     )
 
 
-def _matches_clothing_trait(tags: set[str], code: str, wanted: bool) -> bool:
+def _has_excluded_clothing_trait(tags: set[str], code: str) -> bool:
     if code == "leg_insertion":
-        method = _wearing_method(tags)
-        return method == "step_in" if wanted else method != "step_in"
-    present = bool(tags & {code, PRODUCT_TAGS[code]})
-    return present == wanted
+        return _wearing_method(tags) == "step_in"
+    return bool(tags & {code, PRODUCT_TAGS[code]})
 
 
 def get_recommendation_feed(

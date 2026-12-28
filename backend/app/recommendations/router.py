@@ -10,13 +10,13 @@ from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
 from app.core.db import DbSession
 from app.recommendations import service
-from app.recommendations.agent import read_chat_session, run_clothing_turn
+from app.recommendations.agent import read_chat_session, run_shopping_turn
 from app.recommendations.schemas import (
     ChatSessionView,
-    ClothingTurnRequest,
-    ClothingTurnResponse,
     EvaluateRequest,
     RecommendationResultView,
+    ShoppingTurnRequest,
+    ShoppingTurnResponse,
 )
 from app.users.service import CurrentUserId
 
@@ -31,11 +31,11 @@ agent_router = APIRouter(
 
 
 @agent_router.post("/turns")
-async def send_clothing_turn(
-    payload: ClothingTurnRequest, user_id: CurrentUserId
-) -> ClothingTurnResponse:
+async def send_shopping_turn(
+    payload: ShoppingTurnRequest, user_id: CurrentUserId
+) -> ShoppingTurnResponse:
     try:
-        return await run_clothing_turn(user_id, payload)
+        return await run_shopping_turn(user_id, payload)
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (AiCallError, PostgresError, SQLAlchemyError) as error:

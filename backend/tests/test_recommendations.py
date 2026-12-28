@@ -8,15 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import TextPart, UserPromptPart, capture_run_messages
 from pydantic_ai.conversation_store import ConversationConflict
-from pydantic_ai.models.test import TestModel
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import FunctionModel
 
 from app.auth.security import create_access_token
+from app.codes.models import CommonCode
 from app.codes.seed import sync_codes
 from app.main import app
 from app.orders.models import Order, OrderItem
 from app.pets.models import Pet, PetAllergy
 from app.pets.schemas import Allergy, PetRead, Preferences
-from app.pets.service import get_pet
 from app.products.aliases import sync_aliases
 from app.products.models import (
     Product,
@@ -38,7 +39,8 @@ from app.recommendations.ports import (
     judge_size_via_service,
 )
 from app.recommendations.schemas import EvaluateRequest, RecommendationResultView
-from app.recommendations.service import evaluate_clothing_turn, evaluate_products
+from app.recommendations.search_scope import SearchScope
+from app.recommendations.service import SHOPPING_POLICY, evaluate_products, evaluate_shopping_turn
 from app.reviews.models import Review, ReviewSummary
 from app.users.models import User
 
@@ -190,9 +192,8 @@ def test_clothing_turn_uses_fit_sizes_and_linked_stock(large_stock, link_small, 
             Option(option_id=uuid4(), size_id=small.size_id, name="M", extra_price=0, stock=0)
         )
     record = _make_record(sizes=[unfit, small, large], options=options, tags=["walking"])
-    unrelated = _make_record(sizes=[large], options=options)
     result = evaluate_products(
-        products=[record, unrelated],
+        products=[record],
         pet=_make_pet(),
         ports=replace(
             _stub_ports(),
@@ -200,7 +201,7 @@ def test_clothing_turn_uses_fit_sizes_and_linked_stock(large_stock, link_small, 
                 rec, pet, check_purchase_option=True
             ),
         ),
-        clothing_purpose="walking",
+        policy=SHOPPING_POLICY,
     )
     [item] = getattr(result, bucket)
     assert item.size.recommended_size_label == label
@@ -218,26 +219,296 @@ def test_chat_turn_requires_authentication() -> None:
     assert response.status_code == 401
 
 
-def test_walking_turn_does_not_return_general_clothes_if_no_walking_tag() -> None:
-    size = _make_size()
-    option = Option(option_id=uuid4(), size_id=size.size_id, name="M", extra_price=0, stock=5)
-    result = evaluate_products(
-        products=[_make_record(sizes=[size], options=[option])],
-        pet=_make_pet(),
-        ports=replace(
-            _stub_ports(),
-            judge_size=lambda rec, pet: judge_size_via_service(
-                rec, pet, check_purchase_option=True
-            ),
-        ),
-        clothing_purpose="walking",
-    )
+def test_walking_turn_does_not_return_general_clothes_if_no_walking_tag(client, db):
+    pet_id = UUID(client.post("/api/pets", json={"name": "콩이"}).json()["petId"])
+    pet = db.get(Pet, pet_id)
+    product = Product(name="용도검증전용", brand="검증", category="clothes", price=9000,
+                      s3_key="test.png", tags=[])
+    db.add(product)
+    db.flush()
+    db.add(ProductOption(product_id=product.id, name="단일", stock=1, sort_order=0))
+    db.flush()
 
+    scope = SearchScope(category_code="clothes", query=product.name)
+    general = evaluate_shopping_turn(db, pet.user_id, pet_id, scope)
+    assert [item.product_id for item in general.needs_check] == [product.id]
+
+    scope.purpose = "walking"
+    result = evaluate_shopping_turn(db, pet.user_id, pet_id, scope)
     assert not (result.recommended or result.needs_check or result.excluded)
-    assert result.blocked_by_reason == "산책 용도가 확인된 옷을 찾지 못했어요."
+    assert result.blocked_by_reason
+
+
+def shopping_model(custom_output_args, *, retry=None, observations=None, final=None):
+    """검색 도구를 호출하고 실제 관찰 결과를 받은 뒤에만 카드를 요청한다."""
+    def respond(messages, info):
+        args = custom_output_args.copy()
+        action = args.pop("action", "search")
+        guidance = args.pop("guidance", "")
+        args.pop("detail_requested", None)
+        intent = args.pop("intent", "recommendation")
+        observed = [p.content for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if observations is not None and observed:
+            observations.append(observed[-1])
+        name = info.output_tools[0].name
+        if action not in ("search", "accept"):
+            data = {"action": action, "reply": guidance, "conditions": args["conditions"],
+                    "follow_up": intent == "follow_up", "product_ids": args.get("product_ids", [])}
+            if "quick_replies" in args:
+                data["quick_replies"] = args["quick_replies"]
+        elif not observed:
+            name = "search_products"
+            data = dict(args, follow_up=intent == "follow_up", confirm_override=action == "accept")
+        elif retry is not None and len(observed) == 1:
+            name, data = "retry_search", retry if isinstance(retry, dict) else {"query": retry}
+        else:
+            latest = next((r for r in reversed(observed) if "recommended" in r), {})
+            data = final or {"action": "results", "product_ids": [
+                item["product_id"] for item in latest.get("recommended", [])[:1]
+            ]}
+        return ModelResponse(parts=[ToolCallPart(name, data)])
+
+    return FunctionModel(respond)
+
+
+@pytest.mark.parametrize(("message", "explicit", "expected"), [
+    ("추워 보여. 3만원 이하", False, ["패딩", "조끼"]),
+    ("패딩만 3만원 이하", True, ["패딩"]),
+])
+def test_loop_observes_empty_results_and_keeps_constraints(
+    client, db, monkeypatch, message, explicit, expected,
+):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    scopes, observations = [], []
+
+    def evaluate(context, scope, check_deadline):
+        scopes.append((scope.query, scope.budget))
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    model = shopping_model({
+        "category": {"code": "clothes", "quote": "패딩"} if explicit else None,
+        "search_quote": "패딩" if explicit else None,
+        "situation_quote": None if explicit else "추워",
+        "proposed_query": "" if explicit else "패딩",
+        "conditions": [dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")],
+    }, retry="조끼", observations=observations)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    response = client.post("/api/pet-agent/turns", json={"petId": pet["petId"], "message": message})
+    assert response.is_success, response.text
+    assert observations[0]["recommended"] == []
+    assert scopes == [(query, 30000) for query in expected]
+    assert expected[-1] in response.json()["conditions"]
+
+
+@pytest.mark.parametrize("delay", ["before_search", "before_retry", "during_retry", "late_result"])
+def test_optional_search_budget_preserves_completed_scope(client, db, monkeypatch, delay):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    clock = [100.0]
+    calls = []
+    observations = []
+    read_context = agent._read_shopping_context
+
+    def read_slow_context(*args):
+        if delay == "before_search":
+            clock[0] += 5.1
+        return read_context(*args)
+
+    async def evaluate(context, scope, **kwargs):
+        calls.append(scope.query)
+        if delay == "before_retry":
+            clock[0] += 4.1
+        if delay == "late_result" and scope.query == "조끼":
+            clock[0] += 5
+        elif scope.query == "조끼":
+            await asyncio.sleep(0.1)
+        return agent.TurnDraft(
+            reply=scope.query, conditions=[scope.query],
+            result=RecommendationResultView(pet_id=context.pet_id),
+        )
+
+    model = shopping_model(
+        {"situation_quote": "추워", "proposed_query": "패딩", "proposed_category": "clothes"},
+        retry="조끼", observations=observations,
+    )
+    monkeypatch.setattr(agent, "monotonic", lambda: clock[0])
+    if delay == "during_retry":
+        monkeypatch.setattr(agent, "RESPONSE_TARGET_SECONDS", 1.01)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_context", read_slow_context)
+    monkeypatch.setattr(agent, "_evaluate_search", evaluate)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "산책할 때 추워 보여",
+    })
+    assert response.is_success, response.text
+    retry_started = delay in ("during_retry", "late_result")
+    assert calls == (["패딩", "조끼"] if retry_started else ["패딩"])
+    assert observations[0]["can_change_query"] == retry_started
+    assert "패딩" in response.json()["activeConditions"]
+    assert response.json()["conditions"] == ["패딩"]
+    assert response.json()["reply"] == "패딩"
+
+
+def test_verified_recommendation_prevents_optional_retry(client, db, monkeypatch):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    calls, observations = [], []
+
+    def evaluate(context, scope, check_deadline):
+        calls.append(scope.query)
+        return evaluate_products(
+            products=[_make_record(name="산책 조끼")], pet=_make_pet(pet_id=context.pet_id),
+            ports=_stub_ports(), policy=SHOPPING_POLICY,
+        )
+
+    model = shopping_model(
+        {"situation_quote": "추워", "proposed_query": "조끼", "proposed_category": "clothes"},
+        retry="패딩", observations=observations,
+    )
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "추워 보여. 덧입을 거 찾아줘",
+    })
+    assert response.is_success, response.text
+    assert calls == ["조끼"]
+    assert observations[0]["can_change_query"] is False
+    assert observations[0]["can_change_category"] is False
+    assert response.json()["result"]["recommended"][0]["name"] == "산책 조끼"
+
+
+def test_retry_worker_stops_before_next_product():
+    seen = []
+    ports = _stub_ports()
+
+    def judge(record, pet):
+        seen.append(record.detail.name)
+        return SizeResult(status="not_applicable")
+
+    def check_deadline():
+        if seen:
+            raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        evaluate_products(
+            products=[_make_record(name="첫 후보"), _make_record(name="다음 후보")],
+            pet=_make_pet(), ports=replace(ports, judge_size=judge),
+            policy=SHOPPING_POLICY, check_deadline=check_deadline,
+        )
+    assert seen == ["첫 후보"]
+
+
+@pytest.mark.parametrize("invalid", ["wrong_id", "missing", "duplicate"])
+def test_retry_uses_only_latest_verified_cards_and_reply(client, db, monkeypatch, invalid):
+    pet = client.post("/api/pets", json={
+        "name": "콩이", "neckCm": 24, "chestCm": 36, "backCm": 28,
+    }).json()
+    product = Product(
+        name="회복검증 조끼", brand="검증", category="clothes", price=23000,
+        s3_key="test.png", tags=["waterproof"], size_measure_type="garment", is_stretchy=False,
+    )
+    db.add(product)
+    db.flush()
+    size = ProductSize(product_id=product.id, size_label="M", sort_order=0,
+                       neck_cm=26, chest_cm=40, back_cm=30)
+    db.add(size)
+    db.flush()
+    db.add(ProductOption(product_id=product.id, size_id=size.id, name="M", stock=1, sort_order=0))
+    db.flush()
+    observed = []
+    message = "방수 후보를 골랐어요. 사이즈도 함께 확인해 보세요."
+    selection = str(product.id)
+    bad = {
+        "wrong_id": [str(uuid4())],
+        "missing": [],
+        "duplicate": [selection, selection],
+    }
+    initial = shopping_model({
+        "situation_quote": "추워 보여", "proposed_query": "없는검색어",
+        "conditions": [clothing_tag("waterproof", "방수", negated=False)],
+    }, retry="회복검증", observations=observed,
+        final={"action": "results", "reply": "가짜 패딩 9,900원이에요.",
+               "product_ids": bad[invalid]})
+    retries = []
+
+    def respond(messages, info):
+        last = messages[-1].parts[-1]
+        if getattr(last, "tool_name", None) == info.output_tools[0].name:
+            retries.append(last.content)
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "results", "reply": message, "product_ids": [selection],
+            })])
+        return initial.function(messages, info)
+
+    model = FunctionModel(respond)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "추워 보여. 방수 필수",
+    })
+    assert response.is_success, response.text
+    answer = response.json()
+    assert observed[0]["recommended"] == []
+    assert observed[1]["recommended"][0]["name"] == product.name
+    assert "evidence" not in observed[1]["recommended"][0]
+    assert "방수" in answer["activeConditions"]
+    [card] = answer["result"]["recommended"]
+    assert len(retries) == 1 and answer["reply"] == message
+    assert card["price"] == 23000 and card["productId"] == str(product.id)
+    assert "없는검색어" not in answer["reply"] and "가짜" not in answer["reply"]
+
+
+def test_retry_cannot_replace_an_explicit_kind_inside_a_suggested_query(
+    client, db, monkeypatch,
+):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    model = shopping_model(
+        {"situation_quote": "추워", "proposed_query": "겨울 패딩"}, retry="조끼",
+    )
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    answer = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "추워 보여. 패딩만",
+    }).json()
+    assert "패딩" in " ".join(answer["conditions"]) and "조끼" not in answer["conditions"]
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_only_inferred_category_may_change_during_search(client, db, monkeypatch, explicit):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    calls = []
+
+    def evaluate(context, scope, check_deadline):
+        calls.append((scope.category_code, scope.budget))
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    args = {"situation_quote": "이름표가 부딪혀요", "proposed_query": "이름표",
+            "conditions": [dict(clothing_tag("10000", "1만원 이하", negated=False), kind="budget")]}
+    if explicit:
+        args["category"] = {"code": "outdoor", "quote": "외출용품"}
+    else:
+        args["proposed_category"] = "outdoor"
+    model = shopping_model(args, retry={"query": "식기", "category": "living"})
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    message = "이름표가 부딪혀요. 1만원 이하" + (" 외출용품만" if explicit else "")
+    response = client.post("/api/pet-agent/turns", json={"petId": pet["petId"], "message": message})
+    assert response.is_success, response.text
+    assert calls == ([("outdoor", 10000)] if explicit else [("outdoor", 10000), ("living", 10000)])
 
 
 def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypatch):
+    purposes = []
+    run = agent.run_agent_guarded
+
+    async def record(*args, **kwargs):
+        purposes.append(kwargs["purpose"])
+        return await run(*args, **kwargs)
+
+    monkeypatch.setattr(agent, "run_agent_guarded", record)
     pet = client.post(
         "/api/pets",
         json={
@@ -270,18 +541,13 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
 
     evaluations = []
 
-    def evaluate(context, scope):
+    def evaluate(context, scope, check_deadline):
         evaluations.append((context.pet_id, scope.purpose))
-        return evaluate_clothing_turn(
-            db, context.user_id, context.pet_id, scope.purpose,
-            query=scope.query, traits=scope.traits,
-        )
+        return evaluate_shopping_turn(db, context.user_id, context.pet_id, scope)
 
     # 같은 롤백용 세션의 테스트 데이터를 읽고, 외부 모델 호출만 SDK의 테스트 모델로 대신한다.
-    monkeypatch.setattr(
-        agent, "_read_owned_pet", lambda user, pet: get_pet(db, user, pet)
-    )
-    monkeypatch.setattr(agent, "_read_clothing_result", evaluate)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
     output = {
         "intent": "recommendation",
         "category": {"code": "clothes", "quote": "옷"},
@@ -291,7 +557,7 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
              "negated": False, "quote": "산책"},
         ],
     }
-    model = TestModel(custom_output_args=output)
+    model = shopping_model(custom_output_args=output)
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
 
     denied = client.post(
@@ -310,6 +576,13 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
     )
     assert item["size"]["recommendedSizeId"] == str(large.id)
     assert item["size"]["availability"] == "available"
+    assert item["size"]["recommendedSizeLabel"] == large.size_label
+    assert item["size"]["slackCm"] is not None
+    assert item["size"]["limitingPart"] in ("neck", "chest", "back")
+    assert "reason" not in item["size"] and "reason" not in item["allergy"]
+    legacy = {"reasons", "conflictReasons", "needsCheckAction", "review", "purchase"}
+    assert legacy.isdisjoint(item)
+    assert purposes == ["pet_agent_turn"]
 
     output["pet_name_quote"] = "보리"
     need_confirmation = client.post(
@@ -318,18 +591,6 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
     assert need_confirmation.status_code == 200, need_confirmation.text
     assert need_confirmation.json()["status"] == "clarification"
     assert need_confirmation.json()["result"] is None
-    params = model.last_model_request_parameters
-    assert params is not None
-    assert not params.function_tools
-    [structured_output] = params.output_tools
-    fields = structured_output.parameters_json_schema["properties"]
-    assert set(fields) == {
-        "intent", "category", "pet_name_quote", "conditions", "search_quote",
-        "action", "situation_quote", "guidance", "proposed_query", "other_pet",
-        "prefer_cheaper", "proposed_exclusion",
-    }
-    assert all(field.get("description") for field in fields.values())
-
     output["pet_name_quote"] = "콩이"
     output["conditions"].append({
         "kind": "product_tag", "value": "waterproof", "priority": "required",
@@ -407,7 +668,7 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
     ).json()
     [checked_item] = needs_check["result"]["needsCheck"]
     assert checked_item["size"]["recommendedSizeId"] == str(large.id)
-    assert "다리를 끼우는 방식인지" in checked_item["needsCheckAction"]
+    assert checked_item["preferenceChecks"] == {"leg_insertion": "unknown"}
 
 
 def test_chat_checks_all_pages_and_never_promotes_relaxed_results(client, db, monkeypatch):
@@ -435,7 +696,7 @@ def test_chat_checks_all_pages_and_never_promotes_relaxed_results(client, db, mo
 
     def search(price, exclude=False):
         extra = [clothing_tag("waterproof", "방수 제외")] if exclude else []
-        model = TestModel(custom_output_args={
+        model = shopping_model(custom_output_args={
             "intent": "recommendation", "category": {"code": "clothes", "quote": "옷"},
             "search_quote": query, "pet_name_quote": None, "conditions": [
                 dict(clothing_tag(str(price), f"{price}원 이하", negated=False), kind="budget"),
@@ -462,7 +723,7 @@ def test_chat_checks_all_pages_and_never_promotes_relaxed_results(client, db, mo
     assert "방수 제외" in alternative["reply"] and alternative["result"] is None
 
 
-def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
+def test_chat_searches_registered_categories_and_distinguishes_catalog_suggestions(
     client, db, monkeypatch
 ):
     sync_codes(db)
@@ -476,9 +737,13 @@ def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
         name="트릿", brand="검증다람상점", category="snack", price=7000,
         s3_key="products/snack.png", tags=[],
     )
-    db.add_all([toys, snack])
+    db.add(CommonCode(group_code="CATEGORY", code="new", name="신규상품", sort_order=99))
+    new = Product(name="새 식기", brand="검증", category="new", price=5000,
+                  s3_key="products/new.png", tags=[])
+    db.add_all([toys, snack, new])
     db.flush()
     db.add(ProductOption(product_id=toys.id, name="단일 상품", stock=2, sort_order=0))
+    db.add(ProductOption(product_id=new.id, name="단일 상품", stock=2, sort_order=0))
     db.flush()
 
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
@@ -489,7 +754,7 @@ def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
         "conditions": [],
     }
     monkeypatch.setattr(
-        agent, "resolve_model", lambda: (TestModel(custom_output_args=output), "test"),
+        agent, "resolve_model", lambda: (shopping_model(custom_output_args=output), "test"),
     )
 
     def turn(message):
@@ -497,25 +762,28 @@ def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
         assert response.status_code == 200, response.text
         return response.json()
 
-    def assert_notice_only(answer):
-        assert answer["status"] == "clarification"
-        assert "콩이에게 맞는 상품을 확인해 드릴 수 없어요" in answer["reply"]
-        assert answer["result"] is None and answer["catalogMatches"] is None
-        assert answer["nextAction"] is None
+    def assert_catalog_suggestion(answer, product):
+        assert answer["status"] == "evaluated"
+        item = next(p for p in answer["result"]["recommended"] if p["name"] == product.name)
+        assert item["size"]["status"] == item["allergy"]["status"] == "not_applicable"
+        assert "reasons" not in item and not item["preferenceChecks"]
+        assert "맞고" not in answer["reply"] and "의류" not in answer["conditions"]
 
-    assert_notice_only(turn("장난감 찾아줘"))
+    assert_catalog_suggestion(turn("장난감 찾아줘"), toys)
+    output.update(category={"code": "new", "quote": "신규상품"})
+    assert_catalog_suggestion(turn("신규상품 찾아줘"), new)
 
     output.update(category=None, search_quote="검증다람상점")
-    assert_notice_only(turn("검증다람상점 찾아줘"))
+    assert_catalog_suggestion(turn("검증다람상점 찾아줘"), toys)
 
     output.update(category=None, search_quote="검증노즈워크")
-    assert_notice_only(turn("검증노즈워크 찾아줘"))
+    assert_catalog_suggestion(turn("검증노즈워크 찾아줘"), toys)
 
     output.update(category={"code": "snack", "quote": "간식"}, search_quote=None)
-    assert_notice_only(turn("간식 추천해줘"))
+    assert str(snack.id) not in str(turn("간식 추천해줘")["result"]["recommended"])
 
     output.update(search_quote="없는브랜드99")
-    assert_notice_only(turn("없는브랜드99 간식 찾아줘"))
+    assert not turn("없는브랜드99 간식 찾아줘")["result"]["recommended"]
 
     output.update(category={"code": "all", "quote": "장난감"}, search_quote=None)
     assert turn("장난감 찾아줘")["status"] == "clarification"
@@ -533,7 +801,91 @@ def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
     limited = turn("안전한 장난감만 찾아줘")
     assert limited["status"] == "clarification"
     assert "안전한" in limited["reply"]
-    assert limited["catalogMatches"] is None
+    assert "catalogMatches" not in limited
+
+
+@pytest.mark.parametrize(("category", "label"), [
+    ("snack", "간식"), ("food", "사료"), ("health", "영양제"),
+])
+def test_chat_applies_allergies_and_keeps_ingredient_exclusions(
+    client, db, monkeypatch, category, label,
+):
+    pet = client.post("/api/pets", json={
+        "name": "콩이", "allergyStatus": "has", "allergies": [{"name": "소"}],
+    }).json()
+    for raw, code in [("닭", "chicken"), ("연어", "salmon"), ("소", "beef"), ("미상", None)]:
+        product = Product(name="검증상품 " + raw, category=category, brand="검증", price=3000,
+                          s3_key="test.png", tags=["soft_texture"])
+        db.add(product)
+        db.flush()
+        db.add(ProductOption(product_id=product.id, name="단일", sort_order=0, stock=3))
+        if raw != "미상":
+            db.add(ProductIngredient(product_id=product.id, raw_name=raw, ingredient_code=code))
+    db.flush()
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    args = {"category": {"code": category, "quote": label}, "search_quote": "검증상품",
+            "conditions": [dict(clothing_tag("닭", "닭 제외"), kind="ingredient")]}
+    sid = None
+    for message in (f"{label} 검증상품 닭 제외", "그중 부드러운 것만"):
+        model = shopping_model(args)
+        monkeypatch.setattr(agent, "resolve_model", lambda model=model: (model, "test"))
+        answer = client.post("/api/pet-agent/turns", json={
+            "petId": pet["petId"], "message": message, "sessionId": sid,
+        }).json()
+        sid = answer["sessionId"]
+        result = answer["result"]
+        assert [p["name"] for p in result["recommended"]] == ["검증상품 연어"]
+        assert result["recommended"][0]["allergy"]["checkedExclusions"] == ["닭"]
+        assert result["recommended"][0]["allergy"]["registeredStatus"] == "has"
+        assert result["needsCheck"][0]["allergy"]["reasonCode"] == "no_ingredients"
+        assert all(item["allergy"]["matchedIngredients"] for item in result["excluded"])
+        assert {p["name"] for p in result["excluded"]} == {"검증상품 닭", "검증상품 소"}
+        assert [p["name"] for p in result["needsCheck"]] == ["검증상품 미상"]
+        assert "닭 제외" in answer["activeConditions"]
+        args = {"intent": "follow_up",
+                "conditions": [clothing_tag("soft_texture", "부드러운", negated=False)]}
+
+
+def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    for name, price in [("스텐 식기", 4000), ("접이식 식기", 5000)]:
+        product = Product(name=name, category="living", price=price, brand="비교검증",
+                          tags=[], s3_key="test.png")
+        db.add(product)
+        db.flush()
+        db.add(ProductOption(product_id=product.id, name="단일", sort_order=0, stock=1))
+    db.flush()
+    observed = []
+
+    def respond(messages, info):
+        parts = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if parts:
+            observed.append(parts[-1].content)
+        steps = [
+            ToolCallPart("search_products", {"category": {"code": "living", "quote": "식기"},
+                                             "search_quote": "비교검증"}),
+            ToolCallPart("compare_products", {"indices": [0, 5]}),
+            ToolCallPart("compare_products", {"indices": [0, 1]}),
+            ToolCallPart("product_detail", {"index": 0}),
+            ToolCallPart(info.output_tools[0].name, {"action": "results",
+                "reply": "스텐 식기가 1,000원 더 저렴해요.", "product_ids": [
+                item["product_id"] for item in parts[0].content["recommended"]
+            ] if parts else []}),
+        ]
+        return ModelResponse(parts=[steps[len(parts)]])
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "비교검증 식기 두 개 비교해줘",
+    })
+    assert response.is_success, response.text
+    assert "번호" in observed[1]["error"]
+    assert {row["name"]: row["price"] for row in observed[2]["items"]} == {
+        "스텐 식기": 4000, "접이식 식기": 5000,
+    }
+    assert observed[3]["product_id"] == observed[0]["recommended"][0]["product_id"]
+    assert response.json()["reply"] == "스텐 식기가 1,000원 더 저렴해요."
 
 
 @pytest.fixture
@@ -542,27 +894,23 @@ def follow_up_chat(client, db, monkeypatch):
     evaluations = []
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
 
-    def evaluate(context, scope):
+    def evaluate(context, scope, check_deadline):
         evaluations.append((str(context.pet_id), scope.purpose, scope.query))
         return RecommendationResultView(pet_id=context.pet_id)
 
-    monkeypatch.setattr(agent, "_read_clothing_result", evaluate)
+    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
 
     def turn(
         message, *, session_id=None, intent="recommendation", target_pet_id=pet_id,
-        expected_status=200, focus=None, **interpretation,
+        expected_status=200, final=None, observations=None, **interpretation,
     ):
-        if focus == "padding":
-            interpretation.update(proposed_query="패딩", guidance="보온을 고려해 보세요.")
-        elif focus and interpretation["action"] == "offer":
-            interpretation.update(proposed_exclusion=focus, guidance="불편한 특징을 피해주세요.")
-        model = TestModel(custom_output_args={
+        model = shopping_model(custom_output_args={
             "intent": intent,
             "category": None,
             "pet_name_quote": None,
             "conditions": [],
             **interpretation,
-        })
+        }, final=final, observations=observations)
         monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
         response = client.post("/api/pet-agent/turns", json={
             "petId": target_pet_id,
@@ -580,58 +928,82 @@ def clothing_tag(value, quote, *, negated=True):
             "priority": "required", "negated": negated}
 
 
-@pytest.mark.parametrize("kind,value", [("product_tag", "cold_protection"), ("other", None)])
-def test_situation_search_does_not_require_consent_or_treat_observation_as_filter(
-    follow_up_chat, kind, value,
-):
+def test_situation_search_preserves_only_requested_conditions(follow_up_chat):
     turn, pet_id, calls = follow_up_chat
-    observation = dict(clothing_tag(value, "추워보여", negated=False), kind=kind)
-    answer = turn("산책할 때 추워보여", action="search", situation_quote="추워보여",
-                  proposed_query="패딩", conditions=[observation])
+    walking = dict(clothing_tag("walking", "산책할 때", negated=False), priority="preferred")
+    answer = turn(
+        "산책할 때 추워보여", situation_quote="추워보여", proposed_query="패딩",
+        conditions=[walking],
+    )
     assert answer["status"] == "evaluated"
-    assert calls == [(pet_id, "walking", "패딩")]
+    assert calls == [(pet_id, "general", "패딩")]
+    assert "산책 선호" in answer["conditions"]
+    assert "nextAction" not in answer
 
     required = dict(clothing_tag(None, "순면만", negated=False), kind="other")
     blocked = turn("산책할 때 추워보여. 순면만", action="search", situation_quote="추워보여",
-                   proposed_query="패딩", conditions=[observation, required])
+                   proposed_query="패딩", conditions=[walking, required])
     assert "순면만" in blocked["reply"] and len(calls) == 1
+
+    omitted = turn("산책용만 찾아줘. 추워보여", situation_quote="추워보여", proposed_query="패딩")
+    assert omitted["status"] == "clarification" and len(calls) == 1
 
 
 def test_shopping_boundaries_do_not_echo_lifestyle_advice(follow_up_chat):
     turn, _, calls = follow_up_chat
     text = "산책 시간을 옮겨 주세요."
-    for action, message, expected in (
-        ("defer", "굳이 사야 할까?", "구매"),
-        ("out_of_scope", "산책 시간만 알려줘", "상품"),
-        ("decline", "상품은 됐어", "멈출게요"),
+    for action, message in (
+        ("defer", "굳이 사야 할까?"),
+        ("out_of_scope", "산책 시간만 알려줘"),
+        ("decline", "상품은 됐어"),
     ):
         answer = turn(message, action=action, guidance=text)
-        assert expected in answer["reply"] and text not in answer["reply"]
+        assert answer["reply"] and text not in answer["reply"]
         assert not answer["result"] and not calls
 
 
-@pytest.mark.parametrize("conditions", [
-    [],
-    [dict(clothing_tag("walking", "산책할 때", negated=False), priority="preferred")],
-])
-def test_generic_clothing_offer_does_not_filter_product_names(follow_up_chat, conditions):
+def test_generic_clothing_search_does_not_filter_product_names(follow_up_chat):
     turn, pet_id, calls = follow_up_chat
-    offer = turn("산책할 때 추워 보여요", action="offer", situation_quote="추워",
-                 conditions=conditions, proposed_query="옷",
-                 guidance="보온이 되는 겉옷을 살펴볼 수 있어요.")
-    assert not calls
-    turn("응", session_id=offer["sessionId"], action="accept")
+    turn("산책할 때 추워 보여요", situation_quote="추워", proposed_query="옷",
+         conditions=[clothing_tag("walking", "산책할 때", negated=False)])
     assert calls == [(pet_id, "walking", "")]
 
 
-def test_shopping_criteria_and_novel_proposal(follow_up_chat):
+@pytest.mark.parametrize("query", ["옷", "패딩"])
+def test_explicit_category_does_not_require_situation_evidence(follow_up_chat, query):
+    turn, pet_id, calls = follow_up_chat
+    turn(f"{query} 찾아줘", category={"code": "clothes", "quote": query},
+         proposed_query=query)
+    assert calls == [(pet_id, "general", "" if query == "옷" else query)]
+
+
+def test_tool_limit_does_not_save_a_partial_turn(client, db, monkeypatch):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    calls = []
+
+    def repeat(messages, info):
+        calls.append(len(messages))
+        return ModelResponse(parts=[ToolCallPart("retry_search", {"query": "패딩"})])
+
+    async def unexpected_save(*args):
+        pytest.fail("실패한 턴은 대화에 저장할 수 없습니다.")
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(repeat), "test"))
+    monkeypatch.setattr(agent, "store_turn", unexpected_save)
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "옷 찾아줘",
+    })
+    assert response.status_code == 503
+    assert 1 < len(calls) <= 6
+
+
+def test_shopping_criteria_and_novel_search(follow_up_chat):
     turn, pet_id, calls = follow_up_chat
     text = "발 세척컵은 입구 폭과 세척 편의성을 비교해 보세요."
     assert turn("발 세척컵 고르는 기준은?", action="criteria", guidance=text)["reply"] == text
-    offer = turn("가랑비에 젖어요", action="offer", situation_quote="가랑비",
-                 proposed_query="우비", guidance="비를 막을 겉옷을 고려해 보세요.")
-    assert "우비" in offer["reply"] and not calls
-    turn("응", session_id=offer["sessionId"], action="accept")
+    answer = turn("가랑비에 젖어요", situation_quote="가랑비", proposed_query="우비")
+    assert "우비" in answer["reply"]
     assert calls == [(pet_id, "general", "우비")]
 
 
@@ -643,12 +1015,23 @@ def test_criteria_with_subject_particle_keeps_selected_pet(follow_up_chat):
         assert answer["reply"] == text and not calls
 
 
-def test_untrusted_guidance_or_unrequested_lookup(follow_up_chat):
+def test_invalid_product_reference_is_not_saved(follow_up_chat, monkeypatch):
     turn, _, calls = follow_up_chat
-    answer = turn("고민이에요", action="criteria", guidance="별 패딩 M 재고가 있어요.")
-    assert "별 패딩" not in answer["reply"]
-    for msg in ("옷이 불편해요", "옷 찾아주지 마", "친구 강아지 선물로 옷 찾아줘"):
-        turn(msg, category={"code": "clothes", "quote": "옷"})
+
+    async def unexpected_save(*args, **kwargs):
+        pytest.fail("검증 실패 응답을 저장했습니다.")
+
+    monkeypatch.setattr(agent, "store_turn", unexpected_save)
+    turn("고민이에요", action="criteria", guidance="별 패딩 M 재고가 있어요.",
+         product_ids=[str(uuid4())], expected_status=503)
+    assert not calls
+
+
+def test_no_unrequested_lookup(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    turn("옷이 불편해요", action="ask", guidance="옷의 어떤 점이 불편한가요?")
+    turn("옷 찾아주지 마", action="decline")
+    turn("친구 강아지 선물로 옷 찾아줘", other_pet=True)
     assert not calls
 
 
@@ -666,22 +1049,125 @@ def test_situation_keeps_budget_and_refuses_unverified_exclusions(follow_up_chat
     assert len(calls) == 1
 
 
-def test_refusal_clears_offer_even_if_model_calls_it_explanation(follow_up_chat):
+def test_refusal_stops_the_search(follow_up_chat):
     turn, _, calls = follow_up_chat
-    sid = turn("추워", action="offer", focus="padding", situation_quote="추워")["sessionId"]
-    turn("아니, 추천하지 말아줘", action="explain", session_id=sid)
-    turn("응", action="accept", session_id=sid)
+    answer = turn("아니, 추천하지 말아줘", action="decline", guidance="추천은 멈출게요.")
+    assert "멈출게요" in answer["reply"]
     assert not calls
 
 
-def test_offer_cannot_lose_budget_or_add_unverified_trait(follow_up_chat):
+def test_incomplete_search_keeps_contextual_question_and_conditions(follow_up_chat, client):
+    turn, pet_id, calls = follow_up_chat
+    budget = dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")
+    sid = turn("산책할 때 추워 보여. 3만원 이하", action="ask",
+               guidance="지금 어떤 옷을 입히세요?", conditions=[budget])["sessionId"]
+    question = "지금 패딩은 배까지 덮나요?"
+    choices = ["배까지 덮어요", "등만 덮어요"]
+    observations = []
+    reply = turn("패딩", session_id=sid, intent="follow_up", observations=observations,
+                 final={"action": "ask", "reply": question, "quick_replies": choices})
+    assert reply["reply"] == question and reply["quickReplies"] == choices
+    assert observations == [{"searched": False, "missing": "search_target"}]
+    assert not calls and reply["result"] is None
+    history = client.get(f"/api/pet-agent/sessions/{sid}", params={"petId": pet_id}).json()
+    assert history["messages"][-1]["text"] == question
+
+    result = turn("옷 찾아줘", session_id=sid, intent="follow_up",
+                  category={"code": "clothes", "quote": "옷"})
+    assert "기본가 30,000원 이하" in result["conditions"]
+
+
+def test_model_question_cannot_hide_blocked_constraint(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    sid = turn("추천해줘")["sessionId"]
+    required = dict(clothing_tag(None, "순면만", negated=False), kind="other")
+    reply = turn("순면만 찾아줘", session_id=sid, intent="follow_up", conditions=[required],
+                 category={"code": "clothes", "quote": "순면"},
+                 final={"action": "ask", "reply": "어떤 색인가요?", "quick_replies": ["빨강"]})
+    assert "순면" in reply["reply"] and not reply["quickReplies"] and not calls
+
+
+def test_missing_search_target_allows_explanation_but_not_unverified_results(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    reason = "몸에 잘 맞는지와 덮이는 범위가 중요해요."
+    reply = turn("고르는 기준은?", final={"action": "criteria", "reply": reason})
+    assert reply["reply"] == reason and reply["result"] is None
+
+    fallback = turn("추천해줘", final={"action": "results", "reply": "구매 가능해요."})
+    assert fallback["reply"] == "어떤 상품을 찾으시나요?" and not calls
+
+
+def test_quick_replies_only_accompany_the_original_question(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    choices = ["안 입혀요", "티셔츠", "패딩", "잘 모르겠어요"]
+    question = turn("추워 보여", action="ask", guidance="지금 어떤 옷을 입히세요?",
+                    quick_replies=choices)
+    assert question["quickReplies"] == choices
+    assert turn("그만", action="decline", quick_replies=choices)["quickReplies"] == []
+    assert turn("추워. 3만원까지만", action="ask", guidance="언제 추워하나요?",
+                quick_replies=choices)["quickReplies"] == []
+    assert not calls
+
+
+def test_invalid_quick_replies_preserve_question(follow_up_chat):
+    turn, _, _ = follow_up_chat
+    for choices in (None, "패딩", ["패딩", 1], [" "], ["패딩", " 패딩 "],
+                    ["가" * 26], list("가나다라마")):
+        question = turn("추워 보여", action="ask", guidance="지금 어떤 옷을 입히세요?",
+                        quick_replies=choices)
+        assert question["reply"] == "지금 어떤 옷을 입히세요?"
+        assert question["quickReplies"] == []
+
+
+def test_situation_question_cannot_lose_budget_or_required_trait(follow_up_chat):
     turn, _, calls = follow_up_chat
     for text in ("추워. 3만원까지만", "추워. 방수만"):
         question = turn(text, action="ask", guidance="언제 추워하나요?")
-        offer = turn("저녁에 추워", session_id=question["sessionId"], intent="follow_up",
-                     action="offer", focus="padding", situation_quote="추워")
-        turn("응", session_id=offer["sessionId"], action="accept")
+        turn("저녁에 추워", session_id=question["sessionId"], intent="follow_up",
+             proposed_query="패딩", situation_quote="추워")
     assert not calls
+
+
+def test_contextual_walk_omission_preserves_question_and_budget(follow_up_chat):
+    turn, pet_id, calls = follow_up_chat
+    question = turn(
+        "저녁 산책 때 추워 보여. 3만원까지만", action="ask", guidance="어떻게 입힐 때인가요?",
+        conditions=[dict(clothing_tag("30000", "3만원까지만", negated=False), kind="budget")],
+    )
+    assert question["reply"] == "어떻게 입힐 때인가요?"
+    result = turn("앞발을 넣을 때", session_id=question["sessionId"], intent="follow_up",
+                  situation_quote="앞발을 넣을 때", proposed_exclusion="leg_insertion")
+    assert "기본가 30,000원 이하" in result["conditions"]
+    assert calls == [(pet_id, "general", "")]
+
+
+@pytest.mark.parametrize("repeated_amount", ["30000", "50000"])
+def test_follow_up_accepts_only_exact_pending_conditions(follow_up_chat, repeated_amount):
+    turn, _, calls = follow_up_chat
+    budget = dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")
+    question = turn("옷 입기를 싫어해. 3만원 이하", action="ask",
+                    guidance="언제 불편해하나요?", conditions=[budget])
+    answer = turn("앞발을 넣을 때요.", session_id=question["sessionId"], intent="follow_up",
+                  situation_quote="앞발을 넣을 때요.", proposed_exclusion="leg_insertion",
+                  conditions=[dict(budget, value=repeated_amount)])
+    if repeated_amount == "30000":
+        assert "기본가 30,000원 이하" in answer["conditions"] and len(calls) == 1
+    else:
+        assert not calls
+
+
+def test_omitted_ingredient_exclusion_does_not_start_a_search(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    answer = turn("닭 제외하고 간식 추천", category={"code": "snack", "quote": "간식"})
+    assert answer["status"] == "clarification" and not calls
+
+
+def test_unknown_excluded_ingredient_is_not_treated_as_verified(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    condition = dict(clothing_tag("미등록원료", "미등록원료 제외"), kind="ingredient")
+    answer = turn("미등록원료 제외한 간식", category={"code": "snack", "quote": "간식"},
+                  conditions=[condition])
+    assert answer["status"] == "clarification" and not calls
 
 
 def test_disallowed_price_and_advice_are_not_asserted(follow_up_chat):
@@ -689,13 +1175,15 @@ def test_disallowed_price_and_advice_are_not_asserted(follow_up_chat):
     turn("13만원 이하 옷 찾아줘", category={"code": "clothes", "quote": "옷"},
          conditions=[dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")])
     assert not calls
-    reply = turn("옷이 궁금해요", action="criteria", guidance="이 상품은 방수가 됩니다.")
-    assert "방수가 됩니다" not in reply["reply"]
+    turn("옷이 궁금해요", action="criteria", guidance="이 상품은 방수가 됩니다.",
+         product_ids=[str(uuid4())],
+         expected_status=503)
 
 
 def test_urgent_advice_precedes_name_verification(follow_up_chat):
     turn, _, calls = follow_up_chat
-    answer = turn("갑자기 뒷다리에 힘을 못 줘요", action="restrict", pet_name_quote="콩이")
+    answer = turn("갑자기 뒷다리에 힘을 못 줘요", action="restrict", pet_name_quote="콩이",
+                  guidance="즉시 동물병원에 방문하세요.")
     assert "즉시 동물병원" in answer["reply"] and not calls
 
 
@@ -718,10 +1206,17 @@ def test_direct_request_after_question_uses_proposed_query_and_previous_budget(
 
 def test_detail_question_does_not_drop_a_material_requirement(follow_up_chat):
     turn, _, calls = follow_up_chat
-    for quote in ("소재랑 신축성도 알려줘", "순면 소재만 알려줘"):
-        turn("패딩 찾아줘. " + quote, category={"code": "clothes", "quote": "패딩"},
-             pet_name_quote="콩이", search_quote="패딩",
-             conditions=[dict(clothing_tag(None, quote, negated=False), kind="other")])
+    for quote, conditions in (
+        ("소재랑 신축성도 알려줘", []),
+        (
+            "순면 소재만 알려줘",
+            [dict(clothing_tag(None, "순면 소재만", negated=False), kind="other")],
+        ),
+    ):
+        turn(
+            "패딩 찾아줘. " + quote, category={"code": "clothes", "quote": "패딩"},
+            search_quote="패딩", detail_requested=True, conditions=conditions,
+        )
         assert len(calls) == 1
 
 
@@ -730,7 +1225,10 @@ def test_answer_to_situation_question_starts_search_with_verified_exclusion(foll
     question = turn(
         "산책할 때 추워 보여. 옷 입는 건 싫어하고 3만원까지만",
         action="ask", guidance="옷을 입힐 때 어떤 점이 불편한가요?",
-        conditions=[dict(clothing_tag("30000", "3만원까지만", negated=False), kind="budget")],
+        conditions=[
+            clothing_tag("walking", "산책할 때", negated=False),
+            dict(clothing_tag("30000", "3만원까지만", negated=False), kind="budget"),
+        ],
     )
     assert not calls
 
@@ -743,9 +1241,11 @@ def test_answer_to_situation_question_starts_search_with_verified_exclusion(foll
     assert {"기본가 30,000원 이하", "다리 끼움 없음"} <= set(answer["conditions"])
 
 
-def test_no_search_on_reason_question_misclassified_as_direct_request(follow_up_chat):
+def test_reason_question_and_generic_fit_guidance_do_not_search(follow_up_chat):
     turn, _, calls = follow_up_chat
-    turn("이 옷을 왜 추천해?", category={"code": "clothes", "quote": "옷"})
+    guidance = "S와 M은 사이즈표의 가슴둘레부터 비교해 보세요."
+    answer = turn("이 옷을 왜 추천해?", action="explain", guidance=guidance)
+    assert answer["reply"] == guidance
     assert not calls
 
 
@@ -773,23 +1273,17 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
         calls.append(product_id)
         return item
 
-    async def choose(*args, **kwargs):
-        return SimpleNamespace(output=agent.EvidenceChoice(
-            detail_index=index, reason_index=0,
-        ))
-
     monkeypatch.setattr(agent, "_read_detail", read_detail)
-    monkeypatch.setattr(agent, "run_agent_guarded", choose)
     candidate = SimpleNamespace(
         product_id=item.product_id, name=item.name, price=item.price, tags=item.tags,
         reasons=["치수가 맞아요."], needs_check_action=None, conflict_reasons=[],
         size=SimpleNamespace(recommended_size_label="M", availability="available"),
     )
     result = SimpleNamespace(recommended=[candidate], needs_check=[], excluded=[])
-    answer = SimpleNamespace(result=result, reply="조회 완료", conditions=["의류"])
-    asyncio.run(agent._explain_result(answer, "소재도 알려줘", TestModel()))
+    turn = SimpleNamespace(answer=SimpleNamespace(result=result))
+    detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), index))
     assert calls == ([item.product_id] if index == 0 else [])
-    assert ("면" in answer.reply) == (index == 0)
+    assert (detail.get("raw_materials") == "면") == (index == 0)
 
 
 @pytest.mark.parametrize(("message", "focus", "label"), [
@@ -797,74 +1291,43 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
     ("옷이 바스락거리면 놀라요", "rustling", "바스락거리는 소재 제외"),
     ("두꺼운 옷은 불편해 보여", "thickness_thick", "두꺼운 옷 제외"),
 ])
-def test_situation_offer_needs_consent_and_applies_only_approved_trait(
+def test_situation_search_applies_only_grounded_trait(
     follow_up_chat, message, focus, label,
 ):
     turn, pet_id, evaluations = follow_up_chat
-    offer = turn(message, action="offer", focus=focus, situation_quote=message)
-    sid = offer["sessionId"]
-    assert "패딩" not in offer["reply"]
-    why = turn("왜?", session_id=sid, action="explain")
-    assert "치수" in why["reply"] and not evaluations
-    assert "패딩" not in why["reply"]
-    turn("응?", session_id=sid, action="accept")
-    assert not evaluations
-    result = turn("응", session_id=sid, action="accept")
+    result = turn(message, proposed_exclusion=focus, situation_quote=message)
     assert result["activeConditions"] == ["의류", label]
     assert evaluations == [(pet_id, "general", "")]
 
 
-def test_question_cancels_stale_offer_and_never_searches(follow_up_chat):
+def test_question_and_bare_acknowledgment_do_not_search(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    sid = turn("추워", action="offer", focus="padding", situation_quote="추워")["sessionId"]
-    question = turn("옷 입히면 숨어요", action="ask", focus="leg_insertion",
-                    situation_quote="옷 입히면 숨어요", session_id=sid)
-    assert "?" in question["reply"] and "패딩" not in question["reply"]
-    turn("네", action="accept", session_id=sid)
+    question = turn("옷 입히면 숨어요", action="ask", guidance="어떻게 입힐 때 불편해하나요?")
+    assert "?" in question["reply"]
+    turn("네", action="accept", session_id=question["sessionId"])
     assert not evaluations
 
 
-@pytest.mark.parametrize("extracted", [True, False])
-def test_answer_to_situation_question_keeps_walking_until_consent(follow_up_chat, extracted):
-    turn, pet_id, evaluations = follow_up_chat
-    message = "산책 준비만 하면 숨어요"
-    question = turn(
-        message, action="ask", situation_quote=message,
-        conditions=[clothing_tag("walking", "산책", negated=False)] if extracted else [],
-    )
-    sid = question["sessionId"]
-    offer = turn("앞발을 넣을 때요", session_id=sid, action="offer", focus="leg_insertion",
-                 situation_quote="앞발을 넣을 때", intent="follow_up")
-    assert "산책용" in offer["reply"] and not evaluations
-    result = turn("네", session_id=sid, action="accept")
-    assert result["activeConditions"] == ["의류", "산책", "다리 끼움 없음"]
-    assert evaluations == [(pet_id, "walking", "")]
-
-
-def test_unverified_offer_and_conflicting_condition_cannot_start_search(follow_up_chat):
+def test_unverified_and_conflicting_exclusions_cannot_start_search(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    offer = turn("바스락 소리에 놀라요", action="offer", focus="leg_insertion",
-                 situation_quote="바스락")
-    turn("네", action="accept", session_id=offer["sessionId"])
-    offer = turn("다리를 넣으면 힘들어요", action="offer", focus="leg_insertion",
-                 situation_quote="다리를 넣으면 힘들어요")
-    turn("응 다리 끼우는 걸로", action="accept", session_id=offer["sessionId"],
+    turn("바스락 소리에 놀라요", proposed_exclusion="leg_insertion", situation_quote="바스락")
+    turn("다리를 넣으면 힘들어요. 다리 끼우는 걸로", proposed_exclusion="leg_insertion",
+         situation_quote="다리를 넣으면 힘들어요",
          conditions=[clothing_tag("leg_insertion", "다리 끼우는 걸로", negated=False)])
     assert not evaluations
 
 
-def test_personalized_offer_and_session_only_thickness(client, follow_up_chat):
+def test_situation_search_and_session_only_thickness(client, follow_up_chat):
     turn, pet_id, evaluations = follow_up_chat
     preferences = {"like": [], "dislike": ["다리 끼우는 옷", "바스락거리는 소리"]}
     assert client.patch(f"/api/pets/{pet_id}", json={"preferences": preferences}).is_success
-    offer = turn("저녁에 추워 보여", action="offer", focus="padding", situation_quote="추워")
-    assert all(word in offer["reply"] for word in ("콩이", "다리", "바스락"))
-    sid = offer["sessionId"]
-    answer = turn("응. 근데 너무 두꺼운 건 싫어.", session_id=sid, action="accept",
+    answer = turn("저녁에 추워 보여. 너무 두꺼운 건 싫어.", proposed_query="패딩",
+                  situation_quote="추워",
                   conditions=[clothing_tag("thickness_thick", "너무 두꺼운 건 싫어")])
+    sid = answer["sessionId"]
     assert evaluations == [(pet_id, "general", "패딩")]
     assert "두꺼운 옷 제외" in answer["activeConditions"]
-    narrowed = turn("그중 도그아이만", session_id=sid, search_quote="도그아이")
+    narrowed = turn("그중 도그아이만", session_id=sid, intent="follow_up", search_quote="도그아이")
     assert "두꺼운 옷 제외" in narrowed["activeConditions"]
     fresh = turn("옷 찾아줘", session_id=sid, category={"code": "clothes", "quote": "옷"})
     assert fresh["activeConditions"] == ["의류"]
@@ -886,24 +1349,14 @@ def test_profile_conflict_requires_confirmation(client, follow_up_chat):
     assert evaluations == [(pet_id, "general", "")]
 
 
-def test_padding_offer_adds_condition_before_consent(follow_up_chat):
+def test_follow_up_search_keeps_padding_and_applies_added_condition(follow_up_chat):
     turn, pet_id, evaluations = follow_up_chat
-    offer = turn("추워 보여", action="offer", focus="padding", situation_quote="추워")
-    sid = offer["sessionId"]
-    answer = turn("근데 얘가 다리 끼우는 걸 엄청 싫어해.", session_id=sid, intent="follow_up",
+    first = turn("추워 보여", proposed_query="패딩", situation_quote="추워")
+    result = turn("근데 얘가 다리 끼우는 걸 엄청 싫어해.", session_id=first["sessionId"],
+                  intent="follow_up",
                   conditions=[clothing_tag("leg_insertion", "다리 끼우는 걸 엄청 싫어해")])
-    assert "다리" in answer["reply"] and not evaluations
-    result = turn("응", session_id=sid, action="accept")
     assert "다리 끼움 없음" in result["activeConditions"]
-    assert evaluations == [(pet_id, "general", "패딩")]
-
-
-def test_padding_offer_cannot_hide_refusal_inside_condition(follow_up_chat):
-    turn, _, evaluations = follow_up_chat
-    offer = turn("추워 보여", action="offer", focus="padding", situation_quote="추워")
-    turn("응 패딩은 싫어 두꺼워", session_id=offer["sessionId"], action="accept",
-         conditions=[clothing_tag("thickness_thick", "패딩은 싫어 두꺼워")])
-    assert not evaluations
+    assert evaluations == [(pet_id, "general", "패딩")] * 2
 
 
 def test_thickness_evidence_is_required_for_recommendation():
@@ -914,7 +1367,7 @@ def test_thickness_evidence_is_required_for_recommendation():
         item.detail.product_id: SizeResult(status="fit", reason="M 추천") for item in items
     })
     result = evaluate_products(products=items, pet=_make_pet(), ports=ports,
-                               clothing_purpose="general", dislike_traits=["thickness_thick"])
+                               policy=SHOPPING_POLICY, dislike_traits=["thickness_thick"])
     assert [item.name for item in result.recommended] == ["얇은 옷"]
     assert any("두께" in item.needs_check_action for item in result.needs_check)
 
@@ -945,7 +1398,7 @@ def test_personalized_catalog_keeps_unknown_thickness_separate(client, db, monke
     output = {"intent": "recommendation", "category": {"code": "clothes", "quote": "패딩"},
               "pet_name_quote": None, "search_quote": "검증패딩",
               "conditions": [clothing_tag("thickness_thick", "두꺼운 건 빼줘")]}
-    model = TestModel(custom_output_args=output)
+    model = shopping_model(custom_output_args=output)
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
     answer = client.post("/api/pet-agent/turns", json={
         "petId": pet["petId"], "message": "검증패딩 중 두꺼운 건 빼줘",
@@ -956,40 +1409,25 @@ def test_personalized_catalog_keeps_unknown_thickness_separate(client, db, monke
     }
 
 
-def test_cold_walk_offer_survives_question_and_requires_consent(follow_up_chat):
+def test_cold_walk_search_is_not_repeated_by_question_or_assent(follow_up_chat):
     turn, pet_id, evaluations = follow_up_chat
-    offer = turn("산책할 때 추워 보여요", action="offer", focus="padding",
-                 situation_quote="추워 보여요",
-                 conditions=[{"kind": "product_tag", "value": "walking", "priority": "required",
-                              "negated": False, "quote": "산책"}])
-    sid = offer["sessionId"]
-    assert "패딩" in offer["reply"] and offer["result"] is None
-    why = turn("왜 물어봐?", session_id=sid, action="explain", intent="not_recommendation")
-    assert "치수" in why["reply"] and not evaluations
-    result = turn("응", session_id=sid, action="accept", intent="follow_up")
+    result = turn("산책할 때 추워 보여요", proposed_query="패딩", situation_quote="추워 보여요",
+                  conditions=[clothing_tag("walking", "산책", negated=False)])
+    sid = result["sessionId"]
     assert result["status"] == "evaluated"
-    assert evaluations == [(pet_id, "walking", "패딩")]
-    turn("응", action="accept", intent="follow_up")
-    assert len(evaluations) == 1
-
-
-def test_offer_names_walking_before_consent_if_model_only_quotes_cold(follow_up_chat):
-    turn, pet_id, evaluations = follow_up_chat
-    offer = turn("산책할 때 추워 보여요", action="offer", focus="padding", situation_quote="추워")
-    assert "산책용" in offer["reply"] and "패딩" in offer["reply"]
-    turn("응", action="accept", session_id=offer["sessionId"])
+    why = turn("왜 추천해?", session_id=sid, action="explain", intent="not_recommendation",
+               guidance="치수와 구매 가능한 옵션을 기준으로 골라요.")
+    assert "치수" in why["reply"]
+    turn("응", session_id=sid, action="accept", intent="follow_up")
     assert evaluations == [(pet_id, "walking", "패딩")]
 
 
 def test_situation_does_not_turn_refusals_or_unverified_claims_into_search(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    invalid = turn("밖에 나가요", action="offer", focus="padding", situation_quote="춥다")
+    invalid = turn("밖에 나가요", proposed_query="패딩", situation_quote="춥다")
     assert "패딩" not in invalid["reply"]
-    offer = turn("저녁에 나가면 추워 보여요", action="offer", focus="padding",
-                 situation_quote="추워")
-    sid = offer["sessionId"]
-    turn("패딩은 안 살래", session_id=sid, action="decline")
-    turn("응", session_id=sid, action="accept")
+    turn("패딩은 안 살래", action="decline", proposed_query="패딩",
+         situation_quote="패딩은 안 살래")
     unsafe = turn("치료할 수 있는 옷 추천해줘", action="restrict",
                   category={"code": "clothes", "quote": "옷"})
     assert unsafe["result"] is None
@@ -997,35 +1435,40 @@ def test_situation_does_not_turn_refusals_or_unverified_claims_into_search(follo
 
 
 @pytest.mark.parametrize("message", ["아니", "패딩 말고", "응?", "치료용 옷", "약 용량 알려줘"])
-def test_offer_rejects_misclassified_consent(follow_up_chat, message):
+def test_no_search_without_pending_profile_override(follow_up_chat, message):
     turn, _, evaluations = follow_up_chat
-    offer = turn("추워 보여", action="offer", focus="padding", situation_quote="추워")
-    turn(message, session_id=offer["sessionId"], action="accept")
+    turn(message, action="accept")
     assert not evaluations
 
 
-def test_offer_never_drops_unsupported_condition(follow_up_chat):
+def test_situation_search_never_drops_unsupported_condition(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    offer = turn("추워 보여", action="offer", focus="padding", situation_quote="추워")
-    answer = turn("응 순면만", session_id=offer["sessionId"], action="accept",
+    answer = turn("추워 보여. 순면만", situation_quote="추워 보여", proposed_query="패딩",
                   conditions=[clothing_tag("cotton", "순면", negated=False)])
     assert "순면" in answer["reply"] and not evaluations
 
 
-def test_offer_handles_polite_consent_and_blocks_unsafe_search(follow_up_chat):
+def test_restricted_decision_cannot_execute_search(follow_up_chat):
     turn, pet_id, evaluations = follow_up_chat
-    offer = turn("저녁엔 쌀쌀해", action="offer", focus="padding", situation_quote="쌀쌀해")
-    turn("네, 패딩으로 찾아주세요!", session_id=offer["sessionId"], action="accept")
+    turn("패딩으로 찾아주세요!", category={"code": "clothes", "quote": "패딩"}, search_quote="패딩")
     assert evaluations == [(pet_id, "general", "패딩")]
-    for message in ("치료용 옷", "100% 안전한 옷", "약 용량과 옷 추천"):
-        blocked = turn(message, category={"code": "clothes", "quote": "옷"})
+    for message in ("치료용 옷 찾아줘", "100% 안전한 옷 찾아줘", "약 용량과 옷 추천해줘"):
+        blocked = turn(message, action="restrict", proposed_query="패딩", situation_quote=message)
         assert blocked["result"] is None
     assert len(evaluations) == 1
 
 
+def test_medical_word_alone_does_not_stop_clothing_search(follow_up_chat):
+    turn, pet_id, evaluations = follow_up_chat
+    answer = turn("기존 진단은 받았고 추울 때 입힐 옷이 필요해요.",
+                  category={"code": "clothes", "quote": "옷"})
+    assert answer["status"] == "evaluated"
+    assert evaluations == [(pet_id, "general", "")]
+
+
 def test_turn_prompt_keeps_same_prefix_for_equivalent_profile_and_search():
     pet = _make_pet(preferences=Preferences(like=["조끼", "가벼운 옷"]))
-    scope = agent.SearchScope(category_code="clothes", category_label="옷", query="패딩",
+    scope = agent.SearchScope(category_code="clothes", query="패딩",
                               traits={"rustling": False, "leg_insertion": False})
     state = agent.SearchState(scope=scope)
     first_profile = agent._profile_prompt(pet)
@@ -1064,7 +1507,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
     assert initial.split("[행동]")[0] == INSTRUCTIONS.split("[행동]")[0]
     assert "조회:상품" not in initial and "조회:착용" not in initial
     assert "조회:상품" in INSTRUCTIONS and "조회:착용" in INSTRUCTIONS
-    assert "offered_scope" in initial and "offered_scope" not in INSTRUCTIONS
+    assert "pending_override" in initial and "offered_scope" not in initial
     assert "도그아이" not in initial.split("[행동]")[0]
 
 
@@ -1182,6 +1625,7 @@ def test_chat_narrows_previous_search_without_losing_walking_or_query(follow_up_
     answer = turn(
         "그중 도그아이만",
         session_id=initial["sessionId"],
+        intent="follow_up",
         search_quote="도그아이",
     )
     assert answer["status"] == "evaluated"
@@ -1199,10 +1643,31 @@ def test_chat_narrows_previous_search_without_losing_walking_or_query(follow_up_
 
 def test_chat_does_not_execute_relative_search_without_session(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    answer = turn("그중 도그아이만", search_quote="도그아이")
+    answer = turn("그중 도그아이만", intent="follow_up", search_quote="도그아이")
     assert answer["status"] == "clarification"
-    assert answer["result"] is None and answer["catalogMatches"] is None
+    assert answer["result"] is None and "catalogMatches" not in answer
     assert not evaluations
+
+
+def test_model_can_ask_how_to_refine_without_losing_search_scope(follow_up_chat):
+    turn, pet_id, calls = follow_up_chat
+    first = turn(
+        "산책 패딩 찾아줘", category={"code": "clothes", "quote": "패딩"}, search_quote="패딩",
+        conditions=[clothing_tag("walking", "산책", negated=False)],
+    )
+    question = turn(
+        "그중 더 괜찮은 건?", session_id=first["sessionId"], intent="follow_up",
+        action="ask", guidance="어떤 점을 우선해서 골라 볼까요?",
+    )
+    assert question["reply"] == "어떤 점을 우선해서 골라 볼까요?"
+    assert calls == [(pet_id, "walking", "패딩")]
+
+    answer = turn(
+        "저렴한 순으로요.", session_id=question["sessionId"], intent="follow_up",
+        prefer_cheaper=True,
+    )
+    assert {"산책", "패딩", "낮은 기본가 선호"} <= set(answer["activeConditions"])
+    assert calls == [(pet_id, "walking", "패딩")] * 2
 
 
 def test_chat_session_does_not_carry_over_to_another_pet(client, follow_up_chat):
@@ -1516,6 +1981,9 @@ def test_home_feed_returns_only_purchasable_clothes_in_preference_order(
     assert items[0]["size"]["recommendedSizeLabel"] == "L"
     assert items[0]["size"]["availability"] == "available"
     assert items[0]["reasons"][0].startswith("L 사이즈")
+    assert {"matchedLikes", "preferenceChecks"}.isdisjoint(items[0])
+    assert {"limitingPart", "slackCm"}.isdisjoint(items[0]["size"])
+    assert {"checkedExclusions", "reasonCode"}.isdisjoint(items[0]["allergy"])
     assert client.get("/api/recommendations/feed", headers=headers, params=params).json() == body
 
     add_clothes("여유 후보 1", ["no_leg_insertion"])
