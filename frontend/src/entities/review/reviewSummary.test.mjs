@@ -1,4 +1,4 @@
-// 실행: node --test src/features/catalog/reviewSummary.test.mjs
+// 실행: node --test src/entities/review/reviewSummary.test.mjs
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
