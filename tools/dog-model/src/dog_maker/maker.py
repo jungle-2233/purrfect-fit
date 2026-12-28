@@ -11,6 +11,7 @@ from . import anydog, shape
 from .bake import bake
 from .body import make_body
 from .fit_face import fit
+from .memory import give_back
 from .paint import cut, look, paint
 from .ratio import fix_ratios
 from .read_photos import read
@@ -33,6 +34,7 @@ def make_dog(photos, on_step=lambda step: None, weight_kg=None) -> bytes:
     began = time.time()
 
     def step(name):
+        give_back()
         log.info("%s %.0f초", name, time.time() - began)
         on_step(name)
 
