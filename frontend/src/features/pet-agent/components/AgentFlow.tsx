@@ -88,7 +88,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn) || !worn} showTestPickers={false} />
+            showTryOnBar={Boolean(turn) || !worn} actionsOnTop showTestPickers={false} />
         </div>
 
         {turn ? (
