@@ -43,8 +43,9 @@ export async function beginAttempt(
 ) {
   const signature = await fingerprint(checkout, lines);
   const previous = readAttempt(owner, storage);
-  if (previous?.signature === signature) return previous;
-  const pending: Pending = { signature, idempotencyKey: crypto.randomUUID(), cart };
+  // 같은 주문의 재시도 키만 유지하고, 차감 기준은 이번 제출 시점의 장바구니(즉시 구매는 null)로 갱신한다.
+  const idempotencyKey = previous?.signature === signature ? previous.idempotencyKey : crypto.randomUUID();
+  const pending: Pending = { signature, idempotencyKey, cart };
   storage.setItem(owner + ":server-attempt", JSON.stringify(pending));
   return readAttempt(owner, storage)!;
 }

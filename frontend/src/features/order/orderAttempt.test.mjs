@@ -52,3 +52,21 @@ test("새로고침 후 요청 키와 장바구니만 복구하고 완료한 시�
   pending.finish();
   assert.equal(readAttempt("user", storage), null);
 });
+
+for (const [name, before, after] of [
+  ["장바구니에서 즉시 구매", [line], null],
+  ["즉시 구매에서 장바구니", null, [line]],
+  ["장바구니의 다른 상품 변경", [line], [line, other]],
+]) {
+  test(name + " 재시도는 요청 키를 유지하고 현재 장바구니 정보로 복구한다", async () => {
+    const { storage } = setup();
+    const first = await beginAttempt("user", checkout, [line], before, storage);
+    const retry = await beginAttempt("user", checkout, [line], after, storage);
+    assert.equal(retry.idempotencyKey, first.idempotencyKey);
+    assert.deepEqual(retry.cart, after);
+    first.finish();
+    assert.deepEqual(readAttempt("user", storage)?.cart, after);
+    retry.finish();
+    assert.equal(readAttempt("user", storage), null);
+  });
+}
