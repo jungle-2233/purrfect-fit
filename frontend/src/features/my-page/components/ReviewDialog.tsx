@@ -132,7 +132,6 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
             className="w-full resize-none rounded-[10px] border border-(--line) bg-(--field) p-3.5 text-sm outline-(--brand) placeholder:text-(--sub)"
           />
           <p className="mb-2 text-right text-xs text-(--sub)">{text.length} / {MAX_TEXT}</p>
-          {/* shortcut: 사진은 새로 쓸 때만 올린다. 고칠 때 더하거나 빼려면 사진 지우기 API가 필요하다 */}
           <ReviewPhotoPicker photos={photos} onChange={setPhotos} />
           <ErrorText id="review-error">{error}</ErrorText>
           <div className="mt-5 flex justify-between">
