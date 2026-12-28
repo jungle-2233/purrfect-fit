@@ -465,3 +465,39 @@ def test_buyer_and_seller_completing_one_shipment_keep_each_first_time(client, d
     db.refresh(first)
     db.refresh(second)
     assert (first.delivered_at, second.delivered_at) == (bought_at, sold_at)
+
+
+def test_order_history_is_mine_newest_first_and_continues_after_ten(client, db, user):
+    same_time = datetime(2026, 12, 1, tzinfo=UTC)
+    mine = set()
+    for _ in range(12):
+        item = buy(db, user, status="shipping")
+        # 시각이 모두 같아도 이어 받을 때 겹치거나 빠지지 않아야 한다
+        db.get(Order, item.order_id).created_at = same_time
+        mine.add(str(item.order_id))
+    newest = buy(db, user)
+    other = buy(db, add_user(db))
+    db.commit()
+    assert TestClient(app).get("/api/orders").status_code == 401
+
+    first = client.get("/api/orders").json()
+    assert (len(first["orders"]), first["hasMore"]) == (10, True)
+    assert first["orders"][0]["orderId"] == str(newest.order_id)
+    last_id = first["orders"][-1]["orderId"]
+    second = client.get(f"/api/orders?before={last_id}").json()
+    assert (len(second["orders"]), second["hasMore"]) == (3, False)
+    seen = [order["orderId"] for order in first["orders"] + second["orders"]]
+    assert len(seen) == 13
+    assert set(seen) == mine | {str(newest.order_id)}
+    assert client.get(f"/api/orders?before={other.order_id}").status_code == 404
+
+
+def test_order_history_shows_status_and_review_without_delivery_info(client, db, user):
+    item = buy(db, user)
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+
+    [order] = client.get("/api/orders").json()["orders"]
+    assert order.keys() == {"orderId", "createdAt", "subtotal", "shipping", "total", "items"}
+    [row] = order["items"]
+    assert (row["orderItemId"], row["status"]) == (str(item.id), "delivered")
+    assert row["reviewId"] == review_id

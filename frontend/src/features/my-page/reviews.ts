@@ -1,5 +1,5 @@
 import { answerLabels } from "@/entities/review/answers";
-import type { MyReview, Purchase, ReviewState, SavedReview } from "./types";
+import type { MyReview, Purchase, SavedReview } from "./types";
 
 /** 후기에 그 구매의 상품 이름과 옵션을 붙인다. */
 export function toMyReviews(saved: SavedReview[], purchases: Purchase[]): MyReview[] {
@@ -17,29 +17,23 @@ export function toMyReviews(saved: SavedReview[], purchases: Purchase[]): MyRevi
   });
 }
 
-/** 산 상품 중 아직 후기를 쓰지 않은 것. 배송이 끝나 지금 쓸 수 있는 것을 앞에 둔다. */
+/** 지금 후기를 쓸 수 있는 것. 배송이 끝났고 아직 쓰지 않은 상품이다. 서버도 같은 검사를 한다. */
 export function withoutReview(purchases: Purchase[]): Purchase[] {
-  const waiting = purchases.filter(({ reviewId }) => reviewId === null);
-  return [...waiting.filter(isDelivered), ...waiting.filter((purchase) => !isDelivered(purchase))];
-}
-
-/** 배송이 끝난 상품에만 후기를 쓸 수 있다. 서버도 같은 검사를 한다. */
-export function isDelivered({ status }: Pick<Purchase, "status">): boolean {
-  return status === "delivered";
+  return purchases.filter(({ reviewId, status }) => reviewId === null && status === "delivered");
 }
 
 /**
  * 지금 보여 줄 상태를 고른다. loaded는 마지막으로 읽은 결과와 그때 로그인해 있던 사람이다.
  * 로그아웃 요청이 끝나기 전에는 쿠키가 남아 있어, 로그인한 사람이 없으면 읽은 결과를 절대 쓰지 않는다.
  */
-export function visibleState(
+export function visibleState<S extends { status: string }>(
   userId: string | null,
   isLoggedOut: boolean,
-  loaded: { userId: string; state: ReviewState } | null,
-): ReviewState {
+  loaded: { userId: string; state: S } | null,
+): S | { status: "loading" | "login" } {
   // userId가 없는데 로그아웃도 아니면 로그인 확인이 아직 끝나지 않은 것이다.
   if (userId === null) return { status: isLoggedOut ? "login" : "loading" };
-  // 계정이 바뀐 직후 앞 사람의 후기가 보이지 않게 한다.
+  // 계정이 바뀐 직후 앞 사람의 기록이 보이지 않게 한다.
   return loaded?.userId === userId ? loaded.state : { status: "loading" };
 }
 
