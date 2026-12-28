@@ -45,7 +45,7 @@ export type ReviewState =
   | { status: "ready"; purchases: Purchase[]; reviews: SavedReview[] };
 
 /** 두 번 이상 주문한 상품. option은 마지막에 산 옵션이다. */
-export type FrequentPurchase = { productId: string; option: string; times: number; lastOn: string; isExample?: boolean };
+export type FrequentPurchase = { productId: string; option: string; times: number; lastOn: string };
 
 export type MyInquiry = { id: string; productId: string; question: string; askedOn: string; answer: string | null };
 

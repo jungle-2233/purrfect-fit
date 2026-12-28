@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { useOrders } from "@/entities/order/useOrders";
 import { toDotDate } from "@/lib/date";
-import { frequentPurchases, withExamples } from "../frequent";
+import { frequentPurchases } from "../frequent";
 import { findProduct } from "../productInfo";
 import type { FrequentPurchase } from "../types";
 import { ProductLine } from "./ProductLine";
@@ -29,7 +29,7 @@ function SoldOutNotice({ items }: { items: FrequentPurchase[] }) {
 }
 
 function FrequentRow({ item }: { item: FrequentPurchase }) {
-  const { productId, option, times, lastOn, isExample } = item;
+  const { productId, option, times, lastOn } = item;
   const product = findProduct(productId);
 
   return (
@@ -46,7 +46,7 @@ function FrequentRow({ item }: { item: FrequentPurchase }) {
           {product?.soldOut && <span className="mr-2 rounded-md bg-danger-soft px-2 py-1 text-xs text-danger">품절</span>}
           {product?.price}
         </p>
-        <p className="mt-1 text-(--sub)">{isExample && "예시 · "}{times}번 구매 · 최근 {toDotDate(lastOn)}</p>
+        <p className="mt-1 text-(--sub)">{times}번 구매 · 최근 {toDotDate(lastOn)}</p>
       </div>
       {product?.soldOut ? (
         <Link href={alternatives(productId)} aria-label={`${product.name} 대체 상품 보기`} className={`${plain} text-center`}>대체 상품 보기</Link>
@@ -58,9 +58,9 @@ function FrequentRow({ item }: { item: FrequentPurchase }) {
 }
 
 /** 자주 구매한 상품. limit이 있으면 앞의 몇 개만 보여 주고 전체보기를 붙인다. */
-export function FrequentSection({ examples, limit }: { examples: FrequentPurchase[]; limit?: number }) {
+export function FrequentSection({ limit }: { limit?: number }) {
   const state = useOrders();
-  const all = state.status === "ready" ? withExamples(frequentPurchases(state.orders), examples) : [];
+  const all = state.status === "ready" ? frequentPurchases(state.orders) : [];
   const soldOut = all.filter(isSoldOut);
   // 품절 상품은 전체보기를 누르지 않아도 보이게 맨 위에 둔다.
   const items = [...soldOut, ...all.filter((item) => !isSoldOut(item))];

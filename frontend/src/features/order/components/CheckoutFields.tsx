@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/Card";
-import { useOrders } from "@/entities/order/useOrders";
-import { payments, recentAddresses, sampleDelivery } from "../checkout";
+import { fetchAddresses } from "../api";
+import type { DeliveryAddress } from "@/entities/order/storage";
+import { payments, sampleDelivery } from "../checkout";
 
 const control = "mt-1.5 block w-full min-w-0 rounded-xl border border-surface-border bg-white px-3 py-3 text-base font-normal focus:outline-2 focus:outline-brand";
 
@@ -61,10 +62,16 @@ function DeliveryRequest() {
   );
 }
 
-export function CheckoutFields() {
-  const state = useOrders();
-  const addresses = state.status === "ready" ? recentAddresses(state.orders)
-    .filter(address => JSON.stringify(address) !== JSON.stringify(sampleDelivery)) : [];
+export function CheckoutFields({ userId }: { userId: string }) {
+  const [addresses, setAddresses] = useState<DeliveryAddress[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetchAddresses(userId).then(rows => {
+      if (active) setAddresses(rows.filter(row => JSON.stringify(row) !== JSON.stringify(sampleDelivery)));
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [userId]);
   const [selection, setSelection] = useState("sample");
   const selected = selection === "sample" ? sampleDelivery
     : addresses.find(address => JSON.stringify(address) === selection);
@@ -72,6 +79,7 @@ export function CheckoutFields() {
   return (
     <>
       <Card title="배송지">
+        {failed && <p role="alert">최근 배송지를 불러오지 못했어요. 직접 입력해 주세요.</p>}
         <div className="grid min-w-0 gap-4 text-sm font-bold sm:grid-cols-2">
             <label className="min-w-0 sm:col-span-2">
               배송지 선택
@@ -110,7 +118,7 @@ export function CheckoutFields() {
           </div>
           <DeliveryRequest />
         </div>
-        <p className="mt-3 text-xs text-foreground-muted">배송 정보는 이 브라우저의 테스트 주문 기록에 저장돼요. 예시 정보를 입력해 주세요.</p>
+        <p className="mt-3 text-xs text-foreground-muted">배송 정보는 서버의 테스트 주문에 저장돼요. 예시 정보를 입력해 주세요.</p>
       </Card>
       <Card title="결제 수단">
         <fieldset className="grid gap-2 sm:grid-cols-3">
