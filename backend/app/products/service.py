@@ -45,11 +45,13 @@ def search_candidate_products(
     db: Session,
     *,
     category: str,
+    query: str = "",
     budget: int | None = None,
     required_tags: Collection[str] = (),
 ) -> list[UUID]:
-    """추천 평가 전, 기본가와 필수 태그를 모두 만족하는 노출 상품 ID를 조회한다."""
-    stmt = _visible_products().with_only_columns(Product.id).where(Product.category == category)
+    """검색어, 필수 태그 전체, 기본가 상한을 만족하는 모든 후보 ID를 조회한다."""
+    stmt = _matching_products(query).with_only_columns(Product.id)
+    stmt = stmt.where(Product.category == category)
     if budget is not None:
         stmt = stmt.where(Product.price <= budget)
     if required_tags:
@@ -71,17 +73,19 @@ def _summary(product: Product, is_sold_out: bool, stats: ReviewStats) -> Product
     )
 
 
-def list_products(
-    db: Session, page: int, query: str, category: str, sort: ProductSort
-) -> ProductPage:
+def _matching_products(query: str):
     stmt = _visible_products()
+    terms = query.split()
+    if not terms:
+        return stmt
+
     # 각 단어가 상품명, 브랜드, 개별 태그 중 하나에 포함되어야 한다.
     # 배열 이외의 값도 상품명과 브랜드로는 검색할 수 있어야 한다.
     tag_array = case(
         (func.jsonb_typeof(Product.tags) == "array", Product.tags), else_=func.jsonb_build_array()
     )
     tags = func.jsonb_array_elements_text(tag_array).table_valued(column("value", Text))
-    for term in query.split():
+    for term in terms:
         matching_codes = select(CommonCode.code).where(
             CommonCode.group_code == "PRODUCT_TAG", CommonCode.name.icontains(term, autoescape=True)
         )
@@ -110,6 +114,13 @@ def list_products(
                 *aliases,
             )
         )
+    return stmt
+
+
+def list_products(
+    db: Session, page: int, query: str, category: str, sort: ProductSort
+) -> ProductPage:
+    stmt = _matching_products(query)
     if category:
         stmt = stmt.where(Product.category == category)
     total = db.scalar(stmt.with_only_columns(func.count(Product.id))) or 0

@@ -51,6 +51,43 @@ def add_product(db, name, price=100, category="clothes", **values):
     return product.id
 
 
+def test_candidates_combine_query_tags_and_budget(db):
+    prefix = str(uuid4())
+    tags = ["cold_protection", "no_leg_insertion"]
+    match = add_product(db, f"{prefix} 패딩", price=16900, tags=tags)
+    add_product(db, f"{prefix} 조끼", price=16900, tags=tags)
+    add_product(db, f"{prefix} 패딩", price=16900, tags=tags[:1])
+    add_product(db, f"{prefix} 패딩", price=16901, tags=tags)
+    add_product(db, f"{prefix} 패딩", price=16900, tags=tags, category="outdoor")
+
+    def search(budget):
+        return search_candidate_products(
+            db,
+            category="clothes",
+            query=f"  {prefix.upper()}   테스트 패딩 ",
+            required_tags=tags,
+            budget=budget,
+        )
+
+    assert search(16900) == [match]
+    assert search(16899) == []
+
+
+def test_candidates_filter_beyond_first_search_page(client, db):
+    query = str(uuid4())
+    now = datetime.now(UTC)
+    match = add_product(db, query, tags=["walking"], created_at=now - timedelta(days=1))
+    for _ in range(PAGE_SIZE):
+        add_product(db, query, created_at=now)
+
+    page = client.get("/api/products", params={"q": query, "sort": "latest"}).json()
+    assert page["total"] == PAGE_SIZE + 1
+    assert str(match) not in {item["productId"] for item in page["items"]}
+    assert search_candidate_products(
+        db, category="clothes", query=query, required_tags=["walking"]
+    ) == [match]
+
+
 def test_candidates_require_all_tag_codes_and_base_price(db):
     tags = ["walking", "waterproof", "no_leg_insertion"]
     exact = add_product(db, "경계값", price=30000, tags=tags)
@@ -332,6 +369,8 @@ def test_tag_conversion(client, db):
         for query in queries:
             items = client.get("/api/products", params={"q": query}).json()["items"]
             assert (str(product.id) in {p["productId"] for p in items}) == visible, query
+            ids = search_candidate_products(db, category="clothes", query=query)
+            assert (product.id in ids) == visible, query
 
     for converted in (False, True):
         if converted:
