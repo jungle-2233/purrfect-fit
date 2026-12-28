@@ -1,9 +1,9 @@
-import type { DogProfile, MockPetProfile } from "@/entities/pet/types";
+import { breedName } from "@/entities/pet/breeds";
+import type { DogProfile } from "@/entities/pet/types";
+import { ageOn, toDateString } from "@/lib/date";
 
 interface PetProfileCardProps {
-  activePet: MockPetProfile;
-  /** "내 반려동물"에서 저장한 프로필. 없으면 null */
-  savedProfile: DogProfile | null;
+  activePet: DogProfile;
 }
 
 function formatCm(value: number | null) {
@@ -11,35 +11,36 @@ function formatCm(value: number | null) {
 }
 
 /** "프로필 보기"를 누르면 나오는 요약 */
-export function PetProfileCard({ activePet, savedProfile }: PetProfileCardProps) {
-  const chestCm = savedProfile ? savedProfile.chestCm : activePet.chestCm;
-  const backCm = savedProfile ? savedProfile.backCm : activePet.backLengthCm;
-  const neckCm = savedProfile ? savedProfile.neckCm : null;
+export function PetProfileCard({ activePet }: PetProfileCardProps) {
+  const { birthDate, weightKg, chestCm, backCm, neckCm, allergyStatus, allergies, preferences } = activePet;
+  const profileFacts = [
+    breedName(activePet.breed),
+    birthDate ? `${ageOn(birthDate, toDateString(new Date()))}살` : null,
+    weightKg === null ? null : `${weightKg}kg`,
+  ].filter(Boolean);
 
   return (
     <div className="shadow-pawfit-sm mb-3 rounded-[16px] border border-surface-border bg-surface px-4 py-3 text-xs">
-      <p className="font-bold text-foreground">
-        {activePet.breed} · {activePet.ageYears}살 · {activePet.weightKg}kg
-      </p>
+      {profileFacts.length > 0 && <p className="font-bold text-foreground">{profileFacts.join(" · ")}</p>}
       <p className="mt-1 text-foreground-muted">
         가슴둘레 {formatCm(chestCm)} · 등길이 {formatCm(backCm)} · 목둘레 {formatCm(neckCm)}
       </p>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {activePet.confirmedAllergens.length > 0 && (
+        {allergyStatus === "has" && (
           <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger">
-            제외: {activePet.confirmedAllergens.join(", ")}
+            알레르기: {allergies.map(({ name }) => name).join(", ")}
           </span>
         )}
-        {activePet.preferences.map((pref) => (
+        {preferences.like.map((pref) => (
           <span key={pref} className="rounded-full bg-safe-soft px-2 py-0.5 text-[11px] font-semibold text-safe">
             선호: {pref}
           </span>
         ))}
-        {activePet.missingMeasurements.length > 0 && (
-          <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">
-            누락: {activePet.missingMeasurements.join(", ")}
+        {preferences.dislike.map((pref) => (
+          <span key={pref} className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">
+            비선호: {pref}
           </span>
-        )}
+        ))}
       </div>
     </div>
   );

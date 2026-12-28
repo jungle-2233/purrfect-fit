@@ -1,7 +1,27 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { ClothingDialog } from "./ClothingDialog";
 import type { CatalogProduct, EvaluatedProduct } from "../types";
+
+function ProductTitle({ product, className }: { product: CatalogProduct; className: string }) {
+  const [open, setOpen] = useState(false);
+  const hitArea = "after:absolute after:inset-0 after:rounded-[20px] hover:underline";
+  return (
+    <>
+      <h4 className={className}>
+        {product.category === "clothes" ? (
+          <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+            className={hitArea + " text-left whitespace-pre-line"}>{product.name}</button>
+        ) : (
+          <Link href={`/products/${product.productId}`} className={hitArea}>{product.name}</Link>
+        )}
+      </h4>
+      {open && <ClothingDialog key={product.productId} id={product.productId} close={() => setOpen(false)} />}
+    </>
+  );
+}
 
 // 카드 사진은 가운데를 기준으로 잘린다. 상품이 위나 아래로 치우쳐 잘리는 사진만 따로 맞춘다.
 const PHOTO_POSITION: Record<string, string> = {
@@ -31,11 +51,7 @@ export function HomeProductCard({ product, isWorn, onAction }: HomeProductCardPr
         />
       </div>
 
-      <h4 className="mt-[8px] min-h-[40px] whitespace-pre-line px-[4px] text-[15px] font-bold leading-[20px] text-foreground">
-        <Link href={`/products/${product.productId}`} className="after:absolute after:inset-0 after:rounded-[20px] hover:underline">
-          {product.name}
-        </Link>
-      </h4>
+      <ProductTitle product={product} className="mt-[8px] min-h-[40px] whitespace-pre-line px-[4px] text-[15px] font-bold leading-[20px] text-foreground" />
       <p className="mt-[2px] px-[4px] text-[14px] leading-[22px] text-foreground">
         {product.price !== null
           ? `${product.price.toLocaleString("ko-KR")}원`
@@ -116,11 +132,7 @@ export function ProductCard({
           )}
         </div>
 
-        <h4 className="mt-2.5 whitespace-pre-line px-1 text-[14px] font-bold leading-[19px] text-foreground">
-          <Link href={`/products/${product.productId}`} className="after:absolute after:inset-0 after:rounded-[20px] hover:underline">
-            {product.name}
-          </Link>
-        </h4>
+        <ProductTitle product={product} className="mt-2.5 whitespace-pre-line px-1 text-[14px] font-bold leading-[19px] text-foreground" />
         <p className="mt-0.5 px-1 text-[13px] text-foreground-muted">
           {product.price !== null
             ? `${product.price.toLocaleString("ko-KR")}원`

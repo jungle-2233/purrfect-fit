@@ -58,7 +58,7 @@ export function categoryName(code: string) {
   return Object.hasOwn(labels, code) ? labels[code] : code;
 }
 
-export function productImage(item: ProductSummary) {
+export function productImage(item: Pick<ProductSummary, "productId" | "imageUrl">) {
   return localImages[item.productId] ?? item.imageUrl;
 }
 

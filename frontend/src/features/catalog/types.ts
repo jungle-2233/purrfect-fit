@@ -1,28 +1,26 @@
-import type { AllergyStatus, DogProfile } from "@/entities/pet/types";
+import type { DogProfile } from "@/entities/pet/types";
 import type { products } from "./catalog";
 
 export type Product = (typeof products)[number];
 export type Search = { q?: string | string[]; category?: string | string[] };
 
-export type DogAllergy = { allergyStatus: AllergyStatus; allergies: string[] };
-
 /** 화면과 판정에 쓰는 강아지. 견종과 알레르기를 코드 대신 이름으로 갖는다. */
-export type MemberDog = Omit<DogProfile, "allergies"> & DogAllergy;
-
-export type IngredientRow = {
-  /** 상품에 적힌 이름 그대로 */
-  raw: string;
-  /** 우리가 읽은 원료 이름. 못 읽은 부분이 있으면 null */
-  readAs: string | null;
-  mark: "none" | "has" | "check" | "unknown";
+export type MemberDog = Omit<DogProfile, "allergies"> & {
+  allergies: string[];
+  unlistedAllergies: string[]; // 원료 코드가 없어 아직 비교하지 못하는 알레르기
 };
 
-export type Verdict =
-  | { status: "safe"; count: number }
-  | { status: "has"; allergies: string[]; names: string[] }
-  | { status: "check"; reason: "unreadable" | "ingredient" | "allergy"; names: string[] }
-  | { status: "unknownDog" }
-  | { status: "noAllergy" };
+/** 간식 판정 API의 응답. 기준은 docs/data-format/verdict.md에 있다. */
+export type SnackVerdict = "safe" | "has" | "unknown";
+export type SnackReason = "pet_allergy_unknown" | "no_ingredients" | "unlisted_allergy" | "unread_ingredient" | "egg_with_chicken";
+export type ProductSnackVerdict = {
+  verdict: SnackVerdict;
+  reason: SnackReason | null; // unknown일 때만 있다
+  allergens: string[]; // has일 때 들어 있는 아이의 알레르기
+  ingredients: { rawName: string; verdict: SnackVerdict }[]; // 상품에 적힌 순서가 아니다
+};
+/** 상품 ID마다 판정 결과. 못 불러온 상품은 "failed"다. */
+export type SnackVerdicts = Record<string, ProductSnackVerdict | "failed">;
 
 export type PetReview = {
   breed: string;

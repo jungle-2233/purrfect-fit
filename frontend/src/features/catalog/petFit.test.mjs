@@ -10,9 +10,7 @@ registerHooks({
   },
 });
 const { products } = await import("../../entities/product/shopProducts.ts");
-const { EXAMPLE_INGREDIENTS } = await import("./exampleIngredients.ts");
 const { exampleReviews } = await import("./exampleReviews.ts");
-const { mainIngredients } = await import("./productInfo.ts");
 const { isEdible, petFit, pricePer100g, rankForPet, similarReviews } = await import("./petFit.ts");
 
 const dog = { name: "초코", weightKg: 4.2, allergyStatus: "has", allergies: ["닭"] };
@@ -24,17 +22,32 @@ test("비슷한 아이는 몸무게 차이 1kg까지이고, 몸무게를 모르�
   assert.deepEqual(similarReviews(reviews, null), []);
 });
 
+// 간식 판정 API가 준 결과. 여기에 없는 상품은 못 불러온 것이다.
+const WISETAIL = "196f2992-c674-406e-88fe-27974e82c5f3";
+const result = (verdict, reason = null, allergens = []) => ({ verdict, reason, allergens, ingredients: [] });
+const all = (verdict) => Object.fromEntries(products.filter(isEdible).map(({ productId }) => [productId, verdict]));
+
 test("알레르기 원료가 든 상품은 후기가 좋아도 추천하지 않고 맨 아래로 간다", () => {
-  const ranked = rankForPet(products.filter(isEdible), dog);
-  assert.equal(ranked.at(-1).item.productId, "196f2992-c674-406e-88fe-27974e82c5f3");
-  assert.equal(ranked.at(-1).fit.tone, "bad");
-  for (const { fit } of ranked.filter(({ fit }) => fit.recommended)) assert.equal(fit.verdict.status, "safe");
+  const ranked = rankForPet(products.filter(isEdible), dog, { ...all(result("safe")), [WISETAIL]: result("has", null, ["닭"]) });
+  assert.equal(ranked.at(-1).item.productId, WISETAIL);
+  assert.deepEqual([ranked.at(-1).fit.tone, ranked.at(-1).fit.badge], ["bad", "닭 포함"]);
+  assert.ok(ranked.some(({ fit }) => fit.recommended));
 });
 
-test("원료를 다 읽지 못했거나 알레르기를 모르면 추천하지 않는다", () => {
-  assert.equal(petFit(find("a746bfb2-9bdb-4675-af52-ba24578683e7"), dog).tone, "check");
-  const unknown = { ...dog, allergyStatus: "unknown", allergies: [] };
-  assert.ok(products.filter(isEdible).every((item) => !petFit(item, unknown).recommended));
+test("판정이 unknown이거나 못 불러왔으면 추천하지 않는다", () => {
+  const reasons = ["pet_allergy_unknown", "no_ingredients", "unlisted_allergy", "unread_ingredient", "egg_with_chicken"];
+  for (const verdicts of [...reasons.map((reason) => all(result("unknown", reason))), all("failed"), {}]) {
+    for (const { fit } of rankForPet(products.filter(isEdible), dog, verdicts)) {
+      assert.equal(fit.tone, "check");
+      assert.ok(fit.badge);
+      assert.equal(fit.recommended, false);
+    }
+  }
+});
+
+test("알레르기가 없는 아이에게는 원료 이름 대신 알레르기 없음이라고 한다", () => {
+  const healthy = { ...dog, allergyStatus: "none", allergies: [] };
+  assert.equal(petFit(find(WISETAIL), healthy, all(result("safe"))).badge, "알레르기 없음");
 });
 
 test("100g당 가격을 계산하고 무게를 모르면 null이다", () => {
@@ -44,12 +57,10 @@ test("100g당 가격을 계산하고 무게를 모르면 null이다", () => {
   assert.equal(pricePer100g(find("a746bfb2-9bdb-4675-af52-ba24578683e7")), null);
 });
 
-test("모든 상품에 예시 후기가 있고, 먹는 상품의 예시 원료는 등록된 주원료를 담는다", () => {
+test("모든 상품에 예시 후기가 있다", () => {
   for (const item of products) {
     assert.ok(exampleReviews(item.productId).length > 0, item.productId);
     for (const review of exampleReviews(item.productId)) assert.ok(item.choices.includes(review.option), item.productId);
-    if (!isEdible(item)) continue;
-    for (const name of mainIngredients(item.productId)) assert.ok(EXAMPLE_INGREDIENTS[item.productId].includes(name));
   }
 });
 
@@ -66,11 +77,3 @@ test("추가한 네 상품의 예시 후기 수와 추천 표본 수가 일치�
   }
 });
 
-test("치킨 트릿의 주원료와 상세 표기가 일치하고 닭 알레르기 판정에 반영된다", () => {
-  const id = "674e4aaf-8f21-45b7-940a-fd16489f09a6";
-  assert.deepEqual(mainIngredients(id), ["닭"]);
-  assert.equal(EXAMPLE_INGREDIENTS[id], "닭, 기타 원료 미기재");
-  const fit = petFit(find(id), dog);
-  assert.equal(fit.verdict.status, "has");
-  assert.equal(fit.recommended, false);
-});
