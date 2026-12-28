@@ -129,7 +129,7 @@ export function ReviewPage() {
     if (!(await confirm("상품을 받으셨나요? 구매확정은 되돌릴 수 없어요.", "구매확정"))) return;
     try {
       await receiveItem(id);
-      showToast("구매를 확정했어요. 이제 후기를 쓸 수 있어요.");
+      showToast(dog ? "구매를 확정했어요. 이제 후기를 쓸 수 있어요." : "구매를 확정했어요. 아이 프로필을 등록하면 후기를 쓸 수 있어요.");
     } catch {
       showToast("구매를 확정하지 못했어요. 다시 눌러 주세요.");
     }
