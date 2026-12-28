@@ -49,12 +49,24 @@ export async function ProductDetail({ productId, recommendation }: {
         </div>
         <p className="mb-3 text-xs text-foreground-muted"><Link href="/">홈</Link> / {item.category} / {vest ? "방한복" : item.brand}</p>
         <div className="grid items-start gap-8 md:grid-cols-2">
-          {vest ? <VestGallery /> : (
-            <div className="relative aspect-[586/459] overflow-hidden rounded-2xl bg-surface">
-              <Image unoptimized src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
-                className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
-            </div>
-          )}
+          <div className="min-w-0">
+            {vest ? <VestGallery /> : (
+              <div className="relative aspect-[586/459] overflow-hidden rounded-2xl bg-surface">
+                <Image unoptimized src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
+                  className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
+              </div>
+            )}
+            {detail.category === "clothes" && detail.sizes.length > 0 && (
+              <Link href={{ pathname: "/pet-agent", query: { wear: detail.productId } }}
+                className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-xl border border-brand bg-brand-soft px-4 font-bold text-brand transition-colors hover:bg-brand hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                  <path d="M8 3a4 4 0 0 0 8 0l6 3-2 5-3-1v11H7V10l-3 1-2-5z" />
+                </svg>
+                우리 아이에게 입혀보기
+              </Link>
+            )}
+          </div>
           <section>
             <p className="text-sm font-bold text-safe">{item.category} · {vest ? "방한복" : item.brand}</p>
             <h1 className="mt-2 text-3xl font-black lg:text-4xl">{item.name}</h1>
