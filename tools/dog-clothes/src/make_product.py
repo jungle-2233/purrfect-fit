@@ -14,6 +14,7 @@ from dye import dye
 from outline import read_faces
 from parts import button_colors, colored, read_parts
 from photo import to_lab
+from places import fill
 from same_shape import find_same, moved_reading
 from surface import along, fabric_of, fill_sizes, quilt_map
 
@@ -24,13 +25,15 @@ HOOD_AROUND, HOOD_DEEP = 1.3, 1.45
 
 
 def make_clothes(colors, reading, sizes):
-    """colors = [{ name, photos: { back, belly } 또는 { side } }]. 첫 색의 사진을 읽은 값이 reading이다.
+    """colors = [{ name, photos: { back, belly } 또는 { side } }]. 첫 색의 사진을 읽은 값이 reading이다(places.py의 fill).
 
     돌려주는 값: [{ color, hex, item, texture }]. 자세가 다른 색은 여기에 없다.
     """
     cv2.setRNGSeed(0)  # 색을 무리 짓는 계산이 같은 사진에서는 늘 같은 답을 내게 한다
     first = colors[0]["photos"]
     main = "back" if "back" in first else "side"  # 펼친 등 쪽 사진이 없으면 옆모습 사진 한 장으로 만든다
+    if "points" in reading[main]:  # 선까지 이미 그려 둔 값도 받는다
+        reading = fill(reading, {side: photo for side, photo in first.items() if side in reading})
     clothes, panels = [], []
     for color in colors:
         if color is colors[0]:

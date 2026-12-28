@@ -4,7 +4,7 @@
 - 저장된 사진으로: uv run python -m app.product_models.make <상품 번호>
 - 내 컴퓨터의 사진으로: uv run python -m app.product_models.make <상품 번호> 상세1.jpg
 
-순서: 상세 사진 나누기 → 색상마다 사진 고르기(AI) → 자리와 부품 읽기(AI) → 3D 자료 만들기 → 저장
+순서: 상세 사진 나누기 → 색상마다 사진 고르기(AI) → 점과 부품 읽기(AI) → 3D 자료 만들기 → 저장
 AI와 옷 만드는 서버를 기다리는 동안에는 DB를 붙잡지 않는다.
 """
 
@@ -25,9 +25,9 @@ from app.core.db import engine, import_models
 from app.core.images import Image, to_image
 from app.core.storage import delete_image, load_image, save_image
 from app.product_models import service
-from app.product_models.maker import CannotMakeError, ask_maker, pack, unpack
+from app.product_models.maker import CannotMakeError, ask_maker, pack, unpack, views_of
 from app.product_models.patience import is_rejected
-from app.product_models.read_clothes import PickedColor, pick_photos, read_clothes, read_side
+from app.product_models.read_clothes import PickedColor, pick_photos, read_photos
 
 ROUNDS = 6  # 자세가 다른 색을 따로 읽는 횟수. AI 비용이 끝없이 늘지 않게 한다
 
@@ -116,18 +116,15 @@ async def _make_colors(
         }
         for color in colors
     ]
-    first = photos[0]
+    views = await views_of(photos[0])
     for attempt in (1, 2):
-        if "back" in first:
-            reading = await read_clothes(first["back"], first.get("belly"))
-        else:
-            reading = await read_side(first["side"])
+        reading = await read_photos(views)
         body = {
             "colors": [
                 {"name": color.name, "photos": {side: pack(shot[side]) for side in shot}}
                 for color, shot in zip(colors, photos, strict=True)
             ],
-            "reading": reading.model_dump(),
+            "reading": reading.model_dump(exclude_none=True),
             "sizes": source.sizes,
             "sizeMeasureType": source.size_measure_type,
         }

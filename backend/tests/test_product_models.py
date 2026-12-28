@@ -19,10 +19,13 @@ from app.products.models import Product, ProductSize
 
 PHOTO = Image(b"\xff\xd8\xffphoto", "jpg")
 TEXTURE = base64.b64encode(b"RIFF\x00\x00\x00\x00WEBPVP8 texture").decode()
-DETAILS = dict.fromkeys(
-    ("collarSeam", "hood", "lapel", "skirt", "leg", "ring", "inside"), None
-) | dict.fromkeys(("sleeves", "legs", "strappy", "plainBelly", "fluffy"), False)
-READING = Reading(details=DETAILS | {"kind": "tee", "edges": [], "quilt": "none", "thickMm": 1.5})
+DETAILS = {
+    **dict.fromkeys(("worn", "sleeves", "legs", "strappy", "plainBelly", "fluffy"), False),
+    **dict.fromkeys(("collarFluffy", "hoodFluffy", "hoodFurRim", "insideFluffy"), False),
+    **dict.fromkeys(("collar", "hood", "hoodEars", "skirt", "quilt"), "none"),
+    **{"kind": "tee", "trims": [], "thickMm": 1.5},
+}
+READING = Reading(details=DETAILS)
 
 REJECTED = ModelHTTPError.for_category(
     ModelRequestRejectedError, status_code=400, model_name="gemini"
@@ -109,7 +112,10 @@ def maker(db, monkeypatch):
             PickedColor(name="파랑", back=2, belly=None, side=None),
         ]
 
-    async def read(*_photos):
+    async def views_of(photos):
+        return photos
+
+    async def read(_views):
         maker.reads += 1
         return READING
 
@@ -126,8 +132,8 @@ def maker(db, monkeypatch):
     monkeypatch.setattr(make, "save_image", save)
     monkeypatch.setattr(make, "delete_image", maker.deleted.append)
     monkeypatch.setattr(make, "pick_photos", pick)
-    monkeypatch.setattr(make, "read_clothes", read)
-    monkeypatch.setattr(make, "read_side", read)
+    monkeypatch.setattr(make, "views_of", views_of)
+    monkeypatch.setattr(make, "read_photos", read)
     return maker
 
 
@@ -276,14 +282,17 @@ def test_ai_failure_is_written_down(db, maker, monkeypatch, error, cause, status
 def test_colors_are_not_dropped_when_the_ai_limit_is_reached(db, maker, monkeypatch):
     """두 번째 색에서 한도가 차면 첫 색만 저장하지 않는다. 그러면 빠진 색을 다시 만들지 않는다."""
 
-    async def read(*_photos):
+    async def views_of(photos):
+        return photos
+
+    async def read(_views):
         maker.reads += 1
         if maker.reads == 2:
             raise AiCallError("rate_limited", "429")
         return READING
 
     maker.poses = (("빨강",), ("파랑",))
-    monkeypatch.setattr(make, "read_clothes", read)
+    monkeypatch.setattr(make, "read_photos", read)
     product_id = add_product(db)
     assert asyncio.run(make.make_model(product_id)) == "busy"
     model = model_of(db, product_id)
@@ -293,12 +302,15 @@ def test_colors_are_not_dropped_when_the_ai_limit_is_reached(db, maker, monkeypa
 def test_product_deleted_while_making(db, maker, monkeypatch):
     product_id = add_product(db)
 
-    async def read(*_photos):
+    async def views_of(photos):
+        return photos
+
+    async def read(_views):
         db.execute(delete(ProductSize).where(ProductSize.product_id == product_id))
         db.execute(delete(Product).where(Product.id == product_id))
         return READING
 
-    monkeypatch.setattr(make, "read_clothes", read)
+    monkeypatch.setattr(make, "read_photos", read)
     assert asyncio.run(make.make_model(product_id)) == "failed"
     assert maker.deleted == maker.saved != []
     assert asyncio.run(make.make_model(uuid4())) == "failed"

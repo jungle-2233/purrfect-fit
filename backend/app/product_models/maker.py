@@ -22,6 +22,12 @@ async def ask_maker(path: str, body: dict[str, Any]) -> dict[str, Any]:
     return await asyncio.to_thread(_call, path, body, MAKE_SECONDS)
 
 
+async def views_of(photos: dict[str, Image]) -> dict[str, Image]:
+    """AI가 자리를 짚기 좋게 넓히고 늘린 사진. AI가 답한 자리는 이 사진의 자리다."""
+    made = await ask_maker("/views", {side: pack(photo) for side, photo in photos.items()})
+    return {side: unpack(made[side]) for side in photos}
+
+
 async def is_maker_ready() -> bool:
     try:
         await asyncio.to_thread(_call, "/health", None, HEALTH_SECONDS)

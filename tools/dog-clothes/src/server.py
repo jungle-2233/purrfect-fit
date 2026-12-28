@@ -1,8 +1,10 @@
 """상품 사진으로 3D 옷 자료를 만드는 서버. 이 컴퓨터에서만 열린다. 실행: python src/server.py
 
-백엔드(backend/app/product_models)가 상품 하나마다 두 번 부른다.
+백엔드(backend/app/product_models)가 상품 하나마다 세 번 부른다.
 - /panels: 상세 사진을 조각으로 나누고 번호를 붙여 한 장에 모은다. 백엔드의 AI가 이 한 장에서 쓸 사진을 고른다.
-- /make: 고른 사진과 AI가 읽은 자리로 색상마다 3D 옷 자료를 만든다.
+- /views: 고른 사진을 AI가 자리를 짚기 좋게 정사각형으로 넓히고 늘린다.
+- /make: 고른 사진과 AI가 짚은 자리로 색상마다 3D 옷 자료를 만든다.
+/outline은 정확도를 잴 때만 쓴다(backend의 measure.py).
 AI는 부르지 않는다. 사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다.
 """
 
@@ -21,10 +23,14 @@ from pydantic import BaseModel, Field
 
 from make_product import garment_sizes, make_clothes
 from panels import contact_sheet, likely, split
+from places import fill
+from views import square_view
 
 HOST, PORT = "127.0.0.1", 8101
 MAX_BODY = 200 * 1024 * 1024  # 상세 사진은 세로로 길고 여러 장이다
 MAX_PANELS = 48
+# 잘못 읽은 자리로 계산하면 여러 모양으로 깨진다. 그 상품만 실패로 두고 서버는 계속 돈다
+BROKEN = cv2.error, ValueError, IndexError, KeyError, TypeError
 
 log = logging.getLogger("uvicorn.error")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -38,6 +44,11 @@ class Photos(BaseModel):
     back: str | None = None
     belly: str | None = None
     side: str | None = None  # 펼친 등 쪽 사진이 없을 때만
+
+
+class OutlineRequest(BaseModel):
+    photos: Photos
+    reading: dict[str, Any]
 
 
 class Color(BaseModel):
@@ -76,6 +87,20 @@ def panels(body: PanelsRequest) -> dict[str, Any]:
     return {"sheet": _pack(contact_sheet(pieces)), "panels": [_pack(piece) for piece in pieces]}
 
 
+@app.post("/views")
+def views(photos: Photos) -> dict[str, str]:
+    return {side: _pack(square_view(_open(photo))) for side, photo in photos if photo}
+
+
+@app.post("/outline")
+def outline(body: OutlineRequest) -> dict[str, Any]:
+    """AI가 짚은 점과 네모로 그린 선과 꼭짓점"""
+    try:
+        return fill(body.reading, {side: _open(photo) for side, photo in body.photos if photo})
+    except BROKEN as error:
+        raise _cannot_make(error) from error
+
+
 @app.post("/make")
 def make(body: MakeRequest) -> dict[str, Any]:
     sizes = garment_sizes(body.sizes, body.sizeMeasureType)
@@ -87,16 +112,19 @@ def make(body: MakeRequest) -> dict[str, Any]:
     ]
     try:
         clothes = make_clothes(colors, body.reading, sizes)
-    except (cv2.error, ValueError, IndexError, KeyError, TypeError) as error:
-        # 잘못 읽은 자리로 계산하면 여러 모양으로 깨진다. 이 상품만 실패로 두고 서버는 계속 돈다
-        log.error("옷을 만들다 실패함: %s", type(error).__name__)
-        raise HTTPException(422, "cannot_make") from error
+    except BROKEN as error:
+        raise _cannot_make(error) from error
     return {"clothes": [made | {"texture": _pack(made["texture"], 88)} for made in clothes]}
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+def _cannot_make(error: Exception) -> HTTPException:
+    log.error("옷을 만들다 실패함: %s", type(error).__name__)
+    return HTTPException(422, "cannot_make")
 
 
 def _open(data: str) -> np.ndarray:

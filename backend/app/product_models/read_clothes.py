@@ -1,34 +1,21 @@
 """상품 사진에서 3D 옷을 만드는 데 쓸 자리와 부품을 읽는다. DB는 모른다.
 
-AI는 고르고 대강 짚기만 한다. 짚은 자리를 옷의 실제 가장자리에 맞추고, 색과 치수를 재는 일은
-tools/dog-clothes의 계산 코드가 한다. 사이즈가 맞는지 판정하는 데는 쓰지 않는다.
+AI에게는 이름 있는 점 몇 개, 부품을 둘러싼 네모, 부품이 있는지 없는지만 묻는다.
+긴 선을 그리게 하면 자주 어긋난다. 점을 잇는 윤곽, 색, 치수는 tools/dog-clothes가 사진에서 계산한다.
+사이즈가 맞는지 판정하는 데는 쓰지 않는다.
 """
 
 import asyncio
 from collections.abc import Sequence
-from dataclasses import replace
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext
-from pydantic_ai.capabilities import PrepareOutputTools
-from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.tools import ToolDefinition
+from pydantic_ai import Agent, BinaryContent, ModelRetry
 
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
 from app.product_models.patience import patiently
-from app.product_models.prompts import (
-    BACK,
-    BELLY,
-    COVERS,
-    DETAILS,
-    DETAILS_SIDE,
-    KINDS,
-    OUTLINE,
-    PICK,
-    SIDE,
-)
+from app.product_models.prompts import DETAILS, KINDS, PICK, PLACES
 
 TIMEOUT_SECONDS = 120.0  # 사진은 글보다 오래 걸린다
 # 사진을 줄이면 솔기와 번호가 뭉개진다. 회사마다 자기 설정만 읽는다
@@ -37,11 +24,26 @@ FULL_SIZE: dict[str, Any] = {
     "media_resolution": {"level": "MEDIA_RESOLUTION_ULTRA_HIGH"},  # Google
 }
 
-Unit = Annotated[int, Field(ge=0, le=1000)]
-Point = Annotated[list[Unit], Field(min_length=2, max_length=2)]
-Quad = Annotated[list[Point], Field(min_length=4, max_length=4)]
-# 점의 수가 부탁한 것과 조금 달라도 받는다. 계산할 때 고르게 다시 나눈다
-Line = Annotated[list[Point], Field(min_length=3, max_length=16)]
+# 이 점이 없으면 몸판을 그릴 수 없다. 옆모습 사진은 이름이 다르다
+NEEDED = {
+    "back": ("neck_left", "neck_middle", "neck_right", "hem_left", "hem_middle", "hem_right"),
+    "belly": ("neck_left", "neck_middle", "neck_right", "hem_left", "hem_middle", "hem_right"),
+    "side": ("neck_top", "neck_middle", "neck_bottom", "hem_top", "hem_middle", "hem_bottom"),
+}
+# 나란히 놓인 점의 짝: 0이면 옆으로, 1이면 위아래로
+ACROSS = {
+    "flat": (
+        ("neck_left", "neck_right", 0),
+        ("side_left", "side_right", 0),
+        ("hem_left", "hem_right", 0),
+        ("neck_left", "hem_left", 1),
+        ("neck_middle", "hem_middle", 1),
+        ("neck_right", "hem_right", 1),
+    ),
+    "side": (("neck_middle", "hem_middle", 0), ("back_middle", "belly_middle", 1)),
+}
+
+type Point = list[int]  # [x, y]
 
 
 class _Answer(BaseModel):
@@ -59,176 +61,148 @@ class Picked(_Answer):
     colors: Annotated[list[PickedColor], Field(max_length=12)]
 
 
-class Cover(_Answer):
-    what: Literal["sleeve", "armhole", "hood", "strap", "button", "label", "other"]
-    outline: Annotated[list[Point], Field(min_length=3, max_length=20)]
+class Spot(_Answer):
+    label: str
+    point: list[int]  # [y, x]. Gemini가 배운 순서다
 
 
-class BackOutline(_Answer):
-    neck: Line
-    left: Line
-    right: Line
-    hem: Line
-    sleeve: Quad | None
-    covers: Annotated[list[Cover], Field(max_length=16)]
+class Box(_Answer):
+    label: str
+    box_2d: list[int]  # [ymin, xmin, ymax, xmax]
 
 
-class BellyOutline(BackOutline):
-    inside: Annotated[list[Point], Field(min_length=4, max_length=20)] | None
+class Places(_Answer):
+    """사진 한 장에서 짚은 자리.
+
+    개수나 범위까지 답 형식에 적으면 Gemini가 거절한다(HTTP 400). 그래서 받은 뒤에 거른다.
+    """
+
+    points: list[Spot]
+    boxes: list[Box]
 
 
-class SideOutline(_Answer):
-    facing: Literal["left", "right"]
-    worn: bool
-    neck: Line
-    collar: Line | None
-    back: Line
-    hem: Line
-    belly: Line
-    arm: Point | None
-    sleeve: Quad | None
-    covers: Annotated[list[Cover], Field(max_length=16)]
-
-
-class Hood(_Answer):
-    laid: Literal["up", "down"]
-    quad: Quad | None
-    furRim: Point | None
-    fluffy: bool
-    ears: Literal["none", "round", "pointed", "long"]
-
-
-class Lapel(_Answer):
-    at: Point
-    fluffy: bool
-    pointed: bool
-    quad: Quad | None
-
-
-class Skirt(_Answer):
-    quad: Quad
-    tulle: bool
-
-
-class Inside(_Answer):
-    at: Point
-    fluffy: bool
-
-
-class Edge(_Answer):
+class Trim(_Answer):
     where: Literal["arm", "neck", "hem", "cuff"]
-    photo: Literal["back", "belly"]
-    at: Point
     knit: bool
 
 
 class Details(_Answer):
     kind: Literal[tuple(KINDS)]
+    worn: bool
     sleeves: bool
     legs: bool
     strappy: bool
     plainBelly: bool
-    collarSeam: Annotated[list[Point], Field(min_length=3, max_length=3)] | None
-    hood: Hood | None
-    lapel: Lapel | None
-    skirt: Skirt | None
-    leg: Quad | None
-    ring: Point | None
-    inside: Inside | None
-    edges: Annotated[list[Edge], Field(max_length=8)]
+    collar: Literal["none", "stand", "flat", "pointed"]
+    collarFluffy: bool
+    hood: Literal["none", "up", "down"]
+    hoodFluffy: bool
+    hoodFurRim: bool
+    hoodEars: Literal["none", "round", "pointed", "long"]
+    skirt: Literal["none", "cloth", "tulle"]
+    insideFluffy: bool
+    trims: list[Trim]
     quilt: Literal["none", "rows", "diamond"]
     fluffy: bool
-    thickMm: Annotated[float, Field(ge=1, le=12)]
+    thickMm: float
+
+
+class Part(BaseModel):
+    label: str
+    box: list[int]  # [왼쪽, 위, 오른쪽, 아래]
+
+
+class Marks(BaseModel):
+    points: dict[str, Point]
+    boxes: list[Part]
 
 
 class Reading(BaseModel):
     """한 색상의 사진에서 읽은 값. tools/dog-clothes의 /make가 이 모양 그대로 받는다."""
 
-    back: BackOutline | None = None
-    belly: BellyOutline | None = None
-    side: SideOutline | None = None  # 펼친 사진이 없을 때 back 대신 읽는다
+    back: Marks | None = None
+    belly: Marks | None = None
+    side: Marks | None = None  # 펼친 사진이 없을 때 back 대신 읽는다
     details: Details
 
 
-# Google은 개수와 숫자 범위의 제한이 많은 답 형식을 400 "too many states"로 거절한다
-LIMITS = ("minItems", "maxItems", "minimum", "maximum")
-
-
-def _without_limits(schema: Any) -> Any:
-    if isinstance(schema, dict):
-        return {key: _without_limits(value) for key, value in schema.items() if key not in LIMITS}
-    if isinstance(schema, list):
-        return [_without_limits(value) for value in schema]
-    return schema
-
-
-async def _loosen_for_google(
-    ctx: RunContext[None], tools: list[ToolDefinition]
-) -> list[ToolDefinition]:
-    """Google에 보내는 답 형식에서만 제한을 뺀다. 받은 답은 위의 클래스가 그대로 검사한다."""
-    if not isinstance(ctx.model, GoogleModel):
-        return tools
-    return [
-        replace(tool, parameters_json_schema=_without_limits(tool.parameters_json_schema))
-        for tool in tools
-    ]
-
-
-# 자리를 짚는 형식만 거절된다. 나머지 형식은 그대로 보낸다
-OUTLINE_FORMAT = PrepareOutputTools(_loosen_for_google)
-
 pick_agent = Agent(output_type=Picked, instructions=PICK, retries=1)
-back_agent = Agent(
-    output_type=BackOutline,
-    instructions=OUTLINE + BACK + COVERS,
-    retries=1,
-    capabilities=[OUTLINE_FORMAT],
-)
-belly_agent = Agent(
-    output_type=BellyOutline,
-    instructions=OUTLINE + BELLY + COVERS,
-    retries=1,
-    capabilities=[OUTLINE_FORMAT],
-)
-side_agent = Agent(
-    output_type=SideOutline,
-    instructions=SIDE,
-    retries=1,
-    capabilities=[OUTLINE_FORMAT],
-)
 details_agent = Agent(output_type=Details, instructions=DETAILS, retries=1)
-side_details_agent = Agent(output_type=Details, instructions=DETAILS_SIDE, retries=1)
 
 
-@back_agent.output_validator
-@belly_agent.output_validator
-def check_outline[TOutline: BackOutline](outline: TOutline) -> TOutline:
-    """좌우나 위아래를 뒤집어 짚었으면 다시 묻는다."""
-    if outline.neck[0][0] >= outline.neck[-1][0] or outline.hem[0][0] >= outline.hem[-1][0]:
-        raise ModelRetry("neck과 hem은 사진의 왼쪽에서 오른쪽 순서로 적는다. 좌표는 [x, y]다.")
-    if _middle(outline.neck) >= _middle(outline.hem):
-        raise ModelRetry("neck은 옷의 위쪽, hem은 아래쪽에 있다. 좌표는 [x, y]다.")
-    return outline
+def _places_agent(side: str) -> Agent[None, Places]:
+    agent = Agent(output_type=Places, instructions=PLACES[side], retries=1)
+
+    @agent.output_validator
+    def check(places: Places) -> Places:
+        """빠진 점이 있거나 위아래를 뒤집어 짚었으면 다시 묻는다."""
+        points = to_marks(places, side).points
+        if missing := [name for name in NEEDED[side] if name not in points]:
+            raise ModelRetry(f"These points are missing: {', '.join(missing)}")
+        if side != "side" and points["neck_middle"][1] >= points["hem_middle"][1]:
+            raise ModelRetry("The neck is at the top and the hem is below it. Points are [y, x].")
+        return places
+
+    return agent
 
 
-@side_agent.output_validator
-def check_side(outline: SideOutline) -> SideOutline:
-    """목 쪽을 반대로 적었거나 등과 배를 뒤집어 짚었으면 다시 묻는다."""
-    ahead = _center(outline.neck, 0) - _center(outline.hem, 0)
-    if ahead and (ahead > 0) != (outline.facing == "right"):
-        raise ModelRetry("facing은 옷의 목이 있는 쪽이다. neck은 목, hem은 꼬리 쪽 밑단이다.")
-    if _center(outline.back, 1) >= _center(outline.belly, 1):
-        raise ModelRetry("back은 위쪽의 등 줄, belly는 아래쪽의 배 줄이다. 좌표는 [x, y]다.")
-    return outline
+places_agents = {side: _places_agent(side) for side in PLACES}
 
 
-def _center(line: list[list[int]], axis: int) -> float:
-    return sum(point[axis] for point in line) / len(line)
+def to_marks(places: Places, side: str) -> Marks:
+    """자리를 모두 [x, y] 순서로 맞추고, 사진의 왼쪽과 오른쪽을 뒤집어 부른 이름을 바로잡는다."""
+    spots = {spot.label: spot.point for spot in places.points if _is_places(spot.point, 2)}
+    flipped = {name: point[::-1] for name, point in spots.items()}
+    # [y, x]로 부탁해도 [x, y]로 답할 때가 있다. 옷의 폭은 옆으로, 길이는 위아래로 놓인 쪽을 고른다
+    points = flipped if _upright(flipped, side) >= _upright(spots, side) else spots
+    boxes = [(part.label, part.box_2d) for part in places.boxes if _is_places(part.box_2d, 4)]
+    turned = [(label, [left, top, right, low]) for label, (top, left, low, right) in boxes]
+    boxes = turned if _holding(points, turned) >= _holding(points, boxes) else boxes
+    if side != "side" and _is_mirrored(points):
+        points = {_other_hand(name): point for name, point in points.items()}
+        boxes = [(_other_hand(label), box) for label, box in boxes]
+    return Marks(
+        points=points,
+        boxes=[
+            Part(label=label, box=box)
+            for label, box in boxes
+            if box[0] < box[2] and box[1] < box[3]
+        ],
+    )
 
 
-def _middle(line: list[list[int]]) -> int:
-    """선 가운데 점의 높이"""
-    return line[len(line) // 2][1]
+def _is_places(numbers: list[int], count: int) -> bool:
+    return len(numbers) == count and all(0 <= number <= 1000 for number in numbers)
+
+
+def _upright(points: dict[str, Point], side: str) -> int:
+    """폭의 짝은 옆으로, 길이의 짝은 위아래로 놓일수록 크다."""
+    total = 0
+    for first, last, axis in ACROSS["side" if side == "side" else "flat"]:
+        if first in points and last in points:
+            far = [abs(b - a) for a, b in zip(points[first], points[last], strict=True)]
+            total += far[axis] - far[1 - axis]
+    return total
+
+
+def _is_mirrored(points: dict[str, Point]) -> bool:
+    """강아지의 왼쪽과 오른쪽으로 부른 답이다."""
+    pairs = [(points.get(f"{at}_left"), points.get(f"{at}_right")) for at in ("neck", "hem")]
+    return sum(right[0] - left[0] for left, right in pairs if left and right) < 0
+
+
+def _other_hand(name: str) -> str:
+    hands = {"left": "right", "right": "left"}
+    return "_".join(hands.get(word, word) for word in name.split("_"))
+
+
+def _holding(points: dict[str, Point], boxes: list[tuple[str, list[int]]]) -> int:
+    """몸판의 네모 안에 든 점의 수. 네모의 가로세로가 뒤바뀌었는지 가려낸다."""
+    body = next((box for label, box in boxes if label == "body"), None)
+    if body is None:
+        return 0
+    left, top, right, low = body
+    return sum(left <= x <= right and top <= y <= low for x, y in points.values())
 
 
 async def pick_photos(product_name: str, sheet: Image, count: int) -> list[PickedColor]:
@@ -251,26 +225,17 @@ async def pick_photos(product_name: str, sheet: Image, count: int) -> list[Picke
     return sorted(colors, key=lambda color: (color.back is None, color.belly is None))
 
 
-async def read_clothes(back: Image, belly: Image | None) -> Reading:
-    """한 색상의 등 쪽과 배 쪽 사진을 읽는다. AI를 부르지 못하면 AiCallError를 낸다."""
-    photos = [back] if belly is None else [back, belly]
-    asks = [
-        _ask(back_agent, "등 쪽 사진", [back], "clothes_back"),
-        _ask(details_agent, f"사진 {len(photos)}장", photos, "clothes_details"),
-    ]
-    if belly is not None:
-        asks.append(_ask(belly_agent, "배 쪽 사진", [belly], "clothes_belly"))
-    outline, details, *rest = await asyncio.gather(*asks)
-    return Reading(back=outline, belly=rest[0] if rest else None, details=details)
-
-
-async def read_side(side: Image) -> Reading:
-    """펼친 사진이 없는 색상의 옆모습 사진을 읽는다."""
-    outline, details = await asyncio.gather(
-        _ask(side_agent, "옆모습 사진", [side], "clothes_side"),
-        _ask(side_details_agent, "사진 1장", [side], "clothes_details"),
+async def read_photos(views: dict[str, Image]) -> Reading:
+    """한 색상의 사진(maker.py의 views_of)을 읽는다. 하나라도 못 읽으면 AiCallError를 낸다."""
+    details, *places = await asyncio.gather(
+        _ask(details_agent, f"사진: {', '.join(views)}", list(views.values()), "clothes_details"),
+        *(
+            _ask(places_agents[side], "사진 1장", [view], f"clothes_{side}")
+            for side, view in views.items()
+        ),
     )
-    return Reading(side=outline, details=details)
+    marks = {side: to_marks(found, side) for side, found in zip(views, places, strict=True)}
+    return Reading(**marks, details=details)
 
 
 async def _ask[TOutput](

@@ -18,14 +18,34 @@ from app.product_models import maker, measure, read_clothes
 models.ALLOW_MODEL_REQUESTS = False
 
 PHOTO = Image(b"\xff\xd8\xffphoto", "jpg")
-TOP, BOTTOM = [[200, 100], [500, 120], [800, 100]], [[200, 900], [500, 920], [800, 900]]
-LEFT, RIGHT = [[200, 100], [180, 500], [200, 900]], [[800, 100], [820, 500], [800, 900]]
-OUTLINE = {"neck": TOP, "left": LEFT, "right": RIGHT, "hem": BOTTOM, "sleeve": None, "covers": []}
-DETAILS = {
-    **dict.fromkeys(("collarSeam", "hood", "lapel", "skirt", "leg", "ring", "inside")),
-    **dict.fromkeys(("sleeves", "legs", "strappy", "plainBelly", "fluffy"), False),
-    **{"kind": "tee", "edges": [], "quilt": "none", "thickMm": 1.5},
+BACK = {
+    "neck_left": [300, 100],
+    "neck_middle": [500, 120],
+    "neck_right": [700, 100],
+    "hem_left": [250, 900],
+    "hem_middle": [500, 920],
+    "hem_right": [750, 900],
 }
+BODY = [240, 90, 760, 930]  # [왼쪽, 위, 오른쪽, 아래]
+DETAILS = {
+    **dict.fromkeys(("worn", "sleeves", "legs", "strappy", "plainBelly", "fluffy"), False),
+    **dict.fromkeys(("collarFluffy", "hoodFluffy", "hoodFurRim", "insideFluffy"), False),
+    **dict.fromkeys(("collar", "hood", "hoodEars", "skirt", "quilt"), "none"),
+    **{"kind": "tee", "trims": [], "thickMm": 1.5},
+}
+
+
+def places(points=BACK, boxes=(("body", BODY),), turn=True):
+    """AI의 답. turn이면 부탁한 대로 [y, x] 순서"""
+    boxes = [
+        (name, [y0, x0, y1, x1] if turn else [x0, y0, x1, y1]) for name, (x0, y0, x1, y1) in boxes
+    ]
+    return {
+        "points": [
+            {"label": name, "point": spot[::-1] if turn else spot} for name, spot in points.items()
+        ],
+        "boxes": [{"label": name, "box_2d": box} for name, box in boxes],
+    }
 
 
 @pytest.fixture
@@ -69,57 +89,58 @@ def test_pick_drops_wrong_numbers_and_puts_the_best_first(ai):
     ]
 
 
-def test_upside_down_outline_is_asked_again(ai):
-    ai += [OUTLINE | {"neck": BOTTOM, "hem": TOP}, OUTLINE]
-    reading = asyncio.run(read_clothes.read_clothes(PHOTO, None))
-    assert reading.back.neck == TOP
+@pytest.mark.parametrize("turn", [True, False])
+def test_places_are_read_in_either_order(ai, turn):
+    ai.append(places(turn=turn))
+    reading = asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+    assert reading.back.points == BACK
+    assert [(part.label, part.box) for part in reading.back.boxes] == [("body", BODY)]
     assert (reading.belly, reading.side, reading.details.kind) == (None, None, "tee")
-    assert ai == []
 
 
-@pytest.mark.parametrize("is_google", [True, False])
-def test_only_google_gets_outlines_without_limits(ai, monkeypatch, is_google):
-    sent = {}
-
-    def reply(_messages, info):
-        schema = info.output_tools[0].parameters_json_schema
-        name = "details" if "kind" in schema["properties"] else "back"
-        sent[name] = json.dumps(schema)
-        answer = DETAILS if name == "details" else OUTLINE
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, answer)])
-
-    monkeypatch.setattr(read_clothes, "resolve_model", lambda: (FunctionModel(reply), "fake"))
-    if is_google:
-        monkeypatch.setattr(read_clothes, "GoogleModel", FunctionModel)
-    asyncio.run(read_clothes.read_clothes(PHOTO, None))
-    limits = {name: [word for word in read_clothes.LIMITS if word in sent[name]] for name in sent}
-    everything = list(read_clothes.LIMITS)
-    assert limits == {"back": [] if is_google else everything, "details": everything}
-
-
-@pytest.mark.parametrize("neck", [TOP[:2], [[200, 100], [500, 1001], [800, 100]], [[1], [2], [3]]])
-def test_answer_is_still_checked_without_limits(ai, monkeypatch, neck):
-    monkeypatch.setattr(read_clothes, "GoogleModel", FunctionModel)
-    ai += [OUTLINE | {"neck": neck}, OUTLINE]
-    reading = asyncio.run(read_clothes.read_clothes(PHOTO, None))
-    assert (reading.back.neck, ai) == (TOP, [])
-
-
-def test_outline_wrong_twice_fails(ai):
-    ai += [OUTLINE | {"neck": TOP[::-1]}] * 2
-    with pytest.raises(AiCallError):
-        asyncio.run(read_clothes.read_clothes(PHOTO, None))
-
-
-def test_side_facing_the_wrong_way_is_asked_again(ai):
-    side = {
-        **{"facing": "left", "worn": True, "collar": None, "arm": None, "sleeve": None},
-        **{"neck": [[200, 200], [180, 300], [200, 400]], "back": TOP},
-        **{"hem": [[800, 200], [820, 300], [800, 400]], "belly": BOTTOM, "covers": []},
+def test_left_and_right_of_the_dog_are_swapped_back():
+    mirrored = {
+        name.replace("left", "?").replace("right", "left").replace("?", "right"): spot
+        for name, spot in BACK.items()
     }
-    ai += [side | {"facing": "right"}, side]
-    reading = asyncio.run(read_clothes.read_side(PHOTO))
-    assert (reading.side.facing, reading.back, ai) == ("left", None, [])
+    sleeve = [100, 200, 240, 400]
+    answer = places(mirrored, [("body", BODY), ("sleeve_right", sleeve)])
+    marks = read_clothes.to_marks(read_clothes.Places.model_validate(answer), "back")
+    assert marks.points == BACK
+    assert marks.boxes[1].model_dump() == {"label": "sleeve_left", "box": sleeve}
+
+
+def test_broken_places_are_dropped():
+    answer = places(BACK | {"ring": [500, 1200]}, [("body", BODY), ("patch", [500, 400, 500, 450])])
+    answer["points"].append({"label": "side_left", "point": [500]})
+    marks = read_clothes.to_marks(read_clothes.Places.model_validate(answer), "back")
+    assert marks.points == BACK
+    assert [part.label for part in marks.boxes] == ["body"]
+
+
+def test_missing_or_upside_down_points_are_asked_again(ai):
+    upside_down = {name: [x, 1000 - y] for name, (x, y) in BACK.items()}
+    for wrong in ({"neck_left": [300, 100]}, upside_down):
+        ai += [places(wrong), places()]
+        reading = asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+        assert (reading.back.points, ai) == (BACK, [])
+
+
+def test_wrong_twice_fails(ai):
+    ai += [places({})] * 2
+    with pytest.raises(AiCallError):
+        asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+
+
+def test_side_photo_has_its_own_points(ai):
+    side = {
+        **{"neck_top": [800, 200], "neck_middle": [810, 300], "neck_bottom": [780, 420]},
+        **{"hem_top": [200, 220], "hem_middle": [180, 320], "hem_bottom": [220, 430]},
+        **{"back_middle": [500, 190], "belly_middle": [500, 450]},
+    }
+    ai.append(places(side, [], turn=False))
+    reading = asyncio.run(read_clothes.read_photos({"side": PHOTO}))
+    assert (reading.side.points, reading.back) == (side, None)
 
 
 @pytest.mark.parametrize(
@@ -150,14 +171,33 @@ def test_maker_needs_an_address():
         asyncio.run(maker.ask_maker("/make", {}))
 
 
-def test_measure_compares_with_the_answer(ai, tmp_path, capsys):
+def test_measure_compares_with_the_answer(ai, tmp_path, capsys, monkeypatch):
     square = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]
     assert measure.overlap(square, square) == 1
     assert measure.overlap(square, [[0, 0], [500, 0], [500, 1000], [0, 1000]]) == 0.5
+    lines = {
+        "neck": [[200, 100], [800, 100]],
+        "left": [[200, 100], [200, 900]],
+        "right": [[800, 100], [800, 900]],
+        "hem": [[200, 900], [800, 900]],
+    }
+    details = DETAILS | dict.fromkeys(("hood", "lapel", "skirt", "ring"))
+
+    async def draw(path, body):
+        assert (path, body["reading"]["back"]["points"]) == ("/outline", BACK)
+        return {"back": lines, "details": details}
+
+    async def views_of(photos):
+        return photos
+
+    monkeypatch.setattr(measure, "ask_maker", draw)
+    monkeypatch.setattr(measure, "views_of", views_of)
     (tmp_path / "back.jpg").write_bytes(PHOTO.data)
-    reading = {"back": OUTLINE, "details": DETAILS | {"sleeves": True}}
+    reading = {"back": lines, "details": details | {"sleeves": True}}
     told = {"photos": {"back": "back.jpg"}, "reading": reading}
     (tmp_path / "티.json").write_text(json.dumps(told), encoding="utf-8")
-    ai.append(OUTLINE)
-    asyncio.run(measure._main(tmp_path))
+    ai.append(places())
+    asyncio.run(measure._main(tmp_path, ["티"], tmp_path / "answers"))
     assert "티: back 100%, 틀린 부품: sleeves" in capsys.readouterr().out
+    saved = json.loads((tmp_path / "answers" / "티.json").read_text(encoding="utf-8"))
+    assert saved["back"]["points"] == BACK
