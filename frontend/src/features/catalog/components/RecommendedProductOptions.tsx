@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { PurchaseProduct } from "@/entities/product/api";
 import { useMemberDog } from "../hooks/useMemberDog";
-import { useSizeVerdict } from "../hooks/useSizeVerdict";
+import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
 import type { MemberDog } from "../types";
 import { ProductOptions } from "./ProductOptions";
 import { SizeVerdictContent, useMeasureSaveFocus } from "./SizeVerdictCard";
