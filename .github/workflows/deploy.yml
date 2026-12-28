@@ -74,8 +74,9 @@ jobs:
           status=Pending
           while [[ $status =~ ^(Pending|InProgress|Delayed)$ ]]; do
             sleep 10
+            # 잠깐 조회하지 못해도 서버의 배포는 계속되므로 다시 물어본다
             status=$(aws ssm get-command-invocation --command-id "$id" \
-              --instance-id "$INSTANCE_ID" --query Status --output text)
+              --instance-id "$INSTANCE_ID" --query Status --output text || echo Pending)
           done
           aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
             --query '[StandardOutputContent,StandardErrorContent]' --output text
