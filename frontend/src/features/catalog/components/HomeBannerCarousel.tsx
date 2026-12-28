@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { HOME_BANNERS, type HomeBannerSlide } from "../homeData";
 
 const RING_SLIDES = [...HOME_BANNERS, ...HOME_BANNERS, ...HOME_BANNERS];
 const SLIDE_COUNT = HOME_BANNERS.length;
-const SLIDE_GAP_PX = 16;
 
 function BannerSlide({ slide }: { slide: HomeBannerSlide }) {
   const isLight = slide.theme === "light";
@@ -25,7 +24,7 @@ function BannerSlide({ slide }: { slide: HomeBannerSlide }) {
   return (
     <Link
       href={slide.href}
-      className="group relative block h-[220px] shrink-0 basis-[88vw] overflow-hidden rounded-[16px] sm:h-[310px] sm:basis-[min(80vw,960px)] lg:h-[360px]"
+      className="group relative block h-[220px] shrink-0 basis-(--slide-width) overflow-hidden rounded-[16px] sm:h-[310px] lg:h-[360px]"
     >
       <AssetImage
         src={slide.imageSrc}
@@ -65,21 +64,26 @@ export function HomeBannerCarousel() {
   const [trackPos, setTrackPos] = useState(SLIDE_COUNT);
   const [animate, setAnimate] = useState(true);
   const [autoplay, setAutoplay] = useState(true);
-  const [layout, setLayout] = useState<{ vw: number; slideWidth: number } | null>(null);
   const isTransitioningRef = useRef(false);
   const unlockTimerRef = useRef<number | undefined>(undefined);
 
-  useEffect(() => {
-    const updateLayout = () => {
-      const vw = window.innerWidth;
-      const slideWidth = vw <= 640 ? vw * 0.88 : Math.min(vw * 0.8, 960);
-      setLayout({ vw, slideWidth });
-    };
-
-    updateLayout();
-    window.addEventListener("resize", updateLayout);
-    return () => window.removeEventListener("resize", updateLayout);
+  const finishTransition = useCallback(() => {
+    window.clearTimeout(unlockTimerRef.current);
+    isTransitioningRef.current = false;
+    setAnimate(false);
+    setTrackPos((pos) => SLIDE_COUNT + (pos % SLIDE_COUNT));
   }, []);
+
+  const step = useCallback((delta: number) => {
+    if (isTransitioningRef.current) {
+      return;
+    }
+    isTransitioningRef.current = true;
+    // 전환이 취소되거나 생략돼도 가운데 복제본으로 복귀한다.
+    unlockTimerRef.current = window.setTimeout(finishTransition, 500);
+    setAnimate(true);
+    setTrackPos((pos) => pos + delta);
+  }, [finishTransition]);
 
   useEffect(() => () => window.clearTimeout(unlockTimerRef.current), []);
 
@@ -88,71 +92,24 @@ export function HomeBannerCarousel() {
       return;
     }
 
-    const timer = window.setInterval(() => {
-      if (isTransitioningRef.current) {
-        return;
-      }
-      isTransitioningRef.current = true;
-      window.clearTimeout(unlockTimerRef.current);
-      unlockTimerRef.current = window.setTimeout(() => {
-        isTransitioningRef.current = false;
-      }, 500);
-      setAnimate(true);
-      setTrackPos((prev) => prev + 1);
-    }, 4800);
-
+    const timer = window.setInterval(() => step(1), 4800);
     return () => window.clearInterval(timer);
-  }, [autoplay, trackPos]);
+  }, [autoplay, trackPos, step]);
 
-  const handleTransitionEnd = (event: React.TransitionEvent<HTMLDivElement>) => {
-    // 내부 <img> 호버 확대 트랜지션의 종료 이벤트는 무시한다.
-    if (event.target !== event.currentTarget) {
-      return;
-    }
-
-    window.clearTimeout(unlockTimerRef.current);
-    isTransitioningRef.current = false;
-
-    if (trackPos >= SLIDE_COUNT * 2) {
-      setAnimate(false);
-      setTrackPos((prev) => prev - SLIDE_COUNT);
-    } else if (trackPos < SLIDE_COUNT) {
-      setAnimate(false);
-      setTrackPos((prev) => prev + SLIDE_COUNT);
-    }
-  };
-
-  const step = (delta: number) => {
-    // 전환 중 연타로 RING_SLIDES 범위를 벗어나 빈 칸이 보이지 않도록 막는다.
-    if (isTransitioningRef.current) {
-      return;
-    }
-    isTransitioningRef.current = true;
-    window.clearTimeout(unlockTimerRef.current);
-    unlockTimerRef.current = window.setTimeout(() => {
-      isTransitioningRef.current = false;
-    }, 500);
-    setAnimate(true);
-    setTrackPos((prev) => prev + delta);
-  };
-
-  const slideWidth = layout?.slideWidth ?? 960;
-  const translatePx = layout
-    ? trackPos * (layout.slideWidth + SLIDE_GAP_PX) - (layout.vw - layout.slideWidth) / 2
-    : null;
-  const logicalIndex = ((trackPos % SLIDE_COUNT) + SLIDE_COUNT) % SLIDE_COUNT;
+  const logicalIndex = trackPos % SLIDE_COUNT;
 
   return (
     <section id="exhibitions" aria-label="기획전 배너" className="scroll-mt-[98px] bg-white pb-4 pt-6 md:scroll-mt-[126px]">
       <div className="relative overflow-hidden">
         <div
-          onTransitionEnd={handleTransitionEnd}
-          className={`flex gap-4 ${animate ? "transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]" : ""}`}
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget && event.propertyName === "transform") {
+              finishTransition();
+            }
+          }}
+          className={`flex [--slide-width:88vw] sm:[--slide-width:min(80vw,960px)] [--slide-gap:1rem] gap-(--slide-gap) ${animate ? "transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]" : ""}`}
           style={{
-            transform:
-              translatePx !== null
-                ? `translateX(${-translatePx}px)`
-                : `translateX(calc(-${trackPos} * (${slideWidth}px + ${SLIDE_GAP_PX}px) + 50% - ${slideWidth / 2}px))`,
+            transform: `translateX(calc(50% - ${trackPos + 0.5} * var(--slide-width) - ${trackPos} * var(--slide-gap)))`,
           }}
         >
           {RING_SLIDES.map((slide, idx) => (
