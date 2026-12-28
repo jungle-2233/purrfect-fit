@@ -39,8 +39,8 @@ export function ActivityCards({ reviews, inquiries }: { reviews: MyReview[]; inq
       <Card title="후기 모음">
         {reviews.length ? (
           <ul className="grid gap-3">
-            {reviews.slice(0, 2).map(({ id, productId, writtenOn, answers, isExample }) => (
-              <Row key={id} title={findProduct(productId)?.name ?? "지금은 없는 상품"} info={`${isExample ? "예시 · " : ""}${toDotDate(writtenOn)}`} badge={answers[0]} />
+            {reviews.slice(0, 2).map(({ id, productId, name, writtenOn, answers }) => (
+              <Row key={id} title={findProduct(productId)?.name ?? (name || "지금은 없는 상품")} info={toDotDate(writtenOn)} badge={answers[0]} />
             ))}
           </ul>
         ) : (

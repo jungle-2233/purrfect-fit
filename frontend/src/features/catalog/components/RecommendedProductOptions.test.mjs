@@ -21,7 +21,10 @@ const dependencies = {
     export const ProductOptions = ({ initialSizeId, children }) =>
       createElement("div", { "data-initial-size": initialSizeId ?? "none" }, children);
   `,
-  "./SizeVerdictCard": "export const SizeVerdictContent = () => null;",
+  "./SizeVerdictCard": `
+    export const SizeVerdictContent = () => null;
+    export const useMeasureSaveFocus = () => ({});
+  `,
 };
 
 registerHooks({

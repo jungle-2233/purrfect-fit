@@ -1,13 +1,21 @@
-// 옷이 강아지보다 클 때: 남는 천이 얼마인지 재고, 등과 어깨에 얹힌 채 배와 옆으로 처지게 한다.
+// 옷이 강아지보다 클 때: 사이즈표의 치수대로 재단한 천을 몸에 걸치고, 남는 만큼 배와 옆, 엉덩이로 늘어지게 한다.
 import { blur, clamp, COLS, mix, smooth } from "./grid.js";
 import { keepOut, settle } from "./settle.js";
+import { steady } from "./steady.js";
 
 const TOP = COLS / 2;
 const PRESSED = 0.25; // 딱 맞는 옷 밑에서 털이 눌리고 남는 높이. 서 있던 높이의 몇 배
-const FOLDED = 0.12; // 남는 천 가운데 주름으로 접히는 몫
-const LOW = 0.6; // 배에서 바닥까지의 높이 가운데 천이 처질 수 있는 몫. 넘는 천은 접힌 것으로 본다
-const SMOOTHINGS = 6; // 밀어내고 펴기를 되풀이하는 횟수. 적으면 치와와처럼 마른 강아지의 무릎이 밑단을 뚫는다
-const LONGER = 1.22; // 놓일 자리보다 이만큼까지 긴 등 길이는 밑단이 엉덩이로 내려오고 주름지는 데 쓴다
+const FOLDED = 0.1; // 남는 천 가운데 주름으로 접히는 몫
+const LOW = 0.72; // 배에서 바닥까지의 높이 가운데 천이 처질 수 있는 몫. 넘는 천은 접힌 것으로 본다
+const HEM = 0.06; // 접어 박은 밑단은 몸판보다 이만큼 좁다
+const BAND = 0.16; // 시보리나 고무줄이 든 밑단은 더 오므라든다
+// 줄마다의 둘레를 옷본에서 재면 배 쪽이 길어서 너무 길고, 몸을 가로질러 재면 비스듬히 처지는 몫이 빠진다. 둘을 이만큼 섞는다
+const ROUND = 0.55;
+const SMOOTHINGS = 3; // 밀어내고 펴기를 되풀이하는 횟수
+const UNFOLDS = 32; // 겹쳐 접힌 곳을 펴는 횟수
+const WIDE = 4; // 겹쳐 접힌 곳을 이만큼의 칸에 걸쳐 편다. 좁게 펴면 접힌 자국이 찢어진 틈처럼 남는다
+const HANGING = [0.7, 0.2]; // 천의 겉과 몸에서 멀어지는 방향이 이만큼(cos) 벌어지면 겹쳐 접힌 것으로 본다
+const FULL = 0.03; // 둘레가 이만큼(m) 남으면 다 늘어진 모습이다. 덜 남으면 몸에 얹힌 모습과 섞는다
 
 /** 강아지 가슴 치수에 옷에 눌린 털과 천 두께를 더한 둘레(m). 앞다리와 허벅지는 옷 밖에 있으므로 넣지 않는다. */
 export function trunkGirth(body, s, thick) {
@@ -25,36 +33,50 @@ export function spareCloth(want, full, trunk) {
   return blur(spare, want.length, 1, 3, 0);
 }
 
-/** 줄마다 배가 처지는 거리(m). 둘레가 남은 만큼 앞뒤 두 겹으로 나뉘어 내려오므로 남는 천의 절반이다. */
-export const dropOf = (spare) => spare / 2;
-
 /**
  * 헐렁한 옷이 놓인 자리.
  * @param base (줄, 칸) => 몸에 붙였을 때의 자리
  * @param share 칸마다 등 가운데 0 ~ 배 가운데 1. 옷감에서 잰 몫이다
- * @param lens 칸마다 놓인 길이, cut = 칸마다 옷감의 길이(m)
+ * @param lens 칸마다 몸에 놓일 수 있는 길이, cut = 칸마다 재단한 옷감의 길이(m)
+ * @param arm 칸마다 목솔기에서 앞다리까지 몸을 따라 잰 길이, grow = 옷의 등 길이가 강아지의 몇 배인지
+ * @param wants 줄마다 옷의 둘레, over = 가슴에서 남는 둘레(m)
+ * @param item 상품 자료(item.json). 밑단에 시보리나 고무줄이 있는지와 부품의 자리를 읽는다
  * @param hole (줄, 칸)의 자리를 알려 주면 앞다리 구멍을 정하는 함수(armholes.js)
- * @returns pos: 점마다 자리, nor: 겉을 보는 방향, arms: 앞다리 구멍(armholes.js)
+ * @returns pos: 점마다 자리, nor: 겉을 보는 방향, arms: 앞다리 구멍(armholes.js), laid: 처지기 전의 자리
  */
-export function hangLoose(body, { rows, base, share, spare, squash, lens, cut, thick, hole }) {
-  const pos = new Float32Array(rows * COLS * 3),
-    line = Array.from({ length: TOP + 1 }, () => [0, 0, 0]);
-  const drops = new Float32Array(rows);
-  // 1. 줄마다 둘레의 아래쪽을 내려서 옷의 둘레만큼 길게 한다. 등은 그대로 얹혀 있다
+export function* hangLoose(
+  body,
+  { rows, base, share, lens, cut, arm, grow, wants, over, squash, thick, item, hole },
+) {
+  const banded = item.shape.hemBand > 0,
+    laid = layOut(base, { rows, lens, cut, share, arm, grow }),
+    pos = new Float32Array(rows * COLS * 3),
+    line = Array.from({ length: TOP + 1 }, () => [0, 0, 0]),
+    drops = new Float32Array(rows),
+    goals = Float32Array.from({ length: rows }, (_, i) => {
+      const t = i / (rows - 1),
+        [back, belly] = [laid(i, TOP), laid(i, 0)],
+        // 몸통을 가로지르는 줄은 앞뒤로 비스듬한 만큼만 둘레보다 길다
+        across = Math.hypot(wants[i] / 2, back[2] - belly[2]),
+        whole = halfCut(t, wants[i], { share, cut });
+      return mix(whole, Math.min(whole, across), ROUND) * (1 - (banded ? BAND : HEM) * smooth(0.7, 1, t));
+    });
+  // 1. 줄마다 둘레의 아래쪽을 내려서 재단한 둘레만큼 길게 한다. 등은 그대로 얹혀 있다
   for (let i = 0; i < rows; i++) {
-    let [low, high] = [0, LOW * base(i, 0)[1]];
-    const goal = halfRow(base, i, 0, line) + (spare[i] * (1 - FOLDED)) / 2;
-    if (halfRow(base, i, high, line) > goal)
+    const own = halfRow(laid, i, 0, line),
+      goal = own + (goals[i] - own) * (1 - FOLDED);
+    let [low, high] = [0, LOW * laid(i, 0)[1]];
+    if (halfRow(laid, i, high, line) > goal)
       for (let k = 0; k < 9; k++) {
         const middle = (low + high) / 2;
-        if (halfRow(base, i, middle, line) > goal) high = middle;
+        if (halfRow(laid, i, middle, line) > goal) high = middle;
         else low = middle;
       }
     drops[i] = high;
   }
-  const calm = blur(drops, rows, 1, 3, 0);
+  const calm = blur(drops, rows, 1, 4, 0);
   for (let i = 0; i < rows; i++) {
-    const all = halfRow(base, i, calm[i], line),
+    const all = halfRow(laid, i, calm[i], line),
       far = [0];
     for (let k = 1; k <= TOP; k++) far.push(far[k - 1] + dist(line[k], line[k - 1]));
     let k = 1;
@@ -77,50 +99,103 @@ export function hangLoose(body, { rows, base, share, spare, squash, lens, cut, t
       },
     arms = hole(on(pos)), // 구멍은 옷감이 처지기 전에 한 번만 정한다
     out = keepOut(body, thick * 0.6),
-    long = Float32Array.from(lens, (l, c) => clamp(cut[c], l, l * LONGER)),
-    moved = settle({ from: pos, rows, lens: long, squash, hole: arms.hole, out });
+    moved = yield* settle({ from: pos, rows, cut, halves: goals, squash, hole: arms.hole, out }),
+    much = smooth(0, FULL, over);
+  if (much < 1)
+    for (let e = COLS; e < rows * COLS; e++) {
+      const p = base((e / COLS) | 0, e % COLS);
+      for (let k = 0; k < 3; k++) moved[e * 3 + k] = mix(p[k], moved[e * 3 + k], much);
+    }
   const push = () => {
     for (let e = COLS; e < rows * COLS; e++) out(moved, e * 3, squash[(e / COLS) | 0], arms.hole[e] < 0.004);
   };
-  soften(moved, rows);
-  settleBy(moved, base, spare, rows);
-  // 덜 처지게 옮긴 천이 허벅지 모서리를 가로지르지 않게, 밀어내고 펴기를 되풀이한다
   for (let k = 0; k < SMOOTHINGS; k++) {
-    push();
     soften(moved, rows);
+    push();
+    yield;
   }
+  yield* unfold(body, moved, rows);
+  steady(moved, { rows, share, wants, lens: cut, hole: arms.hole }, item.parts);
   push();
-  return { pos: moved, nor: normals(moved, rows), arms };
+  return { pos: moved, nor: normals(moved, rows), arms, laid };
+}
+
+/**
+ * 재단한 길이 그대로 몸에 놓는다. 엉덩이나 뒷다리에 닿아 더 놓을 수 없는 천은 그 아래로 늘어뜨린다.
+ * @returns (줄, 칸) => 자리
+ */
+function layOut(base, { rows, lens, cut, share, arm, grow }) {
+  const spots = new Float32Array(rows * COLS * 3),
+    end = rows - 1;
+  for (let c = 0; c < COLS; c++) {
+    const last = base(end, c),
+      a = share(c),
+      under = smooth(0.6, 0.95, a), // 배 쪽은 뒤로 비스듬히, 옆은 곧게 내려간다
+      way = [0, -mix(1, 0.75, under), -0.66 * under],
+      slack = arm[c] * (grow - 1) * smooth(0.35, 0.7, a), // 큰 옷은 목에서 앞다리까지의 천도 길어서 가슴 앞으로 처진다
+      onBody = (v) => (v < arm[c] + slack ? (v * arm[c]) / (arm[c] + slack) : v - slack);
+    for (let i = 0; i < rows; i++) {
+      const long = onBody((cut[c] * i) / end),
+        over = long - lens[c],
+        u = clamp((long / lens[c]) * end, 0, end),
+        k = Math.min(end - 1, u | 0),
+        [p, q] = [base(k, c), base(k + 1, c)];
+      for (let n = 0; n < 3; n++)
+        spots[(i * COLS + c) * 3 + n] = over > 0 ? last[n] + way[n] * over : mix(p[n], q[n], u - k);
+    }
+  }
+  return (i, c) => {
+    const o = (i * COLS + c) * 3;
+    return [spots[o], spots[o + 1], spots[o + 2]];
+  };
+}
+
+/** 재단한 천에서 한 줄의 반쪽(등 가운데 → 배 가운데) 길이. 등판이 배판보다 길면 밑단 쪽 줄은 비스듬해서 더 길다 */
+export function halfCut(t, want, { share, cut }) {
+  let sum = 0;
+  for (let c = TOP; c > 0; c--)
+    sum += Math.hypot(((share(c - 1) - share(c)) * want) / 2, (cut[c - 1] - cut[c]) * t);
+  return sum;
 }
 
 /** 점의 자리를 이웃과 고르게 한다. 목솔기는 그대로 둔다 */
 function soften(pos, rows) {
   for (let k = 0; k < 3; k++) {
-    const soft = blur(
-      Float32Array.from({ length: rows * COLS }, (_, e) => pos[e * 3 + k]),
-      rows,
-      COLS,
-      1.6,
-      1.6,
-    );
-    for (let e = COLS; e < rows * COLS; e++) pos[e * 3 + k] = mix(pos[e * 3 + k], soft[e], smooth(0, 6, e / COLS));
+    const soft = blur(axisOf(pos, k), rows, COLS, 1.3, 1.3);
+    for (let e = COLS; e < rows * COLS; e++)
+      pos[e * 3 + k] = mix(pos[e * 3 + k], soft[e], smooth(0, 6, e / COLS));
   }
 }
 
-/** 배가 남는 천의 절반만큼만 처지게 움직임을 줄인다. 남는 천이 없으면 몸에 얹힌 자리와 같아져서, 붙은 옷과 끊기지 않는다. */
-function settleBy(moved, base, spare, rows) {
-  const keep = Float32Array.from({ length: rows }, (_, i) => {
-    const goal = dropOf(spare[i]),
-      fell = base(i, 0)[1] - moved[i * COLS * 3 + 1];
-    return (goal / Math.max(goal, fell, 1e-6)) * smooth(0, 0.02, spare[i]);
-  });
-  const calm = blur(keep, rows, 1, 2, 0);
-  for (let e = 0; e < rows * COLS; e++) {
-    const from = base((e / COLS) | 0, e % COLS);
-    for (let k = 0; k < 3; k++) moved[e * 3 + k] = mix(from[k], moved[e * 3 + k], calm[(e / COLS) | 0]);
+/** 겹쳐 접혀 겉이 몸 쪽을 보는 곳만 둥글게 편다. 그대로 두면 천이 접힌 자리에서 서로 뚫고 나와 찢어진 것처럼 보인다 */
+function* unfold(body, pos, rows) {
+  const N = rows * COLS,
+    away = new Float32Array(N * 3); // 점마다 몸에서 멀어지는 방향
+  for (let e = COLS; e < N; e++) {
+    const p = pos.subarray(e * 3, e * 3 + 3),
+      [s, c, r] = body.polar(...p),
+      q = body.place(s, c, r + 0.01);
+    for (let k = 0; k < 3; k++) away[e * 3 + k] = (q[k] - p[k]) * 100;
+  }
+  for (let pass = 0; pass < UNFOLDS; pass++) {
+    const nor = normals(pos, rows),
+      over = new Float32Array(N);
+    for (let e = COLS, o = e * 3; e < N; e++, o += 3)
+      over[e] = smooth(...HANGING, nor[o] * away[o] + nor[o + 1] * away[o + 1] + nor[o + 2] * away[o + 2]);
+    if (over.every((v) => v < 0.01)) return;
+    const share = blur(over, rows, COLS, WIDE, WIDE),
+      soft = [0, 1, 2].map((k) => blur(axisOf(pos, k), rows, COLS, WIDE, WIDE));
+    for (let e = COLS; e < N - COLS; e++) {
+      const much = Math.min(1, share[e] * 2) * smooth(0, 6, e / COLS);
+      if (much < 0.01) continue;
+      for (let k = 0; k < 3; k++) pos[e * 3 + k] = mix(pos[e * 3 + k], soft[k][e], much);
+    }
+    if (pass % 8 === 7) yield;
   }
 }
 
+/** 점마다의 자리에서 한 축(k)의 값만 모은다 */
+const axisOf = (pos, k) => Float32Array.from({ length: pos.length / 3 }, (_, e) => pos[e * 3 + k]);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** 한 줄의 반쪽(등 가운데 → 배 가운데)을 drop만큼 처지게 해서 line에 담고 길이를 돌려준다. */

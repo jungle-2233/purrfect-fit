@@ -30,7 +30,7 @@ from app.recommendations.ports import (
     ReviewResult,
     SizeResult,
     compute_bayesian_score,
-    judge_allergy_default,
+    judge_recommendation_allergy,
     judge_size_via_service,
 )
 from app.recommendations.schemas import EvaluateRequest
@@ -162,8 +162,8 @@ def test_size_and_allergy_applicability_rules() -> None:
     assert judge_size_via_service(shoe, pet).status == "not_applicable"
     assert judge_size_via_service(toy, pet).status == "not_applicable"
     assert judge_size_via_service(vest, pet).status == "fit"
-    assert judge_allergy_default(toy, pet, [], {}).status == "not_applicable"
-    assert judge_allergy_default(health, pet, [], {}).status == "unknown"
+    assert judge_recommendation_allergy(toy, pet, [], {}).status == "not_applicable"
+    assert judge_recommendation_allergy(health, pet, [], {}).status == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -479,11 +479,38 @@ def test_chicken_allergy_treats_egg_as_unknown_not_safe() -> None:
         ingredients=[Ingredient(raw_name="계란", ingredient_code="egg")],
     )
 
-    result = judge_allergy_default(egg_snack, pet, [], {"계란": "egg", "닭": "chicken"})
+    result = judge_recommendation_allergy(egg_snack, pet, [], {"계란": "egg", "닭": "chicken"})
 
     assert result.status == "unknown"
     assert "계란" in result.unknown_ingredients
     assert "보호자 확인" in result.reason
+
+
+def test_registered_allergy_matches_nested_ingredient_label() -> None:
+    pet = _make_pet(allergies=[Allergy(code=None, name="산양유")])
+    snack = _make_record(
+        category="snack",
+        ingredients=[Ingredient(raw_name="혼합유(산양유)", ingredient_code=None)],
+    )
+
+    result = judge_recommendation_allergy(snack, pet, [], {})
+
+    assert result.status == "has"
+    assert result.matched_ingredients == ["혼합유(산양유)"]
+
+
+def test_profile_verdict_uses_stored_ingredients_but_request_exclusions_still_read_raw() -> None:
+    aliases = {"치킨": "chicken", "닭": "chicken"}
+    snack = _make_record(category="snack", raw_ingredients="치킨 100%")
+
+    profile_only = judge_recommendation_allergy(snack, _make_pet(), [], aliases)
+    assert profile_only.status == "unknown"
+    assert profile_only.unknown_ingredients == ["원료 미기재"]
+
+    pet_without_allergies = _make_pet(allergy_status="none", allergies=[])
+    with_exclusion = judge_recommendation_allergy(snack, pet_without_allergies, ["닭"], aliases)
+    assert with_exclusion.status == "has"
+    assert with_exclusion.matched_ingredients == ["치킨 100%"]
 
 
 def test_dislike_option_a_never_excludes_and_ranks_lower_with_warning() -> None:
@@ -811,6 +838,15 @@ def test_recommendations_api_end_to_end_with_auth_and_ownership(
     assert "딱맞는 조끼" in rec_names
     assert "치킨 트릿" in exc_names
     assert "보유 이동가방" in exc_names
+
+    official = client.get(
+        f"/api/pets/{pet.id}/snack-verdicts/{chicken_snack.id}", headers=headers
+    )
+    assert official.status_code == 200, official.text
+    snack_item = next(
+        item for item in data["excluded"] if item["productId"] == str(chicken_snack.id)
+    )
+    assert snack_item["allergy"]["status"] == official.json()["verdict"] == "has"
 
     vest_item = next(item for item in data["recommended"] if item["name"] == "딱맞는 조끼")
     assert vest_item["review"]["sampleCount"] == 3

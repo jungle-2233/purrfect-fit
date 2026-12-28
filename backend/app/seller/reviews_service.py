@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.images import build_public_image_url
 from app.products.models import Product
 from app.reviews.models import Review, ReviewImage
 from app.seller.models import SellerReviewReply
@@ -17,7 +18,7 @@ from app.seller.reviews_schemas import (
     SellerReviewListResponse,
     SellerReviewSummarySchema,
 )
-from app.seller.service import build_image_url, owned_product_ids_select
+from app.seller.service import owned_product_ids_select
 
 # common_codes REVIEW_SIZE 기준 치수 불일치 응답 코드
 FIT_ISSUE_SIZE_ANSWERS = frozenset({"small", "large"})
@@ -72,7 +73,7 @@ def _load_review_image_urls(db: Session, review_ids: list[UUID]) -> dict[UUID, l
         .order_by(ReviewImage.sort_order, ReviewImage.id)
     ).all()
     for img in image_rows:
-        images_by_review[img.review_id].append(build_image_url(img.s3_key))
+        images_by_review[img.review_id].append(build_public_image_url(img.s3_key))
     return images_by_review
 
 

@@ -1,6 +1,6 @@
 import type { ClothItem } from "@/components/dog-3d/clothItem";
 import { clothUrl } from "./api";
-import type { FitNote } from "./clothFit";
+import type { FitNote } from "../clothFit";
 
 interface DressTestPickerProps {
   clothes: ClothItem[];

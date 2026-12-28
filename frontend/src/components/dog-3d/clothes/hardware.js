@@ -15,7 +15,10 @@ export function makeZipper(
   const from = fromCm / 100,
     to = Math.min(toCm ? toCm / 100 : 9, lens - 0.006),
     n = Math.max(8, Math.round((to - from) / 0.004)),
-    tape = emptyPart(7, n + 1, [2, 1], { open: true }),
+    tape = emptyPart(7, n + 1, [2, 1], {
+      open: true,
+      sewn: [1.6, 4.4].map((k) => Array.from({ length: n + 1 }, (_, i) => [i, k])), // 양쪽 띠를 박은 줄
+    }),
     metal = [...rgb(metalColor), 0.5],
     cloth = [...rgb(tapeColor), 0.5],
     put = (part, p, tint, dark = 1, at = p) => {
@@ -52,17 +55,17 @@ export function makeZipper(
 }
 
 /** 하네스 줄을 거는 D링. 가죽 조각으로 등에 달려 있다.
- * @param ring { atCm: [옆, 아래], widthCm, metalColor, leatherColor }
+ * @param ring { atCm: [옆, 아래](또는 at 겉면의 자리: surface.js의 seek), widthCm, metalColor, leatherColor }
  */
 export function makeRing(
   body,
   surface,
   thick,
-  { atCm = [0, 6], widthCm = 2.4, metalColor = "#c8a96a", leatherColor = "#8a5a34" },
+  { atCm = [0, 6], at, widthCm = 2.4, metalColor = "#c8a96a", leatherColor = "#8a5a34" },
 ) {
   const [x, y] = atCm.map((v) => v / 100),
     r = widthCm / 200,
-    { p, right, tail, out } = surface.frame(surface.point(x, y), 0.008),
+    { p, right, tail, out } = surface.frame(at ?? surface.point(x, y), 0.008),
     [s, c] = body.polar(...p),
     put = (part, q, tint, dark = 1) => {
       part.pos.push(...q);

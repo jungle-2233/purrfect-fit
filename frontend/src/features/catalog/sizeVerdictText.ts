@@ -4,7 +4,7 @@ import type { MemberDog, ProductSizeVerdict, SizeVerdict } from "./types";
 
 type Item = Pick<PurchaseProduct, "sizes" | "sizeMeasureType" | "isStretchy" | "options" | "soldOut">;
 type Dog = Pick<MemberDog, "name" | "neckCm" | "chestCm" | "backCm">;
-export type SizeVerdictText = { badge: string; title: string; lines: string[]; needsMeasure: boolean };
+export type SizeVerdictText = { badge: string; title: string; lines: string[]; missing: MeasurePart[] };
 
 const PARTS = [
   { key: "neck", cm: "neckCm", label: "목", full: "목둘레", small: "작아요" },
@@ -12,6 +12,8 @@ const PARTS = [
   { key: "back", cm: "backCm", label: "등", full: "등 길이", small: "짧아요" },
 ] as const;
 type Part = (typeof PARTS)[number];
+/** 넣으면 판정할 수 있는 아이 치수 */
+export type MeasurePart = Pick<Part, "cm" | "full">;
 
 const ASK_SELLER = "사기 전에 판매자에게 확인해 주세요.";
 const NOT_STRETCHY = "신축성이 적혀 있지 않아서 안 늘어나는 옷으로 보고 판정했어요.";
@@ -77,7 +79,7 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSize
     const title = needsCheck
       ? `${dog.name}에게 ${recommended.sizeLabel} 사이즈 치수는 맞아요`
       : `${dog.name}에게 ${recommended.sizeLabel} 사이즈를 추천해요`;
-    return { badge: "맞음", title, lines, needsMeasure: false };
+    return { badge: "맞음", title, lines, missing: [] };
   }
 
   const closest = find(result.closestSizeId);
@@ -87,17 +89,18 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSize
       badge: ambiguous ? "애매" : "안 맞음",
       title: ambiguous ? `${dog.name}에게 맞는지 애매해요` : `${dog.name}에게 맞는 사이즈가 없어요`,
       lines: [`그나마 가까운 ${closest.sizeLabel} 사이즈 · ${misfits(closest).join(", ")}.`, "그래서 사이즈를 추천하지 않았어요."],
-      needsMeasure: false,
+      missing: [],
     };
   }
 
   const comparable = item.sizes.length > 0 && item.sizeMeasureType === "garment";
-  const missing = comparable ? PARTS.filter(({ cm }) => dog[cm] === null) : [];
+  // 상품에 없는 치수는 아이 치수를 넣어도 비교할 수 없으니 넣어 달라고 하지 않는다.
+  const missing = comparable ? PARTS.filter(({ cm }) => dog[cm] === null && item.sizes.some((size) => size[cm] !== null)) : [];
   return {
     badge: "모름",
     title: `${dog.name}에게 맞는지 아직 몰라요`,
     lines: unknownLines(result, item, missing),
-    needsMeasure: missing.length > 0,
+    missing,
   };
 }
 
@@ -105,6 +108,6 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSize
 export function sizeVerdictText(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSizeId?: string, needsCheck = false): SizeVerdictText {
   const text = describe(result, item, dog, selectedSizeId, needsCheck);
   // 신축성은 가슴 기준에만 쓰므로, 가슴을 비교한 결과를 보여 줄 때만 알린다.
-  const usedChest = !text.needsMeasure && result.sizes.some(({ chest }) => chest.slackCm !== null);
+  const usedChest = text.missing.length === 0 && result.sizes.some(({ chest }) => chest.slackCm !== null);
   return item.isStretchy === null && usedChest ? { ...text, lines: [...text.lines, NOT_STRETCHY] } : text;
 }

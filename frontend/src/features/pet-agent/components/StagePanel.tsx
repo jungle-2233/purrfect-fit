@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type RefObject } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import { toDogSize } from "../dogSize";
@@ -24,6 +24,7 @@ interface StagePanelProps {
   onSend: () => void;
   isSending: boolean;
   onRetry?: () => void;
+  stageRef: RefObject<HTMLDivElement | null>;
 }
 
 export function StagePanel({
@@ -35,6 +36,7 @@ export function StagePanel({
   onSend,
   isSending,
   onRetry,
+  stageRef,
 }: StagePanelProps) {
   const [showProfile, setShowProfile] = useState(false);
   const prompt = activePet ? `${activePet.name}에게 말하기` : "펫 에이전트에게 말하기";
@@ -114,7 +116,7 @@ export function StagePanel({
         </svg>
       </div>
 
-      <PetStage size={toDogSize(activePet)} />
+      <PetStage size={toDogSize(activePet)} stageRef={stageRef} />
 
       <div className="shadow-pawfit-sm mt-1 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3">
         <p className="mb-2 px-1 text-[12px] font-medium text-foreground-muted">

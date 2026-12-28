@@ -52,6 +52,10 @@ test("에이전트가 고른 맞는 사이즈의 치수와 최신 품절 상태�
   const soldOut = sizeVerdictText(verdict, item({ M: 1, L: 0 }), dog, "L");
   assert.match(soldOut.title, /L 사이즈/);
   assert.ok(soldOut.lines.includes("L 사이즈는 지금 품절이에요."));
+
+  const needsCheck = sizeVerdictText(verdict, item(), dog, "L", true);
+  assert.equal(needsCheck.title, "콩이에게 L 사이즈 치수는 맞아요");
+  assert.deepEqual(needsCheck.missing, []);
 });
 
 test("애매하거나 안 맞으면 추천하지 않고 이유를 보여 준다", () => {
@@ -74,9 +78,9 @@ test("모르면 무엇을 모르는지 알려 준다", () => {
   assert.match(lines({ sizeMeasureType: null }).lines[0], /적혀 있지 않아요/);
   const noChest = { ...dog, chestCm: null, backCm: null };
   assert.deepEqual(lines({}, noChest).lines, ["우리 아이의 가슴둘레, 등 길이를 넣으면 비교할 수 있어요."]);
-  assert.equal(lines({}, noChest).needsMeasure, true);
+  assert.deepEqual(lines({}, noChest).missing.map(({ cm }) => cm), ["chestCm", "backCm"]);
   // 아이 치수를 넣어도 비교할 수 없는 상품이면 치수를 넣으라고 하지 않는다
-  assert.equal(lines({ sizeMeasureType: null }, noChest).needsMeasure, false);
+  assert.deepEqual(lines({ sizeMeasureType: null }, noChest).missing, []);
 });
 
 test("상품에 목둘레가 없으면 아는 부위의 결과와 확인할 것을 보여 준다", () => {
@@ -86,6 +90,19 @@ test("상품에 목둘레가 없으면 아는 부위의 결과와 확인할 것�
   assert.deepEqual(text.lines, ["M 사이즈 · 가슴·등은 맞아요.", "목둘레는 상품에 적혀 있지 않아요. 사기 전에 판매자에게 확인해 주세요."]);
   const only = sizeVerdictText(result("unknown", [tight]), item(), dog);
   assert.equal(only.lines[0], "S 사이즈 · 등은 맞아요, 가슴 여유가 1cm뿐이에요.");
+});
+
+test("상품에 없는 치수는 아이 치수를 넣어 달라고 하지 않는다", () => {
+  const sizes = [{ sizeId: "M", neckCm: null, chestCm: 35, backCm: 25 }];
+  const noNeck = size("M", "unknown", ["unknown", null], ["fit", 4], ["fit", 1]);
+  const text = sizeVerdictText(result("unknown", [noNeck]), item(undefined, { sizes }), { ...dog, neckCm: null });
+  assert.deepEqual(text.lines, ["M 사이즈 · 가슴·등은 맞아요.", "목둘레는 상품에 적혀 있지 않아요. 사기 전에 판매자에게 확인해 주세요."]);
+  assert.deepEqual(text.missing, []);
+  // 아이의 가슴둘레도 없으면 비교할 수 있는 가슴둘레만 넣어 달라고 한다
+  const blank = size("M", "unknown", ["unknown", null], ["unknown", null], ["fit", 1]);
+  const both = sizeVerdictText(result("unknown", [blank]), item(undefined, { sizes }), { ...dog, neckCm: null, chestCm: null });
+  assert.deepEqual(both.lines, ["우리 아이의 가슴둘레를 넣으면 비교할 수 있어요."]);
+  assert.deepEqual(both.missing.map(({ cm }) => cm), ["chestCm"]);
 });
 
 test("신축성이 안 적힌 옷은 안 늘어나는 옷으로 봤다고 알린다", () => {

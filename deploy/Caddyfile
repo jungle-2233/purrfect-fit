@@ -1,0 +1,15 @@
+{$DOMAIN} {
+	encode
+
+	# 사진 읽는 서버. 로그인 확인이 없으므로 이 주소 하나만 연다
+	handle /api/dog-look {
+		rewrite * /look
+		reverse_proxy dog-look:8100
+	}
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

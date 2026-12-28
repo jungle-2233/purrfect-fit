@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
 from app.pets.schemas import PetRead
 from app.products.ingredients import normalize_name, read_ingredients
@@ -17,7 +18,6 @@ from app.products.models import (
     ProductSize,
 )
 from app.products.schemas import Ingredient, Option, ProductDetail, Size
-from app.products.service import image_url
 from app.recommendations.schemas import (
     AllergyStatus,
     ReviewSummaryItem,
@@ -28,8 +28,9 @@ from app.reviews.models import Review, ReviewSummary
 from app.seller.models import SellerProductConfig
 from app.size_verdicts.schemas import SizeVerdict
 from app.size_verdicts.service import judge_product
+from app.snack_verdicts.service import EDIBLE
+from app.snack_verdicts.service import judge_product as judge_snack_product
 
-ALLERGY_CATEGORIES: frozenset[str] = frozenset({"food", "snack", "health"})
 CONSUMABLE_CATEGORIES: frozenset[str] = frozenset({"food", "snack"})
 MIN_REVIEW_SAMPLE = 3
 SIMILAR_WEIGHT_KG = 1.0
@@ -134,13 +135,6 @@ def should_judge_size(record: ProductRecord) -> bool:
     if record.detail.sizes:
         return True
     return record.detail.category == "clothes" and not _is_shoe(record)
-
-
-def should_judge_allergy(record: ProductRecord) -> bool:
-    """사료·간식·영양제 또는 원료 정보가 있는 상품만 알레르기 판정 대상으로 본다."""
-    if record.detail.category in ALLERGY_CATEGORIES:
-        return True
-    return bool(record.detail.raw_ingredients) or bool(record.detail.ingredients)
 
 
 def _is_size_sold_out(product: ProductDetail, size_id: UUID | None) -> bool:
@@ -305,34 +299,88 @@ def _size_for_purchase(size: SizeVerdict, availability: SizeAvailability) -> Siz
     )
 
 
-def judge_allergy_default(
+def judge_recommendation_allergy(
     record: ProductRecord,
     pet: PetRead | None,
     extra_excluded_names: list[str],
     alias_map: dict[str, str],
 ) -> AllergyResult:
-    """알레르기 판정 임시 어댑터. silverzzo 공식 알레르기 판정 분리 시 교체한다.
+    """공식 등록 알레르기 판정과 이번 요청의 제외 원료를 합친다."""
+    product = record.detail
+    registered = _judge_registered_allergy(product, pet)
+    if not extra_excluded_names or (
+        product.category not in EDIBLE and not (product.ingredients or product.raw_ingredients)
+    ):
+        return registered
 
-    decisions.md 4번: 닭(chicken) 알레르기가 있을 때 계란(egg)은 unknown으로 격리한다.
-    """
-    if not should_judge_allergy(record):
+    requested = _judge_requested_exclusions(product, extra_excluded_names, alias_map)
+    if requested is None:
+        return registered
+    if requested.status == "has":
+        matched = list(
+            dict.fromkeys(registered.matched_ingredients + requested.matched_ingredients)
+        )
+        return AllergyResult(
+            status="has",
+            matched_ingredients=matched,
+            reason=f"알레르기/제외 원료 포함: {', '.join(matched)}",
+        )
+    if registered.status == "not_applicable" or (
+        registered.status == "safe" and requested.status == "unknown"
+    ):
+        return requested
+    return registered
+
+
+def _judge_registered_allergy(product: ProductDetail, pet: PetRead | None) -> AllergyResult:
+    if product.category not in EDIBLE:
         return AllergyResult(status="not_applicable", reason="원료 판정 대상이 아닌 상품입니다.")
+    if pet is None:
+        return AllergyResult(
+            status="unknown", reason="반려동물을 선택하면 알레르기를 확인할 수 있습니다."
+        )
 
+    verdict = judge_snack_product(pet, product)
+    if verdict.verdict == "has":
+        return AllergyResult(
+            status="has",
+            matched_ingredients=[
+                row.raw_name for row in verdict.ingredients if row.verdict == "has"
+            ],
+            reason=f"알레르기 원료 포함: {', '.join(verdict.allergens)}",
+        )
+    if verdict.verdict == "safe":
+        reason = (
+            "등록된 알레르기 없음"
+            if pet.allergy_status == "none"
+            else "확인된 알레르기 원료 없음"
+        )
+        return AllergyResult(status="safe", reason=reason)
+
+    reasons = {
+        "pet_allergy_unknown": "강아지 알레르기 정보가 등록되지 않았습니다.",
+        "no_ingredients": "상품 원료 정보를 확인할 수 없습니다.",
+        "unlisted_allergy": "사전에 없는 알레르기 항목이 있어 원료표를 직접 확인해 주세요.",
+        "unread_ingredient": "상품 원료 표기를 확인할 수 없습니다.",
+        "egg_with_chicken": "닭 알레르기가 있어 계란 원료는 보호자 확인이 필요합니다.",
+    }
+    unknown: list[str] = []
+    if verdict.reason == "no_ingredients":
+        unknown = ["원료 미기재"]
+    elif verdict.reason in ("unread_ingredient", "egg_with_chicken"):
+        unknown = [row.raw_name for row in verdict.ingredients if row.verdict == "unknown"]
+    return AllergyResult(
+        status="unknown",
+        unknown_ingredients=unknown,
+        reason=reasons.get(verdict.reason or "", "원료 알레르기를 확인할 수 없습니다."),
+    )
+
+
+def _judge_requested_exclusions(
+    product: ProductDetail, extra_excluded_names: list[str], alias_map: dict[str, str]
+) -> AllergyResult | None:
     target_codes: set[str] = set()
     target_names: set[str] = set()
-    has_unmapped_pet_allergy = False
-
-    if pet is not None and pet.allergy_status == "has":
-        for entry in pet.allergies:
-            norm = normalize_name(entry.name)
-            resolved = entry.code or (alias_map.get(norm) if norm else None)
-            if resolved:
-                target_codes.add(resolved)
-            else:
-                has_unmapped_pet_allergy = True
-            if norm:
-                target_names.add(norm)
-
     for raw_excl in extra_excluded_names:
         norm = normalize_name(raw_excl)
         if not norm:
@@ -342,20 +390,9 @@ def judge_allergy_default(
             target_codes.add(resolved)
         target_names.add(norm)
 
-    if not target_codes and not target_names:
-        if pet is None:
-            return AllergyResult(
-                status="unknown",
-                reason="반려동물을 선택하면 알레르기를 확인할 수 있습니다.",
-            )
-        if pet.allergy_status == "none":
-            return AllergyResult(status="safe", reason="등록된 알레르기 없음")
-        return AllergyResult(
-            status="unknown",
-            reason="강아지 알레르기 정보가 등록되지 않았습니다.",
-        )
+    if not target_names:
+        return None
 
-    product = record.detail
     if product.ingredients:
         entries = [(ing.ingredient_code, ing.raw_name) for ing in product.ingredients]
     elif product.raw_ingredients and product.raw_ingredients.strip():
@@ -408,12 +445,7 @@ def judge_allergy_default(
             unknown_ingredients=unknown,
             reason=f"미확인 원료 표기: {', '.join(unknown)}",
         )
-    if has_unmapped_pet_allergy:
-        return AllergyResult(
-            status="unknown",
-            reason="사전에 없는 알레르기 항목이 있어 원료표를 직접 확인해 주세요.",
-        )
-    return AllergyResult(status="safe", reason="확인된 알레르기/제외 원료 없음")
+    return AllergyResult(status="safe", reason="확인된 요청 제외 원료 없음")
 
 
 def _classify_review_sentiment(review: Review) -> bool | None:
@@ -616,7 +648,7 @@ def load_visible_products(
             brand=product.brand,
             category=product.category,
             price=product.price,
-            image_url=image_url(product.s3_key),
+            image_url=build_public_image_url(product.s3_key),
             is_sold_out=is_sold_out,
             sizes=sizes_by_product[product.id],
             options=options,
@@ -666,7 +698,7 @@ def build_db_ports(
         judge_size=lambda record, pet: judge_size_via_service(
             record, pet, check_purchase_option=clothing_turn or check_purchase_option
         ),
-        judge_allergy=lambda record, pet, extra: judge_allergy_default(
+        judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
             record, pet, extra, alias_map
         ),
         read_reviews=(

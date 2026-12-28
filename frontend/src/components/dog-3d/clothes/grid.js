@@ -7,6 +7,12 @@ export const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+/** 고르게 늘어놓은 값들 사이의 값. t = 0이면 첫 값, 1이면 마지막 값 */
+export const lerpList = (list, t) => {
+  const u = clamp(t, 0, 1) * (list.length - 1),
+    i = Math.min(list.length - 2, u | 0);
+  return mix(list[i], list[i + 1], u - i);
+};
 
 /** 가로는 이어지고(관) 세로는 끝에서 멈추는 격자를 부드럽게 한다. sr·sc = 세로·가로로 번지는 정도(칸) */
 export function blur(grid, rows, cols, sr, sc) {

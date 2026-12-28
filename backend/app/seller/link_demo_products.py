@@ -4,8 +4,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import engine
-from app.products.models import Product
 from app.products.seed import load_products
+from app.products.service import lock_products
 from app.seller.models import SellerProductConfig, SellerStore
 from app.seller.seed import DEMO_SELLER_EMAIL
 from app.users.models import User
@@ -13,6 +13,11 @@ from app.users.models import User
 
 def link_demo_products(db: Session) -> int:
     """호출자가 트랜잭션을 관리한다. 같은 스토어의 동시 실행은 순서대로 처리한다."""
+    targets = {row.product_id: row.name for row in load_products()}
+    if len(targets) != 18:
+        raise ValueError("초기 상품 UUID 18개를 확인하세요.")
+    ids = lock_products(db, targets.keys())
+
     store_id = db.execute(
         select(SellerStore.id)
         .join(User, User.id == SellerStore.user_id)
@@ -22,10 +27,6 @@ def link_demo_products(db: Session) -> int:
     if store_id is None:
         raise ValueError("데모 스토어가 없습니다. python -m app.seller.seed 실행 후 확인하세요.")
 
-    targets = {row.product_id: row.name for row in load_products()}
-    if len(targets) != 18:
-        raise ValueError("초기 상품 UUID 18개를 확인하세요.")
-    ids = set(db.scalars(select(Product.id).where(Product.id.in_(targets))))
     missing = targets.keys() - ids
     if missing:
         names = ", ".join(f"{targets[pid]} ({pid})" for pid in sorted(missing))
