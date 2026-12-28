@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Card } from "@/components/Card";
 import { useSellerOrders, type SellerOrderTab } from "../hooks/useSellerOrders";
-import { SELLER_ORDERS_PAGE_META } from "../ordersConstants";
-import type { SellerOrder } from "../ordersTypes";
+import { formatShipment, SELLER_ORDERS_PAGE_META } from "../ordersConstants";
+import type { SellerOrder, ShipmentSelector } from "../ordersTypes";
 import { OrderDetailDialog } from "./OrderDetailDialog";
 import { SellerFrame } from "./SellerFrame";
 import { SellerOrderConfirmDialog } from "./SellerOrderConfirmDialog";
@@ -138,7 +138,7 @@ export function SellerOrdersPage() {
     );
   }
 
-  if (ordersState.loadError) {
+  if (ordersState.loadError && !ordersState.actionMessage) {
     return (
       <SellerFrame
         {...SELLER_ORDERS_PAGE_META}
@@ -154,7 +154,7 @@ export function SellerOrdersPage() {
           <p className="text-sm text-(--sub)">{ordersState.loadError}</p>
           <button
             type="button"
-            onClick={ordersState.retryLoad}
+            onClick={ordersState.reloadOrders}
             className="cursor-pointer rounded-xl bg-(--brand) px-4 py-2 text-sm font-bold text-white"
           >
             다시 시도
@@ -177,12 +177,12 @@ export function SellerOrdersPage() {
     });
   };
 
-  const requestDeliver = (order: SellerOrder) => {
+  const requestDeliver = (order: SellerOrder, shipment: ShipmentSelector) => {
     setPendingConfirm({
       title: "배송 완료로 처리할까요?",
-      description: `${order.orderCode}\n\n배송 완료 처리 후에는 상태를 되돌리거나 송장번호를 수정할 수 없습니다.`,
+      description: `${order.orderCode}\n${formatShipment(shipment)}\n\n이 배송 건만 완료 처리됩니다. 처리 후에는 상태를 되돌리거나 송장번호를 수정할 수 없습니다.`,
       confirmLabel: "배송 완료",
-      onConfirm: () => { void ordersState.handleDeliverOrder(order.orderId); },
+      onConfirm: () => { void ordersState.handleDeliverOrder(order.orderId, shipment); },
     });
   };
 
@@ -206,6 +206,15 @@ export function SellerOrdersPage() {
           <p role="status" className="mb-3 rounded-xl border border-safe bg-safe-soft px-4 py-2.5 text-xs font-bold text-safe">
             {ordersState.actionMessage}
           </p>
+        )}
+
+        {ordersState.loadError && (
+          <div role="alert" className="mb-3 flex items-center gap-3 rounded-xl border border-(--line) px-4 py-2.5 text-xs">
+            <span>주문 목록을 갱신하지 못했어요. {ordersState.loadError}</span>
+            <button type="button" onClick={ordersState.reloadOrders} className="shrink-0 font-bold text-(--brand)">
+              목록 다시 불러오기
+            </button>
+          </div>
         )}
 
         {ordersState.isRefreshing && (
@@ -236,7 +245,7 @@ export function SellerOrdersPage() {
                   <SellerOrdersTableRow
                     key={order.orderId}
                     order={order}
-                    busy={ordersState.busyOrderId === order.orderId}
+                    busy={ordersState.busyOrderId !== null || ordersState.isRefreshing || Boolean(ordersState.loadError)}
                     error={ordersState.rowErrors[order.orderId]}
                     onClearError={ordersState.clearRowError}
                     onSetError={ordersState.setRowError}

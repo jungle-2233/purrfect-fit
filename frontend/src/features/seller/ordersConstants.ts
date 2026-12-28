@@ -1,4 +1,4 @@
-import type { SellerOrderStatus } from "./ordersTypes";
+import type { SellerOrder, SellerOrderStatus, ShipmentSelector } from "./ordersTypes";
 import type { SellerBadgeTone } from "./components/SellerStatusBadge";
 
 export const SELLER_CARRIERS = [
@@ -13,6 +13,20 @@ export const DEFAULT_SELLER_COURIER = SELLER_CARRIERS[0];
 export const ORDERS_PAGE_SIZE = 20;
 
 const TRACKING_NUMBER_PATTERN = /^[0-9-]{8,20}$/;
+
+export function listShippingShipments(items: SellerOrder["items"]) {
+  const shipments = new Map<string, ShipmentSelector>();
+  for (const { status, carrier, trackingNumber } of items) {
+    if (status === "shipping") {
+      shipments.set(JSON.stringify([carrier, trackingNumber]), { carrier, trackingNumber });
+    }
+  }
+  return Array.from(shipments, ([key, shipment]) => ({ key, shipment }));
+}
+
+export function formatShipment({ carrier, trackingNumber }: ShipmentSelector): string {
+  return `${carrier || "택배사 미입력"} · ${trackingNumber || "송장번호 미입력"}`;
+}
 
 export function validateTrackingInput(carrier: string, trackingNumber: string): string | null {
   const trimmedCarrier = carrier.trim();

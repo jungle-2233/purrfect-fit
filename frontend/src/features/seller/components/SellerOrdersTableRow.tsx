@@ -6,10 +6,12 @@ import {
   DEFAULT_SELLER_COURIER,
   SELLER_CARRIERS,
   formatOrderDateTime,
+  formatShipment,
   getOrderStatusBadgeProps,
+  listShippingShipments,
   validateTrackingInput,
 } from "../ordersConstants";
-import type { SellerOrder } from "../ordersTypes";
+import type { SellerOrder, ShipmentSelector } from "../ordersTypes";
 import { SellerStatusBadge } from "./SellerStatusBadge";
 
 interface Props {
@@ -20,8 +22,10 @@ interface Props {
   onSetError: (orderId: string, message: string) => void;
   onConfirm: (orderId: string) => Promise<boolean>;
   onRequestShip: (order: SellerOrder, carrier: string, trackingNumber: string) => void;
-  onUpdateTracking: (orderId: string, carrier: string, trackingNumber: string) => Promise<boolean>;
-  onRequestDeliver: (order: SellerOrder) => void;
+  onUpdateTracking: (
+    orderId: string, shipment: ShipmentSelector, carrier: string, trackingNumber: string,
+  ) => Promise<boolean>;
+  onRequestDeliver: (order: SellerOrder, shipment: ShipmentSelector) => void;
   onOpenDetail: (order: SellerOrder) => void;
 }
 
@@ -78,23 +82,21 @@ export function SellerOrdersTableRow({
   onRequestDeliver,
   onOpenDetail,
 }: Props) {
-  const shippingItem = order.items.find((item) => item.status === "shipping");
+  const shipments = listShippingShipments(order.items);
   const [carrier, setCarrier] = useState<string>(DEFAULT_SELLER_COURIER);
   const [trackingNumber, setTrackingNumber] = useState("");
-  const [editingTracking, setEditingTracking] = useState(false);
-  const [editCarrier, setEditCarrier] = useState<string>(
-    shippingItem?.carrier ?? DEFAULT_SELLER_COURIER,
-  );
-  const [editTracking, setEditTracking] = useState(shippingItem?.trackingNumber ?? "");
+  const [editingShipmentKey, setEditingShipmentKey] = useState<string | null>(null);
+  const [editCarrier, setEditCarrier] = useState<string>(DEFAULT_SELLER_COURIER);
+  const [editTracking, setEditTracking] = useState("");
 
   const badge = getOrderStatusBadgeProps(order.status);
   const firstItem = order.items[0];
   const extraCount = order.items.length > 1 ? ` 외 ${order.items.length - 1}건` : "";
   const hasNewItems = order.items.some((item) => item.status === "new");
   const hasPreparingItems = order.items.some((item) => item.status === "preparing");
-  const hasShippingItems = Boolean(shippingItem);
 
   const handleShipSubmit = () => {
+    if (busy) return;
     const message = validateTrackingInput(carrier, trackingNumber);
     if (message) {
       onSetError(order.orderId, message);
@@ -104,14 +106,17 @@ export function SellerOrdersTableRow({
     onRequestShip(order, carrier.trim(), trackingNumber.trim());
   };
 
-  const handleSaveTracking = async () => {
-    const message = validateTrackingInput(editCarrier, editTracking);
-    if (message) {
-      onSetError(order.orderId, message);
-      return;
-    }
-    const ok = await onUpdateTracking(order.orderId, editCarrier.trim(), editTracking.trim());
-    if (ok) setEditingTracking(false);
+  const handleSaveTracking = async (shipment: ShipmentSelector) => {
+    if (busy) return;
+    const ok = await onUpdateTracking(order.orderId, shipment, editCarrier, editTracking);
+    if (ok) setEditingShipmentKey(null);
+  };
+
+  const startTrackingEdit = (key: string, shipment: ShipmentSelector) => {
+    setEditingShipmentKey(key);
+    setEditCarrier(shipment.carrier ?? DEFAULT_SELLER_COURIER);
+    setEditTracking(shipment.trackingNumber ?? "");
+    onClearError(order.orderId);
   };
 
   return (
@@ -152,7 +157,7 @@ export function SellerOrdersTableRow({
           <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
             {hasNewItems && (
               <button type="button" disabled={busy} onClick={() => void onConfirm(order.orderId)} className="h-8 shrink-0 cursor-pointer rounded-lg bg-(--brand) px-3 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
-                {busy ? "처리 중" : "발주 확인"}
+                발주 확인
               </button>
             )}
             {hasPreparingItems && (
@@ -169,34 +174,7 @@ export function SellerOrdersTableRow({
                 </button>
               </form>
             )}
-            {hasShippingItems && editingTracking && (
-              <form className="flex flex-nowrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void handleSaveTracking(); }}>
-                <TrackingInputs
-                  orderCode={`${order.orderCode} 수정`}
-                  carrier={editCarrier}
-                  trackingNumber={editTracking}
-                  onCarrierChange={(v) => { setEditCarrier(v); onClearError(order.orderId); }}
-                  onTrackingChange={(v) => { setEditTracking(v); onClearError(order.orderId); }}
-                />
-                <button type="submit" disabled={busy} className="h-8 shrink-0 cursor-pointer rounded-lg bg-(--brand) px-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
-                  저장
-                </button>
-                <button type="button" disabled={busy} onClick={() => { setEditingTracking(false); onClearError(order.orderId); }} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2 text-xs font-bold text-(--sub)">
-                  취소
-                </button>
-              </form>
-            )}
-            {hasShippingItems && !editingTracking && (
-              <>
-                <button type="button" disabled={busy} onClick={() => { setEditCarrier(shippingItem?.carrier ?? DEFAULT_SELLER_COURIER); setEditTracking(shippingItem?.trackingNumber ?? ""); setEditingTracking(true); }} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--sub) hover:border-(--brand) disabled:opacity-50">
-                  송장 수정
-                </button>
-                <button type="button" disabled={busy} onClick={() => onRequestDeliver(order)} className="h-8 shrink-0 cursor-pointer rounded-lg border border-safe bg-white px-2.5 text-xs font-bold text-safe hover:bg-safe-soft disabled:opacity-50">
-                  배송 완료
-                </button>
-              </>
-            )}
-            {!hasNewItems && !hasPreparingItems && !hasShippingItems && order.carrier && order.trackingNumber && (
+            {!hasNewItems && !hasPreparingItems && shipments.length === 0 && order.carrier && order.trackingNumber && (
               <span className="text-[11px] tabular-nums whitespace-nowrap text-(--sub)">
                 {order.carrier} {order.trackingNumber}
               </span>
@@ -205,11 +183,37 @@ export function SellerOrdersTableRow({
               상세
             </button>
           </div>
-          {!hasNewItems && !hasPreparingItems && hasShippingItems && !editingTracking && order.carrier && order.trackingNumber && (
-            <span className="text-[11px] tabular-nums whitespace-nowrap text-(--sub)">
-              {order.carrier} {order.trackingNumber}
-            </span>
-          )}
+          {shipments.map(({ key, shipment }) => (
+            <div key={key} role="group" aria-label={`${order.orderCode} 배송 ${formatShipment(shipment)}`} className="flex flex-wrap items-center justify-end gap-1.5">
+              <span className="text-[11px] tabular-nums text-(--sub)">{formatShipment(shipment)}</span>
+              {editingShipmentKey === key ? (
+                <form className="flex flex-nowrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void handleSaveTracking(shipment); }}>
+                  <TrackingInputs
+                    orderCode={`${order.orderCode} 수정`}
+                    carrier={editCarrier}
+                    trackingNumber={editTracking}
+                    onCarrierChange={(v) => { setEditCarrier(v); onClearError(order.orderId); }}
+                    onTrackingChange={(v) => { setEditTracking(v); onClearError(order.orderId); }}
+                  />
+                  <button type="submit" disabled={busy} className="h-8 shrink-0 cursor-pointer rounded-lg bg-(--brand) px-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
+                    저장
+                  </button>
+                  <button type="button" onClick={() => { setEditingShipmentKey(null); onClearError(order.orderId); }} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2 text-xs font-bold text-(--sub)">
+                    취소
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <button type="button" disabled={busy} onClick={() => startTrackingEdit(key, shipment)} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--sub) hover:border-(--brand) disabled:opacity-50">
+                    송장 수정
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => onRequestDeliver(order, shipment)} className="h-8 shrink-0 cursor-pointer rounded-lg border border-safe bg-white px-2.5 text-xs font-bold text-safe hover:bg-safe-soft disabled:opacity-50">
+                    배송 완료
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
         </div>
         {error && (
           <div className="mt-1 text-right">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { ApiError } from "@/lib/apiClient";
 import { fetchSellerDashboard } from "../api";
 import {
   confirmSellerOrder,
@@ -10,7 +11,7 @@ import {
   updateSellerOrderTracking,
 } from "../ordersApi";
 import { ORDERS_PAGE_SIZE, validateTrackingInput } from "../ordersConstants";
-import type { SellerOrder, SellerOrderCounts, SellerOrderStatus } from "../ordersTypes";
+import type { SellerOrder, SellerOrderCounts, SellerOrderStatus, ShipmentSelector } from "../ordersTypes";
 import type { SellerDashboardBadges } from "../types";
 
 export type SellerOrderTab = "all" | SellerOrderStatus;
@@ -25,12 +26,12 @@ function removeOrderError(prev: Record<string, string>, orderId: string): Record
 }
 
 function useOrderFulfillmentActions(params: {
-  refreshAfterMutation: () => Promise<void>;
+  reloadOrders: () => void;
   setRowErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setActionMessage: Dispatch<SetStateAction<string | null>>;
   setBusyOrderId: Dispatch<SetStateAction<string | null>>;
 }) {
-  const { refreshAfterMutation, setRowErrors, setActionMessage, setBusyOrderId } = params;
+  const { reloadOrders, setRowErrors, setActionMessage, setBusyOrderId } = params;
 
   const clearRowError = useCallback((orderId: string) => {
     setRowErrors((prev) => removeOrderError(prev, orderId));
@@ -52,17 +53,18 @@ function useOrderFulfillmentActions(params: {
       setBusyOrderId(orderId);
       try {
         const updated = await action();
-        await refreshAfterMutation();
         setActionMessage(buildMessage(updated));
+        reloadOrders();
         return true;
       } catch (err: unknown) {
         setRowError(orderId, err instanceof Error ? err.message : fallbackError);
+        if (err instanceof ApiError && err.status === 409) reloadOrders();
         return false;
       } finally {
         setBusyOrderId(null);
       }
     },
-    [clearRowError, refreshAfterMutation, setActionMessage, setBusyOrderId, setRowError],
+    [clearRowError, reloadOrders, setActionMessage, setBusyOrderId, setRowError],
   );
 
   const handleConfirmOrder = useCallback(
@@ -94,7 +96,7 @@ function useOrderFulfillmentActions(params: {
   );
 
   const handleUpdateTracking = useCallback(
-    async (orderId: string, carrier: string, trackingNumber: string) => {
+    async (orderId: string, shipment: ShipmentSelector, carrier: string, trackingNumber: string) => {
       const message = validateTrackingInput(carrier, trackingNumber);
       if (message) {
         setRowError(orderId, message);
@@ -102,7 +104,11 @@ function useOrderFulfillmentActions(params: {
       }
       return runOrderAction(
         orderId,
-        () => updateSellerOrderTracking(orderId, { carrier: carrier.trim(), trackingNumber: trackingNumber.trim() }),
+        () => updateSellerOrderTracking(orderId, {
+          shipment,
+          carrier: carrier.trim(),
+          trackingNumber: trackingNumber.trim(),
+        }),
         (updated) => `주문(${updated.orderCode}) 송장 정보를 수정했어요.`,
         "송장 정보 수정에 실패했어요.",
       );
@@ -111,10 +117,10 @@ function useOrderFulfillmentActions(params: {
   );
 
   const handleDeliverOrder = useCallback(
-    (orderId: string) =>
+    (orderId: string, shipment: ShipmentSelector) =>
       runOrderAction(
         orderId,
-        () => deliverSellerOrder(orderId),
+        () => deliverSellerOrder(orderId, shipment),
         (updated) => `주문(${updated.orderCode}) 배송 완료 처리를 완료했어요.`,
         "배송 완료 처리에 실패했어요.",
       ),
@@ -149,6 +155,7 @@ export function useSellerOrders() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const hasLoadedRef = useRef(false);
+  const dashboardReloadKey = useRef(-1);
   const debouncedQueryRef = useRef("");
 
   const setStatusTab = useCallback((next: SellerOrderTab) => {
@@ -172,15 +179,14 @@ export function useSellerOrders() {
 
   useEffect(() => {
     let active = true;
-    const isInitialLoad = !hasLoadedRef.current;
     const offset = (page - 1) * ORDERS_PAGE_SIZE;
 
     const load = async () => {
-      if (!isInitialLoad) setIsRefreshing(true);
+      if (hasLoadedRef.current) setIsRefreshing(true);
       try {
         const [ordersRes, dashboardRes] = await Promise.all([
           fetchSellerOrders({ status: statusTab, q: debouncedQuery, limit: ORDERS_PAGE_SIZE, offset }),
-          isInitialLoad ? loadDashboardMeta() : Promise.resolve(null),
+          dashboardReloadKey.current !== reloadKey ? loadDashboardMeta() : Promise.resolve(null),
         ]);
         if (!active) return;
 
@@ -189,10 +195,12 @@ export function useSellerOrders() {
         setCounts(ordersRes.counts);
         setTotalCount(ordersRes.totalCount);
         if (dashboardRes) {
+          dashboardReloadKey.current = reloadKey;
           setStoreName(dashboardRes.store.storeName);
           setBadges(dashboardRes.badges);
         }
         setLoadError(null);
+        setPage(Math.min(page, Math.max(1, Math.ceil(ordersRes.totalCount / ORDERS_PAGE_SIZE))));
       } catch (err: unknown) {
         if (!active) return;
         setLoadError(err instanceof Error ? err.message : "주문 목록을 불러오지 못했어요.");
@@ -208,37 +216,19 @@ export function useSellerOrders() {
     return () => { active = false; };
   }, [statusTab, debouncedQuery, page, reloadKey, loadDashboardMeta]);
 
-  const refreshAfterMutation = useCallback(async () => {
-    const offset = (page - 1) * ORDERS_PAGE_SIZE;
-    const [ordersRes, dashboardRes] = await Promise.all([
-      fetchSellerOrders({ status: statusTab, q: debouncedQuery, limit: ORDERS_PAGE_SIZE, offset }),
-      loadDashboardMeta(),
-    ]);
-    if (ordersRes.orders.length === 0 && ordersRes.totalCount > 0 && page > 1) {
-      setPage(Math.max(1, Math.ceil(ordersRes.totalCount / ORDERS_PAGE_SIZE)));
-    }
-    setOrders(ordersRes.orders);
-    setCounts(ordersRes.counts);
-    setTotalCount(ordersRes.totalCount);
-    if (dashboardRes) {
-      setStoreName(dashboardRes.store.storeName);
-      setBadges(dashboardRes.badges);
-    }
-  }, [statusTab, debouncedQuery, page, loadDashboardMeta]);
+  const reloadOrders = useCallback(() => {
+    if (!hasLoadedRef.current) setLoading(true);
+    else setIsRefreshing(true);
+    setLoadError(null);
+    setReloadKey((prev) => prev + 1);
+  }, []);
 
   const actions = useOrderFulfillmentActions({
-    refreshAfterMutation,
+    reloadOrders,
     setRowErrors,
     setActionMessage,
     setBusyOrderId,
   });
-
-  const retryLoad = useCallback(() => {
-    setLoading(true);
-    setLoadError(null);
-    hasLoadedRef.current = false;
-    setReloadKey((prev) => prev + 1);
-  }, []);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / ORDERS_PAGE_SIZE));
 
@@ -262,7 +252,7 @@ export function useSellerOrders() {
     busyOrderId,
     rowErrors,
     actionMessage,
-    retryLoad,
+    reloadOrders,
     ...actions,
   };
 }

@@ -3,6 +3,7 @@ import type {
   SellerOrder,
   SellerOrderStatus,
   SellerOrdersResponse,
+  ShipmentSelector,
   ShipSellerOrderPayload,
 } from "./ordersTypes";
 
@@ -50,7 +51,7 @@ export function shipSellerOrder(
 
 export function updateSellerOrderTracking(
   orderId: string,
-  payload: ShipSellerOrderPayload,
+  payload: ShipSellerOrderPayload & { shipment: ShipmentSelector },
 ): Promise<SellerOrder> {
   return apiRequest<SellerOrder>(`/api/seller/orders/${encodeURIComponent(orderId)}/tracking`, {
     method: "PATCH",
@@ -58,8 +59,12 @@ export function updateSellerOrderTracking(
   });
 }
 
-export function deliverSellerOrder(orderId: string): Promise<SellerOrder> {
+export function deliverSellerOrder(
+  orderId: string,
+  shipment: ShipmentSelector,
+): Promise<SellerOrder> {
   return apiRequest<SellerOrder>(`/api/seller/orders/${encodeURIComponent(orderId)}/deliver`, {
     method: "POST",
+    body: { shipment },
   });
 }

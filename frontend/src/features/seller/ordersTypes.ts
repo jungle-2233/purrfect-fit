@@ -60,3 +60,5 @@ export interface ShipSellerOrderPayload {
   carrier: string;
   trackingNumber: string;
 }
+
+export type ShipmentSelector = Pick<SellerOrderItem, "carrier" | "trackingNumber">;
