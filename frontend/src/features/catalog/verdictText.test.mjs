@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
+const src = new URL("../../", import.meta.url);
 registerHooks({
-  resolve: (name, context, next) => next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context),
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL(`${name.slice(2)}.ts`, src).href, context);
+    return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
+  },
 });
 const { verdictText, tableNote } = await import("./verdictText.ts");
 const { readIngredients } = await import("./ingredientNames.ts");

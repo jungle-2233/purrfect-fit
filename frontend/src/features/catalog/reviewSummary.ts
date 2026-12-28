@@ -1,5 +1,5 @@
 import { CHOICES } from "@/entities/review/answers";
-import { withParticle } from "./particle";
+import { withParticle } from "@/lib/particle";
 import type { CloseFit, ProductReview, ReviewSummary } from "./types";
 
 /** 같은 아이가 쓴 후기는 한 마리로 센다. 아이를 모르는 후기는 후기 하나를 한 마리로 센다. */

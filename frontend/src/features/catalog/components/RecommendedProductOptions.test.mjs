@@ -10,7 +10,7 @@ const dependencies = {
   "../hooks/useMemberDog": `
     export const useMemberDog = () => ({ profile: { status: "ready", dog: { petId: "kong" } } });
   `,
-  "../hooks/useSizeVerdict": `
+  "@/entities/product/useSizeVerdict": `
     export const useSizeVerdict = () => ({
       status: "ready",
       verdict: { sizes: [{ sizeId: "M", verdict: "fit" }] },
