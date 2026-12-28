@@ -13,9 +13,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # These are the four tables created by PostgresConversationStore 1.0.0 on first use.
-    op.execute("DROP TABLE IF EXISTS pet_agent_harness.pet_agent_conv_branches")
-    op.execute("DROP TABLE IF EXISTS pet_agent_harness.pet_agent_conv_records")
-    op.execute("DROP TABLE IF EXISTS pet_agent_harness.pet_agent_conv_entries")
-    op.execute("DROP TABLE IF EXISTS pet_agent_harness.pet_agent_conv_messages")
-    op.execute("DROP SCHEMA pet_agent_harness")
+    # Older installations may already contain tables created by the store.
+    op.execute("DROP SCHEMA pet_agent_harness RESTRICT")
