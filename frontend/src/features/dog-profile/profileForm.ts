@@ -1,4 +1,5 @@
 import { imagesOf, imageUrlOf } from "@/entities/pet/images";
+import { numberFields } from "@/entities/pet/numberFields";
 import type { DogProfile, DogProfileInput } from "@/entities/pet/types";
 import { ageOn, monthsOn, toDateString } from "@/lib/date";
 import { numberError } from "@/lib/numberError";
@@ -21,14 +22,6 @@ export const emptyForm: DogProfileForm = {
   dislikes: [],
   images: [],
 };
-
-const numberFields = [
-  // max보다 크면 잘못 적었을 수 있어 저장할 때 한 번 더 묻는다. 넉넉하게 잡은 값이라 막지는 않는다.
-  { key: "weightKg", label: "몸무게", unit: "kg", max: 100 },
-  { key: "neckCm", label: "목둘레", unit: "cm", max: 100 },
-  { key: "chestCm", label: "가슴둘레", unit: "cm", max: 150 },
-  { key: "backCm", label: "등 길이", unit: "cm", max: 120 },
-] as const;
 
 function birthDateFromMonths(months: number, today: string): string {
   const [year, month, day] = today.split("-").map(Number);
@@ -94,13 +87,6 @@ const STEP_FIELDS: Record<number, (keyof FormErrors)[]> = {
 export function validateStep(form: DogProfileForm, step: number, today: string): FormErrors {
   const errors = validate(form, today);
   return Object.fromEntries(Object.entries(errors).filter(([key]) => STEP_FIELDS[step].includes(key as keyof FormErrors)));
-}
-
-/** 이번에 고친 치수 가운데 너무 큰 값. 예: ["가슴둘레 380cm"] */
-export function hugeNumbers(next: DogProfileInput, saved: DogProfile | null): string[] {
-  return numberFields
-    .filter(({ key, max }) => (next[key] ?? 0) > max && next[key] !== saved?.[key])
-    .map(({ key, label, unit }) => `${label} ${next[key]}${unit}`);
 }
 
 /** validate를 통과한 값만 넣는다. */

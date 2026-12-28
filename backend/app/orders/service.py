@@ -16,8 +16,10 @@ from app.core.db import DbSession
 from app.orders.models import Order, OrderItem
 from app.orders.schemas import CheckoutInput, PurchaseRead
 from app.products.models import Product, ProductOption
+from app.products.service import lock_products
 from app.reviews.models import Review
 from app.reviews.service import questions_for
+from app.seller.models import SellerProductConfig
 
 
 @dataclass(frozen=True)
@@ -181,19 +183,32 @@ def _check_items(
             raise OrderValidationError("상품 단가를 확인해 주세요.")
         quantities[line.option_id] += line.quantity
 
+    product_ids = {line.product_id for line in selections}
+    if deduct:
+        product_ids = lock_products(db, product_ids)
     query = (
-        select(ProductOption, Product.price, Product.name)
+        select(ProductOption, Product.price, Product.name, SellerProductConfig.sale_status)
         .join(Product, Product.id == ProductOption.product_id)
-        .where(ProductOption.id.in_(quantities), ProductOption.is_active, Product.is_active)
+        .outerjoin(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+        .where(
+            Product.id.in_(product_ids),
+            ProductOption.id.in_(quantities),
+            ProductOption.is_active,
+            Product.is_active,
+        )
     )
     if deduct:
         # 장바구니 순서가 달라도 같은 순서로 잠그고, 세션에 남은 이전 재고를 갱신한다.
         query = (
             query.order_by(Product.id, ProductOption.id)
-            .with_for_update()
+            .with_for_update(of=ProductOption)
             .execution_options(populate_existing=True)
         )
-    options = {option.id: (option, price, name) for option, price, name in db.execute(query)}
+    options = {
+        option.id: (option, price, name)
+        for option, price, name, sale_status in db.execute(query)
+        if sale_status not in {"sold_out", "pending_review"}
+    }
     subtotal = 0
     issues = []
     for line in selections:
