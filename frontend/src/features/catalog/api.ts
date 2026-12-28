@@ -24,3 +24,9 @@ export function fetchReviewSummary(productId: string, petId: string) {
   const query = new URLSearchParams({ petId });
   return apiRequest<ReviewSummary>(`/api/products/${encodeURIComponent(productId)}/review-summary?${query}`, { cache: "no-store" });
 }
+
+/** 요약 글이 없으면 서버가 AI로 만들어 저장한다. 몇 초에서 길게는 1분쯤 걸린다. */
+export function createReviewSummary(productId: string, petId: string) {
+  const query = new URLSearchParams({ petId });
+  return apiRequest<ReviewSummary>(`/api/products/${encodeURIComponent(productId)}/review-summary?${query}`, { method: "POST" });
+}
