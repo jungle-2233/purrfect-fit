@@ -12,8 +12,8 @@ export type ClothingVerdict = {
   link?: { href: string; text: string };
   /** "추천 사이즈" 칸의 글. needsCheck면 주의 색으로 보여 준다. */
   size: { text: string; needsCheck: boolean };
-  /** 미리 골라 둘 추천 사이즈 이름 */
-  recommended: string | null;
+  /** 미리 골라 둘 추천 사이즈 */
+  recommendedSizeId: string | null;
 };
 
 /** 판정은 서버가 한다. 아이 프로필과 판정을 불러온 상태를 상세 창에 쓸 글로 바꾸기만 한다. */
@@ -23,7 +23,7 @@ export function clothingVerdict(
   item: PurchaseProduct,
 ): ClothingVerdict {
   const notice = (title: string, size: string, more: Partial<ClothingVerdict> = {}): ClothingVerdict =>
-    ({ title, lines: [], size: { text: size, needsCheck: true }, recommended: null, ...more });
+    ({ title, lines: [], size: { text: size, needsCheck: true }, recommendedSizeId: null, ...more });
 
   if (profile.status === "loading") return notice("우리 아이 정보를 확인하는 중이에요.", "확인하는 중", { role: "status" });
   if (profile.status === "failed") return notice("아이 프로필을 불러오지 못했어요. 새로고침해 주세요.", "불러오지 못했어요", { role: "alert" });
@@ -47,6 +47,6 @@ export function clothingVerdict(
     badge: { text: badge, verdict: verdict.verdict },
     link: { href: "/dog-profile", text: missing.length > 0 ? "아이 치수 넣기" : "아이 치수 고치기" },
     size: { text, needsCheck: !canBuy },
-    recommended: verdict.sizes.find(({ sizeId }) => sizeId === verdict.recommendedSizeId)?.sizeLabel ?? null,
+    recommendedSizeId: verdict.recommendedSizeId,
   };
 }

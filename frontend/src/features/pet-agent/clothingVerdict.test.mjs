@@ -36,25 +36,25 @@ test("프로필과 판정을 기다리거나 못 읽으면 추천하지 않고 �
   ];
   for (const [profile, state, role, href] of cases) {
     const view = clothingVerdict(profile, state, item);
-    assert.deepEqual([view.role, view.link?.href, view.badge, view.recommended], [role, href, undefined, null]);
+    assert.deepEqual([view.role, view.link?.href, view.badge, view.recommendedSizeId], [role, href, undefined, null]);
   }
 });
 
 test("맞으면 추천 사이즈를 골라 두고, 품절이면 주의로 알린다", () => {
   const state = judged("fit", { recommendedSizeId: "m" });
   const view = clothingVerdict(ready, state, item);
-  assert.deepEqual([view.badge.text, view.recommended, view.size], ["맞음", "M", { text: "M", needsCheck: false }]);
+  assert.deepEqual([view.badge.text, view.recommendedSizeId, view.size], ["맞음", "m", { text: "M", needsCheck: false }]);
   const soldOut = clothingVerdict(ready, state, { ...item, soldOut: true });
-  assert.deepEqual([soldOut.recommended, soldOut.size.needsCheck], ["M", true]);
+  assert.deepEqual([soldOut.recommendedSizeId, soldOut.size.needsCheck], ["m", true]);
 });
 
 test("안 맞으면 가장 가까운 사이즈를 추천으로 쓰지 않는다", () => {
   const view = clothingVerdict(ready, judged("unfit", { closestSizeId: "m" }, { verdict: "unfit", slackCm: -3 }), item);
-  assert.deepEqual([view.badge.text, view.recommended, view.size.needsCheck], ["안 맞음", null, true]);
+  assert.deepEqual([view.badge.text, view.recommendedSizeId, view.size.needsCheck], ["안 맞음", null, true]);
   assert.match(view.lines[0], /가슴이 3cm 작아요/);
 });
 
 test("아이 치수가 없으면 치수를 넣으라고 안내한다", () => {
   const view = clothingVerdict({ ...ready, dog: { ...dog, chestCm: null } }, judged("unknown", {}, { verdict: "unknown", slackCm: null }), item);
-  assert.deepEqual([view.badge.text, view.link.text, view.recommended], ["모름", "아이 치수 넣기", null]);
+  assert.deepEqual([view.badge.text, view.link.text, view.recommendedSizeId], ["모름", "아이 치수 넣기", null]);
 });

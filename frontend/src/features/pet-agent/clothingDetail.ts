@@ -28,7 +28,7 @@ function measurements(size: ProductSize) {
   ].map(([key, value]) => key + " " + value).join(" / ");
 }
 
-export function clothingDetail(data: Pick<ProductDetail, "tags" | "options" | "sizes" | "rawMaterials" | "price">) {
+export function clothingDetail(data: Pick<ProductDetail, "tags" | "options" | "sizes" | "rawMaterials" | "rawIngredients" | "price">) {
   const tags = new Set(data.tags);
   const sizes = data.sizes.map(size => ({ name: size.sizeLabel, measurement: measurements(size) }));
   const labels = new Set(sizes.map(size => size.name.trim().toUpperCase()));
@@ -43,6 +43,7 @@ export function clothingDetail(data: Pick<ProductDetail, "tags" | "options" | "s
     sizes,
     price: data.price.toLocaleString("ko-KR") + "원",
     material: data.rawMaterials?.trim() || unknown,
+    ingredients: data.rawIngredients?.trim() || unknown,
     wearing: wearingTags.filter(([code, label]) => tags.has(code) || tags.has(label))
       .map(([, label]) => label).join(" · ") || unknown,
     harness: tags.has("harness_compatible") || tags.has("하네스 호환") ? "호환" : unknown,

@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { categoryName } from "@/entities/product/api";
 import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
 import { clothingVerdict } from "../clothingVerdict";
 import { useClothingDetail } from "../useClothingDetail";
 import { ClothingVerdictPanel } from "./ClothingVerdictPanel";
+import { useProductDialogParts } from "./ProductDialogParts";
 import { SimilarReviewsPanel } from "./SimilarReviewsPanel";
 
+// purchaseProduct가 바꿔 준 화면용 분류 이름
+const CLOTHES = categoryName("clothes");
+const EDIBLE = ["food", "snack", "health"].map(categoryName);
 const panel = "rounded-2xl border border-[#eaded6] p-4";
 const closeStyle = "w-full rounded-2xl border border-brand py-3 font-bold text-brand hover:bg-brand-soft";
 
@@ -24,8 +29,10 @@ function Feature({ title, value, needsCheck = value === "확인 필요" }: { tit
 function DetailBody({ id, close }: { id: string; close: () => void }) {
   const { result, retry } = useClothingDetail(id);
   const profile = useDogProfile();
-  const sizeVerdict = useSizeVerdict(profile.status === "ready" ? profile.dog : null, id);
-  const [picked, setPicked] = useState<number | null>(null);
+  const { Options, SnackVerdict } = useProductDialogParts();
+  // 먹는 상품이나 가방처럼 사이즈가 없는 상품은 사이즈를 판정하지 않는다.
+  const isSized = typeof result === "object" && result.item.option === "사이즈";
+  const sizeVerdict = useSizeVerdict(isSized && profile.status === "ready" ? profile.dog : null, id);
   if (result === "loading") return <p role="status" className="p-12 text-center">상품 정보를 불러오고 있어요.</p>;
   if (result === "failed") return (
     <div className="space-y-5 py-10 text-center">
@@ -35,50 +42,47 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
     </div>
   );
   const verdict = clothingVerdict(profile, sizeVerdict, result.item);
-  // 직접 고르기 전에는 추천 사이즈를, 추천이 없으면 맨 앞 사이즈를 골라 둔다.
-  const index = picked ?? Math.max(0, result.sizes.findIndex(({ name }) => name === verdict.recommended));
-  const size = result.sizes[index];
+  const isEdible = EDIBLE.includes(result.item.category);
   return (
     <div className="grid gap-6 text-sm md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="flex flex-col gap-4">
         <AssetImage src={result.imageUrl} alt={result.name} loading="eager"
-          className="aspect-3/2 w-full rounded-2xl bg-surface-muted object-cover" />
+          className={`aspect-3/2 w-full rounded-2xl bg-surface-muted ${result.item.category === CLOTHES ? "object-cover" : "object-contain"}`} />
         <div>
           <h3 className="text-lg font-bold">{result.name}</h3>
           <p className="my-1 text-2xl font-black">{result.price}</p>
           <p className="text-xs text-foreground-muted">배송비 3,000원 (50,000원 이상 무료) · 수령 후 7일 이내 반품 접수</p>
         </div>
-        <div role="group" aria-label="사이즈 비교" className="flex flex-wrap items-center gap-2">
-          <span className="w-14 font-bold">사이즈</span>
-          {result.sizes.length === 0 && "확인 필요"}
-          {result.sizes.map(({ name }, i) => (
-            <button key={name} type="button" aria-pressed={i === index} onClick={() => setPicked(i)}
-              className="min-w-11 rounded-full border border-surface-border px-4 py-2 font-semibold aria-pressed:bg-brand aria-pressed:text-white">
-              {name}
-            </button>
-          ))}
+        <div>
+          {/* 추천 사이즈를 미리 골라 두려면 판정이 끝난 뒤에 보여 줘야 한다. */}
+          {isSized && verdict.role === "status"
+            ? <p role="status">추천 사이즈를 확인하는 중이에요.</p>
+            : <Options key={verdict.recommendedSizeId} item={result.item} initialSizeId={verdict.recommendedSizeId ?? undefined} />}
         </div>
-        <p><span className="mr-2 inline-block w-14 font-bold">색상</span>확인 필요</p>
+        {isSized && <p><span className="mr-2 inline-block w-14 font-bold">색상</span>확인 필요</p>}
         <section className="space-y-1 rounded-2xl bg-[#fbf7f4] p-4 text-[13px]">
           <h4 className="mb-2 text-sm font-bold">상품 정보</h4>
-          <p aria-live="polite">{size?.name} 치수 · {size?.measurement ?? "확인 필요"}</p>
-          <p>소재 · {result.material}</p>
-          <p>세탁 · 확인 필요</p>
+          {isSized && result.sizes.map(({ name, measurement }) => <p key={name}>{name} 치수 · {measurement}</p>)}
+          {isEdible ? <p>원료 · {result.ingredients}</p> : <p>소재 · {result.material}</p>}
+          {isSized && <p>세탁 · 확인 필요</p>}
         </section>
       </div>
       <div className="flex flex-col gap-3 md:row-span-2">
-        <ClothingVerdictPanel view={verdict} />
-        <div className="grid grid-cols-2 gap-3">
-          <Feature title="추천 사이즈" value={verdict.size.text} needsCheck={verdict.size.needsCheck} />
-          <Feature title="착용 방식" value={result.wearing} />
-          <Feature title="하네스 호환" value={result.harness} />
-          <Feature title="후기 속 착용 정보" value="준비 중" />
-        </div>
-        <section className={panel + " flex-1"}>
+        <SnackVerdict item={result.item} />
+        {isSized && <>
+          <ClothingVerdictPanel view={verdict} />
+          <div className="grid grid-cols-2 gap-3">
+            <Feature title="추천 사이즈" value={verdict.size.text} needsCheck={verdict.size.needsCheck} />
+            <Feature title="착용 방식" value={result.wearing} />
+            {result.item.category === CLOTHES && <Feature title="하네스 호환" value={result.harness} />}
+            {result.item.category === CLOTHES && <Feature title="후기 속 착용 정보" value="준비 중" />}
+          </div>
+        </>}
+        <section className={panel}>
           <h4 className="font-bold">비슷한 아이 후기 요약</h4>
           <SimilarReviewsPanel productId={id} profile={profile} />
         </section>
-        <section className={panel + " flex-1"}>
+        <section className={panel}>
           <h4 className="font-bold">상품 Q&A</h4>
           <p className="mt-3 text-foreground-muted">준비 중</p>
         </section>
@@ -88,7 +92,7 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
   );
 }
 
-export function ClothingDialog({ id, close: onDismiss }: { id: string; close: () => void }) {
+export function ProductDialog({ id, close: onDismiss }: { id: string; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   function close() {
     // DOM에서 제거하기 전에 닫아 브라우저가 상품 버튼으로 포커스를 돌려주게 한다.
