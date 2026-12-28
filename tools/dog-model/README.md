@@ -1,4 +1,4 @@
-# 움직이는 강아지 모형과 사진 읽기
+# 움직이는 강아지 모형과 사진 읽기, 사진으로 3D 만들기
 
 처음 만든 흰 곱슬 강아지 파일(`dog.bin`, `dog-more.bin`)을 만드는 코드다. 사이트 빌드에는 들어가지 않는다.
 지금 `/pet-agent`에 나오는 강아지는 품종별로 새로 만든 `dog.bin`이고, 이 코드로 만든 파일이 아니다. 화면은 `dog.bin`만 받고, 나머지 털은 `animated/grow.js`가 심는다.
@@ -17,7 +17,8 @@
 | `src/dog_look/` | 강아지 사진에서 특징 값(`DogLook`)을 읽는다. 바깥에서 부르는 함수는 `read_look` 하나다 |
 | `src/dog_look/pick.py` | 사진과 가장 비슷한 3D 묶음과 털 길이를 고른다 |
 | `src/dog_look/server.py` | 화면이 부르는 사진 읽는 서버 |
-| `requirements.txt` | `dog_look`에 필요한 패키지와 정확한 버전 |
+| `src/dog_maker/` | 강아지 사진으로 그 강아지만의 `dog.bin`을 만든다 |
+| `requirements.txt` | `dog_look`과 `dog_maker`에 필요한 패키지와 정확한 버전 |
 | `src/white-curly-dog.body.glb` | 블렌더로 만든 털 없는 몸 |
 | `frontend/public/dogs/curly-white/` | 만들어진 파일이 놓이는 곳 |
 | `frontend/src/components/dog-3d/animated/` | 화면에 그리고 움직이는 코드 |
@@ -115,7 +116,7 @@ uv run --no-project python -m dog_look.server
 
 ### 테스트
 
-색 읽기만 확인한다. AI 모델과 사진은 쓰지 않는다.
+색 읽기와 3D 모양 식, 만드는 서버의 순서를 확인한다. AI 모델과 사진은 쓰지 않는다.
 
 ```bash
 uv run --no-project python -m unittest discover tests
@@ -157,6 +158,59 @@ uv run --no-project python -m unittest discover tests
 - 고양이 사진은 "강아지 없음"으로 답하지만 한 장으로만 확인했다. 다른 동물은 강아지로 볼 수 있다.
 - 읽은 색은 3D 6개에만 넣는다. 무늬가 뭉개지는 나머지 7개는 원래 색 그대로 보여 준다(`frontend/src/features/pet-agent/my-dog/stageLook.ts`).
 - 사진 원본은 공개 레포에 커밋하지 않는다.
+
+## 사진으로 이 강아지만의 3D 만들기 (`dog_maker`)
+
+품종 강아지 하나를 고르는 대신, 사진에 맞춘 `dog.bin`을 새로 만든다. 품종을 가리지 않는다.
+뼈대와 몸 틀이 품종 강아지와 같아서 걷기, 핥기, 치수 맞추기, 옷 입히기를 그대로 쓴다.
+설치는 위와 같다. 모델은 `facebook/dinov2-base`(약 350MB) 하나를 더 받는다.
+
+### 만드는 서버
+
+`tools/dog-model` 폴더에서 켠다. `http://127.0.0.1:8200`에 뜬다. 끌 때는 Ctrl+C.
+
+```bash
+uv run --no-project python -m dog_maker.server
+```
+
+사진 1장에 약 30초, 2장에 약 40초, 4장에 약 1분 걸린다. (GPU 없는 4코어) 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다.
+켜면 AI를 미리 불러온다. 약 25초 걸리고, 그 사이에 온 부탁은 준비가 끝나는 대로 만든다.
+메모리는 켜 두기만 하면 약 1.5GB, 만들 때 최대 약 5GB다. 한 마리를 만든 뒤에는 약 4GB를 계속 잡고 있다.
+화면은 `/api/dog-maker`로 부르고, Next.js가 이 서버로 넘긴다. 주소는 `frontend/.env.local`의 `DOG_MAKER_URL`로 바꾼다.
+켜져 있지 않거나 실패하면 화면은 `dog_look`이 고른 비슷한 강아지를 그대로 보여 준다.
+
+| 주소 | 하는 일 |
+| --- | --- |
+| `POST /dogs` | `{"images": [{"angle": "front", "imageUrl": "data:image/jpeg;base64,..."}], "weightKg": 5.2}`를 받아 `{"id": "..."}`를 준다. 같은 사진이면 같은 번호다 |
+| `GET /dogs/{id}` | `status`가 `waiting`, `working`, `done`, `failed` 가운데 하나 |
+| `GET /dogs/{id}/dog.bin` | 다 만든 파일 (약 5MB) |
+
+- 실패하면 `failureReason`이 `no_dog`(강아지 없음), `error`(그 밖)다. 5마리 넘게 밀리면 `busy`로 받지 않는다.
+- 사진은 메모리에서만 쓰고 디스크와 로그에 남기지 않는다. 다 만든 `dog.bin`만 임시 폴더에 7일 둔다. 폴더는 환경 변수 `DOG_MAKER_DIR`로 바꾼다.
+- 만드는 방법을 고쳐 결과가 달라지면 `server.py`의 `VERSION`에 1을 더한다. 그래야 같은 사진도 새로 만든다.
+- 내 컴퓨터에서만 열린다. 로그인 확인이 없으므로 그대로 인터넷에 열지 않는다.
+
+### 만드는 차례
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `maker.py` | 아래를 차례로 부른다. 바깥에서 부르는 함수는 `make_dog` 하나다 |
+| `read_photos.py` | 강아지를 오려내고 눈·코 자리, 품종, 귀 모양, 털 길이와 색을 읽는다. 모델은 `dog_look`의 것과 DINOv2를 쓴다 |
+| `table.py` | 품종 176개의 부위 값. 품종 특징을 아는 대로 적은 값이고, 얼굴 맞추기의 시작점이다 |
+| `fit_face.py` | 사진 속 눈·코·윤곽에 얼굴과 귀 모양을 맞추고, 사진을 찍은 각도를 찾는다 |
+| `refine.py` | 갈기, 볼 털, 수염, 눈과 코의 크기를 사진에서 잰다 |
+| `shape.py`, `breeds.py`, `anydog.py`, `body.py` | 부위를 거리 함수로 섞어 한 덩어리의 몸을 만든다. 그래서 이음새가 없다 |
+| `rig.py`, `ratio.py` | 뼈대를 넣고 몸 비율을 맞춘다 |
+| `coat.py`, `bake.py` | 부위마다 길이와 방향이 다른 털 7만 올을 심는다. 화면이 42만 올까지 늘린다 |
+| `paint.py`, `white.py` | 얼굴은 찍은 각도 그대로 비추고, 몸은 DINOv2로 같은 부위를 찾아 색을 옮긴다. 그늘, 조명 색, 목줄은 뺀다 |
+| `data/` | 눈·코·목줄·털 길이를 읽는 데 쓰는 숫자. 사진은 들어 있지 않다 |
+
+### 한계
+
+- 사진에 안 찍힌 곳의 무늬는 짐작한다. 정면 사진 한 장이면 등과 옆은 실제와 다를 수 있다.
+- 털이 없는 품종(차이니즈 크레스티드)은 어색하다.
+- 목이 아주 가는 품종은 `animated/fit.js`의 한계 때문에 목둘레가 입력값보다 최대 약 8cm 굵게 남는다.
+- 눈으로 견준 강아지는 32마리다. 새 사진에서는 더 틀릴 수 있다.
 
 ## 화면에서 쓰는 법
 
