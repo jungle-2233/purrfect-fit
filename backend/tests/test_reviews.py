@@ -398,3 +398,31 @@ def test_same_photo_delete_sent_twice_keeps_the_other_photos(client, db, user, f
     assert client.delete(f"/api/reviews/{other}/images/{a_id}").status_code == 404
     assert len(list(folder.rglob("*.png"))) == 2
 
+
+
+def test_buyer_confirms_receipt_only_while_shipping(client, db, user):
+    item = buy(db, user, status="shipping")
+    url = f"/api/orders/items/{item.id}/receive"
+    pet_id = add_pet(client)
+    assert write(client, item, pet_id).status_code == 409  # 아직 받지 않았다
+
+    assert TestClient(app).post(url).status_code == 401
+    assert login(add_user(db)).post(url).status_code == 404  # 남의 구매
+    assert client.post(url, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post(url).status_code == 204
+    db.refresh(item)
+    assert item.status == "delivered"
+    delivered_at = item.delivered_at
+    assert delivered_at is not None
+    assert client.post(url).status_code == 204  # 두 번 눌러도 받은 시각은 그대로다
+    db.refresh(item)
+    assert item.delivered_at == delivered_at
+    assert write(client, item, pet_id).status_code == 201
+
+
+@pytest.mark.parametrize("status", ["new", "preparing"])
+def test_items_not_sent_yet_cannot_be_received(client, db, user, status):
+    item = buy(db, user, status=status)
+    assert client.post(f"/api/orders/items/{item.id}/receive").status_code == 409
+    db.refresh(item)
+    assert item.status == status

@@ -8,6 +8,7 @@
 
 - DB는 `backend/app/orders/models.py`에 있습니다.
 - 배송 상태가 `order_items`에 있습니다: `status`(`new`, `preparing`, `shipping`, `delivered`), `carrier`, `tracking_number`, `confirmed_at`, `shipped_at`, `delivered_at`. 아래 형식에는 없는 칸입니다.
+- 구매자는 배송 중(`shipping`)인 상품만 `POST /api/orders/items/{orderItemId}/receive`로 구매확정(상품을 받았다는 확인)을 할 수 있습니다. 확인하면 판매자의 배송 완료 처리와 똑같이 `delivered`가 되고 `delivered_at`이 채워집니다. `new`, `preparing`은 409입니다.
 
 ## ✅ 상품 옵션과 테스트 기록
 
