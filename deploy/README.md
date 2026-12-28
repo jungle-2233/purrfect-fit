@@ -7,8 +7,8 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `compose.yaml` | 서버에서 켜는 것: Caddy(HTTPS), 프론트, 백엔드, 강아지 사진 서버, 3D 강아지 만드는 서버 |
-| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`은 사진 서버, `/api/dog-maker`는 3D 만드는 서버, 나머지는 프론트 |
+| `compose.yaml` | 서버에서 켜는 것: Caddy(HTTPS), 프론트, 백엔드, 강아지 사진을 읽고 3D를 만드는 서버 |
+| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`과 `/api/dog-maker`는 3D 강아지 서버, 나머지는 프론트 |
 | `deploy.sh` | 비밀 값 받기 → 이미지 받기 → DB 반영 → 켜기 → 실패하면 되돌리기 |
 
 ## 처음 한 번 할 일 (AWS 콘솔)
@@ -19,7 +19,7 @@
 ### 0. 먼저 있어야 하는 것
 
 - RDS PostgreSQL 17, 고정 IP, 도메인. 도메인의 A 레코드는 고정 IP로 둡니다
-- EC2 `purrfect-fit`: **t3.xlarge(메모리 16GB) 이상**, x86, Amazon Linux 2023, 디스크 50GB. 사진 서버가 메모리를 최대 5GB까지 씁니다
+- EC2 `purrfect-fit`: **t3.xlarge(메모리 16GB) 이상**, x86, Amazon Linux 2023, 디스크 50GB. 3D 강아지 서버가 메모리를 최대 6GB까지 씁니다
   - Docker 25 이상, Compose 2.30 이상. `sudo docker version`, `sudo docker compose version`으로 확인합니다
   - 메타데이터 응답 홉 제한 **2**. 1이면 컨테이너가 S3에 로그인하지 못합니다
   - 보안 그룹은 80, 443만 엽니다
@@ -140,6 +140,38 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 - `AWS_DEPLOY_ROLE_ARN`: `arn:aws:iam::계정번호:role/purrfect-fit-deploy`
 - `EC2_INSTANCE_ID`: `인스턴스ID`
 
+## 3D 옷 저절로 만들기 켜기
+
+새 옷 상품이 DB에 들어오면 백엔드가 AI로 상세 사진을 읽고, 옷 만드는 서버(`dog-clothes`)가 3D 옷을 만듭니다.
+옷 만드는 서버는 배포하면 켜지지만, 아래 값을 넣기 전에는 아무것도 만들지 않고 AI 비용도 들지 않습니다.
+
+1. S3 → `purrfect-fit-images-2233` → **Permissions** → **Cross-origin resource sharing (CORS)** → **Edit**에 아래를 넣습니다. 없으면 옷을 입힐 때 실패합니다. 이미 적힌 규칙이 있으면 지우지 말고 `[ ]` 안에 더합니다.
+
+```json
+[
+  {
+    "AllowedHeaders": [],
+    "AllowedMethods": ["GET"],
+    "AllowedOrigins": ["https://사이트주소"],
+    "ExposeHeaders": []
+  }
+]
+```
+
+2. Parameter Store에 아래 값을 **한꺼번에** 넣습니다. AI 값 없이 `DOG_CLOTHES_URL`만 넣으면 그때 있던 옷 상품은 실패로 남고, 저절로 다시 만들지 않습니다.
+
+| 이름 | 종류 | 값 |
+| --- | --- | --- |
+| `/purrfect-fit/LLM_PROVIDER` | String | `google` 또는 `openai` |
+| `/purrfect-fit/LLM_MODEL` | String | 쓸 모델 이름 |
+| `/purrfect-fit/GEMINI_API_KEY` 또는 `OPENAI_API_KEY` | SecureString | 위 회사의 API 키 |
+| `/purrfect-fit/DOG_CLOTHES_URL` | String | `http://dog-clothes:8101` |
+
+3. Actions → `deploy` → **Run workflow**(dev)를 누릅니다. 이미 있던 옷 상품(시드 10개)도 하나씩 읽으므로 상품마다 AI를 3~4번, 많으면 10번 넘게 부릅니다.
+4. `https://사이트주소/api/products/상품번호/clothes`의 `status`가 `ready`이면 다 된 것입니다. `failed`이면 이유가 `product_models` 표의 `failure_reason`에 있습니다(`tools/dog-clothes/README.md`).
+
+끄려면 `/purrfect-fit/DOG_CLOTHES_URL`을 지우고 다시 배포합니다. 만들어 둔 옷은 그대로 입혀집니다.
+
 ## 서버에서 확인하기
 
 EC2 → 연결 → Session Manager로 들어갑니다. 저장소가 공개라 GitHub에는 실패한 단계만 나오고, 자세한 내용은 서버에 있습니다.
@@ -159,5 +191,5 @@ sudo docker exec purrfect-fit-server-backend-1 python -m app.products.seed
 
 - 되돌리기는 코드만 됩니다. DB 표는 새 버전 상태로 남으므로, 칸을 지우거나 이름을 바꾸는 변경은 두 번에 나눠 배포합니다.
 - 배포할 때 몇 초 동안 사이트가 끊깁니다.
-- 첫 배포는 사진 서버가 모델(약 2.3GB)을 받느라 더 걸립니다. 3D 만드는 서버는 켜진 뒤에 모델 하나(약 350MB)를 더 받습니다.
-- 서버 메모리는 16GB가 필요합니다. 사진 서버와 3D 만드는 서버가 같이 일하면 최대 약 5GB를 쓰고, 한도(`mem_limit`)는 합쳐서 9GB입니다.
+- 3D 강아지 서버는 처음 켜진 뒤에 모델(약 2.6GB)을 받습니다. 그동안은 강아지를 만들지 못합니다.
+- 서버 메모리는 16GB가 필요합니다. 3D 강아지 서버의 한도(`mem_limit`)는 6GB입니다.

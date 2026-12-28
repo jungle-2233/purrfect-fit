@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { hasCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { hasCustomDog, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
@@ -20,11 +20,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 let calls;
 let server;
 
-/** 3초씩 기다리는 것을 건너뛴다. */
+/** 1초씩 기다리는 것을 건너뛴다. */
 async function pass(times = 1) {
   for (let i = 0; i < times; i++) {
     for (let j = 0; j < 5; j++) await settle();
-    mock.timers.tick(3_000);
+    mock.timers.tick(1_000);
   }
   for (let j = 0; j < 5; j++) await settle();
 }
@@ -114,9 +114,54 @@ test("만드는 사이에 답이 몇 번 끊겨도 기다리고, 계속 끊기�
   server.get = [[500, {}]];
   calls = [];
   watchCustomDog(dogOf(), () => assert.fail("못 받은 것을 알림"));
-  await pass(9);
-  assert.equal(calls.length, 5);
+  await pass(20);
+  assert.equal(calls.length, 15);
   assert.equal(warn.mock.callCount(), 1);
+  warn.mock.restore();
+});
+
+test("등록하기 전에는 몸무게 없이 맡기고 번호를 적지 않는다", async () => {
+  prepareCustomDog(dogOf().images);
+  await pass();
+  assert.deepEqual(server.sent, { images: [{ angle: "front", imageUrl: PHOTO }], weightKg: null });
+  assert.equal(saved(), null);
+});
+
+test("사진을 고르면 한 장씩 먼저 보내고, 실패해도 조용히 넘어간다", async () => {
+  readPhotoEarly(dogOf().images[0]);
+  assert.deepEqual(calls, ["POST /api/dog-maker/photos"]);
+  assert.deepEqual(server.sent, { angle: "front", imageUrl: PHOTO });
+  globalThis.fetch = async () => {
+    throw new TypeError("offline");
+  };
+  const warn = mock.method(console, "warn", () => {});
+  readPhotoEarly(dogOf().images[0]);
+  await settle();
+  assert.equal(warn.mock.callCount(), 1);
+  warn.mock.restore();
+});
+
+test("저장하자마자 맡기고, 화면을 열면 다시 보내지 않고 이어서 물어본다", async () => {
+  await startCustomDog(dogOf());
+  assert.equal(server.sent.weightKg, 4.2);
+  assert.deepEqual(saved(), { id: "abc", photoKey: photoKeyOf(dogOf().images) });
+  await startCustomDog(dogOf());
+  const ready = [];
+  watchCustomDog(dogOf(), (url) => ready.push(url));
+  await pass(3);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
+  assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
+});
+
+test("저장할 때 서버가 꺼져 있으면 화면을 열 때 다시 맡긴다", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  server.post = [503, {}];
+  await startCustomDog(dogOf());
+  assert.equal(saved(), null);
+  server.post = [202, { id: "abc" }];
+  watchCustomDog(dogOf(), () => {});
+  await pass();
+  assert.equal(saved().id, "abc");
   warn.mock.restore();
 });
 
