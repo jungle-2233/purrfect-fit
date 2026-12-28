@@ -15,13 +15,19 @@ export function nearest(pos, list) {
       hi[k] = Math.max(hi[k], pos[v * 3 + k]);
     }
   const size = hi.map((v, k) => Math.max(1, Math.floor((v - lo[k]) / CELL) + 1)),
-    cells = Array.from({ length: size[0] * size[1] * size[2] }, () => null),
     cellOf = (v, k) => Math.floor((v - lo[k]) / CELL);
-  for (const v of list) {
-    const e =
-      (cellOf(pos[v * 3], 0) * size[1] + cellOf(pos[v * 3 + 1], 1)) * size[2] + cellOf(pos[v * 3 + 2], 2);
-    (cells[e] ??= []).push(v);
-  }
+  // 칸마다 점의 번호를 이어 붙인다. first[칸]부터 first[칸 + 1] 앞까지
+  const cells = Uint32Array.from(
+      list,
+      (v) =>
+        (cellOf(pos[v * 3], 0) * size[1] + cellOf(pos[v * 3 + 1], 1)) * size[2] + cellOf(pos[v * 3 + 2], 2),
+    ),
+    first = new Uint32Array(size[0] * size[1] * size[2] + 1);
+  for (const e of cells) first[e + 1]++;
+  for (let e = 1; e < first.length; e++) first[e] += first[e - 1];
+  const put = first.slice(),
+    sorted = new Uint32Array(list.length);
+  list.forEach((v, n) => (sorted[put[cells[n]]++] = v));
   return ([x, y, z], count) => {
     const found = [],
       at = [cellOf(x, 0), cellOf(y, 1), cellOf(z, 2)],
@@ -34,8 +40,10 @@ export function nearest(pos, list) {
           const rim = Math.abs(i - at[0]) === reach || Math.abs(j - at[1]) === reach;
           for (let k = from(2, reach); k <= to(2, reach); k++) {
             if (!rim && Math.abs(k - at[2]) !== reach) continue; // 앞에서 본 칸
-            for (const v of cells[(i * size[1] + j) * size[2] + k] ?? []) {
-              const d = (pos[v * 3] - x) ** 2 + (pos[v * 3 + 1] - y) ** 2 + (pos[v * 3 + 2] - z) ** 2;
+            const e = (i * size[1] + j) * size[2] + k;
+            for (let q = first[e]; q < first[e + 1]; q++) {
+              const v = sorted[q],
+                d = (pos[v * 3] - x) ** 2 + (pos[v * 3 + 1] - y) ** 2 + (pos[v * 3 + 2] - z) ** 2;
               if (found.length === count && d >= found[count - 1][0]) continue;
               let n = found.length;
               while (n && found[n - 1][0] > d) n--;
