@@ -229,3 +229,23 @@ def test_delete_removes_the_review_and_frees_the_purchase(client, db, user):
     assert client.delete(f"/api/reviews/{review_id}").status_code == 204
     assert client.get("/api/reviews/me").json() == []
     assert write(client, item, pet_id).status_code == 201
+
+
+def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
+    item = buy(db, user)
+    buy(db, add_user(db))  # 남의 구매는 보이지 않는다
+    assert TestClient(app).get("/api/orders/me").status_code == 401
+
+    [purchase] = client.get("/api/orders/me").json()
+    assert purchase == {
+        "orderItemId": str(item.id),
+        "productId": str(item.product_id),
+        "name": "겨울 패딩",
+        "option": "M",
+        "purchasedOn": purchase["purchasedOn"],
+        "reviewId": None,
+        "questions": ["size", "comfort"],
+    }
+
+    review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    assert client.get("/api/orders/me").json()[0]["reviewId"] == review_id

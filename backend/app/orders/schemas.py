@@ -1,4 +1,6 @@
 import re
+from datetime import date
+from uuid import UUID
 
 from pydantic import ConfigDict, field_validator
 
@@ -65,3 +67,15 @@ class CheckoutInput(ApiModel):
         if value not in ("신용·체크카드", "간편결제", "계좌이체"):
             raise ValueError("결제 수단을 선택해 주세요.")
         return value
+
+
+class PurchaseRead(ApiModel):
+    """구매한 상품 하나. review_id가 있으면 이미 후기를 썼다."""
+
+    order_item_id: UUID
+    product_id: UUID
+    name: str  # 주문할 때의 상품 이름
+    option: str
+    purchased_on: date
+    review_id: UUID | None
+    questions: list[str]  # 후기에서 물을 속성 이름. 예: ["size", "comfort"]

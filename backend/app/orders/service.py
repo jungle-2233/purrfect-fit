@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException
 from pydantic import ValidationError
@@ -13,8 +14,10 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import CurrentUserStrict
 from app.core.db import DbSession
 from app.orders.models import Order, OrderItem
-from app.orders.schemas import CheckoutInput
+from app.orders.schemas import CheckoutInput, PurchaseRead
 from app.products.models import Product, ProductOption
+from app.reviews.models import Review
+from app.reviews.service import questions_for
 
 
 @dataclass(frozen=True)
@@ -224,3 +227,29 @@ def _check_items(
             )
         db.flush()
     return subtotal, items
+
+
+def list_purchases(db: Session, user_id: UUID) -> list[PurchaseRead]:
+    """내가 산 상품을 최근 것부터 준다. 후기 화면이 쓸 수 있는 후기를 고르는 데 쓴다."""
+    rows = db.execute(
+        select(OrderItem, Order.created_at, Review.id, Product.category, ProductOption.size_id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .join(Product, Product.id == OrderItem.product_id)
+        .join(ProductOption, ProductOption.id == OrderItem.option_id)
+        .outerjoin(Review, Review.order_item_id == OrderItem.id)
+        .where(Order.user_id == user_id)
+        .order_by(Order.created_at.desc(), OrderItem.id)
+    )
+    return [
+        PurchaseRead(
+            order_item_id=item.id,
+            product_id=item.product_id,
+            name=item.name,
+            option=item.option,
+            # 자정 무렵 주문도 보호자가 본 날짜로 보이게 한국 시간으로 바꾼다
+            purchased_on=created_at.astimezone(ZoneInfo("Asia/Seoul")).date(),
+            review_id=review_id,
+            questions=questions_for(category, size_id is not None),
+        )
+        for item, created_at, review_id, category, size_id in rows
+    ]
