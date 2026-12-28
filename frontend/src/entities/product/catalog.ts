@@ -8,7 +8,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     name: "모야펫 꽃무늬\n코튼 누빔 조끼",
     brand: "모야펫",
     category: "clothes",
-    price: 99999,
+    price: 11900,
     sizeVerdict: "unknown",
     recommendedSizeLabel: null,
     sizeReason: "상세 치수 확인 필요",

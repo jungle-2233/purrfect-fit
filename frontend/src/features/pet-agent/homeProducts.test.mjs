@@ -33,10 +33,12 @@ test("아이 미선택 시 모야펫 조끼의 등록가가 홈과 옷장에 표
   const home = pickHomeProducts(evaluate("all", null), "all");
   for (const items of [home, fetchClosetProducts("all")]) {
     const vest = items.find(item => item.productId === id);
-    assert.equal(vest.price, 99999);
+    assert.equal(vest.price, 11900);
     assert.doesNotMatch(vest.sizeReason, /가격/);
   }
-  const { excluded } = evaluate("clothes", null, [{ kind: "budget", value: 50000 }]);
+  const atPrice = evaluate("clothes", null, [{ kind: "budget", value: 11900 }]);
+  assert.ok(atPrice.needsCheck.some(item => item.product.productId === id));
+  const { excluded } = evaluate("clothes", null, [{ kind: "budget", value: 11899 }]);
   assert.ok(excluded.some(item => item.product.productId === id && item.conflictReasons.some(reason => reason.includes("예산 초과"))));
 });
 
