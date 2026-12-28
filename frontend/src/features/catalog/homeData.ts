@@ -1,4 +1,3 @@
-import { SAMPLE_CATALOG } from "@/entities/product/catalog";
 import type { MockPetProfile } from "@/entities/pet/types";
 import { selectProducts, vestId } from "./catalog";
 import type { Product } from "./types";
@@ -109,15 +108,10 @@ const EXTRA_UNIT_LABEL: Record<string, string> = {
   [vestId]: "S · M · L",
 };
 
-const reviewCountById = new Map(
-  SAMPLE_CATALOG.map((item) => [item.productId, item.review.sampleCount]),
-);
-
-export function getHomeProductMeta(product: Product): { unit: string; reviewCount: number | null } {
+export function getHomeProductMeta(product: Product): { unit: string } {
   const unit = EXTRA_UNIT_LABEL[product.productId]
     ?? (product.option === "사이즈" ? "S · M · L" : product.selected);
-  const reviewCount = reviewCountById.get(product.productId) ?? null;
-  return { unit, reviewCount };
+  return { unit };
 }
 
 export function getBestProducts(tab: BestTabKey): Product[] {

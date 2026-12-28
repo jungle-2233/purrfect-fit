@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { useQuickAdd } from "@/entities/cart/useQuickAdd";
 import { getHomeProductMeta } from "../homeData";
+import { useReviewCount } from "../hooks/useReviewCount";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { wearProduct } from "@/entities/product/wornProduct";
@@ -50,7 +51,8 @@ export function HomeProductCard({
   const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected);
   const [addedNotice, setAddedNotice] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
-  const { unit, reviewCount } = getHomeProductMeta(product);
+  const { unit } = getHomeProductMeta(product);
+  const reviewCount = useReviewCount(product.productId);
 
   const imgBoxCls = personalized
     ? "bg-white border-[#efe4da]"
@@ -120,7 +122,7 @@ export function HomeProductCard({
           {!personalized && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#8b7e76]">
               <span>{unit}</span>
-              {reviewCount !== null && <span>· 후기 {reviewCount}</span>}
+              {!!reviewCount && <span>· 후기 {reviewCount}</span>}
             </div>
           )}
           {reason && (

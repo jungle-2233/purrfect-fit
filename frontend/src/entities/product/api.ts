@@ -10,6 +10,8 @@ export type ProductSummary = {
   price: number;
   imageUrl: string;
   isSoldOut: boolean;
+  reviewCount: number;
+  ratingAverage: number | null; // 별점이 있는 후기만으로 낸 평균. 하나도 없으면 null
 };
 
 export type ProductOption = {
