@@ -78,7 +78,7 @@ export function IngredientCheck({ item }: { item: PurchaseProduct }) {
               )}
             </tbody>
           </table>
-          {dog && <p className="mt-4 text-xs text-foreground-muted">후기는 화면 확인용 예시예요.{usedExampleIngredients(verdicts) && " 일부 상품은 예시 원료로 판정했어요."}</p>}
+          {dog && <p className="mt-4 text-xs text-foreground-muted">후기는 화면 확인용 예시예요.{usedExampleIngredients(verdicts, dog) && " 일부 상품은 예시 원료로 판정했어요."}</p>}
         </section>
       )}
     </div>

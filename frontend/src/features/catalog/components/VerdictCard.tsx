@@ -19,7 +19,7 @@ function Verdict({ productId, dog }: { productId: string; dog: MemberDog }) {
   const { badge, title, body } = verdictText(verdict, dog);
   const needsAllergy = verdict.reason === "pet_allergy_unknown";
   const style = needsAllergy || dog.allergyStatus === "none" ? plain : styles[verdict.verdict];
-  const example = usedExampleIngredients({ [productId]: verdict });
+  const example = usedExampleIngredients({ [productId]: verdict }, dog);
   return (
     <section
       aria-labelledby="allergy-verdict"

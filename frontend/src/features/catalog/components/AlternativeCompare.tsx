@@ -64,7 +64,7 @@ export function AlternativeCompare({ item }: { item: Product }) {
         </p>
       )}
       <p className="text-xs text-foreground-muted">
-        품절{dog && ", 후기"} 정보는 화면 확인용 예시예요.{usedExampleIngredients(verdicts) && " 일부 상품은 예시 원료로 판정했어요."}{isEdible(item) && " 새로 먹일 때는 포장지의 전체 원료를 확인하고 조금씩 주세요."}
+        품절{dog && ", 후기"} 정보는 화면 확인용 예시예요.{usedExampleIngredients(verdicts, dog) && " 일부 상품은 예시 원료로 판정했어요."}{isEdible(item) && " 새로 먹일 때는 포장지의 전체 원료를 확인하고 조금씩 주세요."}
       </p>
     </div>
   );
