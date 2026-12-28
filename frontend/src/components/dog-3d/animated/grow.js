@@ -7,6 +7,8 @@ const SAME_SIDE = 0.6; // 살의 방향이 이보다 비슷해야 이웃으로 �
 const HANG = [0.015, 0.035]; // 털이 이보다 길어지면(m) 살의 방향보다 중력을 따라 늘어지므로 돌리지 않는다
 const SMOOTH = 4; // 털이 얼마나 촘촘한지를 옆 점과 섞는 횟수
 const SLICE_MS = 6; // 한 번에 이만큼만 계산하고 화면에 차례를 넘긴다
+const EYE_FAR = 0.07; // 눈에서 이보다 먼 자리(m)에 난 털은 눈앞에 닿지 않는다
+const EYE_CLEAR = 0.8; // 눈알 반지름의 이만큼 안쪽을 지나면 눈을 가린 것으로 본다
 const HASH = 1 << 17;
 
 /** 늘 같은 순서로 나오는 0~1의 수. 다시 열어도 같은 자리에 심는다. */
@@ -113,7 +115,7 @@ function shareOut(skin, owner, count, random) {
       if (hairy[v] > 0) dense += hairs[v] / room[v];
       else dense = -Infinity;
     }
-    each[f] = Math.max(0, area[f] * dense);
+    each[f] = dense > 0 ? area[f] * dense : 0; // 넓이가 0인 면에 -Infinity를 곱하면 NaN이 되어 새 털을 하나도 못 심는다
     sum += each[f];
   }
   let due = random();
@@ -146,13 +148,50 @@ function straighten(v, o = 0) {
 }
 
 /**
+ * 눈앞을 가로지르는 털인지 알려 주는 함수를 돌려준다. 새 털은 옆 털의 모양을 따라 하므로, 눈 둘레에서는 눈알 위로 넘어갈 수 있다.
+ * @param eye 두 눈의 점 자리(dog.bin의 EyeP). 없으면 늘 아니라고 한다
+ */
+function createEyeGuard(eye) {
+  const balls = [-1, 1].map((side) => {
+    const at = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < (eye?.length ?? 0); i += 3)
+      if (eye[i] * side > 0) {
+        for (let k = 0; k < 3; k++) at[k] += eye[i + k];
+        n++;
+      }
+    for (let k = 0; k < 3; k++) at[k] /= n || 1;
+    let r = 0;
+    for (let i = 0; i < (eye?.length ?? 0); i += 3) if (eye[i] * side > 0) r = Math.max(r, Math.hypot(eye[i] - at[0], eye[i + 1] - at[1], eye[i + 2] - at[2]));
+    // 앞에서, 눈길 쪽에서, 옆에서 보는 방향
+    return { at, r, ways: [[0, 0, 1], [side * 0.5, 0, 0.87], [side * 0.87, 0, 0.5]] };
+  });
+  return (from, path, scale, K) =>
+    balls.some(({ at, r, ways }) => {
+      if (!r || Math.hypot(from[0] - at[0], from[1] - at[1], from[2] - at[2]) > EYE_FAR) return false;
+      for (let k = 1; k < 2 * K - 1; k++) {
+        // 털의 점과, 점과 점 사이의 가운데
+        const [a, b] = [(k >> 1) * 3, ((k + 1) >> 1) * 3];
+        const [x, y, z] = [0, 1, 2].map((c) => from[c] + ((path[a + c] + path[b + c]) / 2) * scale - at[c]);
+        const back = x * x + y * y + z * z;
+        for (const [wx, wy, wz] of ways) {
+          const out = x * wx + y * wy + z * wz;
+          if (out > 0 && back - out * out < (r * EYE_CLEAR) ** 2) return true;
+        }
+      }
+      return false;
+    });
+}
+
+/**
  * @param fur 처음 받은 털 { n, root, pts, col, bone, wgt, nor }. dog.bin과 같은 형식이다
  * @param skin 살 { pos, nor, idx }. dog.bin의 sPos, sNor, sIdx
  * @param meta dog.bin의 meta. 털 수를 meta.full까지 늘린다
  * @param reach 털 길이의 단위(m). root의 네 번째 값 65535가 이 길이다
+ * @param eye 두 눈의 점 자리. dog.bin의 EyeP
  * @returns 앞부분은 fur와 같고 뒤에 새 털이 붙은 자료. like = 새 털마다 모양을 따라 한 털의 번호
  */
-export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
+export async function growFur(fur, skin, { full, lo, size, K }, reach, signal, eye) {
   const { n } = fur;
   const turn = createTurns(signal);
   const random = dice(1);
@@ -235,6 +274,7 @@ export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
   }
 
   const search = createGrid(pos);
+  const hides = createEyeGuard(eye);
   const share = new Float64Array(3);
   let made = 0;
   for (let f = 0; f < count.length; f++) {
@@ -259,7 +299,21 @@ export async function growFur(fur, skin, { full, lo, size, K }, reach, signal) {
       like[i - n] = parent;
       for (const [, all, each] of parts) all.copyWithin(i * each, parent * each, (parent + 1) * each);
       const o = i * 4;
-      root[o + 3] = Math.min(65535, root[o + 3] * bend(i, parent, shade) * (0.85 + 0.2 * random()));
+      const long = root[o + 3];
+      const most = bend(i, parent, shade);
+      let trim = 0.85 + 0.2 * random();
+      // 눈을 가릴 털은 짧게 줄여 본다. 비워 두면 눈 둘레에 맨살이 보인다
+      let hidden = hides(at, path, (long / 65535) * reach * trim, K);
+      for (let k = 0; hidden && k < 3; k++) {
+        trim *= 0.5;
+        hidden = hides(at, path, (long / 65535) * reach * trim, K);
+      }
+      if (hidden) {
+        // 줄여도 가리면 새로 심지 않고 옆 털에 겹쳐 둔다
+        for (const [, all, each] of parts) all.copyWithin(i * each, parent * each, (parent + 1) * each);
+        continue;
+      }
+      root[o + 3] = Math.min(65535, long * most * trim);
       nor[o + 3] = sun;
       const bright = 0.94 + 0.12 * random();
       for (let k = 0; k < 3; k++) {

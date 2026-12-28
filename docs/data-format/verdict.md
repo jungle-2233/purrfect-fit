@@ -15,7 +15,6 @@
 따라 하지 않습니다. 이 코드를 고치는 것도 먼저 확인받습니다.
 
 - 프론트 사이즈 판정(`frontend/src/features/size-check/fit.ts`)은 여유 0\~5cm만 보고 "애매"가 없습니다. 판정 API에 연결할 때 지웁니다.
-- 프론트 간식 판정(`frontend/src/features/catalog/ingredients.ts`)에는 아래에 없는 `check`, `unknownDog`, `noAllergy` 값이 있고, 예시 원료를 직접 읽습니다. 판정 API에 연결할 때 지웁니다. `check`와 `unknownDog`는 `unknown`과 `reason`으로, `noAllergy`는 `safe`로 바뀝니다.
 
 ## ❓ 특히 확인할 것
 
@@ -114,7 +113,7 @@ DB에 저장하지 않고, 필요할 때마다 `pet_allergies`와 `product_ingre
 - 7번은 [팀 결정](decisions.md) 4번입니다. 반대로 계란 알레르기인데 닭고기가 든 상품은 7번에 해당하지 않습니다.
 - 먹지 않는 상품은 422로 답합니다. 옷이나 장난감을 `safe`나 `unknown`으로 답하면 안전하다고 오해하거나 추천에서 밀릴 수 있습니다. 옷 소재는 여기서 판정하지 않습니다.
 
-비교하는 코드는 `backend/app/snack_verdicts/service.py`의 `judge_product` 한 곳에만 두고, 추천과 상품 상세가 함께 씁니다. 추천과 화면은 먹는 상품일 때만 부릅니다.
+비교하는 코드는 `backend/app/snack_verdicts/service.py`의 `judge_allergy` 한 곳에만 두고, 추천과 상품 상세가 함께 씁니다. 추천과 화면은 먹는 상품일 때만 부릅니다.
 
 ### 판정 API
 
@@ -139,3 +138,9 @@ DB에 저장하지 않고, 필요할 때마다 `pet_allergies`와 `product_ingre
 - 알레르기가 "없음"이라 `safe`인지는 강아지 프로필의 `allergyStatus`로 구분합니다.
 - `allergens`는 상품에 들어 있는 강아지의 알레르기입니다. 보호자가 적은 이름이고, `has`가 아니면 `[]`입니다.
 - `ingredients`는 원료마다 같은 표로 판정한 결과입니다. 상품에 적힌 순서가 아닙니다.
+
+### 화면에서 지킬 것
+
+- `unknown`은 "확인 필요"로 보여 주고, `reason`마다 보호자가 할 일을 다르게 안내합니다.
+- 상품을 여러 개 비교할 때 판정을 못 불러온 상품은 그 상품만 "판정을 불러오지 못함"으로 표시하고 추천하지 않습니다.
+- 예시 원료인 상품 3개(와이즈테일, 뽀시래기, 조공)는 제목을 "원료 정보(예시)"로 씁니다. API로는 알 수 없어 `frontend/src/features/catalog/productInfo.ts`에 상품 ID를 임시로 적었습니다. DB를 실제 원료로 바꾸면 그 ID를 지웁니다.

@@ -1,0 +1,1712 @@
+"""사진 색을 털로 옮긴다. 얼굴은 사진을 찍은 각도로 그대로 비추고, 몸은 부위가 같은 자리를 찾아(DINO 특징) 옮긴다."""
+
+import logging
+from pathlib import Path
+
+import numpy as np
+import torch
+from PIL import Image
+from scipy import ndimage as nd
+from scipy.spatial import cKDTree
+
+from . import white
+from .breeds import Ctx
+from .cam import Ro, proj
+from .dino import MEAN, STD, dino_model, each
+from .shape import CORES, PARTS, V, eye_gap, fold, grad, nrm, sdf, step, weights
+from .table import BLUE_EYED, DARK_BACK, PATTERNED
+from .views import splat
+
+log = logging.getLogger(__name__)
+V_ = V
+DATA = Path(__file__).parent / "data"
+lin = lambda a: np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+ENC = lambda a: np.where(
+    a <= 0.0031308, a * 12.92, 1.055 * np.clip(a, 0, None) ** (1 / 2.4) - 0.055
+)
+LUM = np.array([0.2126, 0.7152, 0.0722])
+LIN = lin(np.arange(256) / 255.0)
+
+
+def rgb(a):
+    """사진의 색(0~255)을 빛의 세기(0~1)로. 256가지뿐이라 미리 계산한 표에서 찾는다"""
+    return LIN[np.asarray(a)]
+
+
+@torch.no_grad()
+def feat(ims):
+    a = np.stack([(np.asarray(im, np.float32) / 255 - MEAN) / STD for im in ims])
+    h = a.shape[1] // 14
+    o = dino_model()(
+        pixel_values=torch.from_numpy(a).permute(0, 3, 1, 2), interpolate_pos_encoding=True
+    ).last_hidden_state[:, 1:]
+    return torch.nn.functional.normalize(o, dim=-1).numpy().reshape(len(ims), h, h, -1)
+
+
+def glow(b, alb, ao):
+    """털마다 화면에서 받는 빛의 세기(색마다). dog.js의 shade와 같은 식이고, 털끝 쪽 절반의 평균이다"""
+    n = b.arr("nor").reshape(-1, 4) / 127.0
+    N = nrm(n[:, :3] + 1e-6)
+    sun = np.array(b.h["sun"], float)
+    sun /= np.linalg.norm(sun)
+    h = (N[:, 1] * 0.5 + 0.5)[:, None]
+    w = np.clip((N @ sun + 0.42) / 1.42, 0, 1) ** 2
+    K = ao.shape[1]
+    o = 0.0
+    for i in range(3, K):
+        t = i / (K - 1)
+        a = np.clip(ao[:, i] / 0.62, 0, 1) * (0.62 + 0.38 * float(step(0, 0.75, np.float32(t))))
+        q = np.array([0.80, 0.73, 0.68])
+        q = q + (1 - q) * float(step(0, 0.6, np.float32(t)))
+        o = o + q * (
+            (np.array([0.40, 0.385, 0.375]) * (1 - h) + np.array([0.70, 0.735, 0.78]) * h)
+            * a[:, None] ** (1 - alb * 0.45)
+            + np.array([1.0, 0.955, 0.89])
+            * (w * np.clip(n[:, 3] * 1.25, 0, 1) * (0.35 + 0.65 * t) * 0.8)[:, None]
+        )
+    return o / (K - 3)
+
+
+def sheen(b, pos):
+    """털마다 결을 따라 도는 윤기의 세기. dog.js의 털 셰이더와 같은 식이고, 겉면 쪽과 앞쪽 사이에서 본 평균이다. 색과 상관없이 더해져 어두운 털을 회색으로 띄운다"""
+    n = b.arr("nor").reshape(-1, 4) / 127.0
+    N = nrm(n[:, :3] + 1e-6)
+    sun = np.array(b.h["sun"], float)
+    sun /= np.linalg.norm(sun)
+    q = np.stack([pos[..., 0], pos[..., 2], -pos[..., 1]], -1)
+    V = nrm(N * 0.7 + np.array([0, 0.12, 0.7]))
+    H = nrm(sun + V)
+    K = q.shape[1]
+    o = 0.0
+    for i in range(3, K):
+        t = i / (K - 1)
+        T = nrm(q[:, i] - q[:, i - 1] + 1e-9)
+        o = o + (1 - np.clip((T * H).sum(1), -1, 1) ** 2) ** 18 * (0.35 + 0.65 * t)
+    return o / (K - 3) * 0.05 * 0.86 * np.clip(n[:, 3] * 1.25, 0, 1)
+
+
+def lighter(c, at=50):
+    """이웃 색 (m, k, 3) 가운데 밝은 절반의 평균. 턱은 바로 위 입술 가까이보다 밝은 볼 쪽 색을 닮는다"""
+    L = c @ LUM
+    w = L >= np.percentile(L, at, 1)[:, None]
+    return (c * w[..., None]).sum(1) / w.sum(1)[:, None]
+
+
+def lip(c, y):
+    """턱과 볼 아래 털에 이어 줄 위쪽 털 색. 코 가까이(y가 작은 곳)는 밝은 쪽, 뒤로 갈수록 가운데 값"""
+    w = step(0.058, 0.034, y.astype(np.float32))[:, None]
+    return lighter(c, 72) * w + np.median(c[:, :40], 1) * (1 - w)
+
+
+def sh(n):
+    x, y, z = n.T
+    return np.stack(
+        [np.ones_like(x), x, y, z, x * y, y * z, z * x, x * x - y * y, 3 * z * z - 1], 1
+    )
+
+
+def crop(im, m, n):
+    y, x = np.nonzero(m)
+    s = max(y.max() - y.min(), x.max() - x.min()) * 1.08
+    cx, cy = (x.max() + x.min()) / 2, (y.max() + y.min()) / 2
+    bx = [int(cx - s / 2), int(cy - s / 2), int(cx + s / 2), int(cy + s / 2)]
+    W = bx[2] - bx[0]
+    c = Image.new("RGB", (W, W), (200, 200, 200))
+    a = np.array(im)
+    a[~m] = 205
+    c.paste(Image.fromarray(a), (-bx[0], -bx[1]))
+    k = Image.new("L", c.size)
+    k.paste(Image.fromarray((m * 255).astype(np.uint8)), (-bx[0], -bx[1]))
+    return c.resize((n, n), Image.LANCZOS), np.asarray(k.resize((n, n))) > 128, bx
+
+
+def med_(c, kk, yx):
+    """칸마다 강아지 안쪽 점들만의 가운데 색(배경이 섞이지 않게)"""
+    ke = nd.binary_erosion(kk, iterations=5)
+    r = []
+    for y, x in yx:
+        a = c[y * 14 : y * 14 + 14, x * 14 : x * 14 + 14].reshape(-1, 3)
+        e = ke[y * 14 : y * 14 + 14, x * 14 : x * 14 + 14].ravel()
+        r.append(
+            np.median(
+                a[e] if e.sum() > 30 else a[kk[y * 14 : y * 14 + 14, x * 14 : x * 14 + 14].ravel()],
+                0,
+            )
+        )
+    return np.array(r)
+
+
+def collars(ph):
+    """목줄과 하네스 자리(사진마다 참·거짓 그림). 털 색으로 칠하지 않게 뺀다"""
+    z = np.load(DATA / "collar.npz")
+    w, b = z["w"], z["b"]
+
+    def find(k):
+        im, m = ph[k]
+        c, kk, bx = crop(im, m, 630)
+        s = nd.zoom((feat([c])[0] @ w + b), 14, order=1)
+        s = nd.binary_dilation((s > 0) & kk, iterations=7)
+        o = np.zeros(m.shape, bool)
+        W = bx[2] - bx[0]
+        q = np.asarray(Image.fromarray((s * 255).astype(np.uint8)).resize((W, W))) > 127
+        x0, y0 = max(bx[0], 0), max(bx[1], 0)
+        a = q[y0 - bx[1] : y0 - bx[1] + m.shape[0] - y0, x0 - bx[0] : x0 - bx[0] + m.shape[1] - x0]
+        o[y0 : y0 + a.shape[0], x0 : x0 + a.shape[1]] = a
+        return o & m
+
+    return dict(zip(ph, each(find, ph)))
+
+
+say = lambda *a: log.debug(" ".join(str(x) for x in a))
+
+
+def cut(job):
+    """사진마다 (그림, 강아지인 자리). 목줄과 하네스는 뺀다. 3D가 없어도 되는 일이라 얼굴을 맞추는 동안 같이 한다"""
+    ph = {}
+    for n, im in job.images.items():
+        m = np.asarray(Image.fromarray(job.found[n].mask).resize(im.size, Image.NEAREST)) > 0
+        ph[n] = (im, nd.binary_fill_holes(nd.binary_opening(m, iterations=2)))
+    for k, o in collars(ph).items():
+        if o.sum() > 40:
+            say(k, "목줄", round(float(o.sum() / ph[k][1].sum()), 3))
+            ph[k] = (ph[k][0], ph[k][1] & ~o)
+    return ph
+
+
+def tone(job):
+    """흰 털이 있는 정도(WQ), 흰색이 아니라 크림색 강아지인 정도(CR)"""
+    WQ = job.read["white"]
+    return WQ, float(
+        step(0.70, 0.57, np.float32(job.read["shade"]))
+        * step(0.80, 0.95, np.float32(job.read["one"]))
+    ) * (WQ > -0.5)
+
+
+def expose(c, ex, tg):
+    """사진 색을 밝힌다. 어두운 사진을 밝힐 때도 검은 무늬는 검게 둔다"""
+    c = c * ex / tg
+    return c * (1 + (tg - 1) * step(0.006, 0.030, (c @ LUM).astype(np.float32)))[..., None]
+
+
+def look(job, C_, B, ph):
+    """색을 칠할 때 쓸 것 가운데 사진에서만 나오는 것: 밝힐 정도(EX, TG), 몸 색을 옮길 때 쓸 특징(SH), 강아지 안쪽 색(IN), 가장자리까지의 거리(EDGE), 털 가닥의 밝고 어두운 차이(bp).
+    털이 없어도 되는 일이라 몸을 만들고 털을 심는 동안 같이 한다"""
+
+    def exposure(im):
+        L = rgb(im.resize((160, 160))) @ LUM
+        return float(np.clip((0.72 / max(np.percentile(L, 96), 0.05)), 1, 2.2) ** 0.6)
+
+    WQ, _ = tone(job)
+    xp = 0.45 + 0.55 * float(
+        step(-3.0, -0.5, np.float32(WQ))
+    )  # 흰 털이 없는 강아지는 사진을 덜 밝힌다
+    EX = {
+        k: exposure(im) ** xp
+        * (
+            white.cast(im, C_[k]["cam"], C_[k]["f"], B.NOSE, B.NOSE_S[0])[0]
+            if k in C_
+            else white.cast(im)[0]
+        )
+        for k, (im, m) in ph.items()
+    }
+    # 어두운 곳에서 찍힌 사진: 털색 이름의 보통 밝기보다 많이 어두우면 그만큼 밝힌다. 사람은 어두운 방의 황갈색 강아지를 황갈색으로 본다
+    TG = {}
+    for k, (im, m) in ph.items():
+        a = float(
+            np.median((rgb(np.asarray(im)[nd.binary_erosion(m, iterations=3)]) * EX[k]) @ LUM)
+        )
+        bg = rgb(np.asarray(im)[~m][::7]) @ LUM
+        lit_ = 0.30 + 0.70 * float(
+            step(0.28, 0.10, np.float32(np.median(bg) if len(bg) > 200 else 0.2))
+        )  # 배경이 밝은 사진은 어두운 방이 아니라 털이 진한 것이다
+        TG[k] = float(
+            np.clip(
+                (job.read["shade"] / max(a, 0.004) / 1.25)
+                ** (
+                    (0.35 + 0.30 * float(step(0.03, 0.08, np.float32(job.read["shade"]))))
+                    * float(step(0.35, 0.80, np.float32(job.read["one"])))
+                    * lit_
+                ),
+                1,
+                2.4,
+            )
+        )
+        EX[k] = EX[k] * TG[k]
+        say(
+            k,
+            "어두운 사진 밝힘",
+            round(TG[k], 2),
+            "강아지",
+            round(a, 3),
+            "보통",
+            round(job.read["shade"], 3),
+            "한 색",
+            round(job.read["one"], 2),
+        )
+    im1 = {
+        k: np.uint8(np.clip(ENC(expose(rgb(im), EX[k], TG[k])), 0, 1) * 255)
+        for k, (im, m) in ph.items()
+    }
+    turn = [
+        (k, r) for k in ph for r in ((0,) if k in C_ else (0, 1, 3, 2))
+    ]  # 얼굴 각도를 못 찾은 사진은 네 방향으로 돌려 본다
+
+    def see(t):
+        k, r = t
+        c = crop(
+            Image.fromarray(np.rot90(im1[k], r)), np.rot90(ph[k][1], r), 630 if k in C_ else 448
+        )
+        return r, c, feat([c[0]])[0]
+
+    SH = {k: [] for k in ph}
+    for (k, _), v in zip(turn, each(see, turn)):
+        SH[k].append(v)
+    IN = {k: rgb(np.asarray(im)[nd.binary_erosion(m, iterations=4)]) for k, (im, m) in ph.items()}
+    EDGE = {k: nd.distance_transform_edt(m) for k, (_, m) in ph.items()}
+    bp = []
+    for im, m in ph.values():
+        w_ = nd.binary_erosion(m, iterations=3).astype(float)
+        Lp = np.log(rgb(im) @ LUM + 0.004)
+        s_ = max(3.0, m.sum() ** 0.5 / 70)
+        g1, g2 = [
+            nd.gaussian_filter(Lp * w_, t) / np.maximum(nd.gaussian_filter(w_, t), 1e-3)
+            for t in (s_ / 5, s_)
+        ]
+        bp.append(np.median(np.abs(g1 - g2)[w_ > 0]) / 0.6745)
+    return ph, EX, TG, SH, IN, EDGE, bp
+
+
+def paint(job, V, C_, B, b, seen=None):
+    """b(Bin)의 털과 살을 사진 색으로 칠해 dog.bin으로 돌려준다"""
+    root, pos, col0, ao = b.strands()
+    sp, sn, _ = b.skin()
+    rt = root.astype(np.float32)
+    q = fold(rt)
+    G = grad(lambda p: sdf(fold(p)), rt)
+    w = weights(rt)
+    P_ = dict(zip(PARTS, w.T))
+    hd = P_["skull"] + P_["muzzle"]
+    head = hd > 0.5
+    ear = P_["ear"] > 0.5
+    ph, EX, TG, SH, IN, EDGE, bp = seen or look(job, C_, B, cut(job))
+    SM = V["coat"]["type"] == "smooth"
+    WQ, CR = tone(job)
+    # 고개: 사진에서 얼굴을 얼마나 내려다보고 찍었는지. 서 있는 3D도 고개를 그만큼 숙여(들어), 화면에서 처음 보는 얼굴이 사진 속 얼굴과 같게 한다
+    el = []
+    for k, c in C_.items():
+        if len(job.read["photos"][k]["pt"]["eyes"] or []) < 2:
+            continue
+        R = Ro.from_rotvec(c["cam"][:3]).as_matrix()
+        v = nrm(-R.T @ np.array(c["cam"][3:]) - np.array([0, -0.20, 0.33]))
+        e_ = float(np.degrees(np.arcsin(v[2])))
+        az_ = abs(np.degrees(np.arctan2(v[0], -v[1])))
+        if az_ < 50:
+            el.append((e_, np.exp(-(((e_ - 8) / 30) ** 2)) * c["sz"]))
+    b.h["breed"]["nod"] = (
+        round(
+            float(
+                np.clip(
+                    0.5 * (np.average([e for e, _ in el], weights=[w for _, w in el]) - 9), -5, 8
+                )
+            ),
+            1,
+        )
+        if el
+        else 0.0
+    )
+    b.head()
+    say("고개", b.h["breed"]["nod"], [round(e) for e, _ in el])
+    # 눈동자 색: 눈알 자리에서 가장 어두운 곳(동공)과 반짝이는 곳을 뺀 색
+    IR = []
+    maybe = job.read["breeds"][0][0] in BLUE_EYED
+    blue_ = lambda a: maybe and a[2] > a[0] * 0.74 and 0.05 < a @ LUM < 0.55
+    for k, c in C_.items():
+        im = rgb(ph[k][0]) * EX[k] / TG[k]
+        h, wd = im.shape[:2]
+        cam = np.array(c["cam"])
+        y, x = np.mgrid[:h, :wd]
+        for e in job.read["photos"][k]["pt"]["eyes"]:
+            z = proj(np.array([B.EYE]), cam, c["f"], wd, h)[1][0]
+            r = B.EYE_R * c["f"] / z * 0.62
+            qe = im[np.hypot(x - e[0], y - e[1]) < r]
+            if r < 2.6 or len(qe) < 16:
+                continue
+            Le = qe @ LUM
+            a, b_ = np.percentile(Le, [45, 85])
+            t = np.median(qe[(Le >= a) & (Le <= b_)], 0)
+            a, b_ = np.percentile(Le, [72, 94])
+            t2 = np.median(qe[(Le >= a) & (Le <= b_)], 0)
+            IR.append(
+                np.r_[t2 if blue_(t2) and t2 @ LUM > 0.08 else t, r]
+            )  # 하늘색 눈은 동공 둘레의 밝은 띠로 본다
+    if IR:
+        I = np.array(IR)
+        a = np.average(np.log(I[:, :3] + 1e-3), axis=0, weights=I[:, 3])
+        a = np.exp(a)
+        say("눈동자", (ENC(a) * 255).astype(int).tolist(), len(IR))
+        lum = a @ LUM
+        k_ = (
+            float(step(0.030, 0.10, np.float32(lum)))
+            if blue_(a)
+            else float(step(0.018, 0.075, np.float32(lum))) * 0.85
+        )
+        blue = blue_(a)
+        if not blue:
+            k_ *= float(step(0.20, 0.11, np.float32(lum)))
+            a = np.array(
+                [a[0], min(a[1], 0.62 * a[0]), min(a[2], 0.36 * a[0])]
+            )  # 파란 눈이 아니면 갈색 쪽만. 너무 밝게 읽힌 것은 눈을 덮은 털이다
+        if k_ > 0:
+            t = np.clip(a * (1.1 if blue else min(0.75, 0.050 / max(a @ LUM, 1e-3))), 0.004, 0.55)
+            v = b.arr("EyeP").reshape(-1, 3)
+            v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
+            s = np.where(v[:, :1] < 0, -1, 1)
+            mm = np.concatenate([s, s * 0 + 1, s * 0 + 1], 1)
+            an = np.degrees(
+                np.arccos(np.clip(((v - B.EYE * mm) * (B.LOOK * mm)).sum(1) / B.EYE_R, -1, 1))
+            )
+            ec = b.arr("EyeC").reshape(-1, 3).copy()
+            pu = 22 if blue else 26
+            w_ = (step(54, 50, an) * step(pu, pu + 4, an))[:, None] * k_
+            edge = 0.45 + 0.55 * step(50, 43, an)[:, None]
+            b.put("EyeC", (ec * (1 - w_) + t * edge * w_).astype(np.float32))
+    # 코 색: 검은 코는 그대로 두고, 갈색이나 분홍 코만 사진 색으로
+    NT = []
+    for k, c in C_.items():
+        p = job.read["photos"][k]["pt"]["nose"]
+        if not p:
+            continue
+        im = rgb(ph[k][0]) * EX[k] / TG[k]
+        h, wd = im.shape[:2]
+        y, x = np.mgrid[:h, :wd]
+        z = proj(np.array([B.NOSE]), np.array(c["cam"]), c["f"], wd, h)[1][0]
+        r = 0.0138 * B.NOSE_S[0] * c["f"] / z
+        qn = im[np.hypot(x - p[0], y - p[1]) < r * 0.62]
+        if r > 4:
+            L_ = qn @ LUM
+            a, b_ = np.percentile(L_, [20, 58])
+            t = np.median(qn[(L_ >= a) & (L_ <= b_)], 0)
+            NT.append(np.r_[t, r * (0.1 + float(step(0.008, 0.035, np.float32(t @ LUM))))])
+    if NT:
+        I = np.array(NT)
+        a = np.exp(np.average(np.log(I[:, :3] + 1e-3), axis=0, weights=I[:, 3]))
+        say("코", (ENC(a) * 255).astype(int).tolist())
+        w_ = float(
+            step(1.55, 2.3, np.float32(a[0] / a[2])) * step(0.012, 0.030, np.float32(a @ LUM))
+        )
+        if w_ > 0:
+            c_ = (
+                np.array([0.0110, 0.0086, 0.0091]) * (1 - w_)
+                + a * min(1.0, 0.045 / max(a @ LUM, 1e-3)) * w_
+            )
+            b.h["breed"]["nose"] = "#%02x%02x%02x" % tuple((ENC(c_) * 255).round().astype(int))
+            b.head()
+    BM = 0.0
+    OP = {}
+    JZ = None
+    FQ = {}
+    UU = {}
+    GC = G.copy()
+    sl = np.linalg.norm(pos[:, -1] - root, axis=1)
+    be = (
+        (P_["muzzle"] > 0.3) & (q[:, 2] < B.NOSE[2] - 0.004) & (sl > 0.013)
+    )  # 길게 늘어진 수염은 뿌리의 살이 아니라 수염 뭉치의 겉이 카메라를 본다
+    GC[be] = nrm(
+        (pos[be, 5] - np.array([0, B.NOSE[1] + 0.034, 0])) * V_(1, 1, 0)
+        + V_(0, 0, 1e-4)
+        + G[be] * 0.004
+    )
+    # 1. 얼굴: 사진을 찍은 각도로 비추기
+    occ = np.concatenate([pos[:, 3], pos[:, 6], sp])
+    P = pos[:, 5]
+    de = eye_gap(q)
+    dn = np.linalg.norm((q - B.NOSE) * V_(1, 0.8, 1), axis=1)
+    out = {}
+    for k, c in C_.items():
+        if c["sil"] > 0.20:
+            say(k, "윤곽이 안 맞아 안 씀", c["sil"])
+            continue
+        im = expose(rgb(ph[k][0]), EX[k], TG[k])
+        m = ph[k][1]
+        h, wd = m.shape
+        cam = np.array(c["cam"])
+        f = c["f"]
+        R = Ro.from_rotvec(cam[:3]).as_matrix()
+        cp = -R.T @ cam[3:]
+        u, z = proj(P, cam, f, wd, h)
+        uo, zo = proj(occ, cam, f, wd, h)
+        qz = max(1, int(round(0.0022 * f / np.median(z))))
+        W_, H_ = wd // qz + 2, h // qz + 2
+        zb = np.full(W_ * H_, 9.0)
+        i = (uo // qz).astype(int)
+        ok = ((i >= 0) & (i < [W_, H_])).all(1) & (zo > 0.01)
+        np.minimum.at(zb, i[ok, 1] * W_ + i[ok, 0], zo[ok])
+        zb = nd.minimum_filter(zb.reshape(H_, W_), 3)
+        j = np.round(u).astype(int)
+        ins = ((j >= 2) & (j < [wd - 2, h - 2])).all(1)
+        j = np.where(ins[:, None], j, 0)
+        vis = ins & (z < zb[(j[:, 1] // qz), (j[:, 0] // qz)] + 0.007)
+        vis = vis & (EDGE[k][j[:, 1], j[:, 0]] > max(2, 0.0050 * f / np.median(z)))
+        v = nrm(cp - P)
+        cos = (v * GC).sum(1)
+        s_ = max(1, 2 * 0.0009 * f / np.median(z) / 2)
+        bl = (
+            np.stack([nd.gaussian_filter(im[..., t] * m, s_) for t in range(3)], -1)
+            / np.maximum(nd.gaussian_filter(m.astype(float), s_), 1e-3)[..., None]
+        )
+        col = bl[j[:, 1], j[:, 0]]
+        vv = vis * np.clip((cos - 0.02) / 0.45, 0, 1)
+        pink = (
+            (col[:, 0] > 1.42 * col[:, 1])
+            & (col[:, 2] > 0.70 * col[:, 1])
+            & (P_["ear"] < 0.4)
+            & (q[:, 1] < -0.215)
+            & (q[:, 2] < B.NOSE[2] - 0.004)
+        )
+        jaw = hd > 0.5
+        jaw &= (q[:, 1] < B.NOSE[1] + 0.085) & (q[:, 2] < B.MOUTH[0][2] + 0.0085)
+        red = (col[:, 0] > 1.55 * col[:, 1]) & (col[:, 2] > 0.62 * col[:, 1]) & jaw & (vv > 0.1)
+        op = red.sum() / max((jaw & (vv > 0.1)).sum(), 1)
+        vv = vv * ~pink
+        vv = vv * np.where(jaw, 1 - float(step(0.03, 0.10, np.float32(op))), 1)
+        OP[k] = float(op)
+        JZ = jaw
+        say(k, "혀", round(float(op), 2))
+        L = col @ LUM
+        pt_ = job.read["photos"][k]["pt"]
+        zk = np.median(
+            z
+        )  # 사진 속 코와 눈에 걸린 털은 색을 가져오지 않는다. 조금만 어긋나도 검은 점이 볼에 찍힌다
+        for e_, r_, d_ in [
+            (pt_["nose"], 0.0150 * B.NOSE_S[0] * 1.15, dn - 0.0125 * B.NOSE_S[0] * 1.1)
+        ] + [(e, B.EYE_R * 1.12, de - B.EYE_R) for e in pt_["eyes"]]:
+            if (
+                e_ and r_ < B.EYE_R * 1.2
+            ):  # 사진 속 눈이 3D 눈보다 크면 검은 눈 테가 이마나 볼에 찍힌다. 눈 바로 둘레가 그 바깥보다 훨씬 어두우면 가져오지 않는다
+                e_r = np.hypot(*(u - np.array(e_[:2])).T) * zk / f / r_
+                o_ = (vv > 0.1) & (e_r > 1.75) & (e_r < 2.6) & (hd > 0.5)
+                if o_.sum() > 40:
+                    vv = vv * (
+                        1
+                        - step(0.62, 0.42, (L / max(np.median(L[o_]), 1e-3)).astype(np.float32))
+                        * step(1.75, 1.5, e_r.astype(np.float32))
+                        * (d_ > 0.0005)
+                    )
+            elif e_:  # 코도 같다. 사진 속 코가 3D 코보다 위아래로 길면 콧등에 회색 자국이 찍힌다
+                e_r = np.hypot(*(u - np.array(e_[:2])).T) * zk / f / r_
+                o_ = (vv > 0.1) & (e_r > 1.9) & (e_r < 2.9) & (P_["muzzle"] > 0.3)
+                dk_ = L / max(np.median(L[o_]), 1e-3) if o_.sum() > 40 else np.ones(len(L))
+                un = (
+                    (vv > 0.05)
+                    & (e_r > 1.35)
+                    & (e_r < 1.85)
+                    & (P_["muzzle"] > 0.3)
+                    & (u[:, 1] > e_[1])
+                )
+                BM = max(
+                    BM, float((dk_[un] < 0.5).mean()) if un.sum() > 30 else 0.0
+                )  # 코 밑까지 넓게 검으면 원래 검은 주둥이다
+                if o_.sum() > 40:
+                    nr_ = 1 - step(0.62, 0.42, dk_.astype(np.float32)) * step(
+                        2.0, 1.7, e_r.astype(np.float32)
+                    ) * (d_ > 0.0005) * float(step(0.88, 0.68, np.float32(BM)))
+                    vv = vv * nr_
+                    say(k, "검은 주둥이", round(BM, 2))
+                    say(
+                        k,
+                        "코 둘레",
+                        round(float(1 - nr_[(vv > 0.05) | (nr_ < 0.5)].mean()), 3),
+                        int((nr_ < 0.5).sum()),
+                    )
+            if e_:
+                vv = vv * np.where(
+                    d_ > 0.0035,
+                    step(0.92, 1.12, np.hypot(*(u - np.array(e_[:2])).T) * zk / f / r_),
+                    1,
+                )
+        vv = (
+            vv
+            * step(B.EYE_R + 0.0006, B.EYE_R + 0.0024, de)
+            * step(0.0125 * B.NOSE_S[0] * 1.1, 0.0125 * B.NOSE_S[0] * 1.1 + 0.003, dn)
+        )
+        s = head & (vv > 0.05)
+        if s.sum() < 300:
+            continue
+        X = sh(G[s])
+        y = np.log(np.maximum(L[s], 1e-3))
+        ww = vv[s].copy()
+        lam = (
+            np.diag([0] + [0.10 * s.sum()] * 3 + [0.20 * s.sum()] * 5) * 0.30
+        )  # 무늬를 빛으로 오해하지 않게 완만한 빛만 뺀다
+        for _ in range(12):
+            a = np.linalg.solve(X.T @ (X * ww[:, None]) + lam, X.T @ (y * ww))
+            r = y - X @ a
+            sg = max(np.median(np.abs(r)) * 1.5, 0.08)
+            ww = vv[s] * np.where(r < 0, 1 / (1 + (r / sg) ** 2), 1 / (1 + (r / sg / 2) ** 2))
+        fl = X @ a
+        lo, hi = np.percentile(fl, [1, 99])
+        rb = np.log((col[s, 0] + 4e-3) / (col[s, 2] + 4e-3))
+        pt = abs(
+            np.average(
+                (fl - np.average(fl, weights=ww)) * (rb - np.average(rb, weights=ww)), weights=ww
+            )
+        ) / max(np.sqrt(np.average((fl - np.average(fl, weights=ww)) ** 2, weights=ww)), 1e-3)
+        cr_ = float(np.subtract(*np.percentile(y, [92, 8])))
+        lm_ = 0.10 + 0.50 * float(
+            step(0.26, 0.08, np.float32(pt)) * step(2.3, 1.4, np.float32(cr_))
+        )
+        lo, hi = (
+            max(lo, a[0] - lm_),
+            min(hi, a[0] + lm_),
+        )  # 밝기가 색과 같이 바뀌면(검은 이마와 황갈색 주둥이) 빛이 아니라 무늬다
+        shd = np.exp(np.clip(sh(G) @ a, lo, hi) - np.percentile((X @ a).clip(lo, hi), 70))
+        alb = col / shd[:, None]
+        gz = (hd > 0.5) & (vv > 0.02) & (cos < 0.45)
+        gd_ = (
+            (hd > 0.5) & (vv > 0.4) & (cos > 0.5)
+        )  # 비스듬히 스친 정수리나 볼 끝이 역광에 하얗게 뜬 것: 바로 보이는 이웃 털보다 훨씬 밝으면 이웃 밝기로 누른다
+        if gz.sum() > 30 and gd_.sum() > 200:
+            d, i = cKDTree(q[gd_]).query(q[gz], k=40, workers=CORES)
+            nb = np.median(alb[gd_][i], 1)
+            r_ = (alb[gz] @ LUM + 2e-3) / (nb @ LUM + 2e-3)
+            br_ = float(
+                step(0.6, 0.2, np.float32(job.read["neutral"]))
+                * step(0.6, 0.8, np.float32(job.read["one"]))
+                * step(0.42, 0.25, np.float32(job.read["shade"]))
+            )
+            w_ = (
+                step(1.25 - 0.15 * br_, 1.9 - 0.45 * br_, r_.astype(np.float32))
+                * np.maximum(
+                    step(0.040, 0.022, d[:, 0].astype(np.float32)),
+                    step(0.080, 0.045, d[:, 0].astype(np.float32))
+                    * step(0.2, 0.6, G[gz, 2])
+                    * max(
+                        float(step(0.6, 0.3, np.float32(job.read["neutral"]))),
+                        float(step(0.80, 0.92, np.float32(job.read["one"])))
+                        * float(step(0.60, 0.40, np.float32(job.read["shade"]))),
+                    ),
+                )
+            )[:, None]
+            alb[gz] = alb[gz] * (1 - w_) + nb * 1.12 * w_
+            say(k, "역광 누름", round(float(w_.mean()), 2))
+        UU[k] = u[P_["ear"] > 0.4].astype(np.float32)
+        FQ[k] = float(np.clip(f / np.median(z) / 900, 0.15, 1.2)) * float(np.exp(-c["sil"] / 0.06))
+        out[k] = (alb, vv, L)
+        say(
+            k,
+            "얼굴 털",
+            int(s.sum()),
+            "빛 차이",
+            round(float(np.exp(hi - lo)), 2),
+            "무늬",
+            round(float(pt), 2),
+            "밝기 폭",
+            round(cr_, 2),
+            "색",
+            (ENC(np.median(alb[s], 0)) * 255).astype(int).tolist(),
+        )
+    for k in out:
+        out[k] = (
+            out[k][0],
+            out[k][1] * FQ[k] / max(FQ.values()),
+            out[k][2],
+        )  # 사진끼리만 견준다. 얼굴이 작게 찍힌 사진 한 장뿐이어도 그 사진을 그대로 쓴다
+    ks = list(out)
+    n = len(ks)
+    HW = np.zeros(len(P))
+    H2 = 0.0
+    HF = np.zeros(len(P))
+    alb = np.zeros((len(P), 3))
+    SEEN = np.zeros(len(P))
+    gain = {}
+    if n:
+        rows, rhs = [np.ones(n) * 0.3], [np.zeros(3)]
+        for i in range(n):
+            for j in range(i + 1, n):
+                o = head & (np.minimum(out[ks[i]][1], out[ks[j]][1]) > 0.12)
+                if o.sum() > 150:
+                    d = np.median(
+                        np.log(out[ks[i]][0][o] + 2e-3) - np.log(out[ks[j]][0][o] + 2e-3), 0
+                    )
+                    r = np.zeros(n)
+                    r[i] = 1
+                    r[j] = -1
+                    rows.append(r)
+                    rhs.append(-d)
+        g = np.clip(np.linalg.lstsq(np.array(rows), np.array(rhs), rcond=None)[0], -0.7, 0.7)
+        for i, k in enumerate(ks):
+            ww = out[k][1] ** 4
+            alb += np.exp(g[i]) * out[k][0] * ww[:, None]
+            HW += ww
+            gain[k] = g[i]
+            SEEN += out[k][2] * ww
+            H2 = H2 + out[k][1] ** 2
+        alb /= np.maximum(HW, 1e-9)[:, None]
+        SEEN /= np.maximum(HW, 1e-9)
+        HW = H2
+        SEEN[HW < 0.02] = 0
+        ok = HW > 0.02
+        s = ok & head
+        # 흰 털이 넉넉한 강아지는 그 털로 흰색과 밝기를 맞춘다. 어두운 강아지는 사진 그대로 둔다
+        A = alb[s]
+        L = A @ LUM
+        hi = L >= np.percentile(L, 82)
+        hc = np.median(A[hi], 0)
+        hl = hc @ LUM
+        warm = hc[2] / hc[0]
+        ref = lin(np.array([247, 240, 226]) / 255.0)
+        wq = job.read["white"]
+        k = float(
+            step(-1.5, 0.5, np.float32(wq))
+            * step(0.16, 0.42, np.float32(hl))
+            * step(0.58, 0.75, np.float32(warm))
+        )
+        wb = (ref / ref.max()) / (hc / hc.max())
+        alb = alb * np.clip(wb, 0.7, 1.5) ** (0.6 * k * (1 - 0.75 * CR))
+        alb *= float(np.clip((ref @ LUM) * (0.96 - 0.10 * CR) / hl, 0.8, 2.0) ** k) * (
+            1
+            - (1 - min(1.0, (0.34 if SM else 0.42) / np.median(A @ LUM)))
+            * (1 - float(step(-1.5, 0.5, np.float32(wq))))
+        )
+        say("밝은 털", (ENC(hc) * 255).astype(int).tolist(), "흰색 맞춤", round(k, 2))
+        alb[:, 1] = np.minimum(alb[:, 1], alb[:, 0] * 0.99)
+        alb[:, 2] = np.minimum(alb[:, 2], alb[:, 1] * 0.97)
+        okh = ok & (head | ear)
+        T_ = cKDTree(np.c_[root, G * 0.004][okh])
+        d, i = T_.query(np.c_[root, G * 0.004][okh], k=8, workers=CORES)
+        alb[okh] = np.median(alb[okh][i], 1)
+        mir = np.c_[root * [-1, 1, 1], G * [-1, 1, 1] * 0.004]
+        d, i = cKDTree(mir[okh]).query(np.c_[root, G * 0.004], workers=CORES)
+        use = (~ok) & (head | ear) & (d < 0.0045)
+        alb[use] = alb[okh][i[use]]
+        HW[use] = 0.03
+        ok = ok | use
+        # 고개를 돌린 사진에서 먼 쪽 볼과 주둥이는 비스듬히 스쳐 보여 그늘이나 배경 색이 묻는다. 반대쪽이 잘 보이고 색이 크게 다르면 반대쪽을 따른다
+        hm, am_ = HW[okh][i], alb[okh][i]
+        w_ = (
+            (ok & head & (d < 0.006))
+            * step(0.95, 0.60, (HW / np.maximum(hm, 1e-3)).astype(np.float32))
+            * step(0.30, 0.65, hm.astype(np.float32))
+            * step(
+                0.75,
+                1.25,
+                np.abs(np.log((am_ @ LUM + 4e-3) / (alb @ LUM + 4e-3))).astype(np.float32),
+            )
+        )
+        alb = alb * (1 - w_[:, None]) + am_ * w_[:, None]
+        say("반대쪽 따름", round(float(w_[head & ok].mean()), 3))
+        # 흰 털이 한쪽만 누렇거나 푸르면 털 색이 아니라 조명이다. 밝기는 두고 색만 더 흰 쪽을 따른다
+        La = alb @ LUM
+        Lm_ = am_ @ LUM
+        ta, tm = alb[:, 2] / np.maximum(alb[:, 0], 1e-3), am_[:, 2] / np.maximum(am_[:, 0], 1e-3)
+        w_ = (
+            (ok & head & (d < 0.006))
+            * step(0.16, 0.34, La.astype(np.float32))
+            * step(0.05, 0.16, (tm - ta).astype(np.float32))
+            * step(0.50, 0.72, tm.astype(np.float32))
+            * step(0.70, 0.35, np.abs(np.log((Lm_ + 4e-3) / (La + 4e-3))).astype(np.float32))
+        )
+        alb = alb * (1 - w_[:, None]) + am_ * (La / np.maximum(Lm_, 1e-3))[:, None] * w_[:, None]
+        say("한쪽만 누런 흰 털", round(float(w_[head & ok].mean()), 3))
+        near_ = HW > 0.02
+        RF = (
+            alb.copy(),
+            (
+                near_
+                * np.clip(HW / 0.06, 0, 1)
+                * step(
+                    0.190,
+                    0.130,
+                    np.linalg.norm(pos[:, 5] - np.array([0, -0.195, 0.325]), axis=1).astype(
+                        np.float32
+                    ),
+                )
+            )
+            * (1 - hd)
+            * (1 - P_["ear"])
+            * (
+                1
+                - (max(OP[k] for k in ks) > 0.05)
+                * step(0.045, 0.030, q[:, 0])
+                * step(0.320, 0.308, pos[:, 5, 2].astype(np.float32))
+            ),
+        )  # 목도리 털: 얼굴 바로 뒤에 둘러선 털도 같은 각도로 비춰 읽는다. 입을 벌린 사진에서는 혀가 비친 목 앞을 뺀다
+        mk = ok & (head | ear)
+        d, i = cKDTree(q[mk]).query(q[~mk], k=12, workers=CORES)
+        ww = np.exp(-((d / (d[:, :1] + 0.002)) ** 2))
+        alb[~mk] = (alb[mk][i] * ww[..., None]).sum(1) / ww.sum(1)[:, None]
+        HF[~mk] = np.exp(-((d[:, 0] / 0.013) ** 2))  # 바로 옆 털이 사진에 보이면 그 색을 잇는다
+
+        if (
+            out and min(OP[k] for k in ks) > 0.06
+        ):  # 입을 다문 사진이 없으면 아래턱 털은 바로 위 입술 털 색을 잇는다
+            sr = (
+                ok
+                & head
+                & (q[:, 2] > B.MOUTH[0][2] + 0.011)
+                & (q[:, 1] < B.NOSE[1] + 0.080)
+                & (dn > 0.022)
+            )
+            if sr.sum() > 80:
+                m3 = np.array([1, 1, 0.25])
+                d, i = cKDTree(root[sr] * m3).query(root[JZ] * m3, k=110, workers=CORES)
+                alb[JZ] = lip(alb[sr][i], q[JZ, 1] - B.NOSE[1])
+                HW[JZ] = np.maximum(HW[JZ], 0.05)
+        if (
+            out and JZ.sum() > 30
+        ):  # 밝은 입술 아래에서 턱만 아주 어두우면 턱이 아니라 그 뒤의 그늘이나 가슴이 비친 것이다
+            sr = (
+                ok
+                & head
+                & (q[:, 2] > B.MOUTH[0][2] + 0.011)
+                & (q[:, 1] < B.NOSE[1] + 0.080)
+                & (dn > 0.022)
+            )
+            if sr.sum() > 80:
+                m3 = np.array([1, 1, 0.25])
+                d, i = cKDTree(root[sr] * m3).query(root[JZ] * m3, k=110, workers=CORES)
+                lt = lip(alb[sr][i], q[JZ, 1] - B.NOSE[1])
+                w_ = (step(0.45, 0.25, (alb[JZ] @ LUM) / (lt @ LUM)) * step(0.10, 0.22, lt @ LUM))[
+                    :, None
+                ]
+                alb[JZ] = alb[JZ] * (1 - w_) + lt * w_
+                HW[JZ] = np.maximum(HW[JZ], 0.05)
+                say("어두운 턱", round(float(w_.mean()), 2))
+        if (
+            out and JZ.sum() > 30
+        ):  # 혀나 잇몸이 비쳐 분홍빛이 된 아래턱 털도 바로 위 입술 털 색으로 바꾼다
+            sr = (
+                ok
+                & head
+                & (q[:, 2] > B.MOUTH[0][2] + 0.011)
+                & (q[:, 1] < B.NOSE[1] + 0.080)
+                & (dn > 0.022)
+            )
+            rr = np.log(alb[:, 0] + 2e-3) - np.log(alb[:, 1] + 2e-3)
+            if sr.sum() > 80:
+                m3 = np.array([1, 1, 0.25])
+                d, i = cKDTree(root[sr] * m3).query(root[JZ] * m3, k=110, workers=CORES)
+                near_ = alb[sr][i]
+                w_ = step(0.06, 0.16, rr[JZ] - np.median(rr[sr][i], 1))[:, None]
+                alb[JZ] = alb[JZ] * (1 - w_) + lip(near_, q[JZ, 1] - B.NOSE[1]) * w_
+                HW[JZ] = np.maximum(HW[JZ], 0.05)
+        if (
+            out and JZ.sum() > 30 and min(OP[k] for k in ks) > 0.06
+        ):  # 입을 벌려 턱이 안 보이면, 볼 아래쪽에 있는 더 밝고 옅은 털 색(시바견, 코기의 흰 턱)을 턱에도 잇는다. 턱이 검은 강아지는 그대로
+            cd = (
+                ok
+                & head
+                & ~JZ
+                & (q[:, 2] < B.NOSE[2] + 0.012)
+                & (q[:, 1] < B.NOSE[1] + 0.115)
+                & (dn > 0.024)
+                & (HW > 0.02)
+            )
+            Lc = alb @ LUM
+            if cd.sum() > 200:
+                hi = np.median(alb[cd & (Lc >= np.percentile(Lc[cd], 82))], 0)
+                cj = np.median(alb[JZ], 0)
+                w_ = 0.75 * float(
+                    step(1.08, 1.30, np.float32((hi @ LUM) / (cj @ LUM)))
+                    * step(1.0, 0.88, np.float32((hi[0] / hi[2]) / (cj[0] / cj[2])))
+                    * step(0.35, 0.55, np.float32((cj @ LUM) / np.median(Lc[head])))
+                )
+                say(
+                    "안 보인 턱",
+                    (ENC(cj) * 255).astype(int).tolist(),
+                    "→",
+                    (ENC(hi) * 255).astype(int).tolist(),
+                    round(w_, 2),
+                )
+                w_ = (w_ * step(0.030, 0.018, (q[:, 2] - B.MOUTH[0][2] + 0.016))[JZ])[:, None]
+                alb[JZ] = alb[JZ] * (1 - w_) + hi * w_
+        mz = (
+            (P_["muzzle"] > 0.3)
+            & (sl > 0.009)
+            & (q[:, 2] < B.NOSE[2] - 0.002)
+            & (q[:, 1] < B.NOSE[1] + 0.040)
+        )
+        md_ = mz & ((q[:, 0] < 0.013) | (dn < 0.022))
+        la = (
+            mz & (q[:, 0] > 0.012) & (dn > 0.024) & ok
+        )  # 코 바로 아래 수염에 코나 혀의 색이 묻었으면 옆 수염 색으로
+        if md_.sum() > 20 and la.sum() > 80:
+            m3 = np.array([0.3, 1, 1])
+            d, i = cKDTree(q[la] * m3).query(q[md_] * m3, k=30, workers=CORES)
+            lt = lighter(alb[la][i])
+            a_ = alb[md_]
+            rr = np.log((a_[:, 0] + 2e-3) / (a_[:, 1] + 2e-3)) - np.log(
+                (lt[:, 0] + 2e-3) / (lt[:, 1] + 2e-3)
+            )
+            w_ = np.maximum(step(0.60, 0.35, (a_ @ LUM) / (lt @ LUM)), step(0.08, 0.20, rr))[
+                :, None
+            ]
+            alb[md_] = a_ * (1 - w_) + lt * w_
+            HW[md_] = np.maximum(HW[md_], 0.05)
+            say("코 밑 수염", round(float(w_.mean()), 2))
+        if (
+            out and min(OP[k] for k in ks) > 0.06
+        ):  # 밝은 얼굴의 입꼬리 뒤에 남은 어두운 자국은 벌린 입의 그늘이다
+            La = alb @ LUM
+            mL = np.median(La[head])
+            J2 = (
+                head
+                & (q[:, 1] < B.NOSE[1] + 0.135)
+                & (q[:, 1] > B.NOSE[1] + 0.02)
+                & (q[:, 2] < B.MOUTH[0][2] + 0.024)
+                & (La < 0.5 * mL)
+            )
+            sa = alb[:, 0] / np.maximum(alb[:, 2], 1e-3)
+            J2 |= (
+                (mL > 0.45)
+                & (WQ > 0)
+                & head
+                & (q[:, 1] < B.NOSE[1] + 0.10)
+                & (q[:, 1] > B.NOSE[1] + 0.003)
+                & (q[:, 2] < B.MOUTH[0][2] + 0.016)
+                & (dn > 0.017)
+                & (La < 0.80 * mL)
+                & ((sa > 1.45 * np.median(sa[head])) | (WQ > 1.5))
+            )
+            gd = head & (La > 0.72 * mL) & (dn > 0.022) & (sa < 1.3 * np.median(sa[head]))
+            mc = (
+                head
+                & (q[:, 1] < B.NOSE[1] + 0.135)
+                & (q[:, 1] > B.NOSE[1] + 0.02)
+                & (q[:, 2] < B.MOUTH[0][2] + 0.024)
+            )
+            if (
+                (mL > 0.28 or mL > 0.10 and J2.sum() < 0.40 * mc.sum())
+                and J2.sum() > 10
+                and gd.sum() > 200
+            ):
+                d, i = cKDTree(root[gd]).query(root[J2], k=30, workers=CORES)
+                alb[J2] = np.median(alb[gd][i], 1)
+                say("입꼬리 자국", int(J2.sum()))
+            if (
+                WQ > 1.2 and mL > 0.40 and gd.sum() > 200
+            ):  # 흰 강아지의 주둥이에 옅게 남은 입술 그늘
+                mz = np.flatnonzero(
+                    head
+                    & (q[:, 1] < B.NOSE[1] + 0.075)
+                    & (q[:, 2] < B.NOSE[2] - 0.001)
+                    & (dn > 0.0150)
+                    & (alb @ LUM < 0.86 * mL)
+                )
+                w_ = step(0.88, 0.66, (alb[mz] @ LUM) / mL)[:, None] * 0.85
+                if len(mz) > 10:
+                    d, i = cKDTree(root[gd]).query(root[mz], k=30, workers=CORES)
+                    alb[mz] = alb[mz] * (1 - w_) + np.median(alb[gd][i], 1) * w_
+                    say("주둥이 그늘", len(mz))
+        if out:  # 흰 주둥이의 코 옆과 아래에 점처럼 남은 새까만 자국은 무늬가 아니라 입꼬리와 코의 그늘이다. 콧등의 점무늬는 그대로 둔다
+            La = alb @ LUM
+            mz = ok & head & (P_["muzzle"] > 0.3) & (q[:, 1] < B.NOSE[1] + 0.036) & (dn < 0.048)
+            Lm = np.median(La[mz & (dn > 0.020)]) if (mz & (dn > 0.020)).sum() > 100 else 0
+            dk = mz & (q[:, 2] < B.NOSE[2] + 0.004) & (La < 0.50 * Lm)
+            gd = mz & (La > 0.72 * Lm)
+            if BM < 0.75 and Lm > 0.28 and 5 < dk.sum() < 0.22 * mz.sum() and gd.sum() > 200:
+                d, i = cKDTree(root[gd]).query(root[dk], k=40, workers=CORES)
+                w_ = step(0.50, 0.38, (La[dk] / Lm).astype(np.float32))[:, None]
+                alb[dk] = alb[dk] * (1 - w_) + np.median(alb[gd][i], 1) * w_
+                say("주둥이 검은 점", int(dk.sum()), round(float(dk.sum() / mz.sum()), 2))
+        say("얼굴 덮인 비율", round(float(ok[head].mean()), 2))
+    view = (
+        np.where(
+            (head | ear)[:, None], np.clip(alb, 0.003, 0.95), np.median(alb[head], 0) if n else col0
+        )
+        if n
+        else col0
+    )
+    # 2. 3D를 여러 방향에서 찍어 부위 짝 찾기
+    S = 518
+    PP = pos[:, 1:].reshape(-1, 3)
+    I = np.repeat(np.arange(len(root)), 8)
+    A_o = ao[:, 1:].ravel()
+    PV = np.sqrt(np.clip(view[I] * (A_o[:, None] / 0.62 * 0.75 + 0.25), 0, 1))
+    VW = [
+        (0, 10),
+        (40, 15),
+        (80, 8),
+        (110, 18),
+        (145, 25),
+        (-80, 8),
+        (-145, 25),
+        (-40, 15),
+        (180, 25),
+        (30, -40),
+        (0, -78),
+    ]
+
+    def shoot(v):
+        im, i = splat(b, PP, I, PV, *v, S)
+        c = crop(Image.fromarray(im), i >= 0, 448)
+        return c[2], i, feat([c[0]])[0]
+
+    F, ID = [], []
+    for bx, i, f in each(shoot, VW):
+        d = Image.new("I", (bx[2] - bx[0],) * 2, -1)
+        d.paste(Image.fromarray(i.astype(np.int32)), (-bx[0], -bx[1]))
+        d = np.asarray(d.resize((448, 448), Image.NEAREST))
+        h = f.shape[0]
+        for y in range(h):
+            for x in range(h):
+                p = d[y * 14 : y * 14 + 14, x * 14 : x * 14 + 14]
+                if (p >= 0).mean() > 0.6:
+                    F.append(f[y, x])
+                    ID.append(p[7, 7] if p[7, 7] >= 0 else p[p >= 0][0])
+    F = np.array(F)
+    ID = np.array(ID)
+    Gf, Cc, Wn, YX = [], [], [], []
+    PX = {}
+    for k, (im, m) in ph.items():
+        best = None
+        rr = SH[k]
+        for r, (c, kk, bx), f in rr:
+            km = nd.uniform_filter(kk.astype(float), 14)[7::14, 7::14] > 0.75
+            s = (f[km] @ F.T).max(1).mean()
+            if best is None or s > best[0] + 0.01:
+                best = (s, f[km], np.asarray(c), np.argwhere(km), r, kk, bx)
+        s, f, c, yx, r, kk, bx = best
+        PX[k] = np.array(bx[:2]) + (yx[:, ::-1] + 0.5) * 14 * (bx[2] - bx[0]) / (
+            448 if len(rr) > 1 else 630
+        )
+        Gf.append(f)
+        Cc.append(med_(c, kk, yx))
+        Wn += [k] * len(f)
+        YX.append(yx * (1 if len(rr) == 1 else 45 / 32))
+        say(k, "짝 점수", round(float(s), 3), "돌림", r * 90)
+    Gf = np.concatenate(Gf)
+    C = lin(np.concatenate(Cc) / 255.0)
+    Wn = np.array(Wn)
+    YX = np.concatenate(YX)
+    S_ = F @ Gf.T
+    # 얼굴에 맞춘 카메라로 가슴과 앞다리도 비춰, 짝을 그 둘레에서 먼저 찾는다. 비슷하게 생긴 옆구리 색이 가슴에 섞이지 않게
+    for k, cc in C_.items():
+        if cc["sil"] > 0.12 or len(PX[k]) < 40:
+            continue
+        c = np.flatnonzero(Wn == k)
+        cam = np.array(cc["cam"])
+        h, wd = ph[k][1].shape
+        u, _ = proj(root[ID], cam, cc["f"], wd, h)
+        R = Ro.from_rotvec(cam[:3]).as_matrix()
+        v = nrm(-R.T @ cam[3:] - root[ID])
+        face_ = proj(np.array([[0, -0.20, 0.33]]), cam, cc["f"], wd, h)[0][0]
+        sz = cc["sz"]
+        s = np.flatnonzero(
+            ((v * G[ID]).sum(1) > 0.15)
+            & (hd[ID] < 0.4)
+            & (P_["ear"][ID] < 0.4)
+            & (P_["tail"][ID] < 0.4)
+            & (np.hypot(*(u - face_).T) < 5 * sz)
+        )
+        if len(s) < 40:
+            continue
+        j = S_[np.ix_(s, c)].argmax(1)
+        d = PX[k][j] - u[s]
+        dl = np.median(d, 0)
+        md_ = float(np.median(np.hypot(*(d - dl).T)) / sz)
+        a = 0.09 * float(step(1.9, 0.9, np.float32(md_)))
+        say(
+            k,
+            "가슴 짝: 비춘 자리와 어긋남",
+            (dl / sz).round(2).tolist(),
+            "흩어짐",
+            round(md_, 2),
+            "더한 점수",
+            round(a, 3),
+        )
+        if a > 0:
+            S_[np.ix_(s, c)] += a * np.exp(
+                -((PX[k][None] - (u[s] + dl)[:, None]) ** 2).sum(-1) / (2 * (0.55 * sz) ** 2)
+            )
+    # 3. 몸 색
+    BAD = np.zeros(len(Wn))
+    SPR = {}
+    for k in ph:
+        c = Wn == k
+        s = S_[:, c]
+        j = s.argmax(1)
+        o = (hd[ID] > 0.6) & (HW[ID] > 0.03) & (s.max(1) > 0.5) if n else np.zeros(len(ID), bool)
+        if o.sum() > 25:
+            r = np.log(alb[ID][o] + 2e-3) - np.log(C[c][j][o] + 2e-3)
+            C[c] = C[c] * np.exp(np.clip(np.median(r, 0), -0.8, 0.9))
+        # 그늘 빼기: 색은 같은데 조금 어둡기만 한 자리는 그늘로 보고, 아주 어둡거나 색이 다른 자리는 무늬로 본다
+        xy = YX[c].astype(float)
+        L = np.log(C[c] @ LUM + 2e-3)
+        ref = np.percentile(L, 66)
+        near_ = step(-1.9, -1.1, (L - ref).astype(np.float32))
+        d = ((xy[:, None] - xy[None]) ** 2).sum(-1)
+        a = np.exp(-d / (2 * 5.0**2)) * (near_ + 1e-3)
+        sm = (a * L).sum(1) / a.sum(1)
+        ch = np.log(C[c] + 2e-3) - L[:, None]
+        rc = np.median(ch[np.abs(L - ref) < 0.5], 0)
+        dc = np.linalg.norm(ch - rc, axis=1)
+        dk = L < ref - 1.2
+        near_d = (d[:, dk].min(1) <= 2.1) if dk.any() else dk
+        BAD[c] = (
+            near_d
+            * float(0.02 <= dk.mean() < 0.16)
+            * float(step(0.12, 0.30, np.float32(np.exp(ref))))
+        )
+        flat = (dc < 0.35) & (np.abs(L - ref) < 1.0)
+        SPR[k] = float(L[flat].std()) if flat.sum() > 15 else 0.5
+        light = float(step(0.05, 0.22, np.float32(np.exp(ref))))
+        fl = light * near_ * np.exp(-((dc / 0.30) ** 2)) * 0.95
+        C[c] = C[c] * np.exp(fl * (ref - sm))[:, None]
+        say(k, "그늘로 본 비율", round(float(fl.mean()), 2))
+    Cl = np.log(np.clip(C, 0.004, 1.0))
+    part = np.stack([P_["torso"], P_["neck"], P_["leg"], P_["paw"], hd, P_["ear"], P_["tail"]], 1)
+    PM = part[ID]
+    bk = S_.argmax(0)
+    GP = PM[bk]
+    L0 = np.exp(Cl) @ LUM
+    dark = L0 < min(0.10, 0.20 * np.median(L0))
+    EA = np.array([0, 0, 0, 0, 0, 1.0, 0])
+    UN = np.zeros(len(Wn))
+    mn = min(SPR.values())
+    for k in ph:
+        UN[Wn == k] = 0.07 * np.clip(
+            (SPR[k] - mn) / 0.30, 0, 1
+        )  # 그늘이 심하게 진 사진은 더 고른 사진이 있으면 덜 쓴다
+    br = [(b_, v) for b_, v in job.read["breeds"] if not b_.startswith("mixed")][:5]
+    w_ = np.exp(0.55 * (np.array([v for _, v in br]) - br[0][1]))
+    DB = float(w_ @ np.array([b_ in DARK_BACK for b_, _ in br]) / w_.sum())
+    say("등이 검은 품종", round(DB, 2))
+    say("그늘 차이", {k: round(v, 2) for k, v in SPR.items()})
+    S2 = (
+        S_
+        - UN[None]
+        - 0.10 * (1 - PM @ GP.T)
+        - 0.22 * np.abs((PM @ EA)[:, None] - (GP @ EA)[None])
+        - ((1.0 - 0.85 * DB) * dark + 0.35 * (1 - DB) * BAD)[None] * (PM[:, 4:5] < 0.6)
+    )
+    top = np.argsort(-S2, 1)[:, :10]
+    st = np.take_along_axis(S2, top, 1)
+    ww = np.exp((st - st[:, :1]) / 0.018)
+    cl = Cl[top]
+    Lm = np.exp(cl) @ LUM
+    med = np.sort(Lm, 1)[:, Lm.shape[1] // 2][:, None]
+    ww = ww * np.exp(-((np.log(Lm / med) / 0.6) ** 2))
+    pc = (cl * ww[..., None]).sum(1) / ww.sum(1)[:, None]
+    conf = st[:, 0].clip(0.05)
+    _, nb = cKDTree(np.c_[root[ID], G[ID] * 0.02]).query(
+        np.c_[root[ID], G[ID] * 0.02], k=9, workers=CORES
+    )
+    lm = pc @ LUM
+    od = np.argsort(lm[nb], 1)[:, 3:6]
+    md3 = np.take_along_axis(nb, od, 1)
+    pc = 0.35 * pc + 0.65 * pc[md3].mean(1)
+    # 왼쪽과 오른쪽이 색은 같고 밝기만 다르면 어두운 쪽은 그늘로 본다
+    dm, jm = cKDTree(np.c_[root[ID] * [-1, 1, 1], G[ID] * [-1, 1, 1] * 0.02]).query(
+        np.c_[root[ID], G[ID] * 0.02], workers=CORES
+    )
+    ep = np.exp(pc)
+    l1 = ep @ LUM
+    l2 = l1[jm]
+    c1 = np.log(ep + 2e-3) - np.log(l1 + 2e-3)[:, None]
+    g_ = np.log((l2 + 2e-3) / (l1 + 2e-3))
+    up = (
+        np.clip(g_, 0, 0.9)
+        * (dm < 0.03)
+        * np.exp(-((np.linalg.norm(c1 - c1[jm], axis=1) / 0.30) ** 2))
+        * step(0.03, 0.12, l1)
+        * step(1.3, 0.8, g_)
+    )
+    pc = pc + 0.85 * up[:, None]
+    R = root[ID]
+    N = G[ID]
+    X = np.r_[np.c_[R, N * 0.014], np.c_[R * [-1, 1, 1], N * [-1, 1, 1] * 0.014]]
+    PC = np.r_[pc, pc]
+    CF = np.r_[conf, conf] * np.r_[np.ones(len(conf)), np.full(len(conf), 0.6)]
+    PT = np.r_[PM, PM]
+    qn = np.c_[root, G * 0.014]
+    d, i = cKDTree(X).query(qn, k=32, workers=CORES)
+    s = np.maximum(d[:, 5:6] * 0.7, 0.006)
+    a = np.exp(-((d / s) ** 2)) * CF[i] ** 5 * ((PT[i] * part[:, None]).sum(2) + 0.02)
+    body = np.exp((PC[i] * a[..., None]).sum(1) / a.sum(1)[:, None])
+    if n:
+        a_, w_ = RF
+        o = w_ > 0.05
+        if o.sum() > 300:
+            d, i = cKDTree(np.c_[root, G * 0.01][o]).query(
+                np.c_[root, G * 0.01][o], k=12, workers=CORES
+            )
+            a_ = a_.copy()
+            a_[o] = np.median(a_[o][i], 1)
+            w_ = (w_ * 0.92)[:, None]
+            say(
+                "목도리 털",
+                int(o.sum()),
+                "밝기",
+                round(float(np.median(body[o] @ LUM)), 3),
+                "→",
+                round(float(np.median(a_[o] @ LUM)), 3),
+            )
+            body = np.exp(
+                np.log(body + 2e-3) * (1 - w_) + np.log(np.clip(a_, 0.002, 1) + 2e-3) * w_
+            )
+    kf = (
+        (
+            step(0.35, 0.8, hd)
+            * np.maximum(
+                np.maximum(np.clip(HW / 0.03, 0, 1), HF),
+                step(-0.17, -0.19, root[:, 1]) * (HW > 0.01),
+            )
+        )[:, None]
+        if n
+        else np.zeros((len(root), 1))
+    )
+    fa = (kf[:, 0] > 0.6) & (hd > 0.5)
+    fb = kf[:, 0] <= 0.6
+    if (
+        fa.sum() > 400
+    ):  # 사진을 비춘 얼굴과 짝을 찾아 칠한 몸이 만나는 곳에 금이 가지 않게, 몸 색을 얼굴 색 쪽으로 서서히 옮긴다
+        d, i = cKDTree(root[fa]).query(root[fb], k=60, workers=CORES)
+        r = (np.log(alb[fa] + 3e-3) - np.log(body[fa] + 3e-3))[i].mean(1)
+        body[fb] *= np.exp(
+            (0.9 * np.exp(-((d[:, 0] / 0.035) ** 2)))[:, None] * np.clip(r, -0.9, 0.9)
+        )
+    full = body * (1 - kf) + alb * kf
+    full[:, 1] = np.minimum(full[:, 1], full[:, 0] * 0.965)
+    full[:, 2] = np.minimum(full[:, 2], full[:, 1] * 0.955)
+    rf_ = lin(np.array([250, 247, 240]) / 255.0)
+    rf = rf_ @ LUM
+    Lf = full @ LUM
+    pk = max(np.percentile(Lf, 96), rf * 0.8)
+    t_ = rf * 0.72
+    big = Lf > t_
+    full[big] *= ((t_ + (Lf[big] - t_) * (0.28 * rf) / max(pk - t_, 0.28 * rf)) / Lf[big])[:, None]
+    full = np.clip(full, 0.004, 0.95)
+    if (
+        n and V["coat"]["type"] in ("long", "wire") and WQ > 0
+    ):  # 흰 강아지의 긴 수염은 끝이 누렇게 물든 경우가 많다. 짝을 찾아 읽은 수염 색이 얼굴보다 누러면 그 색기를 따른다. 붉은 것은 혀가 비친 것이라 뺀다
+        bw = (
+            step(0.3, 0.7, P_["muzzle"])
+            * step(0.008, 0.016, sl.astype(np.float32))
+            * step(-0.002, -0.010, (q[:, 2] - B.NOSE[2]).astype(np.float32))
+        )
+        lb, lf = body @ LUM, full @ LUM
+        yb, yf = (
+            body[:, 2] / np.maximum(body[:, 0], 1e-3),
+            full[:, 2] / np.maximum(full[:, 0], 1e-3),
+        )
+        w_ = (
+            0.85
+            * bw
+            * step(0.95, 0.75, yb / np.maximum(yf, 1e-3))
+            * step(1.40, 1.25, body[:, 0] / np.maximum(body[:, 1], 1e-3))
+        )[:, None]
+        full = (
+            full * (1 - w_)
+            + body
+            * (lf / np.maximum(lb, 1e-3) * np.clip(lb / np.maximum(lf, 1e-3), 0.55, 1.0))[:, None]
+            * w_
+        )
+        YB = w_[:, 0]
+        say("누런 수염", round(float(w_[bw > 0.5].mean()) if (bw > 0.5).any() else 0, 2))
+    else:
+        YB = 0.0
+    if (
+        n and not B.EAR_UP
+    ):  # 3D 귀가 사진 속 귀 밖으로 조금 나간 자리에는 뒤의 등이나 가슴 색이 비친다. 사진에서 몸으로 읽힌 칸이면 못 본 것으로 친다
+        e_ = np.flatnonzero(P_["ear"] > 0.4)
+        bd = np.zeros(len(e_))
+        wt = np.full(len(e_), 1e-6)
+        HE = HW.copy()
+        for k in ks:
+            c = np.flatnonzero(Wn == k)
+            if len(c) < 8:
+                continue
+            d, i = cKDTree(PX[k]).query(UU[k], k=3, workers=CORES)
+            v_ = out[k][1][e_] ** 4
+            bd += v_ * GP[c[i]][..., [0, 1, 2, 3, 6]].sum(-1).mean(1)
+            wt += v_
+        HE[e_] = HW[e_] * step(0.62, 0.38, (bd / wt).astype(np.float32))
+        say(
+            "귀에 비친 몸",
+            round(float((bd / wt > 0.5)[HW[e_] > 0.03].mean()) if (HW[e_] > 0.03).any() else 0, 2),
+        )
+        HW = HE
+    if n and not B.EAR_UP:
+        w_ = np.clip(HW / 0.05, 0, 1)
+        o = (P_["ear"] > 0.4) & (HW > 0.03)
+        z_ = (P_["ear"] > 0.4) & ~o
+    if n and not B.EAR_UP and o.sum() > 150 and z_.sum():
+        d, i = cKDTree(q[o]).query(q[z_], k=16, workers=CORES)
+        alb[z_] = np.median(alb[o][i], 1)
+        w_[z_] = step(
+            0.090, 0.030, d[:, 0].astype(np.float32)
+        )  # 귀 끝처럼 살짝 가려진 자리는 바로 옆의 보이는 귀 색을 잇는다
+    if n and not B.EAR_UP:
+        w_ = (step(0.35, 0.8, P_["ear"]) * w_ * 0.88)[:, None]
+        full = (
+            full * (1 - w_) + alb * w_
+        )  # 처진 귀: 사진에 보이는 자리는 비춘 색을 쓴다(귀에 있는 검은 무늬)
+    if (
+        n and not B.EAR_UP and SM
+    ):  # 짧은 털의 처진 귀는 대개 한 색이다. 사진의 그늘과 주름이 얼룩으로 남지 않게 귀 안의 밝기 차이를 줄인다. 색이 다른 무늬는 남긴다
+        e_ = np.flatnonzero(P_["ear"] > 0.5)
+        l_ = np.log(full[e_] + 2e-3)
+        d, i = cKDTree(q[e_]).query(q[e_], k=min(160, len(e_)), workers=CORES)
+        m_ = np.median(l_, 0)
+        a_ = l_[i].mean(1)
+        lc = np.log(full[e_] + 2e-2)
+        mc = np.median(lc, 0)
+        ac = lc[i].mean(1)
+        dc = np.linalg.norm((ac - ac.mean(1, keepdims=True)) - (mc - mc.mean()), axis=1)
+        w_ = (
+            0.80
+            * step(2.3, 1.5, np.abs(a_.mean(1) - m_.mean()).astype(np.float32))
+            * step(1.15, 0.75, dc.astype(np.float32))
+        )[:, None]
+        t = m_ + 0.30 * (a_ - m_)
+        full[e_] = np.exp(l_ * (1 - w_) + t * w_) - 2e-3
+    if (
+        B.EAR_UP and n
+    ):  # 선 귀: 귓속은 사진에 비춘 색을 같이 쓰고, 바깥쪽이 어느 사진에도 안 보이면 귓속 색이 아니라 정수리 털 색을 잇는다
+        eb = B.ear_back(Ctx(B, root.astype(np.float32), G.astype(np.float32)))
+        w_ = (P_["ear"] * step(0.05, -0.15, eb) * 0.85 * np.clip(HW / 0.08, 0, 1))[:, None]
+        full = full * (1 - w_) + alb * w_
+        ob = ear & (eb > -0.05)
+        sr = (
+            (HW > 0.02)
+            & (P_["skull"] > 0.6)
+            & (q[:, 2] > B.EYE[2] + 0.022)
+            & (q[:, 1] > -0.245)
+            & (q[:, 0] > 0.010)
+        )
+        rim = ear & (eb > -0.12) & (HW > 0.06)
+        vs = float((HW[ob] > 0.04).mean()) if ob.any() else 1.0
+        say("귀 바깥이 보인 비율", round(vs, 2), "본 정수리", int(sr.sum()))
+        if vs < 0.45 and sr.sum() > 60 and ob.sum() > 40:
+            w_ = step(-0.05, 0.20, eb[ob])[:, None] * float(step(0.45, 0.25, np.float32(vs)))
+            cap = np.exp(np.median(np.log(alb[sr] + 2e-3), 0))
+            c_ = np.repeat(cap[None], ob.sum(), 0)
+            say("귀 테두리에서 본 바깥 털", int(rim.sum()), (ENC(cap) * 255).astype(int).tolist())
+            if rim.sum() > 60:
+                d, i = cKDTree(q[rim]).query(q[ob], k=30, workers=CORES)
+                e_ = np.exp(np.median(np.log(alb[rim][i] + 2e-3), 1))
+                a = 0.7 * np.exp(-((d[:, 0] / 0.020) ** 2))[:, None]
+                c_ = np.exp(np.log(c_) * (1 - a) + np.log(e_) * a)
+            full[ob] = full[ob] * (1 - w_) + c_ * w_
+    if (
+        B.kind == "prick" and n
+    ):  # 선 귀의 테두리는 바깥쪽 털이 넘어온 것이라 바깥 색이다(허스키의 검은 테)
+        A_, u_ = V_(*B.EAR_AT), nrm(V_(*B.EAR_TIP) - V_(*B.EAR_AT))
+        f_ = V_(*B.EAR_FACE)
+        f_ = nrm(f_ - (f_ @ u_) * u_)
+        e_ = np.flatnonzero(P_["ear"] > 0.7)
+        h_ = (q[e_] - A_) @ u_
+        x_ = (q[e_] - A_) @ np.cross(u_, f_)
+        b_ = (h_ / 0.003).astype(int)
+        b_ -= b_.min()
+        lo, hi = np.full(b_.max() + 1, 9.0), np.full(b_.max() + 1, -9.0)
+        np.minimum.at(lo, b_, x_)
+        np.maximum.at(hi, b_, x_)
+        lo, hi = nd.median_filter(lo, 3), nd.median_filter(hi, 3)
+        rm = np.zeros(len(root))
+        rm[e_] = step(
+            0.0062,
+            0.0030,
+            np.minimum(np.minimum(x_ - lo[b_], hi[b_] - x_), (h_.max() - h_) * 0.8).astype(
+                np.float32
+            ),
+        ) * step(0.008, 0.018, h_.astype(np.float32))
+        src = ear & (eb > 0.25)
+        o = (rm > 0.05) & (eb <= 0.25)
+        if src.sum() > 60 and o.sum() > 30:
+            d, i = cKDTree(q[src]).query(q[o], k=16, workers=CORES)
+            w_ = (0.90 * rm[o] * step(0.030, 0.012, d[:, 0].astype(np.float32)))[:, None]
+            full[o] = full[o] * (1 - w_) + np.median(full[src][i], 1) * w_
+    if (
+        B.kind == "semi"
+    ):  # 앞으로 꺾인 귀 끝은 귀의 바깥쪽이라, 사진의 귓속 색이 아니라 귀 바깥 털 색을 잇는다
+        C_t = Ctx(B, root.astype(np.float32), G.astype(np.float32))
+        tp = B.tipped(C_t)[0]
+        bk = ear & (tp < 0.1) & (B.ear_back(C_t) > 0.2)
+        if (tp > 0.3).sum() > 20 and bk.sum() > 50:
+            d, i = cKDTree(q[bk]).query(q[tp > 0.02], k=24, workers=CORES)
+            w_ = tp[tp > 0.02][:, None]
+            full[tp > 0.02] = full[tp > 0.02] * (1 - w_) + np.median(full[bk][i], 1) * w_
+    eb0 = (
+        B.ear_back(Ctx(B, root.astype(np.float32), G.astype(np.float32)))
+        if B.kind == "drop"
+        else np.zeros(len(root))
+    )
+    # 온몸이 한 색인 강아지: 사진의 그늘과 비친 빛이 얼룩으로 남지 않게 색을 고르게 한다
+    so = max(
+        float(step(1.0, 2.2, np.float32(job.read["solid"]))),
+        0.75 * float(step(0.97, 0.99, np.float32(job.read["one"]))),
+    ) * (job.read["breeds"][0][0] not in PATTERNED)
+    sc_ = so
+    gy = float(
+        step(0.85, 0.98, np.float32(job.read["neutral"]))
+        * step(1.5, 3.0, np.float32(job.read["solid"]))
+        * step(0, -2.0, np.float32(WQ))
+    )
+    so *= 1 - 0.45 * float(step(0.42, 0.25, np.float32(job.read["shade"]))) * (1 - 0.8 * gy)
+    so = max(so, 0.92 * CR * (so > 0))  # 진한 털은 얼굴과 귀의 밝기 차이를 남긴다
+    gr = 0.0
+    if so > 0:
+        lg = np.log(full @ LUM + 2e-3)
+        ch = np.log(full + 2e-3) - lg[:, None]
+        up_ = lg > np.percentile(lg, 40)
+        r0 = np.percentile(lg, 62)
+        lit = [np.median(np.log(IN[k] * EX[k] @ LUM + 2e-3)) for k in ph]
+        r0 = r0 + 0.55 * max(0, min(max(lit), r0 + 0.9) - r0)  # 가장 밝게 찍힌 사진의 밝기
+        rc = np.median(ch[up_], 0)
+        gr = float(
+            step(0.6, 0.2, np.float32(job.read["neutral"]))
+            * step(0.42, 0.25, np.float32(job.read["shade"]))
+        )  # 갈색·빨강 단색 털의 윤기는 흰빛이 섞인 것이라, 덜 섞인(진한) 쪽 색을 고른다
+        if gr > 0:
+            R_ = full.min(1) / np.maximum(full.max(1), 1e-3)
+            dk = R_ < np.percentile(R_, 35)
+            rc = rc * (1 - gr) + np.median(ch[dk], 0) * gr
+            r0 = r0 - 0.20 * gr
+        t0_, l0_ = ch[:, 0] - ch[:, 2], lg.copy()
+        cw = []  # 크림색 강아지: 하얗게 날아간 곳과 그늘을 뺀 사진 속 털의 색기를 따른다. 풀빛은 덜어 낸다
+        for a_ in IN.values():
+            l_ = a_ @ LUM
+            a_ = a_[
+                (l_ > np.percentile(l_, 30)) & (l_ < np.percentile(l_, 75)) & (a_.max(1) < 0.90)
+            ]
+            cw += [np.median(a_ / (a_ @ LUM)[:, None], 0)] if len(a_) > 300 else []
+        if CR > 0 and cw:
+            c_ = np.median(cw, 0)
+            c_[2] = np.clip(c_[2], c_[0] * 0.56, c_[0] * 0.80)
+            c_[1] = np.clip(c_[1], 0.508 * (c_[0] + c_[2]), c_[0] * 0.93)
+            c_ = 1.25 * np.log(c_ / (c_ @ LUM))
+            ch = ch + 0.75 * CR * (c_ - ch)
+            rc = rc + 0.75 * CR * (c_ - rc)
+            say("크림색", (np.exp(c_)).round(2).tolist())
+        q62 = np.percentile(lg, 62)
+        r0 = r0 + sum(
+            P_[p] * float(np.clip(np.percentile(lg[P_[p] > 0.6], 62) - q62, -0.7, 0.25)) * 0.85
+            for p in ("ear", "skull", "muzzle")
+            if (P_[p] > 0.6).sum() > 200
+        )
+        d_ = lg - r0
+        full = np.exp(
+            np.where(
+                d_ < 0,
+                lg + so * (r0 + (0.22 + (0.40 - 0.28 * CR) * hd * kf[:, 0]) * d_ - lg),
+                lg + sc_ * (r0 + (0.34 + 0.08 * hd * kf[:, 0]) * d_ - lg),
+            )
+        )[:, None] * np.exp(ch + sc_ * 0.75 * (rc - ch))
+        say("한 색", round(so, 2), (ENC(np.exp(np.median(r0) + rc)) * 255).astype(int).tolist())
+        # 고르게 하면서 지워진 작은 무늬를 되살린다: 눈 둘레의 갈색, 콧등의 자국, 귀 끝의 진한 색. 양쪽에 다 있는 것만 무늬로 보고 한쪽에만 있으면 빛으로 본다
+        if n:
+            er = P_["ear"] > 0.5
+            fc = (hd > 0.5) & ~er & (HW > 0.05)
+            dt_, dl_ = np.zeros(len(root)), np.zeros(len(root))
+            for z_, k_, one_ in ((fc, 16, True), (er, 90, False)):
+                if z_.sum() < 400:
+                    continue
+                Tz = cKDTree(np.c_[root, G * 0.004][z_])
+                _, i = Tz.query(np.c_[root, G * 0.004][z_], k=k_, workers=CORES)
+                t_, l_ = np.median(t0_[z_][i], 1), np.median(l0_[z_][i], 1)
+                dm_, j = Tz.query(
+                    np.c_[root * [-1, 1, 1], G * [-1, 1, 1] * 0.004][z_], workers=CORES
+                )
+                far = dm_ > 0.006
+                base_t, base_l = (
+                    np.median(t0_[fc]) if fc.sum() > 400 else np.median(t_),
+                    l_[::7][
+                        cKDTree(root[z_][::7]).query(
+                            root[z_], k=min(len(l_[::7]), 260), workers=CORES
+                        )[1]
+                    ].mean(1),
+                )
+                a_, b_ = t_ - base_t, l_ - base_l
+                if one_:
+                    mn, mx = np.minimum(a_, a_[j]), np.maximum(b_, b_[j])
+                    a_, b_ = (
+                        np.where(far, a_ * 0.3, np.where(mn > 0.02, (a_ + a_[j]) / 2, mn)),
+                        np.where(far, b_ * 0.3, np.where(mx < -0.05, (b_ + b_[j]) / 2, mx)),
+                    )
+                else:
+                    a_, b_ = (a_ + a_[j]) / 2, (b_ + b_[j]) / 2
+                dt_[z_] = np.clip(a_, 0, 0.60)
+                dl_[z_] = np.clip(b_, -0.80, 0)
+            g_ = sc_ * step(0, 0.05, np.maximum(dt_, -dl_).astype(np.float32))
+            full = (
+                full
+                * np.exp(0.80 * (1 - 0.95 * gy) * g_ * dl_)[:, None]
+                * np.exp(
+                    (1.1 * (1 - 0.9 * gy) * g_ * dt_)[:, None] * np.array([0.36, -0.04, -0.64])
+                )
+            )
+            say(
+                "작은 무늬",
+                "갈색",
+                np.percentile(dt_[fc], [50, 90, 98]).round(2).tolist() if fc.any() else 0,
+                "진한 곳",
+                np.percentile(dl_[fc], [2, 10, 50]).round(2).tolist() if fc.any() else 0,
+                "귀",
+                round(float(np.median(dt_[er])), 2) if er.any() else 0,
+            )
+    # 흰 털은 사진마다 다른 조명 기운을 덜어 내고, 어두운 털은 3D에서 그늘이 더해지는 만큼 밝힌다
+    t_ = full[:, 1] / np.maximum(full[:, 2], 1e-3)
+    full[:, 1] = np.minimum(
+        full[:, 1], full[:, 0] / (1 + 0.35 * np.clip(t_ - 1.12, 0, 3))
+    )  # 풀색: 털에는 없는 색이라 갈색 쪽으로
+    t_ = full[:, 0] / np.maximum(full[:, 1], 1e-3)
+    full[:, 2] = np.minimum(
+        full[:, 2],
+        np.where(
+            (P_["ear"] > 0.4) & ((B.kind != "drop") | (eb0 < -0.2)),
+            9.0,
+            full[:, 1] * np.clip(1.0 - 0.55 * (t_ - 1.05), 0.60, 0.97),
+        ),
+    )  # 분홍·보라도 털에는 없는 색이라 갈색 쪽으로
+    t_ = full[:, 0] / np.maximum(full[:, 1], 1e-3)
+    w_ = step(0.28, 0.52, full @ LUM)
+    full[:, 2] = np.minimum(
+        full[:, 2], full[:, 1] * (1 - w_ * (1 - 1 / np.maximum(t_, 1.0)))
+    )  # 옅은 분홍빛은 크림색으로
+    Lf = full @ LUM
+    full = Lf[:, None] + (full - Lf[:, None]) * (1.0 - 0.55 * step(0.022, 0.008, Lf))[:, None]
+    wh = (
+        (step(0.22, 0.50, Lf) * step(0.52, 0.78, full[:, 2] / np.maximum(full[:, 0], 1e-3)))[
+            :, None
+        ]
+        * 0.80
+        * (1 - 0.65 * CR)
+    )
+    wh = np.maximum(
+        wh,
+        0.75
+        * (1 - 0.8 * CR)
+        * float(step(1.5, 3.5, np.float32(job.read["white"])))
+        * step(0.06, 0.25, Lf)[:, None],
+    )
+    c_ = full[:, 2] / np.maximum(full[:, 0], 1e-3)
+    rw = np.percentile(c_[wh[:, 0] > 0.3], 72) if (wh[:, 0] > 0.3).sum() > 200 else 1.0
+    w0 = wh
+    wh = wh * step(0.66, 0.96, c_ / rw)[:, None] * (1 - YB * np.ones(len(root)))[:, None]
+    wh = (
+        wh
+        * (
+            1
+            - 0.85
+            * (ear & (B.ear_back(Ctx(B, root.astype(np.float32), G.astype(np.float32))) < -0.1))
+        )[:, None]
+    )
+    full = full * (1 - wh) + (rf_ / (rf_ @ LUM)) * Lf[:, None] * wh
+    ws = wh[:, 0] > 0.3
+    wq = job.read["white"]
+    full = (
+        full
+        * (
+            1
+            + (np.clip((1.10 - 0.14 * CR) / np.percentile(Lf[ws], 60), 1, 1.9) - 1)
+            * step(-1.5, 0.8, np.float32(wq))
+            * (w0 / 0.80)
+        )
+        if ws.mean() > 0.05
+        else full
+    )
+    # 검은 털이 있는 강아지: 색기 없는 어두운 회색은 털이 회색인 것이 아니라 검은 털의 윤기다. 3D 화면이 윤기를 또 더하므로 그만큼 어둡게 둔다
+    Lf = full @ LUM
+    cr_ = 1 - full.min(1) / np.maximum(full.max(1), 1e-3)
+    bk_ = (
+        float(step(0.12, 0.07, np.float32(job.read["shade"])))
+        * step(0.40, 0.22, cr_.astype(np.float32))
+        * step(0.012, 0.035, Lf)
+        * step(0.19, 0.12, Lf)
+    )
+    full = full * (1 - 0.42 * bk_)[:, None]
+    say("검은 털의 윤기", round(float(bk_.mean()), 2))
+    d, i = cKDTree(np.c_[root, G * 0.006]).query(np.c_[root, G * 0.006], k=24, workers=CORES)
+    full = full * (0.5 - 0.35 * SM) + (0.5 + 0.35 * SM) * full[i[:, :6]].mean(1)
+    # 주황 털과 회색 털이 섞인 자리는 풀빛이 돈다. 사진 속 털보다 더 풀빛이 되지 않게 막는다
+    gp = []
+    for im, m in ph.values():
+        z = np.asarray(im)[nd.binary_erosion(m, iterations=3)] / 255.0
+        z = z[z.mean(1) > 0.2]
+        gp.append((z[:, 1] - (z[:, 0] + z[:, 2]) / 2) / z.mean(1)) if len(z) > 100 else None
+    gm = (
+        float(np.clip(np.median([np.percentile(x, 60) for x in gp]) + 0.02, 0.004, 0.045))
+        if gp
+        else 0.03
+    )
+    e_ = ENC(np.clip(full, 0, 1))
+    w_ = e_[:, 1] > (e_[:, 0] + e_[:, 2]) / 2 + gm * e_.mean(1)
+    e_[:, 1] = np.minimum(e_[:, 1], (e_[:, 0] + e_[:, 2]) / 2 + gm * e_.mean(1))
+    full = np.where(
+        w_[:, None], lin(e_) * (full @ LUM / np.maximum(lin(e_) @ LUM, 1e-5))[:, None], full
+    )
+    say("풀빛", round(gm, 3), round(float(w_.mean()), 2))
+    # 흰 털은 빛이 털 사이로 번져 아래쪽도 밝다. 빛을 받는 방향을 조금 위로 돌리고 그늘을 옅게 한다
+    wl = step(0.30, 0.72, full @ LUM)[:, None]
+    nr = b.arr("nor").reshape(-1, 4).astype(np.float32).copy()
+    N_ = nrm(nr[:, :3] + 1e-6)
+    N_[:, 1] += 0.70 * wl[:, 0] * step(0.45, -0.35, N_[:, 1])
+    nr[:, :3] = nrm(N_) * 127
+    nr[:, 3] += (112 - nr[:, 3]).clip(0) * 0.55 * wl[:, 0]
+    b.put("nor", np.clip(np.round(nr), -127, 127))
+    an = 0.62 * np.clip(ao / 0.62, 0.02, 1) ** (
+        1 - (0.55 + 0.32 * float(step(1.5, 3.5, np.float32(wq)))) * wl
+    )
+    an = (
+        np.maximum(an, 0.62 * np.interp(np.linspace(0, 1, an.shape[1]), [0, 0.75], [1.0, 0.75]))
+        if SM
+        else np.maximum(
+            an,
+            (0.62 * np.interp(np.linspace(0, 1, an.shape[1]), [0, 0.75], [0.96, 0.74]))
+            * step(0.0140, 0.0085, sl)[:, None],
+        )
+    )  # 짧은 털은 뿌리 그늘이 점처럼 보인다
+    an = np.where(P_["ear"][:, None] > 0.5, np.maximum(an, 0.62 * (0.70 + 0.22 * wl)), an)
+    # 흑백이나 회색 강아지는 조명의 누런 기운을 덜고, 많이 밝힌 사진은 색이 지나치게 진해지지 않게 한다
+    vb = (
+        0.35 * gr * float(step(0.14, 0.08, np.float32(job.read["shade"])))
+    )  # 아주 진한 갈색은 화면의 윤기에 색기가 묻힌다. 그만큼 색을 진하게 둔다
+    if vb > 0:
+        Lf = (full @ LUM)[:, None]
+        full = Lf * ((full + 1e-3) / (Lf + 1e-3)) ** (1 + vb)
+        full *= Lf / np.maximum((full @ LUM)[:, None], 1e-4)
+    a = 1 - (1 - 0.30 * float(step(0.85, 0.98, np.float32(job.read["neutral"])))) * (
+        1 - 0.20 * float(step(1.0, 1.8, np.float32(np.median(list(TG.values())))))
+    )
+    if a > 0:
+        Lf = full @ LUM
+        full = Lf[:, None] * np.exp(np.log((full + 2e-3) / (Lf[:, None] + 2e-3)) * (1 - a))
+        say("색기 덜기", round(a, 2))
+    # 화면에서 털이 받는 빛(이마는 약 1, 몸 옆은 약 .5)을 계산해, 자리마다의 차이는 반쯤 줄이고 전체 밝기는 사진 속 얼굴에 맞춘다
+    gl = (glow(b, np.clip(full, 0, 1), an) @ LUM)[i].mean(1)
+    s = (SEEN > 0) & (hd > 0.5) & (HW > 0.05) if n else np.zeros(len(root), bool)
+    g0 = float(np.median(gl[s if s.sum() > 800 else hd > 0.5]))
+    full = full * np.clip((g0 / gl) ** 0.5, 0.75, 1.7)[:, None]
+    C_l = full @ LUM * gl
+    up_ = lambda x: np.where(x < 0.76, x, 0.0576 / (1 - np.minimum(x, 0.90)) + 0.52)
+    tg = float(np.median([np.median(IN[k] @ LUM) * TG[k] for k in ph]))
+    gb = tg / float(np.median(C_l))
+    gn = (
+        float(np.exp(np.median(np.log(up_(SEEN[s]) + 0.004) - np.log(C_l[s] + 0.004))))
+        if s.sum() > 800
+        else gb
+    )
+    say(
+        "밝기 맞춤",
+        round(gn, 2),
+        "몸으로 재면",
+        round(gb, 2),
+        "빛",
+        {p: round(float(np.median(gl[P_[p] > 0.6])), 2) for p in PARTS if (P_[p] > 0.6).sum() > 50},
+    )
+    gn = float(
+        np.clip(
+            gn**0.7 * np.clip(gb, gn * 0.5, gn * 2) ** 0.3,
+            1 - 0.55 * float(step(1.8, -1.0, np.float32(wq))),
+            2.4,
+        )
+    ) * (1 - 0.24 * gr)  # 붉은 갈색 단색 털의 윤기 때문에 사진의 가운데 밝기가 털 색보다 밝다
+    full = np.maximum(full * gn, 0.0040 * (1 - 0.12 * np.arange(3)))
+    D_ = (full * gl[:, None]).min(1)
+    QD = full @ LUM
+    X_ = np.where(D_ < 0.04, np.sqrt(D_ / 6.25), D_ + 0.04)
+    Sh = sheen(b, pos)
+    say(
+        "윤기",
+        np.percentile(Sh, [50, 90]).round(3).tolist(),
+        "이마",
+        round(float(np.median(Sh[P_["skull"] > 0.6])), 3),
+    )
+    full = full + ((X_ - np.minimum(Sh, 0.75 * X_) - D_) / gl)[:, None]
+    QD = QD / (full @ LUM)
+    full = np.minimum(
+        full,
+        full
+        / np.maximum(full.max(1, keepdims=True), 1e-3)
+        * (0.93 + 0.07 * step(0.3, 2.0, np.float32(wq))),
+    )  # 화면의 톤매핑은 세 색에서 같은 양을 빼서 어두운 털이 진하고 풀색으로 보인다. 그만큼 미리 더한다
+    # 사진 속 털 가닥의 밝고 어두운 차이만큼 3D의 뭉치마다 밝기를 다르게 한다. 고르게 칠하면 검은 털이 회색으로 보인다
+    am_ = float(np.clip(1.5 * np.median(bp), 0.03, 0.34)) * (0.30 if SM else 1.0)
+    say("가닥 차이", [round(float(x), 3) for x in bp], round(am_, 3))
+    rn = np.random.default_rng(1)
+    mid = pos[:, 5]
+    sd_ = rn.permutation(len(mid))[: len(mid) // 8]
+    _, i = cKDTree(mid[sd_]).query(mid, workers=CORES)
+    nz = (0.90 * rn.normal(0, 1, len(sd_))[i] + 0.42 * rn.normal(0, 1, len(mid))).clip(-2.2, 2.2)
+    am_ = am_ * QD
+    full = np.clip(full * np.exp(am_ * nz - am_**2 * 0.5)[:, None], 0.004, 1.0)
+    say(
+        {
+            p: (ENC(np.median(full[P_[p] > 0.6], 0)) * 255).round().astype(int).tolist()
+            for p in PARTS
+            if (P_[p] > 0.6).sum() > 50
+        }
+    )
+    c4 = b.arr("col").reshape(-1, 4).copy()
+    c4[:, :3] = np.clip(np.sqrt(full) * 255 + 0.5, 0, 255)
+    b.put("col", c4)
+    pt = b.arr("pts").reshape(len(ao), -1)
+    b.put(
+        "pts", (pt & 0x7FFFFFF) | (np.clip(np.round(an / 0.62 * 31), 0, 31).astype(np.uint32) << 27)
+    )
+    sc = b.arr("sCol").reshape(-1, 4).copy()
+    d, i = cKDTree(root).query(sp, k=6, workers=CORES)
+    wS = weights(sp.astype(np.float32))
+    iE = list(PARTS).index("ear")
+    sh_ = step(0.0140, 0.0085, sl[i].mean(1))[:, None] * (P_["ear"][i].mean(1) < 0.4)[:, None]
+    near = ((sc[:, :3].mean(1) > 95) | ((wS[:, 4] + wS[:, 5] < 0.5) & (sp[:, 2] > 0.016))) & (
+        d[:, 0] < np.where(wS[:, 4] + wS[:, 5] > 0.5, 0.03, 0.008)
+    )
+    sc[near, :3] = np.clip(
+        np.sqrt(
+            full[i[near]].mean(1)
+            * (
+                (0.86 + 0.12 * step(0.18, 0.60, full[i[near]].mean(1) @ LUM)[:, None])
+                if SM
+                else (0.82 + 0.14 * step(0.08, 0.35, full[i[near]].mean(1) @ LUM)[:, None])
+                * (1 - 0.16 * sh_[near] * step(0.75, 0.35, full[i[near]].mean(1) @ LUM)[:, None])
+            )
+        )
+        * 255,
+        0,
+        255,
+    )
+    lp = (
+        (B.HUSH > 0)
+        & ~near
+        & (sc[:, :3].mean(1) <= 95)
+        & (d[:, 0] < 0.0050)
+        & (wS[:, list(PARTS).index("muzzle")] > 0.5)
+        & (sp[:, 2] < B.NOSE[2] - 0.010)
+    )
+    sc[lp, :3] = np.clip(np.sqrt(full[i[lp]].mean(1) * 0.42) * 255, 0, 255)
+    ie = (wS[:, iE] > 0.5) & ~near
+    pk = np.array([0.62, 0.40, 0.36])
+    ec_ = full[i[ie]].mean(1)
+    sc[ie, :3] = np.clip(
+        np.sqrt(
+            (ec_ * 0.95 + pk * (0.10 + 0.90 * (ec_ @ LUM))[:, None] * 0.32)
+            * (1 + 0.35 * step(0.35, 0.75, ec_ @ LUM))[:, None]
+        )
+        * 255,
+        0,
+        255,
+    )
+    ev = wS[:, iE] > 0.5
+    le = (sc[ev, :3].mean(1) / 255) ** 2
+    sc[ev, 3] = np.clip(
+        sc[ev, 3]
+        + (238 - sc[ev, 3].astype(float)).clip(0) * step(0.25, 0.6, le.astype(np.float32)),
+        0,
+        255,
+    )
+    nv = ~ev & near
+    le = (sc[nv, :3].mean(1) / 255) ** 2
+    sc[nv, 3] = np.clip(
+        sc[nv, 3]
+        + (228 - sc[nv, 3].astype(float)).clip(0) * 0.75 * step(0.28, 0.62, le.astype(np.float32)),
+        0,
+        255,
+    )
+    de = eye_gap(fold(sp.astype(np.float32)))
+    ln = step(B.EYE_R + 0.0004, B.EYE_R - 0.0004, de)[:, None]
+    sc[:, :3] = np.clip(sc[:, :3] * (1 - ln) + np.array([34, 27, 26]) * ln, 0, 255)
+    b.put("sCol", sc)
+    return b.pack()  # 눈 둘레의 검은 테
