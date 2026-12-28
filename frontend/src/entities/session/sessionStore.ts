@@ -240,6 +240,7 @@ export function logoutMockSession() {
   setSessionState(
     {
       ...memoryState,
+      restoring: false,
       session: null,
     },
     { bumpEpoch: true },

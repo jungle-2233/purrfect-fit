@@ -2,7 +2,7 @@ import type { CartLine } from "./types";
 
 type Line = CartLine & { optionId: string };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-type Journal = { userId: string; guest: string; before: string | null };
+type Journal = { userId: string; guest: string; before: string | null; previousWrite?: string };
 export type MergeResult =
   | { status: "empty" }
   | { status: "merged"; lines: Line[] }
@@ -98,11 +98,19 @@ function transfer(userId: string, storage: Store, tab: Store): MergeResult {
   const pending = storage.getItem(journalKey);
   const guest = storage.getItem(guestKey);
   const current = storage.getItem(memberKey);
-  const entry: Journal = pending === null ? { userId, guest: guest ?? "[]", before: current }
+  let entry: Journal = pending === null ? { userId, guest: guest ?? "[]", before: current }
     : JSON.parse(pending);
 
   if (entry.userId !== userId) {
     return { status: "failed", message: "이전 계정의 장바구니 병합을 먼저 완료해 주세요." };
+  }
+  // 다른 탭에서 비회원 수량을 바꿨다면 최초 회원 기록을 기준으로 다시 계산한다.
+  // 새 기록을 쓰다가 다시 멈춰도 직전에 저장한 회원 값만 교체할 수 있다.
+  if (pending !== null && guest !== entry.guest && guest !== null) {
+    const written = JSON.stringify(combine(parseCart(entry.before), parseCart(entry.guest)));
+    if (current === entry.before || current === written || current === entry.previousWrite) {
+      entry = { userId, before: entry.before, guest, previousWrite: current === entry.before ? undefined : current ?? undefined };
+    }
   }
   const incoming = parseCart(entry.guest);
   if (!incoming.length && pending === null) return { status: "empty" };
@@ -110,29 +118,34 @@ function transfer(userId: string, storage: Store, tab: Store): MergeResult {
   const after = JSON.stringify(lines);
 
   // 회원 저장 직후 또는 비회원 삭제 직후 멈췄다면 남은 단계만 수행한다.
+  if (pending !== null && guest === null && current === entry.before) {
+    storage.removeItem(journalKey);
+    return { status: "empty" };
+  }
   if (pending !== null && guest === null && current === after) {
     storage.removeItem(journalKey);
     return { status: "merged", lines };
   }
-  if (guest !== entry.guest || (current !== entry.before && current !== after)) {
+  if (guest !== entry.guest || (current !== entry.before && current !== after && current !== entry.previousWrite)) {
     return { status: "failed", message: "장바구니가 변경됐어요. 상품을 다시 확인해 주세요." };
   }
-  if (pending === null) storage.setItem(journalKey, JSON.stringify(entry));
+  const journal = JSON.stringify(entry);
+  if (pending !== journal) storage.setItem(journalKey, journal);
   if (current !== after) storage.setItem(memberKey, after);
   if (storage.getItem(memberKey) !== after || storage.getItem(guestKey) !== guest) {
     throw new Error("cart changed");
   }
   const draft = readDraft(tab);
-  if (draft && draft.userId === null) {
+  if (draft && (draft.userId === null || draft.userId === userId)) {
     if (JSON.stringify(draft.lines) === JSON.stringify(guestCheckoutLines(incoming))) {
-      tab.setItem(checkoutKey, JSON.stringify({ ...draft, userId }));
+      if (!draft.userId) tab.setItem(checkoutKey, JSON.stringify({ ...draft, userId }));
     } else {
       tab.removeItem(checkoutKey);
     }
   }
   storage.removeItem(guestKey);
   storage.removeItem(journalKey);
-  return { status: "merged", lines };
+  return incoming.length ? { status: "merged", lines } : { status: "empty" };
 }
 
 // 비회원 원본은 모든 탭과 계정이 공유하므로 회원별 잠금으로는 충분하지 않다.

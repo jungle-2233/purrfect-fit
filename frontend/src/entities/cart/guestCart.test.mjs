@@ -200,3 +200,58 @@ test("잠금 대기 중 계정이 바뀌면 이전 세션이 장바구니를 가
   await mergeGuestCart("a", { storage, tab, locks }, () => false);
   assert.deepEqual(data, before);
 });
+
+for (const written of [false, true]) {
+  test(`회원 저장 ${written ? "직후" : "직전"} 실패하고 다른 탭에서 비회원 수량이 바뀌어도 한 번만 합친다`, async () => {
+    const { run, data, storage, tab } = setup([small], [existing]);
+    const id = rememberGuestCheckout([small], tab);
+    const save = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (key !== member) return save(key, value);
+      if (written) save(key, value);
+      throw new Error("quota");
+    };
+    assert.equal((await run()).status, "failed");
+    save(guest, JSON.stringify([{ ...small, quantity: 1 }, large]));
+    const snapshot = new Map(data);
+    assert.equal((await run("b")).status, "failed");
+    assert.deepEqual(data, snapshot);
+
+    // 재계산한 기록을 쓴 뒤 회원 저장이 한 번 더 중단돼도 복구한다.
+    storage.setItem = (key, value) => {
+      if (key === member) throw new Error("quota");
+      save(key, value);
+    };
+    assert.equal((await run()).status, "failed");
+    storage.setItem = save;
+    const result = await run();
+    assert.deepEqual(result, { status: "merged", lines: [{ ...existing, quantity: 4 }, large] });
+    assert.equal(restoreGuestCheckout(id, "a", result.lines, tab), null);
+    assert.equal(data.has(guest), false);
+    assert.equal(data.has(journal), false);
+    assert.equal((await run()).status, "empty");
+    assert.equal((await run("b")).status, "empty");
+    assert.equal(data.get(other), JSON.stringify([large]));
+  });
+}
+
+test("회원 저장 전 중단된 뒤 비회원 장바구니가 삭제되면 기록만 정리한다", async () => {
+  const { run, data } = setup(null, [existing]);
+  data.set(journal, JSON.stringify({ userId: "a", before: data.get(member), guest: JSON.stringify([small]) }));
+  assert.equal((await run()).status, "empty");
+  assert.equal(data.get(member), JSON.stringify([existing]));
+  assert.equal(data.has(journal), false);
+});
+
+test("주문 선택을 계정에 연결한 뒤 정리가 중단되면 변경 전 주문서를 다시 사용하지 않는다", async () => {
+  const { run, data, storage, tab } = setup([small], [existing]);
+  const id = rememberGuestCheckout([small], tab);
+  const remove = storage.removeItem;
+  storage.removeItem = () => { throw new Error("interrupted"); };
+  assert.equal((await run()).status, "failed");
+  storage.removeItem = remove;
+  data.set(guest, JSON.stringify([large]));
+  const { lines } = await run();
+  assert.deepEqual(lines, [existing, large]);
+  assert.equal(restoreGuestCheckout(id, "a", lines, tab), null);
+});
