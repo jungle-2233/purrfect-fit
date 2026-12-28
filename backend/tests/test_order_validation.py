@@ -24,6 +24,7 @@ from app.orders.service import (
     OrderConflictError,
     OrderSelection,
     OrderValidationError,
+    list_purchases,
     validate_order,
     validate_price_and_stock,
 )
@@ -31,6 +32,7 @@ from app.products.models import Product, ProductOption
 from app.products.service import lock_products
 from app.seller import link_demo_products as linker
 from app.seller.models import SellerProductConfig, SellerStore
+from app.seller.orders_service import get_seller_orders
 from app.users.models import AuthSession, User
 
 
@@ -66,7 +68,12 @@ def test_all_changes_abort_before_deduction(db, buyer, selection, checkout):
     changed = replace(selection, expected_unit_price=9000, quantity=3)
     fee = Mock()
     with pytest.raises(HTTPException) as failure:
-        buyer.create(checkout, [valid, changed, replace(other, quantity=4)], calculate_shipping=fee)
+        buyer.create(
+            checkout,
+            [valid, changed, replace(other, quantity=4)],
+            idempotency_key=uuid4(),
+            calculate_shipping=fee,
+        )
     assert failure.value.status_code == 409
     conflict = failure.value.__cause__
     assert isinstance(conflict, OrderConflictError)
@@ -104,7 +111,9 @@ def test_seller_status_blocks_checkout_and_keeps_other_conflicts(
 
     fee = Mock()
     with pytest.raises(HTTPException) as failure:
-        buyer.create(checkout, [valid, selection, changed], calculate_shipping=fee)
+        buyer.create(
+            checkout, [valid, selection, changed], idempotency_key=uuid4(), calculate_shipping=fee
+        )
     assert failure.value.status_code == 409
     assert failure.value.detail == (
         "구매할 수 없는 상품 또는 옵션입니다. "
@@ -118,7 +127,9 @@ def test_seller_status_blocks_checkout_and_keeps_other_conflicts(
 def test_create_order_snapshots_and_totals(db, buyer, selection, checkout):
     other = make_selection(db)
     fee = Mock(return_value=3000)
-    order_id = buyer.create(checkout, [selection, other, selection], calculate_shipping=fee)
+    order_id = buyer.create(
+        checkout, [selection, other, selection], idempotency_key=uuid4(), calculate_shipping=fee
+    )
     fee.assert_called_once_with(31500)
     assert not db.in_transaction()
     order = db.get(Order, order_id)
@@ -162,7 +173,12 @@ def test_insert_failure_restores_order_and_stock(db, buyer, selection, checkout,
     event.listen(model, "after_insert", fail_after_insert)
     try:
         with pytest.raises(HTTPException) as failure:
-            buyer.create(checkout, [selection, other], calculate_shipping=lambda _: 0)
+            buyer.create(
+                checkout,
+                [selection, other],
+                idempotency_key=uuid4(),
+                calculate_shipping=lambda _: 0,
+            )
     finally:
         event.remove(model, "after_insert", fail_after_insert)
     assert inserted
@@ -178,7 +194,9 @@ def test_insert_failure_restores_order_and_stock(db, buyer, selection, checkout,
 @pytest.mark.parametrize("fee", [-1, True, None])
 def test_invalid_shipping_rolls_back_stock(db, buyer, selection, checkout, fee):
     with pytest.raises(HTTPException) as failure:
-        buyer.create(checkout, [selection], calculate_shipping=lambda _: fee)
+        buyer.create(
+            checkout, [selection], idempotency_key=uuid4(), calculate_shipping=lambda _: fee
+        )
     assert failure.value.status_code == 500
     assert not db.in_transaction()
     assert db.get(ProductOption, selection.option_id).stock == 2
@@ -341,7 +359,12 @@ def test_checkout_authentication(db, selection, checkout, state):
 
     @app.post("/test")
     def create(order: AuthenticatedCheckout):
-        return order.create(checkout, [selection, selection], calculate_shipping=lambda _: 0)
+        return order.create(
+            checkout,
+            [selection, selection],
+            idempotency_key=uuid4(),
+            calculate_shipping=lambda _: 0,
+        )
 
     with TestClient(app) as client:
         if state != "guest":
@@ -386,13 +409,15 @@ def test_sale_resumes_only_with_stock(db, buyer, checkout, selection, blocked_co
     db.commit()
     if stock:
         assert validate_order(db, checkout, [selection])[1] == 10500
-        buyer.create(checkout, [selection], calculate_shipping=lambda _: 0)
+        buyer.create(checkout, [selection], idempotency_key=uuid4(), calculate_shipping=lambda _: 0)
         assert db.get(ProductOption, selection.option_id).stock == stock - 1
     else:
         with pytest.raises(HTTPException) as precheck:
             validate_order(db, checkout, [selection])
         with pytest.raises(HTTPException) as create:
-            buyer.create(checkout, [selection], calculate_shipping=lambda _: 0)
+            buyer.create(
+                checkout, [selection], idempotency_key=uuid4(), calculate_shipping=lambda _: 0
+            )
         assert precheck.value.status_code == create.value.status_code == 409
         assert "재고" in create.value.detail
         assert db.get(ProductOption, selection.option_id).stock == 0
@@ -410,7 +435,7 @@ def test_all_options_blocked(db, buyer, selection, checkout, blocked_config):
     mixed = [valid, selection, second]
     for lines in ([selection], [second], [selection, second], mixed):
         with pytest.raises(HTTPException) as failure:
-            buyer.create(checkout, lines, calculate_shipping=lambda _: 0)
+            buyer.create(checkout, lines, idempotency_key=uuid4(), calculate_shipping=lambda _: 0)
         assert failure.value.status_code == 409
         assert failure.value.detail == "구매할 수 없는 상품 또는 옵션입니다."
     assert all(db.get(ProductOption, item.option_id).stock == 2 for item in mixed)
@@ -475,7 +500,7 @@ def test_concurrent_orders_cannot_both_buy_last_stock(checkout, committed_checko
             ready.wait()
             try:
                 OrderCheckout(session, Mock(user_id=user_id)).create(
-                    checkout, selections, calculate_shipping=lambda _: 0
+                    checkout, selections, idempotency_key=uuid4(), calculate_shipping=lambda _: 0
                 )
                 return 200
             except HTTPException as exc:
@@ -577,10 +602,14 @@ def test_change_commits_before_checkout(checkout, committed_checkout, change):
             worker_pid.put(db.scalar(text("SELECT pg_backend_pid()")))
             buyer = OrderCheckout(db, Mock(user_id=user_id))
             if change == "link":
-                buyer.create(checkout, [line], calculate_shipping=lambda _: 0)
+                buyer.create(
+                    checkout, [line], idempotency_key=uuid4(), calculate_shipping=lambda _: 0
+                )
                 return
             with pytest.raises(HTTPException) as failure:
-                buyer.create(checkout, [line], calculate_shipping=lambda _: 0)
+                buyer.create(
+                    checkout, [line], idempotency_key=uuid4(), calculate_shipping=lambda _: 0
+                )
             assert failure.value.status_code == 409
             reason = {"sold_out": "구매할 수 없는", "stock": "재고", "price": "가격"}
             assert reason[change] in failure.value.detail
@@ -596,6 +625,119 @@ def test_change_commits_before_checkout(checkout, committed_checkout, change):
             db, line, user_id, ordered=change == "link", stock=1 if change == "stock" else None
         )
         assert_change(db, change, config_id, line)
+
+
+@pytest.mark.parametrize("quantity", [1, 2])
+def test_concurrent_retry_returns_one_order(checkout, committed_checkout, quantity):
+    line, user_id, config_id, _ = committed_checkout
+    line = replace(line, quantity=quantity)
+    key = uuid4()
+    ready = Barrier(2, timeout=10)
+
+    def buy():
+        with Session(engine) as db:
+            db.execute(text("SET LOCAL lock_timeout = '5s'"))
+            ready.wait()
+            return OrderCheckout(db, Mock(user_id=user_id)).create(
+                checkout, [line], idempotency_key=key, calculate_shipping=lambda _: 0
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = [pool.submit(buy) for _ in range(2)]
+        assert first.result(timeout=15) == second.result(timeout=15)
+    with Session(engine) as db:
+        assert_checkout_result(db, line, user_id, ordered=True, stock=2 - quantity)
+        assert len(list_purchases(db, user_id)) == 1
+        store_id = db.get(SellerProductConfig, config_id).store_id
+        result = get_seller_orders(db, store_id)
+        assert [order.order_id for order in result.orders] == [first.result()]
+
+
+def test_failed_order_does_not_reserve_key(db, buyer, checkout, selection):
+    key = uuid4()
+    with pytest.raises(HTTPException):
+        buyer.create(checkout, [selection], idempotency_key=key, calculate_shipping=lambda _: -1)
+    assert_checkout_result(db, selection, buyer.user_id, ordered=False)
+    buyer.create(checkout, [selection], idempotency_key=key, calculate_shipping=lambda _: 0)
+    assert_checkout_result(db, selection, buyer.user_id, ordered=True, stock=1)
+
+
+def test_replay_uses_saved_order_before_price_and_stock(db, buyer, checkout, selection):
+    key = uuid4()
+    other = make_selection(db)
+    fee = Mock(return_value=3000)
+    order_id = buyer.create(
+        checkout, [selection, other, selection], idempotency_key=key, calculate_shipping=fee
+    )
+    db.get(Product, selection.product_id).price += 500
+    db.commit()
+    retry = dict(checkout, phone="01012345678", addressDetail=None)
+    assert (
+        buyer.create(
+            retry,
+            [other, replace(selection, quantity=2)],
+            idempotency_key=key,
+            calculate_shipping=fee,
+        )
+        == order_id
+    )
+    fee.assert_called_once()
+    assert db.get(ProductOption, selection.option_id).stock == 0
+    assert db.get(ProductOption, other.option_id).stock == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "product",
+        "option",
+        "quantity",
+        "recipientName",
+        "phone",
+        "postalCode",
+        "address",
+        "addressDetail",
+        "deliveryRequest",
+        "paymentMethod",
+    ],
+)
+def test_key_rejects_changed_order(db, buyer, checkout, selection, change):
+    key = uuid4()
+    fee = Mock(return_value=0)
+    buyer.create(checkout, [selection], idempotency_key=key, calculate_shipping=fee)
+    changed = {
+        "product": replace(selection, product_id=uuid4()),
+        "option": replace(selection, option_id=uuid4()),
+        "quantity": replace(selection, quantity=2),
+    }
+    if change not in changed:
+        checkout[change] = {
+            "phone": "01098765432",
+            "postalCode": "54321",
+            "paymentMethod": "계좌이체",
+            "address": "경기도 예시로 35",
+        }.get(change, "다른 값")
+    with pytest.raises(HTTPException, match="같은 요청 키") as error:
+        buyer.create(
+            checkout, [changed.get(change, selection)], idempotency_key=key, calculate_shipping=fee
+        )
+    assert error.value.status_code == 409
+    assert_checkout_result(db, selection, buyer.user_id, ordered=True, stock=1)
+
+
+def test_key_scoped_to_user_and_new_key_creates_new_order(db, buyer, checkout, selection):
+    user = User(email=f"{uuid4()}@example.com", display_name="다른 구매자")
+    db.add(user)
+    db.get(ProductOption, selection.option_id).stock = 3
+    db.commit()
+    other = OrderCheckout(db, Mock(user_id=user.id))
+    key = uuid4()
+    ids = [
+        owner.create(checkout, [selection], idempotency_key=attempt, calculate_shipping=lambda _: 0)
+        for owner, attempt in [(buyer, key), (other, key), (buyer, uuid4())]
+    ]
+    assert len(set(ids)) == 3
+    assert db.get(ProductOption, selection.option_id).stock == 0
 
 
 def test_checkout_commits_before_change(checkout, committed_checkout, change):
@@ -622,7 +764,7 @@ def test_checkout_commits_before_change(checkout, committed_checkout, change):
                 return 0
 
             OrderCheckout(db, Mock(user_id=user_id)).create(
-                checkout, [line], calculate_shipping=calculate_shipping
+                checkout, [line], idempotency_key=uuid4(), calculate_shipping=calculate_shipping
             )
         result.result(timeout=10)
     with Session(engine) as db:

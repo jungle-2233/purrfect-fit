@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { beginAttempt } from "../orderAttempt";
 import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
@@ -35,6 +36,7 @@ export function useOrder(direct?: CartLine[]) {
   const blocked = rows.some(row => row.blocked) || quote.rows.length !== requested.length;
   const [phase, setPhase] = useState<"checking" | "ordering">();
   const submitting = !!phase;
+  const inFlight = useRef(false);
   const [failedSource, setFailedSource] = useState<string>();
   const needsRetry = failedSource === source;
   const [receipt, setReceipt] = useState<Receipt>();
@@ -73,10 +75,17 @@ export function useOrder(direct?: CartLine[]) {
   }
 
   async function processOrder(checkout?: Checkout) {
-    if (submitting || receipt || !ready || blocked || !quote.rows.length) return;
+    if (inFlight.current || submitting || receipt || !ready || blocked || !quote.rows.length) return;
+    inFlight.current = true;
     setPhase(checkout ? "ordering" : "checking");
     setError("");
     try {
+      const attempt = checkout ? await beginAttempt(key, checkout, requested, () => readOrders(key)) : null;
+      if (attempt?.saved) {
+        setReceipt(attempt.saved);
+        attempt.finish();
+        return;
+      }
       let fresh: PurchaseProduct[];
       try {
         fresh = await fetchProducts(requested.map(line => line.productId));
@@ -91,11 +100,13 @@ export function useOrder(direct?: CartLine[]) {
           focus: { index: first }, hadShortage: shortage || !!current?.hadShortage });
         return;
       }
-      if (!checkout) return;
+      if (!checkout || !attempt) return;
+      const { idempotencyKey } = attempt;
       const checked = verifyOrder(requested, quote, fresh);
       function save(current: typeof checked) {
         const next: Receipt = {
           checkout,
+          idempotencyKey,
           id: crypto.randomUUID(),
           createdAt: new Date().toISOString(),
           items: current.rows.map(({ line, product, amount }) => ({
@@ -112,11 +123,13 @@ export function useOrder(direct?: CartLine[]) {
         () => completeCheckout(lines, checked, save),
       );
       setReceipt(order);
+      attempt.finish();
       setError("");
     } catch (cause) {
       setError(cause instanceof Error && !(cause instanceof DOMException)
         ? cause.message : "테스트 주문을 저장하지 못했어요. 다시 시도해 주세요.");
     } finally {
+      inFlight.current = false;
       setPhase(undefined);
     }
   }
