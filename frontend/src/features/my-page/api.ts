@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/apiClient";
 import { toDateString } from "@/lib/date";
+import { dataUrlToBlob } from "@/lib/photo";
 import type { FrequentPurchase, MyInquiry, Purchase, SavedReview } from "./types";
 
 type PurchaseResponse = Omit<Purchase, "id"> & { orderItemId: string };
@@ -11,6 +12,7 @@ type ReviewResponse = {
   answers: Record<string, string> | null;
   rating: number | null;
   content: string | null;
+  imageUrls: string[];
 };
 
 /** 고칠 수 있는 값. 상품, 강아지, 구매는 바꿀 수 없다. */
@@ -26,7 +28,7 @@ export async function fetchPurchases(): Promise<Purchase[]> {
 
 export async function fetchMyReviews(): Promise<SavedReview[]> {
   const rows = await apiRequest<ReviewResponse[]>("/api/reviews/me");
-  return rows.map(({ reviewId, productId, orderItemId, createdAt, answers, rating, content }) => ({
+  return rows.map(({ reviewId, productId, orderItemId, createdAt, answers, rating, content, imageUrls }) => ({
     id: reviewId,
     productId,
     orderItemId,
@@ -34,11 +36,28 @@ export async function fetchMyReviews(): Promise<SavedReview[]> {
     answers: answers ?? {},
     rating,
     text: content ?? "",
+    imageUrls,
   }));
 }
 
-export async function saveMyReview(review: NewReview): Promise<void> {
-  await apiRequest("/api/reviews", { method: "POST", body: review });
+/**
+ * 후기를 저장한 뒤 사진(줄인 사진의 data URL)을 한 장씩 올린다.
+ * 올리지 못한 사진 수를 돌려준다. 그때도 후기와 나머지 사진은 저장돼 있다.
+ */
+export async function saveMyReview(review: NewReview, photos: string[]): Promise<number> {
+  const { reviewId } = await apiRequest<ReviewResponse>("/api/reviews", { method: "POST", body: review });
+  let failed = 0;
+  for (const photo of photos) {
+    const body = new FormData();
+    body.append("file", dataUrlToBlob(photo), "photo.jpg");
+    try {
+      await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}/images`, { method: "POST", body });
+    } catch (error) {
+      console.error("후기 사진을 올리지 못했어요.", error);
+      failed += 1;
+    }
+  }
+  return failed;
 }
 
 export async function updateMyReview(reviewId: string, change: ReviewChange): Promise<void> {

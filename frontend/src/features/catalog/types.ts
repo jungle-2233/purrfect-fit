@@ -58,6 +58,7 @@ export type ProductReview = {
   breed: string | null; // 공통코드 BREED
   weightKg: number | null;
   sizeLabel: string | null;
+  imageUrls: string[];
 };
 
 export type ProductReviews = { totalCount: number; ratingAverage: number | null; reviews: ProductReview[] };
