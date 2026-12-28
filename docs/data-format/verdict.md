@@ -14,7 +14,7 @@
 
 따라 하지 않습니다. 이 코드를 고치는 것도 먼저 확인받습니다.
 
-- 프론트 사이즈 판정(`frontend/src/features/size-check/fit.ts`)은 여유 0\~5cm만 보고 "애매"가 없습니다. 판정 API에 연결할 때 지웁니다.
+- 입혀 보기의 사이즈 고르기(`frontend/src/features/pet-agent/clothFit.ts`)는 여유 0\~5cm만 보고 "애매"가 없습니다. 판정 API에 연결할 때 지웁니다.
 
 ## ❓ 특히 확인할 것
 
