@@ -1,8 +1,9 @@
 """비슷한 아이의 후기를 고르고 세는 계산. 결과는 저장하지 않고 조회할 때마다 계산한다.
 
-AI가 쓰는 요약 글(pros, cons, size_opinion)만 review_summaries에 저장한다.
+AI가 쓰는 요약 글(pros, cons, size_opinion)만 review_summaries에 저장한다. 만드는 일은 ai.py가 한다.
 """
 
+import hashlib
 from bisect import bisect_right
 from collections.abc import Collection, Sequence
 from uuid import UUID
@@ -14,11 +15,13 @@ from sqlalchemy.orm import Session
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
 from app.products.models import Product, ProductSize
-from app.reviews.models import Review
+from app.reviews.models import Review, ReviewSummary
 from app.reviews.schemas import AnswerConflict, CloseFit, ReviewSummaryRead, Stage
 from app.reviews.service import questions_for
 
 MIN_DOGS = 3  # 이보다 적으면 요약하지 않는다
+# shortcut: 최근 후기 50개만 요약한다, 한 묶음의 후기가 그보다 많아지면 나눠 요약한다
+MAX_SOURCES = 50
 # 구간의 경계. 경계에 딱 걸린 값은 위 구간에 넣는다. 예: 3.0kg은 3~4kg 구간
 # shortcut: 몸무게는 폭을 약 30%로, 가슴둘레는 5cm로 잡은 임시 값이다.
 # 후기를 모두 넣고 구간마다 3마리 이상 모이는지 세어 본 뒤 확정한다 (docs/data-format/decisions.md)
@@ -35,27 +38,57 @@ def read_summary(db: Session, user_id: UUID, product_id: UUID, pet_id: UUID) -> 
     category = db.scalar(select(Product.category).where(Product.id == product_id))
     if category is None:
         raise HTTPException(404, "상품을 찾을 수 없습니다.")
-    has_size = (
-        db.scalar(select(ProductSize.id).where(ProductSize.product_id == product_id).limit(1))
-        is not None
-    )
+    has_size = has_sizes(db, product_id)
     reviews = list(db.scalars(select(Review).where(Review.product_id == product_id)))
     questions = questions_for(category, has_size)
 
     # 그 강아지가 직접 쓴 후기는 "비슷한 아이"에서 뺀다
     others = [review for review in reviews if review.pet_id != pet_id]
     stage, similar = similar_reviews(others, pet, has_size)
+    # 지금 후기 목록으로 만든 글만 쓴다. 후기가 바뀌었으면 키가 달라져 옛 글이 나오지 않는다
+    text = _saved_text(db, product_id, similar) if stage else None
     return ReviewSummaryRead(
         product_id=product_id,
         pet_id=pet_id,
         stage=stage,
         sample_count=count_dogs(similar),
         source_review_ids=[review.id for review in similar],
+        pros=text.pros if text else None,
+        cons=text.cons if text else None,
+        size_opinion=text.size_opinion if text else None,
         # 3마리가 안 모였으면 숫자도 주지 않는다. 한두 마리의 답이 "비슷한 아이들"로 보이면 안 된다
         counts=answer_counts(similar, questions) if stage else {},
         overall_counts=answer_counts(reviews, questions),
         conflicts=answer_conflicts(similar, questions) if stage else [],
         close_fit=close_fit(others, pet) if has_size else None,
+    )
+
+
+def has_sizes(db: Session, product_id: UUID) -> bool:
+    found = select(ProductSize.id).where(ProductSize.product_id == product_id).limit(1)
+    return db.scalar(found) is not None
+
+
+def summary_sources(reviews: Collection[Review]) -> list[Review]:
+    """요약 글을 쓸 후기. 글이 있는 최근 후기만 쓴다."""
+    written = [review for review in reviews if review.content]
+    return sorted(written, key=lambda review: (review.created_at, review.id), reverse=True)[
+        :MAX_SOURCES
+    ]
+
+
+def review_key(reviews: Collection[Review]) -> str:
+    """후기 번호와 수정 시각으로 만든 키. 후기가 추가, 수정, 삭제되면 달라진다."""
+    parts = sorted(f"{review.id}:{review.updated_at.timestamp()}" for review in reviews)
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def _saved_text(db: Session, product_id: UUID, reviews: Collection[Review]) -> ReviewSummary | None:
+    return db.scalar(
+        select(ReviewSummary).where(
+            ReviewSummary.product_id == product_id,
+            ReviewSummary.review_key == review_key(summary_sources(reviews)),
+        )
     )
 
 
