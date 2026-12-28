@@ -6,7 +6,7 @@ import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
 import type { ClothingRecommendation, ClothingTurnResponse } from "../types";
 import { canPick, firstPicks } from "../bag";
-import type { Turn } from "./TalkLog";
+import type { Turn } from "../talkStore";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 interface RowProps {

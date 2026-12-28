@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import type { useClothingTurn } from "../hooks/useClothingTurn";
+import type { Turn } from "../talkStore";
 import { PickingCard } from "./PickingCard";
 
 type Chat = ReturnType<typeof useClothingTurn>;
-export type Turn = NonNullable<Chat["turn"]>;
 
 const MINE = "ml-auto w-fit max-w-[88%] wrap-anywhere rounded-[22px] rounded-br-[6px] bg-brand-soft px-[18px] py-3 text-[15px] font-medium leading-[1.5] text-brand";
 
