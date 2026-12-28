@@ -15,12 +15,11 @@ from app.products.seed import DATA, load_products
 
 @cache
 def example_product_ids() -> frozenset[UUID]:
-    """products.json은 개발용 상품 전용이다. 이름이나 임시 가격으로 판별하지 않는다."""
-    return frozenset(row.product_id for row in load_products())
+    keys = json.loads(DATA.with_name("example_ingredients.json").read_text(encoding="utf-8"))
+    return frozenset(row.product_id for row in load_products() if row.source_product_id in keys)
 
 
 def is_example_product(product_id: UUID) -> bool:
-    # 상품 단위의 구분이다. 향후 실제 원료가 들어와도 이 ID는 예시 상품으로 남는다.
     return product_id in example_product_ids()
 
 
@@ -33,15 +32,19 @@ def check_local(url: URL) -> None:
 
 def seed_examples(db: Session) -> int:
     check_local(db.get_bind().engine.url)
-    # 프론트 exampleIngredients.ts의 키는 원본 대조용이며 DB 조회에는 고정 UUID만 쓴다.
+    return _seed_examples(db)
+
+
+def _seed_examples(db: Session) -> int:
+    # 와이즈테일·뽀시래기·조공만 로컬 시연용 원료를 사용한다.
     examples = json.loads(DATA.with_name("example_ingredients.json").read_text(encoding="utf-8"))
     targets = {
         row.product_id: (row.category, examples[row.source_product_id])
         for row in load_products()
         if row.source_product_id in examples and row.category in {"food", "snack"}
     }
-    if len(targets) != 6 or len(examples) != 6:
-        raise ValueError("예시 원료 6개와 상품 ID 매핑을 확인하세요.")
+    if len(targets) != 3 or len(examples) != 3:
+        raise ValueError("예시 원료 3개와 상품 ID 매핑을 확인하세요.")
     products = db.scalars(
         select(Product).where(Product.id.in_(targets)).order_by(Product.id).with_for_update()
     ).all()
@@ -69,4 +72,4 @@ def seed_examples(db: Session) -> int:
 if __name__ == "__main__":
     with Session(engine) as session, session.begin():
         count = seed_examples(session)
-    print(f"로컬 예시 원문 {count}개 적용, {6 - count}개 유지 (실제 원료 아님, 분석 별도)")
+    print(f"로컬 예시 원문 {count}개 적용, {3 - count}개 유지 (실제 원료 아님, 분석 별도)")

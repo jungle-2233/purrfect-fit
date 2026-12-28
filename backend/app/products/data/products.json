@@ -498,6 +498,7 @@
   {
     "productId": "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
     "sourceProductId": "prod-drnuto-salmon",
+    "rawIngredients": "연어, 유산균배양건조물, 기타 원료 미기재",
     "name": "닥터뉴토 프레시케어 트릿 순살 연어 45g",
     "brand": "닥터뉴토",
     "category": "snack",
@@ -541,6 +542,7 @@
   {
     "productId": "a0b5c680-d5bd-4dda-aabe-c6992958610e",
     "sourceProductId": "prod-thereal-salmon",
+    "rawIngredients": "연어, 기타 원료 미기재",
     "name": "더리얼 필렛 연어 20g",
     "brand": "더리얼",
     "category": "snack",
@@ -879,6 +881,7 @@
   {
     "productId": "674e4aaf-8f21-45b7-940a-fd16489f09a6",
     "sourceProductId": "prod-penefit-chicken",
+    "rawIngredients": "닭가슴살 100%",
     "name": "페네핏 뽀각뽀각 치킨 트릿 70g",
     "brand": "페네핏",
     "category": "snack",
