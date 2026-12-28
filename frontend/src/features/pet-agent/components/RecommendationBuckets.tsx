@@ -1,6 +1,7 @@
 "use client";
 
 import type { EvaluatedProduct, RecommendationEvaluationResult } from "../types";
+import { BUCKET_GRID } from "../closetLayout";
 import { ProductCard } from "./ProductCard";
 import { UnfoldingBox } from "./UnfoldingBox";
 
@@ -38,7 +39,7 @@ export function RecommendationBuckets({
               조건 변경 시 임의 해제 없음
             </span>
           </div>
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+          <div className={BUCKET_GRID}>
             {pinnedItems.map((item) => (
               <div key={`pinned-${item.product.productId}`} className="flex flex-col gap-1">
                 {item.conflictReasons.length > 0 && (
@@ -64,7 +65,7 @@ export function RecommendationBuckets({
             </h3>
             <span className="text-[11px] text-foreground-muted">직접 제거/유지 선택</span>
           </div>
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+          <div className={BUCKET_GRID}>
             {previousMismatches.map((item) => (
               <ProductCard
                 key={`mismatch-${item.product.productId}`}
@@ -101,7 +102,7 @@ export function RecommendationBuckets({
             )}
           </div>
         ) : (
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+          <div className={BUCKET_GRID}>
             {candidates.map((item) => (
               <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
             ))}
@@ -114,7 +115,7 @@ export function RecommendationBuckets({
           <h3 className="text-[13px] font-bold text-warn">
             확인 필요 · 미확인 ({needsCheck.length})
           </h3>
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+          <div className={BUCKET_GRID}>
             {needsCheck.map((item) => (
               <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
             ))}
@@ -127,7 +128,7 @@ export function RecommendationBuckets({
           <h3 className="text-[13px] font-bold text-danger">
             제외 · 기구매 ({excluded.length})
           </h3>
-          <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
+          <div className={BUCKET_GRID}>
             {excluded.map((item) => (
               <ProductCard key={item.product.productId} item={item} onTogglePin={onTogglePin} />
             ))}

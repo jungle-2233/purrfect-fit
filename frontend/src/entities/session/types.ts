@@ -31,6 +31,12 @@ export interface SignupPayload {
   rememberMe?: boolean;
 }
 
+/** 고칠 값만 넣는다. */
+export interface MemberInfoChange {
+  displayName?: string;
+  marketingOptIn?: boolean;
+}
+
 export interface AuthState {
   cartMerge?: { status: "pending" | "merged" } | { status: "failed"; message: string };
   restoring?: boolean;

@@ -1,10 +1,18 @@
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_claims
-from app.auth.security import AccessTokenClaims
+from app.auth.schemas import AuthUserResponse
+from app.auth.security import AccessTokenClaims, hash_password, verify_password
+from app.auth.service import get_latest_marketing_opt_in
+from app.core.config import settings
+from app.users.models import AuthIdentity, AuthSession, User, UserConsent
+from app.users.schemas import PasswordChange, UserUpdate
 
 
 def get_current_user_id(claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]) -> UUID:
@@ -13,3 +21,51 @@ def get_current_user_id(claims: Annotated[AccessTokenClaims, Depends(get_current
 
 
 CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]
+
+
+def update_user(db: Session, user_id: UUID, data: UserUpdate) -> AuthUserResponse:
+    # 동시에 두 번 저장해도 같은 동의가 두 줄 쌓이지 않게 회원 줄을 잠근다
+    user = db.get_one(User, user_id, with_for_update=True)
+    if "display_name" in data.model_fields_set:
+        user.display_name = data.display_name
+    marketing_opt_in = get_latest_marketing_opt_in(db, user_id)
+    if "marketing_opt_in" in data.model_fields_set and data.marketing_opt_in != marketing_opt_in:
+        marketing_opt_in = data.marketing_opt_in
+        db.add(
+            UserConsent(
+                user_id=user_id,
+                consent_type="marketing",
+                version=settings.current_marketing_version,
+                agreed=marketing_opt_in,
+            )
+        )
+    result = AuthUserResponse(
+        user_id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        marketing_opt_in=marketing_opt_in,
+    )
+    db.commit()
+    return result
+
+
+def change_password(db: Session, user_id: UUID, family_id: UUID, data: PasswordChange) -> None:
+    identity = db.scalar(
+        select(AuthIdentity)
+        .where(AuthIdentity.user_id == user_id, AuthIdentity.provider == "email")
+        .with_for_update()
+    )
+    if identity is None or not verify_password(data.current_password, identity.password_hash or ""):
+        # 401로 답하면 프론트가 로그인이 풀린 것으로 본다
+        raise HTTPException(status_code=400, detail="지금 비밀번호가 맞지 않아요.")
+    identity.password_hash = hash_password(data.new_password)
+    db.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == user_id,
+            AuthSession.family_id != family_id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    db.commit()

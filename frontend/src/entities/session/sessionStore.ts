@@ -6,11 +6,13 @@ import {
   loginWithEmailApi,
   logoutApi,
   signupWithEmailApi,
+  updateMemberInfoApi,
   type AuthUserDto,
 } from "./authApi";
 import type {
   AuthState,
   LoginResult,
+  MemberInfoChange,
   SignupPayload,
   SocialAuthProvider,
 } from "./types";
@@ -244,6 +246,20 @@ export function logoutMockSession() {
   );
   void logoutApi().catch(() => {
     // 네트워크 오류가 나더라도 화면의 로그인 상태는 먼저 해제한다.
+  });
+}
+
+/** 이름과 마케팅 수신 동의를 고친다. 실패하면 ApiError를 그대로 던진다. */
+export async function updateMemberInfo(change: MemberInfoChange): Promise<void> {
+  const requestEpoch = sessionEpoch;
+  const user = await updateMemberInfoApi(change);
+  // 저장하는 사이 로그아웃했거나 계정이 바뀌었으면 화면의 로그인 상태를 건드리지 않는다.
+  if (requestEpoch !== sessionEpoch || !memoryState.session) {
+    return;
+  }
+  setSessionState({
+    ...memoryState,
+    session: { ...toUserSession(user), activePetId: memoryState.session.activePetId },
   });
 }
 
