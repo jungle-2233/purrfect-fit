@@ -1,10 +1,10 @@
-import type { PurchaseProduct } from "@/entities/product/api";
-import type { ProductSizeVerdict, SizeVerdict } from "@/entities/product/sizeVerdict";
-import { withParticle } from "./particle";
-import type { MemberDog } from "./types";
+import type { PurchaseProduct } from "./api";
+import type { ProductSizeVerdict, SizeVerdict } from "./sizeVerdict";
+import { withParticle } from "@/lib/particle";
+import type { DogProfile } from "@/entities/pet/types";
 
 type Item = Pick<PurchaseProduct, "sizes" | "sizeMeasureType" | "isStretchy" | "options" | "soldOut">;
-type Dog = Pick<MemberDog, "name" | "neckCm" | "chestCm" | "backCm">;
+type Dog = Pick<DogProfile, "name" | "neckCm" | "chestCm" | "backCm">;
 export type SizeVerdictText = { badge: string; title: string; lines: string[]; missing: MeasurePart[] };
 
 const PARTS = [
@@ -111,4 +111,16 @@ export function sizeVerdictText(result: ProductSizeVerdict, item: Item, dog: Dog
   // 신축성은 가슴 기준에만 쓰므로, 가슴을 비교한 결과를 보여 줄 때만 알린다.
   const usedChest = text.missing.length === 0 && result.sizes.some(({ chest }) => chest.slackCm !== null);
   return item.isStretchy === null && usedChest ? { ...text, lines: [...text.lines, NOT_STRETCHY] } : text;
+}
+
+/** "추천 사이즈" 칸에 쓰는 짧은 글. 살 수 있는 추천 사이즈일 때만 canBuy가 true다. */
+export function recommendedSizeText(result: ProductSizeVerdict, item: Item): { text: string; canBuy: boolean } {
+  const size = result.sizes.find(({ sizeId }) => sizeId === result.recommendedSizeId);
+  if (size) {
+    const reason = whyNotForSale(item, size.sizeId);
+    return { text: reason ? `${size.sizeLabel} · ${reason}` : size.sizeLabel, canBuy: !reason };
+  }
+  if (result.verdict === "unfit") return { text: "추천 없음 · 맞는 사이즈가 없어요", canBuy: false };
+  if (result.verdict === "ambiguous") return { text: "추천 없음 · 맞는지 애매해요", canBuy: false };
+  return { text: "추천 없음 · 아직 몰라요", canBuy: false };
 }

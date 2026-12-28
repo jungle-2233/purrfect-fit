@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchProductReviews, fetchReviewSummary } from "../api";
-import type { ProductReviews, ReviewSummary } from "../types";
+import { fetchProductReviews, fetchReviewSummary } from "./api";
+import type { ProductReviews, ReviewSummary } from "./types";
 
-type State = { status: "loading" | "failed" } | ({ status: "ready"; summary: ReviewSummary | null } & ProductReviews);
+export type ProductReviewsState = { status: "loading" | "failed" } | ({ status: "ready"; summary: ReviewSummary | null } & ProductReviews);
 
 /** petId가 있으면 그 아이와 가까운 후기부터 받고 요약도 받는다. 요약을 못 받아도 후기 목록은 준다. */
-async function read(productId: string, petId: string | null): Promise<State> {
+async function read(productId: string, petId: string | null): Promise<ProductReviewsState> {
   const summary = petId ? fetchReviewSummary(productId, petId).catch(() => null) : null;
   const [data, found] = await Promise.all([fetchProductReviews(productId, petId), summary]);
   return { status: "ready", ...data, summary: found };
@@ -17,8 +17,8 @@ async function read(productId: string, petId: string | null): Promise<State> {
  * 상품의 후기. 로그인하지 않아도 볼 수 있다.
  * petId가 있으면 그 아이와 가까운 후기부터 받고, 비슷한 아이 요약(summary)도 함께 받는다.
  */
-export function useProductReviews(productId: string, petId: string | null): State {
-  const [loaded, setLoaded] = useState<{ productId: string; state: State } | null>(null);
+export function useProductReviews(productId: string, petId: string | null): ProductReviewsState {
+  const [loaded, setLoaded] = useState<{ productId: string; state: ProductReviewsState } | null>(null);
 
   useEffect(() => {
     let ignore = false;
