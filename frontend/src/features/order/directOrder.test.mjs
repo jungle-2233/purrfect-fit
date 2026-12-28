@@ -15,10 +15,9 @@ test("여러 상품을 즉시 주문하면 상품별 옵션과 수량을 유지�
       { productId: "food", option: "1kg", quantity: 1 },
     ],
   });
-  for (const input of [{ product, option: "L" }, { product, option, quantity: "2" },
-    { product: ["vest", "vest"], option }]) {
-    assert.equal(parseOrder(input).kind, "invalid-quantity");
-  }
+  assert.equal(parseOrder({ product, option: "L" }).kind, "invalid-option");
+  assert.equal(parseOrder({ product, option, quantity: "2" }).kind, "invalid-quantity");
+  assert.equal(parseOrder({ product: ["vest", "vest"], option }).kind, "invalid-product");
 });
 
 test("찜한 상품 11종을 한 번에 주문할 수 있다", () => {

@@ -1,9 +1,13 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.router import router as auth_router
+from app.core.ai import close_shared_models
 from app.core.config import settings
 from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
@@ -15,7 +19,13 @@ from app.size_verdicts.router import router as size_verdicts_router
 
 import_models()
 
-app = FastAPI(title="이렇개 딱맞냥 API")
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    await close_shared_models()
+
+
+app = FastAPI(title="이렇개 딱맞냥 API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

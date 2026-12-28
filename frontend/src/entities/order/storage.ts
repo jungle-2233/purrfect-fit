@@ -25,7 +25,7 @@ export interface Receipt {
 }
 
 export function orderKey(userId?: string) {
-  return `pawfit-orders-v1:${userId ?? "guest"}`;
+  return `pawfit-orders-v2:${userId ?? "guest"}`;
 }
 
 export function readOrders(key: string, storage = localStorage): Receipt[] {

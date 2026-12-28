@@ -14,6 +14,7 @@ const {
   changePhoto,
   createInitialOnboardingDraft,
   fillSavedPhotos,
+  keepFailedPhotos,
   getNeedsCtaLabel,
   getStackHeaderCopy,
   resolveAllergyStatus,
@@ -199,4 +200,21 @@ test("저장된 사진을 불러오는 동안 먼저 고르거나 지운 방향�
   const picked = changePhoto(changePhoto(newDraft(), "front", "data:new"), "left", null);
   const filled = fillSavedPhotos(picked, [front, left, belly]);
   assert.deepEqual(filled.images, [belly, { angle: "front", imageUrl: "data:new" }]);
+});
+
+test("화면을 연 뒤 다른 곳에서 등록한 사진은 지우지 않는다", () => {
+  const draft = changePhoto(fillSavedPhotos(newDraft(), []), "left", "data:left");
+  assert.deepEqual(buildDogProfileFromDraft(draft, profileWith({ images: [front] })).images, [front, left]);
+});
+
+test("사진 일부만 저장됐으면 실패한 방향만 다시 보낸다", () => {
+  const onServer = { angle: "front", imageUrl: "https://bucket.test/front.jpg" };
+  const back = { angle: "back", imageUrl: "https://bucket.test/back.jpg" };
+  const draft = changePhoto(changePhoto(newDraft(), "front", "data:front"), "left", "data:left");
+  const profile = profileWith({ images: [onServer] });
+  const kept = keepFailedPhotos(draft, { profile, images: [onServer, left], angles: ["left"] });
+  assert.deepEqual(buildDogProfileFromDraft(kept, profile).images, [onServer, left]);
+  // 지우지 못한 사진은 다시 지운다
+  const deleted = keepFailedPhotos(draft, { profile: profileWith({ images: [onServer, back] }), images: [onServer], angles: ["back"] });
+  assert.deepEqual(buildDogProfileFromDraft(deleted, profileWith({ images: [onServer, back] })).images, [onServer]);
 });

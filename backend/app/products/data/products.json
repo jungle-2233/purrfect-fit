@@ -111,28 +111,52 @@
         "text": "차분한 색감 · 잔잔한 블루 톤이라 다른 용품과 맞추기 쉬워요."
       }
     ],
-    "sizes": [],
+    "isStretchy": false,
+    "sizeMeasureType": "garment",
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": 29,
+        "chestCm": 40,
+        "backCm": 24,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": 33,
+        "chestCm": 45,
+        "backCm": 27,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": 37,
+        "chestCm": 51,
+        "backCm": 32,
+        "sortOrder": 2
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
     ]
   },
@@ -265,28 +289,50 @@
         "text": "레이스 밑단 · 밑단에 레이스가 달려 있어요."
       }
     ],
-    "sizes": [],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": null,
+        "chestCm": 32,
+        "backCm": 23,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": null,
+        "chestCm": 36,
+        "backCm": 26,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": null,
+        "chestCm": 40,
+        "backCm": 28,
+        "sortOrder": 2
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
     ]
   },
@@ -725,28 +771,52 @@
         "text": "폭신한 겉면 · 보송보송한 후리스 느낌이에요."
       }
     ],
-    "sizes": [],
+    "isStretchy": true,
+    "sizeMeasureType": "garment",
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": 26,
+        "chestCm": 32,
+        "backCm": 23,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": 30,
+        "chestCm": 38,
+        "backCm": 28,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": 34,
+        "chestCm": 44,
+        "backCm": 32,
+        "sortOrder": 2
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
     ]
   },
@@ -939,28 +1009,50 @@
         "text": "방한용 누빔 · 쌀쌀한 날 입히기 좋은 누빔 조끼예요."
       }
     ],
-    "sizes": [],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "neckCm": null,
+        "chestCm": 30,
+        "backCm": 20,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "neckCm": null,
+        "chestCm": 35,
+        "backCm": 25,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "neckCm": null,
+        "chestCm": 40,
+        "backCm": 30,
+        "sortOrder": 2
+      }
+    ],
     "options": [
       {
         "name": "S",
         "sortOrder": 0,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "S"
       },
       {
         "name": "M",
         "sortOrder": 1,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "M"
       },
       {
         "name": "L",
         "sortOrder": 2,
         "stock": 10,
         "extraPrice": 0,
-        "sizeLabel": null
+        "sizeLabel": "L"
       }
     ]
   },

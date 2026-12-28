@@ -26,22 +26,22 @@ test("비슷한 아이는 몸무게 차이 1kg까지이고, 몸무게를 모르�
 
 test("알레르기 원료가 든 상품은 후기가 좋아도 추천하지 않고 맨 아래로 간다", () => {
   const ranked = rankForPet(products.filter(isEdible), dog);
-  assert.equal(ranked.at(-1).item.productId, "prod-wisetail-food");
+  assert.equal(ranked.at(-1).item.productId, "196f2992-c674-406e-88fe-27974e82c5f3");
   assert.equal(ranked.at(-1).fit.tone, "bad");
   for (const { fit } of ranked.filter(({ fit }) => fit.recommended)) assert.equal(fit.verdict.status, "safe");
 });
 
 test("원료를 다 읽지 못했거나 알레르기를 모르면 추천하지 않는다", () => {
-  assert.equal(petFit(find("prod-pposiraegi-cube"), dog).tone, "check");
+  assert.equal(petFit(find("a746bfb2-9bdb-4675-af52-ba24578683e7"), dog).tone, "check");
   const unknown = { ...dog, allergyStatus: "unknown", allergies: [] };
   assert.ok(products.filter(isEdible).every((item) => !petFit(item, unknown).recommended));
 });
 
 test("100g당 가격을 계산하고 무게를 모르면 null이다", () => {
-  assert.equal(pricePer100g(find("prod-thereal-salmon")), 19500);
-  assert.equal(pricePer100g(find("prod-wisetail-food")), 2069);
-  assert.equal(pricePer100g(find("prod-jogong-goatmilk")), 8333);
-  assert.equal(pricePer100g(find("prod-pposiraegi-cube")), null);
+  assert.equal(pricePer100g(find("a0b5c680-d5bd-4dda-aabe-c6992958610e")), 19500);
+  assert.equal(pricePer100g(find("196f2992-c674-406e-88fe-27974e82c5f3")), 2069);
+  assert.equal(pricePer100g(find("9a2c2ed3-1763-4c66-8560-1b4aca85c5db")), 8333);
+  assert.equal(pricePer100g(find("a746bfb2-9bdb-4675-af52-ba24578683e7")), null);
 });
 
 test("모든 상품에 예시 후기가 있고, 먹는 상품의 예시 원료는 등록된 주원료를 담는다", () => {
@@ -57,8 +57,8 @@ test("추가한 네 상품의 상세 후기 수와 홈·추천 표본 수가 일
   const { SAMPLE_CATALOG } = await import("../../entities/product/catalog.ts");
   const { getHomeProductMeta } = await import("./homeData.ts");
   for (const [id, count] of [
-    ["prod-baileypet-snowpop", 4], ["prod-dogi-neckwarmer", 1],
-    ["prod-jogong-goatmilk", 3], ["prod-penefit-chicken", 1],
+    ["d489b7d8-5fcf-460a-9486-417548256161", 4], ["5047062e-0e8e-476c-be72-ea29012289c4", 1],
+    ["9a2c2ed3-1763-4c66-8560-1b4aca85c5db", 3], ["674e4aaf-8f21-45b7-940a-fd16489f09a6", 1],
   ]) {
     const sample = SAMPLE_CATALOG.find(item => item.productId === id);
     assert.equal(exampleReviews(id).length, count, id);
@@ -68,7 +68,7 @@ test("추가한 네 상품의 상세 후기 수와 홈·추천 표본 수가 일
 });
 
 test("치킨 트릿의 주원료와 상세 표기가 일치하고 닭 알레르기 판정에 반영된다", () => {
-  const id = "prod-penefit-chicken";
+  const id = "674e4aaf-8f21-45b7-940a-fd16489f09a6";
   assert.deepEqual(mainIngredients(id), ["닭"]);
   assert.equal(EXAMPLE_INGREDIENTS[id], "닭, 기타 원료 미기재");
   const fit = petFit(find(id), dog);

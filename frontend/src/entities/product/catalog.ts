@@ -4,7 +4,7 @@ import type { CatalogProduct } from "./types";
 // Figma 1223 (943:1166, 889:246) 상품 사진 + 탐색용 예시 판정 데이터
 export const SAMPLE_CATALOG: CatalogProduct[] = [
   {
-    productId: "prod-moyapet-vest",
+    productId: "c9422494-27a5-49c8-b730-18c170ac1c99",
     name: "모야펫 꽃무늬\n코튼 누빔 조끼",
     brand: "모야펫",
     category: "clothes",
@@ -24,7 +24,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: true,
   },
   {
-    productId: "prod-dogwag-tweed",
+    productId: "88bc61b8-3e71-4d13-8ca3-655694bb7607",
     name: "도그웨그 트위드\n하네스 조끼",
     brand: "도그웨그",
     category: "clothes",
@@ -48,7 +48,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: true,
   },
   {
-    productId: "prod-dogi-mustang",
+    productId: "39644be5-8709-4bcc-a28e-57fd3902bf53",
     name: "도그아이 스웨이드\n무스탕 패딩",
     brand: "도그아이",
     category: "clothes",
@@ -72,7 +72,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: true,
   },
   {
-    productId: "prod-petbeo-harness",
+    productId: "c536a528-9a17-445b-8cd7-52ad51c749b4",
     name: "펫베오 워크윗\nH형 하네스",
     brand: "펫베오",
     category: "harness",
@@ -96,7 +96,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: true,
   },
   {
-    productId: "prod-wisetail-food",
+    productId: "196f2992-c674-406e-88fe-27974e82c5f3",
     name: "와이즈테일\n오븐베이크 독 1.3kg",
     brand: "와이즈테일",
     category: "food",
@@ -120,7 +120,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: true,
   },
   {
-    productId: "prod-drnuto-salmon",
+    productId: "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
     name: "닥터뉴토 프레시케어\n트릿 순살 연어 45g",
     brand: "닥터뉴토",
     category: "snack",
@@ -144,7 +144,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: true,
   },
   {
-    productId: "prod-thereal-salmon",
+    productId: "a0b5c680-d5bd-4dda-aabe-c6992958610e",
     name: "더리얼 필렛 연어 20g",
     brand: "더리얼",
     category: "snack",
@@ -168,7 +168,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: false,
   },
   {
-    productId: "prod-snow-shoes",
+    productId: "3267bcac-9b4f-43aa-82ce-c3ee471591be",
     name: "눈길 미끄럼 방지\n강아지 신발",
     brand: "펫베오",
     category: "gear",
@@ -188,7 +188,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: false,
   },
   {
-    productId: "prod-padding-b",
+    productId: "9c9818a0-7221-4d4d-ae3a-21221d5ce66b",
     name: "방한 패딩 B",
     brand: "도그아이",
     category: "clothes",
@@ -212,7 +212,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: false,
   },
   {
-    productId: "prod-padding-a",
+    productId: "bc749f0d-e842-43b0-8378-7ebb9247f453",
     name: "방한 패딩 A",
     brand: "도그웨그",
     category: "clothes",
@@ -232,7 +232,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: false,
   },
   {
-    productId: "prod-fleece-allinone",
+    productId: "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce",
     name: "슈퍼펫 겨울\n올인원 후리스",
     brand: "슈퍼펫",
     category: "clothes",
@@ -256,7 +256,7 @@ export const SAMPLE_CATALOG: CatalogProduct[] = [
     showOnHome: false,
   },
   {
-    productId: "prod-gatigati-bag",
+    productId: "b287d559-7e8a-418d-b88e-e5cb69066b63",
     name: "가티가티 파노라마\n이동가방",
     brand: "가티가티",
     category: "gear",

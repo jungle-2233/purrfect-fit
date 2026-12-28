@@ -2,17 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
 import { won } from "@/entities/cart/cart";
 import { useCart } from "@/entities/cart/useCart";
-import type { Product } from "../types";
+import type { PurchaseProduct } from "@/entities/product/api";
 
-export function useProductOptions(item: Product) {
-  const [choice, setChoice] = useState(item.selected);
+export function useProductOptions(item: PurchaseProduct) {
+  const [choice, setChoice] = useState(item.options.find(o => o.stock > 0)?.optionId ?? "");
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const { dispatch, error, ready } = useCart();
   const { open } = useCartDialog();
-  const available = item.unitPrice !== null && !item.soldOut;
-  const total = item.unitPrice === null ? item.price : won(item.unitPrice * quantity);
+  const selected = item.options.find(o => o.optionId === choice);
+  const available = !item.soldOut && !!selected && quantity <= selected.stock;
+  const total = won((item.unitPrice + (selected?.extraPrice ?? 0)) * quantity);
   const canAdd = ready && available;
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -26,19 +27,20 @@ export function useProductOptions(item: Product) {
     if (choice === option) return;
     dismiss();
     setChoice(option);
+    setQuantity(1);
   }
 
   function changeQuantity(delta: -1 | 1) {
     const next = quantity + delta;
-    if (next < 1 || !Number.isSafeInteger(next)) return;
+    if (next < 1 || next > (selected?.stock ?? 0) || !Number.isSafeInteger(next)) return;
     dismiss();
     setQuantity(next);
   }
 
   function addToCart() {
     dismiss();
-    if (!canAdd) return;
-    if (!dispatch({ type: "add", productId: item.productId, option: choice, quantity })) return;
+    if (!canAdd || !selected) return;
+    if (!dispatch({ type: "add", productId: item.productId, optionId: choice, option: selected.name, quantity }, [item])) return;
     setAdded(true);
     timer.current = window.setTimeout(() => setAdded(false), 3000);
   }
@@ -49,7 +51,7 @@ export function useProductOptions(item: Product) {
   }
 
   return {
-    choice, select, quantity, changeQuantity, total, available,
+    choice, selected, select, quantity, changeQuantity, total, available,
     added, dismiss, canAdd, addToCart, openCart, error,
   };
 }

@@ -144,8 +144,8 @@ class SeedProduct(SeedRow):
         if not self.sizes:
             return self
         for size in self.sizes:
-            if size.neck_cm is None or size.back_cm is None:
-                raise ValueError(f"{size.size_label}: 목둘레와 등길이가 필요합니다.")
+            if size.back_cm is None:
+                raise ValueError(f"{size.size_label}: 등길이가 필요합니다.")
             if size.chest_cm is None and not self.is_poncho:
                 raise ValueError(f"{size.size_label}: 일반 의류는 가슴둘레가 필요합니다.")
         self.size_measure_type = "garment"

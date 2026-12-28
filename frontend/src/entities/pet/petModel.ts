@@ -1,7 +1,9 @@
 import { COAT_MODELS, isCoatLength, isDogKind, type CoatLength, type DogKind } from "./coatModels";
 import type { DogLook } from "./dogLook";
 import { imagesOf } from "./images";
+import { toDataUrls } from "./photoData";
 import type { DogProfile, PetImage } from "./types";
+import { isDataUrl, photoPathOf, toOriginals } from "./uploadedPhotos";
 
 /** 사진에서 읽은 특징과 고른 결과. pet_models.look에 그대로 들어갈 값이다. */
 export type PetLook = DogLook & {
@@ -63,9 +65,9 @@ export function removeOldPetModel(): void {
   }
 }
 
-/** 사진 묶음을 알아보는 짧은 값(cyrb53). 휴대폰에서 http로 열면 crypto.subtle이 없어 직접 계산한다. */
+/** 사진 묶음을 알아보는 짧은 값(cyrb53). 서버 사진은 주소가 바뀌어도 같은 파일이면 같은 값이다. 휴대폰에서 http로 열면 crypto.subtle이 없어 직접 계산한다. */
 export function photoKeyOf(images: PetImage[]): string {
-  const text = images.map(({ angle, imageUrl }) => `${angle}:${imageUrl}`).sort().join("\n");
+  const text = images.map(({ angle, imageUrl }) => `${angle}:${photoPathOf(imageUrl)}`).sort().join("\n");
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
@@ -80,10 +82,12 @@ export function photoKeyOf(images: PetImage[]): string {
 
 async function requestLook(images: PetImage[]): Promise<Result> {
   try {
+    const originals = toOriginals(images);
+    const photos = originals.every(({ imageUrl }) => isDataUrl(imageUrl)) ? originals : await toDataUrls(originals);
     const response = await fetch(LOOK_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ images: images.map(({ angle, imageUrl }) => ({ angle, imageUrl })) }),
+      body: JSON.stringify({ images: photos.map(({ angle, imageUrl }) => ({ angle, imageUrl })) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const body = await response.json();
@@ -94,16 +98,18 @@ async function requestLook(images: PetImage[]): Promise<Result> {
     // 새로고침하면 브라우저가 요청을 끊어 여기로 온다. 떠난 페이지는 기다린 뒤를 실행하지 못하므로
     // "만드는 중"이 그대로 남고, 다음 화면이 이어서 만든다.
     await new Promise((resolve) => setTimeout(resolve, LEAVE_MS));
-    return { failureReason: "unavailable" }; // 꺼져 있거나, 너무 오래 걸리거나, JSON이 아닌 답
+    return { failureReason: "unavailable" }; // 꺼져 있거나, 사진을 못 받았거나, 너무 오래 걸리거나, JSON이 아닌 답
   }
 }
 
 // 온보딩에서 미리 시작한 것을 저장할 때 이어서 쓰려고 마지막 사진의 결과 하나만 기억한다.
-let latest: { photoKey: string; result: Promise<Result> } | null = null;
+// 사진을 올리면 주소가 바뀌므로 올리기 전의 사진(toOriginals)으로 알아본다.
+let latest: { key: string; result: Promise<Result> } | null = null;
 
-function make(images: PetImage[], photoKey: string): Promise<Result> {
-  if (latest?.photoKey === photoKey) return latest.result;
-  const work = { photoKey, result: requestLook(images) };
+function make(images: PetImage[]): Promise<Result> {
+  const key = photoKeyOf(toOriginals(images));
+  if (latest?.key === key) return latest.result;
+  const work = { key, result: requestLook(images) };
   latest = work;
   void work.result.then((result) => {
     if ("failureReason" in result && latest === work) latest = null; // 실패는 기억하지 않고 다음에 다시 해 본다
@@ -122,7 +128,7 @@ async function build(petId: string, images: PetImage[], photoKey: string): Promi
   if (before?.photoKey !== photoKey || before.status !== "processing") {
     write(petId, { baseModel: before?.baseModel ?? null, look: before?.look ?? null, status: "processing", failureReason: null, photoKey });
   }
-  const result = await make(images, photoKey);
+  const result = await make(images);
   const now = read(petId);
   // 그 사이 사진을 바꿨거나 지웠거나, 다른 탭이 먼저 끝냈으면 버린다.
   if (now?.photoKey !== photoKey || now.status !== "processing") return;
@@ -157,10 +163,13 @@ export async function fetchPetModel(petId: string): Promise<PetModel | null> {
 
 /** 등록하기 전이라 petId가 없을 때 미리 만들기 시작한다. 저장하지 않고, 같은 사진으로 syncPetModel을 부를 때 쓴다. */
 export function prepareModel(images: PetImage[]): void {
-  if (images.length > 0) void make(images, photoKeyOf(images));
+  if (images.length > 0) void make(images);
 }
 
-/** 저장된 사진에 3D 정보를 맞춘다. 사진이 그대로면 다시 만들지 않고, 만들다 멈춘 것은 다시 시작한다. */
+/**
+ * 저장된 사진에 3D 정보를 맞춘다. 화면을 열 때와 프로필을 저장한 뒤에 부른다.
+ * 사진이 그대로면 다시 만들지 않고, 만들다 멈춘 것은 다시 시작한다. 실패한 것은 "다시 시도"를 기다린다.
+ */
 export async function syncPetModel(petId: string, images: PetImage[]): Promise<void> {
   if (images.length === 0) {
     if (read(petId)) write(petId, null);
@@ -172,14 +181,8 @@ export async function syncPetModel(petId: string, images: PetImage[]): Promise<v
   await build(petId, images, photoKey);
 }
 
-/** 화면을 열 때 부른다. 3D 정보가 아직 없거나 만들다 멈췄을 때만 만든다. 실패한 것은 "다시 시도"를 기다린다. */
-export async function startPetModel(petId: string, images: PetImage[]): Promise<void> {
-  const saved = read(petId);
-  if (!saved || saved.status === "processing") await syncPetModel(petId, images);
-}
-
 /**
- * 이 강아지의 3D 정보를 지금 한 번, 그리고 바뀔 때마다 알려 준다. 없으면 만들기 시작한다.
+ * 이 강아지의 3D 정보를 지금 한 번, 그리고 바뀔 때마다 알려 준다. 없거나 사진이 바뀌었으면 만들기 시작한다.
  * 로그인하지 않았거나 강아지가 없으면(null) 아무것도 하지 않는다. 돌려주는 함수를 부르면 그만 알린다.
  */
 export function watchPetModel(dog: DogProfile | null, onModel: (petId: string, model: PetModel | null) => void): () => void {
@@ -192,7 +195,7 @@ export function watchPetModel(dog: DogProfile | null, onModel: (petId: string, m
     if (!isStopped) onModel(petId, model);
   }
   const stopListening = onPetModelChange(petId, () => void load().catch(report));
-  startPetModel(petId, imagesOf(dog)).catch(report);
+  syncPetModel(petId, imagesOf(dog)).catch(report);
   load().catch(report);
   return () => {
     isStopped = true;

@@ -18,8 +18,8 @@ registerHooks({
 });
 const { products } = await import("../../entities/product/shopProducts.ts");
 
-const snowpop = { productId: "prod-baileypet-snowpop", name: "스노우팝", option: "M" };
-const salmon = { productId: "prod-thereal-salmon", name: "더리얼 필렛 연어 20g", option: "20g" };
+const snowpop = { productId: "d489b7d8-5fcf-460a-9486-417548256161", name: "스노우팝", option: "M" };
+const salmon = { productId: "a0b5c680-d5bd-4dda-aabe-c6992958610e", name: "더리얼 필렛 연어 20g", option: "20g" };
 
 test("도착 예정일은 한국 주문일 기준 3일 뒤이며 연도를 넘길 수 있다", () => {
   assert.equal(estimatedArrival("2026-12-22T14:59:59Z"), "12월 25일(금)");
@@ -29,7 +29,7 @@ test("도착 예정일은 한국 주문일 기준 3일 뒤이며 연도를 넘�
 });
 
 test("옷만 또는 간식과 함께 주문하면 해당 옷을 입은 콩이를 표시한다", () => {
-  const floral = { productId: "prod-moyapet-vest", name: "꽃무늬 조끼" };
+  const floral = { productId: "c9422494-27a5-49c8-b730-18c170ac1c99", name: "꽃무늬 조끼" };
   for (const { productId } of [snowpop, floral]) {
     assert.ok(products.some(product => product.productId === productId), productId);
   }

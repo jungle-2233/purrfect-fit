@@ -38,8 +38,8 @@ export function OrderComplete({ receipt, showHistory }: Props) {
         <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-4">
           <div className="flex flex-wrap gap-2">
             {items.map(item => item.imageUrl && (
-              <span key={item.productId} className="relative size-12 overflow-hidden rounded-lg border border-surface-border">
-                <Image src={item.imageUrl} alt="" fill sizes="48px"
+              <span key={item.productId + ":" + (item.optionId ?? item.option)} className="relative size-12 overflow-hidden rounded-lg border border-surface-border">
+                <Image unoptimized={/^https?:/.test(item.imageUrl)} src={item.imageUrl} alt="" fill sizes="48px"
                   className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
               </span>
             ))}

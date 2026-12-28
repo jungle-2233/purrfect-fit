@@ -23,8 +23,8 @@ export function estimatedArrival(createdAt: string) {
 
 // 착용 이미지가 있는 옷 중 주문서에 먼저 나온 옷을 보여 준다.
 const outfits = new Map([
-  ["prod-baileypet-snowpop", "/order/kong-snowpop.png"],
-  ["prod-moyapet-vest", "/order/kong-floral.png"],
+  ["d489b7d8-5fcf-460a-9486-417548256161", "/order/kong-snowpop.png"],
+  ["c9422494-27a5-49c8-b730-18c170ac1c99", "/order/kong-floral.png"],
 ]);
 
 export function receiptDog(items: Receipt["items"]) {

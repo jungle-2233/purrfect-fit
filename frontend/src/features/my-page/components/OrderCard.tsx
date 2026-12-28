@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { reorderHref } from "../reorder";
 import { won } from "@/entities/cart/cart";
 import type { Receipt } from "@/entities/order/storage";
 import { products } from "@/entities/product/shopProducts";
@@ -15,7 +16,7 @@ function OrderItem({ item }: { item: Receipt["items"][number] }) {
     <li className="flex items-center gap-3.5">
       <div className="relative size-12 shrink-0 overflow-hidden rounded-lg border border-(--line) bg-white">
         {imageUrl && (
-          <Image src={imageUrl} alt="" fill sizes="48px" className={imageFit === "contain" ? "object-contain" : "object-cover"} />
+          <Image unoptimized={/^https?:/.test(imageUrl)} src={imageUrl} alt="" fill sizes="48px" className={imageFit === "contain" ? "object-contain" : "object-cover"} />
         )}
       </div>
       <div className="min-w-0 flex-1">
@@ -27,7 +28,7 @@ function OrderItem({ item }: { item: Receipt["items"][number] }) {
         </p>
       </div>
       <Link
-        href={product?.soldOut ? `/products/${productId}/alternatives` : `/order?${new URLSearchParams({ product: productId, option })}`}
+        href={reorderHref(item, product?.soldOut)}
         aria-label={product?.soldOut ? `${name} 품절, 대체 상품 보기` : `${name} 다시 사기`}
         className="shrink-0 rounded-full border border-(--line) bg-(--field) px-3 py-1.5 text-xs font-bold text-(--brand) hover:border-(--brand)"
       >
@@ -54,7 +55,7 @@ export function OrderCard({ order, isDelivered }: { order: Receipt; isDelivered:
       <p className="mt-1 text-xs break-all text-(--sub)">주문 번호 {order.id}</p>
       <ul className="mt-4 grid gap-3">
         {order.items.map((item) => (
-          <OrderItem key={`${item.productId}:${item.option}`} item={item} />
+          <OrderItem key={`${item.productId}:${item.optionId ?? item.option}`} item={item} />
         ))}
       </ul>
       <p className="mt-4 flex flex-wrap items-center justify-between gap-x-3 border-t border-(--line) pt-3">

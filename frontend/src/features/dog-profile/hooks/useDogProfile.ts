@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { FRONT_PHOTO_ID } from "@/components/pet-photos/PetPhotoSlot";
 import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { useConfirm } from "@/components/useConfirm";
-import { fetchConfirmed, fetchDogProfile, isLoginRequired, isStorageFull, saveDogProfile } from "@/entities/pet/api";
+import { fetchConfirmed, fetchDogProfile, isLoginRequired, PhotoSaveError, saveDogProfile } from "@/entities/pet/api";
 import { eraseQuestion } from "@/entities/pet/changes";
 import { focusField } from "../focusField";
-import { emptyForm, hugeNumbers, toForm, toProfile, validate, validateStep } from "../profileForm";
+import { emptyForm, toForm, toProfile, validate, validateStep } from "../profileForm";
 import { toDateString } from "@/lib/date";
 import { imagesOf, setImage } from "@/entities/pet/images";
+import { hugeNumbers } from "@/entities/pet/numberFields";
 import { syncPetModel } from "@/entities/pet/petModel";
 import type { DogProfile } from "@/entities/pet/types";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
@@ -22,7 +23,7 @@ type Status =
   | "saving"
   | "saved"
   | "saveFailed"
-  | "storageFull"
+  | "photoFailed" // 프로필은 저장했는데 사진 일부를 저장하지 못함
   | "loggedOut" // 저장하려는데 로그인이 끝나 있음
   | "alreadyRegistered"; // 이 화면을 연 뒤 다른 곳에서 먼저 등록함
 
@@ -31,6 +32,7 @@ export function useDogProfile() {
   const [saved, setSaved] = useState<DogProfile | null>(null);
   const [form, setForm] = useState<DogProfileForm>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [photoError, setPhotoError] = useState(""); // 다음 저장이 성공할 때까지 남긴다. 칸을 고쳐 status가 바뀌어도 지우지 않는다.
   const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
@@ -105,12 +107,22 @@ export function useDogProfile() {
       const profile = await saveDogProfile(next, saved, confirmed.latest);
       setSaved(profile);
       setForm(toForm(profile, today));
+      setPhotoError("");
       setStatus("saved");
       void syncPetModel(profile.petId, imagesOf(profile));
     } catch (error) {
-      setStatus(isLoginRequired(error) ? "loggedOut" : isStorageFull(error) ? "storageFull" : "saveFailed");
+      if (error instanceof PhotoSaveError) {
+        // 이미 등록됐으니 다음 저장은 새로 등록하지 않고 고친다. 실패한 사진은 칸에 남긴다.
+        const { profile, images, message } = error;
+        setSaved(profile);
+        setForm({ ...toForm(profile, today), images });
+        setPhotoError(message);
+        setStatus("photoFailed");
+        return;
+      }
+      setStatus(isLoginRequired(error) ? "loggedOut" : "saveFailed");
     }
   }
 
-  return { status, isNew: saved === null, form, errors, setField, photos, checkStep, save, dialog };
+  return { status, photoError, isNew: saved === null, form, errors, setField, photos, checkStep, save, dialog };
 }
