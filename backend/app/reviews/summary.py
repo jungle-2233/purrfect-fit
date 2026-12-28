@@ -7,6 +7,7 @@ from bisect import bisect_right
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,12 +33,14 @@ def read_summary(db: Session, user_id: UUID, product_id: UUID, pet_id: UUID) -> 
     """그 강아지와 비슷한 아이들의 후기를 세어 준다. 남의 강아지면 404다."""
     pet = pets_service.get_pet(db, user_id, pet_id)
     category = db.scalar(select(Product.category).where(Product.id == product_id))
+    if category is None:
+        raise HTTPException(404, "상품을 찾을 수 없습니다.")
     has_size = (
         db.scalar(select(ProductSize.id).where(ProductSize.product_id == product_id).limit(1))
         is not None
     )
     reviews = list(db.scalars(select(Review).where(Review.product_id == product_id)))
-    questions = questions_for(category, has_size) if category else ()
+    questions = questions_for(category, has_size)
 
     # 그 강아지가 직접 쓴 후기는 "비슷한 아이"에서 뺀다
     others = [review for review in reviews if review.pet_id != pet_id]
@@ -160,9 +163,13 @@ def close_fit(reviews: Collection[Review], pet: PetRead) -> CloseFit | None:
         dog_count=count_dogs(close),
         size_label=size_label,
         size_dog_count=count_dogs(bought),
-        just_right_dog_count=count_dogs(
-            [review for review in bought if _answer(review, "size") == "just_right"]
-        ),
+        # 많이 샀어도 작거나 컸다는 답이 많으면 화면이 함께 말할 수 있게 답별로 센다
+        **{
+            f"{value}_dog_count": count_dogs(
+                [review for review in bought if _answer(review, "size") == value]
+            )
+            for value in ("just_right", "small", "large")
+        },
     )
 
 

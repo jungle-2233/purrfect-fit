@@ -2,6 +2,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
 from app.main import app
 from app.products.models import Product, ProductSize
@@ -75,7 +76,11 @@ def test_counts_and_close_fit_come_from_the_reviews(client, padding):
         "sizeLabel": "S",
         "sizeDogCount": 4,
         "justRightDogCount": 3,
+        "smallDogCount": 1,
+        "largeDogCount": 0,
     }
+    missing = client.get(f"/api/products/{uuid4()}/review-summary", params={"petId": str(uuid4())})
+    assert missing.status_code == 404  # 없는 강아지나 상품
     # 구간 경계(35cm) 너머의 푸들 36, 37cm도 가슴둘레가 가까우면 함께 센다
     assert summary(client, padding, weightKg=12, chestCm=35.5)["closeFit"]["dogCount"] == 4
 
@@ -151,6 +156,8 @@ def test_summary_and_close_order_need_the_owner(client, padding):
 
 
 def test_example_reviews_are_added_once(db):
+    # 예시 후기를 이미 넣은 DB에서도 통과하게 지우고 시작한다. 테스트가 끝나면 되돌아간다
+    db.execute(delete(Review).where(Review.source == "example"))
     add_product(db)
     assert seed_reviews(db) >= 12
     assert seed_reviews(db) == 0

@@ -85,6 +85,8 @@ class CloseFit(ApiModel):
     size_label: str
     size_dog_count: int  # 그중 이 사이즈를 산 아이 수
     just_right_dog_count: int  # 이 사이즈를 사고 "딱 맞았어요"라고 답한 아이 수
+    small_dog_count: int  # 이 사이즈를 사고 "작았어요"라고 답한 아이 수
+    large_dog_count: int  # 이 사이즈를 사고 "컸어요"라고 답한 아이 수
 
 
 class ReviewSummaryRead(ApiModel):
