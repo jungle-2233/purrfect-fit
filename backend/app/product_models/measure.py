@@ -24,7 +24,7 @@ from app.product_models.read_clothes import (
 )
 
 GRID = 100  # 사진을 가로세로 이만큼으로 나눈 칸마다 몸판의 안인지 본다
-AT_ONCE = 3  # 한꺼번에 읽는 옷의 수
+AT_ONCE = 1  # 한꺼번에 읽는 옷의 수. 무료 키는 1분에 부를 수 있는 횟수가 적다
 TOLD = ("kind", "sleeves", "legs", "strappy", "hood", "lapel", "skirt", "ring", "quilt", "fluffy")
 
 type Line = list[list[int]]

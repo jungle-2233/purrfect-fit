@@ -17,6 +17,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
+from app.product_models.patience import patiently
 from app.product_models.prompts import (
     BACK,
     BELLY,
@@ -284,7 +285,10 @@ async def _ask[TOutput](
         )
         for photo in photos
     ]
-    result = await run_agent_guarded(
-        agent, [text, *contents], model=model, timeout_seconds=TIMEOUT_SECONDS, purpose=purpose
-    )
-    return result.output
+
+    async def ask():
+        return await run_agent_guarded(
+            agent, [text, *contents], model=model, timeout_seconds=TIMEOUT_SECONDS, purpose=purpose
+        )
+
+    return (await patiently(ask, purpose)).output

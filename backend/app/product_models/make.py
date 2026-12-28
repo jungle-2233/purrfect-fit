@@ -26,11 +26,10 @@ from app.core.images import Image, to_image
 from app.core.storage import delete_image, load_image, save_image
 from app.product_models import service
 from app.product_models.maker import CannotMakeError, ask_maker, pack, unpack
+from app.product_models.patience import is_rejected
 from app.product_models.read_clothes import PickedColor, pick_photos, read_clothes, read_side
 
 ROUNDS = 6  # 자세가 다른 색을 따로 읽는 횟수. AI 비용이 끝없이 늘지 않게 한다
-RETRIES, RETRY_SECONDS = 2, 20  # AI가 잠깐 막혔을 때 다시 부르는 횟수와 간격
-BUSY = ("timeout", "rate_limited", "provider_error")
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +37,10 @@ logger = logging.getLogger(__name__)
 async def make_model(
     product_id: UUID, photos: list[Image] | None = None, *, again: bool = False
 ) -> str:
-    """3D 옷을 만들어 저장한다. 돌려주는 값: ready, failed, 또는 이미 만들고 있으면 processing"""
+    """3D 옷을 만들어 저장한다.
+
+    돌려주는 값: ready, failed, 잠깐 막혀 나중에 다시 만들면 busy, 이미 만들고 있으면 processing
+    """
     source = await _with_db(service.load_source, product_id)
     if source is None:
         logger.error("상품이 없습니다: %s", product_id)
@@ -59,15 +61,15 @@ async def make_model(
             saved.append(key)
             cloth["item"] |= {"productId": str(product_id), "name": source.name}
             rows.append(cloth | {"s3_key": key})
-        unused = await _with_db(service.save_ready, product_id, rows)
+        status, unused = "ready", await _with_db(service.save_ready, product_id, rows)
     except Exception as error:  # noqa: BLE001 - 상품 하나가 실패해도 다음 상품은 계속 만든다
         reason = _reason(error)
         logger.error("3D 옷을 만들지 못했습니다: %s (%s)", product_id, reason)
         await _with_db(service.save_failed, product_id, reason)
-        unused = saved
+        status, unused = "busy" if reason in service.PASSING else "failed", saved
     for key in unused:
         await asyncio.to_thread(delete_image, key)
-    return "failed" if unused is saved else "ready"
+    return status
 
 
 async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dict[str, Any]]:
@@ -77,7 +79,7 @@ async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dic
         raise CannotMakeError("no_sizes")
     cut = await ask_maker("/panels", {"photos": [pack(photo) for photo in photos]})
     panels, sheet = [unpack(panel) for panel in cut["panels"]], unpack(cut["sheet"])
-    left = _unique_names(await _patiently(lambda: pick_photos(source.name, sheet, len(panels))))
+    left = _unique_names(await pick_photos(source.name, sheet, len(panels)))
     if not left:
         raise CannotMakeError("no_clothes_photo")
     made: list[dict[str, Any]] = []
@@ -90,6 +92,8 @@ async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dic
         try:
             clothes = await _make_colors(source, same_kind, panels)
         except (AiCallError, CannotMakeError) as error:
+            if isinstance(error, AiCallError) and error.code == "rate_limited":
+                raise  # 남은 색도 막힌다. 색을 빼고 저장하지 않고 나중에 통째로 다시 만든다
             failure, left = error, left[1:]  # 한 색이 안 되어도 나머지 색은 만든다
             continue
         made += clothes
@@ -115,9 +119,9 @@ async def _make_colors(
     first = photos[0]
     for attempt in (1, 2):
         if "back" in first:
-            reading = await _patiently(lambda: read_clothes(first["back"], first.get("belly")))
+            reading = await read_clothes(first["back"], first.get("belly"))
         else:
-            reading = await _patiently(lambda: read_side(first["side"]))
+            reading = await read_side(first["side"])
         body = {
             "colors": [
                 {"name": color.name, "photos": {side: pack(shot[side]) for side in shot}}
@@ -149,18 +153,6 @@ def _unique_names(colors: list[PickedColor]) -> list[PickedColor]:
     return named
 
 
-async def _patiently(ask: Callable[[], Any]) -> Any:
-    """AI가 잠깐 막혔으면 조금 기다렸다가 다시 부른다."""
-    for attempt in range(RETRIES + 1):
-        try:
-            return await ask()
-        except AiCallError as error:
-            if error.code not in BUSY or attempt == RETRIES:
-                raise
-            await asyncio.sleep(RETRY_SECONDS * (attempt + 1))
-    raise AssertionError("여기까지 오지 않는다")
-
-
 async def _with_db(work: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """DB 작업 하나를 짧은 세션에서 한다. 기다리는 동안 서버가 멈추지 않게 다른 스레드를 쓴다."""
 
@@ -176,7 +168,7 @@ def _reason(error: Exception) -> str:
     if isinstance(error, CannotMakeError):
         return str(error)
     if isinstance(error, AiCallError):
-        return f"ai_{error.code}"
+        return "ai_rejected" if is_rejected(error) else f"ai_{error.code}"
     if isinstance(error, HTTPException):
         return "storage"
     return type(error).__name__

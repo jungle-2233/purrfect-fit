@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic_ai.exceptions import ModelHTTPError, ModelRequestRejectedError
 from sqlalchemy import delete, select, update
 
 from app.core.ai import AiCallError
@@ -22,6 +23,10 @@ DETAILS = dict.fromkeys(
     ("collarSeam", "hood", "lapel", "skirt", "leg", "ring", "inside"), None
 ) | dict.fromkeys(("sleeves", "legs", "strappy", "plainBelly", "fluffy"), False)
 READING = Reading(details=DETAILS | {"kind": "tee", "edges": [], "quilt": "none", "thickMm": 1.5})
+
+REJECTED = ModelHTTPError.for_category(
+    ModelRequestRejectedError, status_code=400, model_name="gemini"
+)
 
 
 def add_product(db, *, category="clothes", sized=True):
@@ -108,9 +113,6 @@ def maker(db, monkeypatch):
         maker.reads += 1
         return READING
 
-    async def no_wait(_seconds):
-        return None
-
     maker = Maker()
     maker.reads, maker.saved, maker.deleted = 0, [], []
 
@@ -126,7 +128,6 @@ def maker(db, monkeypatch):
     monkeypatch.setattr(make, "pick_photos", pick)
     monkeypatch.setattr(make, "read_clothes", read)
     monkeypatch.setattr(make, "read_side", read)
-    monkeypatch.setattr(make.asyncio, "sleep", no_wait)
     return maker
 
 
@@ -254,24 +255,39 @@ def test_failure_keeps_old_clothes_and_leaves_no_files(db, maker, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("error", "reason", "reads"),
+    ("error", "cause", "status", "reason"),
     [
-        (AiCallError("rate_limited", "429"), "ai_rate_limited", 3),
-        (AiCallError("validation_error", "모양이 다르다"), "ai_validation_error", 1),
+        (AiCallError("rate_limited", "429"), None, "busy", "ai_rate_limited"),
+        (AiCallError("validation_error", "모양이 다르다"), None, "failed", "ai_validation_error"),
+        # 보낸 내용이 잘못됐다. 다시 만들어도 같으므로 AI를 계속 부르지 않는다
+        (AiCallError("provider_error", "400"), REJECTED, "failed", "ai_rejected"),
     ],
 )
-def test_ai_failure_is_written_down(db, maker, monkeypatch, error, reason, reads):
-    asked = []
-
-    async def fail(*args):
-        asked.append(args)
-        raise error
+def test_ai_failure_is_written_down(db, maker, monkeypatch, error, cause, status, reason):
+    async def fail(*_args):
+        raise error from cause
 
     monkeypatch.setattr(make, "pick_photos", fail)
     product_id = add_product(db)
-    assert asyncio.run(make.make_model(product_id)) == "failed"
+    assert asyncio.run(make.make_model(product_id)) == status
     assert model_of(db, product_id).failure_reason == reason
-    assert len(asked) == reads  # 잠깐 막힌 것만 다시 부른다
+
+
+def test_colors_are_not_dropped_when_the_ai_limit_is_reached(db, maker, monkeypatch):
+    """두 번째 색에서 한도가 차면 첫 색만 저장하지 않는다. 그러면 빠진 색을 다시 만들지 않는다."""
+
+    async def read(*_photos):
+        maker.reads += 1
+        if maker.reads == 2:
+            raise AiCallError("rate_limited", "429")
+        return READING
+
+    maker.poses = (("빨강",), ("파랑",))
+    monkeypatch.setattr(make, "read_clothes", read)
+    product_id = add_product(db)
+    assert asyncio.run(make.make_model(product_id)) == "busy"
+    model = model_of(db, product_id)
+    assert (model.status, model.failure_reason) == ("failed", "ai_rate_limited")
 
 
 def test_product_deleted_while_making(db, maker, monkeypatch):
@@ -289,14 +305,16 @@ def test_product_deleted_while_making(db, maker, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("found", "is_on", "made", "wait"),
+    ("found", "is_on", "status", "made", "wait"),
     [
-        (None, True, 0, watch.EVERY_SECONDS),
-        ("상품", False, 0, watch.REST_SECONDS),
-        ("상품", True, 1, 0),
+        (None, True, None, 0, watch.EVERY_SECONDS),
+        ("상품", False, None, 0, watch.REST_SECONDS),
+        ("상품", True, "ready", 1, 0),
+        ("상품", True, "failed", 1, 0),
+        ("상품", True, "busy", 1, watch.REST_SECONDS),
     ],
 )
-def test_watch_makes_one_when_the_maker_is_on(monkeypatch, found, is_on, made, wait):
+def test_watch_makes_one_when_the_maker_is_on(monkeypatch, found, is_on, status, made, wait):
     done = []
 
     async def is_ready():
@@ -304,7 +322,7 @@ def test_watch_makes_one_when_the_maker_is_on(monkeypatch, found, is_on, made, w
 
     async def make_model(product_id):
         done.append(product_id)
-        return "ready"
+        return status
 
     monkeypatch.setattr(watch, "_find", lambda: found)
     monkeypatch.setattr(watch, "is_maker_ready", is_ready)

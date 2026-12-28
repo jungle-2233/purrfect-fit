@@ -16,7 +16,7 @@ from app.product_models.make import make_model
 from app.product_models.maker import is_maker_ready
 
 EVERY_SECONDS = 5
-REST_SECONDS = 60  # 옷 만드는 서버가 꺼져 있거나 DB에 연결하지 못했을 때
+REST_SECONDS = 60  # 옷 만드는 서버가 꺼져 있거나, DB에 연결하지 못했거나, AI가 막혔을 때
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ async def _make_next() -> float:
         return REST_SECONDS
     status = await make_model(product_id)
     logger.info("3D 옷 %s: %s", status, product_id)
-    return 0
+    return REST_SECONDS if status == "busy" else 0  # 막혔으면 다음 상품도 바로 막힌다
 
 
 def _find():
