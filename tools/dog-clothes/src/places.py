@@ -35,7 +35,7 @@ def fill(reading, photos):
         spots[side] = Spots(photo, reading[side])
         told = settle(spots[side], told, side)
         made[side] = _side(spots[side], told) if side == "side" else _face(spots[side], told, side)
-    check_faces(spots, made)
+    check_faces(spots, made, told)
     return made | {"details": _details(told, spots, made, main)}
 
 
@@ -45,6 +45,7 @@ class Spots:
     def __init__(self, photo, read):
         self.photo, self.picture = photo, Picture(photo)
         self.points = {name: on_photo(spot, photo) for name, spot in read["points"].items()}
+        self.hem_said = float(self.points["hem_middle"][1])  # settle.py가 고치기 전의 밑단. doubt.py가 견준다
         self.every = [
             (part["label"], on_photo(box, photo).ravel())
             for part, box in zip(read["boxes"], _upright(read["boxes"], self.picture, photo))

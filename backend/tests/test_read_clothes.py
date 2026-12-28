@@ -145,6 +145,16 @@ def test_wrong_twice_fails(ai):
         asyncio.run(read_clothes.read_photos({"back": PHOTO}))
 
 
+def test_unread_answers_are_logged(ai, caplog):
+    ai += [places({}), places({"ring": [500, 300]}, [])]
+    with pytest.raises(AiCallError):
+        asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+    first, second = [text for text in caplog.messages if "읽지 못한 AI의 답" in text]
+    assert "clothes_back 1번째" in first
+    assert '"box_2d":[90,240,930,760]' in first.replace(" ", "")
+    assert '"label":"ring"' in second.replace(" ", "")
+
+
 def test_side_photo_has_its_own_points(ai):
     side = {
         **{"neck_top": [800, 200], "neck_middle": [810, 300], "neck_bottom": [780, 420]},

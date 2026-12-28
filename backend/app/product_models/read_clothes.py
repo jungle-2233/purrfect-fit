@@ -7,13 +7,15 @@ tools/dog-clothes가 사진에서 계산한다.
 """
 
 import asyncio
+import logging
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext
+from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext, capture_run_messages
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 
-from app.core.ai import resolve_model, run_agent_guarded
+from app.core.ai import AiCallError, resolve_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
 from app.product_models.patience import patiently
 from app.product_models.prompts import DETAILS, KINDS, PICK, PLACES
@@ -45,6 +47,10 @@ ACROSS = {
 }
 
 WHOLE = 0.88  # 배판의 밑단이 옷 길이의 이만큼보다 아래면 옷의 맨 아래를 짚은 것이다
+
+LONGEST_LOG = 4000  # 로그에 남길 답 하나의 글자 수
+
+logger = logging.getLogger(__name__)
 
 type Point = list[int]  # [x, y]
 
@@ -269,8 +275,36 @@ async def _ask[TOutput](
     ]
 
     async def ask():
-        return await run_agent_guarded(
-            agent, [text, *contents], model=model, timeout_seconds=TIMEOUT_SECONDS, purpose=purpose
-        )
+        with capture_run_messages() as messages:
+            try:
+                return await run_agent_guarded(
+                    agent,
+                    [text, *contents],
+                    model=model,
+                    timeout_seconds=TIMEOUT_SECONDS,
+                    purpose=purpose,
+                )
+            except AiCallError as error:
+                if error.code == "validation_error":
+                    _log_answers(messages, purpose)
+                raise
 
     return (await patiently(ask, purpose)).output
+
+
+def _log_answers(messages: list[ModelMessage], purpose: str) -> None:
+    """쓰지 못한 AI의 답을 그대로 남긴다. 상품 사진에서 읽은 값이라 비밀이나 개인 정보는 없다."""
+    answers = [message for message in messages if isinstance(message, ModelResponse)]
+    for number, answer in enumerate(answers, 1):
+        parts = [
+            part.args_as_json_str() if isinstance(part, ToolCallPart) else part.content
+            for part in answer.parts
+            if isinstance(part, ToolCallPart | TextPart)
+        ]
+        logger.warning(
+            "읽지 못한 AI의 답 (%s %d번째, 끝난 이유 %s): %s",
+            purpose,
+            number,
+            answer.finish_reason,
+            " ".join(parts)[:LONGEST_LOG] or "빈 답",
+        )

@@ -230,6 +230,40 @@ def test_one_bad_reading_is_read_again(db, maker):
     assert maker.reads == 2
 
 
+def misread(code, times, maker):
+    """times번은 AI가 답을 잘못하고 그다음부터 읽는다."""
+
+    async def read(_views):
+        maker.reads += 1
+        if maker.reads <= times:
+            raise AiCallError(code, "점이 빠졌다")
+        return READING
+
+    return read
+
+
+def test_missing_points_are_read_again(db, maker, monkeypatch):
+    monkeypatch.setattr(make, "read_photos", misread("validation_error", 1, maker))
+    assert asyncio.run(make.make_model(add_product(db))) == "ready"
+    assert maker.reads == 2
+
+
+def test_misread_twice_is_not_made(db, maker, monkeypatch):
+    """점이 빠진 뒤 이상한 몸판이 나와도 읽는 것은 모두 두 번이다."""
+    maker.errors = [CannotMakeError("cannot_make")] * 2
+    monkeypatch.setattr(make, "read_photos", misread("validation_error", 1, maker))
+    colors = [PickedColor(name="빨강", back=0, belly=1, side=None)]
+
+    async def pick(*_args):
+        return colors
+
+    monkeypatch.setattr(make, "pick_photos", pick)
+    product_id = add_product(db)
+    assert asyncio.run(make.make_model(product_id)) == "failed"
+    assert model_of(db, product_id).failure_reason == "cannot_make"
+    assert (maker.reads, maker.saved) == (2, [])
+
+
 def test_one_bad_color_does_not_stop_the_others(db, maker):
     maker.errors = [CannotMakeError("cannot_make")] * 2
     product_id = add_product(db)

@@ -21,6 +21,7 @@ from typing import Any
 from app.core.ai import AiCallError, close_shared_models
 from app.core.images import Image, to_image
 from app.product_models.maker import CannotMakeError, ask_maker, pack, views_of
+from app.product_models.patience import is_misread
 from app.product_models.read_clothes import read_photos
 
 GRID = 100  # 사진을 가로세로 이만큼으로 나눈 칸마다 몸판의 안인지 본다
@@ -84,20 +85,21 @@ async def _measure_one(
     packed = {side: pack(photo) for side, photo in photos.items()}
     try:
         views = await views_of(photos)
-        for attempt in (1, 2):  # make.py처럼, 옷처럼 안 생겼으면 한 번 더 읽는다
-            reading = await read_photos(views)
-            if save is not None:
-                save.mkdir(parents=True, exist_ok=True)
-                (save / path.name).write_text(reading.model_dump_json(indent=1), encoding="utf-8")
+        for attempt in (1, 2):  # make.py처럼, 잘못 읽었으면 한 번 더 읽는다
             try:
+                reading = await read_photos(views)
+                if save is not None:
+                    save.mkdir(parents=True, exist_ok=True)
+                    text = reading.model_dump_json(indent=1)
+                    (save / path.name).write_text(text, encoding="utf-8")
                 read = await ask_maker(
                     "/outline", {"photos": packed, "reading": reading.model_dump(exclude_none=True)}
                 )
                 break
-            except CannotMakeError as error:
-                if attempt == 2 or str(error) != "cannot_make":
+            except (AiCallError, CannotMakeError) as error:
+                if attempt == 2 or not is_misread(error):
                     raise
-                print(f"{path.stem}: 이상해서 한 번 더 읽음")
+                print(f"{path.stem}: 이상해서 한 번 더 읽음 ({error})")
     except (AiCallError, CannotMakeError) as error:
         reason = error.code if isinstance(error, AiCallError) else str(error)
         print(f"{path.stem}: 읽지 못함 ({reason})")
