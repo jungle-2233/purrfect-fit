@@ -33,7 +33,7 @@ from pydantic import Field
 
 HOST, PORT = "127.0.0.1", 8200
 MAX_WAITING = 5  # 이보다 많이 밀리면 받지 않는다
-VERSION = 1  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
+VERSION = 2  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
 KEEP_SECONDS = 7 * 24 * 3600  # 다 만든 파일을 두는 시간. 지워진 뒤에 화면을 열면 다시 만든다
 FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "dog-maker")
 
