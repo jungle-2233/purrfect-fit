@@ -4,6 +4,7 @@ import { AROUND, BACK, dist, ROWS } from "./poncho-cut.js";
 export const FPS = 60;
 export const SQUASH = 0.36; // 천 무게에 눌리고 남는 털 높이. 서 있던 높이의 몇 배
 const STEPS = 230;
+const REST = 10; // 몇 걸음마다 쉬는지
 const FREE_STEPS = 145; // 이때까지는 등 쪽 천을 뒤로 당겨 편다. 그 뒤로는 털에 걸려 멈춘다
 
 /**
@@ -49,9 +50,10 @@ export function pushOut(body) {
  * @param cut cutPoncho의 결과
  * @param seam 목솔기: points(점마다의 자리), angles(목 둘레의 각도), center와 tilt(목솔기 평면의 가운데와 방향)
  * @param lift 천이 눌린 털에서 떠 있는 높이(m)
+ * 오래 걸려서 중간중간 쉰다(turns.js).
  * @returns 점마다 x, y, z
  */
-export function drape(body, cut, seam, lift, collide) {
+export function* drape(body, cut, seam, lift, collide) {
   const { back, front, rest } = cut,
     { points: IN, angles, center, tilt } = seam;
   // 1. 처음 자리: 옷본의 줄을 몸 위에 곧게 펴서 눕힌다
@@ -235,6 +237,7 @@ export function drape(body, cut, seam, lift, collide) {
       if (up > 0) for (let k = 0; k < 3; k++) X[o + k] -= up * tilt[k];
       for (let k = 0; k < 3; k++) V[o + k] = ((X[o + k] - P[o + k]) / dt) * damp;
     }
+    if (step % REST === REST - 1) yield;
   }
   return X;
 }

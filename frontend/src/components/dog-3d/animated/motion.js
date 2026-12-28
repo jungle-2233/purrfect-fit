@@ -52,7 +52,7 @@ export class Motion {
     this.resize(bones, scale);
     this.now = new Float32Array(bones.length * 12); this.late = new Float32Array(bones.length * 12); this.first = true;
     this.time = 0; this.walk = 0; this.lick = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
-    this.breath = 0; this.breathPhase = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
+    this.breath = 0; this.breathPhase = 0; this.low = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
     this.calmSway();
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];
   }
@@ -80,6 +80,10 @@ export class Motion {
   calmSway() { this.turn = 0; this.grow = 0; this.earSide = [[0, 0], [0, 0]]; this.earFront = [0, 0]; this.tailSide = [0, 0]; this.tailLift = [0, 0]; }
   // 사용자가 돌리고 확대하는 빠르기. 매 장면 update 전에 부른다. turn = 도/초(왼쪽 +), grow = 초당 배율의 로그
   nudge(turn, grow) { this.turn = turn; this.grow = grow; }
+  // 움직임을 거치지 않고 그 자세로 바로 옮겨, 뼈마다의 행렬을 돌려준다. 옷이 자세마다 몸 밖에 있는지 미리 볼 때 쓴다(clothes/moves.js)
+  poseAt({ walk = 0, lick = 0, stride = 0 }) { Object.assign(this, { walk, lick, stride, first: true }); this.update(0); return this.now.slice(); }
+  // 앞다리 왼쪽·오른쪽, 뒷다리 왼쪽·오른쪽의 윗마디가 앞뒤로 돈 각도(라디안, 앞으로 뻗으면 -)
+  swings() { return ['upperL', 'upperR', 'thighL', 'thighR'].map(n => { const o = this.names.indexOf(n) * 12; return Math.atan2(this.now[o + 9], this.now[o + 10]); }); }
   play(name) { this.action = name; this.left = name ? TIMES[name] : 0; if (name === 'lick' && this.lick < 0.05) this.lickT = 0; }
 
   update(dt) {
@@ -87,7 +91,7 @@ export class Motion {
     if (this.action) { this.left -= dt; if (this.left <= 0) this.action = null; }
     const to = (v, on, sec) => clamp(v + (on ? dt : -dt) / sec);
     this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25, 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25, 1.15);
-    const w = step(0, 1, this.walk), l = step(0, 1, this.lick), t = this.time;
+    const w = step(0, 1, this.walk), l = this.low = step(0, 1, this.lick), t = this.time;   // low = 핥으려고 숙인 정도(0~1)
     for (const n of this.names) B[n].quaternion.identity();
     const rot = (n, x, y = 0, z = 0) => { B[n].quaternion.setFromEuler(new THREE.Euler(x * D2R, y * D2R, z * D2R, 'YXZ')); };
 

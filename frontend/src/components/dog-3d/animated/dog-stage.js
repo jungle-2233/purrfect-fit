@@ -45,6 +45,7 @@ export function createDogStage(box) {
   let still = false;
   let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 그린다
   let last = 0;
+  let dressing = 0; // 만들고 있는 옷의 수
   let action = null;
   let onActionChange = () => {};
   let strands = 0;
@@ -109,7 +110,7 @@ export function createDogStage(box) {
     applyZoom();
     if (!still) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
-    if (!still) quality.measure(ms, now);
+    if (!still && !dressing) quality.measure(ms, now);
     if (dog.motion.action !== action) {
       action = dog.motion.action;
       onActionChange(action);
@@ -162,12 +163,17 @@ export function createDogStage(box) {
       dog.setLook(look);
       frame();
     },
-    /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 옷 모양을 계산하는 동안 화면이 잠깐 멈춘다. */
+    /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 옷 모양을 계산하는 동안에도 강아지는 움직이지만 조금 느려진다. */
     async wear(outfit) {
-      await dog.wear(outfit);
-      last = 0;
-      quality.reset(); // 멈춘 시간을 버벅임으로 세지 않게
-      redraw();
+      dressing++;
+      try {
+        await dog.wear(outfit);
+      } finally {
+        dressing--;
+        last = 0;
+        quality.reset(); // 느려진 시간을 버벅임으로 세지 않게
+        redraw();
+      }
     },
     setStill(on) {
       still = on;

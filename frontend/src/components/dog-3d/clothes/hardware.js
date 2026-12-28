@@ -15,7 +15,10 @@ export function makeZipper(
   const from = fromCm / 100,
     to = Math.min(toCm ? toCm / 100 : 9, lens - 0.006),
     n = Math.max(8, Math.round((to - from) / 0.004)),
-    tape = emptyPart(7, n + 1, [2, 1], { open: true }),
+    tape = emptyPart(7, n + 1, [2, 1], {
+      open: true,
+      sewn: [1.6, 4.4].map((k) => Array.from({ length: n + 1 }, (_, i) => [i, k])), // 양쪽 띠를 박은 줄
+    }),
     metal = [...rgb(metalColor), 0.5],
     cloth = [...rgb(tapeColor), 0.5],
     put = (part, p, tint, dark = 1, at = p) => {

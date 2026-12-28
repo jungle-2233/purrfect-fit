@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { withKind } from "./kinds.js";
-import { readBody } from "./test-dogs.mjs";
-import { makeTube } from "./tube.js";
+import { readBody, tubeOf } from "./test-dogs.mjs";
 
 const PUBLIC = new URL("../../../../public/dress-test/", import.meta.url);
 const KINDS = ["coat", "tweed-vest", "hoodie"].map((kind) => [
@@ -40,7 +39,7 @@ for (const [dog, name, sizeLabel] of [
     test(`${name} ${kind}: 주머니는 적힌 크기의 네모이고 단추는 동그랗다`, () => {
       const { pockets } = item.parts,
         size = item.sizes.find((one) => one.sizeLabel === sizeLabel),
-        { parts } = makeTube(body, item, size),
+        { parts } = tubeOf(body, item, size),
         sewn = parts.filter(({ open, cols, rows }) => open && cols === 17 && rows === 17),
         perPocket = pockets.flapCm ? 2 : 1; // 주머니마다 몸판, 덮개 순서로 온다
       assert.equal(sewn.length, pockets.atCm.length * perPocket);

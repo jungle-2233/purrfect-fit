@@ -36,7 +36,7 @@ uv pip install -r requirements.txt
 | `templateType` | 옷의 틀. `vest`(조끼·민소매), `tshirt`(소매 있는 옷), `poncho`(판초) |
 | `sizes` | 사이즈표. 목(`neckCm`)과 가슴(`chestCm`)은 한 바퀴 길이, 등(`backCm`)은 목솔기에서 밑단까지. 단면으로 적힌 표는 2배로 적는다 |
 | `sizes`의 `collarCm`, `sleeveCm`, `bellyCm`, `widthCm` | 세운 목 높이, 소매 길이, 배 쪽 길이, 판초의 가로 폭. 표에 있을 때만 적는다. `kind` 없는 `tshirt`는 `sleeveCm`, `poncho`는 `widthCm`가 꼭 필요하다 |
-| `material` | `thicknessMm`(천 두께, 눈으로 짐작), `adjustable`(끈이나 벨크로로 조이는 옷), `bump`(결이 도드라지는 정도), `weave`(몸판 옷감의 결), `trim`(목, 소매 끝, 밑단 띠의 결) |
+| `material` | `thicknessMm`(천 두께, 눈으로 짐작), `adjustable`(끈이나 벨크로로 조이는 옷), `bump`(결이 도드라지는 정도), `weave`(몸판 옷감의 결), `trim`(목, 소매 끝, 밑단 띠의 결), `stitch`(튀어나온 박음질. `lines` 나란히 박은 줄 수, `everyMm` 땀 간격, `color` 실 색. 안 적으면 옷감에 맞게 정하고, `null`이면 없다) |
 | `relief`, `parts` | 누빔과 부품. 종류의 기본값과 다를 때만 적는다. `null`로 적으면 뺀다 |
 | `lining` | 안감 색 |
 | `photoSize` | 사진 속 옷의 사이즈. 안 적으면 L로 본다 |
@@ -63,13 +63,14 @@ uv pip install -r requirements.txt
 
 | 부품(`parts`) | 적는 값 |
 | --- | --- |
-| `hood` 모자 | `depthCm` 깊이, `thickMm` 두께, `rimColor` 입구 색, `cordColor` 끈 색 |
+| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색 |
 | `lapel` 카라 | `leafCm` 길이, `pointCm` 뾰족한 정도, `open` 벌어지는 쪽(`front`, `back`), `fluffy` 양털, `color` |
 | `skirt` 치맛단 | `lengthCm` 길이, `full` 풍성한 정도, `color`, `lace` 레이스 |
 | `pockets` 주머니 | `atCm`, `widthCm`, `heightCm`, `flapCm` 덮개, `color` |
 | `buttons` 단추 | `atCm`, `widthCm`, `color` |
 | `zipper` 지퍼 | `fromCm`, `toCm`, `tapeColor`, `metalColor` |
 | `ring` 하네스 고리 | `atCm`, `widthCm`, `metalColor`, `leatherColor` |
+| `cords` 조임끈 | `at` 다는 자리(`neck`, `cuff`, `hem`), `color` 끈과 스토퍼 색, `metalColor` 구멍 색 |
 
 사진에 이미 찍힌 단추나 주머니와 겹치면 `null`로 빼거나 자리를 사진에 맞춘다.
 

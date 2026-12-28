@@ -3,12 +3,13 @@ import { blur, clamp, COLS, mix } from "./grid.js";
 
 const HALF = COLS / 2;
 const POWER = 2.4; // 2면 타원, 클수록 네모에 가깝다
-const ARCH = 0.95; // 소매가 없는 옷의 구멍은 위아래를 다리 폭의 이 몫만큼만 둥글린 긴 모양이다
-const ROOMY = 1.12; // 소매가 없는 옷은 다리 앞뒤로 이만큼 여유를 둔다
+const ARCH = 0.95; // 구멍은 위아래를 다리 폭의 이 몫만큼만 둥글린 긴 모양이다
+const ROOMY = 1.12; // 다리 앞뒤로 이만큼 여유를 둔다
 const WIDER = 0.3; // 옷이 커진 만큼에서 구멍이 따라 커지는 몫
 const WIDEST = 1.15; // 큰 옷도 구멍은 딱 맞는 옷의 이 배까지만 커진다
 const ELBOW = 1.3; // 팔꿈치가 걸리지 않게 뒤쪽은 앞쪽보다 이만큼 더 판다
 const SHOULDER = 0.02; // 구멍과 목솔기 사이에 남길 어깨 천(m)
+const NEAR = 0.012; // 구멍에서 이만큼(m) 안쪽은 구멍의 가장자리로 본다
 const SHOULDER_SHARE = 0.08; // 작은 옷은 등 길이의 이 몫만큼
 
 /**
@@ -17,11 +18,10 @@ const SHOULDER_SHARE = 0.08; // 작은 옷은 등 길이의 이 몫만큼
  * @param at (줄, 칸, 띄울 거리, 담을 곳) => 처지기 전 옷감이 놓인 자리
  * @param down 점마다 목솔기에서 잰 길이, backLen = 옷의 등 길이
  * @param fitted 딱 맞는 옷이었을 때의 결과. 헐렁한 옷은 구멍이 이것보다 조금만 커진다. grow = 옷이 몸통보다 몇 배 큰지
- * @param sleeved 소매를 다는 옷인지. 소매가 없으면 구멍의 위쪽이 뾰족하지 않게 둥근 아치로 판다
  * @returns hole: 점마다 구멍 가장자리까지의 거리(음수면 구멍 안), away, along: 점마다 다리 가운데에서 앞쪽(목 쪽)으로 잰 길이,
  *   holes: 구멍 두 개의 크기와 자리, angle: 가까운 쪽 구멍의 가운데에서 본 방향(라디안), widen: 구멍이 커진 배수
  */
-export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 1, sleeved = true }) {
+export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 1 }) {
   const { scale: S } = body,
     N = rows * COLS,
     hole = new Float32Array(N).fill(9),
@@ -43,24 +43,22 @@ export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 
       ),
       half = Math.min((spots[last].wide - from) / 2, fitted ? fitted.holes[n].half * widen : 9),
       mid = from + half,
-      ra = (leg.half + leg.loft * 0.35 + 0.004 * S) * widen * (sleeved ? slant : ROOMY),
+      ra = (leg.half + leg.loft * 0.35 + 0.004 * S) * widen * ROOMY,
       back = ra * ELBOW,
-      cap = sleeved ? 1 : Math.min(1, (ra * ARCH) / half), // 위아래에서 둥근 부분의 몫
+      cap = Math.min(1, (ra * ARCH) / half), // 위아래에서 둥근 부분의 몫
       bow = (y) => Math.max(0, Math.abs(y - mid) / half - 1 + cap) / cap;
     // 목솔기 쪽은 어깨 천이 남는 데까지만 연다
     let front = ra;
     for (let k = first; k <= last; k++) {
       const v = Math.min(1, bow(spots[k].wide)),
         round = (1 - v ** POWER) ** (1 / POWER);
-      if (round > 0.3) front = Math.min(front, (mids[k] - shoulder) / round / (sleeved ? 1 : slant));
+      if (round > 0.3) front = Math.min(front, (mids[k] - shoulder) / round / slant);
     }
-    const place = sleeved ? null : besideLeg(leg, spots);
+    const place = besideLeg(leg, spots);
     for (let e = 0; e < N; e++) {
-      const c = e % COLS,
-        k = Math.min(c, COLS - c);
+      const c = e % COLS;
       if (away[e] * leg.side < 0) continue;
-      if (place) [along[e], away[e]] = place(at((e / COLS) | 0, c, 0));
-      else along[e] = mids[k] - down[e];
+      [along[e], away[e]] = place(at((e / COLS) | 0, c, 0));
       const long = along[e] > 0 ? front : back,
         u = along[e] / long,
         v = (away[e] * leg.side - mid) / half,
@@ -70,7 +68,43 @@ export function armholes(body, { rows, at, down, backLen, fitted = null, grow = 
     }
     return { leg, front, back, mid, half };
   });
+  // 크게 접힌 천에서는 구멍에서 떨어진 칸이 구멍 안으로 재어지기도 한다. 멀리 있는 것을 먼저, 바로 옆의 것을 나중에 메운다
+  fillStray(hole, away, NEAR);
+  fillStray(hole, away, 0);
   return { hole, holes, away, along, angle, widen };
+}
+
+/** 좌우에서 가장 큰 구멍 하나씩만 남기고, limit보다 가까운 다른 칸들을 구멍 밖으로 돌린다 */
+function fillStray(hole, away, limit) {
+  const rows = hole.length / COLS,
+    group = new Int32Array(hole.length).fill(-1),
+    groups = [];
+  for (let e = 0; e < hole.length; e++) {
+    if (hole[e] >= limit || group[e] >= 0) continue;
+    const cells = [e];
+    group[e] = groups.length;
+    for (let n = 0; n < cells.length; n++) {
+      const r = (cells[n] / COLS) | 0,
+        c = cells[n] % COLS;
+      for (const [y, x] of [
+        [r - 1, c],
+        [r + 1, c],
+        [r, (c + 1) % COLS],
+        [r, (c + COLS - 1) % COLS],
+      ]) {
+        const to = y * COLS + x;
+        if (y < 0 || y >= rows || group[to] >= 0 || hole[to] >= limit) continue;
+        group[to] = groups.length;
+        cells.push(to);
+      }
+    }
+    groups.push(cells);
+  }
+  const size = (cells, side) => cells.filter((e) => hole[e] < 0 && away[e] * side >= 0).length,
+    keep = [1, -1].map((side) =>
+      groups.reduce((best, cells) => (size(cells, side) > size(best, side) ? cells : best), []),
+    );
+  for (const cells of groups) if (!keep.includes(cells)) for (const e of cells) hole[e] = limit + 0.001;
 }
 
 /**

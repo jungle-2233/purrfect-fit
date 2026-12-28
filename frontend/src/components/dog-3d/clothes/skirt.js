@@ -15,7 +15,7 @@ const FALL = 0.00045; // 한 걸음마다 빨라지는 거리(m)
  *   flare 밖으로 뻗치는 정도, color 몸판과 다른 색, lace 몸판 대신 테두리 옷감의 결(material.trim)로 그린다 }
  */
 export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) {
-  const { lengthCm, full = 1.8, reach = 0.66, flare = 0.6, color, lace = false } = skirt;
+  const { lengthCm, full = 1.8, reach = 0.58, flare = 0.6, color, lace = false } = skirt;
   const long = lengthCm / 100,
     S = body.scale,
     push = keepOut(body, thick + 0.0045),
@@ -43,7 +43,7 @@ export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) 
         0.3 * long,
         (from[2] - tail[2]) * 1.1 + 0.6 * Math.max(0, Math.abs(from[0]) - 0.012 * S),
       ),
-      ends = Math.min(long * (1 - 0.6 * smooth(0.55, 1, Math.abs(q)) ** 1.5), free); // 배 쪽 끝은 둥글게 짧아진다
+      ends = Math.min(long * (1 - 0.94 * smooth(0.5, 1, Math.abs(q)) ** 1.4), free); // 배 쪽 끝은 밑단으로 둥글게 스며든다. 길게 남기면 끈처럼 늘어진다
     rest[j] = ends / (DOWN - 1);
     const aim = unit(way.map((v, k) => v / far + out[k] * flare)); // 매단 자리에서 천이 뻗는 방향
     base.push({ from, first: from.map((v, k) => v + aim[k] * rest[j]) });
@@ -98,7 +98,8 @@ export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) 
         t = r / (part.rows - 1),
         turn = along[j] / (0.0165 * S) + 0.3 * Math.sin(along[j] / (0.03 * S)),
         fold = Math.sin(turn * 2 * Math.PI),
-        deep = 0.0052 * S * Math.sqrt(Math.max(0, full - 1)) * t ** 0.7,
+        end = Math.min(1, (rest[j] * (DOWN - 1)) / (long * 0.5)), // 짧아진 끝은 주름도 얕다
+        deep = 0.0052 * S * Math.sqrt(Math.max(0, full - 1)) * t ** 0.7 * end,
         spot = p.map((v, k) => v + (n[k] / l) * (fold * deep + deep));
       part.pos.push(...spot);
       part.uv.push(...fabric.piece(along[j] * 100 * mix(1, full, 0.5) + 30, t * lengthCm));

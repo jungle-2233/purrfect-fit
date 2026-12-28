@@ -21,6 +21,7 @@ const pairs = (x, rows) =>
  * templateType = 옷을 만드는 틀(wear.js의 TEMPLATES)
  * usual = 사이즈표에 없을 때 등 길이의 몇 배로 볼지(짐작). collar = 세운 목 높이, sleeve = 소매 길이
  * material: thicknessMm 두께, weave 몸판의 결, trim 시보리의 결(weave.js), bump 무늬 그림의 결이 도드라지는 정도
+ *   stitch 박음질(stitches.js) { lines 나란히 박은 줄 수, everyMm 땀 간격, color 실 색. 없으면 옷감 색 }. null이면 없다
  * shape: hem·width 밑단과 폭, hemBand 밑단 띠(등 길이의 몇 배), cuff 소매 끝 띠(소매 길이의 몇 배)
  * relief = 누빔(relief.js), parts = 붙이는 부품(parts.js)
  */
@@ -42,7 +43,7 @@ export const KINDS = {
     material: { thicknessMm: 6, weave: "nylon", trim: "rib" },
     shape: { hem: ROUND, width: BOXY, cuff: 0.2 },
     relief: { kind: "rows", everyCm: 4.4, highMm: 5 },
-    parts: { hood: { depthCm: 13, thickMm: 6 }, zipper: { fromCm: 8 } },
+    parts: { hood: { thickMm: 6 }, zipper: { fromCm: 8 } },
   },
   "harness-padding": {
     menu: "패딩·코트",
@@ -89,9 +90,9 @@ export const KINDS = {
     label: "바람막이",
     templateType: "tshirt",
     usual: { sleeve: 0.4 },
-    material: { thicknessMm: 1.4, weave: "nylon", trim: "rib" },
+    material: { thicknessMm: 1.4, weave: "nylon" },
     shape: { hem: STRAIGHT, width: BOXY, hemBand: 0.07, cuff: 0.16 },
-    parts: { hood: { depthCm: 12, thickMm: 1.6 }, zipper: { fromCm: 7.5, tapeColor: "#f2f2ee" } },
+    parts: { hood: { thickMm: 1.6 }, zipper: { fromCm: 7.5, tapeColor: "#f2f2ee" } },
   },
   raincoat: {
     menu: "패딩·코트",
@@ -101,7 +102,7 @@ export const KINDS = {
     material: { thicknessMm: 1.6, weave: "vinyl" },
     shape: { hem: DEEP, width: BOXY },
     parts: {
-      hood: { depthCm: 13, thickMm: 2 },
+      hood: { thickMm: 2 },
       buttons: {
         atCm: [
           [0, 11],
@@ -145,7 +146,7 @@ export const KINDS = {
     menu: "조끼",
     label: "나시",
     templateType: "vest",
-    material: { thicknessMm: 1.1, weave: "cotton", trim: "rib" },
+    material: { thicknessMm: 1.1, weave: "cotton", trim: "rib", stitch: { lines: 2 } },
     shape: { hem: STRAIGHT, width: FITTED, hemBand: 0.03 },
   },
   "reflective-vest": {
@@ -161,7 +162,7 @@ export const KINDS = {
     label: "티셔츠",
     templateType: "tshirt",
     usual: { collar: 0.055, sleeve: 0.24 },
-    material: { thicknessMm: 1.3, weave: "cotton", trim: "rib" },
+    material: { thicknessMm: 1.3, weave: "cotton", trim: "rib", stitch: { lines: 2 } },
     shape: { hem: STRAIGHT, width: FITTED },
   },
   sweatshirt: {
@@ -169,7 +170,7 @@ export const KINDS = {
     label: "맨투맨",
     templateType: "tshirt",
     usual: { collar: 0.075, sleeve: 0.4 },
-    material: { thicknessMm: 2.6, weave: "cotton", trim: "rib" },
+    material: { thicknessMm: 2.6, weave: "cotton", trim: "rib", stitch: { lines: 2 } },
     shape: { hem: STRAIGHT, width: BOXY, hemBand: 0.1, cuff: 0.2 },
   },
   hoodie: {
@@ -177,10 +178,10 @@ export const KINDS = {
     label: "후드티",
     templateType: "tshirt",
     usual: { sleeve: 0.42 },
-    material: { thicknessMm: 2.6, weave: "cotton", trim: "rib" },
+    material: { thicknessMm: 2.6, weave: "cotton", trim: "rib", stitch: { lines: 2 } },
     shape: { hem: STRAIGHT, width: BOXY, hemBand: 0.1, cuff: 0.2 },
     parts: {
-      hood: { depthCm: 13, thickMm: 3, cordColor: "#f4f1ea" },
+      hood: { thickMm: 3, cordColor: "#f4f1ea" },
       pockets: { atCm: [[0, 17.5]], widthCm: 9.5, heightCm: 5.6 },
     },
   },
