@@ -13,6 +13,7 @@ const TEXTS: Record<string, { title: string; blank: string }> = {
   comfort: { title: "입거나 찼을 때 어땠나요?", blank: "착용감" },
   appetite: { title: "잘 먹었나요?", blank: "먹은 정도" },
   after_eating: { title: "먹은 뒤에는 어땠나요?", blank: "먹은 뒤" },
+  kibble_size: { title: "알갱이 크기는 어땠나요?", blank: "알갱이 크기" },
   satisfaction: { title: "써 보니 어땠나요?", blank: "만족도" },
 };
 
