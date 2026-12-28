@@ -1,9 +1,5 @@
 import { apiRequest } from "@/lib/apiClient";
-import type { HomeRecommendationFeed, ProductReviews, ProductSizeVerdict, ProductSnackVerdict, ReviewSummary } from "./types";
-
-export function fetchSizeVerdict(petId: string, productId: string) {
-  return apiRequest<ProductSizeVerdict>(`/api/pets/${petId}/size-verdicts/${encodeURIComponent(productId)}`, { cache: "no-store" });
-}
+import type { HomeRecommendationFeed, ProductReviews, ProductSnackVerdict, ReviewSummary } from "./types";
 
 export function fetchSnackVerdict(petId: string, productId: string) {
   return apiRequest<ProductSnackVerdict>(`/api/pets/${petId}/snack-verdicts/${encodeURIComponent(productId)}`, { cache: "no-store" });

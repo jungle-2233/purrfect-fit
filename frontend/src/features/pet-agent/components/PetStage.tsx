@@ -23,6 +23,7 @@ import { useTryOn } from "../try-on/useTryOn";
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
 const DEMO_DOG_TEXT = { label: "콩이 미리보기", loading: "콩이를 불러오는 중이에요" };
 const DOG_URL = "/dogs/curly-white/";
+const SHOW_TEST_PICKERS = process.env.NODE_ENV !== "production";
 
 const ACTIONS: { action: DogAction; label: string }[] = [
   { action: "lick", label: "바닥 핥기" },
@@ -46,7 +47,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
-  const tryOn = useTryOn(breedTest.measured);
+  const tryOn = useTryOn(profile);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
@@ -118,27 +119,29 @@ export function PetStage({ size, stageRef }: PetStageProps) {
           )}
         </div>
       </div>
-      {/* 테스트용. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
-      <div className="order-last mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
-        <DressTestPicker
-          clothes={dressTest.clothes}
-          worn={dressTest.outfit?.item ?? null}
-          sizeLabel={dressTest.sizeLabel}
-          fit={dressTest.fit}
-          isBreedAverage={breedTest.isBreedAverage}
-          error={dressTest.error}
-          onToggle={(item) => {
-            wearProduct(null);
-            dressTest.toggle(item);
-          }}
-          onPickSize={dressTest.pickSize}
-        />
-        <BreedTestPicker
-          breedId={breedTest.breedId}
-          strands={strands}
-          onPick={breedTest.setBreedId}
-        />
-      </div>
+      {/* 개발용. 배포된 사이트에서는 숨긴다. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
+      {SHOW_TEST_PICKERS && (
+        <div className="order-last mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
+          <DressTestPicker
+            clothes={dressTest.clothes}
+            worn={dressTest.outfit?.item ?? null}
+            sizeLabel={dressTest.sizeLabel}
+            fit={dressTest.fit}
+            isBreedAverage={breedTest.isBreedAverage}
+            error={dressTest.error}
+            onToggle={(item) => {
+              wearProduct(null);
+              dressTest.toggle(item);
+            }}
+            onPickSize={dressTest.pickSize}
+          />
+          <BreedTestPicker
+            breedId={breedTest.breedId}
+            strands={strands}
+            onPick={breedTest.setBreedId}
+          />
+        </div>
+      )}
     </>
   );
 }

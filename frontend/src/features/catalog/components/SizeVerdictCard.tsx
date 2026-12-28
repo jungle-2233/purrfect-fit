@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useCallback, useRef } from "react";
 import type { PurchaseProduct } from "@/entities/product/api";
+import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { useSizeVerdict } from "../hooks/useSizeVerdict";
 import { sizeVerdictText } from "../sizeVerdictText";
-import type { MemberDog, ProductSizeVerdict } from "../types";
+import type { MemberDog } from "../types";
 import { MissingMeasureForm } from "./MissingMeasureForm";
 
 const plain = { card: "border-surface-border bg-white", badge: "bg-foreground-muted", title: "text-brand" };

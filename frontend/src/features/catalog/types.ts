@@ -64,7 +64,15 @@ export type ProductReview = {
 export type ProductReviews = { totalCount: number; ratingAverage: number | null; reviews: ProductReview[] };
 
 /** 가슴둘레가 withinCm 이내인 아이들이 가장 많이 산 사이즈 */
-export type CloseFit = { withinCm: number; dogCount: number; sizeLabel: string; sizeDogCount: number; justRightDogCount: number };
+export type CloseFit = {
+  withinCm: number;
+  dogCount: number;
+  sizeLabel: string;
+  sizeDogCount: number; // 그 사이즈를 산 아이 수
+  justRightDogCount: number; // 그중 "딱 맞았어요"라고 답한 아이 수
+  smallDogCount: number; // 그중 "작았어요"라고 답한 아이 수
+  largeDogCount: number; // 그중 "컸어요"라고 답한 아이 수
+};
 
 /** 비슷한 아이 요약 API의 응답. stage는 어디까지 좁혀 묶었는지이고, 3마리가 안 모였으면 null이다. */
 export type ReviewSummary = {
@@ -73,22 +81,4 @@ export type ReviewSummary = {
   sourceReviewIds: string[];
   counts: Record<string, Record<string, number>>; // 질문마다 답별 마리 수. 예: { size: { just_right: 4 } }
   closeFit: CloseFit | null;
-};
-
-/** 사이즈 판정 API의 응답. 기준은 docs/data-format/verdict.md에 있다. */
-type SizeVerdictStatus = "fit" | "ambiguous" | "unfit" | "unknown";
-type PartVerdict = { verdict: SizeVerdictStatus; slackCm: number | null };
-export type SizeVerdict = {
-  sizeId: string;
-  sizeLabel: string;
-  verdict: SizeVerdictStatus;
-  neck: PartVerdict;
-  chest: PartVerdict;
-  back: PartVerdict;
-};
-export type ProductSizeVerdict = {
-  verdict: SizeVerdictStatus;
-  recommendedSizeId: string | null;
-  closestSizeId: string | null; // 추천이 아니다. 이유와 함께만 보여 준다
-  sizes: SizeVerdict[];
 };

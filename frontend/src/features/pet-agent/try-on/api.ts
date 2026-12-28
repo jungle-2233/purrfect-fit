@@ -1,14 +1,21 @@
 import type { ClothItem } from "@/components/dog-3d/clothItem";
+import { apiRequest } from "@/lib/apiClient";
 
-// 상품마다 색상별 3D 옷이 있는 곳. 상품을 등록할 때 3D 옷을 만드는 API가 생기면 이 파일만 바꾼다.
+// 상품을 등록하면 백엔드가 3D 옷을 저절로 만든다(backend/app/product_models).
+// 처음부터 있던 상품은 상세 사진이 DB에 없어, 미리 만들어 눈으로 확인한 옷을 여기에 두고 먼저 쓴다
 const FOLDER = "/product-clothes/";
 
 type ColorEntry = { folder: string; color: string; hex: string };
 
+type MadeClothes = {
+  status: "none" | "processing" | "ready" | "failed";
+  clothes: { color: string; hex: string; item: ClothItem; textureUrl: string }[];
+};
+
 /** 한 가지 색상의 3D 옷 */
 export type ProductCloth = {
   item: ClothItem;
-  /** 무늬 그림이 있는 폴더 주소. "/"로 끝난다. */
+  /** item.textureUrl의 앞에 붙일 주소. 비어 있으면 textureUrl이 전체 주소다. */
   baseUrl: string;
   color: string;
   /** 색상 버튼에 칠할 색 */
@@ -21,8 +28,13 @@ async function readJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** 이 상품의 3D 옷을 색상마다 하나씩 불러온다. 아직 만들지 않은 상품이면 비어 있다. */
-export async function fetchProductClothes(productId: string): Promise<ProductCloth[]> {
+/** 백엔드가 만든 3D 옷. 백엔드에 연결하지 못했으면 null */
+async function fetchMade(productId: string): Promise<MadeClothes | null> {
+  const path = `/api/products/${encodeURIComponent(productId)}/clothes`;
+  return apiRequest<MadeClothes>(path, { cache: "no-store", skipRefresh: true }).catch(() => null);
+}
+
+async function fetchPrepared(productId: string): Promise<ProductCloth[]> {
   const index = await readJson<Record<string, ColorEntry[]>>(`${FOLDER}index.json`);
   return Promise.all(
     (index[productId] ?? []).map(async ({ folder, color, hex }) => {
@@ -30,4 +42,20 @@ export async function fetchProductClothes(productId: string): Promise<ProductClo
       return { item: await readJson<ClothItem>(`${baseUrl}item.json`), baseUrl, color, hex };
     }),
   );
+}
+
+/** 이 상품의 3D 옷을 색상마다 하나씩 불러온다. 아직 없으면 clothes가 비어 있고, 만드는 중이면 isMaking이 true다. */
+export async function fetchProductClothes(
+  productId: string,
+): Promise<{ clothes: ProductCloth[]; isMaking: boolean }> {
+  const prepared = await fetchPrepared(productId);
+  if (prepared.length) return { clothes: prepared, isMaking: false };
+  const made = await fetchMade(productId);
+  const clothes = (made?.clothes ?? []).map(({ textureUrl, item, color, hex }) => ({
+    item: { ...item, textureUrl },
+    baseUrl: "",
+    color,
+    hex,
+  }));
+  return { clothes, isMaking: made?.status === "processing" };
 }

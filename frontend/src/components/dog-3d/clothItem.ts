@@ -79,6 +79,6 @@ export type ClothItem = {
 export type DogOutfit = {
   item: ClothItem;
   sizeLabel: string;
-  /** 무늬 그림이 있는 폴더 주소. "/"로 끝난다. */
+  /** 무늬 그림이 있는 폴더 주소. "/"로 끝난다. 비어 있으면 item.textureUrl이 전체 주소다. */
   baseUrl: string;
 };
