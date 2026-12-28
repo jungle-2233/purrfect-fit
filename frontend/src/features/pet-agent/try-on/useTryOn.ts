@@ -2,11 +2,12 @@ import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchSizeVerdict } from "@/entities/product/sizeVerdict";
-import { useWornProduct, wearProduct } from "@/entities/product/wornProduct";
+import { useWornProduct, wearLinkedProduct, wearProduct } from "@/entities/product/wornProduct";
 import { fetchProductClothes } from "./api";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
+const MAKING = "이 옷을 3D로 만드는 중이에요. 잠시 뒤에 다시 눌러 주세요";
 const LOAD_FAILED = "옷을 불러오지 못했어요. 다시 눌러 주세요";
 const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요";
 const VERDICT_WAIT_MS = 2_000; // 이만큼 기다려도 사이즈 판정이 없으면 먼저 입힌다
@@ -17,6 +18,8 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
   const [state, dispatch] = useReducer(tryOnReducer, NOTHING_WORN);
   const [shown, setShown] = useState<DogOutfit | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(wearLinkedProduct, []);
 
   useEffect(() => {
     dispatch({ type: "start", productId });
@@ -29,8 +32,8 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
     };
     const timer = setTimeout(() => dispatch({ type: "late", productId }), VERDICT_WAIT_MS);
     fetchProductClothes(productId)
-      .then((clothes) => {
-        if (!clothes.length) return giveUp(NOT_MADE);
+      .then(({ clothes, isMaking }) => {
+        if (!clothes.length) return giveUp(isMaking ? MAKING : NOT_MADE);
         if (ignore) return;
         setFailure(null);
         dispatch({ type: "clothes", productId, clothes });
