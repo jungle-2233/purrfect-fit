@@ -1,7 +1,7 @@
 """add order idempotency key
 
 Revision ID: 8903b88349c1
-Revises: a1b2c3d4e5f6
+Revises: 8c921b3e6af4
 Create Date: 2026-12-28 11:46:10.515283
 
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "8903b88349c1"
-down_revision = "a1b2c3d4e5f6"
+down_revision = "8c921b3e6af4"
 branch_labels = None
 depends_on = None
 
