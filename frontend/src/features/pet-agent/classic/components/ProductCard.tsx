@@ -35,6 +35,8 @@ interface DisplayCardProps {
   check?: string | null;
   isWorn: boolean;
   onAction: () => void;
+  /** 입혀볼 수 없는 상품이 "상세 보기"로 열 창에 넘길 추천 정보 */
+  detailQuery?: Record<string, string>;
   children?: ReactNode;
 }
 
@@ -44,7 +46,7 @@ export function HomeProductCard({ product, ...actions }: Pick<DisplayCardProps, 
   );
 }
 
-export function DisplayCard({ product, title, check, isWorn, onAction, children }: DisplayCardProps) {
+export function DisplayCard({ product, title, check, isWorn, onAction, detailQuery, children }: DisplayCardProps) {
   return (
     <article className="relative flex min-h-(--card-height) min-w-0 flex-col rounded-[20px] border border-surface-border bg-[#fdfaf7] p-[11px] max-sm:p-[8px] shadow-[0_3px_9px_rgba(92,61,38,0.1)]">
       <div className={`flex w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white ${CARD_PHOTO}`}>
@@ -71,7 +73,11 @@ export function DisplayCard({ product, title, check, isWorn, onAction, children 
       </div>
 
       {children}
-      <button
+      {detailQuery ? (
+        <ProductDialogButton productId={product.productId} query={detailQuery} className="relative mt-auto flex h-[38px] w-full items-center justify-center rounded-[18px] bg-[#f5ece4] text-[13px] font-bold text-brand transition hover:bg-brand-soft">
+          상세 보기
+        </ProductDialogButton>
+      ) : <button
         type="button"
         onClick={onAction}
         className={`relative mt-auto h-[38px] w-full shrink-0 rounded-[18px] text-[13px] font-bold transition ${
@@ -79,7 +85,7 @@ export function DisplayCard({ product, title, check, isWorn, onAction, children 
         }`}
       >
         {isWorn ? "벗기기" : product.actionLabel}
-      </button>
+      </button>}
     </article>
   );
 }

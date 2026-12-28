@@ -5,6 +5,8 @@ import type { ConversationNotice } from "../../hooks/useRecommendationWorkspace"
 import type { ChatMessage } from "../../types";
 
 export interface ConversationPanelProps {
+  collapsed: boolean;
+  tryingOn: boolean;
   prompt: string;
   inputRef: RefObject<HTMLInputElement | null>;
   lastNotice: ConversationNotice | null;
@@ -19,29 +21,11 @@ export interface ConversationPanelProps {
 const USER_BUBBLE = "ml-auto w-fit max-w-[92%] wrap-anywhere rounded-[18px] rounded-br-[4px] bg-brand-soft px-4 py-2 text-[13px] font-medium text-brand";
 const REPLY_BUBBLE = "shadow-pawfit-sm rounded-[18px] border border-surface-border bg-surface px-4 py-3 wrap-anywhere";
 
-const INTENT_LABELS: Record<ConversationNotice["intent"], string> = {
-  search: "찾기",
-  modify_condition: "조건 수정",
-  question_or_hypothetical: "질문",
-  missing_info: "확인 필요",
-  ai_failure: "다시 시도",
-};
+type ReplyProps = Pick<ConversationPanelProps, "lastNotice" | "onRetry">;
 
-type ReplyProps = Pick<ConversationPanelProps, "lastNotice" | "isSending" | "onRetry">;
-
-function DogReply({ lastNotice, isSending, onRetry }: ReplyProps) {
-  const intent = lastNotice?.intent;
-  const tone = intent === "ai_failure" ? "bg-danger-soft text-danger"
-    : intent === "missing_info" || intent === "question_or_hypothetical" ? "bg-warn-soft text-warn"
-      : "bg-brand-soft text-brand";
-
+function DogReply({ lastNotice, onRetry }: ReplyProps) {
   return (
     <div className={`relative space-y-1 ${REPLY_BUBBLE}`}>
-      {intent && !isSending && (
-        <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${tone}`}>
-          {INTENT_LABELS[intent]}
-        </span>
-      )}
       <p role="status" className={`font-bold leading-snug text-foreground ${lastNotice ? "text-[14px]" : "text-[16px]"}`}>
         {lastNotice?.replyMessage ?? "필요한 걸 말해 주면 같이 골라 볼게요."}
       </p>
@@ -57,6 +41,7 @@ function DogReply({ lastNotice, isSending, onRetry }: ReplyProps) {
 }
 
 export function ConversationPanel({
+  collapsed, tryingOn,
   prompt, inputRef, lastNotice, liveConversation, inputText, onChangeInput, onSend, isSending, onRetry,
 }: ConversationPanelProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -69,7 +54,7 @@ export function ConversationPanel({
     if (!lastNotice) shouldFollowLatest.current = true;
     const viewport = viewportRef.current;
     if (viewport && shouldFollowLatest.current) viewport.scrollTop = viewport.scrollHeight;
-  }, [lastNotice, previousMessages.length, isSending]);
+  }, [lastNotice, previousMessages.length, isSending, collapsed, tryingOn]);
 
   function goToLatest() {
     shouldFollowLatest.current = true;
@@ -87,7 +72,7 @@ export function ConversationPanel({
 
   return (
     <>
-      <section aria-label="대화" className="relative z-10 shrink-0">
+      <section id="pet-chat-history" hidden={collapsed} aria-label="대화" className="relative z-10 shrink-0">
         <div
           ref={viewportRef}
           role="region"
@@ -99,7 +84,9 @@ export function ConversationPanel({
             shouldFollowLatest.current = nearBottom;
             setShowLatest(!nearBottom);
           }}
-          className="-mx-2 max-h-48 space-y-2 overflow-y-auto overscroll-contain px-2 pb-4 pt-1 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={`-mx-2 space-y-2 overflow-y-auto overscroll-contain px-2 pb-4 pt-1 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+            tryingOn ? "max-h-48" : "max-h-[34dvh] lg:max-h-[calc(var(--column-height)*0.44)]"
+          }`}
         >
           {previousMessages.map((message, index) => (
             <div key={index} className={message.role === "user" ? USER_BUBBLE : `${REPLY_BUBBLE} w-fit max-w-[92%] text-sm`}>
@@ -108,7 +95,7 @@ export function ConversationPanel({
             </div>
           ))}
           {lastNotice && <div className={USER_BUBBLE}><span className="sr-only">보호자: </span>{lastNotice.userText}</div>}
-          <DogReply lastNotice={lastNotice} isSending={isSending} onRetry={onRetry && (() => {
+          <DogReply lastNotice={lastNotice} onRetry={onRetry && (() => {
             goToLatest();
             onRetry();
           })} />
@@ -127,7 +114,7 @@ export function ConversationPanel({
         )}
       </section>
 
-      <div className="shadow-pawfit-sm mb-2 shrink-0 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3 max-lg:order-[-1] lg:order-2 lg:mb-0 lg:mt-1">
+      <div className={`shadow-pawfit-sm mb-2 shrink-0 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3 lg:mb-0 lg:mt-1 ${tryingOn ? "order-2" : "lg:order-2"}`}>
         <p className="mb-2 max-h-10 overflow-y-auto wrap-anywhere px-1 text-xs font-medium text-foreground-muted">
           {activeConditions.length ? <><strong className="text-brand">현재 적용 중</strong>　{activeConditions.join(" · ")}</>
             : "예: 우리 아이 산책 옷 찾아줘. 대화 내용은 등록 프로필에 저장하지 않아요."}

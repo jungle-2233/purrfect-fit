@@ -8,11 +8,12 @@ import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
 import { pickTab } from "../firstProducts";
 import { emptyHomeText, pickHomeProducts } from "../homeProducts";
-import { useClothingTurn } from "../hooks/useClothingTurn";
+import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
+import { TryOnBar } from "../try-on/TryOnBar";
 import { useTryOn } from "../try-on/useTryOn";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import { BagPanel } from "./BagPanel";
@@ -42,7 +43,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const petName = pet?.name ?? null;
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const chat = useClothingTurn(pet?.petId ?? null, owner);
+  const chat = useShoppingTurn(pet?.petId ?? null, owner);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
@@ -55,8 +56,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   }), "clothes"), [pet]);
   const clothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
   const worn = clothes.find(({ productId }) => productId === wornProductId) ?? null;
-  const answer = turn?.status === "answered" ? turn.answer : undefined;
-  useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, answer), wornProductId);
+  useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
   const send = (message: string) => {
@@ -91,7 +91,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onRetry={() => send(turn.text)} onStartOver={startOver} />
+              onReply={send} onRetry={() => send(turn.text)} onStartOver={startOver} />
           ) : (
             <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send} />
           )}
@@ -99,17 +99,20 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn) || !worn} actionsOnTop showTestPickers={false} />
+            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} />
         </div>
 
         {turn ? (
           <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
-            <BagPanel petName={petName} turn={turn} wornProductId={wornProductId} onTryOn={toggleWorn} />
+            <BagPanel petName={petName} turn={turn} answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn} />
           </aside>
         ) : (
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
-              {worn && <WornCard worn={worn} tryOn={tryOn} />}
+              {worn ? <WornCard worn={worn} tryOn={tryOn} /> : (
+                // 목록에 없는 옷을 입었거나 입히지 못했을 때
+                <div className="flex h-full items-center justify-center"><TryOnBar tryOn={tryOn} /></div>
+              )}
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
