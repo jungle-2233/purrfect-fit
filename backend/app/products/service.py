@@ -40,6 +40,22 @@ def _visible_products():
     )
 
 
+def search_candidate_products(
+    db: Session,
+    *,
+    category: str,
+    budget: int | None = None,
+    required_tags: Collection[str] = (),
+) -> list[UUID]:
+    """추천 평가 전, 기본가와 필수 태그를 모두 만족하는 노출 상품 ID를 조회한다."""
+    stmt = _visible_products().with_only_columns(Product.id).where(Product.category == category)
+    if budget is not None:
+        stmt = stmt.where(Product.price <= budget)
+    if required_tags:
+        stmt = stmt.where(Product.tags.contains(list(required_tags)))
+    return list(db.scalars(stmt))
+
+
 def _summary(product: Product, is_sold_out: bool) -> ProductSummary:
     return ProductSummary(
         product_id=product.id,

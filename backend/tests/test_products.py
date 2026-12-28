@@ -1,8 +1,10 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -10,6 +12,7 @@ from app.core.db import engine, get_db
 from app.main import app
 from app.products.convert_tags import convert_tags
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.products.service import PAGE_SIZE, search_candidate_products
 from app.products.tags import validate_tags
 from app.seller.models import SellerProductConfig, SellerStore
 
@@ -45,6 +48,91 @@ def add_product(db, name, price=100, category="clothes", **values):
     db.add(product)
     db.flush()
     return product.id
+
+
+def test_candidates_require_all_tag_codes_and_base_price(db):
+    tags = ["walking", "waterproof", "no_leg_insertion"]
+    exact = add_product(db, "경계값", price=30000, tags=tags)
+    cheaper = add_product(db, "추가 태그", price=29000, tags=["lightweight", *reversed(tags)])
+    db.add(ProductOption(product_id=cheaper, name="M", extra_price=3000, stock=1, sort_order=1))
+    excluded = {
+        add_product(db, "예산 초과", price=30001, tags=tags),
+        add_product(db, "다른 분류", category="toy", tags=tags),
+        add_product(db, "walking", tags=tags[1:]),
+        add_product(db, "부분 일치", tags=["walking_extra", *tags[1:]]),
+        add_product(db, "한글 표시명", tags=["산책", *tags[1:]]),
+        add_product(db, "태그 없음"),
+    }
+    db.flush()
+
+    ids = search_candidate_products(db, category="clothes", budget=30000, required_tags=tags)
+    assert {exact, cheaper} <= set(ids)
+    assert excluded.isdisjoint(ids)
+
+
+def test_candidates_filter_by_tags_alone_without_duplicates(db):
+    match = add_product(db, "방수 산책복", tags=["waterproof", "walking"])
+    partial = add_product(db, "산책복", tags=["walking"])
+    ids = search_candidate_products(
+        db, category="clothes", required_tags=["walking", "waterproof", "walking"]
+    )
+    assert ids.count(match) == 1
+    assert partial not in ids
+
+
+def test_candidates_budget_ignores_shipping_fee(db):
+    store = SellerStore(store_name="유료 배송")
+    db.add(store)
+    db.flush()
+    match = add_product(db, "예산 이내", price=29000)
+    over = add_product(db, "예산 초과", price=30001)
+    db.add(
+        SellerProductConfig(
+            product_id=match,
+            store_id=store.id,
+            sale_status="on_sale",
+            shipping_policy={"shippingFee": 3000},
+        )
+    )
+    db.flush()
+    ids = search_candidate_products(db, category="clothes", budget=30000)
+    assert match in ids
+    assert over not in ids
+
+
+def test_candidates_keep_sold_out_but_hide_inactive_and_pending(db):
+    store = SellerStore(store_name="후보 검색")
+    db.add(store)
+    db.flush()
+    pending = add_product(db, "심사 중")
+    sold = add_product(db, "품절")
+    inactive = add_product(db, "비활성", is_active=False)
+    for pid, status in [(pending, "pending_review"), (sold, "sold_out")]:
+        db.add(SellerProductConfig(product_id=pid, store_id=store.id, sale_status=status))
+    db.flush()
+
+    ids = search_candidate_products(db, category="clothes")
+    assert sold in ids
+    assert {pending, inactive}.isdisjoint(ids)
+
+
+def test_candidates_apply_zero_budget_without_pagination(db):
+    free = {add_product(db, str(i), price=0) for i in range(PAGE_SIZE + 1)}
+    paid = add_product(db, "유료", price=1)
+    ids = search_candidate_products(db, category="clothes", budget=0)
+    assert free <= set(ids)
+    assert paid not in ids
+
+
+def test_candidates_return_empty_when_no_match(db):
+    assert search_candidate_products(db, category="clothes", required_tags=[str(uuid4())]) == []
+
+
+def test_candidates_propagate_database_failure():
+    db = Mock(spec=Session)
+    db.scalars.side_effect = SQLAlchemyError("조회 실패")
+    with pytest.raises(SQLAlchemyError, match="조회 실패"):
+        search_candidate_products(db, category="clothes")
 
 
 def test_search_and_pagination(client, db):
