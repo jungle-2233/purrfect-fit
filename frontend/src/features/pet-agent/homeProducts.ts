@@ -28,6 +28,15 @@ export function pickHomeProducts(evaluation: RecommendationEvaluationResult, def
   return clothesDisplay.flatMap(id => byId.get(id) ?? []);
 }
 
+/**
+ * 좁은 칸에 넣을 짧은 이름. 앞에 붙은 [무료배송] 같은 말과 브랜드를 뺀다.
+ * 예: "[무료배송] 도그아이 골지줄무늬티" → "골지줄무늬티"
+ */
+export function shortName(name: string, brand: string): string {
+  const words = name.replace(/^(\s*\[[^\]]*\]+)+/, "").trim().split(/\s+/);
+  return (words[0] === brand ? words.slice(1) : words).join(" ") || name;
+}
+
 const CATEGORY_OBJECT: Record<ProductCategory, string> = {
   all: "상품을",
   clothes: "옷을",

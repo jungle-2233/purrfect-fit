@@ -17,6 +17,7 @@ export function toHomeProduct(item: FirstProduct): HomeProduct {
   return {
     productId: item.productId,
     name: item.name,
+    brand: item.brand,
     category: item.tab,
     price: item.price,
     imageUrl: productImage(item),

@@ -8,6 +8,7 @@ export type { CatalogProduct, ProductCategory, ReviewInfo };
 export interface FirstProduct {
   productId: string;
   name: string;
+  brand: string;
   tab: Exclude<ProductCategory, "all">;
   price: number;
   imageUrl: string;
@@ -18,7 +19,7 @@ export interface FirstProduct {
 
 /** 추천 상품과 내 옷장의 카드 한 장에 보이는 것 */
 export type HomeProduct = Pick<
-  CatalogProduct, "productId" | "name" | "category" | "price" | "imageUrl" | "imageFit" | "actionLabel"
+  CatalogProduct, "productId" | "name" | "brand" | "category" | "price" | "imageUrl" | "imageFit" | "actionLabel"
 > & { check?: string | null };
 
 export type RecommendationBucket = "recommended" | "needs_check" | "excluded";

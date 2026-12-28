@@ -19,6 +19,7 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
         <p className="text-[18px] font-medium tabular-nums text-foreground">
           {worn.price === null ? "가격 확인 필요" : won(worn.price)}
         </p>
+        {worn.check && <p className="text-[14px] font-medium text-warn">{worn.check}</p>}
       </div>
       {outfit ? (
         <>
