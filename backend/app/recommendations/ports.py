@@ -29,7 +29,7 @@ from app.seller.models import SellerProductConfig
 from app.size_verdicts.schemas import SizeVerdict
 from app.size_verdicts.service import judge_product
 from app.snack_verdicts.service import EDIBLE
-from app.snack_verdicts.service import judge_product as judge_snack_product
+from app.snack_verdicts.service import judge_allergy as judge_snack_product
 
 CONSUMABLE_CATEGORIES: frozenset[str] = frozenset({"food", "snack"})
 MIN_REVIEW_SAMPLE = 3
