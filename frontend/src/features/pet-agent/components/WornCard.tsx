@@ -4,6 +4,10 @@ import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
 import type { HomeProduct } from "../types";
 
+// 옷을 바꿀 때마다 사이즈·색상 칸이 사라졌다 나타난다. 가운데 정렬이면 그때마다 이름이 위아래로 움직여서 위쪽을 고정한다.
+// 넓은 화면의 150px은 보통 카드 높이의 절반이라 거의 가운데로 보이고, 좁은 화면의 277px은 색상까지 있는 카드의 높이다.
+const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(50%-150px)] lg:before:shrink-0";
+
 /** 첫 화면 오른쪽: 지금 입은 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
 export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType<typeof useTryOn> }) {
   const { colors, color, sizeText } = tryOn;
@@ -11,7 +15,7 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
   const name = worn.name.replaceAll("\n", " ");
 
   return (
-    <div className="flex h-full flex-col justify-center gap-4">
+    <div className={CARD}>
       <div className="space-y-1.5">
         <h2 className="text-[20px] font-bold leading-[1.35] tracking-[-0.02em] text-foreground">
           <Link href={`/products/${worn.productId}`} className="hover:underline">{name}</Link>
