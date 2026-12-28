@@ -4,6 +4,7 @@ import type { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchSizeVerdict } from "@/entities/product/sizeVerdict";
 import { useWornProduct, wearLinkedProduct, wearProduct } from "@/entities/product/wornProduct";
 import { fetchProductClothes } from "./api";
+import { sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
@@ -75,6 +76,8 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
     productId,
     colors: worn?.clothes ?? [],
     color: cloth?.color ?? null,
+    /** 추천 사이즈 안내. 다른 옷을 불러오는 동안에는 앞 옷의 안내를 보여 주지 않는다. */
+    sizeText: worn?.productId === productId ? sizeText(worn?.verdict ?? null) : null,
     /** 옷을 불러오거나 입히는 중인지. 처음 입히면 몇 초 걸린다. */
     isDressing: productId !== null && (worn?.productId !== productId || shown !== outfit),
     failure: productId === null ? failure : null,
