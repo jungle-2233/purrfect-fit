@@ -16,6 +16,7 @@ const items = [
 ];
 
 const row = "block w-full rounded-lg px-3 py-2.5 text-left hover:bg-surface-muted";
+const textTrigger = "flex min-h-11 shrink-0 items-center rounded-full px-3 hover:bg-white/60 md:px-4";
 const SCREEN_GAP = 12;
 
 /** 아이콘 가운데에 맞춘 상자가 화면 오른쪽으로 넘치면 넘친 만큼 왼쪽으로 옮긴다. */
@@ -25,8 +26,8 @@ function keepOnScreen(box: HTMLDivElement | null) {
   if (over > 0) box.style.marginLeft = `${-over}px`;
 }
 
-/** 로그인 전에는 로그인 링크, 로그인하면 마이페이지 아이콘과 바로가기 목록을 보여준다. */
-export function MyMenu() {
+/** isText면 아이콘 대신 글자로 보여 준다. 로그인 전에는 로그인 링크, 로그인하면 마이페이지 아이콘과 바로가기 목록을 보여준다. */
+export function MyMenu({ isText = false }) {
   const { session, logout } = useMockSession();
   const pathname = usePathname();
   const router = useRouter();
@@ -38,13 +39,14 @@ export function MyMenu() {
 
   if (!session) {
     return (
-      <Link href={loginHref} className="flex shrink-0 items-center gap-1.5 hover:opacity-80">
-        {icon}로그인
+      <Link href={loginHref} className={isText ? textTrigger : "flex shrink-0 items-center gap-1.5 hover:opacity-80"}>
+        {!isText && icon}로그인
       </Link>
     );
   }
   return (
     <ShortcutMenu
+      isText={isText}
       isMyPage={pathname === "/my-page"}
       onLogout={() => {
         logout();
@@ -58,7 +60,7 @@ export function MyMenu() {
  * 마우스를 올리거나 Tab으로 들어오면 열린다. 목록은 모든 화면에서 같다. 아이콘은 마이페이지로 가는 링크다.
  * 마이페이지에서는 아이콘이 목록을 여는 버튼이 된다. 터치 화면에서도 로그아웃할 수 있어야 해서다.
  */
-function ShortcutMenu({ isMyPage, onLogout }: { isMyPage: boolean; onLogout: () => void }) {
+function ShortcutMenu({ isText, isMyPage, onLogout }: { isText: boolean; isMyPage: boolean; onLogout: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const close = () => setIsOpen(false);
@@ -85,7 +87,7 @@ function ShortcutMenu({ isMyPage, onLogout }: { isMyPage: boolean; onLogout: () 
   const trigger = {
     "aria-label": "마이페이지",
     "aria-expanded": isOpen,
-    className: `-m-2 block cursor-pointer rounded-full p-2 ${isOpen ? "bg-surface-muted" : ""}`,
+    className: isText ? textTrigger : `-m-2 block cursor-pointer rounded-full p-2 ${isOpen ? "bg-surface-muted" : ""}`,
   };
 
   return (
@@ -118,7 +120,7 @@ function ShortcutMenu({ isMyPage, onLogout }: { isMyPage: boolean; onLogout: () 
           {icon}
         </button>
       ) : (
-        <Link href="/my-page" {...trigger}>{icon}</Link>
+        <Link href="/my-page" {...trigger}>{isText ? "마이페이지" : icon}</Link>
       )}
       {isOpen && (
         // 위쪽 여백도 메뉴에 속해서 아이콘에서 상자로 내려가는 동안 닫히지 않는다
