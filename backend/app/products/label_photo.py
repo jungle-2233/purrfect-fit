@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, BinaryContent, ModelRetry
 
-from app.core.ai import resolve_model, run_agent_guarded
+from app.core.ai import resolve_photo_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
 
 TIMEOUT_SECONDS = 90.0  # 사진은 글보다 오래 걸린다
@@ -79,7 +79,7 @@ async def read_label(product_name: str, photos: Sequence[Image]) -> LabelText:
     """
     if not photos:
         raise ValueError("사진이 한 장 이상 필요합니다.")
-    model, _ = resolve_model()
+    model, _ = resolve_photo_model()
     result = await run_agent_guarded(
         label_agent,
         [

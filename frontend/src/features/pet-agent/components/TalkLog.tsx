@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import type { useClothingTurn } from "../hooks/useClothingTurn";
+import { PickingCard } from "./PickingCard";
 
 type Chat = ReturnType<typeof useClothingTurn>;
 export type Turn = NonNullable<Chat["turn"]>;
 
 const MINE = "ml-auto w-fit max-w-[88%] wrap-anywhere rounded-[22px] rounded-br-[6px] bg-brand-soft px-[18px] py-3 text-[15px] font-medium leading-[1.5] text-brand";
 
-function replyOf(turn: Turn): string {
+function replyOf(turn: Exclude<Turn, { status: "sending" }>): string {
   switch (turn.status) {
-    case "sending": return "아이 정보와 맞춰 보며 찾고 있어요.";
     case "answered": return turn.answer.reply;
     case "restored": return turn.reply;
     case "failed": return turn.message;
@@ -20,13 +20,15 @@ function replyOf(turn: Turn): string {
 interface TalkLogProps {
   chat: Chat;
   turn: Turn;
+  /** 답을 기다리는 동안 보여 줄 아이 치수 */
+  facts: string[];
   needsLogin: boolean;
   onRetry: () => void;
   onStartOver: () => void;
 }
 
 /** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
-export function TalkLog({ chat, turn, needsLogin, onRetry, onStartOver }: TalkLogProps) {
+export function TalkLog({ chat, turn, facts, needsLogin, onRetry, onStartOver }: TalkLogProps) {
   const viewport = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -47,9 +49,9 @@ export function TalkLog({ chat, turn, needsLogin, onRetry, onStartOver }: TalkLo
         role="region"
         aria-label="현재 대화"
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] [scrollbar-width:thin]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] lg:-mr-4 [scrollbar-width:thin]"
       >
-        <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1">
+        <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1 lg:pr-5">
           {chat.previousMessages.map((message, index) => (
             <p key={index} className={message.role === "user" ? MINE : "wrap-anywhere text-[15px] leading-[1.6] text-foreground-muted"}>
               <span className="sr-only">{message.role === "user" ? "보호자: " : "펫 에이전트: "}</span>
@@ -57,9 +59,11 @@ export function TalkLog({ chat, turn, needsLogin, onRetry, onStartOver }: TalkLo
             </p>
           ))}
           <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
-          <p role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
-            {replyOf(turn)}
-          </p>
+          {turn.status === "sending" ? <PickingCard facts={facts} /> : (
+            <p role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
+              {replyOf(turn)}
+            </p>
+          )}
           {turn.status === "restored" && turn.conflict && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
           )}

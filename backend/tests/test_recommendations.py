@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.models.test import TestModel
+from sqlalchemy import event, select, update
 
 from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
@@ -15,6 +16,7 @@ from app.orders.models import Order, OrderItem
 from app.pets.models import Pet, PetAllergy
 from app.pets.schemas import Allergy, PetRead, Preferences
 from app.pets.service import get_pet
+from app.product_models.models import ProductModel
 from app.products.aliases import sync_aliases
 from app.products.models import (
     Product,
@@ -1157,3 +1159,151 @@ def test_recommendations_api_end_to_end_with_auth_and_ownership(
 def test_evaluate_request_rejects_negative_budget(bad_budget: int) -> None:
     with pytest.raises(ValueError):
         EvaluateRequest(budget=bad_budget)
+
+
+def _first_products(client, pet_id, **params):
+    response = client.get("/api/pet-agent/products", params={"petId": str(pet_id), **params})
+    assert response.status_code == 200, response.text
+    return response.json()["products"]
+
+
+def _add_product(db, name, category, *, tags=None, sizes=(), stock=5, ingredient=None):
+    """sizes = (목, 가슴, 등) 치수. ingredient = (적힌 이름, 원료 코드)"""
+    product = Product(
+        name=name, brand="브랜드", category=category, price=10_000, s3_key="p.jpg",
+        tags=tags or [], size_measure_type="garment" if sizes else None,
+    )
+    db.add(product)
+    db.flush()
+    size_id = None
+    if sizes:
+        neck, chest, back = sizes
+        size = ProductSize(
+            product_id=product.id, size_label="M", sort_order=0,
+            neck_cm=neck, chest_cm=chest, back_cm=back,
+        )
+        db.add(size)
+        db.flush()
+        size_id = size.id
+    db.add(ProductOption(
+        product_id=product.id, size_id=size_id, name="M", stock=stock, sort_order=0
+    ))
+    if ingredient:
+        raw_name, code = ingredient
+        db.add(ProductIngredient(product_id=product.id, raw_name=raw_name, ingredient_code=code))
+    db.commit()
+    return product.id
+
+
+@pytest.fixture
+def first_screen_pet(client, db):
+    # 내 DB에 이미 있는 상품이 결과에 섞이지 않게 한다. 테스트가 끝나면 되돌아간다
+    db.execute(update(Product).values(is_active=False))
+    pet = Pet(
+        user_id=db.scalars(select(User).order_by(User.created_at.desc())).first().id,
+        name="콩이", weight_kg=4.2, neck_cm=24, chest_cm=36, back_cm=28,
+        allergy_status="has", preferences={"like": [], "dislike": ["다리 끼우는 옷"]},
+    )
+    db.add(pet)
+    db.flush()
+    db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
+    db.commit()
+    return pet
+
+
+def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, first_screen_pet):
+    fit = (27, 40, 30)
+    _add_product(db, "맞는 옷", "clothes", sizes=fit)
+    _add_product(db, "사이즈표 없는 옷", "clothes")
+    _add_product(db, "작은 옷", "clothes", sizes=(15, 22, 15))
+    _add_product(db, "맞는 사이즈가 품절인 옷", "clothes", sizes=fit, stock=0)
+    _add_product(db, "다리 끼우는 옷", "clothes", sizes=fit, tags=["leg_insertion"])
+    _add_product(db, "태그가 있는 가슴줄", "outdoor", tags=["harness"])
+    _add_product(db, "이름만 있는 하네스", "outdoor")
+    _add_product(db, "이동가방", "outdoor")
+    _add_product(db, "샴푸", "hygiene")
+    _add_product(db, "눈길 신발", "clothes")
+    _add_product(db, "사이즈표 있는 신발", "clothes", sizes=fit)
+    _add_product(db, "공", "toy")
+    for category in ("food", "snack", "health"):
+        _add_product(db, f"연어 {category}", category, ingredient=("연어", "salmon"))
+        _add_product(db, f"닭 {category}", category, ingredient=("닭고기", "chicken"))
+        _add_product(db, f"모르는 원료 {category}", category, ingredient=("육분", None))
+        _add_product(db, f"원료 없음 {category}", category)
+
+    tabs = {}
+    for item in _first_products(client, first_screen_pet.id):
+        tabs.setdefault(item["tab"], {})[item["name"]] = item["check"]
+
+    assert tabs == {
+        "clothes": {"맞는 옷": None, "사이즈표 없는 옷": "사이즈 확인 필요"},
+        "harness": {"태그가 있는 가슴줄": None, "이름만 있는 하네스": None},
+        "food": {"연어 food": None},
+        "snack": {"연어 snack": None},
+        "gear": {
+            "이동가방": None, "샴푸": None, "눈길 신발": None, "사이즈표 있는 신발": None,
+            "연어 health": None,
+        },
+    }
+
+
+def test_first_products_put_dressable_clothes_first_and_stop_at_twelve(
+    client, db, first_screen_pet
+):
+    names = {_add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30)): n for n in range(14)}
+    ids = list(names)
+    unknown = _add_product(db, "3D만 있는 옷", "clothes")
+    db.add(ProductModel(product_id=ids[13], status="processing", clothes=[{"color": "빨강"}]))
+    db.add(ProductModel(product_id=ids[12], status="failed"))
+    db.commit()
+
+    items = _first_products(client, first_screen_pet.id, dressableId=[str(unknown), str(ids[5])])
+    shown = [UUID(item["productId"]) for item in items]
+    assert len(shown) == 12
+    assert set(shown[:2]) == {ids[13], ids[5]}
+    assert shown[2] == unknown
+
+
+def test_first_products_do_not_query_per_product(client, db, first_screen_pet):
+    def count_queries():
+        count = 0
+
+        def add(*_):
+            nonlocal count
+            count += 1
+
+        connection = db.connection()
+        event.listen(connection, "before_cursor_execute", add)
+        _first_products(client, first_screen_pet.id)
+        event.remove(connection, "before_cursor_execute", add)
+        return count
+
+    _add_product(db, "하네스", "outdoor")
+    before = count_queries()
+    for n in range(5):
+        product_id = _add_product(db, f"하네스 {n}", "outdoor")
+        db.add_all(
+            Review(product_id=product_id, source="collected", rating=5, weight_kg=4)
+            for _ in range(3)
+        )
+    db.commit()
+    assert count_queries() == before
+
+
+def test_first_products_rank_by_reviews_of_similar_weight(client, db, first_screen_pet):
+    for name, rating, weight in (("별로", 1, 4), ("큰 아이만 좋아함", 5, 20), ("좋아함", 5, 5.2)):
+        product_id = _add_product(db, f"{name} 하네스", "outdoor")
+        db.add_all(
+            Review(product_id=product_id, source="collected", rating=rating, weight_kg=weight)
+            for _ in range(5)
+        )
+    db.commit()
+    names = [item["name"] for item in _first_products(client, first_screen_pet.id)]
+    assert names == ["좋아함 하네스", "별로 하네스", "큰 아이만 좋아함 하네스"]
+
+
+def test_first_products_require_login_and_own_pet(client, first_screen_pet):
+    params = {"petId": str(first_screen_pet.id)}
+    assert TestClient(app).get("/api/pet-agent/products", params=params).status_code == 401
+    other = {"petId": str(uuid4())}
+    assert client.get("/api/pet-agent/products", params=other).status_code == 404

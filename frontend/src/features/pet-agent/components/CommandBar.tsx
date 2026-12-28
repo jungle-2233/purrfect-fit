@@ -8,11 +8,13 @@ interface CommandBarProps {
   text: string;
   onChange: (text: string) => void;
   onSend: () => void;
+  /** 답을 기다리는 동안에만 있다. 보내기 버튼이 멈추기 버튼으로 바뀐다. */
+  onStop?: () => void;
   isBusy: boolean;
 }
 
 /** 무대와 대화 화면이 함께 쓰는 입력칸. 화면이 바뀌어도 그대로 남아 이어서 쓸 수 있다. */
-export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onChange, onSend, isBusy }: CommandBarProps) {
+export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onChange, onSend, onStop, isBusy }: CommandBarProps) {
   return (
     <form
       onSubmit={(event) => {
@@ -32,12 +34,15 @@ export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onCha
         className="min-w-0 flex-1 bg-transparent text-ellipsis text-[16px] text-foreground outline-none sm:text-[17px] placeholder:text-foreground-muted"
       />
       <button
-        type="submit"
-        aria-label="전송"
-        disabled={isBusy || !text.trim()}
+        key={onStop ? "stop" : "send"} // 같은 버튼이면 멈추기를 누른 클릭이 곧바로 전송으로 이어진다
+        type={onStop ? "button" : "submit"}
+        aria-label={onStop ? "그만 고르기" : "전송"}
+        disabled={!onStop && (isBusy || !text.trim())}
+        onClick={onStop}
         className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-brand transition hover:bg-brand-hover disabled:opacity-60"
       >
-        <img src="/figma-1223/icon-arrow-up.svg" alt="" width={22} height={22} />
+        {onStop ? <span aria-hidden className="size-4 rounded-[4px] bg-white" />
+          : <img src="/figma-1223/icon-arrow-up.svg" alt="" width={22} height={22} />}
       </button>
     </form>
   );

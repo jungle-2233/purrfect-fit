@@ -4,6 +4,24 @@ import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/pro
 export type { CatalogProduct, ProductCategory, ReviewInfo };
 
 
+/** 콩이 화면을 처음 열었을 때의 추천 상품 (GET /api/pet-agent/products) */
+export interface FirstProduct {
+  productId: string;
+  name: string;
+  brand: string;
+  tab: Exclude<ProductCategory, "all">;
+  price: number;
+  imageUrl: string;
+  isShoes: boolean;
+  /** 사기 전에 확인할 것. 예: "사이즈 확인 필요" */
+  check: string | null;
+}
+
+/** 추천 상품과 내 옷장의 카드 한 장에 보이는 것 */
+export type HomeProduct = Pick<
+  CatalogProduct, "productId" | "name" | "brand" | "category" | "price" | "imageUrl" | "imageFit" | "actionLabel"
+> & { check?: string | null };
+
 export type RecommendationBucket = "recommended" | "needs_check" | "excluded";
 
 export interface ClothingRecommendation {

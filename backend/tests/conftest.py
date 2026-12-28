@@ -17,6 +17,7 @@ from app.users.models import User
 def no_dog_clothes(monkeypatch):
     # 내 .env에 옷 만드는 서버가 적혀 있어도, 테스트가 진짜 상품을 만들거나 AI를 부르지 않는다
     monkeypatch.setattr(settings, "dog_clothes_url", "")
+    monkeypatch.setattr(settings, "read_labels_per_day", 0)
 
 
 @pytest.fixture
