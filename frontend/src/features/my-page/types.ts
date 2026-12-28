@@ -22,6 +22,11 @@ export type SavedReview = {
 /** 화면에 보여 줄 내 후기. answers는 화면 문구다. */
 export type MyReview = { id: string; productId: string; name: string; option: string; writtenOn: string; answers: string[]; text: string };
 
+/** 후기 모음에 보여 줄 상태. login은 로그인해야 볼 수 있다는 뜻이다. */
+export type ReviewState =
+  | { status: "loading" | "failed" | "login" }
+  | { status: "ready"; purchases: Purchase[]; reviews: SavedReview[] };
+
 /** 두 번 이상 주문한 상품. option은 마지막에 산 옵션이다. */
 export type FrequentPurchase = { productId: string; option: string; times: number; lastOn: string; isExample?: boolean };
 
