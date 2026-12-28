@@ -15,8 +15,9 @@ from app.core.storage import router as files_router
 from app.orders.router import router as orders_router
 from app.pets.router import router as pets_router
 from app.product_models.router import router as product_models_router
-from app.product_models.watch import watch
+from app.product_models.watch import watch as watch_clothes
 from app.products.router import router as products_router
+from app.products.watch_labels import watch as watch_labels
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
 from app.reviews.router import router as reviews_router
@@ -31,12 +32,15 @@ import_models()
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # 새로 등록된 옷 상품의 3D 옷을 뒤에서 만든다
-    watching = asyncio.create_task(watch()) if settings.dog_clothes_url else None
+    watching = [asyncio.create_task(watch_clothes())] if settings.dog_clothes_url else []
+    # 새로 등록된 사료·간식의 원료를 뒤에서 읽는다
+    if settings.read_labels_per_day:
+        watching.append(asyncio.create_task(watch_labels()))
     yield
-    if watching is not None:
-        watching.cancel()
+    for task in watching:
+        task.cancel()
         with suppress(asyncio.CancelledError):
-            await watching
+            await task
     await close_shared_models()
 
 

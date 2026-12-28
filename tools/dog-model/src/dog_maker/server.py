@@ -37,7 +37,7 @@ from .memory import give_back, share_heap
 HOST, PORT = "127.0.0.1", 8200
 MAX_WAITING = 5  # 이보다 많이 밀리면 받지 않는다
 MAX_EARLY = 10  # 미리 읽을 사진이 이만큼 밀리면 더 읽지 않는다. 만들 때 읽어도 된다
-VERSION = 2  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
+VERSION = 3  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
 FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "dog-maker")

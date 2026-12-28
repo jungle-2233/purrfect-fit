@@ -1,7 +1,7 @@
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import Text, case, column, delete, func, or_, select
+from sqlalchemy import Text, case, column, delete, func, or_, select, update
 from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
@@ -17,9 +17,10 @@ from app.products.models import (
 from app.products.schemas import ImageBlock, ProductDetail, ProductPage, ProductSort, ProductSummary
 from app.products.tags import SEARCH_ALIASES
 from app.reviews.service import ReviewStats, review_stats
-from app.seller.models import SellerProductConfig
+from app.seller.models import SellerAiInspection, SellerProductConfig
 
 PAGE_SIZE = 20
+LABEL_FIELD = "raw_ingredients"  # seller_ai_inspections.target_field에 적는 값
 
 
 def _visible_products():
@@ -44,14 +45,15 @@ def _visible_products():
 def search_candidate_products(
     db: Session,
     *,
-    category: str,
+    category: str | None,
     query: str = "",
     budget: int | None = None,
     required_tags: Collection[str] = (),
 ) -> list[UUID]:
     """검색어, 필수 태그 전체, 기본가 상한을 만족하는 모든 후보 ID를 조회한다."""
     stmt = _matching_products(query).with_only_columns(Product.id)
-    stmt = stmt.where(Product.category == category)
+    if category is not None:
+        stmt = stmt.where(Product.category == category)
     if budget is not None:
         stmt = stmt.where(Product.price <= budget)
     if required_tags:
@@ -276,7 +278,7 @@ def save_ingredients(
 def save_label_ingredients(
     db: Session, product_id: UUID, raw_ingredients: str, confirmed: list[ReadIngredient]
 ) -> list[ReadIngredient]:
-    """사람이 확인한 사진 속 원료 글자와 원료를 상품에 저장한다.
+    """사람이 확인했거나 두 번 똑같이 읽은 사진 속 원료 글자와 원료를 상품에 저장한다.
 
     이미 원료가 적힌 상품은 덮어쓰지 않는다. "상세페이지 참조"처럼 안내만 적힌 글은 원료가 아니다.
     """
@@ -284,5 +286,16 @@ def save_label_ingredients(
     if split_ingredients(product.raw_ingredients or ""):
         raise ValueError("이미 원료가 적힌 상품이라 저장하지 않았습니다.")
     product.raw_ingredients = raw_ingredients
+    # 저절로 읽다가 사람에게 확인을 부탁한 상품이면 확인이 끝난 것이다
+    db.execute(
+        update(SellerAiInspection)
+        .where(
+            SellerAiInspection.product_id == product_id,
+            SellerAiInspection.inspection_type == "ai_extract",
+            SellerAiInspection.target_field == LABEL_FIELD,
+            SellerAiInspection.status == "pending",
+        )
+        .values(status="modified", applied_value=raw_ingredients, resolved_at=func.now())
+    )
     db.flush()  # save_ingredients가 상품을 다시 읽으므로 먼저 보낸다
     return save_ingredients(db, product_id, confirmed)

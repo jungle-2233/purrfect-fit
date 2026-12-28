@@ -6,7 +6,7 @@ import {
   type DogAction,
   type DogSize,
 } from "@/components/dog-3d/AnimatedDogViewer";
-import { useDogProfile } from "@/entities/pet/useDogProfile";
+import type { useDogProfile } from "@/entities/pet/useDogProfile";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { BreedTestPicker } from "../breed-test/BreedTestPicker";
 import { useBreedTest } from "../breed-test/useBreedTest";
@@ -17,7 +17,7 @@ import { CoatPicker } from "../my-dog/CoatPicker";
 import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
 import { useMyDog } from "../my-dog/useMyDog";
 import { TryOnBar } from "../try-on/TryOnBar";
-import { useTryOn } from "../try-on/useTryOn";
+import type { useTryOn } from "../try-on/useTryOn";
 
 // 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
@@ -35,19 +35,27 @@ interface PetStageProps {
   size: DogSize;
   /** 강아지가 있는 칸. 옷을 입힐 때 화면 안으로 스크롤하는 데 쓴다. */
   stageRef: RefObject<HTMLDivElement | null>;
+  /** 동작 버튼을 강아지 위쪽에 놓을지. 기본은 아래쪽 */
+  actionsOnTop?: boolean;
+  /** 개발용 강아지·옷 고르는 칸을 보여 줄지. 배포된 사이트에서는 늘 숨긴다. */
+  showTestPickers?: boolean;
+  profile: ReturnType<typeof useDogProfile>;
+  tryOn: ReturnType<typeof useTryOn>;
+  /** 사이즈·색상 칸을 다른 곳에 따로 그리면 false */
+  showTryOnBar?: boolean;
 }
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
-export function PetStage({ size, stageRef }: PetStageProps) {
+export function PetStage({
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS,
+}: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DogAction | null>(null);
   const [strands, setStrands] = useState(0);
-  const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
-  const tryOn = useTryOn(profile);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
@@ -60,7 +68,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
     <>
       <div ref={stageRef} className="flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1">
         <div className="relative h-[320px] lg:h-auto lg:min-h-[260px] lg:flex-1">
-          <div className="absolute inset-x-0 bottom-0 top-[8px]">
+          <div className="absolute inset-x-0 bottom-0 top-[8px] [&_canvas]:size-full [&_canvas]:max-w-full">
             {isMine && !isWaiting && (
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
@@ -94,7 +102,10 @@ export function PetStage({ size, stageRef }: PetStageProps) {
               />
             )}
             {ready && !isWaiting && (
-              <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
+              <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 gap-1.5 ${
+                // 위쪽에는 MyDogNotice가 먼저 있어 그 아래에 놓는다
+                !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
+              }`}>
                 {!still && ACTIONS.map(({ action: name, label }) => (
                   <button
                     key={name}
@@ -115,15 +126,16 @@ export function PetStage({ size, stageRef }: PetStageProps) {
             )}
           </div>
         </div>
-        {/* 강아지 발을 가리지 않게 아래에 놓는다. */}
-        {ready && !isWaiting && (
-          <div className="mt-2 flex justify-center empty:hidden">
-            <TryOnBar tryOn={tryOn} />
+        {/* 강아지 발을 가리지 않게 아래에 놓는다. 입고 벗을 때 강아지 칸의 높이가 바뀌면 강아지가 움직이므로 자리를 늘 비워 둔다.
+            82px은 사이즈와 추천 안내까지 나온 높이다. 이유가 한 줄 더 붙으면 아래 여백(-mb-4)으로 내려간다. */}
+        {showTryOnBar && (
+          <div className="mt-2 flex min-h-[82px] items-start justify-center">
+            {ready && !isWaiting && <div className="-mb-4 flex min-w-0 max-w-full justify-center"><TryOnBar tryOn={tryOn} /></div>}
           </div>
         )}
       </div>
       {/* 개발용. 배포된 사이트에서는 숨긴다. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
-      {SHOW_TEST_PICKERS && (
+      {SHOW_TEST_PICKERS && showTestPickers && (
         <div className="order-last mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
           <DressTestPicker
             clothes={dressTest.clothes}

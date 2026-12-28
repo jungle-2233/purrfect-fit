@@ -132,3 +132,23 @@ class ReceiptRead(DeliveryRead):
     delivery_request: str | None
     payment_method: str
     items: list[ReceiptItem]
+
+
+class OrderHistoryItem(ReceiptItem):
+    review_id: UUID | None  # 있으면 이미 후기를 썼다
+
+
+class OrderHistory(ApiModel):
+    """주문 목록의 주문 하나. 받는 사람, 연락처, 주소, 배송 요청은 넣지 않는다."""
+
+    order_id: UUID
+    created_at: datetime
+    subtotal: int
+    shipping: int
+    total: int
+    items: list[OrderHistoryItem]
+
+
+class OrderHistoryPage(ApiModel):
+    orders: list[OrderHistory]
+    has_more: bool  # true면 마지막 주문 번호를 before로 보내 이어서 받는다

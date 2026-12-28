@@ -44,3 +44,22 @@ def fit(P3, p2, wt, f, w, h, inits, at):
         if (proj(P3, s.x, f, w, h)[1] > 0).all() and (best is None or s.cost < best.cost):
             best = s
     return best
+
+
+def fit_body(P3, p2, wt, sz, f, w, h):
+    """사진 속 몸을 찍은 카메라. 짝지은 자리(P3 ↔ p2)로 맞추고, 카메라와 어긋난 정도(sz로 나눈 가운데 값)를 돌려준다"""
+    x_ = np.r_[0.1, 0.1, 0.1, 0.02, 0.02, 0.1]
+    g = lambda c: ((proj(P3, c, f, w, h)[0] - p2) / sz * wt[:, None]).ravel()
+    fit_ = lambda c, s, n: least_squares(g, c, loss="cauchy", f_scale=s, x_scale=x_, max_nfev=n)
+    D = f * 0.5 / np.hypot(*(p2.max(0) - p2.min(0)))
+    at = (np.median(p2, 0) - [w / 2, h / 2]) / f * D
+    best = None
+    for yaw in range(0, 360, 30):
+        s = fit_(start(yaw, 12, 0, D, np.array([0, 0, 0.19])) + np.r_[0, 0, 0, at, 0], 0.35, 12)
+        if s.x[5] > 0 and (best is None or s.cost < best.cost):
+            best = s
+    if best is None:
+        return None, 9.0
+    c = fit_(best.x, 0.25, 40).x
+    e = np.hypot(*(proj(P3, c, f, w, h)[0] - p2).T) / sz
+    return c, float(np.median(e[wt > 0.2])) if (wt > 0.2).sum() > 20 else 9.0

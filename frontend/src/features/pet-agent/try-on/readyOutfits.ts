@@ -1,13 +1,19 @@
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
-import type { CatalogProduct, ClothingTurnResponse, WorkspaceView } from "../types";
+import type { ShoppingTurnResponse, HomeProduct, WorkspaceView } from "../types";
 
 /** 상품 하나의 색상마다 처음 입힐 옷 */
 export type Ready = { productId: string; outfits: DogOutfit[] };
 
+/** 3D 옷이 있을 수 있는 상품인지. 하네스는 입혀보기 버튼이 있어도 3D로 만들지 않는다. */
+const isClothes = ({ category, actionLabel }: Pick<HomeProduct, "category" | "actionLabel">) =>
+  category === "clothes" && actionLabel === "입혀보기";
+
 /** 지금 화면에서 입혀 볼 수 있는 상품들. 보이는 순서대로 */
-export function tryOnIds(view: WorkspaceView, products: CatalogProduct[], answer?: ClothingTurnResponse): string[] {
+export function tryOnIds(view: WorkspaceView, products: Pick<HomeProduct, "productId" | "category" | "actionLabel">[], answer?: ShoppingTurnResponse): string[] {
   const { recommended = [], needsCheck = [] } = answer?.result ?? {};
-  const seen = view === "results" ? [...recommended, ...needsCheck] : products.filter(({ actionLabel }) => actionLabel === "입혀보기");
+  const seen = view === "results"
+    ? [...recommended, ...needsCheck].filter(({ category }) => category === "clothes")
+    : products.filter(isClothes);
   return seen.map(({ productId }) => productId);
 }
 

@@ -1,8 +1,12 @@
 import { ApiError, apiRequest } from "@/lib/apiClient";
 import { toDateString } from "@/lib/date";
 import { dataUrlToBlob } from "@/lib/photo";
-import type { MyInquiry, Purchase, SavedReview } from "./types";
+import type { MyInquiry, MyOrder, OrderedItem, Purchase, SavedReview } from "./types";
 
+type OrderPageResponse = {
+  orders: (Omit<MyOrder, "items"> & { items: (Omit<OrderedItem, "id"> & { orderItemId: string })[] })[];
+  hasMore: boolean;
+};
 type PurchaseResponse = Omit<Purchase, "id"> & { orderItemId: string };
 type ReviewResponse = {
   reviewId: string;
@@ -20,6 +24,16 @@ type ReviewResponse = {
 export type ReviewChange = { answers: Record<string, string>; rating: number; content: string | null };
 
 export type NewReview = { orderItemId: string; petId: string; answers: Record<string, string>; rating: number; content: string | null };
+
+/** 내 주문을 최근 것부터 10건 받는다. before에 마지막 주문 번호를 넣으면 그다음을 받는다. */
+export async function fetchMyOrders(before?: string): Promise<{ orders: MyOrder[]; hasMore: boolean }> {
+  const query = before ? `?${new URLSearchParams({ before })}` : "";
+  const { orders, hasMore } = await apiRequest<OrderPageResponse>(`/api/orders${query}`);
+  return {
+    orders: orders.map((order) => ({ ...order, items: order.items.map(({ orderItemId, ...item }) => ({ id: orderItemId, ...item })) })),
+    hasMore,
+  };
+}
 
 /** 내가 산 상품. 로그인하지 않았으면 401 오류를 던진다. */
 export async function fetchPurchases(): Promise<Purchase[]> {

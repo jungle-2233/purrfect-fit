@@ -23,6 +23,7 @@ from app.core.ai import (
     AiCompatEndpoint,
     close_shared_models,
     resolve_model,
+    resolve_photo_model,
     run_agent_guarded,
 )
 from app.core.config import Settings
@@ -82,6 +83,26 @@ def test_resolve_model_requires_provider_when_env_is_unset() -> None:
 
     assert exc_info.value.code == "unconfigured"
     assert "LLM_PROVIDER" in exc_info.value.detail
+
+
+def test_photos_use_their_own_model() -> None:
+    cfg = _make_settings(photo_llm_provider="google", photo_llm_model="gemini-3.5-flash-lite")
+    assert resolve_photo_model(cfg)[1] == "google:gemini-3.5-flash-lite"
+    assert resolve_model(cfg=cfg)[1] == "openai_responses:gpt-6-luna"  # 채팅은 그대로
+
+
+def test_photos_use_the_shared_model_when_unset() -> None:
+    cfg = _make_settings(photo_llm_provider="", photo_llm_model=" ")
+    assert resolve_photo_model(cfg)[1] == "openai_responses:gpt-6-luna"
+
+
+@pytest.mark.parametrize(
+    "half", [{"photo_llm_provider": "google"}, {"photo_llm_model": "gemini-3.5-flash-lite"}]
+)
+def test_photo_model_needs_both_values(half: dict[str, str]) -> None:
+    with pytest.raises(AiCallError) as error:
+        resolve_photo_model(_make_settings(**half))
+    assert error.value.code == "unconfigured"
 
 
 def test_resolve_model_uses_responses_when_api_mode_env_is_none() -> None:

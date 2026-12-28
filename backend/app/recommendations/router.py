@@ -10,13 +10,15 @@ from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
 from app.core.db import DbSession
 from app.recommendations import service
-from app.recommendations.agent import read_chat_session, run_clothing_turn
+from app.recommendations.agent import read_chat_session, run_shopping_turn
+from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
     ChatSessionView,
-    ClothingTurnRequest,
-    ClothingTurnResponse,
     EvaluateRequest,
+    FirstScreenView,
     RecommendationResultView,
+    ShoppingTurnRequest,
+    ShoppingTurnResponse,
 )
 from app.users.service import CurrentUserId
 
@@ -31,11 +33,11 @@ agent_router = APIRouter(
 
 
 @agent_router.post("/turns")
-async def send_clothing_turn(
-    payload: ClothingTurnRequest, user_id: CurrentUserId
-) -> ClothingTurnResponse:
+async def send_shopping_turn(
+    payload: ShoppingTurnRequest, user_id: CurrentUserId
+) -> ShoppingTurnResponse:
     try:
-        return await run_clothing_turn(user_id, payload)
+        return await run_shopping_turn(user_id, payload)
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (AiCallError, PostgresError, SQLAlchemyError) as error:
@@ -75,6 +77,19 @@ def get_recommendation_feed(
         category=category,
         include_ambiguous=include_ambiguous,
     )
+
+
+@agent_router.get("/products")
+def get_first_products(
+    db: DbSession,
+    user_id: CurrentUserId,
+    pet_id: Annotated[UUID, Query(alias="petId")],
+    dressable_ids: Annotated[
+        list[UUID] | None, Query(alias="dressableId", max_length=100)
+    ] = None,
+) -> FirstScreenView:
+    """콩이 화면을 처음 열었을 때의 추천 상품을 탭마다 12개까지 반환한다 (LLM 호출 없음)."""
+    return get_first_screen(db, user_id, pet_id, dressable_ids=dressable_ids or [])
 
 
 @router.post("/evaluate", response_model=RecommendationResultView)

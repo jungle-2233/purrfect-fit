@@ -18,7 +18,7 @@ export function useCardAction(showNotice: (text: string) => void) {
     }
     wearProduct(productId);
     // 좁은 화면에서는 강아지가 상품 위쪽에 있어 안 보일 수 있다
-    stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    requestAnimationFrame(() => stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   };
 
   return { wornProductId, stageRef, onCardAction };
