@@ -58,8 +58,10 @@ export function PetStage({ size, stageRef }: PetStageProps) {
 
   return (
     <>
-      <div ref={stageRef} className="relative h-[240px] scroll-mt-[90px] sm:h-[300px] lg:order-1 lg:h-auto lg:min-h-[260px] lg:flex-1">
-        <div className="absolute inset-x-0 bottom-0 top-[8px]">
+      <div ref={stageRef} className={`relative flex scroll-mt-[150px] scroll-mb-[120px] flex-col lg:order-1 lg:h-auto lg:flex-1 ${
+        tryOn.productId ? "h-[clamp(340px,52dvh,520px)] lg:min-h-[340px]" : "h-[180px] sm:h-[220px] lg:min-h-[240px]"
+      }`}>
+        <div className="relative min-h-0 flex-1">
           {isMine && !isWaiting && (
             <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
           )}
@@ -93,11 +95,6 @@ export function PetStage({ size, stageRef }: PetStageProps) {
             />
           )}
           {ready && !isWaiting && (
-            <div className="absolute inset-x-0 bottom-[44px] flex justify-center">
-              <TryOnBar tryOn={tryOn} />
-            </div>
-          )}
-          {ready && !isWaiting && (
             <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
               {!still && ACTIONS.map(({ action: name, label }) => (
                 <button
@@ -118,6 +115,11 @@ export function PetStage({ size, stageRef }: PetStageProps) {
             </div>
           )}
         </div>
+        {(tryOn.productId || tryOn.failure) && (
+          <div className="flex shrink-0 justify-center py-2">
+            <TryOnBar tryOn={tryOn} />
+          </div>
+        )}
       </div>
       {/* 개발용. 배포된 사이트에서는 숨긴다. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
       {SHOW_TEST_PICKERS && (

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/apiClient";
 import { fetchChatSession, sendClothingTurn } from "../api";
+import { nextPanel } from "../recommendationPanel";
 import type { ChatMessage, ClothingTurnResponse } from "../types";
 import { forgetChatSession, readChatSessionId, rememberChatSession } from "../workspaceStorage";
 
@@ -29,6 +30,7 @@ async function readConversation(petId: string, id: string, signal: AbortSignal) 
 
 export function useClothingTurn(petId: string | null, owner: string | null) {
   const [turn, setTurn] = useState<Turn | null>(null);
+  const [panel, setPanel] = useState<ClothingTurnResponse | null>(null);
   const [conversation, setConversation] = useState<{ messages: ChatMessage[]; activeConditions: string[] }>(
     { messages: [], activeConditions: [] },
   );
@@ -76,6 +78,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     if (owner) forgetChatSession(owner);
     setConversation({ messages: [], activeConditions: [] });
     setTurn(null);
+    setPanel(null);
   }
 
   async function send(text: string, restoreDraft: (draft: string) => void) {
@@ -93,6 +96,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
       if (request.signal.aborted) return;
       if (answer.petId !== petId) throw new Error("반려견이 달라요.");
       const previousSessionId = sessionId.current;
+      setPanel(previous => nextPanel(previous, answer));
       sessionId.current = answer.sessionId;
       if (owner) rememberChatSession(owner, answer.sessionId);
       setConversation(previous => ({
@@ -106,6 +110,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
       setTurn({ status: "answered", text, answer });
     } catch (error) {
       if (request.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) setPanel(null);
       let message = "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
       if (error instanceof ApiError && error.status === 409 && sessionId.current) {
         // 충돌한 문장을 바뀐 조건으로 자동 재전송하지 않는다.
@@ -141,5 +146,6 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
   const previousMessages = turn?.status === "answered" || turn?.status === "restored"
     ? conversation.messages.slice(0, -2)
     : conversation.messages;
-  return { turn, isRestoring, previousMessages, activeConditions: conversation.activeConditions, clear, send };
+  return { turn, panel, hideResults: () => setPanel(null), isRestoring, previousMessages,
+    activeConditions: conversation.activeConditions, clear, send };
 }

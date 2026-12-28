@@ -26,6 +26,12 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
 
   return (
     <div role="group" aria-label="입혀 본 옷" className={PANEL}>
+      <div className="flex w-full items-center justify-between gap-3">
+        <strong className="min-w-0 truncate text-sm">{outfit?.item.name ?? "입혀보기"}</strong>
+        <button type="button" onClick={() => wearProduct(null)} className={TEXT_BUTTON + " min-h-8"}>
+          벗기기
+        </button>
+      </div>
       {outfit && (
         <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
           <div role="group" aria-label="사이즈" className="flex gap-1">
@@ -63,9 +69,6 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
               ))}
             </div>
           )}
-          <button type="button" onClick={() => wearProduct(null)} className={TEXT_BUTTON}>
-            벗기기
-          </button>
         </div>
       )}
       <p role="status" className="break-keep text-center text-[11px] font-medium text-foreground-muted">

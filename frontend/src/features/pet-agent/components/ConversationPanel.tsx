@@ -5,6 +5,8 @@ import type { ConversationNotice } from "../hooks/useRecommendationWorkspace";
 import type { ChatMessage } from "../types";
 
 export interface ConversationPanelProps {
+  collapsed: boolean;
+  tryingOn: boolean;
   prompt: string;
   inputRef: RefObject<HTMLInputElement | null>;
   lastNotice: ConversationNotice | null;
@@ -57,6 +59,7 @@ function DogReply({ lastNotice, isSending, onRetry }: ReplyProps) {
 }
 
 export function ConversationPanel({
+  collapsed, tryingOn,
   prompt, inputRef, lastNotice, liveConversation, inputText, onChangeInput, onSend, isSending, onRetry,
 }: ConversationPanelProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -69,7 +72,7 @@ export function ConversationPanel({
     if (!lastNotice) shouldFollowLatest.current = true;
     const viewport = viewportRef.current;
     if (viewport && shouldFollowLatest.current) viewport.scrollTop = viewport.scrollHeight;
-  }, [lastNotice, previousMessages.length, isSending]);
+  }, [lastNotice, previousMessages.length, isSending, collapsed, tryingOn]);
 
   function goToLatest() {
     shouldFollowLatest.current = true;
@@ -87,7 +90,7 @@ export function ConversationPanel({
 
   return (
     <>
-      <section aria-label="대화" className="relative z-10 shrink-0">
+      <section id="pet-chat-history" hidden={collapsed} aria-label="대화" className="relative z-10 shrink-0">
         <div
           ref={viewportRef}
           role="region"
@@ -99,7 +102,9 @@ export function ConversationPanel({
             shouldFollowLatest.current = nearBottom;
             setShowLatest(!nearBottom);
           }}
-          className="-mx-2 max-h-48 space-y-2 overflow-y-auto overscroll-contain px-2 pb-4 pt-1 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={`-mx-2 space-y-2 overflow-y-auto overscroll-contain px-2 pb-4 pt-1 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+            tryingOn ? "max-h-48" : "max-h-[34dvh] lg:max-h-[calc(var(--column-height)*0.44)]"
+          }`}
         >
           {previousMessages.map((message, index) => (
             <div key={index} className={message.role === "user" ? USER_BUBBLE : `${REPLY_BUBBLE} w-fit max-w-[92%] text-sm`}>
@@ -127,7 +132,7 @@ export function ConversationPanel({
         )}
       </section>
 
-      <div className="shadow-pawfit-sm mb-2 shrink-0 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3 max-lg:order-[-1] lg:order-2 lg:mb-0 lg:mt-1">
+      <div className={`shadow-pawfit-sm mb-2 shrink-0 rounded-[18px] border border-surface-border bg-[#fffcfa] p-3 lg:mb-0 lg:mt-1 ${tryingOn ? "order-2" : "lg:order-2"}`}>
         <p className="mb-2 max-h-10 overflow-y-auto wrap-anywhere px-1 text-xs font-medium text-foreground-muted">
           {activeConditions.length ? <><strong className="text-brand">현재 적용 중</strong>　{activeConditions.join(" · ")}</>
             : "예: 우리 아이 산책 옷 찾아줘. 대화 내용은 등록 프로필에 저장하지 않아요."}

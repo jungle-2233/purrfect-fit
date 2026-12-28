@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { WORKSPACE_HEIGHTS } from "../closetLayout";
 import { emptyHomeText } from "../homeProducts";
@@ -12,12 +12,11 @@ import { useCardAction } from "../try-on/useCardAction";
 import type { WorkspaceView } from "../types";
 import { HIDE_WHILE_RESTORING } from "../workspaceStorage";
 import { CategoryTabs, ConditionChips } from "./ConditionChipsBar";
-import { ClothingSearchSkeleton, ClothingTurnResults } from "./ClothingTurnResults";
+import { ClothingTurnResults } from "./ClothingTurnResults";
 import { HomeProductGrid } from "./HomeProductGrid";
 import { ProductArea } from "./ProductArea";
 import { ProposalBanner } from "./ProposalBanner";
 import { RecommendationBuckets } from "./RecommendationBuckets";
-import { ScenarioToggleBar } from "./ScenarioToggleBar";
 import { StagePanel } from "./StagePanel";
 
 const SWITCH_BUTTON =
@@ -65,8 +64,6 @@ function Workspace({ start, profile }: {
     lastNotice,
     inputText,
     setInputText,
-    handleSelectScenario,
-    handleSendMessage,
     handleConfirmProposal,
     handleUndoOrRejectProposal,
     handleRemoveCondition,
@@ -76,9 +73,7 @@ function Workspace({ start, profile }: {
   const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
   const isSending = turn?.status === "sending";
-  const resultTurn = turn?.status === "answered" ? turn : undefined;
-  const [isBrowsingRecommendations, setIsBrowsingRecommendations] = useState(false);
-  const showLiveResults = Boolean(turn && turn.status !== "restored" && turn.status !== "needs_profile" && !isBrowsingRecommendations);
+  const showLiveResults = chat.panel !== null;
   const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
   const turnNotice: ConversationNotice | null = turn && {
     userText: turn.text,
@@ -88,7 +83,7 @@ function Workspace({ start, profile }: {
     replyMessage: turn.status === "answered" ? turn.answer.reply
       : turn.status === "restored" ? turn.reply
         : turn.status === "needs_profile" ? profileNotice ?? profilePrompt
-          : turn.status === "failed" ? turn.message : "상품을 찾고 있어요.",
+      : turn.status === "failed" ? turn.message : "답변을 준비하고 있어요.",
   };
   const paneScrollRef = useRef(start.scroll?.pane ?? 0);
   const saveNow = useWorkspaceSaver(start, activePet?.petId ?? null, snapshot, () => paneScrollRef.current);
@@ -97,14 +92,12 @@ function Workspace({ start, profile }: {
 
   const send = (text = inputText.trim()) => {
     if (!text || isSending || chat.isRestoring || profile.status === "loading") return;
-    setIsBrowsingRecommendations(false);
     setInputText("");
     void chat.send(text, draft => setInputText(current => current || draft));
-    if (demoView === "closet") handleCloseCloset();
   };
 
   const showRecommendations = () => {
-    setIsBrowsingRecommendations(true);
+    chat.hideResults();
     handleShowHome();
   };
 
@@ -127,11 +120,11 @@ function Workspace({ start, profile }: {
 
   return (
     <div data-pet-agent onClickCapture={saveNow} className="flex min-h-[calc(100vh-76px)] flex-col bg-white">
-      {/* 메뉴와 아래 테스트 버튼 줄 사이에서 세로 가운데 */}
       <div
         className={`mx-auto grid w-full max-w-[1440px] flex-1 content-center gap-8 px-6 py-[24px] lg:pt-[16px] xl:gap-[48px] xl:px-[120px] lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[468px_minmax(0,1fr)] ${WORKSPACE_HEIGHTS}`}
       >
         <StagePanel
+          wornProductId={wornProductId}
           activePet={activePet}
           profileNotice={chat.isRestoring ? "이전 대화를 불러오는 중이에요."
             : turn?.status === "restored" && turn.conflict
@@ -185,9 +178,12 @@ function Workspace({ start, profile }: {
             <ProductArea
               view={view}
               arrival={showLiveResults && view === "results" ? "replace" : arrival}
-              contentKey={`${scenarioId}/${view}/${categoryTab}/${turn?.text ?? ""}`}
+              contentKey={view === "results" && chat.panel
+                ? `${chat.panel.sessionId}/${chat.panel.conditions[0]}`
+                : `${scenarioId}/${view}/${categoryTab}`}
               paneScrollRef={paneScrollRef}
-              noticeText={noticeText}
+              noticeText={noticeText || (showLiveResults && isSending ? "답변 준비 중 · 이전 추천이에요"
+                : showLiveResults && turn?.status === "failed" ? "이전 추천을 표시하고 있어요" : null)}
             >
               {view !== "results" ? (
                 <HomeProductGrid
@@ -200,16 +196,15 @@ function Workspace({ start, profile }: {
                   wornProductId={wornProductId}
                   onAction={onCardAction}
                 />
-              ) : showLiveResults ? (
+              ) : chat.panel ? (
                 <div className="pt-6" aria-busy={isSending}>
-                  {isSending && <ClothingSearchSkeleton />}
-                  {resultTurn && (
-                    <ClothingTurnResults
-                      answer={resultTurn.answer}
-                      wornProductId={wornProductId}
-                      onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
-                    />
-                  )}
+                  <ClothingTurnResults
+                    answer={chat.panel}
+                    question={turn?.status === "answered" && turn.answer.status === "clarification"
+                      ? turn.text : ""}
+                    wornProductId={wornProductId}
+                    onTryOn={(productId) => onCardAction({ productId, actionLabel: "입혀보기" })}
+                  />
                 </div>
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
@@ -238,17 +233,6 @@ function Workspace({ start, profile }: {
         </section>
       </div>
 
-      <ScenarioToggleBar
-        scenarioId={scenarioId}
-        onSelectScenario={(id) => {
-          chat.clear();
-          handleSelectScenario(id);
-        }}
-        onSendTestUtterance={(text) => {
-          chat.clear();
-          handleSendMessage(text);
-        }}
-      />
     </div>
   );
 }
