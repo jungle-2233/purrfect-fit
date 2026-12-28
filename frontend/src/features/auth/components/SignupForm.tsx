@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
 import { PasswordInput } from "./PasswordInput";
+import { resolveSafeReturnPath } from "../returnPath";
 import { SignupTerms } from "./SignupTerms";
 
 export function SignupForm() {
@@ -58,7 +59,9 @@ export function SignupForm() {
 
       setErrorMessage(null);
       setNoticeMessage(null);
-      router.push("/onboarding");
+      const next = resolveSafeReturnPath(nextParam);
+      router.push(next === "/order" || next.startsWith("/order?")
+        ? "/onboarding?next=" + encodeURIComponent(next) : "/onboarding");
     } finally {
       setIsSubmitting(false);
     }

@@ -146,9 +146,11 @@ export function checkoutCart<T, P extends SaleItem>(
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]): CartLine[] {
   if (action.type === "purchased") {
     assertUnchanged(lines, action.expected);
-    const selected = selectedLines(lines);
-    if (action.items.some(item => !selected.some(line =>
-      match(line, item) && item.quantity > 0 && item.quantity <= line.quantity))) {
+    // 로그인 직전 선택은 기존 회원 상품의 체크 상태와 별도로 검증한다.
+    const selected = action.guestSelection ?? selectedLines(lines);
+    if (action.items.some(item => !Number.isSafeInteger(item.quantity) || item.quantity < 1 ||
+      ![selected, lines].every(source => source.some(line =>
+        match(line, item) && item.quantity <= line.quantity)))) {
       throw new Error("주문한 상품과 장바구니가 달라졌어요.");
     }
     return lines.flatMap(line => {

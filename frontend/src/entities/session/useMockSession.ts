@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  dismissCartMerge,
+  retryCartMerge,
   getAuthServerSnapshot,
   getAuthSnapshot,
   loginWithEmail,
@@ -27,6 +29,10 @@ export function useMockSession() {
 
   return {
     session: auth.session,
+    restoring: auth.restoring,
+    cartMerge: auth.cartMerge,
+    retryCartMerge,
+    dismissCartMerge,
     pets: auth.pets,
     activePet,
     login: loginWithEmail,

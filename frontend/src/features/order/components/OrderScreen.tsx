@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { LoginCard } from "@/components/LoginCard";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { won } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
@@ -58,20 +58,35 @@ function TestPayment({ fromCart, phase, needsRetry, recheck }: {
 }
 
 export function OrderScreen({ direct }: { direct?: CartLine[] }) {
-  const { session } = useMockSession();
-  const search = useSearchParams().toString();
+  const { session, cartMerge, restoring, retryCartMerge } = useMockSession();
+  const params = useSearchParams();
+  const search = params.toString();
+  const guestId = direct ? undefined : params.get("guestCheckout") ?? undefined;
+  if (restoring || cartMerge?.status === "pending") return <p role="status">장바구니를 확인하고 있어요.</p>;
+  if (cartMerge?.status === "failed") return (
+    <main className="mx-auto max-w-[800px] space-y-4 px-5 py-9">
+      <p role="alert">{cartMerge.message}</p>
+      <button type="button" className="rounded-xl bg-brand px-4 py-3 text-white"
+        onClick={() => void retryCartMerge()}>장바구니 병합 다시 시도</button>
+      <Link href="/cart" className="ml-4 underline">장바구니로</Link>
+    </main>
+  );
   if (!session) return (
     <main className="mx-auto max-w-[800px] px-5 py-9">
       <LoginCard next={search ? "/order?" + search : "/order"}>주문하려면 로그인해 주세요.</LoginCard>
     </main>
   );
-  return <SignedInOrder key={session.userId} userId={session.userId} direct={direct} />;
+  return <SignedInOrder key={session.userId + ":" + guestId} guestId={guestId} userId={session.userId} direct={direct} />;
 }
 
-function SignedInOrder({ direct, userId }: { direct?: CartLine[]; userId: string }) {
+function SignedInOrder({ direct, userId, guestId }: { direct?: CartLine[]; userId: string; guestId?: string }) {
+  const router = useRouter();
   const { quote, rows, blocked, edit, revised, ready, receipt, history, submitting,
     error, loadError, retry, placeOrder, showHistory, key, phase, needsRetry, recheck,
-    focus, showTotalLink, recovery, recover } = useOrder(userId, direct);
+    focus, showTotalLink, recovery, recover, returnToCart } = useOrder(userId, direct, guestId);
+  useEffect(() => {
+    if (returnToCart) router.replace("/cart?issue=checkout");
+  }, [returnToCart, router]);
   const notice = useRef<HTMLDivElement>(null);
   const total = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -80,6 +95,7 @@ function SignedInOrder({ direct, userId }: { direct?: CartLine[]; userId: string
       notice.current.closest("li")?.scrollIntoView({ block: "start" });
     }
   }, [focus]);
+  if (returnToCart) return <p role="status">장바구니에서 상품을 다시 확인해 주세요.</p>;
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
 
   return (
