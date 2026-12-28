@@ -52,6 +52,23 @@ services:
       start_period: 10m # 처음에는 모델을 받느라 오래 걸린다
       start_interval: 5s
 
+  dog-maker:
+    <<: *common
+    image: ${REPOSITORY:?}:dog-look-${TAG:?} # 사진 읽는 서버와 같은 이미지
+    # 화면이 3초마다 묻는다. 기본값(5초)이면 묻는 순간에 연결이 끊길 때가 있다
+    command: ["uvicorn", "dog_maker.server:app", "--host", "0.0.0.0", "--port", "8200", "--timeout-keep-alive", "30"]
+    mem_limit: 4g # 만들 때 약 1.8GB를 쓰고, 나머지는 모델 파일을 읽어 두는 자리다
+    environment:
+      DOG_MAKER_DIR: /dogs # 만든 3D를 7일 둔다. 새로 배포해도 남는다
+    volumes:
+      - models:/models
+      - dogs:/dogs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8200/health')"]
+      start_period: 60s
+      start_interval: 2s
+
 volumes:
   caddy-data:
   models:
+  dogs:
