@@ -42,6 +42,7 @@ export function createDogStage(box) {
 
   const stopping = new AbortController();
   let dog = null;
+  let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   let still = false;
   let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 그린다
   let last = 0;
@@ -141,6 +142,8 @@ export function createDogStage(box) {
       const loaded = await loadDog(renderer, baseUrl, stopping.signal);
       if (stopping.signal.aborted) { loaded.dispose(); return; }
       dog = loaded;
+      dog.onRedraw = redraw;
+      dog.planOutfits(coming); // 치수를 받으면 바로 만들기 시작한다
       scene.add(dog.group);
       const [yaw, pitch] = START.map(THREE.MathUtils.degToRad);
       camera.position.setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw).add(controls.target);
@@ -150,6 +153,7 @@ export function createDogStage(box) {
       watcher.observe(box);
       resize();
       run();
+      dog.warmClothes(camera, scene).catch(() => {}); // 못 하면 처음 입힐 때 준비한다
     },
     /** 강아지 파일에 적힌 그 품종의 보통 치수(cm). 없으면 null */
     usualSize: () => dog?.breed.cm ?? null,
@@ -163,17 +167,22 @@ export function createDogStage(box) {
       dog.setLook(look);
       frame();
     },
-    /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 옷 모양을 계산하는 동안에도 강아지는 움직이지만 조금 느려진다. */
+    /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 다 입혔으면 true, 그사이 다른 옷을 골랐으면 false를 준다. */
     async wear(outfit) {
       dressing++;
       try {
-        await dog.wear(outfit);
+        return await dog.wear(outfit);
       } finally {
         dressing--;
         last = 0;
         quality.reset(); // 느려진 시간을 버벅임으로 세지 않게
         redraw();
       }
+    },
+    /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 누르면 바로 입는다. 강아지를 불러오는 동안에도 부를 수 있다. */
+    planOutfits(outfits) {
+      coming = outfits;
+      dog?.planOutfits(outfits);
     },
     setStill(on) {
       still = on;

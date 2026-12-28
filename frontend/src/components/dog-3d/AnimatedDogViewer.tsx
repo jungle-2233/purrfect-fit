@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DogLook } from "@/entities/pet/dogLook";
 import type { DogOutfit } from "./clothItem";
 import { EmptyFloor } from "./EmptyFloor";
+import { watchNextOutfits } from "./nextOutfits";
 
 export type DogAction = "lick" | "walk";
 
@@ -20,7 +21,8 @@ type Stage = {
   usualSize(): DogSize | null;
   setSize(size: DogSize): void;
   setLook(look: DogLook | null): void;
-  wear(outfit: DogOutfit | null): Promise<void>;
+  wear(outfit: DogOutfit | null): Promise<boolean>;
+  planOutfits(outfits: DogOutfit[]): void;
   setStill(on: boolean): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
@@ -95,11 +97,13 @@ export function AnimatedDogViewer({
   useEffect(() => {
     let stopped = false;
     let made: Stage | undefined;
+    let stopPlans = () => {};
     // 3D 도구는 브라우저에서만 돌아가서, 화면이 뜬 뒤에 불러온다.
     import("./animated/dog-stage")
       .then(async ({ createDogStage }) => {
         if (stopped || !box.current) return;
         made = createDogStage(box.current) as Stage;
+        stopPlans = watchNextOutfits((outfits) => made?.planOutfits(outfits)); // 강아지가 다 뜨기 전부터 만든다
         made.onAction((next) => latest.current.onActionChange?.(next));
         made.onStrands((strands) => latest.current.onStrandsChange?.(strands));
         await made.load(baseUrl, latest.current.size, latest.current.look);
@@ -116,6 +120,7 @@ export function AnimatedDogViewer({
       });
     return () => {
       stopped = true;
+      stopPlans();
       setLoaded(null);
       made?.dispose();
     };
@@ -137,7 +142,7 @@ export function AnimatedDogViewer({
   useEffect(() => {
     stage
       ?.wear(outfit)
-      .then(() => latest.current.onOutfitReady?.(outfit))
+      .then((isDone) => isDone && latest.current.onOutfitReady?.(outfit)) // 그사이 다른 옷을 골랐으면 알리지 않는다
       .catch(() => latest.current.onOutfitError?.());
   }, [stage, outfit]);
 

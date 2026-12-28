@@ -27,7 +27,8 @@ const INITIAL_PREVIOUS_RECOMMENDED = [
   "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce",
 ];
 
-const FIRST_VISIT: WorkspaceSnapshot = {
+/** 내 옷장을 처음 열었을 때의 상태 */
+export const FIRST_VISIT: WorkspaceSnapshot = {
   scenarioId: "home",
   isClosetOpen: false,
   categoryTab: "all",
