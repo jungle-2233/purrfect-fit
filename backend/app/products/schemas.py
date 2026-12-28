@@ -14,6 +14,8 @@ class ProductSummary(ApiModel):
     price: int
     image_url: str
     is_sold_out: bool
+    review_count: int
+    rating_average: float | None  # 별점이 있는 후기만으로 낸 평균. 하나도 없으면 null
 
 
 class ProductPage(ApiModel):
