@@ -1,15 +1,15 @@
 """사진마다 강아지 자리, 눈과 코의 자리, 품종 점수, 털과 귀의 종류를 읽는다."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import torch
-from dog_look import kind, models, photo_ratio
+from dog_look import kind, models, photo_ratio, reader
 from PIL import Image
 from scipy import ndimage as nd
 
-from .dino import MEAN, STD, dino_model
+from .dino import MEAN, STD, dino_model, features
 from .memory import give_back
 from .table import T
 
@@ -24,6 +24,9 @@ class Job:
     found: dict  # 방향 → dog_look.models.Dog
     read: dict  # 사진에서 읽은 값
     weight_kg: float | None = None
+    cut: dict | None = None  # 방향 → (그림, 목줄을 뺀 강아지 자리). paint.cut의 답
+    seen: dict = field(default_factory=dict)  # 방향 → 목줄을 찾을 때 본 특징
+    made: dict = field(default_factory=dict)  # 몸무게(없으면 None) → 다 만든 dog.bin
 
 
 G = {n: (f"a {n} dog" if "dog" not in n else f"a {n}",) for n in T}
@@ -53,47 +56,45 @@ ASK = dict(
 BK = {k: np.load(DATA / f"{k}bank.npz")["f"].astype(np.float32) for k in ("nose", "eye")}
 
 
-@torch.no_grad()
-def patches(im):
-    a = (np.asarray(im, np.float32) / 255 - MEAN) / STD
-    h = a.shape[0] // 14
-    o = dino_model()(
-        pixel_values=torch.from_numpy(a).permute(2, 0, 1)[None], interpolate_pos_encoding=True
-    ).last_hidden_state[0, 1:]
-    return torch.nn.functional.normalize(o, dim=1).numpy().reshape(h, h, -1)
+def _spots(f, b, sz):
+    """그림(왼쪽 위 b, 폭 2sz)의 칸마다의 특징 f에서 눈일 만한 자리 둘과 코일 만한 자리 하나. 값은 (x, y, 닮은 정도)"""
+    h = len(f)
+    Y, X = np.mgrid[:h, :h]
+    R = {}
+    for k, n, q in (("nose", 6, 1), ("eye", 10, 2)):
+        s = np.sort(f @ BK[k].T, -1)[..., -n:].mean(-1)
+        z = s.copy()
+        R[k] = []
+        for _ in range(q):
+            i, j = np.unravel_index(z.argmax(), z.shape)
+            a = np.exp((s - s[i, j]) / 0.03) * (np.hypot(X - j, Y - i) < 2.3)
+            a /= a.sum()
+            R[k].append(
+                (
+                    b[0] + ((a * X).sum() + 0.5) / h * 2 * sz,
+                    b[1] + ((a * Y).sum() + 0.5) / h * 2 * sz,
+                    float(s[i, j]),
+                )
+            )
+            z[np.hypot(X - j, Y - i) < 4] = -1
+    return R["eye"], R["nose"][0]
 
 
-def face(im, p):
+def face(im, mask, p):
     """눈과 코: 자리를 표시해 둔 사진들의 특징과 견줘 찾는다(data/nosebank.npz, data/eyebank.npz)"""
     sz = max(np.ptp(p[:5, 0]), np.ptp(p[:5, 1]))
     c0 = p[:5].mean(0)
     for go in (0, 1):
         x, y = c0
-        b = [x - sz, y - sz, x + sz, y + sz]
-        c = im.crop([int(v) for v in b]).resize((560, 560), Image.LANCZOS)
-        f = patches(c)
-        h = 40
-        Y, X = np.mgrid[:h, :h]
-        R = {}
-        for k, n, q in (("nose", 6, 1), ("eye", 10, 2)):
-            s = np.sort(f @ BK[k].T, -1)[..., -n:].mean(-1)
-            z = s.copy()
-            P = []
-            for _ in range(q):
-                i, j = np.unravel_index(z.argmax(), z.shape)
-                a = np.exp((s - s[i, j]) / 0.03) * (np.hypot(X - j, Y - i) < 2.3)
-                a /= a.sum()
-                P.append(
-                    (
-                        b[0] + ((a * X).sum() + 0.5) / h * 2 * sz,
-                        b[1] + ((a * Y).sum() + 0.5) / h * 2 * sz,
-                        float(s[i, j]),
-                    )
-                )
-                z[np.hypot(X - j, Y - i) < 4] = -1
-            R[k] = P
-        e = [v for v in R["eye"] if v[2] > 0.62]
-        no = R["nose"][0]
+        b = [int(v) for v in (x - sz, y - sz, x + sz, y + sz)]
+        c = im.crop(b).resize((560, 560), Image.LANCZOS)
+        # 오려낸 자리가 조금 모자라도 눈과 코가 빠지지 않게 한 칸 넓게 본다
+        dog = nd.binary_dilation(np.asarray(mask.crop(b).resize((40, 40), Image.BOX)) > 0)
+        e, no = _spots(features(c, np.kron(dog, np.ones((14, 14), bool))), c0 - sz, sz)
+        if 0.50 < no[2] < 0.56 or any(0.57 < v[2] < 0.63 for v in e):
+            # 배경을 덜 보면 닮은 정도가 0.04까지 낮게 나온다. 눈인지 코인지 아슬아슬하면 배경까지 다 보고 정한다
+            e, no = _spots(features(c, np.ones((560, 560), bool)), c0 - sz, sz)
+        e = [v for v in e if v[2] > 0.62]
         if not e or no[2] < 0.55:
             return e, no if no[2] > 0.55 else None, sz
         m = np.mean([v[:2] for v in e], 0)
@@ -264,52 +265,62 @@ def _ratio(dog):
 
 def ready():
     """AI를 모두 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다. 문장은 이것이 전부라서, 문장 읽는 부분은 치운다"""
-    models.load_models()
-    dino_model()
-    for t in [
+    reader.get_ready()
+    models.touch(dino_model())
+    texts = [
         *G.values(),
         *(tuple(t) for A in ASK.values() for t in A.values()),
         *((t,) for t in WHT + SOL + ONE + TWO + CURLY + BRUSHED + list(SHADE)),
-    ]:
-        models._see_texts(t)
+    ]
+    models.each(models.see_texts, texts)
     model, processor = models._load("match")
     del model.text_model
     del processor.tokenizer
     give_back()
 
 
-def read(images):
-    """사진들(이름 → RGB)에서 만들 때 필요한 것을 모두 읽는다 → Job. 강아지가 없으면 None"""
-    found, out = {}, dict(photos={})
-    for n, im in images.items():
-        im = im.copy()
-        im.thumbnail((1600, 1600))
-        g = models.find_dog(im)
-        if g is None:
-            continue
-        found[n] = g
-        p = g.points
-        L = np.array(im) @ np.array([0.3, 0.59, 0.11])
-        e, no, sz = face(im, p)
-        d_ = (
-            np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz * 0.5
-        )
-        r = _ratio(g)
-        out["photos"][n] = dict(
+@models.once
+def see(image):
+    """사진 한 장에서 읽는 것: (찾은 강아지, 눈·코 자리와 부위 값, 몸 특징, 머리 특징이나 None). 강아지가 없으면 None.
+    사진을 고를 때마다 서버가 미리 불러 두면, 다 고른 뒤에는 이미 읽은 답을 쓴다"""
+    g = models.find_dog(image)
+    if g is None:
+        return None
+    im, p = g.image, g.points
+    L = np.array(im) @ np.array([0.3, 0.59, 0.11])
+    e, no, sz = face(im, Image.fromarray(g.mask.astype(np.uint8) * 255), p)
+    d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz * 0.5
+    r = _ratio(g)
+    return (
+        g,
+        dict(
             size=im.size,
             pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
             ratio={k: float(v) for k, v in r[0].items()},
             curled=bool(r[2]),
             attr=attr(im, g.mask).tolist(),
-        )
-    if not found:
+        ),
+        models.see_image(kind._crop(g, False)),
+        models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None,
+    )
+
+
+def see_early(photo):
+    """사진 한 장을 미리 읽어 둔다. 여럿이 같이 읽을 때처럼 코어를 하나만 써야 답이 숫자까지 같다"""
+    torch.set_num_threads(1)
+    see(reader.open_image(photo))
+
+
+def read(images):
+    """사진들(이름 → RGB)에서 만들 때 필요한 것을 모두 읽는다 → Job. 강아지가 없으면 None"""
+    dino_model()  # 여러 사진이 같이 불러오지 않게 먼저 부른다
+    seen = {n: s for n, s in zip(images, models.each(see, images.values())) if s is not None}
+    if not seen:
         return None
-    V = {n: models.see_image(kind._crop(g, False)) for n, g in found.items()}
-    H = {
-        n: models.see_image(kind._crop(g, True))
-        for n, g in found.items()
-        if g.scores[:5].min() > 0.25
-    }
+    found = {n: g for n, (g, _, _, _) in seen.items()}
+    out = dict(photos={n: photo for n, (_, photo, _, _) in seen.items()})
+    V = {n: v for n, (_, _, v, _) in seen.items()}
+    H = {n: h for n, (_, _, _, h) in seen.items() if h is not None}
     S = [models.match_texts(v, G) for v in V.values()]
     Sh = [models.match_texts(v, G) for v in H.values()]
     m = {

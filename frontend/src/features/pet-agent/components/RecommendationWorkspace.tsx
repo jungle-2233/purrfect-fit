@@ -33,7 +33,14 @@ export function RecommendationWorkspace() {
 
   return (
     <>
-      {start.owner === null && <script dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }} />}
+      {start.owner === null && (
+        // 서버가 보낸 HTML에서만 실행한다. 브라우저에서 그릴 때는 type을 바꿔 React의 script 경고를 막는다.
+        <script
+          type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }}
+        />
+      )}
       <Workspace key={start.key} start={start} profile={profile} />
     </>
   );

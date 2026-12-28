@@ -3,6 +3,7 @@
 import numpy as np
 from dog_look import models, photo_ratio
 from PIL import Image
+from scipy import ndimage as nd
 
 from .views import splat
 
@@ -19,8 +20,12 @@ def _side(b):
     points = pos[:, 1:].reshape(-1, 3)
     ids = np.repeat(np.arange(len(root)), pos.shape[1] - 1)
     light = ao[:, 1:].ravel()[:, None] / 0.62 * 0.75 + 0.25
-    image, _ = splat(b, points, ids, np.sqrt(np.clip(color[ids] * light, 0, 1)), -90, 0, 520)
-    return Image.fromarray(image)
+    image, who = splat(b, points, ids, np.sqrt(np.clip(color[ids] * light, 0, 1)), -90, 0, 520)
+    pieces, _ = nd.label(who >= 0)
+    mask = pieces == np.bincount(pieces.ravel())[1:].argmax() + 1  # 떨어져 나온 털은 뺀다
+    ys, xs = np.nonzero(mask)
+    box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+    return Image.fromarray(image), mask, box
 
 
 def fix_ratios(job, look, b):
@@ -31,9 +36,9 @@ def fix_ratios(job, look, b):
     seen = {name: float(np.median(values)) for name, values in seen.items()}
     if not any(name in seen for name in LIMITS):
         return b
-    dog = models.find_dog(_side(b))
     try:
-        made = photo_ratio._measure(dog)[0] if dog else {}
+        # 직접 그린 그림이라 강아지 자리를 이미 안다. 관절만 AI로 찾는다
+        made = photo_ratio._measure(models.find_joints(*_side(b)))[0]
     except IndexError:
         made = {}
     ratios = b.h["breed"]["ratios"]

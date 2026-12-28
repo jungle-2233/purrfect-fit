@@ -345,7 +345,7 @@ def grow(D, want, K=9, seed=5):
         fx[chk] = f(x[chk])
         bad = np.flatnonzero(fx < need)
         if len(bad):
-            G = grad(f, x[bad])
+            G = grad(f, x[bad], here=fx[bad])
             x[bad] += G * (need[bad] - fx[bad]).clip(0, 0.006)[:, None]
             dn = (d[bad] * G).sum(1, keepdims=True)
             e = d[bad] - np.minimum(dn, 0) * G
@@ -370,7 +370,7 @@ def grow(D, want, K=9, seed=5):
     q = pos.reshape(-1, 3)
     fx = f(q)
     bad = np.flatnonzero((fx < 0.0006) & (np.tile(np.arange(K), m) > 0))
-    q[bad] += grad(f, q[bad]) * (0.0009 - fx[bad])[:, None]
+    q[bad] += grad(f, q[bad], here=fx[bad]) * (0.0009 - fx[bad])[:, None]
     R = B.OPEN[0] / 0.0097 if B.SOCKET else B.EYE_R / 0.0100
     keep = np.ones(m, bool)
     L0 = L.copy()

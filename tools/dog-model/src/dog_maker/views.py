@@ -21,15 +21,17 @@ def splat(b, points, ids, color, az, el, size):
         return (q @ right) * k + size / 2, size / 2 - (q @ up) * k, -(q @ look)
 
     x, y, z = place(points)
-    x, y = x.astype(int), y.astype(int)
+    x, y = x.astype(np.int32), y.astype(np.int32)
     seen = np.flatnonzero((x >= 0) & (y >= 0) & (x < size) & (y < size))
-    seen = seen[np.argsort(-z[seen])]  # 먼 것부터 찍어 가까운 것이 남게
-    who = np.full((size, size), -1)
+    # 먼 것부터 찍어 가까운 것이 남게 한다. 0.02mm 단위로 줄 세우면 몇 배 빠르다
+    far = ((z[seen].max(initial=0) - z[seen]) * 50000).astype(np.uint16)
+    seen = seen[np.argsort(far, kind="stable")]
+    top = np.full((size, size), -1)  # 칸마다 맨 앞에 남은 점
+    top[y[seen], x[seen]] = seen
+    hit = top >= 0
+    who, depth = np.full((size, size), -1), np.full((size, size), 9.0)
     im = np.full((size, size, 3), 0.82)
-    depth = np.full((size, size), 9.0)
-    who[y[seen], x[seen]] = ids[seen]
-    im[y[seen], x[seen]] = color[seen]
-    depth[y[seen], x[seen]] = z[seen]
+    who[hit], im[hit], depth[hit] = ids[top[hit]], color[top[hit]], z[top[hit]]
 
     for part in ("Eye", "Nose"):
         v = b.arr(part + "P").reshape(-1, 3)
@@ -43,9 +45,16 @@ def splat(b, points, ids, color, az, el, size):
 
     for _ in range(3):
         near = nd.maximum_filter(who, 3)
-        hole = (who < 0) & (near >= 0)
-        share = nd.uniform_filter((who >= 0).astype(float), 3)
-        mean = [nd.uniform_filter(np.where(who >= 0, im[..., c], 0), 3) for c in range(3)]
-        im[hole] = np.stack(mean, -1)[hole] / share[hole][:, None]
-        who[hole] = near[hole]
+        y, x = np.nonzero(
+            (who < 0) & (near >= 0)
+        )  # 털이 있는 칸 옆의 빈칸. 옆 칸들의 평균으로 메운다
+        total, count = np.zeros((len(y), 3)), np.zeros(len(y))
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                at = (y + dy).clip(0, size - 1), (x + dx).clip(0, size - 1)
+                full = who[at] >= 0
+                total += im[at] * full[:, None]
+                count += full
+        im[y, x] = total / count[:, None]
+        who[y, x] = near[y, x]
     return (np.clip(im, 0, 1) * 255).astype(np.uint8), who

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 import numpy as np
 from PIL import Image
 
-from .models import Dog, match_texts, see_image
+from .models import Dog, each, match_texts, see_image
 
 EARS = {
     "drop": [
@@ -65,7 +65,8 @@ def read_ears(dogs: dict[str, Dog]) -> tuple[str | None, str | None]:
     faces = [dog for dog in dogs.values() if dog.scores[:5].min() >= FACE_SCORE]
     if not faces:
         return None, "얼굴이 보이는 사진이 없음"
-    results = [match_texts(see_image(_crop(dog, head=True)), EARS) for dog in faces]
+    heads = each(see_image, [_crop(dog, head=True) for dog in faces])
+    results = [match_texts(head, EARS) for head in heads]
     score = {name: float(np.mean([result[name] for result in results])) for name in EARS}
     best, second = sorted(score, key=score.get, reverse=True)[:2]
     if best == "semi":
@@ -77,7 +78,7 @@ def read_ears(dogs: dict[str, Dog]) -> tuple[str | None, str | None]:
 
 def see_bodies(dogs: dict[str, Dog]) -> list[np.ndarray]:
     """배경을 지운 몸 사진들. 곱슬 여부와 견종을 고를 때 함께 쓴다."""
-    return [see_image(_crop(dog, head=False)) for dog in dogs.values()]
+    return each(see_image, [_crop(dog, head=False) for dog in dogs.values()])
 
 
 def read_curl(bodies: Sequence[np.ndarray]) -> tuple[float | None, str | None]:
