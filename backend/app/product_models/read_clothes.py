@@ -6,10 +6,14 @@ tools/dog-clothes의 계산 코드가 한다. 사이즈가 맞는지 판정하�
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai import Agent, BinaryContent, ModelRetry
+from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext
+from pydantic_ai.capabilities import PrepareOutputTools
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.tools import ToolDefinition
 
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
@@ -145,10 +149,52 @@ class Reading(BaseModel):
     details: Details
 
 
+# Google은 개수와 숫자 범위의 제한이 많은 답 형식을 400 "too many states"로 거절한다
+LIMITS = ("minItems", "maxItems", "minimum", "maximum")
+
+
+def _without_limits(schema: Any) -> Any:
+    if isinstance(schema, dict):
+        return {key: _without_limits(value) for key, value in schema.items() if key not in LIMITS}
+    if isinstance(schema, list):
+        return [_without_limits(value) for value in schema]
+    return schema
+
+
+async def _loosen_for_google(
+    ctx: RunContext[None], tools: list[ToolDefinition]
+) -> list[ToolDefinition]:
+    """Google에 보내는 답 형식에서만 제한을 뺀다. 받은 답은 위의 클래스가 그대로 검사한다."""
+    if not isinstance(ctx.model, GoogleModel):
+        return tools
+    return [
+        replace(tool, parameters_json_schema=_without_limits(tool.parameters_json_schema))
+        for tool in tools
+    ]
+
+
+# 자리를 짚는 형식만 거절된다. 나머지 형식은 그대로 보낸다
+OUTLINE_FORMAT = PrepareOutputTools(_loosen_for_google)
+
 pick_agent = Agent(output_type=Picked, instructions=PICK, retries=1)
-back_agent = Agent(output_type=BackOutline, instructions=OUTLINE + BACK + COVERS, retries=1)
-belly_agent = Agent(output_type=BellyOutline, instructions=OUTLINE + BELLY + COVERS, retries=1)
-side_agent = Agent(output_type=SideOutline, instructions=SIDE, retries=1)
+back_agent = Agent(
+    output_type=BackOutline,
+    instructions=OUTLINE + BACK + COVERS,
+    retries=1,
+    capabilities=[OUTLINE_FORMAT],
+)
+belly_agent = Agent(
+    output_type=BellyOutline,
+    instructions=OUTLINE + BELLY + COVERS,
+    retries=1,
+    capabilities=[OUTLINE_FORMAT],
+)
+side_agent = Agent(
+    output_type=SideOutline,
+    instructions=SIDE,
+    retries=1,
+    capabilities=[OUTLINE_FORMAT],
+)
 details_agent = Agent(output_type=Details, instructions=DETAILS, retries=1)
 side_details_agent = Agent(output_type=Details, instructions=DETAILS_SIDE, retries=1)
 

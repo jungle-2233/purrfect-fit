@@ -77,6 +77,34 @@ def test_upside_down_outline_is_asked_again(ai):
     assert ai == []
 
 
+@pytest.mark.parametrize("is_google", [True, False])
+def test_only_google_gets_outlines_without_limits(ai, monkeypatch, is_google):
+    sent = {}
+
+    def reply(_messages, info):
+        schema = info.output_tools[0].parameters_json_schema
+        name = "details" if "kind" in schema["properties"] else "back"
+        sent[name] = json.dumps(schema)
+        answer = DETAILS if name == "details" else OUTLINE
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, answer)])
+
+    monkeypatch.setattr(read_clothes, "resolve_model", lambda: (FunctionModel(reply), "fake"))
+    if is_google:
+        monkeypatch.setattr(read_clothes, "GoogleModel", FunctionModel)
+    asyncio.run(read_clothes.read_clothes(PHOTO, None))
+    limits = {name: [word for word in read_clothes.LIMITS if word in sent[name]] for name in sent}
+    everything = list(read_clothes.LIMITS)
+    assert limits == {"back": [] if is_google else everything, "details": everything}
+
+
+@pytest.mark.parametrize("neck", [TOP[:2], [[200, 100], [500, 1001], [800, 100]], [[1], [2], [3]]])
+def test_answer_is_still_checked_without_limits(ai, monkeypatch, neck):
+    monkeypatch.setattr(read_clothes, "GoogleModel", FunctionModel)
+    ai += [OUTLINE | {"neck": neck}, OUTLINE]
+    reading = asyncio.run(read_clothes.read_clothes(PHOTO, None))
+    assert (reading.back.neck, ai) == (TOP, [])
+
+
 def test_outline_wrong_twice_fails(ai):
     ai += [OUTLINE | {"neck": TOP[::-1]}] * 2
     with pytest.raises(AiCallError):
