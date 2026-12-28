@@ -1,5 +1,5 @@
 import type { CartLine } from "@/entities/cart/types";
-import type { Checkout, Receipt } from "@/entities/order/storage";
+import type { Checkout } from "@/entities/order/storage";
 
 // 서버와 같은 기준으로 동일 옵션을 합친다. 정렬 순서와 표시 가격은 주문 식별에서 제외한다.
 async function fingerprint(checkout: Checkout, lines: CartLine[]) {
@@ -18,24 +18,33 @@ async function fingerprint(checkout: Checkout, lines: CartLine[]) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function beginAttempt(
-  owner: string, checkout: Checkout, lines: CartLine[], receipts: () => Receipt[],
-  storage: Storage = sessionStorage,
-) {
-  const slot = owner + ":attempt";
-  const signature = await fingerprint(checkout, lines);
-  const pending = storage.getItem(slot);
-  const [previous, key] = pending?.split(":") ?? [];
-  // 현재 주문 결과의 원본은 이 브라우저의 구매 기록이다. #11 연결 시 서버에서 확인한다.
-  const saved = key ? receipts().find(order => order.idempotencyKey === key) : undefined;
-  const idempotencyKey = key && (saved || previous === signature) ? key : crypto.randomUUID();
-  const token = saved ? pending : signature + ":" + idempotencyKey;
-  if (token && token !== pending) storage.setItem(slot, token);
+type Pending = {
+  idempotencyKey: string;
+  signature: string;
+  cart: CartLine[] | null;
+};
+
+export function readAttempt(owner: string, storage: Storage = sessionStorage) {
+  const slot = owner + ":server-attempt";
+  const token = storage.getItem(slot);
+  if (!token) return null;
+  const pending: Pending = JSON.parse(token);
   return {
-    idempotencyKey,
-    saved,
+    ...pending,
     finish() {
       if (storage.getItem(slot) === token) storage.removeItem(slot);
     },
   };
+}
+
+export async function beginAttempt(
+  owner: string, checkout: Checkout, lines: CartLine[], cart: CartLine[] | null,
+  storage: Storage = sessionStorage,
+) {
+  const signature = await fingerprint(checkout, lines);
+  const previous = readAttempt(owner, storage);
+  if (previous?.signature === signature) return previous;
+  const pending: Pending = { signature, idempotencyKey: crypto.randomUUID(), cart };
+  storage.setItem(owner + ":server-attempt", JSON.stringify(pending));
+  return readAttempt(owner, storage)!;
 }

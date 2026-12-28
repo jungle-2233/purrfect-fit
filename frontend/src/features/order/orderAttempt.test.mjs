@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beginAttempt } from "./orderAttempt.ts";
+import { beginAttempt, readAttempt } from "./orderAttempt.ts";
 
 const checkout = {
   delivery: { recipient: "김콩이", phone: "01012345678", postalCode: "12345", address: "서울로 1", detail: "" },
@@ -11,14 +11,13 @@ const other = { ...line, optionId: "medium" };
 
 function setup() {
   const data = new Map();
-  const receipts = [];
   const storage = {
     getItem: key => data.get(key) ?? null,
     setItem: (key, value) => data.set(key, value),
     removeItem: key => data.delete(key),
   };
-  return { data, receipts, start: (lines = [line], form = checkout, key = "user") =>
-    beginAttempt(key, form, lines, () => receipts, storage) };
+  return { data, storage, start: (lines = [line], form = checkout, key = "user") =>
+    beginAttempt(key, form, lines, null, storage) };
 }
 
 test("재시도는 순서와 중복 행에 관계없이 같은 키를 쓰고 완료 후에는 새 키를 쓴다", async () => {
@@ -43,13 +42,13 @@ test("주문 내용이나 계정이 바뀌면 새 키를 쓰며 이전 완료 �
   assert.equal(new Set(attempts.map(a => a.idempotencyKey)).size, 4);
 });
 
-test("완료 처리 전에 저장된 영수증이 있으면 새 주문을 시작하지 않고 복구한다", async () => {
-  const { receipts, start } = setup();
-  const { idempotencyKey } = await start();
-  receipts.push({ id: "old" }, { id: "saved", idempotencyKey });
-  const retry = await start();
-  assert.equal(retry.saved.id, "saved");
-  assert.equal(retry.idempotencyKey, idempotencyKey);
-  retry.finish();
-  assert.notEqual((await start()).idempotencyKey, idempotencyKey);
+test("새로고침 후 요청 키와 장바구니만 복구하고 완료한 시도는 지운다", async () => {
+  const { storage } = setup();
+  const first = await beginAttempt("user", checkout, [line], [line, other], storage);
+  const pending = readAttempt("user", storage);
+  assert.equal(pending.idempotencyKey, first.idempotencyKey);
+  assert.deepEqual(pending.cart, [line, other]);
+  assert.equal(readAttempt("another", storage), null);
+  pending.finish();
+  assert.equal(readAttempt("user", storage), null);
 });

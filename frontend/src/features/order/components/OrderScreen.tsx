@@ -4,7 +4,9 @@ import { ProductLoadError } from "@/components/ProductLoadError";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { products } from "@/entities/product/shopProducts";
+import { LoginCard } from "@/components/LoginCard";
+import { useMockSession } from "@/entities/session/useMockSession";
+import { useSearchParams } from "next/navigation";
 import { won } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
 import { useOrder } from "../hooks/useOrder";
@@ -43,7 +45,7 @@ function TestPayment({ fromCart, phase, needsRetry, recheck }: {
         상품과 금액을 확인했으며 테스트 주문에 동의해요.
       </label>
       {needsRetry && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger">
-        상품 정보를 불러오지 못했어요. 다시 확인한 뒤 결제해 주세요.
+        상품 정보를 다시 확인한 뒤 결제해 주세요.
       </p>}
       <button type={needsRetry ? "button" : "submit"} onClick={needsRetry ? recheck : undefined}
         disabled={!!phase || (!needsRetry && !approved)} aria-live="polite"
@@ -56,9 +58,20 @@ function TestPayment({ fromCart, phase, needsRetry, recheck }: {
 }
 
 export function OrderScreen({ direct }: { direct?: CartLine[] }) {
+  const { session } = useMockSession();
+  const search = useSearchParams().toString();
+  if (!session) return (
+    <main className="mx-auto max-w-[800px] px-5 py-9">
+      <LoginCard next={search ? "/order?" + search : "/order"}>주문하려면 로그인해 주세요.</LoginCard>
+    </main>
+  );
+  return <SignedInOrder key={session.userId} userId={session.userId} direct={direct} />;
+}
+
+function SignedInOrder({ direct, userId }: { direct?: CartLine[]; userId: string }) {
   const { quote, rows, blocked, edit, revised, ready, receipt, history, submitting,
     error, loadError, retry, placeOrder, showHistory, key, phase, needsRetry, recheck,
-    focus, showTotalLink } = useOrder(direct);
+    focus, showTotalLink, recovery, recover } = useOrder(userId, direct);
   const notice = useRef<HTMLDivElement>(null);
   const total = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -71,44 +84,23 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
 
   return (
     <main className="mx-auto w-full max-w-[1240px] px-5 py-9">
-      {!loadError && error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-danger">{error}</p>}
-      {history ? (
+      {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-danger">{error}</p>}
+      {recovery === "checking" ? <p role="status">이전 주문 결과를 확인하고 있어요.</p>
+        : recovery === "failed" ? (
+          <button type="button" className="font-bold underline" onClick={recover}>주문 결과 다시 확인</button>
+        ) : history ? (
         <section className="mx-auto max-w-[800px] space-y-4">
           <h1 className="text-3xl font-black">구매 기록</h1>
-          {!history.length && <p>아직 주문 내역이 없어요.</p>}
-          {history.map(order => (
-            <article key={order.id} className="rounded-2xl border border-surface-border bg-white p-5">
-              <h2 className="font-bold">
-                <time dateTime={order.createdAt}>
-                  {new Date(order.createdAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short", hour12: false })}
-                </time>
-              </h2>
-              <p className="mb-3 break-all text-xs text-foreground-muted">주문 번호 {order.id}</p>
-              <ul className="space-y-2">{order.items.map(item => {
-                const product = products.find(product => product.productId === item.productId);
-                const imageUrl = item.imageUrl ?? product?.imageUrl;
-                const imageFit = item.imageFit ?? product?.imageFit;
-
-                return (
-                  <li key={item.productId + ":" + (item.optionId ?? item.option)} className="flex items-center gap-3 py-1">
-                    <Link href={`/products/${encodeURIComponent(item.productId)}`}
-                      className="flex min-w-0 items-center gap-3 hover:underline">
-                      {imageUrl && (
-                        <span className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-surface">
-                          <Image unoptimized src={imageUrl} alt="" fill sizes="56px"
-                            className={imageFit === "contain" ? "object-contain" : "object-cover"} />
-                        </span>
-                      )}
-                      <span>{item.name}</span>
-                    </Link>
-                    <span className="shrink-0 text-sm text-foreground-muted">{item.option} · {item.quantity}개</span>
-                  </li>
-                );
-              })}</ul>
-              <p className="mt-3 font-black">{won(order.total)}</p>
+          {!history.length && <p>아직 구매 기록이 없어요.</p>}
+          {history.map(item => (
+            <article key={item.orderItemId} className="rounded-2xl border border-surface-border bg-white p-5">
+              <time dateTime={item.purchasedOn}>{item.purchasedOn}</time>
+              <Link href={"/products/" + item.productId} className="ml-3 font-bold underline">
+                {item.name} · {item.option}
+              </Link>
             </article>
           ))}
-          <Link className="inline-block underline" href="/">홈으로</Link>
+          <Link href="/" className="underline">홈으로</Link>
         </section>
       ) : receipt ? (
         <OrderComplete receipt={receipt} showHistory={showHistory} />
@@ -173,7 +165,7 @@ export function OrderScreen({ direct }: { direct?: CartLine[] }) {
                     total.current?.scrollIntoView({ block: "center" });
                   }}>새 총액 확인하기</button>}
               </section>
-              <CheckoutFields />
+              <CheckoutFields userId={userId} />
               </fieldset>
               <section className="rounded-2xl border border-surface-border bg-white p-5 lg:sticky lg:top-24">
                 <h2 className="mb-5 text-xl font-black">결제 금액</h2>
