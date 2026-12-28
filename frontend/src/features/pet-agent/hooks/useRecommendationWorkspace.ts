@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { fetchClosetProducts, fetchRecommendations, parseUtterance } from "../api";
 import { RECOMMENDATION_SCENARIOS } from "../fixtures/scenarios";
@@ -47,6 +48,10 @@ const FIRST_VISIT: WorkspaceSnapshot = {
 export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISIT) {
   const { activePet, updatePetProfile } = useMockSession();
 
+  const profile = useDogProfile();
+  const dog = profile.status === "ready" ? profile.dog : null;
+  const preferences = dog?.preferences;
+
   const [scenarioId, setScenarioId] = useState(start.scenarioId);
   const [isClosetOpen, setIsClosetOpen] = useState(start.isClosetOpen);
   const [arrival, setArrival] = useState<ViewArrival>("slide");
@@ -66,7 +71,11 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
   const evaluation = useMemo(
     () =>
       fetchRecommendations({
-        pet: activePet,
+        pet: activePet && preferences ? {
+          ...activePet,
+          preferences: Array.from(new Set([...activePet.preferences, ...preferences.like])),
+          dislikes: preferences.dislike,
+        } : activePet,
         activeConditions,
         categoryTab,
         pinnedIds,
@@ -74,7 +83,7 @@ export function useRecommendationWorkspace(start: WorkspaceSnapshot = FIRST_VISI
         dismissedMismatchIds,
         scenarioId,
       }),
-    [activePet, activeConditions, categoryTab, pinnedIds, previousRecommendedIds, dismissedMismatchIds, scenarioId],
+    [activePet, preferences, activeConditions, categoryTab, pinnedIds, previousRecommendedIds, dismissedMismatchIds, scenarioId],
   );
 
   const snapshotPrev = () => {

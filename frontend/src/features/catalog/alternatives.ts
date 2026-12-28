@@ -1,3 +1,4 @@
+import { tagLabels } from "@/entities/product/tags";
 import { products } from "./catalog";
 import { withParticle } from "./particle";
 import { isEdible, type PetFit, rankForPet, resultLabels } from "./petFit";
@@ -28,7 +29,7 @@ export type Reason = { good: boolean; text: string };
 
 /** 카드에 보일 짧은 이유. 원료를 확인하지 못한 것은 숨기지 않는다. */
 export function cardReasons(original: Product, { item, fit }: Alternative): Reason[] {
-  if (!isEdible(item)) return [{ good: true, text: item.tags.join(" · ") }];
+  if (!isEdible(item)) return [{ good: true, text: tagLabels(item.tags).join(" · ") }];
   const reasons: Reason[] = [];
   const unread = fit ? fit.verdict?.status === "check" : mainIngredients(item.productId).length === 0;
   if (unread) reasons.push({ good: false, text: "원료를 확인하지 못했어요" });

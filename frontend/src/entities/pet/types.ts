@@ -40,5 +40,6 @@ export interface MockPetProfile {
   backLengthCm: number | null;
   confirmedAllergens: string[];
   preferences: string[];
+  dislikes?: string[];
   missingMeasurements: string[];
 }

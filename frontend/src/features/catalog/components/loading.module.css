@@ -1,0 +1,8 @@
+.delayed {
+  animation: reveal 0s 180ms backwards;
+}
+
+@keyframes reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}

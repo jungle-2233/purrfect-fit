@@ -1,14 +1,16 @@
 // 헐렁한 옷을 몸 위에 내려앉힌다. 천을 듬성한 점으로 보고, 점 사이의 거리를 옷감의 길이로 되돌리는 일을 되풀이한다.
-import { clamp, COLS, mix } from "./grid.js";
+import { clamp, COLS, mix, smooth } from "./grid.js";
 
-const DOWN = 35; // 목솔기에서 밑단까지의 점 수
+const DOWN = 44; // 목솔기에서 밑단까지의 점 수
 const AROUND = COLS / 2;
-const STEPS = 60;
+const STEPS = 70;
 const PASSES = 6;
 const FALL = 0.0004; // 한 걸음마다 빨라지는 거리(m)
 const GRIP = 0.7; // 몸에 닿은 천이 털에 걸려 덜 미끄러지는 정도
 const CALM = 0.86;
 const LEG_LEVELS = 9;
+const LEAST = 0.7; // 밑단의 둘레가 처음 자리의 둘레보다 줄어드는 한계
+const REST = 5; // 몇 걸음마다 쉬는지
 
 /** 네 다리를 높이마다 잰 기둥. 천이 다리를 뚫지 않게 한다 */
 function legColumns(body) {
@@ -20,7 +22,8 @@ function legColumns(body) {
   for (let i = 0; i < skin.pos.length / 3; i++) {
     const [x, y, z] = [skin.pos[i * 3], skin.pos[i * 3 + 1], skin.pos[i * 3 + 2]];
     if (y > 0.155 || Math.abs(x) < 0.008) continue;
-    const box = legs[(x > 0 ? 0 : 1) + (z > 0 ? 0 : 2)][Math.min(LEG_LEVELS - 1, ((y / 0.155) * LEG_LEVELS) | 0)],
+    const box =
+        legs[(x > 0 ? 0 : 1) + (z > 0 ? 0 : 2)][Math.min(LEG_LEVELS - 1, ((y / 0.155) * LEG_LEVELS) | 0)],
       [px, py, pz] = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
     top = Math.max(top, py);
     box[0] = Math.min(box[0], px);
@@ -76,13 +79,14 @@ export function keepOut(body, thick) {
 }
 
 /**
- * @param from 옷의 점마다 처음 자리 x, y, z (rows × COLS). 둘레는 이미 옷의 길이만큼 늘어져 있다
- * @param lens 칸마다 목솔기에서 밑단까지의 옷감 길이(m)
+ * @param from 옷의 점마다 처음 자리 x, y, z (rows × COLS)
+ * @param cut 칸마다 목솔기에서 밑단까지, halves = 줄마다 등 가운데에서 배 가운데까지 재단한 옷감의 길이(m)
  * @param squash 줄마다 털이 눌리고 남는 정도
  * @param hole 점마다 앞다리 구멍까지의 거리. 음수면 구멍 안. 구멍은 다리에 걸려 있어서 천이 처져도 앞뒤로 미끄러지지 않는다
+ * 오래 걸려서 중간중간 쉰다(turns.js).
  * @returns 내려앉은 자리
  */
-export function settle({ from, rows, lens, squash, hole, out }) {
+export function* settle({ from, rows, cut, halves, squash, hole, out }) {
   const N = DOWN * AROUND,
     rowOf = (i) => (i * (rows - 1)) / (DOWN - 1),
     cell = (i, j) => Math.round(rowOf(i)) * COLS + j * 2,
@@ -101,23 +105,29 @@ export function settle({ from, rows, lens, squash, hole, out }) {
       open[n] = hole[e] < 0.004 ? 1 : 0;
     }
   const caught = [0, 1].map((right) =>
-      Array.from({ length: N }, (_, n) => n).filter((n) => open[n] && (n % AROUND > AROUND / 2) === !!right),
+      Array.from({ length: N }, (_, n) => n).filter((n) => open[n] && n % AROUND > AROUND / 2 === !!right),
     ),
     start = X.slice(),
     gap = (a, b) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2]),
     ties = []; // 점 둘, 옷감에서 잰 거리, 줄어들 때 버티는 정도
-  for (let i = 1; i < DOWN; i++)
+  for (let i = 1; i < DOWN; i++) {
+    let around = 0;
+    for (let j = 0; j < AROUND; j++) around += gap(i * AROUND + j, i * AROUND + ((j + 1) % AROUND));
+    // 처음 자리의 둘레보다 재단한 둘레가 길면 남는 만큼 주름이 되고, 짧으면 밑단 쪽에서 둘레가 오므라들어 배 쪽 천이 들린다
+    const ratio = (halves[Math.round(rowOf(i))] * 2) / around,
+      more = ratio > 1 ? ratio : mix(1, Math.max(LEAST, ratio), smooth(0.45, 0.85, i / (DOWN - 1)));
     for (let j = 0; j < AROUND; j++) {
       const n = i * AROUND + j,
         right = i * AROUND + ((j + 1) % AROUND),
         far = i * AROUND + ((j + 3) % AROUND),
-        tall = lens[j * 2] / (DOWN - 1);
-      ties.push(n, right, gap(n, right), 0.35, n - AROUND, n, tall, 0.35);
-      ties.push(n, far, gap(n, far), 0.05);
+        tall = cut[j * 2] / (DOWN - 1);
+      ties.push(n, right, gap(n, right) * more, 0.35, n - AROUND, n, tall, 0.35);
+      ties.push(n, far, gap(n, far) * more, 0.05);
       const slant = Math.hypot(tall, gap(n, right));
       ties.push(n - AROUND, right, slant, 0.04, right - AROUND, n, slant, 0.04);
       if (i > 2) ties.push(n - AROUND * 3, n, tall * 3, 0.08);
     }
+  }
   const tie = Float64Array.from(ties);
   for (let step = 0; step < STEPS; step++) {
     P.set(X);
@@ -167,6 +177,7 @@ export function settle({ from, rows, lens, squash, hole, out }) {
         X[a + 2] = X[b + 2] = z;
       }
     for (let o = 0; o < X.length; o++) V[o] = (X[o] - P[o]) * CALM;
+    if (step % REST === REST - 1) yield;
   }
   // 움직인 만큼을 촘촘한 점으로 옮긴다
   const to = from.slice();
@@ -178,7 +189,11 @@ export function settle({ from, rows, lens, squash, hole, out }) {
       j1 = (j + 1) % AROUND;
     for (let k = 0; k < 3; k++) {
       const moved = (r, q) => X[(r * AROUND + q) * 3 + k] - start[(r * AROUND + q) * 3 + k];
-      to[e * 3 + k] += mix(mix(moved(i, j), moved(i, j1), b), mix(moved(i + 1, j), moved(i + 1, j1), b), u - i);
+      to[e * 3 + k] += mix(
+        mix(moved(i, j), moved(i, j1), b),
+        mix(moved(i + 1, j), moved(i + 1, j1), b),
+        u - i,
+      );
     }
   }
   return to;

@@ -1,9 +1,9 @@
 // 치수를 반영한 강아지 몸을 "몸통 가운데 선을 따라 감은 관"으로 바꿔 둔다.
 // 옷 틀은 모두 이 관 위에 얹는다. 좌표는 m, 위 +Y, 앞 +Z.
 import { fitPos } from "../animated/fit.js";
-import { blur, clamp, COLS, fill, mix } from "./grid.js";
+import { blur, clamp, COLS, fill, mix, smooth } from "./grid.js";
 import { measureLegLoft, measureLoft } from "./loft.js";
-import { curve, STEPS } from "./spine.js";
+import { curve, gentle, STEPS } from "./spine.js";
 
 const ROWS = 132; // 앞뒤 방향 칸 수
 const AXIS = [
@@ -20,6 +20,9 @@ const AXIS = [
 ]; // 몸통 가운데 선 [z, y]. 엉덩이 → 머리
 export const NECK_SQUASH = 0.18; // 목둘레는 털을 꽤 누르고 맞는다
 const LEG_Y = 0.15; // 이보다 아래는 다리로 본다
+const STAY = { head: 1, neck2: 0.6, neck1: 0.15 }; // 뼈마다 바로 아래 뼈로 넘기는 몫
+const LIMBS = { scap: "chest", upper: "chest", thigh: "pelvis" }; // 다리의 뼈와 그 위의 몸통 뼈
+const HANGS = [0.004, 0.03]; // 털에서 이만큼(m) 떠서 늘어진 천은 다리를 덜 따라가고, 뒤의 값부터는 몸통만 따라간다
 const LOOK_Z = 220;
 const LOOK_Y = 180;
 
@@ -31,13 +34,13 @@ export function makeBody(dog, fit) {
   const { meta, skin } = dog,
     scale = fit.scale,
     names = meta.bones.map((b) => b.name),
-    at = (p) => fitPos(fit, p);
-  const { line, total } = curve(
-    AXIS.map(([z, y]) => {
+    away = names.map((k) => /^(head|jaw|ear|tail|shin|hmeta|hpaw|fore|fmeta|fpaw)/.test(k)),
+    at = (p) => fitPos(fit, p),
+    inside = AXIS.map(([z, y]) => {
       const p = at([0, y, z]);
       return [p[2], p[1]];
     }),
-  );
+    { line, total } = curve(gentle(inside, backOf(skin, at, away)));
   // 옆에서 본 자리(z, y) → 가장 가까운 가운데 선의 번호. 올마다 찾으면 느려서 미리 표로 만든다
   const z0 = line[0] - 0.12 * scale,
     z1 = line[STEPS * 4] + 0.1 * scale,
@@ -118,8 +121,7 @@ export function makeBody(dog, fit) {
   BODY.forEach((k, i) => {
     slot[id(k)] = i;
   });
-  const away = names.map((k) => /^(head|jaw|ear|tail|shin|hmeta|hpaw|fore|fmeta|fpaw)/.test(k)),
-    cells = ROWS * COLS,
+  const cells = ROWS * COLS,
     sum = new Float32Array(cells),
     weight = new Float32Array(cells),
     bones = BODY.map(() => new Float32Array(cells)),
@@ -163,11 +165,20 @@ export function makeBody(dog, fit) {
   let R = blur(first, ROWS, COLS, 2.2, 2.2);
   for (let i = 0; i < cells; i++) if (has[i]) R[i] = Math.max(R[i], first[i] - 0.0006);
   R = blur(R, ROWS, COLS, 1, 1);
-  const W = pulls.map((grid) => blur(grid, ROWS, COLS, 4, 5)),
+  const W = pulls.map((grid) => blur(grid, ROWS, COLS, 2.5, 3)),
     B = blur(breathing, ROWS, COLS, 4, 5);
-  BODY.forEach((k, i) => {
-    if (/^(upper|thigh)/.test(k)) for (let e = 0; e < cells; e++) W[i][e] *= 0.55;
-  }); // 다리가 옷을 너무 끌지 않게
+  // 고개를 깊이 숙이면 목은 옷에서 빠져나오고 옷의 목은 몸통 쪽에 남는다. 그래서 위쪽 목뼈의 몫을 아래쪽으로 넘긴다
+  const passOn = (from, to, share) => {
+    const [a, b] = [BODY.indexOf(from), BODY.indexOf(to)];
+    for (let e = 0; e < cells; e++) {
+      const moved = W[a][e] * share;
+      W[a][e] -= moved;
+      W[b][e] += moved;
+    }
+  };
+  passOn("head", "neck2", STAY.head);
+  passOn("neck2", "neck1", STAY.neck2);
+  passOn("neck1", "chest", STAY.neck1);
   /** 격자의 값을 자리 사이에서 부드럽게 읽는다. */
   function read(g, s, c) {
     const fi = clamp((s / total) * (ROWS - 1), 0, ROWS - 1.001),
@@ -183,9 +194,25 @@ export function makeBody(dog, fit) {
     );
   }
 
+  const trunkOf = BODY.map((k) => BODY.indexOf(LIMBS[k.slice(0, -1)]));
+  /** 옷감의 점 p가 뼈마다 따라가는 무게. s·c = 뼈를 읽을 몸의 자리 */
+  function follow(s, c, p) {
+    const w = W.map((g) => read(g, s, c)),
+      [ps, pc, r] = polar(...p),
+      off = smooth(HANGS[0] * scale, HANGS[1] * scale, r - read(R, ps, pc) - lay(ps, pc, 1));
+    if (off)
+      trunkOf.forEach((to, k) => {
+        if (to < 0) return;
+        w[to] += w[k] * off;
+        w[k] *= 1 - off;
+      });
+    return w;
+  }
+
   const along = (bone) => polar(...at(meta.bones[id(bone)].at))[0];
   const legLoft = measureLegLoft(dog, scale);
   const loft = measureLoft(dog, { away, at, polar, read, R, rows: ROWS, legY: LEG_Y, scale, total });
+  const lay = (s, c, squash) => 0.0022 + squash * read(loft, s, c);
   const legs = ["L", "R"].map((k) => {
     const zs = LEG[k].map((p) => p[2]);
     const lo = Math.min(...zs),
@@ -212,12 +239,25 @@ export function makeBody(dog, fit) {
     boneIds: BODY.map(id),
     read,
     /** 피부에서 옷까지의 거리(m). squash = 털이 서 있던 높이 가운데 옷에 눌리고도 남는 몫 */
-    lay: (s, c, squash) => 0.0022 + squash * read(loft, s, c),
+    lay,
+    follow,
     legs, // 앞다리 두 개의 자리와 굵기
     withers: at([0, 0.306, 0.1]), // 목 뒤 아래쪽
     tail: along("tail0"), // 꼬리가 시작되는 자리 s
     head: along("head"), // 머리가 시작되는 자리 s
   };
+}
+
+/** 몸통의 등 가운데를 지나는 살 [z, y]. away = 뼈마다 몸통이 아닌지 */
+function backOf({ pos, bone }, at, away) {
+  const back = [];
+  for (let i = 0; i < pos.length / 3; i++) {
+    const [x, y, z] = pos.slice(i * 3, i * 3 + 3);
+    if (Math.abs(x) > 0.012 || y < 0.24 || away[bone[i * 4]]) continue;
+    const p = at([x, y, z]);
+    back.push([p[2], p[1]]);
+  }
+  return back;
 }
 
 /** s 자리에서 몸 둘레(m). 털이 squash만큼 눌린 겉을 잰다. */

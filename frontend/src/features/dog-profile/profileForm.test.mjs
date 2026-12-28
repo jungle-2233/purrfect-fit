@@ -9,7 +9,8 @@ registerHooks({
     next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
 });
 const { ageOn, monthsOn } = await import("../../lib/date.ts");
-const { emptyForm, hugeNumbers, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
+const { emptyForm, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
+const { hugeNumbers } = await import("../../entities/pet/numberFields.ts");
 
 const today = "2026-12-24";
 const kong = { ...emptyForm, name: "콩이" };

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
 from app.core.config import settings
-from app.products.ingredients import ReadIngredient, read_ingredients
+from app.products.ingredients import ReadIngredient, read_ingredients, split_ingredients
 from app.products.models import (
     IngredientAlias,
     Product,
@@ -16,6 +16,7 @@ from app.products.models import (
     ProductSize,
 )
 from app.products.schemas import ImageBlock, ProductDetail, ProductPage, ProductSort, ProductSummary
+from app.products.tags import SEARCH_ALIASES
 from app.seller.models import SellerProductConfig
 
 PAGE_SIZE = 20
@@ -67,12 +68,32 @@ def list_products(
     )
     tags = func.jsonb_array_elements_text(tag_array).table_valued(column("value", Text))
     for term in query.split():
-        tag_match = select(1).select_from(tags).where(tags.c.value.icontains(term, autoescape=True))
+        matching_codes = select(CommonCode.code).where(
+            CommonCode.group_code == "PRODUCT_TAG", CommonCode.name.icontains(term, autoescape=True)
+        )
+        tag_match = (
+            select(1)
+            .select_from(tags)
+            .where(
+                or_(
+                    tags.c.value.in_(matching_codes),
+                    # 전환 전 한글 태그도 조회하되 영문 코드 자체로는 검색하지 않는다.
+                    tags.c.value.bool_op("~")("[가-힣]")
+                    & tags.c.value.icontains(term, autoescape=True),
+                )
+            )
+        )
+        aliases = [
+            SellerProductConfig.search_keywords.contains([name])
+            for name in SEARCH_ALIASES
+            if term in name
+        ]
         stmt = stmt.where(
             or_(
                 Product.name.icontains(term, autoescape=True),
                 Product.brand.icontains(term, autoescape=True),
                 tag_match.exists(),
+                *aliases,
             )
         )
     if category:
@@ -167,6 +188,18 @@ def get_product(db: Session, product_id: UUID) -> ProductDetail | None:
     )
 
 
+def lock_products(db: Session, product_ids: Collection[UUID]) -> set[UUID]:
+    """주문 확정과 판매자 설정 쓰기는 상품 행을 ID 순서로 먼저 잠근다."""
+    return set(
+        db.scalars(
+            select(Product.id)
+            .where(Product.id.in_(product_ids))
+            .order_by(Product.id)
+            .with_for_update()
+        )
+    )
+
+
 def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:
     """공통코드 INGREDIENT에 없는 코드가 있으면 에러를 낸다.
 
@@ -180,22 +213,49 @@ def check_ingredient_codes(db: Session, codes: Collection[str]) -> None:
         )
 
 
-def save_ingredients(db: Session, product_id: UUID) -> list[ReadIngredient]:
-    """상품의 raw_ingredients를 읽어 product_ingredients를 새로 채운다. 예전 줄은 지운다.
-
-    저장한 줄을 돌려준다. 빈 목록이면 상품에 원료가 적혀 있지 않은 것이다.
-    """
-    # 같은 상품을 동시에 읽어도 줄이 두 번 들어가지 않게 끝날 때까지 상품을 잠근다
-    product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
+def read_with_saved_aliases(db: Session, raw_ingredients: str) -> list[ReadIngredient]:
+    """DB의 원료 사전으로 원료를 읽는다. 저장하지 않는다."""
     aliases = {row.alias: row.ingredient_code for row in db.scalars(select(IngredientAlias))}
-    if not aliases:  # 사전이 비면 모든 원료가 "모름"으로 저장된다
+    if not aliases:  # 사전이 비면 모든 원료가 "모름"이 된다
         raise ValueError(
             "원료 사전이 비어 있습니다. 먼저 uv run python -m app.products.aliases 를 실행하세요."
         )
-    rows = read_ingredients(product.raw_ingredients or "", aliases)
+    return read_ingredients(raw_ingredients, aliases)
+
+
+def save_ingredients(
+    db: Session, product_id: UUID, confirmed: list[ReadIngredient] | None = None
+) -> list[ReadIngredient]:
+    """상품의 raw_ingredients를 읽어 product_ingredients를 새로 채운다. 예전 줄은 지운다.
+
+    저장한 줄을 돌려준다. 빈 목록이면 상품에 원료가 적혀 있지 않은 것이다.
+    confirmed는 사람이 확인한 결과다. 그 뒤에 사전이 바뀌어 결과가 달라졌으면 저장하지 않는다.
+    """
+    # 같은 상품을 동시에 읽어도 줄이 두 번 들어가지 않게 끝날 때까지 상품을 잠근다
+    product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
+    rows = read_with_saved_aliases(db, product.raw_ingredients or "")
+    if confirmed is not None and rows != confirmed:
+        raise ValueError(
+            "확인하는 동안 원료 사전이 바뀌어 저장하지 않았습니다. 다시 실행해 확인해 주세요."
+        )
     check_ingredient_codes(db, {row.ingredient_code for row in rows if row.ingredient_code})
 
     db.execute(delete(ProductIngredient).where(ProductIngredient.product_id == product_id))
     db.add_all(ProductIngredient(product_id=product_id, **row._asdict()) for row in rows)
     db.commit()
     return rows
+
+
+def save_label_ingredients(
+    db: Session, product_id: UUID, raw_ingredients: str, confirmed: list[ReadIngredient]
+) -> list[ReadIngredient]:
+    """사람이 확인한 사진 속 원료 글자와 원료를 상품에 저장한다.
+
+    이미 원료가 적힌 상품은 덮어쓰지 않는다. "상세페이지 참조"처럼 안내만 적힌 글은 원료가 아니다.
+    """
+    product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
+    if split_ingredients(product.raw_ingredients or ""):
+        raise ValueError("이미 원료가 적힌 상품이라 저장하지 않았습니다.")
+    product.raw_ingredients = raw_ingredients
+    db.flush()  # save_ingredients가 상품을 다시 읽으므로 먼저 보낸다
+    return save_ingredients(db, product_id, confirmed)

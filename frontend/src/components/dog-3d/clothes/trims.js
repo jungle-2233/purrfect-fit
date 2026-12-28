@@ -113,7 +113,7 @@ export function makePockets(
   /** 주머니 가운데 [x0, y0]에서 아래로 drop만큼 떨어진 곳에 w × h 크기의 천을 덧댄다 */
   const sewOn = (on, [x0, y0], drop, w, h, lift, round, belly) => {
     const n = CELLS + 1,
-      part = emptyPart(n, n, [0, 1], { open: true });
+      part = emptyPart(n, n, [0, 1], { open: true, sewn: [frameOf(n, 1.7)] });
     for (let i = 0; i < n; i++)
       for (let j = 0; j < n; j++) {
         // 가장자리의 칸은 촘촘하게 두고, 모서리는 둥글게 오므린다
@@ -145,5 +145,18 @@ export function makePockets(
       ? [base, sewOn(patches[n], middle, top, w * FLAP_WIDER, flap, lift * 2 + 0.0008, 2, 0.0012)]
       : [base];
   });
+}
+/** n×n칸 조각의 가장자리에서 far칸 안쪽을 한 바퀴 도는 길 */
+function frameOf(n, far) {
+  const [a, b] = [far, n - 1 - far],
+    line = (from, to) => Array.from({ length: n }, (_, k) => from.map((v, i) => mix(v, to[i], k / (n - 1)))),
+    corners = [
+      [a, a],
+      [b, a],
+      [b, b],
+      [a, b],
+      [a, a],
+    ];
+  return corners.slice(1).flatMap((to, k) => line(corners[k], to).slice(k ? 1 : 0));
 }
 const ease = (t) => mix(t, smooth(0, 1, clamp(t, 0, 1)), 0.6);

@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
+from app.products.convert_tags import convert_tags
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.products.tags import validate_tags
 from app.seller.models import SellerProductConfig, SellerStore
 
 
@@ -186,3 +188,80 @@ def test_query_length(client, field, limit):
 @pytest.mark.parametrize("suffix", ["?page=0", "?sort=invalid", "/invalid"])
 def test_bad_request(client, suffix):
     assert client.get("/api/products" + suffix).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        ["no_leg_insertion", "leg_insertion"],
+        ["all_in_one", "no_leg_insertion"],
+        ["thickness_thin", "thickness_thick"],
+        ["방수"],
+        ["winter", "winter"],
+    ],
+)
+def test_invalid_tags(tags):
+    with pytest.raises(ValueError):
+        validate_tags(tags)
+
+
+def test_tag_conversion(client, db):
+    store = SellerStore(store_name="태그 테스트")
+    db.add(store)
+    db.flush()
+
+    def sample(key, name, tags, active=True):
+        product = Product(
+            name=name,
+            brand="테스트",
+            price=123,
+            category="clothes",
+            tags=tags,
+            s3_key=f"products/{key}/main.png",
+            is_active=active,
+        )
+        db.add(product)
+        db.flush()
+        config = SellerProductConfig(
+            product_id=product.id,
+            store_id=store.id,
+            sale_status="on_sale" if active else "pending_review",
+            search_keywords=["에어메쉬"],
+        )
+        db.add(config)
+        db.flush()
+        return product, config
+
+    harness, _ = sample(
+        "baileypet", "베일리 소프트 에어 하네스", ["산책용", "숨쉬는메쉬", "기관지보호"]
+    )
+    snack, _ = sample("jogong", "조공 닭가슴살 동결건조 트릿 120g", ["훈련간식", "동결건조"])
+    vest, config = sample("vest", "포근 누빔 플리스 베스트", ["가을겨울"], False)
+    other, _ = sample("other", "기타", ["방수", "겨울", "치킨"])
+
+    def check(product, queries, visible=True):
+        for query in queries:
+            items = client.get("/api/products", params={"q": query}).json()["items"]
+            assert (str(product.id) in {p["productId"] for p in items}) == visible, query
+
+    for converted in (False, True):
+        if converted:
+            convert_tags(db)
+            assert convert_tags(db) == 0
+            assert client.get(f"/api/products/{harness.id}").json()["tags"] == [
+                "walking",
+                "breathable_mesh",
+            ]
+            check(harness, ["통기성 메쉬"])
+            check(snack, ["훈련용 간식"])
+        check(harness, ["산책용", "산책", "숨쉬는메쉬"])
+        check(harness, ["에어메쉬"], False)
+        check(snack, ["훈련간식"])
+        check(other, ["방수", "치킨"])
+        check(other, ["닭", "waterproof", "가을"], False)
+        check(vest, ["가을겨울", "가을"], False)
+        vest.is_active, config.sale_status = True, "on_sale"
+        db.flush()
+        check(vest, ["가을겨울", "가을"])
+        vest.is_active, config.sale_status = False, "pending_review"
+        db.flush()

@@ -1,3 +1,4 @@
+import { tagLabels } from "@/entities/product/tags";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -51,7 +52,7 @@ export async function ProductDetail({ productId }: { productId: string }) {
             <h1 className="mt-2 text-3xl font-black lg:text-4xl">{item.name}</h1>
             <p className="mt-3 border-b border-surface-border pb-5 text-2xl font-bold">{item.price}</p>
             {!vest && <div className="mt-5 space-y-3">
-              <p className="text-sm text-safe">{item.tags.join(" · ")}</p>
+              <p className="text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
               {review && <p>예시 후기 요약 · {review}</p>}
             </div>}
             <ProductOptions item={item}>
