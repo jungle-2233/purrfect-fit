@@ -7,7 +7,7 @@ import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { productImage } from "@/entities/product/api";
-import { foundItems, talkNotice, type TalkNoticeText } from "../talkNotice";
+import { talkNotice, type TalkNoticeText } from "../talkNotice";
 import { getTalk, NO_TALK, resetTalk, stopTurn, subscribeTalk, type Turn } from "../talkStore";
 
 // 대화 화면에서는 필요 없고, 입력이나 결제에 집중하는 화면과 판매자 화면에서는 방해가 된다.
@@ -43,7 +43,7 @@ function Picking({ text, label }: { text: string; label: string }) {
 }
 
 function Finished({ turn, notice }: { turn: Turn; notice: TalkNoticeText }) {
-  const pictures = turn.status === "answered" ? foundItems(turn.answer).slice(0, 2) : [];
+  const pictures = turn.status === "answered" ? (turn.answer.result?.recommended ?? []).slice(0, 2) : [];
   return (
     <div className={`${PILL} bg-white pr-1.5 text-foreground ${notice.kind === "reply" ? "ring-2 ring-brand" : ""}`}>
       <Link href="/pet-agent" className="flex min-w-0 items-center gap-3">

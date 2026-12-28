@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { ApiError } from "@/lib/apiClient";
-import { fetchChatSession, sendClothingTurn } from "../api";
+import { nextPanel } from "../recommendationPanel";
+import { fetchChatSession, sendShoppingTurn } from "../shoppingApi";
 import {
   enterTalk, getTalk, isTalkOpen, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
@@ -54,6 +55,11 @@ function dropSession(owner: string) {
   patchTalk({ sessionId: undefined, conversation: NO_CONVERSATION });
 }
 
+/** 상품 목록만 닫는다. 대화는 그대로 둔다. */
+function hideResults() {
+  patchTalk({ panel: null });
+}
+
 async function send(text: string, restoreDraft: (draft: string) => void) {
   const { owner, petId, turn, sessionId, isRestoring } = getTalk();
   if (!text || !owner || isRestoring || turn?.status === "sending") return;
@@ -64,11 +70,12 @@ async function send(text: string, restoreDraft: (draft: string) => void) {
   const signal = startRequest();
   markSending(text);
   try {
-    const answer = await sendClothingTurn(petId, text, signal, sessionId);
+    const answer = await sendShoppingTurn(petId, text, signal, sessionId);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     rememberChatSession(owner, answer.sessionId);
     patchTalk({
+      panel: nextPanel(getTalk().panel, answer),
       sessionId: answer.sessionId,
       conversation: {
         messages: [
@@ -82,6 +89,8 @@ async function send(text: string, restoreDraft: (draft: string) => void) {
     });
   } catch (error) {
     if (signal.aborted) return;
+    // 인증·세션이 달라진 뒤에는 이전 상품을 장바구니에 담을 수 없도록 비운다.
+    if (error instanceof ApiError && [401, 404, 409].includes(error.status)) patchTalk({ panel: null });
     let message = "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
     if (error instanceof ApiError && error.status === 409 && sessionId) {
       // 충돌한 문장을 바뀐 조건으로 자동 재전송하지 않는다.
@@ -112,18 +121,20 @@ async function send(text: string, restoreDraft: (draft: string) => void) {
 }
 
 /** 대화 화면이 쓰는 대화. 화면을 떠나도 보낸 질문의 답은 계속 기다린다. */
-export function useClothingTurn(petId: string | null, owner: string | null) {
+export function useShoppingTurn(petId: string | null, owner: string | null) {
   const talk = useSyncExternalStore(subscribeTalk, getTalk, () => NO_TALK);
   // 떠나는 화면과 알림이 한꺼번에 바뀌도록 화면을 그리기 전에 처리한다
   useLayoutEffect(() => (owner ? openTalk(owner, petId) : undefined), [owner, petId]);
 
   const isMine = owner !== null && talk.owner === owner;
-  const { turn, conversation } = isMine ? talk : NO_TALK;
+  const { turn, panel, conversation } = isMine ? talk : NO_TALK;
   const previousMessages = turn?.status === "answered" || turn?.status === "restored"
     ? conversation.messages.slice(0, -2)
     : conversation.messages;
   return {
     turn,
+    panel,
+    hideResults,
     isRestoring: Boolean(petId && owner && (!isMine || talk.isRestoring)),
     previousMessages,
     activeConditions: conversation.activeConditions,

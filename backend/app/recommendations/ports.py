@@ -1,6 +1,7 @@
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -28,6 +29,7 @@ from app.reviews.models import Review, ReviewSummary
 from app.seller.models import SellerProductConfig
 from app.size_verdicts.schemas import SizeVerdict
 from app.size_verdicts.service import judge_product
+from app.snack_verdicts.schemas import Reason
 from app.snack_verdicts.service import EDIBLE
 from app.snack_verdicts.service import judge_allergy as judge_snack_product
 
@@ -75,6 +77,8 @@ class SizeResult:
     availability: SizeAvailability | None = None
     missing_dog_parts: list[str] = field(default_factory=list)
     missing_product_parts: list[str] = field(default_factory=list)
+    limiting_part: Literal["neck", "chest", "back"] | None = None
+    slack_cm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,7 @@ class AllergyResult:
     matched_ingredients: list[str] = field(default_factory=list)
     unknown_ingredients: list[str] = field(default_factory=list)
     reason: str = ""
+    reason_code: Reason | None = None
 
 
 @dataclass(frozen=True)
@@ -278,12 +283,15 @@ def _choose_purchasable_fit(product: ProductDetail, sizes: list[SizeVerdict]) ->
 
 
 def _size_for_purchase(size: SizeVerdict, availability: SizeAvailability) -> SizeResult:
+    slack = None
+    limiting_part = None
     if availability == "available":
-        parts = ((size.neck, "목둘레"), (size.chest, "가슴둘레"), (size.back, "등길이"))
+        parts = ((size.neck, "neck"), (size.chest, "chest"), (size.back, "back"))
         allowances = [
             (value, label) for part, label in parts if (value := part.slack_cm) is not None
         ]
-        slack, label = min(allowances, key=lambda allowance: allowance[0])
+        slack, limiting_part = min(allowances, key=lambda allowance: allowance[0])
+        label = PART_LABELS[f"{limiting_part}_cm"]
         reason = f"{size.size_label} 사이즈 · {label} {slack:g}cm 여유 · 구매 가능"
     elif availability == "unlinked":
         reason = f"{size.size_label}은 맞지만 치수표와 구매 옵션의 연결을 확인할 수 없어요."
@@ -296,6 +304,8 @@ def _size_for_purchase(size: SizeVerdict, availability: SizeAvailability) -> Siz
         reason=reason,
         is_recommended_size_sold_out=availability == "sold_out",
         availability=availability,
+        limiting_part=limiting_part,
+        slack_cm=slack,
     )
 
 
@@ -373,6 +383,7 @@ def _judge_registered_allergy(product: ProductDetail, pet: PetRead | None) -> Al
         status="unknown",
         unknown_ingredients=unknown,
         reason=reasons.get(verdict.reason or "", "원료 알레르기를 확인할 수 없습니다."),
+        reason_code=verdict.reason,
     )
 
 
@@ -403,6 +414,7 @@ def _judge_requested_exclusions(
             status="unknown",
             unknown_ingredients=["원료 미기재"],
             reason="상품 원료 정보를 확인할 수 없습니다.",
+            reason_code="no_ingredients",
         )
 
     if not entries:
@@ -410,6 +422,7 @@ def _judge_requested_exclusions(
             status="unknown",
             unknown_ingredients=[product.raw_ingredients or "원료 미기재"],
             reason="상품 원료 표기를 확인할 수 없습니다.",
+            reason_code="unread_ingredient",
         )
 
     matched: list[str] = []
@@ -438,12 +451,14 @@ def _judge_requested_exclusions(
             status="unknown",
             unknown_ingredients=unknown,
             reason="닭 알레르기가 있어 계란 원료는 보호자 확인이 필요합니다.",
+            reason_code="egg_with_chicken",
         )
     if unknown:
         return AllergyResult(
             status="unknown",
             unknown_ingredients=unknown,
             reason=f"미확인 원료 표기: {', '.join(unknown)}",
+            reason_code="unread_ingredient",
         )
     return AllergyResult(status="safe", reason="확인된 요청 제외 원료 없음")
 
@@ -703,17 +718,33 @@ def load_visible_products(
     return records
 
 
+def build_shopping_ports(db: Session) -> DomainPorts:
+    """대화에서는 구매 이력과 후기 순위를 적용하지 않고 현재 옵션을 재확인한다."""
+    aliases = load_alias_map(db)
+    return DomainPorts(
+        judge_size=lambda record, pet: judge_size_via_service(
+            record, pet, check_purchase_option=True,
+        ),
+        judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
+            record, pet, extra, aliases,
+        ),
+        read_reviews=lambda record, pet: ReviewResult(0, 0, None, None, True),
+        read_purchase=lambda record: PurchaseResult(
+            is_purchased=False, is_consumable=record.detail.category in CONSUMABLE_CATEGORIES,
+        ),
+    )
+
+
 def build_db_ports(
     db: Session,
     user_id: UUID,
     *,
-    clothing_turn: bool = False,
     check_purchase_option: bool = False,
     reviews: dict[UUID, ReviewResult] | None = None,
 ) -> DomainPorts:
     """reviews = 미리 한 번에 읽어 둔 후기. 주면 상품마다 DB를 부르지 않는다"""
     alias_map = load_alias_map(db)
-    purchased_ids = set() if clothing_turn else set(
+    purchased_ids = set(
         db.scalars(
             select(OrderItem.product_id)
             .join(Order, Order.id == OrderItem.order_id)
@@ -731,15 +762,13 @@ def build_db_ports(
     no_reviews = ReviewResult(0, 0, None, None, True)
 
     def read_reviews(record: ProductRecord, pet: PetRead | None) -> ReviewResult:
-        if clothing_turn:
-            return no_reviews
         if reviews is not None:
             return reviews.get(record.detail.product_id, no_reviews)
         return _read_reviews_from_db(db, record, pet)
 
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
-            record, pet, check_purchase_option=clothing_turn or check_purchase_option
+            record, pet, check_purchase_option=check_purchase_option
         ),
         judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
             record, pet, extra, alias_map

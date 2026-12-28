@@ -24,7 +24,11 @@ test("입혀보기 버튼이 있는 옷만 보이는 순서대로 고른다", ()
     { productId: "옷2", category: "clothes", actionLabel: "입혀보기" },
   ];
   assert.deepEqual(tryOnIds("recommend", products), ["옷1", "옷2"]);
-  const answer = { result: { recommended: [{ productId: "a" }], needsCheck: [{ productId: "b" }], excluded: [{ productId: "c" }] } };
+  const answer = { result: {
+    recommended: [{ productId: "a", category: "clothes" }, { productId: "식기", category: "living" }],
+    needsCheck: [{ productId: "간식", category: "snack" }, { productId: "b", category: "clothes" }],
+    excluded: [{ productId: "c", category: "clothes" }],
+  } };
   assert.deepEqual(tryOnIds("results", products, answer), ["a", "b"]);
   assert.deepEqual(tryOnIds("results", products), []);
   assert.deepEqual(tryOnIds("closet", products, answer), ["옷1", "옷2"]);

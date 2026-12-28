@@ -45,14 +45,15 @@ def _visible_products():
 def search_candidate_products(
     db: Session,
     *,
-    category: str,
+    category: str | None,
     query: str = "",
     budget: int | None = None,
     required_tags: Collection[str] = (),
 ) -> list[UUID]:
     """검색어, 필수 태그 전체, 기본가 상한을 만족하는 모든 후보 ID를 조회한다."""
     stmt = _matching_products(query).with_only_columns(Product.id)
-    stmt = stmt.where(Product.category == category)
+    if category is not None:
+        stmt = stmt.where(Product.category == category)
     if budget is not None:
         stmt = stmt.where(Product.price <= budget)
     if required_tags:

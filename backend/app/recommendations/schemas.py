@@ -4,12 +4,15 @@ from uuid import UUID
 from pydantic import Field, StringConstraints
 
 from app.core.schemas import ApiModel
-from app.products.schemas import ProductPage
+from app.snack_verdicts.schemas import Reason
 
 BucketKind = Literal["recommended", "needs_check", "excluded"]
 SizeStatus = Literal["fit", "ambiguous", "unfit", "unknown", "not_applicable"]
 AllergyStatus = Literal["safe", "has", "unknown", "not_applicable"]
-ClothingPurpose = Literal["general", "walking"]
+SearchPurpose = Literal["general", "walking"]
+PreferenceChecks = dict[
+    Literal["leg_insertion", "rustling", "thickness_thick"], Literal["conflict", "unknown"]
+]
 SizeAvailability = Literal["available", "sold_out", "unlinked"]
 ProductTab = Literal["clothes", "harness", "food", "snack", "gear"]  # 콩이 화면의 종류 탭
 
@@ -21,23 +24,39 @@ class ReviewSummaryItem(ApiModel):
     review_ids: list[str] = Field(default_factory=list)
 
 
-class SizeJudgmentView(ApiModel):
+class ShoppingSize(ApiModel):
     status: SizeStatus
     recommended_size_id: UUID | None = None
     recommended_size_label: str | None = None
     closest_size_id: UUID | None = None
     closest_size_label: str | None = None
-    reason: str
-    is_recommended_size_sold_out: bool = False
     availability: SizeAvailability | None = None
     missing_dog_parts: list[str] = Field(default_factory=list)
     missing_product_parts: list[str] = Field(default_factory=list)
+    limiting_part: Literal["neck", "chest", "back"] | None = None
+    slack_cm: float | None = None
 
 
-class AllergyJudgmentView(ApiModel):
+class SizeJudgmentView(ShoppingSize):
+    limiting_part: Literal["neck", "chest", "back"] | None = Field(default=None, exclude=True)
+    slack_cm: float | None = Field(default=None, exclude=True)
+    reason: str
+    is_recommended_size_sold_out: bool = False
+
+
+class ShoppingAllergy(ApiModel):
     status: AllergyStatus
+    registered_status: Literal["unknown", "none", "has"] | None = None
     matched_ingredients: list[str] = Field(default_factory=list)
     unknown_ingredients: list[str] = Field(default_factory=list)
+    reason_code: Reason | None = None
+    checked_exclusions: list[str] = Field(default_factory=list)
+
+
+class AllergyJudgmentView(ShoppingAllergy):
+    registered_status: Literal["unknown", "none", "has"] | None = Field(default=None, exclude=True)
+    reason_code: Reason | None = Field(default=None, exclude=True)
+    checked_exclusions: list[str] = Field(default_factory=list, exclude=True)
     reason: str
 
 
@@ -59,7 +78,7 @@ class PurchaseStatusView(ApiModel):
     label: str | None = None
 
 
-class EvaluatedProductView(ApiModel):
+class ShoppingProduct(ApiModel):
     product_id: UUID
     name: str
     brand: str
@@ -70,6 +89,16 @@ class EvaluatedProductView(ApiModel):
     is_sold_out: bool = False
     tags: list[str] = Field(default_factory=list)
     bucket: BucketKind
+    size: ShoppingSize
+    allergy: ShoppingAllergy
+    matched_likes: list[str] = Field(default_factory=list)
+    preference_checks: PreferenceChecks = Field(default_factory=dict)
+
+
+class EvaluatedProductView(ShoppingProduct):
+    # 홈과 목록의 기존 응답은 그대로 유지한다. 채팅은 ShoppingProduct로 직렬화한다.
+    matched_likes: list[str] = Field(default_factory=list, exclude=True)
+    preference_checks: PreferenceChecks = Field(default_factory=dict, exclude=True)
     reasons: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     conflict_reasons: list[str] = Field(default_factory=list)
@@ -112,22 +141,27 @@ class FirstScreenView(ApiModel):
     products: list[FirstScreenProduct] = Field(default_factory=list)  # 탭마다 보여 줄 순서
 
 
-class ClothingTurnRequest(ApiModel):
+class ShoppingTurnRequest(ApiModel):
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None
 
 
-class ClothingTurnResponse(ApiModel):
-    status: Literal["evaluated", "searched", "clarification"]
+class ShoppingResults(ApiModel):
+    recommended: list[ShoppingProduct]
+    needs_check: list[ShoppingProduct]
+    excluded: list[ShoppingProduct]
+
+
+class ShoppingTurnResponse(ApiModel):
+    status: Literal["evaluated", "clarification"]
     pet_id: UUID
     reply: str
+    quick_replies: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
     active_conditions: list[str] = Field(default_factory=list)
-    result: RecommendationResultView | None = None
-    catalog_matches: ProductPage | None = None
-    next_action: str | None = None
-    session_id: UUID | None = None
+    result: ShoppingResults | None = None
+    session_id: UUID
 
 
 class ChatMessageView(ApiModel):

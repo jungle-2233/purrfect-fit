@@ -32,7 +32,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.usage import RunUsage
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.core.config import Settings, settings
 
@@ -318,6 +318,7 @@ async def run_agent_guarded[TDeps, TOutput](
     model: Model | str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     purpose: str = "ai_call",
+    usage_limits: UsageLimits | None = None,
 ) -> AiRunResult[TOutput]:
     """호출자가 만든 Agent를 타임아웃·메타데이터 로깅·예외 정규화 가드 아래 실행한다."""
     if timeout_seconds <= 0:
@@ -325,6 +326,8 @@ async def run_agent_guarded[TDeps, TOutput](
 
     model_name = _resolve_model_label(model, agent)
     run_kwargs: dict[str, Any] = {}
+    if usage_limits is not None:
+        run_kwargs["usage_limits"] = usage_limits
     if deps is not None:
         run_kwargs["deps"] = deps
     if message_history is not None:

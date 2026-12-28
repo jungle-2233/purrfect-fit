@@ -1,5 +1,5 @@
 import { getAuthSnapshot, subscribeAuth } from "@/entities/session/sessionStore";
-import type { ChatMessage, ClothingTurnResponse } from "./types";
+import type { ChatMessage, ShoppingTurnResponse } from "./types";
 
 // 대화 화면 밖에 두어, 다른 화면을 보는 동안에도 답을 기다린다. 새로고침하거나 탭을 닫으면 사라진다.
 // 모든 화면이 불러오는 파일이라 서버 호출 코드(api.ts)는 가져오지 않는다.
@@ -7,7 +7,7 @@ import type { ChatMessage, ClothingTurnResponse } from "./types";
 export type Turn =
   | { status: "needs_profile"; text: string }
   | { status: "sending"; text: string }
-  | { status: "answered"; text: string; answer: ClothingTurnResponse }
+  | { status: "answered"; text: string; answer: ShoppingTurnResponse }
   | { status: "restored"; text: string; reply: string; conflict?: boolean }
   | { status: "failed"; text: string; message: string };
 
@@ -21,13 +21,15 @@ interface Talk {
   owner: string | null;
   petId: string | null;
   turn: Turn | null;
+  /** 보여 줄 상품 목록. 되묻는 답이 와도 앞에서 찾은 상품은 남는다. */
+  panel: ShoppingTurnResponse | null;
   conversation: Conversation;
   sessionId?: string;
   isRestoring: boolean;
 }
 
 export const NO_CONVERSATION: Conversation = { messages: [], activeConditions: [] };
-export const NO_TALK: Talk = { owner: null, petId: null, turn: null, conversation: NO_CONVERSATION, isRestoring: false };
+export const NO_TALK: Talk = { owner: null, petId: null, turn: null, panel: null, conversation: NO_CONVERSATION, isRestoring: false };
 
 let talk = NO_TALK;
 let turnBefore: Turn | null = null; // 보내기 전 화면. 멈추면 여기로 돌아간다
