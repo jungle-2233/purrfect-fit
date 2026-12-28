@@ -1,10 +1,10 @@
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
@@ -124,7 +124,7 @@ def compute_bayesian_score(good_count: int, sample_count: int) -> float | None:
     return round(numerator / denominator, 4)
 
 
-def _is_shoe(record: ProductRecord) -> bool:
+def is_shoe(record: ProductRecord) -> bool:
     if record.category_detail == "신발":
         return True
     return "신발" in record.detail.name
@@ -134,7 +134,7 @@ def should_judge_size(record: ProductRecord) -> bool:
     """product_sizes가 있거나 의류(신발 제외)인 상품만 사이즈 판정 대상으로 본다."""
     if record.detail.sizes:
         return True
-    return record.detail.category == "clothes" and not _is_shoe(record)
+    return record.detail.category == "clothes" and not is_shoe(record)
 
 
 def _is_size_sold_out(product: ProductDetail, size_id: UUID | None) -> bool:
@@ -480,6 +480,60 @@ def _parse_summary_items(raw_items: object) -> list[ReviewSummaryItem]:
     return items
 
 
+def _is_similar_weight(review: Review, weight_kg: float) -> bool:
+    return review.weight_kg is not None and round(abs(review.weight_kg - weight_kg) * 10) <= int(
+        SIMILAR_WEIGHT_KG * 10
+    )
+
+
+def _count_reviews(similar: list[Review]) -> ReviewResult:
+    # sample_count는 서로 다른 강아지 수(pet_id 없는 수집 후기는 건수로 계산)
+    seen_dogs: set[str] = set()
+    good_dogs: set[str] = set()
+    for review in similar:
+        dog_key = f"pet:{review.pet_id}" if review.pet_id else f"review:{review.id}"
+        seen_dogs.add(dog_key)
+        if _classify_review_sentiment(review) is True:
+            good_dogs.add(dog_key)
+
+    sample_count = len(seen_dogs)
+    good_count = len(good_dogs)
+    return ReviewResult(
+        sample_count=sample_count,
+        good_count=good_count,
+        satisfaction_rate=round(good_count / sample_count, 4) if sample_count > 0 else None,
+        ranking_score=compute_bayesian_score(good_count, sample_count),
+        is_insufficient=sample_count < MIN_REVIEW_SAMPLE,
+        source_review_ids=[str(review.id) for review in similar],
+    )
+
+
+def read_similar_reviews(
+    db: Session, product_ids: list[UUID], pet: PetRead
+) -> dict[UUID, ReviewResult]:
+    """여러 상품의 비슷한 아이 후기를 한 번에 센다. 후기가 있는 상품만 담고, 요약은 읽지 않는다."""
+    if pet.weight_kg is None:
+        return {}
+    around = SIMILAR_WEIGHT_KG + 0.1  # DB에서 넉넉히 좁히고, 정확한 비교는 아래에서 한다
+    reviews = db.scalars(
+        select(Review)
+        .options(
+            load_only(
+                Review.product_id, Review.pet_id, Review.weight_kg, Review.answers, Review.rating
+            )
+        )
+        .where(
+            Review.product_id.in_(product_ids),
+            Review.weight_kg.between(pet.weight_kg - around, pet.weight_kg + around),
+        )
+    )
+    by_product: dict[UUID, list[Review]] = defaultdict(list)
+    for review in reviews:
+        if _is_similar_weight(review, pet.weight_kg):
+            by_product[review.product_id].append(review)
+    return {product_id: _count_reviews(similar) for product_id, similar in by_product.items()}
+
+
 def _read_reviews_from_db(
     db: Session,
     record: ProductRecord,
@@ -497,37 +551,10 @@ def _read_reviews_from_db(
     all_reviews = db.scalars(
         select(Review).where(Review.product_id == record.detail.product_id)
     ).all()
-    similar = [
-        review
-        for review in all_reviews
-        if review.weight_kg is not None
-        and round(abs(review.weight_kg - pet.weight_kg) * 10) <= int(SIMILAR_WEIGHT_KG * 10)
-    ]
-
-    # sample_count는 서로 다른 강아지 수(pet_id 없는 수집 후기는 건수로 계산)
-    seen_dogs: set[str] = set()
-    good_dogs: set[str] = set()
-    for review in similar:
-        dog_key = f"pet:{review.pet_id}" if review.pet_id else f"review:{review.id}"
-        seen_dogs.add(dog_key)
-        if _classify_review_sentiment(review) is True:
-            good_dogs.add(dog_key)
-
-    sample_count = len(seen_dogs)
-    good_count = len(good_dogs)
-    is_insufficient = sample_count < MIN_REVIEW_SAMPLE
-    satisfaction_rate = round(good_count / sample_count, 4) if sample_count > 0 else None
-    ranking_score = compute_bayesian_score(good_count, sample_count)
-
-    if is_insufficient:
-        return ReviewResult(
-            sample_count=sample_count,
-            good_count=good_count,
-            satisfaction_rate=satisfaction_rate,
-            ranking_score=ranking_score,
-            is_insufficient=True,
-            source_review_ids=[str(review.id) for review in similar],
-        )
+    similar = [review for review in all_reviews if _is_similar_weight(review, pet.weight_kg)]
+    counted = _count_reviews(similar)
+    if counted.is_insufficient:
+        return counted
 
     summary = db.scalars(
         select(ReviewSummary)
@@ -538,19 +565,15 @@ def _read_reviews_from_db(
         .order_by(ReviewSummary.created_at.desc())
     ).first()
 
-    return ReviewResult(
-        sample_count=sample_count,
-        good_count=good_count,
-        satisfaction_rate=satisfaction_rate,
-        ranking_score=ranking_score,
-        is_insufficient=False,
+    return replace(
+        counted,
         pros=_parse_summary_items(summary.pros) if summary else None,
         cons=_parse_summary_items(summary.cons) if summary else None,
         size_opinion=summary.size_opinion if summary else None,
         source_review_ids=(
             [str(rid) for rid in summary.source_review_ids]
             if summary and isinstance(summary.source_review_ids, list)
-            else [str(review.id) for review in similar]
+            else counted.source_review_ids
         ),
     )
 
@@ -681,8 +704,14 @@ def load_visible_products(
 
 
 def build_db_ports(
-    db: Session, user_id: UUID, *, clothing_turn: bool = False, check_purchase_option: bool = False
+    db: Session,
+    user_id: UUID,
+    *,
+    clothing_turn: bool = False,
+    check_purchase_option: bool = False,
+    reviews: dict[UUID, ReviewResult] | None = None,
 ) -> DomainPorts:
+    """reviews = 미리 한 번에 읽어 둔 후기. 주면 상품마다 DB를 부르지 않는다"""
     alias_map = load_alias_map(db)
     purchased_ids = set() if clothing_turn else set(
         db.scalars(
@@ -699,6 +728,15 @@ def build_db_ports(
         label = "이전 구매" if is_consumable else "보유 중인 상품"
         return PurchaseResult(is_purchased=True, is_consumable=is_consumable, label=label)
 
+    no_reviews = ReviewResult(0, 0, None, None, True)
+
+    def read_reviews(record: ProductRecord, pet: PetRead | None) -> ReviewResult:
+        if clothing_turn:
+            return no_reviews
+        if reviews is not None:
+            return reviews.get(record.detail.product_id, no_reviews)
+        return _read_reviews_from_db(db, record, pet)
+
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
             record, pet, check_purchase_option=clothing_turn or check_purchase_option
@@ -706,10 +744,6 @@ def build_db_ports(
         judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
             record, pet, extra, alias_map
         ),
-        read_reviews=(
-            (lambda record, pet: ReviewResult(0, 0, None, None, True))
-            if clothing_turn
-            else (lambda record, pet: _read_reviews_from_db(db, record, pet))
-        ),
+        read_reviews=read_reviews,
         read_purchase=read_purchase,
     )
