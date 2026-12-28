@@ -9,6 +9,7 @@ import numpy as np
 
 from cover import see_through
 from landmarks import hanging_quad, trace_face, trace_side
+from settle import settle
 from snap import Picture
 from views import on_photo
 
@@ -30,6 +31,7 @@ def fill(reading, photos):
     made, spots = {}, {}
     for side, photo in photos.items():
         spots[side] = Spots(photo, reading[side])
+        told = settle(spots[side], told, side)
         made[side] = _side(spots[side], told) if side == "side" else _face(spots[side], told, side)
     return made | {"details": _details(told, spots, made, main)}
 
@@ -45,6 +47,7 @@ class Spots:
             for part in read["boxes"]
         ]
         self.boxes = dict(reversed(self.every))  # 같은 이름이 여럿이면 먼저 적은 것
+        self.collar = self.belly = None  # 옆모습 사진에서 settle_side.py가 찾은 긴 목의 끝과 배의 선
 
     def within(self, name, spots):
         """네모 안의 자리들(0~1)을 사진의 자리로 바꾼다."""
@@ -106,6 +109,8 @@ def _side(spots, told):
     """옆모습 사진. 목 쪽이 어느 쪽인지는 점의 자리로 안다."""
     worn = told["worn"]
     lines = trace_side(spots.picture, spots.points, worn)
+    if spots.belly is not None:
+        lines["belly"] = spots.belly
     ahead = 1 if lines["neck"][:, 0].mean() > lines["hem"][:, 0].mean() else -1  # 머리가 있는 쪽
     sleeve, covers = None, []
     box = next((spots.boxes[name] for name in ("sleeve_left", "sleeve_right") if name in spots.boxes), None)
@@ -131,7 +136,7 @@ def _side(spots, told):
     return {name: _thousand(line) for name, line in lines.items()} | {
         "facing": "right" if ahead > 0 else "left",
         "worn": worn,
-        "collar": None,
+        "collar": None if spots.collar is None else _thousand(spots.collar),
         "arm": arm,
         "sleeve": None if sleeve is None else _thousand(sleeve),
         "covers": covers,
@@ -139,7 +144,7 @@ def _side(spots, told):
 
 
 def _details(told, spots, made, main):
-    names = ("kind", "sleeves", "legs", "strappy", "plainBelly", "quilt", "fluffy", "thickMm")
+    names = ("kind", "sleeves", "legs", "strappy", "quilt", "fluffy", "thickMm")
     front = spots[main]
     box, point = front.boxes.get, front.points.get
     details = {name: told[name] for name in names}

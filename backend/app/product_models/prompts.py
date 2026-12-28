@@ -96,7 +96,9 @@ _BELLY_POINTS = (
 - hem_middle: the middle of the lower edge of the belly panel, usually the highest point of an arch.
   Directly below it you see the inside of the back panel. It is NOT the bottom of the whole garment.
 - hem_left_quarter, hem_right_quarter: on that same lower edge, halfway from hem_middle
-  to each end."""
+  to each end.
+The box "inside" matters most in this photo: the visible inner side of the back panel. Its top edge
+touches hem_middle. Give it even when the inner side has the same color as the outer side."""
 )
 
 _SIDE_POINTS = """\
@@ -141,7 +143,6 @@ DETAILS = f"""\
 - sleeves: 앞다리를 감싸는 소매가 있으면 true. 구멍만 있거나 어깨끈이면 false.
 - legs: 뒷다리를 감싸는 바짓다리가 있으면 true.
 - strappy: 어깨가 끈으로만 이어져 끈 사이로 배경이 보이면 true.
-- plainBelly: 배 쪽 천이 무늬 없이 한 가지 색이면 true.
 - collar: stand 몸판과 솔기로 나뉜 세운 목이나 목 시보리, flat 목둘레에 접혀 놓인 카라,
   pointed 셔츠처럼 끝이 뾰족한 카라, none 없음. collarFluffy는 카라가 털이면 true.
 - hood: 모자. up 위로 펼쳐져 있음, down 몸판 위로 접혀 있음, none 없음.

@@ -165,6 +165,9 @@ def _side_line(rim, at, side):
         line = rim.past_strap(first, middle, last, -1 if side == "left" else 1)
         if line is not None:
             return line
+    leg = at.get(f"leg_{side}")
+    if leg is not None:  # 다리가 뻗은 곳부터는 솔기를 곧장 내려간다
+        return np.vstack([_side_line(rim, {**at, f"hem_{side}": leg, f"leg_{side}": None}, side), last[None]])
     top, low = at.get(f"sleeve_{side}_top"), at.get(f"sleeve_{side}_bottom")
     if top is not None and low is not None and low[1] - top[1] > SEAM * SIZE:
         parts = [rim.path(first, top), np.stack([top, low]), rim.path(low, last)]

@@ -6,6 +6,7 @@ uv run python -m app.product_models.measure <정답 폴더> [--only 17 165] [--s
 AI가 짚은 점으로 그 서버가 선을 그린다.
 정답 폴더에는 옷마다 <이름>.json이 있다.
 { "photos": { "back": "사진 파일", … }, "reading": 그 서버의 /outline이 돌려주는 것과 같은 모양 }
+reading에 details가 없으면 부품은 재지 않는다.
 사진은 저장소에 넣지 않는다. 옷 한 벌에 AI를 2~3번 부르므로 비용이 든다.
 --only는 적은 이름의 옷만 재고, --save는 AI가 짚은 점과 네모를 옷마다 파일로 남긴다.
 """
@@ -94,10 +95,12 @@ async def _measure_one(
         print(f"{path.stem}: 읽지 못함 ({reason})")
         return None
     shares = {side: overlap(body(read[side]), body(answer[side])) for side in photos}
-    details = same_details(read["details"], answer["details"])
+    details = same_details(read["details"], answer["details"]) if "details" in answer else {}
     wrong = [name for name, is_same in details.items() if not is_same]
     shown = ", ".join(f"{side} {share:.0%}" for side, share in shares.items())
-    print(f"{path.stem}: {shown}, 틀린 부품: {', '.join(wrong) or '없음'}")
+    print(
+        f"{path.stem}: {shown}" + (f", 틀린 부품: {', '.join(wrong) or '없음'}" if details else "")
+    )
     return shares, details
 
 
@@ -120,7 +123,8 @@ async def _main(folder: Path, only: list[str] | None = None, save: Path | None =
         shares = [shares[side] for shares, _ in read if side in shares]
         if shares:
             print(f"{side} 겹침: 평균 {mean(shares):.1%}, 가장 낮은 옷 {min(shares):.1%}")
-    print(f"부품: {mean(mean(details.values()) for _, details in read):.1%} 맞음")
+    if parts := [mean(details.values()) for _, details in read if details]:
+        print(f"부품: {mean(parts):.1%} 맞음")
     print(f"읽지 못한 옷: {len(results) - len(read)}벌")
 
 

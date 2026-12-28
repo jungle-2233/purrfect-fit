@@ -1,7 +1,8 @@
 """상품 사진에서 3D 옷을 만드는 데 쓸 자리와 부품을 읽는다. DB는 모른다.
 
 AI에게는 이름 있는 점 몇 개, 부품을 둘러싼 네모, 부품이 있는지 없는지만 묻는다.
-긴 선을 그리게 하면 자주 어긋난다. 점을 잇는 윤곽, 색, 치수는 tools/dog-clothes가 사진에서 계산한다.
+긴 선을 그리게 하면 자주 어긋난다. 점을 네모와 윤곽에 맞춰 바로잡는 일, 점을 잇는 윤곽, 색, 치수는
+tools/dog-clothes가 사진에서 계산한다.
 사이즈가 맞는지 판정하는 데는 쓰지 않는다.
 """
 
@@ -10,7 +11,7 @@ from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai import Agent, BinaryContent, ModelRetry
+from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext
 
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
@@ -42,6 +43,8 @@ ACROSS = {
     ),
     "side": (("neck_middle", "hem_middle", 0), ("back_middle", "belly_middle", 1)),
 }
+
+WHOLE = 0.88  # 배판의 밑단이 옷 길이의 이만큼보다 아래면 옷의 맨 아래를 짚은 것이다
 
 type Point = list[int]  # [x, y]
 
@@ -92,7 +95,6 @@ class Details(_Answer):
     sleeves: bool
     legs: bool
     strappy: bool
-    plainBelly: bool
     collar: Literal["none", "stand", "flat", "pointed"]
     collarFluffy: bool
     hood: Literal["none", "up", "down"]
@@ -134,13 +136,19 @@ def _places_agent(side: str) -> Agent[None, Places]:
     agent = Agent(output_type=Places, instructions=PLACES[side], retries=1)
 
     @agent.output_validator
-    def check(places: Places) -> Places:
+    def check(context: RunContext[None], places: Places) -> Places:
         """빠진 점이 있거나 위아래를 뒤집어 짚었으면 다시 묻는다."""
-        points = to_marks(places, side).points
+        marks = to_marks(places, side)
+        points = marks.points
         if missing := [name for name in NEEDED[side] if name not in points]:
             raise ModelRetry(f"These points are missing: {', '.join(missing)}")
         if side != "side" and points["neck_middle"][1] >= points["hem_middle"][1]:
             raise ModelRetry("The neck is at the top and the hem is below it. Points are [y, x].")
+        if side == "belly" and context.retry == 0 and _is_whole(marks):
+            raise ModelRetry(
+                "hem_middle is at the bottom of the whole garment. Find the lower edge of the "
+                "belly panel above it, and box the inner side below that edge as inside."
+            )
         return places
 
     return agent
@@ -169,6 +177,15 @@ def to_marks(places: Places, side: str) -> Marks:
             if box[0] < box[2] and box[1] < box[3]
         ],
     )
+
+
+def _is_whole(marks: Marks) -> bool:
+    """배판의 밑단 대신 옷의 맨 아래를 짚었는지. 안쪽 면의 네모가 있으면 그것으로 바로잡는다."""
+    boxes = {part.label: part.box for part in marks.boxes}
+    if "body" not in boxes or "inside" in boxes:
+        return False
+    _, top, _, low = boxes["body"]
+    return marks.points["hem_middle"][1] > top + WHOLE * (low - top)
 
 
 def _is_places(numbers: list[int], count: int) -> bool:

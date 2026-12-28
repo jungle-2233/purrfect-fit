@@ -28,7 +28,7 @@ BACK = {
 }
 BODY = [240, 90, 760, 930]  # [왼쪽, 위, 오른쪽, 아래]
 DETAILS = {
-    **dict.fromkeys(("worn", "sleeves", "legs", "strappy", "plainBelly", "fluffy"), False),
+    **dict.fromkeys(("worn", "sleeves", "legs", "strappy", "fluffy"), False),
     **dict.fromkeys(("collarFluffy", "hoodFluffy", "hoodFurRim", "insideFluffy"), False),
     **dict.fromkeys(("collar", "hood", "hoodEars", "skirt", "quilt"), "none"),
     **{"kind": "tee", "trims": [], "thickMm": 1.5},
@@ -124,6 +124,19 @@ def test_missing_or_upside_down_points_are_asked_again(ai):
         ai += [places(wrong), places()]
         reading = asyncio.run(read_clothes.read_photos({"back": PHOTO}))
         assert (reading.back.points, ai) == (BACK, [])
+
+
+def test_belly_hem_at_the_bottom_is_asked_once_more(ai):
+    belly = BACK | {"hem_middle": [500, 500]}
+    inside = [250, 500, 750, 930]
+    found = [("body", BODY), ("inside", inside)]
+    for first, second in ((places(), places(belly)), (places(), places())):
+        ai += [places(), first, second]
+        reading = asyncio.run(read_clothes.read_photos({"back": PHOTO, "belly": PHOTO}))
+        assert (reading.belly is not None, ai) == (True, [])
+    ai += [places(), places(boxes=found)]  # 안쪽 면의 네모가 있으면 다시 묻지 않는다
+    reading = asyncio.run(read_clothes.read_photos({"back": PHOTO, "belly": PHOTO}))
+    assert (reading.belly.boxes[1].box, ai) == (inside, [])
 
 
 def test_wrong_twice_fails(ai):

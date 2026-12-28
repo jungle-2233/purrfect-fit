@@ -20,7 +20,7 @@ from app.products.models import Product, ProductSize
 PHOTO = Image(b"\xff\xd8\xffphoto", "jpg")
 TEXTURE = base64.b64encode(b"RIFF\x00\x00\x00\x00WEBPVP8 texture").decode()
 DETAILS = {
-    **dict.fromkeys(("worn", "sleeves", "legs", "strappy", "plainBelly", "fluffy"), False),
+    **dict.fromkeys(("worn", "sleeves", "legs", "strappy", "fluffy"), False),
     **dict.fromkeys(("collarFluffy", "hoodFluffy", "hoodFurRim", "insideFluffy"), False),
     **dict.fromkeys(("collar", "hood", "hoodEars", "skirt", "quilt"), "none"),
     **{"kind": "tee", "trims": [], "thickMm": 1.5},

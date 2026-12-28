@@ -35,8 +35,6 @@ def _read_face(picture, read, details, side):
     }
     if side == "belly":
         face["flat"] = True
-        if details.get("plainBelly"):
-            face["plain"] = True
     if details.get("strappy"):
         face["bare"] = True
     for cover in read.get("covers") or []:
