@@ -1,29 +1,48 @@
-import type { MyReview, Purchase } from "./types";
+import type { MyReview, Purchase, SavedReview } from "./types";
 
-const isReview = (value: unknown): value is MyReview => {
-  const review = value as MyReview | null;
-  return (
-    [review?.id, review?.productId, review?.option, review?.purchasedOn, review?.writtenOn, review?.text].every(
-      (field) => typeof field === "string",
-    ) &&
-    Array.isArray(review?.answers) &&
-    review.answers.length > 0 &&
-    review.answers.every((answer) => typeof answer === "string")
-  );
+/** 답 코드와 화면 문구. backend/app/codes/seed.py의 REVIEW_* 분류와 똑같이 맞춘다. 화면에는 적힌 순서대로 보인다. */
+export const CHOICES: Record<string, { code: string; label: string }[]> = {
+  size: [
+    { code: "small", label: "작았어요" },
+    { code: "just_right", label: "딱 맞았어요" },
+    { code: "large", label: "컸어요" },
+  ],
+  appetite: [
+    { code: "well", label: "잘 먹었어요" },
+    { code: "some", label: "조금 먹었어요" },
+    { code: "none", label: "안 먹었어요" },
+  ],
+  satisfaction: [
+    { code: "good", label: "마음에 들어요" },
+    { code: "ok", label: "보통이에요" },
+    { code: "bad", label: "아쉬워요" },
+  ],
+  after_eating: [
+    { code: "fine", label: "괜찮았어요" },
+    { code: "upset", label: "탈이 났어요" },
+    { code: "unsure", label: "잘 모르겠어요" },
+  ],
+  comfort: [
+    { code: "comfortable", label: "편해했어요" },
+    { code: "awkward", label: "조금 어색해했어요" },
+    { code: "disliked", label: "싫어했어요" },
+  ],
 };
 
-/** 저장된 값이 깨져 있으면 그 후기만 뺀다. */
-export function parseReviews(raw: string | null): MyReview[] {
-  try {
-    const data: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(data) ? data.filter(isReview) : [];
-  } catch {
-    return [];
-  }
+/** 저장된 답을 화면 문구로 바꾼다. 모르는 속성이나 코드는 뺀다. */
+export function answerLabels(answers: Record<string, string>): string[] {
+  return Object.entries(CHOICES).flatMap(([name, choices]) => choices.find(({ code }) => code === answers[name])?.label ?? []);
+}
+
+/** 후기에 그 구매의 상품 이름과 옵션을 붙인다. */
+export function toMyReviews(saved: SavedReview[], purchases: Purchase[]): MyReview[] {
+  return saved.map(({ orderItemId, answers, ...review }) => {
+    const purchase = purchases.find(({ id }) => id === orderItemId);
+    return { ...review, name: purchase?.name ?? "", option: purchase?.option ?? "", answers: answerLabels(answers) };
+  });
 }
 
 /** 산 상품 중 아직 후기를 쓰지 않은 것 */
-export function withoutReview(purchases: Purchase[], reviews: MyReview[]): Purchase[] {
-  const written = new Set(reviews.map(({ id }) => id));
-  return purchases.filter(({ id }) => !written.has(id));
+export function withoutReview(purchases: Purchase[]): Purchase[] {
+  return purchases.filter(({ reviewId }) => reviewId === null);
 }
