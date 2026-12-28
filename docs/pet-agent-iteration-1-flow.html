@@ -121,7 +121,7 @@
       <li><span class="step">“옷”</span>보류한 산책 조건과 의류를 합쳐 조회합니다. 예: 산책 조끼 <strong>M · 목둘레 2cm 여유 · 구매 가능</strong>.</li>
       <li><span class="step">상세에서 M 확인 → 대화 복귀</span>상세는 같은 M이 지금도 맞고 구매 가능한지 확인합니다. 복귀하면 최근 말풍선부터 보이고, 위로 스크롤해 이전 말풍선을 읽을 수 있습니다. 현재 적용 조건은 대화 영역 상단에 고정됩니다.</li>
       <li><span class="step">“그중 도그아이만”</span>콩이·의류·산책은 유지하고 검색어로 도그아이를 더합니다. 현재 카탈로그와 재고로 다시 판정합니다.</li>
-      <li><span class="step">“새 대화” → “옷 찾아줘”</span>콩이는 유지되고 검색은 일반 의류부터 시작합니다. 새 대화 직후 “그중 도그아이만”을 보내면 이어서 볼 검색이 없다고 답합니다.</li>
+      <li><span class="step">대화 메뉴 ⋯ → “새 대화 시작” → “옷 찾아줘”</span>콩이는 유지되고 검색은 일반 의류부터 시작합니다. 새 대화 직후 “그중 도그아이만”을 보내면 이어서 볼 검색이 없다고 답합니다.</li>
     </ol>
     <p class="note"><strong>“추천 상품”</strong>은 펫 에이전트 안의 진열로 이동합니다. 대화가 남아 있어 다음 요청에서 좁힐 수 있습니다. <strong>“새 대화”</strong>는 그 탭이 이어갈 대화를 바꾸는 동작입니다.</p>
   </section>
@@ -163,7 +163,7 @@
       <summary>추천 카드 → 같은 사이즈 검증 → 대화 복귀</summary>
       <p><code>ClothingCard()</code> → <code>/products/{productId}?petId=…&amp;sizeId=…</code> → <code>ProductDetail()</code>이 현재 상품과 옵션을 불러옵니다. <code>RecommendedProductOptions()</code>가 추천받은 반려견인지 확인한 뒤, <code>VerifiedOptions()</code>의 <code>useSizeVerdict()</code>로 <code>/api/pets/{petId}/size-verdicts/{productId}</code>를 다시 읽습니다.</p>
       <p>구매 가능 추천은 같은 <code>sizeId</code>가 여전히 <code>fit</code>이고 해당 옵션에 재고가 있을 때만 <code>ProductOptions()</code>에 초기 사이즈를 넘깁니다. M이 품절이거나 반려견이 다르거나 판정을 가져오지 못하면 자동 선택하지 않습니다. 확인 필요 카드는 <code>check=1</code>과 <code>checkAction</code>으로 진입하며, 같은 반려견 기준으로 확인 사유를 보여주고 옵션을 비워 둡니다.</p>
-      <p>뒤로 가거나 펫 에이전트로 돌아오면 탭에 남은 세션 참조를 사용합니다. <code>useClothingTurn()</code> → <code>fetchChatSession()</code> → <code>GET /api/pet-agent/sessions/{session_id}?petId=…</code>가 텍스트 내역을 읽습니다. 화면에는 최근 두 말풍선만 복원되며, 이전 상품 결과는 저장·복원하지 않습니다. 새 턴에서 다시 조회합니다.</p>
+      <p>뒤로 가거나 펫 에이전트로 돌아오면 탭에 남은 세션 참조를 사용합니다. <code>useClothingTurn()</code> → <code>fetchChatSession()</code> → <code>GET /api/pet-agent/sessions/{session_id}?petId=…</code>가 텍스트 내역을 읽습니다. 전체 대화를 복원하고 최근 답변부터 보여주며, 이전 상품 결과는 저장·복원하지 않습니다. 새 턴에서 다시 조회합니다.</p>
       <p class="sources"><a href="../frontend/src/features/catalog/components/ProductDetail.tsx"><code>ProductDetail.tsx</code></a><a href="../frontend/src/features/catalog/components/RecommendedProductOptions.tsx"><code>RecommendedProductOptions.tsx</code></a><a href="../frontend/src/features/catalog/hooks/useProductOptions.ts"><code>useProductOptions.ts</code></a><a href="../frontend/src/features/pet-agent/hooks/useClothingTurn.ts"><code>useClothingTurn.ts</code></a></p>
     </details>
   </section>

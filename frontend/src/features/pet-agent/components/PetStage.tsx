@@ -36,7 +36,7 @@ interface PetStageProps {
   stageRef: RefObject<HTMLDivElement | null>;
 }
 
-/** 말풍선 아래 강아지 자리: 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼 */
+/** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({ size, stageRef }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -57,7 +57,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
 
   return (
     <>
-      <div ref={stageRef} className="relative h-[410px] scroll-mt-[90px] lg:h-auto lg:min-h-[260px] lg:flex-1">
+      <div ref={stageRef} className="relative h-[240px] scroll-mt-[90px] sm:h-[300px] lg:h-auto lg:min-h-[260px] lg:flex-1">
         <div className="absolute inset-x-0 bottom-0 top-[8px]">
           {isMine && !isWaiting && (
             <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
@@ -118,8 +118,8 @@ export function PetStage({ size, stageRef }: PetStageProps) {
           )}
         </div>
       </div>
-      {/* 테스트용. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 강아지 아래에 놓는다. 지울 때는 dress-test, breed-test 폴더와 함께 지운다. */}
-      <div className="mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
+      {/* 테스트용. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
+      <div className="order-last mt-3 space-y-3 xl:absolute xl:inset-y-0 xl:right-full xl:mr-4 xl:mt-0 xl:w-[88px] xl:overflow-y-auto min-[100rem]:w-[176px] min-[116.25rem]:w-[320px]">
         <DressTestPicker
           clothes={dressTest.clothes}
           worn={dressTest.outfit?.item ?? null}

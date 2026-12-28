@@ -73,6 +73,9 @@ function Workspace({ start, activePet, profileNotice }: {
   } = useRecommendationWorkspace(activePet, start.snapshot);
   const chat = useClothingTurn(activePet?.petId ?? null, start.owner);
   const turn = chat.turn;
+  const isSending = turn?.status === "sending";
+  const resultTurn = turn?.status === "sending" ? turn.previous : turn?.status === "answered" ? turn : undefined;
+  const showingPreviousResult = isSending && resultTurn?.answer.status === "evaluated";
   const [isBrowsingRecommendations, setIsBrowsingRecommendations] = useState(false);
   const showLiveResults = Boolean(turn && turn.status !== "restored" && !isBrowsingRecommendations);
   const view = showLiveResults && demoView !== "closet" ? "results" : demoView;
@@ -134,7 +137,7 @@ function Workspace({ start, activePet, profileNotice }: {
           inputText={inputText}
           onChangeInput={setInputText}
           onSend={() => send()}
-          isSending={turn?.status === "sending"}
+          isSending={isSending}
           onRetry={turn?.status === "failed" && activePet ? () => send(turn.text) : undefined}
           onStartNewChat={activePet && turn ? startNewChat : undefined}
           stageRef={stageRef}
@@ -177,7 +180,7 @@ function Workspace({ start, activePet, profileNotice }: {
             <ProductArea
               view={view}
               arrival={showLiveResults && view === "results" ? "unfold" : arrival}
-              contentKey={`${scenarioId}/${view}/${categoryTab}/${turn?.text ?? ""}`}
+              contentKey={`${scenarioId}/${view}/${categoryTab}/${resultTurn?.text ?? ""}`}
               paneScrollRef={paneScrollRef}
               noticeText={noticeText}
             >
@@ -193,7 +196,16 @@ function Workspace({ start, activePet, profileNotice }: {
                   onAction={onCardAction}
                 />
               ) : showLiveResults ? (
-                turn?.status === "answered" && <ClothingTurnResults answer={turn.answer} />
+                <div>
+                  <p role="status" className="min-h-6 px-3 text-xs font-medium text-foreground-muted">
+                    {showingPreviousResult ? "이전 추천 · 새 조건으로 찾는 중" : isSending ? "조건에 맞는 옷을 찾는 중" : ""}
+                  </p>
+                  {resultTurn && (
+                    <div inert={showingPreviousResult} className={showingPreviousResult ? "opacity-65" : undefined}>
+                      <ClothingTurnResults answer={resultTurn.answer} />
+                    </div>
+                  )}
+                </div>
               ) : (
                 <div className="space-y-4 px-[10px] pb-[16px] pt-[4px]">
                   <ConditionChips

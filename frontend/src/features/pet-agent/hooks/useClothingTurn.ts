@@ -6,9 +6,11 @@ import { fetchChatSession, sendClothingTurn } from "../api";
 import type { ChatMessage, ClothingTurnResponse } from "../types";
 import { forgetChatSession, readChatSessionId, rememberChatSession } from "../workspaceStorage";
 
+type AnsweredTurn = { status: "answered"; text: string; answer: ClothingTurnResponse };
+
 type Turn =
-  | { status: "sending"; text: string }
-  | { status: "answered"; text: string; answer: ClothingTurnResponse }
+  | { status: "sending"; text: string; previous: AnsweredTurn | undefined }
+  | AnsweredTurn
   | { status: "restored"; text: string; reply: string }
   | { status: "failed"; text: string; message: string };
 
@@ -66,7 +68,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     const request = new AbortController();
     restoring.current?.abort();
     pending.current = request;
-    setTurn({ status: "sending", text });
+    setTurn({ status: "sending", text, previous: turn?.status === "answered" ? turn : undefined });
     try {
       const answer = await sendClothingTurn(petId, text, request.signal, sessionId.current);
       if (request.signal.aborted) return;
