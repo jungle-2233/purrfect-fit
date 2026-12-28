@@ -33,6 +33,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     { messages: [], activeConditions: [] },
   );
   const pending = useRef<AbortController | null>(null);
+  const turnBefore = useRef<Turn | null>(null); // 보내기 전 화면. 멈추면 여기로 돌아간다
   const restoring = useRef<AbortController | null>(null);
   const [restoredOwner, setRestoredOwner] = useState<string | null>(null);
   const isRestoring = Boolean(petId && owner && restoredOwner !== owner);
@@ -78,6 +79,13 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     setTurn(null);
   }
 
+  /** 답을 그만 기다리고 보내기 전으로 돌아간다. 이미 보낸 요청은 서버에서 끝까지 처리될 수 있다. */
+  function stop() {
+    pending.current?.abort();
+    pending.current = null;
+    setTurn(turnBefore.current);
+  }
+
   async function send(text: string, restoreDraft: (draft: string) => void) {
     if (!text || pending.current || isRestoring) return;
     if (!petId) {
@@ -87,6 +95,7 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
     const request = new AbortController();
     restoring.current?.abort();
     pending.current = request;
+    turnBefore.current = turn;
     setTurn({ status: "sending", text });
     try {
       const answer = await sendClothingTurn(petId, text, request.signal, sessionId.current);
@@ -141,5 +150,5 @@ export function useClothingTurn(petId: string | null, owner: string | null) {
   const previousMessages = turn?.status === "answered" || turn?.status === "restored"
     ? conversation.messages.slice(0, -2)
     : conversation.messages;
-  return { turn, isRestoring, previousMessages, activeConditions: conversation.activeConditions, clear, send };
+  return { turn, isRestoring, previousMessages, activeConditions: conversation.activeConditions, clear, stop, send };
 }
