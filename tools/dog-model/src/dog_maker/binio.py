@@ -60,4 +60,4 @@ class Bin:
 
     def pack(s):
         """dog.bin 파일 내용"""
-        return gzip.compress(bytes(s.raw), 6)
+        return gzip.compress(s.raw, 1)  # 6으로 해도 1%만 작아지고 두 배 걸린다

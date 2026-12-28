@@ -7,8 +7,8 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `compose.yaml` | 서버에서 켜는 것: Caddy(HTTPS), 프론트, 백엔드, 강아지 사진 서버, 3D 강아지 만드는 서버 |
-| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`은 사진 서버, `/api/dog-maker`는 3D 만드는 서버, 나머지는 프론트 |
+| `compose.yaml` | 서버에서 켜는 것: Caddy(HTTPS), 프론트, 백엔드, 강아지 사진을 읽고 3D를 만드는 서버 |
+| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`과 `/api/dog-maker`는 3D 강아지 서버, 나머지는 프론트 |
 | `deploy.sh` | 비밀 값 받기 → 이미지 받기 → DB 반영 → 켜기 → 실패하면 되돌리기 |
 
 ## 처음 한 번 할 일 (AWS 콘솔)
@@ -19,7 +19,7 @@
 ### 0. 먼저 있어야 하는 것
 
 - RDS PostgreSQL 17, 고정 IP, 도메인. 도메인의 A 레코드는 고정 IP로 둡니다
-- EC2 `purrfect-fit`: **t3.xlarge(메모리 16GB) 이상**, x86, Amazon Linux 2023, 디스크 50GB. 사진 서버가 메모리를 최대 5GB까지 씁니다
+- EC2 `purrfect-fit`: **t3.xlarge(메모리 16GB) 이상**, x86, Amazon Linux 2023, 디스크 50GB. 3D 강아지 서버가 메모리를 최대 6GB까지 씁니다
   - Docker 25 이상, Compose 2.30 이상. `sudo docker version`, `sudo docker compose version`으로 확인합니다
   - 메타데이터 응답 홉 제한 **2**. 1이면 컨테이너가 S3에 로그인하지 못합니다
   - 보안 그룹은 80, 443만 엽니다
@@ -159,5 +159,5 @@ sudo docker exec purrfect-fit-server-backend-1 python -m app.products.seed
 
 - 되돌리기는 코드만 됩니다. DB 표는 새 버전 상태로 남으므로, 칸을 지우거나 이름을 바꾸는 변경은 두 번에 나눠 배포합니다.
 - 배포할 때 몇 초 동안 사이트가 끊깁니다.
-- 첫 배포는 사진 서버가 모델(약 2.3GB)을 받느라 더 걸립니다. 3D 만드는 서버는 켜진 뒤에 모델 하나(약 350MB)를 더 받습니다.
-- 서버 메모리는 16GB가 필요합니다. 사진 서버와 3D 만드는 서버가 같이 일하면 최대 약 5GB를 쓰고, 한도(`mem_limit`)는 합쳐서 9GB입니다.
+- 3D 강아지 서버는 처음 켜진 뒤에 모델(약 2.6GB)을 받습니다. 그동안은 강아지를 만들지 못합니다.
+- 서버 메모리는 16GB가 필요합니다. 3D 강아지 서버의 한도(`mem_limit`)는 6GB입니다.

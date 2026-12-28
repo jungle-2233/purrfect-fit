@@ -1,7 +1,7 @@
 import { imagesOf } from "./images";
 import { toDataUrls } from "./photoData";
 import { photoKeyOf } from "./petModel";
-import type { DogProfile } from "./types";
+import type { DogProfile, PetImage } from "./types";
 import { isDataUrl, toOriginals } from "./uploadedPhotos";
 
 /**
@@ -17,11 +17,12 @@ type CustomDog = {
 
 type Progress = { status: "waiting" | "working" | "done" | "failed"; failureReason?: string | null };
 
-const DOGS_URL = "/api/dog-maker/dogs";
-const ASK_EVERY_MS = 3_000;
+const MAKER_URL = "/api/dog-maker";
+const DOGS_URL = `${MAKER_URL}/dogs`;
+const ASK_EVERY_MS = 1_000;
 const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
-const MAX_MISSES = 5; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
+const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
 const GIVE_UP_MS = 15 * 60_000; // 앞에 다른 강아지가 밀려 있어도 이보다 오래 기다리지 않는다
 // shortcut: 만든 3D의 번호를 이 브라우저에만 저장한다. pet_models에 저장하게 되면 이 파일만 바꾼다.
 const storageKey = (petId: string) => `custom-dog:${petId}`;
@@ -55,20 +56,51 @@ function write(petId: string, dog: CustomDog) {
 }
 
 /** 사진을 보내고 번호를 받는다. 만들 수 없는 사진이면 null, 서버가 꺼져 있거나 밀려 있으면 오류를 낸다. */
-async function send(dog: DogProfile): Promise<string | null> {
-  const images = await toDataUrls(toOriginals(imagesOf(dog)));
+async function send(images: PetImage[], weightKg: number | null): Promise<string | null> {
+  const photos = await toDataUrls(toOriginals(images));
   const response = await fetch(DOGS_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      images: images.filter(({ imageUrl }) => isDataUrl(imageUrl)).map(({ angle, imageUrl }) => ({ angle, imageUrl })),
-      weightKg: dog.weightKg,
+      images: photos.filter(({ imageUrl }) => isDataUrl(imageUrl)).map(({ angle, imageUrl }) => ({ angle, imageUrl })),
+      weightKg,
     }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
   if (response.status === 422) return null;
   if (!response.ok) throw new Error(`3D 만들기를 맡기지 못했어요. (${response.status})`);
   return ((await response.json()) as { id: string }).id;
+}
+
+/** 사진을 고를 때마다 보내 서버가 미리 읽게 한다. 다 고르고 만들기 시작하면 읽는 시간이 빠진다. 답은 쓰지 않는다. */
+export function readPhotoEarly(image: PetImage): void {
+  fetch(`${MAKER_URL}/photos`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ angle: image.angle, imageUrl: image.imageUrl }),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+  }).catch((error: unknown) => console.warn("사진을 미리 읽지 못했어요.", error));
+}
+
+/**
+ * 등록하기 전이라 petId가 없을 때 미리 만들기 시작한다. 번호는 적지 않는다.
+ * 같은 사진으로 startCustomDog를 부르면 서버가 새로 시작하지 않고 몸무게만 더해 이어서 만든다.
+ */
+export function prepareCustomDog(images: PetImage[]): void {
+  if (images.length === 0) return;
+  send(images, null).catch((error: unknown) => console.warn("3D를 미리 만들기 시작하지 못했어요.", error));
+}
+
+/** 프로필을 저장하자마자 만들기를 맡긴다. 3D를 보는 화면은 열릴 때 이어서 물어본다. 못 맡겼으면 그때 다시 맡긴다. */
+export async function startCustomDog(dog: DogProfile): Promise<void> {
+  const images = imagesOf(dog);
+  const photoKey = photoKeyOf(images);
+  if (images.length === 0 || read(dog.petId)?.photoKey === photoKey) return;
+  try {
+    write(dog.petId, { id: await send(images, dog.weightKg), photoKey });
+  } catch (error) {
+    console.warn("3D 만들기를 맡기지 못했어요.", error);
+  }
 }
 
 /** 어디까지 만들었는지 묻는다. 서버가 그 번호를 모르면(오래돼 지웠으면) null */
@@ -111,7 +143,7 @@ export function watchCustomDog(dog: DogProfile, onReady: (baseUrl: string) => vo
         if (isSent) return; // 방금 맡긴 것을 서버가 모르면 다시 맡기지 않는다
         isSent = true;
         onWait();
-        id = await send(dog);
+        id = await send(imagesOf(dog), dog.weightKg);
         write(petId, { id, photoKey });
         if (id === null) return;
       }

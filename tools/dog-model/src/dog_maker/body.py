@@ -27,7 +27,8 @@ def _simplify(p, i, faces, f, steps):
         p, i = fast_simplification.simplify(p, i, target_count=faces, agg=2)
     p = np.asarray(p, np.float32)
     for _ in range(steps):
-        p = p - grad(f, p) * np.clip(f(p), -0.003, 0.003)[:, None]
+        d = f(p)
+        p = p - grad(f, p, here=d) * np.clip(d, -0.003, 0.003)[:, None]
     return p.astype(np.float32), np.asarray(i)
 
 
