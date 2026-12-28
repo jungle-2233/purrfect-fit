@@ -19,9 +19,3 @@ export function frequentPurchases(orders: Pick<Receipt, "createdAt" | "items">[]
     .filter(({ times }) => times >= FREQUENT_TIMES)
     .sort((a, b) => b.times - a.times || b.lastOn.localeCompare(a.lastOn));
 }
-
-/** 실제 구매가 있으면 같은 상품의 예시는 뺀다. */
-export function withExamples(real: FrequentPurchase[], examples: FrequentPurchase[]): FrequentPurchase[] {
-  const bought = new Set(real.map(({ productId }) => productId));
-  return [...real, ...examples.filter(({ productId }) => !bought.has(productId))];
-}

@@ -1,7 +1,7 @@
 import { ApiError, apiRequest } from "@/lib/apiClient";
 import { toDateString } from "@/lib/date";
 import { dataUrlToBlob } from "@/lib/photo";
-import type { FrequentPurchase, MyInquiry, Purchase, SavedReview } from "./types";
+import type { MyInquiry, Purchase, SavedReview } from "./types";
 
 type PurchaseResponse = Omit<Purchase, "id"> & { orderItemId: string };
 type ReviewResponse = {
@@ -92,23 +92,7 @@ export async function deleteMyReview(reviewId: string): Promise<void> {
   await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: "DELETE" });
 }
 
-// shortcut: 주문 기록이 거의 없어 화면 확인용 예시를 함께 보여 준다. 주문 API가 생기면 이 함수와 화면의 "예시" 표시를 지운다.
-export async function fetchFrequentExamples(): Promise<FrequentPurchase[]> {
-  return [
-    { productId: "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf", option: "45g", times: 4, lastOn: "2026-12-18", isExample: true },
-    { productId: "a0b5c680-d5bd-4dda-aabe-c6992958610e", option: "20g", times: 3, lastOn: "2026-12-12", isExample: true },
-    { productId: "196f2992-c674-406e-88fe-27974e82c5f3", option: "1.3kg", times: 2, lastOn: "2026-12-18", isExample: true },
-    { productId: "9a2c2ed3-1763-4c66-8560-1b4aca85c5db", option: "15g×4p", times: 2, lastOn: "2026-12-05", isExample: true },
-  ];
-}
-
-// shortcut: 문의 API가 없어 예시 문의를 돌려준다. API가 생기면 이 함수를 바꾸고 화면의 "예시" 표시를 지운다.
+// shortcut: 문의 API가 없어 늘 빈 목록이다. API가 생기면 이 함수만 바꾼다.
 export async function fetchMyInquiries(): Promise<MyInquiry[]> {
-  return [
-    {
-      id: "inquiry-1", productId: "310964d8-623b-406e-8e6c-61180748e307", question: "하네스 위에 입혀도 되나요?", askedOn: "2026-12-21",
-      answer: "네, 등 가운데에 연결부가 있어서 하네스 위에 입힐 수 있어요.",
-    },
-    { id: "inquiry-2", productId: "196f2992-c674-406e-88fe-27974e82c5f3", question: "원료에 닭이 들어가나요?", askedOn: "2026-12-23", answer: null },
-  ];
+  return [];
 }

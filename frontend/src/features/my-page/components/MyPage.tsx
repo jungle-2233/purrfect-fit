@@ -4,7 +4,7 @@ import Link from "next/link";
 import { LoginCard } from "@/components/LoginCard";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMyReviews } from "../hooks/useMyReviews";
-import type { FrequentPurchase, MyInquiry } from "../types";
+import type { MyInquiry } from "../types";
 import { ActivityCards } from "./ActivityCards";
 import { FrequentSection } from "./FrequentSection";
 import { MyPageFrame } from "./MyPageFrame";
@@ -12,7 +12,7 @@ import { PetCard } from "./PetCard";
 import { Shortcuts } from "./Shortcuts";
 import { StandardCards } from "./StandardCards";
 
-export function MyPage({ inquiries, frequentExamples }: { inquiries: MyInquiry[]; frequentExamples: FrequentPurchase[] }) {
+export function MyPage({ inquiries }: { inquiries: MyInquiry[] }) {
   const state = useDogProfile();
   const { reviews } = useMyReviews();
 
@@ -41,9 +41,8 @@ export function MyPage({ inquiries, frequentExamples }: { inquiries: MyInquiry[]
           <p className="text-[13px] text-(--sub)">치수와 알레르기는 몰라도 괜찮아요. 나중에 넣을 수 있어요.</p>
         </section>
       )}
-      {/* 예시 구매와 문의는 등록한 아이가 있을 때만 보여 준다. */}
-      <FrequentSection examples={dog ? frequentExamples : []} limit={3} />
-      <ActivityCards reviews={reviews} inquiries={dog ? inquiries : []} />
+      <FrequentSection limit={3} />
+      <ActivityCards reviews={reviews} inquiries={inquiries} />
       <Shortcuts dogName={dog?.name} />
     </MyPageFrame>
   );

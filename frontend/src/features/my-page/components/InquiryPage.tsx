@@ -9,9 +9,7 @@ export function InquiryPage({ inquiries }: { inquiries: MyInquiry[] }) {
   return (
     <MyPageFrame title="상품 문의">
       <section aria-label="상품 문의 내역" className="rounded-2xl border border-(--line) bg-white px-5 py-5 sm:px-7">
-        <h2 className="border-b-2 border-(--brand) pb-3 text-lg font-bold">
-          문의 내역 {inquiries.length > 0 && <span className="text-sm font-normal text-(--sub)">예시</span>}
-        </h2>
+        <h2 className="border-b-2 border-(--brand) pb-3 text-lg font-bold">문의 내역</h2>
         <div aria-hidden className={`hidden border-b border-(--line) py-3 text-center text-[13px] font-bold text-(--sub) md:grid ${columns}`}>
           <span>상품 정보</span>
           <span>문의 내용</span>
