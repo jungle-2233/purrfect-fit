@@ -16,6 +16,9 @@ function cm(min: number | null, max: number | null) {
 }
 
 function measurements(size: ProductSize) {
+  if ([size.neckCm, size.chestCm, size.backCm, size.sleeveCm, size.widthCm].every(value => value == null)) {
+    return unknown;
+  }
   return [
     ["목", cm(size.neckMinCm, size.neckCm)],
     ["가슴", cm(size.chestMinCm, size.chestCm)],
@@ -27,15 +30,17 @@ function measurements(size: ProductSize) {
 
 export function clothingDetail(data: Pick<ProductDetail, "tags" | "options" | "sizes" | "rawMaterials" | "price">) {
   const tags = new Set(data.tags);
-  const sizes = new Map(data.sizes.map(size => [size.sizeLabel, measurements(size)]));
+  const sizes = data.sizes.map(size => ({ name: size.sizeLabel, measurement: measurements(size) }));
+  const labels = new Set(sizes.map(size => size.name.trim().toUpperCase()));
   for (const option of data.options) {
-    const name = option.name.trim();
-    if (!option.sizeId && /^(?:X{0,3}[SL]|M)$/i.test(name) && !sizes.has(name)) {
-      sizes.set(name, unknown);
+    const name = option.name.trim().toUpperCase();
+    if (!option.sizeId && /^(?:X{0,3}[SL]|M|[2-9]X[SL]|FREE)$/.test(name) && !labels.has(name)) {
+      sizes.push({ name, measurement: unknown });
+      labels.add(name);
     }
   }
   return {
-    sizes: Array.from(sizes, ([name, measurement]) => ({ name, measurement })),
+    sizes,
     price: data.price.toLocaleString("ko-KR") + "원",
     material: data.rawMaterials?.trim() || unknown,
     wearing: wearingTags.filter(([code, label]) => tags.has(code) || tags.has(label))

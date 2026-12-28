@@ -4,6 +4,16 @@ import { clothingDetail } from "./clothingDetail.ts";
 
 const item = { tags: [], sizes: [], options: [], price: 32900, rawMaterials: null };
 
+test("실측이 전부 누락되면 한 번만 안내하고 대소문자가 다른 동일 사이즈를 합친다", () => {
+  const sizes = [{ sizeLabel: "M", neckCm: null, chestCm: null, backCm: null }];
+  const options = [" m ", "2XL", "free", "FREE", "기본"].map(name => ({ name }));
+  assert.deepEqual(clothingDetail({ ...item, sizes, options }).sizes, [
+    { name: "M", measurement: "확인 필요" },
+    { name: "2XL", measurement: "확인 필요" },
+    { name: "FREE", measurement: "확인 필요" },
+  ]);
+});
+
 test("사이즈표 순서를 유지하고 조절 범위와 누락값을 구분한다", () => {
   const sizes = [{ sizeLabel: "M", neckCm: null, chestMinCm: 38, chestCm: 41, backCm: 31 }];
   const result = clothingDetail({ ...item, sizes, options: [{name: "M"}, {name: "L"}] });

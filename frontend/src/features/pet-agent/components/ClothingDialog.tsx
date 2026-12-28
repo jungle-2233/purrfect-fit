@@ -79,8 +79,13 @@ function DetailBody({ id, close }: { id: string; close: () => void }) {
   );
 }
 
-export function ClothingDialog({ id, close }: { id: string; close: () => void }) {
+export function ClothingDialog({ id, close: onDismiss }: { id: string; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  function close() {
+    // DOM에서 제거하기 전에 닫아 브라우저가 상품 버튼으로 포커스를 돌려주게 한다.
+    ref.current?.close();
+    onDismiss();
+  }
   useEffect(() => {
     const dialog = ref.current!;
     const root = document.documentElement;
@@ -94,7 +99,7 @@ export function ClothingDialog({ id, close }: { id: string; close: () => void })
   }, []);
 
   return (
-    <dialog ref={ref} aria-label="상품 상세" onCancel={close}
+    <dialog ref={ref} aria-label="상품 상세" onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if (event.target === event.currentTarget) close(); }}
       className="m-auto h-dvh max-h-dvh w-full max-w-none overflow-y-auto overscroll-contain bg-white text-left text-foreground backdrop:bg-[#241b17]/55 md:h-fit md:max-h-[90dvh] md:w-[92vw] md:max-w-[1160px] md:rounded-[20px]">
       <div className="min-h-full px-5 pb-6 md:px-8 md:pb-8">
