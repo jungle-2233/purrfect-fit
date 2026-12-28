@@ -1,5 +1,5 @@
 import { CARD_AREA, CARD_GRID } from "../closetLayout";
-import type { CatalogProduct } from "../types";
+import type { CatalogProduct } from "../../types";
 import { HomeProductCard } from "./ProductCard";
 
 interface HomeProductGridProps {

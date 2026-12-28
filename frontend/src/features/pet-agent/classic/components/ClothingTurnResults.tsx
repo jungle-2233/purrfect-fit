@@ -4,7 +4,7 @@ import Link from "next/link";
 import { productImage } from "@/entities/product/api";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { CARD_GRID, CARD_PHOTO } from "../closetLayout";
-import type { ClothingRecommendation, ClothingTurnResponse } from "../types";
+import type { ClothingRecommendation, ClothingTurnResponse } from "../../types";
 import { CARD_HIT_AREA, DisplayCard } from "./ProductCard";
 
 interface TryOnProps {

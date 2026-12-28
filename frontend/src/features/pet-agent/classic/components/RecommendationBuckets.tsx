@@ -1,6 +1,6 @@
 "use client";
 
-import type { EvaluatedProduct, RecommendationEvaluationResult } from "../types";
+import type { EvaluatedProduct, RecommendationEvaluationResult } from "../../types";
 import { BUCKET_GRID } from "../closetLayout";
 import { ProductCard } from "./ProductCard";
 import { UnfoldingBox } from "./UnfoldingBox";

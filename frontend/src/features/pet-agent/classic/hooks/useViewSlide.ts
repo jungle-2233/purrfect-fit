@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { ViewArrival, WorkspaceView } from "../types";
-import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
+import type { ViewArrival, WorkspaceView } from "../../types";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 
 const SLIDE = { duration: 280, easing: "cubic-bezier(0.25, 0.8, 0.35, 1)" };
 

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { usePushAway } from "../hooks/usePushAway";
-import type { WorkspaceView } from "../types";
+import type { WorkspaceView } from "../../types";
 
 // 스크롤바(8px)는 카드 오른쪽 여백에 놓인다. 안쪽 폭은 바깥 폭으로 계산해서 스크롤바가 생겨도 카드 폭이 그대로다.
 const SCROLLBAR =
