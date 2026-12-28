@@ -20,6 +20,8 @@ services:
   frontend:
     <<: *common
     image: ${REPOSITORY:?}:frontend-${TAG:?}
+    environment:
+      API_INTERNAL_URL: http://backend:8000 # 화면 서버가 상품을 가져올 때 쓴다
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       start_period: 60s

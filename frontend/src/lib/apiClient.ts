@@ -17,7 +17,9 @@ export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
 let refreshInFlight: Promise<boolean> | null = null;
 
 function resolveApiBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+  // 화면 서버에는 "지금 주소"가 없어 /api만으로 부를 수 없다. 배포에서는 deploy/compose.yaml이 알려 준다
+  const serverUrl = typeof window === "undefined" ? process.env.API_INTERNAL_URL : undefined;
+  return (serverUrl || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 }
 
 async function readErrorDetail(response: Response): Promise<string> {
