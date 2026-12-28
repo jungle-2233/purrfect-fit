@@ -9,8 +9,8 @@
 - DB는 `backend/app/reviews/models.py`에 있습니다. 요약 표(`review_summaries`)도 이미 있습니다.
 - `pros`와 `cons`는 DB에서 `null`이 될 수 없습니다. 요약하지 않았으면 DB에 줄을 만들지 않습니다. 아래의 "`null`로 둔다"는 화면에 보내는 형식 이야기입니다.
 - 강아지 수를 세는 규칙은 `backend/AGENTS.md`에도 있는 규칙입니다.
-- `answers`에 넣는 코드는 `seed.py`의 `REVIEW_SIZE`, `REVIEW_COMFORT`, `REVIEW_APPETITE`, `REVIEW_AFTER_EATING`, `REVIEW_SATISFACTION`에 있습니다.
-- 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
+- `answers`에 넣는 코드는 `seed.py`의 `REVIEW_SIZE`, `REVIEW_COMFORT`, `REVIEW_APPETITE`, `REVIEW_AFTER_EATING`, `REVIEW_KIBBLE_SIZE`, `REVIEW_SATISFACTION`에 있습니다. 사료·간식은 먹은 정도, 먹은 뒤, 알갱이 크기를 묻고, 영양제·건강은 먹은 정도와 먹은 뒤만 묻습니다. 사이즈가 있는 옵션을 산 상품은 사이즈와 착용감, 그 밖은 만족도와 착용감을 묻습니다.
+- 속성 이름(`size`, `comfort`, `appetite`, `after_eating`, `kibble_size`, `satisfaction`, `shrink`, `static`, `put_on`, `other`)은 `seed.py`의 `REVIEW_ASPECT`에 있습니다. `answers`의 키와 `aspects`의 `aspect`에 씁니다. 값은 `REVIEW_` + 이름 대문자 분류에서 찾습니다(`size` → `REVIEW_SIZE`). `other`(기타)만 값이 공통코드가 아니라 글입니다.
 - 후기 사진은 후기를 저장한 뒤 `POST /api/reviews/{reviewId}/images`로 한 장씩 올립니다(form의 `file` 칸, 후기 하나에 5장까지). 응답의 `imageUrls`에 올린 순서대로 들어갑니다. 후기를 지우면 사진도 지웁니다. 저장은 `app/core/storage.py`가 맡아, 로컬에서는 `backend/uploads/`에 저장됩니다.
 - 판매자 답글은 `reviews`가 아니라 `seller_review_replies`에 저장합니다.
 
