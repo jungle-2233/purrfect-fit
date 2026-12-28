@@ -1,21 +1,33 @@
-// 강아지가 서 있는 둥근 받침. 발밑 그림자는 dog.js가 그린다.
+// 강아지 발밑의 둥근 테두리와 "돌려 볼 수 있다"는 화살표. 발밑 그림자는 dog.js가 그린다.
 import * as THREE from "three";
 
-// 받침 반지름을 1로 본 단면: [가운데에서 떨어진 거리, 높이]. EmptyFloor.tsx의 그림과 같은 모양이다.
-const EDGE = [[0, 0], [0.974, 0], [0.993, -0.007], [1, -0.026], [1, -0.087]];
+// 받침 반지름을 1로 본 값. EmptyFloor.tsx의 그림과 같은 모양이다.
+const RING = { thick: 0.006, color: 0xcdbfb2 };
+const ARROW = { thick: 0.0095, color: 0x4a2f27, from: 52, to: 20, head: 0.075 }; // from, to: 오른쪽 화살표의 시작과 끝 각도. 앞이 90도다
+const D2R = Math.PI / 180;
 
 /** 털·눈에 쓰는 조명과 섞이지 않게 받침만 따로 그리는 장면 */
 export function createFloor() {
   const scene = new THREE.Scene();
-  const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xc4bdb4, 2.5), sun);
-
-  const points = EDGE.map(([x, y]) => new THREE.Vector2(x, y)).reverse();
-  const plate = new THREE.Mesh(
-    new THREE.LatheGeometry(points, 96),
-    new THREE.MeshLambertMaterial({ color: 0xe7ded1, toneMapped: false }),
-  );
+  const plate = new THREE.Group();
   scene.add(plate);
+
+  const paint = (geometry, color) => plate.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, toneMapped: false })));
+  const curve = (points, color, thick) =>
+    paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 32, thick, 8), color);
+
+  paint(new THREE.TorusGeometry(1, RING.thick, 8, 128).rotateX(Math.PI / 2), RING.color);
+  for (const side of [1, -1]) {
+    const at = (degree) => new THREE.Vector3(side * Math.cos(degree * D2R), 0.004, Math.sin(degree * D2R));
+    const tip = at(ARROW.to);
+    // 아래로 향한 획은 앞으로도 뻗어 있어서, 옆에서 봐도 위에서 봐도 화살촉으로 보인다
+    const strokes = [[-1, 0.1, 0], [-0.4, -0.65, 0.65]];
+    curve(Array.from({ length: 12 }, (_, i) => at(ARROW.from + ((ARROW.to - ARROW.from) * i) / 11)), ARROW.color, ARROW.thick);
+    for (const [x, y, z] of strokes) {
+      const end = new THREE.Vector3(side * x, y, z).multiplyScalar(ARROW.head).add(tip);
+      curve([tip, end], ARROW.color, ARROW.thick);
+    }
+  }
 
   return {
     scene,
@@ -23,16 +35,16 @@ export function createFloor() {
       plate.scale.setScalar(radius);
       plate.position.z = z;
     },
-    /** 빛은 늘 보는 쪽 위에서 온다. 배를 볼 때는 받침을 치운다. */
+    /** 화살표는 늘 보는 쪽 앞에 온다. 배를 볼 때는 받침을 치운다. */
     lookFrom(camera, target) {
-      sun.position.copy(camera.position).sub(target).normalize().multiplyScalar(0.7);
-      sun.position.y += 1;
+      plate.rotation.y = Math.atan2(camera.position.x - target.x, camera.position.z - target.z);
       plate.visible = camera.position.y > 0;
     },
     dispose() {
-      plate.geometry.dispose();
-      plate.material.dispose();
-      sun.dispose();
+      for (const { geometry, material } of plate.children) {
+        geometry.dispose();
+        material.dispose();
+      }
     },
   };
 }

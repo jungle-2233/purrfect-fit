@@ -73,6 +73,8 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
 
   return {
     outfit,
+    /** 새로 고른 옷을 불러오는 동안에는 false. 그동안 outfit은 앞 옷이다. */
+    isOutfitCurrent: worn?.productId === productId,
     productId,
     colors: worn?.clothes ?? [],
     color: cloth?.color ?? null,

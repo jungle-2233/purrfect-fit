@@ -6,7 +6,7 @@ import type { DogOutfit } from "./clothItem";
 import { EmptyFloor } from "./EmptyFloor";
 import { watchNextOutfits } from "./nextOutfits";
 
-export type DogAction = "lick" | "walk";
+export type DogAction = "lick" | "walk" | "shake";
 
 /** 몸 모양을 맞출 치수. 모르는 값은 null */
 export type DogSize = {
@@ -24,6 +24,7 @@ type Stage = {
   wear(outfit: DogOutfit | null): Promise<boolean>;
   planOutfits(outfits: DogOutfit[]): void;
   setStill(on: boolean): void;
+  setTurning(on: boolean): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
   onStrands(callback: (strands: number) => void): void;
@@ -51,6 +52,8 @@ type AnimatedDogViewerProps = {
   fallback: ReactNode;
   /** 움직이지 않고 서 있는 모습만 보여준다. */
   still?: boolean;
+  /** 천천히 저절로 돈다. still이면 돌지 않는다. */
+  turning?: boolean;
   /** 지금 시킬 동작. 정해진 시간이 지나 끝나면 onActionChange(null)로 알린다. */
   action?: DogAction | null;
   onActionChange?: (action: DogAction | null) => void;
@@ -73,6 +76,7 @@ export function AnimatedDogViewer({
   loadingMessage,
   fallback,
   still = false,
+  turning = false,
   action = null,
   onActionChange,
   onReadyChange,
@@ -149,6 +153,10 @@ export function AnimatedDogViewer({
   useEffect(() => {
     stage?.setStill(still);
   }, [stage, still]);
+
+  useEffect(() => {
+    stage?.setTurning(turning);
+  }, [stage, turning]);
 
   useEffect(() => {
     if (!still) stage?.play(action);

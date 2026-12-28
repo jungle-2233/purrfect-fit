@@ -9,7 +9,7 @@ import { keepSmooth } from "./quality.js";
 import { createUserView } from "./user-view.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
-const START = [50, 16];
+const START = [-38, 11];
 // 받침 반지름 = 기본 강아지 길이 × PLATE, 카메라가 바라보는 높이 = 받침 반지름 × EYE_LEVEL.
 // EmptyFloor.tsx의 그림이 이 값에 맞춰져 있어서, 바꾸면 그쪽도 다시 맞춰야 한다.
 const PLATE = 0.62;
@@ -44,6 +44,7 @@ export function createDogStage(box) {
   let dog = null;
   let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   let still = false;
+  let turning = false; // 저절로 천천히 도는지
   let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 그린다
   let last = 0;
   let dressing = 0; // 만들고 있는 옷의 수
@@ -104,7 +105,7 @@ export function createDogStage(box) {
   function tick(now) {
     const ms = last ? now - last : 16;
     last = now;
-    controls.update();
+    controls.update(ms / 1000); // 시간을 넘겨야 화면 주사율과 상관없이 같은 빠르기로 돈다
     if (still && !dirty) return;
     dirty = false;
     const { turn, grow } = view.step(ms / 1000, still);
@@ -186,11 +187,17 @@ export function createDogStage(box) {
     },
     setStill(on) {
       still = on;
+      controls.autoRotate = turning && !still;
       if (still) { settle(); quality.finest(); }
       last = 0;
       redraw();
     },
-    /** "lick" | "walk" | null */
+    /** 천천히 저절로 돌게 한다. 도는 동안에도 드래그로 돌려 볼 수 있다. */
+    setTurning(on) {
+      turning = on;
+      controls.autoRotate = turning && !still;
+    },
+    /** "lick" | "walk" | "shake" | null */
     play(name) {
       if (name !== dog.motion.action) dog.motion.play(name);
     },

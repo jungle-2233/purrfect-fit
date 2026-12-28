@@ -5,18 +5,18 @@ interface CoatPickerProps {
   onPick: (length: CoatLength) => void;
 }
 
-/** 내 강아지의 털 길이 고르기 */
+/** 내 강아지의 털 길이 고르기. 강아지 오른쪽에 세로로 놓는다. */
 export function CoatPicker({ coat, onPick }: CoatPickerProps) {
   return (
-    <div role="group" aria-label="털 길이" className="shadow-pawfit-sm flex h-[30px] items-center rounded-full bg-white p-[3px]">
-      <span className="pl-2 pr-1 text-[11px] font-medium text-foreground-muted">털</span>
+    <div role="group" aria-label="털 길이" className="shadow-pawfit-sm absolute right-0 top-2 z-10 flex lg:top-1/2 lg:-translate-y-1/2 flex-col items-stretch gap-0.5 rounded-[14px] bg-surface p-1">
+      <span className="py-0.5 text-center text-[11px] font-medium text-foreground-muted">털</span>
       {COAT_LENGTHS.map(({ length, label }) => (
         <button
           key={length}
           type="button"
           aria-pressed={coat === length}
           onClick={() => onPick(length)}
-          className={`h-full whitespace-nowrap rounded-full px-[9px] text-[12px] font-bold transition ${
+          className={`h-[28px] whitespace-nowrap rounded-[10px] px-2 text-[11px] font-bold transition ${
             coat === length ? "bg-brand text-white" : "text-foreground-muted hover:text-brand"
           }`}
         >

@@ -16,8 +16,8 @@ import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { CoatPicker } from "../my-dog/CoatPicker";
 import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
 import { useMyDog } from "../my-dog/useMyDog";
-import { TryOnBar } from "../try-on/TryOnBar";
-import { useTryOn } from "../try-on/useTryOn";
+import type { useTryOn } from "../try-on/useTryOn";
+import { DogActions } from "./DogActions";
 
 // 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
@@ -25,29 +25,25 @@ const DEMO_DOG_TEXT = { label: "콩이 미리보기", loading: "콩이를 불러
 const DOG_URL = "/dogs/curly-white/";
 const SHOW_TEST_PICKERS = process.env.NODE_ENV !== "production";
 
-const ACTIONS: { action: DogAction; label: string }[] = [
-  { action: "lick", label: "바닥 핥기" },
-  { action: "walk", label: "걷기" },
-];
-
 interface PetStageProps {
   /** 몸 모양을 보여주는 데만 쓴다. 옷 사이즈 판정에는 쓰지 않는다. */
   size: DogSize;
   /** 강아지가 있는 칸. 옷을 입힐 때 화면 안으로 스크롤하는 데 쓴다. */
   stageRef: RefObject<HTMLDivElement | null>;
+  tryOn: ReturnType<typeof useTryOn>;
 }
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
-export function PetStage({ size, stageRef }: PetStageProps) {
+export function PetStage({ size, stageRef, tryOn }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DogAction | null>(null);
+  const [isTurning, setIsTurning] = useState(false);
   const [strands, setStrands] = useState(0);
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
-  const tryOn = useTryOn(profile);
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
@@ -77,6 +73,7 @@ export function PetStage({ size, stageRef }: PetStageProps) {
                 onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
                 loadingMessage={text.loading}
                 still={still}
+                turning={isTurning}
                 action={action}
                 onActionChange={setAction}
                 onReadyChange={setReady}
@@ -94,33 +91,19 @@ export function PetStage({ size, stageRef }: PetStageProps) {
               />
             )}
             {ready && !isWaiting && (
-              <div className="absolute bottom-[8px] left-1/2 flex -translate-x-1/2 gap-1.5">
-                {!still && ACTIONS.map(({ action: name, label }) => (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={action === name}
-                    onClick={() => setAction(action === name ? null : name)}
-                    className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
-                      action === name
-                        ? "bg-brand text-white"
-                        : "bg-white text-foreground-muted hover:text-brand"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <>
+                {!still && (
+                  <DogActions action={action} onAction={setAction} isTurning={isTurning} onTurning={setIsTurning} />
+                )}
                 {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
-              </div>
+                {/* 이 글자 위에서 끌어도 강아지가 돌게 한다. */}
+                <p className="shadow-pawfit-sm pointer-events-none absolute bottom-[10%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-3 py-1 text-[11px] font-medium text-foreground-muted">
+                  <strong className="mr-1.5 text-foreground">360°</strong>드래그해서 돌려 보기
+                </p>
+              </>
             )}
           </div>
         </div>
-        {/* 강아지 발을 가리지 않게 아래에 놓는다. */}
-        {ready && !isWaiting && (
-          <div className="mt-2 flex justify-center empty:hidden">
-            <TryOnBar tryOn={tryOn} />
-          </div>
-        )}
       </div>
       {/* 개발용. 배포된 사이트에서는 숨긴다. 넓은 화면에서는 강아지 왼쪽 빈 공간에, 좁은 화면에서는 대화 아래에 놓는다. */}
       {SHOW_TEST_PICKERS && (

@@ -1,4 +1,4 @@
-// 강아지 뼈대를 움직인다: 숨쉬기·꼬리는 항상, 걷기·바닥 핥기는 시켰을 때만.
+// 강아지 뼈대를 움직인다: 숨쉬기·꼬리는 항상, 걷기·바닥 핥기·몸털기는 시켰을 때만.
 // 좌표: 앞 = +Z, 위 = +Y, 강아지의 왼쪽 = +X. X축으로 +회전하면 앞쪽이 아래로 내려간다.
 import * as THREE from 'three';
 import { DROOP } from './ears.js';
@@ -11,7 +11,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const X = V(1, 0, 0), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _a = V(), _b = V(), _c = V();
 
 const MOUTH_LOW = 0.02346;   // 기본 모형이 핥을 때 입의 높이(m)
-export const TIMES = { lick: 8, walk: 10 };          // 버튼을 누르면 이만큼(초) 되풀이하고 다시 서 있는다
+export const TIMES = { lick: 8, walk: 10, shake: 2.2 };         // 버튼을 누르면 이만큼(초) 되풀이하고 다시 서 있는다
+const SHAKE = { rate: 4.2, ears: 420, pelvis: 2, spine: 3, chest: 4, neck: 3.5, head: 8 };   // 몸털기: 1초에 터는 횟수, 귀·꼬리를 흔드는 빠르기(도/초), 마디마다 좌우로 기우는 각도
 const JAW_SHUT = -11.5;                                // 원래 모형은 입을 벌리고 있어서 다물게 하는 각도
 
 // 꼬리 흔드는 모양: [좌우 폭, 위아래 폭, 두 움직임의 어긋남, 들어 올림(+뒤로 눕힘), 빠르기, 시간]
@@ -52,7 +53,7 @@ export class Motion {
     for (const b of bones) { this.b[b.name] = new THREE.Object3D(); (b.parent ? this.b[b.parent] : this.root).add(this.b[b.name]); }
     this.resize(bones, scale);
     this.now = new Float32Array(bones.length * 12); this.late = new Float32Array(bones.length * 12); this.first = true;
-    this.time = 0; this.walk = 0; this.lick = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
+    this.time = 0; this.walk = 0; this.lick = 0; this.shake = 0; this.shakeT = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
     this.breath = 0; this.breathPhase = 0; this.low = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.earGather = [0, 0]; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
     this.calmSway();
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];
@@ -85,13 +86,16 @@ export class Motion {
   poseAt({ walk = 0, lick = 0, stride = 0 }) { Object.assign(this, { walk, lick, stride, first: true }); this.update(0); return this.now.slice(); }
   // 앞다리 왼쪽·오른쪽, 뒷다리 왼쪽·오른쪽의 윗마디가 앞뒤로 돈 각도(라디안, 앞으로 뻗으면 -)
   swings() { return ['upperL', 'upperR', 'thighL', 'thighR'].map(n => { const o = this.names.indexOf(n) * 12; return Math.atan2(this.now[o + 9], this.now[o + 10]); }); }
-  play(name) { this.action = name; this.left = name ? TIMES[name] : 0; if (name === 'lick' && this.lick < 0.05) this.lickT = 0; }
+  play(name) { this.action = name; this.left = name ? TIMES[name] : 0; if (name === 'lick' && this.lick < 0.05) this.lickT = 0; if (name === 'shake') this.shakeT = 0; }
 
   update(dt) {
     dt = Math.min(dt, 0.1); this.time += dt; const B = this.b, R = this.rest, m = this.scale;
     if (this.action) { this.left -= dt; if (this.left <= 0) this.action = null; }
     const to = (v, on, sec) => clamp(v + (on ? dt : -dt) / sec);
-    this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25, 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25, 1.15);
+    this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25 && this.shake < 0.25, 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25 && this.shake < 0.25, 1.15);
+    this.shake = to(this.shake, this.action === 'shake' && this.walk < 0.25 && this.lick < 0.25, 0.35); this.shakeT += dt;
+    // 몸털기: 머리에서 시작해 엉덩이로 늦게 번진다. roll(마디, 늦는 정도) = 좌우로 기우는 각도
+    const h = step(0, 1, this.shake), beatOf = late => Math.sin(TAU * (SHAKE.rate * this.shakeT - late)) * h, roll = (part, late) => SHAKE[part] * beatOf(late), swing = this.turn + SHAKE.ears * beatOf(0);
     const w = step(0, 1, this.walk), l = this.low = step(0, 1, this.lick), t = this.time;   // low = 핥으려고 숙인 정도(0~1)
     for (const n of this.names) B[n].quaternion.identity();
     const rot = (n, x, y = 0, z = 0) => { B[n].quaternion.setFromEuler(new THREE.Euler(x * D2R, y * D2R, z * D2R, 'YXZ')); };
@@ -104,7 +108,7 @@ export class Motion {
     this.wagT += dt; if (this.wagT > this.wagNow[5]) { this.wagT = 0; this.wagI = (this.wagI + 1) % WAGS.length; }
     for (let i = 0; i < 6; i++) this.wagNow[i] += (WAGS[this.wagI][i] - this.wagNow[i]) * (i === 5 ? 1 : 1 - Math.exp(-dt * 3.2));
     const [wa, wb, wo, wl, wf] = this.wagNow; this.wag += dt * wf * mix(1, 0.85, w); const calm = mix(1, 0.72, Math.max(w, l * 0.5)) * this.wagScale;
-    const pull = spring(this.tailSide, held(this.turn, SWAY.tailSide.perTurn, SWAY.tailSide.max), SWAY.tailSpring, dt), lift = spring(this.tailLift, held(this.grow, SWAY.tailLift.perZoom, SWAY.tailLift.max), SWAY.tailSpring, dt);
+    const pull = spring(this.tailSide, held(swing, SWAY.tailSide.perTurn, SWAY.tailSide.max), SWAY.tailSpring, dt), lift = spring(this.tailLift, held(this.grow, SWAY.tailLift.perZoom, SWAY.tailLift.max), SWAY.tailSpring, dt);
     for (let i = 0; i < 4; i++) {
       const ph = TAU * this.wag - i * 0.62, k = [0.60, 0.44, 0.30, 0.22][i] * calm, side = wa * k * Math.sin(ph) - pull * SWAY.tailShare[i], up = lift * SWAY.tailShare[i] + wb * k * Math.sin(ph + TAU * wo) - wl * [0.6, 0.3, 0.1, 0][i];
       const d = _a.copy(R['tail' + Math.min(3, i + 1)]).sub(R['tail' + Math.min(2, i)]).normalize();          // 이 마디가 뻗은 방향
@@ -121,19 +125,19 @@ export class Motion {
     const look = Math.sin(t * 0.55) * 3.2 * (1 - w) * (1 - l) + Math.sin(this.lickT * 0.9) * 7 * l, idle = Math.sin(t * 0.37 + 1) * 1.6 * (1 - l);
 
     B.pelvis.position.set((Math.sin(TAU * s + 0.4) * 0.004 * w + hip * 0.0006) * m, R.pelvis.y + (-0.0065 * w + S2 * 0.0025 * w - (0.006 + this.dip * 0.4) * l + br * 0.0006) * m, R.pelvis.z - 0.008 * l * m);
-    rot('pelvis', this.tilt(0) * l, 2.6 * S1 * w + hip, 2.4 * Math.sin(TAU * s + 1.2) * w + hip * 0.5);
-    rot('spine', this.tilt(1) * l - 0.3 * br, -1.6 * S1 * w - hip * 0.6, -1.4 * Math.sin(TAU * s + 1.2) * w - hip * 0.3);
-    rot('chest', this.tilt(2) * l - 0.4 * br, -1.8 * S1 * w - hip * 0.4, -2.2 * Math.sin(TAU * s + 1.2) * w);
+    rot('pelvis', this.tilt(0) * l, 2.6 * S1 * w + hip, 2.4 * Math.sin(TAU * s + 1.2) * w + hip * 0.5 + roll('pelvis', 0.3));
+    rot('spine', this.tilt(1) * l - 0.3 * br, -1.6 * S1 * w - hip * 0.6, -1.4 * Math.sin(TAU * s + 1.2) * w - hip * 0.3 + roll('spine', 0.22));
+    rot('chest', this.tilt(2) * l - 0.4 * br, -1.8 * S1 * w - hip * 0.4, -2.2 * Math.sin(TAU * s + 1.2) * w + roll('chest', 0.14));
     const lap = out * l;
-    rot('neck1', this.tilt(3) * l + 5 * w + S2 * 1.2 * w - 0.7 * br + idle * 0.4, look * 0.3, 0);
-    rot('neck2', this.tilt(4) * l + 3 * w - 0.5 * br + idle * 0.3 + 3 * lap, look * 0.35, 0);
-    rot('head', this.tilt(5) * l + this.nod * (1 - l) - 6 * w - S2 * 1.6 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 0.8 * S1 * w, look * 0.25);
+    rot('neck1', this.tilt(3) * l + 5 * w + S2 * 1.2 * w - 0.7 * br + idle * 0.4, look * 0.3, roll('neck', 0.08));
+    rot('neck2', this.tilt(4) * l + 3 * w - 0.5 * br + idle * 0.3 + 3 * lap, look * 0.35, roll('neck', 0.04));
+    rot('head', this.tilt(5) * l + this.nod * (1 - l) - 6 * w - S2 * 1.6 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 0.8 * S1 * w, look * 0.25 + roll('head', 0));
     rot('jaw', this.jawShut + (13 * (0.25 + 0.75 * step(0.0, 0.5, out)) * (inSet < 5 && l > 0.7 ? 1 : 0)) * step(0.7, 0.9, l));
 
     this.root.updateMatrixWorld(true);
     // 귀: 고개를 숙이면 중력 쪽으로 늘어지고, 움직임보다 조금 늦게 따라온다
     B.head.getWorldQuaternion(_q); const fwd = _a.set(0, 0, 1).applyQuaternion(_q), pitch = -Math.asin(clamp(fwd.y, -1, 1)) / D2R, vp = clamp((pitch - this.lastPitch) / Math.max(dt, 1e-3), -300, 300); this.lastPitch = pitch;
-    const loose = Math.max(this.earSwing, SWAY.earLeast), push = held(this.turn, SWAY.earSide.perTurn, SWAY.earSide.max), flap = held(Math.abs(this.grow), SWAY.earLift.perZoom, SWAY.earLift.max), front = spring(this.earFront, held(this.turn, SWAY.earFront.perTurn, SWAY.earFront.max), SWAY.earSpring, dt);
+    const loose = Math.max(this.earSwing, SWAY.earLeast), push = held(swing, SWAY.earSide.perTurn, SWAY.earSide.max), flap = held(Math.abs(this.grow), SWAY.earLift.perZoom, SWAY.earLift.max), front = spring(this.earFront, held(this.turn, SWAY.earFront.perTurn, SWAY.earFront.max), SWAY.earSpring, dt);
     ['earL', 'earR'].forEach((n, i) => {
       const g = -0.80 * Math.max(0, pitch) + S2 * 4 * w, sub = 4, h = dt / sub; for (let k = 0; k < sub; k++) { this.earVel[i] += ((g - this.earLag[i]) * 190 - this.earVel[i] * 13 - vp * 2.2) * h; this.earLag[i] += this.earVel[i] * h; }
       const e = clamp(this.earLag[i], -75, 25) * this.earSwing;   // 선 귀는 고개를 숙여도 거의 처지지 않는다
