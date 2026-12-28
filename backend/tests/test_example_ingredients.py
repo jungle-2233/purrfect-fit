@@ -93,7 +93,7 @@ def test_refresh_snacks(monkeypatch, legacy):
     monkeypatch.setattr(snacks, "load_products", lambda: rows)
     with (
         engine.connect() as conn,
-        conn.begin(),
+        conn.begin() as outer,
         Session(conn, join_transaction_mode="create_savepoint") as db,
     ):
         sync_codes(db)
@@ -129,3 +129,5 @@ def test_refresh_snacks(monkeypatch, legacy):
         db.flush()
         with pytest.raises(ValueError, match="개별 원료"):
             snacks.refresh(db)
+        # 기존 시드 재현 중 save_ingredients가 커밋한 데이터도 남기지 않는다.
+        outer.rollback()
