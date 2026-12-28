@@ -91,6 +91,7 @@ class RecommendationResultView(ApiModel):
     pinned_items: list[EvaluatedProductView] = Field(default_factory=list)
     previous_mismatches: list[EvaluatedProductView] = Field(default_factory=list)
     blocked_by_reason: str | None = None
+    needs_profile_measurements: bool = False
 
 
 class ClothingTurnRequest(ApiModel):

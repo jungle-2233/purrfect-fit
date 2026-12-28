@@ -565,7 +565,10 @@ def load_alias_map(db: Session) -> dict[str, str]:
 
 
 def load_visible_products(
-    db: Session, category: str | None = None, *, product_ids: set[UUID] | None = None
+    db: Session,
+    category: str | set[str] | None = None,
+    *,
+    product_ids: set[UUID] | None = None,
 ) -> list[ProductRecord]:
     """app.products.service._visible_products()와 같은 노출 기준으로 배치 조회한다."""
     stmt = (
@@ -579,7 +582,9 @@ def load_visible_products(
             ),
         )
     )
-    if category and category != "all":
+    if isinstance(category, set):
+        stmt = stmt.where(Product.category.in_(sorted(category)))
+    elif category and category != "all":
         stmt = stmt.where(Product.category == category)
     if product_ids is not None:
         stmt = stmt.where(Product.id.in_(product_ids))
@@ -675,7 +680,9 @@ def load_visible_products(
     return records
 
 
-def build_db_ports(db: Session, user_id: UUID, *, clothing_turn: bool = False) -> DomainPorts:
+def build_db_ports(
+    db: Session, user_id: UUID, *, clothing_turn: bool = False, check_purchase_option: bool = False
+) -> DomainPorts:
     alias_map = load_alias_map(db)
     purchased_ids = set() if clothing_turn else set(
         db.scalars(
@@ -694,7 +701,7 @@ def build_db_ports(db: Session, user_id: UUID, *, clothing_turn: bool = False) -
 
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
-            record, pet, check_purchase_option=clothing_turn
+            record, pet, check_purchase_option=clothing_turn or check_purchase_option
         ),
         judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
             record, pet, extra, alias_map

@@ -1,7 +1,20 @@
 import type { DogProfile } from "@/entities/pet/types";
+import type { ProductSummary } from "@/entities/product/api";
 import type { products } from "./catalog";
 
 export type Product = (typeof products)[number];
+export type HomeRecommendationFeed = {
+  petId: string;
+  recommended: (ProductSummary & {
+    reasons: string[];
+    size: {
+      recommendedSizeId: string | null;
+      recommendedSizeLabel: string | null;
+    };
+  })[];
+  blockedByReason: string | null;
+  needsProfileMeasurements: boolean;
+};
 export type Search = { q?: string | string[]; category?: string | string[] };
 
 /** 화면과 판정에 쓰는 강아지. 견종과 알레르기를 코드 대신 이름으로 갖는다. */

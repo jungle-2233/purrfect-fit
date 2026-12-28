@@ -8,7 +8,7 @@ export default async function Page({ params, searchParams }: {
   const { productId } = await params;
   const { petId, sizeId, check, checkAction } = await searchParams;
   const needsCheck = check === "1";
-  const recommendation = typeof petId === "string" && (needsCheck || typeof sizeId === "string")
+  const recommendation = typeof petId === "string" && petId
     ? {
       petId,
       sizeId: typeof sizeId === "string" ? sizeId : undefined,
