@@ -107,7 +107,7 @@ export function ReviewPage() {
   }
 
   async function saveEdit(review: MyReview, answers: Record<string, string>, rating: number, text: string, photos: string[]) {
-    const { removed, added } = photoChanges(review.imageUrls, photos);
+    const { removed, added } = photoChanges(review, photos);
     const failed = await editReview(review.id, { answers, rating, content: text.trim() || null }, removed, added);
     flushSync(() => {
       setEditing(null);
