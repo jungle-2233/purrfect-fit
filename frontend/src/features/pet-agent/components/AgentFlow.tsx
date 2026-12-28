@@ -13,6 +13,7 @@ import { useFirstProducts } from "../hooks/useFirstProducts";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
+import { TryOnBar } from "../try-on/TryOnBar";
 import { useTryOn } from "../try-on/useTryOn";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import { BagPanel } from "./BagPanel";
@@ -98,7 +99,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn) || !worn} actionsOnTop showTestPickers={false} />
+            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} />
         </div>
 
         {turn ? (
@@ -108,7 +109,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         ) : (
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
-              {worn && <WornCard worn={worn} tryOn={tryOn} />}
+              {worn ? <WornCard worn={worn} tryOn={tryOn} /> : (
+                // 목록에 없는 옷을 입었거나 입히지 못했을 때
+                <div className="flex h-full items-center justify-center"><TryOnBar tryOn={tryOn} /></div>
+              )}
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
