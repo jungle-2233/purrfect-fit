@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
@@ -54,9 +54,9 @@ def add_image(
     return service.add_image(db, user_id, review_id, image)
 
 
-@router.delete("/reviews/{review_id}/images/{position}")
+@router.delete("/reviews/{review_id}/images/{image_id}")
 def remove_image(
-    review_id: UUID, position: Annotated[int, Path(ge=0)], db: DbSession, user_id: CurrentUserId
+    review_id: UUID, image_id: UUID, db: DbSession, user_id: CurrentUserId
 ) -> ReviewRead:
-    """후기의 사진 한 장을 지운다. position은 imageUrls에서의 자리(0부터)다."""
-    return service.remove_image(db, user_id, review_id, position)
+    """후기의 사진 한 장을 지운다. image_id는 응답 imageIds의 사진 번호다."""
+    return service.remove_image(db, user_id, review_id, image_id)

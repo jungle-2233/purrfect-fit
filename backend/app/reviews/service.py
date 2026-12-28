@@ -151,16 +151,19 @@ def add_image(db: Session, user_id: UUID, review_id: UUID, image: Image) -> Revi
     return _read(db, [review])[0]
 
 
-def remove_image(db: Session, user_id: UUID, review_id: UUID, position: int) -> ReviewRead:
-    """후기의 사진 한 장을 지운다. position은 imageUrls에서의 자리(0부터)다."""
-    # shortcut: 사진을 번호가 아니라 자리로 고른다. 두 창에서 동시에 지우면 다른 사진이
-    # 지워질 수 있어, 그런 일이 생기면 응답에 사진 번호를 넣고 번호로 지우게 바꾼다.
+def remove_image(db: Session, user_id: UUID, review_id: UUID, image_id: UUID) -> ReviewRead:
+    """후기의 사진 한 장을 지운다. image_id는 응답 imageIds의 사진 번호다.
+
+    자리가 아니라 번호로 골라, 같은 요청이 두 번 와도 다른 사진을 지우지 않고 404로 답한다.
+    """
     review = _find(db, user_id, review_id, lock=True)
-    rows = _images(db, [review_id])
-    if position >= len(rows):
+    row = db.scalar(
+        select(ReviewImage).where(ReviewImage.id == image_id, ReviewImage.review_id == review_id)
+    )
+    if row is None:  # 이미 지웠거나 다른 후기의 사진이다
         raise HTTPException(404, "사진을 찾을 수 없습니다.")
-    key = rows[position].s3_key
-    db.delete(rows[position])
+    key = row.s3_key
+    db.delete(row)
     db.commit()
     storage.delete_image(key)
     return _read(db, [review])[0]
@@ -222,14 +225,15 @@ def _check_answers(
 
 
 def _read(db: Session, reviews: list[Review]) -> list[ReviewRead]:
-    urls: dict[UUID, list[str]] = {review.id: [] for review in reviews}
-    for row in _images(db, list(urls)):
-        urls[row.review_id].append(storage.image_url(row.s3_key))
-    fields = ReviewRead.model_fields.keys() - {"review_id", "image_urls"}
+    images: dict[UUID, list[ReviewImage]] = {review.id: [] for review in reviews}
+    for row in _images(db, list(images)):
+        images[row.review_id].append(row)
+    fields = ReviewRead.model_fields.keys() - {"review_id", "image_urls", "image_ids"}
     return [
         ReviewRead(
             review_id=review.id,
-            image_urls=urls[review.id],
+            image_urls=[storage.image_url(row.s3_key) for row in images[review.id]],
+            image_ids=[row.id for row in images[review.id]],
             **{field: getattr(review, field) for field in fields},
         )
         for review in reviews
