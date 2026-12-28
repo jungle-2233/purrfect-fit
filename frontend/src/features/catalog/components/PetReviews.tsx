@@ -70,7 +70,10 @@ export function PetReviews({ item }: { item: { productId: string } }) {
         <div>
           <strong className="text-3xl font-black">{state.ratingAverage === null ? "—" : state.ratingAverage.toFixed(1)}</strong>
           {state.ratingAverage !== null && <p><Stars rating={state.ratingAverage} /></p>}
-          <p className="text-xs text-foreground-muted">전체 후기 {state.totalCount}개 평균</p>
+          {/* 평균은 별점이 있는 후기만으로 낸다. 모아 온 후기처럼 별점이 없는 후기는 빠진다. */}
+          <p className="text-xs text-foreground-muted">
+            {state.ratingAverage === null ? "아직 별점을 남긴 후기가 없어요" : `전체 후기 ${state.totalCount}개 중 별점을 남긴 후기의 평균`}
+          </p>
         </div>
         <div className="text-sm">
           <b className="text-safe">
