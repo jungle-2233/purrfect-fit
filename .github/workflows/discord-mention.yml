@@ -28,10 +28,10 @@ jobs:
           DISCORD_IDS: ${{ vars.DISCORD_USER_IDS }}
           HOOK: ${{ secrets.DISCORD_WEBHOOK_DEV_REVIEW }}
         run: |
-          # 공개 저장소라 대응표에 있는 팀원이 쓴 댓글만 보낸다. 인용한 줄(>)의 태그와 자기 태그는 뺀다.
+          # 공개 저장소라 대응표에 있는 팀원과 Claude(claude-review.yml)가 쓴 댓글만 보낸다. 인용한 줄(>)의 태그와 자기 태그는 뺀다.
           WHO=$(jq -rn --arg b "$BODY" --arg m "$DISCORD_IDS" --arg s "$SENDER" --arg skip "$SKIP" '
             ($m | fromjson | with_entries(.key |= ascii_downcase)) as $ids
-            | select($ids[$s | ascii_downcase])
+            | select($ids[$s | ascii_downcase] or $s == "claude[bot]")
             | [$b | split("\n")[] | select(startswith(">") | not)
                 | scan("(?<![\\w`./-])@([A-Za-z0-9-]+)")[] | ascii_downcase]
             | unique - [$s, $skip | ascii_downcase]
