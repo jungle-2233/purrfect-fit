@@ -1,9 +1,11 @@
+import asyncio
 from contextlib import nullcontext
 from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.models.test import TestModel
 
 from app.auth.security import create_access_token
@@ -21,7 +23,7 @@ from app.products.models import (
     ProductSize,
 )
 from app.products.schemas import Ingredient, Option, ProductDetail, Size
-from app.recommendations import agent
+from app.recommendations import agent, chat_store
 from app.recommendations.ports import (
     AllergyResult,
     DomainPorts,
@@ -33,7 +35,7 @@ from app.recommendations.ports import (
     judge_recommendation_allergy,
     judge_size_via_service,
 )
-from app.recommendations.schemas import EvaluateRequest
+from app.recommendations.schemas import EvaluateRequest, RecommendationResultView
 from app.recommendations.service import evaluate_clothing_turn, evaluate_products
 from app.reviews.models import Review, ReviewSummary
 from app.users.models import User
@@ -469,6 +471,202 @@ def test_chat_turn_explains_unavailable_personalization_without_catalog_matches(
     assert limited["status"] == "clarification"
     assert "안전한" in limited["reply"]
     assert limited["catalogMatches"] is None
+
+
+@pytest.fixture
+def follow_up_chat(client, db, monkeypatch):
+    pet_id = client.post("/api/pets", json={"name": "콩이"}).json()["petId"]
+    evaluations = []
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+
+    def evaluate(context, purpose, *, query):
+        evaluations.append((str(context.pet_id), purpose, query))
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    monkeypatch.setattr(agent, "_read_clothing_result", evaluate)
+
+    def turn(
+        message, *, session_id=None, intent="recommendation", target_pet_id=pet_id,
+        expected_status=200, **interpretation,
+    ):
+        model = TestModel(custom_output_args={
+            "intent": intent,
+            "category": None,
+            "pet_name_quote": None,
+            "conditions": [],
+            **interpretation,
+        })
+        monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+        response = client.post("/api/pet-agent/turns", json={
+            "petId": target_pet_id,
+            "message": message,
+            "sessionId": session_id,
+        })
+        assert response.status_code == expected_status, response.text
+        return response.json()
+
+    return turn, pet_id, evaluations
+
+
+def test_chat_continues_after_answer_to_product_question(client, follow_up_chat, monkeypatch):
+    turn, pet_id, evaluations = follow_up_chat
+    histories = []
+    run_agent = agent.run_agent_guarded
+
+    async def record_model_history(*args, **kwargs):
+        histories.append([
+            part.content for message in kwargs["message_history"] for part in message.parts
+        ])
+        return await run_agent(*args, **kwargs)
+
+    monkeypatch.setattr(agent, "run_agent_guarded", record_model_history)
+    clarification = turn(
+        "산책할 때 쓸 거 찾아줘",
+        conditions=[{
+            "kind": "product_tag", "value": "walking", "priority": "required",
+            "negated": False, "quote": "산책",
+        }],
+    )
+    assert clarification["status"] == "clarification"
+    session_id = clarification["sessionId"]
+    assert not evaluations
+
+    answer = turn(
+        "옷",
+        session_id=session_id,
+        intent="follow_up",
+        category={"code": "clothes", "quote": "옷"},
+    )
+    assert answer["conditions"] == ["의류", "산책"]
+    assert answer["activeConditions"] == ["의류", "산책"]
+    assert evaluations == [(pet_id, "walking", "")]
+    assert histories == [[], ["산책할 때 쓸 거 찾아줘", clarification["reply"]]]
+
+    restored = client.get(f"/api/pet-agent/sessions/{session_id}", params={"petId": pet_id})
+    assert restored.status_code == 200
+    assert restored.json()["activeConditions"] == ["의류", "산책"]
+    assert restored.json()["messages"] == [
+        {"role": "user", "text": "산책할 때 쓸 거 찾아줘"},
+        {"role": "assistant", "text": clarification["reply"]},
+        {"role": "user", "text": "옷"},
+        {"role": "assistant", "text": answer["reply"]},
+    ]
+
+
+def test_chat_narrows_previous_search_without_losing_walking_or_query(follow_up_chat):
+    turn, pet_id, evaluations = follow_up_chat
+    initial = turn(
+        "콩이 산책 패딩 옷 찾아줘",
+        category={"code": "clothes", "quote": "옷"},
+        pet_name_quote="콩이",
+        search_quote="패딩",
+        conditions=[{
+            "kind": "product_tag", "value": "walking", "priority": "required",
+            "negated": False, "quote": "산책",
+        }],
+    )
+    assert initial["sessionId"]
+
+    answer = turn(
+        "그중 도그아이만",
+        session_id=initial["sessionId"],
+        search_quote="도그아이",
+    )
+    assert answer["status"] == "evaluated"
+    assert answer["conditions"] == ["의류", "산책", "패딩 도그아이"]
+    assert evaluations == [(pet_id, "walking", "패딩"), (pet_id, "walking", "패딩 도그아이")]
+
+    independent = turn(
+        "옷 찾아줘",
+        session_id=answer["sessionId"],
+        category={"code": "clothes", "quote": "옷"},
+    )
+    assert independent["conditions"] == ["의류"]
+    assert evaluations[-1] == (pet_id, "general", "")
+
+
+def test_chat_does_not_execute_relative_search_without_session(follow_up_chat):
+    turn, _, evaluations = follow_up_chat
+    answer = turn("그중 도그아이만", search_quote="도그아이")
+    assert answer["status"] == "clarification"
+    assert answer["result"] is None and answer["catalogMatches"] is None
+    assert not evaluations
+
+
+def test_chat_session_does_not_carry_over_to_another_pet(client, follow_up_chat):
+    turn, pet_id, evaluations = follow_up_chat
+    other_pet = client.post("/api/pets", json={"name": "보리"}).json()["petId"]
+    initial = turn("옷 찾아줘", category={"code": "clothes", "quote": "옷"})
+
+    turn(
+        "그중 도그아이만",
+        target_pet_id=other_pet,
+        session_id=initial["sessionId"],
+        intent="follow_up",
+        search_quote="도그아이",
+        expected_status=404,
+    )
+    restored = client.get(
+        f"/api/pet-agent/sessions/{initial['sessionId']}", params={"petId": other_pet}
+    )
+    assert restored.status_code == 404
+    assert evaluations == [(pet_id, "general", "")]
+
+
+def test_chat_follow_up_does_not_weaken_explicit_new_condition(follow_up_chat):
+    turn, _, evaluations = follow_up_chat
+    initial = turn("옷 찾아줘", category={"code": "clothes", "quote": "옷"})
+    answer = turn(
+        "그중 방수만",
+        session_id=initial["sessionId"],
+        intent="follow_up",
+        conditions=[{
+            "kind": "product_tag", "value": "waterproof", "priority": "required",
+            "negated": False, "quote": "방수",
+        }],
+    )
+    assert answer["status"] == "clarification" and "방수" in answer["reply"]
+    assert len(evaluations) == 1
+
+
+def test_harness_keeps_messages_and_search_state_consistent_on_failed_or_stale_save(monkeypatch):
+    user_id, pet_id = uuid4(), uuid4()
+
+    async def exercise():
+        first = await chat_store.load_chat(user_id, pet_id, None)
+        await chat_store.store_turn(first, "산책용 찾아줘", "어떤 상품을 찾으세요?", {"query": ""})
+        try:
+            stale = await chat_store.load_chat(user_id, pet_id, first.session_id)
+            second = await chat_store.load_chat(user_id, pet_id, first.session_id)
+            await chat_store.store_turn(second, "옷", "산책용 의류를 찾았어요.", {"query": "옷"})
+
+            with pytest.raises(ConversationConflict):
+                await chat_store.store_turn(stale, "간식", "간식을 찾았어요.", {"query": "간식"})
+
+            latest = await chat_store.load_chat(user_id, pet_id, first.session_id)
+            assert latest.metadata["query"] == "옷"
+            assert [message.text for message in latest.visible_messages()][-2:] == [
+                "옷", "산책용 의류를 찾았어요.",
+            ]
+
+            async def fail_metadata_update(*args, **kwargs):
+                raise RuntimeError("metadata update failed")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(chat_store.PostgresConversationStore, "update", fail_metadata_update)
+                with pytest.raises(RuntimeError, match="metadata update failed"):
+                    await chat_store.store_turn(
+                        latest, "그중 도그아이만", "찾았어요.", {"query": "도그아이"}
+                    )
+
+            restored = await chat_store.load_chat(user_id, pet_id, first.session_id)
+            assert restored.metadata["query"] == "옷"
+            assert restored.visible_messages()[-1].text == "산책용 의류를 찾았어요."
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(first.session_id), scope=first.scope)
+
+    asyncio.run(exercise())
 
 
 def test_chicken_allergy_treats_egg_as_unknown_not_safe() -> None:

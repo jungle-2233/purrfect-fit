@@ -807,6 +807,7 @@ dependencies = [
     { name = "boto3" },
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-ai-harness" },
     { name = "pydantic-ai-slim", extra = ["google", "openai"] },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
@@ -829,6 +830,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.45.8" },
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
+    { name = "pydantic-ai-harness", specifier = "==1.0.0" },
     { name = "pydantic-ai-slim", extras = ["openai", "google"], specifier = ">=2.84.0" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pyjwt", specifier = ">=2.15.1" },
@@ -887,6 +889,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8e/25/3ec212432a6031b65f043eaca9c820ddf87c0d0aa330023e64f79fcb5db6/pydantic-2.14.4.tar.gz", hash = "sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba", size = 927354, upload-time = "2026-11-19T12:57:39.767Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl", hash = "sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc", size = 494865, upload-time = "2026-11-19T12:57:37.688Z" },
+]
+
+[[package]]
+name = "pydantic-ai-harness"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "genai-prices" },
+    { name = "httpx2" },
+    { name = "pydantic-ai-slim" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/91/f0/bad8abfd4d9599c6c18604f82a230c73be12a1e69025d8abcd68a5b605e5/pydantic_ai_harness-1.0.0.tar.gz", hash = "sha256:8e3b25830d853d69981f1672802c4faea499275b7b9f7b04bdb18d7a9e4ddd33", size = 2616814, upload-time = "2026-12-23T00:24:02.342Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/80/d99461e38c7085522c949324b4caef749ae8487b40731ee140926adc9d90/pydantic_ai_harness-1.0.0-py3-none-any.whl", hash = "sha256:0d72357f0fb3be306de58aca3c9fd45720672e862366142f7944efc8e50c4136", size = 3079489, upload-time = "2026-12-23T00:23:50.719Z" },
 ]
 
 [[package]]

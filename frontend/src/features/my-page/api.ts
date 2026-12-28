@@ -9,8 +9,12 @@ type ReviewResponse = {
   orderItemId: string | null;
   createdAt: string;
   answers: Record<string, string> | null;
+  rating: number | null;
   content: string | null;
 };
+
+/** 고칠 수 있는 값. 상품, 강아지, 구매는 바꿀 수 없다. */
+export type ReviewChange = { answers: Record<string, string>; rating: number; content: string | null };
 
 export type NewReview = { orderItemId: string; petId: string; answers: Record<string, string>; rating: number; content: string | null };
 
@@ -22,18 +26,28 @@ export async function fetchPurchases(): Promise<Purchase[]> {
 
 export async function fetchMyReviews(): Promise<SavedReview[]> {
   const rows = await apiRequest<ReviewResponse[]>("/api/reviews/me");
-  return rows.map(({ reviewId, productId, orderItemId, createdAt, answers, content }) => ({
+  return rows.map(({ reviewId, productId, orderItemId, createdAt, answers, rating, content }) => ({
     id: reviewId,
     productId,
     orderItemId,
     writtenOn: toDateString(new Date(createdAt)),
     answers: answers ?? {},
+    rating,
     text: content ?? "",
   }));
 }
 
 export async function saveMyReview(review: NewReview): Promise<void> {
   await apiRequest("/api/reviews", { method: "POST", body: review });
+}
+
+export async function updateMyReview(reviewId: string, change: ReviewChange): Promise<void> {
+  await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: "PATCH", body: change });
+}
+
+/** 지우면 되돌릴 수 없고, 그 구매에 후기를 다시 쓸 수 있다. */
+export async function deleteMyReview(reviewId: string): Promise<void> {
+  await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: "DELETE" });
 }
 
 // shortcut: 주문 기록이 거의 없어 화면 확인용 예시를 함께 보여 준다. 주문 API가 생기면 이 함수와 화면의 "예시" 표시를 지운다.

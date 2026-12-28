@@ -77,5 +77,6 @@ class PurchaseRead(ApiModel):
     name: str  # 주문할 때의 상품 이름
     option: str
     purchased_on: date
+    status: str  # 배송 상태. delivered여야 후기를 쓸 수 있다
     review_id: UUID | None
     questions: list[str]  # 후기에서 물을 속성 이름. 예: ["size", "comfort"]

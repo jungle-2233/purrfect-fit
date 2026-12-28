@@ -1,0 +1,33 @@
+/** 답 코드와 화면 문구. backend/app/codes/seed.py의 REVIEW_* 분류와 똑같이 맞춘다. 화면에는 적힌 순서대로 보인다. */
+export const CHOICES: Record<string, { code: string; label: string }[]> = {
+  size: [
+    { code: "small", label: "작았어요" },
+    { code: "just_right", label: "딱 맞았어요" },
+    { code: "large", label: "컸어요" },
+  ],
+  appetite: [
+    { code: "well", label: "잘 먹었어요" },
+    { code: "some", label: "조금 먹었어요" },
+    { code: "none", label: "안 먹었어요" },
+  ],
+  satisfaction: [
+    { code: "good", label: "마음에 들어요" },
+    { code: "ok", label: "보통이에요" },
+    { code: "bad", label: "아쉬워요" },
+  ],
+  after_eating: [
+    { code: "fine", label: "괜찮았어요" },
+    { code: "upset", label: "탈이 났어요" },
+    { code: "unsure", label: "잘 모르겠어요" },
+  ],
+  comfort: [
+    { code: "comfortable", label: "편해했어요" },
+    { code: "awkward", label: "조금 어색해했어요" },
+    { code: "disliked", label: "싫어했어요" },
+  ],
+};
+
+/** 저장된 답을 화면 문구로 바꾼다. 모르는 속성이나 코드는 뺀다. */
+export function answerLabels(answers: Record<string, string>): string[] {
+  return Object.entries(CHOICES).flatMap(([name, choices]) => choices.find(({ code }) => code === answers[name])?.label ?? []);
+}
