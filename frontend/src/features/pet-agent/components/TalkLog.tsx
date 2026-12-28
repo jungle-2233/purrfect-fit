@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import type { useShoppingTurn } from "../hooks/useShoppingTurn";
+import type { Turn } from "../talkStore";
 import { PickingCard } from "./PickingCard";
 
 type Chat = ReturnType<typeof useShoppingTurn>;
-export type Turn = NonNullable<Chat["turn"]>;
 
 const MINE = "ml-auto w-fit max-w-[88%] wrap-anywhere rounded-[22px] rounded-br-[6px] bg-brand-soft px-[18px] py-3 text-[15px] font-medium leading-[1.5] text-brand";
 
@@ -77,10 +77,10 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
               ))}
             </div>
           )}
-          {turn.status === "restored" && turn.conflict && (
+          {turn.status === "restored" && turn.unsent && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
           )}
-          {turn.status === "failed" && (
+          {(turn.status === "failed" || (turn.status === "restored" && turn.unsent)) && (
             <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white px-5 text-[14px] font-bold text-brand">
               다시 시도
             </button>
