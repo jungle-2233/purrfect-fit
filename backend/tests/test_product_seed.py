@@ -206,12 +206,14 @@ def test_seed_preserves_stock_and_links_sizes():
         assert seed_products(db, rows) == 18
         options = select(ProductOption).where(ProductOption.product_id.in_(ids))
         saved = db.scalars(options).all()
-        assert len(saved) == 40
+        assert len(saved) == 73
         sizes = db.scalars(select(ProductSize).where(ProductSize.product_id.in_(ids))).all()
         assert len(sizes) == 18
         by_label = {(s.product_id, s.size_label): s.id for s in sizes}
+        labels = {(p.product_id, o.name): o.size_label for p in rows for o in p.options}
         for option in saved:
-            assert option.size_id == by_label.get((option.product_id, option.name))
+            label = labels[option.product_id, option.name]
+            assert option.size_id == by_label.get((option.product_id, label))
         for row in rows:
             assert db.get(Product, row.product_id).s3_key == f"products/{row.product_id}/main.png"
         saved[0].stock = 7
@@ -219,7 +221,7 @@ def test_seed_preserves_stock_and_links_sizes():
         assert seed_products(db, rows) == 0
         db.refresh(saved[0])
         assert saved[0].stock == 7
-        assert len(db.scalars(options).all()) == 40
+        assert len(db.scalars(options).all()) == 73
 
 
 def test_unknown_category():

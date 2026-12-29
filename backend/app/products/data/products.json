@@ -294,23 +294,44 @@
     ],
     "options": [
       {
-        "name": "S",
+        "name": "블루 S",
         "sortOrder": 0,
-        "stock": 10,
+        "stock": 5,
         "extraPrice": 0,
         "sizeLabel": "S"
       },
       {
-        "name": "M",
+        "name": "블루 M",
         "sortOrder": 1,
-        "stock": 10,
+        "stock": 5,
         "extraPrice": 0,
         "sizeLabel": "M"
       },
       {
-        "name": "L",
+        "name": "블루 L",
         "sortOrder": 2,
-        "stock": 10,
+        "stock": 5,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "핑크 S",
+        "sortOrder": 3,
+        "stock": 5,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "핑크 M",
+        "sortOrder": 4,
+        "stock": 5,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "핑크 L",
+        "sortOrder": 5,
+        "stock": 5,
         "extraPrice": 0,
         "sizeLabel": "L"
       }
@@ -373,23 +394,86 @@
     ],
     "options": [
       {
-        "name": "S",
+        "name": "베이지 S",
         "sortOrder": 0,
-        "stock": 10,
+        "stock": 3,
         "extraPrice": 0,
         "sizeLabel": "S"
       },
       {
-        "name": "M",
+        "name": "베이지 M",
         "sortOrder": 1,
-        "stock": 10,
+        "stock": 3,
         "extraPrice": 0,
         "sizeLabel": "M"
       },
       {
-        "name": "L",
+        "name": "베이지 L",
         "sortOrder": 2,
-        "stock": 10,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "브라운 S",
+        "sortOrder": 3,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "브라운 M",
+        "sortOrder": 4,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "브라운 L",
+        "sortOrder": 5,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "핑크 S",
+        "sortOrder": 6,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "핑크 M",
+        "sortOrder": 7,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "핑크 L",
+        "sortOrder": 8,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "네이비 S",
+        "sortOrder": 9,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "네이비 M",
+        "sortOrder": 10,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "네이비 L",
+        "sortOrder": 11,
+        "stock": 2,
         "extraPrice": 0,
         "sizeLabel": "L"
       }
@@ -756,23 +840,86 @@
     ],
     "options": [
       {
-        "name": "S",
+        "name": "베이지 S",
         "sortOrder": 0,
-        "stock": 10,
+        "stock": 3,
         "extraPrice": 0,
         "sizeLabel": "S"
       },
       {
-        "name": "M",
+        "name": "베이지 M",
         "sortOrder": 1,
-        "stock": 10,
+        "stock": 3,
         "extraPrice": 0,
         "sizeLabel": "M"
       },
       {
-        "name": "L",
+        "name": "베이지 L",
         "sortOrder": 2,
-        "stock": 10,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "옐로우 S",
+        "sortOrder": 3,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "옐로우 M",
+        "sortOrder": 4,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "옐로우 L",
+        "sortOrder": 5,
+        "stock": 3,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "핑크 S",
+        "sortOrder": 6,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "핑크 M",
+        "sortOrder": 7,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "핑크 L",
+        "sortOrder": 8,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "차콜 S",
+        "sortOrder": 9,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "차콜 M",
+        "sortOrder": 10,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "차콜 L",
+        "sortOrder": 11,
+        "stock": 2,
         "extraPrice": 0,
         "sizeLabel": "L"
       }
@@ -824,7 +971,7 @@
   {
     "productId": "5047062e-0e8e-476c-be72-ea29012289c4",
     "sourceProductId": "prod-dogi-neckwarmer",
-    "name": "도그아이 넥워머패딩 카키",
+    "name": "도그아이 넥워머패딩",
     "brand": "도그아이",
     "category": "clothes",
     "price": 16900,
@@ -856,23 +1003,107 @@
     "sizes": [],
     "options": [
       {
-        "name": "S",
+        "name": "카키 S",
         "sortOrder": 0,
-        "stock": 10,
+        "stock": 2,
         "extraPrice": 0,
         "sizeLabel": null
       },
       {
-        "name": "M",
+        "name": "카키 M",
         "sortOrder": 1,
-        "stock": 10,
+        "stock": 2,
         "extraPrice": 0,
         "sizeLabel": null
       },
       {
-        "name": "L",
+        "name": "카키 L",
         "sortOrder": 2,
-        "stock": 10,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "오렌지 S",
+        "sortOrder": 3,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "오렌지 M",
+        "sortOrder": 4,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "오렌지 L",
+        "sortOrder": 5,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "옐로우 S",
+        "sortOrder": 6,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "옐로우 M",
+        "sortOrder": 7,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "옐로우 L",
+        "sortOrder": 8,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "아이보리 S",
+        "sortOrder": 9,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "아이보리 M",
+        "sortOrder": 10,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "아이보리 L",
+        "sortOrder": 11,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "그레이 S",
+        "sortOrder": 12,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "그레이 M",
+        "sortOrder": 13,
+        "stock": 2,
+        "extraPrice": 0,
+        "sizeLabel": null
+      },
+      {
+        "name": "그레이 L",
+        "sortOrder": 14,
+        "stock": 2,
         "extraPrice": 0,
         "sizeLabel": null
       }
