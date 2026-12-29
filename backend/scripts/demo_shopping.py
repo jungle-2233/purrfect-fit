@@ -128,6 +128,8 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
     raw = re.sub(r"\s+", "", product.raw_ingredients or "")
     if key == WISE:
         return verdict == "has" and bool(re.search(r"닭고기45%", raw))
+    if key == CHICKEN:
+        return verdict == "has" and "닭고기" in raw
     if key == SALMON:
         return verdict == "safe" and "연어" in product.name and "연어" in raw and "닭" not in raw
     return verdict == "unknown" and "동물성단백질" in raw and "닭" not in raw
@@ -149,8 +151,6 @@ def add_products(db: Session, selected: dict[UUID, UUID]) -> None:
             raise ValueError(f"기존 의류 누락 또는 조건 불일치 {pid}")
     rows = [
         p.model_copy(update={"product_id": key}) for key, p in sources.items() if key in missing
-    if key == CHICKEN:
-        return verdict == "has" and "닭고기" in raw
     ]
     if seed_products(db, rows) != len(rows):
         raise ValueError("기본 시연 상품을 준비하지 못했습니다.")
@@ -163,6 +163,7 @@ def add_products(db: Session, selected: dict[UUID, UUID]) -> None:
         if key in missing:
             db.get_one(Product, key).s3_key = source.main_image_key
     for key, title, price, raw in (
+        (CHICKEN, "치킨과 현미 성견용 사료", 27000, "닭고기 50%, 현미 30%, 당근 20%"),
         (SALMON, "연어와 고구마 성견용 사료", 28000, "연어 70%, 고구마 20%, 당근 10%"),
         (UNCLEAR, "데일리 프로틴 성견용 사료", 25000, "동물성 단백질, 고구마, 완두콩"),
     ):
@@ -184,7 +185,6 @@ def add_products(db: Session, selected: dict[UUID, UUID]) -> None:
         db.add(ProductOption(product_id=key, name="1kg", stock=10, sort_order=0))
     db.flush()
     # 원료 저장 서비스의 commit도 외부 트랜잭션을 끝내지 못하게 한다.
-        (CHICKEN, "치킨과 현미 성견용 사료", 27000, "닭고기 50%, 현미 30%, 당근 20%"),
     with Session(db.connection(), join_transaction_mode="create_savepoint") as nested:
         for key in missing & {WISE, SALMON, UNCLEAR, CHICKEN}:
             save_ingredients(nested, key)
