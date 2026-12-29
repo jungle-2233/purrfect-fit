@@ -197,6 +197,21 @@ def test_database_is_released_before_the_ai_is_called(client, db, padding, monke
     assert held == [False]
 
 
+def test_korean_names_are_saved_as_codes(db, fake, padding):
+    """진짜 AI가 코드 대신 한글 이름으로 준 답이다."""
+    review = db.scalar(
+        select(Review).where(Review.product_id == padding, Review.content.startswith("입히기 쉽고"))
+    )
+    fake.aspects = lambda reviews: [
+        {"no": 1, "aspect": "put_on", "value": "입히기 쉬워요", "quote": "입히기 쉽고"},
+        {"no": 1, "aspect": "size", "value": "입히기 쉬워요", "quote": "입히기"},  # 다른 속성
+        {"no": 1, "aspect": "comfort", "value": "없는 말", "quote": "입히기"},
+    ]
+    asyncio.run(ai.extract_review(review.id))
+    db.refresh(review)
+    assert review.aspects == [{"aspect": "put_on", "value": "easy", "quote": "입히기 쉽고"}]
+
+
 def test_late_extraction_does_not_overwrite_an_edited_review(db, fake, padding):
     review = db.scalar(
         select(Review).where(Review.product_id == padding, Review.content.is_not(None)).limit(1)

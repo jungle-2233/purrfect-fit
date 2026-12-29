@@ -289,7 +289,10 @@ def _checked(item: Aspect, content: str, codes: Codes) -> dict[str, str] | None:
         if not 0 < len(value) <= MAX_OTHER_CHARS:
             return None
     elif value not in codes[item.aspect]:
-        return None
+        # 코드로만 적으라고 해도 한글 이름("작았어요")으로 답할 때가 있어 코드로 바꿔 받는다
+        value = next((code for code, name in codes[item.aspect].items() if name == value), None)
+        if value is None:
+            return None
     return {"aspect": item.aspect, "value": value, "quote": quote}
 
 
