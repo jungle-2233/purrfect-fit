@@ -55,7 +55,7 @@
 | 원료 | `allergy.registeredStatus`는 프로필 상태, `allergy.status`는 판정이다. `reasonCode`는 미확인 이유, `matchedIngredients`는 충돌 원료, `checkedExclusions`는 대조를 마친 요청 제외 원료다. `safe`가 급여 안전을 보장하지 않는다. |
 | 상품 동작 | `category === "clothes"`인 추천·확인 필요 상품만 입혀보기에 연결한다. 먹는 상품(`food`, `snack`, `health`)의 먹여보기는 3D 강아지의 핥는 동작만 보여 주며, 먹어도 되는지의 판정과는 관계없다. `?ui=classic`에는 먹여보기가 없다. 모든 상품에서 상세를 열 수 있다. |
 
-문구는 [recommendationPanel.ts](../frontend/src/features/pet-agent/recommendationPanel.ts)의 `cardReasons()`, `exclusionReason()`, `nextAction()`에서 바꾼다. 통신은 [shoppingApi.ts](../frontend/src/features/pet-agent/shoppingApi.ts), 대화 상태는 `useShoppingTurn()`이 맡는다. `/pet-agent`의 `AgentFlow`는 `TalkLog`에 대화를, `BagPanel`에 `chat.panel`의 상품을 표시한다. `?ui=classic`에서는 `ShoppingTurnResults`가 같은 결과를 표시한다. 추천 사이즈로 담기는 구매 가능한 추천 의류에만 제공한다.
+문구는 [recommendationPanel.ts](../frontend/src/features/pet-agent/recommendationPanel.ts)의 `cardReasons()`, `exclusionReason()`, `nextAction()`에서 바꾼다. 통신은 [shoppingApi.ts](../frontend/src/features/pet-agent/shoppingApi.ts), 대화 상태는 `useShoppingTurn()`이 맡는다. `/pet-agent`의 `AgentFlow`는 `TalkLog`에 대화를, `BagPanel`에 `chat.panel`의 상품을 표시한다. `?ui=classic`에서는 `ShoppingTurnResults`가 같은 결과를 표시한다. `BagPanel`에서 골라 담기는 구매 가능한 추천 의류(추천 사이즈)와 품절이 아닌 먹는 상품에 제공한다. 확인이 필요한 먹는 상품도 고를 수 있지만 미리 골라 두지 않고, 확인할 내용을 카드에 그대로 보여 준다. `?ui=classic`의 추천 사이즈로 담기는 구매 가능한 추천 의류에만 제공한다.
 
 **호환성:** 기존 채팅의 `searched`, `catalogMatches`, `nextAction`, 상품별 `reasons`, `conflictReasons`, `needsCheckAction`과 판정별 `reason`을 제거했다. 이전 클라이언트는 이 값을 참조하므로 FE와 BE를 함께 배포한다. 홈·상품 목록의 `/api/recommendations/feed`와 `/api/recommendations/evaluate`는 기존 계약을 유지한다.
 
