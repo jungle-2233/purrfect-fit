@@ -3,11 +3,13 @@ from datetime import datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+from sqlalchemy.schema import CreateSchema
 
 from app.auth.schemas import AuthUserResponse
-from app.core.db import Base
+from app.core.db import Base, engine
 from app.orders.models import Order
 from app.orders.receipts import shipping_fee
 from app.orders.service import OrderCheckout, OrderSelection
@@ -17,6 +19,24 @@ from app.size_verdicts.service import get_size_verdict
 from app.snack_verdicts.service import get_snack_verdict
 from app.users.models import User
 from scripts import demo_shopping as demo
+
+
+@pytest.fixture
+def db():
+    # 고정된 데모 UUID와 이메일을 그대로 검증하되 개발 DB의 기존 행은 읽거나 쓰지 않는다.
+    # 바깥 트랜잭션을 롤백하면 스키마와 search_path 변경도 함께 사라진다.
+    schema = f"demo_test_{uuid4().hex}"
+    with engine.connect() as connection, connection.begin() as transaction:
+        connection.execute(CreateSchema(schema))
+        connection.execute(
+            text("SELECT set_config('search_path', :schema, true)"), {"schema": schema}
+        )
+        Base.metadata.create_all(connection, checkfirst=False)
+        with Session(connection, join_transaction_mode="create_savepoint") as session:
+            demo.sync_codes(session)
+            session.flush()
+            yield session
+        transaction.rollback()
 
 
 @pytest.mark.parametrize(
@@ -30,8 +50,6 @@ def test_block_other_databases(target, monkeypatch):
 
 
 def test_demo_replay(db):
-    if db.scalar(select(User.id).limit(1)) or db.scalar(select(Product.id).limit(1)):
-        pytest.skip("빈 DB에서만 시연 데이터 생성 가능")
     now = datetime(2026, 1, 31, tzinfo=demo.KST)
     demo.seed(db, now)
     demo.seed(db, now)
@@ -123,7 +141,7 @@ def test_shared_replay_preserves_existing_rows(db, monkeypatch, existing):
             db.flush()
             db.add(demo.ProductOption(product_id=food.id, name="1kg", stock=4, sort_order=0))
             demo.save_ingredients(db, food.id)
-    user = User(email=demo.TEST_EMAIL, display_name="기존 사용자")
+    user = User(email=f"{uuid4().hex}@example.com", display_name="기존 사용자")
     db.add(user)
     db.flush()
     db.add(demo.Pet(user_id=user.id, name="콩이", chest_cm=35, allergy_status="unknown"))
