@@ -23,9 +23,11 @@ function placeUnderCart() {
 export function CartAddedNotice({ added, onClose, onOpenCart }: { added: CartLine[]; onClose: () => void; onOpenCart: () => void }) {
   const [{ top, right, tail }] = useState(placeUnderCart);
   const { lines } = useCart();
-  const { products, ready, error } = useProducts([...added, ...lines].map(({ productId }) => productId));
+  // 전에 담은 상품을 불러오지 못해도 방금 담은 상품은 보이게 따로 조회한다.
+  const { products, ready, error } = useProducts(added.map(({ productId }) => productId));
+  const cart = useProducts(lines.map(({ productId }) => productId));
   const { rows, subtotal: amount } = summarize(added, products);
-  const { subtotal, remaining } = summarize(selectedLines(lines), products);
+  const { subtotal, remaining } = summarize(selectedLines(lines), cart.products);
   const first = rows[0];
 
   return (
@@ -38,17 +40,20 @@ export function CartAddedNotice({ added, onClose, onOpenCart }: { added: CartLin
           <span aria-hidden>×</span>
         </button>
       </div>
-      {!ready && !error && <div aria-hidden className="skeleton-shimmer mt-1.5 h-[118px] rounded-[18px]" />}
+      {!ready && !error && <div aria-hidden className="skeleton-shimmer mt-1.5 h-[72px] rounded-[18px]" />}
       {ready && first && (
-        <>
-          <div className="mt-1.5 flex items-center gap-3.5">
-            <AssetImage src={productImage(first.product)} alt="" loading="eager" className="size-[72px] shrink-0 rounded-[18px] bg-surface-muted object-cover" />
-            <div className="min-w-0 text-[15px] leading-[1.45]">
-              <p className="line-clamp-2 font-semibold wrap-anywhere">{first.product.name}</p>
-              <p className="text-foreground-muted">{rows.length > 1 ? `외 ${rows.length - 1}개 상품` : `${first.line.option} · ${first.line.quantity}개`}</p>
-              <p className="font-bold tabular-nums">{won(amount)}</p>
-            </div>
+        <div className="mt-1.5 flex items-center gap-3.5">
+          <AssetImage src={productImage(first.product)} alt="" loading="eager" className="size-[72px] shrink-0 rounded-[18px] bg-surface-muted object-cover" />
+          <div className="min-w-0 text-[15px] leading-[1.45]">
+            <p className="line-clamp-2 font-semibold wrap-anywhere">{first.product.name}</p>
+            <p className="text-foreground-muted">{rows.length > 1 ? `외 ${rows.length - 1}개 상품` : `${first.line.option} · ${first.line.quantity}개`}</p>
+            <p className="font-bold tabular-nums">{won(amount)}</p>
           </div>
+        </div>
+      )}
+      {!cart.ready && <div aria-hidden className="skeleton-shimmer mt-4 h-[37px] rounded-[12px]" />}
+      {cart.ready && !cart.error && (
+        <>
           <p className="mt-4 mb-2 text-[14px] font-semibold text-safe tabular-nums">{remaining ? `무료배송까지 ${won(remaining)}` : "무료배송이에요"}</p>
           <div aria-hidden className="h-2 overflow-hidden rounded-full bg-safe-soft">
             <div className="h-full rounded-full bg-safe" style={{ width: `${Math.min(100, (subtotal / FREE_SHIPPING) * 100)}%` }} />
