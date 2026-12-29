@@ -17,7 +17,7 @@ export function GuestCartNotice() {
       <h1 className="text-lg font-bold">장바구니가 비어 있어요</h1>
       <p className="mt-2 text-sm text-foreground-muted">로그인하면 전에 담아 둔 상품을 볼 수 있어요.</p>
       <div className="mt-6 grid grid-cols-2 gap-2 text-sm font-bold">
-        <button type="button" onClick={close} className="cursor-pointer min-h-11 rounded-full bg-white text-brand hover:bg-surface-muted">
+        <button type="button" onClick={close} className="cursor-pointer min-h-11 rounded-full bg-white/70 text-brand hover:bg-white">
           닫기
         </button>
         <button type="button" onClick={goToLogin} className="cursor-pointer min-h-11 rounded-full bg-brand text-white hover:bg-brand-hover">

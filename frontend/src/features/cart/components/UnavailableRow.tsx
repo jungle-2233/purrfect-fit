@@ -5,7 +5,7 @@ import type { CartAction, CartLine } from "@/entities/cart/types";
 import type { PurchaseProduct } from "@/entities/product/api";
 import { replacementOptions } from "@/entities/product/wornOption";
 
-const BUTTON = "min-h-11 rounded-full bg-surface-muted px-[18px] text-sm font-bold text-brand hover:bg-brand-soft";
+const BUTTON = "min-h-11 rounded-full bg-brand/10 px-[18px] text-sm font-bold text-brand hover:bg-brand/15";
 
 /** 품절되거나 옵션이 바뀌어 지금 그대로는 살 수 없는 상품 */
 export function UnavailableRow({ product, line, lines, dispatch, onRemove }: {
@@ -21,7 +21,7 @@ export function UnavailableRow({ product, line, lines, dispatch, onRemove }: {
   const name = product?.name ?? "판매 중단 상품";
 
   return (
-    <li className="relative flex flex-wrap items-center gap-x-[18px] gap-y-3 rounded-[26px] bg-white/55 p-3 sm:p-4">
+    <li className="relative flex flex-wrap items-center gap-x-[18px] gap-y-3 rounded-[26px] bg-white/40 p-3 sm:p-4">
       <AssetImage src={product?.imageUrl ?? ""} alt="" className="size-[72px] shrink-0 rounded-[18px] object-cover opacity-60" />
       <div className="min-w-0 flex-1 pr-10 sm:pr-0">
         <p className="font-bold text-foreground-muted">{name}</p>
