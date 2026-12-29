@@ -890,6 +890,9 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
                 "category": {"code": "clothes", "quote": "조끼"}, "search_quote": "조끼",
             })])
         if "record_pet_changes" not in called:
+            if "38cm" in text:
+                return record_changes({"kind": "chest_cm", "value": 38, "today_quote": "방금",
+                                       "quote": "방금 재보니 38cm"})
             return record_changes(*(both if "살이" in text else both[1:]))
         if "접속" in text:
             raise ModelHTTPError(503, "test")
@@ -930,6 +933,12 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
             assert [m.text for m in restored.messages] == [
                 "살이 빠졌고 닭 알레르기도 생겼어", told.reply, "조끼도 보여줘", shown.reply,
             ]
+
+            # 답을 못 내도 보여 준 조끼는 새 치수로 다시 판정한다
+            measured = await send("방금 재보니 38cm야", sid)
+            assert measured.measurements.chest_cm == 38 and "가슴둘레" not in measured.reply
+            assert not measured.table[0].previous_chest
+            assert [c.bucket for c in measured.table[0].cards] == ["recommended"]
 
             sid = await start()
             told = await send("닭 알레르기도 생겼어", sid)
