@@ -3,8 +3,8 @@ import { useBagTotal } from "../hooks/useBagTotal";
 import type { ShoppingProduct } from "../types";
 
 /** 이미 담은 금액에 고른 상품을 더해, 무료배송까지 얼마 남았는지 보여 준다. */
-export function BagTotal({ chosen }: { chosen: ShoppingProduct[] }) {
-  const { status, inCart, picked, total, remaining, percent } = useBagTotal(chosen);
+export function BagTotal({ chosen, options }: { chosen: ShoppingProduct[]; options: ReadonlyMap<string, string> }) {
+  const { status, inCart, picked, total, remaining, percent } = useBagTotal(chosen, options);
   if (status !== "ready") {
     return (
       <div className="space-y-1 px-1">

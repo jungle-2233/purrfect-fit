@@ -144,6 +144,17 @@ export function checkoutCart<T, P extends SaleItem>(
 }
 
 export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]): CartLine[] {
+  if (action.type === "prepareOrder") {
+    assertUnchanged(lines, action.expected);
+    const add = action.add;
+    const next = add && !lines.some(line => match(line, add))
+      ? updateCart(lines, { ...add, type: "add" }, items) : lines;
+    if (!action.selected.length || action.selected.some(item =>
+      !next.some(line => match(line, item) && line.quantity === item.quantity))) {
+      throw new Error("주문할 상품과 수량을 다시 확인해 주세요.");
+    }
+    return next.map(line => ({ ...line, selected: action.selected.some(item => match(line, item)) }));
+  }
   if (action.type === "purchased") {
     assertUnchanged(lines, action.expected);
     // 로그인 직전 선택은 기존 회원 상품의 체크 상태와 별도로 검증한다.
