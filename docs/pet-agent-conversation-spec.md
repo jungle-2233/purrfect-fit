@@ -35,7 +35,7 @@
 | 개인화할 수 없는 요청 | 지원 범위를 대화로 안내한다. 일반 검색 카드나 이동 버튼은 표시하지 않는다. |
 | 의류 추천 | 실측에 맞는 사이즈와 구매 가능한 옵션 재고를 확인했을 때 추천한다. 맞는 근거와 사실상 지금 살 수 있는지를 보여준다. |
 | 먹거리 추천 | 등록 알레르기와 이번 대화의 제외 원료를 함께 검사한다. 충돌은 제외하고, 판정 불가는 확인 사유를 보여 준다. 등록 정보와의 대조가 급여 안전을 보장하지는 않는다. |
-| 일반 상품 제안 | 추천 상품의 `size.status`와 `allergy.status`가 모두 `not_applicable`이면 화면에서 “찾으신 조건으로 골라봤어요.”라고 안내한다. `unknown`은 확인이 필요한 상태로 구분한다. 의류에만 입혀보기를 제공하고 그 외에는 상세로 연결한다. |
+| 일반 상품 제안 | 추천 상품의 `size.status`와 `allergy.status`가 모두 `not_applicable`이면 화면에서 “찾으신 조건으로 골라봤어요.”라고 안내한다. `unknown`은 확인이 필요한 상태로 구분한다. 의류에는 입혀보기, 먹는 상품(`food`, `snack`, `health`)에는 먹여보기를 제공하고 모든 상품을 상세로 연결한다. |
 | 확인 필요 | 구체적인 확인 항목이 있을 때만 카드를 표시한다. 상세에서도 같은 반려견과 확인 사유를 보여주고 옵션은 비워 둔다. 치수표 자체가 없으면 대화에서 보류 이유를 안내한다. |
 | 제외 | 치수가 안 맞는 등 확인된 제외 이유를 보여준다. 다른 사이즈에 재고가 있어도 맞지 않는 옵션을 대신 선택하지 않는다. |
 | 지원하지 않는 조건·검색 0건·실패 | 확인할 수 없는 필수 조건은 조용히 빼지 않고 설명한다. 정상 조회 0건은 보류 이유와 다음 행동을, AI·조회 실패는 재시도 안내를 보여준다. 이전 카드는 새 응답처럼 표시하지 않는다. |
@@ -53,7 +53,7 @@
 | 치수 | 예: `size`의 `status: "fit"`, `recommendedSizeLabel: "M"`, `limitingPart: "chest"`, `slackCm: 2`, `availability: "available"` → “M 사이즈 · 가슴둘레 2cm 여유”. `needsCheck`에서는 구매를 권하지 않는다. |
 | 착용 조건 | `preferenceChecks` 예: `{"leg_insertion":"unknown"}`. `unknown`은 미확인, `conflict`는 비선호와 충돌한다. 다른 키는 `rustling`, `thickness_thick`이다. `matchedLikes`는 일치한 선호다. |
 | 원료 | `allergy.registeredStatus`는 프로필 상태, `allergy.status`는 판정이다. `reasonCode`는 미확인 이유, `matchedIngredients`는 충돌 원료, `checkedExclusions`는 대조를 마친 요청 제외 원료다. `safe`가 급여 안전을 보장하지 않는다. |
-| 상품 동작 | `category === "clothes"`인 추천·확인 필요 상품만 입혀보기에 연결한다. 그 외 상품은 상세를 연다. |
+| 상품 동작 | `category === "clothes"`인 추천·확인 필요 상품만 입혀보기에 연결한다. 먹는 상품(`food`, `snack`, `health`)의 먹여보기는 3D 강아지의 핥는 동작만 보여 주며, 먹어도 되는지의 판정과는 관계없다. `?ui=classic`에는 먹여보기가 없다. 모든 상품에서 상세를 열 수 있다. |
 
 문구는 [recommendationPanel.ts](../frontend/src/features/pet-agent/recommendationPanel.ts)의 `cardReasons()`, `exclusionReason()`, `nextAction()`에서 바꾼다. 통신은 [shoppingApi.ts](../frontend/src/features/pet-agent/shoppingApi.ts), 대화 상태는 `useShoppingTurn()`이 맡는다. `/pet-agent`의 `AgentFlow`는 `TalkLog`에 대화를, `BagPanel`에 `chat.panel`의 상품을 표시한다. `?ui=classic`에서는 `ShoppingTurnResults`가 같은 결과를 표시한다. 추천 사이즈로 담기는 구매 가능한 추천 의류에만 제공한다.
 
