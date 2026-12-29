@@ -45,7 +45,6 @@ from app.recommendations.search_scope import (
     SearchState,
     TurnContext,
     _is_valid_quote,
-    _missing_constraint,
     can_change_query,
     category_code,
     condition_labels,
@@ -430,7 +429,7 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
         turn.state = previous.model_copy(update={"unresolved_constraint": reason})
         turn.answer = TurnDraft(reason)
     else:
-        turn.can_change_query = can_change_query(request, previous, scope, turn.context.message)
+        turn.can_change_query = can_change_query(request, previous, scope)
         turn.can_change_category = turn.can_change_query and scope.can_change_category
         return await _observe_search(turn, scope)
     return {"error": turn.answer.reply}
@@ -564,11 +563,9 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         conditions = output.conditions
         if any(not _is_valid_quote(item.quote, context.message) for item in conditions):
             return TurnDraft("원하는 조건을 다시 알려 주세요.")
-        if reason := _missing_constraint(context.message, conditions):
-            turn.state = SearchState(unresolved_constraint=reason)
-            return TurnDraft(reason)
         previous = turn.state if output.follow_up else SearchState()
         turn.state = SearchState(
+            ingredient_limits=turn.state.retained_ingredients(),
             scope=previous.scope, awaiting_situation=True,
             pending_conditions=[*previous.pending_conditions, *conditions],
         )
@@ -602,6 +599,9 @@ async def run_shopping_turn(user_id: UUID, payload: ShoppingTurnRequest) -> Shop
     )
     answer = _finish_turn(turn, result.output)
     state = turn.state
+    # 직전 질문에 대한 동의만 유효하다. 새로 제안한 예외는 다음 턴까지 둔다.
+    if previous.pending_override and state.pending_override is previous.pending_override:
+        state.pending_override = None
     result = answer.result
     response = ShoppingTurnResponse(
         status="evaluated" if result else "clarification",
