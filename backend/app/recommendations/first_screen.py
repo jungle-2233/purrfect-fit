@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.pets import service as pets
 from app.product_models.models import ProductModel
 from app.recommendations.ports import (
+    PART_LABELS,
     ProductRecord,
     build_db_ports,
     is_shoe,
@@ -119,6 +120,7 @@ def _view(item: EvaluatedProductView, tab: ProductTab) -> FirstScreenProduct:
         tags=item.tags,
         is_shoes=item.category == "clothes" and tab == "gear",
         check=_check(item),
+        missing_dog_parts=_fixable_dog_parts(item),
     )
 
 
@@ -129,4 +131,19 @@ def _check(item: EvaluatedProductView) -> str | None:
         return "맞는 사이즈 품절"
     if item.size.availability == "unlinked":
         return "구매 옵션 확인 필요"
-    return "사이즈 확인 필요"
+    if item.size.status == "ambiguous":
+        return "맞는 사이즈가 있는지 애매해요"
+    if _fixable_dog_parts(item):
+        return "우리 아이 치수가 필요해요"
+    missing = item.size.missing_product_parts
+    if len(missing) == len(PART_LABELS):
+        return "상품 사이즈표가 아직 없어요"
+    if missing:
+        return f"상품에 {', '.join(PART_LABELS[part] for part in missing)} 치수가 없어요"
+    return "상품 사이즈표가 확실하지 않아요"  # 옷 치수인지 모르거나 일부 사이즈의 치수가 빠졌다
+
+
+def _fixable_dog_parts(item: EvaluatedProductView) -> list[str]:
+    if item.size.status != "unknown" or item.size.missing_product_parts:
+        return []
+    return item.size.missing_dog_parts
