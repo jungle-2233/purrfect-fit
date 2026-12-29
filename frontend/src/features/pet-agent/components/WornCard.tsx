@@ -12,7 +12,11 @@ import { SizeNote } from "./SizeNote";
 const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(50%-150px)] lg:before:shrink-0";
 
 /** 첫 화면 오른쪽: 지금 입은(입히지 못했으면 방금 누른) 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
-export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName: string | null; tryOn: ReturnType<typeof useTryOn> }) {
+export function WornCard({ worn, petName, tryOn, onTakeOff }: {
+  worn: HomeProduct; petName: string | null; tryOn: ReturnType<typeof useTryOn>;
+  /** 넘기면 벗기기 버튼을 보여 준다. */
+  onTakeOff?: () => void;
+}) {
   const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
   const multi = hasTryOnColors(worn.productId);
@@ -92,6 +96,11 @@ export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName:
           className="flex h-[52px] items-center justify-center rounded-full bg-white px-7 text-[15px] font-bold text-brand transition hover:bg-brand-soft">
           상품 자세히 보기
         </ProductDialogButton>
+      )}
+      {onTakeOff && (
+        <button type="button" onClick={onTakeOff} className="-mt-2 min-h-11 self-start text-[14px] font-bold text-brand hover:underline">
+          벗기기
+        </button>
       )}
     </div>
   );

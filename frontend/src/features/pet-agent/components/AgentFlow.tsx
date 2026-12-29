@@ -83,6 +83,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     productId: ownProduct.productId, name: ownProduct.name, brand: ownProduct.brand, category: "clothes", price: ownProduct.unitPrice,
     imageUrl: ownProduct.imageUrl, imageFit: "contain", actionLabel: "입혀보기",
   });
+  // 아래 목록에 있는 옷은 목록에서 다시 누르면 벗겨진다. 없는 옷은 카드에 벗기기 버튼을 둔다.
+  const isOffStrip = wornProductId !== null && found !== "loading" && !clothes.some(({ productId }) => productId === wornProductId);
+  const takeOff = () => wearProduct(null);
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
@@ -139,7 +142,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         ) : (
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
-              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} /> : (
+              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} onTakeOff={isOffStrip ? takeOff : undefined} /> : (
                 <div className="flex h-full flex-col items-start justify-center gap-1 break-keep text-[14px] leading-[1.5] text-foreground-muted">
                   <p role="status">
                     {tryOn.failure ?? (cardId && (own.error ?? (own.ready ? "상품 정보를 찾을 수 없어요." : "옷 정보를 불러오는 중이에요.")))}
@@ -147,9 +150,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
                   {wornProductId && own.ready && (
                     <div className="flex gap-4 font-bold text-brand">
                       {own.error && <button type="button" onClick={own.retry} className="min-h-11 hover:underline">다시 불러오기</button>}
-                      <button type="button" onClick={() => wearProduct(null)} className="min-h-11 hover:underline">벗기기</button>
+                      <button type="button" onClick={takeOff} className="min-h-11 hover:underline">벗기기</button>
                     </div>
                   )}
+                  {tryOn.failure && <button type="button" onClick={tryOn.closeFailure} className="min-h-11 font-bold text-brand hover:underline">닫기</button>}
                 </div>
               )}
             </aside>
