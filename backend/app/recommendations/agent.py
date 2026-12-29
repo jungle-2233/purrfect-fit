@@ -4,6 +4,7 @@ import json
 import logging
 from asyncio import timeout, to_thread
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Literal
@@ -21,6 +22,8 @@ from sqlalchemy.orm import Session, load_only
 from app.codes.product_tags import PRODUCT_TAGS
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.db import engine
+from app.pet_changes import service as pet_changes
+from app.pet_changes.schemas import ChangeInput
 from app.pets.schemas import PetRead
 from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
@@ -34,6 +37,7 @@ from app.recommendations.answer_validation import (
     update_candidates,
 )
 from app.recommendations.basket import personal_evidence
+from app.recommendations.chat_changes import stated_changes
 from app.recommendations.chat_store import load_chat, save_chat, store_turn
 from app.recommendations.ports import load_alias_map
 from app.recommendations.prompts import SHOPPING_INSTRUCTIONS
@@ -168,9 +172,40 @@ shopper = Agent(
 )
 
 
-def _read_shopping_context(user_id: UUID, pet_id: UUID) -> tuple[PetRead, dict[str, str]]:
+def _read_shopping_context(
+    user_id: UUID, pet_id: UUID, session_id: UUID, stock: StockSearch | None,
+    *, message: str = "", target: UUID | None = None, chest_reply: float | None = None,
+) -> tuple[PetRead, dict[str, str], list[ChangeInput]]:
     with Session(engine) as db:
-        return get_pet(db, user_id, pet_id), catalog_categories(db)
+        pet = pet_changes.effective_pet(db, user_id, pet_id, session_id)
+        known = pet_changes.read_changes(db, user_id, pet_id, session_id)
+        changes = stated_changes(target or session_id, pet.name, message, chest_reply=chest_reply)
+        pet = pet_changes.apply_changes(db, pet, changes)
+
+        remeasure = "chest_cm" in known.remeasure
+        weight = next((c.quote for c in reversed(known.changes)
+                       if c.kind in pet_changes.WEIGHT_CHANGES), None)
+        for change in changes:
+            if change.kind in pet_changes.WEIGHT_CHANGES:
+                weight, remeasure = change.quote, True
+            elif change.kind == "chest_cm" and change.happened_on:
+                remeasure = False
+        if remeasure:
+            pet = pet.model_copy(update={"chest_cm": None})
+        if stock:
+            stock.weight_change = weight
+            stock.chest_cm = pet.chest_cm if weight else None
+            if not remeasure:
+                stock.awaiting_chest = False
+        return pet, catalog_categories(db), changes
+
+
+def _record_changes(user_id: UUID, pet_id: UUID, session_id: UUID,
+                    changes: list[ChangeInput], branch_from: UUID | None) -> None:
+    with Session(engine) as db:
+        pet_changes.record_chat_changes(
+            db, user_id, pet_id, session_id, changes, branch_from=branch_from,
+        )
 
 
 def _unknown_ingredients(names: list[str]) -> list[str]:
@@ -185,7 +220,7 @@ def _read_shopping_result(
     with Session(engine) as db:
         return evaluate_shopping_turn(
             db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
-            chest_cm=context.chest_cm,
+            chest_cm=context.chest_cm, session_pet=context.session_pet,
         )
 
 
@@ -240,7 +275,7 @@ def _search_evidence(
     """검색에서 공개한 상위 후보만 묶어 읽는다. 판매자 문구는 판정에 사용하지 않는다."""
     summaries = {}
     if sized:
-        pet = get_pet(db, context.user_id, context.pet_id)
+        pet = context.session_pet or get_pet(db, context.user_id, context.pet_id)
         if context.chest_cm is not None:
             pet = pet.model_copy(update={"chest_cm": context.chest_cm})
         summaries = _fit_summaries(db, pet, sized)
@@ -420,7 +455,9 @@ def _read_detail(
         detail = get_product(db, product_id)
         if not detail or detail.product_id != product_id or not review_context:
             return detail, None
-        pet = get_pet(db, review_context.user_id, review_context.pet_id)
+        pet = getattr(review_context, "session_pet", None) or get_pet(
+            db, review_context.user_id, review_context.pet_id,
+        )
         if (chest := getattr(review_context, "chest_cm", None)) is not None:
             pet = pet.model_copy(update={"chest_cm": chest})
         fit = _fit_summaries(db, pet, {product_id}).get(product_id) if detail.sizes else None
@@ -703,11 +740,13 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     return TurnDraft(guidance or "찾으시는 상품과 조건을 알려 주세요.")
 
 
-def _read_stock_cards(user_id: UUID, pet_id: UUID, stock: StockSearch):
+def _read_stock_cards(user_id: UUID, pet_id: UUID, stock: StockSearch,
+                      session_pet: PetRead | None = None):
     with Session(engine) as db:
         return find_stock_alternatives(
             db, user_id, pet_id, stock.product_id, stock.option_id, quantity=stock.quantity,
             previous=stock if stock.shown else None, excluded_ingredients=stock.allergies,
+            session_pet=session_pet,
         )
 
 
@@ -736,7 +775,9 @@ async def prepare_stock_chat(
     stock.allergies = list(dict.fromkeys([*stock.allergies, *state.retained_ingredients()]))
     stock.pending = "view"
     stock.proposed = stock.approved = None
-    cards = await to_thread(_read_stock_cards, user_id, pet_id, stock)
+    stock.approval_id = None
+    pet, _, _ = await to_thread(_read_shopping_context, user_id, pet_id, chat.session_id, stock)
+    cards = await to_thread(_read_stock_cards, user_id, pet_id, stock, pet)
     if not cards:
         return None
     stock.remember_cards(cards)
@@ -795,7 +836,7 @@ def _stock_reply(
     if stock.allergies and _unknown_ingredients(stock.allergies):
         return TurnDraft("원료를 확인할 수 없어 교체를 보류했어요. 원료명을 확인해 주세요.")
 
-    cards = _read_stock_cards(context.user_id, context.pet_id, stock)
+    cards = _read_stock_cards(context.user_id, context.pet_id, stock, context.session_pet)
     stock.remember_cards(cards)
     result = RecommendationResultView(pet_id=context.pet_id)
     stock.opened = True
@@ -835,7 +876,8 @@ def _replacement_view(stock: StockSearch) -> Replacement | None:
     return Replacement(
         source_product_id=stock.product_id, source_option_id=stock.option_id,
         quantity=stock.quantity, product_id=target[0], option_id=target[1],
-        unit_price=target[2], approved=stock.approved is not None,
+        unit_price=target[2], approved=stock.approved is not None and stock.approval_id is not None,
+        approval_id=stock.approval_id if stock.approved else None,
     )
 
 
@@ -855,7 +897,7 @@ def _read_table(
     if stock:
         limits = list(dict.fromkeys([*limits, *stock.allergies]))
     if stock and stock.opened and not _unknown_ingredients(stock.allergies):
-        cards = _read_stock_cards(context.user_id, context.pet_id, stock)
+        cards = _read_stock_cards(context.user_id, context.pet_id, stock, context.session_pet)
         if cards:
             label = context.categories.get(cards[0].product.category, "품절")
             rows.append(ShoppingRow(
@@ -880,6 +922,7 @@ def _read_table(
             result = evaluate_shopping_turn(
                 db, context.user_id, context.pet_id, effective, chest_cm=context.chest_cm,
                 candidate_ids=set(journey.candidates[key]),
+                session_pet=context.session_pet,
             )
         by_id = {p.product_id: p for p in [
             *result.recommended, *result.needs_check, *result.excluded,
@@ -910,8 +953,8 @@ async def run_shopping_turn(
     user_id: UUID, payload: ShoppingTurnRequest, *, model: Model | None = None,
 ) -> ShoppingTurnResponse:
     started = monotonic()
-    pet, categories = await to_thread(_read_shopping_context, user_id, payload.pet_id)
     chat = await load_chat(user_id, payload.pet_id, payload.session_id)
+    source_id = chat.session_id
     previous = SearchState.model_validate(chat.metadata)
     journey = _load_journey(chat.metadata)
     stock = journey if isinstance(journey, StockSearch) else None
@@ -919,20 +962,25 @@ async def run_shopping_turn(
     if payload.branch and (journey.searches or (stock and stock.opened)) and not payload.selection:
         branch = await load_chat(user_id, payload.pet_id, None)
         branch.conversation.messages.extend(chat.conversation.messages)
-        branch.conversation.usage = chat.conversation.usage
+        branch.conversation.usage = deepcopy(chat.conversation.usage)
         chat = branch
     search_message = payload.message
+    chest_reply = None
     if stock and not payload.selection:
-        if stock.apply_chest_reply(payload.message) and stock.clothing_request:
-            search_message = stock.clothing_request
+        if stock.apply_chest_reply(payload.message):
+            chest_reply = stock.chest_cm
+            search_message = stock.clothing_request or payload.message
         stock.clothing_request = None
         stock.awaiting_chest = False
-        if stock.chest_cm is not None:
-            pet = pet.model_copy(update={"chest_cm": stock.chest_cm})
+    pet, categories, changes = await to_thread(
+        _read_shopping_context, user_id, payload.pet_id, source_id, stock,
+        message="" if payload.selection else payload.message, target=chat.session_id,
+        chest_reply=chest_reply,
+    )
     context = TurnContext(
         user_id, payload.pet_id, pet.name, search_message,
         clothing_dislike_codes(pet.preferences.dislike), categories,
-        chest_cm=stock.chest_cm if stock else None,
+        session_pet=pet,
     )
     table, cards = await to_thread(_read_table, context, journey, previous.retained_ingredients())
     if selection := payload.selection:
@@ -1040,6 +1088,10 @@ async def run_shopping_turn(
         chat, payload.message, response.reply, metadata,
         conversation=run.conversation if run else None,
     )
+    # 충돌로 버린 턴이 기존 카드 값을 덮어쓰지 않게 대화 저장 성공 후에만 기록한다.
+    if changes or source_id != chat.session_id:
+        await to_thread(_record_changes, user_id, payload.pet_id, chat.session_id, changes,
+                        source_id if source_id != chat.session_id else None)
     elapsed = monotonic() - started
     logger.info(
         "pet_agent_turn status=%s elapsed_ms=%.0f within_target=%s",
@@ -1049,15 +1101,15 @@ async def run_shopping_turn(
 
 
 async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> ChatSessionView:
-    pet, categories = await to_thread(_read_shopping_context, user_id, pet_id)
     chat = await load_chat(user_id, pet_id, session_id)
+    journey = _load_journey(chat.metadata)
+    stock = journey if isinstance(journey, StockSearch) else None
+    pet, categories, _ = await to_thread(_read_shopping_context, user_id, pet_id, session_id, stock)
     table = []
     if "stock" in chat.metadata or "table" in chat.metadata:
-        journey = _load_journey(chat.metadata)
-        stock = journey if isinstance(journey, StockSearch) else None
         context = TurnContext(user_id, pet_id, pet.name, "",
                               clothing_dislike_codes(pet.preferences.dislike), categories,
-                              chest_cm=stock.chest_cm if stock else None)
+                              session_pet=pet)
         limits = SearchState.model_validate(chat.metadata).retained_ingredients()
         table, _ = await to_thread(_read_table, context, journey, limits)
     return ChatSessionView(

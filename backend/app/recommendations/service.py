@@ -589,10 +589,11 @@ def evaluate_shopping_turn(
     *, check_deadline: Callable[[], None] | None = None,
     chest_cm: float | None = None,
     candidate_ids: set[UUID] | None = None,
+    session_pet: PetRead | None = None,
 ) -> RecommendationResultView:
     if check_deadline:
         check_deadline()
-    pet = pets_service.get_pet(db, user_id, pet_id)
+    pet = session_pet or pets_service.get_pet(db, user_id, pet_id)
     if chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": chest_cm})
     traits = scope.traits

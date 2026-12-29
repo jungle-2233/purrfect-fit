@@ -297,12 +297,22 @@ def test_approval_requires_unchanged_offer_and_unambiguous_intent(db, dog, monke
 
     respond("보여줘", action="reply")
     assert stock.proposed and not stock.approved
+    assert agent._replacement_view(stock).approval_id is None
     respond("응", action="ask")
     assert not stock.approved
     respond("그 제안대로 바꿔 줘", action="reply")
     assert stock.approved and not stock.pending
+    first_id = agent._replacement_view(stock).approval_id
+    assert first_id
+    restored = agent.StockSearch.model_validate_json(stock.model_dump_json())
+    assert agent._replacement_view(restored).approval_id == first_id
     respond("그 제안대로 바꿔 줘", action="reply")
     assert not stock.approved
+    assert stock.approval_id is None
+    stock.pending = "view"
+    respond("보여줘", action="reply")
+    respond("응", action="reply")
+    assert stock.approval_id and stock.approval_id != first_id
 
 
 @pytest.fixture
@@ -357,6 +367,7 @@ def test_short_yes_is_scoped_to_last_question_and_rechecks_price(
                 dog.user_id, payload.model_copy(update={"message": "교체하기"}),
             )
             assert third.replacement.approved and third.replacement.unit_price == 30000
+            assert third.replacement.model_dump(mode="json", by_alias=True)["approvalId"]
             assert "아직 장바구니는 바뀌지 않았어요" in third.reply
             chat = await chat_store.load_chat(dog.user_id, dog.id, session)
             assert chat.metadata["stock"]["pending"] is None
@@ -408,6 +419,11 @@ def test_stock_conversation_preserves_restrictions(db, dog, monkeypatch):
 
         try:
             answer = await send("응. 닭 알레르기 생겼고 살 빠졌어")
+            from app.pet_changes.service import read_changes
+
+            changes = read_changes(db, dog.user_id, dog.id, session)
+            assert {c.kind for c in changes.changes} == {"weight_loss", "allergy"}
+            assert changes.remeasure == ["chest_cm"]
             assert [p.product_id for p in answer.result.recommended] == [salmon.product_id]
             assert len(answer.result.excluded) == len(answer.result.needs_check) == 1
             assert "28,000" in answer.reply and "교체 완료" not in answer.reply
@@ -423,6 +439,79 @@ def test_stock_conversation_preserves_restrictions(db, dog, monkeypatch):
         assert prompts[2]["stock"]["allergies"] == ["닭", "연어"]
         assert prompts[2]["stock"]["weight_change"] == "살 빠졌어"
         assert len(prompts) == 3
+
+    asyncio.run(replay())
+
+
+def test_only_explicit_pet_changes_are_recorded():
+    from app.recommendations.chat_changes import stated_changes
+
+    sid = uuid4()
+    for message in ("살이 빠졌어?", "살이 빠지지 않았어", "닭 알레르기 없어", "닭 제외",
+                    "가슴둘레 아마 38cm", "옷 가슴둘레 38cm", "다른 애가 살이 빠졌어"):
+        assert not stated_changes(sid, "콩이", message)
+    assert stated_changes(sid, "콩이", "콩이가 요즘 살이 좀 빠졌어")[0].kind == "weight_loss"
+    assert stated_changes(sid, "콩이", "살이 쪘어요")[0].kind == "weight_gain"
+    assert stated_changes(sid, "콩이", "닭 알레르기가 생겼어요")[0].name == "닭"
+    assert stated_changes(sid, "콩이", "오늘 가슴둘레 38cm")[0].happened_on
+    assert not stated_changes(sid, "콩이", "가슴둘레 38cm")[0].happened_on
+
+
+def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog, monkeypatch):
+    from datetime import datetime
+
+    from app.pet_changes.schemas import ChangeInput
+    from app.pet_changes.service import add_change, read_changes
+    from app.pets.service import KST
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+    from app.recommendations.stock_alternatives import ShoppingTable
+
+    coat = product_option(db, "패딩", category="clothes", chest=42, tags=["padded_jacket"])
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+
+    def respond(messages, info):
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "ask", "reply": "다시 재 주시겠어요?",
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        sid = chat.session_id
+        table = ShoppingTable(
+            searches={"coat": agent.SearchScope(category_code="clothes", query="패딩")},
+            candidates={"coat": [coat.product_id]}, selected={"coat": coat.product_id},
+        )
+        await chat_store.save_chat(chat, {"table": table.model_dump(mode="json")})
+        sessions = {sid}
+        try:
+            await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=sid, message="살이 빠졌어",
+            ), model=FunctionModel(respond))
+            change, = read_changes(db, dog.user_id, dog.id, sid).changes
+            assert change.kind == "weight_loss" and not change.is_saved
+            assert change.quote == "살이 빠졌어"
+            branch = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=sid, message="오늘 가슴둘레 38cm", branch=True,
+            ), model=FunctionModel(respond))
+            sessions.add(branch.session_id)
+            pending = read_changes(db, dog.user_id, dog.id, branch.session_id)
+            assert {c.kind for c in pending.changes} == {"weight_loss", "chest_cm"}
+            assert not pending.remeasure
+            assert read_changes(db, dog.user_id, dog.id, sid).remeasure == ["chest_cm"]
+            for chest in (38, 50):
+                add_change(db, dog.user_id, dog.id, ChangeInput(
+                    session_id=sid, kind="chest_cm", value=chest, quote=f"{chest}cm",
+                    happened_on=datetime.now(KST).date(),
+                ))
+                result = await agent.read_chat_session(dog.user_id, dog.id, sid)
+                assert (result.table[0].cards[0].bucket == "recommended") == (chest == 38)
+            assert result.table[0].selected_id is None
+            assert dog.chest_cm == 40
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                for session in sessions:
+                    await store.delete(str(session), scope=chat.scope)
 
     asyncio.run(replay())
 

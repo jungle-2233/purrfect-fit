@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.codes.product_tags import PRODUCT_TAGS
+from app.pets.schemas import PetRead
 from app.snack_verdicts.service import EDIBLE
 
 MAX_QUERY_LENGTH = 500
@@ -130,6 +131,7 @@ class TurnContext:
     dislikes: set[str]
     categories: dict[str, str]
     chest_cm: float | None = None
+    session_pet: PetRead | None = None
 
 
 def _is_valid_quote(quote: str, message: str) -> bool:

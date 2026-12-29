@@ -338,10 +338,10 @@ def test_optional_search_budget_preserves_completed_scope(client, db, monkeypatc
     observations = []
     read_context = agent._read_shopping_context
 
-    def read_slow_context(*args):
+    def read_slow_context(*args, **kwargs):
         if delay == "before_search":
             clock[0] += 30.1
-        return read_context(*args)
+        return read_context(*args, **kwargs)
 
     async def evaluate(context, scope, **kwargs):
         calls.append(scope.exploration_query)

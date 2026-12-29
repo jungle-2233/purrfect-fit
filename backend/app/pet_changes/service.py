@@ -39,6 +39,13 @@ def effective_pet(
     if session_id is None:
         return pet
     rows = [row for row in _live(db, pet_id, session_id) if row.saved_at is None]
+    return apply_changes(db, pet, rows)
+
+
+def apply_changes(
+    db: Session, pet: PetRead, rows: list[PetChange] | list[ChangeInput],
+) -> PetRead:
+    """대화 저장 전 이번 발화의 판정에도 카드와 같은 규칙을 적용한다."""
     measures = {row.kind: row.value for row in rows if row.value is not None}
     names = [row.name for row in rows if row.name is not None]
     if names:
@@ -61,9 +68,36 @@ def read_changes(
 
 def add_change(db: Session, user_id: UUID, pet_id: UUID, data: ChangeInput) -> ChangesRead:
     """이 대화의 판정에 바로 적용한다. 프로필에는 저장하지 않는다."""
+    record_chat_changes(db, user_id, pet_id, data.session_id, [data])
+    return read_changes(db, user_id, pet_id, data.session_id)
+
+
+def record_chat_changes(
+    db: Session, user_id: UUID, pet_id: UUID, session_id: UUID,
+    changes: list[ChangeInput], *, branch_from: UUID | None = None,
+) -> None:
+    """한 턴의 변화를 함께 기록한다. 분기 시 원본의 저장 전 값과 측정 순서를 보존한다."""
+    _lock(db, user_id, pet_id)
+    if branch_from and branch_from != session_id:
+        for row in _live(db, pet_id, branch_from):
+            if row.saved_at is None:
+                db.add(PetChange(
+                    pet_id=pet_id, session_id=session_id, kind=row.kind, value=row.value,
+                    name=row.name, quote=row.quote, happened_on=row.happened_on,
+                    created_at=row.created_at,
+                ))
+        db.flush()
+    for data in changes:
+        if data.session_id != session_id:
+            raise ValueError("대화 번호가 다릅니다.")
+        _add_change(db, pet_id, data)
+        db.flush()
+    db.commit()
+
+
+def _add_change(db: Session, pet_id: UUID, data: ChangeInput) -> None:
     if data.happened_on and data.happened_on > datetime.now(pets.KST).date():
         raise HTTPException(422, "날짜는 오늘보다 뒤일 수 없습니다.")
-    _lock(db, user_id, pet_id)
     now = datetime.now(UTC)
     db.execute(
         delete(PetChange).where(
@@ -78,8 +112,6 @@ def add_change(db: Session, user_id: UUID, pet_id: UUID, data: ChangeInput) -> C
         if row.saved_at is None and _key(row) == _key(data):
             row.voided_at = now
     db.add(PetChange(pet_id=pet_id, **data.model_dump()))
-    db.commit()
-    return read_changes(db, user_id, pet_id, data.session_id)
 
 
 def save_changes(db: Session, user_id: UUID, pet_id: UUID, data: SaveInput) -> list[SaveResult]:

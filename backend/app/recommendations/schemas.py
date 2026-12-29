@@ -143,6 +143,7 @@ class FirstScreenView(ApiModel):
 
 
 class Replacement(ApiModel):
+    approval_id: UUID | None = None
     source_product_id: UUID
     source_option_id: UUID
     quantity: int

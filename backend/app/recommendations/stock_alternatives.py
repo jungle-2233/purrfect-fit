@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -101,6 +101,7 @@ class StockSearch(ShoppingTable):
     correction: str | None = None
     proposed: ReplacementTarget | None = None
     approved: ReplacementTarget | None = None
+    approval_id: UUID | None = None
     allergies: list[str] = []
     weight_change: str | None = None
     awaiting_chest: bool = False
@@ -113,6 +114,7 @@ class StockSearch(ShoppingTable):
             self.pending, self.proposed, self.checked_for, self.correction,
         )
         self.pending = self.proposed = self.approved = self.correction = None
+        self.approval_id = None
         return question
 
     def approve_replacement(
@@ -122,6 +124,7 @@ class StockSearch(ShoppingTable):
             return False
 
         self.approved = candidate.replacement_target
+        self.approval_id = uuid4()
         self.selected["stock"] = candidate.product.product_id
         return True
 
@@ -271,13 +274,14 @@ def find_stock_alternatives(
     quantity: int = 1, shown: list[StockAlternative] | None = None,
     excluded_ingredients: list[str] | None = None,
     previous: StockSearch | None = None,
+    session_pet: PetRead | None = None,
 ) -> list[StockAlternative]:
     """첫 조회는 최대 세 장, 조건 변경 시 기존 카드 순서대로 재판정하고 추천만 보충한다."""
     if quantity < 1:
         raise ValueError("수량은 1개 이상이어야 합니다.")
 
-    pet = get_pet(db, user_id, pet_id)
-    if previous and previous.chest_cm is not None:
+    pet = session_pet or get_pet(db, user_id, pet_id)
+    if session_pet is None and previous and previous.chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": previous.chest_cm})
     sources = load_visible_products(db, product_ids={product_id})
     if not sources:
