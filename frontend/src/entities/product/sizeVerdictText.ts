@@ -17,7 +17,7 @@ type Part = (typeof PARTS)[number];
 export type MeasurePart = Pick<Part, "cm" | "full">;
 
 const ASK_SELLER = "사기 전에 판매자에게 확인해 주세요.";
-const NOT_STRETCHY = "신축성이 적혀 있지 않아서 안 늘어나는 옷으로 보고 판정했어요.";
+const NOT_STRETCHY = "신축성이 충분한지 확인하기 어려워, 늘어나지 않는 옷을 기준으로 판정했어요.";
 
 function misfit({ label, small }: Part, slack: number): string {
   if (slack < 0) return `${withParticle(label, "이", "가")} ${-slack}cm ${small}`;

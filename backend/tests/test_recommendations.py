@@ -2705,6 +2705,38 @@ def test_chat_requires_stock_for_the_exact_loose_size(db, first_screen_pet, stoc
     assert result.needs_check[0].size.availability == ("unlinked" if stock is None else "sold_out")
 
 
+def test_first_products_tell_whose_measurement_is_missing(client, db, first_screen_pet):
+    pet = first_screen_pet
+    _add_product(db, "다 있는 옷", "clothes", sizes=(27, 40, 30))
+    _add_product(db, "목이 없는 옷", "clothes", sizes=(None, 40, 30))
+    _add_product(db, "표 없는 옷", "clothes")
+    body = _add_product(db, "몸 치수 옷", "clothes", sizes=(27, 40, 30))
+    db.get(Product, body).size_measure_type = "body"
+    _add_product(db, "애매한 옷", "clothes", sizes=(30, 40, 30))
+    pet_row = db.get(Pet, pet.id)
+
+    def notes():
+        db.flush()
+        return {
+            item["name"]: (item["check"], item["missingDogParts"])
+            for item in _first_products(client, pet.id)
+        }
+
+    product_side = {
+        "목이 없는 옷": ("상품에 목둘레 치수가 없어요", []),
+        "표 없는 옷": ("상품 사이즈표가 아직 없어요", []),
+        "몸 치수 옷": ("상품 사이즈표가 확실하지 않아요", []),
+    }
+    assert notes() == product_side | {
+        "다 있는 옷": (None, []),
+        "애매한 옷": ("맞는 사이즈가 있는지 애매해요", []),
+    }
+    # 상품 치수가 모자란 옷은 아이 치수가 없어도 상품 쪽 이유를 알린다
+    pet_row.back_cm = None
+    dog_side = ("우리 아이 치수가 필요해요", ["back_cm"])
+    assert notes() == product_side | {"다 있는 옷": dog_side, "애매한 옷": dog_side}
+
+
 def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, first_screen_pet):
     fit = (27, 40, 30)
     _add_product(db, "맞는 옷", "clothes", sizes=fit)
@@ -2730,7 +2762,7 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
         tabs.setdefault(item["tab"], {})[item["name"]] = item["check"]
 
     assert tabs == {
-        "clothes": {"맞는 옷": None, "사이즈표 없는 옷": "사이즈 확인 필요"},
+        "clothes": {"맞는 옷": None, "사이즈표 없는 옷": "상품 사이즈표가 아직 없어요"},
         "harness": {"태그가 있는 가슴줄": None, "이름만 있는 하네스": None},
         "food": {"연어 food": None},
         "snack": {"연어 snack": None},

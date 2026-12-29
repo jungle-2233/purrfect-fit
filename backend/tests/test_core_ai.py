@@ -12,6 +12,7 @@ from pydantic_ai.messages import (
     TextPart,
     UserPromptPart,
 )
+from pydantic_ai.models.bedrock import BedrockConverseModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
@@ -157,6 +158,49 @@ def test_resolve_model_supports_native_google_provider_and_retry_mapping() -> No
     # google-genai 내부 속성에 의존하므로 SDK 업그레이드 시 경로가 바뀌면 이 확인을 갱신한다.
     assert default_model.client._api_client._http_options.retry_options.attempts == 1
     assert retry_model.client._api_client._http_options.retry_options.attempts == 3
+
+
+def test_resolve_model_uses_bedrock_without_api_keys() -> None:
+    name = "global.anthropic.claude-haiku-5-5"
+    cfg = _make_settings(
+        llm_provider="bedrock", llm_model=name, openai_api_key=None, gemini_api_key=None
+    )
+    model, label = resolve_model(cfg=cfg)
+    retry_model, _ = resolve_model(max_retries=2, cfg=cfg)
+
+    assert isinstance(model, BedrockConverseModel)
+    assert isinstance(retry_model, BedrockConverseModel)
+    assert label == f"bedrock:{name}"
+    assert model.client.meta.region_name == "ap-northeast-2"
+    assert model.settings == {"max_tokens": 16_000}
+    assert model.client.meta.config.retries["total_max_attempts"] == 1
+    assert retry_model.client.meta.config.retries["total_max_attempts"] == 3
+
+
+def test_chat_uses_bedrock_while_photos_stay_on_google() -> None:
+    cfg = _make_settings(
+        llm_provider="bedrock",
+        llm_model="global.anthropic.claude-haiku-5-5",
+        photo_llm_provider="google",
+        photo_llm_model="gemini-3.5-flash-lite",
+    )
+    assert resolve_model(cfg=cfg)[1] == "bedrock:global.anthropic.claude-haiku-5-5"
+    assert resolve_photo_model(cfg)[1] == "google:gemini-3.5-flash-lite"
+
+
+def test_bedrock_model_is_shared_and_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ai_module.settings, "llm_provider", "bedrock")
+    monkeypatch.setattr(ai_module.settings, "llm_model", "global.anthropic.claude-haiku-5-5")
+    closed: list[bool] = []
+
+    async def exercise() -> None:
+        first, _ = resolve_model()
+        assert resolve_model()[0] is first
+        monkeypatch.setattr(first.client, "close", lambda: closed.append(True))
+        await close_shared_models()
+
+    asyncio.run(exercise())
+    assert closed == [True]
 
 
 def test_resolve_model_rejects_negative_max_retries() -> None:

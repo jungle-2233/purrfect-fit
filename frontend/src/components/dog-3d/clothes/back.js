@@ -6,6 +6,7 @@ export const RINGS = 5; // 통의 마디 수. dog.js의 uBack과 같다
 const LONG = 0.16; // 밑단에서 앞으로 통을 만드는 길이(m)
 const SLAB = 0.009; // 마디 하나를 어림할 때 보는 폭의 반(m)
 const LIFT = 0.001; // 옷감 위로 띄우는 높이(m)
+const STOP = 0.004; // 등 가운데의 옷은 꼬리가 시작되는 자리에서 이만큼(m) 앞에 멈춘다. settle.js의 keepOut과 같다
 const JUT = 0.006; // 이보다 많이 튀어나온 부품은 따라가지 않는다(m)
 
 export const backUniform = () => ({
@@ -23,13 +24,15 @@ export function makeBack(body, cloth) {
     tops = [];
   for (let v = 0; v < pos.length / 3; v++)
     if (nor[v * 3 + 1] > 0.2 && pos[v * 3 + 2] < tail + (LONG + 0.05) * S) tops.push(v);
+  // 올인원의 바지는 꼬리 양옆을 지나 뒤로 더 이어진다. 거기까지 등으로 보면 꼬리 밑동의 털이 통에 밀려 살에서 떨어지고 맨살이 드러난다
   const hem = tops.reduce(
     (z, v) => (Math.abs(pos[v * 3]) < 0.012 * S ? Math.min(z, pos[v * 3 + 2]) : z),
     Infinity,
   );
   if (!Number.isFinite(hem)) return null;
+  const from = Math.max(hem, tail + STOP * S);
   const rings = Array.from({ length: RINGS }, (_, k) => {
-    const z = hem + (SLAB / 2 + (LONG * k) / (RINGS - 1)) * S;
+    const z = from + (SLAB / 2 + (LONG * k) / (RINGS - 1)) * S;
     return ringAt(
       cloth,
       tops.filter((v) => Math.abs(pos[v * 3 + 2] - z) < SLAB * S),

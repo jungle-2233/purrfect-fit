@@ -54,11 +54,14 @@ test("기본 옷 탭의 여섯 상품이 쇼핑몰에 같은 가격으로 한 �
   }
 });
 
-test("무대 아래에는 정한 여섯 벌만 받은 순서대로 놓고, 빠진 옷은 채우지 않는다", () => {
-  const samples = pickStageClothes(pickHomeProducts(evaluate("clothes", null)));
-  assert.equal(samples.length, 6);
-  const [first, second] = samples;
-  assert.deepEqual(pickStageClothes([second, { productId: "다른 옷" }, first]), [second, first]);
+test("무대 아래에는 같은 브랜드를 두 벌까지만 받은 순서대로 일곱 벌 놓는다", () => {
+  const ids = brands => pickStageClothes([...brands].map((brand, index) => ({ productId: `${brand}${index}`, brand })))
+    .map(item => item.productId);
+  assert.deepEqual(ids("AAABACBCDEF"), ["A0", "A1", "B3", "C5", "B6", "C7", "D8"]);
+  assert.deepEqual(ids("AAAABAC"), ["A0", "A1", "B4", "C6", "A2", "A3", "A5"], "모자라면 건너뛴 옷을 뒤에 더한다");
+  assert.deepEqual(ids("AAAAAAAAA"), ["A0", "A1", "A2", "A3", "A4", "A5", "A6"]);
+  assert.deepEqual(ids("AAB"), ["A0", "A1", "B2"], "옷이 모자라면 있는 만큼만 놓는다");
+  assert.deepEqual(ids(""), []);
 });
 
 test("연어는 추천하고 보유한 산양유와 닭 알레르기 간식은 구분해 제외한다", () => {
@@ -111,7 +114,7 @@ test("공통 상품은 쇼핑몰에 한 번씩 등록하고 판매 중인 상품
 });
 
 test("상품 태그 표시명과 취향 비교는 상품 코드만 사용한다", () => {
-  assert.equal(productTagNames.size, 37);
+  assert.equal(productTagNames.size, 54);
   assert.deepEqual(tagLabels(["chicken", "thickness_thick", "waterproof"]), ["치킨", "두꺼움", "방수"]);
   for (const product of products) assert.equal(tagLabels(product.tags).length, product.tags.length);
   const matches = (tags, value, category = "clothes") => matchesTag({ tags, category }, value);

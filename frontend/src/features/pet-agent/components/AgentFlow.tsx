@@ -132,7 +132,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         ) : (
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
-              {worn ? <WornCard worn={worn} tryOn={tryOn} /> : (
+              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} /> : (
                 // 목록에 없는 옷을 입었거나 입히지 못했을 때
                 <div className="flex h-full items-center justify-center"><TryOnBar tryOn={tryOn} /></div>
               )}

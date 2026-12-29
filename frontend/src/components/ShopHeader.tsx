@@ -9,7 +9,7 @@ import { MyMenu } from "./MyMenu";
 import { NotificationMenu } from "./NotificationMenu";
 import { PetMenu } from "./PetMenu";
 
-/** isText: 콩이 화면, 마이페이지, 아이 프로필에서 쓰는, 검색창 없이 배경이 비치는 모양 */
+/** isText: 검색창 없이 배경이 비치는 모양. app/(text-header)/layout.tsx에서 한 번만 붙인다. */
 export function ShopHeader({ query = "", isText = false }) {
   if (isText) return <TextHeader />;
 

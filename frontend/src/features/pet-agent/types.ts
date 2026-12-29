@@ -12,14 +12,16 @@ export interface FirstProduct {
   price: number;
   imageUrl: string;
   isShoes: boolean;
-  /** 사기 전에 확인할 것. 예: "사이즈 확인 필요" */
+  /** 사기 전에 확인할 것. 예: "상품 사이즈표가 아직 없어요" */
   check: string | null;
+  /** 넣으면 사이즈를 판정할 수 있는 아이 치수. 예: ["back_cm"] */
+  missingDogParts: string[];
 }
 
 /** 추천 상품과 내 옷장의 카드 한 장에 보이는 것 */
 export type HomeProduct = Pick<
   CatalogProduct, "productId" | "name" | "brand" | "category" | "price" | "imageUrl" | "imageFit" | "actionLabel"
-> & { check?: string | null };
+> & { check?: string | null; missingDogParts?: string[] };
 
 export type RecommendationBucket = "recommended" | "needs_check" | "excluded";
 
