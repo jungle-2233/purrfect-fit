@@ -33,6 +33,7 @@
 - 몸무게 구간(2, 3, 4, 5.5, 7.5, 10, 15, 25kg 경계)과 가슴둘레 구간(5cm 폭)은 **임시 값**입니다. 후기를 넣고 세어 본 뒤 확정합니다.
 - 후기 목록(`GET /api/products/{productId}/reviews`)에 `petId`를 보내면 그 강아지와 몸무게, 가슴둘레가 가까운 후기부터 줍니다(로그인 필요).
 - 예시 후기는 `uv run python -m app.reviews.seed`로 넣습니다. 사이즈가 있는 옷 상품 5개까지, 상품마다 12개입니다.
+  - 특정 상품의 예시 후기 파일은 `uv run python -m app.reviews.import_examples <파일>`로 넣습니다. `source`가 `example`인 후기만 받고, 이미 있는 후기는 그대로 둡니다. 기본은 검사만 하고, `--apply`를 붙이면 저장합니다.
 - 판매자 답글은 `reviews`가 아니라 `seller_review_replies`에 저장합니다.
 
 ## 형식
