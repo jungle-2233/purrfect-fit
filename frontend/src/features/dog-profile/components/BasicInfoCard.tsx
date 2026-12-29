@@ -2,7 +2,7 @@ import { BREEDS } from "@/entities/pet/breeds";
 import { toDateString } from "@/lib/date";
 import type { DogProfileForm, FormErrors, SetField } from "../types";
 import { Card, ErrorText } from "@/components/Card";
-import { SegmentedControl } from "./SegmentedControl";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { TextField } from "@/components/TextField";
 
 type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField };
