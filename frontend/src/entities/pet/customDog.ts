@@ -21,7 +21,7 @@ type CustomDog = {
 /** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
 type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null };
 
-const MAKER_URL = "/api/dog-maker";
+export const MAKER_URL = "/api/dog-maker";
 const DOGS_URL = `${MAKER_URL}/dogs`;
 const ASK_EVERY_MS = 1_000;
 const ASK_TIMEOUT_MS = 20_000;
@@ -173,13 +173,14 @@ async function preload(id: string): Promise<void> {
 /**
  * 이 강아지의 3D를 만들고, 볼 수 있게 되면 onReady에 폴더 주소를 넘긴다. 같은 사진으로 만든 것이 있으면 바로 넘긴다.
  * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
- * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다).
+ * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다). 다 만들었거나 더 기다리지 않게 되면 onEnd를 부른다.
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
  */
 export function watchCustomDog(
   dog: DogProfile,
   onReady: (baseUrl: string, isOld: boolean) => void,
   onWait: () => void = () => {},
+  onEnd: () => void = () => {},
 ): () => void {
   let isStopped = false;
   const { petId } = dog;
@@ -247,7 +248,11 @@ export function watchCustomDog(
   }
 
   if (imagesOf(dog).length > 0) {
-    run().catch((error: unknown) => console.warn("비슷한 강아지를 그대로 보여줘요.", error));
+    run()
+      .catch((error: unknown) => console.warn("비슷한 강아지를 그대로 보여줘요.", error))
+      .then(() => {
+        if (!isStopped) onEnd();
+      });
   }
   return () => {
     isStopped = true;
