@@ -22,8 +22,15 @@ test("맞는 사이즈를 살 수 있으면 추천하고, 상품 정보가 없�
 test("맞는 사이즈가 품절인지 팔지 않는지 나눈다", () => {
   assert.equal(note(FIT, shirt({ options: [sale("M", 0)] })), "콩이에게 맞는 M 사이즈가 품절이에요");
   assert.equal(note(FIT, shirt({ options: [sale("S", 3)] })), "콩이에게 맞는 M 사이즈는 지금 살 수 없어요");
+});
+
+test("추천 사이즈를 살 수 없으면 살 수 있는 다른 맞는 사이즈를 추천한다", () => {
   const two = { ...FIT, sizes: [judged("M", "fit"), judged("L", "fit")] };
-  assert.equal(note(two, shirt({ options: [sale("M", 0), sale("L", 1)] })), "콩이에게 M 사이즈를 추천해요");
+  const withOptions = (...options) => note(two, shirt({ options }));
+  assert.equal(withOptions(sale("M", 0), sale("L", 1)), "M 사이즈는 품절이라 콩이에게 L 사이즈를 추천해요");
+  assert.equal(withOptions(sale("L", 1)), "M 사이즈는 지금 살 수 없어서 콩이에게 L 사이즈를 추천해요");
+  assert.equal(withOptions(sale("M", 1), sale("L", 0)), "콩이에게 M 사이즈를 추천해요");
+  assert.equal(withOptions(sale("M", 0), sale("L", 0)), "콩이에게 맞는 M 사이즈가 품절이에요");
 });
 
 test("추천하지 못하는 이유가 옷에 있으면 그 이유를 알려 준다", () => {

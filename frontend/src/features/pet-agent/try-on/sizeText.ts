@@ -79,11 +79,17 @@ const MEASURES = [
 
 const NO_CHART = "사이즈표가 없는 옷이에요. 입은 크기는 예시예요";
 
-/** 맞는 사이즈를 하나도 살 수 없으면 그 이유 */
+/** 추천 사이즈를 살 수 없으면 살 수 있는 다른 맞는 사이즈를, 그것도 없으면 살 수 없는 이유를 알려 준다. */
 function notForSale(verdict: ProductSizeVerdict, { options }: Detail, pet: string): string | null {
   const fits = verdict.sizes.filter((size) => size.verdict === "fit");
   const linked = (sizeId: string) => options.filter((option) => option.sizeId === sizeId);
-  if (!fits.length || fits.some(({ sizeId }) => linked(sizeId).some(({ stock }) => stock > 0))) return null;
+  const onSale = fits.filter(({ sizeId }) => linked(sizeId).some(({ stock }) => stock > 0));
+  const recommended = fits.find(({ sizeId }) => sizeId === verdict.recommendedSizeId);
+  if (!recommended || onSale.includes(recommended)) return null;
+  if (onSale.length) {
+    const why = linked(recommended.sizeId).length ? "품절이라" : "지금 살 수 없어서";
+    return `${recommended.sizeLabel} 사이즈는 ${why} ${pet}에게 ${onSale[0].sizeLabel} 사이즈를 추천해요`;
+  }
   const unsold = fits.find(({ sizeId }) => !linked(sizeId).length);
   return unsold ? `${pet}에게 맞는 ${unsold.sizeLabel} 사이즈는 지금 살 수 없어요`
     : `${pet}에게 맞는 ${fits[0].sizeLabel} 사이즈가 품절이에요`;
