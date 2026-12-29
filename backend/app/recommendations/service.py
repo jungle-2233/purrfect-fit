@@ -576,7 +576,8 @@ def evaluate_shopping_turn(
     matching_ids = search_candidate_products(
         db, category=scope.category_filter,
         query=scope.query,
-        required_tags=required, budget=scope.budget,
+        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
+        budget=scope.budget,
     )
     if not matching_ids:
         return RecommendationResultView(
