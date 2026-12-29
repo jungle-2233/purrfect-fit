@@ -1,0 +1,266 @@
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+
+from app.pet_changes import service
+from app.pet_changes.models import PetChange
+from app.pets.models import Pet
+from app.pets.service import KST
+from app.products.schemas import Ingredient
+from app.snack_verdicts.service import _judge
+from app.users.models import User
+
+TODAY = datetime.now(KST).date()
+
+
+@pytest.fixture
+def pet(client):
+    body = {"name": "콩이", "neckCm": 24, "chestCm": 40, "backCm": 30, "allergyStatus": "none"}
+    return client.post("/api/pets", json=body).json()
+
+
+@pytest.fixture
+def talk(client, pet):
+    return Talk(client, pet["petId"])
+
+
+class Talk:
+    """대화 하나. 같은 강아지로 새 대화를 시작할 때는 하나 더 만든다."""
+
+    def __init__(self, client, pet_id):
+        self.client, self.pet_id, self.session_id = client, pet_id, str(uuid4())
+        self.url = f"/api/pets/{pet_id}/changes"
+
+    def send(self, kind, **values):
+        body = {"sessionId": self.session_id, "kind": kind, "quote": "보호자가 한 말", **values}
+        return self.client.post(self.url, json=body)
+
+    def say(self, kind, **values):
+        """변화를 말하고 방금 적힌 줄을 돌려준다."""
+        response = self.send(kind, **values)
+        assert response.status_code == 201, response.text
+        return response.json()["changes"][-1]
+
+    def read(self):
+        response = self.client.get(self.url, params={"sessionId": self.session_id})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def save(self, *changes):
+        items = [{"changeId": item["changeId"], "before": item["before"]} for item in changes]
+        body = {"sessionId": self.session_id, "changes": items}
+        response = self.client.post(f"{self.url}/save", json=body)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def void(self, change, **values):
+        body = {"sessionId": self.session_id, **values}
+        return self.client.post(f"{self.url}/{change['changeId']}/void", json=body)
+
+    def dog(self, db):
+        user_id = db.get(Pet, UUID(self.pet_id)).user_id
+        return service.effective_pet(db, user_id, UUID(self.pet_id), UUID(self.session_id))
+
+
+def verdict(dog, code="chicken", name="닭고기"):
+    return _judge(dog, [Ingredient(raw_name=name, ingredient_code=code)])[0]
+
+
+def profile(client, pet):
+    return client.get(f"/api/pets/{pet['petId']}").json()
+
+
+def test_unsaved_values_apply_only_to_this_talk(client, db, pet, talk):
+    assert verdict(talk.dog(db)) == "safe"
+    talk.say("allergy", name="닭")
+    chest = talk.say("chest_cm", value=38, happenedOn=str(TODAY))
+    assert (chest["before"], chest["value"], chest["isSaved"]) == (40, 38, False)
+
+    dog = talk.dog(db)
+    assert (verdict(dog), dog.chest_cm, dog.neck_cm) == ("has", 38, 24)
+    assert profile(client, pet) == pet
+
+    other = Talk(client, pet["petId"])
+    assert other.read() == {"changes": [], "remeasure": []}
+    assert (verdict(other.dog(db)), other.dog(db).chest_cm) == ("safe", 40)
+
+
+def test_saving_only_the_allergy_keeps_the_rest_for_this_talk(client, db, pet, talk):
+    chicken = talk.say("allergy", name="닭")
+    talk.say("weight_loss")
+    assert talk.save(chicken) == [
+        {"changeId": chicken["changeId"], "status": "saved", "message": None}
+    ]
+    assert talk.read()["remeasure"] == ["chest_cm"]
+    assert verdict(talk.dog(db)) == "has"
+
+    later = Talk(client, pet["petId"])
+    assert [item["kind"] for item in later.read()["changes"]] == ["allergy"]
+    assert later.read()["remeasure"] == []
+    assert verdict(later.dog(db)) == "has"
+
+
+def test_failed_save_keeps_the_allergy_limit(client, db, pet, talk, monkeypatch):
+    chicken = talk.say("allergy", name="닭")
+    chest = talk.say("chest_cm", value=38, happenedOn=str(TODAY))
+
+    def broken(*args):
+        raise OperationalError("insert", {}, Exception("연결 끊김"))
+
+    monkeypatch.setattr(service.pets, "add_allergy", broken)
+    failed, saved = talk.save(chicken, chest)
+    assert (failed["status"], saved["status"]) == ("failed", "saved")
+    assert "저장하지 못했어요" in failed["message"]
+
+    assert verdict(talk.dog(db)) == "has"
+    assert {item["kind"]: item["isSaved"] for item in talk.read()["changes"]} == {
+        "allergy": False,
+        "chest_cm": True,
+    }
+    assert profile(client, pet) == {**pet, "chestCm": 38}
+    assert verdict(Talk(client, pet["petId"]).dog(db)) == "safe"
+
+
+def test_only_a_measurement_after_the_weight_change_clears_remeasure(db, talk):
+    talk.say("weight_loss", happenedOn=str(TODAY - timedelta(days=7)))
+    assert talk.read()["remeasure"] == ["chest_cm"]
+    assert talk.dog(db).chest_cm == 40  # 체중으로 치수를 짐작하지 않는다
+
+    talk.say("neck_cm", value=23, happenedOn=str(TODAY))
+    talk.say("chest_cm", value=39, happenedOn=str(TODAY - timedelta(days=30)))
+    assert talk.read()["remeasure"] == ["chest_cm"]
+    talk.say("chest_cm", value=38)  # 언제 쟀는지 모른다
+    assert talk.read()["remeasure"] == ["chest_cm"]
+    talk.say("chest_cm", value=38, happenedOn=str(TODAY))
+    assert talk.read()["remeasure"] == []
+    assert talk.dog(db).chest_cm == 38
+
+    talk.say("weight_gain", happenedOn=str(TODAY))
+    assert talk.read()["remeasure"] == ["chest_cm"]
+
+
+def test_saved_observation_is_remembered_in_the_next_talk(client, pet, talk):
+    talk.save(talk.say("weight_loss"))
+    later = Talk(client, pet["petId"])
+    assert later.read()["remeasure"] == ["chest_cm"]
+    later.save(later.say("chest_cm", value=38, happenedOn=str(TODAY)))
+    assert Talk(client, pet["petId"]).read()["remeasure"] == []
+
+
+def test_correction_voids_only_that_change(db, talk):
+    talk.say("weight_loss")
+    chest = talk.say("chest_cm", value=38, happenedOn=str(TODAY))
+    left = talk.void(chest).json()
+    assert [item["kind"] for item in left["changes"]] == ["weight_loss"]
+    assert left["remeasure"] == ["chest_cm"]
+    assert talk.dog(db).chest_cm == 40
+    assert db.get(PetChange, UUID(chest["changeId"])).voided_at is not None  # 줄은 남는다
+    assert talk.void(chest).status_code == 404
+    assert talk.save(chest)[0]["status"] == "failed"
+
+
+def test_allergy_limit_is_released_only_when_confirmed(db, talk):
+    chicken = talk.say("allergy", name="닭")
+    assert talk.void(chicken).status_code == 409
+    assert verdict(talk.dog(db)) == "has"
+    assert talk.void(chicken, releaseAllergy=True).status_code == 200
+    assert verdict(talk.dog(db)) == "safe"
+
+    chicken = talk.say("allergy", name="닭")
+    talk.save(chicken)
+    assert talk.void(chicken, releaseAllergy=True).status_code == 409
+
+
+def test_editing_the_card_replaces_the_unsaved_value(client, db, pet, talk):
+    talk.say("chest_cm", value=38)
+    talk.say("chest_cm", value=37)
+    talk.say("allergy", name="닭")
+    talk.say("allergy", name="소")
+    talk.say("allergy", name="닭")
+    assert [(item["value"], item["name"]) for item in talk.read()["changes"]] == [
+        (37, None), (None, "소"), (None, "닭"),
+    ]
+
+
+def test_new_allergy_is_added_to_saved_ones(client, db, pet, talk):
+    client.post(f"/api/pets/{pet['petId']}/allergies", json={"name": "닭고기"})
+    talk.say("allergy", name="치킨")
+    talk.say("allergy", name="캥거루")
+    dog = talk.dog(db)
+    assert [(item.code, item.name) for item in dog.allergies] == [
+        ("chicken", "닭고기"), (None, "캥거루"),
+    ]
+    assert dog.allergy_status == "has"
+
+
+def test_save_does_not_overwrite_a_newer_profile(client, db, pet, talk):
+    chest = talk.say("chest_cm", value=38)
+    client.patch(f"/api/pets/{pet['petId']}", json={"chestCm": 41})
+    result = talk.save(chest)[0]
+    assert (result["status"], result["message"]) == (
+        "failed", "그 사이 프로필이 바뀌었어요. 지금 값을 확인해 주세요.",
+    )
+    assert profile(client, pet)["chestCm"] == 41
+    assert [(item["before"], item["isSaved"]) for item in talk.read()["changes"]] == [(41, False)]
+
+
+def test_saving_twice_succeeds_once(client, pet, talk):
+    chest = talk.say("chest_cm", value=38)
+    assert talk.save(chest)[0]["status"] == "saved"
+    client.patch(f"/api/pets/{pet['petId']}", json={"chestCm": 39})
+    assert talk.save(chest)[0]["status"] == "saved"
+    assert profile(client, pet)["chestCm"] == 39
+
+
+def test_old_unsaved_values_are_deleted_except_in_this_talk(client, db, pet, talk):
+    old = Talk(client, pet["petId"])
+    old.say("chest_cm", value=36)
+    talk.say("allergy", name="닭")
+    long_ago = datetime.now(KST) - timedelta(days=2)
+    for row in db.scalars(select(PetChange)):
+        row.created_at = long_ago
+    db.commit()
+    talk.say("chest_cm", value=38)
+    assert old.read()["changes"] == []
+    assert verdict(talk.dog(db)) == "has"
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"kind": "chest_cm"},
+        {"kind": "chest_cm", "value": 0},
+        {"kind": "chest_cm", "value": 38, "name": "닭"},
+        {"kind": "allergy"},
+        {"kind": "allergy", "name": " "},
+        {"kind": "weight_loss", "value": 4},
+        {"kind": "haircut"},
+        {"kind": "weight_loss", "happenedOn": str(TODAY + timedelta(days=1))},
+        {"kind": "weight_loss", "quote": " "},
+    ],
+)
+def test_wrong_input_is_rejected(talk, wrong):
+    assert talk.send(**wrong).status_code == 422
+    assert talk.read()["changes"] == []
+
+
+def test_other_owner_and_other_talk_cannot_touch_it(client, db, pet, talk):
+    chest = talk.say("chest_cm", value=38)
+    other = Talk(client, pet["petId"])
+    assert other.void(chest).status_code == 404
+    assert other.save(chest)[0]["status"] == "failed"
+
+    stranger = User(email=f"{uuid4()}@example.com", display_name="다른 보호자")
+    db.add(stranger)
+    db.flush()
+    db.get(Pet, UUID(pet["petId"])).user_id = stranger.id
+    db.commit()
+    params = {"sessionId": talk.session_id}
+    assert client.get(talk.url, params=params).status_code == 404
+    assert talk.send("weight_loss").status_code == 404
+    assert talk.void(chest).status_code == 404
+    body = {**params, "changes": [{"changeId": chest["changeId"]}]}
+    assert client.post(f"{talk.url}/save", json=body).status_code == 404
