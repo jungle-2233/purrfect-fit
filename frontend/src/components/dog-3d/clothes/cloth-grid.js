@@ -1,8 +1,9 @@
 // 옷의 삼각형을 작은 칸에 나눠 담아, 털이나 살에서 뻗은 선이 옷을 어디서 지나는지 빨리 찾는다.
 import { clamp, length3 } from "./grid.js";
 
-const CELL = 0.008; // 칸 하나의 크기(m)
+const CELL = 0.005; // 칸 하나의 크기(m)
 const INV = 1 / CELL;
+const STEP = 0.008; // 긴 선은 이만큼씩(m) 토막 내어 본다
 const APART = 1e-5; // 선의 양 끝이 삼각형의 면에서 같은 쪽으로 이보다(m) 떨어져 있으면 지나지 않는다
 
 /**
@@ -21,7 +22,7 @@ export function makeClothGrid(cloth, toRim) {
     if (tint[a * 4 + 3] > 0.5 || Math.max(edge[a * 2 + 1], edge[b * 2 + 1], edge[c * 2 + 1]) < 0) continue;
     solid.push(i);
   }
-  const { spots, planes } = lay(solid, cloth);
+  const { spots, planes, rounds } = lay(solid, cloth);
   for (let o = 0; o < spots.length; o++) {
     lo[o % 3] = Math.min(lo[o % 3], spots[o]);
     hi[o % 3] = Math.max(hi[o % 3], spots[o]);
@@ -59,7 +60,7 @@ export function makeClothGrid(cloth, toRim) {
     [hx, hy, hz] = hi;
   const hit = { out: false, rim: 0, vertex: 0 }; // out = 옷 안에서 밖으로 나간다, rim = 만난 자리에서 가장자리까지의 거리
   function cross(ax, ay, az, bx, by, bz) {
-    const steps = Math.ceil(length3(bx - ax, by - ay, bz - az) / CELL);
+    const steps = Math.ceil(length3(bx - ax, by - ay, bz - az) / STEP);
     if (steps < 2) return near(ax, ay, az, bx, by, bz);
     // 긴 선은 토막 내어 가까운 쪽부터 본다. 한꺼번에 보면 지나지 않는 칸까지 다 뒤진다
     const dx = (bx - ax) / steps,
@@ -115,6 +116,12 @@ export function makeClothGrid(cloth, toRim) {
               from = ax * nx + ay * ny + az * nz - planes[w + 3],
               to = bx * nx + by * ny + bz * nz - planes[w + 3];
             if ((from > APART && to > APART) || (from < -APART && to < -APART)) continue;
+            // 면을 지나는 점이 삼각형의 가운데에서 멀면 삼각형 밖이다
+            const s = from / (from - to),
+              gx = ax + dx * s - rounds[w],
+              gy = ay + dy * s - rounds[w + 1],
+              gz = az + dz * s - rounds[w + 2];
+            if (gx * gx + gy * gy + gz * gz > rounds[w + 3]) continue;
             const o = n * 9,
               px = spots[o],
               py = spots[o + 1],
@@ -160,10 +167,11 @@ export function makeClothGrid(cloth, toRim) {
   return { cross, hit, nor, lo, hi };
 }
 
-/** 삼각형마다 세 점의 자리(spots)와 면의 방향·자리(planes)를 이어서 적는다. 넓이가 거의 없는 삼각형은 면을 0으로 두어 거르지 않는다 */
+/** 삼각형마다 세 점의 자리(spots), 면의 방향·자리(planes), 세 점을 감싸는 공의 가운데와 반지름의 제곱(rounds)을 이어서 적는다. 넓이가 거의 없는 삼각형은 면을 0으로 두어 거르지 않는다 */
 function lay(solid, { pos, index }) {
   const spots = new Float32Array(solid.length * 9),
-    planes = new Float64Array(solid.length * 4);
+    planes = new Float64Array(solid.length * 4),
+    rounds = new Float32Array(solid.length * 4);
   for (let n = 0; n < solid.length; n++) {
     const o = n * 9,
       w = n * 4;
@@ -171,6 +179,14 @@ function lay(solid, { pos, index }) {
       const v = index[solid[n] + q] * 3;
       for (let k = 0; k < 3; k++) spots[o + q * 3 + k] = pos[v + k];
     }
+    let far = 0;
+    for (let k = 0; k < 3; k++) rounds[w + k] = (spots[o + k] + spots[o + 3 + k] + spots[o + 6 + k]) / 3;
+    for (let q = o; q < o + 9; q += 3)
+      far = Math.max(
+        far,
+        length3(spots[q] - rounds[w], spots[q + 1] - rounds[w + 1], spots[q + 2] - rounds[w + 2]),
+      );
+    rounds[w + 3] = (far + APART) ** 2;
     const ux = spots[o + 3] - spots[o],
       uy = spots[o + 4] - spots[o + 1],
       uz = spots[o + 5] - spots[o + 2],
@@ -187,7 +203,7 @@ function lay(solid, { pos, index }) {
     planes[w + 2] = z / l;
     planes[w + 3] = (spots[o] * x + spots[o + 1] * y + spots[o + 2] * z) / l;
   }
-  return { spots, planes };
+  return { spots, planes, rounds };
 }
 
 /** 옷의 점마다 가장 가까운 가장자리까지의 거리. rims = 옷이 열린 가장자리의 점들 */

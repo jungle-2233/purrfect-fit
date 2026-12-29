@@ -52,7 +52,7 @@ test("따라 할 털이 없으면 볼 때까지 그리지 않고, 벗으면 모�
   marks.put(wornWith(sheetOf(0, [[10, null]])));
   assert.equal(hair(0).hide[0], 10);
   assert.equal(hair(1).hide[0], 255);
-  assert.deepEqual(hair(2).move, [255, 255, 255, 0]);
+  assert.deepEqual(hair(2).move, [255, 255, 255, 255]);
   marks.put(null);
   for (const i of [0, 1, 2]) assert.deepEqual(hair(i), { hide: [0, 0, 0, 0], move: [0, 0, 0, 0], shape: [i * 2, i * 2 + 1] });
 });

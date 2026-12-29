@@ -8,8 +8,9 @@ import { nearest } from "./nearest.js";
 import { coarse, follow, makeNet, samePlaces, sewnPairs, sleeveLines } from "./net.js";
 import { facing } from "./pack.js";
 import { relax } from "./relax.js";
+import { ride, ridersOf } from "./ride.js";
 
-/** 미리 보는 자세. 걷기의 stride는 왼쪽 앞다리를 앞으로 뻗은 때, 뒤로 민 때(왼쪽 뒷다리는 들어 올린 때), 왼쪽 뒷다리를 뒤로 민 때 */
+/** 미리 보는 자세. 걷기의 stride는 왼쪽 앞다리를 앞으로 뻗은 때(뒷다리는 몸 밑을 지난다), 뒤로 민 때(뒷다리는 앞으로 뻗는다), 왼쪽 뒷다리를 뒤로 민 때(앞다리는 몸 밑을 지난다) */
 export const KEY_POSES = {
   lick: { lick: 1 },
   reach: { walk: 1, stride: 0.25 },
@@ -20,8 +21,9 @@ const ROOM = 0.012; // 살에서 이만큼 뜬 옷은 움직일 때 더 붙을 �
 const APART = 0.03; // 서 있을 때 닿아 있던 살에서 이보다 먼 살은 다른 곳의 살로 본다(m)
 const OUT = /^(jaw|ear|tail|shin|hmeta|hpaw|fmeta|fpaw)/; // 옷이 닿지 않는 뼈
 const LEGS = /^(shin|hmeta)/; // 올인원은 여기까지 덮는다
-const WIDTH = 1026; // 자료 그림의 가로. 점 하나가 여섯 칸을 쓴다
-export const TEXELS = 6;
+const MEET = 0.02; // 한가운데에서 이만큼(m)까지는 두 다리의 값을 섞는다
+const WIDTH = 1024; // 자료 그림의 가로. 점 하나가 여덟 칸을 쓴다
+const TEXELS = 8;
 
 /** 뼈마다의 행렬(now)로 점 v를 옮기는 3×4 행렬을 m에 담는다 */
 function blend(now, bone, wgt, v, m) {
@@ -62,7 +64,7 @@ function readSkin(body) {
  * @param sewn pack.js가 묶은 옷, parts = 그 조각들. net이 true인 조각이 옷감이다
  * @param toRim 점마다 옷이 열린 가장자리까지의 거리(cloth-grid.js)
  * @param poseAt (KEY_POSES의 값) => 뼈마다의 행렬(motion.js)
- * @returns poses: 자세마다 뼈의 행렬(now)과 그 자세의 옷(grid). picture: 점마다 여섯 칸짜리 자료 그림: 핥기, 앞으로, 뒤로마다 [옮길 거리, 겉을 보는 방향의 차이]. 첫 칸의 네 번째 값 = 따라가는 다리 번호 + 그 정도
+ * @returns poses: 자세마다 뼈의 행렬(now)과 그 자세의 옷(grid). picture: 점마다 여덟 칸짜리 자료 그림: 핥기, 앞으로 뻗은 때, 몸 밑을 지날 때, 뒤로 민 때마다 [옮길 거리, 겉을 보는 방향의 차이]. 첫 칸의 네 번째 값 = 따라가는 다리 번호 + 그 정도
  */
 export function* makeMoves(body, sewn, parts, toRim, poseAt) {
   let first = 0;
@@ -76,6 +78,7 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
     pairs = sewnPairs(net),
     ties = follow(sewn, net, parts),
     welds = samePlaces(sewn.pos, nets),
+    riders = ridersOf(sewn, parts),
     sleeves = sleeveLines(net),
     fore = (side) => body.dog.meta.bones.findIndex((b) => b.name === (side > 0 ? "foreL" : "foreR")) * 12,
     rough = coarse(sewn, net),
@@ -133,6 +136,7 @@ export function* makeMoves(body, sewn, parts, toRim, poseAt) {
         for (const v of same) far[v * 3 + k] = middle;
       }
     for (let o = 0; o < total * 3; o++) placed[o] += far[o];
+    ride(riders, placed, far);
     const faces = facing(placed, sewn.index, parts);
     for (let v = 0; v < total; v++) {
       blend(now, sewn.bone, sewn.wgt, v, m);
@@ -175,36 +179,47 @@ function undo(m, p, o, to) {
   to[o + 2] = C * x + (b * g - a * h) * y + (a * e - b * d) * z;
 }
 
-/** 다리는 왼쪽만 움직인 자세를 보았으므로, 오른쪽은 왼쪽의 값을 뒤집어 쓴다 */
+/**
+ * 다리는 왼쪽만 움직인 자세를 보았으므로, 오른쪽은 왼쪽의 값을 뒤집어 쓴다.
+ * 가슴과 배의 한가운데는 두 다리의 값이 만나는 곳이라, 한쪽 다리가 앞에 있을 때 다른 쪽은 뒤에 있다고 보고 반씩 섞는다
+ */
 function toPicture(body, { pos }, { lick, reach, push, kick }, twin) {
   const total = pos.length / 3,
     high = Math.ceil((total * TEXELS) / WIDTH),
     data = new Uint16Array(WIDTH * high * 4),
     S = body.scale,
     middle = body.at([0, 0.2, -0.03])[2],
-    half = THREE.DataUtils.toHalfFloat;
+    half = THREE.DataUtils.toHalfFloat,
+    back = Uint32Array.from(twin, (_, v) => v); // 왼쪽 점마다 오른쪽의 짝
+  for (let v = 0; v < total; v++) if (pos[v * 3] < 0) back[twin[v]] = v;
   for (let v = 0; v < total; v++) {
     const x = pos[v * 3],
       z = pos[v * 3 + 2],
       front = z > middle,
       left = x >= 0,
-      from = left ? v : twin[v],
-      share = smooth(0, 0.012 * S, Math.abs(x)) * smooth(0, 0.04 * S, Math.abs(z - middle)),
-      [ahead, behind] = front ? [reach, push] : [push, kick],
-      put = (n, list, at, flip, w = 0) => {
-        const o = (v * TEXELS + n) * 4;
-        data[o] = half(list[at * 3] * (flip ? -1 : 1));
-        data[o + 1] = half(list[at * 3 + 1]);
-        data[o + 2] = half(list[at * 3 + 2]);
-        data[o + 3] = half(w);
-      };
+      own = smooth(-MEET * S, MEET * S, Math.abs(x)),
+      share = smooth(0, 0.04 * S, Math.abs(z - middle)),
+      steps = front ? [reach, kick, push] : [push, reach, kick],
+      across = front ? [push, kick, reach] : [kick, reach, push], // 그때 반대쪽 다리
+      near = left ? v : twin[v],
+      far = left ? back[v] : v;
+    /** n번째 칸에 점 near의 값(list)과 반대쪽 다리를 따른 점 far의 값(other)을 섞어 적는다. 왼쪽 다리의 값을 오른쪽에 쓸 때는 좌우를 뒤집는다 */
+    const put = (n, list, other) => {
+      const o = (v * TEXELS + n) * 4;
+      for (let k = 0; k < 3; k++) {
+        const mine = list[near * 3 + k] * (left || k ? 1 : -1);
+        data[o + k] = half(own > 0.999 ? mine : mix(other[far * 3 + k] * (left && !k ? -1 : 1), mine, own));
+      }
+    };
+    for (let k = 0; k < 3; k++) {
+      data[v * TEXELS * 4 + k] = half(lick.far[v * 3 + k]);
+      data[(v * TEXELS + 1) * 4 + k] = half(lick.turn[v * 3 + k]);
+      put(2 + k * 2, steps[k].far, across[k].far);
+      put(3 + k * 2, steps[k].turn, across[k].turn);
+    }
     // 다리 번호: 앞 왼쪽 0, 앞 오른쪽 1, 뒤 왼쪽 2, 뒤 오른쪽 3
-    put(0, lick.far, v, false, (front ? 0 : 2) + (left ? 0 : 1));
-    put(1, lick.turn, v, false, share);
-    put(2, ahead.far, from, !left);
-    put(3, ahead.turn, from, !left);
-    put(4, behind.far, from, !left);
-    put(5, behind.turn, from, !left);
+    data[v * TEXELS * 4 + 3] = half((front ? 0 : 2) + (left ? 0 : 1));
+    data[(v * TEXELS + 1) * 4 + 3] = half(share);
   }
   const picture = new THREE.DataTexture(data, WIDTH, high, THREE.RGBAFormat, THREE.HalfFloatType);
   picture.needsUpdate = true;

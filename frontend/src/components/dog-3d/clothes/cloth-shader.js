@@ -10,7 +10,10 @@ export const clothUniforms = () => ({
   uTrim: { value: new THREE.Vector4() }, // 시보리의 같은 값
   uMoves: { value: null }, // 자세마다 옷감을 더 옮길 거리(moves.js)
   uLick: { value: 0 }, // 핥으려고 숙인 정도(0~1)
-  uSwing: { value: new THREE.Vector4() }, // 앞다리 왼쪽·오른쪽, 뒷다리 왼쪽·오른쪽이 앞으로(+) 또는 뒤로(-) 간 정도
+  uWalk: { value: 0 }, // 걷는 정도(0~1)
+  uAhead: { value: new THREE.Vector4(0, 0, 0, 0) }, // 다리(앞 왼쪽·오른쪽, 뒤 왼쪽·오른쪽)를 앞으로 뻗은 때의 모양을 섞는 몫(stride.js)
+  uUnder: { value: new THREE.Vector4(0, 0, 0, 0) }, // 다리가 몸 밑을 지날 때의 모양을 섞는 몫
+  uBehind: { value: new THREE.Vector4(0, 0, 0, 0) }, // 다리를 뒤로 민 때의 모양을 섞는 몫. 셋을 더하면 걷는 정도이다
   uThread: { value: 0.0005 }, // 박음질 실 굵기의 반(m). stitches.js
   uMark: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, // 목·가슴·등에 칠할 색과 진한 정도(fit-map.js)
   uSpot: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 0, 1)) }, // 칠할 자리: 면의 방향(y, z), 면의 자리, 폭의 반
@@ -20,12 +23,12 @@ export const clothUniforms = () => ({
 // 옷감의 점 id를 지금 자세로 옮긴다. rest·nor = 서 있을 때의 자리와 겉을 보는 방향, late = 몸보다 늦게 따라오는 정도. stitches.js도 같이 쓴다
 export const POSED = /* glsl */ `
 uniform highp sampler2D uMoves;
-vec4 moved(int id, int k) { int n = id * 6 + k, wide = textureSize(uMoves, 0).x; return texelFetch(uMoves, ivec2(n % wide, n / wide), 0); }
+vec4 moved(int id, int k) { int n = id * 8 + k, wide = textureSize(uMoves, 0).x; return texelFetch(uMoves, ivec2(n % wide, n / wide), 0); }
 void posed(int id, vec3 rest, vec3 nor, vec3 bone, vec2 wgt, float breath, float late, out vec3 p, out vec3 face) {
   // 자세의 정도만큼 옷감을 옮긴다
-  if (uLick > 0. || uSwing != vec4(0.)) {
-    vec4 a = moved(id, 0), b = moved(id, 1); float swing = uSwing[int(a.w + .5)] * b.w; int k = swing > 0. ? 2 : 4;
-    rest += a.xyz * uLick + moved(id, k).xyz * abs(swing); nor += b.xyz * uLick + moved(id, k + 1).xyz * abs(swing);
+  if (uLick > 0. || uWalk > 0.) {
+    vec4 a = moved(id, 0), b = moved(id, 1); int leg = int(a.w + .5); vec3 k = vec3(uAhead[leg], uUnder[leg], uBehind[leg]) * b.w;
+    rest += a.xyz * uLick + moved(id, 2).xyz * k.x + moved(id, 4).xyz * k.y + moved(id, 6).xyz * k.z; nor += b.xyz * uLick + moved(id, 3).xyz * k.x + moved(id, 5).xyz * k.y + moved(id, 7).xyz * k.z;
   }
   vec3 w = vec3(wgt, max(0., 1. - wgt.x - wgt.y)); mat3x4 A = NOW(bone, w); vec4 h = vec4(puff(rest, rest, breath), 1.);
   p = h * A; if (late > 0.) p = mix(p, h * LATE(bone, w), late); p.y = max(p.y, .002); face = vec4(nor, 0.) * A;

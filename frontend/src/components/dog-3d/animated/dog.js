@@ -16,7 +16,7 @@ const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(
 
 const COMMON = FIT_GLSL + LOOK_GLSL + /* glsl */`
 uniform float uMid; // 숨 쉴 때 부푸는 가운데 높이
-uniform float uLick; uniform vec4 uSwing; // 핥으려고 숙인 정도, 다리마다 앞뒤로 간 정도(clothes/wear.js)
+uniform float uLick, uWalk; uniform vec4 uAhead, uUnder, uBehind; // 핥으려고 숙인 정도, 걷는 정도, 걸을 때 다리마다 옷 모양 셋을 섞는 몫(clothes/wear.js)
 uniform float uBreath; uniform vec3 uSun, uKey, uSky, uLow; uniform mat4 uSunMat; uniform highp sampler2D uShade; uniform float uExposure;
 // 뼈마다 세 칸, 첫 줄은 지금 자세, 둘째 줄은 조금 늦은 자세
 uniform highp sampler2D uBones;
@@ -41,9 +41,9 @@ vec3 shade(vec3 alb, vec3 N, vec3 V, float ao, float sun) {
 const FUR_VERT = /* glsl */`
 in vec4 aRoot, aCol, aBone, aWgt, aNor, aHide, aMove; in float aPress;   // aHide(clothes/hair.js) = 옷에 잘리는 정도(1이면 안 보인다), 옷 위에 눕힌 털인지(모양이 이미 정해져 곱슬을 펴지 않는다), 옷 가장자리의 그늘, 옷 밑에서 자란 털이 어디까지 옷 밑인지
 uniform highp usampler2D uPts; uniform vec3 uLo, uSize; uniform float uTime, uWide, uTongue, uPixel, uThin; out vec3 vC;
-// aMove(clothes/hair-moves.js) = 핥을 때, 다리가 앞으로 갔을 때, 뒤로 갔을 때 잘리는 정도(0~255), 따라가는 다리의 번호. 더 잘릴 때는 먼저, 다시 나올 때는 나중에 바뀐다
+// aMove(clothes/hair-moves.js) = 핥을 때, 걷는 다리가 앞으로 갔을 때, 몸 밑을 지날 때, 뒤로 갔을 때 잘리는 정도(0~255). 더 잘릴 때는 먼저, 다시 나올 때는 나중에 바뀐다
 float toward(float from, float to, float t) { return mix(from, to, clamp(to > from ? t * 1.6 : t * 1.6 - .6, 0., 1.)); }
-float hidden() { float h = aHide.x; if (uLick > 0.) h = toward(h, aMove.x / 255., uLick); float s = uSwing[int(aMove.w + .5)]; return s == 0. ? h : toward(h, (s > 0. ? aMove.y : aMove.z) / 255., min(abs(s), 1.)); }
+float hidden() { float h = aHide.x; if (uLick > 0.) h = toward(h, aMove.x / 255., uLick); return uWalk > 0. ? toward(h, max(max(aMove.y, aMove.z), aMove.w) / 255., uWalk) : h; }   // 걷는 동안은 더 잘리는 쪽에 머물러, 걸음마다 털이 들락거리지 않는다
 float under(float t) { float to = (aHide.w * 255. - 8.) / 196.; return aHide.w == 0. ? 0. : to > 1.1 ? 1. : 1. - smoothstep(to, to + .15, t); }   // 털의 t(0 = 뿌리, 1 = 끝) 자리가 옷 밑인지
 vec3 raw(int i, float e, out float ao) { int k = gl_InstanceID * K + i; uint v = texelFetch(uPts, ivec2(k % ${TW}, k / ${TW}), 0).r; ao = float(v >> 27) / 31.; return (vec3(v & 511u, (v >> 9) & 511u, (v >> 18) & 511u) / 255. - 1.) * e; }
 // 흔들리는 꼬리털이 옷을 뚫지 않고 등에 얹히게 한다(clothes/back.js). uBack = 옷을 입은 등을 어림한 통의 마디, w = 반지름(0이면 안 입었다)
@@ -102,7 +102,7 @@ void main() {
   vec3 c = shade(alb, N, V, ao * depth, sun); float th = dot(T, normalize(uSun + V)); c += uKey * pow(max(0., 1. - th * th), 18.) * .05 * sun;
   c += alb * uSky * pow(1. - abs(dot(N, V)), 3.) * .20 * ao;                                // 가장자리로 비치는 빛
   vC = tone(c); gl_Position = projectionMatrix * viewMatrix * vec4(p + S * position.x * hw * 2., 1.); if (hide > .98) gl_Position = vec4(2., 2., 2., 1.);
-  float covered = under(t); if (covered > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p - V * covered * .014 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }   // 움직일 때 옷 앞으로 나오지 않게 뒤로 물린다
+  float covered = under(t) * (aHide.x > .99 ? 1. - uLick : 1.); if (covered > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p - V * covered * .014 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }   // 움직일 때 옷 앞으로 나오지 않게 뒤로 물린다. 서 있을 때는 옷에 다 가렸다가 고개를 숙이면 드러나는 털은 물리지 않는다(살 뒤로 숨어 맨살이 보인다)
 }`;
 const FLAT = `in vec3 vC; out vec4 o; void main() { o = vec4(vC, 1.); }`;
 const SKIN_VERT = /* glsl */`
@@ -265,7 +265,8 @@ export async function loadDog(renderer, base, signal, level = 0) {
     },
     update(dt, camera, height) {
       if (shown < wanted) dog.setStrands(Math.min(wanted, Math.ceil(shown * Math.exp(dt * 1.2)))); else if (shown > wanted) dog.setStrands(Math.max(wanted, Math.floor(shown * Math.exp(dt * -4))));
-      motion.update(dt); poses.set(motion.now); poses.set(motion.late, NB * 12); boneTexture.needsUpdate = true; U.uTime.value = motion.time; U.uBreath.value = (motion.breath - 0.25) * 0.115; U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = Math.min(1, motion.walk * 1.5); wardrobe.pose(motion);
+      motion.update(dt); poses.set(motion.now); poses.set(motion.late, NB * 12); boneTexture.needsUpdate = true; U.uTime.value = motion.time; U.uBreath.value = (motion.breath - 0.25) * 0.115 * (1 - motion.walk * 0.5); // 걸을 때 숨이 빨라지므로, 폭까지 그대로면 옷이 통통 튀어 보인다
+      U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = Math.min(1, motion.walk * 1.5); wardrobe.pose(motion);
       const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); tongue.set(motion.tongue, motion.curl, motion.now.subarray(jaw, jaw + 12));
       U.uPixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
       const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(caster, cam); renderer.setRenderTarget(old);
