@@ -9,6 +9,27 @@ const items = [
 ];
 const vest = { productId: "vest", option: "M", quantity: 1 };
 
+test("주문서 이동 시 조끼를 한 번 담고 사료와 조끼만 기본 선택한다", () => {
+  const food = { productId: "food", option: "1kg", quantity: 1, selected: false };
+  const other = { ...vest, option: "L", quantity: 4 };
+  const expected = [food, other];
+  const result = updateCart(expected, { type: "prepareOrder", expected, selected: [food, vest], add: vest }, items);
+  assert.deepEqual(result, [{ ...food, selected: true }, { ...other, selected: false }, { ...vest, selected: true }]);
+  assert.equal(summarize(selectedLines(result), items).subtotal, 50000);
+  assert.deepEqual(expected, [food, other]);
+});
+
+test("기존 동일 조끼 옵션의 전체 수량을 쓰고 확인 이후 수량 변경을 차단한다", () => {
+  const food = { productId: "food", option: "1kg", quantity: 1 };
+  const stored = { ...vest, quantity: 3, selected: false };
+  const expected = [food, stored];
+  const action = { type: "prepareOrder", expected, selected: [food, stored], add: vest };
+  const result = updateCart(expected, action, items);
+  assert.equal(result[1].quantity, 3);
+  assert.equal(summarize(selectedLines(result), items).subtotal, 128000);
+  assert.throws(() => updateCart([food, { ...stored, quantity: 2 }], action, items), /장바구니가 변경됐어요/);
+});
+
 test("찜 목록에서 선택한 상품을 한꺼번에 담아 10개를 넘어도 기존 선택을 유지한다", () => {
   const existing = [{ ...vest, selected: false, quantity: 9 }];
   const picked = [{ ...vest, option: "L" }, { productId: "food", option: "1kg", quantity: 1 }];

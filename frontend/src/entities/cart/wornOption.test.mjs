@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { optionGroups, splitSelection, hasSaleColors, replacementOptions, saleColors, wornOption } from "../product/wornOption.ts";
+import { optionGroups, splitSelection, hasSaleColors, isSizeSoldOut, replacementOptions, saleColors, wornOption } from "../product/wornOption.ts";
 import { resolveQuickOption } from "./quickAdd.ts";
 import { summarize, updateCart, verifyOrder } from "./cart.ts";
 
@@ -104,4 +104,29 @@ test("다른 행에 이미 담은 수량과 상품 전체 품절을 반영한다
   assert.equal(colors.buttons[1].option, undefined);
   const sold = optionGroups({ ...item, soldOut: true }, { size: "M" });
   assert.equal(sold[0].buttons[0].status, "품절");
+});
+
+test("사이즈 품절은 [품절] 표시가 붙은 옵션도 찾고, 색상별로 파는 상품은 고른 색상만 본다", () => {
+  const plain = { productId: "other", sizes: [{ sizeId: "xl", sizeLabel: "XL" }], options: [
+    { optionId: "0", name: "[품절] S", stock: 0 }, { optionId: "1", name: "M", stock: 3 },
+    { optionId: "2", name: "[품절] 핑크 XL", stock: 0, sizeId: "xl" }] };
+  assert.deepEqual(["S", "M", "L", "XL"].map(size => isSizeSoldOut(plain, null, size)), [true, false, false, true]);
+  assert.equal(isSizeSoldOut({ ...plain, soldOut: true }, null, "M"), true);
+  const colored = detail([first + " M", second + " M"]);
+  colored.options[0].stock = 0;
+  assert.equal(isSizeSoldOut(colored, first, "M"), true);
+  assert.equal(isSizeSoldOut(colored, second, "M"), false);
+});
+
+test("3D 색상이 여러 개여도 사이즈만 파는 상품의 [품절] M을 색상 옵션으로 읽지 않는다", () => {
+  const item = detail(["S", "[품절] M"]);
+  item.options[1].stock = 0;
+  assert.equal(hasSaleColors(item), false);
+  assert.equal(isSizeSoldOut(item, first, "M"), true);
+  assert.equal(isSizeSoldOut(item, first, "S"), false);
+  assert.equal(wornOption(item, first, "S"), "S");
+  const colored = detail([`[품절] ${first} M`]);
+  colored.options[0].stock = 0;
+  assert.equal(hasSaleColors(colored), true);
+  assert.equal(isSizeSoldOut(colored, first, "M"), true);
 });

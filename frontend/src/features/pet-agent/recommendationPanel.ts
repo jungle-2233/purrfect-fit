@@ -6,8 +6,9 @@ const checks = {
   rustling: { conflict: "바스락거리는 소재예요.", unknown: "바스락거리는 소재인지 확인해 주세요." },
   thickness_thick: { conflict: "두꺼운 옷이에요.", unknown: "두께를 확인해 주세요." },
 };
+export const ALLERGY_PROMPT = "반려견의 알레르기 정보를 등록해 주세요.";
 const allergyChecks = {
-  pet_allergy_unknown: "반려견의 알레르기 정보를 등록해 주세요.",
+  pet_allergy_unknown: ALLERGY_PROMPT,
   no_ingredients: "원료 정보가 없어 원료표 확인이 필요해요.",
   unlisted_allergy: "등록된 알레르기 중 대조하지 못한 항목이 있어요. 원료표를 확인해 주세요.",
   unread_ingredient: "확인되지 않은 원료가 있어요. 원료표를 확인해 주세요.",
@@ -52,6 +53,9 @@ export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
   }
   return reasons;
 }
+
+/** 상품마다 되풀이하지 않고 목록 위에서 한 번만 안내할 상품인지 */
+export const needsPetAllergy = ({ allergy }: ShoppingProduct) => allergy.reasonCode === "pet_allergy_unknown";
 
 export function exclusionReason(item: ShoppingProduct) {
   if (item.allergy.status === "has") return `알레르기 또는 제외 원료 포함: ${item.allergy.matchedIngredients.join(", ")}`;

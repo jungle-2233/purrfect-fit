@@ -28,7 +28,7 @@ from botocore.config import Config
 from google.genai.types import HttpRetryOptions
 from openai import AsyncOpenAI
 from pydantic import SecretStr
-from pydantic_ai import Agent
+from pydantic_ai import Agent, Conversation
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, UserContent
 from pydantic_ai.models import Model
@@ -95,6 +95,7 @@ class AiRunResult[TOutput]:
     model_name: str
     usage: RunUsage | None
     elapsed_ms: int
+    conversation: Conversation
 
 
 def _hash_secret(secret: str) -> str:
@@ -352,6 +353,7 @@ async def run_agent_guarded[TDeps, TOutput](
     *,
     deps: TDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
+    conversation: Conversation | None = None,
     model: Model | str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     purpose: str = "ai_call",
@@ -369,6 +371,8 @@ async def run_agent_guarded[TDeps, TOutput](
         run_kwargs["deps"] = deps
     if message_history is not None:
         run_kwargs["message_history"] = list(message_history)
+    if conversation is not None:
+        run_kwargs["conversation"] = conversation
     if model is not None:
         run_kwargs["model"] = model
 
@@ -425,7 +429,7 @@ async def run_agent_guarded[TDeps, TOutput](
         raise AiCallError("provider_error", detail) from error
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
-    usage = result.usage
+    usage = result.usage - conversation.usage if conversation is not None else result.usage
     _log_run_metadata(
         purpose=purpose,
         model_name=model_name,
@@ -434,6 +438,7 @@ async def run_agent_guarded[TDeps, TOutput](
     )
     return AiRunResult(
         output=result.output,
+        conversation=result.conversation,
         model_name=model_name,
         usage=usage,
         elapsed_ms=elapsed_ms,

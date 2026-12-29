@@ -1,6 +1,6 @@
 import type { DogProfileForm, SetField } from "../types";
 import { Card, Note } from "@/components/Card";
-import { ChipList } from "./ChipList";
+import { ChipList } from "@/components/ChipList";
 
 const LIKES = ["부드러운 간식", "가벼운 옷"];
 const DISLIKES = ["다리 끼우는 옷", "바스락거리는 소리"];

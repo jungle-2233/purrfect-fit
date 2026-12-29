@@ -1,5 +1,5 @@
 import { useProducts } from "@/entities/product/useProducts";
-import { hasTryOnColors, hasSaleColors, wornOption } from "@/entities/product/wornOption";
+import { hasSaleColors, isSizeSoldOut, wornOption } from "@/entities/product/wornOption";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
@@ -10,6 +10,7 @@ import { SizeNote } from "./SizeNote";
 // 옷을 바꿀 때마다 사이즈·색상 칸이 사라졌다 나타난다. 가운데 정렬이면 그때마다 이름이 위아래로 움직여서 위쪽을 고정한다.
 // 넓은 화면의 150px은 보통 카드 높이의 절반이라 거의 가운데로 보이고, 좁은 화면의 277px은 색상까지 있는 카드의 높이다.
 const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(50%-150px)] lg:before:shrink-0";
+const CART_BUTTON = "h-[52px] rounded-full px-7 text-[15px] font-bold";
 
 /** 첫 화면 오른쪽: 지금 입은(입히지 못했으면 방금 누른) 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
 export function WornCard({ worn, petName, tryOn, onTakeOff }: {
@@ -19,13 +20,10 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
 }) {
   const { colors, color, verdict, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
-  const multi = hasTryOnColors(worn.productId);
-  const { products: [product], ready: hasDetail, error: detailError, retry } = useProducts([worn.productId]);
-  // 색상이 하나인 옷은 상품 정보를 기다리지 않고 담을 수 있다
-  const ready = !multi || hasDetail;
-  const error = multi && detailError;
-  const saleOption = !outfit || !ready ? "" : product ? wornOption(product, color, outfit.sizeLabel)
-    : multi ? "" : outfit.sizeLabel;
+  const { products: [product], ready, error, retry } = useProducts([worn.productId]);
+  const saleOption = outfit && ready && product ? wornOption(product, color, outfit.sizeLabel) : "";
+  const isSoldOut = (size: string) => !!product && isSizeSoldOut(product, color, size);
+  const isPickedSoldOut = !!outfit && isSoldOut(outfit.sizeLabel);
   const name = worn.name.replaceAll("\n", " ");
 
   return (
@@ -43,14 +41,17 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
           <div role="group" aria-label="사이즈" className="flex flex-wrap gap-2">
             {outfit.item.sizes.map(({ sizeLabel }) => {
               const isPicked = sizeLabel === outfit.sizeLabel;
+              const soldOut = isSoldOut(sizeLabel);
               return (
                 <button
                   key={sizeLabel}
                   type="button"
                   aria-pressed={isPicked}
+                  aria-label={soldOut ? `${sizeLabel} 품절` : undefined}
                   onClick={() => tryOn.pickSize(sizeLabel)}
                   className={`h-12 min-w-12 rounded-full px-3 text-[15px] font-bold transition ${
-                    isPicked ? "bg-brand text-white" : "bg-white text-brand hover:bg-brand-soft"
+                    soldOut ? `bg-white/40 line-through ${isPicked ? "border-2 border-brand text-brand" : "text-foreground-muted hover:bg-white/60"}`
+                      : isPicked ? "bg-brand text-white" : "bg-white text-brand hover:bg-brand-soft"
                   }`}
                 >
                   {sizeLabel}
@@ -59,7 +60,8 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
             })}
           </div>
           <p role="status" className="-mt-1.5 break-keep text-[14px] leading-[1.5] text-foreground-muted empty:hidden">
-            {verdict && !hasDetail && !sizeText?.reason ? "\u00a0" // 상품 정보가 있어야 정할 수 있는 문구만 기다린다. 아래 버튼이 움직이지 않게 자리를 둔다
+            {isPickedSoldOut && <span className="block">{outfit.sizeLabel} 사이즈는 품절이에요. 입혀보기만 돼요</span>}
+            {verdict && !ready && !sizeText?.reason ? "\u00a0" // 상품 정보가 있어야 정할 수 있는 문구만 기다린다. 아래 버튼이 움직이지 않게 자리를 둔다
               : <SizeNote verdict={verdict} product={product} petName={petName} isGuessed={outfit.item.sizesGuessed} />}
           </p>
           {colors.length > 1 && (
@@ -82,14 +84,19 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
             </div>
           )}
           {error ? <button type="button" onClick={retry}>상품 옵션 다시 불러오기</button>
-            : !saleOption ? <p role="status">{ready ? "이 옵션은 구매할 수 없어요." : "옵션 확인 중…"}</p>
+            : !ready || isPickedSoldOut ? (
+              <button type="button" disabled className={`${CART_BUTTON} self-start bg-white/40 text-foreground-muted`}>
+                {ready ? "품절" : "재고 확인 중…"}
+              </button>
+            )
+            : !saleOption ? <p role="status">이 옵션은 구매할 수 없어요.</p>
             : <AddToCartButton
             key={`${worn.productId} ${saleOption}`}
             productId={worn.productId}
             option={saleOption}
             name={`${name} ${saleOption}`}
             label="장바구니에 담기"
-            className="h-[52px] rounded-full bg-brand px-7 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
+            className={`${CART_BUTTON} bg-brand text-white transition hover:bg-brand-hover disabled:opacity-60`}
           />}
         </>
       ) : (

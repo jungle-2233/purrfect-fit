@@ -1,8 +1,8 @@
-"""Harness persistence for visible pet-agent messages and their search state."""
+"""Harness 실행 이력과 사용자에게 확정해 보낸 대화를 함께 저장한다."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import time
 from uuid import UUID, uuid4
 
@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from psycopg import AsyncConnection, AsyncRawCursor
 from pydantic_ai import Conversation, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.conversation_store import ConversationConflict
+from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai_harness.conversation_store import PostgresConversationStore
 
 from app.core.config import settings
@@ -76,15 +77,33 @@ class Chat:
     def session_id(self) -> UUID:
         return UUID(self.conversation.conversation_id)
 
+    def append_profile_if_changed(self, profile: str) -> None:
+        for message in reversed(self.conversation.messages):
+            if (message.metadata or {}).get("pet_profile"):
+                if message.parts[0].content == profile:
+                    return
+                break
+
+        self.conversation.messages.append(
+            ModelRequest(parts=[UserPromptPart(profile)], metadata={"pet_profile": True})
+        )
+
     def visible_messages(self) -> list[ChatMessageView]:
-        return [
-            ChatMessageView(role="user", text=part.content)
-            if isinstance(part, UserPromptPart)
-            else ChatMessageView(role="assistant", text=part.content)
-            for message in self.conversation.messages
-            for part in message.parts
-            if isinstance(part, (UserPromptPart, TextPart)) and isinstance(part.content, str)
-        ]
+        visible = []
+        for message in self.conversation.messages:
+            metadata = message.metadata or {}
+            if "visible_turn" in metadata:
+                user, reply = metadata["visible_turn"]
+                visible.append(ChatMessageView(role="user", text=user))
+                visible.append(ChatMessageView(role="assistant", text=reply))
+            elif message.run_id is None and not metadata.get("pet_profile"):
+                # 기존 세션과 모델을 거치지 않은 직접 선택은 일반 텍스트 쌍이다.
+                for part in message.parts:
+                    if isinstance(part, UserPromptPart):
+                        visible.append(ChatMessageView(role="user", text=part.content))
+                    elif isinstance(part, TextPart):
+                        visible.append(ChatMessageView(role="assistant", text=part.content))
+        return visible
 
 
 async def load_chat(user_id: UUID, pet_id: UUID, session_id: UUID | None) -> Chat:
@@ -106,12 +125,29 @@ async def load_chat(user_id: UUID, pet_id: UUID, session_id: UUID | None) -> Cha
     return Chat(conversation, scope, metadata)
 
 
-async def store_turn(chat: Chat, message: str, reply: str, metadata: dict[str, object]) -> None:
-    # Store exactly what the user saw. The interpreter's structured output is not a chat message.
-    chat.conversation.messages.extend([
-        ModelRequest(parts=[UserPromptPart(message)]),
-        ModelResponse(parts=[TextPart(reply)]),
-    ])
+async def store_turn(
+    chat: Chat, message: str, reply: str, metadata: dict[str, object],
+    *, conversation: Conversation | None = None,
+) -> None:
+    if conversation is None:
+        # 모델을 호출하지 않은 턴만 직접 기록한다.
+        chat.conversation.messages.extend([
+            ModelRequest(parts=[UserPromptPart(message)]),
+            ModelResponse(parts=[TextPart(reply)]),
+        ])
+    else:
+        chat = replace(chat, conversation=conversation)
+        last = conversation.messages[-1]
+        last.metadata = {**(last.metadata or {}), "visible_turn": [message, reply]}
+        # 모델이 제안한 문구와 실제 안내가 다를 수 있다. 최종 도구에 서버의 결정을 돌려준다.
+        for part in last.parts:
+            if isinstance(part, ToolReturnPart) and part.tool_name == "final_result":
+                part.content = reply
+
+    await save_chat(chat, metadata)
+
+
+async def save_chat(chat: Chat, metadata: dict[str, object]) -> None:
     async with _open_store(write=True) as store:
         # save checks the revision read before inference. A conflict skips the metadata update.
         await store.save(chat.conversation, scope=chat.scope)
