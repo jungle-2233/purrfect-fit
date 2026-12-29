@@ -17,7 +17,7 @@ const mocks = {
     export const forgetChatSession = () => {};
   `,
   "../shoppingApi": `
-    export const prepareStock = () => {};
+    export const prepareStock = (...args) => globalThis.prepareStock(...args);
     export const sendShoppingTurn = (...args) => new Promise((resolve, reject) => globalThis.sent.push({ args, resolve, reject }));
     export const fetchChatSession = async () => globalThis.latest();
   `,
@@ -33,6 +33,20 @@ registerHooks({
 const { ApiError } = await import("@/lib/apiClient");
 const { useShoppingTurn: openTalk } = await import("./hooks/useShoppingTurn.ts");
 const { resetTalk } = await import("./talkStore.ts");
+const panel = await import("./recommendationPanel.ts");
+
+test("품절 후보는 재판정·보충 순서를 유지하고 일반 추천에 중복 표시하지 않는다", () => {
+  const cards = ["excluded", "needs_check", "recommended"].map((bucket, i) => ({ bucket, productId: String(i) }));
+  const coat = { bucket: "recommended", productId: "coat" };
+  const answer = panel.restoredPanel({ messages: [], table: [
+    { key: "stock", cards }, { key: "coat", cards: [coat] },
+  ] });
+  const groups = panel.bagGroups(answer);
+  assert.deepEqual(groups.stock.cards, cards);
+  assert.deepEqual(groups.recommended, [coat]);
+  assert.deepEqual(groups.needsCheck, []);
+  assert.deepEqual(groups.excluded, []);
+});
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 /** 입력칸이 있는 대화 화면 하나 */
@@ -59,6 +73,24 @@ test.beforeEach(() => {
   resetTalk();
   globalThis.sent = [];
   globalThis.latest = latest;
+});
+
+test("품절 상담 재시도는 원본 옵션과 수량으로 다시 준비하고 일반 질문을 보내지 않는다", async () => {
+  const page = screen();
+  const original = { label: "사료", line: { productId: "food", optionId: "1kg", quantity: 2 } };
+  const calls = [];
+  globalThis.prepareStock = async (pet, option) => {
+    calls.push([pet, option]);
+    if (calls.length === 1) throw new Error("offline");
+    return { sessionId: "stock-session" };
+  };
+  await page.render().openStock(original);
+  assert.equal(page.render().turn.status, "failed");
+  await page.render().retry(assert.fail);
+  assert.deepEqual(calls, [["p1", original], ["p1", original]]);
+  assert.equal(page.render().sessionId, "stock-session");
+  assert.equal(globalThis.sent.length, 0);
+  page.leave();
 });
 
 test("답이 오기 전에 돌아온 화면에서 저장이 충돌하면, 지금 화면에 질문을 되돌리고 다시 보내지 않는다", async () => {

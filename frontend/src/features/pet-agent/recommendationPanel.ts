@@ -15,6 +15,19 @@ export function restoredPanel(chat: ChatSession): ShoppingTurnResponse | null {
   };
 }
 
+/** 품절 후보는 판정이 바뀌어도 서버가 보낸 자리에서 보여 준다. */
+export function bagGroups(answer: ShoppingTurnResponse | null) {
+  const stock = answer?.table?.find(row => row.key === "stock");
+  const stockIds = new Set(stock?.cards.map(card => card.productId));
+  const regular = (item: ShoppingProduct) => !stockIds.has(item.productId);
+  return {
+    stock,
+    recommended: answer?.result?.recommended.filter(regular) ?? [],
+    needsCheck: answer?.result?.needsCheck.filter(regular) ?? [],
+    excluded: answer?.result?.excluded.filter(regular) ?? [],
+  };
+}
+
 const parts = { neck: "목둘레", chest: "가슴둘레", back: "등길이" };
 const checks = {
   leg_insertion: { conflict: "다리를 끼워 입는 옷이에요.", unknown: "다리를 끼우는 방식인지 확인해 주세요." },

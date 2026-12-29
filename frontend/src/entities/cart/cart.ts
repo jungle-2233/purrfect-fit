@@ -1,4 +1,4 @@
-import type { CartAction, CartLine } from "./types";
+import type { CartAction, CartLine, CartReplacement } from "./types";
 
 export const FREE_SHIPPING = 50000;
 const DELIVERY_FEE = 3000;
@@ -40,14 +40,46 @@ function findItem<T extends SaleItem>(items: T[], line: CartLine) {
 }
 
 // 가격과 상품 정보는 저장하지 않고 현재 카탈로그에서 다시 확인한다.
+// 기존 배열은 그대로 읽고, 첫 교체부터 상품과 승인 이력을 같은 값으로 저장한다.
+export function parseStoredCart(raw: string | null): { lines: unknown; approvalIds: string[] } {
+  const data = raw === null ? [] : JSON.parse(raw);
+  if (Array.isArray(data)) return { lines: data, approvalIds: [] };
+  if (!Array.isArray(data?.lines) || !Array.isArray(data.approvalIds) ||
+    !data.approvalIds.every((id: unknown) => typeof id === "string" && id.length > 0)) {
+    throw new Error("장바구니 저장 기록을 확인해 주세요.");
+  }
+  return data;
+}
+
+export function serializeCart(lines: CartLine[], approvalIds: string[]) {
+  return JSON.stringify(approvalIds.length ? { lines, approvalIds } : lines);
+}
+
+export function saveCartAction(storage: Pick<Storage, "getItem" | "setItem">, key: string,
+  action: CartAction | CartReplacement, items: SaleItem[]) {
+  const { lines, approvalIds } = parseStoredCart(storage.getItem(key));
+  if (action.type === "replaceSoldOut") {
+    if (!action.approvalId?.trim()) throw new Error("교체 승인을 확인해 주세요.");
+    if (approvalIds.includes(action.approvalId)) throw new Error("이미 처리한 승인입니다.");
+    approvalIds.push(action.approvalId);
+  }
+
+  const next = updateCart(validLines(lines), action, items);
+  storage.setItem(key, serializeCart(next, approvalIds));
+}
+
 export function readLines(raw: string | null, items?: SaleItem[]) {
   if (!raw) return [];
   let data: unknown;
   try {
-    data = JSON.parse(raw);
+    data = parseStoredCart(raw).lines;
   } catch {
     return [];
   }
+  return validLines(data, items);
+}
+
+function validLines(data: unknown, items?: SaleItem[]) {
   if (!Array.isArray(data)) return [];
   let lines: CartLine[] = [];
   let subtotal = 0;
@@ -120,7 +152,8 @@ export function checkoutCart<T, P extends SaleItem>(
   save: (order: VerifiedOrder<P>) => { order: T; rollback: () => void },
   storage = localStorage,
 ) {
-  assertUnchanged(readLines(storage.getItem(key)), expected);
+  const { lines, approvalIds } = parseStoredCart(storage.getItem(key));
+  assertUnchanged(validLines(lines), expected);
   const selected = selectedLines(expected);
   if (!checked?.[verified] || !checked.rows.length ||
       checked.rows.some(({ line }) => !selected.some(item => match(item, line) && item.quantity >= line.quantity))) {
@@ -134,7 +167,7 @@ export function checkoutCart<T, P extends SaleItem>(
   });
   const { order, rollback } = save(checked);
   try {
-    if (remaining.length) storage.setItem(key, JSON.stringify(remaining));
+    if (remaining.length || approvalIds.length) storage.setItem(key, serializeCart(remaining, approvalIds));
     else storage.removeItem(key);
   } catch (cause) {
     rollback();
@@ -143,7 +176,7 @@ export function checkoutCart<T, P extends SaleItem>(
   return order;
 }
 
-export function updateCart(lines: CartLine[], action: CartAction, items: SaleItem[]): CartLine[] {
+export function updateCart(lines: CartLine[], action: CartAction | CartReplacement, items: SaleItem[]): CartLine[] {
   if (action.type === "prepareOrder") {
     assertUnchanged(lines, action.expected);
     const add = action.add;

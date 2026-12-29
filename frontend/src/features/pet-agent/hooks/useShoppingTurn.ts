@@ -65,7 +65,7 @@ function hideResults() {
 
 async function openStock(original: SoldOutCartOption) {
   const { owner, petId, isRestoring, turn } = getTalk();
-  if (!petId || !owner || isRestoring || turn) return;
+  if (!petId || !owner || isRestoring || (turn && !(turn.status === "failed" && turn.stock === original))) return;
   const signal = startRequest();
   const text = `${original.label} 대체 상품 찾기`;
   markSending(text);
@@ -75,7 +75,7 @@ async function openStock(original: SoldOutCartOption) {
     rememberChatSession(owner, sessionId);
     patchTalk({ sessionId, turn: { status: "restored", text, reply: "품절 대체 후보를 찾았어요. 보실래요?" } });
   } catch {
-    if (!signal.aborted) patchTalk({ turn: { status: "failed", text, message: "대체 후보를 준비하지 못했어요. 장바구니를 확인해 주세요." } });
+    if (!signal.aborted) patchTalk({ turn: { status: "failed", text, stock: original, message: "대체 후보를 준비하지 못했어요. 장바구니를 확인해 주세요." } });
   }
 }
 
@@ -186,6 +186,11 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     send: (text: string) => send(text, undefined, apply),
     select: (selection: TableSelection) => send(selection.productId ? "상품 선택" : "선택 해제", selection),
     openStock,
+    retry(resend: (text: string) => void) {
+      if (!turn || getTalk().turn !== turn) return;
+      if (turn.status === "failed" && turn.stock) return openStock(turn.stock);
+      resend(unsent || turn.text);
+    },
     refreshPanel,
   };
 }

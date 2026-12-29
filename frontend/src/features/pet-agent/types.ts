@@ -55,6 +55,7 @@ export interface ShoppingProduct {
 
 export type TableSelection = { key: string; productId: string | null };
 export type ShoppingRow = {
+  notices?: Record<string, string>;
   key: string; label: string; selectedId: string | null; quantity: number;
   cards: (ShoppingProduct & { bucket: "recommended" | "needs_check" | "excluded" })[];
 };

@@ -1,13 +1,16 @@
 import { AssetImage } from "@/components/AssetImage";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
-import { ALLERGY_PROMPT, cardReasons } from "../recommendationPanel";
+import { ALLERGY_PROMPT, cardReasons, exclusionReason } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
 
 const ACTION = "min-h-11 flex-1 rounded-full px-3 text-center! text-[14px] font-bold transition";
 
 interface BagRowProps {
+  stockVerdict?: "recommended" | "needs_check" | "excluded";
+  notice?: string;
+  children?: React.ReactNode;
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
@@ -19,9 +22,10 @@ interface BagRowProps {
 }
 
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, preview, pick, variant }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, children }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
-  const notes = cardReasons(item, needsCheck);
+  const notes = stockVerdict === "excluded" ? [exclusionReason(item)]
+    : notice ? [notice] : cardReasons(item, needsCheck);
   const shownNotes = notes.filter((note) => note !== ALLERGY_PROMPT); // 목록 위에서 한 번만 안내한다
   const query = {
     petId,
@@ -34,7 +38,10 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
       <div className="flex gap-3">
         <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
         <div className={`flex min-w-0 flex-1 flex-col gap-1 ${pick ? "pr-9" : ""}`}>
-          <p className="text-[14px] font-bold leading-[1.35] text-foreground">{item.name}</p>
+          <p className="text-[14px] font-bold leading-[1.35] text-foreground">
+            {stockVerdict && `${{ recommended: "추천", needs_check: "확인 필요", excluded: "제외" }[stockVerdict]} · `}
+            {item.name}
+          </p>
           {shownNotes.map((note) => (
             <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === shownNotes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
           ))}
@@ -62,6 +69,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
           <span className="sr-only">{item.name} </span>상세보기
         </ProductDialogButton>
       </div>
+      {children}
       {pick && (
         <label className="absolute top-0 right-0 flex size-12 cursor-pointer items-center justify-center">
           <span className="sr-only">{item.name} 담을 상품으로 고르기</span>

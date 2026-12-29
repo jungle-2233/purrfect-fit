@@ -4,9 +4,9 @@ import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entitie
 import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
-import type { ShoppingProduct, ShoppingTurnResponse, TableSelection } from "../types";
+import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse, TableSelection } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
-import { exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
+import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
 import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
@@ -40,20 +40,36 @@ interface BagPanelProps {
   onFeed?: (productId: string) => void;
 }
 
-function StockOffer({ answer, onApprove }: Pick<BagPanelProps, "answer" | "onApprove">) {
-  const offer = answer?.replacement;
-  if (!answer || !offer || offer.approved) return null;
-  const candidate = answer.table?.find(row => row.key === "stock")?.cards
-    .find(c => c.productId === offer.productId && c.bucket === "recommended");
-  if (!candidate) return null;
+function StockOffer({ answer, candidate, onApprove }: {
+  answer: ShoppingTurnResponse; candidate: ShoppingRow["cards"][number]; onApprove: () => void;
+}) {
+  const offer = answer.replacement;
+  if (!offer || offer.approved || candidate.productId !== offer.productId || candidate.bucket !== "recommended") return null;
   return (
-    <CartReplacementOptions key={offer.optionId + offer.unitPrice}
+    <CartReplacementOptions key={offer.optionId + offer.unitPrice} inline
       original={{ key: offer.sourceOptionId, label: "품절 상품", line: {
         productId: offer.sourceProductId, optionId: offer.sourceOptionId, option: "", quantity: offer.quantity,
       } }}
       candidates={[{ productId: candidate.productId, optionId: offer.optionId, label: candidate.name,
         unitPrice: offer.unitPrice, verdict: candidate.bucket, reason: answer.reply }]}
       session={answer} onConfirm={onApprove} />
+  );
+}
+
+function StockRows({ stock, answer, onApprove, previewFor }: {
+  stock: ShoppingRow; answer: ShoppingTurnResponse; onApprove?: () => void;
+  previewFor: (item: ShoppingProduct) => React.ComponentProps<typeof BagRow>["preview"];
+}) {
+  return (
+    <ul aria-label={stock.label} className="space-y-2.5">
+      {stock.cards.map(item => (
+        <BagRow key={item.productId} item={item} petId={answer.petId} stockVerdict={item.bucket}
+          notice={stock.notices?.[item.productId]} needsCheck={item.bucket === "needs_check"}
+          preview={item.bucket === "excluded" ? undefined : previewFor(item)}>
+          {onApprove && <StockOffer answer={answer} candidate={item} onApprove={onApprove} />}
+        </BagRow>
+      ))}
+    </ul>
   );
 }
 
@@ -66,12 +82,10 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
   const table = answer?.table ?? [];
-  const stock = table.find(row => row.key === "stock");
+  const { stock, recommended, needsCheck, excluded } = bagGroups(answer);
   const ids = answer && picked?.answer === answer ? picked.ids
     : table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer);
-  const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
-  const canAdd = pickable({ recommended, needsCheck }).filter(item =>
-    !stock?.cards.some(c => c.productId === item.productId));
+  const canAdd = pickable({ recommended, needsCheck });
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
   const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
   const details = new Map(catalog.products.map(item => [item.productId, item]));
@@ -101,7 +115,10 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const previewOnly = catalog.products.some(item => options.has(item.productId) && !hasSaleColors(item));
   const prompt = !missing ? "" : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
     : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} 구매 옵션 없음`;
-  const isEmpty = !recommended.length && !needsCheck.length;
+  const isEmpty = !stock?.cards.length && !recommended.length && !needsCheck.length;
+  const allergyNotice = <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered}
+    isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />;
+  const stockNeedsAllergy = stock?.cards.some(needsPetAllergy);
 
   function togglePreview(id: string) {
     // 다른 옷으로 바꿔도 직전에 입힌 색상과 사이즈로 담는다.
@@ -146,7 +163,9 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {petName ? `${petName}에게 고른 상품` : "고른 상품"}
       </h2>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
-        {turn.status === "answered" && <StockOffer answer={answer} onApprove={onApprove} />}
+        {stockNeedsAllergy && allergyNotice}
+        {stock && answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
+          onApprove={turn.status === "answered" ? onApprove : undefined} />}
         {turn.status === "sending" && !answer ? (
           <div aria-hidden className="space-y-2.5">
             {[0, 1, 2].map((index) => <div key={index} className="skeleton-shimmer h-[104px] rounded-[22px]" />)}
@@ -164,9 +183,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {needsCheck.length > 0 && (
           <section className="space-y-2">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
-            {needsCheck.some(needsPetAllergy) && (
-              <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered} isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />
-            )}
+            {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
             <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
           </section>
         )}

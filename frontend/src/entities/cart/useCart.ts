@@ -3,8 +3,9 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { SaleItem, VerifiedOrder } from "./cart";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { checkoutCart, itemCount, readLines, updateCart } from "./cart";
-import type { CartAction, CartLine } from "./types";
+import { checkoutCart, itemCount, readLines, saveCartAction } from "./cart";
+import { withCartLock } from "./guestCart";
+import type { CartAction, CartLine, CartReplacement } from "./types";
 
 const event = "pawfit-cart-change";
 
@@ -33,7 +34,7 @@ export function useCart() {
   const lines = useMemo(() => readLines(raw ?? null), [raw]);
   const [error, setError] = useState("");
 
-  function dispatch(action: CartAction, products: SaleItem[] = []) {
+  function commit(action: CartAction | CartReplacement, products: SaleItem[]) {
     try {
       if (waiting || cartMerge?.status === "failed") {
         throw new Error("장바구니 병합을 완료한 후 다시 시도해 주세요.");
@@ -41,9 +42,7 @@ export function useCart() {
       if (action.type === "add" && !action.optionId) {
         throw new Error("상품 상세에서 실제 구매 옵션을 선택해 주세요.");
       }
-      const current = readLines(localStorage.getItem(key));
-      const next = updateCart(current, action, products);
-      localStorage.setItem(key, JSON.stringify(next));
+      saveCartAction(localStorage, key, action, products);
       window.dispatchEvent(new Event(event));
       setError("");
       return true;
@@ -52,6 +51,14 @@ export function useCart() {
         ? cause.message : "장바구니를 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.");
       return false;
     }
+  }
+
+  function dispatch(action: CartAction, products: SaleItem[] = []) {
+    return commit(action, products);
+  }
+
+  function replaceSoldOut(action: CartReplacement, products: SaleItem[], active: () => boolean) {
+    return withCartLock(() => active() && commit(action, products));
   }
 
   function completeCheckout<T, P extends SaleItem>(
@@ -64,5 +71,5 @@ export function useCart() {
     return order;
   }
 
-  return { lines, count: itemCount(lines), dispatch, completeCheckout, error, ready: !waiting && raw !== undefined };
+  return { lines, count: itemCount(lines), dispatch, replaceSoldOut, completeCheckout, error, ready: !waiting && raw !== undefined };
 }

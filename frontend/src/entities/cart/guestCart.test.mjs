@@ -1,8 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
+import { registerHooks } from "node:module";
+registerHooks({
+  resolve(name, context, next) {
+    return next(name === "@/entities/cart/cart" ? "./cart.ts" : name, context);
+  },
+});
+const {
   cancelGuestMerge, clearGuestCheckout, guestCheckoutLines, mergeGuestCart, rememberGuestCheckout, restoreGuestCheckout,
-} from "./guestCart.ts";
+  withCartLock,
+} = await import("./guestCart.ts");
+import * as cart from "./cart.ts";
 import { readLines, summarize, updateCart } from "./cart.ts";
 
 const prefix = "pawfit-cart-v2:";
@@ -44,8 +52,46 @@ function setup(incoming, saved) {
     setItem: (key, value) => session.set(key, value),
     removeItem: key => session.delete(key),
   };
-  return { data, storage, tab, run: (user = "a") => mergeGuestCart(user, { storage, tab, locks }) };
+  return { data, storage, locks, tab, run: (user = "a") => mergeGuestCart(user, { storage, tab, locks }) };
 }
+
+test("교체와 승인 기록은 한 번에 쓰고 재담기와 로그인 병합 후에도 재사용을 차단한다", async () => {
+  const { storage, run, data } = setup([small], [large]);
+  const sold = { ...product, options: [product.options[0], { ...product.options[1], stock: 0 }] };
+  const action = { type: "replaceSoldOut", line: large, replacement: { ...small, quantity: 1 },
+    unitPrice: 10000, approvalId: "approval" };
+  const save = storage.setItem;
+  storage.setItem = () => { throw new Error("quota"); };
+  assert.throws(() => cart.saveCartAction(storage, member, action, [sold]), /quota/);
+  assert.equal(data.get(member), JSON.stringify([large]));
+  let writes = 0;
+  storage.setItem = (...args) => { writes++; save(...args); };
+  cart.saveCartAction(storage, member, action, [sold]);
+  assert.equal(writes, 1);
+  assert.deepEqual(readLines(data.get(member)), [action.replacement]);
+  assert.equal((await run()).status, "merged");
+  const lines = readLines(data.get(member));
+  const order = cart.verifyOrder(lines, summarize(lines, [product]), [product]);
+  cart.checkoutCart(member, lines, order, () => ({ order, rollback: assert.fail }), storage);
+  assert.deepEqual(readLines(data.get(member)), []);
+  cart.saveCartAction(storage, member, { type: "add", ...large }, [product]);
+  const before = data.get(member);
+  assert.throws(() => cart.saveCartAction(storage, member, action, [sold]), /이미 처리/);
+  assert.equal(data.get(member), before);
+  cart.saveCartAction(storage, member, { ...action, approvalId: "second" }, [sold]);
+  assert.deepEqual(readLines(data.get(member)), [action.replacement]);
+});
+
+test("같은 장바구니 승인 두 건은 순차 실행한다", async () => {
+  const { locks } = setup();
+  const order = [];
+  await Promise.all([1, 2].map(id => withCartLock(async () => {
+    order.push(id);
+    await Promise.resolve();
+    order.push(id);
+  }, locks)));
+  assert.deepEqual(order, [1, 1, 2, 2]);
+});
 
 test("비회원 기록이 없거나 비었으면 회원 기록을 쓰거나 완료 안내를 반복하지 않는다", async () => {
   for (const incoming of [undefined, []]) {

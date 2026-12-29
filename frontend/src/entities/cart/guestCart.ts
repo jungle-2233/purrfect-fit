@@ -1,4 +1,5 @@
 import type { CartLine } from "./types";
+import { parseStoredCart, serializeCart } from "@/entities/cart/cart";
 
 type Line = CartLine & { optionId: string };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -28,7 +29,7 @@ function isLine(value: unknown): value is Line {
 
 // 화면 조회와 달리 일부 행을 버린 채 원본을 삭제하면 안 된다.
 function parseCart(raw: string | null): Line[] {
-  const lines: unknown = raw === null ? [] : JSON.parse(raw);
+  const { lines } = parseStoredCart(raw);
   if (!Array.isArray(lines) || !lines.every(isLine)) throw new Error("invalid cart");
   if (new Set(lines.map(identity)).size !== lines.length) throw new Error("duplicate option");
   return lines;
@@ -107,7 +108,8 @@ function transfer(userId: string, storage: Store, tab: Store): MergeResult {
   // 다른 탭에서 비회원 수량을 바꿨다면 최초 회원 기록을 기준으로 다시 계산한다.
   // 새 기록을 쓰다가 다시 멈춰도 직전에 저장한 회원 값만 교체할 수 있다.
   if (pending !== null && guest !== entry.guest && guest !== null) {
-    const written = JSON.stringify(combine(parseCart(entry.before), parseCart(entry.guest)));
+    const written = serializeCart(combine(parseCart(entry.before), parseCart(entry.guest)),
+      parseStoredCart(entry.before).approvalIds);
     if (current === entry.before || current === written || current === entry.previousWrite) {
       entry = { userId, before: entry.before, guest, previousWrite: current === entry.before ? undefined : current ?? undefined };
     }
@@ -115,7 +117,7 @@ function transfer(userId: string, storage: Store, tab: Store): MergeResult {
   const incoming = parseCart(entry.guest);
   if (!incoming.length && pending === null) return { status: "empty" };
   const lines = combine(parseCart(entry.before), incoming);
-  const after = JSON.stringify(lines);
+  const after = serializeCart(lines, parseStoredCart(entry.before).approvalIds);
 
   // 회원 저장 직후 또는 비회원 삭제 직후 멈췄다면 남은 단계만 수행한다.
   if (pending !== null && guest === null && current === entry.before) {
@@ -162,6 +164,12 @@ export function cancelGuestMerge(userId: string, storage?: Store, tab?: Store) {
   }
 }
 
+// 로그인 병합과 품절 교체가 서로의 승인 기록을 덮어쓰지 않도록 같은 잠금을 쓴다.
+export function withCartLock<T>(commit: () => T, locks: Pick<LockManager, "request"> = navigator.locks) {
+  if (!locks) throw new Error("이 브라우저에서는 장바구니를 안전하게 변경할 수 없어요.");
+  return locks.request(journalKey, commit);
+}
+
 // 비회원 원본은 모든 탭과 계정이 공유하므로 회원별 잠금으로는 충분하지 않다.
 export async function mergeGuestCart(
   userId: string,
@@ -173,8 +181,8 @@ export async function mergeGuestCart(
     if (!storage.getItem(journalKey) && storage.getItem(guestKey) === null) return { status: "empty" };
     const locks = environment?.locks ?? navigator.locks;
     if (!locks) return { status: "failed", message: "이 브라우저에서는 안전하게 합칠 수 없어요. HTTPS와 브라우저 지원 여부를 확인해 주세요." };
-    return await locks.request(journalKey, (): MergeResult =>
-      active() ? transfer(userId, storage, environment?.tab ?? sessionStorage) : { status: "empty" });
+    return await withCartLock((): MergeResult =>
+      active() ? transfer(userId, storage, environment?.tab ?? sessionStorage) : { status: "empty" }, locks);
   } catch {
     return { status: "failed", message: "장바구니를 합치지 못했어요. 저장 설정을 확인하고 다시 시도해 주세요." };
   }

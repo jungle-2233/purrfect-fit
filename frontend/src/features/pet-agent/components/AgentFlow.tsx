@@ -60,20 +60,19 @@ function useCartApproval(owner: string | null) {
         fetchProducts([offer.sourceProductId, offer.productId], signal),
         recheckReplacement(answer, offer, signal),
       ]);
-      const talk = getTalk();
-      if (signal.aborted || currentOwner(answer.petId) !== owner || talk.owner !== owner ||
-        talk.petId !== answer.petId || talk.sessionId !== answer.sessionId || localStorage.getItem(key)) return failed;
       const line = cart.lines.find(l => l.productId === offer.sourceProductId && l.optionId === offer.sourceOptionId);
       const product = products.find(p => p.productId === offer.productId);
       const option = product?.options.find(o => o.optionId === offer.optionId);
       if (!line || line.quantity !== offer.quantity || !product || !option) return failed;
       const replacement = { productId: offer.productId, optionId: offer.optionId, option: option.name, quantity: offer.quantity };
-      if (!cart.dispatch({ type: "replaceSoldOut", line, replacement, unitPrice: offer.unitPrice }, products)) return failed;
-      try {
-        localStorage.setItem(key, "done");
-      } catch {
-        return "교체했지만 승인 기록을 남기지 못했어요. 장바구니를 확인해 주세요.";
-      }
+      const applied = await cart.replaceSoldOut({
+        type: "replaceSoldOut", line, replacement, unitPrice: offer.unitPrice, approvalId: offer.approvalId,
+      }, products, () => {
+        const talk = getTalk();
+        return !signal.aborted && currentOwner(answer.petId) === owner && talk.owner === owner &&
+          talk.petId === answer.petId && talk.sessionId === answer.sessionId && !localStorage.getItem(key);
+      });
+      if (!applied) return failed;
       return `장바구니에서 ${product.name} ${offer.quantity}개로 교체했어요.`;
     } catch {
       return failed;
@@ -162,7 +161,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onReply={send} onRetry={() => send((turn.status === "restored" && turn.unsent) || turn.text)} onStartOver={startOver} />
+              onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
           ) : (
             <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send}
               onExplore={pet ? chat.openStock : undefined} />
