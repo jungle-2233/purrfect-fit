@@ -20,11 +20,13 @@ export function bagGroups(answer: ShoppingTurnResponse | null) {
   const stock = answer?.table?.find(row => row.key === "stock");
   const stockIds = new Set(stock?.cards.map(card => card.productId));
   const regular = (item: ShoppingProduct) => !stockIds.has(item.productId);
+  const excluded = answer?.result?.excluded.filter(regular) ?? [];
   return {
     stock,
     recommended: answer?.result?.recommended.filter(regular) ?? [],
     needsCheck: answer?.result?.needsCheck.filter(regular) ?? [],
-    excluded: answer?.result?.excluded.filter(regular) ?? [],
+    excluded,
+    hasAllergyExclusion: excluded.some(item => item.allergy.status === "has"),
   };
 }
 

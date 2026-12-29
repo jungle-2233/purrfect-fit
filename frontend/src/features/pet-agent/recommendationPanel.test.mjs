@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+
+test("일반 목록에 제외 원료가 있는 경우에만 제외 상품을 펼친다", () => {
+  const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
+  const other = { productId: "b", allergy: { status: "not_applicable" }, isSoldOut: true };
+  const result = { recommended: [], needsCheck: [], excluded: [other, chicken] };
+  const groups = bagGroups({ result });
+  assert.equal(groups.hasAllergyExclusion, true);
+  assert.deepEqual(groups.excluded, [other, chicken]);
+  assert.match(exclusionReason(chicken), /닭/);
+  const stock = bagGroups({ result, table: [{ key: "stock", cards: [chicken] }] });
+  assert.equal(stock.hasAllergyExclusion, false);
+  assert.deepEqual(stock.excluded, [other]);
+  assert.equal(bagGroups(null).hasAllergyExclusion, false);
+});
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {
   const excluded = { isSoldOut: true, allergy: { status: "has", matchedIngredients: ["닭"] } };
