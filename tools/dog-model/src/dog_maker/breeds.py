@@ -11,12 +11,10 @@ from .shape import (
     ell,
     flap,
     fold,
-    grad,
     mouth,
     nrm,
     rx,
     ry,
-    sdf,
     smax,
     smin,
     step,
@@ -240,8 +238,7 @@ class Breed:
         )
         return nrm(f)
 
-    def skin(B, p):
-        n = grad(lambda z: sdf(fold(z)), p)
+    def skin(B, p, n):
         c = Ctx(B, p, n)
         k = B.color(c) * B.SKIN
         pink = V(*B.PINK)

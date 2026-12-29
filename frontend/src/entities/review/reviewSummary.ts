@@ -57,3 +57,11 @@ export function closeFitText(dogName: string, fit: CloseFit): string {
   if (answers.length === 1) return `${bought} 그중 ${answers[0][0]}마리가 "${answers[0][1]}"라고 답했어요.`;
   return `${bought} 그중 ${answers.map(([count, label]) => `${count}마리는 "${label}"`).join(", ")}라고 답했어요.`;
 }
+
+/** 고른 답과 다르게 쓴 말을 그대로 옮긴다. 어느 쪽이 맞는지 고르지 않는다. 모르는 답은 뺀다. */
+export function conflictTexts(conflicts: ReviewSummary["conflicts"]): { reviewId: string; text: string }[] {
+  return conflicts.flatMap(({ reviewId, aspect, answer, quote }) => {
+    const label = CHOICES[aspect]?.find(({ code }) => code === answer)?.label;
+    return label ? [{ reviewId, text: `"${label}"를 고른 후기에 "${quote}"라는 말도 있어요.` }] : [];
+  });
+}

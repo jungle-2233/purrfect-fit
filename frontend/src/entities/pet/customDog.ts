@@ -1,11 +1,12 @@
-import { imagesOf } from "./images";
+import { imagesOf, isFrontMissing } from "./images";
 import { toDataUrls } from "./photoData";
 import { photoKeyOf } from "./petModel";
 import type { DogProfile, PetImage } from "./types";
 import { isDataUrl, toOriginals } from "./uploadedPhotos";
 
 /**
- * 사진으로 이 강아지만의 3D를 만든다(tools/dog-model의 dog_maker). 1~2분 걸려서 번호를 먼저 받고, 다 될 때까지 물어본다.
+ * 사진으로 이 강아지만의 3D를 만든다(tools/dog-model의 dog_maker). 수십 초 걸려서 번호를 먼저 받고, 다 될 때까지 물어본다.
+ * 사진을 고르는 동안에도 미리 만들어 둔다(makeCustomDogEarly). 저장할 때 다 되어 있으면 기다리지 않는다.
  * 서버가 꺼져 있거나 만들지 못하면 null로 두고, 화면은 petModel이 고른 비슷한 강아지를 그대로 보여준다.
  */
 type CustomDog = {
@@ -13,9 +14,12 @@ type CustomDog = {
   id: string | null;
   /** 어느 사진으로 만들었는지 알아보는 짧은 값 */
   photoKey: string;
+  /** 만드는 방법이 바뀌기 전에 같은 사진으로 만든 것의 번호. 새것이 다 될 때까지 보여준다 */
+  oldId?: string;
 };
 
-type Progress = { status: "waiting" | "working" | "done" | "failed"; failureReason?: string | null };
+/** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
+type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null };
 
 const MAKER_URL = "/api/dog-maker";
 const DOGS_URL = `${MAKER_URL}/dogs`;
@@ -23,6 +27,7 @@ const ASK_EVERY_MS = 1_000;
 const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
 const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
+const NEXT_PHOTO_MS = 1_500; // 사진을 이어서 고르는 중일 수 있어, 이만큼 더 고르지 않으면 만들기 시작한다
 const GIVE_UP_MS = 15 * 60_000; // 앞에 다른 강아지가 밀려 있어도 이보다 오래 기다리지 않는다
 // shortcut: 만든 3D의 번호를 이 브라우저에만 저장한다. pet_models에 저장하게 되면 이 파일만 바꾼다.
 const storageKey = (petId: string) => `custom-dog:${petId}`;
@@ -55,8 +60,20 @@ function write(petId: string, dog: CustomDog) {
   }
 }
 
+type SendOptions = {
+  /** 저장하기 전인 강아지면 사진 화면의 이름표. 서버는 한 화면에서 마지막에 보낸 사진의 강아지만 만들고 그 전 것은 멈춘다 */
+  draftId?: string;
+  /** 3D를 기다리는 사람이 없으면 true. 서버는 기다리는 사람 것부터 만든다 */
+  isEarly?: boolean;
+};
+
 /** 사진을 보내고 번호를 받는다. 만들 수 없는 사진이면 null, 서버가 꺼져 있거나 밀려 있으면 오류를 낸다. */
-async function send(images: PetImage[], weightKg: number | null): Promise<string | null> {
+async function send(
+  images: PetImage[],
+  weightKg: number | null,
+  options?: SendOptions,
+  signal = AbortSignal.timeout(SEND_TIMEOUT_MS),
+): Promise<string | null> {
   const photos = await toDataUrls(toOriginals(images));
   const response = await fetch(DOGS_URL, {
     method: "POST",
@@ -64,8 +81,9 @@ async function send(images: PetImage[], weightKg: number | null): Promise<string
     body: JSON.stringify({
       images: photos.filter(({ imageUrl }) => isDataUrl(imageUrl)).map(({ angle, imageUrl }) => ({ angle, imageUrl })),
       weightKg,
+      ...options,
     }),
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    signal,
   });
   if (response.status === 422) return null;
   if (!response.ok) throw new Error(`3D 만들기를 맡기지 못했어요. (${response.status})`);
@@ -82,17 +100,49 @@ export function readPhotoEarly(image: PetImage): void {
   }).catch((error: unknown) => console.warn("사진을 미리 읽지 못했어요.", error));
 }
 
+// 고르는 중인 사진으로 하는 일. 사진 화면은 한 번에 하나만 열린다.
+let draftId = "";
+let earlyTimer: ReturnType<typeof setTimeout> | undefined;
+let sending = new AbortController();
+
+function sendDraft(images: PetImage[], weightKg: number | null, isEarly: boolean): void {
+  // https가 아닌 주소에서는 crypto.randomUUID가 없다
+  draftId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const { signal } = sending;
+  send(images, weightKg, { draftId, isEarly }, signal).catch((error: unknown) => {
+    if (!signal.aborted) console.warn("3D를 미리 만들기 시작하지 못했어요.", error);
+  });
+}
+
 /**
- * 등록하기 전이라 petId가 없을 때 미리 만들기 시작한다. 번호는 적지 않는다.
+ * 고르는 사진이 바뀔 때마다 부른다. 바뀌기 전 사진으로 하던 일은 바로 멈추고, 더 고르지 않으면 지금 사진으로 끝까지 미리 만든다.
+ * 이미 읽은 사진은 서버가 다시 읽지 않는다.
+ */
+export function makeCustomDogEarly(images: PetImage[], weightKg: number | null): void {
+  clearTimeout(earlyTimer);
+  sending.abort();
+  sending = new AbortController();
+  if (draftId) {
+    fetch(`${MAKER_URL}/drafts/${draftId}`, { method: "DELETE", signal: AbortSignal.timeout(ASK_TIMEOUT_MS) }).catch(
+      (error: unknown) => console.warn("미리 만들던 3D를 멈추지 못했어요.", error),
+    );
+  }
+  if (images.length === 0 || isFrontMissing(images)) return;
+  earlyTimer = setTimeout(() => sendDraft(images, weightKg, true), NEXT_PHOTO_MS);
+}
+
+/**
+ * 등록하기 전이라 petId가 없지만 사진을 확인했을 때, 기다리지 않고 바로 만들게 한다. 번호는 적지 않는다.
  * 같은 사진으로 startCustomDog를 부르면 서버가 새로 시작하지 않고 몸무게만 더해 이어서 만든다.
  */
 export function prepareCustomDog(images: PetImage[]): void {
-  if (images.length === 0) return;
-  send(images, null).catch((error: unknown) => console.warn("3D를 미리 만들기 시작하지 못했어요.", error));
+  clearTimeout(earlyTimer);
+  if (images.length > 0) sendDraft(images, null, false);
 }
 
 /** 프로필을 저장하자마자 만들기를 맡긴다. 3D를 보는 화면은 열릴 때 이어서 물어본다. 못 맡겼으면 그때 다시 맡긴다. */
 export async function startCustomDog(dog: DogProfile): Promise<void> {
+  clearTimeout(earlyTimer);
   const images = imagesOf(dog);
   const photoKey = photoKeyOf(images);
   if (images.length === 0 || read(dog.petId)?.photoKey === photoKey) return;
@@ -122,10 +172,15 @@ async function preload(id: string): Promise<void> {
 
 /**
  * 이 강아지의 3D를 만들고, 볼 수 있게 되면 onReady에 폴더 주소를 넘긴다. 같은 사진으로 만든 것이 있으면 바로 넘긴다.
- * 바로 볼 수 없으면 onWait를 부른다(여러 번 부를 수 있다).
+ * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
+ * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다).
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
  */
-export function watchCustomDog(dog: DogProfile, onReady: (baseUrl: string) => void, onWait: () => void = () => {}): () => void {
+export function watchCustomDog(
+  dog: DogProfile,
+  onReady: (baseUrl: string, isOld: boolean) => void,
+  onWait: () => void = () => {},
+): () => void {
   let isStopped = false;
   const { petId } = dog;
   const photoKey = photoKeyOf(imagesOf(dog));
@@ -135,6 +190,21 @@ export function watchCustomDog(dog: DogProfile, onReady: (baseUrl: string) => vo
     const saved = read(petId);
     let id = saved?.photoKey === photoKey ? saved.id : undefined;
     if (id === null) return; // 이 사진으로는 만들 수 없었다
+    let oldId = id && saved?.oldId;
+    let isOldShown = false;
+
+    async function wait() {
+      if (isOldShown) return;
+      if (!oldId) return onWait();
+      try {
+        await preload(oldId);
+        isOldShown = true;
+        if (!isStopped) onReady(customDogUrlOf(oldId), true);
+      } catch {
+        onWait();
+      }
+    }
+
     let isSent = false;
     let misses = 0;
     const start = Date.now();
@@ -142,9 +212,9 @@ export function watchCustomDog(dog: DogProfile, onReady: (baseUrl: string) => vo
       if (id === undefined) {
         if (isSent) return; // 방금 맡긴 것을 서버가 모르면 다시 맡기지 않는다
         isSent = true;
-        onWait();
-        id = await send(imagesOf(dog), dog.weightKg);
-        write(petId, { id, photoKey });
+        await wait();
+        id = await send(imagesOf(dog), dog.weightKg, { isEarly: isOldShown });
+        write(petId, { id, photoKey, oldId });
         if (id === null) return;
       }
       let progress: Progress | null;
@@ -153,24 +223,25 @@ export function watchCustomDog(dog: DogProfile, onReady: (baseUrl: string) => vo
         if (progress?.status === "done") await preload(id);
         misses = 0;
       } catch (error) {
-        // 만드는 1~2분 사이에 답이 한두 번 끊기는 일은 흔하다. 잇따라 끊길 때만 그만둔다.
-        onWait();
+        // 만드는 사이에 답이 한두 번 끊기는 일은 흔하다. 잇따라 끊길 때만 그만둔다.
+        await wait();
         misses += 1;
         if (misses >= MAX_MISSES) throw error;
         await waitToAsk();
         continue;
       }
       if (progress?.status === "done") {
-        if (!isStopped) onReady(customDogUrlOf(id));
+        if (!isStopped) onReady(customDogUrlOf(id), false);
         return;
       }
-      onWait();
+      if (progress?.status === "old") oldId = id;
+      await wait();
       if (progress?.status === "failed") {
         // 강아지가 안 보이는 사진은 다시 해도 같다. 다른 까닭이면 다음에 화면을 열 때 다시 맡긴다.
-        if (progress.failureReason === "no_dog") write(petId, { id: null, photoKey });
+        if (progress.failureReason === "no_dog" && !oldId) write(petId, { id: null, photoKey });
         return;
       }
-      if (progress === null) id = undefined;
+      if (progress === null || progress.status === "old") id = undefined;
       else await waitToAsk();
     }
   }

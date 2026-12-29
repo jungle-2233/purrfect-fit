@@ -7,6 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import numpy as np
+from scipy.ndimage import map_coordinates
+
+from .stopping import check
 
 
 def V(*a):
@@ -403,6 +406,7 @@ _POOL = ThreadPoolExecutor(CORES)
 
 def spread(f, *many):
     """점 묶음마다 f를 여러 코어로 나눠 계산한다. 5만 점보다 잘게 나누면 스레드끼리 차례를 기다리느라, 크게 나누면 메모리를 오가느라 느려진다"""
+    check()
     many = [p.astype(np.float32, copy=False) for p in many]
     n = [p.size // 3 for p in many]
     w = sum(n) // 50000
@@ -417,6 +421,13 @@ def spread(f, *many):
     if isinstance(r[0], dict):
         return [{k: np.concatenate([d[k] for d in r]) for k in r[0]}]
     return np.split(np.concatenate(r), np.cumsum([len(p) for p in many])[:-1])
+
+
+def halves(f, n):
+    """0부터 n까지를 코어 수만큼 나눠 f(그 사이)를 같이 하고, 답들을 저마다 이어 붙인다"""
+    ends = [n * k // CORES for k in range(CORES + 1)]
+    r = _POOL.map(lambda s: _inside(f, s), [slice(a, b) for a, b in zip(ends, ends[1:])])
+    return [np.concatenate(v) for v in zip(*r)]
 
 
 def _inside(f, p):
@@ -471,21 +482,53 @@ def _all(p):
     return d
 
 
-def field(f, x, y, z, stride=4):
-    """격자의 거리 값. 성긴 격자로 먼저 재고, 겉면 가까운 칸만 촘촘히 다시 잰다(나머지는 이웃 값으로 채운다)"""
-    axes = (x, y, z)
-    few = [np.append(a[:-1:stride], a[-1]) for a in axes]
+def field(f, x, y, z):
+    """격자의 거리 값. 네 칸에 하나, 두 칸에 하나, 칸마다 차례로 촘촘하게 재면서, 겉면 가까운 칸만 다시 잰다(나머지는 이웃 값으로 채운다)"""
+    every = lambda stride: [np.append(a[:-1:stride], a[-1]) for a in (x, y, z)]
+    few = every(4)
     grid = np.stack(np.meshgrid(*few, indexing="ij"), -1).reshape(-1, 3)
     d = f(grid).reshape([len(a) for a in few]).astype(np.float32)
-    for k in range(3):
-        i = np.clip(np.searchsorted(few[k], axes[k], "right") - 1, 0, len(few[k]) - 2)
-        t = (axes[k] - few[k][i]) / (few[k][i + 1] - few[k][i])
-        t = t.reshape([-1 if a == k else 1 for a in range(3)]).astype(np.float32)
-        d = np.take(d, i, k) * (1 - t) + np.take(d, i + 1, k) * t
-    # 이웃 값으로 채운 거리는 성긴 칸의 대각선 절반(0.87칸)까지 틀릴 수 있다. 겉면에서 한 칸 안은 모두 다시 잰다
-    near = np.stack(np.nonzero(np.abs(d) < (0.87 * stride + 1) * (x[1] - x[0])), -1)
-    d[tuple(near.T)] = f(np.stack([a[near[:, k]] for k, a in enumerate(axes)], -1))
+    for stride in (2, 1):
+        axes = every(stride)
+        for k in range(3):
+            i = np.clip(np.searchsorted(few[k], axes[k], "right") - 1, 0, len(few[k]) - 2)
+            t = (axes[k] - few[k][i]) / (few[k][i + 1] - few[k][i])
+            t = t.reshape([-1 if a == k else 1 for a in range(3)]).astype(np.float32)
+            d = np.take(d, i, k) * (1 - t) + np.take(d, i + 1, k) * t
+        # 이웃 값으로 채운 거리는 성긴 칸의 대각선 절반(0.87칸)까지 틀릴 수 있다. 겉면에서 한 칸 안은 모두 다시 잰다
+        near = np.stack(np.nonzero(np.abs(d) < (0.87 * 2 + 1) * stride * (x[1] - x[0])), -1)
+        d[tuple(near.T)] = f(np.stack([a[near[:, k]] for k, a in enumerate(axes)], -1))
+        few = axes
     return d
+
+
+class Grid:
+    """격자에 한 번 재 둔 거리. 점마다 다시 재는 것보다 수십 배 빠르고, 겉면 가까이에서는 0.1mm 안쪽으로 같다.
+    x는 접은 값이라 0부터 있고, 격자 밖의 점은 격자까지 떨어진 만큼 더 멀다고 본다"""
+
+    def __init__(self, d, x, y, z):
+        self.d, self.axes, self.h = d, (x, y, z), float(x[1] - x[0])
+        self.lo = V(x[0], y[0], z[0])
+        self.hi = V(x[-1], y[-1], z[-1])
+
+    def __call__(self, p):
+        return spread(self._at, p)[0]
+
+    def _at(self, p):
+        q = fold(p)
+        c = np.clip(q, self.lo, self.hi)
+        d = map_coordinates(self.d, ((c - self.lo) / self.h).T, order=1, mode="nearest")
+        return d + length(q - c)
+
+    def on(self, *axes):
+        """다른 격자(축마다의 자리)에서의 거리"""
+        d = self.d
+        for k, (old, new) in enumerate(zip(self.axes, axes)):
+            i = np.clip(np.searchsorted(old, new, "right") - 1, 0, len(old) - 2)
+            t = np.clip((new - old[i]) / (old[i + 1] - old[i]), 0, 1).astype(np.float32)
+            t = t.reshape([-1 if a == k else 1 for a in range(3)])
+            d = np.take(d, i, k) * (1 - t) + np.take(d, i + 1, k) * t
+        return d
 
 
 def mouth(p):

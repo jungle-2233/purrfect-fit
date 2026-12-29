@@ -62,10 +62,15 @@ export function useDogProfile() {
     setStatus("ready");
   };
 
-  const photos = usePetPhotos(form.images, status === "saving", (angle, imageUrl) => {
-    setForm((current) => ({ ...current, images: setImage(current.images, angle, imageUrl) }));
-    setStatus("ready");
-  });
+  const photos = usePetPhotos(
+    form.images,
+    status === "saving",
+    (angle, imageUrl) => {
+      setForm((current) => ({ ...current, images: setImage(current.images, angle, imageUrl) }));
+      setStatus("ready");
+    },
+    Number(form.weightKg) || null,
+  );
 
   function showErrors(found: FormErrors): boolean {
     setErrors(found);

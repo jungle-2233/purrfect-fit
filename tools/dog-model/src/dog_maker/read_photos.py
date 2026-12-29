@@ -1,5 +1,7 @@
 """사진마다 강아지 자리, 눈과 코의 자리, 품종 점수, 털과 귀의 종류를 읽는다."""
 
+import gc
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,8 +11,11 @@ from dog_look import kind, models, photo_ratio, reader
 from PIL import Image
 from scipy import ndimage as nd
 
+from . import known_dogs
+from .cutout import Cutout, cut_out, look_turned
 from .dino import MEAN, STD, dino_model, features
 from .memory import give_back
+from .stopping import check
 from .table import T
 
 DATA = Path(__file__).parent / "data"
@@ -23,9 +28,10 @@ class Job:
     images: dict  # 방향 → 사진(RGB)
     found: dict  # 방향 → dog_look.models.Dog
     read: dict  # 사진에서 읽은 값
+    cut: dict  # 방향 → cutout.Cutout
     weight_kg: float | None = None
-    cut: dict | None = None  # 방향 → (그림, 목줄을 뺀 강아지 자리). paint.cut의 답
-    seen: dict = field(default_factory=dict)  # 방향 → 목줄을 찾을 때 본 특징
+    begun: dict = field(default_factory=dict)  # 만들다 멈췄을 때, 끝낸 단계의 답
+    begun_kg: float | None = None  # begun을 만들 때의 몸무게
     made: dict = field(default_factory=dict)  # 몸무게(없으면 None) → 다 만든 dog.bin
 
 
@@ -267,6 +273,7 @@ def ready():
     """AI를 모두 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다. 문장은 이것이 전부라서, 문장 읽는 부분은 치운다"""
     reader.get_ready()
     models.touch(dino_model())
+    known_dogs.ready()
     texts = [
         *G.values(),
         *(tuple(t) for A in ASK.values() for t in A.values()),
@@ -277,32 +284,55 @@ def ready():
     del model.text_model
     del processor.tokenizer
     give_back()
+    gc.freeze()  # 계속 쓸 AI까지 파이썬이 버릴 것을 찾을 때마다 뒤지면, 한 마리에 1초쯤 더 걸린다
+
+
+@dataclass
+class Seen:
+    """사진 한 장에서 읽은 것"""
+
+    dog: models.Dog
+    photo: dict  # 눈·코 자리와 부위 값
+    body: np.ndarray  # 몸 전체의 특징(SigLIP)
+    head: np.ndarray | None  # 머리의 특징. 얼굴이 잘 안 보이면 None
+    cut: Cutout
+
+
+def _is_upright(eyes, nose):
+    """눈과 코가 다 보이고 코가 눈 아래에 있는지"""
+    if not eyes or not nose:
+        return False
+    x, y = np.array(nose[:2]) - np.mean([eye[:2] for eye in eyes], 0)
+    return y > -0.35 * np.hypot(x, y)
 
 
 @models.once
-def see(image):
-    """사진 한 장에서 읽는 것: (찾은 강아지, 눈·코 자리와 부위 값, 몸 특징, 머리 특징이나 None). 강아지가 없으면 None.
+def see(image) -> Seen | None:
+    """사진 한 장을 읽는다. 강아지가 없으면 None.
     사진을 고를 때마다 서버가 미리 불러 두면, 다 고른 뒤에는 이미 읽은 답을 쓴다"""
     g = models.find_dog(image)
     if g is None:
         return None
     im, p = g.image, g.points
-    L = np.array(im) @ np.array([0.3, 0.59, 0.11])
-    e, no, sz = face(im, Image.fromarray(g.mask.astype(np.uint8) * 255), p)
-    d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz * 0.5
-    r = _ratio(g)
-    return (
-        g,
-        dict(
+    with ThreadPoolExecutor(1, initializer=torch.set_num_threads, initargs=(1,)) as beside:
+        cut = beside.submit(cut_out, g)
+        body = beside.submit(models.see_image, kind._crop(g, False))
+        L = np.array(im) @ np.array([0.3, 0.59, 0.11])
+        e, no, sz = face(im, Image.fromarray(g.mask.astype(np.uint8) * 255), p)
+        d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz / 2
+        r = _ratio(g)
+        photo = dict(
             size=im.size,
             pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
             ratio={k: float(v) for k, v in r[0].items()},
             curled=bool(r[2]),
             attr=attr(im, g.mask).tolist(),
-        ),
-        models.see_image(kind._crop(g, False)),
-        models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None,
-    )
+        )
+        head = models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None
+        cut = cut.result()
+        if not _is_upright(e, no):
+            look_turned(cut)
+        return Seen(g, photo, body.result(), head, cut)
 
 
 def see_early(photo):
@@ -311,16 +341,27 @@ def see_early(photo):
     see(reader.open_image(photo))
 
 
+def _see_all(images):
+    """사진들을 같이 읽는다. 멈추라고 하면 아직 안 읽은 사진은 그만두고, 읽던 사진은 뒤에서 마저 읽는다. 그 답은 다음에 다시 쓴다"""
+    team = models.team(len(images))
+    try:
+        reading = [team.submit(see, image) for image in images]
+        while wait(reading, timeout=0.1).not_done:
+            check()
+        return [one.result() for one in reading]
+    finally:
+        team.shutdown(wait=False, cancel_futures=True)
+
+
 def read(images):
     """사진들(이름 → RGB)에서 만들 때 필요한 것을 모두 읽는다 → Job. 강아지가 없으면 None"""
     dino_model()  # 여러 사진이 같이 불러오지 않게 먼저 부른다
-    seen = {n: s for n, s in zip(images, models.each(see, images.values())) if s is not None}
+    seen = {n: one for n, one in zip(images, _see_all(images.values())) if one is not None}
     if not seen:
         return None
-    found = {n: g for n, (g, _, _, _) in seen.items()}
-    out = dict(photos={n: photo for n, (_, photo, _, _) in seen.items()})
-    V = {n: v for n, (_, _, v, _) in seen.items()}
-    H = {n: h for n, (_, _, _, h) in seen.items() if h is not None}
+    out = dict(photos={n: one.photo for n, one in seen.items()})
+    V = {n: one.body for n, one in seen.items()}
+    H = {n: one.head for n, one in seen.items() if one.head is not None}
     S = [models.match_texts(v, G) for v in V.values()]
     Sh = [models.match_texts(v, G) for v in H.values()]
     m = {
@@ -354,4 +395,9 @@ def read(images):
     out["solid"] = versus(V.values(), ONE, TWO)
     out["curly"] = versus(V.values(), CURLY, BRUSHED)  # 온몸이 한 색인지, 털이 곱슬인지
     out["shade"], out["one"], out["neutral"] = shade(V.values())
-    return Job(images={n: g.image for n, g in found.items()}, found=found, read=out)
+    return Job(
+        images={n: one.dog.image for n, one in seen.items()},
+        found={n: one.dog for n, one in seen.items()},
+        read=out,
+        cut={n: one.cut for n, one in seen.items()},
+    )
