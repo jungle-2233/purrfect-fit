@@ -11,14 +11,14 @@ interface BagRowProps {
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
-  isWorn: boolean;
-  onTryOn: () => void;
+  /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
+  preview?: { isOn: boolean; label: string; toggle: () => void };
   /** 없으면 고를 수 없는 옷이다 */
   pick?: { isPicked: boolean; toggle: () => void };
 }
 
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, isWorn, onTryOn, pick }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, preview, pick }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
   const notes = cardReasons(item, needsCheck);
   const query = {
@@ -40,11 +40,10 @@ export function BagRow({ item, petId, needsCheck = false, isWorn, onTryOn, pick 
         </div>
       </div>
       <div className="flex gap-2">
-        {/* 3D로 입혀 볼 수 있는 것은 옷뿐이다. 나머지는 상세보기만 넓게 보여 준다. */}
-        {item.category === "clothes" && (
-          <button type="button" aria-pressed={isWorn} aria-label={`${item.name} ${isWorn ? "벗기기" : "입혀보기"}`} onClick={onTryOn}
-            className={`${ACTION} ${isWorn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand hover:opacity-80"}`}>
-            {isWorn ? "벗기기" : "입혀보기"}
+        {preview && (
+          <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle}
+            className={`${ACTION} ${preview.isOn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand hover:opacity-80"}`}>
+            {preview.label}
           </button>
         )}
         <ProductDialogButton productId={item.productId} query={query} className={`${ACTION} bg-surface-muted text-brand hover:bg-brand-soft`}>

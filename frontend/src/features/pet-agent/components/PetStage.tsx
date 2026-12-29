@@ -43,16 +43,19 @@ interface PetStageProps {
   tryOn: ReturnType<typeof useTryOn>;
   /** 사이즈·색상 칸을 다른 곳에 따로 그리면 false */
   showTryOnBar?: boolean;
+  /** 강아지 동작을 이 칸 밖에서도 시키려면 넘긴다. 없으면 이 칸의 동작 버튼만 쓴다. */
+  actionState?: [DogAction | null, (action: DogAction | null) => void];
 }
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, actionState,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
-  const [action, setAction] = useState<DogAction | null>(null);
+  const ownAction = useState<DogAction | null>(null);
+  const [action, setAction] = actionState ?? ownAction;
   const [strands, setStrands] = useState(0);
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);

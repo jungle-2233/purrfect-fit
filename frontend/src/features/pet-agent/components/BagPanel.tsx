@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { exclusionReason, nextAction } from "../recommendationPanel";
-import { canPick, firstPicks } from "../bag";
+import { canPick, firstPicks, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { BagRow } from "./BagRow";
 import { BagTotal } from "./BagTotal";
@@ -23,10 +23,14 @@ interface BagPanelProps {
   answer: ShoppingTurnResponse | null;
   wornProductId: string | null;
   onTryOn: (productId: string) => void;
+  /** 지금 먹고 있는 상품 */
+  foodId?: string;
+  /** 애니메이션을 줄인 사람에게는 먹는 동작이 안 보이므로 없다 */
+  onFeed?: (productId: string) => void;
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 옷을 입혀 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ petName, turn, answer, wornProductId, onTryOn }: BagPanelProps) {
+export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { open } = useCartDialog();
   const bag = useBagAdd();
@@ -37,9 +41,18 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn }: BagP
   const chosen = recommended.filter(({ productId }) => ids.includes(productId));
   const isEmpty = !recommended.length && !needsCheck.length;
 
-  const row = (item: ShoppingProduct) => ({
-    item, petId: answer!.petId, isWorn: item.productId === wornProductId, onTryOn: () => onTryOn(item.productId),
-  });
+  const previewFor = ({ category, productId }: ShoppingProduct) => {
+    const kind = previewOf(category);
+    if (kind === "wear") {
+      const isOn = productId === wornProductId;
+      return { isOn, label: isOn ? "벗기기" : "입혀보기", toggle: () => onTryOn(productId) };
+    }
+    if (kind === "eat" && onFeed) {
+      const isOn = productId === foodId;
+      return { isOn, label: isOn ? "그만 먹이기" : "먹여보기", toggle: () => onFeed(productId) };
+    }
+  };
+  const row = (item: ShoppingProduct) => ({ item, petId: answer!.petId, preview: previewFor(item) });
   const toggle = (id: string) => {
     if (answer) setPicked({ answer, ids: ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id] });
   };
@@ -90,8 +103,11 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn }: BagP
             disabled={!bag.ready || chosen.length === 0}
             aria-busy={bag.isAdding}
             onClick={async () => {
-              if (!(await bag.add(chosen))) return;
-              setPicked({ answer: answer!, ids: [] }); // 담은 상품이 위 금액에 두 번 들어가지 않게 한다
+              const added = await bag.add(chosen);
+              if (!added.length) return;
+              // 담은 상품만 체크를 푼다. 그대로 두면 위 금액에 두 번 들어간다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
+              setPicked((now) => now && now.answer !== answer ? now
+                : { answer: answer!, ids: (now?.ids ?? ids).filter((id) => !added.includes(id)) });
               open();
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
