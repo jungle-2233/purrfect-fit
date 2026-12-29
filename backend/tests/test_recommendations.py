@@ -45,7 +45,13 @@ from app.recommendations.ports import (
     read_similar_reviews,
 )
 from app.recommendations.schemas import EvaluateRequest, RecommendationResultView
-from app.recommendations.search_scope import SearchRequest, SearchScope, SearchState, prepare_search
+from app.recommendations.search_scope import (
+    SearchRequest,
+    SearchScope,
+    SearchState,
+    condition_labels,
+    prepare_search,
+)
 from app.recommendations.service import SHOPPING_POLICY, evaluate_products, evaluate_shopping_turn
 from app.reviews.models import Review, ReviewSummary
 from app.reviews.seed import example_reviews
@@ -1106,6 +1112,16 @@ def test_result_cards_follow_selection_and_can_be_empty():
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
         answer = agent._finish_turn(turn, output)
         assert [item.product_id for item in answer.result.recommended] == ids
+
+
+def test_same_condition_is_shown_once() -> None:
+    categories = {"snack": "간식", "clothes": "의류·패션"}
+    snack = SearchScope(category_code="snack", query="간식", budget=10000)
+    walk = SearchScope(category_code="clothes", query="산책", purpose="walking")
+    rain = SearchScope(category_code="clothes", query="방수", traits={"waterproof": True})
+    assert condition_labels(snack, categories) == ["간식", "기본가 10,000원 이하"]
+    assert condition_labels(walk, categories) == ["의류·패션", "산책"]
+    assert condition_labels(rain, categories) == ["의류·패션", "방수"]
 
 
 def test_generic_clothing_search_does_not_filter_product_names(follow_up_chat):
