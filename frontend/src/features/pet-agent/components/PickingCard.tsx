@@ -6,7 +6,7 @@ const DOT = "size-[9px] animate-bounce rounded-full bg-brand motion-reduce:anima
  */
 export function PickingCard({ facts }: { facts: string[] }) {
   return (
-    <div className="relative flex flex-col gap-3.5 rounded-[26px] bg-white px-[22px] py-5 lg:after:absolute lg:after:left-full lg:after:top-1/2 lg:after:-translate-y-1/2 lg:after:border-y-[13px] lg:after:border-l-[14px] lg:after:border-y-transparent lg:after:border-l-white lg:after:content-['']">
+    <div className="relative flex flex-col gap-3.5 rounded-[26px] bg-white/60 px-[22px] py-5 lg:after:absolute lg:after:left-full lg:after:top-1/2 lg:after:-translate-y-1/2 lg:after:border-y-[13px] lg:after:border-l-[14px] lg:after:border-y-transparent lg:after:border-l-white/60 lg:after:content-['']">
       <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[20px] font-bold leading-[1.4] tracking-[-0.025em] text-foreground">
         고르고 있어요, 멍!
         <span aria-hidden className="flex gap-[5px]">
@@ -16,7 +16,7 @@ export function PickingCard({ facts }: { facts: string[] }) {
         </span>
       </p>
       <ul aria-label="고를 때 보는 것" className="flex flex-wrap gap-2 text-[14px] font-semibold text-brand">
-        {facts.map((fact) => <li key={fact} className="rounded-full bg-surface-muted px-3 py-1.5">{fact}</li>)}
+        {facts.map((fact) => <li key={fact} className="rounded-full bg-white/70 px-3 py-1.5">{fact}</li>)}
         <li className="rounded-full px-3 py-1.5 ring-[1.5px] ring-inset ring-brand-soft">상품 찾는 중</li>
       </ul>
     </div>

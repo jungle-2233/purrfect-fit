@@ -1,7 +1,7 @@
 import { EmptyFloor } from "@/components/dog-3d/EmptyFloor";
 import { failureText } from "@/entities/pet/petModelText";
 
-const CHIP = "shadow-pawfit-sm whitespace-nowrap rounded-[15px] bg-white px-[13px] py-[5px] text-[12px] font-medium text-foreground-muted";
+const CHIP = "shadow-pawfit-sm whitespace-nowrap rounded-[15px] bg-white/60 backdrop-blur-sm px-[13px] py-[5px] text-[12px] font-medium text-foreground-muted";
 
 /** 3D를 만드는 동안 강아지 자리에 보여주는 빈 받침대와 안내 */
 export function MakingStage({ message }: { message: string | null }) {

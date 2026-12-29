@@ -8,7 +8,7 @@ interface CoatPickerProps {
 /** 내 강아지의 털 길이 고르기 */
 export function CoatPicker({ coat, onPick }: CoatPickerProps) {
   return (
-    <div role="group" aria-label="털 길이" className="shadow-pawfit-sm flex h-[30px] items-center rounded-full bg-white p-[3px]">
+    <div role="group" aria-label="털 길이" className="shadow-pawfit-sm flex h-[30px] items-center rounded-full bg-white/60 backdrop-blur-sm p-[3px]">
       <span className="pl-2 pr-1 text-[11px] font-medium text-foreground-muted">털</span>
       {COAT_LENGTHS.map(({ length, label }) => (
         <button

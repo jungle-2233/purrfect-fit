@@ -4,7 +4,7 @@ import { ProductDialogButton } from "../components/ProductDialog";
 import { ColorMenu } from "./ColorMenu";
 import type { useTryOn } from "./useTryOn";
 
-const PILL = "shadow-pawfit-sm flex w-max max-w-full rounded-[26px] bg-white";
+const PILL = "shadow-pawfit-sm flex w-max max-w-full rounded-[26px] bg-white/60";
 const DIVIDER = <span aria-hidden className="h-8 w-px shrink-0 bg-surface-border" />;
 
 /** 사이즈와 색상 대신 짧은 말만 보여 주는 알약 */
@@ -20,7 +20,7 @@ function MessagePill({ children, action }: { children: ReactNode; action: ReactN
 function TakeOffButton() {
   return (
     <button type="button" aria-label="벗기기" title="벗기기" onClick={() => wearProduct(null)}
-      className="grid size-11 shrink-0 place-items-center rounded-full text-[22px] text-foreground-muted hover:bg-surface-muted">
+      className="grid size-11 shrink-0 place-items-center rounded-full text-[22px] text-foreground-muted hover:bg-white/70">
       <span aria-hidden>×</span>
     </button>
   );
@@ -34,7 +34,7 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
   if (failure) {
     return (
       <MessagePill action={
-        <button type="button" onClick={tryOn.closeFailure} className="min-h-11 shrink-0 rounded-full px-4 font-bold text-foreground-muted hover:bg-surface-muted">
+        <button type="button" onClick={tryOn.closeFailure} className="min-h-11 shrink-0 rounded-full px-4 font-bold text-foreground-muted hover:bg-white/70">
           닫기
         </button>
       }>
@@ -65,7 +65,7 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
               aria-pressed={sizeLabel === outfit.sizeLabel}
               onClick={() => tryOn.pickSize(sizeLabel)}
               className={`h-11 min-w-11 rounded-full px-2 text-[15px] font-bold transition ${
-                sizeLabel === outfit.sizeLabel ? "bg-brand text-white" : "bg-surface-muted text-brand hover:bg-brand-soft"
+                sizeLabel === outfit.sizeLabel ? "bg-brand text-white" : "bg-white/70 text-brand hover:bg-white"
               }`}
             >
               {sizeLabel}

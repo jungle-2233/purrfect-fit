@@ -10,7 +10,7 @@ export function AskHints({ isBusy, onAsk }: { isBusy: boolean; onAsk: (text: str
           type="button"
           disabled={isBusy}
           onClick={() => onAsk(ask)}
-          className="min-h-11 rounded-full bg-white/70 px-4 text-[14px] font-bold text-brand transition hover:bg-white disabled:opacity-60"
+          className="min-h-11 rounded-full bg-white/60 px-4 text-[14px] font-bold text-brand transition hover:bg-white/90 disabled:opacity-60"
         >
           {ask}
         </button>

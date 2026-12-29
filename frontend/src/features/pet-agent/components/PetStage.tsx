@@ -118,7 +118,7 @@ export function PetStage({
                     className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
                       action === name
                         ? "bg-brand text-white"
-                        : "bg-white text-foreground-muted hover:text-brand"
+                        : "bg-white/60 text-foreground-muted backdrop-blur-sm hover:text-brand"
                     }`}
                   >
                     {label}
