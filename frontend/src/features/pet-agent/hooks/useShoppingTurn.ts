@@ -74,8 +74,10 @@ async function send(text: string) {
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     rememberChatSession(owner, answer.sessionId);
+    const panel = nextPanel(getTalk().panel, answer);
     patchTalk({
-      panel: nextPanel(getTalk().panel, answer),
+      panel,
+      panelText: panel === answer ? text : getTalk().panelText,
       sessionId: answer.sessionId,
       conversation: {
         messages: [
@@ -122,7 +124,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
   useLayoutEffect(() => (owner ? openTalk(owner, petId) : undefined), [owner, petId]);
 
   const isMine = owner !== null && talk.owner === owner;
-  const { turn, panel, conversation } = isMine ? talk : NO_TALK;
+  const { turn, panel, panelText, conversation } = isMine ? talk : NO_TALK;
   const unsent = turn?.status === "restored" || turn?.status === "failed" ? turn.unsent : undefined;
   useEffect(() => {
     if (unsent) setDraft((current) => current || unsent); // 새로 쓰던 글이 있으면 덮어쓰지 않는다
@@ -134,6 +136,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
   return {
     turn,
     panel,
+    panelText,
     hideResults,
     isRestoring: Boolean(petId && owner && (!isMine || talk.isRestoring)),
     previousMessages,
