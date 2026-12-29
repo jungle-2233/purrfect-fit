@@ -160,7 +160,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   return (
     <div className="flex h-full min-h-0 flex-col gap-3" aria-busy={turn.status === "sending"}>
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
-        {petName ? `${petName}에게 고른 상품` : "고른 상품"}
+        {petName ? `${petName} 맞춤 추천` : "맞춤 추천"}
       </h2>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
         {stockNeedsAllergy && allergyNotice}
