@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bagPickedPrices, bagTotal, firstPicks, optionToAdd, pickable, picksAfterAdd, previewOf } from "./bag.ts";
+import { bagPickedPrices, bagTotal, firstPicks, optionToAdd, pickable, previewOf } from "./bag.ts";
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -43,16 +43,6 @@ test("확인이 필요한 간식은 고를 수 있지만 미리 골라 두지 �
   assert.deepEqual(pickable(result).map(({ productId }) => productId), ["treat"]);
   assert.deepEqual(firstPicks({ result }), []);
   assert.deepEqual(firstPicks({ result: { recommended: [snack("a"), snack("b")] } }), ["a"]);
-});
-
-test("담은 상품은 예전 답변의 선택이 남아 있어도 체크를 풀고, 못 담은 상품은 남긴다", () => {
-  const old = { answer: "old", ids: ["x"] };
-  const now = { answer: "new", ids: ["a", "b"] };
-  assert.deepEqual(picksAfterAdd(old, old, "new", ["a", "b"], ["a"]), { answer: "new", ids: ["b"] });
-  assert.deepEqual(picksAfterAdd(null, null, "new", ["a"], ["a"]), { answer: "new", ids: [] });
-  assert.deepEqual(picksAfterAdd(now, old, "new", ["a"], ["a"]), { answer: "new", ids: ["b"] });
-  const later = { answer: "later", ids: ["a"] };
-  assert.equal(picksAfterAdd(later, now, "new", ["a"], ["a"]), later);
 });
 
 test("담아 둔 금액과 고른 상품을 더해 무료배송까지 남은 금액을 센다", () => {

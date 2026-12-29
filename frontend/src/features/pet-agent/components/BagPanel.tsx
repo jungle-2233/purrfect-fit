@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useProducts } from "@/entities/product/useProducts";
-import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
+import { colorHex, hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
 import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
-import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse, TableSelection } from "../types";
+import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { firstPicks, pickable, picksAfterAdd, previewOf } from "../bag";
+import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -23,7 +23,6 @@ function emptyText(turn: Turn): string {
 }
 
 interface BagPanelProps {
-  onSelect: (selection: TableSelection) => void;
   onApprove: () => void;
   wearing: ReturnType<typeof useTryOn> | null;
   petName: string | null;
@@ -74,17 +73,16 @@ function StockRows({ stock, answer, onApprove, previewFor }: {
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove }: BagPanelProps) {
-  const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
+export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onApprove }: BagPanelProps) {
+  const [picked, setPicked] = useState<string[] | null>(null);
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
-  // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
+  // 직접 고른 뒤에는 새 답변이 와도 고른 상품을 유지한다. 새 대화를 열면 이 화면이 닫히며 지워진다.
   const table = answer?.table ?? [];
   const { stock, recommended, needsCheck, excluded, hasAllergyExclusion } = bagGroups(answer);
-  const ids = answer && picked?.answer === answer ? picked.ids
-    : table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer);
+  const ids = picked ?? (table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer));
   const canAdd = pickable({ recommended, needsCheck });
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
   const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
@@ -97,7 +95,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const product = details.get(id);
     const available = product ? saleColors(product, size) : [];
     return {
-      color: available.includes(color) ? color : "", size, choices: available,
+      color: available.includes(color) ? color : "", size,
+      choices: available.map(name => ({ name, hex: colorHex(id, name) })),
       choose(value: string) {
         setChoices(prev => ({ ...prev, [id]: { color: value, size } }));
         if (active && value) active.pickColor(value);
@@ -145,12 +144,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     }
   };
   const toggle = (id: string) => {
-    const row = table.find(row => row.cards.some(c => c.productId === id && c.bucket === "recommended"));
-    if (row) {
-      if (turn.status !== "sending") onSelect({ key: row.key, productId: ids.includes(id) ? null : id });
-      return;
-    }
-    if (answer) setPicked({ answer, ids: ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id] });
+    setPicked(ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id]);
   };
   const row = (item: ShoppingProduct) => ({
     item, petId: answer!.petId, preview: previewFor(item),
@@ -160,7 +154,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   return (
     <div className="flex h-full min-h-0 flex-col gap-3" aria-busy={turn.status === "sending"}>
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
-        {petName ? `${petName} 맞춤 추천` : "맞춤 추천"}
+        {petName ? `${petName} 맞춤 상품` : "맞춤 상품"}
       </h2>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
         {stockNeedsAllergy && allergyNotice}
@@ -179,7 +173,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           <section className="space-y-2">
             {hasAllergyExclusion && <h3 className="text-[14px] font-bold">추천 상품</h3>}
             <ul aria-label="추천 상품" className="space-y-2.5">
-              {recommended.map((item) => <BagRow key={item.productId} {...row(item)} variant={selection(item)} />)}
+              {recommended.map((item) => <BagRow key={item.productId} {...row(item)} 
+                variant={hasTryOnColors(item.productId) ? selection(item) : undefined} />)}
             </ul>
           </section>
         )}
@@ -219,7 +214,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
               const added = await bag.add(chosen, options);
               if (!added.length) return;
               // 그대로 두면 같은 상품을 또 담게 된다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
-              setPicked((now) => picksAfterAdd(now, picked, answer!, ids, added.map(({ productId }) => productId)));
+              setPicked((now) => (now ?? ids).filter((id) => !added.some(({ productId }) => productId === id)));
               showAdded(added);
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"

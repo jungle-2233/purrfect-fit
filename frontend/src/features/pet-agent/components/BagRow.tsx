@@ -2,8 +2,9 @@ import { AssetImage } from "@/components/AssetImage";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
-import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason } from "../recommendationPanel";
+import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason, fitReasons } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
+import { FitReason } from "./FitReason";
 import { ProductDialogButton } from "./ProductDialog";
 
 const ACTION = "min-h-11 flex-1 rounded-full px-3 text-center! text-[14px] font-bold transition";
@@ -15,7 +16,7 @@ interface BagRowProps {
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
-  variant?: { color: string; size: string; choices: string[]; choose: (color: string) => void };
+  variant?: { color: string; size: string; choices: { name: string; hex?: string }[]; choose: (color: string) => void };
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
   preview?: { isOn: boolean; label: string; toggle: () => void };
   /** 없으면 고를 수 없는 상품이다 */
@@ -30,6 +31,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
   const badge = excluded ? null : summary.badge;
   const notes = excluded ? [exclusionReason(item)]
     : notice && notice !== ALLERGY_PROMPT ? [notice] : summary.notes;
+  const reasons = excluded || notice ? [] : fitReasons(item, needsCheck);
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
@@ -55,22 +57,26 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
               {badge.text}
             </p>
           )}
+          {reasons.length > 0 && (
+            <FitReason productName={item.name} sizeLabel={variant?.size || item.size.recommendedSizeLabel!} reasons={reasons} />
+          )}
           {notes.map((note) => (
             <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
           ))}
-          <p className="mt-auto text-[15px] leading-[1.2] font-bold tabular-nums">{won(item.price)}</p>
+          <div className={`mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 ${pick ? "-mr-9" : ""}`}>
+            <p className="text-[15px] leading-[1.2] font-bold tabular-nums">{won(item.price)}</p>
+            {pick?.isPicked && variant && variant.choices.length > 0 && (
+              <div role="group" aria-label={`${item.name} 색상`} className="flex flex-wrap gap-2">
+                {variant.choices.map(({ name, hex }) => (
+                  <button key={name} type="button" aria-label={name} title={name} aria-pressed={name === variant.color}
+                    onClick={() => variant.choose(name)} style={{ backgroundColor: hex }}
+                    className={`size-7 rounded-full border border-black/10 ${name === variant.color ? "ring-2 ring-brand ring-offset-2" : ""}`} />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
-      {pick?.isPicked && variant && variant.choices.length > 0 && (
-        <label className="flex items-center justify-between gap-2 text-sm">
-          색상 · {variant.size}
-          <select aria-label={`${item.name} 색상`} value={variant.color} className="rounded-lg border p-2"
-            onChange={event => variant.choose(event.currentTarget.value)}>
-            <option value="" disabled>색상 선택</option>
-            {variant.choices.map(color => <option key={color}>{color}</option>)}
-          </select>
-        </label>
-      )}
       <div className="flex gap-2">
         {preview && (
           <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle}

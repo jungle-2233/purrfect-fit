@@ -68,6 +68,9 @@ function allergyReasons({ allergy }: ShoppingProduct): string[] {
 export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
   const { allergy } = item;
   const hidden = allergyReasons(item);
+  // 바로 살 수 있는 추천 사이즈는 fitReasons로 따로 보여 준다
+  const fit = fitReasons(item, needsCheck).length ? sizeReason(item.size, needsCheck) : null;
+  if (fit) hidden.push(fit);
   const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
   if (allergy.status === "unknown") {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
@@ -78,6 +81,17 @@ export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
   const text = names.length ? `${names.join("·")} 없음`
     : allergy.registeredStatus === "none" ? "등록된 알레르기 없음" : "알레르기 원료 없음";
   return { badge: { isSafe: true, text }, notes };
+}
+
+/** 사이즈 알약을 눌렀을 때 보여 줄 추천 이유. 바로 살 수 있는 추천 사이즈가 없으면 비어 있다. */
+export function fitReasons({ size }: ShoppingProduct, needsCheck: boolean): string[] {
+  if (needsCheck || size.status !== "fit" || size.availability !== "available" || !size.recommendedSizeLabel) return [];
+  const part = size.limitingPart && parts[size.limitingPart];
+  return [
+    `${size.recommendedSizeLabel} 사이즈가 맞아요`,
+    ...(part && size.slackCm != null ? [size.slackCm > 0 ? `${part} ${size.slackCm}cm 여유 있어요` : `${part} 여유 없이 딱 맞아요`] : []),
+    "지금 구매할 수 있어요",
+  ];
 }
 
 function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {

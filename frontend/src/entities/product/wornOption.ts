@@ -9,6 +9,10 @@ export function hasTryOnColors(productId: string) {
   return (prepared[productId]?.length ?? 0) > 1;
 }
 
+export function colorHex(productId: string, color: string) {
+  return prepared[productId]?.find(one => one.color === color)?.hex;
+}
+
 // 판매처가 품절 옵션 이름 앞에 "[품절]"을 붙이기도 한다
 const plainName = (name: string) => name.replace(/^\[품절\]\s*/, "");
 

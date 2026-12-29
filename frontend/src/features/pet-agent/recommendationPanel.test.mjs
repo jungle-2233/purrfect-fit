@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, fitReasons, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
 
 test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
   const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
@@ -57,6 +57,19 @@ test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 
   assert.equal(card({ status: "unknown", reasonCode: null }, true).badge.text, "원료 확인 필요");
   assert.deepEqual(card({ status: "unknown", reasonCode: "pet_allergy_unknown" }, true), { badge: null, notes: [] });
   assert.deepEqual(card({ status: "not_applicable" }), { badge: null, notes: ["찾으신 조건으로 골라봤어요."] });
+});
+
+test("바로 살 수 있는 추천 사이즈의 이유만 팝오버로 옮기고, 품절이나 확인할 내용은 카드에 남긴다", () => {
+  const coat = (size = {}) => ({ allergy: { status: "not_applicable" }, preferenceChecks: {},
+    size: { status: "fit", recommendedSizeLabel: "M", availability: "available", limitingPart: "neck", slackCm: 2, ...size } });
+  assert.deepEqual(fitReasons(coat(), false), ["M 사이즈가 맞아요", "목둘레 2cm 여유 있어요", "지금 구매할 수 있어요"]);
+  assert.deepEqual(cardSummary(coat(), false).notes, []);
+  assert.equal(fitReasons(coat({ limitingPart: "back", slackCm: 0 }), false)[1], "등길이 여유 없이 딱 맞아요");
+  assert.equal(fitReasons(coat({ limitingPart: null, slackCm: null }), false).length, 2);
+  for (const [item, needsCheck] of [[coat({ availability: "sold_out" }), false], [coat({ status: "unknown", missingDogParts: [] }), true], [coat(), true]]) {
+    assert.deepEqual(fitReasons(item, needsCheck), []);
+    assert.equal(cardSummary(item, needsCheck).notes.length, 1);
+  }
 });
 
 test("아이의 알레르기를 몰라 확인하지 못한 상품만 등록 안내 대상이다", () => {
