@@ -32,7 +32,8 @@ type ClothPart =
   | "cords"
   | "straps"
   | "velcro"
-  | "lining";
+  | "lining"
+  | "raised";
 
 /**
  * 3D로 입힐 옷 한 벌. tools/dog-clothes가 펼친 상품 사진과 사이즈표로 만든다.

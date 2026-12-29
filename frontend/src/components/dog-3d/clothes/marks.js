@@ -33,7 +33,7 @@ export function createMarks({ dog, U, fur, skin }) {
       const old = i < first ? n : like[i - first];
       if (old >= from) {
         aHide.array[i * 4] = GONE;
-        for (let k = 0; k < 3; k++) aMove.array[i * 4 + k] = GONE;
+        for (let k = 0; k < 4; k++) aMove.array[i * 4 + k] = GONE;
         continue;
       }
       for (const { array } of [aHide, aMove]) for (let k = 0; k < 4; k++) array[i * 4 + k] = array[old * 4 + k];

@@ -4,11 +4,13 @@ import { poseBack } from "./back.js";
 import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT, POSED } from "./cloth-shader.js";
 import { makeFabric } from "./fabric.js";
 import { FUR_FRAG, furVert } from "./fur.js";
+import { smooth } from "./grid.js";
 import { createMarks, firstHairs } from "./marks.js";
 import { nextInOrder } from "./next.js";
 import { readOutfit } from "./order.js";
 import { createPrints } from "./prints.js";
 import { STITCH_FRAG, stitchVert } from "./stitches.js";
+import { strideShares } from "./stride.js";
 import { createTailor } from "./tailor.js";
 import { grainOf, weaveImage, WEAVES } from "./weave.js";
 
@@ -169,12 +171,12 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       const { back, swings } = dress;
       if (back) poseBack(back, motion.now, U.uBack);
       U.uLick.value = motion.low;
-      const swing = motion.swings().map((angle, leg) => {
-        const { ahead, behind } = swings,
-          pair = leg >> 1;
-        return (1 - motion.low) * Math.max(-1.2, angle < 0 ? angle / ahead[pair] : -angle / behind[pair]);
-      });
-      U.uSwing.value.fromArray(swing.map((v) => Math.min(1.2, v)));
+      const walk = smooth(0, 1, motion.walk) * (1 - motion.low),
+        { ahead, under, behind } = strideShares(motion.swings(), swings, walk);
+      U.uWalk.value = walk;
+      U.uAhead.value.fromArray(ahead);
+      U.uUnder.value.fromArray(under);
+      U.uBehind.value.fromArray(behind);
     },
     /** 털을 더 심어 털 자료가 바뀌었을 때 */
     refur() {
