@@ -19,7 +19,7 @@ import type {
 
 /**
  * DB에서 고른 첫 추천 상품. 알레르기 원료가 든 상품과 안 맞는 옷은 서버가 뺀다.
- * @param dressableIds 화면이 3D 옷을 갖고 있는 상품. 옷 중에서 앞에 놓인다
+ * @param dressableIds 화면이 3D 옷을 갖고 있는 상품. 옷은 3D가 있는 것만 온다
  */
 export async function fetchFirstProducts(petId: string, dressableIds: string[]): Promise<HomeProduct[]> {
   const query = new URLSearchParams([["petId", petId], ...dressableIds.map((id) => ["dressableId", id])]);
