@@ -4,6 +4,13 @@
 
 제품 방향과 시연 가능한 작업 단위는 [추천 설계와 단계별 데모 계획](../recommendation-plan.md)에서 다룹니다.
 
+## ✅ 교체 승인과 대화별 변화 (#441, #435, #443)
+
+- `POST /api/pet-agent/turns`에서 `replacement`가 있을 때 제안 단계는 `approved: false`, `approvalId: null`입니다. 서버가 직전 제안의 조건을 재검증하고 승인을 확정하면 `approved: true`와 UUID 문자열 `approvalId`를 반환합니다. 같은 승인 결과를 다시 직렬화해도 ID는 같고, 같은 상품·가격이라도 새 제안에 다시 동의하면 새 ID입니다.
+- `approvalId`는 승인 건을 식별합니다. 장바구니 교체 완료를 보장하지 않습니다. 교체 쪽에서 같은 ID의 중복 반영을 막고 결과가 불확실하면 장바구니를 확인합니다. 승인 ID가 없는 응답으로는 교체하지 않습니다.
+- “살이 빠졌어”, “닭 알레르기가 생겼어요”, “오늘 가슴둘레 38cm”처럼 명확한 변화는 응답의 `sessionId`로 [대화별 변화](pet.md)에 기록합니다. 보호자가 저장하기 전에는 프로필을 변경하지 않습니다.
+- 카드에서 실측을 수정한 뒤 `GET /api/pet-agent/sessions/{sessionId}?petId={petId}`로 같은 대화의 `table`을 다시 읽습니다. 서버는 저장 전 변화까지 반영해 기존 후보를 다시 판정합니다. 장바구니·구매 이력은 `POST /api/pets/{petId}/recheck`에 같은 `sessionId`를 보냅니다.
+
 ## ✅ 정해진 것 (2026-12-26 dev)
 
 아래 제안과 다르면 이쪽이 기준입니다.

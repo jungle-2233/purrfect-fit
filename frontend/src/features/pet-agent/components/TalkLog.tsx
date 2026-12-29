@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import type { useShoppingTurn } from "../hooks/useShoppingTurn";
+import { ProfileChangeCard } from "../profile-change/ProfileChangeCard";
 import type { Turn } from "../talkStore";
 import { PickingCard } from "./PickingCard";
 
@@ -31,12 +32,19 @@ interface TalkLogProps {
 /** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
 export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onStartOver }: TalkLogProps) {
   const viewport = useRef<HTMLDivElement>(null);
+  const reply = useRef<HTMLParagraphElement>(null);
   const replies = turn.status === "answered" && turn.answer.status === "clarification"
     ? turn.answer.quickReplies ?? [] : [];
 
   useLayoutEffect(() => {
     if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [turn]);
+
+  /** 카드는 답변보다 늦게 뜬다. 답변부터 보이게 맞춰 카드가 아래에 숨지 않게 한다. */
+  function showReply() {
+    if (!viewport.current || !reply.current) return;
+    viewport.current.scrollTop += reply.current.getBoundingClientRect().top - viewport.current.getBoundingClientRect().top;
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -63,7 +71,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
           ))}
           <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
           {turn.status === "sending" ? <PickingCard facts={facts} /> : (
-            <p role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
+            <p ref={reply} role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
               {replyOf(turn)}
             </p>
           )}
@@ -76,6 +84,9 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
                 </button>
               ))}
             </div>
+          )}
+          {chat.petId && chat.sessionId && (
+            <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn} onLoaded={showReply} />
           )}
           {turn.status === "restored" && turn.unsent && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>

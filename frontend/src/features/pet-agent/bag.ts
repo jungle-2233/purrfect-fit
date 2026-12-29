@@ -1,4 +1,5 @@
-import type { ProductOption } from "@/entities/product/api";
+import type { ProductOption, PurchaseProduct } from "@/entities/product/api";
+import type { CartLine } from "@/entities/cart/types";
 import type { ShoppingProduct } from "./types";
 
 type Result = { recommended: ShoppingProduct[]; needsCheck: ShoppingProduct[] };
@@ -35,6 +36,20 @@ export function bagTotal(inCart: number, chosen: Pick<ShoppingProduct, "price">[
   const picked = chosen.reduce((sum, { price }) => sum + price, 0);
   const total = inCart + picked;
   return { inCart, picked, total, remaining: Math.max(0, freeShipping - total), percent: Math.min(100, (total / freeShipping) * 100) };
+}
+
+export function bagPickedPrices(
+  chosen: ShoppingProduct[], selections: ReadonlyMap<string, string>, cartLines: CartLine[], products: PurchaseProduct[],
+) {
+  return chosen.flatMap(item => {
+    const product = products.find(product => product.productId === item.productId);
+    if (!product) return [{ price: item.price }];
+    const option = optionToAdd(product.options, item.size.recommendedSizeId, selections.get(item.productId));
+    if (!option || product.soldOut) return [];
+    const existing = cartLines.find(line => line.productId === item.productId && line.optionId === option.optionId);
+    if (existing && (existing.selected !== false || existing.quantity > option.stock)) return [];
+    return [{ price: (product.unitPrice + option.extraPrice) * (existing?.quantity ?? 1) }];
+  });
 }
 
 /** 강아지에게 해 볼 수 있는 것. 옷은 입히고, 먹는 상품은 먹이고, 나머지는 없다. */
