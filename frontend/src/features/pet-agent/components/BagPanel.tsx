@@ -82,7 +82,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
   const table = answer?.table ?? [];
-  const { stock, recommended, needsCheck, excluded } = bagGroups(answer);
+  const { stock, recommended, needsCheck, excluded, hasAllergyExclusion } = bagGroups(answer);
   const ids = answer && picked?.answer === answer ? picked.ids
     : table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer);
   const canAdd = pickable({ recommended, needsCheck });
@@ -176,9 +176,12 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           </p>
         ) : null}
         {recommended.length > 0 && (
-          <ul aria-label="추천 상품" className="space-y-2.5">
-            {recommended.map((item) => <BagRow key={item.productId} {...row(item)} variant={selection(item)} />)}
-          </ul>
+          <section className="space-y-2">
+            {hasAllergyExclusion && <h3 className="text-[14px] font-bold">추천 상품</h3>}
+            <ul aria-label="추천 상품" className="space-y-2.5">
+              {recommended.map((item) => <BagRow key={item.productId} {...row(item)} variant={selection(item)} />)}
+            </ul>
+          </section>
         )}
         {needsCheck.length > 0 && (
           <section className="space-y-2">
@@ -188,8 +191,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           </section>
         )}
         {excluded.length > 0 && (
-          <details className="rounded-[22px] bg-white/55 p-4 text-[13px]">
-            <summary className="cursor-pointer font-bold">추천하지 않은 상품 {excluded.length}개</summary>
+          <details
+            key={excluded.map(item => item.productId).join(",")}
+            className="rounded-[22px] bg-white/55 p-4 text-[13px]"
+          >
+            <summary className="cursor-pointer font-bold">{hasAllergyExclusion ? "제외 상품" : "추천하지 않은 상품"} {excluded.length}개</summary>
             <ul className="mt-2 space-y-2">
               {excluded.map((item) => <li key={item.productId}>{item.name} · {exclusionReason(item)}</li>)}
             </ul>
