@@ -143,6 +143,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
       ? { productId: wornProductId, sizeLabel: tryOn.outfit.sizeLabel } : undefined;
     void chat.send(trimmed, preview);
   };
+  const askWeight = () => {
+    setText(current => current.trim() ? current : "방금 몸무게 재 보니 ");
+    inputRef.current?.focus();
+  };
   const startOver = () => {
     takeOff();
     chat.clear();
@@ -173,7 +177,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
+            <StageIntro petId={pet?.petId} onAskWeight={askWeight}
+              isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
               onExplore={pet ? chat.openStock : undefined} />
           )}
         </section>
