@@ -92,8 +92,7 @@ results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 �
 
 _NO_ALLERGY_ACTION = """
 · unknown: 현재 아이에게 알려진 알레르기가 전혀 없다는 명확한 확답일 때만
-  record_pet_changes에 {"kind":"no_allergy","quote":"알레르기 없음"} 형식으로 보낸다.
-  quote는 이번 발화의 실제 원문으로 바꾸고 name과 value는 생략한다.
+  record_pet_changes에 {"kind":"no_allergy"}만 보낸다. name과 value는 생략한다.
   알레르기 전반을 물은 직후의 분명한 짧은 답도 포함한다. 모름·추정·특정 원료만
   부정한 답·같은 발화에서 알레르기 원료도 말한 경우에는 no_allergy를 보내지 않는다.
   알레르기 때문에 보류된 먹거리 요청이 있으면 같은 응답에서 search_products({})로
@@ -131,19 +130,18 @@ missing=chest_cm이면 조건은 이미 보존됐다. action=ask, measurement_ta
 기존 추천 이유나 상품에 대한 질문만 있으면 호출하지 않는다. 빈 목록은 금지한다.
 이번 message를 사실과 요청으로 나눠 판단한다. 현재 아이에 대해 보호자가 확정한
 체중 증감·알레르기·실측만 발생 순서대로 changes에 모아 한 번 호출한다.
-짧은 답은 직전 질문으로 대상을 보완하되 quote는 이번 발화의 연속 원문만 쓴다.
+짧은 답은 직전 질문으로 대상과 단위를 보완한다.
 질문·추정·가정·다른 동물·상품 규격은 기록하지 않는다. 불명확한 부분만 되묻는다.
-실측 value는 단위(cm 또는 kg)가 붙은 숫자다. 오늘 잰 근거가 있으면 quote 안에서
-today_quote를 인용한다. 모르면 비워 두고 재측정이 필요하면 언제 쟀는지 포함해 묻는다.
+실측 value는 치수는 cm, 체중은 kg 기준 숫자로 보낸다. 오늘 잰 값이면 measured_today=true.
+measurement_target이 chest_cm이고 지금 잰 가슴둘레를 묻는 질문에 확정적으로 답했다면
+단위를 생략해도 cm로 해석하고 answers_current_measurement=true로 기록해 대기 중인 검색을 재개한다.
+과거 수치나 추정치는 현재 실측 답변이 아니다.
+측정일이 불분명하고 재측정이 필요하면 언제 쟀는지 묻는다.
 직전 실측을 바로잡는 말이면 pet_changes에서 같은 부위의 최근 실측을 찾아
 corrects_value에 정정 전 값, value에 새 값을 넣는다. 카드에서 입력한 값도 정정할 수 있다.
 측정일은 서버가 유지한다. 새로 잰 값이나 체중 변화로 재측정이 필요한 경우는 정정이 아니다.
 수치나 단위가 모호하면 추측해 기록하지 말고 필요한 값만 짧게 묻는다.
-직전의 지금 가슴둘레를 재달라는 질문에 대한 확정 답변("38cm야")만
-answers_current_measurement=true로 보낸다. 과거 수치나 추정치는 해당하지 않는다.
-홀쭉해진 관찰은 weight_loss로 분류한다. quote는 어미까지 그대로 복사하고 예문으로 바꾸지 않는다.
-가슴둘레 질문 뒤 "방금 재보니까 38cm네" →
-chest_cm, value=38, quote="방금 재보니까 38cm", today_quote="방금".
+홀쭉해진 관찰은 weight_loss로 분류한다.
 현재 pet_changes 및 이번 도구 결과가 과거 대화보다 우선이다. applied는 이번 대화에
 반영된 변화다. is_saved=false는 프로필 미저장이고 대화 반영 실패나 불확실성을 뜻하지 않는다.
 
