@@ -166,6 +166,9 @@ def test_chest_edited_on_the_profile_screen_clears_remeasure(client, db, pet, ta
     assert Talk(client, pet["petId"]).read()["remeasure"] == []
     assert profile(client, pet)["chestCm"] == 44
 
+    talk.say("weight_gain", happenedOn=str(TODAY))  # 같은 날이면 고친 값을 그대로 쓴다
+    assert talk.read()["remeasure"] == []
+
 
 def test_correction_voids_only_that_change(db, talk):
     talk.say("weight_loss")
