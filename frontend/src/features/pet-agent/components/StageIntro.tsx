@@ -11,13 +11,15 @@ interface StageIntroProps {
   onAskWeight: () => void;
   onExplore?: (original: SoldOutCartOption) => void;
   isWearing: boolean;
+  /** 사진으로 3D 강아지를 만드는 중이라 아직 옷을 입힐 수 없는지 */
+  isMaking: boolean;
   notice: string | null;
   isBusy: boolean;
   onAsk: (text: string) => void;
 }
 
 /** 첫 화면 왼쪽: 강아지의 말과 바로 보낼 수 있는 부탁. 옷을 입고 벗어도 높이가 같다. 휴대폰에서는 바로 아래에 강아지가 있어, 높이가 바뀌면 강아지가 움직인다. */
-export function StageIntro({ petId, onAskWeight, isWearing, notice, isBusy, onAsk, onExplore }: StageIntroProps) {
+export function StageIntro({ petId, onAskWeight, isWearing, isMaking, notice, isBusy, onAsk, onExplore }: StageIntroProps) {
   const greeting = (
     <>
       <h1 role="status" className="grid text-balance text-[28px] font-bold leading-[1.28] tracking-[-0.035em] text-foreground lg:text-[34px]">
@@ -25,7 +27,7 @@ export function StageIntro({ petId, onAskWeight, isWearing, notice, isBusy, onAs
         {/* 지금 안 하는 말도 같은 자리에 안 보이게 두어, 둘 가운데 긴 쪽의 높이를 늘 차지한다. */}
         <span aria-hidden className="invisible [grid-area:1/1]">{isWearing ? BEFORE : WEARING}</span>
       </h1>
-      <p className={`text-[16px] leading-[1.5] text-foreground-muted ${isWearing ? "invisible" : ""}`}>아래에서 옷을 누르면 바로 입어 볼게요.</p>
+      <p className={`text-[16px] leading-[1.5] text-foreground-muted ${isWearing ? "invisible" : ""}`}>{isMaking ? "3D가 완성되면 옷을 입어 볼게요." : "아래에서 옷을 누르면 바로 입어 볼게요."}</p>
     </>
   );
   return (
