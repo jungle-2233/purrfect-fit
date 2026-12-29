@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bagPickedPrices, bagTotal, firstPicks, optionToAdd, pickable, previewOf } from "./bag.ts";
+import { bagPickedPrices, bagTotal, checkedOption, firstPicks, optionToAdd, pickable, previewOf } from "./bag.ts";
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -37,12 +37,22 @@ test("사이즈가 없는 간식은 옵션이 하나일 때만 담는다", () =>
   assert.equal(optionToAdd([option("chicken", null), option("salmon", null)], null), null);
 });
 
-test("확인이 필요한 간식은 고를 수 있지만 미리 골라 두지 않고, 확인이 필요한 옷과 품절은 고를 수 없다", () => {
+test("확인이 필요한 상품은 옷도 고를 수 있지만 미리 골라 두지 않고, 품절은 고를 수 없다", () => {
   const snack = (productId, isSoldOut = false) => ({ productId, category: "snack", isSoldOut, size: { status: "not_applicable", recommendedSizeId: null, availability: null } });
-  const result = { recommended: [snack("sold", true)], needsCheck: [snack("treat"), cloth("coat", "m", "available")] };
-  assert.deepEqual(pickable(result).map(({ productId }) => productId), ["treat"]);
+  const result = { recommended: [snack("sold", true)], needsCheck: [snack("treat"), cloth("coat", null, null), snack("gone", true)] };
+  assert.deepEqual(pickable(result).map(({ productId }) => productId), ["treat", "coat"]);
   assert.deepEqual(firstPicks({ result }), []);
   assert.deepEqual(firstPicks({ result: { recommended: [snack("a"), snack("b")] } }), ["a"]);
+});
+
+test("확인이 필요한 옷은 사이즈를 직접 골라야 담고, 추천 사이즈나 하나뿐인 옵션만 미리 정한다", () => {
+  const sizes = [option("S", "s"), option("M", "m"), option("L", "l", 0), option("모자", null)];
+  assert.equal(checkedOption(sizes, null), null);
+  assert.equal(checkedOption(sizes, null, "M")?.optionId, "M");
+  assert.equal(checkedOption(sizes, null, "L"), null);
+  assert.equal(checkedOption(sizes, "m")?.optionId, "M");
+  assert.equal(checkedOption(sizes, "m", ""), null);
+  assert.equal(checkedOption([option("FREE", "f")], null)?.optionId, "FREE");
 });
 
 test("담아 둔 금액과 고른 상품을 더해 무료배송까지 남은 금액을 센다", () => {

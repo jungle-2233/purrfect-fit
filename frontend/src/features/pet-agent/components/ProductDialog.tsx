@@ -54,6 +54,19 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
     : !option ? `${item.option}${isSized ? "를" : "을"} 골라 주세요`
     : `${isSized ? `${option.name} 사이즈 ` : ""}담기 · ${won(item.unitPrice + option.extraPrice)}`;
 
+  const addButton = (
+    <button type="button" disabled={!ready || !option || item.soldOut} aria-busy={pending}
+      onClick={async () => {
+        const line = await add();
+        if (!line) return;
+        close(); // 담았다는 알림은 이 창 뒤에 뜬다
+        showAdded([line]);
+      }}
+      className="h-12 min-w-[180px] flex-1 rounded-full bg-brand px-5 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60">
+      {label}
+    </button>
+  );
+
   return (
     <div className="grid md:min-h-[446px] md:grid-cols-[2fr_3fr]">
       <div className="relative h-[260px] bg-surface-muted md:h-auto">
@@ -79,7 +92,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
         <div className="flex flex-col gap-3 max-md:contents">
           <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-6 max-md:bg-white max-md:px-6 max-md:py-3">
             {needsColor ? (
-              <ColorSizePicker item={item} choice={picked ?? undefined} onSelect={setPicked} />
+              <ColorSizePicker item={item} choice={picked ?? undefined} onSelect={setPicked}>{addButton}</ColorSizePicker>
             ) : (isSized || item.options.length > 1) && (
               <div role="group" aria-label={item.option} className="flex flex-wrap gap-1.5">
                 {item.options.map(({ optionId, name, stock }) => (
@@ -91,16 +104,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
                 ))}
               </div>
             )}
-            <button type="button" disabled={!ready || !option || item.soldOut} aria-busy={pending}
-              onClick={async () => {
-                const line = await add();
-                if (!line) return;
-                close(); // 담았다는 알림은 이 창 뒤에 뜬다
-                showAdded([line]);
-              }}
-              className="h-12 min-w-[180px] flex-1 rounded-full bg-brand px-5 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60">
-              {label}
-            </button>
+            {!needsColor && addButton}
             {error && <p role="alert" className="w-full text-[13px] text-danger">{error}</p>}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-foreground-muted">

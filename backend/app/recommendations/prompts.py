@@ -211,6 +211,7 @@ cold_protection을, 비 오는 날 입힐 목적이나 방수 여부 질문만�
 보온 관련 근거를 비교한다. '겨울'과 '옷'을 각각 필수 태그와 검색어로 중복 제한하지 않는다.
 태그는 tags의 코드로, 원료는 ingredient와 원문명으로 쓴다. 제외는 negated=true.
 원료 포함을 요청하면 ingredient required, negated=false로 보내고 상품명 검색어와 분리한다.
+포함할 원료를 바꾸거나 더는 요구하지 않으면 category 없이 replace_ingredients=true로 보낸다.
 닭 제외 요청·섭취 불가·닭 알레르기는 검색에서 ingredient, value="닭", required,
 negated=true다. 이 중 알레르기라고 확인된 사실만 변화로 기록한다.
 grain_free 등 상품 태그와 원료 제외를 각각 기록한다.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { PurchaseProduct } from "@/entities/product/api";
 import type { CartLine } from "@/entities/cart/types";
 import { optionGroups, splitSelection } from "@/entities/product/wornOption";
@@ -12,9 +12,11 @@ type Props = {
   quantity?: number;
   lines?: CartLine[];
   fixedSize?: string;
+  /** 사이즈 버튼과 같은 줄에 놓을 버튼 */
+  children?: ReactNode;
 };
 
-export function ColorSizePicker({ item, choice, onSelect, quantity, lines, fixedSize }: Props) {
+export function ColorSizePicker({ item, choice, onSelect, quantity, lines, fixedSize, children }: Props) {
   const [partial, setPartial] = useState<ReturnType<typeof splitSelection> | null>(null);
   const current = item.options.find(o => o.optionId === choice);
   const selected = fixedSize ? { size: fixedSize } : partial ?? splitSelection(current?.name);
@@ -25,21 +27,23 @@ export function ColorSizePicker({ item, choice, onSelect, quantity, lines, fixed
   return (
     <div className="grid w-full min-w-0 gap-2">
       {groups.filter(group => !fixedSize || group.label === "색상").map(({ label, buttons }) => (
-        <div key={label} role="group" aria-label={label}
-          className="flex flex-wrap gap-1.5 font-bold">
-          {buttons.map(({ value, hex, status, option, next, pressed }) => (
-            <button key={value} type="button" disabled={!!status} aria-pressed={pressed}
-              onClick={() => {
-                if (option) {
-                  setPartial(null);
-                  onSelect(option.optionId, option.name);
-                } else setPartial(pressed ? null : next);
-              }}
-              className="inline-flex min-h-9 min-w-11 items-center justify-center gap-1.5 rounded-full border border-surface-border bg-white px-3 py-1.5 text-[13px] enabled:hover:border-brand enabled:aria-pressed:border-brand enabled:aria-pressed:bg-brand enabled:aria-pressed:text-white disabled:cursor-not-allowed disabled:border-neutral-200 disabled:bg-neutral-100 disabled:text-neutral-500">
-              {hex && <span aria-hidden className="size-3.5 rounded-full border border-black/10" style={{ backgroundColor: hex }} />}
-              {value}{status && <span className="text-xs">{status}</span>}
-            </button>
-          ))}
+        <div key={label} className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={label} className="flex flex-wrap gap-1.5 font-bold">
+            {buttons.map(({ value, hex, status, option, next, pressed }) => (
+              <button key={value} type="button" disabled={!!status} aria-pressed={pressed}
+                onClick={() => {
+                  if (option) {
+                    setPartial(null);
+                    onSelect(option.optionId, option.name);
+                  } else setPartial(pressed ? null : next);
+                }}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-surface-muted px-3 text-[14px] text-foreground enabled:hover:bg-brand-soft enabled:aria-pressed:bg-brand enabled:aria-pressed:text-white disabled:cursor-not-allowed disabled:opacity-50">
+                {hex && <span aria-hidden className={`size-3.5 rounded-full border ${pressed ? "border-white/70" : "border-black/10"}`} style={{ backgroundColor: hex }} />}
+                {value}{status && <span className="text-xs">{status}</span>}
+              </button>
+            ))}
+          </div>
+          {label === "사이즈" && children}
         </div>
       ))}
       {current && (partial || groups.some(group => group.buttons.some(b => b.status))) && (

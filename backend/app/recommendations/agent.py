@@ -341,6 +341,14 @@ def _unknown_ingredients(names: list[str]) -> list[str]:
         return [name for name in names if normalize_name(name) not in aliases]
 
 
+def _drop_excluded(names: list[str], excluded: list[str]) -> list[str]:
+    """닭과 닭고기처럼 이름이 달라도 같은 원료면 뺀다."""
+    with Session(engine) as db:
+        aliases = load_alias_map(db)
+    codes = {aliases.get(normalize_name(name)) for name in excluded} - {None}
+    return [name for name in names if aliases.get(normalize_name(name)) not in codes]
+
+
 def _read_shopping_result(
     context: TurnContext, scope: SearchScope, check_deadline: Callable[[], None] | None,
 ) -> RecommendationResultView:
@@ -689,7 +697,9 @@ def _product_facts(item: EvaluatedProductView) -> dict:
     return {k: v for k, v in facts.items() if v is not None and v != []}
 
 
-async def _verify_ingredient_limits(previous: SearchState, state: SearchState) -> SearchState:
+async def _verify_ingredient_limits(
+    previous: SearchState, state: SearchState, pet: PetRead | None,
+) -> SearchState:
     if state.unresolved_constraint and not state.pending_override:
         return state
 
@@ -706,7 +716,22 @@ async def _verify_ingredient_limits(previous: SearchState, state: SearchState) -
             "unresolved_constraint": reason, "pending_override": None,
         })
     state.ingredient_limits = limits
+    # 전에 포함하라고 한 원료라도 나중에 제외하거나 알레르기로 알리면 더는 요구하지 않는다.
+    excluded = [*limits, *(a.name for a in pet.allergies)] if pet else limits
+    if excluded and state.scope and previous.scope and previous.scope.required_ingredients:
+        earlier = previous.scope.required_ingredients
+        kept = await to_thread(_drop_excluded, earlier, excluded)
+        state.scope.required_ingredients = [
+            name for name in state.scope.required_ingredients
+            if name in kept or name not in earlier
+        ]
     return state
+
+
+def _shared_limits(turn: ShoppingTurn) -> list[str]:
+    """제외 원료는 품목이 아니라 대화 전체에 유지한다."""
+    states = [turn.state, *(item.state for item in turn.items.values())]
+    return list(dict.fromkeys(name for state in states for name in state.retained_ingredients()))
 
 
 def _item_quote(turn: ShoppingTurn, request: SearchRequest) -> str | None:
@@ -750,7 +775,7 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
     quote = _item_quote(turn, request)
     search = turn.items.get(quote) if quote else turn.search
     if search is None:
-        search = ItemSearch(SearchState(ingredient_limits=turn.state.retained_ingredients()))
+        search = ItemSearch(SearchState(ingredient_limits=_shared_limits(turn)))
 
     observation = await _search_one(turn, search, request)
     if quote:
@@ -778,7 +803,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
             plan = exploration_scope(scope, request, turn.context.categories)
     except SearchArgumentError as error:
         raise ModelRetry(str(error)) from error
-    search.state = await _verify_ingredient_limits(previous, state)
+    search.state = await _verify_ingredient_limits(previous, state, turn.context.session_pet)
     if search.state.unresolved_constraint:
         search.answer = TurnDraft(search.state.unresolved_constraint)
         return {"error": search.answer.reply}
@@ -787,6 +812,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
         search.answer = TurnDraft("어떤 상품을 찾으시나요?")
         return {"searched": False, "missing": "search_target"}
 
+    plan.required_ingredients = search.state.scope.required_ingredients.copy()
     search.requirements = request.requirements()
     return await _observe_search(turn, search, plan)
 
@@ -889,6 +915,7 @@ def _finish_items(
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
+    used = set()
     for item in turn.items.values():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
@@ -899,7 +926,16 @@ def _finish_items(
             continue
         cards = [card for card in selected if card.product_id in item.candidates]
         checks, excluded = answer.result.needs_check[:3], answer.result.excluded[:3]
-        journey.remember_search(scope, [*cards, *checks, *excluded], previous_scope=None)
+        # 같은 품목을 다시 찾으면 기존 행을 바꾼다. 이번 턴에 채운 행은 서로 덮지 않는다.
+        key = next((k for k, old in journey.searches.items() if k not in used
+                    and (old.category_code, old.query) == (scope.category_code, scope.query)), None)
+        if key:
+            journey.active_key = key
+        journey.remember_search(
+            scope, [*cards, *checks, *excluded],
+            previous_scope=journey.searches[key] if key else None,
+        )
+        used.add(journey.active_key)
         if answer.asked_chest:
             pending_key = journey.active_key
         result.needs_check.extend(checks)
@@ -1376,9 +1412,13 @@ async def _apply_shopping_answer(
     previous = turn.previous
     answer = await _resolve_turn_answer(turn, output, journey)
     if not turn.answer and turn.state is not previous:
-        turn.search.state = await _verify_ingredient_limits(previous, turn.state)
+        turn.search.state = await _verify_ingredient_limits(
+            previous, turn.state, turn.context.session_pet,
+        )
         if turn.state.unresolved_constraint:
             answer = TurnDraft(turn.state.unresolved_constraint)
+    if turn.items:
+        turn.state.ingredient_limits = _shared_limits(turn)
 
     state = turn.state
     # 직전 질문에 대한 동의만 유효하다. 새로 제안한 예외는 다음 턴까지 둔다.

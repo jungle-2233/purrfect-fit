@@ -13,9 +13,9 @@ function canPick({ category, isSoldOut, size }: ShoppingProduct) {
     && size.recommendedSizeId !== null && size.availability === "available";
 }
 
-/** 체크를 보여 줄 상품. 확인이 필요한 것 중에서는 먹는 상품만 직접 골라 담을 수 있다. */
+/** 체크를 보여 줄 상품. 확인이 필요한 상품은 품절만 아니면 옵션을 직접 골라 담을 수 있다. */
 export function pickable({ recommended, needsCheck }: Result): ShoppingProduct[] {
-  return [...recommended, ...needsCheck.filter(({ category }) => previewOf(category) === "eat")].filter(canPick);
+  return [...recommended.filter(canPick), ...needsCheck.filter(({ isSoldOut }) => !isSoldOut)];
 }
 
 /** 답변이 처음 왔을 때 골라 둘 상품. 비슷한 상품을 여러 개 담지 않게 맨 위 하나만 고르고, 확인이 필요한 상품은 고르지 않는다. */
@@ -29,6 +29,13 @@ export function optionToAdd(options: ProductOption[], sizeId: string | null, sel
   const matches = selected !== undefined ? options.filter(option => option.name === selected)
     : options.filter((option) => option.sizeId === sizeId);
   return matches.length === 1 && matches[0].stock > 0 ? matches[0] : null;
+}
+
+/** 확인이 필요한 상품에서 담을 옵션. 직접 고르기 전에는 추천 사이즈나 하나뿐인 옵션만 정해 둔다. */
+export function checkedOption(options: ProductOption[], sizeId: string | null, pickedId?: string): ProductOption | null {
+  if (pickedId !== undefined) return options.find(({ optionId, stock }) => optionId === pickedId && stock > 0) ?? null;
+  if (options.length === 1) return optionToAdd(options, options[0].sizeId);
+  return sizeId ? optionToAdd(options, sizeId) : null;
 }
 
 /** 담아 둔 금액에 고른 상품을 더했을 때 무료배송까지 남은 금액과 채운 비율 */

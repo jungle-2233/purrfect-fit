@@ -7,12 +7,13 @@ import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, RowPick, ShoppingRow, ShoppingTurnResponse } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { firstPicks, pickable, previewOf } from "../bag";
+import { checkedOption, firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
 import { BagTotal } from "./BagTotal";
 import { BagOrder } from "./BagOrder";
+import { CheckOptions } from "./CheckOptions";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 function emptyText(turn: Turn): string {
@@ -76,10 +77,11 @@ function StockRows({ stock, answer, onApprove, previewFor }: {
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
 export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove, selectionNotice }: BagPanelProps) {
-  const [checked, setChecked] = useState<string[] | null>(null); // 서버가 기억하지 않는 상품(확인이 필요한 먹거리)의 선택
+  const [checked, setChecked] = useState<string[] | null>(null); // 서버가 기억하지 않는 상품(확인이 필요한 상품)의 선택
   const [added, setAdded] = useState<string[]>([]); // 장바구니에 담아 체크를 푼 상품
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
+  const [checkedIds, setCheckedIds] = useState<Record<string, string>>({}); // 확인이 필요한 상품에서 직접 고른 옵션
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
   const table = answer?.table ?? [];
@@ -111,17 +113,32 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       },
     };
   }
-  const options = new Map(chosen.filter(item => hasTryOnColors(item.productId)).map(item => {
+  const checking = chosen.filter(item => needsCheck.includes(item));
+  const checkCatalog = useProducts(checking.map(item => item.productId));
+  const checkOf = ({ productId, size }: ShoppingProduct) => {
+    const product = checkCatalog.products.find(one => one.productId === productId);
+    const option = product && !product.soldOut ? checkedOption(product.options, size.recommendedSizeId, checkedIds[productId]) : null;
+    return { product, option };
+  };
+  const options = new Map([...checking.map(item => [item.productId, checkOf(item).option?.name ?? ""] as const),
+    ...chosen.filter(item => !checking.includes(item) && hasTryOnColors(item.productId)).map(item => {
     const { color, size } = selection(item);
     const product = details.get(item.productId);
     return [item.productId, catalog.ready && product ? wornOption(product, color, size) : ""] as const;
-  }));
+  })]);
   const missing = chosen.find(item => options.get(item.productId) === "");
-  const garments = chosen.filter(item => item.category === "clothes");
+  const garments = chosen.filter(item => item.category === "clothes" && !checking.includes(item));
   const orderGarment = garments.length === 1 ? garments[0] : undefined;
   const previewOnly = catalog.products.some(item => options.has(item.productId) && !hasSaleColors(item));
-  const prompt = !missing ? "" : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
+  const prompt = !missing ? "" : checking.includes(missing) ? checkPrompt(missing) : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
     : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} 구매 옵션 없음`;
+  function checkPrompt(item: ShoppingProduct) {
+    const { product } = checkOf(item);
+    if (!product && !checkCatalog.ready) return "옵션 확인 중…";
+    if (checkCatalog.error) return "옵션 확인 실패";
+    if (!product || product.soldOut) return `${item.name} 구매 옵션 없음`;
+    return hasSaleColors(product) ? "색상과 사이즈를 골라 주세요" : `${product.option === "사이즈" ? "사이즈를" : "옵션을"} 골라 주세요`;
+  }
   const isEmpty = !stock?.cards.length && !recommended.length && !needsCheck.length;
   const allergyNotice = <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered}
     isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />;
@@ -203,7 +220,15 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           <section className="space-y-3 pt-1">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
             {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
-            <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
+            <ul className="space-y-2.5">{needsCheck.map((item) => {
+              const { product, option } = checkOf(item);
+              return (
+                <BagRow key={item.productId} {...row(item)} needsCheck>
+                  {product && checking.includes(item) && <CheckOptions product={product} choice={option?.optionId}
+                    onSelect={(optionId) => setCheckedIds(prev => ({ ...prev, [item.productId]: optionId }))} />}
+                </BagRow>
+              );
+            })}</ul>
           </section>
         )}
         {excluded.length > 0 && (
@@ -226,7 +251,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         <div className="shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3">
           <BagTotal chosen={chosen} options={options} />
           {previewOnly && <p className="text-sm">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
-          {catalog.error && <button type="button" onClick={catalog.retry}>상품 옵션 다시 불러오기</button>}
+          {(catalog.error || checkCatalog.error) && <button type="button" onClick={catalog.error ? catalog.retry : checkCatalog.retry}>상품 옵션 다시 불러오기</button>}
           <button
             type="button"
             disabled={!bag.ready || !!missing || chosen.length === 0}
