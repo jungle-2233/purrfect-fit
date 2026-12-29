@@ -11,7 +11,7 @@ import { SizeNote } from "./SizeNote";
 // 옷을 바꿀 때마다 사이즈·색상 칸이 사라졌다 나타난다. 가운데 정렬이면 그때마다 이름이 위아래로 움직여서 위쪽을 고정한다.
 // 넓은 화면의 150px은 보통 카드 높이의 절반이라 거의 가운데로 보이고, 좁은 화면의 277px은 색상까지 있는 카드의 높이다.
 const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(50%-150px)] lg:before:shrink-0";
-const CART_BUTTON = "h-[52px] rounded-full px-7 text-[15px] font-bold";
+const ACTION = "h-[52px] rounded-full px-5 text-[15px] font-bold whitespace-nowrap";
 
 /** 첫 화면 오른쪽: 지금 입은(입히지 못했으면 방금 누른) 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
 export function WornCard({ worn, petName, tryOn, onTakeOff }: {
@@ -85,31 +85,33 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
               </span>
             </div>
           )}
-          {error ? <button type="button" onClick={retry}>상품 옵션 다시 불러오기</button>
+        </>
+      ) : (
+        <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">{tryOn.failure ?? "옷을 입히는 중이에요."}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {outfit && (
+          error ? <button type="button" onClick={retry}>상품 옵션 다시 불러오기</button>
             : !ready || isPickedSoldOut ? (
-              <button type="button" disabled className={`${CART_BUTTON} self-start bg-white/40 text-foreground-muted`}>
+              <button type="button" disabled className={`${ACTION} bg-white/40 text-foreground-muted`}>
                 {ready ? "품절" : "재고 확인 중…"}
               </button>
             )
             : !saleOption ? <p role="status">이 옵션은 구매할 수 없어요.</p>
             : <AddToCartButton
-            key={`${worn.productId} ${saleOption}`}
-            productId={worn.productId}
-            option={saleOption}
-            name={`${name} ${saleOption}`}
-            label="장바구니에 담기"
-            className={`${CART_BUTTON} bg-brand text-white transition hover:bg-brand-hover disabled:opacity-60`}
-          />}
-        </>
-      ) : (
-        <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">{tryOn.failure ?? "옷을 입히는 중이에요."}</p>
-      )}
-      {tryOn.failure && (
-        <ProductDialogButton key={`${worn.productId} 자세히`} productId={worn.productId}
-          className="flex h-[52px] items-center justify-center rounded-full bg-white/60 px-7 text-[15px] font-bold text-brand transition hover:bg-white/90">
-          상품 자세히 보기
+                key={`${worn.productId} ${saleOption}`}
+                productId={worn.productId}
+                option={saleOption}
+                name={`${name} ${saleOption}`}
+                label="장바구니 담기"
+                className={`${ACTION} bg-brand text-white transition hover:bg-brand-hover disabled:opacity-60`}
+              />
+        )}
+        <ProductDialogButton key={`${worn.productId} 상세보기`} productId={worn.productId}
+          className={`${ACTION} bg-white/60 text-brand transition hover:bg-white/90`}>
+          <span className="sr-only">{name} </span>상세보기
         </ProductDialogButton>
-      )}
+      </div>
       {onTakeOff && (
         <button type="button" onClick={onTakeOff} className="-mt-2 min-h-11 self-start text-[14px] font-bold text-brand hover:underline">
           벗기기

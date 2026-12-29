@@ -40,7 +40,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
     <li className={`relative flex flex-col gap-3 rounded-[22px] p-3 transition ${pick?.isPicked ? "bg-white/80" : "bg-white/45"}`}>
       <div className="flex gap-3">
         <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
-        <div className={`flex min-w-0 flex-1 flex-col gap-1 ${pick ? "pr-9" : ""}`}>
+        <div className={`flex min-w-0 flex-1 flex-col gap-1.5 ${pick ? "pr-9" : ""}`}>
           <p className="text-[14px] font-bold leading-[1.35] text-foreground">
             {stockVerdict && `${{ recommended: "추천", needs_check: "확인 필요", excluded: "제외" }[stockVerdict]} · `}
             {item.name}
@@ -48,7 +48,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
           {badge && (
             <p className={`flex items-center gap-1 self-start rounded-full px-2.5 py-1 text-[12px] leading-[1.4] font-bold ${badge.isSafe ? "bg-safe-soft text-safe" : "bg-warn-soft text-warn"}`}>
               {badge.isSafe && (
-                <svg aria-hidden viewBox="0 0 18 18" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                <svg aria-hidden viewBox="0 0 18 18" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                   <path d="m3.5 9.5 3.6 3.6 7.4-8" />
                 </svg>
               )}
@@ -58,7 +58,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
           {notes.map((note) => (
             <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
           ))}
-          <p className="mt-auto text-[15px] font-bold tabular-nums">{won(item.price)}</p>
+          <p className="mt-auto text-[15px] leading-[1.2] font-bold tabular-nums">{won(item.price)}</p>
         </div>
       </div>
       {pick?.isPicked && variant && variant.choices.length > 0 && (

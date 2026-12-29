@@ -29,6 +29,7 @@ from app.products.service import get_product, save_ingredients
 from app.size_verdicts.service import judge_product
 from app.snack_verdicts.service import judge_allergy
 from app.users.models import User
+from scripts import demo_product_backup as backup
 
 KST = timezone(timedelta(hours=9))
 WISE = UUID("5b4e1281-9a46-4875-a379-c5d4f50f1d32")
@@ -97,7 +98,11 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
     label = " ".join([product.name, product.brand, *(product.tags or [])])
     if re.search(r"고양이|냥이|캣|키튼|키텐|feline|kitten|(?<![a-z])cats?(?![a-z])", label, re.I):
         return False
-    if key in (WISE, SALMON, UNCLEAR, CHICKEN) and "성견용" not in product.name:
+    if (
+        key in (WISE, SALMON, UNCLEAR, CHICKEN)
+        and product_id not in backup.FOODS
+        and "성견용" not in product.name
+    ):
         return False
     pet = PetRead(
         pet_id=KONG,
@@ -117,7 +122,11 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
             )
         ).all()
     else:
-        options = [o for o in product.options if key == UNCLEAR or o.name == labels[key]]
+        options = [
+            o
+            for o in product.options
+            if product_id in backup.FOODS or key == UNCLEAR or o.name == labels[key]
+        ]
     if not options or (key not in (UNCLEAR, COAT) and len(options) != 1):
         return False
     if not allow_empty and not any(o.stock > 0 for o in options):
@@ -151,17 +160,38 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
     if key == WISE:
         return verdict == "has" and bool(re.search(r"닭고기45%", raw))
     if key == CHICKEN:
-        return verdict == "has" and "닭고기" in raw
+        return verdict == "has" and (
+            "닭고기" in raw or (product_id == backup.CHICKEN_ID and "치킨" in raw)
+        )
     if key == SALMON:
         return verdict == "safe" and "연어" in product.name and "연어" in raw and "닭" not in raw
     return verdict == "unknown" and "동물성단백질" in raw and "닭" not in raw
 
 
-def resolve(*, shared: bool) -> dict[UUID, UUID]:
+def food_option(db: Session, pid: UUID, label: str) -> ProductOption:
+    if pid not in backup.FOODS:
+        return option(db, pid, label)
+    return db.scalars(
+        select(ProductOption).filter_by(product_id=pid, is_active=True).with_for_update()
+    ).one()
+
+
+def resolve(*, shared: bool, reuse: bool = False) -> dict[UUID, UUID]:
     # 공유 DB는 지정된 두 의류만 재사용한다. 품절이나 누락 시 대체 상품을 만들지 않는다.
     selected = {key: key for key in PRODUCTS}
     if shared:
         selected.update({key: original for original, key in COPIES.items() if key in (COAT, VEST)})
+    if reuse:
+        if not shared:
+            raise ValueError("기존 사료는 명시한 공유 대상에서만 재사용합니다.")
+        selected.update(
+            {
+                WISE: backup.WISE_ID,
+                CHICKEN: backup.CHICKEN_ID,
+                SALMON: backup.SALMON_ID,
+                UNCLEAR: backup.UNCLEAR_ID,
+            }
+        )
     return selected
 
 
@@ -171,6 +201,8 @@ def add_products(db: Session, selected: dict[UUID, UUID]) -> None:
     for key, pid in selected.items():
         if key != pid and not matches(db, key, pid):
             raise ValueError(f"기존 의류 누락 또는 조건 불일치 {pid}")
+    if not missing:
+        return
     rows = [
         p.model_copy(update={"product_id": key}) for key, p in sources.items() if key in missing
     ]
@@ -233,7 +265,7 @@ def add_history(db: Session, user: User, now: datetime, selected: dict[UUID, UUI
                 .with_for_update(of=ProductOption)
             ).one()
         else:
-            chosen = option(db, selected[key], label)
+            chosen = food_option(db, selected[key], label)
         price = product.price + chosen.extra_price
         fee = shipping_fee(price)
         # 과거 주문은 시연 시작 재고에 이미 반영된 것으로 취급한다.
@@ -269,10 +301,10 @@ def add_history(db: Session, user: User, now: datetime, selected: dict[UUID, UUI
         )
 
 
-def seed(db: Session, now: datetime, *, shared: bool = False) -> None:
+def seed(db: Session, now: datetime, *, shared: bool = False, reuse: bool = False) -> None:
     email = SHARED_EMAIL if shared else TEST_EMAIL
     if db.get(Pet, KONG):
-        demo_pet(db, shared=shared)
+        demo_pet(db, shared=shared, reuse=reuse)
         print("이미 적재됨. 시연을 다시 시작하려면 reset을 사용하세요.")
         return
     if db.scalar(select(User.id).where(User.email == email)) or db.scalar(
@@ -315,18 +347,18 @@ def seed(db: Session, now: datetime, *, shared: bool = False) -> None:
             allergy_status="none",
         )
     )
-    selected = resolve(shared=shared)
+    selected = resolve(shared=shared, reuse=reuse)
     add_products(db, selected)
     add_history(db, user, now, selected)
     db.flush()
 
 
-def demo_pet(db: Session, *, shared: bool = False) -> Pet:
+def demo_pet(db: Session, *, shared: bool = False, reuse: bool = False) -> Pet:
     email = SHARED_EMAIL if shared else TEST_EMAIL
     pet = db.get(Pet, KONG, with_for_update=True)
     if not pet or pet.name != "콩이" or db.get_one(User, pet.user_id).email != email:
         raise ValueError("이 스크립트로 만든 전용 시연 계정과 콩이가 필요합니다.")
-    selected = resolve(shared=shared)
+    selected = resolve(shared=shared, reuse=reuse)
     if not all(matches(db, key, pid, allow_empty=True) for key, pid in selected.items()):
         raise ValueError("시연 상품이 누락됐거나 변경됐습니다.")
     if set(db.scalars(select(Pet.id).where(Pet.user_id == pet.user_id))) != {KONG}:
@@ -347,8 +379,8 @@ def demo_pet(db: Session, *, shared: bool = False) -> Pet:
         .join(OrderItem, OrderItem.order_id == Order.id)
         .where(Order.user_id == pet.user_id, Order.idempotency_key.in_(HISTORY.values()))
     ).all()
-    wise = option(db, selected[WISE], "1.3kg")
-    food_history = (HISTORY[WISE], selected[WISE], wise.id, "1.3kg", "delivered")
+    wise = food_option(db, selected[WISE], "1.3kg")
+    food_history = (HISTORY[WISE], selected[WISE], wise.id, wise.name, "delivered")
     if len(history) != 2 or food_history not in history or not coat_history.intersection(history):
         raise ValueError("시연 구매 이력이 누락됐거나 변경됐습니다.")
     return pet
@@ -402,12 +434,12 @@ def restore_stock(db: Session) -> None:
     print(f"시연 와이즈테일 1.3kg 재고 0 → {stock}")
 
 
-def reset(db: Session, *, shared: bool = False) -> None:
-    pet = demo_pet(db, shared=shared)
+def reset(db: Session, *, shared: bool = False, reuse: bool = False) -> None:
+    pet = demo_pet(db, shared=shared, reuse=reuse)
     orders = db.scalars(select(Order).where(Order.user_id == pet.user_id).with_for_update()).all()
     # 대본 마지막 주문과 정확히 일치하는 경우만 되돌린다.
-    selected = resolve(shared=shared)
-    salmon = option(db, selected[SALMON], "1kg")
+    selected = resolve(shared=shared, reuse=reuse)
+    salmon = food_option(db, selected[SALMON], "1kg")
     vest = option(db, selected[VEST], "M")
     expected = {(salmon.product_id, salmon.id, 1, 28000), (vest.product_id, vest.id, 1, 39000)}
     for order in orders:
@@ -436,7 +468,8 @@ def reset(db: Session, *, shared: bool = False) -> None:
         ):
             raise ValueError("시연 외 알레르기가 있어 초기화를 중단합니다.")
         db.delete(allergy)
-    restore_stock(db)
+    if not reuse:
+        restore_stock(db)
     pet.chest_cm = 40
     pet.allergy_status = "none"
     # 프로필 변화 기능이 배포된 DB에서만 시연 기록을 정리한다.
@@ -450,11 +483,25 @@ def reset(db: Session, *, shared: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("seed", "sold-out", "reset"))
+    parser.add_argument(
+        "action", choices=("seed", "sold-out", "reset", "backup", "reuse", "restore", "verify")
+    )
     parser.add_argument("--apply", action="store_true", help="생략하면 검증 후 롤백")
     parser.add_argument("--shared-target", help="공유 DB 호스트:포트/DB명")
     parser.add_argument("--allow-visible-products", action="store_true")
+    parser.add_argument("--snapshot", help="홈 디렉터리에 보관하는 백업 이름")
+    parser.add_argument("--isolated", action="store_true", help="일반 사용자의 접근 차단 확인")
     args = parser.parse_args()
+    if args.action in ("backup", "reuse", "restore", "verify") and not args.snapshot:
+        parser.error("--snapshot 백업 이름이 필요합니다.")
+    if args.snapshot is not None:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", args.snapshot) or not args.shared_target:
+            parser.error("백업 이름과 --shared-target을 확인하세요.")
+        if args.action in ("seed", "sold-out"):
+            parser.error("기존 상품 모드에서 seed와 sold-out은 지원하지 않습니다.")
+        if args.action == "reuse" and args.apply and not args.isolated:
+            parser.error("일반 사용자 접근 차단을 확인한 뒤 --isolated를 지정하세요.")
+        path = backup.DIRECTORY / f"{args.snapshot}.json"
     shared = args.shared_target is not None
     if shared:
         url = engine.url
@@ -477,13 +524,29 @@ def main() -> None:
             raise ValueError("전용 DB가 아닙니다.")
         db.execute(text("SET LOCAL lock_timeout = '5s'"))
         db.execute(text("SELECT pg_advisory_xact_lock(55482, 371)"))
-        if args.action == "seed":
-            seed(db, datetime.now(KST), shared=shared)
+        if args.action == "backup":
+            backup.backup(db, args.shared_target, path)
+            print("원본 및 변경 계획 저장", path)
+            return
+        reuse = bool(args.snapshot)
+        if reuse:
+            state = backup.transition(db, args.shared_target, path, args.action)
+            print("상품 상태", state)
+            if args.action in ("verify", "restore"):
+                if args.action == "restore":
+                    if args.apply:
+                        db.commit()
+                        print("상품 원본 복구 완료")
+                    else:
+                        print("복구 모의 실행 완료. 저장하지 않았습니다.")
+                return
+        if args.action in ("seed", "reuse"):
+            seed(db, datetime.now(KST), shared=shared, reuse=reuse)
         elif args.action == "sold-out":
             sold_out(db, shared=shared, apply=args.apply)
         else:
-            reset(db, shared=shared)
-        pet = demo_pet(db, shared=shared)
+            reset(db, shared=shared, reuse=reuse)
+        pet = demo_pet(db, shared=shared, reuse=reuse)
         print(f"콩이 {pet.chest_cm}cm / 알레르기 {pet.allergy_status}")
         for order in db.scalars(select(Order).where(Order.user_id == pet.user_id)):
             print(order.created_at, order.total, order.id)

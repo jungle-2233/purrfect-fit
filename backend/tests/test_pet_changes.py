@@ -296,3 +296,61 @@ def test_other_owner_and_other_talk_cannot_touch_it(client, db, pet, talk):
     assert talk.void(chest).status_code == 404
     body = {**params, "changes": [{"changeId": chest["changeId"]}]}
     assert client.post(f"{talk.url}/save", json=body).status_code == 404
+    assert client.get(f"/api/pets/{pet['petId']}/follow-up").status_code == 404
+
+
+def ago(days):
+    return str(TODAY - timedelta(days=days))
+
+
+@pytest.fixture
+def follow_up(client, pet):
+    def read():
+        response = client.get(f"/api/pets/{pet['petId']}/follow-up")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return read
+
+
+def test_weight_change_is_asked_again_from_the_14th_day(talk, follow_up):
+    assert follow_up() is None
+    talk.save(talk.say("weight_loss", happenedOn=ago(13)))
+    assert follow_up() is None
+
+    gain = talk.say("weight_gain", happenedOn=ago(14))
+    assert follow_up() is None  # 저장하지 않았다
+    talk.save(gain)
+    assert follow_up() == {
+        "changeId": gain["changeId"], "kind": "weight_gain", "saidOn": ago(14), "days": 14
+    }
+    talk.void(gain)
+    assert follow_up() is None
+
+
+def test_day_it_was_said_is_used_when_the_day_is_unknown(db, talk, follow_up):
+    loss = talk.say("weight_loss")
+    talk.save(loss)
+    row = db.get(PetChange, UUID(loss["changeId"]))
+    row.created_at -= timedelta(days=13)
+    db.commit()
+    assert follow_up() is None
+    row.created_at -= timedelta(days=1)
+    db.commit()
+    assert (follow_up()["saidOn"], follow_up()["days"]) == (ago(14), 14)
+
+
+def test_only_a_later_saved_weight_stops_the_question(talk, follow_up):
+    old = talk.say("weight_loss", happenedOn=ago(30))
+    recent = talk.say("weight_gain", happenedOn=ago(20))
+    talk.save(old, recent, talk.say("weight_kg", value=5, happenedOn=ago(25)))
+    talk.save(talk.say("chest_cm", value=38, happenedOn=ago(1)))
+    assert follow_up()["changeId"] == recent["changeId"]  # 가장 최근 변화보다 먼저 쟀다
+
+    talk.save(talk.say("weight_kg", value=4.8))
+    assert follow_up()["changeId"] == recent["changeId"]  # 언제 쟀는지 모른다
+
+    weight = talk.say("weight_kg", value=4.5, happenedOn=ago(1))
+    assert follow_up()["changeId"] == recent["changeId"]  # 저장하지 않았다
+    assert talk.save(weight)[0]["status"] == "saved"
+    assert follow_up() is None

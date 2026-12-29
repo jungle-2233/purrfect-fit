@@ -24,6 +24,15 @@ export function firstPicks(answer: Answer | null): string[] {
   return first ? [first.productId] : [];
 }
 
+type Picks<A> = { answer: A; ids: string[] } | null;
+
+/** 담은 상품만 체크를 푼다. before는 담기를 누를 때의 선택이고, 그 뒤 새 답변에서 다시 고른 것은 건드리지 않는다. */
+export function picksAfterAdd<A>(now: Picks<A>, before: Picks<A>, answer: A, ids: string[], added: string[]): Picks<A> {
+  if (now !== before && now?.answer !== answer) return now;
+  const current = now?.answer === answer ? now.ids : ids;
+  return { answer, ids: current.filter((id) => !added.includes(id)) };
+}
+
 /** 선택한 색상·사이즈를 우선한다. 사이즈 없는 먹거리는 단일 옵션만 담는다. */
 export function optionToAdd(options: ProductOption[], sizeId: string | null, selected?: string): ProductOption | null {
   const matches = selected !== undefined ? options.filter(option => option.name === selected)
