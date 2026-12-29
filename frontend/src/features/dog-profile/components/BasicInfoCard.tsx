@@ -5,12 +5,12 @@ import { Card, ErrorText } from "@/components/Card";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { TextField } from "@/components/TextField";
 
-type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField };
+type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField; isNew?: boolean };
 
-export function BasicInfoCard({ form, errors, setField }: Props) {
+export function BasicInfoCard({ form, errors, setField, isNew = false }: Props) {
   return (
     <Card title="기본 정보">
-      <p className="-mt-2 mb-3 text-[13px] text-(--sub)">이름만 넣어도 저장할 수 있어요.</p>
+      <p className="-mt-2 mb-3 text-[13px] text-(--sub)">{isNew ? "이름은 꼭 넣고, 나머지는 모르면 비워 두세요." : "이름만 넣어도 저장할 수 있어요."}</p>
       <div className="grid grid-cols-2 gap-3">
         <TextField id="name" label="이름 (필수)" placeholder="이름을 입력해 주세요" value={form.name} error={errors.name} onChange={(value) => setField("name", value)} />
         <BreedSelect value={form.breed} onChange={(value) => setField("breed", value)} />

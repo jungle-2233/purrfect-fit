@@ -3,7 +3,11 @@ import { imagesOf, imageUrlOf, setImage } from "@/entities/pet/images";
 import type { AllergyStatus, DogProfile, DogProfileInput, PetAllergy, PetImage, PetImageAngle } from "@/entities/pet/types";
 import type { OnboardingClosingCopy, OnboardingDraft, OnboardingNeed, SizeTierOption } from "./types";
 
-export const NEED_ORDER: OnboardingNeed[] = ["size", "allergy", "photo"];
+/** 둘 다 답해야 마칠 수 있다. */
+export const NEED_ORDER: OnboardingNeed[] = ["size", "allergy"];
+
+/** 품종을 모른다고 답한 값. 안 고른 것과 구분하고, 저장할 때는 null로 바꾼다. */
+export const UNKNOWN_BREED = "unknown";
 
 export const DEFAULT_INGREDIENTS = ["닭고기", "소고기", "연어", "곡물", "유제품"] as const;
 
@@ -19,15 +23,16 @@ export const BRIDGE_DURATION_MS = 1900;
 export function createInitialOnboardingDraft(): OnboardingDraft {
   return {
     name: "",
-    needs: [],
-    activeSection: null,
+    breed: "",
+    activeSection: "size",
     doneSections: {},
     sizeTierIdx: null,
-    exactKg: null,
+    weightText: "",
     sliderDisplayKg: 4.5,
     selectedAllergies: [],
     customAllergies: [],
     allergyChoice: "idle",
+    shownAllergies: [],
     discomfortNote: "",
     images: [],
     savedImages: null,
@@ -52,14 +57,11 @@ export function changePhoto(draft: OnboardingDraft, angle: PetImageAngle, imageU
   };
 }
 
-/** 사진을 건너뛰면 이번에 바꾼 것을 버리고 저장된 사진으로 되돌린다. */
-export function skipPhotos(draft: OnboardingDraft): OnboardingDraft {
-  return { ...draft, images: draft.savedImages ?? [], changedAngles: [], photoConfirmed: false };
-}
-
 /** 사진 일부만 저장됐을 때. 저장된 사진은 다시 보내지 않고, 실패한 방향만 바꾼 것으로 남긴다. */
 export function keepFailedPhotos(draft: OnboardingDraft, { profile, images, angles }: PhotoSaveError): OnboardingDraft {
-  return { ...draft, images, savedImages: profile.images, changedAngles: angles };
+  // 고른 원료는 이미 저장됐다. 다시 저장하기 전에 빼면 지워지게 한다.
+  const shownAllergies = [...draft.shownAllergies, ...collectExcludedAllergies(draft)];
+  return { ...draft, images, savedImages: profile.images, changedAngles: angles, shownAllergies };
 }
 
 export function getDisplayPetName(name: string): string {
@@ -74,18 +76,21 @@ export function resolveSizeTierIndexForKg(kg: number): number {
   return 3;
 }
 
-export function sortNeedsByFlow(needs: OnboardingNeed[]): OnboardingNeed[] {
-  return NEED_ORDER.filter((need) => needs.includes(need));
+/** 빠졌거나 잘못 적은 것을 알리는 문구. 다 됐으면 null이다. */
+export function sectionError(draft: OnboardingDraft, need: OnboardingNeed): string | null {
+  if (need === "allergy") {
+    return draft.allergyChoice === "idle" ? "피하는 재료를 고르거나 ‘딱히 없어요’, ‘잘 모르겠어요’ 중 하나를 골라 주세요." : null;
+  }
+  const text = draft.weightText.trim();
+  if (!text) return "정확한 몸무게(kg)를 입력해 주세요.";
+  return /^\d+(\.\d{1,2})?$/.test(text) && Number(text) > 0
+    ? null
+    : "몸무게는 0보다 큰 숫자로, 소수점 둘째 자리까지 입력해 주세요. 예: 4.25";
 }
 
-export function getNeedsCtaLabel(count: number): string {
-  if (count <= 0) return "다음";
-  return count >= 3 ? `${count}개 설정하기` : `${count}개만 설정하기`;
-}
-
-export function getStackHeaderCopy(petName: string, count: number): string {
-  if (count <= 1) return `${petName}, 이것만 알려주세요`;
-  return count >= 3 ? `고르신 ${count}가지 가볍게 볼게요` : `고르신 ${count}가지만 가볍게 볼게요`;
+/** 이 항목 말고 더 채워야 하는 항목. 없으면 이 항목이 마지막이다. */
+export function nextSection(draft: OnboardingDraft, need: OnboardingNeed): OnboardingNeed | undefined {
+  return NEED_ORDER.find((item) => item !== need && (!draft.doneSections[item] || sectionError(draft, item) !== null));
 }
 
 export function collectExcludedAllergies(draft: OnboardingDraft): string[] {
@@ -101,61 +106,43 @@ export function resolveAllergyStatus(draft: OnboardingDraft): AllergyStatus {
 
 export function getSectionSummary(draft: OnboardingDraft, need: OnboardingNeed): string {
   if (!draft.doneSections[need]) return "대기";
+  if (sectionError(draft, need)) return "다시 확인해 주세요";
+  if (need === "size") return `${Number(draft.weightText)}kg`;
 
-  if (need === "size") {
-    if (draft.exactKg !== null) return `${draft.exactKg.toFixed(1)}kg (상세 입력)`;
-    if (draft.sizeTierIdx !== null) {
-      const tier = SIZE_TIERS[draft.sizeTierIdx];
-      return `${tier.label} (${tier.rangeLabel})`;
-    }
-    return "미확인 (비워둠)";
-  }
-
-  if (need === "allergy") {
-    const excluded = collectExcludedAllergies(draft);
-    const parts: string[] = [];
-    if (excluded.length > 0) parts.push(`${excluded.join(", ")} 제외`);
-    else if (draft.allergyChoice === "none") parts.push("딱히 없음");
-    if (draft.discomfortNote.trim()) parts.push("메모 있음");
-    return parts.length > 0 ? parts.join(" · ") : "미확인 (비워둠)";
-  }
-
-  return imageUrlOf(draft.images, "front") ? "사진 등록됨 · 3D 준비 중" : "나중에 올리기";
+  const excluded = collectExcludedAllergies(draft);
+  const answer = draft.allergyChoice === "none" ? "딱히 없음" : "잘 모르겠어요";
+  return excluded.length > 0 ? `${excluded.join(", ")} 제외` : answer;
 }
 
 /**
- * 확정된 값만 정직하게 옮긴다.
- * - 대략 구간만 선택한 경우 weightKg는 추측하지 않고 null로 둔다.
- * - 알레르기를 건너뛴 경우 unknown을 유지한다.
- * - 고른 원료는 저장된 원료에 더한다. 코드는 서버가 이름으로 찾는다.
+ * sectionError가 없는 값만 넣는다.
+ * - 알레르기 상태는 보호자가 고른 답을 따른다. 저장된 원료가 지워지면 저장하기 전에 묻는다(eraseQuestion).
+ * - 고른 원료는 저장된 원료에 더하고, 화면에 보여 준 것 가운데 뺀 원료만 지운다. 코드는 서버가 이름으로 찾는다.
  * - 사진은 이번에 바꾼 방향만 옮기고, 나머지는 저장된 사진을 따른다. 그 사이 다른 곳에서 올린 사진을 지우지 않는다.
  */
 export function buildDogProfileFromDraft(draft: OnboardingDraft, existing: DogProfile | null): DogProfileInput {
   const excluded = collectExcludedAllergies(draft);
   const allergyStatus = resolveAllergyStatus(draft);
-  const trimmedName = draft.name.trim();
-
-  const resolvedAllergyStatus =
-    allergyStatus === "unknown" && existing ? existing.allergyStatus : allergyStatus;
-  const savedAllergies = existing?.allergies ?? [];
+  const kept = (existing?.allergies ?? []).filter(
+    ({ name }) => excluded.includes(name) || !draft.shownAllergies.includes(name),
+  );
   const picked: PetAllergy[] = excluded
-    .filter((name) => !savedAllergies.some((allergy) => allergy.name === name))
+    .filter((name) => !kept.some((allergy) => allergy.name === name))
     .map((name) => ({ code: null, name }));
-  const resolvedAllergies = allergyStatus === "none" ? [] : [...savedAllergies, ...picked];
 
   const { images } = existing ? fillSavedPhotos(draft, imagesOf(existing)) : draft;
 
   return {
-    name: trimmedName || existing?.name || "우리 아이",
-    breed: existing?.breed ?? null,
+    name: draft.name.trim(),
+    breed: draft.breed === UNKNOWN_BREED ? null : draft.breed,
     birthDate: existing?.birthDate ?? null,
     isBirthDateEstimated: existing?.isBirthDateEstimated ?? false,
-    weightKg: draft.exactKg !== null ? draft.exactKg : (existing?.weightKg ?? null),
+    weightKg: Number(draft.weightText),
     neckCm: existing?.neckCm ?? null,
     chestCm: existing?.chestCm ?? null,
     backCm: existing?.backCm ?? null,
-    allergyStatus: resolvedAllergyStatus,
-    allergies: resolvedAllergies,
+    allergyStatus,
+    allergies: allergyStatus === "has" ? [...kept, ...picked] : [],
     preferences: existing?.preferences ?? { like: [], dislike: [] },
     photoUrl: imageUrlOf(images, "front"),
     images,
@@ -176,49 +163,16 @@ function withTopicParticle(word: string): string {
 
 export function buildClosingCopy(draft: OnboardingDraft): OnboardingClosingCopy {
   const name = getDisplayPetName(draft.name);
-  const highlights: string[] = [];
-  const unknowns: string[] = [];
+  const weight = `${Number(draft.weightText)}kg`;
+  const photoNote = "3D 모습은 계속 준비 중이에요. 다 되면 바로 입혀볼 수 있어요.";
+  const status = resolveAllergyStatus(draft);
 
-  if (draft.needs.includes("size") && draft.exactKg !== null) {
-    highlights.push(`${draft.exactKg.toFixed(1)}kg 기준 옷부터 맞추고`);
-  } else if (draft.needs.includes("size") && draft.sizeTierIdx !== null) {
-    const tier = SIZE_TIERS[draft.sizeTierIdx];
-    highlights.push(`${tier.label}(${tier.rangeLabel}) 옷부터 맞추고`);
-  } else {
-    unknowns.push("사이즈");
+  if (status === "unknown") {
+    return {
+      headline: `${name}에겐 ${weight}에 맞는 옷부터 먼저 보여드릴게요.`,
+      note: `${photoNote} 피할 재료를 아직 몰라서 간식은 ‘확인 필요’로 나올 수 있어요. 알게 되면 프로필에 적어주세요.`,
+    };
   }
-
-  const excluded = collectExcludedAllergies(draft);
-  if (draft.needs.includes("allergy") && excluded.length > 0) {
-    highlights.push(`${withTopicParticle(excluded.join(", "))} 빼고`);
-  } else if (draft.needs.includes("allergy") && draft.allergyChoice === "none") {
-    highlights.push("특별히 피할 재료 없이");
-  } else {
-    unknowns.push("피할 재료");
-  }
-
-  const notes: string[] = [];
-  const hasPhoto = imageUrlOf(draft.images, "front") !== null;
-  if (hasPhoto && draft.photoConfirmed) {
-    notes.push("3D 모습은 계속 준비 중이에요. 다 되면 바로 입혀볼 수 있어요.");
-  } else if (hasPhoto) {
-    notes.push("올려주신 사진으로 3D 모습도 함께 준비하고 있어요.");
-  }
-  if (draft.discomfortNote.trim()) {
-    notes.push(`남겨주신 메모(“${draft.discomfortNote.trim()}”)도 기억해둘게요.`);
-  }
-  if (unknowns.length > 0) {
-    const joined = unknowns.length === 2 ? `${unknowns[0]}와 ${unknowns[1]}` : unknowns[0];
-    notes.push(`${withTopicParticle(joined)} 나중에 채우면 그때부터 맞춰드려요.`);
-  }
-
-  const headline =
-    highlights.length > 0
-      ? `${name}에겐 ${highlights.join(", ")} 먼저 보여드릴게요.`
-      : `준비 끝났어요. ${name} 기준으로 천천히 같이 볼게요.`;
-
-  return {
-    headline,
-    note: notes.length > 0 ? notes.join(" ") : "필요하면 언제든 바꿀 수 있어요.",
-  };
+  const food = status === "has" ? `${withTopicParticle(collectExcludedAllergies(draft).join(", "))} 빼고` : "특별히 피할 재료 없이";
+  return { headline: `${name}에겐 ${weight} 기준 옷부터 맞추고, ${food} 먼저 보여드릴게요.`, note: photoNote };
 }

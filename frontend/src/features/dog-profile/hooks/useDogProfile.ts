@@ -70,6 +70,7 @@ export function useDogProfile() {
       setStatus("ready");
     },
     Number(form.weightKg) || null,
+    saved === null,
   );
 
   function showErrors(found: FormErrors): boolean {
@@ -85,12 +86,10 @@ export function useDogProfile() {
 
   async function save() {
     const today = toDateString(new Date());
-    if (showErrors(validate(form, today))) {
-      setStatus("ready");
-      return;
-    }
-    if (!photos.checkFront()) {
-      focusField(FRONT_PHOTO_ID);
+    const hasErrors = showErrors(validate(form, today, saved === null));
+    const hasFront = photos.checkFront();
+    if (hasErrors || !hasFront) {
+      if (!hasErrors) focusField(FRONT_PHOTO_ID);
       setStatus("ready");
       return;
     }

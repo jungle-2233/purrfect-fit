@@ -1,64 +1,58 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { PetPhotos } from "@/components/pet-photos/usePetPhotos";
-import { getDisplayPetName, getSectionSummary, getStackHeaderCopy } from "../onboardingModel";
+import { getDisplayPetName, getSectionSummary, NEED_ORDER, nextSection, sectionError } from "../onboardingModel";
 import type { OnboardingAllergyChoice, OnboardingDraft, OnboardingNeed } from "../types";
 import { AllergySectionBody } from "./AllergySectionBody";
 import styles from "./onboarding.module.css";
-import { PhotoSectionBody } from "./PhotoSectionBody";
 import { SizeSectionBody } from "./SizeSectionBody";
 
 interface FocusStackProps {
   draft: OnboardingDraft;
-  photos: PetPhotos;
+  /** 빠진 것을 알려야 하는 항목 */
+  askedSections: OnboardingNeed[];
+  isBusy: boolean;
   saveError: ReactNode;
-  onBackToNeeds: () => void;
+  onBackToPhoto: () => void;
   onSelectSection: (need: OnboardingNeed) => void;
   onFinishSection: (need: OnboardingNeed) => void;
-  onSkipPhoto: () => void;
   onPickSizeTier: (index: number) => void;
-  onChangeExactKg: (kg: number) => void;
-  onClearSize: () => void;
+  onChangeWeight: (text: string) => void;
   onToggleIngredient: (ingredient: string) => void;
   onAddCustomIngredient: (ingredient: string) => void;
   onRemoveCustomIngredient: (ingredient: string) => void;
   onSetAllergyChoice: (choice: OnboardingAllergyChoice) => void;
   onChangeDiscomfortNote: (note: string) => void;
-  onFinishAll: () => void;
 }
 
 function getSectionTitle(petName: string, need: OnboardingNeed): string {
-  if (need === "size") return `${petName} 크기`;
-  if (need === "allergy") return "피하는 재료 · 메모";
-  return "옷 미리 입혀보기 (사진)";
+  return need === "size" ? `${petName} 크기` : "피하는 재료 · 메모";
 }
 
 export function FocusStack(props: FocusStackProps) {
   const { draft } = props;
   const petName = getDisplayPetName(draft.name);
 
-  function isLastSection(need: OnboardingNeed): boolean {
-    return draft.needs.every((item) => item === need || draft.doneSections[item]);
-  }
-
   return (
     <div>
       <div className="mb-1.5 text-center">
         <button
           type="button"
-          onClick={props.onBackToNeeds}
+          onClick={props.onBackToPhoto}
           className="mb-1.5 cursor-pointer text-[13px] font-semibold text-foreground-muted/70 transition hover:text-foreground"
         >
-          ‹ 항목 다시 고르기
+          ‹ 사진 다시 보기
         </button>
         <h1 className="text-[22px] font-black tracking-[-0.03em] text-foreground">
-          {getStackHeaderCopy(petName, draft.needs.length)}
+          {petName}, 이 두 가지만 알려주세요
         </h1>
+        <p className="mt-1.5 text-[13.5px] text-foreground-muted">둘 다 답해야 맞는 옷과 간식을 골라드릴 수 있어요.</p>
       </div>
 
       <div className="mt-[18px] flex flex-col gap-2.5">
-        {draft.needs.map((need) => {
+        {NEED_ORDER.map((need) => {
+          const error = props.askedSections.includes(need) ? sectionError(draft, need) : null;
+          const isLast = nextSection(draft, need) === undefined;
           const isOpen = draft.activeSection === need;
           const isDone = Boolean(draft.doneSections[need]);
           const itemClass = isOpen
@@ -99,13 +93,11 @@ export function FocusStack(props: FocusStackProps) {
                     {need === "size" && (
                       <SizeSectionBody
                         draft={draft}
-                        isLast={isLastSection("size")}
+                        isLast={isLast}
+                        isBusy={props.isBusy}
+                        error={error}
                         onPickTier={props.onPickSizeTier}
-                        onChangeExactKg={props.onChangeExactKg}
-                        onClear={() => {
-                          props.onClearSize();
-                          props.onFinishSection("size");
-                        }}
+                        onChangeWeight={props.onChangeWeight}
                         onNext={() => props.onFinishSection("size")}
                       />
                     )}
@@ -113,29 +105,15 @@ export function FocusStack(props: FocusStackProps) {
                     {need === "allergy" && (
                       <AllergySectionBody
                         draft={draft}
-                        isLast={isLastSection("allergy")}
+                        isLast={isLast}
+                        isBusy={props.isBusy}
+                        error={error}
                         onToggleIngredient={props.onToggleIngredient}
                         onAddCustomIngredient={props.onAddCustomIngredient}
                         onRemoveCustomIngredient={props.onRemoveCustomIngredient}
                         onSetChoice={props.onSetAllergyChoice}
                         onChangeNote={props.onChangeDiscomfortNote}
-                        onSkip={() => {
-                          props.onSetAllergyChoice("unknown");
-                          props.onChangeDiscomfortNote("");
-                          props.onFinishSection("allergy");
-                        }}
                         onNext={() => props.onFinishSection("allergy")}
-                      />
-                    )}
-
-                    {need === "photo" && (
-                      <PhotoSectionBody
-                        photos={props.photos}
-                        isLast={isLastSection("photo")}
-                        onSkip={props.onSkipPhoto}
-                        onNext={() => {
-                          if (props.photos.checkFront()) props.onFinishSection("photo");
-                        }}
                       />
                     )}
                   </div>
@@ -151,20 +129,6 @@ export function FocusStack(props: FocusStackProps) {
           {props.saveError}
         </p>
       )}
-
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-[12.5px] text-foreground-muted/75">
-          모르는 항목은 비워둔 채 넘겨도 돼요.
-        </span>
-        <button
-          type="button"
-          onClick={props.onFinishAll}
-          disabled={props.photos.isLoading}
-          className="cursor-pointer text-[13px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 transition hover:text-foreground hover:decoration-foreground disabled:opacity-60"
-        >
-          이대로 마무리하기
-        </button>
-      </div>
     </div>
   );
 }

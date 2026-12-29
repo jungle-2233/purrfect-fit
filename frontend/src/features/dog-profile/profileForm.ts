@@ -82,7 +82,8 @@ export function missingInfo(form: DogProfileForm): MissingInfo[] {
   return missing;
 }
 
-export function validate(form: DogProfileForm, today: string): FormErrors {
+/** isNew면 처음 등록하는 것이라 몸무게도 꼭 받는다. 정면 사진은 usePetPhotos가 확인한다. */
+export function validate(form: DogProfileForm, today: string, isNew = false): FormErrors {
   const errors: FormErrors = {};
   if (!form.name.trim()) errors.name = "이름을 입력해 주세요.";
   if (form.ageMode === "birthDate" && form.birthDate > today) {
@@ -95,6 +96,7 @@ export function validate(form: DogProfileForm, today: string): FormErrors {
     const error = numberError(form[key], `${label}는`);
     if (error) errors[key] = error;
   }
+  if (isNew && !form.weightKg.trim()) errors.weightKg = "몸무게를 입력해 주세요.";
   // '있어요'인데 원료가 없으면 간식 판정에서 빠뜨릴 수 있다.
   if (form.allergyStatus === "has" && form.allergies.length === 0) {
     errors.allergies = "제외할 원료를 하나 이상 추가해 주세요.";
