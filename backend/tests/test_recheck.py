@@ -1,12 +1,18 @@
+import asyncio
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
+from time import time
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg import OperationalError
+from pydantic_ai.conversation_store import InMemoryConversationStore
 
 from app.orders.models import Order, OrderItem
 from app.pet_changes import recheck as service
 from app.pets.models import Pet
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.recommendations import chat_store
 from app.users.models import User
 
 
@@ -14,11 +20,22 @@ class Shop:
     """강아지 한 마리와 대화 하나, 그 보호자의 구매 이력"""
 
     def __init__(self, client, db):
-        self.client, self.db, self.session_id = client, db, str(uuid4())
+        self.client, self.db = client, db
         body = {"name": "콩이", "neckCm": 24, "chestCm": 40, "backCm": 30, "allergyStatus": "none"}
         self.pet_id = client.post("/api/pets", json=body).json()["petId"]
         self.url = f"/api/pets/{self.pet_id}"
         self.user_id = db.get(Pet, UUID(self.pet_id)).user_id
+        self.session_id = self.chat()
+
+    def chat(self, pet_id=None):
+        """답변이 하나 저장된 대화를 만든다."""
+
+        async def answer():
+            chat = await chat_store.load_chat(self.user_id, UUID(pet_id or self.pet_id), None)
+            await chat_store.store_turn(chat, "안녕", "무엇을 찾으세요?", {})
+            return str(chat.session_id)
+
+        return asyncio.run(answer())
 
     def product(self, category="food", ingredient="닭고기", code="chicken", chest=None, **values):
         product = Product(
@@ -59,19 +76,25 @@ class Shop:
         body = {"sessionId": self.session_id, "kind": kind, "quote": "말", **values}
         assert self.client.post(f"{self.url}/changes", json=body).status_code == 201
 
-    def recheck(self, *items, session_id="this", **values):
+    def post(self, *items, session_id="this", **values):
         body = {
             "sessionId": self.session_id if session_id == "this" else session_id,
             "items": [{"productId": str(p.id), "optionId": str(o.id)} for p, o in items],
             **values,
         }
-        response = self.client.post(f"{self.url}/recheck", json=body)
+        return self.client.post(f"{self.url}/recheck", json=body)
+
+    def recheck(self, *items, **values):
+        response = self.post(*items, **values)
         assert response.status_code == 200, response.text
         return response.json()
 
 
 @pytest.fixture
-def shop(client, db):
+def shop(client, db, monkeypatch):
+    # 대화 저장소는 다른 연결로 commit해 내 DB에 남으므로 메모리에 둔다
+    store = InMemoryConversationStore()
+    monkeypatch.setattr(chat_store, "_open_store", lambda **_: nullcontext(store))
     return Shop(client, db)
 
 
@@ -94,13 +117,40 @@ def test_unsaved_allergy_reaches_the_cart_and_purchases(shop):
     assert (after["basis"]["allergies"], after["basis"]["unsaved"]) == (["닭"], ["allergy"])
 
     # 다른 대화와 대화가 없는 화면은 저장한 프로필로 본다
-    assert verdicts(shop.recheck(chicken, session_id=str(uuid4()))["items"]) == ["safe"]
+    assert verdicts(shop.recheck(chicken, session_id=shop.chat())["items"]) == ["safe"]
     assert verdicts(shop.recheck(chicken, session_id=None)["items"]) == ["safe"]
 
 
 def test_session_must_be_sent(shop):
     # 빠뜨린 것을 저장한 프로필로 답하면 방금 말한 알레르기를 놓친다
     assert shop.client.post(f"{shop.url}/recheck", json={"items": []}).status_code == 422
+
+
+def test_unknown_chat_is_not_judged_with_the_saved_profile(shop):
+    other_pet = shop.client.post("/api/pets", json={"name": "보리"}).json()["petId"]
+    for session_id in (str(uuid4()), shop.chat(other_pet)):
+        response = shop.post(shop.product(), session_id=session_id)
+        assert response.status_code == 404
+        assert response.json() == {"detail": "이어서 볼 대화를 찾을 수 없어요."}
+
+
+def test_expired_chat_is_not_judged(shop, monkeypatch):
+    chicken, now = shop.product(), time()
+    monkeypatch.setattr(chat_store, "time", lambda: now + 29 * 60)
+    assert shop.post(chicken).status_code == 200
+    monkeypatch.setattr(chat_store, "time", lambda: now + 31 * 60)
+    response = shop.post(chicken)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "이어서 볼 대화가 만료됐어요."}
+    assert shop.post(chicken, session_id=None).status_code == 200
+
+
+def test_unreadable_chat_is_not_judged(shop, monkeypatch):
+    def broken(**_):
+        raise OperationalError("연결 끊김")
+
+    monkeypatch.setattr(chat_store, "_open_store", broken)
+    assert shop.post(shop.product()).status_code == 503
 
 
 def test_new_chest_changes_the_bought_size_only(shop):
