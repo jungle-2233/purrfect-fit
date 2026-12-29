@@ -3,17 +3,16 @@ import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types
 /** 표가 없으면 undefined(미전송 선택 확인 후 생략), 표에서 모두 해제했으면 {}(이전 선택 무시). */
 export function regularSelections(panel: ShoppingTurnResponse | null) {
   if (!panel?.table?.length) return;
-  return Object.fromEntries(panel.table.filter(row => row.key !== "stock" && row.selectedId)
-    .map(row => [row.key, row.selectedId!]));
+  return Object.fromEntries(panel.table.filter(row => row.key !== "stock" && row.selectedIds.length)
+    .map(row => [row.key, row.selectedIds]));
 }
 
-export function restoredPanel(chat: ChatSession, selections?: Record<string, string>): ShoppingTurnResponse | null {
+export function restoredPanel(chat: ChatSession, selections?: Record<string, string[]>): ShoppingTurnResponse | null {
   if (!chat.table?.length) return null;
   const table = chat.table.map(row => {
     if (!selections || row.key === "stock") return row;
-    const id = selections[row.key];
-    const valid = row.cards.some(card => card.productId === id && card.bucket === "recommended");
-    return { ...row, selectedId: valid ? id : null };
+    const isValid = (id: string) => row.cards.some(card => card.productId === id && card.bucket === "recommended");
+    return { ...row, selectedIds: (selections[row.key] ?? []).filter(isValid) };
   });
   const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
   return {
@@ -104,10 +103,13 @@ export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?
 /** 사이즈 알약을 눌렀을 때 보여 줄 추천 이유. 바로 살 수 있는 추천 사이즈가 없으면 비어 있다. */
 export function fitReasons({ size }: ShoppingProduct, needsCheck: boolean): string[] {
   if (needsCheck || size.status !== "fit" || size.availability !== "available" || !size.recommendedSizeLabel) return [];
-  const part = size.limitingPart && parts[size.limitingPart];
+  const slack = (part: keyof typeof parts, cm: number) =>
+    cm > 0 ? `${parts[part]} ${cm}cm 여유 있어요` : `${parts[part]} 여유 없이 딱 맞아요`;
+  const { limitingPart, slackCm, chestSlackCm } = size;
   return [
     `${size.recommendedSizeLabel} 사이즈가 맞아요`,
-    ...(part && size.slackCm != null ? [size.slackCm > 0 ? `${part} ${size.slackCm}cm 여유 있어요` : `${part} 여유 없이 딱 맞아요`] : []),
+    ...(chestSlackCm != null ? [slack("chest", chestSlackCm)] : []),
+    ...(limitingPart && slackCm != null && (limitingPart !== "chest" || chestSlackCm == null) ? [slack(limitingPart, slackCm)] : []),
     "지금 구매할 수 있어요",
   ];
 }
@@ -146,8 +148,7 @@ function sizeBadge(size: ShoppingProduct["size"], needsCheck: boolean) {
     const isMeasured = size.closestSizeLabel && size.chestSlackCm != null;
     return { isSafe: false, text: (isMeasured && sizeReason(size, needsCheck)) || "사이즈 확인 필요" };
   }
-  const text = size.status === "fit" && size.availability === "available" && !needsCheck && sizeReason(size, true);
-  return text ? { isSafe: true, text } : null;
+  return null; // 맞는 사이즈는 fitReasons 알약으로 보여 준다
 }
 
 export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {

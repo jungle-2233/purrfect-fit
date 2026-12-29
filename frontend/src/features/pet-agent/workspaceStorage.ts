@@ -32,7 +32,7 @@ export function writeSaved(saved: SavedWorkspace) {
   }
 }
 
-function readChatLocation(): { owner: string; sessionId: string; selections?: Record<string, string> } | null {
+function readChatLocation(): { owner: string; sessionId: string; selections?: Record<string, string[]> } | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) ?? "null");
     return saved && typeof saved.owner === "string" && typeof saved.sessionId === "string"
@@ -54,10 +54,10 @@ export function readSelections(owner: string, sessionId: string) {
   if (saved?.owner !== owner || saved.sessionId !== sessionId) return;
   const picks = saved.selections;
   if (picks && typeof picks === "object" && !Array.isArray(picks) &&
-      Object.values(picks).every(id => typeof id === "string")) return picks;
+      Object.values(picks).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string"))) return picks;
 }
 
-export function rememberChatSession(owner: string, sessionId: string, selections?: Record<string, string>) {
+export function rememberChatSession(owner: string, sessionId: string, selections?: Record<string, string[]>) {
   try {
     sessionStorage.setItem(CHAT_KEY, JSON.stringify({ owner, sessionId, selections }));
   } catch {

@@ -5,27 +5,28 @@ import { ApiError } from "@/lib/apiClient";
 import { nextPanel, regularSelections, restoredPanel } from "../recommendationPanel";
 import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi";
 import type { SoldOutCartOption } from "../cartStock";
-import type { ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
+import type { RowPick, ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
 import {
   enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, showTurnProgress, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
 import { forgetChatSession, readChatSessionId, readSelections, rememberChatSession } from "../workspaceStorage";
 
-function selectionNotice(panel: ShoppingTurnResponse | null, previous?: Record<string, string>) {
+function selectionNotice(panel: ShoppingTurnResponse | null, previous?: Record<string, string[]>) {
   const current = regularSelections(panel);
-  return previous && Object.entries(previous).some(([key, id]) => key !== "stock" && current?.[key] !== id)
+  return previous && Object.entries(previous).some(([key, ids]) => key !== "stock" && ids.some(id => !current?.[key]?.includes(id)))
     ? "현재 추천 조건에 맞지 않는 상품은 선택에서 뺐어요." : null;
 }
 
-function select({ key, productId }: TableSelection) {
+function select({ key, productId, isPicked }: RowPick) {
   const { panel, owner, sessionId, turn } = getTalk();
   if (!owner || !sessionId || !panel?.table || turn?.status === "sending") return;
-  if (key === "stock") return send(productId ? "상품 선택" : "선택 해제", { key, productId });
+  if (key === "stock") return send(isPicked ? "상품 선택" : "선택 해제", { key, productId: isPicked ? productId : null });
 
   const row = panel.table.find(item => item.key === key);
-  if (!row || (productId && !row.cards.some(c => c.productId === productId && c.bucket === "recommended"))) return;
+  if (!row || (isPicked && !row.cards.some(c => c.productId === productId && c.bucket === "recommended"))) return;
 
-  const table = panel.table.map(item => item === row ? { ...item, selectedId: productId } : item);
+  const others = row.selectedIds.filter(id => id !== productId);
+  const table = panel.table.map(item => item === row ? { ...item, selectedIds: isPicked ? [...others, productId] : others } : item);
   const next = { ...panel, table };
   rememberChatSession(owner, sessionId, regularSelections(next));
   patchTalk({ panel: next, selectionNotice: null });
