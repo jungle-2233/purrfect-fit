@@ -82,7 +82,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
   return (
     <div
-      // 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 콩이 화면 헤더 높이와 같다
+      // 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
       className="-mt-[108px] flex flex-1 flex-col bg-personalized pt-[108px] md:-mt-[76px] md:pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
       style={wornHex ? { backgroundColor: `color-mix(in srgb, ${wornHex} 22%, white)` } : undefined}
     >

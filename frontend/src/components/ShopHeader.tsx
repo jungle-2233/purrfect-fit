@@ -3,15 +3,14 @@
 import Form from "next/form";
 import Link from "next/link";
 import { CartLink } from "./CartLink";
-import { usePathname } from "next/navigation";
 import { Logo } from "./Logo";
 import { MyMenu } from "./MyMenu";
 import { NotificationMenu } from "./NotificationMenu";
 import { PetMenu } from "./PetMenu";
 
-export function ShopHeader({ query = "" }) {
-  const pathname = usePathname();
-  if (pathname === "/pet-agent") return <PetAgentHeader />;
+/** isText: 콩이 화면, 마이페이지, 아이 프로필에서 쓰는, 검색창 없이 글자 메뉴만 있는 모양 */
+export function ShopHeader({ query = "", isText = false }) {
+  if (isText) return <TextHeader />;
 
   return (
     <header className="sticky top-0 z-40 md:h-[76px] w-full bg-white">
@@ -46,8 +45,8 @@ export function ShopHeader({ query = "" }) {
   );
 }
 
-/** 콩이 화면은 대화 입력칸으로 상품도 찾으므로 검색창을 빼고, 뒤 배경이 비치는 글자 메뉴만 둔다. */
-function PetAgentHeader() {
+/** 배경이 비치므로, 쓰는 화면이 이 높이(108px, md부터 76px)만큼 위로 올려 배경색을 채운다. */
+function TextHeader() {
   return (
     <header className="relative z-40 h-[108px] w-full md:h-[76px]">
       <div className="mx-auto flex h-full max-w-[1440px] flex-wrap content-center items-center justify-between gap-x-1 px-4 sm:px-6 md:flex-nowrap xl:px-[120px]">
