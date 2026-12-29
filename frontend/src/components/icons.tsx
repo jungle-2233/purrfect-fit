@@ -36,6 +36,22 @@ export function BellIcon({ className }: Props) {
   );
 }
 
+export function BoxIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
+      <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7ZM4 8.5l8 4.5 8-4.5M12 13v7" />
+    </svg>
+  );
+}
+
+export function TrashIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
+      <path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13" />
+    </svg>
+  );
+}
+
 export function StoreIcon({ className }: Props) {
   return (
     <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>

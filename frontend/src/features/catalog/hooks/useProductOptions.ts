@@ -36,8 +36,8 @@ export function useProductOptions(item: PurchaseProduct, initialSizeId?: string 
   function addToCart() {
     hideAdded();
     if (!canAdd || !selected) return;
-    if (!dispatch({ type: "add", productId: item.productId, optionId: choice, option: selected.name, quantity }, [item])) return;
-    showAdded();
+    const line = { productId: item.productId, optionId: choice, option: selected.name, quantity };
+    if (dispatch({ type: "add", ...line }, [item])) showAdded([line]);
   }
 
   return {

@@ -5,13 +5,14 @@ import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
 import type { HomeProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
+import { SizeNote } from "./SizeNote";
 
 // 옷을 바꿀 때마다 사이즈·색상 칸이 사라졌다 나타난다. 가운데 정렬이면 그때마다 이름이 위아래로 움직여서 위쪽을 고정한다.
 // 넓은 화면의 150px은 보통 카드 높이의 절반이라 거의 가운데로 보이고, 좁은 화면의 277px은 색상까지 있는 카드의 높이다.
 const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(50%-150px)] lg:before:shrink-0";
 
 /** 첫 화면 오른쪽: 지금 입은(입히지 못했으면 방금 누른) 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
-export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType<typeof useTryOn> }) {
+export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName: string | null; tryOn: ReturnType<typeof useTryOn> }) {
   const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
   const multi = hasTryOnColors(worn.productId);
@@ -29,7 +30,6 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
         <p className="text-[18px] font-medium tabular-nums text-foreground">
           {worn.price === null ? "가격 확인 필요" : won(worn.price)}
         </p>
-        {worn.check && <p className="text-[14px] font-medium text-warn">{worn.check}</p>}
       </div>
       {outfit ? (
         <>
@@ -51,6 +51,9 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
               );
             })}
           </div>
+          <p role="status" className="-mt-1.5 break-keep text-[14px] leading-[1.5] text-foreground-muted empty:hidden">
+            <SizeNote worn={worn} petName={petName} sizeText={sizeText} isGuessed={outfit.item.sizesGuessed} />
+          </p>
           {colors.length > 1 && (
             <div role="group" aria-label="입혀볼 색상" className="flex flex-wrap gap-2.5">
               {colors.map((option) => (
@@ -70,10 +73,6 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
               </span>
             </div>
           )}
-          <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">
-            {sizeText ? `${sizeText.title}.` : (outfit.item.sizesGuessed ? "사이즈표가 없어 입은 크기는 예시예요." : "입은 모습은 참고용이에요.")}
-            {sizeText?.reason && <span className="block text-[13px]">{sizeText.reason}</span>}
-          </p>
           {error ? <button type="button" onClick={retry}>상품 옵션 다시 불러오기</button>
             : !saleOption ? <p role="status">{ready ? "이 옵션은 구매할 수 없어요." : "옵션 확인 중…"}</p>
             : <AddToCartButton
