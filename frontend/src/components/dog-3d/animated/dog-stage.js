@@ -1,11 +1,12 @@
 // 움직이는 강아지를 화면에 띄운다: 카메라, 조명, 받침, 그리기 반복.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { VIEW_SCALE, VIEW_SIDE_SCALE } from "../viewScale.js";
 import { loadDog } from "./dog.js";
+import { createEnvironment } from "./environment.js";
 import { createFloor } from "./floor.js";
 import { keepSmooth } from "./quality.js";
+import { standInFor } from "./stand-in.js";
 import { createUserView } from "./user-view.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
@@ -52,6 +53,7 @@ export function createDogStage(box) {
   let strands = 0;
   let onStrandsChange = () => {};
   let onFitLines = null;
+  let away = null; // 다른 칸에 가 있는 동안, 돌아올 때 되돌릴 것들
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
   const view = createUserView(renderer.domElement, controls, redraw);
@@ -97,6 +99,23 @@ export function createDogStage(box) {
     onFitLines?.(fitLines());
   }
 
+  /** 보는 방향을 바꾼다. 거리는 frame이 맞춘다. */
+  function lookFrom(direction) {
+    controls.enableDamping = false; // 돌리던 힘이 남아 있으면 버린다
+    controls.update();
+    controls.enableDamping = true;
+    camera.position.copy(direction).add(controls.target);
+    frame();
+  }
+
+  function moveTo(next) {
+    watcher.unobserve(box);
+    box = next;
+    box.append(renderer.domElement);
+    watcher.observe(box);
+    resize();
+  }
+
   /** 몸을 재는 선이 화면에서 놓인 자리(px) { neck, chest, back } */
   function fitLines() {
     const lines = dog.fitMap.lines(camera.position.x < 0 ? -1 : 1),
@@ -126,7 +145,7 @@ export function createDogStage(box) {
     if (!still) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
     if (!still && !dressing) quality.measure(ms, now);
-    if (dog.motion.action !== action) {
+    if (!away && dog.motion.action !== action) {
       action = dog.motion.action;
       onActionChange(action);
     }
@@ -159,11 +178,9 @@ export function createDogStage(box) {
       dog.onRedraw = redraw;
       dog.planOutfits(coming); // 치수를 받으면 바로 만들기 시작한다
       scene.add(dog.group);
-      const [yaw, pitch] = START.map(THREE.MathUtils.degToRad);
-      camera.position.setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw).add(controls.target);
       dog.setFit(size);
       dog.setLook(look);
-      frame();
+      lookFrom(startDirection());
       watcher.observe(box);
       resize();
       run();
@@ -206,9 +223,39 @@ export function createDogStage(box) {
     },
     setStill(on) {
       still = on;
-      if (still) { settle(); quality.finest(); }
+      if (still) { settle(); quality.finest(() => still); }
       last = 0;
       redraw();
+    },
+    /**
+     * 강아지를 다른 칸(there)으로 옮겨 처음 각도로 가만히 세운다. 원래 칸에는 지금 모습을 그림으로 남긴다.
+     * @param productId 그 칸에서 보여 줄 상품. 다른 상품을 입고 있으면 벗고 간다
+     */
+    lend(there, productId) {
+      if (!away) {
+        draw(0);
+        const standIn = standInFor(renderer.domElement);
+        renderer.domElement.replaceWith(standIn);
+        const { level } = dog;
+        away = { home: box, standIn, level, from: camera.position.clone().sub(controls.target), resume: dog.motion.keep(), unzoom: view.restart() };
+      }
+      if (dog.wornId !== productId) dog.wear(null);
+      this.setStill(true);
+      lookFrom(startDirection());
+      moveTo(there);
+    },
+    /** lend로 간 강아지가 원래 칸으로 돌아와, 보던 각도에서 하던 동작을 이어서 한다. */
+    comeHome() {
+      if (!away) return;
+      const { home, standIn, level, from, resume, unzoom } = away;
+      away = null;
+      this.setFitMarks([]);
+      if (!still) { resume(); dog.setLevel(level); }
+      unzoom();
+      lookFrom(from);
+      standIn.remove();
+      moveTo(home);
+      run();
     },
     /** "lick" | "walk" | null */
     play(name) {
@@ -232,16 +279,13 @@ export function createDogStage(box) {
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
+      away?.standIn.remove();
+      away = null;
     },
   };
 }
 
-/** 눈과 코에 비치는 방 안 풍경 */
-function createEnvironment(renderer) {
-  const maker = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const target = maker.fromScene(room, 0.04);
-  room.dispose();
-  maker.dispose();
-  return target;
+function startDirection() {
+  const [yaw, pitch] = START.map(THREE.MathUtils.degToRad);
+  return new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw);
 }

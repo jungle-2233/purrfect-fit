@@ -44,6 +44,9 @@ const held = (rate, per, max) => max * Math.tanh(rate * per / max);   // 느리�
 // 용수철 한 걸음. s = [지금 각도, 빠르기]
 const spring = (s, goal, { stiff, damp }, dt) => { for (let k = 0, h = dt / 4; k < 4; k++) { s[1] += ((goal - s[0]) * stiff - s[1] * damp) * h; s[0] += s[1] * h; } return s[0]; };
 
+// 동작이 어디까지 왔는지를 정하는 값들. 치수로 정해지는 값은 뺀다
+const PROGRESS = ['time', 'walk', 'lick', 'action', 'left', 'stride', 'lickT', 'wag', 'travel', 'breathPhase', 'wagI', 'wagT', 'wagNow', 'earLag', 'earVel', 'lastPitch', 'earSide', 'earFront', 'tailSide', 'tailLift', 'late'];
+
 export class Motion {
   constructor(bones, scale = 1) {
     this.jawShut = JAW_SHUT; this.wagScale = 1; this.nod = 0;   // 품종마다 다르다(dog.js의 breed)
@@ -85,6 +88,8 @@ export class Motion {
   poseAt({ walk = 0, lick = 0, stride = 0 }) { Object.assign(this, { walk, lick, stride, first: true }); this.update(0); return this.now.slice(); }
   // 앞다리 왼쪽·오른쪽, 뒷다리 왼쪽·오른쪽의 윗마디가 앞뒤로 돈 각도(라디안, 앞으로 뻗으면 -)
   swings() { return ['upperL', 'upperR', 'thighL', 'thighR'].map(n => { const o = this.names.indexOf(n) * 12; return Math.atan2(this.now[o + 9], this.now[o + 10]); }); }
+  // 지금 자세를 적어 둔다. 돌려받은 함수를 부르면 그 자세에서 이어서 움직인다
+  keep() { const kept = structuredClone(Object.fromEntries(PROGRESS.map(k => [k, this[k]]))); return () => Object.assign(this, structuredClone(kept)); }
   play(name) { this.action = name; this.left = name ? TIMES[name] : 0; if (name === 'lick' && this.lick < 0.05) this.lickT = 0; }
 
   update(dt) {

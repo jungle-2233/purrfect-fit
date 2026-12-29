@@ -28,7 +28,8 @@ import { grainOf, weaveImage, WEAVES } from "./weave.js";
  */
 export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, redraw }) {
   let worn = null; // { item, size, outfit }
-  let dress = null; // 입고 있는 옷(parcel.js)
+  let made = null; // 입고 있는 옷(tailor.js)
+  let dress = null; // 그 옷의 모양(parcel.js)
   let meshes = [];
   let turn = 0;
   let shown = 0; // 지금 그리는 털 수
@@ -66,7 +67,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       m.geometry.dispose(); // 그래픽 카드에서만 비운다. 다시 입으면 저절로 올라간다
     }
     meshes = [];
-    dress = null;
+    made = dress = null;
     U.uBack.value.forEach((ring) => ring.set(0, 0, 0, 0));
     U.uMoves.value?.dispose();
     U.uMoves.value = null;
@@ -86,6 +87,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
   function put(next) {
     clear();
     if (next) {
+      made = next;
       dress = next.dress;
       const { geometry, thread, picture, fur: pile } = dress,
         add = (to, shape, look) => {
@@ -133,18 +135,18 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       if (!next) throw new Error(`3D로 입힐 수 없는 옷: ${outfit.item.productId} ${outfit.sizeLabel}`);
       const { item, size } = next,
         alive = () => mine === turn,
-        [texture, made] = await Promise.all([print(next), tailor.make(item, size, needed, alive)]).catch((error) => {
+        [texture, ready] = await Promise.all([print(next), tailor.make(item, size, needed, alive)]).catch((error) => {
           if (alive()) throw error;
           return []; // 그사이 다른 옷을 골랐으면 못 만들었어도 알리지 않는다
         });
-      if (!made || !alive()) return false;
+      if (!ready || !alive()) return false;
       if (U.uCloth.value !== texture) U.uCloth.value?.dispose(); // 그래픽 카드에서만 비운다
       U.uCloth.value = texture;
       U.uLining.value.set(item.lining);
       U.uBump.value = item.material.bump ?? 1.6;
       worn = next;
       setWeave(item, size);
-      put(made);
+      if (ready !== made) put(ready); // 같은 모양을 이미 입고 있으면 그대로 둔다
       prepare();
       return true;
     },
@@ -154,6 +156,10 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       prepare();
     },
     isCrowded: tailor.isCrowded,
+    /** 입고 있는 옷의 상품. 벗었으면 null */
+    get wornId() {
+      return worn?.item.productId ?? null;
+    },
     /** 강아지 치수나 털 모양이 바뀌었을 때. 입고 있던 옷은 새 치수로 다시 만들어지면 갈아입힌다 */
     async setFit(fit) {
       if (!tailor.refit(fit, { curl: U.uCurl.value, long: U.uFurLong.value })) return;
@@ -161,9 +167,9 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
         alive = () => worn === was;
       const remade = was && tailor.make(was.item, was.size, needed, alive);
       prepare();
-      const made = await remade;
-      if (!made || !alive()) return;
-      put(made);
+      const ready = await remade;
+      if (!ready || !alive()) return;
+      put(ready);
       redraw();
     },
     /** 움직일 때마다. motion = 화면의 강아지를 움직이는 뼈대 */

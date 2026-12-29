@@ -10,6 +10,7 @@ import { useShoppingTurn } from "../../hooks/useShoppingTurn";
 import { useFirstProducts } from "../../hooks/useFirstProducts";
 import { useRecommendationWorkspace, type ConversationNotice } from "../../hooks/useRecommendationWorkspace";
 import { useWorkspaceSaver, useWorkspaceStart, type WorkspaceStart } from "../../hooks/useSavedWorkspace";
+import { PageProfile } from "../../pageProfile";
 import { tryOnIds } from "../../try-on/readyOutfits";
 import { useCardAction } from "../../try-on/useCardAction";
 import { useReadyOutfits } from "../../try-on/useReadyOutfits";
@@ -42,7 +43,7 @@ export function RecommendationWorkspace() {
           dangerouslySetInnerHTML={{ __html: HIDE_WHILE_RESTORING }}
         />
       )}
-      <Workspace key={start.key} start={start} profile={profile} />
+      <PageProfile value={profile}><Workspace key={start.key} start={start} profile={profile} /></PageProfile>
     </>
   );
 }

@@ -1,18 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
-import { AnimatedDogViewer, type FitLines } from "@/components/dog-3d/AnimatedDogViewer";
+import type { FitLines } from "@/components/dog-3d/AnimatedDogViewer";
+import { BorrowedDogViewer } from "@/components/dog-3d/BorrowedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { useShownStage } from "@/components/dog-3d/shownStage";
 import { toMemberDog } from "@/entities/pet/memberDog";
-import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
 import { sizeOrDefault } from "../clothFit";
-import { toDogSize } from "../dogSize";
 import { fitLabels } from "../fitMarks";
-import { useMyDog } from "../my-dog/useMyDog";
-import { fetchProductClothes, type ProductCloth } from "../try-on/api";
+import { PageProfile } from "../pageProfile";
+import { fetchProductClothes, lastClothes, type ProductCloth } from "../try-on/api";
 import { FitLabels } from "./FitLabels";
-
-const DOG_URL = "/dogs/curly-white/";
 
 interface DialogDogProps {
   productId: string;
@@ -27,24 +25,26 @@ interface DialogDogProps {
 
 /** 상품 창 왼쪽: 이 옷을 입은 강아지와 끼거나 남는 부위. 3D 옷이 없거나 입히지 못하면 상품 사진을 보여 준다. */
 export function DialogDog({ productId, photo, name, sizeLabel, color, verdict }: DialogDogProps) {
-  const profile = useDogProfile();
-  const myDog = useMyDog(DOG_URL);
+  const profile = useContext(PageProfile);
   const dog = profile.status === "ready" ? profile.dog : null;
-  const [cloth, setCloth] = useState<ProductCloth | null>(null);
+  const { stage } = useShownStage();
+  const [clothes, setClothes] = useState(() => lastClothes(productId));
+  const [failed, setFailed] = useState<ProductCloth | null>(null);
   const [worn, setWorn] = useState<DogOutfit | null>(null);
   const [lines, setLines] = useState<FitLines | null>(null);
+  const chosen = clothes && (color ? clothes.find(c => c.color === color) : clothes[0]);
+  const cloth = chosen && chosen !== failed ? chosen : null;
 
   useEffect(() => {
+    if (clothes) return;
     let ignore = false;
-    fetchProductClothes(productId).then(({ clothes }) => {
-      if (ignore) return;
-      const chosen = color ? clothes.find(c => c.color === color) : clothes[0];
-      setCloth(chosen ?? null);
+    fetchProductClothes(productId).then((found) => {
+      if (!ignore) setClothes(found.clothes);
     }, () => {});
     return () => {
       ignore = true;
     };
-  }, [productId, color]);
+  }, [productId, clothes]);
 
   const outfit = useMemo<DogOutfit | null>(
     () => cloth && { item: cloth.item, sizeLabel: sizeOrDefault(cloth.item, sizeLabel), baseUrl: cloth.baseUrl },
@@ -54,23 +54,19 @@ export function DialogDog({ productId, photo, name, sizeLabel, color, verdict }:
   const isShown = outfit !== null && worn === outfit && outfit.sizeLabel === verdict?.sizeLabel;
   const labels = useMemo(() => (isShown && verdict && dog ? fitLabels(verdict, toMemberDog(dog)) : []), [isShown, verdict, dog]);
   const image = <AssetImage src={photo} alt={name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />;
-  if (!outfit || myDog.isLoading || myDog.isMaking) return image;
+  if (!outfit || !stage) return image; // 화면의 강아지가 아직 없으면 사진을 보여 준다
   return (
     <>
       <div className="absolute inset-x-0 top-0 bottom-8 [&_canvas]:size-full [&_canvas]:max-w-full">
-        <AnimatedDogViewer
-          baseUrl={myDog.baseUrl}
+        <BorrowedDogViewer
+          stage={stage}
           label={`${name} 입은 모습`}
-          size={toDogSize(dog)}
-          look={myDog.look}
           outfit={outfit}
           onOutfitReady={setWorn}
           fitMarks={labels}
           onFitLines={setLines}
-          onOutfitError={() => setCloth(null)}
+          onOutfitError={() => setFailed(cloth)}
           loadingMessage="옷을 입히는 중이에요"
-          still
-          fallback={image}
         />
         {lines && <FitLabels labels={labels} lines={lines} />}
       </div>

@@ -29,6 +29,7 @@ test("칠한 부위만 색이 바뀌고, 다시 칠하지 않으면 원래 색�
   const U = clothUniforms(),
     map = createFitMap(U),
     strength = () => U.uMark.value.map(({ w }) => w > 0);
+  assert.deepEqual(strength(), [false, false, false], "한 번도 칠하지 않았으면 원래 색이다");
   map.paint([{ part: "chest", paint: "#ff0000" }, { part: "back", paint: null }]);
   assert.deepEqual(strength(), [false, true, false]);
   assert.equal(U.uMark.value[1].x, 1);
