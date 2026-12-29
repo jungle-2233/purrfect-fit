@@ -60,64 +60,6 @@ test.beforeEach(() => {
   globalThis.latest = latest;
 });
 
-test("첫 선택 저장 중 다음 상품을 고르면 저장 순서를 지키고 마지막 선택을 유지한다", async () => {
-  const page = screen();
-  await settle();
-  const answer = { petId: "p1", sessionId: "s1", reply: "후보", conditions: [], status: "evaluated",
-    table: [{ key: "clothes", cards: [] }] };
-  void page.render().send("옷");
-  globalThis.sent[0].resolve(answer);
-  await settle();
-  void page.render().select("clothes", "coat", "패딩");
-  void page.render().select("clothes", "vest", "조끼");
-  assert.equal(globalThis.sent.length, 2);
-  globalThis.sent[1].resolve({ ...answer, reply: "패딩 선택" });
-  await settle();
-  assert.equal(globalThis.sent.length, 3);
-  assert.deepEqual(globalThis.sent[2].args[4], { key: "clothes", productId: "vest" });
-  globalThis.sent[2].resolve({ ...answer, reply: "조끼 선택" });
-  await settle();
-  assert.equal(page.render().turn.answer.reply, "조끼 선택");
-  page.leave();
-});
-
-test("새 대화를 열면 저장 중인 선택과 대기 중인 선택을 모두 버린다", async () => {
-  const page = screen();
-  await settle();
-  void page.render().send("옷");
-  const answer = { petId: "p1", sessionId: "s1", reply: "후보", conditions: [], status: "evaluated",
-    table: [{ key: "clothes", cards: [] }] };
-  globalThis.sent[0].resolve(answer);
-  await settle();
-  void page.render().select("clothes", "coat", "패딩");
-  void page.render().select("clothes", "vest", "조끼");
-  page.render().clear();
-  globalThis.sent[1].resolve(answer);
-  await settle();
-  assert.equal(globalThis.sent.length, 2);
-  assert.equal(page.render().turn, null);
-  page.leave();
-});
-
-test("직접 선택 뒤 늦은 답과 세션을 버린다", async () => {
-  const page = screen();
-  await settle();
-  const answer = { petId: "p1", sessionId: "s1", reply: "후보", conditions: [], status: "evaluated",
-    table: [{ key: "clothes", cards: [] }] };
-  void page.render().send("옷");
-  globalThis.sent[0].resolve(answer);
-  await settle();
-  void page.render().send("패딩");
-  void page.render().select("clothes", "vest", "조끼");
-  globalThis.sent[2].resolve({ ...answer, reply: "조끼 선택" });
-  globalThis.sent[1].resolve({ ...answer, sessionId: "discard", reply: "패딩 추천" });
-  await settle();
-  assert.equal(page.render().turn.answer.reply, "조끼 선택");
-  void page.render().send("가격은?");
-  assert.equal(globalThis.sent[3].args[3], "s1");
-  page.leave();
-});
-
 test("답이 오기 전에 돌아온 화면에서 저장이 충돌하면, 지금 화면에 질문을 되돌리고 다시 보내지 않는다", async () => {
   const before = screen();
   await talkThenAsk(before);
