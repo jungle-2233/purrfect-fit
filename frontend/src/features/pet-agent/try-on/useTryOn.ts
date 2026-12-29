@@ -2,7 +2,13 @@ import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchSizeVerdict } from "@/entities/product/sizeVerdict";
-import { useWornProduct, wearLinkedProduct, wearProduct } from "@/entities/product/wornProduct";
+import {
+  pickWornOption,
+  readWornOption,
+  useWornProduct,
+  wearLinkedProduct,
+  wearProduct,
+} from "@/entities/product/wornProduct";
 import { fetchProductClothes } from "./api";
 import { sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
@@ -23,7 +29,7 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
   useEffect(wearLinkedProduct, []);
 
   useEffect(() => {
-    dispatch({ type: "start", productId });
+    dispatch({ type: "start", productId, picked: readWornOption() });
     if (productId === null) return;
     let ignore = false;
     const giveUp = (reason: string) => {
@@ -71,6 +77,7 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
     [cloth, sizeLabel],
   );
 
+  const isWorn = productId !== null && worn?.productId === productId; // 고른 옷을 이미 입었는지. 아직이면 색상과 사이즈는 앞 옷의 것이다
   return {
     outfit,
     productId,
@@ -84,8 +91,14 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
     isDressing: productId !== null && (worn?.productId !== productId || shown !== outfit),
     failure: productId === null ? failure : null,
     closeFailure: () => setFailure(null),
-    pickColor: (color: string) => dispatch({ type: "color", color }),
-    pickSize: (next: string) => dispatch({ type: "size", sizeLabel: next }),
+    pickColor(color: string) {
+      dispatch({ type: "color", color });
+      if (isWorn) pickWornOption({ color });
+    },
+    pickSize(next: string) {
+      dispatch({ type: "size", sizeLabel: next });
+      if (isWorn) pickWornOption({ sizeLabel: next });
+    },
     onOutfitReady: setShown,
     onWearError() {
       setFailure(WEAR_FAILED);
