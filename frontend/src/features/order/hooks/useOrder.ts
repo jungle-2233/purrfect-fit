@@ -16,6 +16,8 @@ import { getAuthSnapshot } from "@/entities/session/sessionStore";
 import { ApiError } from "@/lib/apiClient";
 import { createOrder, fetchPurchases, lookupAttempt, type Purchase } from "../api";
 
+type RecoveryResult = Awaited<ReturnType<typeof lookupPending>> & { missingReceipt?: boolean };
+
 function recoverOrder(key: string, userId: string) {
   return lookupPending(key, attemptKey => lookupAttempt(userId, attemptKey));
 }
@@ -69,7 +71,7 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
     setError("");
   }
 
-  const [recovery, setRecovery] = useState<"checking" | "ready" | "failed">("checking");
+  const [recovery, setRecovery] = useState<"checking" | "ready" | "failed" | "missing">("checking");
 
   function complete(order: Receipt, attempt: NonNullable<ReturnType<typeof readAttempt>>, mismatch = false) {
     setReceipt(order);
@@ -90,12 +92,12 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
     }
   }
 
-  function applyResult({ pending, saved, mismatch }: Awaited<ReturnType<typeof lookupPending>>) {
+  function applyResult({ pending, saved, mismatch, missingReceipt }: RecoveryResult) {
     if (getAuthSnapshot().session?.userId !== userId) return;
     if (saved && pending) complete(saved, pending, mismatch);
     else {
       if (saved) setReceipt(saved);
-      setRecovery("ready");
+      setRecovery(missingReceipt ? "missing" : "ready");
       if (pending) setError("아직 주문 완료를 확인하지 못했어요. 다시 시도해도 먼저 처리된 주문 한 건만 저장돼요.");
     }
   }

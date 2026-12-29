@@ -54,7 +54,8 @@ export async function restoreCheckout(
     const last = JSON.parse(raw);
     if (last?.guestId === guestId && typeof last.attemptKey === "string") {
       // 이미 처리한 결제는 영수증만 표시한다. 이후에 담은 상품이나 다른 주문 시도는 건드리지 않는다.
-      return { pending: null, saved: await lookup(last.attemptKey), mismatch: false };
+      const saved = await lookup(last.attemptKey);
+      return { pending: null, saved, mismatch: false, missingReceipt: saved === null };
     }
   }
   return lookupPending(owner, lookup, storage);

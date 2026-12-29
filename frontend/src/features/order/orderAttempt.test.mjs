@@ -133,3 +133,25 @@ test("완료한 비회원 주문 새로고침은 같은 계정·선택의 영수
     assert.equal(readAttempt("user", storage).idempotencyKey, next.idempotencyKey);
   }
 });
+
+test("완료한 주문의 영수증이 없으면 만료된 선택과 구분하고 다른 주문을 복구하지 않는다", async () => {
+  const { storage } = setup();
+  const guest = { id: "completed", lines: [line] };
+  const done = await beginAttempt("user", checkout, [line], [line], storage, guest);
+  done.finish();
+  const expired = await restoreCheckout("user", "expired", async () => null, storage);
+  assert.ok(!expired.missingReceipt);
+  const next = await beginAttempt("user", checkout, [other], [other], storage);
+  const keys = [];
+  const result = await restoreCheckout("user", guest.id, async key => {
+    keys.push(key);
+    return null;
+  }, storage);
+  assert.deepEqual(keys, [done.idempotencyKey]);
+  assert.equal(result.missingReceipt, true);
+  assert.equal(result.pending, null);
+  assert.equal(readAttempt("user", storage).idempotencyKey, next.idempotencyKey);
+  await assert.rejects(restoreCheckout("user", guest.id, async () => {
+    throw new Error("offline");
+  }, storage), /offline/);
+});
