@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextPanel, mentionsProduct, cardReasons, exclusionReason, nextAction } from "./recommendationPanel.ts";
+import { nextPanel, mentionsProduct, cardReasons, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {
   const excluded = { isSoldOut: true, allergy: { status: "has", matchedIngredients: ["닭"] } };
@@ -26,6 +26,11 @@ test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드
     limitingPart: "chest", slackCm: 2 }, preferenceChecks: { leg_insertion: "unknown" } };
   assert.match(cardReasons(coat, true).join(" "), /다리.*M.*가슴둘레 2cm/);
   assert.doesNotMatch(cardReasons(coat, true).join(" "), /구매 가능/);
+});
+
+test("아이의 알레르기를 몰라 확인하지 못한 상품만 등록 안내 대상이다", () => {
+  assert.ok(needsPetAllergy({ allergy: { status: "unknown", reasonCode: "pet_allergy_unknown" } }));
+  assert.ok(!needsPetAllergy({ allergy: { status: "unknown", reasonCode: "no_ingredients" } }));
 });
 
 const answer = { petId: "dog", sessionId: "one", status: "evaluated",

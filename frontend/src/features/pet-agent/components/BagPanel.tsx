@@ -5,9 +5,10 @@ import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
-import { exclusionReason, nextAction } from "../recommendationPanel";
+import { exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
 import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
+import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
 import { BagTotal } from "./BagTotal";
 import { useBagAdd } from "../hooks/useBagAdd";
@@ -24,6 +25,9 @@ function emptyText(turn: Turn): string {
 interface BagPanelProps {
   wearing: ReturnType<typeof useTryOn> | null;
   petName: string | null;
+  isAllergyRegistered: boolean;
+  /** 알레르기를 등록한 뒤 같은 질문으로 다시 추천받는다 */
+  onAskAgain: () => void;
   turn: Turn;
   answer: ShoppingTurnResponse | null;
   wornProductId: string | null;
@@ -35,7 +39,7 @@ interface BagPanelProps {
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
+export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
@@ -129,6 +133,9 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
         {needsCheck.length > 0 && (
           <section className="space-y-2">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
+            {needsCheck.some(needsPetAllergy) && (
+              <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered} isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />
+            )}
             <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
           </section>
         )}

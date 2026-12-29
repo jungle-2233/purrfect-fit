@@ -1,7 +1,7 @@
 import { AssetImage } from "@/components/AssetImage";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
-import { cardReasons } from "../recommendationPanel";
+import { ALLERGY_PROMPT, cardReasons } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
 
@@ -22,6 +22,7 @@ interface BagRowProps {
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
   const notes = cardReasons(item, needsCheck);
+  const shownNotes = notes.filter((note) => note !== ALLERGY_PROMPT); // 목록 위에서 한 번만 안내한다
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
@@ -34,8 +35,8 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
         <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
         <div className={`flex min-w-0 flex-1 flex-col gap-1 ${pick ? "pr-9" : ""}`}>
           <p className="text-[14px] font-bold leading-[1.35] text-foreground">{item.name}</p>
-          {notes.map((note) => (
-            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
+          {shownNotes.map((note) => (
+            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === shownNotes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
           ))}
           <p className="mt-auto text-[15px] font-bold tabular-nums">{won(item.price)}</p>
         </div>
