@@ -8,6 +8,7 @@ import type { CartLine } from "@/entities/cart/types";
 import { CartDeleteDialog } from "./CartDeleteDialog";
 import { useCartDialog } from "@/components/CartDialog";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
+import { ScrollList } from "@/components/ScrollList";
 import { ShippingBar } from "@/components/ShippingBar";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useProducts } from "@/entities/product/useProducts";
@@ -16,7 +17,6 @@ import { rememberGuestCheckout } from "@/entities/cart/guestCart";
 import { useCart } from "@/entities/cart/useCart";
 import { FREE_SHIPPING, itemCount, selectedLines, summarize, won } from "@/entities/cart/cart";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { CartList } from "./CartList";
 import { CartRow } from "./CartRow";
 import { GuestCartNotice } from "./GuestCartNotice";
 import { UnavailableRow } from "./UnavailableRow";
@@ -106,7 +106,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                   <button type="button" onClick={() => setPending({ expected: lines, target: "all" })} className="min-h-11 pl-2.5 hover:underline">전체 삭제</button>
                 </div>
               </div>
-              <CartList popup={popup}>
+              <ScrollList scroll={popup} className="space-y-3" aria-label="담은 상품">
               {unavailable.map(line => (
                 <UnavailableRow key={line.productId + ":" + line.optionId} line={line} lines={lines}
                   product={products.find(p => p.productId === line.productId)} dispatch={dispatch}
@@ -117,7 +117,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                   onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} dispatch={dispatch} />
               ))}
-              </CartList>
+              </ScrollList>
             </div>
             <aside className="rounded-[26px] bg-white/75 px-5 pt-6 pb-5 lg:sticky lg:top-6">
               <section className="px-1 text-[15px]" aria-live="polite">

@@ -11,7 +11,7 @@ type Props = {
   children?: ReactNode;
 };
 
-/** 주문서와 주문 완료 화면의 상품 한 줄 */
+/** 주문서의 상품 한 줄 */
 export function ProductRow({ imageUrl, imageFit, name, detail, price, className = "py-4", children }: Props) {
   return (
     <li className={`flex items-center gap-4 ${className}`}>
