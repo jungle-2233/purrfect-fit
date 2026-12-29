@@ -1,16 +1,20 @@
 import index from "../../../public/product-clothes/index.json" with { type: "json" };
 
 const prepared: Record<string, readonly { color: string; hex: string }[]> = index;
-type Option = { name: string; stock: number; optionId: string };
-type Product = { productId: string; options: readonly Option[]; soldOut?: boolean };
+type Option = { name: string; stock: number; optionId: string; sizeId?: string | null };
+type Product = { productId: string; options: readonly Option[]; soldOut?: boolean;
+  sizes?: readonly { sizeId: string; sizeLabel: string }[] };
 
 export function hasTryOnColors(productId: string) {
   return (prepared[productId]?.length ?? 0) > 1;
 }
 
+// 판매처가 품절 옵션 이름 앞에 "[품절]"을 붙이기도 한다
+const plainName = (name: string) => name.replace(/^\[품절\]\s*/, "");
+
 // 전환 전에는 3D 색상이 있어도 사이즈만 판매한다. 품절도 색상 옵션으로 취급한다.
 export function hasSaleColors(item: Product) {
-  return hasTryOnColors(item.productId) && item.options.some(o => /^.+ [SML]$/.test(o.name));
+  return hasTryOnColors(item.productId) && item.options.some(o => /^.+ [SML]$/.test(plainName(o.name)));
 }
 
 function colorOptions(item: Product, size: string) {
@@ -31,6 +35,16 @@ export function wornOption(item: Product, color: string | null, size: string) {
     return item.options.some(o => o.name === size && o.stock > 0) ? size : "";
   }
   return color && saleColors(item, size).includes(color) ? `${color} ${size}` : "";
+}
+
+/** 이 사이즈로 파는 옵션이 모두 품절인지. 색상별로 파는 상품은 고른 색상만 본다. 파는 옵션이 없으면 품절이 아니라 false */
+export function isSizeSoldOut(item: Product, color: string | null, size: string) {
+  if (item.soldOut) return true;
+  const sizeId = item.sizes?.find(s => s.sizeLabel === size)?.sizeId;
+  const name = hasSaleColors(item) ? `${color} ${size}` : size;
+  const matches = item.options.filter(o => plainName(o.name) === name
+    || (!hasSaleColors(item) && !!sizeId && o.sizeId === sizeId));
+  return matches.length > 0 && matches.every(o => o.stock < 1);
 }
 
 export function replacementOptions(item: Product, line: { optionId?: string; option: string }) {
