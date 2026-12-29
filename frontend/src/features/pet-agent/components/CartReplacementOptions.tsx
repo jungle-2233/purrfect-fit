@@ -80,7 +80,7 @@ export function CartReplacementOptions({ original, candidates, session, onConfir
         ))}
       </ul>
       {pending && (
-        <section aria-label="장바구니 교체 확인" className="space-y-2 rounded-xl bg-surface px-3 py-2">
+        <section aria-label="장바구니 교체 확인" className="space-y-2 rounded-xl bg-white/70 px-3 py-2">
           <p>{original.label} {original.line.quantity}개를 {pending.label} {original.line.quantity}개로 바꿔 담을까요?</p>
           <p>개당 {won(pending.unitPrice)} · 상품 합계 {won(pending.unitPrice * original.line.quantity)}</p>
           <div className="flex gap-3">

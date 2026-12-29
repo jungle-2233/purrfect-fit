@@ -19,7 +19,7 @@ function StockNotice({ owner, candidatesByOption, replacementSession, onConfirmR
   const notice = useCartStockNotice(owner);
   if (!notice || (!notice.soldOut.length && !notice.shortages.length)) return null;
   return (
-    <div className="space-y-2 rounded-2xl bg-surface px-4 py-3 text-sm text-foreground">
+    <div className="space-y-2 rounded-2xl bg-white/60 px-4 py-3 text-sm text-foreground">
       <div role="status">
         {notice.soldOut.length > 0 && <p>장바구니에서 품절된 옵션이 있어요. {notice.soldOut.map(item => item.label).join(", ")}</p>}
         {notice.shortages.length > 0 && <p>담은 수량보다 재고가 적어요. {notice.shortages.join(", ")}</p>}

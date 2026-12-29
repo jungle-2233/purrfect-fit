@@ -34,7 +34,7 @@ function Look({ photo, label, title, isOn, onPick, onAim }: LookProps) {
         onClick={onPick}
         onPointerEnter={onAim}
         className={`flex h-[76px] items-center gap-2.5 rounded-[22px] px-3.5 text-left lg:w-full lg:gap-2 lg:px-2.5 text-foreground transition ${
-          isOn ? "bg-white ring-2 ring-brand" : "bg-white/45 hover:bg-white/80"
+          isOn ? "bg-white/80 ring-2 ring-brand" : "bg-white/45 hover:bg-white/80"
         }`}
       >
         <AssetImage src={photo} alt="" loading="eager" className="-ml-1.5 size-[60px] shrink-0 rounded-[16px] object-cover lg:-ml-0.5 lg:size-12" />
@@ -50,7 +50,7 @@ function Arrow({ isNext, onGo }: { isNext?: boolean; onGo: () => void }) {
       type="button"
       aria-label={isNext ? "다음 옷 보기" : "이전 옷 보기"}
       onClick={onGo}
-      className={`shadow-pawfit-sm absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-brand transition hover:bg-brand-soft ${isNext ? "right-0 lg:-right-14" : "left-0 lg:-left-14"}`}
+      className={`shadow-pawfit-sm absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/60 text-brand backdrop-blur-sm transition hover:bg-white/90 ${isNext ? "right-0 lg:-right-14" : "left-0 lg:-left-14"}`}
     >
       <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d={isNext ? "m9 5 7 7-7 7" : "m15 5-7 7 7 7"} />

@@ -51,7 +51,7 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
                   onClick={() => tryOn.pickSize(sizeLabel)}
                   className={`h-12 min-w-12 rounded-full px-3 text-[15px] font-bold transition ${
                     soldOut ? `bg-white/40 line-through ${isPicked ? "border-2 border-brand text-brand" : "text-foreground-muted hover:bg-white/60"}`
-                      : isPicked ? "bg-brand text-white" : "bg-white text-brand hover:bg-brand-soft"
+                      : isPicked ? "bg-brand text-white" : "bg-white/60 text-brand hover:bg-white/90"
                   }`}
                 >
                   {sizeLabel}
@@ -104,7 +104,7 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
       )}
       {tryOn.failure && (
         <ProductDialogButton key={`${worn.productId} 자세히`} productId={worn.productId}
-          className="flex h-[52px] items-center justify-center rounded-full bg-white px-7 text-[15px] font-bold text-brand transition hover:bg-brand-soft">
+          className="flex h-[52px] items-center justify-center rounded-full bg-white/60 px-7 text-[15px] font-bold text-brand transition hover:bg-white/90">
           상품 자세히 보기
         </ProductDialogButton>
       )}

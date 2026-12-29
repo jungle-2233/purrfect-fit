@@ -51,7 +51,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
       <button
         type="button"
         onClick={onStartOver}
-        className="min-h-11 w-fit shrink-0 rounded-full bg-white/70 px-4 text-[14px] font-bold text-brand transition hover:bg-white"
+        className="min-h-11 w-fit shrink-0 rounded-full bg-white/60 px-4 text-[14px] font-bold text-brand transition hover:bg-white/90"
       >
         ← 새 대화
       </button>
@@ -79,7 +79,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
             <div role="group" aria-label="빠른 답변" className="flex flex-wrap gap-2">
               {replies.map((reply) => (
                 <button key={reply} type="button" onClick={() => onReply(reply)}
-                  className="min-h-11 max-w-full rounded-full border border-brand bg-white px-4 py-2 text-[14px] font-bold wrap-anywhere text-brand hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2">
+                  className="min-h-11 max-w-full rounded-full border border-brand bg-white/60 px-4 py-2 text-[14px] font-bold wrap-anywhere text-brand hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2">
                   {reply}
                 </button>
               ))}
@@ -92,7 +92,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
           )}
           {(turn.status === "failed" || (turn.status === "restored" && turn.unsent)) && (
-            <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white px-5 text-[14px] font-bold text-brand">
+            <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white/60 px-5 text-[14px] font-bold text-brand hover:bg-white/90">
               다시 시도
             </button>
           )}
@@ -104,7 +104,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
           {chat.activeConditions.length > 0 && (
             <ul aria-label="현재 적용 중인 조건" className="flex flex-wrap gap-1.5">
               {chat.activeConditions.map((condition) => (
-                <li key={condition} className="rounded-full bg-white px-3 py-1.5 text-[13px] font-bold text-brand">{condition}</li>
+                <li key={condition} className="rounded-full bg-white/60 px-3 py-1.5 text-[13px] font-bold text-brand">{condition}</li>
               ))}
             </ul>
           )}

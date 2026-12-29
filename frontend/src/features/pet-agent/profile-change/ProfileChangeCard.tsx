@@ -67,7 +67,7 @@ function Changes({ petId, sessionId, refreshKey, onLoaded }: Props) {
   if (state.status === "ready" && !rows.length && !remeasure.length) return null;
 
   return (
-    <section aria-label="바뀐 내용" className="rounded-2xl border border-surface-border bg-white px-4 py-1.5 text-foreground">
+    <section aria-label="바뀐 내용" className="rounded-2xl bg-white/60 px-4 py-1.5 text-foreground">
       {state.status === "failed" ? (
         <div className="py-2.5">
           <p role="alert" className="text-[14px]">

@@ -21,7 +21,7 @@ export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onCha
         event.preventDefault();
         onSend();
       }}
-      className="flex h-[68px] w-full items-center gap-2 rounded-full bg-white pl-[26px] pr-2 shadow-[0_18px_40px_rgba(42,33,30,0.12)] focus-within:ring-2 focus-within:ring-brand"
+      className="flex h-[68px] w-full items-center gap-2 rounded-full bg-white/60 pl-[26px] pr-2 shadow-[0_18px_40px_rgba(42,33,30,0.12)] focus-within:ring-2 focus-within:ring-brand"
     >
       <input
         ref={inputRef}

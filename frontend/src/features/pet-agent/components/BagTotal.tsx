@@ -27,7 +27,7 @@ export function BagTotal({ chosen, options }: { chosen: ShoppingProduct[]; optio
         </p>
         {remaining
           ? <span className="text-[14px] font-bold text-brand tabular-nums">무료배송까지 {won(remaining)}</span>
-          : <span className="rounded-full bg-surface-muted px-[13px] py-1.5 text-[14px] font-bold text-brand">무료배송이에요</span>}
+          : <span className="rounded-full bg-white/70 px-[13px] py-1.5 text-[14px] font-bold text-brand">무료배송이에요</span>}
       </div>
       {remaining > 0 && <ShippingBar percent={percent} />}
     </div>
