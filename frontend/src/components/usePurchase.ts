@@ -9,7 +9,10 @@ export function usePurchase(item: PurchaseProduct, selected: PurchaseProduct["op
   const [counted, setCounted] = useState({ optionId: "", quantity: 1 });
   const { dispatch, error, ready } = useCart();
   const { showAdded, hideAdded } = useCartDialog();
-  const quantity = selected && counted.optionId === selected.optionId ? counted.quantity : 1;
+  const optionId = selected?.optionId ?? "";
+  // 이전 옵션으로 돌아와도 예전 수량이 되살아나지 않게, 옵션이 바뀌는 순간 지운다.
+  if (counted.optionId !== optionId) setCounted({ optionId, quantity: 1 });
+  const quantity = counted.optionId === optionId ? counted.quantity : 1;
   const available = !item.soldOut && !!selected && quantity <= selected.stock;
   const amount = (item.unitPrice + (selected?.extraPrice ?? 0)) * quantity;
   const canAdd = ready && available;
