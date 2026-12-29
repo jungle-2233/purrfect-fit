@@ -38,3 +38,18 @@ test("returns simultaneous outages together and does not clear history on missin
   assert.deepEqual(unknown.newAlerts, []);
   assert.deepEqual(unknown.history, result.history);
 });
+
+test("keeps option alerts until a sold-out product returns to sale", () => {
+  const first = checkCartStock([medium], [vest], []);
+  const stocked = { ...vest, soldOut: true, options: vest.options.map(option => ({ ...option, stock: 2 })) };
+  const blocked = checkCartStock([medium], [stocked], first.history);
+  assert.deepEqual(blocked.newAlerts, []);
+  assert.deepEqual(blocked.history, first.history);
+
+  const stillBlocked = checkCartStock([medium], [{ ...vest, soldOut: true }], blocked.history);
+  assert.deepEqual(stillBlocked.newAlerts, []);
+
+  const resumed = checkCartStock([medium], [{ ...stocked, soldOut: false }], stillBlocked.history);
+  assert.deepEqual(resumed.history, []);
+  assert.deepEqual(checkCartStock([medium], [vest], resumed.history).newAlerts.map(item => item.label), ["조끼 (M)"]);
+});

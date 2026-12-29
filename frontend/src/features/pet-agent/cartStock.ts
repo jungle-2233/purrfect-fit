@@ -24,9 +24,9 @@ export function checkCartStock(
     const label = `${product.name} (${option.name})`;
     if (option.stock === 0) {
       soldOut.push({ key, label, line });
-    } else {
+    } else if (!product.soldOut) {
       history.delete(key);
-      if (!product.soldOut && option.stock < line.quantity) {
+      if (option.stock < line.quantity) {
         shortages.push(`${label} · ${line.quantity}개 중 ${option.stock}개 남음`);
       }
     }
