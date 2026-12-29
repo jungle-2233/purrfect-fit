@@ -1350,3 +1350,142 @@ def test_allergy_correction_needs_confirmation_and_keeps_other_limits(db, dog, m
     )
     assert stock.allergies == ["연어"] and stock.approved is None
     assert "바꿀까요" in answer.reply
+
+
+def required_ingredient(name, *, negated=False):
+    return {"kind": "ingredient", "priority": "required", "negated": negated,
+            "value": name, "quote": name}
+
+
+@pytest.mark.parametrize(("message", "args", "allergy", "expected"), [
+    ("연어로 바꿔줘", {"replace_ingredients": True, "conditions": [required_ingredient("연어")]},
+     None, ["연어"]),
+    ("연어도 들어간 걸로", {"conditions": [required_ingredient("연어")]},
+     None, ["닭고기", "연어"]),
+    ("원료는 상관없어", {"replace_ingredients": True}, None, []),
+    # 사전에서 같은 원료로 읽는 다른 이름도 함께 푼다.
+    ("닭은 빼줘", {"conditions": [required_ingredient("닭", negated=True)]}, None, []),
+    ("알레르기가 있대", {}, "닭", []),
+])
+def test_required_ingredient_can_be_replaced_or_excluded(
+    db, dog, monkeypatch, message, args, allergy, expected,
+):
+    from types import SimpleNamespace
+
+    from app.pets.schemas import Allergy
+    from app.pets.service import get_pet
+    from app.recommendations import agent
+
+    salmon = product_option(db, "연어 사료")
+    product_option(db, "닭 사료", ingredient="chicken")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    pet = get_pet(db, dog.user_id, dog.id)
+    if allergy:
+        pet = pet.model_copy(update={
+            "allergy_status": "has", "allergies": [Allergy(name=allergy, code="chicken")],
+        })
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, message, set(),
+                                {"food": "사료"}, session_pet=pet)
+    turn = agent.ShoppingTurn(context, agent.SearchState(scope=agent.SearchScope(
+        category_code="food", query="", required_ingredients=["닭고기"],
+    )), float("inf"))
+    observed = asyncio.run(agent.search_products(
+        SimpleNamespace(deps=turn), agent.SearchRequest(**args),
+    ))
+    assert turn.state.scope.required_ingredients == expected
+    if expected != ["닭고기", "연어"]:
+        assert str(salmon.product_id) in observed["available_ids"]
+
+
+@pytest.mark.parametrize("names", [("사료", "조끼"), ("조끼", "사료")])
+def test_items_share_exclusions_and_reuse_rows_when_searched_again(db, dog, monkeypatch, names):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    product_option(db, "조끼", category="clothes", chest=42)
+    product_option(db, "사료")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    codes = {"사료": "food", "조끼": "clothes"}
+
+    def respond(messages, info):
+        found = [part.content for part in messages[-1].parts
+                 if isinstance(part, ToolReturnPart) and part.tool_name == "search_products"]
+        if found:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "results", "reply": "조건에 맞아요.",
+                "product_ids": [pid for item in found for pid in item["available_ids"]],
+            })])
+        return ModelResponse(parts=[ToolCallPart("search_products", {
+            "category": {"code": codes[name], "quote": name}, "search_quote": name,
+            "conditions": [required_ingredient("닭", negated=True)] if name == "사료" else [],
+        }) for name in names])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            for _ in range(2):
+                response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                    pet_id=dog.id, session_id=chat.session_id,
+                    message=f"{names[0]}랑 {names[1]} 찾아줘. 닭은 빼줘",
+                ), model=FunctionModel(respond))
+                assert sorted(row.label for row in response.table) == ["사료", "조끼"]
+            saved = await chat_store.load_chat(dog.user_id, dog.id, chat.session_id)
+            assert agent.SearchState.model_validate(saved.metadata).retained_ingredients() == ["닭"]
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+def test_same_turn_items_with_identical_scope_keep_separate_rows(dog):
+    from app.recommendations import agent
+    from app.recommendations.schemas import RecommendationResultView
+
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "산책 옷이랑 비옷", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    for name in ("산책 옷", "비옷"):
+        turn.items[name] = agent.ItemSearch(
+            agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="")),
+            answer=agent.TurnDraft("", result=RecommendationResultView(pet_id=dog.id)),
+        )
+    journey = agent.ShoppingTable(
+        searches={"request:1": agent.SearchScope(category_code="food", query="")},
+        candidates={"request:1": []}, active_key="request:1",
+    )
+    output = agent.ShoppingAnswer(action="results", reply="보류할게요.")
+    for _ in range(2):
+        agent._finish_items(turn, output, journey)
+        assert list(journey.searches) == ["request:1", "request:2", "request:3"]
+
+
+@pytest.mark.parametrize("measured_days_ago", [None, 2])
+def test_correction_keeps_measurement_date_even_when_unknown(measured_days_ago):
+    from datetime import UTC, datetime, timedelta
+
+    from app.pet_changes.schemas import ChangeRead
+    from app.pets.service import KST
+    from app.recommendations.chat_changes import ReportedChange
+
+    now = datetime.now(UTC)
+    day = None if measured_days_ago is None else (now - timedelta(days=measured_days_ago)).date()
+    previous = ChangeRead(
+        change_id=uuid4(), session_id=uuid4(), kind="weight_kg", before=6, value=5, name=None,
+        quote="5kg", happened_on=day, created_at=now, is_saved=False,
+    )
+    change = ReportedChange(kind="weight_kg", value=5.5, quote="5.5kg", corrects_value=5)
+    corrected = change.verified(uuid4(), "아, 5.5kg야", previous=previous)
+    assert corrected.value == 5.5 and corrected.happened_on == day
+    with pytest.raises(ValueError):
+        change.verified(uuid4(), "아, 5.5kg야")
+
+    # 날짜를 모르던 값은 오늘 쟀다는 말을 따르고, 이미 아는 날짜와 다르면 되묻는다.
+    today = ReportedChange(kind="weight_kg", value=5.5, quote="오늘 잰 건 5.5kg",
+                           today_quote="오늘", corrects_value=5)
+    if day:
+        with pytest.raises(ValueError):
+            today.verified(uuid4(), "오늘 잰 건 5.5kg야", previous=previous)
+    else:
+        corrected = today.verified(uuid4(), "오늘 잰 건 5.5kg야", previous=previous)
+        assert corrected.happened_on == datetime.now(KST).date()
