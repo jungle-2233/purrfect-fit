@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
 from app.codes.product_tags import PRODUCT_TAGS
-from app.core.ai import resolve_model, run_agent_guarded
+from app.core.ai import AiCallError, resolve_model, run_agent_guarded
 from app.core.db import engine
 from app.pet_changes import service as pet_changes
 from app.pet_changes.schemas import ChangeInput, ChangeRead, ChangesRead
@@ -1352,10 +1352,25 @@ async def run_shopping_turn(
     return response
 
 
+def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
+    """AI가 규칙을 거듭 어겨 답을 못 냈을 때, 서버가 확인한 변화와 실측 질문은 잃지 않는다."""
+    searches = [item.answer for item in turn.items.values()] or [turn.answer]
+    waiting = any(answer and answer.asked_chest for answer in searches)
+    if not turn.changes and not waiting:
+        return None
+    notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
+    if turn.remeasure_chest:
+        return ShoppingAnswer(action="ask", measurement_target="chest_cm",
+                              reply=f"{notice} {_CHEST_QUESTION}".strip())
+    return ShoppingAnswer(
+        action="reply", reply=f"{notice} 더 찾으시는 상품이 있으면 말씀해 주세요.",
+    )
+
+
 async def _run_shopper(
     chat: Chat, turn: ShoppingTurn, pet: PetRead, known: ChangesRead,
     table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
-) -> tuple[ShoppingAnswer, Conversation]:
+) -> tuple[ShoppingAnswer, Conversation | None]:
     prompt = _turn_prompt(
         turn.previous, turn.context.message, turn.stock, table, known,
         asked_chest=turn.asked_chest, stock_cards=cards,
@@ -1368,13 +1383,21 @@ async def _run_shopper(
         model, _ = resolve_model()
     chat.append_profile_if_changed(_profile_prompt(pet, turn.context.categories))
     usage = chat.conversation.usage
-    run = await run_agent_guarded(
-        shopper, prompt, deps=turn, conversation=chat.conversation,
-        model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
-        usage_limits=UsageLimits(
-            request_limit=usage.requests + 6, tool_calls_limit=usage.tool_calls + MAX_TURN_TOOLS,
-        ),
-    )
+    try:
+        run = await run_agent_guarded(
+            shopper, prompt, deps=turn, conversation=chat.conversation,
+            model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
+            usage_limits=UsageLimits(
+                request_limit=usage.requests + 6,
+                tool_calls_limit=usage.tool_calls + MAX_TURN_TOOLS,
+            ),
+        )
+    except AiCallError as error:
+        # 접속 오류나 시간 초과는 다시 시도하도록 그대로 알린다.
+        answer = _recover_answer(turn) if error.code == "validation_error" else None
+        if answer is None:
+            raise
+        return answer, None
     return run.output, run.conversation
 
 
@@ -1469,7 +1492,7 @@ async def _build_turn_response(
 
 async def _save_shopping_turn(
     chat: Chat, source_id: UUID, turn: ShoppingTurn, journey: ShoppingTable,
-    answer: TurnDraft, conversation: Conversation,
+    answer: TurnDraft, conversation: Conversation | None,
 ) -> None:
     context = turn.context
     metadata = turn.state.model_dump(mode="json")
