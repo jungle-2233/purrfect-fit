@@ -10,6 +10,7 @@ import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { BagRow } from "./BagRow";
 import { BagTotal } from "./BagTotal";
+import { BagOrder } from "./BagOrder";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 function emptyText(turn: Turn): string {
@@ -69,6 +70,8 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
     return [item.productId, catalog.ready && product ? wornOption(product, color, size) : ""] as const;
   }));
   const missing = chosen.find(item => options.get(item.productId) === "");
+  const garments = chosen.filter(item => item.category === "clothes");
+  const orderGarment = garments.length === 1 ? garments[0] : undefined;
   const previewOnly = catalog.products.some(item => options.has(item.productId) && !hasSaleColors(item));
   const prompt = !missing ? "" : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
     : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} 구매 옵션 없음`;
@@ -140,10 +143,14 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
             </ul>
           </details>
         )}
+        {orderGarment && options.get(orderGarment.productId) !== "" && (
+          <BagOrder key={JSON.stringify([answer?.petId, orderGarment.productId, options.get(orderGarment.productId)])}
+            garment={orderGarment} optionName={options.get(orderGarment.productId)} />
+        )}
       </div>
       {canAdd.length > 0 && (
         <div className="shrink-0 space-y-3.5 rounded-[26px] bg-white p-4">
-          <BagTotal chosen={chosen} />
+          <BagTotal chosen={chosen} options={options} />
           {previewOnly && <p className="text-sm">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
           {catalog.error && <button type="button" onClick={catalog.retry}>상품 옵션 다시 불러오기</button>}
           <button
