@@ -1,5 +1,4 @@
 import { AssetImage } from "@/components/AssetImage";
-import { wearProduct } from "@/entities/product/wornProduct";
 import { shortName } from "../homeProducts";
 import type { HomeProduct } from "../types";
 
@@ -11,11 +10,10 @@ interface ClothesStripProps {
 }
 
 interface LookProps {
-  /** 상품 사진. 없으면 글자만 보여 준다 */
-  photo?: string;
+  photo: string;
   label: string;
   /** 마우스를 올리면 보이는 전체 이름 */
-  title?: string;
+  title: string;
   isOn: boolean;
   onPick: () => void;
 }
@@ -32,14 +30,14 @@ function Look({ photo, label, title, isOn, onPick }: LookProps) {
           isOn ? "bg-white ring-2 ring-brand" : "bg-white/45 hover:bg-white/80"
         }`}
       >
-        {photo && <AssetImage src={photo} alt="" loading="eager" className="-ml-1.5 size-[60px] rounded-[16px] object-cover" />}
+        <AssetImage src={photo} alt="" loading="eager" className="-ml-1.5 size-[60px] rounded-[16px] object-cover" />
         <span className="line-clamp-3 max-w-[68px] text-balance break-keep wrap-anywhere text-[13px] font-semibold leading-[18px]">{label}</span>
       </button>
     </li>
   );
 }
 
-/** 무대 아래의 옷 목록. 누르면 바로 입고, 다시 누르거나 "안 입은 모습"을 누르면 벗는다. */
+/** 무대 아래의 옷 목록. 누르면 바로 입고, 다시 누르면 벗는다. */
 export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: ClothesStripProps) {
   return (
     <section aria-label="입혀볼 옷" className="min-w-0">
@@ -53,7 +51,6 @@ export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: Clo
           <Look key={productId} photo={imageUrl} label={shortName(name, brand)} title={name.replaceAll("\n", " ")}
             isOn={productId === wornProductId} onPick={() => onTryOn(productId)} />
         ))}
-        <Look label="안 입은 모습" isOn={wornProductId === null} onPick={() => wearProduct(null)} />
       </ul>
     </section>
   );
