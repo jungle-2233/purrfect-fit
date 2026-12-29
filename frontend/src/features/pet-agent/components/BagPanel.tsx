@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { useProducts } from "@/entities/product/useProducts";
+import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
+import { pickWornOption } from "@/entities/product/wornProduct";
+import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { exclusionReason, nextAction } from "../recommendationPanel";
@@ -18,6 +22,7 @@ function emptyText(turn: Turn): string {
 }
 
 interface BagPanelProps {
+  wearing: ReturnType<typeof useTryOn> | null;
   petName: string | null;
   turn: Turn;
   answer: ShoppingTurnResponse | null;
@@ -30,23 +35,63 @@ interface BagPanelProps {
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
+export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { open } = useCartDialog();
   const bag = useBagAdd();
+  const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
   const ids = answer && picked?.answer === answer ? picked.ids : firstPicks(answer);
   const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
   const canAdd = pickable({ recommended, needsCheck });
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
+  const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
+  const details = new Map(catalog.products.map(item => [item.productId, item]));
+  function selection(item: ShoppingProduct) {
+    const id = item.productId;
+    const active = id === wornProductId && wearing?.outfit ? wearing : null;
+    const color = active?.color ?? choices[id]?.color ?? "";
+    const size = active?.outfit?.sizeLabel ?? choices[id]?.size ?? item.size.recommendedSizeLabel ?? "";
+    const product = details.get(id);
+    const available = product ? saleColors(product, size) : [];
+    return {
+      color: available.includes(color) ? color : "", size, choices: available,
+      choose(value: string) {
+        setChoices(prev => ({ ...prev, [id]: { color: value, size } }));
+        if (active && value) active.pickColor(value);
+      },
+    };
+  }
+  const options = new Map(chosen.filter(item => hasTryOnColors(item.productId)).map(item => {
+    const { color, size } = selection(item);
+    const product = details.get(item.productId);
+    return [item.productId, catalog.ready && product ? wornOption(product, color, size) : ""] as const;
+  }));
+  const missing = chosen.find(item => options.get(item.productId) === "");
+  const previewOnly = catalog.products.some(item => options.has(item.productId) && !hasSaleColors(item));
+  const prompt = !missing ? "" : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
+    : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} 구매 옵션 없음`;
   const isEmpty = !recommended.length && !needsCheck.length;
+
+  function togglePreview(id: string) {
+    // 다른 옷으로 바꿔도 직전에 입힌 색상과 사이즈로 담는다.
+    if (wornProductId && hasTryOnColors(wornProductId) && wearing?.outfit && wearing.color) {
+      const current = { color: wearing.color, size: wearing.outfit.sizeLabel };
+      setChoices(prev => ({ ...prev, [wornProductId]: current }));
+    }
+    onTryOn(id);
+    const saved = choices[id];
+    if (id !== wornProductId && saved) {
+      pickWornOption({ color: saved.color, sizeLabel: saved.size });
+    }
+  }
 
   const previewFor = ({ category, productId }: ShoppingProduct) => {
     const kind = previewOf(category);
     if (kind === "wear") {
       const isOn = productId === wornProductId;
-      return { isOn, label: isOn ? "벗기기" : "입혀보기", toggle: () => onTryOn(productId) };
+      return { isOn, label: isOn ? "벗기기" : "입혀보기", toggle: () => togglePreview(productId) };
     }
     if (kind === "eat" && onFeed) {
       const isOn = productId === foodId;
@@ -78,7 +123,7 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
         ) : null}
         {recommended.length > 0 && (
           <ul aria-label="추천 상품" className="space-y-2.5">
-            {recommended.map((item) => <BagRow key={item.productId} {...row(item)} />)}
+            {recommended.map((item) => <BagRow key={item.productId} {...row(item)} variant={selection(item)} />)}
           </ul>
         )}
         {needsCheck.length > 0 && (
@@ -99,12 +144,14 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
       {canAdd.length > 0 && (
         <div className="shrink-0 space-y-3.5 rounded-[26px] bg-white p-4">
           <BagTotal chosen={chosen} />
+          {previewOnly && <p className="text-sm">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
+          {catalog.error && <button type="button" onClick={catalog.retry}>상품 옵션 다시 불러오기</button>}
           <button
             type="button"
-            disabled={!bag.ready || chosen.length === 0}
+            disabled={!bag.ready || !!missing || chosen.length === 0}
             aria-busy={bag.isAdding}
             onClick={async () => {
-              const added = await bag.add(chosen);
+              const added = await bag.add(chosen, options);
               if (!added.length) return;
               // 담은 상품만 체크를 푼다. 그대로 두면 위 금액에 두 번 들어간다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
               setPicked((now) => now && now.answer !== answer ? now
@@ -113,7 +160,7 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
           >
-            {chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요"}
+            {prompt || (chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요")}
           </button>
           {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger">{bag.problem}</p>}
         </div>

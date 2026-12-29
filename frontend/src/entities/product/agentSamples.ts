@@ -24,7 +24,7 @@ export const snowpop: CatalogProduct = {
 
 export const neckwarmer: CatalogProduct = {
   productId: "5047062e-0e8e-476c-be72-ea29012289c4",
-  name: "도그아이\n넥워머패딩 카키",
+  name: "도그아이\n넥워머패딩",
   brand: "도그아이",
   category: "clothes",
   price: 16900,

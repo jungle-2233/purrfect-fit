@@ -111,7 +111,7 @@ test("공통 상품은 쇼핑몰에 한 번씩 등록하고 판매 중인 상품
 });
 
 test("상품 태그 표시명과 취향 비교는 상품 코드만 사용한다", () => {
-  assert.equal(productTagNames.size, 37);
+  assert.equal(productTagNames.size, 54);
   assert.deepEqual(tagLabels(["chicken", "thickness_thick", "waterproof"]), ["치킨", "두꺼움", "방수"]);
   for (const product of products) assert.equal(tagLabels(product.tags).length, product.tags.length);
   const matches = (tags, value, category = "clothes") => matchesTag({ tags, category }, value);

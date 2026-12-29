@@ -1,3 +1,5 @@
+import { ColorSizePicker } from "@/components/ColorSizePicker";
+import { hasSaleColors } from "@/entities/product/wornOption";
 import Image from "next/image";
 import Link from "next/link";
 import { useCartDialog } from "@/components/CartDialog";
@@ -8,12 +10,13 @@ import type { PurchaseProduct } from "@/entities/product/api";
 interface RowProps {
   product: PurchaseProduct;
   line: CartLine;
+  lines: CartLine[];
   amount: number;
   onRemove: () => void;
   dispatch: (action: CartAction) => void;
 }
 
-export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps) {
+export function CartRow({ product, line, lines, amount, dispatch, onRemove }: RowProps) {
   const current = product.options.find(o => o.optionId === line.optionId);
   const label = `${product.name} ${line.option}`;
   const { navigateFromCart } = useCartDialog();
@@ -50,15 +53,20 @@ export function CartRow({ product, line, amount, dispatch, onRemove }: RowProps)
           </button>
         </div>
         <p className="mt-0.5 text-xs text-foreground-muted">{product.description}</p>
-        <div role="group" aria-label={`${label} 옵션`} className="mt-2 flex flex-wrap gap-2">
-          {product.options.map(option => (
-            <button key={option.optionId} type="button" disabled={option.stock < line.quantity} aria-pressed={option.optionId === line.optionId}
-              onClick={() => dispatch({ type: "change", line, option: option.name, optionId: option.optionId })}
-              className="min-w-11 rounded-full border border-surface-border px-3.5 py-1.5 text-xs font-bold hover:bg-surface aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-white">
-              {option.name}{option.stock ? "" : " · 품절"}
-            </button>
-          ))}
-        </div>
+        {hasSaleColors(product) ? (
+          <div className="mt-3"><ColorSizePicker item={product} choice={line.optionId} lines={lines} quantity={line.quantity}
+            onSelect={(optionId, option) => dispatch({ type: "change", line, optionId, option })} /></div>
+        ) : (
+          <div role="group" aria-label={`${label} 옵션`} className="mt-2 flex flex-wrap gap-2">
+            {product.options.map(option => (
+              <button key={option.optionId} type="button" disabled={option.stock < line.quantity} aria-pressed={option.optionId === line.optionId}
+                onClick={() => dispatch({ type: "change", line, option: option.name, optionId: option.optionId })}
+                className="min-w-11 rounded-full border border-surface-border px-3.5 py-1.5 text-xs font-bold hover:bg-surface aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-white">
+                {option.name}{option.stock ? "" : " · 품절"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="col-span-2 flex items-center justify-between sm:col-span-1 sm:col-start-2">
         <div className="flex items-center rounded-full border border-surface-border text-sm font-bold">

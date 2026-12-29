@@ -37,6 +37,23 @@ export const productTagNames = new Map([
   ["grain_free", "그레인프리"],
   ["high_protein", "고단백"],
   ["training_treat", "훈련용 간식"],
+  ["reflective", "빛 반사"],
+  ["foldable", "접이식"],
+  ["non_slip", "미끄럼 방지"],
+  ["cooling", "냉감"],
+  ["nosework", "노즈워크"],
+  ["squeaky", "삑삑이"],
+  ["catnip", "캣닢"],
+  ["auto_feeder", "자동급식"],
+  ["deodorizing", "탈취"],
+  ["unscented", "무향"],
+  ["dental_care", "구강 관리"],
+  ["wet_food", "습식"],
+  ["single_ingredient", "단일 원료"],
+  ["probiotic", "유산균"],
+  ["omega3", "오메가3"],
+  ["glucosamine", "글루코사민"],
+  ["lutein", "루테인"],
 ]);
 
 export function tagLabels(tags: readonly string[]) {

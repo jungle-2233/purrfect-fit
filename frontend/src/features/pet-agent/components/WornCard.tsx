@@ -1,3 +1,5 @@
+import { useProducts } from "@/entities/product/useProducts";
+import { hasTryOnColors, hasSaleColors, wornOption } from "@/entities/product/wornOption";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
@@ -13,6 +15,10 @@ const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(
 export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName: string | null; tryOn: ReturnType<typeof useTryOn> }) {
   const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
+  const multi = hasTryOnColors(worn.productId);
+  const { products: [product], ready, error, retry } = useProducts(multi ? [worn.productId] : []);
+  const saleOption = !outfit || !ready ? "" : product ? wornOption(product, color, outfit.sizeLabel)
+    : multi ? "" : outfit.sizeLabel;
   const name = worn.name.replaceAll("\n", " ");
 
   return (
@@ -62,18 +68,21 @@ export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName:
                   className={`size-8 rounded-full border border-black/10 ${option.color === color ? "ring-2 ring-brand ring-offset-2" : ""}`}
                 />
               ))}
-              {/* 상품 옵션에 색상이 없어 장바구니에는 사이즈만 담긴다. */}
-              <span className="self-center text-[13px] text-foreground-muted">색상은 입혀보기만 돼요</span>
+              <span className="self-center text-[13px] text-foreground-muted">
+                {product && hasSaleColors(product) ? saleOption : saleOption && "색상은 입혀보기만 돼요"}
+              </span>
             </div>
           )}
-          <AddToCartButton
-            key={`${worn.productId} ${outfit.sizeLabel}`}
+          {error ? <button type="button" onClick={retry}>상품 옵션 다시 불러오기</button>
+            : !saleOption ? <p role="status">{ready ? "이 옵션은 구매할 수 없어요." : "옵션 확인 중…"}</p>
+            : <AddToCartButton
+            key={`${worn.productId} ${saleOption}`}
             productId={worn.productId}
-            option={outfit.sizeLabel}
-            name={`${name} ${outfit.sizeLabel}`}
+            option={saleOption}
+            name={`${name} ${saleOption}`}
             label="장바구니에 담기"
             className="h-[52px] rounded-full bg-brand px-7 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
-          />
+          />}
         </>
       ) : (
         <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">{tryOn.failure ?? "옷을 입히는 중이에요."}</p>
