@@ -11,9 +11,16 @@ SKIN_FACES = 92_000
 NOSE_FACES = 10_000
 
 
+def _axes(lo, hi, h):
+    return [np.arange(a, b + h, h, dtype=np.float32) for a, b in zip(lo, hi)]
+
+
 def _iso(f, lo, hi, h, mirror=False):
     """거리 함수가 0인 겉면. mirror면 x>=0 쪽만 계산해 왼쪽에 뒤집어 붙인다."""
-    a = shape.field(f, *(np.arange(a, b + h, h, dtype=np.float32) for a, b in zip(lo, hi)))
+    return _surface(shape.field(f, *_axes(lo, hi, h)), lo, h, mirror)
+
+
+def _surface(a, lo, h, mirror):
     if mirror:
         a = np.concatenate([a[:0:-1], a], 0)
         lo = (-(a.shape[0] // 2) * h, *lo[1:])
@@ -26,9 +33,13 @@ def _simplify(p, i, faces, f, steps):
     if len(i) > faces:
         p, i = fast_simplification.simplify(p, i, target_count=faces, agg=2)
     p = np.asarray(p, np.float32)
+    d = f(p)
+    out = grad(f, p, here=d)  # 조금만 옮기니 겉면으로 가는 방향은 한 번만 잰다
     for _ in range(steps):
-        d = f(p)
-        p = p - grad(f, p, here=d) * np.clip(d, -0.003, 0.003)[:, None]
+        moved = p - out * np.clip(d, -0.003, 0.003)[:, None]
+        far = f(moved)
+        closer = np.abs(far) < np.abs(d)  # 입속처럼 깊이 접힌 곳에서는 더 멀어지기도 한다
+        p, d = np.where(closer[:, None], moved, p), np.where(closer, far, d)
     return p.astype(np.float32), np.asarray(i)
 
 
@@ -146,6 +157,7 @@ def _lids(B, around=72):
     a, b = B.OPEN[0] * 0.955, B.OPEN[1] * 0.94
     open_, B.OPEN = B.OPEN, (1e-5, 1e-5)  # 눈을 감은 살의 모양
     closed = lambda p: sdf(fold(p))
+    edges, lifted, highs = [], [], []
     for s in (-1, 1):
         center, gaze, side, up = _eye_axes(B, s)
         t = 2 * np.pi * np.arange(around) / around
@@ -157,12 +169,15 @@ def _lids(B, around=72):
         out = nrm(q - center)
         tx, ty = -a * np.sin(t) + s * B.APEX * B.EYE_R * np.sin(2 * t), b * np.cos(t)
         away = nrm(ty[:, None] * side - tx[:, None] * up)
-        rows = [q - out * 0.0005, q + out * 0.0004]
+        edges.append([q - out * 0.0005, q + out * 0.0004])
         for wide, high in ((0.0004, 0.0003), (0.0008, 0.0003), (0.0013, -0.0005)):
-            p = q + away * wide + out * 0.0012
-            for _ in range(6):
-                p = p - grad(closed, p) * (closed(p) - high)[:, None]
-            rows.append(p)
+            lifted.append(q + away * wide + out * 0.0012)
+            highs.append(np.full(around, high))
+    p, high = np.concatenate(lifted), np.concatenate(highs)
+    for _ in range(6):  # 두 눈의 세 줄을 한꺼번에 살 위로 옮긴다
+        p = p - grad(closed, p) * (closed(p) - high)[:, None]
+    lifted = np.split(p, len(lifted))
+    for rows in (edges[0] + lifted[:3], edges[1] + lifted[3:]):
         first = sum(len(v) for v in points)
         points.append(np.concatenate(rows))
         j, nxt = np.arange(around), (np.arange(around) + 1) % around
@@ -179,12 +194,15 @@ def _lids(B, around=72):
 
 
 def make_body(B):
-    """부위 이름 → {p 점, n 법선, c 색, i 삼각형}"""
+    """부위 이름 → {p 점, n 법선, c 색, i 삼각형}. Grid는 털을 심을 때 다시 쓰는 살까지의 거리"""
     dark = V(0.014, 0.011, 0.011)
     skin = lambda p: sdf(fold(p))
     lo, hi = (0, min(-0.325, B.NOSE[1] - 0.022), -0.004), (B.XMAX, 0.292, 0.455)
-    p, i = _simplify(*_iso(skin, lo, hi, 0.0014, True), SKIN_FACES, skin, 3)
-    body = {"Skin": _part(p, i, grad(skin, p), B.skin(p))}
+    axes = _axes(lo, hi, 0.0014)
+    grid = shape.Grid(shape.field(skin, *axes), *axes)
+    p, i = _simplify(*_surface(grid.d, lo, 0.0014, True), SKIN_FACES, skin, 3)
+    n = grad(skin, p)
+    body = {"Skin": _part(p, i, n, B.skin(p, n)), "Grid": grid}
 
     nose = _nose_field(B)
     y, z = B.NOSE[1], B.NOSE[2]
