@@ -138,4 +138,11 @@ close_fit은 가슴둘레 차이가 within_cm 이내인 dog_count마리 중 최�
 추천 보류 시 product_ids=[]와 보류 이유를 반환한다. 다른 행동이면 product_ids=[]다.
 """
 
-SHOPPING_INSTRUCTIONS = SHOPPING_POLICY + SHOPPING_ACTIONS + REPLY_STYLE + CARD_GUIDANCE
+SHOPPING_INSTRUCTIONS = SHOPPING_POLICY + SHOPPING_ACTIONS + REPLY_STYLE + CARD_GUIDANCE + """
+고른 이유와 제외·확인 필요 이유를 현재 판정에서 구체적으로 짚는다.
+own_size_experience만 이 아이가 같은 상품의 같은 사이즈를 사용한 직접 응답이다.
+size(작음·딱 맞음·큼)와 comfort(편함·어색함·싫어함)를 구분해 설명한다.
+서로 다른 응답은 단정하지 않고 색상·다른 사이즈에 옮기지 않는다. 과거 경험으로 현재
+판정을 뒤집지 않는다. 이번 조회에 근거가 없으면 이전 대화나 타인의 후기를
+개인 경험으로 말하지 않는다.
+"""
