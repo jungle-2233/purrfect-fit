@@ -14,7 +14,7 @@ from app.orders.schemas import (
     ReceiptItem,
     ReceiptRead,
 )
-from app.orders.service import BLOCKED_SALE_STATUSES, OrderCheckout
+from app.orders.service import BLOCKED_SALE_STATUSES, OrderCheckout, build_order_code
 from app.products.models import Product, ProductOption
 from app.reviews.models import Review
 from app.seller.models import SellerProductConfig
@@ -46,6 +46,7 @@ def receipt(buyer: OrderCheckout, order_id: UUID) -> ReceiptRead:
     return ReceiptRead(
         **DeliveryRead.model_validate(order).model_dump(),
         order_id=order.id,
+        order_code=build_order_code(order),
         created_at=order.created_at,
         subtotal=order.subtotal,
         shipping=order.shipping,
@@ -112,6 +113,7 @@ def list_orders(db: Session, user_id: UUID, before: UUID | None) -> OrderHistory
         orders=[
             OrderHistory(
                 order_id=order.id,
+                order_code=build_order_code(order),
                 created_at=order.created_at,
                 subtotal=order.subtotal,
                 shipping=order.shipping,

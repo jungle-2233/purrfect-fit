@@ -52,7 +52,7 @@ def is_misread(error: Exception) -> bool:
     """AI가 필요한 점을 빠뜨렸거나 엉뚱한 자리를 짚었는지. 같은 사진도 다시 읽으면 될 때가 많다."""
     if isinstance(error, AiCallError):
         return error.code == "validation_error"
-    return isinstance(error, CannotMakeError) and str(error) == "cannot_make"
+    return isinstance(error, CannotMakeError) and str(error).startswith("cannot_make")
 
 
 def why(error: AiCallError) -> str:

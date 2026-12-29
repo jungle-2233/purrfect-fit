@@ -19,7 +19,7 @@ export function OrderComplete({ receipt, showHistory }: Props) {
         </span>
         <div className="min-w-0 flex-1 basis-44 text-sm">
           <h1 className="mb-1 text-xl font-bold sm:text-[22px]">주문이 완료됐어요</h1>
-          <p className="break-all text-foreground-muted">주문 번호 {receipt.id}</p>
+          <p className="text-foreground-muted">주문 번호 {receipt.orderCode}</p>
           {arrival && <p className="mt-1 font-bold text-brand">{arrival} 도착 예정</p>}
         </div>
         <span className="self-start rounded-full bg-[#f0dfd3] px-3 py-1.5 text-xs font-bold text-brand sm:mt-2">

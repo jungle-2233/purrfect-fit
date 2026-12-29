@@ -115,12 +115,15 @@ class BodyColor(unittest.TestCase):
         row, col = np.mgrid[:4, :12]
         at = np.stack([row.ravel(), col.ravel()], 1).astype(float)
         nothing = np.zeros(len(at))
-        back = paint.black_fur(at, row.ravel() < 2, nothing)
+        shade, all_ = nothing + 0.08, nothing + 1
+        back = paint.black_fur(at, row.ravel() < 2, nothing, shade, all_)
         self.assertGreater(back.min(), 0.9)
-        belly = paint.black_fur(at, np.zeros(len(at), bool), nothing)
+        belly = paint.black_fur(at, nothing > 0, nothing, shade, all_)
         self.assertEqual(belly.max(), 0)
-        collar = paint.black_fur(at, row.ravel() < 2, nothing + 1)
+        collar = paint.black_fur(at, row.ravel() < 2, all_, shade, all_)
         self.assertEqual(collar.max(), 0)
+        side = paint.black_fur(at, nothing > 0, nothing, nothing + 0.02, all_)  # 옆구리의 검은 무늬
+        self.assertGreater(side.min(), 0.9)
 
     def test_dark_spot_on_leg_goes_away_only_if_another_photo_shows_it_bright(self):
         up, round_ = np.mgrid[:20, :6]
@@ -135,6 +138,53 @@ class BodyColor(unittest.TestCase):
         color[:60] = np.log(0.05)  # 위쪽이 다 검은 다리는 그대로 둔다
         half = paint.clear_shade(color, at, np.full(120, 0.7))
         np.testing.assert_allclose(half[:36], color[:36])
+
+    def test_white_tail_tip_is_seen_behind_the_hip(self):
+        y, x = np.mgrid[:300, :400]
+        body = ((x - 180) / 110) ** 2 + ((y - 120) / 50) ** 2 < 1
+        legs = (y > 120) & (y < 260) & ((abs(x - 110) < 14) | (abs(x - 250) < 14))
+        tail = (abs(y - 100 + (x - 280) * 0.6) < 6) & (x > 270) & (x < 340)
+        mask = body | legs | tail
+        points = np.zeros((17, 2))
+        points[[5, 6]], points[[11, 12]] = (100, 120), (250, 120)
+        fur = np.full((300, 400, 3), 0.7)
+        self.assertTrue(paint.white_tail_tip(fur, mask, points))
+        dark = np.where((tail & ~body)[..., None], 0.02, fur)
+        self.assertIs(paint.white_tail_tip(dark, mask, points), False)
+        self.assertIsNone(paint.white_tail_tip(fur, body | legs, points))
+
+    def test_neighbouring_hairs_take_the_same_photo(self):
+        rng = np.random.default_rng(0)
+        at = rng.uniform(0, 0.1, (4000, 3)) * [1, 1, 0]
+        up = np.tile([0.0, 0.0, 1.0], (4000, 1))
+        shake = rng.normal(0, 0.1, 4000)  # 털마다 보이는 정도가 조금씩 다르다
+        first = np.clip(0.9 - 8 * at[:, 0] + shake, 0.01, 1)
+        second = np.clip(0.1 + 8 * at[:, 0] - shake, 0.01, 1)
+        a, b = paint.one_photo([first, second], at, up)
+        share = a / (a + b)
+        self.assertGreater(share[at[:, 0] < 0.03].min(), 0.95)
+        self.assertLess(share[at[:, 0] > 0.07].max(), 0.05)
+
+    def test_ear_seen_across_the_cheek_is_dropped(self):
+        at = np.random.default_rng(0).uniform(0, 0.02, (2000, 3)) * [1, 1, 0]
+        head, side = np.ones(2000, bool), np.arange(2000) < 1800
+        light = np.stack(
+            [np.full(2000, 0.1), np.full(2000, 0.8)]
+        )  # 정면 사진에는 귀, 옆 사진에는 흰 볼
+        sight = np.stack([np.ones(2000), np.where(side, 1.0, 0.0)])
+        facing = np.stack([np.full(2000, 0.4), np.full(2000, 0.9)])
+        front, right = paint.grazed(light, sight, facing, at, head)
+        self.assertGreater(front.min(), 0.9)  # 정면 사진에만 보이는 둘레의 털도 뺀다
+        self.assertEqual(right.max(), 0)
+        same = paint.grazed(np.full((2, 2000), 0.8), sight, facing, at, head)
+        self.assertEqual(same.max(), 0)
+
+    def test_face_with_one_brown_cheek_is_lopsided(self):
+        white, brown = np.full(1000, 0.7), np.full(1000, 0.15)
+        half = np.arange(1000) < 400
+        seen = np.ones(1000, bool)
+        self.assertEqual(paint.lopsided(white, seen, white * 0.8), 0)
+        self.assertEqual(paint.lopsided(np.where(half, brown, white), seen, white), 1)
 
 
 class Ear(unittest.TestCase):
@@ -302,6 +352,37 @@ class Photos(unittest.TestCase):
         with self.assertRaises(MemoryError):
             look(image)
         self.assertEqual(look(image), "dog")
+
+    def test_photo_read_alone_uses_idle_cores(self):
+        with (
+            mock.patch.object(models, "ALONE", 2),
+            mock.patch.object(models.torch, "set_num_threads") as cores,
+            models.at_work(),
+        ):
+            models.use_idle_cores()
+            with models.at_work():  # 다른 사진이 들어왔다
+                models.use_idle_cores()
+            models.use_idle_cores()
+        self.assertEqual([call.args[0] for call in cores.call_args_list], [2, 1, 2])
+
+    def test_standing_dog_is_told_from_a_turned_one(self):
+        """돌아간 사진을 바로 섰다고 보면 배 사진의 털이 엉뚱한 자리에 칠해진다."""
+        points = np.zeros((17, 2))
+        for joints, x, y in (
+            (models.EYES, 15, 12),
+            (models.EARS, 25, 10),
+            (models.SHOULDERS, 35, 40),
+            (models.HIPS, 80, 40),
+            (models.PAWS, 35, 95),
+        ):
+            points[list(joints)] = x, y
+        mask, scores = np.ones((100, 100), bool), np.ones(17)
+        for turn in range(4):
+            dog = models.Dog(Image.new("RGB", (100, 100)), mask, points, scores)
+            self.assertEqual(read_photos._is_standing(dog), turn == 0, f"{turn * 90}도")
+            points = np.stack([points[:, 1], 100 - points[:, 0]], 1)
+        unseen = models.Dog(dog.image, mask, points, np.zeros(17))
+        self.assertFalse(read_photos._is_standing(unseen))
 
 
 class Server(unittest.TestCase):

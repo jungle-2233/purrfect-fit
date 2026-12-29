@@ -4,9 +4,10 @@ import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 
-from cutout import cut
+from cutout import cut, has_white_cloth
 from photo import to_lab
 
+LIKE, PALE_LIKE = 9, 2.5  # 배경과 색이 이만큼 안에 있으면 배경으로 본다. 흰 배경의 흰 옷은 5쯤 달라서 더 좁게 본다
 PLAIN = 14.5  # 잔무늬가 이보다 약하면 무늬 없는 옷감으로 본다
 
 
@@ -110,7 +111,8 @@ def see_through(photo):
     """어깨끈 사이처럼 옷에 둘러싸였어도 배경이 보이는 자리"""
     lab = cv2.GaussianBlur(to_lab(photo).astype("f4"), (0, 0), 0.8)
     rim = np.concatenate([lab[:6].reshape(-1, 3), lab[:, :6].reshape(-1, 3), lab[:, -6:].reshape(-1, 3)])
-    like = np.uint8(np.linalg.norm((lab - np.median(rim, 0)) * (0.7, 1.5, 1.5), axis=2) < 9)
+    near = PALE_LIKE if has_white_cloth(photo) else LIKE
+    like = np.uint8(np.linalg.norm((lab - np.median(rim, 0)) * (0.7, 1.5, 1.5), axis=2) < near)
     return (cv2.morphologyEx(like, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0) | (cut(photo) == 0)
 
 

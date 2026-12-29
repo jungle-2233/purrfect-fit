@@ -316,7 +316,8 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
     out[b] = Math.max(out[b], most);
     trim(b);
     if (!loose) out[b + 2] = Math.round(255 * (1 - smooth(0, 0.022, rim)));
-    if (rim < 0.022) out[b + 3] = Math.round(mix(ROOTS[0], ROOTS[1], BESIDE)); // 움직이면 뿌리가 옷 밑으로 들어갈 수 있다
+    // 움직이면 뿌리가 옷 밑으로 들어갈 수 있다. 짧은 털은 살에 붙어 누워 있어, 뿌리를 뒤로 물리면 통째로 살에 가려진다
+    if (rim < 0.022 && len > SHORT[0] * body.scale) out[b + 3] = Math.round(mix(ROOTS[0], ROOTS[1], BESIDE));
     return most;
   }
 }

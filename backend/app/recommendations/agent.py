@@ -24,6 +24,7 @@ from app.pets.service import KST, get_pet
 from app.products.ingredients import normalize_name
 from app.products.schemas import ProductDetail
 from app.products.service import get_product
+from app.recommendations.basket import personal_evidence
 from app.recommendations.chat_store import load_chat, store_turn
 from app.recommendations.ports import load_alias_map
 from app.recommendations.prompts import SHOPPING_INSTRUCTIONS
@@ -105,6 +106,7 @@ class TurnDraft:
     conditions: list[str] = field(default_factory=list)
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
+    experiences: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -189,7 +191,17 @@ async def _evaluate_search(
         reason = result.needs_check[0].needs_check_action
         if reason:
             result.blocked_by_reason = " ".join(filter(None, [result.blocked_by_reason, reason]))
-    return TurnDraft("", labels, result.model_copy(update={"needs_check": visible_checks}))
+    answer = TurnDraft("", labels, result.model_copy(update={"needs_check": visible_checks}))
+    candidates = _recommendation_candidates(result) + visible_checks[:2] + result.excluded[:2]
+    sizes = {item.product_id: item.size.recommended_size_id or item.size.closest_size_id
+             for item in candidates if item.size.recommended_size_id or item.size.closest_size_id}
+    if sizes:
+        def read_experiences():
+            with Session(engine) as db:
+                return personal_evidence(db, context.user_id, context.pet_id, sizes)
+
+        answer.experiences = await to_thread(read_experiences)
+    return answer
 
 
 def _fallback_result_reply(result: RecommendationResultView, labels: list[str]) -> str:
@@ -336,13 +348,19 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
     if monotonic() >= turn.retry_deadline:
         turn.can_change_query = turn.can_change_category = False
 
+    def facts(item):
+        data = _product_facts(item)
+        if item.product_id in answer.experiences:
+            data["own_size_experience"] = answer.experiences[item.product_id]
+        return data
+
     return {
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "can_change_query": turn.can_change_query,
         "can_change_category": turn.can_change_category,
-        "recommended": [_product_facts(item) for item in _recommendation_candidates(result)],
-        "needs_check": [_product_facts(item) for item in result.needs_check[:2]],
-        "excluded": [_product_facts(item) for item in result.excluded[:2]],
+        "recommended": [facts(item) for item in _recommendation_candidates(result)],
+        "needs_check": [facts(item) for item in result.needs_check[:2]],
+        "excluded": [facts(item) for item in result.excluded[:2]],
     }
 
 
