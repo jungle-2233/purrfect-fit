@@ -181,7 +181,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           </ul>
         )}
         {needsCheck.length > 0 && (
-          <section className="space-y-2">
+          <section className="space-y-3 pt-1">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
             {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
             <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
