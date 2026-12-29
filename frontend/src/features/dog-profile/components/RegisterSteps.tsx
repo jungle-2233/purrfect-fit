@@ -47,7 +47,7 @@ export function RegisterSteps({ profile, menu }: { profile: ReturnType<typeof us
             {isLast && (
               <>
                 <PhotoCard photos={photos} />
-                <MeasureCard form={form} errors={errors} setField={setField} isOpen />
+                <MeasureCard form={form} errors={errors} setField={setField} />
               </>
             )}
           </div>
@@ -68,7 +68,9 @@ export function RegisterSteps({ profile, menu }: { profile: ReturnType<typeof us
               {!isLast ? "다음" : status === "saving" ? "저장하는 중" : isLastEmpty ? "건너뛰고 저장하기" : "저장하기"}
             </button>
           </div>
-          <SaveMessage status={status} photoError={photoError} />
+          <div className="mt-2 text-center text-[13px]">
+            <SaveMessage status={status} photoError={photoError} />
+          </div>
         </div>
       </div>
     </form>

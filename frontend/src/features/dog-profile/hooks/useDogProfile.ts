@@ -131,5 +131,7 @@ export function useDogProfile() {
     }
   }
 
-  return { status, photoError, isNew: saved === null, form, errors, setField, photos, checkStep, save, dialog };
+  const isChanged = saved !== null && JSON.stringify(form) !== JSON.stringify(toForm(saved, toDateString(new Date())));
+
+  return { status, photoError, isNew: saved === null, isChanged, form, errors, setField, photos, checkStep, save, dialog };
 }

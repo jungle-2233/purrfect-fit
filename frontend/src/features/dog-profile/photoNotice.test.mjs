@@ -36,7 +36,7 @@ const fakes = {
 registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes("/node_modules/")) return next(name, context);
-    const card = name.match(/\/(\w+Card|MeasureHint|LoginAgain)$/)?.[1];
+    const card = name.match(/\/(\w+Card|ProfileSummary|LoginAgain)$/)?.[1];
     const fake = card ? `export const ${card} = null;` : fakes[name];
     if (fake) return { url: `data:text/javascript,${encodeURIComponent(fake)}`, shortCircuit: true };
     if (!/^(@\/|\.\.?\/)/.test(name)) return next(name, context);
