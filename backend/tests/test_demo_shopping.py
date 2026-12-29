@@ -264,3 +264,54 @@ def test_missing_outfit_stops_instead_of_copying(db):
     with pytest.raises(ValueError, match="기존 의류"):
         demo.add_products(db, demo.resolve(shared=True))
     assert not db.scalar(select(Product.id).where(Product.id.in_(demo.PRODUCTS)))
+
+
+@pytest.mark.parametrize("seed_before_conversion", [False, True])
+def test_coat_color_transition(db, monkeypatch, seed_before_conversion):
+    demo.sync_aliases(db)
+    monkeypatch.setenv("SHOPPING_DEMO_PASSWORD", uuid4().hex + "A1!")
+    now = datetime.now(demo.KST)
+    selected = demo.resolve(shared=True)
+    coat = selected[demo.COAT]
+    rows = [p for p in demo.load_products() if p.product_id in demo.COPIES]
+    # 두 브랜치 모두 기존 단일 사이즈 옵션부터 시작한다.
+    for row in rows:
+        if row.product_id == coat:
+            row.options = [
+                next(o for o in row.options if o.size_label == label).model_copy(
+                    update={"name": label, "stock": 10}
+                )
+                for label in ("S", "M", "L")
+            ]
+    demo.seed_products(db, rows)
+    old_l = demo.option(db, coat, "L")
+    if seed_before_conversion:
+        demo.seed(db, now, shared=True)
+    for label in ("S", "M", "L"):
+        old = demo.option(db, coat, label)
+        old.is_active = False
+        old.stock = 0
+        for i, color in enumerate(("베이지", "브라운", "핑크", "네이비")):
+            db.add(
+                demo.ProductOption(
+                    product_id=coat,
+                    size_id=old.size_id,
+                    name=f"{color} {label}",
+                    stock=0 if i == 0 else 2,
+                    sort_order=i,
+                )
+            )
+    db.flush()
+    demo.seed(db, now, shared=True)
+    demo.seed(db, now, shared=True)
+    item = db.scalars(select(demo.OrderItem).where(demo.OrderItem.product_id == coat)).one()
+    expected = old_l if seed_before_conversion else demo.option(db, coat, "브라운 L")
+    assert (item.option_id, item.option) == (expected.id, expected.name)
+    options, stocks = checkout(db, demo.demo_pet(db, shared=True), demo.SHARED_EMAIL)
+    demo.reset(db, shared=True)
+    assert [o.stock for o in options] == stocks
+    assert (item.option_id, item.option) == (expected.id, expected.name)
+    item.option_id = demo.option(db, coat, "브라운 M").id
+    db.flush()
+    with pytest.raises(ValueError, match="구매 이력"):
+        demo.reset(db, shared=True)

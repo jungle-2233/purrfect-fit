@@ -22,7 +22,7 @@ from app.orders.receipts import shipping_fee
 from app.pets.models import Pet, PetAllergy
 from app.pets.schemas import Allergy, PetRead
 from app.products.aliases import sync_aliases
-from app.products.models import Product, ProductOption
+from app.products.models import Product, ProductOption, ProductSize
 from app.products.seed import DATA, load_products, seed_products
 from app.products.service import get_product, save_ingredients
 from app.size_verdicts.service import judge_product
@@ -75,6 +75,20 @@ def option(db: Session, product_id: UUID, name: str) -> ProductOption:
     ).one()
 
 
+def coat_options(product_id: UUID, label: str):
+    # 색상 전환 후에도 같은 사이즈의 옵션은 하나의 치수표를 공유한다.
+    return (
+        select(ProductOption)
+        .join(ProductSize, ProductSize.id == ProductOption.size_id)
+        .where(
+            ProductOption.product_id == product_id,
+            ProductSize.product_id == product_id,
+            ProductSize.size_label == label,
+        )
+        .order_by((ProductOption.stock > 0).desc(), ProductOption.sort_order, ProductOption.id)
+    )
+
+
 def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = False) -> bool:
     product = get_product(db, product_id)
     if not product:
@@ -95,8 +109,15 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
         allergies=[Allergy(code="chicken", name="닭")],
     )
     labels = {WISE: "1.3kg", COAT: "M", VEST: "M", SALMON: "1kg", CHICKEN: "1kg"}
-    options = [o for o in product.options if key == UNCLEAR or o.name == labels[key]]
-    if not options or (key != UNCLEAR and len(options) != 1):
+    if key == COAT:
+        options = db.scalars(
+            coat_options(product_id, "M").where(
+                ProductOption.is_active, ProductOption.extra_price == 0
+            )
+        ).all()
+    else:
+        options = [o for o in product.options if key == UNCLEAR or o.name == labels[key]]
+    if not options or (key not in (UNCLEAR, COAT) and len(options) != 1):
         return False
     if not allow_empty and not any(o.stock > 0 for o in options):
         return False
@@ -120,7 +141,7 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
         return key == VEST or (
             "L" in sizes
             and sizes["L"].chest.slack_cm == 8
-            and any(o.name == "L" and o.size_id == sizes["L"].size_id for o in product.options)
+            and any(o.size_id == sizes["L"].size_id for o in product.options)
         )
     if product.category != "food":
         return False
@@ -203,7 +224,15 @@ def add_history(db: Session, user: User, now: datetime, selected: dict[UUID, UUI
         (COAT, "L", first.replace(year=first.year - 1)),
     ):
         product = db.get_one(Product, selected[key])
-        chosen = option(db, selected[key], label)
+        if key == COAT:
+            chosen = db.scalars(
+                coat_options(product.id, label)
+                .where(ProductOption.is_active)
+                .limit(1)
+                .with_for_update(of=ProductOption)
+            ).one()
+        else:
+            chosen = option(db, selected[key], label)
         price = product.price + chosen.extra_price
         fee = shipping_fee(price)
         # 과거 주문은 시연 시작 재고에 이미 반영된 것으로 취급한다.
@@ -228,7 +257,7 @@ def add_history(db: Session, user: User, now: datetime, selected: dict[UUID, UUI
                 product_id=selected[key],
                 option_id=chosen.id,
                 name=product.name,
-                option=label,
+                option=chosen.name,
                 quantity=1,
                 unit_price=price,
                 status="delivered",
@@ -301,15 +330,25 @@ def demo_pet(db: Session, *, shared: bool = False) -> Pet:
         raise ValueError("시연 상품이 누락됐거나 변경됐습니다.")
     if set(db.scalars(select(Pet.id).where(Pet.user_id == pet.user_id))) != {KONG}:
         raise ValueError("시연 외 반려동물이 있어 중단합니다.")
+    # 전환 전 L 옵션은 비활성화돼도 과거 주문 ID와 당시 표시명을 유지한다.
+    coat_history = {
+        (HISTORY[COAT], selected[COAT], opt.id, opt.name, "delivered")
+        for opt in db.scalars(coat_options(selected[COAT], "L"))
+    }
     history = db.execute(
-        select(Order.idempotency_key, OrderItem.product_id, OrderItem.option, OrderItem.status)
+        select(
+            Order.idempotency_key,
+            OrderItem.product_id,
+            OrderItem.option_id,
+            OrderItem.option,
+            OrderItem.status,
+        )
         .join(OrderItem, OrderItem.order_id == Order.id)
         .where(Order.user_id == pet.user_id, Order.idempotency_key.in_(HISTORY.values()))
     ).all()
-    if len(history) != 2 or set(history) != {
-        (HISTORY[WISE], selected[WISE], "1.3kg", "delivered"),
-        (HISTORY[COAT], selected[COAT], "L", "delivered"),
-    }:
+    wise = option(db, selected[WISE], "1.3kg")
+    food_history = (HISTORY[WISE], selected[WISE], wise.id, "1.3kg", "delivered")
+    if len(history) != 2 or food_history not in history or not coat_history.intersection(history):
         raise ValueError("시연 구매 이력이 누락됐거나 변경됐습니다.")
     return pet
 
