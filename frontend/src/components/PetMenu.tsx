@@ -1,16 +1,14 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { breedName } from "@/entities/pet/breeds";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { HeaderMenu } from "./HeaderMenu";
-import { PawIcon } from "./icons";
+import { PetFace } from "./HeaderPet";
 
-/** isText면 사진 대신 "콩이 프로필"처럼 글자로 보여 준다. */
-export function PetMenu({ isText = false }) {
+export function PetMenu() {
   const { session } = useMockSession();
   const pathname = usePathname();
   const profile = useDogProfile();
@@ -20,7 +18,6 @@ export function PetMenu({ isText = false }) {
       : "/login";
 
   const registered = profile.status === "ready" ? profile.dog : null;
-  const photo = registered?.photoUrl;
   const registeredName = registered?.name ?? {
     loading: "확인 중이에요",
     failed: "프로필을 불러오지 못했어요",
@@ -30,24 +27,13 @@ export function PetMenu({ isText = false }) {
   return (
     <HeaderMenu
       label={registered ? `${registered.name}, 등록한 반려동물` : "등록한 반려동물"}
-      opensRight={isText}
-      button={isText ? (
-        <span className="flex min-h-9 min-w-0 items-center rounded-full px-3 md:px-4">
-          <span className="max-w-24 truncate">{registered?.name ?? "반려동물"}</span>&nbsp;프로필
-        </span>
-      ) : (
+      button={
         <>
-          <span className="relative flex size-[30px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft">
-            {photo ? (
-              <Image src={photo} alt="" fill unoptimized className="object-cover" />
-            ) : (
-              <PawIcon className="w-[18px] text-brand" />
-            )}
-          </span>
+          <PetFace photo={registered?.photoUrl} />
           <span className="max-w-24 truncate">{registered?.name ?? "반려동물"}</span>
           <span aria-hidden className="text-[10px] text-foreground-muted">▾</span>
         </>
-      )}
+      }
     >
       {(close) =>
         session ? (
