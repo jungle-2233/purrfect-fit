@@ -164,3 +164,13 @@ test("멈춘 화면에서 나머지 털을 못 받아도 처음 받은 털로 �
   assert.equal(dog.level, FULL);
   assert.equal(dog.strands(), 70000);
 });
+
+test("멈춘 화면은 지금 모습을 먼저 보여 주고, 그사이 다시 움직이기 시작하면 털을 더 심지 않는다", async () => {
+  const dog = makeDog();
+  let isStill = true;
+  const growing = control(dog).finest(() => isStill);
+  assert.equal(dog.loads, 0, "바로 심으면 첫 장면이 늦어진다");
+  isStill = false;
+  await growing;
+  assert.deepEqual([dog.loads, dog.level], [0, 0]);
+});

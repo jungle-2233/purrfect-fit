@@ -9,7 +9,7 @@ import { AssetImage } from "@/components/AssetImage";
 import { useCartDialog } from "@/components/CartDialog";
 import { won } from "@/entities/cart/cart";
 import { useQuickAdd } from "@/entities/cart/useQuickAdd";
-import { categoryName, getProduct, purchaseProduct, type PurchaseProduct } from "@/entities/product/api";
+import { categoryName, getProduct, lastProduct, purchaseProduct, type PurchaseProduct } from "@/entities/product/api";
 import { useProductConclusion } from "../hooks/useProductConclusion";
 import type { Point } from "../productConclusion";
 import { DialogDog } from "./DialogDog";
@@ -20,7 +20,7 @@ const CLOTHES = categoryName("clothes");
 /** 상품 상세 주소에 붙일 추천 정보 */
 type Query = Record<string, string>;
 
-function PointRow({ tone, text, sub }: Point) {
+export function PointRow({ tone, text, sub }: Point) {
   const isGood = tone === "good";
   return (
     <li className="flex gap-3">
@@ -115,7 +115,11 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
 
 function ProductDialog({ id, query, close: onDismiss }: { id: string; query?: Query; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [item, setItem] = useState<PurchaseProduct | "loading" | "failed">("loading");
+  // 앞서 받은 상품 정보가 있으면 먼저 보여 주고, 새로 받으면 바꾼다. 담을 때는 가격과 재고를 다시 확인한다(useQuickAdd).
+  const [item, setItem] = useState<PurchaseProduct | "loading" | "failed">(() => {
+    const last = lastProduct(id);
+    return last ? purchaseProduct(last) : "loading";
+  });
   const [attempt, setAttempt] = useState(0);
   function close() {
     // DOM에서 제거하기 전에 닫아 브라우저가 상품 버튼으로 포커스를 돌려주게 한다.
@@ -137,7 +141,7 @@ function ProductDialog({ id, query, close: onDismiss }: { id: string; query?: Qu
     const controller = new AbortController();
     getProduct(id, controller.signal).then(
       (data) => !controller.signal.aborted && setItem(purchaseProduct(data)),
-      () => !controller.signal.aborted && setItem("failed"),
+      () => !controller.signal.aborted && setItem((now) => (now === "loading" ? "failed" : now)),
     );
     return () => controller.abort();
   }, [id, attempt]);

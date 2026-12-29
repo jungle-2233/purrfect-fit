@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
 
 test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
   const chat = { messages: [], table: [
@@ -12,6 +12,20 @@ test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적�
   assert.deepEqual(restored.table.map(row => row.selectedId), ["original", "b", null]);
   assert.equal(restoredPanel(chat, {}).table[1].selectedId, null);
   assert.equal(restoredPanel(chat).table[1].selectedId, "a");
+});
+
+test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
+  const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
+  const other = { productId: "b", allergy: { status: "not_applicable" }, isSoldOut: true };
+  const result = { recommended: [], needsCheck: [], excluded: [other, chicken] };
+  const groups = bagGroups({ result });
+  assert.equal(groups.hasAllergyExclusion, true);
+  assert.deepEqual(groups.excluded, [other, chicken]);
+  assert.match(exclusionReason(chicken), /닭/);
+  const stock = bagGroups({ result, table: [{ key: "stock", cards: [chicken] }] });
+  assert.equal(stock.hasAllergyExclusion, false);
+  assert.deepEqual(stock.excluded, [other]);
+  assert.equal(bagGroups(null).hasAllergyExclusion, false);
 });
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {

@@ -161,11 +161,11 @@ def test_reset_clears_only_demo_pet_changes(db):
     assert db.scalars(select(PetChange.pet_id)).all() == [other_pet.id]
 
 
-def checkout(db, pet, email):
+def checkout(db, pet, email, *, reuse=False):
     user = AuthUserResponse(user_id=pet.user_id, email=email, display_name="테스트")
-    selected = demo.resolve(shared=email == demo.SHARED_EMAIL)
+    selected = demo.resolve(shared=email == demo.SHARED_EMAIL, reuse=reuse)
     options = [
-        demo.option(db, selected[demo.SALMON], "1kg"),
+        demo.food_option(db, selected[demo.SALMON], "1kg"),
         demo.option(db, selected[demo.VEST], "M"),
     ]
     stocks = [o.stock for o in options]
@@ -378,3 +378,106 @@ def test_coat_color_transition(db, monkeypatch, seed_before_conversion):
     db.flush()
     with pytest.raises(ValueError, match="구매 이력"):
         demo.reset(db, shared=True)
+
+
+@pytest.fixture
+def reuse_products(db):
+    from app.products.models import ProductOption
+
+    b = demo.backup
+    demo.sync_aliases(db)
+    demo.seed_products(db, [p for p in demo.load_products() if p.product_id in demo.COPIES])
+    for pid in (b.CHICKEN_ID, b.SALMON_ID, b.UNCLEAR_ID):
+        db.add(
+            Product(
+                id=pid,
+                name="기존 사료",
+                brand="원본",
+                category="food",
+                price=6600,
+                raw_ingredients="치킨 55%" if pid == b.CHICKEN_ID else "연어",
+                s3_key="food.png",
+            )
+        )
+        db.flush()
+        db.add(ProductOption(product_id=pid, name="400g", stock=10, sort_order=0))
+        demo.save_ingredients(db, pid)
+    return b
+
+
+def test_reuse_roundtrip(db, monkeypatch, tmp_path, reuse_products):
+    b = reuse_products
+    monkeypatch.setenv("SHOPPING_DEMO_PASSWORD", uuid4().hex + "A1!")
+    path = tmp_path / "plan.json"
+    before = b.snapshot(db)
+    b.backup(db, "local", path)
+    with pytest.raises(FileExistsError):
+        b.backup(db, "local", path)
+    assert b.transition(db, "local", path, "reuse") == "시연"
+    demo.seed(db, datetime.now(demo.KST), shared=True, reuse=True)
+    pet = demo.demo_pet(db, shared=True, reuse=True)
+    options, stocks = checkout(db, pet, demo.SHARED_EMAIL, reuse=True)
+    demo.reset(db, shared=True, reuse=True)
+    assert [o.stock for o in options] == stocks
+    options[0].stock -= 2
+    options[0].name = "400g 새 옵션명"
+    db.get_one(Product, b.UNCLEAR_ID).price += 100
+    before[str(b.SALMON_ID)]["options"][0][1] = "400g 새 옵션명"
+    before[str(b.UNCLEAR_ID)]["price"] += 100
+    db.flush()
+    assert b.transition(db, "local", path, "restore") == "원본"
+    assert b.snapshot(db) == before
+    assert options[0].stock == stocks[0] - 2
+    assert b.transition(db, "local", path, "restore") == "원본"
+
+
+def test_restore_independent_of_account(db, tmp_path, reuse_products):
+    b = reuse_products
+    path = tmp_path / "plan.json"
+    before = b.snapshot(db)
+    b.backup(db, "local", path)
+    with pytest.raises(ValueError, match="대상"):
+        b.transition(db, "other", path, "reuse")
+    b.transition(db, "local", path, "reuse")
+    assert b.transition(db, "local", path, "verify") == "시연"
+    product = db.get_one(Product, b.SALMON_ID)
+    product.price = 29000
+    db.flush()
+    with pytest.raises(ValueError, match="덮어쓰지"):
+        b.transition(db, "local", path, "restore")
+    assert product.price == 29000
+    product.price = 28000
+    db.flush()
+    b.transition(db, "local", path, "restore")
+    assert b.snapshot(db) == before
+    path.write_text(path.read_text(encoding="utf8").replace("6600", "6601"), encoding="utf8")
+    with pytest.raises(ValueError, match="체크섬"):
+        b.transition(db, "local", path, "reuse")
+
+
+def test_reuse_cli_requires_isolation(monkeypatch, capsys):
+    args = ["demo", "reuse", "--snapshot", "take", "--shared-target", "local", "--apply"]
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit):
+        demo.main()
+    assert "--isolated" in capsys.readouterr().err
+
+
+def test_restore_failure_rolls_back_all_products(db, tmp_path, monkeypatch, reuse_products):
+    b = reuse_products
+    path = tmp_path / "plan.json"
+    b.backup(db, "local", path)
+    b.transition(db, "local", path, "reuse")
+    applied = b.snapshot(db)
+    flush = db.flush
+
+    def fail_on_second_product(*args, **kwargs):
+        if any(isinstance(p, Product) and p.id == b.UNCLEAR_ID for p in db.dirty):
+            raise RuntimeError("두 번째 상품 복구 실패")
+        return flush(*args, **kwargs)
+
+    with pytest.raises(RuntimeError, match="두 번째"), db.begin_nested():
+        with monkeypatch.context() as patch:
+            patch.setattr(db, "flush", fail_on_second_product)
+            b.transition(db, "local", path, "restore")
+    assert b.snapshot(db) == applied

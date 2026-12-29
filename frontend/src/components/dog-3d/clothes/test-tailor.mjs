@@ -113,8 +113,8 @@ export function hireWorker({ breaks = false, shelf = null } = {}) {
 }
 export const always = () => true;
 /** 치수까지 정한 tailor. 일꾼의 수는 시험하는 컴퓨터와 상관없게 정해 둔다 */
-export const setUp = (dog, onMarks = () => {}, helperCount = 0) => {
-  const tailor = createTailor({ dog, pose, onMarks, isTouch: false, helperCount });
+export const setUp = (dog, onMarks = () => {}, helperCount = 0, spareCount = 0) => {
+  const tailor = createTailor({ dog, pose, onMarks, isTouch: false, helperCount, spareCount });
   tailor.refit(fit, style);
   return tailor;
 };
