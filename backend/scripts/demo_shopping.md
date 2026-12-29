@@ -2,7 +2,63 @@
 
 기본값은 전용 로컬 PostgreSQL이다. 시연용 상품의 원료와 이미지는 예시다.
 
-## 공유 DB에서 실행할 때
+## 기존 사료를 재사용할 때
+
+기존 상품을 바꾸는 모드는 아래의 신규 생성 방식과 **하나만 선택**한다. 시연 중에는
+상품명·원료·가격이 다른 사용자와 추천·재판정 API에도 그대로 보인다. 일반 사용자 접근과
+주문, 판매자 수정을 차단한 환경에서만 적용한다. `--isolated`는 실행자의 확인 표시이며
+접근을 차단하는 기능은 없다. 시연용 원료를 실제 급여 판단에 사용하지 않는다.
+
+| 상품 | 처리 |
+| --- | --- |
+| 와이즈테일 오븐베이크 | 시연용 치킨 이름과 예시 원료, 지난달 구매 이력 |
+| 내추로 라이트 치킨 | 기존 원료로 닭 포함 판정 검증만 수행 |
+| 내추로 오리고기 | 시연용 데일리 프로틴 이름과 동물성 단백질 예시 원료 |
+| 내추로 연어 | 시연용 연어와 고구마 이름과 예시 원료, 28,000원 |
+
+상품 ID와 사진, 실제 옵션명은 유지한다. 와이즈테일과 연어는 활성 옵션이 하나여야 한다.
+옵션 추가금이 없는 연어와 조끼 M을 합쳐 67,000원을 검증한다. 기존 상품이 누락됐거나
+이전 방식의 시연 계정과 충돌하면 진행하지 않는다.
+
+`backend`에서 대상 환경의 `DATABASE_URL`을 확인한다. 최초 계정 생성에는 기존 방식과
+같은 `SHOPPING_DEMO_PASSWORD`가 필요하다. 비밀번호는 파일과 명령 기록에 남기지 않는다.
+
+```powershell
+$target = '호스트:포트/DB명'
+$plan = 'take-01'  # 원본을 새로 백업할 때는 새 이름 사용
+$common = @('--shared-target', $target, '--snapshot', $plan)
+python -m scripts.demo_shopping backup @common
+python -m scripts.demo_shopping verify @common
+python -m scripts.demo_shopping reuse @common
+# 변경 계획과 모의 실행 결과를 확인하고 접근 차단 후 진행
+python -m scripts.demo_shopping reuse @common --isolated --apply
+python -m scripts.demo_shopping verify @common
+```
+
+`backup`은 DB를 수정하지 않고 사용자 홈의 `.purrfect-fit/demo-products/<이름>.json`에
+원본과 적용 예정값을 한 번만 쓴다. 파일은 복구가 끝날 때까지 안전하게 보관한다.
+체크섬은 파일 손상을 감지한다. 신뢰할 수 있는 본인 백업만 사용한다.
+`verify`는 원본 또는 시연 상태를 비교한다. 재고와 수정 시각은 비교하거나 복원하지 않는다.
+판정과 구매 이력 검증은 `reuse` 모의 실행에서 수행한다.
+
+### 녹화 후 복구
+
+```powershell
+python -m scripts.demo_shopping reset @common
+python -m scripts.demo_shopping reset @common --apply
+python -m scripts.demo_shopping restore @common
+python -m scripts.demo_shopping restore @common --apply
+python -m scripts.demo_shopping verify @common
+```
+
+- 다시 촬영할 때는 `reset`까지만 진행하고 장바구니와 대화는 직접 비운다. 품절 시연은 지원하지 않는다.
+- `reset`은 이번 시연 주문과 콩이 상태를 정리한다. 계정과 지난 구매 이력은 유지한다.
+- `restore`는 계정·주문과 별개로 상품명, 가격, 원료 원문, 원료 행과 ID를 복원한다.
+  초기화가 실패해도 상품부터 복구할 수 있다. 이 경우 남은 주문은 별도로 확인한다.
+- 대상이나 원본·시연 상태가 일치하지 않으면 작업을 중단한다. 백업을 편집하지 말고
+  변경 담당자와 차이를 확인한다. 최종 `verify`에서 원본을 확인한 뒤 접근을 재개한다.
+
+## 공유 DB에 시연용 신규 사료를 생성할 때
 
 공유 DB에서는 지정된 의류 2개만 재사용하고 최초 실행 시 성견용 사료 4개를 전용 UUID로 추가한다. 기존 사료는 검색하거나 수정하지 않는다. 모의 실행 결과에서 **재사용 2개**, **신규 4개**를 확인한다. 반복 실행 시 중복 적재하지 않는다.
 
