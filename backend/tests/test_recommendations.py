@@ -2536,8 +2536,10 @@ def _first_products(client, pet_id, **params):
     return response.json()["products"]
 
 
-def _add_product(db, name, category, *, tags=None, sizes=(), stock=5, ingredient=None):
-    """sizes = (목, 가슴, 등) 치수. ingredient = (적힌 이름, 원료 코드)"""
+def _add_product(
+    db, name, category, *, tags=None, sizes=(), stock=5, ingredient=None, made=False
+):
+    """sizes = (목, 가슴, 등) 치수. ingredient = (적힌 이름, 원료 코드). made = 3D 옷이 있는지"""
     product = Product(
         name=name, brand="브랜드", category=category, price=10_000, s3_key="p.jpg",
         tags=tags or [], size_measure_type="garment" if sizes else None,
@@ -2560,6 +2562,8 @@ def _add_product(db, name, category, *, tags=None, sizes=(), stock=5, ingredient
     if ingredient:
         raw_name, code = ingredient
         db.add(ProductIngredient(product_id=product.id, raw_name=raw_name, ingredient_code=code))
+    if made:
+        db.add(ProductModel(product_id=product.id, status="ready", clothes=[{"color": "빨강"}]))
     db.commit()
     return product.id
 
@@ -2641,13 +2645,11 @@ def test_chat_requires_stock_for_the_exact_loose_size(db, first_screen_pet, stoc
 
 def test_first_products_tell_whose_measurement_is_missing(client, db, first_screen_pet):
     pet = first_screen_pet
-    _add_product(db, "다 있는 옷", "clothes", sizes=(27, 40, 30))
-    _add_product(db, "목이 없는 옷", "clothes", sizes=(None, 40, 30))
-    _add_product(db, "표 없는 옷", "clothes")
-    body = _add_product(db, "몸 치수 옷", "clothes", sizes=(27, 40, 30))
-    db.get(Product, body).size_measure_type = "body"
-    _add_product(db, "애매한 옷", "clothes", sizes=(30, 40, 30))
-    pet_row = db.get(Pet, pet.id)
+    _add_product(db, "다 있는 옷", "clothes", sizes=(27, 40, 30), made=True)
+    _add_product(db, "목이 없는 옷", "clothes", sizes=(None, 40, 30), made=True)
+    _add_product(db, "표 없는 옷", "clothes", made=True)
+    guess = _add_product(db, "무엇을 쟀는지 모르는 옷", "clothes", sizes=(27, 40, 30), made=True)
+    db.get(Product, guess).size_measure_type = None
 
     def notes():
         db.flush()
@@ -2656,28 +2658,67 @@ def test_first_products_tell_whose_measurement_is_missing(client, db, first_scre
             for item in _first_products(client, pet.id)
         }
 
+    # 짐작으로 고른 옷도 맞는다고 하지 않고 모르는 것을 그대로 알린다
     product_side = {
         "목이 없는 옷": ("상품에 목둘레 치수가 없어요", []),
-        "표 없는 옷": ("상품 사이즈표가 아직 없어요", []),
-        "몸 치수 옷": ("상품 사이즈표가 확실하지 않아요", []),
+        "무엇을 쟀는지 모르는 옷": ("상품 사이즈표가 확실하지 않아요", []),
     }
-    assert notes() == product_side | {
-        "다 있는 옷": (None, []),
-        "애매한 옷": ("맞는 사이즈가 있는지 애매해요", []),
-    }
+    assert notes() == product_side | {"다 있는 옷": (None, [])}
+    # 아이 치수가 없으면 맞는 옷을 고를 수 없어 3D가 있는 옷을 모두 보여 준다.
     # 상품 치수가 모자란 옷은 아이 치수가 없어도 상품 쪽 이유를 알린다
-    pet_row.back_cm = None
-    dog_side = ("우리 아이 치수가 필요해요", ["back_cm"])
-    assert notes() == product_side | {"다 있는 옷": dog_side, "애매한 옷": dog_side}
+    db.get(Pet, pet.id).back_cm = None
+    assert notes() == product_side | {
+        "다 있는 옷": ("우리 아이 치수가 필요해요", ["back_cm"]),
+        "표 없는 옷": ("상품 사이즈표가 아직 없어요", []),
+    }
+
+
+def test_first_products_show_only_clothes_that_fit(client, db, first_screen_pet):
+    """콩이는 목 24, 가슴 36, 등 28cm다."""
+    def add(name, sizes, *, measured="garment", lows=None, stock=5):
+        product_id = _add_product(db, name, "clothes", sizes=sizes, stock=stock, made=True)
+        db.get(Product, product_id).size_measure_type = measured
+        if lows:
+            size = db.scalar(select(ProductSize).where(ProductSize.product_id == product_id))
+            size.neck_min_cm, size.chest_min_cm, size.back_min_cm = lows
+        db.commit()
+        return product_id
+
+    fit = (27, 40, 30)
+    add("목 없음", (None, 40, 30))
+    add("맞음", fit)
+    add("모르지만 맞음", fit, measured=None)
+    add("범위의 작은 쪽이 맞음", (31, 48, 36), measured=None, lows=fit)
+    add("범위의 작은 쪽은 작음", fit, measured=None, lows=(23, 34, 25))
+    add("몸 치수", fit, measured="body")
+    add("넉넉함", (30, 40, 30))
+    add("모르지만 넉넉함", (30, 40, 30), measured=None)
+    add("모르지만 작음", (20, 30, 20), measured=None)
+    add("모르지만 품절", fit, measured=None, stock=0)
+    add("등을 모름", (27, 40, None))
+    _add_product(db, "3D 없음", "clothes", sizes=fit)
+    # 맞는 사이즈만 품절이고 다른 사이즈는 남아 있는 옷
+    left = add("맞는 사이즈만 품절", fit, measured=None, stock=0)
+    big = ProductSize(product_id=left, size_label="L", sort_order=1,
+                      neck_cm=40, chest_cm=60, back_cm=45)
+    db.add(big)
+    db.flush()
+    db.add(ProductOption(product_id=left, size_id=big.id, name="L", stock=5, sort_order=1))
+    db.commit()
+
+    names = [item["name"] for item in _first_products(client, first_screen_pet.id)]
+    assert names[0] == "맞음"
+    assert set(names[1:3]) == {"모르지만 맞음", "범위의 작은 쪽이 맞음"}
+    assert names[3:] == ["목 없음"]  # 목은 확인하지 못해 맨 뒤에 둔다
 
 
 def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, first_screen_pet):
     fit = (27, 40, 30)
-    _add_product(db, "맞는 옷", "clothes", sizes=fit)
-    _add_product(db, "사이즈표 없는 옷", "clothes")
-    _add_product(db, "작은 옷", "clothes", sizes=(15, 22, 15))
-    _add_product(db, "맞는 사이즈가 품절인 옷", "clothes", sizes=fit, stock=0)
-    _add_product(db, "다리 끼우는 옷", "clothes", sizes=fit, tags=["leg_insertion"])
+    _add_product(db, "맞는 옷", "clothes", sizes=fit, made=True)
+    _add_product(db, "사이즈표 없는 옷", "clothes", made=True)
+    _add_product(db, "작은 옷", "clothes", sizes=(15, 22, 15), made=True)
+    _add_product(db, "맞는 사이즈가 품절인 옷", "clothes", sizes=fit, stock=0, made=True)
+    _add_product(db, "다리 끼우는 옷", "clothes", sizes=fit, tags=["leg_insertion"], made=True)
     _add_product(db, "태그가 있는 가슴줄", "outdoor", tags=["harness"])
     _add_product(db, "이름만 있는 하네스", "outdoor")
     _add_product(db, "이동가방", "outdoor")
@@ -2696,7 +2737,7 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
         tabs.setdefault(item["tab"], {})[item["name"]] = item["check"]
 
     assert tabs == {
-        "clothes": {"맞는 옷": None, "사이즈표 없는 옷": "상품 사이즈표가 아직 없어요"},
+        "clothes": {"맞는 옷": None},
         "harness": {"태그가 있는 가슴줄": None, "이름만 있는 하네스": None},
         "food": {"연어 food": None},
         "snack": {"연어 snack": None},
@@ -2707,23 +2748,26 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
     }
 
 
-def test_first_products_put_dressable_clothes_first(client, db, first_screen_pet):
-    names = {_add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30)): n for n in range(14)}
-    ids = list(names)
+def test_first_products_show_only_dressable_clothes(client, db, first_screen_pet):
+    fit = (27, 40, 30)
+    remade, failed, prepared, _ = [
+        _add_product(db, f"옷 {n}", "clothes", sizes=fit) for n in range(4)
+    ]
     unknown = _add_product(db, "3D만 있는 옷", "clothes")
-    db.add(ProductModel(product_id=ids[13], status="processing", clothes=[{"color": "빨강"}]))
-    db.add(ProductModel(product_id=ids[12], status="failed"))
+    # 다시 만드는 중이어도 전에 만든 옷이 있으면 입힐 수 있다
+    db.add(ProductModel(product_id=remade, status="processing", clothes=[{"color": "빨강"}]))
+    db.add(ProductModel(product_id=failed, status="failed"))
     db.commit()
 
-    items = _first_products(client, first_screen_pet.id, dressableId=[str(unknown), str(ids[5])])
-    shown = [UUID(item["productId"]) for item in items]
-    assert set(shown[:2]) == {ids[13], ids[5]}
-    assert shown[2] == unknown
+    items = _first_products(
+        client, first_screen_pet.id, dressableId=[str(unknown), str(prepared)]
+    )
+    assert {UUID(item["productId"]) for item in items} == {remade, prepared}
 
 
 def test_first_products_send_more_clothes_than_other_tabs(client, db, first_screen_pet):
     for n in range(50):
-        _add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30))
+        _add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30), made=True)
     for n in range(14):
         _add_product(db, f"하네스 {n}", "outdoor")
 
