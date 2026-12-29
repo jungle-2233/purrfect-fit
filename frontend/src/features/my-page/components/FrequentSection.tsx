@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { LoginCard } from "@/components/LoginCard";
 import { toDotDate } from "@/lib/date";
@@ -26,7 +27,8 @@ function SoldOutNotice({ items }: { items: FrequentItem[] }) {
   );
 }
 
-function FrequentRow({ item }: { item: FrequentItem }) {
+function FrequentRow({ item, retry }: { item: FrequentItem; retry: (item: FrequentItem) => Promise<void> }) {
+  const [pending, setPending] = useState(false);
   const { productId, option, times, lastOn, status, name } = item;
   const line = <ProductLine productId={productId} option={option} serverProduct={item} />;
   const href = `/products/${productId}`;
@@ -49,14 +51,32 @@ function FrequentRow({ item }: { item: FrequentItem }) {
       {status === "available" && <AddToCartButton productId={productId} option={option} name={name} label="다시 담기" className={plain} />}
       {status === "choose" && <Link href={href} className={`${plain} text-center`}>옵션 다시 선택</Link>}
       {status === "missing" && <span className="text-sm">판매 종료</span>}
-      {status === "failed" && <span className="text-sm">상품 정보 조회 실패</span>}
+      {status === "failed" && (
+        <div className="text-sm">
+          <p role="status">{pending ? "상품 정보 조회 중" : "상품 정보 조회 실패"}</p>
+          <button
+            type="button"
+            className={plain}
+            aria-label={`${name} 다시 시도`}
+            disabled={pending}
+            onClick={async () => {
+              setPending(true);
+              try {
+                await retry(item);
+              } finally {
+                setPending(false);
+              }
+            }}
+          >다시 시도</button>
+        </div>
+      )}
     </li>
   );
 }
 
 /** 자주 구매한 상품. limit이 있으면 앞의 몇 개만 보여 주고 전체보기를 붙인다. */
 export function FrequentSection({ limit }: { limit?: number }) {
-  const state = useFrequentPurchases();
+  const { state, retry } = useFrequentPurchases();
   const all = state.status === "ready" ? state.items : [];
   if (state.status === "login") return limit ? null : <LoginCard next="/my-page/frequent">로그인하면 자주 구매한 상품을 볼 수 있어요.</LoginCard>;
   const soldOut = all.filter(isSoldOut);
@@ -76,7 +96,7 @@ export function FrequentSection({ limit }: { limit?: number }) {
           {soldOut.length > 0 && <SoldOutNotice items={soldOut} />}
           {items.length > 0 ? (
             <ul className="divide-y divide-(--line)">
-              {items.slice(0, limit).map((item) => <FrequentRow key={item.productId} item={item} />)}
+              {items.slice(0, limit).map((item) => <FrequentRow key={item.productId} item={item} retry={retry} />)}
             </ul>
           ) : (
             <p className="py-8 text-center text-sm text-(--sub)">같은 상품을 두 번 이상 주문하면 여기에 모여요.</p>

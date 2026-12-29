@@ -36,18 +36,34 @@ async function load(signal: AbortSignal): Promise<State> {
 export function useFrequentPurchases() {
   const userId = useMockSession().session?.userId ?? null;
   const dog = useDogProfile();
-  const [loaded, setLoaded] = useState<{ userId: string; state: State } | null>(null);
+  const [loaded, setLoaded] = useState<{ userId: string; state: State; signal: AbortSignal } | null>(null);
   useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
     load(controller.signal).then(state => {
-      if (!controller.signal.aborted) setLoaded({ userId, state });
+      if (!controller.signal.aborted) setLoaded({ userId, state, signal: controller.signal });
     }).catch(error => {
       if (controller.signal.aborted) return;
       const login = error instanceof ApiError && error.status === 401;
-      setLoaded({ userId, state: { status: login ? "login" : "failed" } });
+      setLoaded({ userId, state: { status: login ? "login" : "failed" }, signal: controller.signal });
     });
     return () => controller.abort();
   }, [userId]);
-  return visibleState(userId, dog.status === "ready" && dog.needsLogin, loaded);
+  async function retry(item: FrequentItem) {
+    if (item.status !== "failed" || !loaded || loaded.userId !== userId) return;
+    const { signal } = loaded;
+    if (signal.aborted) return;
+    try {
+      const updated = await loadItem(item, signal);
+      setLoaded(now => {
+        if (now?.signal !== signal || signal.aborted || now.state.status !== "ready") return now;
+        const items = now.state.items.map(row => row === item ? updated : row);
+        return { ...now, state: { status: "ready", items } };
+      });
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+
+  return { state: visibleState(userId, dog.status === "ready" && dog.needsLogin, loaded), retry };
 }
