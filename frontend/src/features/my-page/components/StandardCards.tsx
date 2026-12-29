@@ -6,7 +6,7 @@ export function StandardCards({ dog }: { dog: DogProfile }) {
   return (
     <section aria-labelledby="standards-title" className="rounded-2xl border border-(--line) bg-white px-6 py-5">
       <div className="mb-4 flex flex-wrap items-center gap-x-3">
-        <h2 id="standards-title" className="text-lg font-bold">{dog.name}에게 맞춰 고르는 기준</h2>
+        <h2 id="standards-title" className="text-lg font-bold wrap-anywhere">{dog.name}에게 맞춰 고르는 기준</h2>
         <p className="text-[13px] text-(--sub)">프로필에 넣은 정보로 판단해요</p>
       </div>
       <ul className="grid gap-4 md:grid-cols-3">
