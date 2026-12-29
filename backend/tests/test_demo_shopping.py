@@ -13,7 +13,8 @@ from app.core.db import Base, engine
 from app.orders.models import Order
 from app.orders.receipts import shipping_fee
 from app.orders.service import OrderCheckout, OrderSelection
-from app.pets.models import PetAllergy
+from app.pet_changes.models import PetChange
+from app.pets.models import Pet, PetAllergy
 from app.products.models import Product
 from app.size_verdicts.service import get_size_verdict
 from app.snack_verdicts.service import get_snack_verdict
@@ -101,16 +102,21 @@ def test_demo_replay(db):
 
 def test_reset_clears_only_demo_pet_changes(db):
     demo.seed(db, datetime.now(demo.KST))
-    # 이 PR은 pet_changes 마이그레이션 없이도 실행할 수 있다.
-    db.execute(text("CREATE TABLE pet_changes (pet_id uuid NOT NULL)"))
-    other_pet_id = uuid4()
-    db.execute(
-        text("INSERT INTO pet_changes (pet_id) VALUES (:pet_id)"),
-        [{"pet_id": demo.KONG}, {"pet_id": demo.KONG}, {"pet_id": other_pet_id}],
-    )
+    other_user = User(email=f"{uuid4().hex}@example.com", display_name="기존 사용자")
+    db.add(other_user)
+    db.flush()
+    other_pet = Pet(user_id=other_user.id, name="보리", allergy_status="unknown")
+    db.add(other_pet)
+    db.flush()
+    for pet_id in (demo.KONG, demo.KONG, other_pet.id):
+        db.add(
+            PetChange(pet_id=pet_id, session_id=uuid4(), kind="weight_loss", quote="살이 빠졌어")
+        )
+    db.flush()
+
     demo.reset(db)
     demo.reset(db)
-    assert db.scalars(text("SELECT pet_id FROM pet_changes")).all() == [other_pet_id]
+    assert db.scalars(select(PetChange.pet_id)).all() == [other_pet.id]
 
 
 def checkout(db, pet, email):
