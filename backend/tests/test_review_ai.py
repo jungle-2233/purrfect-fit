@@ -2,9 +2,16 @@ import asyncio
 import json
 from contextlib import contextmanager
 from threading import Lock
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import (
+    ModelHTTPError,
+    ModelQuotaExceededError,
+    ModelRequestRejectedError,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import select
@@ -37,6 +44,7 @@ def fake(monkeypatch, db):
             yield db
 
     monkeypatch.setattr(ai, "Session", session)
+    monkeypatch.setattr(ai, "WAIT_SECONDS", (0, 0))
 
     class Fake:
         summary = SUMMARY
@@ -115,8 +123,10 @@ def test_aspects_are_checked_before_they_are_saved(db, fake, padding):
     assert asyncio.run(ai.fill_aspects()) == 0  # 이미 뽑은 후기는 다시 뽑지 않는다
 
 
-@pytest.mark.parametrize(("failures", "filled", "calls"), [(1, True, 2), (99, False, 2)])
-def test_ai_failure_is_retried_once_and_leaves_the_review_empty(
+@pytest.mark.parametrize(
+    ("failures", "filled", "calls"), [(1, True, 2), (2, True, 3), (99, False, 3)]
+)
+def test_ai_failure_is_retried_and_leaves_the_review_empty(
     db, fake, padding, failures, filled, calls
 ):
     review = db.scalar(
@@ -141,6 +151,50 @@ def test_no_ai_setting_is_not_retried(db, fake, padding, monkeypatch):
     asyncio.run(ai.extract_review(review.id))
     db.refresh(review)
     assert review.aspects is None and len(fake.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("error", "seconds", "waits"),
+    [
+        (ModelHTTPError(503, "m"), 1, [2, 5]),  # 붐비면 쉬었다가 두 번 더 부른다
+        (TimeoutError(), 25, [2]),  # 오래 걸렸으면 1분을 넘기지 않게 한 번만 더 부른다
+        (UnexpectedModelBehavior("형식"), 1, [2]),  # 부를 때마다 돈이 든다
+        (ModelRequestRejectedError(400, "m"), 1, []),  # 다시 불러도 같다
+        (ModelQuotaExceededError(429, "m"), 1, []),  # 한도를 다 썼다
+    ],
+)
+def test_waits_only_when_calling_again_can_help(monkeypatch, error, seconds, waits):
+    clock, slept = [0.0], []
+
+    def reply(messages, info):
+        clock[0] += seconds
+        raise error
+
+    async def sleep(wait):
+        slept.append(wait)
+        clock[0] += wait
+
+    monkeypatch.setattr(ai, "resolve_model", lambda: (FunctionModel(reply), "fake"))
+    monkeypatch.setattr(ai, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(ai, "asyncio", SimpleNamespace(sleep=sleep))
+    assert asyncio.run(ai._ask(ai.aspect_agent, {}, None, "test")) is None
+    assert slept == waits
+    assert clock[0] < 60
+
+
+def test_database_is_released_before_the_ai_is_called(client, db, padding, monkeypatch):
+    held = []
+
+    async def extract(_):
+        held.append(db.in_transaction())
+
+    monkeypatch.setattr(ai, "extract_review", extract)
+    user_id = db.scalar(select(User.id).order_by(User.created_at.desc()).limit(1))
+    review = Review(product_id=padding, source="form", user_id=user_id, answers={"size": "small"})
+    db.add(review)
+    db.commit()
+    assert client.patch(f"/api/reviews/{review.id}", json={"content": "작아요"}).status_code == 200
+    assert held == [False]
 
 
 def test_late_extraction_does_not_overwrite_an_edited_review(db, fake, padding):
@@ -250,7 +304,7 @@ def test_ai_failure_leaves_only_the_numbers_on_the_page(
     assert (found["pros"] is not None) == written
     assert found["counts"]["size"] == {"just_right": 4, "small": 1}  # 숫자는 그대로 보인다
     if not written:
-        assert sorted(kinds(fake)) == ["aspects"] * 2 + ["summary"] * 2
+        assert sorted(kinds(fake)) == ["aspects"] * 3 + ["summary"] * 3
         assert db.scalar(select(ReviewSummary).where(ReviewSummary.product_id == padding)) is None
 
 
