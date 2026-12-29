@@ -15,13 +15,25 @@ test("안 입었으면 보이는 순서대로 만든다", () => {
   assert.deepEqual(names(nextInOrder(seen, null)), ["a 빨강 M", "a 파랑 M", "b 빨강 S"]);
 });
 
-test("입고 있으면 가까운 사이즈, 같은 사이즈의 다른 색상, 다른 상품 순서로 만든다", () => {
+test("입고 있으면 바로 옆 사이즈, 다른 상품, 같은 사이즈의 다른 색상, 먼 사이즈 순서로 만든다", () => {
   assert.deepEqual(names(nextInOrder(seen, outfit("a", "빨강", "L"))), [
     "a 빨강 M",
     "a 빨강 XL",
-    "a 빨강 S",
+    "b 빨강 S",
     "a 빨강 L",
     "a 파랑 L",
+    "a 빨강 S",
+  ]);
+});
+
+test("마우스를 올린 옷은 맨 먼저 만든다", () => {
+  const [red, blue, other] = seen;
+  assert.deepEqual(names(nextInOrder([{ ...other, isAimed: true }, red, blue], red)), [
     "b 빨강 S",
+    "a 빨강 S",
+    "a 빨강 L",
+    "a 빨강 M",
+    "a 파랑 M",
+    "a 빨강 XL",
   ]);
 });

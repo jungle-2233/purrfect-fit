@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
-import { fetchSizeVerdict } from "@/entities/product/sizeVerdict";
+import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 import {
   pickWornOption,
   readWornOption,
@@ -12,6 +12,7 @@ import {
 import { fetchProductClothes } from "./api";
 import { sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
+import { askVerdict, lastVerdict } from "./verdicts";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
 const MAKING = "이 옷을 3D로 만드는 중이에요. 잠시 뒤에 다시 눌러 주세요";
@@ -54,19 +55,20 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
 
   const isProfileLoading = profile.status === "loading";
   const dog = profile.status === "ready" ? profile.dog : null;
-  const petId = dog?.petId ?? null;
-  // 치수를 고치면 다시 묻는다.
-  const measures = [dog?.neckCm, dog?.chestCm, dog?.backCm].join("/");
   useEffect(() => {
     if (productId === null || isProfileLoading) return;
     let ignore = false;
-    (petId === null ? Promise.resolve(null) : fetchSizeVerdict(petId, productId).catch(() => null)).then((verdict) => {
+    const follow = (verdict: ProductSizeVerdict | null) => {
       if (!ignore) dispatch({ type: "verdict", productId, verdict });
-    });
+    };
+    // 미리 받아 둔 판정이 있으면 기다리지 않고 입힌다. 새로 받은 판정이 다르면 그때 따른다.
+    const known = dog && lastVerdict(dog, productId);
+    if (known) follow(known);
+    Promise.resolve(dog && askVerdict(dog, productId)).then(follow);
     return () => {
       ignore = true;
     };
-  }, [productId, isProfileLoading, petId, measures]);
+  }, [productId, isProfileLoading, dog]);
 
   const worn = productId === null ? null : state.worn;
   const wearing = useMemo(() => wearingOf(worn), [worn]);

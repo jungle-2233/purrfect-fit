@@ -83,4 +83,6 @@ export type DogOutfit = {
   sizeLabel: string;
   /** 무늬 그림이 있는 폴더 주소. "/"로 끝난다. 비어 있으면 item.textureUrl이 전체 주소다. */
   baseUrl: string;
+  /** 마우스를 올려서 곧 누를 것 같은 옷인지. 미리 만들 때 맨 먼저 만든다. */
+  isAimed?: boolean;
 };

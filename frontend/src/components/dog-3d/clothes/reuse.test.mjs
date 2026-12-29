@@ -48,7 +48,7 @@ test("털이 다르거나, 치수가 다르거나, 옷을 만드는 코드가 �
     dog = dogWith(2000);
   const wear = async (now, sized = fit) => {
     hireWorker({ shelf });
-    const tailor = createTailor({ dog: now, pose: { nod: 0, earGather: [0, 0], mouth: [0, 0.272, 0.285] }, onMarks() {}, isTouch: false });
+    const tailor = createTailor({ dog: now, pose: { nod: 0, earGather: [0, 0], mouth: [0, 0.272, 0.285] }, onMarks() {}, isTouch: false, helperCount: 0 });
     t.after(tailor.close);
     tailor.refit(sized, style);
     await make(tailor, 2000);
@@ -141,7 +141,7 @@ test("강아지를 띄우지 않고 미리 만든 옷을, 강아지를 띄운 �
     dog = { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur };
   for (const made of shelf.clothes.values()) made.isKept = true;
   const { sent } = hireWorker({ shelf }),
-    tailor = createTailor({ dog, pose: { nod, earGather, mouth: breed.mouth }, onMarks() {}, isTouch: false });
+    tailor = createTailor({ dog, pose: { nod, earGather, mouth: breed.mouth }, onMarks() {}, isTouch: false, helperCount: 0 });
   t.after(tailor.close);
   tailor.refit(fitDog(size, {}, breed), { curl: 1, long: 1, trimMm: null });
   await tailor.make(item, large, () => 40000, always);

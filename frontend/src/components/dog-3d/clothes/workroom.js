@@ -145,8 +145,8 @@ export function createWorkroom(send, busy, shelf = null) {
     fur({ fur }) {
       Object.assign(dog.fur, fur); // 만들던 옷도 같은 털 자료를 보고 있다
     },
-    /** 치수나 털 모양이 바뀌었다. 하던 일은 모두 그만둔다 */
-    fit({ fit: next, style: look }) {
+    /** 치수나 털 모양이 바뀌었다. 하던 일은 모두 그만둔다. isSoon = 곧 옷을 부탁할 것이라 몸을 먼저 재 둘지 */
+    fit({ fit: next, style: look, isSoon = !shelf }) {
       line.drop();
       asked.clear();
       kept.clear();
@@ -154,7 +154,7 @@ export function createWorkroom(send, busy, shelf = null) {
       const at = (p) => fitPos(fit, p),
         bones = dog.meta.bones.map((b) => ({ ...b, at: at(b.at) }));
       poser.resize(bones, fit.scale, fit.legs, at(posture.mouth));
-      if (!shelf) line.add({ id: 0, rank: 1, run: soon(measured), done() {} }); // shelf가 있으면 몸을 안 재도 될 수 있다
+      if (isSoon) line.add({ id: 0, rank: 1, run: soon(measured), done() {} });
     },
     make({ id, rank, ...order }) {
       const name = shelf && !order.from && !order.isDressed ? shelfName(order.key) : null,
@@ -171,6 +171,10 @@ export function createWorkroom(send, busy, shelf = null) {
     hurry({ id, rank }) {
       if (asked.has(id)) asked.get(id).job.rank = rank; // 아직 shelf를 찾아보는 중일 수 있다
       line.hurry(id, rank);
+    },
+    /** 다른 일꾼이 지금 입으려는 옷을 만드는 동안 쉬어서, 그 일이 느려지지 않게 한다 */
+    rest({ on }) {
+      line.rest(on);
     },
     drop({ ids }) {
       line.drop((id) => !ids.includes(id));

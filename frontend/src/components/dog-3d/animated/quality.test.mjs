@@ -83,6 +83,16 @@ test("버벅인 단계는 한 번만 더 올려 보고, 그 뒤로는 올라가�
   assert.equal(LEVELS[memory.highest].strands, 140000);
 });
 
+test("옷을 만드느라 버벅인 것은 세지 않아서, 다 만든 뒤에는 털이 끝까지 늘어난다", async () => {
+  const dog = makeDog();
+  const memory = { highest: FULL };
+  let second = 0;
+  const cost = (one, now) => device((second = now) < 30 ? 1 : 0.2)(one);
+  await run(control(dog, { device: memory, isCrowded: () => second < 30 }), dog, cost, 60);
+  assert.equal(dog.level, FULL);
+  assert.equal(memory.highest, FULL);
+});
+
 test("한 번 알아낸 한계는 다음 강아지가 넘지 않는다", async () => {
   const dog = makeDog();
   await run(control(dog, { device: { highest: 3 } }), dog, device(0.2));

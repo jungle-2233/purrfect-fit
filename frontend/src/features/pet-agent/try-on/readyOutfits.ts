@@ -17,16 +17,21 @@ export function tryOnIds(view: WorkspaceView, products: Pick<HomeProduct, "produ
   return seen.map(({ productId }) => productId);
 }
 
-/** 입고 있는 상품은 색상을 모두, 다른 상품은 누르면 처음 입힐 색상만 고른다. */
-export function outfitsInOrder(ready: Ready[], wornProductId: string | null): DogOutfit[] {
-  const isWorn = ({ productId }: Ready) => productId === wornProductId;
-  return [
-    ...ready.filter(isWorn).flatMap(({ outfits }) => outfits),
-    ...ready.filter((one) => !isWorn(one)).flatMap(({ outfits }) => outfits.slice(0, 1)),
-  ];
+/**
+ * 입고 있는 상품은 색상을 모두, 다른 상품은 누르면 처음 입힐 색상만 고른다.
+ * @param aimedId 마우스를 올린 상품. 곧 누를 것이라 맨 앞에 두고 표시한다
+ */
+export function outfitsInOrder(ready: Ready[], wornProductId: string | null, aimedId: string | null = null): DogOutfit[] {
+  const rankOf = ({ productId }: Ready) => (productId === wornProductId ? 1 : productId === aimedId ? 0 : 2);
+  return [...ready]
+    .sort((a, b) => rankOf(a) - rankOf(b))
+    .flatMap((one) => {
+      if (rankOf(one) === 1) return one.outfits;
+      return one.outfits.slice(0, 1).map((outfit) => (rankOf(one) === 0 ? { ...outfit, isAimed: true } : outfit));
+    });
 }
 
-const MOST_EARLY = { touch: 2, desk: 6 }; // 다른 화면에서 미리 만들 상품 수
+const MOST_EARLY = { touch: 2, desk: 7 }; // 다른 화면에서 미리 만들 상품 수
 
 /**
  * 다른 화면을 보는 동안 미리 만들 상품들.

@@ -14,6 +14,8 @@ export function finish(job) {
 export function createLine(busy) {
   let jobs = []; // { id, rank, run, done }
   let working = false;
+  let isResting = false;
+  let wake = () => {}; // 쉬는 동안 기다리는 곳
 
   function step(job) {
     let state;
@@ -29,7 +31,7 @@ export function createLine(busy) {
 
   async function work() {
     while (jobs.length) {
-      await new Promise((next) => setTimeout(next));
+      await new Promise((next) => (isResting ? (wake = next) : setTimeout(next)));
       const since = performance.now();
       while (jobs.length && performance.now() - since <= busy)
         step(jobs.reduce((first, job) => (job.rank < first.rank ? job : first)));
@@ -51,6 +53,11 @@ export function createLine(busy) {
     /** 맡긴 일이 얼마나 급한지 바꾼다 */
     hurry(id, rank) {
       for (const job of jobs) if (job.id === id) job.rank = rank;
+    },
+    /** 하던 일을 잠깐 쉬거나(true) 이어서 한다(false) */
+    rest(on) {
+      isResting = on;
+      if (!on) wake();
     },
     /** 남겨 둘 일만 빼고 그만둔다. done은 부르지 않는다 */
     drop(stays = () => false) {

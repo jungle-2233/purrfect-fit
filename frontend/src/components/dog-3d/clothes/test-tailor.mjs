@@ -84,12 +84,15 @@ export function same(dog, one, size, when) {
 /**
  * 브라우저의 Worker처럼 자료를 베껴서 주고받는 일꾼
  * @param shelf 만든 옷을 두는 곳(shelf.js)
- * @returns 부탁받은 옷 만들기. 부탁마다 sent에 받은 답을 모은다
+ * @returns 부탁받은 옷 만들기. 부탁마다 sent에 받은 답을 모은다. workers에는 부른 일꾼마다 받은 부탁(orders)과 돌려보냈는지(isGone)를 적는다
  */
 export function hireWorker({ breaks = false, shelf = null } = {}) {
-  const made = Object.assign([], { sent: [] });
+  const made = Object.assign([], { sent: [], workers: [] });
   globalThis.Worker = class {
+    orders = [];
+    isGone = false;
     constructor() {
+      made.workers.push(this);
       const answer = (data) => {
         made.sent.push(data);
         this.onmessage({ data });
@@ -97,18 +100,21 @@ export function hireWorker({ breaks = false, shelf = null } = {}) {
       this.receive = createWorkroom((data) => setTimeout(answer, 0, structuredClone(data)), 10, shelf);
     }
     postMessage(order) {
+      this.orders.push(order);
       if (order.type === "make") made.push(order);
       const copy = structuredClone(order);
       setTimeout(() => (breaks ? this.onerror(new Error("일꾼이 멈췄다")) : this.receive(copy)));
     }
-    terminate() {}
+    terminate() {
+      this.isGone = true;
+    }
   };
   return made;
 }
 export const always = () => true;
-/** 치수까지 정한 tailor */
-export const setUp = (dog, onMarks = () => {}) => {
-  const tailor = createTailor({ dog, pose, onMarks, isTouch: false });
+/** 치수까지 정한 tailor. 일꾼의 수는 시험하는 컴퓨터와 상관없게 정해 둔다 */
+export const setUp = (dog, onMarks = () => {}, helperCount = 0) => {
+  const tailor = createTailor({ dog, pose, onMarks, isTouch: false, helperCount });
   tailor.refit(fit, style);
   return tailor;
 };
