@@ -17,6 +17,7 @@ from .table import T
 log = logging.getLogger(__name__)
 # 처진 귀는 사진을 찍은 순간 들려 있을 때가 많아, 윤곽에 맞춘 값을 서 있을 때의 귀로 되돌린다
 PERK = 9  # 이 각도나 품종 값에서 5도까지만 더 벌어진다
+SIDE = 6  # 눈이 하나만 보이는 사진은 거의 옆에서(64도 넘게) 찍은 것이다. 덜 돌아간 각도에 주는 벌점
 WIDE = 0.42  # 반폭은 길이의 이만큼까지
 
 
@@ -506,7 +507,7 @@ def fit(job):
             r.append((wide - o["nw"]["w"]) / S / 2.0)
         if len(o["ev"]) == 1:  # 옆얼굴: 안 보이는 눈은 머리 뒤에 있어야 한다
             behind = -o["ev"][0][0] * turns(C[:, :3])[:, 2, :1]
-            r.append(np.maximum(0, 0.55 - behind) * 4)
+            r.append(np.maximum(0, 0.55 - behind) * 4 + np.maximum(0, 0.90 - behind) * SIDE)
         return np.concatenate(r, 1)
 
     def surf(n=2600):

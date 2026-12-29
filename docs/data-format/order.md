@@ -48,9 +48,9 @@
 
 | 이름 | 필드 |
 | --- | --- |
-| 주문 ✅ | `orderId`, `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
+| 주문 ✅ | `orderId`, `orderCode`(화면에 보여 주는 짧은 번호. `ORD-한국 날짜-orderId 앞 8자리`, 예: `ORD-261228-5A717BE3`. 판매자센터와 같습니다), `createdAt`, `items`, `subtotal`, `shipping`, `total`, `recipientName`, `phone`, `postalCode`, `address`, `addressDetail`, `deliveryRequest`, `paymentMethod` |
 | 주문한 상품 하나 ✅ | `orderItemId`, `productId`, `name`, `optionId`, `option`, `quantity`, `unitPrice`, `status`, `imageUrl` |
-| 주문 목록의 주문 ✅ | `orderId`, `createdAt`, `subtotal`, `shipping`, `total`, `items`. `items`는 위 "주문한 상품 하나"에 `reviewId`(후기를 안 썼으면 null)와 `isSoldOut`(산 옵션을 지금 다시 살 수 없으면 true. 주문할 때와 같은 기준으로 품절, 판매 중지, 검수 중을 봅니다)을 더한 것입니다 |
+| 주문 목록의 주문 ✅ | `orderId`, `orderCode`, `createdAt`, `subtotal`, `shipping`, `total`, `items`. `items`는 위 "주문한 상품 하나"에 `reviewId`(후기를 안 썼으면 null)와 `isSoldOut`(산 옵션을 지금 다시 살 수 없으면 true. 주문할 때와 같은 기준으로 품절, 판매 중지, 검수 중을 봅니다)을 더한 것입니다 |
 | 구매 기록 하나 ✅ | `orderItemId`, `productId`, `name`(주문할 때의 상품 이름), `option`, `imageUrl`(상품 사진), `purchasedOn`, `status`(배송 상태. `delivered`여야 후기를 쓸 수 있다). `reviewId`: 후기를 안 썼으면 null. `questions`: 후기에서 물을 속성 이름, 예: `["size", "comfort"]`. `GET /api/orders/me`가 최근 것부터 줍니다 |
 
 `orderItemId`는 주문한 상품 하나를 구분하는 번호입니다. DB에서는 `order_items`의 `id`가 이 번호입니다.

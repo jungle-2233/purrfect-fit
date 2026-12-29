@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,9 @@ REST = timedelta(minutes=15)  # 만들다가 멈춘 상품은 이만큼 지나�
 GIVE_UP = timedelta(days=1)  # 처음 만들기 시작하고 이만큼 지나면 저절로는 다시 만들지 않는다
 # 잠깐 막혀서 실패한 이유. 사진이나 사이즈표가 문제면 다시 해도 같으므로 넣지 않는다
 PASSING = ("maker_off", "ai_timeout", "ai_rate_limited", "ai_provider_error")
+# 사진을 바꿔 골라도 바로잡지 못하던 때의 이유. 지금은 뒤에 까닭이 붙는다.
+# 그래서 저절로 한 번만 다시 만든다
+OLD_FAILURE = "cannot_make"
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,13 @@ def start(db: Session, product_id: UUID, *, again: bool = False) -> bool:
     started = db.scalar(
         row.on_conflict_do_update(
             index_elements=[ProductModel.product_id],
-            set_={"status": "processing", "failure_reason": None, "updated_at": func.now()},
+            set_={
+                "status": "processing",
+                "failure_reason": None,
+                "updated_at": func.now(),
+                # 예전 실패를 다시 만들다가 AI가 막혀도 하루 동안은 이어서 해 본다
+                "created_at": case((_is_old_failure(), func.now()), else_=ProductModel.created_at),
+            },
             where=is_free,
         ).returning(ProductModel.id)
     )
@@ -130,12 +139,16 @@ def failure_reason(db: Session, product_id: UUID) -> str | None:
 
 
 def _is_due() -> ColumnElement[bool]:
-    """만들다가 멈췄거나 잠깐 막혀서 실패했고, 쉴 만큼 쉰 상품"""
-    return and_(
+    """만들다가 멈췄거나 잠깐 막혀서 실패했고 쉴 만큼 쉰 상품, 또는 예전 방법으로 실패한 상품"""
+    is_stopped = and_(
         or_(ProductModel.status == "processing", ProductModel.failure_reason.in_(PASSING)),
-        _has_rested(),
         ProductModel.created_at > func.now() - GIVE_UP,
     )
+    return and_(or_(is_stopped, _is_old_failure()), _has_rested())
+
+
+def _is_old_failure() -> ColumnElement[bool]:
+    return and_(ProductModel.status == "failed", ProductModel.failure_reason == OLD_FAILURE)
 
 
 def _has_rested() -> ColumnElement[bool]:

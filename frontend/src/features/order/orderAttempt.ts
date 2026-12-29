@@ -33,9 +33,32 @@ export function readAttempt(owner: string, storage: Storage = sessionStorage) {
   return {
     ...pending,
     finish() {
-      if (storage.getItem(slot) === token) storage.removeItem(slot);
+      if (storage.getItem(slot) !== token) return;
+      // 완료 후 새로고침에는 이 탭에서 마지막으로 완료한 비회원 주문의 조회 키만 사용한다.
+      if (pending.guestCheckout) {
+        storage.setItem(owner + ":guest-receipt", JSON.stringify({
+          guestId: pending.guestCheckout.id, attemptKey: pending.idempotencyKey,
+        }));
+      }
+      storage.removeItem(slot);
     },
   };
+}
+
+export async function restoreCheckout(
+  owner: string, guestId: string | undefined, lookup: (key: string) => Promise<Receipt | null>,
+  storage: Storage = sessionStorage,
+) {
+  const raw = guestId && storage.getItem(owner + ":guest-receipt");
+  if (raw) {
+    const last = JSON.parse(raw);
+    if (last?.guestId === guestId && typeof last.attemptKey === "string") {
+      // 이미 처리한 결제는 영수증만 표시한다. 이후에 담은 상품이나 다른 주문 시도는 건드리지 않는다.
+      const saved = await lookup(last.attemptKey);
+      return { pending: null, saved, mismatch: false, missingReceipt: saved === null };
+    }
+  }
+  return lookupPending(owner, lookup, storage);
 }
 
 export async function lookupPending(

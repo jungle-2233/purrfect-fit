@@ -126,6 +126,7 @@ class ReceiptItem(ApiModel):
 
 class ReceiptRead(DeliveryRead):
     order_id: UUID
+    order_code: str  # 화면에 보여 주는 짧은 번호. 예: ORD-261228-5A717BE3
     created_at: datetime
     subtotal: int
     shipping: int
@@ -144,6 +145,7 @@ class OrderHistory(ApiModel):
     """주문 목록의 주문 하나. 받는 사람, 연락처, 주소, 배송 요청은 넣지 않는다."""
 
     order_id: UUID
+    order_code: str  # ReceiptRead와 같은 번호
     created_at: datetime
     subtotal: int
     shipping: int

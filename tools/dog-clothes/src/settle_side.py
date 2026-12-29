@@ -6,6 +6,8 @@ AI는 목이 긴 옷에서 목의 끝을, 바짓다리가 달린 옷에서 다�
 
 import numpy as np
 
+from landmarks import hanging_quad
+
 LONG_NECK = 0.1  # 짚은 목이 앞다리보다 옷 길이의 이만큼 앞이면 긴 목의 끝을 짚은 것이다
 
 
@@ -29,6 +31,11 @@ def settle_side(spots, told, shape):
         if ahead_of_leg or shape.off(neck[2]) > 0.05 * shape.wide:  # 목의 아래 끝은 윤곽 위에 있어야 한다
             spots.collar = neck
             _neck(spots, shape, turn, end, front)
+    elif told["collar"] == "stand" and told["hood"] == "none":
+        ends = points["neck_top"], points["neck_bottom"]
+        ring = hanging_quad(spots.picture, *ends, (1 if ahead else -1, 0))
+        if ring is not None:  # 짚은 목솔기보다 머리 쪽으로 더 뻗은 자리가 세운 목이다
+            spots.collar = [ring[1], (ring[1] + ring[2]) / 2, ring[2]]
     if told["legs"]:
         _hem(spots, shape, turn, end, front)
 

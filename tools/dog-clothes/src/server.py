@@ -159,8 +159,9 @@ def _scaled(photo: np.ndarray, scale: float) -> np.ndarray:
 
 def _cannot_make(error: Exception) -> HTTPException:
     # 우리가 쓴 이유(doubt.py)만 그대로 남긴다. 다른 에러의 글에는 받은 값이 들어 있을 수 있다
-    log.error("옷을 만들다 실패함: %s", error if isinstance(error, Misread) else type(error).__name__)
-    return HTTPException(422, "cannot_make")
+    reason = str(error) if isinstance(error, Misread) else type(error).__name__
+    log.error("옷을 만들다 실패함: %s", reason)
+    return HTTPException(422, f"cannot_make: {reason}")
 
 
 def _open(data: str) -> np.ndarray:

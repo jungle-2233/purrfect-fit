@@ -10,7 +10,7 @@ const hooks = registerHooks({
   },
 });
 const { fetchClosetProducts, fetchRecommendations } = await import("./api.ts");
-const { pickHomeProducts } = await import("./homeProducts.ts");
+const { pickHomeProducts, pickStageClothes } = await import("./homeProducts.ts");
 const { products } = await import("../../entities/product/shopProducts.ts");
 const { SAMPLE_CATALOG } = await import("../../entities/product/catalog.ts");
 const { matchesTag, tagLabels, productTagNames } = await import("../../entities/product/tags.ts");
@@ -52,6 +52,13 @@ test("기본 옷 탭의 여섯 상품이 쇼핑몰에 같은 가격으로 한 �
     const matches = products.filter(product => product.productId === item.productId);
     assert.deepEqual(matches.map(product => product.unitPrice), [item.price]);
   }
+});
+
+test("무대 아래에는 정한 여섯 벌만 받은 순서대로 놓고, 빠진 옷은 채우지 않는다", () => {
+  const samples = pickStageClothes(pickHomeProducts(evaluate("clothes", null)));
+  assert.equal(samples.length, 6);
+  const [first, second] = samples;
+  assert.deepEqual(pickStageClothes([second, { productId: "다른 옷" }, first]), [second, first]);
 });
 
 test("연어는 추천하고 보유한 산양유와 닭 알레르기 간식은 구분해 제외한다", () => {

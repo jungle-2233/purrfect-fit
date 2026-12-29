@@ -8,7 +8,7 @@ import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
 import { pickTab } from "../firstProducts";
-import { emptyHomeText, pickHomeProducts } from "../homeProducts";
+import { emptyHomeText, pickHomeProducts, pickStageClothes } from "../homeProducts";
 import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
@@ -17,6 +17,7 @@ import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { TryOnBar } from "../try-on/TryOnBar";
 import { useTryOn } from "../try-on/useTryOn";
+import type { HomeProduct } from "../types";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
@@ -67,11 +68,13 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const found = useFirstProducts(profile);
   const samples = useMemo(() => pickHomeProducts(fetchRecommendations({
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
-  }), "clothes"), [pet]);
-  const clothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
+  })), [pet]);
+  const allClothes: HomeProduct[] = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
+  const clothes = pickStageClothes(allClothes);
   // 3D 옷이 아직 없으면 바로 벗겨지지만, 누른 옷의 이름과 상품 화면으로 가는 길은 남겨 둔다.
+  // 다른 화면에서 입고 온 옷은 아래 목록에 없을 수 있어 전체에서 찾는다.
   const cardId = tryOn.failure ? tappedId : wornProductId;
-  const worn = clothes.find(({ productId }) => productId === cardId) ?? null;
+  const worn = allClothes.find(({ productId }) => productId === cardId) ?? null;
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
