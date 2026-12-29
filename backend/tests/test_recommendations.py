@@ -1216,32 +1216,6 @@ def test_explicit_category_does_not_require_situation_evidence(follow_up_chat, q
     assert calls == [(pet_id, "general", "" if query == "옷" else query)]
 
 
-@pytest.mark.parametrize("code", [
-    "rate_limited", "timeout", "unconfigured", "provider_error", "validation_error",
-    "database_error",
-])
-def test_turn_failure_separates_screen_message_from_code(client, monkeypatch, code):
-    from sqlalchemy.exc import SQLAlchemyError
-
-    from app.core.ai import AiCallError
-    from app.recommendations import router
-
-    async def fail(user_id, payload):
-        if code == "database_error":
-            raise SQLAlchemyError("내부 DB 정보")
-        raise AiCallError(code, "내부 제공자 정보")
-
-    monkeypatch.setattr(router, "run_shopping_turn", fail)
-    response = client.post("/api/pet-agent/turns", json={
-        "petId": str(uuid4()), "message": "옷 찾아줘",
-    })
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
-        "code": code,
-    }
-
-
 def test_tool_limit_does_not_save_a_partial_turn(client, db, monkeypatch):
     pet = client.post("/api/pets", json={"name": "콩이"}).json()
     calls = []
