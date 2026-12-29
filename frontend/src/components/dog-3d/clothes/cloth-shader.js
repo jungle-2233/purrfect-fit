@@ -39,7 +39,7 @@ vec3 marked(vec3 alb) {
 }`;
 // aEdge = 주름 골의 그늘(1 = 없음), 앞다리 구멍까지의 거리(m. 10보다 크면 안쪽에도 겉감을 댄 카라). aFree = 몸보다 늦게 따라오는 정도
 // aTint = 사진 대신 쓰는 색. a = 0 사진, 0.5 색만(단추, 치맛단), 1 꼬인 실(술)
-// aHow = 결의 종류(0 = 몸판, 1 = 시보리, 2 = 단추처럼 딱딱한 것, 3 = 결을 모양으로 이미 만든 천), 몸에서 떨어진 부품인지(1 = 안쪽 면을 뒤로 물리지 않는다)
+// aHow = 결의 종류(0 = 몸판, 1 = 시보리, 2 = 단추처럼 딱딱한 것, 2.3 = 둘레가 비치는 쇠, 3 = 결을 모양으로 이미 만든 천), 몸에서 떨어진 부품인지(1 = 안쪽 면을 뒤로 물리지 않는다)
 export const CLOTH_VERT = /* glsl */ `
 in vec4 aBone, aTint; in vec3 aWgt, aNor; in vec2 aUv, aEdge, aHow; in float aFree; out vec3 vN, vP; out vec2 vU, vE; out vec4 vT; out float vH; out vec3 vR;
 ${POSED}
@@ -73,7 +73,8 @@ void main() {
   else {
     if (inside) N = -N;
     if (vT.a > .25) alb = vT.rgb * vT.rgb; else N = normalize(N - (Tu * (lx - l) + Tv * (ly - l)) * uBump);   // 무늬의 밝고 어두운 결로 올록볼록하게
-    if (hard) { gloss = .22; fuzz = .02; } else if (ready) { gloss = 0.; fuzz = .1; }
+    if (hard) { gloss = .22; fuzz = .02; if (vH > 2.1) { gloss = .6; vec3 R = reflect(-V, N); alb *= .28 + .95 * smoothstep(-.15, .75, R.y) + .5 * smoothstep(.75, .95, R.y) - .4 * smoothstep(.1, .3, R.y) * smoothstep(.55, .35, R.y); } }   // 쇠에는 밝은 하늘과 어두운 땅이 비친다
+    else if (ready) { gloss = 0.; fuzz = .1; }
     else { N = normalize(N - (Tu * kx + Tv * ky) * grain.z); ao = mix(1. - grain.w, 1., knit); alb *= mix(1. - grain.w * .35, 1., knit); }
   }
   if (!hard) alb = marked(alb);

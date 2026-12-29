@@ -2,15 +2,18 @@
 import { clamp, COLS, mix, smooth } from "./grid.js";
 import { curve, dye, makeSolids, roundRect } from "./solid.js";
 import { cross, minus, unit } from "./surface.js";
+import { makeTrail, pathOf } from "./trail.js";
 import { move } from "./trims.js";
 import { RIB, webbing } from "./webbing.js";
 
 const SHIFT = 7; // 앞다리 구멍을 비켜 옮길 수 있는 거리(cm)
+const LONG_RIB = 0.0022; // 몸을 도는 긴 끈의 골. 점이 너무 많아져 입히는 시간이 늘지 않게 넓게 잡는다(m)
 const REACH = 0.006; // 끈의 방향을 재는 폭(m)
 
 /**
  * 옷 겉면에 끈과 버클을 단다.
  * @param straps 끈마다 {
+ *   path 휘어서 지나가는 끈이 사진에 찍힌 길(trail.js). 있으면 아래의 자리, 방향, 길이는 안 적는다. 버클의 atCm은 길의 가운데에서 잰다,
  *   atTurn 사진에 찍힌 자리(surface.js의 seek), 또는 on "back"(기본) | "belly", atCm [옆, 목솔기에서 아래] 또는 atShare [옆 cm, 아래로 간 몫 0~1. 배 쪽은 배 끝이 1],
  *   turnDeg 끈의 방향. 0 = 몸을 옆으로 두름, 90 = 목에서 밑단 쪽,
  *   widthCm 끈의 폭, lengthCm 끈의 길이(숫자, 또는 자리에서 양쪽으로 [뒤, 앞]) 또는 lengthShare 등 길이의 몇 배, color 끈의 색,
@@ -19,6 +22,7 @@ const REACH = 0.006; // 끈의 방향을 재는 폭(m)
  */
 export function makeStraps(body, { surface, lens, thick }, straps) {
   return [straps].flat().flatMap((strap) => {
+    if (strap.path) return strapAlong(body, surface, thick, strap);
     const tall = lens[COLS / 2] * 100,
       { turnDeg = 0, widthCm = 2, lengthShare, lengthCm = lengthShare ? lengthShare * tall : 12 } = strap,
       [back, ahead] = (Array.isArray(lengthCm) ? lengthCm.map(Math.abs) : [lengthCm / 2, lengthCm / 2]).map((cm) => cm / 100),
@@ -41,13 +45,24 @@ export function makeStraps(body, { surface, lens, thick }, straps) {
       /** 끈을 따라 u(m), 옆으로 v(m)인 옷 겉면의 점 */
       ground = (u, v) => surface.down(...sheet(u * c - v * s, u * s + v * c), 0),
       buckles = (strap.buckles ?? [{}]).map((one) => (one.along === undefined ? one : { ...one, atCm: one.along * tall })).filter(({ atCm: at = 0 }) => at / 100 > span[0] && at / 100 < span[1]),
-      bind = (part, p) => {
-        const [bs, bc] = body.polar(...p);
-        part.s.push(clamp(bs, 0, body.total));
-        part.c.push(bc % COLS);
-      };
+      bind = follower(body);
     return long < 0.02 ? [] : strapOn(ground, bind, { ...strap, buckles, spanM: span, liftM: thick * 0.15 });
   });
+}
+
+/** 점이 몸의 어느 자리를 따라 움직일지 조각에 적는다 */
+const follower = (body) => (part, p) => {
+  const [s, c] = body.polar(...p);
+  part.s.push(clamp(s, 0, body.total));
+  part.c.push(c % COLS);
+};
+
+/** 사진에 찍힌 길을 따라 휘어서 지나가는 끈 */
+function strapAlong(body, surface, thick, strap) {
+  const trail = makeTrail(surface, pathOf(surface, strap.path), (strap.widthCm ?? 2) / 200);
+  if (!trail) return [];
+  const { long, spot } = trail;
+  return strapOn((u, v) => surface.down(...spot(u + long / 2, -v)), follower(body), { buckles: [], ...strap, spanM: [-long / 2, long / 2], liftM: thick * 0.15, rib: LONG_RIB });
 }
 
 /** 앞다리 구멍에 걸린 끈은 구멍을 비켜 앞뒤로 옮긴다. 강아지마다 구멍의 자리가 달라서 적힌 자리에 다 못 놓일 때가 있다 */
@@ -68,7 +83,7 @@ function settle(lay, goal) {
  * @param strap makeStraps의 끈 하나 + { spanM: [시작 u, 끝 u], liftM 면에서 띄울 높이, bare 끈은 이미 있고 버클만 달 때 true }
  */
 export function strapOn(ground, bind, strap) {
-  const { widthCm = 2, color = "#2b2b2e", buckles = [{}], spanM: [from, to], liftM = 0, ends = "sewn", bare = false } = strap,
+  const { widthCm = 2, color = "#2b2b2e", buckles = [{}], spanM: [from, to], liftM = 0, ends = "sewn", bare = false, rib = RIB } = strap,
     w = widthCm / 100,
     { over, facing } = tighten(ground, from, to, w),
     made = [],
@@ -104,7 +119,7 @@ export function strapOn(ground, bind, strap) {
     .sort((a, b) => a[0] - b[0]);
   let start = from;
   for (const [a, b] of [...cuts, [to, to]]) {
-    if (a - start > RIB * 4) made.push(webbing(spot, bind, start, a, w, color, { sewn: ends === "sewn", from, to, layer: 0 }));
+    if (a - start > RIB * 4) made.push(webbing(spot, bind, start, a, w, color, { sewn: ends === "sewn", from, to, layer: 0, rib }));
     start = b;
   }
   // 버클에 꿰어 되돌아온 끈의 끝: 한 겹 더 놓이고 네모로 박혀 있다

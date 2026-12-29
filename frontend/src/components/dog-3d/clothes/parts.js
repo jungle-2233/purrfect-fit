@@ -8,14 +8,15 @@ import { makeHood } from "./hood.js";
 import { makeLapel } from "./lapel.js";
 import { lineSeams } from "./lining.js";
 import { buttonSpots, pocketPatches, pocketRise, spotsOnPockets } from "./place.js";
+import { makeRaised } from "./raised.js";
 import { makeSkirt } from "./skirt.js";
 import { makeSurface } from "./surface.js";
 import { makeButtons, makePockets } from "./trims.js";
 import { makeVelcro } from "./velcro.js";
 
 /**
- * @param parts 상품이나 종류에 적힌 부품. { hood, lapel, skirt, frill, pockets, buttons, zipper, ring, cords, straps, velcro, lining } 가운데 있는 것만 붙인다
- * @param cloth tube.js가 만든 겉면, ring = 목솔기의 자리(칸마다 { s, c, r }), band = 밑단 띠의 높이(등 길이의 몇 배)
+ * @param parts 상품이나 종류에 적힌 부품. { hood, lapel, skirt, frill, pockets, buttons, zipper, ring, cords, straps, velcro, lining, raised } 가운데 있는 것만 붙인다
+ * @param cloth tube.js가 만든 겉면, neck = 세운 목의 겉면(없으면 null), ring = 목솔기의 자리(칸마다 { s, c, r }), band = 밑단 띠의 높이(등 길이의 몇 배)
  * @returns parts: 그릴 조각들, rims: 부품의 열린 가장자리
  */
 export function attachParts(body, parts, cloth, ring, band = 0) {
@@ -51,12 +52,19 @@ export function attachParts(body, parts, cloth, ring, band = 0) {
     made.push(...makeButtons(body, on.surface, buttonSpots(on.surface, spots, buttons), buttons));
   }
   if (parts?.frill) made.push(...makeFrill(body, parts.frill, on));
-  if (parts?.zipper) made.push(...makeZipper(body, on.surface, cloth.lens[COLS / 2], thick, parts.zipper));
+  const neck = cloth.neckCloth && makeSurface(cloth.neckCloth);
+  if (parts?.zipper) {
+    const { zipper } = parts,
+      tall = neck && zipper.neck; // 세운 목 끝까지 올라가는 지퍼. 손잡이는 맨 위에 하나만 단다
+    made.push(...makeZipper(body, on.surface, cloth.lens[zipper.on === "belly" ? 0 : COLS / 2], thick, tall ? { ...zipper, fromCm: 0 } : zipper, !tall));
+    if (tall) made.push(...makeZipper(body, neck, cloth.neckCloth.lens[0], thick, zipper));
+  }
   if (parts?.ring) {
     const { atShare, atTurn } = parts.ring, // atShare [옆 cm, 목솔기 0 ~ 밑단 1]. 사이즈마다 길이가 다른 옷에서 자리를 맞춘다
       ring = atTurn ? { ...parts.ring, at: on.surface.seek(parts.ring) } : atShare ? { ...parts.ring, atCm: [atShare[0], atShare[1] * cloth.lens[COLS / 2] * 100] } : parts.ring;
     made.push(...makeRing(body, on.surface, thick, ring));
   }
+  if (parts?.raised) made.push(...makeRaised(body, { ...on, neck, neckShare: fabric.neckWide / cloth.wants[0] / 100, picture: pictureOn(fabric, cloth, neck) }, parts.raised));
   if (parts?.lapel) made.push(makeLapel(body, parts.lapel, on));
   if (parts?.hood) add(makeHood(body, parts.hood, on));
   if (parts?.lining) made.push(...lineSeams(body, on, parts.lining));
@@ -64,4 +72,15 @@ export function attachParts(body, parts, cloth, ring, band = 0) {
   if (parts?.straps) made.push(...makeStraps(body, on, parts.straps));
   if (parts?.cords) made.push(...makeCords(body, parts.cords, on));
   return { parts: made, rims };
+}
+
+/** (겉면, 자리) => 그 자리에 보이는 무늬 그림의 [u, v] */
+function pictureOn(fabric, { wants, rows, lens }, neck) {
+  return (surface, [c, y]) => {
+    const [turn, part] = surface.turnOf([c, y]),
+      wide = (row) => turn * wants[row] * 50;
+    if (surface === neck) return [fabric.back(wide(0), 0)[0], 1 - fabric.collar(1 - part)];
+    if (fabric.photo.wrap) return fabric.wrap(part, turn);
+    return fabric.on(wide(Math.min(rows - 1, Math.round((y / lens[COLS / 2]) * (rows - 1)))), y * 100);
+  };
 }
