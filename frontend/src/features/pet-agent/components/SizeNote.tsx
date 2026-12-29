@@ -5,8 +5,11 @@ import type { HomeProduct } from "../types";
 
 const PARTS: Record<string, string> = { neck_cm: "목둘레", chest_cm: "가슴둘레", back_cm: "등 길이" };
 
+/** 카드에 필요한 값. 목록에서 온 상품에만 check와 missingDogParts가 있다. */
+export type WornProduct = Pick<HomeProduct, "productId" | "name" | "price" | "check" | "missingDogParts">;
+
 interface SizeNoteProps {
-  worn: HomeProduct;
+  worn: WornProduct;
   petName: string | null;
   sizeText?: SizeText | null;
   /** 사이즈표가 없어 입은 크기를 짐작했는지 */

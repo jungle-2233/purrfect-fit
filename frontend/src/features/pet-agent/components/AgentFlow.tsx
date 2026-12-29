@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import type { DogAction } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { useProducts } from "@/entities/product/useProducts";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
@@ -74,7 +75,11 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   // 3D 옷이 아직 없으면 바로 벗겨지지만, 누른 옷의 이름과 상품 화면으로 가는 길은 남겨 둔다.
   // 다른 화면에서 입고 온 옷은 아래 목록에 없을 수 있어 전체에서 찾는다.
   const cardId = tryOn.failure ? tappedId : wornProductId;
-  const worn = allClothes.find(({ productId }) => productId === cardId) ?? null;
+  const listed = allClothes.find(({ productId }) => productId === cardId);
+  // 목록은 늦게 온다. 목록에 없는 동안에는 입은 옷만 따로 받아 처음부터 같은 카드를 보여 준다.
+  const own = useProducts(cardId && !listed ? [cardId] : []);
+  const [ownProduct] = own.products;
+  const worn = listed ?? (ownProduct && { ...ownProduct, price: ownProduct.unitPrice });
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
@@ -131,8 +136,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         ) : (
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
-              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} /> : (
-                // 목록에 없는 옷을 입었거나 입히지 못했을 때
+              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} isChecking={found === "loading"} /> : own.ready && (
+                // 입은 옷을 받지 못했거나 입히지 못했을 때
                 <div className="flex h-full items-center justify-center"><TryOnBar tryOn={tryOn} /></div>
               )}
             </aside>
