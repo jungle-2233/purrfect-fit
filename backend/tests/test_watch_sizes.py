@@ -254,6 +254,12 @@ def test_ranges_follow_what_was_measured(db, ai, notes, kind, chest):
         ("반드시 등길이, 목둘레, 가슴둘레를 실측 후 구매해 주세요.", False),
         ("상품마다 사이즈 치수가 상이하므로 반드시 사이즈 표를 참고해주세요.", False),
         ("우리 아이 실측 사이즈로 골라 주세요.", False),
+        ("모델의 실측 사이즈입니다.", False),
+        ("제품 실측 사이즈가 아닌 권장 사이즈입니다.", False),
+        ("제품 실측 치수가 아니라 권장 치수예요.", False),
+        ("위 표는 제품 실측 사이즈가\n아닌 권장 사이즈입니다.", False),
+        ("표의 숫자는 제품 실측 사이즈와 다를 수 있습니다.", False),
+        ("단면 기준이 아닙니다.", False),
         ("특수 횡단면 구조를 가지고 있어 땀을 빠르게 흡수합니다.", False),
     ],
 )
@@ -290,6 +296,23 @@ def test_never_recommends_when_what_was_measured_is_unsure(db, ai):
     pet = PetRead.model_construct(pet_id=uuid4(), neck_cm=24, chest_cm=36, back_cm=25)
     assert judge_product(pet, get_product(db, product.id)).verdict == "unknown"
     assert models.next_product(db) == product.id  # 3D 옷은 만든다
+
+
+@pytest.mark.parametrize("notes", [["제품 실측 사이즈입니다."], []])
+def test_different_written_kind_is_left_for_a_person(db, ai, notes):
+    """사람이 적어 둔 기준과 다르면 저장하지 않는다. 기록이 남아 다시 읽지 않고 한도에도 잡힌다."""
+    product = add_product(db, size_measure_type="body")
+    ai.answers = [table(S, M, L, notes=notes)] * 2
+    assert step() == 0
+    assert not sizes_of(db, product)
+    assert product.size_measure_type == "body"
+    check = check_of(db, product)
+    assert check.status == "pending"
+    assert "기준이 달라요" in check.evidence_summary
+    assert "L: 목 30, 가슴 44, 등 32" in check.proposed_value
+    assert step() == EVERY_SECONDS
+    add_product(db)
+    assert size_checks.next_unsized(db, [], 1) is None
 
 
 def flat(chest_flat):
@@ -337,7 +360,8 @@ def test_keeps_sizes_written_meanwhile_and_undo(db, ai):
     step()
     before = {label: row.id for label, row in sizes_of(db, product).items()}
     outcome_table = asyncio.run(_read_again(ai, product))
-    assert not size_checks.save_table(db, product.id, outcome_table, [])
+    assert size_checks.save_table(db, product.id, outcome_table, []) == "has_sizes"
+    assert check_of(db, product).status == "approved"
     assert {label: row.id for label, row in sizes_of(db, product).items()} == before
 
     assert size_checks.undo(db, product.id)

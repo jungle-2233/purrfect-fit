@@ -74,10 +74,10 @@ class SizeWatcher(Watcher):
             raise FileNotFoundError("상품 사진을 모두 열지 못했습니다.")
         outcome = await read_twice(found.name, photos, found.sold)
         if outcome.reason is None and outcome.table is not None:
-            saved = await with_db(
+            result = await with_db(
                 size_checks.save_table, found.product_id, outcome.table, outcome.left_out
             )
-            logger.info("사이즈표 %s: %s", "저장" if saved else "이미 있음", found.product_id)
+            logger.info("사이즈표 저장(%s): %s", result, found.product_id)
             return
         text = table_text(outcome.table) if outcome.table else None
         await with_db(size_checks.save_needs_check, found.product_id, outcome.reason, text)
