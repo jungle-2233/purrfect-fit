@@ -130,10 +130,10 @@ export function PetStage({
           </div>
         </div>
         {/* 강아지 발을 가리지 않게 아래에 놓는다. 입고 벗을 때 강아지 칸의 높이가 바뀌면 강아지가 움직이므로 자리를 늘 비워 둔다.
-            134px은 사이즈와 추천 안내까지 나온 높이다. 넓은 화면에서는 이유가 한 줄 더 붙으면 아래 여백(-mb-5)으로 내려간다. */}
+            110px은 옷 이름, 알약, 안내 한 줄까지의 높이다. 안내가 두 줄이 되면 넓은 화면에서는 아래 여백(-mb-5)으로 내려간다. */}
         {showTryOnBar && (
-          <div className="mt-2 flex min-h-[134px] items-start justify-center">
-            {ready && !isWaiting && <div className="lg:-mb-5 flex min-w-0 max-w-full justify-center"><TryOnBar tryOn={tryOn} /></div>}
+          <div className="mt-2 flex min-h-[110px] items-start justify-center">
+            {ready && !isWaiting && <div className="flex min-w-0 max-w-full justify-center lg:-mb-5"><TryOnBar tryOn={tryOn} /></div>}
           </div>
         )}
       </div>

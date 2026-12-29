@@ -2,7 +2,6 @@ import { useProducts } from "@/entities/product/useProducts";
 import { hasTryOnColors, hasSaleColors, wornOption } from "@/entities/product/wornOption";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { won } from "@/entities/cart/cart";
-import { ColorButtons, SizeButtons } from "../try-on/OutfitButtons";
 import type { useTryOn } from "../try-on/useTryOn";
 import type { HomeProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
@@ -14,7 +13,7 @@ const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(
 
 /** 첫 화면 오른쪽: 지금 입은(입히지 못했으면 방금 누른) 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
 export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName: string | null; tryOn: ReturnType<typeof useTryOn> }) {
-  const { color, sizeText } = tryOn;
+  const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
   const multi = hasTryOnColors(worn.productId);
   const { products: [product], ready, error, retry } = useProducts(multi ? [worn.productId] : []);
@@ -34,15 +33,46 @@ export function WornCard({ worn, petName, tryOn }: { worn: HomeProduct; petName:
       </div>
       {outfit ? (
         <>
-          <SizeButtons tryOn={tryOn} />
+          <div role="group" aria-label="사이즈" className="flex flex-wrap gap-2">
+            {outfit.item.sizes.map(({ sizeLabel }) => {
+              const isPicked = sizeLabel === outfit.sizeLabel;
+              return (
+                <button
+                  key={sizeLabel}
+                  type="button"
+                  aria-pressed={isPicked}
+                  onClick={() => tryOn.pickSize(sizeLabel)}
+                  className={`h-12 min-w-12 rounded-full px-3 text-[15px] font-bold transition ${
+                    isPicked ? "bg-brand text-white" : "bg-white text-brand hover:bg-brand-soft"
+                  }`}
+                >
+                  {sizeLabel}
+                </button>
+              );
+            })}
+          </div>
           <p role="status" className="-mt-1.5 break-keep text-[14px] leading-[1.5] text-foreground-muted empty:hidden">
             <SizeNote worn={worn} petName={petName} sizeText={sizeText} isGuessed={outfit.item.sizesGuessed} />
           </p>
-          <ColorButtons tryOn={tryOn}>
-            <span className="self-center text-[13px] text-foreground-muted">
-              {product && hasSaleColors(product) ? saleOption : saleOption && "색상은 입혀보기만 돼요"}
-            </span>
-          </ColorButtons>
+          {colors.length > 1 && (
+            <div role="group" aria-label="입혀볼 색상" className="flex flex-wrap gap-2.5">
+              {colors.map((option) => (
+                <button
+                  key={option.color}
+                  type="button"
+                  aria-label={option.color}
+                  title={option.color}
+                  aria-pressed={option.color === color}
+                  onClick={() => tryOn.pickColor(option.color)}
+                  style={{ backgroundColor: option.hex }}
+                  className={`size-8 rounded-full border border-black/10 ${option.color === color ? "ring-2 ring-brand ring-offset-2" : ""}`}
+                />
+              ))}
+              <span className="self-center text-[13px] text-foreground-muted">
+                {product && hasSaleColors(product) ? saleOption : saleOption && "색상은 입혀보기만 돼요"}
+              </span>
+            </div>
+          )}
           {error ? <button type="button" onClick={retry}>상품 옵션 다시 불러오기</button>
             : !saleOption ? <p role="status">{ready ? "이 옵션은 구매할 수 없어요." : "옵션 확인 중…"}</p>
             : <AddToCartButton
