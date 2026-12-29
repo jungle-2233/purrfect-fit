@@ -15,7 +15,7 @@ export const clothUniforms = () => ({
   uUnder: { value: new THREE.Vector4(0, 0, 0, 0) }, // 다리가 몸 밑을 지날 때의 모양을 섞는 몫
   uBehind: { value: new THREE.Vector4(0, 0, 0, 0) }, // 다리를 뒤로 민 때의 모양을 섞는 몫. 셋을 더하면 걷는 정도이다
   uThread: { value: 0.0005 }, // 박음질 실 굵기의 반(m). stitches.js
-  uMark: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, // 목·가슴·등에 칠할 색과 진한 정도(fit-map.js)
+  uMark: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 0, 0)) }, // 목·가슴·등에 칠할 색과 진한 정도(fit-map.js)
   uSpot: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 0, 1)) }, // 칠할 자리: 면의 방향(y, z), 면의 자리, 폭의 반
   uGloss: { value: new THREE.Vector2() }, // 매끈하게 빛나는 정도, 가장자리가 보송하게 밝은 정도
 });

@@ -299,7 +299,7 @@ def shopping_model(custom_output_args, *, retry=None, observations=None, final=N
     return FunctionModel(respond)
 
 
-def test_stream_reports_search_once_and_keeps_final_answer(client, db, monkeypatch):
+def test_stream_skips_empty_search_and_keeps_final_answer(client, db, monkeypatch):
     pet = client.post("/api/pets", json={"name": "콩이"}).json()
     model = shopping_model({"query": "패딩"}, retry="조끼", observations=[])
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
@@ -314,9 +314,32 @@ def test_stream_reports_search_once_and_keeps_final_answer(client, db, monkeypat
     events = [
         json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
     ]
-    assert events[0] == {"kind": "catalogChecked"}
-    assert len(events) == 2 and events[-1]["kind"] == "final"
+    assert len(events) == 1 and events[-1]["kind"] == "final"
     assert events[-1]["answer"]["petId"] == pet["petId"]
+
+
+def test_stream_deduplicates_per_target_and_updates_count(monkeypatch):
+    from app.recommendations import router
+
+    coat = {"kind": "catalogChecked", "target": "패딩", "count": 3}
+    food = dict(coat, target="사료", count=2)
+    blanket = dict(coat, target="담요", count=1)
+    updated = dict(coat, count=2)
+
+    async def replay_turn(user_id, payload, *, on_progress):
+        for progress_event in [coat, food, coat, blanket, updated]:
+            on_progress(progress_event)
+        raise ConversationConflict("private")
+
+    async def replay():
+        payload = router.ShoppingTurnRequest(pet_id=uuid4(), message="여행 준비")
+        return [json.loads(frame.removeprefix("data: "))
+                async for frame in router._stream_turn(uuid4(), payload)]
+
+    monkeypatch.setattr(router, "run_shopping_turn", replay_turn)
+    events = asyncio.run(replay())
+    assert events[:-1] == [coat, food, blanket, updated]
+    assert events[-1]["kind"] == "error"
 
 
 def test_stream_sends_progress_before_answer_and_cancels_on_close(monkeypatch):
@@ -3299,6 +3322,28 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
             "연어 health": None,
         },
     }
+
+
+def test_first_products_put_clothes_with_enough_reviews_first(client, db, first_screen_pet):
+    def add(name, reviews, *, sizes=(27, 40, 30), source="collected"):
+        product_id = _add_product(db, name, "clothes", sizes=sizes, made=True)
+        # 몸무게가 달라도 센다. 이 아이와 비슷한 아이만 세면 대부분 3개가 안 된다
+        db.add_all(
+            Review(product_id=product_id, source=source, rating=1, weight_kg=20)
+            for _ in range(reviews)
+        )
+        db.commit()
+
+    add("없음", 0)
+    add("2개", 2)
+    add("예시만 9개", 9, source="example")
+    add("3개", 3)
+    add("목을 모르는 5개", 5, sizes=(None, 40, 30))
+    add("안 맞는 9개", 9, sizes=(15, 22, 15))
+
+    names = [item["name"] for item in _first_products(client, first_screen_pet.id)]
+    assert names[:2] == ["목을 모르는 5개", "3개"]
+    assert set(names[2:]) == {"없음", "2개", "예시만 9개"}
 
 
 def test_first_products_show_only_dressable_clothes(client, db, first_screen_pet):

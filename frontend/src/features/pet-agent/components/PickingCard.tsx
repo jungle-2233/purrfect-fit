@@ -1,8 +1,16 @@
 import type { TurnProgress } from "../shoppingApi";
+import { progressKey } from "../talkStore";
 
 const DOT = "size-[9px] animate-bounce rounded-full bg-brand motion-reduce:animate-none";
 
 const LABEL = { changeChecked: "알려주신 변화 확인", catalogChecked: "상품 조회" };
+
+function progressLabel(event: TurnProgress) {
+  if (typeof event === "string") return LABEL[event];
+  return event.kind === "changeChecked"
+    ? `${event.target} 확인`
+    : `${event.target} 후보 ${event.count}개 확인`;
+}
 
 export function PickingCard({ facts, progress }: { facts: string[]; progress: TurnProgress[] }) {
   return (
@@ -19,9 +27,9 @@ export function PickingCard({ facts, progress }: { facts: string[]; progress: Tu
         {facts.map((fact) => <li key={fact} className="rounded-full bg-white/70 px-3 py-1.5">{fact}</li>)}
       </ul>
       <div role="status" aria-live="polite" className="flex flex-wrap gap-2 text-[14px] font-semibold text-brand empty:hidden">
-        {progress.map((kind) => (
-          <span key={kind} className="rounded-full px-3 py-1.5 ring-[1.5px] ring-inset ring-brand-soft">
-            ✓ {LABEL[kind]}
+        {progress.map((event) => (
+          <span key={progressKey(event)} className="rounded-full px-3 py-1.5 ring-[1.5px] ring-inset ring-brand-soft">
+            ✓ {progressLabel(event)}
           </span>
         ))}
       </div>

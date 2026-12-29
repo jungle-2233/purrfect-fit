@@ -8,6 +8,7 @@ const BAD_MS = 19; // 잘 그리던 단계가 이보다 느려지면(약 53장�
 const SETTLE_MS = 500; // 단계를 바꾸고 털이 다 늘어날 때까지는 세지 않는다
 const LOOK_MS = 600; // 그 뒤 이만큼 재서 정한다
 const SKIP = 2; // 잴 때마다 가장 느린 장면 몇 개는 뺀다. 화면의 다른 일 때문에 잠깐 끊긴 것이다
+const SHOW_MS = 100; // 멈춘 화면은 지금 모습을 먼저 보여 주고, 이만큼 뒤에 털을 더 심는다
 const REST_MS = 5000; // 내려온 뒤 이만큼 쉬었다가 한 번만 다시 올려 본다
 
 /** 이 기기에서 올라갈 수 있는 단계. 강아지를 바꾸거나 다른 화면에 갔다 와도 기억하고, 새로고침하면 다시 잰다. */
@@ -124,11 +125,15 @@ export function keepSmooth(
 
   return {
     reset: restart,
-    /** 움직이지 않을 때는 속도를 잴 수 없고 가끔만 그리므로, 이 기기에서 가장 고운 단계로 바로 올린다. */
-    async finest() {
+    /** 움직이지 않을 때는 속도를 잴 수 없고 가끔만 그리므로, 이 기기에서 가장 고운 단계로 바로 올린다. 털을 심는 동안 다시 움직이기 시작했으면 올리지 않는다. */
+    async finest(isStill = () => true) {
       const dog = getDog();
-      if (!touch && LEVELS[highest].strands > dog.loaded) await loadRest();
-      if (signal.aborted) return;
+      if (!touch && LEVELS[highest].strands > dog.loaded) {
+        await new Promise((next) => { setTimeout(next, SHOW_MS); });
+        if (signal.aborted || !isStill()) return;
+        await loadRest();
+      }
+      if (signal.aborted || !isStill()) return;
       const top = Math.min(highest, touch ? SHADED : FULL);
       const best = ladder.findLast((level) => level <= top);
       if (dog.level < best) change(best);

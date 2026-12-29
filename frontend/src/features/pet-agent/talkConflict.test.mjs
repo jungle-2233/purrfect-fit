@@ -34,6 +34,18 @@ const { ApiError } = await import("@/lib/apiClient");
 const { useShoppingTurn: openTalk } = await import("./hooks/useShoppingTurn.ts");
 const { getTalk, markSending, resetTalk, showTurnProgress, startRequest, stopTurn } = await import("./talkStore.ts");
 
+test("재검색은 같은 품목의 수만 갱신하고 다른 품목은 유지한다", () => {
+  resetTalk();
+  const signal = startRequest();
+  markSending("여행 준비");
+  const coat = { kind: "catalogChecked", target: "패딩", count: 3 };
+  const food = { ...coat, target: "사료", count: 2 };
+  const updated = { ...coat, count: 1 };
+  for (const event of [coat, food, { ...coat }, updated]) showTurnProgress(signal, event);
+  assert.deepEqual(getTalk().turn.progress, [updated, food]);
+  resetTalk();
+});
+
 test("대기 중에만 작업을 표시하고 취소한 요청의 뒤늦은 이벤트는 무시한다", () => {
   const old = startRequest();
   markSending("첫 질문");
