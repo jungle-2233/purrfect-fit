@@ -17,7 +17,7 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
   /** 넘기면 벗기기 버튼을 보여 준다. */
   onTakeOff?: () => void;
 }) {
-  const { colors, color, verdict } = tryOn;
+  const { colors, color, verdict, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
   const multi = hasTryOnColors(worn.productId);
   const { products: [product], ready: hasDetail, error: detailError, retry } = useProducts([worn.productId]);
@@ -59,7 +59,7 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
             })}
           </div>
           <p role="status" className="-mt-1.5 break-keep text-[14px] leading-[1.5] text-foreground-muted empty:hidden">
-            {verdict && !hasDetail ? "\u00a0" // 문구가 늦게 나와도 아래 버튼이 움직이지 않게 자리를 둔다
+            {verdict && !hasDetail && !sizeText?.reason ? "\u00a0" // 상품 정보가 있어야 정할 수 있는 문구만 기다린다. 아래 버튼이 움직이지 않게 자리를 둔다
               : <SizeNote verdict={verdict} product={product} petName={petName} isGuessed={outfit.item.sizesGuessed} />}
           </p>
           {colors.length > 1 && (
