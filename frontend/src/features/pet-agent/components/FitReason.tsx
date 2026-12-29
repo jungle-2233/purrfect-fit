@@ -34,7 +34,7 @@ export function FitReason({ productName, sizeLabel, reasons }: { productName: st
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-[12px] leading-[1.4] font-bold text-brand transition hover:opacity-80"
+        className="flex items-center gap-1 whitespace-nowrap rounded-full bg-brand-soft px-2.5 py-1 text-[12px] leading-[1.4] font-bold text-brand transition hover:opacity-80"
       >
         <span className="sr-only">{productName} </span>{sizeLabel} 사이즈
         <span className="sr-only"> 추천 이유</span>
