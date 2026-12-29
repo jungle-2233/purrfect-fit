@@ -5,10 +5,11 @@ import { notFound } from "next/navigation";
 import { ShopHeader } from "@/components/ShopHeader";
 import { ApiError } from "@/lib/apiClient";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
-import { vestId } from "../catalog";
+import type { Recommendation } from "@/entities/product/recommendation";
 import { isEdible } from "../petFit";
 import { reviewSummary } from "../productInfo";
 import { AskPetLabel } from "./AskPetLabel";
+import { ClothesDetail, type ClothesStageType } from "./ClothesDetail";
 import { CategoryNav } from "./CategoryNav";
 import { PetFitCards } from "./PetFitCards";
 import { CatalogItems } from "./CatalogItems";
@@ -17,11 +18,11 @@ import { ProductSpecs } from "./ProductSpecs";
 import { ProductOptions } from "./ProductOptions";
 import { RecommendedProductOptions } from "./RecommendedProductOptions";
 import { SizeVerdictCard } from "./SizeVerdictCard";
-import { VestGallery } from "./VestGallery";
 
-export async function ProductDetail({ productId, recommendation }: {
+export async function ProductDetail({ productId, recommendation, ClothesStage }: {
   productId: string;
-  recommendation?: { petId: string; sizeId?: string; needsCheck?: boolean; checkAction?: string };
+  recommendation?: Recommendation;
+  ClothesStage: ClothesStageType;
 }) {
   const detail = await getProduct(productId).catch(error => {
     if (error instanceof ApiError && [404, 422].includes(error.status)) notFound();
@@ -29,11 +30,13 @@ export async function ProductDetail({ productId, recommendation }: {
   });
   const item = purchaseProduct(detail);
   const related = await relatedItems(detail).catch(() => null);
-  const vest = productId === vestId;
+  if (detail.category === "clothes") {
+    return <ClothesDetail detail={detail} item={item} related={related} recommendation={recommendation} Stage={ClothesStage} />;
+  }
   const review = reviewSummary(productId);
   const edible = isEdible(item);
   const recommendedFoodPetId = edible ? recommendation?.petId : undefined;
-  const fitCards = !vest && <PetFitCards item={item} recommendedPetId={recommendedFoodPetId} />;
+  const fitCards = <PetFitCards item={item} recommendedPetId={recommendedFoodPetId} />;
 
   return (
     <div className="min-h-screen bg-white text-[#18231d]">
@@ -41,42 +44,24 @@ export async function ProductDetail({ productId, recommendation }: {
       <CategoryNav active={item.category} />
       <main className="mx-auto max-w-[1440px] px-5 pb-20 xl:px-[120px]">
         <div className="my-5 flex flex-wrap items-center gap-3 rounded-xl bg-[#f4f8f5] p-3 text-xs font-bold text-safe">
-          {vest && <>
-            <span>눈길 여행 준비물</span>
-            <span className="rounded-full bg-safe px-4 py-2 text-white">조끼형 패딩</span>
-            <Link href="/products?category=간식" className="rounded-full bg-white px-4 py-2">여행용 간식</Link>
-            <Link href="/products?q=신발" className="rounded-full bg-white px-4 py-2">눈길용 신발</Link>
-          </>}
           <Link href="/" className="ml-auto rounded-full bg-white px-4 py-2">‹ 홈으로</Link>
         </div>
-        <p className="mb-3 text-xs text-foreground-muted"><Link href="/">홈</Link> / {item.category} / {vest ? "방한복" : item.brand}</p>
+        <p className="mb-3 text-xs text-foreground-muted"><Link href="/">홈</Link> / {item.category} / {item.brand}</p>
         <div className="grid items-start gap-8 md:grid-cols-2">
           <div className="min-w-0">
-            {vest ? <VestGallery /> : (
-              <div className="relative aspect-[586/459] overflow-hidden rounded-2xl bg-surface">
-                <Image unoptimized src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
-                  className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
-              </div>
-            )}
-            {detail.category === "clothes" && detail.sizes.length > 0 && (
-              <Link href={{ pathname: "/pet-agent", query: { wear: detail.productId } }}
-                className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-xl border border-brand bg-brand-soft px-4 font-bold text-brand transition-colors hover:bg-brand hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
-                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-                  <path d="M8 3a4 4 0 0 0 8 0l6 3-2 5-3-1v11H7V10l-3 1-2-5z" />
-                </svg>
-                우리 아이에게 입혀보기
-              </Link>
-            )}
+            <div className="relative aspect-[586/459] overflow-hidden rounded-2xl bg-surface">
+              <Image unoptimized src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
+                className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
+            </div>
           </div>
           <section>
-            <p className="text-sm font-bold text-safe">{item.category} · {vest ? "방한복" : item.brand}</p>
+            <p className="text-sm font-bold text-safe">{item.category} · {item.brand}</p>
             <h1 className="mt-2 text-3xl font-black lg:text-4xl">{item.name}</h1>
             <p className="mt-3 border-b border-surface-border pb-5 text-2xl font-bold">{item.price}</p>
-            {!vest && <div className="mt-5 space-y-3">
+            <div className="mt-5 space-y-3">
               <p className="text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
               {review && <p>예시 후기 요약 · {review}</p>}
-            </div>}
+            </div>
             {recommendation && !edible && (recommendation.sizeId || recommendation.needsCheck) ? (
               <RecommendedProductOptions item={item} {...recommendation}>
                 {fitCards}

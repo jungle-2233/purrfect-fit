@@ -8,19 +8,6 @@ export function InfoTabs({ tabs }: { tabs: string[][] }) {
   );
 }
 
-export function FeatureCards({ features }: { features: string[][] }) {
-  return (
-    <div className="grid gap-4 md:grid-cols-3">
-      {features.map(([title,desc],i) => (
-        <div key={title} className="rounded-xl bg-[#f5f8f5] p-6">
-          <b className="text-sm text-safe">0{i+1}</b><h3 className="my-2 font-bold">{title}</h3>
-          <p className="text-sm">{desc}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function ShippingInfo() {
   return (
     <section id="shipping" className="scroll-mt-32 border-t border-surface-border py-8 leading-8">

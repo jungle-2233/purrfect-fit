@@ -20,7 +20,7 @@ const CLOTHES = categoryName("clothes");
 /** 상품 상세 주소에 붙일 추천 정보 */
 type Query = Record<string, string>;
 
-function PointRow({ tone, text, sub }: Point) {
+export function PointRow({ tone, text, sub }: Point) {
   const isGood = tone === "good";
   return (
     <li className="flex gap-3">
