@@ -1,6 +1,6 @@
 "use client";
 
-import { PawCheckbox } from "./PawCheckbox";
+import { PawCheckbox } from "@/components/PawCheckbox";
 
 interface SignupTermsProps {
   agreedTerms: boolean;

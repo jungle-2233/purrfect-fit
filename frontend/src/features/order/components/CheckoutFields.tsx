@@ -1,68 +1,33 @@
-import { useEffect, useRef, useState } from "react";
-import { Card } from "@/components/Card";
-import { fetchAddresses } from "../api";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import type { DeliveryAddress } from "@/entities/order/storage";
+import { fetchAddresses } from "../api";
 import { payments, sampleDelivery } from "../checkout";
+import { DeliveryRequest } from "./DeliveryRequest";
+import { card, cardTitle, choice, control, radio } from "./styles";
 
-const control = "mt-1.5 block w-full min-w-0 rounded-xl border border-surface-border bg-white px-3 py-3 text-base font-normal focus:outline-2 focus:outline-brand";
+const SAMPLE = "sample";
+const NEW = "new";
 
-const requests = ["문 앞에 놓아 주세요", "경비실에 맡겨 주세요", "배송 전에 연락해 주세요"];
+const fields = [
+  { name: "recipient", label: "받는 분", autoComplete: "shipping name", required: true, maxLength: 40, placeholder: "이름" },
+  { name: "phone", label: "휴대폰 번호", type: "tel", autoComplete: "shipping tel", required: true, maxLength: 13, placeholder: "010-1234-5678" },
+  { name: "postalCode", label: "우편번호", inputMode: "numeric", autoComplete: "shipping postal-code", required: true, placeholder: "숫자 5자리", wide: true },
+  { name: "address", label: "기본 주소", autoComplete: "shipping address-line1", required: true, maxLength: 120, placeholder: "도로명과 건물번호 또는 지번", wide: true },
+  { name: "detail", label: "상세 주소 (선택)", autoComplete: "shipping address-line2", maxLength: 100, placeholder: "동, 호수 등", wide: true },
+] as const;
 
-function DeliveryRequest() {
-  const input = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState("");
-
+function Summary({ name, delivery: { phone, postalCode, address, detail } }: { name?: string; delivery: DeliveryAddress }) {
   return (
-    <div className="sm:col-span-2" onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }} onKeyDown={event => {
-      if (event.key === "Escape" && open) {
-        setOpen(false);
-        input.current?.focus();
-      }
-    }}>
-      <label htmlFor="delivery-request">배송 요청사항 (선택)</label>
-      <div className="relative mt-1.5">
-        <input ref={input} id="delivery-request" className={control + " pr-12"}
-          name="request" maxLength={100} autoComplete="off" value={value}
-          placeholder="목록에서 선택하거나 직접 입력해 주세요"
-          onCompositionStart={() => setOpen(false)}
-          onChange={event => {
-            setValue(event.target.value);
-            setOpen(false);
-          }} />
-        <button type="button" aria-label="배송 요청사항 목록" aria-expanded={open}
-          aria-controls="delivery-requests" className="absolute inset-y-0 right-0 w-12 cursor-pointer rounded-xl"
-          onClick={() => {
-            input.current?.focus();
-            setOpen(!open);
-          }}>
-          <span aria-hidden="true">{open ? "▲" : "▼"}</span>
-        </button>
-        <ul id="delivery-requests" hidden={!open}
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-surface-border bg-white shadow-lg">
-          {requests.map(request => (
-            <li key={request}>
-              <button type="button"
-                className="block w-full cursor-pointer px-3 py-3 text-left text-base font-normal hover:bg-surface focus-visible:bg-surface"
-                onMouseDown={event => event.preventDefault()}
-                onClick={() => {
-                  setValue(request);
-                  setOpen(false);
-                  input.current?.focus();
-                }}>
-                {request}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+    <>
+      {name && `${name} · `}
+      <span className="whitespace-nowrap">{phone.replace(/^(\d{3})(\d+)(\d{4})$/, "$1-$2-$3")}</span>
+      {` · (${postalCode}) ${[address, detail].filter(Boolean).join(", ")}`}
+    </>
   );
 }
 
-export function CheckoutFields({ userId }: { userId: string }) {
+function DeliveryPlace({ userId }: { userId: string }) {
   const [addresses, setAddresses] = useState<DeliveryAddress[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -72,65 +37,81 @@ export function CheckoutFields({ userId }: { userId: string }) {
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [userId]);
-  const [selection, setSelection] = useState("sample");
-  const selected = selection === "sample" ? sampleDelivery
-    : addresses.find(address => JSON.stringify(address) === selection);
+  const [selection, setSelection] = useState(SAMPLE);
+  const [editing, setEditing] = useState(false);
+  const places = [
+    { key: SAMPLE, title: "예시 배송지", delivery: sampleDelivery },
+    ...addresses.map(delivery => ({ key: JSON.stringify(delivery), title: delivery.recipient, delivery })),
+    { key: NEW, title: "새 배송지 입력", delivery: undefined },
+  ];
+  const selected = places.find(place => place.key === selection)?.delivery;
+  const open = editing || !selected;
+  // 브라우저가 오류 안내를 띄우기 전에 칸이 보여야 해서 바로 펼친다.
+  const openFields = () => flushSync(() => setEditing(true));
 
   return (
     <>
-      <Card title="배송지">
-        {failed && <p role="alert">최근 배송지를 불러오지 못했어요. 직접 입력해 주세요.</p>}
-        <div className="grid min-w-0 gap-4 text-sm font-bold sm:grid-cols-2">
-            <label className="min-w-0 sm:col-span-2">
-              배송지 선택
-              <select className={control} value={selected ? selection : ""}
-                onChange={event => setSelection(event.target.value)}>
-                <option value="sample">예시 배송지</option>
-                <option value="">새 배송지 입력</option>
-                {addresses.map(address => (
-                  <option key={JSON.stringify(address)} value={JSON.stringify(address)}>
-                    {address.recipient} · {address.address} {address.detail} · {address.phone.slice(-4)}
-                  </option>
-                ))}
-              </select>
+      {failed && <p role="alert" className="text-sm">최근 배송지를 불러오지 못했어요. 직접 입력해 주세요.</p>}
+      <fieldset className="min-w-0 space-y-2.5">
+        <legend className="sr-only">배송지 선택</legend>
+        {places.map(({ key, title, delivery }) => (
+          <div key={key} className={`${choice} flex-wrap py-3.5`}>
+            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5">
+              <input type="radio" name="place" className={radio} checked={selection === key}
+                onChange={() => { setSelection(key); setEditing(false); }} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="block font-bold">{title}</span>
+                <span className="block text-sm text-foreground-muted">
+                  {delivery ? <Summary name={key === SAMPLE ? delivery.recipient : undefined} delivery={delivery} /> : "다른 곳으로 받을게요"}
+                </span>
+              </span>
             </label>
-          <div key={selected ? selection : ""} className="contents">
-            <label>받는 분
-              <input className={control} name="recipient" autoComplete="shipping name" required
-                maxLength={40} defaultValue={selected?.recipient} placeholder="이름" />
-            </label>
-            <label>휴대폰 번호
-              <input className={control} name="phone" type="tel" autoComplete="shipping tel" required
-                maxLength={13} defaultValue={selected?.phone} placeholder="010-1234-5678" />
-            </label>
-            <label className="sm:col-span-2 sm:max-w-48">우편번호
-              <input className={control} name="postalCode" inputMode="numeric" required
-                autoComplete="shipping postal-code" defaultValue={selected?.postalCode} placeholder="숫자 5자리" />
-            </label>
-            <label className="sm:col-span-2">기본 주소
-              <input className={control} name="address" autoComplete="shipping address-line1" required
-                maxLength={120} defaultValue={selected?.address} placeholder="도로명과 건물번호 또는 지번" />
-            </label>
-            <label className="sm:col-span-2">상세 주소 (선택)
-              <input className={control} name="detail" autoComplete="shipping address-line2"
-                maxLength={100} defaultValue={selected?.detail} placeholder="동, 호수 등" />
-            </label>
+            {delivery && selection === key && !editing && (
+              <button type="button" onClick={() => setEditing(true)}
+                className="min-h-11 shrink-0 px-2 text-sm font-bold text-brand underline">고쳐서 쓰기</button>
+            )}
           </div>
-          <DeliveryRequest />
+        ))}
+      </fieldset>
+      {/* 접혀 있어도 고른 배송지의 값이 그대로 전송된다. 값이 잘못됐으면 펼쳐서 보여 준다. */}
+      <div key={selection} hidden={!open}>
+        <div className="grid gap-3.5 text-sm font-bold sm:grid-cols-2">
+          {fields.map(({ label, ...field }) => {
+            const { wide, ...input } = { wide: false, ...field };
+            return (
+              <label key={field.name} className={`min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
+                <span className="mb-1.5 block">{label}</span>
+                <input {...input} className={control} defaultValue={selected?.[field.name]} onInvalid={openFields} />
+              </label>
+            );
+          })}
         </div>
-        <p className="mt-3 text-xs text-foreground-muted">배송 정보는 서버의 테스트 주문에 저장돼요. 예시 정보를 입력해 주세요.</p>
-      </Card>
-      <Card title="결제 수단">
-        <fieldset className="grid gap-2 sm:grid-cols-3">
+        <p className="mt-3 text-[13px] text-foreground-muted">배송 정보는 서버의 테스트 주문에 저장돼요. 예시 정보를 입력해 주세요.</p>
+      </div>
+    </>
+  );
+}
+
+export function CheckoutFields({ userId }: { userId: string }) {
+  return (
+    <>
+      <section aria-labelledby="delivery-title" className={`${card} space-y-4`}>
+        <h2 id="delivery-title" className={cardTitle}>배송지</h2>
+        <DeliveryPlace userId={userId} />
+        <DeliveryRequest />
+      </section>
+      <section aria-labelledby="payment-title" className={card}>
+        <h2 id="payment-title" className={cardTitle}>결제 수단</h2>
+        <fieldset className="mt-4 grid min-w-0 gap-2.5 sm:grid-cols-3">
           <legend className="sr-only">테스트 결제 수단</legend>
           {payments.map(payment => (
-            <label key={payment} className="flex cursor-pointer items-center gap-2 rounded-xl border border-surface-border p-3 text-sm font-bold has-checked:border-brand has-checked:bg-surface">
-              <input type="radio" name="payment" required value={payment} defaultChecked={payment === payments[0]} className="accent-brand" />
+            <label key={payment} className={`${choice} text-[15px] font-bold`}>
+              <input type="radio" name="payment" required value={payment} defaultChecked={payment === payments[0]} className={radio} />
               {payment}
             </label>
           ))}
         </fieldset>
-      </Card>
+      </section>
     </>
   );
 }
