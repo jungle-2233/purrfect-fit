@@ -1,5 +1,8 @@
 "use client";
 
+import type { PurchaseProduct } from "@/entities/product/api";
+import { ColorSizePicker } from "@/components/ColorSizePicker";
+import { replacementOptions } from "@/entities/product/wornOption";
 import { ProductLoadError } from "@/components/ProductLoadError";
 import Image from "next/image";
 import Link from "next/link";
@@ -99,25 +102,13 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                 </div>
               </div>
               <ul className="space-y-4" aria-label="담은 상품">
-              {unavailable.map(line => {
-                const product = products.find(p => p.productId === line.productId);
-                const stock = product?.soldOut ? 0 : product?.options.find(o => o.optionId === line.optionId)?.stock;
-                return <li key={line.productId + ":" + line.optionId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-4">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={line.selected !== false}
-                      onChange={event => dispatch({ type: "select", line, selected: event.target.checked })} />
-                    {product?.name ?? "판매 중단 상품"} {line.option} · {line.quantity}개
-                    {stock && stock < line.quantity ? ` (남은 재고 ${stock}개)` : " · 구매 불가"}
-                  </label>
-                  {!!stock && stock < line.quantity && (
-                    <button type="button" className="rounded-lg border bg-white px-3 py-2"
-                      onClick={() => dispatch({ type: "quantity", line, delta: -1 })}>수량 줄이기</button>
-                  )}
-                  <button type="button" onClick={() => setPending({ expected: lines, target: line })}>삭제</button>
-                </li>;
-              })}
+              {unavailable.map(line => (
+                <UnavailableRow key={line.productId + ":" + line.optionId} line={line} lines={lines}
+                  product={products.find(p => p.productId === line.productId)} dispatch={dispatch}
+                  onRemove={() => setPending({ expected: lines, target: line })} />
+              ))}
               {rows.map(({product, line, amount}) => (
-                <CartRow key={line.productId + ":" + line.optionId} product={product} line={line}
+                <CartRow lines={lines} key={line.productId + ":" + line.optionId} product={product} line={line}
                   onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} dispatch={dispatch} />
               ))}
@@ -137,7 +128,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                   </div>
                 </dl>
                 <p className="mt-3 text-xs text-brand">
-                  {empty ? "주문할 상품을 선택해 주세요." : blocked ? "구매 불가 상품은 금액에서 제외했어요. 수량을 줄이거나 선택을 해제해 주세요." : remaining ? `${won(remaining)} 더 담으면 무료배송이에요.` : "50,000원 이상이라 배송비가 무료예요."}
+                  {empty ? "주문할 상품을 선택해 주세요." : blocked ? "구매 불가 상품은 금액에서 제외했어요. 옵션과 수량을 확인하거나 선택을 해제해 주세요." : remaining ? `${won(remaining)} 더 담으면 무료배송이에요.` : "50,000원 이상이라 배송비가 무료예요."}
                 </p>
                 <div className="mt-5 flex items-center justify-between border-t border-surface-border pt-5 font-bold">
                   결제 예정 금액 <strong className="text-2xl font-black">{won(total)}</strong>
@@ -185,4 +176,35 @@ function EmptyCart() {
       </Link>
     </div>
   );
+}
+
+function UnavailableRow({ product, line, lines, dispatch, onRemove }: {
+  product?: PurchaseProduct;
+  line: CartLine;
+  lines: CartLine[];
+  dispatch: (action: CartAction) => void;
+  onRemove: () => void;
+}) {
+  const replacements = product ? replacementOptions(product, line) : [];
+  const stock = product?.soldOut ? 0 : product?.options.find(o => o.optionId === line.optionId)?.stock;
+  return <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-4">
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={line.selected !== false}
+        onChange={event => dispatch({ type: "select", line, selected: event.target.checked })} />
+      {product?.name ?? "판매 중단 상품"} {line.option} · {line.quantity}개
+      {replacements.length ? " · 색상 선택 필요" : stock && stock < line.quantity ? ` (남은 재고 ${stock}개)` : " · 구매 불가"}
+    </label>
+    {product && replacements.length > 0 && (
+      <fieldset className="w-full">
+        <legend className="mb-2">색상 옵션이 추가됐어요. 같은 사이즈에서 색상을 다시 선택해 주세요.</legend>
+        <ColorSizePicker item={product} fixedSize={line.option} lines={lines} quantity={line.quantity}
+          onSelect={(optionId, option) => dispatch({ type: "change", line, optionId, option })} />
+      </fieldset>
+    )}
+    {((!!stock && stock < line.quantity) || (replacements.length > 0 && line.quantity > 1)) && (
+      <button type="button" className="rounded-lg border bg-white px-3 py-2"
+        onClick={() => dispatch({ type: "quantity", line, delta: -1 })}>수량 줄이기</button>
+    )}
+    <button type="button" onClick={onRemove}>삭제</button>
+  </li>;
 }

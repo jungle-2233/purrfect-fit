@@ -20,12 +20,13 @@ interface DialogDogProps {
   name: string;
   /** 고른 사이즈. 없으면 옷에 적힌 기본 사이즈를 입힌다. */
   sizeLabel?: string;
+  color?: string;
   /** 결론에서 말하는 사이즈의 판정. 이 사이즈를 입혔을 때만 어디가 끼고 남는지 보여 준다. */
   verdict?: SizeVerdict;
 }
 
 /** 상품 창 왼쪽: 이 옷을 입은 강아지와 끼거나 남는 부위. 3D 옷이 없거나 입히지 못하면 상품 사진을 보여 준다. */
-export function DialogDog({ productId, photo, name, sizeLabel, verdict }: DialogDogProps) {
+export function DialogDog({ productId, photo, name, sizeLabel, color, verdict }: DialogDogProps) {
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
   const dog = profile.status === "ready" ? profile.dog : null;
@@ -35,11 +36,15 @@ export function DialogDog({ productId, photo, name, sizeLabel, verdict }: Dialog
 
   useEffect(() => {
     let ignore = false;
-    fetchProductClothes(productId).then(({ clothes }) => !ignore && setCloth(clothes[0] ?? null), () => {});
+    fetchProductClothes(productId).then(({ clothes }) => {
+      if (ignore) return;
+      const chosen = color ? clothes.find(c => c.color === color) : clothes[0];
+      setCloth(chosen ?? null);
+    }, () => {});
     return () => {
       ignore = true;
     };
-  }, [productId]);
+  }, [productId, color]);
 
   const outfit = useMemo<DogOutfit | null>(
     () => cloth && { item: cloth.item, sizeLabel: sizeOrDefault(cloth.item, sizeLabel), baseUrl: cloth.baseUrl },

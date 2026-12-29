@@ -1,5 +1,7 @@
 "use client";
 
+import { ColorSizePicker } from "@/components/ColorSizePicker";
+import { hasSaleColors } from "@/entities/product/wornOption";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { HeartIcon } from "@/components/HeartIcon";
@@ -33,19 +35,28 @@ export function ProductOptions({ item, children, initialSizeId }: {
 
   return (
     <>
-      <fieldset className="mt-6">
-        <legend className="mb-2 font-bold">{item.option}</legend>
-        <div className="flex flex-wrap gap-2">
-          {item.options.map(option => (
-            <button key={option.optionId} type="button" disabled={!option.stock || item.soldOut}
-              aria-pressed={option.optionId === choice} onClick={() => select(option.optionId)}
-              className="min-w-16 rounded-lg border border-[#ccd8cf] px-5 py-3 font-bold disabled:opacity-50 aria-pressed:bg-safe aria-pressed:text-white">
-              {option.name}{option.extraPrice > 0 && ' +' + option.extraPrice.toLocaleString("ko-KR") + '원'}
-              {option.stock && !item.soldOut ? ' · 재고 ' + option.stock + '개' : ' · 품절'}
-            </button>
-          ))}
+      {hasSaleColors(item) ? (
+        <div className="mt-6">
+          <ColorSizePicker key={item.productId} item={item} choice={choice} onSelect={select} />
+          {selected && <p className="mt-2 text-sm text-foreground-muted">
+            재고 {selected.stock}개{selected.extraPrice > 0 && " · 추가금 " + selected.extraPrice.toLocaleString("ko-KR") + "원"}
+          </p>}
         </div>
-      </fieldset>
+      ) : (
+        <fieldset className="mt-6">
+          <legend className="mb-2 font-bold">{item.option}</legend>
+          <div className="flex flex-wrap gap-2">
+            {item.options.map(option => (
+              <button key={option.optionId} type="button" disabled={!option.stock || item.soldOut}
+                aria-pressed={option.optionId === choice} onClick={() => select(option.optionId)}
+                className="min-w-16 rounded-lg border border-[#ccd8cf] px-5 py-3 font-bold disabled:opacity-50 aria-pressed:bg-safe aria-pressed:text-white">
+                {option.name}{option.extraPrice > 0 && ' +' + option.extraPrice.toLocaleString("ko-KR") + '원'}
+                {option.stock && !item.soldOut ? ' · 재고 ' + option.stock + '개' : ' · 품절'}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <div className="mt-4 flex items-center justify-between">
         <div role="group" aria-label="구매 수량" className="flex items-center rounded-lg border border-surface-border">
           <button type="button" aria-label="수량 줄이기" disabled={quantity <= 1}
@@ -85,7 +96,7 @@ export function ProductOptions({ item, children, initialSizeId }: {
         ))}
       </div>
       {item.soldOut ? <p className="mt-2 text-sm">지금은 품절이라 살 수 없어요.</p>
-        : !available && <p className="mt-2 text-sm">가격 확인 후 구매할 수 있어요.</p>}
+        : !available && <p className="mt-2 text-sm">{hasSaleColors(item) && !selected ? "색상과 사이즈를 선택해 주세요." : "가격 확인 후 구매할 수 있어요."}</p>}
       {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
     </>
   );
