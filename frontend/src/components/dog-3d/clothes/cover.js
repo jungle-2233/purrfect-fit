@@ -5,6 +5,8 @@ import { NEAR } from "./hair-moves.js";
 const CELL = 0.008; // 표의 칸 크기(m)
 const HERE = [0];
 export const FREE = /^(head|jaw|ear|tail)/; // 옷과 따로 움직이는 곳
+/** 뼈마다 옷과 따로 움직이는지. 머리에 쓴 모자는 머리와 함께 움직인다 */
+export const freeOf = (body) => body.dog.meta.bones.map((b) => FREE.test(b.name) && !(body.hooded && /^(head|jaw)/.test(b.name)));
 /** 가장자리에서 깊이 들어가 안 보이는지. 옷이 떠 있을수록 틈으로 더 깊은 곳까지 보인다 */
 export const deep = (rim, gap) => rim > 0.012 + 2 * Math.max(gap, 0);
 
@@ -18,7 +20,8 @@ export function coverSkin(body, grid, rims) {
     far = 0.09 * body.scale,
     n = pos.length / 3,
     under = new Uint8Array(n),
-    free = body.dog.meta.bones.map((b) => FREE.test(b.name)),
+    free = freeOf(body),
+    ears = body.dog.meta.bones.map((b) => Boolean(body.hooded) && b.name.startsWith("ear")), // 쓴 모자 안에 들어간 귀
     lo = grid.lo.map((v) => v - 0.03),
     size = grid.hi.map((v, k) => Math.ceil((v + 0.03 - lo[k]) / CELL) + 2),
     cells = size[0] * size[1] * size[2],
@@ -30,6 +33,10 @@ export function coverSkin(body, grid, rims) {
       gx = (x - lo[0]) / CELL,
       gy = (y - lo[1]) / CELL,
       gz = (z - lo[2]) / CELL;
+    if (ears[bone[v * 4]] && wgt[v * 4] > 127) {
+      under[v] = 2;
+      continue;
+    }
     if (gx < 0 || gy < 0 || gz < 0 || gx > size[0] - 2 || gy > size[1] - 2 || gz > size[2] - 2) continue;
     let loose = 0;
     for (let k = 0; k < 3; k++) {

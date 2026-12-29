@@ -33,7 +33,8 @@ type ClothPart =
   | "straps"
   | "velcro"
   | "lining"
-  | "raised";
+  | "raised"
+  | "plush";
 
 /**
  * 3D로 입힐 옷 한 벌. tools/dog-clothes가 펼친 상품 사진과 사이즈표로 만든다.
@@ -63,7 +64,7 @@ export type ClothItem = {
   /** 누빔(clothes/relief.js). null이면 종류의 누빔을 뺀다. */
   relief?: Record<string, unknown> | null;
   /** 부품. null로 적으면 종류의 부품을 뺀다. */
-  parts?: Partial<Record<ClothPart, Record<string, unknown> | null>>;
+  parts?: Partial<Record<ClothPart, Record<string, unknown> | Record<string, unknown>[] | null>>;
   /** 옷 안쪽 색 */
   lining: string;
   fringeColor?: string;

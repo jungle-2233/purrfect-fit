@@ -88,7 +88,7 @@ export function sew(body, item, size, cloth) {
   };
   /** 모자 밑이라서 가라앉히는 몫(0~1). down = 목솔기에서 내려온 길이(m). 모자처럼 등 가운데에서 가장 길고 목 앞으로 갈수록 짧다 */
   const sunk = (c, down) => {
-    if (!item.parts?.hood || collar) return 0;
+    if (!item.parts?.hood || item.parts.hood.worn || collar) return 0;
     const far = Math.abs(c - TOP),
       long = mix(0.045, 0.012, Math.min(1, far / HOODED[1]) ** 2);
     return (1 - smooth(...HOODED, far)) * (1 - smooth(long * 0.4, long, down));
