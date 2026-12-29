@@ -1,4 +1,5 @@
 import { AssetImage } from "@/components/AssetImage";
+import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
 import { ALLERGY_PROMPT, cardReasons } from "../recommendationPanel";
@@ -65,11 +66,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
       {pick && (
         <label className="absolute top-0 right-0 flex size-12 cursor-pointer items-center justify-center">
           <span className="sr-only">{item.name} 담을 상품으로 고르기</span>
-          <input type="checkbox" checked={pick.isPicked} onChange={pick.toggle}
-            className="peer size-[26px] cursor-pointer appearance-none rounded-full border-2 border-brand/30 bg-white transition checked:border-brand checked:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
-          <svg aria-hidden viewBox="0 0 18 18" className="pointer-events-none absolute hidden size-[16px] text-white peer-checked:block" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m3.5 9.5 3.6 3.6 7.4-8" />
-          </svg>
+          <RoundCheckbox checked={pick.isPicked} onChange={pick.toggle} />
         </label>
       )}
     </li>

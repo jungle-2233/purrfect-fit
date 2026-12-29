@@ -7,7 +7,7 @@ import { CartAddedNotice } from "./CartAddedNotice";
 
 const historyChange = "cart-dialog-history-change";
 const historyMarker = "pawfitCartDialog";
-/** 담은 상품과 무료배송까지 남은 금액을 읽을 수 있는 시간 */
+/** 담은 상품을 읽고 "보기"를 누를 수 있는 시간 */
 const ADDED_MS = 5000;
 
 function subscribe(notify: () => void) {
@@ -99,7 +99,7 @@ export function CartDialog({ children, content }: { children: ReactNode; content
       {children}
       {/* 화면 읽기 프로그램이 새 알림을 읽도록 자리를 늘 남겨 둔다. */}
       <p role="status" className="sr-only">{added && "장바구니에 담았어요"}</p>
-      {added && <CartAddedNotice added={added.lines} onClose={hideAdded} onOpenCart={open} />}
+      {added && <CartAddedNotice added={added.lines} onOpenCart={open} />}
       <dialog ref={ref} aria-label="장바구니" onCancel={event => {
         event.preventDefault();
         close();
@@ -107,7 +107,7 @@ export function CartDialog({ children, content }: { children: ReactNode; content
         onClick={event => {
           if (event.target === event.currentTarget) close();
         }}
-        className="m-auto max-h-[92dvh] w-[min(1160px,96vw)] has-[[data-compact]]:w-[min(360px,92vw)] max-w-none overflow-y-auto overscroll-contain rounded-[20px] bg-white text-foreground shadow-2xl backdrop:bg-[#2a211e]/40 backdrop:backdrop-blur-md">
+        className="m-auto max-h-[92dvh] w-[min(1080px,96vw)] has-[[data-compact]]:w-[min(360px,92vw)] max-w-none overflow-y-auto overscroll-contain [scrollbar-color:var(--brand-soft)_transparent] [scrollbar-width:thin] rounded-[32px] bg-personalized text-foreground shadow-[0_24px_50px_rgba(74,47,39,0.14)] backdrop:bg-personalized/55 backdrop:backdrop-blur-md">
         {visible && content}
       </dialog>
     </CartDialogContext.Provider>

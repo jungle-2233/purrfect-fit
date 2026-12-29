@@ -1,3 +1,4 @@
+import { ShippingBar } from "@/components/ShippingBar";
 import { won } from "@/entities/cart/cart";
 import { useBagTotal } from "../hooks/useBagTotal";
 import type { ShoppingProduct } from "../types";
@@ -16,19 +17,19 @@ export function BagTotal({ chosen, options }: { chosen: ShoppingProduct[]; optio
     );
   }
   return (
-    <div className="space-y-2 px-1">
-      <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <strong className="text-[22px] tracking-[-0.02em] tabular-nums">{won(total)}</strong>
-        <span className="text-[14px] font-bold text-safe tabular-nums">
-          {remaining ? `무료배송까지 ${won(remaining)}` : "무료배송이에요"}
-        </span>
-      </p>
-      <div aria-hidden className="h-2 overflow-hidden rounded-full bg-surface-border">
-        <div className="h-full rounded-full bg-safe transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${percent}%` }} />
+    <div className="space-y-3 px-1">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+        <p className="tabular-nums">
+          <span className="block text-[14px] text-foreground-muted">
+            {!picked ? "장바구니에 담긴 금액" : inCart ? `장바구니 ${won(inCart)} + 고른 상품 ${won(picked)}` : "고른 상품 금액"}
+          </span>
+          <strong className="text-[24px] tracking-[-0.02em]">{won(total)}</strong>
+        </p>
+        {remaining
+          ? <span className="text-[14px] font-bold text-brand tabular-nums">무료배송까지 {won(remaining)}</span>
+          : <span className="rounded-full bg-surface-muted px-[13px] py-1.5 text-[14px] font-bold text-brand">무료배송이에요</span>}
       </div>
-      {inCart > 0 && picked > 0 && (
-        <p className="text-[13px] text-foreground-muted tabular-nums">장바구니 {won(inCart)} + 고른 상품 {won(picked)}</p>
-      )}
+      {remaining > 0 && <ShippingBar percent={percent} />}
     </div>
   );
 }
