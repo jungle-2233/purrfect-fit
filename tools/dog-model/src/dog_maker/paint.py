@@ -417,6 +417,67 @@ def black_fur(at, up, collar, light, torso):
     return fur
 
 
+def same_brown(colors, seen):
+    """사진마다 얼굴 털의 색 colors에서 갈색 털이 다른 사진보다 붉은 만큼을 뺀 색. seen: 사진마다 잘 보이는 털.
+    색만 옮기고 밝기는 둔다. 갈색이 다 비슷한 강아지는 그대로다"""
+    browns = {}
+    for k, c in colors.items():
+        c = c[seen[k]]
+        c = c[(c[:, 2] < 0.45 * c[:, 0]) & (c @ LUM > 0.03)]
+        if len(c) > 300:
+            light = np.median(c @ LUM)
+            browns[k] = light, np.median(np.log(c / (c @ LUM)[:, None] + 1e-3), 0)
+    if len(browns) < 2:
+        return
+    best = max(browns, key=lambda k: browns[k][0])
+    goal = browns[best][1]
+    for k, (_, own) in browns.items():
+        off = goal - own
+        red = float(step(0.08, 0.25, np.float32((own[0] - own[1]) - (goal[0] - goal[1]))))
+        if k == best or red == 0:
+            continue
+        c = colors[k]
+        w = red * step(0.55, 0.40, (c[:, 2] / np.maximum(c[:, 0], 1e-4)).astype(np.float32))
+        new = c * np.exp(off * w[:, None])
+        say(k, "붉은 갈색을 맞춤", round(red, 2), np.exp(off).round(2).tolist())
+        yield k, new * ((c @ LUM) / np.maximum(new @ LUM, 1e-6))[:, None]
+
+
+def white_fur(c, much):
+    """사진 한 장의 몸 칸들의 색 c에서 흰 털의 색과, 흰 털이 있는 정도(0~1). much: 흰 털이 있는 강아지인 정도"""
+    light = c @ LUM
+    if len(c) < 15:
+        return np.ones(3), 0.0
+    top = np.maximum(np.median(c[light >= np.percentile(light, 80)], 0), 1e-3)
+    return top, much * float(step(0.62, 0.78, np.float32(top[2] / top[0])))
+
+
+def white_shade(c, top, white):
+    """흰 털의 그늘에 묻은 색을 뺀다. 배와 다리의 그늘에는 나무 바닥과 옆의 갈색 털에서 튄 빛이 묻어 누렇게 찍힌다.
+    흰 털(top)보다 어두우면서 조금만 누런 칸은 흰 털의 그늘이고, 갈색 털은 훨씬 누렇다. 환한데 누런 칸은 크림색 털이라 둔다"""
+    light = c @ LUM
+    blue = c[:, 2] / np.maximum(c[:, 0], 1e-4)
+    pale = blue / (top[2] / top[0])
+    w = (
+        white
+        * step(0.42, 0.58, pale.astype(np.float32))
+        * step(0.40, 0.52, blue.astype(np.float32))
+    )
+    w = w * step(0.90, 0.65, (light / (top @ LUM)).astype(np.float32)) * (pale < 1)
+    return c * (1 - w[:, None]) + light[:, None] * (top / (top @ LUM)) * w[:, None]
+
+
+def white_kept(top, white, fix):
+    """사진의 빛 색을 얼굴 털에 맞추는 값 fix(색마다, log)에서 흰 털(top)을 물들이는 만큼을 뺀다.
+    fix는 거의 갈색 얼굴 털끼리 견준 값이다. 갈색은 같은 털도 사진마다 붉은 정도가 달라, 그 차이를 흰 몸까지 곱하면 흰 털이 누레진다.
+    흰 털은 빛 색을 그대로 알려 준다. 맞춘 뒤에 사진에 찍힌 것보다 누레지지 않게 한다. 밝기는 그대로 맞춘다"""
+    now = np.log(top + 1e-3)
+    tint = now - now[2]  # 빨강과 초록이 파랑보다 센 정도
+    over = np.maximum(tint + fix - fix[2] - np.maximum(tint, 0.06), 0)
+    kept = fix - white * over
+    return kept + np.log((np.exp(now + fix) @ LUM) / (np.exp(now + kept) @ LUM))
+
+
 def clear_shade(pc, at, lit):
     """다리(자리 at, 색의 로그 pc)에 외따로 있는 어두운 자리를 둘레 색으로 바꾼다. 같은 자리가 밝게 찍힌(lit) 다른 사진이
     있을 때만. 털 무늬는 어느 사진에서나 어둡고, 몸에 가려 생긴 그늘은 사진마다 다르다"""
@@ -814,6 +875,12 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     alb = np.zeros((len(P), 3))
     SEEN = np.zeros(len(P))
     gain = {}
+    if n > 1:
+        # 어둡게 찍힌 갈색 털은 실제보다 붉게 나온다. 사진마다의 갈색을 가장 환하게 찍힌 사진의 갈색에 맞춘다
+        for k, a_ in same_brown(
+            {k: out[k][0] for k in ks}, {k: head & (out[k][1] > 0.2) for k in ks}
+        ):
+            out[k] = (a_, *out[k][1:])
     if n:
         # 사진끼리 색을 맞출 때는 얼굴이 더 잘 보이는 사진의 색을 따른다
         big = np.array([(out[k][1][head] ** 4).sum() for k in ks]) + 1e-6
@@ -1216,6 +1283,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     # 몸을 찍은 카메라를 찾아, 짝을 사진에서 그 부위가 있을 자리 둘레에서 먼저 찾는다. 왼다리와 오른다리, 등과 배가 섞이지 않게
     part = np.stack([P_["torso"], P_["neck"], P_["leg"], P_["paw"], hd, P_["ear"], P_["tail"]], 1)
     PM = part[ID].astype(np.float32)
+    AT = np.zeros_like(S_)  # 색을 고를 때 자리로 더하는 점수
     for k in ph:
         c = np.flatnonzero(Wn == k)
         if len(c) < 60:
@@ -1233,17 +1301,25 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
         cp = -turn(cam[:3]).T @ cam[3:]
         u, _ = proj(root[ID], cam, f, wd, h)
         s = np.flatnonzero((nrm(cp - root[ID]) * G[ID]).sum(1) > 0.10)
-        a = 0.10 * float(step(0.75, 0.50, np.float32(er)))
+        a = float(step(0.75, 0.50, np.float32(er)))
         say(
             k,
             "몸을 찍은 방향",
             round(float(np.degrees(np.arctan2(cp[0], -cp[1])))),
             "어긋남",
             round(er, 2),
-            "더한 점수",
-            round(a, 3),
+            "자리를 믿는 정도",
+            round(a, 2),
         )
-        S_[np.ix_(s, c)] += a * nearness(u[s], PX[k], 0.40 * sz) * (PM[s] @ gp.T)
+        part_ = PM[s] @ gp.T
+        near = 0.10 * nearness(u[s], PX[k], 0.40 * sz)
+        S_[np.ix_(s, c)] += a * near * part_
+        # 몸통의 큰 무늬는 특징이 어디나 비슷해, 색을 고를 때 자리를 더 믿어야 모양이 남는다.
+        # 꼬리는 사진마다 들고 내린 정도가 다르고, 목은 앞에 온 귀와 턱에 가려서 뺀다
+        # 얼굴에 가린 칸이나 특징이 안 닮은 칸(목줄, 겹친 다리)은 자리가 맞아도 덜 믿는다
+        clear = (1 - ON[c]) * step(0.50, 0.70, sc_.astype(np.float32))
+        near = 0.22 * nearness(u[s], PX[k], 0.25 * sz) - near
+        AT[np.ix_(s, c)] = a * near * part_ * PM[s][:, [0, 2, 3]].sum(1, keepdims=True) * clear
     # 3. 몸 색
 
     def face_ratio(k, c):
@@ -1268,15 +1344,23 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
 
     BAD = np.zeros(len(Wn))
     SPR = {}
+    hv = float(step(0.0, 1.2, np.float32(WQ)))
     # 온몸이 흰 강아지는 색기 없이 많이 어두운 곳도 무늬가 아니라 그늘이다
-    WS = 0.9 * float(step(0.85, 0.94, np.float32(job.read["one"])) * step(0.0, 1.2, np.float32(WQ)))
+    WS = 0.9 * hv * float(step(0.85, 0.94, np.float32(job.read["one"])))
     for k in ph:
         c = Wn == k
         # 이 사진의 빛 색을 얼굴 털의 색으로 되돌린다
         r = face_ratio(k, c)
+        top, white_ = white_fur(C[c][ON[c] < 0.5], hv * (1 - CR))
+        C[c] = white_shade(C[c], top, white_)
         if r is not None:
             br_ = r.mean(1, keepdims=True)
-            C[c] = C[c] * np.exp(np.clip(np.median(br_) + np.median(r - br_, 0), -0.8, 0.9))
+            fix = np.clip(np.median(br_) + np.median(r - br_, 0), -0.8, 0.9)
+            keep = white_kept(top, white_, fix)
+            pale = C[c][:, 2] / np.maximum(C[c][:, 0], 1e-4) / (top[2] / top[0])
+            pale = step(0.42, 0.58, pale.astype(np.float32))[:, None]
+            say(k, "흰 털 지킴", np.round(np.exp(keep - fix), 2).tolist())
+            C[c] = C[c] * np.exp(fix + (keep - fix) * pale)  # 갈색 털은 얼굴의 갈색에 그대로 맞춘다
         # 그늘 빼기: 색은 같은데 조금 어둡기만 한 자리는 그늘로 보고, 아주 어둡거나 색이 다른 자리는 무늬로 본다
         xy = YX[c].astype(float)
         L = np.log(C[c] @ LUM + 2e-3)
@@ -1302,7 +1386,6 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
         C[c] = C[c] * np.exp(fl * (ref - sm))[:, None]
         say(k, "그늘로 본 비율", round(float(fl.mean()), 2))
     # 흰 다리와 가슴은 바닥에 비친 빛과 몸 그늘 때문에 누런 회색으로 찍힌다. 얼굴의 흰 털에 맞춘다
-    hv = float(step(0.0, 1.2, np.float32(WQ)))
     ne = float(step(0.70, 0.95, np.float32(job.read["neutral"])))
     if hv > 0 and n:
         low = PM[S_.argmax(0)][:, [1, 2, 3]].sum(1)
@@ -1390,7 +1473,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     # 몸통이 거의 안 찍혔으면 얼굴과 귀의 털 색이라도 몸통에 잇는다
     few = float(step(20, 90, np.float32(((ON < 0.5) & (GP[:, 0] > 0.5)).sum())))
     f32 = lambda x: np.asarray(x, np.float32)
-    S2 = S_ - f32(UN)
+    S2 = S_ + AT - f32(UN)
     S2 -= 0.10 * (1 - PM @ GP.T)
     S2 -= 0.22 * np.abs(PM[:, 5:6] - GP[None, :, 5])
     S2 -= f32(((1.0 - 0.85 * DB) * dark + 0.35 * (1 - DB) * BAD) * (1 - FUR)) * (PM[:, 4:5] < 0.6)

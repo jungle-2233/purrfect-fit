@@ -665,5 +665,48 @@ class Server(unittest.TestCase):
         self.assertTrue(file.exists())
 
 
+class WhiteFur(unittest.TestCase):
+    """흰 털이 있는 강아지의 흰 몸이 누레지지 않는지"""
+
+    WHITE = np.array([0.60, 0.60, 0.56])
+    TAN = np.array([0.30, 0.15, 0.06])
+
+    def cells(self, *colors):
+        return np.repeat(np.array(colors), 20, 0)
+
+    def test_redder_face_does_not_tint_white_body(self):
+        fix = np.log([1.6, 1.3, 1.25])  # 얼굴의 갈색끼리 견준 값
+        top, white = paint.white_fur(self.cells(self.WHITE), 1.0)
+        before, after = self.WHITE, self.WHITE * np.exp(paint.white_kept(top, white, fix))
+        self.assertLess((before * np.exp(fix))[2] / (before * np.exp(fix))[0], 0.75)
+        self.assertGreater(after[2] / after[0], 0.90)
+        self.assertAlmostEqual(after @ paint.LUM, before * np.exp(fix) @ paint.LUM, delta=0.01)
+
+    def test_dog_without_white_fur_is_left_alone(self):
+        fix = np.log([1.6, 1.3, 1.25])
+        for cells, much in ((self.cells(self.TAN), 1.0), (self.cells(self.WHITE), 0.0)):
+            top, white = paint.white_fur(cells, much)
+            np.testing.assert_allclose(paint.white_kept(top, white, fix), fix, atol=1e-6)
+
+    def test_only_the_shade_of_white_fur_loses_its_tint(self):
+        shade, cream = np.array([0.25, 0.20, 0.15]), np.array([0.62, 0.55, 0.40])
+        cells = self.cells(self.WHITE, self.WHITE, self.WHITE, shade, self.TAN, cream)
+        top, white = paint.white_fur(cells, 1.0)
+        out = paint.white_shade(cells, top, white)
+        self.assertGreater(out[60, 2] / out[60, 0], 0.90)
+        self.assertAlmostEqual(out[60] @ paint.LUM, shade @ paint.LUM, places=3)
+        np.testing.assert_allclose(out[80:], cells[80:], atol=1e-6)
+
+    def test_red_brown_follows_the_brighter_photo(self):
+        seen = {k: np.ones(400, bool) for k in ("front", "right")}
+        red = np.tile([0.16, 0.055, 0.03], (400, 1))
+        colors = {"front": red, "right": np.tile(self.TAN, (400, 1))}
+        fixed = dict(paint.same_brown(colors, seen))
+        self.assertEqual(list(fixed), ["front"])
+        self.assertAlmostEqual(fixed["front"][0, 0] / fixed["front"][0, 1], 2.0, delta=0.1)
+        colors["front"] = colors["right"] * 0.5
+        self.assertEqual(dict(paint.same_brown(colors, seen)), {})
+
+
 if __name__ == "__main__":
     unittest.main()
