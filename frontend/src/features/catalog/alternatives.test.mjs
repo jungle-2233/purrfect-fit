@@ -10,10 +10,16 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { products } = await import("../../entities/product/shopProducts.ts");
-const { cardReasons, findAlternatives, noPickReason } = await import("./alternatives.ts");
+const { products: samples } = await import("../../entities/product/shopProducts.ts");
+const { mainIngredients } = await import("./productInfo.ts");
+const products = samples.map(item => ({ ...item, mainNames: mainIngredients(item.productId) }));
+const { cardReasons, findAlternatives: select, noPickReason } = await import("./alternatives.ts");
 
 const SALMON = "a0b5c680-d5bd-4dda-aabe-c6992958610e";
+function findAlternatives(item, dog, verdicts, limit) {
+  const summaries = dog?.weightKg === 4.2 ? { [SALMON]: { appetite: { well: 3 } } } : {};
+  return select(item, dog, verdicts, products, summaries, limit);
+}
 const result = (verdict, reason = null, allergens = []) => ({ verdict, reason, allergens, ingredients: [] });
 // 간식 판정 API가 준 결과. 적지 않은 상품은 원료를 다 읽지 못한 것으로 둔다.
 const verdicts = (known) => ({

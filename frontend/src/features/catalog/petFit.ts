@@ -36,7 +36,7 @@ export type PetFit = {
   tone: "good" | "check" | "bad";
   badge: string;
   recommended: boolean;
-  similar: PetReview[];
+  similarCount: number;
   goodCount: number;
   verdict: ProductSnackVerdict | "failed" | null;
 };
@@ -57,27 +57,32 @@ function allergyBadge(verdict: ProductSnackVerdict | "failed", dog: MemberDog): 
 }
 
 /** verdicts는 간식 판정 API의 결과다. 먹는 상품인데 결과가 없으면 못 불러온 것으로 보고 추천하지 않는다. */
-export function petFit(item: Product, dog: MemberDog, verdicts: SnackVerdicts): PetFit {
+export function petFit(item: Product, dog: MemberDog, verdicts: SnackVerdicts) {
   const { similar, goodCount } = similarSummary(item.productId, dog);
-  const liked = similar.length > 0 && goodCount / similar.length >= ENOUGH;
+  return { ...evaluateFit(item, dog, verdicts, similar.length, goodCount), similar };
+}
+
+export function evaluateFit(item: Product, dog: MemberDog, verdicts: SnackVerdicts, similarCount: number, goodCount: number): PetFit {
+  const liked = similarCount > 0 && goodCount / similarCount >= ENOUGH;
   const verdict = isEdible(item) ? verdicts[item.productId] ?? "failed" : null;
   const result: Pick<PetFit, "tone" | "badge"> = verdict
     ? allergyBadge(verdict, dog)
-    : similar.length === 0
+    : similarCount === 0
       ? { tone: "check", badge: "비슷한 아이 후기 없음" }
       : liked
         ? { tone: "good", badge: "비슷한 아이가 만족" }
         : { tone: "check", badge: "의견이 갈려요" };
-  return { ...result, recommended: result.tone === "good" && liked, similar, goodCount, verdict };
+  return { ...result, recommended: result.tone === "good" && liked, similarCount, goodCount, verdict };
 }
 
 const ORDER = { good: 0, check: 1, bad: 2 };
-const goodRate = ({ similar, goodCount }: PetFit) => (similar.length ? goodCount / similar.length : 0);
+const goodRate = ({ similarCount, goodCount }: PetFit) => (similarCount ? goodCount / similarCount : 0);
 
 /** 추천, 확인 필요, 알레르기 포함 순서. 같은 칸에서는 비슷한 아이의 만족 비율이 높은 것부터 */
-export function rankForPet(items: Product[], dog: MemberDog, verdicts: SnackVerdicts) {
+export function rankForPet<T extends Product>(items: T[], dog: MemberDog, verdicts: SnackVerdicts,
+  evaluate: (item: T, dog: MemberDog, verdicts: SnackVerdicts) => PetFit = petFit) {
   return items
-    .map((item) => ({ item, fit: petFit(item, dog, verdicts) }))
+    .map((item) => ({ item, fit: evaluate(item, dog, verdicts) }))
     .sort((a, b) =>
       Number(b.fit.recommended) - Number(a.fit.recommended)
       || ORDER[a.fit.tone] - ORDER[b.fit.tone]

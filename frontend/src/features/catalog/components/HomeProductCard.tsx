@@ -4,8 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AssetImage } from "@/components/AssetImage";
 import { useQuickAdd } from "@/entities/cart/useQuickAdd";
-import { getHomeProductMeta } from "../homeData";
-import { useReviewCount } from "../hooks/useReviewCount";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { wearProduct } from "@/entities/product/wornProduct";
@@ -13,7 +11,7 @@ import type { Product } from "../types";
 
 export interface HomeProductCardProps {
   product: Pick<Product, "productId" | "name" | "brand" | "imageUrl" | "imageFit" | "price">
-    & Partial<Pick<Product, "option" | "selected" | "unitPrice">>;
+    & Partial<Pick<Product, "option" | "selected" | "unitPrice">> & { reviewCount?: number; isSoldOut?: boolean };
   personalized?: boolean;
   rank?: number;
   reason?: string;
@@ -54,14 +52,13 @@ export function HomeProductCard({
   const { add, error, ready, pending } = useQuickAdd(product.productId, product.selected ?? "");
   const [addedNotice, setAddedNotice] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
-  const { unit } = getHomeProductMeta(product);
-  const reviewCount = useReviewCount(product.productId);
+  const { reviewCount, isSoldOut } = product;
 
   const imgBoxCls = personalized
     ? "bg-white border-[#efe4da]"
     : "bg-[#f7f6f5] border-[#f0ece9]";
   const imgPadCls = product.imageFit === "contain" ? "p-3" : "";
-  const canAdd = ready && typeof product.unitPrice === "number";
+  const canAdd = !isSoldOut && ready && typeof product.unitPrice === "number";
   const productPath = `/products/${product.productId}`;
   const detailParams = new URLSearchParams();
   if (recommendation) {
@@ -131,8 +128,8 @@ export function HomeProductCard({
           </p>
           {!personalized && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#8b7e76]">
-              <span>{unit}</span>
-              {!!reviewCount && <span>· 후기 {reviewCount}</span>}
+              {isSoldOut && <span className="font-bold text-danger">품절</span>}
+              {!!reviewCount && <span>후기 {reviewCount}</span>}
             </div>
           )}
           {reason && (
