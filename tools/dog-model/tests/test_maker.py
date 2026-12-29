@@ -21,9 +21,10 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 from dog_look import models
-from dog_maker import bake, cam, maker, paint, read_photos, rig, server, shape
+from dog_maker import bake, cam, known_dogs, maker, paint, read_photos, rig, server, shape
 from dog_maker.anydog import Any
 from dog_maker.memory import in_pieces
+from dog_maker.stopping import Stopped, check, stop_when
 from dog_maker.table import T
 
 
@@ -64,6 +65,37 @@ class Shape(unittest.TestCase):
         near = np.abs(real) < 0.0014
         np.testing.assert_allclose(found[near], real[near], atol=1e-6)
         self.assertTrue(((found < 0) == (real < 0)).all())
+
+    def test_grid_gives_the_same_distance_as_the_shape_itself(self):
+        """몸을 만들 때 잰 거리를 털을 심을 때 다시 쓴다"""
+        ball = lambda p: shape.length(p - np.float32([0, 0.01, 0])) - 0.031
+        axes = [np.arange(low, 0.06, 0.0014, dtype=np.float32) for low in (0, -0.05, -0.05)]
+        grid = shape.Grid(shape.field(ball, *axes), *axes)
+        points = np.random.default_rng(0).uniform(-0.045, 0.045, (5000, 3)).astype(np.float32)
+        points = points[np.abs(ball(points)) < 0.002]
+        np.testing.assert_allclose(grid(points), ball(points), atol=5e-5)
+
+
+class KnownDogs(unittest.TestCase):
+    def test_place_on_one_dog_is_found_on_a_dog_of_another_size(self):
+        parts = np.zeros((4000, len(shape.PARTS)))
+        parts[:2000, 0], parts[2000:, 2] = 1, 1
+        small = np.random.default_rng(0).uniform([-0.05, -0.2, 0], [0.05, 0.2, 0.3], (4000, 3))
+        big = small * [1.5, 1.2, 1.4] + [0, 0.02, 0.01]
+        usual = known_dogs.boxes(small, parts)
+        moved = known_dogs.common(big, parts, known_dogs.boxes(big, parts), usual)
+        np.testing.assert_allclose(moved, small, atol=1e-6)
+
+    def test_borrows_from_the_dogs_that_look_like_the_photo(self):
+        known = known_dogs._known()
+        dog = 3
+        mine = known["seen"][known["dog"] == dog]
+        place = known["place"][known["dog"] == dog]
+        root, normal, parts = place[:, :3], place[:, 3:6] / 0.02, place[:, 6:] / 0.05
+        use = known_dogs.choose([[mine]])
+        seen, at = known_dogs.looks(use), known_dogs.places(use, root, normal, parts)
+        np.testing.assert_allclose((mine @ seen.T).max(1), (mine**2).sum(1), rtol=0.05)
+        self.assertLess(at.max(), len(root))
 
 
 class BodyColor(unittest.TestCase):
@@ -156,14 +188,17 @@ class Ear(unittest.TestCase):
         )
 
 
-def photo() -> str:
+def photo(color="tan") -> str:
     buffer = io.BytesIO()
-    Image.new("RGB", (64, 64), (200, 180, 160)).save(buffer, "JPEG")
+    Image.new("RGB", (64, 64), color).save(buffer, "JPEG")
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
 def json_of(answer) -> dict:
     return json.loads(answer.body)
+
+
+MY_SCREEN, OTHER_SCREEN = "a" * 32, "b" * 32
 
 
 class Weight(unittest.TestCase):
@@ -175,7 +210,7 @@ class Weight(unittest.TestCase):
             mock.patch.object(
                 maker,
                 "read",
-                side_effect=lambda _: read_photos.Job({}, {}, {"breeds": self.breeds}),
+                side_effect=lambda _: read_photos.Job({}, {}, {"breeds": self.breeds}, {}),
             )
         )
         self.enterContext(mock.patch.dict(maker._jobs, clear=True))
@@ -208,6 +243,44 @@ class Weight(unittest.TestCase):
         self.assertEqual((self.made, self.reads.call_count), ([None, 3.0], 1))
 
 
+class Stopping(unittest.TestCase):
+    def test_dog_that_was_stopped_continues_after_the_last_finished_step(self):
+        self.enterContext(mock.patch.dict(maker._jobs, clear=True))
+        job = read_photos.Job({}, {}, {"breeds": [("toy poodle", 3.0)]}, {})
+        done, stop = [], [True]
+
+        def work(name, answer):
+            def run(*_):
+                check()
+                done.append(name)
+                return answer
+
+            return run
+
+        for name, answer in {
+            "read": job,
+            "fit": ({}, {}),
+            "refine": None,
+            "look": None,
+            "make_body": {"body": 1},
+            "plant": (mock.Mock(), None),
+            "light": None,
+            "fix_ratios": None,
+            "paint": b"dog",
+        }.items():
+            self.enterContext(mock.patch.object(maker, name, work(name, answer)))
+        self.enterContext(mock.patch.object(maker, "anydog"))
+        self.enterContext(mock.patch.object(maker, "shape"))
+        photos = {"front": Image.new("RGB", (8, 8))}
+        with stop_when(lambda: stop[0] and "make_body" in done), self.assertRaises(Stopped):
+            maker.make_dog(photos)
+        stop[0] = False
+        self.assertEqual(maker.make_dog(photos), b"dog")
+        for name in ("read", "fit", "make_body", "plant", "light", "paint"):
+            self.assertEqual(done.count(name), 1, name)
+        self.assertEqual(job.begun, {})
+
+
 class Photos(unittest.TestCase):
     def test_same_photo_is_seen_once_even_at_the_same_time(self):
         seen = []
@@ -237,27 +310,32 @@ class Server(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.enterContext(mock.patch.object(server, "FOLDER", Path(folder.name)))
         self.enterContext(mock.patch.dict(server.jobs, clear=True))
-        server.waiting.queue.clear()
+        server.waiting.clear()
 
-    def ask(self, weight_kg: float | None = None) -> str:
+    def ask(self, weight_kg: float | None = None, color="tan", **more) -> str:
         body = server.DogRequest.model_validate(
-            {"images": [{"angle": "front", "imageUrl": photo()}], "weightKg": weight_kg}
+            {"images": [{"angle": "front", "imageUrl": photo(color)}], "weightKg": weight_kg} | more
         )
         answer = server.start(body)
         self.assertEqual(answer.status_code, 202)
         return json_of(answer)["id"]
 
-    def work_once(self, make):
+    def work_once(self, make=lambda photos, on_step, weight: b"dog") -> list[str]:
+        """다음 강아지 하나를 만들고 그 번호들을 준다"""
         with mock.patch.object(maker, "make_dog", make):
-            dog_id = server.waiting.get_nowait()
-            server.work_on(dog_id)
+            job = server._next()
+            server.work_on(job)
+        return job.ids
+
+    def status(self, dog_id: str) -> str | None:
+        return json_of(server.status(uuid.UUID(dog_id))).get("status")
 
     def test_same_photo_is_made_once_and_file_is_served(self):
         first, second = self.ask(), self.ask()
         self.assertEqual(first, second)
-        self.assertEqual(server.waiting.qsize(), 1)
-        self.work_once(lambda photos, on_step, weight: b"dog")
-        self.assertEqual(json_of(server.status(uuid.UUID(first)))["status"], "done")
+        self.assertEqual(len(server.waiting), 1)
+        self.work_once()
+        self.assertEqual(self.status(first), "done")
         self.assertEqual(server.dog_bin(uuid.UUID(first)).status_code, 200)
         self.assertIsNone(server.jobs[first].photos)
 
@@ -267,7 +345,7 @@ class Server(unittest.TestCase):
             json_of(server.start(server.DogRequest.model_validate({"images": given})))["id"]
             for given in (images, images[::-1])
         }
-        self.assertEqual((len(ids), server.waiting.qsize()), (1, 1))
+        self.assertEqual((len(ids), len(server.waiting)), (1, 1))
 
     def test_weight_that_comes_later_joins_the_dog_being_made(self):
         early = self.ask()
@@ -282,18 +360,88 @@ class Server(unittest.TestCase):
 
         self.work_once(make)
         self.assertNotEqual(early, later[0])
-        self.assertEqual(server.waiting.qsize(), 0)
+        self.assertEqual(server.waiting, [])
         self.assertEqual(weights, [None, 4.2])  # 넣은 몸무게로 다시 확인한다
         for dog_id in (early, later[0]):
             self.assertEqual(json_of(server.status(uuid.UUID(dog_id)))["status"], "done")
             self.assertEqual(server._file(dog_id).read_bytes(), b"dog 4.2")
 
-    def test_new_version_does_not_use_old_files(self):
-        first = self.ask()
-        self.work_once(lambda photos, on_step, weight: b"dog")
+    def test_changing_a_photo_stops_the_dog_being_made(self):
+        old = self.ask(draftId=MY_SCREEN, isEarly=True)
+        new = []
+
+        def make(photos, on_step, weight_of):
+            check()
+            new.append(self.ask(color="black", draftId=MY_SCREEN, isEarly=True))
+            check()
+            self.fail("사진을 바꿨는데 계속 만듦")
+
+        self.work_once(make)
+        self.assertIsNone(self.status(old))
+        self.assertFalse(server._file(old).exists())
+        self.assertEqual([job.ids for job in server.waiting], [new])
+
+    def test_removing_the_photos_stops_everything_of_that_screen(self):
+        mine, both = self.ask(draftId=MY_SCREEN, isEarly=True), self.ask(3.0, "black")
+        self.ask(3.0, "black", draftId=MY_SCREEN)
+        self.assertEqual(server.leave_draft(uuid.UUID(MY_SCREEN)).status_code, 204)
+        self.assertIsNone(self.status(mine))
+        self.assertEqual([job.ids for job in server.waiting], [[both]])  # 저장한 강아지는 만든다
+
+    def test_dog_of_another_screen_is_not_stopped(self):
+        dog_id = self.ask(draftId=MY_SCREEN, isEarly=True)
+        self.assertEqual(self.ask(draftId=OTHER_SCREEN, isEarly=True), dog_id)
+        self.ask(color="black", draftId=MY_SCREEN, isEarly=True)
+        self.assertEqual(self.work_once(), [dog_id])
+
+    def test_person_who_waits_goes_first_and_early_dog_continues_later(self):
+        early = self.ask(draftId=MY_SCREEN, isEarly=True)
+        waits = []
+
+        def make(photos, on_step, weight_of):
+            waits.append(self.ask(4.2, "black", draftId=OTHER_SCREEN))
+            check()
+            self.fail("기다리는 사람에게 비켜 주지 않음")
+
+        self.work_once(make)
+        self.assertEqual(self.status(early), "waiting")
+        self.assertEqual(self.work_once(), waits)
+        self.assertEqual(self.work_once(), [early])
+        self.assertEqual(self.status(early), "done")
+
+    def test_early_dog_is_not_stopped_after_the_person_confirms(self):
+        dog_id = self.ask(draftId=MY_SCREEN, isEarly=True)
+
+        def make(photos, on_step, weight_of):
+            self.assertEqual(self.ask(draftId=MY_SCREEN), dog_id)
+            self.ask(4.2, "black", draftId=OTHER_SCREEN)
+            check()
+            return b"dog"
+
+        self.work_once(make)
+        self.assertEqual(self.status(dog_id), "done")
+
+    def test_early_dogs_do_not_push_out_people_who_wait(self):
+        for number in range(server.MAX_EARLY):
+            self.ask(color=(number * 20, 0, 0), draftId=uuid.uuid4().hex, isEarly=True)
+        full = server.DogRequest.model_validate(
+            {"images": [{"angle": "front", "imageUrl": photo("red")}], "isEarly": True}
+        )
+        self.assertEqual(server.start(full).status_code, 503)
+        waits = self.ask(color="blue")
+        self.assertEqual(self.work_once(), [waits])
+
+    def test_dog_made_the_old_way_is_shown_until_the_new_one_is_done(self):
+        old = self.ask()
+        self.work_once()
         with mock.patch.object(server, "VERSION", server.VERSION + 1):
-            self.assertEqual(server.status(uuid.UUID(first)).status_code, 404)
-            self.assertNotEqual(self.ask(), first)
+            self.assertEqual(self.status(old), "old")
+            self.assertEqual(Path(server.dog_bin(uuid.UUID(old)).path).read_bytes(), b"dog")
+            new = self.ask()
+            self.assertNotEqual(new, old)
+            self.assertEqual(self.status(new), "waiting")
+            with mock.patch.object(server, "OLDEST", server.VERSION):
+                self.assertIsNone(self.status(old))
 
     def test_no_dog_is_reported_and_can_be_tried_again(self):
         def no_dog(photos, on_step, weight):
@@ -304,7 +452,7 @@ class Server(unittest.TestCase):
         answer = json_of(server.status(uuid.UUID(dog_id)))
         self.assertEqual((answer["status"], answer["failureReason"]), ("failed", "no_dog"))
         self.ask()
-        self.assertEqual(server.waiting.qsize(), 1)
+        self.assertEqual(len(server.waiting), 1)
 
     def test_photo_picked_on_the_screen_is_read_early(self):
         read = threading.Event()
@@ -330,7 +478,7 @@ class Server(unittest.TestCase):
 
     def test_dog_that_is_still_looked_at_is_kept(self):
         dog_id = self.ask()
-        self.work_once(lambda photos, on_step, weight: b"dog")
+        self.work_once()
         file = server._file(dog_id)
         long_ago = time.time() - server.KEEP_SECONDS - 60
         os.utime(file, (long_ago, long_ago))

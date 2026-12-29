@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { hasCustomDog, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { hasCustomDog, makeCustomDogEarly, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
@@ -37,6 +37,7 @@ beforeEach(() => {
     removeItem: (key) => void store.delete(key),
   };
   globalThis.window = new EventTarget();
+  makeCustomDogEarly([], null); // 앞의 테스트가 남긴 기다림을 지운다
   calls = [];
   server = { post: [202, { id: "abc" }], get: [[200, { status: "waiting" }], [200, { status: "working" }], [200, { status: "done" }]] };
   globalThis.fetch = async (url, { method = "GET", body } = {}) => {
@@ -55,7 +56,7 @@ test("사진과 몸무게를 보내고, 다 되면 파일을 받아 둔 뒤 폴�
   watchCustomDog(dogOf(), (url) => ready.push(url), () => waits++);
   await pass(2);
   assert.ok(waits > 0);
-  assert.deepEqual(server.sent, { images: [{ angle: "front", imageUrl: PHOTO }], weightKg: 4.2 });
+  assert.deepEqual(server.sent, { images: [{ angle: "front", imageUrl: PHOTO }], weightKg: 4.2, isEarly: false });
   assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
   assert.equal(calls.at(-1), "GET /api/dog-maker/dogs/abc/dog.bin");
   assert.deepEqual(saved(), { id: "abc", photoKey: photoKeyOf(dogOf().images) });
@@ -81,6 +82,26 @@ test("서버가 파일을 지웠으면(404) 한 번만 다시 맡긴다", async 
   watchCustomDog(dogOf(), () => assert.fail("없는 파일을 알림"));
   await pass(3);
   assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
+});
+
+test("만드는 방법이 바뀌었으면 전에 만든 3D를 보여주다가 새것으로 바꾼다", async () => {
+  watchCustomDog(dogOf(), () => {});
+  await pass(3);
+  const ready = [];
+  const noWait = () => assert.fail("전에 만든 것이 있는데 비슷한 강아지를 보여줌");
+  server.post = [202, { id: "new" }];
+  server.get = [[200, { status: "old" }], [200, { status: "working" }]];
+  const stop = watchCustomDog(dogOf(), (...made) => ready.push(made), noWait);
+  await pass(2);
+  assert.deepEqual(ready, [["/api/dog-maker/dogs/abc/", true]]);
+  assert.equal(server.sent.isEarly, true); // 볼 것이 있으니 새로 만드는 사람에게 차례를 내준다
+  stop();
+  // 새것이 다 되기 전에 화면을 다시 열어도 전에 만든 것이 먼저 나온다
+  server.get = [[200, { status: "working" }], [200, { status: "done" }]];
+  watchCustomDog(dogOf(), (...made) => ready.push(made), noWait);
+  await pass(2);
+  assert.deepEqual(ready.slice(1), [["/api/dog-maker/dogs/abc/", true], ["/api/dog-maker/dogs/new/", false]]);
+  assert.equal(calls.filter((call) => call.startsWith("POST")).length, 2);
 });
 
 test("강아지가 안 보이는 사진은 다시 보내지 않는다", async () => {
@@ -123,8 +144,59 @@ test("만드는 사이에 답이 몇 번 끊겨도 기다리고, 계속 끊기�
 test("등록하기 전에는 몸무게 없이 맡기고 번호를 적지 않는다", async () => {
   prepareCustomDog(dogOf().images);
   await pass();
-  assert.deepEqual(server.sent, { images: [{ angle: "front", imageUrl: PHOTO }], weightKg: null });
+  const { draftId, ...sent } = server.sent;
+  assert.match(draftId, /^[0-9a-f]{32}$/);
+  assert.deepEqual(sent, { images: [{ angle: "front", imageUrl: PHOTO }], weightKg: null, isEarly: false });
   assert.equal(saved(), null);
+});
+
+test("사진을 이어서 고르는 동안에는 기다렸다가, 마지막 사진들로 한 번만 미리 만들게 한다", async () => {
+  const front = { angle: "front", imageUrl: PHOTO };
+  makeCustomDogEarly([front], 4.2);
+  await pass();
+  makeCustomDogEarly([front, { angle: "left", imageUrl: PHOTO }], 4.2);
+  await pass();
+  assert.ok(!calls.some((call) => call.startsWith("POST")));
+  await pass(3);
+  assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
+  assert.equal(server.sent.images.length, 2);
+  assert.equal(server.sent.weightKg, 4.2);
+  assert.equal(server.sent.isEarly, true);
+});
+
+test("사진을 바꾸거나 지우면 하던 것을 바로 멈추게 한다", async () => {
+  makeCustomDogEarly(dogOf().images, null);
+  await pass(2);
+  const { draftId } = server.sent;
+  calls = [];
+  makeCustomDogEarly(dogOf("data:image/jpeg;base64,BBBB").images, null);
+  assert.deepEqual(calls, [`DELETE /api/dog-maker/drafts/${draftId}`]);
+  await pass(2);
+  assert.equal(server.sent.draftId, draftId);
+  calls = [];
+  makeCustomDogEarly([], null);
+  await pass(3);
+  assert.deepEqual(calls, [`DELETE /api/dog-maker/drafts/${draftId}`]);
+});
+
+test("정면이 없으면 미리 만들지 않고, 사진을 확인하면 기다리지 않고 바로 맡긴다", async () => {
+  makeCustomDogEarly([{ angle: "left", imageUrl: PHOTO }], null);
+  await pass(3);
+  assert.ok(!calls.some((call) => call.startsWith("POST")));
+  makeCustomDogEarly(dogOf().images, null);
+  prepareCustomDog(dogOf().images);
+  await settle();
+  assert.equal(server.sent.isEarly, false);
+  await pass(3);
+  assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
+});
+
+test("저장하면 곧 시작하려던 미리 만들기는 그만두고, 화면 이름표 없이 맡긴다", async () => {
+  makeCustomDogEarly(dogOf().images, null);
+  await startCustomDog(dogOf());
+  await pass(3);
+  assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
+  assert.equal(server.sent.draftId, undefined);
 });
 
 test("사진을 고르면 한 장씩 먼저 보내고, 실패해도 조용히 넘어간다", async () => {

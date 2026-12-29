@@ -9,6 +9,7 @@ import { useProductReviews } from "@/entities/review/useProductReviews";
 import { withParticle } from "@/lib/particle";
 import { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } from "@/entities/review/reviewSummary";
 import type { ProductReview } from "@/entities/review/types";
+import { ReviewSummaryText } from "./ReviewSummaryText";
 
 function Stars({ rating }: { rating: number }) {
   const filled = Math.round(rating);
@@ -38,7 +39,7 @@ function ReviewItem({ review }: { review: ProductReview }) {
 export function PetReviews({ item }: { item: { productId: string } }) {
   const { profile } = useMemberDog();
   const dog = profile.status === "ready" ? profile.dog : null;
-  const state = useProductReviews(item.productId, dog?.petId ?? null);
+  const state = useProductReviews(item.productId, dog?.petId ?? null, true);
   const [showAll, setShowAll] = useState(false);
   const heading = "text-xl font-bold";
   const section = "scroll-mt-32 border-t border-surface-border py-8";
@@ -106,6 +107,7 @@ export function PetReviews({ item }: { item: { productId: string } }) {
           )}
         </div>
       </div>
+      {onlySimilar && summary && <ReviewSummaryText summary={summary} isWriting={state.isWriting} />}
       {dog && summary?.closeFit && <p className="mb-4 rounded-xl border border-surface-border p-4 text-sm font-bold">{closeFitText(dog.name, summary.closeFit)}</p>}
       {afterEating && (
         <p className="mb-4 text-sm">

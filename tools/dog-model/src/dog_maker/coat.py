@@ -5,7 +5,7 @@ from scipy.spatial import cKDTree
 
 from . import shape
 from .breeds import EAR, MUZZLE, Ctx
-from .shape import CORES, V, fold, grad, length, nrm, sdf, step
+from .shape import CORES, V, fold, grad, halves, length, nrm, step
 
 
 def curl(T, pos, own, root, nor, cid, dd, fly, tv, r, eye):
@@ -85,7 +85,7 @@ def gather(pos, root, nor, sp, k, keep, dens, tv, r):
     _, j = cKDTree(P6[c]).query(P6 + r.normal(0, 1, (m, 6)) * sp[:, None] * 0.10, workers=CORES)
     cid = c[j]
     same = ((nor * nor[cid]).sum(1) > 0.45) & (np.linalg.norm(root - root[cid], axis=1) < sp * 2.2)
-    w = (k * same * r.uniform(0.55, 1, m))[:, None] * tv[None] ** 1.25
+    w = (k * same * r.uniform(0.55, 1, m)).astype(np.float32)[:, None] * tv[None] ** 1.25
     tgt = pos[cid] + (root[cid] - root)[:, None] * (1 - keep)
     return pos + (tgt - pos) * w[..., None], cid
 
@@ -113,6 +113,7 @@ def wool(T, own, root, nor, L, eye, tv, dens, r):
         )[:, None]
     )
     A = (T["amp"] * r.uniform(0.55, 1.4, len(c))[j] * far)[:, None] * step(0, 0.40, tv)
+    ph, A = ph.astype(np.float32), A.astype(np.float32)
     P = (
         P
         + ((np.sin(ph) - np.sin(ph[:, :1])) * A)[..., None] * sd
@@ -207,7 +208,8 @@ def clump(T, own, root, cid, dd, nor, d, L, fly, tv, r, C):
     return pos
 
 
-def grow(D, want, K=9, seed=5):
+def grow(D, want, f, K=9, seed=5):
+    """f: 살까지의 거리(shape.Grid)"""
     B = shape.B
     r = np.random.default_rng(seed)
     P, N, F = D["p"], D["n"], D["i"]
@@ -317,9 +319,6 @@ def grow(D, want, K=9, seed=5):
         + (jit * 0.07 * (0.35 + 0.65 * ms) + (jit[cid] * 0.10 + jit[big] * 0.12) * ms)
         * (0.4 + 1.2 * li)
     )
-    x = root.copy()
-    path = [np.zeros_like(root)]
-    f = lambda z: sdf(fold(z))
     H = (T["layer"] if "layer" in T else L * li[:, 0] * 0.5) * r.random(m) ** 0.7
     away = C.de < 0.022
     soft = "swirl" in T
@@ -333,29 +332,33 @@ def grow(D, want, K=9, seed=5):
             :, None
         ]
         d = nrm(d * (1 - k) + (nrm(h - (h * nor).sum(1, keepdims=True) * nor) + nor * 0.25) * k)
-    ds = L / (K - 1)
-    for i in range(1, K):
-        g = T["droop"] * np.minimum(ds / 0.008, 1.5) * 0.55
-        d = nrm(d + g[:, None] * V(0, 0, -1))
-        x = x + d * ds[:, None]
-        t = i / (K - 1)
-        need = 0.0009 + H * min(1, t * 1.6)
-        fx = np.full(m, 1.0, np.float32)
-        chk = np.flatnonzero(L > 0.0)
-        fx[chk] = f(x[chk])
-        bad = np.flatnonzero(fx < need)
-        if len(bad):
-            G = grad(f, x[bad], here=fx[bad])
-            x[bad] += G * (need[bad] - fx[bad]).clip(0, 0.006)[:, None]
-            dn = (d[bad] * G).sum(1, keepdims=True)
-            e = d[bad] - np.minimum(dn, 0) * G
-            tb = tan[bad]
-            tb = tb - (tb * G).sum(1, keepdims=True) * G
-            d[bad] = nrm(
-                e + tb * (0.75 - np.linalg.norm(e, axis=1, keepdims=True)).clip(0, 1)
-            )  # 등 한가운데처럼 갈 곳을 잃은 털은 결대로 눕힌다
-        path.append(x - root)
-    own = np.stack(path, 1)
+
+    def bend(some):
+        """some번째 털들을 뿌리부터 한 마디씩 키운다 → (마디마다의 자리, 끝의 방향)"""
+        x, way, ds = root[some], d[some], L[some] / (K - 1)
+        path = [np.zeros_like(x)]
+        g = T["droop"][some] * np.minimum(ds / 0.008, 1.5) * 0.55
+        for i in range(1, K):
+            way = nrm(way + g[:, None] * V(0, 0, -1))
+            x = x + way * ds[:, None]
+            t = i / (K - 1)
+            need = 0.0009 + H[some] * min(1, t * 1.6)
+            fx = f(x)
+            bad = np.flatnonzero(fx < need)
+            if len(bad):
+                G = grad(f, x[bad], 7e-4, fx[bad])
+                x[bad] += G * (need[bad] - fx[bad]).clip(0, 0.006)[:, None]
+                dn = (way[bad] * G).sum(1, keepdims=True)
+                e = way[bad] - np.minimum(dn, 0) * G
+                tb = tan[some][bad]
+                tb = tb - (tb * G).sum(1, keepdims=True) * G
+                way[bad] = nrm(
+                    e + tb * (0.75 - np.linalg.norm(e, axis=1, keepdims=True)).clip(0, 1)
+                )  # 등 한가운데처럼 갈 곳을 잃은 털은 결대로 눕힌다
+            path.append(x - root[some])
+        return np.stack(path, 1), way
+
+    own, d = halves(bend, m)
     if soft:
         tv = np.linspace(0, 1, K, dtype=np.float32)
         pos = wool(T, own, root, nor, L, C.de, tv, want / 1.1e5 * T["den"], r)
@@ -370,10 +373,14 @@ def grow(D, want, K=9, seed=5):
     q = pos.reshape(-1, 3)
     fx = f(q)
     bad = np.flatnonzero((fx < 0.0006) & (np.tile(np.arange(K), m) > 0))
-    q[bad] += grad(f, q[bad], here=fx[bad]) * (0.0009 - fx[bad])[:, None]
+    q[bad] += grad(f, q[bad], 7e-4, fx[bad]) * (0.0009 - fx[bad])[:, None]
     R = B.OPEN[0] / 0.0097 if B.SOCKET else B.EYE_R / 0.0100
     keep = np.ones(m, bool)
     L0 = L.copy()
+    # 눈까지 닿을 수 있는 털만 본다. 가닥으로 모이며 조금 옮겨지는 만큼 넉넉히 잡는다
+    eyed = np.flatnonzero(C.de < 0.10 + 1.3 * L)
+    pos_, L_, keep_ = pos[eyed], L[eyed], keep[eyed]
+    q = pos_.reshape(-1, 3)
     for s in (-1, 1):
         c = B.EYE * V(s, 1, 1)
         G = B.GAZE * V(s, 1, 1)
@@ -394,15 +401,17 @@ def grow(D, want, K=9, seed=5):
             (V(0.62 * s, -0.78, 0.10), 1),
             (V(0.95 * s, -0.30, 0.10), 0.74),
         ) + (((V(0.25 * s, -0.83, 0.50), 1),) if np.mean(B.FUR["L"][4]) > 0.030 else ()):
-            pos, L = clear_eye(
-                pos,
-                L,
-                keep,
+            pos_, L_ = clear_eye(
+                pos_,
+                L_,
+                keep_,
                 c + G * 0.004 * (z == 1),
                 nrm(cam),
                 getattr(B, "WINDOW", 0.0072 if near else 0.0098 if soft else 0.0086) * R * z,
             )
-        q = pos.reshape(-1, 3)
+        q = pos_.reshape(-1, 3)
+    pos[eyed], L[eyed], keep[eyed] = pos_, L_, keep_
+    q = pos.reshape(-1, 3)
     i = np.flatnonzero(
         ~keep & (C.de > B.EYE_R + 0.0007) & (C.de < B.EYE_R + 0.016) & (C.hd > 0.5)
     )  # 눈을 가려 뺀 털 자리에는 눈에서 바깥으로 누운 솜털을 심는다. 비워 두면 눈 둘레에 맨살 띠가 보인다

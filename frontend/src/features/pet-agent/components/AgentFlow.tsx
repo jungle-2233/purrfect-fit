@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
-import { wearProduct } from "@/entities/product/wornProduct";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
@@ -53,10 +52,6 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const toggleWorn = (productId: string) => {
     setTappedId(productId);
     onCardAction({ productId, actionLabel: "입혀보기" });
-  };
-  const takeOff = () => {
-    tryOn.closeFailure();
-    wearProduct(null);
   };
 
   const found = useFirstProducts(profile);
@@ -128,7 +123,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
-                wornProductId={wornProductId} onTryOn={toggleWorn} onTakeOff={takeOff} />
+                wornProductId={wornProductId} onTryOn={toggleWorn} />
             </div>
           </>
         )}

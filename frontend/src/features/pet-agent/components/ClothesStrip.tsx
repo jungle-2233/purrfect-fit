@@ -8,17 +8,15 @@ interface ClothesStripProps {
   emptyText: string;
   wornProductId: string | null;
   onTryOn: (productId: string) => void;
-  onTakeOff: () => void;
 }
 
 interface LookProps {
-  /** 상품 사진. 없으면 글자만 보여 준다 */
-  photo?: string;
+  photo: string;
   /** 처음에는 안 보이는 칸이면 가까이 넘겼을 때 사진을 받는다 */
   isFar?: boolean;
   label: string;
   /** 마우스를 올리면 보이는 전체 이름 */
-  title?: string;
+  title: string;
   isOn: boolean;
   onPick: () => void;
 }
@@ -37,7 +35,7 @@ function Look({ photo, isFar, label, title, isOn, onPick }: LookProps) {
           isOn ? "bg-white ring-2 ring-brand" : "bg-white/45 hover:bg-white/80"
         }`}
       >
-        {photo && <AssetImage src={photo} alt="" loading={isFar ? "lazy" : "eager"} className="-ml-1.5 size-[60px] rounded-[16px] object-cover" />}
+        <AssetImage src={photo} alt="" loading={isFar ? "lazy" : "eager"} className="-ml-1.5 size-[60px] rounded-[16px] object-cover" />
         <span className="line-clamp-3 max-w-[68px] text-balance break-keep wrap-anywhere text-[13px] font-semibold leading-[18px]">{label}</span>
       </button>
     </li>
@@ -59,8 +57,8 @@ function Arrow({ isNext, onGo }: { isNext?: boolean; onGo: () => void }) {
   );
 }
 
-/** 무대 아래의 옷 목록. 누르면 바로 입고, 다시 누르거나 "안 입은 모습"을 누르면 벗는다. */
-export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn, onTakeOff }: ClothesStripProps) {
+/** 무대 아래의 옷 목록. 누르면 바로 입고, 다시 누르면 벗는다. */
+export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: ClothesStripProps) {
   const { listRef, canGo, go } = useSideScroll(clothes === "loading" ? 0 : clothes.length);
 
   return (
@@ -72,8 +70,6 @@ export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn, onTak
           canGo.back ? "mask-l-from-[calc(100%-84px)] mask-l-to-[calc(100%-40px)]" : ""} ${
           canGo.next ? "mask-r-from-[calc(100%-84px)] mask-r-to-[calc(100%-40px)]" : ""}`}
       >
-        {/* 옷이 많아지면 맨 끝까지 넘기기 어려워 앞에 둔다. */}
-        <Look label="안 입은 모습" isOn={wornProductId === null} onPick={onTakeOff} />
         {clothes === "loading" && Array.from({ length: 5 }, (_, index) => (
           <li key={index} aria-hidden className="skeleton-shimmer h-[76px] w-[150px] shrink-0 rounded-[22px]" />
         ))}

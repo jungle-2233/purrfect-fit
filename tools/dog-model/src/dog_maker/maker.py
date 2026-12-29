@@ -10,14 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dog_look.reader import open_image
 
 from . import anydog, shape
-from .bake import bake
+from .bake import light, plant
 from .body import make_body
 from .fit_face import fit, mix
 from .memory import give_back
-from .paint import cut, look, paint
+from .paint import look, paint
 from .ratio import fix_ratios
 from .read_photos import Job, read
 from .refine import refine
+from .stopping import check
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +43,8 @@ def _read(photos) -> Job:
     job = _jobs.pop(key, None) or read(images)
     if job is None:
         raise NoDog
+    for other in list(_jobs.values())[:-1]:  # 만들다 만 것은 크니 바로 앞의 하나만 둔다
+        other.begun.clear()
     _jobs[key] = job
     while len(_jobs) > KEEP_JOBS:
         _jobs.popitem(last=False)
@@ -74,7 +77,12 @@ def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes
                 tell("done")
                 return data
 
+        if not _same_mix(job.read["breeds"], job.begun_kg, kg):
+            job.begun.clear()
+        job.begun_kg = kg
+
         def step(name, kg=kg):
+            check()
             if not _same_mix(job.read["breeds"], kg, weight_of()):
                 raise _WeightChanged
             tell(name)
@@ -84,17 +92,33 @@ def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes
 
 
 def _make(job, step) -> bytes:
-    with ThreadPoolExecutor(1) as beside:  # 사진만 있으면 되는 일은 옆에서 같이 한다
+    """단계마다 답을 job.begun에 남긴다. 도중에 멈췄다가(stopping) 다시 부르면 끝낸 단계 다음부터 한다"""
+    begun = job.begun
+    if "face" not in begun:
         step("face")
-        cutting = beside.submit(cut, job)
         shaped, cams = fit(job)
         refine(job, shaped, cams)
+        begun["face"] = shaped, cams
+    shaped, cams = begun["face"]
+    dog = anydog.Any().load(shaped)
+    shape.use(dog)
+    if "body" not in begun:
         step("body")
-        dog = anydog.Any().load(shaped)
-        shape.use(dog)
-        seen = beside.submit(lambda: look(job, cams, dog, cutting.result()))
-        body = make_body(dog)
-        step("fur")
-        data = fix_ratios(job, shaped, bake(dog, body))
+        begun["body"] = make_body(dog)
+    with ThreadPoolExecutor(1) as beside:  # 사진만 있으면 되는 일은 옆에서 같이 한다
+        seen = beside.submit(look, job, cams, dog)
+        if "fur" not in begun:
+            step("fur")
+            begun["fur"] = plant(dog, begun["body"])
+        file, fur = begun["fur"]
+
+        def add_light():
+            if "lit" not in begun:
+                begun["lit"] = fix_ratios(job, shaped, light(dog, begun["body"], file, fur))
+            return begun["lit"]
+
+        lit = beside.submit(add_light)
         step("color")
-        return paint(job, shaped, cams, dog, data, seen.result())
+        data = paint(job, shaped, cams, dog, file.copy(), fur, seen.result(), lit.result)
+    begun.clear()
+    return data
