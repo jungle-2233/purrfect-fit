@@ -1,4 +1,5 @@
 import { AskHints } from "./AskHints";
+import { CartStockNotice } from "./CartStockNotice";
 
 const BEFORE = "필요한 걸 말해 주면 같이 골라 볼게요.";
 const WEARING = "이 옷 어때요? 다른 옷도 입어 볼게요.";
@@ -21,6 +22,7 @@ export function StageIntro({ isWearing, notice, isBusy, onAsk }: StageIntroProps
       </h1>
       <p className={`text-[16px] leading-[1.5] text-foreground-muted ${isWearing ? "invisible" : ""}`}>아래에서 옷을 누르면 바로 입어 볼게요.</p>
       {notice && <p role="status" className="text-[14px] text-foreground-muted">{notice}</p>}
+      <CartStockNotice />
       <AskHints isBusy={isBusy} onAsk={onAsk} />
     </div>
   );

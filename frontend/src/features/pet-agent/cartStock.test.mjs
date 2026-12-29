@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checkCartStock } from "./cartStock.ts";
+
+const medium = { productId: "vest", optionId: "m", option: "M", selected: false, quantity: 1 };
+const large = { productId: "vest", optionId: "l", option: "L", quantity: 3 };
+const vest = {
+  productId: "vest", name: "조끼", unitPrice: 39000, choices: ["M", "L"],
+  options: [
+    { optionId: "m", name: "M", stock: 0, extraPrice: 0 },
+    { optionId: "l", name: "L", stock: 2, extraPrice: 0 },
+  ],
+};
+
+test("detects an unchecked sold-out option and separates positive stock shortages", () => {
+  const result = checkCartStock([medium, large], [vest], []);
+  assert.deepEqual(result.newAlerts.map(item => item.label), ["조끼 (M)"]);
+  assert.deepEqual(result.shortages, ["조끼 (L) · 3개 중 2개 남음"]);
+});
+
+test("reports a new outage after observed restock or removal but not after reload", () => {
+  const first = checkCartStock([medium], [vest], []);
+  assert.equal(checkCartStock([medium], [vest], first.history).newAlerts.length, 0);
+  const stocked = { ...vest, options: vest.options.map(option => ({ ...option, stock: 1 })) };
+  const restocked = checkCartStock([medium], [stocked], first.history);
+  const removed = checkCartStock([], [], first.history);
+  for (const result of [restocked, removed]) {
+    assert.deepEqual(result.history, []);
+    assert.equal(checkCartStock([medium], [vest], result.history).newAlerts.length, 1);
+  }
+});
+
+test("returns simultaneous outages together and does not clear history on missing data", () => {
+  const soldOut = { ...vest, options: vest.options.map(option => ({ ...option, stock: 0 })) };
+  const result = checkCartStock([medium, large], [soldOut], []);
+  assert.deepEqual(result.newAlerts.map(item => item.label), ["조끼 (M)", "조끼 (L)"]);
+  const unknown = checkCartStock([medium, large], [], result.history);
+  assert.deepEqual(unknown.newAlerts, []);
+  assert.deepEqual(unknown.history, result.history);
+});
