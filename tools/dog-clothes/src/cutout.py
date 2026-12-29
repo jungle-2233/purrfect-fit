@@ -13,6 +13,7 @@ GRAINY = (
 )
 BRUSH = 21  # 배경이 번질 수 있는 가장 좁은 길의 폭
 RAMP = 7  # 그림자는 한 점(px)마다 이보다 천천히 어두워진다
+FLAT = 12  # 배경보다 이만큼까지 어두우면서 색이 고른 넓은 자리는 그림자가 아니라 흰 옷감인지 따로 본다
 HALO = 17  # 옷 둘레에 붙은 배경과 그림자로 볼 띠의 폭
 MISSED = 0.93  # cut_out이 옅은 옷감을 이보다 많이 놓쳤으면 pale_garment를 쓴다
 
@@ -34,6 +35,8 @@ def _without_halo(photo, mask):
     mask = cv2.resize(mask, small.shape[1::-1], interpolation=cv2.INTER_NEAREST)
     gap = lab - _ground(lab)[0]
     weak = (gap[..., 0] > -40) & (gap[..., 0] < 4) & (np.hypot(gap[..., 1], gap[..., 2]) < 5)
+    white = white_cloth(gap)
+    weak &= ~white
     strong = cv2.morphologyEx(mask & ~weak, cv2.MORPH_OPEN, disk(5))
     outside = 1 - mask
     halo = (
@@ -44,7 +47,7 @@ def _without_halo(photo, mask):
     clean = (
         cv2.morphologyEx(mask & ~reached, cv2.MORPH_CLOSE, disk(21)) & mask
     )  # 옷 가장자리의 흰 줄무늬는 되살린다
-    clean = cv2.medianBlur(clean & (1 - _shadow_ramp(gap, 1 - clean)), 9)
+    clean = cv2.medianBlur(clean & ((1 - _shadow_ramp(gap, 1 - clean)) | white), 9)
     return cv2.resize(clean, photo.shape[1::-1], interpolation=cv2.INTER_NEAREST)
 
 
@@ -83,6 +86,7 @@ def pale_garment(photo):
         (gap[..., 0] < 0) & (gap[..., 0] > -SHADE) & (np.hypot(gap[..., 1], gap[..., 2]) < 5) & (slope < 0.9)
     )
 
+    shadow &= ~white_cloth(gap)
     sure = _not_ground((far < max(3.2 * pale, 7)) | shadow)
     weak = _not_ground((far < pale) | shadow)
     weak = fill_holes(
@@ -98,6 +102,37 @@ def pale_garment(photo):
         areas = stats[1:, 4]
         mask = fill_holes(np.isin(spots, 1 + np.flatnonzero(areas > 0.06 * areas.max())).astype(np.uint8))
     return cv2.resize(mask, photo.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+
+
+def has_white_cloth(photo):
+    """새하얀 배경에 흰 옷이 놓인 사진인지"""
+    lab = _small(photo)[1]
+    return bool(white_cloth(lab - _ground(lab)[0]).any())
+
+
+def white_cloth(gap):
+    """새하얀 배경에 놓인 흰 옷감. 그림자는 옷에서 멀어질수록 서서히 옅어지지만, 옷감은 가장자리에서 바로 어두워진 뒤 고르다.
+
+    gap = 배경과의 색 차이(Lab)
+    """
+    light = gap[..., 0]
+    pale = np.uint8((light < -PALE) & (light > -FLAT) & (np.hypot(gap[..., 1], gap[..., 2]) < 5))
+    ground = np.uint8(np.abs(gap).max(2) < 1.2)
+    pale = cv2.morphologyEx(pale, cv2.MORPH_OPEN, disk(5))
+    found = np.zeros(pale.shape, bool)
+    count, spots, stats, _ = cv2.connectedComponentsWithStats(pale)
+    near = cv2.distanceTransform(1 - ground, cv2.DIST_L2, 5)  # 배경까지의 거리
+    for number in range(1, count):
+        if stats[number, 4] < 0.04 * pale.size:
+            continue
+        spot = spots == number
+        rim, core = light[spot & (near > 3) & (near < 8)], light[spot & (near > 20)]
+        if min(len(rim), len(core)) < 200:
+            continue
+        low, usual, high = np.percentile(core, (10, 50, 90))
+        if high - low < 5 and np.median(rim) < 0.75 * usual:
+            found |= spot
+    return found
 
 
 def _grain(photo):

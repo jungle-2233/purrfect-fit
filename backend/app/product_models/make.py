@@ -4,7 +4,8 @@
 - 저장된 사진으로: uv run python -m app.product_models.make <상품 번호>
 - 내 컴퓨터의 사진으로: uv run python -m app.product_models.make <상품 번호> 상세1.jpg
 
-순서: 상세 사진 나누기 → 색상마다 사진 고르기(AI) → 점과 부품 읽기(AI) → 3D 자료 만들기 → 저장
+순서: 상세 사진 나누기 → 색상마다 사진 고르고 다시 보기(AI) → 점과 부품 읽기(AI)
+→ 3D 자료 만들기 → 저장
 AI와 옷 만드는 서버를 기다리는 동안에는 DB를 붙잡지 않는다.
 """
 
@@ -25,11 +26,15 @@ from app.core.db import engine, import_models
 from app.core.images import Image, to_image
 from app.core.storage import delete_image, load_image, save_image
 from app.product_models import service
+from app.product_models.choose_photos import Chooser, Chosen
 from app.product_models.maker import CannotMakeError, ask_maker, pack, unpack, views_of
 from app.product_models.patience import is_misread, is_rejected
-from app.product_models.read_clothes import PickedColor, pick_photos, read_photos
+from app.product_models.read_clothes import PickedColor, Reading, read_photos
 
 ROUNDS = 6  # 자세가 다른 색을 따로 읽는 횟수. AI 비용이 끝없이 늘지 않게 한다
+
+FLAT = "back", "belly"  # 바닥에 펼친 옷의 사진
+BELLY_MISREAD = "cannot_make: belly"  # 옷 만드는 서버(doubt.py)가 배 쪽 사진만 이상하다고 한 이유
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +84,8 @@ async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dic
         raise CannotMakeError("no_sizes")
     cut = await ask_maker("/panels", {"photos": [pack(photo) for photo in photos]})
     panels, sheet = [unpack(panel) for panel in cut["panels"]], unpack(cut["sheet"])
-    left = _unique_names(await pick_photos(source.name, sheet, len(panels)))
+    chooser = Chooser(source.name, sheet, panels)
+    left = _unique_names(await chooser.pick() or await chooser.pick(again=True))
     if not left:
         raise CannotMakeError("no_clothes_photo")
     made: list[dict[str, Any]] = []
@@ -87,10 +93,11 @@ async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dic
     for _ in range(ROUNDS):
         if not left:
             break
-        # 펼친 사진이 있는 색과 옆모습만 있는 색은 읽는 방법이 달라 따로 만든다
-        same_kind = [color for color in left if (color.back is None) == (left[0].back is None)]
         try:
-            clothes = await _make_colors(source, same_kind, panels)
+            chosen = await chooser.choose(left[0])
+            if chosen is None:
+                raise CannotMakeError("no_clothes_photo")
+            clothes = await _make_colors(source, chosen, left[1:], chooser.panels)
         except (AiCallError, CannotMakeError) as error:
             if isinstance(error, AiCallError) and error.code == "rate_limited":
                 raise  # 남은 색도 막힌다. 색을 빼고 저장하지 않고 나중에 통째로 다시 만든다
@@ -105,35 +112,74 @@ async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dic
 
 
 async def _make_colors(
-    source: service.Source, colors: list[PickedColor], panels: list[Image]
+    source: service.Source, chosen: Chosen, others: list[PickedColor], panels: list[Image]
 ) -> list[dict[str, Any]]:
-    """첫 색을 AI로 읽어, 자세가 같은 색들을 한꺼번에 만든다. 자세가 다른 색은 빠진다."""
-    photos = [
-        {
-            side: panels[number]
-            for side in ("back", "belly", "side")
-            if (number := getattr(color, side)) is not None
-        }
-        for color in colors
-    ]
-    views = await views_of(photos[0])
-    for attempt in (1, 2):
+    """정한 사진을 AI로 읽어, 자세가 같은 색들을 한꺼번에 만든다. 자세가 다른 색은 빠진다.
+
+    펼친 사진으로 두 번 다 잘못 읽으면, 옷만 옆으로 눕혀 찍은 사진이 있을 때 그것으로 만든다.
+    강아지가 입은 옆모습은 비스듬한 사진이 많아 이때는 쓰지 않는다.
+    """
+    color, more = chosen.color, [panels[number] for number in chosen.more]
+    if color.back is not None:
+        same_kind = [color, *(other for other in others if other.back is not None)]
         try:
-            reading = await read_photos(views)
-            body = {
-                "colors": [
-                    {"name": color.name, "photos": {side: pack(shot[side]) for side in shot}}
-                    for color, shot in zip(colors, photos, strict=True)
-                ],
-                "reading": reading.model_dump(exclude_none=True),
-                "sizes": source.sizes,
-                "sizeMeasureType": source.size_measure_type,
-            }
-            return (await ask_maker("/make", body))["clothes"]
+            return await _make_from(source, _shots(same_kind, panels, FLAT), more)
         except (AiCallError, CannotMakeError) as error:
-            if attempt == 2 or not is_misread(error):
+            if color.side is None or chosen.is_worn or not is_misread(error):
                 raise
-            logger.info("자리를 잘못 읽어 한 번 더 읽습니다: %s", source.product_id)
+            logger.info("펼친 사진 대신 옆모습으로 만듭니다: %s", source.product_id)
+    same_kind = [color, *(other for other in others if other.back is None)]
+    return await _make_from(source, _shots(same_kind, panels, ("side",)), more)
+
+
+type Shots = list[tuple[str, dict[str, Image]]]  # 색 이름과 그 색의 사진
+
+
+def _shots(colors: list[PickedColor], panels: list[Image], sides: tuple[str, ...]) -> Shots:
+    shots = []
+    for color in colors:
+        numbers = {side: getattr(color, side) for side in sides}
+        shots.append(
+            (color.name, {side: panels[n] for side, n in numbers.items() if n is not None})
+        )
+    return shots
+
+
+async def _make_from(
+    source: service.Source, shots: Shots, more: list[Image]
+) -> list[dict[str, Any]]:
+    """첫 색의 사진을 읽어 만든다. 자리를 잘못 읽었으면 한 번 더 읽는다."""
+    views = await views_of(shots[0][1])
+
+    async def make(reading: Reading, shots: Shots) -> list[dict[str, Any]]:
+        body = {
+            "colors": [
+                {"name": name, "photos": {side: pack(photo) for side, photo in photos.items()}}
+                for name, photos in shots
+            ],
+            "reading": reading.model_dump(exclude_none=True),
+            "sizes": source.sizes,
+            "sizeMeasureType": source.size_measure_type,
+        }
+        return (await ask_maker("/make", body))["clothes"]
+
+    for attempt in (1, 2):
+        reading = None
+        try:
+            reading = await read_photos(views, more)
+            return await make(reading, shots)
+        except (AiCallError, CannotMakeError) as error:
+            if not is_misread(error):
+                raise
+            if attempt == 1:
+                logger.info("자리를 잘못 읽어 한 번 더 읽습니다: %s", source.product_id)
+                continue
+            if reading is None or not str(error).startswith(BELLY_MISREAD):
+                raise
+        # 등 쪽은 제대로 읽었다. 배 쪽 사진이 없는 옷처럼 등 쪽 사진만으로 만든다
+        logger.info("배 쪽 사진을 빼고 만듭니다: %s", source.product_id)
+        only_back = [(name, {"back": photos["back"]}) for name, photos in shots]
+        return await make(reading.model_copy(update={"belly": None}), only_back)
     raise AssertionError("여기까지 오지 않는다")
 
 
@@ -163,7 +209,8 @@ async def _with_db(work: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 def _reason(error: Exception) -> str:
     """DB와 로그에 남길 이유. 예상하지 못한 에러는 종류만 남긴다."""
     if isinstance(error, CannotMakeError):
-        return str(error)
+        # 까닭이 없는 글자는 예전 실패로 보고 다시 만든다(service.py). 되풀이하지 않게 한다
+        return "cannot_make: unknown" if str(error) == service.OLD_FAILURE else str(error)
     if isinstance(error, AiCallError):
         return "ai_rejected" if is_rejected(error) else f"ai_{error.code}"
     if isinstance(error, HTTPException):

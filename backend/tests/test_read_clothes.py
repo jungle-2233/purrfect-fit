@@ -96,7 +96,7 @@ def test_pick_drops_wrong_numbers_and_puts_the_best_first(ai):
     )
     picked = asyncio.run(read_clothes.pick_photos("티", PHOTO, 6))
     assert [(c.name, c.back, c.belly, c.side) for c in picked] == [
-        ("둘 다", 0, 1, None),
+        ("둘 다", 0, 1, 5),
         ("등만", 2, None, None),
         ("옆모습", None, None, 5),
     ]
