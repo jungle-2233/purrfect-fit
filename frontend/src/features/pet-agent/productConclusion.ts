@@ -55,7 +55,7 @@ export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduc
     points.push({ tone: "warn", text: misfits(size).join(", "), sub: `${size.sizeId === sizeId ? "" : "그나마 가까운 "}${size.sizeLabel} 사이즈 기준` });
   }
   // 신축성은 가슴 기준에만 쓴다.
-  const note = item.isStretchy === null && size.chest.slackCm !== null ? "신축성이 적혀 있지 않아 안 늘어나는 옷으로 봤어요." : undefined;
+  const note = item.isStretchy === null && size.chest.slackCm !== null ? "신축성이 충분한지 확인하기 어려워, 늘어나지 않는 옷을 기준으로 판정했어요." : undefined;
   return { title, points, note, link };
 }
 
