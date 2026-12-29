@@ -26,7 +26,11 @@
 
 - 대화에서 말한 변화 (`pet_changes`, 2026-12-29)
   - 보호자가 말한 새 알레르기, 실측값, 체중 변화를 대화별로 적습니다. 코드는 `backend/app/pet_changes/`에 있습니다.
-  - `kind`는 `allergy`, `neck_cm`, `chest_cm`, `back_cm`, `weight_kg`, `weight_loss`, `weight_gain`입니다. 치수와 몸무게에는 `value`, 알레르기에는 `name`이 꼭 있어야 합니다.
+  - `kind`는 `allergy`, `no_allergy`, `neck_cm`, `chest_cm`, `back_cm`, `weight_kg`, `weight_loss`, `weight_gain`입니다. 치수와 몸무게에는 `value`, 알레르기에는 `name`이 꼭 있어야 합니다.
+  - `no_allergy`는 보호자가 "알레르기가 없다"고 한 말입니다. `value`와 `name`은 보내지 않습니다.
+    - 알레르기를 아직 모르는(`unknown`) 강아지를 이번 대화에서 `none`으로 판정합니다. `/save`로 저장하면 프로필도 `none`이 됩니다.
+    - **이미 아는 알레르기는 풀지 않습니다.** 프로필이나 이번 대화에 알레르기 원료가 있으면 적지 않고 지금 목록을 그대로 답합니다. 나중에 알레르기를 말하면 `no_allergy`는 무효가 됩니다.
+    - 표에는 `kind`가 `allergy`이고 `name`이 `null`인 줄로 적습니다. 이름을 빠뜨린 `allergy`는 422입니다.
   - **대화 중의 판정은 `pets.get_pet`이 아니라 `effective_pet(db, user_id, pet_id, session_id)`로 읽습니다.** 저장된 프로필에 이 대화의 변화를 겹친 값입니다. 알레르기는 더하기만 하므로 저장에 실패하거나 체크를 풀어도 이번 제한이 풀리지 않습니다.
   - API는 모두 `/api/pets/{petId}/changes` 아래에 있습니다.
 

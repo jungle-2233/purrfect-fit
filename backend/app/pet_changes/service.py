@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.pet_changes.models import PetChange
 from app.pet_changes.schemas import (
     ChangeInput,
+    ChangeKind,
     ChangeRead,
     ChangesRead,
     FollowUpRead,
@@ -56,6 +57,8 @@ def apply_changes(
         for item in pets.with_codes(db, [{"code": None, "name": name} for name in names]):
             found.setdefault(item["code"] or normalize_name(item["name"]), Allergy(**item))
         measures |= {"allergy_status": "has", "allergies": list(found.values())}
+    elif pet.allergy_status == "unknown" and any(_kind(row) == "no_allergy" for row in rows):
+        measures["allergy_status"] = "none"
     return pet.model_copy(update=measures)
 
 
@@ -114,6 +117,10 @@ def record_chat_changes(
     for data in changes:
         if data.session_id != session_id:
             raise ValueError("대화 번호가 다릅니다.")
+        if data.kind == "no_allergy" and effective_pet(
+            db, user_id, pet_id, session_id
+        ).allergies:
+            continue  # "없다"는 말로 이미 아는 알레르기를 풀지 않는다
         _add_change(db, pet_id, data)
         db.flush()
     db.commit()
@@ -133,9 +140,13 @@ def _add_change(db: Session, pet_id: UUID, data: ChangeInput) -> None:
     )
     # 카드에서 40을 41로 고치면 저장하기 전의 40은 더 쓰지 않는다
     for row in _live(db, pet_id, data.session_id):
-        if row.saved_at is None and _key(row) == _key(data):
+        is_replaced = row.saved_at is None and _key(row) == _key(data)
+        if is_replaced or (data.kind == "allergy" and _kind(row) == "no_allergy"):
             row.voided_at = now
-    db.add(PetChange(pet_id=pet_id, **data.model_dump()))
+    values = data.model_dump()
+    if data.kind == "no_allergy":
+        values["kind"] = "allergy"
+    db.add(PetChange(pet_id=pet_id, **values))
 
 
 def save_changes(db: Session, user_id: UUID, pet_id: UUID, data: SaveInput) -> list[SaveResult]:
@@ -170,7 +181,7 @@ def void_change(
     if row.kind == "allergy":
         if row.saved_at is not None:
             raise HTTPException(409, "저장한 알레르기는 프로필 화면에서 지워 주세요.")
-        if not data.release_allergy:
+        if row.name is not None and not data.release_allergy:
             raise HTTPException(409, "알레르기 제한을 풀려면 보호자의 확인이 필요합니다.")
     elif row.saved_at is not None and row.value is not None:
         # 기록만 무효로 하면 틀린 값이 프로필에 남는다
@@ -219,6 +230,8 @@ def _save(db: Session, user_id: UUID, pet_id: UUID, session_id: UUID, item: Save
         if getattr(pets.get_pet(db, user_id, pet_id), row.kind) != item.before:
             raise HTTPException(409, "그 사이 프로필이 바뀌었어요. 지금 값을 확인해 주세요.")
         pets.update_pet(db, user_id, pet_id, PetUpdate.model_validate({row.kind: row.value}))
+    elif _kind(row) == "no_allergy":  # 그 사이 원료가 저장됐으면 update_pet이 거절한다
+        pets.update_pet(db, user_id, pet_id, PetUpdate(allergy_status="none"))
     else:
         db.commit()
 
@@ -252,8 +265,13 @@ def _find(db: Session, pet_id: UUID, session_id: UUID, change_id: UUID) -> PetCh
     return row
 
 
+def _kind(change: PetChange | ChangeInput) -> ChangeKind:
+    """표에는 no_allergy가 없어 이름 없는 allergy로 적는다."""
+    return "no_allergy" if change.kind == "allergy" and change.name is None else change.kind
+
+
 def _key(change: PetChange | ChangeInput) -> tuple[str, str | None]:
-    return change.kind, change.name and normalize_name(change.name)
+    return _kind(change), change.name and normalize_name(change.name)
 
 
 def _when(row: PetChange) -> tuple[date, datetime]:
@@ -276,7 +294,7 @@ def _read(row: PetChange, pet: PetRead) -> ChangeRead:
     return ChangeRead(
         change_id=row.id,
         session_id=row.session_id,
-        kind=row.kind,
+        kind=_kind(row),
         before=None if is_saved or row.value is None else getattr(pet, row.kind),
         value=row.value,
         name=row.name,
