@@ -203,6 +203,17 @@ def test_what_cannot_be_read_is_never_safe(shop, db):
     assert found["purchases"][0]["name"] == gone.name
 
 
+def test_cart_shows_the_new_name_and_purchases_the_old_one(shop, db):
+    product, option = shop.product()
+    old_name = product.name
+    shop.buy(product, option)
+    product.name = "바뀐 이름"
+    db.commit()
+    found = shop.recheck((product, option), purchases="food")
+    assert found["items"][0]["name"] == "바뀐 이름"
+    assert found["purchases"][0]["name"] == old_name
+
+
 def test_ended_option_still_tells_the_bought_size(shop, db):
     product, option = shop.product("clothes", chest=46)
     shop.buy(product, option)

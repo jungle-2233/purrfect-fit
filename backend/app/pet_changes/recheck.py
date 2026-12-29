@@ -33,6 +33,7 @@ FOOD_DAYS = 90
 FOOD_LIMIT = 20
 CLOTHES_LIMIT = 10
 PROBLEM_FIRST = {"has": 0, "unfit": 0, "ambiguous": 1, "unknown": 1}
+Line = tuple[UUID, UUID, str | None, datetime | None]
 PARTS = (("neck", "목"), ("chest", "가슴"), ("back", "등"))
 
 
@@ -44,10 +45,10 @@ def recheck(db: Session, user_id: UUID, pet_id: UUID, data: RecheckInput) -> Rec
     if data.purchases is not None:
         bought, unchecked = _recent_purchases(db, user_id, is_food=data.purchases == "food")
 
-    lines: list[tuple[UUID, UUID, datetime | None]] = [
-        (item.product_id, item.option_id, None) for item in data.items
-    ] + [(item.product_id, item.option_id, bought_at) for item, bought_at in bought]
-    names = {item.product_id: item.name for item, _ in bought}
+    # 상품, 옵션, 살 때의 이름, 산 때. 장바구니 상품은 뒤의 둘이 없다
+    lines: list[Line] = [
+        (item.product_id, item.option_id, None, None) for item in data.items
+    ] + [(item.product_id, item.option_id, item.name, bought_at) for item, bought_at in bought]
     records = {
         record.detail.product_id: record
         for record in load_visible_products(db, product_ids={line[0] for line in lines})
@@ -60,14 +61,14 @@ def recheck(db: Session, user_id: UUID, pet_id: UUID, data: RecheckInput) -> Rec
         )
     }
 
-    def judge(line: tuple[UUID, UUID, datetime | None]) -> RecheckItem:
-        product_id, option_id, bought_at = line
+    def judge(line: Line) -> RecheckItem:
+        product_id, option_id, bought_name, bought_at = line
         record = records.get(product_id)
         verdict, reason = _judge(pet, product_id, record, options.get(option_id))
         return RecheckItem(
             product_id=product_id,
             option_id=option_id,
-            name=names.get(product_id) or (record.detail.name if record else None),
+            name=bought_name or (record.detail.name if record else None),
             purchased_on=bought_at and bought_at.astimezone(KST).date(),
             verdict=verdict,
             reason=reason,
