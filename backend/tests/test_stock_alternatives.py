@@ -864,6 +864,116 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
     asyncio.run(replay())
 
 
+def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monkeypatch):
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    from app.core.ai import AiCallError
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    vest = product_option(db, "산책 조끼", category="clothes", chest=42, tags=["vest"])
+    product_option(db, "연어 사료")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    sent = []
+    both = [{"kind": "weight_loss", "quote": "살이 빠졌고"},
+            {"kind": "allergy", "name": "닭", "quote": "닭 알레르기도 생겼어"}]
+
+    def respond(messages, info):
+        text = sent[-1]
+        parts = [p for m in messages if m.run_id == messages[-1].run_id for p in m.parts]
+        called = {p.tool_name for p in parts if isinstance(p, ToolReturnPart)}
+        if "조끼" in text:  # 옛 치수로 본 상품은 고를 수 없는데 계속 고른다
+            if "search_products" in called:
+                return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                    "action": "results", "reply": "추천해요", "product_ids": [str(vest.product_id)],
+                })])
+            return ModelResponse(parts=[ToolCallPart("search_products", {
+                "category": {"code": "clothes", "quote": "조끼"}, "search_quote": "조끼",
+            })])
+        if "record_pet_changes" not in called:
+            if "38cm" in text:
+                return record_changes({"kind": "chest_cm", "value": 38, "today_quote": "방금",
+                                       "quote": "방금 재보니 38cm"})
+            return record_changes(*(both if "살이" in text else both[1:]))
+        if "사료" in text:  # 검색은 맞게 했지만 없는 상품을 고른다
+            if "search_products" in called:
+                return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                    "action": "results", "reply": "추천해요", "product_ids": [str(uuid4())],
+                })])
+            return ModelResponse(parts=[ToolCallPart("search_products", {
+                "category": {"code": "food", "quote": "사료"}, "search_quote": "사료",
+            })])
+        if "접속" in text:
+            raise ModelHTTPError(503, "test")
+        return ModelResponse(parts=[ToolCallPart("search_products", {  # 말하지 않은 옷을 찾는다
+            "category": {"code": "clothes", "quote": "옷"}, "search_quote": "옷",
+        })])
+
+    async def replay():
+        sessions = []
+
+        async def send(message, sid):
+            sent.append(message)
+            return await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=sid, message=message,
+            ), model=FunctionModel(respond))
+
+        async def start():
+            chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+            await chat_store.save_chat(chat, {})
+            sessions.append(chat)
+            return chat.session_id
+
+        def kinds(sid):
+            known = agent.pet_changes.read_changes(db, dog.user_id, dog.id, sid)
+            return [c.kind for c in known.changes]
+
+        try:
+            sid = await start()
+            told = await send("살이 빠졌고 닭 알레르기도 생겼어", sid)
+            assert kinds(sid) == ["weight_loss", "allergy"]
+            assert "반영했어요" in told.reply and "가슴둘레" in told.reply and told.result is None
+
+            shown = await send("조끼도 보여줘", sid)
+            assert [p.product_id for p in shown.result.needs_check] == [vest.product_id]
+            assert shown.result.recommended == []
+            assert "이전 가슴둘레 40cm" in shown.reply and "추천해요" not in shown.reply
+            restored = await agent.read_chat_session(dog.user_id, dog.id, sid)
+            assert [m.text for m in restored.messages] == [
+                "살이 빠졌고 닭 알레르기도 생겼어", told.reply, "조끼도 보여줘", shown.reply,
+            ]
+
+            # 답을 못 내도 보여 준 조끼는 새 치수로 다시 판정한다
+            measured = await send("방금 재보니 38cm야", sid)
+            assert measured.measurements.chest_cm == 38 and "가슴둘레" not in measured.reply
+            assert not measured.table[0].previous_chest
+            assert [c.bucket for c in measured.table[0].cards] == ["recommended"]
+
+            sid = await start()
+            told = await send("닭 알레르기도 생겼어", sid)
+            assert kinds(sid) == ["allergy"] and "가슴둘레" not in told.reply
+
+            # 검색까지 하고 실패하면 요청 조건만 잇고, 고르지 못한 상품은 목록에 남기지 않는다
+            sid = await start()
+            told = await send("닭 알레르기도 생겼어. 사료 찾아줘", sid)
+            assert kinds(sid) == ["allergy"] and "추천해요" not in told.reply
+            assert told.result is None and told.table == []
+            chat = await chat_store.load_chat(dog.user_id, dog.id, sid)
+            assert chat.metadata["scope"]["category_code"] == "food"
+            assert "table" not in chat.metadata
+
+            sid = await start()
+            with pytest.raises(AiCallError, match="provider_error"):
+                await send("접속 확인. 닭 알레르기도 생겼어", sid)
+            assert kinds(sid) == []
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                for chat in sessions:
+                    await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
 @pytest.mark.parametrize("empty", [False, True])
 def test_invalid_change_blocks_batched_search_until_corrected(db, dog, monkeypatch, empty):
     from app.recommendations import agent, chat_store
