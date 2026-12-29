@@ -1,7 +1,9 @@
+import logging
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from psycopg import Error as PostgresError
 from pydantic_ai.conversation_store import ConversationConflict
 from sqlalchemy.exc import SQLAlchemyError
@@ -22,6 +24,8 @@ from app.recommendations.schemas import (
 )
 from app.users.service import CurrentUserId
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/recommendations",
     tags=["추천"],
@@ -32,18 +36,27 @@ agent_router = APIRouter(
 )
 
 
-@agent_router.post("/turns")
+@agent_router.post("/turns", response_model=ShoppingTurnResponse)
 async def send_shopping_turn(
     payload: ShoppingTurnRequest, user_id: CurrentUserId
-) -> ShoppingTurnResponse:
+) -> ShoppingTurnResponse | JSONResponse:
     try:
         return await run_shopping_turn(user_id, payload)
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (AiCallError, PostgresError, SQLAlchemyError) as error:
-        raise HTTPException(
-            503, "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요."
-        ) from error
+        code = error.code if isinstance(error, AiCallError) else "database_error"
+        # 둘째 줄부터는 SQL과 보낸 값이라 남기지 않는다
+        reason = str(error).partition("\n")[0]
+        logger.error("pet_agent_turn 실패 code=%s %s: %s", code, type(error).__name__, reason)
+        # detail은 화면에 보여 줄 말, code는 개발자가 볼 실제 원인이다
+        return JSONResponse(
+            {
+                "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+                "code": code,
+            },
+            status_code=503,
+        )
 
 
 @agent_router.get("/sessions/{session_id}")
