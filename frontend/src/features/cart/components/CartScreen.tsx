@@ -1,6 +1,7 @@
 "use client";
 
 import type { PurchaseProduct } from "@/entities/product/api";
+import { ColorSizePicker } from "@/components/ColorSizePicker";
 import { replacementOptions } from "@/entities/product/wornOption";
 import { ProductLoadError } from "@/components/ProductLoadError";
 import Image from "next/image";
@@ -107,7 +108,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                   onRemove={() => setPending({ expected: lines, target: line })} />
               ))}
               {rows.map(({product, line, amount}) => (
-                <CartRow key={line.productId + ":" + line.optionId} product={product} line={line}
+                <CartRow lines={lines} key={line.productId + ":" + line.optionId} product={product} line={line}
                   onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} dispatch={dispatch} />
               ))}
@@ -193,18 +194,11 @@ function UnavailableRow({ product, line, lines, dispatch, onRemove }: {
       {product?.name ?? "판매 중단 상품"} {line.option} · {line.quantity}개
       {replacements.length ? " · 색상 선택 필요" : stock && stock < line.quantity ? ` (남은 재고 ${stock}개)` : " · 구매 불가"}
     </label>
-    {replacements.length > 0 && (
-      <fieldset className="flex w-full flex-wrap gap-2">
+    {product && replacements.length > 0 && (
+      <fieldset className="w-full">
         <legend className="mb-2">색상 옵션이 추가됐어요. 같은 사이즈에서 색상을 다시 선택해 주세요.</legend>
-        {replacements.map(option => {
-          const existing = lines.find(other => other.productId === line.productId && other.optionId === option.optionId);
-          const remaining = option.stock - (existing?.quantity ?? 0);
-          return <button key={option.optionId} type="button" disabled={remaining < line.quantity}
-            className="rounded-lg border bg-white px-3 py-2 disabled:opacity-50"
-            onClick={() => dispatch({ type: "change", line, optionId: option.optionId, option: option.name })}>
-            {option.name}{remaining < line.quantity && (option.stock ? " (수량 초과)" : " (품절)")}
-          </button>;
-        })}
+        <ColorSizePicker item={product} fixedSize={line.option} lines={lines} quantity={line.quantity}
+          onSelect={(optionId, option) => dispatch({ type: "change", line, optionId, option })} />
       </fieldset>
     )}
     {((!!stock && stock < line.quantity) || (replacements.length > 0 && line.quantity > 1)) && (

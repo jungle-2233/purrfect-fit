@@ -1,5 +1,6 @@
 "use client";
 
+import { ColorSizePicker } from "@/components/ColorSizePicker";
 import { hasSaleColors } from "@/entities/product/wornOption";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -77,8 +78,10 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
         {/* 모바일은 내용이 길어도 바로 담을 수 있게 사이즈와 담기 버튼을 창 아래에 붙여 둔다. contents여야 창 전체에서 붙는다. */}
         <div className="flex flex-col gap-3 max-md:contents">
           <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-6 max-md:bg-white max-md:px-6 max-md:py-3">
-            {(isSized || item.options.length > 1) && (
-              <div role="group" aria-label={needsColor ? "색상 및 사이즈" : item.option} className="flex flex-wrap gap-1.5">
+            {needsColor ? (
+              <ColorSizePicker item={item} choice={picked ?? undefined} onSelect={setPicked} />
+            ) : (isSized || item.options.length > 1) && (
+              <div role="group" aria-label={item.option} className="flex flex-wrap gap-1.5">
                 {item.options.map(({ optionId, name, stock }) => (
                   <button key={optionId} type="button" disabled={stock <= 0} aria-pressed={optionId === option?.optionId}
                     title={stock <= 0 ? "품절" : undefined} onClick={() => setPicked(optionId)}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { hasSaleColors, replacementOptions, saleColors, wornOption } from "../product/wornOption.ts";
+import { optionGroups, splitSelection, hasSaleColors, replacementOptions, saleColors, wornOption } from "../product/wornOption.ts";
 import { resolveQuickOption } from "./quickAdd.ts";
 import { summarize, updateCart, verifyOrder } from "./cart.ts";
 
@@ -81,4 +81,27 @@ test("이전 장바구니는 같은 사이즈로만 재선택하고 수량과 �
   const merged = updateCart(reduced, action, [item]);
   assert.equal(merged.length, 1);
   assert.equal(merged[0].quantity, 3);
+});
+
+test("색상과 사이즈를 어느 쪽부터 골라도 동일한 옵션만 선택 가능하다", () => {
+  const item = detail([first + " S", first + " M", second + " L"]);
+  item.options[1].stock = 0;
+  const [, sizes] = optionGroups(item, { color: first });
+  assert.deepEqual(sizes.buttons.map(b => b.status), ["", "품절", "미판매"]);
+  const [colors] = optionGroups(item, { size: "S" });
+  assert.equal(colors.buttons[0].option, sizes.buttons[0].option);
+  assert.equal(colors.buttons[1].status, "미판매");
+  assert.equal(optionGroups(item, { size: "M" })[0].buttons[0].status, "품절");
+  assert.deepEqual(splitSelection(item.options[0].name), { color: first, size: "S" });
+  assert.equal(optionGroups(item, {})[0].buttons[0].option, undefined);
+  assert.ok(sizes.buttons.slice(1).every(b => !b.option));
+});
+
+test("다른 행에 이미 담은 수량과 상품 전체 품절을 반영한다", () => {
+  const item = detail([first + " M", second + " M"]);
+  const [colors] = optionGroups(item, { size: "M" }, 2, new Map([["1", 2]]));
+  assert.equal(colors.buttons[1].status, "수량 부족");
+  assert.equal(colors.buttons[1].option, undefined);
+  const sold = optionGroups({ ...item, soldOut: true }, { size: "M" });
+  assert.equal(sold[0].buttons[0].status, "품절");
 });
