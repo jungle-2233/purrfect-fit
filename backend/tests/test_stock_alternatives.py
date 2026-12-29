@@ -546,6 +546,68 @@ def test_empty_change_alone_does_not_block_a_followup_reply(db, dog, monkeypatch
     asyncio.run(replay())
 
 
+@pytest.mark.parametrize("valid", [False, True])
+def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, valid):
+    from app.recommendations import agent, chat_store, router
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
+    attempts = []
+
+    def respond(messages, info):
+        attempts.append(1)
+        if valid and len(attempts) > 1:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "ask", "measurement_target": "chest_cm",
+            })])
+        quote = "살 빠졌어" if valid else "오인용"
+        change = record_changes({"kind": "weight_loss", "quote": quote})
+        change.parts.append(ToolCallPart("search_products", {
+            "category": {"code": "clothes", "quote": "패딩"}, "search_quote": "패딩",
+        }))
+        return change
+
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        committed, release = asyncio.Event(), asyncio.Event()
+
+        async def pause_after_commit(*args, **kwargs):
+            await chat_store.store_turn(*args, **kwargs)
+            committed.set()
+            await release.wait()
+
+        monkeypatch.setattr(agent, "store_turn", pause_after_commit)
+        payload = router.ShoppingTurnRequest(
+            pet_id=dog.id, session_id=chat.session_id, message="살 빠졌어. 패딩 찾아줘",
+        )
+        stream = router._stream_turn(dog.user_id, payload)
+        try:
+            event = json.loads((await asyncio.wait_for(anext(stream), 3)).removeprefix("data: "))
+            if valid:
+                assert event == {"kind": "changeChecked"}
+                await asyncio.wait_for(committed.wait(), 3)
+                closing = asyncio.create_task(stream.aclose())
+                await asyncio.sleep(0)
+                release.set()
+                await asyncio.wait_for(closing, 3)
+            else:
+                assert event["kind"] == "error" and event["status"] == 503
+                assert event["code"] == "validation_error" and len(attempts) == 2
+                assert not committed.is_set()
+            changes = agent.pet_changes.read_changes(db, dog.user_id, dog.id, chat.session_id)
+            assert [c.kind for c in changes.changes] == (["weight_loss"] if valid else [])
+        finally:
+            release.set()
+            await stream.aclose()
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
 @pytest.mark.parametrize("empty", [False, True])
 def test_invalid_change_blocks_batched_search_until_corrected(db, dog, monkeypatch, empty):
     from app.recommendations import agent, chat_store

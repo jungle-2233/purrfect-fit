@@ -2,7 +2,7 @@
 
 import json
 import logging
-from asyncio import timeout, to_thread
+from asyncio import CancelledError, create_task, shield, timeout, to_thread
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -1189,14 +1189,23 @@ async def run_shopping_turn(
         metadata["asked_chest"] = True
     if stock or journey.searches:
         metadata["stock" if stock else "table"] = journey.model_dump(mode="json")
-    await store_turn(
-        chat, payload.message, response.reply, metadata,
-        conversation=run.conversation,
-    )
-    # 충돌로 버린 턴이 기존 카드 값을 덮어쓰지 않게 대화 저장 성공 후에만 기록한다.
-    if changes or source_id != chat.session_id:
-        await to_thread(_record_changes, user_id, payload.pet_id, chat.session_id, changes,
-                        source_id if source_id != chat.session_id else None)
+
+    async def persist_turn() -> None:
+        await store_turn(chat, payload.message, response.reply, metadata,
+                         conversation=run.conversation)
+        # 대화 충돌로 버린 턴은 변화도 기록하지 않는다.
+        if changes or source_id != chat.session_id:
+            await to_thread(_record_changes, user_id, payload.pet_id, chat.session_id, changes,
+                            source_id if source_id != chat.session_id else None)
+
+    # SSE 연결이 닫혀도 이미 시작한 대화 저장과 변화 기록 사이에서 중단하지 않는다.
+    saving = create_task(persist_turn())
+    try:
+        await shield(saving)
+    except CancelledError:
+        await saving
+        raise
+
     elapsed = monotonic() - started
     logger.info(
         "pet_agent_turn status=%s elapsed_ms=%.0f within_target=%s",
