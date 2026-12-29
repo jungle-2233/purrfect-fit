@@ -84,10 +84,11 @@ function ShortcutMenu({ isText, isMyPage, onLogout }: { isText: boolean; isMyPag
     };
   }, [isOpen]);
 
+  const content = isText ? "마이페이지" : icon;
   const trigger = {
     "aria-label": "마이페이지",
     "aria-expanded": isOpen,
-    className: isText ? textTrigger : `-m-2 block cursor-pointer rounded-full p-2 ${isOpen ? "bg-surface-muted" : ""}`,
+    className: isText ? `${textTrigger} cursor-pointer` : `-m-2 block cursor-pointer rounded-full p-2 ${isOpen ? "bg-surface-muted" : ""}`,
   };
 
   return (
@@ -117,10 +118,10 @@ function ShortcutMenu({ isText, isMyPage, onLogout }: { isText: boolean; isMyPag
             setIsOpen(!(isTouch && isOpen));
           }}
         >
-          {icon}
+          {content}
         </button>
       ) : (
-        <Link href="/my-page" {...trigger}>{isText ? "마이페이지" : icon}</Link>
+        <Link href="/my-page" {...trigger}>{content}</Link>
       )}
       {isOpen && (
         // 위쪽 여백도 메뉴에 속해서 아이콘에서 상자로 내려가는 동안 닫히지 않는다

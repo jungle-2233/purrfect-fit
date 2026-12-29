@@ -9,6 +9,7 @@ import { bodySeams } from "./seams.js";
 import { joined, makeLegs } from "./legs.js";
 import { makeSleeves } from "./sleeve.js";
 import { stitchOf } from "./stitches.js";
+import { minus, unit } from "./surface.js";
 
 const TOP = COLS / 2; // 등 가운데 칸
 const NC = 12; // 목의 줄 수
@@ -211,6 +212,25 @@ export function sew(body, item, size, cloth) {
   for (const leg of legs) for (const q of leg.rims) rims.push(...q);
   if (!sleeves.length) hole.forEach((d, e) => Math.abs(d) < 0.002 && rims.push(...spot(e)));
   // 5. 모자, 카라, 주머니 같은 부품
-  const more = attachParts(body, item.parts, { ...cloth, sleeves }, ring, band);
+  const more = attachParts(body, item.parts, { ...cloth, sleeves, neckCloth: collar && (item.parts?.raised || item.parts?.zipper?.neck) ? neckCloth(body, neckRow, cloth) : null }, ring, band);
   return { parts: [...parts, ...more.parts], rims: [...rims, ...more.rims] };
+}
+
+/** 세운 목의 겉면. 목 끝이 첫 줄, 목솔기가 마지막 줄이다. 몸판의 겉면(tube.js)과 같은 모양으로 적어 surface.js가 읽는다 */
+function neckCloth(body, neckRow, { share }) {
+  const grid = range(0, NC).map((k) => range(0, COLS - 1).map((c) => neckRow(NC - k)(c))),
+    far = (a, b) => Math.hypot(...a.p.map((v, k) => v - b.p[k]));
+  return {
+    rows: NC + 1,
+    share,
+    spot(e, up = 0) {
+      const { p, s, c } = grid[(e / COLS) | 0][e % COLS];
+      if (!up) return p;
+      const out = unit(minus(p, body.place(s, c, 0)));
+      return p.map((v, k) => v + out[k] * up);
+    },
+    lens: Float32Array.from({ length: COLS }, (_, c) => range(1, NC).reduce((sum, k) => sum + far(grid[k][c], grid[k - 1][c]), 0)),
+    wants: Float32Array.from(grid, (row) => row.reduce((sum, q, c) => sum + far(q, row[(c + 1) % COLS]), 0)),
+    hole: new Float32Array((NC + 1) * COLS).fill(9),
+  };
 }

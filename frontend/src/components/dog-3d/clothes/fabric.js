@@ -68,6 +68,7 @@ export function makeFabric(shape, size, points = {}, relief = null) {
     scale,
     /** 옆모습 사진을 감은 무늬(tools/dog-clothes의 side_view.py)의 [u, v]. part = 목솔기 0 ~ 밑단 1, turn = 왼쪽 배 가운데 -1 ~ 등 가운데 0 ~ 오른쪽 배 가운데 1 */
     wrap: (part, turn) => [0.5 + turn * 0.499, 1 - mix(fabric.seam, fabric.end, clamp(part, 0.002, 0.998))],
+    neckWide: wideAt(0), // 세운 목에 펴지는 사진의 폭(cm)
     neckTrim: (trimCm * scale) / 100, // 목솔기 바로 아래에 찍힌 시보리의 높이(m). 없으면 0
     /** 그 시보리. part = 목솔기 0 ~ 시보리 끝 1 */
     trimRow: (part) => picture(trimCm * part),

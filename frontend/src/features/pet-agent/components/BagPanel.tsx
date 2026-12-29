@@ -1,70 +1,12 @@
 import { useState } from "react";
-import { AssetImage } from "@/components/AssetImage";
 import { useCartDialog } from "@/components/CartDialog";
-import { won } from "@/entities/cart/cart";
-import { productImage } from "@/entities/product/api";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
-import { cardReasons, exclusionReason, nextAction } from "../recommendationPanel";
+import { exclusionReason, nextAction } from "../recommendationPanel";
 import { canPick, firstPicks } from "../bag";
 import type { Turn } from "../talkStore";
-import { ProductDialogButton } from "./ProductDialog";
+import { BagRow } from "./BagRow";
+import { BagTotal } from "./BagTotal";
 import { useBagAdd } from "../hooks/useBagAdd";
-
-interface RowProps {
-  item: ShoppingProduct;
-  petId: string;
-  needsCheck?: boolean;
-  isWorn: boolean;
-  onTryOn: () => void;
-  /** 없으면 고를 수 없는 옷이다 */
-  pick?: { isPicked: boolean; toggle: () => void };
-}
-
-function Row({ item, petId, needsCheck = false, isWorn, onTryOn, pick }: RowProps) {
-  const sizeId = item.size.recommendedSizeId;
-  const notes = cardReasons(item, needsCheck);
-  const query = {
-    petId,
-    ...(sizeId ? { sizeId } : {}),
-    ...(needsCheck ? { check: "1", checkAction: notes.join(" ") } : {}),
-  };
-
-  return (
-    <li className={`flex gap-3 rounded-[22px] p-2.5 transition ${pick?.isPicked ? "bg-white" : "bg-white/55"}`}>
-      <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <ProductDialogButton productId={item.productId} query={query} className="text-[14px] font-bold leading-[1.35] text-foreground hover:underline">
-          {item.name}
-        </ProductDialogButton>
-        {notes.map((note) => (
-          <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
-        ))}
-        <div className="mt-auto flex items-center justify-between gap-2">
-          <span className="text-[14px] font-bold tabular-nums">{won(item.price)}</span>
-          {item.category !== "clothes" ? (
-            <ProductDialogButton productId={item.productId} query={query} className="flex min-h-9 items-center rounded-full bg-surface-muted px-3.5 text-[13px] font-bold text-brand hover:bg-brand-soft">
-              상세 보기
-            </ProductDialogButton>
-          ) : <button
-            type="button"
-            aria-pressed={isWorn}
-            aria-label={`${item.name} ${isWorn ? "벗기기" : "입혀보기"}`}
-            onClick={onTryOn}
-            className={`min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-bold transition ${isWorn ? "bg-brand text-white hover:bg-brand-hover" : "bg-surface-muted text-brand hover:bg-brand-soft"}`}
-          >
-            {isWorn ? "벗기기" : "입혀보기"}
-          </button>}
-        </div>
-      </div>
-      {pick && (
-        <label className="-m-2.5 ml-0 flex w-11 shrink-0 cursor-pointer items-center justify-center">
-          <span className="sr-only">{item.name} 담을 옷으로 고르기</span>
-          <input type="checkbox" checked={pick.isPicked} onChange={pick.toggle} className="size-5 cursor-pointer accent-brand" />
-        </label>
-      )}
-    </li>
-  );
-}
 
 function emptyText(turn: Turn): string {
   // 서버는 대화만 저장하고 추천 결과는 저장하지 않는다.
@@ -120,7 +62,7 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn }: BagP
         {recommended.length > 0 && (
           <ul aria-label="추천 상품" className="space-y-2.5">
             {recommended.map((item) => (
-              <Row key={item.productId} {...row(item)}
+              <BagRow key={item.productId} {...row(item)}
                 pick={canPick(item) ? { isPicked: ids.includes(item.productId), toggle: () => toggle(item.productId) } : undefined} />
             ))}
           </ul>
@@ -128,7 +70,7 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn }: BagP
         {needsCheck.length > 0 && (
           <section className="space-y-2">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
-            <ul className="space-y-2.5">{needsCheck.map((item) => <Row key={item.productId} {...row(item)} needsCheck />)}</ul>
+            <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
           </section>
         )}
         {excluded.length > 0 && (
@@ -141,21 +83,20 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn }: BagP
         )}
       </div>
       {recommended.some(canPick) && (
-        <div className="shrink-0 space-y-2 rounded-[26px] bg-white p-4">
-          <p className="flex items-baseline justify-between px-1 text-[14px] font-medium text-foreground-muted">
-            상품 금액
-            <strong className="text-[20px] tabular-nums text-foreground">{won(chosen.reduce((sum, { price }) => sum + price, 0))}</strong>
-          </p>
+        <div className="shrink-0 space-y-3.5 rounded-[26px] bg-white p-4">
+          <BagTotal chosen={chosen} />
           <button
             type="button"
             disabled={!bag.ready || chosen.length === 0}
             aria-busy={bag.isAdding}
             onClick={async () => {
-              if (await bag.add(chosen)) open();
+              if (!(await bag.add(chosen))) return;
+              setPicked({ answer: answer!, ids: [] }); // 담은 상품이 위 금액에 두 번 들어가지 않게 한다
+              open();
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
           >
-            {chosen.length ? `추천 사이즈로 ${chosen.length}개 담기` : "담을 옷을 골라 주세요"}
+            {chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요"}
           </button>
           {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger">{bag.problem}</p>}
         </div>

@@ -62,7 +62,7 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
     room = Math.max(0.003, body.head + 0.004 * S - neck),
     side = Math.min(0.018, room), // 목 옆에서 입구가 서는 높이
     rows = fine.length + 5,
-    part = emptyPart(HALF * 2 + 1, rows, [0, 1], { open: true, flip: true }),
+    part = emptyPart(HALF * 2 + 1, rows, [0, 1], { open: true, flip: true, rides: true }),
     rims = [],
     lines = [];
   for (let j = -HALF; j <= HALF; j++) {

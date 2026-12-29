@@ -19,7 +19,7 @@ export function PetCard({ dog }: { dog: DogProfile }) {
       </div>
       <div className="min-w-0 flex-1 basis-60">
         <div className="flex flex-wrap items-center gap-x-3">
-          <h2 className="text-2xl font-bold break-words">{dog.name}</h2>
+          <h2 className="text-2xl font-bold wrap-anywhere">{dog.name}</h2>
           <p className="text-sm text-(--sub)">{basicInfo(dog, toDateString(new Date()))}</p>
         </div>
         <ul className="mt-2.5 flex flex-wrap gap-2">

@@ -32,7 +32,7 @@ export function PetMenu({ isText = false }) {
       label={registered ? `${registered.name}, 등록한 반려동물` : "등록한 반려동물"}
       opensRight={isText}
       button={isText ? (
-        <span className="flex min-h-9 items-center rounded-full px-3 md:px-4">
+        <span className="flex min-h-9 min-w-0 items-center rounded-full px-3 md:px-4">
           <span className="max-w-24 truncate">{registered?.name ?? "반려동물"}</span>&nbsp;프로필
         </span>
       ) : (

@@ -73,6 +73,14 @@ export function makeSurface({ rows, spot, share, wants, lens, hole, armIn = (par
     return (under ? below : point)(x + dx, y + dy);
   };
   const at = (x, y, up = 0) => down(columnOf(x, y), y, up);
+  /** seek의 atTurn을 거꾸로 읽는다: 자리 => 사진에 찍힌 자리 [둘레, 줄] */
+  const turnOf = ([c, y]) => {
+    const col = around(c),
+      far = Math.abs(col - TOP),
+      k = Math.min(TOP - 1, far | 0),
+      turn = mix(parts[k], parts[k + 1], far - k);
+    return [Math.sign(col - TOP) * turn, armIn(clamp(y / longAt(c), 0, 1), turn)];
+  };
   /** 자리에서 밑단까지 남은 길이(m). 밑단을 넘은 자리면 음수 */
   const room = ([c, y]) => longAt(c) - y;
   /** 자리에 천이 있는지. 목솔기 위거나 앞다리 구멍이거나 배 가운데를 넘으면 없다 */
@@ -115,6 +123,8 @@ export function makeSurface({ rows, spot, share, wants, lens, hole, armIn = (par
     }
     return to;
   }
+  /** 자리에서 dir 쪽으로 천을 따라 far(m)만큼 간 자리 */
+  const go = (spot, dir, far) => walk({ spot, dir }, far).spot;
   /**
    * 자리 center에 놓은 네모난 천 조각. 칸과 y는 몸의 굴곡을 따라 벌어지고 기울어서 그대로 재면 네모가 늘어난다.
    * 그래서 가운데에서 밑단 쪽으로 곧게 걸어가고, 걸음마다 직각으로 옆으로 걸어가며 잰다.
@@ -147,7 +157,7 @@ export function makeSurface({ rows, spot, share, wants, lens, hole, armIn = (par
       );
     };
   }
-  return { down, point, below, turned, seek, room, covers, at, frame, patch };
+  return { down, point, below, turned, turnOf, seek, room, covers, at, frame, go, patch };
 }
 
 export const minus = (a, b) => a.map((v, k) => v - b[k]);

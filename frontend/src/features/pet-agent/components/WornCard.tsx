@@ -8,7 +8,7 @@ import { ProductDialogButton } from "./ProductDialog";
 // 넓은 화면의 150px은 보통 카드 높이의 절반이라 거의 가운데로 보이고, 좁은 화면의 277px은 색상까지 있는 카드의 높이다.
 const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(50%-150px)] lg:before:shrink-0";
 
-/** 첫 화면 오른쪽: 지금 입은 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
+/** 첫 화면 오른쪽: 지금 입은(입히지 못했으면 방금 누른) 옷의 사이즈를 고르고 담는다. 고른 사이즈는 강아지에게도 바로 입힌다. */
 export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType<typeof useTryOn> }) {
   const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
@@ -77,7 +77,13 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
           />
         </>
       ) : (
-        <p role="status" className="text-[14px] text-foreground-muted">옷을 입히는 중이에요.</p>
+        <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">{tryOn.failure ?? "옷을 입히는 중이에요."}</p>
+      )}
+      {tryOn.failure && (
+        <ProductDialogButton key={`${worn.productId} 자세히`} productId={worn.productId}
+          className="flex h-[52px] items-center justify-center rounded-full bg-white px-7 text-[15px] font-bold text-brand transition hover:bg-brand-soft">
+          상품 자세히 보기
+        </ProductDialogButton>
       )}
     </div>
   );
