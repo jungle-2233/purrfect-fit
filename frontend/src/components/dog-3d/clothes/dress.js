@@ -42,13 +42,17 @@ export function* makeDress(fitted, poser, item, size) {
   };
 }
 
-/** 미리 본 자세에서 다리가 돈 각도 { ahead: [앞다리, 뒷다리], behind } */
+/** 미리 본 자세에서 다리가 돈 각도 { ahead: [앞다리, 뒷다리], under, behind } */
 function measureSwings(poser) {
   const at = (pose, leg) => {
     poser.poseAt(KEY_POSES[pose]);
     return poser.swings()[leg];
   };
-  return { ahead: [at("reach", 0), at("push", 2)], behind: [at("push", 0), at("kick", 2)] };
+  return {
+    ahead: [at("reach", 0), at("push", 2)],
+    under: [at("kick", 0), at("reach", 2)],
+    behind: [at("push", 0), at("kick", 2)],
+  };
 }
 
 function toGeometry(cloth) {

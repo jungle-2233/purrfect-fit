@@ -2391,9 +2391,7 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
     }
 
 
-def test_first_products_put_dressable_clothes_first_and_stop_at_twelve(
-    client, db, first_screen_pet
-):
+def test_first_products_put_dressable_clothes_first(client, db, first_screen_pet):
     names = {_add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30)): n for n in range(14)}
     ids = list(names)
     unknown = _add_product(db, "3D만 있는 옷", "clothes")
@@ -2403,9 +2401,18 @@ def test_first_products_put_dressable_clothes_first_and_stop_at_twelve(
 
     items = _first_products(client, first_screen_pet.id, dressableId=[str(unknown), str(ids[5])])
     shown = [UUID(item["productId"]) for item in items]
-    assert len(shown) == 12
     assert set(shown[:2]) == {ids[13], ids[5]}
     assert shown[2] == unknown
+
+
+def test_first_products_send_more_clothes_than_other_tabs(client, db, first_screen_pet):
+    for n in range(50):
+        _add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30))
+    for n in range(14):
+        _add_product(db, f"하네스 {n}", "outdoor")
+
+    tabs = [item["tab"] for item in _first_products(client, first_screen_pet.id)]
+    assert (tabs.count("clothes"), tabs.count("harness")) == (48, 12)
 
 
 def test_first_products_do_not_query_per_product(client, db, first_screen_pet):

@@ -2,17 +2,21 @@
 import { mix } from "./grid.js";
 import { emptyPart, move, rgb } from "./trims.js";
 
+const METAL = [2.3, 1]; // 결의 종류(cloth-shader.js의 aHow): 둘레가 비치는 쇠
+
 /** 등 가운데(또는 배 가운데)를 따라 내려가는 지퍼. 양쪽 천 띠, 이, 손잡이로 되어 있다.
- * @param zipper { fromCm, toCm 목솔기에서 잰 시작과 끝(toCm이 없으면 밑단까지), tapeColor, metalColor }
+ * @param zipper { on "back"(기본) | "belly", fromCm, toCm 목솔기에서 잰 시작과 끝(toCm이 없으면 밑단까지), tapeColor, metalColor, toothMm 이 하나의 간격, neck 세운 목 끝까지 올라가는지(parts.js) }
  */
 export function makeZipper(
   body,
   surface,
   lens,
   thick,
-  { fromCm = 0.3, toCm, tapeColor = "#3b3b3b", metalColor = "#c9c5bd" },
+  { on = "back", fromCm = 0.3, toCm, tapeColor = "#3b3b3b", metalColor = "#c9c5bd", toothMm = 2.2 },
+  pull = true,
 ) {
-  const from = fromCm / 100,
+  const point = on === "belly" ? surface.below : surface.point,
+    from = fromCm / 100,
     to = Math.min(toCm ? toCm / 100 : 9, lens - 0.006),
     n = Math.max(8, Math.round((to - from) / 0.004)),
     tape = emptyPart(7, n + 1, [2, 1], {
@@ -33,39 +37,71 @@ export function makeZipper(
   for (let i = 0; i <= n; i++)
     [-0.0062, -0.0058, -0.0026, 0, 0.0026, 0.0058, 0.0062].forEach((x, k) => {
       const y = mix(from, to, i / n);
-      put(tape, surface.at(x, y, k % 6 ? 0.0007 + thick * 0.1 : 0), cloth, k === 3 ? 0.6 : 1);
+      put(tape, surface.down(...point(x, y), k % 6 ? 0.0007 + thick * 0.1 : 0), cloth, k === 3 ? 0.6 : 1);
     });
   // 이: 왼쪽과 오른쪽이 엇갈려 물린다
   const teeth = [],
-    count = Math.floor((to - from) / 0.0022);
+    big = toothMm / 2.2,
+    count = Math.floor((to - from) / (toothMm / 1000));
   for (let i = 0; i < count; i++) {
     const { p, right, tail, out } = surface.frame(
-      surface.point((i % 2 ? 1 : -1) * 0.0009, from + (i + 0.5) * 0.0022),
+      point((i % 2 ? 1 : -1) * 0.0009 * big, from + ((i + 0.5) * toothMm) / 1000),
       0.003,
     );
-    teeth.push(box(p, right, tail, out, [0.0019, 0.00075, 0.0017 + thick * 0.1], metal, put));
+    teeth.push(box(p, right, tail, out, [0.0019 * big, 0.00075 * big, 0.0017 + thick * 0.1], metal, put));
   }
-  const { p, right, tail, out } = surface.frame(surface.point(0, from + 0.004), 0.004);
+  const { p, right, tail, out } = surface.frame(point(0, from + 0.004), 0.004);
   return [
     tape,
     ...teeth,
-    box(p, right, tail, out, [0.0036, 0.0042, 0.0036], metal, put),
-    box(move(p, [tail, 0.011]), right, tail, out, [0.0022, 0.0075, 0.0034], metal, put),
+    ...(pull
+      ? [
+          box(p, right, tail, out, [0.0036, 0.0042, 0.0036], metal, put),
+          box(move(p, [tail, 0.011]), right, tail, out, [0.0022, 0.0075, 0.0034], metal, put),
+        ]
+      : []),
   ];
 }
 
-/** 하네스 줄을 거는 D링. 가죽 조각으로 등에 달려 있다.
- * @param ring { atCm: [옆, 아래](또는 at 겉면의 자리: surface.js의 seek), widthCm, metalColor, leatherColor }
+// 고리를 한 바퀴 도는 선. t = 0 ~ 1, 값은 [곧은 막대를 따라, 막대에서 둥근 쪽으로] 간 거리(고리 폭의 반의 몇 배)
+const HOOPS = {
+  /** 한쪽이 곧은 D */
+  d: (t) => [Math.cos(t * 2 * Math.PI), Math.max(Math.sin(t * 2 * Math.PI), -0.12) * 1.15],
+  /** 끝이 좁은 A */
+  a: (t) => {
+    const g = t * 2 * Math.PI,
+      up = Math.max(Math.sin(g), -0.12);
+    return [Math.cos(g) * (1 - 0.32 * Math.max(0, up)), up * 1.75];
+  },
+};
+
+/** 하네스 줄을 거는 고리. 가죽 조각으로 옷에 달려 있다.
+ * @param ring { atCm: [옆, 아래](또는 at 겉면의 자리: surface.js의 seek), widthCm, metalColor, leatherColor null이면 가죽 조각이 없다(raised.js의 띠에 꿴 고리),
+ *   kind "d"(기본) | "a", turnDeg 둥근 쪽이 보는 방향(0 = 옆, 90 = 밑단 쪽), wireMm 쇠의 굵기, liftMm 가죽 조각이 없을 때 막대의 가운데가 옷감에서 뜬 높이, leanDeg 들린 각도 }
  */
 export function makeRing(
   body,
   surface,
   thick,
-  { atCm = [0, 6], at, widthCm = 2.4, metalColor = "#c8a96a", leatherColor = "#8a5a34" },
+  {
+    atCm = [0, 6],
+    at,
+    widthCm = 2.4,
+    metalColor = "#c8a96a",
+    leatherColor = "#8a5a34",
+    kind = "d",
+    turnDeg = 90,
+    wireMm = 2.6,
+    liftMm = 0,
+    leanDeg,
+  },
 ) {
   const [x, y] = atCm.map((v) => v / 100),
     r = widthCm / 200,
     { p, right, tail, out } = surface.frame(at ?? surface.point(x, y), 0.008),
+    [turnSin, turnCos] = [Math.sin, Math.cos].map((f) => f((turnDeg * Math.PI) / 180)),
+    ahead = turnDeg === 90 ? tail : move([0, 0, 0], [right, turnCos], [tail, turnSin]), // 둥근 쪽
+    bar = turnDeg === 90 ? right : move([0, 0, 0], [right, turnSin], [tail, -turnCos]), // 곧은 막대를 따라
     [s, c] = body.polar(...p),
     put = (part, q, tint, dark = 1) => {
       part.pos.push(...q);
@@ -75,25 +111,32 @@ export function makeRing(
       part.s.push(s);
       part.c.push(c);
     },
-    up = 0.0016 + thick * 0.4,
+    up = leatherColor ? 0.0016 + thick * 0.4 : liftMm / 1000 - 0.0018,
+    wire = wireMm / 2000,
+    lean = leanDeg === undefined ? 0.22 : Math.sin((leanDeg * Math.PI) / 180),
+    lay = leanDeg === undefined ? 1 : Math.cos((leanDeg * Math.PI) / 180),
     // 가죽 조각: 고리를 감싸 앞뒤로 박은 띠
-    leather = box(p, right, tail, out, [r * 0.62, r * 1.05, up + 0.0006], [...rgb(leatherColor), 0.5], put),
-    // 고리: 아래쪽(꼬리 쪽)은 둥글고 위쪽은 곧은 D 모양. 조금 들려 있다
+    leather =
+      leatherColor &&
+      box(p, right, tail, out, [r * 0.62, r * 1.05, up + 0.0006], [...rgb(leatherColor), 0.5], put),
+    // 고리: 한쪽은 곧고 반대쪽은 둥글다. 조금 들려 있다
     SIDES = 8,
     ROUND = 40,
-    hoop = emptyPart(SIDES + 1, ROUND + 1, [2, 1]),
+    hoop = emptyPart(SIDES + 1, ROUND + 1, METAL),
     bend = (t) => {
-      const g = (t % 1) * 2 * Math.PI,
-        sin = Math.sin(g),
-        a = Math.cos(g) * r,
-        b = Math.max(sin, -0.12) * r * 1.15;
-      return move(p, [right, a], [tail, b + r * 0.35], [out, up + 0.0018 + Math.max(0, b) * 0.22]);
+      const [a, b] = HOOPS[kind](t % 1).map((v) => v * r);
+      return move(
+        p,
+        [bar, a],
+        [ahead, b * lay + (leather ? r * 0.35 : 0)],
+        [out, up + 0.0018 + Math.max(0, b) * lean],
+      );
     };
   for (let i = 0; i <= ROUND; i++) {
     const t = i / ROUND,
       q = bend(t),
-      ahead = bend(t + 0.004),
-      way = ahead.map((v, k) => v - q[k]),
+      next = bend(t + 0.004),
+      way = next.map((v, k) => v - q[k]),
       l = Math.hypot(...way) || 1,
       a = out,
       b = [way[1] * a[2] - way[2] * a[1], way[2] * a[0] - way[0] * a[2], way[0] * a[1] - way[1] * a[0]].map(
@@ -101,10 +144,10 @@ export function makeRing(
       );
     for (let j = 0; j <= SIDES; j++) {
       const g = (j / SIDES) * 2 * Math.PI;
-      put(hoop, move(q, [a, Math.cos(g) * 0.0013], [b, Math.sin(g) * 0.0013]), [...rgb(metalColor), 0.5]);
+      put(hoop, move(q, [a, Math.cos(g) * wire], [b, Math.sin(g) * wire]), [...rgb(metalColor), 0.5]);
     }
   }
-  return [leather, hoop];
+  return leather ? [leather, hoop] : [hoop];
 }
 
 /** 모서리가 조금 둥근 납작한 상자. half = [옆, 앞뒤, 높이] */

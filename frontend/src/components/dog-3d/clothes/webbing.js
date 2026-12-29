@@ -7,9 +7,9 @@ export const RIB = 0.0013; // 웨빙을 가로지르는 골 하나의 폭(m)
 const YARNS = 9; // 웨빙의 폭에 나란한 날실
 const THICK = 0.0013; // 웨빙의 두께(m)
 
-/** 웨빙 한 장. layer = 몇 번째 겹인지, tail = 접혀 끝난 쪽(±1) */
-export function webbing(spot, bind, a, b, w, color, { layer, tail = 0, sewn, from, to }) {
-  const rows = Math.max(4, Math.round((b - a) / RIB)) * 2,
+/** 웨빙 한 장. layer = 몇 번째 겹인지, tail = 접혀 끝난 쪽(±1), rib = 골 하나의 폭(m) */
+export function webbing(spot, bind, a, b, w, color, { layer, tail = 0, sewn, from, to, rib: pitch = RIB }) {
+  const rows = Math.max(4, Math.round((b - a) / pitch)) * 2,
     part = emptyPart(YARNS * 2 + 5, rows + 1, WOVEN, { open: true, flip: true }),
     tint = dye(color);
   for (let i = 0; i <= rows; i++) {

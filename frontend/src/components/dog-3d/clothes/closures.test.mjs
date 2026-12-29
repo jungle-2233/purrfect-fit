@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { COLS } from "./grid.js";
 import { withKind } from "./kinds.js";
 import { follow, makeNet } from "./net.js";
 import { pack } from "./pack.js";
@@ -20,6 +21,7 @@ const PARTS = {
   lining: { color: "#f3ead9", neckCm: 2, armCm: 1.2, hemCm: 1.5, lines: [{ from: [0, 0.1], to: [0, 0.9] }] },
 };
 const at = ({ pos, cols }, r, c) => pos.slice((r * cols + c) * 3, (r * cols + c) * 3 + 3);
+const PAST = 0.008; // 끈의 옆이 밑단을 넘어도 되는 거리(m). 도톰하게 솟은 버클은 비스듬히 재면 조금 넘어 보인다
 const far = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
 
 for (const dog of DOGS)
@@ -63,5 +65,22 @@ for (const dog of DOGS)
       }
       // 털: 목, 밑단, 앞다리 구멍 둘, 등솔기 한 줄, 벨크로 면
       assert.equal(parts.filter(({ fur }) => fur).length, 6, name);
+    }
+  });
+
+for (const dog of DOGS)
+  test(`${dog}: 배 끈이 밑단 밖으로 삐져나오지 않는다`, () => {
+    const body = readBody(dog),
+      belted = withKind(JSON.parse(readFileSync(new URL("../product-clothes/neckwarmer-padding-gray/item.json", PUBLIC))));
+    for (const size of belted.sizes) {
+      const { parts } = tubeOf(body, belted, size),
+        webs = parts.filter(({ how, fur }) => how[0] === 3 && !fur),
+        column = (c) => Math.round(c) % COLS,
+        hem = new Float32Array(COLS).fill(Infinity); // 둘레의 칸마다 밑단의 자리. 몸의 자리 s는 목 쪽으로 갈수록 크다
+      for (const { net, limb, s, c } of parts)
+        if (net && !limb) s.forEach((at, v) => (hem[column(c[v])] = Math.min(hem[column(c[v])], at)));
+      assert.ok(webs.length, `${size.sizeLabel}: 끈이 없다`);
+      const past = Math.max(...webs.flatMap(({ s, c }) => s.map((at, v) => hem[column(c[v])] - at)));
+      assert.ok(past < PAST, `${size.sizeLabel}: 끈이 밑단을 ${(past * 1000).toFixed(1)}mm 넘었다`);
     }
   });

@@ -13,7 +13,7 @@ const UNDER = 0.003; // 옷 밑의 털은 옷에 닿기 이만큼 전에 자른�
 /**
  * @param shapes 자세마다 { now: 뼈마다의 행렬, grid: 그 자세의 옷(cloth-grid.js) }. lick, reach, push, kick(moves.js)
  * @param rims 서 있을 때 옷이 열린 가장자리의 점들
- * @returns 털 한 올의 [핥을 때, 다리가 앞으로 갔을 때, 뒤로 갔을 때 잘리는 정도, 따라가는 다리의 번호]를 out[b]부터 적는 함수. 서 있을 때 잘리는 정도(hide)가 기본이다
+ * @returns 털 한 올이 [핥을 때, 걷는 다리가 앞으로 갔을 때, 몸 밑을 지날 때, 뒤로 갔을 때] 잘리는 정도를 out[b]부터 적는 함수. 서 있을 때 잘리는 정도(hide)가 기본이다
  */
 export function furMoves(body, { lick, reach, push, kick }, rims) {
   const S = body.scale,
@@ -26,6 +26,8 @@ export function furMoves(body, { lick, reach, push, kick }, rims) {
       return other < 0 ? names.indexOf(name) : other;
     }), // 오른쪽 뼈마다 왼쪽의 짝
     A = new Float32Array(12),
+    ahead = [reach, kick, push], // 다리가 앞으로 갔을 때, 몸 밑을 지날 때, 뒤로 갔을 때(moves.js와 같은 순서). 앞다리 쪽
+    astern = [push, reach, kick], // 뒷다리 쪽
     a = [0, 0, 0],
     q = [0, 0, 0];
   /** 뼈를 따라 옮긴다 */
@@ -79,20 +81,21 @@ export function furMoves(body, { lick, reach, push, kick }, rims) {
     const front = P[2] > middle,
       left = P[0] >= 0,
       i = b / 4;
-    out[b] = out[b + 1] = out[b + 2] = hide;
-    out[b + 3] = (front ? 0 : 2) + (left ? 0 : 1);
+    out[b] = out[b + 1] = out[b + 2] = out[b + 3] = hide;
     const far = hide < 255 ? Math.min(NEAR * S, len + REACH * S) : NEAR * S;
     if ((rim ?? rimDistance(rims, P[0], P[1], P[2])) > far) return;
     // 나중에 더 심은 털(animated/grow.js)은 바로 옆의 따라 한 털과 거의 같은 자리에서 잘린다
     if (fur.like && i >= fur.n - fur.like.length) {
       const from = fur.like[i - fur.n + fur.like.length] * 4;
-      for (let k = 0; k < 3; k++) out[b + k] = out[from + k] && Math.min(255, out[from + k] + BESIDE);
+      for (let k = 0; k < 4; k++) out[b + k] = out[from + k] && Math.min(255, out[from + k] + BESIDE);
       return;
     }
     const leave = LEAVE[hide < 255 ? 1 : 0] * S;
     out[b] = cutAt(lick, b, P, N, len, leave);
-    out[b + 1] = cutAt(front ? reach : push, b, P, N, len, leave, left ? 1 : -1);
-    out[b + 2] = cutAt(front ? push : kick, b, P, N, len, leave, left ? 1 : -1);
+    // 걷는 동안은 셋 가운데 가장 많이 잘리는 쪽으로 그리므로(dog.js의 hidden), 이미 안 보이면 더 볼 것이 없다
+    const steps = front ? ahead : astern;
+    for (let k = 0; k < 3; k++)
+      out[b + 1 + k] = k && out[b + k] === 255 ? 255 : cutAt(steps[k], b, P, N, len, leave, left ? 1 : -1);
   };
 }
 
