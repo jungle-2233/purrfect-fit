@@ -789,6 +789,10 @@ def test_empty_change_alone_does_not_block_a_followup_reply(db, dog, monkeypatch
                 pet_id=dog.id, session_id=chat.session_id, message="어떤 기준으로 골라?",
             ), model=FunctionModel(respond))
             assert response.reply == "사이즈와 재고를 확인해요."
+            assert not response.table
+            assert response.measurements.chest_cm == dog.chest_cm
+            restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+            assert restored.measurements == response.measurements
             assert len(calls) == 2
         finally:
             async with chat_store._open_store(write=True) as store:
@@ -1113,9 +1117,14 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
         await chat_store.save_chat(chat, {"table": table.model_dump(mode="json")})
         sessions = {sid}
         try:
-            await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+            waiting = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
                 pet_id=dog.id, session_id=sid, message="요즘 홀쭉해졌어",
             ), model=FunctionModel(respond))
+            assert waiting.measurements.chest_cm is None
+            assert waiting.table[0].previous_chest and waiting.table[0].chest_cm == 40
+            assert (await agent.read_chat_session(dog.user_id, dog.id, sid)).measurements == (
+                waiting.measurements
+            )
             change, = read_changes(db, dog.user_id, dog.id, sid).changes
             assert change.kind == "weight_loss" and not change.is_saved
             assert change.quote == "홀쭉해졌어"
@@ -1133,6 +1142,7 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
                     happened_on=datetime.now(KST).date(),
                 ))
                 result = await agent.read_chat_session(dog.user_id, dog.id, sid)
+                assert result.measurements.chest_cm == chest
                 assert (result.table[0].cards[0].bucket == "recommended") == (chest == 38)
             assert result.table[0].selected_id is None
             # 카드에서 입력한 실측을 대화로 정정해도 측정일과 복원 후 판정은 유지된다.
@@ -1141,6 +1151,8 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
             ), model=FunctionModel(respond))
             restored = await agent.read_chat_session(dog.user_id, dog.id, sid)
             assert corrected.table == restored.table
+            assert corrected.measurements == restored.measurements
+            assert restored.measurements.chest_cm == 38
             assert restored.table[0].chest_cm == 38 and not restored.table[0].previous_chest
             assert not read_changes(db, dog.user_id, dog.id, sid).remeasure
             assert dog.chest_cm == 40

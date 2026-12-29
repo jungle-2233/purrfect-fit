@@ -207,7 +207,17 @@ class ShoppingResults(ApiModel):
     excluded: list[ShoppingProduct]
 
 
+class SessionMeasurements(ApiModel):
+    """현재 판정에 쓰는 치수. 재측정 전의 참고값은 상품별 미리보기에만 둔다."""
+
+    neck_cm: float | None
+    chest_cm: float | None
+    back_cm: float | None
+    weight_kg: float | None
+
+
 class ShoppingTurnResponse(ApiModel):
+    measurements: SessionMeasurements
     replacement: Replacement | None = None
     table: list[ShoppingRow] = Field(default_factory=list)
     status: Literal["evaluated", "clarification"]
@@ -226,6 +236,7 @@ class ChatMessageView(ApiModel):
 
 
 class ChatSessionView(ApiModel):
+    measurements: SessionMeasurements
     table: list[ShoppingRow] = Field(default_factory=list)
     session_id: UUID
     pet_id: UUID

@@ -51,6 +51,7 @@ from app.recommendations.schemas import (
     EvaluatedProductView,
     RecommendationResultView,
     Replacement,
+    SessionMeasurements,
     ShoppingResults,
     ShoppingRow,
     ShoppingTurnRequest,
@@ -1281,6 +1282,7 @@ async def run_shopping_turn(
             ("stock" if stock else "table"): journey.model_dump(mode="json"),
         })
         return ShoppingTurnResponse(
+            measurements=SessionMeasurements.model_validate(pet),
             status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
             reply=reply, table=table, replacement=_replacement_view(stock) if stock else None,
             active_conditions=condition_labels(previous.scope, categories),
@@ -1406,6 +1408,7 @@ async def _build_turn_response(
     result = answer.result
     replacement = _replacement_view(stock) if stock and result else None
     return ShoppingTurnResponse(
+        measurements=SessionMeasurements.model_validate(context.session_pet),
         table=table, replacement=replacement,
         status="evaluated" if result else "clarification",
         pet_id=context.pet_id, session_id=chat.session_id, reply=answer.reply,
@@ -1463,6 +1466,7 @@ async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> Ch
         limits = SearchState.model_validate(chat.metadata).retained_ingredients()
         table, _ = await to_thread(_read_table, context, journey, limits)
     return ChatSessionView(
+        measurements=SessionMeasurements.model_validate(pet),
         table=table,
         session_id=session_id,
         pet_id=pet_id,
