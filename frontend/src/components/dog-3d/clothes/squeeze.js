@@ -1,5 +1,6 @@
 // 작은 옷이 몸을 조이는 모습. 옷 밑의 살과 털은 눌려 들어가고, 눌린 만큼 옷 가장자리 바로 밖이 볼록하게 밀려 나온다.
 import { blur, clamp, COLS, length3, mix, smooth } from "./grid.js";
+import { makeNearSkin, skinNormals } from "./near-skin.js";
 
 const MOST = 0.015; // 살이 눌려 들어가는 깊이의 한도(m)
 const STRETCH = 1.02; // 옷감이 늘어나 주는 정도. 그래도 모자라면 살이 눌린다
@@ -12,6 +13,7 @@ export const PRESS = 0.024;
 export const REACH = 0.065;
 const STEEP = 2; // 화면으로 보내는 기울기의 한도. dog.js의 SKIN_VERT와 같다
 const STEP = 0.003; // 기울기를 재는 간격(m)
+const CELL = 0.006; // 털 밑의 살을 찾는 칸의 크기(m)
 
 /** 줄마다 살이 눌려 들어가는 깊이(m). wants = 옷의 둘레, bare = 털을 다 눌렀을 때의 몸 둘레 */
 export function dents(wants, bare, scale) {
@@ -57,6 +59,8 @@ export function squeeze(body, { deep, share, rows, sAt, hole, top, legged = () =
     { bone, wgt, nor } = body.dog.skin,
     pos = body.pos.slice(),
     marks = new Int8Array((pos.length / 3) * 4),
+    ways = skinNormals(body.dog.skin),
+    under = makeNearSkin(body.pos, ways, Array.from({ length: pos.length / 3 }, (_, v) => v), CELL),
     dent = (x, y, z) => {
       const at = body.polar(x, y, z);
       return body.read(press, at[0], at[1]);
@@ -77,22 +81,33 @@ export function squeeze(body, { deep, share, rows, sAt, hole, top, legged = () =
     return (1 - smooth(0.008, 0.03, (r - body.read(body.R, s, c)) / S)) * (1 - free / 255);
   };
   /**
-   * 털의 뿌리 p를 살과 함께 옮기고, 털의 점들 P(뿌리에서 잰 자리)를 부푼 살을 따라 굽힌다. n = 겉을 보는 방향
+   * 털의 뿌리 p를 옮기고, 털의 점들 P(뿌리에서 잰 자리)를 부푼 살을 따라 굽힌다. n = 털이 빛을 받는 방향
+   * dog.js는 뿌리를 n으로 옮기지만 n은 살이 옮겨 가는 방향과 15도쯤 다르다. 그만큼 어긋난 짧은 털은 살에 묻히므로 점들을 살 쪽으로 되돌린다
    * @returns 옮긴 거리(-127~127). dog.js가 털의 뿌리를 이만큼 옮긴다
    */
   const pushHair = (p, P, n, bones, wgts, o) => {
     const part = partOf(p, bones, wgts, o);
     if (part < 0.01) return 0;
-    const go = dent(p[0], p[1], p[2]);
-    let [wasX, wasY, wasZ, nowX, nowY, nowZ] = [0, 0, 0, 0, 0, 0];
+    const go = dent(p[0], p[1], p[2]),
+      mark = whole((go * part) / (PRESS * S)),
+      far = (mark * PRESS * S) / 127,
+      v = under.find(p[0], p[1], p[2]) * 3,
+      [ux, uy, uz] = v < 0 ? n : [ways[v], ways[v + 1], ways[v + 2]], // 뿌리 밑의 살이 옮겨 가는 방향
+      dx = (ux - n[0]) * far,
+      dy = (uy - n[1]) * far,
+      dz = (uz - n[2]) * far;
+    let [wasX, wasY, wasZ] = P,
+      nowX = (P[0] += dx),
+      nowY = (P[1] += dy),
+      nowZ = (P[2] += dz);
     for (let k = 3; k < P.length; k += 3) {
       const x = P[k],
         y = P[k + 1],
         z = P[k + 2],
         up = (dent(p[0] + x, p[1] + y, p[2] + z) - go) * part,
-        toX = x + n[0] * up - nowX,
-        toY = y + n[1] * up - nowY,
-        toZ = z + n[2] * up - nowZ,
+        toX = x + dx + ux * up - nowX,
+        toY = y + dy + uy * up - nowY,
+        toZ = z + dz + uz * up - nowZ,
         same = length3(x - wasX, y - wasY, z - wasZ) / (length3(toX, toY, toZ) || 1); // 털의 길이는 그대로다
       wasX = x;
       wasY = y;
@@ -101,8 +116,7 @@ export function squeeze(body, { deep, share, rows, sAt, hole, top, legged = () =
       nowY = P[k + 1] = nowY + toY * same;
       nowZ = P[k + 2] = nowZ + toZ * same;
     }
-    const mark = whole((go * part) / (PRESS * S));
-    for (let a = 0; a < 3; a++) p[a] += (n[a] * mark * PRESS * S) / 127;
+    for (let a = 0; a < 3; a++) p[a] += n[a] * far;
     return mark;
   };
   for (let v = 0; v < pos.length / 3; v++) {
