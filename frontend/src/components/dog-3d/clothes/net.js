@@ -141,14 +141,16 @@ export function follow(sewn, net, parts = []) {
   const all = Array.from(net.ids.keys()).filter((n) => !net.open[n]),
     find = nearest(net.pos, all);
   // 버클처럼 딱딱한 부품은 모든 점이 가운데와 똑같이 옮겨 가야 휘지 않는다
-  const stiff = new Map();
+  const stiff = new Map(),
+    still = new Set(); // 머리에 쓴 모자는 옷감에 끌려가지 않고 뼈만 따라간다
   let first = 0;
-  for (const { pos, stiff: middle } of parts) {
+  for (const { pos, stiff: middle, still: alone } of parts) {
     if (middle) for (let v = first; v < first + pos.length / 3; v++) stiff.set(v, middle);
+    if (alone) for (let v = first; v < first + pos.length / 3; v++) still.add(v);
     first += pos.length / 3;
   }
   for (let v = 0; v < total; v++) {
-    if (done[v]) continue;
+    if (done[v] || still.has(v)) continue;
     const middle = stiff.get(v);
     if (middle && middle === stiff.get(v - 1)) {
       // 같은 부품의 앞 점과 가운데가 같으므로 찾은 것도 같다

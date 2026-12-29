@@ -107,21 +107,22 @@ uv pip install -r requirements.txt
 
 | 부품(`parts`) | 적는 값 |
 | --- | --- |
-| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색, `ears` 귀(`shape`는 `round`, `pointed`, `long`) |
+| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색, `ears` 귀(`shape`는 `round`, `pointed`, `long`), `worn` 머리에 쓴 모습(강아지의 귀는 모자 안에 들어간다), `plush` 모자에 단 뿔·방울·리본 |
 | `lapel` 카라 | `leafCm` 길이, `pointCm` 뾰족한 정도, `open` 벌어지는 쪽(`front`, `back`), `fluffy` 양털, `color` |
 | `skirt` 치맛단 | `lengthCm` 길이, `full` 풍성한 정도, `color`, `lace` 레이스 |
 | `pockets` 주머니 | `atCm`, `widthCm`, `heightCm`, `flapCm` 덮개, `color` |
-| `buttons` 단추 | `atCm`, `widthCm`, `color` |
-| `zipper` 지퍼 | `on`(`back`, `belly`), `fromCm`, `toCm`, `neck` 세운 목 끝까지 올라가는지, `tapeColor`, `metalColor`, `toothMm` 이의 간격 |
+| `buttons` 단추 | `atCm` 또는 사이즈마다 길이가 다른 옷이면 `atShare`(옆으로 cm, 목솔기 0 ~ 밑단 1), `on`(`back`, `belly`), `widthCm`, `color` |
+| `zipper` 지퍼 | `on`(`back`, `belly`), `fromCm`, `toCm`, `neck` 세운 목 끝까지 올라가는지, `tapeColor`, `metalColor`, `toothMm` 이의 간격, `fromShare`·`toShare` 등 길이의 몫으로 적는 자리, `pullAt` 손잡이가 있는 끝(`neck`, `hem`) |
 | `ring` 하네스 고리 | `atCm`, `kind`(`d` 반달, `a` 세모), `widthCm`, `wireMm` 굵기, `turnDeg`, `metalColor`, `leatherColor`(가죽 띠가 `raised`에 따로 있으면 `null`) |
 | `straps` 끈과 버클 | 끈마다 `on`(`back`, `belly`), `atCm`, `turnDeg` 방향, `widthCm`, `lengthCm`, `color`, `buckles`(`kind`는 눌러 푸는 `release`, 길이 조절 고리 `slide`). 휘어서 지나가면 자리와 길이 대신 `path` |
 | `raised` 사진 속 부품을 도톰하게 | 조각마다 `path` 지나는 길 또는 `at` 가운데와 `longCm`, `wideCm` 폭, `thickMm` 두께, `shape`(`flat` 가죽 띠·라벨·단추, `cord` 몰딩), `hard` 매끈한지, `cut` 따로 떼어 둔 사진, `color` 사진 대신 쓰는 색 |
+| `plush` 튀어나온 조각 | 날개, 가방, 뿔, 방울, 와펜마다 `at` 붙은 자리, `outline` 테두리(cm), `thickMm` 두께, `standDeg` 옷에서 일어선 각도, `cut` 사진, `color`, `fur` 털, `details` 위에 얹은 것. 방울은 테두리 대신 `ballCm`, `stalkCm` |
 | `velcro` 벨크로 덮개 | 덮개마다 `on`, `atCm`, `turnDeg`, `lengthCm`, `widthCm`, `color`, `loopCm` 덮개 밖으로 보이는 벨크로 |
 | `lining` 털 안감 | `color`, `mm` 털 길이, `curl`, 겉으로 넘어온 폭 `neckCm`·`armCm`·`hemCm`(0이면 안쪽 털만 보인다), `lines` 솔기에 드러난 털 줄 |
-| `frill` 프릴 | `edge` 자리(`strap` 어깨끈, `neck` 목둘레), `lengthCm`, `full`, `color`, `lace` |
+| `frill` 프릴 | `edges` 자리들(`strap` 어깨끈, `neck` 목둘레, `hem` 밑단), `lengthCm`, `full`, `color`, `lace` |
 | `cords` 조임끈 | `at` 다는 자리(`neck`, `cuff`, `hem`), `color` 끈과 스토퍼 색, `metalColor` 구멍 색 |
 
-`raised`, `straps`, `ring`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `raised.js`, `buckle.js`, `hardware.js`, `velcro.js`, `lining.js`, `frill.js` 위쪽 설명에 있다.
+`raised`, `plush`, `straps`, `ring`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `raised.js`, `buckle.js`, `hardware.js`, `velcro.js`, `lining.js`, `frill.js`, `plush.js` 위쪽 설명에 있다.
 
 사진에 이미 찍힌 단추나 주머니와 겹치면 `null`로 빼거나 자리를 사진에 맞춘다.
 
@@ -180,6 +181,7 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 | `src/doubt.py` | 찾은 몸판이 옷처럼 안 생겼으면 멈추기 |
 | `src/cutout.py`, `src/outline.py`, `src/snap.py` | 옷 자리 찾기, AI가 짚은 점을 실제 가장자리와 솔기에 맞추기 |
 | `src/parts.py`, `src/folded_hood.py` | 종류와 부품을 3D 값으로 바꾸기, 접힌 모자에서 옷감 떼기 |
+| `src/pieces.py` | 날개·방울·가방처럼 튀어나온 조각, 지퍼, 단추, 끈을 부품으로 바꾸고 밑의 그림 지우기 |
 | `src/two_sides.py`, `src/side_view.py`, `src/surface.py` | 등·배 사진이나 옆모습 사진을 몸통에 감는 무늬 그림으로 펴기 |
 | `src/cover.py`, `src/motifs.py`, `src/stripes.py` | 소매나 구멍에 가린 자리 채우기, 한 번만 나오는 그림 찾기, 가로줄 맞추기 |
 | `src/same_shape.py`, `src/dye.py` | 다른 색 사진에서 같은 자리 찾기, 다른 색의 배 쪽 사진을 물들이기 |
