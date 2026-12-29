@@ -64,8 +64,8 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
       <div className="flex flex-col justify-center gap-5 px-6 py-7 md:px-9 md:py-9">
         <div className="pr-12">
           {title[1] && <p className="mb-1 text-[13px] text-foreground-muted">{item.name}</p>}
-          <h2 role={role} className="text-[28px] leading-[1.22] font-extrabold tracking-[-0.03em] break-keep md:text-[34px]">
-            {title[0]}{title[1] && <><br />{title[1]}</>}
+          <h2 role={role} className="text-[28px] leading-[1.22] font-extrabold tracking-[-0.03em] text-balance break-keep md:text-[34px]">
+            {title.filter(Boolean).join(" ")}
           </h2>
         </div>
         {points.length > 0 && <ul className="space-y-3">{points.map((point) => <PointRow key={point.text} {...point} />)}</ul>}
