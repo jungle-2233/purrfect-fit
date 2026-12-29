@@ -17,6 +17,7 @@ import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { TryOnBar } from "../try-on/TryOnBar";
 import { useTryOn } from "../try-on/useTryOn";
+import type { HomeProduct } from "../types";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
@@ -68,7 +69,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const samples = useMemo(() => pickHomeProducts(fetchRecommendations({
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
   })), [pet]);
-  const allClothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
+  const allClothes: HomeProduct[] = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
   const clothes = pickStageClothes(allClothes);
   // 3D 옷이 아직 없으면 바로 벗겨지지만, 누른 옷의 이름과 상품 화면으로 가는 길은 남겨 둔다.
   // 다른 화면에서 입고 온 옷은 아래 목록에 없을 수 있어 전체에서 찾는다.
