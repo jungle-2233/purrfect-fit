@@ -3,12 +3,13 @@
 import Form from "next/form";
 import Link from "next/link";
 import { CartLink } from "./CartLink";
+import { StoreIcon } from "./icons";
 import { Logo } from "./Logo";
 import { MyMenu } from "./MyMenu";
 import { NotificationMenu } from "./NotificationMenu";
 import { PetMenu } from "./PetMenu";
 
-/** isText: 콩이 화면, 마이페이지, 아이 프로필에서 쓰는, 검색창 없이 글자 메뉴만 있는 모양 */
+/** isText: 콩이 화면, 마이페이지, 아이 프로필에서 쓰는, 검색창 없이 배경이 비치는 모양 */
 export function ShopHeader({ query = "", isText = false }) {
   if (isText) return <TextHeader />;
 
@@ -45,17 +46,17 @@ export function ShopHeader({ query = "", isText = false }) {
   );
 }
 
-/** 배경이 비치므로, 쓰는 화면이 이 높이(108px, md부터 76px)만큼 위로 올려 배경색을 채운다. */
+/** 배경이 비치므로, 쓰는 화면이 이 높이(76px)만큼 위로 올려 배경색을 채운다. */
 function TextHeader() {
   return (
-    <header className="relative z-40 h-[108px] w-full md:h-[76px]">
-      <div className="mx-auto flex h-full max-w-[1440px] flex-wrap content-center items-center justify-between gap-x-1 px-4 sm:px-6 md:flex-nowrap xl:px-[120px]">
+    <header className="relative z-40 h-[76px] w-full">
+      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-6 xl:px-[120px]">
         <Logo />
-        <Link href="/shop" className="flex min-h-11 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap text-foreground hover:bg-white/60 max-md:-mr-3 md:ml-auto md:px-4">
-          쇼핑몰로 가기
-        </Link>
-        <nav aria-label="내 메뉴" className="flex items-center gap-1 text-[15px] font-semibold whitespace-nowrap text-foreground max-md:w-full max-md:justify-between max-md:[&>:first-child]:-ml-3 max-md:[&>:first-child]:min-w-0 [&>:last-child]:shrink-0">
-          <PetMenu isText />
+        <nav aria-label="내 메뉴" className="flex items-center text-[15px] font-semibold whitespace-nowrap text-foreground md:gap-1">
+          <Link href="/shop" aria-label="쇼핑몰로 가기" title="쇼핑몰로 가기" className="grid size-11 place-items-center rounded-full hover:bg-white/60">
+            <StoreIcon className="size-[22px] text-brand" />
+          </Link>
+          <NotificationMenu isText />
           <MyMenu isText />
           <CartLink isText />
         </nav>
