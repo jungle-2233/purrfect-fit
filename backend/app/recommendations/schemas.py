@@ -46,6 +46,7 @@ class SizeJudgmentView(ShoppingSize):
 class ShoppingAllergy(ApiModel):
     status: AllergyStatus
     registered_status: Literal["unknown", "none", "has"] | None = None
+    checked_allergies: list[str] = Field(default_factory=list)
     matched_ingredients: list[str] = Field(default_factory=list)
     unknown_ingredients: list[str] = Field(default_factory=list)
     reason_code: Reason | None = None
@@ -54,6 +55,7 @@ class ShoppingAllergy(ApiModel):
 
 class AllergyJudgmentView(ShoppingAllergy):
     registered_status: Literal["unknown", "none", "has"] | None = Field(default=None, exclude=True)
+    checked_allergies: list[str] = Field(default_factory=list, exclude=True)
     reason_code: Reason | None = Field(default=None, exclude=True)
     checked_exclusions: list[str] = Field(default_factory=list, exclude=True)
     reason: str

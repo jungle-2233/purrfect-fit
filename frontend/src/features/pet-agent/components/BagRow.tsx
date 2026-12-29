@@ -2,7 +2,7 @@ import { AssetImage } from "@/components/AssetImage";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
-import { ALLERGY_PROMPT, cardReasons } from "../recommendationPanel";
+import { cardReasons, cardSummary } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
 
@@ -22,12 +22,11 @@ interface BagRowProps {
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
-  const notes = cardReasons(item, needsCheck);
-  const shownNotes = notes.filter((note) => note !== ALLERGY_PROMPT); // 목록 위에서 한 번만 안내한다
+  const { badge, notes } = cardSummary(item, needsCheck);
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
-    ...(needsCheck ? { check: "1", checkAction: notes.join(" ") } : {}),
+    ...(needsCheck ? { check: "1", checkAction: cardReasons(item, needsCheck).join(" ") } : {}),
   };
 
   return (
@@ -36,8 +35,18 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
         <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
         <div className={`flex min-w-0 flex-1 flex-col gap-1 ${pick ? "pr-9" : ""}`}>
           <p className="text-[14px] font-bold leading-[1.35] text-foreground">{item.name}</p>
-          {shownNotes.map((note) => (
-            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === shownNotes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
+          {badge && (
+            <p className={`flex items-center gap-1 self-start rounded-full px-2.5 py-1 text-[12px] leading-[1.4] font-bold ${badge.isSafe ? "bg-safe-soft text-safe" : "bg-warn-soft text-warn"}`}>
+              {badge.isSafe && (
+                <svg aria-hidden viewBox="0 0 18 18" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m3.5 9.5 3.6 3.6 7.4-8" />
+                </svg>
+              )}
+              {badge.text}
+            </p>
+          )}
+          {notes.map((note) => (
+            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
           ))}
           <p className="mt-auto text-[15px] font-bold tabular-nums">{won(item.price)}</p>
         </div>

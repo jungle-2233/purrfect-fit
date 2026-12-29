@@ -38,6 +38,8 @@ export interface ShoppingProduct {
     status: "safe" | "has" | "unknown" | "not_applicable";
     registeredStatus: "unknown" | "none" | "has" | null;
     reasonCode: "pet_allergy_unknown" | "no_ingredients" | "unlisted_allergy" | "unread_ingredient" | "egg_with_chicken" | null;
+    /** 이 상품에 없다고 확인한 알레르기 원료. 대화에서 말한 것도 들어 있다 */
+    checkedAllergies: string[];
     checkedExclusions: string[];
     matchedIngredients: string[];
   };
