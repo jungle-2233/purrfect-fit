@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { Noto_Sans_KR } from "next/font/google";
-import { ShopHeader } from "./ShopHeader";
 
 const notoSansKr = Noto_Sans_KR({ subsets: ["latin"] });
 
@@ -8,14 +7,11 @@ const notoSansKr = Noto_Sans_KR({ subsets: ["latin"] });
 const colors =
   "[--brand:#4a2f27] [--chip:#f0dfd3] [--danger:#c4281f] [--field:#fcf8f5] [--line:#ebe3dd] [--notice:#f3e6dd] [--page:#f6ebe1] [--sub:#6b5d57]";
 
+/** 헤더는 app/(text-header)/layout.tsx가 붙인다. 글꼴과 색이 헤더에 닿지 않게 본문만 감싼다. */
 export function ShopLayout({ children }: { children: ReactNode }) {
   return (
-    <>
-      {/* 메인과 똑같이 보이도록 이 레이아웃의 글꼴과 색 밖에 둔다. */}
-      <ShopHeader isText />
-      <div className={`${notoSansKr.className} ${colors} flex-1 -mt-[76px] bg-(--page) pt-[76px] text-[#2a211e]`}>
-        <main className="mx-auto max-w-[1240px] px-5 pt-5 pb-16">{children}</main>
-      </div>
-    </>
+    <div className={`${notoSansKr.className} ${colors} flex-1 -mt-[76px] bg-(--page) pt-[76px] text-[#2a211e]`}>
+      <main className="mx-auto max-w-[1240px] px-5 pt-5 pb-16">{children}</main>
+    </div>
   );
 }
