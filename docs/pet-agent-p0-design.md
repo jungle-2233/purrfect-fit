@@ -76,9 +76,9 @@ flowchart TD
 1. **입력 구분.** 채팅은 “응”처럼 짧아도 모델이 직전 질문과 발화 전체를 해석한다. 카드 선택·해제와 버튼 조작은 행위와 대상을 명시해 모델 호출 없이 서버가 처리한다. 현재 `useShoppingTurn()`의 `viewStock`처럼 “후보 보기”라는 문구만 보내면 채팅과 구분할 수 없다. 화면 문구를 실행 근거로 쓰지 않는다. 공통 요청 형식 변경은 정욱과 조율한다.
 2. **모델에 줄 정보.** `_profile_prompt()`에는 선택한 아이의 관련 사실과 출처를, `_turn_prompt()`에는 직전 질문·참조 상품, 현재 요청과 다른 고정 품목 요약, 이번 적용값·저장 여부, 관련된 후보의 근거와 불확실성을 담는다. 최근 선택이 오래된 대화 문장보다 우선한다. 전체 클릭 이력·모든 후기·무관한 카드 설명은 생략한다. 상품명과 후기는 데이터로만 취급한다.
 3. **모델의 판단.** 발화가 추가·좁히기·대체·정정·질문 중 무엇인지, 어느 품목에 대한 것인지, 답을 기다려야 하는 정보가 무엇인지 판단한다. “이 조끼”가 여러 후보를 가리킬 수 있으면 카드 선택을 요청한다. 소유권·가격·재고·승인 여부·저장 성공을 모델 문장으로 확정하지 않는다.
-4. **조회와 판정.** `search_products()`는 `SearchRequest`를 `prepare_search()`로 검증한다. 원문 인용이 이번 발화에 실제로 있는지 확인하고, 등록 코드·금액 범위·조건 충돌·기존 제한을 검사한다. 태그나 그레인프리의 동의어, 부정 표현, 한국어 금액을 서버가 다시 해석하지 않는다. 잘못된 인자는 모델에 돌려주고, 미등록 원료나 조건 충돌은 검색을 보류하고 묻는다. `_observe_search()`는 실제 상품을 판정한다. `retry_search()`에서도 제한을 유지하며 `compare_products()`와 `product_detail()`은 해당 요청에 노출한 후보만 참조한다.
+4. **조회와 판정.** 첫 `search_products()`에서 `prepare_search()`가 원문 인용과 등록 코드·금액 범위·조건 충돌을 확인한다. 발화의 의미와 탐색 전략은 모델이 정한다. 잘못된 인자는 모델에 돌려주고, 미등록 원료나 조건 충돌은 검색을 보류하고 묻는다. 추가 `search_products()`는 확정 조건을 유지한다. `query`, `tags`, `preferred_category`는 해당 조회에서만 쓴다. `compare_products()`와 `product_detail()`의 번호는 마지막 조회 기준이다.
 5. **최종 선택과 표시.** `validate_product_ids()`가 모델이 고른 상품을 검사한다. `_finish_turn()`은 허용 후보를 모델이 정한 순서로 조립한다. 가격·판정·실제 담김은 서버 데이터로 표시한다. `ShoppingAnswer.reply`는 설명이며 문장 전체의 정확성을 이 검사로 보장할 수 없다. 질문 목적도 문구에서 추론하지 않는다.
-6. **저장과 복원.** `store_turn()`과 `save_chat()`에는 최신 대화와 유효한 품목 변경만 저장한다. `read_chat_session()`은 선택한 옵션의 현재 상태를 재확인한다. 조회만으로 새 제안이나 담기 권한을 만들지 않는다.
+6. **저장과 복원.** `store_turn()`은 `Conversation`의 도구 호출과 결과를 보존한다. `Chat.visible_messages()`는 실제 발화와 서버가 확정한 안내만 표시한다. `read_chat_session()`은 표에 남은 상품을 다시 판정한다. 과거 실행 기록은 추천·교체 권한을 부여하지 않는다.
 
 ### 서버 검증을 확장하는 기준
 
@@ -88,7 +88,7 @@ flowchart TD
 |---|---|---|
 | 검색 요청 | `prepare_search()`가 인용 출처, 조건 조합, 기존 제한을 대조한다. | 잘못된 인자는 모델이 수정하고 충돌은 사용자에게 확인한다. |
 | 실제 상품 | `evaluate_shopping_turn()`과 `find_stock_alternatives()`가 프로필과 상품·옵션을 대조한다. | 확인 필요와 제외는 이유를 남긴다. 조회 장애는 별도 오류로 처리한다. |
-| 최종 추천 | `answer_validation.py`의 `recommendation_candidates()`가 공개 범위를 정한다. `resolve_recommendations()`는 그 범위에서 중복 없이 서버 상품을 반환한다. | `InvalidProductSelection`은 `validate_product_ids()`에서 `ModelRetry`로 변환한다. 사용자 선택으로 전제가 달라진 경우는 5장의 지연 결과 정책을 따른다. |
+| 최종 추천 | `answer_validation.py`의 `update_candidates()`가 이번 턴에 공개한 추천 후보를 모으고 재판정에서 탈락한 상품을 지운다. `resolve_recommendations()`는 현재 `available_ids`에서 중복 없이 서버 상품을 반환한다. | `InvalidProductSelection`은 `validate_product_ids()`에서 `ModelRetry`로 변환한다. 정상 0건과 확인 필요 판정은 그대로 반환한다. |
 | 승인 | `ShoppingAnswer.is_unconditional_acceptance()`가 상충하는 질문·조건을 걸러낸다. `StockSearch.consume_question()`이 직전 질문을 꺼내고 `PendingStockQuestion.matches_replacement()`가 최신 후보와 대조한다. | 대상·옵션·가격·판정 조건이 바뀌면 승인하지 않는다. 실행 성공은 정욱의 실제 반영 결과로만 알린다. |
 
 **확장 예:** 비교용 후보를 더 노출할 때는 `recommendation_candidates()`만 조정한다. 교체 유효 조건이 늘면 제안 시점에 그 근거를 보관하고 재조회에서 같은 근거를 산출해 대조한다. 실측 부위가 늘면 `ShoppingAnswer.measurement_target`과 해당 부위의 판정 규칙을 확장한다. 단순히 분기가 많다는 이유로 모든 규칙을 공통 실행기에 등록하지 않는다.
