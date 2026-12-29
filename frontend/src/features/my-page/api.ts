@@ -26,9 +26,9 @@ export type ReviewChange = { answers: Record<string, string>; rating: number; co
 export type NewReview = { orderItemId: string; petId: string; answers: Record<string, string>; rating: number; content: string | null };
 
 /** 내 주문을 최근 것부터 10건 받는다. before에 마지막 주문 번호를 넣으면 그다음을 받는다. */
-export async function fetchMyOrders(before?: string): Promise<{ orders: MyOrder[]; hasMore: boolean }> {
+export async function fetchMyOrders(before?: string, signal?: AbortSignal): Promise<{ orders: MyOrder[]; hasMore: boolean }> {
   const query = before ? `?${new URLSearchParams({ before })}` : "";
-  const { orders, hasMore } = await apiRequest<OrderPageResponse>(`/api/orders${query}`);
+  const { orders, hasMore } = await apiRequest<OrderPageResponse>(`/api/orders${query}`, { signal });
   return {
     orders: orders.map((order) => ({ ...order, items: order.items.map(({ orderItemId, ...item }) => ({ id: orderItemId, ...item })) })),
     hasMore,
