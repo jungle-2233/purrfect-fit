@@ -31,7 +31,7 @@ export function ScrollList({ scroll = true, className = "", children, ...props }
     const list = ref.current;
     if (!list) return;
     // 끝에 닿으면 버튼이 사라지므로 포커스를 새로 보일 상품으로 옮겨 둔다.
-    const next = hiddenRows(list)[0]?.querySelector<HTMLElement>("a, button, input") ?? list;
+    const next = hiddenRows(list)[0]?.querySelector<HTMLElement>("a, button:enabled, input:enabled") ?? list;
     next.focus({ preventScroll: true });
     list.scrollBy({ top: list.clientHeight - 2 * FADE });
   }
