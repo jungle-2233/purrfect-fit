@@ -55,7 +55,7 @@ class SearchRequest(BaseModel):
     confirm_override: bool = False
     situation_quote: str | None = None
     proposed_category: str | None = Field(
-        default=None, description="추론한 상품군은 categories의 키(예: clothes).",
+        default=None, description="근거가 충분할 때만 우선 정렬할 상품군 코드. 생략 가능.",
     )
     proposed_query: str = ""
     proposed_exclusion: str | None = Field(
@@ -88,17 +88,17 @@ class SearchScope(BaseModel):
     prefer_cheaper: bool = False
 
     @property
+    def category_filter(self) -> str | None:
+        """상품군을 명시한 경우에만 조회 범위를 제한한다."""
+        return None if self.category_inferred else (self.category_code or None)
+
+    @property
     def can_change_category(self) -> bool:
-        # 원료·착용 조건은 해당 상품군의 판정만 유효하다.
-        return bool(
-            self.category_inferred and self.category_code
-            and self.category_code not in EDIBLE and not self.excluded_ingredients
-            and not self.traits and self.purpose == "general"
-        )
+        return self.category_filter is None
 
     @property
     def prefers_category(self) -> bool:
-        return self.can_change_category and bool(self.query)
+        return bool(self.category_code and self.category_inferred)
 
 
 class SearchState(BaseModel):
@@ -308,8 +308,13 @@ def prepare_search(
         )
     if request.proposed_query and not (situation or category or request.search_quote):
         raise SearchArgumentError("proposed_query의 근거를 situation_quote에 넣으세요.")
+    # 상황을 근거로 전체 상품을 탐색할 때만 필수 태그 자체를 검색 대상으로 쓴다.
+    has_tag_target = request.situation_quote and any(
+        item.kind == "product_tag" and item.priority == "required" and not item.negated
+        for item in (*pending, *current)
+    )
     if not (category or request.search_quote or inherited or request.proposed_category
-            or request.proposed_query.strip() or exclusion):
+            or request.proposed_query.strip() or exclusion or has_tag_target):
         return SearchState(
             ingredient_limits=previous.retained_ingredients(),
             awaiting_product=True, pending_conditions=[*pending, *current],
@@ -327,7 +332,7 @@ def prepare_search(
         terms.remove(old)
         scope.query = " ".join(terms)
 
-    can_replace_category = not scope.category_code or scope.can_change_category
+    can_replace_category = scope.can_change_category
     code = scope.category_code
     if category:
         code = category.code
@@ -335,11 +340,10 @@ def prepare_search(
         code = request.proposed_category
     if category or code:
         code = category_code(code, context.categories)
-    if not code and exclusion:
-        code = "clothes"
     if scope.category_code != code and not can_replace_category:
         return blocked("이전 검색과 상품 종류가 달라요. 어떤 상품을 찾을까요?")
-    scope.category_code = code
+    # 착용 기피만으로 검색하는 경우에는 의류 전용 판정을 사용한다.
+    scope.category_code = code or ("clothes" if exclusion else "")
     if category or can_replace_category:
         scope.category_inferred = bool(code and not category)
 
@@ -360,9 +364,7 @@ def prepare_search(
         scope.traits[exclusion] = False
 
     limits = previous.retained_ingredients()
-    # 추론한 상품군은 전체 카탈로그 검색과 재검색에서 먹거리를 포함할 수 있다.
-    if not code or code in EDIBLE or scope.can_change_category:
-        scope.excluded_ingredients = limits.copy()
+    scope.excluded_ingredients = limits.copy() if scope.category_filter in EDIBLE else []
 
     if reason := _apply_conditions(scope, [*pending, *current]):
         return blocked(reason)
@@ -375,4 +377,5 @@ def prepare_search(
             f"{context.pet_name} 프로필에서 피하는 특징은 ‘{', '.join(conflicts)}’이에요. "
             "이번 검색에서만 이 특징이 있는 옷을 찾아볼까요?"
         ))
-    return SearchState(scope=scope, ingredient_limits=scope.excluded_ingredients or limits)
+    limits = list(dict.fromkeys([*limits, *scope.excluded_ingredients]))
+    return SearchState(scope=scope, ingredient_limits=limits)

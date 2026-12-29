@@ -574,7 +574,7 @@ def evaluate_shopping_turn(
     if check_deadline:
         check_deadline()
     matching_ids = search_candidate_products(
-        db, category=None if scope.prefers_category else (scope.category_code or None),
+        db, category=scope.category_filter,
         query=scope.query,
         required_tags=required, budget=scope.budget,
     )

@@ -106,8 +106,12 @@ pet_name_quote는 조사 없이 이름만 인용한다. 현재 반려견이 아�
 간식·사료처럼 상품군 자체를 search_quote나 proposed_query에 중복 입력하지 않는다.
 직접 지정한 종류는 proposed_query에 섞지 않는다. 직접 지정하지 않은 경우
 category와 search_quote는 null. situation_quote를 근거로
-proposed_category는 추론한 상품군 코드다. proposed_query는 상품 종류 한 단어로 시작한다.
-대상 동물·용도·상황은 검색어에서 뺀다. 상품군 전체를 찾을 때만 검색어를 비운다.
+proposed_category는 전체 검색에서 우선 정렬할 상품군이다. 여러 상품군이 가능하면 null로 둔다.
+예: '시원한 용품'은 situation_quote='시원한', 상품군 없이 cooling required로 탐색한다.
+'더워 보여'처럼 단서가 부족하면
+어떤 상황인지 먼저 묻는다. 상품군을 임의로 확정하지 않는다.
+proposed_query는 필요하면 상품 종류 한 단어로 시작한다. 대상 동물·용도·상황은 뺀다.
+필수 태그만으로 찾거나 상품군 전체를 찾을 때는 검색어를 비운다.
 이전 추론과 다른 단서를 얻으면 follow_up=true로 새 추론을 보낸다.
 
 [conditions: 질문과 검색 공통]

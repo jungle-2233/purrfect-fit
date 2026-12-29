@@ -744,14 +744,27 @@ def load_visible_products(
 
 def build_shopping_ports(db: Session) -> DomainPorts:
     """대화에서는 구매 이력과 후기 순위를 적용하지 않고 현재 옵션을 재확인한다."""
-    aliases = load_alias_map(db)
+    aliases: dict[str, str] | None = None
+
+    def judge_allergy(
+        record: ProductRecord, pet: PetRead | None, extra: list[str],
+    ) -> AllergyResult:
+        nonlocal aliases
+        if record.detail.category not in EDIBLE or not extra:
+            return _judge_registered_allergy(record.detail, pet)
+
+        if aliases is None:
+            aliases = load_alias_map(db)
+        verdict = judge_recommendation_allergy(record, pet, extra, aliases)
+        if verdict.status == "safe" and any(normalize_name(name) not in aliases for name in extra):
+            return AllergyResult(status="unknown", reason="제외 원료를 확인할 수 없습니다.")
+        return verdict
+
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
             record, pet, check_purchase_option=True, check_boundary_option=True,
         ),
-        judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
-            record, pet, extra, aliases,
-        ),
+        judge_allergy=judge_allergy,
         read_reviews=lambda record, pet: ReviewResult(0, 0, None, None, True),
         read_purchase=lambda record: PurchaseResult(
             is_purchased=False, is_consumable=record.detail.category in CONSUMABLE_CATEGORIES,

@@ -1053,8 +1053,77 @@ def test_inferred_category_cannot_bypass_ingredient_limits():
         proposed_category="clothes", proposed_query="쿨링", situation_quote="더워",
     ), SearchState(scope=agent.SearchScope(category_code="food", query="",
                                            excluded_ingredients=["닭"])))
-    assert not state.scope.prefers_category or state.scope.excluded_ingredients == ["닭"]
+    assert state.scope.prefers_category and state.scope.can_change_category
+    assert condition_labels(state.scope, context.categories) == ["의류 우선", "쿨링"]
     assert state.retained_ingredients() == ["닭"]
+
+
+@pytest.mark.parametrize("query", ["", "쿨링"])
+def test_inferred_category_only_ranks_and_limits_apply_to_edible_candidates(
+    client, db, monkeypatch, query,
+):
+    pet = client.post("/api/pets", json={"name": "콩이", "allergyStatus": "none"}).json()
+    for category, name, raw, code in [
+        ("living", "쿨링 매트", "닭", "chicken"),
+        ("snack", "쿨링 닭", "닭", "chicken"),
+        ("snack", "쿨링 연어", "연어", "salmon"),
+    ]:
+        product = Product(name=name, category=category, brand="검증", price=3000,
+                          s3_key="test.png", tags=["cooling"])
+        db.add(product)
+        db.flush()
+        db.add(ProductOption(product_id=product.id, name="단일", sort_order=0, stock=3))
+        db.add(ProductIngredient(product_id=product.id, raw_name=raw, ingredient_code=code))
+    db.flush()
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+
+    def send(message, args, sid=None, retry=None):
+        model = shopping_model(args, retry=retry)
+        monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+        return client.post("/api/pet-agent/turns", json={
+            "petId": pet["petId"], "message": message, "sessionId": sid,
+        }).json()
+
+    first = send("닭 제외 간식", {
+        "category": {"code": "snack", "quote": "간식"},
+        "conditions": [dict(clothing_tag("닭", "닭 제외"), kind="ingredient")],
+    })
+    sid = first["sessionId"]
+    mixed = send("시원한 용품", {
+        "situation_quote": "시원한", "proposed_category": "snack", "proposed_query": query,
+        "conditions": [clothing_tag("cooling", "시원한", negated=False)],
+    }, sid)
+    assert [p["name"] for p in mixed["result"]["recommended"]] == ["쿨링 연어", "쿨링 매트"]
+    assert [p["name"] for p in mixed["result"]["excluded"]] == ["쿨링 닭"]
+    assert "닭 제외" in mixed["activeConditions"]
+
+    retried = send("더워 보여", {
+        "situation_quote": "더워", "proposed_category": "living", "proposed_query": "매트",
+    }, sid, retry={"query": "쿨링", "category": "snack"})
+    assert [p["name"] for p in retried["result"]["recommended"]] == ["쿨링 연어", "쿨링 매트"]
+    assert "닭 제외" in retried["activeConditions"]
+
+    with monkeypatch.context() as guard:
+        def unexpected_lookup(*args):
+            pytest.fail("비먹거리 검색에서 원료 사전을 조회했습니다.")
+
+        guard.setattr(agent, "_unknown_ingredients", unexpected_lookup)
+        guard.setattr("app.recommendations.ports.load_alias_map", unexpected_lookup)
+        nonfood = send("매트 찾아줘", {
+            "search_quote": "매트", "situation_quote": "매트", "proposed_category": "living",
+        }, sid)
+    assert "닭 제외" not in nonfood["activeConditions"]
+    assert nonfood["result"]["recommended"][0]["name"] == "쿨링 매트"
+    again = send("간식", {"category": {"code": "snack", "quote": "간식"}}, sid)
+    assert "닭 제외" in again["activeConditions"]
+
+
+def test_tag_search_does_not_require_invented_category(follow_up_chat):
+    turn, _, calls = follow_up_chat
+    result = turn("시원한 용품", situation_quote="시원한",
+                  conditions=[clothing_tag("cooling", "시원한", negated=False)])
+    assert result["activeConditions"] == ["전체 상품", "냉감"]
+    assert len(calls) == 1
 
 
 def test_replace_only_requested_query_and_keep_prior_budget():
@@ -1142,7 +1211,7 @@ def test_profile_exclusion_and_category_label_do_not_block_walk(client, follow_u
                   proposed_exclusion="다리 끼움",
                   conditions=[clothing_tag("walking", "산책할 때", negated=False)])
     assert calls == [(pet_id, "walking", "")]
-    assert "의류" in answer["conditions"]
+    assert "의류 우선" in answer["conditions"]
 
 
 def test_search_argument_correction_before_first_lookup(client, follow_up_chat, monkeypatch):

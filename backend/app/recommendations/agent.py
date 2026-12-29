@@ -58,6 +58,7 @@ from app.recommendations.service import (
 from app.reviews.models import Review
 from app.reviews.service import list_product_reviews
 from app.reviews.summary import close_fit
+from app.snack_verdicts.service import EDIBLE
 
 logger = logging.getLogger(__name__)
 RESPONSE_TARGET_SECONDS = 5.0
@@ -176,6 +177,13 @@ async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
 ) -> TurnDraft:
     result = await to_thread(_read_shopping_result, context, scope, check_deadline)
+    # 전체 탐색에서는 실제 먹거리 후보가 있을 때만 제외 원료를 적용 조건으로 표시한다.
+    if scope.category_filter is None and not any(
+        item.category in EDIBLE
+        for bucket in (result.recommended, result.needs_check, result.excluded)
+        for item in bucket
+    ):
+        scope.excluded_ingredients = []
     labels = condition_labels(scope, context.categories)
     if scope.prefer_cheaper:
         result.recommended.sort(key=lambda item: item.price)
@@ -332,6 +340,10 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
         if monotonic() >= turn.retry_deadline:
             raise RetryDeadlineExceeded
 
+    if scope.category_filter is None:
+        # 재검색에서도 직전 결과의 표시 여부와 무관하게 대화의 제한을 다시 적용한다.
+        scope = scope.model_copy(update={"excluded_ingredients": turn.state.retained_ingredients()})
+
     answer = await _evaluate_search(
         turn.context, scope, check_deadline=check_deadline if retry else None,
     )
@@ -453,6 +465,8 @@ async def retry_search(
         if category != scope.category_code and not turn.can_change_category:
             return {"error": "지정한 상품군은 변경할 수 없어요."}
         scope.category_code = category
+        if turn.can_change_category:
+            scope.category_inferred = True
     if not query.strip() and not scope.category_code:
         return {"error": "검색어 또는 상품군을 지정해 주세요."}
     scope.query = query.strip()
