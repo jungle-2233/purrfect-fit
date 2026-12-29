@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beginAttempt, lookupPending, readAttempt } from "./orderAttempt.ts";
+import { beginAttempt, lookupPending, readAttempt, restoreCheckout } from "./orderAttempt.ts";
 
 const checkout = {
   delivery: { recipient: "김콩이", phone: "01012345678", postalCode: "12345", address: "서울로 1", detail: "" },
@@ -109,4 +109,49 @@ test("응답 유실 후 비회원 선택 수량과 기존 회원 수량을 구�
   const direct = await beginAttempt("user", checkout, [line], null, storage);
   assert.equal(first.idempotencyKey, direct.idempotencyKey);
   assert.equal(readAttempt("user", storage).guestCheckout, undefined);
+});
+
+test("완료한 비회원 주문 새로고침은 같은 계정·선택의 영수증만 조회하고 다음 주문은 보존한다", async () => {
+  const { storage, data } = setup();
+  const guest = { id: "guest-a", lines: [line] };
+  const done = await beginAttempt("user", checkout, [line], [line], storage, guest);
+  done.finish();
+  assert.doesNotMatch([...data.values()].join(), /김콩이|01012345678|서울로|vest/);
+  const unexpected = async () => assert.fail("다른 주문의 영수증을 조회하면 안 된다");
+  for (const [owner, id] of [["another", guest.id], ["user", "expired"], ["user", undefined]]) {
+    assert.equal((await restoreCheckout(owner, id, unexpected, storage)).saved, null);
+  }
+  const next = await beginAttempt("user", checkout, [other], [other], storage);
+  const lookup = async key => {
+    assert.equal(key, done.idempotencyKey);
+    return { id: "receipt" };
+  };
+  for (let i = 0; i < 2; i++) {
+    const result = await restoreCheckout("user", guest.id, lookup, storage);
+    assert.equal(result.pending, null);
+    assert.equal(result.saved.id, "receipt");
+    assert.equal(readAttempt("user", storage).idempotencyKey, next.idempotencyKey);
+  }
+});
+
+test("완료한 주문의 영수증이 없으면 만료된 선택과 구분하고 다른 주문을 복구하지 않는다", async () => {
+  const { storage } = setup();
+  const guest = { id: "completed", lines: [line] };
+  const done = await beginAttempt("user", checkout, [line], [line], storage, guest);
+  done.finish();
+  const expired = await restoreCheckout("user", "expired", async () => null, storage);
+  assert.ok(!expired.missingReceipt);
+  const next = await beginAttempt("user", checkout, [other], [other], storage);
+  const keys = [];
+  const result = await restoreCheckout("user", guest.id, async key => {
+    keys.push(key);
+    return null;
+  }, storage);
+  assert.deepEqual(keys, [done.idempotencyKey]);
+  assert.equal(result.missingReceipt, true);
+  assert.equal(result.pending, null);
+  assert.equal(readAttempt("user", storage).idempotencyKey, next.idempotencyKey);
+  await assert.rejects(restoreCheckout("user", guest.id, async () => {
+    throw new Error("offline");
+  }, storage), /offline/);
 });

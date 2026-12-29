@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
-import { beginAttempt, lookupPending, readAttempt } from "../orderAttempt";
+import { beginAttempt, lookupPending, readAttempt, restoreCheckout } from "../orderAttempt";
 import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
@@ -15,6 +15,8 @@ import { useProducts, fetchProducts } from "@/entities/product/useProducts";
 import { getAuthSnapshot } from "@/entities/session/sessionStore";
 import { ApiError } from "@/lib/apiClient";
 import { createOrder, fetchPurchases, lookupAttempt, type Purchase } from "../api";
+
+type RecoveryResult = Awaited<ReturnType<typeof lookupPending>> & { missingReceipt?: boolean };
 
 function recoverOrder(key: string, userId: string) {
   return lookupPending(key, attemptKey => lookupAttempt(userId, attemptKey));
@@ -69,7 +71,7 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
     setError("");
   }
 
-  const [recovery, setRecovery] = useState<"checking" | "ready" | "failed">("checking");
+  const [recovery, setRecovery] = useState<"checking" | "ready" | "failed" | "missing">("checking");
 
   function complete(order: Receipt, attempt: NonNullable<ReturnType<typeof readAttempt>>, mismatch = false) {
     setReceipt(order);
@@ -90,11 +92,12 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
     }
   }
 
-  function applyResult({ pending, saved, mismatch }: Awaited<ReturnType<typeof lookupPending>>) {
+  function applyResult({ pending, saved, mismatch, missingReceipt }: RecoveryResult) {
     if (getAuthSnapshot().session?.userId !== userId) return;
     if (saved && pending) complete(saved, pending, mismatch);
     else {
-      setRecovery("ready");
+      if (saved) setReceipt(saved);
+      setRecovery(missingReceipt ? "missing" : "ready");
       if (pending) setError("아직 주문 완료를 확인하지 못했어요. 다시 시도해도 먼저 처리된 주문 한 건만 저장돼요.");
     }
   }
@@ -106,19 +109,19 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
 
   function retryRecovery() {
     setRecovery("checking");
-    return recoverOrder(key, userId).then(applyResult, recoveryFailed);
+    return restoreCheckout(key, guestId, id => lookupAttempt(userId, id)).then(applyResult, recoveryFailed);
   }
 
   const onResult = useEffectEvent(applyResult);
   const onFailure = useEffectEvent(recoveryFailed);
   useEffect(() => {
     let active = true;
-    recoverOrder(key, userId).then(
+    restoreCheckout(key, guestId, id => lookupAttempt(userId, id)).then(
       result => { if (active) onResult(result); },
       () => { if (active) onFailure(); },
     );
     return () => { active = false; };
-  }, [key, userId]);
+  }, [key, userId, guestId]);
 
   async function showHistory() {
     try {
