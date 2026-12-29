@@ -122,7 +122,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
   useLayoutEffect(() => (owner ? openTalk(owner, petId) : undefined), [owner, petId]);
 
   const isMine = owner !== null && talk.owner === owner;
-  const { turn, panel, conversation } = isMine ? talk : NO_TALK;
+  const { turn, panel, conversation, sessionId } = isMine ? talk : NO_TALK;
   const unsent = turn?.status === "restored" || turn?.status === "failed" ? turn.unsent : undefined;
   useEffect(() => {
     if (unsent) setDraft((current) => current || unsent); // 새로 쓰던 글이 있으면 덮어쓰지 않는다
@@ -132,6 +132,8 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     ? conversation.messages.slice(0, -2)
     : conversation.messages;
   return {
+    petId,
+    sessionId,
     turn,
     panel,
     hideResults,
