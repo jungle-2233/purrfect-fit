@@ -99,6 +99,20 @@ def test_demo_replay(db):
         demo.reset(db)
 
 
+def test_reset_clears_only_demo_pet_changes(db):
+    demo.seed(db, datetime.now(demo.KST))
+    # 이 PR은 pet_changes 마이그레이션 없이도 실행할 수 있다.
+    db.execute(text("CREATE TABLE pet_changes (pet_id uuid NOT NULL)"))
+    other_pet_id = uuid4()
+    db.execute(
+        text("INSERT INTO pet_changes (pet_id) VALUES (:pet_id)"),
+        [{"pet_id": demo.KONG}, {"pet_id": demo.KONG}, {"pet_id": other_pet_id}],
+    )
+    demo.reset(db)
+    demo.reset(db)
+    assert db.scalars(text("SELECT pet_id FROM pet_changes")).all() == [other_pet_id]
+
+
 def checkout(db, pet, email):
     user = AuthUserResponse(user_id=pet.user_id, email=email, display_name="테스트")
     selected = demo.resolve(shared=email == demo.SHARED_EMAIL)

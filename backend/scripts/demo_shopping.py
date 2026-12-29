@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
@@ -389,6 +389,12 @@ def reset(db: Session, *, shared: bool = False) -> None:
         db.delete(allergy)
     pet.chest_cm = 40
     pet.allergy_status = "none"
+    # 프로필 변화 기능이 배포된 DB에서만 시연 기록을 정리한다.
+    if inspect(db.connection()).has_table("pet_changes"):
+        db.execute(
+            text("DELETE FROM pet_changes WHERE pet_id = :pet_id"),
+            {"pet_id": pet.id},
+        )
     db.flush()
 
 
