@@ -10,6 +10,7 @@ HIGHEST, LOWEST = (
     0.8,
 )  # 밑단의 가운데가 있을 수 있는 높이(옷 길이의 비율). 더 아래면 옷의 맨 아래를 짚은 것이다
 USUAL = 0.6  # 밑단의 가운데가 보통 오는 높이. 다리가 달린 옷은 조금 더 위다
+AGREED = 0.9, 0.08  # AI의 점과 안쪽 면의 네모가 이 거리(뒤) 안에서 만나면 밑단이 이 높이(앞)까지 내려와도 믿는다
 POWERS = 1, 1.5, 2.2, 3.5  # 활이 얼마나 둥근지
 ALONG = np.linspace(0, 1, 40)
 
@@ -66,6 +67,8 @@ def _level(points, boxes, told, shape, limit, ends):
     if len(told_levels) == 1 and told["skirt"] != "none" and "skirt" in boxes:
         told_levels.append(boxes["skirt"][1])
     first, last = (shape.top + share * shape.tall for share in (HIGHEST, LOWEST))
+    if "inside" in boxes and abs(boxes["inside"][1] - points["hem_middle"][1]) < AGREED[1] * shape.tall:
+        last = shape.top + AGREED[0] * shape.tall
     levels = [level for level in told_levels if first < level < min(limit, last)]
     if not levels:
         return _search(shape, limit, ends)

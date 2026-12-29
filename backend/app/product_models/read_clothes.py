@@ -18,7 +18,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 from app.core.ai import AiCallError, resolve_photo_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
 from app.product_models.patience import patiently
-from app.product_models.prompts import DETAILS, KINDS, PICK, PLACES
+from app.product_models.prompts import DETAILS, KINDS, LOOK, PICK, PICK_AGAIN, PLACES
 
 TIMEOUT_SECONDS = 120.0  # 사진은 글보다 오래 걸린다
 # 사진을 줄이면 솔기와 번호가 뭉개진다. 회사마다 자기 설정만 읽는다
@@ -48,6 +48,8 @@ ACROSS = {
 
 WHOLE = 0.88  # 배판의 밑단이 옷 길이의 이만큼보다 아래면 옷의 맨 아래를 짚은 것이다
 
+PICKS = PICK, PICK_AGAIN
+
 LONGEST_LOG = 4000  # 로그에 남길 답 하나의 글자 수
 
 logger = logging.getLogger(__name__)
@@ -63,11 +65,20 @@ class PickedColor(_Answer):
     name: str
     back: int | None
     belly: int | None
-    side: int | None  # 펼친 등 쪽 사진이 없는 색만
+    side: int | None
 
 
 class Picked(_Answer):
     colors: Annotated[list[PickedColor], Field(max_length=12)]
+
+
+class Look(_Answer):
+    """고른 사진 한 장에 실제로 보이는 모습"""
+
+    wearer: Literal["none", "dog", "hand"]
+    view: Literal["back", "belly", "side", "other"]
+    whole: bool
+    count: int
 
 
 class Spot(_Answer):
@@ -130,11 +141,12 @@ class Reading(BaseModel):
 
     back: Marks | None = None
     belly: Marks | None = None
-    side: Marks | None = None  # 펼친 사진이 없을 때 back 대신 읽는다
+    side: Marks | None = None  # 펼친 사진으로 만들 수 없을 때 back 대신 읽는다
     details: Details
 
 
-pick_agent = Agent(output_type=Picked, instructions=PICK, retries=1)
+pick_agents = [Agent(output_type=Picked, instructions=told, retries=1) for told in PICKS]
+look_agent = Agent(output_type=Look, instructions=LOOK, retries=1)
 details_agent = Agent(output_type=Details, instructions=DETAILS, retries=1)
 
 
@@ -228,12 +240,18 @@ def _holding(points: dict[str, Point], boxes: list[tuple[str, list[int]]]) -> in
     return sum(left <= x <= right and top <= y <= low for x, y in points.values())
 
 
-async def pick_photos(product_name: str, sheet: Image, count: int) -> list[PickedColor]:
-    """번호를 붙여 모은 사진 한 장에서 색상마다 등 쪽과 배 쪽 사진의 번호를 고른다."""
-    picked = await _ask(pick_agent, f"상품 이름: {product_name}", [sheet], "clothes_pick")
+async def pick_photos(
+    product_name: str, sheet: Image, count: int, *, again: bool = False
+) -> list[PickedColor]:
+    """번호를 붙여 모은 사진 한 장에서 색상마다 등 쪽, 배 쪽, 옆모습 사진의 번호를 고른다.
+
+    서로 바꿔 고를 때가 있어 choose_photos.py가 다시 본다. again이면 다른 글로 묻는다.
+    """
+    agent = pick_agents[again]
+    picked = await _ask(agent, f"상품 이름: {product_name}", [sheet], "clothes_pick")
     colors, used = [], set()
     for color in picked.colors:
-        # 없는 번호는 버린다. 등 쪽 사진이 있으면 옆모습은 쓰지 않는다
+        # 없는 번호는 버린다
         back, belly, side = (
             number if number is not None and 0 <= number < count else None
             for number in (color.back, color.belly, color.side)
@@ -242,16 +260,24 @@ async def pick_photos(product_name: str, sheet: Image, count: int) -> list[Picke
         if main is None or main in used:
             continue
         used.add(main)
-        belly, side = (None, side) if back is None else (belly, None)
         colors.append(PickedColor(name=color.name, back=back, belly=belly, side=side))
     # 배 쪽 사진까지 있는 색을 맨 앞에 두고 읽는다. 다른 색은 그 자리를 옮겨 쓴다
     return sorted(colors, key=lambda color: (color.back is None, color.belly is None))
 
 
-async def read_photos(views: dict[str, Image]) -> Reading:
-    """한 색상의 사진(maker.py의 views_of)을 읽는다. 하나라도 못 읽으면 AiCallError를 낸다."""
+async def look_at(photo: Image) -> Look:
+    """사진 한 장에 옷의 어느 쪽이 보이는지 읽는다."""
+    return await _ask(look_agent, "사진 1장", [photo], "clothes_look")
+
+
+async def read_photos(views: dict[str, Image], more: Sequence[Image] = ()) -> Reading:
+    """한 색상의 사진(maker.py의 views_of)을 읽는다. 하나라도 못 읽으면 AiCallError를 낸다.
+
+    more = 자리를 짚기에는 모자라지만 부품을 알아보는 데 도움이 되는 같은 옷의 사진
+    """
+    names = ", ".join([*views, *["more"] * len(more)])
     details, *places = await asyncio.gather(
-        _ask(details_agent, f"사진: {', '.join(views)}", list(views.values()), "clothes_details"),
+        _ask(details_agent, f"사진: {names}", [*views.values(), *more], "clothes_details"),
         *(
             _ask(places_agents[side], "사진 1장", [view], f"clothes_{side}")
             for side, view in views.items()
