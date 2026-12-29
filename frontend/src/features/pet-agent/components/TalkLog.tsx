@@ -70,7 +70,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
             </p>
           ))}
           <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
-          {turn.status === "sending" ? <PickingCard facts={facts} /> : (
+          {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : (
             <p ref={reply} role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
               {replyOf(turn)}
             </p>

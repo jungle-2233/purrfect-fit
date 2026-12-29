@@ -32,7 +32,24 @@ registerHooks({
 });
 const { ApiError } = await import("@/lib/apiClient");
 const { useShoppingTurn: openTalk } = await import("./hooks/useShoppingTurn.ts");
-const { resetTalk } = await import("./talkStore.ts");
+const { getTalk, markSending, resetTalk, showTurnProgress, startRequest, stopTurn } = await import("./talkStore.ts");
+
+test("대기 중에만 작업을 표시하고 취소한 요청의 뒤늦은 이벤트는 무시한다", () => {
+  const old = startRequest();
+  markSending("첫 질문");
+  showTurnProgress(old, "changeChecked");
+  assert.deepEqual(getTalk().turn.progress, ["changeChecked"]);
+  stopTurn();
+  const current = startRequest();
+  markSending("다른 질문");
+  showTurnProgress(old, "changeChecked");
+  showTurnProgress(current, "catalogChecked");
+  showTurnProgress(current, "catalogChecked");
+  assert.deepEqual(getTalk().turn.progress, ["catalogChecked"]);
+  resetTalk();
+  showTurnProgress(current, "changeChecked");
+  assert.equal(getTalk().turn, null);
+});
 const panel = await import("./recommendationPanel.ts");
 
 test("품절 후보는 재판정·보충 순서를 유지하고 일반 추천에 중복 표시하지 않는다", () => {
