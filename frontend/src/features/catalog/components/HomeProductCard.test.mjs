@@ -16,8 +16,6 @@ const dependencies = {
   "@/entities/cart/useQuickAdd": "export const useQuickAdd = () => ({ ready: false });",
   "@/entities/product/useWishlist": "export const useWishlist = () => ({ liked: false });",
   "@/entities/product/wornProduct": "export const wearProduct = () => {};",
-  "../homeData": "export const getHomeProductMeta = () => ({ unit: '' });",
-  "../hooks/useReviewCount": "export const useReviewCount = () => null;",
 };
 
 registerHooks({
@@ -72,4 +70,14 @@ test("먹거리 카드가 사이즈 없이 같은 반려견을 상세에 전달�
   ]);
   assert.match(html, /원료 확인하기/);
   assert.doesNotMatch(html, /undefined|사이즈/);
+});
+
+test("일반 홈 카드는 원본 이미지와 무관하게 복제 상품 ID로 이동하고 API의 품절·후기 수를 표시한다", () => {
+  const productId = "346ba003-5e4d-442b-8106-35aca50c8913";
+  const html = renderToStaticMarkup(createElement(HomeProductCard, {
+    product: { ...product, productId, imageUrl: "/catalog/vest.png", reviewCount: 12, isSoldOut: true },
+  }));
+  assert.ok(html.includes('href="/products/' + productId + '"'));
+  assert.match(html, /품절/);
+  assert.match(html, /후기 12/);
 });

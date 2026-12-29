@@ -1,6 +1,3 @@
-import { selectProducts, vestId } from "./catalog";
-import type { Product } from "./types";
-
 export interface HomeBannerSlide {
   id: string;
   imageSrc: string;
@@ -65,63 +62,14 @@ export const HOME_QUICK_CATEGORIES: HomeQuickCategory[] = [
   { label: "소포장 간식", href: "/products?q=소포장", imageSrc: "/figma-1223/prod-thereal-salmon.png", imageFit: "contain" },
   { label: "겨울옷", href: "/products?q=방한", imageSrc: "/figma-1223/prod-dogi-mustang.png", imageFit: "cover" },
   { label: "하네스·산책", href: "/products?category=산책·외출", imageSrc: "/figma-1223/prod-petbeo-harness.png", imageFit: "cover" },
-  { label: "이동가방", href: "/products/b287d559-7e8a-418d-b88e-e5cb69066b63", imageSrc: "/figma-1223/prod-gatigati-bag.png", imageFit: "cover" },
+  { label: "이동가방", href: "/products?q=이동가방", imageSrc: "/figma-1223/prod-gatigati-bag.png", imageFit: "cover" },
 ];
 
 export type BestTabKey = "all" | "wear" | "food" | "walk";
 
 export const HOME_BEST_TABS: Array<{ key: BestTabKey; label: string }> = [
   { key: "all", label: "전체" },
-  { key: "wear", label: "의류·하네스" },
+  { key: "wear", label: "의류" },
   { key: "food", label: "사료·간식" },
   { key: "walk", label: "산책·외출" },
 ];
-
-export const HOME_FOOD_SNACK_IDS = [
-  "196f2992-c674-406e-88fe-27974e82c5f3",
-  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf",
-  "a746bfb2-9bdb-4675-af52-ba24578683e7",
-  "9a2c2ed3-1763-4c66-8560-1b4aca85c5db",
-];
-
-export const HOME_POPULAR_IDS = [
-  "39644be5-8709-4bcc-a28e-57fd3902bf53",
-  "88bc61b8-3e71-4d13-8ca3-655694bb7607",
-  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce",
-  "3267bcac-9b4f-43aa-82ce-c3ee471591be",
-  "b287d559-7e8a-418d-b88e-e5cb69066b63",
-  "c536a528-9a17-445b-8cd7-52ad51c749b4",
-  vestId,
-  "a0b5c680-d5bd-4dda-aabe-c6992958610e",
-];
-
-const EXTRA_UNIT_LABEL: Record<string, string> = {
-  "d489b7d8-5fcf-460a-9486-417548256161": "S · M · L",
-  "a746bfb2-9bdb-4675-af52-ba24578683e7": "동결건조",
-  "9a2c2ed3-1763-4c66-8560-1b4aca85c5db": "4개입 스틱",
-  "196f2992-c674-406e-88fe-27974e82c5f3": "100g당 2,069원",
-  "a0b5c680-d5bd-4dda-aabe-c6992958610e": "소포장 · 20g",
-  "49b72151-c7ec-4a46-9dcb-91ebe2d3dcdf": "45g · 부드러움",
-  "3267bcac-9b4f-43aa-82ce-c3ee471591be": "발 둘레 확인",
-  "b287d559-7e8a-418d-b88e-e5cb69066b63": "단일 상품",
-  [vestId]: "S · M · L",
-};
-
-export function getHomeProductMeta(
-  product: Pick<Product, "productId"> & Partial<Pick<Product, "option" | "selected">>,
-): { unit: string } {
-  const unit = EXTRA_UNIT_LABEL[product.productId]
-    ?? (product.option === "사이즈" ? "S · M · L" : product.selected ?? "");
-  return { unit };
-}
-
-export function getBestProducts(tab: BestTabKey): Product[] {
-  const tabIds: Record<BestTabKey, string[]> = {
-    all: ["39644be5-8709-4bcc-a28e-57fd3902bf53", "88bc61b8-3e71-4d13-8ca3-655694bb7607", "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", "c536a528-9a17-445b-8cd7-52ad51c749b4"],
-    wear: ["39644be5-8709-4bcc-a28e-57fd3902bf53", "88bc61b8-3e71-4d13-8ca3-655694bb7607", "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", vestId],
-    food: HOME_FOOD_SNACK_IDS,
-    walk: ["3267bcac-9b4f-43aa-82ce-c3ee471591be", "b287d559-7e8a-418d-b88e-e5cb69066b63", "c536a528-9a17-445b-8cd7-52ad51c749b4", "88bc61b8-3e71-4d13-8ca3-655694bb7607"],
-  };
-
-  return selectProducts(tabIds[tab]).slice(0, 4);
-}

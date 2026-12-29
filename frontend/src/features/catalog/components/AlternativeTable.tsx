@@ -1,9 +1,9 @@
-import Image from "next/image";
+import { AssetImage as Image } from "@/components/AssetImage";
 import type { ReactNode } from "react";
-import type { Alternative } from "../alternatives";
+import { ingredientPreview, type Alternative } from "../alternatives";
 import { isEdible, pricePer100g, resultLabels } from "../petFit";
-import { mainIngredients } from "../productInfo";
-import type { Product } from "../types";
+
+import type { ComparisonProduct as Product } from "../alternatives";
 
 const toneText = { good: "text-safe", check: "text-warn", bad: "text-danger" };
 const UNKNOWN = <span className="text-foreground-muted">확인 필요</span>;
@@ -20,13 +20,13 @@ export function AlternativeTable({ item, columns }: { item: Product; columns: Al
   if (edible) {
     lines.push(
       ["100g당 가격", ({ item: product }) => pricePer100g(product)?.toLocaleString("ko-KR").concat("원") ?? UNKNOWN],
-      ["주원료", ({ item: { productId } }) => mainIngredients(productId).join(", ") || UNKNOWN],
+      ["원료", ({ item }) => ingredientPreview(item.mainNames) || UNKNOWN],
     );
     if (columns[0].fit) lines.push(["알레르기", ({ fit }) => fit && <b className={toneText[fit.tone]}>{fit.badge}</b>]);
   }
   // 모든 상품에 후기가 없으면 "후기 없음"만 늘어서지 않게 줄을 뺀다.
-  if (columns.some(({ fit }) => fit?.similar.length)) {
-    lines.push(["비슷한 아이", ({ item: product, fit }) => fit?.similar.length ? `${fit.similar.length}마리 중 ${fit.goodCount}마리 ${resultLabels(product).good}` : "후기 없음"]);
+  if (columns.some(({ fit }) => fit?.similarCount)) {
+    lines.push(["비슷한 아이", ({ item: product, fit }) => fit?.similarCount ? `${fit.similarCount}마리 중 ${fit.goodCount}마리 ${resultLabels(product).good}` : "후기 없음"]);
   }
 
   return (
