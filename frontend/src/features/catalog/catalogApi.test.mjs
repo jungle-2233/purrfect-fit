@@ -33,17 +33,20 @@ const rows = [
 ];
 
 function serve(t, data, size = 20) {
+  const pages = [];
   t.mock.method(globalThis, "fetch", async input => {
     const url = new URL(input, "http://localhost");
     if (url.pathname === "/api/products") {
       const category = url.searchParams.get("category");
       const matches = data.filter(row => !category || row.category === category);
       const page = Number(url.searchParams.get("page"));
+      pages.push(page);
       return Response.json({ page, pageSize: size, total: matches.length, items: matches.slice((page - 1) * size, page * size) });
     }
     const row = data.find(item => url.pathname === "/api/products/" + item.productId);
     return row ? Response.json(row) : new Response(null, { status: 404 });
   });
+  return pages;
 }
 
 test("데모 홈은 API의 다섯 ID를 유지하고 복사된 상품의 이미지만 원본과 공유한다", async t => {
@@ -96,3 +99,22 @@ test("상품 조회 실패를 정상 빈 목록으로 바꾸지 않는다", asyn
   await assert.rejects(loadHomeShelves(), { status: 503 });
   await assert.rejects(loadCandidates(rows[0]), { status: 503 });
 });
+
+for (const [label, load, limit] of [["연관 상품", relatedItems, 4], ["대체 상품", loadCandidates, 6]]) {
+  test(label + " 후보가 부족해도 3페이지의 마지막 상품까지만 읽는다", async t => {
+    const data = Array.from({ length: 61 }, (_, i) => ({
+      ...rows[1], productId: String(i + 1), isSoldOut: i < 59,
+    }));
+    const pages = serve(t, data);
+    const result = await load(rows[0]);
+    assert.deepEqual(pages, [1, 2, 3]);
+    assert.deepEqual(result.map(item => item.productId), ["60"]);
+  });
+
+  test(label + " 후보 수를 채우면 다음 페이지를 요청하지 않는다", async t => {
+    const data = Array.from({ length: 21 }, (_, i) => ({ ...rows[1], productId: String(i) }));
+    const pages = serve(t, data);
+    assert.equal((await load(rows[0])).length, limit);
+    assert.deepEqual(pages, [1]);
+  });
+}

@@ -13,9 +13,12 @@ export function comparisonProduct(detail: ProductDetail): ComparisonProduct {
     mainNames: [...new Set(mainNames)] };
 }
 
+// 품절 상품이 많아도 같은 분류의 최신 3페이지까지만 조회한다.
+const MAX_CANDIDATE_PAGES = 3;
+
 async function* candidatePages(original: ProductDetail) {
   const seen = new Set([original.productId]);
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= MAX_CANDIDATE_PAGES; page++) {
     const { items, total, pageSize } = await listProducts("", original.category, "latest", page);
     const available = items.filter(row => {
       if (seen.has(row.productId) || row.category !== original.category || row.isSoldOut) return false;
