@@ -11,22 +11,23 @@ const CHECK_MS = 3_000;
 
 /** 사진으로 만든 이 강아지만의 3D. tries: "다시 시도"를 누른 횟수. 바뀌면 처음부터 다시 물어본다. */
 export function useCustomDog(dog: DogProfile | null, tries: number) {
-  const [made, setMade] = useState<{ key: string; baseUrl: string } | null>(null);
+  const [made, setMade] = useState<{ key: string; baseUrl: string; isOld: boolean } | null>(null);
   const [waitingKey, setWaitingKey] = useState<string | null>(null);
   const photoKey = dog ? photoKeyOf(imagesOf(dog)) : null;
   const key = dog ? `${dog.petId}:${photoKey}` : null;
   const isMade = made !== null && made.key === key;
+  const isLatest = isMade && !made.isOld;
 
   useEffect(() => {
-    if (!dog || key === null || isMade) return;
+    if (!dog || key === null || isLatest) return;
     const wait = () => setWaitingKey(key);
-    const stop = watchCustomDog(dog, (baseUrl) => setMade({ key, baseUrl }), wait);
+    const stop = watchCustomDog(dog, (baseUrl, isOld) => setMade({ key, baseUrl, isOld }), wait);
     const timer = setTimeout(wait, CHECK_MS);
     return () => {
       clearTimeout(timer);
       stop();
     };
-  }, [dog, key, tries, isMade]);
+  }, [dog, key, tries, isLatest]);
 
   return {
     /** 3D가 있는 폴더 주소. 만드는 중이거나 만들지 못했으면 null이다. */

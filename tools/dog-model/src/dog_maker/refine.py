@@ -47,7 +47,9 @@ def outline(job, V, C):
         ang = np.degrees(np.arctan2(np.abs(v[:, 0]), v[:, 2]))
         yaw = float(np.degrees(np.arctan2(R[2] @ np.array([1, 0, 0]), R[2] @ np.array([0, 1, 0]))))
         out.append((k, yaw, h, ang, ear, Q))
-    return out
+    # 정면에 가까운 사진부터. 비슷하게 정면이면(8도 안) 얼굴이 더 잘 맞은 사진이 먼저다. 잰 각도가 조금 달라졌다고 볼 털 두께가 바뀌지 않게
+    front = min((abs(o[1]) for o in out), default=0) + 8
+    return sorted(out, key=lambda o: (0, C[o[0]]["sil"]) if abs(o[1]) < front else (1, abs(o[1])))
 
 
 SEC = ((0, 25), (25, 50), (50, 75), (75, 100), (100, 120), (120, 140))
@@ -56,7 +58,7 @@ SEC = ((0, 25), (25, 50), (50, 75), (75, 100), (100, 120), (120, 140))
 def table(o, ymax=50, off=0.012, far=0.055):
     """정면에 가까운 사진들에서 방향별 두께(왼쪽, 오른쪽 중 작은 쪽: 몸이 뒤에 비친 쪽을 피한다)"""
     r = []
-    for k, yaw, h, ang, ear, Q in sorted(o, key=lambda a: abs(a[1])):
+    for k, yaw, h, ang, ear, Q in o:
         if abs(yaw) > ymax:
             continue
         t, two = [], []
@@ -70,7 +72,7 @@ def table(o, ymax=50, off=0.012, far=0.055):
             t.append(min(v) if v else np.nan)
             two.append(len(v) == 2)  # far보다 먼 것은 얼굴 둘레 털이 아니라 몸이다
         for j in range(4):  # 한쪽만 보이는데 바로 아래보다 훨씬 두꺼우면 뒤의 몸이나 꼬리다
-            if not two[j] and np.isfinite(t[j + 1]) and t[j] > 1.3 * t[j + 1]:
+            if not two[j] and t[j + 1] > 0 and t[j] > 1.3 * t[j + 1]:
                 t[j] = np.nan
         r.append(t)
     return np.array(r) if r else np.full((1, len(SEC)), np.nan)
