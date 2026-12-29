@@ -89,6 +89,24 @@ test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 
   assert.deepEqual(card({ status: "not_applicable" }), { badge: null, notes: ["찾으신 조건으로 골라봤어요."] });
 });
 
+test("옷 카드의 사이즈 문장도 짧은 배지로 바꾸고, 품절과 착용 방식 안내는 문장으로 남긴다", () => {
+  const card = (size, needsCheck = true, preferenceChecks = {}) => cardSummary({
+    allergy: { status: "not_applicable" }, preferenceChecks, size: { missingDogParts: [], ...size },
+  }, needsCheck);
+  const badge = (isSafe, text) => ({ badge: { isSafe, text }, notes: [] });
+  assert.deepEqual(card({ status: "unknown" }), badge(false, "치수표 확인 필요"));
+  assert.deepEqual(card({ status: "unknown", missingDogParts: ["back"] }), badge(false, "반려견 치수 입력 필요"));
+  assert.deepEqual(card({ status: "ambiguous" }), badge(false, "사이즈 확인 필요"));
+  assert.deepEqual(card({ status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 }), badge(false, "M · 가슴 여유 1cm · 애매"));
+  const fit = { status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3, availability: "available" };
+  assert.deepEqual(card(fit, false), badge(true, "M · 가슴 여유 3cm · 맞음"));
+  assert.deepEqual(card({ ...fit, availability: "sold_out" }, false), { badge: null, notes: ["M 사이즈는 현재 품절이에요."] });
+  assert.equal(card(fit).badge, null);
+  const unsure = card({ status: "unknown" }, true, { leg_insertion: "unknown" });
+  assert.equal(unsure.badge.text, "치수표 확인 필요");
+  assert.match(unsure.notes.join(), /다리/);
+});
+
 test("아이의 알레르기를 몰라 확인하지 못한 상품만 등록 안내 대상이다", () => {
   assert.ok(needsPetAllergy({ allergy: { status: "unknown", reasonCode: "pet_allergy_unknown" } }));
   assert.ok(!needsPetAllergy({ allergy: { status: "unknown", reasonCode: "no_ingredients" } }));
