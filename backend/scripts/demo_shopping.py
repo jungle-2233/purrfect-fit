@@ -5,9 +5,10 @@ import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
@@ -353,6 +354,54 @@ def demo_pet(db: Session, *, shared: bool = False) -> Pet:
     return pet
 
 
+STOCK_DIR = Path.home() / ".purrfect-fit" / "demo-stock"
+
+
+def sold_out(db: Session, *, shared: bool = False, apply: bool = False) -> None:
+    demo_pet(db, shared=shared)
+    wise = option(db, WISE, "1.3kg")
+    if wise.stock == 0:
+        print("와이즈테일 1.3kg은 이미 품절입니다.")
+        return
+    previous = wise.stock
+    wise.stock = 0
+    # 같은 트랜잭션에서 반복하더라도 품절 전환 시각을 구별한다.
+    wise.updated_at = db.scalar(select(func.clock_timestamp()))
+    db.flush()
+    if apply:
+        # DB 커밋 전에 기록한다. 롤백된 기록은 변경 시각이 달라 복원되지 않는다.
+        path = STOCK_DIR / f"{wise.id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(
+                {
+                    "stock": previous,
+                    "updated_at": wise.updated_at.astimezone(timezone.utc).isoformat(),
+                }
+            ),
+            encoding="utf8",
+        )
+        temporary.replace(path)
+    print(f"시연 와이즈테일 1.3kg 재고 {previous} → 0")
+
+
+def restore_stock(db: Session) -> None:
+    wise = option(db, WISE, "1.3kg")
+    if wise.stock:
+        return
+    path = STOCK_DIR / f"{wise.id}.json"
+    if not path.is_file():
+        raise ValueError("품절 전 재고 기록이 없습니다. sold-out을 실행한 환경에서 복원하세요.")
+    record = json.loads(path.read_text(encoding="utf8"))
+    stock = record["stock"]
+    changed_at = wise.updated_at.astimezone(timezone.utc).isoformat()
+    if type(stock) is not int or stock <= 0 or record["updated_at"] != changed_at:
+        raise ValueError("품절 기록과 현재 옵션이 일치하지 않아 복원을 중단합니다.")
+    wise.stock = stock
+    print(f"시연 와이즈테일 1.3kg 재고 0 → {stock}")
+
+
 def reset(db: Session, *, shared: bool = False) -> None:
     pet = demo_pet(db, shared=shared)
     orders = db.scalars(select(Order).where(Order.user_id == pet.user_id).with_for_update()).all()
@@ -387,6 +436,7 @@ def reset(db: Session, *, shared: bool = False) -> None:
         ):
             raise ValueError("시연 외 알레르기가 있어 초기화를 중단합니다.")
         db.delete(allergy)
+    restore_stock(db)
     pet.chest_cm = 40
     pet.allergy_status = "none"
     # 프로필 변화 기능이 배포된 DB에서만 시연 기록을 정리한다.
@@ -400,7 +450,7 @@ def reset(db: Session, *, shared: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("seed", "reset"))
+    parser.add_argument("action", choices=("seed", "sold-out", "reset"))
     parser.add_argument("--apply", action="store_true", help="생략하면 검증 후 롤백")
     parser.add_argument("--shared-target", help="공유 DB 호스트:포트/DB명")
     parser.add_argument("--allow-visible-products", action="store_true")
@@ -429,6 +479,8 @@ def main() -> None:
         db.execute(text("SELECT pg_advisory_xact_lock(55482, 371)"))
         if args.action == "seed":
             seed(db, datetime.now(KST), shared=shared)
+        elif args.action == "sold-out":
+            sold_out(db, shared=shared, apply=args.apply)
         else:
             reset(db, shared=shared)
         pet = demo_pet(db, shared=shared)
