@@ -74,7 +74,7 @@ export function PetReviews({ item }: { item: { productId: string } }) {
         {/* 예시 후기로 센 숫자를 실제 후기의 숫자로 읽지 않게 알린다. */}
         {all.some(({ source }) => source === "example") && <span className="ml-2 rounded-full bg-surface-muted px-3 py-1 text-xs font-normal text-foreground-muted">예시 데이터 포함</span>}
       </h2>
-      <div className="my-5 grid items-center gap-6 rounded-xl bg-[#f5f8f5] p-6 md:grid-cols-[160px_1fr]">
+      <div className="my-5 grid items-center gap-6 rounded-xl bg-[var(--review-panel,#f5f8f5)] p-6 md:grid-cols-[160px_1fr]">
         <div>
           <strong className="text-3xl font-black">{state.ratingAverage === null ? "—" : state.ratingAverage.toFixed(1)}</strong>
           {state.ratingAverage !== null && <p><Stars rating={state.ratingAverage} /></p>}
@@ -94,7 +94,7 @@ export function PetReviews({ item }: { item: { productId: string } }) {
                 <div key={label} className="flex items-center gap-3">
                   <dt className="w-24 shrink-0 font-bold">{label}</dt>
                   <dd className="flex flex-1 items-center gap-3">
-                    <span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-[#e3e8e4]">
+                    <span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--review-track,#e3e8e4)]">
                       <span className="block h-full rounded-full bg-safe" style={{ width: `${(count / dogs) * 100}%` }} />
                     </span>
                     {count}마리

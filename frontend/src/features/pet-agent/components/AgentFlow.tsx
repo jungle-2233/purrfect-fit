@@ -25,6 +25,7 @@ import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
 import type { HomeProduct, ShoppingTurnResponse } from "../types";
+import { stageTint } from "../stageTint";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
@@ -156,7 +157,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
       // 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
       className="-mt-[76px] flex flex-1 flex-col bg-personalized pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
       // 흰 옷이면 배경이 순백이 되어 그 위의 반투명 흰색 버튼이 사라지므로 밝기를 0.96까지만 올린다
-      style={wornHex ? { backgroundColor: `oklch(from color-mix(in srgb, ${wornHex} 22%, white) min(l, 0.96) c h)` } : undefined}
+      style={{ backgroundColor: stageTint(wornHex) }}
     >
       <div
         className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE}`}
