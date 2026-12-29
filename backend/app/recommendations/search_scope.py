@@ -22,6 +22,13 @@ TRAIT_WORDS = {
     "rustling": ("바스락",),
     "thickness_thick": ("두꺼", "두껍", "두툼"),
 }
+# 부재를 직접 보증하는 태그만 긍정 조건으로 제외 요청을 충족할 수 있다.
+ABSENCE_PATTERNS = {
+    "no_leg_insertion": re.compile(
+        r"(?:다리|앞발)(?:를|을)?\s*(?:끼움|(?:끼울|넣을)\s*필요(?:가)?)\s*없(?:는|음)"
+    ),
+    "grain_free": re.compile(r"곡물(?:이)?\s*없(?:는|음)"),
+}
 SEARCH_WORDS = {
     **TRAIT_WORDS,
     "walking": ("산책", "산책용"), "waterproof": ("방수",), "windproof": ("방풍",),
@@ -45,7 +52,8 @@ class RequestedCondition(BaseModel):
 
     kind: Literal["product_tag", "budget", "ingredient", "other"] = Field(
         description=(
-            "용도와 상품 특징은 product_tag, 지출 금액은 budget, "
+            "용도·기능·착용 방식은 product_tag. 찾는 상품 종류·브랜드는 태그가 아닌 "
+            "search_quote로 검색한다. 지출 금액은 budget, "
             "먹거리 원료는 ingredient, 나머지는 other."
         )
     )
@@ -64,13 +72,23 @@ class SearchRequest(BaseModel):
     follow_up: bool = False
     confirm_override: bool = False
     situation_quote: str | None = None
-    proposed_category: str | None = None
+    proposed_category: str | None = Field(
+        default=None, description="추론한 상품군은 categories의 키(예: clothes).",
+    )
     proposed_query: str = ""
-    proposed_exclusion: str | None = None
+    proposed_exclusion: str | None = Field(
+        default=None, description="이번 발화에서 추론한 기피 코드 하나. 프로필 기피는 null.",
+    )
     other_pet: bool = False
     prefer_cheaper: bool = False
     category: RequestedCategory | None = None
-    search_quote: str | None = None
+    search_quote: str | None = Field(
+        default=None,
+        description=(
+            "찾아 달라고 직접 지정한 상품 종류·브랜드의 원문. 같은 이름의 태그가 있어도 "
+            "이 필드로 검색한다. 예: 새 패딩 찾아줘 → 패딩. 현재 쓰는 물건은 제외."
+        ),
+    )
     pet_name_quote: str | None = None
     conditions: list[RequestedCondition] = Field(default_factory=list)
 
@@ -78,12 +96,27 @@ class SearchRequest(BaseModel):
 class SearchScope(BaseModel):
     category_code: str = Field(max_length=500)
     query: str = Field(max_length=MAX_QUERY_LENGTH)
+    category_inferred: bool = False
+    query_inferred: bool = False
     purpose: SearchPurpose = "general"
     traits: dict[str, bool] = Field(default_factory=dict)
     budget: int | None = None
     preferred_tags: list[str] = Field(default_factory=list)
     excluded_ingredients: list[str] = Field(default_factory=list)
     prefer_cheaper: bool = False
+
+    @property
+    def can_change_category(self) -> bool:
+        # 원료·착용 조건은 해당 상품군의 판정만 유효하다.
+        return bool(
+            self.category_inferred and self.category_code
+            and self.category_code not in EDIBLE and not self.excluded_ingredients
+            and not self.traits and self.purpose == "general"
+        )
+
+    @property
+    def prefers_category(self) -> bool:
+        return self.can_change_category and bool(self.query)
 
 
 class SearchState(BaseModel):
@@ -136,16 +169,44 @@ def _verified_budget(condition: RequestedCondition) -> int | None:
     return amount if str(amount) == condition.value and amount <= 2147483647 else None
 
 
+def _has_tag_evidence(code: str, quote: str) -> bool:
+    if pattern := ABSENCE_PATTERNS.get(code):
+        if pattern.search(quote):
+            return True
+    return any(word in quote for word in SEARCH_WORDS.get(code, (PRODUCT_TAGS[code],)))
+
+
+def _covers_exclusion(item: RequestedCondition, clause: str, match: re.Match[str]) -> bool:
+    if item.priority != "required":
+        return False
+    if item.negated:
+        if not (match[0] in item.quote or item.quote in match[1] or item.quote.endswith(match[1])):
+            return False
+        if item.kind == "ingredient":
+            return bool(item.value and item.value in clause)
+        if item.kind == "product_tag" and item.value in PRODUCT_TAGS:
+            return _has_tag_evidence(item.value, clause)
+        return False
+
+    if item.kind != "product_tag" or not item.value:
+        return False
+    pattern = ABSENCE_PATTERNS.get(item.value)
+    # 한 인용에 조건이 여러 개여도 현재 부정 표현에서 끝나는 근거만 인정한다.
+    return bool(pattern and any(
+        evidence.end() == len(clause) and evidence[0] in item.quote
+        for evidence in pattern.finditer(clause)
+    ))
+
+
 def _missing_constraint(
     message: str, conditions: list[RequestedCondition],
 ) -> str | None:
+    start = 0
     for match in re.finditer(r"([가-힣A-Za-z]+?)\s*(?:제외|빼고|없는(?=\s|$))", message):
-        if not any(
-            item.negated and item.priority == "required"
-            and (match[1] in item.quote or item.quote in match[0])
-            for item in conditions
-        ):
+        clause = message[start:match.end()]
+        if not any(_covers_exclusion(item, clause, match) for item in conditions):
             return f"‘{match[0]}’ 조건에서 어떤 항목을 빼야 하는지 알려 주세요."
+        start = match.end()
     prices = re.findall(r"[\d,]+\s*만?\s*원", message)
     budgets = [item for item in conditions if item.kind == "budget"]
     if prices and (
@@ -185,8 +246,9 @@ def _apply_conditions(
                 return "기존 예산을 바꾸시려면 새 요청으로 알려 주세요."
             scope.budget = amount
             continue
-        if condition.kind == "product_tag" and code in PRODUCT_TAGS and any(
-            word in condition.quote for word in SEARCH_WORDS.get(code, (PRODUCT_TAGS[code],))
+        if (
+            condition.kind == "product_tag" and code in PRODUCT_TAGS
+            and _has_tag_evidence(code, condition.quote)
         ):
             if condition.priority == "preferred" and not (
                 condition.quote.endswith(("만", "필수"))
@@ -220,7 +282,8 @@ def _apply_conditions(
 def condition_labels(scope: SearchScope | None, categories: dict[str, str]) -> list[str]:
     if scope is None:
         return []
-    labels = [categories.get(scope.category_code, "전체 상품")]
+    category = categories.get(scope.category_code, "전체 상품")
+    labels = [f"{category} 우선" if scope.prefers_category else category]
     if scope.purpose == "walking":
         labels.append("산책")
     if scope.query:
@@ -239,6 +302,21 @@ def condition_labels(scope: SearchScope | None, categories: dict[str, str]) -> l
     return labels
 
 
+class SearchArgumentError(ValueError):
+    """보호자의 추가 정보 없이 모델이 수정할 수 있는 검색 인자 오류."""
+
+
+def category_code(value: str, categories: dict[str, str]) -> str:
+    if value in categories:
+        return value
+
+    # 같은 표시명을 쓰는 코드가 여럿이면 임의로 하나를 선택하지 않는다.
+    matches = [code for code, label in categories.items() if label == value]
+    if len(matches) == 1:
+        return matches[0]
+    raise SearchArgumentError(f"상품군은 categories의 코드만 사용하세요: {', '.join(categories)}")
+
+
 def can_change_query(
     request: SearchRequest, previous: SearchState, scope: SearchScope, message: str,
 ) -> bool:
@@ -255,7 +333,7 @@ def can_change_query(
 def prepare_search(
     context: TurnContext, request: SearchRequest, previous: SearchState,
 ) -> SearchState:
-    """조회 전 검증. 검증 실패 시 직전 범위를 보존하고 이유를 모델과 사용자에게 전달한다."""
+    """인자 오류는 모델에 돌려보내고, 실제 조건 충돌은 직전 범위를 보존해 안내한다."""
     def blocked(reason: str) -> SearchState:
         return previous.model_copy(update={"unresolved_constraint": reason})
 
@@ -292,7 +370,7 @@ def prepare_search(
         if quote is not None:
             quotes.append(quote)
     if any(not _is_valid_quote(quote, message) for quote in quotes):
-        return blocked("찾을 상품과 조건을 다시 알려 주세요.")
+        raise SearchArgumentError("quote는 이번 message에서만 연속된 원문을 복사하세요.")
     if missing := _missing_constraint(message, current):
         return blocked(missing)
 
@@ -302,41 +380,55 @@ def prepare_search(
         item.quote for item in current if item.negated and item.value == exclusion
     ), "")
     if exclusion and not any(word in situation for word in TRAIT_WORDS.get(exclusion, ())):
-        return blocked("피해야 할 옷의 특징을 알려 주세요.")
+        raise SearchArgumentError(
+            "proposed_exclusion은 이번 situation_quote에 근거가 있는 기피 코드 하나입니다. "
+            "프로필 비선호는 자동 적용하므로 null로 고쳐 다시 검색하세요."
+        )
     if request.proposed_query and not (situation or category or request.search_quote):
-        return blocked("찾을 상품의 종류를 알려 주세요.")
-    if not (category or request.search_quote or inherited or situation):
+        raise SearchArgumentError("proposed_query의 근거를 situation_quote에 넣으세요.")
+    if not (category or request.search_quote or inherited or request.proposed_category
+            or request.proposed_query.strip() or exclusion):
         return SearchState(
             awaiting_product=True, pending_conditions=[*pending, *current],
         )
 
-    if request.proposed_category and not situation:
-        return blocked("어떤 상황에 쓸 상품인지 알려 주세요.")
-    code = category.code if category else inherited.category_code if inherited else (
-        request.proposed_category or ""
+    if request.proposed_category and not situation and not category:
+        raise SearchArgumentError("proposed_category의 근거를 situation_quote에 넣으세요.")
+    scope = (
+        inherited.model_copy(deep=True) if inherited else SearchScope(category_code="", query="")
     )
-    if (category or code) and code not in context.categories:
-        return blocked("어떤 종류의 상품을 찾으시는지 조금 더 알려 주세요.")
+    can_replace_category = not scope.category_code or scope.can_change_category
+    code = scope.category_code
+    if category:
+        code = category.code
+    elif can_replace_category and request.proposed_category:
+        code = request.proposed_category
+    if category or code:
+        code = category_code(code, context.categories)
     if not code and (exclusion or request.proposed_query in ("옷", "의류")):
         code = "clothes"
-    scope = inherited.model_copy(deep=True) if inherited else SearchScope(
-        category_code=code, query="",
-    )
-    if scope.category_code != code:
+    if scope.category_code != code and not can_replace_category:
         return blocked("이전 검색과 상품 종류가 달라요. 어떤 상품을 찾을까요?")
+    scope.category_code = code
+    if category or can_replace_category:
+        scope.category_inferred = bool(code and not category)
 
     proposed = request.proposed_query.strip()
     if not situation and proposed not in message:
         proposed = ""
-    query = request.search_quote or (proposed if not inherited else "")
+    if proposed and scope.query_inferred and not request.search_quote:
+        scope.query = ""
+    query = request.search_quote or (proposed if not scope.query else "")
     if query in ("옷", "의류") and code == "clothes":
         query = ""
     for term in re.findall(r"(패딩|조끼|우비|티셔츠|후드|니트|코트|점퍼|원피스)\s*만", message):
         if term not in query and term not in scope.query:
             return blocked(f"‘{term}’만 찾으시는지 확인해 주세요.")
+    if query:
+        scope.query_inferred = not request.search_quote and bool(situation)
     query = " ".join(dict.fromkeys(f"{scope.query} {query}".split()))
     if len(query) > MAX_QUERY_LENGTH:
-        return blocked("검색어가 너무 길어요. 필요한 조건을 알려 주세요.")
+        raise SearchArgumentError(f"검색어를 {MAX_QUERY_LENGTH}자 이내로 줄이세요.")
     scope.query = query
     scope.prefer_cheaper |= request.prefer_cheaper
     if exclusion:

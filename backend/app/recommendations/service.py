@@ -161,6 +161,7 @@ def _resolve_needs_check_action(
 
 @dataclass(frozen=True)
 class EvaluationPolicy:
+    allows_boundary: Callable[[ProductRecord, SizeResult], bool]
     judge_size: Callable[[DomainPorts, ProductRecord, PetRead | None], SizeResult]
     judge_allergy: Callable[[DomainPorts, ProductRecord, PetRead | None, list[str]], AllergyResult]
     preference_checks: Callable[[ProductRecord, list[str]], PreferenceChecks]
@@ -168,6 +169,7 @@ class EvaluationPolicy:
 
 
 CATALOG_POLICY = EvaluationPolicy(
+    allows_boundary=lambda record, size: True,
     judge_size=_safe_judge_size,
     judge_allergy=_safe_judge_allergy,
     preference_checks=lambda record, dislikes: {},
@@ -248,10 +250,10 @@ def _evaluate_single_product(
 
     is_ambiguous_warning = False
     if size.status == "ambiguous":
-        if include_ambiguous:
+        if include_ambiguous and policy.allows_boundary(record, size):
             is_ambiguous_warning = True
             warnings.append(f"사이즈 애매: {size.reason}")
-        else:
+        elif size.reason not in unknown_reasons:
             unknown_reasons.append(size.reason)
 
     is_pinned = product.product_id in pinned_ids
@@ -412,6 +414,9 @@ def _shopping_preference_checks(record: ProductRecord, dislikes: list[str]) -> P
 
 # 대화에서는 판정 장애를 정상적인 확인 필요 결과로 저장하지 않는다.
 SHOPPING_POLICY = EvaluationPolicy(
+    allows_boundary=lambda record, size: (
+        record.detail.category == "clothes" and size.loose_only and size.availability == "available"
+    ),
     judge_size=lambda ports, record, pet: ports.judge_size(record, pet),
     judge_allergy=lambda ports, record, pet, extra: ports.judge_allergy(record, pet, extra),
     preference_checks=_shopping_preference_checks,
@@ -569,7 +574,8 @@ def evaluate_shopping_turn(
     if check_deadline:
         check_deadline()
     matching_ids = search_candidate_products(
-        db, category=scope.category_code or None, query=scope.query,
+        db, category=None if scope.prefers_category else (scope.category_code or None),
+        query=scope.query,
         required_tags=required, budget=scope.budget,
     )
     if not matching_ids:
@@ -602,17 +608,25 @@ def evaluate_shopping_turn(
         if not clothing_dislike_codes([item]).intersection(traits)
     ]
     dislikes.extend(code for code, wanted in traits.items() if not wanted)
-    return evaluate_products(
+    result = evaluate_products(
         products=products,
         pet=pet,
         ports=build_shopping_ports(db),
         policy=SHOPPING_POLICY,
+        include_ambiguous=True,
         check_deadline=check_deadline,
         excluded_ingredients=scope.excluded_ingredients,
         use_profile_preferences=False,
         like_traits=[*pet.preferences.like, *scope.preferred_tags],
         dislike_traits=dislikes,
     )
+    if scope.prefers_category:
+        for bucket in (result.recommended, result.needs_check):
+            bucket.sort(key=lambda item: item.category != scope.category_code)
+    elif scope.category_code == "clothes" and not scope.query and not scope.prefer_cheaper:
+        # 일반 의류 탐색에서는 옷 치수 판정 대상이 아닌 신발보다 핏 비교가 가능한 옷을 먼저 본다.
+        result.recommended.sort(key=lambda item: item.size.status == "not_applicable")
+    return result
 
 
 def _has_excluded_clothing_trait(tags: set[str], code: str) -> bool:
