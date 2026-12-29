@@ -5,8 +5,10 @@ pydantic-ai의 Agent 기능(output_type, deps, tool, streaming)은 감싸지 않
 1. 프로바이더별 env 또는 compat 엔드포인트 세트로 Model을 생성한다 (resolve_model).
    - openai는 공식 OpenAI 엔드포인트와 OPENAI_API_KEY만 사용하고,
      google은 GEMINI_API_KEY만 읽으며,
+     bedrock은 키 없이 boto3가 찾은 AWS 로그인(서버의 IAM 역할)을 쓰고,
      타사 OpenAI 호환 엔드포인트는 AiCompatEndpoint(base_url, api_key) 세트로만 받는다.
-   - SDK 기본 재시도(OpenAI 2회, Google 총 5회)를 감추지 않고 max_retries(기본 0)로 통일한다.
+   - SDK 기본 재시도(OpenAI 2회, Google과 boto3 총 5회)를 감추지 않고
+     max_retries(기본 0)로 통일한다.
 2. 이미 생성된 Agent 실행에 타임아웃, 메타데이터 로깅, 예외 정규화를 적용한다 (run_agent_guarded).
 
 DB 세션은 절대 받지 않는다. 호출자는 AI 호출 전후로 짧은 DB 세션을 열고 닫아야 한다.
@@ -21,6 +23,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from weakref import WeakKeyDictionary
 
+import boto3
+from botocore.config import Config
 from google.genai.types import HttpRetryOptions
 from openai import AsyncOpenAI
 from pydantic import SecretStr
@@ -28,8 +32,10 @@ from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, UserContent
 from pydantic_ai.models import Model
+from pydantic_ai.models.bedrock import BedrockConverseModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.providers.bedrock import BedrockProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import RunUsage, UsageLimits
@@ -38,7 +44,8 @@ from app.core.config import Settings, settings
 
 logger = logging.getLogger(__name__)
 
-AiProvider = Literal["openai", "google"]
+AiProvider = Literal["openai", "google", "bedrock"]
+BEDROCK_REGION = "ap-northeast-2"
 AiApiMode = Literal["responses", "chat"]
 AiErrorCode = Literal[
     "unconfigured",
@@ -52,7 +59,7 @@ AiErrorCode = Literal[
 # 실시간 파싱 외 배치(후기 요약·VLM) 호출자는 timeout_seconds를 넉넉히 지정한다.
 DEFAULT_TIMEOUT_SECONDS = 15.0
 
-# 고정 env(openai/google) 모델 인스턴스를 이벤트 루프별로 공유해 HTTP 커넥션을 재사용한다.
+# 고정 env(openai/google/bedrock) 모델 인스턴스를 이벤트 루프별로 공유해 HTTP 커넥션을 재사용한다.
 # WeakKeyDictionary로 종료된 루프(예: 테스트의 asyncio.run)는 자동 수거된다.
 _ModelKey = tuple[AiProvider, str, AiApiMode | None, int, str]
 _shared_models_by_loop: WeakKeyDictionary[
@@ -109,6 +116,8 @@ async def _close_model_client(model: Model) -> None:
             await model.client.close()
         elif isinstance(model, GoogleModel):
             await model.client.aio.aclose()
+        elif isinstance(model, BedrockConverseModel):
+            model.client.close()
     except Exception as error:  # noqa: BLE001 - 종료 시 다른 클라이언트 정리 계속 진행
         logger.warning("ai_client_close_failed error_type=%s", type(error).__name__)
 
@@ -167,10 +176,10 @@ def resolve_model(
     max_retries: int = 0,
     cfg: Settings = settings,
 ) -> tuple[Model, str]:
-    """기본 env(openai/google) 또는 compat 엔드포인트 세트로 pydantic-ai Model을 만든다.
+    """기본 env(openai/google/bedrock) 또는 compat 엔드포인트 세트로 pydantic-ai Model을 만든다.
 
     max_retries는 네트워크/429 자동 재시도 횟수(기본 0회). OpenAI는 max_retries=N,
-    Google은 총 시도 횟수 attempts=N+1로 변환해 두 SDK의 동작을 일치시킨다.
+    Google과 Bedrock은 총 시도 횟수 N+1로 변환해 SDK의 동작을 일치시킨다.
     """
     if max_retries < 0:
         raise ValueError("max_retries는 0 이상이어야 합니다.")
@@ -226,6 +235,34 @@ def resolve_model(
         entry = (
             GoogleModel(effective_model, provider=google_provider),
             f"google:{effective_model}",
+        )
+        if registry is not None:
+            registry[cache_key] = entry
+        return entry
+
+    if effective_provider == "bedrock":
+        registry = _get_current_loop_registry() if cfg is settings else None
+        cache_key = ("bedrock", effective_model, None, max_retries, "")
+        if registry is not None and cache_key in registry:
+            return registry[cache_key]
+
+        client = boto3.client(
+            "bedrock-runtime",
+            region_name=BEDROCK_REGION,
+            config=Config(
+                connect_timeout=5,
+                read_timeout=120,  # 가장 오래 기다리는 호출자(사진 읽기)의 제한 시간
+                retries={"total_max_attempts": max_retries + 1},
+            ),
+        )
+        entry = (
+            BedrockConverseModel(
+                effective_model,
+                provider=BedrockProvider(bedrock_client=client),
+                # Bedrock은 이 값만큼 분당 한도를 미리 잡는다. 비워 두면 12만 8천이라 금방 막힌다
+                settings={"max_tokens": 16_000},
+            ),
+            f"bedrock:{effective_model}",
         )
         if registry is not None:
             registry[cache_key] = entry

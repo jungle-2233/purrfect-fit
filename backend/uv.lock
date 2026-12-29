@@ -808,7 +808,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-ai-harness" },
-    { name = "pydantic-ai-slim", extra = ["google", "openai"] },
+    { name = "pydantic-ai-slim", extra = ["bedrock", "google", "openai"] },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
     { name = "python-multipart" },
@@ -831,7 +831,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
     { name = "pydantic-ai-harness", specifier = "==1.0.0" },
-    { name = "pydantic-ai-slim", extras = ["openai", "google"], specifier = ">=2.84.0" },
+    { name = "pydantic-ai-slim", extras = ["bedrock", "openai", "google"], specifier = ">=2.84.0" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "python-multipart", specifier = ">=0.0.37" },
@@ -927,6 +927,9 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+bedrock = [
+    { name = "boto3" },
+]
 google = [
     { name = "google-genai" },
 ]
