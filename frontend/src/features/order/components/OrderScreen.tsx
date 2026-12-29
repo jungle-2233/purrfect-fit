@@ -96,6 +96,15 @@ function SignedInOrder({ direct, userId, guestId }: { direct?: CartLine[]; userI
     }
   }, [focus]);
   if (returnToCart) return <p role="status">장바구니에서 상품을 다시 확인해 주세요.</p>;
+  if (recovery === "missing") return (
+    <main className="mx-auto max-w-[800px] space-y-4 px-5 py-9">
+      <h1 className="text-xl font-bold">주문 영수증을 찾을 수 없어요</h1>
+      <p role="alert">다시 결제하기 전에 주문 내역에서 접수된 주문을 확인해 주세요.</p>
+      <Link href="/my-page/orders" className="inline-block rounded-xl bg-brand px-4 py-3 font-bold text-white">
+        주문 내역 확인하기
+      </Link>
+    </main>
+  );
   const quoteKey = JSON.stringify(quote.rows.map(({ line, amount }) => [line, amount]));
 
   return (
