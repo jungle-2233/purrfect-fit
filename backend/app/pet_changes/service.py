@@ -69,7 +69,7 @@ def read_changes(
 
 
 def find_follow_up(db: Session, user_id: UUID, pet_id: UUID) -> FollowUpRead | None:
-    """다시 물어볼 때가 된 가장 최근의 몸무게 변화. 그 뒤에 저장한 몸무게가 있으면 묻지 않는다."""
+    """다시 물어볼 때가 된 가장 최근의 몸무게 변화. 그 뒤에 잰 몸무게를 저장했으면 묻지 않는다."""
     pets.get_pet(db, user_id, pet_id)
     today = datetime.now(pets.KST).date()
     rows = _live(db, pet_id, None)  # 대화 번호가 없으면 저장한 것만 나온다
@@ -80,7 +80,9 @@ def find_follow_up(db: Session, user_id: UUID, pet_id: UUID) -> FollowUpRead | N
     if not due:
         return None
     last = max(due, key=_when)
-    if any(row.kind == "weight_kg" and _when(row) > _when(last) for row in rows):
+    # 언제 쟀는지 모르면 변화 뒤에 쟀다고 볼 수 없다
+    weighed = [_when(row) for row in rows if row.kind == "weight_kg" and row.happened_on]
+    if weighed and max(weighed) > _when(last):
         return None
     said_on = _when(last)[0]
     return FollowUpRead(

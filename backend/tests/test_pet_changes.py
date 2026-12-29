@@ -327,6 +327,9 @@ def test_only_a_later_saved_weight_stops_the_question(talk, follow_up):
     talk.save(talk.say("chest_cm", value=38, happenedOn=ago(1)))
     assert follow_up()["changeId"] == recent["changeId"]  # 가장 최근 변화보다 먼저 쟀다
 
+    talk.save(talk.say("weight_kg", value=4.8))
+    assert follow_up()["changeId"] == recent["changeId"]  # 언제 쟀는지 모른다
+
     weight = talk.say("weight_kg", value=4.5, happenedOn=ago(1))
     assert follow_up()["changeId"] == recent["changeId"]  # 저장하지 않았다
     assert talk.save(weight)[0]["status"] == "saved"
