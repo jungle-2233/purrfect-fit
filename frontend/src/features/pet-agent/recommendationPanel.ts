@@ -73,7 +73,11 @@ export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
     return { badge: text ? { isSafe: false, text } : null, notes };
   }
-  if (allergy.status !== "safe") return { badge: null, notes };
+  if (allergy.status !== "safe") {
+    const badge = sizeBadge(item.size, needsCheck);
+    const reason = sizeReason(item.size, needsCheck);
+    return { badge, notes: badge ? notes.filter((note) => note !== reason) : notes };
+  }
   const names = [...new Set([...(allergy.checkedAllergies ?? []), ...allergy.checkedExclusions])]; // 서버가 먼저 배포되지 않았으면 이름이 없다
   const text = names.length ? `${names.join("·")} 없음`
     : allergy.registeredStatus === "none" ? "등록된 알레르기 없음" : "알레르기 원료 없음";
@@ -103,6 +107,19 @@ function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
   }
   const slack = size.limitingPart && size.slackCm != null ? `${parts[size.limitingPart]} ${size.slackCm}cm 여유` : null;
   return [label, slack, !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
+}
+
+/** 옷 카드는 알레르기 대신 사이즈를 배지로 보여 준다. 품절처럼 설명이 필요한 상태는 문장으로 남긴다. */
+function sizeBadge(size: ShoppingProduct["size"], needsCheck: boolean) {
+  if (size.status === "unknown") {
+    return { isSafe: false, text: size.missingDogParts.length ? "반려견 치수 입력 필요" : "치수표 확인 필요" };
+  }
+  if (size.status === "ambiguous") {
+    const isMeasured = size.closestSizeLabel && size.chestSlackCm != null;
+    return { isSafe: false, text: (isMeasured && sizeReason(size, needsCheck)) || "사이즈 확인 필요" };
+  }
+  const text = size.status === "fit" && size.availability === "available" && !needsCheck && sizeReason(size, true);
+  return text ? { isSafe: true, text } : null;
 }
 
 export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
