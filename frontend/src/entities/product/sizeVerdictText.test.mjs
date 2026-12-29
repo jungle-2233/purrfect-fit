@@ -109,15 +109,15 @@ test("상품에 없는 치수는 아이 치수를 넣어 달라고 하지 않는
   assert.deepEqual(both.missing.map(({ cm }) => cm), ["chestCm"]);
 });
 
-test("신축성이 안 적힌 옷은 안 늘어나는 옷으로 봤다고 알린다", () => {
+test("신축성을 모르는 옷은 늘어나지 않는 옷을 기준으로 판정했다고 알린다", () => {
   const last = (sizes, verdict, isStretchy, aDog = dog) =>
     sizeVerdictText(result(verdict, sizes, { recommendedSizeId: verdict === "fit" ? "S" : null }), item(undefined, { isStretchy }), aDog).lines.at(-1);
   const noNeck = size("S", "unknown", ["unknown", null], ["fit", 4], ["fit", 1]);
-  assert.match(last([fit("S")], "fit", null), /안 늘어나는 옷으로 보고/);
-  assert.match(last([noNeck], "unknown", null), /안 늘어나는 옷으로 보고/);
-  for (const known of [true, false]) assert.doesNotMatch(last([fit("S")], "fit", known), /늘어나는/);
+  assert.match(last([fit("S")], "fit", null), /늘어나지 않는 옷을 기준으로/);
+  assert.match(last([noNeck], "unknown", null), /늘어나지 않는 옷을 기준으로/);
+  for (const known of [true, false]) assert.doesNotMatch(last([fit("S")], "fit", known), /늘어나지/);
   // 가슴을 비교하지 않았거나 아이 치수부터 넣어야 하면 알리지 않는다
   const noChest = size("S", "unknown", ["fit", 2], ["unknown", null], ["fit", 1]);
-  assert.doesNotMatch(last([noChest], "unknown", null), /늘어나는/);
-  assert.doesNotMatch(last([noNeck], "unknown", null, { ...dog, neckCm: null }), /늘어나는/);
+  assert.doesNotMatch(last([noChest], "unknown", null), /늘어나지/);
+  assert.doesNotMatch(last([noNeck], "unknown", null, { ...dog, neckCm: null }), /늘어나지/);
 });
