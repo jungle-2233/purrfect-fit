@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { CartLine } from "@/entities/cart/types";
 import { useCart } from "@/entities/cart/useCart";
 import { useProducts } from "@/entities/product/useProducts";
 import type { PurchaseProduct } from "@/entities/product/api";
@@ -8,7 +9,7 @@ import { useWishedIds } from "@/entities/product/useWishlist";
 export type WishProduct = PurchaseProduct;
 
 /** onAdded는 장바구니에 담은 뒤, onFail은 담지 못했을 때 이유와 함께 부른다. onFail은 매번 새로 만들지 않은 함수여야 한다. */
-export function useWishPurchase(onAdded: () => void, onFail: (reason: string) => void) {
+export function useWishPurchase(onAdded: (lines: CartLine[]) => void, onFail: (reason: string) => void) {
   const wished = useWishedIds();
   const router = useRouter();
   const cart = useCart();
@@ -51,7 +52,7 @@ export function useWishPurchase(onAdded: () => void, onFail: (reason: string) =>
       router.push("/order?" + params.toString());
       return;
     }
-    if (cart.dispatch({ type: "addMany", lines }, targets)) onAdded();
+    if (cart.dispatch({ type: "addMany", lines }, targets)) onAdded(lines);
     else setFailure({});
   }
 

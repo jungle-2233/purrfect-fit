@@ -32,7 +32,7 @@ interface BagPanelProps {
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
 export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
-  const { open } = useCartDialog();
+  const { showAdded } = useCartDialog();
   const bag = useBagAdd();
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
@@ -108,8 +108,8 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
               if (!added.length) return;
               // 담은 상품만 체크를 푼다. 그대로 두면 위 금액에 두 번 들어간다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
               setPicked((now) => now && now.answer !== answer ? now
-                : { answer: answer!, ids: (now?.ids ?? ids).filter((id) => !added.includes(id)) });
-              open();
+                : { answer: answer!, ids: (now?.ids ?? ids).filter((id) => !added.some(({ productId }) => productId === id)) });
+              showAdded(added);
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
           >
