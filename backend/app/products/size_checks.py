@@ -12,6 +12,7 @@
 import argparse
 from collections.abc import Collection
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import delete, exists, func, select, update
@@ -67,18 +68,24 @@ def next_unsized(db: Session, skipped: Collection[UUID], per_day: int) -> Unsize
     return None
 
 
-def save_table(db: Session, product_id: UUID, table: SizeTable, left_out: list[str]) -> bool:
-    """두 번 같게 읽은 표를 저장하고 옵션과 잇는다. 그사이 누가 사이즈를 넣었으면 그대로 두고 False.
+def save_table(
+    db: Session, product_id: UUID, table: SizeTable, left_out: list[str]
+) -> Literal["saved", "has_sizes", "needs_check"]:
+    """두 번 같게 읽은 표를 저장하고 옵션과 잇는다. 그사이 누가 사이즈를 넣었으면 그대로 둔다.
 
+    상품에 적혀 있던 기준(옷 치수, 몸 치수)과 다르면 저장하지 않고 확인할 목록에 남긴다.
     옵션의 가격과 재고는 건드리지 않는다.
     """
     product = db.get_one(Product, product_id, with_for_update=True, populate_existing=True)
     options = _options(db, product_id)
     has_sizes = db.scalar(select(exists().where(ProductSize.product_id == product_id)))
     if has_sizes or any(option.size_id is not None for option in options):
-        return False
+        return "has_sizes"
     if product.size_measure_type not in (None, table.measure_type):
-        return False  # 사람이 적어 둔 기준과 다르다
+        # 남겨 두지 않으면 같은 옷을 계속 다시 읽고, 하루에 읽을 수에도 안 잡힌다
+        reason = "상품에 적힌 치수 기준과 사진에서 읽은 기준이 달라요."
+        save_needs_check(db, product_id, reason, table_text(table))
+        return "needs_check"
     sizes = {
         row.label: ProductSize(
             product_id=product_id,
@@ -114,7 +121,7 @@ def save_table(db: Session, product_id: UUID, table: SizeTable, left_out: list[s
         )
     )
     db.commit()
-    return True
+    return "saved"
 
 
 def save_needs_check(db: Session, product_id: UUID, reason: str, text: str | None) -> None:

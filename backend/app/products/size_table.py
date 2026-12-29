@@ -26,7 +26,9 @@ _MEASURED_CLOTHES = re.compile(
     r"|단면(?:기준|을측정|으로측정|길이)"
 )
 # 이런 말이 함께 있으면 강아지나 집에 있는 옷을 재라는 안내일 수 있다
-_ABOUT_DOG = re.compile(r"아이|강아지|반려|애견|애완|체형|견주|평소|착용")
+_ABOUT_DOG = re.compile(r"아이|강아지|반려|애견|애완|체형|견주|모델|평소|착용")
+# 옷을 쟀다는 말 뒤에 이런 말이 오면 그 말이 아니라는 뜻일 수 있다. 예: "제품 실측 사이즈가 아닌"
+_DENIED = re.compile(r"아니|아닌|아닙|아님|않|다르|다른|다를|다릅|무관")
 _CLOTHES_LINE = re.compile(r"의류|옷|제품|상품|실측")
 _DOG_LINE = re.compile(r"추천|권장|강아지|반려|아이|몸")
 _CELL = re.compile(r"(\d+(?:\.\d+)?)(?:[~-](\d+(?:\.\d+)?))?(?:CM)?")
@@ -64,10 +66,14 @@ def size_name(text: str) -> str:
 def says_garment(notes: Sequence[str]) -> bool:
     """표 둘레의 글에 옷을 쟀다는 말이 있는지. 그림을 보고 정한 AI의 답은 자주 틀려서 안 쓴다."""
     sentences = [part for note in notes for part in re.split(r"[\n.※]", note)]
-    return any(
-        _MEASURED_CLOTHES.search(text) and not _ABOUT_DOG.search(text)
-        for text in (re.sub(r"\s", "", sentence) for sentence in sentences)
-    )
+    lines = [text for sentence in sentences if (text := re.sub(r"\s", "", sentence))]
+    for number, line in enumerate(lines):
+        following = "".join(lines[number + 1 : number + 2])  # 부정문의 줄이 바뀌었을 수 있다
+        if _ABOUT_DOG.search(line) or re.match("아니|아닌|아닙|아님", following):
+            continue
+        if any(not _DENIED.search(line, m.end()) for m in _MEASURED_CLOTHES.finditer(line)):
+            return True
+    return False
 
 
 def pick_lines(rows: Sequence[tuple[str | None, SizeRow]]) -> tuple[list[SizeRow], bool]:
