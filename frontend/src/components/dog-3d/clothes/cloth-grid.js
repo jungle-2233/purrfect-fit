@@ -27,22 +27,27 @@ export function makeClothGrid(cloth, toRim) {
     hi[o % 3] = Math.max(hi[o % 3], spots[o]);
   }
   const [nx, ny, nz] = lo.map((v, k) => Math.floor((hi[k] - v) / CELL) + 1),
-    cell = (v, k, n) => clamp(Math.floor((v - lo[k]) / CELL), 0, n - 1),
-    each = (n, visit) => {
-      const o = n * 9,
-        from = (k, n) => cell(Math.min(spots[o + k], spots[o + 3 + k], spots[o + 6 + k]), k, n),
-        to = (k, n) => cell(Math.max(spots[o + k], spots[o + 3 + k], spots[o + 6 + k]), k, n),
-        [y0, z0, x1, y1, z1] = [from(1, ny), from(2, nz), to(0, nx), to(1, ny), to(2, nz)];
-      for (let x = from(0, nx); x <= x1; x++)
-        for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) visit((x * ny + y) * nz + z);
-    };
+    most = [nx - 1, ny - 1, nz - 1],
+    boxes = new Uint16Array(solid.length * 6); // 삼각형마다 걸친 칸: x, y, z의 처음과 끝
+  for (let n = 0; n < solid.length; n++)
+    for (let k = 0; k < 3; k++) {
+      const [a, b, c] = [spots[n * 9 + k], spots[n * 9 + 3 + k], spots[n * 9 + 6 + k]];
+      boxes[n * 6 + k] = clamp(Math.floor((Math.min(a, b, c) - lo[k]) / CELL), 0, most[k]);
+      boxes[n * 6 + 3 + k] = clamp(Math.floor((Math.max(a, b, c) - lo[k]) / CELL), 0, most[k]);
+    }
   // 칸마다 삼각형 번호를 이어 붙인다. start[칸]부터 start[칸 + 1] 앞까지
   const start = new Uint32Array(nx * ny * nz + 1);
-  for (let n = 0; n < solid.length; n++) each(n, (e) => start[e + 1]++);
+  for (let o = 0; o < boxes.length; o += 6)
+    for (let x = boxes[o]; x <= boxes[o + 3]; x++)
+      for (let y = boxes[o + 1]; y <= boxes[o + 4]; y++)
+        for (let z = boxes[o + 2]; z <= boxes[o + 5]; z++) start[(x * ny + y) * nz + z + 1]++;
   for (let e = 1; e < start.length; e++) start[e] += start[e - 1];
   const next = start.slice(),
     list = new Uint32Array(start.at(-1));
-  for (let n = 0; n < solid.length; n++) each(n, (e) => (list[next[e]++] = n));
+  for (let o = 0; o < boxes.length; o += 6)
+    for (let x = boxes[o]; x <= boxes[o + 3]; x++)
+      for (let y = boxes[o + 1]; y <= boxes[o + 4]; y++)
+        for (let z = boxes[o + 2]; z <= boxes[o + 5]; z++) list[next[(x * ny + y) * nz + z]++] = o / 6;
 
   /**
    * 점 (ax, ay, az)에서 (bx, by, bz)까지 가다가 처음 만나는 옷을 찾는다.

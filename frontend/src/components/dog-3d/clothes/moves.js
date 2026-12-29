@@ -215,7 +215,7 @@ function toPicture(body, { pos }, { lick, reach, push, kick }, twin) {
 function mirror(pos, parts) {
   const twin = Uint32Array.from({ length: pos.length / 3 }, (_, v) => v),
     left = Array.from(twin).filter((v) => pos[v * 3] >= 0),
-    find = nearest(pos, left),
+    find = nearest(pos, left, 0.005), // 짝은 거의 같은 자리에 있어서 작은 칸만 보면 된다
     apart = (v, w) =>
       Math.hypot(pos[v * 3] + pos[w * 3], pos[v * 3 + 1] - pos[w * 3 + 1], pos[v * 3 + 2] - pos[w * 3 + 2]);
   let first = 0;
