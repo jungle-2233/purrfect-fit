@@ -1,0 +1,236 @@
+import sys
+from datetime import datetime
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.engine import make_url
+
+from app.auth.schemas import AuthUserResponse
+from app.core.db import Base
+from app.orders.models import Order
+from app.orders.receipts import shipping_fee
+from app.orders.service import OrderCheckout, OrderSelection
+from app.pets.models import PetAllergy
+from app.products.models import Product
+from app.size_verdicts.service import get_size_verdict
+from app.snack_verdicts.service import get_snack_verdict
+from app.users.models import User
+from scripts import demo_shopping as demo
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["db:55482/purrfect_demo", "127.0.0.1:55482/other", "127.0.0.1:55482/purrfect_demo?host=db"],
+)
+def test_block_other_databases(target, monkeypatch):
+    monkeypatch.setattr(demo.settings, "cookie_secure", False)
+    with pytest.raises(ValueError):
+        demo.check_target(make_url("postgresql://" + target))
+
+
+def test_demo_replay(db):
+    if db.scalar(select(User.id).limit(1)) or db.scalar(select(Product.id).limit(1)):
+        pytest.skip("빈 DB에서만 시연 데이터 생성 가능")
+    now = datetime(2026, 1, 31, tzinfo=demo.KST)
+    demo.seed(db, now)
+    demo.seed(db, now)
+    pet = demo.demo_pet(db)
+
+    def dates():
+        return sorted(
+            d.astimezone(demo.KST).strftime("%Y-%m") for d in db.scalars(select(Order.created_at))
+        )
+
+    assert dates() == ["2025-01", "2025-12"]
+    pet.allergy_status = "has"
+    db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭고기"))
+    db.commit()
+    assert [
+        get_snack_verdict(db, pet.user_id, pet.id, key).verdict
+        for key in (demo.WISE, demo.UNCLEAR, demo.SALMON)
+    ] == ["has", "unknown", "safe"]
+    for chest, expected in [(40, "ambiguous"), (38, "fit")]:
+        pet.chest_cm = chest
+        db.flush()
+        for key in (demo.COAT, demo.VEST):
+            result = get_size_verdict(db, pet.user_id, pet.id, key)
+            assert next(s for s in result.sizes if s.size_label == "M").verdict == expected
+    options, stocks = checkout(db, pet, demo.TEST_EMAIL)
+    demo.reset(db)
+    demo.reset(db)
+    assert dates() == ["2025-01", "2025-12"]
+    assert [o.stock for o in options] == stocks
+    assert pet.chest_cm == 40 and pet.allergy_status == "unknown"
+    assert not db.scalar(select(PetAllergy))
+    db.scalar(select(Order)).idempotency_key = uuid4()
+    db.flush()
+    with pytest.raises(ValueError, match="구매 이력"):
+        demo.reset(db)
+
+
+def checkout(db, pet, email):
+    user = AuthUserResponse(user_id=pet.user_id, email=email, display_name="테스트")
+    selected = demo.resolve(shared=email == demo.SHARED_EMAIL)
+    options = [
+        demo.option(db, selected[demo.SALMON], "1kg"),
+        demo.option(db, selected[demo.VEST], "M"),
+    ]
+    stocks = [o.stock for o in options]
+    OrderCheckout(db, user).create(
+        dict(
+            recipientName="콩이",
+            phone="01012345678",
+            postalCode="01234",
+            address="시연로 10",
+            paymentMethod="간편결제",
+        ),
+        [
+            OrderSelection(o.product_id, o.id, 1, price)
+            for o, price in zip(options, [28000, 39000], strict=True)
+        ],
+        idempotency_key=uuid4(),
+        calculate_shipping=shipping_fee,
+    )
+    assert 67000 in db.scalars(select(Order.total).where(Order.user_id == pet.user_id))
+    assert [o.stock for o in options] == [s - 1 for s in stocks]
+    return options, stocks
+
+
+@pytest.mark.parametrize("existing", ["empty", "dog", "cat"])
+def test_shared_replay_preserves_existing_rows(db, monkeypatch, existing):
+    demo.sync_aliases(db)
+    demo.seed_products(db, [p for p in demo.load_products() if p.product_id in demo.COPIES])
+    original = {key: pid for pid, key in demo.COPIES.items()}
+    if existing != "empty":
+        wise = db.get_one(Product, original[demo.WISE])
+        wise.raw_ingredients = "닭고기 45%, 고구마 55%"
+        demo.save_ingredients(db, wise.id)
+    if existing != "empty":
+        for name, raw in [
+            ("기존 연어 사료", "연어 70%, 고구마 30%"),
+            ("기존 혼합 사료", "동물성 단백질, 당근"),
+        ]:
+            food = Product(
+                name=("에미넌트 캣 " if existing == "cat" else "성견용 ") + name,
+                price=28000,
+                brand="기존",
+                category="food",
+                raw_ingredients=raw,
+                s3_key="existing.png",
+            )
+            db.add(food)
+            db.flush()
+            db.add(demo.ProductOption(product_id=food.id, name="1kg", stock=4, sort_order=0))
+            demo.save_ingredients(db, food.id)
+    user = User(email=demo.TEST_EMAIL, display_name="기존 사용자")
+    db.add(user)
+    db.flush()
+    db.add(demo.Pet(user_id=user.id, name="콩이", chest_cm=35, allergy_status="unknown"))
+    db.add(
+        Order(
+            user_id=user.id,
+            idempotency_key=uuid4(),
+            subtotal=67000,
+            shipping=0,
+            total=67000,
+            payment_method="간편결제",
+            recipient_name="일반",
+            phone="01012345678",
+            postal_code="00000",
+            address="테스트",
+        )
+    )
+    db.commit()
+
+    def snapshot():
+        return {
+            table: {repr(tuple(row)) for row in db.execute(select(Base.metadata.tables[table]))}
+            for table in (
+                "users",
+                "pets",
+                "orders",
+                "products",
+                "product_options",
+                "common_codes",
+                "ingredient_aliases",
+            )
+        }
+
+    before = snapshot()
+    monkeypatch.setenv("SHOPPING_DEMO_PASSWORD", uuid4().hex + "A1!")
+    now = datetime.now(demo.KST)
+    demo.seed(db, now, shared=True)
+    db.rollback()
+    assert snapshot() == before
+    demo.seed(db, now, shared=True)
+    db.commit()
+    demo.seed(db, now, shared=True)
+    pet = demo.demo_pet(db, shared=True)
+    pet.chest_cm = 38
+    db.flush()
+    demo.reset(db, shared=True)
+    demo.reset(db, shared=True)
+    assert pet.chest_cm == 40
+    after = snapshot()
+    for table, rows in before.items():
+        assert rows <= after[table]
+    for table in ("common_codes", "ingredient_aliases"):
+        assert before[table] == after[table]
+    assert len(after["products"] - before["products"]) == 3
+    assert set(
+        db.scalars(
+            select(Product.id).where(Product.category == "food", Product.id.in_(demo.PRODUCTS))
+        )
+    ) == {demo.WISE, demo.SALMON, demo.UNCLEAR}
+    assert (
+        db.scalar(
+            select(demo.OrderItem.product_id)
+            .join(Order)
+            .where(Order.idempotency_key == demo.HISTORY[demo.COAT])
+        )
+        == original[demo.COAT]
+    )
+    assert len(after["orders"] - before["orders"]) == 2
+    options, stocks = checkout(db, pet, demo.SHARED_EMAIL)
+    assert options[1].product_id == original[demo.VEST]
+    assert options[0].product_id == demo.SALMON
+    demo.reset(db, shared=True)
+    demo.reset(db, shared=True)
+    assert [o.stock for o in options] == stocks
+    assert snapshot()["orders"] == after["orders"]
+
+
+def test_shared_collision(db):
+    db.add(User(email=demo.SHARED_EMAIL, display_name="기존"))
+    db.flush()
+    with pytest.raises(ValueError, match="충돌"):
+        demo.seed(db, datetime.now(demo.KST), shared=True)
+
+
+@pytest.mark.parametrize("wrong_target", [True, False])
+def test_shared_cli_requires_matching_target_and_visibility_ack(monkeypatch, wrong_target, capsys):
+    url = demo.engine.url
+    target = "wrong" if wrong_target else f"{url.host}:{url.port or 5432}/{url.database}"
+    monkeypatch.setattr(sys, "argv", ["demo", "seed", "--apply", "--shared-target", target])
+    with pytest.raises(SystemExit) as error:
+        demo.main()
+    assert error.value.code == 2
+    assert ("대상 불일치" if wrong_target else "일반 사용자") in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("marker", ["캣", "고양이용", "키튼", "CAT", "kitten"])
+def test_exclude_cats(db, marker):
+    demo.sync_aliases(db)
+    selected = demo.resolve(shared=False)
+    demo.add_products(db, selected)
+    food = db.get_one(Product, demo.UNCLEAR)
+    food.name = marker + " " + food.name
+    db.flush()
+    assert not demo.matches(db, demo.UNCLEAR, food.id)
+
+
+def test_missing_outfit_stops_instead_of_copying(db):
+    with pytest.raises(ValueError, match="기존 의류"):
+        demo.add_products(db, demo.resolve(shared=True))
+    assert not db.scalar(select(Product.id).where(Product.id.in_(demo.PRODUCTS)))
