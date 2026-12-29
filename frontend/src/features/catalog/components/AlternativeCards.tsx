@@ -1,9 +1,9 @@
-import Image from "next/image";
+import { AssetImage as Image } from "@/components/AssetImage";
 import Link from "next/link";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { type Alternative, cardReasons } from "../alternatives";
-import { mainIngredients } from "../productInfo";
-import type { Product } from "../types";
+
+import type { ComparisonProduct as Product } from "../alternatives";
 
 const button = "block w-full cursor-pointer rounded-xl border border-safe/20 bg-safe-soft px-3 py-3 text-center text-sm font-bold text-safe hover:border-safe";
 const fit = (item: Product) => (item.imageFit === "contain" ? "object-contain" : "object-cover");
@@ -15,7 +15,7 @@ export function OriginalProduct({ item }: { item: Product }) {
       <Image src={item.imageUrl} alt="" width={56} height={56} className={`size-14 shrink-0 rounded-lg bg-[#f7f6f5] ${fit(item)} ${item.soldOut ? "opacity-50" : ""}`} />
       <div className="min-w-0 flex-1 text-sm">
         <Link href={`/products/${item.productId}`} className="font-bold hover:underline">{item.name}</Link>
-        <p className="mt-0.5 text-foreground-muted">{[item.price, ...mainIngredients(item.productId)].join(" · ")}</p>
+        <p className="mt-0.5 text-foreground-muted">{[item.price, ...item.mainNames].join(" · ")}</p>
       </div>
       <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${item.soldOut ? "bg-danger-soft text-danger" : "bg-surface-muted"}`}>
         {item.soldOut ? "품절" : "지금 보는 상품"}
@@ -33,7 +33,7 @@ function AlternativeCard({ original, choice, pickedFor }: { original: Product; c
   return (
     <li className={`flex flex-col rounded-2xl border p-5 ${pickedFor ? "border-safe" : "border-surface-border"}`}>
       <div className="relative h-40 overflow-hidden rounded-xl bg-[#f7f6f5]">
-        <Image src={item.imageUrl} alt="" fill sizes="(min-width:640px) 480px, 100vw" className={fit(item)} />
+        <Image src={item.imageUrl} alt="" className={"size-full " + fit(item)} />
         {pickedFor && <span className="absolute top-3 left-3 rounded-full bg-safe px-3 py-1 text-xs font-bold text-white">{pickedFor} 추천</span>}
       </div>
       <h2 className="mt-4 font-bold">{item.name}</h2>

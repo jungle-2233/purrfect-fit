@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { getBestProducts, HOME_BEST_TABS, type BestTabKey } from "../homeData";
+import { HOME_BEST_TABS, type BestTabKey } from "../homeData";
 import { HomeProductCard } from "./HomeProductCard";
 
-export function HomeBestSection() {
+import type { Shelves } from "../homeShelves";
+
+export function HomeBestSection({ best }: Pick<Shelves, "best">) {
   const [activeTab, setActiveTab] = useState<BestTabKey>("all");
-  const items = getBestProducts(activeTab);
+  const items = best[activeTab];
 
   return (
     <section id="best" className="scroll-mt-[98px] bg-white py-14 md:scroll-mt-[126px]">
@@ -17,7 +19,7 @@ export function HomeBestSection() {
               베스트 상품
             </h2>
             <p className="mt-1 text-[14px] text-[#786b63]">
-              후기와 관심도가 높은 인기 상품을 모았어요.
+              최근 등록된 상품을 후기 많은 순으로 보여 드려요.
             </p>
           </div>
         </div>
@@ -40,6 +42,7 @@ export function HomeBestSection() {
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4 lg:gap-x-5">
+          {!items.length && <p>이 분류에는 아직 상품이 없어요.</p>}
           {items.map((product, idx) => (
             <HomeProductCard key={product.productId} product={product} rank={idx + 1} />
           ))}

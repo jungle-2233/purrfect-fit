@@ -4,9 +4,11 @@ import Link from "next/link";
 import { type Alternative, findAlternatives, noPickReason, similarText, verdictIds } from "../alternatives";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
-import { isEdible, petFit } from "../petFit";
+import { isEdible } from "../petFit";
 import { usedExampleIngredients } from "../productInfo";
-import type { MemberDog, Product } from "../types";
+import type { MemberDog } from "../types";
+import { comparisonFit, type ComparisonProduct as Product } from "../alternatives";
+import { useComparisonSummaries } from "../hooks/useComparisonSummaries";
 import { AlternativeCards, OriginalProduct } from "./AlternativeCards";
 import { AlternativeTable } from "./AlternativeTable";
 
@@ -32,30 +34,34 @@ function ProfileGuide({ loggedIn, productId }: { loggedIn: boolean; productId: s
 }
 
 /** 원래 사던 상품 대신 살 수 있는 상품. 고르는 데 필요한 것만 먼저 보이고 나머지는 펼쳐 본다. */
-export function AlternativeCompare({ item }: { item: Product }) {
+export function AlternativeCompare({ item, others }: { item: Product; others: Product[] }) {
   const { loggedIn, profile } = useMemberDog();
-  const verdicts = useSnackVerdicts(profile.status === "ready" ? profile.dog : null, verdictIds(item));
+  const verdicts = useSnackVerdicts(profile.status === "ready" ? profile.dog : null, verdictIds(item, others));
+  const summaries = useComparisonSummaries(profile.status === "ready" ? profile.dog : null, [item, ...others]);
   if (profile.status === "loading") return <p role="status" className="mt-6 text-sm">우리 아이 정보를 확인하는 중이에요.</p>;
   if (profile.status === "failed") return <p role="alert" className="mt-6 text-sm text-danger">아이 프로필을 불러오지 못했어요. 새로고침해 주세요.</p>;
 
   if (!verdicts) return <p role="status" className="mt-6 text-sm">알레르기 원료를 확인하는 중이에요.</p>;
 
   const { dog } = profile;
-  const { picked, excluded } = findAlternatives(item, dog, verdicts);
+  const { picked, excluded } = findAlternatives(item, dog, verdicts, others, summaries);
 
   return (
     <div className="mt-6 space-y-5">
       <OriginalProduct item={item} />
       {picked.length > 0 ? (
         <>
-          {dog ? <Summary best={picked[0]} dog={dog} /> : <ProfileGuide loggedIn={loggedIn} productId={item.productId} />}
+          {!dog ? <ProfileGuide loggedIn={loggedIn} productId={item.productId} />
+            : summaries[picked[0].item.productId] === undefined ? <p role="status">비슷한 아이 후기를 확인하고 있어요.</p>
+            : summaries[picked[0].item.productId] === null ? <p role="alert">비슷한 아이 후기를 불러오지 못했어요.</p>
+            : <Summary best={picked[0]} dog={dog} />}
           <AlternativeCards original={item} choices={picked} dogName={dog?.name} />
-          <AlternativeTable item={item} columns={[{ item, fit: dog && petFit(item, dog, verdicts) }, ...picked]} />
+          <AlternativeTable item={item} columns={[{ item, fit: dog && comparisonFit(item, dog, verdicts, summaries) }, ...picked]} />
         </>
       ) : (
         <div className="rounded-2xl border border-surface-border p-10 text-center">
           <p className="font-bold">지금은 대신 살 수 있는 상품이 없어요</p>
-          <Link href="/" className="mt-4 inline-block text-sm font-bold text-safe underline">홈으로</Link>
+          <Link href="/shop" className="mt-4 inline-block text-sm font-bold text-safe underline">홈으로</Link>
         </div>
       )}
       {excluded.length > 0 && (
@@ -64,7 +70,7 @@ export function AlternativeCompare({ item }: { item: Product }) {
         </p>
       )}
       <p className="text-xs text-foreground-muted">
-        품절{dog && ", 후기"} 정보는 화면 확인용 예시예요.{usedExampleIngredients(verdicts, dog) && " 일부 상품은 예시 원료로 판정했어요."}{isEdible(item) && " 새로 먹일 때는 포장지의 전체 원료를 확인하고 조금씩 주세요."}
+        {usedExampleIngredients(verdicts, dog) && " 일부 상품은 예시 원료로 판정했어요."}{isEdible(item) && " 새로 먹일 때는 포장지의 전체 원료를 확인하고 조금씩 주세요."}
       </p>
     </div>
   );

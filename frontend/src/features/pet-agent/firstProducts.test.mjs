@@ -14,7 +14,7 @@ const { dogKey, pickTab, toHomeProduct } = await import("./firstProducts.ts");
 const { emptyHomeText, shortName } = await import("./homeProducts.ts");
 hooks.deregister();
 
-const item = (tab, n, more = {}) => ({ productId: `${tab}${n}`, name: "상품", brand: "브랜드", tab, price: 1000, imageUrl: "https://x/p.jpg", isShoes: false, check: null, ...more });
+const item = (tab, n, more = {}) => ({ productId: `${tab}${n}`, name: "상품", brand: "브랜드", tab, price: 1000, imageUrl: "https://x/p.jpg", isShoes: false, check: null, missingDogParts: [], ...more });
 const many = (tab, count) => Array.from({ length: count }, (_, n) => toHomeProduct(item(tab, n)));
 const ids = (products) => products.map(({ productId }) => productId);
 
