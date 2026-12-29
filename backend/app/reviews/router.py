@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from sqlalchemy.orm import Session
 
 from app.auth.dependencies import ensure_allowed_origin, get_current_claims
 from app.core.db import DbSession
@@ -74,7 +75,7 @@ def create_review(
     data: ReviewCreate, db: DbSession, user_id: CurrentUserId, background: BackgroundTasks
 ) -> ReviewRead:
     review = service.create_review(db, user_id, data)
-    _extract_later(background, review)
+    _extract_later(background, db, review)
     return review
 
 
@@ -87,7 +88,7 @@ def update_review(
     background: BackgroundTasks,
 ) -> ReviewRead:
     review = service.update_review(db, user_id, review_id, data)
-    _extract_later(background, review)
+    _extract_later(background, db, review)
     return review
 
 
@@ -112,7 +113,9 @@ def remove_image(
     return service.remove_image(db, user_id, review_id, image_id)
 
 
-def _extract_later(background: BackgroundTasks, review: ReviewRead) -> None:
+def _extract_later(background: BackgroundTasks, db: Session, review: ReviewRead) -> None:
     """응답을 보낸 뒤 후기 글에서 속성을 뽑는다. 보호자는 AI를 기다리지 않는다."""
     if review.content and review.aspects is None:
+        # 요청의 DB 세션은 뒤에 도는 일까지 끝나야 닫힌다. AI를 기다리기 전에 연결을 돌려준다
+        db.commit()
         background.add_task(ai.extract_review, review.review_id)
