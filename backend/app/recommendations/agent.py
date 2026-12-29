@@ -232,7 +232,7 @@ def _read_shopping_context(
         pet = pet_changes.effective_pet(db, user_id, pet_id, session_id)
         known = pet_changes.read_changes(db, user_id, pet_id, session_id)
         remeasure = "chest_cm" in known.remeasure
-        weight = next((c.quote for c in reversed(known.changes)
+        weight = next((c.kind for c in reversed(known.changes)
                        if c.kind in pet_changes.WEIGHT_CHANGES), None)
         previous_chest = pet.chest_cm if remeasure else None
         if remeasure:
@@ -272,7 +272,7 @@ def record_pet_changes(
                 asked_chest=kind == "chest_cm",
             )
             return {"applied": [], "error": turn.measurement_question.reply}
-        raise ModelRetry("원문 근거·값·단위를 확인하고 불확실하면 물어보세요.") from error
+        raise ModelRetry("변화 종류와 값, 원료명, 실측 질문 여부를 확인하세요.") from error
 
     # 정정은 기존 측정 시점을 유지한다. 체중 변화 전 기록을 고쳐도 재측정이 되지 않는다.
     pending = turn.remeasure_chest
@@ -295,7 +295,7 @@ def record_pet_changes(
             turn.has_weight_change = True
             turn.remeasure_chest = True
             if stock:
-                stock.weight_change = change.quote
+                stock.weight_change = change.kind
         elif change.kind == "chest_cm":
             turn.remeasure_chest = turn.has_weight_change and not change.happened_on
     previous_chest = turn.context.previous_chest_cm
@@ -1319,6 +1319,7 @@ async def run_shopping_turn(
         reply = _apply_table_selection(journey, table, cards, selection)
         await store_turn(chat, payload.message, reply, {
             **chat.metadata,
+            "asked_chest": False,  # 이제 직전 응답은 실측 질문이 아니라 선택 결과다.
             ("stock" if stock else "table"): journey.model_dump(mode="json"),
         })
         return ShoppingTurnResponse(
