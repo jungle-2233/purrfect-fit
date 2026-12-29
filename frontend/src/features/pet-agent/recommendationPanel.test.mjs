@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
 
-test("일반 목록에 제외 원료가 있는 경우에만 제외 상품을 펼친다", () => {
+test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
   const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
   const other = { productId: "b", allergy: { status: "not_applicable" }, isSoldOut: true };
   const result = { recommended: [], needsCheck: [], excluded: [other, chicken] };

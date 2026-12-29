@@ -193,7 +193,6 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {excluded.length > 0 && (
           <details
             key={excluded.map(item => item.productId).join(",")}
-            open={hasAllergyExclusion}
             className="rounded-[22px] bg-white/55 p-4 text-[13px]"
           >
             <summary className="cursor-pointer font-bold">{hasAllergyExclusion ? "제외 상품" : "추천하지 않은 상품"} {excluded.length}개</summary>
