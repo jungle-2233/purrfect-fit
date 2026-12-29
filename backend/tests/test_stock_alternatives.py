@@ -875,7 +875,13 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
     asyncio.run(replay())
 
 
-def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monkeypatch):
+@pytest.mark.parametrize(("measurement", "timing"), [
+    ("방금 재보니 38cm야", "measured_today"),
+    ("38", "answers_current_measurement"),
+])
+def test_verified_changes_survive_when_model_keeps_breaking_rules(
+    db, dog, monkeypatch, measurement, timing,
+):
     from pydantic_ai.exceptions import ModelHTTPError
 
     from app.core.ai import AiCallError
@@ -886,8 +892,7 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
     product_option(db, "연어 사료")
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     sent = []
-    both = [{"kind": "weight_loss", "quote": "살이 빠졌고"},
-            {"kind": "allergy", "name": "닭", "quote": "닭 알레르기도 생겼어"}]
+    both = [{"kind": "weight_loss"}, {"kind": "allergy", "name": "닭"}]
 
     def respond(messages, info):
         text = sent[-1]
@@ -902,9 +907,8 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
                 "category": {"code": "clothes", "quote": "조끼"}, "search_quote": "조끼",
             })])
         if "record_pet_changes" not in called:
-            if "38cm" in text:
-                return record_changes({"kind": "chest_cm", "value": 38, "today_quote": "방금",
-                                       "quote": "방금 재보니 38cm"})
+            if text == measurement:
+                return record_changes({"kind": "chest_cm", "value": 38, timing: True})
             return record_changes(*(both if "살이" in text else both[1:]))
         if "사료" in text:  # 검색은 맞게 했지만 없는 상품을 고른다
             if "search_products" in called:
@@ -955,10 +959,14 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
             ]
 
             # 답을 못 내도 보여 준 조끼는 새 치수로 다시 판정한다
-            measured = await send("방금 재보니 38cm야", sid)
+            measured = await send(measurement, sid)
             assert measured.measurements.chest_cm == 38 and "가슴둘레" not in measured.reply
             assert not measured.table[0].previous_chest
             assert [c.bucket for c in measured.table[0].cards] == ["recommended"]
+            known = agent.pet_changes.read_changes(db, dog.user_id, dog.id, sid)
+            chest = next(c for c in known.changes if c.kind == "chest_cm")
+            assert chest.value == 38 and chest.quote == measurement and not chest.is_saved
+            assert not known.remeasure and dog.chest_cm == 40
 
             sid = await start()
             told = await send("닭 알레르기도 생겼어", sid)
