@@ -2180,7 +2180,8 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
     before, after = [json.loads(prefix) for prefix, _ in prompts]
     assert before != after
     current = json.loads(prompts[1][1])
-    assert list(current) == ["search", "message"]
+    assert list(current) == ["search", "message", "pet_changes"]
+    assert current["pet_changes"] == {"changes": [], "remeasure": []}
     assert before["profile"]["allergy_status"] == "unknown"
     assert before["profile"]["chest_cm"] is None
     profile = after["profile"]

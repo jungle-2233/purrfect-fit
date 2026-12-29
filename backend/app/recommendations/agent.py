@@ -5,7 +5,7 @@ import logging
 from asyncio import timeout, to_thread
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from time import monotonic
 from typing import Literal
 from uuid import UUID
@@ -23,7 +23,7 @@ from app.codes.product_tags import PRODUCT_TAGS
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.db import engine
 from app.pet_changes import service as pet_changes
-from app.pet_changes.schemas import ChangeInput
+from app.pet_changes.schemas import ChangeInput, ChangesRead
 from app.pets.schemas import PetRead
 from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
@@ -37,7 +37,7 @@ from app.recommendations.answer_validation import (
     update_candidates,
 )
 from app.recommendations.basket import personal_evidence
-from app.recommendations.chat_changes import stated_changes
+from app.recommendations.chat_changes import ReportedChange
 from app.recommendations.chat_store import load_chat, save_chat, store_turn
 from app.recommendations.ports import load_alias_map
 from app.recommendations.prompts import SHOPPING_INSTRUCTIONS
@@ -107,20 +107,17 @@ class ShoppingAnswer(BaseModel):
     measurement_target: Literal["chest_cm"] | None = Field(
         default=None, description="가슴둘레 실측을 직접 요청할 때만 chest_cm. 그 외에는 null.",
     )
-    allergy_quotes: list[str] = Field(default_factory=list)
     corrected_allergy_quote: str | None = Field(
         default=None, description="알레르기 정정 시 이번 원문에서 잘못 말했던 이전 원료명만 "
-        "인용. 새 원료는 allergy_quotes에 넣는다. 추가·모호한 정정은 null.",
+        "인용. 새 원료는 record_pet_changes로 전달한다. 추가·모호한 정정은 null.",
     )
-    weight_change: str | None = None
 
     def is_unconditional_acceptance(self) -> bool:
         """추가 조건이나 질문이 섞인 답으로 이전 제안을 실행하지 않는다."""
         return (
             self.action == "reply" and self.stock_action == "accept"
             and not self.safety and not self.conditions and not self.product_ids
-            and not self.allergy_quotes and self.corrected_allergy_quote is None
-            and self.weight_change is None and self.measurement_target is None
+            and self.corrected_allergy_quote is None and self.measurement_target is None
         )
 
     @field_validator("quick_replies", mode="before")
@@ -149,6 +146,7 @@ class TurnDraft:
     quick_replies: list[str] = field(default_factory=list)
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
+    asked_chest: bool = False
 
 
 @dataclass
@@ -160,6 +158,11 @@ class ShoppingTurn:
     requirements: UserRequirements | None = None
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
     stock: StockSearch | None = None
+    session_id: UUID | None = None
+    changes: list[ChangeInput] = field(default_factory=list)
+    remeasure_chest: bool = False
+    asked_chest: bool = False
+    has_weight_change: bool = False
 
 
 shopper = Agent(
@@ -174,22 +177,13 @@ shopper = Agent(
 
 def _read_shopping_context(
     user_id: UUID, pet_id: UUID, session_id: UUID, stock: StockSearch | None,
-    *, message: str = "", target: UUID | None = None, chest_reply: float | None = None,
-) -> tuple[PetRead, dict[str, str], list[ChangeInput]]:
+) -> tuple[PetRead, dict[str, str], ChangesRead]:
     with Session(engine) as db:
         pet = pet_changes.effective_pet(db, user_id, pet_id, session_id)
         known = pet_changes.read_changes(db, user_id, pet_id, session_id)
-        changes = stated_changes(target or session_id, pet.name, message, chest_reply=chest_reply)
-        pet = pet_changes.apply_changes(db, pet, changes)
-
         remeasure = "chest_cm" in known.remeasure
         weight = next((c.quote for c in reversed(known.changes)
                        if c.kind in pet_changes.WEIGHT_CHANGES), None)
-        for change in changes:
-            if change.kind in pet_changes.WEIGHT_CHANGES:
-                weight, remeasure = change.quote, True
-            elif change.kind == "chest_cm" and change.happened_on:
-                remeasure = False
         if remeasure:
             pet = pet.model_copy(update={"chest_cm": None})
         if stock:
@@ -197,7 +191,52 @@ def _read_shopping_context(
             stock.chest_cm = pet.chest_cm if weight else None
             if not remeasure:
                 stock.awaiting_chest = False
-        return pet, catalog_categories(db), changes
+        return pet, catalog_categories(db), known
+
+
+@shopper.tool(sequential=True)
+def record_pet_changes(ctx: RunContext[ShoppingTurn], changes: list[ReportedChange]) -> dict:
+    """현재 반려견의 확정된 변화 전부를 발생 순서대로 한 번에, 검색 전에 전달한다."""
+    turn = ctx.deps
+    pet = turn.context.session_pet
+    if pet is None or turn.session_id is None or not changes or turn.changes:
+        raise ModelRetry("이번 턴의 확정된 변화만 한 번에 전달하세요.")
+    try:
+        verified = [
+            c.verified(turn.session_id, turn.context.message, asked_chest=turn.asked_chest)
+            for c in changes
+        ]
+    except ValueError as error:
+        raise ModelRetry("원문 근거·값·단위를 확인하고 불확실하면 물어보세요.") from error
+
+    with Session(engine) as db:
+        pet = pet_changes.apply_changes(db, pet, verified)
+    stock = turn.stock
+    for change in verified:
+        if change.kind in pet_changes.WEIGHT_CHANGES:
+            turn.has_weight_change = True
+            turn.remeasure_chest = True
+            if stock:
+                stock.weight_change = change.quote
+        elif change.kind == "chest_cm":
+            turn.remeasure_chest = turn.has_weight_change and not change.happened_on
+    if turn.remeasure_chest:
+        pet = pet.model_copy(update={"chest_cm": None})
+    if stock:
+        stock.chest_cm = pet.chest_cm if stock.weight_change else None
+        stock.awaiting_chest = False
+
+    turn.context = replace(turn.context, session_pet=pet)
+    turn.changes = verified
+    # 모델이 순서를 어겨 먼저 검색했다면 기존 후보로 답변하거나 승인할 수 없다.
+    turn.answer = None
+    turn.candidates.clear()
+    return {
+        "applied": [{"kind": c.kind, "name": c.name, "value": c.value} for c in verified],
+        "is_saved": False, "chest_cm": pet.chest_cm,
+        "remeasure": ["chest_cm"] if turn.remeasure_chest else [],
+        "instructions": "이전 조회는 무효입니다. 상품이 필요하면 적용된 기준으로 검색하세요.",
+    }
 
 
 def _record_changes(user_id: UUID, pet_id: UUID, session_id: UUID,
@@ -410,14 +449,25 @@ def _profile_prompt(pet: PetRead, categories: dict[str, str] | None = None) -> s
 def _turn_prompt(
     previous: SearchState, message: str, stock: StockSearch | None = None,
     table: list[ShoppingRow] | None = None,
+    known: ChangesRead | None = None,
 ) -> str:
     search = previous.model_dump(mode="json")
     for key in ("scope", "pending_override"):
         if search[key]:
             search[key]["traits"] = dict(sorted(search[key]["traits"].items()))
     data = {"search": search, "message": message}
+    if known is not None:
+        data["pet_changes"] = {
+            "changes": [c.model_dump(include={"kind", "value", "name", "is_saved"})
+                        for c in known.changes],
+            "remeasure": known.remeasure,
+        }
     if stock:
         data["stock"] = stock.prompt()
+        if known:
+            data["stock"]["allergies"] = list(dict.fromkeys([
+                *stock.allergies, *(c.name for c in known.changes if c.name),
+            ]))
     if table:
         data["table"] = [
             {"item": row.label, "quantity": row.quantity, "name": card.name, "price": card.price,
@@ -479,11 +529,14 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
             raise RetryDeadlineExceeded
 
     stock = turn.stock
-    if (stock and stock.weight_change and stock.chest_cm is None
-            and scope.category_code == "clothes"):
-        stock.awaiting_chest = True
+    missing_chest = turn.remeasure_chest or (
+        stock and stock.weight_change and stock.chest_cm is None
+    )
+    if missing_chest and scope.category_code == "clothes":
+        if stock:
+            stock.awaiting_chest = True
         turn.candidates.clear()
-        turn.answer = TurnDraft(_CHEST_QUESTION)
+        turn.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
         return {"searched": False, "missing": "chest_cm", "ask": _CHEST_QUESTION}
 
     if not scope.category_filter or scope.category_filter in EDIBLE:
@@ -690,18 +743,15 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
 
     stock = turn.stock
-    if stock and stock.weight_change and stock.chest_cm is None:
+    if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
         clothing_search = (answer and answer.result and turn.state.scope
                            and turn.state.scope.category_code == "clothes")
-        if stock.awaiting_chest or clothing_search or (
+        if (stock and stock.awaiting_chest) or clothing_search or (
             output.action == "ask" and output.measurement_target == "chest_cm"
         ):
-            stock.awaiting_chest = True
-            if not answer:
-                # 조회 전에 질문했으면 새 치수를 받은 뒤 원래 요청에서 검색 조건을 검증한다.
-                stock.clothing_request = context.message
-                turn.state = SearchState(ingredient_limits=turn.state.retained_ingredients())
-            return TurnDraft(_CHEST_QUESTION)
+            if stock:
+                stock.awaiting_chest = True
+            return TurnDraft(_CHEST_QUESTION, asked_chest=True)
 
     if answer and answer.result is None:
         if turn.state.unresolved_constraint or turn.state.scope:
@@ -787,32 +837,22 @@ async def prepare_stock_chat(
 
 def _apply_stock_changes(
     context: TurnContext, stock: StockSearch, output: ShoppingAnswer,
-    question: PendingStockQuestion,
+    question: PendingStockQuestion, names: list[str],
 ) -> TurnDraft | None:
     """안전 제한은 즉시 추가한다. 해제는 직전 정정 질문의 대상에만 허용한다."""
-    if output.weight_change and _is_valid_quote(output.weight_change, context.message):
-        stock.weight_change = output.weight_change
-        stock.chest_cm = None
-
-    names = [q.strip().removesuffix("알레르기").strip() for q in output.allergy_quotes
-             if _is_valid_quote(q, context.message)]
-    stock.allergies = list(dict.fromkeys([*stock.allergies, *names]))
-
     if output.safety:
         return None
     if old := output.corrected_allergy_quote:
+        if context.session_pet and any(a.name == old for a in context.session_pet.allergies):
+            return TurnDraft("기존 알레르기는 유지했어요. 변경 카드나 프로필에서 확인해 주세요.")
         if (old in stock.allergies and old not in names and _is_valid_quote(old, context.message)
-                and names and len(names) == len(output.allergy_quotes)
-                and not _unknown_ingredients(names)):
+                and names and not _unknown_ingredients(names)):
             stock.pending = "correction"
             stock.correction = old
             return TurnDraft(
                 f"{', '.join(names)} 제외를 반영했어요. 이번 대화의 {old} 제외만 해제할까요?"
             )
         return TurnDraft("기존 제한은 유지했어요. 정정할 원료와 새로 피할 원료를 알려 주세요.")
-    if len(names) != len(output.allergy_quotes):
-        return TurnDraft("피해야 할 원료명을 다시 알려 주세요.")
-
     if output.is_unconditional_acceptance():
         stock.confirm_correction(question)
     return None
@@ -820,20 +860,22 @@ def _apply_stock_changes(
 
 def _stock_reply(
     context: TurnContext, stock: StockSearch, output: ShoppingAnswer,
+    *, new_allergies: list[str] | None = None,
 ) -> TurnDraft | None:
     question = stock.consume_question()
-    clarification = _apply_stock_changes(context, stock, output, question)
+    names = new_allergies or []
+    clarification = _apply_stock_changes(context, stock, output, question, names)
     if clarification:
         return clarification
 
     # 진료 안내와 일반 대화는 _finish_turn()에서 처리한다.
-    if output.safety or (not output.stock_action and not output.allergy_quotes):
+    if output.safety or (not output.stock_action and not names):
         return None
-    if not question.kind and not output.allergy_quotes:
+    if not question.kind and not names:
         return TurnDraft("지금 확인을 기다리는 교체 제안이 없어요.")
     if output.stock_action == "decline":
         return TurnDraft("교체하지 않을게요.")
-    if stock.allergies and _unknown_ingredients(stock.allergies):
+    if (stock.allergies or names) and _unknown_ingredients([*stock.allergies, *names]):
         return TurnDraft("원료를 확인할 수 없어 교체를 보류했어요. 원료명을 확인해 주세요.")
 
     cards = _read_stock_cards(context.user_id, context.pet_id, stock, context.session_pet)
@@ -847,10 +889,14 @@ def _stock_reply(
     if not best:
         return TurnDraft("지금 교체할 수 있는 후보가 없어요.", result=result)
 
-    if output.is_unconditional_acceptance() and stock.approve_replacement(question, best):
+    if (not names and output.is_unconditional_acceptance()
+            and stock.approve_replacement(question, best)):
         return TurnDraft("교체 요청을 확인했어요. 아직 장바구니는 바뀌지 않았어요.", result=result)
 
-    return TurnDraft(_propose_replacement(stock, best, len(result.needs_check)), result=result)
+    reply = _propose_replacement(stock, best, len(result.needs_check))
+    if names:
+        reply = f"{', '.join(names)} 제외 조건을 반영했어요. {reply}"
+    return TurnDraft(reply, result=result)
 
 
 def _propose_replacement(stock: StockSearch, best: StockAlternative, needs_check: int) -> str:
@@ -964,21 +1010,11 @@ async def run_shopping_turn(
         branch.conversation.messages.extend(chat.conversation.messages)
         branch.conversation.usage = deepcopy(chat.conversation.usage)
         chat = branch
-    search_message = payload.message
-    chest_reply = None
-    if stock and not payload.selection:
-        if stock.apply_chest_reply(payload.message):
-            chest_reply = stock.chest_cm
-            search_message = stock.clothing_request or payload.message
-        stock.clothing_request = None
-        stock.awaiting_chest = False
-    pet, categories, changes = await to_thread(
+    pet, categories, known = await to_thread(
         _read_shopping_context, user_id, payload.pet_id, source_id, stock,
-        message="" if payload.selection else payload.message, target=chat.session_id,
-        chest_reply=chest_reply,
     )
     context = TurnContext(
-        user_id, payload.pet_id, pet.name, search_message,
+        user_id, payload.pet_id, pet.name, payload.message,
         clothing_dislike_codes(pet.preferences.dislike), categories,
         session_pet=pet,
     )
@@ -1009,41 +1045,45 @@ async def run_shopping_turn(
                 reply = _propose_replacement(stock, chosen, len(row.notices))
 
         await store_turn(chat, payload.message, reply, {
-            **chat.metadata, ("stock" if stock else "table"): journey.model_dump(mode="json"),
+            **chat.metadata, "asked_chest": False,
+            ("stock" if stock else "table"): journey.model_dump(mode="json"),
         })
         return ShoppingTurnResponse(
             status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
             reply=reply, table=table, replacement=_replacement_view(stock) if stock else None,
             active_conditions=condition_labels(previous.scope, categories),
         )
-    prompt = _turn_prompt(previous, search_message, stock, table)
+    prompt = _turn_prompt(previous, payload.message, stock, table, known)
+    if stock:
+        stock.awaiting_chest = False
 
     turn = ShoppingTurn(
         context, previous,
         retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
-        stock=stock,
+        stock=stock, session_id=chat.session_id, remeasure_chest="chest_cm" in known.remeasure,
+        asked_chest=bool(chat.metadata.get("asked_chest") and "chest_cm" in known.remeasure),
+        has_weight_change=any(c.kind in pet_changes.WEIGHT_CHANGES for c in known.changes),
     )
-    run = None
-    if stock and stock.pending == "view" and payload.message == "후보 보기":
-        output = ShoppingAnswer(action="reply", stock_action="view")
-    elif stock and stock.pending == "replace" and payload.message == "그대로 두기":
-        output = ShoppingAnswer(action="reply", stock_action="decline")
-    else:
-        if model is None:
-            model, _ = resolve_model()
-        chat.append_profile_if_changed(_profile_prompt(pet, categories))
-        usage = chat.conversation.usage
-        run = await run_agent_guarded(
-            shopper, prompt, deps=turn, conversation=chat.conversation,
-            model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
-            usage_limits=UsageLimits(
-                request_limit=usage.requests + 6, tool_calls_limit=usage.tool_calls + 4,
-            ),
-        )
-        output = run.output
+    if model is None:
+        model, _ = resolve_model()
+    chat.append_profile_if_changed(_profile_prompt(pet, categories))
+    usage = chat.conversation.usage
+    run = await run_agent_guarded(
+        shopper, prompt, deps=turn, conversation=chat.conversation,
+        model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
+        usage_limits=UsageLimits(
+            request_limit=usage.requests + 6, tool_calls_limit=usage.tool_calls + 4,
+        ),
+    )
+    output = run.output
+    context, changes = turn.context, turn.changes
+    if changes and output.stock_action == "accept":
+        output = output.model_copy(update={"stock_action": None})
     answer = None
-    if stock and search_message == payload.message:
-        answer = await to_thread(_stock_reply, context, stock, output)
+    if stock:
+        answer = await to_thread(
+            _stock_reply, context, stock, output, new_allergies=[c.name for c in changes if c.name],
+        )
     if answer:
         turn.state = previous
     else:
@@ -1082,11 +1122,13 @@ async def run_shopping_turn(
         ) if result else None,
     )
     metadata = state.model_dump(mode="json")
+    if answer.asked_chest:
+        metadata["asked_chest"] = True
     if stock or journey.searches:
         metadata["stock" if stock else "table"] = journey.model_dump(mode="json")
     await store_turn(
         chat, payload.message, response.reply, metadata,
-        conversation=run.conversation if run else None,
+        conversation=run.conversation,
     )
     # 충돌로 버린 턴이 기존 카드 값을 덮어쓰지 않게 대화 저장 성공 후에만 기록한다.
     if changes or source_id != chat.session_id:

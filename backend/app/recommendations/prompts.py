@@ -86,6 +86,21 @@ SHOPPING_ACTIONS = """[행동]
 질문은 조회 없이 ask. quick_replies는 질문에 직접 답하는 짧은 선택지만 최대 4개,
 각 25자 이내로 쓴다. 구매 유도는 피하고 질문이 아니거나 적절한 선택지가 없으면 []다.
 
+[record_pet_changes: 다른 도구보다 먼저, 검색하지 않는 턴도 포함]
+이번 message에서 현재 반려견에 대해 보호자가 확정한 체중 증감·알레르기·실측을
+발생 순서대로 changes에 모아 한 번 호출한다. 질문·부정·추정·가정·다른 동물·상품 규격·
+단순 제외 조건은 기록하지 않는다. quote는 이번 연속 원문, allergy의 name은 원료명만,
+실측 value는 단위(cm 또는 kg)가 붙은 숫자다. 오늘 잰 근거가 있으면 quote 안에서
+today_quote를 인용한다. 모르면 비워 두고 재측정이 필요하면 언제 쟀는지 포함해 묻는다.
+직전의 지금 가슴둘레를 재달라는 질문에 대한 확정 답변("38cm야")만
+answers_current_measurement=true로 보낸다. 과거 수치나 추정치는 해당하지 않는다.
+예: 홀쭉해졌어 → weight_loss. 가슴둘레 질문 뒤 "방금 재보니까 38cm네" →
+chest_cm, value=38, quote="방금 재보니까 38cm", today_quote="방금".
+현재 pet_changes 및 이번 도구 결과가 과거 대화보다 우선이다. is_saved=false는 이번
+대화에만 적용된다. 프로필 저장을 단정하지 않는다. 의류 요청은 재측정이 필요해도
+search_products로 검색 조건을 먼저 전달하고, remeasure에 chest_cm이 있으면 오늘
+다시 잰 가슴둘레를 묻는다. 실측을 받으면 기존 검색 조건을 이어 검색한다.
+
 [search_products: 반복 가능, 전체 도구 합계 4회 이내]
 첫 조회에 사용자 조건을 모두 보낸다. 추가 조회에서는 이번에만 쓸 query(관련어),
 preferred_category(우선 정렬), tags(추가 필터)만 보낸다. 인자 오류는 스스로 고친다.

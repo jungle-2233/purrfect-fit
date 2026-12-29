@@ -1,54 +1,55 @@
-"""검색 전에 보호자가 직접 단정한 변화만 이번 대화에 적용한다."""
+"""모델이 보고한 변화의 근거와 단위를 확인한다. 발화의 의미는 모델이 판단한다."""
 
-import re
 from datetime import datetime
 from uuid import UUID
 
-from app.pet_changes.schemas import ChangeInput
+from pydantic import BaseModel, ConfigDict
+
+from app.pet_changes.schemas import ChangeInput, Kind, Words
+from app.pets.schemas import Positive
 from app.pets.service import KST
 
-_WEIGHT = re.compile(
-    r"(?:(?:요즘|최근에?|얼마 전에)\s*)?(?:살|체중|몸무게)(?:이|가|은|는)?\s*"
-    r"(?:(?:좀|조금|많이|너무)\s*)?"
-    r"(빠졌|줄었|늘었|쪘|불었|감소했|증가했)(?:어|어요|다|습니다|고|는데|네|네요)?"
-)
-_MEASURE = re.compile(
-    r"(?:(오늘|방금)\s*(?:재(?:보니|니까|봤는데)\s*)?)?"
-    r"(목둘레|가슴둘레|등길이|체중|몸무게)(?:이|가|은|는)?\s*"
-    r"(\d{1,3}(?:\.\d+)?)\s*(cm|센티|센티미터|kg|킬로|킬로그램)(?:야|이야|예요|입니다)?",
-    re.IGNORECASE,
-)
-_FIELDS = {"목둘레": "neck_cm", "가슴둘레": "chest_cm", "등길이": "back_cm",
-           "체중": "weight_kg", "몸무게": "weight_kg"}
-_ALLERGY = re.compile(
-    r"([가-힣a-zA-Z]+)\s*알레르기(?:가|는)?\s*(?:생겼|있)(?:어|어요|다|습니다|고|는데|대|야)?"
-)
 
+class ReportedChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-def stated_changes(
-    session_id: UUID, pet_name: str, message: str, *, chest_reply: float | None = None,
-) -> list[ChangeInput]:
-    """질문·부정·추정과 상품의 규격은 기록하지 않는다. 날짜는 명시한 경우만 쓴다."""
-    if chest_reply is not None:
-        return [ChangeInput(session_id=session_id, kind="chest_cm", quote=message,
-                            value=chest_reply, happened_on=datetime.now(KST).date())]
+    kind: Kind
+    quote: Words
+    value: Positive | None = None
+    name: Words | None = None
+    today_quote: Words | None = None
+    answers_current_measurement: bool = False
 
-    changes = []
-    for clause in re.split(r"[!,。\n]|(?<!\d)\.|\.(?!\d)|(?<=고)\s+|(?<=는데)\s+", message):
-        quote = clause.strip()
-        text = re.sub(rf"^(?:우리\s+)?{re.escape(pet_name)}(?:가|이|는|은)?\s+", "", quote)
-        if weight := _WEIGHT.fullmatch(text):
-            kind = "weight_loss" if weight[1] in ("빠졌", "줄었", "감소했") else "weight_gain"
-            changes.append(ChangeInput(session_id=session_id, kind=kind, quote=quote))
-        elif allergy := _ALLERGY.fullmatch(text):
-            changes.append(ChangeInput(session_id=session_id, kind="allergy", quote=quote,
-                                       name=allergy[1]))
-        elif measure := _MEASURE.fullmatch(text):
-            kind = _FIELDS[measure[2]]
-            is_cm = measure[4].lower() in ("cm", "센티", "센티미터")
-            if is_cm == kind.endswith("_cm") and float(measure[3]) > 0:
-                changes.append(ChangeInput(
-                    session_id=session_id, kind=kind, value=float(measure[3]), quote=quote,
-                    happened_on=datetime.now(KST).date() if measure[1] else None,
-                ))
-    return changes
+    def verified(self, session_id: UUID, message: str, *, asked_chest: bool = False) -> ChangeInput:
+        if self.quote not in message or (self.name and self.name not in self.quote):
+            raise ValueError("이번 발화와 원료명 인용이 일치하지 않습니다.")
+        if self.answers_current_measurement and (not asked_chest or self.kind != "chest_cm"):
+            raise ValueError("직전에 요청한 가슴둘레 실측이 아닙니다.")
+        if self.today_quote and (self.today_quote not in self.quote or self.value is None):
+            raise ValueError("오늘 측정했다는 근거가 없습니다.")
+        if self.value is not None:
+            self._verify_measurement(message)
+
+        measured_today = self.today_quote or self.answers_current_measurement
+        return ChangeInput(
+            session_id=session_id, kind=self.kind, quote=self.quote, name=self.name,
+            value=self.value, happened_on=datetime.now(KST).date() if measured_today else None,
+        )
+
+    def _verify_measurement(self, message: str) -> None:
+        # 인용한 실측 한 건의 숫자 전체와 바로 뒤 단위를 대조한다 (138cm ≠ 38cm).
+        units = ("kg", "킬로그램", "킬로") if self.kind == "weight_kg" else ("cm", "센티")
+        start = next((i for i, char in enumerate(self.quote) if char.isdecimal()), None)
+        if start is None:
+            raise ValueError("실측 숫자가 필요합니다.")
+        offset = message.index(self.quote) + start
+        if offset and (message[offset - 1].isdecimal() or message[offset - 1] in "-.,"):
+            raise ValueError("실측 숫자 전체를 인용하세요.")
+
+        end = start
+        while end < len(self.quote) and (self.quote[end].isdecimal() or self.quote[end] == "."):
+            end += 1
+        suffix = self.quote[end:].lstrip().lower()
+        if (float(self.quote[start:end]) != self.value or not suffix.startswith(units)
+                or any(char.isdecimal() for char in suffix)):
+            raise ValueError("실측값과 단위를 하나씩 인용하세요.")

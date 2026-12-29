@@ -105,7 +105,6 @@ class StockSearch(ShoppingTable):
     allergies: list[str] = []
     weight_change: str | None = None
     awaiting_chest: bool = False
-    clothing_request: str | None = None
     chest_cm: float | None = None
     opened: bool = False
 
@@ -141,19 +140,6 @@ class StockSearch(ShoppingTable):
 
         return next((card for card in eligible if card.product.product_id == selected), eligible[0])
 
-    def apply_chest_reply(self, message: str) -> bool:
-        if not self.awaiting_chest:
-            return False
-        match = re.fullmatch(
-            r"(?:가슴둘레(?:는|가)?\s*)?(\d{1,3}(?:\.\d+)?)\s*(?:cm|센티미터|센티)"
-            r"(?:야|예요|입니다|이야)?[.!]?", message, re.IGNORECASE,
-        )
-        if not match or float(match[1]) <= 0:
-            return False
-        self.chest_cm = float(match[1])
-        self.awaiting_chest = False
-        return True
-
     def remember_cards(self, cards: list[StockAlternative]) -> None:
         self.shown = [(c.product.product_id, c.option.option_id) for c in cards]
         self.checked_for = cards[0].checked_for if cards else ()
@@ -173,8 +159,7 @@ class StockSearch(ShoppingTable):
                 "직전 교체안이나 정정에 조건 없이 명시적으로 동의할 때만 accept, 거절은 decline. "
                 "질문·보류·새 조건·모호한 답변은 null. 완료를 단정하지 않는다. "
                 "준비된 후보 재판정에만 search_products를 쓰지 않는다. 다른 탐색은 허용한다. "
-                "이번 원문의 새 알레르기 원료명만 allergy_quotes에 넣는다. 예: 닭 알레르기 → 닭. "
-                "이번 체중 변화만 weight_change에 인용한다. 체중 변화가 있을 때만 옷을 찾기 전에 "
+                "새 변화는 먼저 record_pet_changes로 전달한다. 재측정이 필요하면 옷을 찾기 전에 "
                 "가슴둘레 실측을 묻고 action=ask, measurement_target=chest_cm으로 설정한다. "
                 "변화가 없으면 프로필의 치수를 쓴다. "
                 "remeasured_chest_cm이 있으면 그 값을 적용해 탐색하고 다시 묻지 않는다. "
