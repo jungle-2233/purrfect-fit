@@ -110,17 +110,20 @@ uv pip install -r requirements.txt
 | `skirt` 치맛단 | `lengthCm` 길이, `full` 풍성한 정도, `color`, `lace` 레이스 |
 | `pockets` 주머니 | `atCm`, `widthCm`, `heightCm`, `flapCm` 덮개, `color` |
 | `buttons` 단추 | `atCm`, `widthCm`, `color` |
-| `zipper` 지퍼 | `fromCm`, `toCm`, `tapeColor`, `metalColor` |
-| `ring` 하네스 고리 | `atCm`, `widthCm`, `metalColor`, `leatherColor` |
-| `straps` 끈과 버클 | 끈마다 `on`(`back`, `belly`), `atCm`, `turnDeg` 방향, `widthCm`, `lengthCm`, `color`, `buckles`(`kind`는 눌러 푸는 `release`, 길이 조절 고리 `slide`) |
+| `zipper` 지퍼 | `on`(`back`, `belly`), `fromCm`, `toCm`, `neck` 세운 목 끝까지 올라가는지, `tapeColor`, `metalColor`, `toothMm` 이의 간격 |
+| `ring` 하네스 고리 | `atCm`, `kind`(`d` 반달, `a` 세모), `widthCm`, `wireMm` 굵기, `turnDeg`, `metalColor`, `leatherColor`(가죽 띠가 `raised`에 따로 있으면 `null`) |
+| `straps` 끈과 버클 | 끈마다 `on`(`back`, `belly`), `atCm`, `turnDeg` 방향, `widthCm`, `lengthCm`, `color`, `buckles`(`kind`는 눌러 푸는 `release`, 길이 조절 고리 `slide`). 휘어서 지나가면 자리와 길이 대신 `path` |
+| `raised` 사진 속 부품을 도톰하게 | 조각마다 `path` 지나는 길 또는 `at` 가운데와 `longCm`, `wideCm` 폭, `thickMm` 두께, `shape`(`flat` 가죽 띠·라벨·단추, `cord` 몰딩), `hard` 매끈한지, `cut` 따로 떼어 둔 사진, `color` 사진 대신 쓰는 색 |
 | `velcro` 벨크로 덮개 | 덮개마다 `on`, `atCm`, `turnDeg`, `lengthCm`, `widthCm`, `color`, `loopCm` 덮개 밖으로 보이는 벨크로 |
 | `lining` 털 안감 | `color`, `mm` 털 길이, `curl`, 겉으로 넘어온 폭 `neckCm`·`armCm`·`hemCm`(0이면 안쪽 털만 보인다), `lines` 솔기에 드러난 털 줄 |
 | `frill` 프릴 | `edge` 자리(`strap` 어깨끈, `neck` 목둘레), `lengthCm`, `full`, `color`, `lace` |
 | `cords` 조임끈 | `at` 다는 자리(`neck`, `cuff`, `hem`), `color` 끈과 스토퍼 색, `metalColor` 구멍 색 |
 
-`straps`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `buckle.js`, `velcro.js`, `lining.js`, `frill.js` 위쪽 설명에 있다.
+`raised`, `straps`, `ring`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `raised.js`, `buckle.js`, `hardware.js`, `velcro.js`, `lining.js`, `frill.js` 위쪽 설명에 있다.
 
 사진에 이미 찍힌 단추나 주머니와 겹치면 `null`로 빼거나 자리를 사진에 맞춘다.
+
+사진에 찍힌 가죽 띠, 몰딩, 끈, 라벨은 그대로 두면 옷에 그린 그림처럼 납작하게 보인다. `raised`와 `straps`의 `path`로 그 자리에 입체를 놓는다. 자리는 무늬 그림에서 읽는다: 가로는 왼쪽 배 가운데 -1, 등 가운데 0, 오른쪽 배 가운데 1, 세로는 목솔기 0, 밑단 1(세운 목은 목 끝이 -1)이다. `cut`이나 `color`가 없는 `raised`는 밑의 무늬를 그대로 덮어쓰므로 어긋나지 않는다. 그 밖의 부품은 밑의 그림을 무늬에서 지워야 같은 부품이 두 번 보이지 않는다.
 
 ### 종류별 견본
 
@@ -137,6 +140,8 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 `frontend/public/product-clothes/`에는 처음부터 있던 상품의 3D 옷이 색상마다 한 폴더씩 있다. 이 상품들은 상세 사진이 DB에 없어 미리 만들어 두었다. `index.json`에 상품 UUID별로 폴더, 색 이름, 색상 버튼에 칠할 색을 적는다. 내 옷장의 "입혀보기"는 이 자료를 먼저 쓰고, 여기에 없는 상품은 저절로 만든 옷을 백엔드에서 불러온다. 둘 다 없으면 "아직 3D로 준비되지 않았어요"라고 나온다.
 
 치수는 상품 상세의 사이즈표로 적었다. 사이즈표가 없는 방한 패딩 A·B는 가상 치수이고 `item.json`에 `"sizesGuessed": true`가 있다. 입은 모습을 보여 주는 데만 쓰고, 사이즈가 맞는지는 이 자료로 판정하지 않는다.
+
+방한 패딩 A는 가로 320px 사진 한 장뿐이라, 등과 배의 물결 누빔은 사진에서 잰 색과 모양으로 새로 그렸다. 목의 양털은 무스탕 사진의 양털을 색만 바꿔 썼다. 넥워머패딩, 무스탕, 패딩 A, 트위드 조끼, 스노우팝, 하네스 패딩의 `raised`와 `straps`는 사람이 무늬 그림에서 자리를 읽어 적은 값이고, 저절로 만드는 옷에는 아직 나오지 않는다.
 
 ## 저절로 찾는 것
 
