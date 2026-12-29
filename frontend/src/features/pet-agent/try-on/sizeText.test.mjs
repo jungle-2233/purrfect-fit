@@ -17,6 +17,7 @@ test("맞으면 추천 사이즈를 알려 준다", () => {
   assert.deepEqual(sizeText(result("fit", { recommended: "M", sizes: [size("S"), size("M")] })), {
     title: "우리 아이 추천 사이즈는 M이에요",
     reason: null,
+    short: "M 사이즈를 추천해요",
   });
 });
 
@@ -25,6 +26,7 @@ test("안 맞으면 가장 가까운 사이즈를 이유와 함께 알려 준다
   assert.deepEqual(sizeText(result("unfit", { closest: "L", sizes: [size("S"), large] })), {
     title: "맞는 사이즈가 없어요. 가장 가까운 건 L이에요",
     reason: "가슴이 10cm 작아요, 등이 3cm 짧아요", // 애매한 목은 못 입는 이유가 아니라서 뺀다
+    short: "맞는 사이즈가 없어요. L이 가장 가깝지만 가슴이 10cm 작아요, 등이 3cm 짧아요",
   });
 });
 
@@ -33,6 +35,7 @@ test("애매하면 애매한 부위를 알려 준다", () => {
   assert.deepEqual(reasonOf({ neck: part("ambiguous", 11.5) }), {
     title: "맞는지 애매해요. 가장 가까운 건 S예요",
     reason: "목이 11.5cm 남아요",
+    short: "S가 가장 가깝지만 목이 11.5cm 남아요",
   });
   assert.equal(reasonOf({ chest: part("ambiguous", 1) }).reason, "가슴 여유가 1cm뿐이에요");
   assert.equal(reasonOf({ chest: part("ambiguous", 0) }).reason, "가슴 여유가 0cm뿐이에요");
