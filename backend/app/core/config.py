@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     # 하루에 사진에서 원료를 저절로 읽을 먹는 상품 수. 0이면 읽지 않는다
     read_labels_per_day: int = Field(default=0, ge=0)
+    # 하루에 사진에서 사이즈표를 저절로 읽을 옷의 수. 0이면 읽지 않는다
+    read_sizes_per_day: int = Field(default=0, ge=0)
 
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"

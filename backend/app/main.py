@@ -18,6 +18,7 @@ from app.product_models.router import router as product_models_router
 from app.product_models.watch import watch as watch_clothes
 from app.products.router import router as products_router
 from app.products.watch_labels import watch as watch_labels
+from app.products.watch_sizes import watch as watch_sizes
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
 from app.reviews.router import router as reviews_router
@@ -36,6 +37,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # 새로 등록된 사료·간식의 원료를 뒤에서 읽는다
     if settings.read_labels_per_day:
         watching.append(asyncio.create_task(watch_labels()))
+    # 새로 등록된 옷의 사이즈표를 뒤에서 읽는다
+    if settings.read_sizes_per_day:
+        watching.append(asyncio.create_task(watch_sizes()))
     yield
     for task in watching:
         task.cancel()
