@@ -9,7 +9,6 @@ from app.snack_verdicts.schemas import Reason
 BucketKind = Literal["recommended", "needs_check", "excluded"]
 SizeStatus = Literal["fit", "ambiguous", "unfit", "unknown", "not_applicable"]
 AllergyStatus = Literal["safe", "has", "unknown", "not_applicable"]
-SearchPurpose = Literal["general", "walking"]
 PreferenceChecks = dict[
     Literal["leg_insertion", "rustling", "thickness_thick"], Literal["conflict", "unknown"]
 ]

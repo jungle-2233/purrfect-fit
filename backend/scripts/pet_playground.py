@@ -12,10 +12,12 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from pydantic import ValidationError
 from pydantic_ai import ModelResponse, capture_run_messages
+from pydantic_ai.models import Model
+from pydantic_ai.models.openai import OpenAIResponsesModelSettings
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.ai import AiCallError, close_shared_models
+from app.core.ai import AiCallError, close_shared_models, resolve_model
 from app.core.db import engine, import_models
 from app.pets.models import Pet
 from app.products.models import Product, ProductOption
@@ -23,18 +25,40 @@ from app.recommendations import agent, chat_store
 from app.recommendations.schemas import ShoppingTurnRequest, TableSelection
 from app.recommendations.stock_alternatives import StockSearch
 
+PLAYGROUND_MODEL = "gpt-6.1-terra"
+PLAYGROUND_SETTINGS = OpenAIResponsesModelSettings(
+    openai_reasoning_effort="low", parallel_tool_calls=False,
+)
+
 
 def trace_messages(messages):
     """과거 대화·프로필·시스템 지시를 건너뛰고 이번 모델 호출만 기록한다."""
     events = []
     responses = []
+    calls = []
+    started = None
     for message in messages:
         if isinstance(message, ModelResponse):
             responses.append(message)
+            # 저장된 요청과 응답의 시각 차이. 네트워크 대기를 포함하며 추론 시간과 다르다.
+            duration = (message.timestamp - started).total_seconds() if started else None
+            calls.append({
+                "elapsed_ms": round(duration * 1000) if duration is not None and duration >= 0
+                else None,
+                "tools": [p.tool_name for p in message.parts if p.part_kind == "tool-call"],
+                "reasoning_tokens": message.usage.output_reasoning_tokens,
+                "output_tokens": message.usage.output_tokens,
+                "input_tokens": message.usage.input_tokens,
+                "cache_read_tokens": message.usage.cache_read_tokens,
+            })
+            started = None
+        else:
+            started = message.timestamp
         for part in message.parts:
             if part.part_kind == "user-prompt":
                 events.clear()
                 responses.clear()
+                calls.clear()
             elif part.part_kind == "tool-call":
                 events.append({"kind": part.part_kind, "name": part.tool_name, "args": part.args})
             elif part.part_kind in ("tool-return", "retry-prompt"):
@@ -43,6 +67,8 @@ def trace_messages(messages):
 
     return {
         "events": events, "requests": len(responses),
+        "model_calls": calls,
+        "reasoning_tokens": sum(call["reasoning_tokens"] for call in calls),
         "model": responses[-1].model_name if responses else None,
         "input_tokens": sum(m.usage.input_tokens for m in responses),
         "cache_read_tokens": sum(m.usage.cache_read_tokens for m in responses),
@@ -57,6 +83,7 @@ class Playground:
     path: Path
     session_id: UUID | None = None
     choices: dict[str, TableSelection] = field(default_factory=dict)
+    model: Model | None = None
 
     def record(self, entry):
         entry["time"] = datetime.now(UTC).isoformat()
@@ -77,7 +104,9 @@ class Playground:
                     pet_id=self.pet_id, session_id=self.session_id,
                     message=text, selection=selection,
                 )
-                answer = await agent.run_shopping_turn(self.user_id, payload)
+                entry["reasoning_effort"] = PLAYGROUND_SETTINGS["openai_reasoning_effort"]
+                with agent.shopper.override(model_settings=PLAYGROUND_SETTINGS):
+                    answer = await agent.run_shopping_turn(self.user_id, payload, model=self.model)
                 self.session_id = answer.session_id
                 entry["response"] = answer.model_dump(mode="json", by_alias=True)
                 self.display(answer)
@@ -92,7 +121,15 @@ class Playground:
                 raise
             finally:
                 entry["elapsed_ms"] = round((monotonic() - start) * 1000)
-                self.record({**entry, **trace_messages(messages)})
+                trace = trace_messages(messages)
+                self.record({**entry, **trace})
+                print(f"진단 › 전체 {entry['elapsed_ms']}ms · 모델 응답 {trace['requests']}회"
+                      f" · 추론 {trace['reasoning_tokens']}토큰")
+                for call in trace["model_calls"]:
+                    ms = call["elapsed_ms"]
+                    duration = f"{ms}ms" if ms is not None else "시간 미확인"
+                    print(f"  {', '.join(call['tools']) or '텍스트'} · {duration}"
+                          f" · 추론 {call['reasoning_tokens']}토큰")
 
     def display(self, answer):
         print(f"\n에이전트 › {answer.reply}")
@@ -182,7 +219,9 @@ async def main():
     user_id, pet_id, name = pets[index]
     directory = Path.home() / ".local/state/pet-playground"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    playground = Playground(user_id, pet_id, directory / f"{uuid4()}.jsonl")
+    model, label = resolve_model(PLAYGROUND_MODEL, provider="openai", api_mode="responses")
+    playground = Playground(user_id, pet_id, directory / f"{uuid4()}.jsonl", model=model)
+    print(f"모델 › {label} · reasoning {PLAYGROUND_SETTINGS['openai_reasoning_effort']}")
     print(f"{name} · 실제 모델 호출 비용 발생 · 종료 Ctrl+D · 새 대화 /reset")
     print(f"대화는 개발 DB에, 입력·모델 응답·상태는 로컬에 기록됩니다.\n{playground.path}")
     print("장바구니 변경과 프로필 저장은 실행하지 않습니다.\n")

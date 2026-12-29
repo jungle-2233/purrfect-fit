@@ -223,7 +223,7 @@ def test_early_measurement_question_retains_original_request():
     ))
     assert stock.apply_chest_reply("38cm야")
     assert stock.clothing_request == message
-    assert turn.state.awaiting_situation
+    assert stock.chest_cm == 38
 
 
 def test_measured_chest_only_applies_to_current_search(db, dog, monkeypatch):

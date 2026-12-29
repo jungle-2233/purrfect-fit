@@ -73,11 +73,15 @@ class ShoppingTable(BaseModel):
     active_key: str | None = None
 
     def remember_search(
-        self, scope: SearchScope, items: list[EvaluatedProductView], *, follow_up: bool,
+        self, scope: SearchScope, items: list[EvaluatedProductView], *,
+        previous_scope: SearchScope | None,
     ) -> None:
-        key = self.active_key if follow_up else None
+        key = self.active_key
+        if not key or not previous_scope or self.searches.get(key) != previous_scope:
+            key = None
         if not key:
-            if not items:
+            # 일반 검색에서 새 검색이 비어도 복원 시 직전 상품이 다시 나타나지 않게 한다.
+            if not items and (not self.searches or isinstance(self, StockSearch)):
                 return
             key = f"request:{len(self.searches) + 1}"
         self.active_key = key

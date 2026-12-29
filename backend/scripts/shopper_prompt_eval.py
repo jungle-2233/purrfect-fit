@@ -53,8 +53,7 @@ async def replay(key, text, prompt, pet, categories, model, previous=None):
             ModelRequest(parts=[UserPromptPart(FIRST)]),
             ModelResponse(parts=[TextPart(previous["reply"] if previous else QUESTION)]),
         ])
-    state = (agent.SearchState.model_validate(previous["state"]) if previous
-             else agent.SearchState(awaiting_situation=follow))
+    state = agent.SearchState.model_validate(previous["state"]) if previous else agent.SearchState()
     context = agent.TurnContext(
         uuid4(), pet.pet_id, pet.name, text, agent.clothing_dislike_codes(pet.preferences.dislike),
         categories,

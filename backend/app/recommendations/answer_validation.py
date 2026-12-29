@@ -21,6 +21,10 @@ def recommendation_candidates(result: RecommendationResultView) -> list[Evaluate
             if item.size.status in missing:
                 candidates.append(item)
                 break
+    # 첫 세 후보와 치수 비교 대상의 번호를 유지하고, 추가 후보는 간략 정보만 공개한다.
+    for item in result.recommended[3:8]:
+        if item not in candidates and len(candidates) < 8:
+            candidates.append(item)
     return candidates
 
 

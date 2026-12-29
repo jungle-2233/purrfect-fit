@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.codes.product_tags import PRODUCT_TAGS
-from app.recommendations.schemas import SearchPurpose
 from app.snack_verdicts.service import EDIBLE
 
 MAX_QUERY_LENGTH = 500
@@ -39,7 +38,7 @@ class RequestedCondition(BaseModel):
         description="정규화한 값. 예: 산책 → walking, 방수 → waterproof. 모르면 null."
     )
     priority: Literal["required", "preferred"] = Field(
-        description="꼭 지켜야 하면 required, 가능하면 반영할 조건은 preferred."
+        description="사용 장면(산책용)은 preferred. 명시한 필수 조건(산책 전용만)은 required."
     )
     negated: bool = Field(description="'산책용 말고'처럼 이 특징이나 원료를 빼 달라면 true.")
     quote: str = Field(description="상품에 요구한 조건의 연속된 원문. 반려견 상태 관찰은 제외.")
@@ -47,7 +46,6 @@ class RequestedCondition(BaseModel):
 
 class UserRequirements(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    follow_up: bool = False
     confirm_override: bool = False
     other_pet: bool = False
     prefer_cheaper: bool = False
@@ -65,7 +63,8 @@ class UserRequirements(BaseModel):
 
 class SearchRequest(UserRequirements):
     query: str = Field(
-        default="", max_length=MAX_QUERY_LENGTH, description="이번 조회에만 추가할 검색어",
+        default="", max_length=MAX_QUERY_LENGTH,
+        description="이번 조회에서만 찾을 관련어. 공백으로 구분",
     )
     preferred_category: str | None = Field(default=None, description="이번 조회의 우선 정렬 상품군")
     tags: list[str] = Field(default_factory=list, description="이번 조회에만 추가할 태그 코드")
@@ -79,8 +78,8 @@ class SearchScope(BaseModel):
     query: str = Field(max_length=MAX_QUERY_LENGTH)
     category_inferred: bool = False
     query_inferred: bool = False
+    exploration_query: str = Field(default="", exclude=True)
     exploration_tags: list[str] = Field(default_factory=list, exclude=True)
-    purpose: SearchPurpose = "general"
     traits: dict[str, bool] = Field(default_factory=dict)
     budget: int | None = None
     preferred_tags: list[str] = Field(default_factory=list)
@@ -104,10 +103,14 @@ class SearchState(BaseModel):
     unresolved_constraint: str = ""
     scope: SearchScope | None = None
     pending_override: SearchScope | None = None
-    awaiting_situation: bool = False
-    awaiting_product: bool = False
     # 상품군을 되묻는 동안 기존 조건을 보존한다. 아직 지원 여부를 확정한 결과는 아니다.
     pending_conditions: list[RequestedCondition] = Field(default_factory=list)
+
+    def inherited_scope(self, requirements: UserRequirements | None) -> SearchScope | None:
+        """검색 조건과 탐색 목록이 같은 요청을 이어 가도록 기준을 공유한다."""
+        if not requirements or requirements.category or requirements.confirm_override:
+            return None
+        return self.scope
 
     def retained_ingredients(self) -> list[str]:
         names = self.ingredient_limits.copy()
@@ -172,25 +175,18 @@ def _apply_conditions(
                 if not condition.negated and code not in scope.preferred_tags:
                     scope.preferred_tags.append(code)
                 continue
-            if code == "walking" and not condition.negated:
-                scope.purpose = "walking"
-                continue
-            if code != "walking":
-                if condition.negated and code not in TRAIT_LABELS:
-                    return f"‘{condition.quote}’ 여부는 태그가 없어도 확정할 수 없어요."
-                wanted = not condition.negated
-                if code in scope.traits and scope.traits[code] != wanted:
-                    return f"‘{PRODUCT_TAGS[code]}’ 조건이 충돌해요. 원하는 조건을 알려 주세요."
-                scope.traits[code] = wanted
-                continue
+            if condition.negated and code not in TRAIT_LABELS:
+                return f"‘{condition.quote}’ 여부는 태그가 없어도 확정할 수 없어요."
+            wanted = not condition.negated
+            if code in scope.traits and scope.traits[code] != wanted:
+                return f"‘{PRODUCT_TAGS[code]}’ 조건이 충돌해요. 원하는 조건을 알려 주세요."
+            scope.traits[code] = wanted
+            continue
         if condition.priority == "preferred":
             continue
         return f"‘{condition.quote.strip()}’ 조건은 지금 확인할 수 없어요."
 
-    scope.preferred_tags = [
-        tag for tag in scope.preferred_tags if tag not in scope.traits
-        and not (tag == "walking" and scope.purpose == "walking")
-    ]
+    scope.preferred_tags = [tag for tag in scope.preferred_tags if tag not in scope.traits]
     return None
 
 
@@ -199,8 +195,6 @@ def condition_labels(scope: SearchScope | None, categories: dict[str, str]) -> l
         return []
     category = categories.get(scope.category_code, "전체 상품")
     labels = [f"{category} 우선" if scope.prefers_category else category]
-    if scope.purpose == "walking":
-        labels.append("산책")
     if scope.query:
         labels.append(scope.query)
     if scope.budget is not None:
@@ -242,10 +236,13 @@ def exploration_scope(
         if not scope.category_filter:
             plan.category_code = preferred
             plan.category_inferred = True
-    query = " ".join(dict.fromkeys(f"{scope.query} {request.query}".split()))
-    if len(query) > MAX_QUERY_LENGTH:
+    terms = dict.fromkeys(request.query.split())
+    # 반려견 쇼핑몰의 공통 수식어만 일치하는 상품이 대안으로 섞이지 않게 한다.
+    specific = [t for t in terms if t not in {"강아지", "반려견", "애견"}]
+    required = set(scope.query.split())
+    plan.exploration_query = " ".join(t for t in specific or terms if t not in required)
+    if len(f"{scope.query} {plan.exploration_query}".strip()) > MAX_QUERY_LENGTH:
         raise SearchArgumentError(f"검색어를 {MAX_QUERY_LENGTH}자 이내로 줄이세요.")
-    plan.query = query
     for tag in request.tags:
         if tag not in PRODUCT_TAGS or scope.traits.get(tag) is False:
             raise SearchArgumentError("등록된 태그 중 제외 조건과 충돌하지 않는 코드만 사용하세요.")
@@ -276,16 +273,11 @@ def prepare_search(
                                ingredient_limits=previous.ingredient_limits)
         return blocked("이번 검색에서만 프로필과 다른 조건을 적용할까요?")
 
-    follow_up = request.follow_up
-    if follow_up and previous.unresolved_constraint:
+    if previous.unresolved_constraint and not request.category:
         return previous
-    if follow_up and not (
-        previous.scope or previous.awaiting_product or previous.awaiting_situation
-    ):
-        return blocked("이어서 볼 검색이 없어요. 찾을 상품과 조건을 다시 알려 주세요.")
 
     category = request.category
-    pending = previous.pending_conditions if follow_up else []
+    pending = previous.pending_conditions
     # 이전 질문에서 이미 검증한 조건을 모델이 그대로 반복할 수 있다.
     current = [
         item for item in request.conditions if item not in pending or item.quote in message
@@ -296,9 +288,15 @@ def prepare_search(
     if request.search_quote is not None:
         quotes.append(request.search_quote)
     if any(not _is_valid_quote(quote, message) for quote in quotes):
-        raise SearchArgumentError("quote는 이번 message에서만 연속된 원문을 복사하세요.")
+        raise SearchArgumentError(
+            "quote는 이번 message에서만 연속된 원문을 복사하세요. "
+            "이전 상품명은 search_quote가 아닌 query로만 탐색하세요. "
+            "새 조건이나 조회 요청이 없으면 추가 검색 없이 reply로 답하세요."
+        )
 
-    inherited = previous.scope if follow_up else None
+    code = category_code(category.code, context.categories) if category else None
+    # 상품군을 새로 지정하면 독립 검색이다. 되묻는 동안 받은 조건은 첫 조회까지 유지한다.
+    inherited = previous.inherited_scope(request)
     scope = (
         inherited.model_copy(deep=True) if inherited else SearchScope(category_code="", query="")
     )
@@ -307,10 +305,11 @@ def prepare_search(
         scope.query, scope.query_inferred = "", False
     if scope.category_inferred:
         scope.category_code, scope.category_inferred = "", False
-    if category:
-        code = category_code(category.code, context.categories)
-        if scope.category_filter and scope.category_filter != code:
-            return blocked("이전 검색과 상품 종류가 달라요. 어떤 상품을 찾을까요?")
+    # 새 상황에서 상품군을 우선순위로만 제안했다면 직전 상품군만으로 후보를 제한하지 않는다.
+    if (inherited and request.preferred_category and not scope.query
+            and not scope.traits and scope.budget is None):
+        scope.category_code = ""
+    if code:
         scope.category_code = code
 
     terms = scope.query.split()
@@ -327,17 +326,20 @@ def prepare_search(
     if len(query) > MAX_QUERY_LENGTH:
         raise SearchArgumentError(f"검색어를 {MAX_QUERY_LENGTH}자 이내로 줄이세요.")
     scope.query = query
-    scope.prefer_cheaper |= request.prefer_cheaper
+    # 정렬은 이번 요청에서 다시 정한다. 같은 턴의 추가 탐색은 이 범위를 공유한다.
+    scope.preferred_tags = []
+    scope.prefer_cheaper = request.prefer_cheaper
     limits = previous.retained_ingredients()
     if reason := _apply_conditions(scope, conditions, limits):
         return blocked(reason)
     if not scope.category_code and any(not wanted for wanted in scope.traits.values()):
         scope.category_code = "clothes"
     scope.excluded_ingredients = limits.copy() if scope.category_filter in EDIBLE else []
-    if not (scope.category_code or query or inherited or scope.traits or request.query.strip()
-            or request.preferred_category or request.tags):
-        return SearchState(ingredient_limits=limits, awaiting_product=True,
-                           pending_conditions=conditions)
+    if not (
+        scope.category_code or query or inherited or scope.traits or request.query.strip()
+        or request.preferred_category or request.tags
+    ):
+        return SearchState(ingredient_limits=limits, pending_conditions=conditions)
     conflicts = [
         TRAIT_LABELS[tag][1] for tag, wanted in scope.traits.items()
         if wanted and tag in context.dislikes and not (inherited and inherited.traits.get(tag))

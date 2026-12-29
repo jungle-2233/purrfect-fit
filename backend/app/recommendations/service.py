@@ -10,7 +10,8 @@ from app.codes.models import CommonCode
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
-from app.products.service import search_candidate_products
+from app.products.models import Product
+from app.products.service import _matching_products, search_candidate_products
 from app.recommendations.ports import (
     MIN_REVIEW_SAMPLE,
     PART_LABELS,
@@ -559,6 +560,30 @@ def catalog_categories(db: Session) -> dict[str, str]:
     return {row.code: "의류" if row.code == "clothes" else row.name for row in rows}
 
 
+def _exploration_scores(db: Session, ids: list[UUID], query: str) -> dict[UUID, int]:
+    """필수 조건을 통과한 상품만 대상으로 탐색어 일치 수를 센다."""
+    # 긴 문장은 단어마다 하위 쿼리를 늘리지 않고 기존 검색 방식으로 처리한다.
+    terms = query.split()
+    if len(terms) > 6:
+        terms = [query]
+    matches = [
+        Product.id.in_(_matching_products(term).with_only_columns(Product.id).correlate(None))
+        for term in terms
+    ]
+    rows = db.execute(select(Product.id, Product.description, *matches).where(Product.id.in_(ids)))
+    scores = {}
+    for pid, blocks, *hits in rows:
+        description = "\n".join(
+            block.get("text", "") for block in blocks or [] if block.get("type") == "text"
+        ).casefold()
+        # 상품명·브랜드·태그·별칭 일치를 설명 본문보다 우선한다.
+        score = sum(2 if hit else int(term.casefold() in description)
+                    for term, hit in zip(terms, hits, strict=True))
+        if score:
+            scores[pid] = score
+    return scores
+
+
 def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
@@ -573,8 +598,6 @@ def evaluate_shopping_turn(
     traits = scope.traits
     required = [code for code, wanted in traits.items() if wanted]
     excluded_tags = [code for code, wanted in traits.items() if not wanted]
-    if scope.purpose == "walking":
-        required.append("walking")
     if check_deadline:
         check_deadline()
     matching_ids = search_candidate_products(
@@ -585,6 +608,10 @@ def evaluate_shopping_turn(
     )
     if candidate_ids is not None:
         matching_ids = [pid for pid in matching_ids if pid in candidate_ids]
+    scores = {}
+    if matching_ids and scope.exploration_query:
+        scores = _exploration_scores(db, matching_ids, scope.exploration_query)
+        matching_ids = list(scores)
     if not matching_ids:
         return RecommendationResultView(
             pet_id=pet_id,
@@ -627,10 +654,14 @@ def evaluate_shopping_turn(
         like_traits=[*pet.preferences.like, *scope.preferred_tags],
         dislike_traits=dislikes,
     )
+    if scores:
+        for bucket in (result.recommended, result.needs_check):
+            bucket.sort(key=lambda item: -scores[item.product_id])
     if scope.prefers_category:
         for bucket in (result.recommended, result.needs_check):
             bucket.sort(key=lambda item: item.category != scope.category_code)
-    elif scope.category_code == "clothes" and not scope.query and not scope.prefer_cheaper:
+    elif (scope.category_code == "clothes" and not scope.query
+          and not scores and not scope.prefer_cheaper):
         # 일반 의류 탐색에서는 옷 치수 판정 대상이 아닌 신발보다 핏 비교가 가능한 옷을 먼저 본다.
         result.recommended.sort(key=lambda item: item.size.status == "not_applicable")
     return result

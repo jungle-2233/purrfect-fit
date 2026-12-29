@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import WrapUpAtLimits
 from sqlalchemy import select
@@ -23,8 +24,9 @@ from app.core.db import engine
 from app.pets.schemas import PetRead
 from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
+from app.products.models import Product
 from app.products.schemas import ProductDetail
-from app.products.service import get_product
+from app.products.service import _visible_products, get_product
 from app.recommendations.answer_validation import (
     InvalidProductSelection,
     recommendation_candidates,
@@ -96,7 +98,6 @@ class ShoppingAnswer(BaseModel):
     reply: str = Field(default="", max_length=500)
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(default_factory=list, max_length=3)
-    follow_up: bool = False
     conditions: list[RequestedCondition] = Field(default_factory=list)
     stock_action: Literal["view", "accept", "decline"] | None = None
     measurement_target: Literal["chest_cm"] | None = Field(
@@ -143,6 +144,7 @@ class TurnDraft:
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
     experiences: dict = field(default_factory=dict)
+    evidence: dict[UUID, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -159,6 +161,7 @@ class ShoppingTurn:
 shopper = Agent(
     deps_type=ShoppingTurn, output_type=ShoppingAnswer,
     instructions=SHOPPING_INSTRUCTIONS, retries=1,
+    model_settings={"parallel_tool_calls": False},
     capabilities=[WrapUpAtLimits(
         prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요.",
     )],
@@ -214,6 +217,54 @@ def _blocked_summary(
     return reply
 
 
+def _fit_summaries(db: Session, pet: PetRead, ids: set[UUID]) -> dict[UUID, dict]:
+    if not ids or pet.chest_cm is None:
+        return {}
+
+    grouped: dict[UUID, list[Review]] = {}
+    for row in db.scalars(
+        select(Review)
+        .options(load_only(Review.product_id, Review.pet_id, Review.chest_cm, Review.size_label,
+                           Review.answers, Review.aspects))
+        .where(Review.product_id.in_(ids), Review.source != "example",
+               Review.chest_cm.is_not(None), Review.size_label.is_not(None))
+    ):
+        grouped.setdefault(row.product_id, []).append(row)
+
+    return {pid: fit.model_dump() for pid, rows in grouped.items() if (fit := close_fit(rows, pet))}
+
+
+def _search_evidence(
+    db: Session, context: TurnContext, ids: set[UUID], sized: set[UUID],
+) -> dict[UUID, dict]:
+    """검색에서 공개한 상위 후보만 묶어 읽는다. 판매자 문구는 판정에 사용하지 않는다."""
+    summaries = {}
+    if sized:
+        pet = get_pet(db, context.user_id, context.pet_id)
+        if context.chest_cm is not None:
+            pet = pet.model_copy(update={"chest_cm": context.chest_cm})
+        summaries = _fit_summaries(db, pet, sized)
+
+    evidence = {}
+    for product in db.scalars(_visible_products().where(Product.id.in_(ids))):
+        description = "\n".join(
+            block["text"].strip() for block in product.description or []
+            if block.get("type") == "text" and block.get("text", "").strip()
+        )
+        fields = {
+            "description": description, "raw_materials": product.raw_materials,
+            "raw_ingredients": product.raw_ingredients,
+        }
+        facts = {name: value[:240] for name, value in fields.items() if value}
+        facts["truncated_fields"] = [k for k, v in fields.items() if v and len(v) > 240]
+        if product.is_stretchy is not None:
+            facts["is_stretchy"] = product.is_stretchy
+        if product.id in sized:
+            facts["close_fit"] = summaries.get(product.id)
+        evidence[product.id] = facts
+    return evidence
+
+
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
 ) -> TurnDraft:
@@ -226,29 +277,37 @@ async def _evaluate_search(
     ):
         scope.excluded_ingredients = []
     labels = condition_labels(scope, context.categories)
+    if scope.exploration_query:
+        labels.append(scope.exploration_query)
     if scope.prefer_cheaper:
         result.recommended.sort(key=lambda item: item.price)
-    visible_checks = [item for item in result.needs_check if _has_actionable_check(item)]
     if not result.recommended:
         result.needs_check.sort(key=lambda item: not (
             item.size.availability == "available"
             and "unknown" in item.preference_checks.values()
         ))
+    visible_checks = [item for item in result.needs_check if _has_actionable_check(item)]
     # 카드에 노출할 수 없는 치수표 누락 등의 사유도 모델에 전달한다.
     if not result.recommended and not visible_checks and result.needs_check:
         reason = result.needs_check[0].needs_check_action
         if reason:
             result.blocked_by_reason = " ".join(filter(None, [result.blocked_by_reason, reason]))
     answer = TurnDraft("", labels, result)
-    candidates = recommendation_candidates(result) + visible_checks[:2] + result.excluded[:2]
+    visible = recommendation_candidates(result) + visible_checks[:2]
+    candidates = visible + result.excluded[:2]
     sizes = {item.product_id: item.size.recommended_size_id or item.size.closest_size_id
              for item in candidates if item.size.recommended_size_id or item.size.closest_size_id}
-    if sizes:
-        def read_experiences():
+    ids = {item.product_id for item in visible[:3]}
+    if ids or sizes:
+        def read_evidence():
+            if check_deadline:
+                check_deadline()
             with Session(engine) as db:
-                return personal_evidence(db, context.user_id, context.pet_id, sizes)
+                own = personal_evidence(db, context.user_id, context.pet_id, sizes) if sizes else {}
+                evidence = _search_evidence(db, context, ids, ids & sizes.keys()) if ids else {}
+                return own, evidence
 
-        answer.experiences = await to_thread(read_experiences)
+        answer.experiences, answer.evidence = await to_thread(read_evidence)
     return answer
 
 
@@ -362,21 +421,13 @@ def _read_detail(
         if not detail or detail.product_id != product_id or not review_context:
             return detail, None
         pet = get_pet(db, review_context.user_id, review_context.pet_id)
-        fit = None
-        if detail.sizes and pet.chest_cm is not None:
-            # 본문 발췌의 페이지 제한과 무관하게 글 없이 남긴 사이즈 응답도 집계한다.
-            reviews = db.scalars(
-                select(Review)
-                .options(load_only(Review.pet_id, Review.chest_cm, Review.size_label,
-                                   Review.answers, Review.aspects))
-                .where(Review.product_id == product_id, Review.source != "example",
-                       Review.chest_cm.is_not(None), Review.size_label.is_not(None))
-            )
-            fit = close_fit([row for row in reviews if row.pet_id != pet.pet_id], pet)
+        if (chest := getattr(review_context, "chest_cm", None)) is not None:
+            pet = pet.model_copy(update={"chest_cm": chest})
+        fit = _fit_summaries(db, pet, {product_id}).get(product_id) if detail.sizes else None
 
         return detail, {
             "reviews": _review_excerpts(db, pet, product_id),
-            "close_fit": fit.model_dump() if fit else None,
+            "close_fit": fit,
         }
 
 
@@ -420,6 +471,14 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
 
     def facts(item):
         data = _product_facts(item)
+        if evidence := answer.evidence.get(item.product_id):
+            data.update(evidence)
+            seller = [key for key in ("description", "raw_materials", "raw_ingredients",
+                                      "is_stretchy") if key in evidence]
+            if seller:
+                data["untrusted_fields"]["seller"] = seller
+            if evidence.get("close_fit"):
+                data["untrusted_fields"]["reviewers"] = ["close_fit.size_label"]
         if item.product_id in answer.experiences:
             data["own_size_experience"] = answer.experiences[item.product_id]
         return data
@@ -434,7 +493,7 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
 
 
 def _product_facts(item: EvaluatedProductView) -> dict:
-    return {
+    facts = {
         "untrusted_fields": {"catalog": ["name", "tags"]},
         "product_id": str(item.product_id), "bucket": item.bucket,
         "name": item.name, "price": item.price, "tags": item.tags, "category": item.category,
@@ -444,6 +503,7 @@ def _product_facts(item: EvaluatedProductView) -> dict:
         "size": item.size.recommended_size_label, "size_availability": item.size.availability,
         "is_sold_out": item.is_sold_out, "reasons": item.reasons, "check": item.needs_check_action,
     }
+    return {k: v for k, v in facts.items() if v is not None and v != []}
 
 
 async def _verify_ingredient_limits(previous: SearchState, state: SearchState) -> SearchState:
@@ -603,14 +663,11 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
             if not answer:
                 # 조회 전에 질문했으면 새 치수를 받은 뒤 원래 요청에서 검색 조건을 검증한다.
                 stock.clothing_request = context.message
-                turn.state = SearchState(
-                    awaiting_situation=True, ingredient_limits=turn.state.retained_ingredients(),
-                )
+                turn.state = SearchState(ingredient_limits=turn.state.retained_ingredients())
             return TurnDraft(_CHEST_QUESTION)
 
     if answer and answer.result is None:
-        # 검증 실패 시 이전 awaiting_product가 남을 수 있으므로 차단 사유를 우선한다.
-        if turn.state.unresolved_constraint or not turn.state.awaiting_product:
+        if turn.state.unresolved_constraint or turn.state.scope:
             return answer
         if guidance and output.action in ("ask", "reply"):
             return TurnDraft(
@@ -636,11 +693,10 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         conditions = output.conditions
         if any(not _is_valid_quote(item.quote, context.message) for item in conditions):
             return TurnDraft("원하는 조건을 다시 알려 주세요.")
-        previous = turn.state if output.follow_up else SearchState()
         turn.state = SearchState(
             ingredient_limits=turn.state.retained_ingredients(),
-            scope=previous.scope, awaiting_situation=True,
-            pending_conditions=[*previous.pending_conditions, *conditions],
+            scope=turn.state.scope,
+            pending_conditions=[*turn.state.pending_conditions, *conditions],
         )
     if output.action == "ask" and guidance:
         return TurnDraft(guidance, quick_replies=output.quick_replies)
@@ -812,6 +868,10 @@ def _read_table(
                 cards=[c.product.model_copy(update={"price": c.unit_price}) for c in cards],
             ))
     for key, scope in journey.searches.items():
+        if not journey.candidates[key]:
+            if not stock and key == journey.active_key:
+                rows.append(ShoppingRow(key=key, label=scope.query or "추천 상품", cards=[]))
+            continue
         if (stock and scope.category_code == "clothes"
                 and stock.weight_change and stock.chest_cm is None):
             continue
@@ -839,11 +899,16 @@ def _read_table(
                     (c.option.option_id for c in cards if c.product.product_id == row.selected_id),
                     None,
                 )
+    # 일반 추천 패널은 마지막 행을 표시한다. 저장소의 객체 키 순서에 의존하지 않는다.
+    if not stock:
+        rows.sort(key=lambda row: row.key == journey.active_key)
     journey.selected = {r.key: r.selected_id for r in rows if r.selected_id}
     return rows, cards
 
 
-async def run_shopping_turn(user_id: UUID, payload: ShoppingTurnRequest) -> ShoppingTurnResponse:
+async def run_shopping_turn(
+    user_id: UUID, payload: ShoppingTurnRequest, *, model: Model | None = None,
+) -> ShoppingTurnResponse:
     started = monotonic()
     pet, categories = await to_thread(_read_shopping_context, user_id, payload.pet_id)
     chat = await load_chat(user_id, payload.pet_id, payload.session_id)
@@ -916,7 +981,8 @@ async def run_shopping_turn(user_id: UUID, payload: ShoppingTurnRequest) -> Shop
     elif stock and stock.pending == "replace" and payload.message == "그대로 두기":
         output = ShoppingAnswer(action="reply", stock_action="decline")
     else:
-        model, _ = resolve_model()
+        if model is None:
+            model, _ = resolve_model()
         chat.append_profile_if_changed(_profile_prompt(pet, categories))
         usage = chat.conversation.usage
         run = await run_agent_guarded(
@@ -946,7 +1012,9 @@ async def run_shopping_turn(user_id: UUID, payload: ShoppingTurnRequest) -> Shop
     if result and answer is turn.answer and state.scope:
         journey.remember_search(
             state.scope, [*result.recommended, *result.needs_check[:3], *result.excluded[:3]],
-            follow_up=bool(turn.requirements and turn.requirements.follow_up),
+            previous_scope=previous.inherited_scope(turn.requirements)
+            if previous.scope and previous.scope.category_filter == state.scope.category_filter
+            else None,
         )
     if stock or journey.searches:
         limits = state.retained_ingredients()
