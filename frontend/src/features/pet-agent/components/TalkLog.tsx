@@ -86,7 +86,8 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
             </div>
           )}
           {chat.petId && chat.sessionId && (
-            <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn} onLoaded={showReply} />
+            <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn}
+              onLoaded={showReply} onApplied={chat.refreshPanel} />
           )}
           {turn.status === "restored" && turn.unsent && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>

@@ -1,4 +1,32 @@
-import type { ShoppingProduct, ShoppingTurnResponse } from "./types";
+import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
+
+export function restoredPanel(chat: ChatSession): ShoppingTurnResponse | null {
+  if (!chat.table?.length) return null;
+  const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
+  return {
+    petId: chat.petId, sessionId: chat.sessionId, table: chat.table,
+    status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
+    conditions: [], activeConditions: chat.activeConditions,
+    result: {
+      recommended: cards.filter(c => c.bucket === "recommended"),
+      needsCheck: cards.filter(c => c.bucket === "needs_check"),
+      excluded: cards.filter(c => c.bucket === "excluded"),
+    },
+  };
+}
+
+/** 품절 후보는 판정이 바뀌어도 서버가 보낸 자리에서 보여 준다. */
+export function bagGroups(answer: ShoppingTurnResponse | null) {
+  const stock = answer?.table?.find(row => row.key === "stock");
+  const stockIds = new Set(stock?.cards.map(card => card.productId));
+  const regular = (item: ShoppingProduct) => !stockIds.has(item.productId);
+  return {
+    stock,
+    recommended: answer?.result?.recommended.filter(regular) ?? [],
+    needsCheck: answer?.result?.needsCheck.filter(regular) ?? [],
+    excluded: answer?.result?.excluded.filter(regular) ?? [],
+  };
+}
 
 const parts = { neck: "목둘레", chest: "가슴둘레", back: "등길이" };
 const checks = {

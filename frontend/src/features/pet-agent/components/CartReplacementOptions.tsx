@@ -13,7 +13,8 @@ export type ReplacementCandidate = {
   reason: string;
 };
 
-export function CartReplacementOptions({ original, candidates, session, onConfirm }: {
+export function CartReplacementOptions({ original, candidates, session, onConfirm, inline }: {
+  inline?: boolean;
   original: SoldOutCartOption;
   candidates?: readonly ReplacementCandidate[];
   session?: ReplacementSession;
@@ -23,10 +24,12 @@ export function CartReplacementOptions({ original, candidates, session, onConfir
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const pending = candidates?.find(item => item === selected && item.verdict === "recommended");
+  const pending = candidates?.find(item => item.optionId === selected?.optionId &&
+    item.productId === selected.productId && item.unitPrice === selected.unitPrice && item.verdict === "recommended");
   const petId = session?.petId;
   const sessionId = session?.sessionId;
-  useEffect(() => () => request.current?.abort(), [pending, original.line.quantity, petId, sessionId]);
+  useEffect(() => () => request.current?.abort(),
+    [pending?.optionId, pending?.unitPrice, original.line.quantity, petId, sessionId]);
 
   async function confirm() {
     if (!pending || !onConfirm || !petId || !sessionId || request.current) return;
@@ -60,14 +63,18 @@ export function CartReplacementOptions({ original, candidates, session, onConfir
 
   return (
     <section aria-label={`${original.label} 대체 후보`} className="space-y-2">
-      <p className="font-semibold">{original.label}</p>
+      {!inline && <p className="font-semibold">{original.label}</p>}
       <ul className="space-y-2">
         {candidates.map(candidate => (
           <li key={candidate.optionId} className="rounded-xl border border-surface-border px-3 py-2">
-            <p>{candidate.label} · {won(candidate.unitPrice)}</p>
-            <p className="text-foreground-muted">
-              {candidate.verdict === "excluded" ? "제외 · " : candidate.verdict === "needs_check" ? "확인 필요 · " : ""}{candidate.reason}
-            </p>
+            {!inline && (
+              <>
+                <p>{candidate.label} · {won(candidate.unitPrice)}</p>
+                <p className="text-foreground-muted">
+                  {candidate.verdict === "excluded" ? "제외 · " : candidate.verdict === "needs_check" ? "확인 필요 · " : ""}{candidate.reason}
+                </p>
+              </>
+            )}
             {candidate.verdict === "recommended" && (
               <button type="button" disabled={checking} className="mt-1 text-brand underline" onClick={() => {
                 setError("");

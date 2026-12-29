@@ -4,8 +4,9 @@ import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entitie
 import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
-import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
-import { exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
+import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse, TableSelection } from "../types";
+import { CartReplacementOptions } from "./CartReplacementOptions";
+import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
 import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
@@ -15,8 +16,6 @@ import { BagOrder } from "./BagOrder";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 function emptyText(turn: Turn): string {
-  // 서버는 대화만 저장하고 추천 결과는 저장하지 않는다.
-  if (turn.status === "restored") return "지난 대화만 불러왔어요. 상품을 다시 보려면 한 번 더 말해 주세요.";
   if (turn.status === "answered" && turn.answer.result) {
     return nextAction(turn.answer) ?? "조건에 맞는 상품이 없어요.";
   }
@@ -24,6 +23,8 @@ function emptyText(turn: Turn): string {
 }
 
 interface BagPanelProps {
+  onSelect: (selection: TableSelection) => void;
+  onApprove: () => void;
   wearing: ReturnType<typeof useTryOn> | null;
   petName: string | null;
   isAllergyRegistered: boolean;
@@ -39,16 +40,51 @@ interface BagPanelProps {
   onFeed?: (productId: string) => void;
 }
 
+function StockOffer({ answer, candidate, onApprove }: {
+  answer: ShoppingTurnResponse; candidate: ShoppingRow["cards"][number]; onApprove: () => void;
+}) {
+  const offer = answer.replacement;
+  if (!offer || offer.approved || candidate.productId !== offer.productId || candidate.bucket !== "recommended") return null;
+  return (
+    <CartReplacementOptions key={offer.optionId + offer.unitPrice} inline
+      original={{ key: offer.sourceOptionId, label: "품절 상품", line: {
+        productId: offer.sourceProductId, optionId: offer.sourceOptionId, option: "", quantity: offer.quantity,
+      } }}
+      candidates={[{ productId: candidate.productId, optionId: offer.optionId, label: candidate.name,
+        unitPrice: offer.unitPrice, verdict: candidate.bucket, reason: answer.reply }]}
+      session={answer} onConfirm={onApprove} />
+  );
+}
+
+function StockRows({ stock, answer, onApprove, previewFor }: {
+  stock: ShoppingRow; answer: ShoppingTurnResponse; onApprove?: () => void;
+  previewFor: (item: ShoppingProduct) => React.ComponentProps<typeof BagRow>["preview"];
+}) {
+  return (
+    <ul aria-label={stock.label} className="space-y-2.5">
+      {stock.cards.map(item => (
+        <BagRow key={item.productId} item={item} petId={answer.petId} stockVerdict={item.bucket}
+          notice={stock.notices?.[item.productId]} needsCheck={item.bucket === "needs_check"}
+          preview={item.bucket === "excluded" ? undefined : previewFor(item)}>
+          {onApprove && <StockOffer answer={answer} candidate={item} onApprove={onApprove} />}
+        </BagRow>
+      ))}
+    </ul>
+  );
+}
+
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
+export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
-  const ids = answer && picked?.answer === answer ? picked.ids : firstPicks(answer);
-  const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
+  const table = answer?.table ?? [];
+  const { stock, recommended, needsCheck, excluded } = bagGroups(answer);
+  const ids = answer && picked?.answer === answer ? picked.ids
+    : table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer);
   const canAdd = pickable({ recommended, needsCheck });
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
   const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
@@ -79,7 +115,10 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const previewOnly = catalog.products.some(item => options.has(item.productId) && !hasSaleColors(item));
   const prompt = !missing ? "" : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
     : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} 구매 옵션 없음`;
-  const isEmpty = !recommended.length && !needsCheck.length;
+  const isEmpty = !stock?.cards.length && !recommended.length && !needsCheck.length;
+  const allergyNotice = <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered}
+    isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />;
+  const stockNeedsAllergy = stock?.cards.some(needsPetAllergy);
 
   function togglePreview(id: string) {
     // 다른 옷으로 바꿔도 직전에 입힌 색상과 사이즈로 담는다.
@@ -106,6 +145,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     }
   };
   const toggle = (id: string) => {
+    const row = table.find(row => row.cards.some(c => c.productId === id && c.bucket === "recommended"));
+    if (row) {
+      if (turn.status !== "sending") onSelect({ key: row.key, productId: row.selectedId === id ? null : id });
+      return;
+    }
     if (answer) setPicked({ answer, ids: ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id] });
   };
   const row = (item: ShoppingProduct) => ({
@@ -119,6 +163,9 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {petName ? `${petName}에게 고른 상품` : "고른 상품"}
       </h2>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
+        {stockNeedsAllergy && allergyNotice}
+        {stock && answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
+          onApprove={turn.status === "answered" ? onApprove : undefined} />}
         {turn.status === "sending" && !answer ? (
           <div aria-hidden className="space-y-2.5">
             {[0, 1, 2].map((index) => <div key={index} className="skeleton-shimmer h-[104px] rounded-[22px]" />)}
@@ -136,9 +183,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {needsCheck.length > 0 && (
           <section className="space-y-2">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
-            {needsCheck.some(needsPetAllergy) && (
-              <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered} isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />
-            )}
+            {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
             <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
           </section>
         )}

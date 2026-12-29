@@ -6,6 +6,10 @@ export interface CartLine {
   selected?: boolean;
 }
 
+export type CartReplacement = {
+  type: "replaceSoldOut"; line: CartLine; replacement: CartLine; unitPrice: number; approvalId: string;
+};
+
 export type CartAction =
   | { type: "purchased"; expected: CartLine[]; items: CartLine[]; guestSelection?: CartLine[] }
   | { type: "addMany"; lines: CartLine[] }

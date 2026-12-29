@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import type { DogAction } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { useCart } from "@/entities/cart/useCart";
+import { fetchProducts } from "@/entities/product/useProducts";
+import { currentOwner } from "../workspaceStorage";
+import { getTalk } from "../talkStore";
+import { recheckReplacement } from "../recheckReplacement";
 import { useProducts } from "@/entities/product/useProducts";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { fetchRecommendations } from "../api";
@@ -18,7 +23,7 @@ import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
-import type { HomeProduct } from "../types";
+import type { HomeProduct, ShoppingTurnResponse } from "../types";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
@@ -42,12 +47,46 @@ export function AgentFlow() {
   return <Flow key={start.key} owner={start.owner} profile={profile} />;
 }
 
+function useCartApproval(owner: string | null) {
+  const cart = useCart();
+  return async (answer: ShoppingTurnResponse, signal: AbortSignal) => {
+    const offer = answer.replacement;
+    const failed = "교체하지 못했어요. 장바구니와 상품 정보를 다시 확인해 주세요.";
+    if (!offer?.approved || !offer.approvalId || !owner) return failed;
+    const key = `pet-replacement:${owner}:${offer.approvalId}`;
+    try {
+      if (localStorage.getItem(key)) return "이미 처리한 승인입니다. 장바구니를 확인해 주세요.";
+      const [products] = await Promise.all([
+        fetchProducts([offer.sourceProductId, offer.productId], signal),
+        recheckReplacement(answer, offer, signal),
+      ]);
+      const line = cart.lines.find(l => l.productId === offer.sourceProductId && l.optionId === offer.sourceOptionId);
+      const product = products.find(p => p.productId === offer.productId);
+      const option = product?.options.find(o => o.optionId === offer.optionId);
+      if (!line || line.quantity !== offer.quantity || !product || !option) return failed;
+      const replacement = { productId: offer.productId, optionId: offer.optionId, option: option.name, quantity: offer.quantity };
+      const applied = await cart.replaceSoldOut({
+        type: "replaceSoldOut", line, replacement, unitPrice: offer.unitPrice, approvalId: offer.approvalId,
+      }, products, () => {
+        const talk = getTalk();
+        return !signal.aborted && currentOwner(answer.petId) === owner && talk.owner === owner &&
+          talk.petId === answer.petId && talk.sessionId === answer.sessionId && !localStorage.getItem(key);
+      });
+      if (!applied) return failed;
+      return `장바구니에서 ${product.name} ${offer.quantity}개로 교체했어요.`;
+    } catch {
+      return failed;
+    }
+  };
+}
+
 function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<typeof useDogProfile> }) {
   const pet = profile.status === "ready" ? profile.dog : null;
   const petName = pet?.name ?? null;
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const chat = useShoppingTurn(pet?.petId ?? null, owner, setText);
+  const applyApproval = useCartApproval(owner);
+  const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, applyApproval);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
@@ -123,9 +162,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onReply={send} onRetry={() => send((turn.status === "restored" && turn.unsent) || turn.text)} onStartOver={startOver} />
+              onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send} />
+            <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send}
+              onExplore={pet ? chat.openStock : undefined} />
           )}
         </section>
 
@@ -138,6 +178,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         {turn ? (
           <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
             <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn}
+              onSelect={chat.select} onApprove={() => send("제안한 대로 교체해 줘")}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
               answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
               foodId={motion.foodId} onFeed={isStill ? undefined : toggleFed} />

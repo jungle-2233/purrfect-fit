@@ -1,5 +1,6 @@
 import { getAuthSnapshot, subscribeAuth } from "@/entities/session/sessionStore";
 import type { ChatMessage, ShoppingTurnResponse } from "./types";
+import type { SoldOutCartOption } from "./cartStock";
 
 // 대화 화면 밖에 두어, 다른 화면을 보는 동안에도 답을 기다린다. 새로고침하거나 탭을 닫으면 사라진다.
 // 모든 화면이 불러오는 파일이라 서버 호출 코드(api.ts)는 가져오지 않는다.
@@ -10,7 +11,7 @@ export type Turn =
   | { status: "sending"; text: string }
   | { status: "answered"; text: string; answer: ShoppingTurnResponse }
   | { status: "restored"; text: string; reply: string; unsent?: string }
-  | { status: "failed"; text: string; message: string; unsent?: string };
+  | { status: "failed"; text: string; message: string; unsent?: string; stock?: SoldOutCartOption };
 
 export interface Conversation {
   messages: ChatMessage[];

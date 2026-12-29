@@ -18,6 +18,7 @@ type Props = {
   refreshKey?: unknown;
   /** 목록을 다시 읽어 카드가 떴다. */
   onLoaded?: () => void;
+  onApplied?: () => void;
 };
 
 const SUMMARY = "flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden";
@@ -28,7 +29,7 @@ export function ProfileChangeCard(props: Props) {
   return <Changes key={`${props.petId}/${props.sessionId}`} {...props} />;
 }
 
-function Changes({ petId, sessionId, refreshKey, onLoaded }: Props) {
+function Changes({ petId, sessionId, refreshKey, onLoaded, onApplied }: Props) {
   const [store] = useState(() =>
     createChangesStore({ petId, sessionId }, () => window.dispatchEvent(new Event(DOG_PROFILE_CHANGE))));
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
@@ -45,7 +46,10 @@ function Changes({ petId, sessionId, refreshKey, onLoaded }: Props) {
 
   async function measure(measurement: Measurement) {
     const isApplied = await store.measure(measurement);
-    if (isApplied) setMeasured(measurement);
+    if (isApplied) {
+      setMeasured(measurement);
+      onApplied?.();
+    }
     return isApplied;
   }
 
@@ -60,7 +64,10 @@ function Changes({ petId, sessionId, refreshKey, onLoaded }: Props) {
         isDanger: true,
       })
       : await confirm("잘못 말한 내용인가요?", "네, 뺄게요", { detail: titleOf(change), cancelLabel: "그대로 둘게요" });
-    if (isSure) await store.undo(changeId, isAllergy);
+    if (isSure) {
+      await store.undo(changeId, isAllergy);
+      onApplied?.();
+    }
   }
 
   if (state.status === "loading") return null;
@@ -109,7 +116,7 @@ function Changes({ petId, sessionId, refreshKey, onLoaded }: Props) {
                 <button
                   type="button"
                   disabled={isBusy || !picked.length}
-                  onClick={() => void store.save()}
+                  onClick={() => void store.save().then(onApplied)}
                   className="my-2 min-h-11 w-full rounded-full bg-brand px-5 text-[15px] font-bold text-white hover:bg-brand-hover disabled:opacity-60"
                 >
                   {isBusy ? "처리하는 중" : picked.length ? `${picked.length}개 프로필에 저장` : "저장할 내용을 골라 주세요"}

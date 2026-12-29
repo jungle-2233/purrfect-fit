@@ -2,13 +2,16 @@ import { AssetImage } from "@/components/AssetImage";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
-import { cardReasons, cardSummary } from "../recommendationPanel";
+import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
 
 const ACTION = "min-h-11 flex-1 rounded-full px-3 text-center! text-[14px] font-bold transition";
 
 interface BagRowProps {
+  stockVerdict?: "recommended" | "needs_check" | "excluded";
+  notice?: string;
+  children?: React.ReactNode;
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
@@ -20,13 +23,17 @@ interface BagRowProps {
 }
 
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, preview, pick, variant }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, children }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
-  const { badge, notes } = cardSummary(item, needsCheck);
+  const summary = cardSummary(item, needsCheck);
+  const excluded = stockVerdict === "excluded";
+  const badge = excluded ? null : summary.badge;
+  const notes = excluded ? [exclusionReason(item)]
+    : notice && notice !== ALLERGY_PROMPT ? [notice] : summary.notes;
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
-    ...(needsCheck ? { check: "1", checkAction: cardReasons(item, needsCheck).join(" ") } : {}),
+    ...(needsCheck ? { check: "1", checkAction: notice || cardReasons(item, needsCheck).join(" ") } : {}),
   };
 
   return (
@@ -34,7 +41,10 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
       <div className="flex gap-3">
         <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
         <div className={`flex min-w-0 flex-1 flex-col gap-1 ${pick ? "pr-9" : ""}`}>
-          <p className="text-[14px] font-bold leading-[1.35] text-foreground">{item.name}</p>
+          <p className="text-[14px] font-bold leading-[1.35] text-foreground">
+            {stockVerdict && `${{ recommended: "추천", needs_check: "확인 필요", excluded: "제외" }[stockVerdict]} · `}
+            {item.name}
+          </p>
           {badge && (
             <p className={`flex items-center gap-1 self-start rounded-full px-2.5 py-1 text-[12px] leading-[1.4] font-bold ${badge.isSafe ? "bg-safe-soft text-safe" : "bg-warn-soft text-warn"}`}>
               {badge.isSafe && (
@@ -72,6 +82,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
           <span className="sr-only">{item.name} </span>상세보기
         </ProductDialogButton>
       </div>
+      {children}
       {pick && (
         <label className="absolute top-0 right-0 flex size-12 cursor-pointer items-center justify-center">
           <span className="sr-only">{item.name} 담을 상품으로 고르기</span>

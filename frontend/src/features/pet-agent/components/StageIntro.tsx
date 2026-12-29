@@ -1,10 +1,12 @@
 import { AskHints } from "./AskHints";
 import { CartStockNotice } from "./CartStockNotice";
+import type { SoldOutCartOption } from "../cartStock";
 
 const BEFORE = "필요한 걸 말해 주면 같이 골라 볼게요.";
 const WEARING = "이 옷 어때요? 다른 옷도 입어 볼게요.";
 
 interface StageIntroProps {
+  onExplore?: (original: SoldOutCartOption) => void;
   isWearing: boolean;
   notice: string | null;
   isBusy: boolean;
@@ -12,7 +14,7 @@ interface StageIntroProps {
 }
 
 /** 첫 화면 왼쪽: 강아지의 말과 바로 보낼 수 있는 부탁. 옷을 입고 벗어도 높이가 같다. 휴대폰에서는 바로 아래에 강아지가 있어, 높이가 바뀌면 강아지가 움직인다. */
-export function StageIntro({ isWearing, notice, isBusy, onAsk }: StageIntroProps) {
+export function StageIntro({ isWearing, notice, isBusy, onAsk, onExplore }: StageIntroProps) {
   return (
     <div className="flex h-full flex-col justify-center gap-4">
       <h1 role="status" className="grid text-balance text-[28px] font-bold leading-[1.28] tracking-[-0.035em] text-foreground lg:text-[34px]">
@@ -22,7 +24,7 @@ export function StageIntro({ isWearing, notice, isBusy, onAsk }: StageIntroProps
       </h1>
       <p className={`text-[16px] leading-[1.5] text-foreground-muted ${isWearing ? "invisible" : ""}`}>아래에서 옷을 누르면 바로 입어 볼게요.</p>
       {notice && <p role="status" className="text-[14px] text-foreground-muted">{notice}</p>}
-      <CartStockNotice />
+      <CartStockNotice onExplore={isBusy ? undefined : onExplore} />
       <AskHints isBusy={isBusy} onAsk={onAsk} />
     </div>
   );
