@@ -35,7 +35,10 @@ MATCH = ("google/siglip2-base-patch16-224", "75de2d55ec2d0b4efc50b3e9ad70dba96a7
 ANIMALS = {"dog", "cat", "sheep", "teddy bear", "horse", "cow", "bear"}
 # 또렷한 강아지 사진은 대개 0.85를 넘었고, 아무것도 없는 잡음 그림도 0.53까지 나왔다
 FOUND = 0.6
+DETECT_SIDE = 512  # 강아지를 찾을 때 보는 크기. 640일 때와 네모가 같다(65장에서 0.2% 차이)
 SEGMENT_SIDE = 1024  # SAM 2가 배운 그림 크기
+SEGMENT_MOST = 768  # 이보다 크게 보지 않는다. 1024로 볼 때와 윤곽이 거의 같고(65장에서 겹침 가운데 값 99.2%) 빠르다. 640이면 어두운 다리와 귀를 놓친다
+PIECE = 0.05  # 가장 큰 덩어리의 이만큼보다 작은 조각은 버린다
 ANIMAL_POSE = 3  # ViTPose++에서 동물 관절을 찾는 번호
 
 # 진짜 코어 수. 컴퓨터가 코어 하나를 둘로 나눠 보여 줘도 하나로 센다
@@ -92,15 +95,20 @@ def load_models() -> None:
         touch(_load(kind)[0])
 
 
-def each[A, B](work: Callable[[A], B], items: Iterable[A]) -> list[B]:
-    """사진(문장)마다 work(AI로 보는 일)를 동시에 한다. 답은 차례로 할 때와 같다.
-    두 장부터는 한 장에 코어를 하나씩만 쓴다. 한 장을 여럿이 나눠 쓰면 서로 기다리느라 느려진다."""
-    items = list(items)
-    team = max(1, min(len(items), TEAM))
+def team(count: int) -> ThreadPoolExecutor:
+    """사진 count장을 AI로 같이 볼 스레드들. 두 장부터는 한 장에 코어를 하나씩만 쓴다.
+    한 장을 여럿이 나눠 쓰면 서로 기다리느라 느려진다."""
+    size = max(1, min(count, TEAM))
     # 화면을 그리는 브라우저처럼 같이 도는 프로그램에 하나를 남긴다
     alone = CORES if (os.cpu_count() or 1) > CORES else max(1, CORES - 1)
-    threads = alone if team == 1 else 1
-    with ThreadPoolExecutor(team, initializer=torch.set_num_threads, initargs=(threads,)) as pool:
+    threads = alone if size == 1 else 1
+    return ThreadPoolExecutor(size, initializer=torch.set_num_threads, initargs=(threads,))
+
+
+def each[A, B](work: Callable[[A], B], items: Iterable[A]) -> list[B]:
+    """사진(문장)마다 work(AI로 보는 일)를 동시에 한다. 답은 차례로 할 때와 같다."""
+    items = list(items)
+    with team(len(items)) as pool:
         return list(pool.map(work, items))
 
 
@@ -138,7 +146,13 @@ def find_dog(image: Image.Image) -> Dog | None:
     """가장 크게 나온 강아지 한 마리를 찾아 오려내고 관절을 찾는다. 없으면 None"""
     model, processor = _load("detect")
     result = processor.post_process_object_detection(
-        model(**processor(images=image, return_tensors="pt")),
+        model(
+            **processor(
+                images=image,
+                size={"height": DETECT_SIDE, "width": DETECT_SIDE},
+                return_tensors="pt",
+            )
+        ),
         target_sizes=[(image.height, image.width)],
         threshold=FOUND,
     )[0]
@@ -153,8 +167,11 @@ def find_dog(image: Image.Image) -> Dog | None:
         return None
     box = max(found)[1]
 
-    mask = _cut_out(image, box)
-    return None if mask is None else find_joints(image, mask, box)
+    # 강아지를 오려내는 일과 관절을 찾는 일은 서로 기다릴 것이 없어 같이 한다
+    with ThreadPoolExecutor(1, initializer=torch.set_num_threads, initargs=(1,)) as beside:
+        joints = beside.submit(_joints, image, box)
+        mask = _cut_out(image, box)
+    return None if mask is None else Dog(image, mask, *joints.result())
 
 
 @cache
@@ -182,7 +199,7 @@ def _cut_out(image: Image.Image, box: Sequence[float]) -> np.ndarray | None:
     near += [min(int(x + half) + 1, image.width), min(int(y + half) + 1, image.height)]
     # 강아지가 사진 전체를 넣을 때와 같은 크기로 보이게 한다
     side = SEGMENT_SIDE * 2 * half / max(image.size)
-    model, processor = _segmenter(min(max(-int(-side // 64) * 64, 512), SEGMENT_SIDE))
+    model, processor = _segmenter(min(max(-int(-side // 64) * 64, 512), SEGMENT_MOST))
     inputs = processor(
         images=image.crop(near),
         input_boxes=[[[left - near[0], top - near[1], right - near[0], bottom - near[1]]]],
@@ -195,22 +212,27 @@ def _cut_out(image: Image.Image, box: Sequence[float]) -> np.ndarray | None:
     if not count:
         return None
     mask = np.zeros((image.height, image.width), bool)
-    mask[near[1] : near[3], near[0] : near[2]] = (
-        pieces == np.bincount(pieces.ravel())[1:].argmax() + 1  # 가장 큰 덩어리만
-    )
+    # 목줄이 빠져 머리와 몸이 갈라지기도 해서, 가장 큰 덩어리만 남기지 않는다
+    sizes = np.bincount(pieces.ravel())
+    sizes[0] = 0
+    mask[near[1] : near[3], near[0] : near[2]] = (sizes >= PIECE * sizes.max())[pieces]
     return mask
 
 
-@torch.no_grad()
 def find_joints(image: Image.Image, mask: np.ndarray, box: Sequence[float]) -> Dog:
     """강아지 자리(mask)와 그 네모(왼쪽, 위, 오른쪽, 아래)를 알 때 관절을 찾는다"""
+    return Dog(image, mask, *_joints(image, box))
+
+
+@torch.no_grad()
+def _joints(image: Image.Image, box: Sequence[float]) -> tuple[np.ndarray, np.ndarray]:
     model, processor = _load("pose")
     boxes = [np.array([[box[0], box[1], box[2] - box[0], box[3] - box[1]]])]
     inputs = processor(image, boxes=boxes, return_tensors="pt")
     pose = processor.post_process_pose_estimation(
         model(**inputs, dataset_index=torch.tensor([ANIMAL_POSE])), boxes=boxes, threshold=0
     )[0][0]
-    return Dog(image, mask, pose["keypoints"].numpy().copy(), pose["scores"].numpy())
+    return pose["keypoints"].numpy().copy(), pose["scores"].numpy()
 
 
 def _unit(found) -> np.ndarray:

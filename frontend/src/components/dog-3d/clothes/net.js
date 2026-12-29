@@ -149,7 +149,14 @@ export function follow(sewn, net, parts = []) {
   }
   for (let v = 0; v < total; v++) {
     if (done[v]) continue;
-    const found = find(stiff.get(v) ?? sewn.pos.subarray(v * 3, v * 3 + 3), 4),
+    const middle = stiff.get(v);
+    if (middle && middle === stiff.get(v - 1)) {
+      // 같은 부품의 앞 점과 가운데가 같으므로 찾은 것도 같다
+      near.copyWithin(v * 4, v * 4 - 4, v * 4);
+      part.copyWithin(v * 4, v * 4 - 4, v * 4);
+      continue;
+    }
+    const found = find(middle ?? sewn.pos.subarray(v * 3, v * 3 + 3), 4),
       weights = found.map(([d]) => 1 / (d + 1e-6)),
       sum = weights.reduce((a, b) => a + b, 0);
     found.forEach(([, n], k) => {

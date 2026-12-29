@@ -27,6 +27,7 @@ from app.recommendations.service import evaluate_products, has_disliked_feature
 from app.snack_verdicts.service import EDIBLE
 
 PER_TAB = 12  # 종류마다 보여 줄 상품 수
+CLOTHES = 48  # 옷은 화살표로 넘겨 보며 입혀 볼 수 있어 더 많이 보낸다
 # 탭에 나누어 담을 상품 종류. 장난감은 추천하지 않는다(docs/data-format/decisions.md 5번)
 CATEGORIES = {"clothes", "outdoor", "food", "snack", "health", "hygiene", "living"}
 
@@ -34,7 +35,7 @@ CATEGORIES = {"clothes", "outdoor", "food", "snack", "health", "hygiene", "livin
 def get_first_screen(
     db: Session, user_id: UUID, pet_id: UUID, *, dressable_ids: Collection[UUID] = ()
 ) -> FirstScreenView:
-    """탭마다 PER_TAB개까지 고른다.
+    """탭마다 PER_TAB개까지, 옷은 CLOTHES개까지 고른다.
 
     dressable_ids = 화면이 3D 옷을 이미 갖고 있는 상품. DB에 3D 옷이 있는 상품은 여기서 찾는다
     """
@@ -45,7 +46,7 @@ def get_first_screen(
         for record in load_visible_products(db, category=CATEGORIES)
         if not has_disliked_feature(set(record.detail.tags), dislikes)
     ]
-    reviews = read_similar_reviews(db, [record.detail.product_id for record in products], pet)
+    reviews = read_similar_reviews(db, products, pet)
     result = evaluate_products(
         products=products,
         pet=pet,
@@ -65,7 +66,9 @@ def get_first_screen(
     return FirstScreenView(
         pet_id=pet_id,
         products=[
-            _view(item, tab) for tab, items in by_tab.items() for item in items[:PER_TAB]
+            _view(item, tab)
+            for tab, items in by_tab.items()
+            for item in items[: CLOTHES if tab == "clothes" else PER_TAB]
         ],
     )
 

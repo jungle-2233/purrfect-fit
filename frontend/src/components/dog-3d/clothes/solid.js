@@ -11,11 +11,11 @@ export const dye = (hex, light = 1) => [...rgb(hex).map((v) => Math.min(1, v * l
 
 /**
  * 부품 하나의 자리와 방향.
- * @param frame { p 가운데, along 길이 방향, across 폭 방향, out 겉 }(서로 직각)
+ * @param frame { p 가운데, along 길이 방향, across 폭 방향, out 겉 }(서로 직각), bend 길이 방향으로 휜 정도(끝으로 갈수록 bend × 거리²만큼 내려간다)
  * @param bind (조각, 점의 자리) => 따라갈 뼈를 적는다. 모든 점이 가운데의 뼈를 따라가야 모양이 휘지 않는다
  */
-export function makeSolids({ p, along, across, out }, bind) {
-  const at = (u, v, n) => move(p, [along, u], [across, v], [out, n]),
+export function makeSolids({ p, along, across, out, bend = 0 }, bind) {
+  const at = (u, v, n) => move(p, [along, u], [across, v], [out, n - bend * u * u]),
     made = [],
     put = (part, q, tint, shade) => {
       part.pos.push(...q);

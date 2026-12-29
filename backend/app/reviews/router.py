@@ -46,8 +46,22 @@ def read_review_summary(
     user_id: CurrentUserId,
     pet_id: Annotated[UUID, Query(alias="petId")],
 ) -> ReviewSummaryRead:
-    """그 강아지와 비슷한 아이들의 후기를 세어 준다."""
+    """그 강아지와 비슷한 아이들의 후기를 세어 준다. 요약 글은 저장된 것이 있을 때만 준다."""
     return summary.read_summary(db, user_id, product_id, pet_id)
+
+
+@router.post("/products/{product_id}/review-summary")
+async def create_review_summary(
+    product_id: UUID,
+    user_id: CurrentUserId,
+    pet_id: Annotated[UUID, Query(alias="petId")],
+) -> ReviewSummaryRead:
+    """요약 글이 없으면 AI로 만들어 저장하고, 조회와 같은 형식으로 준다.
+
+    AI가 실패해도 에러가 아니라 pros가 null인 요약을 준다. DbSession을 쓰지 않아
+    AI를 기다리는 동안 DB 연결을 붙잡지 않는다.
+    """
+    return await ai.create_summary(user_id, product_id, pet_id)
 
 
 @router.get("/reviews/me")

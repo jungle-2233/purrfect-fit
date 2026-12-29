@@ -15,8 +15,12 @@ type Worn = {
   verdict: Verdict;
 };
 
+/** 전에 이 상품에서 직접 고른 것. 고르지 않았으면 null */
+type Picked = { color: string | null; sizeLabel: string | null };
+
 type Next = {
   productId: string;
+  picked: Picked;
   clothes: ProductCloth[] | null;
   /** 아직 답이 없으면 undefined */
   verdict: Verdict | undefined;
@@ -32,7 +36,7 @@ export type TryOnState = {
 };
 
 export type TryOnAction =
-  | { type: "start"; productId: string | null }
+  | { type: "start"; productId: string | null; picked?: Picked }
   | { type: "clothes"; productId: string; clothes: ProductCloth[] }
   | { type: "verdict"; productId: string; verdict: Verdict }
   | { type: "late"; productId: string }
@@ -43,8 +47,11 @@ export const NOTHING_WORN: TryOnState = { next: null, worn: null };
 
 function wearWhenReady({ next, worn }: TryOnState): TryOnState {
   if (!next?.clothes || (next.verdict === undefined && !next.isLate)) return { next, worn };
-  const { productId, clothes, verdict = null } = next;
-  return { next: null, worn: { productId, clothes, color: clothes[0].color, chosenSize: null, verdict } };
+  const { productId, clothes, picked, verdict = null } = next;
+  // 전에 고른 색상이나 사이즈가 지금은 없으면 처음 입힐 때처럼 고른다
+  const cloth = clothes.find(({ color }) => color === picked.color) ?? clothes[0];
+  const chosenSize = cloth.item.sizes.find(({ sizeLabel }) => sizeLabel === picked.sizeLabel)?.sizeLabel ?? null;
+  return { next: null, worn: { productId, clothes, color: cloth.color, chosenSize, verdict } };
 }
 
 /** 앞에 고른 옷의 답이 늦게 와도 지금 옷에는 쓰지 않도록, 답마다 상품을 확인한다. */
@@ -52,9 +59,9 @@ export function tryOnReducer(state: TryOnState, action: TryOnAction): TryOnState
   const { next, worn } = state;
   switch (action.type) {
     case "start": {
-      const { productId } = action;
+      const { productId, picked = { color: null, sizeLabel: null } } = action;
       if (productId === null) return NOTHING_WORN;
-      return { next: { productId, clothes: null, verdict: undefined, isLate: false }, worn };
+      return { next: { productId, picked, clothes: null, verdict: undefined, isLate: false }, worn };
     }
     case "clothes":
       return next?.productId === action.productId ? wearWhenReady({ next: { ...next, clothes: action.clothes }, worn }) : state;

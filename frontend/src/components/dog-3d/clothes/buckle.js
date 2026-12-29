@@ -2,15 +2,20 @@
 import { clamp, COLS, mix, smooth } from "./grid.js";
 import { curve, dye, makeSolids, roundRect } from "./solid.js";
 import { cross, minus, unit } from "./surface.js";
+import { makeTrail, pathOf } from "./trail.js";
 import { move } from "./trims.js";
 import { RIB, webbing } from "./webbing.js";
 
 const SHIFT = 7; // 앞다리 구멍을 비켜 옮길 수 있는 거리(cm)
+const LONG_RIB = 0.0022; // 몸을 도는 긴 끈의 골. 점이 너무 많아져 입히는 시간이 늘지 않게 넓게 잡는다(m)
 const REACH = 0.006; // 끈의 방향을 재는 폭(m)
+const INSIDE = 0.004; // 끈의 옆은 밑단에서 이만큼(m) 안쪽에 놓는다
+const BEND = 0.22; // 버클의 끝이 가운데보다 내려가는 높이의 한계(버클 길이 절반의 몇 배). 곧은 버클은 작은 강아지의 둥근 배에서 끝이 들뜬다
 
 /**
  * 옷 겉면에 끈과 버클을 단다.
  * @param straps 끈마다 {
+ *   path 휘어서 지나가는 끈이 사진에 찍힌 길(trail.js). 있으면 아래의 자리, 방향, 길이는 안 적는다. 버클의 atCm은 길의 가운데에서 잰다,
  *   atTurn 사진에 찍힌 자리(surface.js의 seek), 또는 on "back"(기본) | "belly", atCm [옆, 목솔기에서 아래] 또는 atShare [옆 cm, 아래로 간 몫 0~1. 배 쪽은 배 끝이 1],
  *   turnDeg 끈의 방향. 0 = 몸을 옆으로 두름, 90 = 목에서 밑단 쪽,
  *   widthCm 끈의 폭, lengthCm 끈의 길이(숫자, 또는 자리에서 양쪽으로 [뒤, 앞]) 또는 lengthShare 등 길이의 몇 배, color 끈의 색,
@@ -19,6 +24,7 @@ const REACH = 0.006; // 끈의 방향을 재는 폭(m)
  */
 export function makeStraps(body, { surface, lens, thick }, straps) {
   return [straps].flat().flatMap((strap) => {
+    if (strap.path) return strapAlong(body, surface, thick, strap);
     const tall = lens[COLS / 2] * 100,
       { turnDeg = 0, widthCm = 2, lengthShare, lengthCm = lengthShare ? lengthShare * tall : 12 } = strap,
       [back, ahead] = (Array.isArray(lengthCm) ? lengthCm.map(Math.abs) : [lengthCm / 2, lengthCm / 2]).map((cm) => cm / 100),
@@ -29,28 +35,42 @@ export function makeStraps(body, { surface, lens, thick }, straps) {
       lay = (cm) => {
         const middle = surface.seek(strap, 0, cm / 100),
           sheet = surface.patch(middle, Math.abs(c) * far + Math.abs(s) * wide, Math.abs(s) * far + Math.abs(c) * wide),
+          half = (Math.abs(c) * widthCm) / 200 + INSIDE,
+          /** 끈의 폭까지 천 안에 드는지. 배 쪽 밑단은 옆으로 갈수록 올라와서, 가운데 선만 보면 끈이 밑단 밖으로 삐져나온다 */
+          fits = (spot) => onCloth(surface, spot) && surface.room(spot) > half,
           reach = (long, way) => {
             let u = 0;
-            while (u < long && onCloth(surface, sheet((u + 0.006) * way * c, (u + 0.006) * way * s))) u += 0.002;
+            while (u < long && fits(sheet((u + 0.006) * way * c, (u + 0.006) * way * s))) u += 0.002;
             return Math.min(u, long) * way;
           },
-          span = surface.room(middle) > widthCm / 200 ? [reach(back, -1), reach(ahead, 1)] : [0, 0];
+          span = surface.room(middle) > half ? [reach(back, -1), reach(ahead, 1)] : [0, 0];
         return { sheet, span, long: span[1] - span[0] };
       },
       { sheet, span, long } = settle(lay, back + ahead),
       /** 끈을 따라 u(m), 옆으로 v(m)인 옷 겉면의 점 */
       ground = (u, v) => surface.down(...sheet(u * c - v * s, u * s + v * c), 0),
       buckles = (strap.buckles ?? [{}]).map((one) => (one.along === undefined ? one : { ...one, atCm: one.along * tall })).filter(({ atCm: at = 0 }) => at / 100 > span[0] && at / 100 < span[1]),
-      bind = (part, p) => {
-        const [bs, bc] = body.polar(...p);
-        part.s.push(clamp(bs, 0, body.total));
-        part.c.push(bc % COLS);
-      };
+      bind = follower(body);
     return long < 0.02 ? [] : strapOn(ground, bind, { ...strap, buckles, spanM: span, liftM: thick * 0.15 });
   });
 }
 
-/** 앞다리 구멍에 걸린 끈은 구멍을 비켜 앞뒤로 옮긴다. 강아지마다 구멍의 자리가 달라서 적힌 자리에 다 못 놓일 때가 있다 */
+/** 점이 몸의 어느 자리를 따라 움직일지 조각에 적는다 */
+const follower = (body) => (part, p) => {
+  const [s, c] = body.polar(...p);
+  part.s.push(clamp(s, 0, body.total));
+  part.c.push(c % COLS);
+};
+
+/** 사진에 찍힌 길을 따라 휘어서 지나가는 끈 */
+function strapAlong(body, surface, thick, strap) {
+  const trail = makeTrail(surface, pathOf(surface, strap.path), (strap.widthCm ?? 2) / 200);
+  if (!trail) return [];
+  const { long, spot } = trail;
+  return strapOn((u, v) => surface.down(...spot(u + long / 2, -v)), follower(body), { buckles: [], ...strap, spanM: [-long / 2, long / 2], liftM: thick * 0.15, rib: LONG_RIB });
+}
+
+/** 앞다리 구멍이나 밑단에 걸린 끈은 비켜서 앞뒤로 옮긴다. 강아지마다 구멍과 밑단의 자리가 달라서 적힌 자리에 다 못 놓일 때가 있다 */
 function settle(lay, goal) {
   let best = lay(0);
   for (let cm = 0.5; cm <= SHIFT && best.long < goal * 0.95; cm += 0.5)
@@ -68,7 +88,7 @@ function settle(lay, goal) {
  * @param strap makeStraps의 끈 하나 + { spanM: [시작 u, 끝 u], liftM 면에서 띄울 높이, bare 끈은 이미 있고 버클만 달 때 true }
  */
 export function strapOn(ground, bind, strap) {
-  const { widthCm = 2, color = "#2b2b2e", buckles = [{}], spanM: [from, to], liftM = 0, ends = "sewn", bare = false } = strap,
+  const { widthCm = 2, color = "#2b2b2e", buckles = [{}], spanM: [from, to], liftM = 0, ends = "sewn", bare = false, rib = RIB } = strap,
     w = widthCm / 100,
     { over, facing } = tighten(ground, from, to, w),
     made = [],
@@ -92,7 +112,7 @@ export function strapOn(ground, bind, strap) {
         near = 1 - smooth(half, half + 0.6 * w, d);
       if (near <= 0) continue;
       const rise = (kind === "slide" ? SLIDE : RELEASE).path(((u - u0) * way) / w) * w,
-        q = move(frame.p, [frame.along, u - u0], [frame.across, v], [frame.out, rise + n]);
+        q = move(frame.p, [frame.along, u - u0], [frame.across, v], [frame.out, rise + n - frame.bend * (u - u0) ** 2]);
       p = p.map((a, k) => mix(a, q[k], near));
     }
     return p;
@@ -104,7 +124,7 @@ export function strapOn(ground, bind, strap) {
     .sort((a, b) => a[0] - b[0]);
   let start = from;
   for (const [a, b] of [...cuts, [to, to]]) {
-    if (a - start > RIB * 4) made.push(webbing(spot, bind, start, a, w, color, { sewn: ends === "sewn", from, to, layer: 0 }));
+    if (a - start > RIB * 4) made.push(webbing(spot, bind, start, a, w, color, { sewn: ends === "sewn", from, to, layer: 0, rib }));
     start = b;
   }
   // 버클에 꿰어 되돌아온 끈의 끝: 한 겹 더 놓이고 네모로 박혀 있다
@@ -164,17 +184,19 @@ function tighten(ground, from, to, w) {
   };
 }
 
-/** 딱딱한 부품이 앉는 자리: 부품 밑의 옷이 뚫고 나오지 않을 만큼 띄운다 */
+/** 딱딱한 부품이 앉는 자리: 둥근 몸에서는 부품도 조금 휘어 붙고(BEND), 부품 밑의 옷이 뚫고 나오지 않을 만큼 띄운다 */
 function seat(over, facing, u, half, w, lift) {
   const p = over(u, 0),
     rough = unit(minus(over(u + half, 0), over(u - half, 0))),
     out0 = facing(u),
     out = unit(out0.map((v, k) => v - rough[k] * dot(out0, rough))),
-    across = cross(rough, out);
+    across = cross(rough, out),
+    sag = -dot(minus(over(u + half, 0), p), out), // 부품의 끝에서 옷이 가운데보다 내려간 높이
+    bend = clamp(sag, 0, half * BEND) / (half * half);
   let high = 0;
   for (const a of [-1, -0.5, 0, 0.5, 1])
-    for (const b of [-0.6, 0, 0.6]) high = Math.max(high, dot(minus(over(u + a * half, b * w), p), out));
-  return { p: move(p, [out, high + lift]), along: rough, across, out };
+    for (const b of [-0.6, 0, 0.6]) high = Math.max(high, dot(minus(over(u + a * half, b * w), p), out) + bend * (a * half) ** 2);
+  return { p: move(p, [out, high + lift]), along: rough, across, out, bend };
 }
 
 // 눌러서 푸는 버클. 길이는 모두 끈 폭 w의 몇 배로 적는다. 암놈(-u 쪽)의 속으로 수놈(+u 쪽)의 갈퀴 두 개가 들어가 옆 홈으로 배를 내민다

@@ -1,3 +1,4 @@
+import copy
 import gzip
 import json
 import struct
@@ -14,6 +15,13 @@ class Bin:
         s.h = json.loads(raw[4 : 4 + n])
         s.off = 4 + n
         s.raw = bytearray(raw)
+
+    def copy(s):
+        """원래 것을 그대로 두고 고칠 수 있는 것"""
+        b = copy.copy(s)
+        b.h = copy.deepcopy(s.h)
+        b.raw = bytearray(s.raw)
+        return b
 
     def arr(s, k):
         t, o, n = s.h["arrays"][k]

@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } = await import("./reviewSummary.ts");
+const { afterEatingCounts, answerCounts, closeFitText, conflictTexts, countDogs, countRows, stageText } = await import("./reviewSummary.ts");
 
 const review = (reviewId, petId, answers) => ({ reviewId, petId, answers });
 
@@ -58,4 +58,11 @@ test("묶은 단계와 가슴둘레가 가까운 아이의 사이즈를 문장�
   // 모두 S를 샀어도 작았다는 답이 있으면 함께 말한다.
   assert.equal(closeFitText("콩이", { ...fit, justRightDogCount: 0, smallDogCount: 4 }), '콩이와 가슴둘레가 2cm 이내인 아이 5마리 중 4마리가 S 사이즈를 샀어요. 그중 4마리가 "작았어요"라고 답했어요.');
   assert.equal(closeFitText("콩이", { ...fit, justRightDogCount: 2, smallDogCount: 1, largeDogCount: 1 }), '콩이와 가슴둘레가 2cm 이내인 아이 5마리 중 4마리가 S 사이즈를 샀어요. 그중 2마리는 "딱 맞았어요", 1마리는 "작았어요", 1마리는 "컸어요"라고 답했어요.');
+});
+
+test("고른 답과 다르게 쓴 말을 그대로 보여 주고 모르는 답은 뺀다", () => {
+  const conflict = { reviewId: "a", aspect: "size", answer: "just_right", value: "small", quote: "가슴이 껴요" };
+  assert.deepEqual(conflictTexts([conflict, { ...conflict, answer: "fit" }, { ...conflict, aspect: "color" }]), [
+    { reviewId: "a", text: '"딱 맞았어요"를 고른 후기에 "가슴이 껴요"라는 말도 있어요.' },
+  ]);
 });

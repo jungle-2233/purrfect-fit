@@ -59,6 +59,16 @@ test("직접 고른 사이즈는 늦게 온 판정이나 색상 때문에 바뀌
   assert.equal(sizeAfter(...picked, { type: "color", color: "파랑" }), "S");
 });
 
+test("새로고침하면 전에 고른 색상과 사이즈로 입고, 지금은 없는 것이면 처음처럼 고른다", () => {
+  const again = (color, sizeLabel) => {
+    const { worn } = after({ ...start("coat"), picked: { color, sizeLabel } }, cloth("coat"), verdict("coat", verdictOf("L")));
+    return [wearingOf(worn).cloth.color, wearingOf(worn).sizeLabel];
+  };
+  assert.deepEqual(again("파랑", "S"), ["파랑", "S"]);
+  assert.deepEqual(again("파랑", null), ["파랑", "L"]);
+  assert.deepEqual(again("초록", "XL"), ["빨강", "L"]);
+});
+
 test("다른 옷으로 바꾸면 앞 옷의 판정을 새 옷에 쓰지 않는다", () => {
   const changed = [start("coat"), cloth("coat"), late("coat"), start("vest")];
   const oldAnswer = verdict("coat", verdictOf("L"));

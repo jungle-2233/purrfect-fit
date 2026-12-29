@@ -1,6 +1,7 @@
 """사진으로 3D 강아지를 만드는 서버. 이 컴퓨터에서만 열린다. 실행: python -m dog_maker.server
 
-한 마리에 1~2분 걸려서, 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다.
+한 마리에 수십 초 걸려서, 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다.
+사진을 고르는 동안에도 미리 만들어 둔다(isEarly). 확인을 누르고 기다리는 사람이 있으면 미리 만들기는 멈추고 비켜 준다.
 사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다. 다 만든 dog.bin만 폴더에 둔다.
 """
 
@@ -21,7 +22,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from queue import Queue
 from typing import Annotated
 
 import uvicorn
@@ -33,11 +33,14 @@ from PIL import Image
 from pydantic import Field
 
 from .memory import give_back, share_heap
+from .stopping import Stopped, stop_when
 
 HOST, PORT = "127.0.0.1", 8200
-MAX_WAITING = 5  # 이보다 많이 밀리면 받지 않는다
-MAX_EARLY = 10  # 미리 읽을 사진이 이만큼 밀리면 더 읽지 않는다. 만들 때 읽어도 된다
-VERSION = 3  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 전에 만든 것을 쓰지 않고 새로 만든다
+MAX_WAITING = 5  # 기다리는 강아지가 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
+MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
+EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
+VERSION = 4  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
+OLDEST = 2  # 이때부터 만든 파일은 지금 화면에서도 보인다. dog.bin 형식을 바꾸면 VERSION과 맞춘다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
 FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "dog-maker")
@@ -45,32 +48,47 @@ FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "
 log = logging.getLogger("uvicorn.error")
 
 
+DraftId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
 class DogRequest(LookRequest):
     weightKg: Annotated[float, Field(gt=0, lt=120)] | None = None
+    draftId: DraftId | None = None
+    """사진을 고르는 화면의 이름표. 한 화면에서는 마지막에 고른 사진의 강아지만 만든다. 저장한 강아지면 비운다"""
+    isEarly: bool = False
+    """아직 확인을 누르지 않아 기다리는 사람이 없으면 True"""
 
 
-@dataclass
+@dataclass(eq=False)
 class Job:
     ids: list[str]  # 이 강아지의 번호들. 몸무게를 넣기 전에 시작했으면 넣은 뒤의 번호가 더해진다
     photos: dict | None
     weight_kg: float | None
+    is_early: bool = False
+    is_saved: bool = False  # 저장한 강아지. 화면에서 사진을 바꿔도 끝까지 만든다
+    drafts: set[str] = field(default_factory=set)  # 이 강아지를 고르고 있는 화면들
     status: str = "waiting"  # waiting → working → done | failed
     step: str | None = None
     reason: str | None = None
     made: float = field(default_factory=time.time)
 
+    @property
+    def is_wanted(self) -> bool:
+        return self.is_saved or bool(self.drafts)
+
 
 jobs: dict[str, Job] = {}
-waiting: Queue[str] = Queue()
+waiting: list[Job] = []
 is_ready = threading.Event()
 lock = threading.Lock()
+changed = threading.Condition(lock)  # waiting에 더하거나 확인을 기다리는 강아지가 끝나면 알린다
 early = ThreadPoolExecutor(2)  # 고르는 대로 미리 읽는 일. 사진 한 장에 코어를 하나씩 쓴다
 early_room = threading.BoundedSemaphore(MAX_EARLY)
 
 
 def _id_of(body: DogRequest) -> str:
     """같은 사진과 몸무게면 같은 번호. 두 번 눌러도 한 번만 만든다. 사진이 없으면 알아낼 수 없다."""
-    text = f"{VERSION}:{body.model_dump_json()}".encode()
+    text = f"{VERSION}:{body.model_dump_json(include={'images', 'weightKg'})}".encode()
     return uuid.UUID(bytes=hashlib.sha256(text).digest()[:16]).hex
 
 
@@ -87,11 +105,44 @@ def _use_file(dog_id: str) -> bool:
     return True
 
 
+def _old_file(dog_id: str) -> Path | None:
+    """만드는 방법을 고치기 전에 만들어 둔 파일"""
+    files = (FOLDER / f"v{version}-{dog_id}.bin" for version in range(VERSION - 1, OLDEST - 1, -1))
+    return next((file for file in files if file.exists()), None)
+
+
 def _save(ids: list[str], data: bytes) -> None:
     for dog_id in ids:
         part = _file(dog_id).with_suffix(".part")
         part.write_bytes(data)
         part.replace(_file(dog_id))  # 반쯤 쓴 파일이 나가지 않게
+
+
+def _someone_waits() -> bool:
+    """확인을 누르고 기다리는 사람이 줄에 있는지"""
+    return any(not job.is_early for job in tuple(waiting))
+
+
+def _must_stop(job: Job) -> bool:
+    """사진이 바뀌어 쓸모없어졌거나, 미리 만드는 사이에 기다리는 사람이 왔는지"""
+    return not job.is_wanted or (job.is_early and _someone_waits())
+
+
+def _forget(job: Job) -> None:
+    for dog_id in job.ids:
+        if jobs.get(dog_id) is job:
+            del jobs[dog_id]
+    job.photos = None
+
+
+def _leave(draft_id: str | None, but: Job | None = None) -> None:
+    """이 화면이 전에 고른 사진의 강아지를 놓는다. 다른 데서도 안 쓰면 만들지 않는다. 만드는 중인 것은 _must_stop을 보고 멈춘다"""
+    for job in set(jobs.values()):
+        if job is not but and draft_id in job.drafts:
+            job.drafts.remove(draft_id)
+            if not job.is_wanted and job in waiting:
+                waiting.remove(job)
+                _forget(job)
 
 
 def _make(job: Job) -> None:
@@ -106,11 +157,19 @@ def _make(job: Job) -> None:
     try:
         while job.status != "done":
             weight = job.weight_kg
-            data = make_dog(job.photos, on_step, lambda: job.weight_kg)
+            with stop_when(lambda: _must_stop(job)):
+                data = make_dog(job.photos, on_step, lambda: job.weight_kg)
             with lock:
                 if job.weight_kg == weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
                     _save(job.ids, data)
                     job.status = "done"
+    except Stopped:
+        with lock:
+            if job.is_wanted:  # 비켜 준 것이다. 다시 차례가 오면 하던 데부터 이어서 만든다
+                job.status = "waiting"
+                waiting.insert(0, job)
+            else:
+                _forget(job)
     except NoDog:
         job.status, job.reason = "failed", "no_dog"
     except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
@@ -129,11 +188,22 @@ def _clean() -> None:
             file.unlink(missing_ok=True)
 
 
-def work_on(dog_id: str) -> None:
-    job = jobs[dog_id]
-    job.status = "working"
+def _next() -> Job:
+    """다음에 만들 강아지. 기다리는 사람이 있으면 그 사람 것부터, 없으면 미리 만들 것을 고른다"""
+    with changed:
+        changed.wait_for(lambda: waiting)
+        job = min(waiting, key=lambda job: job.is_early)
+        waiting.remove(job)
+        job.status = "working"
+        return job
+
+
+def work_on(job: Job) -> None:
     _make(job)
-    job.photos = None
+    if job.status != "waiting":
+        job.photos = None
+    with changed:
+        changed.notify_all()
     give_back()
     _clean()
 
@@ -155,7 +225,7 @@ def _work() -> None:
     """부탁을 한 번에 하나씩 처리한다. 둘을 같이 돌리면 메모리가 두 배로 들고 훨씬 느려진다."""
     _get_ready()
     while True:
-        work_on(waiting.get())
+        work_on(_next())
 
 
 @asynccontextmanager
@@ -182,11 +252,19 @@ def look_when_ready(body: LookRequest) -> Response:
     return look(body)
 
 
+def _is_busy() -> bool:
+    return _someone_waits() or any(
+        job.status == "working" and not job.is_early for job in tuple(jobs.values())
+    )
+
+
 def _read_early(photo: Image.Image) -> None:
     try:
         is_ready.wait()
         from .read_photos import see_early
 
+        with changed:  # 확인을 누르고 기다리는 사람이 있으면 그 사람 것을 다 만든 뒤에 읽는다
+            changed.wait_for(lambda: not _is_busy(), timeout=EARLY_PATIENCE)
         see_early(photo)
     except Exception as error:  # 못 읽어도 만들 때 다시 읽는다
         log.warning("사진을 미리 읽지 못함: %s", type(error).__name__)
@@ -213,22 +291,41 @@ def start(body: DogRequest) -> Response:
     if any(photo is None for photo in photos.values()):
         return _fail(422, "bad_photo")
     dog_id = _id_of(body)
-    with lock:
+    without_weight = _id_of(body.model_copy(update={"weightKg": None}))
+    with changed:
         job = jobs.get(dog_id)
-        if _file(dog_id).exists() or (job and job.status != "failed"):
+        if job is None or job.status == "failed":
+            job = jobs.get(without_weight)
+        if job and job.status not in ("waiting", "working"):
+            job = None
+        _leave(body.draftId, but=job)
+        if _file(dog_id).exists():
             return JSONResponse({"id": dog_id}, status_code=202)
-        early = jobs.get(_id_of(body.model_copy(update={"weightKg": None})))
-        if early and early.status in ("waiting", "working"):
+        if job is None:
+            line = [other for other in waiting if other.is_early == body.isEarly]
+            if len(line) >= (MAX_EARLY if body.isEarly else MAX_WAITING):
+                return _fail(503, "busy")
+            job = Job([dog_id], photos, body.weightKg, is_early=body.isEarly)
+            waiting.append(job)
+        elif dog_id not in job.ids:
             # 몸무게를 넣기 전에 만들기 시작한 강아지다. 새로 맡지 않고 몸무게만 알려 준다
-            early.weight_kg = body.weightKg
-            early.ids.append(dog_id)
-            jobs[dog_id] = early
-            return JSONResponse({"id": dog_id}, status_code=202)
-        if waiting.qsize() >= MAX_WAITING:
-            return _fail(503, "busy")
-        jobs[dog_id] = Job([dog_id], photos, body.weightKg)
-        waiting.put(dog_id)
+            job.weight_kg = body.weightKg
+            job.ids.append(dog_id)
+        jobs[dog_id] = job
+        if body.draftId:
+            job.drafts.add(body.draftId)
+        job.is_saved |= body.draftId is None
+        job.is_early &= body.isEarly
+        changed.notify_all()
     return JSONResponse({"id": dog_id}, status_code=202)
+
+
+@app.delete("/drafts/{draft_id}")
+def leave_draft(draft_id: uuid.UUID) -> Response:
+    """화면에서 사진을 바꾸거나 지웠다. 그 화면에서 고르던 사진으로 하던 일을 바로 멈춘다. 새 사진은 다시 보내온다"""
+    with changed:
+        _leave(draft_id.hex)
+    return Response(status_code=204)
 
 
 @app.get("/dogs/{dog_id}")
@@ -238,6 +335,8 @@ def status(dog_id: uuid.UUID) -> Response:
         return JSONResponse({"status": "done"})
     job = jobs.get(dog_id.hex)
     if job is None or job.status == "done":
+        if _old_file(dog_id.hex):  # 이것을 보여 주면서 새로 맡기면 된다
+            return JSONResponse({"status": "old"})
         return _fail(404, "unknown")
     return JSONResponse({"status": job.status, "step": job.step, "failureReason": job.reason})
 
@@ -246,6 +345,8 @@ def status(dog_id: uuid.UUID) -> Response:
 def dog_bin(dog_id: uuid.UUID) -> Response:
     file = _file(dog_id.hex)
     if not file.exists():
+        file = _old_file(dog_id.hex)
+    if file is None:
         return _fail(404, "unknown")
     return FileResponse(
         file,
