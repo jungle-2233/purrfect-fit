@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import type { DogAction } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useProducts } from "@/entities/product/useProducts";
+import { wearProduct } from "@/entities/product/wornProduct";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
@@ -139,9 +140,17 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
               {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} /> : (
-                <p role="status" className="flex h-full items-center break-keep text-[14px] leading-[1.5] text-foreground-muted">
-                  {tryOn.failure ?? (cardId && (own.ready ? "상품 정보를 불러오지 못했어요. 새로고침해 주세요." : "옷 정보를 불러오는 중이에요."))}
-                </p>
+                <div className="flex h-full flex-col items-start justify-center gap-1 break-keep text-[14px] leading-[1.5] text-foreground-muted">
+                  <p role="status">
+                    {tryOn.failure ?? (cardId && (own.error ?? (own.ready ? "상품 정보를 찾을 수 없어요." : "옷 정보를 불러오는 중이에요.")))}
+                  </p>
+                  {wornProductId && own.ready && (
+                    <div className="flex gap-4 font-bold text-brand">
+                      {own.error && <button type="button" onClick={own.retry} className="min-h-11 hover:underline">다시 불러오기</button>}
+                      <button type="button" onClick={() => wearProduct(null)} className="min-h-11 hover:underline">벗기기</button>
+                    </div>
+                  )}
+                </div>
               )}
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
