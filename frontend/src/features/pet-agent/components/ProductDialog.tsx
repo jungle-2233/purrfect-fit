@@ -1,5 +1,7 @@
 "use client";
 
+import { ColorSizePicker } from "@/components/ColorSizePicker";
+import { hasSaleColors } from "@/entities/product/wornOption";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -40,12 +42,15 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
   const { conclusion, recommendedSizeId, size } = useProductConclusion(item, pickedOption?.sizeId);
   const isSized = item.option === "사이즈";
   // 직접 고르기 전에는 살 수 있는 추천 사이즈를, 옵션이 하나뿐이면 그 옵션을 골라 둔다.
-  const option = pickedOption ?? item.options.find(({ sizeId, stock }) =>
-    stock > 0 && (item.options.length === 1 || (sizeId !== null && sizeId === recommendedSizeId)));
+  const needsColor = hasSaleColors(item);
+  const option = pickedOption ?? (needsColor ? undefined : item.options.find(({ sizeId, stock }) =>
+    stock > 0 && (item.options.length === 1 || (sizeId !== null && sizeId === recommendedSizeId))));
+  const variant = needsColor ? option?.name.match(/^(.+) ([SML])$/) : null;
   const { add, ready, pending, error } = useQuickAdd(item.productId, option?.name ?? "");
   const { showAdded } = useCartDialog();
   const { title, points, note, link, role } = conclusion;
   const label = item.soldOut ? "지금은 품절이에요"
+    : !option && needsColor ? "색상과 사이즈를 골라 주세요"
     : !option ? `${item.option}${isSized ? "를" : "을"} 골라 주세요`
     : `${isSized ? `${option.name} 사이즈 ` : ""}담기 · ${won(item.unitPrice + option.extraPrice)}`;
 
@@ -53,7 +58,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
     <div className="grid md:min-h-[446px] md:grid-cols-[2fr_3fr]">
       <div className="relative h-[260px] bg-surface-muted md:h-auto">
         {item.category === CLOTHES
-          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} sizeLabel={size?.sizeLabel ?? (isSized ? option?.name : undefined)} verdict={size} />
+          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant?.[1]} sizeLabel={variant?.[2] ?? size?.sizeLabel ?? (isSized ? option?.name : undefined)} verdict={size} />
           : <AssetImage src={item.imageUrl} alt={item.name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />}
       </div>
       <div className="flex flex-col justify-center gap-5 px-6 py-7 md:px-9 md:py-9">
@@ -73,7 +78,9 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
         {/* 모바일은 내용이 길어도 바로 담을 수 있게 사이즈와 담기 버튼을 창 아래에 붙여 둔다. contents여야 창 전체에서 붙는다. */}
         <div className="flex flex-col gap-3 max-md:contents">
           <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-6 max-md:bg-white max-md:px-6 max-md:py-3">
-            {(isSized || item.options.length > 1) && (
+            {needsColor ? (
+              <ColorSizePicker item={item} choice={picked ?? undefined} onSelect={setPicked} />
+            ) : (isSized || item.options.length > 1) && (
               <div role="group" aria-label={item.option} className="flex flex-wrap gap-1.5">
                 {item.options.map(({ optionId, name, stock }) => (
                   <button key={optionId} type="button" disabled={stock <= 0} aria-pressed={optionId === option?.optionId}
@@ -86,9 +93,10 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
             )}
             <button type="button" disabled={!ready || !option || item.soldOut} aria-busy={pending}
               onClick={async () => {
-                if (!(await add())) return;
-                close(); // 담겼다는 알림은 이 창 뒤에 뜬다
-                showAdded();
+                const line = await add();
+                if (!line) return;
+                close(); // 담았다는 알림은 이 창 뒤에 뜬다
+                showAdded([line]);
               }}
               className="h-12 min-w-[180px] flex-1 rounded-full bg-brand px-5 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60">
               {label}

@@ -1,3 +1,4 @@
+import { hasSaleColors } from "@/entities/product/wornOption";
 import { useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
 import { won } from "@/entities/cart/cart";
@@ -6,7 +7,7 @@ import type { PurchaseProduct } from "@/entities/product/api";
 
 export function useProductOptions(item: PurchaseProduct, initialSizeId?: string | null) {
   const [choice, setChoice] = useState(() => {
-    if (initialSizeId === null) return "";
+    if (hasSaleColors(item) || initialSizeId === null) return "";
     return item.options.find(option => option.stock > 0 &&
       (initialSizeId === undefined || option.sizeId === initialSizeId))?.optionId ?? "";
   });
@@ -35,8 +36,8 @@ export function useProductOptions(item: PurchaseProduct, initialSizeId?: string 
   function addToCart() {
     hideAdded();
     if (!canAdd || !selected) return;
-    if (!dispatch({ type: "add", productId: item.productId, optionId: choice, option: selected.name, quantity }, [item])) return;
-    showAdded();
+    const line = { productId: item.productId, optionId: choice, option: selected.name, quantity };
+    if (dispatch({ type: "add", ...line }, [item])) showAdded([line]);
   }
 
   return {

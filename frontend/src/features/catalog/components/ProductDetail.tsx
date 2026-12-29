@@ -5,13 +5,14 @@ import { notFound } from "next/navigation";
 import { ShopHeader } from "@/components/ShopHeader";
 import { ApiError } from "@/lib/apiClient";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
-import { related, selectProducts, vestId } from "../catalog";
+import { vestId } from "../catalog";
 import { isEdible } from "../petFit";
 import { reviewSummary } from "../productInfo";
 import { AskPetLabel } from "./AskPetLabel";
 import { CategoryNav } from "./CategoryNav";
 import { PetFitCards } from "./PetFitCards";
-import { ProductGrid } from "./ProductGrid";
+import { CatalogItems } from "./CatalogItems";
+import { relatedItems } from "../comparisonCatalog";
 import { ProductSpecs } from "./ProductSpecs";
 import { ProductOptions } from "./ProductOptions";
 import { RecommendedProductOptions } from "./RecommendedProductOptions";
@@ -27,6 +28,7 @@ export async function ProductDetail({ productId, recommendation }: {
     throw error;
   });
   const item = purchaseProduct(detail);
+  const related = await relatedItems(detail).catch(() => null);
   const vest = productId === vestId;
   const review = reviewSummary(productId);
   const edible = isEdible(item);
@@ -43,7 +45,7 @@ export async function ProductDetail({ productId, recommendation }: {
             <span>눈길 여행 준비물</span>
             <span className="rounded-full bg-safe px-4 py-2 text-white">조끼형 패딩</span>
             <Link href="/products?category=간식" className="rounded-full bg-white px-4 py-2">여행용 간식</Link>
-            <Link href="/products/3267bcac-9b4f-43aa-82ce-c3ee471591be" className="rounded-full bg-white px-4 py-2">눈길용 신발</Link>
+            <Link href="/products?q=신발" className="rounded-full bg-white px-4 py-2">눈길용 신발</Link>
           </>}
           <Link href="/" className="ml-auto rounded-full bg-white px-4 py-2">‹ 홈으로</Link>
         </div>
@@ -87,10 +89,13 @@ export async function ProductDetail({ productId, recommendation }: {
             )}
           </section>
         </div>
+        <Link href={"/products/" + item.productId + "/alternatives"} prefetch={false}
+          className="my-5 inline-block font-bold text-safe underline">같은 종류의 대체 상품 비교하기</Link>
         <ProductSpecs detail={detail} item={item} recommendedPetId={recommendedFoodPetId} />
         <section className="mt-10 border-t border-surface-border pt-8">
           <h2 className="mb-5 text-xl font-black">함께 보기 좋은 상품</h2>
-          <ProductGrid items={selectProducts(related.filter(id => id !== productId))} />
+          {related === null ? <p>연관 상품을 불러오지 못했어요.</p>
+            : related.length ? <CatalogItems items={related} /> : <p>현재 구매 가능한 연관 상품이 없어요.</p>}
         </section>
       </main>
       <Link href="/pet-agent" className="fixed right-5 bottom-5 flex items-center gap-2 rounded-full bg-safe p-2 pr-4 text-sm font-bold text-white shadow-lg">

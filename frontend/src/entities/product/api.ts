@@ -59,7 +59,9 @@ export function categoryName(code: string) {
 }
 
 export function productImage(item: Pick<ProductSummary, "productId" | "imageUrl">) {
-  return localImages[item.productId] ?? item.imageUrl;
+  // 복제 상품은 원본의 로컬 이미지 경로를 공유해도 구매 ID는 그대로 쓴다.
+  const source = /^\/?products\/([0-9a-f-]{36})\/main\.png$/.exec(item.imageUrl)?.[1];
+  return localImages[item.productId] ?? (source && localImages[source]) ?? item.imageUrl;
 }
 
 const request = { cache: "no-store", skipRefresh: true } as const;
