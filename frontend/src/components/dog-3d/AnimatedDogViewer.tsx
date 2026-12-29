@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DogLook } from "@/entities/pet/dogLook";
 import type { DogOutfit } from "./clothItem";
 import { EmptyFloor } from "./EmptyFloor";
+import { LoadingNote } from "./LoadingNote";
 import { watchNextOutfits } from "./nextOutfits";
+import { offerStage, useShownStage } from "./shownStage";
 
 export type DogAction = "lick" | "walk";
 
@@ -22,9 +24,7 @@ export type FitMark = { part: FitPart; paint: string | null };
 /** 부위마다 몸을 재는 선이 화면에서 놓인 자리(px). 목과 가슴은 위에서 아래로, 등은 꼬리에서 목으로 */
 export type FitLines = Record<FitPart, [number, number][]>;
 
-const NO_MARKS: FitMark[] = [];
-
-type Stage = {
+export type Stage = {
   load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
   usualSize(): DogSize | null;
   setSize(size: DogSize): void;
@@ -33,6 +33,8 @@ type Stage = {
   planOutfits(outfits: DogOutfit[]): void;
   setFitMarks(marks: FitMark[], onLines: (lines: FitLines) => void): void;
   setStill(on: boolean): void;
+  lend(there: HTMLElement, productId: string): void;
+  comeHome(): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
   onStrands(callback: (strands: number) => void): void;
@@ -54,10 +56,6 @@ type AnimatedDogViewerProps = {
   onOutfitReady?: (outfit: DogOutfit | null) => void;
   /** 옷을 입히지 못했을 때 */
   onOutfitError?: () => void;
-  /** 옷에 표시할 부위. 판정은 부르는 쪽이 한다. 바꿀 때만 새 배열을 넘긴다. */
-  fitMarks?: FitMark[];
-  /** fitMarks가 있는 동안, 그릴 때마다 선의 자리를 알려 준다. */
-  onFitLines?: (lines: FitLines) => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -74,7 +72,7 @@ type AnimatedDogViewerProps = {
   onUsualSize?: (size: DogSize | null) => void;
 };
 
-/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. */
+/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. 다 나온 강아지는 BorrowedDogViewer가 잠시 빌려 갈 수 있다. */
 export function AnimatedDogViewer({
   label,
   baseUrl,
@@ -83,8 +81,6 @@ export function AnimatedDogViewer({
   outfit = null,
   onOutfitReady,
   onOutfitError,
-  fitMarks = NO_MARKS,
-  onFitLines,
   loadingMessage,
   fallback,
   still = false,
@@ -101,9 +97,12 @@ export function AnimatedDogViewer({
 
   const stage = loaded?.baseUrl === baseUrl ? loaded.stage : null;
   const ready = stage !== null;
+  const shown = useShownStage();
+  // 다른 칸에 빌려준 동안에는 아무것도 시키지 않는다. 돌아오면 아래 effect들이 지금 값으로 다시 맞춘다.
+  const here = shown.isLent && shown.stage === stage ? null : stage;
   const failed = failedUrl === baseUrl;
 
-  const props = { size, look, onOutfitReady, onOutfitError, onFitLines, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -145,33 +144,38 @@ export function AnimatedDogViewer({
     latest.current.onReadyChange?.(ready);
   }, [ready]);
 
+  useEffect(() => (stage ? offerStage(stage) : undefined), [stage]);
+
   const { neckCm, chestCm, backCm, weightKg } = size;
   useEffect(() => {
-    stage?.setSize({ neckCm, chestCm, backCm, weightKg });
-  }, [stage, neckCm, chestCm, backCm, weightKg]);
+    here?.setSize({ neckCm, chestCm, backCm, weightKg });
+  }, [here, neckCm, chestCm, backCm, weightKg]);
 
   useEffect(() => {
-    stage?.setLook(look);
-  }, [stage, look]);
+    here?.setLook(look);
+  }, [here, look]);
 
   useEffect(() => {
-    stage
+    here?.setStill(still);
+  }, [here, still]);
+
+  useEffect(() => {
+    if (!still) here?.play(action);
+  }, [here, still, action]);
+
+  useEffect(() => {
+    here
       ?.wear(outfit)
-      .then((isDone) => isDone && latest.current.onOutfitReady?.(outfit)) // 그사이 다른 옷을 골랐으면 알리지 않는다
-      .catch(() => latest.current.onOutfitError?.());
-  }, [stage, outfit]);
-
-  useEffect(() => {
-    stage?.setFitMarks(fitMarks, (lines) => latest.current.onFitLines?.(lines));
-  }, [stage, fitMarks]);
-
-  useEffect(() => {
-    stage?.setStill(still);
-  }, [stage, still]);
-
-  useEffect(() => {
-    if (!still) stage?.play(action);
-  }, [stage, still, action]);
+      .then((isDone) => {
+        if (!isDone) return; // 그사이 다른 옷을 골랐으면 알리지 않는다
+        here.comeHome(); // 빌려줬던 강아지는 제 옷을 다시 입은 뒤에 보여 준다
+        latest.current.onOutfitReady?.(outfit);
+      })
+      .catch(() => {
+        here.comeHome();
+        latest.current.onOutfitError?.();
+      });
+  }, [here, outfit]);
 
   return (
     <div className="relative size-full">
@@ -199,14 +203,7 @@ export function AnimatedDogViewer({
         }`}
       />
       {failed && fallback}
-      {!ready && !failed && (
-        <p
-          role="status"
-          className="shadow-pawfit-sm absolute bottom-[12px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[15px] bg-white px-[13px] py-[5px] text-[12px] font-medium text-foreground-muted"
-        >
-          {loadingMessage}
-        </p>
-      )}
+      {!ready && !failed && <LoadingNote>{loadingMessage}</LoadingNote>}
       {failed && (
         <p
           role="status"

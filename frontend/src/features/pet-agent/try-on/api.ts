@@ -25,6 +25,7 @@ export type ProductCloth = {
 const files = new Map<string, Promise<unknown>>(); // 한 번 읽은 파일은 다시 받지 않는다
 const FRESH_MS = 10 * 60_000; // 무늬 그림의 주소는 15분 동안만 열린다(backend/app/core/storage.py)
 const madeClothes = new Map<string, { answer: Promise<MadeClothes | null>; askedAt: number }>();
+const received = new Map<string, ProductCloth[]>(); // 앞서 받은 3D 옷
 
 async function download(url: string): Promise<unknown> {
   const response = await fetch(url);
@@ -69,10 +70,22 @@ async function fetchPrepared(productId: string): Promise<ProductCloth[]> {
   );
 }
 
+/** 이 상품의 3D 옷을 앞서 받아 두었으면 기다리지 않고 준다. 없거나 그림의 주소가 닫힐 때가 되었으면 null */
+export function lastClothes(productId: string): ProductCloth[] | null {
+  const made = madeClothes.get(productId);
+  return made && Date.now() - made.askedAt >= FRESH_MS ? null : received.get(productId) ?? null;
+}
+
 /** 이 상품의 3D 옷을 색상마다 하나씩 불러온다. 아직 없으면 clothes가 비어 있고, 만드는 중이면 isMaking이 true다. */
 export async function fetchProductClothes(
   productId: string,
 ): Promise<{ clothes: ProductCloth[]; isMaking: boolean }> {
+  const found = await findClothes(productId);
+  if (found.clothes.length) received.set(productId, found.clothes);
+  return found;
+}
+
+async function findClothes(productId: string): Promise<{ clothes: ProductCloth[]; isMaking: boolean }> {
   const prepared = await fetchPrepared(productId);
   if (prepared.length) return { clothes: prepared, isMaking: false };
   const made = await fetchMade(productId);

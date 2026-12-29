@@ -14,7 +14,7 @@ const CHUNK = 8000; // 한 번에 보는 털 수
 const SOON = 40000; // 강아지가 처음 뜰 때 그리는 털 수(animated/quality.js). 여기까지 보면 먼저 보내서 바로 입게 한다
 
 /**
- * @param send 만든 것을 보내는 함수. { id, dress, marks, isMore 나머지 털을 이어서 보낼지 } 또는 { id, error }
+ * @param send 만든 것을 보내는 함수. { id, dress, marks, isMore 나머지 털을 이어서 보낼지 }, { id }(shelf에만 두었을 때) 또는 { id, error }
  * @param busy 쉬지 않고 이어서 하는 시간(ms). 사이마다 새 부탁을 받는다(turns.js)
  * @param shelf 만든 옷을 두고 꺼내는 곳(shelf.js). 없으면 늘 새로 만든다
  * @returns 부탁을 받는 함수. 부탁의 종류는 아래 tasks에 있다
@@ -30,6 +30,7 @@ export function createWorkroom(send, busy, shelf = null) {
   let body = null; // 지금 치수의 몸. 치수가 바뀌면 다시 만든다
   let keeps = { tables: 1, shelf: 0 }; // kept와 shelf에 둘 옷의 수
   const asked = new Map(); // 처음부터 만들 옷. 부탁 번호 → { name shelf에서 찾을 이름, job }
+  const spare = new Set(); // shelf에만 두고 보내지는 않을 부탁의 번호
   let coat = { pts: null, name: "" }; // 마지막으로 이름을 붙인 털
   let laid = null; // 옷 위에 눕힌 털의 모양을 적는 곳. 적은 것은 바로 옮겨 담으므로 옷마다 두지 않는다
 
@@ -92,8 +93,9 @@ export function createWorkroom(send, busy, shelf = null) {
    * @param isDressed 화면이 옷 모양은 이미 받았는지, isLast = 나중에 털을 더 볼 일이 없는지
    * @param name shelf에 둘 이름. 두지 않을 옷이면 null
    * @param show 다 되기 전에 입힐 수 있는 데까지를 먼저 보내는 함수
+   * @param isSpare () => shelf에만 두고 보내지는 않을지
    */
-  function* make({ key, item, size, from, to, isDressed, isLast }, name, show) {
+  function* make({ key, item, size, from, to, isDressed, isLast }, name, show, isSpare) {
     let sheet = kept.get(key),
       dress = null;
     if (!sheet) {
@@ -109,25 +111,28 @@ export function createWorkroom(send, busy, shelf = null) {
     for (const end of stops) {
       marks.push(yield* look(sheet, from, end));
       from = end;
-      if (dress && end === SOON && end < to) {
+      if (dress && end === SOON && end < to && !isSpare()) {
         show({ dress, marks: [...marks], isMore: true });
         shown = marks.length;
       }
       // 만드는 사이에 털을 잘랐으면(이름이 달라진다) 두지 않는다
       if (name && end === first && name === shelfName(key)) shelf.put(name, { dress, marks: [...marks] }, keeps.shelf);
     }
+    if (isSpare()) return {};
     kept.delete(key);
     if (!isLast) kept.set(key, sheet);
     if (kept.size > keeps.tables) kept.delete(kept.keys().next().value);
     return { dress: shown ? null : dress, marks: marks.slice(shown) };
   }
 
-  /** shelf에 있으면 만들지 않고(만들던 중이면 그만두고) 그것을 보낸다 */
+  /** shelf에 있으면 만들지 않고(만들던 중이면 그만두고) 그것을 보낸다. shelf에만 둘 옷이면 있다고만 알린다 */
   async function bring(id, name) {
-    const found = await shelf.take(name);
+    const isSpare = spare.has(id),
+      found = isSpare ? await shelf.has(name) : await shelf.take(name);
+    if (isSpare !== spare.has(id)) return bring(id, name); // 찾아보는 사이에 화면에서도 쓰기로 했다
     if (!found || !asked.delete(id)) return; // 없거나, 그사이 입힐 만큼 만들었거나 그만둔 옷
     line.drop((other) => other !== id);
-    send({ id, ...found });
+    send(isSpare ? { id } : { id, ...found });
   }
   shelf?.onPut((name) => {
     for (const [id, one] of asked) if (one.name === name) bring(id, name);
@@ -156,19 +161,22 @@ export function createWorkroom(send, busy, shelf = null) {
       poser.resize(bones, fit.scale, fit.legs, at(posture.mouth));
       if (isSoon) line.add({ id: 0, rank: 1, run: soon(measured), done() {} });
     },
-    make({ id, rank, ...order }) {
+    make({ id, rank, isSpare, ...order }) {
+      if (isSpare) spare.add(id);
       const name = shelf && !order.from && !order.isDressed ? shelfName(order.key) : null,
         answer = (made) => {
           asked.delete(id);
           send({ id, ...made });
         },
         done = (made, error) => answer(error ? { error: String(error) } : made),
-        job = { id, rank, run: make(order, name, answer), done };
+        job = { id, rank, run: make(order, name, answer, () => spare.has(id)), done };
       if (!name) return line.add(job);
       asked.set(id, { name, job });
       bring(id, name).then(() => asked.has(id) && line.add(job));
     },
-    hurry({ id, rank }) {
+    /** isWanted = shelf에만 두려던 옷을 화면에도 보내 달라고 하는지 */
+    hurry({ id, rank, isWanted }) {
+      if (isWanted) spare.delete(id);
       if (asked.has(id)) asked.get(id).job.rank = rank; // 아직 shelf를 찾아보는 중일 수 있다
       line.hurry(id, rank);
     },
