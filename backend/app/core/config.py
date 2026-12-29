@@ -48,11 +48,11 @@ class Settings(BaseSettings):
     current_marketing_version: str = "2026-12-01"
 
     # AI 공통 기본 설정. 비어 있거나 미설정이면 AI 기능 호출 시 AiCallError("unconfigured")가 난다
-    llm_provider: Literal["openai", "google"] | None = None
+    llm_provider: Literal["openai", "google", "bedrock"] | None = None
     llm_model: str | None = None
     llm_api_mode: Literal["responses", "chat"] | None = None
     # 옷과 원료 사진을 읽을 AI. 둘 다 비어 있으면 위의 공통 설정을 쓴다
-    photo_llm_provider: Literal["openai", "google"] | None = None
+    photo_llm_provider: Literal["openai", "google", "bedrock"] | None = None
     photo_llm_model: str | None = None
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
