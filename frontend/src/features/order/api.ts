@@ -8,7 +8,7 @@ type Address = {
 };
 
 type ServerReceipt = Address & {
-  orderId: string; createdAt: string; subtotal: number; shipping: number; total: number;
+  orderId: string; orderCode: string; createdAt: string; subtotal: number; shipping: number; total: number;
   deliveryRequest: string | null; paymentMethod: string;
   items: (Receipt["items"][number] & { orderItemId: string; status: string })[];
 };
@@ -20,7 +20,7 @@ function delivery(row: Address): DeliveryAddress {
 
 function toReceipt(row: ServerReceipt): Receipt {
   return {
-    id: row.orderId, createdAt: row.createdAt, items: row.items,
+    id: row.orderId, orderCode: row.orderCode, createdAt: row.createdAt, items: row.items,
     subtotal: row.subtotal, shipping: row.shipping, total: row.total,
     checkout: { delivery: delivery(row), request: row.deliveryRequest ?? "", payment: row.paymentMethod },
   };

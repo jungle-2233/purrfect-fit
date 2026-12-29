@@ -299,7 +299,7 @@ def condition_labels(scope: SearchScope | None, categories: dict[str, str]) -> l
             labels.append(PRODUCT_TAGS[code] + ("" if wanted else " 태그 제외"))
     labels.extend(f"{PRODUCT_TAGS[tag]} 선호" for tag in scope.preferred_tags)
     labels.extend(f"{name} 제외" for name in scope.excluded_ingredients)
-    return labels
+    return list(dict.fromkeys(labels))  # 상품 종류와 검색어가 둘 다 "간식"이면 한 번만 보여 준다
 
 
 class SearchArgumentError(ValueError):

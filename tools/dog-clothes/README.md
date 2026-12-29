@@ -32,6 +32,7 @@ uv run python src/server.py
   uv run python -m app.product_models.make <상품 번호> [상세1.jpg …]
   ```
 
+- 사이즈가 아직 없는 옷은 백엔드가 상품 사진의 사이즈표를 먼저 읽어 채운다(`READ_SIZES_PER_DAY`를 켰을 때, `backend/app/products/watch_sizes.py`). 이때 이 서버가 표가 있는 자리만 잘라 키운다.
 - 만들어진 옷은 내 옷장의 "입혀보기"로 확인한다. S3를 쓰면 버킷에 사이트 주소를 허용하는 CORS 설정이 있어야 무늬가 보인다.
 - 이 서버는 이 컴퓨터에서만 열린다. 백엔드와 같은 컴퓨터에서 켠다.
 

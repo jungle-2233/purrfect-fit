@@ -7,6 +7,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
+from dog_look.models import at_work
 from dog_look.reader import open_image
 
 from . import anydog, shape
@@ -88,7 +89,8 @@ def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes
             tell(name)
 
         with contextlib.suppress(_WeightChanged):
-            job.made[kg] = _make(job, step)
+            with at_work():
+                job.made[kg] = _make(job, step)
 
 
 def _make(job, step) -> bytes:

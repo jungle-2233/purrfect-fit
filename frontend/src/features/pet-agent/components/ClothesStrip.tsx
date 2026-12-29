@@ -12,8 +12,6 @@ interface ClothesStripProps {
 
 interface LookProps {
   photo: string;
-  /** 처음에는 안 보이는 칸이면 가까이 넘겼을 때 사진을 받는다 */
-  isFar?: boolean;
   label: string;
   /** 마우스를 올리면 보이는 전체 이름 */
   title: string;
@@ -21,21 +19,21 @@ interface LookProps {
   onPick: () => void;
 }
 
-const FIRST_SEEN = 8; // 넓은 화면에서 처음에 보이는 옷 수
+const FIVE = "lg:w-[calc((100%-32px)/5)]"; // 넓은 화면에서는 사이 간격 8px 네 개를 빼고 다섯 벌이 꼭 맞는다
 
-function Look({ photo, isFar, label, title, isOn, onPick }: LookProps) {
+function Look({ photo, label, title, isOn, onPick }: LookProps) {
   return (
-    <li className="shrink-0 snap-start">
+    <li className={`shrink-0 snap-start ${FIVE}`}>
       <button
         type="button"
         aria-pressed={isOn}
         title={title}
         onClick={onPick}
-        className={`flex h-[76px] items-center gap-2.5 rounded-[22px] px-3.5 text-left text-foreground transition ${
+        className={`flex h-[76px] items-center gap-2.5 rounded-[22px] px-3.5 text-left lg:w-full lg:gap-2 lg:px-2.5 text-foreground transition ${
           isOn ? "bg-white ring-2 ring-brand" : "bg-white/45 hover:bg-white/80"
         }`}
       >
-        <AssetImage src={photo} alt="" loading={isFar ? "lazy" : "eager"} className="-ml-1.5 size-[60px] rounded-[16px] object-cover" />
+        <AssetImage src={photo} alt="" loading="eager" className="-ml-1.5 size-[60px] shrink-0 rounded-[16px] object-cover lg:-ml-0.5 lg:size-12" />
         <span className="line-clamp-3 max-w-[68px] text-balance break-keep wrap-anywhere text-[13px] font-semibold leading-[18px]">{label}</span>
       </button>
     </li>
@@ -48,7 +46,7 @@ function Arrow({ isNext, onGo }: { isNext?: boolean; onGo: () => void }) {
       type="button"
       aria-label={isNext ? "다음 옷 보기" : "이전 옷 보기"}
       onClick={onGo}
-      className={`shadow-pawfit-sm absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-brand transition hover:bg-brand-soft ${isNext ? "right-0" : "left-0"}`}
+      className={`shadow-pawfit-sm absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-brand transition hover:bg-brand-soft ${isNext ? "right-0 lg:-right-14" : "left-0 lg:-left-14"}`}
     >
       <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d={isNext ? "m9 5 7 7-7 7" : "m15 5-7 7 7 7"} />
@@ -62,20 +60,20 @@ export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: Clo
   const { listRef, canGo, go } = useSideScroll(clothes === "loading" ? 0 : clothes.length);
 
   return (
-    <section aria-label="입혀볼 옷" className="relative min-w-0">
-      {/* 넘치면 화살표나 손으로 옆으로 넘기고, 남으면 가운데에 둔다. 더 있는 쪽은 끝을 흐리게 해서 화살표와 겹쳐 보이지 않게 한다. */}
+    <section aria-label="입혀볼 옷" className="relative mx-auto min-w-0 max-w-[760px]">
+      {/* 폭은 아래 입력칸과 같다. 넘치면 화살표나 손으로 넘긴다. 넓은 화면은 화살표가 바깥에 있고, 좁은 화면은 화살표가 겹치는 끝을 흐리게 한다. */}
       <ul
         ref={listRef}
-        className={`mx-auto flex w-fit max-w-full snap-x scroll-px-14 gap-2 overflow-x-auto scroll-smooth p-1 [scrollbar-width:none] motion-reduce:scroll-auto ${
-          canGo.back ? "mask-l-from-[calc(100%-84px)] mask-l-to-[calc(100%-40px)]" : ""} ${
-          canGo.next ? "mask-r-from-[calc(100%-84px)] mask-r-to-[calc(100%-40px)]" : ""}`}
+        className={`mx-auto flex w-fit max-w-full snap-x scroll-px-14 gap-2 lg:scroll-px-1 overflow-x-auto scroll-smooth p-1 [scrollbar-width:none] motion-reduce:scroll-auto ${
+          canGo.back ? "max-lg:mask-l-from-[calc(100%-84px)] max-lg:mask-l-to-[calc(100%-40px)]" : ""} ${
+          canGo.next ? "max-lg:mask-r-from-[calc(100%-84px)] max-lg:mask-r-to-[calc(100%-40px)]" : ""}`}
       >
         {clothes === "loading" && Array.from({ length: 5 }, (_, index) => (
-          <li key={index} aria-hidden className="skeleton-shimmer h-[76px] w-[150px] shrink-0 rounded-[22px]" />
+          <li key={index} aria-hidden className={`skeleton-shimmer h-[76px] w-[150px] shrink-0 rounded-[22px] ${FIVE}`} />
         ))}
         {clothes.length === 0 && <li className="flex h-[76px] items-center px-3 text-[14px] text-foreground-muted">{emptyText}</li>}
-        {clothes !== "loading" && clothes.map(({ productId, name, brand, imageUrl }, index) => (
-          <Look key={productId} photo={imageUrl} isFar={index >= FIRST_SEEN} label={shortName(name, brand)} title={name.replaceAll("\n", " ")}
+        {clothes !== "loading" && clothes.map(({ productId, name, brand, imageUrl }) => (
+          <Look key={productId} photo={imageUrl} label={shortName(name, brand)} title={name.replaceAll("\n", " ")}
             isOn={productId === wornProductId} onPick={() => onTryOn(productId)} />
         ))}
       </ul>

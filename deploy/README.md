@@ -196,6 +196,30 @@ sudo docker exec purrfect-fit-server-backend-1 python -m app.products.label_chec
 
 끄려면 값을 지우고 다시 배포합니다. 저장한 원료는 그대로 남습니다.
 
+## 옷의 사이즈표 저절로 읽기
+
+사이즈(`product_sizes`)가 없는 옷이 DB에 있으면 백엔드가 상품 사진에서 사이즈표를 찾고, 그 자리만 키워 AI로 두 번 읽습니다. 두 번이 같을 때만 저장하고 옵션과 잇습니다. 저장한 옷은 3D 옷 만들기가 이어서 만듭니다.
+옷을 잰 표라고 글로 적혀 있을 때만 사이즈 추천에 씁니다. 아니면 `size_measure_type`을 비워 두고, 추천은 "모름"으로 나옵니다.
+다르거나, 숫자가 이상하거나, 옵션에 사이즈가 없으면 저장하지 않습니다. 이미 사이즈가 있는 상품과 옵션의 가격, 재고는 건드리지 않습니다.
+
+Parameter Store에 위 표의 AI 값, `DOG_CLOTHES_URL`과 아래 값을 넣고 다시 배포합니다. 값이 없으면 아무것도 읽지 않습니다.
+
+| 이름 | 종류 | 값 |
+| --- | --- | --- |
+| `/purrfect-fit/READ_SIZES_PER_DAY` | String | 하루에 읽을 옷의 수. 예: `100` |
+
+옷 하나에 AI를 세 번 부르고, 답의 형식이 틀리면 한 번씩 더 부릅니다. 3D 옷 만들기, 원료 읽기와 한도를 나눠 씁니다.
+시연에 나올 옷은 저장된 사이즈를 사진과 한 번 견줘 봅니다. 두 번 다 똑같이 틀리면 알아낼 수 없습니다.
+
+```bash
+# 저장한 옷과 확인할 옷 보기
+sudo docker exec purrfect-fit-server-backend-1 python -m app.products.size_checks
+# 잘못 저장한 옷의 사이즈 지우기
+sudo docker exec purrfect-fit-server-backend-1 python -m app.products.size_checks --undo <상품 번호>
+```
+
+끄려면 값을 지우고 다시 배포합니다. 저장한 사이즈는 그대로 남습니다.
+
 ## 서버에서 확인하기
 
 EC2 → 연결 → Session Manager로 들어갑니다. 저장소가 공개라 GitHub에는 실패한 단계만 나오고, 자세한 내용은 서버에 있습니다.

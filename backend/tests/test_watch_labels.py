@@ -84,7 +84,7 @@ def ai(db, monkeypatch):
             raise answer
         return answer
 
-    monkeypatch.setattr(watch_labels, "_with_db", with_db)
+    monkeypatch.setattr(watch_labels, "with_db", with_db)
     monkeypatch.setattr(watch_labels, "load_image", lambda _key: ai.photo)
     monkeypatch.setattr(watch_labels, "read_label", read_label)
     return ai

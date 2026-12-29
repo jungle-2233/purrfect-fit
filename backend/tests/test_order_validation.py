@@ -812,6 +812,8 @@ def test_order_api_receipt_and_recovery(order_api, db, selection):
     receipt = response.json()
     assert receipt["subtotal"] == 21000 and receipt["total"] == 24000
     assert receipt["phone"] == "01012345678"
+    [listed] = client.get("/api/orders").json()["orders"]
+    assert receipt["orderCode"] == listed["orderCode"]
     item = receipt["items"][0]
     assert item["status"] == "new" and item["imageUrl"] and item["quantity"] == 2
     assert client.post("/api/orders", json=body).json() == receipt

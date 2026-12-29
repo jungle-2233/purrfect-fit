@@ -4,7 +4,7 @@ import { getProduct, purchaseProduct } from "@/entities/product/api";
 import type { ShoppingProduct } from "../types";
 import { optionToAdd } from "../bag";
 
-/** 고른 옷을 추천 사이즈로 한꺼번에 장바구니에 담는다. */
+/** 고른 상품을 한꺼번에 장바구니에 담는다. 옷은 추천 사이즈로 담는다. */
 export function useBagAdd() {
   const { dispatch, ready, error } = useCart();
   const [isAdding, setIsAdding] = useState(false);

@@ -98,6 +98,7 @@
 - 어떤 원료인지 모르면 코드를 null로 두고, 판정은 `unknown`입니다. 먹는 상품인데 줄이 하나도 없어도 `unknown`입니다.
 - 원문(`raw_ingredients`)을 고치면 이 표의 줄도 함께 다시 만듭니다.
 - `READ_LABELS_PER_DAY`를 켜면 새 상품의 원료를 저절로 채웁니다. 원문이 비어 있으면 AI가 사진을 두 번 읽어 같을 때만 저장하고, 아니면 비워 둔 채 `seller_ai_inspections`에 `ai_extract` / `raw_ingredients` / `pending`으로 남깁니다.
+- `READ_SIZES_PER_DAY`를 켜면 새 옷의 `product_sizes`를 저절로 채웁니다. AI가 사진에서 사이즈표를 찾아 두 번 읽고, 같을 때만 저장하고 옵션과 잇습니다. 아니면 비워 둔 채 `ai_extract` / `product_sizes` / `pending`으로 남깁니다. 옷을 쟀다는 글이 사진에 없으면 `size_measure_type`은 null이고, 사이즈 추천에는 쓰지 않습니다.
 
 ### ingredient\_aliases 표 (같은 원료의 여러 이름을 코드 하나로 모으는 표)
 

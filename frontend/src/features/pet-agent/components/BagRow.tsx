@@ -14,7 +14,7 @@ interface BagRowProps {
   variant?: { color: string; size: string; choices: string[]; choose: (color: string) => void };
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
   preview?: { isOn: boolean; label: string; toggle: () => void };
-  /** 없으면 고를 수 없는 옷이다 */
+  /** 없으면 고를 수 없는 상품이다 */
   pick?: { isPicked: boolean; toggle: () => void };
 }
 

@@ -306,21 +306,39 @@ def _is_upright(eyes, nose):
     return y > -0.35 * np.hypot(x, y)
 
 
+def _is_standing(dog):
+    """바로 선 강아지인지: 발이 어깨와 엉덩이보다, 어깨와 엉덩이가 눈과 귀보다 한참 아래에 있다. 잘 안 보인 관절은 뺀다"""
+    height = np.ptp(np.nonzero(dog.mask.any(1))[0])
+
+    def middle(*joints):
+        found = [dog.points[i, 1] for i in joints if dog.scores[i] > 0.5]
+        return np.mean(found) if found else np.nan
+
+    head = middle(*models.EYES, *models.EARS)
+    body = middle(*models.SHOULDERS, *models.HIPS)
+    return middle(*models.PAWS) - body > 0.3 * height and body - head > 0.1 * height
+
+
 @models.once
 def see(image) -> Seen | None:
     """사진 한 장을 읽는다. 강아지가 없으면 None.
     사진을 고를 때마다 서버가 미리 불러 두면, 다 고른 뒤에는 이미 읽은 답을 쓴다"""
-    g = models.find_dog(image)
-    if g is None:
-        return None
+    dog = models.find_dog(image)
+    return dog and _see(dog)
+
+
+@models.at_work()
+def _see(g) -> Seen:
     im, p = g.image, g.points
     with ThreadPoolExecutor(1, initializer=torch.set_num_threads, initargs=(1,)) as beside:
         cut = beside.submit(cut_out, g)
         body = beside.submit(models.see_image, kind._crop(g, False))
+        models.use_idle_cores()
         L = np.array(im) @ np.array([0.3, 0.59, 0.11])
         e, no, sz = face(im, Image.fromarray(g.mask.astype(np.uint8) * 255), p)
         d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz / 2
         r = _ratio(g)
+        models.use_idle_cores()
         photo = dict(
             size=im.size,
             pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
@@ -330,14 +348,13 @@ def see(image) -> Seen | None:
         )
         head = models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None
         cut = cut.result()
-        if not _is_upright(e, no):
+        if not _is_upright(e, no) and not _is_standing(g):
             look_turned(cut)
         return Seen(g, photo, body.result(), head, cut)
 
 
 def see_early(photo):
-    """사진 한 장을 미리 읽어 둔다. 여럿이 같이 읽을 때처럼 코어를 하나만 써야 답이 숫자까지 같다"""
-    torch.set_num_threads(1)
+    """사진 한 장을 미리 읽어 둔다"""
     see(reader.open_image(photo))
 
 
