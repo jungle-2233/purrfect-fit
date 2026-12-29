@@ -42,6 +42,7 @@ async function readConversation(owner: string, petId: string, id: string, signal
   if (selections) rememberChatSession(owner, id, regularSelections(panel) ?? {});
   return {
     panel, selectionNotice: selectionNotice(panel, selections),
+    measurements: chat.measurements,
     conversation: { messages: chat.messages, activeConditions: chat.activeConditions ?? [] },
     turn: { status: "restored" as const, text: user.text, reply: assistant.text },
   };
@@ -78,7 +79,7 @@ function clear() {
 /** 대화를 이어갈 수 없을 때 연결을 끊는다. 다음 말은 새 대화로 시작한다. */
 function dropSession(owner: string) {
   forgetChatSession(owner);
-  patchTalk({ sessionId: undefined, conversation: NO_CONVERSATION });
+  patchTalk({ sessionId: undefined, measurements: undefined, conversation: NO_CONVERSATION });
 }
 
 /** 상품 목록만 닫는다. 대화는 그대로 둔다. */
@@ -108,12 +109,15 @@ async function refreshPanel() {
   const signal = startRequest();
   try {
     const chat = await fetchChatSession(current.petId, current.sessionId, signal);
-    if (signal.aborted) return;
+    if (signal.aborted || chat.petId !== current.petId || chat.sessionId !== current.sessionId) return;
     // 조회 도중에 사용자가 바꾼 선택도 최신 판정과 대조한다.
     const selections = regularSelections(getTalk().panel) ?? readSelections(current.owner, current.sessionId);
     const panel = restoredPanel(chat, selections);
     if (selections) rememberChatSession(current.owner, current.sessionId, regularSelections(panel) ?? {});
-    patchTalk({ panel, selectionNotice: selectionNotice(panel, selections) });
+    patchTalk({
+      panel, selectionNotice: selectionNotice(panel, selections),
+      measurements: chat.measurements,
+    });
   } catch {
     if (!signal.aborted) patchTalk({ panel: null });
   }
@@ -148,6 +152,7 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
       selectionNotice: selectionNotice(panel, selections),
       panelText: answer.result && !selection ? text : getTalk().panelText,
       sessionId: answer.sessionId,
+      measurements: answer.measurements,
       conversation: {
         messages: [
           ...(sessionId === answer.sessionId ? getTalk().conversation.messages : []),
@@ -212,6 +217,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     hideResults,
     isRestoring: Boolean(petId && owner && (!isMine || talk.isRestoring)),
     previousMessages,
+    measurements: isMine ? talk.measurements : undefined,
     activeConditions: conversation.activeConditions,
     clear,
     stop: stopTurn,

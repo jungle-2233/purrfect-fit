@@ -1,3 +1,4 @@
+import type { DogProfile } from "@/entities/pet/types";
 import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/product/types";
 import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 
@@ -72,7 +73,10 @@ export type Replacement = {
   productId: string; optionId: string; unitPrice: number;
 };
 
+type SessionMeasurements = Pick<DogProfile, "neckCm" | "chestCm" | "backCm" | "weightKg">;
+
 export interface ShoppingTurnResponse {
+  measurements?: SessionMeasurements;
   table?: ShoppingRow[];
   replacement?: Replacement | null;
   status: "evaluated" | "clarification";
@@ -95,6 +99,7 @@ export interface ChatMessage {
 }
 
 export interface ChatSession {
+  measurements?: SessionMeasurements;
   table?: ShoppingRow[];
   sessionId: string;
   petId: string;

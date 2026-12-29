@@ -20,6 +20,7 @@ export interface Conversation {
 }
 
 interface Talk {
+  measurements?: ShoppingTurnResponse["measurements"];
   /** 로그인한 사람과 강아지. 다르면 남의 대화이므로 보여 주지 않는다. */
   owner: string | null;
   petId: string | null;
@@ -67,7 +68,7 @@ export function startRequest(): AbortSignal {
 
 export function resetTalk(next: Partial<Talk> = {}) {
   request?.abort();
-  patchTalk({ ...NO_TALK, sessionId: undefined, selectionNotice: null, ...next });
+  patchTalk({ ...NO_TALK, sessionId: undefined, measurements: undefined, selectionNotice: null, ...next });
 }
 
 export function markSending(text: string) {

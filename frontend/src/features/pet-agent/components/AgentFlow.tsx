@@ -91,9 +91,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, applyApproval);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
+  // 재측정 중인 null도 서버의 판정이다. 저장된 치수로 개별 값을 채우지 않는다.
+  const size = chat.measurements ?? toDogSize(pet);
   const table = chat.panel?.table;
-  const chestCm = table?.find(row => row.chestCm != null)?.chestCm ?? pet?.chestCm;
-  const tryOn = useTryOn(profile, table);
+  const tryOn = useTryOn(profile, table, chat.measurements);
   const [isMaking, setIsMaking] = useState(false);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
@@ -153,7 +154,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     chat.stop();
     inputRef.current?.focus({ preventScroll: true });
   };
-  const facts = [["목", pet?.neckCm], ["가슴", chestCm], ["등", pet?.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
+  const facts = [["목", size.neckCm], ["가슴", size.chestCm], ["등", size.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
   const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
@@ -178,7 +179,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         </section>
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
-          <PetStage size={{ ...toDogSize(pet), chestCm: chestCm ?? null }} stageRef={stageRef} profile={profile} tryOn={tryOn}
+          <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>

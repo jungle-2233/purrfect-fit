@@ -104,6 +104,27 @@ test.beforeEach(() => {
   globalThis.latest = latest;
 });
 
+test("상품 없이도 대화 치수를 갱신하고 재측정 대기와 새 대화를 구분한다", async () => {
+  const page = screen();
+  await settle();
+  const measurements = { chestCm: null, neckCm: 24, backCm: 32, weightKg: 5 };
+  void page.render().send("체중 변화");
+  globalThis.sent[0].resolve({ ...latest(), reply: "재측정", measurements, conditions: [], result: null });
+  await settle();
+  assert.deepEqual(page.render().measurements, measurements);
+  assert.equal(page.render().panel, null);
+
+  globalThis.latest = () => ({ ...latest(), measurements: { ...measurements, chestCm: 38 } });
+  await page.render().refreshPanel();
+  assert.equal(page.render().measurements.chestCm, 38);
+  resetTalk();
+  const restored = screen();
+  await settle();
+  assert.equal(restored.render().measurements.chestCm, 38);
+  restored.render().clear();
+  assert.equal(restored.render().measurements, undefined);
+});
+
 test("같은 보호자·아이·대화에서만 선택과 전체 해제를 복원한다", () => {
   rememberChatSession("a", "s", { food: "1" });
   assert.deepEqual(readSelections("a", "s"), { food: "1" });
