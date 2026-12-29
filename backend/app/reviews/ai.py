@@ -10,6 +10,7 @@ uv run python -m app.reviews.ai
 import asyncio
 import json
 import logging
+import time
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any, NamedTuple
@@ -17,6 +18,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.exceptions import ModelQuotaExceededError, ModelRequestRejectedError
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -28,7 +30,10 @@ from app.reviews import summary
 from app.reviews.models import Review, ReviewSummary
 from app.reviews.schemas import ReviewSummaryRead
 
-TIMEOUT_SECONDS = 25.0  # 한 번 더 불러도 1분을 넘지 않는다
+TIMEOUT_SECONDS = 25.0
+# 보호자가 화면에서 기다리므로 짧게 쉬고, 다시 부르는 것까지 모두 1분 안에 끝낸다
+WAIT_SECONDS = (2, 5)
+LONGEST_SECONDS = 55
 MAX_CHARS = 1000  # 후기 하나에서 AI에게 넘기는 글자 수
 MAX_SENTENCES = 3
 MAX_OTHER_CHARS = 30  # "기타" 속성의 값은 AI가 쓴 글이라 길이를 막는다
@@ -284,7 +289,10 @@ def _checked(item: Aspect, content: str, codes: Codes) -> dict[str, str] | None:
         if not 0 < len(value) <= MAX_OTHER_CHARS:
             return None
     elif value not in codes[item.aspect]:
-        return None
+        # 코드로만 적으라고 해도 한글 이름("작았어요")으로 답할 때가 있어 코드로 바꿔 받는다
+        value = next((code for code, name in codes[item.aspect].items() if name == value), None)
+        if value is None:
+            return None
     return {"aspect": item.aspect, "value": value, "quote": quote}
 
 
@@ -292,9 +300,10 @@ def _checked(item: Aspect, content: str, codes: Codes) -> dict[str, str] | None:
 
 
 async def _ask(agent: Agent[Any, Any], data: Any, deps: Any, purpose: str) -> Any | None:
-    """실패하면 한 번만 더 부르고, 그래도 안 되면 None을 돌려준다."""
+    """AI가 붐비면(503 등) 잠깐 쉬었다가 다시 부르고, 그래도 안 되면 None을 돌려준다."""
     prompt = json.dumps(data, ensure_ascii=False)
-    for _ in range(2):
+    started = time.monotonic()
+    for wait in (*WAIT_SECONDS, None):
         try:
             model, _label = resolve_model()
             result = await run_agent_guarded(
@@ -310,6 +319,16 @@ async def _ask(agent: Agent[Any, Any], data: Any, deps: Any, purpose: str) -> An
             if error.code == "unconfigured":  # 다시 불러도 같다
                 logger.warning("후기 AI를 부르지 못했습니다: %s", error)
                 return None
+            # 잘못된 요청이나 키, 다 쓴 한도는 기다려도 풀리지 않는다
+            if isinstance(error.__cause__, ModelRequestRejectedError | ModelQuotaExceededError):
+                return None
+            spent = time.monotonic() - started
+            if wait is None or spent + wait + TIMEOUT_SECONDS > LONGEST_SECONDS:
+                return None
+            # 답이 형식에 안 맞은 것은 부를 때마다 돈이 들어 한 번만 더 부른다
+            if error.code == "validation_error" and wait != WAIT_SECONDS[0]:
+                return None
+            await asyncio.sleep(wait)
     return None
 
 
