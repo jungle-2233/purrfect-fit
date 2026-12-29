@@ -66,6 +66,7 @@ def test_fills_only_empty_reviews(db, add, file):
         ({"external_id": "t:1", "content": "다른 글", "aspects": []}, "후기 글과 다름"),
         ({"external_id": "t:1", "aspects": [{**SMALL, "value": "tiny"}]}, "쓸 수 없는 속성"),
         ({"external_id": "t:1", "aspects": [{**SMALL, "quote": "없는 말"}]}, "쓸 수 없는 속성"),
+        ({"external_id": "t:1", "aspects": [SMALL, SMALL]}, "같은 속성이 겹침"),
     ],
 )
 def test_stops_on_a_bad_row(db, add, file, row, message):

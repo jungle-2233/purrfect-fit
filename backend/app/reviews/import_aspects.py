@@ -39,12 +39,20 @@ def import_aspects(db: Session, path: Path) -> tuple[int, int]:
             raise ValueError(f"적재되지 않은 후기: {row.external_id}")
         if saved[row.external_id] != row.content:
             raise ValueError(f"DB의 후기 글과 다름: {row.external_id}")
+        names = [aspect.get("aspect") for aspect in row.aspects if aspect.get("aspect") != "other"]
+        if len(names) != len(set(names)):
+            raise ValueError(f"같은 속성이 겹침: {row.external_id}")
         for aspect in row.aspects:
             if ai._checked(ai.Aspect(no=1, **aspect), row.content, codes) != aspect:
                 raise ValueError(f"쓸 수 없는 속성: {row.external_id} {aspect}")
         filled += db.execute(
             update(Review)
-            .where(Review.external_id == row.external_id, Review.aspects.is_(None))
+            # 검사한 뒤에 글이 바뀌었으면 옛 글의 속성을 넣지 않는다
+            .where(
+                Review.external_id == row.external_id,
+                Review.content == row.content,
+                Review.aspects.is_(None),
+            )
             # 수정 시각이 바뀌면 요약을 다시 만들게 되므로 그대로 둔다
             .values(aspects=row.aspects, updated_at=Review.updated_at)
         ).rowcount
