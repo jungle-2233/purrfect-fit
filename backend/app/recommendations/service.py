@@ -562,10 +562,13 @@ def catalog_categories(db: Session) -> dict[str, str]:
 def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
+    chest_cm: float | None = None,
 ) -> RecommendationResultView:
     if check_deadline:
         check_deadline()
     pet = pets_service.get_pet(db, user_id, pet_id)
+    if chest_cm is not None:
+        pet = pet.model_copy(update={"chest_cm": chest_cm})
     traits = scope.traits
     required = [code for code, wanted in traits.items() if wanted]
     excluded_tags = [code for code, wanted in traits.items() if not wanted]

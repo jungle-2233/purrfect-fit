@@ -8,11 +8,12 @@ from time import monotonic
 from unittest.mock import patch
 from uuid import uuid4
 
+from pydantic_ai import ModelRequest, ModelResponse, TextPart, UserPromptPart
+
 from app.core.ai import AiCallError
 from app.main import app  # noqa: F401  # 모델 매핑 초기화
 from app.pets.schemas import PetRead, Preferences
 from app.recommendations import agent, service
-from app.recommendations.chat_store import ModelResponse, TextPart
 from app.recommendations.prompts import (
     CARD_GUIDANCE,
     REPLY_STYLE,
@@ -45,11 +46,11 @@ def variants():
 
 async def replay(key, text, prompt, pet, categories, model, previous=None):
     profile = agent._profile_prompt(pet, categories)
-    history = [agent.ModelRequest(parts=[agent.UserPromptPart(profile)])]
+    history = [ModelRequest(parts=[UserPromptPart(profile)])]
     follow = previous is not None or key in ("padding", "change", "stop")
     if follow:
         history.extend([
-            agent.ModelRequest(parts=[agent.UserPromptPart(FIRST)]),
+            ModelRequest(parts=[UserPromptPart(FIRST)]),
             ModelResponse(parts=[TextPart(previous["reply"] if previous else QUESTION)]),
         ])
     state = (agent.SearchState.model_validate(previous["state"]) if previous

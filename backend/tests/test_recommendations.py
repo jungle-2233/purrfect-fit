@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import TextPart, UserPromptPart, capture_run_messages
+from pydantic_ai import ModelRequest, UserPromptPart, capture_run_messages
 from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -261,7 +261,13 @@ def shopping_model(custom_output_args, *, retry=None, observations=None, final=N
         guidance = args.pop("guidance", "")
         args.pop("detail_requested", None)
         intent = args.pop("intent", "recommendation")
-        observed = [p.content for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        observed = []
+        for message in messages:
+            for part in message.parts:
+                if isinstance(part, UserPromptPart):
+                    observed.clear()
+                elif isinstance(part, ToolReturnPart):
+                    observed.append(part.content)
         if observations is not None and observed:
             observations.append(observed[-1])
         name = info.output_tools[0].name
@@ -993,6 +999,18 @@ def test_explicit_wearing_constraint_keeps_budget_and_other_exclusions(code, neg
     assert "후드" in prepare_search(extra, request, SearchState()).unresolved_constraint
 
 
+def test_replace_query_only_with_evidence_and_preserve_limit():
+    ctx = agent.TurnContext(uuid4(), uuid4(), "콩이", "패딩 말고 조끼는?", set(),
+                            {"clothes": "의류"})
+    old = SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩", budget=30000))
+    request = SearchRequest(follow_up=True, search_quote="조끼", replaced_query_quote="패딩")
+    changed = prepare_search(ctx, request, old)
+    assert changed.scope.query == "조끼" and changed.scope.budget == 30000
+    assert old.scope.query == "패딩"
+    with pytest.raises(agent.SearchArgumentError):
+        prepare_search(replace(ctx, message="조끼는?"), request, old)
+
+
 def test_absence_tag_only_covers_its_own_required_condition():
     quote = "곡물 없는"
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "곡물 없는 간식", set(),
@@ -1047,12 +1065,19 @@ def test_reply_keeps_context_without_cards(follow_up_chat):
         assert not answer["result"] and not calls
 
 
-def test_medical_safety_overrides_generated_advice_and_choices(follow_up_chat):
-    turn, _, calls = follow_up_chat
+def test_medical_safety_overrides_generated_advice_and_choices(client, follow_up_chat):
+    turn, pet_id, calls = follow_up_chat
     answer = turn("약 몇 알 먹여?", action="ask", safety="medical",
                   guidance="남은 약을 먹여 보세요.", quick_replies=["한 알", "두 알"])
     assert "수의사" in answer["reply"] and "남은 약" not in answer["reply"]
     assert not answer["quickReplies"] and not answer["result"] and not calls
+    sid = answer["sessionId"]
+    restored = client.get(f"/api/pet-agent/sessions/{sid}", params={"petId": pet_id}).json()
+    assert [m["text"] for m in restored["messages"]] == ["약 몇 알 먹여?", answer["reply"]]
+    with capture_run_messages() as messages:
+        turn("알겠어", session_id=sid, action="reply", guidance="네.")
+    assert any(isinstance(p, ToolReturnPart) and p.content == answer["reply"]
+               for m in messages for p in m.parts)
 
 
 def test_profile_exclusion_and_category_label_do_not_block_walk(client, follow_up_chat):
@@ -1137,6 +1162,32 @@ def test_explicit_category_does_not_require_situation_evidence(follow_up_chat, q
     turn(f"{query} 찾아줘", category={"code": "clothes", "quote": query},
          proposed_query=query)
     assert calls == [(pet_id, "general", "" if query == "옷" else query)]
+
+
+@pytest.mark.parametrize("code", [
+    "rate_limited", "timeout", "unconfigured", "provider_error", "validation_error",
+    "database_error",
+])
+def test_turn_failure_separates_screen_message_from_code(client, monkeypatch, code):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core.ai import AiCallError
+    from app.recommendations import router
+
+    async def fail(user_id, payload):
+        if code == "database_error":
+            raise SQLAlchemyError("내부 DB 정보")
+        raise AiCallError(code, "내부 제공자 정보")
+
+    monkeypatch.setattr(router, "run_shopping_turn", fail)
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": str(uuid4()), "message": "옷 찾아줘",
+    })
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+        "code": code,
+    }
 
 
 def test_tool_limit_does_not_save_a_partial_turn(client, db, monkeypatch):
@@ -1727,7 +1778,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
             result = await run(*args, **kwargs)
         instructions.append(next(
             message.instructions for message in reversed(messages)
-            if isinstance(message, agent.ModelRequest) and message.instructions
+            if isinstance(message, ModelRequest) and message.instructions
         ))
         return result
 
@@ -1752,7 +1803,7 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
     run = agent.run_agent_guarded
 
     async def capture(interpreter, prompt, **kwargs):
-        prompts.append((kwargs["message_history"][0].parts[0].content, prompt))
+        prompts.append((kwargs["conversation"].messages[-1].parts[0].content, prompt))
         return await run(interpreter, prompt, **kwargs)
 
     monkeypatch.setattr(agent, "run_agent_guarded", capture)
@@ -1797,10 +1848,7 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
     async def record_model_history(*args, **kwargs):
         with capture_run_messages() as messages:
             result = await run_agent(*args, **kwargs)
-        histories.append([
-            part.content for message in messages for part in message.parts
-            if isinstance(part, (UserPromptPart, TextPart))
-        ])
+        histories.append([part for message in messages for part in message.parts])
         return result
 
     monkeypatch.setattr(agent, "run_agent_guarded", record_model_history)
@@ -1824,11 +1872,16 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
     assert answer["conditions"] == ["의류", "산책"]
     assert answer["activeConditions"] == ["의류", "산책"]
     assert evaluations == [(pet_id, "walking", "")]
-    prefix = histories[0][0]
-    assert json.loads(prefix)["profile"]["name"] == "콩이"
-    assert histories[0][:-1] == [prefix]
-    assert histories[1][:-1] == [prefix, "산책할 때 쓸 거 찾아줘", clarification["reply"]]
-    assert json.loads(histories[1][-1])["message"] == "옷"
+    first, second = histories
+    assert json.loads(first[0].content)["profile"]["name"] == "콩이"
+    assert json.loads(first[1].content)["message"] == "산책할 때 쓸 거 찾아줘"
+    assert second[:len(first) - 1] == first[:-1]
+    assert second[len(first) - 1].content == clarification["reply"]
+    assert [p.tool_name for p in first if isinstance(p, ToolCallPart)] == [
+        "search_products", "final_result",
+    ]
+    assert any(isinstance(p, ToolReturnPart) and p.tool_name == "search_products" for p in first)
+    assert json.loads(second[len(first)].content)["message"] == "옷"
 
     restored = client.get(f"/api/pet-agent/sessions/{session_id}", params={"petId": pet_id})
     assert restored.status_code == 200
@@ -1839,6 +1892,14 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
         {"role": "user", "text": "옷"},
         {"role": "assistant", "text": answer["reply"]},
     ]
+
+
+def test_tool_budget_renews_each_turn(follow_up_chat):
+    turn, _, evaluations = follow_up_chat
+    sid = None
+    for _ in range(6):
+        sid = turn("옷", session_id=sid, category={"code": "clothes", "quote": "옷"})["sessionId"]
+    assert len(evaluations) == 6
 
 
 def test_chat_narrows_previous_search_without_losing_walking_or_query(follow_up_chat):
@@ -2611,13 +2672,18 @@ def test_chat_compares_loose_sizes_but_keeps_the_official_verdict(db, first_scre
         _add_product(db, f"신발{i}", "clothes", tags=["no_leg_insertion", "walking"])
     scope.preferred_tags = ["walking"]
     result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope)
-    candidates = agent._recommendation_candidates(result)
+    candidates = agent.recommendation_candidates(result)
     assert [p.size.status for p in candidates] == ["fit", "fit", "fit", "ambiguous"]
     context = agent.TurnContext(pet.user_id, pet.id, pet.name, "옷", set(), {})
     turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
     turn.answer = agent.TurnDraft("", result=result)
     selected = agent.ShoppingAnswer(action="results", product_ids=[candidates[3].product_id])
     assert agent._visible_candidates(turn)[3] == candidates[3]
+    # 최종 조립도 동일한 후보 제한을 지킨다. 검증 실패로 원본 목록이 바뀌면 안 된다.
+    for ids in ([candidates[0].product_id] * 2, [result.needs_check[0].product_id]):
+        with pytest.raises(ValueError, match="최신 recommended"):
+            agent._finish_turn(turn, selected.model_copy(update={"product_ids": ids}))
+        assert turn.answer.result is result
     assert agent._finish_turn(turn, selected).result.recommended == [candidates[3]]
 
 

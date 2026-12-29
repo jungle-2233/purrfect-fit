@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from psycopg import Error as PostgresError
 from pydantic_ai.conversation_store import ConversationConflict
 from sqlalchemy.exc import SQLAlchemyError
@@ -10,7 +11,7 @@ from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
 from app.core.db import DbSession
 from app.recommendations import service
-from app.recommendations.agent import read_chat_session, run_shopping_turn
+from app.recommendations.agent import prepare_stock_chat, read_chat_session, run_shopping_turn
 from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
     ChatSessionView,
@@ -19,6 +20,7 @@ from app.recommendations.schemas import (
     RecommendationResultView,
     ShoppingTurnRequest,
     ShoppingTurnResponse,
+    StockRequest,
 )
 from app.users.service import CurrentUserId
 
@@ -32,18 +34,31 @@ agent_router = APIRouter(
 )
 
 
-@agent_router.post("/turns")
+@agent_router.post("/stock")
+async def open_stock(payload: StockRequest, user_id: CurrentUserId) -> dict[str, UUID | None]:
+    session = await prepare_stock_chat(
+        user_id, payload.pet_id, payload.product_id, payload.option_id, payload.quantity,
+        session_id=payload.session_id,
+    )
+    return {"sessionId": session}
+
+
+@agent_router.post("/turns", response_model=ShoppingTurnResponse)
 async def send_shopping_turn(
     payload: ShoppingTurnRequest, user_id: CurrentUserId
-) -> ShoppingTurnResponse:
+) -> ShoppingTurnResponse | JSONResponse:
     try:
         return await run_shopping_turn(user_id, payload)
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (AiCallError, PostgresError, SQLAlchemyError) as error:
-        raise HTTPException(
-            503, "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요."
-        ) from error
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+                "code": error.code if isinstance(error, AiCallError) else "database_error",
+            },
+        )
 
 
 @agent_router.get("/sessions/{session_id}")

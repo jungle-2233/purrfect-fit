@@ -80,7 +80,8 @@ results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 �
 """
 
 SHOPPING_ACTIONS = """[행동]
-첫 JSON은 선택한 아이의 profile과 categories, tags다. 마지막 message가 이번 발화다.
+가장 최근의 프로필 JSON에 선택한 아이의 profile과 categories, tags가 있다.
+마지막 message가 이번 발화다. 과거 조회는 맥락으로만 쓰고 상품 선택은 이번 조회로 검증한다.
 진료 안내는 action=reply와 safety(응급은 urgent 우선, 그 외 진료 안내는 medical)로
 반환하면 서버가 작성한다. 나머지는 safety=null. 상품 목록 없이 답하면 reply.
 질문은 조회 없이 ask. quick_replies는 질문에 직접 답하는 짧은 선택지만 최대 4개,

@@ -70,6 +70,10 @@ class RequestedCondition(BaseModel):
 class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     follow_up: bool = False
+    replaced_query_quote: str | None = Field(
+        default=None, description="이전 상품 종류를 명시적으로 바꿀 때만 이번 발화의 기존 종류. "
+        "예: 패딩 말고 조끼는? → follow_up=true, replaced_query_quote=패딩, search_quote=조끼.",
+    )
     confirm_override: bool = False
     situation_quote: str | None = None
     proposed_category: str | None = Field(
@@ -137,6 +141,7 @@ class TurnContext:
     message: str
     dislikes: set[str]
     categories: dict[str, str]
+    chest_cm: float | None = None
 
 
 def _is_valid_quote(quote: str, message: str) -> bool:
@@ -366,7 +371,7 @@ def prepare_search(
     quotes = [item.quote for item in current]
     if category:
         quotes.append(category.quote)
-    for quote in (request.search_quote, request.situation_quote):
+    for quote in (request.search_quote, request.situation_quote, request.replaced_query_quote):
         if quote is not None:
             quotes.append(quote)
     if any(not _is_valid_quote(quote, message) for quote in quotes):
@@ -397,6 +402,12 @@ def prepare_search(
     scope = (
         inherited.model_copy(deep=True) if inherited else SearchScope(category_code="", query="")
     )
+    if old := request.replaced_query_quote:
+        terms = scope.query.split()
+        if old not in terms or not request.search_quote or old == request.search_quote:
+            raise SearchArgumentError("교체할 기존 검색어와 새 상품 종류를 확인하세요.")
+        terms.remove(old)
+        scope.query = " ".join(terms)
     can_replace_category = not scope.category_code or scope.can_change_category
     code = scope.category_code
     if category:

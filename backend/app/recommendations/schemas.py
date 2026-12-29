@@ -141,10 +141,45 @@ class FirstScreenView(ApiModel):
     products: list[FirstScreenProduct] = Field(default_factory=list)  # 탭마다 보여 줄 순서
 
 
+class StockRequest(ApiModel):
+    session_id: UUID | None = None
+    pet_id: UUID
+    product_id: UUID
+    option_id: UUID
+    quantity: int = Field(ge=1)
+
+
+class Replacement(ApiModel):
+    source_product_id: UUID
+    source_option_id: UUID
+    quantity: int
+    product_id: UUID
+    option_id: UUID
+    unit_price: int
+    approved: bool
+
+
+class TableSelection(ApiModel):
+    key: str
+    product_id: UUID | None
+
+
+class ShoppingRow(ApiModel):
+    notices: dict[UUID, str] = Field(default_factory=dict)
+    selected_option_id: UUID | None = None
+    key: str
+    label: str
+    cards: list[ShoppingProduct]
+    selected_id: UUID | None = None
+    quantity: int = 1
+
+
 class ShoppingTurnRequest(ApiModel):
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None
+    selection: TableSelection | None = None
+    branch: bool = False
 
 
 class ShoppingResults(ApiModel):
@@ -154,6 +189,8 @@ class ShoppingResults(ApiModel):
 
 
 class ShoppingTurnResponse(ApiModel):
+    replacement: Replacement | None = None
+    table: list[ShoppingRow] = Field(default_factory=list)
     status: Literal["evaluated", "clarification"]
     pet_id: UUID
     reply: str
@@ -170,6 +207,7 @@ class ChatMessageView(ApiModel):
 
 
 class ChatSessionView(ApiModel):
+    table: list[ShoppingRow] = Field(default_factory=list)
     session_id: UUID
     pet_id: UUID
     messages: list[ChatMessageView]
