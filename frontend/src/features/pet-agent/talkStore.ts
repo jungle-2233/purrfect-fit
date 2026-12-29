@@ -74,10 +74,20 @@ export function markSending(text: string) {
   patchTalk({ turn: { status: "sending", text, progress: [] }, isRestoring: false });
 }
 
-export function showTurnProgress(signal: AbortSignal, kind: TurnProgress) {
+export function progressKey(event: TurnProgress) {
+  return typeof event === "string" ? event : `${event.kind}:${event.target}`;
+}
+
+export function showTurnProgress(signal: AbortSignal, event: TurnProgress) {
   const { turn } = talk;
   if (signal.aborted || signal !== request?.signal || turn?.status !== "sending") return;
-  if (!turn.progress.includes(kind)) patchTalk({ turn: { ...turn, progress: [...turn.progress, kind] } });
+
+  const key = progressKey(event);
+  const index = turn.progress.findIndex(item => progressKey(item) === key);
+  const progress = [...turn.progress];
+  if (index < 0) progress.push(event);
+  else progress[index] = event;
+  patchTalk({ turn: { ...turn, progress } });
 }
 
 /** 답을 그만 기다리고 보내기 전으로 돌아간다. 이미 보낸 요청은 서버에서 끝까지 처리될 수 있다. */

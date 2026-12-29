@@ -9,14 +9,18 @@ export function prepareStock(petId: string, { line }: SoldOutCartOption, signal:
   });
 }
 
-export type TurnProgress = "changeChecked" | "catalogChecked";
+type ProgressKind = "changeChecked" | "catalogChecked";
+export type TurnProgress =
+  | ProgressKind
+  | { kind: "changeChecked"; target: string }
+  | { kind: "catalogChecked"; target: string; count: number };
 
 type TurnEvent =
-  | { kind: TurnProgress }
+  | { kind: ProgressKind; target?: unknown; count?: unknown }
   | { kind: "final"; answer: ShoppingTurnResponse }
   | { kind: "error"; status: number; detail: string };
 
-async function readTurnEvents(response: Response, onProgress: (kind: TurnProgress) => void) {
+async function readTurnEvents(response: Response, onProgress: (progress: TurnProgress) => void) {
   if (!response.body) throw new Error("응답 본문이 없습니다.");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -34,7 +38,17 @@ async function readTurnEvents(response: Response, onProgress: (kind: TurnProgres
         const event = JSON.parse(data) as TurnEvent;
         if (event.kind === "final") return event.answer;
         if (event.kind === "error") throw new ApiError(event.status, event.detail);
-        if (event.kind === "changeChecked" || event.kind === "catalogChecked") onProgress(event.kind);
+        if (event.kind !== "changeChecked" && event.kind !== "catalogChecked") continue;
+
+        const { kind, target, count } = event;
+        if (target === undefined && count === undefined) {
+          onProgress(kind);
+        } else if (typeof target === "string" && target.trim()) {
+          if (kind === "changeChecked") onProgress({ kind, target });
+          else if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) {
+            onProgress({ kind, target, count });
+          }
+        }
       }
     }
   } finally {
@@ -49,7 +63,7 @@ export async function sendShoppingTurn(
   signal: AbortSignal,
   sessionId?: string,
   selection?: TableSelection,
-  onProgress?: (kind: TurnProgress) => void,
+  onProgress?: (progress: TurnProgress) => void,
 ): Promise<ShoppingTurnResponse> {
   const response = await requestApiResponse("/api/pet-agent/turns", {
     method: "POST",
