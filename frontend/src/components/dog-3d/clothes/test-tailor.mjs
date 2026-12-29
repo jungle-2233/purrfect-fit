@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fitPos } from "../animated/fit.js";
 import { Motion } from "../animated/motion.js";
-import { beardLine } from "./beard.js";
+import { fringeOf } from "./beard.js";
 import { makeBody } from "./body.js";
 import { makeDress } from "./dress.js";
 import { fitFur } from "./hair.js";
@@ -42,7 +42,7 @@ function direct(dog, size, { sized = fit, young = dog } = {}) {
     { n } = dog.fur,
     [hide, move, press, laid] = [new Uint8Array(n * 4), new Uint8Array(n * 4), new Int8Array(n), dog.fur.pts.slice()],
     { body, grid, cover, moved } = made.touch;
-  beardLine(body); // 수염의 높이도 몸을 잴 때의 털로 한 번만 잰다
+  fringeOf(body); // 수염이 끝나는 모양도 몸을 잴 때의 털로 한 번만 잰다
   Object.assign(young.fur, dog.fur);
   fitFur(body, grid, cover, dog.fur, laid, { mark: moved, out: move }, style, hide, press, 0, n);
   return { ...wrap(made), hide, move, press, laid };
