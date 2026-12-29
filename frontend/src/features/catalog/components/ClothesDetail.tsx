@@ -37,7 +37,7 @@ function Facts({ title, rows }: { title: string; rows: string[][] }) {
 }
 
 function Description({ detail }: { detail: ProductDetail }) {
-  if (!detail.description?.length) return null;
+  if (!detail.description?.length) return <p className="text-center text-[15px] text-foreground-muted">아직 등록된 상품 설명이 없어요.</p>;
   return (
     <section aria-label="상품 설명" className="space-y-5">
       {detail.description.map((block, index) => block.type === "text"
@@ -56,13 +56,13 @@ export function ClothesDetail({ detail, item, related, recommendation, Stage }: 
   Stage: ClothesStageType;
 }) {
   const vest = detail.productId === vestId;
-  // 조끼는 사진과 함께 설명하므로, 따로 적힌 글에서는 세탁 방법만 옮긴다.
-  const care = vest ? detail.description?.find((block) => block.type === "text" && block.text.includes("세탁")) : undefined;
+  const care = detail.description?.find((block) => block.type === "text" && block.text.includes("세탁"));
+  // 모르는 값도 칸은 남겨, 어떤 옷이든 같은 모양으로 나온다.
   const facts = [
     ["브랜드", detail.brand],
-    ...(detail.rawMaterials ? [["소재", detail.rawMaterials]] : []),
-    ...(detail.isStretchy !== null ? [["신축성", detail.isStretchy ? "있어요" : "없어요"]] : []),
-    ...(care?.type === "text" ? [["세탁", care.text]] : []),
+    ["소재", detail.rawMaterials || "—"],
+    ["신축성", detail.isStretchy === null ? "—" : detail.isStretchy ? "있어요" : "없어요"],
+    ["세탁", care?.type === "text" ? care.text : "—"],
   ];
 
   return (
@@ -73,7 +73,7 @@ export function ClothesDetail({ detail, item, related, recommendation, Stage }: 
         {/* 콩이 무대 위로 흰 종이가 올라온 모양 */}
         <div className="relative -mt-8 rounded-t-[32px] bg-white md:-mt-12 md:rounded-t-[48px]">
           <div className="mx-auto max-w-[1040px] space-y-16 px-5 py-14 md:space-y-[88px] md:py-[88px]">
-            {detail.sizes.length > 0 && <SizeCompare item={item} />}
+            <SizeCompare item={item} />
             {vest ? <VestStory /> : <Description detail={detail} />}
             <div className="grid gap-12 border-t border-surface-border pt-12 md:grid-cols-2">
               <Facts title="상품 정보" rows={facts} />
