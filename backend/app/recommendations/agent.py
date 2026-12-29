@@ -1190,18 +1190,18 @@ def _read_table(
             cards=products,
         ))
     for row in rows:
-        if any(c.product_id == journey.selected.get(row.key) and c.bucket == "recommended"
-               for c in row.cards):
-            row.selected_id = journey.selected[row.key]
-            if row.key == "stock":
-                row.selected_option_id = next(
-                    (c.option.option_id for c in cards if c.product.product_id == row.selected_id),
-                    None,
-                )
+        eligible = {c.product_id for c in row.cards if c.bucket == "recommended"}
+        picked = dict.fromkeys(journey.selected.get(row.key, []))
+        row.selected_ids = [pid for pid in picked if pid in eligible]
+        if row.key == "stock":
+            row.selected_option_id = next(
+                (c.option.option_id for c in cards if c.product.product_id == row.selected_id),
+                None,
+            )
     # 일반 추천 패널은 마지막 행을 표시한다. 저장소의 객체 키 순서에 의존하지 않는다.
     if not stock:
         rows.sort(key=lambda row: row.key == journey.active_key)
-    journey.selected = {r.key: r.selected_id for r in rows if r.selected_id}
+    journey.selected = {r.key: r.selected_ids for r in rows if r.selected_ids}
     _attach_fittings(rows, context)
     return rows, cards
 
@@ -1220,12 +1220,12 @@ def _apply_table_selection(
         raise HTTPException(409, "선택할 수 없는 상품이에요.")
 
     if item:
-        journey.selected[row.key] = item.product_id
+        journey.selected[row.key] = [item.product_id]
         reply = f"직접 고르신 상품을 선택했어요: {item.name}"
     else:
         journey.selected.pop(row.key, None)
         reply = f"{row.label} 선택을 해제했어요."
-    row.selected_id = selection.product_id
+    row.selected_ids = [item.product_id] if item else []
 
     if isinstance(journey, StockSearch):
         journey.consume_question()
@@ -1269,7 +1269,7 @@ async def run_shopping_turn(
         # 품절 교체는 별도 승인 흐름만 변경할 수 있다. 일반 선택은 아래 _read_table에서
         # 기존 후보와 현재 추천 판정을 대조한 뒤에만 모델과 저장소에 전달한다.
         regular = {
-            key: product_id for key, product_id in payload.selections.items()
+            key: product_ids for key, product_ids in payload.selections.items()
             if key in journey.searches and key != "stock"
         }
         ignored = len(payload.selections) - len(regular)

@@ -20,7 +20,7 @@ from app.recommendations.ports import (
     load_alias_map,
     load_visible_products,
 )
-from app.recommendations.schemas import EvaluatedProductView
+from app.recommendations.schemas import EvaluatedProductView, ProductIds
 from app.recommendations.search_scope import SearchScope
 from app.recommendations.service import SHOPPING_POLICY, evaluate_products
 from app.snack_verdicts.service import EDIBLE
@@ -69,7 +69,7 @@ class PendingStockQuestion:
 class ShoppingTable(BaseModel):
     searches: dict[str, SearchScope] = {}
     candidates: dict[str, list[UUID]] = {}
-    selected: dict[str, UUID] = {}
+    selected: dict[str, ProductIds] = {}
     active_key: str | None = None
 
     def remember_search(
@@ -88,7 +88,7 @@ class ShoppingTable(BaseModel):
         self.searches[key] = scope
         # 직접 고른 상품과 재측정 중 입힌 옷은 기존 행 안에서만 보존한다.
         # 현재 조건에 맞는지와 선택 가능 여부는 표를 다시 읽을 때 검증한다.
-        retained = {keep_preview, self.selected.get(key)}
+        retained = {keep_preview, *self.selected.get(key, [])}
         ids = [item.product_id for item in items]
         ids.extend(
             pid for pid in self.candidates.get(key, []) if pid in retained and pid not in ids
@@ -131,7 +131,7 @@ class StockSearch(ShoppingTable):
 
         self.approved = candidate.replacement_target
         self.approval_id = uuid4()
-        self.selected["stock"] = candidate.product.product_id
+        self.selected["stock"] = [candidate.product.product_id]
         return True
 
     def confirm_correction(self, question: PendingStockQuestion) -> None:
@@ -140,12 +140,12 @@ class StockSearch(ShoppingTable):
 
     def preferred_replacement(self, cards: list[StockAlternative]) -> StockAlternative | None:
         """추천 가능한 직접 선택을 우선하고, 없으면 탐색 순서대로 제안한다."""
-        selected = self.selected.get("stock")
+        selected = self.selected.get("stock", [])
         eligible = [card for card in cards if card.product.bucket == "recommended"]
         if not eligible:
             return None
 
-        return next((card for card in eligible if card.product.product_id == selected), eligible[0])
+        return next((card for card in eligible if card.product.product_id in selected), eligible[0])
 
     def remember_cards(self, cards: list[StockAlternative]) -> None:
         self.shown = [(c.product.product_id, c.option.option_id) for c in cards]
