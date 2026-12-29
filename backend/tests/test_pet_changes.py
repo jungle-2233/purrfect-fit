@@ -138,8 +138,8 @@ def test_only_a_measurement_after_the_weight_change_clears_remeasure(db, talk):
     assert talk.read()["remeasure"] == []
     assert talk.dog(db).chest_cm == 38
 
-    talk.say("weight_gain", happenedOn=str(TODAY))
-    assert talk.read()["remeasure"] == ["chest_cm"]
+    talk.say("weight_gain")  # 오늘 재고 나서 체중 변화를 말해도 오늘 잰 값을 쓴다
+    assert talk.read()["remeasure"] == []
 
 
 def test_saved_observation_is_remembered_in_the_next_talk(client, pet, talk):
@@ -166,8 +166,8 @@ def test_chest_edited_on_the_profile_screen_clears_remeasure(client, db, pet, ta
     assert Talk(client, pet["petId"]).read()["remeasure"] == []
     assert profile(client, pet)["chestCm"] == 44
 
-    talk.say("weight_gain", happenedOn=str(TODAY))
-    assert talk.read()["remeasure"] == ["chest_cm"]
+    talk.say("weight_gain", happenedOn=str(TODAY))  # 같은 날이면 고친 값을 그대로 쓴다
+    assert talk.read()["remeasure"] == []
 
 
 def test_correction_voids_only_that_change(db, talk):

@@ -280,10 +280,13 @@ def _when(row: PetChange) -> tuple[date, datetime]:
 
 
 def _remeasure(rows: list[PetChange]) -> list[Measurement]:
-    """체중이 달라진 뒤에 잰 기록이 없으면 가슴둘레를 다시 재야 한다. 치수를 추정하지는 않는다."""
-    changed = [_when(row) for row in rows if row.kind in WEIGHT_CHANGES]
+    """체중이 달라진 뒤에 잰 기록이 없으면 가슴둘레를 다시 재야 한다. 치수를 추정하지는 않는다.
+
+    같은 날이면 말한 순서와 관계없이 새로 잰 것으로 본다. 재고 나서 체중 변화를 말할 수도 있다.
+    """
+    changed = [_when(row)[0] for row in rows if row.kind in WEIGHT_CHANGES]
     # 언제 쟀는지 모르면 체중이 달라진 뒤에 쟀다고 볼 수 없다
-    measured = [_when(row) for row in rows if row.kind == "chest_cm" and row.happened_on]
+    measured = [_when(row)[0] for row in rows if row.kind == "chest_cm" and row.happened_on]
     if changed and (not measured or max(changed) > max(measured)):
         return ["chest_cm"]
     return []
