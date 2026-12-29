@@ -101,7 +101,7 @@ def get_first_products(
         list[UUID] | None, Query(alias="dressableId", max_length=100)
     ] = None,
 ) -> FirstScreenView:
-    """콩이 화면을 처음 열었을 때의 추천 상품. 탭마다 12개, 옷은 48개까지 (LLM 호출 없음)."""
+    """콩이 화면을 처음 열었을 때의 추천 상품. 옷은 3D가 있고 맞는 것만 (LLM 호출 없음)."""
     return get_first_screen(db, user_id, pet_id, dressable_ids=dressable_ids or [])
 
 

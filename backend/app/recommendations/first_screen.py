@@ -3,13 +3,16 @@
 from collections import defaultdict
 from collections.abc import Collection
 from itertools import chain, zip_longest
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.pets import service as pets
+from app.pets.schemas import PetRead
 from app.product_models.models import ProductModel
+from app.products.schemas import ProductDetail
 from app.recommendations.ports import (
     PART_LABELS,
     ProductRecord,
@@ -25,6 +28,7 @@ from app.recommendations.schemas import (
     ProductTab,
 )
 from app.recommendations.service import evaluate_products, has_disliked_feature
+from app.size_verdicts.service import judge_product
 from app.snack_verdicts.service import EDIBLE
 
 PER_TAB = 12  # 종류마다 보여 줄 상품 수
@@ -36,7 +40,7 @@ CATEGORIES = {"clothes", "outdoor", "food", "snack", "health", "hygiene", "livin
 def get_first_screen(
     db: Session, user_id: UUID, pet_id: UUID, *, dressable_ids: Collection[UUID] = ()
 ) -> FirstScreenView:
-    """탭마다 PER_TAB개까지, 옷은 CLOTHES개까지 고른다.
+    """탭마다 PER_TAB개까지, 옷은 CLOTHES개까지 고른다. 옷은 3D가 있고 치수에 맞는 것만 보여 준다.
 
     dressable_ids = 화면이 3D 옷을 이미 갖고 있는 상품. DB에 3D 옷이 있는 상품은 여기서 찾는다
     """
@@ -60,8 +64,10 @@ def get_first_screen(
         by_tab[tabs[item.product_id]].append(item)
 
     dressable = {*dressable_ids, *_made_ids(db)}
-    # 입혀보기를 누르면 바로 입힐 수 있는 옷을 앞에 둔다
-    by_tab["clothes"].sort(key=lambda item: item.product_id not in dressable)
+    details = {record.detail.product_id: record.detail for record in products}
+    by_tab["clothes"] = _pick_fitting(
+        [item for item in by_tab["clothes"] if item.product_id in dressable], details, pet
+    )
     by_tab["gear"] = _mix_categories(by_tab["gear"])
 
     return FirstScreenView(
@@ -86,6 +92,53 @@ def _tab(record: ProductRecord) -> ProductTab:
     ):
         return "harness"
     return "gear"
+
+
+def _pick_fitting(
+    items: list[EvaluatedProductView], details: dict[UUID, ProductDetail], pet: PetRead
+) -> list[EvaluatedProductView]:
+    """맞는 옷만 남기고 목까지 맞는 옷을 앞에 둔다. 아이 치수가 비어 있으면 그대로 둔다."""
+    if None in (pet.neck_cm, pet.chest_cm, pet.back_cm):
+        return items
+    fits = {item.product_id: _find_fit(details[item.product_id], pet) for item in items}
+    return [item for fit in ("all", "no_neck") for item in items if fits[item.product_id] == fit]
+
+
+def _find_fit(product: ProductDetail, pet: PetRead) -> Literal["all", "no_neck"] | None:
+    """살 수 있는 사이즈 중에 맞는 것이 있는지. 목둘레가 사이즈표에 없는 옷은 가슴과 등만 본다.
+
+    무엇을 잰 치수인지 모르는 옷은 옷을 잰 치수로 보고 계산한다. 첫 화면에서 고를 때만 쓰는
+    가정이라 공식 판정(size)과 화면의 안내(check)는 "모름" 그대로 둔다.
+    """
+    if product.size_measure_type is None:
+        product = _assume_garment(product)
+    in_stock = {option.size_id for option in product.options if option.stock > 0}
+    sold_out = {option.size_id for option in product.options} - in_stock
+    neck_cm = {size.size_id: size.neck_cm for size in product.sizes}
+    found = None
+    for size in judge_product(pet, product).sizes:
+        if size.size_id in sold_out or not size.chest.verdict == size.back.verdict == "fit":
+            continue
+        if size.neck.verdict == "fit":
+            return "all"
+        if neck_cm[size.size_id] is None:
+            found = "no_neck"
+    return found
+
+
+def _assume_garment(product: ProductDetail) -> ProductDetail:
+    # "30~32cm"는 조절되는 옷인지도 알 수 없어 작은 쪽 치수로 본다
+    sizes = [
+        size.model_copy(
+            update={
+                "neck_cm": size.neck_min_cm or size.neck_cm, "neck_min_cm": None,
+                "chest_cm": size.chest_min_cm or size.chest_cm, "chest_min_cm": None,
+                "back_cm": size.back_min_cm or size.back_cm, "back_min_cm": None,
+            }
+        )
+        for size in product.sizes
+    ]
+    return product.model_copy(update={"size_measure_type": "garment", "sizes": sizes})
 
 
 def _is_worth_checking(item: EvaluatedProductView) -> bool:
