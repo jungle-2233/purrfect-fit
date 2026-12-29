@@ -122,7 +122,7 @@ def _save(db: Session, pet: Pet, values: dict[str, Any], saved: list[dict[str, A
                 422, f"저장된 알레르기({names})를 지우려면 allergies에 빈 목록도 보내야 합니다."
             )
     else:
-        sent = _with_codes(db, sent)
+        sent = with_codes(db, sent)
     # 어긋난 값을 저장하면 간식 판정이 알레르기를 빠뜨릴 수 있다
     if (pet.allergy_status == "has") != bool(sent):
         raise HTTPException(422, "알레르기가 있을 때만 원료를 하나 이상 보내야 합니다.")
@@ -142,7 +142,7 @@ def _save(db: Session, pet: Pet, values: dict[str, Any], saved: list[dict[str, A
     return _read(db, [pet])[0]
 
 
-def _with_codes(db: Session, allergies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def with_codes(db: Session, allergies: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """이름으로 원료 코드를 채우고, 같은 원료는 먼저 적은 것 하나만 남긴다."""
     codes = find_ingredient_codes(db, [item["name"] for item in allergies])
     found = {}

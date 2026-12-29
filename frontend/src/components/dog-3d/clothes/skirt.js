@@ -137,7 +137,7 @@ export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) 
       part.free.push(0.45 * t);
       if (r === part.rows - 1) hem.push(spot);
     }
-  return { parts: [part], rims: [] };
+  return { parts: [part], rims: hem }; // 떠 있는 끝 밑으로 엉덩이가 보인다. 열린 가장자리로 알려야 그 밑의 살과 털을 지우지 않는다
 }
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

@@ -3,6 +3,7 @@
 import { ProductLoadError } from "@/components/ProductLoadError";
 import Image from "next/image";
 import Link from "next/link";
+import { useCallback } from "react";
 import { HeartIcon } from "@/components/HeartIcon";
 import { useCartDialog } from "@/components/CartDialog";
 import { useToast } from "@/components/useToast";
@@ -76,8 +77,12 @@ export function WishlistPage() {
 
 function WishList() {
   const { showAdded } = useCartDialog();
-  const { showToast, toast } = useToast();
-  const actions = useWishPurchase(showAdded, showToast);
+  const { showToast, hideToast, toast } = useToast();
+  const showFailure = useCallback((detail: string) => showToast("장바구니에 담지 못했어요", { tone: "failed", detail }), [showToast]);
+  const actions = useWishPurchase((lines) => {
+    hideToast();
+    showAdded(lines);
+  }, showFailure);
   const { visible, selected, count } = actions;
 
   return (

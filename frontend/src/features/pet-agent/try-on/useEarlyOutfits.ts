@@ -4,6 +4,7 @@ import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useWornProduct } from "@/entities/product/wornProduct";
 import { toDogSize } from "../dogSize";
+import { pickTab } from "../firstProducts";
 import { fetchRecommendations } from "../api";
 import { pickHomeProducts, pickStageClothes } from "../homeProducts";
 import { getFirstProducts } from "../hooks/useFirstProducts";
@@ -15,7 +16,7 @@ import { readyFor } from "./useReadyOutfits";
 /** 펫 에이전트를 처음 열면 보일 옷들 */
 async function firstClothes(dog: DogProfile): Promise<string[]> {
   const products = await getFirstProducts(dog).then(
-    pickStageClothes,
+    (found) => pickStageClothes(pickTab(found, "clothes")),
     () => pickStageClothes(pickHomeProducts(fetchRecommendations({ pet: dog, ...FIRST_VISIT, categoryTab: "clothes" }))), // 화면도 예시 상품을 보여 준다
   );
   return tryOnIds("recommend", products);

@@ -24,6 +24,7 @@ export function toHomeProduct(item: FirstProduct): HomeProduct {
     imageFit: FOOD.includes(item.tab) ? "contain" : "cover",
     actionLabel: item.isShoes ? "신겨보기" : ACTION[item.tab],
     check: item.check,
+    missingDogParts: item.missingDogParts,
   };
 }
 

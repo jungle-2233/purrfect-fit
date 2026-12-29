@@ -28,19 +28,21 @@ export function pickHomeProducts(evaluation: RecommendationEvaluationResult, def
   return clothesDisplay.flatMap(id => byId.get(id) ?? []);
 }
 
-// 콩이 무대 아래에 놓을 옷. shortcut: 상품을 코드에 정해 둔다, 추천순으로 주는 API가 생기면 이 목록을 지운다.
-const stageClothes = new Set([
-  "5047062e-0e8e-476c-be72-ea29012289c4", // 넥워머패딩 카키
-  "88bc61b8-3e71-4d13-8ca3-655694bb7607", // 트위드 하네스 조끼
-  "c9422494-27a5-49c8-b730-18c170ac1c99", // 꽃무늬 코튼 누빔 조끼
-  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", // 겨울 올인원 후리스
-  "9c9818a0-7221-4d4d-ae3a-21221d5ce66b", // 방한 패딩 B
-  "bc749f0d-e842-43b0-8378-7ebb9247f453", // 방한 패딩 A
-]);
+const STAGE_COUNT = 7; // 콩이 무대 아래에 놓을 옷의 수
+const PER_BRAND = 2; // 한 브랜드가 목록을 다 차지하지 않게 먼저 고르는 수
 
-/** 무대 아래에 놓을 옷만 받은 순서대로 고른다. 서버가 이 강아지에게 맞지 않아 뺀 옷은 채우지 않는다. */
-export function pickStageClothes<T extends { productId: string }>(products: T[]): T[] {
-  return products.filter(({ productId }) => stageClothes.has(productId));
+/**
+ * 무대 아래에 놓을 옷을 받은 순서대로 고른다. 같은 브랜드는 두 벌까지만 고르고, 모자라면 건너뛴 옷을 뒤에 더한다.
+ * 이 강아지에게 맞는 옷을 고르고 앞에 두는 일은 서버(first_screen.py)가 한다.
+ */
+export function pickStageClothes<T extends { brand: string }>(clothes: T[]): T[] {
+  const picked: T[] = [];
+  const skipped: T[] = [];
+  for (const item of clothes) {
+    const isEnough = picked.filter(({ brand }) => brand === item.brand).length >= PER_BRAND;
+    (isEnough ? skipped : picked).push(item);
+  }
+  return [...picked, ...skipped].slice(0, STAGE_COUNT);
 }
 
 /**

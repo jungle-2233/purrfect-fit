@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import type { CartLine } from "@/entities/cart/types";
 import { CartAddedNotice } from "./CartAddedNotice";
 
 const historyChange = "cart-dialog-history-change";
 const historyMarker = "pawfitCartDialog";
-/** 담았다는 알림이 떠 있는 시간 */
-const ADDED_MS = 3000;
+/** 담은 상품과 무료배송까지 남은 금액을 읽을 수 있는 시간 */
+const ADDED_MS = 5000;
 
 function subscribe(notify: () => void) {
   window.addEventListener("popstate", notify);
@@ -26,8 +27,8 @@ const CartDialogContext = createContext<{
   open: () => void;
   close: () => void;
   navigateFromCart: (href: string) => void;
-  /** 장바구니에 담은 뒤 부르면 "담겼습니다" 알림이 잠깐 뜬다. */
-  showAdded: () => void;
+  /** 장바구니에 담은 뒤, 담은 상품으로 부르면 "담았어요" 카드가 잠깐 뜬다. */
+  showAdded: (lines: CartLine[]) => void;
   hideAdded: () => void;
 } | null>(null);
 
@@ -43,8 +44,8 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   const router = useRouter();
   const visible = useSyncExternalStore(subscribe, isCartEntry, () => false);
   // 이어서 담으면 시간을 처음부터 다시 재도록 매번 새 객체로 둔다.
-  const [added, setAdded] = useState<object | null>(null);
-  const showAdded = useCallback(() => setAdded({}), []);
+  const [added, setAdded] = useState<{ lines: CartLine[] } | null>(null);
+  const showAdded = useCallback((lines: CartLine[]) => setAdded({ lines }), []);
   const hideAdded = useCallback(() => setAdded(null), []);
 
   useEffect(() => {
@@ -96,7 +97,9 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   return (
     <CartDialogContext.Provider value={{ open, close, navigateFromCart, showAdded, hideAdded }}>
       {children}
-      {added && <CartAddedNotice onClose={hideAdded} onOpenCart={open} />}
+      {/* 화면 읽기 프로그램이 새 알림을 읽도록 자리를 늘 남겨 둔다. */}
+      <p role="status" className="sr-only">{added && "장바구니에 담았어요"}</p>
+      {added && <CartAddedNotice added={added.lines} onClose={hideAdded} onOpenCart={open} />}
       <dialog ref={ref} aria-label="장바구니" onCancel={event => {
         event.preventDefault();
         close();

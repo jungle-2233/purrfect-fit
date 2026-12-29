@@ -33,7 +33,7 @@ test("추천 사이즈로 말하다가, 다른 사이즈를 고르면 그 사이
   const recommended = sizeConclusion(fit, item, dog, null);
   assert.deepEqual(recommended.title, ["콩이한테", "딱 맞아요"]);
   assert.equal(recommended.points[0].text, "가슴 2cm, 등 1cm 여유가 있어요");
-  assert.match(recommended.note, /안 늘어나는 옷/);
+  assert.match(recommended.note, /늘어나지 않는 옷/);
   assert.equal(sizeConclusion(fit, item, dog, "m").title[1], "맞는지 애매해요");
   const large = sizeConclusion(fit, item, dog, "l");
   assert.equal(large.title[1], "안 맞아요");

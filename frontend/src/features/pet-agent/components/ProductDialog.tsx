@@ -93,9 +93,10 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
             )}
             <button type="button" disabled={!ready || !option || item.soldOut} aria-busy={pending}
               onClick={async () => {
-                if (!(await add())) return;
-                close(); // 담겼다는 알림은 이 창 뒤에 뜬다
-                showAdded();
+                const line = await add();
+                if (!line) return;
+                close(); // 담았다는 알림은 이 창 뒤에 뜬다
+                showAdded([line]);
               }}
               className="h-12 min-w-[180px] flex-1 rounded-full bg-brand px-5 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60">
               {label}
