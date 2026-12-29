@@ -2,23 +2,47 @@
 
 import { useEffect, useLayoutEffect, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { ApiError } from "@/lib/apiClient";
-import { nextPanel, restoredPanel } from "../recommendationPanel";
+import { nextPanel, regularSelections, restoredPanel } from "../recommendationPanel";
 import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi";
 import type { SoldOutCartOption } from "../cartStock";
-import type { ShoppingTurnResponse, TableSelection } from "../types";
+import type { ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
 import {
   enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, showTurnProgress, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
-import { forgetChatSession, readChatSessionId, rememberChatSession } from "../workspaceStorage";
+import { forgetChatSession, readChatSessionId, readSelections, rememberChatSession } from "../workspaceStorage";
 
-async function readConversation(petId: string, id: string, signal: AbortSignal) {
+function selectionNotice(panel: ShoppingTurnResponse | null, previous?: Record<string, string>) {
+  const current = regularSelections(panel);
+  return previous && Object.entries(previous).some(([key, id]) => key !== "stock" && current?.[key] !== id)
+    ? "현재 추천 조건에 맞지 않는 상품은 선택에서 뺐어요." : null;
+}
+
+function select({ key, productId }: TableSelection) {
+  const { panel, owner, sessionId, turn } = getTalk();
+  if (!owner || !sessionId || !panel?.table || turn?.status === "sending") return;
+  if (key === "stock") return send(productId ? "상품 선택" : "선택 해제", { key, productId });
+
+  const row = panel.table.find(item => item.key === key);
+  if (!row || (productId && !row.cards.some(c => c.productId === productId && c.bucket === "recommended"))) return;
+
+  const table = panel.table.map(item => item === row ? { ...item, selectedId: productId } : item);
+  const next = { ...panel, table };
+  rememberChatSession(owner, sessionId, regularSelections(next));
+  patchTalk({ panel: next, selectionNotice: null });
+}
+
+async function readConversation(owner: string, petId: string, id: string, signal: AbortSignal) {
   const chat = await fetchChatSession(petId, id, signal);
   if (signal.aborted || chat.petId !== petId || chat.sessionId !== id) return;
 
   const [user, assistant] = chat.messages.slice(-2);
   if (user?.role !== "user" || assistant?.role !== "assistant") return;
+  const selections = readSelections(owner, id);
+  const panel = restoredPanel(chat, selections);
+  if (selections) rememberChatSession(owner, id, regularSelections(panel) ?? {});
   return {
-    panel: restoredPanel(chat),
+    panel, selectionNotice: selectionNotice(panel, selections),
+    measurements: chat.measurements,
     conversation: { messages: chat.messages, activeConditions: chat.activeConditions ?? [] },
     turn: { status: "restored" as const, text: user.text, reply: assistant.text },
   };
@@ -27,7 +51,7 @@ async function readConversation(petId: string, id: string, signal: AbortSignal) 
 async function restore(owner: string, petId: string, signal: AbortSignal) {
   try {
     const saved = readChatSessionId(owner);
-    const restored = saved ? await readConversation(petId, saved, signal) : undefined;
+    const restored = saved ? await readConversation(owner, petId, saved, signal) : undefined;
     if (!signal.aborted && restored) patchTalk({ ...restored, sessionId: saved });
   } catch (error) {
     if (!signal.aborted && error instanceof ApiError && error.status === 404) forgetChatSession(owner);
@@ -55,7 +79,7 @@ function clear() {
 /** 대화를 이어갈 수 없을 때 연결을 끊는다. 다음 말은 새 대화로 시작한다. */
 function dropSession(owner: string) {
   forgetChatSession(owner);
-  patchTalk({ sessionId: undefined, conversation: NO_CONVERSATION });
+  patchTalk({ sessionId: undefined, measurements: undefined, conversation: NO_CONVERSATION });
 }
 
 /** 상품 목록만 닫는다. 대화는 그대로 둔다. */
@@ -81,11 +105,19 @@ async function openStock(original: SoldOutCartOption) {
 
 async function refreshPanel() {
   const current = getTalk();
-  if (!current.petId || !current.sessionId || current.turn?.status === "sending") return;
+  if (!current.owner || !current.petId || !current.sessionId || current.turn?.status === "sending") return;
   const signal = startRequest();
   try {
     const chat = await fetchChatSession(current.petId, current.sessionId, signal);
-    if (!signal.aborted) patchTalk({ panel: restoredPanel(chat) });
+    if (signal.aborted || chat.petId !== current.petId || chat.sessionId !== current.sessionId) return;
+    // 조회 도중에 사용자가 바꾼 선택도 최신 판정과 대조한다.
+    const selections = regularSelections(getTalk().panel) ?? readSelections(current.owner, current.sessionId);
+    const panel = restoredPanel(chat, selections);
+    if (selections) rememberChatSession(current.owner, current.sessionId, regularSelections(panel) ?? {});
+    patchTalk({
+      panel, selectionNotice: selectionNotice(panel, selections),
+      measurements: chat.measurements,
+    });
   } catch {
     if (!signal.aborted) patchTalk({ panel: null });
   }
@@ -93,7 +125,7 @@ async function refreshPanel() {
 
 type ApplyApproval = (answer: ShoppingTurnResponse, signal: AbortSignal) => Promise<string>;
 
-async function send(text: string, selection?: TableSelection, apply?: ApplyApproval) {
+async function send(text: string, selection?: TableSelection, apply?: ApplyApproval, preview?: WornPreview) {
   const { owner, petId, turn, sessionId, isRestoring } = getTalk();
   if (!text || !owner || isRestoring || turn?.status === "sending") return;
   if (!petId) {
@@ -101,11 +133,14 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
     return;
   }
   const signal = startRequest();
+  const selections = sessionId ? regularSelections(getTalk().panel) ?? readSelections(owner, sessionId) : undefined;
   markSending(text);
   try {
-    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection, (kind) => showTurnProgress(signal, kind));
+    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection,
+      (kind) => showTurnProgress(signal, kind), preview, selections);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
+    // 서버가 검증한 선택을 저장했으므로 미전송 선택을 지운다. 새로고침 시 서버에서 복원한다.
     rememberChatSession(owner, answer.sessionId);
     if (answer.replacement?.approved && apply && answer.sessionId === sessionId) {
       answer.reply = await apply(answer, signal);
@@ -115,8 +150,10 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
       reply: answer.reply, replacement: answer.replacement } : nextPanel(getTalk().panel, answer);
     patchTalk({
       panel,
+      selectionNotice: selectionNotice(panel, selections),
       panelText: answer.result && !selection ? text : getTalk().panelText,
       sessionId: answer.sessionId,
+      measurements: answer.measurements,
       conversation: {
         messages: [
           ...(sessionId === answer.sessionId ? getTalk().conversation.messages : []),
@@ -135,11 +172,11 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
     let message = "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
     if (error instanceof ApiError && error.status === 409 && sessionId) {
       // 충돌한 문장을 바뀐 조건으로 자동 재전송하지 않는다.
-      const latest = await readConversation(petId, sessionId, signal).catch(() => undefined);
+      const latest = await readConversation(owner, petId, sessionId, signal).catch(() => undefined);
       if (signal.aborted) return;
 
       if (latest) {
-        patchTalk({ conversation: latest.conversation, turn: { ...latest.turn, unsent: text } });
+        patchTalk({ ...latest, turn: { ...latest.turn, unsent: text } });
         return;
       }
       dropSession(owner);
@@ -176,15 +213,17 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     sessionId,
     turn,
     panel,
+    selectionNotice: isMine ? talk.selectionNotice : null,
     panelText,
     hideResults,
     isRestoring: Boolean(petId && owner && (!isMine || talk.isRestoring)),
     previousMessages,
+    measurements: isMine ? talk.measurements : undefined,
     activeConditions: conversation.activeConditions,
     clear,
     stop: stopTurn,
-    send: (text: string) => send(text, undefined, apply),
-    select: (selection: TableSelection) => send(selection.productId ? "상품 선택" : "선택 해제", selection),
+    send: (text: string, preview?: WornPreview) => send(text, undefined, apply, preview),
+    select,
     openStock,
     retry(resend: (text: string) => void) {
       if (!turn || getTalk().turn !== turn) return;

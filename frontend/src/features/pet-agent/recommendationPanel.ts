@@ -1,10 +1,23 @@
 import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
 
-export function restoredPanel(chat: ChatSession): ShoppingTurnResponse | null {
+/** 표가 없으면 undefined(미전송 선택 확인 후 생략), 표에서 모두 해제했으면 {}(이전 선택 무시). */
+export function regularSelections(panel: ShoppingTurnResponse | null) {
+  if (!panel?.table?.length) return;
+  return Object.fromEntries(panel.table.filter(row => row.key !== "stock" && row.selectedId)
+    .map(row => [row.key, row.selectedId!]));
+}
+
+export function restoredPanel(chat: ChatSession, selections?: Record<string, string>): ShoppingTurnResponse | null {
   if (!chat.table?.length) return null;
+  const table = chat.table.map(row => {
+    if (!selections || row.key === "stock") return row;
+    const id = selections[row.key];
+    const valid = row.cards.some(card => card.productId === id && card.bucket === "recommended");
+    return { ...row, selectedId: valid ? id : null };
+  });
   const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
   return {
-    petId: chat.petId, sessionId: chat.sessionId, table: chat.table,
+    petId: chat.petId, sessionId: chat.sessionId, table,
     status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
     conditions: [], activeConditions: chat.activeConditions,
     result: {
@@ -65,10 +78,11 @@ function allergyReasons({ allergy }: ShoppingProduct): string[] {
 }
 
 /** 카드의 짧은 알레르기 배지와 나머지 안내. 배지로 줄인 문장은 안내에서 뺀다. */
-export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
+export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: string) {
   const { allergy } = item;
   const hidden = allergyReasons(item);
   const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
+  if (fitting) notes.unshift(fitting);
   if (allergy.status === "unknown") {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
     return { badge: text ? { isSafe: false, text } : null, notes };
@@ -84,12 +98,23 @@ function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
   if (size.status === "unknown") {
     return size.missingDogParts.length ? "반려견의 치수를 입력해 주세요." : "상품 치수표를 확인해 주세요.";
   }
-  if (size.status === "ambiguous") return "사이즈가 경계에 있어요. 상세 치수를 확인해 주세요.";
+  if (size.status === "ambiguous") {
+    const { closestSizeLabel, chestSlackCm } = size;
+    if (closestSizeLabel && chestSlackCm != null) {
+      const measure = chestSlackCm < 0 ? `가슴 ${-chestSlackCm}cm 부족` : `가슴 여유 ${chestSlackCm}cm`;
+      return `${closestSizeLabel} · ${measure} · 애매`;
+    }
+    return "사이즈가 경계에 있어요. 상세 치수를 확인해 주세요.";
+  }
   if (size.status !== "fit") return null;
 
   const label = size.recommendedSizeLabel ? `${size.recommendedSizeLabel} 사이즈` : "추천 사이즈";
   if (size.availability === "sold_out") return `${label}는 현재 품절이에요.`;
   if (size.availability === "unlinked") return `${label}의 구매 옵션을 확인해 주세요.`;
+  if (size.recommendedSizeLabel && size.chestSlackCm != null) {
+    return [`${size.recommendedSizeLabel} · 가슴 여유 ${size.chestSlackCm}cm · 맞음`,
+      !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
+  }
   const slack = size.limitingPart && size.slackCm != null ? `${parts[size.limitingPart]} ${size.slackCm}cm 여유` : null;
   return [label, slack, !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
 }
@@ -98,7 +123,7 @@ export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
   const reasons: string[] = [];
   const { size, allergy, preferenceChecks } = item;
   for (const code of Object.keys(checks) as (keyof typeof checks)[]) {
-    const status = preferenceChecks[code];
+    const status = preferenceChecks?.[code];
     if (status) reasons.push(checks[code][status]);
   }
   reasons.push(...allergyReasons(item));

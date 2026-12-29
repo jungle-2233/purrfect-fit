@@ -4,6 +4,18 @@ import type { ProductSizeVerdict, SizeVerdict } from "@/entities/product/sizeVer
 /** short: 옷 카드에 넣는 한 줄. 예: "M이 가장 가깝지만 가슴이 8cm 남아요" */
 export type SizeText = { title: string; reason: string | null; short: string };
 
+/** 상품 전체 추천과 독립적으로, 실제 입힌 사이즈의 판정만 안내한다. */
+export function fittingText(result: ProductSizeVerdict, label: string, chest?: number | null, previous = false): SizeText | null {
+  const size = result.sizes.find(s => s.sizeLabel === label);
+  if (!size) return null;
+  const status = { fit: "맞음", ambiguous: "애매", unfit: "안 맞음", unknown: "확인 필요" };
+  const title = `${label} ${status[size.verdict]}`;
+  const basis = chest ? `${previous ? "이전 " : ""}가슴 ${chest}cm` : null;
+  const slack = size.chest.slackCm;
+  const reason = slack == null ? null : slack < 0 ? `가슴 ${-slack}cm 부족` : `가슴 여유 ${slack}cm`;
+  return { title, reason, short: [basis, title, reason].filter(Boolean).join(" · ") };
+}
+
 const PARTS = [
   { key: "neck", label: "목", small: "작아요" },
   { key: "chest", label: "가슴", small: "작아요" },

@@ -84,3 +84,53 @@ body {
     background-image: none;
   }
 }
+
+/* 스크롤 영역에서 내용이 더 있는 쪽(위·아래)만 흐리게 한다. 지원하지 않는 브라우저에는 얇은 스크롤바를 보여 준다. */
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-top-in {
+  from { --fade-top: 0px; }
+  to { --fade-top: 32px; }
+}
+
+@keyframes fade-bottom-out {
+  from { --fade-bottom: 32px; }
+  to { --fade-bottom: 0px; }
+}
+
+.scroll-fade {
+  scroll-padding-block: 32px;
+  scrollbar-color: rgba(74, 47, 39, 0.35) transparent;
+  scrollbar-width: thin;
+}
+
+@supports (animation-timeline: scroll()) {
+  .scroll-fade {
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      transparent,
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      transparent
+    );
+    animation: fade-top-in linear both, fade-bottom-out linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range: 0 32px, calc(100% - 32px) 100%;
+  }
+
+  /* 흐림이 포커스 테두리까지 지우지 않게 한다. */
+  .scroll-fade:focus-visible {
+    mask-image: none;
+    outline-offset: -2px;
+  }
+}

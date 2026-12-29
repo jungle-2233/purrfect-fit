@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+
+test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
+  const chat = { messages: [], table: [
+    { key: "stock", selectedId: "original", cards: [] },
+    { key: "food", selectedId: "a", cards: [{ productId: "b", bucket: "recommended" }] },
+    { key: "coat", selectedId: null, cards: [{ productId: "c", bucket: "needs_check" }] },
+  ] };
+  const restored = restoredPanel(chat, { food: "b", stock: "other", coat: "c" });
+  assert.deepEqual(restored.table.map(row => row.selectedId), ["original", "b", null]);
+  assert.equal(restoredPanel(chat, {}).table[1].selectedId, null);
+  assert.equal(restoredPanel(chat).table[1].selectedId, "a");
+});
 
 test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
   const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
@@ -23,6 +35,19 @@ test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화�
   assert.equal(nextAction({ result: null }), null);
 });
 
+test("애매한 조끼 카드에 가장 가까운 사이즈와 가슴 여유를 표시한다", () => {
+  const size = { status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 };
+  const reasons = (measurement) => cardReasons({
+    size: { ...size, ...measurement }, allergy: { status: "not_applicable" }, preferenceChecks: {},
+  }, true);
+  assert.deepEqual(reasons({}), ["M · 가슴 여유 1cm · 애매"]);
+  assert.deepEqual(reasons({ chestSlackCm: 0 }), ["M · 가슴 여유 0cm · 애매"]);
+  assert.deepEqual(reasons({ chestSlackCm: -1 }), ["M · 가슴 1cm 부족 · 애매"]);
+  assert.match(reasons({ chestSlackCm: null })[0], /상세 치수를 확인/);
+  assert.deepEqual(reasons({ status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3,
+    limitingPart: "back", slackCm: 1 }), ["M · 가슴 여유 3cm · 맞음"]);
+});
+
 test("알레르기 없음과 등록 원료 대조를 구분한다", () => {
   const item = { size: { status: "not_applicable" }, allergy: { status: "safe",
     checkedExclusions: [], registeredStatus: "none" }, preferenceChecks: {} };
@@ -40,6 +65,11 @@ test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드
     limitingPart: "chest", slackCm: 2 }, preferenceChecks: { leg_insertion: "unknown" } };
   assert.match(cardReasons(coat, true).join(" "), /다리.*M.*가슴둘레 2cm/);
   assert.doesNotMatch(cardReasons(coat, true).join(" "), /구매 가능/);
+  const preview = "이전 가슴 40cm · M 애매 · 가슴 여유 1cm";
+  const notes = cardSummary(coat, true, preview).notes;
+  assert.equal(notes[0], preview);
+  assert.match(notes.join(" "), /다리/);
+  assert.doesNotMatch(notes.join(" "), /구매 가능/);
 });
 
 test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 배지로 바꾼다", () => {

@@ -20,12 +20,14 @@ export interface Conversation {
 }
 
 interface Talk {
+  measurements?: ShoppingTurnResponse["measurements"];
   /** 로그인한 사람과 강아지. 다르면 남의 대화이므로 보여 주지 않는다. */
   owner: string | null;
   petId: string | null;
   turn: Turn | null;
   /** 보여 줄 상품 목록. 되묻는 답이 와도 앞에서 찾은 상품은 남는다. */
   panel: ShoppingTurnResponse | null;
+  selectionNotice?: string | null;
   /** panel의 상품을 찾은 질문. 아이 정보가 바뀌면 이 질문을 다시 보낸다. */
   panelText: string;
   conversation: Conversation;
@@ -66,7 +68,7 @@ export function startRequest(): AbortSignal {
 
 export function resetTalk(next: Partial<Talk> = {}) {
   request?.abort();
-  patchTalk({ ...NO_TALK, sessionId: undefined, ...next });
+  patchTalk({ ...NO_TALK, sessionId: undefined, measurements: undefined, selectionNotice: null, ...next });
 }
 
 export function markSending(text: string) {

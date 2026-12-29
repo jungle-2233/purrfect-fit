@@ -12,13 +12,14 @@ export function isMeasure(change: PetChange): change is PetChange & { kind: Meas
   return change.kind in FIELDS;
 }
 
-export function titleOf(change: PetChange): string {
+export function titleOf(change: PetChange & { previousValue?: number }): string {
   if (change.kind === "allergy") return `${change.name} 알레르기`;
   if (change.kind === "weight_loss") return "살이 빠졌어요";
   if (change.kind === "weight_gain") return "살이 쪘어요";
   const { label, unit } = measureOf(change.kind);
-  if (change.isSaved) return `${label} ${change.value}${unit}`;
-  return `${label} ${change.before === null ? "모름" : `${change.before}${unit}`} → ${change.value}${unit}`;
+  const previous = change.previousValue ?? change.before;
+  if (change.isSaved || previous === change.value) return `${label} ${change.value}${unit}`;
+  return `${label} ${previous === null ? "모름" : `${previous}${unit}`} → ${change.value}${unit}`;
 }
 
 /** 카드를 접었을 때 보여 줄 짧은 이름 */

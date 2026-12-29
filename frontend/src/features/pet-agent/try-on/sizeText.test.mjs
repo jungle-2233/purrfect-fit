@@ -1,7 +1,8 @@
 // 실행: node --test src/features/pet-agent/try-on/sizeText.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sizeText, withIeyo } from "./sizeText.ts";
+import * as labels from "./sizeText.ts";
+const { sizeText, withIeyo } = labels;
 
 const part = (verdict, slackCm) => ({ verdict, slackCm });
 const FIT = part("fit", 3);
@@ -11,6 +12,15 @@ const result = (verdict, { recommended = null, closest = null, sizes }) => ({
   recommendedSizeId: recommended && `id-${recommended}`,
   closestSizeId: closest && `id-${closest}`,
   sizes,
+});
+
+test("추천이 L이어도 입힌 M의 실측 전후를 표시한다", () => {
+  const old = size("M", { verdict: "ambiguous", chest: part("ambiguous", 1) });
+  const before = result("fit", { recommended: "L", sizes: [old, size("L")] });
+  assert.equal(labels.fittingText(before, "M", 40, true)?.short, "이전 가슴 40cm · M 애매 · 가슴 여유 1cm");
+  const after = result("fit", { recommended: "M", sizes: [size("M")] });
+  assert.equal(labels.fittingText(after, "M", 38, false)?.short, "가슴 38cm · M 맞음 · 가슴 여유 3cm");
+  assert.equal(labels.fittingText(after, "L", 38, false), null);
 });
 
 test("맞으면 추천 사이즈를 알려 준다", () => {

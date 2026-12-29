@@ -1140,6 +1140,32 @@ def clothing_tag(value, quote, *, negated=True):
             "priority": "required", "negated": negated}
 
 
+@pytest.mark.parametrize(("quote", "value", "valid"), [
+    ("상한을 3만 원으로", "30000", True),
+    ("35,000원까지", "35000", True),
+    ("1.5만원", "15000", True),
+    ("3만 5천원", "35000", True),
+    ("상한을 3만 원으로", "10000", False),
+    ("3만 5천원", "5000", False),
+    ("3,50원", "350", False),
+    ("-5000원", "5000", False),
+    ("2만원에서 3만원", "50000", False),
+])
+def test_budget_change_checks_amount_and_preserves_item(quote, value, valid):
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", quote, set(), {"clothes": "의류"})
+    previous = SearchState(scope=SearchScope(
+        category_code="clothes", query="조끼", traits={"waterproof": True}, budget=20000,
+    ))
+    condition = dict(clothing_tag(value, quote, negated=False), kind="budget")
+    state = prepare_search(context, SearchRequest(conditions=[condition]), previous)
+    assert previous.scope.budget == 20000
+    if valid:
+        assert not state.unresolved_constraint
+        assert state.scope == previous.scope.model_copy(update={"budget": int(value)})
+    else:
+        assert state.unresolved_constraint
+
+
 @pytest.mark.parametrize(("code", "negated", "quote"), [
     ("no_leg_insertion", False, "다리 끼움 없는"),
     ("no_leg_insertion", False, "앞발을 넣을 필요 없는"),
@@ -1216,6 +1242,20 @@ def test_structured_exclusions_survive_new_search_and_category_switch(phrase):
             category={"code": code, "quote": label}), state)
         assert state.scope.excluded_ingredients == (["닭"] if code == "food" else [])
         assert state.scope.budget is None
+
+
+def test_repeated_allergy_exclusion_needs_no_new_quote():
+    pet = _make_pet(allergy_status="has", allergies=[Allergy(name="닭", code="chicken")])
+    context = agent.TurnContext(uuid4(), pet.pet_id, pet.name, "대신 먹일 사료 찾아줘",
+                                set(), {"food": "사료"}, session_pet=pet)
+    condition = {"kind": "ingredient", "value": "닭", "quote": "닭 알레르기",
+                 "negated": True, "priority": "required"}
+    request = SearchRequest(category={"code": "food", "quote": "사료"}, conditions=[condition])
+    state = prepare_search(context, request, SearchState())
+    assert state.scope.category_code == "food" and not state.ingredient_limits
+    for change in [{"value": "소"}, {"negated": False}, {"kind": "budget"}]:
+        with pytest.raises(agent.SearchArgumentError):
+            prepare_search(context, SearchRequest(conditions=[condition | change]), SearchState())
 
 
 def test_inferred_category_cannot_bypass_ingredient_limits():
@@ -1330,8 +1370,9 @@ def test_replace_only_requested_query_and_keep_prior_budget(quote):
         prepare_search(replace(context, message="롱패딩 말고 조끼"), invalid, previous)
 
 
-def test_replace_query_only_with_evidence_and_preserve_limit():
-    ctx = agent.TurnContext(uuid4(), uuid4(), "콩이", "패딩 말고 조끼는?", set(),
+@pytest.mark.parametrize("message", ["패딩 말고 조끼는?", "‘패딩’ 말고 조끼는?", "패딩, 말고 조끼"])
+def test_replace_query_only_with_evidence_and_preserve_limit(message):
+    ctx = agent.TurnContext(uuid4(), uuid4(), "콩이", message, set(),
                             {"clothes": "의류"})
     old = SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩", budget=30000))
     request = SearchRequest(search_quote="조끼", conditions=[
@@ -1521,9 +1562,9 @@ def test_result_cards_follow_selection_and_can_be_empty():
     )
     context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "옷", set(), {})
     for indices in ([2, 0], []):
-        turn = agent.ShoppingTurn(context, agent.SearchState(), 0,
-                                  answer=agent.TurnDraft("", result=result),
-                                  candidates={p.product_id: p for p in result.recommended})
+        turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+        turn.search.answer = agent.TurnDraft("", result=result)
+        turn.search.candidates = {p.product_id: p for p in result.recommended}
         ids = [result.recommended[i].product_id for i in indices]
         output = agent.ShoppingAnswer(action="results", product_ids=ids, reply="확인했어요.")
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
@@ -3189,8 +3230,8 @@ def test_chat_compares_loose_sizes_but_keeps_the_official_verdict(db, first_scre
     assert [p.size.status for p in candidates[:4]] == ["fit", "fit", "fit", "ambiguous"]
     context = agent.TurnContext(pet.user_id, pet.id, pet.name, "옷", set(), {})
     turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
-    turn.answer = agent.TurnDraft("", result=result)
-    turn.candidates = {item.product_id: item for item in candidates}
+    turn.search.answer = agent.TurnDraft("", result=result)
+    turn.search.candidates = {item.product_id: item for item in candidates}
     selected = agent.ShoppingAnswer(action="results", product_ids=[candidates[3].product_id])
     assert agent._visible_candidates(turn)[3] == candidates[3]
     # 최종 조립도 동일한 후보 제한을 지킨다. 검증 실패로 원본 목록이 바뀌면 안 된다.
