@@ -14,9 +14,10 @@ from app.orders.schemas import (
     ReceiptItem,
     ReceiptRead,
 )
-from app.orders.service import OrderCheckout
-from app.products.models import Product
+from app.orders.service import BLOCKED_SALE_STATUSES, OrderCheckout
+from app.products.models import Product, ProductOption
 from app.reviews.models import Review
+from app.seller.models import SellerProductConfig
 
 PAGE_SIZE = 10
 
@@ -84,15 +85,28 @@ def list_orders(db: Session, user_id: UUID, before: UUID | None) -> OrderHistory
     page = orders[:PAGE_SIZE]
     items: dict[UUID, list[OrderHistoryItem]] = {order.id: [] for order in page}
     rows = db.execute(
-        select(OrderItem, Product.s3_key, Review.id)
+        select(OrderItem, Product, ProductOption, SellerProductConfig.sale_status, Review.id)
         .join(Product, Product.id == OrderItem.product_id)
+        .join(ProductOption, ProductOption.id == OrderItem.option_id)
+        .outerjoin(SellerProductConfig, SellerProductConfig.product_id == Product.id)
         .outerjoin(Review, Review.order_item_id == OrderItem.id)
         .where(OrderItem.order_id.in_(items))
         .order_by(OrderItem.id)
     )
-    for item, key, review_id in rows:
+    for item, product, option, sale_status, review_id in rows:
+        # 주문할 때의 검사(service._check_items)와 같은 기준이다
+        can_buy = (
+            product.is_active
+            and option.is_active
+            and option.stock > 0
+            and sale_status not in BLOCKED_SALE_STATUSES
+        )
         items[item.order_id].append(
-            OrderHistoryItem(**_item(item, key).model_dump(), review_id=review_id)
+            OrderHistoryItem(
+                **_item(item, product.s3_key).model_dump(),
+                review_id=review_id,
+                is_sold_out=not can_buy,
+            )
         )
     return OrderHistoryPage(
         orders=[

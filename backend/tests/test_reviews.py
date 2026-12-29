@@ -249,7 +249,8 @@ def test_delete_removes_the_review_and_frees_the_purchase(client, db, user):
     assert write(client, item, pet_id).status_code == 201
 
 
-def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
+def test_my_purchases_show_which_ones_already_have_a_review(client, db, user, monkeypatch):
+    monkeypatch.setattr(settings, "image_base_url", "https://cdn.example.com")
     item = buy(db, user)
     buy(db, add_user(db))  # 남의 구매는 보이지 않는다
     # 한국 시간으로는 12월 2일 0시 30분이다. 날짜는 보호자가 본 한국 날짜로 나와야 한다
@@ -263,6 +264,7 @@ def test_my_purchases_show_which_ones_already_have_a_review(client, db, user):
             "productId": str(item.product_id),
             "name": "겨울 패딩",
             "option": "M",
+            "imageUrl": "https://cdn.example.com/a",
             "purchasedOn": "2026-12-02",
             "status": "delivered",
             "reviewId": None,
@@ -501,3 +503,32 @@ def test_order_history_shows_status_and_review_without_delivery_info(client, db,
     [row] = order["items"]
     assert (row["orderItemId"], row["status"]) == (str(item.id), "delivered")
     assert row["reviewId"] == review_id
+
+
+def test_order_history_tells_when_the_bought_option_cannot_be_bought_again(client, db, user):
+    item = buy(db, user)
+    product, option = db.get(Product, item.product_id), db.get(ProductOption, item.option_id)
+    store = SellerStore(store_name="테스트")
+    db.add(store)
+    db.flush()
+    config = SellerProductConfig(product_id=product.id, store_id=store.id, sale_status="on_sale")
+
+    def is_sold_out():
+        db.commit()
+        return client.get("/api/orders").json()["orders"][0]["items"][0]["isSoldOut"]
+
+    assert not is_sold_out()  # 판매자 설정이 없는 상품
+    db.add(config)
+    assert not is_sold_out()
+    for row, field, blocked in [
+        (option, "stock", 0),
+        (option, "is_active", False),
+        (product, "is_active", False),
+        (config, "sale_status", "sold_out"),
+        (config, "sale_status", "pending_review"),
+    ]:
+        before = getattr(row, field)
+        setattr(row, field, blocked)
+        assert is_sold_out(), (field, blocked)
+        setattr(row, field, before)
+    assert not is_sold_out()
