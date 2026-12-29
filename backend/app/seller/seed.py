@@ -10,6 +10,7 @@ from app.core.db import engine, import_models
 from app.orders.models import Order, OrderItem
 from app.products.aliases import sync_aliases
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.products.service import read_with_saved_aliases
 from app.reviews.models import Review
 from app.seller.models import (
     SellerAiInspection,
@@ -370,15 +371,11 @@ def ensure_seller_seed(db: Session) -> None:
     )
     db.flush()
 
-    # 원료
+    # 원료. 하나라도 빠지면 알레르기 판정이 "안전"으로 잘못 나오므로 원문에서 모두 읽는다
     db.add_all(
-        [
-            ProductIngredient(product_id=food.id, ingredient_code="salmon", raw_name="연어"),
-            ProductIngredient(
-                product_id=food.id, ingredient_code="sweet_potato", raw_name="고구마"
-            ),
-            ProductIngredient(product_id=snack.id, ingredient_code="chicken", raw_name="닭가슴살"),
-        ]
+        ProductIngredient(product_id=product.id, **row._asdict())
+        for product in (food, snack)
+        for row in read_with_saved_aliases(db, product.raw_ingredients)
     )
 
     # AI Draft Spec Cells

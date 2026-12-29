@@ -55,3 +55,29 @@ test("담아 둔 금액과 고른 상품을 더해 무료배송까지 남은 금
 test("옷은 입혀 보고, 먹는 상품은 먹여 보고, 나머지는 상세만 본다", () => {
   assert.deepEqual(["clothes", "food", "snack", "health", "outdoor"].map(previewOf), ["wear", "eat", "eat", "eat", null]);
 });
+
+test("직접 고른 착용 옵션만 담고 색상 누락이나 품절이면 대체하지 않는다", () => {
+  const options = [option("핑크 M", "m"), option("블루 M", "m"), option("핑크 L", "l", 0)];
+  assert.equal(optionToAdd(options, "m", "블루 M"), options[1]);
+  assert.equal(optionToAdd(options, "m"), null);
+  assert.equal(optionToAdd(options, "m", "핑크 L"), null);
+  assert.equal(optionToAdd(options, "m", "없는색 M"), null);
+});
+
+test("색상을 고른 옷과 추천 사료, 확인 후 선택한 간식은 각자 맞는 옵션으로 함께 담는다", () => {
+  const food = { productId: "food", category: "food", isSoldOut: false, size: { recommendedSizeId: null } };
+  const result = {
+    recommended: [cloth("coat", "m", "available"), food],
+    needsCheck: [{ ...food, productId: "snack", category: "snack" }],
+  };
+  const options = {
+    coat: [option("핑크 M", "m"), option("블루 M", "m")],
+    food: [option("1kg", null)],
+    snack: [option("70g", null)],
+  };
+  const selections = new Map([["coat", "블루 M"]]);
+  const chosen = pickable(result).map(({ productId, size }) =>
+    optionToAdd(options[productId], size.recommendedSizeId, selections.get(productId))?.optionId);
+  assert.deepEqual(chosen, ["블루 M", "1kg", "70g"]);
+  assert.equal(optionToAdd(options.coat, "m", ""), null);
+});

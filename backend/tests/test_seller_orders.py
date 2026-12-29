@@ -272,6 +272,9 @@ def test_order_lifecycle_multistore_isolation_and_partial_shipment(db_session: S
                 str(opt_a2.id),
             }
             assert order_data["orderCode"].startswith("ORD-261226-")
+            # 구매자 화면에 보이는 번호 전체로 검색해도 그 주문만 나와야 한다.
+            found = client_a.get("/api/seller/orders", params={"q": order_data["orderCode"]})
+            assert [o["orderId"] for o in found.json()["orders"]] == [order_data["orderId"]]
 
             # 부분 발송 데드락 없이 shipping 품목을 먼저 배송 완료할 수 있다.
             deliver_res = client_a.post(

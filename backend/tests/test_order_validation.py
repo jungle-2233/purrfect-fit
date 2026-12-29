@@ -812,6 +812,8 @@ def test_order_api_receipt_and_recovery(order_api, db, selection):
     receipt = response.json()
     assert receipt["subtotal"] == 21000 and receipt["total"] == 24000
     assert receipt["phone"] == "01012345678"
+    [listed] = client.get("/api/orders").json()["orders"]
+    assert receipt["orderCode"] == listed["orderCode"]
     item = receipt["items"][0]
     assert item["status"] == "new" and item["imageUrl"] and item["quantity"] == 2
     assert client.post("/api/orders", json=body).json() == receipt
@@ -845,3 +847,46 @@ def test_shipping_threshold():
 
     assert shipping_fee(49999) == 3000
     assert shipping_fee(50000) == 0
+
+
+def test_color_options_keep_history_and_deduct_only_selected_stock(db, buyer, checkout):
+    from app.products.backfill_colors import TARGETS, split_colors
+    from app.products.seed import load_products, seed_products
+    from app.products.service import get_product
+
+    rows = [p for p in load_products() if p.source_product_id in TARGETS]
+    assert len(rows) == 4
+    for row in rows:
+        row.product_id = uuid4()
+        old = row.model_copy(deep=True)
+        old.options = old.options[:3]
+        for label, opt in zip("SML", old.options, strict=True):
+            opt.name = label
+            opt.stock = 10
+        seed_products(db, [old])
+        previous = get_product(db, row.product_id).options
+        assert split_colors(db, row) == len(row.options)
+        assert split_colors(db, row) == 0
+        detail = get_product(db, row.product_id)
+        assert [o.name for o in detail.options] == [o.name for o in row.options]
+        for before in previous:
+            assert not db.get(ProductOption, before.option_id).is_active
+            group = [o for o in detail.options if o.name.endswith(" " + before.name)]
+            assert sum(o.stock for o in group) == before.stock
+            assert all(o.size_id == before.size_id for o in group)
+        picked = detail.options[3]
+        db.commit()
+        buyer.create(
+            checkout,
+            [OrderSelection(row.product_id, picked.option_id, 1, row.price)],
+            idempotency_key=uuid4(),
+            calculate_shipping=lambda _: 0,
+        )
+        db.expire_all()
+        assert (
+            db.scalar(select(OrderItem.option).filter_by(option_id=picked.option_id)) == picked.name
+        )
+        for o in detail.options:
+            assert db.get(ProductOption, o.option_id).stock == o.stock - int(
+                o.option_id == picked.option_id
+            )

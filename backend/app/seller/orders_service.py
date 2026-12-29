@@ -8,6 +8,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.orders.models import Order, OrderItem
+from app.orders.service import build_order_code
 from app.seller.orders_schemas import (
     SellerOrderCountsSchema,
     SellerOrderItemSchema,
@@ -17,7 +18,7 @@ from app.seller.orders_schemas import (
     ShipOrderRequest,
     UpdateOrderTrackingRequest,
 )
-from app.seller.service import KST, build_order_status_subquery, owned_product_ids_select
+from app.seller.service import build_order_status_subquery, owned_product_ids_select
 
 VALID_ORDER_STATUSES = frozenset({"new", "preparing", "shipping", "delivered"})
 TRACKING_NUMBER_PATTERN = re.compile(r"^[0-9-]{8,20}$")
@@ -44,16 +45,6 @@ def _validate_tracking_fields(carrier: str, tracking_number: str) -> tuple[str, 
 
 def _escape_like_pattern(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
-
-
-def _build_order_code(order: Order) -> str:
-    created_utc = (
-        order.created_at.astimezone(UTC)
-        if order.created_at.tzinfo is not None
-        else order.created_at.replace(tzinfo=UTC)
-    )
-    created_kst = created_utc.astimezone(KST)
-    return f"ORD-{created_kst.strftime('%y%m%d')}-{str(order.id).split('-')[0].upper()}"
 
 
 def _derive_order_status(items: list[OrderItem]) -> str:
@@ -122,7 +113,7 @@ def _to_order_schema(
 
     return SellerOrderSchema(
         order_id=order.id,
-        order_code=_build_order_code(order),
+        order_code=build_order_code(order),
         created_at=order.created_at,
         status=derived_status,  # type: ignore[arg-type]
         is_partial_store_order=is_partial_store_order,
@@ -203,6 +194,7 @@ def get_seller_orders(
     query_text = q.strip() if q else ""
     if query_text:
         pattern = f"%{_escape_like_pattern(query_text)}%"
+        # build_order_code와 같은 형식이어야 화면의 번호로 찾을 수 있다
         order_code_expr = func.upper(
             func.concat(
                 "ORD-",

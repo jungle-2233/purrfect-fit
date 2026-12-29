@@ -497,9 +497,15 @@ def test_order_history_is_mine_newest_first_and_continues_after_ten(client, db, 
 def test_order_history_shows_status_and_review_without_delivery_info(client, db, user):
     item = buy(db, user)
     review_id = write(client, item, add_pet(client)).json()["reviewId"]
+    # 한국은 이미 28일이다. 번호의 날짜는 한국 날짜여야 한다
+    db.get(Order, item.order_id).created_at = datetime(2026, 12, 27, 15, 30, tzinfo=UTC)
+    db.commit()
 
     [order] = client.get("/api/orders").json()["orders"]
-    assert order.keys() == {"orderId", "createdAt", "subtotal", "shipping", "total", "items"}
+    assert order.keys() == {
+        "orderId", "orderCode", "createdAt", "subtotal", "shipping", "total", "items"
+    }
+    assert order["orderCode"] == f"ORD-261228-{order['orderId'][:8].upper()}"
     [row] = order["items"]
     assert (row["orderItemId"], row["status"]) == (str(item.id), "delivered")
     assert row["reviewId"] == review_id
