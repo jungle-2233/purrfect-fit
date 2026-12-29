@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { ProductDialogButton } from "../components/ProductDialog";
+import { ColorMenu } from "./ColorMenu";
 import type { useTryOn } from "./useTryOn";
 
 const PILL = "shadow-pawfit-sm flex w-max max-w-full rounded-[26px] bg-white";
@@ -27,7 +28,7 @@ function TakeOffButton() {
 
 /** 강아지 아래에서 입은 옷의 사이즈·색상을 바꾸고 벗기는 알약. 안내는 필요할 때만 아래에 한 줄 나온다. */
 export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
-  const { productId, colors, color, sizeText, isDressing, failure } = tryOn;
+  const { productId, colors, sizeText, isDressing, failure } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit; // 불러오는 동안은 앞에 입은 옷이다
 
   if (failure) {
@@ -45,17 +46,17 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
   if (!outfit) return <MessagePill action={<TakeOffButton />}>옷을 입히는 중이에요</MessagePill>;
 
   const { name, sizes, sizesGuessed } = outfit.item;
-  const isManyColors = colors.length > 2;
   const note = isDressing ? "옷을 입히는 중이에요"
     : sizesGuessed && !sizeText?.reason ? "사이즈표가 없어 크기는 예시예요"
     : sizeText?.short;
 
   return (
-    <div role="group" aria-label="입혀 본 옷" className="flex max-w-full flex-col items-center gap-1.5 text-[14px]">
-      <ProductDialogButton key={productId} productId={productId} className="h-6 max-w-full truncate font-semibold text-foreground hover:underline">
+    <div role="group" aria-label="입혀 본 옷" className="group/bar flex max-w-full flex-col items-center gap-1.5 text-[14px]">
+      {/* 색상을 펼치면 이름 자리를 덮으므로, 옆으로 잘려 보이지 않게 이름을 잠깐 숨긴다. */}
+      <ProductDialogButton key={productId} productId={productId} className="h-6 max-w-full truncate font-semibold text-foreground hover:underline group-has-[[aria-expanded=true]]/bar:invisible">
         {name}
       </ProductDialogButton>
-      <div className={`${PILL} items-center gap-2 p-1`}>
+      <div className={`${PILL} relative items-center gap-1 p-1`}>
         <div role="group" aria-label="사이즈" className="flex min-w-0 flex-wrap items-center gap-1">
           {sizes.map(({ sizeLabel }) => (
             <button
@@ -74,24 +75,7 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
         {colors.length > 1 && (
           <>
             {DIVIDER}
-            {/* 색상이 셋 이상이면 알약이 길어지지 않게 작은 원을 두 줄로 놓는다. */}
-            <div role="group" aria-label="색상" className="grid shrink-0 gap-1"
-              style={{ gridTemplateColumns: `repeat(${isManyColors ? Math.ceil(colors.length / 2) : colors.length}, auto)` }}>
-              {colors.map((option) => (
-                <button
-                  key={option.color}
-                  type="button"
-                  aria-label={option.color}
-                  title={option.color}
-                  aria-pressed={option.color === color}
-                  onClick={() => tryOn.pickColor(option.color)}
-                  style={{ backgroundColor: option.hex }}
-                  className={`rounded-full ${isManyColors ? "size-5" : "size-8"} ${
-                    option.color === color ? "border-2 border-brand shadow-[inset_0_0_0_2px_white]" : "border border-black/10"
-                  }`}
-                />
-              ))}
-            </div>
+            <ColorMenu key={productId} tryOn={tryOn} />
           </>
         )}
         {DIVIDER}
