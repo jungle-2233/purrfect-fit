@@ -172,7 +172,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
                 : { answer: answer!, ids: (now?.ids ?? ids).filter((id) => !added.some(({ productId }) => productId === id)) });
               showAdded(added);
             }}
-            className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
+            className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-surface-muted disabled:text-foreground-muted"
           >
             {prompt || (chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요")}
           </button>
