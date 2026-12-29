@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { BoxIcon } from "@/components/icons";
 import { LoginCard } from "@/components/LoginCard";
 import { useConfirm } from "@/components/useConfirm";
+import { toastAction, useToast } from "@/components/useToast";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMyOrders } from "../hooks/useMyOrders";
 import type { OrderedItem } from "../types";
@@ -16,16 +18,20 @@ export function OrderList() {
   const { confirm, dialog } = useConfirm();
   const dogState = useDogProfile();
   const hasDog = dogState.status === "ready" && dogState.dog !== null;
-  const [message, setMessage] = useState("");
+  const { showToast, hideToast, toast } = useToast();
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   async function receive({ id }: OrderedItem) {
-    if (!(await confirm("상품을 받으셨나요? 구매확정은 되돌릴 수 없어요.", "구매확정"))) return;
+    if (!(await confirm("상품을 받으셨나요?", "구매확정", {
+      detail: "구매확정은 되돌릴 수 없어요.", cancelLabel: "아직이에요", icon: <BoxIcon className="size-[22px]" />,
+    }))) return;
     try {
       await receiveItem(id);
-      setMessage(hasDog ? "구매를 확정했어요. 이제 후기를 쓸 수 있어요." : "구매를 확정했어요. 아이 프로필을 등록하면 후기를 쓸 수 있어요.");
+      showToast("구매를 확정했어요", hasDog
+        ? { detail: "이제 후기를 쓸 수 있어요", action: <Link href="/my-page/reviews" className={toastAction}>후기 쓰기</Link> }
+        : { detail: "아이 프로필을 등록하면 후기를 쓸 수 있어요" });
     } catch {
-      setMessage("구매를 확정하지 못했어요. 다시 눌러 주세요.");
+      showToast("구매를 확정하지 못했어요", { tone: "failed", detail: "잠시 뒤 다시 눌러 주세요" });
     }
   }
 
@@ -33,9 +39,9 @@ export function OrderList() {
     setIsLoadingMore(true);
     try {
       await loadMore();
-      setMessage("");
+      hideToast();
     } catch {
-      setMessage("주문을 더 불러오지 못했어요. 다시 눌러 주세요.");
+      showToast("주문을 더 불러오지 못했어요", { tone: "failed", detail: "잠시 뒤 다시 눌러 주세요" });
     }
     setIsLoadingMore(false);
   }
@@ -53,13 +59,12 @@ export function OrderList() {
         </section>
       )}
       {state.status === "ready" && state.orders.map((order) => <OrderCard key={order.orderId} order={order} onReceive={receive} />)}
-      {/* 목록 아래쪽을 보다가 눌러도 결과가 보이게 화면 아래에 붙인다. */}
-      <p role="status" className={message ? "sticky bottom-4 rounded-[10px] bg-(--notice) px-4 py-3 text-sm font-bold text-(--brand)" : "sr-only"}>{message}</p>
       {state.status === "ready" && state.hasMore && (
         <button type="button" disabled={isLoadingMore} onClick={showMore} className={`${rowAction} justify-self-center bg-white`}>
           {isLoadingMore ? "불러오는 중" : "더 보기"}
         </button>
       )}
+      {toast}
       {dialog}
     </MyPageFrame>
   );

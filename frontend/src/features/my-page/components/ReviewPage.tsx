@@ -5,6 +5,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { LoginCard } from "@/components/LoginCard";
 import { ReviewPhotos } from "@/components/ReviewPhotos";
+import { TrashIcon } from "@/components/icons";
 import { useConfirm } from "@/components/useConfirm";
 import { useToast } from "@/components/useToast";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
@@ -106,7 +107,7 @@ export function ReviewPage() {
     flushSync(() => {
       setWriting(null);
       setTab("written");
-      showToast(failed ? `후기를 등록했어요. 사진 ${failed}장은 올리지 못했어요.` : "후기를 등록했어요.");
+      showToast("후기를 등록했어요", failed ? { tone: "partial", detail: `사진 ${failed}장은 올리지 못했어요` } : undefined);
     });
     document.getElementById("tab-written")?.focus();
   }
@@ -116,18 +117,20 @@ export function ReviewPage() {
     const failed = await editReview(review.id, { answers, rating, content: text.trim() || null }, removed, added);
     flushSync(() => {
       setEditing(null);
-      showToast(failed ? `후기를 고쳤어요. 사진 ${failed}장은 바꾸지 못했어요.` : "후기를 고쳤어요.");
+      showToast("후기를 고쳤어요", failed ? { tone: "partial", detail: `사진 ${failed}장은 바꾸지 못했어요` } : undefined);
     });
     document.getElementById("tab-written")?.focus();
   }
 
   async function remove({ id }: MyReview) {
-    if (!(await confirm("이 후기를 지울까요? 지우면 되돌릴 수 없어요.", "지우기"))) return;
+    if (!(await confirm("이 후기를 지울까요?", "지우기", {
+      detail: "지우면 되돌릴 수 없어요.", cancelLabel: "그대로 두기", icon: <TrashIcon className="size-[22px]" />, isDanger: true,
+    }))) return;
     try {
       await removeReview(id);
-      showToast("후기를 지웠어요. 이 상품의 후기를 다시 쓸 수 있어요.");
+      showToast("후기를 지웠어요", { detail: "이 상품의 후기를 다시 쓸 수 있어요" });
     } catch {
-      showToast("후기를 지우지 못했어요. 다시 눌러 주세요.");
+      showToast("후기를 지우지 못했어요", { tone: "failed", detail: "잠시 뒤 다시 눌러 주세요" });
     }
     document.getElementById("tab-written")?.focus();
   }

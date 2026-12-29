@@ -23,7 +23,7 @@ const FIVE = "lg:w-[calc((100%-32px)/5)]"; // 넓은 화면에서는 사이 간�
 
 function Look({ photo, label, title, isOn, onPick }: LookProps) {
   return (
-    <li className={`shrink-0 snap-start ${FIVE}`}>
+    <li className={`shrink-0 snap-start first:ml-auto last:mr-auto ${FIVE}`}>
       <button
         type="button"
         aria-pressed={isOn}
@@ -64,14 +64,14 @@ export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: Clo
       {/* 폭은 아래 입력칸과 같다. 넘치면 화살표나 손으로 넘긴다. 넓은 화면은 화살표가 바깥에 있고, 좁은 화면은 화살표가 겹치는 끝을 흐리게 한다. */}
       <ul
         ref={listRef}
-        className={`mx-auto flex w-fit max-w-full snap-x scroll-px-14 gap-2 lg:scroll-px-1 overflow-x-auto scroll-smooth p-1 [scrollbar-width:none] motion-reduce:scroll-auto ${
+        className={`mx-auto flex w-fit max-w-full lg:w-full snap-x scroll-px-14 gap-2 lg:scroll-px-1 overflow-x-auto scroll-smooth p-1 [scrollbar-width:none] motion-reduce:scroll-auto ${
           canGo.back ? "max-lg:mask-l-from-[calc(100%-84px)] max-lg:mask-l-to-[calc(100%-40px)]" : ""} ${
           canGo.next ? "max-lg:mask-r-from-[calc(100%-84px)] max-lg:mask-r-to-[calc(100%-40px)]" : ""}`}
       >
         {clothes === "loading" && Array.from({ length: 5 }, (_, index) => (
           <li key={index} aria-hidden className={`skeleton-shimmer h-[76px] w-[150px] shrink-0 rounded-[22px] ${FIVE}`} />
         ))}
-        {clothes.length === 0 && <li className="flex h-[76px] items-center px-3 text-[14px] text-foreground-muted">{emptyText}</li>}
+        {clothes.length === 0 && <li className="mx-auto flex h-[76px] items-center px-3 text-[14px] text-foreground-muted">{emptyText}</li>}
         {clothes !== "loading" && clothes.map(({ productId, name, brand, imageUrl }) => (
           <Look key={productId} photo={imageUrl} label={shortName(name, brand)} title={name.replaceAll("\n", " ")}
             isOn={productId === wornProductId} onPick={() => onTryOn(productId)} />

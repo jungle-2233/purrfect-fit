@@ -10,6 +10,7 @@ import { unit } from "./surface.js";
 
 const AROUND = 72; // 다리를 도는 칸 수. 방향 0 = 바깥쪽, 0.25 = 앞쪽, 0.5 = 안쪽, 0.75 = 뒤쪽
 const DOWN = 34; // 솔기에서 바지 끝까지의 줄 수
+const LAP = 4; // 바지의 위쪽 끝이 몸판 밑단 밑으로 들어가는 줄 수. 딱 맞대면 밑단이 물결칠 때 솔기 틈으로 털과 살이 비친다
 const FOLD = 2; // 끝을 안으로 접는 줄 수
 const TOP = COLS / 2; // 등 가운데 칸
 const TAIL = 5; // 꼬리 양옆으로 비워 두는 칸 수
@@ -77,8 +78,9 @@ function makeLeg(body, side, item, size, { rows: ROWS, spot, thick, fabric, tigh
         e = (ROWS - 1) * COLS + col,
         p = spot(e),
         over = spot(e, 0.004),
+        lap = spot(e - LAP * COLS, -(thick * 0.9 + 0.001)),
         [s, q] = body.polar(...p);
-      return { p, up: unit(over.map((v, k) => v - p[k])), s: clamp(s, 0, body.total), c: q };
+      return { p, lap, up: unit(over.map((v, k) => v - p[k])), s: clamp(s, 0, body.total), c: q };
     },
     hem = Array.from({ length: Math.round(TOP * GROIN) - TAIL + 1 }, (_, k) => at(TOP - TAIL - k)),
     slit = SLIT.map(([x, y, z]) => pushed(body.at([x * side, y, z]))),
@@ -107,6 +109,7 @@ function makeLeg(body, side, item, size, { rows: ROWS, spot, thick, fabric, tigh
           [a, b] = [hem[k], hem[k + 1]];
         return {
           p: a.p.map((v, i) => mix(v, b.p[i], t)),
+          lap: a.lap.map((v, i) => mix(v, b.lap[i], t)),
           up: unit(a.up.map((v, i) => mix(v, b.up[i], t))),
           s: mix(a.s, b.s, t),
           c: a.c,
@@ -132,7 +135,7 @@ function makeLeg(body, side, item, size, { rows: ROWS, spot, thick, fabric, tigh
     legAround = legs.aroundShare ? (legs.aroundShare * size.chestCm) / 100 : 0,
     whole = { pos: [], uv: [], edge: [], binds: [] },
     weigh = weigher(body, found);
-  const rows = [ring.map(({ p, up }) => p.map((v, k) => v - up[k] * (thick * 0.8 + 0.001)))];
+  const rows = [ring.map(({ p, up, lap }) => lap ?? p.map((v, k) => v - up[k] * (thick * 0.8 + 0.001)))];
   for (let i = 0; i <= DOWN + FOLD; i++) {
     const over = Math.max(0, i - DOWN),
       t = clamp(i / DOWN, 0, 1);
