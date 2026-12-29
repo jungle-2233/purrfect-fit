@@ -19,7 +19,8 @@ export function AddToCartButton({ productId, option, name, label, className }: P
         disabled={!ready}
         aria-busy={pending}
         onClick={async () => {
-          if (await add()) showAdded();
+          const line = await add();
+          if (line) showAdded([line]);
         }}
         className={className}
       >

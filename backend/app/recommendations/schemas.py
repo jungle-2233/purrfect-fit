@@ -134,6 +134,8 @@ class FirstScreenProduct(ApiModel):
     tags: list[str] = Field(default_factory=list)
     is_shoes: bool = False
     check: str | None = None  # 사기 전에 확인할 것. 없으면 null
+    # 넣으면 사이즈를 판정할 수 있는 아이 치수. 상품 치수도 모자라면 넣어도 소용없어 비운다
+    missing_dog_parts: list[str] = Field(default_factory=list)
 
 
 class FirstScreenView(ApiModel):
