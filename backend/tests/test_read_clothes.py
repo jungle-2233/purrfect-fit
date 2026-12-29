@@ -53,12 +53,23 @@ def ai(monkeypatch):
     """answers에 넣은 답을 차례로 돌려준다. 부품을 묻는 질문에는 늘 같은 답을 한다.
 
     사진이 여러 장이면 동시에 물어서 묻는 차례가 그때그때 다르다. 그때는 (쪽, 답)으로 넣는다.
+    튀어나온 부품의 답은 (쪽, {"parts": […]})로 넣고, 안 넣으면 없다고 답한다.
     """
     answers = []
+
+    def next_raised(info):
+        for at, answer in enumerate(answers):
+            if isinstance(answer, tuple) and "parts" in answer[1]:
+                if info.instructions == read_clothes.RAISED[answer[0]].strip():
+                    del answers[at]
+                    return answer[1]
+        return {"parts": []}
 
     def next_answer(info):
         for at, answer in enumerate(answers):
             side, told = answer if isinstance(answer, tuple) else (None, answer)
+            if "parts" in told:
+                continue
             if side is None or info.instructions == read_clothes.PLACES[side].strip():
                 del answers[at]
                 return told
@@ -66,10 +77,12 @@ def ai(monkeypatch):
 
     def reply(_messages, info):
         tool = info.output_tools[0]
-        is_details = "kind" in tool.parameters_json_schema["properties"]
-        return ModelResponse(
-            parts=[ToolCallPart(tool.name, DETAILS if is_details else next_answer(info))]
-        )
+        asked = tool.parameters_json_schema["properties"]
+        if "kind" in asked:
+            answer = DETAILS
+        else:
+            answer = next_raised(info) if "parts" in asked else next_answer(info)
+        return ModelResponse(parts=[ToolCallPart(tool.name, answer)])
 
     model = FunctionModel(reply)
     monkeypatch.setattr(read_clothes, "resolve_photo_model", lambda: (model, "fake"))
@@ -153,6 +166,45 @@ def test_belly_hem_at_the_bottom_is_asked_once_more(ai):
     assert (reading.belly.boxes[1].box, ai) == (inside, [])
 
 
+def raised(what="wing", box=(300, 400, 480, 520), **more):
+    left, top, right, low = box
+    return {"what": what, "on": "body", "fluffy": False, "box_2d": [top, left, low, right]} | more
+
+
+def test_raised_parts_are_read_from_each_flat_photo(ai):
+    belly = places(boxes=(("body", BODY), ("inside", [300, 700, 700, 920])))
+    ai += [
+        ("back", places()),
+        ("belly", belly),
+        (
+            "back",
+            {"parts": [raised(), raised("ball", (400, 60, 460, 120), on="hood", fluffy=True)]},
+        ),
+        ("belly", {"parts": [raised("button", (490, 300, 520, 330))]}),
+    ]
+    reading = asyncio.run(read_clothes.read_photos({"back": PHOTO, "belly": PHOTO}))
+    assert [part.model_dump() for part in reading.back.raised] == [
+        {"what": "wing", "on": "body", "fluffy": False, "box": [300, 400, 480, 520]},
+        {"what": "ball", "on": "hood", "fluffy": True, "box": [400, 60, 460, 120]},
+    ]
+    assert [part.what for part in reading.belly.raised] == ["button"]
+
+
+def test_broken_raised_parts_are_dropped(ai):
+    upside_down, outside = raised(box=(300, 520, 480, 400)), raised(box=(300, 400, 480, 1200))
+    ai += [("back", places()), ("back", {"parts": [upside_down, outside, raised("toy")]})]
+    reading = asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+    assert [part.what for part in reading.back.raised] == ["toy"]
+
+
+def test_clothes_are_read_without_raised_parts_when_the_answer_is_wrong(ai):
+    wrong = ("back", {"parts": [raised("spaceship")]})
+    ai += [("back", places()), wrong, wrong]
+    reading = asyncio.run(read_clothes.read_photos({"back": PHOTO}))
+    assert reading.back.raised == []
+    assert reading.back.points["neck_middle"] == [500, 120]
+
+
 def test_wrong_twice_fails(ai):
     ai += [places({})] * 2
     with pytest.raises(AiCallError):
@@ -231,10 +283,14 @@ def test_measure_compares_with_the_answer(ai, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(measure, "views_of", views_of)
     (tmp_path / "back.jpg").write_bytes(PHOTO.data)
     reading = {"back": lines, "details": details | {"sleeves": True}}
-    told = {"photos": {"back": "back.jpg"}, "reading": reading}
+    parts = [{"what": what, "box": [300, 400, 480, 520]} for what in ("wing", "ball")]
+    told = {"photos": {"back": "back.jpg"}, "reading": reading, "raised": {"back": parts}}
     (tmp_path / "티.json").write_text(json.dumps(told), encoding="utf-8")
-    ai.append(places())
+    ai += [places(), ("back", {"parts": [raised(box=(310, 400, 480, 530)), raised("bow")]})]
     asyncio.run(measure._main(tmp_path, ["티"], tmp_path / "answers"))
-    assert "티: back 100%, 틀린 부품: sleeves" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert "티: back 100%, 틀린 부품: sleeves" in shown
+    assert "찾음 wing / 빠뜨림 ball / 정답에 없음 bow" in shown
+    assert "2개 가운데 1개 찾음, 정답에 없는 것 1개" in shown
     saved = json.loads((tmp_path / "answers" / "티.json").read_text(encoding="utf-8"))
     assert saved["back"]["points"] == BACK

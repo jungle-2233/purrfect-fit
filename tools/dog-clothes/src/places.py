@@ -10,6 +10,7 @@ import numpy as np
 from cover import see_through
 from doubt import check_faces
 from landmarks import hanging_quad, trace_face, trace_side
+from raised import raised_details
 from settle import settle
 from silhouette import GARMENT
 from snap import Picture
@@ -25,7 +26,7 @@ ON_BODY = 0.5  # 네모가 몸판에 이만큼 들어가야 몸판을 가린 것
 def fill(reading, photos):
     """점과 네모로 적힌 reading을 선과 꼭짓점으로 적힌 것(0~1000)으로 바꾼다.
 
-    reading = { back, belly 또는 side: { points: { 이름: [x, y] }, boxes: [{ label, box }] }, details }
+    reading = { back, belly 또는 side: { points: { 이름: [x, y] }, boxes: [{ label, box }], raised: [{ what, on, box, fluffy }] }, details }
     자리는 square_view로 넓힌 사진에서 짚은 값이고, 네모는 [왼쪽, 위, 오른쪽, 아래]다. 이름은 백엔드의 prompts.py에 있다.
     """
     told = reading["details"]
@@ -51,6 +52,7 @@ class Spots:
             for part, box in zip(read["boxes"], _upright(read["boxes"], self.picture, photo))
         ]
         self.boxes = dict(reversed(self.every))  # 같은 이름이 여럿이면 먼저 적은 것
+        self.raised = read.get("raised") or []  # 입체 부품. raised.py가 읽는다
         self.collar = self.belly = None  # 옆모습 사진에서 settle_side.py가 찾은 긴 목의 끝과 배의 선
 
     def within(self, name, spots):
@@ -193,7 +195,10 @@ def _details(told, spots, made, main):
     details["edges"] = [
         edge for trim in told["trims"] if (edge := _trim(trim, spots, made, main, bool(told["legs"])))
     ]
-    return details
+    raised = raised_details(spots, told)
+    if details["hood"] and "earBox" in raised:
+        details["hood"]["earBox"] = raised.pop("earBox")
+    return details | raised
 
 
 def _hood(told, front, main):

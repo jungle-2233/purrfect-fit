@@ -17,8 +17,16 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 
 from app.core.ai import AiCallError, resolve_photo_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
-from app.product_models.patience import patiently
-from app.product_models.prompts import DETAILS, KINDS, LOOK, PICK, PICK_AGAIN, PLACES
+from app.product_models.patience import is_misread, is_rejected, patiently
+from app.product_models.prompts import (
+    DETAILS,
+    KINDS,
+    LOOK,
+    PICK,
+    PICK_AGAIN,
+    PLACES,
+    RAISED,
+)
 
 TIMEOUT_SECONDS = 120.0  # 사진은 글보다 오래 걸린다
 # 사진을 줄이면 솔기와 번호가 뭉개진다. 회사마다 자기 설정만 읽는다
@@ -101,6 +109,34 @@ class Places(_Answer):
     boxes: list[Box]
 
 
+class RaisedPart(_Answer):
+    what: Literal[
+        "wing",
+        "ear",
+        "horn",
+        "spike",
+        "tail",
+        "ball",
+        "toy",
+        "bow",
+        "pocket",
+        "patch",
+        "zipper",
+        "zipper_pull",
+        "button",
+        "lace",
+    ]
+    on: Literal["body", "hood"]
+    fluffy: bool
+    box_2d: list[int]  # [ymin, xmin, ymax, xmax]
+
+
+class RaisedParts(_Answer):
+    """사진 한 장에서 찾은, 옷에서 튀어나온 부품"""
+
+    parts: list[RaisedPart]
+
+
 class Trim(_Answer):
     where: Literal["arm", "neck", "hem", "cuff"]
     knit: bool
@@ -131,9 +167,17 @@ class Part(BaseModel):
     box: list[int]  # [왼쪽, 위, 오른쪽, 아래]
 
 
+class Raised(BaseModel):
+    what: str
+    on: str
+    fluffy: bool
+    box: list[int]  # [왼쪽, 위, 오른쪽, 아래]
+
+
 class Marks(BaseModel):
     points: dict[str, Point]
     boxes: list[Part]
+    raised: list[Raised] = []  # 입체로 만들 부품(날개, 방울, 지퍼, 단추 …)
 
 
 class Reading(BaseModel):
@@ -148,6 +192,10 @@ class Reading(BaseModel):
 pick_agents = [Agent(output_type=Picked, instructions=told, retries=1) for told in PICKS]
 look_agent = Agent(output_type=Look, instructions=LOOK, retries=1)
 details_agent = Agent(output_type=Details, instructions=DETAILS, retries=1)
+raised_agents = {
+    side: Agent(output_type=RaisedParts, instructions=told, retries=1)
+    for side, told in RAISED.items()
+}
 
 
 def _places_agent(side: str) -> Agent[None, Places]:
@@ -276,15 +324,43 @@ async def read_photos(views: dict[str, Image], more: Sequence[Image] = ()) -> Re
     more = 자리를 짚기에는 모자라지만 부품을 알아보는 데 도움이 되는 같은 옷의 사진
     """
     names = ", ".join([*views, *["more"] * len(more)])
-    details, *places = await asyncio.gather(
+    details, places, raised = await asyncio.gather(
         _ask(details_agent, f"사진: {names}", [*views.values(), *more], "clothes_details"),
-        *(
-            _ask(places_agents[side], "사진 1장", [view], f"clothes_{side}")
-            for side, view in views.items()
+        asyncio.gather(
+            *(
+                _ask(places_agents[side], "사진 1장", [view], f"clothes_{side}")
+                for side, view in views.items()
+            )
         ),
+        asyncio.gather(*(_find_raised(side, view) for side, view in views.items())),
     )
-    marks = {side: to_marks(found, side) for side, found in zip(views, places, strict=True)}
+    marks = {
+        side: to_marks(found, side).model_copy(update={"raised": parts})
+        for side, found, parts in zip(views, places, raised, strict=True)
+    }
     return Reading(**marks, details=details)
+
+
+async def _find_raised(side: str, view: Image) -> list[Raised]:
+    """옷에서 튀어나온 부품을 찾는다.
+
+    AI가 잘못 답하거나 거절하면 부품 없이 만든다. 그 부품은 사진의 무늬로 남는다.
+    """
+    if side not in raised_agents:
+        return []
+    try:
+        found = await _ask(raised_agents[side], "사진 1장", [view], f"clothes_{side}_raised")
+    except AiCallError as error:
+        if not (is_misread(error) or is_rejected(error)):
+            raise  # 잠깐 막힌 것이면 나중에 통째로 다시 만든다
+        return []
+    return [
+        Raised(what=part.what, on=part.on, fluffy=part.fluffy, box=[left, top, right, low])
+        for part in found.parts
+        if _is_places(part.box_2d, 4)
+        for top, left, low, right in [part.box_2d]
+        if left < right and top < low
+    ]
 
 
 async def _ask[TOutput](
