@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ColorSizePicker } from "@/components/ColorSizePicker";
 import { useCartDialog } from "@/components/CartDialog";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
@@ -10,16 +10,23 @@ import type { Recommendation } from "@/entities/product/recommendation";
 import { hasSaleColors, splitSelection } from "@/entities/product/wornOption";
 import { withParticle } from "@/lib/particle";
 import { useProductConclusion } from "../hooks/useProductConclusion";
+import { PageProfile } from "../pageProfile";
 import { stageTint } from "../stageTint";
 import { startSize } from "../startSize";
 import { fetchProductClothes, type ProductCloth } from "../try-on/api";
 import { ClothesBuyCard } from "./ClothesBuyCard";
-import { DialogDog } from "./DialogDog";
 import { PointRow } from "./ProductDialog";
+import { StageDog } from "./StageDog";
+
+type ClothesStageProps = { item: PurchaseProduct; recommendation?: Recommendation };
 
 /** 옷 상세의 첫 화면. 상품 창에서 보던 콩이와 판정이 그대로 이어진다. 헤더 뒤까지 옷 색으로 채운다. */
-export function ClothesStage({ item, recommendation }: { item: PurchaseProduct; recommendation?: Recommendation }) {
-  const profile = useDogProfile();
+export function ClothesStage(props: ClothesStageProps) {
+  return <PageProfile value={useDogProfile()}><Stage {...props} /></PageProfile>;
+}
+
+function Stage({ item, recommendation }: ClothesStageProps) {
+  const profile = useContext(PageProfile);
   const dog = profile.status === "ready" ? profile.dog : null;
   const [picked, setPicked] = useState<string | null>(null);
   const { hideAdded } = useCartDialog();
@@ -88,7 +95,7 @@ export function ClothesStage({ item, recommendation }: { item: PurchaseProduct; 
           </div>
           <div className="flex min-w-0 flex-col items-center gap-4">
             <div className="relative h-[340px] w-full max-w-[600px] lg:h-[540px]">
-              <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant.color}
+              <StageDog cloth={cloth} photo={item.imageUrl} name={item.name}
                 sizeLabel={variant.size ?? size?.sizeLabel ?? (isSized ? option?.name : undefined)} verdict={size} />
             </div>
             {needsColor ? (
