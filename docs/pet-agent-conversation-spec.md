@@ -59,6 +59,28 @@
 
 **호환성:** 기존 채팅의 `searched`, `catalogMatches`, `nextAction`, 상품별 `reasons`, `conflictReasons`, `needsCheckAction`과 판정별 `reason`을 제거했다. 이전 클라이언트는 이 값을 참조하므로 FE와 BE를 함께 배포한다. 홈·상품 목록의 `/api/recommendations/feed`와 `/api/recommendations/evaluate`는 기존 계약을 유지한다.
 
+### `POST /api/pet-agent/turns` 실패 응답 (`503`)
+
+AI 호출이나 DB 처리에 실패하면 [대화 API](../backend/app/recommendations/router.py)의 `send_shopping_turn()`이 다음 형식으로 응답한다. 화면에는 `detail`의 재시도 안내를 표시하고, 개발자는 브라우저 개발자 도구의 네트워크 탭에서 응답 본문의 `code`로 원인을 구분한다. 내부 예외 원문은 응답에 포함하지 않는다.
+
+```json
+{
+  "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  "code": "rate_limited"
+}
+```
+
+| `code` | 의미 |
+| --- | --- |
+| `rate_limited` | AI 제공자가 요청을 제한함(`429`). 일시적인 요청 제한인지 할당량 소진인지는 제공자 사용량을 확인한다. |
+| `provider_error` | AI 제공자의 `503` 등 기타 호출 오류 |
+| `timeout` | AI 응답 대기 시간 초과 |
+| `unconfigured` | AI 제공자·모델·인증 정보 등의 설정 누락 또는 오류 |
+| `validation_error` | AI 응답 검증 실패 |
+| `database_error` | DB 처리 실패 |
+
+검색 결과가 0건이면 정상 응답으로 처리한다. 대화 저장 충돌(`409`)에는 위 `code`를 적용하지 않는다.
+
 ## 화면·서버·LLM이 맡는 일
 
 | 주체 | 책임 |
