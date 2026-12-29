@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstPicks, optionToAdd } from "./bag.ts";
+import { bagTotal, firstPicks, optionToAdd } from "./bag.ts";
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -29,4 +29,11 @@ test("추천 사이즈의 옵션이 하나이고 재고가 있을 때만 담는�
   assert.equal(optionToAdd([option("m", "m", 0)], "m"), null);
   assert.equal(optionToAdd([option("m-red", "m"), option("m-blue", "m")], "m"), null);
   assert.equal(optionToAdd([option("one", null)], null), null);
+});
+
+test("담아 둔 금액과 고른 상품을 더해 무료배송까지 남은 금액을 센다", () => {
+  assert.deepEqual(bagTotal(27000, [{ price: 16900 }], 50000), { inCart: 27000, picked: 16900, total: 43900, remaining: 6100, percent: 87.8 });
+  assert.equal(bagTotal(39000, [{ price: 11000 }], 50000).remaining, 0);
+  assert.equal(bagTotal(60000, [], 50000).percent, 100);
+  assert.equal(bagTotal(0, [], 50000).remaining, 50000);
 });
