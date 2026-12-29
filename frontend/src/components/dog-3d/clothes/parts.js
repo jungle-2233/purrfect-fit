@@ -8,14 +8,16 @@ import { makeHood } from "./hood.js";
 import { makeLapel } from "./lapel.js";
 import { lineSeams } from "./lining.js";
 import { buttonSpots, pocketPatches, pocketRise, spotsOnPockets } from "./place.js";
+import { makePlush, surfaceSeat } from "./plush.js";
 import { makeRaised } from "./raised.js";
 import { makeSkirt } from "./skirt.js";
 import { makeSurface } from "./surface.js";
 import { makeButtons, makePockets } from "./trims.js";
 import { makeVelcro } from "./velcro.js";
+import { makeWornHood } from "./worn-hood.js";
 
 /**
- * @param parts 상품이나 종류에 적힌 부품. { hood, lapel, skirt, frill, pockets, buttons, zipper, ring, cords, straps, velcro, lining, raised } 가운데 있는 것만 붙인다
+ * @param parts 상품이나 종류에 적힌 부품. { hood, lapel, skirt, frill, pockets, buttons, zipper, ring, cords, straps, velcro, lining, raised, plush } 가운데 있는 것만 붙인다
  * @param cloth tube.js가 만든 겉면, neck = 세운 목의 겉면(없으면 null), ring = 목솔기의 자리(칸마다 { s, c, r }), band = 밑단 띠의 높이(등 길이의 몇 배)
  * @returns parts: 그릴 조각들, rims: 부품의 열린 가장자리
  */
@@ -46,13 +48,13 @@ export function attachParts(body, parts, cloth, ring, band = 0) {
         ? rise === null
           ? []
           : spotsOnPockets(patches, pockets, buttons)
-        : buttons.on === "belly"
-            ? buttons.atShare.map(([x, part]) => on.surface.below(x / 100, part * cloth.lens[0])) // 배 쪽은 옷마다 길이가 달라서 목솔기 0 ~ 배 끝 1로 적는다
+        : buttons.atShare
+            ? buttons.atShare.map(([x, part]) => (buttons.on === "belly" ? on.surface.below(x / 100, part * cloth.lens[0]) : on.surface.point(x / 100, part * cloth.lens[COLS / 2]))) // 옷마다 길이가 달라서 목솔기 0 ~ 밑단 1로 적는다
             : buttons.atCm.map(([x, y]) => on.surface.point(x / 100, y / 100));
     made.push(...makeButtons(body, on.surface, buttonSpots(on.surface, spots, buttons), buttons));
   }
-  if (parts?.frill) made.push(...makeFrill(body, parts.frill, on));
   const neck = cloth.neckCloth && makeSurface(cloth.neckCloth);
+  if (parts?.frill) made.push(...makeFrill(body, parts.frill, { ...on, neck }));
   if (parts?.zipper) {
     const { zipper } = parts,
       tall = neck && zipper.neck; // 세운 목 끝까지 올라가는 지퍼. 손잡이는 맨 위에 하나만 단다
@@ -65,8 +67,9 @@ export function attachParts(body, parts, cloth, ring, band = 0) {
     made.push(...makeRing(body, on.surface, thick, ring));
   }
   if (parts?.raised) made.push(...makeRaised(body, { ...on, neck, neckShare: fabric.neckWide / cloth.wants[0] / 100, picture: pictureOn(fabric, cloth, neck) }, parts.raised));
+  if (parts?.plush) made.push(...makePlush(body, parts.plush, surfaceSeat(on.surface), fabric));
   if (parts?.lapel) made.push(makeLapel(body, parts.lapel, on));
-  if (parts?.hood) add(makeHood(body, parts.hood, on));
+  if (parts?.hood) add((parts.hood.worn ? makeWornHood : makeHood)(body, parts.hood, on));
   if (parts?.lining) made.push(...lineSeams(body, on, parts.lining));
   if (parts?.velcro) made.push(...makeVelcro(body, on, parts.velcro));
   if (parts?.straps) made.push(...makeStraps(body, on, parts.straps));

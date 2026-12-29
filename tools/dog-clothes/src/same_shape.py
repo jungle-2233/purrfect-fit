@@ -15,6 +15,8 @@ PAD = 48
 SAME_OUTLINE = 0.88  # 옮긴 옷의 윤곽이 이만큼 겹치면(겹친 넓이 ÷ 둘을 합친 넓이) 같은 자세로 본다
 SAME_EDGES = 0.45  # 흰 바탕의 흰 옷처럼 윤곽을 못 믿을 때는 솔기와 무늬의 가장자리가 이만큼 닮으면 된다
 BLOCK = 200  # 윤곽을 견줄 때의 크기(px)
+PIECES = ("edges", "plush", "strips", "snaps", "zipper", "frill")  # 사진마다 따로 읽은 부품(pieces.py)
+SPOTS = ("at", "outline", "box", "boxes", "line", "pull")  # 부품에 적힌 값 가운데 사진 속 자리인 것
 
 
 def find_same(photo, other):
@@ -75,16 +77,34 @@ def moved_reading(reading, moves):
     details = {
         name: moved(value, main)
         for name, value in reading["details"].items()
-        if name not in ("inside", "edges")
+        if name not in ("inside", *PIECES)
     }
     if inside := reading["details"].get("inside"):
         details["inside"] = moved(inside, ways["belly"]) if "belly" in ways else inside
-    details["edges"] = [
-        moved(edge, ways[edge["photo"]])
-        for edge in reading["details"].get("edges") or []
-        if edge["photo"] in ways
-    ]
+    for name in PIECES:
+        told = reading["details"].get(name)
+        if isinstance(told, dict):
+            details[name] = _moved_piece(told, ways)
+        else:
+            details[name] = [piece for one in told or [] if (piece := _moved_piece(one, ways))]
     return {side: moved(reading[side], way) for side, way in ways.items()} | {"details": details}
+
+
+def _moved_piece(one, ways):
+    """사진 한 장에서 읽은 부품. 그 사진의 자리만 옮기고 두께, 길이 같은 값은 그대로 둔다. 그 사진이 없는 색이면 None"""
+    if "photo" not in one:
+        return one
+    if one["photo"] not in ways:
+        return None
+    way = ways[one["photo"]]
+    return {
+        name: [{**top, "outline": moved(top["outline"], way)} for top in value]
+        if name == "details"
+        else moved(value, way)
+        if name in SPOTS
+        else value
+        for name, value in one.items()
+    }
 
 
 def _refine(first, second, move, alike):

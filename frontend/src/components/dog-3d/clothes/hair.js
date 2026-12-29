@@ -1,6 +1,6 @@
 // 옷에 닿는 털을 찾아 자르거나 눕힌다. 옷의 실제 모양과 견주므로 옷의 종류나 품종이 달라도 그대로 쓴다.
 import { fringeOf } from "./beard.js";
-import { deep, FREE } from "./cover.js";
+import { deep, FREE, freeOf } from "./cover.js";
 import { drape } from "./drape.js";
 import { clamp, length3, mix, smooth } from "./grid.js";
 import { cut, NEAR } from "./hair-moves.js";
@@ -37,6 +37,9 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
     [sx, sy, sz] = meta.size,
     { lo, hi } = grid,
     free = meta.bones.map((b) => FREE.test(b.name)),
+    apart = freeOf(body), // 옷에 안 덮이는 뼈. 모자를 쓰면 머리는 빠진다
+    crown = meta.bones.map((b) => Boolean(body.hooded) && b.name === "head"),
+    tucked = meta.bones.map((b) => Boolean(body.hooded) && b.name.startsWith("ear")), // 쓴 모자 안에 들어간 귀
     tail = meta.bones.map((b) => b.name.startsWith("tail")),
     chin = meta.bones.map((b) => /^(head|jaw|ear|neck)/.test(b.name)),
     trunk = meta.bones.map((b) => /^(pelvis|spine|chest|thigh)/.test(b.name)),
@@ -135,6 +138,15 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
   for (let i = from; i < to; i++) {
     const b = i * 4;
     out[b] = out[b + 1] = out[b + 2] = out[b + 3] = 0;
+    const w0 = wgt[b],
+      w1 = wgt[b + 1],
+      /** 뼈의 무게 가운데 한 무리의 몫(0~255) */
+      weightOf = (group) => (group[bone[b]] ? w0 : 0) + (group[bone[b + 1]] ? w1 : 0) + (group[bone[b + 2]] ? 255 - w0 - w1 : 0);
+    if (weightOf(tucked) > 100) {
+      out[b] = out[b + 3] = 255;
+      moves.out.fill(255, b, b + 4);
+      continue;
+    }
     const at = [
         (root[b] / 65535) * sx + lx,
         (root[b + 1] / 65535) * sy + ly,
@@ -152,9 +164,7 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
       p[2] > hi[2] + around
     )
       continue;
-    const w0 = wgt[b],
-      w1 = wgt[b + 1],
-      nl = length3(nor[b], nor[b + 1], nor[b + 2]) || 1;
+    const nl = length3(nor[b], nor[b + 1], nor[b + 2]) || 1;
     for (let k = 0; k < 3; k++) N[k] = (nor[b + k] / nl) * len;
     for (let k = 0; k < K; k++) {
       const v = pts[i * K + k];
@@ -167,13 +177,10 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
       const n = N.map((v) => v / len);
       press[i] = body.pushHair(p, P, n, bone, wgt, b);
     }
-    /** 뼈의 무게 가운데 한 무리의 몫(0~255) */
-    const weightOf = (group) =>
-      (group[bone[b]] ? w0 : 0) + (group[bone[b + 1]] ? w1 : 0) + (group[bone[b + 2]] ? 255 - w0 - w1 : 0);
-    const loose = weightOf(free) > 127,
-      skin = loose ? null : cover.at(p[0], p[1], p[2]),
+    const skin = weightOf(apart) > 127 ? null : cover.at(p[0], p[1], p[2]),
       covered = skin !== null && skin.covered > 0.5,
-      rim = skin?.rim; // skin은 cover.at을 다시 부르면 바뀐다
+      loose = weightOf(free) > 127 && !covered,
+      rim = loose ? undefined : skin.rim; // skin은 cover.at을 다시 부르면 바뀐다
     const hidden = covered && (skin.gap < 0 || deep(skin.rim, skin.gap));
     const tucks =
       covered && weightOf(trunk) > 127 && skin.gap > 0 && skin.rim < Math.min(TUCK * body.scale, len * 0.7);
@@ -199,7 +206,7 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
       rests = near && (!loose || side < 0 || above(K - 1)), // 옷 위에 걸쳐 있을 수 있는 머리나 목의 털
       shaped = rests && loose && fringe.tidy(P, K);
     if (shaped) side = meet();
-    const most = hidden ? 0 : stand(i, p, len, side, { rim, covered, loose, near, rests });
+    const most = hidden ? 0 : stand(i, p, len, side, { rim, covered, loose, near, rests, scalp: loose && weightOf(crown) > 127 });
     // 헐렁한 옷 밑에서 보이던 털은 가장자리에서 멀어도 본다
     moves.mark(b, P, N, len, out[b], moves.out, covered && !hidden ? 0 : rim);
     // 걸을 때는 고개를 거의 안 숙이므로, 서 있을 때 옷에 가려진 목털이 걸음마다 옷깃 밖으로 나오지 않게 한다
@@ -277,7 +284,7 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
     return false;
   }
   /** 서 있을 때 옷에 닿는 털을 자르거나 눕힌다. side = meet의 결과, rim = 뿌리에서 옷의 가장자리까지의 거리(머리털은 없다), near = 머리나 목의 털인지, rests = 그 가운데 옷 위에 걸쳐 있을 수 있는지. 돌려주는 값 = 움직일 때도 적어도 이만큼은 자른다(0~255) */
-  function stand(i, p, len, side, { rim, covered, loose, near, rests }) {
+  function stand(i, p, len, side, { rim, covered, loose, near, rests, scalp }) {
     const b = i * 4;
     if (covered) {
       // 옷 밑에서 자란 털: 옷에 닿기 조금 전에 자른다
@@ -300,7 +307,9 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
     if (side < 0) {
       const pick = ((i * 7919) % 97) / 97, // 털마다 조금씩 다른 값(0~1)
         // 머리와 꼬리의 긴 털은 끝까지 눕히고, 몸의 털은 가장자리만 살짝 덮는다. 길게 덮으면 고개를 숙일 때 옷 위로 선다
-        over = loose
+        over = scalp
+          ? 0 // 얼굴 둘레의 털은 쓴 모자 위로 넘어오지 않는다
+          : loose
           ? K
           : ((mix(...OVER, pick) * body.scale * (K - 1)) / len) * smooth(...SHORT, len / body.scale),
         last = Math.min(where + over, drape(P, K, grid, pick));
