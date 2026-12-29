@@ -303,6 +303,37 @@ class Photos(unittest.TestCase):
             look(image)
         self.assertEqual(look(image), "dog")
 
+    def test_photo_read_alone_uses_idle_cores(self):
+        with (
+            mock.patch.object(models, "ALONE", 2),
+            mock.patch.object(models.torch, "set_num_threads") as cores,
+            models.at_work(),
+        ):
+            models.use_idle_cores()
+            with models.at_work():  # 다른 사진이 들어왔다
+                models.use_idle_cores()
+            models.use_idle_cores()
+        self.assertEqual([call.args[0] for call in cores.call_args_list], [2, 1, 2])
+
+    def test_standing_dog_is_told_from_a_turned_one(self):
+        """돌아간 사진을 바로 섰다고 보면 배 사진의 털이 엉뚱한 자리에 칠해진다."""
+        points = np.zeros((17, 2))
+        for joints, x, y in (
+            (models.EYES, 15, 12),
+            (models.EARS, 25, 10),
+            (models.SHOULDERS, 35, 40),
+            (models.HIPS, 80, 40),
+            (models.PAWS, 35, 95),
+        ):
+            points[list(joints)] = x, y
+        mask, scores = np.ones((100, 100), bool), np.ones(17)
+        for turn in range(4):
+            dog = models.Dog(Image.new("RGB", (100, 100)), mask, points, scores)
+            self.assertEqual(read_photos._is_standing(dog), turn == 0, f"{turn * 90}도")
+            points = np.stack([points[:, 1], 100 - points[:, 0]], 1)
+        unseen = models.Dog(dog.image, mask, points, np.zeros(17))
+        self.assertFalse(read_photos._is_standing(unseen))
+
 
 class Server(unittest.TestCase):
     def setUp(self):

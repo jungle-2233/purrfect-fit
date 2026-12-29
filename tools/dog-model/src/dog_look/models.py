@@ -6,8 +6,9 @@
 import hashlib
 import os
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
 from functools import cache, wraps
@@ -43,6 +44,8 @@ ANIMAL_POSE = 3  # ViTPose++에서 동물 관절을 찾는 번호
 
 # 진짜 코어 수. 컴퓨터가 코어 하나를 둘로 나눠 보여 줘도 하나로 센다
 CORES = torch.get_num_threads()
+# 혼자 일할 때 쓰는 코어 수. 화면을 그리는 브라우저처럼 같이 도는 프로그램에 하나를 남긴다
+ALONE = CORES if (os.cpu_count() or 1) > CORES else max(1, CORES - 1)
 TEAM = min(os.cpu_count() or 1, 4)  # 한 번에 읽는 사진 수. 많을수록 메모리를 더 쓴다
 KEEP = 10  # 답을 기억하는 사진 수
 
@@ -99,10 +102,31 @@ def team(count: int) -> ThreadPoolExecutor:
     """사진 count장을 AI로 같이 볼 스레드들. 두 장부터는 한 장에 코어를 하나씩만 쓴다.
     한 장을 여럿이 나눠 쓰면 서로 기다리느라 느려진다."""
     size = max(1, min(count, TEAM))
-    # 화면을 그리는 브라우저처럼 같이 도는 프로그램에 하나를 남긴다
-    alone = CORES if (os.cpu_count() or 1) > CORES else max(1, CORES - 1)
-    threads = alone if size == 1 else 1
+    threads = ALONE if size == 1 else 1
     return ThreadPoolExecutor(size, initializer=torch.set_num_threads, initargs=(threads,))
+
+
+_at_work = 0  # 지금 읽는 사진과 만드는 강아지의 수
+_counting = threading.Lock()
+
+
+@contextmanager
+def at_work() -> Iterator[None]:
+    """사진 한 장을 읽거나 강아지 한 마리를 만드는 동안 감싼다"""
+    global _at_work
+    with _counting:
+        _at_work += 1
+    try:
+        yield
+    finally:
+        with _counting:
+            _at_work -= 1
+
+
+def use_idle_cores() -> None:
+    """이 스레드가 다음에 부를 AI가 쓸 코어 수를 정한다. 혼자 일하면 쉬는 코어까지 쓰고, 아니면 하나만 쓴다.
+    사진은 한 장씩 오고 끝나는 때도 달라서, AI를 부를 때마다 다시 정한다."""
+    torch.set_num_threads(ALONE if _at_work <= 1 else 1)
 
 
 def each[A, B](work: Callable[[A], B], items: Iterable[A]) -> list[B]:
@@ -142,9 +166,11 @@ def once[B](work: Callable[[Image.Image], B]) -> Callable[[Image.Image], B]:
 
 @once
 @torch.no_grad()
+@at_work()
 def find_dog(image: Image.Image) -> Dog | None:
     """가장 크게 나온 강아지 한 마리를 찾아 오려내고 관절을 찾는다. 없으면 None"""
     model, processor = _load("detect")
+    use_idle_cores()
     result = processor.post_process_object_detection(
         model(
             **processor(
@@ -170,6 +196,7 @@ def find_dog(image: Image.Image) -> Dog | None:
     # 강아지를 오려내는 일과 관절을 찾는 일은 서로 기다릴 것이 없어 같이 한다
     with ThreadPoolExecutor(1, initializer=torch.set_num_threads, initargs=(1,)) as beside:
         joints = beside.submit(_joints, image, box)
+        use_idle_cores()
         mask = _cut_out(image, box)
     return None if mask is None else Dog(image, mask, *joints.result())
 
