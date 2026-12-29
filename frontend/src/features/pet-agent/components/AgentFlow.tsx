@@ -7,8 +7,7 @@ import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
-import { pickTab } from "../firstProducts";
-import { emptyHomeText, pickHomeProducts } from "../homeProducts";
+import { emptyHomeText, pickHomeProducts, pickStageClothes } from "../homeProducts";
 import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
@@ -65,10 +64,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   };
 
   const found = useFirstProducts(profile);
-  const samples = useMemo(() => pickHomeProducts(fetchRecommendations({
+  const samples = useMemo(() => pickStageClothes(pickHomeProducts(fetchRecommendations({
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
-  }), "clothes"), [pet]);
-  const clothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
+  }))), [pet]);
+  const clothes = found === "loading" ? [] : found ? pickStageClothes(found) : samples;
   // 3D 옷이 아직 없으면 바로 벗겨지지만, 누른 옷의 이름과 상품 화면으로 가는 길은 남겨 둔다.
   const cardId = tryOn.failure ? tappedId : wornProductId;
   const worn = clothes.find(({ productId }) => productId === cardId) ?? null;

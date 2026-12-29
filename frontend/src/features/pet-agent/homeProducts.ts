@@ -28,6 +28,21 @@ export function pickHomeProducts(evaluation: RecommendationEvaluationResult, def
   return clothesDisplay.flatMap(id => byId.get(id) ?? []);
 }
 
+// 콩이 무대 아래에 놓을 옷. shortcut: 상품을 코드에 정해 둔다, 추천순으로 주는 API가 생기면 이 목록을 지운다.
+const stageClothes = new Set([
+  "5047062e-0e8e-476c-be72-ea29012289c4", // 넥워머패딩 카키
+  "88bc61b8-3e71-4d13-8ca3-655694bb7607", // 트위드 하네스 조끼
+  "c9422494-27a5-49c8-b730-18c170ac1c99", // 꽃무늬 코튼 누빔 조끼
+  "e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", // 겨울 올인원 후리스
+  "9c9818a0-7221-4d4d-ae3a-21221d5ce66b", // 방한 패딩 B
+  "bc749f0d-e842-43b0-8378-7ebb9247f453", // 방한 패딩 A
+]);
+
+/** 무대 아래에 놓을 옷만 받은 순서대로 고른다. 서버가 이 강아지에게 맞지 않아 뺀 옷은 채우지 않는다. */
+export function pickStageClothes<T extends { productId: string }>(products: T[]): T[] {
+  return products.filter(({ productId }) => stageClothes.has(productId));
+}
+
 /**
  * 좁은 칸에 넣을 짧은 이름. 앞에 붙은 [무료배송] 같은 말과 브랜드를 뺀다.
  * 예: "[무료배송] 도그아이 골지줄무늬티" → "골지줄무늬티"
