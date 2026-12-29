@@ -63,7 +63,7 @@ def next_label(db: Session, skipped: Collection[UUID], per_day: int) -> Label | 
     can_read_photos = _read_today(db) < per_day
     for product in products:
         has_text = bool(split_ingredients(product.raw_ingredients or ""))
-        keys = _photo_keys(product)
+        keys = photo_keys(product)
         # 시연용 예시 원료를 쓰는 상품은 화면에 "예시"라고 나오므로 실제 원료를 섞지 않는다
         is_readable = can_read_photos and keys and product.id not in example_product_ids()
         if not has_text and not is_readable:
@@ -150,7 +150,7 @@ def _read_today(db: Session) -> int:
     return db.scalar(count) or 0
 
 
-def _photo_keys(product: Product) -> list[str]:
+def photo_keys(product: Product) -> list[str]:
     """대표 사진과 상세 사진. 상세 사진이 없으면 빈 목록"""
     details = [
         key

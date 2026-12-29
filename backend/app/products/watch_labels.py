@@ -9,7 +9,7 @@ READ_LABELS_PER_DAY가 0이면 돌지 않는다. AI를 기다리는 동안에는
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -52,40 +52,53 @@ async def watch() -> None:
 
 
 class Watcher:
-    """상품을 하나씩 읽는다. 막힌 상품과 막힌 횟수는 서버가 켜져 있는 동안만 기억한다."""
+    """상품을 하나씩 읽는다. 막힌 상품과 막힌 횟수는 서버가 켜져 있는 동안만 기억한다.
+
+    사이즈표 읽기(watch_sizes.py)도 이것을 물려받아 쓴다. 고르기와 읽기만 다르다.
+    """
+
+    subject = "원료"  # 로그에 적을 이름
 
     def __init__(self) -> None:
         self._skipped: dict[UUID, float] = {}  # 상품 번호: 다시 읽어도 되는 시각
         self._blocked = 0
 
+    async def find(self, skipped: Collection[UUID]) -> Any:
+        """읽을 상품 하나. product_id가 있어야 한다. 없으면 None"""
+        return await with_db(label_checks.next_label, skipped, settings.read_labels_per_day)
+
+    async def read(self, found: Any) -> None:
+        """상품 하나를 읽어 저장하거나 확인할 목록에 남긴다."""
+        await _read(found)
+
     async def step(self) -> float:
         """상품 하나를 읽는다. 돌려주는 값: 다음에 찾아볼 때까지 쉴 시간(초)"""
         now = asyncio.get_running_loop().time()
         self._skipped = {key: until for key, until in self._skipped.items() if until > now}
-        label: Label | None = None
+        label = None
         try:
-            label = await _with_db(
-                label_checks.next_label, set(self._skipped), settings.read_labels_per_day
-            )
+            label = await self.find(set(self._skipped))
             if label is None:
                 self._blocked = 0
                 return EVERY_SECONDS
-            await _read(label)
+            await self.read(label)
         except AiCallError as error:
             # 한도나 설정 때문에 막혔으면 상품 탓이 아니므로 같은 상품을 다시 읽는다
             if label is not None and error.code not in ("rate_limited", "unconfigured"):
                 self._skipped[label.product_id] = now + RETRY_SECONDS
-            logger.warning("원료를 읽지 못해 쉽니다: %s", why(error))
+            logger.warning("%s 읽기를 쉽니다: %s", self.subject, why(error))
             return self._rest(spent=isinstance(error.__cause__, ModelQuotaExceededError))
         except SQLAlchemyError as error:
-            logger.error("원료 읽기: DB 오류 %s", type(error).__name__)
+            logger.error("%s 읽기: DB 오류 %s", self.subject, type(error).__name__)
             return self._rest()
         except Exception as error:  # noqa: BLE001 - 상품 하나가 실패해도 다음 상품은 계속 읽는다
-            if label is None:  # 원료 사전이 비었다
-                logger.error("원료 읽기를 시작하지 못했습니다: %s", error)
+            if label is None:  # 예: 원료 사전이 비었다
+                logger.error("%s 읽기를 시작하지 못했습니다: %s", self.subject, error)
                 return self._rest()
             self._skipped[label.product_id] = now + RETRY_SECONDS
-            logger.error("원료를 읽지 못했습니다: %s (%s)", label.product_id, type(error).__name__)
+            logger.error(
+                "%s 읽기 실패: %s (%s)", self.subject, label.product_id, type(error).__name__
+            )
             return 0
         self._blocked = 0
         return 0
@@ -100,7 +113,7 @@ class Watcher:
 
 async def _read(label: Label) -> None:
     if label.has_text:
-        await _with_db(save_ingredients, label.product_id)
+        await with_db(save_ingredients, label.product_id)
         logger.info("적혀 있던 원료를 저장했습니다: %s", label.product_id)
         return
     photos = await asyncio.gather(
@@ -110,10 +123,10 @@ async def _read(label: Label) -> None:
         raise FileNotFoundError("상품 사진을 모두 열지 못했습니다.")
     outcome, rows = await _read_photos(label, photos)
     if outcome.reason is None and outcome.text is not None:
-        saved = await _with_db(label_checks.save_read, label.product_id, outcome.text, rows)
+        saved = await with_db(label_checks.save_read, label.product_id, outcome.text, rows)
         logger.info("사진의 원료 %s: %s", "저장" if saved else "이미 있음", label.product_id)
         return
-    await _with_db(label_checks.save_needs_check, label.product_id, outcome.reason, outcome.text)
+    await with_db(label_checks.save_needs_check, label.product_id, outcome.reason, outcome.text)
     logger.info("원료를 사람이 확인해야 합니다: %s (%s)", label.product_id, outcome.reason)
 
 
@@ -135,7 +148,7 @@ async def _read_photos(
             if answer.status == "not_listed" and first is None:
                 return Outcome(None, "사진에 원료 목록이 없어요."), []
             return Outcome(first, "원료 목록을 끝까지 읽지 못했어요."), []
-        rows = await _with_db(read_with_saved_aliases, answer.raw_ingredients)
+        rows = await with_db(read_with_saved_aliases, answer.raw_ingredients)
         readings.append((answer.raw_ingredients, rows))
 
     (text, rows), (again, rows_again) = readings
@@ -154,7 +167,7 @@ def _comparable(rows: list[ReadIngredient]) -> list[tuple[str, str | None]]:
     return [(normalize_name(row.raw_name), row.ingredient_code) for row in rows]
 
 
-async def _with_db(work: Callable[..., Any], *args: Any) -> Any:
+async def with_db(work: Callable[..., Any], *args: Any) -> Any:
     """DB 작업 하나를 짧은 세션에서 한다. 서버가 멈추지 않게 다른 스레드를 쓴다."""
 
     def run() -> Any:
