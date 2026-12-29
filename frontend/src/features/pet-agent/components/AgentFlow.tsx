@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import type { DogAction } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { useProducts } from "@/entities/product/useProducts";
+import { wearProduct } from "@/entities/product/wornProduct";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
@@ -15,7 +17,6 @@ import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
-import { TryOnBar } from "../try-on/TryOnBar";
 import { useTryOn } from "../try-on/useTryOn";
 import type { HomeProduct } from "../types";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
@@ -74,7 +75,17 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   // 3D 옷이 아직 없으면 바로 벗겨지지만, 누른 옷의 이름과 상품 화면으로 가는 길은 남겨 둔다.
   // 다른 화면에서 입고 온 옷은 아래 목록에 없을 수 있어 전체에서 찾는다.
   const cardId = tryOn.failure ? tappedId : wornProductId;
-  const worn = allClothes.find(({ productId }) => productId === cardId) ?? null;
+  const listed = allClothes.find(({ productId }) => productId === cardId);
+  // 전체에도 없거나 아직 목록을 받는 중이면 그 옷의 정보만 따로 받아 같은 카드로 보여 준다.
+  const own = useProducts(cardId && !listed ? [cardId] : []);
+  const [ownProduct] = own.products;
+  const worn: HomeProduct | undefined = listed ?? (ownProduct && {
+    productId: ownProduct.productId, name: ownProduct.name, brand: ownProduct.brand, category: "clothes", price: ownProduct.unitPrice,
+    imageUrl: ownProduct.imageUrl, imageFit: "contain", actionLabel: "입혀보기",
+  });
+  // 아래 목록에 있는 옷은 목록에서 다시 누르면 벗겨진다. 없는 옷은 카드에 벗기기 버튼을 둔다.
+  const isOffStrip = wornProductId !== null && found !== "loading" && !clothes.some(({ productId }) => productId === wornProductId);
+  const takeOff = () => wearProduct(null);
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
@@ -133,9 +144,19 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         ) : (
           <>
             <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
-              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} /> : (
-                // 목록에 없는 옷을 입었거나 입히지 못했을 때
-                <div className="flex h-full items-center justify-center"><TryOnBar tryOn={tryOn} /></div>
+              {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} onTakeOff={isOffStrip ? takeOff : undefined} /> : (
+                <div className="flex h-full flex-col items-start justify-center gap-1 break-keep text-[14px] leading-[1.5] text-foreground-muted">
+                  <p role="status">
+                    {tryOn.failure ?? (cardId && (own.error ?? (own.ready ? "상품 정보를 찾을 수 없어요." : "옷 정보를 불러오는 중이에요.")))}
+                  </p>
+                  {wornProductId && own.ready && (
+                    <div className="flex gap-4 font-bold text-brand">
+                      {own.error && <button type="button" onClick={own.retry} className="min-h-11 hover:underline">다시 불러오기</button>}
+                      <button type="button" onClick={takeOff} className="min-h-11 hover:underline">벗기기</button>
+                    </div>
+                  )}
+                  {tryOn.failure && <button type="button" onClick={tryOn.closeFailure} className="min-h-11 font-bold text-brand hover:underline">닫기</button>}
+                </div>
               )}
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
