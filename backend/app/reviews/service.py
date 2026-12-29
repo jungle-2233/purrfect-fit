@@ -120,7 +120,7 @@ def create_review(db: Session, user_id: UUID, data: ReviewCreate) -> ReviewRead:
     except IntegrityError as error:  # 같은 구매에 동시에 두 번 쓴 경우
         db.rollback()
         raise HTTPException(409, "이 구매에는 이미 후기를 썼습니다.") from error
-    return _read(db, [review])[0]
+    return _read_and_release(db, review)
 
 
 def update_review(db: Session, user_id: UUID, review_id: UUID, data: ReviewUpdate) -> ReviewRead:
@@ -136,7 +136,7 @@ def update_review(db: Session, user_id: UUID, review_id: UUID, data: ReviewUpdat
     for field, value in values.items():
         setattr(review, field, value)
     db.commit()
-    return _read(db, [review])[0]
+    return _read_and_release(db, review)
 
 
 def delete_review(db: Session, user_id: UUID, review_id: UUID) -> None:
@@ -242,6 +242,16 @@ def _check_answers(
     for name, value in answers.items():
         if (groups[name], value) not in known:
             raise HTTPException(422, f"{groups[name]} 공통코드에 없는 값입니다: {value}")
+
+
+def _read_and_release(db: Session, review: Review) -> ReviewRead:
+    """응답을 만들고 DB 연결을 돌려준다.
+
+    요청의 세션은 응답 뒤에 도는 AI 작업까지 끝나야 닫혀서, 그냥 두면 그동안 연결을 붙잡는다.
+    """
+    found = _read(db, [review])[0]
+    db.commit()
+    return found
 
 
 def _read(db: Session, reviews: list[Review]) -> list[ReviewRead]:

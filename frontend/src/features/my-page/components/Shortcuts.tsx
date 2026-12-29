@@ -6,7 +6,7 @@ const card = "block w-full rounded-2xl border border-(--line) bg-white px-5 py-4
 function CardText({ label, hint }: { label: string; hint: string }) {
   return (
     <>
-      <span className="block text-[15px] font-bold">{label} ›</span>
+      <span className="block text-[15px] font-bold wrap-anywhere">{label} ›</span>
       <span className="mt-1 block text-[13px] text-(--sub)">{hint}</span>
     </>
   );

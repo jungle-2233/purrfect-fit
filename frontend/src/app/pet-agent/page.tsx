@@ -7,7 +7,7 @@ export default async function PetAgentPage({ searchParams }: PageProps<"/pet-age
   const { ui } = await searchParams;
   return (
     <div className="flex min-h-screen flex-col">
-      <ShopHeader />
+      <ShopHeader isText />
       <main className="flex flex-1 flex-col">
         {ui === "classic" ? <RecommendationWorkspace /> : <AgentFlow />}
       </main>

@@ -26,7 +26,7 @@ export function HeaderMenu({ label, button, opensRight = false, children }: Prop
         title={label}
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className="flex cursor-pointer items-center gap-1.5 py-1 hover:opacity-80"
+        className="flex max-w-full cursor-pointer items-center gap-1.5 py-1 hover:opacity-80"
       >
         {button}
       </button>

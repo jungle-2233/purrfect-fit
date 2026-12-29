@@ -5,7 +5,7 @@ import { categoryName, type PurchaseProduct } from "@/entities/product/api";
 import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
 import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { useProductReviews } from "@/entities/review/useProductReviews";
-import { legPoint, reviewPoint, sizeConclusion, sizeInUse, snackConclusion, type Conclusion } from "../productConclusion";
+import { legPoint, reviewPoint, sizeConclusion, sizeInUse, snackConclusion, summaryPoints, type Conclusion } from "../productConclusion";
 
 // 간식 판정 API가 받는 분류
 const EDIBLE = ["food", "snack", "health"].map(categoryName);
@@ -24,7 +24,7 @@ export function useProductConclusion(item: PurchaseProduct, sizeId: string | nul
 
   const recommendedSizeId = size.status === "ready" ? size.verdict.recommendedSizeId : null;
   const shownSize = size.status === "ready" ? sizeInUse(size.verdict, sizeId ?? null) : undefined;
-  const extra = [reviewPoint(reviews, isSized), isSized ? legPoint(item.tags, dog) : null].filter((point) => point !== null);
+  const extra = [reviewPoint(reviews, isSized), ...summaryPoints(reviews), isSized ? legPoint(item.tags, dog) : null].filter((point) => point !== null);
   const done = (conclusion: ConclusionState) => {
     // 시안 순서: 판정 → 후기 → 나머지
     const [first, ...rest] = conclusion.points;

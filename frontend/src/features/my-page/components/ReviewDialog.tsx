@@ -67,10 +67,10 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
 
       <div className="border-b border-(--line) py-5">
         <ProductLine productId={purchase.productId} name={purchase.name} option={purchase.option} imageUrl={purchase.imageUrl} />
-        {dog && !initial && <p className="mt-3 text-[13px] text-(--sub)">{dog.name}{dogInfo && `(${dogInfo})`}의 후기예요.</p>}
+        {dog && !initial && <p className="mt-3 text-[13px] text-(--sub) wrap-anywhere">{dog.name}{dogInfo && `(${dogInfo})`}의 후기예요.</p>}
       </div>
 
-      <p className="flex flex-wrap items-center justify-center gap-2 border-b border-(--line) py-6 text-[15px] font-bold">
+      <p className="flex flex-wrap items-center justify-center gap-2 border-b border-(--line) py-6 text-[15px] font-bold wrap-anywhere">
         {dog?.name ?? "우리 아이"}에게
         {questions.map(({ title, blank, choices }, index) => (
           <span key={title} className={`rounded-lg px-3 py-1.5 ${answers[index] ? "bg-(--chip) text-(--brand)" : "bg-(--field) text-(--sub)"}`}>

@@ -12,8 +12,8 @@ export function ShopLayout({ children }: { children: ReactNode }) {
   return (
     <>
       {/* 메인과 똑같이 보이도록 이 레이아웃의 글꼴과 색 밖에 둔다. */}
-      <ShopHeader />
-      <div className={`${notoSansKr.className} ${colors} flex-1 bg-(--page) text-[#2a211e]`}>
+      <ShopHeader isText />
+      <div className={`${notoSansKr.className} ${colors} flex-1 -mt-[108px] bg-(--page) pt-[108px] text-[#2a211e] md:-mt-[76px] md:pt-[76px]`}>
         <main className="mx-auto max-w-[1240px] px-5 pt-5 pb-16">{children}</main>
       </div>
     </>
