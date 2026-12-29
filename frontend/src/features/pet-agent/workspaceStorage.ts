@@ -32,11 +32,11 @@ export function writeSaved(saved: SavedWorkspace) {
   }
 }
 
-function readChatLocation(): { owner: string; sessionId: string } | null {
+function readChatLocation(): { owner: string; sessionId: string; selections?: Record<string, string> } | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) ?? "null");
     return saved && typeof saved.owner === "string" && typeof saved.sessionId === "string"
-      ? { owner: saved.owner, sessionId: saved.sessionId }
+      ? { owner: saved.owner, sessionId: saved.sessionId, selections: saved.selections }
       : null;
   } catch {
     return null;
@@ -49,9 +49,17 @@ export function readChatSessionId(owner: string): string | undefined {
   if (saved) forgetChatSession(saved.owner);
 }
 
-export function rememberChatSession(owner: string, sessionId: string) {
+export function readSelections(owner: string, sessionId: string) {
+  const saved = readChatLocation();
+  if (saved?.owner !== owner || saved.sessionId !== sessionId) return;
+  const picks = saved.selections;
+  if (picks && typeof picks === "object" && !Array.isArray(picks) &&
+      Object.values(picks).every(id => typeof id === "string")) return picks;
+}
+
+export function rememberChatSession(owner: string, sessionId: string, selections?: Record<string, string>) {
   try {
-    sessionStorage.setItem(CHAT_KEY, JSON.stringify({ owner, sessionId }));
+    sessionStorage.setItem(CHAT_KEY, JSON.stringify({ owner, sessionId, selections }));
   } catch {
     // 이 페이지를 보고 있는 동안에는 메모리의 세션 ID로 이어갈 수 있다.
   }

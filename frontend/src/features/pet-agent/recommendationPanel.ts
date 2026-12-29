@@ -1,10 +1,23 @@
 import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
 
-export function restoredPanel(chat: ChatSession): ShoppingTurnResponse | null {
+/** 표가 없으면 undefined(미전송 선택 확인 후 생략), 표에서 모두 해제했으면 {}(이전 선택 무시). */
+export function regularSelections(panel: ShoppingTurnResponse | null) {
+  if (!panel?.table?.length) return;
+  return Object.fromEntries(panel.table.filter(row => row.key !== "stock" && row.selectedId)
+    .map(row => [row.key, row.selectedId!]));
+}
+
+export function restoredPanel(chat: ChatSession, selections?: Record<string, string>): ShoppingTurnResponse | null {
   if (!chat.table?.length) return null;
+  const table = chat.table.map(row => {
+    if (!selections || row.key === "stock") return row;
+    const id = selections[row.key];
+    const valid = row.cards.some(card => card.productId === id && card.bucket === "recommended");
+    return { ...row, selectedId: valid ? id : null };
+  });
   const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
   return {
-    petId: chat.petId, sessionId: chat.sessionId, table: chat.table,
+    petId: chat.petId, sessionId: chat.sessionId, table,
     status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
     conditions: [], activeConditions: chat.activeConditions,
     result: {
@@ -65,10 +78,11 @@ function allergyReasons({ allergy }: ShoppingProduct): string[] {
 }
 
 /** 카드의 짧은 알레르기 배지와 나머지 안내. 배지로 줄인 문장은 안내에서 뺀다. */
-export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
+export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: string) {
   const { allergy } = item;
   const hidden = allergyReasons(item);
   const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
+  if (fitting) notes.unshift(fitting);
   if (allergy.status === "unknown") {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
     return { badge: text ? { isSafe: false, text } : null, notes };

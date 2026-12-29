@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import Field, StringConstraints
 
 from app.core.schemas import ApiModel
+from app.size_verdicts.schemas import ProductSizeVerdict
 from app.snack_verdicts.schemas import Reason
 
 BucketKind = Literal["recommended", "needs_check", "excluded"]
@@ -173,6 +174,9 @@ class TableSelection(ApiModel):
 
 
 class ShoppingRow(ApiModel):
+    fittings: dict[UUID, ProductSizeVerdict] = Field(default_factory=dict)
+    chest_cm: float | None = None
+    previous_chest: bool = False
     notices: dict[UUID, str] = Field(default_factory=dict)
     selected_option_id: UUID | None = None
     key: str
@@ -182,11 +186,19 @@ class ShoppingRow(ApiModel):
     quantity: int = 1
 
 
+class WornPreview(ApiModel):
+    product_id: UUID
+    size_label: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
 class ShoppingTurnRequest(ApiModel):
+    preview: WornPreview | None = None
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None
     selection: TableSelection | None = None
+    # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
+    selections: dict[str, UUID] | None = None
     branch: bool = False
 
 
@@ -196,7 +208,17 @@ class ShoppingResults(ApiModel):
     excluded: list[ShoppingProduct]
 
 
+class SessionMeasurements(ApiModel):
+    """현재 판정에 쓰는 치수. 재측정 전의 참고값은 상품별 미리보기에만 둔다."""
+
+    neck_cm: float | None
+    chest_cm: float | None
+    back_cm: float | None
+    weight_kg: float | None
+
+
 class ShoppingTurnResponse(ApiModel):
+    measurements: SessionMeasurements
     replacement: Replacement | None = None
     table: list[ShoppingRow] = Field(default_factory=list)
     status: Literal["evaluated", "clarification"]
@@ -215,6 +237,7 @@ class ChatMessageView(ApiModel):
 
 
 class ChatSessionView(ApiModel):
+    measurements: SessionMeasurements
     table: list[ShoppingRow] = Field(default_factory=list)
     session_id: UUID
     pet_id: UUID

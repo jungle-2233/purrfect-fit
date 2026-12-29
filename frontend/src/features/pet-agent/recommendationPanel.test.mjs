@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+
+test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
+  const chat = { messages: [], table: [
+    { key: "stock", selectedId: "original", cards: [] },
+    { key: "food", selectedId: "a", cards: [{ productId: "b", bucket: "recommended" }] },
+    { key: "coat", selectedId: null, cards: [{ productId: "c", bucket: "needs_check" }] },
+  ] };
+  const restored = restoredPanel(chat, { food: "b", stock: "other", coat: "c" });
+  assert.deepEqual(restored.table.map(row => row.selectedId), ["original", "b", null]);
+  assert.equal(restoredPanel(chat, {}).table[1].selectedId, null);
+  assert.equal(restoredPanel(chat).table[1].selectedId, "a");
+});
 
 test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
   const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
@@ -53,6 +65,11 @@ test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드
     limitingPart: "chest", slackCm: 2 }, preferenceChecks: { leg_insertion: "unknown" } };
   assert.match(cardReasons(coat, true).join(" "), /다리.*M.*가슴둘레 2cm/);
   assert.doesNotMatch(cardReasons(coat, true).join(" "), /구매 가능/);
+  const preview = "이전 가슴 40cm · M 애매 · 가슴 여유 1cm";
+  const notes = cardSummary(coat, true, preview).notes;
+  assert.equal(notes[0], preview);
+  assert.match(notes.join(" "), /다리/);
+  assert.doesNotMatch(notes.join(" "), /구매 가능/);
 });
 
 test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 배지로 바꾼다", () => {

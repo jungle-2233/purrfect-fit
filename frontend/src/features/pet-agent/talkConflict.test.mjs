@@ -11,11 +11,6 @@ const mocks = {
   `,
   "@/lib/apiClient": "export class ApiError extends Error { constructor(status) { super(); this.status = status; } }",
   "@/entities/session/sessionStore": "export const getAuthSnapshot = () => ({}); export const subscribeAuth = () => {};",
-  "../workspaceStorage": `
-    export const readChatSessionId = () => undefined;
-    export const rememberChatSession = () => {};
-    export const forgetChatSession = () => {};
-  `,
   "../shoppingApi": `
     export const prepareStock = (...args) => globalThis.prepareStock(...args);
     export const sendShoppingTurn = (...args) => new Promise((resolve, reject) => globalThis.sent.push({ args, resolve, reject }));
@@ -31,6 +26,7 @@ registerHooks({
   },
 });
 const { ApiError } = await import("@/lib/apiClient");
+const { readSelections, rememberChatSession, forgetChatSession } = await import("./workspaceStorage.ts");
 const { useShoppingTurn: openTalk } = await import("./hooks/useShoppingTurn.ts");
 const { getTalk, markSending, resetTalk, showTurnProgress, startRequest, stopTurn } = await import("./talkStore.ts");
 
@@ -99,10 +95,121 @@ const conflict = async () => {
 const latest = () => ({ petId: "p1", sessionId: "s1", messages: [{ role: "user", text: "산책 옷" }, { role: "assistant", text: "골랐어요" }] });
 
 test.beforeEach(() => {
+  const storage = new Map();
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+    setItem: (k, v) => storage.set(k, v), getItem: k => storage.get(k), removeItem: k => storage.delete(k),
+  } });
   resetTalk();
   globalThis.sent = [];
   globalThis.latest = latest;
 });
+
+test("상품 없이도 대화 치수를 갱신하고 재측정 대기와 새 대화를 구분한다", async () => {
+  const page = screen();
+  await settle();
+  const measurements = { chestCm: null, neckCm: 24, backCm: 32, weightKg: 5 };
+  void page.render().send("체중 변화");
+  globalThis.sent[0].resolve({ ...latest(), reply: "재측정", measurements, conditions: [], result: null });
+  await settle();
+  assert.deepEqual(page.render().measurements, measurements);
+  assert.equal(page.render().panel, null);
+
+  globalThis.latest = () => ({ ...latest(), measurements: { ...measurements, chestCm: 38 } });
+  await page.render().refreshPanel();
+  assert.equal(page.render().measurements.chestCm, 38);
+  resetTalk();
+  const restored = screen();
+  await settle();
+  assert.equal(restored.render().measurements.chestCm, 38);
+  restored.render().clear();
+  assert.equal(restored.render().measurements, undefined);
+});
+
+test("같은 보호자·아이·대화에서만 선택과 전체 해제를 복원한다", () => {
+  rememberChatSession("a", "s", { food: "1" });
+  assert.deepEqual(readSelections("a", "s"), { food: "1" });
+  assert.equal(readSelections("b", "s"), undefined);
+  assert.equal(readSelections("a", "other"), undefined);
+  rememberChatSession("a", "s", {});
+  assert.deepEqual(readSelections("a", "s"), {});
+  forgetChatSession("a");
+  assert.equal(readSelections("a", "s"), undefined);
+});
+
+test("직접 선택은 대화에 추가하지 않고 치수 재조회 후에도 유지한다", async () => {
+  const page = screen();
+  await settle();
+  const table = [{ key: "food", selectedId: null, cards: [{ productId: "a", bucket: "recommended" }] }];
+  globalThis.latest = () => ({ ...latest(), table });
+  void page.render().send("사료");
+  globalThis.sent[0].resolve({ ...latest(), table, reply: "골랐어요", conditions: [] });
+  await settle();
+  const before = getTalk();
+  page.render().select({ key: "food", productId: "a" });
+  await page.render().refreshPanel();
+  assert.equal(getTalk().panel.table[0].selectedId, "a");
+  page.render().select({ key: "food", productId: null });
+  assert.equal(getTalk().panel.table[0].selectedId, null);
+  assert.equal(getTalk().turn, before.turn);
+  assert.equal(getTalk().conversation, before.conversation);
+  assert.equal(globalThis.sent.length, 1);
+  page.leave();
+});
+
+test("표가 없으면 선택을 생략하고, 전송 실패 시 미동기화된 전체 해제를 유지한다", async () => {
+  const page = screen();
+  await settle();
+  const first = page.render().send("사료");
+  const table = [{ key: "food", selectedId: "a", cards: [{ productId: "a", bucket: "recommended" }] }];
+  globalThis.sent[0].resolve({ ...latest(), table, reply: "확인", conditions: [] });
+  await first;
+  page.render().hideResults();
+  const next = page.render().send("상품 확인");
+  assert.equal(globalThis.sent[1].args[7], undefined);
+  globalThis.sent[1].resolve({ ...latest(), table, reply: "확인", conditions: [] });
+  await next;
+
+  page.render().select({ key: "food", productId: null });
+  const failed = page.render().send("다시 확인");
+  globalThis.sent[2].reject(new TypeError("연결 끊김"));
+  await failed;
+  assert.deepEqual(readSelections('["u1","p1"]', "s1"), {});
+});
+
+for (const [label, initial, picked] of [["선택", null, "a"], ["전체 해제", "a", null]]) {
+  test(`${label}: 동기화 전에는 로컬에서, 턴 성공 뒤에는 서버에서 복원한다`, async () => {
+    const owner = '["u1","p1"]';
+    const session = selectedId => ({ ...latest(), table: [{
+      key: "food", selectedId, cards: ["a", "b"].map(productId => ({ productId, bucket: "recommended" })),
+    }] });
+    const reload = async () => {
+      resetTalk();
+      const page = screen();
+      await settle();
+      return page.render();
+    };
+    rememberChatSession(owner, "s1");
+    globalThis.latest = () => session(initial);
+    const first = await reload();
+    first.select({ key: "food", productId: picked });
+    assert.equal(globalThis.sent.length, 0);
+    const pending = await reload();
+    assert.equal(pending.panel.table[0].selectedId, picked);
+
+    const sending = pending.send("고른 상품 확인");
+    const request = globalThis.sent[0];
+    assert.deepEqual(request.args[7], picked ? { food: picked } : {});
+    request.resolve({ ...session(picked), reply: "확인했어요", conditions: [] });
+    await sending;
+    assert.equal(readSelections(owner, "s1"), undefined);
+    globalThis.latest = () => session(picked);
+    assert.equal((await reload()).panel.table[0].selectedId, picked);
+
+    // 다른 탭에서 변경된 서버 선택을 이미 전송한 로컬 값으로 덮어쓰지 않는다.
+    globalThis.latest = () => session("b");
+    assert.equal((await reload()).panel.table[0].selectedId, "b");
+  });
+}
 
 test("품절 상담 재시도는 원본 옵션과 수량으로 다시 준비하고 일반 질문을 보내지 않는다", async () => {
   const page = screen();
@@ -146,6 +253,7 @@ test("새로 쓰던 글은 덮어쓰지 않고, 충돌한 질문은 다시 시�
 
 test("다른 화면에 있을 때 충돌하거나 최신 대화를 못 불러와도, 돌아오면 질문이 남아 있다", async () => {
   for (const [read, status] of [[latest, "restored"], [() => { throw new Error(); }, "failed"]]) {
+    forgetChatSession('["u1","p1"]');
     resetTalk();
     globalThis.sent = [];
     globalThis.latest = read;

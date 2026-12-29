@@ -1,8 +1,64 @@
 """모델에 공개할 추천 후보와 최종 선택 범위. 조회·저장·모델 재시도는 호출자가 맡는다."""
 
+from typing import Literal
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
+from app.recommendations.search_scope import RequestedCondition
+
+MAX_TURN_TOOLS = 4
+MAX_ITEM_PICKS = 3
+
+
+class ShoppingAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["ask", "reply", "results"]
+    safety: Literal["urgent", "medical"] | None = Field(
+        default=None,
+        description="응급 신호는 urgent, 진단·치료·투약 요청은 medical. 건강 배경만 있으면 null.",
+    )
+    reply: str = Field(default="", max_length=500)
+    quick_replies: list[str] = Field(default_factory=list)
+    product_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
+        description="이번 턴에서 조회한 품목당 최대 3개. 기존 화면의 다른 품목은 자동 유지된다.",
+    )
+    conditions: list[RequestedCondition] = Field(default_factory=list)
+    stock_action: Literal["view", "reoffer", "accept", "decline"] | None = None
+    measurement_target: Literal["chest_cm"] | None = Field(
+        default=None, description="가슴둘레 실측을 직접 요청할 때만 chest_cm. 그 외에는 null.",
+    )
+    corrected_allergy_quote: str | None = Field(
+        default=None, description="알레르기 정정 시 이번 원문에서 잘못 말했던 이전 원료명만 "
+        "인용. 새 원료는 record_pet_changes로 전달한다. 추가·모호한 정정은 null.",
+    )
+
+    def is_unconditional_acceptance(self) -> bool:
+        """추가 조건이나 질문이 섞인 답으로 이전 제안을 실행하지 않는다."""
+        return (
+            self.action == "reply" and self.stock_action == "accept"
+            and not self.safety and not self.conditions and not self.product_ids
+            and self.corrected_allergy_quote is None and self.measurement_target is None
+        )
+
+    @field_validator("quick_replies", mode="before")
+    @classmethod
+    def validate_quick_replies(cls, value: object) -> list[str]:
+        # 선택지만 잘못된 경우에는 질문 전체를 재생성하지 않는다.
+        if not isinstance(value, list) or len(value) > 4:
+            return []
+
+        replies: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                return []
+            text = item.strip()
+            if not text or len(text) > 25 or text in replies or not text.isprintable():
+                return []
+            replies.append(text)
+        return replies
 
 
 class InvalidProductSelection(ValueError):
