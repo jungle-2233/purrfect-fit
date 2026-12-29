@@ -1,6 +1,6 @@
 import { AssetImage as Image } from "@/components/AssetImage";
 import type { ReactNode } from "react";
-import type { Alternative } from "../alternatives";
+import { ingredientPreview, type Alternative } from "../alternatives";
 import { isEdible, pricePer100g, resultLabels } from "../petFit";
 
 import type { ComparisonProduct as Product } from "../alternatives";
@@ -20,7 +20,7 @@ export function AlternativeTable({ item, columns }: { item: Product; columns: Al
   if (edible) {
     lines.push(
       ["100g당 가격", ({ item: product }) => pricePer100g(product)?.toLocaleString("ko-KR").concat("원") ?? UNKNOWN],
-      ["주원료", ({ item }) => item.mainNames.join(", ") || UNKNOWN],
+      ["원료", ({ item }) => ingredientPreview(item.mainNames) || UNKNOWN],
     );
     if (columns[0].fit) lines.push(["알레르기", ({ fit }) => fit && <b className={toneText[fit.tone]}>{fit.badge}</b>]);
   }

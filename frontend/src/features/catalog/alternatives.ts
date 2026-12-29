@@ -20,6 +20,11 @@ export function comparisonFit(item: Product, dog: MemberDog, verdicts: SnackVerd
 
 export type Alternative = { item: Product; fit: PetFit | null };
 
+export function ingredientPreview(names: string[]) {
+  const visible = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${visible} 외 ${names.length - 3}개` : visible;
+}
+
 export const sharedIngredients = (a: Product, b: Product) =>
   a.mainNames.filter((name) => b.mainNames.includes(name));
 

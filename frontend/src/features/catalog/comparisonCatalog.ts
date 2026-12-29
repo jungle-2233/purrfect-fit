@@ -7,8 +7,11 @@ export function comparisonProduct(detail: ProductDetail): ComparisonProduct {
   const item = purchaseProduct(detail);
   const chosen = item.options.find(opt => opt.name === item.selected);
   const unitPrice = item.unitPrice + (chosen?.extraPrice ?? 0);
-  const mainNames = readIngredients(detail.ingredients, detail.rawIngredients)
-    .map(row => row.readAs || row.rawName);
+  // 비교에만 적용한다. 상세 원료와 알레르기 판정에는 전체 원료를 유지한다.
+  const comparable = detail.ingredients.filter(({ ingredientCode }) =>
+    ingredientCode !== "additive" && ingredientCode !== "vegetable_glycerin");
+  const mainNames = readIngredients(comparable, detail.rawIngredients)
+    .flatMap(row => row.readAs ? row.readAs.split(", ") : [row.rawName]);
   return { ...item, unitPrice, price: unitPrice.toLocaleString("ko-KR") + "원",
     mainNames: [...new Set(mainNames)] };
 }

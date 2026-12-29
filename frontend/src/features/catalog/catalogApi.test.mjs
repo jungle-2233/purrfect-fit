@@ -11,7 +11,7 @@ registerHooks({
 });
 const { loadHomeShelves } = await import("./homeShelves.ts");
 const { comparisonProduct, loadCandidates, relatedItems } = await import("./comparisonCatalog.ts");
-const { findAlternatives, verdictIds } = await import("./alternatives.ts");
+const { cardReasons, findAlternatives, ingredientPreview, verdictIds } = await import("./alternatives.ts");
 const { productImage } = await import("../../entities/product/api.ts");
 
 const wise = "5b4e1281-9a46-4875-a379-c5d4f50f1d32";
@@ -31,6 +31,36 @@ const rows = [
   { ...product(vest, "clothes", 39000, "조끼"), reviewCount: 4, imageUrl: "/products/" + originalVest + "/main.png" },
   product(coat, "clothes", 50000, "무스탕"),
 ];
+
+test("첨가물은 순위와 추천 근거에서 제외하되 원본 원료와 판정 대상은 유지한다", () => {
+  const additives = [
+    { rawName: "비타민", ingredientCode: "additive" },
+    { rawName: "글리세린", ingredientCode: "vegetable_glycerin" },
+  ];
+  const carrot = { rawName: "당근", ingredientCode: "carrot" };
+  const original = comparisonProduct({ ...rows[0], ingredients: [...additives, carrot] });
+  const other = comparisonProduct({ ...rows[1], ingredients: [...additives, { rawName: "연어", ingredientCode: "salmon" }] });
+  const similar = comparisonProduct({ ...rows[2], ingredients: [carrot] });
+  const { picked } = findAlternatives(original, null, {}, [other, similar], {});
+  assert.deepEqual(picked.map(p => p.item.productId), [mixed, salmon]);
+  assert.deepEqual(cardReasons(original, picked[1]), []);
+  assert.deepEqual(original.ingredients, [...additives, carrot]);
+  assert.deepEqual(verdictIds(original, [other, similar]), [wise, salmon, mixed]);
+});
+
+test("비교표만 표기 순서대로 세 개까지 요약하고 네 번째 원료도 비교한다", () => {
+  const original = comparisonProduct({ ...rows[0], rawIngredients: "쌀, 고구마, 당근, 연어, 완두콩",
+    ingredients: [
+      { rawName: "연어", ingredientCode: "salmon" }, { rawName: "쌀", ingredientCode: "rice" },
+      { rawName: "당근", ingredientCode: "carrot" }, { rawName: "고구마", ingredientCode: "sweet_potato" },
+      { rawName: "완두콩", ingredientCode: "pea" }, { rawName: "쌀", ingredientCode: "rice" },
+    ] });
+  assert.equal(ingredientPreview(original.mainNames), "쌀, 고구마, 당근 외 2개");
+  assert.equal(ingredientPreview(original.mainNames.slice(0, 3)), "쌀, 고구마, 당근");
+  assert.equal(ingredientPreview([]), "");
+  const item = comparisonProduct({ ...rows[1], ingredients: [{ rawName: "연어", ingredientCode: "salmon" }] });
+  assert.equal(cardReasons(original, { item, fit: null })[0].text, "먹던 것과 같은 연어");
+});
 
 function serve(t, data, size = 20) {
   const pages = [];
