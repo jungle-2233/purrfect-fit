@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import ColumnElement, and_, delete, or_, select
@@ -181,6 +181,29 @@ def void_change(
     row.voided_at = datetime.now(UTC)
     db.commit()
     return read_changes(db, user_id, pet_id, data.session_id)
+
+
+def edit_profile(db: Session, user_id: UUID, pet_id: UUID, data: PetUpdate) -> PetRead:
+    """프로필 화면에서 고친다. 체중이 달라진 뒤 가슴둘레를 바꾸면 오늘 잰 것으로 적는다."""
+    _lock(db, user_id, pet_id)
+    chest = data.chest_cm
+    has_weight_change = select(PetChange.id).where(
+        PetChange.pet_id == pet_id, PetChange.kind.in_(WEIGHT_CHANGES),
+        PetChange.voided_at.is_(None),
+    ).limit(1)
+    if (
+        chest is not None
+        and chest != pets.get_pet(db, user_id, pet_id).chest_cm
+        and db.scalar(has_weight_change)
+    ):
+        now = datetime.now(UTC)
+        # 대화에서 말한 것이 아니어서 어느 대화와도 겹치지 않는 번호를 쓴다
+        db.add(PetChange(
+            pet_id=pet_id, session_id=uuid4(), kind="chest_cm", value=chest,
+            quote="프로필 화면에서 고침", happened_on=now.astimezone(pets.KST).date(), saved_at=now,
+        ))
+    # 프로필과 함께 commit된다
+    return pets.update_pet(db, user_id, pet_id, data)
 
 
 def _save(db: Session, user_id: UUID, pet_id: UUID, session_id: UUID, item: SaveItem) -> None:

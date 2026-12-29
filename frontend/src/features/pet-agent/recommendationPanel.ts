@@ -98,12 +98,23 @@ function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
   if (size.status === "unknown") {
     return size.missingDogParts.length ? "반려견의 치수를 입력해 주세요." : "상품 치수표를 확인해 주세요.";
   }
-  if (size.status === "ambiguous") return "사이즈가 경계에 있어요. 상세 치수를 확인해 주세요.";
+  if (size.status === "ambiguous") {
+    const { closestSizeLabel, chestSlackCm } = size;
+    if (closestSizeLabel && chestSlackCm != null) {
+      const measure = chestSlackCm < 0 ? `가슴 ${-chestSlackCm}cm 부족` : `가슴 여유 ${chestSlackCm}cm`;
+      return `${closestSizeLabel} · ${measure} · 애매`;
+    }
+    return "사이즈가 경계에 있어요. 상세 치수를 확인해 주세요.";
+  }
   if (size.status !== "fit") return null;
 
   const label = size.recommendedSizeLabel ? `${size.recommendedSizeLabel} 사이즈` : "추천 사이즈";
   if (size.availability === "sold_out") return `${label}는 현재 품절이에요.`;
   if (size.availability === "unlinked") return `${label}의 구매 옵션을 확인해 주세요.`;
+  if (size.recommendedSizeLabel && size.chestSlackCm != null) {
+    return [`${size.recommendedSizeLabel} · 가슴 여유 ${size.chestSlackCm}cm · 맞음`,
+      !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
+  }
   const slack = size.limitingPart && size.slackCm != null ? `${parts[size.limitingPart]} ${size.slackCm}cm 여유` : null;
   return [label, slack, !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
 }
@@ -112,7 +123,7 @@ export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
   const reasons: string[] = [];
   const { size, allergy, preferenceChecks } = item;
   for (const code of Object.keys(checks) as (keyof typeof checks)[]) {
-    const status = preferenceChecks[code];
+    const status = preferenceChecks?.[code];
     if (status) reasons.push(checks[code][status]);
   }
   reasons.push(...allergyReasons(item));

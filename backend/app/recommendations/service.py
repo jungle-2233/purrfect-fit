@@ -325,6 +325,7 @@ def _evaluate_single_product(
             missing_product_parts=size.missing_product_parts,
             limiting_part=size.limiting_part,
             slack_cm=size.slack_cm,
+            chest_slack_cm=size.chest_slack_cm,
         ),
         allergy=AllergyJudgmentView(
             status=allergy.status,

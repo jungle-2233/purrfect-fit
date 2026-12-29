@@ -35,6 +35,19 @@ test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화�
   assert.equal(nextAction({ result: null }), null);
 });
 
+test("애매한 조끼 카드에 가장 가까운 사이즈와 가슴 여유를 표시한다", () => {
+  const size = { status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 };
+  const reasons = (measurement) => cardReasons({
+    size: { ...size, ...measurement }, allergy: { status: "not_applicable" }, preferenceChecks: {},
+  }, true);
+  assert.deepEqual(reasons({}), ["M · 가슴 여유 1cm · 애매"]);
+  assert.deepEqual(reasons({ chestSlackCm: 0 }), ["M · 가슴 여유 0cm · 애매"]);
+  assert.deepEqual(reasons({ chestSlackCm: -1 }), ["M · 가슴 1cm 부족 · 애매"]);
+  assert.match(reasons({ chestSlackCm: null })[0], /상세 치수를 확인/);
+  assert.deepEqual(reasons({ status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3,
+    limitingPart: "back", slackCm: 1 }), ["M · 가슴 여유 3cm · 맞음"]);
+});
+
 test("알레르기 없음과 등록 원료 대조를 구분한다", () => {
   const item = { size: { status: "not_applicable" }, allergy: { status: "safe",
     checkedExclusions: [], registeredStatus: "none" }, preferenceChecks: {} };

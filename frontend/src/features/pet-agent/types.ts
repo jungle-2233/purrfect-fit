@@ -49,8 +49,10 @@ export interface ShoppingProduct {
     status: "fit" | "ambiguous" | "unfit" | "unknown" | "not_applicable";
     recommendedSizeId: string | null;
     recommendedSizeLabel: string | null;
+    closestSizeLabel?: string | null;
     limitingPart: "neck" | "chest" | "back" | null;
     slackCm: number | null;
+    chestSlackCm?: number | null;
     missingDogParts: string[];
     missingProductParts: string[];
     availability: "available" | "sold_out" | "unlinked" | null;
