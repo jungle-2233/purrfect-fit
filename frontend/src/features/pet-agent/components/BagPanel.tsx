@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { exclusionReason, nextAction } from "../recommendationPanel";
-import { canPick, firstPicks, previewOf } from "../bag";
+import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { BagRow } from "./BagRow";
 import { BagTotal } from "./BagTotal";
@@ -29,7 +29,7 @@ interface BagPanelProps {
   onFeed?: (productId: string) => void;
 }
 
-/** 대화 화면 오른쪽: 답변으로 받은 옷을 입혀 보고, 골라서 한꺼번에 담는다. */
+/** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
 export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { open } = useCartDialog();
@@ -38,7 +38,8 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
   const ids = answer && picked?.answer === answer ? picked.ids : firstPicks(answer);
   const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
-  const chosen = recommended.filter(({ productId }) => ids.includes(productId));
+  const canAdd = pickable({ recommended, needsCheck });
+  const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
   const isEmpty = !recommended.length && !needsCheck.length;
 
   const previewFor = ({ category, productId }: ShoppingProduct) => {
@@ -52,10 +53,13 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
       return { isOn, label: isOn ? "그만 먹이기" : "먹여보기", toggle: () => onFeed(productId) };
     }
   };
-  const row = (item: ShoppingProduct) => ({ item, petId: answer!.petId, preview: previewFor(item) });
   const toggle = (id: string) => {
     if (answer) setPicked({ answer, ids: ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id] });
   };
+  const row = (item: ShoppingProduct) => ({
+    item, petId: answer!.petId, preview: previewFor(item),
+    pick: canAdd.includes(item) ? { isPicked: ids.includes(item.productId), toggle: () => toggle(item.productId) } : undefined,
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3" aria-busy={turn.status === "sending"}>
@@ -74,10 +78,7 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
         ) : null}
         {recommended.length > 0 && (
           <ul aria-label="추천 상품" className="space-y-2.5">
-            {recommended.map((item) => (
-              <BagRow key={item.productId} {...row(item)}
-                pick={canPick(item) ? { isPicked: ids.includes(item.productId), toggle: () => toggle(item.productId) } : undefined} />
-            ))}
+            {recommended.map((item) => <BagRow key={item.productId} {...row(item)} />)}
           </ul>
         )}
         {needsCheck.length > 0 && (
@@ -95,7 +96,7 @@ export function BagPanel({ petName, turn, answer, wornProductId, onTryOn, foodId
           </details>
         )}
       </div>
-      {recommended.some(canPick) && (
+      {canAdd.length > 0 && (
         <div className="shrink-0 space-y-3.5 rounded-[26px] bg-white p-4">
           <BagTotal chosen={chosen} />
           <button

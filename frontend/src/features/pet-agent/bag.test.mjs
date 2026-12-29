@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bagTotal, firstPicks, optionToAdd, previewOf } from "./bag.ts";
+import { bagTotal, firstPicks, optionToAdd, pickable, previewOf } from "./bag.ts";
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -28,7 +28,21 @@ test("추천 사이즈의 옵션이 하나이고 재고가 있을 때만 담는�
   assert.equal(optionToAdd([option("s", "s"), option("m", "m")], "m")?.optionId, "m");
   assert.equal(optionToAdd([option("m", "m", 0)], "m"), null);
   assert.equal(optionToAdd([option("m-red", "m"), option("m-blue", "m")], "m"), null);
-  assert.equal(optionToAdd([option("one", null)], null), null);
+  assert.equal(optionToAdd([option("m", "m")], null), null);
+});
+
+test("사이즈가 없는 간식은 옵션이 하나일 때만 담는다", () => {
+  assert.equal(optionToAdd([option("70g", null)], null)?.optionId, "70g");
+  assert.equal(optionToAdd([option("70g", null, 0)], null), null);
+  assert.equal(optionToAdd([option("chicken", null), option("salmon", null)], null), null);
+});
+
+test("확인이 필요한 간식은 고를 수 있지만 미리 골라 두지 않고, 확인이 필요한 옷과 품절은 고를 수 없다", () => {
+  const snack = (productId, isSoldOut = false) => ({ productId, category: "snack", isSoldOut, size: { status: "not_applicable", recommendedSizeId: null, availability: null } });
+  const result = { recommended: [snack("sold", true)], needsCheck: [snack("treat"), cloth("coat", "m", "available")] };
+  assert.deepEqual(pickable(result).map(({ productId }) => productId), ["treat"]);
+  assert.deepEqual(firstPicks({ result }), []);
+  assert.deepEqual(firstPicks({ result: { recommended: [snack("a"), snack("b")] } }), ["a"]);
 });
 
 test("담아 둔 금액과 고른 상품을 더해 무료배송까지 남은 금액을 센다", () => {
