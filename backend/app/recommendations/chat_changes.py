@@ -56,10 +56,12 @@ class ReportedChange(BaseModel):
         measured_on = datetime.now(KST).date() if measured_today else None
         if self.corrects_value is not None:
             if (not previous or previous.kind != self.kind or self.value is None
-                    or previous.value != self.corrects_value or not previous.happened_on
-                    or (measured_on and measured_on != previous.happened_on)):
+                    or previous.value != self.corrects_value
+                    or (measured_on and previous.happened_on
+                        and measured_on != previous.happened_on)):
                 raise ValueError("정정할 실측값과 측정일을 확인할 수 없습니다.")
-            measured_on = previous.happened_on
+            # 측정일을 모르는 값도 정정한다. 날짜를 새로 추정하지는 않는다.
+            measured_on = previous.happened_on or measured_on
 
         return ChangeInput(
             session_id=session_id, kind=self.kind, quote=self.quote, name=self.name,

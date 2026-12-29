@@ -61,6 +61,13 @@ class UserRequirements(BaseModel):
         ),
     )
     pet_name_quote: str | None = None
+    replace_ingredients: bool = Field(
+        default=False,
+        description=(
+            "이전에 포함하라고 한 원료를 더는 요구하지 않으면 true. "
+            "예: '연어로 바꿔줘', '원료는 상관없어'. '연어도'처럼 더하면 false."
+        ),
+    )
     conditions: list[RequestedCondition] = Field(default_factory=list)
 
 
@@ -382,6 +389,10 @@ def prepare_search(
         scope.category_code = ""
     if code:
         scope.category_code = code
+
+    if request.replace_ingredients:
+        scope.required_ingredients = []
+        pending = [item for item in pending if item.kind != "ingredient" or item.negated]
 
     terms = scope.query.split()
     conditions = [*pending, *current]
