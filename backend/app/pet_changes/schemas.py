@@ -53,6 +53,15 @@ class ChangesRead(ApiModel):
     remeasure: list[Measurement]  # 다시 재야 하는 치수
 
 
+class FollowUpRead(ApiModel):
+    """시간이 지나 다시 물어볼 몸무게 변화"""
+
+    change_id: UUID
+    kind: Literal["weight_loss", "weight_gain"]
+    said_on: date  # 변화를 본 날. 모르면 말한 날
+    days: int  # said_on부터 오늘까지
+
+
 class SaveItem(StrictModel):
     change_id: UUID
     before: float | None = None  # 카드에 보여 준 프로필 값. 그 사이 바뀌었으면 저장하지 않는다

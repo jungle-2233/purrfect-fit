@@ -10,7 +10,6 @@ const groups: { title: string; items: { label: string; href?: string }[] }[] = [
     items: [
       { label: "마이페이지 홈", href: "/my-page" },
       { label: "아이 프로필", href: "/dog-profile" },
-      { label: "내 옷장", href: "/pet-agent" },
     ],
   },
   { title: "쇼핑", items: [{ label: "주문 · 배송", href: "/my-page/orders" }, { label: "자주 구매", href: "/my-page/frequent" }, { label: "찜한 상품", href: "/my-page/wishlist" }] },

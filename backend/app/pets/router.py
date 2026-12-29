@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
 from app.core.images import IMAGE_BODY, ImageUpload
+from app.pet_changes.service import edit_profile
 from app.pets import service
 from app.pets.schemas import Allergy, Angle, PetCreate, PetRead, PetUpdate
 from app.users.service import CurrentUserId
@@ -29,7 +30,7 @@ def get_pet(pet_id: UUID, db: DbSession, user_id: CurrentUserId) -> PetRead:
 
 @router.patch("/{pet_id}")
 def update_pet(pet_id: UUID, data: PetUpdate, db: DbSession, user_id: CurrentUserId) -> PetRead:
-    return service.update_pet(db, user_id, pet_id, data)
+    return edit_profile(db, user_id, pet_id, data)
 
 
 @router.post("/{pet_id}/allergies", status_code=201)

@@ -1,12 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+
+test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
+  const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
+  const other = { productId: "b", allergy: { status: "not_applicable" }, isSoldOut: true };
+  const result = { recommended: [], needsCheck: [], excluded: [other, chicken] };
+  const groups = bagGroups({ result });
+  assert.equal(groups.hasAllergyExclusion, true);
+  assert.deepEqual(groups.excluded, [other, chicken]);
+  assert.match(exclusionReason(chicken), /닭/);
+  const stock = bagGroups({ result, table: [{ key: "stock", cards: [chicken] }] });
+  assert.equal(stock.hasAllergyExclusion, false);
+  assert.deepEqual(stock.excluded, [other]);
+  assert.equal(bagGroups(null).hasAllergyExclusion, false);
+});
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {
   const excluded = { isSoldOut: true, allergy: { status: "has", matchedIngredients: ["닭"] } };
   assert.match(exclusionReason(excluded), /닭/);
   assert.match(nextAction({ result: { recommended: [], needsCheck: [], excluded: [excluded] } }), /제외/);
   assert.equal(nextAction({ result: null }), null);
+});
+
+test("애매한 조끼 카드에 가장 가까운 사이즈와 가슴 여유를 표시한다", () => {
+  const size = { status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 };
+  const reasons = (measurement) => cardReasons({
+    size: { ...size, ...measurement }, allergy: { status: "not_applicable" }, preferenceChecks: {},
+  }, true);
+  assert.deepEqual(reasons({}), ["M · 가슴 여유 1cm · 애매"]);
+  assert.deepEqual(reasons({ chestSlackCm: 0 }), ["M · 가슴 여유 0cm · 애매"]);
+  assert.deepEqual(reasons({ chestSlackCm: -1 }), ["M · 가슴 1cm 부족 · 애매"]);
+  assert.match(reasons({ chestSlackCm: null })[0], /상세 치수를 확인/);
+  assert.deepEqual(reasons({ status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3,
+    limitingPart: "back", slackCm: 1 }), ["M · 가슴 여유 3cm · 맞음"]);
 });
 
 test("알레르기 없음과 등록 원료 대조를 구분한다", () => {
