@@ -86,7 +86,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   // 아래 목록에 있는 옷은 목록에서 다시 누르면 벗겨진다. 없는 옷은 카드에 벗기기 버튼을 둔다.
   const isOffStrip = wornProductId !== null && found !== "loading" && !clothes.some(({ productId }) => productId === wornProductId);
   const takeOff = () => wearProduct(null);
-  useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
+  const aimAt = useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
   const send = (message: string) => {
@@ -159,7 +159,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
-                wornProductId={wornProductId} onTryOn={toggleWorn} />
+                wornProductId={wornProductId} onTryOn={toggleWorn} onAim={aimAt} />
             </div>
           </>
         )}

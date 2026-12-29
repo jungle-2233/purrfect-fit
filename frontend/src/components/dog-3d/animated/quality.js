@@ -22,8 +22,12 @@ function isTouch() {
  * 가장 가벼운 단계에서 시작해, 매끄러우면 한 단계씩 올리고 버벅이면 되돌아간다. 두 번 버벅인 단계로는 다시 올라가지 않는다.
  * 다 올라간 뒤에도 계속 재서, 기기가 뜨거워져 느려지면 내린다.
  * @param warm (단계) => Promise. 그 단계의 셰이더를 미리 준비한다
+ * @param isCrowded () => 그리기 말고 다른 계산이 많은지. 이때 버벅인 것은 세지 않고 나중에 다시 올려 본다
  */
-export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), device = thisDevice }) {
+export function keepSmooth(
+  getDog,
+  { redraw, warm, signal, isCrowded = () => false, touch = isTouch(), device = thisDevice },
+) {
   let ladder = LEVELS.map((_, level) => level); // 이 강아지가 쓸 수 있는 단계
   let { highest } = device;
   let frames = [];
@@ -55,11 +59,17 @@ export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), de
     if (ladder.length === LEVELS.length) device.highest = level; // 털이 적은 강아지에서 잰 것은 다른 강아지에 맞지 않는다
   }
 
+  /** level에서 버벅인 것을 센다. 두 번째면 그 뒤로는 last까지만 올라간다 */
+  function count(level, last) {
+    if (isCrowded()) return;
+    falls[level] = (falls[level] ?? 0) + 1;
+    if (falls[level] > 1) limitTo(last);
+  }
+
   function fall(now) {
     const { level } = getDog();
     if (level === ladder[0]) return;
-    falls[level] = (falls[level] ?? 0) + 1;
-    if (falls[level] > 1) limitTo(below(level));
+    count(level, below(level));
     climbing = false;
     restUntil = now + REST_MS;
     change(below(level), true);
@@ -102,9 +112,7 @@ export function keepSmooth(getDog, { redraw, warm, signal, touch = isTouch(), de
     dog.rehearse(0);
     rehearsing = false;
     if (ms >= GOOD_MS) {
-      const next = above(dog.level);
-      falls[next] = (falls[next] ?? 0) + 1;
-      if (falls[next] > 1) limitTo(dog.level);
+      count(above(dog.level), dog.level);
       restUntil = now + REST_MS;
       return;
     }

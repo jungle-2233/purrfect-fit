@@ -22,6 +22,7 @@ export async function readyFor(productId: string, dog: DogProfile | null): Promi
 /**
  * 화면에 보이는 옷을 누르기 전에 미리 만들어 두게 한다. 그러면 입혀보기를 누를 때 바로 입는다.
  * @param productIds 화면에서 입혀 볼 수 있는 상품들(readyOutfits.ts의 tryOnIds)
+ * @returns 상품에 마우스를 올렸을 때 부르는 함수. 누르기까지의 짧은 사이에 그 옷부터 만든다
  */
 export function useReadyOutfits(
   profile: ReturnType<typeof useDogProfile>,
@@ -47,4 +48,5 @@ export function useReadyOutfits(
 
   useEffect(() => setNextOutfits(outfitsInOrder(ready, wornProductId)), [ready, wornProductId]);
   useEffect(() => () => setNextOutfits([]), []);
+  return (aimedId: string) => setNextOutfits(outfitsInOrder(ready, wornProductId, aimedId));
 }

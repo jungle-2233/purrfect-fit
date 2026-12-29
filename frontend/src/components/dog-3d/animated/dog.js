@@ -11,6 +11,7 @@ import { backUniform } from '../clothes/back.js';
 import { createWardrobe } from '../clothes/wear.js';
 import { createFitMap } from '../clothes/fit-map.js';
 import { callAhead } from '../clothes/hire.js';
+import { helpersFor } from '../clothes/room.js';
 
 const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(0.70, 0.735, 0.78), LOW = new THREE.Color(0.40, 0.385, 0.375);
 
@@ -173,7 +174,7 @@ export const LEVELS = [
 ];
 
 export async function loadDog(renderer, base, signal, level = 0) {
-  callAhead();
+  callAhead(1 + helpersFor(window.matchMedia('(pointer: coarse)').matches));
   const { meta, a } = await readDog(base, signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = breedOf(meta), native = !meta.breed || meta.breed.native === true, motion = motionOf({ meta, a }, breed), sun = new THREE.Vector3(...meta.sun);
   const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
@@ -237,7 +238,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, wear: wardrobe.wear, fitMap, planOutfits: wardrobe.plan, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
+    group, motion, breed, wear: wardrobe.wear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {

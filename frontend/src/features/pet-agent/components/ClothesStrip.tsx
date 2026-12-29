@@ -8,6 +8,8 @@ interface ClothesStripProps {
   emptyText: string;
   wornProductId: string | null;
   onTryOn: (productId: string) => void;
+  /** 마우스를 올렸을 때. 누르기 전에 그 옷부터 만들게 한다 */
+  onAim: (productId: string) => void;
 }
 
 interface LookProps {
@@ -17,11 +19,12 @@ interface LookProps {
   title: string;
   isOn: boolean;
   onPick: () => void;
+  onAim: () => void;
 }
 
 const FIVE = "lg:w-[calc((100%-32px)/5)]"; // 넓은 화면에서는 사이 간격 8px 네 개를 빼고 다섯 벌이 꼭 맞는다
 
-function Look({ photo, label, title, isOn, onPick }: LookProps) {
+function Look({ photo, label, title, isOn, onPick, onAim }: LookProps) {
   return (
     <li className={`shrink-0 snap-start first:ml-auto last:mr-auto ${FIVE}`}>
       <button
@@ -29,6 +32,7 @@ function Look({ photo, label, title, isOn, onPick }: LookProps) {
         aria-pressed={isOn}
         title={title}
         onClick={onPick}
+        onPointerEnter={onAim}
         className={`flex h-[76px] items-center gap-2.5 rounded-[22px] px-3.5 text-left lg:w-full lg:gap-2 lg:px-2.5 text-foreground transition ${
           isOn ? "bg-white ring-2 ring-brand" : "bg-white/45 hover:bg-white/80"
         }`}
@@ -56,7 +60,7 @@ function Arrow({ isNext, onGo }: { isNext?: boolean; onGo: () => void }) {
 }
 
 /** 무대 아래의 옷 목록. 누르면 바로 입고, 다시 누르면 벗는다. */
-export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: ClothesStripProps) {
+export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn, onAim }: ClothesStripProps) {
   const { listRef, canGo, go } = useSideScroll(clothes === "loading" ? 0 : clothes.length);
 
   return (
@@ -74,7 +78,7 @@ export function ClothesStrip({ clothes, emptyText, wornProductId, onTryOn }: Clo
         {clothes.length === 0 && <li className="mx-auto flex h-[76px] items-center px-3 text-[14px] text-foreground-muted">{emptyText}</li>}
         {clothes !== "loading" && clothes.map(({ productId, name, brand, imageUrl }) => (
           <Look key={productId} photo={imageUrl} label={shortName(name, brand)} title={name.replaceAll("\n", " ")}
-            isOn={productId === wornProductId} onPick={() => onTryOn(productId)} />
+            isOn={productId === wornProductId} onPick={() => onTryOn(productId)} onAim={() => onAim(productId)} />
         ))}
       </ul>
       {canGo.back && <Arrow onGo={() => go(-1)} />}

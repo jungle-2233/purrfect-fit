@@ -153,6 +153,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       coming = outfits;
       prepare();
     },
+    isCrowded: tailor.isCrowded,
     /** 강아지 치수나 털 모양이 바뀌었을 때. 입고 있던 옷은 새 치수로 다시 만들어지면 갈아입힌다 */
     async setFit(fit) {
       if (!tailor.refit(fit, { curl: U.uCurl.value, long: U.uFurLong.value })) return;
