@@ -16,15 +16,10 @@ export function Shortcuts({ dogName }: { dogName?: string }) {
   const { open } = useCartDialog();
 
   return (
-    <ul className="grid gap-4 md:grid-cols-3">
+    <ul className="grid gap-4 md:grid-cols-2">
       <li>
         <Link href="/pet-agent" className={card}>
           <CardText label={dogName ? `${dogName}에게 물어보기` : "상품 추천받기"} hint="예산과 상황을 말하면 골라 줘요" />
-        </Link>
-      </li>
-      <li>
-        <Link href="/pet-agent" className={card}>
-          <CardText label="내 옷장" hint="산 옷을 입혀 봐요" />
         </Link>
       </li>
       <li>
