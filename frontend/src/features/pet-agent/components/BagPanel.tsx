@@ -154,6 +154,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   };
   const row = (item: ShoppingProduct) => ({
     item, petId: answer!.petId, preview: previewFor(item),
+    fitting: wearing?.productId === item.productId && table.some(r => r.fittings?.[item.productId])
+      ? wearing.sizeText?.short : undefined,
     pick: canAdd.includes(item) ? { isPicked: ids.includes(item.productId), toggle: () => toggle(item.productId) } : undefined,
   });
 

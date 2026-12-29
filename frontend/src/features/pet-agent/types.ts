@@ -1,4 +1,5 @@
 import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/product/types";
+import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 
 export type { CatalogProduct, ProductCategory, ReviewInfo };
 
@@ -56,7 +57,11 @@ export interface ShoppingProduct {
 }
 
 export type TableSelection = { key: string; productId: string | null };
+export type WornPreview = { productId: string; sizeLabel: string };
 export type ShoppingRow = {
+  fittings?: Record<string, ProductSizeVerdict>;
+  chestCm?: number | null;
+  previousChest?: boolean;
   notices?: Record<string, string>;
   key: string; label: string; selectedId: string | null; quantity: number;
   cards: (ShoppingProduct & { bucket: "recommended" | "needs_check" | "excluded" })[];

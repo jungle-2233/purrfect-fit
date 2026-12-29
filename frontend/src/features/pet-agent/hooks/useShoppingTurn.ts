@@ -5,7 +5,7 @@ import { ApiError } from "@/lib/apiClient";
 import { nextPanel, restoredPanel } from "../recommendationPanel";
 import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi";
 import type { SoldOutCartOption } from "../cartStock";
-import type { ShoppingTurnResponse, TableSelection } from "../types";
+import type { ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
 import {
   enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, showTurnProgress, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
@@ -93,7 +93,7 @@ async function refreshPanel() {
 
 type ApplyApproval = (answer: ShoppingTurnResponse, signal: AbortSignal) => Promise<string>;
 
-async function send(text: string, selection?: TableSelection, apply?: ApplyApproval) {
+async function send(text: string, selection?: TableSelection, apply?: ApplyApproval, preview?: WornPreview) {
   const { owner, petId, turn, sessionId, isRestoring } = getTalk();
   if (!text || !owner || isRestoring || turn?.status === "sending") return;
   if (!petId) {
@@ -103,7 +103,8 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
   const signal = startRequest();
   markSending(text);
   try {
-    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection, (kind) => showTurnProgress(signal, kind));
+    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection,
+      (kind) => showTurnProgress(signal, kind), preview);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     rememberChatSession(owner, answer.sessionId);
@@ -183,7 +184,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     activeConditions: conversation.activeConditions,
     clear,
     stop: stopTurn,
-    send: (text: string) => send(text, undefined, apply),
+    send: (text: string, preview?: WornPreview) => send(text, undefined, apply, preview),
     select: (selection: TableSelection) => send(selection.productId ? "상품 선택" : "선택 해제", selection),
     openStock,
     retry(resend: (text: string) => void) {

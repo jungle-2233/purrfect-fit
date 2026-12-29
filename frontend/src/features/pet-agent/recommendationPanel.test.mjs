@@ -26,6 +26,11 @@ test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드
     limitingPart: "chest", slackCm: 2 }, preferenceChecks: { leg_insertion: "unknown" } };
   assert.match(cardReasons(coat, true).join(" "), /다리.*M.*가슴둘레 2cm/);
   assert.doesNotMatch(cardReasons(coat, true).join(" "), /구매 가능/);
+  const preview = "이전 가슴 40cm · M 애매 · 가슴 여유 1cm";
+  const notes = cardSummary(coat, true, preview).notes;
+  assert.equal(notes[0], preview);
+  assert.match(notes.join(" "), /다리/);
+  assert.doesNotMatch(notes.join(" "), /구매 가능/);
 });
 
 test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 배지로 바꾼다", () => {

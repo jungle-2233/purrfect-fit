@@ -63,10 +63,11 @@ function allergyReasons({ allergy }: ShoppingProduct): string[] {
 }
 
 /** 카드의 짧은 알레르기 배지와 나머지 안내. 배지로 줄인 문장은 안내에서 뺀다. */
-export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
+export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: string) {
   const { allergy } = item;
   const hidden = allergyReasons(item);
   const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
+  if (fitting) notes.unshift(fitting);
   if (allergy.status === "unknown") {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
     return { badge: text ? { isSafe: false, text } : null, notes };

@@ -1,5 +1,5 @@
 import { ApiError, apiRequest, requestApiResponse } from "@/lib/apiClient";
-import type { ChatSession, ShoppingTurnResponse, TableSelection } from "./types";
+import type { ChatSession, ShoppingTurnResponse, TableSelection, WornPreview } from "./types";
 import type { SoldOutCartOption } from "./cartStock";
 
 export function prepareStock(petId: string, { line }: SoldOutCartOption, signal: AbortSignal) {
@@ -64,11 +64,12 @@ export async function sendShoppingTurn(
   sessionId?: string,
   selection?: TableSelection,
   onProgress?: (progress: TurnProgress) => void,
+  preview?: WornPreview,
 ): Promise<ShoppingTurnResponse> {
   const response = await requestApiResponse("/api/pet-agent/turns", {
     method: "POST",
     headers: { Accept: onProgress ? "text/event-stream" : "application/json" },
-    body: { petId, message, sessionId, selection },
+    body: { petId, message, sessionId, selection, preview },
     signal,
   });
   if (onProgress && response.headers.get("content-type")?.startsWith("text/event-stream")) {

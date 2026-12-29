@@ -89,7 +89,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, applyApproval);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
-  const tryOn = useTryOn(profile);
+  const table = chat.panel?.table;
+  const chestCm = table?.find(row => row.chestCm != null)?.chestCm ?? pet?.chestCm;
+  const tryOn = useTryOn(profile, table);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
   const toggleWorn = (productId: string) => {
@@ -133,9 +135,12 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     if (!trimmed || isBusy) return;
     setText((current) => (current.trim() === trimmed ? "" : current)); // 다시 시도할 때 새로 쓰던 글은 남긴다
     window.scrollTo({ top: 0 }); // 휴대폰에서는 답변이 맨 위에 나온다
-    void chat.send(trimmed);
+    const preview = wornProductId && !tryOn.isLoading && tryOn.outfit && table?.some(row => row.fittings?.[wornProductId])
+      ? { productId: wornProductId, sizeLabel: tryOn.outfit.sizeLabel } : undefined;
+    void chat.send(trimmed, preview);
   };
   const startOver = () => {
+    takeOff();
     chat.clear();
     setText("");
     inputRef.current?.focus({ preventScroll: true });
@@ -145,7 +150,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     chat.stop();
     inputRef.current?.focus({ preventScroll: true });
   };
-  const facts = [["목", pet?.neckCm], ["가슴", pet?.chestCm], ["등", pet?.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
+  const facts = [["목", pet?.neckCm], ["가슴", chestCm], ["등", pet?.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
   const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
@@ -170,7 +175,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         </section>
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
-          <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
+          <PetStage size={{ ...toDogSize(pet), chestCm: chestCm ?? null }} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false}
             actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>
