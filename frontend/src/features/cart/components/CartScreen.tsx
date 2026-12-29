@@ -8,6 +8,7 @@ import type { CartLine } from "@/entities/cart/types";
 import { CartDeleteDialog } from "./CartDeleteDialog";
 import { useCartDialog } from "@/components/CartDialog";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
+import { ScrollList } from "@/components/ScrollList";
 import { ShippingBar } from "@/components/ShippingBar";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useProducts } from "@/entities/product/useProducts";
@@ -65,8 +66,8 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
   if (popup && ready && !session && !count && !error) return <GuestCartNotice />;
 
   return (
-    <Container className={popup ? "min-h-[min(65dvh,640px)]" : "flex min-h-dvh flex-1 justify-center bg-background p-2 sm:p-6 lg:py-[50px]"}>
-      <div className={`w-full max-w-[1080px] rounded-[32px] px-4 pt-6 pb-8 sm:px-8 sm:pt-7 ${popup ? "" : "bg-personalized"}`}>
+    <Container className={popup ? "min-h-[min(65dvh,640px)] lg:flex lg:max-h-[92dvh] lg:flex-col" : "flex min-h-dvh flex-1 justify-center bg-background p-2 sm:p-6 lg:py-[50px]"}>
+      <div className={`w-full max-w-[1080px] rounded-[32px] px-4 pt-6 pb-8 sm:px-8 sm:pt-7 ${popup ? "lg:flex lg:min-h-0 lg:flex-col" : "bg-personalized"}`}>
         <header className="mb-3.5 flex items-center justify-between gap-3">
           <h1 className="min-w-0 text-[26px] leading-[1.3] font-bold tracking-[-0.03em] wrap-anywhere">{petName ? `${petName}의 장바구니` : "장바구니"}</h1>
           {popup ? (
@@ -90,8 +91,8 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
         ) : !ready ? <p role="status">장바구니를 불러오고 있어요.</p> : !count ? (
           <EmptyCart />
         ) : loadError ? null : (
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div>
+          <div className={`grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px] ${popup ? "lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]" : ""}`}>
+            <div className={popup ? "lg:flex lg:min-h-0 lg:flex-col lg:self-stretch" : undefined}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 text-sm">
                 <label className="flex min-h-11 cursor-pointer items-center gap-2.5 font-bold">
                   <RoundCheckbox checked={allSelected}
@@ -105,7 +106,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                   <button type="button" onClick={() => setPending({ expected: lines, target: "all" })} className="min-h-11 pl-2.5 hover:underline">전체 삭제</button>
                 </div>
               </div>
-              <ul className="space-y-3" aria-label="담은 상품">
+              <ScrollList scroll={popup} className="space-y-3" aria-label="담은 상품">
               {unavailable.map(line => (
                 <UnavailableRow key={line.productId + ":" + line.optionId} line={line} lines={lines}
                   product={products.find(p => p.productId === line.productId)} dispatch={dispatch}
@@ -116,7 +117,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                   onRemove={() => setPending({ expected: lines, target: line })}
                   amount={amount} dispatch={dispatch} />
               ))}
-              </ul>
+              </ScrollList>
             </div>
             <aside className="rounded-[26px] bg-white/75 px-5 pt-6 pb-5 lg:sticky lg:top-6">
               <section className="px-1 text-[15px]" aria-live="polite">

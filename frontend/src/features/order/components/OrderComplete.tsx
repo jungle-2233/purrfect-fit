@@ -1,12 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ComponentType, ReactNode } from "react";
+import { AssetImage } from "@/components/AssetImage";
+import { ScrollList } from "@/components/ScrollList";
 import { won } from "@/entities/cart/cart";
 import type { Receipt } from "@/entities/order/storage";
 import { productImage } from "@/entities/product/api";
 import { withParticle } from "@/lib/particle";
 import { estimatedArrival, receiptDetail, receiptDog } from "../receiptProducts";
-import { ProductRow } from "./ProductRow";
 import { card, cardTitle, cta } from "./styles";
 
 /** 주문한 옷을 입은 3D 강아지. 다른 기능의 화면이라 app의 페이지에서 넘겨받는다. */
@@ -56,16 +57,25 @@ export function OrderComplete({ receipt, dogName, showHistory, OrderedDog }: Pro
         } />
       </div>
 
-      <div className="min-w-0 space-y-3">
-        <section className={`${card} sm:p-6`}>
+      <div className="min-w-0 space-y-3 lg:flex lg:max-h-[max(480px,calc(100dvh-148px))] lg:flex-col">
+        <section className={`${card} sm:p-6 lg:flex lg:min-h-0 lg:flex-col`}>
           <h2 className={cardTitle}>{dogName}에게 갈 상품</h2>
-          <ul className="mt-1 divide-y divide-surface-border border-b border-surface-border">
+          <ScrollList tabIndex={0} aria-label="주문한 상품" className="mt-1 divide-y divide-surface-border">
             {items.map(item => (
-              <ProductRow key={item.productId + ":" + (item.optionId ?? item.option)} imageUrl={productImage({ productId: item.productId, imageUrl: item.imageUrl ?? "" })}
-                imageFit={item.imageFit} name={item.name} detail={receiptDetail(item)} price={won(item.unitPrice * item.quantity)} />
+              <li key={item.productId + ":" + (item.optionId ?? item.option)} className="flex items-center gap-3.5 py-3">
+                <AssetImage src={productImage({ productId: item.productId, imageUrl: item.imageUrl ?? "" })} alt=""
+                  className={`size-[60px] shrink-0 rounded-[15px] bg-surface ${item.imageFit === "contain" ? "object-contain" : "object-cover"}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] leading-[1.4] font-bold text-balance [overflow-wrap:anywhere]">{item.name}</p>
+                  <p className="mt-0.5 flex items-baseline justify-between gap-2 text-sm text-foreground-muted">
+                    {receiptDetail(item)}
+                    <strong className="text-[15px] whitespace-nowrap text-foreground tabular-nums">{won(item.unitPrice * item.quantity)}</strong>
+                  </p>
+                </div>
+              </li>
             ))}
-          </ul>
-          <p className="mt-4 flex items-center justify-between gap-3">
+          </ScrollList>
+          <p className="flex items-center justify-between gap-3 border-t border-surface-border pt-4">
             <span className="text-[15px] font-bold">결제 금액</span>
             <strong className="text-2xl font-extrabold tracking-[-0.02em] tabular-nums">{won(total)}</strong>
           </p>
