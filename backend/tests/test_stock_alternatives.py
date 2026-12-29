@@ -872,6 +872,7 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
     from app.recommendations.schemas import ShoppingTurnRequest
 
     vest = product_option(db, "산책 조끼", category="clothes", chest=42, tags=["vest"])
+    product_option(db, "연어 사료")
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     sent = []
     both = [{"kind": "weight_loss", "quote": "살이 빠졌고"},
@@ -894,6 +895,14 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
                 return record_changes({"kind": "chest_cm", "value": 38, "today_quote": "방금",
                                        "quote": "방금 재보니 38cm"})
             return record_changes(*(both if "살이" in text else both[1:]))
+        if "사료" in text:  # 검색은 맞게 했지만 없는 상품을 고른다
+            if "search_products" in called:
+                return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                    "action": "results", "reply": "추천해요", "product_ids": [str(uuid4())],
+                })])
+            return ModelResponse(parts=[ToolCallPart("search_products", {
+                "category": {"code": "food", "quote": "사료"}, "search_quote": "사료",
+            })])
         if "접속" in text:
             raise ModelHTTPError(503, "test")
         return ModelResponse(parts=[ToolCallPart("search_products", {  # 말하지 않은 옷을 찾는다
@@ -943,6 +952,15 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(db, dog, monke
             sid = await start()
             told = await send("닭 알레르기도 생겼어", sid)
             assert kinds(sid) == ["allergy"] and "가슴둘레" not in told.reply
+
+            # 검색까지 하고 실패하면 요청 조건만 잇고, 고르지 못한 상품은 목록에 남기지 않는다
+            sid = await start()
+            told = await send("닭 알레르기도 생겼어. 사료 찾아줘", sid)
+            assert kinds(sid) == ["allergy"] and "추천해요" not in told.reply
+            assert told.result is None and told.table == []
+            chat = await chat_store.load_chat(dog.user_id, dog.id, sid)
+            assert chat.metadata["scope"]["category_code"] == "food"
+            assert "table" not in chat.metadata
 
             sid = await start()
             with pytest.raises(AiCallError, match="provider_error"):
