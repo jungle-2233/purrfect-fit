@@ -196,6 +196,20 @@ export function updateCart(lines: CartLine[], action: CartAction, items: SaleIte
 
   const target = lines.find(line => match(line, action.line));
   if (!target) throw new Error("장바구니가 변경됐어요. 다시 확인해 주세요.");
+  if (action.type === "replaceSoldOut") {
+    const stock = items.find(p => p.productId === target.productId)?.options
+      ?.find(o => o.optionId === target.optionId)?.stock;
+    const next = action.replacement;
+    if (stock !== 0 || !next.optionId || target.quantity !== action.line.quantity ||
+      target.quantity !== next.quantity || findItem(items, next)?.unitPrice !== action.unitPrice) {
+      throw new Error("재고, 가격 또는 수량이 바뀌었어요. 교체안을 다시 확인해 주세요.");
+    }
+    const rest = lines.filter(line => line !== target);
+    const updated = updateCart(rest, { ...next, type: "add" }, items);
+    return target.selected === false
+      ? updated.map(line => match(line, next) ? { ...line, selected: false } : line)
+      : updated;
+  }
   if (action.type === "remove") return lines.filter(line => line !== target);
   if (action.type === "quantity") {
     const quantity = target.quantity + action.delta;

@@ -1,4 +1,19 @@
-import type { ShoppingProduct, ShoppingTurnResponse } from "./types";
+import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
+
+export function restoredPanel(chat: ChatSession): ShoppingTurnResponse | null {
+  if (!chat.table?.length) return null;
+  const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
+  return {
+    petId: chat.petId, sessionId: chat.sessionId, table: chat.table,
+    status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
+    conditions: [], activeConditions: chat.activeConditions,
+    result: {
+      recommended: cards.filter(c => c.bucket === "recommended"),
+      needsCheck: cards.filter(c => c.bucket === "needs_check"),
+      excluded: cards.filter(c => c.bucket === "excluded"),
+    },
+  };
+}
 
 const parts = { neck: "목둘레", chest: "가슴둘레", back: "등길이" };
 const checks = {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkCartStock } from "./cartStock.ts";
+import { updateCart } from "../../entities/cart/cart.ts";
 
 const medium = { productId: "vest", optionId: "m", option: "M", selected: false, quantity: 1 };
 const large = { productId: "vest", optionId: "l", option: "L", quantity: 3 };
@@ -11,6 +12,19 @@ const vest = {
     { optionId: "l", name: "L", stock: 2, extraPrice: 0 },
   ],
 };
+
+test("교체는 품절·가격·수량을 재확인하고 다른 줄과 체크 상태를 유지한다", () => {
+  const replacement = { productId: "new", optionId: "n", option: "기본", quantity: 1 };
+  const fresh = { productId: "new", unitPrice: 28000, choices: ["기본"],
+    options: [{ optionId: "n", name: "기본", extraPrice: 0, stock: 1 }] };
+  const action = { type: "replaceSoldOut", line: medium, replacement, unitPrice: 28000 };
+  const next = updateCart([large, medium], action, [vest, fresh]);
+  assert.deepEqual(next, [large, { ...replacement, selected: false }]);
+  assert.throws(() => updateCart(next, action, [vest, fresh]));
+  assert.throws(() => updateCart([medium], { ...action, unitPrice: 27000 }, [vest, fresh]));
+  assert.throws(() => updateCart([{ ...medium, quantity: 2 }], action, [vest, fresh]));
+  assert.throws(() => updateCart([medium], action, [{ ...vest, options: [{ optionId: "m", stock: 1 }] }, fresh]));
+});
 
 test("detects an unchecked sold-out option and separates positive stock shortages", () => {
   const result = checkCartStock([medium, large], [vest], []);

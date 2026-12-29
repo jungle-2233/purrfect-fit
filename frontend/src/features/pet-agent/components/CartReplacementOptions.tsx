@@ -23,10 +23,12 @@ export function CartReplacementOptions({ original, candidates, session, onConfir
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const pending = candidates?.find(item => item === selected && item.verdict === "recommended");
+  const pending = candidates?.find(item => item.optionId === selected?.optionId &&
+    item.productId === selected.productId && item.unitPrice === selected.unitPrice && item.verdict === "recommended");
   const petId = session?.petId;
   const sessionId = session?.sessionId;
-  useEffect(() => () => request.current?.abort(), [pending, original.line.quantity, petId, sessionId]);
+  useEffect(() => () => request.current?.abort(),
+    [pending?.optionId, pending?.unitPrice, original.line.quantity, petId, sessionId]);
 
   async function confirm() {
     if (!pending || !onConfirm || !petId || !sessionId || request.current) return;

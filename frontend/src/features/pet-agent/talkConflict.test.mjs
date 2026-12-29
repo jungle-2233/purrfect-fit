@@ -17,6 +17,7 @@ const mocks = {
     export const forgetChatSession = () => {};
   `,
   "../shoppingApi": `
+    export const prepareStock = () => {};
     export const sendShoppingTurn = (...args) => new Promise((resolve, reject) => globalThis.sent.push({ args, resolve, reject }));
     export const fetchChatSession = async () => globalThis.latest();
   `,

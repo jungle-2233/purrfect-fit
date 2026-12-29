@@ -4,7 +4,8 @@ import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entitie
 import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
-import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
+import type { ShoppingProduct, ShoppingTurnResponse, TableSelection } from "../types";
+import { CartReplacementOptions } from "./CartReplacementOptions";
 import { exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
 import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
@@ -15,8 +16,6 @@ import { BagOrder } from "./BagOrder";
 import { useBagAdd } from "../hooks/useBagAdd";
 
 function emptyText(turn: Turn): string {
-  // 서버는 대화만 저장하고 추천 결과는 저장하지 않는다.
-  if (turn.status === "restored") return "지난 대화만 불러왔어요. 상품을 다시 보려면 한 번 더 말해 주세요.";
   if (turn.status === "answered" && turn.answer.result) {
     return nextAction(turn.answer) ?? "조건에 맞는 상품이 없어요.";
   }
@@ -24,6 +23,8 @@ function emptyText(turn: Turn): string {
 }
 
 interface BagPanelProps {
+  onSelect: (selection: TableSelection) => void;
+  onApprove: () => void;
   wearing: ReturnType<typeof useTryOn> | null;
   petName: string | null;
   isAllergyRegistered: boolean;
@@ -39,17 +40,38 @@ interface BagPanelProps {
   onFeed?: (productId: string) => void;
 }
 
+function StockOffer({ answer, onApprove }: Pick<BagPanelProps, "answer" | "onApprove">) {
+  const offer = answer?.replacement;
+  if (!answer || !offer || offer.approved) return null;
+  const candidate = answer.table?.find(row => row.key === "stock")?.cards
+    .find(c => c.productId === offer.productId && c.bucket === "recommended");
+  if (!candidate) return null;
+  return (
+    <CartReplacementOptions key={offer.optionId + offer.unitPrice}
+      original={{ key: offer.sourceOptionId, label: "품절 상품", line: {
+        productId: offer.sourceProductId, optionId: offer.sourceOptionId, option: "", quantity: offer.quantity,
+      } }}
+      candidates={[{ productId: candidate.productId, optionId: offer.optionId, label: candidate.name,
+        unitPrice: offer.unitPrice, verdict: candidate.bucket, reason: answer.reply }]}
+      session={answer} onConfirm={onApprove} />
+  );
+}
+
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
+export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
-  const ids = answer && picked?.answer === answer ? picked.ids : firstPicks(answer);
+  const table = answer?.table ?? [];
+  const stock = table.find(row => row.key === "stock");
+  const ids = answer && picked?.answer === answer ? picked.ids
+    : table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer);
   const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
-  const canAdd = pickable({ recommended, needsCheck });
+  const canAdd = pickable({ recommended, needsCheck }).filter(item =>
+    !stock?.cards.some(c => c.productId === item.productId));
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
   const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
   const details = new Map(catalog.products.map(item => [item.productId, item]));
@@ -106,6 +128,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     }
   };
   const toggle = (id: string) => {
+    const row = table.find(row => row.cards.some(c => c.productId === id && c.bucket === "recommended"));
+    if (row) {
+      if (turn.status !== "sending") onSelect({ key: row.key, productId: row.selectedId === id ? null : id });
+      return;
+    }
     if (answer) setPicked({ answer, ids: ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id] });
   };
   const row = (item: ShoppingProduct) => ({
@@ -119,6 +146,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {petName ? `${petName}에게 고른 상품` : "고른 상품"}
       </h2>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
+        {turn.status === "answered" && <StockOffer answer={answer} onApprove={onApprove} />}
         {turn.status === "sending" && !answer ? (
           <div aria-hidden className="space-y-2.5">
             {[0, 1, 2].map((index) => <div key={index} className="skeleton-shimmer h-[104px] rounded-[22px]" />)}

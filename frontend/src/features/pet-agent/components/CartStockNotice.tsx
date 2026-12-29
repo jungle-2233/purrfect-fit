@@ -5,6 +5,7 @@ import type { ReplacementSession } from "../recheckReplacement";
 import { CartReplacementOptions, type ReplacementCandidate } from "./CartReplacementOptions";
 
 type ReplacementProps = {
+  onExplore?: (original: SoldOutCartOption) => void;
   candidatesByOption?: ReadonlyMap<string, readonly ReplacementCandidate[]>;
   replacementSession?: ReplacementSession;
   onConfirmReplacement?: (original: SoldOutCartOption, candidate: ReplacementCandidate) => void;
@@ -15,7 +16,7 @@ export function CartStockNotice(props: ReplacementProps) {
   return <StockNotice key={session?.userId ?? "guest"} owner={session?.userId ?? "guest"} {...props} />;
 }
 
-function StockNotice({ owner, candidatesByOption, replacementSession, onConfirmReplacement }: ReplacementProps & { owner: string }) {
+function StockNotice({ owner, candidatesByOption, replacementSession, onConfirmReplacement, onExplore }: ReplacementProps & { owner: string }) {
   const notice = useCartStockNotice(owner);
   if (!notice || (!notice.soldOut.length && !notice.shortages.length)) return null;
   return (
@@ -26,6 +27,8 @@ function StockNotice({ owner, candidatesByOption, replacementSession, onConfirmR
       </div>
       {notice.soldOut.map(original => (
         <div key={original.key}>
+          {onExplore && <button type="button" className="block py-2 font-bold text-brand underline"
+            onClick={() => onExplore(original)}>{original.label} 대체품 상담하기</button>}
           <CartReplacementOptions original={original} candidates={candidatesByOption?.get(original.key)}
             session={replacementSession} onConfirm={onConfirmReplacement} />
         </div>

@@ -2,8 +2,10 @@
 
 import { useEffect, useLayoutEffect, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { ApiError } from "@/lib/apiClient";
-import { nextPanel } from "../recommendationPanel";
-import { fetchChatSession, sendShoppingTurn } from "../shoppingApi";
+import { nextPanel, restoredPanel } from "../recommendationPanel";
+import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi";
+import type { SoldOutCartOption } from "../cartStock";
+import type { ShoppingTurnResponse, TableSelection } from "../types";
 import {
   enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
@@ -16,6 +18,7 @@ async function readConversation(petId: string, id: string, signal: AbortSignal) 
   const [user, assistant] = chat.messages.slice(-2);
   if (user?.role !== "user" || assistant?.role !== "assistant") return;
   return {
+    panel: restoredPanel(chat),
     conversation: { messages: chat.messages, activeConditions: chat.activeConditions ?? [] },
     turn: { status: "restored" as const, text: user.text, reply: assistant.text },
   };
@@ -60,7 +63,37 @@ function hideResults() {
   patchTalk({ panel: null });
 }
 
-async function send(text: string) {
+async function openStock(original: SoldOutCartOption) {
+  const { owner, petId, isRestoring, turn } = getTalk();
+  if (!petId || !owner || isRestoring || turn) return;
+  const signal = startRequest();
+  const text = `${original.label} 대체 상품 찾기`;
+  markSending(text);
+  try {
+    const { sessionId } = await prepareStock(petId, original, signal);
+    if (signal.aborted) return;
+    rememberChatSession(owner, sessionId);
+    patchTalk({ sessionId, turn: { status: "restored", text, reply: "품절 대체 후보를 찾았어요. 보실래요?" } });
+  } catch {
+    if (!signal.aborted) patchTalk({ turn: { status: "failed", text, message: "대체 후보를 준비하지 못했어요. 장바구니를 확인해 주세요." } });
+  }
+}
+
+async function refreshPanel() {
+  const current = getTalk();
+  if (!current.petId || !current.sessionId || current.turn?.status === "sending") return;
+  const signal = startRequest();
+  try {
+    const chat = await fetchChatSession(current.petId, current.sessionId, signal);
+    if (!signal.aborted) patchTalk({ panel: restoredPanel(chat) });
+  } catch {
+    if (!signal.aborted) patchTalk({ panel: null });
+  }
+}
+
+type ApplyApproval = (answer: ShoppingTurnResponse, signal: AbortSignal) => Promise<string>;
+
+async function send(text: string, selection?: TableSelection, apply?: ApplyApproval) {
   const { owner, petId, turn, sessionId, isRestoring } = getTalk();
   if (!text || !owner || isRestoring || turn?.status === "sending") return;
   if (!petId) {
@@ -70,14 +103,19 @@ async function send(text: string) {
   const signal = startRequest();
   markSending(text);
   try {
-    const answer = await sendShoppingTurn(petId, text, signal, sessionId);
+    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     rememberChatSession(owner, answer.sessionId);
-    const panel = nextPanel(getTalk().panel, answer);
+    if (answer.replacement?.approved && apply && answer.sessionId === sessionId) {
+      answer.reply = await apply(answer, signal);
+      if (signal.aborted) return;
+    }
+    const panel = answer.table?.length ? { ...restoredPanel({ ...answer, messages: [] })!,
+      reply: answer.reply, replacement: answer.replacement } : nextPanel(getTalk().panel, answer);
     patchTalk({
       panel,
-      panelText: panel === answer ? text : getTalk().panelText,
+      panelText: answer.result && !selection ? text : getTalk().panelText,
       sessionId: answer.sessionId,
       conversation: {
         messages: [
@@ -118,7 +156,7 @@ async function send(text: string) {
 }
 
 /** 대화 화면이 쓰는 대화. 화면을 떠나도 보낸 질문의 답은 계속 기다린다. setDraft는 지금 떠 있는 화면의 입력칸이다. */
-export function useShoppingTurn(petId: string | null, owner: string | null, setDraft: Dispatch<SetStateAction<string>>) {
+export function useShoppingTurn(petId: string | null, owner: string | null, setDraft: Dispatch<SetStateAction<string>>, apply?: ApplyApproval) {
   const talk = useSyncExternalStore(subscribeTalk, getTalk, () => NO_TALK);
   // 떠나는 화면과 알림이 한꺼번에 바뀌도록 화면을 그리기 전에 처리한다
   useLayoutEffect(() => (owner ? openTalk(owner, petId) : undefined), [owner, petId]);
@@ -145,6 +183,9 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     activeConditions: conversation.activeConditions,
     clear,
     stop: stopTurn,
-    send,
+    send: (text: string) => send(text, undefined, apply),
+    select: (selection: TableSelection) => send(selection.productId ? "상품 선택" : "선택 해제", selection),
+    openStock,
+    refreshPanel,
   };
 }
