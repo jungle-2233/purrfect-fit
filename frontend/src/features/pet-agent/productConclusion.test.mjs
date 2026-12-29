@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { legPoint, reviewPoint, sizeConclusion, snackConclusion } = await import("./productConclusion.ts");
+const { legPoint, reviewPoint, sizeConclusion, snackConclusion, summaryPoints } = await import("./productConclusion.ts");
 
 const dog = {
   petId: "d", name: "콩이", neckCm: 20, chestCm: 31, backCm: 24, allergyStatus: "has", allergies: ["닭"], unlistedAllergies: [],
@@ -77,6 +77,17 @@ test("후기 줄은 3마리부터 보여 주고, 나쁜 답이 많으면 주의�
   assert.equal(reviewPoint(state({ counts: { appetite: { well: 6, none: 1 } } }), false).text, "비슷한 아이 7마리 중 6마리가 잘 먹었어요");
   assert.equal(reviewPoint(state({ counts: { appetite: { well: 2 } } }), false), null);
   assert.equal(reviewPoint({ status: "failed" }, true), null);
+});
+
+test("사이즈표가 없는 옷은 만족도로 말하고, 저장된 AI 요약은 좋은 점과 아쉬운 점을 한 줄씩 보여 준다", () => {
+  const state = (summary) => ({ status: "ready", reviews: [{ source: "example" }], summary: { stage: "weight", counts: { satisfaction: { good: 6, bad: 2, ok: 2 } }, closeFit: null, pros: null, cons: null, ...summary } });
+  assert.equal(reviewPoint(state(), true).text, "비슷한 아이 10마리 중 6마리가 마음에 들어 했어요");
+  const sentence = (text) => ({ text, reviewIds: ["a", "b"] });
+  const points = summaryPoints(state({ pros: [sentence("따뜻해요."), sentence("가벼워요.")], cons: [sentence("목이 두꺼워요.")] }));
+  assert.deepEqual(points.map(({ tone, text }) => [tone, text]), [["good", "따뜻해요."], ["warn", "목이 두꺼워요."]]);
+  assert.match(points[0].sub, /후기 2개를 AI가 요약했어요 · 예시 후기/);
+  assert.deepEqual(summaryPoints(state()), []);
+  assert.deepEqual(summaryPoints({ status: "failed" }), []);
 });
 
 test("다리를 끼우는 옷은 싫어하는 아이에게만 주의로 알린다", () => {

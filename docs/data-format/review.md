@@ -25,7 +25,7 @@
   - `counts`, `overallCounts`: 질문마다 답별 마리 수(예: `{ "size": { "just_right": 4 } }`). `counts`는 비슷한 아이만, `overallCounts`는 상품의 전체 후기입니다. 보호자가 고른 답으로 세고, 답이 없는 후기는 `aspects`의 값으로 셉니다.
   - `conflicts`: 고른 답과 `aspects`의 값이 다른 후기. `{ reviewId, aspect, answer, value, quote }`
   - `closeFit`: 가슴둘레가 2cm 이내인 아이들이 가장 많이 산 사이즈. `{ withinCm, dogCount, sizeLabel, sizeDogCount, justRightDogCount, smallDogCount, largeDogCount }`. 뒤의 셋은 그 사이즈를 산 아이 중 "딱 맞았어요", "작았어요", "컸어요"라고 답한 수입니다. 사이즈가 있는 상품에서 3마리 이상일 때만 있습니다. 없는 상품이면 404입니다.
-- 요약 글은 `POST /api/products/{productId}/review-summary?petId=`로 만듭니다(로그인 필요). 응답은 위 조회와 같습니다. 상품 상세 화면만, 조회한 `stage`가 있고 `pros`가 null일 때 부릅니다. 콩이 화면의 상품 창은 요약 글을 보여 주지 않으므로 부르지 않습니다. 코드는 `backend/app/reviews/ai.py`에 있습니다.
+- 요약 글은 `POST /api/products/{productId}/review-summary?petId=`로 만듭니다(로그인 필요). 응답은 위 조회와 같습니다. 상품 상세 화면만, 조회한 `stage`가 있고 `pros`가 null일 때 부릅니다. 콩이 화면의 상품 창은 저장된 요약 글에서 좋은 점과 아쉬운 점을 한 줄씩 보여 주기만 하고 부르지 않습니다. 코드는 `backend/app/reviews/ai.py`에 있습니다.
   - 이미 저장된 요약이 있거나, 비슷한 아이가 3마리가 안 되거나, 그중 글을 쓴 아이가 3마리가 안 되면 AI를 부르지 않습니다.
   - AI가 붐비면(503 등) 2초, 5초 쉬었다가 다시 부릅니다. 모두 합쳐 1분을 넘기지 않고, 그래도 안 되면 에러 대신 `pros`가 null인 요약을 줍니다.
   - `review_key`는 글이 있는 최근 후기 50개까지의 번호와 수정 시각으로 만듭니다. 후기가 바뀌면 새로 만듭니다. 프롬프트를 바꾸면 `review_summaries`를 비워야 다시 만듭니다.
