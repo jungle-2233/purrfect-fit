@@ -54,7 +54,7 @@ function TextHeader() {
         <Link href="/shop" className="flex min-h-11 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap text-foreground hover:bg-white/60 max-md:-mr-3 md:ml-auto md:px-4">
           쇼핑몰로 가기
         </Link>
-        <nav aria-label="내 메뉴" className="flex items-center gap-1 text-[15px] font-semibold whitespace-nowrap text-foreground max-md:w-full max-md:justify-between max-md:[&>:first-child]:-ml-3">
+        <nav aria-label="내 메뉴" className="flex items-center gap-1 text-[15px] font-semibold whitespace-nowrap text-foreground max-md:w-full max-md:justify-between max-md:[&>:first-child]:-ml-3 max-md:[&>:first-child]:min-w-0 [&>:last-child]:shrink-0">
           <PetMenu isText />
           <MyMenu isText />
           <CartLink isText />
