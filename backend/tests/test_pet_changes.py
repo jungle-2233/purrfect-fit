@@ -150,6 +150,26 @@ def test_saved_observation_is_remembered_in_the_next_talk(client, pet, talk):
     assert Talk(client, pet["petId"]).read()["remeasure"] == []
 
 
+def test_chest_edited_on_the_profile_screen_clears_remeasure(client, db, pet, talk):
+    def edit(**values):
+        return client.patch(f"/api/pets/{pet['petId']}", json=values).status_code
+
+    talk.save(talk.say("weight_loss", happenedOn=str(TODAY)))
+    assert edit(weightKg=5, chestCm=40) == 200  # 가슴둘레는 그대로다
+    assert edit(chestCm=None) == 200
+    assert edit(chestCm=44, breed="없는 견종") == 422
+    db.rollback()  # 실제로는 요청이 끝날 때 세션이 닫히며 되돌려진다. 기록도 남지 않는다
+    assert talk.read()["remeasure"] == ["chest_cm"]
+
+    assert edit(chestCm=44) == 200
+    assert talk.read()["remeasure"] == []
+    assert Talk(client, pet["petId"]).read()["remeasure"] == []
+    assert profile(client, pet)["chestCm"] == 44
+
+    talk.say("weight_gain", happenedOn=str(TODAY))
+    assert talk.read()["remeasure"] == ["chest_cm"]
+
+
 def test_correction_voids_only_that_change(db, talk):
     talk.say("weight_loss")
     chest = talk.say("chest_cm", value=38, happenedOn=str(TODAY))
