@@ -40,7 +40,7 @@ HOST, PORT = "127.0.0.1", 8200
 MAX_WAITING = 5  # 기다리는 강아지가 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
-VERSION = 5  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
+VERSION = 6  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
 OLDEST = 2  # 이때부터 만든 파일은 지금 화면에서도 보인다. dog.bin 형식을 바꾸면 VERSION과 맞춘다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
@@ -293,6 +293,25 @@ def read_early(body: Photo) -> Response:
     if early_room.acquire(blocking=False):
         early.submit(_read_early, photo)
     return Response(status_code=202)
+
+
+@app.post("/sticker")
+def sticker(body: LookRequest) -> Response:
+    """3D를 만드는 동안 보여 줄, 강아지만 오려 낸 그림. 이미 읽은 사진이면 바로 나오고, 읽는 중이면 그 답을 같이 기다린다"""
+    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
+    if any(photo is None for photo in photos.values()):
+        return _fail(422, "bad_photo")
+    is_ready.wait()
+    try:
+        from .sticker import make_sticker
+
+        picture = make_sticker(photos)
+    except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
+        log.error("사진을 오려 내지 못함: %s", type(error).__name__)
+        return _fail(500, "error")
+    if picture is None:
+        return _fail(422, "no_dog")
+    return Response(picture, media_type="image/webp")
 
 
 @app.post("/dogs")

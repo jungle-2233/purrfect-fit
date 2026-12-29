@@ -7,7 +7,7 @@ import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse, TableSelection } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { firstPicks, pickable, previewOf } from "../bag";
+import { firstPicks, pickable, picksAfterAdd, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -82,7 +82,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
 
   // 새 답변이 오면 고른 것도 처음부터 다시 정한다.
   const table = answer?.table ?? [];
-  const { stock, recommended, needsCheck, excluded } = bagGroups(answer);
+  const { stock, recommended, needsCheck, excluded, hasAllergyExclusion } = bagGroups(answer);
   const ids = answer && picked?.answer === answer ? picked.ids
     : table.length ? table.flatMap(row => row.key !== "stock" && row.selectedId ? [row.selectedId] : []) : firstPicks(answer);
   const canAdd = pickable({ recommended, needsCheck });
@@ -147,7 +147,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const toggle = (id: string) => {
     const row = table.find(row => row.cards.some(c => c.productId === id && c.bucket === "recommended"));
     if (row) {
-      if (turn.status !== "sending") onSelect({ key: row.key, productId: row.selectedId === id ? null : id });
+      if (turn.status !== "sending") onSelect({ key: row.key, productId: ids.includes(id) ? null : id });
       return;
     }
     if (answer) setPicked({ answer, ids: ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id] });
@@ -160,7 +160,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   return (
     <div className="flex h-full min-h-0 flex-col gap-3" aria-busy={turn.status === "sending"}>
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
-        {petName ? `${petName}에게 고른 상품` : "고른 상품"}
+        {petName ? `${petName} 맞춤 추천` : "맞춤 추천"}
       </h2>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
         {stockNeedsAllergy && allergyNotice}
@@ -176,20 +176,26 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           </p>
         ) : null}
         {recommended.length > 0 && (
-          <ul aria-label="추천 상품" className="space-y-2.5">
-            {recommended.map((item) => <BagRow key={item.productId} {...row(item)} variant={selection(item)} />)}
-          </ul>
+          <section className="space-y-2">
+            {hasAllergyExclusion && <h3 className="text-[14px] font-bold">추천 상품</h3>}
+            <ul aria-label="추천 상품" className="space-y-2.5">
+              {recommended.map((item) => <BagRow key={item.productId} {...row(item)} variant={selection(item)} />)}
+            </ul>
+          </section>
         )}
         {needsCheck.length > 0 && (
-          <section className="space-y-2">
+          <section className="space-y-3 pt-1">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
             {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
             <ul className="space-y-2.5">{needsCheck.map((item) => <BagRow key={item.productId} {...row(item)} needsCheck />)}</ul>
           </section>
         )}
         {excluded.length > 0 && (
-          <details className="rounded-[22px] bg-white/55 p-4 text-[13px]">
-            <summary className="cursor-pointer font-bold">추천하지 않은 상품 {excluded.length}개</summary>
+          <details
+            key={excluded.map(item => item.productId).join(",")}
+            className="rounded-[22px] bg-white/55 p-4 text-[13px]"
+          >
+            <summary className="cursor-pointer font-bold">{hasAllergyExclusion ? "제외 상품" : "추천하지 않은 상품"} {excluded.length}개</summary>
             <ul className="mt-2 space-y-2">
               {excluded.map((item) => <li key={item.productId}>{item.name} · {exclusionReason(item)}</li>)}
             </ul>
@@ -212,9 +218,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
             onClick={async () => {
               const added = await bag.add(chosen, options);
               if (!added.length) return;
-              // 담은 상품만 체크를 푼다. 그대로 두면 위 금액에 두 번 들어간다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
-              setPicked((now) => now && now.answer !== answer ? now
-                : { answer: answer!, ids: (now?.ids ?? ids).filter((id) => !added.some(({ productId }) => productId === id)) });
+              // 그대로 두면 같은 상품을 또 담게 된다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
+              setPicked((now) => picksAfterAdd(now, picked, answer!, ids, added.map(({ productId }) => productId)));
               showAdded(added);
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"

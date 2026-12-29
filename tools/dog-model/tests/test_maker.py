@@ -21,7 +21,7 @@ from PIL import Image
 from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter
 
 from dog_look import models
-from dog_maker import bake, cam, known_dogs, maker, paint, read_photos, rig, server, shape
+from dog_maker import bake, cam, known_dogs, maker, paint, read_photos, rig, server, shape, sticker
 from dog_maker.anydog import Any
 from dog_maker.later import Later, urgent
 from dog_maker.memory import in_pieces
@@ -433,6 +433,43 @@ class Photos(unittest.TestCase):
         self.assertFalse(read_photos._is_standing(unseen))
 
 
+class Sticker(unittest.TestCase):
+    def draw(self, **boxes) -> Image.Image | None:
+        """방향마다 강아지가 있는 네모(왼쪽, 위, 오른쪽, 아래). None이면 강아지가 없는 사진"""
+        dogs, photos = {}, {}
+        for number, (angle, box) in enumerate(boxes.items()):
+            image = Image.new("RGB", (200, 100), (number * 100, 0, 0))
+            photos[angle] = image
+            if box:
+                mask = np.zeros((100, 200), bool)
+                mask[box[1] : box[3], box[0] : box[2]] = True
+                dogs[image.tobytes()] = models.Dog(image, mask, np.zeros((17, 2)), np.zeros(17))
+        find = mock.patch.object(models, "find_dog", lambda image: dogs.get(image.tobytes()))
+        with find:
+            data = sticker.make_sticker(photos)
+        return data and Image.open(io.BytesIO(data))
+
+    def test_background_is_clear_and_edge_is_white(self):
+        picture = self.draw(front=(50, 20, 90, 80))
+        self.assertGreater(picture.height, picture.width)
+        self.assertLessEqual(picture.height, sticker.SIDE + 2)
+        pixels = np.asarray(picture.convert("RGBA"))
+        self.assertEqual(pixels[0, 0, 3], 0)
+        middle = pixels[pixels.shape[0] // 2]
+        self.assertLess(middle[len(middle) // 2, :3].max(), 20)
+        edge = middle[np.argmax(middle[:, 3] > 250) + 2]
+        self.assertGreater(edge[:3].min(), 235)
+
+    def test_side_photo_is_used_when_the_front_is_cut_off(self):
+        whole, cut = (20, 20, 180, 80), (60, 20, 100, 100)
+        self.assertGreater(self.draw(front=cut, left=whole).width, sticker.SIDE * 0.9)
+        self.assertLess(self.draw(front=cut, left=None).width, sticker.SIDE * 0.7)
+        self.assertLess(self.draw(front=cut, left=cut).width, sticker.SIDE * 0.7)
+
+    def test_back_and_belly_are_not_used(self):
+        self.assertIsNone(self.draw(back=(20, 20, 180, 80), belly=(20, 20, 180, 80)))
+
+
 class Server(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -593,6 +630,18 @@ class Server(unittest.TestCase):
         bad = server.Photo(angle="front", imageUrl="data:image/png;base64,AAAA")
         self.assertEqual(server.read_early(bad).status_code, 422)
 
+    def test_sticker_is_a_picture_or_a_reason(self):
+        self.enterContext(mock.patch.object(server.is_ready, "wait"))
+        body = server.LookRequest.model_validate(
+            {"images": [{"angle": "front", "imageUrl": photo()}]}
+        )
+        for made, status in ((b"picture", 200), (None, 422)):
+            with mock.patch.object(sticker, "make_sticker", return_value=made):
+                self.assertEqual(server.sticker(body).status_code, status)
+        broken = mock.patch.object(sticker, "make_sticker", side_effect=OSError)
+        with broken, self.assertLogs("uvicorn.error", "ERROR"):
+            self.assertEqual(server.sticker(body).status_code, 500)
+
     def test_server_keeps_going_when_ai_cannot_be_loaded_early(self):
         broken = mock.patch.object(read_photos, "ready", side_effect=OSError("offline"))
         with broken, self.assertLogs("uvicorn.error", "ERROR"):
@@ -614,6 +663,49 @@ class Server(unittest.TestCase):
         self.assertEqual(json_of(server.status(uuid.UUID(dog_id)))["status"], "done")
         server._clean()
         self.assertTrue(file.exists())
+
+
+class WhiteFur(unittest.TestCase):
+    """흰 털이 있는 강아지의 흰 몸이 누레지지 않는지"""
+
+    WHITE = np.array([0.60, 0.60, 0.56])
+    TAN = np.array([0.30, 0.15, 0.06])
+
+    def cells(self, *colors):
+        return np.repeat(np.array(colors), 20, 0)
+
+    def test_redder_face_does_not_tint_white_body(self):
+        fix = np.log([1.6, 1.3, 1.25])  # 얼굴의 갈색끼리 견준 값
+        top, white = paint.white_fur(self.cells(self.WHITE), 1.0)
+        before, after = self.WHITE, self.WHITE * np.exp(paint.white_kept(top, white, fix))
+        self.assertLess((before * np.exp(fix))[2] / (before * np.exp(fix))[0], 0.75)
+        self.assertGreater(after[2] / after[0], 0.90)
+        self.assertAlmostEqual(after @ paint.LUM, before * np.exp(fix) @ paint.LUM, delta=0.01)
+
+    def test_dog_without_white_fur_is_left_alone(self):
+        fix = np.log([1.6, 1.3, 1.25])
+        for cells, much in ((self.cells(self.TAN), 1.0), (self.cells(self.WHITE), 0.0)):
+            top, white = paint.white_fur(cells, much)
+            np.testing.assert_allclose(paint.white_kept(top, white, fix), fix, atol=1e-6)
+
+    def test_only_the_shade_of_white_fur_loses_its_tint(self):
+        shade, cream = np.array([0.25, 0.20, 0.15]), np.array([0.62, 0.55, 0.40])
+        cells = self.cells(self.WHITE, self.WHITE, self.WHITE, shade, self.TAN, cream)
+        top, white = paint.white_fur(cells, 1.0)
+        out = paint.white_shade(cells, top, white)
+        self.assertGreater(out[60, 2] / out[60, 0], 0.90)
+        self.assertAlmostEqual(out[60] @ paint.LUM, shade @ paint.LUM, places=3)
+        np.testing.assert_allclose(out[80:], cells[80:], atol=1e-6)
+
+    def test_red_brown_follows_the_brighter_photo(self):
+        seen = {k: np.ones(400, bool) for k in ("front", "right")}
+        red = np.tile([0.16, 0.055, 0.03], (400, 1))
+        colors = {"front": red, "right": np.tile(self.TAN, (400, 1))}
+        fixed = dict(paint.same_brown(colors, seen))
+        self.assertEqual(list(fixed), ["front"])
+        self.assertAlmostEqual(fixed["front"][0, 0] / fixed["front"][0, 1], 2.0, delta=0.1)
+        colors["front"] = colors["right"] * 0.5
+        self.assertEqual(dict(paint.same_brown(colors, seen)), {})
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import { HOME_QUICK_CATEGORIES } from "../homeData";
 export function HomeQuickCategories() {
   return (
     <section aria-label="빠른 카테고리" className="bg-white">
-      <div className="mx-auto grid max-w-[1280px] auto-cols-[minmax(82px,1fr)] grid-flow-col gap-3 overflow-x-auto px-5 py-7 lg:grid-cols-8 lg:px-8">
+      <div className="mx-auto grid max-w-[1280px] auto-cols-[minmax(82px,1fr)] grid-flow-col gap-3 overflow-x-auto px-5 py-7 lg:grid-cols-7 lg:px-8">
         {HOME_QUICK_CATEGORIES.map((item) => (
           <Link
             key={item.label}

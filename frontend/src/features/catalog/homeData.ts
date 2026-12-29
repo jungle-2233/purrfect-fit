@@ -56,7 +56,6 @@ export interface HomeQuickCategory {
 
 export const HOME_QUICK_CATEGORIES: HomeQuickCategory[] = [
   { label: "맞춤추천", href: "#for-pet", imageSrc: "/figma-1223/kong-avatar.png", imageFit: "cover", highlight: true },
-  { label: "내 옷장", href: "/pet-agent", imageSrc: "/catalog/vest.png", imageFit: "contain" },
   { label: "아이 프로필", href: "/dog-profile", iconKind: "profile" },
   { label: "사료", href: "/products?category=사료", imageSrc: "/figma-1223/prod-wisetail-food.png", imageFit: "contain" },
   { label: "소포장 간식", href: "/products?q=소포장", imageSrc: "/figma-1223/prod-thereal-salmon.png", imageFit: "contain" },
