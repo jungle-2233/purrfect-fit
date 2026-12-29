@@ -40,6 +40,24 @@ test("분할된 한글과 여러 이벤트를 읽고 진행 표시 뒤 최종 �
   assert.equal((await result).reply, "안녕");
 });
 
+test("확인한 변화와 품목별 후보 수를 전달하고 잘못된 결과는 건너뛴다", async (t) => {
+  const events = [
+    { kind: "changeChecked", target: "콩이의 체중 변화" },
+    { kind: "catalogChecked", target: "패딩", count: 3 },
+    { kind: "catalogChecked", target: "사료", count: 2 },
+    { kind: "catalogChecked", target: "담요", count: 1 },
+  ];
+  const body = [...events, { kind: "catalogChecked", target: "간식", count: 0 },
+    { kind: "catalogChecked", target: "간식" }, { kind: "final", answer: { reply: "완료" } },
+  ].map(frame).join("");
+  t.mock.method(globalThis, "fetch", async () => new Response(body, {
+    headers: { "content-type": "text/event-stream" },
+  }));
+  const progress = [];
+  assert.equal((await send(event => progress.push(event))).reply, "완료");
+  assert.deepEqual(progress, events);
+});
+
 test("충돌 상태를 보존하고 끊긴 스트림을 재전송하지 않는다", async (t) => {
   const responses = [frame({ kind: "error", status: 409, detail: "충돌" }), frame({ kind: "catalogChecked" })];
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(responses.shift(), {
