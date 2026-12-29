@@ -7,13 +7,14 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.models import Model
+from pydantic_ai import Agent, ModelResponse, ModelRetry, RunContext, ToolCallPart
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import WrapUpAtLimits
 from sqlalchemy import select
@@ -103,7 +104,7 @@ class ShoppingAnswer(BaseModel):
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(default_factory=list, max_length=3)
     conditions: list[RequestedCondition] = Field(default_factory=list)
-    stock_action: Literal["view", "accept", "decline"] | None = None
+    stock_action: Literal["view", "reoffer", "accept", "decline"] | None = None
     measurement_target: Literal["chest_cm"] | None = Field(
         default=None, description="가슴둘레 실측을 직접 요청할 때만 chest_cm. 그 외에는 null.",
     )
@@ -149,6 +150,9 @@ class TurnDraft:
     asked_chest: bool = False
 
 
+ProgressCallback = Callable[[Literal["changeChecked", "catalogChecked"]], None]
+
+
 @dataclass
 class ShoppingTurn:
     context: TurnContext
@@ -163,13 +167,47 @@ class ShoppingTurn:
     remeasure_chest: bool = False
     asked_chest: bool = False
     has_weight_change: bool = False
+    awaiting_change_validation: bool = False
+    on_progress: ProgressCallback | None = None
+
+
+class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
+    """한 응답의 도구들은 같은 턴을 수정하므로 변화 검증부터 순차 실행한다."""
+
+    async def after_model_request(
+        self, ctx: RunContext[ShoppingTurn], *, request_context: ModelRequestContext,
+        response: ModelResponse,
+    ) -> ModelResponse:
+        calls = [p for p in response.parts if isinstance(p, ToolCallPart)]
+        if len(calls) > 1 and any(p.tool_name == "final_result" for p in calls):
+            raise ModelRetry("도구 요청과 최종 답변을 분리하세요. 먼저 필요한 도구만 요청하세요.")
+
+        changes = [p for p in calls if p.tool_name == "record_pet_changes"]
+        if not changes:
+            return response
+        if len(changes) > 1:
+            raise ModelRetry("변화를 발생 순서대로 모아 record_pet_changes 한 번에 보내세요.")
+
+        # 단독 빈 요청은 인자 검증에서 거절하되, 다음 답변까지 막지 않는다.
+        # 검색이 같이 왔거나 앞선 변화 검증이 실패했다면 기존 차단을 유지한다.
+        if len(calls) == 1 and changes[0].args_as_dict() == {"changes": []}:
+            return response
+        ctx.deps.awaiting_change_validation = True
+        if calls[0] is changes[0]:
+            return response
+
+        # 추론·텍스트 부분과 도구 ID는 유지한다.
+        ordered = iter([changes[0], *(p for p in calls if p is not changes[0])])
+        return replace(response, parts=[
+            next(ordered) if isinstance(p, ToolCallPart) else p for p in response.parts
+        ])
 
 
 shopper = Agent(
     deps_type=ShoppingTurn, output_type=ShoppingAnswer,
     instructions=SHOPPING_INSTRUCTIONS, retries=1,
-    model_settings={"parallel_tool_calls": False},
-    capabilities=[WrapUpAtLimits(
+    model_settings={"parallel_tool_calls": True},
+    capabilities=[ShoppingToolOrder(), WrapUpAtLimits(
         prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요.",
     )],
 )
@@ -195,8 +233,10 @@ def _read_shopping_context(
 
 
 @shopper.tool(sequential=True)
-def record_pet_changes(ctx: RunContext[ShoppingTurn], changes: list[ReportedChange]) -> dict:
-    """현재 반려견의 확정된 변화 전부를 발생 순서대로 한 번에, 검색 전에 전달한다."""
+def record_pet_changes(
+    ctx: RunContext[ShoppingTurn], changes: Annotated[list[ReportedChange], Field(min_length=1)],
+) -> dict:
+    """이번 발화에 새로 확정된 변화가 있을 때만 호출한다. 상품 요청도 있으면 검색을 함께 보낸다."""
     turn = ctx.deps
     pet = turn.context.session_pet
     if pet is None or turn.session_id is None or not changes or turn.changes:
@@ -228,6 +268,9 @@ def record_pet_changes(ctx: RunContext[ShoppingTurn], changes: list[ReportedChan
 
     turn.context = replace(turn.context, session_pet=pet)
     turn.changes = verified
+    turn.awaiting_change_validation = False
+    if turn.on_progress:
+        turn.on_progress("changeChecked")
     # 모델이 순서를 어겨 먼저 검색했다면 기존 후보로 답변하거나 승인할 수 없다.
     turn.answer = None
     turn.candidates.clear()
@@ -235,7 +278,7 @@ def record_pet_changes(ctx: RunContext[ShoppingTurn], changes: list[ReportedChan
         "applied": [{"kind": c.kind, "name": c.name, "value": c.value} for c in verified],
         "is_saved": False, "chest_cm": pet.chest_cm,
         "remeasure": ["chest_cm"] if turn.remeasure_chest else [],
-        "instructions": "이전 조회는 무효입니다. 상품이 필요하면 적용된 기준으로 검색하세요.",
+        "instructions": "같이 요청한 검색에는 변화가 반영됩니다. 같은 검색을 반복하지 마세요.",
     }
 
 
@@ -400,6 +443,9 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
     if output.safety:
         return output
 
+    if ctx.deps.awaiting_change_validation:
+        raise ModelRetry("변화 검증이 끝나지 않았어요. 원문을 확인하고 다시 전달하세요.")
+
     answer = ctx.deps.answer
     ids = output.product_ids
     if output.action != "results":
@@ -450,12 +496,15 @@ def _turn_prompt(
     previous: SearchState, message: str, stock: StockSearch | None = None,
     table: list[ShoppingRow] | None = None,
     known: ChangesRead | None = None,
+    *, asked_chest: bool = False,
 ) -> str:
     search = previous.model_dump(mode="json")
     for key in ("scope", "pending_override"):
         if search[key]:
             search[key]["traits"] = dict(sorted(search[key]["traits"].items()))
     data = {"search": search, "message": message}
+    if asked_chest:
+        data["measurement_target"] = "chest_cm"
     if known is not None:
         data["pet_changes"] = {
             "changes": [c.model_dump(include={"kind", "value", "name", "is_saved"})
@@ -471,6 +520,8 @@ def _turn_prompt(
     if table:
         data["table"] = [
             {"item": row.label, "quantity": row.quantity, "name": card.name, "price": card.price,
+             "size": card.size.recommended_size_label, "slack_cm": card.size.slack_cm,
+             "limiting_part": card.size.limiting_part, "tags": card.tags,
              "status": card.bucket, "selected": card.product_id == row.selected_id}
             for row in table or [] for card in row.cards
         ]
@@ -537,7 +588,7 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
             stock.awaiting_chest = True
         turn.candidates.clear()
         turn.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
-        return {"searched": False, "missing": "chest_cm", "ask": _CHEST_QUESTION}
+        return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
 
     if not scope.category_filter or scope.category_filter in EDIBLE:
         scope.excluded_ingredients = list(dict.fromkeys([
@@ -558,6 +609,8 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
     if turn.state.scope and scope.excluded_ingredients:
         turn.state.scope.excluded_ingredients = turn.state.retained_ingredients()
     turn.answer = answer
+    if turn.on_progress:
+        turn.on_progress("catalogChecked")
 
     def facts(item):
         data = _product_facts(item)
@@ -624,14 +677,17 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
 async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> dict:
     """상품 후보와 판정·재고가 필요할 때 호출한다. 현재 사용 상황을 묻는 턴에는 호출하지 않는다.
 
-    직접 요청한 상품 종류는 search_quote로만 검색한다. conditions에는 그 종류를 다시
-    넣지 않고 별도로 요구한 기능·용도·예산 등을 넣는다. 예: '새 패딩 찾아줘'는
+    search.scope의 조건을 이어가면 {}만 보낸다. 이전 상품명·상품군은 다시 인용하지 않는다.
+    이번 발화에 나온 상품 종류는 search_quote로만 검색한다. conditions에는
+    별도로 요구한 기능·용도·예산 등을 넣는다. 예: '새 패딩 찾아줘'는
     search_quote='패딩', conditions=[]. '방수 패딩'은 여기에 waterproof 조건만 추가한다.
     """
     turn = ctx.deps
+    if turn.awaiting_change_validation:
+        return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}
     previous = turn.state
     requirements = request.requirements()
-    if turn.answer:
+    if turn.answer and (previous.scope or previous.unresolved_constraint):
         if not turn.answer.result or not previous.scope:
             return {"error": turn.answer.reply}
         try:
@@ -751,6 +807,8 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         ):
             if stock:
                 stock.awaiting_chest = True
+            if output.action == "ask" and output.measurement_target == "chest_cm" and guidance:
+                return TurnDraft(guidance, asked_chest=True)
             return TurnDraft(_CHEST_QUESTION, asked_chest=True)
 
     if answer and answer.result is None:
@@ -871,7 +929,9 @@ def _stock_reply(
     # 진료 안내와 일반 대화는 _finish_turn()에서 처리한다.
     if output.safety or (not output.stock_action and not names):
         return None
-    if not question.kind and not names:
+    # 가격 질문 등으로 이전 승인은 만료된다. 다시 요청한 경우에만 새 제안을 만든다.
+    reoffer = stock.opened and output.stock_action == "reoffer"
+    if not question.kind and not names and not reoffer:
         return TurnDraft("지금 확인을 기다리는 교체 제안이 없어요.")
     if output.stock_action == "decline":
         return TurnDraft("교체하지 않을게요.")
@@ -997,6 +1057,7 @@ def _read_table(
 
 async def run_shopping_turn(
     user_id: UUID, payload: ShoppingTurnRequest, *, model: Model | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> ShoppingTurnResponse:
     started = monotonic()
     chat = await load_chat(user_id, payload.pet_id, payload.session_id)
@@ -1053,7 +1114,8 @@ async def run_shopping_turn(
             reply=reply, table=table, replacement=_replacement_view(stock) if stock else None,
             active_conditions=condition_labels(previous.scope, categories),
         )
-    prompt = _turn_prompt(previous, payload.message, stock, table, known)
+    asked_chest = bool(chat.metadata.get("asked_chest") and "chest_cm" in known.remeasure)
+    prompt = _turn_prompt(previous, payload.message, stock, table, known, asked_chest=asked_chest)
     if stock:
         stock.awaiting_chest = False
 
@@ -1061,7 +1123,8 @@ async def run_shopping_turn(
         context, previous,
         retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
         stock=stock, session_id=chat.session_id, remeasure_chest="chest_cm" in known.remeasure,
-        asked_chest=bool(chat.metadata.get("asked_chest") and "chest_cm" in known.remeasure),
+        asked_chest=asked_chest,
+        on_progress=on_progress,
         has_weight_change=any(c.kind in pet_changes.WEIGHT_CHANGES for c in known.changes),
     )
     if model is None:

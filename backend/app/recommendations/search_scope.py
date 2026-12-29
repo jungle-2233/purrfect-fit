@@ -68,7 +68,10 @@ class SearchRequest(UserRequirements):
         description="이번 조회에서만 찾을 관련어. 공백으로 구분",
     )
     preferred_category: str | None = Field(default=None, description="이번 조회의 우선 정렬 상품군")
-    tags: list[str] = Field(default_factory=list, description="이번 조회에만 추가할 태그 코드")
+    tags: list[str] = Field(
+        default_factory=list,
+        description="모두 있어야 통과하는 임시 필터. 사용 장면·선호는 넣지 않는다.",
+    )
 
     def requirements(self) -> UserRequirements:
         return UserRequirements(**self.model_dump(exclude={"query", "preferred_category", "tags"}))
@@ -136,6 +139,23 @@ class TurnContext:
 
 def _is_valid_quote(quote: str, message: str) -> bool:
     return bool(quote.strip()) and quote in message
+
+
+def _quotes_whole_search_term(message: str, quote: str, term: str) -> bool:
+    # 인용문을 잘라 ‘롱패딩’의 일부를 ‘패딩’으로 제시하는 경우를 막는다.
+    start = message.find(quote)
+    while start >= 0:
+        end = start + len(quote)
+        words = quote.split()
+        if start and not message[start - 1].isspace() and not quote[0].isspace():
+            words = words[1:]
+        if end < len(message) and not message[end].isspace() and not quote[-1].isspace():
+            words = words[:-1]
+        if term in words:
+            return True
+
+        start = message.find(quote, start + 1)
+    return False
 
 
 def _check_pet_name(context: TurnContext, pet_name_quote: str | None) -> str | None:
@@ -318,11 +338,13 @@ def prepare_search(
     conditions = [*pending, *current]
     for item in current:
         if item.kind == "search_term":
-            if not (item.negated and item.value == item.quote and item.quote in terms
+            # 인용문은 '패딩 말고'처럼 더 길 수 있다. 실제로 빼는 단어는 기존 검색어 하나다.
+            if not (item.negated and item.value and item.value in terms
+                    and _quotes_whole_search_term(message, item.quote, item.value)
                     and item.priority == "required" and request.search_quote
-                    and item.quote != request.search_quote):
+                    and item.value not in request.search_quote.split()):
                 raise SearchArgumentError("교체할 기존 검색어와 새 상품 종류를 확인하세요.")
-            terms.remove(item.quote)
+            terms.remove(item.value)
             conditions.remove(item)
     query = " ".join(dict.fromkeys([*terms, *(request.search_quote or "").split()]))
     if len(query) > MAX_QUERY_LENGTH:
