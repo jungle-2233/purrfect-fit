@@ -10,13 +10,25 @@ from dataclasses import dataclass
 from typing import Literal
 
 type Part = Literal["neck", "chest", "back"]
-type MeasureType = Literal["garment", "body"]
+type MeasureType = Literal["garment"]
 
 PARTS: tuple[Part, ...] = ("neck", "chest", "back")
 # 강아지 옷에 있을 수 있는 치수(cm). 벗어나면 가게의 오타이거나 다른 칸을 읽은 것이다
 POSSIBLE = {"neck": (10, 100), "chest": (15, 150), "back": (8, 120)}
+# 모아 둔 사이즈표 199개에서 가슴둘레는 등길이의 0.98배부터였다. 더 작으면 칸이 바뀐 것이다
+LEAST_CHEST = 0.9
 _LETTERS = {"SMALL": "S", "MEDIUM": "M", "LARGE": "L", "스몰": "S", "미디움": "M", "라지": "L"}
 _SIZE = re.compile(r"(?:\d{0,2}X{1,5}[SL]|[SML]|SM|ML|G[ML]|FREE|프리|\d+호)")
+# 옷을 쟀다고 말하는 글. 띄어쓰기를 뺀 글자와 견준다
+_MEASURED_CLOTHES = re.compile(
+    r"(?:제품|상품|의류|옷)의?실측(?:사이즈|치수|표|값)"
+    r"|실측(?:사이즈|치수)(?:로재|입니다|이며|를기준)"
+    r"|단면(?:기준|을측정|으로측정|길이)"
+)
+# 이런 말이 함께 있으면 강아지나 집에 있는 옷을 재라는 안내일 수 있다
+_ABOUT_DOG = re.compile(r"아이|강아지|반려|애견|애완|체형|견주|평소|착용")
+_CLOTHES_LINE = re.compile(r"의류|옷|제품|상품|실측")
+_DOG_LINE = re.compile(r"추천|권장|강아지|반려|아이|몸")
 _CELL = re.compile(r"(\d+(?:\.\d+)?)(?:[~-](\d+(?:\.\d+)?))?(?:CM)?")
 
 
@@ -37,16 +49,39 @@ class SizeRow:
 @dataclass(frozen=True)
 class SizeTable:
     rows: tuple[SizeRow, ...]
-    measure_type: MeasureType | None  # 옷 치수인지 몸 치수인지 표에서 알 수 없으면 None
+    measure_type: MeasureType | None  # 옷을 쟀다는 글이 사진에 없으면 None
 
 
 def size_name(text: str) -> str:
-    """같은 사이즈를 같은 글자로 바꾼다. 예: xxl, 2XL → 2XL"""
-    name = re.sub(r"\s", "", unicodedata.normalize("NFKC", text)).upper()
+    """같은 사이즈를 같은 글자로 바꾼다. 예: xxl, 2XL(블랙) → 2XL"""
+    name = re.sub(r"\([^)]*\)|\s", "", unicodedata.normalize("NFKC", text)).upper()
     name = _LETTERS.get(name, name)
     if many := re.fullmatch(r"(X{2,5})([SL])", name):
         name = f"{len(many[1])}X{many[2]}"
     return "XL" if name == "1XL" else name
+
+
+def says_garment(notes: Sequence[str]) -> bool:
+    """표 둘레의 글에 옷을 쟀다는 말이 있는지. 그림을 보고 정한 AI의 답은 자주 틀려서 안 쓴다."""
+    sentences = [part for note in notes for part in re.split(r"[\n.※]", note)]
+    return any(
+        _MEASURED_CLOTHES.search(text) and not _ABOUT_DOG.search(text)
+        for text in (re.sub(r"\s", "", sentence) for sentence in sentences)
+    )
+
+
+def pick_lines(rows: Sequence[tuple[str | None, SizeRow]]) -> tuple[list[SizeRow], bool]:
+    """(줄의 이름, 치수)들에서 쓸 줄과, 두 줄 가운데 옷 치수인 줄을 고른 것인지.
+
+    한 사이즈에 "의류"와 "추천"이 두 줄로 있으면 옷 치수인 줄만 쓴다. 어느 줄인지 모르면 에러다.
+    """
+    labels = [row.label for _, row in rows]
+    if len(set(labels)) == len(labels):
+        return [row for _, row in rows], False
+    clothes = [row for line, row in rows if _is_clothes_line(line)]
+    if [row.label for row in clothes] != list(dict.fromkeys(labels)):
+        raise SizeTableError("같은 사이즈가 두 번 나와요. 어느 줄이 옷 치수인지 알 수 없어요.")
+    return clothes, True
 
 
 def size_in_option(name: str) -> str | None:
@@ -61,6 +96,7 @@ def read_cell(text: str | None) -> tuple[float | None, float | None]:
     """표의 한 칸. "28~32" → (28, 32), "30cm" → (None, 30), 빈칸 → (None, None)"""
     cell = re.sub(r"\s", "", unicodedata.normalize("NFKC", text or "")).upper()
     cell = cell.replace("CM~", "~").replace("CM-", "-").translate(str.maketrans("〜∼–—−", "~~---"))
+    cell = re.sub(r"\([^)\d]*\)", "", cell)  # "34cm (카라 제외)"
     cell = re.sub(r"\(?±\d+(?:\.\d+)?\)?", "", cell)  # "28 (±2)"의 오차는 치수가 아니다
     if cell in ("", "-", "~"):
         return None, None
@@ -78,7 +114,6 @@ def read_cell(text: str | None) -> tuple[float | None, float | None]:
 def check_table(
     rows: Sequence[SizeRow],
     measure_type: MeasureType | None,
-    adjustable: Sequence[Part],
     sold: set[str],
 ) -> tuple[SizeTable, list[str]]:
     """저장할 표와, 빼놓은 사이즈를 알리는 글. sold = 옵션에 있는 사이즈
@@ -98,6 +133,8 @@ def check_table(
             left_out.append(f"{row.label}: 가슴둘레나 등길이가 없음")
         elif strange := [part for part in PARTS if not _is_possible(part, getattr(row, part))]:
             left_out.append(f"{row.label}: 치수가 이상함({', '.join(strange)})")
+        elif row.chest[1] < row.back[1] * LEAST_CHEST:
+            left_out.append(f"{row.label}: 가슴둘레가 등길이보다 너무 작음")
         else:
             kept.append(row)
     if not kept:
@@ -111,31 +148,33 @@ def check_table(
         raise SizeTableError("사이즈의 차례가 이상해요.")
     left_out += [f"{label}: 표에 없음" for label in sorted(sold - set(labels))]
     if measure_type == "garment":
-        kept = [_one_number(row, adjustable) for row in kept]
+        kept = [_one_number(row) for row in kept]
     return SizeTable(tuple(kept), measure_type), left_out
 
 
 def table_text(table: SizeTable) -> str:
     """사람이 확인할 때 볼 글"""
-    kind = {"garment": "옷 치수", "body": "권장 몸 치수", None: "무엇을 잰 것인지 모름"}
+    kind = "무엇을 잰 것인지 모름" if table.measure_type is None else "옷 치수"
     lines = [
         f"{row.label}: 목 {_show(row.neck)}, 가슴 {_show(row.chest)}, 등 {_show(row.back)}"
         for row in table.rows
     ]
-    return "\n".join([f"[{kind[table.measure_type]}, cm]", *lines])
+    return "\n".join([f"[{kind}, cm]", *lines])
 
 
-def _one_number(row: SizeRow, adjustable: Sequence[Part]) -> SizeRow:
-    """줄이고 늘릴 수 없는 옷의 치수가 "35.3-37.3"처럼 범위면 작은 값만 쓴다.
+def _one_number(row: SizeRow) -> SizeRow:
+    """옷 치수가 "35.3-37.3"처럼 범위면 작은 값만 쓴다.
 
-    DB의 범위는 조여서 맞추는 옷에만 쓴다. 그대로 넣으면 가슴이 36cm인 강아지에게도 맞는다고 한다.
-    작은 값으로 재면 실제보다 작은 옷으로 볼 뿐, 꽉 끼는 옷을 추천하지 않는다.
+    DB의 범위는 조여서 맞추는 옷이라는 뜻이고, 그런 옷인지 AI는 자주 잘못 안다. 그대로 넣으면
+    가슴이 36cm인 강아지에게도 맞는다고 한다. 작은 값으로 재면 실제보다 작은 옷으로 볼 뿐,
+    꽉 끼는 옷을 추천하지 않는다.
     """
-    values = {}
-    for part in PARTS:
-        low, high = getattr(row, part)
-        values[part] = (low, high) if low is None or part in adjustable else (None, low)
-    return SizeRow(row.label, **values)
+    pairs = (getattr(row, part) for part in PARTS)
+    return SizeRow(row.label, *((None, high if low is None else low) for low, high in pairs))
+
+
+def _is_clothes_line(line: str | None) -> bool:
+    return bool(line and _CLOTHES_LINE.search(line) and not _DOG_LINE.search(line))
 
 
 def _is_possible(part: Part, value: tuple[float | None, float | None]) -> bool:

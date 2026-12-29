@@ -15,11 +15,18 @@ from app.core.config import settings
 from app.core.images import Image
 from app.pets.schemas import PetRead
 from app.product_models import service as models
+from app.product_models.maker import CannotMakeError
 from app.products import measure_sizes, size_checks, size_photo, watch_sizes
 from app.products.models import Product, ProductOption, ProductSize
 from app.products.service import get_product
-from app.products.size_photo import ReadRow, ReadTable, read_size_table
-from app.products.size_table import SizeTableError, read_cell, size_in_option, size_name
+from app.products.size_photo import Area, FoundTable, ReadRow, ReadTable, read_size_table
+from app.products.size_table import (
+    SizeTableError,
+    read_cell,
+    says_garment,
+    size_in_option,
+    size_name,
+)
 from app.products.watch_labels import EVERY_SECONDS
 from app.seller.models import SellerAiInspection
 from app.size_verdicts.service import judge_product
@@ -28,12 +35,19 @@ PHOTO = Image(b"\xff\xd8\xffphoto", "jpg")
 S, M, L = ("S", "22", "34", "24"), ("M", "26", "39", "26"), ("L", "30", "44", "32")
 
 
-def table(*rows, measured="garment_picture", status="read", adjustable=()):
+FOUND = FoundTable(status="found", areas=[Area(photo=1, top=100, bottom=300)])
+
+
+def table(*rows, notes=("제품 실측 사이즈입니다.",), status="read"):
+    """줄은 (사이즈, 목, 가슴, 등)이나 (사이즈, 목, 가슴, 등, 줄의 이름)"""
     return ReadTable(
-        status=status, measured=measured, adjustable=list(adjustable),
+        status=status, notes=list(notes),
         rows=[
-            ReadRow(size=size, neck=neck, chest=chest, back=back, neck_flat=None, chest_flat=None)
-            for size, neck, chest, back in rows
+            ReadRow(
+                size=size, neck=neck, chest=chest, back=back,
+                line=line[0] if line else None, neck_flat=None, chest_flat=None,
+            )
+            for size, neck, chest, back, *line in rows
         ],
     )  # fmt: skip
 
@@ -81,7 +95,7 @@ def ai(db, monkeypatch):
     """answers를 차례로 답하고, 받은 상품 이름과 사진 수를 seen에 남긴다."""
 
     class Ai:
-        photo = PHOTO
+        photo, found, is_maker_on = PHOTO, FOUND, True
 
         def __init__(self):
             self.answers, self.seen = [], []
@@ -98,6 +112,22 @@ def ai(db, monkeypatch):
             raise answer
         return answer
 
+    async def find(name, photos):
+        ai.seen.append((name, len(photos)))
+        return ai.found
+
+    async def ask_maker(path, body):
+        assert path == "/enlarge"
+        if not ai.is_maker_on:
+            raise CannotMakeError("maker_off")
+        return {"photos": [body["photo"]]}
+
+    async def is_maker_ready():
+        return ai.is_maker_on
+
+    monkeypatch.setattr(watch_sizes, "find_size_table", find)
+    monkeypatch.setattr(size_photo, "ask_maker", ask_maker)
+    monkeypatch.setattr(watch_sizes, "is_maker_ready", is_maker_ready)
     monkeypatch.setattr(watch_sizes, "with_db", with_db)
     monkeypatch.setattr(watch_sizes, "load_image", lambda _key: ai.photo)
     monkeypatch.setattr(watch_sizes, "read_size_table", read)
@@ -114,7 +144,8 @@ def test_registering_is_enough_for_sizes_verdict_and_3d(db, ai):
     assert models.next_product(db) is None
     ai.answers = [table(S, M, L)] * 2
     assert step() == 0
-    assert ai.seen == [("체리 가디건", 2)] * 2  # 대표 사진과 상세 사진을 함께 읽는다
+    # 대표 사진과 상세 사진에서 표를 찾고, 잘라 키운 한 장을 두 번 읽는다
+    assert ai.seen == [("체리 가디건", 2)] + [("체리 가디건", 1)] * 2
     sizes = sizes_of(db, product)
     assert [(s.neck_cm, s.chest_cm, s.back_cm) for s in sizes.values()] == [
         (22, 34, 24), (26, 39, 26), (30, 44, 32),
@@ -140,11 +171,11 @@ def test_registering_is_enough_for_sizes_verdict_and_3d(db, ai):
         ([table(S, M, L), table(S, M, ("L", "30", "45", "32"))], "달라요. L: 목 30, 가슴 44"),
         ([table(S, M, L), table(S, M)], "두 번 읽은 표가 달라요"),
         ([table(S, M, L), table(status="unreadable")], "끝까지 읽지 못했어요"),
-        ([table(status="not_listed")], "사이즈표가 없어요"),
-        ([table(status="not_clothes")], "몸통에 입는 옷이 아니에요"),
+        ([table(status="not_listed")], "끝까지 읽지 못했어요"),
         ([table(S, ("M", "26", "31", "26"), L)] * 2, "작아지는 치수"),
         ([table(L, M, S)] * 2, "작아지는 치수"),
-        ([table(S, ("S", "26", "39", "26"))] * 2, "같은 사이즈가 두 번"),
+        ([table(S, ("S", "26", "39", "26"))], "같은 사이즈가 두 번"),
+        ([table(("S", "24", "18", "36"))] * 2, "등길이보다 너무 작음"),
         ([table(("S", "25~30", None, None))] * 2, "저장할 수 있는 사이즈가 없어요"),
         ([table(("10호", "22", "34", "24"))] * 2, "저장할 수 있는 사이즈가 없어요"),
         ([table(("S", "22", "약 34", "24"))], "숫자가 아닌 칸"),
@@ -181,27 +212,78 @@ def test_typo_leaves_out_only_that_size(db, ai):
 
 
 @pytest.mark.parametrize(
-    ("measured", "adjustable", "kind", "chest"),
+    ("status", "areas", "reason"),
     [
-        ("garment_text", (), "garment", (None, 35.3)),  # 오차 범위에서는 작은 값만
-        ("garment_text", ("chest",), "garment", (35.3, 37.3)),  # 조여서 맞추는 옷
-        ("body_text", (), "body", (35.3, 37.3)),
-        ("unknown", (), None, (35.3, 37.3)),
+        ("not_listed", [], "사이즈표가 없어요"),
+        ("not_clothes", [], "몸통에 입는 옷이 아니에요"),
+        ("found", [Area(photo=3, top=0, bottom=9)], "자리를 찾지 못했어요"),
+        ("found", [Area(photo=1, top=9, bottom=9)], "자리를 찾지 못했어요"),
     ],
 )
-def test_ranges_follow_what_was_measured(db, ai, measured, adjustable, kind, chest):
+def test_table_that_is_not_found(db, ai, status, areas, reason):
+    product = add_product(db)
+    ai.found = FoundTable(status=status, areas=areas)
+    assert step() == 0
+    assert reason in check_of(db, product).evidence_summary
+
+
+@pytest.mark.parametrize(
+    ("notes", "kind", "chest"),
+    [
+        (["제품 실측 사이즈입니다."], "garment", (None, 35.3)),  # 오차 범위에서는 작은 값만
+        (["가슴둘레를 확인해 주세요."], None, (35.3, 37.3)),
+        ([], None, (35.3, 37.3)),
+    ],
+)
+def test_ranges_follow_what_was_measured(db, ai, notes, kind, chest):
     product = add_product(db, options=("S",))
-    row = ("S", "24", "35.3 - 37.3cm", "24")
-    ai.answers = [table(row, measured=measured, adjustable=adjustable)] * 2
+    ai.answers = [table(("S", "24", "35.3 - 37.3cm", "24"), notes=notes)] * 2
     step()
     size = sizes_of(db, product)["S"]
     assert (size.chest_min_cm, size.chest_cm) == chest
     assert product.size_measure_type == kind
 
 
+@pytest.mark.parametrize(
+    ("note", "is_garment"),
+    [
+        ("제품 사이즈는 평평한 바닥에 단면을 측정하므로\n±1~3cm 오차가 발생 할 수 있습니다.", True),
+        ("위 표는 권장 사이즈가 아닌, 제품의 실측 치수입니다.", True),
+        ("실측 사이즈로 재는 방법에 따라 1~3cm 오차가 있을 수 있습니다.", True),
+        ("평소 착용 중인 의류의 실측 사이즈를 상세페이지의 표와 비교해 주세요.", False),
+        ("반드시 등길이, 목둘레, 가슴둘레를 실측 후 구매해 주세요.", False),
+        ("상품마다 사이즈 치수가 상이하므로 반드시 사이즈 표를 참고해주세요.", False),
+        ("우리 아이 실측 사이즈로 골라 주세요.", False),
+        ("특수 횡단면 구조를 가지고 있어 땀을 빠르게 흡수합니다.", False),
+    ],
+)
+def test_only_words_about_clothes_mean_garment(note, is_garment):
+    assert says_garment([note]) is is_garment
+
+
+def test_two_lines_for_one_size(db, ai):
+    """한 사이즈에 옷 치수와 추천 치수가 두 줄이면 옷 치수를 쓴다."""
+    product = add_product(db, options=("S", "M"))
+    rows = [
+        ("S", "24-26", "35-37", "25-27", "의류"), ("S", "22-24", "32-34", "24-26", "추천"),
+        ("M", "27-29", "40-42", "28-30", "의류"), ("M", "25-27", "37-39", "27-29", "추천"),
+    ]  # fmt: skip
+    ai.answers = [table(*rows, notes=[])] * 2
+    step()
+    sizes = sizes_of(db, product)
+    assert [(s.neck_cm, s.chest_cm, s.back_cm) for s in sizes.values()] == [
+        (24, 35, 25), (27, 40, 28),
+    ]  # fmt: skip
+    assert product.size_measure_type == "garment"
+    with pytest.raises(SizeTableError):
+        table(*rows[:3], (*rows[3][:4], "의류")).numbers()
+    with pytest.raises(SizeTableError):
+        table(*(row[:4] for row in rows)).numbers()
+
+
 def test_never_recommends_when_what_was_measured_is_unsure(db, ai):
     product = add_product(db)
-    ai.answers = [table(S, M, L), table(S, M, L, measured="unknown")]
+    ai.answers = [table(S, M, L), table(S, M, L, notes=[])]
     step()
     assert len(sizes_of(db, product)) == 3
     assert product.size_measure_type is None
@@ -210,14 +292,19 @@ def test_never_recommends_when_what_was_measured_is_unsure(db, ai):
     assert models.next_product(db) == product.id  # 3D 옷은 만든다
 
 
-def test_flat_width_is_doubled_and_means_garment():
-    read = ReadTable(
-        status="read", measured="unknown", adjustable=[],
-        rows=[ReadRow(size="s", neck=None, chest=None, back="23", neck_flat="11", chest_flat="16")],
+def flat(chest_flat):
+    row = ReadRow(
+        size="s", line=None, neck=None, chest=None, back="23", neck_flat="11",
+        chest_flat=chest_flat,
     )  # fmt: skip
-    (row,) = read.numbers()
-    assert (row.label, row.neck, row.chest) == ("S", (None, 22), (None, 32))
-    assert read.measure_type() == "garment"
+    return ReadTable(status="read", rows=[row], notes=[])
+
+
+def test_flat_width_is_doubled_and_means_garment():
+    (row,), kind = flat("16").numbers()
+    assert (row.label, row.neck, row.chest, kind) == ("S", (None, 22), (None, 32), "garment")
+    with pytest.raises(SizeTableError):  # 둘레를 폭으로 잘못 읽었다
+        flat("32").numbers()
 
 
 def test_picks_newest_unsized_clothes_with_photos(db):
@@ -272,7 +359,10 @@ def test_blocked_ai_is_not_the_products_fault(db, ai):
     ai.answers = [AiCallError("rate_limited", "HTTP 429")]
     assert step() == 60
     assert check_of(db, product) is None
-    ai.photo = None  # 사진이 아직 올라오는 중
+    ai.is_maker_on = False
+    assert step() == 60
+    assert check_of(db, product) is None
+    ai.is_maker_on, ai.photo = True, None  # 사진이 아직 올라오는 중
     assert step() == 0
     assert check_of(db, product) is None
 
@@ -290,8 +380,10 @@ def test_size_in_option(name, size):
 
 def test_cells():
     assert size_name(" xxxl ") == "3XL"
+    assert size_name("4XL(퍼플그레이)") == "4XL"
     assert read_cell("28～32") == read_cell("28cm~32cm") == (28, 32)
     assert read_cell("30 cm") == (None, 30)
+    assert read_cell("34cm (카라 제외)") == (None, 34)
     assert read_cell("28 (±2)") == (None, 28)
     assert read_cell("-") == (None, None)
     with pytest.raises(SizeTableError):
@@ -319,20 +411,36 @@ def test_sends_name_and_photos_and_asks_again(fake_model):
     assert [row.size for row in read.rows] == ["S"]
     content = seen[0][0].parts[0].content
     assert content[0] == "상품 이름: 체리 가디건"
+    assert content[1::2] == ["사진 1", "사진 2"]
     assert sum(isinstance(part, BinaryContent) for part in content) == 2
     assert len(seen) == 2
 
 
-def test_measure_tells_right_wrong_and_unsaved(fake_model, tmp_path, capsys):
-    rows = [{"size": "S", "neck": 22, "chest": 34, "back": 24}]
+def test_measure_tells_right_wrong_and_unsaved(fake_model, monkeypatch, tmp_path, capsys):
+    async def is_maker_ready():
+        return True
+
+    async def enlarge(photos, _areas):
+        return photos
+
+    monkeypatch.setattr(measure_sizes, "is_maker_ready", is_maker_ready)
+    monkeypatch.setattr(watch_sizes, "enlarge", enlarge)
+    rows = [{"size": size, "neck": 22, "chest": 34, "back": 24} for size in "SM"]
     (tmp_path / "a.jpg").write_bytes(PHOTO.data)
-    for name, measure in (("1", "garment"), ("2", "garment"), ("3", None), ("4", None)):
-        answer = {"name": name, "photos": ["a.jpg"], "sizes": rows, "measure": measure}
-        (tmp_path / f"{name}.json").write_text(json.dumps(answer), encoding="utf-8")
-    wrong = table(("S", "22", "35", "24"))
-    unknown = table(S, measured="unknown")
-    fake_model[0].extend([table(S)] * 2 + [wrong] * 2 + [table(S), wrong] + [unknown] * 2)
+    small, big = ("S", "22", "34", "24"), ("M", "22", "34", "24")
+    right = table(small, big)
+    wrong = table(small, ("M", "22", "35", "24"))
+    unknown = table(small, big, notes=[])
+    asked = [
+        ("garment", right, right), ("garment", wrong, wrong), (None, right, wrong),
+        (None, unknown, unknown), (None, right, right), ("garment", unknown, unknown),
+        ("garment", table(small), table(small)),
+    ]  # fmt: skip
+    for number, (measure, *answers) in enumerate(asked):
+        answer = {"name": "옷", "photos": ["a.jpg"], "sizes": rows, "measure": measure}
+        (tmp_path / f"{number}.json").write_text(json.dumps(answer), encoding="utf-8")
+        fake_model[0].extend([FOUND, *answers])
     asyncio.run(measure_sizes._main(tmp_path, None))
     out = capsys.readouterr().out
-    assert "그대로 저장 2, 확인으로 넘김 1, 막힘 0" in out
-    assert "틀린 채 저장될 옷: 1" in out
+    assert "맞게 저장 3(그중 기준을 놓친 옷 1), 일부만 저장 1, 확인으로 넘김 1, 막힘 0" in out
+    assert "틀린 채 저장될 옷: 2" in out
