@@ -61,13 +61,25 @@ def test_demo_replay(db):
         )
 
     assert dates() == ["2025-01", "2025-12"]
+    candidates = (demo.CHICKEN, demo.UNCLEAR, demo.SALMON)
+    assert pet.allergy_status == "none"
+    assert [get_snack_verdict(db, pet.user_id, pet.id, key).verdict for key in candidates] == [
+        "safe",
+        "safe",
+        "safe",
+    ]
     pet.allergy_status = "has"
     db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭고기"))
     db.commit()
-    assert [
-        get_snack_verdict(db, pet.user_id, pet.id, key).verdict
-        for key in (demo.WISE, demo.UNCLEAR, demo.SALMON)
-    ] == ["has", "unknown", "safe"]
+    demo.option(db, demo.WISE, "1.3kg").stock = 0
+    db.flush()
+    assert demo.WISE not in candidates
+    assert all(demo.option(db, key, "1kg").stock > 0 for key in candidates)
+    assert [get_snack_verdict(db, pet.user_id, pet.id, key).verdict for key in candidates] == [
+        "has",
+        "unknown",
+        "safe",
+    ]
     for chest, expected in [(40, "ambiguous"), (38, "fit")]:
         pet.chest_cm = chest
         db.flush()
@@ -79,7 +91,7 @@ def test_demo_replay(db):
     demo.reset(db)
     assert dates() == ["2025-01", "2025-12"]
     assert [o.stock for o in options] == stocks
-    assert pet.chest_cm == 40 and pet.allergy_status == "unknown"
+    assert pet.chest_cm == 40 and pet.allergy_status == "none"
     assert not db.scalar(select(PetAllergy))
     db.scalar(select(Order)).idempotency_key = uuid4()
     db.flush()
@@ -195,12 +207,12 @@ def test_shared_replay_preserves_existing_rows(db, monkeypatch, existing):
         assert rows <= after[table]
     for table in ("common_codes", "ingredient_aliases"):
         assert before[table] == after[table]
-    assert len(after["products"] - before["products"]) == 3
+    assert len(after["products"] - before["products"]) == 4
     assert set(
         db.scalars(
             select(Product.id).where(Product.category == "food", Product.id.in_(demo.PRODUCTS))
         )
-    ) == {demo.WISE, demo.SALMON, demo.UNCLEAR}
+    ) == {demo.WISE, demo.CHICKEN, demo.SALMON, demo.UNCLEAR}
     assert (
         db.scalar(
             select(demo.OrderItem.product_id)

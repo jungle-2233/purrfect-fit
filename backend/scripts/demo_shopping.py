@@ -41,7 +41,8 @@ COPIES = {
 SHARED_EMAIL = "kong-shopping-demo@purrfect.test"
 SALMON = UUID("78053124-716c-4225-b213-6edc4ff471b8")
 UNCLEAR = UUID("77f84592-62d9-4678-b651-f348caf07544")
-PRODUCTS = {WISE, COAT, VEST, SALMON, UNCLEAR}
+CHICKEN = UUID("f40de97e-e7a1-4491-b390-3e97d7e69df7")
+PRODUCTS = {WISE, COAT, VEST, SALMON, UNCLEAR, CHICKEN}
 KONG = UUID("033246b7-de3d-498c-826e-1432ad603e90")
 HISTORY = {
     WISE: UUID("900577c7-1979-44c5-9a95-037eebaf8a10"),
@@ -81,7 +82,7 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
     label = " ".join([product.name, product.brand, *(product.tags or [])])
     if re.search(r"고양이|냥이|캣|키튼|키텐|feline|kitten|(?<![a-z])cats?(?![a-z])", label, re.I):
         return False
-    if key in (WISE, SALMON, UNCLEAR) and "성견용" not in product.name:
+    if key in (WISE, SALMON, UNCLEAR, CHICKEN) and "성견용" not in product.name:
         return False
     pet = PetRead(
         pet_id=KONG,
@@ -93,7 +94,7 @@ def matches(db: Session, key: UUID, product_id: UUID, *, allow_empty: bool = Fal
         allergy_status="has",
         allergies=[Allergy(code="chicken", name="닭")],
     )
-    labels = {WISE: "1.3kg", COAT: "M", VEST: "M", SALMON: "1kg"}
+    labels = {WISE: "1.3kg", COAT: "M", VEST: "M", SALMON: "1kg", CHICKEN: "1kg"}
     options = [o for o in product.options if key == UNCLEAR or o.name == labels[key]]
     if not options or (key != UNCLEAR and len(options) != 1):
         return False
@@ -148,6 +149,8 @@ def add_products(db: Session, selected: dict[UUID, UUID]) -> None:
             raise ValueError(f"기존 의류 누락 또는 조건 불일치 {pid}")
     rows = [
         p.model_copy(update={"product_id": key}) for key, p in sources.items() if key in missing
+    if key == CHICKEN:
+        return verdict == "has" and "닭고기" in raw
     ]
     if seed_products(db, rows) != len(rows):
         raise ValueError("기본 시연 상품을 준비하지 못했습니다.")
@@ -181,8 +184,9 @@ def add_products(db: Session, selected: dict[UUID, UUID]) -> None:
         db.add(ProductOption(product_id=key, name="1kg", stock=10, sort_order=0))
     db.flush()
     # 원료 저장 서비스의 commit도 외부 트랜잭션을 끝내지 못하게 한다.
+        (CHICKEN, "치킨과 현미 성견용 사료", 27000, "닭고기 50%, 현미 30%, 당근 20%"),
     with Session(db.connection(), join_transaction_mode="create_savepoint") as nested:
-        for key in missing & {WISE, SALMON, UNCLEAR}:
+        for key in missing & {WISE, SALMON, UNCLEAR, CHICKEN}:
             save_ingredients(nested, key)
     for key, pid in selected.items():
         if not matches(db, key, pid):
@@ -278,7 +282,7 @@ def seed(db: Session, now: datetime, *, shared: bool = False) -> None:
             chest_cm=40,
             back_cm=30,
             weight_kg=5,
-            allergy_status="unknown",
+            allergy_status="none",
         )
     )
     selected = resolve(shared=shared)
@@ -345,7 +349,7 @@ def reset(db: Session, *, shared: bool = False) -> None:
             raise ValueError("시연 외 알레르기가 있어 초기화를 중단합니다.")
         db.delete(allergy)
     pet.chest_cm = 40
-    pet.allergy_status = "unknown"
+    pet.allergy_status = "none"
     db.flush()
 
 
