@@ -10,9 +10,9 @@ export function useBagAdd() {
   const [isAdding, setIsAdding] = useState(false);
   const [notAdded, setNotAdded] = useState<{ names: string[]; hasAdded: boolean } | null>(null);
 
-  /** 하나라도 담았으면 true */
-  async function add(items: ShoppingProduct[]): Promise<boolean> {
-    if (!ready || isAdding) return false;
+  /** 담은 상품의 productId */
+  async function add(items: ShoppingProduct[]): Promise<string[]> {
+    if (!ready || isAdding) return [];
     setIsAdding(true);
     setNotAdded(null);
     const details = await Promise.allSettled(items.map(({ productId }) => getProduct(productId)));
@@ -25,10 +25,10 @@ export function useBagAdd() {
         [purchaseProduct(detail.value)],
       );
     });
-    const hasAdded = failed.length < items.length;
-    if (failed.length) setNotAdded({ names: failed.map(({ name }) => name), hasAdded });
+    const added = items.filter((item) => !failed.includes(item));
+    if (failed.length) setNotAdded({ names: failed.map(({ name }) => name), hasAdded: added.length > 0 });
     setIsAdding(false);
-    return hasAdded;
+    return added.map(({ productId }) => productId);
   }
 
   const problem = notAdded && [

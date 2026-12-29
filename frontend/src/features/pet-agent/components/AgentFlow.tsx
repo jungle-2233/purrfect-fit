@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
+import type { DogAction } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
@@ -10,6 +11,7 @@ import { pickTab } from "../firstProducts";
 import { emptyHomeText, pickHomeProducts } from "../homeProducts";
 import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
@@ -52,6 +54,14 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const toggleWorn = (productId: string) => {
     setTappedId(productId);
     onCardAction({ productId, actionLabel: "입혀보기" });
+  };
+  // 먹여 보면 고개를 숙여 핥는다. 동작이 끝나거나 다른 동작을 시키면 먹던 상품도 비운다. 3D가 시작을 알릴 때는 같은 동작이라 그대로 둔다.
+  const isStill = usePrefersReducedMotion();
+  const [motion, setMotion] = useState<{ action: DogAction | null; foodId?: string }>({ action: null });
+  const toggleFed = (productId: string) => {
+    if (motion.foodId === productId) return setMotion({ action: null });
+    setMotion({ action: "lick", foodId: productId });
+    stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); // 휴대폰에서는 강아지가 상품 위쪽에 있다
   };
 
   const found = useFirstProducts(profile);
@@ -106,12 +116,14 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} />
+            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false}
+            actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>
 
         {turn ? (
           <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
-            <BagPanel petName={petName} turn={turn} answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn} />
+            <BagPanel petName={petName} turn={turn} answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
+              foodId={motion.foodId} onFeed={isStill ? undefined : toggleFed} />
           </aside>
         ) : (
           <>

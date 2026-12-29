@@ -27,3 +27,9 @@ export function bagTotal(inCart: number, chosen: Pick<ShoppingProduct, "price">[
   const total = inCart + picked;
   return { inCart, picked, total, remaining: Math.max(0, freeShipping - total), percent: Math.min(100, (total / freeShipping) * 100) };
 }
+
+/** 강아지에게 해 볼 수 있는 것. 옷은 입히고, 먹는 상품은 먹이고, 나머지는 없다. */
+export function previewOf(category: string): "wear" | "eat" | null {
+  if (category === "clothes") return "wear";
+  return ["food", "snack", "health"].includes(category) ? "eat" : null;
+}
