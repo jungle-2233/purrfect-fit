@@ -9,7 +9,7 @@ export function BagTotal({ chosen, options }: { chosen: ShoppingProduct[]; optio
   if (status !== "ready") {
     return (
       <div className="space-y-1 px-1">
-        <p className="text-[22px] font-bold tabular-nums">{won(picked)}</p>
+        <p className="text-[18px] font-bold tabular-nums">{won(picked)}</p>
         <p role="status" className="text-[13px] text-foreground-muted">
           {status === "loading" ? "장바구니 금액을 더하고 있어요." : "장바구니 금액을 불러오지 못해 고른 상품만 계산했어요."}
         </p>
@@ -17,14 +17,14 @@ export function BagTotal({ chosen, options }: { chosen: ShoppingProduct[]; optio
     );
   }
   return (
-    <div className="space-y-3.5 px-1">
+    <div className="space-y-2 px-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <strong className="text-[22px] leading-[1.2] tracking-[-0.02em] tabular-nums">{won(total)}</strong>
+        <strong className="text-[18px] leading-[1.2] tracking-[-0.02em] tabular-nums">{won(total)}</strong>
         {remaining
-          ? <span className="text-[14px] font-bold text-brand tabular-nums">무료배송까지 {won(remaining)}</span>
-          : <span className="rounded-full bg-white/70 px-[13px] py-1.5 text-[14px] font-bold text-brand">무료배송이에요</span>}
+          ? <span className="text-[13px] font-bold text-brand tabular-nums">무료배송까지 {won(remaining)}</span>
+          : <span className="rounded-full bg-white/70 px-2.5 py-1 text-[13px] font-bold text-brand">무료배송이에요</span>}
       </div>
-      {remaining > 0 && <ShippingBar percent={percent} />}
+      {remaining > 0 && <ShippingBar percent={percent} height="h-1.5" />}
       {inCart > 0 && (
         <p className="text-[13px] text-foreground-muted tabular-nums">
           {picked ? `장바구니 ${won(inCart)} + 고른 상품 ${won(picked)}` : "장바구니에 담긴 금액"}

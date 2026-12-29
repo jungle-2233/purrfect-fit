@@ -211,7 +211,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         )}
       </div>
       {canAdd.length > 0 && (
-        <div className="shrink-0 space-y-3.5 rounded-[26px] bg-white/60 p-4">
+        <div className="shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3">
           <BagTotal chosen={chosen} options={options} />
           {previewOnly && <p className="text-sm">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
           {catalog.error && <button type="button" onClick={catalog.retry}>상품 옵션 다시 불러오기</button>}
@@ -226,7 +226,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
               setPicked((now) => picksAfterAdd(now, picked, answer!, ids, added.map(({ productId }) => productId)));
               showAdded(added);
             }}
-            className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"
+            className="h-11 w-full rounded-full bg-brand text-[14px] font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"
           >
             {prompt || (chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요")}
           </button>
