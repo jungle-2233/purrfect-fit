@@ -162,7 +162,7 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 
 | 이름 | 종류 | 값 |
 | --- | --- | --- |
-| `/purrfect-fit/LLM_PROVIDER` | String | `google` 또는 `openai` |
+| `/purrfect-fit/LLM_PROVIDER` | String | `google`, `openai`, `bedrock` 중 하나. `bedrock`은 아래 "채팅과 후기 AI를 Bedrock으로 바꾸기"를 먼저 합니다 |
 | `/purrfect-fit/LLM_MODEL` | String | 쓸 모델 이름 |
 | `/purrfect-fit/PHOTO_LLM_PROVIDER` | String | (선택) 사진 읽기만 다른 AI를 쓸 때. 예: `google` |
 | `/purrfect-fit/PHOTO_LLM_MODEL` | String | (선택) 위와 함께 넣습니다. 예: `gemini-3.5-flash-lite` |
@@ -173,6 +173,60 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 4. `https://사이트주소/api/products/상품번호/clothes`의 `status`가 `ready`이면 다 된 것입니다. `failed`이면 이유가 `product_models` 표의 `failure_reason`에 있습니다(`tools/dog-clothes/README.md`).
 
 끄려면 `/purrfect-fit/DOG_CLOTHES_URL`을 지우고 다시 배포합니다. 만들어 둔 옷은 그대로 입혀집니다.
+
+## 채팅과 후기 AI를 Bedrock으로 바꾸기
+
+서버는 API 키 대신 EC2 역할로 Bedrock의 Claude Haiku 5.5를 부릅니다. 로컬은 각자 `backend/.env`의 키를 그대로 씁니다. 서울에서는 글로벌 방식만 되어, 대화가 해외 리전에서 처리될 수 있습니다.
+
+1. 관리자 계정으로 콘솔 리전을 **서울**로 맞추고 Bedrock → **Model catalog** → **Claude Haiku 5.5**를 플레이그라운드에서 열어 질문을 한 번 보냅니다. 첫 호출 때 사용 신청이 됩니다(최대 2분). 계정에 결제 수단이 있어야 합니다.
+2. IAM → **Roles** → `purrfect-fit-server` → **Add permissions** → **Create inline policy** → **JSON**에 아래를 넣습니다. `계정번호` 세 곳을 바꿉니다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "arn:aws:bedrock:ap-northeast-2:계정번호:inference-profile/global.anthropic.claude-haiku-5-5",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "ap-northeast-2" } }
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "arn:aws:bedrock:ap-northeast-2::foundation-model/anthropic.claude-haiku-5-5",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-northeast-2",
+          "bedrock:InferenceProfileArn": "arn:aws:bedrock:ap-northeast-2:계정번호:inference-profile/global.anthropic.claude-haiku-5-5"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-5-5",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "unspecified",
+          "bedrock:InferenceProfileArn": "arn:aws:bedrock:ap-northeast-2:계정번호:inference-profile/global.anthropic.claude-haiku-5-5"
+        }
+      }
+    }
+  ]
+}
+```
+
+3. **Bedrock을 지원하는 코드가 배포된 뒤** Parameter Store를 아래처럼 바꿉니다. 먼저 바꾸면 옛 코드가 `bedrock`을 몰라 백엔드가 켜지지 않습니다. `GEMINI_API_KEY`는 사진 읽기에 쓰므로 지우지 않습니다.
+
+| 이름 | 값 |
+| --- | --- |
+| `/purrfect-fit/LLM_PROVIDER` | `bedrock` |
+| `/purrfect-fit/LLM_MODEL` | `global.anthropic.claude-haiku-5-5` |
+| `/purrfect-fit/PHOTO_LLM_PROVIDER` | `google` |
+| `/purrfect-fit/PHOTO_LLM_MODEL` | `gemini-3.5-flash-lite` |
+
+4. Actions → `deploy` → **Run workflow**(dev)를 누르고, 펫 에이전트에 말을 걸어 확인합니다. 되돌리려면 `LLM_PROVIDER`와 `LLM_MODEL`을 이전 값으로 바꾸고 다시 배포합니다.
 
 ## 원료 저절로 읽기 켜기
 
