@@ -23,7 +23,8 @@ from scripts import demo_shopping as demo
 
 
 @pytest.fixture
-def db():
+def db(tmp_path, monkeypatch):
+    monkeypatch.setattr(demo, "STOCK_DIR", tmp_path)
     # 고정된 데모 UUID와 이메일을 그대로 검증하되 개발 DB의 기존 행은 읽거나 쓰지 않는다.
     # 바깥 트랜잭션을 롤백하면 스키마와 search_path 변경도 함께 사라진다.
     schema = f"demo_test_{uuid4().hex}"
@@ -72,8 +73,7 @@ def test_demo_replay(db):
     pet.allergy_status = "has"
     db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭고기"))
     db.commit()
-    demo.option(db, demo.WISE, "1.3kg").stock = 0
-    db.flush()
+    demo.sold_out(db, apply=True)
     assert demo.WISE not in candidates
     assert all(demo.option(db, key, "1kg").stock > 0 for key in candidates)
     assert [get_snack_verdict(db, pet.user_id, pet.id, key).verdict for key in candidates] == [
@@ -97,6 +97,48 @@ def test_demo_replay(db):
     db.scalar(select(Order)).idempotency_key = uuid4()
     db.flush()
     with pytest.raises(ValueError, match="구매 이력"):
+        demo.reset(db)
+
+
+def test_repeat_stock_replay(db):
+    demo.seed(db, datetime.now(demo.KST))
+    wise = demo.option(db, demo.WISE, "1.3kg")
+    db.commit()
+    demo.sold_out(db)
+    assert not list(demo.STOCK_DIR.iterdir())
+    db.rollback()
+    for quantity in (7, 3):
+        wise.stock = quantity
+        db.commit()
+        demo.sold_out(db, apply=True)
+        db.commit()
+        demo.sold_out(db, apply=True)
+        assert wise.stock == 0
+        assert demo.get_product(db, demo.WISE).is_sold_out
+        demo.reset(db)
+        db.commit()
+        demo.reset(db)
+        assert wise.stock == quantity
+        assert not demo.get_product(db, demo.WISE).is_sold_out
+
+
+def test_reset_preserves_external_stock(db):
+    demo.seed(db, datetime.now(demo.KST))
+    wise = demo.option(db, demo.WISE, "1.3kg")
+    wise.stock = 0
+    db.flush()
+    with pytest.raises(ValueError, match="재고 기록"):
+        demo.reset(db)
+    wise.stock = 4
+    db.flush()
+    demo.sold_out(db, apply=True)
+    wise.stock = 2
+    db.flush()
+    demo.reset(db)
+    assert wise.stock == 2
+    wise.stock = 0
+    db.flush()
+    with pytest.raises(ValueError, match="품절 기록"):
         demo.reset(db)
 
 
@@ -217,6 +259,7 @@ def test_shared_replay_preserves_existing_rows(db, monkeypatch, existing):
     db.commit()
     demo.seed(db, now, shared=True)
     pet = demo.demo_pet(db, shared=True)
+    demo.sold_out(db, shared=True, apply=True)
     pet.chest_cm = 38
     db.flush()
     demo.reset(db, shared=True)
