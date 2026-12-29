@@ -295,6 +295,25 @@ def read_early(body: Photo) -> Response:
     return Response(status_code=202)
 
 
+@app.post("/sticker")
+def sticker(body: LookRequest) -> Response:
+    """3D를 만드는 동안 보여 줄, 강아지만 오려 낸 그림. 이미 읽은 사진이면 바로 나오고, 읽는 중이면 그 답을 같이 기다린다"""
+    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
+    if any(photo is None for photo in photos.values()):
+        return _fail(422, "bad_photo")
+    is_ready.wait()
+    try:
+        from .sticker import make_sticker
+
+        picture = make_sticker(photos)
+    except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
+        log.error("사진을 오려 내지 못함: %s", type(error).__name__)
+        return _fail(500, "error")
+    if picture is None:
+        return _fail(422, "no_dog")
+    return Response(picture, media_type="image/webp")
+
+
 @app.post("/dogs")
 def start(body: DogRequest) -> Response:
     # 다른 기기에서 열면 저장된 사진이 다른 차례로 온다. 차례를 맞춰 같은 번호가 되게 한다
