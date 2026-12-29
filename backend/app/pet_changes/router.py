@@ -12,6 +12,7 @@ from app.pet_changes import service
 from app.pet_changes.schemas import (
     ChangeInput,
     ChangesRead,
+    FollowUpRead,
     RecheckInput,
     RecheckRead,
     SaveInput,
@@ -36,6 +37,12 @@ def read_changes(
     session_id: Annotated[UUID, Query(alias="sessionId")],
 ) -> ChangesRead:
     return service.read_changes(db, user_id, pet_id, session_id)
+
+
+@router.get("/follow-up")
+def read_follow_up(pet_id: UUID, db: DbSession, user_id: CurrentUserId) -> FollowUpRead | None:
+    """첫 화면에서 다시 물어볼 몸무게 변화 하나. 없으면 null이다."""
+    return service.find_follow_up(db, user_id, pet_id)
 
 
 @router.post("/changes", status_code=201)
