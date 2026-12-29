@@ -24,16 +24,27 @@ def recommendation_candidates(result: RecommendationResultView) -> list[Evaluate
     return candidates
 
 
+def update_candidates(
+    allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView,
+) -> None:
+    """이번 턴에서 공개한 후보만 유지하고, 재판정된 상품은 최신 결과를 따른다."""
+    for item in result.needs_check + result.excluded:
+        allowed.pop(item.product_id, None)
+    for item in result.recommended:
+        if item.product_id in allowed:
+            allowed[item.product_id] = item
+    allowed.update((item.product_id, item) for item in recommendation_candidates(result))
+
+
 def resolve_recommendations(
-    result: RecommendationResultView, product_ids: list[UUID], *, has_explanation: bool,
+    allowed: dict[UUID, EvaluatedProductView], product_ids: list[UUID], *, has_explanation: bool,
 ) -> list[EvaluatedProductView]:
     """현재 공개한 후보에서만 모델의 순서대로 서버 상품을 돌려준다."""
-    allowed = {item.product_id: item for item in recommendation_candidates(result)}
     if allowed and not product_ids and not has_explanation:
         raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
 
     selected = set(product_ids)
     if len(selected) != len(product_ids) or not selected <= allowed.keys():
-        raise InvalidProductSelection("최신 recommended의 product_id만 중복 없이 선택하세요.")
+        raise InvalidProductSelection("이번 턴의 최신 available_ids에서 중복 없이 선택하세요.")
 
     return [allowed[key] for key in product_ids]

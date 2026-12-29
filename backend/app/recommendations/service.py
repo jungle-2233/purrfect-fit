@@ -563,6 +563,7 @@ def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
     chest_cm: float | None = None,
+    candidate_ids: set[UUID] | None = None,
 ) -> RecommendationResultView:
     if check_deadline:
         check_deadline()
@@ -577,10 +578,13 @@ def evaluate_shopping_turn(
     if check_deadline:
         check_deadline()
     matching_ids = search_candidate_products(
-        db, category=None if scope.prefers_category else (scope.category_code or None),
+        db, category=scope.category_filter,
         query=scope.query,
-        required_tags=required, budget=scope.budget,
+        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
+        budget=scope.budget,
     )
+    if candidate_ids is not None:
+        matching_ids = [pid for pid in matching_ids if pid in candidate_ids]
     if not matching_ids:
         return RecommendationResultView(
             pet_id=pet_id,

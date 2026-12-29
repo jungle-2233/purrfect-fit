@@ -66,7 +66,26 @@ class PendingStockQuestion:
         )
 
 
-class StockSearch(BaseModel):
+class ShoppingTable(BaseModel):
+    searches: dict[str, SearchScope] = {}
+    candidates: dict[str, list[UUID]] = {}
+    selected: dict[str, UUID] = {}
+    active_key: str | None = None
+
+    def remember_search(
+        self, scope: SearchScope, items: list[EvaluatedProductView], *, follow_up: bool,
+    ) -> None:
+        key = self.active_key if follow_up else None
+        if not key:
+            if not items:
+                return
+            key = f"request:{len(self.searches) + 1}"
+        self.active_key = key
+        self.searches[key] = scope
+        self.candidates[key] = [item.product_id for item in items]
+
+
+class StockSearch(ShoppingTable):
     """세션에는 탐색 위치와 제안의 대상만 둔다. 판정 결과는 매번 다시 계산한다."""
 
     product_id: UUID
@@ -84,9 +103,6 @@ class StockSearch(BaseModel):
     clothing_request: str | None = None
     chest_cm: float | None = None
     opened: bool = False
-    searches: dict[str, SearchScope] = {}
-    candidates: dict[str, list[UUID]] = {}
-    selected: dict[str, UUID] = {}
 
     def consume_question(self) -> PendingStockQuestion:
         question = PendingStockQuestion(

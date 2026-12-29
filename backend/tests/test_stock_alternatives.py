@@ -198,9 +198,9 @@ def test_no_search_or_detail_round_trip_for_unmeasured_size(monkeypatch):
     stock = agent.StockSearch(
         product_id=uuid4(), option_id=uuid4(), quantity=1, weight_change="살 빠졌어",
     )
-    turn = agent.ShoppingTurn(context, agent.SearchState(), 0, stock=stock)
     monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("기존 치수 조회"))
     scope = agent.SearchScope(category_code="clothes", query="패딩")
+    turn = agent.ShoppingTurn(context, agent.SearchState(scope=scope), 0, stock=stock)
     observed = asyncio.run(agent._observe_search(turn, scope))
     assert observed["missing"] == "chest_cm" and turn.state.scope == scope
 
