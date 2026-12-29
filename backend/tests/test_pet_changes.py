@@ -162,6 +162,18 @@ def test_correction_voids_only_that_change(db, talk):
     assert talk.save(chest)[0]["status"] == "failed"
 
 
+def test_saved_measurement_is_voided_only_after_the_profile_is_fixed(client, db, pet, talk):
+    wrong = talk.say("chest_cm", value=38, happenedOn=str(TODAY))
+    talk.save(wrong)
+    assert talk.void(wrong).status_code == 409
+    right = talk.say("chest_cm", value=41, happenedOn=str(TODAY))
+    assert talk.void(wrong).status_code == 409  # 아직 저장하지 않았다
+    talk.save(right)
+    assert talk.void(wrong).status_code == 200
+    assert profile(client, pet)["chestCm"] == 41
+    assert [item["value"] for item in talk.read()["changes"]] == [41]
+
+
 def test_allergy_limit_is_released_only_when_confirmed(db, talk):
     chicken = talk.say("allergy", name="닭")
     assert talk.void(chicken).status_code == 409

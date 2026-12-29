@@ -106,7 +106,7 @@ def save_changes(db: Session, user_id: UUID, pet_id: UUID, data: SaveInput) -> l
 def void_change(
     db: Session, user_id: UUID, pet_id: UUID, change_id: UUID, data: VoidInput
 ) -> ChangesRead:
-    """잘못 말한 변화 하나만 무효로 한다. 프로필에 이미 저장한 값은 되돌리지 않는다."""
+    """잘못 말한 변화 하나만 무효로 한다."""
     _lock(db, user_id, pet_id)
     row = _find(db, pet_id, data.session_id, change_id)
     if row.kind == "allergy":
@@ -114,6 +114,12 @@ def void_change(
             raise HTTPException(409, "저장한 알레르기는 프로필 화면에서 지워 주세요.")
         if not data.release_allergy:
             raise HTTPException(409, "알레르기 제한을 풀려면 보호자의 확인이 필요합니다.")
+    elif row.saved_at is not None and row.value is not None:
+        # 기록만 무효로 하면 틀린 값이 프로필에 남는다
+        if getattr(pets.get_pet(db, user_id, pet_id), row.kind) == row.value:
+            raise HTTPException(
+                409, "프로필에 아직 이 값이 있어요. 새로 잰 값을 먼저 저장해 주세요."
+            )
     row.voided_at = datetime.now(UTC)
     db.commit()
     return read_changes(db, user_id, pet_id, data.session_id)
