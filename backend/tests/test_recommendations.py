@@ -929,12 +929,25 @@ def test_chat_applies_allergies_and_keeps_ingredient_exclusions(
         assert [p["name"] for p in result["recommended"]] == ["검증상품 연어"]
         assert result["recommended"][0]["allergy"]["checkedExclusions"] == ["닭"]
         assert result["recommended"][0]["allergy"]["registeredStatus"] == "has"
+        assert result["recommended"][0]["allergy"]["checkedAllergies"] == ["소"]
+        assert result["needsCheck"][0]["allergy"]["checkedAllergies"] == []
         assert result["needsCheck"][0]["allergy"]["reasonCode"] == "no_ingredients"
         assert all(item["allergy"]["matchedIngredients"] for item in result["excluded"])
         assert {p["name"] for p in result["excluded"]} == {"검증상품 닭", "검증상품 소"}
         assert [p["name"] for p in result["needsCheck"]] == ["검증상품 미상"]
         assert "닭 제외" in answer["activeConditions"]
         args = {"conditions": [clothing_tag("soft_texture", "부드러운", negated=False)]}
+
+    # 프로필에 없고 대화에서만 말한 알레르기도 비교한 원료로 알려 준다
+    assert client.post(f"/api/pets/{pet['petId']}/changes", json={
+        "sessionId": sid, "kind": "allergy", "name": "닭", "quote": "닭 알레르기",
+    }).is_success
+    model = shopping_model(args)
+    monkeypatch.setattr(agent, "resolve_model", lambda model=model: (model, "test"))
+    result = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "그중 부드러운 것만", "sessionId": sid,
+    }).json()["result"]
+    assert result["recommended"][0]["allergy"]["checkedAllergies"] == ["소", "닭"]
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
@@ -2655,7 +2668,7 @@ def test_home_feed_returns_only_purchasable_clothes_in_preference_order(
     assert items[0]["reasons"][0].startswith("L 사이즈")
     assert {"matchedLikes", "preferenceChecks"}.isdisjoint(items[0])
     assert {"limitingPart", "slackCm"}.isdisjoint(items[0]["size"])
-    assert {"checkedExclusions", "reasonCode"}.isdisjoint(items[0]["allergy"])
+    assert {"checkedAllergies", "checkedExclusions", "reasonCode"}.isdisjoint(items[0]["allergy"])
     assert client.get("/api/recommendations/feed", headers=headers, params=params).json() == body
 
     add_clothes("여유 후보 1", ["no_leg_insertion"])
