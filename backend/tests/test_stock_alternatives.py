@@ -1032,11 +1032,12 @@ def test_remeasurement_keeps_preview_and_direct_pick_when_new_shortlist_changes(
     assert table.candidates["request:1"] == [picked]
 
 
-def test_regular_selections_are_validated_before_chat_and_restored(db, dog, monkeypatch):
+def test_regular_selections_are_validated_before_chat_and_restored(db, dog, monkeypatch, caplog):
     from app.recommendations import agent, chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
     from app.recommendations.stock_alternatives import ShoppingTable
 
+    caplog.set_level("INFO", logger=agent.logger.name)
     food = product_option(db, "연어")
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     seen = []
@@ -1058,6 +1059,7 @@ def test_regular_selections_are_validated_before_chat_and_restored(db, dog, monk
         try:
             for n, (choices, expected) in enumerate([
                 ({"food": food.product_id}, food.product_id), (None, food.product_id),
+                ({"food": food.product_id, "stale-key": uuid4()}, food.product_id),
                 ({}, None), ({"food": uuid4(), "stock": food.product_id}, None),
             ], 1):
                 await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
@@ -1068,6 +1070,8 @@ def test_regular_selections_are_validated_before_chat_and_restored(db, dog, monk
                 assert len(restored.messages) == 2 * n
                 assert restored.table[0].selected_id == expected
                 assert seen[-1] == bool(expected)
+            assert caplog.text.count("ignored_selection_keys=1") == 2
+            assert "stale-key" not in caplog.text
         finally:
             async with chat_store._open_store(write=True) as store:
                 await store.delete(str(chat.session_id), scope=chat.scope)

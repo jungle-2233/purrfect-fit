@@ -1268,10 +1268,14 @@ async def run_shopping_turn(
     if payload.selections is not None:
         # 품절 교체는 별도 승인 흐름만 변경할 수 있다. 일반 선택은 아래 _read_table에서
         # 기존 후보와 현재 추천 판정을 대조한 뒤에만 모델과 저장소에 전달한다.
-        journey.selected = {
+        regular = {
             key: product_id for key, product_id in payload.selections.items()
             if key in journey.searches and key != "stock"
-        } | {key: value for key, value in journey.selected.items() if key == "stock"}
+        }
+        ignored = len(payload.selections) - len(regular)
+        if ignored:
+            logger.info("pet_agent_turn ignored_selection_keys=%d", ignored)
+        journey.selected = regular | {k: v for k, v in journey.selected.items() if k == "stock"}
 
     table, cards = await to_thread(_read_table, context, journey, previous.retained_ingredients())
 
