@@ -8,7 +8,7 @@
 
 | 볼 것 | 위치 |
 | --- | --- |
-| 강아지 | `backend/app/pets/models.py`, `backend/app/pet_models/models.py` |
+| 강아지 | `backend/app/pets/models.py`, `backend/app/pet_changes/models.py`(대화에서 말한 변화), `backend/app/pet_models/models.py` |
 | 상품 | `backend/app/products/models.py`, `backend/app/product_models/models.py`(3D 옷) |
 | 후기 | `backend/app/reviews/models.py` |
 | 주문 | `backend/app/orders/models.py` |
@@ -30,7 +30,7 @@
 - **DB가 막는 값**: 0 이하의 치수·몸무게·수량, 0보다 작은 가격·재고·금액. 모르는 치수는 null로 둡니다.
 - **목록 칸**: `tags`, `pros`, `cons`는 null로 저장할 수 없습니다. 내용이 없으면 빈 목록 `[]`로 둡니다.
 - **취향 칸**: `preferences`도 null로 저장할 수 없습니다. 내용이 없으면 `[]`가 아니라 `{"like": [], "dislike": []}`로 둡니다.
-- **지울 때**: 강아지를 지우면 알레르기와 강아지 사진은 함께 지우고, 후기는 남기고 `pet_id`만 비웁니다. 후기를 지우면 후기 사진도 지웁니다. 강아지나 주문이 있는 회원은 바로 지울 수 없습니다.
+- **지울 때**: 강아지를 지우면 알레르기, 강아지 사진, 대화에서 말한 변화는 함께 지우고, 후기는 남기고 `pet_id`만 비웁니다. 후기를 지우면 후기 사진도 지웁니다. 강아지나 주문이 있는 회원은 바로 지울 수 없습니다.
 
 ## 나중에 만들 표 (제안)
 
