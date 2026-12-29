@@ -43,9 +43,11 @@ flowchart TD
     G --> H["적용 조건과 추천·확인 필요·제외 결과"]
 ```
 
-`search_products()`는 `SearchRequest`를 받아 `prepare_search()`로 검증한다. 인용이 이번 발화에 있는지 확인하지만, 서버가 문장의 어미나 단어로 조건을 다시 해석하지 않는다. `replaced_query_quote`로 기존 검색어 하나를 교체하면 예산과 나머지 조건을 유지한다. `confirm_override`는 직전 의류 비선호 예외에만 쓰며 프로필이나 알레르기 정보를 변경하지 않는다.
+`search_products()`의 첫 조회에서 `prepare_search()`가 사용자 조건을 확정한다. 인용이 이번 발화에 있는지 확인하지만, 서버가 문장의 어미나 단어로 조건을 다시 해석하지 않는다. “패딩 말고 조끼”는 `follow_up=true`로 기존 단어를 `search_term` 제외 조건에, 새 단어를 `search_quote`에 담는다. 예산과 나머지 조건은 유지한다. `confirm_override`는 직전 의류 비선호 예외에만 쓰며 프로필이나 알레르기 정보를 변경하지 않는다.
 
-`category`로 지정한 상품군은 검색 범위를 제한한다. `proposed_category`는 생략할 수 있고, 있으면 전체 검색 결과에서 해당 상품군을 우선 정렬한다. 예를 들어 “시원한 용품”은 상품군을 정하지 않고 `situation_quote`와 `cooling` 필수 태그로 찾을 수 있다. 착용 기피처럼 의류에만 적용할 수 있는 조건은 의류 전용 판정을 유지한다.
+`category`와 `search_quote`는 사용자가 직접 지정한 상품군과 검색어다. 모델은 `search_products()`를 반복 호출해 `query`와 `tags`로 이번 조회만 좁히거나 `preferred_category`로 정렬 순서를 바꿀 수 있다. 이 세 인자는 `activeConditions`에 저장하지 않는다. 같은 턴에서 확정 조건 변경은 거절하고 다음 턴에서 새 조건으로 조회할 때 후보를 다시 모은다.
+
+`ShoppingTurn.candidates`에는 이번 턴에 모델에게 보여 준 추천 가능 상품만 쌓인다. 재판정에서 확인 필요·제외로 바뀌면 해당 ID를 삭제한다. `available_ids`는 현재 선택 가능한 ID다. 상세·비교 번호는 가장 최근 조회 기준이다.
 
 전체 검색과 재검색에서는 `SearchState.ingredient_limits`를 먹거리 후보에만 적용한다. 먹거리 후보가 없으면 이전 제외 원료를 `activeConditions`에 표시하지 않는다. 이후 먹거리를 다시 찾으면 같은 제한을 적용한다.
 
