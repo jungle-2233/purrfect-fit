@@ -65,6 +65,32 @@ def search(db, dog, original, **kwargs):
     )
 
 
+def test_stock_entry_requires_positive_quantity_and_returns_session(client, db, dog, monkeypatch):
+    from app.auth.security import create_access_token
+    from app.recommendations import agent, chat_store
+
+    original = product_option(db, "전연령 원본 1kg", stock=0)
+    product_option(db, "전연령 연어 1kg")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    token = create_access_token(user_id=dog.user_id, family_id=uuid4(), token_version=0)
+    client.headers["Authorization"] = f"Bearer {token}"
+    body = {"petId": str(dog.id), "productId": str(original.product_id),
+            "optionId": str(original.id), "quantity": 0}
+    url = "/api/pet-agent/stock"
+    assert client.post(url, json=body).status_code == 422
+    response = client.post(url, json={**body, "quantity": 1})
+    assert response.is_success, response.text
+    session = response.json()["sessionId"]
+
+    async def verify():
+        async with chat_store._open_store(write=True) as store:
+            record = await store.read_record(session)
+            assert record.metadata["stock"]["pending"] == "view"
+            await store.delete(session, scope=f"{dog.user_id}:{dog.id}")
+
+    asyncio.run(verify())
+
+
 def test_rechecks_same_cards_then_adds_only_new_recommendations(db, dog):
     original = product_option(db, "전연령 사료 1.3kg", stock=0)
     chicken = product_option(db, "전연령 닭 1300g", ingredient="chicken")

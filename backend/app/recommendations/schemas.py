@@ -142,6 +142,17 @@ class FirstScreenView(ApiModel):
     products: list[FirstScreenProduct] = Field(default_factory=list)  # 탭마다 보여 줄 순서
 
 
+class StockEntry(ApiModel):
+    pet_id: UUID
+    product_id: UUID
+    option_id: UUID
+    quantity: int = Field(gt=0, le=2147483647)
+
+
+class StockSession(ApiModel):
+    session_id: UUID
+
+
 class Replacement(ApiModel):
     approval_id: UUID | None = None
     source_product_id: UUID

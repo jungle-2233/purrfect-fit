@@ -12,7 +12,7 @@ from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
 from app.core.db import DbSession
 from app.recommendations import service
-from app.recommendations.agent import read_chat_session, run_shopping_turn
+from app.recommendations.agent import prepare_stock_chat, read_chat_session, run_shopping_turn
 from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
     ChatSessionView,
@@ -21,6 +21,8 @@ from app.recommendations.schemas import (
     RecommendationResultView,
     ShoppingTurnRequest,
     ShoppingTurnResponse,
+    StockEntry,
+    StockSession,
 )
 from app.users.service import CurrentUserId
 
@@ -34,6 +36,19 @@ router = APIRouter(
 agent_router = APIRouter(
     prefix="/pet-agent", tags=["펫 에이전트"], dependencies=[Depends(ensure_allowed_origin)]
 )
+
+
+@agent_router.post("/stock")
+async def open_stock_chat(payload: StockEntry, user_id: CurrentUserId) -> StockSession:
+    try:
+        session_id = await prepare_stock_chat(
+            user_id, payload.pet_id, payload.product_id, payload.option_id, payload.quantity,
+        )
+    except (PostgresError, SQLAlchemyError) as error:
+        raise HTTPException(503, "품절 상품을 확인하지 못했어요.") from error
+    if not session_id:
+        raise HTTPException(409, "현재 비교할 품절 대체 후보가 없어요.")
+    return StockSession(session_id=session_id)
 
 
 @agent_router.post("/turns", response_model=ShoppingTurnResponse)
