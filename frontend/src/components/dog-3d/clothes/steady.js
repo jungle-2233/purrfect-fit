@@ -18,7 +18,7 @@ export function steady(pos, cloth, parts) {
     { pockets, buttons } = parts ?? {},
     areas = [];
   if (pockets) areas.push(pockets);
-  if (buttons && !buttons.onMm)
+  if (buttons?.atCm && !buttons.onMm)
     areas.push({ ...buttons, heightCm: buttons.widthCm ?? 1.3, widthCm: buttons.widthCm ?? 1.3 });
   if (!areas.length) return;
   const soft = [0, 1, 2].map((k) =>

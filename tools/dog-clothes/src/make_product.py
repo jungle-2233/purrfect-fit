@@ -14,6 +14,7 @@ from dye import dye
 from outline import read_faces
 from parts import button_colors, colored, read_parts
 from photo import to_lab
+from pieces import bare_hood, cut_pieces, ear_cm, hide_pieces, low_hood, place_pieces
 from places import fill
 from same_shape import find_same, moved_reading
 from surface import along, fabric_of, fill_sizes, quilt_map
@@ -34,6 +35,7 @@ def make_clothes(colors, reading, sizes):
     main = "back" if "back" in first else "side"  # 펼친 등 쪽 사진이 없으면 옆모습 사진 한 장으로 만든다
     if "points" in reading[main]:  # 선까지 이미 그려 둔 값도 받는다
         reading = fill(reading, {side: photo for side, photo in first.items() if side in reading})
+    reading = hide_pieces(reading)
     clothes, panels = [], []
     for color in colors:
         if color is colors[0]:
@@ -48,6 +50,7 @@ def make_clothes(colors, reading, sizes):
         else:
             faces = read_faces(photos, told)
         product, cuts, spots = read_parts(told, faces, photos)
+        product["details"], cuts = told["details"], cuts | cut_pieces(told["details"], photos)
         make = make_side_item if main == "side" else make_item
         item, texture = make(colored(product, spots, photos, linings), faces, cuts, photos, sizes)
         item["color"] = color["name"]
@@ -116,7 +119,7 @@ def make_item(product, faces, cuts, photos, sizes):
     wrap = {"flat": True, "leg": two_sides.leg_row(faces, photos, cuts.get("sleeve")) or 0.25}
     if shape.pop("whole", None):
         wrap["whole"] = True  # 배판의 그림도 등 길이만큼의 옷감이다
-    return _finish(product, faces, cuts, pieces, sizes, (texture, shape, share, seam, wrap))
+    return _finish(product, faces, cuts, (pieces, photos), sizes, (texture, shape, share, seam, wrap))
 
 
 def make_side_item(product, faces, cuts, photos, sizes):
@@ -125,11 +128,13 @@ def make_side_item(product, faces, cuts, photos, sizes):
     cloth = side_view.cloth_of(photos["side"], face, cuts.values())
     arm = side_view.arm_at(face, cloth)
     wrap = {"arm": arm} if arm else {}
-    return _finish(product, faces, cuts, {"side": cloth}, sizes, (*side_view.unwrap(cloth, face), wrap))
+    shown = {"side": cloth}, photos
+    return _finish(product, faces, cuts, shown, sizes, (*side_view.unwrap(cloth, face), wrap))
 
 
-def _finish(product, faces, cuts, pieces, sizes, made):
-    """옷 겉면에 감을 그림(made)에 조각과 치수, 부품을 더해 item.json의 내용을 만든다."""
+def _finish(product, faces, cuts, shown, sizes, made):
+    """옷 겉면에 감을 그림(made)에 조각과 치수, 부품을 더해 item.json의 내용을 만든다. shown = (옷감만 남긴 사진들, 원래 사진들)"""
+    pieces, _ = shown
     texture, shape, share, seam, wrap = made
     sizes = fill_sizes([dict(size) for size in sizes], share)
     for size in sizes:
@@ -138,6 +143,7 @@ def _finish(product, faces, cuts, pieces, sizes, made):
         if shape.get("open") and "sleeve" not in cuts:
             size["sleeveCm"] = 0  # 어깨끈 옷은 소매가 없다
     size = sizes[len(sizes) // 2]
+    _add_pieces(product, faces, cuts, shown, size)
     fabric = fabric_of(texture, seam, size, None) | {"wrap": wrap}
     fabric["plainCm"] = plain_rows(texture, fabric)
     if product["relief"]:
@@ -146,11 +152,32 @@ def _finish(product, faces, cuts, pieces, sizes, made):
         _repeat_folded_hood(product, faces, cuts, pieces, size)
         texture, fabric = add_cuts(texture, fabric, cuts, pieces)
         _measure_cuts(product, fabric, faces, cuts, pieces, sizes, size)
+    if (parts := product["parts"]).get("hood"):
+        parts["hood"] = low_hood(parts["hood"], parts.get("plush") or [], size["backCm"])
     item = {name: value for name, value in product.items() if name != "shape"}
     item |= {"sizes": sizes, "textureUrl": "texture.webp", "status": "ready"}
     item["points"] = {"center": texture.shape[1] / 2, "sleeve": "sleeve" in cuts}
     item["shape"] = shape | product["shape"] | {"fabric": fabric}
     return item, texture
+
+
+def _add_pieces(product, faces, cuts, shown, size):
+    """날개, 방울, 지퍼처럼 사진에서 튀어나온 것을 부품으로 적는다."""
+    pieces, photos = shown
+    parts, details = product["parts"], product.pop("details")
+
+    def cm_of(side):
+        return _cm_per_px(faces[side], photos[side], size)
+
+    made, on_hood = place_pieces(details, faces, photos, cm_of)
+    parts |= made
+    if "hood" in cuts and cuts["hood"]["photo"] == "back":
+        cuts["hood"]["picture"] = bare_hood(pieces["back"], details)
+    main = "back" if "back" in photos else "side"
+    if box := (details.get("hood") or {}).get("earBox"):
+        parts["hood"]["ears"]["sizeCm"] = ear_cm(box, photos[main], cm_of(main))
+    if on_hood and parts.get("hood"):
+        parts["hood"] |= {"worn": True, "plush": on_hood}
 
 
 def _repeat_folded_hood(product, faces, cuts, photos, size):
@@ -183,7 +210,7 @@ def add_cuts(texture, fabric, cuts, photos):
         beside, below = cut.get("repeat", (1, 1))
         across = _bounce(np.linspace(0.03, 0.97, wide), beside)[None, :, None]
         down = _bounce(np.linspace(0.01, 0.985, tall), below)[:, None, None]
-        photo = photos[cut["photo"]]
+        photo = cut.get("picture", photos[cut["photo"]])
         a, b, c, d = np.array(cut["quad"], float) * photo.shape[1::-1]
         where = (1 - down) * ((1 - across) * a + across * d) + down * ((1 - across) * b + across * c)
         where = where.astype("f4")

@@ -297,5 +297,5 @@ export function* makeTube(body, item, size) {
     sleeved,
     fabric: makeFabric(shape, size, item.points, item.relief),
   });
-  return { ...sewn, body: { ...dressed, legged: Boolean(shape.legs) } };
+  return { ...sewn, body: { ...dressed, legged: Boolean(shape.legs), hooded: Boolean(item.parts?.hood?.worn) } };
 }

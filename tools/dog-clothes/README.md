@@ -17,13 +17,14 @@ uv run python src/server.py
 그러면 백엔드(`backend/app/product_models/`)가 5초마다 새 옷 상품을 찾아 만든다. 어떻게 등록했는지는 상관없고, DB에 상품과 사이즈가 있으면 된다.
 
 1. 상세 사진을 조각으로 나누고 번호를 붙인다. (이 폴더)
-2. 색상마다 쓸 사진을 고르고, 이름 있는 점 10개쯤(목과 밑단의 끝과 가운데 등)과 부품을 둘러싼 네모, 부품이 있는지 없는지를 답한다. (백엔드의 AI)
+2. 색상마다 쓸 사진을 고르고, 이름 있는 점 10개쯤(목과 밑단의 끝과 가운데 등)과 부품을 둘러싼 네모, 부품이 있는지 없는지를 답한다. 날개, 방울, 가방, 지퍼, 단추처럼 튀어나온 부품은 이름과 네모를 따로 답한다. (백엔드의 AI)
 3. AI의 점은 자주 엉뚱한 곳을 짚으므로, 부품의 네모와 사진 속 옷의 윤곽에 맞춰 바로잡는다. 점과 점 사이는 윤곽을 따라 잇고, 실제 가장자리와 솔기에 맞춘다. 색과 치수를 재어 무늬 그림과 `item.json` 값을 만든다. (이 폴더)
 4. 무늬 그림은 사진 저장소에, 나머지는 `product_models` 표에 저장한다. (백엔드)
 
 - 펼친 등 쪽 사진과 배 쪽 사진이 함께 있으면 가장 비슷하다. 배 쪽 사진이 없는 색은 다른 색의 배 쪽 사진을 그 색으로 물들인다. 펼친 사진이 아예 없으면 옆모습 사진 한 장으로 만든다.
 - 고른 사진은 한 장씩 AI에게 다시 보여 어느 쪽인지 묻는다. 등 쪽, 배 쪽, 옆모습이 바뀌었으면 자리를 바꾸고, 손에 들었거나 일부만 나온 사진은 버린다. 등 쪽이나 배 쪽 사진이 없으면 다른 글로 한 번 더 고른다(`backend/app/product_models/choose_photos.py`).
-- AI는 상품마다 6~10번 부른다. 색마다 옷을 놓은 자세가 다르면 색마다 3~8번씩 더 부르고, 많아도 여섯 색까지만 따로 읽는다.
+- AI는 상품마다 7~12번 부른다. 색마다 옷을 놓은 자세가 다르면 색마다 4~10번씩 더 부르고, 많아도 여섯 색까지만 따로 읽는다.
+- 튀어나온 부품은 `src/raised.py`가 입체로 바꾼다. 테두리는 네모 안의 사진에서 오려 내고, 두께와 일어선 각도는 이름마다 정해 둔 값(`SHAPES`)을 쓴다. 너무 크거나 옷 밖에 있는 답은 버리고, 버린 부품은 사진의 무늬로 남는다. 옆모습 사진 한 장으로 만드는 옷에는 붙이지 않는다. 새 이름을 더할 때는 `backend/app/product_models/`의 `prompts.py`(`RAISED`)와 `read_clothes.py`(`RaisedPart`), `SHAPES`를 함께 고친다.
 - AI가 필요한 점을 빠뜨리거나 옷처럼 안 생긴 몸판이 나오면(`src/doubt.py`) 사진을 한 번 더 읽는다. 두 번째도 배 쪽만 이상하면 등 쪽 사진만으로 만들고, 등 쪽이 이상하면 옷만 옆으로 눕혀 찍은 사진으로 만든다. 그런 사진도 없으면 만들지 않는다. 점을 빠뜨린 답은 백엔드 로그의 "읽지 못한 AI의 답"에 남는다.
 - 실패한 이유는 `product_models.failure_reason`에 남는다. AI나 이 서버가 잠깐 막힌 것이면 15분 뒤에 다시 하고, 하루가 지나면 그만둔다. 까닭 없이 `cannot_make`만 적힌 것은 사진을 다시 보지 않던 때의 실패라서 저절로 한 번 다시 만든다.
 - AI를 부르는 한도(무료 키는 1분과 하루에 부를 수 있는 횟수가 적다)에 걸리면 AI 회사가 알려 준 시간만큼 기다렸다가 막힌 것만 다시 부른다. 하루 한도를 다 썼으면 기다리지 않고 15분마다 다시 해 본다. 받은 이유는 백엔드 로그의 "AI 호출 실패"에 남는다.
@@ -107,21 +108,22 @@ uv pip install -r requirements.txt
 
 | 부품(`parts`) | 적는 값 |
 | --- | --- |
-| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색, `ears` 귀(`shape`는 `round`, `pointed`, `long`) |
+| `hood` 모자 | `depthCm` 깊이(안 적으면 등 길이의 0.36배), `thickMm` 두께(얇으면 주저앉는다), `color` 몸판과 다른 색일 때, `rimColor` 입구 색, `cordColor` 끈 색, `ears` 귀(`shape`는 `round`, `pointed`, `long`), `worn` 머리에 쓴 모습(강아지의 귀는 모자 안에 들어간다), `plush` 모자에 단 뿔·방울·리본 |
 | `lapel` 카라 | `leafCm` 길이, `pointCm` 뾰족한 정도, `open` 벌어지는 쪽(`front`, `back`), `fluffy` 양털, `color` |
 | `skirt` 치맛단 | `lengthCm` 길이, `full` 풍성한 정도, `color`, `lace` 레이스 |
 | `pockets` 주머니 | `atCm`, `widthCm`, `heightCm`, `flapCm` 덮개, `color` |
-| `buttons` 단추 | `atCm`, `widthCm`, `color` |
-| `zipper` 지퍼 | `on`(`back`, `belly`), `fromCm`, `toCm`, `neck` 세운 목 끝까지 올라가는지, `tapeColor`, `metalColor`, `toothMm` 이의 간격 |
+| `buttons` 단추 | `atCm` 또는 사이즈마다 길이가 다른 옷이면 `atShare`(옆으로 cm, 목솔기 0 ~ 밑단 1), `on`(`back`, `belly`), `widthCm`, `color` |
+| `zipper` 지퍼 | `on`(`back`, `belly`), `fromCm`, `toCm`, `neck` 세운 목 끝까지 올라가는지, `tapeColor`, `metalColor`, `toothMm` 이의 간격, `fromShare`·`toShare` 등 길이의 몫으로 적는 자리, `pullAt` 손잡이가 있는 끝(`neck`, `hem`) |
 | `ring` 하네스 고리 | `atCm`, `kind`(`d` 반달, `a` 세모), `widthCm`, `wireMm` 굵기, `turnDeg`, `metalColor`, `leatherColor`(가죽 띠가 `raised`에 따로 있으면 `null`) |
 | `straps` 끈과 버클 | 끈마다 `on`(`back`, `belly`), `atCm`, `turnDeg` 방향, `widthCm`, `lengthCm`, `color`, `buckles`(`kind`는 눌러 푸는 `release`, 길이 조절 고리 `slide`). 휘어서 지나가면 자리와 길이 대신 `path` |
 | `raised` 사진 속 부품을 도톰하게 | 조각마다 `path` 지나는 길 또는 `at` 가운데와 `longCm`, `wideCm` 폭, `thickMm` 두께, `shape`(`flat` 가죽 띠·라벨·단추, `cord` 몰딩), `hard` 매끈한지, `cut` 따로 떼어 둔 사진, `color` 사진 대신 쓰는 색 |
+| `plush` 튀어나온 조각 | 날개, 가방, 뿔, 방울, 와펜마다 `at` 붙은 자리, `outline` 테두리(cm), `thickMm` 두께, `standDeg` 옷에서 일어선 각도, `cut` 사진, `color`, `fur` 털, `details` 위에 얹은 것. 방울은 테두리 대신 `ballCm`, `stalkCm` |
 | `velcro` 벨크로 덮개 | 덮개마다 `on`, `atCm`, `turnDeg`, `lengthCm`, `widthCm`, `color`, `loopCm` 덮개 밖으로 보이는 벨크로 |
 | `lining` 털 안감 | `color`, `mm` 털 길이, `curl`, 겉으로 넘어온 폭 `neckCm`·`armCm`·`hemCm`(0이면 안쪽 털만 보인다), `lines` 솔기에 드러난 털 줄 |
-| `frill` 프릴 | `edge` 자리(`strap` 어깨끈, `neck` 목둘레), `lengthCm`, `full`, `color`, `lace` |
+| `frill` 프릴 | `edges` 자리들(`strap` 어깨끈, `neck` 목둘레, `hem` 밑단), `lengthCm`, `full`, `color`, `lace` |
 | `cords` 조임끈 | `at` 다는 자리(`neck`, `cuff`, `hem`), `color` 끈과 스토퍼 색, `metalColor` 구멍 색 |
 
-`raised`, `straps`, `ring`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `raised.js`, `buckle.js`, `hardware.js`, `velcro.js`, `lining.js`, `frill.js` 위쪽 설명에 있다.
+`raised`, `plush`, `straps`, `ring`, `velcro`, `lining`, `frill`의 나머지 값은 `clothes/`의 `raised.js`, `buckle.js`, `hardware.js`, `velcro.js`, `lining.js`, `frill.js`, `plush.js` 위쪽 설명에 있다.
 
 사진에 이미 찍힌 단추나 주머니와 겹치면 `null`로 빼거나 자리를 사진에 맞춘다.
 
@@ -180,6 +182,7 @@ uv run python src/make_sample.py samples/kinds.json ../../frontend/public/dress-
 | `src/doubt.py` | 찾은 몸판이 옷처럼 안 생겼으면 멈추기 |
 | `src/cutout.py`, `src/outline.py`, `src/snap.py` | 옷 자리 찾기, AI가 짚은 점을 실제 가장자리와 솔기에 맞추기 |
 | `src/parts.py`, `src/folded_hood.py` | 종류와 부품을 3D 값으로 바꾸기, 접힌 모자에서 옷감 떼기 |
+| `src/pieces.py` | 날개·방울·가방처럼 튀어나온 조각, 지퍼, 단추, 끈을 부품으로 바꾸고 밑의 그림 지우기 |
 | `src/two_sides.py`, `src/side_view.py`, `src/surface.py` | 등·배 사진이나 옆모습 사진을 몸통에 감는 무늬 그림으로 펴기 |
 | `src/cover.py`, `src/motifs.py`, `src/stripes.py` | 소매나 구멍에 가린 자리 채우기, 한 번만 나오는 그림 찾기, 가로줄 맞추기 |
 | `src/same_shape.py`, `src/dye.py` | 다른 색 사진에서 같은 자리 찾기, 다른 색의 배 쪽 사진을 물들이기 |

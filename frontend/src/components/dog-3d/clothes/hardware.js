@@ -5,19 +5,21 @@ import { emptyPart, move, rgb } from "./trims.js";
 const METAL = [2.3, 1]; // 결의 종류(cloth-shader.js의 aHow): 둘레가 비치는 쇠
 
 /** 등 가운데(또는 배 가운데)를 따라 내려가는 지퍼. 양쪽 천 띠, 이, 손잡이로 되어 있다.
- * @param zipper { on "back"(기본) | "belly", fromCm, toCm 목솔기에서 잰 시작과 끝(toCm이 없으면 밑단까지), tapeColor, metalColor, toothMm 이 하나의 간격, neck 세운 목 끝까지 올라가는지(parts.js) }
+ * @param zipper { on "back"(기본) | "belly", fromCm, toCm 목솔기에서 잰 시작과 끝(toCm이 없으면 밑단까지). fromShare, toShare로 적으면 목솔기 0 ~ 밑단 1,
+ *   tapeColor, metalColor 이의 색, toothMm 이 하나의 간격, pullAt 손잡이가 있는 끝 "neck"(기본) | "hem", pullColor 손잡이의 색(없으면 이와 같다),
+ *   pullCm 손잡이의 [폭, 길이], neck 세운 목 끝까지 올라가는지(parts.js) }
  */
 export function makeZipper(
   body,
   surface,
   lens,
   thick,
-  { on = "back", fromCm = 0.3, toCm, tapeColor = "#3b3b3b", metalColor = "#c9c5bd", toothMm = 2.2 },
+  { on = "back", fromCm = 0.3, toCm, fromShare, toShare, tapeColor = "#3b3b3b", metalColor = "#c9c5bd", toothMm = 2.2, pullAt = "neck", pullColor = metalColor, pullCm = [0.44, 1.5] },
   pull = true,
 ) {
   const point = on === "belly" ? surface.below : surface.point,
-    from = fromCm / 100,
-    to = Math.min(toCm ? toCm / 100 : 9, lens - 0.006),
+    from = fromShare === undefined ? fromCm / 100 : Math.max(0.002, fromShare * lens),
+    to = Math.min(toCm ? toCm / 100 : (toShare ?? 9) * lens, lens - (pullAt === "hem" ? 0.002 : 0.006)),
     n = Math.max(8, Math.round((to - from) / 0.004)),
     tape = emptyPart(7, n + 1, [2, 1], {
       open: true,
@@ -50,14 +52,19 @@ export function makeZipper(
     );
     teeth.push(box(p, right, tail, out, [0.0019 * big, 0.00075 * big, 0.0017 + thick * 0.1], metal, put));
   }
-  const { p, right, tail, out } = surface.frame(point(0, from + 0.004), 0.004);
+  const low = pullAt === "hem",
+    { p, right, tail, out } = surface.frame(point(0, low ? to - 0.004 : from + 0.004), 0.004),
+    shine = [...rgb(pullColor), 0.5],
+    [wide, long] = pullCm.map((cm) => cm / 200),
+    end = surface.frame(point(0, from + 0.002), 0.003);
   return [
     tape,
     ...teeth,
     ...(pull
       ? [
-          box(p, right, tail, out, [0.0036, 0.0042, 0.0036], metal, put),
-          box(move(p, [tail, 0.011]), right, tail, out, [0.0022, 0.0075, 0.0034], metal, put),
+          box(p, right, tail, out, [0.0036, 0.0042, 0.0036], shine, put),
+          box(move(p, [tail, 0.0035 + long]), right, tail, out, [wide, long, 0.0034], shine, put),
+          ...(low ? [box(end.p, end.right, end.tail, end.out, [0.0024, 0.0016, 0.0026], shine, put)] : []), // 위쪽 끝의 쇠
         ]
       : []),
   ];

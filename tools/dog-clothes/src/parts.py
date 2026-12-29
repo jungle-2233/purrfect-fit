@@ -26,9 +26,10 @@ def read_parts(reading, faces, photos):
         )
         if side:
             cuts["sleeve"] = {"photo": side, "quad": _unit(reading[side]["sleeve"])}
-    if details["legs"] and details.get("leg"):
-        cuts["leg"] = {"photo": main, "quad": _unit(details["leg"])}
+    if details["legs"]:
         shape["legs"] = {"aroundShare": 0.44}
+        if details.get("leg"):  # 다리가 접히거나 잘려 안 보이는 사진이면 몸판의 옷감으로 만든다
+            cuts["leg"] = {"photo": main, "quad": _unit(details["leg"])}
     if details.get("hood"):
         parts["hood"] = _hood(details["hood"], reading[main], photos[main], puffy, cuts, spots, main)
     if details.get("lapel"):
@@ -75,6 +76,8 @@ def colored(product, spots, photos, linings):
                 parts["lining"]["color"] = color
         elif name == "hoodRim":
             parts["hood"]["rimFur"]["color"] = color
+        elif name == "earInside":
+            parts["hood"]["ears"]["inColor"] = color
         elif name == "ears":
             parts["hood"]["ears"]["color"] = color
         elif name.startswith("bind."):
@@ -124,6 +127,7 @@ def _unit(points):
 def _hood(hood, outline, photo, puffy, cuts, spots, main):
     part = {"thickMm": 6 if puffy else 3, "full": 1}
     quad = _unit(hood["quad"]) if hood.get("quad") else None
+    cloth = quad or [[0.5, 0.2]]  # 모자의 옷감이 보이는 자리
     if quad and main == "side":  # 옆에서 본 모자는 네모로 펼 수 없어 색만 쓴다
         spots["hood"] = (main, np.mean(quad, 0).tolist())
     elif quad and hood["laid"] == "up":
@@ -131,19 +135,24 @@ def _hood(hood, outline, photo, puffy, cuts, spots, main):
     else:
         part["deep"] = 0.45
         folded = [cover["outline"] for cover in outline.get("covers") or [] if cover["what"] == "hood"]
-        cloth = folded_quad(photo, _unit(folded[0])) if folded and main == "back" else None
-        if cloth:
-            cuts["hood"] = {"photo": "back", "quad": cloth, "folded": True}
+        flat = folded_quad(photo, _unit(folded[0])) if folded and main == "back" else None
+        if folded:
+            cloth = flat or _unit(folded[0])
+        if flat:
+            cuts["hood"] = {"photo": "back", "quad": flat, "folded": True}
         elif folded:
-            spots["hood"] = (main, np.mean(_unit(folded[0]), 0).tolist())
+            spots["hood"] = (main, np.mean(cloth, 0).tolist())
     if hood["fluffy"]:
         part["fur"] = {"mm": 7, "curl": 0.6}
     if hood.get("furRim"):
         part["rimFur"] = {"wideCm": 2.2, "mm": 22, "perCm": 8, "curl": 0.05}
         spots["hoodRim"] = (main, _unit(hood["furRim"]))
     if hood["ears"] != "none":
-        part["ears"] = {"shape": hood["ears"], "sizeCm": 4.2, "apart": 0.62, "at": 0.8}
-        spots["ears"] = (main, np.mean(quad, 0).tolist() if quad else [0.5, 0.2])
+        # 귀가 달린 모자는 쓴 모습
+        part |= {"worn": True, "ears": {"shape": hood["ears"], "sizeCm": hood.get("earCm", 4.2)}}
+        if hood.get("earInside"):
+            spots["earInside"] = (main, _unit(hood["earInside"]))
+        spots["ears"] = (main, np.mean(cloth, 0).tolist())
     return part
 
 

@@ -2,6 +2,7 @@
 import { clamp, COLS, mix, smooth } from "./grid.js";
 import { makeEars } from "./ears.js";
 import { bindEdge } from "./piping.js";
+import { makePlush, plainSeat } from "./plush.js";
 import { cross, minus, unit } from "./surface.js";
 import { emptyPart, rgb } from "./trims.js";
 
@@ -49,10 +50,10 @@ const FULL = [
 /**
  * @param hood { depthCm 모자의 깊이(목솔기에서 정수리까지), deep 깊이가 cm로 없을 때 등 길이의 몇 배인지, thickMm 천 두께,
  *   full 부푼 정도 0~1(0이면 납작하게 눕고, 1이면 패딩이나 털 모자처럼 자루 모양), color 몸판과 다른 색일 때, rimColor 입구 테두리 색, cordColor 끈 색,
- *   fur 모자 천의 털(fur.js), rimFur 입구에 두른 털 { color, wideCm, mm }, ears 귀(ears.js) }
+ *   fur 모자 천의 털(fur.js), rimFur 입구에 두른 털 { color, wideCm, mm }, ears 귀(ears.js), plush 솜 조각(plush.js. 자리는 [옆 -1~1, 목솔기 0 ~ 입구 1]) }
  */
 export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens }) {
-  const { thickMm = 3, full = 0, color, rimColor, cordColor, fur, rimFur, ears } = hood,
+  const { thickMm = 3, full = 0, color, rimColor, cordColor, fur, rimFur, ears, plush } = hood,
     depthCm = hood.depthCm ?? lens[TOP] * 100 * (hood.deep ?? USUAL),
     S = body.scale,
     fine = refine(SECTION.map((spot, i) => spot.map((v, k) => mix(v, FULL[i][k], full))), 3),
@@ -131,11 +132,12 @@ export function makeHood(body, hood, { surface, neck, ring, thick, fabric, lens 
   const parts = [part];
   if (fur) part.fur = { mm: 7, ...fur };
   if (rimFur) parts.push(...furRim(body, lines, rows - Math.round(full * 6), rimFur, S));
+  const spot = (x, t) => {
+    const [i, j] = [clamp(t, 0, 1) * (fine.length - 1), clamp((x + 1) * HALF, 0, HALF * 2)];
+    return lines[Math.round(j)][Math.round(i)];
+  };
+  if (plush) parts.push(...makePlush(body, plush, plainSeat(spot, [0, -1, 0]), fabric));
   if (ears) {
-    const spot = (x, t) => {
-      const [i, j] = [clamp(t, 0, 1) * (fine.length - 1), clamp((x + 1) * HALF, 0, HALF * 2)];
-      return lines[Math.round(j)][Math.round(i)];
-    };
     parts.push(...makeEars(body, { color: color ?? "#e8e2d8", ...ears }, spot, ears.fur ?? fur));
   }
   if (cordColor)
