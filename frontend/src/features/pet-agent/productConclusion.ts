@@ -7,6 +7,7 @@ import type { ProductSnackVerdict } from "@/entities/product/snackVerdict";
 import { verdictText } from "@/entities/product/snackVerdictText";
 import { normalizeTagName } from "@/entities/product/tags";
 import { stageText } from "@/entities/review/reviewSummary";
+import type { SummarySentence } from "@/entities/review/types";
 import type { ProductReviewsState } from "@/entities/review/useProductReviews";
 import { withParticle } from "@/lib/particle";
 
@@ -101,8 +102,9 @@ export function reviewPoint(state: ProductReviewsState, isSized: boolean): Point
   if (state.status !== "ready" || !state.summary) return null;
   const { closeFit, counts, stage } = state.summary;
   const example = state.reviews.some(({ source }) => source === "example") ? " · 예시 후기" : "";
-  if (isSized) {
-    if (!closeFit || closeFit.dogCount < ENOUGH) return null;
+  // 사이즈표가 없는 옷은 closeFit이 없어 아래의 만족도로 말한다.
+  if (isSized && closeFit) {
+    if (closeFit.dogCount < ENOUGH) return null;
     // 많이 샀어도 작거나 컸다는 답이 있으면 숨기지 않고 함께 말한다.
     const misfit = [[closeFit.smallDogCount, "작았어요"], [closeFit.largeDogCount, "컸어요"]] as const;
     const answers = misfit.flatMap(([count, label]) => (count > 0 ? [` · ${label} ${count}마리`] : [])).join("");
@@ -122,6 +124,16 @@ export function reviewPoint(state: ProductReviewsState, isSized: boolean): Point
     text: `비슷한 아이 ${total}마리 중 ${good}마리가 ${label}`,
     sub: `${stageText(stage)} 아이 기준${example}`,
   };
+}
+
+/** AI가 쓴 후기 요약에서 좋은 점과 아쉬운 점을 한 줄씩. 저장된 글만 쓰고, 없으면 빈 목록이다. */
+export function summaryPoints(state: ProductReviewsState): Point[] {
+  if (state.status !== "ready" || !state.summary) return [];
+  const { pros, cons } = state.summary;
+  const example = state.reviews.some(({ source }) => source === "example") ? " · 예시 후기" : "";
+  const point = (tone: Point["tone"], title: string, sentence?: SummarySentence): Point[] =>
+    sentence ? [{ tone, text: sentence.text, sub: `${title} · 비슷한 아이 후기 ${sentence.reviewIds.length}개를 AI가 요약했어요${example}` }] : [];
+  return [...point("good", "좋았어요", pros?.[0]), ...point("warn", "아쉬웠어요", cons?.[0])];
 }
 
 /** 다리를 끼우는 옷인지. 상품에 적혀 있지 않으면 null */
