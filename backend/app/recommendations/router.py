@@ -8,8 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
-from app.core.db import DbSession
-from app.recommendations import service
+from app.core.db import DbSession, engine
+from app.recommendations import service, trip
 from app.recommendations.agent import read_chat_session, run_shopping_turn
 from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
@@ -30,6 +30,14 @@ router = APIRouter(
 agent_router = APIRouter(
     prefix="/pet-agent", tags=["펫 에이전트"], dependencies=[Depends(ensure_allowed_origin)]
 )
+
+
+if engine.url.database == trip.DEMO_DB:
+    @agent_router.post("/trip")
+    def trip_turn(
+        payload: trip.Request, db: DbSession, user_id: CurrentUserId,
+    ) -> trip.Profile | trip.Owned | trip.Quote | list[trip.Choice]:
+        return trip.run_request(db, user_id, payload)
 
 
 @agent_router.post("/turns")
