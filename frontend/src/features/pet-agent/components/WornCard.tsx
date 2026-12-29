@@ -1,6 +1,7 @@
 import { useProducts } from "@/entities/product/useProducts";
 import { hasSaleColors, isSizeSoldOut, wornOption } from "@/entities/product/wornOption";
 import { AddToCartButton } from "@/components/AddToCartButton";
+import { aimAtSize } from "@/components/dog-3d/nextOutfits";
 import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
 import type { HomeProduct } from "../types";
@@ -48,6 +49,7 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
                   type="button"
                   aria-pressed={isPicked}
                   aria-label={soldOut ? `${sizeLabel} 품절` : undefined}
+                  onPointerEnter={() => aimAtSize(outfit, sizeLabel)}
                   onClick={() => tryOn.pickSize(sizeLabel)}
                   className={`h-12 min-w-12 rounded-full px-3 text-[15px] font-bold transition ${
                     soldOut ? `bg-white/40 line-through ${isPicked ? "border-2 border-brand text-brand" : "text-foreground-muted hover:bg-white/60"}`

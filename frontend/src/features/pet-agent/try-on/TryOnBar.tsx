@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { aimAtSize } from "@/components/dog-3d/nextOutfits";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { ProductDialogButton } from "../components/ProductDialog";
 import { ColorMenu } from "./ColorMenu";
@@ -63,6 +64,7 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
               key={sizeLabel}
               type="button"
               aria-pressed={sizeLabel === outfit.sizeLabel}
+              onPointerEnter={() => aimAtSize(outfit, sizeLabel)}
               onClick={() => tryOn.pickSize(sizeLabel)}
               className={`h-11 min-w-11 rounded-full px-2 text-[15px] font-bold transition ${
                 sizeLabel === outfit.sizeLabel ? "bg-brand text-white" : "bg-white/70 text-brand hover:bg-white"

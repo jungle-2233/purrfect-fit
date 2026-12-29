@@ -16,6 +16,7 @@ function memoryShelf() {
     clothes,
     version: "첫 코드",
     take: async (name) => structuredClone(clothes.get(name)),
+    has: async (name) => clothes.has(name),
     put(name, made) {
       clothes.set(name, structuredClone(made));
       for (const tell of watchers) tell(name);
@@ -156,4 +157,37 @@ test("한 글자나 숫자 하나만 달라도 이름이 다르고, 목록이 �
   assert.notEqual(hashOf([list]), hashOf([list.with(1002, 0)]));
   assert.notEqual(hashOf(["ab", "c"]), hashOf(["a", "bc"]));
   assert.notEqual(hashOf([new Uint8Array(3)]), hashOf([new Uint8Array(4)]));
+});
+
+const [middle] = item.sizes.filter((size) => size !== small && size !== large),
+  onlyStored = (size) => ({ item, size, outfit: { isSpare: true } });
+
+test("안 입어 본 옷의 다른 사이즈는 맨 나중에 만들어 브라우저에만 두고, 누르면 꺼내 입는다", async (t) => {
+  const shelf = memoryShelf(),
+    dog = dogWith(2000),
+    asked = hireWorker({ shelf }),
+    tailor = setUp(dog, () => {}, 1, 2);
+  t.after(tailor.close);
+  const held = tailor.plan([{ item, size: middle }, onlyStored(small), onlyStored(large)]);
+  assert.deepEqual(held.map(({ size }) => size), [middle], "화면이 들고 있을 옷만 알려 준다");
+  assert.deepEqual(asked.map(({ size }) => size), [middle]);
+  await until(() => shelf.clothes.size === 3 && asked.sent.length === 3);
+  assert.deepEqual(asked.sent.map(({ dress }) => Boolean(dress)), [true, false, false], "브라우저에만 둔 옷은 화면에 보내지 않는다");
+  for (const made of shelf.clothes.values()) made.isKept = true;
+  same(dog, await make(tailor, 2000), small);
+  assert.equal(asked.sent.at(-1).isKept, true, "만들지 않고 꺼낸다");
+  tailor.plan([{ item, size: middle }, onlyStored(small), onlyStored(large)]);
+  assert.equal(asked.length, 4, "이미 둔 옷은 다시 부탁하지 않는다");
+});
+
+test("브라우저에만 두려고 만들던 옷을 누르면, 하던 일을 이어서 하고 바로 보낸다", async (t) => {
+  const dog = dogWith(2000),
+    asked = hireWorker({ shelf: memoryShelf() }),
+    tailor = setUp(dog, () => {}, 1, 2);
+  t.after(tailor.close);
+  tailor.plan([onlyStored(small)]);
+  await new Promise((next) => setTimeout(next, 100)); // 이미 만들기 시작했다
+  assert.equal(asked.sent.length, 0);
+  same(dog, await make(tailor, 2000), small);
+  assert.deepEqual([asked.length, asked.sent.length], [1, 1]);
 });
