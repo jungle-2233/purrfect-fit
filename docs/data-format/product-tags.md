@@ -6,6 +6,8 @@
 
 상품 설명에서 미리 뽑아 둔 태그 파일은 상품을 넣은 뒤 `uv run python -m app.products.import_tags <파일> <파일>`로 더합니다. 공통코드도 함께 맞추고, 이미 있는 태그는 지우지 않습니다. 기본은 검사만 하고, `--apply`를 붙이면 저장합니다. 등록되지 않은 태그나 상품이 있으면 전체를 롤백합니다.
 
+옷의 신축성 파일은 `uv run python -m app.products.import_stretchy <파일>`로 채웁니다. 이미 값이 있는 상품은 덮어쓰지 않고, 값이 `null`인 상품은 비워 둔 채 "확인 필요"로 이름을 보여 줍니다. 기본은 검사만 하고, `--apply`를 붙이면 저장합니다.
+
 ## ✅ 저장·표시·검색 원칙
 
 - [공통코드](common.md)의 `group_code`는 `PRODUCT_TAG`로 정합니다. `products.tags`에는 영문 `code`를 JSONB 문자열 배열로 저장하고, 상품 상세 API의 `tags`도 같은 문자열 배열로 전달합니다. 태그가 없으면 `[]`입니다.
