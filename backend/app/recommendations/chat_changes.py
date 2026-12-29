@@ -60,7 +60,7 @@ class ReportedChange(BaseModel):
                     or (measured_on and previous.happened_on
                         and measured_on != previous.happened_on)):
                 raise ValueError("정정할 실측값과 측정일을 확인할 수 없습니다.")
-            # 측정일을 모르는 값도 정정한다. 날짜를 새로 추정하지는 않는다.
+            # 측정일을 모르는 값도 정정한다. 이번에 오늘 쟀다고 말했을 때만 오늘 날짜를 쓴다.
             measured_on = previous.happened_on or measured_on
 
         return ChangeInput(

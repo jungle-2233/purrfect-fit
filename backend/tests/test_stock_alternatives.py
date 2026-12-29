@@ -1465,6 +1465,7 @@ def test_correction_keeps_measurement_date_even_when_unknown(measured_days_ago):
     from datetime import UTC, datetime, timedelta
 
     from app.pet_changes.schemas import ChangeRead
+    from app.pets.service import KST
     from app.recommendations.chat_changes import ReportedChange
 
     now = datetime.now(UTC)
@@ -1478,3 +1479,13 @@ def test_correction_keeps_measurement_date_even_when_unknown(measured_days_ago):
     assert corrected.value == 5.5 and corrected.happened_on == day
     with pytest.raises(ValueError):
         change.verified(uuid4(), "아, 5.5kg야")
+
+    # 날짜를 모르던 값은 오늘 쟀다는 말을 따르고, 이미 아는 날짜와 다르면 되묻는다.
+    today = ReportedChange(kind="weight_kg", value=5.5, quote="오늘 잰 건 5.5kg",
+                           today_quote="오늘", corrects_value=5)
+    if day:
+        with pytest.raises(ValueError):
+            today.verified(uuid4(), "오늘 잰 건 5.5kg야", previous=previous)
+    else:
+        corrected = today.verified(uuid4(), "오늘 잰 건 5.5kg야", previous=previous)
+        assert corrected.happened_on == datetime.now(KST).date()
