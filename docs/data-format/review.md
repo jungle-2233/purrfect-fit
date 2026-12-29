@@ -20,6 +20,7 @@
   - AI에게는 후기 글만 넘깁니다. AI가 붐비면(503 등) 2초, 5초 쉬었다가 다시 부르고, 그래도 안 되면 null로 둡니다. 후기 저장은 그대로 됩니다.
   - 속성을 채울 때 `updated_at`은 바꾸지 않습니다. 글을 고치면 `aspects`를 null로 되돌리고 다시 뽑습니다.
   - 실패해 null로 남은 후기는 요약 글을 만들 때 함께 다시 뽑습니다. 예시 후기나 모아 온 후기를 넣은 뒤에는 `uv run python -m app.reviews.ai`로 한꺼번에 채웁니다. `LLM_PROVIDER`, `LLM_MODEL`, API 키가 있어야 합니다.
+  - 미리 뽑아 둔 속성 파일은 `uv run python -m app.reviews.import_aspects <파일>`로 넣습니다. AI를 부르지 않고, 속성이 null인 후기만 채웁니다. 기본은 검사만 하고, `--apply`를 붙여야 저장합니다.
 - 비슷한 아이 요약은 `GET /api/products/{productId}/review-summary?petId=`로 받습니다(로그인 필요). 요약 글(`pros`, `cons`, `sizeOpinion`)은 저장된 것이 있을 때만 주고, 나머지는 저장하지 않고 조회할 때마다 계산합니다. 계산하는 값은 아래와 같습니다. 기준은 `backend/app/reviews/summary.py`에 있습니다.
   - `stage`: 3마리 이상 모인 가장 좁은 묶음. 사이즈가 있는 상품은 `breed_weight_chest` → `breed_weight` → `weight`, 그 밖의 상품은 `weight`만 봅니다. 3마리가 안 되면 null입니다. 그 강아지가 직접 쓴 후기는 뺍니다.
   - `counts`, `overallCounts`: 질문마다 답별 마리 수(예: `{ "size": { "just_right": 4 } }`). `counts`는 비슷한 아이만, `overallCounts`는 상품의 전체 후기입니다. 보호자가 고른 답으로 세고, 답이 없는 후기는 `aspects`의 값으로 셉니다.
