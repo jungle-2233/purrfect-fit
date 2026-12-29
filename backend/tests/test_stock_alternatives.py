@@ -225,6 +225,31 @@ def test_weight_change_blocks_old_clothing_verdict_even_if_model_skips_question(
     assert stock.awaiting_chest
 
 
+def test_progress_counts_only_observed_recommendations_by_item(db, dog, monkeypatch):
+    from app.recommendations import agent
+
+    for i in range(3):
+        product_option(db, f"겨울 외투 {i}", category="clothes", chest=42, tags=["padded_jacket"])
+    product_option(db, "패딩 품절", category="clothes", chest=42, stock=0)
+    product_option(db, "연어 한 끼")
+    product_option(db, "연어 한 팩")
+    product_option(db, "여행 담요", category="living")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "여행 준비", set(),
+                                agent.catalog_categories(db))
+    progress = []
+    turn = agent.ShoppingTurn(context, agent.SearchState(), 0, on_progress=progress.append)
+    for category, query in [("clothes", "패딩"), ("food", ""), ("living", "담요"), ("toy", "")]:
+        scope = agent.SearchScope(category_code=category, query=query)
+        asyncio.run(agent._observe_search(turn, scope))
+
+    assert progress == [
+        {"kind": "catalogChecked", "target": "패딩", "count": 3},
+        {"kind": "catalogChecked", "target": "사료", "count": 2},
+        {"kind": "catalogChecked", "target": "담요", "count": 1},
+    ]
+
+
 def test_no_search_or_detail_round_trip_for_unmeasured_size(monkeypatch):
     from app.recommendations import agent
 
@@ -234,7 +259,8 @@ def test_no_search_or_detail_round_trip_for_unmeasured_size(monkeypatch):
     )
     monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("기존 치수 조회"))
     scope = agent.SearchScope(category_code="clothes", query="패딩")
-    turn = agent.ShoppingTurn(context, agent.SearchState(scope=scope), 0, stock=stock)
+    turn = agent.ShoppingTurn(context, agent.SearchState(scope=scope), 0, stock=stock,
+                              on_progress=lambda _: pytest.fail("미조회 진행 표시"))
     observed = asyncio.run(agent._observe_search(turn, scope))
     assert observed["missing"] == "chest_cm" and turn.state.scope == scope
 
@@ -587,7 +613,7 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
         try:
             event = json.loads((await asyncio.wait_for(anext(stream), 3)).removeprefix("data: "))
             if valid:
-                assert event == {"kind": "changeChecked"}
+                assert event == {"kind": "changeChecked", "target": "콩이의 체중 변화"}
                 await asyncio.wait_for(committed.wait(), 3)
                 closing = asyncio.create_task(stream.aclose())
                 await asyncio.sleep(0)
@@ -721,7 +747,10 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
                 response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
                     pet_id=dog.id, session_id=chat.session_id, message=message,
                 ), model=FunctionModel(respond), on_progress=progress.append)
-                expected = ["changeChecked"] if first else ["changeChecked", "catalogChecked"]
+                expected = [{"kind": "changeChecked", "target": "콩이의 체중 변화"}] if first else [
+                    {"kind": "changeChecked", "target": "콩이의 가슴둘레"},
+                    {"kind": "catalogChecked", "target": "패딩", "count": 1},
+                ]
                 assert progress == expected
                 if first:
                     assert response.reply == question and response.result is None

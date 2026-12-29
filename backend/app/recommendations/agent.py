@@ -7,7 +7,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -150,7 +150,18 @@ class TurnDraft:
     asked_chest: bool = False
 
 
-ProgressCallback = Callable[[Literal["changeChecked", "catalogChecked"]], None]
+class TurnProgress(TypedDict):
+    kind: Literal["changeChecked", "catalogChecked"]
+    target: str
+    count: NotRequired[int]
+
+
+ProgressCallback = Callable[[TurnProgress], None]
+
+_CHANGE_LABELS = {
+    "weight_gain": "체중 변화", "weight_loss": "체중 변화", "weight_kg": "체중",
+    "neck_cm": "목둘레", "chest_cm": "가슴둘레", "back_cm": "등길이", "allergy": "알레르기",
+}
 
 
 @dataclass
@@ -270,7 +281,8 @@ def record_pet_changes(
     turn.changes = verified
     turn.awaiting_change_validation = False
     if turn.on_progress:
-        turn.on_progress("changeChecked")
+        for label in dict.fromkeys(_CHANGE_LABELS[c.kind] for c in verified):
+            turn.on_progress({"kind": "changeChecked", "target": f"{pet.name}의 {label}"})
     # 모델이 순서를 어겨 먼저 검색했다면 기존 후보로 답변하거나 승인할 수 없다.
     turn.answer = None
     turn.candidates.clear()
@@ -573,6 +585,23 @@ class RetryDeadlineExceeded(Exception):
     """재검색 시간 소진. DB 자체 장애와 구별한다."""
 
 
+def _catalog_progress(
+    scope: SearchScope, categories: dict[str, str], candidates: list[EvaluatedProductView],
+) -> list[TurnProgress]:
+    # 탐색어는 대안이 섞일 수 있어 실제 상품명·태그와 일치하는 대상만 표시한다.
+    terms = (scope.query or scope.exploration_query).split()
+    grouped: dict[str, set[UUID]] = {}
+    for item in candidates:
+        tags = {PRODUCT_TAGS.get(tag, tag) for tag in item.tags}
+        target = next((term for term in terms if term in item.name or term in tags),
+                      categories.get(item.category))
+        if target:
+            grouped.setdefault(target, set()).add(item.product_id)
+
+    return [{"kind": "catalogChecked", "target": target, "count": len(ids)}
+            for target, ids in grouped.items()]
+
+
 async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool = False) -> dict:
     # to_thread의 대기를 취소해도 실행 중인 동기 작업은 다음 경계에서 직접 멈춰야 한다.
     def check_deadline() -> None:
@@ -609,8 +638,7 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
     if turn.state.scope and scope.excluded_ingredients:
         turn.state.scope.excluded_ingredients = turn.state.retained_ingredients()
     turn.answer = answer
-    if turn.on_progress:
-        turn.on_progress("catalogChecked")
+    candidates = recommendation_candidates(result)
 
     def facts(item):
         data = _product_facts(item)
@@ -626,13 +654,17 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
             data["own_size_experience"] = answer.experiences[item.product_id]
         return data
 
-    return {
+    observation = {
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "available_ids": [str(pid) for pid in turn.candidates],
-        "recommended": [facts(item) for item in recommendation_candidates(result)],
+        "recommended": [facts(item) for item in candidates],
         "needs_check": [facts(item) for item in result.needs_check[:2]],
         "excluded": [facts(item) for item in result.excluded[:2]],
     }
+    if turn.on_progress:
+        for event in _catalog_progress(scope, turn.context.categories, candidates):
+            turn.on_progress(event)
+    return observation
 
 
 def _product_facts(item: EvaluatedProductView) -> dict:

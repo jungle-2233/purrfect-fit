@@ -16,6 +16,7 @@ from app.core.db import DbSession
 from app.recommendations import service
 from app.recommendations.agent import (
     ProgressCallback,
+    TurnProgress,
     prepare_stock_chat,
     read_chat_session,
     run_shopping_turn,
@@ -97,11 +98,12 @@ async def _run_turn(
 async def _stream_turn(user_id: UUID, payload: ShoppingTurnRequest):
     loop = asyncio.get_running_loop()
     events = asyncio.Queue[dict]()
-    seen = set()
+    latest = {}
 
-    def progress(kind: str) -> None:
+    def progress(update: TurnProgress | str) -> None:
         # 동기 도구는 작업 스레드에서 실행되므로 큐 변경은 이벤트 루프에 맡긴다.
-        loop.call_soon_threadsafe(events.put_nowait, {"kind": kind})
+        event = {"kind": update} if isinstance(update, str) else update
+        loop.call_soon_threadsafe(events.put_nowait, event)
 
     async def produce() -> None:
         try:
@@ -122,9 +124,10 @@ async def _stream_turn(user_id: UUID, payload: ShoppingTurnRequest):
         while True:
             event = await events.get()
             kind = event["kind"]
-            if kind in seen:
+            key = (kind, event.get("target"))
+            if latest.get(key) == event:
                 continue
-            seen.add(kind)
+            latest[key] = event
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             if kind in ("final", "error"):
                 break
