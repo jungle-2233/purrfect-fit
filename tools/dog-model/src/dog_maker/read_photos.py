@@ -12,8 +12,9 @@ from PIL import Image
 from scipy import ndimage as nd
 
 from . import known_dogs
-from .cutout import Cutout, cut_out, look_turned
+from .cutout import Cutout, cut_out
 from .dino import MEAN, STD, dino_model, features
+from .later import Later, urgent
 from .memory import give_back
 from .stopping import check
 from .table import T
@@ -28,7 +29,7 @@ class Job:
     images: dict  # 방향 → 사진(RGB)
     found: dict  # 방향 → dog_look.models.Dog
     read: dict  # 사진에서 읽은 값
-    cut: dict  # 방향 → cutout.Cutout
+    cut: dict  # 방향 → cutout.Cutout을 주는 함수(Later)
     weight_kg: float | None = None
     begun: dict = field(default_factory=dict)  # 만들다 멈췄을 때, 끝낸 단계의 답
     begun_kg: float | None = None  # begun을 만들 때의 몸무게
@@ -295,7 +296,7 @@ class Seen:
     photo: dict  # 눈·코 자리와 부위 값
     body: np.ndarray  # 몸 전체의 특징(SigLIP)
     head: np.ndarray | None  # 머리의 특징. 얼굴이 잘 안 보이면 None
-    cut: Cutout
+    cut: Later[Cutout]  # 색을 칠할 때에야 쓴다
 
 
 def _is_upright(eyes, nose):
@@ -323,34 +324,33 @@ def _is_standing(dog):
 def see(image) -> Seen | None:
     """사진 한 장을 읽는다. 강아지가 없으면 None.
     사진을 고를 때마다 서버가 미리 불러 두면, 다 고른 뒤에는 이미 읽은 답을 쓴다"""
-    dog = models.find_dog(image)
-    return dog and _see(dog)
+    with urgent():
+        dog = models.find_dog(image)
+        return dog and _see(dog)
 
 
 @models.at_work()
 def _see(g) -> Seen:
     im, p = g.image, g.points
     with ThreadPoolExecutor(1, initializer=torch.set_num_threads, initargs=(1,)) as beside:
-        cut = beside.submit(cut_out, g)
         body = beside.submit(models.see_image, kind._crop(g, False))
+        parts = beside.submit(attr, im, g.mask)
         models.use_idle_cores()
         L = np.array(im) @ np.array([0.3, 0.59, 0.11])
         e, no, sz = face(im, Image.fromarray(g.mask.astype(np.uint8) * 255), p)
         d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz / 2
         r = _ratio(g)
         models.use_idle_cores()
+        head = models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None
         photo = dict(
             size=im.size,
             pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
             ratio={k: float(v) for k, v in r[0].items()},
             curled=bool(r[2]),
-            attr=attr(im, g.mask).tolist(),
+            attr=parts.result().tolist(),
         )
-        head = models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None
-        cut = cut.result()
-        if not _is_upright(e, no) and not _is_standing(g):
-            look_turned(cut)
-        return Seen(g, photo, body.result(), head, cut)
+        turn = not _is_upright(e, no) and not _is_standing(g)
+        return Seen(g, photo, body.result(), head, Later(lambda: cut_out(g, turn)))
 
 
 def see_early(photo):

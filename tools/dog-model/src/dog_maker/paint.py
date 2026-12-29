@@ -1,6 +1,7 @@
 """사진 색을 털로 옮긴다. 얼굴은 사진을 찍은 각도로 그대로 비추고, 몸은 부위가 같은 자리를 찾아(known_dogs) 옮긴다."""
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -11,10 +12,11 @@ from scipy.spatial import cKDTree
 from . import known_dogs, white
 from .breeds import Ctx
 from .cam import Ro, fit_body, proj, turn
-from .cutout import crop
+from .cutout import crop, crop_mask
 from .dino import CELL
 from .memory import in_pieces
 from .shape import CORES, PARTS, V, along_tail, eye_gap, fold, nrm, step, weights
+from .stopping import Stopped
 from .table import BLUE_EYED, DARK_BACK, PATTERNED
 
 log = logging.getLogger(__name__)
@@ -122,105 +124,167 @@ def tone(job):
     ) * (WQ > -0.5)
 
 
+def spot(image, at, r):
+    """사진에서 at 둘레 r픽셀 안의 빛의 세기"""
+    x0, y0 = (max(int(v - r), 0) for v in at[:2])
+    x1, y1 = (max(int(v + r) + 2, 0) for v in at[:2])
+    part = np.asarray(image)[y0:y1, x0:x1]
+    y, x = np.mgrid[y0 : y0 + part.shape[0], x0 : x0 + part.shape[1]]
+    return rgb(part[np.hypot(x - at[0], y - at[1]) < r])
+
+
 def expose(c, ex, tg):
     """사진 색을 밝힌다. 어두운 사진을 밝힐 때도 검은 무늬는 검게 둔다"""
     c = c * ex / tg
     return c * (1 + (tg - 1) * step(0.006, 0.030, (c @ LUM).astype(np.float32)))[..., None]
 
 
-def look(job, C_, B):
-    """색을 칠할 때 쓸 것 가운데 사진에서만 나오는 것: 밝힐 정도(EX, TG), 강아지 안쪽 색(IN), 가장자리까지의 거리(EDGE), 털 가닥의 밝고 어두운 차이(bp), 닮은 강아지들의 칸(LIKE).
-    사진의 칸마다: 어느 사진인지(Wn), 사진 속 자리(PX), 줄과 칸 번호(YX), 색(C), LIKE의 칸마다 닮은 정도(S_).
-    털이 없어도 되는 일이라 몸을 만들고 털을 심는 동안 같이 한다"""
-    ph = {k: (c.image, c.mask) for k, c in job.cut.items()}
+def around(mask, edge):
+    """강아지가 다 들어가는 네모를 사방으로 edge만큼 넓힌 자리. 여기만 계산해도 강아지 안쪽의 답은 사진 전체로 한 것과 같다"""
+    y, x = (np.flatnonzero(mask.any(axis)) for axis in (1, 0))
+    return (
+        slice(max(y[0] - edge, 0), y[-1] + edge + 1),
+        slice(max(x[0] - edge, 0), x[-1] + edge + 1),
+    )
 
-    def exposure(im):
-        L = rgb(im.resize((160, 160))) @ LUM
-        return float(np.clip((0.72 / max(np.percentile(L, 96), 0.05)), 1, 2.2) ** 0.6)
 
-    WQ, _ = tone(job)
-    xp = 0.45 + 0.55 * float(
-        step(-3.0, -0.5, np.float32(WQ))
-    )  # 흰 털이 없는 강아지는 사진을 덜 밝힌다
-    EX = {
-        k: exposure(im) ** xp
-        * (
-            white.cast(im, C_[k]["cam"], C_[k]["f"], B.NOSE, B.NOSE_S[0])[0]
-            if k in C_
-            else white.cast(im)[0]
-        )
-        for k, (im, m) in ph.items()
-    }
+def inner(mask, edge):
+    """강아지 자리의 가장자리를 edge칸 깎는다"""
+    part, out = around(mask, 0), np.zeros_like(mask)
+    out[part] = nd.binary_erosion(mask[part], iterations=edge)
+    return out
+
+
+def depth(mask):
+    """강아지 안쪽의 점마다 가장자리까지의 거리(px)"""
+    part, out = around(mask, 1), np.zeros(mask.shape)
+    out[part] = nd.distance_transform_edt(mask[part])
+    return out
+
+
+def brighten(image, mask, ex, tg):
+    """강아지 자리만 expose로 밝힌 사진. 바깥은 어차피 회색으로 지운다(crop)"""
+    pixels = np.array(image)
+    pixels[mask] = np.uint8(np.clip(ENC(expose(rgb(pixels[mask]), ex, tg)), 0, 1) * 255)
+    return pixels
+
+
+def blurred(image, mask, ex, tg, wide):
+    """expose로 밝히고 강아지 안쪽끼리만 섞어 조금 흐린 사진. 강아지에서 먼 곳은 0"""
+    part, out = around(mask, int(4 * wide) + 2), np.zeros((*mask.shape, 3))
+    mask = mask[part]
+    pixels = expose(rgb(np.asarray(image)[part]), ex, tg)
+    out[part] = (
+        np.stack([nd.gaussian_filter(pixels[..., t] * mask, wide) for t in range(3)], -1)
+        / np.maximum(nd.gaussian_filter(mask.astype(float), wide), 1e-3)[..., None]
+    )
+    return out
+
+
+def strands_contrast(image, mask):
+    """털 가닥의 밝고 어두운 차이: 조금 흐린 밝기와 많이 흐린 밝기의 차이"""
+    wide = max(3.0, mask.sum() ** 0.5 / 70)
+    part = around(mask, int(4 * wide) + 2)  # gaussian_filter가 보는 가장 먼 곳까지
+    w = nd.binary_erosion(mask[part], iterations=3).astype(float)
+    light = np.log(rgb(np.asarray(image)[part]) @ LUM + 0.004) * w
+    fine, rough = (
+        nd.gaussian_filter(light, t) / np.maximum(nd.gaussian_filter(w, t), 1e-3)
+        for t in (wide / 5, wide)
+    )
+    return np.median(np.abs(fine - rough)[w > 0]) / 0.6745
+
+
+def exposure(im):
+    """어둡게 찍힌 사진을 얼마나 밝힐지"""
+    L = rgb(im.resize((160, 160))) @ LUM
+    return float(np.clip((0.72 / max(np.percentile(L, 96), 0.05)), 1, 2.2) ** 0.6)
+
+
+def green(im, m):
+    """강아지의 점마다 풀빛이 도는 정도. 털이 거의 안 보이면 None"""
+    z = np.asarray(im)[inner(m, 3)] / 255.0
+    z = z[z.mean(1) > 0.2]
+    return (z[:, 1] - (z[:, 0] + z[:, 2]) / 2) / z.mean(1) if len(z) > 100 else None
+
+
+def look_at(job, k, cam, B, is_over):
+    """look에서 사진 k 한 장으로 하는 일 → (오려 낸 강아지, EX, TG, 밝힌 그림,
+    돌린 것마다 (횟수, 칸마다의 특징, 거의 다 강아지인 칸), IN, EDGE, bp, tips, greens)"""
+    cut = job.cut[k]()
+    if is_over.is_set():
+        raise Stopped
+    im, m = cut.image, cut.mask
+    # 흰 털이 없는 강아지는 사진을 덜 밝힌다
+    xp = 0.45 + 0.55 * float(step(-3.0, -0.5, np.float32(tone(job)[0])))
+    cast = white.cast(im, cam["cam"], cam["f"], B.NOSE, B.NOSE_S[0]) if cam else white.cast(im)
+    ex = exposure(im) ** xp * cast[0]
     # 어두운 곳에서 찍힌 사진: 털색 이름의 보통 밝기보다 많이 어두우면 그만큼 밝힌다. 사람은 어두운 방의 황갈색 강아지를 황갈색으로 본다
-    TG = {}
-    for k, (im, m) in ph.items():
-        a = float(
-            np.median((rgb(np.asarray(im)[nd.binary_erosion(m, iterations=3)]) * EX[k]) @ LUM)
+    a = float(np.median((rgb(np.asarray(im)[inner(m, 3)]) * ex) @ LUM))
+    bg = rgb(np.asarray(im)[~m][::7]) @ LUM
+    lit_ = 0.30 + 0.70 * float(
+        step(0.28, 0.10, np.float32(np.median(bg) if len(bg) > 200 else 0.2))
+    )  # 배경이 밝은 사진은 어두운 방이 아니라 털이 진한 것이다
+    tg = float(
+        np.clip(
+            (job.read["shade"] / max(a, 0.004) / 1.25)
+            ** (
+                (0.35 + 0.30 * float(step(0.03, 0.08, np.float32(job.read["shade"]))))
+                * float(step(0.35, 0.80, np.float32(job.read["one"])))
+                * lit_
+            ),
+            1,
+            2.4,
         )
-        bg = rgb(np.asarray(im)[~m][::7]) @ LUM
-        lit_ = 0.30 + 0.70 * float(
-            step(0.28, 0.10, np.float32(np.median(bg) if len(bg) > 200 else 0.2))
-        )  # 배경이 밝은 사진은 어두운 방이 아니라 털이 진한 것이다
-        TG[k] = float(
-            np.clip(
-                (job.read["shade"] / max(a, 0.004) / 1.25)
-                ** (
-                    (0.35 + 0.30 * float(step(0.03, 0.08, np.float32(job.read["shade"]))))
-                    * float(step(0.35, 0.80, np.float32(job.read["one"])))
-                    * lit_
-                ),
-                1,
-                2.4,
-            )
-        )
-        EX[k] = EX[k] * TG[k]
-        say(
-            k,
-            "어두운 사진 밝힘",
-            round(TG[k], 2),
-            "강아지",
-            round(a, 3),
-            "보통",
-            round(job.read["shade"], 3),
-            "한 색",
-            round(job.read["one"], 2),
-        )
-    im1 = {
-        k: np.uint8(np.clip(ENC(expose(rgb(im), EX[k], TG[k])), 0, 1) * 255)
-        for k, (im, m) in ph.items()
-    }
+    )
+    ex = ex * tg
+    say(
+        k,
+        "어두운 사진 밝힘",
+        round(tg, 2),
+        "강아지",
+        round(a, 3),
+        "보통",
+        round(job.read["shade"], 3),
+        "한 색",
+        round(job.read["one"], 2),
+    )
+    # 특징은 밝히기 전에 본 것이다. 밝기는 특징을 거의 안 바꾼다
+    turns = [
+        (r, f, solid(crop_mask(np.rot90(m, r), len(f) * CELL, cut.box[r])))
+        for r in (0, 1, 3, 2)
+        if (f := cut.seen.get(r)) is not None
+    ]
+    inside = rgb(np.asarray(im)[inner(m, 4)])
+    tip = white_tail_tip(rgb(im), m, job.found[k].points * im.width / job.found[k].image.width)
+    bright = brighten(im, m, ex, tg)
+    return cut, ex, tg, bright, turns, inside, depth(m), strands_contrast(im, m), tip, green(im, m)
 
-    def turned(k, r):
-        """사진을 90도씩 r번 돌린 것: (r, (밝힌 그림, 강아지인 자리, 네모), 칸마다의 특징). 특징은 밝히기 전에 본 것이다. 밝기는 특징을 거의 안 바꾼다"""
-        f = job.cut[k].seen[r]
-        im, m = Image.fromarray(np.rot90(im1[k], r)), np.rot90(ph[k][1], r)
-        return r, crop(im, m, len(f) * CELL, job.cut[k].box[r]), f
 
-    SH = {k: [turned(k, r) for r in (0, 1, 3, 2) if r in c.seen] for k, c in job.cut.items()}
-    IN = {k: rgb(np.asarray(im)[nd.binary_erosion(m, iterations=4)]) for k, (im, m) in ph.items()}
-    EDGE = {k: nd.distance_transform_edt(m) for k, (_, m) in ph.items()}
-    bp = []
-    for im, m in ph.values():
-        w_ = nd.binary_erosion(m, iterations=3).astype(float)
-        Lp = np.log(rgb(im) @ LUM + 0.004)
-        s_ = max(3.0, m.sum() ** 0.5 / 70)
-        g1, g2 = [
-            nd.gaussian_filter(Lp * w_, t) / np.maximum(nd.gaussian_filter(w_, t), 1e-3)
-            for t in (s_ / 5, s_)
-        ]
-        bp.append(np.median(np.abs(g1 - g2)[w_ > 0]) / 0.6745)
-    LIKE = known_dogs.choose([[f[solid(c[1])] for _, c, f in rr] for rr in SH.values()])
+def look(job, C_, B, is_over):
+    """색을 칠할 때 쓸 것 가운데 사진에서만 나오는 것: 밝힐 정도(EX, TG), 강아지 안쪽 색(IN), 가장자리까지의 거리(EDGE),
+    털 가닥의 밝고 어두운 차이(bp), 꼬리 끝이 흰지(tips), 풀빛이 도는 정도(greens), 닮은 강아지들의 칸(LIKE).
+    사진의 칸마다: 어느 사진인지(Wn), 사진 속 자리(PX), 줄과 칸 번호(YX), 색(C), LIKE의 칸마다 닮은 정도(S_).
+    털이 없어도 되는 일이라 몸을 만들고 털을 심는 동안 같이 한다. is_over: 만들기가 멈춰 더 할 필요가 없어졌는지"""
+    with ThreadPoolExecutor(2) as pair:  # 앞 사진부터는 later가 오려 내고 있어서 뒤부터 한다
+        each = {k: pair.submit(look_at, job, k, C_.get(k), B, is_over) for k in reversed(job.cut)}
+    each = {k: each[k].result() for k in job.cut}
+    cuts, EX, TG, im1, SH, IN, EDGE, bp, tips, greens = (
+        dict(zip(each, one, strict=True)) for one in zip(*each.values(), strict=True)
+    )
+    ph = {k: (c.image, c.mask) for k, c in cuts.items()}
+    LIKE = known_dogs.choose([[f[km] for _, f, km in rr] for rr in SH.values()])
     F = known_dogs.looks(LIKE)
     S_, Cc, Wn, YX, PX = [], [], [], [], {}
     for k, rr in SH.items():
         best = None
-        for r, (c, kk, bx), f in rr:
-            km = solid(kk)
+        for r, f, km in rr:
             s_ = F @ f[km].T
             s = s_.max(0).mean()
             if best is None or s > best[0] + 0.01:
-                best = (s, s_, np.asarray(c), np.argwhere(km), r, kk, bx)
-        s, s_, c, yx, r, kk, bx = best
+                best = s, s_, np.argwhere(km), r, len(f) * CELL
+        s, s_, yx, r, side = best
+        c, kk, bx = crop(np.rot90(im1[k], r), np.rot90(ph[k][1], r), side, cuts[k].box[r])
+        c = np.asarray(c)
         PX[k] = np.array(bx[:2]) + (yx[:, ::-1] + 0.5) * CELL * (bx[2] - bx[0]) / len(c)
         S_.append(s_)
         Cc.append(med_(c, kk, yx))
@@ -228,7 +292,9 @@ def look(job, C_, B):
         YX.append(yx * (1 if len(rr) == 1 else 45 / 32))
         say(k, "짝 점수", round(float(s), 3), "돌림", r * 90)
     C = lin(np.concatenate(Cc) / 255.0)
-    return ph, EX, TG, IN, EDGE, bp, LIKE, np.array(Wn), PX, np.concatenate(YX), C, np.hstack(S_)
+    YX, S_ = np.concatenate(YX), np.hstack(S_)
+    bp, tips, greens = (list(one.values()) for one in (bp, tips, greens))
+    return ph, EX, TG, IN, EDGE, bp, tips, greens, LIKE, np.array(Wn), PX, YX, C, S_
 
 
 def nearness(a, b, wide):
@@ -283,6 +349,9 @@ def white_tail_tip(image, mask, points):
     """옆모습 사진에서 몸 뒤로 나온 꼬리의 끝이 흰지. 꼬리가 안 보이면 None. image: 빛의 세기, points: 관절.
     꼬리 끝은 가늘어서 칸(DINO)마다 읽는 색에는 안 잡힌다. 강아지에서 가는 곳만 남겨 엉덩이 뒤쪽 것을 본다"""
     shoulder, hip = points[[5, 6]].mean(0), points[[11, 12]].mean(0)
+    part = around(mask, 0)
+    image, mask = image[part], mask[part]
+    shoulder, hip = (at - (part[1].start, part[0].start) for at in (shoulder, hip))
     y, x = np.nonzero(mask)
     long = shoulder[0] - hip[0]
     if abs(long) < 0.28 * np.ptp(x):
@@ -375,7 +444,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     hd = P_["skull"] + P_["muzzle"]
     head = hd > 0.5
     ear = P_["ear"] > 0.5
-    ph, EX, TG, IN, EDGE, bp, LIKE, Wn, PX, YX, C, S_ = seen
+    ph, EX, TG, IN, EDGE, bp, tips, greens, LIKE, Wn, PX, YX, C, S_ = seen
 
     def only(who, measure):
         """who인 털만 잰다. 나머지는 0"""
@@ -417,14 +486,12 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     maybe = job.read["breeds"][0][0] in BLUE_EYED
     blue_ = lambda a: maybe and a[2] > a[0] * 0.74 and 0.05 < a @ LUM < 0.55
     for k, c in C_.items():
-        im = rgb(ph[k][0]) * EX[k] / TG[k]
-        h, wd = im.shape[:2]
+        h, wd = ph[k][1].shape
         cam = np.array(c["cam"])
-        y, x = np.mgrid[:h, :wd]
         for e in job.read["photos"][k]["pt"]["eyes"]:
             z = proj(np.array([B.EYE]), cam, c["f"], wd, h)[1][0]
             r = B.EYE_R * c["f"] / z * 0.62
-            qe = im[np.hypot(x - e[0], y - e[1]) < r]
+            qe = spot(ph[k][0], e, r) * EX[k] / TG[k]
             if r < 2.6 or len(qe) < 16:
                 continue
             Le = qe @ LUM
@@ -485,12 +552,10 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
         p = job.read["photos"][k]["pt"]["nose"]
         if not p:
             continue
-        im = rgb(ph[k][0]) * EX[k] / TG[k]
-        h, wd = im.shape[:2]
-        y, x = np.mgrid[:h, :wd]
+        h, wd = ph[k][1].shape
         z = proj(np.array([B.NOSE]), np.array(c["cam"]), c["f"], wd, h)[1][0]
         r = 0.0138 * B.NOSE_S[0] * c["f"] / z
-        qn = im[np.hypot(x - p[0], y - p[1]) < r * 0.62]
+        qn = spot(ph[k][0], p, r * 0.62) * EX[k] / TG[k]
         if r > 4:
             L_ = qn @ LUM
             a, b_ = np.percentile(L_, [20, 58])
@@ -540,7 +605,6 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
         if c["sil"] > 0.20:
             say(k, "윤곽이 안 맞아 안 씀", c["sil"])
             continue
-        im = expose(rgb(ph[k][0]), EX[k], TG[k])
         m = ph[k][1]
         h, wd = m.shape
         cam = np.array(c["cam"])
@@ -564,10 +628,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
         v = nrm(cp - P)
         cos = (v * GC).sum(1)
         s_ = max(1, 2 * 0.0009 * f / np.median(z) / 2)
-        bl = (
-            np.stack([nd.gaussian_filter(im[..., t] * m, s_) for t in range(3)], -1)
-            / np.maximum(nd.gaussian_filter(m.astype(float), s_), 1e-3)[..., None]
-        )
+        bl = blurred(ph[k][0], m, EX[k], TG[k], s_)
         col = bl[j[:, 1], j[:, 0]]
         vv = vis * np.clip((cos - 0.02) / 0.45, 0, 1)
         pink = (
@@ -1465,10 +1526,6 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     full = body * (1 - kf) + alb * kf
     full[:, 1] = np.minimum(full[:, 1], full[:, 0] * 0.965)
     full[:, 2] = np.minimum(full[:, 2], full[:, 1] * 0.955)
-    tips = [
-        white_tail_tip(rgb(im), m, job.found[k].points * im.width / job.found[k].image.width)
-        for k, (im, m) in ph.items()
-    ]
     say("흰 꼬리 끝", tips)
     if WQ > 0 and True in tips and False not in tips:
         tl = np.flatnonzero(P_["tail"] > 0.5)
@@ -1823,11 +1880,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     sm_ = (0.5 + 0.35 * SM) * (1 - 0.7 * (1 - SM) * hd)[:, None]
     full = full * (1 - sm_) + sm_ * full[i[:, :6]].mean(1)
     # 주황 털과 회색 털이 섞인 자리는 풀빛이 돈다. 사진 속 털보다 더 풀빛이 되지 않게 막는다
-    gp = []
-    for im, m in ph.values():
-        z = np.asarray(im)[nd.binary_erosion(m, iterations=3)] / 255.0
-        z = z[z.mean(1) > 0.2]
-        gp.append((z[:, 1] - (z[:, 0] + z[:, 2]) / 2) / z.mean(1)) if len(z) > 100 else None
+    gp = [x for x in greens if x is not None]
     gm = (
         float(np.clip(np.median([np.percentile(x, 60) for x in gp]) + 0.02, 0.004, 0.045))
         if gp

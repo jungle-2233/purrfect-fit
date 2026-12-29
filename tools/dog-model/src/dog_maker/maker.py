@@ -3,9 +3,10 @@
 import contextlib
 import hashlib
 import logging
+import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from dog_look.models import at_work
 from dog_look.reader import open_image
@@ -19,7 +20,7 @@ from .paint import look, paint
 from .ratio import fix_ratios
 from .read_photos import Job, read
 from .refine import refine
-from .stopping import check
+from .stopping import check, stop_when
 
 log = logging.getLogger(__name__)
 
@@ -82,15 +83,29 @@ def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes
             job.begun.clear()
         job.begun_kg = kg
 
-        def step(name, kg=kg):
+        def is_other_mix(kg=kg):
+            now = weight_of()
+            return now != kg and not _same_mix(job.read["breeds"], kg, now)
+
+        def step(name):
             check()
-            if not _same_mix(job.read["breeds"], kg, weight_of()):
-                raise _WeightChanged
             tell(name)
 
         with contextlib.suppress(_WeightChanged):
-            with at_work():
+            with stop_when(is_other_mix, _WeightChanged), at_work():
                 job.made[kg] = _make(job, step)
+
+
+@contextlib.contextmanager
+def _aside(work, *args):
+    """work를 옆에서 시작한다. 이 안의 일이 도중에 멈추면 그만하라고 알리기만 하고, 끝나기를 기다리지 않는다"""
+    is_over = threading.Event()
+    pool = ThreadPoolExecutor(1)
+    try:
+        yield pool.submit(work, *args, is_over)
+    finally:
+        is_over.set()
+        pool.shutdown(wait=False)
 
 
 def _make(job, step) -> bytes:
@@ -104,17 +119,18 @@ def _make(job, step) -> bytes:
     shaped, cams = begun["face"]
     dog = anydog.Any().load(shaped)
     shape.use(dog)
-    if "body" not in begun:
-        step("body")
-        begun["body"] = make_body(dog)
-    with ThreadPoolExecutor(1) as beside:  # 사진만 있으면 되는 일은 옆에서 같이 한다
-        seen = beside.submit(look, job, cams, dog)
+    step("body")
+    # 사진만 있으면 되는 일(look)과 빛 계산은 옆에서 같이 한다
+    with ThreadPoolExecutor(1) as beside, _aside(look, job, cams, dog) as seen:
+        if "body" not in begun:
+            begun["body"] = make_body(dog)
         if "fur" not in begun:
             step("fur")
             begun["fur"] = plant(dog, begun["body"])
         file, fur = begun["fur"]
 
         def add_light():
+            wait([seen])  # 색칠이 기다리는 look이 먼저다
             if "lit" not in begun:
                 begun["lit"] = fix_ratios(job, shaped, light(dog, begun["body"], file, fur))
             return begun["lit"]
