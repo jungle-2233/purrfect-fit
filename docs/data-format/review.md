@@ -17,7 +17,7 @@
   - 모양은 `[{ aspect, value, quote }]`입니다. `aspect`는 `REVIEW_ASPECT`, `value`는 그 속성의 답 코드, `quote`는 후기 글에 그대로 있는 말입니다. null은 아직 안 뽑음, `[]`는 뽑았는데 없음입니다.
   - 공통코드에 없는 속성과 값, 후기 글에 그대로 있지 않은 인용은 버립니다. 목록에 없는 특징은 `aspect`를 `other`로, `value`를 30자 이내의 말로 저장하고 숫자 세기에 쓰지 않습니다.
   - 보호자가 답을 고른 속성도 글에서 다시 뽑습니다. 둘이 달라도 어느 쪽이 맞는지 고르지 않고 둘 다 남깁니다.
-  - AI에게는 후기 글만 넘깁니다. 실패하면 한 번 더 부르고, 그래도 안 되면 null로 둡니다. 후기 저장은 그대로 됩니다.
+  - AI에게는 후기 글만 넘깁니다. AI가 붐비면(503 등) 2초, 5초 쉬었다가 다시 부르고, 그래도 안 되면 null로 둡니다. 후기 저장은 그대로 됩니다.
   - 속성을 채울 때 `updated_at`은 바꾸지 않습니다. 글을 고치면 `aspects`를 null로 되돌리고 다시 뽑습니다.
   - 실패해 null로 남은 후기는 요약 글을 만들 때 함께 다시 뽑습니다. 예시 후기나 모아 온 후기를 넣은 뒤에는 `uv run python -m app.reviews.ai`로 한꺼번에 채웁니다. `LLM_PROVIDER`, `LLM_MODEL`, API 키가 있어야 합니다.
 - 비슷한 아이 요약은 `GET /api/products/{productId}/review-summary?petId=`로 받습니다(로그인 필요). 요약 글(`pros`, `cons`, `sizeOpinion`)은 저장된 것이 있을 때만 주고, 나머지는 저장하지 않고 조회할 때마다 계산합니다. 계산하는 값은 아래와 같습니다. 기준은 `backend/app/reviews/summary.py`에 있습니다.
@@ -27,7 +27,7 @@
   - `closeFit`: 가슴둘레가 2cm 이내인 아이들이 가장 많이 산 사이즈. `{ withinCm, dogCount, sizeLabel, sizeDogCount, justRightDogCount, smallDogCount, largeDogCount }`. 뒤의 셋은 그 사이즈를 산 아이 중 "딱 맞았어요", "작았어요", "컸어요"라고 답한 수입니다. 사이즈가 있는 상품에서 3마리 이상일 때만 있습니다. 없는 상품이면 404입니다.
 - 요약 글은 `POST /api/products/{productId}/review-summary?petId=`로 만듭니다(로그인 필요). 응답은 위 조회와 같습니다. 상품 상세 화면만, 조회한 `stage`가 있고 `pros`가 null일 때 부릅니다. 콩이 화면의 상품 창은 요약 글을 보여 주지 않으므로 부르지 않습니다. 코드는 `backend/app/reviews/ai.py`에 있습니다.
   - 이미 저장된 요약이 있거나, 비슷한 아이가 3마리가 안 되거나, 그중 글을 쓴 아이가 3마리가 안 되면 AI를 부르지 않습니다.
-  - AI가 실패하면 한 번 더 부르고, 그래도 안 되면 에러 대신 `pros`가 null인 요약을 줍니다.
+  - AI가 붐비면(503 등) 2초, 5초 쉬었다가 다시 부릅니다. 모두 합쳐 1분을 넘기지 않고, 그래도 안 되면 에러 대신 `pros`가 null인 요약을 줍니다.
   - `review_key`는 글이 있는 최근 후기 50개까지의 번호와 수정 시각으로 만듭니다. 후기가 바뀌면 새로 만듭니다. 프롬프트를 바꾸면 `review_summaries`를 비워야 다시 만듭니다.
 - 몸무게 구간(2, 3, 4, 5.5, 7.5, 10, 15, 25kg 경계)과 가슴둘레 구간(5cm 폭)은 **임시 값**입니다. 후기를 넣고 세어 본 뒤 확정합니다.
 - 후기 목록(`GET /api/products/{productId}/reviews`)에 `petId`를 보내면 그 강아지와 몸무게, 가슴둘레가 가까운 후기부터 줍니다(로그인 필요).
