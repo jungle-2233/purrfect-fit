@@ -208,6 +208,61 @@ def test_new_allergy_is_added_to_saved_ones(client, db, pet, talk):
     assert dog.allergy_status == "has"
 
 
+@pytest.fixture
+def unsure(client, db, pet, talk):
+    """알레르기를 아직 모르는 강아지와의 대화"""
+    client.patch(f"/api/pets/{pet['petId']}", json={"allergyStatus": "unknown"})
+    assert verdict(talk.dog(db)) == "unknown"
+    return talk
+
+
+def test_saying_no_allergy_makes_snacks_safe_in_this_talk(client, db, pet, unsure):
+    said = unsure.say("no_allergy")
+    assert (said["kind"], said["name"], said["isSaved"]) == ("no_allergy", None, False)
+    assert verdict(unsure.dog(db)) == "safe"
+    assert profile(client, pet)["allergyStatus"] == "unknown"
+    assert verdict(Talk(client, pet["petId"]).dog(db)) == "unknown"
+
+    unsure.say("no_allergy")  # 다시 말해도 한 줄이다
+    assert len(unsure.read()["changes"]) == 1
+
+
+def test_saved_no_allergy_is_kept_in_the_profile(client, db, pet, unsure):
+    said = unsure.say("no_allergy")
+    assert unsure.save(said)[0]["status"] == "saved"
+    assert profile(client, pet)["allergyStatus"] == "none"
+    assert verdict(Talk(client, pet["petId"]).dog(db)) == "safe"
+    assert unsure.void(said).status_code == 409
+
+
+def test_wrong_no_allergy_can_be_voided(db, unsure):
+    assert unsure.void(unsure.say("no_allergy")).status_code == 200
+    assert verdict(unsure.dog(db)) == "unknown"
+
+
+def test_no_allergy_never_releases_a_known_allergy(client, db, pet, unsure):
+    unsure.say("no_allergy")
+    unsure.say("allergy", name="닭")  # 나중에 말한 알레르기가 이긴다
+    assert [item["name"] for item in unsure.read()["changes"]] == ["닭"]
+    unsure.send("no_allergy")
+    assert [item["name"] for item in unsure.read()["changes"]] == ["닭"]
+    assert verdict(unsure.dog(db)) == "has"
+
+    client.post(f"/api/pets/{pet['petId']}/allergies", json={"name": "닭"})
+    other = Talk(client, pet["petId"])
+    other.send("no_allergy")
+    assert other.read()["changes"] == []
+    assert verdict(other.dog(db)) == "has"
+
+
+def test_no_allergy_is_not_saved_over_a_newer_allergy(client, db, pet, unsure):
+    said = unsure.say("no_allergy")
+    client.post(f"/api/pets/{pet['petId']}/allergies", json={"name": "닭"})
+    assert unsure.save(said)[0]["status"] == "failed"
+    assert profile(client, pet)["allergyStatus"] == "has"
+    assert verdict(unsure.dog(db)) == "has"
+
+
 def test_save_does_not_overwrite_a_newer_profile(client, db, pet, talk):
     chest = talk.say("chest_cm", value=38)
     client.patch(f"/api/pets/{pet['petId']}", json={"chestCm": 41})
@@ -248,6 +303,7 @@ def test_old_unsaved_values_are_deleted_except_in_this_talk(client, db, pet, tal
         {"kind": "chest_cm", "value": 38, "name": "닭"},
         {"kind": "allergy"},
         {"kind": "allergy", "name": " "},
+        {"kind": "no_allergy", "name": "닭"},
         {"kind": "weight_loss", "value": 4},
         {"kind": "haircut"},
         {"kind": "weight_loss", "happenedOn": str(TODAY + timedelta(days=1))},

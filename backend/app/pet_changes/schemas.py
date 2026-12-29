@@ -11,6 +11,8 @@ Measurement = Literal["neck_cm", "chest_cm", "back_cm", "weight_kg"]
 Kind = Literal[
     "allergy", "neck_cm", "chest_cm", "back_cm", "weight_kg", "weight_loss", "weight_gain"
 ]
+# no_allergy는 "알레르기가 없다"는 말이다. 원료 이름을 빠뜨린 것과 헷갈리지 않게 따로 둔다
+ChangeKind = Literal[Kind, "no_allergy"]
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
@@ -18,7 +20,7 @@ class ChangeInput(StrictModel):
     """대화나 카드에서 확인한 변화. 짐작한 값("40쯤 될걸")은 보내지 않는다."""
 
     session_id: UUID
-    kind: Kind
+    kind: ChangeKind
     value: Positive | None = None  # 치수와 몸무게에만
     name: Words | None = None  # 알레르기 원료에만
     quote: Words
@@ -36,7 +38,7 @@ class ChangeInput(StrictModel):
 class ChangeRead(ApiModel):
     change_id: UUID
     session_id: UUID
-    kind: Kind
+    kind: ChangeKind
     before: float | None  # 저장하면 바뀌는 프로필의 지금 값. 저장한 줄과 치수가 아닌 줄은 null
     value: float | None
     name: str | None
@@ -106,7 +108,7 @@ class RecheckBasis(ApiModel):
     neck_cm: float | None
     chest_cm: float | None
     back_cm: float | None
-    unsaved: list[Kind]  # 아직 프로필에 저장하지 않은 변화
+    unsaved: list[ChangeKind]  # 아직 프로필에 저장하지 않은 변화
     remeasure: list[Measurement]  # 있으면 사이즈 판정이 옛 치수로 나온 것이다
 
 
