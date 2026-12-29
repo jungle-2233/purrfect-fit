@@ -138,6 +138,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     window.scrollTo({ top: 0 }); // 휴대폰에서는 답변이 맨 위에 나온다
     void chat.send(trimmed);
   };
+  const askWeight = () => {
+    setText(current => current.trim() ? current : "방금 몸무게 재 보니 ");
+    inputRef.current?.focus();
+  };
   const startOver = () => {
     chat.clear();
     setText("");
@@ -167,7 +171,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
+            <StageIntro petId={pet?.petId} onAskWeight={askWeight}
+              isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
               onExplore={pet ? chat.openStock : undefined} />
           )}
         </section>
