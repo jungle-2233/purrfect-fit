@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { wearProduct } from "@/entities/product/wornProduct";
 import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
@@ -48,14 +49,24 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
-  const toggleWorn = (productId: string) => onCardAction({ productId, actionLabel: "입혀보기" });
+  const [tappedId, setTappedId] = useState<string | null>(null);
+  const toggleWorn = (productId: string) => {
+    setTappedId(productId);
+    onCardAction({ productId, actionLabel: "입혀보기" });
+  };
+  const takeOff = () => {
+    tryOn.closeFailure();
+    wearProduct(null);
+  };
 
   const found = useFirstProducts(profile);
   const samples = useMemo(() => pickHomeProducts(fetchRecommendations({
     pet, activeConditions: [], categoryTab: "clothes", pinnedIds: [], previousRecommendedIds: [], dismissedMismatchIds: [], scenarioId: "home",
   }), "clothes"), [pet]);
   const clothes = found === "loading" ? [] : found ? pickTab(found, "clothes") : samples;
-  const worn = clothes.find(({ productId }) => productId === wornProductId) ?? null;
+  // 3D 옷이 아직 없으면 바로 벗겨지지만, 누른 옷의 이름과 상품 화면으로 가는 길은 남겨 둔다.
+  const cardId = tryOn.failure ? tappedId : wornProductId;
+  const worn = clothes.find(({ productId }) => productId === cardId) ?? null;
   useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
@@ -117,7 +128,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             </aside>
             <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
-                wornProductId={wornProductId} onTryOn={toggleWorn} />
+                wornProductId={wornProductId} onTryOn={toggleWorn} onTakeOff={takeOff} />
             </div>
           </>
         )}
