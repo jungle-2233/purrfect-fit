@@ -45,6 +45,9 @@ def _linear(rgb: np.ndarray) -> np.ndarray:
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
+_LINEAR = _linear(np.arange(256.0))  # 사진의 색은 256가지뿐이라 미리 계산해 둔다
+
+
 def _hex(linear: np.ndarray) -> str:
     c = np.clip(linear, 0, 1)
     rgb = np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
@@ -68,19 +71,28 @@ def _distance(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm((_lab(a) - _lab(b)) * LAB_WEIGHT))
 
 
-def _light(dog: Dog, pixels: np.ndarray) -> np.ndarray:
+def _mean(pixels: np.ndarray) -> np.ndarray:
+    """점마다 세 색의 평균. pixels.mean(-1)과 답이 같고 몇 배 빠르다"""
+    red, green, blue = np.moveaxis(pixels, -1, 0)
+    return (red + green + blue) / 3
+
+
+def _light(dog: Dog) -> np.ndarray:
     """조명 색과 밝기를 되돌리는 배율(RGB). 기준으로 삼을 밝은 배경이 없으면 1"""
     away = distance_transform_edt(~dog.mask) > 0.02 * max(dog.mask.shape)
-    background = pixels[away]
+    background = _LINEAR[np.asarray(dog.image)[away]]
     if len(background) < 0.05 * dog.mask.size:
         return np.ones(3)
-    luminance = background.mean(1)
-    grey = np.ptp(background, axis=1) < 0.25 * background.max(1)
-    clipped = background.max(1) > 0.97
-    usable = background[grey & ~clipped & (luminance > 0.35)]
+    red, green, blue = background.T
+    most = np.maximum(np.maximum(red, green), blue)
+    least = np.minimum(np.minimum(red, green), blue)
+    grey = most - least < 0.25 * most
+    clipped = most > 0.97
+    usable = background[grey & ~clipped & (_mean(background) > 0.35)]
     if len(usable) < 0.01 * dog.mask.size:
         return np.ones(3)
-    bright = usable[usable.mean(1) >= np.percentile(usable.mean(1), 90)]
+    luminance = _mean(usable)
+    bright = usable[luminance >= np.percentile(luminance, 90)]
     white = np.median(bright, axis=0)
     cast = np.clip(white.mean() / white, 1 / MAX_CAST, MAX_CAST)
     return cast * np.clip(0.9 / white.mean(), 1, MAX_GAIN)
@@ -105,7 +117,7 @@ def _vivid(pixels: np.ndarray) -> np.ndarray:
 
 def _tones(pixels: np.ndarray) -> tuple[float, float] | None:
     """흰 털과 색 있는 털의 평균 채도. 한 가지 색이거나 검은 털이 많으면 None"""
-    luminance = pixels.mean(1)
+    luminance = _mean(pixels)
     bright = np.percentile(luminance, 90)
     lit = _vivid(pixels[luminance > 0.35 * bright])
     if len(lit) < 2 * MIN_PIXELS or (luminance < DARK * bright).mean() > MAX_DARK:
@@ -135,20 +147,24 @@ class _Fur:
     """사진 한 장의 털. 조명을 보정한 색과, 털이 아닌 곳을 뺀 자리를 갖고 있다."""
 
     def __init__(self, dog: Dog):
-        raw = _linear(np.asarray(dog.image, float))
         self.dog = dog
-        self.white: np.ndarray | None = None  # 색 있는 털과 나눈 흰 털의 색
-        self.white_share: float | None = None  # 두 색일 때 흰 털이 차지하는 비율(0~1)
-        self.pixels = raw * _light(dog, raw)
         ys, xs = np.nonzero(dog.mask)
         self.size = float(np.hypot(np.ptp(ys), np.ptp(xs)))
-        self.rows, self.columns = np.indices(dog.mask.shape)
+        # 강아지가 들어가는 네모만 본다. 관절의 자리도 거기에 맞춘다
+        top, left = max(ys.min() - 1, 0), max(xs.min() - 1, 0)
+        part = slice(top, ys.max() + 2), slice(left, xs.max() + 2)
+        self.mask = dog.mask[part]
+        self.points = dog.points - np.array([left, top])
+        self.white: np.ndarray | None = None  # 색 있는 털과 나눈 흰 털의 색
+        self.white_share: float | None = None  # 두 색일 때 흰 털이 차지하는 비율(0~1)
+        self.pixels = _LINEAR[np.asarray(dog.image)[part]] * _light(dog)
+        self.rows, self.columns = np.indices(self.mask.shape)
         # 가장자리는 배경색이 섞이므로 안쪽만 쓴다
-        self.fur = distance_transform_edt(dog.mask) > 0.012 * self.size
-        self.face = float(np.linalg.norm(dog.points[1] - dog.points[2]))
+        self.fur = distance_transform_edt(self.mask) > 0.012 * self.size
+        self.face = float(np.linalg.norm(self.points[1] - self.points[2]))
         for joint in (NOSE, *EYES):
             if dog.scores[joint] > 0.3:
-                self.fur &= ~self.near(dog.points[joint], max(0.02 * self.size, 0.22 * self.face))
+                self.fur &= ~self.near(self.points[joint], max(0.02 * self.size, 0.22 * self.face))
         # 혀나 옷처럼 새빨간 곳
         red, green, blue = np.moveaxis(self.pixels, -1, 0)
         self.fur &= ~((red > 2.2 * green) & (red > 2.2 * blue) & (red > 0.15))
@@ -165,15 +181,20 @@ class _Fur:
         vivid = _vivid(self.pixels)
         self.white_share = self._share(vivid < tones[0], vivid > tones[1])
         self.white = self.color(vivid < tones[0])
-        self.fur &= vivid > tones[1]
+        self.both = self.fur
+        self.fur = self.fur & (vivid > tones[1])
         return True
+
+    def join(self) -> None:
+        """나눴던 털을 다시 합친다."""
+        self.fur, self.white, self.white_share = self.both, None, None
 
     def _share(self, pale: np.ndarray, deep: np.ndarray) -> float | None:
         """검은 털을 뺀 털 가운데 흰 털에 더 가까운 털의 비율. pale, deep은 두 색이 또렷한 자리다.
 
         흰 털에 바닥 색이 비치면 채도만으로는 갈색 털과 헷갈려서 밝기도 함께 본다.
         """
-        luminance = self.pixels.mean(-1)
+        luminance = _mean(self.pixels)
         counted = self.fur & (luminance >= DARK * np.percentile(luminance[self.fur], 90))
         if not (counted & pale).any() or not (counted & deep).any():
             return None
@@ -185,7 +206,11 @@ class _Fur:
         return float((to_white < to_colored).mean())
 
     def near(self, point: np.ndarray, radius: float) -> np.ndarray:
-        return np.hypot(self.columns - point[0], self.rows - point[1]) < radius
+        found = np.zeros(self.mask.shape, bool)
+        x, y = point
+        part = tuple(slice(max(int(at - radius), 0), max(int(at + radius) + 2, 0)) for at in (y, x))
+        found[part] = np.hypot(self.columns[part] - x, self.rows[part] - y) < radius
+        return found
 
     def sees(self, *joints: int, score: float = 0.5) -> bool:
         return bool(self.dog.scores[list(joints)].min() >= score)
@@ -195,7 +220,7 @@ class _Fur:
         found = self.pixels[self.fur if area is None else self.fur & area]
         if len(found) < MIN_PIXELS:
             return None
-        luminance = found.mean(1)
+        luminance = _mean(found)
         low, high = np.percentile(luminance, LIT)
         lit = np.median(found[(luminance >= low) & (luminance <= high)], axis=0)
         if self.white is None:
@@ -206,7 +231,7 @@ class _Fur:
 
     def areas(self, view: str) -> dict[str, np.ndarray]:
         """이 사진에서 믿고 고를 수 있는 부위의 자리"""
-        points, found = self.dog.points, {}
+        points, found = self.points, {}
         eyes = points[list(EYES)].mean(0)
         if self.sees(NOSE, *EYES, score=0.6) and self.face > 0.03 * self.size:
             found["head"] = self.near(eyes - (points[NOSE] - eyes) * 0.8, self.face * 0.8)
@@ -222,7 +247,7 @@ class _Fur:
             between = (self.columns > min(shoulders[0], hips[0])) & (
                 self.columns < max(shoulders[0], hips[0])
             )
-            trunk = np.where(self.dog.mask & between, self.rows, 10**6).min(0)
+            trunk = np.where(self.mask & between, self.rows, 10**6).min(0)
             found["back"] = between & (self.rows < trunk + 0.08 * self.size)
         if view != "back" and self.sees(*PAWS):
             paws = [self.near(points[paw], 0.05 * self.size) for paw in PAWS]
@@ -245,8 +270,8 @@ def _belly(dog: Dog, base: np.ndarray) -> tuple[np.ndarray | None, str | None]:
     if dog.scores[list(SHOULDERS + HIPS)].min() < 0.3:
         return None, "배 사진에서 배의 위치를 찾지 못함"
     fur = _Fur(dog)
-    shoulders = dog.points[list(SHOULDERS)].mean(0)
-    hips = dog.points[list(HIPS)].mean(0)
+    shoulders = fur.points[list(SHOULDERS)].mean(0)
+    hips = fur.points[list(HIPS)].mean(0)
     middle, reach = (shoulders + hips) / 2, np.linalg.norm(shoulders - hips) * 0.4
     area = fur.near(middle, max(reach, 0.08 * fur.size))
     here = fur.fur & area
@@ -286,7 +311,8 @@ def read_colors(
     if two_tone:  # 두 색으로 나뉘지 않은 사진은 흰 털이 섞여 있으므로 쓰지 않는다
         furs = {view: fur for view, fur in furs.items() if view in split}
     elif split:
-        furs = {view: _Fur(dogs[view]) for view in furs}
+        for view in split:
+            furs[view].join()
     bodies = {view: color for view, fur in furs.items() if (color := fur.color()) is not None}
     if not bodies:
         return colors, None, dict.fromkeys(KEYS, "온몸 털이 보이는 사진(정면, 옆, 뒤)이 없음")

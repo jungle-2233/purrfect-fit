@@ -12,6 +12,7 @@ from skimage import measure
 from . import anydog, shape
 from .cam import best_camera, proj, projs, start, turn, turns
 from .shape import fold, length, shift, smin, step, together
+from .stopping import check
 from .table import T
 
 log = logging.getLogger(__name__)
@@ -586,6 +587,7 @@ def fit(job):
             for y in (-50, -18, 0, 18, 50) if two else (sd * 55, sd * 90):
                 for p in (-18, 8, 34):
                     for r in (r0,) if two else (r0 - 15, r0 + 15):
+                        check()
                         s = best_camera(
                             lambda C: np.c_[
                                 pts(C, o),
@@ -736,6 +738,7 @@ def fit(job):
         last = [None, None, None]
 
         def res(x):
+            check()
             put(x)
             r, spot = [], []
             for i, k in enumerate(names):

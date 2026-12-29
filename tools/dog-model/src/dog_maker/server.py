@@ -21,6 +21,7 @@ from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated
 
@@ -151,8 +152,11 @@ def _make(job: Job) -> None:
         make_dog,
     )
 
+    steps = []
+
     def on_step(step: str) -> None:
         job.step = step
+        steps.append((step, time.time()))
 
     try:
         while job.status != "done":
@@ -163,6 +167,7 @@ def _make(job: Job) -> None:
                 if job.weight_kg == weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
                     _save(job.ids, data)
                     job.status = "done"
+                    _log_time(job, steps)
     except Stopped:
         with lock:
             if job.is_wanted:  # 비켜 준 것이다. 다시 차례가 오면 하던 데부터 이어서 만든다
@@ -175,6 +180,13 @@ def _make(job: Job) -> None:
     except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
         log.error("3D를 만들다 실패함: %s", type(error).__name__)
         job.status, job.reason = "failed", "error"
+
+
+def _log_time(job: Job, steps: list[tuple[str, float]]) -> None:
+    """어디서 오래 걸렸는지 서버 로그에 한 줄로 남긴다"""
+    parts = [f"{step} {after - at:.1f}" for (step, at), (_, after) in pairwise(steps)]
+    took = time.time() - job.made
+    log.info("3D를 만듦: 사진 %d장, 맡은 뒤 %.0f초 (%s)", len(job.photos), took, ", ".join(parts))
 
 
 def _clean() -> None:

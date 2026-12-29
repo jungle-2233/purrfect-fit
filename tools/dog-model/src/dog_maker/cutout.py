@@ -1,4 +1,4 @@
-"""사진에서 목줄을 뺀 강아지만 오려 내고, 작은 칸마다의 특징(DINOv2)을 본다. 3D가 없어도 되는 일이라 사진을 고를 때 미리 해 둔다."""
+"""사진에서 목줄을 뺀 강아지만 오려 내고, 작은 칸마다의 특징(DINOv2)을 본다. 3D가 없어도 되는 일이라 얼굴과 몸을 만드는 동안 옆에서 해 둔다(later)."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,21 +34,21 @@ def box_of(mask):
     return int(cx - s / 2), int(cy - s / 2), int(cx + s / 2), int(cy + s / 2)
 
 
+def crop_mask(mask, side, box):
+    """강아지인 자리를 네모만큼 잘라 한 변을 side로 맞춘다"""
+    inside = Image.new("L", (box[2] - box[0],) * 2)
+    inside.paste(Image.fromarray((mask * 255).astype(np.uint8)), (-box[0], -box[1]))
+    return np.asarray(inside.resize((side, side))) > 128
+
+
 def crop(image, mask, side, box=None):
     """배경을 회색으로 지우고 네모만큼 잘라 한 변을 side로 맞춘다 → (그림, 강아지인 자리, 네모)"""
     box = box or box_of(mask)
-    width = box[2] - box[0]
     pixels = np.array(image)
     pixels[~mask] = 205
-    cut = Image.new("RGB", (width, width), (200, 200, 200))
+    cut = Image.new("RGB", (box[2] - box[0],) * 2, (200, 200, 200))
     cut.paste(Image.fromarray(pixels), (-box[0], -box[1]))
-    inside = Image.new("L", cut.size)
-    inside.paste(Image.fromarray((mask * 255).astype(np.uint8)), (-box[0], -box[1]))
-    return (
-        cut.resize((side, side), Image.LANCZOS),
-        np.asarray(inside.resize((side, side))) > 128,
-        box,
-    )
+    return cut.resize((side, side), Image.LANCZOS), crop_mask(mask, side, box), box
 
 
 def _find_collar(mask, seen, inside, box):
@@ -62,7 +62,8 @@ def _find_collar(mask, seen, inside, box):
     return (np.asarray(whole) > 127) & mask
 
 
-def cut_out(dog: Dog) -> Cutout:
+def cut_out(dog: Dog, turn: bool) -> Cutout:
+    """turn: 어느 쪽이 위인지 몰라 네 방향으로 돌려 봐야 하는지"""
     image = dog.image
     mask = np.asarray(Image.fromarray(dog.mask).resize(image.size, Image.NEAREST)) > 0
     mask = nd.binary_fill_holes(nd.binary_opening(mask, iterations=2))
@@ -71,10 +72,13 @@ def cut_out(dog: Dog) -> Cutout:
     collar = _find_collar(mask, seen, inside, box)
     if collar.sum() > 40:
         mask = mask & ~collar
-    return Cutout(image, mask, {0: box}, {0: short(seen)})
+    cutout = Cutout(image, mask, {0: box}, {0: short(seen)})
+    if turn:
+        _look_turned(cutout)
+    return cutout
 
 
-def look_turned(cutout: Cutout) -> None:
+def _look_turned(cutout: Cutout) -> None:
     """눈과 코를 못 찾은 사진(누운 배 사진 등)은 어느 쪽이 위인지 몰라 네 방향으로 돌려 본다"""
     for turn in range(4):
         cut, inside, cutout.box[turn] = crop(

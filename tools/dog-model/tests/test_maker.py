@@ -18,11 +18,12 @@ from unittest import mock
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter
 
 from dog_look import models
 from dog_maker import bake, cam, known_dogs, maker, paint, read_photos, rig, server, shape
 from dog_maker.anydog import Any
+from dog_maker.later import Later, urgent
 from dog_maker.memory import in_pieces
 from dog_maker.stopping import Stopped, check, stop_when
 from dog_maker.table import T
@@ -138,6 +139,24 @@ class BodyColor(unittest.TestCase):
         color[:60] = np.log(0.05)  # 위쪽이 다 검은 다리는 그대로 둔다
         half = paint.clear_shade(color, at, np.full(120, 0.7))
         np.testing.assert_allclose(half[:36], color[:36])
+
+    def test_looking_only_around_the_dog_does_not_change_the_answer(self):
+        """강아지 둘레만 잘라 계산해도, 사진 끝에 걸친 강아지까지 전체로 한 것과 끝자리까지 같다"""
+        y, x = np.mgrid[:200, :260]
+        pixels = np.random.default_rng(0).integers(0, 256, (200, 260, 3), np.uint8)
+        for left, top in ((130, 90), (15, 190)):
+            mask = np.hypot(x - left, y - top) < 40
+            np.testing.assert_array_equal(paint.depth(mask), distance_transform_edt(mask))
+            np.testing.assert_array_equal(paint.inner(mask, 3), binary_erosion(mask, iterations=3))
+            inner = binary_erosion(mask, iterations=3).astype(float)
+            light = np.log(paint.rgb(pixels) @ paint.LUM + 0.004) * inner
+            wide = max(3.0, mask.sum() ** 0.5 / 70)
+            fine, rough = (
+                gaussian_filter(light, t) / np.maximum(gaussian_filter(inner, t), 1e-3)
+                for t in (wide / 5, wide)
+            )
+            whole = np.median(np.abs(fine - rough)[inner > 0]) / 0.6745
+            self.assertEqual(paint.strands_contrast(pixels, mask), whole)
 
     def test_white_tail_tip_is_seen_behind_the_hip(self):
         y, x = np.mgrid[:300, :400]
@@ -273,7 +292,7 @@ class Weight(unittest.TestCase):
             step("face")
             self.made.append(job.weight_kg)
             meanwhile()
-            step("body")
+            check()  # 단계 사이뿐 아니라 계산하는 도중에도 알아챈다
             return f"{job.weight_kg}".encode()
 
         with mock.patch.object(maker, "_make", fake):
@@ -330,6 +349,17 @@ class Stopping(unittest.TestCase):
             self.assertEqual(done.count(name), 1, name)
         self.assertEqual(job.begun, {})
 
+    def test_work_on_the_side_is_told_to_stop_and_not_waited_for(self):
+        ended = threading.Event()
+
+        def work(is_over):
+            is_over.wait(5)
+            ended.set()
+
+        with self.assertRaises(Stopped), maker._aside(work):
+            raise Stopped
+        self.assertTrue(ended.wait(5))
+
 
 class Photos(unittest.TestCase):
     def test_same_photo_is_seen_once_even_at_the_same_time(self):
@@ -364,6 +394,24 @@ class Photos(unittest.TestCase):
                 models.use_idle_cores()
             models.use_idle_cores()
         self.assertEqual([call.args[0] for call in cores.call_args_list], [2, 1, 2])
+
+    def test_photos_are_read_before_the_work_put_off(self):
+        done = []
+        self.enterContext(mock.patch("dog_maker.later.CORES", 2))  # 서버처럼 코어가 둘일 때
+        with urgent():
+            later = Later(lambda: done.append("later"))
+            time.sleep(0.1)
+            done.append("photo")
+        for _ in range(100):
+            if len(done) > 1:
+                break
+            time.sleep(0.02)
+        later()
+        self.assertEqual(done, ["photo", "later"])  # 뒤에서 이미 했으면 다시 하지 않는다
+
+    def test_work_put_off_is_done_at_once_when_the_answer_is_needed(self):
+        with urgent():
+            self.assertEqual(Later(lambda: "cut")(), "cut")
 
     def test_standing_dog_is_told_from_a_turned_one(self):
         """돌아간 사진을 바로 섰다고 보면 배 사진의 털이 엉뚱한 자리에 칠해진다."""
