@@ -78,13 +78,15 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
   );
 
   const isWorn = productId !== null && worn?.productId === productId; // 고른 옷을 이미 입었는지. 아직이면 색상과 사이즈는 앞 옷의 것이다
+  const verdict = isWorn ? worn.verdict : null; // 다른 옷을 불러오는 동안에는 앞 옷의 판정을 보여 주지 않는다
   return {
     outfit,
     productId,
     colors: worn?.clothes ?? [],
     color: cloth?.color ?? null,
-    /** 추천 사이즈 안내. 다른 옷을 불러오는 동안에는 앞 옷의 안내를 보여 주지 않는다. */
-    sizeText: worn?.productId === productId ? sizeText(worn?.verdict ?? null) : null,
+    verdict,
+    /** 추천 사이즈 안내 */
+    sizeText: sizeText(verdict),
     /** 고른 옷을 아직 불러오는 중인지. 그동안 outfit은 앞에 입은 옷이다. */
     isLoading: productId !== null && worn?.productId !== productId,
     /** 옷을 불러오거나 입히는 중인지. 처음 입히면 몇 초 걸린다. */

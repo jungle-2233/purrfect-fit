@@ -17,10 +17,13 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
   /** 넘기면 벗기기 버튼을 보여 준다. */
   onTakeOff?: () => void;
 }) {
-  const { colors, color, sizeText } = tryOn;
+  const { colors, color, verdict, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
   const multi = hasTryOnColors(worn.productId);
-  const { products: [product], ready, error, retry } = useProducts(multi ? [worn.productId] : []);
+  const { products: [product], ready: hasDetail, error: detailError, retry } = useProducts([worn.productId]);
+  // 색상이 하나인 옷은 상품 정보를 기다리지 않고 담을 수 있다
+  const ready = !multi || hasDetail;
+  const error = multi && detailError;
   const saleOption = !outfit || !ready ? "" : product ? wornOption(product, color, outfit.sizeLabel)
     : multi ? "" : outfit.sizeLabel;
   const name = worn.name.replaceAll("\n", " ");
@@ -56,7 +59,8 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
             })}
           </div>
           <p role="status" className="-mt-1.5 break-keep text-[14px] leading-[1.5] text-foreground-muted empty:hidden">
-            <SizeNote worn={worn} petName={petName} sizeText={sizeText} isGuessed={outfit.item.sizesGuessed} />
+            {verdict && !hasDetail && !sizeText?.reason ? "\u00a0" // 상품 정보가 있어야 정할 수 있는 문구만 기다린다. 아래 버튼이 움직이지 않게 자리를 둔다
+              : <SizeNote verdict={verdict} product={product} petName={petName} isGuessed={outfit.item.sizesGuessed} />}
           </p>
           {colors.length > 1 && (
             <div role="group" aria-label="입혀볼 색상" className="flex flex-wrap gap-2.5">
