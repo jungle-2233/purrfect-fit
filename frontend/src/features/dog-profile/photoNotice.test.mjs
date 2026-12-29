@@ -101,6 +101,7 @@ async function registerWithLeftFailed() {
   hook();
   await settle();
   hook().setField("name", "콩이");
+  hook().setField("weightKg", "4.25");
   hook().setField("images", [{ angle: "front", imageUrl: photo("f") }, { angle: "left", imageUrl: photo("l") }]);
   server.broken = ["left"];
   await hook().save();
@@ -173,6 +174,11 @@ test("모두 저장되면 처음 등록한 직후에 등록했다고만 알린�
   hook();
   await settle();
   hook().setField("name", "콩이");
+  hook().setField("weightKg", "4.25");
+  await hook().save();
+  assert.equal(server.pet, null); // 정면 사진이 없으면 등록하지 않는다
+  assert.match(hook().photos.errors.front, /꼭 필요한 사진/);
+  hook().setField("images", [{ angle: "front", imageUrl: photo("f") }]);
   await hook().save();
   assert.deepEqual(notices(), ["등록했어요. 여기서 언제든 고칠 수 있어요."]);
 });
