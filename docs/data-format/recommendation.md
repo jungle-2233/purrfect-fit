@@ -9,6 +9,16 @@
 아래 제안과 다르면 이쪽이 기준입니다.
 
 - 추천 결과는 DB에 저장하지 않고 계산합니다(`backend/AGENTS.md`).
+- `POST /api/pet-agent/turns`가 AI나 DB 문제로 실패하면 503과 `{ detail, code }`를 줍니다. `detail`은 화면에 보여 줄 말이고 `code`는 실제 원인입니다. 자세한 오류는 서버 로그에 남깁니다.
+
+  | `code` | 뜻 |
+  | --- | --- |
+  | `rate_limited` | AI 서비스가 429로 거절했다. 사용량이나 요청 속도 제한을 넘었다 |
+  | `unconfigured` | AI 키나 모델 이름이 설정되지 않았다 |
+  | `timeout` | AI가 시간 안에 답하지 않았다 |
+  | `validation_error` | AI의 답이 정한 형식과 맞지 않았다 |
+  | `provider_error` | 그 밖의 AI 오류. 틀린 키, AI 서버 장애, 한 턴의 호출 한도 초과도 여기에 들어간다 |
+  | `database_error` | DB를 읽거나 저장하지 못했다 |
 
 ## ✅ 펫 에이전트 채팅 시연: 여유가 큰 의류 비교
 
