@@ -25,8 +25,10 @@ interface OrderedDogProps {
 
 /** 3D 옷이 있는 첫 상품. 없으면 null */
 async function findWorn(items: Item[]): Promise<Worn | null> {
-  for (const { productId, name, option } of items) {
-    const found = await fetchProductClothes(productId).catch(() => null);
+  // 한꺼번에 조회하고, 주문한 순서대로 답을 확인한다.
+  const answers = items.map(({ productId }) => fetchProductClothes(productId).catch(() => null));
+  for (const [index, { name, option }] of items.entries()) {
+    const found = await answers[index];
     const outfit = found && orderedOutfit(found.clothes, option);
     if (outfit) return { name, outfit };
   }

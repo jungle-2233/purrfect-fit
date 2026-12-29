@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import type { DeliveryAddress } from "@/entities/order/storage";
 import { fetchAddresses } from "../api";
 import { payments, sampleDelivery } from "../checkout";
@@ -45,6 +46,8 @@ function DeliveryPlace({ userId }: { userId: string }) {
   ];
   const selected = places.find(place => place.key === selection)?.delivery;
   const open = editing || !selected;
+  // 브라우저가 오류 안내를 띄우기 전에 칸이 보여야 해서 바로 펼친다.
+  const openFields = () => flushSync(() => setEditing(true));
 
   return (
     <>
@@ -78,7 +81,7 @@ function DeliveryPlace({ userId }: { userId: string }) {
             return (
               <label key={field.name} className={`min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
                 <span className="mb-1.5 block">{label}</span>
-                <input {...input} className={control} defaultValue={selected?.[field.name]} onInvalid={() => setEditing(true)} />
+                <input {...input} className={control} defaultValue={selected?.[field.name]} onInvalid={openFields} />
               </label>
             );
           })}
