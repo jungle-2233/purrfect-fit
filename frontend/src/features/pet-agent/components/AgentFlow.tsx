@@ -20,6 +20,7 @@ import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
+import { PageProfile } from "../pageProfile";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
@@ -44,7 +45,7 @@ export function AgentFlow() {
   const profile = useDogProfile();
   const petId = profile.status === "ready" ? profile.dog?.petId : null;
   const start = useWorkspaceStart(profile.status === "loading" ? undefined : petId ?? null);
-  return <Flow key={start.key} owner={start.owner} profile={profile} />;
+  return <PageProfile value={profile}><Flow key={start.key} owner={start.owner} profile={profile} /></PageProfile>;
 }
 
 function useCartApproval(owner: string | null) {

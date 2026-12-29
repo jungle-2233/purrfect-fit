@@ -11,7 +11,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { fetchProductClothes } = await import("./api.ts");
+const { fetchProductClothes, lastClothes } = await import("./api.ts");
 const { askVerdict, lastVerdict } = await import("./verdicts.ts");
 
 const answer = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -32,11 +32,14 @@ test("다 만들어진 옷은 10분 동안 다시 묻지 않고, 만드는 중�
   const cloth = { color: "", hex: "#ffffff", item: { name: "옷" }, textureUrl: "https://s3/a.webp?signature=1" },
     asked = listen(t, () => answer({ status, clothes: status === "ready" ? [cloth] : [] }));
   assert.equal((await fetchProductClothes("new")).isMaking, true);
+  assert.equal(lastClothes("new"), null, "아직 없는 옷은 받아 둔 것으로 치지 않는다");
   status = "ready";
   assert.equal((await fetchProductClothes("new")).clothes.length, 1);
   assert.equal((await fetchProductClothes("new")).clothes[0].item.textureUrl, cloth.textureUrl);
   assert.equal(asked.length, 2);
+  assert.equal(lastClothes("new")[0].item.textureUrl, cloth.textureUrl);
   t.mock.timers.tick(10 * 60_000);
+  assert.equal(lastClothes("new"), null);
   await fetchProductClothes("new");
   assert.equal(asked.length, 3, "그림의 주소가 닫히기 전에 새로 받는다");
 });

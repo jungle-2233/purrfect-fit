@@ -23,6 +23,16 @@ export function createUserView(element, controls, onChange) {
 
   return {
     get zoom() { return zoom; },
+    /** 처음 배율로 돌린다. 돌려받은 함수를 부르면 보던 배율로 돌아간다. */
+    restart() {
+      const seen = wanted;
+      const set = (scale) => {
+        zoom = wanted = scale;
+        angle = null; // 카메라가 옮겨진 것을 돌린 것으로 세지 않게
+      };
+      set(1);
+      return () => set(seen);
+    },
     /** 한 장면만큼 나아간다. turn = 강아지가 도는 빠르기(도/초), grow = 커지는 빠르기(초당 배율의 로그) */
     step(seconds, instant) {
       const before = zoom;

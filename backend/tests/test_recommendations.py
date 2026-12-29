@@ -3324,6 +3324,28 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
     }
 
 
+def test_first_products_put_clothes_with_enough_reviews_first(client, db, first_screen_pet):
+    def add(name, reviews, *, sizes=(27, 40, 30), source="collected"):
+        product_id = _add_product(db, name, "clothes", sizes=sizes, made=True)
+        # 몸무게가 달라도 센다. 이 아이와 비슷한 아이만 세면 대부분 3개가 안 된다
+        db.add_all(
+            Review(product_id=product_id, source=source, rating=1, weight_kg=20)
+            for _ in range(reviews)
+        )
+        db.commit()
+
+    add("없음", 0)
+    add("2개", 2)
+    add("예시만 9개", 9, source="example")
+    add("3개", 3)
+    add("목을 모르는 5개", 5, sizes=(None, 40, 30))
+    add("안 맞는 9개", 9, sizes=(15, 22, 15))
+
+    names = [item["name"] for item in _first_products(client, first_screen_pet.id)]
+    assert names[:2] == ["목을 모르는 5개", "3개"]
+    assert set(names[2:]) == {"없음", "2개", "예시만 9개"}
+
+
 def test_first_products_show_only_dressable_clothes(client, db, first_screen_pet):
     fit = (27, 40, 30)
     remade, failed, prepared, _ = [

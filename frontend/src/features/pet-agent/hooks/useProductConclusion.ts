@@ -1,11 +1,13 @@
+import { useContext } from "react";
 import { toMemberDog } from "@/entities/pet/memberDog";
-import { useDogProfile } from "@/entities/pet/useDogProfile";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
 import { categoryName, type PurchaseProduct } from "@/entities/product/api";
-import { useSizeVerdict } from "@/entities/product/useSizeVerdict";
+import { useSizeVerdict, type SizeVerdictState } from "@/entities/product/useSizeVerdict";
 import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { useProductReviews } from "@/entities/review/useProductReviews";
+import { PageProfile } from "../pageProfile";
 import { legPoint, reviewPoint, sizeConclusion, sizeInUse, snackConclusion, summaryPoints, type Conclusion } from "../productConclusion";
+import { lastVerdict } from "../try-on/verdicts";
 
 // 간식 판정 API가 받는 분류
 const EDIBLE = ["food", "snack", "health"].map(categoryName);
@@ -14,11 +16,15 @@ export type ConclusionState = Conclusion & { role?: "status" | "alert" };
 
 /** 상품 창의 결론, 추천 사이즈, 결론에서 말하는 사이즈의 판정. sizeId는 직접 고른 사이즈이고, 아직 고르지 않았으면 undefined다. */
 export function useProductConclusion(item: PurchaseProduct, sizeId: string | null | undefined): { conclusion: ConclusionState; recommendedSizeId: string | null; size?: SizeVerdict } {
-  const profile = useDogProfile();
-  const dog = profile.status === "ready" && profile.dog ? toMemberDog(profile.dog) : null;
+  const profile = useContext(PageProfile);
+  const pet = profile.status === "ready" ? profile.dog : null;
+  const dog = pet && toMemberDog(pet);
   const isSized = item.option === "사이즈";
   const isEdible = EDIBLE.includes(item.category);
-  const size = useSizeVerdict(isSized && profile.status === "ready" ? profile.dog : null, item.productId);
+  const asked = useSizeVerdict(isSized ? pet : null, item.productId);
+  // 입혀 보려고 받아 둔 판정이 있으면 먼저 보여 주고, 새 판정이 오면 바꾼다.
+  const known = isSized && pet && asked.status !== "ready" ? lastVerdict(pet, item.productId) : undefined;
+  const size: SizeVerdictState = known ? { status: "ready", verdict: known } : asked;
   const snack = useSnackVerdicts(isEdible ? dog : null, isEdible ? [item.productId] : [])?.[item.productId];
   const reviews = useProductReviews(item.productId, dog?.petId ?? null);
 
