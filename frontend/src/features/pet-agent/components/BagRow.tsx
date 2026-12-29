@@ -1,0 +1,66 @@
+import { AssetImage } from "@/components/AssetImage";
+import { won } from "@/entities/cart/cart";
+import { productImage } from "@/entities/product/api";
+import { cardReasons } from "../recommendationPanel";
+import type { ShoppingProduct } from "../types";
+import { ProductDialogButton } from "./ProductDialog";
+
+const ACTION = "min-h-11 flex-1 rounded-full px-3 text-center! text-[14px] font-bold transition";
+
+interface BagRowProps {
+  item: ShoppingProduct;
+  petId: string;
+  needsCheck?: boolean;
+  isWorn: boolean;
+  onTryOn: () => void;
+  /** 없으면 고를 수 없는 옷이다 */
+  pick?: { isPicked: boolean; toggle: () => void };
+}
+
+/** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
+export function BagRow({ item, petId, needsCheck = false, isWorn, onTryOn, pick }: BagRowProps) {
+  const sizeId = item.size.recommendedSizeId;
+  const notes = cardReasons(item, needsCheck);
+  const query = {
+    petId,
+    ...(sizeId ? { sizeId } : {}),
+    ...(needsCheck ? { check: "1", checkAction: notes.join(" ") } : {}),
+  };
+
+  return (
+    <li className={`relative flex flex-col gap-3 rounded-[22px] p-3 transition ${pick?.isPicked ? "bg-white" : "bg-white/55"}`}>
+      <div className="flex gap-3">
+        <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
+        <div className={`flex min-w-0 flex-1 flex-col gap-1 ${pick ? "pr-9" : ""}`}>
+          <p className="text-[14px] font-bold leading-[1.35] text-foreground">{item.name}</p>
+          {notes.map((note) => (
+            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
+          ))}
+          <p className="mt-auto text-[15px] font-bold tabular-nums">{won(item.price)}</p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        {/* 3D로 입혀 볼 수 있는 것은 옷뿐이다. 나머지는 상세보기만 넓게 보여 준다. */}
+        {item.category === "clothes" && (
+          <button type="button" aria-pressed={isWorn} aria-label={`${item.name} ${isWorn ? "벗기기" : "입혀보기"}`} onClick={onTryOn}
+            className={`${ACTION} ${isWorn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand hover:opacity-80"}`}>
+            {isWorn ? "벗기기" : "입혀보기"}
+          </button>
+        )}
+        <ProductDialogButton productId={item.productId} query={query} className={`${ACTION} bg-surface-muted text-brand hover:bg-brand-soft`}>
+          <span className="sr-only">{item.name} </span>상세보기
+        </ProductDialogButton>
+      </div>
+      {pick && (
+        <label className="absolute top-0 right-0 flex size-12 cursor-pointer items-center justify-center">
+          <span className="sr-only">{item.name} 담을 상품으로 고르기</span>
+          <input type="checkbox" checked={pick.isPicked} onChange={pick.toggle}
+            className="peer size-[26px] cursor-pointer appearance-none rounded-full border-2 border-brand/30 bg-white transition checked:border-brand checked:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
+          <svg aria-hidden viewBox="0 0 18 18" className="pointer-events-none absolute hidden size-[16px] text-white peer-checked:block" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m3.5 9.5 3.6 3.6 7.4-8" />
+          </svg>
+        </label>
+      )}
+    </li>
+  );
+}

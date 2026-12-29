@@ -20,3 +20,10 @@ export function optionToAdd(options: ProductOption[], sizeId: string | null): Pr
   const matches = sizeId === null ? [] : options.filter((option) => option.sizeId === sizeId);
   return matches.length === 1 && matches[0].stock > 0 ? matches[0] : null;
 }
+
+/** 담아 둔 금액에 고른 상품을 더했을 때 무료배송까지 남은 금액과 채운 비율 */
+export function bagTotal(inCart: number, chosen: Pick<ShoppingProduct, "price">[], freeShipping: number) {
+  const picked = chosen.reduce((sum, { price }) => sum + price, 0);
+  const total = inCart + picked;
+  return { inCart, picked, total, remaining: Math.max(0, freeShipping - total), percent: Math.min(100, (total / freeShipping) * 100) };
+}
