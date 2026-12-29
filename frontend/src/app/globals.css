@@ -127,4 +127,10 @@ body {
     animation-timeline: scroll(self), scroll(self);
     animation-range: 0 32px, calc(100% - 32px) 100%;
   }
+
+  /* 흐림이 포커스 테두리까지 지우지 않게 한다. */
+  .scroll-fade:focus-visible {
+    mask-image: none;
+    outline-offset: -2px;
+  }
 }

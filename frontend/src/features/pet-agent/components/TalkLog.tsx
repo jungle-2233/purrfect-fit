@@ -42,8 +42,9 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
 
   /** 카드는 답변보다 늦게 뜬다. 답변부터 보이게 맞춰 카드가 아래에 숨지 않게 한다. */
   function showReply() {
-    const fade = 32; // scroll-fade가 흐리는 높이. 답변 첫 줄이 흐려지지 않게 그만큼 내려 둔다.
     if (!viewport.current || !reply.current) return;
+    // 답변 첫 줄이 흐려지지 않게 scroll-fade가 정한 높이만큼 내려 둔다.
+    const fade = parseFloat(getComputedStyle(viewport.current).scrollPaddingTop) || 0;
     viewport.current.scrollTop += reply.current.getBoundingClientRect().top - viewport.current.getBoundingClientRect().top - fade;
   }
 
