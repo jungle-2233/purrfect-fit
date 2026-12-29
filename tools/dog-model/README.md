@@ -185,6 +185,7 @@ uv run --no-project python -m dog_maker.server
 켜면 AI를 미리 불러온다. 약 25초 걸리고, 그 사이에 온 부탁은 준비가 끝나는 대로 만든다.
 메모리는 사진 3장에 최대 약 4.4GB, 5장에 약 4.8GB, 세 명이 함께 만들 때 약 4.9GB다. (리눅스에서 잰 값) 이 가운데 약 3GB는 읽어 둔 모델 파일이고, 메모리가 모자라면 컴퓨터가 알아서 비운다.
 화면은 `/api/dog-maker`로 부르고, Next.js가 이 서버로 넘긴다. 주소는 `frontend/.env.local`의 `DOG_MAKER_URL`로 바꾼다.
+만드는 동안 화면은 `/sticker`가 준 그림을 종이처럼 돌려 보여 준다.
 켜져 있지 않거나 실패하면 화면은 `dog_look`이 고른 비슷한 강아지를 그대로 보여 준다.
 
 | 주소 | 하는 일 |
@@ -192,6 +193,7 @@ uv run --no-project python -m dog_maker.server
 | `POST /dogs` | `{"images": [{"angle": "front", "imageUrl": "data:image/jpeg;base64,..."}], "weightKg": 5.2}`를 받아 `{"id": "..."}`를 준다. 사진과 몸무게가 같으면 같은 번호다. 사진을 고르는 화면은 `draftId`(그 화면의 이름표)와 `isEarly`(아직 기다리는 사람이 없으면 `true`)도 보낸다 |
 | `DELETE /drafts/{draftId}` | 화면에서 사진을 바꾸거나 지웠을 때 부른다. 그 화면의 사진으로 하던 일을 바로 멈춘다 |
 | `POST /photos` | 사진 한 장(`{"angle": "front", "imageUrl": "data:..."}`)을 미리 읽어 둔다. 바로 202로 답하고 결과는 주지 않는다 |
+| `POST /sticker` | 3D를 만드는 동안 보여 줄 그림. `/look`과 같은 형식으로 사진을 받아, 강아지만 오려 흰 테두리를 두른 투명 WebP를 준다. 정면에서 몸이 잘렸으면 다 나온 옆모습을 쓴다. 이미 읽은 사진이면 AI를 다시 돌리지 않는다 |
 | `POST /look` | 비슷한 강아지를 고른다. 위의 사진 읽는 서버와 같다 |
 | `GET /dogs/{id}` | `status`가 `waiting`, `working`, `done`, `failed`, `old` 가운데 하나. `old`는 만드는 방법을 고치기 전에 만든 파일만 있다는 뜻이다 |
 | `GET /dogs/{id}/dog.bin` | 다 만든 파일 (약 5MB) |

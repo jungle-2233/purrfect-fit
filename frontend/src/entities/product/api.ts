@@ -72,9 +72,16 @@ export function listProducts(q: string, category: string, sort: Sort, page: numb
   return apiRequest<ProductPage>(`/api/products?${params}`, request);
 }
 
-export function getProduct(id: string, signal?: AbortSignal) {
-  return apiRequest<ProductDetail>(`/api/products/${encodeURIComponent(id)}`, { ...request, signal });
+const received = new Map<string, ProductDetail>();
+
+export async function getProduct(id: string, signal?: AbortSignal) {
+  const product = await apiRequest<ProductDetail>(`/api/products/${encodeURIComponent(id)}`, { ...request, signal });
+  if (typeof window !== "undefined") received.set(id, product); // 서버에서는 여러 사람이 함께 쓰는 메모리라 쌓지 않는다
+  return product;
 }
+
+/** 이 브라우저에서 앞서 받은 상품 정보. 가격과 재고가 바뀌었을 수 있어, 새로 받는 동안 화면을 먼저 채우는 데만 쓴다. */
+export const lastProduct = (id: string) => received.get(id);
 
 // 상품 상세와 구매 화면은 같은 옵션 가격·재고를 사용한다.
 export function purchaseProduct(data: ProductDetail) {

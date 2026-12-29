@@ -6,7 +6,7 @@ from itertools import chain, zip_longest
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.pets import service as pets
@@ -14,6 +14,7 @@ from app.pets.schemas import PetRead
 from app.product_models.models import ProductModel
 from app.products.schemas import ProductDetail
 from app.recommendations.ports import (
+    MIN_REVIEW_SAMPLE,
     PART_LABELS,
     ProductRecord,
     build_db_ports,
@@ -28,6 +29,7 @@ from app.recommendations.schemas import (
     ProductTab,
 )
 from app.recommendations.service import evaluate_products, has_disliked_feature
+from app.reviews.models import Review
 from app.size_verdicts.service import judge_product
 from app.snack_verdicts.service import EDIBLE
 
@@ -68,6 +70,9 @@ def get_first_screen(
     by_tab["clothes"] = _pick_fitting(
         [item for item in by_tab["clothes"] if item.product_id in dressable], details, pet
     )
+    counts = _review_counts(db, [item.product_id for item in by_tab["clothes"]])
+    # 후기가 넉넉한 옷을 많은 순서로 앞에 둔다. 나머지는 위에서 정한 순서 그대로 뒤에 둔다
+    by_tab["clothes"].sort(key=lambda item: -counts.get(item.product_id, 0))
     by_tab["gear"] = _mix_categories(by_tab["gear"])
 
     return FirstScreenView(
@@ -102,6 +107,18 @@ def _pick_fitting(
         return items
     fits = {item.product_id: _find_fit(details[item.product_id], pet) for item in items}
     return [item for fit in ("all", "no_neck") for item in items if fits[item.product_id] == fit]
+
+
+def _review_counts(db: Session, product_ids: list[UUID]) -> dict[UUID, int]:
+    """후기가 MIN_REVIEW_SAMPLE개 이상인 상품의 후기 수. 예시 후기는 세지 않는다."""
+    count = func.count(Review.id)
+    rows = db.execute(
+        select(Review.product_id, count)
+        .where(Review.product_id.in_(product_ids), Review.source != "example")
+        .group_by(Review.product_id)
+        .having(count >= MIN_REVIEW_SAMPLE)
+    )
+    return {product_id: total for product_id, total in rows}
 
 
 def _find_fit(product: ProductDetail, pet: PetRead) -> Literal["all", "no_neck"] | None:

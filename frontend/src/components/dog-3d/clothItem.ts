@@ -85,4 +85,6 @@ export type DogOutfit = {
   baseUrl: string;
   /** 마우스를 올려서 곧 누를 것 같은 옷인지. 미리 만들 때 맨 먼저 만든다. */
   isAimed?: boolean;
+  /** 아직 안 입어 본 옷의 다른 사이즈인지. 미리 만들어 브라우저에만 둔다(clothes/next.js). */
+  isSpare?: boolean;
 };

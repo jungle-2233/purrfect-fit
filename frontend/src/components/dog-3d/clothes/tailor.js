@@ -18,6 +18,7 @@ const ENOUGH = 4; // CPU 코어가 이보다 적은 기기에서는 미리 만�
  * @param pose { nod, earGather, mouth } 품종마다 다른 자세 값
  * @param onMarks (표시) 입고 있는 옷에서 더 본 털의 표시가 왔을 때
  * @param helperCount 여러 벌을 함께 만들 일꾼의 수
+ * @param spareCount 화면은 들고 있지 않고 브라우저에만(shelf.js) 미리 만들어 둘 옷의 수. 개발 서버에서는 옷을 두지 않아 만들지 않는다
  */
 export function createTailor({
   dog,
@@ -25,10 +26,13 @@ export function createTailor({
   onMarks,
   isTouch = window.matchMedia("(pointer: coarse)").matches,
   helperCount = helpersFor(isTouch),
+  spareCount = helperCount && process.env.NODE_ENV === "production" ? roomFor(isTouch).spare : 0,
 }) {
   const { most, keeps } = roomFor(isTouch);
   const firstCome = dog.fur.n; // 처음 받은 털 수. 일을 나눠 맡은 일꾼은 이 털만 갖고 있다
   const made = new Map(); // 이름 → 옷 { key, item, size, dress, sheets, marked 표시를 본 털 수, job 부탁한 일, turn 미리 만들 차례 }. 오래 안 쓴 것이 앞에 온다
+  let spares = new Map(); // 이름 → 브라우저에만 둘 옷 { key, item, size, marked, job, turn, isSpare }. 먼저 만들 것이 앞에 온다
+  const stocked = new Set(); // 브라우저에 두었다고 답을 받은 옷의 이름
   const jobs = new Map(); // 부탁한 일 번호 → { id, rank, one }
   let waiting = []; // 옷이 되기를 기다리는 곳들
   let count = 0;
@@ -63,6 +67,7 @@ export function createTailor({
     greet();
     const left = [...jobs.values()];
     jobs.clear();
+    spares.clear();
     for (const { one, rank } of left) {
       one.job = null;
       if (rank < LATER) ask(one, rank);
@@ -74,10 +79,10 @@ export function createTailor({
     for (const { send } of helpers) send({ type: "dog", dog, pose, keeps: { ...keeps, tables: 0 } });
     if (shape) room.send({ type: "fit", ...shape, isSoon: true });
   }
-  /** 맡은 일이 가장 적은 일꾼 */
+  /** 맡은 일이 가장 적은 일꾼. 브라우저에만 둘 옷은 급하지 않아서 세지 않는다 */
   function freest() {
     const load = new Map([room, ...helpers].map((one) => [one, 0]));
-    for (const job of jobs.values()) load.set(job.room, load.get(job.room) + 1);
+    for (const job of jobs.values()) if (!job.one.isSpare) load.set(job.room, load.get(job.room) + 1);
     return [...load].reduce((least, one) => (one[1] < least[1] ? one : least))[0];
   }
 
@@ -111,7 +116,7 @@ export function createTailor({
   }
 
   /** 지금 입으려는 옷이 아닐 때의 급한 정도. 미리 만드는 옷끼리는 입힐 수 있게 되는 데까지를 먼저 한다 */
-  const rankOf = (one) => (one === worn ? WORN : LATER + one.turn + (one.marked < PIECE ? 0 : most));
+  const rankOf = (one) => (one === worn ? WORN : LATER + one.turn + (one.marked < PIECE ? 0 : most + spareCount));
 
   function hurry(job, rank) {
     if (job.rank === rank) return;
@@ -120,17 +125,38 @@ export function createTailor({
     focus();
   }
 
-  /** 옷이나 아직 안 본 털의 표시를 부탁한다. need = 지금 꼭 봐야 하는 털 수 */
-  function ask(one, rank, need = 0) {
+  /** 브라우저에만 두려고 만들던 옷을 화면에서도 쓰기로 했다. 하던 일을 그대로 이어서 하고 보내 달라고 한다 */
+  function claim(one, rank) {
+    const { job } = spares.get(one.key);
+    spares.delete(one.key);
+    one.job = Object.assign(job, { one, rank });
+    job.room.send({ type: "hurry", id: job.id, rank, isWanted: true });
+    focus();
+  }
+
+  /** 화면이 들고 있을 옷이 다 되면, 일꾼마다 브라우저에만 둘 옷을 한 벌씩 맡긴다 */
+  function feed() {
+    const all = [...jobs.values()];
+    if (all.some(({ one }) => !one.isSpare && one.marked < PIECE)) return;
+    for (const at of [room, ...helpers]) {
+      const next = [...spares.values()].find(({ job }) => !job);
+      if (next && !all.some((job) => job.one.isSpare && job.room === at)) ask(next, rankOf(next), 0, at);
+    }
+  }
+
+  /** 옷이나 아직 안 본 털의 표시를 부탁한다. need = 지금 꼭 봐야 하는 털 수, at = 맡길 일꾼 */
+  function ask(one, rank, need = 0, at = null) {
     if (one.job) return hurry(one.job, rank);
-    const { key, item, size, marked: from } = one,
+    if (!one.isSpare && spares.get(one.key)?.job) return claim(one, rank);
+    if (!one.isSpare) spares.delete(one.key);
+    const { key, item, size, isSpare, marked: from } = one,
       to = Math.min(dog.fur.n, from && need > from ? need : Math.max(need, from + PIECE)),
-      job = { id: ++count, rank, one, room: !from && to <= firstCome ? freest() : room };
+      job = { id: ++count, rank, one, room: at ?? (!from && to <= firstCome ? freest() : room) };
     one.job = job;
     jobs.set(job.id, job);
     clearTimeout(leaving);
     const isLast = to >= dog.meta.full; // 털은 이 수까지만 늘어난다
-    job.room.send({ type: "make", id: job.id, rank, key, item, size, from, to, isDressed: !!one.dress, isLast });
+    job.room.send({ type: "make", id: job.id, rank, key, item, size, from, to, isDressed: !!one.dress, isLast, isSpare });
     focus();
   }
 
@@ -146,6 +172,9 @@ export function createTailor({
     if (error) {
       made.delete(one.key);
       one.error = new Error(error);
+    } else if (!marks) {
+      stocked.add(one.key); // 보내 주지 않고 브라우저에만 두었다
+      if (!one.isSpare) ask(one, job.rank); // 그사이 화면에서도 쓰기로 했으면 꺼내 온다
     } else {
       one.dress ??= unwrap(dress);
       for (const sheet of marks) {
@@ -156,6 +185,8 @@ export function createTailor({
       }
       if (!isMore) goOn(one);
     }
+    if (one.isSpare) spares.delete(one.key);
+    feed();
     focus();
     wake();
   }
@@ -197,25 +228,35 @@ export function createTailor({
     },
     /**
      * 곧 입을 것 같은 옷들을 쉬는 동안 미리 만든다. 앞에 있는 것부터 만든다.
-     * @param list [{ item, size, outfit }]. 모아 둘 자리가 모자라면 뒤에 있는 것은 뺀다. outfit.isAimed = 마우스를 올린 옷
-     * @returns 미리 만들기로 한 것들. 강아지의 치수를 아직 모르면 없다
+     * @param list [{ item, size, outfit }]. 모아 둘 자리가 모자라면 뒤에 있는 것은 뺀다. outfit.isAimed = 마우스를 올린 옷, outfit.isSpare = 브라우저에만 두면 되는 옷
+     * @returns 미리 만들어 화면이 들고 있기로 한 것들. 강아지의 치수를 아직 모르면 없다
      */
     plan(list) {
       const canPlan = shape && room.isApart && navigator.hardwareConcurrency >= ENOUGH, // 화면 쪽에서 만들면 강아지가 느려진다
         names = list.map(({ item, size }) => nameOf(item, size)),
-        taken = canPlan ? [...new Set(names)].slice(0, most - 2) : [],
-        wanted = taken.map((name) => list[names.indexOf(name)]).map(({ item, size }) => find(item, size)),
-        stale = [...jobs.values()].filter(({ one, rank }) => rank >= LATER && !one.dress && !wanted.includes(one));
-      for (const { id, one, room: at } of stale) {
+        at = (name) => list[names.indexOf(name)],
+        isExtra = (name) => spareCount > 0 && Boolean(at(name).outfit?.isSpare),
+        all = canPlan ? [...new Set(names)] : [],
+        taken = all.filter((name) => !isExtra(name)).slice(0, most - 2),
+        extra = all.filter(isExtra).slice(0, spareCount),
+        order = [...taken, ...extra],
+        wanted = taken.map(at).map(({ item, size }) => find(item, size)),
+        stale = [...jobs.values()].filter(({ one, rank }) => rank >= LATER && !one.dress && !order.includes(one.key));
+      for (const { id, one, room: from } of stale) {
         jobs.delete(id);
         one.job = null;
-        made.delete(one.key);
-        at.send({ type: "drop", ids: [id] });
+        if (!one.isSpare) made.delete(one.key);
+        from.send({ type: "drop", ids: [id] });
       }
+      const missing = extra.filter((name) => !stocked.has(name) && !made.get(name)?.dress),
+        spareOf = (name) => spares.get(name) ?? { ...at(name), key: name, marked: 0, job: null, isSpare: true };
+      spares = new Map([...spares].filter(([name]) => taken.includes(name)).concat(missing.map((name) => [name, spareOf(name)])));
       aimed = (list[0]?.outfit?.isAimed && wanted[0]) || null;
-      for (const one of made.values()) one.turn = wanted.includes(one) ? wanted.indexOf(one) : most;
+      for (const one of [...made.values(), ...spares.values()])
+        one.turn = order.includes(one.key) ? order.indexOf(one.key) : most + spareCount;
       for (const { rank, one } of jobs.values()) if (rank >= LATER) hurry(one.job, rankOf(one));
       for (const one of wanted) if (one.marked < dog.fur.n && !one.job) ask(one, rankOf(one));
+      feed();
       focus();
       return list.filter((_, i) => taken.includes(names[i]));
     },
@@ -230,8 +271,7 @@ export function createTailor({
       const next = { fit, style };
       if (JSON.stringify(next) === JSON.stringify(shape)) return false;
       shape = next;
-      made.clear();
-      jobs.clear();
+      for (const all of [made, jobs, spares, stocked]) all.clear();
       worn = null;
       for (const { send } of [room, ...helpers]) send({ type: "fit", ...shape, isSoon: true });
       wake();

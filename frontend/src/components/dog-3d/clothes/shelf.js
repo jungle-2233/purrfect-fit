@@ -53,6 +53,14 @@ export function openShelf(version) {
         return undefined;
       }
     },
+    /** 이 이름으로 둔 옷이 있는지. 꺼내지는 않는다 */
+    async has(name) {
+      try {
+        return (await settle((await start("clothes", "readonly")).objectStore("clothes").count(name))) > 0;
+      } catch {
+        return false;
+      }
+    },
     /** 옷을 둔다. most벌이 넘으면 오래 안 쓴 것부터 버린다 */
     put(name, made, most) {
       saving = Promise.all([saving, save(name, made, most).catch(() => {})]);

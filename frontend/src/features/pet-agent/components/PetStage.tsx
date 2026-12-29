@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import {
   AnimatedDogViewer,
   type DogAction,
@@ -15,6 +15,7 @@ import { useDressTest } from "../dress-test/useDressTest";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { CoatPicker } from "../my-dog/CoatPicker";
 import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
+import { PaperDog } from "../my-dog/PaperDog";
 import { useMyDog } from "../my-dog/useMyDog";
 import { TryOnBar } from "../try-on/TryOnBar";
 import type { useTryOn } from "../try-on/useTryOn";
@@ -43,13 +44,15 @@ interface PetStageProps {
   tryOn: ReturnType<typeof useTryOn>;
   /** 사이즈·색상 칸을 다른 곳에 따로 그리면 false */
   showTryOnBar?: boolean;
+  /** 사진으로 3D를 만들기를 기다리기 시작하거나 끝났을 때 */
+  onMakingChange?: (isMaking: boolean) => void;
   /** 강아지 동작을 이 칸 밖에서도 시키려면 넘긴다. 없으면 이 칸의 동작 버튼만 쓴다. */
   actionState?: [DogAction | null, (action: DogAction | null) => void];
 }
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, actionState,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -62,10 +65,18 @@ export function PetStage({
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
-  const isWaiting = isMine && (myDog.isLoading || myDog.isMaking);
+  // 만드는 동안에는 오려 낸 사진을 보여준다. 사진을 오려 내지 못했으면(null) 비슷한 강아지를 보여준다.
+  const isMakingMine = isMine && myDog.isMakingCustom && myDog.sticker !== null;
+  const isWaiting = isMine && (myDog.isLoading || myDog.isMaking || isMakingMine);
+  // 3D를 다 불러올 때까지 남겨 두어, 빈 받침이 잠깐 보이지 않게 한다.
+  const paper = isMine && (isMakingMine || !ready) ? myDog.sticker : null;
   const isRegistered = profile.status !== "ready" || profile.dog !== null;
   const text = isMine && isRegistered ? MY_DOG_TEXT : DEMO_DOG_TEXT;
   const coat = isMine && !isWaiting ? myDog.coat : null;
+
+  useEffect(() => {
+    onMakingChange?.(isMakingMine);
+  }, [isMakingMine, onMakingChange]);
 
   return (
     <>
@@ -76,7 +87,7 @@ export function PetStage({
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
             {isWaiting ? (
-              <MakingStage message={myDog.isMaking ? "내 강아지를 만드는 중이에요" : null} />
+              <MakingStage message={!paper && (myDog.isMaking || isMakingMine) ? "내 강아지를 만드는 중이에요" : null} />
             ) : (
               <AnimatedDogViewer
                 baseUrl={breedTest.baseUrl}
@@ -102,6 +113,13 @@ export function PetStage({
                     className="pointer-events-none absolute bottom-[28px] left-1/2 h-[calc(100%-48px)] max-h-[362px] w-[270px] -translate-x-1/2 object-contain"
                   />
                 }
+              />
+            )}
+            {paper && (
+              <PaperDog
+                picture={paper}
+                still={still}
+                message={tryOn.productId ? "다 만들면 고른 옷을 입혀 볼게요" : "내 강아지를 만드는 중이에요"}
               />
             )}
             {ready && !isWaiting && (

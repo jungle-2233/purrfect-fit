@@ -20,6 +20,7 @@ import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
+import { PageProfile } from "../pageProfile";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
@@ -45,7 +46,7 @@ export function AgentFlow() {
   const profile = useDogProfile();
   const petId = profile.status === "ready" ? profile.dog?.petId : null;
   const start = useWorkspaceStart(profile.status === "loading" ? undefined : petId ?? null);
-  return <Flow key={start.key} owner={start.owner} profile={profile} />;
+  return <PageProfile value={profile}><Flow key={start.key} owner={start.owner} profile={profile} /></PageProfile>;
 }
 
 function useCartApproval(owner: string | null) {
@@ -91,6 +92,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
+  const [isMaking, setIsMaking] = useState(false);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
   const toggleWorn = (productId: string) => {
@@ -165,14 +167,14 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send}
+            <StageIntro isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
               onExplore={pet ? chat.openStock : undefined} />
           )}
         </section>
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false}
+            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>
 
