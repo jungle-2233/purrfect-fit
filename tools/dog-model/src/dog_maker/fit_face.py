@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 from skimage import measure
 
 from . import anydog, shape
-from .cam import proj, start, turn
+from .cam import best_camera, proj, projs, start, turn, turns
 from .shape import fold, length, shift, smin, step, together
 from .table import T
 
@@ -449,30 +449,19 @@ def fit(job):
 
     IN = {k: inner(k) for k in names}
 
-    def rays(c, q, o, n=30, near=0.10):
+    def rays(c, q, o, n=30, near=0.10, at=None):
+        """사진의 점마다 카메라에서 나가는 광선 위의 자리 n개와 깊이. at: 점마다 볼 자리의 번호들"""
         R = R_(c)
         d = np.c_[(q[:, 0] - o["w"] / 2) / o["f"], (q[:, 1] - o["h"] / 2) / o["f"], np.ones(len(q))]
         z0 = (R @ np.array([0, -0.20, 0.33]) + c[3:])[2]
         z = np.linspace(max(z0 - near, 0.02), z0 + near, n)
-        return ((d[:, None] * z[None, :, None] - c[3:]) @ R).astype(np.float32), z
+        z_ = z[None] if at is None else z[at]
+        return ((d[:, None] * z_[..., None] - c[3:]) @ R).astype(np.float32), z
 
-    SEEN = {}  # (점 묶음, 카메라) → 광선과, 그 위에서 잰 거리들. 카메라가 그대로면 다시 쓴다
-
-    def sil(c, q, o, fur=1.0, keep=False):
-        k = (id(q), c.tobytes())
-        if not keep:
-            p, z = rays(c, q, o)
-            d = headsdf(p, fur)
-        else:
-            if k not in SEEN:
-                old = [a for a in SEEN if a[0] == k[0]]
-                [SEEN.pop(a) for a in old[1:]]
-                SEEN[k] = (
-                    *rays(c, q, o),
-                    {},
-                )  # 처음 자리(res가 잰 카메라)와 방금 잰 자리 하나만 남긴다
-            p, z, seen = SEEN[k]
-            d = headsdf(p, fur, seen)
+    def sil(c, q, o):
+        """윤곽의 점마다 3D 머리에서 떨어진 거리(px). 머리 안쪽이면 -"""
+        p, z = rays(c, q, o)
+        d = headsdf(p)
         i = d.argmin(1)
         return d[np.arange(len(q)), i] * o["f"] / z[i]
 
@@ -503,20 +492,22 @@ def fit(job):
             & ((e > np.abs(m) * np.where(top, 0.4, 1.2)) | ((m < 0) & top))
         )  # m<0: 3D 머리가 사진 윤곽 밖으로 나온 곳. 정수리는 뒤에 몸이 있어도 틀린 곳이다. 볼 옆으로 부푼 털은 뒤에서 따로 잰다
 
-    def pts(c, o):
+    def pts(C, o):
+        """카메라(C의 줄)마다 눈과 코가 사진 속 자리에서 어긋난 정도"""
         S = 0.035 * o["sz"]
         X = np.array([P3(s) for s, _ in o["ev"]] + [NP()])
-        u, z = proj(X, c, o["f"], o["w"], o["h"])
+        u, z = projs(X, C, o["f"], o["w"], o["h"])
         y = np.array([v for _, v in o["ev"]] + [o["nose"]])
-        r = ((u - y) / S).ravel()
-        r[-2:] *= 0.8
+        r = ((u - y) / S).reshape(len(C), -1)
+        r[:, -2:] *= 0.8
+        r = [r]
         if o["nw"] and len(o["ev"]) == 2 and 0.36 * o["sp"] < o["nw"]["w"] < 0.85 * o["sp"]:
-            r = np.r_[r, (2 * 0.0138 * B.NOSE_S[0] * o["f"] / z[-1] - o["nw"]["w"]) / S / 2.0]
+            wide = 2 * 0.0138 * B.NOSE_S[0] * o["f"] / z[:, -1:]
+            r.append((wide - o["nw"]["w"]) / S / 2.0)
         if len(o["ev"]) == 1:  # 옆얼굴: 안 보이는 눈은 머리 뒤에 있어야 한다
-            s = -o["ev"][0][0]
-            v = R_(c) @ np.array([s, 0, 0.0])
-            r = np.r_[r, max(0, 0.55 - v[2]) * 4]
-        return r
+            behind = -o["ev"][0][0] * turns(C[:, :3])[:, 2, :1]
+            r.append(np.maximum(0, 0.55 - behind) * 4)
+        return np.concatenate(r, 1)
 
     def surf(n=2600):
         g = np.random.default_rng(1)
@@ -566,10 +557,10 @@ def fit(job):
         v = o["nose"] - o["ev"][0][1]
         return (np.degrees(np.arctan2(v[1], v[0])) - (152 if s > 0 else 28) + 180) % 360 - 180
 
-    def el_(c):
-        """얼굴을 내려다본 각도(도)"""
-        p = -R_(c).T @ c[3:] - np.array([0, -0.2, 0.33])
-        return float(np.degrees(np.arcsin(p[2] / np.linalg.norm(p))))
+    def el_(C):
+        """카메라(C의 줄)마다 얼굴을 내려다본 각도(도)"""
+        p = -(C[:, None, 3:] @ turns(C[:, :3]))[:, 0] - np.array([0, -0.2, 0.33])
+        return np.degrees(np.arcsin(p[:, 2] / np.linalg.norm(p, axis=1)))
 
     def pose(c):
         p = -R_(c).T @ c[3:] - np.array([0, -0.2, 0.33])
@@ -594,12 +585,13 @@ def fit(job):
             for y in (-50, -18, 0, 18, 50) if two else (sd * 55, sd * 90):
                 for p in (-18, 8, 34):
                     for r in (r0,) if two else (r0 - 15, r0 + 15):
-                        s = least_squares(
-                            lambda c: np.r_[
-                                pts(c, o),
-                                (c[5] - Dp) / Dp * 1.5,
-                                (R_(c)[0, 2] - np.sin(np.radians(r))) * (0.3 if two else 0.8),
-                                (el_(c) - 8) / 20 if two else 0,
+                        s = best_camera(
+                            lambda C: np.c_[
+                                pts(C, o),
+                                (C[:, 5] - Dp) / Dp * 1.5,
+                                (turns(C[:, :3])[:, 0, 2] - np.sin(np.radians(r)))
+                                * (0.3 if two else 0.8),
+                                (el_(C) - 8) / 20 * two,
                             ],
                             start(y, p, r, Dp, AT),
                             loss="soft_l1",
@@ -721,51 +713,74 @@ def fit(job):
         c0 = {k: cams[k].copy() for k in names}
         xs = {k: np.r_[0.1, 0.1, 0.1, [c0[k][5] * 0.05] * 2, c0[k][5] * 0.1] for k in names}
 
-        def one(x, i):
-            k = names[i]
-            o = PH[k]
-            c = c0[k] + x[nk + 6 * i : nk + 6 * i + 6] * xs[k]
-            v = sil(c, sel[k], o, keep=True) / (0.035 * o["sz"]) / 1.3
-            v = np.where(v > 0, v * MN, v)
-            g_ = (
-                np.maximum(sil(c, IN[k], o, keep=True) / (0.035 * o["sz"]) / 1.3, 0)
-                if len(IN[k]) > 20
-                else np.zeros(0)
-            )
-            return np.r_[
-                pts(c, o) * 2.5,
-                0.5 * (el_(c) - 8) / 20 if len(o["ev"]) == 2 else 0,
-                np.sign(v) * np.sqrt(np.log1p(v * v)) * 6 / np.sqrt(max(len(v), 40)),
-                np.sqrt(np.log1p(g_ * g_)) * 5 / np.sqrt(max(len(g_), 40)),
-            ]
+        Q = {k: np.r_[sel[k], IN[k] if len(IN[k]) > 20 else IN[k][:0]] for k in names}
+        at_c = lambda x, i: c0[names[i]] + x[nk + 6 * i : nk + 6 * i + 6] * xs[names[i]]
 
-        last = [None, None]
+        def one(c, i, far):
+            """사진 하나의 틀린 정도. far: 점(윤곽 다음에 귀와 볼 사이)마다 3D 머리에서 떨어진 거리(px)"""
+            o = PH[names[i]]
+            far = far / (0.035 * o["sz"]) / 1.3
+            v, g_ = np.split(far, [len(sel[names[i]])])
+            v = np.where(v > 0, v * MN, v)
+            g_ = np.maximum(g_, 0)
+            return np.concatenate(
+                [
+                    pts(c[None], o)[0] * 2.5,
+                    0.5 * (el_(c[None]) - 8) / 20 * (len(o["ev"]) == 2),
+                    np.sign(v) * np.sqrt(np.log1p(v * v)) * 6 / np.sqrt(max(len(v), 40)),
+                    np.sqrt(np.log1p(g_ * g_)) * 5 / np.sqrt(max(len(g_), 40)),
+                ]
+            )
+
+        last = [None, None, None]
 
         def res(x):
-            SEEN.clear()
             put(x)
-            r = [one(x, i) for i in range(len(names))]
-            last[:] = x.copy(), r
+            r, spot = [], []
+            for i, k in enumerate(names):
+                p, z = rays(at_c(x, i), Q[k], PH[k])
+                d = headsdf(p)
+                j = d.argmin(1)
+                r.append(one(at_c(x, i), i, d[np.arange(len(j)), j] * PH[k]["f"] / z[j]))
+                spot.append(np.argpartition(d, 8, 1)[:, :8])
+            last[:] = x.copy(), r, spot
             return np.concatenate([x[:nk] * 0.8] + r)
 
+        def near(todo, spot):
+            """todo의 (카메라, 사진 번호)마다 머리에 가까웠던 자리(spot)들만 한데 모은다 → (점, 거리에서 틀린 정도를 내는 함수)"""
+            ps, zs = zip(*(rays(c, Q[names[i]], PH[names[i]], at=spot[i]) for c, i in todo))
+            cut = np.cumsum([p[..., 0].size for p in ps])[:-1]
+
+            def errors(d):
+                for (c, i), z, d in zip(todo, zs, np.split(d, cut)):
+                    d = d.reshape(spot[i].shape)
+                    a, j = np.arange(len(d)), d.argmin(1)
+                    yield one(c, i, d[a, j] * PH[names[i]]["f"] / z[spot[i][a, j]])
+
+            return np.concatenate([p.reshape(-1, 3) for p in ps]), errors
+
         def jac(x, h=0.03):
+            """값을 하나씩 조금 바꿔 본다. 조금만 바꾸면 머리에 가까운 자리도 거의 그대로라, 가까웠던 여덟 곳만 다시 잰다"""
             if not np.array_equal(x, last[0]):
                 res(x)  # 방금 잰 자리면 다시 재지 않는다
-            r = last[1]
+            _, r, spot = last
             at_ = np.cumsum([nk] + [len(v) for v in r])
             J = np.zeros((at_[-1], len(x)))
             J[:nk, :nk] = np.eye(nk) * 0.8
-            for i in range(len(names)):  # 카메라 값은 그 사진에만 듣는다
-                for j in range(nk + 6 * i, nk + 6 * i + 6):
-                    y = x.copy()
-                    y[j] += h
-                    J[at_[i] : at_[i + 1], j] = (one(y, i) - r[i]) / h
+            moved = lambda j: x + h * (np.arange(len(x)) == j)
+            # 카메라 값은 그 사진에만 듣는다
+            todo = [
+                (at_c(moved(nk + 6 * i + j), i), i) for i in range(len(names)) for j in range(6)
+            ]
+            p, errors = near(todo, spot)
+            for j, ((_, i), v) in enumerate(zip(todo, errors(headsdf(p)))):
+                J[at_[i] : at_[i + 1], nk + j] = (v - r[i]) / h
+            p, errors = near([(at_c(x, i), i) for i in range(len(names))], spot)
+            seen = {}
             for j in range(nk):
-                y = x.copy()
-                y[j] += h
-                put(y)
-                for i in range(len(names)):
-                    J[at_[i] : at_[i + 1], j] = (one(y, i) - r[i]) / h
+                put(moved(j))
+                for i, v in enumerate(errors(headsdf(p, seen=seen))):
+                    J[at_[i] : at_[i + 1], j] = (v - r[i]) / h
             return J
 
         x[nk:] = 0

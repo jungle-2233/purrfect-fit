@@ -17,6 +17,7 @@ from app.codes.models import CommonCode
 from app.codes.seed import sync_codes
 from app.main import app
 from app.orders.models import Order, OrderItem
+from app.pets import service as pets_service
 from app.pets.models import Pet, PetAllergy
 from app.pets.schemas import Allergy, PetRead, Preferences
 from app.product_models.models import ProductModel
@@ -36,14 +37,19 @@ from app.recommendations.ports import (
     PurchaseResult,
     ReviewResult,
     SizeResult,
+    build_db_ports,
     compute_bayesian_score,
     judge_recommendation_allergy,
     judge_size_via_service,
+    load_visible_products,
+    read_similar_reviews,
 )
 from app.recommendations.schemas import EvaluateRequest, RecommendationResultView
 from app.recommendations.search_scope import SearchRequest, SearchScope, SearchState, prepare_search
 from app.recommendations.service import SHOPPING_POLICY, evaluate_products, evaluate_shopping_turn
 from app.reviews.models import Review, ReviewSummary
+from app.reviews.seed import example_reviews
+from app.reviews.summary import review_key, summary_sources
 from app.users.models import User
 
 
@@ -2424,7 +2430,7 @@ def test_recommendations_api_end_to_end_with_auth_and_ownership(
     )
 
     # 공식 REVIEW_* 코드 기반 후기 3건 + ReviewSummary({text, reviewIds})
-    review_ids: list[str] = []
+    reviews: list[Review] = []
     for idx in range(3):
         rev = Review(
             product_id=fit_vest.id,
@@ -2437,12 +2443,13 @@ def test_recommendations_api_end_to_end_with_auth_and_ownership(
         )
         db.add(rev)
         db.flush()
-        review_ids.append(str(rev.id))
+        reviews.append(rev)
+    review_ids = [str(rev.id) for rev in reviews]
 
     db.add(
         ReviewSummary(
             product_id=fit_vest.id,
-            review_key=f"key-{uuid4()}",
+            review_key=review_key(reviews),
             source_review_ids=review_ids,
             sample_count=3,
             pros=[{"text": "따뜻해요", "reviewIds": review_ids[:2]}],
@@ -2705,6 +2712,58 @@ def test_first_products_rank_by_reviews_of_similar_weight(client, db, first_scre
     db.commit()
     names = [item["name"] for item in _first_products(client, first_screen_pet.id)]
     assert names == ["좋아함 하네스", "별로 하네스", "큰 아이만 좋아함 하네스"]
+
+
+def test_recommendation_uses_the_review_group_of_the_product_page(client, db, first_screen_pet):
+    """같은 패딩에 말티즈와 푸들 요약이 둘 다 있어도 각자 자기 묶음만 받는다."""
+    product_id = _add_product(db, "패딩", "clothes", sizes=(27, 40, 30))
+    db.add_all(Review(**row) for row in example_reviews(product_id, ["S", "M", "L"]))
+    db.commit()
+    record = next(iter(load_visible_products(db, product_ids={product_id})))
+    ports = build_db_ports(db, first_screen_pet.user_id)
+
+    def add_pet(**values):
+        pet = Pet(user_id=first_screen_pet.user_id, name="콩이", **values)
+        db.add(pet)
+        db.commit()
+        return pets_service.get_pet(db, pet.user_id, pet.id)
+
+    def product_page(pet):
+        url = f"/api/products/{product_id}/review-summary?petId={pet.pet_id}"
+        return client.get(url).json()
+
+    maltese = add_pet(breed="maltese", weight_kg=3.3, chest_cm=32)
+    poodle = add_pet(breed="poodle", weight_kg=4.5, chest_cm=38)
+    pomeranian = add_pet(breed="pomeranian", weight_kg=2.5)  # 이 묶음의 요약은 만들지 않는다
+    # 직접 쓴 후기는 "비슷한 아이"가 아니므로 두 화면 모두 빼야 한다
+    db.add(Review(product_id=product_id, pet_id=maltese.pet_id, source="form", rating=1,
+                  breed="maltese", weight_kg=3.3, chest_cm=32))
+    db.commit()
+
+    for name, pet in (("말티즈", maltese), ("푸들", poodle)):
+        ids = product_page(pet)["sourceReviewIds"]
+        group = db.scalars(select(Review).where(Review.id.in_(ids))).all()
+        db.add(ReviewSummary(
+            product_id=product_id, review_key=review_key(summary_sources(group)),
+            source_review_ids=ids, sample_count=len(ids), cons=[],
+            pros=[{"text": f"{name} 요약", "reviewIds": ids[:1]}],
+        ))
+    db.commit()
+
+    groups = []
+    for pet, text in ((maltese, "말티즈 요약"), (poodle, "푸들 요약"), (pomeranian, None)):
+        page, review = product_page(pet), ports.read_reviews(record, pet)
+        assert review.sample_count == page["sampleCount"] >= 3
+        assert set(review.source_review_ids) == set(page["sourceReviewIds"])
+        # 맞는 요약이 없으면 마리 수만 남는다
+        assert (review.pros and review.pros[0].text) == text
+        # 첫 화면은 요약 없이 한 번에 세지만 숫자는 같아야 한다
+        first = read_similar_reviews(db, [record], pet)[product_id]
+        assert (first.sample_count, first.good_count, first.ranking_score) == (
+            review.sample_count, review.good_count, review.ranking_score
+        )
+        groups.append(frozenset(review.source_review_ids))
+    assert len(set(groups)) == 3
 
 
 def test_first_products_require_login_and_own_pet(client, first_screen_pet):

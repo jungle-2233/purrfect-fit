@@ -45,7 +45,7 @@ def get_first_screen(
         for record in load_visible_products(db, category=CATEGORIES)
         if not has_disliked_feature(set(record.detail.tags), dislikes)
     ]
-    reviews = read_similar_reviews(db, [record.detail.product_id for record in products], pet)
+    reviews = read_similar_reviews(db, products, pet)
     result = evaluate_products(
         products=products,
         pet=pet,

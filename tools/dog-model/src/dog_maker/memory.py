@@ -9,6 +9,8 @@ import gc
 
 import numpy as np
 
+from .stopping import check
+
 _ARENA_MAX = -8  # malloc.h의 M_ARENA_MAX
 
 
@@ -37,4 +39,9 @@ def give_back() -> None:
 
 def in_pieces(work, count: int, size: int = 8192):
     """work(slice)를 몇 줄씩 나눠 부르고 답을 잇는다. 줄마다 따로 하는 계산이라 한꺼번에 한 것과 답이 같다"""
-    return np.concatenate([work(slice(at, at + size)) for at in range(0, count, size)])
+
+    def one(at):
+        check()
+        return work(slice(at, at + size))
+
+    return np.concatenate([one(at) for at in range(0, count, size)])
