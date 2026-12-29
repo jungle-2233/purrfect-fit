@@ -34,6 +34,7 @@ class ShoppingSize(ApiModel):
     missing_product_parts: list[str] = Field(default_factory=list)
     limiting_part: Literal["neck", "chest", "back"] | None = None
     slack_cm: float | None = None
+    chest_slack_cm: float | None = None
 
 
 class SizeJudgmentView(ShoppingSize):
