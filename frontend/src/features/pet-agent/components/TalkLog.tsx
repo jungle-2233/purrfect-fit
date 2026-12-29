@@ -42,8 +42,9 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
 
   /** 카드는 답변보다 늦게 뜬다. 답변부터 보이게 맞춰 카드가 아래에 숨지 않게 한다. */
   function showReply() {
+    const fade = 32; // scroll-fade가 흐리는 높이. 답변 첫 줄이 흐려지지 않게 그만큼 내려 둔다.
     if (!viewport.current || !reply.current) return;
-    viewport.current.scrollTop += reply.current.getBoundingClientRect().top - viewport.current.getBoundingClientRect().top;
+    viewport.current.scrollTop += reply.current.getBoundingClientRect().top - viewport.current.getBoundingClientRect().top - fade;
   }
 
   return (
@@ -60,9 +61,9 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
         role="region"
         aria-label="현재 대화"
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] lg:-mr-4 [scrollbar-width:thin]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] scroll-fade"
       >
-        <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1 lg:pr-5">
+        <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1">
           {chat.previousMessages.map((message, index) => (
             <p key={index} className={message.role === "user" ? MINE : "wrap-anywhere text-[15px] leading-[1.6] text-foreground-muted"}>
               <span className="sr-only">{message.role === "user" ? "보호자: " : "펫 에이전트: "}</span>
