@@ -90,6 +90,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
   const tryOn = useTryOn(profile);
+  const [isMaking, setIsMaking] = useState(false);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
   const toggleWorn = (productId: string) => {
@@ -164,14 +165,14 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
           ) : (
-            <StageIntro isWearing={wornProductId !== null} notice={notice} isBusy={isBusy} onAsk={send}
+            <StageIntro isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
               onExplore={pet ? chat.openStock : undefined} />
           )}
         </section>
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false}
+            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>
 

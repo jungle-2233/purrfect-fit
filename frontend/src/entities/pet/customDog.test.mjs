@@ -104,6 +104,29 @@ test("만드는 방법이 바뀌었으면 전에 만든 3D를 보여주다가 �
   assert.equal(calls.filter((call) => call.startsWith("POST")).length, 2);
 });
 
+test("다 만들었거나 못 만들게 되면 한 번 알리고, 그만 기다리면 알리지 않는다", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const failed = [[200, { status: "working" }], [200, { status: "failed", failureReason: "error" }]];
+  const done = [[200, { status: "working" }], [200, { status: "done" }]];
+  for (const [post, get] of [[202, done], [202, failed], [500, []]]) {
+    localStorage.removeItem("custom-dog:kong");
+    server.post = [post, { id: "abc" }];
+    server.get = get;
+    let ends = 0;
+    watchCustomDog(dogOf(), () => {}, () => {}, () => ends++);
+    await settle();
+    if (post === 202) assert.equal(ends, 0);
+    await pass(4);
+    assert.equal(ends, 1);
+  }
+  localStorage.removeItem("custom-dog:kong");
+  server.post = [202, { id: "abc" }];
+  server.get = done;
+  watchCustomDog(dogOf(), () => {}, () => {}, () => assert.fail("그만 기다렸는데 알림"))();
+  await pass(4);
+  warn.mock.restore();
+});
+
 test("강아지가 안 보이는 사진은 다시 보내지 않는다", async () => {
   server.get = [[200, { status: "failed", failureReason: "no_dog" }]];
   watchCustomDog(dogOf(), () => assert.fail("못 만든 것을 알림"));
