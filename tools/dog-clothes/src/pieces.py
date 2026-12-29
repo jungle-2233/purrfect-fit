@@ -1,7 +1,7 @@
 """사진에 납작하게 찍힌 입체 장식(날개, 방울, 동물 얼굴 가방)과 지퍼를 3D 부품의 값으로 바꾼다.
 
 읽은 값(reading["details"])에 있을 때만 쓴다. 자리는 모두 그 사진의 0~1000이다.
-- plush: 솜이 든 조각마다 { photo, outline 테두리, at 옷에 붙은 자리, thickMm, standDeg 옷에서 일어선 각도(0 = 얹힘),
+- plush: 솜이 든 조각마다 { photo, outline 테두리, at 옷에 붙은 자리, thickMm(또는 thickShare 짧은 쪽의 몇 배), standDeg 옷에서 일어선 각도(0 = 얹힘),
   fur 겉의 털, details 위에 한 번 더 얹은 것(코, 와펜)들 } 또는 방울 { photo, box [왼쪽 위, 오른쪽 아래], stalkCm, leanDeg }.
   mirror면 사진에서 가려진 짝(뿔의 반대쪽)이라 좌우를 뒤집어 만든다. on "hood"면 모자에 달린다.
   모자에서의 자리는 등 쪽 사진에서 재고, 다른 사진에서 읽은 것은 atHood [옆 -1~1, 목솔기 0 ~ 얼굴 둘레 1]로 적는다
@@ -24,6 +24,7 @@ KEEP = ("thickMm", "standDeg", "fur", "hard", "stalkCm", "leanDeg")  # 읽은 �
 HOOD_TOP = 0.78
 HOOD_WIDE = 0.4
 ZIPPER_WIDE = 14  # 사진에서 지퍼의 띠를 지울 폭의 절반(사진의 폭 = 1000)
+GROWN = 1.2
 FALL_BACK = "#8d8d8d"
 
 
@@ -31,7 +32,8 @@ def hide_pieces(reading):
     """조각과 단추, 지퍼를 가린 것으로 적는다. 밑의 무늬에 같은 그림이 남으면 두 번 보인다."""
     details = reading["details"]
     outlines = [
-        (one["photo"], one.get("outline") or _corners(one["box"])) for one in details.get("plush") or []
+        (one["photo"], _grown(one) if "outline" in one else _corners(one["box"]))
+        for one in details.get("plush") or []
     ]
     if zipper := details.get("zipper"):
         # 3D 지퍼는 등과 배의 한가운데를 지나서, 사진의 지퍼와 조금 어긋나면 옆에 그림이 남는다
@@ -137,6 +139,9 @@ def place_pieces(details, faces, photos, cm_of):
                 "cut": f"plush{number}",
                 "color": _color(photo, outline),
             }
+            if "thickShare" in one:
+                short = np.ptp(np.array(part["outline"]), 0).min()  # cm
+                part["thickMm"] = round(float(np.clip(10 * one["thickShare"] * short, 2, 35)), 1)
             if one.get("details"):
                 part["details"] = [_upon(top, photo, size, spot, cm) for top in one["details"]]
         if on_hood:
@@ -279,6 +284,15 @@ def low_hood(hood, pieces, back_cm):
         return hood
     room = max(0.22, (min(tops) - 0.1) / 0.7)  # 모자는 깊이의 0.7배만큼 등에 놓인다(hood.js)
     return hood | {"deep": round(min(hood.get("deep", 0.36), room), 3)}
+
+
+def _grown(one):
+    """저절로 오려 낸 테두리(thickShare가 있는 것)는 조금 안쪽을 지나기도 해서 넓혀 지운다"""
+    if "thickShare" not in one:
+        return one["outline"]
+    outline = np.array(one["outline"], float)
+    middle = (outline.min(0) + outline.max(0)) / 2
+    return (middle + (outline - middle) * GROWN).tolist()
 
 
 def _wider(box):
