@@ -94,7 +94,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   // 재측정 중인 null도 서버의 판정이다. 저장된 치수로 개별 값을 채우지 않는다.
   const size = chat.measurements ?? toDogSize(pet);
   const table = chat.panel?.table;
-  const tryOn = useTryOn(profile, table, chat.measurements);
+  const tryOn = useTryOn(profile, table);
   const [isMaking, setIsMaking] = useState(false);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);

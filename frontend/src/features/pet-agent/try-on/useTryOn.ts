@@ -10,7 +10,7 @@ import {
   wearProduct,
 } from "@/entities/product/wornProduct";
 import { fetchProductClothes } from "./api";
-import type { ShoppingRow, ShoppingTurnResponse } from "../types";
+import type { ShoppingRow } from "../types";
 import { fittingText, sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
 import { askVerdict, lastVerdict } from "./verdicts";
@@ -22,9 +22,7 @@ const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요";
 const VERDICT_WAIT_MS = 2_000; // 이만큼 기다려도 사이즈 판정이 없으면 먼저 입힌다
 
 /** 입혀보기로 고른 상품의 3D 옷과 지금 고른 색상·사이즈. 처음 사이즈는 상품 상세와 같은 판정으로 고른다. */
-export function useTryOn(
-  profile: ReturnType<typeof useDogProfile>, table?: ShoppingRow[], measurements?: ShoppingTurnResponse["measurements"],
-) {
+export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: ShoppingRow[]) {
   const productId = useWornProduct();
   const row = table?.find(r => productId && r.fittings?.[productId]);
   const fitting = productId ? row?.fittings?.[productId] : undefined;
@@ -66,12 +64,6 @@ export function useTryOn(
       dispatch({ type: "verdict", productId, verdict: fitting });
       return;
     }
-    // 상품 상세 판정 API는 저장된 프로필만 읽는다. 대화 치수가 다르면 그 판정을 쓰지 않는다.
-    if (measurements && (measurements.chestCm !== dog?.chestCm ||
-      measurements.neckCm !== dog?.neckCm || measurements.backCm !== dog?.backCm)) {
-      dispatch({ type: "verdict", productId, verdict: null });
-      return;
-    }
     let ignore = false;
     const follow = (verdict: ProductSizeVerdict | null) => {
       if (!ignore) dispatch({ type: "verdict", productId, verdict });
@@ -83,7 +75,7 @@ export function useTryOn(
     return () => {
       ignore = true;
     };
-  }, [productId, isProfileLoading, dog, fitting, measurements]);
+  }, [productId, isProfileLoading, dog, fitting]);
 
   const worn = productId === null ? null : state.worn;
   const wearing = useMemo(() => wearingOf(worn), [worn]);
