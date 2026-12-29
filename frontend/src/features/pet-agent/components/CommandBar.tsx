@@ -21,7 +21,7 @@ export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onCha
         event.preventDefault();
         onSend();
       }}
-      className="flex h-[68px] w-full items-center gap-2 rounded-full bg-white/60 pl-[26px] pr-2 shadow-[0_18px_40px_rgba(42,33,30,0.12)] focus-within:ring-2 focus-within:ring-brand"
+      className="flex h-[52px] w-full items-center gap-2 rounded-full bg-white/60 pl-5 pr-1 shadow-[0_18px_40px_rgba(42,33,30,0.12)] focus-within:ring-2 focus-within:ring-brand"
     >
       <input
         ref={inputRef}
@@ -31,7 +31,7 @@ export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onCha
         value={text}
         maxLength={500}
         onChange={(event) => onChange(event.target.value)}
-        className="min-w-0 flex-1 bg-transparent text-ellipsis text-[16px] text-foreground outline-none sm:text-[17px] placeholder:text-foreground-muted"
+        className="min-w-0 flex-1 bg-transparent text-ellipsis text-[16px] text-foreground outline-none placeholder:text-foreground-muted"
       />
       <button
         key={onStop ? "stop" : "send"} // 같은 버튼이면 멈추기를 누른 클릭이 곧바로 전송으로 이어진다
@@ -39,10 +39,10 @@ export function CommandBar({ prompt, placeholder = prompt, inputRef, text, onCha
         aria-label={onStop ? "그만 고르기" : "전송"}
         disabled={!onStop && (isBusy || !text.trim())}
         onClick={onStop}
-        className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-brand transition hover:bg-brand-hover disabled:opacity-60"
+        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand transition hover:bg-brand-hover disabled:opacity-60"
       >
         {onStop ? <span aria-hidden className="size-4 rounded-[4px] bg-white" />
-          : <img src="/figma-1223/icon-arrow-up.svg" alt="" width={22} height={22} />}
+          : <img src="/figma-1223/icon-arrow-up.svg" alt="" width={18} height={18} />}
       </button>
     </form>
   );

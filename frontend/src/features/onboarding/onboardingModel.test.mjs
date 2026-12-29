@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
+// node는 "@/" 주소와 확장자 없는 "./" 주소를 몰라서 파일로 바꿔 준다.
 registerHooks({
-  resolve: (name, context, next) =>
-    next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
+  resolve: (name, context, next) => {
+    if (name.startsWith("@/")) return next(new URL(`../../${name.slice(2)}.ts`, import.meta.url).href, context);
+    return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
+  },
 });
 
 const {
@@ -15,44 +18,50 @@ const {
   createInitialOnboardingDraft,
   fillSavedPhotos,
   keepFailedPhotos,
-  getNeedsCtaLabel,
-  getStackHeaderCopy,
+  nextSection,
   resolveAllergyStatus,
-  resolveSizeTierIndexForKg,
-  skipPhotos,
+  sectionError,
+  UNKNOWN_BREED,
 } = await import("./onboardingModel.ts");
+const { applyAllergyChoice, applySizeTier, applyToggleIngredient, applyWeightText, fillSavedProfile } = await import("./onboardingDraft.ts");
 const { imagesOf, isFrontMissing } = await import("../../entities/pet/images.ts");
 
-test("3개 이상 선택하면 조사 '만'을 뺀다", () => {
-  assert.equal(getNeedsCtaLabel(1), "1개만 설정하기");
-  assert.equal(getNeedsCtaLabel(2), "2개만 설정하기");
-  assert.equal(getNeedsCtaLabel(3), "3개 설정하기");
-
-  assert.equal(getStackHeaderCopy("콩이", 1), "콩이, 이것만 알려주세요");
-  assert.equal(getStackHeaderCopy("콩이", 2), "고르신 2가지만 가볍게 볼게요");
-  assert.equal(getStackHeaderCopy("콩이", 3), "고르신 3가지 가볍게 볼게요");
+test("구간만 고르면 몸무게를 추측하지 않고 입력하라고 알린다", () => {
+  const draft = applySizeTier(createInitialOnboardingDraft(), 1);
+  assert.equal(draft.weightText, "");
+  assert.match(sectionError(draft, "size"), /정확한 몸무게/);
+  // 이미 적은 몸무게가 그 구간이면 지우지 않는다
+  assert.equal(applySizeTier(applyWeightText(draft, "4.25"), 1).weightText, "4.25");
+  assert.equal(applySizeTier(applyWeightText(draft, "4.25"), 2).weightText, "");
 });
 
-test("대략 구간만 고르면 weightKg를 추측해 채우지 않고 null로 둔다", () => {
-  const draft = { ...createInitialOnboardingDraft(), name: "콩이", needs: ["size"], sizeTierIdx: 1 };
-  const profile = buildDogProfileFromDraft(draft, null);
-
-  assert.equal(profile.name, "콩이");
-  assert.equal(profile.weightKg, null);
+test("몸무게는 소수점 둘째 자리까지 받아 그대로 저장한다", () => {
+  for (const text of ["4", "4.2", "4.25", "38.05", " 4.25 "]) {
+    const draft = applyWeightText(createInitialOnboardingDraft(), text);
+    assert.equal(sectionError(draft, "size"), null, text);
+    assert.equal(buildDogProfileFromDraft(draft, null).weightKg, Number(text));
+  }
+  for (const text of ["", " ", "0", "0.00", "-3", "4.", "4.255", "4,25", "1e2", "네 살"]) {
+    assert.notEqual(sectionError(applyWeightText(createInitialOnboardingDraft(), text), "size"), null, text);
+  }
 });
 
-test("상세 슬라이더로 kg를 입력한 경우에만 weightKg로 저장한다", () => {
-  const draft = {
-    ...createInitialOnboardingDraft(),
-    name: "콩이",
-    needs: ["size"],
-    sizeTierIdx: resolveSizeTierIndexForKg(4.5),
-    exactKg: 4.5,
-  };
-  const profile = buildDogProfileFromDraft(draft, null);
+test("크기와 알레르기에 모두 답해야 마지막이 된다", () => {
+  const start = createInitialOnboardingDraft();
+  assert.notEqual(sectionError(start, "allergy"), null);
+  assert.equal(nextSection(start, "size"), "allergy");
+  for (const choice of ["none", "unknown"]) assert.equal(sectionError(applyAllergyChoice(start, choice), "allergy"), null);
 
-  assert.equal(draft.sizeTierIdx, 1);
-  assert.equal(profile.weightKg, 4.5);
+  const done = { ...applyWeightText(applyToggleIngredient(start, "연어"), "4"), doneSections: { size: true, allergy: true } };
+  assert.equal(sectionError(done, "allergy"), null);
+  assert.equal(nextSection(done, "allergy"), undefined);
+  // 다 답한 뒤 다시 비우면 그 항목으로 돌려보낸다
+  assert.equal(nextSection(applyWeightText(done, ""), "allergy"), "size");
+});
+
+test("고른 품종을 저장하고, 모른다고 답하면 null로 저장한다", () => {
+  assert.equal(buildDogProfileFromDraft({ ...createInitialOnboardingDraft(), breed: "maltese" }, null).breed, "maltese");
+  assert.equal(buildDogProfileFromDraft({ ...createInitialOnboardingDraft(), breed: UNKNOWN_BREED }, null).breed, null);
 });
 
 test("알레르기 건너뜀(unknown), 없음(none), 있음(has)을 구분한다", () => {
@@ -76,76 +85,68 @@ test("알레르기 건너뜀(unknown), 없음(none), 있음(has)을 구분한다
   assert.deepEqual(saved.allergies, [{ code: null, name: "닭고기" }, { code: null, name: "오리고기" }]);
 });
 
-test("고른 원료는 저장된 원료에 더한다", () => {
+test("화면에 보여 주지 못한 저장된 원료는 지우지 않고 더한다", () => {
   const beef = { code: "beef", name: "소고기" };
   const existing = { ...buildDogProfileFromDraft({ ...createInitialOnboardingDraft(), name: "콩이" }, null), allergyStatus: "has", allergies: [beef] };
   const draft = { ...createInitialOnboardingDraft(), name: "콩이", selectedAllergies: ["소고기", "연어"], allergyChoice: "picked" };
   assert.deepEqual(buildDogProfileFromDraft(draft, existing).allergies, [beef, { code: null, name: "연어" }]);
 });
 
-test("비워 둔 항목은 상업용 안내 문구로 나중에 채우도록 알린다", () => {
-  const draft = {
-    ...createInitialOnboardingDraft(),
-    name: "콩이",
-    needs: ["allergy"],
-    selectedAllergies: ["닭고기"],
-    discomfortNote: "닭고기 먹으면 귀를 긁어요",
-    images: [{ angle: "front", imageUrl: "data:image/jpeg;base64,abc" }],
-    photoConfirmed: true,
-  };
-  const copy = buildClosingCopy(draft);
-
-  assert.match(copy.headline, /닭고기는 빼고/);
-  assert.match(copy.note, /3D 모습은 계속 준비 중이에요/);
-  assert.match(copy.note, /사이즈는 나중에 채우면 그때부터 맞춰드려요/);
-  assert.match(copy.note, /귀를 긁어요/);
+test("완료 문구는 답한 내용만 말한다", () => {
+  const start = { ...applyWeightText(createInitialOnboardingDraft(), "4.25"), name: "콩이", discomfortNote: "귀를 긁어요" };
+  const has = buildClosingCopy(applyToggleIngredient(start, "곡물"));
+  assert.match(has.headline, /4\.25kg 기준 옷부터 맞추고, 곡물은 빼고/);
+  assert.doesNotMatch(has.note, /귀를 긁어요|기억/); // 메모는 저장하지 않는다
+  assert.match(buildClosingCopy(applyAllergyChoice(start, "none")).headline, /특별히 피할 재료 없이/);
+  assert.match(buildClosingCopy(applyAllergyChoice(start, "unknown")).note, /확인 필요/);
 });
 
-test("받침이 있는 제외 재료에는 조사 '은'을 붙인다", () => {
-  const draft = {
-    ...createInitialOnboardingDraft(),
-    name: "콩이",
-    needs: ["allergy"],
-    selectedAllergies: ["곡물"],
-  };
-  const copy = buildClosingCopy(draft);
+const savedDog = {
+  petId: "kong",
+  name: "이전이름",
+  breed: "maltese",
+  birthDate: "2023-01-01",
+  isBirthDateEstimated: false,
+  weightKg: 3.85,
+  neckCm: 21,
+  chestCm: 34,
+  backCm: 26,
+  allergyStatus: "has",
+  allergies: [{ code: "beef", name: "소고기" }, { code: "duck", name: "오리고기" }],
+  preferences: { like: ["실내복"], dislike: [] },
+  photoUrl: "data:front",
+  images: [{ angle: "front", imageUrl: "data:front" }],
+};
 
-  assert.match(copy.headline, /곡물은 빼고/);
+test("저장된 프로필로 채워 그대로 저장하면 아무것도 바뀌지 않는다", () => {
+  const draft = fillSavedProfile(createInitialOnboardingDraft(), savedDog);
+  assert.equal(sectionError(draft, "size"), null);
+  assert.equal(sectionError(draft, "allergy"), null);
+  const { petId, ...saved } = savedDog;
+  assert.equal(petId, "kong");
+  assert.deepEqual(buildDogProfileFromDraft(draft, savedDog), saved);
 });
 
-test("사이즈와 피할 재료를 모두 비워 두면 자연스러운 조사로 안내한다", () => {
-  const draft = { ...createInitialOnboardingDraft(), name: "콩이" };
-  const copy = buildClosingCopy(draft);
-
-  assert.match(copy.note, /사이즈와 피할 재료는 나중에 채우면 그때부터 맞춰드려요/);
+test("이미 적은 칸은 저장된 값으로 덮어쓰지 않는다", () => {
+  const typed = applyAllergyChoice(applyWeightText({ ...createInitialOnboardingDraft(), name: "콩이", breed: "pug" }, "5"), "none");
+  const { images, savedImages, ...filled } = fillSavedProfile(typed, savedDog);
+  assert.deepEqual(images, savedImages);
+  const { images: _images, savedImages: _saved, ...before } = typed;
+  void [_images, _saved];
+  assert.deepEqual(filled, before);
 });
 
-test("기존 프로필의 치수와 성향을 덮어쓰지 않고 유지한다", () => {
-  const existing = {
-    name: "이전이름",
-    breed: "maltese",
-    birthDate: "2023-01-01",
-    isBirthDateEstimated: false,
-    weightKg: 3.8,
-    neckCm: 21,
-    chestCm: 34,
-    backCm: 26,
-    allergyStatus: "has",
-    allergies: [{ code: "beef", name: "소고기" }],
-    preferences: { like: ["실내복"], dislike: [] },
-    photoUrl: null,
-    images: [],
-  };
-  const draft = { ...createInitialOnboardingDraft(), name: "콩이" };
-  const merged = buildDogProfileFromDraft(draft, existing);
+test("채워진 원료를 빼면 저장된 프로필에서도 지운다", () => {
+  const opened = fillSavedProfile(createInitialOnboardingDraft(), savedDog);
+  const beef = applyToggleIngredient(opened, "소고기");
+  assert.deepEqual(buildDogProfileFromDraft(beef, savedDog).allergies, [{ code: "duck", name: "오리고기" }]);
+  const unknown = buildDogProfileFromDraft(applyAllergyChoice(opened, "unknown"), savedDog);
+  assert.deepEqual([unknown.allergyStatus, unknown.allergies], ["unknown", []]);
+});
 
-  assert.equal(merged.name, "콩이");
-  assert.equal(merged.breed, "maltese");
-  assert.equal(merged.weightKg, 3.8);
-  assert.equal(merged.chestCm, 34);
-  assert.equal(merged.allergyStatus, "has");
-  assert.deepEqual(merged.allergies, [{ code: "beef", name: "소고기" }]);
-  assert.deepEqual(merged.preferences, { like: ["실내복"], dislike: [] });
+test("저장된 알레르기가 모름이면 답을 다시 받는다", () => {
+  const draft = fillSavedProfile(createInitialOnboardingDraft(), { ...savedDog, allergyStatus: "unknown", allergies: [] });
+  assert.notEqual(sectionError(draft, "allergy"), null);
 });
 
 const front = { angle: "front", imageUrl: "data:front" };
@@ -171,14 +172,6 @@ test("칸에서 지운 사진은 저장된 프로필에서도 지운다", () => 
   const empty = buildDogProfileFromDraft(changePhoto(withoutLeft, "front", null), saved);
   assert.deepEqual(empty.images, []);
   assert.equal(empty.photoUrl, null);
-});
-
-test("사진을 건너뛰면 저장된 사진이 그대로 남는다", () => {
-  const saved = profileWith({ photoUrl: "data:front", images: [front, left] });
-  const changed = changePhoto(changePhoto(openWith(saved), "front", "data:new"), "left", null);
-  assert.deepEqual(buildDogProfileFromDraft(skipPhotos(changed), saved).images, [front, left]);
-  // 저장된 사진을 못 불러온 채 건너뛰어도 남는다
-  assert.deepEqual(buildDogProfileFromDraft(skipPhotos(newDraft()), saved).images, [front, left]);
 });
 
 test("photoUrl만 있는 예전 프로필은 정면 칸에 채운다", () => {
@@ -217,4 +210,11 @@ test("사진 일부만 저장됐으면 실패한 방향만 다시 보낸다", ()
   // 지우지 못한 사진은 다시 지운다
   const deleted = keepFailedPhotos(draft, { profile: profileWith({ images: [onServer, back] }), images: [onServer], angles: ["back"] });
   assert.deepEqual(buildDogProfileFromDraft(deleted, profileWith({ images: [onServer, back] })).images, [onServer]);
+});
+
+test("사진만 실패한 뒤 방금 저장한 원료를 빼고 다시 저장하면 지운다", () => {
+  const draft = applyToggleIngredient(applyToggleIngredient(newDraft(), "닭고기"), "연어");
+  const profile = { ...buildDogProfileFromDraft(draft, null), petId: "kong" };
+  const kept = keepFailedPhotos(draft, { profile, images: [front], angles: ["front"] });
+  assert.deepEqual(buildDogProfileFromDraft(applyToggleIngredient(kept, "연어"), profile).allergies, [{ code: null, name: "닭고기" }]);
 });

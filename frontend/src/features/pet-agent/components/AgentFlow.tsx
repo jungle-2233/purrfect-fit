@@ -91,7 +91,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, applyApproval);
   const { turn } = chat;
   const { wornProductId, stageRef, onCardAction } = useCardAction(() => {});
-  const tryOn = useTryOn(profile);
+  // 재측정 중인 null도 서버의 판정이다. 저장된 치수로 개별 값을 채우지 않는다.
+  const size = chat.measurements ?? toDogSize(pet);
+  const table = chat.panel?.table;
+  const tryOn = useTryOn(profile, table);
   const [isMaking, setIsMaking] = useState(false);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
@@ -136,13 +139,16 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     if (!trimmed || isBusy) return;
     setText((current) => (current.trim() === trimmed ? "" : current)); // 다시 시도할 때 새로 쓰던 글은 남긴다
     window.scrollTo({ top: 0 }); // 휴대폰에서는 답변이 맨 위에 나온다
-    void chat.send(trimmed);
+    const preview = wornProductId && !tryOn.isLoading && tryOn.outfit && table?.some(row => row.fittings?.[wornProductId])
+      ? { productId: wornProductId, sizeLabel: tryOn.outfit.sizeLabel } : undefined;
+    void chat.send(trimmed, preview);
   };
   const askWeight = () => {
     setText(current => current.trim() ? current : "방금 몸무게 재 보니 ");
     inputRef.current?.focus();
   };
   const startOver = () => {
+    takeOff();
     chat.clear();
     setText("");
     inputRef.current?.focus({ preventScroll: true });
@@ -152,7 +158,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     chat.stop();
     inputRef.current?.focus({ preventScroll: true });
   };
-  const facts = [["목", pet?.neckCm], ["가슴", pet?.chestCm], ["등", pet?.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
+  const facts = [["목", size.neckCm], ["가슴", size.chestCm], ["등", size.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
   const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
@@ -178,7 +184,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         </section>
 
         <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
-          <PetStage size={toDogSize(pet)} stageRef={stageRef} profile={profile} tryOn={tryOn}
+          <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>
@@ -186,7 +192,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         {turn ? (
           <aside key="bag" aria-label="맞춤 상품" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
             <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn}
-              onApprove={() => send("제안한 대로 교체해 줘")}
+              onSelect={chat.select} selectionNotice={chat.selectionNotice} onApprove={() => send("제안한 대로 교체해 줘")}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
               answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
               foodId={motion.foodId} onFeed={isStill ? undefined : toggleFed} />

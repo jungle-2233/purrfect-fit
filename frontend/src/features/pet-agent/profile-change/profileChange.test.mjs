@@ -67,6 +67,27 @@ async function open(...first) {
   return store;
 }
 
+test("실측 정정은 직전 표시값을 유지하고 저장 충돌은 프로필 값으로 검사한다", async () => {
+  const store = await open([chest]);
+  const corrected = { ...chest, changeId: "next", value: 39 };
+  assert.equal(titleOf(store.getState().rows[0]), "가슴둘레 40cm → 38cm");
+  for (let i = 0; i < 2; i++) {
+    answers.push(list([corrected]));
+    await store.load();
+    assert.equal(titleOf(store.getState().rows[0]), "가슴둘레 38cm → 39cm");
+  }
+  answers.push([200, [{ changeId: "next", status: "saved", message: null }]],
+    list([{ ...corrected, isSaved: true, before: null }]));
+  await store.save();
+  assert.deepEqual(calls.find(call => call.to.startsWith("POST")).body.changes, [{ changeId: "next", before: 40 }]);
+  assert.equal(titleOf(store.getState().rows[0]), "가슴둘레 39cm");
+});
+
+test("새로고침으로 직전 화면 값이 없으면 현재 프로필과 미저장 실측을 비교한다", async () => {
+  const restored = await open([{ ...chest, changeId: "next", value: 39 }]);
+  assert.equal(titleOf(restored.getState().rows[0]), "가슴둘레 40cm → 39cm");
+});
+
 test("체크한 항목만 보여 준 프로필 값과 함께 저장한다", async () => {
   const store = await open([chicken, chest, loss]);
   store.toggle("c");
@@ -231,4 +252,13 @@ test("조회 실패는 알리고, 문제가 없으면 카드를 띄우지 않는
   assert.match(cardOf("failed"), /지난 구매를 확인하지 못했어요.*다시 확인/);
   assert.equal(cardOf(NONE), "");
   assert.match(cardOf({ ...NONE, uncheckedCount: 1 }), /1개는 확인하지 못했어요/); // 다 확인하지 못했으면 문제없음이 아니다
+});
+
+test("알레르기가 없다는 말은 저장하거나 뺄 수 있고, 지난 구매는 다시 확인하지 않는다", () => {
+  const none = row("n", { kind: "no_allergy" });
+  const render = (change) => renderToStaticMarkup(createElement(ChangeRow, { change, isPicked: true, isBusy: false }));
+  assert.equal(titleOf(none), "알레르기 없음");
+  assert.match(render(none), /checkbox.*알레르기 없음 잘못 말했어요/);
+  assert.match(render({ ...none, isSaved: true }), /저장됨.*href="\/dog-profile"/);
+  assert.equal(allergyKeyOf([none]), "");
 });

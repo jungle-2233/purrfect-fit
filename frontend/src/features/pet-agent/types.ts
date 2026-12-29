@@ -1,4 +1,6 @@
+import type { DogProfile } from "@/entities/pet/types";
 import type { CatalogProduct, ProductCategory, ReviewInfo } from "@/entities/product/types";
+import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 
 export type { CatalogProduct, ProductCategory, ReviewInfo };
 
@@ -47,8 +49,10 @@ export interface ShoppingProduct {
     status: "fit" | "ambiguous" | "unfit" | "unknown" | "not_applicable";
     recommendedSizeId: string | null;
     recommendedSizeLabel: string | null;
+    closestSizeLabel?: string | null;
     limitingPart: "neck" | "chest" | "back" | null;
     slackCm: number | null;
+    chestSlackCm?: number | null;
     missingDogParts: string[];
     missingProductParts: string[];
     availability: "available" | "sold_out" | "unlinked" | null;
@@ -56,7 +60,11 @@ export interface ShoppingProduct {
 }
 
 export type TableSelection = { key: string; productId: string | null };
+export type WornPreview = { productId: string; sizeLabel: string };
 export type ShoppingRow = {
+  fittings?: Record<string, ProductSizeVerdict>;
+  chestCm?: number | null;
+  previousChest?: boolean;
   notices?: Record<string, string>;
   key: string; label: string; selectedId: string | null; quantity: number;
   cards: (ShoppingProduct & { bucket: "recommended" | "needs_check" | "excluded" })[];
@@ -67,7 +75,10 @@ export type Replacement = {
   productId: string; optionId: string; unitPrice: number;
 };
 
+type SessionMeasurements = Pick<DogProfile, "neckCm" | "chestCm" | "backCm" | "weightKg">;
+
 export interface ShoppingTurnResponse {
+  measurements?: SessionMeasurements;
   table?: ShoppingRow[];
   replacement?: Replacement | null;
   status: "evaluated" | "clarification";
@@ -90,6 +101,7 @@ export interface ChatMessage {
 }
 
 export interface ChatSession {
+  measurements?: SessionMeasurements;
   table?: ShoppingRow[];
   sessionId: string;
   petId: string;

@@ -4,7 +4,7 @@ import { rowsOf } from "./changeText";
 
 export type ChangesState = {
   status: "loading" | "failed" | "ready";
-  rows: PetChange[];
+  rows: (PetChange & { previousValue?: number })[];
   remeasure: PetChanges["remeasure"];
   /** 저장하지 않기로 체크를 푼 항목 */
   unpicked: string[];
@@ -36,7 +36,15 @@ export function createChangesStore(talk: Talk, onProfileSaved: () => void) {
 
   function show({ changes, remeasure }: PetChanges) {
     version++;
-    patch({ status: "ready", rows: rowsOf(changes, talk.sessionId), remeasure });
+    // before는 동시 수정 검사용 프로필 값이다. 화면에서 방금 바뀐 값은 따로 기억한다.
+    const rows = rowsOf(changes, talk.sessionId).map(row => {
+      if (row.value === null || row.isSaved) return row;
+      const prior = state.rows.find(item => item.kind === row.kind);
+      if (!prior || prior.value === null) return row;
+      const previousValue = prior.changeId === row.changeId ? prior.previousValue : prior.value;
+      return previousValue == null ? row : { ...row, previousValue };
+    });
+    patch({ status: "ready", rows, remeasure });
   }
 
   function explain(error: unknown) {

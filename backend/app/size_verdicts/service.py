@@ -2,13 +2,22 @@ from math import inf
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.pets import service as pets
 from app.pets.schemas import PetRead
 from app.products import service as products
 from app.products.schemas import ProductDetail, Size
-from app.size_verdicts.schemas import PartVerdict, ProductSizeVerdict, SizeVerdict, Verdict
+from app.reviews.models import Review
+from app.reviews.summary import count_dogs, in_weight_bucket, similar_reviews, size_counts
+from app.size_verdicts.schemas import (
+    PartVerdict,
+    ProductSizeVerdict,
+    SizeEstimate,
+    SizeVerdict,
+    Verdict,
+)
 
 # 여유(cm) 기준. docs/data-format/verdict.md의 표와 같다. 착용 후기를 보고 고칠 때 함께 바꾼다.
 # 제조사와 옷본 자료를 참고한 임시 숫자다.
@@ -18,6 +27,10 @@ STRETCHY_CHEST_LIMITS = (-2, 0, 5, 7)
 # 목과 등은 아무리 남아도 애매다. 너무 큰 옷은 가슴 기준이 거른다
 NECK_LIMITS = (0, 0, 5, inf)
 BACK_LIMITS = (-2, 0, 5, inf)
+
+# 가슴둘레(cm) = 숫자 × 몸무게(kg)의 세제곱근. 가운데는 26이고 24~28은 같은 몸무게의 체형 차이다.
+# shortcut: 하네스 판매표로 잡은 임시 숫자다. 실제로 잰 강아지가 모이면 다시 정한다 (verdict.md)
+CHEST_PER_WEIGHT = (24, 26, 28)
 
 UNKNOWN = PartVerdict(verdict="unknown", slack_cm=None)
 
@@ -29,7 +42,56 @@ def get_size_verdict(
     product = products.get_product(db, product_id)
     if product is None:
         raise HTTPException(404, "상품을 찾을 수 없습니다.")
-    return judge_product(pet, product)
+    result = judge_product(pet, product)
+    if result.verdict == "unknown" and pet.chest_cm is None and pet.weight_kg is not None:
+        result.estimate = _estimate_by_reviews(db, pet, product) or _estimate_by_weight(
+            pet, product
+        )
+    return result
+
+
+def _estimate_by_reviews(db: Session, pet: PetRead, product: ProductDetail) -> SizeEstimate | None:
+    """비슷한 아이가 3마리 이상이고 절반 넘게 같은 사이즈를 골랐으면 그 사이즈다."""
+    ids = {size.size_label: size.size_id for size in product.sizes}
+    reviews = db.scalars(
+        select(Review).where(
+            Review.product_id == product.product_id,
+            Review.size_label.in_(ids),
+            in_weight_bucket(pet.weight_kg),
+        )
+    ).all()
+    stage, similar = similar_reviews(reviews, pet, has_size=True)
+    if stage is None:
+        return None
+    label, counts = size_counts(similar)
+    dog_count = count_dogs(similar)
+    misfits = counts["small_dog_count"] + counts["large_dog_count"]
+    # 고른 아이의 절반 이상이 작거나 컸다고 했으면 권할 근거가 아니다
+    if counts["size_dog_count"] * 2 <= dog_count or misfits * 2 >= counts["size_dog_count"]:
+        return None
+    return SizeEstimate(
+        basis="reviews",
+        size_ids=[ids[label]],
+        stage=stage,
+        dog_count=dog_count,
+        size_dog_count=counts["size_dog_count"],
+        small_dog_count=counts["small_dog_count"],
+        large_dog_count=counts["large_dog_count"],
+        has_example=any(review.source == "example" for review in similar),
+    )
+
+
+def _estimate_by_weight(pet: PetRead, product: ProductDetail) -> SizeEstimate | None:
+    """몸무게로 어림한 가슴둘레에 맞는 사이즈. 세 개 이상에 걸치면 알려 줄 것이 없다."""
+    found = set()
+    for ratio in CHEST_PER_WEIGHT:
+        guess = pet.model_copy(update={"chest_cm": ratio * pet.weight_kg ** (1 / 3)})
+        sizes = [_judge_size(guess, product, size)[0] for size in product.sizes]
+        # 아는 목이나 등이 안 맞는 사이즈는 뺀다
+        fits = (s.size_id for s in sizes if s.chest.verdict == "fit" and s.verdict != "unfit")
+        found.add(next(fits, None))
+    size_ids = [size.size_id for size in product.sizes if size.size_id in found]
+    return SizeEstimate(basis="weight", size_ids=size_ids) if 1 <= len(size_ids) <= 2 else None
 
 
 def judge_product(pet: PetRead, product: ProductDetail) -> ProductSizeVerdict:

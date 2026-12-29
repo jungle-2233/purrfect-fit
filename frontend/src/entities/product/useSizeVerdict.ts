@@ -6,13 +6,13 @@ export type SizeVerdictState = { status: "loading" } | { status: "failed" } | { 
 
 const LOADING: SizeVerdictState = { status: "loading" };
 
-type Dog = Pick<DogProfile, "petId" | "neckCm" | "chestCm" | "backCm">;
+type Dog = Pick<DogProfile, "petId" | "neckCm" | "chestCm" | "backCm" | "weightKg" | "breed">;
 
 /** dog가 null이면 묻지 않고 기다린다. */
 export function useSizeVerdict(dog: Dog | null, productId: string): SizeVerdictState {
   const petId = dog?.petId ?? null;
-  // 치수를 고치면 예전 판정을 보여 주지 않고 다시 묻는다.
-  const key = [petId, dog?.neckCm, dog?.chestCm, dog?.backCm, productId].join("/");
+  // 치수나 예상 사이즈에 쓰는 몸무게, 견종을 고치면 예전 판정을 보여 주지 않고 다시 묻는다.
+  const key = [petId, dog?.neckCm, dog?.chestCm, dog?.backCm, dog?.weightKg, dog?.breed, productId].join("/");
   const [loaded, setLoaded] = useState<{ key: string; state: SizeVerdictState }>({ key: "", state: LOADING });
 
   useEffect(() => {

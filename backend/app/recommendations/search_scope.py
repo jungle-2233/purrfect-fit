@@ -1,6 +1,8 @@
 """대화에서 인용한 조건을 검증하고 검색 범위를 확정한다."""
 
+import re
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -63,6 +65,10 @@ class UserRequirements(BaseModel):
 
 
 class SearchRequest(UserRequirements):
+    item_quote: str | None = Field(
+        default=None, min_length=1, max_length=MAX_QUERY_LENGTH,
+        description="여러 품목 중 하나를 재조회할 때 해당 결과의 item_quote를 복사한다.",
+    )
     query: str = Field(
         default="", max_length=MAX_QUERY_LENGTH,
         description="이번 조회에서만 찾을 관련어. 공백으로 구분",
@@ -74,7 +80,9 @@ class SearchRequest(UserRequirements):
     )
 
     def requirements(self) -> UserRequirements:
-        return UserRequirements(**self.model_dump(exclude={"query", "preferred_category", "tags"}))
+        return UserRequirements(**self.model_dump(
+            exclude={"item_quote", "query", "preferred_category", "tags"},
+        ))
 
 
 class SearchScope(BaseModel):
@@ -88,6 +96,7 @@ class SearchScope(BaseModel):
     budget: int | None = None
     preferred_tags: list[str] = Field(default_factory=list)
     excluded_ingredients: list[str] = Field(default_factory=list)
+    required_ingredients: list[str] = Field(default_factory=list)
     prefer_cheaper: bool = False
 
     @property
@@ -135,6 +144,7 @@ class TurnContext:
     categories: dict[str, str]
     chest_cm: float | None = None
     session_pet: PetRead | None = None
+    previous_chest_cm: float | None = None
 
 
 def _is_valid_quote(quote: str, message: str) -> bool:
@@ -143,16 +153,19 @@ def _is_valid_quote(quote: str, message: str) -> bool:
 
 def _quotes_whole_search_term(message: str, quote: str, term: str) -> bool:
     # 인용문을 잘라 ‘롱패딩’의 일부를 ‘패딩’으로 제시하는 경우를 막는다.
+    def boundary(char: str) -> bool:
+        return char.isspace() or char in ".,!?…:;，。·()[]{}‘’“”\"'"
+
     start = message.find(quote)
     while start >= 0:
         end = start + len(quote)
-        words = quote.split()
-        if start and not message[start - 1].isspace() and not quote[0].isspace():
-            words = words[1:]
-        if end < len(message) and not message[end].isspace() and not quote[-1].isspace():
-            words = words[:-1]
-        if term in words:
-            return True
+        pos = message.find(term, start, end)
+        while pos >= 0:
+            after = pos + len(term)
+            if ((pos == 0 or boundary(message[pos - 1]))
+                    and (after == len(message) or boundary(message[after]))):
+                return True
+            pos = message.find(term, pos + 1, end)
 
         start = message.find(quote, start + 1)
     return False
@@ -169,7 +182,29 @@ def _verified_budget(condition: RequestedCondition) -> int | None:
     if condition.negated or len(value) > 10 or not value.isascii() or not value.isdecimal():
         return None
     amount = int(value)
-    return amount if amount <= 2147483647 else None
+    if amount > 2147483647:
+        return None
+
+    # 상한을 바꾸려는 의도는 모델이 판단한다. 숫자로 인용한 금액만 원 단위로 대조한다.
+    # '두 장 이내'처럼 숫자 표기가 없는 표현은 기존처럼 모델의 단위 해석을 사용한다.
+    if re.search(r"[-−]\s*[0-9]", condition.quote):
+        return None
+    parts = re.findall(r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*([만천백]?)", condition.quote)
+    if not parts:
+        return amount
+
+    units = {"만": 10000, "천": 1000, "백": 100, "": 1}
+    total = Decimal(0)
+    previous_unit = None
+    for number, suffix in parts:
+        unit = units[suffix]
+        if (previous_unit is not None and unit >= previous_unit) or len(number) > 20:
+            return None
+        if "," in number and not re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", number):
+            return None
+        total += Decimal(number.replace(",", "")) * unit
+        previous_unit = unit
+    return amount if total == amount else None
 
 
 def _apply_conditions(
@@ -178,6 +213,13 @@ def _apply_conditions(
     """임시 범위에 검증한 조건을 적용한다. 실패하면 호출자는 임시 범위를 버린다."""
     for condition in conditions:
         code = condition.value
+        if (condition.kind == "ingredient" and not condition.negated
+                and condition.priority == "required"):
+            if not code or not code.strip() or code not in condition.quote:
+                return "포함할 원료명을 알려 주세요."
+            if code not in scope.required_ingredients:
+                scope.required_ingredients.append(code)
+            continue
         if condition.kind == "ingredient" and condition.negated:
             if not code or not code.strip():
                 return f"‘{condition.quote}’에서 제외할 원료를 확인해 주세요."
@@ -188,8 +230,6 @@ def _apply_conditions(
             amount = _verified_budget(condition)
             if amount is None or condition.priority != "required":
                 return "상품 기본가 상한을 원 단위로 알려 주세요."
-            if scope.budget is not None and amount > scope.budget:
-                return "기존 예산을 바꾸시려면 새 요청으로 알려 주세요."
             scope.budget = amount
             continue
         if condition.kind == "product_tag" and code in PRODUCT_TAGS:
@@ -230,6 +270,7 @@ def condition_labels(scope: SearchScope | None, categories: dict[str, str]) -> l
             labels.append(PRODUCT_TAGS[code] + ("" if wanted else " 태그 제외"))
     labels.extend(f"{PRODUCT_TAGS[tag]} 선호" for tag in scope.preferred_tags)
     labels.extend(f"{name} 제외" for name in scope.excluded_ingredients)
+    labels.extend(f"{name} 포함" for name in scope.required_ingredients)
     return list(dict.fromkeys(labels))  # 상품 종류와 검색어가 둘 다 "간식"이면 한 번만 보여 준다
 
 
@@ -300,9 +341,17 @@ def prepare_search(
 
     category = request.category
     pending = previous.pending_conditions
-    # 이전 질문에서 이미 검증한 조건을 모델이 그대로 반복할 수 있다.
+    # 프로필·세션에서 이미 검사하는 제외 원료는 새 조건으로 저장하지 않는다.
+    known = set(previous.retained_ingredients())
+    if context.session_pet:
+        known.update(a.name for a in context.session_pet.allergies)
     current = [
-        item for item in request.conditions if item not in pending or item.quote in message
+        item for item in request.conditions
+        if item.quote in message or (
+            item not in pending and not (
+                item.kind == "ingredient" and item.negated and item.value in known
+            )
+        )
     ]
     quotes = [item.quote for item in current]
     if category:

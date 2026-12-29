@@ -26,7 +26,11 @@
 
 - 대화에서 말한 변화 (`pet_changes`, 2026-12-29)
   - 보호자가 말한 새 알레르기, 실측값, 체중 변화를 대화별로 적습니다. 코드는 `backend/app/pet_changes/`에 있습니다.
-  - `kind`는 `allergy`, `neck_cm`, `chest_cm`, `back_cm`, `weight_kg`, `weight_loss`, `weight_gain`입니다. 치수와 몸무게에는 `value`, 알레르기에는 `name`이 꼭 있어야 합니다.
+  - `kind`는 `allergy`, `no_allergy`, `neck_cm`, `chest_cm`, `back_cm`, `weight_kg`, `weight_loss`, `weight_gain`입니다. 치수와 몸무게에는 `value`, 알레르기에는 `name`이 꼭 있어야 합니다.
+  - `no_allergy`는 보호자가 "알레르기가 없다"고 한 말입니다. `value`와 `name`은 보내지 않습니다.
+    - 알레르기를 아직 모르는(`unknown`) 강아지를 이번 대화에서 `none`으로 판정합니다. `/save`로 저장하면 프로필도 `none`이 됩니다.
+    - **이미 아는 알레르기는 풀지 않습니다.** 프로필이나 이번 대화에 알레르기 원료가 있으면 적지 않고 지금 목록을 그대로 답합니다. 나중에 알레르기를 말하면 `no_allergy`는 무효가 됩니다.
+    - 표에는 `kind`가 `allergy`이고 `name`이 `null`인 줄로 적습니다. 이름을 빠뜨린 `allergy`는 422입니다.
   - **대화 중의 판정은 `pets.get_pet`이 아니라 `effective_pet(db, user_id, pet_id, session_id)`로 읽습니다.** 저장된 프로필에 이 대화의 변화를 겹친 값입니다. 알레르기는 더하기만 하므로 저장에 실패하거나 체크를 풀어도 이번 제한이 풀리지 않습니다.
   - API는 모두 `/api/pets/{petId}/changes` 아래에 있습니다.
 
@@ -36,7 +40,7 @@
     | `POST` | 이번 대화에 적용합니다. 같은 종류의 저장 전 값은 새 값으로 바뀝니다 |
     | `POST /save` | 체크한 것만 프로필에 저장합니다. 항목마다 `saved` 또는 `failed`와 이유를 줍니다. 카드에 보여 준 `before`와 지금 프로필이 다르면 저장하지 않습니다 |
     | `POST /{changeId}/void` | 잘못 말한 것 하나만 무효로 합니다. 알레르기는 `releaseAllergy: true`가 있어야 합니다. 저장한 알레르기는 프로필 화면에서 지웁니다. 저장한 치수가 아직 프로필에 있으면 409입니다. 맞는 값을 먼저 저장한 뒤 무효로 합니다 |
-  - 체중 변화보다 나중에 잰 가슴둘레 기록이 없으면 `remeasure`에 `chest_cm`이 들어갑니다. 체중으로 치수를 추정하지 않습니다. `happenedOn`이 없는 실측은 언제 쟀는지 몰라 재측정으로 보지 않습니다. `pets.updated_at`은 측정일이 아닙니다.
+  - 체중 변화보다 나중에 잰 가슴둘레 기록이 없으면 `remeasure`에 `chest_cm`이 들어갑니다. 체중으로 치수를 추정하지 않습니다. `happenedOn`이 없는 실측은 언제 쟀는지 몰라 재측정으로 보지 않습니다. `pets.updated_at`은 측정일이 아닙니다. 체중 변화를 말한 뒤 프로필 화면(`PATCH /api/pets/{petId}`)에서 가슴둘레를 다른 값으로 고치면 그날 잰 것으로 보고 `pet_changes`에 저장된 기록을 남깁니다.
   - 저장하지 않은 줄은 하루가 지난 뒤 같은 강아지의 다른 대화에서 변화를 적을 때 지웁니다.
 
 - ✅ 다시 물어볼 변화 (`GET /api/pets/{petId}/follow-up`, 2026-12-29)

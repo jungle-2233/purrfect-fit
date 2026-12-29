@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import styles from "./onboarding.module.css";
 
-export type PawAuraTone = "default" | "allergy" | "photo" | "mixed";
+export type PawAuraTone = "default" | "allergy" | "photo";
 
 interface PawGradientMarkProps {
   tone: PawAuraTone;
@@ -32,13 +32,6 @@ const AURA_STYLES: Record<PawAuraTone, CSSProperties> = {
     "--aura-3": "#ebd3c3",
     "--aura-4": "#35201a",
     "--aura-glow": "rgba(140, 90, 20, 0.14)",
-  } as CSSProperties,
-  mixed: {
-    "--aura-1": "#4a2f27",
-    "--aura-2": "#c47d54",
-    "--aura-3": "#5d8f75",
-    "--aura-4": "#ebd3c3",
-    "--aura-glow": "rgba(74, 47, 39, 0.14)",
   } as CSSProperties,
 };
 

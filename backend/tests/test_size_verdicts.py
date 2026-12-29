@@ -9,6 +9,7 @@ from app.core.db import engine, get_db
 from app.main import app
 from app.pets.models import Pet
 from app.products.models import Product, ProductSize
+from app.reviews.models import Review
 from app.users.models import User
 
 BODY = {"neck_cm": 24, "chest_cm": 38, "back_cm": 28}
@@ -34,7 +35,7 @@ def client(db):
 def judge(client, db):
     """강아지와 상품을 넣고 판정 API를 부른다. sizes는 작은 사이즈부터 적는다."""
 
-    def call(*sizes, body=BODY, login=True, **product_values):
+    def call(*sizes, body=BODY, login=True, reviews=(), **product_values):
         user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
         values = {"size_measure_type": "garment", "is_stretchy": False, **product_values}
         product = Product(
@@ -50,6 +51,17 @@ def judge(client, db):
                 ProductSize(product_id=product.id, size_label=f"{order}", sort_order=order, **size)
             )
             db.flush()
+        for size_label, answer in reviews:
+            answers = {"size": answer} if answer else None
+            db.add(
+                Review(
+                    product_id=product.id,
+                    source="collected",
+                    weight_kg=4.5,
+                    size_label=size_label,
+                    answers=answers,
+                )
+            )
         db.flush()
         user_id = user.id if login is True else login
         token = create_access_token(user_id=user_id, family_id=uuid4(), token_version=0)
@@ -213,6 +225,7 @@ def test_product_without_sizes_is_unknown(judge):
         "recommendedSizeId": None,
         "closestSizeId": None,
         "sizes": [],
+        "estimate": None,
     }
 
 
@@ -223,3 +236,61 @@ def test_only_own_pet_and_visible_product(client, db, judge):
     assert judge(FIT, login=other.id).status_code == 404
     assert judge(FIT, is_active=False).status_code == 404
     assert client.get(f"/api/pets/{uuid4()}/size-verdicts/{uuid4()}").status_code == 401
+
+
+LIGHT = {"weight_kg": 4.2}  # 어림한 가슴둘레는 39~45cm
+SIZES = [{**FIT, "chest_cm": chest} for chest in (35, 41, 46)]
+
+
+def estimate(response):
+    found = response.json()["estimate"]
+    if found is None:
+        return None
+    labels = {size["sizeId"]: size["sizeLabel"] for size in response.json()["sizes"]}
+    return found["basis"], [labels[size_id] for size_id in found["sizeIds"]]
+
+
+def test_weight_gives_an_estimate_not_a_verdict(judge):
+    response = judge(*SIZES, body=LIGHT)
+    assert estimate(response) == ("weight", ["1", "2"])
+    assert response.json()["verdict"] == "unknown"
+    assert response.json()["recommendedSizeId"] is None
+
+
+@pytest.mark.parametrize(
+    ("sizes", "body", "product"),
+    [
+        (SIZES, BODY | LIGHT, {}),  # 가슴둘레를 알면 판정한다
+        (SIZES, {}, {}),  # 몸무게도 모른다
+        (SIZES, LIGHT, {"size_measure_type": None}),  # 옷을 잰 치수인지 모른다
+        (SIZES, LIGHT, {"size_measure_type": "body"}),
+        (SIZES, {"weight_kg": 40}, {}),  # 맞을 만한 사이즈가 없다
+        ([{**FIT, "chest_cm": c} for c in (41, 44, 48)], LIGHT, {"is_stretchy": True}),  # 세 개
+        (SIZES, {**LIGHT, "neck_cm": 30}, {}),  # 아는 목이 모두 안 맞는다
+    ],
+)
+def test_no_estimate_without_grounds(judge, sizes, body, product):
+    assert estimate(judge(*sizes, body=body, **product)) is None
+
+
+def test_similar_dogs_come_before_weight(judge):
+    reviews = [("1", "just_right"), ("1", None), ("1", "small"), ("2", None), ("없는 사이즈", None)]
+    # 후기는 사이즈표의 기준을 몰라도 쓸 수 있다
+    response = judge(*SIZES, body=LIGHT, reviews=reviews, size_measure_type=None)
+    assert estimate(response) == ("reviews", ["1"])
+    found = response.json()["estimate"]
+    assert (found["stage"], found["dogCount"], found["sizeDogCount"]) == ("weight", 4, 3)
+    assert (found["smallDogCount"], found["largeDogCount"]) == (1, 0)
+    assert found["hasExample"] is False
+
+
+@pytest.mark.parametrize(
+    "reviews",
+    [
+        [("0", None)] * 2,  # 3마리가 안 된다
+        [("0", None)] * 2 + [("1", None)] * 2,  # 절반을 넘지 않는다
+        [("0", "small")] * 2 + [("0", None)] * 2,  # 고른 아이의 절반이 작았다
+    ],
+)
+def test_weak_reviews_fall_back_to_weight(judge, reviews):
+    assert estimate(judge(*SIZES, body=LIGHT, reviews=reviews)) == ("weight", ["1", "2"])

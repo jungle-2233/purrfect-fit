@@ -12,6 +12,7 @@ const ACTION = "min-h-11 flex-1 rounded-full px-3 text-center! text-[14px] font-
 interface BagRowProps {
   stockVerdict?: "recommended" | "needs_check" | "excluded";
   notice?: string;
+  fitting?: string;
   children?: React.ReactNode;
   item: ShoppingProduct;
   petId: string;
@@ -24,9 +25,9 @@ interface BagRowProps {
 }
 
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, children }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, children }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
-  const summary = cardSummary(item, needsCheck);
+  const summary = cardSummary(item, needsCheck, fitting);
   const excluded = stockVerdict === "excluded";
   const badge = excluded ? null : summary.badge;
   const notes = excluded ? [exclusionReason(item)]

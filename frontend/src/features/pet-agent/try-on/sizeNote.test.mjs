@@ -15,8 +15,8 @@ const UNKNOWN = { verdict: "unknown", recommendedSizeId: null, closestSizeId: nu
 const note = (verdict, product, more) => sizeNote({ verdict, product, pet: "콩이", ...more });
 
 test("맞는 사이즈를 살 수 있으면 추천하고, 상품 정보가 없어도 추천은 보여 준다", () => {
-  assert.equal(note(FIT, shirt()), "콩이에게 M 사이즈를 추천해요");
-  assert.equal(note(FIT, undefined), "콩이에게 M 사이즈를 추천해요");
+  assert.equal(note(FIT, shirt()), "콩이 치수로 M 사이즈를 추천해요");
+  assert.equal(note(FIT, undefined), "콩이 치수로 M 사이즈를 추천해요");
 });
 
 test("맞는 사이즈가 품절인지 팔지 않는지 나눈다", () => {
@@ -27,9 +27,9 @@ test("맞는 사이즈가 품절인지 팔지 않는지 나눈다", () => {
 test("추천 사이즈를 살 수 없으면 살 수 있는 다른 맞는 사이즈를 추천한다", () => {
   const two = { ...FIT, sizes: [judged("M", "fit"), judged("L", "fit")] };
   const withOptions = (...options) => note(two, shirt({ options }));
-  assert.equal(withOptions(sale("M", 0), sale("L", 1)), "M 사이즈는 품절이라 콩이에게 L 사이즈를 추천해요");
-  assert.equal(withOptions(sale("L", 1)), "M 사이즈는 지금 살 수 없어서 콩이에게 L 사이즈를 추천해요");
-  assert.equal(withOptions(sale("M", 1), sale("L", 0)), "콩이에게 M 사이즈를 추천해요");
+  assert.equal(withOptions(sale("M", 0), sale("L", 1)), "M 사이즈는 품절이라 콩이 치수로 L 사이즈를 추천해요");
+  assert.equal(withOptions(sale("L", 1)), "M 사이즈는 지금 살 수 없어서 콩이 치수로 L 사이즈를 추천해요");
+  assert.equal(withOptions(sale("M", 1), sale("L", 0)), "콩이 치수로 M 사이즈를 추천해요");
   assert.equal(withOptions(sale("M", 0), sale("L", 0)), "콩이에게 맞는 M 사이즈가 품절이에요");
 });
 
