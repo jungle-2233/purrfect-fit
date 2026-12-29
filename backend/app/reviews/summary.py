@@ -9,7 +9,7 @@ from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.orm import Session
 
 from app.pets import service as pets_service
@@ -42,11 +42,9 @@ def read_summary(db: Session, user_id: UUID, product_id: UUID, pet_id: UUID) -> 
     reviews = list(db.scalars(select(Review).where(Review.product_id == product_id)))
     questions = questions_for(category, has_size)
 
-    # 그 강아지가 직접 쓴 후기는 "비슷한 아이"에서 뺀다
-    others = [review for review in reviews if review.pet_id != pet_id]
-    stage, similar = similar_reviews(others, pet, has_size)
+    stage, similar = similar_reviews(reviews, pet, has_size)
     # 지금 후기 목록으로 만든 글만 쓴다. 후기가 바뀌었으면 키가 달라져 옛 글이 나오지 않는다
-    text = _saved_text(db, product_id, similar) if stage else None
+    text = saved_text(db, product_id, similar) if stage else None
     return ReviewSummaryRead(
         product_id=product_id,
         pet_id=pet_id,
@@ -60,7 +58,7 @@ def read_summary(db: Session, user_id: UUID, product_id: UUID, pet_id: UUID) -> 
         counts=answer_counts(similar, questions) if stage else {},
         overall_counts=answer_counts(reviews, questions),
         conflicts=answer_conflicts(similar, questions) if stage else [],
-        close_fit=close_fit(others, pet) if has_size else None,
+        close_fit=close_fit(reviews, pet) if has_size else None,
     )
 
 
@@ -83,7 +81,8 @@ def review_key(reviews: Collection[Review]) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
-def _saved_text(db: Session, product_id: UUID, reviews: Collection[Review]) -> ReviewSummary | None:
+def saved_text(db: Session, product_id: UUID, reviews: Collection[Review]) -> ReviewSummary | None:
+    """이 후기 묶음으로 만들어 둔 요약 글. 다른 묶음의 글은 주지 않는다."""
     return db.scalar(
         select(ReviewSummary).where(
             ReviewSummary.product_id == product_id,
@@ -99,6 +98,7 @@ def similar_reviews(
 
     사이즈가 있는 상품은 견종 + 몸무게 + 가슴둘레, 견종 + 몸무게, 몸무게 순으로 넓힌다.
     그 밖의 상품은 몸무게만 본다. 끝까지 3마리가 안 되면 단계는 None이고 몸무게 묶음을 돌려준다.
+    그 강아지가 직접 쓴 후기는 뺀다. 상품 상세와 추천이 같은 묶음을 쓰도록 둘 다 이 함수로 고른다.
     """
     if pet.weight_kg is None:
         return None, []
@@ -106,7 +106,9 @@ def similar_reviews(
     by_weight = [
         review
         for review in reviews
-        if review.weight_kg is not None and _bucket(review.weight_kg, WEIGHT_EDGES_KG) == weight
+        if review.pet_id != pet.pet_id
+        and review.weight_kg is not None
+        and _bucket(review.weight_kg, WEIGHT_EDGES_KG) == weight
     ]
     groups: list[tuple[Stage, list[Review]]] = []
     if has_size and pet.breed is not None and pet.breed not in VAGUE_BREEDS:
@@ -126,6 +128,13 @@ def similar_reviews(
         if count_dogs(group) >= MIN_DOGS:
             return stage, group
     return None, by_weight
+
+
+def in_weight_bucket(weight_kg: float) -> ColumnElement[bool]:
+    """같은 몸무게 구간의 후기만 읽는 DB 조건. similar_reviews에 넘길 후기를 미리 줄일 때 쓴다."""
+    edges = (0, *WEIGHT_EDGES_KG, float("inf"))
+    index = _bucket(weight_kg, WEIGHT_EDGES_KG)
+    return and_(Review.weight_kg >= edges[index], Review.weight_kg < edges[index + 1])
 
 
 def count_dogs(reviews: Collection[Review]) -> int:
@@ -179,7 +188,8 @@ def close_fit(reviews: Collection[Review], pet: PetRead) -> CloseFit | None:
     close = [
         review
         for review in reviews
-        if review.chest_cm is not None
+        if review.pet_id != pet.pet_id
+        and review.chest_cm is not None
         and review.size_label is not None
         # 37.0 - 35.0이 2.0000000000000004가 되지 않게 0.1cm 단위로 비교한다
         and round(abs(review.chest_cm - pet.chest_cm) * 10) <= CLOSE_CHEST_CM * 10
