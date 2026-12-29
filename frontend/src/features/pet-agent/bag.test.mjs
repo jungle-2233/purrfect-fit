@@ -41,3 +41,11 @@ test("담아 둔 금액과 고른 상품을 더해 무료배송까지 남은 금
 test("옷은 입혀 보고, 먹는 상품은 먹여 보고, 나머지는 상세만 본다", () => {
   assert.deepEqual(["clothes", "food", "snack", "health", "outdoor"].map(previewOf), ["wear", "eat", "eat", "eat", null]);
 });
+
+test("직접 고른 착용 옵션만 담고 색상 누락이나 품절이면 대체하지 않는다", () => {
+  const options = [option("핑크 M", "m"), option("블루 M", "m"), option("핑크 L", "l", 0)];
+  assert.equal(optionToAdd(options, "m", "블루 M"), options[1]);
+  assert.equal(optionToAdd(options, "m"), null);
+  assert.equal(optionToAdd(options, "m", "핑크 L"), null);
+  assert.equal(optionToAdd(options, "m", "없는색 M"), null);
+});

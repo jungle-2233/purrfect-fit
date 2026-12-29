@@ -11,6 +11,7 @@ interface BagRowProps {
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
+  variant?: { color: string; size: string; choices: string[]; choose: (color: string) => void };
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
   preview?: { isOn: boolean; label: string; toggle: () => void };
   /** 없으면 고를 수 없는 옷이다 */
@@ -18,7 +19,7 @@ interface BagRowProps {
 }
 
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, preview, pick }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, preview, pick, variant }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
   const notes = cardReasons(item, needsCheck);
   const query = {
@@ -39,6 +40,16 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick }: BagRo
           <p className="mt-auto text-[15px] font-bold tabular-nums">{won(item.price)}</p>
         </div>
       </div>
+      {pick?.isPicked && variant && variant.choices.length > 0 && (
+        <label className="flex items-center justify-between gap-2 text-sm">
+          색상 · {variant.size}
+          <select aria-label={`${item.name} 색상`} value={variant.color} className="rounded-lg border p-2"
+            onChange={event => variant.choose(event.currentTarget.value)}>
+            <option value="" disabled>색상 선택</option>
+            {variant.choices.map(color => <option key={color}>{color}</option>)}
+          </select>
+        </label>
+      )}
       <div className="flex gap-2">
         {preview && (
           <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle}

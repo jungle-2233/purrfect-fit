@@ -16,8 +16,9 @@ export function firstPicks(answer: Answer | null): string[] {
 }
 
 /** 추천 사이즈로 담을 옵션. 품절이거나, 색상처럼 직접 골라야 할 것이 남았으면 null */
-export function optionToAdd(options: ProductOption[], sizeId: string | null): ProductOption | null {
-  const matches = sizeId === null ? [] : options.filter((option) => option.sizeId === sizeId);
+export function optionToAdd(options: ProductOption[], sizeId: string | null, selected?: string): ProductOption | null {
+  const matches = selected !== undefined ? options.filter(option => option.name === selected)
+    : sizeId === null ? [] : options.filter((option) => option.sizeId === sizeId);
   return matches.length === 1 && matches[0].stock > 0 ? matches[0] : null;
 }
 

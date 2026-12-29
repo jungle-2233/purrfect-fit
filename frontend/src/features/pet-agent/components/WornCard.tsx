@@ -1,3 +1,4 @@
+import { hasSaleColors, wornOption } from "@/entities/product/wornOption";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { won } from "@/entities/cart/cart";
 import type { useTryOn } from "../try-on/useTryOn";
@@ -12,6 +13,7 @@ const CARD = "flex h-full flex-col gap-4 max-lg:min-h-[277px] lg:before:h-[calc(
 export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType<typeof useTryOn> }) {
   const { colors, color, sizeText } = tryOn;
   const outfit = tryOn.isLoading ? null : tryOn.outfit;
+  const saleOption = outfit ? wornOption(worn.productId, color, outfit.sizeLabel) : "";
   const name = worn.name.replaceAll("\n", " ");
 
   return (
@@ -59,8 +61,9 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
                   className={`size-8 rounded-full border border-black/10 ${option.color === color ? "ring-2 ring-brand ring-offset-2" : ""}`}
                 />
               ))}
-              {/* 상품 옵션에 색상이 없어 장바구니에는 사이즈만 담긴다. */}
-              <span className="self-center text-[13px] text-foreground-muted">색상은 입혀보기만 돼요</span>
+              <span className="self-center text-[13px] text-foreground-muted">
+                {hasSaleColors(worn.productId) ? saleOption : "색상은 입혀보기만 돼요"}
+              </span>
             </div>
           )}
           <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">
@@ -68,10 +71,10 @@ export function WornCard({ worn, tryOn }: { worn: HomeProduct; tryOn: ReturnType
             {sizeText?.reason && <span className="block text-[13px]">{sizeText.reason}</span>}
           </p>
           <AddToCartButton
-            key={`${worn.productId} ${outfit.sizeLabel}`}
+            key={`${worn.productId} ${saleOption}`}
             productId={worn.productId}
-            option={outfit.sizeLabel}
-            name={`${name} ${outfit.sizeLabel}`}
+            option={saleOption}
+            name={`${name} ${saleOption}`}
             label="장바구니에 담기"
             className="h-[52px] rounded-full bg-brand px-7 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
           />

@@ -1,3 +1,4 @@
+import { hasSaleColors } from "@/entities/product/wornOption";
 import { useState } from "react";
 import { useCartDialog } from "@/components/CartDialog";
 import { won } from "@/entities/cart/cart";
@@ -6,7 +7,7 @@ import type { PurchaseProduct } from "@/entities/product/api";
 
 export function useProductOptions(item: PurchaseProduct, initialSizeId?: string | null) {
   const [choice, setChoice] = useState(() => {
-    if (initialSizeId === null) return "";
+    if (hasSaleColors(item.productId) || initialSizeId === null) return "";
     return item.options.find(option => option.stock > 0 &&
       (initialSizeId === undefined || option.sizeId === initialSizeId))?.optionId ?? "";
   });
