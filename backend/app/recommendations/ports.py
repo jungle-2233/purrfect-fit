@@ -25,7 +25,8 @@ from app.recommendations.schemas import (
     SizeAvailability,
     SizeStatus,
 )
-from app.reviews.models import Review, ReviewSummary
+from app.reviews import summary
+from app.reviews.models import Review
 from app.seller.models import SellerProductConfig
 from app.size_verdicts.schemas import SizeVerdict
 from app.size_verdicts.service import judge_product
@@ -35,7 +36,6 @@ from app.snack_verdicts.service import judge_allergy as judge_snack_product
 
 CONSUMABLE_CATEGORIES: frozenset[str] = frozenset({"food", "snack"})
 MIN_REVIEW_SAMPLE = 3
-SIMILAR_WEIGHT_KG = 1.0
 BAYESIAN_PRIOR_MEAN = 0.70
 BAYESIAN_PRIOR_WEIGHT = 10.0
 
@@ -495,12 +495,6 @@ def _parse_summary_items(raw_items: object) -> list[ReviewSummaryItem]:
     return items
 
 
-def _is_similar_weight(review: Review, weight_kg: float) -> bool:
-    return review.weight_kg is not None and round(abs(review.weight_kg - weight_kg) * 10) <= int(
-        SIMILAR_WEIGHT_KG * 10
-    )
-
-
 def _count_reviews(similar: list[Review]) -> ReviewResult:
     # sample_count는 서로 다른 강아지 수(pet_id 없는 수집 후기는 건수로 계산)
     seen_dogs: set[str] = set()
@@ -524,29 +518,34 @@ def _count_reviews(similar: list[Review]) -> ReviewResult:
 
 
 def read_similar_reviews(
-    db: Session, product_ids: list[UUID], pet: PetRead
+    db: Session, products: list[ProductRecord], pet: PetRead
 ) -> dict[UUID, ReviewResult]:
     """여러 상품의 비슷한 아이 후기를 한 번에 센다. 후기가 있는 상품만 담고, 요약은 읽지 않는다."""
     if pet.weight_kg is None:
         return {}
-    around = SIMILAR_WEIGHT_KG + 0.1  # DB에서 넉넉히 좁히고, 정확한 비교는 아래에서 한다
+    has_size = {record.detail.product_id: bool(record.detail.sizes) for record in products}
     reviews = db.scalars(
         select(Review)
         .options(
             load_only(
-                Review.product_id, Review.pet_id, Review.weight_kg, Review.answers, Review.rating
+                Review.product_id,
+                Review.pet_id,
+                Review.breed,
+                Review.weight_kg,
+                Review.chest_cm,
+                Review.answers,
+                Review.rating,
             )
         )
-        .where(
-            Review.product_id.in_(product_ids),
-            Review.weight_kg.between(pet.weight_kg - around, pet.weight_kg + around),
-        )
+        .where(Review.product_id.in_(has_size), summary.in_weight_bucket(pet.weight_kg))
     )
     by_product: dict[UUID, list[Review]] = defaultdict(list)
     for review in reviews:
-        if _is_similar_weight(review, pet.weight_kg):
-            by_product[review.product_id].append(review)
-    return {product_id: _count_reviews(similar) for product_id, similar in by_product.items()}
+        by_product[review.product_id].append(review)
+    return {
+        product_id: _count_reviews(summary.similar_reviews(found, pet, has_size[product_id])[1])
+        for product_id, found in by_product.items()
+    }
 
 
 def _read_reviews_from_db(
@@ -554,42 +553,26 @@ def _read_reviews_from_db(
     record: ProductRecord,
     pet: PetRead | None,
 ) -> ReviewResult:
+    """상품 상세와 같은 후기 묶음을 세고, 그 묶음의 저장된 요약만 붙인다. AI는 부르지 않는다."""
     if pet is None or pet.weight_kg is None:
-        return ReviewResult(
-            sample_count=0,
-            good_count=0,
-            satisfaction_rate=None,
-            ranking_score=None,
-            is_insufficient=True,
-        )
+        return _count_reviews([])
 
-    all_reviews = db.scalars(
-        select(Review).where(Review.product_id == record.detail.product_id)
+    product_id = record.detail.product_id
+    reviews = db.scalars(
+        select(Review).where(
+            Review.product_id == product_id, summary.in_weight_bucket(pet.weight_kg)
+        )
     ).all()
-    similar = [review for review in all_reviews if _is_similar_weight(review, pet.weight_kg)]
+    stage, similar = summary.similar_reviews(reviews, pet, bool(record.detail.sizes))
     counted = _count_reviews(similar)
-    if counted.is_insufficient:
+    text = summary.saved_text(db, product_id, similar) if stage else None
+    if text is None:
         return counted
-
-    summary = db.scalars(
-        select(ReviewSummary)
-        .where(
-            ReviewSummary.product_id == record.detail.product_id,
-            ReviewSummary.sample_count >= MIN_REVIEW_SAMPLE,
-        )
-        .order_by(ReviewSummary.created_at.desc())
-    ).first()
-
     return replace(
         counted,
-        pros=_parse_summary_items(summary.pros) if summary else None,
-        cons=_parse_summary_items(summary.cons) if summary else None,
-        size_opinion=summary.size_opinion if summary else None,
-        source_review_ids=(
-            [str(rid) for rid in summary.source_review_ids]
-            if summary and isinstance(summary.source_review_ids, list)
-            else counted.source_review_ids
-        ),
+        pros=_parse_summary_items(text.pros),
+        cons=_parse_summary_items(text.cons),
+        size_opinion=text.size_opinion,
     )
 
 
