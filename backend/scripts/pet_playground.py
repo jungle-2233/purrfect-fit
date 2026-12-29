@@ -27,7 +27,7 @@ from app.recommendations.stock_alternatives import StockSearch
 
 PLAYGROUND_MODEL = "gpt-6.1-terra"
 PLAYGROUND_SETTINGS = OpenAIResponsesModelSettings(
-    openai_reasoning_effort="low", parallel_tool_calls=False,
+    openai_reasoning_effort="low", parallel_tool_calls=True,
 )
 
 

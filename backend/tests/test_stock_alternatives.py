@@ -199,6 +199,14 @@ def test_no_new_approval_after_change_of_topic_or_decline(db, dog, monkeypatch):
     respond("아니", "decline")
     assert "바꿀까요" not in respond("응", "view").reply
 
+    assert "바꿀까요" in respond("교체 조건 다시 보여줘", "reoffer").reply
+    assert respond("얼마 더 내야 해?", None) is None
+    assert stock.proposed is None and stock.approval_id is None
+    assert "바꿀까요" in respond("교체안 다시 보여줘", "reoffer").reply
+    assert stock.approval_id is None
+    respond("응, 바꿔 줘", "accept")
+    assert stock.approval_id is not None
+
 
 def test_weight_change_blocks_old_clothing_verdict_even_if_model_skips_question():
     from app.recommendations import agent
@@ -507,29 +515,197 @@ def test_measurement_quote_cannot_truncate_number(message):
         change.verified(uuid4(), message)
 
 
-def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypatch):
+def test_empty_change_alone_does_not_block_a_followup_reply(db, dog, monkeypatch):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    calls = []
+
+    def respond(messages, info):
+        calls.append(messages[-1])
+        if len(calls) == 1:
+            return record_changes()
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "reply", "reply": "사이즈와 재고를 확인해요.",
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="어떤 기준으로 골라?",
+            ), model=FunctionModel(respond))
+            assert response.reply == "사이즈와 재고를 확인해요."
+            assert len(calls) == 2
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("valid", [False, True])
+def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, valid):
+    from app.recommendations import agent, chat_store, router
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
+    attempts = []
+
+    def respond(messages, info):
+        attempts.append(1)
+        if valid and len(attempts) > 1:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "ask", "measurement_target": "chest_cm",
+            })])
+        quote = "살 빠졌어" if valid else "오인용"
+        change = record_changes({"kind": "weight_loss", "quote": quote})
+        change.parts.append(ToolCallPart("search_products", {
+            "category": {"code": "clothes", "quote": "패딩"}, "search_quote": "패딩",
+        }))
+        return change
+
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        committed, release = asyncio.Event(), asyncio.Event()
+
+        async def pause_after_commit(*args, **kwargs):
+            await chat_store.store_turn(*args, **kwargs)
+            committed.set()
+            await release.wait()
+
+        monkeypatch.setattr(agent, "store_turn", pause_after_commit)
+        payload = router.ShoppingTurnRequest(
+            pet_id=dog.id, session_id=chat.session_id, message="살 빠졌어. 패딩 찾아줘",
+        )
+        stream = router._stream_turn(dog.user_id, payload)
+        try:
+            event = json.loads((await asyncio.wait_for(anext(stream), 3)).removeprefix("data: "))
+            if valid:
+                assert event == {"kind": "changeChecked"}
+                await asyncio.wait_for(committed.wait(), 3)
+                closing = asyncio.create_task(stream.aclose())
+                await asyncio.sleep(0)
+                release.set()
+                await asyncio.wait_for(closing, 3)
+            else:
+                assert event["kind"] == "error" and event["status"] == 503
+                assert event["code"] == "validation_error" and len(attempts) == 2
+                assert not committed.is_set()
+            changes = agent.pet_changes.read_changes(db, dog.user_id, dog.id, chat.session_id)
+            assert [c.kind for c in changes.changes] == (["weight_loss"] if valid else [])
+        finally:
+            release.set()
+            await stream.aclose()
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_invalid_change_blocks_batched_search_until_corrected(db, dog, monkeypatch, empty):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
+    attempts = []
+
+    def respond(messages, info):
+        attempts.append(messages[-1].parts)
+        if len(attempts) == 2:
+            assert attempts[-1][-1].tool_name == "search_products"
+            assert attempts[-1][-1].content["searched"] is False
+        if len(attempts) <= 2:
+            quote = "잘못 인용" if len(attempts) == 1 else "살 빠졌어"
+            response = (record_changes() if empty and len(attempts) == 1
+                        else record_changes({"kind": "weight_loss", "quote": quote}))
+            response.parts.insert(0, ToolCallPart("search_products", {
+                "category": {"code": "clothes", "quote": "패딩"}, "search_quote": "패딩",
+            }))
+            return response
+        search = next(p for p in attempts[-1] if isinstance(p, ToolReturnPart)
+                      and p.tool_name == "search_products")
+        assert search.content["missing"] == "chest_cm"
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "ask", "measurement_target": "chest_cm",
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="살 빠졌어. 패딩 찾아줘",
+            ), model=FunctionModel(respond))
+            assert "가슴둘레" in response.reply and response.result is None
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+def test_missing_target_can_be_supplied_later_in_same_turn(db, dog, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.recommendations import agent
+
+    coat = product_option(db, "패딩", category="clothes", chest=42)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "38cm야", set(),
+                                {"clothes": "의류"}, chest_cm=38)
+    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    ctx = SimpleNamespace(deps=turn)
+    missing = asyncio.run(agent.search_products(ctx, agent.SearchRequest()))
+    assert missing["missing"] == "search_target"
+    result = asyncio.run(agent.search_products(ctx, agent.SearchRequest(
+        query="패딩", preferred_category="clothes",
+    )))
+    assert str(coat.product_id) in result["available_ids"]
+
+
+@pytest.mark.parametrize("batch", ["separate", "changes_first", "search_first"])
+def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypatch, batch):
     from app.recommendations import agent, chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
 
     coat = product_option(db, "패딩", category="clothes", chest=42, tags=["padded_jacket"])
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     first = True
+    requests = []
+    question = "패딩 사이즈를 고르려면 지금 가슴둘레가 몇 cm인지 알려 주세요."
 
     def respond(messages, info):
+        requests.append(first)
         last = messages[-1].parts[-1]
+        args = {"category": {"code": "clothes", "quote": "패딩"},
+                "search_quote": "패딩"} if first else {}
+        search = ToolCallPart("search_products", args)
         if not isinstance(last, ToolReturnPart):
+            prompt = json.loads(last.content)
+            assert prompt.get("measurement_target") == (None if first else "chest_cm")
             if first:
-                return record_changes({"kind": "weight_loss", "quote": "홀쭉해졌는데"})
-            assert json.loads(last.content)["message"] == "38cm야"
-            return record_changes({"kind": "chest_cm", "value": 38, "quote": "38cm",
-                                   "answers_current_measurement": True})
+                change = record_changes({"kind": "weight_loss", "quote": "홀쭉해졌는데"})
+            else:
+                assert json.loads(last.content)["message"] == "38cm야"
+                change = record_changes({"kind": "chest_cm", "value": 38, "quote": "38cm",
+                                         "answers_current_measurement": True})
+            if batch != "separate":
+                change.parts.insert(0 if batch == "search_first" else 1, search)
+            return change
         if last.tool_name == "record_pet_changes":
-            args = {"category": {"code": "clothes", "quote": "패딩"},
-                    "search_quote": "패딩"} if first else {}
-            return ModelResponse(parts=[ToolCallPart("search_products", args)])
+            assert batch == "separate"
+            return ModelResponse(parts=[search])
         if first:
             assert last.content["missing"] == "chest_cm"
-            answer = {"action": "ask", "measurement_target": "chest_cm"}
+            answer = {"action": "ask", "measurement_target": "chest_cm", "reply": question}
         else:
             assert str(coat.product_id) in last.content["available_ids"]
             answer = {"action": "results", "product_ids": [str(coat.product_id)]}
@@ -541,12 +717,16 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
         await chat_store.save_chat(chat, {})
         try:
             for message in ("콩이가 요즘 홀쭉해졌는데 패딩 찾아줘", "38cm야"):
+                progress = []
                 response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
                     pet_id=dog.id, session_id=chat.session_id, message=message,
-                ), model=FunctionModel(respond))
+                ), model=FunctionModel(respond), on_progress=progress.append)
+                expected = ["changeChecked"] if first else ["changeChecked", "catalogChecked"]
+                assert progress == expected
                 if first:
-                    assert "가슴둘레" in response.reply and response.result is None
+                    assert response.reply == question and response.result is None
                 first = False
+            assert len(requests) == (6 if batch == "separate" else 4)
             assert response.result.recommended[0].product_id == coat.product_id
             assert dog.chest_cm == 40
         finally:

@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.pet_changes.schemas import ChangeInput, Kind, Words
 from app.pets.schemas import Positive
@@ -18,7 +18,13 @@ class ReportedChange(BaseModel):
     value: Positive | None = None
     name: Words | None = None
     today_quote: Words | None = None
-    answers_current_measurement: bool = False
+    answers_current_measurement: bool = Field(
+        default=False,
+        description=(
+            "직전 실측 질문(measurement_target)에 지금 잰 값으로 답하면 true. "
+            "숫자와 단위만 답해도 포함하며, 과거 값이나 추정이면 false."
+        ),
+    )
 
     def verified(self, session_id: UUID, message: str, *, asked_chest: bool = False) -> ChangeInput:
         if self.quote not in message or (self.name and self.name not in self.quote):

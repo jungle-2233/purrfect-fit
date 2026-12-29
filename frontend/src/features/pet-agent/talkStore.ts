@@ -1,5 +1,6 @@
 import { getAuthSnapshot, subscribeAuth } from "@/entities/session/sessionStore";
 import type { ChatMessage, ShoppingTurnResponse } from "./types";
+import type { TurnProgress } from "./shoppingApi";
 import type { SoldOutCartOption } from "./cartStock";
 
 // 대화 화면 밖에 두어, 다른 화면을 보는 동안에도 답을 기다린다. 새로고침하거나 탭을 닫으면 사라진다.
@@ -8,7 +9,7 @@ import type { SoldOutCartOption } from "./cartStock";
 /** unsent: 저장이 충돌해 처리되지 못한 질문. 화면을 옮겨도 잃지 않도록 여기에 두고, 자동으로 다시 보내지 않는다. */
 export type Turn =
   | { status: "needs_profile"; text: string }
-  | { status: "sending"; text: string }
+  | { status: "sending"; text: string; progress: TurnProgress[] }
   | { status: "answered"; text: string; answer: ShoppingTurnResponse }
   | { status: "restored"; text: string; reply: string; unsent?: string }
   | { status: "failed"; text: string; message: string; unsent?: string; stock?: SoldOutCartOption };
@@ -70,7 +71,13 @@ export function resetTalk(next: Partial<Talk> = {}) {
 
 export function markSending(text: string) {
   turnBefore = talk.turn;
-  patchTalk({ turn: { status: "sending", text }, isRestoring: false });
+  patchTalk({ turn: { status: "sending", text, progress: [] }, isRestoring: false });
+}
+
+export function showTurnProgress(signal: AbortSignal, kind: TurnProgress) {
+  const { turn } = talk;
+  if (signal.aborted || signal !== request?.signal || turn?.status !== "sending") return;
+  if (!turn.progress.includes(kind)) patchTalk({ turn: { ...turn, progress: [...turn.progress, kind] } });
 }
 
 /** 답을 그만 기다리고 보내기 전으로 돌아간다. 이미 보낸 요청은 서버에서 끝까지 처리될 수 있다. */

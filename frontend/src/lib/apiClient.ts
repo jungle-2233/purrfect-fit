@@ -68,10 +68,10 @@ async function requestRefreshSingleFlight(): Promise<boolean> {
   return refreshInFlight;
 }
 
-export async function apiRequest<T>(
+export async function requestApiResponse(
   path: string,
   options: ApiRequestOptions = {},
-): Promise<T> {
+): Promise<Response> {
   const { body, skipRefresh = false, headers, ...rest } = options;
   const url = `${resolveApiBaseUrl()}${path}`;
   const requestHeaders = new Headers(headers);
@@ -104,6 +104,14 @@ export async function apiRequest<T>(
     throw new ApiError(response.status, await readErrorDetail(response));
   }
 
+  return response;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<T> {
+  const response = await requestApiResponse(path, options);
   if (response.status === 204) {
     return undefined as T;
   }
