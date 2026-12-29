@@ -88,7 +88,7 @@ function notForSale(verdict: ProductSizeVerdict, { options }: Detail, pet: strin
   if (!recommended || onSale.includes(recommended)) return null;
   if (onSale.length) {
     const why = linked(recommended.sizeId).length ? "품절이라" : "지금 살 수 없어서";
-    return `${recommended.sizeLabel} 사이즈는 ${why} ${pet}에게 ${onSale[0].sizeLabel} 사이즈를 추천해요`;
+    return `${recommended.sizeLabel} 사이즈는 ${why} ${pet} 치수로 ${onSale[0].sizeLabel} 사이즈를 추천해요`;
   }
   const unsold = fits.find(({ sizeId }) => !linked(sizeId).length);
   return unsold ? `${pet}에게 맞는 ${unsold.sizeLabel} 사이즈는 지금 살 수 없어요`
@@ -113,5 +113,5 @@ export function sizeNote({ verdict, product, pet, isGuessed }: SizeNoteInput): {
     return `이 옷은 일부 사이즈의 ${some.map(({ label }) => label).join(", ")} 치수가 없어서 추천하기 어려워요`;
   }
   if (!text) return null;
-  return (verdict && product && notForSale(verdict, product, pet)) ?? `${pet}에게 ${text.short}`;
+  return (verdict && product && notForSale(verdict, product, pet)) ?? `${pet} 치수로 ${text.short}`;
 }

@@ -48,7 +48,16 @@ test("맞는 사이즈가 없거나, 모르거나, 품절이면 맞는다고만 
   assert.equal(unknown.title[1], "맞는지 아직 몰라요");
   assert.match(unknown.points[0].text, /사이즈표가 없어요/);
   const soldOut = sizeConclusion(judged("fit", { recommendedSizeId: "s" }), { ...item, options: [{ sizeId: "s", stock: 0 }] }, dog, null);
-  assert.deepEqual(tones(soldOut), ["good", "warn"]);
+  assert.deepEqual(tones(soldOut), ["good", "good", "warn"]);
+});
+
+test("치수로 추천했는지, 몸무게로 어림했는지 이유를 밝힌다", () => {
+  const fit = judged("fit", { recommendedSizeId: "s" });
+  assert.equal(sizeConclusion(fit, item, dog, null).points[1].text, "콩이 치수로 추천한 S 사이즈예요");
+  const estimate = { basis: "weight", sizeIds: ["s", "m"], stage: null };
+  const guessed = sizeConclusion(judged("unknown", { estimate }), item, dog, null);
+  assert.deepEqual(guessed.title, ["콩이의", "예상 사이즈 S~M"]);
+  assert.deepEqual(guessed.points, [{ tone: "warn", text: "몸무게로 어림한 예상 사이즈예요", sub: "가슴둘레를 재면 더 정확해요" }]);
 });
 
 const snack = { productId: "p", rawIngredients: "연어 70%, 고구마(국산, 분말) 20%, 완두콩 10%" };
