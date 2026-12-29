@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { CartLine } from "@/entities/cart/types";
 import { CartAddedNotice } from "./CartAddedNotice";
 
@@ -42,6 +42,7 @@ export function CartDialog({ children, content }: { children: ReactNode; content
   const ref = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
   const router = useRouter();
+  const isOnStage = usePathname().startsWith("/pet-agent"); // 배경색이 바뀌는 화면. 다른 화면은 사진이 얼룩져 비쳐서 불투명하게 둔다
   const visible = useSyncExternalStore(subscribe, isCartEntry, () => false);
   // 이어서 담으면 시간을 처음부터 다시 재도록 매번 새 객체로 둔다.
   const [added, setAdded] = useState<{ lines: CartLine[] } | null>(null);
@@ -107,7 +108,8 @@ export function CartDialog({ children, content }: { children: ReactNode; content
         onClick={event => {
           if (event.target === event.currentTarget) close();
         }}
-        className="m-auto max-h-[92dvh] w-[min(1080px,96vw)] has-[[data-compact]]:w-[min(360px,92vw)] max-w-none overflow-y-auto overscroll-contain [scrollbar-color:var(--brand-soft)_transparent] [scrollbar-width:thin] rounded-[32px] bg-personalized text-foreground shadow-[0_24px_50px_rgba(74,47,39,0.14)] backdrop:bg-personalized/55 backdrop:backdrop-blur-md">
+        className={`m-auto max-h-[92dvh] w-[min(1080px,96vw)] has-[[data-compact]]:w-[min(360px,92vw)] max-w-none overflow-y-auto overscroll-contain [scrollbar-color:var(--brand-soft)_transparent] [scrollbar-width:thin] rounded-[32px] text-foreground shadow-[0_24px_50px_rgba(74,47,39,0.14)] ${
+          isOnStage ? "bg-white/60 backdrop-blur-[80px] backdrop:bg-brand/5 backdrop:backdrop-blur-xl" : "bg-personalized backdrop:bg-personalized/55 backdrop:backdrop-blur-md"}`}>
         {visible && content}
       </dialog>
     </CartDialogContext.Provider>

@@ -18,7 +18,7 @@ interface RowProps {
   dispatch: (action: CartAction) => void;
 }
 
-const STEP = "size-11 rounded-full text-lg text-brand enabled:hover:bg-brand-soft disabled:opacity-30";
+const STEP = "size-11 rounded-full text-lg text-brand enabled:hover:bg-brand/15 disabled:opacity-30";
 
 export function CartRow({ product, line, lines, amount, dispatch, onRemove }: RowProps) {
   const current = product.options.find(o => o.optionId === line.optionId);
@@ -27,7 +27,7 @@ export function CartRow({ product, line, lines, amount, dispatch, onRemove }: Ro
   const href = `/products/${line.productId}`;
 
   return (
-    <li className={`relative grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-3.5 gap-y-3 rounded-[26px] p-3 transition sm:grid-cols-[124px_minmax(0,1fr)] sm:gap-x-[18px] sm:p-4 ${line.selected === false ? "bg-white/55" : "bg-white"}`}>
+    <li className={`relative grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-3.5 gap-y-3 rounded-[26px] p-3 transition sm:grid-cols-[124px_minmax(0,1fr)] sm:gap-x-[18px] sm:p-4 ${line.selected === false ? "bg-white/40" : "bg-white/75"}`}>
       <Link href={href} onNavigate={event => {
                 event.preventDefault();
                 navigateFromCart(href);
@@ -51,13 +51,13 @@ export function CartRow({ product, line, lines, amount, dispatch, onRemove }: Ro
             {product.options.map(option => (
               <button key={option.optionId} type="button" disabled={option.stock < line.quantity} aria-pressed={option.optionId === line.optionId}
                 onClick={() => dispatch({ type: "change", line, option: option.name, optionId: option.optionId })}
-                className="min-h-11 min-w-11 rounded-full bg-surface-muted px-3 text-sm font-bold text-brand enabled:hover:bg-brand-soft disabled:opacity-50 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:enabled:hover:bg-brand">
+                className="min-h-11 min-w-11 rounded-full bg-brand/10 px-3 text-sm font-bold text-brand enabled:hover:bg-brand/15 disabled:opacity-50 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:enabled:hover:bg-brand">
                 {option.name}{option.stock ? "" : " · 품절"}
               </button>
             ))}
           </div>
         )}
-        <div className="flex items-center rounded-full bg-surface-muted text-[15px] font-bold">
+        <div className="flex items-center rounded-full bg-brand/10 text-[15px] font-bold">
           <button type="button" className={STEP}
             disabled={line.quantity === 1} aria-label={`${label} 수량 줄이기`}
             onClick={() => dispatch({ type: "quantity", line, delta: -1 })}>−</button>
@@ -67,7 +67,7 @@ export function CartRow({ product, line, lines, amount, dispatch, onRemove }: Ro
             onClick={() => dispatch({ type: "quantity", line, delta: 1 })}>+</button>
         </div>
         <button type="button" aria-label={`${label} 삭제`} title="삭제" aria-haspopup="dialog" onClick={onRemove}
-          className="grid size-11 place-items-center rounded-full text-foreground-muted hover:bg-surface-muted">
+          className="grid size-11 place-items-center rounded-full text-foreground-muted hover:bg-brand/10">
           <TrashIcon className="size-5" />
         </button>
         <strong className="ml-auto text-lg font-bold tracking-[-0.02em] tabular-nums">{won(amount)}</strong>

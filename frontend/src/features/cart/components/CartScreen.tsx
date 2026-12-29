@@ -24,7 +24,7 @@ import { cartReturnPath } from "../cartReturnPath";
 export function CartScreen({ from, popup = false, orderIssue }: { from?: string | string[]; popup?: boolean; orderIssue?: boolean }) {
   const { close, navigateFromCart } = useCartDialog();
   const Container = popup ? "section" : "main";
-  const closeStyle = "grid size-11 shrink-0 place-items-center rounded-full bg-white hover:bg-surface-muted";
+  const closeStyle = "grid size-11 shrink-0 place-items-center rounded-full bg-white/70 hover:bg-white";
   const icon = <Image src="/cart/close.svg" alt="" width={16} height={16} />;
   const { session, cartMerge, retryCartMerge, cancelCartMerge } = useMockSession();
   const [checkoutError, setCheckoutError] = useState("");
@@ -66,7 +66,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
 
   return (
     <Container className={popup ? "min-h-[min(65dvh,640px)]" : "flex min-h-dvh flex-1 justify-center bg-background p-2 sm:p-6 lg:py-[50px]"}>
-      <div className="w-full max-w-[1080px] rounded-[32px] bg-personalized px-4 pt-6 pb-8 sm:px-8 sm:pt-7">
+      <div className={`w-full max-w-[1080px] rounded-[32px] px-4 pt-6 pb-8 sm:px-8 sm:pt-7 ${popup ? "" : "bg-personalized"}`}>
         <header className="mb-3.5 flex items-center justify-between gap-3">
           <h1 className="min-w-0 text-[26px] leading-[1.3] font-bold tracking-[-0.03em] wrap-anywhere">{petName ? `${petName}의 장바구니` : "장바구니"}</h1>
           {popup ? (
@@ -118,7 +118,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
               ))}
               </ul>
             </div>
-            <aside className="rounded-[26px] bg-white px-5 pt-6 pb-5 lg:sticky lg:top-6">
+            <aside className="rounded-[26px] bg-white/75 px-5 pt-6 pb-5 lg:sticky lg:top-6">
               <section className="px-1 text-[15px]" aria-live="polite">
                 <h2 className="mb-[18px] text-[17px] font-bold">주문 금액</h2>
                 <dl className="space-y-3 tabular-nums">
@@ -143,7 +143,7 @@ export function CartScreen({ from, popup = false, orderIssue }: { from?: string 
                 </div>
               </section>
               <button type="button" disabled={empty || blocked || refreshing} onClick={checkout}
-                className="mt-5 min-h-[54px] w-full rounded-full bg-brand px-4 font-bold text-white enabled:hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-foreground-muted">
+                className="mt-5 min-h-[54px] w-full rounded-full bg-brand px-4 font-bold text-white enabled:hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-brand/10 disabled:text-foreground-muted">
                 {refreshing ? "재고 확인 중…" : empty ? "주문할 상품을 골라 주세요" : blocked ? "살 수 없는 상품이 있어요" : `${payableCount}개 주문하기`}
               </button>
               <p className="mt-3 text-center text-[13px] leading-normal text-foreground-muted">가격과 배송비는 주문 화면에서 다시 확인해요.</p>
@@ -172,7 +172,7 @@ function EmptyCart() {
   const { navigateFromCart } = useCartDialog();
   return (
     <div className="flex min-h-[50vh] flex-col items-center justify-center gap-5">
-      <div className="grid size-20 place-items-center rounded-full bg-white">
+      <div className="grid size-20 place-items-center rounded-full bg-white/70">
         <Image src="/figma-1223/icon-bag.svg" alt="" width={34} height={34} />
       </div>
       <p className="text-lg font-bold">장바구니가 비어 있어요.</p>
