@@ -125,7 +125,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
 
         {turn ? (
           <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
-            <BagPanel petName={petName} turn={turn} answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
+            <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn} answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
               foodId={motion.foodId} onFeed={isStill ? undefined : toggleFed} />
           </aside>
         ) : (

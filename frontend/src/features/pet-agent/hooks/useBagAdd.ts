@@ -11,7 +11,7 @@ export function useBagAdd() {
   const [notAdded, setNotAdded] = useState<{ names: string[]; hasAdded: boolean } | null>(null);
 
   /** 담은 상품의 productId */
-  async function add(items: ShoppingProduct[]): Promise<string[]> {
+  async function add(items: ShoppingProduct[], selections: ReadonlyMap<string, string>): Promise<string[]> {
     if (!ready || isAdding) return [];
     setIsAdding(true);
     setNotAdded(null);
@@ -19,7 +19,8 @@ export function useBagAdd() {
     const failed = items.filter((item, index) => {
       const detail = details[index];
       if (detail.status === "rejected") return true;
-      const option = detail.value.isSoldOut ? null : optionToAdd(detail.value.options, item.size.recommendedSizeId);
+      if (detail.value.isSoldOut) return true;
+      const option = optionToAdd(detail.value.options, item.size.recommendedSizeId, selections.get(item.productId));
       return !option || !dispatch(
         { type: "add", productId: item.productId, optionId: option.optionId, option: option.name },
         [purchaseProduct(detail.value)],
