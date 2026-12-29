@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
-import { beginAttempt, lookupPending, readAttempt } from "../orderAttempt";
+import { beginAttempt, lookupPending, readAttempt, restoreCheckout } from "../orderAttempt";
 import { validateCheckout } from "../checkout";
 import type { Checkout } from "@/entities/order/storage";
 import type { CartLine } from "@/entities/cart/types";
@@ -94,6 +94,7 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
     if (getAuthSnapshot().session?.userId !== userId) return;
     if (saved && pending) complete(saved, pending, mismatch);
     else {
+      if (saved) setReceipt(saved);
       setRecovery("ready");
       if (pending) setError("아직 주문 완료를 확인하지 못했어요. 다시 시도해도 먼저 처리된 주문 한 건만 저장돼요.");
     }
@@ -106,19 +107,19 @@ export function useOrder(userId: string, direct?: CartLine[], guestId?: string) 
 
   function retryRecovery() {
     setRecovery("checking");
-    return recoverOrder(key, userId).then(applyResult, recoveryFailed);
+    return restoreCheckout(key, guestId, id => lookupAttempt(userId, id)).then(applyResult, recoveryFailed);
   }
 
   const onResult = useEffectEvent(applyResult);
   const onFailure = useEffectEvent(recoveryFailed);
   useEffect(() => {
     let active = true;
-    recoverOrder(key, userId).then(
+    restoreCheckout(key, guestId, id => lookupAttempt(userId, id)).then(
       result => { if (active) onResult(result); },
       () => { if (active) onFailure(); },
     );
     return () => { active = false; };
-  }, [key, userId]);
+  }, [key, userId, guestId]);
 
   async function showHistory() {
     try {
