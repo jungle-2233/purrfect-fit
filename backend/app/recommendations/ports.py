@@ -79,6 +79,7 @@ class SizeResult:
     missing_product_parts: list[str] = field(default_factory=list)
     limiting_part: Literal["neck", "chest", "back"] | None = None
     slack_cm: float | None = None
+    chest_slack_cm: float | None = None
     loose_only: bool = False
 
 
@@ -299,6 +300,7 @@ def _check_boundary_option(product: ProductDetail, size: SizeVerdict) -> SizeRes
     return SizeResult(
         status="ambiguous", closest_size_id=size.size_id, closest_size_label=size.size_label,
         reason=reason, availability=availability, loose_only=loose,
+        chest_slack_cm=size.chest.slack_cm,
     )
 
 
@@ -347,6 +349,7 @@ def _size_for_purchase(size: SizeVerdict, availability: SizeAvailability) -> Siz
         availability=availability,
         limiting_part=limiting_part,
         slack_cm=slack,
+        chest_slack_cm=size.chest.slack_cm,
     )
 
 
