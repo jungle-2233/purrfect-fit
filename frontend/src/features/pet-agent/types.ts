@@ -60,13 +60,15 @@ export interface ShoppingProduct {
 }
 
 export type TableSelection = { key: string; productId: string | null };
+/** 일반 추천 한 개를 고르거나 푼다. 같은 품목에서 여러 개를 고를 수 있다. */
+export type RowPick = { key: string; productId: string; isPicked: boolean };
 export type WornPreview = { productId: string; sizeLabel: string };
 export type ShoppingRow = {
   fittings?: Record<string, ProductSizeVerdict>;
   chestCm?: number | null;
   previousChest?: boolean;
   notices?: Record<string, string>;
-  key: string; label: string; selectedId: string | null; quantity: number;
+  key: string; label: string; selectedIds: string[]; quantity: number;
   cards: (ShoppingProduct & { bucket: "recommended" | "needs_check" | "excluded" })[];
 };
 export type Replacement = {

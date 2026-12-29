@@ -328,7 +328,7 @@ def turn_prompt(
             {"item": row.label, "quantity": row.quantity, "name": card.name, "price": card.price,
              "size": card.size.recommended_size_label, "slack_cm": card.size.slack_cm,
              "limiting_part": card.size.limiting_part, "tags": card.tags,
-             "status": card.bucket, "selected": card.product_id == row.selected_id,
+             "status": card.bucket, "selected": card.product_id in row.selected_ids,
              **({"allergy_reason": card.allergy.reason_code} if card.allergy.reason_code else {})}
             for row in table or [] for card in row.cards
         ]

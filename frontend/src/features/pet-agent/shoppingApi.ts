@@ -65,7 +65,7 @@ export async function sendShoppingTurn(
   selection?: TableSelection,
   onProgress?: (progress: TurnProgress) => void,
   preview?: WornPreview,
-  selections?: Record<string, string>,
+  selections?: Record<string, string[]>,
 ): Promise<ShoppingTurnResponse> {
   const response = await requestApiResponse("/api/pet-agent/turns", {
     method: "POST",

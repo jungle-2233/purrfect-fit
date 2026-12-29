@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import BeforeValidator, Field, StringConstraints, computed_field
 
 from app.core.schemas import ApiModel
 from app.size_verdicts.schemas import ProductSizeVerdict
@@ -168,6 +168,12 @@ class Replacement(ApiModel):
     approved: bool
 
 
+# 하나만 보내던 화면과 하나만 저장한 대화도 읽는다.
+ProductIds = Annotated[
+    list[UUID], BeforeValidator(lambda v: v if isinstance(v, list) else [v]),
+]
+
+
 class TableSelection(ApiModel):
     key: str
     product_id: UUID | None
@@ -182,8 +188,14 @@ class ShoppingRow(ApiModel):
     key: str
     label: str
     cards: list[ShoppingProduct]
-    selected_id: UUID | None = None
+    selected_ids: list[UUID] = Field(default_factory=list)
     quantity: int = 1
+
+    @computed_field
+    @property
+    def selected_id(self) -> UUID | None:
+        """품절 교체처럼 하나만 고르는 행과 이전 화면이 쓰는, 마지막에 고른 상품."""
+        return self.selected_ids[-1] if self.selected_ids else None
 
 
 class WornPreview(ApiModel):
@@ -198,7 +210,7 @@ class ShoppingTurnRequest(ApiModel):
     session_id: UUID | None = None
     selection: TableSelection | None = None
     # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
-    selections: dict[str, UUID] | None = None
+    selections: dict[str, ProductIds] | None = None
     branch: bool = False
 
 

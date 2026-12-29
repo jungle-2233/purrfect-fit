@@ -1,17 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, fitReasons, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
 
 test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
   const chat = { messages: [], table: [
-    { key: "stock", selectedId: "original", cards: [] },
-    { key: "food", selectedId: "a", cards: [{ productId: "b", bucket: "recommended" }] },
-    { key: "coat", selectedId: null, cards: [{ productId: "c", bucket: "needs_check" }] },
+    { key: "stock", selectedIds: ["original"], cards: [] },
+    { key: "food", selectedIds: ["a"], cards: ["b", "d"].map(productId => ({ productId, bucket: "recommended" })) },
+    { key: "coat", selectedIds: [], cards: [{ productId: "c", bucket: "needs_check" }] },
   ] };
-  const restored = restoredPanel(chat, { food: "b", stock: "other", coat: "c" });
-  assert.deepEqual(restored.table.map(row => row.selectedId), ["original", "b", null]);
-  assert.equal(restoredPanel(chat, {}).table[1].selectedId, null);
-  assert.equal(restoredPanel(chat).table[1].selectedId, "a");
+  const restored = restoredPanel(chat, { food: ["b", "gone", "d"], stock: ["other"], coat: ["c"] });
+  assert.deepEqual(restored.table.map(row => row.selectedIds), [["original"], ["b", "d"], []]);
+  assert.deepEqual(restoredPanel(chat, {}).table[1].selectedIds, []);
+  assert.deepEqual(restoredPanel(chat).table[1].selectedIds, ["a"]);
 });
 
 test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
@@ -89,6 +89,22 @@ test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 
   assert.deepEqual(card({ status: "not_applicable" }), { badge: null, notes: ["찾으신 조건으로 골라봤어요."] });
 });
 
+test("바로 살 수 있는 추천 사이즈의 이유만 팝오버로 옮기고, 품절이나 확인할 내용은 카드에 남긴다", () => {
+  const coat = (size = {}) => ({ allergy: { status: "not_applicable" }, preferenceChecks: {},
+    size: { status: "fit", recommendedSizeLabel: "M", availability: "available", limitingPart: "neck", slackCm: 2, ...size } });
+  assert.deepEqual(fitReasons(coat(), false), ["M 사이즈가 맞아요", "목둘레 2cm 여유 있어요", "지금 구매할 수 있어요"]);
+  assert.deepEqual(cardSummary(coat(), false).notes, []);
+  assert.equal(fitReasons(coat({ limitingPart: "back", slackCm: 0 }), false)[1], "등길이 여유 없이 딱 맞아요");
+  assert.deepEqual(fitReasons(coat({ chestSlackCm: 3 }), false).slice(1, 3), ["가슴둘레 3cm 여유 있어요", "목둘레 2cm 여유 있어요"]);
+  assert.equal(fitReasons(coat({ limitingPart: "chest", chestSlackCm: 2 }), false).length, 3);
+  assert.equal(fitReasons(coat({ limitingPart: null, slackCm: null }), false).length, 2);
+  for (const [item, needsCheck] of [[coat({ availability: "sold_out" }), false], [coat({ status: "unknown", missingDogParts: [] }), true], [coat(), true]]) {
+    assert.deepEqual(fitReasons(item, needsCheck), []);
+    const { badge, notes } = cardSummary(item, needsCheck);
+    assert.equal(notes.length + (badge ? 1 : 0), 1);
+  }
+});
+
 test("옷 카드의 사이즈 문장도 짧은 배지로 바꾸고, 품절과 착용 방식 안내는 문장으로 남긴다", () => {
   const card = (size, needsCheck = true, preferenceChecks = {}) => cardSummary({
     allergy: { status: "not_applicable" }, preferenceChecks, size: { missingDogParts: [], ...size },
@@ -99,7 +115,7 @@ test("옷 카드의 사이즈 문장도 짧은 배지로 바꾸고, 품절과 �
   assert.deepEqual(card({ status: "ambiguous" }), badge(false, "사이즈 확인 필요"));
   assert.deepEqual(card({ status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 }), badge(false, "M · 가슴 여유 1cm · 애매"));
   const fit = { status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3, availability: "available" };
-  assert.deepEqual(card(fit, false), badge(true, "M · 가슴 여유 3cm · 맞음"));
+  assert.deepEqual(card(fit, false), { badge: null, notes: [] });
   assert.deepEqual(card({ ...fit, availability: "sold_out" }, false), { badge: null, notes: ["M 사이즈는 현재 품절이에요."] });
   assert.equal(card(fit).badge, null);
   const unsure = card({ status: "unknown" }, true, { leg_insertion: "unknown" });

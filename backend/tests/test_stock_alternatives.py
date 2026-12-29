@@ -1025,7 +1025,7 @@ def test_remeasurement_keeps_preview_and_direct_pick_when_new_shortlist_changes(
     worn, picked, other = uuid4(), uuid4(), uuid4()
     table = agent.ShoppingTable(searches={"request:1": scope}, active_key="request:1",
                                 candidates={"request:1": [worn, picked, other]},
-                                selected={"request:1": picked})
+                                selected={"request:1": [picked]})
     table.remember_search(scope, [], previous_scope=scope, keep_preview=worn)
     assert table.candidates["request:1"] == [worn, picked]
     table.remember_search(scope, [], previous_scope=scope, keep_preview=uuid4())
@@ -1079,6 +1079,53 @@ def test_regular_selections_are_validated_before_chat_and_restored(db, dog, monk
     asyncio.run(replay())
 
 
+def test_many_regular_picks_are_restored_and_only_unfit_ones_are_dropped(db, dog, monkeypatch):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+    from app.recommendations.stock_alternatives import ShoppingTable
+
+    first, second = product_option(db, "연어"), product_option(db, "연어")
+    ids = [first.product_id, second.product_id]
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    seen = []
+
+    def respond(messages, info):
+        prompt = json.loads(messages[-1].parts[-1].content)
+        seen.append(sum(card["selected"] for card in prompt["table"]))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "reply", "reply": "확인했어요.",
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        table = ShoppingTable(
+            searches={"food": agent.SearchScope(category_code="food", query="연어")},
+            candidates={"food": ids},
+        ).model_dump(mode="json")
+        # 하나만 저장하던 때의 대화
+        await chat_store.save_chat(chat, {"table": {**table, "selected": {"food": str(ids[0])}}})
+        try:
+            restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+            assert restored.table[0].selected_ids == ids[:1]
+            for choices, expected in [
+                ({"food": [*ids, ids[0], uuid4()]}, ids), (None, ids),
+                ({"food": ids[1]}, ids[1:]), ({"food": []}, []),
+            ]:
+                await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                    pet_id=dog.id, session_id=chat.session_id, message="고른 상품 확인",
+                    selections=choices,
+                ), model=FunctionModel(respond))
+                restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+                assert restored.table[0].selected_ids == expected
+                assert restored.table[0].selected_id == (expected[-1] if expected else None)
+                assert seen[-1] == len(expected)
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
 def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog, monkeypatch):
     from datetime import datetime
 
@@ -1116,7 +1163,7 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
         sid = chat.session_id
         table = ShoppingTable(
             searches={"coat": agent.SearchScope(category_code="clothes", query="패딩")},
-            candidates={"coat": [coat.product_id]}, selected={"coat": coat.product_id},
+            candidates={"coat": [coat.product_id]}, selected={"coat": [coat.product_id]},
         )
         await chat_store.save_chat(chat, {"table": table.model_dump(mode="json")})
         sessions = {sid}
