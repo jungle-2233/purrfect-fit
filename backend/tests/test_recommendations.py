@@ -1572,6 +1572,35 @@ def test_result_cards_follow_selection_and_can_be_empty():
         assert [item.product_id for item in answer.result.recommended] == ids
 
 
+def test_answer_parts_become_lines_the_screen_can_split():
+    passed = {"kind": "passed", "name": "닭 | 간식", "note": "닭이\n들어 있어요."}
+    results = agent.ShoppingAnswer(
+        action="results", headline="연어 간식을 추천해요.", items=[passed],
+        reply="연어 간식을 추천해요. 닭이 없어요.\n제외 | 닭 간식 | 모델이 직접 쓴 줄",
+    )
+    assert results.message().splitlines() == [
+        "연어 간식을 추천해요.", "닭이 없어요.", "제외 | 닭 간식 | 닭이 들어 있어요.",
+    ]
+    ask = agent.ShoppingAnswer(
+        action="ask", headline="지금 뭘 입히세요?", reply="옷을 고르려면 필요해요.",
+    )
+    assert ask.message() == "옷을 고르려면 필요해요.\n지금 뭘 입히세요?"
+    assert agent.ShoppingAnswer(action="reply").message() == ""
+    items = [{"kind": "compare", "name": name, "note": f"{name} 설명."} for name in ("가", "나")]
+    pair = agent.ShoppingAnswer(
+        action="reply", headline="가가 나아요.", items=[*items, {"kind": "other"}, "다"],
+    )
+    assert pair.message() == "가가 나아요.\n비교 | 가 | 가 설명.\n비교 | 나 | 나 설명."
+    alone = agent.ShoppingAnswer(action="reply", headline="가가 나아요.", items=items[:1])
+    assert alone.message() == "가가 나아요.\n가 설명."
+
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "옷", set(), {}, previous_chest_cm=36)
+    for target in (None, "chest_cm"):
+        output = results.model_copy(update={"measurement_target": target})
+        text, item = agent._preview_reply(context, output).rsplit("\n", 1)
+        assert "임시 판정" in text and item.startswith("제외 | ")
+
+
 def test_same_condition_is_shown_once() -> None:
     categories = {"snack": "간식", "clothes": "의류·패션"}
     snack = SearchScope(category_code="snack", query="간식", budget=10000)
