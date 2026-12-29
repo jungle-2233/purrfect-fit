@@ -2,15 +2,21 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.security import create_access_token
 from app.core.db import engine, get_db
 from app.main import app
 from app.pets.models import Pet, PetAllergy
+from app.pets.schemas import PetRead
 from app.products.aliases import list_aliases
 from app.products.ingredients import normalize_name, read_ingredients
 from app.products.models import Product, ProductIngredient
+from app.products.service import get_product
+from app.seller.models import SellerProductConfig, SellerStore
+from app.seller.seed import ensure_seller_seed
+from app.snack_verdicts.service import judge_allergy
 from app.users.models import User
 
 ALIASES = dict(list_aliases())
@@ -154,3 +160,31 @@ def test_only_own_pet_and_visible_product(client, db, judge):
     assert judge("닭고기", "닭", login=other.id).status_code == 404
     assert judge("닭고기", "닭", is_active=False).status_code == 404
     assert client.get(f"/api/pets/{uuid4()}/snack-verdicts/{uuid4()}").status_code == 401
+
+
+def test_seller_seed_saves_every_ingredient(db):
+    """원문에 적힌 원료가 표에서 빠지면 알레르기가 있어도 "안전"으로 나온다."""
+    if db.scalar(select(SellerStore.id).limit(1)):
+        pytest.skip("판매자센터 시드를 이미 넣은 DB라 새로 넣은 결과를 볼 수 없다")
+    ensure_seller_seed(db)
+
+    def verdict(category, code, name):
+        product_id = db.scalar(
+            select(Product.id)
+            .join(SellerProductConfig, SellerProductConfig.product_id == Product.id)
+            .where(Product.category == category)
+        )
+        pet = PetRead(
+            pet_id=uuid4(),
+            name="테스트견",
+            allergy_status="has",
+            allergies=[{"code": code, "name": name}],
+        )
+        result = judge_allergy(pet, get_product(db, product_id))
+        return result.verdict, result.reason
+
+    assert verdict("food", "pea", "완두콩") == ("has", None)
+    assert verdict("food", "salmon", "연어") == ("has", None)
+    assert verdict("snack", "chicken", "닭") == ("has", None)
+    # "유산균 발효물(원료 출처 확인중)"에 우유가 들었는지 모른다
+    assert verdict("snack", "milk", "우유") == ("unknown", "unread_ingredient")
