@@ -1,9 +1,11 @@
+import asyncio
+import json
 import logging
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse, StreamingResponse
 from psycopg import Error as PostgresError
 from pydantic_ai.conversation_store import ConversationConflict
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,7 +14,12 @@ from app.auth.dependencies import ensure_allowed_origin
 from app.core.ai import AiCallError
 from app.core.db import DbSession
 from app.recommendations import service
-from app.recommendations.agent import prepare_stock_chat, read_chat_session, run_shopping_turn
+from app.recommendations.agent import (
+    ProgressCallback,
+    prepare_stock_chat,
+    read_chat_session,
+    run_shopping_turn,
+)
 from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
     ChatSessionView,
@@ -53,10 +60,23 @@ async def open_stock_chat(payload: StockEntry, user_id: CurrentUserId) -> StockS
 
 @agent_router.post("/turns", response_model=ShoppingTurnResponse)
 async def send_shopping_turn(
-    payload: ShoppingTurnRequest, user_id: CurrentUserId
+    payload: ShoppingTurnRequest, user_id: CurrentUserId, accept: Annotated[str, Header()] = "",
+) -> ShoppingTurnResponse | JSONResponse | StreamingResponse:
+    if accept.split(",", 1)[0].strip().lower() == "text/event-stream":
+        return StreamingResponse(
+            _stream_turn(user_id, payload), media_type="text/event-stream",
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+        )
+    return await _run_turn(user_id, payload)
+
+
+async def _run_turn(
+    user_id: UUID, payload: ShoppingTurnRequest, on_progress: ProgressCallback | None = None,
 ) -> ShoppingTurnResponse | JSONResponse:
     try:
-        return await run_shopping_turn(user_id, payload)
+        if on_progress is None:
+            return await run_shopping_turn(user_id, payload)
+        return await run_shopping_turn(user_id, payload, on_progress=on_progress)
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (AiCallError, PostgresError, SQLAlchemyError) as error:
@@ -72,6 +92,45 @@ async def send_shopping_turn(
             },
             status_code=503,
         )
+
+
+async def _stream_turn(user_id: UUID, payload: ShoppingTurnRequest):
+    loop = asyncio.get_running_loop()
+    events = asyncio.Queue[dict]()
+    seen = set()
+
+    def progress(kind: str) -> None:
+        # 동기 도구는 작업 스레드에서 실행되므로 큐 변경은 이벤트 루프에 맡긴다.
+        loop.call_soon_threadsafe(events.put_nowait, {"kind": kind})
+
+    async def produce() -> None:
+        try:
+            answer = await _run_turn(user_id, payload, progress)
+            if isinstance(answer, JSONResponse):
+                event = {"kind": "error", "status": answer.status_code, **json.loads(answer.body)}
+            else:
+                event = {"kind": "final", "answer": answer.model_dump(mode="json", by_alias=True)}
+        except HTTPException as error:
+            event = {"kind": "error", "status": error.status_code, "detail": error.detail}
+        except Exception:
+            logger.exception("펫 에이전트 스트림 처리 실패")
+            event = {"kind": "error", "status": 500, "detail": "답변을 확인하지 못했어요."}
+        loop.call_soon(events.put_nowait, event)
+
+    task = asyncio.create_task(produce())
+    try:
+        while True:
+            event = await events.get()
+            kind = event["kind"]
+            if kind in seen:
+                continue
+            seen.add(kind)
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            if kind in ("final", "error"):
+                break
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @agent_router.get("/sessions/{session_id}")

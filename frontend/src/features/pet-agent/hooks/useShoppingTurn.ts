@@ -7,7 +7,7 @@ import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi
 import type { SoldOutCartOption } from "../cartStock";
 import type { ShoppingTurnResponse, TableSelection } from "../types";
 import {
-  enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, startRequest, stopTurn, subscribeTalk,
+  enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, showTurnProgress, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
 import { forgetChatSession, readChatSessionId, rememberChatSession } from "../workspaceStorage";
 
@@ -103,7 +103,7 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
   const signal = startRequest();
   markSending(text);
   try {
-    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection);
+    const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection, (kind) => showTurnProgress(signal, kind));
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     rememberChatSession(owner, answer.sessionId);

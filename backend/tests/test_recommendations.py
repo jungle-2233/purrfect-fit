@@ -299,6 +299,65 @@ def shopping_model(custom_output_args, *, retry=None, observations=None, final=N
     return FunctionModel(respond)
 
 
+def test_stream_reports_search_once_and_keeps_final_answer(client, db, monkeypatch):
+    pet = client.post("/api/pets", json={"name": "콩이"}).json()
+    model = shopping_model({"query": "패딩"}, retry="조끼", observations=[])
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    monkeypatch.setattr(
+        agent, "_read_shopping_result",
+        lambda context, *args, **kw: RecommendationResultView(pet_id=context.pet_id),
+    )
+    response = client.post("/api/pet-agent/turns", headers={"Accept": "text/event-stream"},
+                           json={"petId": pet["petId"], "message": "추워 보여"})
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+    assert events[0] == {"kind": "catalogChecked"}
+    assert len(events) == 2 and events[-1]["kind"] == "final"
+    assert events[-1]["answer"]["petId"] == pet["petId"]
+
+
+def test_stream_sends_progress_before_answer_and_cancels_on_close(monkeypatch):
+    from app.recommendations import router
+
+    async def replay():
+        stopped = asyncio.Event()
+
+        async def wait_for_answer(user_id, payload, *, on_progress):
+            try:
+                await asyncio.to_thread(on_progress, "changeChecked")
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        monkeypatch.setattr(router, "run_shopping_turn", wait_for_answer)
+        payload = router.ShoppingTurnRequest(pet_id=uuid4(), message="살이 빠졌어")
+        stream = router._stream_turn(uuid4(), payload)
+        first = await asyncio.wait_for(anext(stream), timeout=2)
+        assert json.loads(first.removeprefix("data: ")) == {"kind": "changeChecked"}
+        await stream.aclose()
+        assert stopped.is_set()
+
+    asyncio.run(replay())
+
+
+def test_progress_stream_conflict_is_terminal(client, monkeypatch):
+    from app.recommendations import router
+
+    async def conflict(*args, **kwargs):
+        raise ConversationConflict("private")
+
+    monkeypatch.setattr(router, "run_shopping_turn", conflict)
+    response = client.post("/api/pet-agent/turns", headers={"Accept": "text/event-stream"},
+                           json={"petId": str(uuid4()), "message": "조끼"})
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "private" not in response.text
+    event = json.loads(response.text.strip().removeprefix("data: "))
+    assert event["kind"] == "error" and event["status"] == 409
+
+
 @pytest.mark.parametrize(("message", "explicit", "expected"), [
     ("추워 보여. 3만원 이하", False, [("", "패딩"), ("", "조끼")]),
     ("패딩만 3만원 이하", True, [("패딩", ""), ("패딩", "조끼")]),
@@ -1225,21 +1284,27 @@ def test_model_does_not_have_to_classify_search_continuity():
     assert "follow_up" not in agent.ShoppingAnswer.model_fields
 
 
-def test_replace_only_requested_query_and_keep_prior_budget():
+@pytest.mark.parametrize("quote", ["패딩", "패딩 말고"])
+def test_replace_only_requested_query_and_keep_prior_budget(quote):
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "패딩 말고 조끼", set(),
                                 {"clothes": "옷"})
     previous = SearchState(scope=agent.SearchScope(category_code="clothes", query="별 패딩",
                                                    budget=30000))
     request = SearchRequest(search_quote="조끼", conditions=[
-        dict(clothing_tag("패딩", "패딩"), kind="search_term"),
+        dict(clothing_tag("패딩", quote), kind="search_term"),
     ])
     scope = prepare_search(context, request, previous).scope
     assert scope.query == "별 조끼" and scope.budget == 30000
     assert previous.scope.query == "별 패딩"
     with pytest.raises(agent.SearchArgumentError):
+        prepare_search(replace(context, message="롱패딩 말고 조끼"), request, previous)
+    with pytest.raises(agent.SearchArgumentError):
         invalid = request.model_copy(deep=True)
         invalid.conditions[0].quote = "말고"
         prepare_search(context, invalid, previous)
+    with pytest.raises(agent.SearchArgumentError):
+        invalid.conditions[0].quote = "롱패딩 말고"
+        prepare_search(replace(context, message="롱패딩 말고 조끼"), invalid, previous)
 
 
 def test_replace_query_only_with_evidence_and_preserve_limit():
@@ -1511,7 +1576,7 @@ def test_fourth_tool_call_leaves_only_final_answer(client, follow_up_chat, monke
     monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
     result = client.post("/api/pet-agent/turns", json={"petId": pet_id, "message": "추워 보여"})
     assert result.is_success and len(calls) == 4
-    assert parallel_calls == [False] * 5
+    assert parallel_calls == [True] * 5
     assert choices[0].function_tools == []
 
 
