@@ -42,7 +42,7 @@ function WritableList({ items, hasDog, onWrite }: WritableProps) {
       )}
       <ul className="divide-y divide-(--line)">
         {items.map((purchase) => (
-          <PurchaseRow key={purchase.id} productId={purchase.productId} name={purchase.name} option={purchase.option} info={`${toDotDate(purchase.purchasedOn)} 구매`}>
+          <PurchaseRow key={purchase.id} productId={purchase.productId} name={purchase.name} option={purchase.option} imageUrl={purchase.imageUrl} info={`${toDotDate(purchase.purchasedOn)} 구매`}>
             <button type="button" aria-haspopup="dialog" aria-label={`${purchase.name} 후기 쓰기`} disabled={!hasDog} onClick={() => onWrite(purchase)} className={rowAction}>
               후기 쓰기
             </button>
@@ -61,12 +61,12 @@ function WrittenList({ items, onEdit, onDelete }: WrittenProps) {
   return (
     <ul className="divide-y divide-(--line)">
       {items.map((review) => {
-        const { id, productId, name, option, writtenOn, answers, rating, text, imageUrls } = review;
+        const { id, productId, name, option, writtenOn, answers, rating, text, imageUrl, imageUrls } = review;
         const productName = findProduct(productId)?.name ?? (name || "상품");
         return (
         <li key={id} className="grid gap-4 py-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <ProductLine productId={productId} name={name} option={option} />
+            <ProductLine productId={productId} name={name} option={option} imageUrl={imageUrl} />
             <div className="flex flex-wrap items-center gap-2">
               <p className="mr-1 text-sm text-(--sub)">{toDotDate(writtenOn)} 작성</p>
               <button type="button" aria-haspopup="dialog" aria-label={`${productName} 후기 고치기`} onClick={() => onEdit(review)} className={small}>고치기</button>

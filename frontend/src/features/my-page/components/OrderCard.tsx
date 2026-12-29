@@ -10,8 +10,9 @@ import { PurchaseRow, rowAction } from "./PurchaseRow";
 type ItemProps = { item: OrderedItem; onReceive: (item: OrderedItem) => void };
 
 function OrderRow({ item, onReceive }: ItemProps) {
-  const { productId, name, option, quantity, unitPrice, status, reviewId, imageUrl } = item;
-  const soldOut = findProduct(productId)?.soldOut;
+  const { productId, name, option, quantity, unitPrice, status, reviewId, imageUrl, isSoldOut } = item;
+  // shortcut: 대체 상품 화면은 처음 넣은 예시 상품만 안다, 그 화면이 서버 상품을 쓰면(#373) 이 구분을 지운다
+  const href = isSoldOut && !findProduct(productId) ? "/products" : reorderHref(item, isSoldOut);
 
   return (
     <PurchaseRow
@@ -34,13 +35,13 @@ function OrderRow({ item, onReceive }: ItemProps) {
         <Link href="/my-page/reviews" aria-label={`${name} 후기 쓰기`} className={rowAction}>후기 쓰기</Link>
       )}
       {/* 품절이면 담거나 살 수 없어 대체 상품을 보여 준다. */}
-      {!soldOut && <AddToCartButton productId={productId} option={option} name={name} label="장바구니 담기" className={`${rowAction} w-full`} />}
+      {!isSoldOut && <AddToCartButton productId={productId} option={option} name={name} label="장바구니 담기" className={`${rowAction} w-full`} />}
       <Link
-        href={reorderHref(item, soldOut)}
-        aria-label={soldOut ? `${name} 품절, 대체 상품 보기` : `${name} 바로 구매하기`}
+        href={href}
+        aria-label={isSoldOut ? `${name} 품절, 대체 상품 보기` : `${name} 바로 구매하기`}
         className={rowAction}
       >
-        {soldOut ? "품절 · 대체 상품" : "바로 구매하기"}
+        {isSoldOut ? "품절 · 대체 상품" : "바로 구매하기"}
       </Link>
     </PurchaseRow>
   );

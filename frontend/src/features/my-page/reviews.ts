@@ -1,7 +1,7 @@
 import { answerLabels } from "@/entities/review/answers";
 import type { MyReview, Purchase, SavedReview } from "./types";
 
-/** 후기에 그 구매의 상품 이름과 옵션을 붙인다. */
+/** 후기에 그 구매의 상품 이름과 옵션, 상품 사진을 붙인다. */
 export function toMyReviews(saved: SavedReview[], purchases: Purchase[]): MyReview[] {
   return saved.map(({ orderItemId, answers, ...review }) => {
     const purchase = purchases.find(({ id }) => id === orderItemId);
@@ -9,6 +9,7 @@ export function toMyReviews(saved: SavedReview[], purchases: Purchase[]): MyRevi
       ...review,
       name: purchase?.name ?? "",
       option: purchase?.option ?? "",
+      imageUrl: purchase?.imageUrl ?? "",
       answers: answerLabels(answers),
       answerCodes: answers,
       // 구매를 못 찾으면 저장된 답의 질문을 그대로 다시 묻는다.

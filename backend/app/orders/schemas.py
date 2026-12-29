@@ -76,6 +76,7 @@ class PurchaseRead(ApiModel):
     product_id: UUID
     name: str  # 주문할 때의 상품 이름
     option: str
+    image_url: str
     purchased_on: date
     status: str  # 배송 상태. delivered여야 후기를 쓸 수 있다
     review_id: UUID | None
@@ -136,6 +137,7 @@ class ReceiptRead(DeliveryRead):
 
 class OrderHistoryItem(ReceiptItem):
     review_id: UUID | None  # 있으면 이미 후기를 썼다
+    is_sold_out: bool  # 산 옵션을 지금 다시 살 수 없다. 품절, 판매 중지, 검수 중
 
 
 class OrderHistory(ApiModel):
