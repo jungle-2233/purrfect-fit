@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import ColumnElement, and_, delete, or_, select
@@ -12,6 +12,7 @@ from app.pet_changes.schemas import (
     ChangeInput,
     ChangeRead,
     ChangesRead,
+    FollowUpRead,
     Measurement,
     SaveInput,
     SaveItem,
@@ -25,6 +26,7 @@ from app.products.ingredients import normalize_name
 
 logger = logging.getLogger(__name__)
 WEIGHT_CHANGES = ("weight_loss", "weight_gain")
+FOLLOW_UP_DAYS = 14  # 저장한 몸무게 변화를 다시 물을 때까지의 기간
 UNSAVED_DAYS = 1  # 저장하지 않은 값을 갖고 있는 기간
 
 
@@ -64,6 +66,28 @@ def read_changes(
     pet = pets.get_pet(db, user_id, pet_id)
     rows = _live(db, pet_id, session_id)
     return ChangesRead(changes=[_read(row, pet) for row in rows], remeasure=_remeasure(rows))
+
+
+def find_follow_up(db: Session, user_id: UUID, pet_id: UUID) -> FollowUpRead | None:
+    """다시 물어볼 때가 된 가장 최근의 몸무게 변화. 그 뒤에 잰 몸무게를 저장했으면 묻지 않는다."""
+    pets.get_pet(db, user_id, pet_id)
+    today = datetime.now(pets.KST).date()
+    rows = _live(db, pet_id, None)  # 대화 번호가 없으면 저장한 것만 나온다
+    due = [
+        row for row in rows
+        if row.kind in WEIGHT_CHANGES and (today - _when(row)[0]).days >= FOLLOW_UP_DAYS
+    ]
+    if not due:
+        return None
+    last = max(due, key=_when)
+    # 언제 쟀는지 모르면 변화 뒤에 쟀다고 볼 수 없다
+    weighed = [_when(row) for row in rows if row.kind == "weight_kg" and row.happened_on]
+    if weighed and max(weighed) > _when(last):
+        return None
+    said_on = _when(last)[0]
+    return FollowUpRead(
+        change_id=last.id, kind=last.kind, said_on=said_on, days=(today - said_on).days
+    )
 
 
 def add_change(db: Session, user_id: UUID, pet_id: UUID, data: ChangeInput) -> ChangesRead:
@@ -159,6 +183,29 @@ def void_change(
     return read_changes(db, user_id, pet_id, data.session_id)
 
 
+def edit_profile(db: Session, user_id: UUID, pet_id: UUID, data: PetUpdate) -> PetRead:
+    """프로필 화면에서 고친다. 체중이 달라진 뒤 가슴둘레를 바꾸면 오늘 잰 것으로 적는다."""
+    _lock(db, user_id, pet_id)
+    chest = data.chest_cm
+    has_weight_change = select(PetChange.id).where(
+        PetChange.pet_id == pet_id, PetChange.kind.in_(WEIGHT_CHANGES),
+        PetChange.voided_at.is_(None),
+    ).limit(1)
+    if (
+        chest is not None
+        and chest != pets.get_pet(db, user_id, pet_id).chest_cm
+        and db.scalar(has_weight_change)
+    ):
+        now = datetime.now(UTC)
+        # 대화에서 말한 것이 아니어서 어느 대화와도 겹치지 않는 번호를 쓴다
+        db.add(PetChange(
+            pet_id=pet_id, session_id=uuid4(), kind="chest_cm", value=chest,
+            quote="프로필 화면에서 고침", happened_on=now.astimezone(pets.KST).date(), saved_at=now,
+        ))
+    # 프로필과 함께 commit된다
+    return pets.update_pet(db, user_id, pet_id, data)
+
+
 def _save(db: Session, user_id: UUID, pet_id: UUID, session_id: UUID, item: SaveItem) -> None:
     _lock(db, user_id, pet_id)
     row = _find(db, pet_id, session_id, item.change_id)
@@ -209,16 +256,16 @@ def _key(change: PetChange | ChangeInput) -> tuple[str, str | None]:
     return change.kind, change.name and normalize_name(change.name)
 
 
+def _when(row: PetChange) -> tuple[date, datetime]:
+    """잰 날이나 변화를 본 날. 모르면 말한 날로 본다. 같은 날이면 나중에 말한 것이 뒤다."""
+    return row.happened_on or row.created_at.astimezone(pets.KST).date(), row.created_at
+
+
 def _remeasure(rows: list[PetChange]) -> list[Measurement]:
     """체중이 달라진 뒤에 잰 기록이 없으면 가슴둘레를 다시 재야 한다. 치수를 추정하지는 않는다."""
-
-    def when(row: PetChange) -> tuple[date, datetime]:
-        seen = row.happened_on or row.created_at.astimezone(pets.KST).date()
-        return seen, row.created_at
-
-    changed = [when(row) for row in rows if row.kind in WEIGHT_CHANGES]
+    changed = [_when(row) for row in rows if row.kind in WEIGHT_CHANGES]
     # 언제 쟀는지 모르면 체중이 달라진 뒤에 쟀다고 볼 수 없다
-    measured = [when(row) for row in rows if row.kind == "chest_cm" and row.happened_on]
+    measured = [_when(row) for row in rows if row.kind == "chest_cm" and row.happened_on]
     if changed and (not measured or max(changed) > max(measured)):
         return ["chest_cm"]
     return []

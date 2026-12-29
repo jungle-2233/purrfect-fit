@@ -12,7 +12,6 @@ const icon = <UserIcon className="size-[22px] text-brand" />;
 
 const items = [
   { label: "마이페이지 홈", href: "/my-page" },
-  { label: "내 옷장", href: "/pet-agent" },
   { label: "주문 · 배송", href: "/my-page/orders" },
   { label: "찜한 상품", href: "/my-page/wishlist" },
 ];

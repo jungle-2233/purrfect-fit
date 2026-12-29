@@ -1,4 +1,5 @@
 import { ProductDetail } from "@/features/catalog/components/ProductDetail";
+import { ClothesStage } from "@/features/pet-agent/components/ClothesStage";
 
 export default async function Page({ params, searchParams }: {
   params: Promise<{ productId: string }>;
@@ -18,5 +19,5 @@ export default async function Page({ params, searchParams }: {
     : undefined;
 
   return <ProductDetail key={JSON.stringify([productId, recommendation])}
-    productId={productId} recommendation={recommendation} />;
+    productId={productId} recommendation={recommendation} ClothesStage={ClothesStage} />;
 }
