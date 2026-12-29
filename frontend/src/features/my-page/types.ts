@@ -61,8 +61,8 @@ export type OrderedItem = {
   isSoldOut: boolean; // 산 옵션을 지금 다시 살 수 없다
 };
 
-/** 서버에 저장된 내 주문 한 번 */
-export type MyOrder = { orderId: string; createdAt: string; shipping: number; total: number; items: OrderedItem[] };
+/** 서버에 저장된 내 주문 한 번. orderCode는 화면에 보여 주는 짧은 번호다. */
+export type MyOrder = { orderId: string; orderCode: string; createdAt: string; shipping: number; total: number; items: OrderedItem[] };
 
 /** 주문 · 배송에 보여 줄 상태. hasMore면 이어서 받을 주문이 있다. */
 export type OrdersState =

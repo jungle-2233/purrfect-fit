@@ -26,6 +26,17 @@ from app.seller.models import SellerProductConfig
 BLOCKED_SALE_STATUSES = {"sold_out", "pending_review"}  # 주문할 수 없는 판매 상태
 
 
+def build_order_code(order: Order) -> str:
+    """사람에게 보여 주는 짧은 주문 번호. 구매자와 판매자 화면이 함께 쓴다."""
+    created_utc = (
+        order.created_at.astimezone(UTC)
+        if order.created_at.tzinfo is not None
+        else order.created_at.replace(tzinfo=UTC)
+    )
+    created_kst = created_utc.astimezone(ZoneInfo("Asia/Seoul"))
+    return f"ORD-{created_kst.strftime('%y%m%d')}-{str(order.id).split('-')[0].upper()}"
+
+
 @dataclass(frozen=True)
 class OrderSelection:
     product_id: UUID

@@ -55,7 +55,7 @@ export function OrderCard({ order, onReceive }: { order: MyOrder; onReceive: Ite
         <h2 className="text-base font-bold">
           <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString("ko-KR", { dateStyle: "long" })}</time> 주문
         </h2>
-        <p className="text-xs break-all text-(--sub)">주문 번호 {order.orderId}</p>
+        <p className="text-xs text-(--sub)">주문 번호 {order.orderCode}</p>
       </div>
       <ul className="divide-y divide-(--line)">
         {order.items.map((item) => <OrderRow key={item.id} item={item} onReceive={onReceive} />)}

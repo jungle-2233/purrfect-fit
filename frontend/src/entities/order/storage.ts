@@ -18,6 +18,7 @@ export interface Receipt {
   idempotencyKey?: string;
   checkout?: Checkout;
   id: string;
+  orderCode: string; // 화면에 보여 주는 짧은 번호
   createdAt: string;
   items: (CartLine & { name: string; unitPrice: number; imageUrl?: string; imageFit?: string })[];
   subtotal: number;
