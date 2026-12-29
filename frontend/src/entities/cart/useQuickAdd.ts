@@ -5,6 +5,7 @@ import { getProduct, purchaseProduct } from "@/entities/product/api";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ApiError } from "@/lib/apiClient";
 import { QuickOptionError, resolveQuickOption } from "./quickAdd";
+import type { CartLine } from "./types";
 import { useCart } from "./useCart";
 
 export function useQuickAdd(productId: string, optionName: string) {
@@ -16,19 +17,19 @@ export function useQuickAdd(productId: string, optionName: string) {
 
   useEffect(() => () => request.current?.abort(), [productId, optionName, session?.userId]);
 
-  async function add() {
-    if (!ready || request.current) return false;
+  /** 담은 상품. 담지 못하면 null */
+  async function add(): Promise<CartLine | null> {
+    if (!ready || request.current) return null;
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
     setNotice("");
     try {
       const detail = await getProduct(productId, controller.signal);
-      if (controller.signal.aborted) return false;
+      if (controller.signal.aborted) return null;
       const option = resolveQuickOption(detail, optionName);
-      return dispatch({
-        type: "add", productId, optionId: option.optionId, option: option.name,
-      }, [purchaseProduct(detail)]);
+      const line = { productId, optionId: option.optionId, option: option.name, quantity: 1 };
+      return dispatch({ type: "add", ...line }, [purchaseProduct(detail)]) ? line : null;
     } catch (cause) {
       if (!controller.signal.aborted) {
         if (cause instanceof ApiError && cause.status === 404) {
@@ -39,7 +40,7 @@ export function useQuickAdd(productId: string, optionName: string) {
           setNotice("상품 정보를 불러오지 못했어요. 다시 시도해 주세요.");
         }
       }
-      return false;
+      return null;
     } finally {
       request.current = null;
       setPending(false);
