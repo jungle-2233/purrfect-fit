@@ -45,7 +45,9 @@ def test_backfill_preserves_existing_options(source, stretchy, measurements):
         assert [(s.neck_cm, s.chest_cm, s.back_cm) for s in detail.sizes] == measurements
         sizes = {s.size_label: s.size_id for s in detail.sizes}
         assert list(sizes) == list("SML")
-        assert {o.name: o.size_id for o in detail.options} == sizes
+        assert {o.name: o.size_id for o in detail.options} == {
+            opt.name: sizes[opt.size_label] for opt in row.options
+        }
         assert {o.id: (o.stock, o.extra_price) for o in db.scalars(options)} == before
 
 
@@ -74,5 +76,5 @@ def test_stretch_conflict(db):
 def test_neckwarmer_waits_for_measurement_confirmation():
     row = next(p for p in load_products() if p.source_product_id == "prod-dogi-neckwarmer")
     assert not row.sizes
-    assert [option.name for option in row.options] == list("SML")
+    assert {option.name.split()[-1] for option in row.options} == set("SML")
     assert all(option.size_label is None for option in row.options)
