@@ -23,7 +23,7 @@ from app.codes.product_tags import PRODUCT_TAGS
 from app.core.ai import resolve_model, run_agent_guarded
 from app.core.db import engine
 from app.pet_changes import service as pet_changes
-from app.pet_changes.schemas import ChangeInput, ChangesRead
+from app.pet_changes.schemas import ChangeInput, ChangeRead, ChangesRead
 from app.pets.schemas import PetRead
 from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
@@ -118,6 +118,7 @@ class TurnProgress(TypedDict):
 ProgressCallback = Callable[[TurnProgress], None]
 
 _CHANGE_LABELS = {
+    "no_allergy": "알레르기",
     "weight_gain": "체중 변화", "weight_loss": "체중 변화", "weight_kg": "체중",
     "neck_cm": "목둘레", "chest_cm": "가슴둘레", "back_cm": "등길이", "allergy": "알레르기",
 }
@@ -144,6 +145,8 @@ class ShoppingTurn:
     remeasure_chest: bool = False
     asked_chest: bool = False
     has_weight_change: bool = False
+    measurements: dict[str, ChangeRead] = field(default_factory=dict)
+    measurement_question: TurnDraft | None = None
     awaiting_change_validation: bool = False
     on_progress: ProgressCallback | None = None
     preview: WornPreview | None = None
@@ -252,14 +255,39 @@ def record_pet_changes(
         raise ModelRetry("이번 턴의 확정된 변화만 한 번에 전달하세요.")
     try:
         verified = [
-            c.verified(turn.session_id, turn.context.message, asked_chest=turn.asked_chest)
+            c.verified(turn.session_id, turn.context.message, asked_chest=turn.asked_chest,
+                       previous=turn.measurements.get(c.kind)
+                       if c.corrects_value == getattr(pet, c.kind, None) else None)
             for c in changes
         ]
     except ValueError as error:
+        if len(changes) == 1 and changes[0].value is not None and changes[0].kind in (
+            "chest_cm", "back_cm", "neck_cm", "weight_kg",
+        ):
+            kind = changes[0].kind
+            unit = "kg" if kind == "weight_kg" else "cm"
+            turn.measurement_question = TurnDraft(
+                f"지금 잰 {_CHANGE_LABELS[kind]} 값을 {unit}로 알려 주세요.",
+                asked_chest=kind == "chest_cm",
+            )
+            return {"applied": [], "error": turn.measurement_question.reply}
         raise ModelRetry("원문 근거·값·단위를 확인하고 불확실하면 물어보세요.") from error
 
+    # 정정은 기존 측정 시점을 유지한다. 체중 변화 전 기록을 고쳐도 재측정이 되지 않는다.
+    pending = turn.remeasure_chest
+    for change, reported in zip(verified, changes, strict=True):
+        if change.kind in pet_changes.WEIGHT_CHANGES:
+            pending = True
+        elif change.kind == "chest_cm" and reported.corrects_value is not None and pending:
+            turn.measurement_question = TurnDraft(_CHEST_QUESTION, asked_chest=True)
+            return {"applied": [], "error": _CHEST_QUESTION}
+
+    previous_allergy = pet.allergy_status
     with Session(engine) as db:
         pet = pet_changes.apply_changes(db, pet, verified)
+    # 기록 요청만으로 적용을 단정하지 않는다. 기존 제한이나 동시 추가한 원료가 우선이다.
+    if previous_allergy != "unknown" or pet.allergy_status != "none":
+        verified = [c for c in verified if c.kind != "no_allergy"]
     stock = turn.stock
     for change in verified:
         if change.kind in pet_changes.WEIGHT_CHANGES:
@@ -280,6 +308,7 @@ def record_pet_changes(
     turn.context = replace(turn.context, session_pet=pet,
                            previous_chest_cm=previous_chest if turn.remeasure_chest else None)
     turn.changes = verified
+    turn.measurement_question = None
     turn.awaiting_change_validation = False
     if turn.on_progress:
         for label in dict.fromkeys(_CHANGE_LABELS[c.kind] for c in verified):
@@ -289,10 +318,11 @@ def record_pet_changes(
     turn.search.candidates.clear()
     turn.items.clear()
     return {
-        "applied": [{"kind": c.kind, "name": c.name, "value": c.value} for c in verified],
-        "is_saved": False, "chest_cm": pet.chest_cm,
+        "applied": [c.model_dump(include={"kind", "name", "value"}, exclude_none=True)
+                    for c in verified],
+        "is_saved": False, "chest_cm": pet.chest_cm, "allergy_status": pet.allergy_status,
         "remeasure": ["chest_cm"] if turn.remeasure_chest else [],
-        "instructions": "같이 요청한 검색에는 변화가 반영됩니다. 같은 검색을 반복하지 마세요.",
+        "instructions": "최종 allergy_status를 따르세요. 같이 요청한 검색은 반복하지 마세요.",
     }
 
 
@@ -477,6 +507,8 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
         return output
 
     if ctx.deps.awaiting_change_validation:
+        if question := ctx.deps.measurement_question:
+            return ShoppingAnswer(action="ask", reply=question.reply)
         raise ModelRetry("변화 검증이 끝나지 않았어요. 원문을 확인하고 다시 전달하세요.")
 
     turn = ctx.deps
@@ -648,6 +680,7 @@ def _product_facts(item: EvaluatedProductView) -> dict:
         "name": item.name, "price": item.price, "tags": item.tags, "category": item.category,
         "conflicts": item.conflict_reasons, "warnings": item.warnings,
         "size_status": item.size.status, "allergy_status": item.allergy.status,
+        "allergy_reason": item.allergy.reason_code,
         "closest_size": item.size.closest_size_label,
         "size": item.size.recommended_size_label, "size_availability": item.size.availability,
         "is_sold_out": item.is_sold_out, "reasons": item.reasons, "check": item.needs_check_action,
@@ -1231,6 +1264,14 @@ async def run_shopping_turn(
         clothing_dislike_codes(pet.preferences.dislike), categories,
         session_pet=pet, previous_chest_cm=previous_chest,
     )
+    if payload.selections is not None:
+        # 품절 교체는 별도 승인 흐름만 변경할 수 있다. 일반 선택은 아래 _read_table에서
+        # 기존 후보와 현재 추천 판정을 대조한 뒤에만 모델과 저장소에 전달한다.
+        journey.selected = {
+            key: product_id for key, product_id in payload.selections.items()
+            if key in journey.searches and key != "stock"
+        } | {key: value for key, value in journey.selected.items() if key == "stock"}
+
     table, cards = await to_thread(_read_table, context, journey, previous.retained_ingredients())
 
     if selection := payload.selection:
@@ -1249,10 +1290,11 @@ async def run_shopping_turn(
         context, previous,
         retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
         stock=stock, session_id=chat.session_id, remeasure_chest="chest_cm" in known.remeasure,
-        asked_chest=bool(chat.metadata.get("asked_chest") and "chest_cm" in known.remeasure),
+        asked_chest=bool(chat.metadata.get("asked_chest")),
         on_progress=on_progress,
         preview=payload.preview,
         has_weight_change=any(c.kind in pet_changes.WEIGHT_CHANGES for c in known.changes),
+        measurements={c.kind: c for c in known.changes if c.value is not None},
     )
     output, conversation = await _run_shopper(chat, turn, pet, known, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
@@ -1296,6 +1338,9 @@ async def _run_shopper(
 async def _resolve_turn_answer(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
+    if turn.measurement_question and not output.safety:
+        turn.search.state = turn.previous
+        return turn.measurement_question
     if turn.stock:
         if turn.changes and output.stock_action == "accept":
             output = output.model_copy(update={"stock_action": None})

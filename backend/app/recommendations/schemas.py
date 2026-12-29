@@ -196,6 +196,8 @@ class ShoppingTurnRequest(ApiModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None
     selection: TableSelection | None = None
+    # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
+    selections: dict[str, UUID] | None = None
     branch: bool = False
 
 

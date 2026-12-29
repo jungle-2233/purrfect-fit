@@ -5,19 +5,32 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.pet_changes.schemas import ChangeInput, Kind, Words
+from app.pet_changes.schemas import ChangeInput, ChangeRead, Words
 from app.pets.schemas import Positive
 from app.pets.service import KST
+
+try:
+    from app.pet_changes.schemas import ChangeKind
+except ImportError:
+    # pet_changes의 no_allergy 지원이 병합되기 전에는 기존 도구 형식만 노출한다.
+    from app.pet_changes.schemas import Kind as ChangeKind
+
+    SUPPORTS_NO_ALLERGY = False
+else:
+    SUPPORTS_NO_ALLERGY = True
 
 
 class ReportedChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Kind
+    kind: ChangeKind
     quote: Words
     value: Positive | None = None
     name: Words | None = None
     today_quote: Words | None = None
+    corrects_value: Positive | None = Field(
+        default=None, description="같은 실측의 숫자를 바로잡을 때만 정정 전 값. 새 측정이면 null.",
+    )
     answers_current_measurement: bool = Field(
         default=False,
         description=(
@@ -26,7 +39,10 @@ class ReportedChange(BaseModel):
         ),
     )
 
-    def verified(self, session_id: UUID, message: str, *, asked_chest: bool = False) -> ChangeInput:
+    def verified(
+        self, session_id: UUID, message: str, *, asked_chest: bool = False,
+        previous: ChangeRead | None = None,
+    ) -> ChangeInput:
         if self.quote not in message or (self.name and self.name not in self.quote):
             raise ValueError("이번 발화와 원료명 인용이 일치하지 않습니다.")
         if self.answers_current_measurement and (not asked_chest or self.kind != "chest_cm"):
@@ -37,9 +53,17 @@ class ReportedChange(BaseModel):
             self._verify_measurement(message)
 
         measured_today = self.today_quote or self.answers_current_measurement
+        measured_on = datetime.now(KST).date() if measured_today else None
+        if self.corrects_value is not None:
+            if (not previous or previous.kind != self.kind or self.value is None
+                    or previous.value != self.corrects_value or not previous.happened_on
+                    or (measured_on and measured_on != previous.happened_on)):
+                raise ValueError("정정할 실측값과 측정일을 확인할 수 없습니다.")
+            measured_on = previous.happened_on
+
         return ChangeInput(
             session_id=session_id, kind=self.kind, quote=self.quote, name=self.name,
-            value=self.value, happened_on=datetime.now(KST).date() if measured_today else None,
+            value=self.value, happened_on=measured_on,
         )
 
     def _verify_measurement(self, message: str) -> None:

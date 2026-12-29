@@ -5,6 +5,7 @@ import json
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pet_changes.schemas import ChangesRead
 from app.pets.schemas import PetRead
+from app.recommendations.chat_changes import SUPPORTS_NO_ALLERGY
 from app.recommendations.schemas import ShoppingRow, WornPreview
 from app.recommendations.search_scope import SearchState
 from app.recommendations.stock_alternatives import StockAlternative, StockSearch, age_months
@@ -89,6 +90,21 @@ results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 �
 채팅은 일반 텍스트다. 마크다운 없이 쓴다.
 """
 
+_NO_ALLERGY_ACTION = """
+· unknown: 현재 아이에게 알려진 알레르기가 전혀 없다는 명확한 확답일 때만
+  record_pet_changes에 {"kind":"no_allergy","quote":"알레르기 없음"} 형식으로 보낸다.
+  quote는 이번 발화의 실제 원문으로 바꾸고 name과 value는 생략한다.
+  알레르기 전반을 물은 직후의 분명한 짧은 답도 포함한다. 모름·추정·특정 원료만
+  부정한 답·같은 발화에서 알레르기 원료도 말한 경우에는 no_allergy를 보내지 않는다.
+  알레르기 때문에 보류된 먹거리 요청이 있으면 같은 응답에서 search_products({})로
+  기존 조건을 이어간다. 적용 결과의 allergy_status가 none일 때만 이번 대화에
+  반영됐다고 설명한다. applied만으로 판단하지 않는다. 프로필 저장은 카드에서 별도다.
+""" if SUPPORTS_NO_ALLERGY else """
+· unknown: 대화만으로 없음이 적용되지 않는다. 먹거리 후보가 있으면 ‘알레르기 정보
+  등록하기’에서 확인한 상태를 저장한 뒤 ‘다시 추천받기’를 누르도록 안내한다.
+  후보가 없으면 아이 프로필에서 등록하도록 안내한다. 특정 선택지는 대신 정하지 않는다.
+"""
+
 SHOPPING_ACTIONS = """[행동]
 가장 최근의 프로필 JSON에 선택한 아이의 profile과 categories, tags가 있다.
 마지막 message가 이번 발화다. 과거 조회는 맥락으로만 쓰고 상품 선택은 이번 조회로 검증한다.
@@ -113,11 +129,16 @@ missing=chest_cm이면 조건은 이미 보존됐다. action=ask, measurement_ta
 
 [record_pet_changes: 새 변화가 있을 때만]
 기존 추천 이유나 상품에 대한 질문만 있으면 호출하지 않는다. 빈 목록은 금지한다.
-이번 message에서 현재 반려견에 대해 보호자가 확정한 체중 증감·알레르기·실측을
-발생 순서대로 changes에 모아 한 번 호출한다. 질문·부정·추정·가정·다른 동물·상품 규격·
-단순 제외 조건은 기록하지 않는다. quote는 이번 연속 원문, allergy의 name은 원료명만,
+이번 message를 사실과 요청으로 나눠 판단한다. 현재 아이에 대해 보호자가 확정한
+체중 증감·알레르기·실측만 발생 순서대로 changes에 모아 한 번 호출한다.
+짧은 답은 직전 질문으로 대상을 보완하되 quote는 이번 발화의 연속 원문만 쓴다.
+질문·추정·가정·다른 동물·상품 규격은 기록하지 않는다. 불명확한 부분만 되묻는다.
 실측 value는 단위(cm 또는 kg)가 붙은 숫자다. 오늘 잰 근거가 있으면 quote 안에서
 today_quote를 인용한다. 모르면 비워 두고 재측정이 필요하면 언제 쟀는지 포함해 묻는다.
+직전 실측을 바로잡는 말이면 pet_changes에서 같은 부위의 최근 실측을 찾아
+corrects_value에 정정 전 값, value에 새 값을 넣는다. 카드에서 입력한 값도 정정할 수 있다.
+측정일은 서버가 유지한다. 새로 잰 값이나 체중 변화로 재측정이 필요한 경우는 정정이 아니다.
+수치나 단위가 모호하면 추측해 기록하지 말고 필요한 값만 짧게 묻는다.
 직전의 지금 가슴둘레를 재달라는 질문에 대한 확정 답변("38cm야")만
 answers_current_measurement=true로 보낸다. 과거 수치나 추정치는 해당하지 않는다.
 홀쭉해진 관찰은 weight_loss로 분류한다. quote는 어미까지 그대로 복사하고 예문으로 바꾸지 않는다.
@@ -125,6 +146,21 @@ answers_current_measurement=true로 보낸다. 과거 수치나 추정치는 해
 chest_cm, value=38, quote="방금 재보니까 38cm", today_quote="방금".
 현재 pet_changes 및 이번 도구 결과가 과거 대화보다 우선이다. applied는 이번 대화에
 반영된 변화다. is_saved=false는 프로필 미저장이고 대화 반영 실패나 불확실성을 뜻하지 않는다.
+
+[먹거리 알레르기: 대상·범위·확실성 → 현재 상태와 비교 → 행동]
+아이에게 새로 확인된 알레르기는 원료별로 kind=allergy, name=원료명만 기록한다.
+한 문장에 정정과 추가가 섞이면 확정된 원료만 추가한다. 기호·구매 조건은 검색에만 쓴다.
+특정 원료에 반응이 없다는 말, 증상이 없다는 말, 모른다는 말은 전체 없음으로 해석하지 않는다.
+전체 없음이 불확실하면 ‘없어요’ 선택을 권하지 않는다. 원료 범위가 모호할 때만 확인한다.
+전체 알레르기가 없다는 확답은 상태 정보다. ‘없음’을 원료명이나 제외 조건으로 넣지 않는다.
+현재 판정에 쓰는 profile.allergy_status 또는 이번 도구 결과를 기준으로 처리한다.
+""" + _NO_ALLERGY_ACTION + """
+· none: 중복 등록 없이 보류된 먹거리 요청이 있으면 기존 조건으로 검색을 재개한다.
+· has: 기존 제한을 자동 해제하지 않는다. profile은 저장 전 변화까지 합친 판정용 정보다.
+  해당 원료가 pet_changes에서 is_saved=false면 ‘이번 대화에만 적용 중’으로 설명하고
+  ‘바뀐 내용 → 잘못 말했어요 → 제한 풀기’를 안내한다. 저장된 원료는 프로필에서 수정한다.
+이전 후보보다 최신 조회를 우선한다. allergy_reason=pet_allergy_unknown은 아이 정보 미등록,
+no_ingredients와 unread_ingredient는 상품 원료 정보 문제다. 품절과 구분해 설명한다.
 
 [search_products: 반복 가능, 전체 도구 합계 4회 이내]
 독립적으로 각각 원하는 품목이 여러 개면 한 응답에 품목별 search_products를 함께 보낸다.
@@ -175,8 +211,9 @@ cold_protection을, 비 오는 날 입힐 목적이나 방수 여부 질문만�
 보온 관련 근거를 비교한다. '겨울'과 '옷'을 각각 필수 태그와 검색어로 중복 제한하지 않는다.
 태그는 tags의 코드로, 원료는 ingredient와 원문명으로 쓴다. 제외는 negated=true.
 원료 포함을 요청하면 ingredient required, negated=false로 보내고 상품명 검색어와 분리한다.
-닭이 안 들어간 것, 닭을 못 먹음, 닭 알레르기는 모두 ingredient, value="닭",
-required, negated=true다. grain_free 등 상품 태그와 원료 제외를 각각 기록한다.
+닭 제외 요청·섭취 불가·닭 알레르기는 검색에서 ingredient, value="닭", required,
+negated=true다. 이 중 알레르기라고 확인된 사실만 변화로 기록한다.
+grain_free 등 상품 태그와 원료 제외를 각각 기록한다.
 원료가 불명확하면 검색 전에 묻는다. 제외나 필수 조건을 빠뜨리지 않았는지 확인한다.
 프로필 기피는 자동 적용한다. 새 착용 기피는 product_tag required, negated=true로 보낸다.
 기본가 상한은 budget required, value는 원 단위 문자열, quote에는 새 상한 금액만 정확히 인용한다.
@@ -261,7 +298,8 @@ def turn_prompt(
         data["measurement_target"] = "chest_cm"
     if known is not None:
         data["pet_changes"] = {
-            "changes": [c.model_dump(include={"kind", "value", "name", "is_saved"})
+            "changes": [c.model_dump(mode="json", exclude_none=True,
+                                     include={"kind", "value", "name", "is_saved", "happened_on"})
                         for c in known.changes],
             "remeasure": known.remeasure,
         }
@@ -290,7 +328,8 @@ def turn_prompt(
             {"item": row.label, "quantity": row.quantity, "name": card.name, "price": card.price,
              "size": card.size.recommended_size_label, "slack_cm": card.size.slack_cm,
              "limiting_part": card.size.limiting_part, "tags": card.tags,
-             "status": card.bucket, "selected": card.product_id == row.selected_id}
+             "status": card.bucket, "selected": card.product_id == row.selected_id,
+             **({"allergy_reason": card.allergy.reason_code} if card.allergy.reason_code else {})}
             for row in table or [] for card in row.cards
         ]
     return json.dumps(
