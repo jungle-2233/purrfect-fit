@@ -7,7 +7,7 @@ import { useMockSession } from "@/entities/session/useMockSession";
 import { resolveSafeReturnPath } from "../returnPath";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
 import { PasswordInput } from "./PasswordInput";
-import { PawCheckbox } from "./PawCheckbox";
+import { PawCheckbox } from "@/components/PawCheckbox";
 
 const DEV_TEST_EMAIL = "demo@purrfect.test";
 const DEV_TEST_PASSWORD = "demo1234!";

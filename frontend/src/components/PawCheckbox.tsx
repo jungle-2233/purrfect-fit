@@ -7,6 +7,8 @@ interface PawCheckboxProps {
   onChange: (checked: boolean) => void;
   label: string;
   labelClassName?: string;
+  disabled?: boolean;
+  required?: boolean;
 }
 
 export function PawCheckbox({
@@ -14,6 +16,8 @@ export function PawCheckbox({
   onChange,
   label,
   labelClassName = "text-[#5c4e46]",
+  disabled,
+  required,
 }: PawCheckboxProps) {
   return (
     <label
@@ -22,6 +26,8 @@ export function PawCheckbox({
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
+        required={required}
         onChange={(event) => onChange(event.target.checked)}
         className="peer sr-only"
       />

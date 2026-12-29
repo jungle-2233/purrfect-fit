@@ -43,6 +43,41 @@ const allergyChecks = {
   egg_with_chicken: "닭을 피한다면 계란 원료도 확인해 주세요.",
 };
 
+const allergyBadges = {
+  pet_allergy_unknown: null, // 목록 위에서 한 번만 안내한다
+  no_ingredients: "원료 확인 필요",
+  unlisted_allergy: "알레르기 확인 필요",
+  unread_ingredient: "원료 확인 필요",
+  egg_with_chicken: "계란 확인 필요",
+};
+
+function allergyReasons({ allergy }: ShoppingProduct): string[] {
+  if (allergy.status === "unknown") return [(allergy.reasonCode && allergyChecks[allergy.reasonCode]) || "원료표를 확인해 주세요."];
+  if (allergy.status !== "safe") return [];
+  const registered = allergy.registeredStatus === "none"
+    ? "등록된 알레르기가 없어요."
+    : "등록된 알레르기와 충돌하는 원료가 확인되지 않았어요.";
+  return allergy.checkedExclusions.length
+    ? [registered, `등록 원료에서 ${allergy.checkedExclusions.join(", ")} 성분을 찾지 못했어요.`]
+    : [registered];
+}
+
+/** 카드의 짧은 알레르기 배지와 나머지 안내. 배지로 줄인 문장은 안내에서 뺀다. */
+export function cardSummary(item: ShoppingProduct, needsCheck: boolean) {
+  const { allergy } = item;
+  const hidden = allergyReasons(item);
+  const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
+  if (allergy.status === "unknown") {
+    const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
+    return { badge: text ? { isSafe: false, text } : null, notes };
+  }
+  if (allergy.status !== "safe") return { badge: null, notes };
+  const names = [...new Set([...(allergy.checkedAllergies ?? []), ...allergy.checkedExclusions])]; // 서버가 먼저 배포되지 않았으면 이름이 없다
+  const text = names.length ? `${names.join("·")} 없음`
+    : allergy.registeredStatus === "none" ? "등록된 알레르기 없음" : "알레르기 원료 없음";
+  return { badge: { isSafe: true, text }, notes };
+}
+
 function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
   if (size.status === "unknown") {
     return size.missingDogParts.length ? "반려견의 치수를 입력해 주세요." : "상품 치수표를 확인해 주세요.";
@@ -64,16 +99,7 @@ export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
     const status = preferenceChecks[code];
     if (status) reasons.push(checks[code][status]);
   }
-  if (allergy.status === "unknown") {
-    reasons.push((allergy.reasonCode && allergyChecks[allergy.reasonCode]) || "원료표를 확인해 주세요.");
-  } else if (allergy.status === "safe") {
-    reasons.push(allergy.registeredStatus === "none"
-      ? "등록된 알레르기가 없어요."
-      : "등록된 알레르기와 충돌하는 원료가 확인되지 않았어요.");
-    if (allergy.checkedExclusions.length) {
-      reasons.push(`등록 원료에서 ${allergy.checkedExclusions.join(", ")} 성분을 찾지 못했어요.`);
-    }
-  }
+  reasons.push(...allergyReasons(item));
   const fit = sizeReason(size, needsCheck);
   if (fit) reasons.push(fit);
   if (!needsCheck && size.status === "not_applicable" && allergy.status === "not_applicable") {

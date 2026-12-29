@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextPanel, mentionsProduct, cardReasons, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {
   const excluded = { isSoldOut: true, allergy: { status: "has", matchedIngredients: ["닭"] } };
@@ -26,6 +26,23 @@ test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드
     limitingPart: "chest", slackCm: 2 }, preferenceChecks: { leg_insertion: "unknown" } };
   assert.match(cardReasons(coat, true).join(" "), /다리.*M.*가슴둘레 2cm/);
   assert.doesNotMatch(cardReasons(coat, true).join(" "), /구매 가능/);
+});
+
+test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 배지로 바꾼다", () => {
+  const card = (allergy, needsCheck = false) => cardSummary({
+    size: { status: "not_applicable" }, preferenceChecks: {},
+    allergy: { checkedAllergies: [], checkedExclusions: [], ...allergy },
+  }, needsCheck);
+  const safe = { status: "safe", registeredStatus: "has", checkedAllergies: ["닭", "소"] };
+  assert.deepEqual(card(safe), { badge: { isSafe: true, text: "닭·소 없음" }, notes: [] });
+  assert.equal(card({ ...safe, checkedExclusions: ["소", "밀"] }).badge.text, "닭·소·밀 없음");
+  assert.equal(card({ status: "safe", registeredStatus: "none" }).badge.text, "등록된 알레르기 없음");
+  assert.equal(card({ ...safe, checkedAllergies: undefined }).badge.text, "알레르기 원료 없음");
+  assert.deepEqual(card({ status: "unknown", reasonCode: "unread_ingredient" }, true),
+    { badge: { isSafe: false, text: "원료 확인 필요" }, notes: [] });
+  assert.equal(card({ status: "unknown", reasonCode: null }, true).badge.text, "원료 확인 필요");
+  assert.deepEqual(card({ status: "unknown", reasonCode: "pet_allergy_unknown" }, true), { badge: null, notes: [] });
+  assert.deepEqual(card({ status: "not_applicable" }), { badge: null, notes: ["찾으신 조건으로 골라봤어요."] });
 });
 
 test("아이의 알레르기를 몰라 확인하지 못한 상품만 등록 안내 대상이다", () => {

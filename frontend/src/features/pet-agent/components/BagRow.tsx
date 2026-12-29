@@ -1,7 +1,8 @@
 import { AssetImage } from "@/components/AssetImage";
+import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
-import { ALLERGY_PROMPT, cardReasons, exclusionReason } from "../recommendationPanel";
+import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { ProductDialogButton } from "./ProductDialog";
 
@@ -24,13 +25,15 @@ interface BagRowProps {
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, children }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
-  const notes = stockVerdict === "excluded" ? [exclusionReason(item)]
-    : notice ? [notice] : cardReasons(item, needsCheck);
-  const shownNotes = notes.filter((note) => note !== ALLERGY_PROMPT); // 목록 위에서 한 번만 안내한다
+  const summary = cardSummary(item, needsCheck);
+  const excluded = stockVerdict === "excluded";
+  const badge = excluded ? null : summary.badge;
+  const notes = excluded ? [exclusionReason(item)]
+    : notice && notice !== ALLERGY_PROMPT ? [notice] : summary.notes;
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
-    ...(needsCheck ? { check: "1", checkAction: notes.join(" ") } : {}),
+    ...(needsCheck ? { check: "1", checkAction: notice || cardReasons(item, needsCheck).join(" ") } : {}),
   };
 
   return (
@@ -42,8 +45,18 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
             {stockVerdict && `${{ recommended: "추천", needs_check: "확인 필요", excluded: "제외" }[stockVerdict]} · `}
             {item.name}
           </p>
-          {shownNotes.map((note) => (
-            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === shownNotes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
+          {badge && (
+            <p className={`flex items-center gap-1 self-start rounded-full px-2.5 py-1 text-[12px] leading-[1.4] font-bold ${badge.isSafe ? "bg-safe-soft text-safe" : "bg-warn-soft text-warn"}`}>
+              {badge.isSafe && (
+                <svg aria-hidden viewBox="0 0 18 18" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m3.5 9.5 3.6 3.6 7.4-8" />
+                </svg>
+              )}
+              {badge.text}
+            </p>
+          )}
+          {notes.map((note) => (
+            <p key={note} className={`text-[13px] leading-[1.4] ${needsCheck && note === notes[0] ? "text-warn" : "text-foreground-muted"}`}>{note}</p>
           ))}
           <p className="mt-auto text-[15px] font-bold tabular-nums">{won(item.price)}</p>
         </div>
@@ -73,11 +86,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
       {pick && (
         <label className="absolute top-0 right-0 flex size-12 cursor-pointer items-center justify-center">
           <span className="sr-only">{item.name} 담을 상품으로 고르기</span>
-          <input type="checkbox" checked={pick.isPicked} onChange={pick.toggle}
-            className="peer size-[26px] cursor-pointer appearance-none rounded-full border-2 border-brand/30 bg-white transition checked:border-brand checked:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
-          <svg aria-hidden viewBox="0 0 18 18" className="pointer-events-none absolute hidden size-[16px] text-white peer-checked:block" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m3.5 9.5 3.6 3.6 7.4-8" />
-          </svg>
+          <RoundCheckbox checked={pick.isPicked} onChange={pick.toggle} />
         </label>
       )}
     </li>

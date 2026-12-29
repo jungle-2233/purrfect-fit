@@ -39,7 +39,7 @@ export function useEarlyOutfits(isDressingRoom: boolean, productId: string | nul
       const ids = earlyIds([wornProductId, ...(isDressingRoom ? [] : [productId, ...(await firstClothes(dog))])], isTouchDevice());
       const [dogs, ...results] = await Promise.all([
         savedDogs(dog),
-        ...ids.map((id) => readyFor(id, dog.petId).catch(() => null)),
+        ...ids.map((id) => readyFor(id, dog).catch(() => null)),
       ]);
       if (ignore || !dogs.length) return;
       const ready = results.filter((one) => one !== null);

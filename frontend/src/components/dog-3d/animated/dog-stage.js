@@ -112,6 +112,7 @@ export function createDogStage(box) {
     redraw,
     warm: (level) => dog.warm(level, camera, scene),
     signal: stopping.signal,
+    isCrowded: () => dog.isCrowded(),
   });
 
   function tick(now) {

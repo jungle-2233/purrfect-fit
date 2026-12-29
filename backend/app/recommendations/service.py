@@ -331,6 +331,10 @@ def _evaluate_single_product(
             unknown_ingredients=allergy.unknown_ingredients,
             reason=allergy.reason,
             reason_code=allergy.reason_code,
+            checked_allergies=(
+                [item.name for item in pet.allergies]
+                if pet and product.category in EDIBLE and allergy.status == "safe" else []
+            ),
             checked_exclusions=extra_excluded if allergy.status == "safe" else [],
         ),
         review=ReviewSummaryView(

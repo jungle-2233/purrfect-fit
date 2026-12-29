@@ -23,6 +23,8 @@ export type ProductCloth = {
 };
 
 const files = new Map<string, Promise<unknown>>(); // 한 번 읽은 파일은 다시 받지 않는다
+const FRESH_MS = 10 * 60_000; // 무늬 그림의 주소는 15분 동안만 열린다(backend/app/core/storage.py)
+const madeClothes = new Map<string, { answer: Promise<MadeClothes | null>; askedAt: number }>();
 
 async function download(url: string): Promise<unknown> {
   const response = await fetch(url);
@@ -41,10 +43,15 @@ async function readJson<T>(url: string): Promise<T> {
   }
 }
 
-/** 백엔드가 만든 3D 옷. 백엔드에 연결하지 못했으면 null */
+/** 백엔드가 만든 3D 옷. 백엔드에 연결하지 못했으면 null. 다 만들어진 옷은 한동안 다시 묻지 않아, 미리 받아 두면 누를 때 기다리지 않는다. */
 async function fetchMade(productId: string): Promise<MadeClothes | null> {
+  const last = madeClothes.get(productId);
+  if (last && Date.now() - last.askedAt < FRESH_MS) return last.answer;
   const path = `/api/products/${encodeURIComponent(productId)}/clothes`;
-  return apiRequest<MadeClothes>(path, { cache: "no-store", skipRefresh: true }).catch(() => null);
+  const answer = apiRequest<MadeClothes>(path, { cache: "no-store", skipRefresh: true }).catch(() => null);
+  madeClothes.set(productId, { answer, askedAt: Date.now() });
+  if ((await answer)?.status !== "ready") madeClothes.delete(productId); // 만드는 중이거나 못 받았으면 다음에 다시 묻는다
+  return answer;
 }
 
 /** 미리 만들어 둔 3D 옷이 있는 상품들. 목록을 못 읽으면 비어 있다. */
