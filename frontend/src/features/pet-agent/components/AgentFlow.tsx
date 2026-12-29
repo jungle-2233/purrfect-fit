@@ -179,7 +179,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         </div>
 
         {turn ? (
-          <aside key="bag" aria-label="고른 옷" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
+          <aside key="bag" aria-label="맞춤 추천" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
             <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn}
               onSelect={chat.select} onApprove={() => send("제안한 대로 교체해 줘")}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}

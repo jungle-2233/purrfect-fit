@@ -17,19 +17,19 @@ export function BagTotal({ chosen, options }: { chosen: ShoppingProduct[]; optio
     );
   }
   return (
-    <div className="space-y-3 px-1">
-      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
-        <p className="tabular-nums">
-          <span className="block text-[14px] text-foreground-muted">
-            {!picked ? "장바구니에 담긴 금액" : inCart ? `장바구니 ${won(inCart)} + 고른 상품 ${won(picked)}` : "고른 상품 금액"}
-          </span>
-          <strong className="text-[24px] tracking-[-0.02em]">{won(total)}</strong>
-        </p>
+    <div className="space-y-3.5 px-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <strong className="text-[22px] leading-[1.2] tracking-[-0.02em] tabular-nums">{won(total)}</strong>
         {remaining
           ? <span className="text-[14px] font-bold text-brand tabular-nums">무료배송까지 {won(remaining)}</span>
           : <span className="rounded-full bg-white/70 px-[13px] py-1.5 text-[14px] font-bold text-brand">무료배송이에요</span>}
       </div>
       {remaining > 0 && <ShippingBar percent={percent} />}
+      {inCart > 0 && (
+        <p className="text-[13px] text-foreground-muted tabular-nums">
+          {picked ? `장바구니 ${won(inCart)} + 고른 상품 ${won(picked)}` : "장바구니에 담긴 금액"}
+        </p>
+      )}
     </div>
   );
 }
