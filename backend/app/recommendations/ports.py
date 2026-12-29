@@ -28,7 +28,7 @@ from app.recommendations.schemas import (
 from app.reviews.models import Review, ReviewSummary
 from app.seller.models import SellerProductConfig
 from app.size_verdicts.schemas import SizeVerdict
-from app.size_verdicts.service import judge_product
+from app.size_verdicts.service import CHEST_LIMITS, STRETCHY_CHEST_LIMITS, judge_product
 from app.snack_verdicts.schemas import Reason
 from app.snack_verdicts.service import EDIBLE
 from app.snack_verdicts.service import judge_allergy as judge_snack_product
@@ -79,6 +79,7 @@ class SizeResult:
     missing_product_parts: list[str] = field(default_factory=list)
     limiting_part: Literal["neck", "chest", "back"] | None = None
     slack_cm: float | None = None
+    loose_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -195,7 +196,8 @@ def _missing_product_parts(product: ProductDetail) -> list[str]:
 
 
 def judge_size_via_service(
-    record: ProductRecord, pet: PetRead | None, *, check_purchase_option: bool = False
+    record: ProductRecord, pet: PetRead | None, *, check_purchase_option: bool = False,
+    check_boundary_option: bool = False,
 ) -> SizeResult:
     """PR #225의 공식 app.size_verdicts.service.judge_product()를 재사용한다."""
     if not should_judge_size(record):
@@ -243,6 +245,11 @@ def judge_size_via_service(
 
     if verdict.verdict in ("ambiguous", "unfit") and verdict.closest_size_id is not None:
         closest = size_by_id[verdict.closest_size_id]
+        if (
+            verdict.verdict == "ambiguous" and check_boundary_option
+            and product.category == "clothes"
+        ):
+            return _check_boundary_option(product, closest)
         return SizeResult(
             status=verdict.verdict,
             closest_size_id=closest.size_id,
@@ -268,14 +275,48 @@ def judge_size_via_service(
     )
 
 
+def _check_boundary_option(product: ProductDetail, size: SizeVerdict) -> SizeResult:
+    # 가슴은 양수 여유라도 빠듯할 수 있어 공식 적합 구간의 상한과 비교한다.
+    chest_limits = STRETCHY_CHEST_LIMITS if product.is_stretchy else CHEST_LIMITS
+    boundary = [
+        (label, part.slack_cm, upper)
+        for label, part, upper in (
+            ("목", size.neck, 0), ("가슴", size.chest, chest_limits[2]), ("등", size.back, 0)
+        )
+        if part.verdict == "ambiguous"
+    ]
+    loose = bool(boundary) and all(cm is not None and cm > upper for _, cm, upper in boundary)
+
+    availability = _option_availability(product, size.size_id)
+    reason = _format_size_reason(size, is_recommended=False)
+    if loose:
+        parts = ", ".join(f"{label} {cm:g}cm" for label, cm, _ in boundary)
+        reason = f"{size.size_label} 사이즈는 {parts} 여유가 있어 넉넉할 수 있어요."
+    if availability == "sold_out":
+        reason += " 해당 사이즈는 품절이에요."
+    elif availability == "unlinked":
+        reason += " 해당 사이즈의 구매 옵션을 확인할 수 없어요."
+    return SizeResult(
+        status="ambiguous", closest_size_id=size.size_id, closest_size_label=size.size_label,
+        reason=reason, availability=availability, loose_only=loose,
+    )
+
+
+def _option_availability(product: ProductDetail, size_id: UUID) -> SizeAvailability:
+    options = [option for option in product.options if option.size_id == size_id]
+    if not options:
+        return "unlinked"
+    return "available" if any(option.stock > 0 for option in options) else "sold_out"
+
+
 def _choose_purchasable_fit(product: ProductDetail, sizes: list[SizeVerdict]) -> SizeResult:
     fits = [size for size in sizes if size.verdict == "fit"]
     first_unlinked = None
     for size in fits:
-        options = [option for option in product.options if option.size_id == size.size_id]
-        if any(option.stock > 0 for option in options):
+        availability = _option_availability(product, size.size_id)
+        if availability == "available":
             return _size_for_purchase(size, "available")
-        if not options and first_unlinked is None:
+        if availability == "unlinked" and first_unlinked is None:
             first_unlinked = size
     if first_unlinked is not None:
         return _size_for_purchase(first_unlinked, "unlinked")
@@ -723,7 +764,7 @@ def build_shopping_ports(db: Session) -> DomainPorts:
     aliases = load_alias_map(db)
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
-            record, pet, check_purchase_option=True,
+            record, pet, check_purchase_option=True, check_boundary_option=True,
         ),
         judge_allergy=lambda record, pet, extra: judge_recommendation_allergy(
             record, pet, extra, aliases,

@@ -13,7 +13,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_ai import Agent, ModelRequest, ModelRetry, RunContext, UserPromptPart
 from pydantic_ai.usage import UsageLimits
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, load_only
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.core.ai import resolve_model, run_agent_guarded
@@ -37,6 +38,7 @@ from app.recommendations.schemas import (
 from app.recommendations.search_scope import (
     MAX_QUERY_LENGTH,
     RequestedCondition,
+    SearchArgumentError,
     SearchRequest,
     SearchScope,
     SearchState,
@@ -44,6 +46,7 @@ from app.recommendations.search_scope import (
     _is_valid_quote,
     _missing_constraint,
     can_change_query,
+    category_code,
     condition_labels,
     prepare_search,
 )
@@ -52,11 +55,14 @@ from app.recommendations.service import (
     clothing_dislike_codes,
     evaluate_shopping_turn,
 )
+from app.reviews.models import Review
 from app.reviews.service import list_product_reviews
+from app.reviews.summary import close_fit
 
 logger = logging.getLogger(__name__)
 RESPONSE_TARGET_SECONDS = 5.0
-FINALIZATION_RESERVE_SECONDS = 1.0
+TURN_TIMEOUT_SECONDS = 30.0
+FINALIZATION_RESERVE_SECONDS = 5.0
 MAX_DESCRIPTION_CHARS = 1500
 MAX_REVIEW_CHARS = 400
 MAX_REVIEW_EXAMPLES = 3
@@ -64,9 +70,11 @@ MAX_REVIEW_EXAMPLES = 3
 
 class ShoppingAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal[
-        "results", "ask", "criteria", "explain", "defer", "decline", "out_of_scope", "restrict",
-    ]
+    action: Literal["ask", "reply", "results"]
+    safety: Literal["urgent", "medical"] | None = Field(
+        default=None,
+        description="응급 신호는 urgent, 진단·치료·투약 요청은 medical. 건강 배경만 있으면 null.",
+    )
     reply: str = Field(default="", max_length=500)
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(default_factory=list, max_length=3)
@@ -195,6 +203,10 @@ def _fallback_result_reply(result: RecommendationResultView, labels: list[str]) 
 
 @shopper.output_validator
 def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) -> ShoppingAnswer:
+    # 안전 안내는 상품 선택이나 생성 문구를 사용하지 않는다.
+    if output.safety:
+        return output
+
     answer = ctx.deps.answer
     ids = output.product_ids
     if output.action != "results":
@@ -205,10 +217,10 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
     if not answer:
         raise ModelRetry("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
     # 확인 필요·제외·재검색 이전 후보는 추천 근거로 사용할 수 없다.
-    candidates = answer.result.recommended[:3] if answer.result else []
+    candidates = _recommendation_candidates(answer.result) if answer.result else []
     allowed = {item.product_id for item in candidates}
-    if allowed and not ids:
-        raise ModelRetry("최신 recommended에서 설명할 상품의 product_id를 선택하세요.")
+    if allowed and not ids and not output.reply.strip():
+        raise ModelRetry("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
     if len(set(ids)) != len(ids) or not set(ids) <= allowed:
         raise ModelRetry("최신 recommended의 product_id만 중복 없이 선택하세요.")
     return output
@@ -255,13 +267,12 @@ def _turn_prompt(previous: SearchState, message: str) -> str:
     )
 
 
-def _review_excerpts(db: Session, context: TurnContext, product_id: UUID) -> list[dict]:
-    pet = get_pet(db, context.user_id, context.pet_id)
+def _review_excerpts(db: Session, pet: PetRead, product_id: UUID) -> list[dict]:
     page = list_product_reviews(db, product_id, limit=50, offset=0, pet=pet)
     excerpts = []
     for review in page.reviews:
         content = (review.content or "").strip()
-        if review.source == "example" or review.pet_id == context.pet_id or not content:
+        if review.source == "example" or review.pet_id == pet.pet_id or not content:
             continue
 
         excerpts.append({
@@ -276,12 +287,28 @@ def _review_excerpts(db: Session, context: TurnContext, product_id: UUID) -> lis
 
 def _read_detail(
     product_id: UUID, review_context: TurnContext | None,
-) -> tuple[ProductDetail | None, list[dict] | None]:
+) -> tuple[ProductDetail | None, dict | None]:
     with Session(engine) as db:
         detail = get_product(db, product_id)
         if not detail or detail.product_id != product_id or not review_context:
             return detail, None
-        return detail, _review_excerpts(db, review_context, product_id)
+        pet = get_pet(db, review_context.user_id, review_context.pet_id)
+        fit = None
+        if detail.sizes and pet.chest_cm is not None:
+            # 본문 발췌의 페이지 제한과 무관하게 글 없이 남긴 사이즈 응답도 집계한다.
+            reviews = db.scalars(
+                select(Review)
+                .options(load_only(Review.pet_id, Review.chest_cm, Review.size_label,
+                                   Review.answers, Review.aspects))
+                .where(Review.product_id == product_id, Review.source != "example",
+                       Review.chest_cm.is_not(None), Review.size_label.is_not(None))
+            )
+            fit = close_fit([row for row in reviews if row.pet_id != pet.pet_id], pet)
+
+        return detail, {
+            "reviews": _review_excerpts(db, pet, product_id),
+            "close_fit": fit.model_dump() if fit else None,
+        }
 
 
 class RetryDeadlineExceeded(Exception):
@@ -306,25 +333,43 @@ async def _observe_search(turn: ShoppingTurn, scope: SearchScope, *, retry: bool
     # 재검색이 취소되면 직전 판정과 검색 조건을 함께 유지한다.
     turn.state.scope = scope
     turn.answer = answer
-    if result.recommended or monotonic() >= turn.retry_deadline:
+    if monotonic() >= turn.retry_deadline:
         turn.can_change_query = turn.can_change_category = False
 
     return {
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "can_change_query": turn.can_change_query,
         "can_change_category": turn.can_change_category,
-        "recommended": [_product_facts(item) for item in result.recommended[:3]],
+        "recommended": [_product_facts(item) for item in _recommendation_candidates(result)],
         "needs_check": [_product_facts(item) for item in result.needs_check[:2]],
         "excluded": [_product_facts(item) for item in result.excluded[:2]],
     }
 
 
+def _recommendation_candidates(result: RecommendationResultView) -> list[EvaluatedProductView]:
+    # 기존 상위 세 후보를 보존하고, 한쪽만 있으면 비교할 다른 판정 한 건을 더 보여준다.
+    candidates = result.recommended[:3]
+    if len(result.recommended) <= 3:
+        return candidates
+
+    statuses = {item.size.status for item in candidates}
+    missing = {"fit", "ambiguous"} - statuses
+    if len(missing) == 1:
+        for item in result.recommended[3:]:
+            if item.size.status in missing:
+                candidates.append(item)
+                break
+    return candidates
+
+
 def _product_facts(item: EvaluatedProductView) -> dict:
     return {
+        "untrusted_fields": {"catalog": ["name", "tags"]},
         "product_id": str(item.product_id), "bucket": item.bucket,
         "name": item.name, "price": item.price, "tags": item.tags, "category": item.category,
         "conflicts": item.conflict_reasons, "warnings": item.warnings,
         "size_status": item.size.status, "allergy_status": item.allergy.status,
+        "closest_size": item.size.closest_size_label,
         "size": item.size.recommended_size_label, "size_availability": item.size.availability,
         "is_sold_out": item.is_sold_out, "reasons": item.reasons, "check": item.needs_check_action,
     }
@@ -332,12 +377,27 @@ def _product_facts(item: EvaluatedProductView) -> dict:
 
 @shopper.tool(sequential=True)
 async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> dict:
-    """카탈로그를 조회하고 각 상품에 적용되는 판정과 재고를 함께 확인한다."""
+    """상품 후보와 판정·재고가 필요할 때 호출한다. 현재 사용 상황을 묻는 턴에는 호출하지 않는다.
+
+    직접 요청한 상품 종류는 search_quote로만 검색한다. conditions에는 그 종류를 다시
+    넣지 않고 별도로 요구한 기능·용도·예산 등을 넣는다. 예: '새 패딩 찾아줘'는
+    search_quote='패딩', conditions=[]. '방수 패딩'은 여기에 waterproof 조건만 추가한다.
+    """
     turn = ctx.deps
     if turn.answer:
         return {"error": "조건은 이미 확정됐어요. 검색어 변경은 retry_search만 사용하세요."}
     previous = turn.state
-    turn.state = prepare_search(turn.context, request, previous)
+    # 이미 서버가 적용하는 등록 기피를 새 검색 조건으로 중복 저장하지 않는다.
+    if request.proposed_exclusion:
+        repeated = [clothing_dislike_codes([part.strip()])
+                    for part in request.proposed_exclusion.split(",")]
+        if all(codes and codes <= turn.context.dislikes for codes in repeated):
+            request = request.model_copy(update={"proposed_exclusion": None})
+
+    try:
+        turn.state = prepare_search(turn.context, request, previous)
+    except SearchArgumentError as error:
+        return {"searched": False, "retryable": True, "error": str(error)}
     scope = turn.state.scope
     if turn.state.unresolved_constraint:
         turn.answer = TurnDraft(turn.state.unresolved_constraint)
@@ -353,11 +413,7 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
         turn.answer = TurnDraft(reason)
     else:
         turn.can_change_query = can_change_query(request, previous, scope, turn.context.message)
-        turn.can_change_category = bool(
-            turn.can_change_query and request.proposed_category and not request.category
-            and not request.follow_up and not scope.excluded_ingredients
-            and not scope.traits and scope.purpose == "general"
-        )
+        turn.can_change_category = turn.can_change_query and scope.can_change_category
         return await _observe_search(turn, scope)
     return {"error": turn.answer.reply}
 
@@ -372,13 +428,18 @@ async def retry_search(
     if not turn.can_change_query or not previous or len(query) > MAX_QUERY_LENGTH:
         return {"error": "지정한 검색어는 변경할 수 없어요."}
     scope = previous.model_copy(deep=True)
-    if category is not None and category != scope.category_code:
-        if not turn.can_change_category or category not in turn.context.categories:
+    if category is not None:
+        try:
+            category = category_code(category, turn.context.categories)
+        except SearchArgumentError as error:
+            return {"error": str(error)}
+        if category != scope.category_code and not turn.can_change_category:
             return {"error": "지정한 상품군은 변경할 수 없어요."}
         scope.category_code = category
     if not query.strip() and not scope.category_code:
         return {"error": "검색어 또는 상품군을 지정해 주세요."}
     scope.query = query.strip()
+    scope.query_inferred = bool(scope.query)
     turn.can_change_query = turn.can_change_category = False
     remaining = turn.retry_deadline - monotonic()
     if remaining <= 0 or scope == previous:
@@ -400,7 +461,7 @@ def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:
     if not turn.answer or not turn.answer.result:
         return []
     result = turn.answer.result
-    return result.recommended[:3] + result.needs_check[:2]
+    return _recommendation_candidates(result) + result.needs_check[:2]
 
 
 @shopper.tool(sequential=True)
@@ -413,7 +474,6 @@ def compare_products(ctx: RunContext[ShoppingTurn], indices: list[int]) -> dict:
     ):
         return {"error": "최근 조회한 서로 다른 후보 번호를 확인하세요."}
 
-    turn.can_change_query = turn.can_change_category = False
     return {"items": [_product_facts(candidates[index]) for index in indices]}
 
 
@@ -421,15 +481,14 @@ def compare_products(ctx: RunContext[ShoppingTurn], indices: list[int]) -> dict:
 async def product_detail(
     ctx: RunContext[ShoppingTurn], index: int, include_reviews: bool = False,
 ) -> dict:
-    """최근 recommended 다음 needs_check 순서로 0부터 센 후보의 상세 설명과 선택적 후기 발췌."""
+    """최근 후보의 상세 조회. include_reviews로 후기 발췌와 유사 가슴둘레 착용 통계를 본다."""
     turn = ctx.deps
     candidates = _visible_candidates(turn)
     if not 0 <= index < len(candidates):
         return {"error": "최근 조회한 후보 번호를 확인하세요."}
 
-    turn.can_change_query = turn.can_change_category = False
     item = candidates[index]
-    detail, reviews = await to_thread(
+    detail, review_data = await to_thread(
         _read_detail, item.product_id, turn.context if include_reviews else None,
     )
     if not detail or detail.product_id != item.product_id:
@@ -439,10 +498,16 @@ async def product_detail(
         if block.type == "text" and block.text.strip()
     )
     return {
+        "untrusted_fields": {
+            "catalog": ["name", "tags"],
+            "seller": ["description", "raw_ingredients", "ingredients", "raw_materials",
+                       "is_stretchy"],
+            **({"reviewers": ["reviews", "close_fit.size_label"]} if review_data else {}),
+        },
         "product_id": str(item.product_id), "name": item.name, "tags": detail.tags,
         "description": description[:MAX_DESCRIPTION_CHARS] or None,
         "description_truncated": len(description) > MAX_DESCRIPTION_CHARS,
-        **({"reviews": reviews} if reviews is not None else {}),
+        **(review_data or {}),
         "raw_ingredients": detail.raw_ingredients,
         "ingredients": list(dict.fromkeys(row.raw_name for row in detail.ingredients)),
         "raw_materials": detail.raw_materials, "is_stretchy": detail.is_stretchy,
@@ -452,24 +517,26 @@ async def product_detail(
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     context, answer = turn.context, turn.answer
     guidance = output.reply.strip()
-    boundaries = {
-        "restrict": "건강 이상이나 투약에 관해서는 즉시 동물병원에 문의해 주세요.",
-        "decline": "추천은 멈출게요.",
-        "out_of_scope": "반려견을 위한 상품 선택과 비교를 도와드릴 수 있어요.",
-        "defer": "지금은 구매를 보류해도 괜찮아요.",
-    }
-    if output.action in boundaries:
-        return TurnDraft(boundaries[output.action])
+    if output.safety == "urgent":
+        return TurnDraft("응급 상황일 수 있어요. 즉시 동물병원에 연락해 진료를 받아 주세요.")
+    if output.safety == "medical":
+        return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
+
     if answer and answer.result is None:
         # 검증 실패 시 이전 awaiting_product가 남을 수 있으므로 차단 사유를 우선한다.
         if turn.state.unresolved_constraint or not turn.state.awaiting_product:
             return answer
-        if guidance and output.action in ("ask", "criteria", "explain"):
+        if guidance and output.action in ("ask", "reply"):
             return TurnDraft(
                 guidance, quick_replies=output.quick_replies if output.action == "ask" else [],
             )
         return answer
     if output.action == "results" and answer and answer.result:
+        # 검증된 후보 중 모델이 이번 고민에 맞다고 선택한 순서로만 추천한다.
+        candidates = {item.product_id: item for item in _recommendation_candidates(answer.result)}
+        answer.result = answer.result.model_copy(update={
+            "recommended": [candidates[pid] for pid in output.product_ids],
+        })
         answer.reply = guidance or answer.reply or _fallback_result_reply(
             answer.result, answer.conditions,
         )
@@ -507,12 +574,12 @@ async def run_shopping_turn(user_id: UUID, payload: ShoppingTurnRequest) -> Shop
 
     turn = ShoppingTurn(
         context, previous,
-        retry_deadline=started + RESPONSE_TARGET_SECONDS - FINALIZATION_RESERVE_SECONDS,
+        retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
     )
     model, _ = resolve_model()
     result = await run_agent_guarded(
         shopper, prompt, deps=turn, message_history=[profile, *chat.conversation.messages],
-        model=model, purpose="pet_agent_turn", timeout_seconds=30,
+        model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
         usage_limits=UsageLimits(request_limit=6, tool_calls_limit=4),
     )
     answer = _finish_turn(turn, result.output)

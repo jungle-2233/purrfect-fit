@@ -3,6 +3,17 @@ import asyncio
 from scripts.situation_eval import cases, replay
 
 
+def test_variants_keep_the_service_contract_when_wording_changes():
+    from app.recommendations.prompts import SHOPPING_ACTIONS, SHOPPING_INSTRUCTIONS, SHOPPING_POLICY
+    from scripts.shopper_prompt_eval import variants
+
+    prompts = variants()
+    assert prompts["A"] == SHOPPING_INSTRUCTIONS
+    assert all(prompt.startswith(SHOPPING_POLICY) for prompt in prompts.values())
+    assert len(set(prompts.values())) == 3
+    assert all(SHOPPING_ACTIONS in prompt for prompt in prompts.values())
+
+
 def test_public_cases_keep_observations_hidden():
     assert set(cases) == {f"I{i:02}" for i in range(1, 13)} | {"I09-control"}
     assert cases["I01"].initial == cases["I02"].initial == cases["I03"].initial
