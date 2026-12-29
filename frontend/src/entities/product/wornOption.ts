@@ -9,9 +9,12 @@ export function hasTryOnColors(productId: string) {
   return (prepared[productId]?.length ?? 0) > 1;
 }
 
+// 판매처가 품절 옵션 이름 앞에 "[품절]"을 붙이기도 한다
+const plainName = (name: string) => name.replace(/^\[품절\]\s*/, "");
+
 // 전환 전에는 3D 색상이 있어도 사이즈만 판매한다. 품절도 색상 옵션으로 취급한다.
 export function hasSaleColors(item: Product) {
-  return hasTryOnColors(item.productId) && item.options.some(o => /^.+ [SML]$/.test(o.name));
+  return hasTryOnColors(item.productId) && item.options.some(o => /^.+ [SML]$/.test(plainName(o.name)));
 }
 
 function colorOptions(item: Product, size: string) {
@@ -39,8 +42,7 @@ export function isSizeSoldOut(item: Product, color: string | null, size: string)
   if (item.soldOut) return true;
   const sizeId = item.sizes?.find(s => s.sizeLabel === size)?.sizeId;
   const name = hasSaleColors(item) ? `${color} ${size}` : size;
-  // 판매처가 품절 옵션 이름 앞에 "[품절]"을 붙이기도 한다
-  const matches = item.options.filter(o => o.name.replace(/^\[품절\]\s*/, "") === name
+  const matches = item.options.filter(o => plainName(o.name) === name
     || (!hasSaleColors(item) && !!sizeId && o.sizeId === sizeId));
   return matches.length > 0 && matches.every(o => o.stock < 1);
 }
