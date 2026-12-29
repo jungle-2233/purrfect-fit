@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type Alternative, findAlternatives, noPickReason, similarText, verdictIds } from "../alternatives";
 import { useMemberDog } from "../hooks/useMemberDog";
-import { useSnackVerdicts } from "../hooks/useSnackVerdicts";
+import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { isEdible, petFit } from "../petFit";
 import { usedExampleIngredients } from "../productInfo";
 import type { MemberDog, Product } from "../types";

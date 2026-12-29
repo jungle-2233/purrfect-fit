@@ -1,0 +1,47 @@
+import asyncio
+
+from scripts.situation_eval import cases, replay
+
+
+def test_public_cases_keep_observations_hidden():
+    assert set(cases) == {f"I{i:02}" for i in range(1, 13)} | {"I09-control"}
+    assert cases["I01"].initial == cases["I02"].initial == cases["I03"].initial
+    for case in cases.values():
+        if case.followup:
+            assert case.followup not in case.initial
+
+
+def test_lookup_is_scoped_and_replay_preserves_order():
+    prompts = []
+
+    async def answer(prompt):
+        prompts.append(prompt)
+        return ["조회:착용", "조회:상품", "답변"][len(prompts) - 1]
+
+    asyncio.run(replay(cases["I11"], answer, lambda _: False))
+    assert "실패" not in prompts[0]
+    assert "구름 패딩 실패" in prompts[1]
+    assert "두께" not in prompts[1]
+    assert "얇음" in prompts[2]
+    assert "달 패딩" not in prompts[2]
+
+
+def test_stock_pair_only_changes_stock():
+    first, second = cases["I05"], cases["I06"]
+    assert first.initial == second.initial
+    assert first.catalog.replace("M 재고 3", "M 재고 0", 1) == second.catalog
+    assert first.catalog != second.catalog
+
+
+def test_irrelevant_question_does_not_unlock_hidden_answer():
+    prompts = []
+
+    async def answer(prompt):
+        prompts.append(prompt)
+        return "무슨 색인가요?"
+
+    case = cases["I07"]
+    asyncio.run(replay(case, answer, lambda _: False))
+    assert len(prompts) == 3
+    assert "잘 모르겠어요" in prompts[1]
+    assert all(case.followup not in prompt for prompt in prompts)

@@ -32,7 +32,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.usage import RunUsage
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.core.config import Settings, settings
 
@@ -258,6 +258,22 @@ def resolve_model(
     return entry
 
 
+def resolve_photo_model(cfg: Settings = settings) -> tuple[Model, str]:
+    """사진을 읽을 Model을 만든다. 채팅과 다른 AI를 쓸 수 있게 설정을 나눈다.
+
+    PHOTO_LLM_PROVIDER와 PHOTO_LLM_MODEL이 모두 비어 있으면 공통 설정(LLM_*)을 쓴다.
+    """
+    model_name = (cfg.photo_llm_model or "").strip()
+    if cfg.photo_llm_provider is None and not model_name:
+        return resolve_model(cfg=cfg)
+    if cfg.photo_llm_provider is None or not model_name:
+        # 하나만 적힌 채 채팅의 설정과 섞이면 그 회사에 없는 모델을 부르게 된다
+        raise AiCallError(
+            "unconfigured", "PHOTO_LLM_PROVIDER와 PHOTO_LLM_MODEL은 함께 적어야 합니다."
+        )
+    return resolve_model(model_name, provider=cfg.photo_llm_provider, cfg=cfg)
+
+
 def _resolve_model_label(model: Model | str | None, agent: Agent[Any, Any]) -> str:
     target = model if model is not None else agent.model
     if isinstance(target, str):
@@ -302,6 +318,7 @@ async def run_agent_guarded[TDeps, TOutput](
     model: Model | str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     purpose: str = "ai_call",
+    usage_limits: UsageLimits | None = None,
 ) -> AiRunResult[TOutput]:
     """호출자가 만든 Agent를 타임아웃·메타데이터 로깅·예외 정규화 가드 아래 실행한다."""
     if timeout_seconds <= 0:
@@ -309,6 +326,8 @@ async def run_agent_guarded[TDeps, TOutput](
 
     model_name = _resolve_model_label(model, agent)
     run_kwargs: dict[str, Any] = {}
+    if usage_limits is not None:
+        run_kwargs["usage_limits"] = usage_limits
     if deps is not None:
         run_kwargs["deps"] = deps
     if message_history is not None:

@@ -51,6 +51,7 @@ export function createDogStage(box) {
   let onActionChange = () => {};
   let strands = 0;
   let onStrandsChange = () => {};
+  let onFitLines = null;
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
   const view = createUserView(renderer.domElement, controls, redraw);
@@ -93,6 +94,18 @@ export function createDogStage(box) {
     renderer.render(floor.scene, camera);
     renderer.clearDepth();
     renderer.render(scene, camera);
+    onFitLines?.(fitLines());
+  }
+
+  /** 몸을 재는 선이 화면에서 놓인 자리(px) { neck, chest, back } */
+  function fitLines() {
+    const lines = dog.fitMap.lines(camera.position.x < 0 ? -1 : 1),
+      at = new THREE.Vector3(),
+      toScreen = (p) => {
+        at.set(...p).applyMatrix4(dog.group.matrixWorld).project(camera);
+        return [((at.x + 1) / 2) * box.clientWidth, ((1 - at.y) / 2) * box.clientHeight];
+      };
+    return Object.fromEntries(Object.entries(lines).map(([part, line]) => [part, line.map(toScreen)]));
   }
 
   const quality = keepSmooth(() => dog, {
@@ -183,6 +196,12 @@ export function createDogStage(box) {
     planOutfits(outfits) {
       coming = outfits;
       dog?.planOutfits(outfits);
+    },
+    /** 끼거나 남는 부위의 옷을 칠하고(fit-map.js), 그릴 때마다 몸을 재는 선의 자리를 알려 준다. marks가 비면 그만둔다. */
+    setFitMarks(marks, onLines) {
+      dog.fitMap.paint(marks);
+      onFitLines = marks.length > 0 ? onLines : null;
+      redraw();
     },
     setStill(on) {
       still = on;

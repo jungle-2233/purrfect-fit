@@ -1,5 +1,5 @@
-import { conflictTexts } from "../reviewSummary";
-import type { ReviewSummary, SummarySentence } from "../types";
+import { conflictTexts } from "@/entities/review/reviewSummary";
+import type { ReviewSummary, SummarySentence } from "@/entities/review/types";
 
 function Sentences({ title, items }: { title: string; items: SummarySentence[] }) {
   if (!items.length) return null;

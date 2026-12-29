@@ -5,10 +5,10 @@ import { ReviewPhotos } from "@/components/ReviewPhotos";
 import { breedName } from "@/entities/pet/breeds";
 import { answerLabels } from "@/entities/review/answers";
 import { useMemberDog } from "../hooks/useMemberDog";
-import { useProductReviews } from "../hooks/useProductReviews";
+import { useProductReviews } from "@/entities/review/useProductReviews";
 import { withParticle } from "@/lib/particle";
-import { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } from "../reviewSummary";
-import type { ProductReview } from "../types";
+import { afterEatingCounts, answerCounts, closeFitText, countDogs, countRows, stageText } from "@/entities/review/reviewSummary";
+import type { ProductReview } from "@/entities/review/types";
 import { ReviewSummaryText } from "./ReviewSummaryText";
 
 function Stars({ rating }: { rating: number }) {
@@ -39,7 +39,7 @@ function ReviewItem({ review }: { review: ProductReview }) {
 export function PetReviews({ item }: { item: { productId: string } }) {
   const { profile } = useMemberDog();
   const dog = profile.status === "ready" ? profile.dog : null;
-  const state = useProductReviews(item.productId, dog?.petId ?? null);
+  const state = useProductReviews(item.productId, dog?.petId ?? null, true);
   const [showAll, setShowAll] = useState(false);
   const heading = "text-xl font-bold";
   const section = "scroll-mt-32 border-t border-surface-border py-8";

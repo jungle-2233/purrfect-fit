@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ApiError } from "@/lib/apiClient";
-import { deleteMyReview, receivePurchase, fetchMyReviews, fetchPurchases, saveMyReview, updateMyReview, type NewReview, type ReviewChange } from "../api";
+import { deleteMyReview, fetchMyReviews, fetchPurchases, saveMyReview, updateMyReview, type NewReview, type ReviewChange } from "../api";
 import { toMyReviews, visibleState, withoutReview } from "../reviews";
 import type { ReviewState } from "../types";
 
@@ -63,6 +63,5 @@ export function useMyReviews() {
     editReview: (reviewId: string, values: ReviewChange, removed: string[], added: string[]) =>
       change(() => updateMyReview(reviewId, values, removed, added)),
     removeReview: (reviewId: string) => change(() => deleteMyReview(reviewId)),
-    receive: (orderItemId: string) => change(() => receivePurchase(orderItemId)),
   } as const;
 }

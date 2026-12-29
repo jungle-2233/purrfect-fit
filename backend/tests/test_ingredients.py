@@ -28,7 +28,7 @@ CASES = {
     "07-ambiguous": (
         "곡물류, 육분, 가금류 분말, 동물성 단백질, 계유, 식물성 단백질류, "
         "비타민 보충제(비타민 A, 비타민 D), 미네랄 보충제(철, 아연)",
-        {"chicken"},
+        {"chicken", "additive"},
         [
             "곡물류",
             "육분",
@@ -41,13 +41,13 @@ CASES = {
     ),
     "t1-canned": (
         "정제수, 육류(닭고기, 쇠고기), 겔화제(구아검, 카라기난 검), 해바라기유",
-        {"chicken", "beef"},
-        ["정제수", "육류(닭고기, 쇠고기)", "겔화제(구아검, 카라기난 검)", "해바라기유"],
+        {"chicken", "beef", "additive"},
+        ["육류(닭고기, 쇠고기)", "겔화제(구아검, 카라기난 검)", "해바라기유"],
     ),
     "t2-chew": (
         "닭고기, 소 힘줄, 칠면조, 글리세린, 전분, 소금",
-        {"chicken", "beef", "turkey"},
-        ["글리세린", "전분", "소금"],
+        {"chicken", "beef", "turkey", "additive"},
+        ["글리세린", "전분"],
     ),
     "t3-hydrolyzed": (
         "가수분해단백질(닭), Chicken Fat 5%, 닭 고기",
@@ -89,6 +89,16 @@ def add_product(db: Session, raw_ingredients: str | None, name: str = "간식") 
 def saved(db: Session, product: Product) -> list[tuple[str, str | None]]:
     rows = db.scalars(select(ProductIngredient).where(ProductIngredient.product_id == product.id))
     return sorted(((r.raw_name, r.ingredient_code) for r in rows), key=str)
+
+
+def test_unclear_origin_stays_unknown():
+    """무엇으로 만들었는지 이름으로 알 수 없으면 사전에 없어야 "안전"으로 나오지 않는다."""
+    unclear = [
+        *["가금류", "육분", "동물성단백질", "동물성지방", "가수분해단백질", "식물성단백질", "어분"],
+        *["글리세린", "젤라틴", "콜라겐", "콘드로이친", "히알루론산", "레시틴", "전분", "향료"],
+        *["혼합곡물", "산양유", "생선살", "비프향", "치즈향", "인산칼슘", "식용색소", "맥주효모"],
+    ]
+    assert not ALIASES.keys() & {normalize_name(name) for name in unclear}
 
 
 @pytest.mark.parametrize(("raw", "codes", "unknown"), CASES.values(), ids=CASES.keys())
@@ -263,3 +273,55 @@ def test_read_all_reports_counts(db):
     add_product(db, None, name="시험 간식 3")
     report = [line for line in read_all(db) if line.startswith("시험 간식")]
     assert report == ["시험 간식 1: 원료 2개, 모름 1개", "시험 간식 2: 원료가 적혀 있지 않음"]
+
+
+def test_reviewed_aliases_are_exact():
+    raw = "생닭고기, 돈피, 발아현미, 정제닭기름, 훈연 참치 분말, 양의 간, 연어유"
+    assert [r.ingredient_code for r in read_ingredients(raw, ALIASES)] == [
+        "chicken",
+        "pork",
+        "rice",
+        "chicken",
+        "tuna",
+        "lamb",
+        "salmon",
+    ]
+    for name in ["비프향", "가수분해단백질", "생닭고기향", "산양유"]:
+        assert read_ingredients(name, ALIASES) == [(name, None)]
+
+
+def test_wet_food_label_keeps_decimal_points_and_nested_ingredients():
+    group = "채소10% (건조감자.당근.완두콩1.8%에서)"
+    raw = f"치킨55.0%.현미18.5%(건조현미8%에서){group}.미네랄"
+    assert split_ingredients(raw) == ["치킨55.0%", "현미18.5%(건조현미8%에서)", group, "미네랄"]
+    assert read_ingredients(group, ALIASES) == [
+        (group, "potato"),
+        (group, "carrot"),
+        (group, "pea"),
+        (group, None),
+    ]
+    assert read_ingredients("건조감자", ALIASES) == [("건조감자", None)]
+    assert split_ingredients("이스트0.04%연어유0.3%.비타민A2.500IU. 비타민D3 350IU") == [
+        "이스트0.04%",
+        "연어유0.3%",
+        "비타민A2.500IU",
+        "비타민D3 350IU",
+    ]
+    assert split_ingredients("철15mg아연24mg.구리4mg") == ["철15mg", "아연24mg", "구리4mg"]
+    assert split_ingredients("L. casei, 유산균 1.5×10^9") == ["L. casei", "유산균 1.5×10^9"]
+
+
+def test_processed_ingredient_sources():
+    raw = (
+        "홍국쌀분말, 가수분해오리, 가수분해 닭고기분, 가수분해닭간, 가수분해닭고기, 가수분해 연어분"
+    )
+    assert [r.ingredient_code for r in read_ingredients(raw, ALIASES)] == [
+        "rice",
+        "duck",
+        "chicken",
+        "chicken",
+        "chicken",
+        "salmon",
+    ]
+    for name in ["소비장", "난각분말", "밀싹", "가쓰오부시농축액"]:
+        assert read_ingredients(name, ALIASES) == [(name, None)]

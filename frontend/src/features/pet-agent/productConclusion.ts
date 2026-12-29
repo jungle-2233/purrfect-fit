@@ -1,0 +1,138 @@
+import type { MemberDog } from "@/entities/pet/memberDog";
+import type { PurchaseProduct } from "@/entities/product/api";
+import { hasExampleIngredients } from "@/entities/product/exampleIngredients";
+import { misfits, sizeVerdictText } from "@/entities/product/sizeVerdictText";
+import type { ProductSizeVerdict, SizeVerdict } from "@/entities/product/sizeVerdict";
+import type { ProductSnackVerdict } from "@/entities/product/snackVerdict";
+import { verdictText } from "@/entities/product/snackVerdictText";
+import { normalizeTagName } from "@/entities/product/tags";
+import { stageText } from "@/entities/review/reviewSummary";
+import type { ProductReviewsState } from "@/entities/review/useProductReviews";
+import { withParticle } from "@/lib/particle";
+
+/** 결론을 뒷받침하는 한 줄. warn이면 체크 대신 주의 표시를 붙인다. */
+export type Point = { tone: "good" | "warn"; text: string; sub?: string };
+/** 상품 창의 결론. 판정은 서버가 하고, 여기서는 글로 바꾸기만 한다. */
+export type Conclusion = { title: [string, string]; points: Point[]; note?: string; link?: { href: string; text: string } };
+
+const SIZE_TITLES: Record<SizeVerdict["verdict"], string> = {
+  fit: "딱 맞아요",
+  ambiguous: "맞는지 애매해요",
+  unfit: "안 맞아요",
+  unknown: "맞는지 아직 몰라요",
+};
+
+/** 결론을 말할 사이즈. 고르지 않았으면 추천 사이즈, 추천이 없으면 가장 가까운 사이즈다. */
+export function sizeInUse(verdict: ProductSizeVerdict, sizeId: string | null): SizeVerdict | undefined {
+  const find = (id: string | null) => verdict.sizes.find((size) => size.sizeId === id);
+  return find(sizeId) ?? find(verdict.recommendedSizeId) ?? (verdict.verdict === "unknown" ? undefined : find(verdict.closestSizeId));
+}
+
+export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduct, dog: MemberDog, sizeId: string | null): Conclusion {
+  const size = sizeInUse(verdict, sizeId);
+  const status = size?.verdict ?? verdict.verdict;
+  const text = sizeVerdictText(verdict, item, dog);
+  const link = { href: "/dog-profile", text: text.missing.length > 0 ? "아이 치수 넣기" : "아이 치수 고치기" };
+  const title: Conclusion["title"] = [`${dog.name}한테`, SIZE_TITLES[status]];
+
+  if (!size || status === "unknown") {
+    const reason = verdict.verdict === "unknown" ? text.lines[0] : `${size?.sizeLabel ?? "이"} 사이즈는 비교하지 못한 치수가 있어요.`;
+    return { title, points: [{ tone: "warn", text: reason }], link };
+  }
+  const points: Point[] = [];
+  if (status === "fit") {
+    const slacks = ([["가슴", size.chest], ["등", size.back]] as const)
+      .flatMap(([label, { slackCm }]) => (slackCm ? [`${label} ${slackCm}cm`] : []));
+    points.push(slacks.length > 0
+      ? { tone: "good", text: `${slacks.join(", ")} 여유가 있어요`, sub: "숨쉬기 편하고 헐렁하지 않은 여유예요" }
+      : { tone: "good", text: "치수가 꼭 맞아요" });
+    const options = item.options.filter((option) => option.sizeId === size.sizeId);
+    if (item.soldOut || options.every(({ stock }) => stock <= 0)) {
+      points.push({ tone: "warn", text: `${size.sizeLabel} 사이즈는 지금 살 수 없어요` });
+    }
+  } else {
+    points.push({ tone: "warn", text: misfits(size).join(", "), sub: `${size.sizeId === sizeId ? "" : "그나마 가까운 "}${size.sizeLabel} 사이즈 기준` });
+  }
+  // 신축성은 가슴 기준에만 쓴다.
+  const note = item.isStretchy === null && size.chest.slackCm !== null ? "신축성이 적혀 있지 않아 안 늘어나는 옷으로 봤어요." : undefined;
+  return { title, points, note, link };
+}
+
+/** 원료를 쉼표로 나눈다. 괄호 안의 쉼표는 그대로 둔다. */
+const splitIngredients = (raw: string) => raw.split(/,(?![^(]*\))/).map((one) => one.trim()).filter(Boolean);
+
+/** 가장 많이 든 원료. 비율이 적혀 있지 않으면 null */
+function mainIngredient(raw: string | null): Point | null {
+  const [first, ...rest] = splitIngredients(raw ?? "");
+  const main = first?.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*%$/);
+  if (!main) return null;
+  const others = rest.map((one) => one.replace(/\s*\d+(?:\.\d+)?\s*%/, ""));
+  return { tone: "good", text: `${withParticle(main[1], "이", "가")} ${main[2]}%예요`, sub: others.length > 0 ? `나머지는 ${others.join(", ")}` : undefined };
+}
+
+export function snackConclusion(verdict: ProductSnackVerdict, item: PurchaseProduct, dog: MemberDog): Conclusion {
+  const text = verdictText(verdict, dog);
+  const subject = withParticle(dog.name, "이", "가");
+  const example = hasExampleIngredients(item.productId) ? "이 상품의 원료는 화면 확인용 예시예요. " : "";
+  const shared = {
+    note: `${example}먹이기 전에 포장지의 원료를 한 번 더 확인해 주세요.`,
+    link: { href: "/dog-profile", text: verdict.reason === "pet_allergy_unknown" ? "알레르기 넣기" : "알레르기 고치기" },
+  };
+  if (verdict.verdict === "has") {
+    const names = verdict.ingredients.filter((row) => row.verdict === "has").map(({ rawName }) => rawName);
+    const point: Point = { tone: "warn", text: `${withParticle(verdict.allergens.join(", "), "이", "가")} 들어 있어요`, sub: `상품에 적힌 원료 · ${names.join(", ")}` };
+    return { title: [subject, "먹으면 안 돼요"], points: [point], ...shared };
+  }
+  if (verdict.verdict === "unknown") {
+    return { title: [subject, "먹어도 되는지 몰라요"], points: [{ tone: "warn", text: text.title, sub: text.body }], ...shared };
+  }
+  const safe: Point = dog.allergyStatus === "none"
+    ? { tone: "good", text: "피해야 할 원료가 없어요", sub: "프로필에 알레르기가 ‘없어요’로 되어 있어요" }
+    : { tone: "good", text: `${withParticle(dog.allergies.join(", "), "이", "가")} 없어요`, sub: `${dog.name} 알레르기와 원료 ${verdict.ingredients.length}가지를 맞춰 봤어요` };
+  const main = mainIngredient(item.rawIngredients);
+  return { title: [subject, "먹어도 돼요"], points: main ? [safe, main] : [safe], ...shared };
+}
+
+const GOOD_ANSWERS = { appetite: ["well", "잘 먹었어요"], satisfaction: ["good", "마음에 들어 했어요"] } as const;
+const ENOUGH = 3; // 이보다 적으면 후기 줄을 보여 주지 않는다
+
+/** 비슷한 아이 후기 한 줄. 후기가 모자라면 null이다. 서버가 센 숫자만 쓴다. */
+export function reviewPoint(state: ProductReviewsState, isSized: boolean): Point | null {
+  if (state.status !== "ready" || !state.summary) return null;
+  const { closeFit, counts, stage } = state.summary;
+  const example = state.reviews.some(({ source }) => source === "example") ? " · 예시 후기" : "";
+  if (isSized) {
+    if (!closeFit || closeFit.dogCount < ENOUGH) return null;
+    // 많이 샀어도 작거나 컸다는 답이 있으면 숨기지 않고 함께 말한다.
+    const misfit = [[closeFit.smallDogCount, "작았어요"], [closeFit.largeDogCount, "컸어요"]] as const;
+    const answers = misfit.flatMap(([count, label]) => (count > 0 ? [` · ${label} ${count}마리`] : [])).join("");
+    return {
+      tone: closeFit.smallDogCount + closeFit.largeDogCount > closeFit.justRightDogCount ? "warn" : "good",
+      text: `비슷한 아이 ${closeFit.dogCount}마리 중 ${closeFit.sizeDogCount}마리가 ${closeFit.sizeLabel} 사이즈를 입어요`,
+      sub: `가슴둘레 차이가 ${closeFit.withinCm}cm 이내인 아이 기준${answers}${example}`,
+    };
+  }
+  const name = counts.appetite ? "appetite" : "satisfaction";
+  const total = Object.values(counts[name] ?? {}).reduce((sum, count) => sum + count, 0);
+  if (!stage || total < ENOUGH) return null;
+  const [code, label] = GOOD_ANSWERS[name];
+  const good = counts[name][code] ?? 0;
+  return {
+    tone: good * 2 >= total ? "good" : "warn",
+    text: `비슷한 아이 ${total}마리 중 ${good}마리가 ${label}`,
+    sub: `${stageText(stage)} 아이 기준${example}`,
+  };
+}
+
+/** 다리를 끼우는 옷인지. 상품에 적혀 있지 않으면 null */
+export function legPoint(tags: string[], dog: MemberDog | null): Point | null {
+  const has = (...names: string[]) => tags.some((tag) => names.includes(tag));
+  const dislikes = dog?.preferences.dislike.some((value) => normalizeTagName(value) === "다리 끼움");
+  if (has("no_leg_insertion", "다리 끼움 없음")) {
+    return { tone: "good", text: "다리를 끼우지 않아요", sub: dislikes ? `${withParticle(dog!.name, "이", "가")} 싫어하는 다리 끼우는 옷이 아니에요` : undefined };
+  }
+  if (!has("leg_insertion", "다리 끼움", "all_in_one", "올인원")) return null;
+  return dislikes
+    ? { tone: "warn", text: "다리를 끼우는 옷이에요", sub: `${withParticle(dog!.name, "이", "가")} 싫어한다고 적어 둔 옷이에요` }
+    : { tone: "good", text: "다리를 끼워서 입어요" };
+}

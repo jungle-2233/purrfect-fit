@@ -174,7 +174,7 @@ export function CategoryNav({
             </>
           ) : (
             <Link
-              href="/#exhibitions"
+              href="/shop#exhibitions"
               className="border-b-2 border-transparent py-[13px] transition hover:text-safe"
             >
               기획전

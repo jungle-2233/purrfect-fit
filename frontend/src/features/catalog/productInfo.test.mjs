@@ -8,7 +8,8 @@ registerHooks({
     next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name, context),
 });
 const { products } = await import("../../entities/product/shopProducts.ts");
-const { hasExampleIngredients, mainIngredients, reviewSummary, usedExampleIngredients } = await import("./productInfo.ts");
+const { hasExampleIngredients } = await import("../../entities/product/exampleIngredients.ts");
+const { mainIngredients, reviewSummary, usedExampleIngredients } = await import("./productInfo.ts");
 
 test("예시 원료라고 표시하는 상품은 와이즈테일, 뽀시래기, 조공 3개뿐이다", () => {
   const names = products.filter(({ productId }) => hasExampleIngredients(productId)).map(({ name }) => name.split(" ")[0]);

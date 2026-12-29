@@ -3,11 +3,11 @@
 import type { PurchaseProduct } from "@/entities/product/api";
 import { useMemberDog } from "../hooks/useMemberDog";
 import { selectProducts, products } from "../catalog";
-import { useSnackVerdicts } from "../hooks/useSnackVerdicts";
+import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { readIngredients } from "../ingredientNames";
 import { petFit, pricePer100g, resultLabels } from "../petFit";
 import { usedExampleIngredients } from "../productInfo";
-import { tableNote } from "../verdictText";
+import { tableNote } from "@/entities/product/snackVerdictText";
 import { IngredientTable } from "./IngredientTable";
 
 const toneText = { good: "text-safe", check: "text-warn", bad: "text-danger" };

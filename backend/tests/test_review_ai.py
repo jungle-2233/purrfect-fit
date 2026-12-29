@@ -41,7 +41,7 @@ def fake(monkeypatch, db):
     class Fake:
         summary = SUMMARY
         aspects = staticmethod(lambda reviews: [])  # 후기 목록을 받아 뽑은 속성을 돌려준다
-        calls: list[tuple[str, dict]] = []
+        calls: list[dict | list] = []  # 속성은 dict, 요약은 list를 넘긴다
         failures = 0
 
     fake = Fake()
@@ -49,14 +49,15 @@ def fake(monkeypatch, db):
 
     def reply(messages, info):
         data = json.loads(messages[0].parts[0].content)
-        kind = "aspects" if isinstance(data, dict) else "summary"
-        fake.calls.append((kind, data))
+        fake.calls.append(data)
         if fake.failures:
             fake.failures -= 1
             raise RuntimeError("AI 장애")
-        tool = info.output_tools[0]
-        answer = {"response": fake.aspects(data["reviews"])} if kind == "aspects" else fake.summary
-        return ModelResponse(parts=[ToolCallPart(tool.name, answer)])
+        if isinstance(data, dict):
+            answer = {"response": fake.aspects(data["reviews"])}
+        else:
+            answer = fake.summary
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, answer)])
 
     monkeypatch.setattr(ai, "resolve_model", lambda: (FunctionModel(reply), "fake"))
     return fake
@@ -64,6 +65,9 @@ def fake(monkeypatch, db):
 
 @pytest.fixture
 def padding(db):
+    # 다른 후기가 섞이지 않게, 속성이 비어 있는 옛 후기는 뽑은 것으로 해 둔다. 끝나면 되돌아간다
+    for review in db.scalars(select(Review).where(Review.aspects.is_(None))):
+        review.aspects = []
     product = Product(name="패딩", brand="테스트", category="clothes", price=10000, s3_key="a")
     db.add(product)
     db.flush()
@@ -73,6 +77,116 @@ def padding(db):
     return product.id
 
 
+def test_aspects_are_checked_before_they_are_saved(db, fake, padding):
+    def aspects(reviews):
+        no = next(row["no"] for row in reviews if "편해해요" in row["text"])
+        return [
+            {"no": no, "aspect": "size", "value": "small", "quote": "가슴이 딱 맞고"},
+            {"no": no, "aspect": "size", "value": "large", "quote": "산책할 때"},  # 같은 속성 두 번
+            {"no": no, "aspect": "comfort", "value": "fit", "quote": "편해해요"},  # 없는 값
+            {"no": no, "aspect": "color", "value": "red", "quote": "편해해요"},  # 없는 속성
+            {"no": no, "aspect": "put_on", "value": "easy", "quote": "글에 없는 말"},
+            {"no": no, "aspect": "other", "value": "산책용", "quote": "산책할 때"},
+            {"no": no, "aspect": "other", "value": "가" * 31, "quote": "산책할 때"},  # 너무 긴 말
+            {"no": 99, "aspect": "size", "value": "small", "quote": "가슴"},
+        ]
+
+    fake.aspects = aspects
+    reviews = select(Review).where(Review.product_id == padding)
+    review = db.scalar(reviews.where(Review.content.contains("산책할 때 편해해요")))
+    updated_at = review.updated_at
+    written = db.scalar(
+        select(Review.id).where(Review.product_id == padding, Review.content.is_not(None)).limit(1)
+    )
+    assert written is not None
+
+    assert asyncio.run(ai.fill_aspects()) > 0
+    db.refresh(review)
+    assert review.aspects == [
+        {"aspect": "size", "value": "small", "quote": "가슴이 딱 맞고"},
+        {"aspect": "other", "value": "산책용", "quote": "산책할 때"},
+    ]
+    # 수정 시각은 보호자가 고친 시각이다. 속성을 채워도 그대로 둔다
+    assert review.updated_at == updated_at
+    # 뽑을 것이 없던 후기는 null이 아니라 빈 목록이다
+    assert db.scalar(reviews.where(Review.content.startswith("입히기 쉽고"))).aspects == []
+    # AI에게는 후기 글만 넘긴다. 강아지나 보호자 정보는 넘기지 않는다
+    assert {key for row in fake.calls[0]["reviews"] for key in row} == {"no", "text"}
+    assert asyncio.run(ai.fill_aspects()) == 0  # 이미 뽑은 후기는 다시 뽑지 않는다
+
+
+@pytest.mark.parametrize(("failures", "filled", "calls"), [(1, True, 2), (99, False, 2)])
+def test_ai_failure_is_retried_once_and_leaves_the_review_empty(
+    db, fake, padding, failures, filled, calls
+):
+    review = db.scalar(
+        select(Review).where(Review.product_id == padding, Review.content.is_not(None)).limit(1)
+    )
+    fake.failures = failures
+    asyncio.run(ai.extract_review(review.id))
+    db.refresh(review)
+    assert (review.aspects is not None) is filled
+    assert len(fake.calls) == calls
+
+
+def test_no_ai_setting_is_not_retried(db, fake, padding, monkeypatch):
+    def unconfigured():
+        fake.calls.append({})
+        raise AiCallError("unconfigured", "LLM_PROVIDER가 설정되지 않았습니다.")
+
+    monkeypatch.setattr(ai, "resolve_model", unconfigured)
+    review = db.scalar(
+        select(Review).where(Review.product_id == padding, Review.content.is_not(None)).limit(1)
+    )
+    asyncio.run(ai.extract_review(review.id))
+    db.refresh(review)
+    assert review.aspects is None and len(fake.calls) == 1
+
+
+def test_late_extraction_does_not_overwrite_an_edited_review(db, fake, padding):
+    review = db.scalar(
+        select(Review).where(Review.product_id == padding, Review.content.is_not(None)).limit(1)
+    )
+
+    def aspects(reviews):
+        review.content = "그 사이에 고친 글"
+        db.flush()
+        return [{"no": 1, "aspect": "size", "value": "small", "quote": reviews[0]["text"][:3]}]
+
+    fake.aspects = aspects
+    asyncio.run(ai.extract_review(review.id))
+    db.refresh(review)
+    assert review.aspects is None
+
+
+def test_aspects_are_read_after_a_review_is_saved_or_its_text_changes(client, db, fake, padding):
+    user_id = db.scalar(select(User.id).order_by(User.created_at.desc()).limit(1))
+    review = Review(
+        product_id=padding,
+        source="form",
+        user_id=user_id,
+        rating=5,
+        answers={"size": "just_right", "comfort": "comfortable"},
+    )
+    db.add(review)
+    db.commit()
+    fake.aspects = lambda reviews: [
+        {"no": 1, "aspect": "static", "value": "yes", "quote": "정전기가 나요"}
+    ]
+    url = f"/api/reviews/{review.id}"
+    assert client.patch(url, json={"rating": 4}).status_code == 200
+    assert fake.calls == []  # 글이 없으면 부르지 않는다
+    saved = client.patch(url, json={"content": "겨울에 정전기가 나요"}).json()
+    assert saved["aspects"] is None  # 응답은 AI를 기다리지 않는다
+    db.refresh(review)
+    assert review.aspects == [{"aspect": "static", "value": "yes", "quote": "정전기가 나요"}]
+    client.patch(url, json={"rating": 5})
+    assert len(fake.calls) == 1  # 글이 그대로면 다시 뽑지 않는다
+
+
+# ---- 요약 글
+
+
 @pytest.fixture
 def url(client, padding):
     pet_id = client.post("/api/pets", json=MALTESE).json()["petId"]
@@ -80,7 +194,7 @@ def url(client, padding):
 
 
 def kinds(fake):
-    return [kind for kind, _ in fake.calls]
+    return ["aspects" if isinstance(data, dict) else "summary" for data in fake.calls]
 
 
 def test_summary_is_written_once_and_shared(client, db, fake, url, padding):
@@ -113,36 +227,20 @@ def test_changed_reviews_get_a_new_summary(client, db, fake, url):
     assert kinds(fake).count("summary") == 2
 
 
-def test_aspects_are_checked_and_do_not_reset_the_summary(client, db, fake, url, padding):
-    def aspects(reviews):
-        no = next(row["no"] for row in reviews if "편해해요" in row["text"])
-        return [
-            {"no": no, "aspect": "size", "value": "small", "quote": "가슴이 딱 맞고"},
-            {"no": no, "aspect": "size", "value": "large", "quote": "산책할 때"},  # 같은 속성 두 번
-            {"no": no, "aspect": "comfort", "value": "fit", "quote": "편해해요"},  # 없는 값
-            {"no": no, "aspect": "color", "value": "red", "quote": "편해해요"},  # 없는 속성
-            {"no": no, "aspect": "put_on", "value": "easy", "quote": "글에 없는 말"},
-            {"no": no, "aspect": "other", "value": "산책용", "quote": "산책할 때"},
-            {"no": 99, "aspect": "size", "value": "small", "quote": "가슴"},
-        ]
-
-    fake.aspects = aspects
-    made = client.post(url).json()
-    reviews = select(Review).where(Review.product_id == padding)
-    review = db.scalar(reviews.where(Review.content.contains("산책할 때 편해해요")))
-    assert review.aspects == [
-        {"aspect": "size", "value": "small", "quote": "가슴이 딱 맞고"},
-        {"aspect": "other", "value": "산책용", "quote": "산책할 때"},
+def test_aspects_filled_with_the_summary_do_not_reset_it(client, fake, url):
+    fake.aspects = lambda reviews: [
+        {"no": row["no"], "aspect": "size", "value": "small", "quote": "가슴이 딱 맞고"}
+        for row in reviews
+        if "편해해요" in row["text"]
     ]
+    made = client.post(url).json()
     assert [conflict["quote"] for conflict in made["conflicts"]] == ["가슴이 딱 맞고"]
     # 속성을 채워도 수정 시각이 그대로라 방금 만든 요약이 계속 쓰인다
     assert client.get(url).json()["pros"] == made["pros"]
-    # 뽑을 것이 없던 후기는 null이 아니라 빈 목록이다
-    assert db.scalar(reviews.where(Review.content.startswith("입히기 쉽고"))).aspects == []
 
 
 @pytest.mark.parametrize(("failures", "written"), [(1, True), (99, False)])
-def test_ai_failure_is_retried_once_and_never_breaks_the_page(
+def test_ai_failure_leaves_only_the_numbers_on_the_page(
     client, db, fake, url, padding, failures, written
 ):
     fake.failures = failures
@@ -161,7 +259,7 @@ def test_sentence_without_a_real_review_is_rejected(client, db, fake, url):
     assert client.post(url).json()["pros"] is None
 
 
-def test_no_ai_without_key_or_three_written_reviews(client, db, fake, url, monkeypatch):
+def test_no_summary_without_key_or_three_written_reviews(client, db, fake, url, monkeypatch):
     assert TestClient(app).post(url).status_code == 401
     lonely = client.post("/api/pets", json={"name": "초코", "weightKg": 20}).json()["petId"]
     assert client.post(url.split("petId=")[0] + f"petId={lonely}").json()["pros"] is None
@@ -181,42 +279,3 @@ def test_no_ai_without_key_or_three_written_reviews(client, db, fake, url, monke
     db.commit()
     assert client.post(url).json()["sampleCount"] == 5
     assert len(calls) == 2  # 글을 쓴 아이가 둘뿐이면 부르지 않는다
-
-
-def test_late_extraction_does_not_overwrite_an_edited_review(db, fake, padding):
-    review = db.scalar(select(Review).where(Review.product_id == padding).limit(1))
-
-    def aspects(reviews):
-        review.content = "그 사이에 고친 글"
-        db.flush()
-        return [{"no": 1, "aspect": "size", "value": "small", "quote": reviews[0]["text"][:3]}]
-
-    fake.aspects = aspects
-    asyncio.run(ai.extract_review(review.id))
-    db.refresh(review)
-    assert review.aspects is None
-
-
-def test_aspects_are_read_after_a_review_is_saved_or_its_text_changes(client, db, fake, padding):
-    user_id = db.scalar(select(User.id).order_by(User.created_at.desc()).limit(1))
-    review = Review(
-        product_id=padding,
-        source="form",
-        user_id=user_id,
-        rating=5,
-        answers={"satisfaction": "good", "comfort": "comfortable"},
-    )
-    db.add(review)
-    db.commit()
-    fake.aspects = lambda reviews: [
-        {"no": 1, "aspect": "static", "value": "yes", "quote": "정전기가 나요"}
-    ]
-    url = f"/api/reviews/{review.id}"
-    assert client.patch(url, json={"rating": 4}).status_code == 200
-    assert fake.calls == []  # 글이 없으면 부르지 않는다
-    saved = client.patch(url, json={"content": "겨울에 정전기가 나요"}).json()
-    assert saved["aspects"] is None  # 응답은 AI를 기다리지 않는다
-    db.refresh(review)
-    assert review.aspects == [{"aspect": "static", "value": "yes", "quote": "정전기가 나요"}]
-    client.patch(url, json={"rating": 5})
-    assert len(fake.calls) == 1  # 글이 그대로면 다시 뽑지 않는다

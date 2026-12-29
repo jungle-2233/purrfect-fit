@@ -27,7 +27,7 @@ def ai(monkeypatch):
         seen.append(messages)
         return ModelResponse([ToolCallPart(info.output_tools[0].name, answers.pop(0))])
 
-    monkeypatch.setattr(label_photo, "resolve_model", lambda: (FunctionModel(reply), "fake"))
+    monkeypatch.setattr(label_photo, "resolve_photo_model", lambda: (FunctionModel(reply), "fake"))
     return answers, seen
 
 

@@ -1,6 +1,6 @@
 # 개발용 상품 초기 데이터
 
-products.json에 dev ff1a448 기준 상품 18개와 옵션 40개를 통합했다. 모야펫 꽃무늬 조끼와 방한 패딩 A는 지정가 99,999원이다.
+products.json에 dev ff1a448 기준 상품 18개와 옵션 40개를 통합했다. 모야펫 꽃무늬 조끼는 [펫프렌즈 판매가](https://m.pet-friends.co.kr/product/detail/376722) 11,900원을 반영했다. 방한 패딩 A는 지정가 99,999원이다.
 
 ## 로컬 DB 초기 적재
 
@@ -115,7 +115,7 @@ uv run python -m app.products.read_ingredients
 | prod-baileypet-snowpop | 베일리펫 스노우팝 코튼블루 | S/M/L 실측 반영 · 신축성 없음 |
 | prod-pposiraegi-cube | 뽀시래기 동결건조 큐브 트릿 | 전체 원료 원문 없음 · 주원료 미확인 · 단일 옵션 확인 |
 | prod-jogong-goatmilk | 조공 산양유 좋아해 15g×4p | 전체 원료 원문 없음 · 주원료 후보 산양유 |
-| prod-moyapet-vest | 모야펫 꽃무늬 코튼 누빔 조끼 | 지정가 99,999원 · 목둘레·신축성 미확인 · S/M/L 실제 판매 여부 |
+| prod-moyapet-vest | 모야펫 꽃무늬 코튼 누빔 조끼 | 목둘레·신축성 미확인 · S/M/L 실제 판매 여부 |
 | prod-dogwag-tweed | 도그웨그 트위드 하네스 조끼 | 목둘레·신축성 미확인 · S/M/L 실제 판매 여부 |
 | prod-dogi-mustang | 도그아이 스웨이드 무스탕 패딩 | 예시 치수 3행 검증 · S/M/L 실제 판매 여부 |
 | prod-petbeo-harness | 펫베오 워크윗 H형 하네스 | 치수표 없음 · S/M/L 실제 판매 여부 |

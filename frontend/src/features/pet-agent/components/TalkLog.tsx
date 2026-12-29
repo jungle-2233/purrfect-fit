@@ -1,0 +1,104 @@
+import Link from "next/link";
+import { useLayoutEffect, useRef } from "react";
+import type { useShoppingTurn } from "../hooks/useShoppingTurn";
+import type { Turn } from "../talkStore";
+import { PickingCard } from "./PickingCard";
+
+type Chat = ReturnType<typeof useShoppingTurn>;
+
+const MINE = "ml-auto w-fit max-w-[88%] wrap-anywhere rounded-[22px] rounded-br-[6px] bg-brand-soft px-[18px] py-3 text-[15px] font-medium leading-[1.5] text-brand";
+
+function replyOf(turn: Exclude<Turn, { status: "sending" }>): string {
+  switch (turn.status) {
+    case "answered": return turn.answer.reply;
+    case "restored": return turn.reply;
+    case "failed": return turn.message;
+    case "needs_profile": return "우리 아이에게 맞는 상품을 찾으려면 먼저 아이 정보가 필요해요.";
+  }
+}
+
+interface TalkLogProps {
+  chat: Chat;
+  turn: Turn;
+  /** 답을 기다리는 동안 보여 줄 아이 치수 */
+  facts: string[];
+  needsLogin: boolean;
+  onReply: (message: string) => void;
+  onRetry: () => void;
+  onStartOver: () => void;
+}
+
+/** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
+export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onStartOver }: TalkLogProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const replies = turn.status === "answered" && turn.answer.status === "clarification"
+    ? turn.answer.quickReplies ?? [] : [];
+
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+  }, [turn]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <button
+        type="button"
+        onClick={onStartOver}
+        className="min-h-11 w-fit shrink-0 rounded-full bg-white/70 px-4 text-[14px] font-bold text-brand transition hover:bg-white"
+      >
+        ← 새 대화
+      </button>
+      <div
+        ref={viewport}
+        role="region"
+        aria-label="현재 대화"
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] lg:-mr-4 [scrollbar-width:thin]"
+      >
+        <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1 lg:pr-5">
+          {chat.previousMessages.map((message, index) => (
+            <p key={index} className={message.role === "user" ? MINE : "wrap-anywhere text-[15px] leading-[1.6] text-foreground-muted"}>
+              <span className="sr-only">{message.role === "user" ? "보호자: " : "펫 에이전트: "}</span>
+              {message.text}
+            </p>
+          ))}
+          <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
+          {turn.status === "sending" ? <PickingCard facts={facts} /> : (
+            <p role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
+              {replyOf(turn)}
+            </p>
+          )}
+          {replies.length > 0 && (
+            <div role="group" aria-label="빠른 답변" className="flex flex-wrap gap-2">
+              {replies.map((reply) => (
+                <button key={reply} type="button" onClick={() => onReply(reply)}
+                  className="min-h-11 max-w-full rounded-full border border-brand bg-white px-4 py-2 text-[14px] font-bold wrap-anywhere text-brand hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2">
+                  {reply}
+                </button>
+              ))}
+            </div>
+          )}
+          {turn.status === "restored" && turn.unsent && (
+            <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
+          )}
+          {(turn.status === "failed" || (turn.status === "restored" && turn.unsent)) && (
+            <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white px-5 text-[14px] font-bold text-brand">
+              다시 시도
+            </button>
+          )}
+          {turn.status === "needs_profile" && (
+            <Link href={needsLogin ? "/login" : "/onboarding"} className="flex min-h-11 w-fit items-center rounded-full bg-brand px-5 text-[14px] font-bold text-white hover:bg-brand-hover">
+              {needsLogin ? "로그인하기" : "아이 등록하기"}
+            </Link>
+          )}
+          {chat.activeConditions.length > 0 && (
+            <ul aria-label="현재 적용 중인 조건" className="flex flex-wrap gap-1.5">
+              {chat.activeConditions.map((condition) => (
+                <li key={condition} className="rounded-full bg-white px-3 py-1.5 text-[13px] font-bold text-brand">{condition}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

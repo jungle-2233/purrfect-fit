@@ -4,6 +4,10 @@ const NAMES: Record<string, string> = {
   wheat: "밀", turkey: "칠면조", pork: "돼지", lamb: "양", tuna: "참치", egg: "계란",
   corn: "옥수수", rice: "쌀", soy: "대두", potato: "감자", pea: "완두콩", carrot: "당근",
   pumpkin: "단호박", tapioca: "타피오카", rosemary: "로즈마리", vegetable_glycerin: "식물성 글리세린",
+  barley: "보리", millet: "기장", banana: "바나나", apple: "사과", blueberry: "블루베리", cabbage: "양배추",
+  broccoli: "브로콜리", spinach: "시금치", lotus_root: "연근", ginseng: "인삼", flaxseed: "아마씨",
+  pollock: "명태", green_mussel: "초록입홍합", venison: "사슴", mealworm: "밀웜", yeast: "효모",
+  additive: "첨가물·영양 성분",
 };
 
 type Ingredient = { rawName: string; ingredientCode: string | null };

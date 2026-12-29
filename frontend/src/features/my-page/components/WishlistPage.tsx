@@ -75,14 +75,9 @@ export function WishlistPage() {
 }
 
 function WishList() {
-  const { open } = useCartDialog();
+  const { showAdded } = useCartDialog();
   const { showToast, toast } = useToast();
-  const actions = useWishPurchase(() => showToast(
-    <>
-      상품이 장바구니에 담겼습니다
-      <button type="button" aria-haspopup="dialog" onClick={open} className="ml-3 cursor-pointer underline">바로가기</button>
-    </>,
-  ), showToast);
+  const actions = useWishPurchase(showAdded, showToast);
   const { visible, selected, count } = actions;
 
   return (
@@ -117,7 +112,7 @@ function WishList() {
           <div className="flex flex-col items-center gap-3 py-16 text-center">
             <p className="text-lg font-bold">아직 찜한 상품이 없어요</p>
             <p className="text-sm text-(--sub)">마음에 드는 상품의 하트를 누르면 여기에 모여요.</p>
-            <Link href="/" className="mt-2 rounded-[14px] bg-(--brand) px-5 py-3 text-sm font-bold text-white">
+            <Link href="/shop" className="mt-2 rounded-[14px] bg-(--brand) px-5 py-3 text-sm font-bold text-white">
               상품 둘러보기
             </Link>
           </div>
