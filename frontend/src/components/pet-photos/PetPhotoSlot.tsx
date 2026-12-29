@@ -5,13 +5,14 @@ import { PHOTO_TYPES } from "@/lib/photo";
 
 export type PetPhotoTone = "onboarding" | "profile";
 
-const TONES: Record<PetPhotoTone, { empty: string; filled: string; error: string; button: string; muted: string }> = {
+const TONES: Record<PetPhotoTone, { empty: string; filled: string; error: string; button: string; muted: string; shape: string }> = {
   onboarding: {
     empty: "rounded-[14px] border-dashed border-[#d4c8be] bg-surface hover:border-brand hover:bg-personalized",
     filled: "rounded-[14px] border-brand bg-white",
     error: "rounded-[14px] border-dashed border-danger bg-surface",
     button: "rounded-full border-surface-border text-foreground hover:border-brand",
     muted: "text-foreground-muted",
+    shape: "aspect-square",
   },
   profile: {
     empty: "rounded-xl border-dashed border-(--line) bg-(--field) hover:border-(--brand)",
@@ -19,6 +20,7 @@ const TONES: Record<PetPhotoTone, { empty: string; filled: string; error: string
     error: "rounded-xl border-dashed border-(--danger) bg-(--field)",
     button: "rounded-[10px] border-(--line) hover:border-(--brand)",
     muted: "text-(--sub)",
+    shape: "aspect-square @[720px]:aspect-[4/3]", // 한 줄로 넓게 놓이면 낮춘다
   },
 };
 
@@ -68,7 +70,7 @@ export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, isLocked
         onClick={choose}
         aria-label={`${label} 사진 ${imageUrl ? "바꾸기" : "올리기"}`}
         aria-busy={isLoading}
-        className={`relative flex aspect-square w-full cursor-pointer items-center justify-center overflow-hidden border-[1.5px] transition disabled:cursor-not-allowed disabled:opacity-60 ${
+        className={`relative flex w-full cursor-pointer items-center justify-center overflow-hidden border-[1.5px] transition disabled:cursor-not-allowed disabled:opacity-60 ${style.shape} ${
           imageUrl ? style.filled : hasError ? style.error : style.empty
         }`}
       >

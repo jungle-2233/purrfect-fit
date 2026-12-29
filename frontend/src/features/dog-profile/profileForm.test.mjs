@@ -9,7 +9,7 @@ registerHooks({
     next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
 });
 const { ageOn, monthsOn } = await import("../../lib/date.ts");
-const { emptyForm, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
+const { emptyForm, missingInfo, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
 const { hugeNumbers } = await import("../../entities/pet/numberFields.ts");
 
 const today = "2026-12-24";
@@ -88,4 +88,12 @@ test("photoUrl에는 정면 사진이 들어가고, 정면을 지우면 비운�
   assert.equal(saved.photoUrl, "data:front");
   assert.equal(toProfile({ ...kong, images: [] }, saved, today).photoUrl, null);
   assert.deepEqual(toForm({ ...saved, images: [] }, today).images, [front]); // 예전 프로필
+});
+
+test("빠진 정보만 먼저 채울 칸과 함께 알려 준다", () => {
+  const fields = (form) => missingInfo(form).map(({ field, label }) => `${field} ${label}`);
+  assert.deepEqual(fields(kong), ["chestCm 치수", "allergyStatus 알레르기", "images 정면 사진"]);
+  const filled = { ...kong, chestCm: "38", neckCm: "24", backCm: "30", allergyStatus: "none", images: [{ angle: "front", imageUrl: "data:front" }] };
+  assert.deepEqual(fields(filled), []);
+  assert.deepEqual(fields({ ...filled, neckCm: " " }), ["neckCm 목둘레"]);
 });

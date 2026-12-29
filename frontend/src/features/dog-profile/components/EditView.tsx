@@ -3,13 +3,13 @@ import type { useDogProfile } from "../hooks/useDogProfile";
 import { AllergyCard } from "./AllergyCard";
 import { BasicInfoCard } from "./BasicInfoCard";
 import { MeasureCard } from "./MeasureCard";
-import { MeasureHint } from "./MeasureHint";
 import { PhotoCard } from "./PhotoCard";
 import { PreferenceCard } from "./PreferenceCard";
+import { ProfileSummary } from "./ProfileSummary";
 import { SaveMessage } from "./SaveMessage";
 
 export function EditView({ profile, menu }: { profile: ReturnType<typeof useDogProfile>; menu: ReactNode }) {
-  const { status, photoError, form, errors, setField, photos, save } = profile;
+  const { status, photoError, isChanged, form, errors, setField, photos, save } = profile;
   // 이 화면이 처음 나올 때 저장된 상태면 방금 등록을 마친 것이다.
   const [isJustRegistered, setIsJustRegistered] = useState(status === "saved" || status === "photoFailed");
   const title = useRef<HTMLHeadingElement>(null);
@@ -34,28 +34,30 @@ export function EditView({ profile, menu }: { profile: ReturnType<typeof useDogP
       <div className="grid items-start gap-6 lg:grid-cols-[240px_1fr]">
         {menu}
         <div className="min-w-0">
-          <div className="grid gap-4">
-            <MeasureHint form={form} />
-            <div className="grid items-start gap-4 md:grid-cols-2">
-              <div className="grid gap-4">
-                <PhotoCard photos={photos} />
-                <BasicInfoCard form={form} errors={errors} setField={setField} />
-              </div>
-              <div className="grid gap-4">
-                <AllergyCard form={form} errors={errors} setField={setField} />
-                <PreferenceCard form={form} setField={setField} />
-              </div>
+          {/* 아래에 붙은 저장 막대가 Tab으로 옮겨 간 칸을 가리지 않게 한다 */}
+          <div className="grid gap-4 [&_:is(input,select,button)]:scroll-mb-28">
+            <ProfileSummary form={form} />
+            <PhotoCard photos={photos} />
+            <div className="grid gap-4 md:grid-cols-2">
+              <BasicInfoCard form={form} errors={errors} setField={setField} />
+              <MeasureCard form={form} errors={errors} setField={setField} />
+              <AllergyCard form={form} errors={errors} setField={setField} />
+              <PreferenceCard form={form} setField={setField} />
             </div>
-            <MeasureCard form={form} errors={errors} setField={setField} isOpen={false} />
           </div>
-          <button
-            type="submit"
-            disabled={status === "saving" || photos.isLoading}
-            className="mt-5 h-14 w-full cursor-pointer rounded-[18px] bg-(--brand) font-bold text-white disabled:opacity-60"
-          >
-            {status === "saving" ? "저장하는 중" : "저장하기"}
-          </button>
-          {!isJustRegistered && <SaveMessage status={status} photoError={photoError} />}
+          <div className="shadow-pawfit sticky bottom-4 z-10 mt-4 flex items-center justify-between gap-3 rounded-2xl border border-(--line) bg-white py-3 pr-3 pl-5">
+            <div className="min-w-0 text-[13px] text-(--sub)">
+              {!isJustRegistered && <SaveMessage status={status} photoError={photoError} />}
+              {(status === "ready" || isJustRegistered) && <p>{isChanged ? "아직 저장하지 않은 내용이 있어요." : "바꾼 내용이 없어요."}</p>}
+            </div>
+            <button
+              type="submit"
+              disabled={status === "saving" || photos.isLoading}
+              className="h-[52px] w-32 shrink-0 cursor-pointer rounded-2xl bg-(--brand) font-bold text-white disabled:opacity-60 sm:w-56"
+            >
+              {status === "saving" ? "저장하는 중" : "저장하기"}
+            </button>
+          </div>
         </div>
       </div>
     </form>

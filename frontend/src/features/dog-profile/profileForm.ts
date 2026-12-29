@@ -58,6 +58,30 @@ export function toForm(profile: DogProfile, today: string): DogProfileForm {
   };
 }
 
+const sizeParts = [
+  { key: "chestCm", label: "가슴둘레" },
+  { key: "neckCm", label: "목둘레" },
+  { key: "backCm", label: "등 길이" },
+] as const;
+
+type MissingInfo = { field: keyof DogProfileForm; label: string; reason: string };
+
+/** 넣으면 더 알려 줄 수 있는 정보. field는 먼저 채울 칸이다. */
+export function missingInfo(form: DogProfileForm): MissingInfo[] {
+  const missing: MissingInfo[] = [];
+  const sizes = sizeParts.filter(({ key }) => !form[key].trim());
+  if (sizes.length > 0) {
+    missing.push({ field: sizes[0].key, label: sizes.length === 1 ? sizes[0].label : "치수", reason: "맞는 사이즈를 알려 드려요" });
+  }
+  if (form.allergyStatus === "unknown") {
+    missing.push({ field: "allergyStatus", label: "알레르기", reason: "간식이 맞는지 알려 드려요" });
+  }
+  if (imageUrlOf(form.images, "front") === null) {
+    missing.push({ field: "images", label: "정면 사진", reason: "메인에서 만날 모습을 만들어요" });
+  }
+  return missing;
+}
+
 export function validate(form: DogProfileForm, today: string): FormErrors {
   const errors: FormErrors = {};
   if (!form.name.trim()) errors.name = "이름을 입력해 주세요.";
