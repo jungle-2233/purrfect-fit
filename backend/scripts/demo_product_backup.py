@@ -97,9 +97,26 @@ def transition(db: Session, target: str, path: Path, action: str) -> str:
     if data["target"] != target or data["version"] != 1 or digest(data) != file["checksum"]:
         raise ValueError("백업 대상 또는 체크섬이 일치하지 않습니다.")
     current = snapshot(db)
-    if current == data["before"]:
+    before, after = data["before"], data["after"]
+    if action in ("restore", "verify"):
+        # 변경하지 않은 값은 비교와 복구에서 제외한다.
+        fields = {
+            pid: [field for field in before[pid] if before[pid][field] != after[pid][field]]
+            for pid in before
+        }
+
+        def project(state):
+            return {
+                pid: {field: state[pid][field] for field in keys} for pid, keys in fields.items()
+            }
+    else:
+
+        def project(state):
+            return state
+
+    if project(current) == project(before):
         state = "원본"
-    elif current == data["after"]:
+    elif project(current) == project(after):
         state = "시연"
     else:
         raise ValueError("백업 이후 상품·원료·옵션 변경이 있어 덮어쓰지 않습니다.")
@@ -111,12 +128,16 @@ def transition(db: Session, target: str, path: Path, action: str) -> str:
         return state
     desired = {"reuse": "after", "restore": "before"}[action]
     expected = data[desired]
-    if current == expected:
+    if project(current) == project(expected):
         return state
     for pid in CHANGES:
         p = db.get_one(Product, pid)
         item = expected[str(pid)]
-        p.name, p.price, p.raw_ingredients = item["name"], item["price"], item["raw"]
+        for field, attribute in (("name", "name"), ("price", "price"), ("raw", "raw_ingredients")):
+            if before[str(pid)][field] != after[str(pid)][field]:
+                setattr(p, attribute, item[field])
+        if before[str(pid)]["ingredients"] == after[str(pid)]["ingredients"]:
+            continue
         for row in db.scalars(select(ProductIngredient).filter_by(product_id=pid)):
             db.delete(row)
         db.flush()
@@ -125,6 +146,6 @@ def transition(db: Session, target: str, path: Path, action: str) -> str:
                 ProductIngredient(id=UUID(rid), product_id=pid, raw_name=raw, ingredient_code=code)
             )
     db.flush()
-    if snapshot(db) != expected:
+    if project(snapshot(db)) != project(expected):
         raise ValueError("상품 복원 또는 적용 결과가 백업과 다릅니다.")
     return "원본" if desired == "before" else "시연"

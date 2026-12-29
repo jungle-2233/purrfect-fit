@@ -420,6 +420,10 @@ def test_reuse_roundtrip(db, monkeypatch, tmp_path, reuse_products):
     demo.reset(db, shared=True, reuse=True)
     assert [o.stock for o in options] == stocks
     options[0].stock -= 2
+    options[0].name = "400g 새 옵션명"
+    db.get_one(Product, b.UNCLEAR_ID).price += 100
+    before[str(b.SALMON_ID)]["options"][0][1] = "400g 새 옵션명"
+    before[str(b.UNCLEAR_ID)]["price"] += 100
     db.flush()
     assert b.transition(db, "local", path, "restore") == "원본"
     assert b.snapshot(db) == before
