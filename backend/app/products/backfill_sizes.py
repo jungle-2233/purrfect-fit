@@ -72,7 +72,7 @@ def backfill_sizes(db: Session) -> int:
         (p.is_stretchy is None and p.source_product_id not in VESTS)
         or p.size_measure_type != "garment"
         or [s.size_label for s in p.sizes] != list("SML")
-        or [o.size_label for o in p.options] != list("SML")
+        or {o.size_label for o in p.options} != set("SML")
         for p in targets
     ):
         raise ValueError("대상 상품 4개의 S/M/L 실측 및 옵션을 확인하세요.")
