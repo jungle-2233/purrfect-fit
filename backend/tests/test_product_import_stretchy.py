@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.products.import_stretchy import import_stretchy
 from app.products.models import Product
@@ -53,3 +54,17 @@ def test_stops_on_a_bad_product(db, add):
     product = add()
     with pytest.raises(ValueError, match="두 번"):
         import_stretchy(db, data((product.id, True), (product.id, False)))
+
+
+def test_saves_nothing_when_a_later_product_is_bad(db, add):
+    good, bad = add(), add(category="snack")
+    db.commit()
+
+    def session():
+        return Session(db.connection(), join_transaction_mode="create_savepoint")
+
+    with pytest.raises(ValueError, match="옷이 아닌 상품"), session() as running:
+        import_stretchy(running, data((good.id, True), (bad.id, True)))
+
+    with session() as fresh:
+        assert fresh.get(Product, good.id).is_stretchy is None
