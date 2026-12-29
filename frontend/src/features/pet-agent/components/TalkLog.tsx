@@ -63,12 +63,13 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
       >
         ← 새 대화
       </button>
+      {/* relative가 없으면 sr-only 글자(absolute)가 이 칸을 벗어나 페이지 아래에 빈 공간이 생긴다. */}
       <div
         ref={viewport}
         role="region"
         aria-label="현재 대화"
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] scroll-fade"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] scroll-fade"
       >
         <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1">
           {chat.previousMessages.map((message, index) => (
