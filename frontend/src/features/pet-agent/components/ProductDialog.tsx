@@ -70,8 +70,9 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
             {link && <Link href={link.href} className="font-bold whitespace-nowrap text-foreground underline underline-offset-2">{link.text}</Link>}
           </p>
         )}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* 모바일은 내용이 길어도 바로 담을 수 있게 사이즈와 담기 버튼을 창 아래에 붙여 둔다. contents여야 창 전체에서 붙는다. */}
+        <div className="flex flex-col gap-3 max-md:contents">
+          <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-6 max-md:bg-white max-md:px-6 max-md:py-3">
             {(isSized || item.options.length > 1) && (
               <div role="group" aria-label={item.option} className="flex flex-wrap gap-1.5">
                 {item.options.map(({ optionId, name, stock }) => (
@@ -92,8 +93,8 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
               className="h-12 min-w-[180px] flex-1 rounded-full bg-brand px-5 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60">
               {label}
             </button>
+            {error && <p role="alert" className="w-full text-[13px] text-danger">{error}</p>}
           </div>
-          {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-foreground-muted">
             <p>배송비 3,000원 · 받고 7일 안에 반품할 수 있어요</p>
             <Link href={{ pathname: `/products/${item.productId}`, query }} className="py-1 font-bold text-foreground hover:underline">자세히 보러가기 ›</Link>
