@@ -16,6 +16,7 @@ const UNDER_CHIN = 0.022; // 목솔기에서 턱 밑의 얼굴 둘레까지 가�
 const EASE = 0.004; // 털을 누르고 머리에서 뜨는 높이(m)
 const PUFF = 0.007; // 뒤통수에서 더 부푸는 높이(m)
 const ON_HEAD = [0.04, 0.55]; // 목솔기 0 ~ 얼굴 둘레 1에서 목을 따르던 천이 머리를 따르게 되는 자리
+const SEWN = 0.8; // 움직일 때 목솔기 0 ~ 얼굴 둘레 1에서 여기까지는 몸판의 목솔기에 끌려간다. 뼈만 따라가면 고개를 숙일 때 모자와 몸판 사이가 벌어져 목털이 나온다
 const SEEN = [0.4, 0.78]; // 등 쪽에서 찍은 사진에 보이는 모자의 폭(정수리 0 ~ 턱 밑 1)과 높이(목솔기 0 ~ 얼굴 둘레 1). 나머지는 거울처럼 되접어 쓴다
 const LOOSE = /^(ear|tail)/;
 
@@ -31,7 +32,7 @@ export function makeWornHood(body, hood, { ring, thick, fabric, neck }) {
     shell = shellOf(body, from, body.place(neck + 0.01, 0, 0), body.place(neck, 0, 0), thick + EASE * S),
     lines = Array.from({ length: COLS + 1 }, (_, c) => shell(c % COLS, from[c % COLS])),
     rows = ROWS + 4,
-    part = emptyPart(COLS + 1, rows, [0, 1], { flip: true, binds: [], still: true }),
+    part = emptyPart(COLS + 1, rows, [0, 1], { flip: true, binds: [], still: true, sewnBy: (i) => 1 - smooth(0, SEWN, i / ROWS) }),
     whole = color ? [...rgb(color), 0.5] : [0, 0, 0, 0],
     tint = rimColor ? [...rgb(rimColor), 0.5] : whole,
     head = body.dog.meta.bones.findIndex((b) => b.name === "head");
