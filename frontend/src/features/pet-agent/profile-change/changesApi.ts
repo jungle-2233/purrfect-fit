@@ -1,7 +1,7 @@
 import { apiRequest } from "@/lib/apiClient";
 
 export type MeasureKind = "neck_cm" | "chest_cm" | "back_cm" | "weight_kg";
-type ChangeKind = MeasureKind | "allergy" | "weight_loss" | "weight_gain";
+type ChangeKind = MeasureKind | "allergy" | "no_allergy" | "weight_loss" | "weight_gain";
 
 /** 보호자가 대화에서 말한 변화 하나. 형식은 docs/data-format/pet.md의 "대화에서 말한 변화"와 같다. */
 export type PetChange = {

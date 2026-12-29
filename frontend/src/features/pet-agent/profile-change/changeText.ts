@@ -14,6 +14,7 @@ export function isMeasure(change: PetChange): change is PetChange & { kind: Meas
 
 export function titleOf(change: PetChange): string {
   if (change.kind === "allergy") return `${change.name} 알레르기`;
+  if (change.kind === "no_allergy") return "알레르기 없음";
   if (change.kind === "weight_loss") return "살이 빠졌어요";
   if (change.kind === "weight_gain") return "살이 쪘어요";
   const { label, unit } = measureOf(change.kind);
@@ -24,6 +25,7 @@ export function titleOf(change: PetChange): string {
 /** 카드를 접었을 때 보여 줄 짧은 이름 */
 export function shortOf(change: PetChange): string {
   if (change.kind === "allergy") return change.name ?? "알레르기";
+  if (change.kind === "no_allergy") return titleOf(change);
   return isMeasure(change) ? measureOf(change.kind).label : "체중";
 }
 

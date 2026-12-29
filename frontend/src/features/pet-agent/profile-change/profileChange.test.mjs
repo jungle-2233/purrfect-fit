@@ -232,3 +232,12 @@ test("조회 실패는 알리고, 문제가 없으면 카드를 띄우지 않는
   assert.equal(cardOf(NONE), "");
   assert.match(cardOf({ ...NONE, uncheckedCount: 1 }), /1개는 확인하지 못했어요/); // 다 확인하지 못했으면 문제없음이 아니다
 });
+
+test("알레르기가 없다는 말은 저장하거나 뺄 수 있고, 지난 구매는 다시 확인하지 않는다", () => {
+  const none = row("n", { kind: "no_allergy" });
+  const render = (change) => renderToStaticMarkup(createElement(ChangeRow, { change, isPicked: true, isBusy: false }));
+  assert.equal(titleOf(none), "알레르기 없음");
+  assert.match(render(none), /checkbox.*알레르기 없음 잘못 말했어요/);
+  assert.match(render({ ...none, isSaved: true }), /저장됨.*href="\/dog-profile"/);
+  assert.equal(allergyKeyOf([none]), "");
+});

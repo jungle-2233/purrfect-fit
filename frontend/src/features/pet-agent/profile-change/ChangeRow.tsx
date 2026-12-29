@@ -21,7 +21,7 @@ const ICON = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strok
 export function ChangeRow({ change, isPicked, failure, isBusy, onToggle, onMeasure, onUndo }: Props) {
   const [isEditing, setIsEditing] = useState(false);
   const title = titleOf(change);
-  const isSavedAllergy = change.isSaved && change.kind === "allergy";
+  const isSavedAllergy = change.isSaved && (change.kind === "allergy" || change.kind === "no_allergy");
   // 저장한 치수는 맞는 값을 먼저 저장해야 해서 고치기만 둔다
   const canUndo = !isSavedAllergy && !(change.isSaved && isMeasure(change));
 
