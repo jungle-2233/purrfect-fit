@@ -1,14 +1,21 @@
-import Link from "next/link";
 import { useMockSession } from "@/entities/session/useMockSession";
+import type { SoldOutCartOption } from "../cartStock";
 import { useCartStockNotice } from "../hooks/useCartStockNotice";
+import type { ReplacementSession } from "../recheckReplacement";
+import { CartReplacementOptions, type ReplacementCandidate } from "./CartReplacementOptions";
 
-export function CartStockNotice() {
+type ReplacementProps = {
+  candidatesByOption?: ReadonlyMap<string, readonly ReplacementCandidate[]>;
+  replacementSession?: ReplacementSession;
+  onConfirmReplacement?: (original: SoldOutCartOption, candidate: ReplacementCandidate) => void;
+};
+
+export function CartStockNotice(props: ReplacementProps) {
   const { session } = useMockSession();
-  const owner = session?.userId ?? "guest";
-  return <StockNotice key={owner} owner={owner} />;
+  return <StockNotice key={session?.userId ?? "guest"} owner={session?.userId ?? "guest"} {...props} />;
 }
 
-function StockNotice({ owner }: { owner: string }) {
+function StockNotice({ owner, candidatesByOption, replacementSession, onConfirmReplacement }: ReplacementProps & { owner: string }) {
   const notice = useCartStockNotice(owner);
   if (!notice || (!notice.soldOut.length && !notice.shortages.length)) return null;
   return (
@@ -19,10 +26,8 @@ function StockNotice({ owner }: { owner: string }) {
       </div>
       {notice.soldOut.map(original => (
         <div key={original.key}>
-          <Link href={"/products/" + encodeURIComponent(original.line.productId) + "/alternatives"}
-            className="text-brand underline underline-offset-4">
-            {original.label} 대체 상품 비교
-          </Link>
+          <CartReplacementOptions original={original} candidates={candidatesByOption?.get(original.key)}
+            session={replacementSession} onConfirm={onConfirmReplacement} />
         </div>
       ))}
     </div>
