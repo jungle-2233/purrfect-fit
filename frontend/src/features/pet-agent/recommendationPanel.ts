@@ -1,5 +1,6 @@
 import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
 
+/** 표가 없으면 undefined(미전송 선택 확인 후 생략), 표에서 모두 해제했으면 {}(이전 선택 무시). */
 export function regularSelections(panel: ShoppingTurnResponse | null) {
   if (!panel?.table?.length) return;
   return Object.fromEntries(panel.table.filter(row => row.key !== "stock" && row.selectedId)

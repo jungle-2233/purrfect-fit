@@ -140,6 +140,7 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
       (kind) => showTurnProgress(signal, kind), preview, selections);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
+    // 서버가 검증한 선택을 저장했으므로 미전송 선택을 지운다. 새로고침 시 서버에서 복원한다.
     rememberChatSession(owner, answer.sessionId);
     if (answer.replacement?.approved && apply && answer.sessionId === sessionId) {
       answer.reply = await apply(answer, signal);
