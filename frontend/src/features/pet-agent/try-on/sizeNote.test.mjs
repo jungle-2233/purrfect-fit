@@ -1,0 +1,48 @@
+// 실행: node --test src/features/pet-agent/try-on/sizeNote.test.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import { sizeNote } from "./sizeText.ts";
+
+const cm = (sizeLabel, more = {}) => ({ sizeId: sizeLabel, sizeLabel, neckCm: 26, chestCm: 40, backCm: 30, ...more });
+const judged = (sizeLabel, verdict, more = {}) => {
+  const part = { verdict, slackCm: verdict === "unknown" ? null : 3 };
+  return { sizeId: sizeLabel, sizeLabel, verdict, neck: part, chest: part, back: part, ...more };
+};
+const sale = (sizeId, stock) => ({ optionId: `o-${sizeId}`, sizeId, name: sizeId, extraPrice: 0, stock });
+const shirt = (more = {}) => ({ sizes: [cm("M")], options: [sale("M", 3)], sizeMeasureType: "garment", ...more });
+const FIT = { verdict: "fit", recommendedSizeId: "M", closestSizeId: null, sizes: [judged("M", "fit")] };
+const UNKNOWN = { verdict: "unknown", recommendedSizeId: null, closestSizeId: null, sizes: [judged("M", "unknown")] };
+const note = (verdict, product, more) => sizeNote({ verdict, product, pet: "콩이", ...more });
+
+test("맞는 사이즈를 살 수 있으면 추천하고, 상품 정보가 없어도 추천은 보여 준다", () => {
+  assert.equal(note(FIT, shirt()), "콩이에게 M 사이즈를 추천해요");
+  assert.equal(note(FIT, undefined), "콩이에게 M 사이즈를 추천해요");
+});
+
+test("맞는 사이즈가 품절인지 팔지 않는지 나눈다", () => {
+  assert.equal(note(FIT, shirt({ options: [sale("M", 0)] })), "콩이에게 맞는 M 사이즈가 품절이에요");
+  assert.equal(note(FIT, shirt({ options: [sale("S", 3)] })), "콩이에게 맞는 M 사이즈는 지금 살 수 없어요");
+  const two = { ...FIT, sizes: [judged("M", "fit"), judged("L", "fit")] };
+  assert.equal(note(two, shirt({ options: [sale("M", 0), sale("L", 1)] })), "콩이에게 M 사이즈를 추천해요");
+});
+
+test("추천하지 못하는 이유가 옷에 있으면 그 이유를 알려 준다", () => {
+  assert.equal(note(UNKNOWN, shirt({ sizes: [cm("M", { neckCm: null })] })), "이 옷은 목둘레 치수가 없어서 추천하기 어려워요");
+  assert.equal(note(UNKNOWN, shirt({ sizeMeasureType: null })), "사이즈표의 기준을 알 수 없어서 추천하기 어려워요");
+  assert.equal(note({ ...UNKNOWN, sizes: [] }, shirt({ sizes: [] })), "사이즈표가 없는 옷이에요. 입은 크기는 예시예요");
+  assert.equal(note(null, undefined, { isGuessed: true }), "사이즈표가 없는 옷이에요. 입은 크기는 예시예요");
+  const fit = { verdict: "fit", slackCm: 3 };
+  const partly = { ...UNKNOWN, sizes: [judged("S", "unfit"), judged("M", "unknown", { neck: fit, chest: fit })] };
+  assert.equal(note(partly, shirt({ sizes: [cm("S"), cm("M", { backCm: null })] })), "이 옷은 일부 사이즈의 등 길이 치수가 없어서 추천하기 어려워요");
+});
+
+test("우리 아이 치수가 없으면 넣어야 할 치수만 알려 준다", () => {
+  const fit = { verdict: "fit", slackCm: 3 };
+  assert.deepEqual(note({ ...UNKNOWN, sizes: [judged("M", "unknown", { neck: fit, back: fit })] }, shirt()), { dogParts: ["가슴둘레"] });
+});
+
+test("안 맞는 이유가 있으면 그것을 먼저 보여 주고, 판정이 없으면 비워 둔다", () => {
+  const unfit = { verdict: "unfit", recommendedSizeId: null, closestSizeId: "M", sizes: [judged("M", "unfit", { neck: { verdict: "unknown", slackCm: null }, chest: { verdict: "unfit", slackCm: -3 }, back: { verdict: "fit", slackCm: 2 } })] };
+  assert.equal(note(unfit, shirt({ sizes: [cm("M", { neckCm: null })] })), "맞는 사이즈가 없어요. M이 가장 가깝지만 가슴이 3cm 작아요");
+  assert.equal(note(null, shirt()), null);
+});
