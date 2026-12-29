@@ -920,8 +920,9 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(
             })])
         if "접속" in text:
             raise ModelHTTPError(503, "test")
-        return ModelResponse(parts=[ToolCallPart("search_products", {  # 말하지 않은 옷을 찾는다
-            "category": {"code": "clothes", "quote": "옷"}, "search_quote": "옷",
+        # 변화 기록은 성공했지만 조회하지 않은 상품을 계속 추천한다.
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "results", "reply": "추천해요", "product_ids": [str(vest.product_id)],
         })])
 
     async def replay():
