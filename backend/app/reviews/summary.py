@@ -196,24 +196,26 @@ def close_fit(reviews: Collection[Review], pet: PetRead) -> CloseFit | None:
     ]
     if count_dogs(close) < MIN_DOGS:
         return None
+    size_label, counts = size_counts(close)
+    return CloseFit(
+        within_cm=CLOSE_CHEST_CM, dog_count=count_dogs(close), size_label=size_label, **counts
+    )
+
+
+def size_counts(reviews: Collection[Review]) -> tuple[str, dict[str, int]]:
+    """가장 많이 산 사이즈와 그 사이즈를 산 마리 수, 답별 마리 수. 사이즈를 아는 후기만 넣는다."""
     by_size: dict[str, list[Review]] = {}
-    for review in close:
+    for review in reviews:
         by_size.setdefault(review.size_label, []).append(review)
     # 마리 수가 같으면 사이즈 이름 순으로 골라 조회할 때마다 같은 답을 준다
     size_label, bought = max(sorted(by_size.items()), key=lambda item: count_dogs(item[1]))
-    return CloseFit(
-        within_cm=CLOSE_CHEST_CM,
-        dog_count=count_dogs(close),
-        size_label=size_label,
-        size_dog_count=count_dogs(bought),
-        # 많이 샀어도 작거나 컸다는 답이 많으면 화면이 함께 말할 수 있게 답별로 센다
-        **{
-            f"{value}_dog_count": count_dogs(
-                [review for review in bought if _answer(review, "size") == value]
-            )
-            for value in ("just_right", "small", "large")
-        },
-    )
+    counts = {"size_dog_count": count_dogs(bought)}
+    # 많이 샀어도 작거나 컸다는 답이 많으면 화면이 함께 말할 수 있게 답별로 센다
+    for value in ("just_right", "small", "large"):
+        counts[f"{value}_dog_count"] = count_dogs(
+            [review for review in bought if _answer(review, "size") == value]
+        )
+    return size_label, counts
 
 
 def _answer(review: Review, name: str) -> str | None:
