@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+
+test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
+  const chat = { messages: [], table: [
+    { key: "stock", selectedId: "original", cards: [] },
+    { key: "food", selectedId: "a", cards: [{ productId: "b", bucket: "recommended" }] },
+    { key: "coat", selectedId: null, cards: [{ productId: "c", bucket: "needs_check" }] },
+  ] };
+  const restored = restoredPanel(chat, { food: "b", stock: "other", coat: "c" });
+  assert.deepEqual(restored.table.map(row => row.selectedId), ["original", "b", null]);
+  assert.equal(restoredPanel(chat, {}).table[1].selectedId, null);
+  assert.equal(restoredPanel(chat).table[1].selectedId, "a");
+});
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {
   const excluded = { isSoldOut: true, allergy: { status: "has", matchedIngredients: ["닭"] } };

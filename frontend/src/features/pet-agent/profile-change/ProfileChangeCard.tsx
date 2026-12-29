@@ -37,7 +37,9 @@ function Changes({ petId, sessionId, refreshKey, onLoaded, onApplied }: Props) {
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
   const { confirm, dialog } = useConfirm();
   const [measured, setMeasured] = useState<Measurement | null>(null);
-  const { rows, remeasure, failures, isBusy } = state;
+  const { remeasure, failures, isBusy } = state;
+  // 조회 순서는 과거부터다. 새 실측을 맨 위에 두고 새 기록일 때만 접힌 카드를 다시 연다.
+  const rows = [...state.rows].reverse();
   const picked = pickedOf(state);
   const hasUnsaved = rows.some(({ isSaved }) => !isSaved);
   const allergyKey = allergyKeyOf(rows);
@@ -80,7 +82,7 @@ function Changes({ petId, sessionId, refreshKey, onLoaded, onApplied }: Props) {
     <>
       <section aria-label="바뀐 내용" className="rounded-2xl bg-white/60 px-4 py-1.5 text-foreground">
         {rows.length > 0 && (
-          <details open className="group/rows">
+          <details key={rows[0].changeId} open className="group/rows">
             <summary className={SUMMARY}>
               <h3 className="shrink-0 text-[15px] font-bold">바뀐 내용 {rows.length}개</h3>
               <span className="min-w-0 flex-1 truncate text-[13px] text-foreground-muted">
@@ -90,9 +92,6 @@ function Changes({ petId, sessionId, refreshKey, onLoaded, onApplied }: Props) {
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </summary>
-            {hasUnsaved && (
-              <p className="text-[13px] leading-[1.5] text-foreground-muted">이번 대화에는 반영했어요. 다음에도 기억할 것만 저장해 주세요.</p>
-            )}
             <ul className="mt-1">
               {rows.map((change) => (
                 <ChangeRow
@@ -107,6 +106,9 @@ function Changes({ petId, sessionId, refreshKey, onLoaded, onApplied }: Props) {
                 />
               ))}
             </ul>
+            {hasUnsaved && (
+              <p className="text-[13px] leading-[1.5] text-foreground-muted">이번 대화에는 반영했어요. 다음에도 기억할 것만 저장해 주세요.</p>
+            )}
             {hasUnsaved && (
               <button
                 type="button"

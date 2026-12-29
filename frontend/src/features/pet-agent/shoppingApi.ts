@@ -65,11 +65,12 @@ export async function sendShoppingTurn(
   selection?: TableSelection,
   onProgress?: (progress: TurnProgress) => void,
   preview?: WornPreview,
+  selections?: Record<string, string>,
 ): Promise<ShoppingTurnResponse> {
   const response = await requestApiResponse("/api/pet-agent/turns", {
     method: "POST",
     headers: { Accept: onProgress ? "text/event-stream" : "application/json" },
-    body: { petId, message, sessionId, selection, preview },
+    body: { petId, message, sessionId, selection, preview, selections },
     signal,
   });
   if (onProgress && response.headers.get("content-type")?.startsWith("text/event-stream")) {

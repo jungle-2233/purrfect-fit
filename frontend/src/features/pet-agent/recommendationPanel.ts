@@ -1,10 +1,22 @@
 import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
 
-export function restoredPanel(chat: ChatSession): ShoppingTurnResponse | null {
+export function regularSelections(panel: ShoppingTurnResponse | null) {
+  if (!panel?.table?.length) return;
+  return Object.fromEntries(panel.table.filter(row => row.key !== "stock" && row.selectedId)
+    .map(row => [row.key, row.selectedId!]));
+}
+
+export function restoredPanel(chat: ChatSession, selections?: Record<string, string>): ShoppingTurnResponse | null {
   if (!chat.table?.length) return null;
+  const table = chat.table.map(row => {
+    if (!selections || row.key === "stock") return row;
+    const id = selections[row.key];
+    const valid = row.cards.some(card => card.productId === id && card.bucket === "recommended");
+    return { ...row, selectedId: valid ? id : null };
+  });
   const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
   return {
-    petId: chat.petId, sessionId: chat.sessionId, table: chat.table,
+    petId: chat.petId, sessionId: chat.sessionId, table,
     status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
     conditions: [], activeConditions: chat.activeConditions,
     result: {

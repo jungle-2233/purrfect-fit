@@ -43,7 +43,10 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
   /** 카드는 답변보다 늦게 뜬다. 답변부터 보이게 맞춰 카드가 아래에 숨지 않게 한다. */
   function showReply() {
     if (!viewport.current || !reply.current) return;
-    viewport.current.scrollTop += reply.current.getBoundingClientRect().top - viewport.current.getBoundingClientRect().top;
+    const top = viewport.current.getBoundingClientRect().top;
+    const change = viewport.current.querySelector('[aria-label="바뀐 내용"] li');
+    const reveal = change ? change.getBoundingClientRect().bottom - viewport.current.clientHeight : 0;
+    viewport.current.scrollTop += Math.max(reply.current.getBoundingClientRect().top, reveal) - top;
   }
 
   return (
@@ -75,6 +78,10 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
               {replyOf(turn)}
             </p>
           )}
+          {chat.petId && chat.sessionId && (
+            <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn}
+              onLoaded={showReply} onApplied={chat.refreshPanel} />
+          )}
           {replies.length > 0 && (
             <div role="group" aria-label="빠른 답변" className="flex flex-wrap gap-2">
               {replies.map((reply) => (
@@ -84,10 +91,6 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
                 </button>
               ))}
             </div>
-          )}
-          {chat.petId && chat.sessionId && (
-            <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn}
-              onLoaded={showReply} onApplied={chat.refreshPanel} />
           )}
           {turn.status === "restored" && turn.unsent && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
