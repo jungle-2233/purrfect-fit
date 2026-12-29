@@ -35,7 +35,7 @@ export function ProductOptions({ item, children, initialSizeId }: {
   return (
     <>
       <fieldset className="mt-6">
-        <legend className="mb-2 font-bold">{hasSaleColors(item.productId) ? "색상 및 사이즈" : item.option}</legend>
+        <legend className="mb-2 font-bold">{hasSaleColors(item) ? "색상 및 사이즈" : item.option}</legend>
         <div className="flex flex-wrap gap-2">
           {item.options.map(option => (
             <button key={option.optionId} type="button" disabled={!option.stock || item.soldOut}
@@ -86,7 +86,7 @@ export function ProductOptions({ item, children, initialSizeId }: {
         ))}
       </div>
       {item.soldOut ? <p className="mt-2 text-sm">지금은 품절이라 살 수 없어요.</p>
-        : !available && <p className="mt-2 text-sm">{hasSaleColors(item.productId) && !selected ? "색상과 사이즈를 선택해 주세요." : "가격 확인 후 구매할 수 있어요."}</p>}
+        : !available && <p className="mt-2 text-sm">{hasSaleColors(item) && !selected ? "색상과 사이즈를 선택해 주세요." : "가격 확인 후 구매할 수 있어요."}</p>}
       {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
     </>
   );

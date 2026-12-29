@@ -7,7 +7,7 @@ import type { PurchaseProduct } from "@/entities/product/api";
 
 export function useProductOptions(item: PurchaseProduct, initialSizeId?: string | null) {
   const [choice, setChoice] = useState(() => {
-    if (hasSaleColors(item.productId) || initialSizeId === null) return "";
+    if (hasSaleColors(item) || initialSizeId === null) return "";
     return item.options.find(option => option.stock > 0 &&
       (initialSizeId === undefined || option.sizeId === initialSizeId))?.optionId ?? "";
   });

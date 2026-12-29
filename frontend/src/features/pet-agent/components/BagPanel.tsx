@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
+import { useProducts } from "@/entities/product/useProducts";
+import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
 import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
@@ -44,29 +45,37 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
   const ids = answer && picked?.answer === answer ? picked.ids : firstPicks(answer);
   const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
   const chosen = recommended.filter(({ productId }) => ids.includes(productId));
+  const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
+  const details = new Map(catalog.products.map(item => [item.productId, item]));
   function selection(item: ShoppingProduct) {
     const id = item.productId;
     const active = id === wornProductId && wearing?.outfit ? wearing : null;
     const color = active?.color ?? choices[id]?.color ?? "";
     const size = active?.outfit?.sizeLabel ?? choices[id]?.size ?? item.size.recommendedSizeLabel ?? "";
+    const product = details.get(id);
+    const available = product ? saleColors(product, size) : [];
     return {
-      color, size, choices: saleColors(id),
+      color: available.includes(color) ? color : "", size, choices: available,
       choose(value: string) {
         setChoices(prev => ({ ...prev, [id]: { color: value, size } }));
         if (active && value) active.pickColor(value);
       },
     };
   }
-  const options = new Map(chosen.filter(item => hasSaleColors(item.productId)).map(item => {
+  const options = new Map(chosen.filter(item => hasTryOnColors(item.productId)).map(item => {
     const { color, size } = selection(item);
-    return [item.productId, size && wornOption(item.productId, color, size)] as const;
+    const product = details.get(item.productId);
+    return [item.productId, catalog.ready && product ? wornOption(product, color, size) : ""] as const;
   }));
-  const missingColor = [...options.values()].includes("");
+  const missing = chosen.find(item => options.get(item.productId) === "");
+  const previewOnly = catalog.products.some(item => options.has(item.productId) && !hasSaleColors(item));
+  const prompt = !missing ? "" : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
+    : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} 구매 옵션 없음`;
   const isEmpty = !recommended.length && !needsCheck.length;
 
   function togglePreview(id: string) {
     // 다른 옷으로 바꿔도 직전에 입힌 색상과 사이즈로 담는다.
-    if (wornProductId && hasSaleColors(wornProductId) && wearing?.outfit && wearing.color) {
+    if (wornProductId && hasTryOnColors(wornProductId) && wearing?.outfit && wearing.color) {
       const current = { color: wearing.color, size: wearing.outfit.sizeLabel };
       setChoices(prev => ({ ...prev, [wornProductId]: current }));
     }
@@ -134,9 +143,11 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
       {recommended.some(canPick) && (
         <div className="shrink-0 space-y-3.5 rounded-[26px] bg-white p-4">
           <BagTotal chosen={chosen} />
+          {previewOnly && <p className="text-sm">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
+          {catalog.error && <button type="button" onClick={catalog.retry}>상품 옵션 다시 불러오기</button>}
           <button
             type="button"
-            disabled={!bag.ready || missingColor || chosen.length === 0}
+            disabled={!bag.ready || !!missing || chosen.length === 0}
             aria-busy={bag.isAdding}
             onClick={async () => {
               const added = await bag.add(chosen, options);
@@ -148,7 +159,7 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
             }}
             className="h-[52px] w-full rounded-full bg-brand text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
           >
-            {missingColor ? "색상을 골라 주세요" : chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요"}
+            {prompt || (chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요")}
           </button>
           {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger">{bag.problem}</p>}
         </div>

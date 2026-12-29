@@ -1,21 +1,39 @@
-// 판매 옵션이 착용 색상과 사이즈의 조합인 상품만 연결한다.
-// 다른 상품의 자동 생성된 3D 색상은 판매 옵션이 아닐 수 있다.
-const colors = new Map<string, string[]>([
-  ["e1ed3c45-7dd7-4b17-a1a1-2be2ce9adfce", ["베이지", "옐로우", "핑크", "차콜"]],
-  ["39644be5-8709-4bcc-a28e-57fd3902bf53", ["베이지", "브라운", "핑크", "네이비"]],
-  ["5047062e-0e8e-476c-be72-ea29012289c4", ["카키", "오렌지", "옐로우", "아이보리", "그레이"]],
-  ["88bc61b8-3e71-4d13-8ca3-655694bb7607", ["블루", "핑크"]],
-]);
+import index from "../../../public/product-clothes/index.json" with { type: "json" };
 
-export function saleColors(productId: string) {
-  return colors.get(productId) ?? [];
+const prepared: Record<string, readonly { color: string }[]> = index;
+type Option = { name: string; stock: number; optionId: string };
+type Product = { productId: string; options: readonly Option[]; soldOut?: boolean };
+
+export function hasTryOnColors(productId: string) {
+  return (prepared[productId]?.length ?? 0) > 1;
 }
 
-export function hasSaleColors(productId: string) {
-  return colors.has(productId);
+// 전환 전에는 3D 색상이 있어도 사이즈만 판매한다. 품절도 색상 옵션으로 취급한다.
+export function hasSaleColors(item: Product) {
+  return hasTryOnColors(item.productId) && item.options.some(o => /^.+ [SML]$/.test(o.name));
 }
 
-export function wornOption(productId: string, color: string | null, size: string) {
-  if (!hasSaleColors(productId)) return size;
-  return color && saleColors(productId).includes(color) ? `${color} ${size}` : "";
+function colorOptions(item: Product, size: string) {
+  if (!hasTryOnColors(item.productId) || !/^[SML]$/.test(size)) return [];
+  return item.options.filter(o =>
+    prepared[item.productId].some(({ color }) => o.name === `${color} ${size}`));
+}
+
+export function saleColors(item: Product, size: string) {
+  if (item.soldOut) return [];
+  return colorOptions(item, size).filter(o => o.stock > 0).map(o => o.name.slice(0, -2));
+}
+
+export function wornOption(item: Product, color: string | null, size: string) {
+  if (!hasTryOnColors(item.productId)) return size;
+  if (item.soldOut) return "";
+  if (!hasSaleColors(item)) {
+    return item.options.some(o => o.name === size && o.stock > 0) ? size : "";
+  }
+  return color && saleColors(item, size).includes(color) ? `${color} ${size}` : "";
+}
+
+export function replacementOptions(item: Product, line: { optionId?: string; option: string }) {
+  if (item.soldOut || item.options.some(o => o.optionId === line.optionId)) return [];
+  return colorOptions(item, line.option);
 }

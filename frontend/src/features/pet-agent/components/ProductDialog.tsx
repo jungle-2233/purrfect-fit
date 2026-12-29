@@ -41,7 +41,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
   const { conclusion, recommendedSizeId, size } = useProductConclusion(item, pickedOption?.sizeId);
   const isSized = item.option === "사이즈";
   // 직접 고르기 전에는 살 수 있는 추천 사이즈를, 옵션이 하나뿐이면 그 옵션을 골라 둔다.
-  const needsColor = hasSaleColors(item.productId);
+  const needsColor = hasSaleColors(item);
   const option = pickedOption ?? (needsColor ? undefined : item.options.find(({ sizeId, stock }) =>
     stock > 0 && (item.options.length === 1 || (sizeId !== null && sizeId === recommendedSizeId))));
   const variant = needsColor ? option?.name.match(/^(.+) ([SML])$/) : null;

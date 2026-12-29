@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { wornOption } from "../product/wornOption.ts";
+import { hasSaleColors, replacementOptions, saleColors, wornOption } from "../product/wornOption.ts";
 import { resolveQuickOption } from "./quickAdd.ts";
 import { summarize, updateCart, verifyOrder } from "./cart.ts";
 
@@ -22,7 +22,7 @@ test("착용 색상과 상세 옵션이 일치하고 같은 사이즈도 색상�
     for (const size of ["S", "M", "L"]) {
       let lines = [];
       for (const { color } of colors) {
-        const name = wornOption(productId, color, size);
+        const name = wornOption(item, color, size);
         assert.equal(name, `${color} ${size}`);
         const { optionId } = resolveQuickOption(item, name);
         lines = updateCart(lines, { type: "add", productId, optionId, option: name }, [item]);
@@ -38,5 +38,47 @@ test("착용 색상과 상세 옵션이 일치하고 같은 사이즈도 색상�
     }
   }
   assert.equal(count, 45);
-  assert.equal(wornOption("other", "핑크", "L"), "L");
+  assert.equal(wornOption({ productId: "other", options: [] }, "핑크", "L"), "L");
+});
+
+const productId = Object.keys(clothes).find(id => clothes[id].length > 1);
+const [first, second] = clothes[productId].map(c => c.color);
+const old = { productId, optionId: "old", option: "M", quantity: 2, selected: false };
+function detail(names) {
+  return { productId, choices: names, unitPrice: 10000,
+    options: names.map((name, i) => ({ name, optionId: String(i), stock: 3 })) };
+}
+
+test("전환 전에는 착용 색상과 무관하게 실제 판매 사이즈만 담는다", () => {
+  const item = detail(["S", "M", "L"]);
+  assert.equal(hasSaleColors(item), false);
+  assert.deepEqual(saleColors(item, "M"), []);
+  assert.equal(resolveQuickOption(item, wornOption(item, first, "M")).optionId, "1");
+  item.options[1].stock = 0;
+  assert.equal(wornOption(item, second, "M"), "");
+  assert.deepEqual(replacementOptions(item, old), []);
+});
+
+test("일부 색상이 없거나 품절이어도 사이즈 전용 옵션으로 대체하지 않는다", () => {
+  const item = detail(["M", first + " M", second + " S"]);
+  item.options[1].stock = 0;
+  assert.equal(hasSaleColors(item), true);
+  assert.deepEqual(saleColors(item, "M"), []);
+  for (const color of [first, second, null]) assert.equal(wornOption(item, color, "M"), "");
+  assert.deepEqual(saleColors(item, "S"), [second]);
+});
+
+test("이전 장바구니는 같은 사이즈로만 재선택하고 수량과 체크 상태를 유지한다", () => {
+  const item = detail([first + " M", second + " L", second + " M"]);
+  assert.deepEqual(replacementOptions(item, old), [item.options[0], item.options[2]]);
+  assert.deepEqual(replacementOptions(item, { ...old, optionId: "0" }), []);
+  assert.deepEqual(replacementOptions(item, { ...old, option: first + " M" }), []);
+  const action = { type: "change", line: old, optionId: "2", option: second + " M" };
+  const [changed] = updateCart([old], action, [item]);
+  assert.deepEqual(changed, { ...old, optionId: "2", option: second + " M" });
+  assert.throws(() => updateCart([old, changed], action, [item]), /재고/);
+  const reduced = updateCart([old, changed], { type: "quantity", line: old, delta: -1 }, [item]);
+  const merged = updateCart(reduced, action, [item]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].quantity, 3);
 });
