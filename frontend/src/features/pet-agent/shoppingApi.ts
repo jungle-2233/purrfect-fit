@@ -6,10 +6,12 @@ export function sendShoppingTurn(
   message: string,
   signal: AbortSignal,
   sessionId?: string,
+  selection?: { key: string; productId: string | null },
+  branch = false,
 ) {
   return apiRequest<ShoppingTurnResponse>("/api/pet-agent/turns", {
     method: "POST",
-    body: { petId, message, sessionId },
+    body: { petId, message, sessionId, selection, branch },
     signal,
   });
 }

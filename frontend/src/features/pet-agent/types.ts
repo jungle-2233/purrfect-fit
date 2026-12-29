@@ -51,7 +51,29 @@ export interface ShoppingProduct {
   };
 }
 
+export interface ShoppingRow {
+  notices?: Record<string, string>;
+  selectedOptionId?: string | null;
+  key: string;
+  label: string;
+  cards: (ShoppingProduct & { bucket: RecommendationBucket })[];
+  selectedId: string | null;
+  quantity: number;
+}
+
+export interface Replacement {
+  sourceProductId: string;
+  sourceOptionId: string;
+  productId: string;
+  optionId: string;
+  quantity: number;
+  unitPrice: number;
+  approved: boolean;
+}
+
 export interface ShoppingTurnResponse {
+  replacement?: Replacement | null;
+  table?: ShoppingRow[];
   status: "evaluated" | "clarification";
   petId: string;
   reply: string;
@@ -72,6 +94,7 @@ export interface ChatMessage {
 }
 
 export interface ChatSession {
+  table?: ShoppingRow[];
   sessionId: string;
   petId: string;
   messages: ChatMessage[];

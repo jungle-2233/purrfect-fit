@@ -4,7 +4,8 @@ import { hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entitie
 import { pickWornOption } from "@/entities/product/wornProduct";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
-import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
+import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse } from "../types";
+import { WorkingTable } from "./WorkingTable";
 import { exclusionReason, nextAction } from "../recommendationPanel";
 import { firstPicks, pickable, previewOf } from "../bag";
 import type { Turn } from "../talkStore";
@@ -23,6 +24,9 @@ function emptyText(turn: Turn): string {
 
 interface BagPanelProps {
   wearing: ReturnType<typeof useTryOn> | null;
+  table?: ShoppingRow[];
+  petId?: string;
+  onSelect?: (key: string, productId: string | null, name: string) => void;
   petName: string | null;
   turn: Turn;
   answer: ShoppingTurnResponse | null;
@@ -35,7 +39,7 @@ interface BagPanelProps {
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryOn, foodId, onFeed }: BagPanelProps) {
+export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryOn, foodId, onFeed, table, petId, onSelect }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { open } = useCartDialog();
   const bag = useBagAdd();
@@ -45,8 +49,9 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
   const ids = answer && picked?.answer === answer ? picked.ids : firstPicks(answer);
   const { recommended = [], needsCheck = [], excluded = [] } = answer?.result ?? {};
   const canAdd = pickable({ recommended, needsCheck });
+  const candidates = table?.length ? table.flatMap(row => row.cards.filter(c => c.bucket === "recommended")) : recommended;
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
-  const catalog = useProducts(recommended.map(item => item.productId).filter(hasTryOnColors));
+  const catalog = useProducts(candidates.map(item => item.productId).filter(hasTryOnColors));
   const details = new Map(catalog.products.map(item => [item.productId, item]));
   function selection(item: ShoppingProduct) {
     const id = item.productId;
@@ -111,6 +116,9 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
         {petName ? `${petName}에게 고른 상품` : "고른 상품"}
       </h2>
+      {table?.length && petId && onSelect ? (
+        <WorkingTable rows={table} petId={petId} onSelect={onSelect} previewFor={previewFor} selection={selection} />
+      ) : <>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
         {turn.status === "sending" && !answer ? (
           <div aria-hidden className="space-y-2.5">
@@ -165,6 +173,7 @@ export function BagPanel({ wearing, petName, turn, answer, wornProductId, onTryO
           {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger">{bag.problem}</p>}
         </div>
       )}
+      </>}
     </div>
   );
 }

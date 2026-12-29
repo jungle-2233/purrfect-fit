@@ -1,5 +1,5 @@
 import { getAuthSnapshot, subscribeAuth } from "@/entities/session/sessionStore";
-import type { ChatMessage, ShoppingTurnResponse } from "./types";
+import type { ChatMessage, ShoppingRow, ShoppingTurnResponse } from "./types";
 
 // 대화 화면 밖에 두어, 다른 화면을 보는 동안에도 답을 기다린다. 새로고침하거나 탭을 닫으면 사라진다.
 // 모든 화면이 불러오는 파일이라 서버 호출 코드(api.ts)는 가져오지 않는다.
@@ -18,6 +18,9 @@ export interface Conversation {
 }
 
 interface Talk {
+  table?: ShoppingRow[];
+  selecting?: boolean;
+  queuedSelections?: { key: string; productId: string | null; name: string }[];
   /** 로그인한 사람과 강아지. 다르면 남의 대화이므로 보여 주지 않는다. */
   owner: string | null;
   petId: string | null;
@@ -62,7 +65,7 @@ export function startRequest(): AbortSignal {
 
 export function resetTalk(next: Partial<Talk> = {}) {
   request?.abort();
-  patchTalk({ ...NO_TALK, sessionId: undefined, ...next });
+  patchTalk({ ...NO_TALK, sessionId: undefined, table: undefined, selecting: false, queuedSelections: undefined, ...next });
 }
 
 export function markSending(text: string) {
@@ -74,7 +77,7 @@ export function markSending(text: string) {
 export function stopTurn() {
   if (!isTalkOpen()) return resetTalk();
   request?.abort();
-  patchTalk({ turn: turnBefore });
+  patchTalk({ turn: turnBefore, selecting: false, queuedSelections: undefined });
 }
 
 /** 대화 화면이 뜰 때 부른다. 돌려준 함수는 떠날 때 부른다. */

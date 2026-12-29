@@ -7,11 +7,12 @@ import { ProductDialogButton } from "./ProductDialog";
 
 const ACTION = "min-h-11 flex-1 rounded-full px-3 text-center! text-[14px] font-bold transition";
 
-interface BagRowProps {
+export interface BagRowProps {
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
   variant?: { color: string; size: string; choices: string[]; choose: (color: string) => void };
+  checkNotice?: string;
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
   preview?: { isOn: boolean; label: string; toggle: () => void };
   /** 없으면 고를 수 없는 상품이다 */
@@ -19,9 +20,9 @@ interface BagRowProps {
 }
 
 /** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, preview, pick, variant }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, checkNotice, preview, pick, variant }: BagRowProps) {
   const sizeId = item.size.recommendedSizeId;
-  const notes = cardReasons(item, needsCheck);
+  const notes = checkNotice ? [`확인 필요 · ${checkNotice}`] : cardReasons(item, needsCheck);
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
