@@ -1,13 +1,12 @@
 "use client";
 
-import { useRef, type FormEvent } from "react";
 import Link from "next/link";
 import { useOnboardingFlow } from "../hooks/useOnboardingFlow";
 import { useScreenTransition } from "../hooks/useScreenTransition";
 import { buildClosingCopy, getDisplayPetName } from "../onboardingModel";
 import type { OnboardingClosingCopy } from "../types";
 import { FocusStack } from "./FocusStack";
-import { NeedCards } from "./NeedCards";
+import { NameStep } from "./NameStep";
 import styles from "./onboarding.module.css";
 import { PawGradientMark } from "./PawGradientMark";
 import { PhotoFirstStep } from "./PhotoFirstStep";
@@ -45,7 +44,7 @@ export function OnboardingFlow({ order }: { order?: string }) {
       </div>
 
       <PawGradientMark
-        tone={flow.screen === "photo-first" ? "photo" : flow.auraTone}
+        tone={flow.screen === "photo-first" ? "photo" : draft.activeSection === "allergy" ? "allergy" : "default"}
         isLoading={flow.isSaving}
       />
 
@@ -59,14 +58,15 @@ export function OnboardingFlow({ order }: { order?: string }) {
             photos={flow.photos}
             onBackToName={() => flow.goToScreen("name")}
             onConfirmPhoto={flow.confirmPhotoAndContinue}
-            onSkipPhoto={flow.skipPhotoFirst}
           />
         )}
 
         {screen === "name" && (
           <NameStep
             name={draft.name}
+            breed={draft.breed}
             onChangeName={flow.updateName}
+            onChangeBreed={flow.updateBreed}
             onSubmit={flow.submitName}
           />
         )}
@@ -75,36 +75,22 @@ export function OnboardingFlow({ order }: { order?: string }) {
           <BridgeStep petName={petName} onSkipNow={flow.skipBridgeNow} />
         )}
 
-        {screen === "needs" && (
-          <NeedCards
-            selectedNeeds={draft.needs}
-            showPhotoCard={!draft.photoConfirmed}
-            onToggleNeed={flow.toggleNeed}
-            onBack={() => flow.goToScreen("photo-first")}
-            onContinue={flow.enterStack}
-            saveError={saveError}
-            onSkipToDone={flow.finishAll}
-          />
-        )}
-
         {screen === "stack" && (
           <FocusStack
             draft={draft}
-            photos={flow.photos}
+            askedSections={flow.askedSections}
+            isBusy={flow.isSaving || flow.photos.isLoading}
             saveError={saveError}
-            onBackToNeeds={() => flow.goToScreen("needs")}
+            onBackToPhoto={() => flow.goToScreen("photo-first")}
             onSelectSection={flow.selectSection}
             onFinishSection={flow.finishSection}
-            onSkipPhoto={flow.skipPhotoSection}
             onPickSizeTier={flow.pickSizeTier}
-            onChangeExactKg={flow.changeExactKg}
-            onClearSize={flow.clearSize}
+            onChangeWeight={flow.changeWeight}
             onToggleIngredient={flow.toggleIngredient}
             onAddCustomIngredient={flow.addCustomIngredient}
             onRemoveCustomIngredient={flow.removeCustomIngredient}
             onSetAllergyChoice={flow.setAllergyChoice}
             onChangeDiscomfortNote={flow.changeDiscomfortNote}
-            onFinishAll={flow.finishAll}
           />
         )}
 
@@ -113,65 +99,6 @@ export function OnboardingFlow({ order }: { order?: string }) {
         )}
       </div>
     </main>
-  );
-}
-
-function NameStep({
-  name,
-  onChangeName,
-  onSubmit,
-}: {
-  name: string;
-  onChangeName: (value: string) => void;
-  onSubmit: () => void;
-}) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const canSubmit = name.trim().length > 0;
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const domValue = inputRef.current?.value ?? name;
-    if (!domValue.trim()) return;
-    if (domValue !== name) {
-      onChangeName(domValue);
-    }
-    onSubmit();
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="text-center">
-      <div className="text-[26px] font-black leading-[1.42] tracking-[-0.04em] text-foreground sm:text-[34px]">
-        우리 아이 이름은
-        <br />
-        <input
-          ref={inputRef}
-          type="text"
-          value={name}
-          maxLength={16}
-          autoFocus
-          autoComplete="off"
-          placeholder="콩이"
-          aria-label="우리 아이 이름"
-          onChange={(event) => onChangeName(event.target.value)}
-          className="mx-1 inline-block w-[130px] border-b-[2.5px] border-foreground bg-transparent px-1 pb-0.5 text-center text-brand placeholder:font-bold placeholder:text-[#d5c9c1] focus:border-[#c47d54] focus:outline-none sm:w-[172px]"
-        />
-        이에요.
-      </div>
-
-      <div className="mt-7 flex items-center justify-center">
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className={`h-[46px] rounded-full px-6 text-[14px] font-bold transition ${
-            canSubmit
-              ? "cursor-pointer bg-brand text-white hover:bg-brand-hover"
-              : "cursor-not-allowed bg-surface-muted text-foreground-muted/60"
-          }`}
-        >
-          다음
-        </button>
-      </div>
-    </form>
   );
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { makeCustomDogEarly, readPhotoEarly } from "@/entities/pet/customDog";
-import { isFrontMissing } from "@/entities/pet/images";
+import { imageUrlOf, isFrontMissing } from "@/entities/pet/images";
 import type { PetImage, PetImageAngle } from "@/entities/pet/types";
 import { checkPhoto, shrinkPhoto } from "@/lib/photo";
 
@@ -12,12 +12,14 @@ export type PetPhotos = ReturnType<typeof usePetPhotos>;
  * 방향별 사진을 고르고 지운다. 사진 목록은 부르는 쪽이 갖고, 바뀔 때 onChange로 알린다(지우면 null).
  * isLocked면 사진을 바꿀 수 없다. 저장하는 동안 쓴다.
  * 바뀔 때마다 그 사진들로 3D를 미리 만들게 한다. weightKg는 아는 몸무게다. 모르면 null이고, 저장할 때 더한다.
+ * isFrontRequired면 사진이 한 장도 없을 때도 정면을 넣으라고 알린다.
  */
 export function usePetPhotos(
   images: PetImage[],
   isLocked: boolean,
   onChange: (angle: PetImageAngle, imageUrl: string | null) => void,
   weightKg: number | null = null,
+  isFrontRequired = false,
 ) {
   const [errors, setErrors] = useState<ByAngle<string>>({});
   const [loading, setLoading] = useState<ByAngle<boolean>>({});
@@ -61,7 +63,7 @@ export function usePetPhotos(
     } else setErrors((current) => ({ ...current, [angle]: "사진을 읽지 못했어요. 다른 사진을 골라 주세요." }));
   }
 
-  const needsFront = isFrontMissing(images);
+  const needsFront = isFrontRequired ? imageUrlOf(images, "front") === null : isFrontMissing(images);
 
   return {
     images,
@@ -76,7 +78,7 @@ export function usePetPhotos(
       isPicked.current = true;
       onChange(angle, null);
     },
-    /** 정면 없이 다른 방향만 있으면 알리고 false를 돌려준다. */
+    /** 필요한 정면이 없으면 알리고 false를 돌려준다. */
     checkFront(): boolean {
       setIsFrontAsked(true);
       if (needsFront) setErrors((current) => ({ ...current, front: undefined })); // 앞선 오류가 이 안내를 가리지 않게 한다.

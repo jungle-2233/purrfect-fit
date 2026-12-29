@@ -10,10 +10,9 @@ interface PhotoFirstStepProps {
   photos: PetPhotos;
   onBackToName: () => void;
   onConfirmPhoto: () => void;
-  onSkipPhoto: () => void;
 }
 
-export function PhotoFirstStep({ petName, photos, onBackToName, onConfirmPhoto, onSkipPhoto }: PhotoFirstStepProps) {
+export function PhotoFirstStep({ petName, photos, onBackToName, onConfirmPhoto }: PhotoFirstStepProps) {
   const hasFront = imageUrlOf(photos.images, "front") !== null;
 
   return (
@@ -23,15 +22,15 @@ export function PhotoFirstStep({ petName, photos, onBackToName, onConfirmPhoto, 
         onClick={onBackToName}
         className="mb-3 cursor-pointer text-[13px] font-semibold text-foreground-muted/70 transition hover:text-foreground"
       >
-        ‹ 이름 수정
+        ‹ 이름 · 품종 수정
       </button>
       <h1 className="text-[25px] font-black leading-[1.3] tracking-[-0.035em] text-foreground sm:text-[29px]">
-        {hasFront ? "얼굴과 몸이 잘 보이나요?" : `${petName} 사진도 올려줄래요?`}
+        {hasFront ? "얼굴과 몸이 잘 보이나요?" : `${petName} 정면 사진을 올려주세요`}
       </h1>
       <p className="mt-2 text-[14.5px] leading-[1.5] text-foreground-muted">
         {hasFront
           ? "괜찮으면 이 사진으로 3D 모습 만들기를 먼저 시작할게요."
-          : "다음 정보를 고르는 동안 3D 모습을 미리 만들고 있을게요."}
+          : "정면 사진 한 장은 꼭 필요해요. 다음 정보를 적는 동안 3D 모습을 미리 만들고 있을게요."}
       </p>
 
       <div className="mx-auto mt-6 max-w-[560px] rounded-[18px] border-[1.5px] border-surface-border bg-white/90 p-4 sm:p-5">
@@ -71,24 +70,14 @@ export function PhotoFirstStep({ petName, photos, onBackToName, onConfirmPhoto, 
       )}
 
       <div className="mt-5">
-        {photos.images.length > 0 || photos.isLoading ? (
-          <button
-            type="button"
-            onClick={onConfirmPhoto}
-            disabled={photos.isLoading}
-            className="h-[46px] cursor-pointer rounded-full bg-brand px-6 text-[14px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
-          >
-            이 사진으로 할게요
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onSkipPhoto}
-            className="cursor-pointer text-[13.5px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 transition hover:text-foreground hover:decoration-foreground"
-          >
-            지금 사진이 없어요
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onConfirmPhoto}
+          disabled={photos.isLoading}
+          className="h-[46px] cursor-pointer rounded-full bg-brand px-6 text-[14px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
+        >
+          {hasFront ? "이 사진으로 할게요" : "다음"}
+        </button>
       </div>
     </div>
   );

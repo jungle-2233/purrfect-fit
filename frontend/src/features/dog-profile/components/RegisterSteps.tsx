@@ -13,7 +13,6 @@ export function RegisterSteps({ profile, menu }: { profile: ReturnType<typeof us
   const [step, setStep] = useState(1);
   const progress = useRef<HTMLParagraphElement>(null);
   const isLast = step === steps.length;
-  const isLastEmpty = form.images.length === 0 && ![form.neckCm, form.chestCm, form.backCm, form.weightKg].some((text) => text.trim());
 
   function goTo(next: number) {
     setStep(next);
@@ -42,12 +41,12 @@ export function RegisterSteps({ profile, menu }: { profile: ReturnType<typeof us
             ))}
           </div>
           <div className="grid gap-4">
-            {step === 1 && <BasicInfoCard form={form} errors={errors} setField={setField} />}
+            {step === 1 && <BasicInfoCard form={form} errors={errors} setField={setField} isNew />}
             {step === 2 && <AllergyCard form={form} errors={errors} setField={setField} />}
             {isLast && (
               <>
                 <PhotoCard photos={photos} />
-                <MeasureCard form={form} errors={errors} setField={setField} />
+                <MeasureCard form={form} errors={errors} setField={setField} isNew />
               </>
             )}
           </div>
@@ -65,7 +64,7 @@ export function RegisterSteps({ profile, menu }: { profile: ReturnType<typeof us
               }}
               className="h-14 flex-1 cursor-pointer rounded-[18px] bg-(--brand) font-bold text-white disabled:opacity-60"
             >
-              {!isLast ? "다음" : status === "saving" ? "저장하는 중" : isLastEmpty ? "건너뛰고 저장하기" : "저장하기"}
+              {!isLast ? "다음" : status === "saving" ? "저장하는 중" : "저장하기"}
             </button>
           </div>
           <div className="mt-2 text-center text-[13px]">

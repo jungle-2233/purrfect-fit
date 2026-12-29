@@ -20,6 +20,11 @@ test("모르는 치수는 0이 아니라 null로 저장한다", () => {
   assert.equal(toProfile(kong, null, today).chestCm, null);
 });
 
+test("처음 등록할 때만 몸무게가 꼭 필요하다", () => {
+  assert.deepEqual(Object.keys(validate(kong, today, true)), ["weightKg"]);
+  assert.deepEqual(validate({ ...kong, weightKg: "4.25" }, today, true), {});
+});
+
 test("0, 음수, 글자는 치수로 받지 않는다", () => {
   for (const chestCm of ["0", "-3", "abc", "1e3", "38cm"]) {
     assert.ok(validate({ ...kong, chestCm }, today).chestCm, chestCm);

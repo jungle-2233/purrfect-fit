@@ -23,6 +23,7 @@ function emptyText(turn: Turn): string {
 }
 
 interface BagPanelProps {
+  selectionNotice?: string | null;
   onSelect: (selection: TableSelection) => void;
   onApprove: () => void;
   wearing: ReturnType<typeof useTryOn> | null;
@@ -74,7 +75,7 @@ function StockRows({ stock, answer, onApprove, previewFor }: {
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove }: BagPanelProps) {
+export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove, selectionNotice }: BagPanelProps) {
   const [picked, setPicked] = useState<{ answer: ShoppingTurnResponse; ids: string[] } | null>(null);
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
@@ -154,6 +155,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   };
   const row = (item: ShoppingProduct) => ({
     item, petId: answer!.petId, preview: previewFor(item),
+    fitting: wearing?.productId === item.productId && table.some(r => r.fittings?.[item.productId])
+      ? wearing.sizeText?.short : undefined,
     pick: canAdd.includes(item) ? { isPicked: ids.includes(item.productId), toggle: () => toggle(item.productId) } : undefined,
   });
 
@@ -162,6 +165,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
         {petName ? `${petName} 맞춤 추천` : "맞춤 추천"}
       </h2>
+      {selectionNotice && <p role="status" className="text-[13px] text-foreground-muted">{selectionNotice}</p>}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scroll-fade">
         {stockNeedsAllergy && allergyNotice}
         {stock && answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}

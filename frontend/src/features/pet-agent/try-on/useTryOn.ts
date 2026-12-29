@@ -10,7 +10,8 @@ import {
   wearProduct,
 } from "@/entities/product/wornProduct";
 import { fetchProductClothes } from "./api";
-import { sizeText } from "./sizeText";
+import type { ShoppingRow } from "../types";
+import { fittingText, sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
 import { askVerdict, lastVerdict } from "./verdicts";
 
@@ -21,8 +22,10 @@ const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요";
 const VERDICT_WAIT_MS = 2_000; // 이만큼 기다려도 사이즈 판정이 없으면 먼저 입힌다
 
 /** 입혀보기로 고른 상품의 3D 옷과 지금 고른 색상·사이즈. 처음 사이즈는 상품 상세와 같은 판정으로 고른다. */
-export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
+export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: ShoppingRow[]) {
   const productId = useWornProduct();
+  const row = table?.find(r => productId && r.fittings?.[productId]);
+  const fitting = productId ? row?.fittings?.[productId] : undefined;
   const [state, dispatch] = useReducer(tryOnReducer, NOTHING_WORN);
   const [shown, setShown] = useState<DogOutfit | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -57,6 +60,10 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
   const dog = profile.status === "ready" ? profile.dog : null;
   useEffect(() => {
     if (productId === null || isProfileLoading) return;
+    if (fitting) {
+      dispatch({ type: "verdict", productId, verdict: fitting });
+      return;
+    }
     let ignore = false;
     const follow = (verdict: ProductSizeVerdict | null) => {
       if (!ignore) dispatch({ type: "verdict", productId, verdict });
@@ -68,7 +75,7 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
     return () => {
       ignore = true;
     };
-  }, [productId, isProfileLoading, dog]);
+  }, [productId, isProfileLoading, dog, fitting]);
 
   const worn = productId === null ? null : state.worn;
   const wearing = useMemo(() => wearingOf(worn), [worn]);
@@ -88,7 +95,9 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>) {
     color: cloth?.color ?? null,
     verdict,
     /** 추천 사이즈 안내 */
-    sizeText: sizeText(verdict),
+    sizeText: fitting && sizeLabel && isWorn
+      ? fittingText(fitting, sizeLabel, row?.chestCm, row?.previousChest)
+      : sizeText(verdict),
     /** 고른 옷을 아직 불러오는 중인지. 그동안 outfit은 앞에 입은 옷이다. */
     isLoading: productId !== null && worn?.productId !== productId,
     /** 옷을 불러오거나 입히는 중인지. 처음 입히면 몇 초 걸린다. */

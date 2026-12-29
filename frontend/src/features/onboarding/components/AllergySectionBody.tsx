@@ -4,28 +4,31 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { DEFAULT_INGREDIENTS } from "../onboardingModel";
 import type { OnboardingAllergyChoice, OnboardingDraft } from "../types";
+import { SectionFooter } from "./SectionFooter";
 
 interface AllergySectionProps {
   draft: OnboardingDraft;
   isLast: boolean;
+  isBusy: boolean;
+  error: string | null;
   onToggleIngredient: (ingredient: string) => void;
   onAddCustomIngredient: (ingredient: string) => void;
   onRemoveCustomIngredient: (ingredient: string) => void;
   onSetChoice: (choice: OnboardingAllergyChoice) => void;
   onChangeNote: (note: string) => void;
-  onSkip: () => void;
   onNext: () => void;
 }
 
 export function AllergySectionBody({
   draft,
   isLast,
+  isBusy,
+  error,
   onToggleIngredient,
   onAddCustomIngredient,
   onRemoveCustomIngredient,
   onSetChoice,
   onChangeNote,
-  onSkip,
   onNext,
 }: AllergySectionProps) {
   const [customInput, setCustomInput] = useState("");
@@ -41,7 +44,7 @@ export function AllergySectionBody({
   return (
     <div>
       <div className="mb-2 flex items-center justify-between text-[12px] font-extrabold text-foreground-muted">
-        <span>피하는 재료</span>
+        <span>피하는 재료 (필수)</span>
         <span className="font-semibold text-foreground-muted/70">복수 선택</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -128,7 +131,7 @@ export function AllergySectionBody({
       <div className="mt-5 border-t border-[#f0eae5] pt-4">
         <div className="mb-1.5 flex items-center justify-between text-[12px] font-extrabold text-foreground-muted">
           <span>먹고 불편했던 점 (선택)</span>
-          <span className="font-medium text-foreground-muted/70">편하게 적어주세요</span>
+          <span className="font-medium text-foreground-muted/70">아직은 저장되지 않아요</span>
         </div>
         <input
           type="text"
@@ -139,22 +142,7 @@ export function AllergySectionBody({
         />
       </div>
 
-      <div className="mt-[18px] flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onSkip}
-          className="cursor-pointer text-[13px] font-semibold text-foreground-muted underline decoration-[#d8cdc5] underline-offset-4 hover:text-foreground"
-        >
-          건너뛰기
-        </button>
-        <button
-          type="button"
-          onClick={onNext}
-          className="h-[38px] cursor-pointer rounded-full bg-foreground px-[18px] text-[13px] font-bold text-white transition hover:bg-brand"
-        >
-          {isLast ? "완료하기" : "다음 항목 ›"}
-        </button>
-      </div>
+      <SectionFooter id="onboarding-allergy-error" error={error} isLast={isLast} isBusy={isBusy} onNext={onNext} />
     </div>
   );
 }
