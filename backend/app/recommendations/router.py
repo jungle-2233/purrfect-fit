@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from psycopg import Error as PostgresError
 from pydantic_ai.conversation_store import ConversationConflict
 from sqlalchemy.exc import SQLAlchemyError
@@ -32,18 +33,22 @@ agent_router = APIRouter(
 )
 
 
-@agent_router.post("/turns")
+@agent_router.post("/turns", response_model=ShoppingTurnResponse)
 async def send_shopping_turn(
     payload: ShoppingTurnRequest, user_id: CurrentUserId
-) -> ShoppingTurnResponse:
+) -> ShoppingTurnResponse | JSONResponse:
     try:
         return await run_shopping_turn(user_id, payload)
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (AiCallError, PostgresError, SQLAlchemyError) as error:
-        raise HTTPException(
-            503, "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요."
-        ) from error
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+                "code": error.code if isinstance(error, AiCallError) else "database_error",
+            },
+        )
 
 
 @agent_router.get("/sessions/{session_id}")

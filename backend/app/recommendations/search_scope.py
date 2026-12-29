@@ -246,9 +246,11 @@ def _apply_conditions(
                 return "기존 예산을 바꾸시려면 새 요청으로 알려 주세요."
             scope.budget = amount
             continue
+        # 원문 인용은 prepare_search에서 검증한다. 제외와 그레인프리만 표현까지 대조한다.
+        needs_evidence = condition.negated or code == "grain_free"
         if (
             condition.kind == "product_tag" and code in PRODUCT_TAGS
-            and _has_tag_evidence(code, condition.quote)
+            and (not needs_evidence or _has_tag_evidence(code, condition.quote))
         ):
             if condition.priority == "preferred" and not (
                 condition.quote.endswith(("만", "필수"))

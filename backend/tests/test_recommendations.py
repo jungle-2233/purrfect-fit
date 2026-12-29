@@ -993,6 +993,38 @@ def test_explicit_wearing_constraint_keeps_budget_and_other_exclusions(code, neg
     assert "후드" in prepare_search(extra, request, SearchState()).unresolved_constraint
 
 
+@pytest.mark.parametrize(("category", "noun", "quote", "code"), [
+    ("clothes", "옷", "다리 안 끼우는", "no_leg_insertion"),
+    ("snack", "간식", "훈련용", "training_treat"),
+])
+def test_positive_tag_accepts_paraphrase_only_from_message(category, noun, quote, code):
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", f"{quote} {noun} 찾아줘", set(),
+                                {category: noun})
+    request = SearchRequest(
+        category={"code": category, "quote": noun},
+        conditions=[clothing_tag(code, quote, negated=False)],
+    )
+    state = prepare_search(context, request, SearchState())
+    assert not state.unresolved_constraint
+    assert state.scope.traits == {code: True}
+
+    with pytest.raises(agent.SearchArgumentError):
+        prepare_search(replace(context, message=f"{noun} 찾아줘"), request, SearchState())
+
+
+@pytest.mark.parametrize(("code", "negated"), [
+    ("grain_free", False), ("rustling", True), ("unknown_tag", False),
+])
+def test_sensitive_or_unknown_tag_rejects_unrelated_quote(code, negated):
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "부드러운 간식", set(),
+                                {"snack": "간식"})
+    request = SearchRequest(
+        category={"code": "snack", "quote": "간식"},
+        conditions=[clothing_tag(code, "부드러운", negated=negated)],
+    )
+    assert prepare_search(context, request, SearchState()).unresolved_constraint
+
+
 def test_absence_tag_only_covers_its_own_required_condition():
     quote = "곡물 없는"
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "곡물 없는 간식", set(),
@@ -1137,6 +1169,32 @@ def test_explicit_category_does_not_require_situation_evidence(follow_up_chat, q
     turn(f"{query} 찾아줘", category={"code": "clothes", "quote": query},
          proposed_query=query)
     assert calls == [(pet_id, "general", "" if query == "옷" else query)]
+
+
+@pytest.mark.parametrize("code", [
+    "rate_limited", "timeout", "unconfigured", "provider_error", "validation_error",
+    "database_error",
+])
+def test_turn_failure_separates_screen_message_from_code(client, monkeypatch, code):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core.ai import AiCallError
+    from app.recommendations import router
+
+    async def fail(user_id, payload):
+        if code == "database_error":
+            raise SQLAlchemyError("내부 DB 정보")
+        raise AiCallError(code, "내부 제공자 정보")
+
+    monkeypatch.setattr(router, "run_shopping_turn", fail)
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": str(uuid4()), "message": "옷 찾아줘",
+    })
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "지금은 추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+        "code": code,
+    }
 
 
 def test_tool_limit_does_not_save_a_partial_turn(client, db, monkeypatch):
