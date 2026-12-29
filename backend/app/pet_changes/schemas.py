@@ -70,3 +70,48 @@ class SaveResult(ApiModel):
 class VoidInput(StrictModel):
     session_id: UUID
     release_allergy: bool = False  # 보호자가 알레르기 제한 풀기를 직접 확인했을 때만 true
+
+
+RecheckVerdict = Literal[
+    "safe", "has", "fit", "ambiguous", "unfit", "unknown", "not_applicable"
+]
+
+
+class RecheckTarget(StrictModel):
+    product_id: UUID
+    option_id: UUID
+
+
+class RecheckInput(StrictModel):
+    # 빠뜨리면 저장 전 알레르기를 놓치므로 꼭 보내게 한다. 대화가 없을 때만 null
+    session_id: UUID | None
+    items: Annotated[list[RecheckTarget], Field(max_length=100)] = []
+    purchases: Literal["food", "clothes"] | None = None
+
+
+class RecheckItem(ApiModel):
+    product_id: UUID
+    option_id: UUID
+    name: str | None  # 산 상품은 살 때의 이름. 판매하지 않는 장바구니 상품은 null
+    purchased_on: date | None  # 구매 이력에만 있다
+    verdict: RecheckVerdict
+    reason: str
+
+
+class RecheckBasis(ApiModel):
+    """판정에 쓴 강아지 정보"""
+
+    allergy_status: Literal["none", "has", "unknown"]
+    allergies: list[str]
+    neck_cm: float | None
+    chest_cm: float | None
+    back_cm: float | None
+    unsaved: list[Kind]  # 아직 프로필에 저장하지 않은 변화
+    remeasure: list[Measurement]  # 있으면 사이즈 판정이 옛 치수로 나온 것이다
+
+
+class RecheckRead(ApiModel):
+    items: list[RecheckItem]  # 보낸 순서 그대로
+    purchases: list[RecheckItem]  # 문제가 있는 것부터, 같으면 최근에 산 것부터
+    unchecked_count: int  # 개수 제한 때문에 확인하지 않은 구매 상품. 0이 아니면 꼭 알린다
+    basis: RecheckBasis

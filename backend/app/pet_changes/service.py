@@ -50,7 +50,9 @@ def effective_pet(
     return pet.model_copy(update=measures)
 
 
-def read_changes(db: Session, user_id: UUID, pet_id: UUID, session_id: UUID) -> ChangesRead:
+def read_changes(
+    db: Session, user_id: UUID, pet_id: UUID, session_id: UUID | None
+) -> ChangesRead:
     """이 대화에서 말한 변화와, 전에 저장한 변화."""
     pet = pets.get_pet(db, user_id, pet_id)
     rows = _live(db, pet_id, session_id)
@@ -148,14 +150,14 @@ def _lock(db: Session, user_id: UUID, pet_id: UUID) -> None:
     db.execute(select(Pet.id).where(Pet.id == pet_id).with_for_update())
 
 
-def _visible(session_id: UUID) -> ColumnElement[bool]:
+def _visible(session_id: UUID | None) -> ColumnElement[bool]:
     return and_(
         PetChange.voided_at.is_(None),
         or_(PetChange.session_id == session_id, PetChange.saved_at.is_not(None)),
     )
 
 
-def _live(db: Session, pet_id: UUID, session_id: UUID) -> list[PetChange]:
+def _live(db: Session, pet_id: UUID, session_id: UUID | None) -> list[PetChange]:
     query = select(PetChange).where(PetChange.pet_id == pet_id, _visible(session_id))
     return list(db.scalars(query.order_by(PetChange.created_at, PetChange.id)))
 
