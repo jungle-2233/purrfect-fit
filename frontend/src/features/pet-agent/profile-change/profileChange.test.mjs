@@ -32,6 +32,8 @@ const { createChangesStore, pickedOf } = await import("./changesStore.ts");
 const { titleOf } = await import("./changeText.ts");
 const { checkMeasure } = await import("./checkMeasure.ts");
 const { ChangeRow } = await import("./ChangeRow.tsx");
+const { allergyKeyOf, checkPurchases } = await import("./purchaseCheck.ts");
+const { PurchaseCard } = await import("./PurchaseAlert.tsx");
 
 const TALK = { petId: "kong", sessionId: "talk" };
 const row = (changeId, values) => ({
@@ -198,4 +200,35 @@ test("저장하지 못한 줄은 이유와 함께 이번 대화에는 계속 쓰
   assert.match(saved, /저장됨/);
   assert.match(saved, /href="\/dog-profile"/); // 저장한 알레르기는 카드에서 풀 수 없다
   assert.doesNotMatch(saved, /checkbox|잘못 말했어요/);
+});
+
+const bought = (name, verdict, reason) => ({ productId: name, optionId: "o", name, purchasedOn: "2026-12-01", verdict, reason });
+const NONE = { risky: [], unknown: [], uncheckedCount: 0 };
+const cardOf = (check) => renderToStaticMarkup(createElement(PurchaseCard, { check, isBusy: false, onRetry() {} }));
+
+test("새 알레르기가 생기거나 취소될 때만 지난 구매를 다시 확인한다", async () => {
+  const keyOf = (...found) => open(found).then((store) => allergyKeyOf(store.getState().rows));
+  assert.equal(await keyOf(loss), ""); // 알레르기가 없으면 확인하지 않는다
+  assert.equal(await keyOf({ ...chicken, sessionId: "old", isSaved: true }), ""); // 전에 다른 대화에서 말했다
+  assert.equal(await keyOf(chicken), "닭"); // 저장하기 전에도 확인한다
+  assert.equal(await keyOf(loss, chest, { ...chicken, isSaved: true }), "닭"); // 저장하거나 다른 말을 해도 그대로다
+  assert.notEqual(await keyOf(chicken, row("b", { name: "소" })), "닭");
+});
+
+test("대화 번호로 최근 먹거리를 확인하고 문제와 확인 필요를 나눈다", async () => {
+  const wise = bought("와이즈테일", "has", "알레르기 원료 포함: 닭");
+  const mystery = bought("간식", "unknown", "상품 원료 정보를 확인할 수 없습니다.");
+  answers.push([200, { purchases: [wise, mystery, bought("연어", "safe", "없음")], uncheckedCount: 3 }]);
+  const check = await checkPurchases(TALK, new AbortController().signal);
+  assert.deepEqual(calls, [{ to: "POST /api/pets/kong/recheck", body: { sessionId: "talk", purchases: "food" } }]);
+  assert.deepEqual(check, { risky: [wise], unknown: [mystery], uncheckedCount: 3 });
+  assert.match(cardOf(check), /알레르기 원료 있음.*와이즈테일.*12월 1일에 샀어요.*포함: 닭.*확인 필요.*간식.*3개는 확인하지 못했어요/);
+});
+
+test("조회 실패는 알리고, 문제가 없으면 카드를 띄우지 않는다", async () => {
+  answers.push([503, { detail: "잠시 후" }]);
+  await assert.rejects(checkPurchases(TALK, new AbortController().signal));
+  assert.match(cardOf("failed"), /지난 구매를 확인하지 못했어요.*다시 확인/);
+  assert.equal(cardOf(NONE), "");
+  assert.match(cardOf({ ...NONE, uncheckedCount: 1 }), /1개는 확인하지 못했어요/); // 다 확인하지 못했으면 문제없음이 아니다
 });
