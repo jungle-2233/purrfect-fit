@@ -217,7 +217,7 @@ def test_weight_change_blocks_old_clothing_verdict_even_if_model_skips_question(
     )
     state = agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩"))
     turn = agent.ShoppingTurn(context, state, 0, stock=stock)
-    turn.answer = agent.TurnDraft("", result=agent.RecommendationResultView())
+    turn.search.answer = agent.TurnDraft("", result=agent.RecommendationResultView())
     output = agent.ShoppingAnswer(action="results", reply="맞는 패딩이 없어요.")
     answer = agent._finish_turn(turn, output)
     assert answer.result is None and "가슴둘레" in answer.reply
@@ -241,13 +241,45 @@ def test_progress_counts_only_observed_recommendations_by_item(db, dog, monkeypa
     turn = agent.ShoppingTurn(context, agent.SearchState(), 0, on_progress=progress.append)
     for category, query in [("clothes", "패딩"), ("food", ""), ("living", "담요"), ("toy", "")]:
         scope = agent.SearchScope(category_code=category, query=query)
-        asyncio.run(agent._observe_search(turn, scope))
+        asyncio.run(agent._observe_search(turn, turn.search, scope))
 
     assert progress == [
         {"kind": "catalogChecked", "target": "패딩", "count": 3},
         {"kind": "catalogChecked", "target": "사료", "count": 2},
         {"kind": "catalogChecked", "target": "담요", "count": 1},
     ]
+
+
+def test_previous_chest_preview_never_authorizes_stock_replacement(db, dog, monkeypatch):
+    from app.pet_changes.schemas import ChangeInput
+    from app.recommendations import agent
+
+    original = product_option(db, "품절 조끼", category="clothes", chest=44, stock=0)
+    vest = product_option(db, "새 조끼", category="clothes", chest=44)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    session_id = uuid4()
+    stock = agent.StockSearch(product_id=original.product_id, option_id=original.id, quantity=1)
+    cards = agent._read_stock_cards(dog.user_id, dog.id, stock)
+    assert cards[0].product.product_id == vest.product_id
+    stock.remember_cards(cards)
+    agent._propose_replacement(stock, cards[0], 0)
+
+    agent._record_changes(dog.user_id, dog.id, session_id, [
+        ChangeInput(session_id=session_id, kind="weight_loss", quote="살 빠졌어"),
+    ], None)
+    pet, categories, _, previous = agent._read_shopping_context(
+        dog.user_id, dog.id, session_id, stock,
+    )
+    assert previous == 40 and pet.chest_cm is None and stock.chest_cm is None
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "응", set(), categories,
+                                session_pet=pet, previous_chest_cm=previous)
+    scope = agent.SearchScope(category_code="clothes", query="조끼")
+    preview = agent._read_shopping_result(context, scope, None)
+    assert any(card.product_id == vest.product_id for card in preview.needs_check)
+    assert not preview.recommended
+
+    agent._stock_reply(context, stock, agent.ShoppingAnswer(action="reply", stock_action="accept"))
+    assert not stock.approved and not stock.approval_id and not stock.proposed
 
 
 def test_no_search_or_detail_round_trip_for_unmeasured_size(monkeypatch):
@@ -261,7 +293,7 @@ def test_no_search_or_detail_round_trip_for_unmeasured_size(monkeypatch):
     scope = agent.SearchScope(category_code="clothes", query="패딩")
     turn = agent.ShoppingTurn(context, agent.SearchState(scope=scope), 0, stock=stock,
                               on_progress=lambda _: pytest.fail("미조회 진행 표시"))
-    observed = asyncio.run(agent._observe_search(turn, scope))
+    observed = asyncio.run(agent._observe_search(turn, turn.search, scope))
     assert observed["missing"] == "chest_cm" and turn.state.scope == scope
 
 
@@ -300,6 +332,182 @@ def test_measured_chest_only_applies_to_current_search(db, dog, monkeypatch):
 
 def record_changes(*changes):
     return ModelResponse(parts=[ToolCallPart("record_pet_changes", {"changes": list(changes)})])
+
+
+def test_required_ingredient_uses_verified_ingredients_and_keeps_exclusions(db, dog):
+    from app.recommendations import agent
+
+    salmon = product_option(db, "전연령 사료")
+    product_option(db, "전연령 연어맛 사료", ingredient="chicken")
+    product_option(db, "전연령 연어맛 사료 원료 불명", ingredient=None)
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "연어 사료", set(), {"food": "사료"})
+    request = agent.SearchRequest(category={"code": "food", "quote": "사료"}, conditions=[{
+        "kind": "ingredient", "priority": "required", "negated": False,
+        "value": "연어", "quote": "연어",
+    }])
+    previous = agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="조끼"))
+    state = agent.prepare_search(context, request, previous)
+    assert not state.unresolved_constraint
+    result = agent.evaluate_shopping_turn(db, dog.user_id, dog.id, state.scope)
+    assert [item.product_id for item in result.recommended] == [salmon.product_id]
+
+    state.scope.excluded_ingredients = ["연어"]
+    result = agent.evaluate_shopping_turn(db, dog.user_id, dog.id, state.scope)
+    assert not result.recommended
+
+
+@pytest.mark.parametrize(("measure", "explicit", "ask_only"), [
+    (False, True, False), (True, True, False), (True, False, False), (True, False, True),
+])
+def test_independent_items_keep_separate_budgets_and_resume_measurement(
+    db, dog, monkeypatch, measure, explicit, ask_only,
+):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    coat = product_option(db, "패딩", category="clothes", chest=42, price=18000)
+    food = product_option(db, "전연령 사료", price=28000)
+    extra_food = [product_option(db, f"사료 {i}", price=27000) for i in range(2)]
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    message = "패딩 2만원, 사료 3만원 이내로 찾아줘"
+    if measure:
+        message = "살 빠졌어. " + message
+    first = True
+
+    def respond(messages, info):
+        if not any(isinstance(part, ToolReturnPart) and part.tool_name == "search_products"
+                   for part in messages[-1].parts):
+            if not first:
+                change = record_changes({"kind": "chest_cm", "quote": "38cm", "value": 38,
+                                         "answers_current_measurement": True})
+                change.parts.append(ToolCallPart("search_products", {}))
+                return change
+            parts = []
+            for item, code, price in [("패딩", "clothes", 2), ("사료", "food", 3)]:
+                parts.append(ToolCallPart("search_products", {
+                    **({"item_quote": item} if explicit else {}),
+                    "category": {"code": code, "quote": item},
+                    "search_quote": item if code == "clothes" else None, "conditions": [{
+                        "kind": "budget", "quote": f"{price}만원", "negated": False,
+                        "priority": "required", "value": str(price * 10000),
+                    }],
+                }))
+            if measure:
+                if ask_only:
+                    parts.reverse()
+                parts.extend(record_changes({"kind": "weight_loss", "quote": "살 빠졌어"}).parts)
+            return ModelResponse(parts=parts)
+        ids = [str(p.product_id) for p in [food, *extra_food]] if first else []
+        if not first or not measure:
+            ids.append(str(coat.product_id))
+        output = {"action": "results", "product_ids": ids, "reply": "조건에 맞아요."}
+        if first and measure:
+            output.update(measurement_target="chest_cm", reply="사료는 찾았어요. 가슴둘레는요?")
+            if ask_only:
+                output.update(action="ask", product_ids=[], reply="가슴둘레는요?")
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
+
+    async def replay():
+        nonlocal first
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            for text in ([message, "38cm야"] if measure else [message]):
+                response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                    pet_id=dog.id, session_id=chat.session_id, message=text,
+                ), model=FunctionModel(respond))
+                rows = {row.label: [c.product_id for c in row.cards] for row in response.table}
+                if ask_only:
+                    assert "사료" not in rows  # 모델이 선택하지 않은 후보를 자동 추천하지 않는다.
+                else:
+                    assert rows["사료"] == [p.product_id for p in [food, *extra_food]]
+                if first and measure:
+                    assert "가슴둘레" in response.reply
+                    assert rows["패딩"] == [coat.product_id]
+                    assert response.result.needs_check[0].product_id == coat.product_id
+                    assert "40cm" in response.reply
+                    assert response.reply.count("?") == 1
+                else:
+                    assert rows["패딩"] == [coat.product_id]
+                first = False
+            saved = await chat_store.load_chat(dog.user_id, dog.id, chat.session_id)
+            scopes = saved.metadata["table"]["searches"].values()
+            assert len(scopes) == (1 if ask_only else 2)
+            expected = {"clothes": 20000}
+            if not ask_only:
+                expected["food"] = 30000
+            assert {s["category_code"]: s["budget"] for s in scopes} == expected
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+def test_item_retry_keeps_other_candidates_and_uses_turn_deadline(db, dog, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.recommendations import agent
+
+    coat = product_option(db, "패딩", category="clothes", chest=42)
+    food = product_option(db, "전연령 사료")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "패딩과 사료", set(),
+                                {"clothes": "의류", "food": "사료"})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    ctx = SimpleNamespace(deps=turn)
+
+    async def run():
+        for name, category, product in [("패딩", "clothes", coat), ("사료", "food", food)]:
+            observed = await agent.search_products(ctx, agent.SearchRequest(
+                item_quote=name, category={"code": category, "quote": name}, search_quote=name,
+            ))
+            assert observed["available_ids"] == [str(product.product_id)]
+
+        turn.retry_deadline = 0
+        retry = await agent.search_products(ctx, agent.SearchRequest(item_quote="패딩"))
+        assert retry == {"error": "추가 검색 없이 직전 판정으로 답하세요.", "item_quote": "패딩"}
+        assert set(agent._item_candidates(turn)) == {coat.product_id, food.product_id}
+        assert agent._visible_candidates(turn)[0].product_id == coat.product_id
+
+    asyncio.run(run())
+
+
+def test_item_limit_does_not_let_another_item_expand_a_single_selection():
+    from types import SimpleNamespace
+
+    from pydantic_ai import ModelRetry
+
+    from app.recommendations import agent
+
+    ids = [uuid4() for _ in range(4)]
+    first = SimpleNamespace(candidates=dict.fromkeys(ids))
+    second = SimpleNamespace(candidates={uuid4(): None})
+    turn = SimpleNamespace(answer=None, awaiting_change_validation=False,
+                           items={"옷": first, "사료": second})
+    output = agent.ShoppingAnswer(action="results", product_ids=ids)
+    with pytest.raises(ModelRetry, match="3개"):
+        agent.validate_product_ids(SimpleNamespace(deps=turn), output)
+
+
+@pytest.mark.parametrize("price", [22000, 25000, 28000])
+def test_prompt_uses_current_option_and_quantity_for_replacement_cost(db, dog, price):
+    from app.recommendations import agent
+    from app.recommendations.stock_alternatives import StockSearch
+
+    source = product_option(db, "전연령 품절 사료 1kg", stock=0, price=24000, extra=1000)
+    product_option(db, "전연령 새 사료 1kg", price=price - 500, extra=500)
+    stock = StockSearch(product_id=source.product_id, option_id=source.id, quantity=2, opened=True)
+    cards = search(db, dog, source, quantity=2)
+    stock.proposed = cards[0].replacement_target
+    prompt = json.loads(agent._turn_prompt(
+        agent.SearchState(), "얼마 차이야?", stock, stock_cards=cards,
+    ))
+    cost = prompt["stock"]["replacement_costs"][0]
+    assert cost["original_total"] == 50000
+    assert cost["replacement_total"] == price * 2
+    assert cost["difference"] == (price - 25000) * 2
+    assert cost["proposed"] is True
 
 
 def test_medical_guidance_keeps_quoted_restrictions_without_recommending(db, dog, monkeypatch):
@@ -576,6 +784,7 @@ def test_empty_change_alone_does_not_block_a_followup_reply(db, dog, monkeypatch
 def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, valid):
     from app.recommendations import agent, chat_store, router
 
+    dog.chest_cm = None
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
     attempts = []
@@ -639,6 +848,7 @@ def test_invalid_change_blocks_batched_search_until_corrected(db, dog, monkeypat
     from app.recommendations import agent, chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
 
+    dog.chest_cm = None
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
     attempts = []
@@ -702,7 +912,7 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
     from app.recommendations import agent, chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
 
-    coat = product_option(db, "패딩", category="clothes", chest=42, tags=["padded_jacket"])
+    coat = product_option(db, "패딩", category="clothes", chest=41, tags=["padded_jacket"])
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     first = True
     requests = []
@@ -717,6 +927,10 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
         if not isinstance(last, ToolReturnPart):
             prompt = json.loads(last.content)
             assert prompt.get("measurement_target") == (None if first else "chest_cm")
+            if not first:
+                assert prompt["preview"]["size_label"] == "M"
+                assert prompt["preview"]["verdict"] == "ambiguous"
+                assert prompt["preview"]["chest_slack_cm"] == 1
             if first:
                 change = record_changes({"kind": "weight_loss", "quote": "홀쭉해졌는데"})
             else:
@@ -730,7 +944,9 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
             assert batch == "separate"
             return ModelResponse(parts=[search])
         if first:
-            assert last.content["missing"] == "chest_cm"
+            assert last.content["previous_chest_cm"] == 40
+            assert not last.content["available_ids"]
+            assert last.content["needs_check"][0]["size_status"] == "ambiguous"
             answer = {"action": "ask", "measurement_target": "chest_cm", "reply": question}
         else:
             assert str(coat.product_id) in last.content["available_ids"]
@@ -746,14 +962,30 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
                 progress = []
                 response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
                     pet_id=dog.id, session_id=chat.session_id, message=message,
+                    preview=None if first else {"productId": coat.product_id, "sizeLabel": "M"},
                 ), model=FunctionModel(respond), on_progress=progress.append)
                 expected = [{"kind": "changeChecked", "target": "콩이의 체중 변화"}] if first else [
                     {"kind": "changeChecked", "target": "콩이의 가슴둘레"},
                     {"kind": "catalogChecked", "target": "패딩", "count": 1},
                 ]
                 assert progress == expected
+                assert len(response.table) == 1
+                row = response.table[0]
+                assert row.cards[0].product_id == coat.product_id
+                size = row.fittings[coat.product_id].sizes[0]
+                assert row.chest_cm == (40 if first else 38)
+                assert size.chest.slack_cm == (1 if first else 3)
+                assert size.verdict == ("ambiguous" if first else "fit")
                 if first:
-                    assert response.reply == question and response.result is None
+                    assert "40cm" in response.reply and "가슴둘레" in response.reply
+                    assert row.cards[0].size.status == "ambiguous"
+                    assert row.cards[0].bucket == "needs_check"
+                    restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+                    assert restored.table == response.table
+                    key = row.key
+                else:
+                    assert row.key == key
+                    assert row.cards[0].size.status == "fit"
                 first = False
             assert len(requests) == (6 if batch == "separate" else 4)
             assert response.result.recommended[0].product_id == coat.product_id
@@ -763,6 +995,20 @@ def test_chat_resumes_clothes_search_after_current_measurement(db, dog, monkeypa
                 await store.delete(str(chat.session_id), scope=chat.scope)
 
     asyncio.run(replay())
+
+
+def test_remeasurement_keeps_preview_and_direct_pick_when_new_shortlist_changes():
+    from app.recommendations import agent
+
+    scope = agent.SearchScope(category_code="clothes", query="조끼")
+    worn, picked, other = uuid4(), uuid4(), uuid4()
+    table = agent.ShoppingTable(searches={"request:1": scope}, active_key="request:1",
+                                candidates={"request:1": [worn, picked, other]},
+                                selected={"request:1": picked})
+    table.remember_search(scope, [], previous_scope=scope, keep_preview=worn)
+    assert table.candidates["request:1"] == [worn, picked]
+    table.remember_search(scope, [], previous_scope=scope, keep_preview=uuid4())
+    assert table.candidates["request:1"] == [picked]
 
 
 def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog, monkeypatch):

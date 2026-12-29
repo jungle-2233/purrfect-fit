@@ -10,6 +10,7 @@ from app.codes.models import CommonCode
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
+from app.products.ingredients import normalize_name, read_ingredients
 from app.products.models import Product
 from app.products.service import _matching_products, search_candidate_products
 from app.recommendations.ports import (
@@ -23,6 +24,7 @@ from app.recommendations.ports import (
     SizeResult,
     build_db_ports,
     build_shopping_ports,
+    load_alias_map,
     load_visible_products,
     should_judge_size,
 )
@@ -588,6 +590,21 @@ def _exploration_scores(db: Session, ids: list[UUID], query: str) -> dict[UUID, 
     return scores
 
 
+def _has_required_ingredients(
+    product: ProductRecord, names: list[str], aliases: dict[str, str],
+) -> bool:
+    detail = product.detail
+    if detail.category not in EDIBLE:
+        return False
+
+    ingredients = detail.ingredients or read_ingredients(detail.raw_ingredients or "", aliases)
+    codes = {
+        row.ingredient_code or aliases.get(normalize_name(row.raw_name)) for row in ingredients
+    }
+    codes.discard(None)
+    return all(aliases.get(normalize_name(name)) in codes for name in names)
+
+
 def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
@@ -626,6 +643,16 @@ def evaluate_shopping_turn(
     if check_deadline:
         check_deadline()
     products = load_visible_products(db, product_ids=set(matching_ids))
+    if scope.required_ingredients:
+        aliases = load_alias_map(db)
+        products = [
+            product for product in products
+            if _has_required_ingredients(product, scope.required_ingredients, aliases)
+        ]
+        if not products:
+            return RecommendationResultView(
+                pet_id=pet_id, blocked_by_reason="요청한 원료가 확인된 상품이 없어요.",
+            )
     if check_deadline:
         check_deadline()
     if excluded_tags:

@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import Field, StringConstraints
 
 from app.core.schemas import ApiModel
+from app.size_verdicts.schemas import ProductSizeVerdict
 from app.snack_verdicts.schemas import Reason
 
 BucketKind = Literal["recommended", "needs_check", "excluded"]
@@ -172,6 +173,9 @@ class TableSelection(ApiModel):
 
 
 class ShoppingRow(ApiModel):
+    fittings: dict[UUID, ProductSizeVerdict] = Field(default_factory=dict)
+    chest_cm: float | None = None
+    previous_chest: bool = False
     notices: dict[UUID, str] = Field(default_factory=dict)
     selected_option_id: UUID | None = None
     key: str
@@ -181,7 +185,13 @@ class ShoppingRow(ApiModel):
     quantity: int = 1
 
 
+class WornPreview(ApiModel):
+    product_id: UUID
+    size_label: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
 class ShoppingTurnRequest(ApiModel):
+    preview: WornPreview | None = None
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None

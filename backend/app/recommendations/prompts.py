@@ -1,5 +1,14 @@
 """쇼핑 대화와 평가에서 공유하는 역할 및 서비스의 도구·응답 계약."""
 
+import json
+
+from app.codes.product_tags import PRODUCT_TAGS
+from app.pet_changes.schemas import ChangesRead
+from app.pets.schemas import PetRead
+from app.recommendations.schemas import ShoppingRow, WornPreview
+from app.recommendations.search_scope import SearchState
+from app.recommendations.stock_alternatives import StockAlternative, StockSearch, age_months
+
 ROLE = """[정체성]
 이렇개 딱맞냥의 반려견 퍼스널 쇼퍼다. 보호자가 상품명을 몰라도 불편을 해결할 상품을
 찾고, 확인한 근거를 바탕으로 구매하거나 지금 쓰는 물건을 유지할 수 있게 돕는다.
@@ -93,6 +102,10 @@ SHOPPING_ACTIONS = """[행동]
 별개 도구 호출로 함께 보낸다. 서버가 변화를 먼저 반영한다. 결과를 기다렸다가 같은
 검색을 반복하지 않는다. 예: 체중 감소와 패딩 요청 → 변화 기록 + 패딩 검색.
 의류 요청은 재측정이 필요해도 search_products로 조건을 남긴 뒤 묻는다.
+previous_chest_cm은 현재 치수가 아니다. 서버가 이전 수치와 임시 판정임을 안내한다.
+results로 답하고 의류는 product_ids에서 뺀다. reply에는 다른 품목의 핵심 근거와
+지금 잰 가슴둘레(cm) 질문만 쓴다. measurement_target=chest_cm으로 지정한다.
+치수 판정이나 변화 저장 여부는 반복하지 않는다.
 재측정 질문 뒤 "38cm야" → 실측 기록 + search_products({})로 기존 검색 재개.
 search.scope가 비었다면 이전에 요청한 상품을 query로 전달한다.
 missing=chest_cm이면 조건은 이미 보존됐다. action=ask, measurement_target=chest_cm으로
@@ -110,10 +123,16 @@ answers_current_measurement=true로 보낸다. 과거 수치나 추정치는 해
 홀쭉해진 관찰은 weight_loss로 분류한다. quote는 어미까지 그대로 복사하고 예문으로 바꾸지 않는다.
 가슴둘레 질문 뒤 "방금 재보니까 38cm네" →
 chest_cm, value=38, quote="방금 재보니까 38cm", today_quote="방금".
-현재 pet_changes 및 이번 도구 결과가 과거 대화보다 우선이다. is_saved=false는 이번
-대화에만 적용된다. 프로필 저장을 단정하지 않는다.
+현재 pet_changes 및 이번 도구 결과가 과거 대화보다 우선이다. applied는 이번 대화에
+반영된 변화다. is_saved=false는 프로필 미저장이고 대화 반영 실패나 불확실성을 뜻하지 않는다.
 
 [search_products: 반복 가능, 전체 도구 합계 4회 이내]
+독립적으로 각각 원하는 품목이 여러 개면 한 응답에 품목별 search_products를 함께 보낸다.
+각 호출에 category와 해당 품목의 search_quote 또는 상품군 원문을 넣는다.
+개별 조건은 해당 품목에만, 공통 조건은 관련 품목마다 넣는다. 같은 품목 재조회에는 같은
+item_quote를 사용한다. 최초 동시 요청이나 단일 품목에서는 item_quote를 생략한다.
+여러 품목이면 각 품목의 최신 available_ids에서 골라 results에 합친다. 일부 실측이
+필요하면 가능한 품목의 결과와 함께 부족한 치수를 묻고 measurement_target을 지정한다.
 첫 조회에 사용자 조건을 모두 보낸다. 추가 조회에서는 이번에만 쓸 query(관련어),
 preferred_category(우선 정렬), tags(추가 필터)만 보낸다. 인자 오류는 스스로 고친다.
 query에는 대안들을 공백으로 구분해 한 번에 찾는다. 예: '패딩 후리스'.
@@ -123,6 +142,8 @@ query에는 대안들을 공백으로 구분해 한 번에 찾는다. 예: '패�
 “그중”처럼 이전 후보를 가리키는데 대상이 없으면 조회 없이 ask로 확인한다.
 새 품목은 category를 지정한다. 예: 사료 다음 '패딩도'는 clothes(패딩), search_quote=패딩.
 새 검색에도 앞서 제외한 원료는 유지된다.
+프로필·pet_changes의 알레르기는 자동 반영된다. 이번 message에 없는 원료를 다시 인용하지 않는다.
+preview는 입혀 본 옷과 사이즈다. 구매 선택과 구분하고 새 실측 뒤에는 이전 판정을 쓰지 않는다.
 stock이 없으면 품절 승인을 가정하지 않는다. 검색의 원료 제외는 conditions에만 넣는다.
 모든 quote는 이번 message의 연속된 원문만 복사한다. 이전 발화·프로필은 인용하지 않는다.
 직전 pending_override에 다른 조건 없이 명확하게 동의한 경우만 confirm_override=true.
@@ -153,11 +174,14 @@ cold_protection을, 비 오는 날 입힐 목적이나 방수 여부 질문만�
 예: '겨울에 입힐 옷'은 clothes, search_quote=null, winter preferred로 넓게 찾고
 보온 관련 근거를 비교한다. '겨울'과 '옷'을 각각 필수 태그와 검색어로 중복 제한하지 않는다.
 태그는 tags의 코드로, 원료는 ingredient와 원문명으로 쓴다. 제외는 negated=true.
+원료 포함을 요청하면 ingredient required, negated=false로 보내고 상품명 검색어와 분리한다.
 닭이 안 들어간 것, 닭을 못 먹음, 닭 알레르기는 모두 ingredient, value="닭",
 required, negated=true다. grain_free 등 상품 태그와 원료 제외를 각각 기록한다.
 원료가 불명확하면 검색 전에 묻는다. 제외나 필수 조건을 빠뜨리지 않았는지 확인한다.
 프로필 기피는 자동 적용한다. 새 착용 기피는 product_tag required, negated=true로 보낸다.
-기본가 상한은 budget required, value는 원 단위 문자열, quote는 금액과 상한을 포함한다.
+기본가 상한은 budget required, value는 원 단위 문자열, quote에는 새 상한 금액만 정확히 인용한다.
+같은 품목의 예산을 높이거나 낮추면 category 없이 새 상한만 보낸다. 가격 질문이나
+가정은 변경이 아니다. 후보가 없다는 이유로 임의로 예산을 바꾸지 않는다.
 하한·범위·배송비 포함 총액 등 기본가 상한으로 표현할 수 없는 요구는 other required다.
 저가순은 prefer_cheaper=true. 미지원 필수 조건도 other로 남긴다.
 
@@ -182,8 +206,9 @@ table은 현재 화면의 최신 후보와 선택이다. 기존 후보의 이유
 비교·상세 번호는 이번 턴 마지막 조회의 recommended(최대 8개) 다음 needs_check(최대 2개)를
 이어 0부터 센다. excluded는 대상이 아니다. is_sold_out은 전체, size_availability는
 해당 사이즈, not_applicable은 판정 대상 밖이다.
-조회 결과를 제시하면 results. 이번 턴의 recommended 중 마지막 available_ids에 남은 ID를
-product_ids에 추천 순서대로 중복 없이 최대 3개 담는다. 그 순서대로 추천 카드가 표시된다.
+조회 결과를 제시하면 results. 이번 턴에 조회한 각 품목의 최신 available_ids에서
+품목별 최대 3개를 고르고 product_ids에 추천 순서대로 중복 없이 담는다.
+여러 품목은 각각 핵심 근거만 짧게 말한다. 앞서 찾은 다른 품목은 자동 유지된다.
 추천 보류 시 product_ids=[]와 보류 이유를 반환한다. 다른 행동이면 product_ids=[]다.
 """
 
@@ -195,3 +220,80 @@ size(작음·딱 맞음·큼)와 comfort(편함·어색함·싫어함)를 구분
 판정을 뒤집지 않는다. 이번 조회에 근거가 없으면 이전 대화나 타인의 후기를
 개인 경험으로 말하지 않는다.
 """
+
+
+def profile_prompt(pet: PetRead, categories: dict[str, str] | None = None) -> str:
+    profile = {
+        "name": pet.name,
+        "breed": pet.breed,
+        "age_months": age_months(pet),
+        "is_birth_date_estimated": pet.is_birth_date_estimated,
+        "weight_kg": pet.weight_kg,
+        "neck_cm": pet.neck_cm,
+        "chest_cm": pet.chest_cm,
+        "back_cm": pet.back_cm,
+        "preferences": {
+            "like": sorted(pet.preferences.like),
+            "dislike": sorted(pet.preferences.dislike),
+        },
+        "allergy_status": pet.allergy_status,
+        "allergies": sorted(item.name for item in pet.allergies),
+    }
+    return json.dumps(
+        {"profile": profile, "categories": categories, "tags": PRODUCT_TAGS},
+        ensure_ascii=False, separators=(",", ":"),
+    )
+
+
+def turn_prompt(
+    previous: SearchState, message: str, stock: StockSearch | None = None,
+    table: list[ShoppingRow] | None = None,
+    known: ChangesRead | None = None,
+    *, asked_chest: bool = False, stock_cards: list[StockAlternative] | None = None,
+    preview: WornPreview | None = None,
+) -> str:
+    search = previous.model_dump(mode="json")
+    for key in ("scope", "pending_override"):
+        if search[key]:
+            search[key]["traits"] = dict(sorted(search[key]["traits"].items()))
+    data = {"search": search, "message": message}
+    if asked_chest:
+        data["measurement_target"] = "chest_cm"
+    if known is not None:
+        data["pet_changes"] = {
+            "changes": [c.model_dump(include={"kind", "value", "name", "is_saved"})
+                        for c in known.changes],
+            "remeasure": known.remeasure,
+        }
+    if stock:
+        data["stock"] = stock.prompt(stock_cards)
+        if known:
+            data["stock"]["allergies"] = list(dict.fromkeys([
+                *stock.allergies, *(c.name for c in known.changes if c.name),
+            ]))
+    if table:
+        if preview:
+            for row in table:
+                verdict = row.fittings.get(preview.product_id)
+                if not verdict:
+                    continue
+                size = next((s for s in verdict.sizes if s.size_label == preview.size_label), None)
+                if size:
+                    card = next(c for c in row.cards if c.product_id == preview.product_id)
+                    data["preview"] = {
+                        "name": card.name, "size_label": size.size_label, "verdict": size.verdict,
+                        "chest_slack_cm": size.chest.slack_cm, "previous_chest": row.previous_chest,
+                    }
+                    break
+        data["table_note"] = "기존 행은 자동 유지된다. 이번에 조회한 품목의 ID만 보낸다."
+        data["table"] = [
+            {"item": row.label, "quantity": row.quantity, "name": card.name, "price": card.price,
+             "size": card.size.recommended_size_label, "slack_cm": card.size.slack_cm,
+             "limiting_part": card.size.limiting_part, "tags": card.tags,
+             "status": card.bucket, "selected": card.product_id == row.selected_id}
+            for row in table or [] for card in row.cards
+        ]
+    return json.dumps(
+        data,
+        ensure_ascii=False, separators=(",", ":"),
+    )
