@@ -11,7 +11,7 @@ import { ProductLine } from "./ProductLine";
 import { ReviewPhotoPicker } from "./ReviewPhotoPicker";
 
 type Props = {
-  purchase: Pick<Purchase, "productId" | "name" | "option" | "questions">;
+  purchase: Pick<Purchase, "productId" | "name" | "option" | "imageUrl" | "questions">;
   /** 새로 쓸 때는 이 아이의 후기로 남는다. 고칠 때는 처음 쓴 아이가 바뀌지 않아 이름만 쓴다. */
   dog: DogProfile | null;
   /** 고칠 후기에 이미 저장된 값. 없으면 새로 쓰는 것이다. */
@@ -66,7 +66,7 @@ export function ReviewDialog({ purchase, dog, initial, onClose, onSubmit }: Prop
       </div>
 
       <div className="border-b border-(--line) py-5">
-        <ProductLine productId={purchase.productId} name={purchase.name} option={purchase.option} />
+        <ProductLine productId={purchase.productId} name={purchase.name} option={purchase.option} imageUrl={purchase.imageUrl} />
         {dog && !initial && <p className="mt-3 text-[13px] text-(--sub)">{dog.name}{dogInfo && `(${dogInfo})`}의 후기예요.</p>}
       </div>
 

@@ -4,6 +4,7 @@ export type Purchase = {
   productId: string;
   name: string; // 주문할 때의 상품 이름
   option: string;
+  imageUrl: string; // 상품 사진
   purchasedOn: string;
   status: string; // 배송 상태. delivered여야 후기를 쓸 수 있다
   reviewId: string | null;
@@ -29,6 +30,7 @@ export type MyReview = {
   productId: string;
   name: string;
   option: string;
+  imageUrl: string; // 상품 사진. 후기에 올린 사진은 imageUrls다
   writtenOn: string;
   answers: string[];
   answerCodes: Record<string, string>;
@@ -56,6 +58,7 @@ export type OrderedItem = {
   status: string; // 배송 상태: new, preparing, shipping, delivered
   imageUrl: string;
   reviewId: string | null;
+  isSoldOut: boolean; // 산 옵션을 지금 다시 살 수 없다
 };
 
 /** 서버에 저장된 내 주문 한 번 */

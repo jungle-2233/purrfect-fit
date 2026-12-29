@@ -13,7 +13,7 @@ registerHooks({
 const { answerLabels } = await import("../../entities/review/answers.ts");
 const { photoChanges, toMyReviews, visibleState, withoutReview } = await import("./reviews.ts");
 
-const purchase = { id: "a", productId: "p", name: "패딩", option: "M", purchasedOn: "2026-12-01", status: "delivered", reviewId: "r", questions: ["size", "comfort"] };
+const purchase = { id: "a", productId: "p", name: "패딩", option: "M", imageUrl: "/padding.jpg", purchasedOn: "2026-12-01", status: "delivered", reviewId: "r", questions: ["size", "comfort"] };
 const saved = { id: "r", productId: "p", orderItemId: "a", writtenOn: "2026-12-24", answers: { comfort: "awkward", size: "just_right" }, rating: 4, text: "", imageUrls: [], imageIds: [] };
 
 test("답 코드를 화면 문구로 바꾸고 모르는 답은 뺀다", () => {
@@ -22,11 +22,11 @@ test("답 코드를 화면 문구로 바꾸고 모르는 답은 뺀다", () => {
   assert.deepEqual(answerLabels({ size: "fit", smell: "good" }), []);
 });
 
-test("후기에 구매한 상품 이름과 옵션, 고칠 때 물을 질문을 붙인다", () => {
+test("후기에 구매한 상품 이름과 옵션, 상품 사진, 고칠 때 물을 질문을 붙인다", () => {
   const review = { id: "r", productId: "p", writtenOn: "2026-12-24", rating: 4, text: "", imageUrls: [], imageIds: [], answers: ["딱 맞았어요", "조금 어색해했어요"], answerCodes: saved.answers };
-  assert.deepEqual(toMyReviews([saved], [purchase]), [{ ...review, name: "패딩", option: "M", questions: ["size", "comfort"] }]);
+  assert.deepEqual(toMyReviews([saved], [purchase]), [{ ...review, name: "패딩", option: "M", imageUrl: "/padding.jpg", questions: ["size", "comfort"] }]);
   // 구매를 못 찾으면 저장된 답의 질문을 다시 묻는다.
-  assert.deepEqual(toMyReviews([saved], []), [{ ...review, name: "", option: "", questions: ["comfort", "size"] }]);
+  assert.deepEqual(toMyReviews([saved], []), [{ ...review, name: "", option: "", imageUrl: "", questions: ["comfort", "size"] }]);
 });
 
 test("후기를 쓴 상품은 쓸 수 있는 목록에서 빠진다", () => {
