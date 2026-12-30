@@ -222,7 +222,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
         {petName ? `${petName} 맞춤 상품` : "맞춤 상품"}
       </h2>
-      <BagTabs key={answer?.sessionId} turn={turn} answer={answer} chosen={chosen} notice={selectionNotice}>
+      <BagTabs key={answer?.sessionId} turn={turn} answer={answer} chosen={chosen} notice={selectionNotice}
+        order={orderGarment && options.get(orderGarment.productId) !== "" && (
+          <BagOrder key={JSON.stringify([answer?.petId, orderGarment.productId, options.get(orderGarment.productId)])}
+            garment={orderGarment} optionName={options.get(orderGarment.productId)} />
+        )}>
         {({ stock, recommended, needsCheck, excluded, hasAllergyExclusion }) => <>
         {stock?.cards.some(needsPetAllergy) && allergyNotice}
         {stock && answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
@@ -262,10 +266,6 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
               {excluded.map((item) => <li key={item.productId}>{item.name} · {exclusionReason(item)}</li>)}
             </ul>
           </details>
-        )}
-        {orderGarment && recommended.includes(orderGarment) && options.get(orderGarment.productId) !== "" && (
-          <BagOrder key={JSON.stringify([answer?.petId, orderGarment.productId, options.get(orderGarment.productId)])}
-            garment={orderGarment} optionName={options.get(orderGarment.productId)} />
         )}
         </>}
       </BagTabs>

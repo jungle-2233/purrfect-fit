@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import { bagGroups, nextBagView, type BagView } from "../recommendationPanel";
 import type { Turn } from "../talkStore";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
@@ -8,11 +8,12 @@ interface BagTabsProps {
   answer: ShoppingTurnResponse | null;
   chosen: ShoppingProduct[];
   notice?: string | null;
+  order: React.ReactNode;
   children: (groups: ReturnType<typeof bagGroups>) => React.ReactNode;
 }
 
 /** 탭은 보이는 목록만 바꾼다. 상품 선택과 담기는 모든 품목에 걸쳐 유지한다. */
-export function BagTabs({ turn, answer, chosen, notice, children }: BagTabsProps) {
+export function BagTabs({ turn, answer, chosen, notice, order, children }: BagTabsProps) {
   const panelId = useId();
   const tabList = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -25,6 +26,10 @@ export function BagTabs({ turn, answer, chosen, notice, children }: BagTabsProps
   function chooseTab(key?: string) {
     setView({ key, manual: turn.status === "sending", lastAnswer: view.lastAnswer });
   }
+
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [view.key]);
 
   useLayoutEffect(() => {
     const list = tabList.current;
@@ -82,10 +87,12 @@ export function BagTabs({ turn, answer, chosen, notice, children }: BagTabsProps
         </div>
       )}
       {notice && <p role="status" className="text-[13px] text-foreground-muted">{notice}</p>}
-      <div ref={panel} key={active?.key ?? "all"} id={panelId} className="min-h-0 flex-1 space-y-4 overflow-y-auto scroll-fade"
+      <div ref={panel} id={panelId} className="min-h-0 flex-1 space-y-4 overflow-y-auto scroll-fade"
         role={tabs.length ? "tabpanel" : undefined} tabIndex={tabs.length ? 0 : undefined}
         aria-labelledby={tabs.length ? `${panelId}-${tabs.indexOf(active)}` : undefined}>
-        {children(bagGroups(answer, active?.key))}
+        {/* 탭별 목록만 교체하고 함께 주문할 사료와 확인 상태는 유지한다. */}
+        <Fragment key={active?.key ?? "all"}>{children(bagGroups(answer, active?.key))}</Fragment>
+        {order}
       </div>
     </>
   );
