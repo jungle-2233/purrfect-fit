@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { categories, pinGroups, placesFor, distanceLabel, mapLink } from "./places.ts";
+import { centers, categories, pinGroups, placesFor, distanceLabel, mapLink } from "./places.ts";
 
-test("GPS 없이 기준점에서 가까운 순으로 정렬하고 두 지역을 분리한다", () => {
-  for (const [region, total, nearest] of [["성북구", 26, 45], ["강남구", 34, 219]]) {
+test("GPS 없이 기준점에서 가까운 순으로 정렬하고 세 지역을 분리한다", () => {
+  for (const [region, total, nearest] of [["성동구", 72, 171], ["성북구", 26, 45], ["강남구", 34, 219]]) {
     const results = placesFor(region, "all");
     assert.equal(results.length, total);
     assert.equal(results[0].meters, nearest);
     results.forEach((place, index) => {
       assert.equal(place.region, region);
-      assert.ok(place.meters <= 1500);
+      assert.ok(place.meters <= centers[region].radiusKm * 1000);
       assert.ok(!index || results[index - 1].meters <= place.meters);
       assert.ok(place.latitude > 37 && place.latitude < 38);
       assert.ok(place.longitude > 126 && place.longitude < 128);
@@ -18,6 +18,7 @@ test("GPS 없이 기준점에서 가까운 순으로 정렬하고 두 지역을 
 });
 
 test("겸업 업체는 미용과 호텔에 모두 나오고 전체 목록에는 한 번만 보인다", () => {
+  assert.deepEqual(categories.map((c) => placesFor("성동구", c).length), [72, 16, 2, 56]);
   assert.deepEqual(categories.map((c) => placesFor("성북구", c).length), [26, 3, 1, 23]);
   assert.deepEqual(categories.map((c) => placesFor("강남구", c).length), [34, 12, 1, 22]);
   const salon = placesFor("성북구", "hotel")[0];
@@ -35,7 +36,7 @@ test("길찾기 좌표는 위도·경도 순서이며 상호에 포함된 특수
 test("같은 좌표는 한 묶음에 넣고 각 업체의 목록 번호를 유지한다", () => {
   const first = { latitude: 37.6, longitude: 127 };
   assert.deepEqual(pinGroups([first, { ...first, latitude: 37.61 }, { ...first }]), [[0, 2], [1]]);
-  for (const region of ["성북구", "강남구"]) {
+  for (const region of Object.keys(centers)) {
     const places = placesFor(region, "all");
     const groups = pinGroups(places);
     assert.ok(groups.some((group) => group.length > 1));

@@ -1,10 +1,11 @@
-// 한국문화정보원 2025-03-24판. 지도 검증용 두 지역의 반경 1.5km 표본.
+// 한국문화정보원 2025-03-24판. 지도 검증용 세 지역의 지도 표본.
 // 원본 https://www.data.go.kr/data/15111389/fileData.do
 import places from "./places.json" with { type: "json" };
 
 export const centers = {
-  성북구: { station: "길음역", latitude: 37.60339, longitude: 127.02505 },
-  강남구: { station: "역삼역", latitude: 37.50066, longitude: 127.03643 },
+  성동구: { station: "서울숲역", latitude: 37.54365, longitude: 127.04469, radiusKm: 3 },
+  성북구: { station: "길음역", latitude: 37.60339, longitude: 127.02505, radiusKm: 1.5 },
+  강남구: { station: "역삼역", latitude: 37.50066, longitude: 127.03643, radiusKm: 1.5 },
 };
 export type Region = keyof typeof centers;
 export const categories = ["all", "grooming", "hotel", "hospital"] as const;

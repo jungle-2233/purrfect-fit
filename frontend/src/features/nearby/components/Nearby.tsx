@@ -10,7 +10,7 @@ import "./pins.css";
 const options = categories.map((value) => ({ value, label: categoryLabels[value] }));
 
 export function Nearby() {
-  const [region, setRegion] = useState<Region>("성북구");
+  const [region, setRegion] = useState<Region>("성동구");
   const [category, setCategory] = useState<Category>("all");
   return (
     <div className="mx-auto">
@@ -55,7 +55,7 @@ function Results({ region, category }: { region: Region; category: Category }) {
       <section aria-label="거리순 업체 목록" className="flex h-[42svh] min-h-64 flex-col overflow-hidden rounded-3xl border border-surface-border bg-surface md:col-start-1 md:row-start-1 md:h-full">
         <h2 className="flex items-center justify-between border-b border-surface-border px-5 py-4">
           <span aria-live="polite" className="font-bold">{categoryLabels[category]} {places.length}곳</span>
-          <span className="text-xs text-foreground-muted">{centers[region].station} 반경 1.5km · 인접 지역 포함</span>
+          <span className="text-xs text-foreground-muted">{centers[region].station} 반경 {centers[region].radiusKm}km · 인접 지역 포함</span>
         </h2>
         <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
           {places.map((place, i) => {
