@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { placeTodos } from "../placeTodos";
 import type { SellerDashboardBadges } from "../types";
+import { usePlace } from "./place/PlaceContext";
 
 interface UpcomingMenuItem {
   label: string;
@@ -67,6 +69,8 @@ export function SellerMenu({
   activeHref?: string;
 }) {
   const pathname = usePathname();
+  const { place } = usePlace();
+  const groups: SellerMenuGroup[] = place ? [{ title: "가게 관리", items: placeTodos(place) }] : MENU_GROUPS;
   const currentHref = activeHref ?? pathname;
   const isDashboardActive = currentHref === "/seller";
 
@@ -78,9 +82,9 @@ export function SellerMenu({
           aria-current={isDashboardActive ? "page" : undefined}
           className={`${ROW_CLASS} font-bold text-surface hover:bg-white/10 aria-[current=page]:bg-background aria-[current=page]:text-brand-hover`}
         >
-          <span>홈 대시보드</span>
+          <span>{place ? "홈" : "홈 대시보드"}</span>
         </Link>
-        {UPCOMING_TOP_ITEMS.map(({ label }) => (
+        {!place && UPCOMING_TOP_ITEMS.map(({ label }) => (
           <span
             key={label}
             aria-disabled="true"
@@ -93,7 +97,7 @@ export function SellerMenu({
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
-        {MENU_GROUPS.map(({ title, items }) => (
+        {groups.map(({ title, items }) => (
           <div key={title} className="grid gap-1">
             <h2 className="px-3 text-[11px] font-bold tracking-wide text-brand-soft">
               {title}

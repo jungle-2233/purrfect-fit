@@ -1,5 +1,5 @@
-import { SellerDashboard } from "@/features/seller/components/SellerDashboard";
+import { SellerHome } from "@/features/seller/components/SellerHome";
 
 export default function SellerHomePage() {
-  return <SellerDashboard />;
+  return <SellerHome />;
 }
