@@ -1,15 +1,25 @@
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
-from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
-from app.core.db import DbSession
+from app.auth.dependencies import (
+    CurrentUserStrict,
+    ensure_allowed_origin,
+    get_current_claims,
+    get_current_user_strict,
+)
+from app.auth.security import AccessTokenClaims
+from app.core.db import DbSession, engine
 from app.places import seller_service as service
+from app.places.review import suggest_fixes
 from app.places.seller_schemas import (
     AvailabilityInput,
     AvailabilityRead,
     PlaceCreate,
     PlaceRead,
+    PlaceReview,
     PlaceUpdate,
     ServiceInput,
 )
@@ -40,6 +50,23 @@ def update_place(
     place_id: UUID, data: PlaceUpdate, db: DbSession, user: CurrentUserStrict
 ) -> PlaceRead:
     return service.update_place(db, user.user_id, place_id, data)
+
+
+def read_place_briefly(
+    place_id: UUID, claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]
+) -> PlaceRead:
+    """AI를 기다리는 동안 DB 연결을 잡지 않게, 로그인 확인과 읽기를 먼저 끝내고 닫는다."""
+    with Session(engine) as db:
+        user = get_current_user_strict(db, claims)
+        return service.get_place(db, user.user_id, place_id)
+
+
+@router.post("/{place_id}/review")
+async def review_place(
+    place: Annotated[PlaceRead, Depends(read_place_briefly)],
+) -> PlaceReview:
+    """공개하기 전에 어색한 곳을 알려 준다. 공개를 막지는 않는다."""
+    return PlaceReview(suggestions=await suggest_fixes(place))
 
 
 @router.post("/{place_id}/publish")
