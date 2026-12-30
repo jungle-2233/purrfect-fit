@@ -11,7 +11,7 @@ import "./pins.css";
 const options = categories.map((value) => ({ value, label: categoryLabels[value] }));
 
 export function Nearby() {
-  const [region, setRegion] = useState<Region>("성북구");
+  const [region, setRegion] = useState<Region>("성동구");
   const [category, setCategory] = useState<Category>("all");
   return (
     <div className="mx-auto">
@@ -81,7 +81,7 @@ function Results({ region, category }: { region: Region; category: Category }) {
           <span aria-live="polite" className="font-bold">
             {categoryLabels[category]}{status === "ready" && ` ${places.length}곳`}
           </span>
-          <span className="text-xs text-foreground-muted">{centers[region].station} 반경 1.5km · 인접 지역 포함</span>
+          <span className="text-xs text-foreground-muted">{centers[region].station} 반경 3km · 인접 지역 포함</span>
         </h2>
         <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
           {places.map((place, i) => {

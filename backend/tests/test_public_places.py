@@ -51,6 +51,25 @@ def test_nearby_and_detail_exclude_held_places(client, db):
         ).status_code == 403
 
 
+def test_places_and_hospitals_use_three_kilometer_radius(client, db):
+    def hospital(latitude, longitude):
+        return Place(
+            name="반경 검사", categories=["hospital"], is_active=True,
+            address="주소", latitude=latitude, longitude=longitude,
+        )
+
+    inside = hospital(0.02697, 0)  # 약 2,999m
+    outside = hospital(0.02699, 0)  # 약 3,001m
+    diagonal = hospital(0.02, 0.02)  # 사각형 후보 안이지만 직선거리 약 3,145m
+    db.add_all([inside, outside, diagonal])
+    db.flush()
+
+    for path in ("/api/places", "/api/hospitals"):
+        response = client.get(path, params={"latitude": 0, "longitude": 0})
+        assert response.status_code == 200
+        assert [row["placeId"] for row in response.json()] == [str(inside.id)]
+
+
 def test_longitude_filter_supports_dateline_and_poles(client, db):
     nearby = Place(
         name="날짜 변경선 건너편", categories=["hospital"], is_active=True,
