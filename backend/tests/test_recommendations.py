@@ -963,7 +963,7 @@ def test_chat_searches_registered_categories_and_distinguishes_catalog_suggestio
     assert turn("장난감 찾아줘")["status"] == "clarification"
 
     output.update(category=None, search_quote="검증다람상점")
-    assert turn("뭐가 좋을까?")["status"] == "clarification"
+    assert_catalog_suggestion(turn("검증다람 상점 거 찾아줘"), toys)
 
     output.update(category=None, search_quote=None)
     assert turn("뭐가 좋을까?")["status"] == "clarification"
@@ -1145,11 +1145,11 @@ def clothing_tag(value, quote, *, negated=True):
     ("35,000원까지", "35000", True),
     ("1.5만원", "15000", True),
     ("3만 5천원", "35000", True),
-    ("상한을 3만 원으로", "10000", False),
-    ("3만 5천원", "5000", False),
-    ("3,50원", "350", False),
-    ("-5000원", "5000", False),
-    ("2만원에서 3만원", "50000", False),
+    ("3만 오천원", "35000", True),
+    ("2만원에서 3만원으로", "30000", True),
+    ("상한 변경", "-1", False),
+    ("상한 변경", "3,500", False),
+    ("상한 변경", "2147483648", False),
 ])
 def test_budget_change_checks_amount_and_preserves_item(quote, value, valid):
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", quote, set(), {"clothes": "의류"})
@@ -1198,7 +1198,7 @@ def test_explicit_wearing_constraint_keeps_budget_and_other_exclusions(code, neg
     ("clothes", "옷", "다리 안 끼우는", "no_leg_insertion"),
     ("snack", "간식", "훈련용", "training_treat"),
 ])
-def test_positive_tag_accepts_paraphrase_only_from_message(category, noun, quote, code):
+def test_positive_tag_does_not_require_verbatim_label(category, noun, quote, code):
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", f"{quote} {noun} 찾아줘", set(),
                                 {category: noun})
     request = SearchRequest(
@@ -1209,8 +1209,8 @@ def test_positive_tag_accepts_paraphrase_only_from_message(category, noun, quote
     assert not state.unresolved_constraint
     assert state.scope.traits == {code: True}
 
-    with pytest.raises(agent.SearchArgumentError):
-        prepare_search(replace(context, message=f"{noun} 찾아줘"), request, SearchState())
+    assert prepare_search(replace(context, message="그 조건으로 찾아줘"), request,
+                          SearchState()).scope == state.scope
 
 
 @pytest.mark.parametrize(("code", "negated"), [
@@ -1253,9 +1253,40 @@ def test_repeated_allergy_exclusion_needs_no_new_quote():
     request = SearchRequest(category={"code": "food", "quote": "사료"}, conditions=[condition])
     state = prepare_search(context, request, SearchState())
     assert state.scope.category_code == "food" and not state.ingredient_limits
-    for change in [{"value": "소"}, {"negated": False}, {"kind": "budget"}]:
-        with pytest.raises(agent.SearchArgumentError):
-            prepare_search(context, SearchRequest(conditions=[condition | change]), SearchState())
+    request.conditions[0].value = "소"
+    assert prepare_search(context, request, state).ingredient_limits == ["소"]
+
+
+def test_last_budget_wins_even_if_it_repeats_an_earlier_pending_amount():
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "처음 예산으로 옷 찾아줘", set(),
+                                {"clothes": "의류"})
+    budget = dict(clothing_tag("30000", "예산", negated=False), kind="budget")
+    previous = SearchState(pending_conditions=[budget, dict(budget, value="50000")])
+    request = SearchRequest(category={"code": "clothes"}, conditions=[budget])
+    assert prepare_search(context, request, previous).scope.budget == 30000
+
+
+def test_repeat_search_compares_constraints_without_display_text():
+    request = SearchRequest(category={"code": "food", "quote": "밥"}, conditions=[
+        {"kind": "ingredient", "value": "연어", "priority": "required", "negated": False,
+         "quote": "샐먼 들어간"},
+    ])
+    confirmed = request.requirements()
+    request.category.quote = "사료"
+    request.conditions[0].quote = ""
+    assert request.requirements() == confirmed
+    request.conditions[0].negated = True
+    assert request.requirements() != confirmed
+
+
+def test_required_ingredient_can_be_normalized_without_quote():
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "샐먼 들어간 밥", set(), {"food": "사료"})
+    request = SearchRequest(category={"code": "food"}, conditions=[
+        {"kind": "ingredient", "value": "연어", "priority": "required", "negated": False},
+    ])
+    state = prepare_search(context, request, SearchState(ingredient_limits=["닭"]))
+    assert state.scope.required_ingredients == ["연어"]
+    assert state.scope.excluded_ingredients == ["닭"]
 
 
 def test_inferred_category_cannot_bypass_ingredient_limits():
@@ -1359,19 +1390,14 @@ def test_replace_only_requested_query_and_keep_prior_budget(quote):
     scope = prepare_search(context, request, previous).scope
     assert scope.query == "별 조끼" and scope.budget == 30000
     assert previous.scope.query == "별 패딩"
-    with pytest.raises(agent.SearchArgumentError):
-        prepare_search(replace(context, message="롱패딩 말고 조끼"), request, previous)
-    with pytest.raises(agent.SearchArgumentError):
-        invalid = request.model_copy(deep=True)
-        invalid.conditions[0].quote = "말고"
-        prepare_search(context, invalid, previous)
-    with pytest.raises(agent.SearchArgumentError):
-        invalid.conditions[0].quote = "롱패딩 말고"
-        prepare_search(replace(context, message="롱패딩 말고 조끼"), invalid, previous)
+    for replacement in [None, " ", "패딩"]:
+        with pytest.raises(agent.SearchArgumentError):
+            invalid = request.model_copy(update={"search_quote": replacement})
+            prepare_search(context, invalid, previous)
 
 
-@pytest.mark.parametrize("message", ["패딩 말고 조끼는?", "‘패딩’ 말고 조끼는?", "패딩, 말고 조끼"])
-def test_replace_query_only_with_evidence_and_preserve_limit(message):
+@pytest.mark.parametrize("message", ["패딩 말고 조끼는?", "패딩은 빼고 조끼", "그거 말고 조끼"])
+def test_replace_only_an_existing_term_and_preserve_limit(message):
     ctx = agent.TurnContext(uuid4(), uuid4(), "콩이", message, set(),
                             {"clothes": "의류"})
     old = SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩", budget=30000))
@@ -1381,8 +1407,9 @@ def test_replace_query_only_with_evidence_and_preserve_limit(message):
     changed = prepare_search(ctx, request, old)
     assert changed.scope.query == "조끼" and changed.scope.budget == 30000
     assert old.scope.query == "패딩"
+    old.scope.query = "롱패딩"
     with pytest.raises(agent.SearchArgumentError):
-        prepare_search(replace(ctx, message="조끼는?"), request, old)
+        prepare_search(ctx, request, old)
 
 
 def test_absence_tag_only_covers_its_own_required_condition():
@@ -1807,8 +1834,8 @@ def test_quick_replies_only_accompany_the_original_question(follow_up_chat):
     stopped = turn("그만", action="reply", guidance="멈출게요.", quick_replies=choices)
     assert stopped["quickReplies"] == []
     assert turn("추워. 3만원까지만", action="ask", guidance="언제 추워하나요?",
-                conditions=[dict(clothing_tag("30000", "없는 인용", negated=False), kind="budget")],
-                quick_replies=choices)["quickReplies"] == []
+                conditions=[dict(clothing_tag("30000", "예산", negated=False), kind="budget")],
+                quick_replies=choices)["quickReplies"] == choices
     assert not calls
 
 
@@ -1850,19 +1877,21 @@ def test_contextual_walk_omission_preserves_question_and_budget(follow_up_chat):
     assert calls == [(pet_id, "general", "")]
 
 
-@pytest.mark.parametrize("repeated_amount", ["30000", "50000"])
-def test_follow_up_accepts_only_exact_pending_conditions(follow_up_chat, repeated_amount):
+@pytest.mark.parametrize(("message", "amount", "expected"), [
+    ("앞발을 넣을 때요.", "30000", "30,000"),
+    ("앞발 넣을 때요. 예산은 5만으로 올릴게요.", "50000", "50,000"),
+])
+def test_follow_up_applies_structured_budget_to_pending_search(
+    follow_up_chat, message, amount, expected,
+):
     turn, _, calls = follow_up_chat
     budget = dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")
     question = turn("옷 입기를 싫어해. 3만원 이하", action="ask",
                     guidance="언제 불편해하나요?", conditions=[budget])
-    answer = turn("앞발을 넣을 때요.", session_id=question["sessionId"],
-                  conditions=[dict(budget, value=repeated_amount),
+    answer = turn(message, session_id=question["sessionId"],
+                  conditions=[dict(budget, value=amount, quote="예산"),
                               clothing_tag("leg_insertion", "앞발을 넣을 때요.")])
-    if repeated_amount == "30000":
-        assert "기본가 30,000원 이하" in answer["conditions"] and len(calls) == 1
-    else:
-        assert not calls
+    assert f"기본가 {expected}원 이하" in answer["conditions"] and len(calls) == 1
 
 
 def test_unresolved_ingredient_exclusion_does_not_start_a_search(follow_up_chat):
@@ -1907,8 +1936,8 @@ def test_repeat_search_cannot_reset_requirements(client, db, monkeypatch):
 
 def test_disallowed_price_and_advice_are_not_asserted(follow_up_chat):
     turn, _, calls = follow_up_chat
-    turn("1만원 이하 옷 찾아줘", category={"code": "clothes", "quote": "옷"},
-         conditions=[dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")])
+    turn("1만원 제외한 옷 찾아줘", category={"code": "clothes"},
+         conditions=[dict(clothing_tag("10000", "가격 제외"), kind="budget")])
     assert not calls
     turn("옷이 궁금해요", action="reply", guidance="이 상품은 방수가 됩니다.",
          product_ids=[str(uuid4())],
@@ -2111,9 +2140,9 @@ def test_question_and_bare_acknowledgment_do_not_search(follow_up_chat):
     assert not evaluations
 
 
-def test_unverified_and_conflicting_exclusions_cannot_start_search(follow_up_chat):
+def test_unknown_and_conflicting_exclusions_cannot_start_search(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    turn("바스락 소리에 놀라요", conditions=[clothing_tag("leg_insertion", "앞발")])
+    turn("바스락 소리에 놀라요", conditions=[clothing_tag("unknown_tag", "소음")])
     turn("다리를 넣으면 힘들어요. 다리 끼우는 걸로",
          conditions=[clothing_tag("leg_insertion", "다리를 넣으면 힘들어요"),
                      clothing_tag("leg_insertion", "다리 끼우는 걸로", negated=False)])
@@ -2240,10 +2269,8 @@ def test_cold_walk_search_is_not_repeated_by_question_or_assent(follow_up_chat):
     assert evaluations == [(pet_id, "walking", "패딩")]
 
 
-def test_situation_does_not_turn_refusals_or_unverified_claims_into_search(follow_up_chat):
+def test_refusal_and_medical_guidance_do_not_start_search(follow_up_chat):
     turn, _, evaluations = follow_up_chat
-    invalid = turn("밖에 나가요", search_quote="패딩")
-    assert "패딩" not in invalid["reply"]
     turn("패딩은 안 살래", action="reply", guidance="추천을 멈출게요.")
     unsafe = turn("치료할 수 있는 옷 추천해줘", action="reply", safety="medical",
                   category={"code": "clothes", "quote": "옷"})

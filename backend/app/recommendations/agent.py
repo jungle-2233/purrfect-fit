@@ -176,7 +176,7 @@ def _has_distinct_item_requests(calls: list[ToolCallPart]) -> bool:
         args = call.args_as_dict()
         category = args.get("category")
         if isinstance(category, dict):
-            target = args.get("search_quote") or category.get("quote")
+            target = args.get("search_quote") or category.get("quote") or category.get("code")
             if isinstance(target, str) and target.strip():
                 targets.add(target.strip())
     return len(targets) > 1
@@ -753,6 +753,8 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
                 raise ModelRetry("품목별 category와 search_quote 또는 상품군 원문을 확인하세요.")
             return
         search = turn.items[quote]
+    elif turn.separate_items:
+        raise ModelRetry("품목마다 search_quote 또는 category.quote로 구분하세요.")
     elif turn.items:
         raise ModelRetry("재조회할 품목의 item_quote를 보내세요.")
     confirmed = search.requirements
@@ -764,7 +766,7 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
 async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> dict:
     """상품 후보와 판정·재고가 필요할 때 호출한다. 현재 사용 상황을 묻는 턴에는 호출하지 않는다.
 
-    search.scope의 조건을 이어가면 {}만 보낸다. 이전 상품명·상품군은 다시 인용하지 않는다.
+    search.scope의 조건을 그대로 이어가면 {}만 보낸다. 이전 상품명·상품군은 생략한다.
     이번 발화에 나온 상품 종류는 search_quote로만 검색한다. conditions에는
     별도로 요구한 기능·용도·예산 등을 넣는다. 예: '새 패딩 찾아줘'는
     search_quote='패딩', conditions=[]. '방수 패딩'은 여기에 waterproof 조건만 추가한다.
@@ -1025,8 +1027,6 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
 
     if output.action == "ask" and not answer:
         conditions = output.conditions
-        if any(not _is_valid_quote(item.quote, context.message) for item in conditions):
-            return TurnDraft("원하는 조건을 다시 알려 주세요.")
         turn.search.state = SearchState(
             ingredient_limits=turn.state.retained_ingredients(),
             scope=turn.state.scope,

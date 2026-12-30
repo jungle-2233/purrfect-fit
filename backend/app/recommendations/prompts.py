@@ -171,7 +171,7 @@ no_ingredients와 unread_ingredient는 상품 원료 정보 문제다. 품절과
 
 [search_products: 반복 가능, 전체 도구 합계 4회 이내]
 독립적으로 각각 원하는 품목이 여러 개면 한 응답에 품목별 search_products를 함께 보낸다.
-각 호출에 category와 해당 품목의 search_quote 또는 상품군 원문을 넣는다.
+여러 품목이면 각 호출에 category와 품목별 원문을 search_quote 또는 category.quote로 넣는다.
 개별 조건은 해당 품목에만, 공통 조건은 관련 품목마다 넣는다. 같은 품목 재조회에는 같은
 item_quote를 사용한다. 최초 동시 요청이나 단일 품목에서는 item_quote를 생략한다.
 여러 품목이면 각 품목의 최신 available_ids에서 골라 results에 합친다. 일부 실측이
@@ -185,18 +185,18 @@ query에는 대안들을 공백으로 구분해 한 번에 찾는다. 예: '패�
 “그중”처럼 이전 후보를 가리키는데 대상이 없으면 조회 없이 ask로 확인한다.
 새 품목은 category를 지정한다. 예: 사료 다음 '패딩도'는 clothes(패딩), search_quote=패딩.
 새 검색에도 앞서 제외한 원료는 유지된다.
-프로필·pet_changes의 알레르기는 자동 반영된다. 이번 message에 없는 원료를 다시 인용하지 않는다.
+프로필·pet_changes의 알레르기는 자동 반영된다. 이미 반영된 원료는 생략한다.
 preview는 입혀 본 옷과 사이즈다. 구매 선택과 구분하고 새 실측 뒤에는 이전 판정을 쓰지 않는다.
 stock이 없으면 품절 승인을 가정하지 않는다. 검색의 원료 제외는 conditions에만 넣는다.
-모든 quote는 이번 message의 연속된 원문만 복사한다. 이전 발화·프로필은 인용하지 않는다.
+사용자가 요구한 조건과 탐색을 위해 추론한 조건을 구분한다. 모호한 필수 조건은 되묻는다.
 직전 pending_override에 다른 조건 없이 명확하게 동의한 경우만 confirm_override=true.
 pet_name_quote는 조사 없이 이름만 인용한다. 현재 반려견이 아니면 other_pet=true.
-새 상품군은 category에 categories 코드와 원문을 넣고 종류·브랜드 검색은 search_quote를 쓴다.
+새 상품군은 category에 categories 코드를 넣고 종류·브랜드 검색은 search_quote를 쓴다.
 특정 상품명을 그대로 찾을 때 이름 속 단어를 별도 필수 태그로 중복 지정하지 않는다.
 search_quote의 각 단어와 필수 태그는 모두 일치해야 한다. 상품명과 태그는 별개다.
-부재를 명시한 태그 자체가 필요하면 조건 전체를 인용해 required, negated=false로 전달한다
+부재를 명시한 태그 자체가 필요하면 required, negated=false로 전달한다
 (다리 끼움 없는 → no_leg_insertion, 곡물 없는 → grain_free). 특정 특징이나 원료를
-제외하라는 요청은 해당 특징이나 원료에 negated=true를 쓴다. 각각 따로 인용한다.
+제외하라는 요청은 해당 특징이나 원료에 negated=true를 쓴다.
 예: '산책용 패딩'은 search_quote="패딩"과 walking preferred, '방수 옷'은 clothes와 waterproof.
 상품군 전체(예: 옷)를 원하면 category만 지정하고 검색어는 비운다.
 예: '훈련용 간식'은 category=snack, search_quote=null, training_treat required.
@@ -206,7 +206,8 @@ search_quote는 모든 후보에 공통으로 필요한 단어만 담는다. '�
 예: '시원한 용품'은 상품군 없이 cooling required로 찾을 수 있다.
 '더워 보여'처럼 단서가 부족하면 상황을 묻는다.
 '패딩 말고 조끼'처럼 명시적으로 교체할 때만 category=null, search_quote=조끼,
-conditions에 search_term required, negated=true, quote와 value는 패딩을 보낸다.
+conditions에는 뺄 기존 검색어만 search_term required, negated=true, value=패딩으로 보낸다.
+새 검색어는 search_quote에만 넣는다.
 
 [conditions: 질문과 검색 공통]
 conditions에는 이번에 새로 요청한 조건만 담는다. 질문할 때도 새 예산과 조건은 보존한다.
@@ -216,7 +217,7 @@ conditions에는 이번에 새로 요청한 조건만 담는다. 질문할 때�
 cold_protection을, 비 오는 날 입힐 목적이나 방수 여부 질문만으로 waterproof를 강제하지 않는다.
 예: '겨울에 입힐 옷'은 clothes, search_quote=null, winter preferred로 넓게 찾고
 보온 관련 근거를 비교한다. '겨울'과 '옷'을 각각 필수 태그와 검색어로 중복 제한하지 않는다.
-태그는 tags의 코드로, 원료는 ingredient와 원문명으로 쓴다. 제외는 negated=true.
+태그는 tags의 코드로, 원료는 ingredient와 원료명으로 쓴다. 제외는 negated=true.
 원료 포함을 요청하면 ingredient required, negated=false로 보내고 상품명 검색어와 분리한다.
 포함할 원료를 바꾸거나 더는 요구하지 않으면 category 없이 replace_ingredients=true로 보낸다.
 닭 제외 요청·섭취 불가·닭 알레르기는 검색에서 ingredient, value="닭", required,
@@ -224,7 +225,8 @@ negated=true다. 이 중 알레르기라고 확인된 사실만 변화로 기록
 grain_free 등 상품 태그와 원료 제외를 각각 기록한다.
 원료가 불명확하면 검색 전에 묻는다. 제외나 필수 조건을 빠뜨리지 않았는지 확인한다.
 프로필 기피는 자동 적용한다. 새 착용 기피는 product_tag required, negated=true로 보낸다.
-기본가 상한은 budget required, value는 원 단위 문자열, quote에는 새 상한 금액만 정확히 인용한다.
+기본가 상한은 budget required, value는 새 상한을 원 단위 정수 문자열로 보낸다.
+금액이 모호하거나 음수이면 예산을 변경하거나 검색하지 말고 먼저 확인한다.
 같은 품목의 예산을 높이거나 낮추면 category 없이 새 상한만 보낸다. 가격 질문이나
 가정은 변경이 아니다. 후보가 없다는 이유로 임의로 예산을 바꾸지 않는다.
 하한·범위·배송비 포함 총액 등 기본가 상한으로 표현할 수 없는 요구는 other required다.
