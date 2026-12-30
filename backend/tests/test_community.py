@@ -291,6 +291,7 @@ def test_report_hides_from_reporter_then_from_everyone(db, kong, bori):
     others[1].report(post)
     assert others[2].feed() == kong.feed() == []
     assert kong.feed("/me")[0]["isHidden"] is True
+    assert others[2].report(post).status_code == 404
 
     # 팀이 확인하고 다시 공개하면 예전 신고는 세지 않는다
     for report in db.scalars(select(CommunityReport)):
@@ -309,6 +310,7 @@ def test_blocked_people_do_not_see_each_other(db, kong, bori, is_blocker):
     db.commit()
     assert bori.feed() == []
     assert bori.react(post, "like") == 404
+    assert bori.report(post).status_code == 404
     assert Guardian(db).ids() == [post["postId"]]
 
 

@@ -149,8 +149,16 @@ def report_post(db: Session, user_id: UUID, post_id: UUID, reason: str) -> None:
     post = _lock(db, post_id)  # 동시에 신고해도 빠짐없이 세도록 글을 잠근다
     if post.user_id == user_id:
         raise HTTPException(409, "내 글은 신고할 수 없습니다.")
+    reported = exists().where(
+        CommunityReport.post_id == post_id, CommunityReport.reporter_user_id == user_id
+    )
+    if db.scalar(select(reported)):  # 두 번 눌러도 한 번만 남는다
+        return
+    visible = exists().where(CommunityPost.id == post_id, _visible_to(user_id))
+    if not db.scalar(select(visible)):  # 숨긴 글이나 차단한 사이의 글은 신고할 수 없다
+        raise _not_found()
     values = {"post_id": post_id, "reporter_user_id": user_id, "reason": reason}
-    db.execute(insert(CommunityReport).values(values).on_conflict_do_nothing())
+    db.execute(insert(CommunityReport).values(values))
     # 팀이 확인한 신고는 세지 않는다. 다시 공개한 글이 예전 신고 때문에 또 숨지 않는다
     waiting = db.scalar(
         select(func.count())
