@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from math import asin, cos, degrees, radians, sin, sqrt
 from typing import Literal
 from uuid import UUID
@@ -7,8 +7,10 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.images import build_public_image_url
 from app.core.schemas import ApiModel
-from app.places.models import Place
+from app.places.models import Place, PlaceService
+from app.places.schemas import BreakTime, WeightBand
 
 Category = Literal["grooming", "hotel", "hospital"]
 RADIUS_METERS = 3000
@@ -59,9 +61,68 @@ def _public_info(place: Place) -> PlaceRead:
     )
 
 
-def get_public_place(db: Session, place_id: UUID) -> PlaceRead | None:
+class PublicService(ApiModel):
+    service_id: UUID
+    service_type: Literal["grooming", "hotel"]
+    name: str
+    description: str | None
+    price: int
+    duration_minutes: int | None
+    weight_pricing: list[WeightBand] | None
+
+
+class PublicHours(ApiModel):
+    # 공공데이터의 종료 시각은 판매자 입력과 달리 24:00도 허용한다.
+    weekday: int
+    open: str
+    close: str
+    breaks: list[BreakTime] = []
+
+
+class PlaceDetail(PlaceRead):
+    description: str | None
+    image_url: str | None
+    hours: list[PublicHours]
+    services: list[PublicService]
+    requirements: list[str]
+    cancel_policy: str | None
+    check_in_time: time | None
+    check_out_time: time | None
+
+
+def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
     place = db.scalar(_visible_places().where(Place.id == place_id))
-    return _public_info(place) if place else None
+    if place is None:
+        return None
+    show_services = place.is_demo and "hospital" not in place.categories
+    hotel = show_services and "hotel" in place.categories
+    services = []
+    if show_services:
+        query = select(PlaceService).where(
+            PlaceService.place_id == place.id,
+            PlaceService.is_active.is_(True),
+            PlaceService.service_type.in_(place.categories),
+        ).order_by(PlaceService.service_type, PlaceService.name, PlaceService.id)
+        services = [
+            PublicService(
+                service_id=row.id, service_type=row.service_type, name=row.name,
+                description=row.description, price=row.price,
+                duration_minutes=row.duration_minutes, weight_pricing=row.weight_pricing,
+            )
+            for row in db.scalars(query)
+        ]
+    key = place.s3_key or next(iter(place.image_keys), None)
+    return PlaceDetail(
+        **_public_info(place).model_dump(),
+        description=place.description,
+        image_url=build_public_image_url(key) if key else None,
+        hours=(place.business_hours or {}).get("hours") or [],
+        services=services,
+        requirements=place.requirements if show_services else [],
+        cancel_policy=place.cancel_policy if show_services else None,
+        check_in_time=place.check_in_time if hotel else None,
+        check_out_time=place.check_out_time if hotel else None,
+    )
 
 
 def _distance(latitude: float, longitude: float, place: Place) -> float:

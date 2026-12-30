@@ -28,7 +28,7 @@ def list_places(
 
 
 @router.get("/{place_id}")
-def get_place(place_id: UUID, db: DbSession) -> search.PlaceRead:
+def get_place(place_id: UUID, db: DbSession) -> search.PlaceDetail:
     place = search.get_public_place(db, place_id)
     if place is None:
         raise HTTPException(404, "공개 업체를 찾을 수 없습니다.")
