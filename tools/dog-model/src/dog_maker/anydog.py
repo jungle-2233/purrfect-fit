@@ -215,6 +215,8 @@ def drape(p, at, lean, turn, w, L, thick, tri=0.0):
     return (d - thick * (0.55 + 0.45 * (1 - m * m))) * 0.85
 
 
+PINCH = 0.80  # 선 귀의 밑동 바깥쪽이 머리로 좁아져 붙는 정도
+FLARE = 26.0  # 처진 귀의 뒤쪽이 벌어지는 각도
 LEAN = 0.02  # 처진 귀가 저절로 벌어지는 정도(길이의 몇 배)
 FOLD = 0.013  # 귀가 머리에서 넘어오는 곳의 둥글기(m)
 
@@ -401,6 +403,17 @@ class Any(Mix):
                 "head": dict(amp=0, t1=0, t2=0.03, t3=0.06, swirl=0.05),
                 "muzzle": dict(amp=0, t1=0, t2=0.02, t3=0.04, swirl=0.0),
             }
+        if c["type"] == "dense" and not c.get(
+            "round"
+        ):  # 스피츠, 허스키: 주둥이 털은 짧고 살에 붙는다
+            v = B.FUR
+            cap = lambda i, m: np.asarray(v["L"][i], float) * min(1.0, m / one(i))
+            B.FUR = dict(
+                L=(*v["L"][:5], cap(5, 0.0040), cap(6, 0.0058), *v["L"][7:]),
+                lift=(*v["lift"][:5], 0.05, 0.06, *v["lift"][7:]),
+                layer=v["layer"],
+                droop=(*v["droop"][:5], 0.02, 0.05, *v["droop"][7:]),
+            )
         B.PUFF = c.get("round") == 2
         B.WINDOW = 0.0112 if c.get("round") else Any.WINDOW
         B.ROUND = bool(c.get("round"))
@@ -453,8 +466,14 @@ class Any(Mix):
             "ey": 0.0,
             **P,
         }
+        if B.ROUND and B.kind == "prick" and B.style == "dense":
+            # 곰돌이처럼 깎은 포메라니안: 귀가 둥근 머리털 위로 솟지 않고 양옆에 낮게 묻힌다
+            P["eb"] += 0.011
+            P["eh"] -= 0.009
+            P["eo"] = max(P["eo"], 34.0)
+            P["ew"] *= 1.15
         ny, nz, mw, md = P["ny"], P["nz"], P["mw"], P["md"]
-        B.NOSE = V(0, ny, nz)
+        B.NOSE = V(0, ny + 0.0040 * P.get("lam", 0.0), nz)  # 불독의 코는 윗입술보다 나오지 않는다
         B.NOSE_S = (
             P["ns"],
             P["ns"] * at(ny, (1, 1, 0.97, 0.92, 0.86)),
@@ -474,12 +493,23 @@ class Any(Mix):
         B.jawShut = -11.5 - 1.2 * (B.style == "smooth") - 680.0 * P.get("fl", 0.0)
         B.BOW = at(ny, (-4.0, -5.0, -5.0, 6.0, 18.0))
         B.NOTCH = at(ny, (0.0024, 0.0022, 0.0020, 0.0014, 0.0010))
+        g = B.jowl()
         B.JAW = (
-            ny + at(ny, (0.0100, 0.0090, 0.0080, 0.0045, 0.0030)),
-            mz - 0.0112 - 0.0015 * md - P.get("fl", 0.0) * 0.35,
-            mz + 0.0045,
-            0.0118 * mw * (1 - 14.0 * P.get("fl", 0.0)),
+            ny + at(ny, (0.0125, 0.0115, 0.0100, 0.0055, 0.0030)),
+            mz - 0.0092 - 0.0015 * md - P.get("fl", 0.0) * (0.35 + 0.45 * g),
+            mz + 0.0045 + 0.0030 * g,
+            0.0118 * mw * lerp(1 - 14.0 * P.get("fl", 0.0), 0.92 * B.slim(), g),
         )
+        B.PLUMP = 0.002 + 0.006 * g
+        B.JAW_BACK = lerp(0.0170, 0.0105 * B.slim(), g)  # 처진 입술 옆으로 턱이 삐져나오지 않게
+        if k := P.get("lam", 0.0):  # 불독 입: 코 바로 밑에서 갈라져 양옆으로 길게 처진 윗입술
+            W, D, za = B.muzzle()
+            (_, my, _), (mx, half, thin), deg = B.MOUTH
+            B.MOUTH = ((0, my, lerp(mz, za, k)), (mx, half, thin), deg)
+            B.BOW *= 1 - k
+            chin = (ny + 0.0040, za - 0.95 * D - 0.0040, za + 0.0130, 0.78 * W)
+            B.JAW = tuple(lerp(a, b, k) for a, b in zip(B.JAW, chin))
+            B.PLUMP = 0.002 + 0.009 * k
         B.STOP = at(ny, (0.020, 0.013, 0.010, 0.009, 0.008))
         y = np.linspace(-0.30, -0.15, 301, dtype=np.float32)
         s, m = B.bones(np.stack([np.full_like(y, P["ex"]), y, np.full_like(y, P["ez"])], -1))
@@ -511,12 +541,12 @@ class Any(Mix):
         B.LOOK = nrm(
             B.GAZE * V(0, 1, 1) + V(0.36 * -B.GAZE[1], 0, 0)
         )  # 눈은 옆을 조금 보게 뚫려 있어도 눈동자는 앞을 본다
-        fl = P.get("fl", 0.0)
-        B.HUSH = 0.0 if B.style == "smooth" and fl < 0.004 else 0.9 - 0.5 * B.jowl()
-        B.fold = B.crease if P["wr"] > 0.05 else None
+        # 수염이나 긴 털이 입을 덮는 강아지가 아니면 입술 선이 보인다
+        B.HUSH = 0.9 if B.ROUND or B.BEARD or B.style in ("long", "curly") else 0.0
+        B.fold = B.crease if P["wr"] > 0.05 or P.get("lam", 0.0) else None
         # 목과 어깨의 주름은 짧은 털에서만 보인다
-        B.body = B.rolls if P["wr"] > 0.30 and B.style == "smooth" else None
-        B.LIP = (0.0004, 0.0018) if B.ROUND or B.style in ("long", "curly") else (0.0010, 0.0030)
+        B.body = B.rolls if P["wr"] > 0.60 and B.style == "smooth" else None
+        B.LIP = (0.0004, 0.0018) if B.HUSH else (0.0011, 0.0028)
         return B.ears(P)
 
     def ears(B, P):
@@ -530,9 +560,9 @@ class Any(Mix):
         B.EAR_JOIN = 0.012
         B.EAR_FACE = (0.38, -1, 0.02)
         B.earBare = (
-            0.80
+            0.97
             if B.style == "smooth"
-            else 0.12
+            else 0.50
             if B.style == "dense"
             else 0.42
             if B.style == "wire"
@@ -571,6 +601,14 @@ class Any(Mix):
         return B
 
     def ear_field(B, p):
+        ear = B.ear_flap(p)
+        if (
+            B.PUFF and B.APART
+        ):  # 푸들의 귀는 털 공이다. 납작한 귀에서만 털이 나면 공이 다 차지 않는다
+            ear = smin(ear, B.ear_puff(p, 0.60) + 0.030 * (1 - B.APART), 0.010)
+        return ear
+
+    def ear_flap(B, p):
         P = B.P
         k = B.kind
         x, z, L, w = P["eb"], P["eh"], P["el"], P["ew"]
@@ -581,11 +619,11 @@ class Any(Mix):
             h = L * 0.5
             o = np.sin(np.radians(P["eo"]))
             if B.FLAT:
-                a = np.radians(P.get("ea", 40.0))
+                a = np.radians(P.get("ea", FLARE))
                 lo = drape(
                     p,
                     (
-                        x + 0.040 * t + 0.0085 - 0.55 * w * np.sin(a),
+                        x + 0.040 * t + 0.0068 - 0.55 * w * np.sin(a),
                         -0.176 - w * np.cos(a),
                         z + 0.004,
                     ),
@@ -621,6 +659,7 @@ class Any(Mix):
                 B.EAR_CUP,
                 B.EAR_OUT,
                 B.V["ear"].get("blunt", 0.56),
+                PINCH,
             )
         if k == "semi":
             # 서다가 위쪽이 앞으로 꺾인 귀: 꺾이는 줄에서 공간을 돌려, 곧은 귀 하나를 두 조각으로 이어 쓴다
@@ -629,7 +668,7 @@ class Any(Mix):
             f = nrm(f - (f @ u) * u)
             cut = L * P.get("ef", 0.60)
             g = lambda q: blade(
-                q, B.EAR_AT, B.EAR_TIP, B.EAR_FACE, w, B.EAR_T, B.EAR_CUP * 0.6, 0.06, 0.50
+                q, B.EAR_AT, B.EAR_TIP, B.EAR_FACE, w, B.EAR_T, B.EAR_CUP * 0.6, 0.06, 0.50, PINCH
             )
             q = p - A
             h, c = q @ u - cut, q @ f
@@ -664,6 +703,10 @@ class Any(Mix):
         )
 
     def ear_gap(B, p):
+        gap = B.flap_gap(p)
+        return np.minimum(gap, B.ear_puff(p, 0.60)) if B.PUFF and B.APART else gap
+
+    def flap_gap(B, p):
         """처진 귀까지의 거리. ear_field는 납작한 타원의 옆쪽에서 실제보다 훨씬 가깝게 나와, 그대로 쓰면 귀 뒤의 어깨 살이 귀로 잡힌다"""
         if B.kind != "drop" or B.FLAT:
             return Breed.ear_gap(B, p)
@@ -684,11 +727,60 @@ class Any(Mix):
         )
         return np.minimum(lo, top)
 
+    def muzzle(B):
+        """불독처럼 납작한 주둥이의 크기: 반폭, 윗입술이 가운데에서 양옆으로 처지는 길이, 가운데 갈라지는 높이(m)"""
+        P = B.P
+        return 0.0235 * P["mw"], 0.004 + 0.85 * P.get("pad", 0.0), P["nz"] - 0.0230
+
+    def pads(B, p):
+        """불독의 주둥이: 코 밑에서 만나 아래로 갈수록 벌어지며 처진 두툼한 윗입술 두 쪽과, 입꼬리로 이어지는 볼"""
+        P = B.P
+        ny, nz = P["ny"], P["nz"]
+        W, D, za = B.muzzle()
+        long = min(ny + 0.2560, 0.0)  # 불독보다 주둥이가 긴 만큼(-)
+        m = cone(p, (0, -0.216, 0.3190), (0, ny + 0.0140, nz - 0.0060), 0.0250, 0.0150)
+        m = smin(
+            m,
+            ell(
+                p,
+                (0.70 * W, -0.2260 + 0.45 * long, za - 0.10 * D),
+                (0.40 * W, 0.0200 - 0.50 * long, 0.0130 + 0.38 * D),
+            ),
+            0.010,
+        )
+        lip = ell(
+            p,
+            (0.50 * W, ny + 0.0120 - 0.30 * long, za + 0.0020 - 0.28 * D),
+            (0.52 * W, 0.0170 - 0.30 * long, 0.0130 + 0.60 * D),
+            ry(-16),
+        )
+        lip = smin(lip, ell(p, (0, ny + 0.0125, za + 0.0060), (0.34 * W, 0.0140, 0.0130)), 0.0030)
+        return smin(m, lip, 0.0050)
+
     def slim(B):
         """긴 주둥이의 폭: 눈 사이가 좁은 강아지는 입가도 그만큼 좁다. 납작한 얼굴은 그대로"""
         return 1 - (1 - float(step(-0.264, -0.250, np.float32(B.P["ny"])))) * (
             1 - float(np.clip(B.P["ex"] / 0.0245, 0.70, 1.0))
         )
+
+    def under(B, p):
+        """속털의 두께(m). 볼 털이 빽빽하거나 머리를 둥글게 깎은 강아지는 긴 털만으로는 털이 누워서 얼굴이 사진보다 좁다.
+        속털만큼은 살로 둥글게 채우고 그 위에 털을 심는다. 눈 둘레와 주둥이, 귀뿌리는 그대로 둔다"""
+        R = B.V.get("ruff")
+        round_cut = B.PUFF and B.trim is not None
+        f = 0.36 * min(B.BALL) if round_cut else R.get("puff", 0) if R else 0
+        if not f:
+            return np.float32(0)
+        x, y, z = p[..., 0], p[..., 1], p[..., 2]
+        w = step(-0.222, -0.196, y) * step(0.245, 0.285 if round_cut else 0.320, z)
+        w = w * step(0.012, 0.034, np.linalg.norm(p - B.EYE, axis=-1))
+        if not round_cut:
+            side = np.degrees(np.arctan2(np.abs(x), z - 0.338))
+            w = w * step(48, 84, side) * (0.25 + 0.75 * step(-0.095, -0.185, y))
+            if R.get("side"):  # 턱 쪽 털이 볼보다 얇으면 살도 그만큼 얇다
+                low = np.interp(side, (88, 110, 130), R["prof"][2:])
+                w = w * np.minimum(low / R["side"], 1)
+        return (f * w).astype(np.float32)
 
     def bones(B, p):
         P = B.P
@@ -712,20 +804,7 @@ class Any(Mix):
             ),
             0.018,
         )
-        R = B.V.get("ruff")
-        if R and R.get(
-            "puff"
-        ):  # 볼 털이 빽빽한 강아지: 털만 세우면 성겨 보여서, 속털만큼은 살로 둥글게 채운다
-            f = R["puff"]
-            s = smin(
-                s,
-                ell(
-                    p,
-                    (0.026 * w, -0.198, 0.3100),
-                    (0.0220 + 1.00 * f, 0.0240 + 0.25 * f, 0.0250 + 0.45 * f),
-                ),
-                0.022,
-            )
+        s = s - B.under(p)
         L = lerp
         kc = kx**0.6
         pad = P.get("pad", 0.0)
@@ -794,6 +873,8 @@ class Any(Mix):
                 ),
                 0.008,
             )  # 처진 윗입술
+        if k := P.get("lam", 0.0):
+            m = m * (1 - k) + B.pads(p) * k
         return s, m
 
     def flews(B, p, side=1):
@@ -801,65 +882,113 @@ class Any(Mix):
         f = B.P.get("fl", 0.0)
         g = B.jowl()
         u = step(B.P["ny"] + 0.066 + 0.010 * g, B.P["ny"] + 0.040 + 0.010 * g, p[..., 1])
-        return (
-            np.float32(f) * step(0.0030 - 0.0012 * g, 0.0100 - 0.0004 * g, p[..., 0]) * u
-            if side
-            else u * np.float32(f > 0)
-        )
+        if not side:
+            return u * np.float32(f > 0)
+        x = p[..., 0]
+        d = step(0.0030, 0.0100, x)
+        if g:  # 많이 처진 입술은 코 밑에서부터 비스듬히 갈라져 그 사이로 턱이 보인다
+            d = d * (1 - g) + g * np.clip((x - 0.0012) / (0.0135 * B.P["mw"] * B.slim()), 0, 1)
+        d = np.float32(f) * d
+        if k := B.P.get("lam", 0.0):
+            W, D, _ = B.muzzle()
+            t = np.clip((x - 0.0015) / (0.95 * W), 0, 1)
+            # 많이 처진 입술(불독, 복서)은 끝이 뾰족하지 않고 둥근 주머니처럼 늘어진다
+            bag = (
+                0.90
+                * np.sin(np.pi / 2 * np.minimum(t / 0.68, 1))
+                * (1 - 0.30 * (np.maximum(t - 0.68, 0) / 0.32) ** 2)
+            )
+            t = t + (bag - t) * B.saggy()
+            d = d * (1 - k) + k * D * t
+        return d * u
 
     def jowl(B):
         """그레이트데인, 마스티프처럼 입술이 많이 처진 정도(0~1): 앞에서 보면 두 입술이 'ㅅ'으로 갈라지고 옆에서는 입꼬리까지 덮는다"""
         return float(step(0.008, 0.014, np.float32(B.P.get("fl", 0.0))))
 
+    def saggy(B):
+        """불독과 복서처럼 납작한 얼굴에 입술이 아주 많이 처진 정도(0~1). 퍼그와 보스턴테리어는 0"""
+        return float(step(0.016, 0.022, np.float32(B.muzzle()[1]))) * B.P.get("lam", 0.0)
+
     def lip_rim(B, c):
-        """처진 윗입술의 털 없는 어두운 끝선인 정도. 입술이 안 처진 강아지는 0"""
+        """입술의 털 없는 어두운 끝선인 정도. 윗입술이 처진 강아지는 더 넓다. 털이 입을 덮는 강아지는 0"""
+        if B.HUSH:
+            return np.zeros(c.m, np.float32)
         f = float(step(0.004, 0.012, np.float32(B.P.get("fl", 0.0))))
-        return (
-            f
-            * step(
-                0.0052,
-                0.0016,
-                np.abs(c.z - B.edge(c.q)) - 0.0040 * B.jowl() * step(0.011, 0.004, c.x),
-            )
-            * step(0.3, 0.6, c.w[:, MUZZLE])
-            * step(-0.203, -0.212, c.y)
+        near = np.maximum(
+            0.9 * step(0.0052, 0.0022, c.mo),
+            f * step(0.0050, 0.0016, np.abs(c.z - B.edge(c.q))) * step(-0.203, -0.212, c.y),
         )
+        # 코에서 입까지 내려오는 가운데 골
+        ny, nz = B.P["ny"], B.P["nz"]
+        philtrum = (
+            0.75
+            * step(0.0019, 0.0007, c.x)
+            * step(nz - 0.0060, nz - 0.0090, c.z)
+            * step(-0.0020, 0.0005, c.z - B.edge(c.q))
+            * step(ny + 0.0260, ny + 0.0180, c.y)
+        )
+        return np.maximum(near, philtrum) * step(0.3, 0.6, c.w[:, MUZZLE])
 
     def crease(B, p, hd):
         q = p - (B.EYE - Pug.EYE) * V(1, 0.5, 1)
         G = PUG
-        f = G.face(q)
-        up = 1 if B.P["wr"] > 0.95 else step(-0.010, 0.002, p[..., 2] - B.EYE[2])
-        return (
-            B.P["wr"]
-            * up
-            * (f - 0.45 * G.puff(q))
-            * step(B.EYE_R + 0.0020, B.EYE_R + 0.0060, np.linalg.norm(p - B.EYE, axis=-1))
+        f = 0.0
+        if B.P["wr"] > 0.05:
+            up = 1 if B.P["wr"] > 0.95 else step(-0.010, 0.002, p[..., 2] - B.EYE[2])
+            f = B.P["wr"] * up * (G.face(q) - 0.45 * G.puff(q))
+        if B.P.get("lam", 0.0):
+            f = np.maximum(f, 0.0032 * B.cheek_fold(p))
+        return f * step(B.EYE_R + 0.0020, B.EYE_R + 0.0060, np.linalg.norm(p - B.EYE, axis=-1))
+
+    def cheek_fold(B, p):
+        """콧등 옆에서 주둥이를 감싸며 입꼬리로 내려오는 주름인 정도(0~1)"""
+        P = B.P
+        W, D, za = B.muzzle()
+        nz = P["nz"]
+        path = (
+            (0.0090, nz + 0.0135),
+            (0.0040 + 0.36 * W, nz + 0.0085),
+            (0.70 * W, nz - 0.0005),
+            (0.92 * W, nz - 0.0110),
+            (1.02 * W, za - 0.10 * D),
+            (1.04 * W, za - 0.60 * D),
+            (0.98 * W, za - 1.10 * D),
         )
+        x, z, d = p[..., 0], p[..., 2], 9.0
+        for (ax, az), (bx, bz) in zip(path, path[1:]):
+            ux, uz = bx - ax, bz - az
+            t = np.clip(((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz), 0, 1)
+            d = np.minimum(d, np.hypot(x - ax - t * ux, z - az - t * uz))
+        return P["lam"] * np.exp(-((d / 0.0021) ** 2)) * step(-0.206, -0.218, p[..., 1])
 
     def rolls(B, p):
         """목을 두르고 어깨로 넘어가는 주름의 골(깊이 m). 미리 만든 퍼그와 같다"""
-        return min(1.15 * B.P["wr"], 1.0) * PUG.body(p)
+        return min(1.15 * B.P["wr"], 1.0) * (1 - 0.55 * B.saggy()) * PUG.body(p)
 
     def furrow(B, c):
         """주름의 골에 지는 어두운 줄의 세기(0~1). 살을 파기만 하면 털에 덮여 주름이 안 보인다"""
         out = np.zeros(c.m, np.float32)
         much = min(1.1 * B.P["wr"], 1.0)
         if B.fold:
-            deep = B.fold(c.q, np.zeros(c.m, np.float32)) / (0.0018 * much)
-            out = 0.62 * much * np.clip(deep, 0, 1) * c.hd
+            deep = B.fold(c.q, np.zeros(c.m, np.float32))
+            if much > 0.05:
+                out = 0.62 * much * np.clip(deep / (0.0018 * much), 0, 1) * c.hd
+            if B.P.get("lam", 0.0):
+                out = np.maximum(out, 0.55 * B.cheek_fold(c.q) * c.hd)
         if B.body:
             out = np.maximum(
                 out, 0.40 * much**0.5 * np.clip(B.body(c.p) / 0.0026, 0, 1) * (1 - c.hd)
             )
         return out
 
-    def ear_puff(B, q):
-        """머리에서 따로 늘어진 귀털의 둥근 겉면(푸들). B.HANG: 머리 살에서 귀 끝까지 옆으로 나온 만큼"""
-        w = 0.021 + 0.15 * B.HANG
+    def ear_puff(B, q, size=1.0):
+        """머리에서 따로 늘어진 귀털의 둥근 겉면(푸들). B.HANG: 머리 살에서 귀 끝까지 옆으로 나온 만큼, size: 속살이면 1보다 작게"""
+        w = 0.022 + 0.19 * B.HANG
         out = 0.0450 * B.P["sw"] + B.HANG
-        low = 0.013 * B.HANG_LOW
-        return ell(q, (out - w, -0.176, 0.3180 - low), (w, 0.036, 0.0480 + low))
+        low = 0.026 * B.HANG_LOW
+        size = np.array((w, 0.036, 0.0480 + low)) * size
+        return ell(q, (out - w, -0.176, 0.3180 - low), tuple(size))
 
     def ball(B, C, q):
         """둥글게 깎은 머리와 다리: 머리뼈 겉에서 머리털 길이만큼 떨어진 둥근 겉면 밖은 자른다"""
@@ -902,7 +1031,10 @@ class Any(Mix):
         if B.PUFF:  # 몸도 가위로 다듬어 겉면이 고르다
             hb = B.FUR["L"][0] * 0.52
             body = sdf(q.reshape(-1, 3)).reshape(q.shape[:-1]) - hb
-            g = np.where((C.body > 0.5)[:, None], body, np.where((C.leg > 0.6)[:, None], g, -1))
+            # 부위가 갈리는 자리의 털도 빠짐없이 다듬는다. 남겨 두면 귀털만큼 길어져 철사처럼 삐져나온다
+            mixed = np.minimum(np.minimum(body, e), g)
+            g = np.where((C.leg > 0.6)[:, None], g, mixed)
+            g = np.where((C.body > 0.5)[:, None], body, g)
             ear = e - 0.003
             if B.APART:
                 ear = ear * (1 - B.APART) + np.minimum(B.ear_puff(q), ear + 0.006) * B.APART
@@ -940,8 +1072,8 @@ class Any(Mix):
         t = np.interp(ang, (20, 62, 88, 110, 130), R["prof"]).astype(
             np.float32
         )  # 정수리, 귀 옆, 볼, 턱 옆, 턱 밑
-        # 볼에 붙인 살만큼 털은 덜 부푼다(bones의 puff)
-        t = t - 0.6 * R.get("puff", 0) * step(50, 80, ang) * step(-0.150, -0.180, c.y)
+        # 속털을 살로 채운 만큼 털은 덜 부푼다
+        t = t - 0.8 * B.under(c.q)
         if B.kind != "drop":
             t = t * (
                 1
@@ -956,6 +1088,8 @@ class Any(Mix):
         ) * step(
             -0.165, -0.135, c.y
         )  # 목은 머리보다 가늘어서, 긴 갈기는 그만큼 더 길어야 얼굴 둘레로 보인다
+        if B.lion():  # 사자 갈기는 뒷덜미에서 볏처럼 서지 않고 둥글게 넘어간다
+            t = t * (1 - 0.45 * up)
         if B.kind == "semi":
             w = w * (
                 1 - 0.85 * step(0.30, 0.80, c.n[:, 2]) * step(-0.200, -0.170, c.y)
@@ -989,7 +1123,12 @@ class Any(Mix):
             return B.lay(c)
         g = (g * step(0.022, 0.050, t) * (0.40 + 0.25 * step(0.026, 0.044, t)))[:, None]
         r = c.p - V(0, 0, 0.318)
-        r[:, 1] = -0.012 + 0.10 * up * (B.kind == "semi")
+        # 볼 옆에서는 뒤로 흐른다. 바깥으로만 뻗으면 볼 한가운데가 가마처럼 갈라진다
+        cheek = step(0.30, 0.75, np.abs(c.n[:, 0])) * (1 - up)
+        r[:, 1] = -0.012 + 0.10 * up * (B.kind == "semi" or B.lion()) + 0.042 * cheek
+        r[:, 1] += (
+            0.050 * B.V["ruff"].get("plush", 0.0) * (1 - up)
+        )  # 짧고 빽빽한 볼 털은 뒤로 눕는다
         h = (
             np.maximum(B.V["ruff"]["hang"], 0.55 * step(0.036, 0.024, t))
             * step(0.95, 0.10, c.n[:, 2])
@@ -1054,7 +1193,7 @@ class Any(Mix):
     def rim(B, c):
         """귀의 가장자리인 정도(귀 면이 아니라 옆을 보는 자리)"""
         u = nrm(V(*B.EAR_TIP) - V(*B.EAR_AT))
-        a = np.radians(B.P.get("ea", 40.0))
+        a = np.radians(B.P.get("ea", FLARE))
         f = V(-np.cos(a), np.sin(a), -0.12) if B.kind == "drop" and B.FLAT else V(*B.EAR_FACE)
         f = nrm(f - (f @ u) * u)
         return c.ear * step(0.75, 0.35, np.abs((c.n * c.side(*f)).sum(1)))
@@ -1062,6 +1201,8 @@ class Any(Mix):
     def coat(B, c):
         r = np.linalg.norm(c.q - B.NOSE - V(0, 0.010, 0.004), axis=1)
         near = step(0.012, max(0.034, 0.020 - (B.NOSE[1] + 0.224) * 0.5), r)
+        if B.style == "dense" and not B.ROUND:
+            near = step(0.020, max(0.044, 0.026 - (B.NOSE[1] + 0.224) * 0.62), r)
         low = c.w[:, MUZZLE] * step(0.002, 0.012, B.NOSE[2] - c.z)
         back = step(-0.2, 0.7, c.n[:, 1]) * step(0.05, 0.09, c.z)
 
@@ -1131,17 +1272,23 @@ class Any(Mix):
         thick = 1.0
         # 얇은 갈기는 볼 옆으로 뻗치지 않고 볼을 따라 눕는다
         if g is not None:
+            plush = B.V["ruff"].get("plush", 0.0)
             h = np.maximum(B.V["ruff"]["hang"], 0.55 * step(0.036, 0.024, t)) * step(
                 0.95, 0.10, c.n[:, 2]
             )
             L = (
                 L
                 + np.maximum(
-                    (t + 0.006) * (1.45 - 0.30 * step(0.02, 0.045, t)) * (1 + 0.45 * h) - L, 0
+                    (t + 0.006 - 0.004 * plush)
+                    * (1.45 - 0.30 * step(0.02, 0.045, t))
+                    * (1 + 0.45 * h)
+                    - L,
+                    0,
                 )
                 * g
             )
-            lift = lift + np.maximum(0.26 + 0.36 * step(0.020, 0.044, t) - lift, 0) * g
+            lie = 0.12 * plush  # 시바견의 볼 털은 서지 않고 볼을 따라 눕는다
+            lift = lift + np.maximum(0.26 - lie + 0.36 * step(0.020, 0.044, t) - lift, 0) * g
             droop = droop * (1 - (0.4 + 0.45 * step(0.026, 0.044, t)) * g * (1 - h)) + 0.22 * h * g
             layer = np.maximum(layer, t * 1.05 * g)
             k = (
@@ -1251,6 +1398,14 @@ class Any(Mix):
             + (0.25 if B.style == "wire" else 0)
             + (0 if B.mane(c)[1] is None else 0.10 * B.mane(c)[1]),
             rad=0.072 - 0.004 * f,
-            den=(1 + 1.2 * c.hd + 0.9 * c.ear + 0.5 * c.w[:, PAW] + 0.8 * c.tail + 0.4 * short)
+            den=(
+                1
+                + 1.2 * c.hd
+                + 0.9 * c.ear
+                + 0.5 * c.w[:, PAW]
+                + 0.8 * c.tail
+                + 0.4 * short
+                + 1.4 * c.w[:, MUZZLE] * (B.style in ("dense", "wavy")) * (not B.ROUND)
+            )
             * thick,
         ) | soft(c, B.WOOL)

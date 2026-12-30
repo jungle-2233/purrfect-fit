@@ -153,7 +153,7 @@ class Breed:
             f,
             cone(
                 q,
-                (0.0170, -0.205, 0.2985),
+                (B.JAW_BACK, -0.205, 0.2985),
                 (w * 0.52, y + l + 0.003, z + h * 0.12),
                 0.0100,
                 h * 0.80,
@@ -184,7 +184,7 @@ class Breed:
 
     def head(B, p):
         s, m = B.bones(p)
-        return s, smin(smax(m, -B.gap(p), 0.002), B.jaw(p), 0.004), B.ear_field(p)
+        return s, smin(smax(m, -B.gap(p), B.PLUMP), B.jaw(p), 0.004), B.ear_field(p)
 
     def lip(B, p, jaw):
         """입술 끝에서 떨어진 거리. 입을 다물면 가려지는 자리는 0 이하. jaw = 아래턱을 따라가는 정도"""
@@ -195,6 +195,8 @@ class Breed:
         d = np.maximum(np.where(jaw > 0.5, lo, up), p[..., 1] - (y + l * 0.66))
         return np.minimum(mouth(p), d)
 
+    JAW_BACK = 0.0170  # 턱뼈 뒤쪽의 반폭(m)
+    PLUMP = 0.002  # 윗입술 끝이 둥글게 말린 정도(m)
     NOTCH = 0.0014
     JAW = (-0.2600, 0.2835, 0.2965, 0.0125)
 
@@ -257,7 +259,11 @@ class Breed:
             V(0.02, 0.016, 0.016),
             step(*B.NOSE_RIM, np.linalg.norm((c.q - B.NOSE) * V(1, 0.8, 1), axis=1)),
         )
-        k = mix(k, V(0.03, 0.02, 0.021), step(0.0020, 0.0004, c.mo) * c.w[:, MUZZLE])
+        k = mix(
+            k,
+            V(0.03, 0.02, 0.021),
+            step(max(0.0020, B.LIP[1] - 0.0002), 0.0004, c.mo) * c.w[:, MUZZLE],
+        )
         return mix(k, V(0.035, 0.03, 0.03), step(0.004, 0.002, c.z))
 
     earPink = 0.8
