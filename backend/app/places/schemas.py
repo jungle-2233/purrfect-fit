@@ -122,10 +122,14 @@ class DayHours(StrictModel):
             raise ValueError("영업을 끝내는 시각은 시작보다 늦어야 합니다.")
         self.breaks.sort(key=lambda rest: rest.start)
         previous_end = self.open
+        is_open = False
         for rest in self.breaks:
             if not previous_end <= rest.start < rest.end <= self.close:
                 raise ValueError("쉬는 시간은 영업시간 안에서 서로 겹치지 않아야 합니다.")
+            is_open = is_open or previous_end < rest.start
             previous_end = rest.end
+        if not is_open and previous_end == self.close:
+            raise ValueError("쉬는 시간이 영업시간을 모두 덮습니다. 쉬는 요일은 빼 주세요.")
         return self
 
 

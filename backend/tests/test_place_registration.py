@@ -1,11 +1,12 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 
 from app.auth.dependencies import get_current_user_strict
 from app.auth.schemas import AuthUserResponse
 from app.main import app
-from app.places.models import Place, PlaceService
+from app.places.models import Place, PlaceService, ServiceAvailability
 from app.places.seed import seed_places
 from app.places.seller_schemas import PlaceUpdate
 from app.places.seller_service import find_missing
@@ -224,11 +225,70 @@ def day(**values):
         {"businessHours": {"hours": [day(close="09:00")]}},
         {"businessHours": {"hours": [day(open="9시")]}},
         {"businessHours": {"hours": [day(breaks=[{"start": "18:30", "end": "19:30"}])]}},
+        {"businessHours": {"hours": [day(breaks=[{"start": "10:00", "end": "19:00"}])]}},
+        {
+            "businessHours": {
+                "hours": [
+                    day(
+                        breaks=[
+                            {"start": "14:00", "end": "19:00"},
+                            {"start": "10:00", "end": "14:00"},
+                        ]
+                    )
+                ]
+            }
+        },
     ],
 )
 def test_wrong_place_values_are_rejected(seller, wrong):
     url = f"{URL}/{create(seller)['placeId']}"
     assert seller.patch(url, json=wrong).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "breaks",
+    [
+        [{"start": "10:00", "end": "18:59"}],
+        [{"start": "10:01", "end": "19:00"}],
+        [{"start": "10:00", "end": "12:00"}, {"start": "13:00", "end": "19:00"}],
+    ],
+)
+def test_breaks_may_leave_a_short_opening(seller, breaks):
+    url = f"{URL}/{create(seller)['placeId']}"
+    body = {"businessHours": {"hours": [day(breaks=breaks)]}}
+    assert seller.patch(url, json=body).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("categories", "is_demo"), [(["hospital"], False), (["hospital"], True), (["grooming"], False)]
+)
+def test_hospital_and_real_place_are_not_managed_here(seller, db, categories, is_demo):
+    mine = db.get(Place, UUID(create(seller)["placeId"]))
+    linked = Place(
+        store_id=mine.store_id, name="연결된 곳", categories=categories,
+        is_active=True, is_demo=is_demo,
+    )  # fmt: skip
+    db.add(linked)
+    db.commit()
+    url = f"{URL}/{linked.id}"
+    period = {"startsAt": "2027-02-06T00:00:00+09:00", "endsAt": "2027-02-07T00:00:00+09:00"}
+    assert [row["placeId"] for row in seller.get(URL).json()] == [str(mine.id)]
+    assert seller.get(url).status_code == 404
+    assert seller.patch(url, json={"name": "바꾼 이름"}).status_code == 404
+    assert seller.post(f"{url}/unpublish").status_code == 404
+    assert seller.post(f"{url}/availability", json=period).status_code == 404
+    db.refresh(linked)
+    assert (linked.name, linked.is_active) == ("연결된 곳", True)
+    closed = select(ServiceAvailability).where(ServiceAvailability.place_id == linked.id)
+    assert db.scalar(closed) is None
+
+
+def test_linked_hospital_does_not_block_a_new_salon(seller, db):
+    place = db.get(Place, UUID(create(seller, "hotel")["placeId"]))
+    place.categories, place.is_demo = ["hospital"], False
+    db.commit()
+    body = {"name": "새 미용실", "categories": ["grooming"]}
+    assert seller.post(URL, json=body).status_code == 201
 
 
 def test_category_in_use_cannot_be_removed(seller):

@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
@@ -24,12 +24,7 @@ from app.users.models import User
 
 
 def list_places(db: Session, user_id: UUID) -> list[PlaceRead]:
-    rows = db.scalars(
-        select(Place)
-        .join(SellerStore)
-        .where(SellerStore.user_id == user_id)
-        .order_by(Place.created_at)
-    )
+    rows = db.scalars(_my_places(user_id).order_by(Place.created_at))
     return [_read(db, place) for place in rows]
 
 
@@ -46,7 +41,7 @@ def create_place(db: Session, user_id: UUID, data: PlaceCreate) -> PlaceRead:
         store = SellerStore(user_id=user_id, store_name=data.name)
         db.add(store)
         db.flush()
-    elif db.scalar(select(Place.id).where(Place.store_id == store.id).limit(1)):
+    elif db.scalar(_my_places(user_id).limit(1)):
         raise HTTPException(409, "계정 하나에 가게 하나만 등록할 수 있습니다.")
     # 지금은 입점한 가게도 모두 가상 업체다. 그래야 바로 견적과 예약을 써 볼 수 있다
     place = Place(store_id=store.id, is_demo=True, **data.model_dump())
@@ -139,14 +134,22 @@ def find_missing(place: Place, services: Sequence[PlaceService]) -> list[str]:
     return [name for is_filled, name in checks if not is_filled]
 
 
-def _find(db: Session, user_id: UUID, place_id: UUID) -> Place:
-    """내 가게를 잠그고 읽는다. 동시에 고쳐도 빠진 것이 있는 채로 공개되지 않는다."""
-    place = db.scalar(
+def _my_places(user_id: UUID) -> Select[tuple[Place]]:
+    """입점 화면에서 관리할 수 있는 내 가게. 상담용으로 연결한 병원과 실제 업체는 뺀다."""
+    return (
         select(Place)
         .join(SellerStore)
-        .where(Place.id == place_id, SellerStore.user_id == user_id)
-        .with_for_update(of=Place)
+        .where(
+            SellerStore.user_id == user_id,
+            Place.is_demo,
+            ~Place.categories.has_key("hospital"),
+        )
     )
+
+
+def _find(db: Session, user_id: UUID, place_id: UUID) -> Place:
+    """내 가게를 잠그고 읽는다. 동시에 고쳐도 빠진 것이 있는 채로 공개되지 않는다."""
+    place = db.scalar(_my_places(user_id).where(Place.id == place_id).with_for_update(of=Place))
     if place is None:
         raise HTTPException(404, "가게를 찾을 수 없습니다.")
     return place
