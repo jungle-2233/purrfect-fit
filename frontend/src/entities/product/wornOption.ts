@@ -32,8 +32,16 @@ export function saleColors(item: Product, size: string) {
   return colorOptions(item, size).filter(o => o.stock > 0).map(o => o.name.slice(0, -2));
 }
 
+// 옵션 이름이 "S (1~4kg)"처럼 사이즈 이름과 다르면, 그 사이즈에 이어진 하나뿐인 옵션을 쓴다
+function sizeOption(item: Product, size: string) {
+  if (item.options.some(o => o.name === size)) return size;
+  const sizeId = item.sizes?.find(s => s.sizeLabel === size)?.sizeId;
+  const linked = sizeId ? item.options.filter(o => o.sizeId === sizeId) : [];
+  return linked.length === 1 ? linked[0].name : size;
+}
+
 export function wornOption(item: Product, color: string | null, size: string) {
-  if (!hasTryOnColors(item.productId)) return size;
+  if (!hasTryOnColors(item.productId)) return sizeOption(item, size);
   if (item.soldOut) return "";
   if (!hasSaleColors(item)) {
     return item.options.some(o => o.name === size && o.stock > 0) ? size : "";

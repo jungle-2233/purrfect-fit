@@ -3,6 +3,7 @@ import { rimDistance } from "./cloth-grid.js";
 import { NEAR } from "./hair-moves.js";
 
 const CELL = 0.008; // 표의 칸 크기(m)
+const NEXT = 0.022; // 하네스는 바로 밑의 살만 가린다(m). 마주 보는 앞다리 안쪽까지 덮인 것으로 보면 그 털이 지워진다
 const HERE = [0];
 export const FREE = /^(head|jaw|ear|tail)/; // 옷과 따로 움직이는 곳
 /** 뼈마다 옷과 따로 움직이는지. 머리에 쓴 모자는 머리와 함께 움직인다 */
@@ -17,7 +18,7 @@ export const deep = (rim, gap) => rim > 0.012 + 2 * Math.max(gap, 0);
 export function coverSkin(body, grid, rims) {
   const { pos } = body,
     { nor, bone, wgt } = body.dog.skin,
-    far = 0.09 * body.scale,
+    far = (body.slim ? NEXT : 0.09) * body.scale,
     n = pos.length / 3,
     under = new Uint8Array(n),
     free = freeOf(body),
