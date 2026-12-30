@@ -806,8 +806,10 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
         if target not in turn.items:
             if target != "new" and target not in turn.saved_scopes:
                 raise ModelRetry("현재 표나 이번 검색 결과의 item_key를 사용하세요.")
-            if request.confirm_override or (target != "new" and request.category is not None):
-                raise ModelRetry("기존 품목의 상품군과 승인 대상을 바꿀 수 없어요.")
+            if request.confirm_override:
+                raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
+            if target != "new" and request.category is not None:
+                raise ModelRetry("저장된 품목은 target을 유지하고 category를 생략하세요.")
             return
         search = turn.items[target]
     elif turn.items:
@@ -815,6 +817,11 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
     confirmed = search.requirements
     if confirmed and not confirmed.allows_retry(request.requirements()):
         raise ModelRetry("이번 턴의 사용자 조건은 이미 확정됐어요. 탐색 인자만 보내세요.")
+    if confirmed and request.keywords:
+        terms = set(request.keywords.split())
+        if any(item.kind == "search_term" and item.negated and item.value in terms
+               for item in confirmed.conditions):
+            raise ModelRetry("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
 
 
 @shopper.tool(sequential=True, args_validator=validate_search_args)

@@ -505,6 +505,48 @@ def test_independent_inferred_items_keep_their_own_conditions(db, dog, monkeypat
     asyncio.run(run())
 
 
+def test_saved_item_retry_identifies_which_argument_to_correct():
+    from types import SimpleNamespace
+
+    from app.recommendations import agent
+
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "그중 조끼", set(), {"clothes": "옷"})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    turn.saved_scopes["request:1"] = agent.SearchScope(category_code="clothes", query="조끼")
+    ctx = SimpleNamespace(deps=turn)
+
+    with pytest.raises(agent.ModelRetry, match="category"):
+        agent.validate_search_args(ctx, agent.SearchRequest(target="request:1", category="clothes"))
+    with pytest.raises(agent.ModelRetry, match="confirm_override"):
+        request = agent.SearchRequest(target="request:1", confirm_override=True)
+        agent.validate_search_args(ctx, request)
+    turn.items["request:1"] = agent.ItemSearch(agent.SearchState())
+    with pytest.raises(agent.ModelRetry, match="target"):
+        agent.validate_search_args(ctx, agent.SearchRequest())
+
+
+def test_retry_cannot_restore_replaced_keyword_in_same_turn():
+    from types import SimpleNamespace
+
+    from app.recommendations import agent
+
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "패딩 말고 조끼", set(),
+                                {"clothes": "옷"})
+    old = agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩"))
+    turn = agent.ShoppingTurn(context, old, float("inf"))
+    ctx = SimpleNamespace(deps=turn)
+    request = agent.SearchRequest(keywords="조끼", conditions=[
+        dict(kind="search_term", value="패딩", priority="required", negated=True),
+    ])
+    turn.search.state = agent.prepare_search(context, request, old)
+    turn.search.requirements = request.requirements()
+
+    agent.validate_search_args(ctx, agent.SearchRequest(keywords="베스트"))
+    with pytest.raises(agent.ModelRetry, match="keywords"):
+        agent.validate_search_args(ctx, agent.SearchRequest(keywords="패딩 조끼"))
+    assert turn.search.state.scope.query == "조끼"
+
+
 def test_retry_may_repeat_a_subset_of_confirmed_conditions_only():
     from types import SimpleNamespace
 
@@ -612,8 +654,10 @@ def test_item_retry_keeps_other_candidates_and_uses_turn_deadline(db, dog, monke
             assert observed["available_ids"] == [str(product.product_id)]
 
         turn.retry_deadline = 0
-        retry = await agent.search_products(ctx, agent.SearchRequest(target="item:1"))
+        request = agent.SearchRequest(target="item:1", keywords="조끼")
+        retry = await agent.search_products(ctx, request)
         assert retry == {"error": "추가 검색 없이 직전 판정으로 답하세요.", "item_key": "item:1"}
+        assert turn.items["item:1"].state.scope.query == "패딩"
         assert set(agent._item_candidates(turn)) == {coat.product_id, food.product_id}
         assert agent._visible_candidates(turn)[0].product_id == coat.product_id
 
