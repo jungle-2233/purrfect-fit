@@ -96,6 +96,27 @@ test("상품에 목둘레가 없으면 아는 부위의 결과와 확인할 것�
   assert.equal(only.lines[0], "S 사이즈 · 등은 맞아요, 가슴 여유가 1cm뿐이에요.");
 });
 
+test("상품에 표가 있어도 비교한 사이즈가 없으면 판매자 안내를 확인한다", () => {
+  const product = item(undefined, { sizes: [{ sizeId: "S", chestCm: 32 }] });
+  for (const profile of [dog, { ...dog, chestCm: null }]) {
+    const text = sizeVerdictText(result("unknown", []), product, profile);
+    assert.equal(text.badge, "모름");
+    assert.match(text.lines[0], /판매자/);
+    assert.deepEqual(text.missing, []);
+  }
+});
+
+test("권장 몸 치수 범위는 옷의 여유 없이 실제 판정을 표시한다", () => {
+  const product = item(undefined, { sizeMeasureType: "body" });
+  const body = (verdict) => size("S", verdict, ["unknown", null], [verdict, null], ["unknown", null]);
+  const matched = sizeVerdictText(result("fit", [body("fit")], { recommendedSizeId: "S" }), product, dog);
+  assert.match(matched.lines.join(" "), /가슴둘레.*권장 범위/);
+  assert.doesNotMatch(matched.lines.join(" "), /여유|nullcm/);
+  const rejected = sizeVerdictText(result("unfit", [body("unfit")]), product, dog);
+  assert.equal(rejected.badge, "안 맞음");
+  assert.match(rejected.title, /맞는 사이즈가 없어요/);
+});
+
 test("상품에 없는 치수는 아이 치수를 넣어 달라고 하지 않는다", () => {
   const sizes = [{ sizeId: "M", neckCm: null, chestCm: 35, backCm: 25 }];
   const noNeck = size("M", "unknown", ["unknown", null], ["fit", 4], ["fit", 1]);

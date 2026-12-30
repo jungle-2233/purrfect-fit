@@ -67,6 +67,17 @@ test("치수로 추천했는지, 몸무게로 어림했는지 이유를 밝힌�
   assert.deepEqual(guessed.points, [{ tone: "warn", text: "몸무게로 어림한 예상 사이즈예요", sub: "가슴둘레를 재면 더 정확해요" }]);
 });
 
+test("권장 몸 치수에 맞거나 벗어난 부위를 상품 창에서 설명한다", () => {
+  const body = (id, status) => ({ ...size(id, status, null, null),
+    neck: { verdict: "unknown", slackCm: null }, back: { verdict: "unknown", slackCm: null } });
+  const fit = judged("fit", { recommendedSizeId: "s", sizes: [body("s", "fit"), body("m", "unfit")] });
+  const product = { ...item, sizeMeasureType: "body" };
+  assert.match(sizeConclusion(fit, product, dog, null).points[0].text, /가슴둘레.*권장 범위/);
+  assert.match(sizeConclusion(fit, product, dog, "m").points[0].text, /가슴둘레.*벗어나요/);
+  const none = judged("unfit", { sizes: [body("m", "unfit")] });
+  assert.match(sizeConclusion(none, product, dog, null).points[0].text, /권장 범위.*맞는 사이즈가 없어요/);
+});
+
 const snack = { productId: "p", rawIngredients: "연어 70%, 고구마(국산, 분말) 20%, 완두콩 10%" };
 const answer = (verdict, more) => ({ verdict, reason: null, allergens: [], ingredients: [{ rawName: "닭 30%", verdict }], ...more });
 

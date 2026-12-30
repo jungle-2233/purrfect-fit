@@ -165,6 +165,7 @@ export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
     if (status) reasons.push(checks[code][status]);
   }
   reasons.push(...allergyReasons(item));
+  if (item.verifiedFeedingPurpose === "training_treat") reasons.push("확인된 급여 용도: 훈련용 간식");
   const fit = sizeReason(size, needsCheck);
   if (fit) reasons.push(fit);
   if (!needsCheck && size.status === "not_applicable" && allergy.status === "not_applicable") {
