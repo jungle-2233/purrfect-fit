@@ -187,7 +187,7 @@ AI 호출이 실패해도 코드 검사를 통과했으면 공개할 수 있다.
 - **돌려주는 값:** `estimatedPrice`, `basePrice`, `options`(추가금마다 `optionId`, `name`, `unitPrice`, `quantity`, `amount`, `extraMinutes`), `durationMinutes`(호텔은 null), `nights`(미용은 null), `onSiteFeeNotes`("추가될 수 있음" 문장 목록)
 - **추가금 수량:** 보호자는 하나씩만 고른다. 1박마다 받는 추가금은 서버가 숙박일 수를 곱하고, 결과의 `quantity`에 밤 수를 넣는다.
 - **계산할 수 없을 때:** 200으로 답하고 금액은 null이다. `unavailableReason`은 `weight_unknown`(체중 모름)이나 `weight_not_accepted`(맞는 체중 구간 없음)이고, `unavailableMessage`는 화면에 그대로 보여 줄 문장이다. 예약 화면은 신청을 막는다.
-- **잘못된 요청:** 비공개이거나 가상 업체가 아니거나 내 강아지가 아니면 404, 날짜가 맞지 않거나 고를 수 없는 추가금이면 422다.
+- **잘못된 요청:** 비공개이거나 가상 업체가 아니거나 업체의 업종에 없는 서비스이거나 내 강아지가 아니면 404, 날짜가 맞지 않거나 고를 수 없는 추가금이면 422다.
 - **확인하지 않는 것:** 빈자리, 영업시간, 휴무, 지난 날짜. 예약할 때 팀원의 서버가 확인한다.
 
 팀원의 서버는 HTTP 대신 `app.places.quotes.get_quote()`를 바로 불러도 된다.
