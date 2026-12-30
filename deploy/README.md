@@ -178,7 +178,7 @@ GPU 서버가 켜져 있으면 3D 강아지를 거기서 만들고, 꺼져 있�
 
 1. EC2 → **Launch instance**
    - AMI: `Deep Learning Base OSS Nvidia Driver GPU AMI (Amazon Linux 2023)`. NVIDIA 드라이버 580 이상이 필요합니다
-   - 종류 `g6.2xlarge`, 디스크 gp3 100GB, 지금 서버와 같은 VPC와 같은 가용 영역
+   - 종류 `g6.2xlarge`, 디스크 gp3 100GB, 지금 서버와 같은 VPC. 가용 영역은 달라도 됩니다
    - 공인 IP는 켭니다. S3, GitHub, 모델을 받으러 밖으로 나가는 데 씁니다
    - Advanced details → 메타데이터 응답 홉 제한 `2`
 2. 보안 그룹을 새로 만듭니다. 인바운드는 **TCP 8200 하나, Source는 지금 서버의 보안 그룹**(`sg-`로 시작)입니다. `0.0.0.0/0`은 넣지 않습니다. 이 서버에는 로그인 확인이 없습니다. 접속은 Session Manager로 합니다
@@ -197,12 +197,17 @@ curl -s localhost:8200/health
 
 ```bash
 sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh
+sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh crowd # 여러 명이 동시에 저장할 때의 시간. 약 10분, dogs/test/result-crowd.zip
 ```
+
+재는 동안에는 GPU 서버의 3D 서버를 잠깐 끄고, 끝나면 저절로 다시 켭니다.
 
 6. 괜찮으면 Parameter Store에 `/purrfect-fit/DOG_GPU_URL`(String) = `http://GPU서버의사설IP:8200`을 넣고 Actions → `deploy` → **Run workflow**(dev)를 누릅니다. 사설 IP는 껐다 켜도 그대로입니다
 7. `https://사이트주소/api/dog-maker/health`에서 `"isGpuServerUsed":true`면 쓰고 있는 것입니다
 
 - **켜고 끄기:** EC2를 켜고(Start) 끄기(Stop)만 하면 됩니다. 켜면 저절로 준비하고, 준비가 끝나야 일을 받습니다. 끌 때 먼저 할 일은 없습니다
+- **정한 시간에 켜고 끄기:** EventBridge → Scheduler → **Create schedule**을 두 개 만듭니다. 시간대 `Asia/Seoul`, cron `0 10 * * ? *`는 EC2 `StartInstances`, `0 18 * * ? *`는 `StopInstances`, 입력은 둘 다 `{"InstanceIds":["i-..."]}`, Flexible time window는 Off. 역할은 `scheduler.amazonaws.com`이 쓰고, 이 인스턴스의 `ec2:StartInstances`와 `ec2:StopInstances`만 있으면 됩니다
+- **GPU가 끊기면:** GPU 서버가 1분마다 GPU가 잡히는지 보고, 안 잡히면 컨테이너를 스스로 새로 만듭니다. 그동안은 지금 서버가 만듭니다
 - **새 버전:** GPU 서버가 1분마다 사이트의 커밋을 보고 스스로 같은 코드로 바꿉니다. 만드는 방법의 번호(`VERSION`)가 다른 동안에는 지금 서버가 만듭니다
 - **그만 쓰기:** `DOG_GPU_URL`을 지우고 다시 배포합니다
 - **기록 보기:** GPU 서버에서 `sudo docker logs --tail 50 dog-gpu`, `sudo journalctl -u dog-gpu -n 50`. 지금 서버에서 `sudo docker logs purrfect-fit-server-dog-maker-1 2>&1 | grep "GPU 서버"`

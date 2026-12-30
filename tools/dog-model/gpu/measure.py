@@ -1,6 +1,7 @@
 """GPU 서버를 켠 날 한 번에 재는 것: ① 사진 5장으로 걸리는 시간 ② CPU로 만든 3D와 모습이 같은지 ③ 여러 마리를 맡겼을 때의 메모리.
 
     python gpu/measure.py 사진.zip 결과폴더 [--device cuda]
+    python gpu/measure.py 사진.zip 결과폴더 --crowd   여러 명이 동시에 저장할 때 몇 마리씩 함께 만드는 것이 빠른지만 잰다
 
 사진.zip 안에는 강아지마다 폴더가 있고 그 안에 front.jpg, left.jpg, right.jpg, back.jpg, belly.jpg 가운데 있는 것이 있다.
 첫 번째 폴더(이름순)로 시간을 잰다. 강아지 사진은 레포에 넣지 않는다. 끝나면 결과폴더.zip이 생긴다.
@@ -9,6 +10,7 @@
 
 import argparse
 import base64
+import contextlib
 import gzip
 import io
 import json
@@ -23,6 +25,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -173,9 +176,10 @@ def compare_looks(dogs: dict[str, dict], out: Path) -> dict:
 
 
 class Site:
-    def __init__(self, out: Path, device: str) -> None:
+    def __init__(self, out: Path, device: str, makers: int = 1) -> None:
         self.folder = tempfile.mkdtemp()
         env = os.environ | {"DOG_DEVICE": device, "S3_BUCKET": "", "DOG_MAKER_DIR": self.folder}
+        env["DOG_MAKERS"] = str(makers)
         self.log = (out / "server.log").open("w")
         command = [sys.executable, "-m", "uvicorn", "dog_maker.server:app", "--port", str(PORT)]
         self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log)  # noqa: S603
@@ -185,7 +189,7 @@ class Site:
         while time.time() - began < 300:
             time.sleep(1)
             try:
-                if self.call("GET", "/health")["isReady"]:
+                if self.call("GET", "/health")["makers"] == makers:
                     say(f"  서버 준비 {time.time() - began:.0f}초")
                     return
             except OSError:
@@ -202,8 +206,15 @@ class Site:
 
     @property
     def peak_gb(self) -> float:
-        lines = Path(f"/proc/{self.process.pid}/status").read_text().splitlines()
-        return round(int(next(x for x in lines if x.startswith("VmHWM")).split()[1]) / 1e6, 1)
+        """서버와 옆에서 함께 만드는 프로세스들이 가장 많이 쓴 메모리의 합"""
+        me = str(self.process.pid)
+        kb = 0
+        for file in Path("/proc").glob("[0-9]*/status"):
+            with contextlib.suppress(OSError):  # 보는 사이에 끝난 프로세스
+                about = dict(line.split(":", 1) for line in file.read_text().splitlines())
+                if me in (file.parent.name, about["PPid"].strip()) and "VmHWM" in about:
+                    kb += int(about["VmHWM"].split()[0])
+        return round(kb / 1e6, 1)
 
     def call(self, method: str, path: str, body: dict | None = None) -> dict:
         data = None if body is None else json.dumps(body).encode()
@@ -289,11 +300,54 @@ def three_at_once(site: Site, dogs: list[dict]) -> list[dict]:
     return answers
 
 
+def save_now(site: Site, photos: dict) -> float | str:
+    try:
+        answer = order(site, photos, [0] * 5, 0.5)
+    except urllib.error.HTTPError as error:
+        if error.code != 503:
+            raise
+        return "줄이 길어 안 받음"  # 사이트에서는 지금 서버가 대신 만든다
+    return answer["저장부터"] if answer["status"] == "done" else "실패"
+
+
+def crowd(out: Path, device: str, dogs: list[dict]) -> dict:
+    """여러 명이 같은 때에 사진을 고르고 바로 저장한다 → 저장부터 다 될 때까지의 시간(초), 빠른 사람부터"""
+    result = {}
+    for makers in (1, 2, 3, 4):
+        try:
+            site = Site(out, device, makers)
+        except SystemExit:
+            result[f"{makers}마리씩"] = "켜지지 않음"  # 메모리가 모자라다
+            break
+        times = {}
+        try:
+            for people in (1, 3, 5, 10):
+                with ThreadPoolExecutor(people) as pool:
+                    photos = [dogs[i % len(dogs)] for i in range(people)]
+                    answers = list(pool.map(lambda one: save_now(site, one), photos))
+                took = times[f"{people}명"] = sorted(one for one in answers if type(one) is float)
+                took += sorted(one for one in answers if type(one) is str)
+                say(f"  {makers}마리씩, {people}명:", times[f"{people}명"])
+            times["메모리(GB)"], times["GPU 메모리(MB)"] = site.peak_gb, site.gpu_mb
+        finally:
+            site.close()
+        result[f"{makers}마리씩"] = times
+    return result
+
+
+def finish(out: Path, result: dict) -> None:
+    (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    shutil.make_archive(str(out), "zip", out)
+    print("\n===== 결과 =====")
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+
+
 def main() -> None:
     ask = argparse.ArgumentParser(description=__doc__)
     ask.add_argument("photos", type=Path)
     ask.add_argument("out", type=Path)
     ask.add_argument("--device", default="cuda")
+    ask.add_argument("--crowd", action="store_true")
     ask.add_argument("--make", nargs=2, help="안에서 쓴다: 이름표와 횟수만큼 만들고 끝낸다")
     args = ask.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -315,6 +369,11 @@ def main() -> None:
             raise SystemExit("GPU가 안 잡힙니다. nvidia-smi가 되는지 먼저 보세요")
         result["gpu"] = torch.cuda.get_device_name()
     say("재는 기계:", result)
+
+    if args.crowd:
+        say("여러 명이 동시에 저장할 때 (약 10분)")
+        result["동시에 저장"] = crowd(args.out, args.device, list(dogs.values()))
+        return finish(args.out, result)
 
     say("1/3 사진 5장으로 걸리는 시간")
     site = Site(args.out, args.device)
@@ -339,10 +398,7 @@ def main() -> None:
         raise SystemExit("3D를 만들다 멈췄습니다")
     result["모습"] = compare_looks(dogs, args.out)
 
-    (args.out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))
-    shutil.make_archive(str(args.out), "zip", args.out)
-    print("\n===== 결과 =====")
-    print(json.dumps(result, ensure_ascii=False, indent=1))
+    finish(args.out, result)
     for name, one in result["모습"].items():
         print(f"{name}: {one['판정']}", one["CPU와 GPU"])
 

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ErrorText } from "@/components/Card";
+import { useState } from "react";
+import { Card, ErrorText, Note } from "@/components/Card";
 import { useConfirm } from "@/components/useConfirm";
-import { setPlacePublic } from "../../placeApi";
+import { reviewPlace, setPlacePublic } from "../../placeApi";
 import { placeTodos } from "../../placeTodos";
 import type { SellerPlace } from "../../placeTypes";
 import { SellerFrame } from "../SellerFrame";
@@ -17,6 +18,7 @@ export function PlaceHome({ place }: { place: SellerPlace }) {
   const { setPlace } = usePlace();
   const { confirm, dialog } = useConfirm();
   const { isSaving, error, save } = useSave();
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const todos = placeTodos(place);
   const left = todos.filter((todo) => todo.missing.length > 0).length;
 
@@ -25,7 +27,15 @@ export function PlaceHome({ place }: { place: SellerPlace }) {
       const isOk = await confirm("가게를 비공개로 바꿀까요?", "비공개로 바꾸기", { detail: "적어 둔 정보는 그대로 남아요." });
       if (!isOk) return;
     }
-    await save(async () => setPlace(await setPlacePublic(place.placeId, !place.isActive)));
+    await save(async () => {
+      if (!place.isActive && suggestions.length === 0) {
+        // 점검은 제안일 뿐이라 실패하면 그대로 공개한다. 꼭 필요한 값은 서버가 공개할 때 다시 검사한다
+        const found = await reviewPlace(place.placeId).catch(() => []);
+        if (found.length > 0) return setSuggestions(found);
+      }
+      setPlace(await setPlacePublic(place.placeId, !place.isActive));
+      setSuggestions([]);
+    });
   }
 
   const title = place.isActive ? "가게를 공개했어요" : left > 0 ? `공개까지 ${left}개 남았어요` : "이제 공개할 수 있어요";
@@ -38,12 +48,20 @@ export function PlaceHome({ place }: { place: SellerPlace }) {
       actions={
         <button type="button" disabled={isSaving || (!place.isActive && left > 0)} onClick={changePublic}
           className={place.isActive ? plainButton : primaryButton}>
-          {place.isActive ? "비공개로 바꾸기" : "공개하기"}
+          {place.isActive ? "비공개로 바꾸기" : isSaving ? "확인하는 중" : suggestions.length > 0 ? "그대로 공개하기" : "공개하기"}
         </button>
       }
     >
       {dialog}
       <ErrorText id="place-public-error">{error}</ErrorText>
+      {suggestions.length > 0 && (
+        <div role="status" className="mb-3">
+          <Card title="공개하기 전에 확인해 보세요">
+            <Note strong>{suggestions.map((one) => `· ${one}`).join("\n")}</Note>
+            <p className="mt-2 text-xs text-(--sub)">AI가 찾은 내용도 있어 틀릴 수 있어요. 문제가 없으면 그대로 공개해도 돼요.</p>
+          </Card>
+        </div>
+      )}
       <ul className="grid gap-3">
         {todos.map((todo) => {
           const isDone = todo.missing.length === 0;

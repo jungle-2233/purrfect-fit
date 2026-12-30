@@ -1,8 +1,11 @@
 """사장님이 자기 가게, 메뉴·객실, 휴무를 등록하고 공개한다."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import Select, select
@@ -67,6 +70,29 @@ def set_public(db: Session, user_id: UUID, place_id: UUID, is_active: bool) -> P
     place = _find(db, user_id, place_id)
     place.is_active = is_active
     return _save(db, place)
+
+
+@dataclass(frozen=True)
+class PhotoTarget:
+    """요금표 사진을 읽을 때 필요한 값. DB를 닫은 뒤에도 쓸 수 있다."""
+
+    categories: list[str]
+    breed_codes: dict[str, str]  # 견종 이름 → 코드
+    today: date
+
+
+def get_photo_target(db: Session, user_id: UUID, place_id: UUID) -> PhotoTarget:
+    place = _find(db, user_id, place_id)
+    breeds = db.execute(
+        select(CommonCode.name, CommonCode.code)
+        .where(CommonCode.group_code == "BREED", CommonCode.code.not_in(["mix", "etc"]))
+        .order_by(CommonCode.sort_order)
+    )
+    return PhotoTarget(
+        categories=list(place.categories),
+        breed_codes={name: code for name, code in breeds},
+        today=datetime.now(ZoneInfo("Asia/Seoul")).date(),
+    )
 
 
 def add_service(db: Session, user_id: UUID, place_id: UUID, data: ServiceInput) -> PlaceRead:
