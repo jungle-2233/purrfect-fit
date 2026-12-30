@@ -1,5 +1,6 @@
 **
 !requirements.txt
+!gpu/requirements.txt
 !pyproject.toml
 !src/dog_look
 !src/dog_maker

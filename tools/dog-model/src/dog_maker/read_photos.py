@@ -8,11 +8,12 @@ from pathlib import Path
 import numpy as np
 import torch
 from dog_look import kind, models, photo_ratio, reader
+from dog_look.gpu import DEVICE, run
 from PIL import Image
 from scipy import ndimage as nd
 
 from . import known_dogs
-from .cutout import Cutout, cut_out
+from .cutout import SIDE, TURNED_SIDE, Cutout, cut_out
 from .dino import MEAN, STD, dino_model, features
 from .later import Later, urgent
 from .memory import give_back
@@ -258,14 +259,15 @@ def attr(im, m):
     r = max(np.ptp(x), np.ptp(y)) * 0.56 * k
     b = [max(cx - r, 0), max(cy - r, 0), min(cx + r, im.width), min(cy + r, im.height)]
     a = np.asarray(im.crop([int(v) for v in b]).resize((224, 224), Image.BICUBIC), np.float32) / 255
-    o = dino_model()(
-        pixel_values=torch.from_numpy((a - MEAN) / STD).permute(2, 0, 1)[None]
-    ).last_hidden_state
-    s = models._load("match")[0].get_image_features(
-        pixel_values=torch.from_numpy(a * 2 - 1).permute(2, 0, 1)[None]
-    )
-    s = s if torch.is_tensor(s) else s.pooler_output
-    v = torch.cat([unit(o[:, 0]), unit(o[:, 1:].mean(1)), unit(s)], 1).numpy()[0]
+
+    def look(x, y):
+        o = dino_model()(pixel_values=x).last_hidden_state
+        s = models._load("match")[0].get_image_features(pixel_values=y)
+        s = s if torch.is_tensor(s) else s.pooler_output
+        return torch.cat([unit(o[:, 0]), unit(o[:, 1:].mean(1)), unit(s)], 1)
+
+    both = ((a - MEAN) / STD, a * 2 - 1)
+    v = run(look, *(torch.from_numpy(x).permute(2, 0, 1)[None] for x in both)).numpy()[0]
     return (v - AW["mu"]) @ AW["W"] + AW["b"]
 
 
@@ -290,8 +292,24 @@ def ready():
     model, processor = models._load("match")
     del model.text_model
     del processor.tokenizer
+    if DEVICE != "cpu":
+        _warm_up()
     give_back()
     gc.freeze()  # 계속 쓸 AI까지 파이썬이 버릴 것을 찾을 때마다 뒤지면, 한 마리에 1초쯤 더 걸린다
+
+
+def _warm_up():
+    """GPU는 AI를 처음 부를 때 준비하느라 느리다. 아무 그림이나 한 번씩 보여 줘 첫 사용자가 기다리지 않게 한다"""
+    image = Image.fromarray(np.random.default_rng(0).integers(0, 255, (720, 960, 3), np.uint8))
+    box, mask = (200, 100, 700, 600), np.zeros((720, 960), bool)
+    mask[100:600, 200:700] = True
+    models.find_dog(image)
+    models._cut_out(image, box)
+    models.find_joints(image, mask, box)
+    models.see_image(image)
+    attr(image, mask)
+    for side in (560, SIDE, TURNED_SIDE):  # 얼굴, 온몸, 돌려 본 온몸을 볼 때의 크기
+        features(image.resize((side, side)), np.ones((side, side), bool))
 
 
 @dataclass
