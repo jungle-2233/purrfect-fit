@@ -13,6 +13,7 @@
 | 후기, 후기 요약 | [후기](review.md) |
 | 주문, 구매 기록 | [주문](order.md) |
 | 추천 | [추천](recommendation.md) |
+| 개개팅 | [개개팅](penpal.md) |
 | DB 표 | [공통 DB](db.md) |
 
 강아지가 필요한 기능은 모두 [여러 마리 지원](multi-pet.md)도 읽습니다.
