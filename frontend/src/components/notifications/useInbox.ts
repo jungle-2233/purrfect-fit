@@ -10,19 +10,21 @@ export function useInbox(enabled: boolean) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string>();
   const [now, setNow] = useState(0);
+  const currentPage = useRef(1);
   const request = useRef<AbortController | null>(null);
   const writing = useRef<AbortController | null>(null);
 
-  const refresh = useCallback(async () => {
+  const loadPage = useCallback(async (page: number) => {
     if (!enabled || writing.current) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     try {
-      const result = await apiRequest<Inbox>("/api/notifications", {
+      const result = await apiRequest<Inbox>("/api/notifications?page=" + page, {
         signal: controller.signal, cache: "no-store",
       });
       if (controller.signal.aborted) return;
+      currentPage.current = result.page;
       setData(result);
       setNow(Date.now());
       setError("");
@@ -30,6 +32,8 @@ export function useInbox(enabled: boolean) {
       if (!controller.signal.aborted) setError("알림을 불러오지 못했어요.");
     }
   }, [enabled]);
+
+  const refresh = useCallback(() => loadPage(currentPage.current), [loadPage]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -73,5 +77,5 @@ export function useInbox(enabled: boolean) {
     }
   }
 
-  return { data, now, pending, error, refresh, open };
+  return { data, now, pending, error, refresh, loadPage, open };
 }

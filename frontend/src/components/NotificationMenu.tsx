@@ -32,7 +32,7 @@ export function NotificationMenu({ isText = false }) {
 function InboxMenu({ isText, signedIn, restoring }: {
   isText: boolean; signedIn: boolean; restoring: boolean;
 }) {
-  const { data, now, pending, error, refresh, open } = useInbox(signedIn);
+  const { data, now, pending, error, refresh, loadPage, open } = useInbox(signedIn);
   const count = data?.unreadCount ?? 0;
   const icon = (
     <span className={isText
@@ -86,6 +86,18 @@ function InboxMenu({ isText, signedIn, restoring }: {
                   </li>
                 ))}
               </ul>
+              {data && (data.page > 1 || data.hasMore) && (
+                <nav aria-label="알림 목록 페이지" className="flex justify-between p-3 text-sm">
+                  <button type="button" disabled={data.page <= 1 || !!pending}
+                    className="text-brand disabled:opacity-50" onClick={() => loadPage(data.page - 1)}>
+                    최신 알림 쪽
+                  </button>
+                  <button type="button" disabled={!data.hasMore || !!pending}
+                    className="text-brand disabled:opacity-50" onClick={() => loadPage(data.page + 1)}>
+                    이전 알림 보기
+                  </button>
+                </nav>
+              )}
             </>
           )}
         </div>

@@ -7,11 +7,12 @@ export interface Notice {
   readAt: string | null;
 }
 
-export type Inbox = { items: Notice[]; unreadCount: number };
+export type Inbox = { items: Notice[]; unreadCount: number; page: number; hasMore: boolean };
 
 export function applyRead(inbox: Inbox, updated: Notice): Inbox {
   if (!updated.readAt || !inbox.items.some((n) => n.id === updated.id && !n.readAt)) return inbox;
   return {
+    ...inbox,
     items: inbox.items.map((n) => n.id === updated.id ? updated : n),
     unreadCount: Math.max(0, inbox.unreadCount - 1),
   };

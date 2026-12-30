@@ -5,10 +5,10 @@ import { applyRead, elapsed, internalLink, noticeSource } from "./inbox.ts";
 test("한 건만 읽고 중복 응답이나 다른 계정의 결과는 무시한다", () => {
   const a = { id: "a", readAt: null };
   const b = { id: "b", readAt: null };
-  const inbox = { items: [a, b], unreadCount: 2 };
+  const inbox = { items: [a, b], unreadCount: 2, page: 2, hasMore: true };
   const read = { ...a, readAt: "2026-12-30T01:00:00Z" };
   const next = applyRead(inbox, read);
-  assert.deepEqual(next, { items: [read, b], unreadCount: 1 });
+  assert.deepEqual(next, { items: [read, b], unreadCount: 1, page: 2, hasMore: true });
   assert.equal(applyRead(next, read), next);
   assert.equal(applyRead(next, { ...read, id: "other" }), next);
   assert.equal(applyRead(next, { ...read, id: "b" }).unreadCount, 0);
