@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
+import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useLetters } from "../hooks/useLetters";
 import { SLOT_MAX, timeText } from "../text";
 import type { LetterDraft, PenpalThread } from "../types";
 import { BackToList } from "./BackToList";
 import { LetterList } from "./LetterList";
-import { MyDogStage } from "./MyDogStage";
 import { PenpalFrame } from "./PenpalFrame";
 import { PhotoStage } from "./PhotoStage";
 import { ReplyForm } from "./ReplyForm";

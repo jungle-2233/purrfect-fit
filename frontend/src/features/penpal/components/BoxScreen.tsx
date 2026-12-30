@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import { useConfirm } from "@/components/useConfirm";
 import type { DogProfile } from "@/entities/pet/types";
 import { isUnread, SLOT_MAX, takesSlot } from "../text";
 import type { PenpalState } from "../types";
-import { MyDogStage } from "./MyDogStage";
 import { PenpalLayout } from "./PenpalLayout";
 import { ThreadList } from "./ThreadList";
 
