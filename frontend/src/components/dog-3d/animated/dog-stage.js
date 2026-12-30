@@ -55,7 +55,7 @@ export function createDogStage(box) {
   let still = false;
   let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 그린다
   let last = 0;
-  let dressing = 0; // 만들고 있는 옷의 수
+  let busy = 0; // 하고 있는 옷 입히기와 미용의 수
   let action = null;
   let onActionChange = () => {};
   let strands = 0;
@@ -198,7 +198,7 @@ export function createDogStage(box) {
     applyZoom();
     if (!still && !outing) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
-    if (!still && !dressing) quality.measure(ms, now);
+    if (!still && !busy) quality.measure(ms, now);
     if (!away && !play.busy && dog.motion.action !== action) {
       action = dog.motion.action;
       onActionChange(action);
@@ -216,10 +216,24 @@ export function createDogStage(box) {
   }
   document.addEventListener("visibilitychange", run);
 
+  /** 옷을 입히거나 미용하는 동안 느려진 것을 버벅임으로 세지 않는다 */
+  async function whileBusy(work) {
+    busy++;
+    try {
+      return await work();
+    } finally {
+      busy--;
+      last = 0;
+      quality.reset();
+      redraw();
+    }
+  }
+
   /** 동작을 끝내고 네 발로 서 있는 자세가 될 때까지 시간을 미리 돌린다. */
   function settle() {
     dog.motion.play(null);
     dog.motion.calmSway();
+    dog.salon.update(Infinity); // 털이 바뀌는 중이면 다 바뀐 모습으로
     for (let i = 0; i < 60; i++) dog.motion.update(1 / 30);
   }
 
@@ -254,17 +268,9 @@ export function createDogStage(box) {
       frame();
     },
     /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 다 입혔으면 true, 그사이 다른 옷을 골랐으면 false를 준다. */
-    async wear(outfit) {
-      dressing++;
-      try {
-        return await dog.wear(outfit);
-      } finally {
-        dressing--;
-        last = 0;
-        quality.reset(); // 느려진 시간을 버벅임으로 세지 않게
-        redraw();
-      }
-    },
+    wear: (outfit) => whileBusy(() => dog.wear(outfit)),
+    /** 컷(groom/cuts.js)대로 털을 자른다. null이면 원래 털. 새 털로 바꿨으면 { short 털이 짧아 모양이 덜 나온 정도 }, 그사이 다른 컷을 골랐으면 null을 준다. */
+    groom: (cut) => whileBusy(() => dog.salon.groom(cut, !still)),
     /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 누르면 바로 입는다. 강아지를 불러오는 동안에도 부를 수 있다. */
     planOutfits(outfits) {
       coming = outfits;

@@ -1,5 +1,6 @@
 // 옷 만들기를 일꾼(workroom.js)에게 부탁하고, 만든 옷을 모아 두었다가 다시 입을 때 그대로 꺼내 준다.
 import { hireWorker } from "./hire.js";
+import { firstOf, startsWith } from "./marks.js";
 import { nameOf } from "./order.js";
 import { unwrap } from "./parcel.js";
 import { helpersFor, roomFor } from "./room.js";
@@ -34,9 +35,9 @@ export function createTailor({
   let spares = new Map(); // 이름 → 브라우저에만 둘 옷 { key, item, size, marked, job, turn, isSpare }. 먼저 만들 것이 앞에 온다
   const stocked = new Set(); // 브라우저에 두었다고 답을 받은 옷의 이름
   const jobs = new Map(); // 부탁한 일 번호 → { id, rank, one }
-  let waiting = []; // 옷이 되기를 기다리는 곳들
+  const waiting = []; // 옷이 되기를 기다리는 곳들
   let count = 0;
-  let sent = dog.fur.n; // 일꾼에게 보낸 털 수
+  let sent = dog.fur; // 일꾼에게 보낸 털 { n, pts }
   let shape = null; // { fit, style }
   let worn = null;
   let aimed = null; // 마우스를 올린 옷
@@ -66,15 +67,14 @@ export function createTailor({
     [room, helpers] = [openHere(), []];
     greet();
     const left = [...jobs.values()];
-    jobs.clear();
-    spares.clear();
+    for (const all of [jobs, spares]) all.clear();
     for (const { one, rank } of left) {
       one.job = null;
       if (rank < LATER) ask(one, rank);
     }
   }
   function greet() {
-    sent = dog.fur.n;
+    sent = { ...dog.fur };
     room.send({ type: "dog", dog, pose, keeps });
     for (const { send } of helpers) send({ type: "dog", dog, pose, keeps: { ...keeps, tables: 0 } });
     if (shape) room.send({ type: "fit", ...shape, isSoon: true });
@@ -100,8 +100,7 @@ export function createTailor({
 
   function dismiss() {
     if (jobs.size) return;
-    for (const { close } of helpers) close();
-    helpers = [];
+    for (const { close } of helpers.splice(0)) close();
   }
 
   /** 이 옷의 자리. 없으면 만들고, 자리가 모자라면 오래 안 쓴 옷부터 버린다 */
@@ -196,10 +195,18 @@ export function createTailor({
     if (one.marked < dog.fur.n && (one === worn || room.isApart)) ask(one, rankOf(one));
   }
 
+  /** 만들어 둔 옷을 모두 버리고, 바뀐 강아지로 다시 만들 준비를 한다 */
+  function startOver(next = shape) {
+    shape = next;
+    for (const all of [made, jobs, spares, stocked]) all.clear();
+    worn = null;
+    if (shape) for (const { send } of [room, ...helpers]) send({ type: "fit", ...shape, isSoon: true });
+    wake();
+    return true;
+  }
+
   function wake() {
-    const all = waiting;
-    waiting = [];
-    for (const go of all) go();
+    for (const go of waiting.splice(0)) go();
   }
 
   /** 입으려다 만 옷은 급하지 않게 두고, 기다리던 곳에 알린다 */
@@ -269,28 +276,24 @@ export function createTailor({
     /** 치수나 털 모양이 바뀌었는지 보고, 바뀌었으면 만들어 둔 옷을 모두 버린다 */
     refit(fit, style) {
       const next = { fit, style };
-      if (JSON.stringify(next) === JSON.stringify(shape)) return false;
-      shape = next;
-      for (const all of [made, jobs, spares, stocked]) all.clear();
-      worn = null;
-      for (const { send } of [room, ...helpers]) send({ type: "fit", ...shape, isSoon: true });
-      wake();
-      return true;
+      return JSON.stringify(next) !== JSON.stringify(shape) && startOver(next);
     },
-    /** 털을 더 심었을 때 */
+    /** 털을 더 심었거나, 미용해서 털 모양이 바뀌었을 때. 미용했으면 만들어 둔 옷을 모두 버리고 true를 준다 */
     refur() {
-      if (dog.fur.n === sent) return;
-      sent = dog.fur.n;
-      room.send({ type: "fur", fur: dog.fur });
+      if (dog.fur.pts === sent.pts) return false;
+      const isCut = !startsWith(dog.fur, sent);
+      sent = { ...dog.fur };
+      for (const one of isCut ? [room, ...helpers] : [room]) one.send({ type: "fur", fur: one === room ? sent : firstOf(sent, firstCome) });
+      if (isCut) return startOver();
       for (const one of made.values()) if (one.dress) goOn(one);
+      return false;
     },
     /** 여러 일꾼이 함께 일하고 있는지. 이때 화면이 느린 것은 그리는 일이 버거워서가 아닐 수 있다 */
     isCrowded: () => new Set([...jobs.values()].map((job) => job.room)).size > 1,
     close() {
       clearTimeout(leaving);
       for (const { close } of [room, ...helpers]) close();
-      made.clear();
-      jobs.clear();
+      for (const all of [made, jobs]) all.clear();
       wake();
     },
   };

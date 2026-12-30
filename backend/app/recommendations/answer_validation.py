@@ -1,6 +1,6 @@
-"""모델에 공개할 추천 후보와 최종 선택 범위. 조회·저장·모델 재시도는 호출자가 맡는다."""
+"""모델 응답의 표시 형식과 최종 추천 범위. 조회·저장·모델 재시도는 호출자가 맡는다."""
 
-import re
+from collections.abc import Sequence
 from contextlib import suppress
 from typing import Literal
 from uuid import UUID
@@ -14,7 +14,15 @@ MAX_TURN_TOOLS = 4
 MAX_ITEM_PICKS = 3
 # 화면(replyText.ts)이 항목으로 그리는 줄: "비교 | 상품명 | 내용", "제외 | 상품명 | 이유"
 _LINE_LABELS = {"compare": "비교", "passed": "제외"}
-_ITEM_LINE = re.compile(r"\s*(비교|제외)\s*\|")
+
+
+def _read_item_cells(line: str) -> tuple[str, str, str] | None:
+    label, _, remainder = line.partition("|")
+    name, separator, note = remainder.partition("|")
+    label, name, note = label.strip(), " ".join(name.split()), " ".join(note.split())
+    if separator and label in _LINE_LABELS.values() and note:
+        return label, name, note
+    return None
 
 
 class ReplyItem(BaseModel):
@@ -24,9 +32,9 @@ class ReplyItem(BaseModel):
     name: str = Field(description="조회 결과에 있는 상품명 그대로")
     note: str = Field(description="차이나 이유 한 문장")
 
-    def line(self) -> str:
-        cells = (" ".join(text.replace("|", " ").split()) for text in (self.name, self.note))
-        return " | ".join([_LINE_LABELS[self.kind], *cells])
+    def cells(self) -> tuple[str, str, str]:
+        name = " ".join(self.name.replace("|", " ").split())
+        return _LINE_LABELS[self.kind], name, " ".join(self.note.split())
 
 
 class ShoppingAnswer(BaseModel):
@@ -62,31 +70,44 @@ class ShoppingAnswer(BaseModel):
         "인용. 새 원료는 record_pet_changes로 전달한다. 추가·모호한 정정은 null.",
     )
 
-    def _lone_note(self) -> ReplyItem | None:
-        """비교 상대가 없는 항목은 목록 대신 설명에 붙인다."""
-        compared = [item for item in self.items if item.kind == "compare"]
-        return compared[0] if len(compared) == 1 else None
-
-    def text(self) -> str:
-        """항목을 뺀 글. 질문은 설명 뒤에, 결론은 설명 앞에 둔다."""
+    def message(self, *, notices: Sequence[str] = (), question: str = "") -> str:
+        """정해진 표시 형식으로 합쳐 화면과 대화 이력에 같은 답을 남긴다."""
         headline = " ".join(self.headline.split())
-        lines = [line.strip() for line in self.reply.splitlines() if not _ITEM_LINE.match(line)]
-        body = "\n".join(filter(None, lines))
-        if headline:
-            body = body.replace(headline, "").strip()
-        if lone := self._lone_note():
-            body = f"{body} {' '.join(lone.note.split())}".strip()
-        parts = [body, headline] if headline.endswith("?") else [headline, body]
-        return "\n".join(filter(None, parts))
+        if headline == question:
+            headline = ""
+        items = dict.fromkeys(
+            item.cells() for item in self.items if item.name.strip() and item.note.strip()
+        )
+        body: list[str] = []
+        body_items: set[tuple[str, str, str]] = set()
+        for raw_line in self.reply.splitlines():
+            line = raw_line.strip()
+            if not line or line in (headline, question):
+                continue
+            if cells := _read_item_cells(line):
+                # 상품 줄로 보이더라도 본문에서 온 근거는 접지 않는다.
+                body_items.add(cells)
+                label, name, note = cells
+                line = f"{label}: {name} — {note}" if name else f"{label}: {note}"
+            body.append(line)
 
-    def item_lines(self) -> list[str]:
-        lone = self._lone_note()
-        return [item.line() for item in self.items
-                if item is not lone and item.name.strip() and item.note.strip()]
+        # 한 상품의 설명은 이름과 함께 본문에 둔다. 다른 상품끼리만 항목으로 비교한다.
+        comparison_names = {
+            name for label, name, _ in items.keys() | body_items
+            if label == _LINE_LABELS["compare"] and name
+        }
+        item_lines: list[str] = []
+        for cells in items:
+            if cells in body_items:
+                continue
+            label, name, note = cells
+            if label == _LINE_LABELS["compare"] and len(comparison_names) == 1:
+                body.append(f"{name}: {note}")
+            else:
+                item_lines.append(" | ".join((label, name, note)))
 
-    def message(self) -> str:
-        """화면과 대화 이력에 남는 답변 전체."""
-        return "\n".join(filter(None, [self.text(), *self.item_lines()]))
+        parts = [*body, headline] if headline.endswith("?") else [headline, *body]
+        return "\n".join(dict.fromkeys(filter(None, [*parts, *notices, question, *item_lines])))
 
     def is_unconditional_acceptance(self) -> bool:
         """추가 조건이나 질문이 섞인 답으로 이전 제안을 실행하지 않는다."""
