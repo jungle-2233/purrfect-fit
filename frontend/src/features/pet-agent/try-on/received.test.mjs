@@ -11,7 +11,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { fetchProductClothes, lastClothes } = await import("./api.ts");
+const { fetchClothStatus, fetchProductClothes, lastClothes } = await import("./api.ts");
 const { askVerdict, lastVerdict } = await import("./verdicts.ts");
 
 const answer = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -42,6 +42,19 @@ test("다 만들어진 옷은 10분 동안 다시 묻지 않고, 만드는 중�
   assert.equal(lastClothes("new"), null);
   await fetchProductClothes("new");
   assert.equal(asked.length, 3, "그림의 주소가 닫히기 전에 새로 받는다");
+});
+
+test("3D 옷이 있는지 알려 주고, 확인하지 못하면 없다고 하지 않는다", async (t) => {
+  const cloth = { color: "", hex: "#ffffff", item: { name: "옷" }, textureUrl: "https://s3/a.webp" };
+  const made = {
+    done: ["ready", [cloth]], again: ["processing", [cloth]], first: ["processing", []], failed: ["failed", []], none: ["none", []],
+  };
+  listen(t, (url) => {
+    const found = made[url.split("/").at(-2)];
+    return found ? answer({ status: found[0], clothes: found[1] }) : new Response("", { status: 500 });
+  });
+  const ids = [...Object.keys(made), "down"];
+  assert.deepEqual(await Promise.all(ids.map(fetchClothStatus)), ["ready", "ready", "making", "none", "none", null]);
 });
 
 test("받아 둔 판정은 같은 치수일 때만 쓰고, 새로 받지 못하면 앞의 판정을 쓴다", async (t) => {

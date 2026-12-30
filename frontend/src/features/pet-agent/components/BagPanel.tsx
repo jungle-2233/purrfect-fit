@@ -2,12 +2,13 @@ import { useState } from "react";
 import { useProducts } from "@/entities/product/useProducts";
 import { colorHex, hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
 import { pickWornOption } from "@/entities/product/wornProduct";
+import { useClothStatus } from "../try-on/useClothStatus";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, RowPick, ShoppingRow, ShoppingTurnResponse } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { checkedOption, firstPicks, pickable, previewOf } from "../bag";
+import { checkedOption, firstPicks, pickable, previewOf, wearLabel } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -86,6 +87,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
 
   const table = answer?.table ?? [];
   const { stock, recommended, needsCheck, excluded, hasAllergyExclusion } = bagGroups(answer);
+  const clothStatus = useClothStatus([...stock?.cards ?? [], ...recommended, ...needsCheck]
+    .filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId));
   const canAdd = pickable({ recommended, needsCheck });
   const rowOf = (id: string) => table.find(row => row.key !== "stock"
     && row.cards.some(c => c.productId === id && c.bucket === "recommended"));
@@ -161,7 +164,9 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const kind = previewOf(category);
     if (kind === "wear") {
       const isOn = productId === wornProductId;
-      return { isOn, label: isOn ? "벗기기" : "입혀보기", toggle: () => togglePreview(productId) };
+      const status = clothStatus[productId];
+      const label = wearLabel(isOn, status);
+      return label ? { isOn, label, toggle: !isOn && status === "making" ? undefined : () => togglePreview(productId) } : undefined;
     }
     if (kind === "eat" && onFeed) {
       const isOn = productId === foodId;
