@@ -4,12 +4,15 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { withKind } from "../../../components/dog-3d/clothes/kinds.js";
+import { makeHarness } from "../../../components/dog-3d/clothes/harness.js";
 import { readBody, tubeOf } from "../../../components/dog-3d/clothes/test-dogs.mjs";
+import { finish } from "../../../components/dog-3d/clothes/turns.js";
 
 const FOLDER = new URL("../../../../public/product-clothes/", import.meta.url);
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, FOLDER)));
 const index = readJson("index.json");
 const body = readBody("shiba");
+const partsOf = (item, size) => (item.templateType === "harness" ? finish(makeHarness(body, item, size)) : tubeOf(body, item, size)).parts;
 
 test("적어 둔 폴더와 실제 폴더가 같다", () => {
   const listed = Object.values(index).flatMap((colors) => colors.map(({ folder }) => folder));
@@ -28,6 +31,6 @@ for (const [productId, colors] of Object.entries(index)) {
     }
     const item = withKind(readJson(`${colors[0].folder}/item.json`));
     for (const size of item.sizes)
-      for (const { pos } of tubeOf(body, item, size).parts) assert.ok(pos.length > 0 && pos.every(Number.isFinite));
+      for (const { pos } of partsOf(item, size)) assert.ok(pos.length > 0 && pos.every(Number.isFinite));
   });
 }
