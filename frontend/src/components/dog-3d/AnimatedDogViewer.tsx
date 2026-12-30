@@ -9,6 +9,8 @@ import { watchNextOutfits } from "./nextOutfits";
 import { offerStage, useShownStage } from "./shownStage";
 
 export type DogAction = "lick" | "walk";
+/** 판정에 맞는 몸짓: 옷이 맞음·작음·큼, 먹거리가 괜찮음·알레르기·확인 못 함 */
+export type DogReaction = "spin" | "wriggle" | "loose" | "sniff" | "refuse" | "puzzled";
 
 /** 몸 모양을 맞출 치수. 모르는 값은 null */
 export type DogSize = {
@@ -35,6 +37,12 @@ export type Stage = {
   setStill(on: boolean): void;
   lend(there: HTMLElement, productId: string): void;
   comeHome(): void;
+  enterField(there: HTMLElement): Promise<boolean>;
+  leaveField(): void;
+  showToys(on: boolean): void;
+  enter(picture: string, turn: number): Promise<void>;
+  cheer(): void;
+  react(name: DogReaction): void;
   play(action: DogAction | null): void;
   onAction(callback: (action: DogAction | null) => void): void;
   onStrands(callback: (strands: number) => void): void;
