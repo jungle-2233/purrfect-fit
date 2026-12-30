@@ -146,7 +146,7 @@ export function createWorkroom(send, busy, shelf = null) {
       poser = new Motion(dog.meta.bones);
       Object.assign(poser, { nod: pose.nod, earGather: pose.earGather });
     },
-    /** 털을 더 심었다. 앞부분은 같고 뒤에 이어 붙는다 */
+    /** 털을 더 심었거나(앞부분은 같고 뒤에 이어 붙는다) 잘랐다(바로 뒤에 fit이 온다) */
     fur({ fur }) {
       Object.assign(dog.fur, fur); // 만들던 옷도 같은 털 자료를 보고 있다
     },

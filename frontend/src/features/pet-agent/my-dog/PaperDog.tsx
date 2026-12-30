@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { EmptyFloor } from "@/components/dog-3d/EmptyFloor";
 
-type Stage = { setStill(on: boolean): void; dispose(): void };
+type Stage = { readonly turn: number; setStill(on: boolean): void; dispose(): void };
 
 interface PaperDogProps {
   /** 배경이 투명한 강아지 그림 */
@@ -9,10 +9,12 @@ interface PaperDogProps {
   message: string;
   /** 돌리지 않고 앞모습만 보여준다. */
   still: boolean;
+  /** 지금까지 돈 바퀴 수를 묻는 함수를 넣어 준다. 뛰어넘는 장면이 이 모습에서 이어진다. */
+  turnRef: RefObject<() => number>;
 }
 
 /** 3D를 만드는 동안 받침 위에서 종이처럼 팔랑팔랑 도는 강아지 사진. 부모 크기를 꽉 채운다. */
-export function PaperDog({ picture, message, still }: PaperDogProps) {
+export function PaperDog({ picture, message, still, turnRef }: PaperDogProps) {
   const box = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -38,7 +40,8 @@ export function PaperDog({ picture, message, still }: PaperDogProps) {
 
   useEffect(() => {
     stage?.setStill(still);
-  }, [stage, still]);
+    turnRef.current = () => stage?.turn ?? 0;
+  }, [stage, still, turnRef]);
 
   return (
     <div className="absolute inset-0 z-[1]">
