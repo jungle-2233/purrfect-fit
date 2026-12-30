@@ -434,6 +434,12 @@ def test_independent_items_keep_separate_budgets_and_resume_measurement(
                     pet_id=dog.id, session_id=chat.session_id, message=text,
                 ), model=FunctionModel(respond))
                 rows = {row.label: [c.product_id for c in row.cards] for row in response.table}
+                if first and not ask_only:
+                    assert response.panel_target.key == "all"
+                if not first and not ask_only:
+                    assert response.panel_target.key == next(
+                        row.key for row in response.table if row.label == "패딩"
+                    )
                 if ask_only:
                     assert "사료" not in rows  # 모델이 선택하지 않은 후보를 자동 추천하지 않는다.
                 else:

@@ -40,6 +40,18 @@ class ReplyItem(BaseModel):
 class ShoppingAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["ask", "reply", "results"]
+    panel_target: str | None = Field(
+        default=None,
+        description="전체 예산·여러 품목 비교·선택 목록은 '전체', 특정 상품 상세는 table의 name, "
+        "검색 없이 특정 품목을 다루면 table의 item. 일반 검색·잡담은 생략.",
+    )
+
+    @field_validator("panel_target", mode="before")
+    @classmethod
+    def ignore_invalid_panel_target(cls, value: object) -> str | None:
+        # 화면 이동만을 위해 모델에 재시도하지 않는다.
+        return value.strip() if isinstance(value, str) else None
+
     safety: Literal["urgent", "medical"] | None = Field(
         default=None,
         description="응급 신호는 urgent, 진단·치료·투약 요청은 medical. 건강 배경만 있으면 null.",

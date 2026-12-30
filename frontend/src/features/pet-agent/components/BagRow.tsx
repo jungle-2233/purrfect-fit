@@ -43,7 +43,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
   };
 
   return (
-    <li className={`relative flex flex-col gap-3 rounded-[22px] p-3 transition ${pick?.isPicked ? "bg-white/80" : "bg-white/45"}`}>
+    <li data-product-id={item.productId} className={`relative flex flex-col gap-3 rounded-[22px] p-3 transition ${pick?.isPicked ? "bg-white/80" : "bg-white/45"}`}>
       <div className="flex gap-3">
         <AssetImage src={productImage(item)} alt="" loading="eager" className="size-[84px] shrink-0 rounded-[16px] object-cover" />
         <div className={`flex min-w-0 flex-1 flex-col gap-1.5 ${pick ? "pr-9" : ""}`}>

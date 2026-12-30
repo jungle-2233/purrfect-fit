@@ -65,4 +65,7 @@ test("권장 몸 치수와 견준 하네스는 없는 우리 아이 치수, 겹�
   assert.equal(note(both, harness), "S, M 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요");
   const none = { ...UNKNOWN, verdict: "unfit", sizes: [size("S", "unfit", "unfit", "fit"), size("M", "unfit", "fit", "unfit")] };
   assert.equal(note(none, harness), "맞는 사이즈가 없어요. 판매자가 안내한 몸 치수 범위를 벗어나요");
+  // 맞지 않는 사이즈를 입혀 보여 줄 때는 추천이 아니라 미리보기라고 알린다
+  assert.equal(note(none, harness, { wornSize: "M" }), "M 미리보기 · 맞는 사이즈가 없어요. 판매자가 안내한 몸 치수 범위를 벗어나요");
+  assert.equal(note(both, harness, { wornSize: "S" }), "S, M 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요");
 });
