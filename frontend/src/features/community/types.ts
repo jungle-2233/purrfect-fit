@@ -32,3 +32,23 @@ export type Consult = Post &
 export type PostDraft = { topic: string; title: string; body: string };
 
 export type CareRecord = { recordId: string; petId: string; kind: string; date: string };
+
+/** 글에 붙은 상품. 글쓴이가 실제로 산 상품만 붙는다. */
+export type PostProduct = { productId: string; name: string; imageUrl: string; isActive: boolean };
+
+/** 자유 게시판의 사진 글. 백엔드 community의 PostRead와 이름을 맞춘다. */
+export type PhotoPost = PostPet & {
+  postId: string;
+  content: string | null;
+  imageUrls: string[];
+  products: PostProduct[];
+  likeCount: number;
+  isLiked: boolean;
+  isSaved: boolean;
+  isMine: boolean;
+  /** 내 아이와 몸무게 구간이 같은 다른 아이의 글 */
+  isSimilar: boolean;
+  createdAt: string;
+};
+
+export type Reaction = "like" | "save";

@@ -10,8 +10,8 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { agoText, ALL, consultStatus, filterPosts, isWritten, petFacts } = await import("./text.ts");
-const { addConsult, addFollowUp, fetchConsults } = await import("./api.ts");
+const { agoText, ALL, consultStatus, filterPosts, isSimilarWeight, isWritten, petFacts, react, weightGapText } = await import("./text.ts");
+const { addConsult, addFollowUp, addPhotoPost, deletePhotoPost, fetchConsults, fetchPhotoPosts, reportPhotoPost } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
 const draft = { topic: "피부", title: "긁어요", body: "목을 긁어요" };
@@ -58,4 +58,36 @@ test("상담은 고른 대로 공개하고, 추가 질문은 한 번만 받는�
   assert.equal(after.find(({ consultId }) => consultId === mine.consultId).followUp, "더 궁금해요");
   await assert.rejects(addFollowUp(mine.consultId, "또 궁금해요"));
   await assert.rejects(addFollowUp(added.consultId, "답변 전이에요"));
+});
+
+test("몸무게 구간이 같으면 비슷한 아이다", () => {
+  assert.equal(isSimilarWeight(4, 5.4), true);
+  assert.equal(isSimilarWeight(3.9, 4), false);
+  assert.equal(isSimilarWeight(5.5, 5.4), false);
+  assert.equal(isSimilarWeight(null, 4), false);
+  assert.equal(weightGapText("콩이", 4.3, 4.1), "콩이와 0.2kg 차이");
+  assert.equal(weightGapText("봄", 4.3, 4.3), "봄과 몸무게가 같아요");
+});
+
+test("좋아요는 두 번 눌러도 한 번만 센다", () => {
+  const liked = react({ isLiked: false, likeCount: 3 }, "like", true);
+  assert.deepEqual(react(liked, "like", true), { isLiked: true, likeCount: 4 });
+  assert.equal(react(liked, "like", false).likeCount, 3);
+});
+
+test("비슷한 아이의 사진이 먼저 나오고, 신고한 글은 사라진다", async () => {
+  const names = async (pet) => (await fetchPhotoPosts(pet)).map(({ petName }) => petName);
+  assert.deepEqual(await names(null), ["바다", "밤이", "하루"]);
+  assert.deepEqual(await names(dog), ["밤이", "하루", "바다"]);
+
+  await assert.rejects(addPhotoPost([], "사진이 없어요", dog));
+  const mine = await addPhotoPost(["data:image/jpeg;base64,"], " ", dog);
+  assert.equal(mine.content, null);
+  assert.deepEqual(await names(dog), ["밤이", "하루", "콩이", "바다"]);
+
+  await deletePhotoPost("example-bada"); // 남의 글은 지울 수 없다
+  await deletePhotoPost(mine.postId);
+  await assert.rejects(reportPhotoPost("example-haru", " "));
+  await reportPhotoPost("example-haru", "광고예요");
+  assert.deepEqual(await names(dog), ["밤이", "바다"]);
 });

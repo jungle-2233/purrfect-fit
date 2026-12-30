@@ -6,7 +6,7 @@ import { Icon, type IconName } from "./icons";
 
 /** href가 없으면 아직 만들지 않은 화면이다. */
 const MENU: { label: string; icon: IconName; href?: string }[] = [
-  { label: "자유", icon: "photo" },
+  { label: "자유", icon: "photo", href: "/community" },
   { label: "질문 (Q&A)", icon: "ask", href: "/community/questions" },
   { label: "정보", icon: "book" },
   { label: "건강·케어", icon: "care", href: "/community/care" },
@@ -24,7 +24,7 @@ export function CommunityMenu() {
         {MENU.map(({ label, icon, href }) => (
           <li key={label}>
             {href ? (
-              <Link href={href} aria-current={pathname.startsWith(href) ? "page" : undefined}
+              <Link href={href} aria-current={(href === "/community" ? pathname === href : pathname.startsWith(href)) ? "page" : undefined}
                 className={`${itemStyle} text-foreground-muted hover:bg-surface aria-[current]:bg-surface-muted aria-[current]:font-bold aria-[current]:text-foreground`}>
                 <Icon name={icon} className="size-6" />
                 {label}

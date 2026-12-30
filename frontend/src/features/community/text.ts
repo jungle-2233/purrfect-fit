@@ -1,5 +1,10 @@
 import { breedName } from "@/entities/pet/breeds";
-import type { Consult, Post, PostDraft, QuestionBoard } from "./types";
+import { withParticle } from "@/lib/particle";
+import type { Consult, PhotoPost, Post, PostDraft, QuestionBoard, Reaction } from "./types";
+
+/** 글 하나에 올릴 수 있는 사진 수와 신고 이유 길이. 백엔드 community와 같다. */
+export const PHOTO_MAX = 5;
+export const REASON_MAX = 200;
 
 export const ALL = "모두";
 export const TITLE_MAX = 60;
@@ -46,3 +51,22 @@ export function consultStatus({ isUrgent, aiAnswer, vetAnswer }: Consult): { lab
 
 /** 내 상담과 공개를 고른 상담만 볼 수 있다. */
 export const canSee = ({ isMine, isPublic }: Consult) => isMine || isPublic;
+
+// 임시: 백엔드 reviews/summary.py의 WEIGHT_EDGES_KG와 같다. 글 API를 연결하면 서버가 준 isSimilar를 쓰고 지운다.
+const WEIGHT_EDGES_KG = [2, 3, 4, 5.5, 7.5, 10, 15, 25];
+const weightBand = (kg: number) => WEIGHT_EDGES_KG.filter((edge) => kg >= edge).length;
+export const isSimilarWeight = (a: number | null, b: number | null) => a !== null && b !== null && weightBand(a) === weightBand(b);
+
+/** 예: "콩이와 0.2kg 차이" */
+export function weightGapText(myName: string, mine: number, other: number): string {
+  const gap = Math.abs(mine - other).toFixed(1);
+  const me = withParticle(myName, "과", "와");
+  return gap === "0.0" ? `${me} 몸무게가 같아요` : `${me} ${gap}kg 차이`;
+}
+
+/** 좋아요나 저장을 켜고 끈 글. 이미 그 상태면 그대로 둔다. */
+export function react(post: PhotoPost, kind: Reaction, isOn: boolean): PhotoPost {
+  if (kind === "save") return { ...post, isSaved: isOn };
+  if (post.isLiked === isOn) return post;
+  return { ...post, isLiked: isOn, likeCount: post.likeCount + (isOn ? 1 : -1) };
+}
