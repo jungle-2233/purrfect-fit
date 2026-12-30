@@ -1,3 +1,4 @@
+import type { SizeBadge } from "./try-on/sizeText";
 import type { ChatSession, ShoppingProduct, ShoppingRow, ShoppingTurnResponse } from "./types";
 import type { Turn } from "./talkStore";
 
@@ -115,42 +116,28 @@ function allergyReasons({ allergy }: ShoppingProduct): string[] {
     : [registered];
 }
 
-/** 카드의 짧은 알레르기 배지와 나머지 안내. 배지로 줄인 문장은 안내에서 뺀다. */
-export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: string) {
+/** 카드의 짧은 판정과 나머지 안내. 판정으로 줄인 문장은 안내에서 뺀다. fitting은 입혔거나 추천한 사이즈의 판정이다. */
+export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: SizeBadge) {
   const { allergy } = item;
   const hidden = allergyReasons(item);
-  // 바로 살 수 있는 추천 사이즈는 fitReasons로 따로 보여 준다
-  const fit = fitReasons(item, needsCheck).length ? sizeReason(item.size, needsCheck) : null;
-  if (fit) hidden.push(fit);
   const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
-  if (fitting) notes.unshift(fitting);
   if (allergy.status === "unknown") {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
     return { badge: text ? { isSafe: false, text } : null, notes };
   }
   if (allergy.status !== "safe") {
-    const badge = sizeBadge(item.size, needsCheck);
-    const reason = sizeReason(item.size, needsCheck);
+    const { size } = item;
+    const reason = sizeReason(size, needsCheck);
+    // 판정하지 못한 옷은 무엇을 확인할지 계속 알려 준다
+    const badge = fitting && size.status !== "unknown" ? fitting : sizeBadge(size);
+    // 추천 사이즈를 살 수 없다는 안내는 배지가 대신하지 못한다
+    if (size.status === "fit" && size.availability !== "available") return { badge, notes };
     return { badge, notes: badge ? notes.filter((note) => note !== reason) : notes };
   }
   const names = [...new Set([...(allergy.checkedAllergies ?? []), ...allergy.checkedExclusions])]; // 서버가 먼저 배포되지 않았으면 이름이 없다
   const text = names.length ? `${names.join("·")} 없음`
     : allergy.registeredStatus === "none" ? "등록된 알레르기 없음" : "알레르기 원료 없음";
   return { badge: { isSafe: true, text }, notes };
-}
-
-/** 사이즈 알약을 눌렀을 때 보여 줄 추천 이유. 바로 살 수 있는 추천 사이즈가 없으면 비어 있다. */
-export function fitReasons({ size }: ShoppingProduct, needsCheck: boolean): string[] {
-  if (needsCheck || size.status !== "fit" || size.availability !== "available" || !size.recommendedSizeLabel) return [];
-  const slack = (part: keyof typeof parts, cm: number) =>
-    cm > 0 ? `${parts[part]} ${cm}cm 여유 있어요` : `${parts[part]} 여유 없이 딱 맞아요`;
-  const { limitingPart, slackCm, chestSlackCm } = size;
-  return [
-    `${size.recommendedSizeLabel} 사이즈가 맞아요`,
-    ...(chestSlackCm != null ? [slack("chest", chestSlackCm)] : []),
-    ...(limitingPart && slackCm != null && (limitingPart !== "chest" || chestSlackCm == null) ? [slack(limitingPart, slackCm)] : []),
-    "지금 구매할 수 있어요",
-  ];
 }
 
 function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
@@ -178,16 +165,19 @@ function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
   return [label, slack, !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
 }
 
-/** 옷 카드는 알레르기 대신 사이즈를 배지로 보여 준다. 품절처럼 설명이 필요한 상태는 문장으로 남긴다. */
-function sizeBadge(size: ShoppingProduct["size"], needsCheck: boolean) {
+/** 옷 카드는 알레르기 대신 사이즈를 보여 준다. 부위별 판정(fitting)이 없을 때 쓴다. */
+function sizeBadge(size: ShoppingProduct["size"]) {
   if (size.status === "unknown") {
     return { isSafe: false, text: size.missingDogParts.length ? "반려견 치수 입력 필요" : "치수표 확인 필요" };
   }
   if (size.status === "ambiguous") {
-    const isMeasured = size.closestSizeLabel && size.chestSlackCm != null;
-    return { isSafe: false, text: (isMeasured && sizeReason(size, needsCheck)) || "사이즈 확인 필요" };
+    const { closestSizeLabel, chestSlackCm: slack } = size;
+    // 어느 부위 때문인지 모르므로 크다, 작다고 말하지 않고 잰 값만 보여 준다
+    return { isSafe: false, text: closestSizeLabel && slack != null
+      ? `${closestSizeLabel} · ${slack < 0 ? `가슴 ${-slack}cm 부족` : `가슴 여유 ${slack}cm`}` : "사이즈 확인 필요" };
   }
-  return null; // 맞는 사이즈는 fitReasons 알약으로 보여 준다
+  if (size.status === "fit" && size.recommendedSizeLabel) return { isSafe: true, text: `${size.recommendedSizeLabel} 잘 맞아요` };
+  return null;
 }
 
 export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
