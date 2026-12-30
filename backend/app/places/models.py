@@ -95,7 +95,8 @@ class ServiceAvailability(Timestamps, Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     place_id: Mapped[UUID] = mapped_column(ForeignKey("places.id"), index=True)
-    # null이면 장소 전체 휴무이고 capacity는 0만 쓴다. 같은 장소의 서비스인지는 DB가 막지 못해 저장할 때 코드로 검사한다
+    # null이면 장소 전체 휴무이고 capacity는 0만 쓴다.
+    # 이것과 같은 장소의 서비스인지는 DB가 막지 못해 저장할 때 코드로 검사한다
     service_id: Mapped[UUID | None] = mapped_column(ForeignKey("place_services.id"), index=True)
     starts_at: Mapped[datetime]
     ends_at: Mapped[datetime]
