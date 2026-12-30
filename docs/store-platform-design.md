@@ -70,7 +70,7 @@ AI 호출이 실패해도 코드 검사를 통과했으면 공개할 수 있다.
 - %는 기본 요금에만 곱한다. 추가금에 다시 곱하지 않는다.
 - 호텔은 1박마다 계산한다. 성수기 할증은 그 기간에 든 밤에만 붙는다.
 - 성수기·명절 날짜는 사장님이 직접 넣는다.
-- 이중모로 보는 견종은 `pomeranian`, `shiba`, `welsh_corgi`, `golden_retriever`, `jindo`다. ❓ 목록 확인 필요
+- 이중모로 보는 견종은 `pomeranian`, `shiba`, `welsh_corgi`, `golden_retriever`, `jindo`다. ✅
 - 견종이 비어 있거나 `mix`, `etc`면 이중모인지 알 수 없다. 확정 금액에 넣지 않고 "추가될 수 있음"으로 보낸다. 견종 추가금도 견종이 비어 있거나 `etc`면 똑같이 한다.
 - 체중을 모르면 금액을 추측하지 않고 "체중이 필요해요"로 답한다. 전 체중 동일 요금도 똑같이 막는다. 견적은 나오는데 예약은 거절되는 일을 없애기 위해서다. ✅
 - 아이의 체중에 맞는 구간이 없으면 "이용할 수 없어요"로 답한다.
@@ -183,9 +183,14 @@ AI 호출이 실패해도 코드 검사를 통과했으면 공개할 수 있다.
 
 예약 화면, 에이전트, 입점 미리보기가 모두 `POST /api/places/{id}/quote` 하나를 쓴다. 이름은 팀원 설계를 따르고 우리가 만든다.
 
-- **받는 값:** `petId`, `serviceId`, `selectedOptions`, 미용 시작 시각 또는 입실일·퇴실일
-- **돌려주는 값:** `estimatedPrice`, `basePrice`, 추가금별 금액, `durationMinutes`, `onSiteFeeNotes`("추가될 수 있음" 항목)
-- **계산할 수 없을 때:** 체중을 모르거나 이용할 수 없으면 금액을 null로 하고 이유를 보낸다. 예약 화면은 이유를 보여 주고 신청을 막는다.
+- **받는 값:** `petId`, `serviceId`, `selectedOptions`(`[{"optionId": "...", "quantity": 1}]`). 미용은 `startAt`(시간대 포함), 호텔은 `checkInDate`와 `checkOutDate`를 더 보낸다. 로그인이 필요하다.
+- **돌려주는 값:** `estimatedPrice`, `basePrice`, `options`(추가금마다 `optionId`, `name`, `unitPrice`, `quantity`, `amount`, `extraMinutes`), `durationMinutes`(호텔은 null), `nights`(미용은 null), `onSiteFeeNotes`("추가될 수 있음" 문장 목록)
+- **추가금 수량:** 보호자는 하나씩만 고른다. 1박마다 받는 추가금은 서버가 숙박일 수를 곱하고, 결과의 `quantity`에 밤 수를 넣는다.
+- **계산할 수 없을 때:** 200으로 답하고 금액은 null이다. `unavailableReason`은 `weight_unknown`(체중 모름)이나 `weight_not_accepted`(맞는 체중 구간 없음)이고, `unavailableMessage`는 화면에 그대로 보여 줄 문장이다. 예약 화면은 신청을 막는다.
+- **잘못된 요청:** 비공개이거나 가상 업체가 아니거나 업체의 업종에 없는 서비스이거나 내 강아지가 아니면 404, 날짜가 맞지 않거나 고를 수 없는 추가금이면 422다.
+- **확인하지 않는 것:** 빈자리, 영업시간, 휴무, 지난 날짜. 예약할 때 팀원의 서버가 확인한다.
+
+팀원의 서버는 HTTP 대신 `app.places.quotes.get_quote()`를 바로 불러도 된다.
 
 예약할 때 팀원의 서버가 이 기능을 다시 불러 금액을 저장한다. 화면이 보낸 금액은 믿지 않는다.
 

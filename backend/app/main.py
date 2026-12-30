@@ -15,6 +15,7 @@ from app.core.storage import router as files_router
 from app.orders.router import router as orders_router
 from app.pet_changes.router import router as pet_changes_router
 from app.pets.router import router as pets_router
+from app.places.router import router as places_router
 from app.product_models.router import router as product_models_router
 from app.product_models.watch import watch as watch_clothes
 from app.products.router import router as products_router
@@ -62,6 +63,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(pet_changes_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
+app.include_router(places_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
 app.include_router(product_models_router, prefix="/api")
 app.include_router(orders_router, prefix="/api")
