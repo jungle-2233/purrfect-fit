@@ -897,15 +897,29 @@ def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
     return {pid: card for item in turn.items.values() for pid, card in item.candidates.items()}
 
 
-def _preview_reply(context: TurnContext, output: ShoppingAnswer) -> str:
-    chest = context.previous_chest_cm
-    notice = f"이전 가슴둘레 {chest:g}cm 기준의 임시 판정이에요."
-    guidance = output.text()
-    if output.measurement_target == "chest_cm" and guidance:
-        text = f"{notice} {guidance}"
-    else:
-        text = " ".join(filter(None, [guidance, notice, _CHEST_QUESTION]))
-    return "\n".join([text, *output.item_lines()])
+def _result_notices(result: RecommendationResultView) -> list[str]:
+    notices = []
+    for item in result.recommended:
+        if item.size.status == "ambiguous":
+            name = " ".join(item.name.split())
+            reason = " ".join(item.size.reason.split())
+            notices.append(f"착용 주의: {name} — {reason}")
+    return notices
+
+
+def _result_reply(
+    output: ShoppingAnswer, result: RecommendationResultView | None = None,
+    *, asked_chest: bool = False, previous_chest: float | None = None,
+) -> str:
+    notices = _result_notices(result) if result is not None else []
+    if asked_chest and previous_chest is not None:
+        notices.append(f"이전 가슴둘레 {previous_chest:g}cm 기준의 임시 판정이에요.")
+
+    question_in_headline = (
+        output.measurement_target == "chest_cm" and output.headline.rstrip().endswith("?")
+    )
+    question = _CHEST_QUESTION if asked_chest and not question_in_headline else ""
+    return output.message(notices=notices, question=question)
 
 
 def _finish_items(
@@ -947,24 +961,28 @@ def _finish_items(
     # 실측 답변은 대기하던 품목으로 이어진다. 완료한 품목은 표에 남긴다.
     if pending:
         turn.search.state = pending
-    reply = output.message() or (_CHEST_QUESTION if pending else "품목별로 확인했어요.")
     if pending_key:
         journey.active_key = pending_key
-        reply = _preview_reply(turn.context, output)
+    reply = _result_reply(
+        output, result, asked_chest=pending is not None,
+        previous_chest=turn.context.previous_chest_cm if pending_key else None,
+    ) or "품목별로 확인했어요."
     return TurnDraft(reply, result=result, asked_chest=pending is not None)
 
 
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     context, answer = turn.context, turn.answer
-    guidance = output.message()
     if output.safety == "urgent":
         return TurnDraft("즉시 동물병원에 연락해 진료를 받아 주세요. 응급 상황일 수 있어요.")
     if output.safety == "medical":
         return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
 
     stock = turn.stock
-    if answer and answer.asked_chest and answer.result:
-        answer.reply = _preview_reply(context, output)
+    if answer and answer.asked_chest:
+        answer.reply = _result_reply(
+            output, answer.result, asked_chest=True,
+            previous_chest=context.previous_chest_cm if answer.result is not None else None,
+        )
         return answer
     if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
         clothing_search = (answer and answer.result and turn.state.scope
@@ -974,10 +992,11 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         ):
             if stock:
                 stock.awaiting_chest = True
-            if output.action == "ask" and output.measurement_target == "chest_cm" and guidance:
-                return TurnDraft(guidance, asked_chest=True)
+            if output.action == "ask" and output.measurement_target == "chest_cm":
+                return TurnDraft(_result_reply(output, asked_chest=True), asked_chest=True)
             return TurnDraft(_CHEST_QUESTION, asked_chest=True)
 
+    guidance = output.message()
     if answer and answer.result is None:
         if turn.state.unresolved_constraint or turn.state.scope:
             return answer
@@ -995,8 +1014,11 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
             "recommended": selected,
             "blocked_by_reason": None if selected else answer.result.blocked_by_reason,
         })
-        answer.reply = guidance or answer.reply or _fallback_result_reply(
-            answer.result, answer.conditions,
+        answer.reply = _result_reply(output, answer.result) if guidance else "\n".join(
+            dict.fromkeys([
+                answer.reply or _fallback_result_reply(answer.result, answer.conditions),
+                *_result_notices(answer.result),
+            ]),
         )
         answer.conditions = condition_labels(turn.state.scope, context.categories)
         return answer
@@ -1362,8 +1384,7 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
         return None
     notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
     if turn.remeasure_chest:
-        return ShoppingAnswer(action="ask", measurement_target="chest_cm",
-                              reply=f"{notice} {_CHEST_QUESTION}".strip())
+        return ShoppingAnswer(action="ask", measurement_target="chest_cm", reply=notice)
     return ShoppingAnswer(
         action="reply", reply=f"{notice} 더 찾으시는 상품이 있으면 말씀해 주세요.",
     )
@@ -1417,6 +1438,10 @@ async def _resolve_turn_answer(
             new_allergies=[c.name for c in turn.changes if c.name],
         )
         if answer:
+            if answer.result is not None:
+                answer.reply = "\n".join(dict.fromkeys([
+                    answer.reply, *_result_notices(answer.result),
+                ]))
             turn.search.state = turn.previous
             return answer
 
