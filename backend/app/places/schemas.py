@@ -76,6 +76,7 @@ class ServicePricing(ApiModel):
         if self.weight_pricing:
             self.weight_pricing.sort(key=lambda band: band.over_kg or 0)
             self.price = min(band.price for band in self.weight_pricing)
+            self.duration_minutes = None  # 구간마다 따로 있다
         elif self.price is None:
             raise ValueError("가격이 필요합니다.")
         for band in self.bands:
