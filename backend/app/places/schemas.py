@@ -11,6 +11,7 @@ from app.pets.schemas import Positive, StrictModel, Text
 ServiceType = Literal["grooming", "hotel"]
 Price = Annotated[int, Field(ge=0)]
 Minutes = Annotated[int, Field(gt=0)]
+ClockTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]  # 예: "09:30"
 
 
 class WeightBand(StrictModel):
@@ -58,7 +59,7 @@ class ServicePricing(ApiModel):
     """서비스 하나의 요금 전체. JSON 칸은 DB가 검사하지 못하므로 저장할 때도 이것을 거친다."""
 
     service_type: ServiceType
-    price: Price
+    price: Price | None = None  # 체중 구간이 있으면 가장 싼 구간의 가격으로 바꾼다
     duration_minutes: Minutes | None = None
     weight_pricing: Annotated[list[WeightBand], Field(min_length=1)] | None = None
     extra_options: list[ExtraOption] = []
@@ -74,6 +75,9 @@ class ServicePricing(ApiModel):
     def check(self) -> Self:
         if self.weight_pricing:
             self.weight_pricing.sort(key=lambda band: band.over_kg or 0)
+            self.price = min(band.price for band in self.weight_pricing)
+        elif self.price is None:
+            raise ValueError("가격이 필요합니다.")
         for band in self.bands:
             if band.max_kg is not None and band.max_kg <= (band.over_kg or 0):
                 raise ValueError("체중 구간의 끝은 시작보다 커야 합니다.")
@@ -95,6 +99,47 @@ class ServicePricing(ApiModel):
             option.extra_minutes for option in self.extra_options
         ):
             raise ValueError("호텔에는 소요 시간을 넣지 않습니다.")
+        return self
+
+
+class BreakTime(StrictModel):
+    start: ClockTime
+    end: ClockTime
+
+
+class DayHours(StrictModel):
+    """한 요일의 영업시간. 자정을 넘기는 영업은 받지 않는다."""
+
+    weekday: Annotated[int, Field(ge=0, le=6)]  # 0이 월요일
+    open: ClockTime
+    close: ClockTime
+    breaks: list[BreakTime] = []
+
+    @model_validator(mode="after")
+    def check(self) -> Self:
+        if self.open >= self.close:
+            raise ValueError("영업을 끝내는 시각은 시작보다 늦어야 합니다.")
+        self.breaks.sort(key=lambda rest: rest.start)
+        previous_end = self.open
+        for rest in self.breaks:
+            if not previous_end <= rest.start < rest.end <= self.close:
+                raise ValueError("쉬는 시간은 영업시간 안에서 서로 겹치지 않아야 합니다.")
+            previous_end = rest.end
+        return self
+
+
+class BusinessHours(StrictModel):
+    """요일별 영업시간. 빠진 요일은 휴무다."""
+
+    hours: Annotated[list[DayHours], Field(min_length=1)]
+    raw: str | None = None  # 공공데이터의 원문
+
+    @model_validator(mode="after")
+    def check(self) -> Self:
+        days = [day.weekday for day in self.hours]
+        if len(days) != len(set(days)):
+            raise ValueError("같은 요일의 영업시간이 두 번 있습니다.")
+        self.hours.sort(key=lambda day: day.weekday)
         return self
 
 
