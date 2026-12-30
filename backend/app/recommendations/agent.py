@@ -106,6 +106,7 @@ class TurnDraft:
     conditions: list[str] = field(default_factory=list)
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
+    previous_chest_cm: float | None = None
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_chest: bool = False
@@ -963,13 +964,17 @@ def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
     return {pid: card for item in turn.items.values() for pid, card in item.candidates.items()}
 
 
-def _result_notices(result: RecommendationResultView) -> list[str]:
+def _result_notices(
+    result: RecommendationResultView | None, *, previous_chest: float | None = None,
+) -> list[str]:
     notices = []
-    for item in result.recommended:
+    for item in result.recommended if result is not None else []:
         if item.size.status == "ambiguous":
             name = " ".join(item.name.split())
             reason = " ".join(item.size.reason.split())
             notices.append(f"착용 주의: {name} — {reason}")
+    if previous_chest is not None:
+        notices.append(f"이전 가슴둘레 {previous_chest:g}cm 기준의 임시 판정이에요.")
     return notices
 
 
@@ -977,10 +982,7 @@ def _result_reply(
     output: ShoppingAnswer, result: RecommendationResultView | None = None,
     *, asked_chest: bool = False, previous_chest: float | None = None,
 ) -> str:
-    notices = _result_notices(result) if result is not None else []
-    if asked_chest and previous_chest is not None:
-        notices.append(f"이전 가슴둘레 {previous_chest:g}cm 기준의 임시 판정이에요.")
-
+    notices = _result_notices(result, previous_chest=previous_chest if asked_chest else None)
     question_in_headline = (
         output.measurement_target == "chest_cm" and output.headline.rstrip().endswith("?")
     )
@@ -1029,11 +1031,14 @@ def _finish_items(
         turn.search.state = pending
     if pending_key:
         journey.active_key = pending_key
+    previous_chest = turn.context.previous_chest_cm if pending_key else None
     reply = _result_reply(
         output, result, asked_chest=pending is not None,
-        previous_chest=turn.context.previous_chest_cm if pending_key else None,
+        previous_chest=previous_chest,
     ) or "품목별로 확인했어요."
-    return TurnDraft(reply, result=result, asked_chest=pending is not None)
+    return TurnDraft(
+        reply, result=result, asked_chest=pending is not None, previous_chest_cm=previous_chest,
+    )
 
 
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
@@ -1045,9 +1050,10 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
 
     stock = turn.stock
     if answer and answer.asked_chest:
+        answer.previous_chest_cm = context.previous_chest_cm if answer.result is not None else None
         answer.reply = _result_reply(
             output, answer.result, asked_chest=True,
-            previous_chest=context.previous_chest_cm if answer.result is not None else None,
+            previous_chest=answer.previous_chest_cm,
         )
         return answer
     if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
@@ -1594,15 +1600,17 @@ def _describe_allergy_result(
         parts.append(f"이번 대화에 반영한 내용: {label}. 프로필에는 아직 저장하지 않았어요.")
         parts.append("계속 기억하려면 ‘바뀐 내용’에서 해당 항목을 골라 프로필에 저장해 주세요.")
 
-    if answer.asked_chest:
-        parts.append(_CHEST_QUESTION)
-    elif answer.result:
+    if answer.result:
         names = ", ".join(item.name for item in answer.result.recommended)
-        parts.append(f"추천 상품: {names}" if names else _fallback_result_reply(
-            answer.result, answer.conditions,
-        ))
+        if names:
+            parts.append(f"추천 상품: {names}")
+        elif not answer.asked_chest:
+            parts.append(_fallback_result_reply(answer.result, answer.conditions))
     elif turn.state.unresolved_constraint:
         parts.append(turn.state.unresolved_constraint)
+    parts.extend(_result_notices(answer.result, previous_chest=answer.previous_chest_cm))
+    if answer.asked_chest:
+        parts.append(_CHEST_QUESTION)
     answer.reply = "\n".join(parts)
     answer.quick_replies = []
 
