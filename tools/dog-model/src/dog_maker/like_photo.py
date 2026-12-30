@@ -8,7 +8,7 @@ import logging
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .shape import CORES, PARTS, step
+from .shape import CORES, PARTS, nearest, step
 from .stand import photo_trunk, side_view, standing, trunk_of
 
 log = logging.getLogger(__name__)
@@ -1088,12 +1088,20 @@ def show_black(full, light, shine):
     return out
 
 
-def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream=0.0, solid=0.0):
+def neighbors(root, normal):
+    """fix_colors가 둘레와 반대쪽을 볼 때 쓰는 털 9천 올: (그 번호들, 털마다 가까운 24올까지의 거리와 그 순서, 털마다 반대쪽에서 가장 가까운 것)"""
+    few = np.random.default_rng(2).permutation(len(root))[:9000]
+    here = np.c_[root, normal * 0.012].astype(np.float32)
+    twin = nearest(here[few], here * np.float32([-1, 1, 1, -1, 1, 1]))[1]
+    return few, *nearest(here[few], here, 24), twin
+
+
+def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream, solid, close):
     """칠이 끝난 털 색(full)을 화면에서 사진과 같은 색으로 보이게 고친다.
     light: 털마다 화면에서 받는 빛(색마다), shine: 색과 상관없이 더해지는 윤기, normal: 겉면의 방향, zone: 털의 ZONES 비중.
     photo: 사진의 칸마다 (색, ZONES의 비중, 어느 사진인지)와, 사진마다 얼굴이 보이는 정도.
     white: 흰 털이 있는 강아지인 정도(0~1), only: 온몸이 흰 강아지인 정도, cream: 온몸이 크림색인 강아지인 정도,
-    solid: 흰색이 아닌 한 가지 색 강아지인 정도"""
+    solid: 흰색이 아닌 한 가지 색 강아지인 정도, close: neighbors의 답"""
     color, photo_zone, which, face = photo
     shine = shine[:, None] * KEY
     photo_zone = photo_zone.copy()
@@ -1111,15 +1119,11 @@ def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream
     seen = even_shade(fur_only(seen), photo_zone, solid)
     made = lab(on_screen(full * light + shine)) + [HIDDEN, 0, 0]
     view = np.clip(normal @ np.array([[0, 1, -1], [-1, 0, 0], [0.15, 0.15, 0.15]]), 0.05, 1).max(1)
-    few = np.random.default_rng(2).permutation(len(root))[:9000]
-    here = np.c_[root, normal * 0.012].astype(np.float32)
-    far, near = cKDTree(here[few]).query(here, k=24, workers=CORES)
+    few, far, near, twin = close
     share = np.exp(-((far / 0.010) ** 2)) + 1e-6
     calm = (made[few][near] * share[..., None]).sum(1) / share.sum(1)[:, None]
     # 얼굴 한쪽에만 있는 어두운 자리가 사진의 그 부위에는 거의 없으면 무늬가 아니라 윤곽 밖의 배경이나 그늘이다. 반대쪽 색으로 바꾼다
-    other = calm[few][
-        cKDTree(here[few]).query(here * np.float32([-1, 1, 1, -1, 1, 1]), workers=CORES)[1]
-    ]
+    other = calm[few][twin]
     lone = step(14 - 8 * only, 26 - 12 * only, np.float32(other[:, 0] - calm[:, 0])) * (
         zone @ clear_zones(seen[:, 0], photo_zone)
     )

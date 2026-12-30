@@ -1,12 +1,11 @@
 """강아지 사진 → 그 강아지의 3D(dog.bin). 바깥에서 부르는 함수는 make_dog 하나다."""
 
 import contextlib
+import functools
 import hashlib
 import logging
-import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor, wait
 
 from dog_look.models import at_work
 from dog_look.reader import open_image
@@ -14,9 +13,10 @@ from dog_look.reader import open_image
 from . import anydog, shape
 from .bake import light, plant
 from .body import make_body
-from .fit_face import fit, mix
+from .fit_face import fit, same_look
+from .later import Aside, Later
 from .memory import give_back
-from .paint import look, paint
+from .paint import look, look_ahead, paint
 from .ratio import fix_ratios
 from .read_photos import Job, read
 from .refine import refine
@@ -30,7 +30,7 @@ class NoDog(Exception):
 
 
 class _WeightChanged(Exception):
-    """만드는 도중에 몸무게가 들어와 품종을 섞는 비율이 달라짐"""
+    """만드는 도중에 몸무게가 들어와 모습이 달라짐"""
 
 
 _jobs: OrderedDict[bytes, Job] = OrderedDict()  # 최근에 읽은 강아지들. 메모리에만 둔다
@@ -46,17 +46,11 @@ def _read(photos) -> Job:
     if job is None:
         raise NoDog
     for other in list(_jobs.values())[:-1]:  # 만들다 만 것은 크니 바로 앞의 하나만 둔다
-        other.begun.clear()
+        other.begun, other.ahead = {}, None
     _jobs[key] = job
     while len(_jobs) > KEEP_JOBS:
         _jobs.popitem(last=False)
     return job
-
-
-def _same_mix(breeds, a, b) -> bool:
-    """몸무게가 a일 때와 b일 때 품종을 섞는 비율이 같은지. 6%보다 작은 차이는 눈에 안 보인다"""
-    a, b = (dict(zip(*mix(breeds, kg), strict=True)) for kg in (a, b))
-    return all(abs(a.get(name, 0) - b.get(name, 0)) < 0.06 for name in a | b)
 
 
 def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes:
@@ -71,21 +65,22 @@ def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes
 
     tell("read")
     job = _read(photos)
+    is_same = functools.cache(functools.partial(same_look, job))
     while True:
-        # 몸무게는 품종을 섞는 비율에만 쓴다. 비율이 같으면 3D도 같아서 다시 만들지 않는다
+        # 몸무게는 품종을 섞는 비율에만 쓴다. 그래도 모습이 같으면 다시 만들지 않는다
         kg = job.weight_kg = weight_of()
         for made_kg, data in job.made.items():
-            if _same_mix(job.read["breeds"], made_kg, kg):
+            if is_same(made_kg, kg):
                 tell("done")
                 return data
 
-        if not _same_mix(job.read["breeds"], job.begun_kg, kg):
-            job.begun.clear()
+        if not is_same(job.begun_kg, kg):
+            job.begun = {}  # 비우지 않고 새로 둔다. 옆에서 하던 일이 뒤늦게 답을 남길 수 있다
         job.begun_kg = kg
 
         def is_other_mix(kg=kg):
             now = weight_of()
-            return now != kg and not _same_mix(job.read["breeds"], kg, now)
+            return now != kg and not is_same(kg, now)
 
         def step(name):
             check()
@@ -96,21 +91,12 @@ def make_dog(photos, on_step=lambda step: None, weight_of=lambda: None) -> bytes
                 job.made[kg] = _make(job, step)
 
 
-@contextlib.contextmanager
-def _aside(work, *args):
-    """work를 옆에서 시작한다. 이 안의 일이 도중에 멈추면 그만하라고 알리기만 하고, 끝나기를 기다리지 않는다"""
-    is_over = threading.Event()
-    pool = ThreadPoolExecutor(1)
-    try:
-        yield pool.submit(work, *args, is_over)
-    finally:
-        is_over.set()
-        pool.shutdown(wait=False)
-
-
 def _make(job, step) -> bytes:
-    """단계마다 답을 job.begun에 남긴다. 도중에 멈췄다가(stopping) 다시 부르면 끝낸 단계 다음부터 한다"""
+    """단계마다 답을 job.begun에 남긴다. 도중에 멈췄다가(stopping) 다시 부르면 끝낸 단계 다음부터 한다.
+    코어 하나로만 도는 계산이 많아, 서로 기다리지 않는 일은 옆에서 같이 한다"""
     begun = job.begun
+    if job.ahead is None:
+        job.ahead = Later(functools.partial(look_ahead, job))
     if "face" not in begun:
         step("face")
         shaped, cams = fit(job)
@@ -120,8 +106,8 @@ def _make(job, step) -> bytes:
     dog = anydog.Any().load(shaped)
     shape.use(dog)
     step("body")
-    # 사진만 있으면 되는 일(look)과 빛 계산은 옆에서 같이 한다
-    with ThreadPoolExecutor(1) as beside, _aside(look, job, cams, dog) as seen:
+    with Aside() as aside:
+        seen = aside(look, job, cams, dog)
         if "body" not in begun:
             begun["body"] = make_body(dog)
         if "fur" not in begun:
@@ -130,13 +116,15 @@ def _make(job, step) -> bytes:
         file, fur = begun["fur"]
 
         def add_light():
-            wait([seen])  # 색칠이 기다리는 look이 먼저다
             if "lit" not in begun:
-                begun["lit"] = fix_ratios(job, shaped, light(dog, begun["body"], file, fur))
+                begun["lit"] = light(dog, begun["body"], file, fur)
             return begun["lit"]
 
-        lit = beside.submit(add_light)
+        def ratios(lit):
+            return fix_ratios(job, shaped, lit.copy()).h["breed"]["ratios"]
+
         step("color")
-        data = paint(job, shaped, cams, dog, file.copy(), fur, seen.result(), lit.result)
+        data = paint(job, shaped, cams, dog, file.copy(), fur, seen(), add_light, ratios, aside)
     begun.clear()
+    job.ahead = None
     return data

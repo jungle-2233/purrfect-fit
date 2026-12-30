@@ -5,7 +5,6 @@
 import logging
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from .like_photo import (
     HIDDEN,
@@ -19,16 +18,20 @@ from .like_photo import (
     tan_marks,
     unlab,
 )
-from .shape import CORES, step
+from .shape import nearest, step
 
 log = logging.getLogger(__name__)
 WIDE = 0.0045  # 이만한 둘레의 평균 색끼리 견준다. 얼굴 맞추기가 2~3mm쯤은 어긋난다
 SHADE = 11  # 밝기가 얼굴에서 천천히 바뀌는 것은 이만큼까지 빛으로 본다
 
 
-def neighbors(at, to, k=60):
-    """to의 자리마다 가장 가까운 at k개의 (거리, 번호). 찾는 데 오래 걸려서 한 번만 찾아 around에 여러 번 쓴다"""
-    return cKDTree(at).query(to, k=k, workers=CORES)
+def neighbors(root, normal, face):
+    """match가 둘레와 반대쪽을 볼 때 쓰는 것. 찾는 데 오래 걸려서 한 번만 찾아 around에 여러 번 쓴다
+    → (얼굴과 귀의 털마다의 자리, 그 가운데 고른 1만2천 올의 번호, 고른 것 중 가까운 60올의 (거리, 번호), 반대쪽 얼굴에서 가까운 60올)"""
+    here = np.c_[root[face], normal[face] * 0.006].astype(np.float32)
+    few = np.random.default_rng(3).permutation(len(here))[:12000]
+    flip = np.float32([-1, 1, 1, -1, 1, 1])
+    return here, few, nearest(here[few], here, 60), nearest(here[few] * flip, here, 60)
 
 
 def around(close, value, weight, wide, k=24):
@@ -107,22 +110,20 @@ def match(
     pure=0.0,
     lips=0.0,
     masked=0.0,
+    close=None,
 ):
     """full: 털 색, light·shine: 화면에서 받는 빛과 윤기, face: 얼굴과 귀의 털인지,
     photos: 사진마다 (털마다 사진에서 본 색, 그 자리가 잘 보이는 정도, 겉면이 카메라를 보는 정도), white: 흰 털이 있는 정도(0~1), solid: 흰색이 아닌 한 가지 색 강아지인 정도, eye: 눈의 자리,
     pure: 무늬가 전혀 없다고 볼 수 있는 정도, lips: 입술이 처진 정도(0~1),
     masked: 주둥이가 검은 품종인 정도(0~1),
-    cells: 사진 칸의 (색, 무게) → 고친 털 색"""
+    cells: 사진 칸의 (색, 무게), close: 미리 구해 둔 neighbors의 답 → 고친 털 색"""
     at = np.flatnonzero(face)
     if not photos or len(at) < 500:
         return full
     light, shine = light[at], shine[at, None] * KEY
     made = lab(on_screen(full[at] * light + shine)) + [HIDDEN, 0, 0]
-    here = np.c_[root[at], normal[at] * 0.006].astype(np.float32)
-    few = np.random.default_rng(3).permutation(len(at))[:12000]
+    here, few, close, close_twin = close or neighbors(root, normal, face)
     ones = np.ones(len(few))
-    flip = np.float32([-1, 1, 1, -1, 1, 1])  # 반대쪽 얼굴
-    close, close_twin = neighbors(here[few], here), neighbors(here[few] * flip, here)
     close_few, twin_few = ([x[few] for x in pair] for pair in (close, close_twin))
     calm, _ = around(close_few, made[few], ones, WIDE)
     # 주둥이가 검은 품종의 주둥이. 앞을 보는 자리라서, 그대로 두면 검은 털이 앞에서 진 그늘로 계산된다
