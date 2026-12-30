@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pinGroups, distanceLabel, mapLink } from "./places.ts";
+import { centers, pinGroups, distanceLabel, mapLink } from "./places.ts";
+
+test("서울숲역과 기존 두 역을 검색 기준점으로 제공한다", () => {
+  assert.deepEqual(centers.성동구, { station: "서울숲역", latitude: 37.54365, longitude: 127.04469 });
+  assert.equal(centers.성북구.station, "길음역");
+  assert.equal(centers.강남구.station, "역삼역");
+});
 
 test("길찾기는 상호를 인코딩하고 위도, 경도 순서를 유지한다", () => {
   const place = { name: "A/B, C", latitude: 37.6034576, longitude: 127.024541 };

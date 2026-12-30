@@ -1,4 +1,5 @@
 export const centers = {
+  성동구: { station: "서울숲역", latitude: 37.54365, longitude: 127.04469 },
   성북구: { station: "길음역", latitude: 37.60339, longitude: 127.02505 },
   강남구: { station: "역삼역", latitude: 37.50066, longitude: 127.03643 },
 };
