@@ -367,7 +367,7 @@ export function makeCrown(head, item, kit) {
   for (const [wall, cover] of [[inner, true], [outer, false]]) {
     const grain = ink();
     grain.bumpMap.repeat.set(9, 2);
-    out.push({ mesh: new THREE.Mesh(sheet(N, 12, wall, { around: true }), grain), cover });
+    out.push({ mesh: new THREE.Mesh(sheet(N, 12, wall, { around: true }), grain), cover, steep: cover });
     out.push({ mesh: new THREE.Mesh(cord(Array.from({ length: N }, (_, i) => wall(i / N, 1)), 0.0007, { closed: true, sides: 6 }), cloth(kit, { color: "#0c0d10", roughness: 0.6 })) });
   }
   // 속을 막는 윗면(털이 위로 보이지 않게)

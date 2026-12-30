@@ -33,6 +33,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
   let dress = null; // 그 옷의 모양(parcel.js)
   let meshes = [];
   let turn = 0;
+  let round = 0; // 입은 옷을 다시 만든 횟수
   let shown = 0; // 지금 그리는 털 수
   let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   const marks = createMarks({ dog, U, fur, skin });
@@ -125,6 +126,19 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     for (const one of tailor.plan(next)) print(one).catch(() => {}); // 못 받으면 입힐 때 다시 받는다
   }
 
+  /** 강아지가 바뀌어 만들어 둔 옷을 다 버렸을 때, 입고 있던 옷을 다시 만들어 갈아입힌다 */
+  async function remake() {
+    const was = worn,
+      mine = ++round,
+      alive = () => worn === was && mine === round;
+    const remade = was && tailor.make(was.item, was.size, needed, alive);
+    prepare();
+    const ready = await remade;
+    if (!ready || !alive()) return;
+    put(ready);
+    redraw();
+  }
+
   return {
     /**
      * @param outfit null이면 벗는다. { item, sizeLabel, baseUrl }이면 입힌다. baseUrl은 무늬 그림이 있는 폴더 주소
@@ -170,15 +184,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     },
     /** 강아지 치수나 털 모양이 바뀌었을 때. 입고 있던 옷은 새 치수로 다시 만들어지면 갈아입힌다 */
     async setFit(fit) {
-      if (!tailor.refit(fit, { curl: U.uCurl.value, long: U.uFurLong.value })) return;
-      const was = worn,
-        alive = () => worn === was;
-      const remade = was && tailor.make(was.item, was.size, needed, alive);
-      prepare();
-      const ready = await remade;
-      if (!ready || !alive()) return;
-      put(ready);
-      redraw();
+      if (tailor.refit(fit, { curl: U.uCurl.value, long: U.uFurLong.value })) await remake();
     },
     /** 움직일 때마다. motion = 화면의 강아지를 움직이는 뼈대 */
     pose(motion) {
@@ -195,10 +201,10 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     },
     /** 화면을 그리기 전에 장면마다. 옷 앞으로 나온 털을 가릴 수 있게 옷의 깊이를 적는다 */
     veil: veil.draw,
-    /** 털을 더 심어 털 자료가 바뀌었을 때 */
-    refur() {
+    /** 털을 더 심거나 잘라 털 자료가 바뀌었을 때. 잘랐으면 입고 있던 옷도 새 털에 맞춰 다시 만들어 갈아입힌다 */
+    async refur() {
       marks.refur();
-      tailor.refur();
+      if (tailor.refur()) await remake();
     },
     /** 그리는 털 수가 바뀌었을 때 */
     show(strands) {

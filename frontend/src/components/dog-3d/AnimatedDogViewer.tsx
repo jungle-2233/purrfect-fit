@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DogLook } from "@/entities/pet/dogLook";
 import type { DogOutfit } from "./clothItem";
 import { EmptyFloor } from "./EmptyFloor";
+import type { CUTS } from "./groom/cuts";
 import { LoadingNote } from "./LoadingNote";
 import { watchNextOutfits } from "./nextOutfits";
 import { offerStage, useShownStage } from "./shownStage";
@@ -20,6 +21,9 @@ export type DogSize = {
   weightKg: number | null;
 };
 
+/** 미용한 모양. groom/cuts.js에 모아 둔 컷 가운데 하나 */
+export type DogCut = (typeof CUTS)[keyof typeof CUTS];
+
 export type FitPart = "neck" | "chest" | "back";
 /** 끼거나 남는 부위. paint = 옷에 칠할 색. null이면 칠하지 않는다. */
 export type FitMark = { part: FitPart; paint: string | null };
@@ -32,6 +36,7 @@ export type Stage = {
   setSize(size: DogSize): void;
   setLook(look: DogLook | null): void;
   wear(outfit: DogOutfit | null): Promise<boolean>;
+  groom(cut: DogCut | null): Promise<{ short: number } | null>;
   planOutfits(outfits: DogOutfit[]): void;
   setFitMarks(marks: FitMark[], onLines: (lines: FitLines) => void): void;
   setStill(on: boolean): void;
@@ -64,6 +69,10 @@ type AnimatedDogViewerProps = {
   onOutfitReady?: (outfit: DogOutfit | null) => void;
   /** 옷을 입히지 못했을 때 */
   onOutfitError?: () => void;
+  /** 이 컷대로 털을 자른다. null이면 원래 털. 미용을 안 하는 화면에서는 넘기지 않는다. */
+  cut?: DogCut | null;
+  /** 털을 다 잘랐을 때. short = 털이 짧아 모양이 덜 나온 정도(0~1) */
+  onGroomed?: (short: number) => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -89,6 +98,8 @@ export function AnimatedDogViewer({
   outfit = null,
   onOutfitReady,
   onOutfitError,
+  cut,
+  onGroomed,
   loadingMessage,
   fallback,
   still = false,
@@ -110,7 +121,7 @@ export function AnimatedDogViewer({
   const here = shown.isLent && shown.stage === stage ? null : stage;
   const failed = failedUrl === baseUrl;
 
-  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const props = { size, look, onOutfitReady, onOutfitError, onGroomed, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -184,6 +195,11 @@ export function AnimatedDogViewer({
         latest.current.onOutfitError?.();
       });
   }, [here, outfit]);
+
+  useEffect(() => {
+    if (cut === undefined) return;
+    void here?.groom(cut).then((done) => done && latest.current.onGroomed?.(done.short));
+  }, [here, cut]);
 
   return (
     <div className="relative size-full">

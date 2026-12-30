@@ -65,7 +65,7 @@ test("털이 다르거나, 치수가 다르거나, 옷을 만드는 코드가 �
   assert.equal(await wear(dog), 4);
 });
 
-test("만드는 사이에 털을 자르면 그 옷은 두지 않는다", async (t) => {
+test("만드는 사이에 털을 자르면 그 옷은 두지 않고, 자른 털로 다시 만든 옷만 둔다", async (t) => {
   const shelf = memoryShelf(),
     dog = dogWith(2000);
   hireWorker({ shelf });
@@ -75,7 +75,13 @@ test("만드는 사이에 털을 자르면 그 옷은 두지 않는다", async (
   Object.assign(dog.fur, { n: 2001, pts: dogWith(2001).fur.pts.map((v) => v ^ 1) }); // 털 자료가 바뀌었다
   tailor.refur();
   await first;
-  assert.equal(shelf.clothes.size, 0);
+  const fresh = memoryShelf();
+  hireWorker({ shelf: fresh });
+  const other = setUp(dog);
+  t.after(other.close);
+  await make(other, 2001);
+  assert.equal(fresh.clothes.size, 1);
+  assert.deepEqual([...shelf.clothes.keys()], [...fresh.clothes.keys()]);
 });
 
 test("다른 화면에서 만들던 옷이 먼저 되면 만들기를 그만두고 그 옷을 입는다", async (t) => {

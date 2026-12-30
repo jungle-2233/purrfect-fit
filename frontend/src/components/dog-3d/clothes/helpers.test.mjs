@@ -66,6 +66,23 @@ test("나눠 맡은 일꾼이 만든 옷도, 털을 더 심으면 나머지 털�
   same(dog, one, large, { young: dogWith(2000) });
 });
 
+test("미용해서 털 모양이 바뀌면 만들어 둔 옷을 버리고, 누가 만들어도 새 털에 맞춰 만든다", async (t) => {
+  const { workers } = hireWorker(),
+    dog = dogWith(2000),
+    tailor = setUp(dog, () => {}, 2);
+  t.after(tailor.close);
+  const long = await tailor.make(item, small, () => 2000, always);
+  dog.fur.root = dog.fur.root.map((value, at) => (at % 4 === 3 ? value * 0.4 : value));
+  dog.fur.pts = dog.fur.pts.slice();
+  assert.equal(tailor.refur(), true);
+  assert.equal(tailor.refur(), false, "같은 털이면 다시 버리지 않는다");
+  tailor.plan(three);
+  const short = await tailor.make(item, small, () => 2000, always);
+  assert.ok(short !== long);
+  for (const { size } of three) same(dog, await tailor.make(item, size, () => 2000, always), size);
+  assert.ok(workers.slice(1).some((worker) => count(worker, "make") > 0));
+});
+
 test("할 일이 없으면 나눠 맡던 일꾼을 보내고, 그 뒤에도 옷을 만든다", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { workers, sent } = hireWorker(),

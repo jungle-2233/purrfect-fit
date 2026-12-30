@@ -57,7 +57,7 @@ export class Motion {
     this.resize(bones, scale);
     this.now = new Float32Array(bones.length * 12); this.late = new Float32Array(bones.length * 12); this.first = true;
     this.time = 0; this.walk = 0; this.lick = 0; this.action = null; this.left = 0; this.stride = 0; this.lickT = 0; this.wag = 0; this.travel = 0;
-    this.breath = 0; this.breathPhase = 0; this.low = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.earGather = [0, 0]; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
+    this.breath = 0; this.breathPhase = 0; this.low = 0; this.tongue = 0; this.curl = 0; this.earLag = [0, 0]; this.earVel = [0, 0]; this.earSwing = 1; this.earGather = [0, 0]; this.earHang = 0; this.earHung = 0; this.earSize = 1; this.earSized = 1; this.lastPitch = 0; this.paws = [V(), V(), V(), V()];
     this.calmSway();
     this.pose = new Pose(); this.acting = null; this.actT = 0; this.toward = 1; this.facing = 0;             // 하고 있는 몸짓(acts.js)과 시작한 뒤의 시간
     this.extra = null;                                                      // 놀 때 자세를 더하는 함수(play.js)
@@ -157,13 +157,14 @@ export class Motion {
     // 귀: 고개를 숙이면 중력 쪽으로 늘어지고, 움직임보다 조금 늦게 따라온다
     B.head.getWorldQuaternion(_q); const fwd = _a.set(0, 0, 1).applyQuaternion(_q), pitch = -Math.asin(clamp(fwd.y, -1, 1)) / D2R, vp = clamp((pitch - this.lastPitch) / Math.max(dt, 1e-3), -300, 300); this.lastPitch = pitch;
     const loose = Math.max(this.earSwing, SWAY.earLeast), push = held(this.turn, SWAY.earSide.perTurn, SWAY.earSide.max), flap = held(Math.abs(this.grow), SWAY.earLift.perZoom, SWAY.earLift.max), front = spring(this.earFront, held(this.turn, SWAY.earFront.perTurn, SWAY.earFront.max), SWAY.earSpring, dt);
+    const slow = 1 - Math.exp(-dt / 0.12); this.earHung += (this.earHang - this.earHung) * slow; this.earSized += (this.earSize - this.earSized) * slow;   // 미용한 귀가 머리 쪽으로 붙는 각도와 접힌 크기(groom/salon.js)
     ['earL', 'earR'].forEach((n, i) => {
       const g = -0.80 * Math.max(0, pitch) + nod * 7 * w + S3 * 16, sub = 4, h = dt / sub; for (let k = 0; k < sub; k++) { this.earVel[i] += ((g - this.earLag[i]) * 190 - this.earVel[i] * 13 - vp * 2.2) * h; this.earLag[i] += this.earVel[i] * h; }
       const e = clamp(this.earLag[i], -75, 25) * this.earSwing;   // 선 귀는 고개를 숙여도 거의 처지지 않는다
        const out = i ? -1 : 1;
       const fling = P.flap[i] * loose, lean = fling + Math.max(out * spring(this.earSide[i], out * flap - push, SWAY.earSpring, dt) * loose, -SWAY.earInward);   // 바깥쪽이 +
       const most = this.earGather[i], tuck = most * step(0, DROOP, -e);   // 고개를 숙인 만큼 얼굴 쪽으로 모은다(ears.js)
-      rot(n, e - out * front * loose, 0, out * (1.5 * S2 * w + (most ? 0 : Math.abs(e) * 0.08) - tuck + lean)); B[n].updateMatrixWorld(true);
+      rot(n, e - out * front * loose, 0, out * (1.5 * S2 * w + (most ? 0 : Math.abs(e) * 0.08) - tuck + lean - this.earHung)); B[n].scale.setScalar(this.earSized); B[n].updateMatrixWorld(true);
     });
 
     const phase = { hL: 0, fL: mix(0.75, 0.46, g), hR: mix(0.5, 0.12, g), fR: mix(0.25, 0.58, g) };
