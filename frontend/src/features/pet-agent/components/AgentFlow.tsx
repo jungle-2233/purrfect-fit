@@ -14,6 +14,8 @@ import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
 import { pickTab } from "../firstProducts";
+import { GroomPanel } from "../groom/GroomPanel";
+import { useGroom } from "../groom/useGroom";
 import { emptyHomeText, pickHomeProducts, pickStageClothes } from "../homeProducts";
 import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
@@ -106,7 +108,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const isOut = field === "open";
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
+  const groom = useGroom();
   const toggleWorn = (productId: string) => {
+    groom.close(); // 미용 칸이 있던 자리에 옷 정보를 보여 준다
     setTappedId(productId);
     onCardAction({ productId, actionLabel: "입혀보기" });
   };
@@ -194,7 +198,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <div className={`isolate flex min-h-0 min-w-0 flex-col [grid-area:dog] ${turn ? WIDE_DOG : ""}`}>
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
-            onRoam={() => setField("opening")}
+            groom={groom} showGroomButton={!turn}
+            onRoam={() => { groom.close(); setField("opening"); }}
             actionState={[feeding.action, feeding.setAction]} />
         </div>
 
@@ -208,7 +213,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           </aside>
         ) : (
           <>
-            <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
+            {groom.isOpen && <GroomPanel groom={groom} className={`z-10 max-lg:[grid-area:strip] lg:[grid-area:side] ${APPEAR}`} />}
+            <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${groom.isOpen ? "hidden" : APPEAR}`}>
               {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} onTakeOff={isOffStrip ? takeOff : undefined} /> : (
                 <div className="flex h-full flex-col items-start justify-center gap-1 break-keep text-[14px] leading-[1.5] text-foreground-muted">
                   <p role="status">
@@ -224,7 +230,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
                 </div>
               )}
             </aside>
-            <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
+            <div className={`min-w-0 [grid-area:strip] ${groom.isOpen ? "max-lg:hidden" : APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
                 wornProductId={wornProductId} onTryOn={toggleWorn} onAim={aimAt} />
             </div>
