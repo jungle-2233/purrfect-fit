@@ -10,7 +10,9 @@ from app.places.schemas import QuoteRead, QuoteRequest
 from app.users.service import CurrentUserId
 
 router = APIRouter(prefix="/places", tags=["업체"], dependencies=[Depends(ensure_allowed_origin)])
-hospitals_router = APIRouter(prefix="/hospitals", tags=["동물병원"])
+hospitals_router = APIRouter(
+    prefix="/hospitals", tags=["동물병원"], dependencies=[Depends(ensure_allowed_origin)]
+)
 Latitude = Annotated[float, Query(ge=-90, le=90)]
 Longitude = Annotated[float, Query(ge=-180, le=180)]
 

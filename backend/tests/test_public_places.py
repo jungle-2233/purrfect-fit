@@ -45,3 +45,28 @@ def test_nearby_and_detail_exclude_held_places(client, db):
     assert ids("/api/hospitals", openNow="true") == {str(verified_hospital.id)}
     assert client.get(f"/api/places/{held[0].id}").status_code == 404
     assert client.get(f"/api/places/{grooming_and_hotel.id}").status_code == 200
+    for path in ("/api/places", "/api/hospitals"):
+        assert client.get(
+            path, params=CENTER, headers={"Origin": "https://invalid.example"},
+        ).status_code == 403
+
+
+def test_longitude_filter_supports_dateline_and_poles(client, db):
+    nearby = Place(
+        name="날짜 변경선 건너편", categories=["hospital"], is_active=True,
+        address="주소", latitude=0, longitude=-179.999,
+    )
+    far = Place(
+        name="같은 위도의 먼 병원", categories=["hospital"], is_active=True,
+        address="주소", latitude=0, longitude=178,
+    )
+    polar = Place(
+        name="극점 건너편", categories=["hospital"], is_active=True,
+        address="주소", latitude=89.999, longitude=180,
+    )
+    db.add_all([nearby, far, polar])
+    db.flush()
+    for lat, lon, expected in [(0, 179.999, nearby), (89.999, 0, polar)]:
+        response = client.get("/api/hospitals", params={"latitude": lat, "longitude": lon})
+        assert response.status_code == 200
+        assert [row["placeId"] for row in response.json()] == [str(expected.id)]

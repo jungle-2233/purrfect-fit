@@ -4,7 +4,7 @@ from math import asin, cos, degrees, radians, sin, sqrt
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.schemas import ApiModel
@@ -73,6 +73,19 @@ def _distance(latitude: float, longitude: float, place: Place) -> float:
     return 2 * EARTH_RADIUS_METERS * asin(sqrt(min(1, h)))
 
 
+def _longitude_filter(latitude: float, longitude: float, angular_radius: float):
+    if abs(latitude) + degrees(angular_radius) >= 90:
+        # 극점을 포함하는 반경에서는 모든 경도가 후보가 될 수 있다.
+        return None
+    delta = degrees(asin(min(1, sin(angular_radius) / cos(radians(latitude)))))
+    west, east = longitude - delta, longitude + delta
+    if west < -180:
+        return or_(Place.longitude >= west + 360, Place.longitude <= east)
+    if east > 180:
+        return or_(Place.longitude >= west, Place.longitude <= east - 360)
+    return Place.longitude.between(west, east)
+
+
 def _open_at(place: Place, now: datetime) -> bool:
     hours = (place.business_hours or {}).get("hours")
     if not isinstance(hours, list):
@@ -114,11 +127,15 @@ def list_nearby(
     only_24_hours: bool = False,
     open_now: bool = False,
 ) -> list[NearbyPlaceRead]:
-    # 위도 범위로 후보를 줄인 뒤 실제 반경은 구면 거리로 계산한다.
-    latitude_delta = degrees(RADIUS_METERS / EARTH_RADIUS_METERS)
+    # 좌표 범위로 후보를 줄인 뒤 실제 반경은 구면 거리로 계산한다.
+    angular_radius = RADIUS_METERS / EARTH_RADIUS_METERS
+    latitude_delta = degrees(angular_radius)
     query = _visible_places().where(
         Place.latitude.between(latitude - latitude_delta, latitude + latitude_delta)
     )
+    longitude_filter = _longitude_filter(latitude, longitude, angular_radius)
+    if longitude_filter is not None:
+        query = query.where(longitude_filter)
     if category:
         query = query.where(Place.categories.contains([category]))
     if only_24_hours:
