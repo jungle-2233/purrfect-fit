@@ -64,11 +64,14 @@ export interface PlaceUpdate {
   bookingMode: "auto" | "manual" | null;
   requirements: string[];
   cancelPolicy: string | null;
+  /** 주소와 좌표는 셋을 함께 보낸다. */
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface SellerPlace extends PlaceUpdate {
   placeId: string;
-  address: string | null;
   isActive: boolean;
   services: PlaceService[];
   /** 공개하기 전에 채워야 할 것. 예: ["주소", "영업시간"] */

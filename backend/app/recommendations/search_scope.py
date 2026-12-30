@@ -43,6 +43,10 @@ class RequestedCondition(BaseModel):
     )
     negated: bool = Field(description="'산책용 말고'처럼 이 특징이나 원료를 빼 달라면 true.")
     quote: str = Field(default="", description="지원하지 않는 조건을 안내할 때 쓸 짧은 설명.")
+    independent_of_allergy: bool = Field(
+        default=False,
+        description="알레르기가 아니어도 이 원료를 제외해 달라는 별도 구매 조건일 때만 true.",
+    )
 
 
 class UserRequirements(BaseModel):

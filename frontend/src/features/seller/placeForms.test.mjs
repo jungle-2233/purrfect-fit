@@ -3,6 +3,7 @@ import test from "node:test";
 
 const { bandLabel, EMPTY_EXTRA, toServiceForm, toServiceInput } = await import("./serviceForm.ts");
 const { hoursError, periodText, toPeriod } = await import("./placeHours.ts");
+const { EMPTY_ADDRESS, findAddresses, toAddressUpdate } = await import("./placeAddress.ts");
 const { placeTodos, servicesLabel } = await import("./placeTodos.ts");
 
 const bands = [
@@ -96,4 +97,30 @@ test("할 일은 모르는 항목도 빠뜨리지 않는다", () => {
   const todos = placeTodos({ categories: ["hotel"], missing: ["주소", "영업시간", "객실", "새 항목"] });
   assert.deepEqual(todos.map((todo) => todo.missing), [["주소", "새 항목"], ["영업시간"], ["객실"]]);
   assert.equal(servicesLabel(["grooming"]), "메뉴 · 요금");
+});
+
+function fakeSdk(status, results = []) {
+  class Geocoder {
+    addressSearch(_query, callback) { callback(results, status); }
+  }
+  return { services: { Status: { OK: "OK", ZERO_RESULT: "ZERO_RESULT", ERROR: "ERROR" }, Geocoder } };
+}
+
+test("주소 검색은 번지까지 있는 주소만 좌표로 바꾼다", async () => {
+  const sdk = fakeSdk("OK", [
+    { address_name: "서울 강남구", address_type: "REGION", x: "127.0", y: "37.5" },
+    { address_name: "서울 강남구 테헤란로 152", address_type: "ROAD_ADDR", x: "127.036", y: "37.5" },
+  ]);
+  assert.deepEqual(await findAddresses(sdk, "테헤란로 152"), [
+    { address: "서울 강남구 테헤란로 152", latitude: 37.5, longitude: 127.036 },
+  ]);
+  assert.deepEqual(await findAddresses(fakeSdk("ZERO_RESULT"), "없는 주소"), []);
+  await assert.rejects(findAddresses(fakeSdk("ERROR"), "주소"));
+});
+
+test("주소는 고른 뒤에만 좌표와 함께 보낸다", () => {
+  const picked = { address: "서울 강남구 테헤란로 152", latitude: 37.5, longitude: 127.036 };
+  assert.deepEqual(toAddressUpdate({ ...EMPTY_ADDRESS, query: "테헤란로" }), {});
+  assert.deepEqual(toAddressUpdate({ query: "", picked, detail: " 2층 " }), { ...picked, address: "서울 강남구 테헤란로 152 2층" });
+  assert.deepEqual(toAddressUpdate({ query: "", picked, detail: "" }), picked);
 });

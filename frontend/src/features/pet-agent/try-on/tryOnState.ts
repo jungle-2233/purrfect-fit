@@ -41,7 +41,7 @@ export type TryOnAction =
   | { type: "verdict"; productId: string; verdict: Verdict }
   | { type: "late"; productId: string }
   | { type: "color"; color: string }
-  | { type: "size"; sizeLabel: string };
+  | { type: "size"; sizeLabel: string | null };
 
 export const NOTHING_WORN: TryOnState = { next: null, worn: null };
 
