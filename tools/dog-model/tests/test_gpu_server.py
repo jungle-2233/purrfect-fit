@@ -1,0 +1,310 @@
+"""실행: tools/dog-model 폴더에서 uv run --no-project python -m unittest discover tests
+
+지금 서버와 GPU 서버를 둘 다 띄우고, GPU 서버가 켜지고 꺼질 때 강아지가 빠짐없이 만들어지는지 본다.
+AI와 GPU는 쓰지 않는다. 같은 server.py를 두 번 불러와 서로 다른 서버로 쓴다.
+"""
+
+import importlib.util
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest import mock
+
+import uvicorn
+
+from dog_look import gpu
+from dog_maker import gpu_server, maker, server
+from dog_maker.gpu_server import GpuServer
+from test_maker import MY_SCREEN, OTHER_SCREEN, json_of, photo
+
+
+def _load_twin():
+    spec = importlib.util.spec_from_file_location("dog_maker.server_twin", server.__file__)
+    twin = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = twin
+    spec.loader.exec_module(twin)
+    twin.app.router.lifespan_context = None  # AI를 불러오지 않는다
+    return twin
+
+
+far = _load_twin()  # GPU 서버
+
+
+class TwoServers(unittest.TestCase):
+    def setUp(self):
+        for one in (server, far):
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            self.enterContext(mock.patch.object(one, "FOLDER", Path(folder.name)))
+            self.enterContext(mock.patch.dict(one.jobs, clear=True))
+            one.waiting.clear()
+        far.is_ready.set()
+        far.is_broken = False
+        self.enterContext(mock.patch.multiple(gpu_server, SHORT=1, LONG=2))
+        self.turn_on()
+        self.gpu = GpuServer(
+            f"http://127.0.0.1:{self.port}", server.VERSION, server._take_back, server._keep
+        )
+        self.enterContext(mock.patch.object(server, "gpu", self.gpu))
+        with self.assertLogs("uvicorn.error", "INFO"):
+            self.gpu.check()
+        self.assertTrue(self.gpu.is_up)
+
+    def turn_on(self, port: int = 0):
+        config = uvicorn.Config(far.app, port=port, log_config=None, lifespan="off")
+        self.http = uvicorn.Server(config)
+        self.thread = threading.Thread(target=self.http.run, daemon=True)
+        self.thread.start()
+        while not self.http.started:
+            time.sleep(0.01)
+        self.port = self.http.servers[0].sockets[0].getsockname()[1]
+        self.addCleanup(self.turn_off)
+
+    def turn_off(self):
+        self.http.should_exit = True
+        self.thread.join(5)
+
+    def ask(self, weight_kg=None, color="tan", **more) -> str:
+        body = {"images": [{"angle": "front", "imageUrl": photo(color)}], "weightKg": weight_kg}
+        answer = server.start(server.DogRequest.model_validate(body | more))
+        self.assertEqual(answer.status_code, 202)
+        return json_of(answer)["id"]
+
+    def work(self, one, make=lambda photos, on_step, weight: b"dog") -> list[str]:
+        with mock.patch.object(maker, "make_dog", make):
+            job = one._next()
+            one.work_on(job)
+        return job.ids
+
+    def status(self, dog_id: str) -> dict:
+        return json_of(server.status(uuid.UUID(dog_id)))
+
+    def lose(self):
+        """GPU 서버가 꺼진 것을 알아챌 때까지 살핀다"""
+        self.turn_off()
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            for _ in range(gpu_server.MAX_MISSES):
+                self.gpu.check()
+                self.gpu.follow()
+        self.assertFalse(self.gpu.is_up)
+
+    def test_gpu_server_makes_it_and_the_file_is_brought_here(self):
+        dog_id = self.ask(4.2)
+        self.assertEqual((len(server.waiting), len(far.waiting)), (0, 1))
+        self.assertEqual(self.status(dog_id)["status"], "waiting")
+        self.work(far)
+        self.gpu.follow()
+        self.assertEqual(self.status(dog_id)["status"], "done")
+        self.turn_off()  # S3에 못 올리고 꺼져도 파일은 여기 있다
+        self.assertEqual(server._file(dog_id).read_bytes(), b"dog")
+        self.assertEqual(self.gpu._away, {})
+
+    def test_everything_is_made_here_when_the_gpu_server_goes_away(self):
+        saved, early = self.ask(4.2), self.ask(color="black", draftId=MY_SCREEN, isEarly=True)
+        making = threading.Event()
+        end = threading.Event()
+
+        def make(photos, on_step, weight):
+            on_step("face")
+            making.set()
+            end.wait(20)
+            return b"late"
+
+        working = threading.Thread(target=self.work, args=(far, make))
+        working.start()
+        making.wait(5)
+        self.gpu.follow()
+        self.assertEqual(self.status(saved)["step"], "face")
+        self.lose()
+        self.assertEqual(self.status(saved)["status"], "waiting")  # 화면은 계속 기다리면 된다
+        self.assertEqual([job.ids for job in server.waiting], [[saved], [early]])
+        self.assertEqual([job.is_early for job in server.waiting], [False, True])
+        self.assertEqual(self.work(server), [saved])
+        self.assertEqual(self.status(saved)["status"], "done")
+        self.gpu.follow()
+        self.assertEqual(len(server.waiting), 1)  # 두 번 옮기지 않는다
+        end.set()
+        working.join()
+
+    def test_user_who_asks_when_it_is_just_gone_is_not_refused(self):
+        self.turn_off()
+        dog_id = self.ask(4.2)  # 아직 켜져 있는 줄 안다
+        self.assertEqual([job.ids for job in server.waiting], [[dog_id]])
+
+    def test_moved_dogs_are_taken_even_if_the_line_is_long(self):
+        ids = [self.ask(3.0, (i * 20, 0, 0)) for i in range(server.MAX_WAITING)]
+        with mock.patch.object(self.gpu, "is_up", False):
+            here = [self.ask(3.0, (0, i * 20, 9)) for i in range(server.MAX_WAITING)]
+        self.lose()
+        self.assertEqual([job.ids[0] for job in server.waiting], here + ids)
+
+    def test_weight_that_changed_there_is_made_once_here(self):
+        self.ask(draftId=MY_SCREEN, isEarly=True)
+        self.ask(4.2, draftId=MY_SCREEN, isEarly=True)
+        last = self.ask(5.0)
+        self.assertEqual([job.weight_kg for job in far.waiting], [5.0])
+        self.lose()
+        self.assertEqual([job.weight_kg for job in server.waiting], [5.0])
+        self.assertIn(last, server.waiting[0].ids)
+
+    def test_dog_being_made_here_stays_here_when_the_gpu_server_comes(self):
+        with mock.patch.object(self.gpu, "is_up", False):
+            self.ask(draftId=MY_SCREEN, isEarly=True)
+        self.ask(4.2)
+        self.assertEqual(far.waiting, [])
+        self.assertEqual([job.weight_kg for job in server.waiting], [4.2])
+
+    def test_new_photos_go_there_and_the_old_ones_here_are_dropped(self):
+        with mock.patch.object(self.gpu, "is_up", False):
+            self.ask(draftId=MY_SCREEN, isEarly=True)
+        self.ask(color="black", draftId=MY_SCREEN, isEarly=True)
+        self.assertEqual((len(server.waiting), len(far.waiting)), (0, 1))
+        server.leave_draft(uuid.UUID(MY_SCREEN))
+        self.assertEqual((len(far.waiting), self.gpu._away), (0, {}))
+
+    def test_same_dog_on_two_screens_is_kept_until_both_leave(self):
+        for screen in (MY_SCREEN, OTHER_SCREEN):
+            self.ask(draftId=screen, isEarly=True)
+        server.leave_draft(uuid.UUID(MY_SCREEN))
+        self.lose()
+        self.assertEqual(server.waiting[0].drafts, {OTHER_SCREEN})
+
+    def test_failure_there_is_tried_again_here_but_no_dog_is_an_answer(self):
+        def broken(photos, on_step, weight):
+            raise RuntimeError("CUDA out of memory")
+
+        def no_dog(photos, on_step, weight):
+            raise maker.NoDog
+
+        with self.assertLogs("uvicorn.error"):
+            dog_id = self.ask(4.2)
+            self.work(far, broken)
+            self.gpu.follow()
+        self.assertTrue(self.gpu.is_up)
+        self.assertEqual([job.ids for job in server.waiting], [[dog_id]])
+        none = self.ask(4.2, "black")
+        self.work(far, no_dog)
+        self.gpu.follow()
+        self.assertEqual(self.status(none)["failureReason"], "no_dog")
+        self.assertEqual(len(server.waiting), 1)
+
+    def test_broken_gpu_server_rests(self):
+        def broken(photos, on_step, weight):
+            raise RuntimeError
+
+        with self.assertLogs("uvicorn.error"):
+            for color in ("tan", "black"):
+                self.ask(4.2, color)
+                self.work(far, broken)
+                self.gpu.follow()
+            self.gpu.check()
+        self.assertFalse(self.gpu.is_up)
+        self.assertEqual(len(server.waiting), 2)
+        later = time.time() + gpu_server.REST + 1
+        with mock.patch.object(time, "time", return_value=later), self.assertLogs("uvicorn.error"):
+            self.gpu.check()
+        self.assertTrue(self.gpu.is_up)
+
+    def test_dog_that_does_not_move_on_is_made_here(self):
+        dog_id = self.ask(4.2)
+        far._next()  # 만들기 시작하고 멈춘다
+        self.gpu.follow()
+        later = time.time() + gpu_server.STUCK + 1
+        with mock.patch.object(time, "time", return_value=later), self.assertLogs("uvicorn.error"):
+            self.gpu.follow()
+        self.assertEqual([job.ids for job in server.waiting], [[dog_id]])
+
+    def test_it_is_not_used_while_loading_or_with_other_code(self):
+        far.is_ready.clear()
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            self.gpu.check()
+        self.assertFalse(self.gpu.is_up)
+        far.is_ready.set()
+        with mock.patch.object(far, "VERSION", server.VERSION - 1):
+            self.gpu.check()
+        self.assertFalse(self.gpu.is_up)
+
+    def test_saved_dog_forgotten_by_a_restart_is_made_here(self):
+        saved = self.ask(4.2)
+        self.ask(color="black", draftId=MY_SCREEN, isEarly=True)
+        far.jobs.clear()
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            self.gpu.follow()
+        self.assertEqual([job.ids for job in server.waiting], [[saved]])
+
+    def test_this_server_restarted_while_the_other_one_makes(self):
+        dog_id = self.ask(4.2)
+        self.gpu._away.clear()
+        self.assertEqual(self.status(dog_id)["status"], "working")
+        self.work(far)
+        self.gpu.follow()
+        self.assertEqual(self.status(dog_id)["status"], "done")
+        self.assertEqual(self.status(uuid.uuid4().hex), {"failureReason": "unknown"})
+
+    def test_photo_reading_is_passed_on_or_done_here(self):
+        body = server.LookRequest.model_validate(
+            {"images": [{"angle": "front", "imageUrl": photo()}]}
+        )
+        with mock.patch.object(far, "look", return_value=far.JSONResponse({"kind": "shiba"})):
+            self.assertEqual(json_of(server.look_when_ready(body))["kind"], "shiba")
+        here = server.JSONResponse({"kind": "pug"})
+        self.enterContext(mock.patch.object(server.is_ready, "wait"))
+        with mock.patch.object(server, "look", return_value=here):
+            with mock.patch.object(far, "look", return_value=far._fail(500, "error")):
+                self.assertEqual(json_of(server.look_when_ready(body))["kind"], "pug")
+            self.turn_off()
+            self.assertEqual(json_of(server.look_when_ready(body))["kind"], "pug")
+
+    def test_watching_goes_on_after_an_unexpected_error(self):
+        turns = []
+
+        def follow():
+            turns.append(1)
+            if len(turns) > 2:
+                raise SystemExit  # 시험을 끝낸다
+            raise KeyError
+
+        with (
+            mock.patch.object(self.gpu, "follow", follow),
+            mock.patch.object(gpu_server, "ASK_EVERY", 0),
+            self.assertLogs("uvicorn.error", "ERROR"),
+            self.assertRaises(SystemExit),
+        ):
+            self.gpu.watch()
+        self.assertEqual(len(turns), 3)
+
+
+class Alone(unittest.TestCase):
+    def test_nothing_is_asked_when_no_gpu_server_is_set(self):
+        self.assertIsNone(server.gpu)
+        self.assertFalse(server.health()["isGpuServerUsed"])
+
+    def test_answer_comes_back_to_the_cpu(self):
+        one = mock.Mock(spec=["to"])
+        there = mock.Mock(spec=["cpu"])
+        one.to.return_value = there
+        answer = gpu.run(lambda x: (x, x), one)
+        one.to.assert_called_once_with(gpu.DEVICE)
+        self.assertEqual(answer, (there.cpu(), there.cpu()))
+
+    def test_both_servers_install_the_same_versions(self):
+        """버전이 다르면 어디서 만들었는지에 따라 모습이 달라질 수 있다"""
+        here = Path(__file__).parents[1]
+
+        def versions(file):
+            lines = (here / file).read_text(encoding="utf-8").splitlines()
+            packages = [line.split(" ;")[0].replace("+cpu", "") for line in lines if "==" in line]
+            return dict(package.split("==") for package in packages)
+
+        cpu, gpu_ = versions("requirements.txt"), versions("gpu/requirements.txt")
+        self.assertEqual({k: v for k, v in cpu.items() if k in gpu_ and gpu_[k] != v}, {})
+        self.assertEqual(cpu.keys() - gpu_.keys(), {"colorama"})  # 윈도우에서만 쓴다
+        self.assertNotIn("+", " ".join(gpu_.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()
