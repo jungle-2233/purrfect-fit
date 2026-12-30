@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/SegmentedControl";
-import { categories, categoryLabels, centers, distanceLabel, mapLink, placesFor } from "../places";
-import type { Category, Region } from "../places";
+import { fetchNearbyPlaces } from "../api";
+import { categories, categoryLabels, centers, distanceLabel, mapLink } from "../places";
+import type { Category, Place, Region } from "../places";
 import { MapPanel } from "./MapPanel";
 import "./pins.css";
 
@@ -37,7 +38,21 @@ export function Nearby() {
 }
 
 function Results({ region, category }: { region: Region; category: Category }) {
-  const places = useMemo(() => placesFor(region, category), [region, category]);
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchNearbyPlaces(region, category, controller.signal).then((results) => {
+      if (controller.signal.aborted) return;
+      setPlaces(results);
+      setStatus("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus("error");
+    });
+    return () => controller.abort();
+  }, [region, category, attempt]);
+
   const [selected, setSelected] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const selectPin = useCallback((index: number) => {
@@ -51,26 +66,37 @@ function Results({ region, category }: { region: Region; category: Category }) {
 
   return (
     <div className="grid gap-3 md:h-[clamp(480px,calc(100dvh-245px),820px)] md:grid-cols-[minmax(300px,36%)_1fr] md:gap-5">
-      <MapPanel places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
+      {status === "ready" && places.length > 0 ? (
+        <MapPanel places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
+      ) : (
+        <div className="grid min-h-56 place-content-center gap-3 rounded-3xl bg-surface p-5 text-center">
+          <p role="status">{status === "loading" ? "업체를 불러오고 있어요" :
+            status === "error" ? "업체 정보를 불러오지 못했어요" : "이 지역에 표시할 업체가 없어요"}</p>
+          {status === "error" && <button type="button" className="font-bold text-brand"
+            onClick={() => { setStatus("loading"); setAttempt((n) => n + 1); }}>다시 시도</button>}
+        </div>
+      )}
       <section aria-label="거리순 업체 목록" className="flex h-[42svh] min-h-64 flex-col overflow-hidden rounded-3xl border border-surface-border bg-surface md:col-start-1 md:row-start-1 md:h-full">
         <h2 className="flex items-center justify-between border-b border-surface-border px-5 py-4">
-          <span aria-live="polite" className="font-bold">{categoryLabels[category]} {places.length}곳</span>
+          <span aria-live="polite" className="font-bold">
+            {categoryLabels[category]}{status === "ready" && ` ${places.length}곳`}
+          </span>
           <span className="text-xs text-foreground-muted">{centers[region].station} 반경 1.5km · 인접 지역 포함</span>
         </h2>
         <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
           {places.map((place, i) => {
             const active = i === selected;
             return (
-              <li key={place.address + place.name} className={active ? "bg-white" : "hover:bg-white/70"}>
+              <li key={place.placeId} className={active ? "bg-white" : "hover:bg-white/70"}>
                 <button type="button" aria-pressed={active} onClick={() => setSelected(active ? null : i)}
                   className="flex w-full items-start gap-3 px-4 py-4 text-left focus-visible:outline-offset-[-3px]">
                   <span className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold ${active ? "bg-brand text-white" : "bg-surface-muted text-brand"}`}>{i + 1}</span>
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="text-xs font-medium text-safe">{place.categories.map((code) => categoryLabels[code as Category]).join(" · ")}</span>
+                    <span className="text-xs font-medium text-safe">{place.categories.map((code) => categoryLabels[code]).join(" · ")}</span>
                     <strong className="break-words leading-snug">{place.name}</strong>
                     <span className="text-[13px] text-foreground-muted">{place.address}</span>
                   </span>
-                  <span className="text-xs font-semibold text-brand">{distanceLabel(place.meters)}</span>
+                  <span className="text-xs font-semibold text-brand">{distanceLabel(place.distanceMeters)}</span>
                 </button>
                 {active && (
                   <div className="flex flex-wrap items-center gap-2 px-4 pb-4 pl-15 text-sm font-semibold text-brand">
