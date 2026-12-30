@@ -74,7 +74,7 @@ async def replay(key, text, prompt, pet, categories, model, previous=None):
         return dict(
             action=result.output.action, safety=result.output.safety,
             reply=answer.reply, choices=answer.quick_replies,
-            raw=result.output.reply, searched=bool(turn.answer and turn.answer.result),
+            raw=result.output.message(), searched=bool(turn.answer and turn.answer.result),
             attempt=bool(turn.answer), state=turn.state.model_dump(mode="json"),
             cards=[dict(name=p.name, price=p.price, tags=p.tags) for p in cards],
             seconds=round(monotonic() - start, 2), requests=result.usage.requests,

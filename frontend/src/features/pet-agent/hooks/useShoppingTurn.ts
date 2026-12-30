@@ -98,7 +98,7 @@ async function openStock(original: SoldOutCartOption) {
     const { sessionId } = await prepareStock(petId, original, signal);
     if (signal.aborted) return;
     rememberChatSession(owner, sessionId);
-    patchTalk({ sessionId, turn: { status: "restored", text, reply: "품절 대체 후보를 찾았어요. 보실래요?" } });
+    patchTalk({ sessionId, turn: { status: "restored", text, reply: "품절 대체 후보를 찾았어요. 지금 보실래요?" } });
   } catch {
     if (!signal.aborted) patchTalk({ turn: { status: "failed", text, stock: original, message: "대체 후보를 준비하지 못했어요. 장바구니를 확인해 주세요." } });
   }
