@@ -208,16 +208,23 @@ def test_no_new_approval_after_change_of_topic_or_decline(db, dog, monkeypatch):
     assert stock.approval_id is not None
 
 
-def test_weight_change_blocks_old_clothing_verdict_even_if_model_skips_question():
+def test_weight_change_blocks_old_clothing_verdict_even_if_model_skips_question(
+    db, dog, monkeypatch,
+):
     from app.recommendations import agent
 
-    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "패딩도 골라줘", set(), {})
+    product_option(db, "패딩", category="clothes", chest=42)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    profile = agent.get_pet(db, dog.user_id, dog.id).model_copy(update={"chest_cm": None})
+    context = agent.TurnContext(dog.user_id, dog.id, "콩이", "패딩도 골라줘", set(), {},
+                                session_pet=profile)
     stock = agent.StockSearch(
         product_id=uuid4(), option_id=uuid4(), quantity=1, weight_change="살 빠졌어",
     )
     state = agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩"))
     turn = agent.ShoppingTurn(context, state, 0, stock=stock)
-    turn.search.answer = agent.TurnDraft("", result=agent.RecommendationResultView())
+    observation = asyncio.run(agent._observe_search(turn, turn.search, state.scope))
+    assert observation["missing"] == "chest_cm" and not observation["available_ids"]
     output = agent.ShoppingAnswer(action="results", reply="맞는 패딩이 없어요.")
     answer = agent._finish_turn(turn, output)
     assert answer.result is None and "가슴둘레" in answer.reply
@@ -993,7 +1000,13 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
 
     dog.chest_cm = None
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
+    read = agent._read_shopping_result
+
+    def checked_read(context, *args):
+        assert valid and context.session_pet.chest_cm is None and context.chest_cm is None
+        return read(context, *args)
+
+    monkeypatch.setattr(agent, "_read_shopping_result", checked_read)
     attempts = []
 
     def respond(messages, info):
@@ -1175,7 +1188,14 @@ def test_invalid_change_blocks_batched_search_until_corrected(db, dog, monkeypat
 
     dog.chest_cm = None
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("이전 치수 조회"))
+    product_option(db, "패딩", category="clothes", chest=42)
+    read = agent._read_shopping_result
+
+    def checked_read(context, *args):
+        assert len(attempts) == 2 and context.session_pet.chest_cm is None
+        return read(context, *args)
+
+    monkeypatch.setattr(agent, "_read_shopping_result", checked_read)
     attempts = []
 
     def respond(messages, info):
@@ -1539,7 +1559,7 @@ def test_unrelated_option_and_other_owners_pet_cannot_start_search(db, dog):
 def test_unverified_clothing_without_size_never_becomes_recommended(db, dog):
     original = product_option(db, "패딩", category="clothes", stock=0,
                               tags=["padded_jacket"], chest=44)
-    product_option(db, "패딩 신발", category="clothes", tags=["padded_jacket"])
+    product_option(db, "패딩 신발", category="clothes", tags=["padded_jacket", "shoes"])
     assert all(c.product.bucket != "recommended" for c in search(db, dog, original))
 
 

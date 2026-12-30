@@ -35,6 +35,7 @@ export interface ShoppingProduct {
   imageUrl: string;
   isSoldOut: boolean;
   matchedLikes: string[];
+  verifiedFeedingPurpose?: "training_treat" | null;
   preferenceChecks: Partial<Record<"leg_insertion" | "rustling" | "thickness_thick", "conflict" | "unknown">>;
   allergy: {
     status: "safe" | "has" | "unknown" | "not_applicable";

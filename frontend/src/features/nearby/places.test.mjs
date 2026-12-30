@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pinGroups, distanceLabel, mapLink, nearbyPath } from "./places.ts";
+import { centers, pinGroups, distanceLabel, mapLink, nearbyPath } from "./places.ts";
 
 test("지역 좌표와 업종을 보내고 병원 필터는 병원 검색에만 적용한다", () => {
   assert.equal(nearbyPath("성북구", "all"), "/api/places?latitude=37.60339&longitude=127.02505");
@@ -13,6 +13,12 @@ test("지역 좌표와 업종을 보내고 병원 필터는 병원 검색에만 
   assert.equal(nearbyPath("성북구", "hospital", true), hospitals + "&only24Hours=true");
   assert.equal(nearbyPath("성북구", "hospital", false, true), hospitals + "&openNow=true");
   assert.equal(nearbyPath("성북구", "hospital", true, true), hospitals + "&only24Hours=true&openNow=true");
+});
+
+test("서울숲역과 기존 두 역을 검색 기준점으로 제공한다", () => {
+  assert.deepEqual(centers.성동구, { station: "서울숲역", latitude: 37.54365, longitude: 127.04469 });
+  assert.equal(centers.성북구.station, "길음역");
+  assert.equal(centers.강남구.station, "역삼역");
 });
 
 test("길찾기는 상호를 인코딩하고 위도, 경도 순서를 유지한다", () => {

@@ -72,6 +72,10 @@ class ShoppingAnswer(BaseModel):
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
         description="이번 턴에서 조회한 품목당 최대 3개. 기존 화면의 다른 품목은 자동 유지된다.",
     )
+    check_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
+        description="최신 needs_check 중 요청한 종류와 일치해 직접 확인할 상품 ID. 추천과 별개.",
+    )
     conditions: list[RequestedCondition] = Field(default_factory=list)
     stock_action: Literal["view", "reoffer", "accept", "decline"] | None = None
     measurement_target: Literal["chest_cm"] | None = Field(
@@ -125,7 +129,8 @@ class ShoppingAnswer(BaseModel):
         """추가 조건이나 질문이 섞인 답으로 이전 제안을 실행하지 않는다."""
         return (
             self.action == "reply" and self.stock_action == "accept"
-            and not self.safety and not self.conditions and not self.product_ids
+            and not self.safety and not self.conditions
+            and not self.product_ids and not self.check_ids
             and self.corrected_allergy_quote is None and self.measurement_target is None
         )
 

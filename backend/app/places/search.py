@@ -11,7 +11,7 @@ from app.core.schemas import ApiModel
 from app.places.models import Place
 
 Category = Literal["grooming", "hotel", "hospital"]
-RADIUS_METERS = 1500
+RADIUS_METERS = 3000
 EARTH_RADIUS_METERS = 6_371_000
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 KST = timezone(timedelta(hours=9))
