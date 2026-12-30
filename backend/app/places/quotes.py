@@ -107,9 +107,8 @@ def _read_days(data: QuoteRequest, is_hotel: bool) -> tuple[date, int]:
 
 
 def _find_band(bands: list[WeightBand], weight_kg: float | None) -> WeightBand | None:
-    if weight_kg is None:  # 체중 제한이 없는 가게만 체중 없이 계산한다
-        only = bands[0]
-        return only if only.over_kg is None and only.max_kg is None else None
+    if weight_kg is None:  # 전 체중 동일 요금도 체중을 모르면 예약을 받지 않는다
+        return None
     return next(
         (
             band

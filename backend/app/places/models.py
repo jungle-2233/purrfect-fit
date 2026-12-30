@@ -43,7 +43,7 @@ class Place(Timestamps, Base):
     s3_key: Mapped[str | None]  # 대표 사진
     image_keys: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True), default=list)
     is_active: Mapped[bool] = mapped_column(default=False, server_default="false")
-    # 가상 업체. 예약·가격·후기는 가상 업체에서만 쓰고 화면에 "예시 데이터"로 표시한다
+    # 가상 업체. 예약·가격·후기는 가상 업체에서만 쓴다
     is_demo: Mapped[bool] = mapped_column(default=False, server_default="false")
     # 공공데이터의 고유 번호. 사장님이 직접 등록한 가게는 비운다
     source_key: Mapped[str | None] = mapped_column(unique=True)
@@ -95,7 +95,8 @@ class ServiceAvailability(Timestamps, Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     place_id: Mapped[UUID] = mapped_column(ForeignKey("places.id"), index=True)
-    # null이면 장소 전체. 같은 장소의 서비스인지는 DB가 막지 못해 저장할 때 코드로 검사한다
+    # null이면 장소 전체 휴무이고 capacity는 0만 쓴다.
+    # 이것과 같은 장소의 서비스인지는 DB가 막지 못해 저장할 때 코드로 검사한다
     service_id: Mapped[UUID | None] = mapped_column(ForeignKey("place_services.id"), index=True)
     starts_at: Mapped[datetime]
     ends_at: Mapped[datetime]

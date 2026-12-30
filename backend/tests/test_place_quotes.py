@@ -98,9 +98,11 @@ def test_price_is_null_with_a_reason_when_weight_does_not_fit(client, db, weight
     assert quote["unavailableMessage"]
 
 
-def test_flat_price_needs_no_weight(client, db):
+def test_flat_price_also_needs_weight(client, db):
     service = add_service(db, duration_minutes=60)
-    assert ask(client, service, {"weightKg": None}, **AT).json()["estimatedPrice"] == 45000
+    quote = ask(client, service, {"weightKg": None}, **AT).json()
+    assert (quote["estimatedPrice"], quote["unavailableReason"]) == (None, "weight_unknown")
+    assert ask(client, service, {"weightKg": 40}, **AT).json()["estimatedPrice"] == 45000
 
 
 @pytest.mark.parametrize("breed", [None, "mix", "etc"])
