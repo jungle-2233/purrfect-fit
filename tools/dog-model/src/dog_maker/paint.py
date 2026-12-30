@@ -13,6 +13,7 @@ from .breeds import Ctx, rig_jaw
 from .cam import Ro, fit_body, proj, turn
 from .cutout import crop, crop_mask
 from .dino import CELL
+from .fit_face import mix
 from .memory import in_pieces
 from .shape import CORES, PARTS, V, along_tail, eye_gap, fold, nearest, nrm, step, weights
 from .stopping import check
@@ -528,6 +529,23 @@ def clear_shade(pc, at, lit):
     w_ = w_ * (o.sum(1) >= 5)
     say("다리의 그늘 자리", int((w_ > 0.5).sum()), "/", len(at))
     return pc + w_[:, None] * (t - pc)
+
+
+def speckled(job):
+    """→ (달마시안의 점을 찍을지, 포인터의 잔점을 찍을지, 얼룩이 잘게 흩어져 큰 무늬로 모으면 안 되는 강아지인지).
+    AI가 고른 품종만 믿지 않고 사진에 점이 보일 때만 찍는다. 흰 바탕에 큰 무늬가 있는 강아지(할리퀸 그레이트데인)도
+    달마시안으로 읽힌다. 다른 품종과 점수가 비슷하거나 몸무게가 안 맞아 품종이 덜 확실하면, 점이 더 촘촘해야 한다.
+    흐리게 찍으면 무늬와 점이 둘 다 뭉개져서, 찍거나 안 찍거나 둘 중 하나다"""
+    breed = job.read["breeds"][0][0]
+    if breed != "dalmatian" and breed not in FLECKED:
+        return False, False, breed in SPOTTED
+    sure = dict(zip(*mix(job.read["breeds"], job.weight_kg), strict=True)).get(breed, 0)
+    wide, deep, least, most = (31, 0.45, 1.0, 3.0) if breed == "dalmatian" else (9, 0.12, 2.5, 5.0)
+    seen = like_photo.dots(job.found, wide, deep)
+    need = most - (most - least) * step(0.7, 0.95, sure)
+    log.debug("%s %.2f: 사진의 점 %.1f, %.1f부터 찍음", breed, sure, seen, need)
+    has = bool(seen > need)
+    return has and breed == "dalmatian", has and breed != "dalmatian", has
 
 
 def match_cells(C_, seen, root, G, w):
@@ -2261,8 +2279,8 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
     full = like_photo.white_chest(
         full, pos[:, -2], G, ZH[:, like_photo.HEAD], B.NOSE[2] - 0.035, views
     )
-    top_breed = job.read["breeds"][0][0]
-    patchy = float(step(0.75, 0.55, one_)) * (top_breed not in SPOTTED | FLECKED)
+    spotty, flecked, broken = speckled(job)
+    patchy = float(step(0.75, 0.55, one_)) * (not broken)
     if patchy > 0.05:
         full = like_photo.lost_patches(
             full,
@@ -2277,12 +2295,10 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
             ON,
             patchy,
         )
-    guess = not like_photo.sides(job.found) and top_breed not in SPOTTED
+    guess = not like_photo.sides(job.found) and not broken
     full = like_photo.whole_patches(full, root, ZH, float(guess))
-    spotty = float(top_breed == "dalmatian")
-    full = like_photo.dalmatian(full, root, ZH, spotty)
-    flecked = float(top_breed in FLECKED)
-    full = like_photo.flecks(full, root, ZH, flecked, float(not SM))
+    full = like_photo.dalmatian(full, root, ZH, float(spotty))
+    full = like_photo.flecks(full, root, ZH, float(flecked), float(not SM))
     q_ = fold(root)
     to_nose = np.linalg.norm(q_ - np.float32(B.NOSE), axis=1)
     long_ = np.linalg.norm(np.float32(B.NOSE) - np.float32(B.EYE))

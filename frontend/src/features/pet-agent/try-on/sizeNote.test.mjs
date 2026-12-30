@@ -53,3 +53,19 @@ test("안 맞는 이유가 있으면 그것을 먼저 보여 주고, 판정이 �
   assert.equal(note(unfit, shirt({ sizes: [cm("M", { neckCm: null })] })), "맞는 사이즈가 없어요. M이 가장 가깝지만 가슴이 3cm 작아요");
   assert.equal(note(null, shirt()), null);
 });
+
+test("권장 몸 치수와 견준 하네스는 없는 우리 아이 치수, 겹치는 사이즈, 맞는 사이즈가 없는 것을 나누어 알려 준다", () => {
+  const part = verdict => ({ verdict, slackCm: null });
+  const size = (label, verdict, neck, chest) => judged(label, verdict, { neck: part(neck), chest: part(chest), back: part("unknown") });
+  const harness = shirt({ sizes: [cm("S", { backCm: null }), cm("M", { backCm: null })], sizeMeasureType: "body", category: "outdoor" });
+  const noNeck = { ...UNKNOWN, sizes: [size("S", "unknown", "unknown", "fit"), size("M", "unknown", "unknown", "fit")] };
+  assert.deepEqual(note(noNeck, harness), { dogParts: ["목둘레"] });
+  assert.equal(note(noNeck, { ...harness, category: "clothes" }), "사이즈표의 기준을 알 수 없어서 추천하기 어려워요");
+  const both = { ...UNKNOWN, sizes: [size("S", "fit", "fit", "fit"), size("M", "fit", "fit", "fit")] };
+  assert.equal(note(both, harness), "S, M 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요");
+  const none = { ...UNKNOWN, verdict: "unfit", sizes: [size("S", "unfit", "unfit", "fit"), size("M", "unfit", "fit", "unfit")] };
+  assert.equal(note(none, harness), "맞는 사이즈가 없어요. 판매자가 안내한 몸 치수 범위를 벗어나요");
+  // 맞지 않는 사이즈를 입혀 보여 줄 때는 추천이 아니라 미리보기라고 알린다
+  assert.equal(note(none, harness, { wornSize: "M" }), "M 미리보기 · 맞는 사이즈가 없어요. 판매자가 안내한 몸 치수 범위를 벗어나요");
+  assert.equal(note(both, harness, { wornSize: "S" }), "S, M 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요");
+});

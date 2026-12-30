@@ -58,6 +58,8 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: frontend
+          build-args: |
+            NEXT_PUBLIC_KAKAO_MAP_KEY=${{ vars.NEXT_PUBLIC_KAKAO_MAP_KEY }}
           push: true
           tags: ${{ steps.ecr.outputs.registry }}/purrfect-fit:frontend-${{ github.sha }}
           cache-from: type=gha,scope=frontend

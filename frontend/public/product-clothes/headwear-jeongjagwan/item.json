@@ -1,0 +1,22 @@
+{
+  "productId": "e14c2a22-3a3e-588f-93da-0b5b0ed1ffb0",
+  "name": "레드펫 대감모자 정자관 한복 모자",
+  "color": "블랙",
+  "headwear": "jeongjagwan",
+  "sizes": [
+    {
+      "sizeLabel": "S"
+    },
+    {
+      "sizeLabel": "M"
+    },
+    {
+      "sizeLabel": "L"
+    },
+    {
+      "sizeLabel": "XL"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

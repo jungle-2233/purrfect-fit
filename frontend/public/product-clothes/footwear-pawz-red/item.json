@@ -1,0 +1,13 @@
+{
+  "productId": "ebc57759-51b7-52bf-921c-17433cccb1b5",
+  "name": "포우즈 PAWZ 편안한 반려견 신발",
+  "color": "레드",
+  "footwear": "pawz-red",
+  "sizes": [
+    {
+      "sizeLabel": "S"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

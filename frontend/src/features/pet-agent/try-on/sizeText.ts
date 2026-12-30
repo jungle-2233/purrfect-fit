@@ -48,8 +48,11 @@ function reasonOf(size: SizeVerdict, verdict: ProductSizeVerdict["verdict"]): st
   }).join(", ");
 }
 
-/** 입혀 본 옷의 판정을 글로 바꾼다. 판정이 없거나 모르면 null */
-export function sizeText(result: ProductSizeVerdict | null): SizeText | null {
+/**
+ * 입혀 본 옷의 판정을 글로 바꾼다. 판정이 없거나 모르면 null
+ * @param wornSize 지금 입은 사이즈. 맞는 사이즈가 없을 때 추천으로 보이지 않게 미리보기라고 적는다
+ */
+export function sizeText(result: ProductSizeVerdict | null, wornSize?: string | null): SizeText | null {
   if (!result) return null;
   const find = (sizeId: string | null) => result.sizes.find((size) => size.sizeId === sizeId);
   if (result.verdict === "fit") {
@@ -58,7 +61,17 @@ export function sizeText(result: ProductSizeVerdict | null): SizeText | null {
     const { sizeLabel } = recommended;
     return { title: `우리 아이 추천 사이즈는 ${withIeyo(sizeLabel)}`, reason: null, short: `${sizeLabel} 사이즈를 추천해요` };
   }
+  const fits = result.sizes.filter(({ verdict }) => verdict === "fit").map(({ sizeLabel }) => sizeLabel);
+  if (result.verdict === "unknown" && fits.length > 1) { // 판매자가 안내한 몸 치수 범위가 겹치면 서버가 하나를 고르지 않는다
+    const reason = "판매자 안내를 보고 골라 주세요";
+    return { title: "맞는 사이즈가 여러 개예요", reason, short: `${fits.join(", ")} 사이즈가 모두 맞아요. ${reason}` };
+  }
   const closest = find(result.closestSizeId);
+  const hasSlack = result.sizes.some((size) => PARTS.some(({ key }) => size[key].slackCm !== null));
+  if (result.verdict === "unfit" && !hasSlack) { // 범위와 견주면 얼마나 벗어났는지는 모른다
+    const reason = "판매자가 안내한 몸 치수 범위를 벗어나요";
+    return { title: "맞는 사이즈가 없어요", reason, short: `${wornSize ? `${wornSize} 미리보기 · ` : ""}맞는 사이즈가 없어요. ${reason}` };
+  }
   if (!closest || result.verdict === "unknown") return null;
   const reason = reasonOf(closest, result.verdict);
   if (!reason) return null; // 가장 가까운 사이즈는 이유와 함께만 보여 준다
@@ -71,7 +84,7 @@ export function sizeText(result: ProductSizeVerdict | null): SizeText | null {
   };
 }
 
-type Detail = Pick<ProductDetail, "sizes" | "options" | "sizeMeasureType">;
+type Detail = Pick<ProductDetail, "sizes" | "options" | "sizeMeasureType"> & Partial<Pick<ProductDetail, "category">>;
 
 interface SizeNoteInput {
   /** 로그인 전이거나 판정을 받지 못했으면 null */
@@ -79,6 +92,8 @@ interface SizeNoteInput {
   /** 상품 정보를 받지 못했으면 undefined */
   product?: Detail;
   pet: string;
+  /** 지금 입은 사이즈 */
+  wornSize?: string;
   /** 3D 옷에 사이즈표가 없어 입은 크기를 짐작했는지 */
   isGuessed?: boolean;
 }
@@ -108,20 +123,23 @@ function notForSale(verdict: ProductSizeVerdict, { options }: Detail, pet: strin
 }
 
 /** 옷 카드의 사이즈 안내. 우리 아이 치수가 없어서 모르면 넣어야 할 치수를, 그 밖에는 문구를 준다. */
-export function sizeNote({ verdict, product, pet, isGuessed }: SizeNoteInput): { dogParts: string[] } | string | null {
-  const text = sizeText(verdict);
+export function sizeNote({ verdict, product, pet, wornSize, isGuessed }: SizeNoteInput): { dogParts: string[] } | string | null {
+  const text = sizeText(verdict, wornSize);
   if (text?.reason) return text.short;
   const isUnknown = verdict?.verdict === "unknown";
   if (product ? !product.sizes.length : isGuessed) return NO_CHART;
   if (verdict && product && isUnknown) {
-    if (product.sizeMeasureType !== "garment") return "사이즈표의 기준을 알 수 없어서 추천하기 어려워요";
-    const none = MEASURES.filter(({ cm }) => product.sizes.every((size) => size[cm] === null));
+    const isRange = product.sizeMeasureType === "body" && product.category === "outdoor"; // 하네스처럼 권장 몸 치수 범위와 견준다
+    if (product.sizeMeasureType !== "garment" && !isRange) return "사이즈표의 기준을 알 수 없어서 추천하기 어려워요";
+    // 이때는 사이즈표에 있는 부위만 본다. 하네스 표에는 등 길이가 없다
+    const judged = MEASURES.filter(({ cm }) => !isRange || product.sizes.some((size) => size[cm] !== null));
+    const none = judged.filter(({ cm }) => product.sizes.every((size) => size[cm] === null));
     if (none.length) return `이 옷은 ${none.map(({ label }) => label).join(", ")} 치수가 없어서 추천하기 어려워요`;
     // 옷 치수가 있는데도 판정하지 못한 부위는 우리 아이 치수가 없는 것이다
-    const dogParts = MEASURES.filter(({ key, cm }) =>
+    const dogParts = judged.filter(({ key, cm }) =>
       product.sizes.some((size) => size[cm] !== null && verdict.sizes.find(({ sizeId }) => sizeId === size.sizeId)?.[key].verdict === "unknown"));
     if (dogParts.length) return { dogParts: dogParts.map(({ label }) => label) };
-    const some = MEASURES.filter(({ cm }) => product.sizes.some((size) => size[cm] === null));
+    const some = judged.filter(({ cm }) => product.sizes.some((size) => size[cm] === null));
     return `이 옷은 일부 사이즈의 ${some.map(({ label }) => label).join(", ")} 치수가 없어서 추천하기 어려워요`;
   }
   if (!text) return null;

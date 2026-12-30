@@ -1,0 +1,19 @@
+{
+  "productId": "0a475bc2-e07b-57e3-acc5-75259cc2e675",
+  "name": "딩동펫 라이트 썸머핏 썬캡 모자",
+  "color": "퍼플",
+  "headwear": "summer-purple",
+  "sizes": [
+    {
+      "sizeLabel": "S"
+    },
+    {
+      "sizeLabel": "M"
+    },
+    {
+      "sizeLabel": "L"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

@@ -5,6 +5,13 @@ const GONE = 255; // 안 보이는 털
 
 /** 처음 받은 털의 수. 그 뒤의 털은 옆의 털 모양을 따라 더 심은 것이다(grow.js) */
 export const firstHairs = ({ n, like }) => n - (like?.length ?? 0);
+/** 앞에서부터 count올만 담은 털 자료 */
+export const firstOf = ({ n, ...lists }, count) => ({
+  ...Object.fromEntries(Object.entries(lists).filter(([name]) => name !== "like").map(([name, list]) => [name, list.slice(0, (list.length / n) * count)])),
+  n: count,
+});
+/** 털을 더 심기만 해서 앞부분이 그대로인지. 미용하면 앞부분부터 달라진다 */
+export const startsWith = (fur, was) => ["root", "pts"].every((key) => was[key].every((value, i) => value === fur[key][i]));
 
 /**
  * @param dog { meta, skin, fur } 강아지 파일에서 읽은 값
@@ -111,7 +118,7 @@ export function createMarks({ dog, U, fur, skin }) {
         list.needsUpdate = true;
       }
     },
-    /** 털을 더 심어 털 자료가 바뀌었을 때 */
+    /** 털을 더 심거나 잘라 털 자료가 바뀌었을 때 */
     refur: send,
   };
 }

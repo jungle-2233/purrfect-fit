@@ -4,13 +4,16 @@
 
 import copy
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
+from PIL import Image
 from test_same_place import BLACK, FAWN, WHITE, face, fixed, painted
 
 from dog_look.models import dog_side
 from dog_maker import like_photo as lp
 from dog_maker.anydog import Any
+from dog_maker.paint import speckled
 from dog_maker.read_photos import width
 from dog_maker.table import T
 
@@ -225,6 +228,60 @@ class Spots(unittest.TestCase):
         self.assertTrue(0.05 < (now[back, 0] < 60).mean() < 0.5)
         np.testing.assert_allclose(now[~back], lp.lab(full)[~back], atol=1)
         np.testing.assert_array_equal(lp.flecks(full, root, zone, 0.0), full)
+
+    def dog(self, breeds, white, weight_kg=None, spots=0, patches=(), dark=(12, 0, 0), size=7):
+        """흰 타원 몸에 점(spots개)이나 큰 무늬를 그린 사진 한 장을 읽은 강아지"""
+        y, x = np.mgrid[:300, :400]
+        body = np.hypot((x - 200) / 180, (y - 150) / 110) < 1
+        color = np.zeros((300, 400, 3)) + white
+        rng = np.random.default_rng(1)
+        dots = [(*rng.uniform((60, 70), (340, 230)), size) for _ in range(spots)]
+        for at_x, at_y, wide in (*dots, *patches):
+            color[np.hypot(x - at_x, y - at_y) < wide] = dark
+        light = lp.unlab(color) ** (1 / 2.2) * 255
+        light[~body] = (90, 130, 60)
+        image = Image.fromarray(np.uint8(light))
+        found = {"left": SimpleNamespace(image=image, mask=body)}
+        return SimpleNamespace(read={"breeds": breeds}, found=found, weight_kg=weight_kg)
+
+    def test_spots_need_to_be_in_the_photo(self):
+        """달마시안으로 읽혀도 사진에 점이 없으면 찍지 않는다. 그때는 진짜 무늬를 살리는 단계가 돈다"""
+        sure = [("dalmatian", 29.0), ("great dane", 21.0)]
+        big = ((120, 130, 45), (260, 110, 50))
+        self.assertEqual(speckled(self.dog(sure, WHITE, spots=60)), (True, False, True))
+        self.assertEqual(
+            speckled(self.dog(sure, (45, 3, 6), spots=60, dark=(8, 0, 0))), (True, False, True)
+        )
+        for plain in (
+            self.dog(sure, WHITE),
+            self.dog(sure, BROWN),
+            self.dog(sure, BLACK),
+            self.dog(sure, WHITE, patches=big),  # 바둑이
+            self.dog(sure, (55, 12, 30), spots=60),  # 황갈색 털의 점
+        ):
+            self.assertEqual(speckled(plain), (False, False, False))
+
+    def test_unsure_breeds_need_more_spots(self):
+        """그레이트데인과 점수가 비슷하거나 몸무게가 4kg이면, 점 몇 개로는 달마시안으로 보지 않는다"""
+        close = [("dalmatian", 28.0), ("great dane", 27.7)]
+        sure = [("dalmatian", 28.0), ("chihuahua", 25.0)]
+        few, many = dict(spots=60, size=5), dict(spots=160, size=4)
+        self.assertTrue(speckled(self.dog(sure, WHITE, 25, **few))[0])
+        self.assertFalse(speckled(self.dog(close, WHITE, None, **few))[0])
+        self.assertFalse(speckled(self.dog(sure, WHITE, 4, **few))[0])
+        self.assertTrue(speckled(self.dog(close, WHITE, None, **many))[0])
+        self.assertTrue(speckled(self.dog(sure, WHITE, 4, **many))[0])
+
+    def test_flecks_need_to_be_in_the_photo(self):
+        """포인터로 읽힌 갈색 얼룩 강아지의 깨끗한 흰 털에는 잔점을 찍지 않는다"""
+        pointer = [("german shorthaired pointer", 30.0), ("weimaraner", 22.0)]
+        patch = dict(patches=((120, 130, 45),), dark=BROWN)
+        self.assertEqual(speckled(self.dog(pointer, WHITE, **patch)), (False, False, False))
+        self.assertEqual(
+            speckled(self.dog(pointer, WHITE, spots=150, size=2.5)), (False, True, True)
+        )
+        merle = [("australian shepherd", 29.0), ("border collie", 22.0)]
+        self.assertEqual(speckled(self.dog(merle, WHITE)), (False, False, True))
 
 
 class Shapes(unittest.TestCase):

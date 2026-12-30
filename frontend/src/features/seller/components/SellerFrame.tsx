@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import type { SellerDashboardBadges } from "../types";
+import { PlaceLoadNotice } from "./place/PlaceLoadNotice";
 import { SellerMenu } from "./SellerMenu";
 
 interface SellerFrameProps {
@@ -65,6 +66,7 @@ export function SellerFrame({
               {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
             </div>
 
+            <PlaceLoadNotice />
             {children}
           </div>
         </main>

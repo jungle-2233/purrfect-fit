@@ -14,6 +14,7 @@
 | 주문 | `backend/app/orders/models.py` |
 | 회원 | `backend/app/users/models.py` |
 | 판매자센터 | `backend/app/seller/models.py` |
+| 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |
 | 공통코드 | `backend/app/codes/models.py`, 값은 `backend/app/codes/seed.py` |
 | 대화 저장소 | ✅ `4af950525ca8`에서 `pet_agent_harness` 스키마를 만들고 `8c921b3e6af4`에서 `PostgresConversationStore`의 표 4개와 인덱스를 준비한다. 기존 기록은 유지하며, 어느 표에든 데이터가 있으면 다운그레이드를 중단한다. |
 

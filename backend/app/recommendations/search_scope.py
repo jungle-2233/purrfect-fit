@@ -1,8 +1,6 @@
-"""대화에서 인용한 조건을 검증하고 검색 범위를 확정한다."""
+"""모델이 전달한 검색 조건을 기존 범위와 카탈로그 기준에 맞춰 적용한다."""
 
-import re
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -24,7 +22,7 @@ class RequestedCategory(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     code: str = Field(description="발화에 나온 상품군의 카탈로그 코드. 예: clothes, snack.")
-    quote: str = Field(description="상품군을 드러내는 연속된 원문. 예: '산책 옷'에서 '옷'.")
+    quote: str = Field(default="", description="여러 품목에서 search_quote가 없을 때 품목별 원문.")
 
 
 class RequestedCondition(BaseModel):
@@ -44,7 +42,7 @@ class RequestedCondition(BaseModel):
         description="사용 장면(산책용)은 preferred. 명시한 필수 조건(산책 전용만)은 required."
     )
     negated: bool = Field(description="'산책용 말고'처럼 이 특징이나 원료를 빼 달라면 true.")
-    quote: str = Field(description="상품에 요구한 조건의 연속된 원문. 반려견 상태 관찰은 제외.")
+    quote: str = Field(default="", description="지원하지 않는 조건을 안내할 때 쓸 짧은 설명.")
     independent_of_allergy: bool = Field(
         default=False,
         description="알레르기가 아니어도 이 원료를 제외해 달라는 별도 구매 조건일 때만 true.",
@@ -60,7 +58,7 @@ class UserRequirements(BaseModel):
     search_quote: str | None = Field(
         default=None,
         description=(
-            "모든 후보에 필요한 상품 종류·브랜드 원문. 대안별 검색어는 query로 전달한다. "
+            "모든 후보에 필요한 상품 종류·브랜드 검색어. 대안별 검색어는 query로 전달한다. "
             "이 필드로 검색한다. 예: 새 패딩 찾아줘 → 패딩. 현재 쓰는 물건은 제외."
         ),
     )
@@ -91,8 +89,10 @@ class SearchRequest(UserRequirements):
     )
 
     def requirements(self) -> UserRequirements:
+        # 같은 턴의 재조회에서는 설명 문구가 달라도 실제 조건만 비교한다.
         return UserRequirements(**self.model_dump(
-            exclude={"item_quote", "query", "preferred_category", "tags"},
+            exclude={"item_quote": True, "query": True, "preferred_category": True, "tags": True,
+                     "category": {"quote"}, "conditions": {"__all__": {"quote"}}},
         ))
 
 
@@ -162,26 +162,6 @@ def _is_valid_quote(quote: str, message: str) -> bool:
     return bool(quote.strip()) and quote in message
 
 
-def _quotes_whole_search_term(message: str, quote: str, term: str) -> bool:
-    # 인용문을 잘라 ‘롱패딩’의 일부를 ‘패딩’으로 제시하는 경우를 막는다.
-    def boundary(char: str) -> bool:
-        return char.isspace() or char in ".,!?…:;，。·()[]{}‘’“”\"'"
-
-    start = message.find(quote)
-    while start >= 0:
-        end = start + len(quote)
-        pos = message.find(term, start, end)
-        while pos >= 0:
-            after = pos + len(term)
-            if ((pos == 0 or boundary(message[pos - 1]))
-                    and (after == len(message) or boundary(message[after]))):
-                return True
-            pos = message.find(term, pos + 1, end)
-
-        start = message.find(quote, start + 1)
-    return False
-
-
 def _check_pet_name(context: TurnContext, pet_name_quote: str | None) -> str | None:
     if pet_name_quote is None or pet_name_quote.strip() == context.pet_name:
         return None
@@ -193,29 +173,7 @@ def _verified_budget(condition: RequestedCondition) -> int | None:
     if condition.negated or len(value) > 10 or not value.isascii() or not value.isdecimal():
         return None
     amount = int(value)
-    if amount > 2147483647:
-        return None
-
-    # 상한을 바꾸려는 의도는 모델이 판단한다. 숫자로 인용한 금액만 원 단위로 대조한다.
-    # '두 장 이내'처럼 숫자 표기가 없는 표현은 기존처럼 모델의 단위 해석을 사용한다.
-    if re.search(r"[-−]\s*[0-9]", condition.quote):
-        return None
-    parts = re.findall(r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*([만천백]?)", condition.quote)
-    if not parts:
-        return amount
-
-    units = {"만": 10000, "천": 1000, "백": 100, "": 1}
-    total = Decimal(0)
-    previous_unit = None
-    for number, suffix in parts:
-        unit = units[suffix]
-        if (previous_unit is not None and unit >= previous_unit) or len(number) > 20:
-            return None
-        if "," in number and not re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", number):
-            return None
-        total += Decimal(number.replace(",", "")) * unit
-        previous_unit = unit
-    return amount if total == amount else None
+    return amount if amount <= 2147483647 else None
 
 
 def _apply_conditions(
@@ -226,14 +184,14 @@ def _apply_conditions(
         code = condition.value
         if (condition.kind == "ingredient" and not condition.negated
                 and condition.priority == "required"):
-            if not code or not code.strip() or code not in condition.quote:
+            if not code or not code.strip():
                 return "포함할 원료명을 알려 주세요."
             if code not in scope.required_ingredients:
                 scope.required_ingredients.append(code)
             continue
         if condition.kind == "ingredient" and condition.negated:
             if not code or not code.strip():
-                return f"‘{condition.quote}’에서 제외할 원료를 확인해 주세요."
+                return "제외할 원료를 확인해 주세요."
             if code not in limits:
                 limits.append(code)
             continue
@@ -249,7 +207,8 @@ def _apply_conditions(
                     scope.preferred_tags.append(code)
                 continue
             if condition.negated and code not in TRAIT_LABELS:
-                return f"‘{condition.quote}’ 여부는 태그가 없어도 확정할 수 없어요."
+                label = condition.quote.strip() or f"{PRODUCT_TAGS[code]} 제외"
+                return f"‘{label}’ 여부는 태그가 없어도 확정할 수 없어요."
             wanted = not condition.negated
             if code in scope.traits and scope.traits[code] != wanted:
                 return f"‘{PRODUCT_TAGS[code]}’ 조건이 충돌해요. 원하는 조건을 알려 주세요."
@@ -257,7 +216,8 @@ def _apply_conditions(
             continue
         if condition.priority == "preferred":
             continue
-        return f"‘{condition.quote.strip()}’ 조건은 지금 확인할 수 없어요."
+        label = f"‘{condition.quote.strip()}’" if condition.quote.strip() else "요청하신"
+        return f"{label} 조건은 지금 확인할 수 없어요."
 
     scope.preferred_tags = [tag for tag in scope.preferred_tags if tag not in scope.traits]
     return None
@@ -333,7 +293,6 @@ def prepare_search(
             "unresolved_constraint": reason, "pending_override": None,
         })
 
-    message = context.message
     if request.other_pet:
         return blocked("선물 받을 아이의 치수를 확인해 주세요.")
     if reason := _check_pet_name(context, request.pet_name_quote):
@@ -358,23 +317,8 @@ def prepare_search(
         known.update(a.name for a in context.session_pet.allergies)
     current = [
         item for item in request.conditions
-        if item.quote in message or (
-            item not in pending and not (
-                item.kind == "ingredient" and item.negated and item.value in known
-            )
-        )
+        if not (item.kind == "ingredient" and item.negated and item.value in known)
     ]
-    quotes = [item.quote for item in current]
-    if category:
-        quotes.append(category.quote)
-    if request.search_quote is not None:
-        quotes.append(request.search_quote)
-    if any(not _is_valid_quote(quote, message) for quote in quotes):
-        raise SearchArgumentError(
-            "quote는 이번 message에서만 연속된 원문을 복사하세요. "
-            "이전 상품명은 search_quote가 아닌 query로만 탐색하세요. "
-            "새 조건이나 조회 요청이 없으면 추가 검색 없이 reply로 답하세요."
-        )
 
     code = category_code(category.code, context.categories) if category else None
     # 상품군을 새로 지정하면 독립 검색이다. 되묻는 동안 받은 조건은 첫 조회까지 유지한다.
@@ -399,18 +343,18 @@ def prepare_search(
         pending = [item for item in pending if item.kind != "ingredient" or item.negated]
 
     terms = scope.query.split()
-    conditions = [*pending, *current]
+    new_terms = (request.search_quote or "").split()
+    # 되묻는 동안 예산을 바꿨다가 되돌릴 수 있으므로 새 조건을 마지막에 적용한다.
+    conditions = list(pending)
     for item in current:
-        if item.kind == "search_term":
-            # 인용문은 '패딩 말고'처럼 더 길 수 있다. 실제로 빼는 단어는 기존 검색어 하나다.
-            if not (item.negated and item.value and item.value in terms
-                    and _quotes_whole_search_term(message, item.quote, item.value)
-                    and item.priority == "required" and request.search_quote
-                    and item.value not in request.search_quote.split()):
-                raise SearchArgumentError("교체할 기존 검색어와 새 상품 종류를 확인하세요.")
-            terms.remove(item.value)
-            conditions.remove(item)
-    query = " ".join(dict.fromkeys([*terms, *(request.search_quote or "").split()]))
+        if item.kind != "search_term":
+            conditions.append(item)
+            continue
+        if not (item.negated and item.value and item.value in terms
+                and item.priority == "required" and new_terms and item.value not in new_terms):
+            raise SearchArgumentError("교체할 기존 검색어와 새 상품 종류를 확인하세요.")
+        terms.remove(item.value)
+    query = " ".join(dict.fromkeys([*terms, *new_terms]))
     if len(query) > MAX_QUERY_LENGTH:
         raise SearchArgumentError(f"검색어를 {MAX_QUERY_LENGTH}자 이내로 줄이세요.")
     scope.query = query

@@ -79,9 +79,9 @@ export function tryOnReducer(state: TryOnState, action: TryOnAction): TryOnState
   }
 }
 
-/** 처음 입힐 사이즈. 추천이 없으면 가장 가까운 것이고, 판정이 없거나 3D 옷에 없는 사이즈면 M이다. */
+/** 처음 입힐 사이즈. 추천이 없으면 가장 가까운 것이나 맞는 것 중 처음 것이고, 판정이 없거나 3D 옷에 없는 사이즈면 M이다. */
 export function firstSize(item: Pick<ClothItem, "sizes">, verdict: Verdict): string {
-  const sizeId = verdict?.recommendedSizeId ?? verdict?.closestSizeId;
+  const sizeId = verdict?.recommendedSizeId ?? verdict?.closestSizeId ?? verdict?.sizes.find((size) => size.verdict === "fit")?.sizeId;
   return sizeOrDefault(item, verdict?.sizes.find((size) => size.sizeId === sizeId)?.sizeLabel);
 }
 

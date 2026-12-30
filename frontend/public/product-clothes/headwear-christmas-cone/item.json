@@ -1,0 +1,17 @@
+{
+  "productId": "977b54eb-8f02-5b88-b3a3-d396ea0c2311",
+  "name": "해피댕댕 크리스마스꼬깔모자",
+  "color": "레드",
+  "headwear": "christmas-cone",
+  "sizes": [
+    {
+      "sizeLabel": "기본꼬깔"
+    },
+    {
+      "sizeLabel": "리본꼬깔",
+      "headwear": "christmas-ribbon"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

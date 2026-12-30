@@ -439,11 +439,13 @@ def test_independent_items_keep_separate_budgets_and_resume_measurement(
                 else:
                     assert rows["사료"] == [p.product_id for p in [food, *extra_food]]
                 if first and measure:
-                    assert "가슴둘레" in response.reply
                     assert rows["패딩"] == [coat.product_id]
                     assert response.result.needs_check[0].product_id == coat.product_id
                     assert "40cm" in response.reply
-                    assert response.reply.count("?") == 1
+                    # 모델의 본문은 그대로 두고 서버가 확인한 실측 질문은 마지막에 보인다.
+                    model_reply = "가슴둘레는요?" if ask_only else "사료는 찾았어요. 가슴둘레는요?"
+                    assert model_reply in response.reply.splitlines()
+                    assert response.reply.splitlines()[-1] == agent._CHEST_QUESTION
                 else:
                     assert rows["패딩"] == [coat.product_id]
                 first = False
@@ -920,8 +922,9 @@ def test_verified_changes_survive_when_model_keeps_breaking_rules(
             })])
         if "접속" in text:
             raise ModelHTTPError(503, "test")
-        return ModelResponse(parts=[ToolCallPart("search_products", {  # 말하지 않은 옷을 찾는다
-            "category": {"code": "clothes", "quote": "옷"}, "search_quote": "옷",
+        # 변화 기록은 성공했지만 조회하지 않은 상품을 계속 추천한다.
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "results", "reply": "추천해요", "product_ids": [str(vest.product_id)],
         })])
 
     async def replay():
