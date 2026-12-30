@@ -24,10 +24,10 @@ from app.recommendations.ports import (
     SizeResult,
     build_db_ports,
     build_shopping_ports,
-    is_shoe,
     load_alias_map,
     load_visible_products,
     should_judge_size,
+    uses_chest_measurement,
 )
 from app.recommendations.schemas import (
     AllergyJudgmentView,
@@ -197,9 +197,12 @@ def _evaluate_single_product(
     include_ambiguous: bool,
     policy: EvaluationPolicy,
     ports: DomainPorts,
+    preview_pet: PetRead | None = None,
 ) -> tuple[EvaluatedProductView, int, int, int, bool, bool]:
     product = record.detail
-    size = policy.judge_size(ports, record, pet)
+    uses_chest = uses_chest_measurement(record)
+    preview = preview_pet is not None and uses_chest
+    size = policy.judge_size(ports, record, preview_pet if preview else pet)
     allergy = policy.judge_allergy(ports, record, pet, extra_excluded)
     review = _safe_read_reviews(ports, record, pet)
     purchase = _safe_read_purchase(ports, record)
@@ -237,6 +240,9 @@ def _evaluate_single_product(
 
     unknown_reasons: list[str] = []
     is_user_fixable = False
+    if preview:
+        unknown_reasons.append("이전 가슴둘레 기준의 임시 판정입니다.")
+        is_user_fixable = True
     if pet is None:
         unknown_reasons.append("반려동물 선택 전이라 적합 판정을 보류합니다.")
         is_user_fixable = True
@@ -278,6 +284,8 @@ def _evaluate_single_product(
         if checks and size.status == "fit" and size.reason not in reasons:
             reasons.append(size.reason)
         needs_check_action = _resolve_needs_check_action(pet, size, allergy)
+        if preview:
+            needs_check_action = "현재 가슴둘레를 다시 재어 주세요."
         if checks:
             needs_check_action = " ".join(filter(None, [needs_check_action, *check_reasons]))
         is_previous_mismatch = False
@@ -316,6 +324,7 @@ def _evaluate_single_product(
         is_safety_conflict=is_safety_conflict,
         is_previous_mismatch=is_previous_mismatch,
         size=SizeJudgmentView(
+            uses_chest=uses_chest,
             status=size.status,
             recommended_size_id=size.recommended_size_id,
             recommended_size_label=size.recommended_size_label,
@@ -440,6 +449,7 @@ def evaluate_products(
     *,
     products: list[ProductRecord],
     pet: PetRead | None,
+    preview_pet: PetRead | None = None,
     ports: DomainPorts,
     category: str | None = None,
     budget: int | None = None,
@@ -502,6 +512,7 @@ def evaluate_products(
             include_ambiguous=include_ambiguous,
             policy=policy,
             ports=ports,
+            preview_pet=preview_pet,
         )
 
         if view.is_pinned:
@@ -619,25 +630,11 @@ def _shopping_candidate_ids(db: Session, scope: SearchScope) -> list[UUID]:
     )
 
 
-def search_matches_only_shoes(db: Session, scope: SearchScope) -> bool:
-    """신발만 찾은 경우 가슴 재측정 없이 발 치수 안내를 할 수 있다."""
-    if not scope.query:
-        return False
-    ids = _shopping_candidate_ids(db, scope)
-    if not ids:
-        return False
-    available = [
-        record
-        for record in load_visible_products(db, product_ids=set(ids))
-        if not record.detail.is_sold_out
-    ]
-    return bool(available) and all(is_shoe(record) for record in available)
-
-
 def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
     chest_cm: float | None = None,
+    previous_chest_cm: float | None = None,
     candidate_ids: set[UUID] | None = None,
     session_pet: PetRead | None = None,
 ) -> RecommendationResultView:
@@ -697,9 +694,13 @@ def evaluate_shopping_turn(
         if not clothing_dislike_codes([item]).intersection(traits)
     ]
     dislikes.extend(code for code, wanted in traits.items() if not wanted)
+    # 이전 치수는 해당 치수가 필요한 상품의 사이즈 비교에만 쓴다.
+    preview_pet = (pet.model_copy(update={"chest_cm": previous_chest_cm})
+                   if previous_chest_cm is not None and pet.chest_cm is None else None)
     result = evaluate_products(
         products=products,
         pet=pet,
+        preview_pet=preview_pet,
         ports=build_shopping_ports(db),
         policy=SHOPPING_POLICY,
         include_ambiguous=True,

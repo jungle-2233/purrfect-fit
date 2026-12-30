@@ -311,7 +311,7 @@ def test_unverified_harness_has_model_evidence_and_keeps_the_previously_selected
             ShoppingAnswer(action="results", headline="추천", product_ids=[candidate.id]),
         )
 
-    output = ShoppingAnswer(action="results", headline="확인 필요")
+    output = ShoppingAnswer(action="results", headline="확인 필요", check_ids=[candidate.id])
     draft = asyncio.run(agent._apply_shopping_answer(turn, output, journey))
     response = asyncio.run(agent._build_turn_response(
         SimpleNamespace(session_id=uuid4()), turn, journey, draft,
@@ -351,39 +351,128 @@ def test_shoe_candidate_does_not_require_new_chest_measurement(
     )
 
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
-    draft = agent._finish_turn(turn, ShoppingAnswer(action="results", headline=_SHOE_CHECK))
-
-    if with_coat and previous_chest_cm is None:
-        assert observation["missing"] == "chest_cm"
-        assert draft.asked_chest
-        assert draft.result is None
-        return
-
-    assert observation.get("previous_chest_cm") == (previous_chest_cm if with_coat else None)
+    draft = agent._finish_turn(turn, ShoppingAnswer(
+        action="results", headline=_SHOE_CHECK, check_ids=[shoe.id],
+    ))
     assert [facts["check"] for facts in observation["needs_check"]
             if facts["product_id"] == str(shoe.id)] == [_SHOE_CHECK]
-    assert draft.asked_chest == with_coat
-    assert shoe.id in {card.product_id for card in draft.result.needs_check}
+    assert not draft.asked_chest
+    assert draft.previous_chest_cm is None
+    assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
 
 
+@pytest.mark.parametrize("query", ["", "방수"])
+@pytest.mark.parametrize("coat_stock", [0, 4])
 def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
-    db, pet, monkeypatch,
+    db, pet, monkeypatch, query, coat_stock,
 ):
     _add_product(db, "방수 신발", category="clothes", tags=("shoes",))
+    _add_product(db, "방수 조끼", category="clothes", chart="garment", stock=coat_stock)
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(
         user_id=pet.user_id, pet_id=pet.id, pet_name=pet.name, message="",
         dislikes=set(), categories={"clothes": "의류"}, session_pet=profile,
     )
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    scope = SearchScope(category_code="clothes", query="")
+    scope = SearchScope(category_code="clothes", query=query)
     turn = agent.ShoppingTurn(
         context, SearchState(scope=scope), retry_deadline=float("inf"), remeasure_chest=True,
     )
 
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
 
-    assert observation["missing"] == "chest_cm"
+    assert observation["needs_check"]
+    with pytest.raises(ModelRetry):
+        agent.validate_product_ids(SimpleNamespace(deps=turn), ShoppingAnswer(
+            action="results", check_ids=[uuid4()],
+        ))
+    draft = agent._finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
+    assert draft.asked_chest and draft.result is None
+
+
+def test_previous_chest_only_blocks_products_that_use_it(db, pet, monkeypatch):
+    coat, _ = _add_product(db, "방수 조끼", category="clothes", chart="garment")
+    bag, _ = _add_product(db, "방수 파우치")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
+    context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {},
+                          session_pet=profile, previous_chest_cm=36)
+    scope = SearchScope(category_code="", query="방수")
+    result = agent._evaluate_candidates(context, scope)
+    assert [p.product_id for p in result.recommended] == [bag.id]
+    assert [p.product_id for p in result.needs_check] == [coat.id]
+    assert result.needs_check[0].size.status == "fit"
+    direct = evaluate_shopping_turn(
+        db, pet.user_id, pet.id, scope, session_pet=profile, previous_chest_cm=36,
+    )
+    assert [p.product_id for p in direct.recommended] == [bag.id]
+
+
+def test_check_selection_is_local_to_the_latest_item_search(db, pet, monkeypatch):
+    from app.recommendations.search_scope import SearchRequest
+
+    shoe, _ = _add_product(db, "방수 신발", category="clothes", tags=("shoes",))
+    _add_product(db, "방수 조끼", category="clothes", chart="garment")
+    _add_product(db, "목줄", tags=("collar",))
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
+    context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {"clothes": "의류"},
+                          session_pet=profile, previous_chest_cm=36)
+    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), remeasure_chest=True)
+    ctx = SimpleNamespace(deps=turn)
+    first = asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="방수")))
+    asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="목줄")))
+    output = ShoppingAnswer(action="results", check_ids=[shoe.id], headline="발 치수 확인")
+    agent.validate_product_ids(ctx, output)
+    draft = agent._finish_items(turn, output, ShoppingTable())
+    assert not draft.asked_chest
+    assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
+    retry = SearchRequest(target=first["item_key"], keywords="조끼")
+    asyncio.run(agent.search_products(ctx, retry))
+    with pytest.raises(ModelRetry):
+        agent.validate_product_ids(ctx, output)
+
+
+def test_measurement_question_never_returns_unselected_recommendations(db, pet, monkeypatch):
+    _add_product(db, "방수 조끼", category="clothes", chart="garment")
+    _add_product(db, "방수 파우치")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
+    context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {},
+                          session_pet=profile, previous_chest_cm=36)
+    scope = SearchScope(category_code="", query="방수")
+    turn = agent.ShoppingTurn(context, SearchState(scope=scope), float("inf"), remeasure_chest=True)
+    asyncio.run(agent._observe_search(turn, turn.search, scope))
+    draft = agent._finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
+    assert draft.asked_chest
+    assert not draft.result.recommended
+    assert [p.name for p in draft.result.needs_check] == ["방수 조끼"]
+
+
+def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatch):
+    from app.recommendations.search_scope import SearchRequest
+
+    shoe, _ = _add_product(db, "방수 신발", category="clothes", tags=("shoes",))
+    _add_product(db, "방수 조끼", category="clothes", chart="garment")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
+    context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {"clothes": "의류"},
+                          session_pet=profile)
+    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), remeasure_chest=True)
+    ctx = SimpleNamespace(deps=turn)
+    broad = asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="방수")))
+    asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="신발")))
+    output = ShoppingAnswer(action="results", check_ids=[shoe.id], measurement_target="chest_cm")
+    with pytest.raises(ModelRetry, match="여러 품목"):
+        agent.validate_product_ids(ctx, output)
+    retry = SearchRequest(target=broad["item_key"], keywords="조끼")
+    asyncio.run(agent.search_products(ctx, retry))
+    agent.validate_product_ids(ctx, output)
+    journey = ShoppingTable()
+    draft = agent._finish_items(turn, output, journey)
+    assert draft.asked_chest
+    assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
+    assert sum(shoe.id in ids for ids in journey.candidates.values()) == 1
 
 
 def test_stock_replacement_keeps_harnesses_as_manual_checks(db, pet):

@@ -160,6 +160,16 @@ def manual_check_for_product(record: ProductRecord) -> str | None:
     )
 
 
+def uses_chest_measurement(record: ProductRecord) -> bool:
+    """판매자 표에서 가슴둘레를 실제 비교할 수 있는 상품만 이전 실측을 사용한다."""
+    product = record.detail
+    required = body_range_required_part(product, category_detail=record.category_detail)
+    if required:
+        return any(s.chest_min_cm is not None and s.chest_cm is not None for s in product.sizes)
+    return (product.size_measure_type == "garment" and not manual_check_for_product(record)
+            and any(s.chest_cm is not None for s in product.sizes))
+
+
 def _is_size_sold_out(product: ProductDetail, size_id: UUID | None) -> bool:
     if size_id is None:
         return False
