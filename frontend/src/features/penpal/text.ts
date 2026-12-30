@@ -2,11 +2,20 @@ import { breedName } from "@/entities/pet/breeds";
 import type { DogProfile } from "@/entities/pet/types";
 import { monthsOn } from "@/lib/date";
 import { withParticle } from "@/lib/particle";
-import type { DrawReason, PenpalDog, PenpalThread } from "./types";
+import type { DrawReason, PenpalDog, PenpalThread, ReportReason } from "./types";
 
 export const LETTER_MAX = 500;
 /** 답장 대기를 포함한 동시 펜팔 수. 받은 첫 편지도 따로 이만큼 쌓인다. */
 export const SLOT_MAX = 3;
+
+export const REPORT_DETAIL_MAX = 200;
+export const REPORT_REASONS: { code: ReportReason; label: string }[] = [
+  { code: "abuse", label: "욕설이나 비방" },
+  { code: "sexual", label: "성적인 내용" },
+  { code: "contact", label: "원하지 않는 연락처나 만남 요구" },
+  { code: "spam", label: "광고나 사기" },
+  { code: "other", label: "그 밖의 이유" },
+];
 
 /** 첫 편지를 쓸 때 고르는 질문 카드 */
 export const QUESTIONS = ["산책할 때 꼭 챙기는 것은?", "제일 좋아하는 간식은?", "겨울옷은 어떻게 고르세요?"];
@@ -44,7 +53,7 @@ export function limitText(minutes: number): string {
 }
 
 /** 오늘, 어제, 그 밖에는 "1월 6일" */
-function dayText(iso: string, now: Date): string {
+export function dayText(iso: string, now: Date): string {
   const at = new Date(iso);
   const isSameDay = (daysAgo: number) =>
     at.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).toDateString();
@@ -57,14 +66,15 @@ export function timeText(iso: string, now: Date): string {
   return `${dayText(iso, now)} ${new Date(iso).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })}`;
 }
 
-/** 내 펜팔 자리를 쓰는지. 받은 첫 편지는 답장하기 전까지 자리를 쓰지 않는다. */
-export const takesSlot = ({ status, isFirstMine }: PenpalThread) => status === "active" || isFirstMine;
+/** 내 펜팔 자리를 쓰는지. 받은 첫 편지는 답장하기 전까지, 끝난 펜팔은 언제나 자리를 쓰지 않는다. */
+export const takesSlot = ({ status, isFirstMine }: PenpalThread) => status === "active" || (status === "waiting" && isFirstMine);
 
 export const isUnread = ({ lastLetter }: PenpalThread) => !lastLetter.isMine && !lastLetter.isRead;
 
 /** 편지함에서 상대 이름 아래에 적는 지금 상태 */
 export function threadText(thread: PenpalThread, now: Date): string {
   const { status, isFirstMine, lastLetter } = thread;
+  if (status === "ended") return "펜팔이 끝났어요";
   if (status === "waiting") return isFirstMine ? "답장을 기다리고 있어요" : "답장하면 펜팔이 돼요";
   const day = dayText(lastLetter.createdAt, now);
   if (lastLetter.isMine) return `${day} 편지를 보냈어요`;

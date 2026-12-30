@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets.schemas import PetRead
@@ -18,20 +18,13 @@ TRAIT_LABELS = {
 }
 
 
-class RequestedCategory(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    code: str = Field(description="발화에 나온 상품군의 카탈로그 코드. 예: clothes, snack.")
-    quote: str = Field(default="", description="여러 품목에서 search_quote가 없을 때 품목별 원문.")
-
-
 class RequestedCondition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["product_tag", "budget", "ingredient", "search_term", "other"] = Field(
         description=(
             "용도·기능·착용 방식은 product_tag. 찾는 상품 종류·브랜드는 태그가 아닌 "
-            "search_quote로 검색한다. 지출 금액은 budget, "
+            "keywords에만 담는다. 품목을 강조해도 other로 중복하지 않는다. 지출 금액은 budget, "
             "먹거리 원료는 ingredient, 명시적으로 교체할 이전 단어는 search_term, 나머지는 other."
         )
     )
@@ -42,7 +35,10 @@ class RequestedCondition(BaseModel):
         description="사용 장면(산책용)은 preferred. 명시한 필수 조건(산책 전용만)은 required."
     )
     negated: bool = Field(description="'산책용 말고'처럼 이 특징이나 원료를 빼 달라면 true.")
-    quote: str = Field(default="", description="지원하지 않는 조건을 안내할 때 쓸 짧은 설명.")
+    label: str = Field(
+        default="", description="지원하지 않는 조건을 안내할 때 쓸 짧은 설명.",
+        validation_alias=AliasChoices("label", "quote"),  # 기존 세션의 pending_conditions
+    )
     independent_of_allergy: bool = Field(
         default=False,
         description="알레르기가 아니어도 이 원료를 제외해 달라는 별도 구매 조건일 때만 true.",
@@ -54,15 +50,8 @@ class UserRequirements(BaseModel):
     confirm_override: bool = False
     other_pet: bool = False
     prefer_cheaper: bool = False
-    category: RequestedCategory | None = None
-    search_quote: str | None = Field(
-        default=None,
-        description=(
-            "모든 후보에 필요한 상품 종류·브랜드 검색어. 대안별 검색어는 query로 전달한다. "
-            "이 필드로 검색한다. 예: 새 패딩 찾아줘 → 패딩. 현재 쓰는 물건은 제외."
-        ),
-    )
-    pet_name_quote: str | None = None
+    category: str | None = Field(default=None, description="명시한 상품군의 categories 코드.")
+    pet_name: str | None = Field(default=None, description="이름으로 지정한 대상 반려견.")
     replace_ingredients: bool = Field(
         default=False,
         description=(
@@ -72,15 +61,25 @@ class UserRequirements(BaseModel):
     )
     conditions: list[RequestedCondition] = Field(default_factory=list)
 
+    def allows_retry(self, repeated: "UserRequirements") -> bool:
+        """생략한 항목은 유지한다. 다시 보낸 조건은 확정한 값만 허용한다."""
+        fields = repeated.model_dump(exclude_defaults=True, exclude={"conditions"})
+        return all(getattr(self, key) == value for key, value in fields.items()) and all(
+            condition in self.conditions for condition in repeated.conditions
+        )
+
 
 class SearchRequest(UserRequirements):
-    item_quote: str | None = Field(
-        default=None, min_length=1, max_length=MAX_QUERY_LENGTH,
-        description="여러 품목 중 하나를 재조회할 때 해당 결과의 item_quote를 복사한다.",
+    target: str | None = Field(
+        default=None, description="독립 품목은 new, 기존 품목은 item_key, 직전 단일 검색은 생략.",
+    )
+    keywords: str | None = Field(
+        default=None, max_length=MAX_QUERY_LENGTH,
+        description="종류·브랜드 검색 표현. 낱말은 띄어 쓴다. 각 단어 필수. 동의어로 교체 가능.",
     )
     query: str = Field(
         default="", max_length=MAX_QUERY_LENGTH,
-        description="이번 조회에서만 찾을 관련어. 공백으로 구분",
+        description="보호자가 품목을 정하지 않은 상황의 임시 탐색어. keywords를 바꾸지 않는다.",
     )
     preferred_category: str | None = Field(default=None, description="이번 조회의 우선 정렬 상품군")
     tags: list[str] = Field(
@@ -91,8 +90,8 @@ class SearchRequest(UserRequirements):
     def requirements(self) -> UserRequirements:
         # 같은 턴의 재조회에서는 설명 문구가 달라도 실제 조건만 비교한다.
         return UserRequirements(**self.model_dump(
-            exclude={"item_quote": True, "query": True, "preferred_category": True, "tags": True,
-                     "category": {"quote"}, "conditions": {"__all__": {"quote"}}},
+            exclude={"target": True, "keywords": True, "query": True, "preferred_category": True,
+                     "tags": True, "conditions": {"__all__": {"label"}}},
         ))
 
 
@@ -162,8 +161,8 @@ def _is_valid_quote(quote: str, message: str) -> bool:
     return bool(quote.strip()) and quote in message
 
 
-def _check_pet_name(context: TurnContext, pet_name_quote: str | None) -> str | None:
-    if pet_name_quote is None or pet_name_quote.strip() == context.pet_name:
+def _check_pet_name(context: TurnContext, pet_name: str | None) -> str | None:
+    if pet_name is None or pet_name.strip() == context.pet_name:
         return None
     return f"지금은 {context.pet_name} 기준으로 보고 있어요. 반려견을 확인해 주세요."
 
@@ -207,7 +206,7 @@ def _apply_conditions(
                     scope.preferred_tags.append(code)
                 continue
             if condition.negated and code not in TRAIT_LABELS:
-                label = condition.quote.strip() or f"{PRODUCT_TAGS[code]} 제외"
+                label = condition.label.strip() or f"{PRODUCT_TAGS[code]} 제외"
                 return f"‘{label}’ 여부는 태그가 없어도 확정할 수 없어요."
             wanted = not condition.negated
             if code in scope.traits and scope.traits[code] != wanted:
@@ -216,7 +215,7 @@ def _apply_conditions(
             continue
         if condition.priority == "preferred":
             continue
-        label = f"‘{condition.quote.strip()}’" if condition.quote.strip() else "요청하신"
+        label = f"‘{condition.label.strip()}’" if condition.label.strip() else "요청하신"
         return f"{label} 조건은 지금 확인할 수 없어요."
 
     scope.preferred_tags = [tag for tag in scope.preferred_tags if tag not in scope.traits]
@@ -295,12 +294,13 @@ def prepare_search(
 
     if request.other_pet:
         return blocked("선물 받을 아이의 치수를 확인해 주세요.")
-    if reason := _check_pet_name(context, request.pet_name_quote):
+    if reason := _check_pet_name(context, request.pet_name):
         return blocked(reason)
     if request.confirm_override:
         if previous.pending_override and not (
-            request.conditions or request.category or request.search_quote
-            or request.prefer_cheaper
+            request.conditions or request.category or request.keywords
+            or request.replace_ingredients
+            or request.prefer_cheaper or request.query or request.tags or request.preferred_category
         ):
             return SearchState(scope=previous.pending_override,
                                ingredient_limits=previous.ingredient_limits)
@@ -320,7 +320,7 @@ def prepare_search(
         if not (item.kind == "ingredient" and item.negated and item.value in known)
     ]
 
-    code = category_code(category.code, context.categories) if category else None
+    code = category_code(category, context.categories) if category is not None else None
     # 상품군을 새로 지정하면 독립 검색이다. 되묻는 동안 받은 조건은 첫 조회까지 유지한다.
     inherited = previous.inherited_scope(request)
     scope = (
@@ -343,7 +343,7 @@ def prepare_search(
         pending = [item for item in pending if item.kind != "ingredient" or item.negated]
 
     terms = scope.query.split()
-    new_terms = (request.search_quote or "").split()
+    new_terms = (request.keywords or "").split()
     # 되묻는 동안 예산을 바꿨다가 되돌릴 수 있으므로 새 조건을 마지막에 적용한다.
     conditions = list(pending)
     for item in current:

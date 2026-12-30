@@ -7,6 +7,7 @@ import { StoreIcon } from "./icons";
 import { Logo } from "./Logo";
 import { MyMenu } from "./MyMenu";
 import { NotificationMenu } from "./NotificationMenu";
+import { PenpalLink } from "./PenpalLink";
 import { PetMenu } from "./PetMenu";
 
 /** isText: 검색창 없이 배경이 비치는 모양. app/(text-header)/layout.tsx에서 한 번만 붙인다. */
@@ -37,6 +38,7 @@ export function ShopHeader({ query = "", isText = false }) {
 
         <nav aria-label="내 메뉴" className="ml-auto flex shrink-0 items-center gap-3 text-[13px] font-bold text-foreground lg:gap-5">
           <PetMenu />
+          <PenpalLink />
           <NotificationMenu />
           <MyMenu />
           <CartLink />
@@ -51,11 +53,12 @@ function TextHeader() {
   return (
     <header className="relative z-40 h-[76px] w-full">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-6 xl:px-[120px]">
-        <Logo />
+        <Logo isCompact />
         <nav aria-label="내 메뉴" className="flex items-center text-[15px] font-semibold whitespace-nowrap text-foreground md:gap-1">
           <Link href="/shop" aria-label="쇼핑몰로 가기" title="쇼핑몰로 가기" className="grid size-11 place-items-center rounded-full hover:bg-white/60">
             <StoreIcon className="size-[22px] text-brand" />
           </Link>
+          <PenpalLink isText />
           <NotificationMenu isText />
           <MyMenu isText />
           <CartLink isText />

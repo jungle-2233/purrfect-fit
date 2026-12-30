@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { AnimatedDogViewer } from "@/components/dog-3d/AnimatedDogViewer";
-import { EmptyFloor } from "@/components/dog-3d/EmptyFloor";
+import { AnimatedDogViewer } from "./AnimatedDogViewer";
+import { EmptyFloor } from "./EmptyFloor";
 import { modelUrlOf } from "@/entities/pet/coatModels";
 import type { DogProfile } from "@/entities/pet/types";
 import { usePetModel } from "@/entities/pet/usePetModel";

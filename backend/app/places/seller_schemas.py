@@ -174,3 +174,7 @@ class PlaceRead(ApiModel):
     is_demo: bool
     services: list[ServiceRead]
     missing: list[str]  # 공개하기 전에 채워야 할 것. 비어 있으면 공개할 수 있다
+
+
+class PlaceReview(ApiModel):
+    suggestions: list[str]  # 고칠지는 사장님이 정한다. 없으면 빈 목록
