@@ -20,6 +20,12 @@ def run[T](work: Callable[..., T], *tensors: torch.Tensor) -> T:
     return _bring(work(*(tensor.to(DEVICE) for tensor in tensors)))
 
 
+def give_back() -> None:
+    """다 쓴 GPU 메모리를 돌려준다. 옆에서 함께 만드는 다른 프로세스가 쓸 수 있게 한다"""
+    if DEVICE != "cpu":
+        torch.cuda.empty_cache()
+
+
 def _bring(answer):
     if isinstance(answer, tuple):
         return tuple(_bring(one) for one in answer)
