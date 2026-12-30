@@ -12,6 +12,7 @@ from app.core.ai import close_shared_models
 from app.core.config import settings
 from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
+from app.notifications.router import router as notifications_router
 from app.orders.router import router as orders_router
 from app.pet_changes.router import router as pet_changes_router
 from app.pets.router import router as pets_router
@@ -67,6 +68,7 @@ app.include_router(files_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
 app.include_router(product_models_router, prefix="/api")
+app.include_router(notifications_router, prefix="/api")
 app.include_router(orders_router, prefix="/api")
 app.include_router(recommendations_router, prefix="/api")
 app.include_router(agent_router, prefix="/api")
