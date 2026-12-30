@@ -1,0 +1,89 @@
+"use client";
+
+import { useCallback, useMemo, useRef, useState } from "react";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { categories, centers, distanceLabel, mapLink, placesFor } from "../places";
+import type { Category, Region } from "../places";
+import { MapPanel } from "./MapPanel";
+import "./pins.css";
+
+const options = categories.map((value) => ({ value, label: value === "위탁호텔" ? "호텔" : value }));
+
+export function Nearby() {
+  const [region, setRegion] = useState<Region>("성북구");
+  const [category, setCategory] = useState<Category>("전체");
+  return (
+    <div className="mx-auto">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight md:text-3xl">내 주변</h1>
+          <select aria-label="지역 선택" value={region}
+            onChange={(event) => setRegion(event.target.value as Region)}
+            className="cursor-pointer rounded-full border border-surface-border bg-white py-2 pr-2 pl-3 text-sm font-semibold text-brand">
+            {Object.keys(centers).map((name) => <option key={name} value={name}>서울 {name}</option>)}
+          </select>
+        </div>
+        <div className="w-full md:w-96">
+          <SegmentedControl name="category" label="업종 선택" options={options} value={category} onChange={setCategory} />
+        </div>
+      </div>
+      <Results key={region + category} region={region} category={category} />
+      <p className="mt-4 text-xs leading-5 text-foreground-muted">
+        <a className="underline underline-offset-2" href="https://www.data.go.kr/data/15111389/fileData.do"
+          target="_blank" rel="noopener noreferrer">한국문화정보원 공공데이터</a> (2025. 3. 24.) 중 일부예요. 방문 전 영업 여부를 전화로 확인해 주세요.
+      </p>
+    </div>
+  );
+}
+
+function Results({ region, category }: { region: Region; category: Category }) {
+  const places = useMemo(() => placesFor(region, category), [region, category]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const selectPin = useCallback((index: number) => {
+    setSelected(index);
+    const panel = list.current;
+    const item = panel?.children[index];
+    if (panel && item) {
+      panel.scrollTop += item.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    }
+  }, []);
+
+  return (
+    <div className="grid gap-3 md:h-[clamp(480px,calc(100dvh-245px),820px)] md:grid-cols-[minmax(300px,36%)_1fr] md:gap-5">
+      <MapPanel places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
+      <section aria-label="업체 목록" className="flex h-[42svh] min-h-64 flex-col overflow-hidden rounded-3xl border border-surface-border bg-surface md:col-start-1 md:row-start-1 md:h-full">
+        <h2 className="flex items-center justify-between border-b border-surface-border px-5 py-4">
+          <span aria-live="polite" className="font-bold">{category} {places.length}곳</span>
+          <span className="text-xs text-foreground-muted">기준점 반경 1.5km · 거리순</span>
+        </h2>
+        <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
+          {places.map((place, i) => {
+            const active = i === selected;
+            return (
+              <li key={place.address + place.name} className={active ? "bg-white" : "hover:bg-white/70"}>
+                <button type="button" aria-pressed={active} onClick={() => setSelected(active ? null : i)}
+                  className="flex w-full items-start gap-3 px-4 py-4 text-left focus-visible:outline-offset-[-3px]">
+                  <span className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold ${active ? "bg-brand text-white" : "bg-surface-muted text-brand"}`}>{i + 1}</span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="text-xs font-medium text-safe">{place.categories.join(" · ")}</span>
+                    <strong className="break-words leading-snug">{place.name}</strong>
+                    <span className="text-[13px] text-foreground-muted">{place.address}</span>
+                  </span>
+                  <span className="text-xs font-semibold text-brand">{distanceLabel(place.meters)}</span>
+                </button>
+                {active && (
+                  <div className="flex flex-wrap items-center gap-2 px-4 pb-4 pl-15 text-sm font-semibold text-brand">
+                    {place.phone && <a href={"tel:" + place.phone} className="rounded-full bg-surface-muted px-3 py-2">{place.phone}</a>}
+                    <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
+                      className="rounded-full bg-brand px-4 py-2 text-white">길찾기 ↗</a>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    </div>
+  );
+}
