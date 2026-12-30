@@ -21,7 +21,7 @@ interface BagRowProps {
   needsCheck?: boolean;
   variant?: { color: string; size: string; choices: { name: string; hex?: string; status?: string }[]; choose: (color: string) => void };
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
-  preview?: { isOn: boolean; label: string; toggle: () => void };
+  preview?: { isOn: boolean; label: string; /** 없으면 아직 누를 수 없다 */ toggle?: () => void };
   /** 없으면 고를 수 없는 상품이다 */
   pick?: { isPicked: boolean; toggle: () => void };
 }
@@ -88,8 +88,13 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
           <HeartIcon filled={liked} />
         </button>
         {preview && (
-          <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle}
-            className={`${ACTION} ${preview.isOn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand hover:opacity-80"}`}>
+          <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle} disabled={!preview.toggle}
+            className={`${ACTION} ${preview.isOn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:bg-[#efecea] disabled:text-[#8f8681]"}`}>
+            {!preview.toggle && (
+              <svg aria-hidden viewBox="0 0 18 18" className="mr-1.5 inline size-4 align-[-3px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="9" r="7" /><path d="M9 5v4l2.5 1.5" />
+              </svg>
+            )}
             {preview.label}
           </button>
         )}
