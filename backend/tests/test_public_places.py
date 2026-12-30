@@ -1,0 +1,47 @@
+from datetime import UTC, datetime
+
+from app.places.models import Place
+
+CENTER = {"latitude": 37.60339, "longitude": 127.02505}
+
+
+def test_nearby_and_detail_exclude_held_places(client, db):
+    client.headers.pop("authorization")
+
+    def place(name, categories, *, active=True, lat=CENTER["latitude"], verified=False):
+        return Place(
+            name=name, categories=categories, is_active=active,
+            address="서울", latitude=lat, longitude=CENTER["longitude"],
+            is_24_hours=True if categories == ["hospital"] else None,
+            verified_at=datetime.now(UTC) if verified else None,
+        )
+
+    grooming_and_hotel = place("겸업", ["grooming", "hotel"])
+    verified_hospital = place("확인 병원", ["hospital"], verified=True)
+    verified_hospital.business_hours = {
+        "hours": [
+            {"weekday": weekday, "open": "00:00", "close": "24:00"}
+            for weekday in range(7)
+        ]
+    }
+    unverified_hospital = place("미확인 병원", ["hospital"])
+    distant = place("반경 밖", ["grooming"], lat=38.0)
+    held = [place(f"보류 {i}", ["hospital"], active=False) for i in range(729)]
+    db.add_all([grooming_and_hotel, verified_hospital, unverified_hospital, distant, *held])
+    db.flush()
+
+    def ids(path, **params):
+        response = client.get(path, params=CENTER | params)
+        assert response.status_code == 200
+        return {row["placeId"] for row in response.json()}
+
+    assert ids("/api/places") == {
+        str(p.id) for p in (grooming_and_hotel, verified_hospital, unverified_hospital)
+    }
+    for category in ("grooming", "hotel"):
+        assert ids("/api/places", category=category) == {str(grooming_and_hotel.id)}
+    assert ids("/api/hospitals") == {str(verified_hospital.id), str(unverified_hospital.id)}
+    assert ids("/api/hospitals", only24Hours="true") == {str(verified_hospital.id)}
+    assert ids("/api/hospitals", openNow="true") == {str(verified_hospital.id)}
+    assert client.get(f"/api/places/{held[0].id}").status_code == 404
+    assert client.get(f"/api/places/{grooming_and_hotel.id}").status_code == 200
