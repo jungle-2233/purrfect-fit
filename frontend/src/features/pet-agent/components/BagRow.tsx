@@ -1,7 +1,9 @@
 import { AssetImage } from "@/components/AssetImage";
+import { HeartIcon } from "@/components/HeartIcon";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
+import { useWishlist } from "@/entities/product/useWishlist";
 import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason, fitReasons } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { FitReason } from "./FitReason";
@@ -24,8 +26,9 @@ interface BagRowProps {
   pick?: { isPicked: boolean; toggle: () => void };
 }
 
-/** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
+/** 고른 상품 한 칸: 담을지 고르고, 찜하고, 입혀 보고, 자세히 본다. */
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, children }: BagRowProps) {
+  const { liked, toggle: toggleWish } = useWishlist(item.productId);
   const sizeId = item.size.recommendedSizeId;
   const summary = cardSummary(item, needsCheck, fitting);
   const excluded = stockVerdict === "excluded";
@@ -79,6 +82,10 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
         </div>
       </div>
       <div className="flex gap-2">
+        <button type="button" aria-pressed={liked} aria-label={`${item.name} 찜하기`} onClick={toggleWish}
+          className={`grid size-11 shrink-0 place-items-center rounded-full border transition ${liked ? "border-transparent bg-danger-soft" : "border-brand/50 bg-white hover:bg-brand-soft"}`}>
+          <HeartIcon filled={liked} />
+        </button>
         {preview && (
           <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle} disabled={!preview.toggle}
             className={`${ACTION} ${preview.isOn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:bg-[#efecea] disabled:text-[#8f8681]"}`}>
