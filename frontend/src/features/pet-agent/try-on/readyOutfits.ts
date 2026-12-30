@@ -41,3 +41,10 @@ export function earlyIds(seen: (string | null)[], isTouch: boolean): string[] {
   const ids = seen.filter((id) => id !== null);
   return [...new Set(ids)].slice(0, isTouch ? MOST_EARLY.touch : MOST_EARLY.desk);
 }
+
+const MOST_ASKS = 10; // 옷 하나를 만드는 데 길면 몇 분 걸려, 9분쯤 지켜보고 그만 묻는다
+
+/** 3D 옷이 다 됐는지 다시 물을 때까지 기다릴 시간. 15초, 30초, 그 뒤로는 1분. 그만 물을 때가 되면 null */
+export function askAgainMs(asked: number): number | null {
+  return asked >= MOST_ASKS ? null : Math.min(15_000 * 2 ** (asked - 1), 60_000);
+}

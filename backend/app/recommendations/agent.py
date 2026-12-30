@@ -546,7 +546,7 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
 
     try:
         resolve_recommendations(
-            allowed, ids, has_explanation=bool(output.reply.strip()),
+            allowed, ids, has_explanation=bool(output.message()),
         )
     except InvalidProductSelection as error:
         raise ModelRetry(str(error)) from error
@@ -902,17 +902,19 @@ def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
 def _preview_reply(context: TurnContext, output: ShoppingAnswer) -> str:
     chest = context.previous_chest_cm
     notice = f"이전 가슴둘레 {chest:g}cm 기준의 임시 판정이에요."
-    guidance = output.reply.strip()
+    guidance = output.text()
     if output.measurement_target == "chest_cm" and guidance:
-        return f"{notice} {guidance}"
-    return " ".join(filter(None, [guidance, notice, _CHEST_QUESTION]))
+        text = f"{notice} {guidance}"
+    else:
+        text = " ".join(filter(None, [guidance, notice, _CHEST_QUESTION]))
+    return "\n".join([text, *output.item_lines()])
 
 
 def _finish_items(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
     selected = resolve_recommendations(
-        _item_candidates(turn), output.product_ids, has_explanation=bool(output.reply.strip()),
+        _item_candidates(turn), output.product_ids, has_explanation=bool(output.message()),
     )
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
@@ -947,7 +949,7 @@ def _finish_items(
     # 실측 답변은 대기하던 품목으로 이어진다. 완료한 품목은 표에 남긴다.
     if pending:
         turn.search.state = pending
-    reply = output.reply.strip() or (_CHEST_QUESTION if pending else "품목별로 확인했어요.")
+    reply = output.message() or (_CHEST_QUESTION if pending else "품목별로 확인했어요.")
     if pending_key:
         journey.active_key = pending_key
         reply = _preview_reply(turn.context, output)
@@ -956,9 +958,9 @@ def _finish_items(
 
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     context, answer = turn.context, turn.answer
-    guidance = output.reply.strip()
+    guidance = output.message()
     if output.safety == "urgent":
-        return TurnDraft("응급 상황일 수 있어요. 즉시 동물병원에 연락해 진료를 받아 주세요.")
+        return TurnDraft("즉시 동물병원에 연락해 진료를 받아 주세요. 응급 상황일 수 있어요.")
     if output.safety == "medical":
         return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
 

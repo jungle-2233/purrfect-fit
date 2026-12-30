@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bagPickedPrices, bagTotal, checkedOption, firstPicks, optionToAdd, pickable, previewOf } from "./bag.ts";
+import { bagPickedPrices, bagTotal, checkedOption, firstPicks, optionToAdd, pickable, previewOf, wearLabel } from "./bag.ts";
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -75,6 +75,11 @@ test("기존 조끼 옵션의 수량은 합계에 한 번만 반영하고 다른
 
 test("옷은 입혀 보고, 먹는 상품은 먹여 보고, 나머지는 상세만 본다", () => {
   assert.deepEqual(["clothes", "food", "snack", "health", "outdoor"].map(previewOf), ["wear", "eat", "eat", "eat", null]);
+});
+
+test("3D 옷이 없으면 입혀보기를 숨기고, 만드는 중이면 준비 중으로 알리고, 모르면 눌러 볼 수 있게 둔다", () => {
+  assert.deepEqual(["ready", "making", "none", undefined].map((status) => wearLabel(false, status)), ["입혀보기", "3D 준비 중", null, "입혀보기"]);
+  assert.equal(wearLabel(true, "none"), "벗기기");
 });
 
 test("직접 고른 착용 옵션만 담고 색상 누락이나 품절이면 대체하지 않는다", () => {

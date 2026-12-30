@@ -44,24 +44,11 @@ export function ProductListLoading() {
   );
 }
 
+/** 옷과 다른 상품의 상세는 헤더와 배치가 달라서, 어느 쪽에도 어긋나지 않게 안내 문구만 보여 준다. */
 export function ProductDetailLoading() {
   return (
-    <LoadingFrame label="상품 상세 정보를 불러오고 있어요.">
-      <div className="mx-auto max-w-[1440px] px-5 pb-20 xl:px-[120px]">
-        <Skeleton className="my-5 h-14 rounded-xl" />
-        <Skeleton className="mb-3 h-4 w-44" />
-        <div className="grid items-start gap-8 md:grid-cols-2">
-          <Skeleton className="aspect-[586/459] rounded-2xl" />
-          <div>
-            <Skeleton className="h-4 w-1/3" />
-            <Skeleton className="mt-3 h-9 w-5/6" />
-            <Skeleton className="mt-5 h-8 w-1/4" />
-            <Skeleton className="mt-8 h-24 rounded-xl" />
-            <Skeleton className="mt-6 h-12" />
-            <Skeleton className="mt-4 h-14 rounded-xl" />
-          </div>
-        </div>
-      </div>
-    </LoadingFrame>
+    <main role="status" className="grid min-h-dvh place-items-center">
+      <p className={`text-[15px] text-foreground-muted ${styles.delayed}`}>상품 정보를 불러오고 있어요.</p>
+    </main>
   );
 }
