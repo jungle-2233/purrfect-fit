@@ -146,8 +146,7 @@ def body_range_required_part(
     if product.size_measure_type != "body":
         return None
     if is_standalone_harness(
-        category=product.category, tags=product.tags, name=product.name,
-        category_detail=category_detail,
+        category=product.category, tags=product.tags, category_detail=category_detail,
     ):
         return "chest"
     if is_collar(category=product.category, name=product.name, category_detail=category_detail):

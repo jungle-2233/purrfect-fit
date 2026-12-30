@@ -95,8 +95,6 @@ def test_chartless_harness_requires_a_product_size_chart(db, pet, pet_chest):
 
 
 @pytest.mark.parametrize(("name", "category", "chart", "tab", "check"), [
-    ("H형 하네스 블랙", "outdoor", None, "harness", _HARNESS_CHECK),
-    ("소프트 하네스 M", "outdoor", None, "harness", _HARNESS_CHECK),
     ("이동가방 베이지", "outdoor", None, "gear", _CARRIER_CHECK),
     ("이동 가방 - 베이지 / M", "outdoor", None, "gear", _CARRIER_CHECK),
     ("강아지 신발 블랙 2개", "clothes", "garment", "gear", _SHOE_CHECK),
@@ -199,7 +197,9 @@ def test_detail_and_cart_recheck_do_not_certify_manual_fit(db, pet, category, ca
 def test_manual_fit_candidates_still_require_budget_and_stock(db, pet, is_stocked):
     other, _ = _add_product(db, "합성 꿀벌 하네스")
     other.price = 14900
-    product, _ = _add_product(db, f"{uuid4().hex} 하네스", stock=4 if is_stocked else 0)
+    product, _ = _add_product(
+        db, f"{uuid4().hex} 하네스", tags=("harness",), stock=4 if is_stocked else 0,
+    )
     scope = SearchScope(category_code="outdoor", query=product.name, budget=19000)
 
     above_budget = evaluate_shopping_turn(db, pet.user_id, pet.id, scope)
@@ -217,11 +217,12 @@ def test_manual_fit_candidates_still_require_budget_and_stock(db, pet, is_stocke
 def test_first_screen_uses_same_harness_classification_without_confusing_other_goods(db, pet):
     cases = [
         ("태그로 분류한 제품", "outdoor", ("harness",), None, "harness"),
-        (_REPORTED_HARNESS_NAME, "outdoor", (), None, "harness"),
+        (_REPORTED_HARNESS_NAME, "outdoor", (), None, "gear"),
         ("노터치 하네스 베이지 에디션", "outdoor", (), "하네스", "harness"),
         ("라이트 산책용 제품", "outdoor", ("harness_compatible",), "하네스", "harness"),
-        ("이름으로 분류한 가슴줄", "outdoor", (), None, "harness"),
+        ("이름에만 적힌 가슴줄", "outdoor", (), None, "gear"),
         ("판매자 분류로 찾는 상품", "outdoor", (), "H형 하네스", "harness"),
+        ("상품 종류 불명", "outdoor", (), "산책 하네스 - 블랙", "gear"),
         ("하네스 호환 배변봉투 홀더", "outdoor", ("harness_compatible",), None, "gear"),
         ("하네스용 리드줄", "outdoor", (), None, "gear"),
         ("하네스 연결 리드줄 - 베이지", "outdoor", (), "리드줄", "gear"),
@@ -261,13 +262,13 @@ def test_first_screen_uses_same_harness_classification_without_confusing_other_g
     [
         (None, _REPORTED_HARNESS_NAME, ("harness",), None),
         (None, _REPORTED_HARNESS_NAME, (), "하네스"),
-        (None, _REPORTED_HARNESS_NAME, (), None),
+        (None, "코코넛즈 노터치 라이트 하네스 - 라벤더", ("harness",), None),
         (None, "노터치 하네스 베이지 에디션", (), "하네스"),
         ("body", "산책 하네스", ("harness",), None),
         ("garment", "산책 하네스", ("harness",), None),
         ("garment", "산책 신발", (), "신발"),
     ],
-    ids=["with-tag", "with-seller-category", "title-only", "seller-category-only",
+    ids=["with-tag", "with-seller-category", "unlisted-color-with-tag", "seller-category-only",
          "body-chart", "missing-measurement", "shoe"],
 )
 def test_unverified_harness_has_model_evidence_and_keeps_the_previously_selected_coat(

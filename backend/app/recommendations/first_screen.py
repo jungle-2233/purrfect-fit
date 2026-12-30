@@ -94,8 +94,7 @@ def _tab(record: ProductRecord) -> ProductTab:
     if product.category == "clothes" and not is_shoe(record):  # 신발은 입혀 볼 수 없다
         return "clothes"
     if is_standalone_harness(
-        category=product.category, tags=product.tags, name=product.name,
-        category_detail=record.category_detail,
+        category=product.category, tags=product.tags, category_detail=record.category_detail,
     ):
         return "harness"
     return "gear"
