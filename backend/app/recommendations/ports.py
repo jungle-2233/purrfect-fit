@@ -28,8 +28,15 @@ from app.recommendations.schemas import (
 from app.reviews import summary
 from app.reviews.models import Review
 from app.seller.models import SellerProductConfig
+from app.size_verdicts.manual import is_shoe as is_shoe_product
+from app.size_verdicts.manual import manual_size_check
 from app.size_verdicts.schemas import SizeVerdict
-from app.size_verdicts.service import CHEST_LIMITS, STRETCHY_CHEST_LIMITS, judge_product
+from app.size_verdicts.service import (
+    CHEST_LIMITS,
+    STRETCHY_CHEST_LIMITS,
+    body_range_required_part,
+    judge_product,
+)
 from app.snack_verdicts.schemas import Reason
 from app.snack_verdicts.service import EDIBLE
 from app.snack_verdicts.service import judge_allergy as judge_snack_product
@@ -81,6 +88,7 @@ class SizeResult:
     slack_cm: float | None = None
     chest_slack_cm: float | None = None
     loose_only: bool = False
+    requires_manual_check: bool = False
 
 
 @dataclass(frozen=True)
@@ -132,16 +140,24 @@ def compute_bayesian_score(good_count: int, sample_count: int) -> float | None:
 
 
 def is_shoe(record: ProductRecord) -> bool:
-    if record.category_detail == "신발":
-        return True
-    return "신발" in record.detail.name
+    return is_shoe_product(
+        category=record.detail.category, name=record.detail.name,
+        category_detail=record.category_detail,
+    )
 
 
 def should_judge_size(record: ProductRecord) -> bool:
-    """product_sizes가 있거나 의류(신발 제외)인 상품만 사이즈 판정 대상으로 본다."""
-    if record.detail.sizes:
-        return True
-    return record.detail.category == "clothes" and not is_shoe(record)
+    """치수 확인이 필요한 상품인지 판단한다. 공식으로 계산 가능한지는 별개다."""
+    product = record.detail
+    return bool(product.sizes or product.category == "clothes" or manual_check_for_product(record))
+
+
+def manual_check_for_product(record: ProductRecord) -> str | None:
+    product = record.detail
+    return manual_size_check(
+        category=product.category, tags=product.tags, name=product.name,
+        category_detail=record.category_detail,
+    )
 
 
 def _is_size_sold_out(product: ProductDetail, size_id: UUID | None) -> bool:
@@ -200,7 +216,25 @@ def judge_size_via_service(
     record: ProductRecord, pet: PetRead | None, *, check_purchase_option: bool = False,
     check_boundary_option: bool = False,
 ) -> SizeResult:
-    """PR #225의 공식 app.size_verdicts.service.judge_product()를 재사용한다."""
+    """상품 종류에 필요한 확인부터 결정하고, 계산 가능한 곳에만 의류 판정을 쓴다."""
+    product = record.detail
+    if pet is not None and body_range_required_part(
+        product, category_detail=record.category_detail,
+    ):
+        verdict = judge_product(pet, product, category_detail=record.category_detail)
+        if verdict.verdict == "fit":
+            return _choose_purchasable_fit(product, verdict.sizes)
+        if verdict.verdict == "unfit":
+            return SizeResult(
+                status="unfit", reason="판매자 권장 몸 치수에 맞는 사이즈가 없습니다.",
+            )
+        if sum(size.verdict == "fit" for size in verdict.sizes) > 1:
+            return SizeResult(
+                status="unknown", requires_manual_check=True,
+                reason="판매자 권장 범위에 맞는 사이즈가 여러 개예요. 상세 옵션을 확인해 주세요.",
+            )
+    if check := manual_check_for_product(record):
+        return SizeResult(status="unknown", reason=check, requires_manual_check=True)
     if not should_judge_size(record):
         return SizeResult(status="not_applicable", reason="사이즈 판정 대상이 아닌 상품입니다.")
 
@@ -333,9 +367,12 @@ def _size_for_purchase(size: SizeVerdict, availability: SizeAvailability) -> Siz
         allowances = [
             (value, label) for part, label in parts if (value := part.slack_cm) is not None
         ]
-        slack, limiting_part = min(allowances, key=lambda allowance: allowance[0])
-        label = PART_LABELS[f"{limiting_part}_cm"]
-        reason = f"{size.size_label} 사이즈 · {label} {slack:g}cm 여유 · 구매 가능"
+        if allowances:
+            slack, limiting_part = min(allowances, key=lambda allowance: allowance[0])
+            label = PART_LABELS[f"{limiting_part}_cm"]
+            reason = f"{size.size_label} 사이즈 · {label} {slack:g}cm 여유 · 구매 가능"
+        else:
+            reason = f"{size.size_label} 사이즈 · 판매자 권장 몸 치수 범위 충족 · 구매 가능"
     elif availability == "unlinked":
         reason = f"{size.size_label}은 맞지만 치수표와 구매 옵션의 연결을 확인할 수 없어요."
     else:

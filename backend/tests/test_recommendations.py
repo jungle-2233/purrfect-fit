@@ -179,7 +179,7 @@ def test_size_and_allergy_applicability_rules() -> None:
     vest = _make_record(name="패딩 조끼", category="clothes", sizes=[_make_size()])
     health = _make_record(name="관절 영양제", category="health")
 
-    assert judge_size_via_service(shoe, pet).status == "not_applicable"
+    assert judge_size_via_service(shoe, pet).status == "unknown"
     assert judge_size_via_service(toy, pet).status == "not_applicable"
     assert judge_size_via_service(vest, pet).status == "fit"
     assert judge_recommendation_allergy(toy, pet, [], {}).status == "not_applicable"
@@ -3384,11 +3384,19 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
 
     assert tabs == {
         "clothes": {"맞는 옷": None},
-        "harness": {"태그가 있는 가슴줄": None, "이름만 있는 하네스": None},
+        "harness": {
+            "태그가 있는 가슴줄": "판매자가 안내한 권장 몸 치수와 반려견의 실측을 비교해 주세요.",
+            "이름만 있는 하네스": "판매자가 안내한 권장 몸 치수와 반려견의 실측을 비교해 주세요.",
+        },
         "food": {"연어 food": None},
         "snack": {"연어 snack": None},
         "gear": {
-            "이동가방": None, "샴푸": None, "눈길 신발": None, "사이즈표 있는 신발": None,
+            "이동가방": "판매자가 안내한 반려견 체중 기준과 추가 필수 조건을 확인해 주세요.",
+            "샴푸": None,
+            "눈길 신발": "반려견의 발길이와 발볼을 재어 판매자의 사이즈 안내와 비교해 주세요.",
+            "사이즈표 있는 신발": (
+                "반려견의 발길이와 발볼을 재어 판매자의 사이즈 안내와 비교해 주세요."
+            ),
             "연어 health": None,
         },
     }

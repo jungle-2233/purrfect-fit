@@ -75,6 +75,7 @@ from app.recommendations.service import (
     catalog_categories,
     clothing_dislike_codes,
     evaluate_shopping_turn,
+    has_manual_size_search_candidate,
 )
 from app.recommendations.stock_alternatives import (
     PendingStockQuestion,
@@ -387,7 +388,26 @@ def _has_actionable_check(item: EvaluatedProductView) -> bool:
     if size.status == "fit" or (size.status == "ambiguous" and size.closest_size_id):
         return True
     # A partial garment chart gives the owner a specific measurement to ask for.
-    return not size.missing_dog_parts and 0 < len(size.missing_product_parts) < 3
+    return size.requires_manual_check or (
+        not size.missing_dog_parts and 0 < len(size.missing_product_parts) < 3
+    )
+
+
+def _has_only_manual_size_checks(result: RecommendationResultView) -> bool:
+    return bool(result.needs_check) and not result.recommended and all(
+        item.size.requires_manual_check for item in result.needs_check
+    )
+
+
+def _can_search_without_current_chest(
+    context: TurnContext, scope: SearchScope, check_deadline: Callable[[], None] | None,
+) -> bool:
+    if context.session_pet is None:
+        return False
+    if check_deadline:
+        check_deadline()
+    with Session(engine) as db:
+        return has_manual_size_search_candidate(db, scope)
 
 
 def _blocked_summary(
@@ -625,30 +645,36 @@ async def _observe_search(
         stock and stock.weight_change and stock.chest_cm is None
     )
     previous = turn.context.previous_chest_cm if scope.category_code == "clothes" else None
-    if missing_chest and scope.category_code == "clothes" and previous is None:
-        if stock:
-            stock.awaiting_chest = True
-        search.candidates.clear()
-        search.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
-        return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
+    needs_new_chest = bool(missing_chest and scope.category_code == "clothes")
+    deadline_check = check_deadline if retry else None
+    if needs_new_chest and previous is None and not await to_thread(
+        _can_search_without_current_chest, turn.context, scope, deadline_check,
+    ):
+        return _await_current_chest(turn, search)
 
     if not scope.category_filter or scope.category_filter in EDIBLE:
         scope.excluded_ingredients = list(dict.fromkeys([
             *search.state.retained_ingredients(), *(stock.allergies if stock else []),
         ]))
-    answer = await _evaluate_search(
-        turn.context, scope, check_deadline=check_deadline if retry else None,
-    )
+    answer = await _evaluate_search(turn.context, scope, check_deadline=deadline_check)
     if retry:
         check_deadline()
     result = answer.result
     if result is None:
         raise ValueError("상품 판정 결과가 누락됐습니다.")
 
+    # 같은 카탈로그 분류에 들어 있는 신발은 가슴둘레가 없어도 확인 후보로 보여 준다.
+    if needs_new_chest and previous is None:
+        search.candidates.clear()
+        if not any(item.size.requires_manual_check for item in result.needs_check):
+            return _await_current_chest(turn, search)
+    answer.asked_chest = (needs_new_chest or previous is not None) and not (
+        _has_only_manual_size_checks(result)
+    )
+
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
     update_candidates(search.candidates, result)
     result.needs_check = [item for item in result.needs_check if _has_actionable_check(item)]
-    answer.asked_chest = previous is not None
     if search.state.scope and scope.excluded_ingredients:
         search.state.scope.excluded_ingredients = search.state.retained_ingredients()
     search.answer = answer
@@ -669,7 +695,7 @@ async def _observe_search(
         return data
 
     observation = {
-        **({"previous_chest_cm": previous} if previous is not None else {}),
+        **({"previous_chest_cm": previous} if answer.asked_chest and previous is not None else {}),
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "available_ids": [str(pid) for pid in search.candidates],
         "recommended": [facts(item) for item in candidates],
@@ -680,6 +706,14 @@ async def _observe_search(
         for event in _catalog_progress(scope, turn.context.categories, candidates):
             turn.on_progress(event)
     return observation
+
+
+def _await_current_chest(turn: ShoppingTurn, search: ItemSearch) -> dict:
+    if turn.stock:
+        turn.stock.awaiting_chest = True
+    search.candidates.clear()
+    search.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
+    return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
 
 
 def _product_facts(item: EvaluatedProductView) -> dict:
@@ -899,10 +933,10 @@ def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
 
 def _preview_reply(context: TurnContext, output: ShoppingAnswer) -> str:
     chest = context.previous_chest_cm
-    notice = f"이전 가슴둘레 {chest:g}cm 기준의 임시 판정이에요."
+    notice = f"이전 가슴둘레 {chest:g}cm 기준의 임시 판정이에요." if chest is not None else ""
     guidance = output.text()
     if output.measurement_target == "chest_cm" and guidance:
-        text = f"{notice} {guidance}"
+        text = " ".join(filter(None, [notice, guidance]))
     else:
         text = " ".join(filter(None, [guidance, notice, _CHEST_QUESTION]))
     return "\n".join([text, *output.item_lines()])
@@ -967,9 +1001,10 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         answer.reply = _preview_reply(context, output)
         return answer
     if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
+        manual_only = answer and answer.result and _has_only_manual_size_checks(answer.result)
         clothing_search = (answer and answer.result and turn.state.scope
-                           and turn.state.scope.category_code == "clothes")
-        if (stock and stock.awaiting_chest) or clothing_search or (
+                           and turn.state.scope.category_code == "clothes" and not manual_only)
+        if (stock and stock.awaiting_chest and not manual_only) or clothing_search or (
             output.action == "ask" and output.measurement_target == "chest_cm"
         ):
             if stock:
@@ -1162,7 +1197,10 @@ def _load_journey(metadata: dict) -> ShoppingTable:
 
 def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
     pet = context.session_pet
-    ids = {c.product_id for row in rows for c in row.cards if c.category == "clothes"}
+    ids = {
+        c.product_id for row in rows for c in row.cards
+        if c.category == "clothes" and not c.size.requires_manual_check
+    }
     if not ids or pet is None:
         return
 
@@ -1171,7 +1209,7 @@ def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
         pet = pet.model_copy(update={"chest_cm": context.previous_chest_cm})
     with Session(engine) as db:
         verdicts = {
-            p.detail.product_id: judge_product(pet, p.detail)
+            p.detail.product_id: judge_product(pet, p.detail, category_detail=p.category_detail)
             for p in load_visible_products(db, product_ids=ids)
         }
 
@@ -1210,9 +1248,6 @@ def _read_table(
             if not stock and key == journey.active_key:
                 rows.append(ShoppingRow(key=key, label=scope.query or "추천 상품", cards=[]))
             continue
-        if (stock and scope.category_code == "clothes" and context.previous_chest_cm is None
-                and stock.weight_change and stock.chest_cm is None):
-            continue
         exclusions = list(dict.fromkeys([*scope.excluded_ingredients, *limits]))
         effective = scope.model_copy(update={"excluded_ingredients": exclusions})
         result = _evaluate_candidates(
@@ -1222,10 +1257,20 @@ def _read_table(
             *result.recommended, *result.needs_check, *result.excluded,
         ]}
         products = [by_id[pid] for pid in journey.candidates[key] if pid in by_id]
+        if (stock and scope.category_code == "clothes" and context.previous_chest_cm is None
+                and stock.weight_change and stock.chest_cm is None):
+            products = [item for item in products if item.size.requires_manual_check]
+            if not products:
+                continue
         category = scope.category_code or (products[0].category if products else "")
         rows.append(ShoppingRow(
             key=key, label=scope.query or context.categories.get(category, "추천 상품"),
             cards=products,
+            notices={
+                p.product_id: p.needs_check_action for p in products
+                if p.bucket == "needs_check" and p.size.requires_manual_check
+                and p.needs_check_action
+            },
         ))
     for row in rows:
         eligible = {c.product_id for c in row.cards if c.bucket == "recommended"}

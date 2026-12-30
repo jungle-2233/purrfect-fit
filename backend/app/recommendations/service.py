@@ -26,6 +26,7 @@ from app.recommendations.ports import (
     build_shopping_ports,
     load_alias_map,
     load_visible_products,
+    manual_check_for_product,
     should_judge_size,
 )
 from app.recommendations.schemas import (
@@ -147,6 +148,8 @@ def _resolve_needs_check_action(
         return "찜해 두고 나중에 다시 확인해 주세요."
     if size.availability == "unlinked":
         return "상품 상세에서 해당 사이즈의 옵션을 확인해 주세요."
+    if size.requires_manual_check:
+        return size.reason
     if pet is None:
         return "반려동물을 선택해 주세요."
     if size.status == "unknown":
@@ -326,6 +329,7 @@ def _evaluate_single_product(
             limiting_part=size.limiting_part,
             slack_cm=size.slack_cm,
             chest_slack_cm=size.chest_slack_cm,
+            requires_manual_check=size.requires_manual_check,
         ),
         allergy=AllergyJudgmentView(
             status=allergy.status,
@@ -606,6 +610,24 @@ def _has_required_ingredients(
     return all(aliases.get(normalize_name(name)) in codes for name in names)
 
 
+def _shopping_candidate_ids(db: Session, scope: SearchScope) -> list[UUID]:
+    required = [code for code, wanted in scope.traits.items() if wanted]
+    return search_candidate_products(
+        db, category=scope.category_filter, query=scope.query,
+        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
+        budget=scope.budget,
+    )
+
+
+def has_manual_size_search_candidate(db: Session, scope: SearchScope) -> bool:
+    """실측을 재기 전에도 검토할 착용품이 있는지 상품 종류로 확인한다."""
+    ids = _shopping_candidate_ids(db, scope)
+    return bool(ids) and any(
+        not record.detail.is_sold_out and manual_check_for_product(record)
+        for record in load_visible_products(db, product_ids=set(ids))
+    )
+
+
 def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
@@ -619,16 +641,10 @@ def evaluate_shopping_turn(
     if chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": chest_cm})
     traits = scope.traits
-    required = [code for code, wanted in traits.items() if wanted]
     excluded_tags = [code for code, wanted in traits.items() if not wanted]
     if check_deadline:
         check_deadline()
-    matching_ids = search_candidate_products(
-        db, category=scope.category_filter,
-        query=scope.query,
-        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
-        budget=scope.budget,
-    )
+    matching_ids = _shopping_candidate_ids(db, scope)
     if candidate_ids is not None:
         matching_ids = [pid for pid in matching_ids if pid in candidate_ids]
     scores = {}
@@ -687,6 +703,13 @@ def evaluate_shopping_turn(
         like_traits=[*pet.preferences.like, *scope.preferred_tags],
         dislike_traits=dislikes,
     )
+    training_tag = "training_treat"
+    if traits.get(training_tag) or training_tag in scope.preferred_tags:
+        purpose = PRODUCT_TAGS[training_tag]
+        for item in (*result.recommended, *result.needs_check):
+            if item.category == "snack" and training_tag in item.tags:
+                item.reasons.append(f"확인된 급여 용도: {purpose}")
+
     if scores:
         for bucket in (result.recommended, result.needs_check):
             bucket.sort(key=lambda item: -scores[item.product_id])

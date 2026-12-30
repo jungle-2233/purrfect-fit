@@ -36,6 +36,7 @@ class ShoppingSize(ApiModel):
     limiting_part: Literal["neck", "chest", "back"] | None = None
     slack_cm: float | None = None
     chest_slack_cm: float | None = None
+    requires_manual_check: bool = Field(default=False, exclude=True)
 
 
 class SizeJudgmentView(ShoppingSize):

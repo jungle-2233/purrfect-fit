@@ -30,6 +30,8 @@ from app.recommendations.schemas import (
 )
 from app.recommendations.service import evaluate_products, has_disliked_feature
 from app.reviews.models import Review
+from app.size_verdicts.manual import is_shoe as is_shoe_product
+from app.size_verdicts.manual import is_standalone_harness
 from app.size_verdicts.service import judge_product
 from app.snack_verdicts.service import EDIBLE
 
@@ -91,9 +93,9 @@ def _tab(record: ProductRecord) -> ProductTab:
         return product.category
     if product.category == "clothes" and not is_shoe(record):  # 신발은 입혀 볼 수 없다
         return "clothes"
-    if product.category == "outdoor" and (
-        "harness" in product.tags
-        or any(name in f"{record.category_detail} {product.name}" for name in ("하네스", "가슴줄"))
+    if is_standalone_harness(
+        category=product.category, tags=product.tags, name=product.name,
+        category_detail=record.category_detail,
     ):
         return "harness"
     return "gear"
@@ -188,7 +190,9 @@ def _view(item: EvaluatedProductView, tab: ProductTab) -> FirstScreenProduct:
         price=item.price,
         image_url=item.image_url,
         tags=item.tags,
-        is_shoes=item.category == "clothes" and tab == "gear",
+        is_shoes=is_shoe_product(
+            category=item.category, name=item.name, category_detail=item.category_detail,
+        ),
         check=_check(item),
         missing_dog_parts=_fixable_dog_parts(item),
     )
@@ -197,6 +201,8 @@ def _view(item: EvaluatedProductView, tab: ProductTab) -> FirstScreenProduct:
 def _check(item: EvaluatedProductView) -> str | None:
     if item.bucket != "needs_check":
         return None
+    if item.size.requires_manual_check:
+        return item.needs_check_action
     if item.size.availability == "sold_out":
         return "맞는 사이즈 품절"
     if item.size.availability == "unlinked":
