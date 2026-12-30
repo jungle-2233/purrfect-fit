@@ -4,6 +4,7 @@ import pytest
 
 from app.pets.models import Pet
 from app.products.models import Product, ProductIngredient, ProductOption
+from app.recommendations.schemas import ShoppingResults, ShoppingRow
 from app.recommendations.search_scope import SearchScope
 from app.recommendations.service import evaluate_shopping_turn
 from app.users.models import User
@@ -60,6 +61,16 @@ def test_verified_snack_purpose_is_separate_from_allergy(
     assert item.allergy.reason == allergy_reason
     assert allergy_reason in item.reasons
     assert _TRAINING_REASON in item.reasons
+    payload = ShoppingResults(
+        recommended=result.recommended, needs_check=result.needs_check, excluded=[],
+    ).model_dump(mode="json", by_alias=True)
+    [public_card] = payload["recommended" if bucket == "recommended" else "needsCheck"]
+    [table_card] = ShoppingRow(key="1", label="간식", cards=[item]).model_dump(
+        mode="json", by_alias=True,
+    )["cards"]
+    assert public_card["verifiedFeedingPurpose"] == table_card["verifiedFeedingPurpose"] == (
+        "training_treat"
+    )
 
 
 def test_verified_snack_purpose_does_not_override_excluded_ingredient(db, feeding_case):
@@ -79,6 +90,7 @@ def test_verified_snack_purpose_does_not_override_excluded_ingredient(db, feedin
     assert item.allergy.status == "has"
     assert item.conflict_reasons == [item.allergy.reason]
     assert _TRAINING_REASON not in item.reasons
+    assert "verifiedFeedingPurpose" not in item.model_dump(mode="json", by_alias=True)
 
 
 def test_snack_name_is_not_verified_purpose_evidence(db, feeding_case):
@@ -92,3 +104,14 @@ def test_snack_name_is_not_verified_purpose_evidence(db, feeding_case):
 
     [item] = result.recommended
     assert _TRAINING_REASON not in item.reasons
+    assert "verifiedFeedingPurpose" not in item.model_dump(mode="json", by_alias=True)
+
+
+def test_purpose_is_not_confirmed_outside_the_requested_use(db, feeding_case):
+    pet, add_snack = feeding_case
+    add_snack(tags=["training_treat"])
+    result = evaluate_shopping_turn(
+        db, pet.user_id, pet.id, SearchScope(category_code="snack", query="조사 표본"),
+    )
+    [item] = result.recommended
+    assert "verifiedFeedingPurpose" not in item.model_dump(mode="json", by_alias=True)

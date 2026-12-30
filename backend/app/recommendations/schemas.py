@@ -95,6 +95,9 @@ class ShoppingProduct(ApiModel):
     bucket: BucketKind
     size: ShoppingSize
     allergy: ShoppingAllergy
+    verified_feeding_purpose: Literal["training_treat"] | None = Field(
+        default=None, exclude_if=lambda purpose: purpose is None,
+    )
     matched_likes: list[str] = Field(default_factory=list)
     preference_checks: PreferenceChecks = Field(default_factory=dict)
 

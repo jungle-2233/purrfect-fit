@@ -150,7 +150,7 @@ def body_range_required_part(
         category_detail=category_detail,
     ):
         return "chest"
-    if is_collar(category=product.category, category_detail=category_detail):
+    if is_collar(category=product.category, name=product.name, category_detail=category_detail):
         return "neck"
     return None
 

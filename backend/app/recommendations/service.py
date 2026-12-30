@@ -24,9 +24,9 @@ from app.recommendations.ports import (
     SizeResult,
     build_db_ports,
     build_shopping_ports,
+    is_shoe,
     load_alias_map,
     load_visible_products,
-    manual_check_for_product,
     should_judge_size,
 )
 from app.recommendations.schemas import (
@@ -619,13 +619,19 @@ def _shopping_candidate_ids(db: Session, scope: SearchScope) -> list[UUID]:
     )
 
 
-def has_manual_size_search_candidate(db: Session, scope: SearchScope) -> bool:
-    """실측을 재기 전에도 검토할 착용품이 있는지 상품 종류로 확인한다."""
+def search_matches_only_shoes(db: Session, scope: SearchScope) -> bool:
+    """신발만 찾은 경우 가슴 재측정 없이 발 치수 안내를 할 수 있다."""
+    if not scope.query:
+        return False
     ids = _shopping_candidate_ids(db, scope)
-    return bool(ids) and any(
-        not record.detail.is_sold_out and manual_check_for_product(record)
+    if not ids:
+        return False
+    available = [
+        record
         for record in load_visible_products(db, product_ids=set(ids))
-    )
+        if not record.detail.is_sold_out
+    ]
+    return bool(available) and all(is_shoe(record) for record in available)
 
 
 def evaluate_shopping_turn(
@@ -708,6 +714,7 @@ def evaluate_shopping_turn(
         purpose = PRODUCT_TAGS[training_tag]
         for item in (*result.recommended, *result.needs_check):
             if item.category == "snack" and training_tag in item.tags:
+                item.verified_feeding_purpose = training_tag
                 item.reasons.append(f"확인된 급여 용도: {purpose}")
 
     if scores:

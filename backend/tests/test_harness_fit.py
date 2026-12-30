@@ -24,6 +24,8 @@ from app.users.models import User
 _REPORTED_HARNESS_NAME = "코코넛즈 노터치 라이트 하네스 - 베이지"
 _HARNESS_CHECK = "판매자가 안내한 권장 몸 치수와 반려견의 실측을 비교해 주세요."
 _SHOE_CHECK = "반려견의 발길이와 발볼을 재어 판매자의 사이즈 안내와 비교해 주세요."
+_CARRIER_CHECK = "판매자가 안내한 반려견 체중 기준과 추가 필수 조건을 확인해 주세요."
+_COLLAR_CHECK = "판매자가 안내한 착용 가능 목둘레와 반려견의 실측을 비교해 주세요."
 
 
 @pytest.fixture
@@ -90,6 +92,37 @@ def test_chartless_harness_requires_a_product_size_chart(db, pet, pet_chest):
     assert item.size.recommended_size_id is None
     assert item.reasons == [_HARNESS_CHECK]
     assert item.needs_check_action == _HARNESS_CHECK
+
+
+@pytest.mark.parametrize(("name", "category", "chart", "tab", "check"), [
+    ("H형 하네스 블랙", "outdoor", None, "harness", _HARNESS_CHECK),
+    ("소프트 하네스 M", "outdoor", None, "harness", _HARNESS_CHECK),
+    ("이동가방 베이지", "outdoor", None, "gear", _CARRIER_CHECK),
+    ("이동 가방 - 베이지 / M", "outdoor", None, "gear", _CARRIER_CHECK),
+    ("강아지 신발 블랙 2개", "clothes", "garment", "gear", _SHOE_CHECK),
+    ("방수 신발 - 블랙", "outdoor", None, "gear", _SHOE_CHECK),
+    ("한강 목줄 베이지", "outdoor", None, "gear", _COLLAR_CHECK),
+    ("하네스 (고리)", "outdoor", None, "gear", None),
+    ("이동가방 커버 베이지", "outdoor", None, "gear", None),
+    ("신발 호환 산책 조끼 M", "clothes", "garment", "clothes", None),
+])
+def test_catalog_title_with_option_suffix_keeps_product_fit_policy(
+    db, pet, name, category, chart, tab, check,
+):
+    product, _ = _add_product(db, name, category=category, chart=chart)
+    result = evaluate_shopping_turn(
+        db, pet.user_id, pet.id, SearchScope(category_code=category, query=name),
+    )
+    first = get_first_screen(db, pet.user_id, pet.id, dressable_ids={product.id})
+    [card] = [item for item in first.products if item.product_id == product.id]
+    assert (card.tab, card.check, card.is_shoes) == (tab, check, check == _SHOE_CHECK)
+    if check:
+        [shopping_card] = result.needs_check
+        assert not result.recommended
+        assert shopping_card.needs_check_action == check
+        assert get_size_verdict(db, pet.user_id, pet.id, product.id).verdict == "unknown"
+    else:
+        assert [item.product_id for item in result.recommended] == [product.id]
 
 
 @pytest.mark.parametrize(
@@ -164,7 +197,9 @@ def test_detail_and_cart_recheck_do_not_certify_manual_fit(db, pet, category, ca
 
 @pytest.mark.parametrize("is_stocked", [True, False])
 def test_manual_fit_candidates_still_require_budget_and_stock(db, pet, is_stocked):
-    product, _ = _add_product(db, "하네스", stock=4 if is_stocked else 0)
+    other, _ = _add_product(db, "합성 꿀벌 하네스")
+    other.price = 14900
+    product, _ = _add_product(db, f"{uuid4().hex} 하네스", stock=4 if is_stocked else 0)
     scope = SearchScope(category_code="outdoor", query=product.name, budget=19000)
 
     above_budget = evaluate_shopping_turn(db, pet.user_id, pet.id, scope)
@@ -317,11 +352,37 @@ def test_shoe_candidate_does_not_require_new_chest_measurement(
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
     draft = agent._finish_turn(turn, ShoppingAnswer(action="results", headline=_SHOE_CHECK))
 
+    if with_coat and previous_chest_cm is None:
+        assert observation["missing"] == "chest_cm"
+        assert draft.asked_chest
+        assert draft.result is None
+        return
+
     assert observation.get("previous_chest_cm") == (previous_chest_cm if with_coat else None)
     assert [facts["check"] for facts in observation["needs_check"]
             if facts["product_id"] == str(shoe.id)] == [_SHOE_CHECK]
     assert draft.asked_chest == with_coat
     assert shoe.id in {card.product_id for card in draft.result.needs_check}
+
+
+def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
+    db, pet, monkeypatch,
+):
+    _add_product(db, "방수 신발", category="clothes")
+    profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
+    context = TurnContext(
+        user_id=pet.user_id, pet_id=pet.id, pet_name=pet.name, message="",
+        dislikes=set(), categories={"clothes": "의류"}, session_pet=profile,
+    )
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    scope = SearchScope(category_code="clothes", query="")
+    turn = agent.ShoppingTurn(
+        context, SearchState(scope=scope), retry_deadline=float("inf"), remeasure_chest=True,
+    )
+
+    observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
+
+    assert observation["missing"] == "chest_cm"
 
 
 def test_stock_replacement_keeps_harnesses_as_manual_checks(db, pet):

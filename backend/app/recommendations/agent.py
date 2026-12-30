@@ -75,7 +75,7 @@ from app.recommendations.service import (
     catalog_categories,
     clothing_dislike_codes,
     evaluate_shopping_turn,
-    has_manual_size_search_candidate,
+    search_matches_only_shoes,
 )
 from app.recommendations.stock_alternatives import (
     PendingStockQuestion,
@@ -407,7 +407,7 @@ def _can_search_without_current_chest(
     if check_deadline:
         check_deadline()
     with Session(engine) as db:
-        return has_manual_size_search_candidate(db, scope)
+        return search_matches_only_shoes(db, scope)
 
 
 def _blocked_summary(
