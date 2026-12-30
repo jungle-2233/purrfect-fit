@@ -233,7 +233,13 @@ class SessionMeasurements(ApiModel):
     weight_kg: float | None
 
 
+class PanelTarget(ApiModel):
+    key: str
+    product_id: UUID | None = None
+
+
 class ShoppingTurnResponse(ApiModel):
+    panel_target: PanelTarget | None = None
     measurements: SessionMeasurements
     replacement: Replacement | None = None
     table: list[ShoppingRow] = Field(default_factory=list)

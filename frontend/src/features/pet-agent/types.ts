@@ -81,6 +81,7 @@ export type Replacement = {
 type SessionMeasurements = Pick<DogProfile, "neckCm" | "chestCm" | "backCm" | "weightKg">;
 
 export interface ShoppingTurnResponse {
+  panelTarget?: { key: string; productId?: string | null } | null;
   measurements?: SessionMeasurements;
   table?: ShoppingRow[];
   replacement?: Replacement | null;
