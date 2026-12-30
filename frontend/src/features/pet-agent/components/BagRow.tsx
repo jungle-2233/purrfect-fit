@@ -19,7 +19,7 @@ interface BagRowProps {
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
-  variant?: { color: string; size: string; choices: { name: string; hex?: string }[]; choose: (color: string) => void };
+  variant?: { color: string; size: string; choices: { name: string; hex?: string; status?: string }[]; choose: (color: string) => void };
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
   preview?: { isOn: boolean; label: string; toggle: () => void };
   /** 없으면 고를 수 없는 상품이다 */
@@ -71,10 +71,11 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
             <p className="text-[15px] leading-[1.2] font-bold tabular-nums">{won(item.price)}</p>
             {pick?.isPicked && variant && variant.choices.length > 0 && (
               <div role="group" aria-label={`${item.name} 색상`} className="flex flex-wrap gap-2">
-                {variant.choices.map(({ name, hex }) => (
-                  <button key={name} type="button" aria-label={name} title={name} aria-pressed={name === variant.color}
+                {variant.choices.map(({ name, hex, status }) => (
+                  <button key={name} type="button" aria-label={status ? `${name} ${status}` : name} title={status ? `${name} · ${status}` : name}
+                    aria-pressed={name === variant.color} disabled={!!status && name !== variant.color}
                     onClick={() => variant.choose(name)} style={{ backgroundColor: hex }}
-                    className={`size-7 rounded-full border border-black/10 ${name === variant.color ? "ring-2 ring-brand ring-offset-2" : ""}`} />
+                    className={`size-7 rounded-full border border-black/10 disabled:cursor-not-allowed disabled:opacity-30 ${name === variant.color ? "ring-2 ring-brand ring-offset-2" : ""}`} />
                 ))}
               </div>
             )}
