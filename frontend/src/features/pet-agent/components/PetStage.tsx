@@ -12,11 +12,14 @@ import { BreedTestPicker } from "../breed-test/BreedTestPicker";
 import { useBreedTest } from "../breed-test/useBreedTest";
 import { DressTestPicker } from "../dress-test/DressTestPicker";
 import { useDressTest } from "../dress-test/useDressTest";
+import type { useGroom } from "../groom/useGroom";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { CoatPicker } from "../my-dog/CoatPicker";
 import { MakingStage, MyDogNotice } from "../my-dog/MyDogNotice";
 import { PaperDog } from "../my-dog/PaperDog";
 import { useMyDog } from "../my-dog/useMyDog";
+import { useDebut } from "../play/useDebut";
+import { useDogReactions } from "../play/useDogReactions";
 import { TryOnBar } from "../try-on/TryOnBar";
 import type { useTryOn } from "../try-on/useTryOn";
 
@@ -48,11 +51,34 @@ interface PetStageProps {
   onMakingChange?: (isMaking: boolean) => void;
   /** 강아지 동작을 이 칸 밖에서도 시키려면 넘긴다. 없으면 이 칸의 동작 버튼만 쓴다. */
   actionState?: [DogAction | null, (action: DogAction | null) => void];
+  /** 들판에서 뛰어다니기를 눌렀을 때. 없으면 버튼이 나오지 않는다. */
+  onRoam?: () => void;
+  /** 미용해 볼 수 있는 화면이면 넘긴다. */
+  groom?: ReturnType<typeof useGroom>;
+  /** 미용 칸을 여닫는 버튼을 보여 줄지 */
+  showGroomButton?: boolean;
+}
+
+/** 강아지 위의 작은 버튼 */
+function Pill({ label, isOn, onPress }: { label: string; isOn: boolean; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={isOn}
+      onClick={onPress}
+      className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
+        isOn ? "bg-brand text-white" : "bg-white/60 text-foreground-muted backdrop-blur-sm hover:text-brand"
+      }`}
+    >
+      {label}
+    </button>
+  );
 }
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState, onRoam,
+  groom, showGroomButton = false,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -69,7 +95,8 @@ export function PetStage({
   const isMakingMine = isMine && myDog.isMakingCustom && myDog.sticker !== null;
   const isWaiting = isMine && (myDog.isLoading || myDog.isMaking || isMakingMine);
   // 3D를 다 불러올 때까지 남겨 두어, 빈 받침이 잠깐 보이지 않게 한다.
-  const paper = isMine && (isMakingMine || !ready) ? myDog.sticker : null;
+  const { isDebut, turnRef } = useDebut({ isMaking: isMakingMine, ready, sticker: myDog.sticker, still });
+  const paper = isMine && (isMakingMine || !ready || isDebut) ? myDog.sticker : null;
   const isRegistered = profile.status !== "ready" || profile.dog !== null;
   const text = isMine && isRegistered ? MY_DOG_TEXT : DEMO_DOG_TEXT;
   const coat = isMine && !isWaiting ? myDog.coat : null;
@@ -77,6 +104,8 @@ export function PetStage({
   useEffect(() => {
     onMakingChange?.(isMakingMine);
   }, [isMakingMine, onMakingChange]);
+
+  useDogReactions(tryOn, still);
 
   return (
     <>
@@ -97,6 +126,8 @@ export function PetStage({
                 outfit={tryOn.outfit ?? dressTest.outfit}
                 onOutfitReady={tryOn.onOutfitReady}
                 onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
+                cut={groom?.cut}
+                onGroomed={groom?.onGroomed}
                 loadingMessage={text.loading}
                 still={still}
                 action={action}
@@ -119,6 +150,7 @@ export function PetStage({
               <PaperDog
                 picture={paper}
                 still={still}
+                turnRef={turnRef}
                 message={tryOn.productId ? "다 만들면 고른 옷을 입혀 볼게요" : "내 강아지를 만드는 중이에요"}
               />
             )}
@@ -128,20 +160,10 @@ export function PetStage({
                 !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
               }`}>
                 {!still && ACTIONS.map(({ action: name, label }) => (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={action === name}
-                    onClick={() => setAction(action === name ? null : name)}
-                    className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
-                      action === name
-                        ? "bg-brand text-white"
-                        : "bg-white/60 text-foreground-muted backdrop-blur-sm hover:text-brand"
-                    }`}
-                  >
-                    {label}
-                  </button>
+                  <Pill key={name} label={label} isOn={action === name} onPress={() => setAction(action === name ? null : name)} />
                 ))}
+                {!still && onRoam && <Pill label="뛰어다니기" isOn={false} onPress={onRoam} />}
+                {groom && showGroomButton && <Pill label="미용해 보기" isOn={groom.isOpen} onPress={groom.toggle} />}
                 {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
               </div>
             )}
