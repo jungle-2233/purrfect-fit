@@ -1,12 +1,14 @@
 import { EXAMPLE_DRAWS, exampleThreads } from "./exampleDogs";
-import { LETTER_MAX, SLOT_MAX, takesSlot } from "./text";
-import type { LetterDraft, PenpalLetter, PenpalState, PenpalThread } from "./types";
+import { LETTER_MAX, REPORT_DETAIL_MAX, SLOT_MAX, takesSlot } from "./text";
+import type { LetterDraft, PenpalLetter, PenpalState, PenpalThread, ReportDraft } from "./types";
 
 // shortcut: 예시 데이터로만 움직이고 새로고침하면 처음으로 돌아간다. 개개팅 API가 생기면 이 파일의 함수 안만 apiRequest로 바꾼다.
 const REDRAWS = 3;
 let state: PenpalState = { isOn: false, drawn: null, redrawsLeft: REDRAWS, replyLimitMinutes: 7 * 24 * 60, threads: [] };
 let letters: Record<string, PenpalLetter[]> = {};
 let turn = 0;
+/** 내가 끝낸 상대. 다시 뽑지 않는다. */
+let endedPetIds: string[] = [];
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -18,7 +20,7 @@ async function answer(change: Partial<PenpalState> = {}): Promise<PenpalState> {
 
 /** 아직 편지를 주고받지 않은 예시 상대를 차례로 고른다. */
 function draw(threads: PenpalThread[]): PenpalState["drawn"] {
-  const left = EXAMPLE_DRAWS.filter(({ dog }) => threads.every((thread) => thread.dog.petId !== dog.petId));
+  const left = EXAMPLE_DRAWS.filter(({ dog }) => !endedPetIds.includes(dog.petId) && threads.every((thread) => thread.dog.petId !== dog.petId));
   return left[turn % left.length] ?? null;
 }
 
@@ -54,7 +56,7 @@ export async function sendFirstLetter(petId: string, draft: LetterDraft, myName:
   await wait();
   const dog = state.drawn?.dog;
   if (dog?.petId !== petId || !isWritten(draft.body) || !hasSlot()) throw new Error("편지를 보내지 못했어요.");
-  if (state.threads.length === 0) {
+  if (Object.keys(letters).length === 0) {
     const examples = exampleThreads(myName);
     state = { ...state, threads: examples.map(({ thread }) => thread) };
     letters = Object.fromEntries(examples.map((example) => [example.thread.penpalId, example.letters]));
@@ -63,6 +65,7 @@ export async function sendFirstLetter(petId: string, draft: LetterDraft, myName:
   addLetter({
     penpalId: crypto.randomUUID(), status: "waiting", isFirstMine: true, dog,
     replyDueAt: new Date(now.getTime() + state.replyLimitMinutes * 60_000).toISOString(),
+    viewableUntil: null,
     lastLetter: { isMine: true, isRead: false, createdAt: now.toISOString() },
   }, draft);
   state = { ...state, drawn: draw(state.threads), redrawsLeft: REDRAWS };
@@ -87,4 +90,25 @@ export async function sendReply(penpalId: string, draft: LetterDraft): Promise<P
   const canReply = thread && (thread.status === "active" || (!thread.isFirstMine && hasSlot()));
   if (!canReply || !isWritten(draft.body)) throw new Error("답장을 보내지 못했어요.");
   return addLetter({ ...thread, status: "active" }, draft);
+}
+
+/** 내 편지함에서 그 펜팔을 없앤다. */
+async function leaveThread(penpalId: string): Promise<PenpalState> {
+  const thread = state.threads.find((other) => other.penpalId === penpalId);
+  if (!thread) throw new Error("펜팔을 찾을 수 없어요.");
+  endedPetIds = [...endedPetIds, thread.dog.petId];
+  return answer({ threads: state.threads.filter((other) => other !== thread) });
+}
+
+/** 펜팔을 마친다. 받은 첫 편지면 거절이 된다. 어느 쪽인지는 서버가 정한다. */
+export const endPenpal = (penpalId: string) => leaveThread(penpalId);
+
+/** 상대를 차단한다. 진행 중인 펜팔도 끝난다. */
+export const blockPenpal = (penpalId: string) => leaveThread(penpalId);
+
+/** 지금까지의 편지와 함께 상대를 신고한다. 차단도 함께 된다. */
+export async function reportPenpal(penpalId: string, { reason, detail }: ReportDraft): Promise<PenpalState> {
+  const length = detail?.trim().length ?? 0;
+  if (reason === "other" ? length < 1 || length > REPORT_DETAIL_MAX : detail !== null) throw new Error("신고하는 이유를 확인해 주세요.");
+  return leaveThread(penpalId);
 }

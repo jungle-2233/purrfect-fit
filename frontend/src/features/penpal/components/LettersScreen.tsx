@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { useLetters } from "../hooks/useLetters";
-import { SLOT_MAX, timeText } from "../text";
-import type { LetterDraft, PenpalThread } from "../types";
+import { dayText, SLOT_MAX, timeText } from "../text";
+import type { LetterDraft, PenpalState, PenpalThread } from "../types";
 import { BackToList } from "./BackToList";
 import { LetterList } from "./LetterList";
 import { MyDogStage } from "./MyDogStage";
 import { PenpalFrame } from "./PenpalFrame";
 import { PhotoStage } from "./PhotoStage";
 import { ReplyForm } from "./ReplyForm";
+import { ThreadMenu } from "./ThreadMenu";
 
 interface LettersScreenProps {
   dog: DogProfile;
@@ -20,17 +21,20 @@ interface LettersScreenProps {
   onSent: () => void;
   /** 편지를 읽거나 보내 편지함이 달라졌을 때 */
   onChanged: () => void;
+  /** 내가 펜팔을 끝내 편지함에서 사라졌을 때 */
+  onEnded: (next: PenpalState, notice: string | null) => void;
 }
 
-/** 대화창: 왼쪽에 주고받은 편지, 오른쪽 무대에 내 강아지와 상대 강아지가 함께 있다. */
-export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, onChanged }: LettersScreenProps) {
+/** 대화창: 왼쪽에 주고받은 편지, 오른쪽 무대에 내 강아지와 상대 강아지가 함께 있다. 끝난 펜팔이면 내 강아지만 남고 답장할 수 없다. */
+export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, onChanged, onEnded }: LettersScreenProps) {
   const { letters, isSending, error, send } = useLetters(thread.penpalId, onChanged);
-  const { status, isFirstMine, replyDueAt } = thread;
+  const { status, isFirstMine, replyDueAt, viewableUntil } = thread;
   const { name } = thread.dog;
   const due = timeText(replyDueAt, new Date());
 
   const isWaiting = status === "waiting";
-  const canReply = !isWaiting || (!isFirstMine && hasSlot);
+  const isEnded = status === "ended";
+  const canReply = status === "active" || (isWaiting && !isFirstMine && hasSlot);
   let note: string | null = null;
   if (isWaiting && isFirstMine) note = `${name} 보호자가 ${due}까지 답장하면 펜팔이 되고, 편지를 이어서 쓸 수 있어요.`;
   else if (isWaiting && hasSlot) note = `${due}까지 답장하면 ${name} 보호자와 펜팔이 돼요.`;
@@ -43,9 +47,16 @@ export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, on
           <div className="flex items-center gap-3">
             <BackToList />
             <h1 className="min-w-0 text-[20px] font-bold leading-[1.3] tracking-[-0.03em] wrap-anywhere">{name} 보호자</h1>
+            <ThreadMenu thread={thread} onEnded={onEnded} />
           </div>
           {letters ? <LetterList letters={letters} name={name} /> : !error && <p role="status" className="text-[14px] text-foreground-muted lg:flex-1">편지를 가져오는 중이에요.</p>}
           {note && <p className={`text-[13px] leading-[1.6] text-foreground-muted ${canReply ? "" : "rounded-[26px] bg-white/45 px-5 py-3.5"}`}>{note}</p>}
+          {isEnded && (
+            <div className="rounded-[26px] bg-white/55 px-5 py-4">
+              <p className="text-[16px] font-bold">펜팔이 끝났어요.</p>
+              {viewableUntil && <p className="mt-1 text-[14px] leading-[1.6] text-foreground-muted">주고받은 편지는 {dayText(viewableUntil, new Date())}까지 볼 수 있어요.</p>}
+            </div>
+          )}
           <p role="alert" className="text-[13px] font-bold leading-[1.5] text-danger empty:hidden">{error}</p>
           {letters && canReply && (
             <ReplyForm body={draft.body} isSending={isSending} onChange={onWrite}
@@ -56,8 +67,8 @@ export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, on
         </section>
         <div className="flex min-w-0 items-center justify-center">
           {/* 3D 강아지는 왼쪽을 보고 서 있어, 상대를 왼쪽에 두어야 마주 본다 */}
-          <StageSide name={name}><PhotoStage dog={thread.dog} className="h-[170px] lg:h-[340px]" /></StageSide>
-          <StageSide name={dog.name}><MyDogStage dog={dog} className="h-[170px] lg:h-[340px]" /></StageSide>
+          {!isEnded && <StageSide name={name}><PhotoStage dog={thread.dog} className="h-[170px] lg:h-[340px]" /></StageSide>}
+          {isEnded ? <MyDogStage dog={dog} /> : <StageSide name={dog.name}><MyDogStage dog={dog} className="h-[170px] lg:h-[340px]" /></StageSide>}
         </div>
       </div>
     </PenpalFrame>

@@ -64,3 +64,9 @@ test("받은 첫 편지는 답장하기 전까지 펜팔 자리를 쓰지 않는
   assert.equal(takesSlot({ status: "waiting", isFirstMine: true }), true);
   assert.equal(takesSlot({ status: "active", isFirstMine: false }), true);
 });
+
+test("끝난 펜팔은 자리를 쓰지 않고, 편지함에서 끝났다고만 알린다", () => {
+  const ended = { status: "ended", isFirstMine: true, lastLetter: { isMine: false, isRead: false, createdAt: at(2026, 11, 30, 15) } };
+  assert.equal(takesSlot(ended), false);
+  assert.equal(threadText(ended, now), "펜팔이 끝났어요");
+});

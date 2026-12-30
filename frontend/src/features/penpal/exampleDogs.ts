@@ -12,13 +12,13 @@ type ExampleThread = { thread: PenpalThread; letters: PenpalLetter[] };
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
-/** 편지함에 넣어 둘 예시: 답장이 온 펜팔 하나와 받은 첫 편지 하나 */
+/** 편지함에 넣어 둘 예시: 답장이 온 펜팔, 받은 첫 편지, 상대가 끝낸 펜팔 하나씩 */
 export function exampleThreads(myName: string): ExampleThread[] {
-  const [mine, theirs, first] = [1200, 40, 130].map(minutesAgo);
+  const [mine, theirs, first, old, last] = [1200, 40, 130, 5800, 4300].map(minutesAgo);
   return [
     {
       thread: {
-        penpalId: "example-penpal-bori", status: "active", isFirstMine: true, replyDueAt: minutesAgo(-8880),
+        penpalId: "example-penpal-bori", status: "active", isFirstMine: true, replyDueAt: minutesAgo(-8880), viewableUntil: null,
         dog: { petId: "example-bori", name: "보리", breed: "bichon", ageMonths: 31, weightBandKg: 5, imageUrl: "/groom/teddy.webp" },
         lastLetter: { isMine: false, isRead: false, createdAt: theirs },
       },
@@ -29,12 +29,23 @@ export function exampleThreads(myName: string): ExampleThread[] {
     },
     {
       thread: {
-        penpalId: "example-penpal-choco", status: "waiting", isFirstMine: false, replyDueAt: minutesAgo(-9950),
+        penpalId: "example-penpal-choco", status: "waiting", isFirstMine: false, replyDueAt: minutesAgo(-9950), viewableUntil: null,
         dog: { petId: "example-choco", name: "초코", breed: "poodle", ageMonths: 62, weightBandKg: 6, imageUrl: "/groom/bun.webp" },
         lastLetter: { isMine: false, isRead: false, createdAt: first },
       },
       letters: [
         { letterId: "example-letter-3", isMine: false, createdAt: first, body: "안녕하세요, 초코 보호자예요. 초코는 고구마 간식을 제일 좋아해요. 제일 좋아하는 간식이 뭐예요?" },
+      ],
+    },
+    {
+      thread: {
+        penpalId: "example-penpal-hodu", status: "ended", isFirstMine: true, replyDueAt: minutesAgo(-4280), viewableUntil: minutesAgo(-41760),
+        dog: { petId: "example-hodu", name: "호두", breed: "maltipoo", ageMonths: 40, weightBandKg: 4, imageUrl: "/groom/lamb.webp" },
+        lastLetter: { isMine: false, isRead: true, createdAt: last },
+      },
+      letters: [
+        { letterId: "example-letter-4", isMine: true, createdAt: old, body: "호두는 목욕을 좋아하나요? 저희는 늘 도망가요." },
+        { letterId: "example-letter-5", isMine: false, createdAt: last, body: "호두도 물소리만 들으면 숨어요. 간식을 하나 주면 조금 나아져요." },
       ],
     },
   ];
