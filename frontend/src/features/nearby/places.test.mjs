@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pinGroups, distanceLabel, mapLink } from "./places.ts";
+import { pinGroups, distanceLabel, mapLink, nearbyPath } from "./places.ts";
+
+test("지역 좌표와 업종을 보내고 병원 필터는 병원 검색에만 적용한다", () => {
+  assert.equal(nearbyPath("성북구", "all"), "/api/places?latitude=37.60339&longitude=127.02505");
+  for (const category of ["hotel", "grooming"]) {
+    assert.equal(nearbyPath("강남구", category, true, true),
+      "/api/places?latitude=37.50066&longitude=127.03643&category=" + category);
+  }
+  const hospitals = "/api/hospitals?latitude=37.60339&longitude=127.02505";
+  assert.equal(nearbyPath("성북구", "hospital"), hospitals);
+  assert.equal(nearbyPath("성북구", "hospital", true), hospitals + "&only24Hours=true");
+  assert.equal(nearbyPath("성북구", "hospital", false, true), hospitals + "&openNow=true");
+  assert.equal(nearbyPath("성북구", "hospital", true, true), hospitals + "&only24Hours=true&openNow=true");
+});
 
 test("길찾기는 상호를 인코딩하고 위도, 경도 순서를 유지한다", () => {
   const place = { name: "A/B, C", latitude: 37.6034576, longitude: 127.024541 };

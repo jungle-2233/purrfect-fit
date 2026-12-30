@@ -17,7 +17,21 @@ export type Place = Point & {
   phone: string | null;
   categories: Exclude<Category, "all">[];
   distanceMeters: number;
+  is24Hours: boolean | null;
+  hoursNote: string | null;
 };
+
+export function nearbyPath(region: Region, category: Category, only24Hours = false, openNow = false) {
+  const { latitude, longitude } = centers[region];
+  const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
+  if (category === "hospital") {
+    if (only24Hours) query.set("only24Hours", "true");
+    if (openNow) query.set("openNow", "true");
+    return "/api/hospitals?" + query;
+  }
+  if (category !== "all") query.set("category", category);
+  return "/api/places?" + query;
+}
 
 export function distanceLabel(meters: number) {
   return meters < 1000 ? meters + "m" : (meters / 1000).toFixed(1) + "km";
