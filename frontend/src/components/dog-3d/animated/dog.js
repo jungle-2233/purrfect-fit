@@ -8,6 +8,7 @@ import { readBasis, toRatios } from './proportions.js';
 import { readTones } from './tones.js';
 import { clothUniforms } from '../clothes/cloth-shader.js';
 import { backUniform } from '../clothes/back.js';
+import { VEIL_GLSL, veilUniforms } from '../clothes/veil.js';
 import { createWardrobe } from '../clothes/wear.js';
 import { createFitMap } from '../clothes/fit-map.js';
 import { callAhead } from '../clothes/hire.js';
@@ -39,7 +40,7 @@ vec3 shade(vec3 alb, vec3 N, vec3 V, float ao, float sun) {
   return alb * (mix(uLow, uSky, h) * a + uKey * wrap * wrap * sun);
 }`;
 
-const FUR_VERT = /* glsl */`
+const FUR_VERT = VEIL_GLSL + /* glsl */`
 in vec4 aRoot, aCol, aBone, aWgt, aNor, aHide, aMove; in float aPress;   // aHide(clothes/hair.js) = 옷에 잘리는 정도(1이면 안 보인다), 옷 위에 눕힌 털인지(모양이 이미 정해져 곱슬을 펴지 않는다), 옷 가장자리의 그늘, 옷 밑에서 자란 털이 어디까지 옷 밑인지
 uniform highp usampler2D uPts; uniform vec3 uLo, uSize; uniform float uTime, uWide, uTongue, uPixel, uThin; out vec3 vC;
 // aMove(clothes/hair-moves.js) = 핥을 때, 걷는 다리가 앞으로 갔을 때, 몸 밑을 지날 때, 뒤로 갔을 때 잘리는 정도(0~255). 더 잘릴 때는 먼저, 다시 나올 때는 나중에 바뀐다
@@ -104,12 +105,17 @@ void main() {
   c += alb * uSky * pow(1. - abs(dot(N, V)), 3.) * .20 * ao;                                // 가장자리로 비치는 빛
   vC = tone(c); gl_Position = projectionMatrix * viewMatrix * vec4(p + S * position.x * hw * 2., 1.); if (hide > .98) gl_Position = vec4(2., 2., 2., 1.);
   float covered = under(t) * (aHide.x > .99 ? 1. - uLick : 1.); if (covered > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p - V * covered * .014 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }   // 움직일 때 옷 앞으로 나오지 않게 뒤로 물린다. 서 있을 때는 옷에 다 가렸다가 고개를 숙이면 드러나는 털은 물리지 않는다(살 뒤로 숨어 맨살이 보인다)
+  if (uVeiled > 0.) {   // 옷 밑에서 자란 털은 옷 앞에 보이지 않는다. 옷 밖에서 자란 가장자리의 털(모자를 쓰면 얼굴 털도)은 움직여서 뿌리가 옷 밑으로 들어갔을 때만 그렇다. .345 = 원래 모형의 눈높이. 그 위의 이마 털은 쓴 모자 위로 넘어오지 않는다
+    bool below = aHide.w > 0. && aHide.z == 0. || uVeiled > 1. && onTail < .3 && at.y > .345;
+    if (!below && onTail < .3 && (uVeiled > 1. || aHide.w + aHide.z > 0.)) below = veilGap(projectionMatrix * viewMatrix * vec4(vec4(root, 1.) * A, 1.)) < 0.;
+    if (below) gl_Position.z = max(gl_Position.z, veiled(gl_Position));
+  }
 }`;
 const FLAT = `in vec3 vC; out vec4 o; void main() { o = vec4(vC, 1.); }`;
-const SKIN_VERT = /* glsl */`
+const SKIN_VERT = VEIL_GLSL + /* glsl */`
 in vec4 aNor, aCol, aBone, aWgt, aPress; in float aUnder; out vec3 vC, vN, vP; out float vAo, vUnder;   // aUnder = 옷에 덮인 살(1 = 가장자리 가까이, 2 = 깊이)
 void main() { vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = NOW(aBone.xyz, w); float ear = earPart(position, aBone.xyz, w); mat3 turn; vec3 q = fitPos(earShape(position, ear, turn)) + pressed(aNor.xyz, aPress.x), p = vec4(puff(q, q, aWgt.z), 1.) * A; float open = earOpen(position, ear); vC = aCol.rgb * aCol.rgb; vC = mix(vC, tint(uPale.a > 0. ? vC : vec3(.62), position, ear), max(step(.01, aWgt.w), open) * .85 * uTint[0].a); vC = mix(vC, vC * .6 + vec3(.30, .19, .16), open * uTint[0].a * .5); vAo = mix(aCol.w, 1., open) * (1. - .6 * min(1., length(aPress.yzw) * 2.)); vUnder = aUnder; vN = vec4(turn * (normalize(aNor.xyz) - aPress.yzw * 2.), 0.) * A; vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
-  if (aUnder > 0.) { vAo *= mix(.6, 1., uLick); vec4 back = projectionMatrix * viewMatrix * vec4(p + normalize(p - cameraPosition) * .02 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; } }`;
+  if (aUnder > 0.) { vAo *= mix(.6, 1., uLick); vec4 back = projectionMatrix * viewMatrix * vec4(p + normalize(p - cameraPosition) * .02 * uFit.w, 1.); gl_Position.z = max(back.z / back.w * gl_Position.w, veiled(gl_Position)); } }`;
 const SKIN_FRAG = /* glsl */`
 in vec3 vC, vN, vP; in float vAo, vUnder; out vec4 o;
 void main() { if (vUnder > 1.5) discard; vec3 N = normalize(vN), V = normalize(cameraPosition - vP); float s = lit(vP + N * .012, vec2(0.)); vec3 c = shade(vC, N, V, vAo * .8, s * .55 * vAo); o = vec4(tone(c), 1.); }`;
@@ -181,7 +187,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
   const poses = new Float32Array(NB * 3 * 2 * 4), boneTexture = new THREE.DataTexture(poses, NB * 3, 2, THREE.RGBAFormat, THREE.FloatType); boneTexture.needsUpdate = true;
   const U = { ...lookUniforms(), uCoatRef: { value: breed.coatRef }, uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uBelly: { value: 1 }, uRise: { value: new THREE.Vector2() }, uMid: { value: 0.228 }, uBig: { value: 1 }, uBones: { value: boneTexture }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
-    uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uThin: { value: 0 }, ...clothUniforms(), uBack: backUniform(), uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uDisc: { value: new THREE.Vector2(0, 1) } };
+    uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uThin: { value: 0 }, ...clothUniforms(), ...veilUniforms(), uBack: backUniform(), uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uDisc: { value: new THREE.Vector2(0, 1) } };
   const mat = (v, f, o = {}) => new THREE.ShaderMaterial({ glslVersion: G, defines, uniforms: U, vertexShader: COMMON + v, fragmentShader: COMMON + f, ...o });
 
   // 피부
@@ -270,7 +276,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
       U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = Math.min(1, motion.walk * 1.5); wardrobe.pose(motion);
       const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); tongue.set(motion.tongue, motion.curl, motion.now.subarray(jaw, jaw + 12));
       U.uPixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
-      const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(caster, cam); renderer.setRenderTarget(old);
+      const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(caster, cam); renderer.setRenderTarget(old); wardrobe.veil(renderer, camera);
     },
     dispose() {
       for (const o of [group, caster]) o.traverse(x => { x.geometry?.dispose(); x.material?.dispose(); });
