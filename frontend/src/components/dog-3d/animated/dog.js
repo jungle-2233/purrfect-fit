@@ -13,6 +13,8 @@ import { createWardrobe } from '../clothes/wear.js';
 import { createFitMap } from '../clothes/fit-map.js';
 import { callAhead } from '../clothes/hire.js';
 import { helpersFor } from '../clothes/room.js';
+import { createHeadwear, FUR_COVER, headwearUniforms } from '../headwear/headwear.js';
+import { createFootwear, FOOT_COVER, footwearUniforms } from '../footwear/footwear.js';
 
 const TW = 2304, KEY = new THREE.Color(1.0, 0.955, 0.89), SKY = new THREE.Color(0.70, 0.735, 0.78), LOW = new THREE.Color(0.40, 0.385, 0.375);
 
@@ -40,7 +42,7 @@ vec3 shade(vec3 alb, vec3 N, vec3 V, float ao, float sun) {
   return alb * (mix(uLow, uSky, h) * a + uKey * wrap * wrap * sun);
 }`;
 
-const FUR_VERT = VEIL_GLSL + /* glsl */`
+const FUR_VERT = VEIL_GLSL + FUR_COVER + FOOT_COVER + /* glsl */`
 in vec4 aRoot, aCol, aBone, aWgt, aNor, aHide, aMove; in float aPress;   // aHide(clothes/hair.js) = 옷에 잘리는 정도(1이면 안 보인다), 옷 위에 눕힌 털인지(모양이 이미 정해져 곱슬을 펴지 않는다), 옷 가장자리의 그늘, 옷 밑에서 자란 털이 어디까지 옷 밑인지
 uniform highp usampler2D uPts; uniform vec3 uLo, uSize; uniform float uTime, uWide, uTongue, uPixel, uThin; out vec3 vC;
 // aMove(clothes/hair-moves.js) = 핥을 때, 걷는 다리가 앞으로 갔을 때, 몸 밑을 지날 때, 뒤로 갔을 때 잘리는 정도(0~255). 더 잘릴 때는 먼저, 다시 나올 때는 나중에 바뀐다
@@ -85,6 +87,8 @@ void main() {
   float ph = uTime * 1.4 + root.x * 21. + root.z * 17.; p += vec3(sin(ph), 0., cos(ph * .83)) * e * t * t * .022;
   p = mix(p, vec4(root, 1.) * A, step(.5, aWgt.w) * uTongue * .75);                          // 혀가 나오는 길의 털은 비켜 준다
   p.y = max(p.y, .0006 + .0006 * t);
+  p = covered(p, root, aBone.xyz, w);   // 모자 안쪽에 머문다(headwear/headwear.js)
+  bool gone; p = shod(p, root, aBone.xyz, w, fract(float(gl_InstanceID) * .618), gone);   // 신발 속의 털은 그리지 않는다(footwear/footwear.js)
   float onTail = dot(w, step(float(TAIL) - .5, aBone.xyz) * step(aBone.xyz, vec3(float(TAIL) + 3.5))); if (uBack[0].w > 0. && onTail > .3) p = rested(p, fract(float(gl_InstanceID) * .618) * .003 * uFit.w * t);
   vec3 T = normalize(vec4(d1 - d0, 0.) * A + 1e-7), N = normalize(vec4(turn * aNor.xyz, 0.) * A), V = normalize(cameraPosition - p), S = normalize(cross(T, V) + 1e-6);
   float dist = length(cameraPosition - p), thin = position.y / float(K - 1), hw = aCol.w * .001 * uFit.w * uWide * (1. - .78 * thin * thin) * .5; hw = max(hw, uPixel * dist * .34 * (1. - .6 * thin));   // 잘린 털도 끝으로 갈수록 가늘다
@@ -103,7 +107,7 @@ void main() {
   alb *= mix(mix(vec3(.80, .73, .68), vec3(1.), uThin), vec3(1.), smoothstep(0., .6, t));
   vec3 c = shade(alb, N, V, ao * depth, sun); float th = dot(T, normalize(uSun + V)); c += uKey * pow(max(0., 1. - th * th), 18.) * .05 * sun;
   c += alb * uSky * pow(1. - abs(dot(N, V)), 3.) * .20 * ao;                                // 가장자리로 비치는 빛
-  vC = tone(c); gl_Position = projectionMatrix * viewMatrix * vec4(p + S * position.x * hw * 2., 1.); if (hide > .98) gl_Position = vec4(2., 2., 2., 1.);
+  vC = tone(c); gl_Position = projectionMatrix * viewMatrix * vec4(p + S * position.x * hw * 2., 1.); if (hide > .98 || gone) gl_Position = vec4(2., 2., 2., 1.);
   float covered = under(t) * (aHide.x > .99 ? 1. - uLick : 1.); if (covered > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p - V * covered * .014 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }   // 움직일 때 옷 앞으로 나오지 않게 뒤로 물린다. 서 있을 때는 옷에 다 가렸다가 고개를 숙이면 드러나는 털은 물리지 않는다(살 뒤로 숨어 맨살이 보인다)
   if (uVeiled > 0.) {   // 옷 밑에서 자란 털은 옷 앞에 보이지 않는다. 옷 밖에서 자란 가장자리의 털(모자를 쓰면 얼굴 털도)은 움직여서 뿌리가 옷 밑으로 들어갔을 때만 그렇다. .345 = 원래 모형의 눈높이. 그 위의 이마 털은 쓴 모자 위로 넘어오지 않는다
     bool below = aHide.w > 0. && aHide.z == 0. || uVeiled > 1. && onTail < .3 && at.y > .345;
@@ -112,9 +116,9 @@ void main() {
   }
 }`;
 const FLAT = `in vec3 vC; out vec4 o; void main() { o = vec4(vC, 1.); }`;
-const SKIN_VERT = VEIL_GLSL + /* glsl */`
+const SKIN_VERT = VEIL_GLSL + FOOT_COVER + /* glsl */`
 in vec4 aNor, aCol, aBone, aWgt, aPress; in float aUnder; out vec3 vC, vN, vP; out float vAo, vUnder;   // aUnder = 옷에 덮인 살(1 = 가장자리 가까이, 2 = 깊이)
-void main() { vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = NOW(aBone.xyz, w); float ear = earPart(position, aBone.xyz, w); mat3 turn; vec3 q = fitPos(earShape(position, ear, turn)) + pressed(aNor.xyz, aPress.x), p = vec4(puff(q, q, aWgt.z), 1.) * A; float open = earOpen(position, ear); vC = aCol.rgb * aCol.rgb; vC = mix(vC, tint(uPale.a > 0. ? vC : vec3(.62), position, ear), max(step(.01, aWgt.w), open) * .85 * uTint[0].a); vC = mix(vC, vC * .6 + vec3(.30, .19, .16), open * uTint[0].a * .5); vAo = mix(aCol.w, 1., open) * (1. - .6 * min(1., length(aPress.yzw) * 2.)); vUnder = aUnder; vN = vec4(turn * (normalize(aNor.xyz) - aPress.yzw * 2.), 0.) * A; vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+void main() { vec3 w = vec3(aWgt.xy, max(0., 1. - aWgt.x - aWgt.y)); mat3x4 A = NOW(aBone.xyz, w); float ear = earPart(position, aBone.xyz, w); mat3 turn; vec3 q = fitPos(earShape(position, ear, turn)) + pressed(aNor.xyz, aPress.x), p = vec4(puff(q, q, aWgt.z), 1.) * A; float open = earOpen(position, ear); vC = aCol.rgb * aCol.rgb; vC = mix(vC, tint(uPale.a > 0. ? vC : vec3(.62), position, ear), max(step(.01, aWgt.w), open) * .85 * uTint[0].a); vC = mix(vC, vC * .6 + vec3(.30, .19, .16), open * uTint[0].a * .5); vAo = mix(aCol.w, 1., open) * (1. - .6 * min(1., length(aPress.yzw) * 2.)); vec4 shoe = shoeOf(aBone.xyz, w); vUnder = shoe.w > 0. && q.y < shoeTop(shoe, q.z) - .1 * shoe.w ? 2. : aUnder; vN = vec4(turn * (normalize(aNor.xyz) - aPress.yzw * 2.), 0.) * A; vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
   if (aUnder > 0.) { vAo *= mix(.6, 1., uLick); vec4 back = projectionMatrix * viewMatrix * vec4(p + normalize(p - cameraPosition) * .02 * uFit.w, 1.); gl_Position.z = max(back.z / back.w * gl_Position.w, veiled(gl_Position)); } }`;
 const SKIN_FRAG = /* glsl */`
 in vec3 vC, vN, vP; in float vAo, vUnder; out vec4 o;
@@ -182,12 +186,12 @@ export const LEVELS = [
 export async function loadDog(renderer, base, signal, level = 0) {
   callAhead(1 + helpersFor(window.matchMedia('(pointer: coarse)').matches));
   const { meta, a } = await readDog(base, signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = breedOf(meta), native = !meta.breed || meta.breed.native === true, motion = motionOf({ meta, a }, breed), sun = new THREE.Vector3(...meta.sun);
-  const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0') }, G = THREE.GLSL3;
+  const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0'), HEAD: motion.names.indexOf('head'), NECK: motion.names.indexOf('neck2'), NAPE: motion.names.indexOf('neck1'), JAW: motion.names.indexOf('jaw'), FORE_L: motion.names.indexOf('foreL'), FORE_R: motion.names.indexOf('foreR'), SHIN_L: motion.names.indexOf('shinL'), SHIN_R: motion.names.indexOf('shinR') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
   const poses = new Float32Array(NB * 3 * 2 * 4), boneTexture = new THREE.DataTexture(poses, NB * 3, 2, THREE.RGBAFormat, THREE.FloatType); boneTexture.needsUpdate = true;
   const U = { ...lookUniforms(), uCoatRef: { value: breed.coatRef }, uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uBelly: { value: 1 }, uRise: { value: new THREE.Vector2() }, uMid: { value: 0.228 }, uBig: { value: 1 }, uBones: { value: boneTexture }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
-    uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uThin: { value: 0 }, ...clothUniforms(), ...veilUniforms(), uBack: backUniform(), uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uDisc: { value: new THREE.Vector2(0, 1) } };
+    uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uThin: { value: 0 }, ...clothUniforms(), ...veilUniforms(), ...headwearUniforms(), ...footwearUniforms(), uBack: backUniform(), uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uDisc: { value: new THREE.Vector2(0, 1) } };
   const mat = (v, f, o = {}) => new THREE.ShaderMaterial({ glslVersion: G, defines, uniforms: U, vertexShader: COMMON + v, fragmentShader: COMMON + f, ...o });
 
   // 피부
@@ -225,6 +229,15 @@ export async function loadDog(renderer, base, signal, level = 0) {
   // 치수(cm)와 사진 비율에 맞춰 모양을 바꾼다. 값을 비우면 기본 모형
   // 코(0), 눈(1), 눈꺼풀(2)의 처음 자리. setFit이 a.EyeP를 바꾸므로 눈 자리를 재는 곳에서는 이것을 쓴다
   const rest = rigid.children.map(o => o.geometry.attributes.position.array.slice()), MOUTH = breed.mouth;
+  const headwear = createHeadwear({ dog: { meta, reach: breed.reach, skin: { pos: a.sPos, idx: a.sIdx, bone: a.sBone, wgt: a.sWgt }, fur, eye: rest[1] }, U, group, caster, redraw: () => dog.onRedraw() });   // 모자
+  const footwear = createFootwear({ dog: { meta, skin: { pos: a.sPos, bone: a.sBone, wgt: a.sWgt } }, U, group, caster, redraw: () => dog.onRedraw() });   // 신발
+  // 모자는 머리에, 신발은 발에, 옷은 몸에 입힌다. 한 번에 상품 하나만 입어 본다
+  let turn = 0;
+  async function wear(outfit) {
+    const now = ++turn, mine = outfit?.item.headwear ? headwear : outfit?.item.footwear ? footwear : wardrobe;
+    if (!await mine.wear(outfit) || now !== turn) return false;   // 그사이 다른 상품을 골랐으면 그것을 벗기지 않는다
+    return (await Promise.all([headwear, footwear, wardrobe].filter(one => one !== mine).map(one => one.wear(null)))).every(Boolean);
+  }
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
     motion.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
@@ -233,7 +246,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
     cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.far = 1.9 * Math.max(1, big); cam.position.set(0, mid, 0).addScaledVector(sun, Math.max(1, big)); cam.lookAt(0, mid, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); ground.scale.setScalar(big);
-    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); fitMap.setFit(f); return f;
+    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); headwear.setFit(f); footwear.setFit(f); fitMap.setFit(f); return f;
   }
   // 특징 값(DogLook)에 맞춰 귀, 털, 비율을 바꾼다. null이면 기본 강아지
   // 3D 파일을 재는 일은 사진 특징을 처음 받을 때 한 번만 한다
@@ -244,7 +257,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, wear: wardrobe.wear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return wardrobe.wornId; }, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
+    group, motion, breed, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, get loaded() { return fur.n; }, get strands() { return wanted; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
@@ -274,13 +287,13 @@ export async function loadDog(renderer, base, signal, level = 0) {
       if (shown < wanted) dog.setStrands(Math.min(wanted, Math.ceil(shown * Math.exp(dt * 1.2)))); else if (shown > wanted) dog.setStrands(Math.max(wanted, Math.floor(shown * Math.exp(dt * -4))));
       motion.update(dt); poses.set(motion.now); poses.set(motion.late, NB * 12); boneTexture.needsUpdate = true; U.uTime.value = motion.time; U.uBreath.value = (motion.breath - 0.25) * 0.115 * (1 - motion.walk * 0.5); // 걸을 때 숨이 빨라지므로, 폭까지 그대로면 옷이 통통 튀어 보인다
       U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = Math.min(1, motion.walk * 1.5); wardrobe.pose(motion);
-      const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); tongue.set(motion.tongue, motion.curl, motion.now.subarray(jaw, jaw + 12));
+      const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); headwear.follow(rigid.matrix); footwear.follow(motion.now); tongue.set(motion.tongue, motion.curl, motion.now.subarray(jaw, jaw + 12));
       U.uPixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
       const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(caster, cam); renderer.setRenderTarget(old); wardrobe.veil(renderer, camera);
     },
     dispose() {
       for (const o of [group, caster]) o.traverse(x => { x.geometry?.dispose(); x.material?.dispose(); });
-      U.uPts.value.dispose(); wardrobe.dispose(); boneTexture.dispose(); Object.values(mats).forEach(m => m.dispose()); rt.depthTexture.dispose(); rt.dispose();
+      U.uPts.value.dispose(); wardrobe.dispose(); headwear.dispose(); footwear.dispose(); boneTexture.dispose(); Object.values(mats).forEach(m => m.dispose()); rt.depthTexture.dispose(); rt.dispose();
     },
   };
   dog.setLevel(level); if (meta.breed) setFit(); return dog;
