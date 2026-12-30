@@ -55,9 +55,10 @@ async function fetchMade(productId: string): Promise<MadeClothes | null> {
   return answer;
 }
 
-/** 미리 만들어 둔 3D 옷이 있는 상품들. 목록을 못 읽으면 비어 있다. */
+/** 미리 만들어 둔 3D 옷이 있는 상품들. 첫 화면의 옷 목록에 쓰여서 모자와 신발은 뺀다. 목록을 못 읽으면 비어 있다. */
 export async function fetchPreparedIds(): Promise<string[]> {
-  return Object.keys(await readJson<Record<string, ColorEntry[]>>(`${FOLDER}index.json`).catch(() => ({})));
+  const index = await readJson<Record<string, ColorEntry[]>>(`${FOLDER}index.json`).catch(() => ({}));
+  return Object.entries(index).filter(([, [first]]) => !/^(head|foot)wear-/.test(first.folder)).map(([productId]) => productId);
 }
 
 async function fetchPrepared(productId: string): Promise<ProductCloth[]> {

@@ -1,0 +1,34 @@
+{
+  "productId": "50a9ccd0-68f3-51ad-bdb2-e69cdbe70bc5",
+  "name": "러프웨어 그립 트렉스 반려견 신발",
+  "color": "Obsidian Black",
+  "footwear": "trex-black",
+  "sizes": [
+    {
+      "sizeLabel": "1.5in"
+    },
+    {
+      "sizeLabel": "1.75in"
+    },
+    {
+      "sizeLabel": "2.0in"
+    },
+    {
+      "sizeLabel": "2.25in"
+    },
+    {
+      "sizeLabel": "2.5in"
+    },
+    {
+      "sizeLabel": "2.75in"
+    },
+    {
+      "sizeLabel": "3.0in"
+    },
+    {
+      "sizeLabel": "3.25in"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

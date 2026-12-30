@@ -3,6 +3,8 @@ import type { KINDS } from "./clothes/kinds";
 /** 옷의 실제 치수 한 줄(cm). 둘레는 단면이 아니라 한 바퀴 길이다. 표에 없는 값은 비우거나 null */
 export type ClothSize = {
   sizeLabel: string;
+  /** 옵션마다 모양이 다른 모자일 때 그 옵션의 headwear id */
+  headwear?: string;
   neckCm: number;
   /** 판초처럼 몸을 감싸지 않는 옷에는 없다. */
   chestCm: number | null;
@@ -55,6 +57,10 @@ export type ClothItem = {
   productId: string;
   name: string;
   color: string;
+  /** 모자면 headwear/items.js의 id. 머리에 맞춰 만들므로 sizes에는 이름만 적고 아래 값은 쓰지 않는다. */
+  headwear?: string;
+  /** 신발이면 footwear/items.js의 id. 발에 맞춰 만들므로 headwear와 같이 sizes에는 이름만 적는다. */
+  footwear?: string;
   /** 옷의 종류(패딩 조끼, 니트, 후드티…). 적으면 아래 값은 종류의 기본값(clothes/kinds.js)과 다른 것만 적어도 된다. */
   kind?: keyof typeof KINDS;
   /** 옷의 틀. 여기에 없는 종류는 3D로 입히지 못한다. kind가 있으면 비워도 된다. */

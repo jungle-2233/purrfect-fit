@@ -139,3 +139,30 @@ test("3D 색상이 여러 개여도 사이즈만 파는 상품의 [품절] M을 
   assert.equal(hasSaleColors(colored), true);
   assert.equal(isSizeSoldOut(colored, first, "M"), true);
 });
+
+test("신발처럼 S·M·L이 아닌 사이즈도 색상별로 고르고 담는다", () => {
+  for (const names of [["S", "XL"], ["FREE"], ["1.5in", "2in"]]) {
+    const item = detail([first, second].flatMap(color => names.map(size => `${color} ${size}`)));
+    assert.equal(hasSaleColors(item), true);
+    for (const size of names) {
+      assert.equal(wornOption(item, second, size), `${second} ${size}`);
+      assert.deepEqual(saleColors(item, size), [first, second]);
+      assert.deepEqual(splitSelection(`${first} ${size}`), { color: first, size });
+    }
+    const [, sizes] = optionGroups(item, { color: first });
+    assert.deepEqual(sizes.buttons.map(b => [b.value, b.status]), names.map(size => [size, ""]));
+  }
+});
+
+test("옵션 이름 뒤에 판매처 번호가 붙어 있으면 그 이름 그대로 담는다", () => {
+  const item = detail([`${first} M (813150150)`, `${second} M (813150149)`, `${second} 2P`]);
+  assert.equal(hasSaleColors(item), true);
+  assert.equal(wornOption(item, second, "M"), `${second} M (813150149)`);
+  assert.equal(wornOption(item, second, "2P"), `${second} 2P`);
+  assert.equal(wornOption(item, first, "2P"), "");
+  assert.deepEqual(splitSelection(`${first} M (813150150)`), { color: first, size: "M" });
+  assert.deepEqual(saleColors(item, "M"), [first, second]);
+  item.options[1].stock = 0;
+  assert.equal(isSizeSoldOut(item, second, "M"), true);
+  assert.equal(isSizeSoldOut(item, first, "M"), false);
+});
