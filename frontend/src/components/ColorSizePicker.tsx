@@ -12,7 +12,7 @@ type Props = {
   quantity?: number;
   lines?: CartLine[];
   fixedSize?: string;
-  /** 아직 아무것도 고르지 않았을 때 골라 둘 사이즈 */
+  /** 아직 아무것도 고르지 않았을 때 골라 둘 사이즈. 고른 것을 해제하면 onSelect("", "")로 알리니, 그 뒤에는 넘기지 않는다. */
   initialSize?: string;
   /** 사이즈 버튼과 같은 줄에 놓을 버튼 */
   children?: ReactNode;
@@ -37,7 +37,10 @@ export function ColorSizePicker({ item, choice, onSelect, quantity, lines, fixed
                   if (option) {
                     setPartial(null);
                     onSelect(option.optionId, option.name);
-                  } else setPartial(pressed ? null : next);
+                  } else {
+                    setPartial(pressed ? null : next);
+                    if (pressed && initialSize) onSelect("", "");
+                  }
                 }}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-surface-muted px-3 text-[14px] text-foreground enabled:hover:bg-brand-soft enabled:aria-pressed:bg-brand enabled:aria-pressed:text-white disabled:cursor-not-allowed disabled:opacity-50">
                 {hex && <span aria-hidden className={`size-3.5 rounded-full border ${pressed ? "border-white/70" : "border-black/10"}`} style={{ backgroundColor: hex }} />}

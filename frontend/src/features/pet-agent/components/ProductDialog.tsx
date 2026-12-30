@@ -46,14 +46,14 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
   const initialOption = item.options.find(({ sizeId, stock }) =>
     stock > 0 && (item.options.length === 1 || (sizeId !== null && sizeId === initialSizeId)));
   const option = pickedOption ?? (needsColor ? undefined : initialOption);
-  // 색상도 골라야 하는 상품은 사이즈만 골라 둔다.
-  const initialSize = needsColor ? splitSelection(initialOption?.name).size : undefined;
+  // 색상도 골라야 하는 상품은 사이즈만 골라 둔다. 해제한 뒤(picked가 "")에는 다시 골라 두지 않는다.
+  const initialSize = needsColor && picked === null ? splitSelection(initialOption?.name).size : undefined;
   const variant = needsColor ? option?.name.match(/^(.+) ([SML])$/) : null;
   const { add, ready, pending, error } = useQuickAdd(item.productId, option?.name ?? "");
   const { showAdded } = useCartDialog();
   const { title, points, note, link, role } = conclusion;
   const label = item.soldOut ? "지금은 품절이에요"
-    : !option && needsColor ? (initialSize && picked === null ? "색상을 골라 주세요" : "색상과 사이즈를 골라 주세요")
+    : !option && needsColor ? (initialSize ? "색상을 골라 주세요" : "색상과 사이즈를 골라 주세요")
     : !option ? `${item.option}${isSized ? "를" : "을"} 골라 주세요`
     : `${isSized ? `${option.name} 사이즈 ` : ""}담기 · ${won(item.unitPrice + option.extraPrice)}`;
 
