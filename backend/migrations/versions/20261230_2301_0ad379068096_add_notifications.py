@@ -1,16 +1,16 @@
 """add notifications
 
-Revision ID: 7739f91cd115
-Revises: d5c095b0f6fb
-Create Date: 2026-12-30 21:45:41.691995
+Revision ID: 0ad379068096
+Revises: b6327af2d497
+Create Date: 2026-12-30 23:01:54.984246
 
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = '7739f91cd115'
-down_revision = 'd5c095b0f6fb'
+revision = '0ad379068096'
+down_revision = 'b6327af2d497'
 branch_labels = None
 depends_on = None
 
