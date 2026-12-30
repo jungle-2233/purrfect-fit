@@ -2,9 +2,22 @@ import type { ProductDetail } from "@/entities/product/api";
 import type { ProductSizeVerdict, SizeVerdict } from "@/entities/product/sizeVerdict";
 
 /** short: 옷 카드에 넣는 한 줄. 예: "M이 가장 가깝지만 가슴이 8cm 남아요" */
-export type SizeText = { title: string; reason: string | null; short: string };
+export type SizeText = { title: string; reason: string | null; short: string; badge?: SizeBadge };
 
-/** 상품 전체 추천과 독립적으로, 실제 입힌 사이즈의 판정만 안내한다. */
+/** 상품 카드의 짧은 판정. 예: "M 조금 커요" */
+export type SizeBadge = { isSafe: boolean; text: string };
+
+/** 카드에 쓰는 한마디. 전체 판정을 정한 부위로 말하고, 가슴이면 부위 이름을 뺀다. */
+function shortVerdict(size: SizeVerdict): string {
+  if (size.verdict === "fit") return "잘 맞아요";
+  const part = (["chest", "neck", "back"] as const).find(key => size[key].verdict === size.verdict && size[key].slackCm !== null);
+  if (size.verdict === "unknown" || !part) return "확인 필요";
+  const isSmall = size[part].slackCm! <= 5; // reasonOf와 같은 기준
+  const word = part === "back" ? (isSmall ? "짧아요" : "길어요") : isSmall ? "작아요" : "커요";
+  return [{ chest: "", neck: "목이", back: "등이" }[part], size.verdict === "ambiguous" && "조금", word].filter(Boolean).join(" ");
+}
+
+/** 상품 전체 추천과 독립적으로, 한 사이즈의 판정만 안내한다. */
 export function fittingText(result: ProductSizeVerdict, label: string, chest?: number | null, previous = false): SizeText | null {
   const size = result.sizes.find(s => s.sizeLabel === label);
   if (!size) return null;
@@ -13,7 +26,15 @@ export function fittingText(result: ProductSizeVerdict, label: string, chest?: n
   const basis = chest ? `${previous ? "이전 " : ""}가슴 ${chest}cm` : null;
   const slack = size.chest.slackCm;
   const reason = slack == null ? null : slack < 0 ? `가슴 ${-slack}cm 부족` : `가슴 여유 ${slack}cm`;
-  return { title, reason, short: [basis, title, reason].filter(Boolean).join(" · ") };
+  return {
+    title, reason, short: [basis, title, reason].filter(Boolean).join(" · "),
+    // 체중이 변하기 전 치수로 한 임시 판정은 맞는지 말하지 않는다. 다시 재 달라는 안내는 ProfileChangeCard가 한 번만 한다
+    badge: {
+      isSafe: size.verdict === "fit" && !previous,
+      // 줄이 바뀌어도 "조금 커요" 같은 판정이 중간에서 나뉘지 않게 띄어쓰기를 줄바꿈 없는 공백으로 바꾼다
+      text: previous && reason ? `${label} · ${reason}` : `${label} ${shortVerdict(size)}`.replaceAll(" ", "\u00a0"),
+    },
+  };
 }
 
 const PARTS = [

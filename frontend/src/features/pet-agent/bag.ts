@@ -1,6 +1,7 @@
 import type { ProductOption, PurchaseProduct } from "@/entities/product/api";
 import type { CartLine } from "@/entities/cart/types";
 import type { ClothStatus } from "./try-on/api";
+import { plainName, splitSelection } from "@/entities/product/wornOption";
 import type { ShoppingProduct } from "./types";
 
 type Result = { recommended: ShoppingProduct[]; needsCheck: ShoppingProduct[] };
@@ -44,6 +45,24 @@ export function checkedOption(options: ProductOption[], sizeId: string | null, p
   return sizeId ? optionToAdd(options, sizeId) : null;
 }
 
+type SizedProduct = Pick<PurchaseProduct, "options"> & { sizes: { sizeId: string; sizeLabel: string }[] };
+
+/** 옵션의 사이즈 이름. 사이즈표에 없으면 옵션 이름에 적힌 사이즈, 그것도 없으면 옵션 이름 */
+export function sizeLabelOf({ sizes }: SizedProduct, option: ProductOption): string {
+  const name = plainName(option.name);
+  return sizes.find(({ sizeId }) => sizeId === option.sizeId)?.sizeLabel ?? splitSelection(name).size ?? name;
+}
+
+/** 입혀 보거나 카드에서 직접 고른 사이즈(label)로 담을 옵션. 그 사이즈를 살 수 없으면 다른 사이즈를 대신 담지 않고 null */
+export function sizedOption(product: SizedProduct, sizeId: string | null, label?: string, pickedId?: string): ProductOption | null {
+  const { options, sizes } = product;
+  const option = checkedOption(options, sizeId, pickedId);
+  if (!label || options.length === 1 || (option && sizeLabelOf(product, option) === label)) return option;
+  const matches = options.filter(one => sizeLabelOf(product, one) === label);
+  if (!matches.length && !sizes.length) return option; // 사이즈표가 없는 옷은 3D 사이즈가 예시라서 따르지 않는다
+  return matches.length === 1 && matches[0].stock > 0 ? matches[0] : null;
+}
+
 /** 담아 둔 금액에 고른 상품을 더했을 때 무료배송까지 남은 금액과 채운 비율 */
 export function bagTotal(inCart: number, chosen: Pick<ShoppingProduct, "price">[], freeShipping: number) {
   const picked = chosen.reduce((sum, { price }) => sum + price, 0);
@@ -71,9 +90,25 @@ export function previewOf(category: string): "wear" | "eat" | null {
   return ["food", "snack", "health"].includes(category) ? "eat" : null;
 }
 
-/** 입혀보기 버튼의 글자. 3D 옷이 없으면 null이라 버튼을 숨긴다. 아직 확인하지 못했으면 눌러 볼 수 있게 둔다. */
+/** 옷 사진에 붙는 글자. 3D 옷이 없으면 null이라 고르기만 한다. 아직 확인하지 못했으면 입혀 볼 수 있게 둔다. */
 export function wearLabel(isOn: boolean, status?: ClothStatus): string | null {
-  if (isOn) return "벗기기";
+  if (isOn) return "입는 중";
   if (status === "none") return null;
-  return status === "making" ? "3D 준비 중" : "입혀보기";
+  return status === "making" ? "3D 준비 중" : "";
+}
+
+/**
+ * 카드를 눌렀을 때 할 일. 고르면서 바로 입히거나 먹이고, 다시 누르면 푼다.
+ * 처음에 자동으로 골라 둔 옷처럼 고른 옷을 하나도 입지 않았으면(canWearPicked) 풀지 않고 입힌다.
+ */
+export function cardTap({ isPicked, isOn, canPreview, canWearPicked }: Record<"isPicked" | "isOn" | "canPreview" | "canWearPicked", boolean>) {
+  if (!isPicked) return { pick: true, preview: canPreview && !isOn };
+  if (canPreview && canWearPicked) return { pick: false, preview: true };
+  return { pick: true, preview: isOn };
+}
+
+/** 입던 옷의 선택을 풀면 대신 입힐 옷: 남은 옷 중 마지막에 누른 옷 */
+export function nextWorn(clothes: string[], tapped: string[], removed: string) {
+  const left = clothes.filter(id => id !== removed);
+  return tapped.findLast(id => left.includes(id)) ?? left.at(-1) ?? null;
 }

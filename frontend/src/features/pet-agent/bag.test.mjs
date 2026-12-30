@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { bagPickedPrices, bagTotal, checkedOption, firstPicks, optionToAdd, pickable, picksOption, previewOf, wearLabel } from "./bag.ts";
+
+const src = new URL("../../", import.meta.url);
+registerHooks({ resolve: (name, context, next) => next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name, context) });
+const { bagPickedPrices, bagTotal, cardTap, checkedOption, firstPicks, nextWorn, optionToAdd, pickable, picksOption, previewOf, sizedOption, wearLabel } = await import("./bag.ts");
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -89,9 +93,9 @@ test("옷은 입혀 보고, 먹는 상품은 먹여 보고, 나머지는 상세�
   assert.deepEqual(["clothes", "food", "snack", "health", "outdoor"].map(previewOf), ["wear", "eat", "eat", "eat", null]);
 });
 
-test("3D 옷이 없으면 입혀보기를 숨기고, 만드는 중이면 준비 중으로 알리고, 모르면 눌러 볼 수 있게 둔다", () => {
-  assert.deepEqual(["ready", "making", "none", undefined].map((status) => wearLabel(false, status)), ["입혀보기", "3D 준비 중", null, "입혀보기"]);
-  assert.equal(wearLabel(true, "none"), "벗기기");
+test("3D 옷이 없으면 고르기만 하고, 만드는 중이면 준비 중으로 알리고, 모르면 입혀 볼 수 있게 둔다", () => {
+  assert.deepEqual(["ready", "making", "none", undefined].map((status) => wearLabel(false, status)), ["", "3D 준비 중", null, ""]);
+  assert.equal(wearLabel(true, "none"), "입는 중");
 });
 
 test("직접 고른 착용 옵션만 담고 색상 누락이나 품절이면 대체하지 않는다", () => {
@@ -118,4 +122,38 @@ test("색상을 고른 옷과 추천 사료, 확인 후 선택한 간식은 각�
     optionToAdd(options[productId], size.recommendedSizeId, selections.get(productId))?.optionId);
   assert.deepEqual(chosen, ["블루 M", "1kg", "70g"]);
   assert.equal(optionToAdd(options.coat, "m", ""), null);
+});
+
+test("카드를 누르면 고르면서 입히고, 다시 누르면 푼다", () => {
+  const tap = (isPicked, isOn, { canPreview = true, canWearPicked = false } = {}) => cardTap({ isPicked, isOn, canPreview, canWearPicked });
+  assert.deepEqual(tap(false, false), { pick: true, preview: true });
+  assert.deepEqual(tap(true, true), { pick: true, preview: true });
+  assert.deepEqual(tap(true, false), { pick: true, preview: false }); // 다른 옷을 입고 있으면 선택만 푼다
+  assert.deepEqual(tap(true, false, { canWearPicked: true }), { pick: false, preview: true }); // 자동으로 골라 둔 옷은 입힌다
+  assert.deepEqual(tap(false, true), { pick: true, preview: false }); // 이미 입은 옷은 고르기만 한다
+  assert.deepEqual(tap(false, false, { canPreview: false }), { pick: true, preview: false });
+  assert.deepEqual(tap(true, false, { canPreview: false, canWearPicked: true }), { pick: true, preview: false }); // 입힐 수 없으면 푼다
+});
+
+test("입던 옷을 풀면 남은 옷 중 마지막에 누른 옷을 입힌다", () => {
+  assert.equal(nextWorn(["a", "b", "c"], ["b", "a", "c"], "c"), "a");
+  assert.equal(nextWorn(["a", "c"], ["c"], "c"), "a"); // 자동으로 골라 둔 옷
+  assert.equal(nextWorn(["c"], ["a", "c"], "c"), null);
+});
+
+test("입어 본 사이즈로 담고, 그 사이즈를 살 수 없으면 추천 사이즈를 대신 담지 않는다", () => {
+  const sizes = ["s", "m", "l"].map(sizeId => ({ sizeId, sizeLabel: sizeId.toUpperCase() }));
+  const coat = { sizes, options: [option("[품절] S", "s", 0), option("M (3kg)", "m"), option("L (5kg)", "l")] };
+  assert.equal(sizedOption(coat, "m")?.name, "M (3kg)");
+  assert.equal(sizedOption(coat, "m", "L")?.name, "L (5kg)");
+  assert.equal(sizedOption(coat, "m", "S"), null);
+  assert.equal(sizedOption(coat, "m", "XL"), null);
+  assert.equal(sizedOption(coat, null), null); // 확인이 필요한 옷은 고르기 전에 정하지 않는다
+  assert.equal(sizedOption(coat, null, "M", "L (5kg)")?.name, "M (3kg)"); // 카드에서 L을 고른 뒤 M을 입혔다
+  const colors = { sizes, options: [option("블랙 M", "m"), option("화이트 M", "m")] };
+  assert.equal(sizedOption(colors, null, "M", "화이트 M")?.name, "화이트 M");
+  const shoes = { sizes, options: [option("레드 도트 S (813150149)", null), option("레드 도트 M (813150150)", null)] };
+  assert.equal(sizedOption(shoes, null, "M")?.name, "레드 도트 M (813150150)");
+  assert.equal(sizedOption({ sizes: [], options: [option("소", null), option("대", null)] }, null, "M", "대")?.name, "대");
+  assert.equal(sizedOption({ sizes: [], options: [option("단품", null)] }, null, "L")?.name, "단품");
 });
