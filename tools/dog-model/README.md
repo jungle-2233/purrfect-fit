@@ -50,14 +50,14 @@ python src/build.py 0.385 ../../frontend/public/dogs/curly-white 70000 420000
 
 ```bash
 uv venv --python 3.14
-uv pip install -r requirements.txt
+uv pip install --index-strategy unsafe-best-match -r requirements.txt
 uv pip install --no-deps -e .
 ```
 
 패키지를 바꿀 때는 `pyproject.toml`을 고치고 목록을 다시 만든다.
 
 ```bash
-uv pip compile pyproject.toml -o requirements.txt --universal --python-version 3.14 --index https://download.pytorch.org/whl/cpu --emit-index-url
+uv pip compile pyproject.toml -o requirements.txt --universal --python-version 3.14 --index https://download.pytorch.org/whl/cpu --emit-index-url --index-strategy unsafe-best-match
 ```
 
 ### 명령어로 쓰기

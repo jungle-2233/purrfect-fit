@@ -3,7 +3,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /bin/
 ENV UV_PYTHON_DOWNLOADS=0 UV_NO_CACHE=1 UV_SYSTEM_PYTHON=1
 WORKDIR /app
 COPY requirements.txt ./
-RUN uv pip install -r requirements.txt
+RUN uv pip install --index-strategy unsafe-best-match -r requirements.txt
 COPY pyproject.toml ./
 COPY src/dog_look ./src/dog_look
 COPY src/dog_maker ./src/dog_maker
