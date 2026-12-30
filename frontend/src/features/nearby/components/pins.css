@@ -1,0 +1,38 @@
+.nearby-pins {
+  display: flex;
+  gap: 4px;
+}
+
+.nearby-pin {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2px solid white;
+  border-radius: 50% 50% 50% 8px;
+  background: var(--brand);
+  box-shadow: 0 3px 8px #36251f42;
+  color: white;
+  cursor: pointer;
+  font: 700 14px/1 var(--font-sans);
+}
+.nearby-pin:hover,
+.nearby-pin:focus-visible,
+.nearby-pin[aria-pressed="true"] {
+  background: var(--safe);
+  transform: scale(1.18);
+  outline: 3px solid #ffffffa8;
+}
+
+@media (max-width: 767px) {
+  .nearby-pin {
+    width: 25px;
+    height: 25px;
+    border-width: 1.5px;
+    font-size: 12px;
+  }
+
+  .nearby-pin[aria-pressed="true"] {
+    transform: scale(1.32);
+  }
+}
