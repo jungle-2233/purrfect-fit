@@ -97,3 +97,23 @@ test("할 일은 모르는 항목도 빠뜨리지 않는다", () => {
   assert.deepEqual(todos.map((todo) => todo.missing), [["주소", "새 항목"], ["영업시간"], ["객실"]]);
   assert.equal(servicesLabel(["grooming"]), "메뉴 · 요금");
 });
+
+test("사진에서 읽은 초안은 못 읽은 칸을 채워야 저장할 수 있다", () => {
+  const draft = {
+    serviceType: "hotel", name: "스탠다드", price: null, durationMinutes: null, extraOptions: [],
+    weightPricing: [
+      { label: "소형견", overKg: null, maxKg: 5, price: 35000, durationMinutes: null },
+      { label: "중형견", overKg: 5, maxKg: null, price: null, durationMinutes: null },
+    ],
+  };
+  const form = toServiceForm("hotel", draft);
+  assert.equal(form.isActive, true);
+  assert.deepEqual(form.bands.map((band) => [band.label, band.maxKg, band.price]), [["소형견", "5", "35000"], ["중형견", "", ""]]);
+  assert.match(toServiceInput(form).error, /객실 수/);
+  assert.match(toServiceInput({ ...form, capacity: "3" }).error, /2번째 체중 구간의 가격/);
+  const filled = { ...form, capacity: "3", bands: [form.bands[0], { ...form.bands[1], price: "45000" }] };
+  assert.deepEqual(toServiceInput(filled).input.weightPricing, [
+    { overKg: null, maxKg: 5, price: 35000, durationMinutes: null },
+    { overKg: 5, maxKg: null, price: 45000, durationMinutes: null },
+  ]);
+});
