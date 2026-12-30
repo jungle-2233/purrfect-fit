@@ -476,11 +476,13 @@ def dog_bin(dog_id: uuid.UUID) -> Response:
 
 @app.get("/health")
 def health() -> dict[str, str | int | bool | None]:
-    """version, isReady, device: GPU 서버의 것을 지금 서버가 보고 맡길지 정한다. commit: GPU 서버가 지금 서버를 보고 같은 코드로 맞춘다"""
+    """version, isReady, device: GPU 서버의 것을 지금 서버가 보고 맡길지 정한다. commit: GPU 서버가 지금 서버를 보고 같은 코드로 맞춘다.
+    isBroken: GPU 서버가 이것을 보고 스스로 다시 켠다"""
     return {
         "status": "ok",
         "version": VERSION,
         "isReady": is_ready.is_set() and not is_broken,
+        "isBroken": is_broken,
         "device": DEVICE,
         "commit": os.environ.get("DOG_COMMIT") or None,
         "isGpuServerUsed": bool(gpu and gpu.is_up),
