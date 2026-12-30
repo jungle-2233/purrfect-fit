@@ -2176,7 +2176,7 @@ def test_product_detail_close_fit_counts_other_dogs_even_without_review_text(
     candidate = SimpleNamespace(product_id=product.id, name=product.name)
     result = SimpleNamespace(recommended=[candidate], needs_check=[])
     context = SimpleNamespace(user_id=db.get(Pet, pet_id).user_id, pet_id=pet_id)
-    turn = SimpleNamespace(answer=SimpleNamespace(result=result), context=context)
+    turn = SimpleNamespace(answer=SimpleNamespace(result=result), context=context, detail_ids=set())
     ctx = SimpleNamespace(deps=turn)
     assert asyncio.run(agent.product_detail(ctx, 0, include_reviews=True))["close_fit"] is None
 
@@ -2211,8 +2211,9 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
         size=SimpleNamespace(recommended_size_label="M", availability="available"),
     )
     result = SimpleNamespace(recommended=[candidate], needs_check=[], excluded=[])
-    turn = SimpleNamespace(answer=SimpleNamespace(result=result))
+    turn = SimpleNamespace(answer=SimpleNamespace(result=result), detail_ids=set())
     detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), index))
+    assert turn.detail_ids == ({item.product_id} if index == 0 else set())
     assert calls == ([item.product_id] if index == 0 else [])
     assert (detail.get("raw_materials") == "면") == (index == 0)
     assert "reviews" not in detail

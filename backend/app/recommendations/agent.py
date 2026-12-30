@@ -49,6 +49,7 @@ from app.recommendations.prompts import turn_prompt as _turn_prompt
 from app.recommendations.schemas import (
     ChatSessionView,
     EvaluatedProductView,
+    PanelTarget,
     RecommendationResultView,
     Replacement,
     SessionMeasurements,
@@ -103,6 +104,7 @@ MAX_REVIEW_EXAMPLES = 3
 @dataclass
 class TurnDraft:
     reply: str
+    searched_key: str | None = field(default=None, kw_only=True)
     conditions: list[str] = field(default_factory=list)
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
@@ -162,6 +164,7 @@ class ShoppingTurn:
     search: ItemSearch = field(init=False)
     items: dict[str, ItemSearch] = field(default_factory=dict)
     separate_items: bool = False
+    detail_ids: set[UUID] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.search = ItemSearch(self.previous)
@@ -337,6 +340,7 @@ def record_pet_changes(
     turn.search.answer = None
     turn.search.candidates.clear()
     turn.items.clear()
+    turn.detail_ids.clear()
     return {
         "applied": [c.model_dump(include={"kind", "name", "value"}, exclude_none=True)
                      for c in verified],
@@ -839,6 +843,7 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
     if search is None:
         search = ItemSearch(SearchState(ingredient_limits=_shared_limits(turn)))
 
+    turn.detail_ids.clear()
     observation = await _search_one(turn, search, request)
     if quote:
         turn.items[quote] = search
@@ -939,6 +944,7 @@ async def product_detail(
     )
     if not detail or detail.product_id != item.product_id:
         return {"error": "현재 상품 상세를 확인할 수 없어요."}
+    turn.detail_ids.add(item.product_id)
     description = "\n".join(
         block.text.strip() for block in detail.description or []
         if block.type == "text" and block.text.strip()
@@ -1038,6 +1044,7 @@ def _finish_items(
     ) or "품목별로 확인했어요."
     return TurnDraft(
         reply, result=result, asked_chest=pending is not None, previous_chest_cm=previous_chest,
+        searched_key="all" if len(turn.items) > 1 else journey.active_key,
     )
 
 
@@ -1436,6 +1443,9 @@ async def run_shopping_turn(
     output, conversation = await _run_shopper(chat, turn, pet, known, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
     response = await _build_turn_response(chat, turn, journey, answer)
+    response.panel_target = _panel_target(
+        response.table, output, answer.searched_key, turn.detail_ids,
+    )
     await _save_shopping_turn(chat, source_id, turn, journey, answer, conversation)
 
     elapsed = monotonic() - started
@@ -1561,6 +1571,7 @@ async def _apply_shopping_answer(
             if previous.scope and previous.scope.category_filter == state.scope.category_filter
             else None,
         )
+        answer.searched_key = journey.active_key
     if not turn.stock and not output.safety:
         correction = turn.allergy_correction
         pet, name = turn.context.session_pet, output.corrected_allergy_quote
@@ -1613,6 +1624,34 @@ def _describe_allergy_result(
         parts.append(_CHEST_QUESTION)
     answer.reply = "\n".join(parts)
     answer.quick_replies = []
+
+
+def _panel_target(
+    table: list[ShoppingRow], output: ShoppingAnswer, searched_key: str | None,
+    detail_ids: set[UUID] | None = None,
+) -> PanelTarget | None:
+    """이번 턴에 확정한 행 또는 유일하게 식별되는 표시 대상만 전달한다."""
+    rows = [row for row in table if row.key != "stock"]
+    if not rows or output.safety or output.stock_action:
+        return None
+    hint = output.panel_target
+    if searched_key == "all" or hint == "전체":
+        return PanelTarget(key="all")
+
+    if searched_key:
+        rows = [row for row in rows if row.key == searched_key]
+    matches = [
+        PanelTarget(key=row.key, product_id=card.product_id)
+        for row in rows for card in row.cards
+        if card.bucket != "excluded" and (
+            card.name == hint or (not hint and detail_ids == {card.product_id})
+        )
+    ]
+    if len(matches) == 1:
+        return matches[0]
+
+    targets = [row for row in rows if searched_key or row.label == hint]
+    return PanelTarget(key=targets[0].key) if len(targets) == 1 else None
 
 
 async def _build_turn_response(
