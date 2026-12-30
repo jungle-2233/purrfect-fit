@@ -105,7 +105,7 @@ class SeedProduct(SeedRow):
     raw_ingredients: Text | None = None
     raw_materials: str | None
     is_stretchy: StrictBool | None = None
-    size_measure_type: Literal["garment"] | None = None
+    size_measure_type: Literal["garment", "body"] | None = None
     is_poncho: StrictBool = Field(default=False, exclude=True)
     description: list[Description] = Field(min_length=1, max_length=30)
     sizes: list[Size]
@@ -145,12 +145,17 @@ class SeedProduct(SeedRow):
                 )
         if not self.sizes:
             return self
+        # 하네스 표는 두를 수 있는 목과 가슴 범위라 강아지 몸과 바로 견준다
+        is_harness = self.category == "outdoor" and "harness" in self.tags
         for size in self.sizes:
-            if size.back_cm is None:
+            if size.back_cm is None and not is_harness:
                 raise ValueError(f"{size.size_label}: 등길이가 필요합니다.")
             if size.chest_cm is None and not self.is_poncho:
                 raise ValueError(f"{size.size_label}: 일반 의류는 가슴둘레가 필요합니다.")
-        self.size_measure_type = "garment"
+        measure_type = "body" if is_harness else "garment"
+        if self.size_measure_type not in (None, measure_type):
+            raise ValueError(f"이 상품의 sizeMeasureType은 {measure_type}이어야 합니다.")
+        self.size_measure_type = measure_type
         return self
 
     @field_validator("source_image_path")

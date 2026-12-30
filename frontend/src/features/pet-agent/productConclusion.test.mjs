@@ -47,6 +47,18 @@ test("추천 사이즈나 애매한 옷의 가장 가까운 사이즈만 미리 
   assert.equal(defaultSizeId(judged("unknown")), null);
 });
 
+test("하네스는 여유 대신 판매자가 안내한 몸 치수 범위로 말한다", () => {
+  const range = (id, verdict) => ({ sizeId: id, sizeLabel: id.toUpperCase(), verdict, neck: { verdict, slackCm: null }, chest: { verdict: "fit", slackCm: null }, back: { verdict: "unknown", slackCm: null } });
+  const harness = { ...item, category: "산책·외출", sizeMeasureType: "body" };
+  const fit = judged("fit", { recommendedSizeId: "s", sizes: [range("s", "fit"), range("m", "unfit")] });
+  assert.equal(sizeConclusion(fit, harness, dog, null).points[0].text, "판매자가 안내한 몸 치수 범위 안이에요");
+  assert.equal(sizeConclusion(fit, harness, dog, "m").points[0].text, "목둘레가 판매자 안내 범위를 벗어나요");
+  const none = sizeConclusion(judged("unfit", { sizes: [range("m", "unfit")] }), harness, dog, null);
+  assert.deepEqual([none.title[1], none.points[0].text], ["안 맞아요", "판매자가 안내한 몸 치수 범위에 드는 사이즈가 없어요."]);
+  const both = sizeConclusion(judged("unknown", { sizes: [range("s", "fit"), range("m", "fit")] }), harness, dog, null);
+  assert.equal(both.title[1], "맞는 사이즈가 여러 개예요");
+});
+
 test("맞는 사이즈가 없거나, 모르거나, 품절이면 맞는다고만 하지 않는다", () => {
   const none = sizeConclusion(judged("unfit", { closestSizeId: "l" }), item, dog, null);
   assert.equal(none.title[1], "안 맞아요");

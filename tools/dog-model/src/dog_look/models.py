@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
 from functools import cache, wraps
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -25,6 +26,8 @@ from transformers import (
     Sam2Processor,
     VitPoseForPoseEstimation,
 )
+
+from .gpu import DEVICE, run
 
 # 모델이 바뀌어 결과가 달라지지 않게 버전을 고정한다
 DETECT = ("PekingU/rtdetr_r50vd", "df939e661d8c52e80608d1ec566561aabd25a4e7")
@@ -80,7 +83,7 @@ def _load_once(kind: str):
         "match": (AutoModel, AutoProcessor, MATCH),
     }[kind]
     return (
-        model.from_pretrained(name, revision=revision).eval(),
+        model.from_pretrained(name, revision=revision).eval().to(DEVICE),
         processor.from_pretrained(name, revision=revision),
     )
 
@@ -171,14 +174,16 @@ def find_dog(image: Image.Image) -> Dog | None:
     """가장 크게 나온 강아지 한 마리를 찾아 오려내고 관절을 찾는다. 없으면 None"""
     model, processor = _load("detect")
     use_idle_cores()
+    size = {"height": DETECT_SIDE, "width": DETECT_SIDE}
+    pixels = processor(images=image, size=size, return_tensors="pt")["pixel_values"]
+
+    def detect(pixels):
+        out = model(pixel_values=pixels)
+        return out.logits, out.pred_boxes
+
+    logits, boxes = run(detect, pixels)
     result = processor.post_process_object_detection(
-        model(
-            **processor(
-                images=image,
-                size={"height": DETECT_SIDE, "width": DETECT_SIDE},
-                return_tensors="pt",
-            )
-        ),
+        SimpleNamespace(logits=logits, pred_boxes=boxes),
         target_sizes=[(image.height, image.width)],
         threshold=FOUND,
     )[0]
@@ -255,8 +260,12 @@ def _cut_out(image: Image.Image, box: Sequence[float]) -> np.ndarray | None:
         input_boxes=[[[left - near[0], top - near[1], right - near[0], bottom - near[1]]]],
         return_tensors="pt",
     )
+
+    def segment(pixels, boxes):
+        return model(pixel_values=pixels, input_boxes=boxes, multimask_output=False).pred_masks
+
     masks = processor.post_process_masks(
-        model(**inputs, multimask_output=False).pred_masks, inputs["original_sizes"]
+        run(segment, inputs["pixel_values"], inputs["input_boxes"]), inputs["original_sizes"]
     )
     pieces, count = label(masks[0][0, 0].numpy() > 0)
     if not count:
@@ -279,14 +288,18 @@ def _joints(image: Image.Image, box: Sequence[float]) -> tuple[np.ndarray, np.nd
     model, processor = _load("pose")
     boxes = [np.array([[box[0], box[1], box[2] - box[0], box[3] - box[1]]])]
     inputs = processor(image, boxes=boxes, return_tensors="pt")
+
+    def look(pixels, kind):
+        return model(pixel_values=pixels, dataset_index=kind).heatmaps
+
+    heatmaps = run(look, inputs["pixel_values"], torch.tensor([ANIMAL_POSE]))
     pose = processor.post_process_pose_estimation(
-        model(**inputs, dataset_index=torch.tensor([ANIMAL_POSE])), boxes=boxes, threshold=0
+        SimpleNamespace(heatmaps=heatmaps), boxes=boxes, threshold=0
     )[0][0]
     return pose["keypoints"].numpy().copy(), pose["scores"].numpy()
 
 
-def _unit(found) -> np.ndarray:
-    found = getattr(found, "pooler_output", found)
+def _unit(found: torch.Tensor) -> np.ndarray:
     return torch.nn.functional.normalize(found, dim=-1).numpy()
 
 
@@ -298,7 +311,12 @@ def see_texts(texts: tuple[str, ...]) -> np.ndarray:
     sentences = [f"this is a photo of {text}." for text in texts]
     with _one_at_a_time:  # 문장을 나누는 도구는 여럿이 같이 쓰면 에러가 난다
         inputs = processor(text=sentences, padding="max_length", max_length=64, return_tensors="pt")
-    return _unit(model.get_text_features(**inputs))
+
+    def read(*values):
+        found = model.get_text_features(**dict(zip(inputs, values)))
+        return getattr(found, "pooler_output", found)
+
+    return _unit(run(read, *inputs.values()))
 
 
 @once
@@ -306,7 +324,12 @@ def see_texts(texts: tuple[str, ...]) -> np.ndarray:
 def see_image(image: Image.Image) -> np.ndarray:
     """설명과 견줄 수 있게 바꾼 사진. match_texts에 넣는다."""
     model, processor = _load("match")
-    return _unit(model.get_image_features(**processor(images=image, return_tensors="pt")))[0]
+
+    def look(pixels):
+        found = model.get_image_features(pixel_values=pixels)
+        return getattr(found, "pooler_output", found)
+
+    return _unit(run(look, processor(images=image, return_tensors="pt")["pixel_values"]))[0]
 
 
 def match_texts(view: np.ndarray, groups: Mapping[str, Sequence[str]]) -> dict[str, float]:

@@ -1,0 +1,185 @@
+{
+  "productId": "d964b07c-392f-51a8-87d5-2221fc47a69a",
+  "name": "슈퍼펫 코튼 하네스",
+  "color": "코랄",
+  "templateType": "harness",
+  "sizes": [
+    {
+      "sizeLabel": "XS",
+      "neckMinCm": 22,
+      "neckCm": 28,
+      "chestMinCm": 27,
+      "chestCm": 33,
+      "backCm": null,
+      "barCm": 8,
+      "strapMm": 15
+    },
+    {
+      "sizeLabel": "S",
+      "neckMinCm": 24,
+      "neckCm": 31,
+      "chestMinCm": 31,
+      "chestCm": 39,
+      "backCm": null,
+      "barCm": 9,
+      "strapMm": 15
+    },
+    {
+      "sizeLabel": "SM",
+      "neckMinCm": 30,
+      "neckCm": 40,
+      "chestMinCm": 39,
+      "chestCm": 51,
+      "backCm": null,
+      "barCm": 9.5,
+      "strapMm": 15
+    },
+    {
+      "sizeLabel": "M",
+      "neckMinCm": 36,
+      "neckCm": 48,
+      "chestMinCm": 44,
+      "chestCm": 62,
+      "backCm": null,
+      "barCm": 12,
+      "strapMm": 20
+    },
+    {
+      "sizeLabel": "L",
+      "neckMinCm": 43,
+      "neckCm": 59,
+      "chestMinCm": 48,
+      "chestCm": 64,
+      "backCm": null,
+      "barCm": 14,
+      "strapMm": 20
+    }
+  ],
+  "material": {
+    "thicknessMm": 1.3,
+    "weave": "cotton",
+    "stitch": {
+      "color": "#e0565f"
+    }
+  },
+  "lining": "#ea6a72",
+  "textureUrl": "texture.webp",
+  "shape": {
+    "fabric": {},
+    "harness": {
+      "color": "#ea6a72",
+      "neck": {
+        "buckles": [
+          {
+            "kind": "slide",
+            "share": 0.45,
+            "color": "#ded3c0",
+            "flip": false
+          },
+          {
+            "kind": "slide",
+            "share": -0.45,
+            "color": "#ded3c0",
+            "flip": true
+          },
+          {
+            "kind": "keeper",
+            "share": 0.82,
+            "color": "#ded3c0"
+          },
+          {
+            "kind": "keeper",
+            "share": -0.82,
+            "color": "#ded3c0"
+          }
+        ]
+      },
+      "chest": {
+        "buckles": [
+          {
+            "kind": "release",
+            "share": 0.3,
+            "color": "#ded3c0",
+            "flip": false
+          },
+          {
+            "kind": "release",
+            "share": -0.3,
+            "color": "#ded3c0",
+            "flip": true
+          },
+          {
+            "kind": "slide",
+            "share": 0.62,
+            "color": "#ded3c0",
+            "flip": false
+          },
+          {
+            "kind": "slide",
+            "share": -0.62,
+            "color": "#ded3c0",
+            "flip": true
+          }
+        ]
+      },
+      "bar": {
+        "buckles": []
+      },
+      "front": {
+        "buckles": [
+          {
+            "kind": "keeper",
+            "share": 0.62,
+            "color": "#ded3c0"
+          },
+          {
+            "kind": "slide",
+            "share": 0.1,
+            "color": "#ded3c0"
+          }
+        ]
+      },
+      "rings": [
+        {
+          "on": "chest",
+          "widthCm": 2,
+          "metalColor": "#cfa15c",
+          "wireMm": 2,
+          "dropMm": 8
+        },
+        {
+          "on": "front",
+          "share": 1,
+          "widthCm": 1.7,
+          "metalColor": "#cfa15c",
+          "wireMm": 1.8,
+          "turnDeg": -90
+        }
+      ],
+      "plates": [
+        {
+          "on": "bar",
+          "atCm": 0,
+          "longCm": 2.6,
+          "wideCm": 0.6,
+          "color": "#d8b26a",
+          "metal": true,
+          "liftMm": 1.9
+        },
+        {
+          "on": "bar",
+          "atCm": -0.2,
+          "asideCm": 1.3,
+          "longCm": 1.9,
+          "wideCm": 1.1,
+          "mm": 0.4,
+          "color": "#fbf8f2",
+          "liftMm": 0.2
+        }
+      ],
+      "frontShare": 0.62
+    }
+  },
+  "points": {},
+  "status": "ready"
+}

@@ -4,6 +4,7 @@ from functools import cache
 
 import numpy as np
 import torch
+from dog_look.gpu import DEVICE, run
 from transformers import AutoModel
 
 NAME = "facebook/dinov2-base"
@@ -15,7 +16,7 @@ CELL = 14  # 모델이 한 칸으로 보는 크기(px)
 
 @cache
 def dino_model():
-    return AutoModel.from_pretrained(NAME, revision=REVISION).eval()
+    return AutoModel.from_pretrained(NAME, revision=REVISION).eval().to(DEVICE)
 
 
 @torch.no_grad()
@@ -28,12 +29,15 @@ def features(im, inside):
     look = on.copy()
     look[::3, ::3] = True
     model = dino_model()
-    x = model.embeddings(torch.from_numpy(a).permute(2, 0, 1)[None])
-    x = x[
-        :, torch.from_numpy(np.flatnonzero(np.r_[True, look.ravel()]))
-    ]  # 맨 앞은 그림 전체를 보는 칸이다
-    x = model.layernorm(model.encoder(x).last_hidden_state)[0, 1:]
-    out = np.zeros((h, h, x.shape[1]), np.float32)
-    out[look] = torch.nn.functional.normalize(x, dim=1).numpy()
+
+    def see(pixels, cells):
+        x = model.embeddings(pixels)[:, cells]
+        x = model.layernorm(model.encoder(x).last_hidden_state)[0, 1:]
+        return torch.nn.functional.normalize(x, dim=1)
+
+    cells = np.flatnonzero(np.r_[True, look.ravel()])  # 맨 앞은 그림 전체를 보는 칸이다
+    seen = run(see, torch.from_numpy(a).permute(2, 0, 1)[None], torch.from_numpy(cells))
+    out = np.zeros((h, h, seen.shape[1]), np.float32)
+    out[look] = seen.numpy()
     out[~on] = 0
     return out

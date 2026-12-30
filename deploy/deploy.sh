@@ -41,6 +41,7 @@ done
   grep '^DOMAIN=' "$release/secrets.env"
   echo "REPOSITORY=$repository"
   echo "TAG=$tag"
+  grep '^DOG_GPU_URL=' "$release/secrets.env" || true # 없어도 된다
 } >"$release/.env"
 
 step="이미지 받기"
