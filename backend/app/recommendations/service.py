@@ -27,7 +27,6 @@ from app.recommendations.ports import (
     load_alias_map,
     load_visible_products,
     should_judge_size,
-    uses_chest_measurement,
 )
 from app.recommendations.schemas import (
     AllergyJudgmentView,
@@ -197,12 +196,10 @@ def _evaluate_single_product(
     include_ambiguous: bool,
     policy: EvaluationPolicy,
     ports: DomainPorts,
-    preview_pet: PetRead | None = None,
 ) -> tuple[EvaluatedProductView, int, int, int, bool, bool]:
     product = record.detail
-    uses_chest = uses_chest_measurement(record)
-    preview = preview_pet is not None and uses_chest
-    size = policy.judge_size(ports, record, preview_pet if preview else pet)
+    size = policy.judge_size(ports, record, pet)
+    preview = size.used_previous_measurement
     allergy = policy.judge_allergy(ports, record, pet, extra_excluded)
     review = _safe_read_reviews(ports, record, pet)
     purchase = _safe_read_purchase(ports, record)
@@ -324,7 +321,7 @@ def _evaluate_single_product(
         is_safety_conflict=is_safety_conflict,
         is_previous_mismatch=is_previous_mismatch,
         size=SizeJudgmentView(
-            uses_chest=uses_chest,
+            missing_profile_parts=size.missing_profile_parts,
             status=size.status,
             recommended_size_id=size.recommended_size_id,
             recommended_size_label=size.recommended_size_label,
@@ -449,7 +446,6 @@ def evaluate_products(
     *,
     products: list[ProductRecord],
     pet: PetRead | None,
-    preview_pet: PetRead | None = None,
     ports: DomainPorts,
     category: str | None = None,
     budget: int | None = None,
@@ -512,7 +508,6 @@ def evaluate_products(
             include_ambiguous=include_ambiguous,
             policy=policy,
             ports=ports,
-            preview_pet=preview_pet,
         )
 
         if view.is_pinned:
@@ -694,14 +689,10 @@ def evaluate_shopping_turn(
         if not clothing_dislike_codes([item]).intersection(traits)
     ]
     dislikes.extend(code for code, wanted in traits.items() if not wanted)
-    # 이전 치수는 해당 치수가 필요한 상품의 사이즈 비교에만 쓴다.
-    preview_pet = (pet.model_copy(update={"chest_cm": previous_chest_cm})
-                   if previous_chest_cm is not None and pet.chest_cm is None else None)
     result = evaluate_products(
         products=products,
         pet=pet,
-        preview_pet=preview_pet,
-        ports=build_shopping_ports(db),
+        ports=build_shopping_ports(db, previous_chest_cm=previous_chest_cm),
         policy=SHOPPING_POLICY,
         include_ambiguous=True,
         check_deadline=check_deadline,

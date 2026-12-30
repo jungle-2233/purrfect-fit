@@ -112,6 +112,11 @@ class TurnDraft:
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_chest: bool = False
+    chest_check_ids: set[UUID] = field(default_factory=set)
+
+    @property
+    def needs_chest_question(self) -> bool:
+        return self.asked_chest or bool(self.chest_check_ids)
 
 
 def _visible_checks(result: RecommendationResultView) -> list[EvaluatedProductView]:
@@ -444,9 +449,8 @@ def _resolve_item_checks(answer: TurnDraft, output: ShoppingAnswer) -> None:
     checks = answer.result.needs_check
     chosen = {item.product_id for item in _visible_checks(answer.result)} & set(output.check_ids)
     if chosen and output.measurement_target is None:
-        answer.asked_chest = answer.asked_chest and any(
-            item.size.uses_chest for item in checks if item.product_id in chosen
-        )
+        answer.chest_check_ids.intersection_update(chosen)
+    answer.asked_chest = answer.needs_chest_question
     # 원료·안전 안내는 직접 확인할 치수 후보의 선택과 독립적이다.
     answer.result.needs_check = [
         item for item in checks
@@ -695,6 +699,14 @@ def _catalog_progress(
             for target, ids in grouped.items()]
 
 
+def _chest_remeasurement_candidates(result: RecommendationResultView) -> list[EvaluatedProductView]:
+    """치수 판정의 근거로 질문하되, 구매를 막는 다른 사유가 있으면 질문을 보류한다."""
+    return [
+        card for card in [*result.recommended, *result.needs_check, *result.excluded]
+        if "chest_cm" in card.size.missing_profile_parts and not card.conflict_reasons
+    ]
+
+
 async def _observe_search(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, *, retry: bool = False,
 ) -> dict:
@@ -728,9 +740,10 @@ async def _observe_search(
     if retry and search.state.scope and scope.query != search.state.scope.query:
         search.state.scope.query = scope.query
         search.candidates.clear()
-    answer.asked_chest = bool(missing_chest or previous is not None) and any(
-        card.size.uses_chest for card in result.needs_check
+    waiting = (
+        _chest_remeasurement_candidates(result) if missing_chest or previous is not None else []
     )
+    answer.chest_check_ids = {card.product_id for card in waiting}
 
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
     update_candidates(search.candidates, result)
@@ -755,15 +768,19 @@ async def _observe_search(
         return data
 
     observation = {
-        **({"missing": "chest_cm"} if answer.asked_chest and previous is None else {}),
-        **({"previous_chest_cm": previous} if answer.asked_chest and previous is not None else {}),
+        **({"missing": "chest_cm"} if waiting and previous is None else {}),
+        **({"previous_chest_cm": previous} if waiting and previous is not None else {}),
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "available_ids": [str(pid) for pid in search.candidates],
         "recommended": [facts(item) for item in candidates],
         "needs_check": [facts(item) for item in _visible_checks(result)],
         "excluded": [facts(item) for item in result.excluded[:2]],
     }
-    if scope.query and not candidates:
+    if waiting and previous is None:
+        observation["awaiting_measurement"] = [
+            {"name": card.name, "missing": "chest_cm"} for card in waiting[:3]
+        ]
+    if scope.query and not candidates and not result.needs_check and not waiting:
         observation["keywords"] = scope.query
         observation["retry_hint"] = (
             "표기·동의어 변경은 keywords 전체 교체. query는 추가 필터입니다."
@@ -795,6 +812,8 @@ def _product_facts(item: EvaluatedProductView) -> dict:
         "closest_size": item.size.closest_size_label,
         "size": item.size.recommended_size_label, "size_availability": item.size.availability,
         "is_sold_out": item.is_sold_out, "reasons": item.reasons, "check": item.needs_check_action,
+        "missing_profile_parts": list(item.size.missing_profile_parts),
+        "missing_product_parts": item.size.missing_product_parts,
     }
     return {k: v for k, v in facts.items() if v is not None and v != []}
 
@@ -1377,7 +1396,9 @@ def _read_table(
         products = [by_id[pid] for pid in journey.candidates[key] if pid in by_id]
         if (stock and context.previous_chest_cm is None
                 and stock.weight_change and stock.chest_cm is None):
-            products = [item for item in products if not item.size.uses_chest]
+            products = [
+                item for item in products if "chest_cm" not in item.size.missing_profile_parts
+            ]
             if not products:
                 continue
         category = scope.category_code or (products[0].category if products else "")
@@ -1525,7 +1546,7 @@ async def run_shopping_turn(
 def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
     """AI가 규칙을 거듭 어겨 답을 못 냈을 때, 서버가 확인한 변화와 실측 질문은 잃지 않는다."""
     searches = [item.answer for item in turn.items.values()] or [turn.answer]
-    waiting = any(answer and answer.asked_chest for answer in searches)
+    waiting = any(answer and answer.needs_chest_question for answer in searches)
     if not turn.changes and not waiting:
         return None
     notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
@@ -1602,7 +1623,7 @@ async def _resolve_turn_answer(
         # 질문만 한 경우에도 실측 대기 중인 품목의 조건과 임시 판정을 함께 보존한다.
         if output.action == "ask" and output.measurement_target == "chest_cm":
             for item in turn.items.values():
-                if item.answer and item.answer.asked_chest:
+                if item.answer and item.answer.needs_chest_question:
                     turn.search = item
                     break
     return _finish_turn(turn, output)

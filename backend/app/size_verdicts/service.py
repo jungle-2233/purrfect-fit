@@ -154,15 +154,19 @@ def body_range_required_part(
     return None
 
 
-def _judge_body_ranges(pet: PetRead, sizes: list[Size], required_part: str) -> ProductSizeVerdict:
-    parts = ("neck", "chest", "back")
-    required = {
-        part for part in parts
+def body_range_parts(sizes: list[Size], required_part: str) -> tuple[str, ...]:
+    return tuple(
+        part for part in ("neck", "chest", "back")
         if part == required_part or any(
             getattr(size, f"{part}_min_cm") is not None or getattr(size, f"{part}_cm") is not None
             for size in sizes
         )
-    }
+    )
+
+
+def _judge_body_ranges(pet: PetRead, sizes: list[Size], required_part: str) -> ProductSizeVerdict:
+    parts = ("neck", "chest", "back")
+    required = body_range_parts(sizes, required_part)
     judged = []
     for size in sizes:
         measurements = {}

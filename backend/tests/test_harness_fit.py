@@ -300,6 +300,7 @@ def test_unverified_harness_has_model_evidence_and_keeps_the_previously_selected
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
 
     assert observation["available_ids"] == []
+    assert "retry_hint" not in observation
     [facts] = observation["needs_check"]
     assert facts["product_id"] == str(candidate.id)
     assert facts["size_status"] == "unknown"
@@ -382,6 +383,16 @@ def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
 
     assert observation["needs_check"]
+    if coat_stock:
+        assert observation["awaiting_measurement"] == [
+            {"name": "방수 조끼", "missing": "chest_cm"},
+        ]
+    else:
+        assert "awaiting_measurement" not in observation
+        [excluded] = observation["excluded"]
+        assert excluded["name"] == "방수 조끼"
+        assert excluded["missing_profile_parts"] == ["chest_cm"]
+        assert "현재 품절" in excluded["conflicts"]
     with pytest.raises(ModelRetry):
         agent.validate_product_ids(SimpleNamespace(deps=turn), ShoppingAnswer(
             action="results", check_ids=[uuid4()],

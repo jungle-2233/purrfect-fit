@@ -34,6 +34,7 @@ from app.size_verdicts.schemas import SizeVerdict
 from app.size_verdicts.service import (
     CHEST_LIMITS,
     STRETCHY_CHEST_LIMITS,
+    body_range_parts,
     body_range_required_part,
     judge_product,
 )
@@ -89,6 +90,8 @@ class SizeResult:
     chest_slack_cm: float | None = None
     loose_only: bool = False
     requires_manual_check: bool = False
+    missing_profile_parts: tuple[str, ...] = ()
+    used_previous_measurement: bool = False
 
 
 @dataclass(frozen=True)
@@ -160,16 +163,6 @@ def manual_check_for_product(record: ProductRecord) -> str | None:
     )
 
 
-def uses_chest_measurement(record: ProductRecord) -> bool:
-    """판매자 표에서 가슴둘레를 실제 비교할 수 있는 상품만 이전 실측을 사용한다."""
-    product = record.detail
-    required = body_range_required_part(product, category_detail=record.category_detail)
-    if required:
-        return any(s.chest_min_cm is not None and s.chest_cm is not None for s in product.sizes)
-    return (product.size_measure_type == "garment" and not manual_check_for_product(record)
-            and any(s.chest_cm is not None for s in product.sizes))
-
-
 def _is_size_sold_out(product: ProductDetail, size_id: UUID | None) -> bool:
     if size_id is None:
         return False
@@ -225,24 +218,23 @@ def _missing_product_parts(product: ProductDetail) -> list[str]:
 def judge_size_via_service(
     record: ProductRecord, pet: PetRead | None, *, check_purchase_option: bool = False,
     check_boundary_option: bool = False,
+    previous_chest_cm: float | None = None,
 ) -> SizeResult:
-    """상품 종류에 필요한 확인부터 결정하고, 계산 가능한 곳에만 의류 판정을 쓴다."""
+    """등록된 품목과 치수표 유형에 따라 프로필 비교 전략을 선택한다."""
     product = record.detail
-    if pet is not None and body_range_required_part(
+    if pet is not None and (required := body_range_required_part(
         product, category_detail=record.category_detail,
-    ):
-        verdict = judge_product(pet, product, category_detail=record.category_detail)
-        if verdict.verdict == "fit":
-            return _choose_purchasable_fit(product, verdict.sizes)
-        if verdict.verdict == "unfit":
-            return SizeResult(
-                status="unfit", reason="판매자 권장 몸 치수에 맞는 사이즈가 없습니다.",
-            )
-        if sum(size.verdict == "fit" for size in verdict.sizes) > 1:
-            return SizeResult(
-                status="unknown", requires_manual_check=True,
-                reason="판매자 권장 범위에 맞는 사이즈가 여러 개예요. 상세 옵션을 확인해 주세요.",
-            )
+    )):
+        parts = body_range_parts(product.sizes, required)
+        comparable = tuple(f"{part}_cm" for part in parts if any(
+            getattr(size, f"{part}_min_cm") is not None and getattr(size, f"{part}_cm") is not None
+            for size in product.sizes
+        ))
+        return _compare_with_profile(
+            pet, comparable, previous_chest_cm,
+            lambda profile: _compare_body_ranges(record, profile, parts),
+        )
+
     if check := manual_check_for_product(record):
         return SizeResult(status="unknown", reason=check, requires_manual_check=True)
     if not should_judge_size(record):
@@ -269,6 +261,70 @@ def judge_size_via_service(
             missing_dog_parts=["neck_cm", "chest_cm", "back_cm"],
         )
 
+    comparable = tuple(part for part in PART_LABELS if any(
+        getattr(size, part) is not None for size in product.sizes
+    ))
+    return _compare_with_profile(
+        pet, comparable, previous_chest_cm,
+        lambda profile: _compare_garment(
+            product, profile, check_purchase_option=check_purchase_option,
+            check_boundary_option=check_boundary_option,
+        ),
+    )
+
+
+def _compare_with_profile(
+    pet: PetRead, comparable_parts: tuple[str, ...], previous_chest_cm: float | None,
+    compare: Callable[[PetRead], SizeResult],
+) -> SizeResult:
+    missing = tuple(part for part in comparable_parts if getattr(pet, part) is None)
+    use_previous = previous_chest_cm is not None and "chest_cm" in missing
+    profile = pet.model_copy(update={"chest_cm": previous_chest_cm}) if use_previous else pet
+    return replace(
+        compare(profile), missing_profile_parts=missing, used_previous_measurement=use_previous,
+    )
+
+
+def _compare_body_ranges(
+    record: ProductRecord, pet: PetRead, required: tuple[str, ...],
+) -> SizeResult:
+    product = record.detail
+    verdict = judge_product(pet, product, category_detail=record.category_detail)
+    if verdict.verdict == "fit":
+        return _choose_purchasable_fit(product, verdict.sizes)
+    if verdict.verdict == "unfit":
+        return SizeResult(status="unfit", reason="판매자 권장 몸 치수에 맞는 사이즈가 없습니다.")
+    if sum(size.verdict == "fit" for size in verdict.sizes) > 1:
+        return SizeResult(
+            status="unknown", requires_manual_check=True,
+            reason="판매자 권장 범위에 맞는 사이즈가 여러 개예요. 상세 옵션을 확인해 주세요.",
+        )
+
+    # 실측을 채우면 비교할 수 있는 판매자 범위가 있을 때만 반려견 치수 누락으로 구분한다.
+    chart = {size.size_id: size for size in product.sizes}
+    for size in verdict.sizes:
+        if size.verdict != "unknown":
+            continue
+        row = chart[size.size_id]
+        if all(getattr(row, f"{part}_min_cm") is not None
+               and getattr(row, f"{part}_cm") is not None for part in required):
+            missing = [f"{part}_cm" for part in required if getattr(pet, f"{part}_cm") is None]
+            labels = ", ".join(PART_LABELS[part] for part in missing)
+            return SizeResult(
+                status="unknown", reason=f"강아지 치수({labels})가 입력되지 않았습니다.",
+                missing_dog_parts=missing,
+            )
+
+    return SizeResult(
+        status="unknown", requires_manual_check=True,
+        reason=manual_check_for_product(record) or "판매자 권장 몸 치수를 확인해 주세요.",
+    )
+
+
+def _compare_garment(
+    product: ProductDetail, pet: PetRead, *, check_purchase_option: bool,
+    check_boundary_option: bool,
+) -> SizeResult:
     verdict = judge_product(pet, product)
     size_by_id = {size.size_id: size for size in verdict.sizes}
 
@@ -792,7 +848,7 @@ def load_visible_products(
     return records
 
 
-def build_shopping_ports(db: Session) -> DomainPorts:
+def build_shopping_ports(db: Session, *, previous_chest_cm: float | None = None) -> DomainPorts:
     """대화에서는 구매 이력과 후기 순위를 적용하지 않고 현재 옵션을 재확인한다."""
     aliases: dict[str, str] | None = None
 
@@ -813,6 +869,7 @@ def build_shopping_ports(db: Session) -> DomainPorts:
     return DomainPorts(
         judge_size=lambda record, pet: judge_size_via_service(
             record, pet, check_purchase_option=True, check_boundary_option=True,
+            previous_chest_cm=previous_chest_cm,
         ),
         judge_allergy=judge_allergy,
         read_reviews=lambda record, pet: ReviewResult(0, 0, None, None, True),

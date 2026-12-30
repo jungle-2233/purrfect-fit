@@ -49,6 +49,19 @@ def test_harness_body_range_shares_verdict_with_recommendations(chest, expected)
         assert shopping.slack_cm is None
 
 
+def test_body_range_distinguishes_missing_profile_measurement_from_missing_seller_range():
+    pet = PetRead(pet_id=uuid4(), name="콩이")
+
+    missing_profile = judge_size_via_service(ProductRecord(_chart((36, 42))), pet)
+    missing_seller_range = judge_size_via_service(ProductRecord(_chart((None, 42))), pet)
+
+    assert missing_profile.status == "unknown"
+    assert missing_profile.missing_dog_parts == ["chest_cm"]
+    assert not missing_profile.requires_manual_check
+    assert missing_seller_range.missing_dog_parts == []
+    assert missing_seller_range.requires_manual_check
+
+
 def test_harness_overlapping_ranges_do_not_auto_select():
     product = _chart((30, 38), (36, 42))
     pet = PetRead(pet_id=uuid4(), name="콩이", chest_cm=36)
