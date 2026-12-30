@@ -1,7 +1,9 @@
 import { AssetImage } from "@/components/AssetImage";
+import { HeartIcon } from "@/components/HeartIcon";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { won } from "@/entities/cart/cart";
 import { productImage } from "@/entities/product/api";
+import { useWishlist } from "@/entities/product/useWishlist";
 import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason, fitReasons } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 import { FitReason } from "./FitReason";
@@ -17,15 +19,16 @@ interface BagRowProps {
   item: ShoppingProduct;
   petId: string;
   needsCheck?: boolean;
-  variant?: { color: string; size: string; choices: { name: string; hex?: string }[]; choose: (color: string) => void };
+  variant?: { color: string; size: string; choices: { name: string; hex?: string; status?: string }[]; choose: (color: string) => void };
   /** 강아지에게 입히거나 먹여 보는 버튼. 없으면 상세보기만 넓게 보여 준다 */
-  preview?: { isOn: boolean; label: string; toggle: () => void };
+  preview?: { isOn: boolean; label: string; /** 없으면 아직 누를 수 없다 */ toggle?: () => void };
   /** 없으면 고를 수 없는 상품이다 */
   pick?: { isPicked: boolean; toggle: () => void };
 }
 
-/** 고른 상품 한 칸: 담을지 고르고, 입혀 보고, 자세히 본다. */
+/** 고른 상품 한 칸: 담을지 고르고, 찜하고, 입혀 보고, 자세히 본다. */
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, children }: BagRowProps) {
+  const { liked, toggle: toggleWish } = useWishlist(item.productId);
   const sizeId = item.size.recommendedSizeId;
   const summary = cardSummary(item, needsCheck, fitting);
   const excluded = stockVerdict === "excluded";
@@ -68,10 +71,11 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
             <p className="text-[15px] leading-[1.2] font-bold tabular-nums">{won(item.price)}</p>
             {pick?.isPicked && variant && variant.choices.length > 0 && (
               <div role="group" aria-label={`${item.name} 색상`} className="flex flex-wrap gap-2">
-                {variant.choices.map(({ name, hex }) => (
-                  <button key={name} type="button" aria-label={name} title={name} aria-pressed={name === variant.color}
+                {variant.choices.map(({ name, hex, status }) => (
+                  <button key={name} type="button" aria-label={status ? `${name} ${status}` : name} title={status ? `${name} · ${status}` : name}
+                    aria-pressed={name === variant.color} disabled={!!status && name !== variant.color}
                     onClick={() => variant.choose(name)} style={{ backgroundColor: hex }}
-                    className={`size-7 rounded-full border border-black/10 ${name === variant.color ? "ring-2 ring-brand ring-offset-2" : ""}`} />
+                    className={`size-7 rounded-full border border-black/10 disabled:cursor-not-allowed disabled:opacity-30 ${name === variant.color ? "ring-2 ring-brand ring-offset-2" : ""}`} />
                 ))}
               </div>
             )}
@@ -79,9 +83,18 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
         </div>
       </div>
       <div className="flex gap-2">
+        <button type="button" aria-pressed={liked} aria-label={`${item.name} 찜하기`} onClick={toggleWish}
+          className={`grid size-11 shrink-0 place-items-center rounded-full border transition ${liked ? "border-transparent bg-danger-soft" : "border-brand/50 bg-white hover:bg-brand-soft"}`}>
+          <HeartIcon filled={liked} />
+        </button>
         {preview && (
-          <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle}
-            className={`${ACTION} ${preview.isOn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand hover:opacity-80"}`}>
+          <button type="button" aria-pressed={preview.isOn} aria-label={`${item.name} ${preview.label}`} onClick={preview.toggle} disabled={!preview.toggle}
+            className={`${ACTION} ${preview.isOn ? "bg-brand text-white hover:bg-brand-hover" : "bg-brand-soft text-brand enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:bg-[#efecea] disabled:text-[#8f8681]"}`}>
+            {!preview.toggle && (
+              <svg aria-hidden viewBox="0 0 18 18" className="mr-1.5 inline size-4 align-[-3px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="9" r="7" /><path d="M9 5v4l2.5 1.5" />
+              </svg>
+            )}
             {preview.label}
           </button>
         )}

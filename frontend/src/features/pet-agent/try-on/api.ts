@@ -76,6 +76,23 @@ export function lastClothes(productId: string): ProductCloth[] | null {
   return made && Date.now() - made.askedAt >= FRESH_MS ? null : received.get(productId) ?? null;
 }
 
+/** ready 입혀 볼 수 있음, making 만드는 중, none 없음 */
+export type ClothStatus = "ready" | "making" | "none";
+
+/** 이 상품을 입혀 볼 수 있는지. 확인하지 못했으면 없다고 하지 않고 null을 준다. */
+export async function fetchClothStatus(productId: string): Promise<ClothStatus | null> {
+  try {
+    const index = await readJson<Record<string, ColorEntry[]>>(`${FOLDER}index.json`);
+    if (index[productId]?.length) return "ready";
+  } catch {
+    return null;
+  }
+  const made = await fetchMade(productId);
+  if (!made) return null;
+  if (made.clothes.length) return "ready"; // 다시 만드는 중이어도 전에 만든 옷을 입힌다
+  return made.status === "processing" ? "making" : "none";
+}
+
 /** 이 상품의 3D 옷을 색상마다 하나씩 불러온다. 아직 없으면 clothes가 비어 있고, 만드는 중이면 isMaking이 true다. */
 export async function fetchProductClothes(
   productId: string,

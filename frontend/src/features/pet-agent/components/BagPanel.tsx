@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useProducts } from "@/entities/product/useProducts";
-import { colorHex, hasTryOnColors, hasSaleColors, saleColors, wornOption } from "@/entities/product/wornOption";
+import { colorHex, hasTryOnColors, hasSaleColors, optionGroups, saleColors, splitSelection, wornOption } from "@/entities/product/wornOption";
 import { pickWornOption } from "@/entities/product/wornProduct";
+import { useClothStatus } from "../try-on/useClothStatus";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, RowPick, ShoppingRow, ShoppingTurnResponse } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { checkedOption, firstPicks, pickable, previewOf } from "../bag";
+import { checkedOption, firstPicks, pickable, previewOf, wearLabel } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -82,10 +83,13 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
   const [checkedIds, setCheckedIds] = useState<Record<string, string>>({}); // 확인이 필요한 상품에서 직접 고른 옵션
+  const [checkedParts, setCheckedParts] = useState<Record<string, ReturnType<typeof splitSelection>>>({}); // 색상·사이즈 중 하나만 고른 상태도 기억한다
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
   const table = answer?.table ?? [];
   const { stock, recommended, needsCheck, excluded, hasAllergyExclusion } = bagGroups(answer);
+  const clothStatus = useClothStatus([...stock?.cards ?? [], ...recommended, ...needsCheck]
+    .filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId));
   const canAdd = pickable({ recommended, needsCheck });
   const rowOf = (id: string) => table.find(row => row.key !== "stock"
     && row.cards.some(c => c.productId === id && c.bucket === "recommended"));
@@ -118,7 +122,20 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const checkOf = ({ productId, size }: ShoppingProduct) => {
     const product = checkCatalog.products.find(one => one.productId === productId);
     const option = product && !product.soldOut ? checkedOption(product.options, size.recommendedSizeId, checkedIds[productId]) : null;
-    return { product, option };
+    if (!product || product.soldOut || product.options.length < 2 || !hasSaleColors(product)) return { product, option };
+    const parts = checkedParts[productId] ?? splitSelection(option?.name);
+    const [colors, sizes] = optionGroups(product, parts).map(({ buttons }, index) => buttons.map(button => ({
+      name: button.value, hex: button.hex, status: button.status, pressed: button.pressed,
+      // 다시 누르면 풀려서, 품절로 막힌 다른 조합도 고를 수 있다.
+      choose() {
+        const next = button.pressed ? { ...parts, [index ? "size" : "color"]: undefined } : button.next;
+        setCheckedParts(prev => ({ ...prev, [productId]: next }));
+        setCheckedIds(prev => ({ ...prev, [productId]: button.pressed ? "" : button.option?.optionId ?? "" }));
+      },
+    })));
+    const variant = { color: parts.color ?? "", size: parts.size ?? "", choices: colors,
+      choose: (color: string) => colors.find(({ name }) => name === color)?.choose() };
+    return { product, option, sizes, variant };
   };
   const options = new Map([...checking.map(item => [item.productId, checkOf(item).option?.name ?? ""] as const),
     ...chosen.filter(item => !checking.includes(item) && hasTryOnColors(item.productId)).map(item => {
@@ -161,7 +178,9 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const kind = previewOf(category);
     if (kind === "wear") {
       const isOn = productId === wornProductId;
-      return { isOn, label: isOn ? "벗기기" : "입혀보기", toggle: () => togglePreview(productId) };
+      const status = clothStatus[productId];
+      const label = wearLabel(isOn, status);
+      return label ? { isOn, label, toggle: !isOn && status === "making" ? undefined : () => togglePreview(productId) } : undefined;
     }
     if (kind === "eat" && onFeed) {
       const isOn = productId === foodId;
@@ -221,10 +240,10 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
             {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
             <ul className="space-y-2.5">{needsCheck.map((item) => {
-              const { product, option } = checkOf(item);
+              const { product, option, sizes, variant } = checkOf(item);
               return (
-                <BagRow key={item.productId} {...row(item)} needsCheck>
-                  {product && checking.includes(item) && <CheckOptions product={product} choice={option?.optionId}
+                <BagRow key={item.productId} {...row(item)} variant={variant} needsCheck>
+                  {product && checking.includes(item) && <CheckOptions product={product} sizes={sizes} choice={option?.optionId}
                     onSelect={(optionId) => setCheckedIds(prev => ({ ...prev, [item.productId]: optionId }))} />}
                 </BagRow>
               );

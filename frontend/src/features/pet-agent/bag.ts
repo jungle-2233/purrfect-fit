@@ -1,5 +1,6 @@
 import type { ProductOption, PurchaseProduct } from "@/entities/product/api";
 import type { CartLine } from "@/entities/cart/types";
+import type { ClothStatus } from "./try-on/api";
 import type { ShoppingProduct } from "./types";
 
 type Result = { recommended: ShoppingProduct[]; needsCheck: ShoppingProduct[] };
@@ -63,4 +64,11 @@ export function bagPickedPrices(
 export function previewOf(category: string): "wear" | "eat" | null {
   if (category === "clothes") return "wear";
   return ["food", "snack", "health"].includes(category) ? "eat" : null;
+}
+
+/** 입혀보기 버튼의 글자. 3D 옷이 없으면 null이라 버튼을 숨긴다. 아직 확인하지 못했으면 눌러 볼 수 있게 둔다. */
+export function wearLabel(isOn: boolean, status?: ClothStatus): string | null {
+  if (isOn) return "벗기기";
+  if (status === "none") return null;
+  return status === "making" ? "3D 준비 중" : "입혀보기";
 }

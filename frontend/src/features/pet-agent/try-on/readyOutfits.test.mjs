@@ -1,7 +1,7 @@
 // 실행: node --test src/features/pet-agent/try-on/readyOutfits.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { earlyIds, outfitsInOrder, tryOnIds } from "./readyOutfits.ts";
+import { askAgainMs, earlyIds, outfitsInOrder, tryOnIds } from "./readyOutfits.ts";
 
 const outfitsOf = (...names) => names.map((name) => ({ item: { name }, sizeLabel: "M", baseUrl: "" }));
 const ready = [
@@ -46,4 +46,8 @@ test("다른 화면에서는 곧 입혀볼 것부터 겹치지 않게 고르고,
   assert.deepEqual(earlyIds(seen, false), ["입은 옷", "a", "b", "c", "d", "e", "f"]);
   assert.deepEqual(earlyIds(seen, true), ["입은 옷", "a"]);
   assert.deepEqual(earlyIds([null], false), []);
+});
+
+test("다시 묻는 간격은 1분까지 늘고, 열 번 물으면 그만둔다", () => {
+  assert.deepEqual([1, 2, 3, 9, 10].map(askAgainMs), [15_000, 30_000, 60_000, 60_000, null]);
 });

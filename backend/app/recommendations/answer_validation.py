@@ -1,15 +1,32 @@
 """모델에 공개할 추천 후보와 최종 선택 범위. 조회·저장·모델 재시도는 호출자가 맡는다."""
 
+import re
+from contextlib import suppress
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
 from app.recommendations.search_scope import RequestedCondition
 
 MAX_TURN_TOOLS = 4
 MAX_ITEM_PICKS = 3
+# 화면(replyText.ts)이 항목으로 그리는 줄: "비교 | 상품명 | 내용", "제외 | 상품명 | 이유"
+_LINE_LABELS = {"compare": "비교", "passed": "제외"}
+_ITEM_LINE = re.compile(r"\s*(비교|제외)\s*\|")
+
+
+class ReplyItem(BaseModel):
+    kind: Literal["compare", "passed"] = Field(
+        description="compare는 비교하거나 함께 추천한 상품, passed는 조회했지만 고르지 않은 상품.",
+    )
+    name: str = Field(description="조회 결과에 있는 상품명 그대로")
+    note: str = Field(description="차이나 이유 한 문장")
+
+    def line(self) -> str:
+        cells = (" ".join(text.replace("|", " ").split()) for text in (self.name, self.note))
+        return " | ".join([_LINE_LABELS[self.kind], *cells])
 
 
 class ShoppingAnswer(BaseModel):
@@ -19,7 +36,17 @@ class ShoppingAnswer(BaseModel):
         default=None,
         description="응급 신호는 urgent, 진단·치료·투약 요청은 medical. 건강 배경만 있으면 null.",
     )
-    reply: str = Field(default="", max_length=500)
+    headline: str = Field(
+        default="",
+        description="가장 중요한 한 문장. ask는 질문, 그 외에는 결론. 화면에서 굵게 보인다.",
+    )
+    reply: str = Field(
+        default="", max_length=500,
+        description="headline을 뒷받침하는 설명 최대 두 문장. 반복하지 않는다.",
+    )
+    items: list[ReplyItem] = Field(
+        default_factory=list, description="상품마다 나눠 말할 내용. 없으면 빈 목록.",
+    )
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
@@ -35,6 +62,32 @@ class ShoppingAnswer(BaseModel):
         "인용. 새 원료는 record_pet_changes로 전달한다. 추가·모호한 정정은 null.",
     )
 
+    def _lone_note(self) -> ReplyItem | None:
+        """비교 상대가 없는 항목은 목록 대신 설명에 붙인다."""
+        compared = [item for item in self.items if item.kind == "compare"]
+        return compared[0] if len(compared) == 1 else None
+
+    def text(self) -> str:
+        """항목을 뺀 글. 질문은 설명 뒤에, 결론은 설명 앞에 둔다."""
+        headline = " ".join(self.headline.split())
+        lines = [line.strip() for line in self.reply.splitlines() if not _ITEM_LINE.match(line)]
+        body = "\n".join(filter(None, lines))
+        if headline:
+            body = body.replace(headline, "").strip()
+        if lone := self._lone_note():
+            body = f"{body} {' '.join(lone.note.split())}".strip()
+        parts = [body, headline] if headline.endswith("?") else [headline, body]
+        return "\n".join(filter(None, parts))
+
+    def item_lines(self) -> list[str]:
+        lone = self._lone_note()
+        return [item.line() for item in self.items
+                if item is not lone and item.name.strip() and item.note.strip()]
+
+    def message(self) -> str:
+        """화면과 대화 이력에 남는 답변 전체."""
+        return "\n".join(filter(None, [self.text(), *self.item_lines()]))
+
     def is_unconditional_acceptance(self) -> bool:
         """추가 조건이나 질문이 섞인 답으로 이전 제안을 실행하지 않는다."""
         return (
@@ -42,6 +95,16 @@ class ShoppingAnswer(BaseModel):
             and not self.safety and not self.conditions and not self.product_ids
             and self.corrected_allergy_quote is None and self.measurement_target is None
         )
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def drop_invalid_items(cls, value: object) -> list[ReplyItem]:
+        # 항목만 잘못된 경우에는 답변 전체를 재생성하지 않는다.
+        items = []
+        for item in value if isinstance(value, list) else []:
+            with suppress(ValidationError):
+                items.append(ReplyItem.model_validate(item))
+        return items
 
     @field_validator("quick_replies", mode="before")
     @classmethod

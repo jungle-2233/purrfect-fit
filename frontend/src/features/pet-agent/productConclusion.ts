@@ -30,6 +30,11 @@ export function sizeInUse(verdict: ProductSizeVerdict, sizeId: string | null): S
   return find(sizeId) ?? find(verdict.recommendedSizeId) ?? (verdict.verdict === "unknown" ? undefined : find(verdict.closestSizeId));
 }
 
+/** 창이 열릴 때 골라 둘 사이즈. 추천이 없고 애매하면 결론에서 이유와 함께 말하는 가장 가까운 사이즈를, 안 맞으면 고르지 않는다. */
+export function defaultSizeId(verdict: ProductSizeVerdict): string | null {
+  return verdict.recommendedSizeId ?? (verdict.verdict === "ambiguous" ? verdict.closestSizeId : null);
+}
+
 export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduct, dog: MemberDog, sizeId: string | null): Conclusion {
   const size = sizeInUse(verdict, sizeId);
   const status = size?.verdict ?? verdict.verdict;
