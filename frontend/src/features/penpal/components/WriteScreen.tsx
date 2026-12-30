@@ -32,7 +32,7 @@ export function WriteScreen({ dog, question, body, replyLimitMinutes, isBusy, er
       stage={
         <>
           <StagePill disabled={isBusy} onPress={onBack}>돌아가기</StagePill>
-          <PhotoStage dog={dog} isSmall />
+          <PhotoStage dog={dog} className="h-[150px] lg:h-[380px]" />
         </>
       }
       action={

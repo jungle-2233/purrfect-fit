@@ -8,7 +8,7 @@ registerHooks({
   resolve: (name, context, next) =>
     next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
 });
-const { dogFacts, limitText, reasonText, toPenpalDog } = await import("./text.ts");
+const { dogFacts, limitText, reasonText, takesSlot, threadText, timeText, toPenpalDog } = await import("./text.ts");
 
 const kong = {
   petId: "1", name: "콩이", breed: "maltese", birthDate: "2023-12-24", isBirthDateEstimated: true, weightKg: 4.8,
@@ -37,4 +37,30 @@ test("상대가 나온 까닭을 이름의 받침에 맞춰 적는다", () => {
 
 test("답장 기한은 설정한 시간대로 적는다", () => {
   assert.deepEqual([10080, 120, 10].map(limitText), ["7일", "2시간", "10분"]);
+});
+
+const now = new Date(2026, 11, 30, 21, 0);
+const at = (...time) => new Date(...time).toISOString();
+
+test("편지 시각은 오늘, 어제, 날짜로 적는다", () => {
+  assert.equal(timeText(at(2026, 11, 30, 0, 5), now), "오늘 오전 12:05");
+  assert.equal(timeText(at(2026, 11, 29, 20, 10), now), "어제 오후 8:10");
+  assert.equal(timeText(at(2027, 0, 6, 9, 5), now), "1월 6일 오전 9:05");
+  assert.equal(timeText(at(2026, 11, 31, 23, 59), new Date(2027, 0, 1, 0, 1)), "어제 오후 11:59");
+});
+
+test("편지함에는 펜팔마다 지금 할 일을 적는다", () => {
+  const line = (thread, lastLetter) =>
+    threadText({ status: "active", isFirstMine: true, ...thread, lastLetter: { isMine: false, isRead: false, createdAt: at(2026, 11, 30, 15), ...lastLetter } }, now);
+  assert.equal(line(), "오늘 편지가 왔어요");
+  assert.equal(line({}, { isRead: true }), "답장을 써 보세요");
+  assert.equal(line({}, { isMine: true }), "오늘 편지를 보냈어요");
+  assert.equal(line({ status: "waiting" }, { isMine: true }), "답장을 기다리고 있어요");
+  assert.equal(line({ status: "waiting", isFirstMine: false }), "답장하면 펜팔이 돼요");
+});
+
+test("받은 첫 편지는 답장하기 전까지 펜팔 자리를 쓰지 않는다", () => {
+  assert.equal(takesSlot({ status: "waiting", isFirstMine: false }), false);
+  assert.equal(takesSlot({ status: "waiting", isFirstMine: true }), true);
+  assert.equal(takesSlot({ status: "active", isFirstMine: false }), true);
 });

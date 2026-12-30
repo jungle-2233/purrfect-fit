@@ -1,6 +1,7 @@
 import { withParticle } from "@/lib/particle";
 import { dogFacts, QUESTIONS, reasonText } from "../text";
 import type { PenpalState } from "../types";
+import { BackToList } from "./BackToList";
 import { PenpalLayout } from "./PenpalLayout";
 import { PhotoStage } from "./PhotoStage";
 import { QuestionPills } from "./QuestionPills";
@@ -12,18 +13,21 @@ interface DrawScreenProps {
   redrawsLeft: number;
   isBusy: boolean;
   error: string | null;
+  /** 편지함에 편지가 있어 돌아갈 수 있는지 */
+  hasThreads: boolean;
   onRedraw: () => void;
   /** 고른 질문으로 편지 쓰기를 연다. */
   onWrite: (question: string) => void;
 }
 
 /** 새로 뽑힌 상대를 보여 주고, 다시 뽑거나 첫 편지를 쓰게 한다. */
-export function DrawScreen({ myName, drawn: { dog, reason }, redrawsLeft, isBusy, error, onRedraw, onWrite }: DrawScreenProps) {
+export function DrawScreen({ myName, drawn: { dog, reason }, redrawsLeft, isBusy, error, hasThreads, onRedraw, onWrite }: DrawScreenProps) {
   return (
     <PenpalLayout
       title={`${withParticle(dog.name, "을", "를")} 만났어요. 인사해 볼까요?`}
       intro={
         <>
+          {hasThreads && <div className="-order-1"><BackToList /></div>}
           <p className="text-[16px] leading-[1.5] text-foreground-muted">
             {dogFacts(dog)}
             <br />

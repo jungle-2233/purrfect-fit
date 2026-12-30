@@ -2,10 +2,10 @@ import { AssetImage } from "@/components/AssetImage";
 import { EmptyFloor } from "@/components/dog-3d/EmptyFloor";
 import type { PenpalDog } from "../types";
 
-/** 무대에 올린 상대 강아지의 사진. 상대의 3D를 서버에 저장하게 되면 3D가 없을 때만 쓴다. isSmall이면 휴대폰에서 낮게 그려 아래 입력칸이 함께 보이게 한다. */
-export function PhotoStage({ dog, isSmall = false }: { dog: PenpalDog; isSmall?: boolean }) {
+/** 무대에 올린 상대 강아지의 사진. 상대의 3D를 서버에 저장하게 되면 3D가 없을 때만 쓴다. className에는 높이를 적는다. */
+export function PhotoStage({ dog, className = "h-[250px] lg:h-[380px]" }: { dog: PenpalDog; className?: string }) {
   return (
-    <div className={`relative w-full max-w-[420px] lg:h-[380px] ${isSmall ? "h-[150px]" : "h-[250px]"}`}>
+    <div className={`relative w-full max-w-[420px] ${className}`}>
       <EmptyFloor />
       <AssetImage
         key={dog.petId}
