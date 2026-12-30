@@ -29,8 +29,9 @@ def coat():
     return option("이중모", "auto", autoRule="double_coat", extraMinutes=30)
 
 
-def add_service(db, is_demo=True, **values):
-    place = Place(name="포근살롱", categories=["grooming"], is_active=True, is_demo=is_demo)
+def add_service(db, is_demo=True, categories=None, **values):
+    categories = categories or [values.get("service_type", "grooming")]
+    place = Place(name="포근살롱", categories=categories, is_active=True, is_demo=is_demo)
     db.add(place)
     db.flush()
     defaults = {"service_type": "grooming", "name": "전체 미용", "price": 45000}
@@ -155,6 +156,26 @@ def test_only_open_demo_services_and_my_pet_can_be_quoted(client, db):
     body = {"petId": str(uuid4()), "serviceId": str(service.id)} | AT
     assert client.post(f"/api/places/{service.place_id}/quote", json=body).status_code == 404
     assert client.post(f"/api/places/{uuid4()}/quote", json=body).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("categories", "service_type", "status"),
+    [
+        (["grooming"], "hotel", 404),
+        (["hotel"], "grooming", 404),
+        (["hospital"], "grooming", 404),
+        (["hospital"], "hotel", 404),
+        (["grooming", "hotel"], "grooming", 200),
+        (["grooming", "hotel"], "hotel", 200),
+    ],
+)
+def test_service_must_match_the_place_category(client, db, categories, service_type, status):
+    minutes = 60 if service_type == "grooming" else None
+    service = add_service(
+        db, categories=categories, service_type=service_type, duration_minutes=minutes
+    )
+    when = AT if service_type == "grooming" else NIGHTS
+    assert ask(client, service, **when).status_code == status
 
 
 def pricing(**values):

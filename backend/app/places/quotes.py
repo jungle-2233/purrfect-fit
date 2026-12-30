@@ -33,6 +33,7 @@ def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) ->
             Place.id == place_id,
             PlaceService.is_active,
             Place.is_active,
+            Place.categories.has_key(PlaceService.service_type),  # 업종을 바꾸면 옛 서비스가 남는다
             Place.is_demo,  # 실제 업체는 공공데이터만 보여 주고 예약을 받지 않는다
         )
     )
