@@ -36,6 +36,14 @@ export function BellIcon({ className }: Props) {
   );
 }
 
+export function MailIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
+      <path d="M5 5.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM3.5 7l8.5 6.5L20.5 7" />
+    </svg>
+  );
+}
+
 export function BoxIcon({ className }: Props) {
   return (
     <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>

@@ -12,16 +12,18 @@ export type PenpalDog = {
 /** 이 상대가 나온 까닭: 견종이 같다, 몸무게 차이가 2kg 이내다, 맞는 상대가 없어 전체에서 골랐다 */
 export type DrawReason = "breed" | "weight" | "random";
 
-/** 편지함의 한 줄. 끝난 펜팔은 들어 있지 않다. */
+/** 편지함의 한 줄. 상대가 끝낸 펜팔은 30일 동안 ended로 남고, 내가 끝낸 펜팔은 들어 있지 않다. */
 export type PenpalThread = {
   penpalId: string;
-  /** waiting은 첫 편지의 답장을 기다리는 중, active는 펜팔 */
-  status: "waiting" | "active";
+  /** waiting은 첫 편지의 답장을 기다리는 중, active는 펜팔, ended는 끝난 펜팔. 끝난 까닭은 서버가 보내지 않는다 */
+  status: "waiting" | "active" | "ended";
   /** 첫 편지를 내가 보냈는지 */
   isFirstMine: boolean;
   dog: PenpalDog;
   /** 첫 편지에 답장할 수 있는 마지막 시각 */
   replyDueAt: string;
+  /** 끝난 펜팔의 편지를 볼 수 있는 마지막 시각. 끝나지 않았으면 null */
+  viewableUntil: string | null;
   lastLetter: { isMine: boolean; isRead: boolean; createdAt: string };
 };
 
@@ -35,6 +37,11 @@ export type PenpalLetter = {
 /** 보낼 편지. 번호를 화면이 만들어, 실패해서 다시 보내도 한 통만 저장된다. */
 export type LetterDraft = Pick<PenpalLetter, "letterId" | "body">;
 
+export type ReportReason = "abuse" | "sexual" | "contact" | "spam" | "other";
+
+/** 신고 한 건. detail은 reason이 other일 때만 적고 나머지는 null이다. */
+export type ReportDraft = { reason: ReportReason; detail: string | null };
+
 export type PenpalState = {
   /** 개개팅에 참여하고 있는지 */
   isOn: boolean;
@@ -43,6 +50,6 @@ export type PenpalState = {
   redrawsLeft: number;
   /** 첫 편지에 답장할 수 있는 시간. 도구 푸딩에서는 짧아진다. */
   replyLimitMinutes: number;
-  /** 답장을 기다리는 편지, 펜팔, 받은 첫 편지. 마지막 편지가 새것부터 */
+  /** 답장을 기다리는 편지, 펜팔, 받은 첫 편지, 상대가 끝낸 펜팔. 마지막 편지가 새것부터 */
   threads: PenpalThread[];
 };
