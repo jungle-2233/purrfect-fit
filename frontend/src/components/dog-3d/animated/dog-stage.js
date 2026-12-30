@@ -19,6 +19,7 @@ const BASE_LENGTH = 0.56; // 기본 강아지의 주둥이 끝에서 꼬리털 �
 const GROW = [0.5, 1.1]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 1.1보다 크면 휴대폰에서 돌릴 때 옆이 잘린다
 
 export function createDogStage(box) {
+  let sideAspect = 1; // 양옆으로 더 그리는 폭(--dog-bleed)을 뺀 칸의 비율
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(2); // 칸이 작아서 보통 화면에서도 2배로 그린다. 1배로 그리면 털이 점점이 거칠게 보인다
   renderer.toneMapping = THREE.NeutralToneMapping; // 코·눈·혀에만 쓰인다. 털은 dog.js가 직접 색을 낸다.
@@ -63,13 +64,15 @@ export function createDogStage(box) {
     if (!w || !h) return;
     renderer.setSize(w, h);
     camera.aspect = w / h;
+    const bleed = parseFloat(getComputedStyle(box).getPropertyValue("--dog-bleed")) || 0;
+    sideAspect = (w - bleed * 2) / h;
     applyZoom();
     if (dog) draw(0); // 크기를 바꾸면 그림이 지워져서 바로 다시 그린다
   }
   const watcher = new ResizeObserver(resize);
 
   function applyZoom() {
-    camera.zoom = Math.min(VIEW_SCALE, camera.aspect * VIEW_SIDE_SCALE) * view.zoom;
+    camera.zoom = Math.min(VIEW_SCALE, sideAspect * VIEW_SIDE_SCALE) * view.zoom;
     camera.updateProjectionMatrix();
   }
 

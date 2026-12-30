@@ -38,7 +38,9 @@ import { WornCard } from "./WornCard";
 const STAGE =
   "[grid-template-areas:'talk'_'dog'_'strip'_'side'_'bar'] lg:[grid-template-areas:'talk_dog_side'_'strip_strip_strip'_'bar_bar_bar'] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto]";
 const TALK =
-  "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
+  "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)_minmax(300px,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
+// 확대한 강아지가 칸 끝에서 바로 잘리지 않게 양옆으로 더 그린다. 대화와 상품 칸은 그 위(z-10)에 놓는다.
+const WIDE_DOG = "lg:[--dog-bleed:120px]";
 const APPEAR = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
 
 /** 콩이 무대에서 시작해, 말을 걸면 대화와 고른 옷이 함께 보이는 화면으로 넘어간다. */
@@ -172,7 +174,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
       <div
         className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE}`}
       >
-        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
+        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`z-10 min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
@@ -183,14 +185,14 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           )}
         </section>
 
-        <div className="flex min-h-0 min-w-0 flex-col [grid-area:dog]">
+        <div className={`isolate flex min-h-0 min-w-0 flex-col [grid-area:dog] ${turn ? WIDE_DOG : ""}`}>
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
         </div>
 
         {turn ? (
-          <aside key="bag" aria-label="맞춤 상품" className={`min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
+          <aside key="bag" aria-label="맞춤 상품" className={`z-10 min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
             <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn}
               onSelect={chat.select} selectionNotice={chat.selectionNotice} onApprove={() => send("제안한 대로 교체해 줘")}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
@@ -222,7 +224,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           </>
         )}
 
-        <div className="mx-auto w-full max-w-[760px] [grid-area:bar]">
+        <div className="z-10 mx-auto w-full max-w-[760px] [grid-area:bar]">
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
             text={text} onChange={setText} onSend={() => send(text)}
