@@ -133,6 +133,7 @@ class ItemSearch:
     answer: TurnDraft | None = None
     requirements: UserRequirements | None = None
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
+    saved_key: str | None = None
 
 
 @dataclass
@@ -153,7 +154,7 @@ class ShoppingTurn:
     preview: WornPreview | None = None
     search: ItemSearch = field(init=False)
     items: dict[str, ItemSearch] = field(default_factory=dict)
-    separate_items: bool = False
+    saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.search = ItemSearch(self.previous)
@@ -167,21 +168,6 @@ class ShoppingTurn:
         return self.search.answer
 
 
-def _has_distinct_item_requests(calls: list[ToolCallPart]) -> bool:
-    """모델이 같은 응답에서 별개로 지정한 품목을 식별한다. 탐색용 query는 제외한다."""
-    targets = set()
-    for call in calls:
-        if call.tool_name != "search_products":
-            continue
-        args = call.args_as_dict()
-        category = args.get("category")
-        if isinstance(category, dict):
-            target = args.get("search_quote") or category.get("quote") or category.get("code")
-            if isinstance(target, str) and target.strip():
-                targets.add(target.strip())
-    return len(targets) > 1
-
-
 class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
     """한 응답의 도구들은 같은 턴을 수정하므로 변화 검증부터 순차 실행한다."""
 
@@ -193,7 +179,9 @@ class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
         if len(calls) > 1 and any(p.tool_name == "final_result" for p in calls):
             raise ModelRetry("도구 요청과 최종 답변을 분리하세요. 먼저 필요한 도구만 요청하세요.")
 
-        ctx.deps.separate_items = _has_distinct_item_requests(calls)
+        searches = [p for p in calls if p.tool_name == "search_products"]
+        if len(searches) > 1 and any(not p.args_as_dict().get("target") for p in searches):
+            raise ModelRetry("품목마다 target에 new 또는 기존 item_key를 지정하세요.")
         changes = [p for p in calls if p.tool_name == "record_pet_changes"]
         if not changes:
             return response
@@ -645,6 +633,11 @@ async def _observe_search(
     if result is None:
         raise ValueError("상품 판정 결과가 누락됐습니다.")
 
+    # 완료된 재검색만 저장한다. 다른 검색 표현의 후보를 새 범위로 복원하지 않는다.
+    if retry and search.state.scope and scope.query != search.state.scope.query:
+        search.state.scope.query = scope.query
+        search.candidates.clear()
+
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
     update_candidates(search.candidates, result)
     result.needs_check = [item for item in result.needs_check if _has_actionable_check(item)]
@@ -676,6 +669,11 @@ async def _observe_search(
         "needs_check": [facts(item) for item in result.needs_check[:2]],
         "excluded": [facts(item) for item in result.excluded[:2]],
     }
+    if scope.query and not candidates:
+        observation["keywords"] = scope.query
+        observation["retry_hint"] = (
+            "표기·동의어 변경은 keywords 전체 교체. query는 추가 필터입니다."
+        )
     if turn.on_progress:
         for event in _catalog_progress(scope, turn.context.categories, candidates):
             turn.on_progress(event)
@@ -734,31 +732,24 @@ def _shared_limits(turn: ShoppingTurn) -> list[str]:
     return list(dict.fromkeys(name for state in states for name in state.retained_ingredients()))
 
 
-def _item_quote(turn: ShoppingTurn, request: SearchRequest) -> str | None:
-    if request.item_quote:
-        return request.item_quote
-    if request.category and (turn.separate_items or turn.items):
-        return request.search_quote or request.category.quote
-    return None
-
-
 def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> None:
     turn = ctx.deps
     search = turn.search
-    if quote := _item_quote(turn, request):
-        if not _is_valid_quote(quote, turn.context.message) or search.requirements:
-            raise ModelRetry("여러 품목이면 처음부터 품목마다 이번 발화의 원문을 인용하세요.")
-        if quote not in turn.items:
-            if not request.category or quote != (request.search_quote or request.category.quote):
-                raise ModelRetry("품목별 category와 search_quote 또는 상품군 원문을 확인하세요.")
+    target = request.target
+    if target is not None:
+        if search.answer and not turn.items:
+            raise ModelRetry("단일 검색의 재조회는 target을 생략하세요.")
+        if target not in turn.items:
+            if target != "new" and target not in turn.saved_scopes:
+                raise ModelRetry("현재 표나 이번 검색 결과의 item_key를 사용하세요.")
+            if request.confirm_override or (target != "new" and request.category is not None):
+                raise ModelRetry("기존 품목의 상품군과 승인 대상을 바꿀 수 없어요.")
             return
-        search = turn.items[quote]
-    elif turn.separate_items:
-        raise ModelRetry("품목마다 search_quote 또는 category.quote로 구분하세요.")
+        search = turn.items[target]
     elif turn.items:
-        raise ModelRetry("재조회할 품목의 item_quote를 보내세요.")
+        raise ModelRetry("재조회할 품목의 item_key를 target에 넣으세요.")
     confirmed = search.requirements
-    if confirmed and request.requirements() not in (UserRequirements(), confirmed):
+    if confirmed and not confirmed.allows_retry(request.requirements()):
         raise ModelRetry("이번 턴의 사용자 조건은 이미 확정됐어요. 탐색 인자만 보내세요.")
 
 
@@ -767,23 +758,27 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
     """상품 후보와 판정·재고가 필요할 때 호출한다. 현재 사용 상황을 묻는 턴에는 호출하지 않는다.
 
     search.scope의 조건을 그대로 이어가면 {}만 보낸다. 이전 상품명·상품군은 생략한다.
-    이번 발화에 나온 상품 종류는 search_quote로만 검색한다. conditions에는
-    별도로 요구한 기능·용도·예산 등을 넣는다. 예: '새 패딩 찾아줘'는
-    search_quote='패딩', conditions=[]. '방수 패딩'은 여기에 waterproof 조건만 추가한다.
+    종류·브랜드는 keywords로 검색한다. 원문을 복사할 필요 없이 카탈로그에 맞게 표현한다.
+    품목 자체를 강조해도 conditions에는 별도로 요구한 기능·용도·예산 등만 넣는다.
     """
     turn = ctx.deps
     if turn.awaiting_change_validation:
         return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}
-    quote = _item_quote(turn, request)
-    search = turn.items.get(quote) if quote else turn.search
+    key = request.target
+    if key == "new":
+        key = f"item:{len(turn.items) + 1}"
+    search = turn.items.get(key) if key else turn.search
     if search is None:
-        search = ItemSearch(SearchState(ingredient_limits=_shared_limits(turn)))
+        search = ItemSearch(SearchState(
+            scope=turn.saved_scopes.get(key), ingredient_limits=_shared_limits(turn),
+            pending_conditions=turn.previous.pending_conditions,
+        ), saved_key=key if key in turn.saved_scopes else None)
 
     observation = await _search_one(turn, search, request)
-    if quote:
-        turn.items[quote] = search
+    if key:
+        turn.items[key] = search
         turn.search.answer = search.answer  # 상세·비교 도구의 번호는 직전 조회 기준이다.
-        return {"item_quote": quote, **observation}
+        return {"item_key": key, **observation}
     return observation
 
 
@@ -793,7 +788,13 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
         if not search.answer.result or not previous.scope:
             return {"error": search.answer.reply}
         try:
-            plan = exploration_scope(previous.scope, request, turn.context.categories)
+            scope = previous.scope
+            if request.keywords is not None:
+                terms = " ".join(dict.fromkeys(request.keywords.split()))
+                if not terms:
+                    raise SearchArgumentError("재검색할 상품 종류·브랜드를 지정하세요.")
+                scope = scope.model_copy(update={"query": terms})
+            plan = exploration_scope(scope, request, turn.context.categories)
         except SearchArgumentError as error:
             raise ModelRetry(str(error)) from error
         return await _search_before_deadline(turn, search, plan)
@@ -933,7 +934,6 @@ def _finish_items(
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
-    used = set()
     for item in turn.items.values():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
@@ -944,16 +944,13 @@ def _finish_items(
             continue
         cards = [card for card in selected if card.product_id in item.candidates]
         checks, excluded = answer.result.needs_check[:3], answer.result.excluded[:3]
-        # 같은 품목을 다시 찾으면 기존 행을 바꾼다. 이번 턴에 채운 행은 서로 덮지 않는다.
-        key = next((k for k, old in journey.searches.items() if k not in used
-                    and (old.category_code, old.query) == (scope.category_code, scope.query)), None)
+        key = item.saved_key
         if key:
             journey.active_key = key
         journey.remember_search(
             scope, [*cards, *checks, *excluded],
             previous_scope=journey.searches[key] if key else None,
         )
-        used.add(journey.active_key)
         if answer.asked_chest:
             pending_key = journey.active_key
         result.needs_check.extend(checks)
@@ -969,6 +966,10 @@ def _finish_items(
         output, result, asked_chest=pending is not None,
         previous_chest=turn.context.previous_chest_cm if pending_key else None,
     ) or "품목별로 확인했어요."
+    blocked = [item.state.unresolved_constraint for item in turn.items.values()
+               if item.state.unresolved_constraint]
+    if blocked:
+        reply = "\n".join(dict.fromkeys([*blocked, reply]))
     return TurnDraft(reply, result=result, asked_chest=pending is not None)
 
 
@@ -1357,6 +1358,8 @@ async def run_shopping_turn(
         context, previous,
         retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
         stock=stock, session_id=chat.session_id, remeasure_chest="chest_cm" in known.remeasure,
+        saved_scopes={row.key: journey.searches[row.key] for row in table
+                      if row.key in journey.searches},
         asked_chest=bool(chat.metadata.get("asked_chest")),
         on_progress=on_progress,
         preview=payload.preview,
@@ -1446,13 +1449,18 @@ async def _resolve_turn_answer(
             return answer
 
     if turn.items and not output.safety:
+        if len(turn.items) == 1:
+            item = next(iter(turn.items.values()))
+            if item.answer is turn.answer:
+                turn.search = item
+                return _finish_turn(turn, output)
         if output.action == "results":
             return _finish_items(turn, output, journey)
         # 질문만 한 경우에도 실측 대기 중인 품목의 조건과 임시 판정을 함께 보존한다.
         if output.action == "ask" and output.measurement_target == "chest_cm":
             for item in turn.items.values():
                 if item.answer and item.answer.asked_chest:
-                    turn.search.state, turn.search.answer = item.state, item.answer
+                    turn.search = item
                     break
     return _finish_turn(turn, output)
 
@@ -1479,12 +1487,19 @@ async def _apply_shopping_answer(
     result = answer.result
     if result and answer is turn.answer and state.scope:
         measured = any(change.kind == "chest_cm" for change in turn.changes)
+        if turn.items:
+            target = turn.search.saved_key
+            previous_scope = journey.searches.get(target)
+            if previous_scope:
+                journey.active_key = target
+        else:
+            previous_scope = previous.inherited_scope(turn.search.requirements)
+            if previous_scope and previous_scope.category_filter != state.scope.category_filter:
+                previous_scope = None
         journey.remember_search(
             state.scope, [*result.recommended, *result.needs_check[:3], *result.excluded[:3]],
             keep_preview=turn.preview.product_id if measured and turn.preview else None,
-            previous_scope=previous.inherited_scope(turn.search.requirements)
-            if previous.scope and previous.scope.category_filter == state.scope.category_filter
-            else None,
+            previous_scope=previous_scope,
         )
     return answer
 
