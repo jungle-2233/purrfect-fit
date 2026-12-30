@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bagPickedPrices, bagTotal, checkedOption, firstPicks, optionToAdd, pickable, previewOf, wearLabel } from "./bag.ts";
+import { bagPickedPrices, bagTotal, checkedOption, firstPicks, optionToAdd, pickable, picksOption, previewOf, wearLabel } from "./bag.ts";
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -43,6 +43,18 @@ test("확인이 필요한 상품은 옷도 고를 수 있지만 미리 골라 �
   assert.deepEqual(pickable(result).map(({ productId }) => productId), ["treat", "coat"]);
   assert.deepEqual(firstPicks({ result }), []);
   assert.deepEqual(firstPicks({ result: { recommended: [snack("a"), snack("b")] } }), ["a"]);
+});
+
+test("하네스와 신발처럼 사이즈를 판정하지 않는 추천 상품도 고를 수 있고, 옵션이 여러 개면 직접 골라야 담는다", () => {
+  const item = (productId, category, isSoldOut = false) => ({ productId, category, isSoldOut, size: { status: "not_applicable", recommendedSizeId: null, availability: null } });
+  const recommended = [item("harness", "outdoor"), item("bowl", "living"), item("shoes", "clothes"), item("gone", "outdoor", true),
+    cloth("sold-size", "m", "sold_out"), cloth("coat", "m", "available")];
+  assert.deepEqual(pickable({ recommended, needsCheck: [] }).map(({ productId }) => productId), ["harness", "bowl", "shoes", "coat"]);
+  assert.deepEqual(recommended.filter(picksOption).map(({ productId }) => productId), ["harness", "bowl", "shoes", "gone"]);
+  assert.deepEqual(firstPicks({ result: { recommended } }), ["coat"]);
+  const options = [option("[품절] S", null, 0), option("L", null)];
+  assert.equal(checkedOption(options, null), null);
+  assert.equal(checkedOption(options, null, "L")?.optionId, "L");
 });
 
 test("확인이 필요한 옷은 사이즈를 직접 골라야 담고, 추천 사이즈나 하나뿐인 옵션만 미리 정한다", () => {

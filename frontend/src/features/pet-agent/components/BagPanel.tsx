@@ -8,7 +8,7 @@ import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, RowPick, ShoppingRow, ShoppingTurnResponse } from "../types";
 import { CartReplacementOptions } from "./CartReplacementOptions";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { checkedOption, firstPicks, pickable, previewOf, wearLabel } from "../bag";
+import { checkedOption, firstPicks, pickable, picksOption, previewOf, wearLabel } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -82,7 +82,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const [added, setAdded] = useState<string[]>([]); // 장바구니에 담아 체크를 푼 상품
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
-  const [checkedIds, setCheckedIds] = useState<Record<string, string>>({}); // 확인이 필요한 상품에서 직접 고른 옵션
+  const [checkedIds, setCheckedIds] = useState<Record<string, string>>({}); // 옵션을 직접 고르는 상품에서 고른 옵션
   const [checkedParts, setCheckedParts] = useState<Record<string, ReturnType<typeof splitSelection>>>({}); // 색상·사이즈 중 하나만 고른 상태도 기억한다
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
@@ -117,7 +117,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       },
     };
   }
-  const checking = chosen.filter(item => needsCheck.includes(item));
+  const checking = chosen.filter(item => needsCheck.includes(item) || picksOption(item));
   const checkCatalog = useProducts(checking.map(item => item.productId));
   const checkOf = ({ productId, size }: ShoppingProduct) => {
     const product = checkCatalog.products.find(one => one.productId === productId);
@@ -207,6 +207,16 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     pick: canAdd.includes(item) ? { isPicked: ids.includes(item.productId), toggle: () => toggle(item.productId) } : undefined,
   });
 
+  const optionRow = (item: ShoppingProduct, isCheck = false) => {
+    const { product, option, sizes, variant } = checkOf(item);
+    return (
+      <BagRow key={item.productId} {...row(item)} variant={variant} needsCheck={isCheck}>
+        {product && checking.includes(item) && <CheckOptions product={product} sizes={sizes} choice={option?.optionId}
+          onSelect={(optionId) => setCheckedIds(prev => ({ ...prev, [item.productId]: optionId }))} />}
+      </BagRow>
+    );
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3" aria-busy={turn.status === "sending"}>
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
@@ -230,7 +240,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           <section className="space-y-2">
             {hasAllergyExclusion && <h3 className="text-[14px] font-bold">추천 상품</h3>}
             <ul aria-label="추천 상품" className="space-y-2.5">
-              {recommended.map((item) => <BagRow key={item.productId} {...row(item)}
+              {recommended.map((item) => picksOption(item) ? optionRow(item) : <BagRow key={item.productId} {...row(item)}
                 variant={hasTryOnColors(item.productId) ? selection(item) : undefined} />)}
             </ul>
           </section>
@@ -239,15 +249,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           <section className="space-y-3 pt-1">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
             {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
-            <ul className="space-y-2.5">{needsCheck.map((item) => {
-              const { product, option, sizes, variant } = checkOf(item);
-              return (
-                <BagRow key={item.productId} {...row(item)} variant={variant} needsCheck>
-                  {product && checking.includes(item) && <CheckOptions product={product} sizes={sizes} choice={option?.optionId}
-                    onSelect={(optionId) => setCheckedIds(prev => ({ ...prev, [item.productId]: optionId }))} />}
-                </BagRow>
-              );
-            })}</ul>
+            <ul className="space-y-2.5">{needsCheck.map((item) => optionRow(item, true))}</ul>
           </section>
         )}
         {excluded.length > 0 && (

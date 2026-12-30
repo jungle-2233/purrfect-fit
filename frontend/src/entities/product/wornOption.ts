@@ -14,7 +14,7 @@ export function colorHex(productId: string, color: string) {
 }
 
 // 판매처가 품절 옵션 이름 앞에 "[품절]"을 붙이기도 한다
-const plainName = (name: string) => name.replace(/^\[품절\]\s*/, "");
+export const plainName = (name: string) => name.replace(/^\[품절\]\s*/, "");
 
 // 전환 전에는 3D 색상이 있어도 사이즈만 판매한다. 품절도 색상 옵션으로 취급한다.
 export function hasSaleColors(item: Product) {
