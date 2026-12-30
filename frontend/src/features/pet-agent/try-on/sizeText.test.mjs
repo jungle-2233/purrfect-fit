@@ -18,9 +18,24 @@ test("추천이 L이어도 입힌 M의 실측 전후를 표시한다", () => {
   const old = size("M", { verdict: "ambiguous", chest: part("ambiguous", 1) });
   const before = result("fit", { recommended: "L", sizes: [old, size("L")] });
   assert.equal(labels.fittingText(before, "M", 40, true)?.short, "이전 가슴 40cm · M 애매 · 가슴 여유 1cm");
+  assert.deepEqual(labels.fittingText(before, "M", 40, true)?.badge, { isSafe: false, text: "M · 가슴 여유 1cm" });
+  assert.deepEqual(labels.fittingText(before, "L", 40, true)?.badge, { isSafe: false, text: "L · 가슴 여유 3cm" });
   const after = result("fit", { recommended: "M", sizes: [size("M")] });
   assert.equal(labels.fittingText(after, "M", 38, false)?.short, "가슴 38cm · M 맞음 · 가슴 여유 3cm");
+  assert.deepEqual(labels.fittingText(after, "M", 38, false)?.badge, { isSafe: true, text: "M\u00a0잘\u00a0맞아요" });
   assert.equal(labels.fittingText(after, "L", 38, false), null);
+  const tight = result("unfit", { sizes: [size("S", { verdict: "unfit", chest: part("unfit", -4) })] });
+  assert.equal(labels.fittingText(tight, "S", 38, false)?.badge.text, "S\u00a0작아요");
+});
+
+test("카드의 한마디는 판정을 정한 부위와 방향을 말한다", () => {
+  const say = (verdict, parts) => labels.fittingText(result(verdict, { sizes: [size("M", { verdict, ...parts })] }), "M").badge.text.replaceAll("\u00a0", " ");
+  assert.equal(say("ambiguous", { chest: part("ambiguous", 9) }), "M 조금 커요");
+  assert.equal(say("ambiguous", { chest: part("ambiguous", 1) }), "M 조금 작아요");
+  assert.equal(say("unfit", { chest: part("unfit", 13), neck: part("ambiguous", 7) }), "M 커요");
+  assert.equal(say("ambiguous", { neck: part("ambiguous", 7) }), "M 목이 조금 커요");
+  assert.equal(say("unfit", { back: part("unfit", -3) }), "M 등이 짧아요");
+  assert.equal(say("unknown", { chest: part("unknown", null) }), "M 확인 필요");
 });
 
 test("맞으면 추천 사이즈를 알려 준다", () => {

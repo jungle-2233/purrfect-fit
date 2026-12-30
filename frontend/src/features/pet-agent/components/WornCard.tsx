@@ -64,7 +64,7 @@ export function WornCard({ worn, petName, tryOn, onTakeOff }: {
           <p role="status" className="-mt-1.5 break-keep text-[14px] leading-[1.5] text-foreground-muted empty:hidden">
             {isPickedSoldOut && <span className="block">{outfit.sizeLabel} 사이즈는 품절이에요. 입혀보기만 돼요</span>}
             {verdict && !ready && !sizeText?.reason ? "\u00a0" // 상품 정보가 있어야 정할 수 있는 문구만 기다린다. 아래 버튼이 움직이지 않게 자리를 둔다
-              : <SizeNote verdict={verdict} product={product} petName={petName} isGuessed={outfit.item.sizesGuessed} />}
+              : <SizeNote verdict={verdict} product={product} petName={petName} wornSize={outfit.sizeLabel} isGuessed={outfit.item.sizesGuessed} />}
           </p>
           {colors.length > 1 && (
             <div role="group" aria-label="입혀볼 색상" className="flex flex-wrap gap-2.5">

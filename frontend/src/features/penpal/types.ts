@@ -1,0 +1,48 @@
+/** 상대에게 보이는 강아지. 표시 이름, 이메일, 정확한 몸무게와 치수는 서버가 보내지 않는다. */
+export type PenpalDog = {
+  petId: string;
+  name: string;
+  breed: string | null; // 공통코드 BREED
+  ageMonths: number | null;
+  /** 몸무게에서 소수점을 버린 값. 4면 "4kg대" */
+  weightBandKg: number | null;
+  imageUrl: string | null;
+};
+
+/** 이 상대가 나온 까닭: 견종이 같다, 몸무게 차이가 2kg 이내다, 맞는 상대가 없어 전체에서 골랐다 */
+export type DrawReason = "breed" | "weight" | "random";
+
+/** 편지함의 한 줄. 끝난 펜팔은 들어 있지 않다. */
+export type PenpalThread = {
+  penpalId: string;
+  /** waiting은 첫 편지의 답장을 기다리는 중, active는 펜팔 */
+  status: "waiting" | "active";
+  /** 첫 편지를 내가 보냈는지 */
+  isFirstMine: boolean;
+  dog: PenpalDog;
+  /** 첫 편지에 답장할 수 있는 마지막 시각 */
+  replyDueAt: string;
+  lastLetter: { isMine: boolean; isRead: boolean; createdAt: string };
+};
+
+export type PenpalLetter = {
+  letterId: string;
+  isMine: boolean;
+  body: string;
+  createdAt: string;
+};
+
+/** 보낼 편지. 번호를 화면이 만들어, 실패해서 다시 보내도 한 통만 저장된다. */
+export type LetterDraft = Pick<PenpalLetter, "letterId" | "body">;
+
+export type PenpalState = {
+  /** 개개팅에 참여하고 있는지 */
+  isOn: boolean;
+  /** 지금 뽑힌 상대. 만날 상대가 없으면 null */
+  drawn: { dog: PenpalDog; reason: DrawReason } | null;
+  redrawsLeft: number;
+  /** 첫 편지에 답장할 수 있는 시간. 도구 푸딩에서는 짧아진다. */
+  replyLimitMinutes: number;
+  /** 답장을 기다리는 편지, 펜팔, 받은 첫 편지. 마지막 편지가 새것부터 */
+  threads: PenpalThread[];
+};
