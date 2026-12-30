@@ -145,7 +145,6 @@ class SeedProduct(SeedRow):
                 )
         if not self.sizes:
             return self
-        # 하네스 표는 두를 수 있는 목과 가슴 범위라 강아지 몸과 바로 견준다
         is_harness = self.category == "outdoor" and "harness" in self.tags
         for size in self.sizes:
             if size.back_cm is None and not is_harness:
@@ -155,7 +154,9 @@ class SeedProduct(SeedRow):
         measure_type = "body" if is_harness else "garment"
         if self.size_measure_type not in (None, measure_type):
             raise ValueError(f"이 상품의 sizeMeasureType은 {measure_type}이어야 합니다.")
-        self.size_measure_type = measure_type
+        # 하네스 표는 몸을 잰 것인지 끈의 조절 범위인지 모를 수 있어, 자료에 적었을 때만 body다
+        if not is_harness:
+            self.size_measure_type = measure_type
         return self
 
     @field_validator("source_image_path")
