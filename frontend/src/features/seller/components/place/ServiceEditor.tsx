@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Card, ErrorText } from "@/components/Card";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import { saveService } from "../../placeApi";
-import type { PlaceService, SellerPlace, ServiceType } from "../../placeTypes";
+import type { PlaceService, SellerPlace, ServiceDraft, ServiceType } from "../../placeTypes";
 import { toServiceForm, toServiceInput } from "../../serviceForm";
 import { ExtraOptions } from "./ExtraOptions";
 import { InputField, plainButton, primaryButton } from "./fields";
@@ -14,8 +14,8 @@ import { useSave } from "./useSave";
 type Props = {
   placeId: string;
   type: ServiceType;
-  /** 없으면 새로 만든다. */
-  service?: PlaceService;
+  /** 저장된 메뉴면 고치고, 사진에서 읽은 초안이거나 없으면 새로 만든다. */
+  service?: PlaceService | ServiceDraft;
   onCancel: () => void;
   onSaved: (place: SellerPlace) => void;
 };
@@ -23,6 +23,7 @@ type Props = {
 export function ServiceEditor({ placeId, type, service, onCancel, onSaved }: Props) {
   const [form, setForm] = useState(() => toServiceForm(type, service));
   const { isSaving, error, setError, save } = useSave();
+  const serviceId = service && "serviceId" in service ? service.serviceId : null;
   const isGrooming = type === "grooming";
   const kind = isGrooming ? "메뉴" : "객실";
   const change = (values: Partial<typeof form>) => setForm({ ...form, ...values });
@@ -31,12 +32,12 @@ export function ServiceEditor({ placeId, type, service, onCancel, onSaved }: Pro
     event.preventDefault();
     const result = toServiceInput(form);
     if ("error" in result) return setError(result.error);
-    save(async () => onSaved(await saveService(placeId, service?.serviceId ?? null, result.input)));
+    save(async () => onSaved(await saveService(placeId, serviceId, result.input)));
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Card title={service ? `${kind} 고치기` : `새 ${kind}`}>
+      <Card title={serviceId ? `${kind} 고치기` : `새 ${kind}`}>
         <div className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <InputField label={`${kind} 이름`} placeholder={isGrooming ? "예: 전체 미용" : "예: 스탠다드룸"} value={form.name} maxLength={50} onChange={(event) => change({ name: event.target.value })} />

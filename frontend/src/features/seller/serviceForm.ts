@@ -1,9 +1,10 @@
-import type { ExtraOption, PlaceService, ServiceInput, ServiceType, WeightBand } from "./placeTypes";
+import type { ExtraOption, PlaceService, ServiceDraft, ServiceInput, ServiceType, WeightBand } from "./placeTypes";
 
 /** 추가금을 언제 받는지. 서버의 applyMode와 autoRule을 하나로 고르게 합친 값이다. */
 export type ExtraWhen = "double_coat" | "breed" | "date_range" | "guardian" | "onsite";
 
-export type BandForm = { maxKg: string; price: string; minutes: string };
+/** label은 요금표 사진에 적힌 구간 글자다. 저장하지 않는다. */
+export type BandForm = { maxKg: string; price: string; minutes: string; label?: string };
 
 export type ExtraForm = {
   id?: string;
@@ -41,20 +42,21 @@ export const EMPTY_EXTRA: ExtraForm = {
 
 const text = (value: number | null) => (value === null ? "" : String(value));
 
-export function toServiceForm(serviceType: ServiceType, service?: PlaceService): ServiceForm {
-  const bands: Pick<WeightBand, "maxKg" | "price" | "durationMinutes">[] = service
-    ? (service.weightPricing ?? [{ maxKg: null, price: service.price, durationMinutes: service.durationMinutes }])
+export function toServiceForm(serviceType: ServiceType, service?: PlaceService | ServiceDraft): ServiceForm {
+  const saved = service && "serviceId" in service ? service : undefined; // 사진에서 읽은 초안에는 없는 칸이 있다
+  const bands: NonNullable<ServiceDraft["weightPricing"]> = service
+    ? (service.weightPricing ?? [{ overKg: null, maxKg: null, price: service.price, durationMinutes: service.durationMinutes }]).map((band) => ({ label: null, ...band }))
     : [];
   return {
     serviceType,
     name: service?.name ?? "",
-    description: service?.description ?? "",
-    capacity: text(service?.capacity ?? null),
-    isActive: service?.isActive ?? true,
+    description: saved?.description ?? "",
+    capacity: text(saved?.capacity ?? null),
+    isActive: saved?.isActive ?? true,
     isFlat: service ? service.weightPricing === null : false,
     overKg: service?.weightPricing?.[0]?.overKg ?? null,
     bands: service
-      ? bands.map((band) => ({ maxKg: text(band.maxKg), price: text(band.price), minutes: text(band.durationMinutes) }))
+      ? bands.map((band) => ({ maxKg: text(band.maxKg), price: text(band.price), minutes: text(band.durationMinutes), ...(band.label && { label: band.label }) }))
       : [EMPTY_BAND],
     extras: (service?.extraOptions ?? []).map((extra) => ({
       id: extra.id,
