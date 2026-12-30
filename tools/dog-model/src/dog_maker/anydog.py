@@ -991,61 +991,83 @@ class Any(Mix):
         return ell(q, (out - w, -0.176, 0.3180 - low), tuple(size))
 
     def ball(B, C, q):
-        """둥글게 깎은 머리와 다리: 머리뼈 겉에서 머리털 길이만큼 떨어진 둥근 겉면 밖은 자른다"""
+        """둥글게 깎은 머리와 다리: 머리뼈 겉에서 머리털 길이만큼 떨어진 둥근 겉면 밖은 자른다.
+        겉면은 털이 난 부위마다 다르다. 저마다 그 겉면을 쓰는 털만 잰다"""
         a, b = B.BALL
         h = min(a, b) / 0.62
         w = B.P["sw"]
         ny = B.P["ny"]
-        e = ell(
-            q,
-            (0, -0.184, 0.3470 - max(0, a - b) * 0.35),
-            (0.0450 * w + a, 0.052 + (a + b) * 0.40, 0.0430 + b + max(0, a - b) * 0.35),
-        )
-        e = smin(
-            e,
-            ell(
-                q, (0, -0.200, 0.3130), (0.0430 * w + a * 0.96, 0.036 + a * 0.65, 0.028 + a * 0.60)
-            ),
-            0.012,
-        )
-        e = smin(
-            e,
-            ell(
+
+        def head(q, _):
+            e = ell(
                 q,
-                (0, ny + 0.030, B.P["nz"] - 0.0125),
-                (
-                    0.034 * B.P["mw"] + min(h, 0.028) * 0.66,
-                    0.034 + min(h, 0.028) * 0.20,
-                    0.022 + min(h, 0.028) * 0.48,
+                (0, -0.184, 0.3470 - max(0, a - b) * 0.35),
+                (0.0450 * w + a, 0.052 + (a + b) * 0.40, 0.0430 + b + max(0, a - b) * 0.35),
+            )
+            e = smin(
+                e,
+                ell(
+                    q,
+                    (0, -0.200, 0.3130),
+                    (0.0430 * w + a * 0.96, 0.036 + a * 0.65, 0.028 + a * 0.60),
                 ),
-            ),
-            0.003,
-        )  # 도톰한 콧수염
-        x, y, z = q[..., 0], q[..., 1], q[..., 2]
-        r = np.mean(B.FUR["L"][2])
-        ya = np.where(
-            C.y[:, None] < 0.03, shape.fpaw() + 0.012, B.HPAW + 0.016 * step(0.03, 0.10, z)
-        )
-        g = np.hypot(x - 0.043, (y - ya) * 0.86) - (0.013 + r * 0.78 + 0.006 * step(0.02, 0.11, z))
-        g = g - 0.16 * np.clip(z - 0.105, 0, 1) - 0.9 * np.clip(z - 0.135, 0, 1)
-        if B.PUFF:  # 몸도 가위로 다듬어 겉면이 고르다
-            hb = B.FUR["L"][0] * 0.52
-            body = sdf(q.reshape(-1, 3)).reshape(q.shape[:-1]) - hb
-            # 부위가 갈리는 자리의 털도 빠짐없이 다듬는다. 남겨 두면 귀털만큼 길어져 철사처럼 삐져나온다
-            mixed = np.minimum(np.minimum(body, e), g)
-            g = np.where((C.leg > 0.6)[:, None], g, mixed)
-            g = np.where((C.body > 0.5)[:, None], body, g)
-            ear = e - 0.003
+                0.012,
+            )
+            return smin(
+                e,
+                ell(
+                    q,
+                    (0, ny + 0.030, B.P["nz"] - 0.0125),
+                    (
+                        0.034 * B.P["mw"] + min(h, 0.028) * 0.66,
+                        0.034 + min(h, 0.028) * 0.20,
+                        0.022 + min(h, 0.028) * 0.48,
+                    ),
+                ),
+                0.003,
+            )  # 도톰한 콧수염
+
+        def leg(q, root_y):
+            x, y, z = q[..., 0], q[..., 1], q[..., 2]
+            r = np.mean(B.FUR["L"][2])
+            ya = np.where(
+                root_y[:, None] < 0.03,
+                shape.fpaw() + 0.012,
+                B.HPAW + 0.016 * step(0.03, 0.10, z),
+            )
+            g = np.hypot(x - 0.043, (y - ya) * 0.86) - (
+                0.013 + r * 0.78 + 0.006 * step(0.02, 0.11, z)
+            )
+            return g - 0.16 * np.clip(z - 0.105, 0, 1) - 0.9 * np.clip(z - 0.135, 0, 1)
+
+        def body(q, _):  # 몸도 가위로 다듬어 겉면이 고르다
+            return sdf(q.reshape(-1, 3)).reshape(q.shape[:-1]) - B.FUR["L"][0] * 0.52
+
+        def ear(q, _):
+            e = head(q, _)
+            out = e - 0.003
             if B.APART:
-                ear = ear * (1 - B.APART) + np.minimum(B.ear_puff(q), ear + 0.006) * B.APART
-            return np.where((C.hd > 0.5)[:, None], e, np.where((C.ear > 0.5)[:, None], ear, g))
-        return np.where(
-            (C.hd > 0.5)[:, None],
-            e,
-            np.where(
-                (C.ear > 0.5)[:, None] & B.PUFF, e - 0.003, np.where((C.leg > 0.6)[:, None], g, -1)
-            ),
-        )
+                out = out * (1 - B.APART) + np.minimum(B.ear_puff(q), out + 0.006) * B.APART
+            return out
+
+        def mixed(q, root_y):
+            # 부위가 갈리는 자리의 털도 빠짐없이 다듬는다. 남겨 두면 귀털만큼 길어져 철사처럼 삐져나온다
+            return np.minimum(np.minimum(body(q, root_y), head(q, root_y)), leg(q, root_y))
+
+        out = np.full(q.shape[:-1], -1, np.float64)
+        left = np.ones(len(q), bool)
+        for on, cut in (
+            (C.hd > 0.5, head),
+            ((C.ear > 0.5) & bool(B.PUFF), ear),
+            ((C.body > 0.5) & bool(B.PUFF), body),
+            (C.leg > 0.6, leg),
+            (np.full(len(q), bool(B.PUFF)), mixed),
+        ):
+            on = np.flatnonzero(on & left)
+            left[on] = False
+            if len(on):
+                out[on] = cut(q[on], C.y[on])
+        return out
 
     def lion(B):
         """처진 귀까지 갈기에 묻히는 강아지(티베탄 마스티프처럼 갈기가 두꺼운 빽빽한 털)"""

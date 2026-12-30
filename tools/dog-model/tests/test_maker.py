@@ -19,11 +19,24 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter
+from scipy.spatial import cKDTree
 
 from dog_look import models
-from dog_maker import bake, cam, known_dogs, maker, paint, read_photos, rig, server, shape, sticker
+from dog_maker import (
+    bake,
+    cam,
+    fit_face,
+    known_dogs,
+    maker,
+    paint,
+    read_photos,
+    rig,
+    server,
+    shape,
+    sticker,
+)
 from dog_maker.anydog import Any
-from dog_maker.later import Later, urgent
+from dog_maker.later import Aside, Later, urgent
 from dog_maker.memory import in_pieces
 from dog_maker.stopping import Stopped, check, stop_when
 from dog_maker.table import T
@@ -66,6 +79,13 @@ class Shape(unittest.TestCase):
         near = np.abs(real) < 0.0014
         np.testing.assert_allclose(found[near], real[near], atol=1e-6)
         self.assertTrue(((found < 0) == (real < 0)).all())
+
+    def test_nearest_gives_the_same_answer_as_the_tree(self):
+        r = np.random.default_rng(0)
+        at, to = r.uniform(-0.2, 0.2, (500, 6)), r.uniform(-0.2, 0.2, (2000, 6))
+        for k in (1, 5):
+            for found, real in zip(shape.nearest(at, to, k), cKDTree(at).query(to, k), strict=True):
+                np.testing.assert_array_equal(found, real)
 
     def test_grid_gives_the_same_distance_as_the_shape_itself(self):
         """몸을 만들 때 잰 거리를 털을 심을 때 다시 쓴다"""
@@ -156,7 +176,7 @@ class BodyColor(unittest.TestCase):
                 for t in (wide / 5, wide)
             )
             whole = np.median(np.abs(fine - rough)[inner > 0]) / 0.6745
-            self.assertEqual(paint.strands_contrast(pixels, mask), whole)
+            self.assertEqual(paint.strands_contrast(pixels, mask, inner > 0), whole)
 
     def test_white_tail_tip_is_seen_behind_the_hip(self):
         y, x = np.mgrid[:300, :400]
@@ -283,6 +303,9 @@ class Weight(unittest.TestCase):
             )
         )
         self.enterContext(mock.patch.dict(maker._jobs, clear=True))
+        self.wider = 1.0  # 몸무게 1kg에 넓어지는 얼굴 폭
+        blend = lambda _, kg: {"label": f"{kg}", "face": {"sw": 1 + (kg or 0) * self.wider}}
+        self.enterContext(mock.patch.object(fit_face, "prior", blend))
         self.made = []
         self.weight = None
         self.photos = {"front": Image.new("RGB", (8, 8))}
@@ -307,6 +330,11 @@ class Weight(unittest.TestCase):
         self.assertEqual(self.make(), b"None")
         self.assertEqual((self.made, self.reads.call_count), ([None], 1))
 
+    def test_dog_is_not_made_again_when_mixed_breeds_look_alike(self):
+        self.wider = 1e-4  # 섞는 비율은 많이 바뀌지만 부위 값은 거의 그대로다
+        self.assertEqual(self.make(lambda: self.set_weight(3.0)), b"None")
+        self.assertEqual((self.made, self.reads.call_count), ([None], 1))
+
     def test_starts_over_without_reading_photos_when_weight_changes_the_breeds(self):
         self.assertEqual(self.make(lambda: self.set_weight(3.0)), b"3.0")
         self.assertEqual((self.made, self.reads.call_count), ([None, 3.0], 1))
@@ -328,16 +356,17 @@ class Stopping(unittest.TestCase):
 
         for name, answer in {
             "read": job,
+            "look_ahead": None,
             "fit": ({}, {}),
             "refine": None,
             "look": None,
             "make_body": {"body": 1},
             "plant": (mock.Mock(), None),
             "light": None,
-            "fix_ratios": None,
-            "paint": b"dog",
         }.items():
             self.enterContext(mock.patch.object(maker, name, work(name, answer)))
+        paint_dog = lambda *args: args[7]() or work("paint", b"dog")()  # args[7]: 그늘을 넣는 함수
+        self.enterContext(mock.patch.object(maker, "paint", paint_dog))
         self.enterContext(mock.patch.object(maker, "anydog"))
         self.enterContext(mock.patch.object(maker, "shape"))
         photos = {"front": Image.new("RGB", (8, 8))}
@@ -349,16 +378,37 @@ class Stopping(unittest.TestCase):
             self.assertEqual(done.count(name), 1, name)
         self.assertEqual(job.begun, {})
 
-    def test_work_on_the_side_is_told_to_stop_and_not_waited_for(self):
-        ended = threading.Event()
+    def test_work_on_the_side_stops_by_itself_and_is_not_waited_for(self):
+        began, ended, is_over = threading.Event(), threading.Event(), threading.Event()
 
-        def work(is_over):
-            is_over.wait(5)
-            ended.set()
+        def work():
+            began.set()
+            try:
+                while True:
+                    check()
+                    time.sleep(0.01)
+            finally:
+                ended.set()
 
-        with self.assertRaises(Stopped), maker._aside(work):
+        with self.assertRaises(Stopped), stop_when(is_over.is_set), Aside() as aside:
+            aside(work)
+            began.wait(5)
+            is_over.set()
             raise Stopped
-        self.assertTrue(ended.wait(5))
+        self.assertTrue(ended.wait(5))  # stop_when을 떠난 뒤에도 그 이유로 멈춘다
+
+    def test_other_work_is_done_while_waiting_for_an_answer(self):
+        began, is_done = threading.Event(), threading.Event()
+
+        def slow():
+            began.set()
+            return is_done.wait(5)
+
+        with Aside() as aside:
+            answer = aside(slow)
+            aside(is_done.set)  # 옆의 스레드는 slow에 묶여 있다
+            began.wait(5)
+            self.assertTrue(answer())
 
 
 class Photos(unittest.TestCase):
@@ -531,6 +581,22 @@ class Server(unittest.TestCase):
         for dog_id in (early, later[0]):
             self.assertEqual(json_of(server.status(uuid.UUID(dog_id)))["status"], "done")
             self.assertEqual(server._file(dog_id).read_bytes(), b"dog 4.2")
+
+    def test_weight_corrected_before_saving_replaces_the_first_one(self):
+        self.ask(draftId=MY_SCREEN, isEarly=True)
+        first = self.ask(4.2, draftId=MY_SCREEN, isEarly=True)
+        second = self.ask(5.0, draftId=MY_SCREEN, isEarly=True)
+        self.assertEqual([job.weight_kg for job in server.waiting], [5.0])
+        self.assertNotIn(first, server.jobs)
+        self.work_once(lambda photos, on_step, weight_of: f"dog {weight_of()}".encode())
+        self.assertEqual(server._file(second).read_bytes(), b"dog 5.0")
+        self.assertFalse(server._file(first).exists())  # 5kg으로 만든 것을 4.2kg 것으로 두지 않는다
+
+    def test_weight_typed_on_another_screen_does_not_change_a_saved_dog(self):
+        self.ask()
+        self.ask(4.2)
+        self.ask(5.0, draftId=MY_SCREEN, isEarly=True)
+        self.assertEqual([job.weight_kg for job in server.waiting], [4.2, 5.0])
 
     def test_changing_a_photo_stops_the_dog_being_made(self):
         old = self.ask(draftId=MY_SCREEN, isEarly=True)

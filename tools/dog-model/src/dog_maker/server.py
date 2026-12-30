@@ -329,6 +329,8 @@ def start(body: DogRequest) -> Response:
             job = jobs.get(without_weight)
         if job and job.status not in ("waiting", "working"):
             job = None
+        if job and job.is_saved and job.weight_kg and dog_id not in job.ids:
+            job = None  # 저장한 몸무게로 만들고 있다. 다른 화면에서 적는 몸무게로 바꾸지 않는다
         _leave(body.draftId, but=job)
         if _file(dog_id).exists():
             return JSONResponse({"id": dog_id}, status_code=202)
@@ -339,9 +341,12 @@ def start(body: DogRequest) -> Response:
             job = Job([dog_id], photos, body.weightKg, is_early=body.isEarly)
             waiting.append(job)
         elif dog_id not in job.ids:
-            # 몸무게를 넣기 전에 만들기 시작한 강아지다. 새로 맡지 않고 몸무게만 알려 준다
+            # 몸무게를 넣기 전에 만들기 시작했거나 적은 몸무게를 고친 강아지다. 새로 맡지 않고 몸무게만 알려 준다
+            for old in job.ids:
+                if old != without_weight:
+                    jobs.pop(old, None)
             job.weight_kg = body.weightKg
-            job.ids.append(dog_id)
+            job.ids = [without_weight, dog_id]
         jobs[dog_id] = job
         if body.draftId:
             job.drafts.add(body.draftId)

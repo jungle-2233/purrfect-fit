@@ -6,6 +6,7 @@ from scipy.spatial import cKDTree
 from . import shape
 from .breeds import EAR, MUZZLE, Ctx
 from .shape import CORES, V, fold, grad, halves, length, nrm, step
+from .stopping import check
 
 
 def curl(T, pos, own, root, nor, cid, dd, fly, tv, r, eye):
@@ -358,7 +359,9 @@ def grow(D, want, f, K=9, seed=5):
             path.append(x - root[some])
         return np.stack(path, 1), way
 
+    check()
     own, d = halves(bend, m)
+    check()
     if soft:
         tv = np.linspace(0, 1, K, dtype=np.float32)
         pos = wool(T, own, root, nor, L, C.de, tv, want / 1.1e5 * T["den"], r)
@@ -368,6 +371,7 @@ def grow(D, want, f, K=9, seed=5):
         )
     if getattr(B, "trim", None):
         pos, L = scissor(B, C, pos, root, L, r)
+    check()
     pos = pos + root[:, None]
     pos[:, 0] = root
     q = pos.reshape(-1, 3)

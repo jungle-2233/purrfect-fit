@@ -33,6 +33,9 @@ class Job:
     weight_kg: float | None = None
     begun: dict = field(default_factory=dict)  # 만들다 멈췄을 때, 끝낸 단계의 답
     begun_kg: float | None = None  # begun을 만들 때의 몸무게
+    ahead: Later | None = (
+        None  # 색을 칠할 때 쓸 것 가운데 사진만 있으면 되는 것(paint.look_ahead). 몸무게가 바뀌어도 같다
+    )
     made: dict = field(default_factory=dict)  # 몸무게(없으면 None) → 다 만든 dog.bin
 
 

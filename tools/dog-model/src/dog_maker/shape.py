@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 import numpy as np
 from scipy.ndimage import map_coordinates
+from scipy.spatial import cKDTree
 
 from .stopping import check
 
@@ -430,6 +431,17 @@ def halves(f, n):
     ends = [n * k // CORES for k in range(CORES + 1)]
     r = _POOL.map(lambda s: _inside(f, s), [slice(a, b) for a, b in zip(ends, ends[1:])])
     return [np.concatenate(v) for v in zip(*r)]
+
+
+def nearest(at, to, k=1, **how):
+    """to의 자리마다 가장 가까운 at k개의 (거리, 번호). cKDTree.query와 답이 같다.
+    가까운 자리끼리 이어서 찾으면 메모리에서 같은 곳을 읽어 1/4쯤 빠르다"""
+    order = np.lexsort((to[:, :3] // 0.01).astype(np.int32).T)
+    found = cKDTree(at).query(to[order], k=k, workers=CORES, **how)
+    out = tuple(np.empty_like(x) for x in found)
+    for x, y in zip(out, found):
+        x[order] = y
+    return out
 
 
 def _inside(f, p):
