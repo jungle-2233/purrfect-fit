@@ -10,6 +10,8 @@ import { ThreadList } from "./ThreadList";
 interface BoxScreenProps {
   dog: DogProfile;
   penpal: PenpalState;
+  /** 방금 끝낸 펜팔이 있으면 보여 줄 안내 */
+  notice: string | null;
   isBusy: boolean;
   error: string | null;
   onRejoin: () => void;
@@ -19,10 +21,11 @@ interface BoxScreenProps {
 const BUTTON = "flex min-h-12 items-center justify-center rounded-full bg-brand px-6 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60";
 
 /** 편지함: 무대에는 내 강아지만 있고, 편지를 고르면 대화창으로 간다. */
-export function BoxScreen({ dog, penpal: { isOn, threads }, isBusy, error, onRejoin, onLeave }: BoxScreenProps) {
+export function BoxScreen({ dog, penpal: { isOn, threads }, notice, isBusy, error, onRejoin, onLeave }: BoxScreenProps) {
   const { confirm, dialog } = useConfirm();
   const penpals = threads.filter(takesSlot);
-  const received = threads.filter((thread) => !takesSlot(thread));
+  const received = threads.filter(({ status, isFirstMine }) => status === "waiting" && !isFirstMine);
+  const ended = threads.filter(({ status }) => status === "ended");
   const isFull = penpals.length >= SLOT_MAX;
 
   async function leave() {
@@ -33,16 +36,20 @@ export function BoxScreen({ dog, penpal: { isOn, threads }, isBusy, error, onRej
     <PenpalLayout
       title={threads.some(isUnread) ? `${dog.name}에게 편지가 왔어요.` : `${dog.name}의 편지함이에요.`}
       intro={
-        <p className="text-[16px] leading-[1.5] text-foreground-muted max-lg:hidden">
-          편지를 열면 친구가 {dog.name} 옆으로 와요.
-        </p>
+        <>
+          {notice && <p role="status" className="self-start rounded-full bg-safe-soft px-4 py-2 text-[14px] leading-[1.4] font-bold text-safe wrap-anywhere"><span aria-hidden>✓ </span>{notice}</p>}
+          <p className="text-[16px] leading-[1.5] text-foreground-muted max-lg:hidden">
+            편지를 열면 친구가 {dog.name} 옆으로 와요.
+          </p>
+        </>
       }
       stage={<MyDogStage dog={dog} />}
       side={
         <>
           <h2 className="text-[22px] font-bold leading-[1.3] tracking-[-0.03em] max-lg:sr-only">편지함</h2>
-          {penpals.length > 0 && <ThreadList title="펜팔" threads={penpals} />}
-          {received.length > 0 && <ThreadList title="받은 첫 편지" threads={received} />}
+          {penpals.length > 0 && <ThreadList title="펜팔" threads={penpals} hasLimit />}
+          {received.length > 0 && <ThreadList title="받은 첫 편지" threads={received} hasLimit />}
+          {ended.length > 0 && <ThreadList title="끝난 펜팔" threads={ended} />}
         </>
       }
       isActionLeft
