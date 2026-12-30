@@ -42,6 +42,12 @@ export function bagGroups(answer: ShoppingTurnResponse | null) {
   };
 }
 
+export function regularCardNotice(answer: ShoppingTurnResponse | null, productId: string) {
+  for (const row of answer?.table ?? []) {
+    if (row.key !== "stock" && row.notices?.[productId]) return row.notices[productId];
+  }
+}
+
 const parts = { neck: "목둘레", chest: "가슴둘레", back: "등길이" };
 const checks = {
   leg_insertion: { conflict: "다리를 끼워 입는 옷이에요.", unknown: "다리를 끼우는 방식인지 확인해 주세요." },
@@ -180,7 +186,8 @@ export function exclusionReason(item: ShoppingProduct) {
 export function nextAction(answer: ShoppingTurnResponse) {
   const { result } = answer;
   if (!result || result.recommended.length) return null;
-  if (result.needsCheck.length) return cardReasons(result.needsCheck[0], true)[0];
+  const firstCheck = result.needsCheck[0];
+  if (firstCheck) return regularCardNotice(answer, firstCheck.productId) ?? cardReasons(firstCheck, true)[0];
   if (result.excluded.length) return "아래에서 제외한 이유를 확인해 주세요.";
   return "다른 조건으로도 찾아볼 수 있어요.";
 }

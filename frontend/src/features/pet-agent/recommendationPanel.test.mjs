@@ -35,6 +35,18 @@ test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화�
   assert.equal(nextAction({ result: null }), null);
 });
 
+test("확인이 필요한 상품은 일반 행의 용도별 안내를 복원해서도 보여 준다", () => {
+  const shoe = { productId: "shoe", bucket: "needs_check",
+    size: { status: "unknown", missingDogParts: [] }, allergy: { status: "not_applicable" } };
+  const notice = "발길이와 발볼을 확인해 주세요.";
+  const chat = { messages: [], table: [
+    { key: "request:1", selectedIds: [], cards: [shoe], notices: { shoe: notice } },
+  ] };
+  assert.equal(nextAction(restoredPanel(chat)), notice);
+  assert.equal(nextAction(restoredPanel({ ...chat, table: [{ ...chat.table[0], key: "stock" }] })),
+    "상품 치수표를 확인해 주세요.");
+});
+
 test("애매한 조끼 카드에 가장 가까운 사이즈와 가슴 여유를 표시한다", () => {
   const size = { status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 };
   const reasons = (measurement) => cardReasons({

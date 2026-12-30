@@ -4,7 +4,7 @@ import { productImage } from "@/entities/product/api";
 import { tagLabels } from "@/entities/product/tags";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { CARD_GRID, CARD_PHOTO } from "../closetLayout";
-import { cardReasons, exclusionReason, mentionsProduct, nextAction } from "../../recommendationPanel";
+import { cardReasons, exclusionReason, mentionsProduct, nextAction, regularCardNotice } from "../../recommendationPanel";
 import type { ShoppingProduct, ShoppingTurnResponse } from "../../types";
 import { ProductDialogButton } from "../../components/ProductDialog";
 import { CARD_HIT_AREA, DisplayCard } from "./ProductCard";
@@ -15,12 +15,12 @@ interface TryOnProps {
   onTryOn: (productId: string) => void;
 }
 
-function ResultCard({ item, petId, needsCheck = false, wornProductId, onTryOn, question }: TryOnProps & {
-  item: ShoppingProduct; petId: string; needsCheck?: boolean;
+function ResultCard({ item, petId, needsCheck = false, notice, wornProductId, onTryOn, question }: TryOnProps & {
+  item: ShoppingProduct; petId: string; needsCheck?: boolean; notice?: string;
 }) {
   const { liked, toggle } = useWishlist(item.productId);
   const sizeId = item.size.recommendedSizeId;
-  const reasons = cardReasons(item, needsCheck);
+  const reasons = notice ? [notice] : cardReasons(item, needsCheck);
   const query = {
     petId,
     ...(sizeId ? { sizeId } : {}),
@@ -99,7 +99,10 @@ export function ShoppingTurnResults({ answer, ...tryOn }: TryOnProps & { answer:
       {result.needsCheck.length > 0 && <section className="space-y-2">
         <h3 className="text-sm font-bold text-warn">확인이 필요한 상품</h3>
         <div className={CARD_GRID}>
-          {result.needsCheck.map((item) => <ResultCard key={item.productId} item={item} petId={petId} needsCheck {...tryOn} />)}
+          {result.needsCheck.map((item) => (
+            <ResultCard key={item.productId} item={item} petId={petId}
+              notice={regularCardNotice(answer, item.productId)} needsCheck {...tryOn} />
+          ))}
         </div>
       </section>}
       {result.excluded.length > 0 && (
