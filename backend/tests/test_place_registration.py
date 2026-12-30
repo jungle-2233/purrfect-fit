@@ -157,6 +157,9 @@ def test_availability_belongs_to_the_place(seller, login):
     assert (closed.json()["capacity"], closed.json()["serviceId"]) == (0, None)
     assert len(seller.get(f"{url}/availability").json()) == 1
 
+    # 업체 전체는 휴무만 저장한다. 수량까지 받으면 예약 쪽은 휴무로 읽어 모두 막는다
+    assert seller.post(f"{url}/availability", json=period | {"capacity": 2}).status_code == 422
+
     backwards = {"startsAt": period["endsAt"], "endsAt": period["startsAt"]}
     assert seller.post(f"{url}/availability", json=backwards).status_code == 422
 

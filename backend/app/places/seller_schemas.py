@@ -78,7 +78,7 @@ class ServiceInput(ServicePricing, StrictModel):
 
 
 class AvailabilityInput(StrictModel):
-    """휴무나 수량 변경 하나. service_id가 없으면 업체 전체에 적용한다."""
+    """휴무나 수량 변경 하나. service_id가 없으면 업체 전체 휴무다."""
 
     service_id: UUID | None = None
     starts_at: AwareDatetime
@@ -90,6 +90,8 @@ class AvailabilityInput(StrictModel):
     def check(self) -> Self:
         if self.ends_at <= self.starts_at:
             raise ValueError("끝나는 시각은 시작보다 늦어야 합니다.")
+        if self.service_id is None and self.capacity:
+            raise ValueError("수량을 바꾸려면 메뉴나 객실을 골라야 합니다.")
         return self
 
 

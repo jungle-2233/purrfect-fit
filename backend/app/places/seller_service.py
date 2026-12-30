@@ -108,8 +108,6 @@ def add_availability(
     place = _find(db, user_id, place_id)
     if data.service_id is not None:
         _find_service(db, place, data.service_id)
-    elif data.capacity and "grooming" not in place.categories:
-        raise HTTPException(422, "객실 수를 바꾸려면 객실을 골라 주세요.")
     row = ServiceAvailability(place_id=place.id, **data.model_dump())
     db.add(row)
     db.commit()
