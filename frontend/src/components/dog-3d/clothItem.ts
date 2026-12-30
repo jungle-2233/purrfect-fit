@@ -6,8 +6,8 @@ export type ClothSize = {
   neckCm: number;
   /** 판초처럼 몸을 감싸지 않는 옷에는 없다. */
   chestCm: number | null;
-  /** 목솔기에서 밑단까지 */
-  backCm: number;
+  /** 목솔기에서 밑단까지. 하네스에는 없다. */
+  backCm: number | null;
   /** 세운 목이나 접힌 목의 높이 */
   collarCm?: number | null;
   sleeveCm?: number | null;
@@ -17,6 +17,17 @@ export type ClothSize = {
   bellyCm?: number;
   /** 판초의 가로 폭 */
   widthCm?: number;
+  /** 하네스를 가장 조였을 때의 목과 가슴. neckCm과 chestCm은 가장 늘렸을 때다. */
+  neckMinCm?: number;
+  chestMinCm?: number;
+  /** 하네스의 목 끈과 가슴 끈을 등에서 잇는 끈의 길이. 사이즈표에는 "등길이"로 적혀 있다. */
+  barCm?: number;
+  /** 하네스의 가슴 받침과 등판의 폭, 끈의 폭 */
+  padCm?: number;
+  plateCm?: number;
+  strapMm?: number;
+  /** 하네스에 단 인형의 크기(1 = 적힌 그대로) */
+  plushScale?: number;
 };
 
 /** 옷에 붙이는 부품. 이름마다 적는 값은 clothes/의 같은 이름 파일과 trims, hardware에 있다. */
@@ -47,7 +58,7 @@ export type ClothItem = {
   /** 옷의 종류(패딩 조끼, 니트, 후드티…). 적으면 아래 값은 종류의 기본값(clothes/kinds.js)과 다른 것만 적어도 된다. */
   kind?: keyof typeof KINDS;
   /** 옷의 틀. 여기에 없는 종류는 3D로 입히지 못한다. kind가 있으면 비워도 된다. */
-  templateType?: "vest" | "tshirt" | "poncho" | "coverall";
+  templateType?: "vest" | "tshirt" | "poncho" | "coverall" | "harness";
   sizes: ClothSize[];
   /** 상품에 사이즈표가 없어 치수를 짐작했는지 */
   sizesGuessed?: boolean;

@@ -33,6 +33,9 @@ test("처음 사이즈는 추천, 가장 가까운 것, M, 첫 사이즈 순서�
   assert.equal(firstSize(item, verdictOf("XL")), "M"); // 3D 옷에 없는 사이즈
   assert.equal(firstSize(itemOf("S", "L"), verdictOf("XL")), "S");
   assert.equal(firstSize(itemOf("S", "L"), null), "S");
+  const overlap = verdictOf(null); // 몸 치수 범위가 겹쳐 서버가 하나를 고르지 않았다
+  overlap.sizes[0].verdict = overlap.sizes[1].verdict = "fit";
+  assert.equal(firstSize(item, overlap), "S");
 });
 
 test("옷과 판정이 어느 쪽이 먼저 와도 둘 다 온 뒤에 입힌다", () => {

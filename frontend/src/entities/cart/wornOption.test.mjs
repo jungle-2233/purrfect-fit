@@ -118,6 +118,15 @@ test("사이즈 품절은 [품절] 표시가 붙은 옵션도 찾고, 색상별�
   assert.equal(isSizeSoldOut(colored, second, "M"), false);
 });
 
+test("옵션 이름에 몸무게가 붙어 있어도 사이즈에 이어진 옵션을 담는다", () => {
+  const bee = { productId: "other", sizes: [{ sizeId: "s", sizeLabel: "S" }, { sizeId: "m", sizeLabel: "M" }], options: [
+    { optionId: "1", name: "S (1~4kg)", stock: 3, sizeId: "s" },
+    { optionId: "2", name: "빨강 M", stock: 3, sizeId: "m" }, { optionId: "3", name: "파랑 M", stock: 3, sizeId: "m" }] };
+  assert.equal(wornOption(bee, null, "S"), "S (1~4kg)");
+  assert.equal(wornOption(bee, null, "M"), "M");
+  assert.equal(wornOption(bee, null, "L"), "L");
+});
+
 test("3D 색상이 여러 개여도 사이즈만 파는 상품의 [품절] M을 색상 옵션으로 읽지 않는다", () => {
   const item = detail(["S", "[품절] M"]);
   item.options[1].stock = 0;

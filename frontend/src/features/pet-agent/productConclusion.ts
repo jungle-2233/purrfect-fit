@@ -40,12 +40,12 @@ export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduc
   const status = size?.verdict ?? verdict.verdict;
   const text = sizeVerdictText(verdict, item, dog);
   const link = { href: "/dog-profile", text: text.missing.length > 0 ? "아이 치수 넣기" : "아이 치수 고치기" };
-  const title: Conclusion["title"] = [`${dog.name}한테`, SIZE_TITLES[status]];
+  const title: Conclusion["title"] = [`${dog.name}한테`, !size && text.badge === "확인" ? "맞는 사이즈가 여러 개예요" : SIZE_TITLES[status]];
 
   const estimate = status === "unknown" ? sizeEstimateText(verdict) : null;
   if (estimate) return { title: [`${dog.name}의`, estimate.size], points: [{ tone: "warn", text: estimate.reason, sub: estimate.hint }], link };
   if (!size || status === "unknown") {
-    const reason = verdict.verdict === "unknown" ? text.lines[0] : `${size?.sizeLabel ?? "이"} 사이즈는 비교하지 못한 치수가 있어요.`;
+    const reason = !size || verdict.verdict === "unknown" ? text.lines[0] : `${size.sizeLabel} 사이즈는 비교하지 못한 치수가 있어요.`;
     return { title, points: [{ tone: "warn", text: reason }], link };
   }
   const points: Point[] = [];
@@ -54,7 +54,7 @@ export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduc
       .flatMap(([label, { slackCm }]) => (slackCm ? [`${label} ${slackCm}cm`] : []));
     points.push(slacks.length > 0
       ? { tone: "good", text: `${slacks.join(", ")} 여유가 있어요`, sub: "숨쉬기 편하고 헐렁하지 않은 여유예요" }
-      : { tone: "good", text: "치수가 꼭 맞아요" });
+      : { tone: "good", text: size.chest.slackCm === null ? "판매자가 안내한 몸 치수 범위 안이에요" : "치수가 꼭 맞아요" });
     if (size.sizeId === verdict.recommendedSizeId) points.push({ tone: "good", text: `${dog.name} 치수로 추천한 ${size.sizeLabel} 사이즈예요` });
     const options = item.options.filter((option) => option.sizeId === size.sizeId);
     if (item.soldOut || options.every(({ stock }) => stock <= 0)) {

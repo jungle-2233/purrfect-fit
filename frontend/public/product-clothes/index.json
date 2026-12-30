@@ -1,4 +1,76 @@
 {
+  "d964b07c-392f-51a8-87d5-2221fc47a69a": [
+    {
+      "folder": "harness-cotton-ivory",
+      "color": "아이보리",
+      "hex": "#eee0c6"
+    },
+    {
+      "folder": "harness-cotton-coral",
+      "color": "코랄",
+      "hex": "#ea6a72"
+    },
+    {
+      "folder": "harness-cotton-blue",
+      "color": "블루",
+      "hex": "#5a9bdc"
+    },
+    {
+      "folder": "harness-cotton-yellow",
+      "color": "옐로우",
+      "hex": "#f5c83c"
+    },
+    {
+      "folder": "harness-cotton-purple",
+      "color": "퍼플",
+      "hex": "#9a68c0"
+    }
+  ],
+  "c536a528-9a17-445b-8cd7-52ad51c749b4": [
+    {
+      "folder": "harness-petbeo-sky",
+      "color": "윌크(소라)",
+      "hex": "#a9cfe8"
+    },
+    {
+      "folder": "harness-petbeo-pink",
+      "color": "마카롱(핑크)",
+      "hex": "#f2b3c4"
+    },
+    {
+      "folder": "harness-petbeo-beige",
+      "color": "브레드(베이지)",
+      "hex": "#e3c9a2"
+    }
+  ],
+  "7d998eea-7b00-5983-abfd-86f49e60811e": [
+    {
+      "folder": "harness-coconutz-navy",
+      "color": "네이비",
+      "hex": "#222852"
+    }
+  ],
+  "64c5de36-7b74-58b7-8c49-437b5f5045c8": [
+    {
+      "folder": "harness-coconutz-beige",
+      "color": "베이지",
+      "hex": "#deba96"
+    }
+  ],
+  "ac61955d-ef95-5a5d-a4f0-83affea4e2bb": [
+    {
+      "folder": "harness-coconutz-pink",
+      "color": "핑크",
+      "hex": "#f698be"
+    }
+  ],
+  "53517e93-061d-5db2-9429-01744e01fda8": [
+    {
+      "folder": "harness-bee",
+      "color": "옐로우",
+      "hex": "#f6c41c"
+    }
+  ],
   "d489b7d8-5fcf-460a-9486-417548256161": [
     {
       "folder": "snowpop-blue",
