@@ -2,11 +2,12 @@ import asyncio
 import json
 from contextlib import nullcontext
 from dataclasses import replace
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import ModelRequest, UserPromptPart, capture_run_messages
+from pydantic_ai import ModelRequest, ModelRetry, UserPromptPart, capture_run_messages
 from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -1134,6 +1135,42 @@ def test_allergy_release_rejudges_cards_without_releasing_independent_exclusions
     assert cards["소"]["bucket"] == "excluded"
     assert cards["미상"]["allergy"]["reasonCode"] == "no_ingredients"
     assert ("닭고기 제외" in restored["activeConditions"]) is independent_exclusion
+
+
+def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
+    user = User(email=f"{uuid4()}@example.com", display_name="보호자")
+    db.add(user)
+    db.flush()
+    pet = Pet(user_id=user.id, name="콩이", allergy_status="has")
+    db.add(pet)
+    db.flush()
+    db.add(PetAllergy(pet_id=pet.id, raw_name="닭", ingredient_code="chicken"))
+    db.flush()
+    current_pet = pets_service.get_pet(db, user.id, pet.id)
+    context = agent.TurnContext(
+        user.id, pet.id, pet.name, "닭은 잘못 말했어. 소 알레르기야.", set(), {},
+        session_pet=current_pet,
+    )
+    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), session_id=uuid4())
+    ctx = SimpleNamespace(deps=turn)
+    changes = [agent.ReportedChange(kind="allergy", name="소")]
+    apply_changes = agent.pet_changes.apply_changes
+
+    def fail_once(*args):
+        monkeypatch.setattr(agent.pet_changes, "apply_changes", apply_changes)
+        raise ModelRetry("테스트: 변화 반영 실패")
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent.pet_changes, "apply_changes", fail_once)
+
+    with pytest.raises(ModelRetry, match="변화 반영 실패"):
+        agent.record_pet_changes(ctx, changes, corrected_allergy="닭")
+    result = agent.record_pet_changes(ctx, changes, corrected_allergy="닭")
+
+    assert result["allergy_correction"] == {"name": "닭", "status": "profile_edit_required"}
+    assert result["allergies"] == ["닭", "소"]
+    with pytest.raises(ModelRetry, match="확정된 변화만 한 번에"):
+        agent.record_pet_changes(ctx, changes, corrected_allergy="닭")
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):

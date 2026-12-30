@@ -302,11 +302,10 @@ def record_pet_changes(
             return {"applied": [], "error": _CHEST_QUESTION}
 
     previous_allergy = pet.allergy_status
+    correction = None
     with Session(engine) as db:
         if corrected_allergy:
-            turn.allergy_correction = _check_allergy_correction(
-                db, turn.context, pet, corrected_allergy,
-            )
+            correction = _check_allergy_correction(db, turn.context, pet, corrected_allergy)
         pet = pet_changes.apply_changes(db, pet, verified)
     # 기록 요청만으로 적용을 단정하지 않는다. 기존 제한이나 동시 추가한 원료가 우선이다.
     if previous_allergy != "unknown" or pet.allergy_status != "none":
@@ -331,6 +330,7 @@ def record_pet_changes(
     turn.context = replace(turn.context, session_pet=pet,
                            previous_chest_cm=previous_chest if turn.remeasure_chest else None)
     turn.changes = verified
+    turn.allergy_correction = correction
     turn.measurement_question = None
     turn.awaiting_change_validation = False
     if turn.on_progress:
