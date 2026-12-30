@@ -28,6 +28,12 @@ export function setPlacePublic(placeId: string, isPublic: boolean): Promise<Sell
   return apiRequest(`${PLACES}/${placeId}/${isPublic ? "publish" : "unpublish"}`, { method: "POST" });
 }
 
+/** 공개하기 전에 확인해 볼 점 */
+export async function reviewPlace(placeId: string): Promise<string[]> {
+  const { suggestions } = await apiRequest<{ suggestions: string[] }>(`${PLACES}/${placeId}/review`, { method: "POST" });
+  return suggestions;
+}
+
 export function saveService(placeId: string, serviceId: string | null, body: ServiceInput): Promise<SellerPlace> {
   const path = `${PLACES}/${placeId}/services`;
   return serviceId
