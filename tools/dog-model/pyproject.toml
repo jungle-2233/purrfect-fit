@@ -5,6 +5,7 @@ description = "강아지 사진에서 3D 강아지의 특징 값(DogLook)을 읽
 requires-python = ">=3.14"
 # 실제로 설치한 정확한 버전은 requirements.txt에 있다. 여기를 바꾸면 README의 명령으로 다시 만든다.
 dependencies = [
+    "boto3>=1.45.8",
     "fast-simplification>=0.2.0",
     "fastapi>=0.168.4",
     "numpy>=2.5.5",

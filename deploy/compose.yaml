@@ -61,6 +61,8 @@ services:
     cpu_shares: 256 # 사이트가 바쁠 때만 CPU를 양보한다 (기본값 1024)
     environment:
       DOG_MAKER_DIR: /dogs # 만든 3D를 두는 곳. 새로 배포해도 남는다
+      S3_BUCKET: purrfect-fit-images-2233 # 만든 3D를 dogs/에도 둔다. 서버를 바꿔도 남는다
+      S3_REGION: ap-northeast-2
     volumes:
       - models:/models
       - dogs:/dogs
