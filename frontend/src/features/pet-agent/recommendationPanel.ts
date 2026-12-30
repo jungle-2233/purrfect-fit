@@ -1,4 +1,33 @@
-import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
+import type { ChatSession, ShoppingProduct, ShoppingRow, ShoppingTurnResponse } from "./types";
+import type { Turn } from "./talkStore";
+
+export interface BagView {
+  key?: string;
+  manual?: boolean;
+  lastAnswer?: ShoppingTurnResponse;
+  target?: ShoppingTurnResponse["panelTarget"];
+}
+
+/** 진행 이벤트는 같은 요청이다. 중단하면 이전 답변 객체가 돌아오므로 다시 이동하지 않는다. */
+export function nextBagView(view: BagView, turn: Turn, rows: ShoppingRow[]): BagView {
+  const key = rows.length > 1 && rows.some(row => row.key === view.key) ? view.key : undefined;
+  const manual = turn.status === "sending" && view.manual;
+  if (turn.status === "answered" && turn.answer !== view.lastAnswer) {
+    const target = turn.answer.panelTarget;
+    const lastAnswer = turn.answer;
+    if (view.manual || !target) return { key, lastAnswer };
+    if (target.key === "all") return { lastAnswer, target };
+    if (rows.some(row => row.key === target.key)) {
+      return { key: rows.length > 1 ? target.key : undefined, lastAnswer, target };
+    }
+    return { key, lastAnswer };
+  }
+
+  if (key !== view.key || (!manual && view.manual) || (turn.status !== "answered" && view.target)) {
+    return { key, manual, lastAnswer: view.lastAnswer };
+  }
+  return view;
+}
 
 /** 표가 없으면 undefined(미전송 선택 확인 후 생략), 표에서 모두 해제했으면 {}(이전 선택 무시). */
 export function regularSelections(panel: ShoppingTurnResponse | null) {
@@ -28,15 +57,25 @@ export function restoredPanel(chat: ChatSession, selections?: Record<string, str
 }
 
 /** 품절 후보는 판정이 바뀌어도 서버가 보낸 자리에서 보여 준다. */
-export function bagGroups(answer: ShoppingTurnResponse | null) {
+export function bagGroups(answer: ShoppingTurnResponse | null, activeKey?: string) {
   const stock = answer?.table?.find(row => row.key === "stock");
   const stockIds = new Set(stock?.cards.map(card => card.productId));
   const regular = (item: ShoppingProduct) => !stockIds.has(item.productId);
-  const excluded = answer?.result?.excluded.filter(regular) ?? [];
+  const active = answer?.table?.find(row => row.key !== "stock" && row.key === activeKey);
+  const cards = active?.cards.filter(regular);
+  // 전체 목록에서 선택·옵션을 관리하므로 같은 판정이면 같은 상품 객체를 사용한다.
+  function group(bucket: "recommended" | "needs_check" | "excluded", items: ShoppingProduct[] = []) {
+    if (!cards) return items.filter(regular);
+
+    return cards.filter(card => card.bucket === bucket)
+      .map(card => items.find(item => item.productId === card.productId) ?? card);
+  }
+
+  const excluded = group("excluded", answer?.result?.excluded);
   return {
-    stock,
-    recommended: answer?.result?.recommended.filter(regular) ?? [],
-    needsCheck: answer?.result?.needsCheck.filter(regular) ?? [],
+    stock: active ? undefined : stock,
+    recommended: group("recommended", answer?.result?.recommended),
+    needsCheck: group("needs_check", answer?.result?.needsCheck),
     excluded,
     hasAllergyExclusion: excluded.some(item => item.allergy.status === "has"),
   };
