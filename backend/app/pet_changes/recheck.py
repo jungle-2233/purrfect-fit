@@ -23,10 +23,11 @@ from app.recommendations.ports import (
     ProductRecord,
     judge_recommendation_allergy,
     load_visible_products,
+    manual_check_for_product,
     should_judge_size,
 )
 from app.size_verdicts.schemas import SizeVerdict
-from app.size_verdicts.service import judge_product
+from app.size_verdicts.service import body_range_required_part, judge_product
 from app.snack_verdicts.service import EDIBLE
 
 FOOD_DAYS = 90
@@ -127,12 +128,23 @@ def _judge(
     if record.detail.category in EDIBLE:
         allergy = judge_recommendation_allergy(record, pet, [], {})
         return allergy.status, allergy.reason
+    uses_body_ranges = body_range_required_part(
+        record.detail, category_detail=record.category_detail,
+    ) is not None
+    if not uses_body_ranges and (check := manual_check_for_product(record)):
+        return "unknown", check
     if not should_judge_size(record):
         return "not_applicable", "원료나 사이즈를 판정하지 않는 상품이에요."
-    sizes = judge_product(pet, record.detail).sizes
+    sizes = judge_product(pet, record.detail, category_detail=record.category_detail).sizes
     size = next((size for size in sizes if size.size_id == option.size_id), None)
     if size is None:
         return "unknown", "이 옵션의 사이즈 정보가 없어요."
+    if uses_body_ranges:
+        if size.verdict == "fit":
+            return "fit", f"{size.size_label} 사이즈가 판매자 권장 몸 치수에 맞아요."
+        if size.verdict == "unfit":
+            return "unfit", f"{size.size_label} 사이즈가 판매자 권장 몸 치수에 맞지 않아요."
+        return "unknown", "판매자 권장 몸 치수와 반려견 실측을 확인해 주세요."
     return size.verdict, f"{size.size_label} 사이즈: {', '.join(_slacks(size))}"
 
 

@@ -8,11 +8,13 @@
 | --- | --- |
 | 모든 기능 | [모두 지킬 것](common.md), [팀 결정과 아직 정하지 않은 것](decisions.md) |
 | 강아지 프로필, 사진 | [강아지](pet.md), [여러 마리 지원](multi-pet.md) |
-| 상품, 사이즈표, 옵션, 원료, 상품 특징 | [상품](product.md), [상품 태그 54종 대응표](product-tags.md) |
+| 상품, 사이즈표, 옵션, 원료, 상품 특징 | [상품](product.md), [상품 태그 대응표](product-tags.md) |
+| 판매자 상세 이미지에서 상품 정보 추출 | [상세 이미지 인식 지침](seller-detail-image-guide.md) |
 | 사이즈 판정, 간식 판정 | [판정](verdict.md) |
 | 후기, 후기 요약 | [후기](review.md) |
 | 주문, 구매 기록 | [주문](order.md) |
 | 추천 | [추천](recommendation.md) |
+| 기존 반려견 프로필로 외출용품 판정 | [외출용품 추천 설계](profile-based-gear-recommendation.md) |
 | 개개팅 | [개개팅](penpal.md) |
 | DB 표 | [공통 DB](db.md) |
 

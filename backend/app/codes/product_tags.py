@@ -55,4 +55,7 @@ PRODUCT_TAGS = {
     "omega3": "오메가3",
     "glucosamine": "글루코사민",
     "lutein": "루테인",
+    "shoes": "신발",
+    "collar": "목줄",
+    "carrier": "이동장·이동가방",
 }
