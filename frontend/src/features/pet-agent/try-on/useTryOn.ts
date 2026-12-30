@@ -99,7 +99,7 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: Shop
     /** 추천 사이즈 안내 */
     sizeText: fitting && sizeLabel && isWorn
       ? fittingText(fitting, sizeLabel, row?.chestCm, row?.previousChest)
-      : sizeText(verdict),
+      : sizeText(verdict, sizeLabel),
     /** 고른 옷을 아직 불러오는 중인지. 그동안 outfit은 앞에 입은 옷이다. */
     isLoading: productId !== null && worn?.productId !== productId,
     /** 옷을 불러오거나 입히는 중인지. 처음 입히면 몇 초 걸린다. */

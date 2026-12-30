@@ -43,7 +43,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
   const press = pick?.toggle ?? preview?.toggle;
 
   return (
-    <li className={`relative isolate flex flex-col gap-3 rounded-[22px] p-3 transition ${isPressed ? "bg-white/80 ring-[3px] ring-brand ring-inset" : "bg-white/45"} ${press && !isPressed ? "hover:bg-white/70" : ""}`}>
+    <li data-product-id={item.productId} className={`relative isolate flex flex-col gap-3 rounded-[22px] p-3 transition ${isPressed ? "bg-white/80 ring-[3px] ring-brand ring-inset" : "bg-white/45"} ${press && !isPressed ? "hover:bg-white/70" : ""}`}>
       {/* 카드 전체가 버튼이다. 안의 다른 버튼은 z-10으로 이 위에 올린다. */}
       {press && (
         <button type="button" aria-pressed={isPressed} aria-label={`${item.name} ${pick ? "고르기" : "미리 보기"}${preview?.label ? `, ${preview.label}` : ""}`} onClick={press}

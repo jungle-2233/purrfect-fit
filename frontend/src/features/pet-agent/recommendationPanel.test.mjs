@@ -1,6 +1,44 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction, nextBagView } from "./recommendationPanel.ts";
+
+test("새 응답에만 이동하고 대기 중 직접 고른 탭과 취소 전 위치를 지킨다", () => {
+  const rows = [{ key: "coat" }, { key: "food" }];
+  const sending = { status: "sending" };
+  const reply = { status: "answered", answer: { panelTarget: { key: "food", productId: "a" } } };
+  const manual = { key: "coat", manual: true };
+  const kept = nextBagView(manual, reply, rows);
+  assert.equal(kept.key, "coat");
+  assert.equal(kept.target, undefined);
+  assert.equal(nextBagView(nextBagView(kept, sending, rows), reply, rows).key, "coat");
+
+  const focused = nextBagView(kept, { ...reply, answer: { ...reply.answer } }, rows);
+  assert.equal(focused.key, "food");
+  assert.equal(focused.target.productId, "a");
+  assert.equal(nextBagView(focused, { status: "answered", answer: {} }, rows).key, "food");
+  assert.equal(nextBagView(focused, { status: "answered", answer: { panelTarget: { key: "all" } } }, rows).key, undefined);
+  assert.equal(nextBagView(focused, sending, [rows[0]]).key, undefined);
+});
+
+test("품목 탭은 같은 카테고리도 구분하고 전체 목록의 선택·옵션 대상은 유지한다", () => {
+  const card = (productId, bucket) => ({ productId, bucket, category: "clothes", allergy: { status: "none" } });
+  const table = [
+    { key: "stock", cards: [card("s", "recommended")] },
+    { key: "coat", label: "패딩", cards: [card("a", "recommended"), card("b", "needs_check"), card("c", "excluded")] },
+    { key: "vest", label: "조끼", cards: [card("d", "recommended"), card("c", "recommended")] },
+  ];
+  const answer = restoredPanel({ table, messages: [] });
+  const all = bagGroups(answer);
+  const coat = bagGroups(answer, "coat");
+
+  assert.deepEqual(coat.recommended, [table[1].cards[0]]);
+  assert.equal(coat.recommended[0], all.recommended[0]);
+  assert.deepEqual(coat.needsCheck, [table[1].cards[1]]);
+  assert.deepEqual(coat.excluded, [table[1].cards[2]]);
+  assert.equal(coat.stock, undefined);
+  assert.deepEqual(bagGroups(answer, "gone"), all);
+  assert.equal(all.recommended.length, 3);
+});
 
 test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
   const chat = { messages: [], table: [

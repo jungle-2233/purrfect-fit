@@ -1,0 +1,48 @@
+import { apiRequest } from "@/lib/apiClient";
+import type {
+  Availability,
+  AvailabilityInput,
+  PlaceUpdate,
+  SellerPlace,
+  ServiceInput,
+  ServiceType,
+} from "./placeTypes";
+
+const PLACES = "/api/seller/places";
+
+/** 첫 버전에서는 계정 하나에 가게 하나다. 없으면 null. */
+export async function fetchMyPlace(): Promise<SellerPlace | null> {
+  const places = await apiRequest<SellerPlace[]>(PLACES, { cache: "no-store" });
+  return places[0] ?? null;
+}
+
+export function createPlace(name: string, categories: ServiceType[]): Promise<SellerPlace> {
+  return apiRequest(PLACES, { method: "POST", body: { name, categories } });
+}
+
+export function updatePlace(placeId: string, body: Partial<PlaceUpdate>): Promise<SellerPlace> {
+  return apiRequest(`${PLACES}/${placeId}`, { method: "PATCH", body });
+}
+
+export function setPlacePublic(placeId: string, isPublic: boolean): Promise<SellerPlace> {
+  return apiRequest(`${PLACES}/${placeId}/${isPublic ? "publish" : "unpublish"}`, { method: "POST" });
+}
+
+export function saveService(placeId: string, serviceId: string | null, body: ServiceInput): Promise<SellerPlace> {
+  const path = `${PLACES}/${placeId}/services`;
+  return serviceId
+    ? apiRequest(`${path}/${serviceId}`, { method: "PUT", body })
+    : apiRequest(path, { method: "POST", body });
+}
+
+export function fetchAvailability(placeId: string): Promise<Availability[]> {
+  return apiRequest(`${PLACES}/${placeId}/availability`, { cache: "no-store" });
+}
+
+export function addAvailability(placeId: string, body: AvailabilityInput): Promise<Availability> {
+  return apiRequest(`${PLACES}/${placeId}/availability`, { method: "POST", body });
+}
+
+export function deleteAvailability(placeId: string, availabilityId: string): Promise<void> {
+  return apiRequest(`${PLACES}/${placeId}/availability/${availabilityId}`, { method: "DELETE" });
+}
