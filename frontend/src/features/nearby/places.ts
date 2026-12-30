@@ -11,20 +11,21 @@ export const categoryLabels: Record<Category, string> = {
 export type Category = typeof categories[number];
 type Point = { latitude: number; longitude: number };
 
-export type Place = Point & {
+export type PlaceInfo = Point & {
   placeId: string;
   name: string;
   address: string;
   phone: string | null;
   categories: Exclude<Category, "all">[];
-  distanceMeters: number;
 };
+
+export type Place = PlaceInfo & { distanceMeters: number };
 
 export function distanceLabel(meters: number) {
   return meters < 1000 ? meters + "m" : (meters / 1000).toFixed(1) + "km";
 }
 
-export function mapLink(place: Place) {
+export function mapLink(place: PlaceInfo) {
   return "https://map.kakao.com/link/to/" + encodeURIComponent(place.name) +
     "," + place.latitude + "," + place.longitude;
 }
