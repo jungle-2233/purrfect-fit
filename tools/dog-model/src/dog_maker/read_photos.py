@@ -121,12 +121,15 @@ def width(L, m, n, d):
     c = nd.gaussian_filter(L[y0 : int(n[1] + r), x0 : int(n[0] + r)], max(0.02 * d, 0.5))
     Y, X = np.mgrid[: c.shape[0], : c.shape[1]]
     q = np.hypot(X + x0 - n[0], Y + y0 - n[1])
-    lo = np.percentile(c[q < 0.10 * d], 20)
-    hi = np.percentile(c[(q > 0.28 * d)], 60)
+    # 얼굴이 납작하거나 작게 찍히면 눈과 코가 몇 픽셀 사이라 한 칸도 안 들어간다
+    near, away = q < max(0.10 * d, 1.0), q > 0.28 * d
+    if not near.any() or not away.any():
+        return None
+    lo, hi = np.percentile(c[near], 20), np.percentile(c[away], 60)
     if hi - lo < 18:
         return None
     lb, k = nd.label(c < lo + 0.42 * (hi - lo))
-    u = lb[q < 0.10 * d]
+    u = lb[near]
     u = u[u > 0]
     if not len(u):
         return None

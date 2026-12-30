@@ -17,7 +17,7 @@ from .table import T
 
 log = logging.getLogger(__name__)
 # 처진 귀는 사진을 찍은 순간 들려 있을 때가 많아, 윤곽에 맞춘 값을 서 있을 때의 귀로 되돌린다
-PERK = 9  # 이 각도나 품종 값에서 5도까지만 더 벌어진다
+PERK = 4  # 이 각도에서 3도까지만 더 벌어진다. 고개를 숙인 사진의 들린 귀를 그대로 쓰면 양옆으로 튀어나온다
 SIDE = 6  # 눈이 하나만 보이는 사진은 거의 옆에서(64도 넘게) 찍은 것이다. 덜 돌아간 각도에 주는 벌점
 WIDE = 0.42  # 반폭은 길이의 이만큼까지
 # 둥글게 깎은 머리는 얼굴을 통째로 공으로 만든다. 안 깎은 강아지에 쓰면 다른 견종으로 보여서, 점수가 이만큼 더 높아야 믿는다.
@@ -698,13 +698,18 @@ def fit(job):
     V["face"].update(
         el=e["len"],
         ew=e["wid"],
-        eo=e["out"],
+        eo=min(e["out"], PERK) if B.FLAT and B.kind == "drop" else e["out"],
         eb=e["x"],
         eh=e["z"],
         cf=1.0,
         ey=0.0,
         et=float(step(0.095, 0.065, np.float32(e["len"]))) * 0.8,
     )
+    # 사진이 적으면 주둥이 길이 같은 앞뒤 값이 흔들린다. 그만큼 품종의 보통 값을 더 믿는다
+    hold = {1: 1.5, 2: 1.0}.get(len(names), 0.8)
+    SIG["ny"] = {1: 0.0035, 2: 0.0055}.get(len(names), SIG["ny"])
+    SIG["fy"] = {1: 0.0020}.get(len(names), SIG["fy"])
+    SIG["ex"] = {1: 0.0014, 2: 0.0020}.get(len(names), SIG["ex"])
     B0 = np.array([V["face"].get(k, B.P0.get(k)) for k in KEYS], float)
     sg = np.array([SIG[k] * (b if k in ("el", "ew") else 1) for k, b in zip(KEYS, B0)])
     base = dict(V["face"])
@@ -759,7 +764,7 @@ def fit(job):
                 r.append(one(at_c(x, i), i, d[np.arange(len(j)), j] * PH[k]["f"] / z[j]))
                 spot.append(np.argpartition(d, 8, 1)[:, :8])
             last[:] = x.copy(), r, spot
-            return np.concatenate([x[:nk] * 0.8] + r)
+            return np.concatenate([x[:nk] * hold] + r)
 
         def near(todo, spot):
             """todo의 (카메라, 사진 번호)마다 머리에 가까웠던 자리(spot)들만 한데 모은다 → (점, 거리에서 틀린 정도를 내는 함수)"""
@@ -781,7 +786,7 @@ def fit(job):
             _, r, spot = last
             at_ = np.cumsum([nk] + [len(v) for v in r])
             J = np.zeros((at_[-1], len(x)))
-            J[:nk, :nk] = np.eye(nk) * 0.8
+            J[:nk, :nk] = np.eye(nk) * hold
             moved = lambda j: x + h * (np.arange(len(x)) == j)
             # 카메라 값은 그 사진에만 듣는다
             todo = [
@@ -867,7 +872,7 @@ def fit(job):
             F.update(ears)
         B.set(**F)
     if B.FLAT and B.kind == "drop":
-        F["eo"] = min(F["eo"], max(e["out"], PERK) + 5)
+        F["eo"] = min(F["eo"], PERK + 3)
         F["ew"] = min(F["ew"], WIDE * F["el"])
     # 위에서 가까이 찍거나 고개를 든 사진에서는 정수리가 눌려 보인다. 그대로 두면 머리가 납작해진다
     F["sh"] = max(F["sh"], 0.93 - 0.4 * (0.93 - F["sh"]))

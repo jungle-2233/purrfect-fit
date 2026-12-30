@@ -8,9 +8,21 @@ from .cam import Ro, proj
 from .shape import fold, step
 
 
+def ear_fluff(thick, ball):
+    """처진 귀의 털이 부푼 두께를 귀뿌리부터 귀 끝 아래까지 네 칸으로. thick: 정면 사진에서 잰 값(못 잰 칸은 nan)
+    귀뿌리에서 잰 두께에는 정수리에서 흘러내린 머리털이 섞여 있다(말티즈, 말티푸). 그대로 부풀리면 귀가 정수리보다 높은
+    양 갈래 머리가 된다. ball: 머리와 귀를 한 공으로 깎은 강아지(푸들, 비숑)는 귀뿌리도 부푼다"""
+    at, ok = np.arange(4), np.isfinite(thick)
+    if ok.sum() < 2:
+        return None
+    most = (0.028,) * 4 if ball else (0.009, 0.018, 0.028, 0.028)
+    return [round(float(x), 4) for x in np.clip(np.interp(at, at[ok], thick[ok]), 0, most)]
+
+
 def outline(job, V, C):
     """얼굴 둘레가 머리 살에서 얼마나 떨어져 있는지(m, 모형 크기)"""
     B = anydog.Any().load(V)
+    B.trim = None  # 속털만큼 살을 붙이기 전의 머리에서 잰다
     shape.B = B
     out = []
     for k, c in C.items():
@@ -74,7 +86,7 @@ def table(o, ymax=50, off=0.012, far=0.055):
         for j in (3, 2, 1, 0):  # 한쪽만 보이는데 그 아래보다 훨씬 두꺼우면 뒤의 몸이나 꼬리다
             low = next((v for v in t[j + 1 :] if np.isfinite(v)), np.nan)
             next_to = np.isfinite(t[j + 1]) or (j > 0 and np.isfinite(t[j - 1]))
-            many = 1.3 if low == t[j + 1] else 2.0
+            many = 1.6 if low == t[j + 1] else 2.0
             if (not two[j] and t[j] > many * max(low, 0.004)) or (
                 not next_to
                 and t[j] > 3 * max(low, 0.004)  # 위아래와 이어지지 않고 홀로 두꺼운 곳은 귀다
@@ -241,11 +253,12 @@ def refine(job, V, C):
             far=0.090 if c.get("round") == 2 else 0.055,
         )  # 처진 귀는 귀털이 부푼 만큼 더 떨어진 곳만 머리털로 본다
         n = int(np.isfinite(t).any(1).sum())
+        # 볼의 두께는 사진 한 장에서 잰다. 여러 장의 가장 작은 값은 귀나 몸에 가린 사진의 값이다
+        side = next((float(np.nanmin(v)) for v in t[:, 2:4] if np.isfinite(v).any()), np.nan)
         t = np.array(
             [next((float(v) for v in t[:, j] if np.isfinite(v)), np.nan) for j in range(t.shape[1])]
         )
         g = lambda *i: next((float(t[j]) for j in i if np.isfinite(t[j])), np.nan)
-        side = np.nanmin(np.r_[t[2:4], np.inf])
         side = (
             side
             if np.isfinite(side)
@@ -266,7 +279,7 @@ def refine(job, V, C):
             )
             c["ears"] = None
             crown, out = np.nanmedian(t[:3]), np.nanmedian(t[3:5])
-            apart = float(step(0.008, 0.018, np.float32(out - crown)))
+            apart = float(step(0.010, 0.020, np.float32(out - crown)))
             if (
                 c["ball"] and apart > 0
             ):  # 귀 높이가 머리보다 훨씬 넓으면 귀가 머리와 한 공이 아니라 따로 늘어져 있다(푸들). long: 턱 아래까지 내려온 정도
@@ -274,21 +287,32 @@ def refine(job, V, C):
                 c["ball"][0] += (min(wide, c["ball"][0]) - c["ball"][0]) * apart
                 long = float(step(0.7, 1.0, np.float32(t[5] / out))) if np.isfinite(t[5]) else 0.0
                 far = 0.25 * np.nanmin(t[3:5]) + 0.75 * np.nanmax(t[3:5])
-                c["ears"] = [round(apart, 3), round(float(np.clip(far, 0.030, 0.068)), 4), long]
+                c["ears"] = [round(apart, 3), round(float(np.clip(far, 0.030, 0.080)), 4), long]
         else:
             nk = m(1)
-            pri = 0.30 * nk if c["type"] == "dense" and nk > 0.03 else 0.0
+            # 정면 사진이 없어서 못 재면 목털 길이로 짐작한다. 포메라니안처럼 목털이 길수록 더 부푼다
+            pri = (0.30 + 0.14 * step(0.045, 0.065, np.float32(nk))) * nk
+            pri = float(pri) if c["type"] == "dense" and nk > 0.03 else 0.0
             side = float(np.clip(side if np.isfinite(side) else pri, 0, 0.80 * nk))
             top = float(np.clip(top if np.isfinite(top) else 0.5 * side, 0, 0.90 * nk))
-            top = min(top, 0.30 * side) if V["ear"]["type"] == "semi" else top
+            if V["ear"]["type"] == "semi":
+                # 옆으로 접힌 귀도 옆으로 부푼 털처럼 재진다. 갈기가 긴 콜리와 셸티 말고는 볼 털이 목털의 절반을 넘지 않는다
+                side = min(side, (0.45 + 0.35 * float(step(0.064, 0.074, np.float32(nk)))) * nk)
+                top = min(top, 0.30 * side)
             top = min(top, 1.3 * side + 0.006)
+            # 짧고 빽빽한 볼 털(시바견, 허스키)은 겉면이 매끈하고, 긴 털(포메라니안)은 끝이 흩어진다
+            plush = float(step(0.068, 0.044, np.float32(nk))) * (c["type"] == "dense")
             cap = lambda v, lo, hi: float(np.clip(v, lo, hi))
             mid = (
                 cap(t[2], min(top, side), 1.15 * max(top, side))
                 if np.isfinite(t[2])
-                else top + 0.35 * (side - top)
+                else top + (0.35 + 0.25 * plush) * (side - top)
             )
-            low = cap(g(4), side, 1.35 * side + 0.004) if np.isfinite(t[4]) else 1.1 * side
+            if V["ear"]["type"] == "semi" and nk < 0.070:
+                mid = min(mid, top + 0.7 * (side - top))
+            # 짧은 볼 털은 볼에서 가장 두껍고 턱 쪽으로 얇아진다. 긴 갈기는 아래로 갈수록 두껍다
+            least = (1 - 0.45 * plush) * side
+            low = cap(g(4), least, 1.35 * side + 0.004) if np.isfinite(t[4]) else 1.1 * side
             jaw = cap(g(5), low, 1.6 * side + 0.006) if np.isfinite(t[5]) else 1.1 * low
             V["ruff"] = dict(
                 side=round(side, 4),
@@ -296,9 +320,10 @@ def refine(job, V, C):
                 prof=[round(min(v, 0.90 * nk), 4) for v in (top, mid, side, low, jaw)],
                 hang=round(float(step(0.022, 0.040, np.float32(side))), 2),
                 seen=n,
+                plush=round(plush, 2),
                 puff=round(
-                    (0.35 if V["ear"]["type"] == "drop" and side < 0.026 else 0.5)
-                    * side
+                    (0.35 if V["ear"]["type"] == "drop" and side < 0.026 else 0.56 + 0.22 * plush)
+                    * min(side, 0.030)
                     * (c["type"] == "dense"),
                     4,
                 ),
@@ -368,12 +393,7 @@ def refine(job, V, C):
                 r.append(v)
             if r:
                 t = np.array(r)[int(np.argmin([np.isnan(v).sum() for v in r]))]
-                k = np.arange(4)
-                ok = np.isfinite(t)
-                if ok.sum() > 1:
-                    V["flare"] = [
-                        round(float(x), 4) for x in np.clip(np.interp(k, k[ok], t[ok]), 0, 0.028)
-                    ]
+                V["flare"] = ear_fluff(t, bool(c.get("ball")))
     # 3. 짧은 털은 큰 개일수록 몸에 견주어 짧다
     else:
         s = float(np.clip((38 / V["cm"]["backCm"]) ** 0.6, 0.6, 1.12))

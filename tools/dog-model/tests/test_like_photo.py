@@ -96,6 +96,61 @@ class LikePhoto(unittest.TestCase):
         now = lp.same_light(color, zone, photo)
         self.assertLess(abs(np.median(now[:300, 0]) - np.median(now[300:, 0])), 1)
 
+    def test_white_legs_in_the_shade_are_not_grey(self):
+        """땅 쪽은 그늘이라 웰시코기의 흰 다리가 회색으로 찍힌다. 등도 회색인 허스키의 회색 다리는 그대로 둔다"""
+        grey = (60, 0, 2)
+        legs, leg_zone = patches((grey, ["다리"], 200))
+        legs = legs + [lp.HIDDEN, 0, 0]
+        white = ((92, 0, 2), ["목·가슴"], 60)
+        corgi = patches((TAN, ["등"], 200), white, (grey, ["다리"], 60))
+        husky = patches((grey, ["등"], 200), white, (grey, ["다리"], 60))
+        self.assertGreater(np.median(lp.shaded_legs(legs, *corgi, leg_zone)[:, 0]) - lp.HIDDEN, 74)
+        np.testing.assert_allclose(lp.shaded_legs(legs, *husky, leg_zone), legs)
+
+    def test_tan_marks_are_lifted_when_even_white_fur_is_dim(self):
+        """흰 털마저 회색으로 찍힌 어두운 사진의 시추. 황갈색 무늬도 흰 털만큼 어둡게 찍혔다"""
+        dim, lit = ((74, 1, 5), ("등",), 60), ((90, 1, 5), ("등",), 60)
+        tan = ((48, 6, 18), ("옆구리",), 60)
+        gain = lambda *parts, white=1.0: lp.dim_white(patches(*parts)[0], np.ones(120), white)
+        self.assertGreater(gain(dim, tan), 1.35)
+        self.assertLess(gain(lit, tan), 1.02)
+        self.assertEqual(gain(dim, tan, white=0.0), 1)
+        self.assertEqual(gain(tan, tan), 1)
+
+    def brows(self, face, legs, seen):
+        """검은 이마의 털 색: 눈썹 자리와 그 밖. face·legs: 얼굴과 다리의 색, seen: 사진에서 본 눈썹 자리의 색"""
+        eye = np.float32([0.022, -0.22, 0.33])
+        x, up = np.meshgrid(np.linspace(-0.05, 0.05, 60), np.linspace(-0.01, 0.05, 40))
+        skull = np.c_[x.ravel(), np.full(x.size, -0.22), eye[2] + up.ravel()]
+        shown = np.concatenate([skull, np.zeros((400, 3))])
+        part = np.r_[np.zeros(len(skull)), np.ones(200), np.full(200, 2)]
+        color = np.concatenate(
+            [np.repeat([c], n, 0) for c, n in ((BLACK, len(skull)), (face, 200), (legs, 200))]
+        )
+        spot = np.zeros(len(shown), bool)
+        spot[: len(skull)] = np.hypot(np.abs(skull[:, 0]) - 0.018, up.ravel() - 0.0165) < 0.005
+        photo = color.astype(float)
+        photo[spot] = seen
+        full = lp.unlab(color.astype(float))
+        out = lp.brow_dots(
+            full,
+            shown,
+            eye,
+            *(part == i for i in range(3)),
+            [(lp.unlab(photo), np.ones(len(shown)))],
+        )
+        now = lp.lab(out)
+        return np.median(now[spot, 0]), np.median(now[(part == 0) & ~spot, 0])
+
+    def test_black_and_tan_dogs_have_dots_above_the_eyes(self):
+        """로트와일러와 검은 시바견의 눈썹 점. 다리가 흰 허스키, 사진에 점이 없는 강아지, 온통 검은 강아지에는 안 만든다"""
+        dot, rest = self.brows(TAN, TAN, TAN)
+        self.assertGreater(dot, 45)
+        self.assertLess(rest, 16)
+        for case in ((WHITE, WHITE, WHITE), (TAN, TAN, BLACK), (BLACK, BLACK, BLACK)):
+            with self.subTest(case=case):
+                self.assertLess(self.brows(*case)[0], 16)
+
     def test_grey_patch_on_a_white_face_becomes_white(self):
         """그늘에서 찍힌 흰 강아지의 볼에 회색 얼룩이 남지 않는다. 회색 얼굴의 다른 강아지는 그대로 둔다"""
         made = [(WHITE, None, 6000), ((55, 0, 2), ["볼"], 400)]
@@ -125,6 +180,30 @@ class LikePhoto(unittest.TestCase):
         self.assertEqual(
             np.abs(lp.shade_stains(calm, calm, seen, photo_zone, root, zone, 0.0)).max(), 0
         )
+
+    def test_back_of_a_one_colored_dog_is_not_a_red_band(self):
+        """주황 포메라니안의 등이 목과 다리보다 훨씬 어둡고 붉으면 긴 털 사이로 붉은 띠처럼 보인다"""
+        goal, zone = patches(((53, 14, 27), ["목·가슴", "다리"], 400), ((31, 22, 22), ["등"], 200))
+        now = np.median(lp.soft_back(goal, zone, 1.0)[400:], 0)
+        self.assertGreater(now[0], 39)
+        self.assertLess(now[0], 48)
+        self.assertLess(now[1], 19.5)
+        np.testing.assert_allclose(lp.soft_back(goal, zone, 1.0)[:400], goal[:400])
+        np.testing.assert_allclose(lp.soft_back(goal, zone, 0.0), goal)
+        # 에어데일테리어의 검은 등은 무늬라서 그대로 둔다
+        goal[400:] = BLACK
+        np.testing.assert_allclose(lp.soft_back(goal, zone, 1.0), goal)
+
+    def test_only_a_coat_that_is_red_all_over_is_deepened(self):
+        """아이리시 세터는 진하게 하고, 목과 다리가 금빛인 주황 포메라니안은 그대로 둔다"""
+        red, gold = (45, 24, 30), (53, 12, 30)
+        for parts, deeper in (
+            (((red, None, 600),), True),
+            (((red, None, 390), (gold, None, 210)), False),
+        ):
+            seen, zone = patches(*parts)
+            now = lp.deep_red(seen, seen, zone.sum(1), 1.0) - seen
+            self.assertEqual(bool(np.abs(now).max() > 0.5), deeper)
 
     def test_pale_chest_hair_is_painted_only_when_the_photo_has_it(self):
         zone = np.zeros((600, len(lp.ZONES)), np.float32)

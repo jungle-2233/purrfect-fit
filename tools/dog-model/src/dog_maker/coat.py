@@ -271,7 +271,7 @@ def grow(D, want, f, K=9, seed=5):
         B.MOUTH[0][1] + B.MOUTH[1][1] - 0.006, B.MOUTH[0][1] + B.MOUTH[1][1] - 0.018, C.y
     )
     T["L"] = (
-        T["L"] * (1 - 0.5 * (1 - hush) * C.w[:, MUZZLE] * step(0.0110, 0.0030, C.mo))
+        T["L"] * (1 - 0.78 * (1 - hush) * C.w[:, MUZZLE] * step(0.0130, 0.0028, C.mo))
         if B.LIP[1] > 0.002
         else T["L"]
     )  # 입술 가까이는 짧게

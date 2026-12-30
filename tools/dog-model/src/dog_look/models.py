@@ -198,7 +198,30 @@ def find_dog(image: Image.Image) -> Dog | None:
         joints = beside.submit(_joints, image, box)
         use_idle_cores()
         mask = _cut_out(image, box)
-    return None if mask is None else Dog(image, mask, *joints.result())
+    if mask is None:
+        return None
+    points, scores = joints.result()
+    return Dog(image, dog_side(mask, box, points, scores), points, scores)
+
+
+def dog_side(mask, box, points, scores):
+    """하얀 배경에 짙은 강아지가 꽉 찬 사진은 배경 쪽이 오려질 때가 있다. 또렷하게 찾은 관절이 거의 다 오려낸 자리 밖에
+    있으면 네모 안에서 안과 밖을 바꾼다. 제대로 오려낸 사진은 관절의 40% 넘게 안에 있다"""
+    sure = np.round(points[scores > 0.4]).astype(int)
+    if len(sure) < 6:
+        return mask
+    y = np.clip(sure[:, 1], 0, mask.shape[0] - 1)
+    x = np.clip(sure[:, 0], 0, mask.shape[1] - 1)
+    if mask[y, x].mean() > 0.25:
+        return mask
+    left, top = (max(int(v), 0) for v in box[:2])
+    right, bottom = (int(np.ceil(v)) for v in box[2:])
+    other = np.zeros_like(mask)
+    other[top:bottom, left:right] = ~mask[top:bottom, left:right]
+    pieces, _ = label(other)
+    here = np.bincount(pieces[y, x], minlength=1)
+    here[0] = 0  # 배경
+    return pieces == here.argmax() if here.any() else mask
 
 
 @cache

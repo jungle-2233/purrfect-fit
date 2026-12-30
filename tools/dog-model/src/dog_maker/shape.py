@@ -214,8 +214,8 @@ def flap(p, base, tip, face, width, thick, cup=0.0, point=0.25, belly=0.35, bend
     return (np.sqrt(e * e + o * o + c * c) - edge) * 0.8
 
 
-def blade(p, base, tip, face, width, thick, cup=0.006, out=0.0, blunt=0.52):
-    """선 귀: 밑동이 가장 넓고 끝이 둥근 세모. out = 바깥 가장자리가 부푼 정도, cup = 밑동이 깔때기처럼 오목한 정도"""
+def blade(p, base, tip, face, width, thick, cup=0.006, out=0.0, blunt=0.52, pinch=0.0):
+    """선 귀: 밑동이 가장 넓고 끝이 둥근 세모. out = 바깥 가장자리가 부푼 정도, cup = 밑동이 깔때기처럼 오목한 정도, pinch = 밑동 바깥쪽이 좁아지는 정도"""
     base, tip = V(*base), V(*tip)
     L = np.linalg.norm(tip - base)
     u = (tip - base) / L
@@ -229,6 +229,8 @@ def blade(p, base, tip, face, width, thick, cup=0.006, out=0.0, blunt=0.52):
     t = np.clip(a / L, 0, 1)
     w = width * (1 - t**1.7) ** blunt * (1 - 0.10 * np.clip(-a / L, 0, 1))
     b = b - out * np.sin(np.pi * np.clip(t + 0.12, 0, 1)) * w
+    if pinch:
+        w = w * (1 - pinch * step(0.34, -0.20, a / L) * step(0, 0.3, b / np.maximum(w, 0.002)))
     r = np.clip(b / np.maximum(w, 0.002), -1.15, 1.15)
     c = c + (cup * (1 - 0.72 * t) * (w / width) ** 0.5) * (1 - r * r) - 0.0025 * t * t
     e = np.maximum(np.abs(b) - w, 0)
@@ -538,6 +540,7 @@ def mouth(p):
     d = ell(p, c, r, rx(deg))
     f = B.flews(p, 0)
     w = 0.0075 - 0.0040 * getattr(B, "jowl", lambda: 0.0)()
+    w = min(w, 0.0095 - 0.5 * (B.PLUMP + 0.010))
     return np.maximum(
         d, (x - w + 0.02 * step(w - 0.0005, w + 0.0015, x)) * f + (1 - f) * -1.0
     )  # 처진 윗입술은 뚫지 않는다
