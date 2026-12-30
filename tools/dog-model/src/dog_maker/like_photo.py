@@ -6,6 +6,8 @@
 import logging
 
 import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
 from .shape import CORES, PARTS, nearest, step
@@ -806,6 +808,44 @@ def tan_marks(color, face, photo, weight):
     out = color.copy()
     out[:, 1:] += (goal - out[:, 1:]) * k[:, None]
     return out
+
+
+def dots(dogs, wide, deep):
+    """사진 속 흰 털에 짙은 점이 얼마나 촘촘히 흩어져 있는지 → 흰 털 1000칸에 있는 점의 개수. 흰 털이 없으면 0.
+    점은 가로, 세로, 두 대각선 어느 쪽으로 봐도 가까이에 흰 털이 있는 짙은 자리다. 큰 무늬의 안쪽과 길게 이어진 그늘은
+    한쪽이라도 흰 털이 멀어서 안 센다.
+    dogs: 사진마다 찾은 강아지, wide: 점보다 넓은 폭(칸. 강아지 넓이를 160칸×160칸으로 본다), deep: 둘레보다 어두운 비율"""
+    slope = np.eye(round(wide * 0.71), dtype=bool)
+    ways = np.ones((1, wide), bool), np.ones((wide, 1), bool), slope, slope[:, ::-1]
+    found = ground = 0
+    for dog in dogs.values():
+        (y, x), k = np.nonzero(dog.mask), 160 / max(dog.mask.sum(), 1) ** 0.5
+        if len(y) < 400:
+            continue
+        box = (int(x.min()), int(y.min()), int(x.max()) + 1, int(y.max()) + 1)
+        size = tuple(max(1, round((b - a) * k)) for a, b in (box[::2], box[1::2]))
+        how = Image.Resampling.BOX if k < 1 else Image.Resampling.BILINEAR
+        small = np.asarray(dog.image.resize(size, how, box=box)) / 255
+        inside = np.asarray(Image.fromarray(dog.mask).convert("L").resize(size, how, box=box))
+        color = lab(np.where(small <= 0.04045, small / 12.92, ((small + 0.055) / 1.055) ** 2.4))
+        inside = nd.binary_erosion(inside > 127, iterations=3)
+        if not inside.any():
+            continue
+        # 윤곽 밖은 검다고 보아, 가장자리의 그늘을 점으로 세지 않는다
+        light = np.pad(np.where(inside, color[..., 0], 0), wide)
+        near = np.min([nd.grey_closing(light, footprint=way) for way in ways], 0)
+        near = near[wide:-wide, wide:-wide]
+        top = np.percentile(color[inside, 0], 90)
+        pale = inside & (near > 0.75 * top)
+        a, b = np.median(color[inside & (color[..., 0] > 0.75 * top), 1:], 0)
+        # 가장 밝은 털도 검거나 황갈색이거나, 흰 털이 조금뿐이다
+        if top < 40 or b > 0 and np.hypot(a, b) > 22 or pale.sum() < 0.15 * inside.sum():
+            continue
+        dark = np.where(pale, 1 - color[..., 0] / np.maximum(near, 1), 0)
+        spots = (dark > deep) & (dark == nd.maximum_filter(dark, 5))
+        found += nd.label(spots, np.ones((3, 3)))[1]
+        ground += pale.sum()
+    return 1000 * found / max(ground, 1)
 
 
 def flecks(full, root, zone, much, long=0.0):
