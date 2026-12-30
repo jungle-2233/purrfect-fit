@@ -29,6 +29,12 @@ export function setPlacePublic(placeId: string, isPublic: boolean): Promise<Sell
   return apiRequest(`${PLACES}/${placeId}/${isPublic ? "publish" : "unpublish"}`, { method: "POST" });
 }
 
+/** 공개하기 전에 확인해 볼 점 */
+export async function reviewPlace(placeId: string): Promise<string[]> {
+  const { suggestions } = await apiRequest<{ suggestions: string[] }>(`${PLACES}/${placeId}/review`, { method: "POST" });
+  return suggestions;
+}
+
 /** 요금표 사진을 초안으로 바꾼다. 서버는 사진도 초안도 저장하지 않는다. */
 export function readPricePhoto(placeId: string, photo: File, signal: AbortSignal): Promise<PricePhotoRead> {
   const body = new FormData();
