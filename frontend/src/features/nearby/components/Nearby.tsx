@@ -17,10 +17,10 @@ export function Nearby() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold tracking-tight md:text-3xl">내 주변</h1>
-          <select aria-label="지역 선택" value={region}
+          <select aria-label="검색 기준 지역 선택" value={region}
             onChange={(event) => setRegion(event.target.value as Region)}
             className="cursor-pointer rounded-full border border-surface-border bg-white py-2 pr-2 pl-3 text-sm font-semibold text-brand">
-            {Object.keys(centers).map((name) => <option key={name} value={name}>서울 {name}</option>)}
+            {Object.keys(centers).map((name) => <option key={name} value={name}>서울 {name} 주변</option>)}
           </select>
         </div>
         <div className="w-full md:w-96">
@@ -52,10 +52,10 @@ function Results({ region, category }: { region: Region; category: Category }) {
   return (
     <div className="grid gap-3 md:h-[clamp(480px,calc(100dvh-245px),820px)] md:grid-cols-[minmax(300px,36%)_1fr] md:gap-5">
       <MapPanel places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
-      <section aria-label="업체 목록" className="flex h-[42svh] min-h-64 flex-col overflow-hidden rounded-3xl border border-surface-border bg-surface md:col-start-1 md:row-start-1 md:h-full">
+      <section aria-label="거리순 업체 목록" className="flex h-[42svh] min-h-64 flex-col overflow-hidden rounded-3xl border border-surface-border bg-surface md:col-start-1 md:row-start-1 md:h-full">
         <h2 className="flex items-center justify-between border-b border-surface-border px-5 py-4">
           <span aria-live="polite" className="font-bold">{category} {places.length}곳</span>
-          <span className="text-xs text-foreground-muted">기준점 반경 1.5km · 거리순</span>
+          <span className="text-xs text-foreground-muted">기준점 반경 1.5km · 인접 지역 포함</span>
         </h2>
         <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
           {places.map((place, i) => {
