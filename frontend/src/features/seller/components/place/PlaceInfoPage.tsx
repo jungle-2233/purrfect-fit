@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Card, ErrorText, Note } from "@/components/Card";
+import { Card, ErrorText } from "@/components/Card";
 import { useToast } from "@/components/useToast";
+import { EMPTY_ADDRESS, toAddressUpdate } from "../../placeAddress";
 import { updatePlace } from "../../placeApi";
 import type { PlaceUpdate, SellerPlace } from "../../placeTypes";
+import { AddressField } from "./AddressField";
 import { CategoryChips } from "./CategoryChips";
 import { Chip, InputField, primaryButton, TextArea } from "./fields";
 import { PlacePage } from "./PlacePage";
@@ -36,6 +38,7 @@ function InfoForm({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
     requirements: place.requirements.join("\n"),
     cancelPolicy: place.cancelPolicy ?? "",
   });
+  const [address, setAddress] = useState(EMPTY_ADDRESS);
   const { isSaving, error, setError, save } = useSave();
   const { toast, showToast } = useToast();
   const isSalon = form.categories.includes("grooming");
@@ -50,6 +53,9 @@ function InfoForm({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
     if (isSalon && capacity && !/^[1-9]\d{0,2}$/.test(capacity)) {
       return setError("동시에 받는 마릿수는 1 이상의 숫자로 적어 주세요.");
     }
+    if (address.query.trim() && !address.picked) {
+      return setError("주소 찾기를 누르고 목록에서 주소를 골라 주세요.");
+    }
     const body: Partial<PlaceUpdate> = {
       name: form.name.trim(),
       categories: form.categories,
@@ -61,9 +67,11 @@ function InfoForm({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
       checkOutTime: (isHotel && form.checkOutTime) || null,
       requirements: form.requirements.split("\n").map((line) => line.trim()).filter(Boolean),
       cancelPolicy: form.cancelPolicy.trim() || null,
+      ...toAddressUpdate(address),
     };
     save(async () => {
       setPlace(await updatePlace(place.placeId, body));
+      setAddress(EMPTY_ADDRESS);
       showToast("가게 정보를 저장했어요");
     });
   }
@@ -78,11 +86,7 @@ function InfoForm({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
             <InputField label="전화번호" type="tel" value={form.phone} maxLength={20} onChange={(event) => change({ phone: event.target.value })} />
           </div>
           <TextArea label="가게 소개" value={form.description} maxLength={500} onChange={(event) => change({ description: event.target.value })} />
-          <div>
-            <p className="mb-1.5 text-xs text-(--sub)">주소</p>
-            {/* 임시: 주소를 지도 위치로 바꾸는 기능은 카카오맵 PR(#540)이 합쳐지면 연결한다 */}
-            <Note>{place.address ?? "주소 입력은 지도 연결과 함께 곧 열려요."}</Note>
-          </div>
+          <AddressField saved={place.address} draft={address} onChange={setAddress} />
         </div>
       </Card>
 
