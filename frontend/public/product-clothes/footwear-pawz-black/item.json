@@ -1,0 +1,13 @@
+{
+  "productId": "84b56dbb-2935-5f44-a1b5-b2f64a97ad85",
+  "name": "포우즈 PAWZ 편안한 반려견 신발 블랙",
+  "color": "블랙",
+  "footwear": "pawz-black",
+  "sizes": [
+    {
+      "sizeLabel": "XXS"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

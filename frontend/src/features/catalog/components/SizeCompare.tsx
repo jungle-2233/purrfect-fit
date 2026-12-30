@@ -21,6 +21,7 @@ function verdictWord({ verdict, neck, chest, back }: SizeVerdict) {
   if (verdict === "fit") return "딱 맞아요";
   if (verdict === "ambiguous") return "애매해요";
   if (verdict === "unknown") return "몰라요";
+  if ([neck, chest, back].every(({ slackCm }) => slackCm === null)) return "안 맞아요"; // 몸 치수 범위와 견준 것은 얼마나 벗어났는지 모른다
   // 여유 5cm까지는 남아서 걸리는 일이 없다(sizeVerdictText.ts의 misfit과 같다).
   return [neck, chest, back].some((part) => part.verdict === "unfit" && part.slackCm !== null && part.slackCm <= 5) ? "작아요" : "커요";
 }

@@ -7,11 +7,11 @@ export const RIB = 0.0013; // 웨빙을 가로지르는 골 하나의 폭(m)
 const YARNS = 9; // 웨빙의 폭에 나란한 날실
 const THICK = 0.0013; // 웨빙의 두께(m)
 
-/** 웨빙 한 장. layer = 몇 번째 겹인지, tail = 접혀 끝난 쪽(±1), rib = 골 하나의 폭(m) */
-export function webbing(spot, bind, a, b, w, color, { layer, tail = 0, sewn, from, to, rib: pitch = RIB }) {
+/** 웨빙 한 장. layer = 몇 번째 겹인지, tail = 접혀 끝난 쪽(±1), rib = 골 하나의 폭(m), print 끈에 찍힌 무늬 { rows 무늬 그림에서 끈의 양옆이 놓이는 높이(위 0 ~ 아래 1), widths 그림의 가로가 끈 폭의 몇 배인지 } */
+export function webbing(spot, bind, a, b, w, color, { layer, tail = 0, sewn, from, to, rib: pitch = RIB, print }) {
   const rows = Math.max(4, Math.round((b - a) / pitch)) * 2,
-    part = emptyPart(YARNS * 2 + 5, rows + 1, WOVEN, { open: true, flip: true }),
-    tint = dye(color);
+    part = emptyPart(YARNS * 2 + 5, rows + 1, WOVEN, { open: true, flip: true, layer }),
+    tint = print ? [0, 0, 0, 0] : dye(color);
   for (let i = 0; i <= rows; i++) {
     const u = mix(a, b, i / rows),
       rib = i % 2,
@@ -26,7 +26,7 @@ export function webbing(spot, bind, a, b, w, color, { layer, tail = 0, sewn, fro
         top = THICK * (0.72 + 0.28 * (yarn ? weave : 0)) - (stitched ? 0.0004 : 0),
         n = layer * THICK * 1.05 + (edge || last ? 0.0001 : top);
       part.pos.push(...spot(u, v, n));
-      part.uv.push(0, 0);
+      part.uv.push(...(print ? [u / (w * print.widths), 1 - mix(...print.rows, k)] : [0, 0]));
       part.edge.push((edge ? 0.55 : yarn ? mix(0.8, 1.05, weave) : 0.7) * (stitched ? 0.8 : 1) * (last ? 0.7 : 1), 9);
       part.tint.push(...tint);
       bind(part, part.pos.slice(-3));

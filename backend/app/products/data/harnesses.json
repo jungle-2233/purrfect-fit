@@ -1,0 +1,765 @@
+[
+  {
+    "productId": "d964b07c-392f-51a8-87d5-2221fc47a69a",
+    "sourceProductId": "악세사리-pf-219098",
+    "name": "슈퍼펫 코튼 H형 하네스",
+    "brand": "슈퍼펫",
+    "category": "outdoor",
+    "price": 15900,
+    "sourceImagePath": "/products/d964b07c-392f-51a8-87d5-2221fc47a69a/main.jpg",
+    "tags": [
+      "harness",
+      "walking"
+    ],
+    "rawMaterials": "면 100%",
+    "isStretchy": false,
+    "description": [
+      {
+        "type": "text",
+        "text": "순면 끈으로 만든 H형 하네스예요. 목과 가슴을 감싸고 등에서 이어져요."
+      },
+      {
+        "type": "text",
+        "text": "색상은 코랄, 블루, 퍼플, 옐로우, 아이보리예요."
+      },
+      {
+        "type": "text",
+        "text": "등에서 두 끈을 잇는 길이는 XS 8cm, S 9cm, SM 9.5cm, M 12cm, L 14cm예요."
+      },
+      {
+        "type": "text",
+        "text": "권장 몸무게는 XS 1~2kg, S 2~5kg, SM·M 5~8kg, L 8~15kg이에요."
+      },
+      {
+        "type": "text",
+        "text": "제조사 슈퍼펫 · 원산지 대한민국"
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "XS",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 22.0,
+        "neckCm": 28.0,
+        "chestMinCm": 27.0,
+        "chestCm": 33.0,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "S",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 24.0,
+        "neckCm": 31.0,
+        "chestMinCm": 31.0,
+        "chestCm": 39.0,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "SM",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 30.0,
+        "neckCm": 40.0,
+        "chestMinCm": 39.0,
+        "chestCm": 51.0,
+        "sortOrder": 2
+      },
+      {
+        "sizeLabel": "M",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 36.0,
+        "neckCm": 48.0,
+        "chestMinCm": 44.0,
+        "chestCm": 62.0,
+        "sortOrder": 3
+      },
+      {
+        "sizeLabel": "L",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 43.0,
+        "neckCm": 59.0,
+        "chestMinCm": 48.0,
+        "chestCm": 64.0,
+        "sortOrder": 4
+      }
+    ],
+    "options": [
+      {
+        "name": "XS",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "XS"
+      },
+      {
+        "name": "S",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "SM",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "SM"
+      },
+      {
+        "name": "M",
+        "sortOrder": 3,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 4,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      }
+    ]
+  },
+  {
+    "productId": "53517e93-061d-5db2-9429-01744e01fda8",
+    "sourceProductId": "악세사리-pf-228476",
+    "name": "펫볼루션 꿀벌 하네스",
+    "brand": "펫볼루션",
+    "category": "outdoor",
+    "price": 14900,
+    "sourceImagePath": "/products/53517e93-061d-5db2-9429-01744e01fda8/main.png",
+    "tags": [
+      "harness",
+      "walking",
+      "velcro",
+      "breathable_mesh"
+    ],
+    "rawMaterials": "벨크로 · 천",
+    "isStretchy": false,
+    "description": [
+      {
+        "type": "text",
+        "text": "등에 꿀벌 인형이 달린 넓은 띠 하네스예요. 목과 가슴은 벨크로로 붙여요."
+      },
+      {
+        "type": "text",
+        "text": "하네스와 같은 색의 1.5m 줄이 함께 와요."
+      },
+      {
+        "type": "text",
+        "text": "권장 몸무게는 S 1~4kg, M 4~7kg, L 7~13kg, XL 13~20kg이에요."
+      },
+      {
+        "type": "text",
+        "text": "원산지 중국"
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 22.0,
+        "neckCm": 26.0,
+        "chestMinCm": 32.0,
+        "chestCm": 36.0,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 26.0,
+        "neckCm": 30.0,
+        "chestMinCm": 36.0,
+        "chestCm": 40.0,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 30.0,
+        "neckCm": 38.0,
+        "chestMinCm": 40.0,
+        "chestCm": 46.0,
+        "sortOrder": 2
+      },
+      {
+        "sizeLabel": "XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 38.0,
+        "neckCm": 44.0,
+        "chestMinCm": 46.0,
+        "chestCm": 54.0,
+        "sortOrder": 3
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "XL",
+        "sortOrder": 3,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "XL"
+      }
+    ]
+  },
+  {
+    "productId": "7d998eea-7b00-5983-abfd-86f49e60811e",
+    "sourceProductId": "악세사리-pf-245650",
+    "name": "코코넛즈 노터치 라이트 하네스 네이비",
+    "brand": "코코넛즈",
+    "category": "outdoor",
+    "price": 50000,
+    "sourceImagePath": "/products/7d998eea-7b00-5983-abfd-86f49e60811e/main.png",
+    "tags": [
+      "harness",
+      "walking",
+      "no_leg_insertion",
+      "lightweight"
+    ],
+    "rawMaterials": "나일론 100%",
+    "isStretchy": false,
+    "description": [
+      {
+        "type": "text",
+        "text": "머리와 다리를 만지지 않고 버클만 채워 입히는 하네스예요."
+      },
+      {
+        "type": "text",
+        "text": "등판과 가슴 받침 안쪽은 메쉬예요."
+      },
+      {
+        "type": "text",
+        "text": "미온수 손세탁을 권해요. 건조기는 쓰지 마세요."
+      },
+      {
+        "type": "text",
+        "text": "제조사 코코넛즈 · 원산지 대한민국"
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 29.0,
+        "neckCm": 37.0,
+        "chestMinCm": 36.0,
+        "chestCm": 55.0,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 37.0,
+        "neckCm": 48.0,
+        "chestMinCm": 42.0,
+        "chestCm": 64.0,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 47.0,
+        "neckCm": 60.0,
+        "chestMinCm": 49.0,
+        "chestCm": 75.0,
+        "sortOrder": 2
+      },
+      {
+        "sizeLabel": "XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 56.0,
+        "neckCm": 72.0,
+        "chestMinCm": 56.0,
+        "chestCm": 90.0,
+        "sortOrder": 3
+      },
+      {
+        "sizeLabel": "2XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 65.0,
+        "neckCm": 85.0,
+        "chestMinCm": 64.0,
+        "chestCm": 120.0,
+        "sortOrder": 4
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "XL",
+        "sortOrder": 3,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "XL"
+      },
+      {
+        "name": "2XL",
+        "sortOrder": 4,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "2XL"
+      }
+    ]
+  },
+  {
+    "productId": "64c5de36-7b74-58b7-8c49-437b5f5045c8",
+    "sourceProductId": "악세사리-pf-245662",
+    "name": "코코넛즈 노터치 라이트 하네스 베이지",
+    "brand": "코코넛즈",
+    "category": "outdoor",
+    "price": 50000,
+    "sourceImagePath": "/products/64c5de36-7b74-58b7-8c49-437b5f5045c8/main.png",
+    "tags": [
+      "harness",
+      "walking",
+      "no_leg_insertion",
+      "lightweight"
+    ],
+    "rawMaterials": "나일론 100%",
+    "isStretchy": false,
+    "description": [
+      {
+        "type": "text",
+        "text": "머리와 다리를 만지지 않고 버클만 채워 입히는 하네스예요."
+      },
+      {
+        "type": "text",
+        "text": "등판과 가슴 받침 안쪽은 메쉬예요."
+      },
+      {
+        "type": "text",
+        "text": "미온수 손세탁을 권해요. 건조기는 쓰지 마세요."
+      },
+      {
+        "type": "text",
+        "text": "제조사 코코넛즈 · 원산지 대한민국"
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 29.0,
+        "neckCm": 37.0,
+        "chestMinCm": 36.0,
+        "chestCm": 55.0,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 37.0,
+        "neckCm": 48.0,
+        "chestMinCm": 42.0,
+        "chestCm": 64.0,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 47.0,
+        "neckCm": 60.0,
+        "chestMinCm": 49.0,
+        "chestCm": 75.0,
+        "sortOrder": 2
+      },
+      {
+        "sizeLabel": "XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 56.0,
+        "neckCm": 72.0,
+        "chestMinCm": 56.0,
+        "chestCm": 90.0,
+        "sortOrder": 3
+      },
+      {
+        "sizeLabel": "2XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 65.0,
+        "neckCm": 85.0,
+        "chestMinCm": 64.0,
+        "chestCm": 120.0,
+        "sortOrder": 4
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "XL",
+        "sortOrder": 3,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "XL"
+      },
+      {
+        "name": "2XL",
+        "sortOrder": 4,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "2XL"
+      }
+    ]
+  },
+  {
+    "productId": "ac61955d-ef95-5a5d-a4f0-83affea4e2bb",
+    "sourceProductId": "악세사리-pf-245692",
+    "name": "코코넛즈 노터치 라이트 하네스 핑크",
+    "brand": "코코넛즈",
+    "category": "outdoor",
+    "price": 50000,
+    "sourceImagePath": "/products/ac61955d-ef95-5a5d-a4f0-83affea4e2bb/main.png",
+    "tags": [
+      "harness",
+      "walking",
+      "no_leg_insertion",
+      "lightweight"
+    ],
+    "rawMaterials": "나일론 100%",
+    "isStretchy": false,
+    "description": [
+      {
+        "type": "text",
+        "text": "머리와 다리를 만지지 않고 버클만 채워 입히는 하네스예요."
+      },
+      {
+        "type": "text",
+        "text": "등판과 가슴 받침 안쪽은 메쉬예요."
+      },
+      {
+        "type": "text",
+        "text": "미온수 손세탁을 권해요. 건조기는 쓰지 마세요."
+      },
+      {
+        "type": "text",
+        "text": "제조사 코코넛즈 · 원산지 대한민국"
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "S",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 29.0,
+        "neckCm": 37.0,
+        "chestMinCm": 36.0,
+        "chestCm": 55.0,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "M",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 37.0,
+        "neckCm": 48.0,
+        "chestMinCm": 42.0,
+        "chestCm": 64.0,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "L",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 47.0,
+        "neckCm": 60.0,
+        "chestMinCm": 49.0,
+        "chestCm": 75.0,
+        "sortOrder": 2
+      },
+      {
+        "sizeLabel": "XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 56.0,
+        "neckCm": 72.0,
+        "chestMinCm": 56.0,
+        "chestCm": 90.0,
+        "sortOrder": 3
+      },
+      {
+        "sizeLabel": "2XL",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 65.0,
+        "neckCm": 85.0,
+        "chestMinCm": 64.0,
+        "chestCm": 120.0,
+        "sortOrder": 4
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      },
+      {
+        "name": "XL",
+        "sortOrder": 3,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "XL"
+      },
+      {
+        "name": "2XL",
+        "sortOrder": 4,
+        "stock": 0,
+        "extraPrice": 0,
+        "sizeLabel": "2XL"
+      }
+    ]
+  },
+  {
+    "productId": "c536a528-9a17-445b-8cd7-52ad51c749b4",
+    "sourceProductId": "prod-petbeo-harness",
+    "name": "펫베오 워크윗 H형 하네스",
+    "brand": "펫베오",
+    "category": "outdoor",
+    "price": 27000,
+    "sourceImagePath": "/figma-1223/prod-petbeo-harness.png",
+    "tags": [
+      "harness",
+      "no_leg_insertion"
+    ],
+    "rawMaterials": null,
+    "description": [
+      {
+        "type": "text",
+        "text": "매일 하는 산책,\n가볍게 채우고 출발."
+      },
+      {
+        "type": "text",
+        "text": "등에서 H 모양으로 이어지는 산책용 하네스예요."
+      },
+      {
+        "type": "text",
+        "text": "H형 모양 · 목과 가슴을 두르는 끈이 등에서 이어져요."
+      },
+      {
+        "type": "text",
+        "text": "다리 끼움 없음 · 다리를 끼우지 않고 채워요."
+      },
+      {
+        "type": "text",
+        "text": "다양한 무늬 · 사진에 분홍, 주황, 파랑 무늬가 있어요."
+      }
+    ],
+    "sizes": [
+      {
+        "sizeLabel": "XS",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 24.0,
+        "neckCm": 31.0,
+        "chestMinCm": 29.0,
+        "chestCm": 39.0,
+        "sortOrder": 0
+      },
+      {
+        "sizeLabel": "S",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 28.0,
+        "neckCm": 38.0,
+        "chestMinCm": 37.0,
+        "chestCm": 48.0,
+        "sortOrder": 1
+      },
+      {
+        "sizeLabel": "M",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 32.0,
+        "neckCm": 40.0,
+        "chestMinCm": 44.0,
+        "chestCm": 59.0,
+        "sortOrder": 2
+      },
+      {
+        "sizeLabel": "L",
+        "adjustableParts": [
+          "neck",
+          "chest"
+        ],
+        "neckMinCm": 39.0,
+        "neckCm": 56.0,
+        "chestMinCm": 51.0,
+        "chestCm": 70.0,
+        "sortOrder": 3
+      }
+    ],
+    "options": [
+      {
+        "name": "S",
+        "sortOrder": 0,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "S"
+      },
+      {
+        "name": "M",
+        "sortOrder": 1,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "M"
+      },
+      {
+        "name": "L",
+        "sortOrder": 2,
+        "stock": 10,
+        "extraPrice": 0,
+        "sizeLabel": "L"
+      }
+    ],
+    "isStretchy": false
+  }
+]

@@ -48,7 +48,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
   const option = pickedOption ?? (needsColor ? undefined : initialOption);
   // 색상도 골라야 하는 상품은 사이즈만 골라 둔다. 해제한 뒤(picked가 "")에는 다시 골라 두지 않는다.
   const initialSize = needsColor && picked === null ? splitSelection(initialOption?.name).size : undefined;
-  const variant = needsColor ? option?.name.match(/^(.+) ([SML])$/) : null;
+  const variant = needsColor ? splitSelection(option?.name) : null;
   const { add, ready, pending, error } = useQuickAdd(item.productId, option?.name ?? "");
   const { showAdded } = useCartDialog();
   const { title, points, note, link, role } = conclusion;
@@ -74,7 +74,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
     <div className="grid md:min-h-[446px] md:grid-cols-[2fr_3fr]">
       <div className="relative h-[260px] bg-surface-muted md:h-auto">
         {item.category === CLOTHES
-          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant?.[1]} sizeLabel={variant?.[2] ?? size?.sizeLabel ?? (isSized ? option?.name : undefined)} verdict={size} />
+          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant?.color} sizeLabel={variant?.size ?? size?.sizeLabel ?? option?.name} verdict={size} />
           : <AssetImage src={item.imageUrl} alt={item.name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />}
       </div>
       <div className="flex flex-col justify-center gap-5 px-6 py-7 md:px-9 md:py-9">

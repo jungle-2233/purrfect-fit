@@ -1,0 +1,19 @@
+{
+  "productId": "44c50310-0fef-5795-937e-abb94a7a09d4",
+  "name": "냥슬아치 오늘멍냥 병아리 방수신발 레인부츠",
+  "color": "옐로우",
+  "footwear": "chick-rain",
+  "sizes": [
+    {
+      "sizeLabel": "S"
+    },
+    {
+      "sizeLabel": "M"
+    },
+    {
+      "sizeLabel": "L"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}

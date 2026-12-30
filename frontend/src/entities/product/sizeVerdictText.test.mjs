@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { sizeVerdictText } = await import("./sizeVerdictText.ts");
+const { misfits, sizeVerdictText } = await import("./sizeVerdictText.ts");
 
 const dog = { name: "콩이", neckCm: 20, chestCm: 31, backCm: 24 };
 const part = (verdict, slackCm) => ({ verdict, slackCm });
@@ -120,4 +120,21 @@ test("신축성을 모르는 옷은 늘어나지 않는 옷을 기준으로 판�
   const noChest = size("S", "unknown", ["fit", 2], ["unknown", null], ["fit", 1]);
   assert.doesNotMatch(last([noChest], "unknown", null), /늘어나지/);
   assert.doesNotMatch(last([noNeck], "unknown", null, { ...dog, neckCm: null }), /늘어나지/);
+});
+
+test("하네스는 판매자가 안내한 몸 치수 범위로 말하고, 모르는 여유(cm)를 적지 않는다", () => {
+  const harness = item(undefined, { category: "산책·외출", sizeMeasureType: "body", sizes: [{ sizeId: "S", neckCm: 26, chestCm: 36, backCm: null }] });
+  const range = (label, verdict, neck, chest) => size(label, verdict, [neck, null], [chest, null], ["unknown", null]);
+  const s = range("S", "fit", "fit", "fit");
+  const m = range("M", "unfit", "unfit", "fit");
+  assert.deepEqual(sizeVerdictText(result("fit", [s, m], { recommendedSizeId: "S" }), harness, dog).lines, [
+    "콩이 치수로 추천한 사이즈예요.", "판매자가 안내한 몸 치수 범위 안이에요.",
+  ]);
+  assert.deepEqual(misfits(m), ["목둘레가 판매자 안내 범위를 벗어나요"]);
+  const none = sizeVerdictText(result("unfit", [m]), harness, dog);
+  assert.deepEqual([none.badge, none.title], ["안 맞음", "콩이에게 맞는 사이즈가 없어요"]);
+  const both = sizeVerdictText(result("unknown", [s, range("M", "fit", "fit", "fit")]), harness, dog);
+  assert.deepEqual([both.title, ...both.lines], ["콩이에게 맞는 사이즈가 여러 개예요", "S, M 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요."]);
+  const noNeck = sizeVerdictText(result("unknown", [range("S", "unknown", "unknown", "fit")]), harness, { ...dog, neckCm: null, backCm: null });
+  assert.deepEqual([noNeck.lines[0], noNeck.missing.map(({ cm }) => cm)], ["우리 아이의 목둘레를 넣으면 비교할 수 있어요.", ["neckCm"]]);
 });

@@ -23,14 +23,14 @@ test("마우스를 올린 상품은 입고 있는 상품보다도 앞에 둔다"
   assert.deepEqual(outfitsInOrder(ready, "a", "b").map(({ isAimed }) => Boolean(isAimed)), [true, false, false]);
 });
 
-test("입혀보기 버튼이 있는 옷만 보이는 순서대로 고른다", () => {
+test("입혀보기 버튼이 있는 옷과 하네스만 보이는 순서대로 고른다", () => {
   const products = [
     { productId: "옷1", category: "clothes", actionLabel: "입혀보기" },
     { productId: "사료", category: "food", actionLabel: "먹여보기" },
     { productId: "하네스", category: "harness", actionLabel: "입혀보기" },
     { productId: "옷2", category: "clothes", actionLabel: "입혀보기" },
   ];
-  assert.deepEqual(tryOnIds("recommend", products), ["옷1", "옷2"]);
+  assert.deepEqual(tryOnIds("recommend", products), ["옷1", "하네스", "옷2"]);
   const answer = { result: {
     recommended: [{ productId: "a", category: "clothes" }, { productId: "식기", category: "living" }],
     needsCheck: [{ productId: "간식", category: "snack" }, { productId: "b", category: "clothes" }],
@@ -38,7 +38,7 @@ test("입혀보기 버튼이 있는 옷만 보이는 순서대로 고른다", ()
   } };
   assert.deepEqual(tryOnIds("results", products, answer), ["a", "b"]);
   assert.deepEqual(tryOnIds("results", products), []);
-  assert.deepEqual(tryOnIds("closet", products, answer), ["옷1", "옷2"]);
+  assert.deepEqual(tryOnIds("closet", products, answer), ["옷1", "하네스", "옷2"]);
 });
 
 test("다른 화면에서는 곧 입혀볼 것부터 겹치지 않게 고르고, 휴대폰에서는 적게 고른다", () => {

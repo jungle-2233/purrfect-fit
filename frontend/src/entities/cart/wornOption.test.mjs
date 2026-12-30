@@ -118,6 +118,15 @@ test("사이즈 품절은 [품절] 표시가 붙은 옵션도 찾고, 색상별�
   assert.equal(isSizeSoldOut(colored, second, "M"), false);
 });
 
+test("옵션 이름에 몸무게가 붙어 있어도 사이즈에 이어진 옵션을 담는다", () => {
+  const bee = { productId: "other", sizes: [{ sizeId: "s", sizeLabel: "S" }, { sizeId: "m", sizeLabel: "M" }], options: [
+    { optionId: "1", name: "S (1~4kg)", stock: 3, sizeId: "s" },
+    { optionId: "2", name: "빨강 M", stock: 3, sizeId: "m" }, { optionId: "3", name: "파랑 M", stock: 3, sizeId: "m" }] };
+  assert.equal(wornOption(bee, null, "S"), "S (1~4kg)");
+  assert.equal(wornOption(bee, null, "M"), "M");
+  assert.equal(wornOption(bee, null, "L"), "L");
+});
+
 test("3D 색상이 여러 개여도 사이즈만 파는 상품의 [품절] M을 색상 옵션으로 읽지 않는다", () => {
   const item = detail(["S", "[품절] M"]);
   item.options[1].stock = 0;
@@ -129,4 +138,31 @@ test("3D 색상이 여러 개여도 사이즈만 파는 상품의 [품절] M을 
   colored.options[0].stock = 0;
   assert.equal(hasSaleColors(colored), true);
   assert.equal(isSizeSoldOut(colored, first, "M"), true);
+});
+
+test("신발처럼 S·M·L이 아닌 사이즈도 색상별로 고르고 담는다", () => {
+  for (const names of [["S", "XL"], ["FREE"], ["1.5in", "2in"]]) {
+    const item = detail([first, second].flatMap(color => names.map(size => `${color} ${size}`)));
+    assert.equal(hasSaleColors(item), true);
+    for (const size of names) {
+      assert.equal(wornOption(item, second, size), `${second} ${size}`);
+      assert.deepEqual(saleColors(item, size), [first, second]);
+      assert.deepEqual(splitSelection(`${first} ${size}`), { color: first, size });
+    }
+    const [, sizes] = optionGroups(item, { color: first });
+    assert.deepEqual(sizes.buttons.map(b => [b.value, b.status]), names.map(size => [size, ""]));
+  }
+});
+
+test("옵션 이름 뒤에 판매처 번호가 붙어 있으면 그 이름 그대로 담는다", () => {
+  const item = detail([`${first} M (813150150)`, `${second} M (813150149)`, `${second} 2P`]);
+  assert.equal(hasSaleColors(item), true);
+  assert.equal(wornOption(item, second, "M"), `${second} M (813150149)`);
+  assert.equal(wornOption(item, second, "2P"), `${second} 2P`);
+  assert.equal(wornOption(item, first, "2P"), "");
+  assert.deepEqual(splitSelection(`${first} M (813150150)`), { color: first, size: "M" });
+  assert.deepEqual(saleColors(item, "M"), [first, second]);
+  item.options[1].stock = 0;
+  assert.equal(isSizeSoldOut(item, second, "M"), true);
+  assert.equal(isSizeSoldOut(item, first, "M"), false);
 });
