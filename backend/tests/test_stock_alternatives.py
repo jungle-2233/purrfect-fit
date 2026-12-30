@@ -439,11 +439,13 @@ def test_independent_items_keep_separate_budgets_and_resume_measurement(
                 else:
                     assert rows["사료"] == [p.product_id for p in [food, *extra_food]]
                 if first and measure:
-                    assert "가슴둘레" in response.reply
                     assert rows["패딩"] == [coat.product_id]
                     assert response.result.needs_check[0].product_id == coat.product_id
                     assert "40cm" in response.reply
-                    assert response.reply.count("?") == 1
+                    # 모델의 본문은 그대로 두고 서버가 확인한 실측 질문은 마지막에 보인다.
+                    model_reply = "가슴둘레는요?" if ask_only else "사료는 찾았어요. 가슴둘레는요?"
+                    assert model_reply in response.reply.splitlines()
+                    assert response.reply.splitlines()[-1] == agent._CHEST_QUESTION
                 else:
                     assert rows["패딩"] == [coat.product_id]
                 first = False
