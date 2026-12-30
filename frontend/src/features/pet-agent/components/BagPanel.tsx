@@ -8,7 +8,7 @@ import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, RowPick, ShoppingTurnResponse } from "../types";
 import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
-import { cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, wearLabel } from "../bag";
+import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, wearLabel } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -168,7 +168,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       const isOn = productId === wornProductId;
       const status = clothStatus[productId];
       const label = wearLabel(isOn, status);
-      return label === null ? undefined : { isOn, label, toggle: !isOn && status === "making" ? undefined : () => togglePreview(productId) };
+      return label === null ? undefined : { isOn, label, toggle: isOn || canWear(status, wornProductId !== null) ? () => togglePreview(productId) : undefined };
     }
     if (kind === "eat" && onFeed) {
       const isOn = productId === foodId;
@@ -183,13 +183,13 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const isPicked = !ids.includes(id);
     const row = rowOf(id);
     if (!row) setChecked(now => isPicked ? [...(now ?? ids), id] : (now ?? ids).filter(one => one !== id));
-    else if (turn.status === "sending") return;
     else if (isPicked) onSelect({ key: row.key, productId: id, isPicked });
     else unselect(id);
     setAdded(now => now.filter(one => one !== id));
   };
   const tap = (item: ShoppingProduct) => {
     const id = item.productId;
+    if (turn.status === "sending" && rowOf(id)) return; // 답변을 기다리는 동안에는 선택을 바꿀 수 없어 옷도 그대로 둔다
     const preview = previewFor(item);
     // 방금 눌렀는데 입히지 못한 옷은 다시 누르면 선택을 푼다
     const hasFailed = tapped.at(-1) === id && !!wearing?.failure;

@@ -4,7 +4,7 @@ import test from "node:test";
 
 const src = new URL("../../", import.meta.url);
 registerHooks({ resolve: (name, context, next) => next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name, context) });
-const { bagPickedPrices, bagTotal, cardTap, checkedOption, firstPicks, nextWorn, optionToAdd, pickable, picksOption, previewOf, sizedOption, wearLabel } = await import("./bag.ts");
+const { bagPickedPrices, bagTotal, canWear, cardTap, checkedOption, firstPicks, nextWorn, optionToAdd, pickable, picksOption, previewOf, sizedOption, wearLabel } = await import("./bag.ts");
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -96,6 +96,8 @@ test("옷은 입혀 보고, 먹는 상품은 먹여 보고, 나머지는 상세�
 test("3D 옷이 없으면 고르기만 하고, 만드는 중이면 준비 중으로 알리고, 모르면 입혀 볼 수 있게 둔다", () => {
   assert.deepEqual(["ready", "making", "none", undefined].map((status) => wearLabel(false, status)), ["", "3D 준비 중", null, ""]);
   assert.equal(wearLabel(true, "none"), "입는 중");
+  assert.deepEqual(["ready", "making", "none", undefined].map((status) => canWear(status, false)), [true, false, false, true]);
+  assert.deepEqual(["ready", "making", "none", undefined].map((status) => canWear(status, true)), [true, false, false, false]); // 모르는 옷 때문에 입던 옷을 벗기지 않는다
 });
 
 test("직접 고른 착용 옵션만 담고 색상 누락이나 품절이면 대체하지 않는다", () => {

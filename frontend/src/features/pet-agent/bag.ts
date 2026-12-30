@@ -97,6 +97,11 @@ export function wearLabel(isOn: boolean, status?: ClothStatus): string | null {
   return status === "making" ? "3D 준비 중" : "";
 }
 
+/** 지금 입혀 볼 수 있는지. 3D 옷이 있는지 모르면, 못 입혔을 때 벗겨지지 않게 다른 옷을 입고 있는 동안에는 입히지 않는다. */
+export function canWear(status: ClothStatus | undefined, isWearingOther: boolean) {
+  return status === "ready" || (!status && !isWearingOther);
+}
+
 /**
  * 카드를 눌렀을 때 할 일. 고르면서 바로 입히거나 먹이고, 다시 누르면 푼다.
  * 처음에 자동으로 골라 둔 옷처럼 고른 옷을 하나도 입지 않았으면(canWearPicked) 풀지 않고 입힌다.
