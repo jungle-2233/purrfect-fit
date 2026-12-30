@@ -6,6 +6,7 @@ DB는 모르고, 저장하지도 않는다.
 """
 
 import json
+import re
 from itertools import combinations, pairwise
 from typing import Annotated, Any
 
@@ -103,8 +104,16 @@ async def _read_texts(place: PlaceRead) -> list[str]:
     return [
         one.message.strip()
         for one in result.output.findings
-        if one.message.strip() and (quote := one.quote.strip()) and _plain(quote) in _plain(facts)
+        if one.message.strip() and _is_quoted(one.quote, facts)
     ]
+
+
+def _is_quoted(quote: str, facts: str) -> bool:
+    """한 글자는 어디에나 있어 근거로 보지 않고, 숫자는 "45"가 4500에 맞지 않게 전체를 견준다."""
+    plain = _plain(quote)
+    return len(plain) > 1 and bool(
+        re.search(rf"(?<!\d){re.escape(plain)}(?!\d)", _plain(facts))
+    )
 
 
 def _plain(text: str) -> str:

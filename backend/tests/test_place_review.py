@@ -10,7 +10,7 @@ from app.auth.schemas import AuthUserResponse
 from app.core.ai import AiCallError
 from app.places import review, seller_router
 from app.places.models import Place, PlaceService
-from app.places.review import check_values
+from app.places.review import _is_quoted, check_values
 from app.places.schemas import ExtraOption, WeightBand
 from app.places.seller_schemas import PlaceRead, ServiceRead
 from app.seller.models import SellerStore
@@ -135,3 +135,11 @@ def test_values_are_compared_by_code(place, words):
     found = check_values(place)
     assert len(found) == len(words)
     assert all(word in text for word, text in zip(words, found, strict=True))
+
+
+@pytest.mark.parametrize(
+    ("quote", "is_quoted"),
+    [("30,000", True), ("30분이면 끝나요", True), ("3", False), ("300", False), ("", False)],
+)
+def test_quote_must_be_a_whole_value(quote, is_quoted):
+    assert _is_quoted(quote, '{"소개": "30분이면 끝나요", "원": 30000}') is is_quoted
