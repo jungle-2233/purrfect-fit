@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { loadMapSdk, mountMap } from "../kakao";
+import { loadMapSdk } from "@/lib/kakaoMaps";
+import { mountMap } from "../kakao";
 import type { Place } from "../places";
 
 type Props = {

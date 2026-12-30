@@ -2,16 +2,16 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/SegmentedControl";
-import { categories, centers, distanceLabel, mapLink, placesFor } from "../places";
+import { categories, categoryLabels, centers, distanceLabel, mapLink, placesFor } from "../places";
 import type { Category, Region } from "../places";
 import { MapPanel } from "./MapPanel";
 import "./pins.css";
 
-const options = categories.map((value) => ({ value, label: value === "위탁호텔" ? "호텔" : value }));
+const options = categories.map((value) => ({ value, label: categoryLabels[value] }));
 
 export function Nearby() {
   const [region, setRegion] = useState<Region>("성북구");
-  const [category, setCategory] = useState<Category>("전체");
+  const [category, setCategory] = useState<Category>("all");
   return (
     <div className="mx-auto">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -20,7 +20,7 @@ export function Nearby() {
           <select aria-label="검색 기준 지역 선택" value={region}
             onChange={(event) => setRegion(event.target.value as Region)}
             className="cursor-pointer rounded-full border border-surface-border bg-white py-2 pr-2 pl-3 text-sm font-semibold text-brand">
-            {Object.keys(centers).map((name) => <option key={name} value={name}>서울 {name} 주변</option>)}
+            {Object.entries(centers).map(([name, center]) => <option key={name} value={name}>{name} · {center.station} 주변</option>)}
           </select>
         </div>
         <div className="w-full md:w-96">
@@ -54,8 +54,8 @@ function Results({ region, category }: { region: Region; category: Category }) {
       <MapPanel places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
       <section aria-label="거리순 업체 목록" className="flex h-[42svh] min-h-64 flex-col overflow-hidden rounded-3xl border border-surface-border bg-surface md:col-start-1 md:row-start-1 md:h-full">
         <h2 className="flex items-center justify-between border-b border-surface-border px-5 py-4">
-          <span aria-live="polite" className="font-bold">{category} {places.length}곳</span>
-          <span className="text-xs text-foreground-muted">기준점 반경 1.5km · 인접 지역 포함</span>
+          <span aria-live="polite" className="font-bold">{categoryLabels[category]} {places.length}곳</span>
+          <span className="text-xs text-foreground-muted">{centers[region].station} 반경 1.5km · 인접 지역 포함</span>
         </h2>
         <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
           {places.map((place, i) => {
@@ -66,7 +66,7 @@ function Results({ region, category }: { region: Region; category: Category }) {
                   className="flex w-full items-start gap-3 px-4 py-4 text-left focus-visible:outline-offset-[-3px]">
                   <span className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold ${active ? "bg-brand text-white" : "bg-surface-muted text-brand"}`}>{i + 1}</span>
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="text-xs font-medium text-safe">{place.categories.join(" · ")}</span>
+                    <span className="text-xs font-medium text-safe">{place.categories.map((code) => categoryLabels[code as Category]).join(" · ")}</span>
                     <strong className="break-words leading-snug">{place.name}</strong>
                     <span className="text-[13px] text-foreground-muted">{place.address}</span>
                   </span>

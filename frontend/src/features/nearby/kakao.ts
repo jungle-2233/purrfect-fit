@@ -1,82 +1,5 @@
-import type { Place } from "./places";
-
-interface Coordinates {
-  getLat(): number;
-  getLng(): number;
-}
-interface Bounds {
-  extend(point: Coordinates): void;
-}
-interface KakaoMap {
-  setBounds(bounds: Bounds, top: number, right: number, bottom: number, left: number): void;
-  setCenter(center: Coordinates): void;
-  getCenter(): Coordinates;
-  getLevel(): number;
-  setLevel(level: number): void;
-  relayout(): void;
-  addControl(control: object, position: number): void;
-}
-interface MapSdk {
-  load(ready: () => void): void;
-  LatLng: new (latitude: number, longitude: number) => Coordinates;
-  LatLngBounds: new () => Bounds;
-  Map: new (target: HTMLElement, options: { center: Coordinates; level: number }) => KakaoMap;
-  ZoomControl: new () => object;
-  ControlPosition: { RIGHT: number };
-  CustomOverlay: new (options: {
-    map: KakaoMap;
-    position: Coordinates;
-    content: HTMLElement;
-    clickable: boolean;
-    yAnchor: number;
-  }) => { setMap(map: KakaoMap | null): void; setZIndex(index: number): void };
-}
-
-declare global {
-  interface Window {
-    kakao?: { maps?: MapSdk };
-  }
-}
-
-let sdkPromise: Promise<MapSdk> | undefined;
-
-// Strict Mode와 재방문에서도 SDK를 한 번만 요청한다. 실패한 요청은 다시 시도할 수 있다.
-export function loadMapSdk(): Promise<MapSdk> {
-  if (sdkPromise) return sdkPromise;
-  const key = process.env.NEXT_PUBLIC_KAKAO_MAP_KEY?.trim();
-  if (!key) return Promise.reject(new Error("Missing Kakao JavaScript key"));
-
-  sdkPromise = new Promise<MapSdk>((resolve, reject) => {
-    const script = document.createElement("script");
-    const fail = () => {
-      window.clearTimeout(timer);
-      script.remove();
-      reject(new Error("Kakao Maps SDK unavailable"));
-    };
-    const timer = window.setTimeout(fail, 12000);
-    script.onerror = fail;
-    script.onload = () => {
-      const sdk = window.kakao?.maps;
-      if (!sdk?.load) return fail();
-      try {
-        sdk.load(() => {
-          window.clearTimeout(timer);
-          if (typeof sdk.Map !== "function") return fail();
-          resolve(sdk);
-        });
-      } catch {
-        fail();
-      }
-    };
-    script.src = "https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=" + encodeURIComponent(key);
-    script.async = true;
-    document.head.append(script);
-  }).catch((error) => {
-    sdkPromise = undefined;
-    throw error;
-  });
-  return sdkPromise;
-}
+import type { MapSdk } from "@/lib/kakaoMaps";
+import { pinGroups, type Place } from "./places";
 
 export function mountMap(
   sdk: MapSdk,
@@ -88,21 +11,28 @@ export function mountMap(
   const map = new sdk.Map(container, { center: points[0], level: 4 });
   map.addControl(new sdk.ZoomControl(), sdk.ControlPosition.RIGHT);
   const bounds = new sdk.LatLngBounds();
-  const pins = points.map((position, index) => {
+  const pins = pinGroups(places).map((indices) => {
+    const position = points[indices[0]];
     bounds.extend(position);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "nearby-pin";
-    button.textContent = String(index + 1);
-    button.setAttribute("aria-label", places[index].name + " 선택");
-    button.onclick = () => onSelect(index);
-    const overlay = new sdk.CustomOverlay({ map, position, content: button, clickable: true, yAnchor: 1 });
-    return { button, overlay };
+    const content = document.createElement("div");
+    content.className = "nearby-pins";
+    const buttons = indices.map((index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "nearby-pin";
+      button.textContent = String(index + 1);
+      button.setAttribute("aria-label", places[index].name + " 선택");
+      button.onclick = () => onSelect(index);
+      content.append(button);
+      return { button, index };
+    });
+    const overlay = new sdk.CustomOverlay({ map, position, content, clickable: true, yAnchor: 1 });
+    return { buttons, overlay };
   });
 
   let focused = false;
   const fit = () => {
-    if (points.length === 1) {
+    if (pins.length === 1) {
       map.setLevel(4);
       map.setCenter(points[0]);
     } else map.setBounds(bounds, 54, 55, 40, 36);
@@ -117,9 +47,11 @@ export function mountMap(
   observer.observe(container);
   return {
     select(index: number | null) {
-      pins.forEach(({ button, overlay }, i) => {
-        button.setAttribute("aria-pressed", String(index === i));
-        overlay.setZIndex(index === i ? 10 : 1);
+      pins.forEach(({ buttons, overlay }) => {
+        for (const pin of buttons) {
+          pin.button.setAttribute("aria-pressed", String(index === pin.index));
+        }
+        overlay.setZIndex(buttons.some((pin) => pin.index === index) ? 10 : 1);
       });
       focused = index !== null;
       if (index === null) return fit();
@@ -128,8 +60,8 @@ export function mountMap(
     },
     dispose() {
       observer.disconnect();
-      for (const { button, overlay } of pins) {
-        button.onclick = null;
+      for (const { buttons, overlay } of pins) {
+        for (const { button } of buttons) button.onclick = null;
         overlay.setMap(null);
       }
       container.replaceChildren();

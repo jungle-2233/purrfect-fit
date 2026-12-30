@@ -1,3 +1,8 @@
+.nearby-pins {
+  display: flex;
+  gap: 4px;
+}
+
 .nearby-pin {
   display: grid;
   place-items: center;
