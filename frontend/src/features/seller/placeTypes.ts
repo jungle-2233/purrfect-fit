@@ -52,6 +52,18 @@ export interface PlaceService extends ServiceInput {
   price: number;
 }
 
+/** 요금표 사진에서 읽은 메뉴·객실. 저장하지 않은 초안이고, 못 읽은 칸은 null이다. */
+export interface ServiceDraft extends Pick<ServiceInput, "serviceType" | "name" | "price" | "durationMinutes" | "extraOptions"> {
+  /** label은 사진에 적힌 구간 글자. 예: "소형견" */
+  weightPricing: (Omit<WeightBand, "price"> & { price: number | null; label: string | null })[] | null;
+}
+
+export interface PricePhotoRead {
+  services: ServiceDraft[];
+  /** 옮기지 못했거나 사장님이 확인해야 하는 것 */
+  notes: string[];
+}
+
 export interface PlaceUpdate {
   name: string;
   categories: ServiceType[];

@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import (
@@ -11,8 +11,11 @@ from app.auth.dependencies import (
     get_current_user_strict,
 )
 from app.auth.security import AccessTokenClaims
+from app.core.ai import AiCallError
 from app.core.db import DbSession, engine
+from app.core.images import IMAGE_BODY, ImageUpload
 from app.places import seller_service as service
+from app.places.price_photo import read_prices, to_draft
 from app.places.review import suggest_fixes
 from app.places.seller_schemas import (
     AvailabilityInput,
@@ -21,6 +24,7 @@ from app.places.seller_schemas import (
     PlaceRead,
     PlaceReview,
     PlaceUpdate,
+    PricePhotoRead,
     ServiceInput,
 )
 
@@ -78,6 +82,40 @@ def publish_place(place_id: UUID, db: DbSession, user: CurrentUserStrict) -> Pla
 @router.post("/{place_id}/unpublish")
 def unpublish_place(place_id: UUID, db: DbSession, user: CurrentUserStrict) -> PlaceRead:
     return service.set_public(db, user.user_id, place_id, False)
+
+
+def get_photo_target(
+    place_id: UUID, claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]
+) -> service.PhotoTarget:
+    """AI를 기다리는 동안 DB 연결을 잡지 않게, 로그인과 가게 확인을 먼저 끝내고 닫는다."""
+    with Session(engine) as db:
+        user = get_current_user_strict(db, claims)
+        return service.get_photo_target(db, user.user_id, place_id)
+
+
+@router.post("/{place_id}/price-photo", openapi_extra=IMAGE_BODY)
+async def read_price_photo(
+    # 내 가게가 아니면 파일을 받지 않게 image보다 앞에 둔다
+    target: Annotated[service.PhotoTarget, Depends(get_photo_target)],
+    image: ImageUpload,
+) -> PricePhotoRead:
+    """요금표 사진을 메뉴·객실 초안으로 바꾼다. 저장하지 않으므로 확인한 뒤 services로 보낸다."""
+    try:
+        prices = await read_prices(image, list(target.breed_codes))
+    except AiCallError as error:
+        raise HTTPException(
+            503, "사진을 읽지 못했습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요."
+        ) from error
+    if not prices.is_legible:
+        raise HTTPException(
+            422, "글자가 흐려 금액을 잘못 읽을 수 있습니다. 더 또렷한 사진을 올려 주세요."
+        )
+    draft = to_draft(prices, target.categories, target.breed_codes, target.today)
+    if not draft.services:
+        raise HTTPException(
+            422, "사진에서 가게 업종에 맞는 요금표를 찾지 못했습니다. 다른 사진을 올려 주세요."
+        )
+    return draft
 
 
 @router.post("/{place_id}/services", status_code=201)

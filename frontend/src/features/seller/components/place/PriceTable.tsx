@@ -33,7 +33,10 @@ export function PriceTable({ form, onChange }: Props) {
               <li key={index} className="grid gap-2">
                 {!isFlat && (
                   <div className="flex items-center justify-between gap-2 text-sm font-bold">
-                    {bandLabel(start, band.maxKg)}
+                    <span>
+                      {bandLabel(start, band.maxKg)}
+                      {band.label && <span className="ml-1.5 text-xs font-normal text-(--sub)">사진: {band.label}</span>}
+                    </span>
                     {bands.length > 1 && (
                       <button type="button" aria-label={`${name}지우기`} className={textButton} onClick={() => onChange({ bands: bands.filter((_, one) => one !== index) })}>지우기</button>
                     )}
