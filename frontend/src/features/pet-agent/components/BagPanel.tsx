@@ -12,6 +12,7 @@ import { checkedOption, firstPicks, pickable, picksOption, previewOf, wearLabel 
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
+import { BagTabs } from "./BagTabs";
 import { BagTotal } from "./BagTotal";
 import { BagOrder } from "./BagOrder";
 import { CheckOptions } from "./CheckOptions";
@@ -87,7 +88,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const [choices, setChoices] = useState<Record<string, { color: string; size: string }>>({});
 
   const table = answer?.table ?? [];
-  const { stock, recommended, needsCheck, excluded, hasAllergyExclusion } = bagGroups(answer);
+  const { stock, recommended, needsCheck } = bagGroups(answer);
   const clothStatus = useClothStatus([...stock?.cards ?? [], ...recommended, ...needsCheck]
     .filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId));
   const canAdd = pickable({ recommended, needsCheck });
@@ -156,10 +157,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     if (!product || product.soldOut) return `${item.name} 구매 옵션 없음`;
     return hasSaleColors(product) ? "색상과 사이즈를 골라 주세요" : `${product.option === "사이즈" ? "사이즈를" : "옵션을"} 골라 주세요`;
   }
-  const isEmpty = !stock?.cards.length && !recommended.length && !needsCheck.length;
   const allergyNotice = <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered}
     isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />;
-  const stockNeedsAllergy = stock?.cards.some(needsPetAllergy);
 
   function togglePreview(id: string) {
     // 다른 옷으로 바꿔도 직전에 입힌 색상과 사이즈로 담는다.
@@ -223,16 +222,16 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
         {petName ? `${petName} 맞춤 상품` : "맞춤 상품"}
       </h2>
-      {selectionNotice && <p role="status" className="text-[13px] text-foreground-muted">{selectionNotice}</p>}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scroll-fade">
-        {stockNeedsAllergy && allergyNotice}
+      <BagTabs key={answer?.sessionId} turn={turn} answer={answer} chosen={chosen} notice={selectionNotice}>
+        {({ stock, recommended, needsCheck, excluded, hasAllergyExclusion }) => <>
+        {stock?.cards.some(needsPetAllergy) && allergyNotice}
         {stock && answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
           onApprove={turn.status === "answered" ? onApprove : undefined} />}
         {turn.status === "sending" && !answer ? (
           <div aria-hidden className="space-y-2.5">
             {[0, 1, 2].map((index) => <div key={index} className="skeleton-shimmer h-[104px] rounded-[22px]" />)}
           </div>
-        ) : isEmpty ? (
+        ) : !stock?.cards.length && !recommended.length && !needsCheck.length ? (
           <p className="rounded-[22px] bg-white/55 p-5 text-[14px] leading-[1.6] text-foreground-muted">
             {emptyText(turn)}
           </p>
@@ -249,7 +248,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {needsCheck.length > 0 && (
           <section className="space-y-3 pt-1">
             <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
-            {!stockNeedsAllergy && needsCheck.some(needsPetAllergy) && allergyNotice}
+            {!stock?.cards.some(needsPetAllergy) && needsCheck.some(needsPetAllergy) && allergyNotice}
             <ul className="space-y-2.5">{needsCheck.map((item) => optionRow(item, true))}</ul>
           </section>
         )}
@@ -264,11 +263,12 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
             </ul>
           </details>
         )}
-        {orderGarment && options.get(orderGarment.productId) !== "" && (
+        {orderGarment && recommended.includes(orderGarment) && options.get(orderGarment.productId) !== "" && (
           <BagOrder key={JSON.stringify([answer?.petId, orderGarment.productId, options.get(orderGarment.productId)])}
             garment={orderGarment} optionName={options.get(orderGarment.productId)} />
         )}
-      </div>
+        </>}
+      </BagTabs>
       {canAdd.length > 0 && (
         <div className="shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3">
           <BagTotal chosen={chosen} options={options} />
