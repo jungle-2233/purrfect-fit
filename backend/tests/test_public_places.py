@@ -92,7 +92,7 @@ def test_longitude_filter_supports_dateline_and_poles(client, db):
 
 
 def test_distance_and_radius(client, db):
-    for name, offset in (("far", 0.015), ("near", 0.001), ("outside", 0.018)):
+    for name, offset in (("far", 0.033), ("near", 0.001), ("outside", 0.035)):
         db.add(Place(
             name=name, address="Seoul", categories=["hotel"], is_active=True,
             latitude=CENTER["latitude"], longitude=CENTER["longitude"] + offset,
@@ -103,7 +103,7 @@ def test_distance_and_radius(client, db):
     rows = response.json()
     assert [row["name"] for row in rows] == ["near", "far"]
     assert 87 <= rows[0]["distanceMeters"] <= 89
-    assert 1300 < rows[1]["distanceMeters"] <= 1500
+    assert 2900 < rows[1]["distanceMeters"] <= 3000
 
 
 def test_invalid_search_params(client):
