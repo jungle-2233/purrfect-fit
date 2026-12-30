@@ -4,6 +4,7 @@ import type { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { ProfileChangeCard } from "../profile-change/ProfileChangeCard";
 import type { Turn } from "../talkStore";
 import { PickingCard } from "./PickingCard";
+import { ReplyText } from "./ReplyText";
 
 type Chat = ReturnType<typeof useShoppingTurn>;
 
@@ -32,7 +33,7 @@ interface TalkLogProps {
 /** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
 export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onStartOver }: TalkLogProps) {
   const viewport = useRef<HTMLDivElement>(null);
-  const reply = useRef<HTMLParagraphElement>(null);
+  const reply = useRef<HTMLDivElement>(null);
   const replies = turn.status === "answered" && turn.answer.status === "clarification"
     ? turn.answer.quickReplies ?? [] : [];
 
@@ -72,18 +73,11 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] scroll-fade"
       >
         <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1">
-          {chat.previousMessages.map((message, index) => (
-            <p key={index} className={message.role === "user" ? MINE : "wrap-anywhere text-[15px] leading-[1.6] text-foreground-muted"}>
-              <span className="sr-only">{message.role === "user" ? "보호자: " : "펫 에이전트: "}</span>
-              {message.text}
-            </p>
-          ))}
+          {chat.previousMessages.map((message, index) => message.role === "user" ? (
+            <p key={index} className={MINE}><span className="sr-only">보호자: </span>{message.text}</p>
+          ) : <ReplyText key={index} text={message.text} isPast />)}
           <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
-          {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : (
-            <p ref={reply} role="status" className="wrap-anywhere text-[20px] font-bold leading-[1.45] tracking-[-0.025em] text-foreground">
-              {replyOf(turn)}
-            </p>
-          )}
+          {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : <ReplyText ref={reply} text={replyOf(turn)} />}
           {chat.petId && chat.sessionId && (
             <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn}
               onLoaded={showReply} onApplied={chat.refreshPanel} />

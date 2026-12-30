@@ -6,7 +6,7 @@ import { useSizeVerdict, type SizeVerdictState } from "@/entities/product/useSiz
 import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { useProductReviews } from "@/entities/review/useProductReviews";
 import { PageProfile } from "../pageProfile";
-import { legPoint, reviewPoint, sizeConclusion, sizeInUse, snackConclusion, summaryPoints, type Conclusion } from "../productConclusion";
+import { defaultSizeId, legPoint, reviewPoint, sizeConclusion, sizeInUse, snackConclusion, summaryPoints, type Conclusion } from "../productConclusion";
 import { lastVerdict } from "../try-on/verdicts";
 
 // 간식 판정 API가 받는 분류
@@ -14,8 +14,8 @@ const EDIBLE = ["food", "snack", "health"].map(categoryName);
 
 export type ConclusionState = Conclusion & { role?: "status" | "alert" };
 
-/** 상품 창의 결론, 추천 사이즈, 결론에서 말하는 사이즈의 판정. sizeId는 직접 고른 사이즈이고, 아직 고르지 않았으면 undefined다. */
-export function useProductConclusion(item: PurchaseProduct, sizeId: string | null | undefined): { conclusion: ConclusionState; recommendedSizeId: string | null; size?: SizeVerdict } {
+/** 상품 창의 결론, 추천 사이즈, 처음에 골라 둘 사이즈, 결론에서 말하는 사이즈의 판정. sizeId는 직접 고른 사이즈이고, 아직 고르지 않았으면 undefined다. */
+export function useProductConclusion(item: PurchaseProduct, sizeId: string | null | undefined): { conclusion: ConclusionState; recommendedSizeId: string | null; initialSizeId: string | null; size?: SizeVerdict } {
   const profile = useContext(PageProfile);
   const pet = profile.status === "ready" ? profile.dog : null;
   const dog = pet && toMemberDog(pet);
@@ -29,12 +29,13 @@ export function useProductConclusion(item: PurchaseProduct, sizeId: string | nul
   const reviews = useProductReviews(item.productId, dog?.petId ?? null);
 
   const recommendedSizeId = size.status === "ready" ? size.verdict.recommendedSizeId : null;
+  const initialSizeId = size.status === "ready" ? defaultSizeId(size.verdict) : null;
   const shownSize = size.status === "ready" ? sizeInUse(size.verdict, sizeId ?? null) : undefined;
   const extra = [reviewPoint(reviews, isSized), ...summaryPoints(reviews), isSized ? legPoint(item.tags, dog) : null].filter((point) => point !== null);
   const done = (conclusion: ConclusionState) => {
     // 시안 순서: 판정 → 후기 → 나머지
     const [first, ...rest] = conclusion.points;
-    return { conclusion: { ...conclusion, points: first ? [first, ...extra, ...rest] : extra }, recommendedSizeId, size: shownSize };
+    return { conclusion: { ...conclusion, points: first ? [first, ...extra, ...rest] : extra }, recommendedSizeId, initialSizeId, size: shownSize };
   };
 
   if (!isSized && !isEdible) return done({ title: [item.name, ""], points: [] });
