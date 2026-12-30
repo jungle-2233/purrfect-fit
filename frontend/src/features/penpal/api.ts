@@ -87,7 +87,7 @@ export async function fetchLetters(penpalId: string): Promise<PenpalLetter[]> {
 export async function sendReply(penpalId: string, draft: LetterDraft): Promise<PenpalLetter> {
   await wait();
   const thread = state.threads.find((other) => other.penpalId === penpalId);
-  const canReply = thread && (thread.status === "active" || (!thread.isFirstMine && hasSlot()));
+  const canReply = thread && (thread.status === "active" || (thread.status === "waiting" && !thread.isFirstMine && hasSlot()));
   if (!canReply || !isWritten(draft.body)) throw new Error("답장을 보내지 못했어요.");
   return addLetter({ ...thread, status: "active" }, draft);
 }

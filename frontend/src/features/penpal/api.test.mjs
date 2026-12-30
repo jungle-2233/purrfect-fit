@@ -11,16 +11,26 @@ registerHooks({
   },
 });
 const { blockPenpal, endPenpal, fetchPenpal, joinPenpal, redrawPenpal, reportPenpal, sendFirstLetter, sendReply } = await import("./api.ts");
+const { SLOT_MAX, takesSlot } = await import("./text.ts");
 
 const names = ({ threads }) => threads.map(({ dog }) => dog.name);
 
-test("내가 끝낸 펜팔은 편지함에서 사라지고 다시 만나지 않는다", async () => {
+test("상대가 먼저 보낸 펜팔도 끝나면 빈자리가 있어도 답장할 수 없다", async () => {
   const { drawn } = await joinPenpal();
-  const met = drawn.dog;
-  const sent = await sendFirstLetter(met.petId, { letterId: "1", body: "안녕하세요" }, "콩이");
+  const { threads } = await sendFirstLetter(drawn.dog.petId, { letterId: "1", body: "안녕하세요" }, "콩이");
+  const hodu = threads.find(({ dog }) => dog.name === "호두");
+  assert.equal(hodu.isFirstMine, false);
+  assert.ok(threads.filter(takesSlot).length < SLOT_MAX);
+
+  await assert.rejects(sendReply(hodu.penpalId, { letterId: "2", body: "답장" }));
+  assert.deepEqual((await fetchPenpal()).threads.find(({ penpalId }) => penpalId === hodu.penpalId), hodu);
+});
+
+test("내가 끝낸 펜팔은 편지함에서 사라지고 다시 만나지 않는다", async () => {
+  const sent = await fetchPenpal();
+  const met = sent.threads[0].dog;
   assert.deepEqual(names(sent), [met.name, "보리", "초코", "호두"]);
 
-  await assert.rejects(sendReply("example-penpal-hodu", { letterId: "2", body: "답장" }), "끝난 펜팔에는 답장할 수 없다");
   await assert.rejects(reportPenpal("example-penpal-bori", { reason: "other", detail: "  " }), "직접 쓰는 이유는 비울 수 없다");
   assert.equal(names(await fetchPenpal()).length, 4);
 

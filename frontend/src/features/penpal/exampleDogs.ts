@@ -39,13 +39,13 @@ export function exampleThreads(myName: string): ExampleThread[] {
     },
     {
       thread: {
-        penpalId: "example-penpal-hodu", status: "ended", isFirstMine: true, replyDueAt: minutesAgo(-4280), viewableUntil: minutesAgo(-41760),
+        penpalId: "example-penpal-hodu", status: "ended", isFirstMine: false, replyDueAt: minutesAgo(-4280), viewableUntil: minutesAgo(-41760),
         dog: { petId: "example-hodu", name: "호두", breed: "maltipoo", ageMonths: 40, weightBandKg: 4, imageUrl: "/groom/lamb.webp" },
-        lastLetter: { isMine: false, isRead: true, createdAt: last },
+        lastLetter: { isMine: true, isRead: true, createdAt: last },
       },
       letters: [
-        { letterId: "example-letter-4", isMine: true, createdAt: old, body: "호두는 목욕을 좋아하나요? 저희는 늘 도망가요." },
-        { letterId: "example-letter-5", isMine: false, createdAt: last, body: "호두도 물소리만 들으면 숨어요. 간식을 하나 주면 조금 나아져요." },
+        { letterId: "example-letter-4", isMine: false, createdAt: old, body: "호두는 물소리만 들으면 숨어요. 목욕은 어떻게 시키세요?" },
+        { letterId: "example-letter-5", isMine: true, createdAt: last, body: "저희도 늘 도망가요. 간식을 하나 주면 조금 나아져요." },
       ],
     },
   ];
