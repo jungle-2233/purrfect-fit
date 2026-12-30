@@ -36,8 +36,7 @@ function AccessShell({ children }: { children: ReactNode }) {
 export function SellerAccessGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [state, setState] = useState<SellerAccessState | "loading">("loading");
-  const [place, setPlace] = useState<SellerPlace | null>(null);
-  const [isPlaceUnknown, setIsPlaceUnknown] = useState(false);
+  const [place, setPlace] = useState<SellerPlace | null>();
   const [retryKey, setRetryKey] = useState(0);
   const loginHref = `/login?next=${encodeURIComponent(pathname || "/seller")}`;
 
@@ -47,8 +46,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
       // 가게를 불러오지 못해도 상품 판매자는 하던 일을 할 수 있어야 한다
       const mine = next === "authorized" ? await fetchMyPlace().catch(() => undefined) : null;
       if (!active) return;
-      setPlace(mine ?? null);
-      setIsPlaceUnknown(mine === undefined);
+      setPlace(mine);
       setState(next);
     });
     return () => {
@@ -57,7 +55,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   }, [retryKey]);
 
   if (state === "authorized") {
-    return <PlaceProvider initialPlace={place} isUnknown={isPlaceUnknown}>{children}</PlaceProvider>;
+    return <PlaceProvider initialPlace={place}>{children}</PlaceProvider>;
   }
 
   if (state === "loading") {
