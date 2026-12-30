@@ -117,7 +117,9 @@ def _food_result(name, bucket, status, reason, *, warnings=()):
     )
 
 
-def _first_and_restored_replies(monkeypatch, *, previous_chest=None, safety=None, mixed=True):
+def _first_and_restored_replies(
+    monkeypatch, *, previous_chest=None, safety=None, mixed=True, allergy_correction=False,
+):
     user_id, pet_id = uuid4(), uuid4()
     pet = PetRead(pet_id=pet_id, name="콩이")
     known = ChangesRead(changes=[], remeasure=["chest_cm"])
@@ -158,10 +160,24 @@ def _first_and_restored_replies(monkeypatch, *, previous_chest=None, safety=None
             turn.items = {"옷": clothes, "사료": food_search}
         else:
             turn.search = clothes
+        selected = [food.product_id] if mixed else []
+        if allergy_correction:
+            turn.allergy_correction = {"name": "닭", "status": "confirmation_required"}
+            if previous_chest is None:
+                coat = preview.model_copy(update={
+                    "bucket": "recommended",
+                    "size": SizeJudgmentView(status="ambiguous", reason="M이 넉넉할 수 있어요."),
+                })
+                clothes.answer = agent.TurnDraft(
+                    "", result=agent.RecommendationResultView(recommended=[coat]),
+                )
+                clothes.candidates[coat.product_id] = coat
+                selected.append(coat.product_id)
         output = ShoppingAnswer(
             action="results" if mixed else "ask", safety=safety,
-            headline="상품을 확인했어요.", product_ids=[food.product_id] if mixed else [],
-            reply="제외|치킨 사료|알레르기 원료 포함: 닭",
+            headline="상품을 확인했어요.", product_ids=selected,
+            reply=("닭 알레르기를 해제했어요." if allergy_correction
+                   else "제외|치킨 사료|알레르기 원료 포함: 닭"),
             measurement_target="chest_cm",
             items=[
                 {"kind": "passed", "name": "치킨 사료", "note": "알레르기 원료 포함: 닭"},
@@ -211,6 +227,25 @@ def test_mixed_results_keep_specific_evidence_and_question_visible_after_restore
     assert "알레르기 판정이 확인되지 않은 상품은 급여 전에 원료를 확인해 주세요." not in body
     assert body.endswith("지금 가슴둘레를 재면 몇 cm인가요?")
     assert "제외 | 다른 패딩 | 가슴둘레가 몇 cm인가요?" in first.reply
+
+
+@pytest.mark.parametrize(("previous_chest", "notice"), [
+    (None, "착용 주의: 패딩 — M이 넉넉할 수 있어요."),
+    (36, "이전 가슴둘레 36cm 기준의 임시 판정이에요."),
+])
+def test_mixed_allergy_correction_preserves_server_clothing_notices(
+    monkeypatch, previous_chest, notice,
+):
+    first, restored, _ = _first_and_restored_replies(
+        monkeypatch, previous_chest=previous_chest, allergy_correction=True,
+    )
+
+    assert restored == first.reply
+    assert "닭 알레르기 제한은 유지했어요." in first.reply
+    assert "닭 알레르기를 해제했어요." not in first.reply
+    assert "연어 사료" in first.reply
+    assert notice in first.reply
+    assert (agent._CHEST_QUESTION in first.reply) == (previous_chest is not None)
 
 
 @pytest.mark.parametrize("previous_chest", [None, 36])

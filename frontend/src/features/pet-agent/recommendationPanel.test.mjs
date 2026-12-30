@@ -1,6 +1,44 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, fitReasons, needsPetAllergy, nextAction } from "./recommendationPanel.ts";
+import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction, nextBagView } from "./recommendationPanel.ts";
+
+test("새 응답에만 이동하고 대기 중 직접 고른 탭과 취소 전 위치를 지킨다", () => {
+  const rows = [{ key: "coat" }, { key: "food" }];
+  const sending = { status: "sending" };
+  const reply = { status: "answered", answer: { panelTarget: { key: "food", productId: "a" } } };
+  const manual = { key: "coat", manual: true };
+  const kept = nextBagView(manual, reply, rows);
+  assert.equal(kept.key, "coat");
+  assert.equal(kept.target, undefined);
+  assert.equal(nextBagView(nextBagView(kept, sending, rows), reply, rows).key, "coat");
+
+  const focused = nextBagView(kept, { ...reply, answer: { ...reply.answer } }, rows);
+  assert.equal(focused.key, "food");
+  assert.equal(focused.target.productId, "a");
+  assert.equal(nextBagView(focused, { status: "answered", answer: {} }, rows).key, "food");
+  assert.equal(nextBagView(focused, { status: "answered", answer: { panelTarget: { key: "all" } } }, rows).key, undefined);
+  assert.equal(nextBagView(focused, sending, [rows[0]]).key, undefined);
+});
+
+test("품목 탭은 같은 카테고리도 구분하고 전체 목록의 선택·옵션 대상은 유지한다", () => {
+  const card = (productId, bucket) => ({ productId, bucket, category: "clothes", allergy: { status: "none" } });
+  const table = [
+    { key: "stock", cards: [card("s", "recommended")] },
+    { key: "coat", label: "패딩", cards: [card("a", "recommended"), card("b", "needs_check"), card("c", "excluded")] },
+    { key: "vest", label: "조끼", cards: [card("d", "recommended"), card("c", "recommended")] },
+  ];
+  const answer = restoredPanel({ table, messages: [] });
+  const all = bagGroups(answer);
+  const coat = bagGroups(answer, "coat");
+
+  assert.deepEqual(coat.recommended, [table[1].cards[0]]);
+  assert.equal(coat.recommended[0], all.recommended[0]);
+  assert.deepEqual(coat.needsCheck, [table[1].cards[1]]);
+  assert.deepEqual(coat.excluded, [table[1].cards[2]]);
+  assert.equal(coat.stock, undefined);
+  assert.deepEqual(bagGroups(answer, "gone"), all);
+  assert.equal(all.recommended.length, 3);
+});
 
 test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적합 상품은 해제한다", () => {
   const chat = { messages: [], table: [
@@ -65,9 +103,7 @@ test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드
     limitingPart: "chest", slackCm: 2 }, preferenceChecks: { leg_insertion: "unknown" } };
   assert.match(cardReasons(coat, true).join(" "), /다리.*M.*가슴둘레 2cm/);
   assert.doesNotMatch(cardReasons(coat, true).join(" "), /구매 가능/);
-  const preview = "이전 가슴 40cm · M 애매 · 가슴 여유 1cm";
-  const notes = cardSummary(coat, true, preview).notes;
-  assert.equal(notes[0], preview);
+  const { notes } = cardSummary(coat, true);
   assert.match(notes.join(" "), /다리/);
   assert.doesNotMatch(notes.join(" "), /구매 가능/);
 });
@@ -89,22 +125,6 @@ test("카드의 알레르기 문장은 비교한 원료 이름을 넣은 짧은 
   assert.deepEqual(card({ status: "not_applicable" }), { badge: null, notes: ["찾으신 조건으로 골라봤어요."] });
 });
 
-test("바로 살 수 있는 추천 사이즈의 이유만 팝오버로 옮기고, 품절이나 확인할 내용은 카드에 남긴다", () => {
-  const coat = (size = {}) => ({ allergy: { status: "not_applicable" }, preferenceChecks: {},
-    size: { status: "fit", recommendedSizeLabel: "M", availability: "available", limitingPart: "neck", slackCm: 2, ...size } });
-  assert.deepEqual(fitReasons(coat(), false), ["M 사이즈가 맞아요", "목둘레 2cm 여유 있어요", "지금 구매할 수 있어요"]);
-  assert.deepEqual(cardSummary(coat(), false).notes, []);
-  assert.equal(fitReasons(coat({ limitingPart: "back", slackCm: 0 }), false)[1], "등길이 여유 없이 딱 맞아요");
-  assert.deepEqual(fitReasons(coat({ chestSlackCm: 3 }), false).slice(1, 3), ["가슴둘레 3cm 여유 있어요", "목둘레 2cm 여유 있어요"]);
-  assert.equal(fitReasons(coat({ limitingPart: "chest", chestSlackCm: 2 }), false).length, 3);
-  assert.equal(fitReasons(coat({ limitingPart: null, slackCm: null }), false).length, 2);
-  for (const [item, needsCheck] of [[coat({ availability: "sold_out" }), false], [coat({ status: "unknown", missingDogParts: [] }), true], [coat(), true]]) {
-    assert.deepEqual(fitReasons(item, needsCheck), []);
-    const { badge, notes } = cardSummary(item, needsCheck);
-    assert.equal(notes.length + (badge ? 1 : 0), 1);
-  }
-});
-
 test("옷 카드의 사이즈 문장도 짧은 배지로 바꾸고, 품절과 착용 방식 안내는 문장으로 남긴다", () => {
   const card = (size, needsCheck = true, preferenceChecks = {}) => cardSummary({
     allergy: { status: "not_applicable" }, preferenceChecks, size: { missingDogParts: [], ...size },
@@ -113,11 +133,11 @@ test("옷 카드의 사이즈 문장도 짧은 배지로 바꾸고, 품절과 �
   assert.deepEqual(card({ status: "unknown" }), badge(false, "치수표 확인 필요"));
   assert.deepEqual(card({ status: "unknown", missingDogParts: ["back"] }), badge(false, "반려견 치수 입력 필요"));
   assert.deepEqual(card({ status: "ambiguous" }), badge(false, "사이즈 확인 필요"));
-  assert.deepEqual(card({ status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 }), badge(false, "M · 가슴 여유 1cm · 애매"));
+  assert.deepEqual(card({ status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 }), badge(false, "M · 가슴 여유 1cm"));
   const fit = { status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3, availability: "available" };
-  assert.deepEqual(card(fit, false), { badge: null, notes: [] });
-  assert.deepEqual(card({ ...fit, availability: "sold_out" }, false), { badge: null, notes: ["M 사이즈는 현재 품절이에요."] });
-  assert.equal(card(fit).badge, null);
+  assert.deepEqual(card(fit, false), badge(true, "M 잘 맞아요"));
+  assert.deepEqual(card({ ...fit, availability: "sold_out" }, false), { badge: { isSafe: true, text: "M 잘 맞아요" }, notes: ["M 사이즈는 현재 품절이에요."] });
+  assert.deepEqual(card(fit), badge(true, "M 잘 맞아요"));
   const unsure = card({ status: "unknown" }, true, { leg_insertion: "unknown" });
   assert.equal(unsure.badge.text, "치수표 확인 필요");
   assert.match(unsure.notes.join(), /다리/);
@@ -151,4 +171,23 @@ test("대화나 반려견이 바뀌면 이전 결과를 가져오지 않는다",
   const question = { ...answer, status: "clarification", result: null };
   assert.equal(nextPanel(answer, { ...question, sessionId: "two" }), null);
   assert.equal(nextPanel(answer, { ...question, petId: "other" }), null);
+});
+
+test("옷을 입히면 사이즈 배지 하나만 입힌 사이즈의 판정으로 바꾼다", () => {
+  const card = (size, fitting, needsCheck = true) => cardSummary({
+    allergy: { status: "not_applicable" }, preferenceChecks: {}, size: { missingDogParts: [], ...size },
+  }, needsCheck, fitting);
+  const worn = (text, isSafe = false) => ({ isSafe, text });
+  const unsure = { status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 9 };
+  for (const badge of [worn("M 조금 커요"), worn("L 커요"), worn("M · 가슴 여유 5cm")]) {
+    assert.deepEqual(card(unsure, badge), { badge, notes: [] });
+  }
+  const fit = { status: "fit", recommendedSizeLabel: "M", chestSlackCm: 3, availability: "available" };
+  const medium = worn("M 잘 맞아요", true);
+  const large = worn("L 조금 커요");
+  assert.deepEqual(card(fit, medium, false), { badge: medium, notes: [] });
+  assert.deepEqual(card(fit, large, false), { badge: large, notes: [] });
+  assert.deepEqual(card(fit, medium), { badge: medium, notes: [] });
+  assert.deepEqual(card({ ...fit, availability: "sold_out" }, large, false), { badge: large, notes: ["M 사이즈는 현재 품절이에요."] });
+  assert.equal(card({ status: "unknown" }, worn("M 확인 필요")).badge.text, "치수표 확인 필요");
 });

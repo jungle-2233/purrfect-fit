@@ -1,4 +1,34 @@
-import type { ChatSession, ShoppingProduct, ShoppingTurnResponse } from "./types";
+import type { SizeBadge } from "./try-on/sizeText";
+import type { ChatSession, ShoppingProduct, ShoppingRow, ShoppingTurnResponse } from "./types";
+import type { Turn } from "./talkStore";
+
+export interface BagView {
+  key?: string;
+  manual?: boolean;
+  lastAnswer?: ShoppingTurnResponse;
+  target?: ShoppingTurnResponse["panelTarget"];
+}
+
+/** 진행 이벤트는 같은 요청이다. 중단하면 이전 답변 객체가 돌아오므로 다시 이동하지 않는다. */
+export function nextBagView(view: BagView, turn: Turn, rows: ShoppingRow[]): BagView {
+  const key = rows.length > 1 && rows.some(row => row.key === view.key) ? view.key : undefined;
+  const manual = turn.status === "sending" && view.manual;
+  if (turn.status === "answered" && turn.answer !== view.lastAnswer) {
+    const target = turn.answer.panelTarget;
+    const lastAnswer = turn.answer;
+    if (view.manual || !target) return { key, lastAnswer };
+    if (target.key === "all") return { lastAnswer, target };
+    if (rows.some(row => row.key === target.key)) {
+      return { key: rows.length > 1 ? target.key : undefined, lastAnswer, target };
+    }
+    return { key, lastAnswer };
+  }
+
+  if (key !== view.key || (!manual && view.manual) || (turn.status !== "answered" && view.target)) {
+    return { key, manual, lastAnswer: view.lastAnswer };
+  }
+  return view;
+}
 
 /** 표가 없으면 undefined(미전송 선택 확인 후 생략), 표에서 모두 해제했으면 {}(이전 선택 무시). */
 export function regularSelections(panel: ShoppingTurnResponse | null) {
@@ -28,15 +58,25 @@ export function restoredPanel(chat: ChatSession, selections?: Record<string, str
 }
 
 /** 품절 후보는 판정이 바뀌어도 서버가 보낸 자리에서 보여 준다. */
-export function bagGroups(answer: ShoppingTurnResponse | null) {
+export function bagGroups(answer: ShoppingTurnResponse | null, activeKey?: string) {
   const stock = answer?.table?.find(row => row.key === "stock");
   const stockIds = new Set(stock?.cards.map(card => card.productId));
   const regular = (item: ShoppingProduct) => !stockIds.has(item.productId);
-  const excluded = answer?.result?.excluded.filter(regular) ?? [];
+  const active = answer?.table?.find(row => row.key !== "stock" && row.key === activeKey);
+  const cards = active?.cards.filter(regular);
+  // 전체 목록에서 선택·옵션을 관리하므로 같은 판정이면 같은 상품 객체를 사용한다.
+  function group(bucket: "recommended" | "needs_check" | "excluded", items: ShoppingProduct[] = []) {
+    if (!cards) return items.filter(regular);
+
+    return cards.filter(card => card.bucket === bucket)
+      .map(card => items.find(item => item.productId === card.productId) ?? card);
+  }
+
+  const excluded = group("excluded", answer?.result?.excluded);
   return {
-    stock,
-    recommended: answer?.result?.recommended.filter(regular) ?? [],
-    needsCheck: answer?.result?.needsCheck.filter(regular) ?? [],
+    stock: active ? undefined : stock,
+    recommended: group("recommended", answer?.result?.recommended),
+    needsCheck: group("needs_check", answer?.result?.needsCheck),
     excluded,
     hasAllergyExclusion: excluded.some(item => item.allergy.status === "has"),
   };
@@ -76,42 +116,28 @@ function allergyReasons({ allergy }: ShoppingProduct): string[] {
     : [registered];
 }
 
-/** 카드의 짧은 알레르기 배지와 나머지 안내. 배지로 줄인 문장은 안내에서 뺀다. */
-export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: string) {
+/** 카드의 짧은 판정과 나머지 안내. 판정으로 줄인 문장은 안내에서 뺀다. fitting은 입혔거나 추천한 사이즈의 판정이다. */
+export function cardSummary(item: ShoppingProduct, needsCheck: boolean, fitting?: SizeBadge) {
   const { allergy } = item;
   const hidden = allergyReasons(item);
-  // 바로 살 수 있는 추천 사이즈는 fitReasons로 따로 보여 준다
-  const fit = fitReasons(item, needsCheck).length ? sizeReason(item.size, needsCheck) : null;
-  if (fit) hidden.push(fit);
   const notes = cardReasons(item, needsCheck).filter((reason) => !hidden.includes(reason));
-  if (fitting) notes.unshift(fitting);
   if (allergy.status === "unknown") {
     const text = allergy.reasonCode ? allergyBadges[allergy.reasonCode] : "원료 확인 필요";
     return { badge: text ? { isSafe: false, text } : null, notes };
   }
   if (allergy.status !== "safe") {
-    const badge = sizeBadge(item.size, needsCheck);
-    const reason = sizeReason(item.size, needsCheck);
+    const { size } = item;
+    const reason = sizeReason(size, needsCheck);
+    // 판정하지 못한 옷은 무엇을 확인할지 계속 알려 준다
+    const badge = fitting && size.status !== "unknown" ? fitting : sizeBadge(size);
+    // 추천 사이즈를 살 수 없다는 안내는 배지가 대신하지 못한다
+    if (size.status === "fit" && size.availability !== "available") return { badge, notes };
     return { badge, notes: badge ? notes.filter((note) => note !== reason) : notes };
   }
   const names = [...new Set([...(allergy.checkedAllergies ?? []), ...allergy.checkedExclusions])]; // 서버가 먼저 배포되지 않았으면 이름이 없다
   const text = names.length ? `${names.join("·")} 없음`
     : allergy.registeredStatus === "none" ? "등록된 알레르기 없음" : "알레르기 원료 없음";
   return { badge: { isSafe: true, text }, notes };
-}
-
-/** 사이즈 알약을 눌렀을 때 보여 줄 추천 이유. 바로 살 수 있는 추천 사이즈가 없으면 비어 있다. */
-export function fitReasons({ size }: ShoppingProduct, needsCheck: boolean): string[] {
-  if (needsCheck || size.status !== "fit" || size.availability !== "available" || !size.recommendedSizeLabel) return [];
-  const slack = (part: keyof typeof parts, cm: number) =>
-    cm > 0 ? `${parts[part]} ${cm}cm 여유 있어요` : `${parts[part]} 여유 없이 딱 맞아요`;
-  const { limitingPart, slackCm, chestSlackCm } = size;
-  return [
-    `${size.recommendedSizeLabel} 사이즈가 맞아요`,
-    ...(chestSlackCm != null ? [slack("chest", chestSlackCm)] : []),
-    ...(limitingPart && slackCm != null && (limitingPart !== "chest" || chestSlackCm == null) ? [slack(limitingPart, slackCm)] : []),
-    "지금 구매할 수 있어요",
-  ];
 }
 
 function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
@@ -139,16 +165,19 @@ function sizeReason(size: ShoppingProduct["size"], needsCheck: boolean) {
   return [label, slack, !needsCheck && size.availability === "available" && "구매 가능"].filter(Boolean).join(" · ");
 }
 
-/** 옷 카드는 알레르기 대신 사이즈를 배지로 보여 준다. 품절처럼 설명이 필요한 상태는 문장으로 남긴다. */
-function sizeBadge(size: ShoppingProduct["size"], needsCheck: boolean) {
+/** 옷 카드는 알레르기 대신 사이즈를 보여 준다. 부위별 판정(fitting)이 없을 때 쓴다. */
+function sizeBadge(size: ShoppingProduct["size"]) {
   if (size.status === "unknown") {
     return { isSafe: false, text: size.missingDogParts.length ? "반려견 치수 입력 필요" : "치수표 확인 필요" };
   }
   if (size.status === "ambiguous") {
-    const isMeasured = size.closestSizeLabel && size.chestSlackCm != null;
-    return { isSafe: false, text: (isMeasured && sizeReason(size, needsCheck)) || "사이즈 확인 필요" };
+    const { closestSizeLabel, chestSlackCm: slack } = size;
+    // 어느 부위 때문인지 모르므로 크다, 작다고 말하지 않고 잰 값만 보여 준다
+    return { isSafe: false, text: closestSizeLabel && slack != null
+      ? `${closestSizeLabel} · ${slack < 0 ? `가슴 ${-slack}cm 부족` : `가슴 여유 ${slack}cm`}` : "사이즈 확인 필요" };
   }
-  return null; // 맞는 사이즈는 fitReasons 알약으로 보여 준다
+  if (size.status === "fit" && size.recommendedSizeLabel) return { isSafe: true, text: `${size.recommendedSizeLabel} 잘 맞아요` };
+  return null;
 }
 
 export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {

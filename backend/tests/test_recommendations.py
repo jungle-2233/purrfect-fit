@@ -2,11 +2,12 @@ import asyncio
 import json
 from contextlib import nullcontext
 from dataclasses import replace
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import ModelRequest, UserPromptPart, capture_run_messages
+from pydantic_ai import ModelRequest, ModelRetry, UserPromptPart, capture_run_messages
 from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -1030,6 +1031,146 @@ def test_chat_applies_allergies_and_keeps_ingredient_exclusions(
         "petId": pet["petId"], "message": "그중 부드러운 것만", "sessionId": sid,
     }).json()["result"]
     assert result["recommended"][0]["allergy"]["checkedAllergies"] == ["소", "닭"]
+
+
+@pytest.mark.parametrize("independent_exclusion", [False, True])
+def test_allergy_release_rejudges_cards_without_releasing_independent_exclusions(
+    client, db, monkeypatch, independent_exclusion,
+):
+    pet_id = client.post("/api/pets", json={
+        "name": "콩이", "allergyStatus": "none",
+    }).json()["petId"]
+    db.execute(update(Product).values(is_active=False))
+    for name, code in [("닭고기", "chicken"), ("소", "beef"), ("연어", "salmon"), ("미상", None)]:
+        product = Product(name=name, category="snack", brand="검증", price=3000, s3_key="test.png")
+        db.add(product)
+        db.flush()
+        db.add(ProductOption(product_id=product.id, name="단일", sort_order=0, stock=3))
+        if code:
+            db.add(ProductIngredient(product_id=product.id, raw_name=name, ingredient_code=code))
+    db.flush()
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    base = f"/api/pets/{pet_id}"
+    session_id = None
+
+    def send(message, change_args, search_args, *, reply, check=None):
+        calls = []
+
+        def respond(messages, info):
+            calls.append(None)
+            if len(calls) == 1:
+                # 실행 순서는 모델이 요청한 순서와 무관하다.
+                return ModelResponse(parts=[
+                    ToolCallPart("search_products", search_args),
+                    ToolCallPart("record_pet_changes", change_args),
+                ])
+            results = {p.tool_name: p.content for p in messages[-1].parts
+                       if isinstance(p, ToolReturnPart)}
+            if check:
+                check(results)
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "results", "reply": reply,
+                "product_ids": [p["product_id"] for p in results["search_products"]["recommended"]
+                                if p["name"] == "연어"],
+            })])
+
+        monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
+        r = client.post("/api/pet-agent/turns", json={
+            "petId": pet_id, "sessionId": session_id, "message": message,
+        })
+        assert r.is_success, r.text
+        assert len(calls) == 2
+        return r.json()
+
+    def check_initial(results):
+        search = results["search_products"]
+        assert "닭고기" in {p["name"] for p in search["excluded"]}
+        assert search["needs_check"][0]["allergy_reason"] == "no_ingredients"
+
+    initial_message = (
+        "닭 알레르기가 있어. 알레르기와 무관하게 닭고기 없는 간식을 찾아줘."
+        if independent_exclusion else "닭 알레르기가 있어. 닭고기 없는 간식을 찾아줘."
+    )
+    first = send(initial_message,
+                 {"changes": [{"kind": "allergy", "name": "닭"}]},
+                 {"category": {"code": "snack", "quote": "간식"}, "conditions": [{
+                     "kind": "ingredient", "value": "닭고기", "negated": True,
+                     "priority": "required", "quote": "닭고기 없는",
+                     **({"independent_of_allergy": True} if independent_exclusion else {}),
+                 }]}, reply="연어를 골랐어요. 프로필에 저장했어요.", check=check_initial)
+    session_id = first["sessionId"]
+    assert ("닭고기 제외" in first["activeConditions"]) is independent_exclusion
+    assert "프로필에 저장했어요" not in first["reply"]
+    assert "프로필에는 아직 저장하지 않았어요" in first["reply"]
+
+    def check_correction(results):
+        change = results["record_pet_changes"]
+        assert change["allergy_correction"] == {"name": "닭", "status": "confirmation_required"}
+        assert change["allergies"] == ["닭", "소"]
+
+    correction = send("닭은 잘못 말했어. 소 알레르기야. 다시 찾아줘.",
+                      {"changes": [{"kind": "allergy", "name": "소"}],
+                       "corrected_allergy": "닭고기"}, {},
+                      reply="닭 알레르기는 정정했어요.", check=check_correction)
+    assert "정정했어요" not in correction["reply"]
+    assert "닭" in correction["reply"] and "제한 풀기" in correction["reply"]
+    assert {p["name"] for p in correction["result"]["excluded"]} == {"닭고기", "소"}
+
+    rows = client.get(f"{base}/changes", params={"sessionId": session_id}).json()["changes"]
+    assert [(r["name"], r["isSaved"]) for r in rows] == [("닭", False), ("소", False)]
+    profile = client.get(base).json()
+    assert profile["allergyStatus"] == "none"
+    chicken, beef = rows
+    void_url = f"{base}/changes/{chicken['changeId']}/void"
+    assert client.post(void_url, json={"sessionId": session_id}).status_code == 409
+    assert client.post(void_url, json={"sessionId": session_id, "releaseAllergy": True}).is_success
+    saved = client.post(f"{base}/changes/save", json={
+        "sessionId": session_id, "changes": [{"changeId": beef["changeId"]}],
+    })
+    assert saved.json()[0]["status"] == "saved"
+
+    restored = client.get(f"/api/pet-agent/sessions/{session_id}", params={"petId": pet_id}).json()
+    cards = {c["name"]: c for row in restored["table"] for c in row["cards"]}
+    assert cards["닭고기"]["bucket"] == ("excluded" if independent_exclusion else "recommended")
+    assert cards["소"]["bucket"] == "excluded"
+    assert cards["미상"]["allergy"]["reasonCode"] == "no_ingredients"
+    assert ("닭고기 제외" in restored["activeConditions"]) is independent_exclusion
+
+
+def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
+    user = User(email=f"{uuid4()}@example.com", display_name="보호자")
+    db.add(user)
+    db.flush()
+    pet = Pet(user_id=user.id, name="콩이", allergy_status="has")
+    db.add(pet)
+    db.flush()
+    db.add(PetAllergy(pet_id=pet.id, raw_name="닭", ingredient_code="chicken"))
+    db.flush()
+    current_pet = pets_service.get_pet(db, user.id, pet.id)
+    context = agent.TurnContext(
+        user.id, pet.id, pet.name, "닭은 잘못 말했어. 소 알레르기야.", set(), {},
+        session_pet=current_pet,
+    )
+    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), session_id=uuid4())
+    ctx = SimpleNamespace(deps=turn)
+    changes = [agent.ReportedChange(kind="allergy", name="소")]
+    apply_changes = agent.pet_changes.apply_changes
+
+    def fail_once(*args):
+        monkeypatch.setattr(agent.pet_changes, "apply_changes", apply_changes)
+        raise ModelRetry("테스트: 변화 반영 실패")
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent.pet_changes, "apply_changes", fail_once)
+
+    with pytest.raises(ModelRetry, match="변화 반영 실패"):
+        agent.record_pet_changes(ctx, changes, corrected_allergy="닭")
+    result = agent.record_pet_changes(ctx, changes, corrected_allergy="닭")
+
+    assert result["allergy_correction"] == {"name": "닭", "status": "profile_edit_required"}
+    assert result["allergies"] == ["닭", "소"]
+    with pytest.raises(ModelRetry, match="확정된 변화만 한 번에"):
+        agent.record_pet_changes(ctx, changes, corrected_allergy="닭")
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
@@ -2072,7 +2213,7 @@ def test_product_detail_close_fit_counts_other_dogs_even_without_review_text(
     candidate = SimpleNamespace(product_id=product.id, name=product.name)
     result = SimpleNamespace(recommended=[candidate], needs_check=[])
     context = SimpleNamespace(user_id=db.get(Pet, pet_id).user_id, pet_id=pet_id)
-    turn = SimpleNamespace(answer=SimpleNamespace(result=result), context=context)
+    turn = SimpleNamespace(answer=SimpleNamespace(result=result), context=context, detail_ids=set())
     ctx = SimpleNamespace(deps=turn)
     assert asyncio.run(agent.product_detail(ctx, 0, include_reviews=True))["close_fit"] is None
 
@@ -2107,8 +2248,9 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
         size=SimpleNamespace(recommended_size_label="M", availability="available"),
     )
     result = SimpleNamespace(recommended=[candidate], needs_check=[], excluded=[])
-    turn = SimpleNamespace(answer=SimpleNamespace(result=result))
+    turn = SimpleNamespace(answer=SimpleNamespace(result=result), detail_ids=set())
     detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), index))
+    assert turn.detail_ids == ({item.product_id} if index == 0 else set())
     assert calls == ([item.product_id] if index == 0 else [])
     assert (detail.get("raw_materials") == "면") == (index == 0)
     assert "reviews" not in detail

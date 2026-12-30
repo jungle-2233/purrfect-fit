@@ -24,7 +24,7 @@ from app.core.ai import AiCallError, resolve_model, run_agent_guarded
 from app.core.db import engine
 from app.pet_changes import service as pet_changes
 from app.pet_changes.schemas import ChangeInput, ChangeRead, ChangesRead
-from app.pets.schemas import PetRead
+from app.pets.schemas import Allergy, PetRead
 from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
 from app.products.models import Product
@@ -49,6 +49,7 @@ from app.recommendations.prompts import turn_prompt as _turn_prompt
 from app.recommendations.schemas import (
     ChatSessionView,
     EvaluatedProductView,
+    PanelTarget,
     RecommendationResultView,
     Replacement,
     SessionMeasurements,
@@ -60,6 +61,7 @@ from app.recommendations.schemas import (
     WornPreview,
 )
 from app.recommendations.search_scope import (
+    RequestedCondition,
     SearchArgumentError,
     SearchRequest,
     SearchScope,
@@ -102,9 +104,11 @@ MAX_REVIEW_EXAMPLES = 3
 @dataclass
 class TurnDraft:
     reply: str
+    searched_key: str | None = field(default=None, kw_only=True)
     conditions: list[str] = field(default_factory=list)
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
+    previous_chest_cm: float | None = None
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_chest: bool = False
@@ -135,6 +139,11 @@ class ItemSearch:
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
 
 
+class AllergyCorrection(TypedDict):
+    name: str
+    status: Literal["confirmation_required", "profile_edit_required", "not_found"]
+
+
 @dataclass
 class ShoppingTurn:
     context: TurnContext
@@ -143,6 +152,7 @@ class ShoppingTurn:
     stock: StockSearch | None = None
     session_id: UUID | None = None
     changes: list[ChangeInput] = field(default_factory=list)
+    allergy_correction: AllergyCorrection | None = None
     remeasure_chest: bool = False
     asked_chest: bool = False
     has_weight_change: bool = False
@@ -154,6 +164,7 @@ class ShoppingTurn:
     search: ItemSearch = field(init=False)
     items: dict[str, ItemSearch] = field(default_factory=dict)
     separate_items: bool = False
+    detail_ids: set[UUID] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.search = ItemSearch(self.previous)
@@ -247,13 +258,20 @@ def _read_shopping_context(
 
 @shopper.tool(sequential=True)
 def record_pet_changes(
-    ctx: RunContext[ShoppingTurn], changes: Annotated[list[ReportedChange], Field(min_length=1)],
+    ctx: RunContext[ShoppingTurn], changes: list[ReportedChange],
+    corrected_allergy: Annotated[str | None, Field(
+        description="일반 추천에서 잘못 말한 기존 알레르기 원료명. 해제 승인이 아니다.",
+        min_length=1, max_length=100,
+    )] = None,
 ) -> dict:
-    """이번 발화에 새로 확정된 변화가 있을 때만 호출한다. 상품 요청도 있으면 검색을 함께 보낸다."""
+    """새 변화 또는 기존 알레르기 정정을 전달한다. 상품 요청도 있으면 검색을 함께 보낸다."""
     turn = ctx.deps
     pet = turn.context.session_pet
-    if pet is None or turn.session_id is None or not changes or turn.changes:
+    if (pet is None or turn.session_id is None or not (changes or corrected_allergy)
+            or turn.changes or turn.allergy_correction):
         raise ModelRetry("이번 턴의 확정된 변화만 한 번에 전달하세요.")
+    if corrected_allergy and turn.stock:
+        raise ModelRetry("품절 교체 상담의 알레르기 정정은 최종 답변에 전달하세요.")
     try:
         verified = [
             c.verified(turn.session_id, turn.context.message, asked_chest=turn.asked_chest,
@@ -284,7 +302,10 @@ def record_pet_changes(
             return {"applied": [], "error": _CHEST_QUESTION}
 
     previous_allergy = pet.allergy_status
+    correction = None
     with Session(engine) as db:
+        if corrected_allergy:
+            correction = _check_allergy_correction(db, turn.context, pet, corrected_allergy)
         pet = pet_changes.apply_changes(db, pet, verified)
     # 기록 요청만으로 적용을 단정하지 않는다. 기존 제한이나 동시 추가한 원료가 우선이다.
     if previous_allergy != "unknown" or pet.allergy_status != "none":
@@ -309,6 +330,7 @@ def record_pet_changes(
     turn.context = replace(turn.context, session_pet=pet,
                            previous_chest_cm=previous_chest if turn.remeasure_chest else None)
     turn.changes = verified
+    turn.allergy_correction = correction
     turn.measurement_question = None
     turn.awaiting_change_validation = False
     if turn.on_progress:
@@ -318,10 +340,13 @@ def record_pet_changes(
     turn.search.answer = None
     turn.search.candidates.clear()
     turn.items.clear()
+    turn.detail_ids.clear()
     return {
         "applied": [c.model_dump(include={"kind", "name", "value"}, exclude_none=True)
-                    for c in verified],
+                     for c in verified],
         "is_saved": False, "chest_cm": pet.chest_cm, "allergy_status": pet.allergy_status,
+        "allergies": [allergy.name for allergy in pet.allergies],
+        **({"allergy_correction": turn.allergy_correction} if turn.allergy_correction else {}),
         "remeasure": ["chest_cm"] if turn.remeasure_chest else [],
         "instructions": "최종 allergy_status를 따르세요. 같이 요청한 검색은 반복하지 마세요.",
     }
@@ -339,6 +364,43 @@ def _unknown_ingredients(names: list[str]) -> list[str]:
     with Session(engine) as db:
         aliases = load_alias_map(db)
         return [name for name in names if normalize_name(name) not in aliases]
+
+
+def _matching_allergy(name: str, pet: PetRead, aliases: dict[str, str]) -> Allergy | None:
+    normalized = normalize_name(name)
+    code = aliases.get(normalized)
+    return next((a for a in pet.allergies if (
+        normalize_name(a.name) == normalized or (code is not None and a.code == code)
+    )), None)
+
+
+def _check_allergy_correction(
+    db: Session, context: TurnContext, pet: PetRead, name: str,
+) -> AllergyCorrection:
+    aliases = load_alias_map(db)
+    allergy = _matching_allergy(name, pet, aliases)
+    if not allergy:
+        return {"name": name, "status": "not_found"}
+    profile = get_pet(db, context.user_id, context.pet_id)
+    if _matching_allergy(name, profile, aliases):
+        return {"name": allergy.name, "status": "profile_edit_required"}
+    return {"name": allergy.name, "status": "confirmation_required"}
+
+
+def _purchase_conditions(
+    pet: PetRead | None, conditions: list[RequestedCondition],
+) -> list[RequestedCondition]:
+    # 알레르기는 유효 프로필에서 매번 판정한다. 검색 상태에는 별도의 구매 조건만 남긴다.
+    def may_duplicate_allergy(item: RequestedCondition) -> bool:
+        return item.kind == "ingredient" and item.negated and not item.independent_of_allergy
+
+    if not pet or not pet.allergies or not any(may_duplicate_allergy(item) for item in conditions):
+        return conditions
+    with Session(engine) as db:
+        aliases = load_alias_map(db)
+    return [item for item in conditions if not (
+        may_duplicate_allergy(item) and item.value and _matching_allergy(item.value, pet, aliases)
+    )]
 
 
 def _drop_excluded(names: list[str], excluded: list[str]) -> list[str]:
@@ -676,6 +738,8 @@ async def _observe_search(
         "needs_check": [facts(item) for item in result.needs_check[:2]],
         "excluded": [facts(item) for item in result.excluded[:2]],
     }
+    if turn.context.session_pet and (not scope.category_filter or scope.category_filter in EDIBLE):
+        observation["allergies"] = [a.name for a in turn.context.session_pet.allergies]
     if turn.on_progress:
         for event in _catalog_progress(scope, turn.context.categories, candidates):
             turn.on_progress(event)
@@ -779,6 +843,7 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
     if search is None:
         search = ItemSearch(SearchState(ingredient_limits=_shared_limits(turn)))
 
+    turn.detail_ids.clear()
     observation = await _search_one(turn, search, request)
     if quote:
         turn.items[quote] = search
@@ -799,7 +864,12 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
         return await _search_before_deadline(turn, search, plan)
 
     try:
-        state = prepare_search(turn.context, request, previous)
+        conditions = await to_thread(
+            _purchase_conditions, turn.context.session_pet, request.conditions,
+        )
+        state = prepare_search(
+            turn.context, request.model_copy(update={"conditions": conditions}), previous,
+        )
         scope = state.scope
         if scope and not state.unresolved_constraint:
             plan = exploration_scope(scope, request, turn.context.categories)
@@ -874,6 +944,7 @@ async def product_detail(
     )
     if not detail or detail.product_id != item.product_id:
         return {"error": "현재 상품 상세를 확인할 수 없어요."}
+    turn.detail_ids.add(item.product_id)
     description = "\n".join(
         block.text.strip() for block in detail.description or []
         if block.type == "text" and block.text.strip()
@@ -899,13 +970,17 @@ def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
     return {pid: card for item in turn.items.values() for pid, card in item.candidates.items()}
 
 
-def _result_notices(result: RecommendationResultView) -> list[str]:
+def _result_notices(
+    result: RecommendationResultView | None, *, previous_chest: float | None = None,
+) -> list[str]:
     notices = []
-    for item in result.recommended:
+    for item in result.recommended if result is not None else []:
         if item.size.status == "ambiguous":
             name = " ".join(item.name.split())
             reason = " ".join(item.size.reason.split())
             notices.append(f"착용 주의: {name} — {reason}")
+    if previous_chest is not None:
+        notices.append(f"이전 가슴둘레 {previous_chest:g}cm 기준의 임시 판정이에요.")
     return notices
 
 
@@ -913,10 +988,7 @@ def _result_reply(
     output: ShoppingAnswer, result: RecommendationResultView | None = None,
     *, asked_chest: bool = False, previous_chest: float | None = None,
 ) -> str:
-    notices = _result_notices(result) if result is not None else []
-    if asked_chest and previous_chest is not None:
-        notices.append(f"이전 가슴둘레 {previous_chest:g}cm 기준의 임시 판정이에요.")
-
+    notices = _result_notices(result, previous_chest=previous_chest if asked_chest else None)
     question_in_headline = (
         output.measurement_target == "chest_cm" and output.headline.rstrip().endswith("?")
     )
@@ -965,11 +1037,15 @@ def _finish_items(
         turn.search.state = pending
     if pending_key:
         journey.active_key = pending_key
+    previous_chest = turn.context.previous_chest_cm if pending_key else None
     reply = _result_reply(
         output, result, asked_chest=pending is not None,
-        previous_chest=turn.context.previous_chest_cm if pending_key else None,
+        previous_chest=previous_chest,
     ) or "품목별로 확인했어요."
-    return TurnDraft(reply, result=result, asked_chest=pending is not None)
+    return TurnDraft(
+        reply, result=result, asked_chest=pending is not None, previous_chest_cm=previous_chest,
+        searched_key="all" if len(turn.items) > 1 else journey.active_key,
+    )
 
 
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
@@ -981,9 +1057,10 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
 
     stock = turn.stock
     if answer and answer.asked_chest:
+        answer.previous_chest_cm = context.previous_chest_cm if answer.result is not None else None
         answer.reply = _result_reply(
             output, answer.result, asked_chest=True,
-            previous_chest=context.previous_chest_cm if answer.result is not None else None,
+            previous_chest=answer.previous_chest_cm,
         )
         return answer
     if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
@@ -1366,6 +1443,9 @@ async def run_shopping_turn(
     output, conversation = await _run_shopper(chat, turn, pet, known, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
     response = await _build_turn_response(chat, turn, journey, answer)
+    response.panel_target = _panel_target(
+        response.table, output, answer.searched_key, turn.detail_ids,
+    )
     await _save_shopping_turn(chat, source_id, turn, journey, answer, conversation)
 
     elapsed = monotonic() - started
@@ -1461,6 +1541,11 @@ async def _apply_shopping_answer(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
     previous = turn.previous
+    if output.action == "ask" and not turn.answer and output.conditions:
+        conditions = await to_thread(
+            _purchase_conditions, turn.context.session_pet, output.conditions,
+        )
+        output = output.model_copy(update={"conditions": conditions})
     answer = await _resolve_turn_answer(turn, output, journey)
     if not turn.answer and turn.state is not previous:
         turn.search.state = await _verify_ingredient_limits(
@@ -1486,7 +1571,87 @@ async def _apply_shopping_answer(
             if previous.scope and previous.scope.category_filter == state.scope.category_filter
             else None,
         )
+        answer.searched_key = journey.active_key
+    if not turn.stock and not output.safety:
+        correction = turn.allergy_correction
+        pet, name = turn.context.session_pet, output.corrected_allergy_quote
+        if not correction and name and pet:
+            # 이전 도구 계약으로 최종 답변에만 정정을 보냈어도 완료로 표시하지 않는다.
+            def check_correction() -> AllergyCorrection:
+                with Session(engine) as db:
+                    return _check_allergy_correction(db, turn.context, pet, name)
+
+            correction = await to_thread(check_correction)
+        if correction or (answer.result and any(
+            change.kind in ("allergy", "no_allergy") for change in turn.changes
+        )):
+            _describe_allergy_result(turn, answer, correction)
     return answer
+
+
+def _describe_allergy_result(
+    turn: ShoppingTurn, answer: TurnDraft, correction: AllergyCorrection | None,
+) -> None:
+    """상품 선택은 유지하고, 알레르기 변경이나 저장에 대한 안내는 확인된 결과로 작성한다."""
+    parts = []
+    if correction:
+        name = correction["name"]
+        notices = {
+            "confirmation_required": f"{name} 알레르기 제한은 유지했어요. "
+            "잘못 말한 내용이라면 ‘바뀐 내용 → 잘못 말했어요 → 제한 풀기’에서 확인해 주세요.",
+            "profile_edit_required": f"{name} 알레르기 제한은 유지했어요. "
+            "저장된 알레르기는 프로필에서 수정해 주세요.",
+            "not_found": "정정할 알레르기 기록을 확인하지 못했어요. 기존 제한은 그대로예요.",
+        }
+        parts.append(notices[correction["status"]])
+
+    added = [change.name for change in turn.changes if change.name]
+    if added or any(change.kind == "no_allergy" for change in turn.changes):
+        label = f"{', '.join(dict.fromkeys(added))} 알레르기" if added else "알레르기 없음"
+        parts.append(f"이번 대화에 반영한 내용: {label}. 프로필에는 아직 저장하지 않았어요.")
+        parts.append("계속 기억하려면 ‘바뀐 내용’에서 해당 항목을 골라 프로필에 저장해 주세요.")
+
+    if answer.result:
+        names = ", ".join(item.name for item in answer.result.recommended)
+        if names:
+            parts.append(f"추천 상품: {names}")
+        elif not answer.asked_chest:
+            parts.append(_fallback_result_reply(answer.result, answer.conditions))
+    elif turn.state.unresolved_constraint:
+        parts.append(turn.state.unresolved_constraint)
+    parts.extend(_result_notices(answer.result, previous_chest=answer.previous_chest_cm))
+    if answer.asked_chest:
+        parts.append(_CHEST_QUESTION)
+    answer.reply = "\n".join(parts)
+    answer.quick_replies = []
+
+
+def _panel_target(
+    table: list[ShoppingRow], output: ShoppingAnswer, searched_key: str | None,
+    detail_ids: set[UUID] | None = None,
+) -> PanelTarget | None:
+    """이번 턴에 확정한 행 또는 유일하게 식별되는 표시 대상만 전달한다."""
+    rows = [row for row in table if row.key != "stock"]
+    if not rows or output.safety or output.stock_action:
+        return None
+    hint = output.panel_target
+    if searched_key == "all" or hint == "전체":
+        return PanelTarget(key="all")
+
+    if searched_key:
+        rows = [row for row in rows if row.key == searched_key]
+    matches = [
+        PanelTarget(key=row.key, product_id=card.product_id)
+        for row in rows for card in row.cards
+        if card.bucket != "excluded" and (
+            card.name == hint or (not hint and detail_ids == {card.product_id})
+        )
+    ]
+    if len(matches) == 1:
+        return matches[0]
+
+    targets = [row for row in rows if searched_key or row.label == hint]
+    return PanelTarget(key=targets[0].key) if len(targets) == 1 else None
 
 
 async def _build_turn_response(
