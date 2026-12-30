@@ -98,6 +98,18 @@ body {
   initial-value: 0px;
 }
 
+/* 들판에 나갔을 때 노는 방법을 잠깐 알려 준다(DogField) */
+@keyframes field-hint {
+  from, 8% { opacity: 0; }
+  14%, 80% { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 휴대폰에서 들판을 떠날 때 칸들이 제자리로 돌아가며 서서히 나타난다(AgentFlow) */
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
 @keyframes fade-top-in {
   from { --fade-top: 0px; }
   to { --fade-top: 32px; }

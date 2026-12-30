@@ -53,6 +53,10 @@ interface PetStageProps {
   actionState?: [DogAction | null, (action: DogAction | null) => void];
   /** 들판에서 뛰어다니기를 눌렀을 때. 없으면 버튼이 나오지 않는다. */
   onRoam?: () => void;
+  /** 강아지가 들판에 나가 있는지. 이 칸은 비워 두고, 강아지는 들판의 같은 자리에 보인다. */
+  isOut?: boolean;
+  /** 옷 사이즈를 고르는 칸 뒤에 비치지 않는 바탕을 깔지. 들판 위에서도 글이 읽힌다 */
+  isBarOpaque?: boolean;
   /** 미용해 볼 수 있는 화면이면 넘긴다. */
   groom?: ReturnType<typeof useGroom>;
   /** 미용 칸을 여닫는 버튼을 보여 줄지 */
@@ -77,7 +81,7 @@ function Pill({ label, isOn, onPress }: { label: string; isOn: boolean; onPress:
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState, onRoam,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState, onRoam, isOut = false, isBarOpaque = false,
   groom, showGroomButton = false,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
@@ -111,7 +115,7 @@ export function PetStage({
     <>
       <div ref={stageRef} className="flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1">
         <div className="relative h-[320px] lg:h-auto lg:min-h-[260px] lg:flex-1">
-          <div className="absolute inset-x-0 bottom-0 top-[8px] [&_canvas]:size-full [&_canvas]:max-w-full">
+          <div className={`absolute inset-x-0 bottom-0 top-[8px] transition-[opacity,visibility] duration-500 ${isOut ? "invisible opacity-0" : onRoam ? "delay-200" : ""}`}>
             {isMine && !isWaiting && (
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
@@ -172,8 +176,8 @@ export function PetStage({
         {/* 강아지 발을 가리지 않게 아래에 놓는다. 입고 벗을 때 강아지 칸의 높이가 바뀌면 강아지가 움직이므로 자리를 늘 비워 둔다.
             110px은 옷 이름, 알약, 안내 한 줄까지의 높이다. 안내가 두 줄이 되면 넓은 화면에서는 아래 여백(-mb-5)으로 내려간다. */}
         {showTryOnBar && (
-          <div className="mt-2 flex min-h-[110px] items-start justify-center">
-            {ready && !isWaiting && <div className="flex min-w-0 max-w-full justify-center lg:-mb-5"><TryOnBar tryOn={tryOn} /></div>}
+          <div className={`relative z-10 mt-2 flex items-start justify-center ${isOut ? "pointer-events-auto min-h-0 lg:min-h-[110px]" : "min-h-[110px]"}`}>
+            {ready && !isWaiting && <div className={`flex min-w-0 max-w-full justify-center lg:-mb-5 ${isBarOpaque ? "rounded-[28px] bg-(--tint) px-5 py-3 empty:hidden" : ""}`}><TryOnBar tryOn={tryOn} /></div>}
           </div>
         )}
       </div>

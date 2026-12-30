@@ -22,8 +22,8 @@ function drawTrees(next) {
 }
 
 export function createField(scene) {
-  const group = new THREE.Group(), next = random(5), U = { uTime: { value: 0 }, uAt: { value: new THREE.Vector2() }, uUnit: { value: 1 }, uFar: { value: new THREE.Color(FAR).convertLinearToSRGB() }, uEye: { value: new THREE.Vector3() }, uDog: { value: new THREE.Vector4() } };
-  group.visible = false; scene.add(group);
+  const group = new THREE.Group(), next = random(5), U = { uTime: { value: 0 }, uGrown: { value: 1 }, uAt: { value: new THREE.Vector2() }, uUnit: { value: 1 }, uFar: { value: new THREE.Color(FAR).convertLinearToSRGB() }, uEye: { value: new THREE.Vector3() }, uDog: { value: new THREE.Vector4() }, uToys: { value: Array.from({ length: 4 }, () => new THREE.Vector2(99, 99)) } };
+  scene.add(group);
   const mat = (vertexShader, fragmentShader, more = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: U, vertexShader, fragmentShader, ...more });
 
   // 하늘: 화면 전체에 칠한다
@@ -47,14 +47,14 @@ const grove = drawTrees(random(9)), trees = new THREE.Mesh(new THREE.PlaneGeomet
   const blade = new THREE.InstancedBufferGeometry(); blade.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.62, 0.55, 0, 0.62, 0.55, 0, 0, 1, 0], 3)); blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
   const seeds = new Float32Array(BLADES * 4); for (let i = 0; i < seeds.length; i++) seeds[i] = next(); blade.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4)); blade.instanceCount = BLADES;
   const PLACE = `vec2 q = (seed.xy - .5) * ${PATCH.toFixed(1)}, c = uAt / uUnit + vec2(0., -${(PATCH * 0.16).toFixed(2)}); q = q + floor((c - q) / ${PATCH.toFixed(1)} + .5) * ${PATCH.toFixed(1)}; vec2 e = abs(q - c) / ${(PATCH / 2).toFixed(1)}; float edge = 1. - smoothstep(.55, 1., max(e.x, e.y));`;
-  const BEND = `vec2 away = q - uDog.xy; float near = exp(-dot(away, away) / .030) * uDog.w; float gust = sin(uTime * 1.7 + q.x * 1.3 + q.y * .7) * .5 + sin(uTime * 2.9 + q.x * 3.1 - q.y * 1.7) * .22;`;
-  const grass = new THREE.Mesh(blade, mat(`${NOISE} in vec4 seed; uniform float uTime, uUnit; uniform vec2 uAt; uniform vec3 uEye; uniform vec4 uDog; out vec3 tone; out float up, d, flat_; void main() { ${PLACE} ${BEND}
-    float tall = (.040 + .052 * seed.w * seed.w + .018 * noise(q * 2.3)) * edge * (1. - .62 * near), a = seed.z * 6.283, wide = .0052 * (.7 + .6 * seed.w); up = position.y; vec3 p = vec3(q.x, 0., q.y); vec2 side = vec2(cos(a), sin(a)); d = distance(q, uEye.xz / uUnit); wide *= 1. + d * .16;
-    p.xz += side * position.x * wide; p.y = up * tall; p.xz += (vec2(cos(a * 3.), sin(a * 3.)) * .32 + vec2(gust * .34, gust * .12) + normalize(away + 1e-4) * near * .9) * tall * up * up; vec2 under = away + vec2(.05, .04); tone = mix(grassTone(q) * .86, grassTone(q) * (.80 + .36 * seed.w), edge) * (1. - .45 * exp(-dot(under, under) / .055)); flat_ = edge; gl_Position = projectionMatrix * viewMatrix * vec4(p * uUnit, 1.); }`, `in vec3 tone; in float up, d, flat_; out vec4 o; uniform vec3 uFar; void main() { vec3 c = tone * mix(1., mix(.74, 1.22, up), flat_); o = vec4(mix(c, uFar, smoothstep(3., 15., d)), 1.); }`, { side: THREE.DoubleSide })); grass.frustumCulled = false; group.add(grass);
+  const BEND = `vec2 away = q - uDog.xy; float near = exp(-dot(away, away) / .030) * uDog.w; float low = 0.; for (int i = 0; i < 4; i++) { vec2 b = q - uToys[i]; low = max(low, exp(-dot(b, b) / .010)); } float gust = sin(uTime * 1.7 + q.x * 1.3 + q.y * .7) * .5 + sin(uTime * 2.9 + q.x * 3.1 - q.y * 1.7) * .22;`;
+  const grass = new THREE.Mesh(blade, mat(`${NOISE} in vec4 seed; uniform float uTime, uUnit, uGrown; uniform vec2 uAt; uniform vec3 uEye; uniform vec4 uDog; uniform vec2 uToys[4]; out vec3 tone; out float up, d, flat_; void main() { ${PLACE} ${BEND}
+    float tall = (.040 + .052 * seed.w * seed.w + .018 * noise(q * 2.3)) * edge * (1. - .62 * near) * (1. - .88 * low) * uGrown, a = seed.z * 6.283, wide = .0052 * (.7 + .6 * seed.w); up = position.y; vec3 p = vec3(q.x, 0., q.y); vec2 side = vec2(cos(a), sin(a)); d = distance(q, uEye.xz / uUnit); wide *= 1. + d * .16;
+    p.xz += side * position.x * wide; p.y = up * tall; p.xz += (vec2(cos(a * 3.), sin(a * 3.)) * .32 + vec2(gust * .34, gust * .12) + normalize(away + 1e-4) * near * .9) * tall * up * up; vec2 under = away + vec2(.05, .04); tone = mix(grassTone(q) * .86, grassTone(q) * (.80 + .36 * seed.w), edge) * (1. - .45 * exp(-dot(under, under) / .055)) * (1. - .30 * low); flat_ = edge; gl_Position = projectionMatrix * viewMatrix * vec4(p * uUnit, 1.); }`, `in vec3 tone; in float up, d, flat_; out vec4 o; uniform vec3 uFar; void main() { vec3 c = tone * mix(1., mix(.74, 1.22, up), flat_); o = vec4(mix(c, uFar, smoothstep(3., 15., d)), 1.); }`, { side: THREE.DoubleSide })); grass.frustumCulled = false; group.add(grass);
 
   // 들꽃: 꽃잎 다섯 장을 셰이더로 그린다
   const flower = new THREE.InstancedBufferGeometry(); flower.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)); flower.setIndex([0, 1, 2, 1, 3, 2]); const fs = new Float32Array(FLOWERS * 4); for (let i = 0; i < FLOWERS; i++) { const near = i % 4 && i > 0 ? i - i % 4 : i; if (near === i) fs.set([next(), next(), next(), next()], i * 4); else fs.set([(fs[near * 4] + (next() - 0.5) * 0.05 + 1) % 1, (fs[near * 4 + 1] + (next() - 0.5) * 0.05 + 1) % 1, fs[near * 4 + 2], next()], i * 4); } flower.setAttribute('seed', new THREE.InstancedBufferAttribute(fs, 4)); flower.instanceCount = FLOWERS;
-  const petals = new THREE.Mesh(flower, mat(`${NOISE} in vec4 seed; uniform float uTime, uUnit; uniform vec2 uAt; uniform vec4 uDog; out vec2 v; out vec3 tone; void main() { ${PLACE} ${BEND} v = position.xy; float tall = (.075 + .035 * seed.w) * edge * (1. - .7 * near), s = .0135 * (.75 + .5 * seed.w) * edge; vec3 p = vec3(q.x + gust * .03, tall, q.y); p.x += position.x * s; p.y += position.y * s * .72; p.z -= position.y * s * .6; tone = seed.z < .5 ? vec3(1., .99, .95) : seed.z < .8 ? vec3(1., .86, .36) : vec3(.98, .72, .80); gl_Position = projectionMatrix * viewMatrix * vec4(p * uUnit, 1.); }`, `in vec2 v; in vec3 tone; out vec4 o; void main() { float r = length(v), a = atan(v.y, v.x), edge = .62 + .36 * abs(cos(a * 2.5)); if (r > edge) discard; o = vec4(r < .27 ? vec3(.96, .72, .22) : tone * (.90 + .1 * r), 1.); }`, { side: THREE.DoubleSide })); petals.frustumCulled = false; group.add(petals);
+  const petals = new THREE.Mesh(flower, mat(`${NOISE} in vec4 seed; uniform float uTime, uUnit, uGrown; uniform vec2 uAt; uniform vec4 uDog; uniform vec2 uToys[4]; out vec2 v; out vec3 tone; void main() { ${PLACE} ${BEND} v = position.xy; float tall = (.075 + .035 * seed.w) * edge * (1. - .7 * near) * (1. - .8 * low) * uGrown, s = .0135 * (.75 + .5 * seed.w) * edge * uGrown; vec3 p = vec3(q.x + gust * .03, tall, q.y); p.x += position.x * s; p.y += position.y * s * .72; p.z -= position.y * s * .6; tone = seed.z < .5 ? vec3(1., .99, .95) : seed.z < .8 ? vec3(1., .86, .36) : vec3(.98, .72, .80); gl_Position = projectionMatrix * viewMatrix * vec4(p * uUnit, 1.); }`, `in vec2 v; in vec3 tone; out vec4 o; void main() { float r = length(v), a = atan(v.y, v.x), edge = .62 + .36 * abs(cos(a * 2.5)); if (r > edge) discard; o = vec4(r < .27 ? vec3(.96, .72, .22) : tone * (.90 + .1 * r), 1.); }`, { side: THREE.DoubleSide })); petals.frustumCulled = false; group.add(petals);
 
   // 누른 곳: 퍼지는 고리
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, depthTest: false, toneMapped: false })); ring.visible = false; ring.renderOrder = 5; group.add(ring); let ringAt = 9;
@@ -62,12 +62,15 @@ const grove = drawTrees(random(9)), trees = new THREE.Mesh(new THREE.PlaneGeomet
   return {
     group,
     mark(x, z) { ring.position.set(x, 0.02, z); ringAt = 0; },
-    /** 강아지 자리(m)와 크기에 맞춰 들판을 옮긴다 */
-    update(dt, camera, at, unit) {
+    /** 강아지 자리(m)와 크기에 맞춰 들판을 옮긴다. toys = 풀을 눕힐 장난감의 자리 넷 */
+    update(dt, camera, at, unit, toys) {
+      toys.forEach((toy, i) => U.uToys.value[i].set(toy.x / unit, toy.z / unit));
       U.uTime.value += dt; U.uAt.value.set(at.x, at.z); U.uUnit.value = unit; U.uEye.value.copy(camera.position); U.uDog.value.set(at.x / unit, at.z / unit, 0, 1);
       away.position.set(camera.position.x * 0.94, 0, camera.position.z); away.scale.setScalar(1); for (const c of clouds) c.position.x = c.userData.x + Math.sin(U.uTime.value * 0.02 + c.userData.x) * 2;
       ringAt += dt; const k = ringAt / 0.6; ring.visible = k < 1; ring.scale.setScalar(unit * (0.03 + 0.10 * Math.sqrt(Math.min(1, k)))); ring.material.opacity = 0.9 * (1 - k);
     },
+    /** 돌아갈 때 풀과 꽃이 땅으로 내려가는 정도(1 = 다 자란 풀) */
+    grow(k) { U.uGrown.value = k; },
     dispose() { group.removeFromParent(); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); puff.dispose(); grove.dispose(); },
   };
 }

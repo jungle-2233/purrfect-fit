@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useCart } from "@/entities/cart/useCart";
 import { fetchProducts } from "@/entities/product/useProducts";
@@ -42,10 +42,15 @@ const STAGE =
   "[grid-template-areas:'talk'_'dog'_'strip'_'side'_'bar'] lg:[grid-template-areas:'talk_dog_side'_'strip_strip_strip'_'bar_bar_bar'] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto]";
 const TALK =
   "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)_minmax(300px,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
-// 확대한 강아지가 칸 끝에서 바로 잘리지 않게 양옆으로 더 그린다. 대화와 상품 칸은 그 위(z-10)에 놓는다.
-const WIDE_DOG = "lg:[--dog-bleed:120px]";
-// 들판에 나가 있으면 칸들을 반투명하게, 강아지가 있던 칸은 안 보이게 한다. 휴대폰에서는 칸이 화면을 다 덮어서 모두 감춘다.
-const SEE_THROUGH = "*:transition-opacity *:duration-500 *:opacity-0 lg:*:opacity-45 lg:*:nth-2:opacity-0";
+// 휴대폰에서 들판에 나가면 강아지는 위에, 옷과 대화는 아래에 붙은 판에 놓는다. 옷과 답변은 판 안에서만 움직인다.
+const FIELD_SHEET =
+  "max-lg:fixed max-lg:inset-x-0 max-lg:top-[76px] max-lg:bottom-0 max-lg:gap-y-2 max-lg:pt-14 max-lg:pb-4 max-lg:[grid-template-areas:'dog'_'tabs'_'strip'_'side'_'bar'] max-lg:[grid-template-rows:minmax(0,1fr)_auto_auto_auto_auto]";
+// 들판 위에서도 글이 또렷하게 보이게, 칸 뒤에 원래 배경색을 비치지 않게 깐다.
+const PANEL = "before:absolute before:-z-10 before:rounded-[32px] before:bg-(--tint) max-lg:before:hidden";
+const SIDE_PANEL = `lg:relative ${PANEL} before:-inset-5`;
+const UPPER = "before:rounded-b-none"; // 입력칸과 위아래로 이어져 한 칸처럼 보인다
+// 강아지는 칸 밖으로 나가면 글 뒤로 지나간다. 짙은 강아지 위에서도 읽히게 글자 둘레에 배경색을 두른다. 배경 위에서는 안 보인다.
+const HALO = "[text-shadow:0_0_2px_var(--tint),0_0_5px_var(--tint),0_0_10px_var(--tint),0_0_16px_var(--tint)] [&_.bg-brand]:[text-shadow:none]";
 const APPEAR = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
 
 /** 콩이 무대에서 시작해, 말을 걸면 대화와 고른 옷이 함께 보이는 화면으로 넘어간다. */
@@ -103,9 +108,12 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const table = chat.panel?.table;
   const tryOn = useTryOn(profile, table);
   const [isMaking, setIsMaking] = useState(false);
-  // 들판에서 뛰어다니는 동안 대화와 상품 칸은 비쳐 보이기만 한다
+  // 들판에서 뛰어노는 동안에도 말하고 옷을 갈아입힐 수 있다
   const [field, setField] = useState<"opening" | "open" | "leaving" | "closed">("closed");
   const isOut = field === "open";
+  const hasPanels = isOut || field === "leaving"; // 들판이 다 걷힐 때까지 글 뒤를 받친다
+  const [tab, setTab] = useState<"talk" | "side">("side"); // 휴대폰의 들판에서는 자리가 좁아 답변과 상품을 번갈아 본다
+  const sheet = (name: typeof tab) => !isOut ? "" : `max-lg:[grid-area:side] max-lg:h-[230px] max-lg:overflow-y-auto ${tab === name ? "" : "max-lg:hidden"}`;
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
   const groom = useGroom();
@@ -175,16 +183,32 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   return (
     <div
       // 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
-      className="-mt-[76px] flex flex-1 flex-col bg-personalized pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
+      data-dog-room // 강아지가 칸을 넘어가도 이 안에서는 잘리지 않는다
+      className="relative -mt-[76px] flex flex-1 flex-col bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
       // 흰 옷이면 배경이 순백이 되어 그 위의 반투명 흰색 버튼이 사라지므로 밝기를 0.96까지만 올린다
-      style={{ backgroundColor: stageTint(wornHex) }}
+      style={{ "--tint": stageTint(wornHex) ?? "var(--personalized)" } as CSSProperties}
     >
       {field !== "closed" && <DogField onStep={setField} />}
       <div
-        inert={isOut}
-        className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE} ${field === "closed" ? "" : "relative z-[1]"} ${isOut ? SEE_THROUGH : ""}`}
+        className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE} ${field === "closed" ? "" : "pointer-events-none relative z-[1] *:pointer-events-auto"} ${isOut ? FIELD_SHEET : ""} ${field === "leaving" ? "max-lg:[animation:fade-in_700ms_ease-out]" : ""}`}
       >
-        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`z-10 min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
+        {isOut && (
+          <>
+            <div aria-hidden className="-mx-4 -mb-4 rounded-t-[28px] bg-(--tint) [grid-column:1] [grid-row:2/-1] sm:-mx-6 lg:hidden" />
+            {turn && (
+              <div role="group" aria-label="대화와 상품" className="z-10 flex justify-center gap-1.5 pt-3 [grid-area:tabs] lg:hidden">
+                {([["talk", "답변"], ["side", "상품"]] as const).map(([name, label]) => (
+                  <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}
+                    className={`h-11 rounded-full px-5 text-[14px] font-bold ${tab === name ? "bg-brand text-white" : "bg-white/60 text-brand"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말"
+          className={`z-10 min-h-0 min-w-0 [grid-area:talk] ${APPEAR} ${hasPanels ? SIDE_PANEL : HALO} ${hasPanels && turn ? UPPER : ""} ${isOut && !turn ? "max-lg:hidden" : sheet("talk")}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} needsLogin={profile.status === "ready" && profile.needsLogin}
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
@@ -195,16 +219,16 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           )}
         </section>
 
-        <div className={`isolate flex min-h-0 min-w-0 flex-col [grid-area:dog] ${turn ? WIDE_DOG : ""}`}>
+        <div className={`isolate flex min-h-0 min-w-0 flex-col [grid-area:dog] ${isOut ? "pointer-events-none! max-lg:[&>div>div:first-child]:h-auto max-lg:[&>div>div:first-child]:flex-1 max-lg:[&>div]:min-h-0 max-lg:[&>div]:flex-1" : ""}`}>
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             groom={groom} showGroomButton={!turn}
-            onRoam={() => { groom.close(); setField("opening"); }}
+            onRoam={() => { groom.close(); setField("opening"); }} isOut={isOut} isBarOpaque={hasPanels}
             actionState={[feeding.action, feeding.setAction]} />
         </div>
 
         {turn ? (
-          <aside key="bag" aria-label="맞춤 상품" className={`z-10 min-h-0 min-w-0 [grid-area:side] ${APPEAR}`}>
+          <aside key="bag" aria-label="맞춤 상품" className={`z-10 min-h-0 min-w-0 [grid-area:side] ${APPEAR} ${hasPanels ? SIDE_PANEL : HALO} ${sheet("side")} ${isOut ? "max-lg:[&_.scroll-fade]:overflow-visible max-lg:[&>div]:h-auto" : ""}`}>
             <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn}
               onSelect={chat.select} selectionNotice={chat.selectionNotice} onApprove={() => send("제안한 대로 교체해 줘")}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
@@ -214,7 +238,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         ) : (
           <>
             {groom.isOpen && <GroomPanel groom={groom} className={`z-10 max-lg:[grid-area:strip] lg:[grid-area:side] ${APPEAR}`} />}
-            <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${groom.isOpen ? "hidden" : APPEAR}`}>
+            <aside key="worn" aria-label="지금 입은 옷"
+              className={`z-10 min-w-0 [grid-area:side] ${groom.isOpen ? "hidden" : APPEAR} ${!hasPanels ? HALO : worn || cardId ? SIDE_PANEL : "lg:pointer-events-none"} ${!isOut ? "" : worn || cardId ? "max-lg:max-h-[250px] max-lg:overflow-y-auto" : "max-lg:hidden"}`}>
               {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} onTakeOff={isOffStrip ? takeOff : undefined} /> : (
                 <div className="flex h-full flex-col items-start justify-center gap-1 break-keep text-[14px] leading-[1.5] text-foreground-muted">
                   <p role="status">
@@ -230,20 +255,20 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
                 </div>
               )}
             </aside>
-            <div className={`min-w-0 [grid-area:strip] ${groom.isOpen ? "max-lg:hidden" : APPEAR}`}>
+            <div className={`z-10 mx-auto w-full min-w-0 max-w-[760px] [grid-area:strip] ${groom.isOpen ? "max-lg:hidden" : APPEAR} ${hasPanels ? `relative ${PANEL} ${UPPER} before:-inset-x-[72px] before:-top-4 before:-bottom-4` : ""} ${isOut ? "max-lg:pt-3" : ""}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
                 wornProductId={wornProductId} onTryOn={toggleWorn} onAim={aimAt} />
             </div>
           </>
         )}
 
-        <div className="z-10 mx-auto w-full max-w-[760px] [grid-area:bar]">
+        <div className={`z-10 mx-auto w-full max-w-[760px] [grid-area:bar] ${!hasPanels ? "" : `relative ${PANEL} before:rounded-t-none before:top-0 ${turn ? "before:-inset-x-5 before:-bottom-5" : "before:-inset-x-[72px] before:-bottom-4"}`}`}>
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
             text={text} onChange={setText} onSend={() => send(text)}
             onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy} />
           {!turn && (
-            <Link href="/products" className="mx-auto mt-2 flex min-h-11 w-fit items-center px-4 text-[14px] font-medium text-brand underline decoration-brand/35 underline-offset-[5px] hover:decoration-brand sm:text-[15px] lg:-mb-3">
+            <Link href="/products" className={`${isOut ? "max-lg:hidden" : ""} mx-auto mt-2 flex min-h-11 w-fit items-center px-4 text-[14px] font-medium text-brand underline decoration-brand/35 underline-offset-[5px] hover:decoration-brand sm:text-[15px] lg:-mb-3`}>
               전체 상품 보기
             </Link>
           )}
