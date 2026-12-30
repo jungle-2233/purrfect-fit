@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import type { DogAction } from "@/components/dog-3d/AnimatedDogViewer";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useCart } from "@/entities/cart/useCart";
 import { fetchProducts } from "@/entities/product/useProducts";
@@ -15,18 +14,22 @@ import { fetchRecommendations } from "../api";
 import { PetStage } from "./PetStage";
 import { toDogSize } from "../dogSize";
 import { pickTab } from "../firstProducts";
+import { GroomPanel } from "../groom/GroomPanel";
+import { useGroom } from "../groom/useGroom";
 import { emptyHomeText, pickHomeProducts, pickStageClothes } from "../homeProducts";
 import { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { useFirstProducts } from "../hooks/useFirstProducts";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useWorkspaceStart } from "../hooks/useSavedWorkspace";
 import { PageProfile } from "../pageProfile";
+import { useFeeding } from "../play/useFeeding";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
-import type { HomeProduct, ShoppingTurnResponse } from "../types";
+import type { HomeProduct, ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { stageTint } from "../stageTint";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
+import { DogField } from "../field/DogField";
 import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
 import { CommandBar } from "./CommandBar";
@@ -41,6 +44,8 @@ const TALK =
   "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)_minmax(300px,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
 // 확대한 강아지가 칸 끝에서 바로 잘리지 않게 양옆으로 더 그린다. 대화와 상품 칸은 그 위(z-10)에 놓는다.
 const WIDE_DOG = "lg:[--dog-bleed:120px]";
+// 들판에 나가 있으면 칸들을 반투명하게, 강아지가 있던 칸은 안 보이게 한다. 휴대폰에서는 칸이 화면을 다 덮어서 모두 감춘다.
+const SEE_THROUGH = "*:transition-opacity *:duration-500 *:opacity-0 lg:*:opacity-45 lg:*:nth-2:opacity-0";
 const APPEAR = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
 
 /** 콩이 무대에서 시작해, 말을 걸면 대화와 고른 옷이 함께 보이는 화면으로 넘어간다. */
@@ -98,18 +103,21 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const table = chat.panel?.table;
   const tryOn = useTryOn(profile, table);
   const [isMaking, setIsMaking] = useState(false);
+  // 들판에서 뛰어다니는 동안 대화와 상품 칸은 비쳐 보이기만 한다
+  const [field, setField] = useState<"opening" | "open" | "leaving" | "closed">("closed");
+  const isOut = field === "open";
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
+  const groom = useGroom();
   const toggleWorn = (productId: string) => {
+    groom.close(); // 미용 칸이 있던 자리에 옷 정보를 보여 준다
     setTappedId(productId);
     onCardAction({ productId, actionLabel: "입혀보기" });
   };
-  // 먹여 보면 고개를 숙여 핥는다. 동작이 끝나거나 다른 동작을 시키면 먹던 상품도 비운다. 3D가 시작을 알릴 때는 같은 동작이라 그대로 둔다.
   const isStill = usePrefersReducedMotion();
-  const [motion, setMotion] = useState<{ action: DogAction | null; foodId?: string }>({ action: null });
-  const toggleFed = (productId: string) => {
-    if (motion.foodId === productId) return setMotion({ action: null });
-    setMotion({ action: "lick", foodId: productId });
+  const feeding = useFeeding();
+  const toggleFed = (item: ShoppingProduct) => {
+    feeding.toggleFed(item);
     stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); // 휴대폰에서는 강아지가 상품 위쪽에 있다
   };
 
@@ -171,8 +179,10 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
       // 흰 옷이면 배경이 순백이 되어 그 위의 반투명 흰색 버튼이 사라지므로 밝기를 0.96까지만 올린다
       style={{ backgroundColor: stageTint(wornHex) }}
     >
+      {field !== "closed" && <DogField onStep={setField} />}
       <div
-        className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE}`}
+        inert={isOut}
+        className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE} ${field === "closed" ? "" : "relative z-[1]"} ${isOut ? SEE_THROUGH : ""}`}
       >
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`z-10 min-h-0 min-w-0 [grid-area:talk] ${APPEAR}`}>
           {turn ? (
@@ -188,7 +198,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <div className={`isolate flex min-h-0 min-w-0 flex-col [grid-area:dog] ${turn ? WIDE_DOG : ""}`}>
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
-            actionState={[motion.action, (action) => setMotion((now) => (now.action === action ? now : { action }))]} />
+            groom={groom} showGroomButton={!turn}
+            onRoam={() => { groom.close(); setField("opening"); }}
+            actionState={[feeding.action, feeding.setAction]} />
         </div>
 
         {turn ? (
@@ -197,11 +209,12 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
               onSelect={chat.select} selectionNotice={chat.selectionNotice} onApprove={() => send("제안한 대로 교체해 줘")}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
               answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
-              foodId={motion.foodId} onFeed={isStill ? undefined : toggleFed} />
+              foodId={feeding.foodId} onFeed={isStill ? undefined : toggleFed} />
           </aside>
         ) : (
           <>
-            <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${APPEAR}`}>
+            {groom.isOpen && <GroomPanel groom={groom} className={`z-10 max-lg:[grid-area:strip] lg:[grid-area:side] ${APPEAR}`} />}
+            <aside key="worn" aria-label="지금 입은 옷" className={`min-w-0 [grid-area:side] ${groom.isOpen ? "hidden" : APPEAR}`}>
               {worn ? <WornCard worn={worn} petName={petName} tryOn={tryOn} onTakeOff={isOffStrip ? takeOff : undefined} /> : (
                 <div className="flex h-full flex-col items-start justify-center gap-1 break-keep text-[14px] leading-[1.5] text-foreground-muted">
                   <p role="status">
@@ -217,7 +230,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
                 </div>
               )}
             </aside>
-            <div className={`min-w-0 [grid-area:strip] ${APPEAR}`}>
+            <div className={`min-w-0 [grid-area:strip] ${groom.isOpen ? "max-lg:hidden" : APPEAR}`}>
               <ClothesStrip clothes={found === "loading" ? found : clothes} emptyText={emptyHomeText(pet, "clothes")}
                 wornProductId={wornProductId} onTryOn={toggleWorn} onAim={aimAt} />
             </div>

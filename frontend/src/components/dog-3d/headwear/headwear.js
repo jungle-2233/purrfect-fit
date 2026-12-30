@@ -8,6 +8,7 @@ const MAKERS = { cone: makeCone, cap: makeCap, crown: makeCrown };
 const IMAGES = "/headwear/"; // 모자의 무늬 그림이 있는 폴더(public)
 const WIDE = 384; // 머리 둘레로 나눈 칸 수
 const TALL = 192;
+const NEAR = 4; // 비스듬한 벽에서 둘레를 살피는 칸 수
 const PRESSED = 0.005; // 끈 옆으로 털이 함께 눌리는 폭(m)
 const GAP = 0.0014; // 털이 모자 안쪽에서 떨어지는 거리(m). 큰 강아지는 털이 굵어서 몸집만큼 늘린다
 const LOW = 0.02; // 이보다 낮게 솟은 모자(m)는 화면을 넓히지 않아도 된다
@@ -19,17 +20,19 @@ export const headwearUniforms = () => ({ uHat: { value: null }, uHatAt: { value:
 /** 털의 점이 모자 밖으로 나가면 바로 안쪽으로 당긴다. root = 털뿌리(기본 자세), w·id = 따라가는 뼈 */
 export const FUR_COVER = /* glsl */ `
 #define AHEAD ${AHEAD}
-uniform highp sampler2D uHat; uniform vec4 uHatAt;
+uniform highp sampler2D uHat; uniform vec4 uHatAt; uniform float uShorn;   // uShorn = 미용한 강아지인지(groom/salon.js)
 float coverAt(vec3 way) { return texture(uHat, vec2(atan(way.x, way.z) / 6.2831853 + .5, acos(clamp(way.y, -1., 1.)) / 3.14159265)).r; }   // 그 방향의 모자 안쪽까지. 안 덮였으면 0
 vec3 covered(vec3 p, vec3 root, vec3 id, vec3 w) {
   if (uHatAt.w == 0.) return p;
   float onHead = dot(w, step(abs(id - float(HEAD)), vec3(.5)) + step(abs(id - float(NECK)), vec3(.5)) + step(abs(id - float(NAPE)), vec3(.5)) + step(abs(id - float(JAW)), vec3(.5))), onEar = dot(w, step(abs(id - float(EAR_L)), vec3(.5)) + step(abs(id - float(EAR_R)), vec3(.5)));
   if (onHead + onEar < .5) return p;
   mat3x4 H = NOW(vec3(float(HEAD)), vec3(1., 0., 0.)); vec3 q = p - vec3(H[0].w, H[1].w, H[2].w); q = H[0].xyz * q.x + H[1].xyz * q.y + H[2].xyz * q.z - uHatAt.xyz;
-  float far = length(q); vec3 way = q / max(far, 1e-5); float most = coverAt(way); if (most == 0. || far < most) return p;
-  vec3 r = root - uHatAt.xyz; float deep = length(r); if (onEar > .3 && deep > most - .001) return p;   // 귀는 모자 밖으로 나온다. 모자가 덮은 귀뿌리의 털만 누른다
+  float far = length(q); vec3 way = q / max(far, 1e-5), r = root - uHatAt.xyz; float most = coverAt(way), deep = length(r), own = coverAt(r / deep);
+  if (uShorn > 0. && (own == 0.) != (most == 0.) && far > max(own, most) + .008 * uFit.w * step(own, 0.)) return vec4(uHatAt.xyz + (own == 0. ? r / deep * far : way * own), 1.) * H;   // 높이 부풀린 머리는 모자의 벽을 뚫지 않는다. 바깥에서 난 털은 바깥에 서고, 안에서 난 털은 모자 높이에서 눌린다
+  if (most == 0. || far < most) return p;
+  if (onEar > .3 && deep > most - .001) return p;   // 귀는 모자 밖으로 나온다. 모자가 덮은 귀뿌리의 털만 누른다
   float ahead = deep - most, worn = .004 * uFit.w;   // 모자는 살에 딱 붙어서 털뿌리가 조금 앞서도 눌린 털이다
-  if (ahead > 0. && (ahead > worn || coverAt(r / deep) == 0.)) { vec3 base = vec4(root, 1.) * H, d = p - base; return base + d * min(1., min(AHEAD, .004 + ahead) * uFit.w / max(length(d), 1e-5)); }   // 모자보다 앞에 난 털은 앞에 두고, 모자를 가릴 만큼 긴 것만 줄인다
+  if (ahead > 0. && (ahead > worn || own == 0.)) { vec3 base = vec4(root, 1.) * H, d = p - base; return base + d * min(1., min(AHEAD, .004 + ahead) * uFit.w / max(length(d), 1e-5)); }   // 모자보다 앞에 난 털은 앞에 두고, 모자를 가릴 만큼 긴 것만 줄인다
   return vec4(uHatAt.xyz + way * most, 1.) * H;
 }`;
 
@@ -214,8 +217,24 @@ function coverMap(head, parts) {
       if (a && b) map[j * WIDE + i] = Math.min(a, b);
     }
   }
+  if (parts.some(({ steep }) => steep)) calmWalls(map);
   const texture = new THREE.DataTexture(map, WIDE, TALL, THREE.RedFormat, THREE.FloatType);
   texture.wrapS = THREE.RepeatWrapping;
   texture.needsUpdate = true;
   return texture;
+}
+
+/** 머리에서 비스듬히 보이는 벽(정자관)은 옆 칸과 거리가 크게 달라서 털이 벽을 뚫는다. 둘레에서 가장 가까운 값을 쓴다 */
+function calmWalls(map) {
+  const old = map.slice();
+  for (let j = 0; j < TALL; j++)
+    for (let i = 0; i < WIDE; i++) {
+      if (!old[j * WIDE + i]) continue;
+      const wide = Math.min(WIDE / 4, Math.ceil(NEAR / Math.sin(((j + 0.5) / TALL) * Math.PI)));
+      for (let b = Math.max(0, j - NEAR); b <= Math.min(TALL - 1, j + NEAR); b++)
+        for (let a = -wide; a <= wide; a++) {
+          const v = old[b * WIDE + ((i + a + WIDE) % WIDE)];
+          if (v) map[j * WIDE + i] = Math.min(map[j * WIDE + i], v);
+        }
+    }
 }

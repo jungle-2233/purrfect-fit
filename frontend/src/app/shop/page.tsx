@@ -1,5 +1,6 @@
 import { ShopHeader } from "@/components/ShopHeader";
 import { HomeShowcase } from "@/features/catalog/components/HomeShowcase";
+import { MissYou } from "@/features/pet-agent/miss-you/MissYou";
 
 export default function ShopPage() {
   return (
@@ -17,6 +18,7 @@ export default function ShopPage() {
       <main className="flex-1">
         <HomeShowcase />
       </main>
+      <MissYou />
     </div>
   );
 }
