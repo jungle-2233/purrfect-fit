@@ -35,5 +35,5 @@ mark_notification_read_by_event(
 
 ## 종 알림 API
 
-- GET /api/notifications 는 로그인한 사용자의 items 배열과 unreadCount를 반환합니다. 최신순이며 각 항목에는 id, type, message, link, readAt, createdAt이 있습니다.
+- GET /api/notifications?page=1 은 로그인한 사용자의 알림을 최신순으로 페이지당 최대 50개 반환합니다. 응답의 page와 hasMore로 앞뒤 페이지를 탐색합니다. unreadCount는 현재 페이지와 관계없이 본인의 모든 미확인 알림을 셉니다. 각 항목에는 id, type, message, link, readAt, createdAt이 있습니다.
 - PATCH /api/notifications/{notification_id}/read 는 본인 알림 하나만 읽음 처리하고 해당 항목을 반환합니다. 최초 읽음 시각을 유지하며 편지 원문에는 영향을 주지 않습니다. 없는 알림과 다른 계정의 알림은 모두 404입니다.

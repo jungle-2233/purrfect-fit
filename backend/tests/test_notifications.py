@@ -1,6 +1,6 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.notifications.models import Notification
 from app.notifications.service import create_notification, mark_notification_read_by_event
@@ -20,7 +20,9 @@ def test_inbox_is_private_and_read_is_idempotent(db, client):
     other = User(email=f"{uuid4()}@example.com", display_name="다른 보호자")
     db.add(other)
     db.flush()
-    assert client.get(URL).json() == {"items": [], "unreadCount": 0}
+    assert client.get(URL).json() == {
+        "items": [], "unreadCount": 0, "page": 1, "hasMore": False,
+    }
     key = f"penpal_letter:{uuid4()}"
     assert send(db, me, key)
     assert send(db, other.id, key)
@@ -65,3 +67,28 @@ def test_event_read_joins_callers_transaction(db, client):
     assert not mark_notification_read_by_event(db, user_id=me, event_key=key)
     db.commit()
     assert client.get(URL).json()["unreadCount"] == 1
+
+
+def test_inbox_paginates_and_counts_unread_across_pages(db, client):
+    me = db.scalar(select(User.id).where(User.display_name == "테스트 보호자"))
+    for index in range(51):
+        assert send(db, me, f"page-test:{index}")
+    db.commit()
+
+    first = client.get(URL).json()
+    second = client.get(URL, params={"page": 2}).json()
+    assert (len(first["items"]), first["page"], first["hasMore"]) == (50, 1, True)
+    assert (len(second["items"]), second["page"], second["hasMore"]) == (1, 2, False)
+    oldest = second["items"][0]["id"]
+    assert oldest not in {item["id"] for item in first["items"]}
+    assert first["unreadCount"] == second["unreadCount"] == 51
+    db.execute(
+        update(Notification)
+        .where(Notification.user_id == me, Notification.id != UUID(oldest))
+        .values(read_at=Notification.created_at)
+    )
+    db.commit()
+    assert client.get(URL).json()["unreadCount"] == 1
+    assert client.patch(f"{URL}/{oldest}/read").status_code == 200
+    assert client.get(URL).json()["unreadCount"] == 0
+    assert client.get(URL, params={"page": 0}).status_code == 422

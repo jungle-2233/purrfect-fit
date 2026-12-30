@@ -16,3 +16,5 @@ class NotificationRead(ApiModel):
 class NotificationList(ApiModel):
     items: list[NotificationRead]
     unread_count: int
+    page: int
+    has_more: bool

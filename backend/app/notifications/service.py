@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.notifications.models import Notification
 from app.notifications.schemas import NotificationList, NotificationRead
 
+PAGE_SIZE = 50
+
 
 def create_notification(
     db: Session,
@@ -43,14 +45,24 @@ def mark_notification_read_by_event(db: Session, *, user_id: UUID, event_key: st
     return db.scalar(stmt) is not None
 
 
-def list_notifications(db: Session, user_id: UUID) -> NotificationList:
+def list_notifications(db: Session, user_id: UUID, page: int = 1) -> NotificationList:
+    owner = Notification.user_id == user_id
     rows = db.scalars(
         select(Notification)
-        .where(Notification.user_id == user_id)
+        .where(owner)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .offset((page - 1) * PAGE_SIZE)
+        .limit(PAGE_SIZE + 1)
+    ).all()
+    unread_count = db.scalar(
+        select(func.count()).select_from(Notification).where(owner, Notification.read_at.is_(None))
     )
-    items = [NotificationRead.model_validate(row) for row in rows]
-    return NotificationList(items=items, unread_count=sum(item.read_at is None for item in items))
+    return NotificationList(
+        items=[NotificationRead.model_validate(row) for row in rows[:PAGE_SIZE]],
+        unread_count=unread_count or 0,
+        page=page,
+        has_more=len(rows) > PAGE_SIZE,
+    )
 
 
 def mark_read(db: Session, user_id: UUID, notification_id: UUID) -> NotificationRead:

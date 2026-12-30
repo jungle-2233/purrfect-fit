@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
@@ -13,10 +14,11 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 @router.get("")
 def list_notifications(
-    db: DbSession, user_id: CurrentUserId, response: Response
+    db: DbSession, user_id: CurrentUserId, response: Response,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
 ) -> NotificationList:
     response.headers["Cache-Control"] = "no-store"
-    return service.list_notifications(db, user_id)
+    return service.list_notifications(db, user_id, page)
 
 
 @router.patch("/{notification_id}/read", dependencies=[Depends(ensure_allowed_origin)])
