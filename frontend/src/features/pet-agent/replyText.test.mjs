@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { splitReply } from "./replyText.ts";
+
+const shown = (reply) => splitReply(reply).text.map(({ text, isKey }) => (isKey ? `**${text}**` : text));
+
+test("질문이 없으면 첫 문장만 굵게 보여 준다", () => {
+  assert.deepEqual(shown("무스탕 패딩을 추천해요.\n안감이 보송해요. 여유는 1.5cm예요."),
+    ["**무스탕 패딩을 추천해요.**", "안감이 보송해요. 여유는 1.5cm예요."]);
+  assert.deepEqual(shown("추천을 보류할게요. 치수가 없어요."), ["**추천을 보류할게요.**", "치수가 없어요."]);
+  assert.deepEqual(shown(""), []);
+});
+
+test("질문이 있으면 순서를 지키고 마지막 질문만 굵게 보여 준다", () => {
+  assert.deepEqual(shown("체중이 달라졌다고 하셔서요. 지금 가슴둘레를 재면 몇 cm인가요?"),
+    ["체중이 달라졌다고 하셔서요.", "**지금 가슴둘레를 재면 몇 cm인가요?**"]);
+  assert.deepEqual(shown("닭 제외 조건을 반영했어요. A를 B로 바꿀까요? 9,000원 → 8,000원"),
+    ["닭 제외 조건을 반영했어요.", "**A를 B로 바꿀까요?**", "9,000원 → 8,000원"]);
+  assert.deepEqual(shown("간식을 골랐어요.\n닭이 없어요.\n가슴둘레는요?"), ["간식을 골랐어요.", "닭이 없어요.", "**가슴둘레는요?**"]);
+});
+
+test("비교와 제외 줄만 항목으로 나누고 형식이 다른 줄은 글로 남긴다", () => {
+  const reply = splitReply("패딩이 나아요.\n비교 | 패딩 | 버클로 채워요.\n제외|후리스|목둘레가 6cm 남아요.\n제외 | 이유 없음");
+  assert.deepEqual(reply.compared, [{ name: "패딩", note: "버클로 채워요." }]);
+  assert.deepEqual(reply.passed, [{ name: "후리스", note: "목둘레가 6cm 남아요." }]);
+  assert.deepEqual(reply.text.map(({ text }) => text), ["패딩이 나아요.", "제외 | 이유 없음"]);
+});
