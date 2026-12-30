@@ -12,14 +12,16 @@ type Props = {
   quantity?: number;
   lines?: CartLine[];
   fixedSize?: string;
+  /** 아직 아무것도 고르지 않았을 때 골라 둘 사이즈 */
+  initialSize?: string;
   /** 사이즈 버튼과 같은 줄에 놓을 버튼 */
   children?: ReactNode;
 };
 
-export function ColorSizePicker({ item, choice, onSelect, quantity, lines, fixedSize, children }: Props) {
+export function ColorSizePicker({ item, choice, onSelect, quantity, lines, fixedSize, initialSize, children }: Props) {
   const [partial, setPartial] = useState<ReturnType<typeof splitSelection> | null>(null);
   const current = item.options.find(o => o.optionId === choice);
-  const selected = fixedSize ? { size: fixedSize } : partial ?? splitSelection(current?.name);
+  const selected = fixedSize ? { size: fixedSize } : partial ?? (current ? splitSelection(current.name) : { size: initialSize });
   const reserved = new Map(lines?.filter(l => l.productId === item.productId && l.optionId !== choice)
     .map(l => [l.optionId ?? "", l.quantity]));
   const groups = optionGroups(item, selected, quantity, reserved);
