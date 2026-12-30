@@ -5,6 +5,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import { fetchSellerAccess, type SellerAccessState } from "../api";
+import { fetchMyPlace } from "../placeApi";
+import type { SellerPlace } from "../placeTypes";
+import { PlaceProvider } from "./place/PlaceContext";
+import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
 import { AccessGateSkeletonCard } from "./SellerSkeletons";
 
 function AccessShell({ children }: { children: ReactNode }) {
@@ -32,13 +36,19 @@ function AccessShell({ children }: { children: ReactNode }) {
 export function SellerAccessGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [state, setState] = useState<SellerAccessState | "loading">("loading");
+  const [place, setPlace] = useState<SellerPlace | null>(null);
+  const [isPlaceUnknown, setIsPlaceUnknown] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const loginHref = `/login?next=${encodeURIComponent(pathname || "/seller")}`;
 
   useEffect(() => {
     let active = true;
-    fetchSellerAccess().then((next) => {
+    fetchSellerAccess().then(async (next) => {
+      // 가게를 불러오지 못해도 상품 판매자는 하던 일을 할 수 있어야 한다
+      const mine = next === "authorized" ? await fetchMyPlace().catch(() => undefined) : null;
       if (!active) return;
+      setPlace(mine ?? null);
+      setIsPlaceUnknown(mine === undefined);
       setState(next);
     });
     return () => {
@@ -46,7 +56,9 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
     };
   }, [retryKey]);
 
-  if (state === "authorized") return <>{children}</>;
+  if (state === "authorized") {
+    return <PlaceProvider initialPlace={place} isUnknown={isPlaceUnknown}>{children}</PlaceProvider>;
+  }
 
   if (state === "loading") {
     return (
@@ -64,7 +76,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
             판매자센터는 로그인 후 이용할 수 있어요
           </h1>
           <p className="text-sm leading-6 text-(--sub)">
-            입점 승인된 판매자 계정으로 로그인하면 스토어 현황을 관리할 수 있어요.
+            로그인하면 스토어를 관리하거나 미용실·호텔을 등록할 수 있어요.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <Link
@@ -88,25 +100,12 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   if (state === "forbidden") {
     return (
       <AccessShell>
-        <section className="grid w-full max-w-md justify-items-center gap-4 rounded-2xl border border-(--line) bg-white p-8 text-center">
-          <h1 className="text-xl font-extrabold text-foreground">
-            아직 판매자 계정이 아니에요
-          </h1>
-          <p className="text-sm leading-6 text-(--sub)">
-            현재 로그인된 계정은 일반 보호자 계정이에요. 입점 승인된 판매자 계정으로 다시 로그인해 주세요.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <Link
-              href="/"
-              className="rounded-xl bg-(--brand) px-5 py-2.5 text-sm font-bold text-white transition hover:bg-brand-hover"
-            >
-              쇼핑몰로 가기
-            </Link>
-            <span className="rounded-xl border border-(--line) bg-(--field) px-5 py-2.5 text-sm font-bold text-(--sub)">
-              입점 신청 (준비 중)
-            </span>
-          </div>
-        </section>
+        <PlaceRegisterCard
+          onCreated={(created) => {
+            setPlace(created);
+            setState("authorized");
+          }}
+        />
       </AccessShell>
     );
   }
