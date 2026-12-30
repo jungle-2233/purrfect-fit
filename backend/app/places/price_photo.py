@@ -5,6 +5,7 @@ AI는 사진에 적힌 것만 옮긴다. 체중 구간을 잇고, 견종 코드�
 """
 
 import asyncio
+import time
 from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Annotated, Literal
@@ -18,7 +19,7 @@ from app.places.schemas import Minutes, Price, ServiceType
 from app.places.seller_schemas import DraftBand, DraftExtra, DraftService, PricePhotoRead
 from app.products.label_photo import FULL_SIZE
 
-TIMEOUT_SECONDS = 90.0  # 사진은 글보다 오래 걸린다
+TIMEOUT_SECONDS = 90.0  # 사진은 글보다 오래 걸린다. 다시 부르는 시간까지 더한 값이다
 RETRY_SECONDS = 2.0
 WIDEST_STEP_KG = 1.0  # "~5kg" 다음이 "5.1kg~"나 "6kg~"인 것은 이어진 구간으로 본다
 
@@ -129,12 +130,14 @@ async def read_prices(photo: Image, breeds: Sequence[str]) -> ReadPrices:
         ),
     ]
 
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+
     async def ask() -> ReadPrices:
         result = await run_agent_guarded(
             price_agent,
             prompt,
             model=model,
-            timeout_seconds=TIMEOUT_SECONDS,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             purpose="place_price_photo",
         )
         return result.output
@@ -165,6 +168,11 @@ def to_draft(
             DraftService(service_type=row.service_type, name=name, **_pricing(row, name, notes))
         )
         base_names.append(base_name)
+        if row.breed_group:
+            notes.append(
+                "견종별로 나눈 메뉴는 다른 견종도 예약할 수 있어요. "
+                "메뉴 설명에 받는 견종을 적어 주세요."
+            )
     for extra in read.extras:
         draft = _extra(extra, breed_codes, today, notes)
         targets = [

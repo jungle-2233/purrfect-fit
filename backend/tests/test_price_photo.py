@@ -119,6 +119,7 @@ def test_breed_groups_become_separate_menus_with_shared_extras():
     )  # fmt: skip
     names = [(service.name, len(service.extra_options)) for service in result.services]
     assert names == [("전체 미용 (푸들·비숑)", 1), ("전체 미용 (말티즈)", 1), ("목욕", 0)]
+    assert len([note for note in result.notes if "다른 견종도" in note]) == 1
 
 
 def test_extra_rules_follow_the_saving_rules():
@@ -221,14 +222,15 @@ def test_nothing_is_returned_without_a_readable_price_list(client, ai, shop, rep
 def test_ai_failure_tells_to_type_it(client, ai, shop, monkeypatch):
     calls = []
 
-    async def fail(*_, **__):
-        calls.append(1)
+    async def fail(*_, timeout_seconds, **__):
+        calls.append(timeout_seconds)
         raise AiCallError("provider_error", "HTTP 503")
 
     monkeypatch.setattr(price_photo, "run_agent_guarded", fail)
     monkeypatch.setattr(price_photo, "RETRY_SECONDS", 0)
     response = client.post(shop[0], files=JPG)
-    assert len(calls) == 2
+    first, second = calls
+    assert second <= first <= price_photo.TIMEOUT_SECONDS
     assert response.status_code == 503
     assert "직접 입력" in response.json()["detail"]
 
