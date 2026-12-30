@@ -1,0 +1,367 @@
+{
+  "productId": "53517e93-061d-5db2-9429-01744e01fda8",
+  "name": "펫볼루션 꿀벌 하네스",
+  "color": "옐로우",
+  "templateType": "harness",
+  "sizes": [
+    {
+      "sizeLabel": "S",
+      "neckMinCm": 22,
+      "neckCm": 26,
+      "chestMinCm": 32,
+      "chestCm": 36,
+      "backCm": null,
+      "strapMm": 42,
+      "barCm": 6.5,
+      "plushScale": 0.9
+    },
+    {
+      "sizeLabel": "M",
+      "neckMinCm": 26,
+      "neckCm": 30,
+      "chestMinCm": 36,
+      "chestCm": 40,
+      "backCm": null,
+      "strapMm": 48,
+      "barCm": 7,
+      "plushScale": 1
+    },
+    {
+      "sizeLabel": "L",
+      "neckMinCm": 30,
+      "neckCm": 38,
+      "chestMinCm": 40,
+      "chestCm": 46,
+      "backCm": null,
+      "strapMm": 54,
+      "barCm": 8,
+      "plushScale": 1.1
+    },
+    {
+      "sizeLabel": "XL",
+      "neckMinCm": 38,
+      "neckCm": 44,
+      "chestMinCm": 46,
+      "chestCm": 54,
+      "backCm": null,
+      "strapMm": 60,
+      "barCm": 9,
+      "plushScale": 1.2
+    }
+  ],
+  "material": {
+    "thicknessMm": 3,
+    "weave": "nylon",
+    "stitch": null,
+    "bump": 0.5
+  },
+  "lining": "#f0c03a",
+  "textureUrl": "texture.webp",
+  "shape": {
+    "fabric": {},
+    "harness": {
+      "color": "#f6c41c",
+      "frontShare": 0.86,
+      "vee": 0,
+      "neck": {
+        "print": {
+          "rows": [
+            0.994140625,
+            0.6884765625
+          ],
+          "widths": 6
+        }
+      },
+      "chest": {
+        "print": {
+          "rows": [
+            0.6884765625,
+            0.994140625
+          ],
+          "widths": 6
+        }
+      },
+      "bar": {
+        "color": "#f0bd1c",
+        "wide": 0.8
+      },
+      "plush": {
+        "on": "bar",
+        "list": [
+          {
+            "at": [
+              2.0,
+              0.2
+            ],
+            "upMm": 6,
+            "outline": [
+              [
+                0,
+                -0.7
+              ],
+              [
+                1.2,
+                -2.3
+              ],
+              [
+                2.6,
+                -2.7
+              ],
+              [
+                3.6,
+                -1.8
+              ],
+              [
+                3.5,
+                -0.5
+              ],
+              [
+                2.6,
+                0.2
+              ],
+              [
+                3.0,
+                1.2
+              ],
+              [
+                2.4,
+                2.1
+              ],
+              [
+                1.2,
+                1.9
+              ],
+              [
+                0,
+                0.7
+              ]
+            ],
+            "thickMm": 4,
+            "standDeg": 14,
+            "cut": [
+              0.439453125,
+              0,
+              0.29296875,
+              0.29296875
+            ]
+          },
+          {
+            "at": [
+              -2.0,
+              0.2
+            ],
+            "upMm": 6,
+            "outline": [
+              [
+                0,
+                -0.7
+              ],
+              [
+                -1.2,
+                -2.3
+              ],
+              [
+                -2.6,
+                -2.7
+              ],
+              [
+                -3.6,
+                -1.8
+              ],
+              [
+                -3.5,
+                -0.5
+              ],
+              [
+                -2.6,
+                0.2
+              ],
+              [
+                -3.0,
+                1.2
+              ],
+              [
+                -2.4,
+                2.1
+              ],
+              [
+                -1.2,
+                1.9
+              ],
+              [
+                0,
+                0.7
+              ]
+            ],
+            "thickMm": 4,
+            "standDeg": 14,
+            "cut": [
+              0.439453125,
+              0,
+              0.29296875,
+              0.29296875
+            ]
+          },
+          {
+            "at": [
+              0,
+              0
+            ],
+            "upMm": 3,
+            "outline": [
+              [
+                2.9,
+                0.0
+              ],
+              [
+                2.801,
+                0.751
+              ],
+              [
+                2.511,
+                1.45
+              ],
+              [
+                2.051,
+                2.051
+              ],
+              [
+                1.45,
+                2.511
+              ],
+              [
+                0.751,
+                2.801
+              ],
+              [
+                0.0,
+                2.9
+              ],
+              [
+                -0.75,
+                2.801
+              ],
+              [
+                -1.45,
+                2.512
+              ],
+              [
+                -2.05,
+                2.051
+              ],
+              [
+                -2.511,
+                1.45
+              ],
+              [
+                -2.801,
+                0.751
+              ],
+              [
+                -2.9,
+                0.0
+              ],
+              [
+                -2.801,
+                -0.75
+              ],
+              [
+                -2.512,
+                -1.45
+              ],
+              [
+                -2.051,
+                -2.05
+              ],
+              [
+                -1.45,
+                -2.511
+              ],
+              [
+                -0.751,
+                -2.801
+              ],
+              [
+                -0.0,
+                -2.9
+              ],
+              [
+                0.75,
+                -2.801
+              ],
+              [
+                1.45,
+                -2.512
+              ],
+              [
+                2.05,
+                -2.051
+              ],
+              [
+                2.511,
+                -1.45
+              ],
+              [
+                2.801,
+                -0.751
+              ]
+            ],
+            "thickMm": 34,
+            "cut": [
+              0,
+              0,
+              0.4296875,
+              0.4296875
+            ],
+            "fur": {
+              "mm": 1.6,
+              "perCm": 16,
+              "curl": 0.5
+            }
+          },
+          {
+            "at": [
+              1.1,
+              -2.3
+            ],
+            "upMm": 14,
+            "ballCm": 0.75,
+            "stalkCm": 1.5,
+            "leanDeg": 22,
+            "headDeg": 55,
+            "color": "#f2c22c"
+          },
+          {
+            "at": [
+              -1.1,
+              -2.3
+            ],
+            "upMm": 14,
+            "ballCm": 0.75,
+            "stalkCm": 1.5,
+            "leanDeg": -22,
+            "headDeg": 55,
+            "color": "#f2c22c"
+          }
+        ]
+      },
+      "rings": [
+        {
+          "on": "chest",
+          "widthCm": 1.9,
+          "metalColor": "#c9ccd0",
+          "wireMm": 2.4,
+          "dropMm": 20
+        }
+      ]
+    }
+  },
+  "points": {
+    "guessed": [
+      "strapMm",
+      "barCm",
+      "plushScale"
+    ]
+  },
+  "status": "ready"
+}

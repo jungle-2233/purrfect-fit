@@ -40,7 +40,7 @@ interface BagPanelProps {
   /** 지금 먹고 있는 상품 */
   foodId?: string;
   /** 애니메이션을 줄인 사람에게는 먹는 동작이 안 보이므로 없다 */
-  onFeed?: (productId: string) => void;
+  onFeed?: (item: ShoppingProduct) => void;
 }
 
 function StockOffer({ answer, candidate, onApprove }: {
@@ -174,7 +174,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     }
   }
 
-  const previewFor = ({ category, productId }: ShoppingProduct) => {
+  const previewFor = (item: ShoppingProduct) => {
+    const { category, productId } = item;
     const kind = previewOf(category);
     if (kind === "wear") {
       const isOn = productId === wornProductId;
@@ -184,7 +185,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     }
     if (kind === "eat" && onFeed) {
       const isOn = productId === foodId;
-      return { isOn, label: isOn ? "그만 먹이기" : "먹여보기", toggle: () => onFeed(productId) };
+      return { isOn, label: isOn ? "그만 먹이기" : "먹여보기", toggle: () => onFeed(item) };
     }
   };
   // 두 번 검색해 여러 품목에 함께 있는 상품도 한 번에 푼다.

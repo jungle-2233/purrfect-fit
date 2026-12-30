@@ -18,6 +18,10 @@
 | `src/dog_look/pick.py` | 사진과 가장 비슷한 3D 묶음과 털 길이를 고른다 |
 | `src/dog_look/server.py` | 화면이 부르는 사진 읽는 서버 |
 | `src/dog_maker/` | 강아지 사진으로 그 강아지만의 `dog.bin`을 만든다 |
+| `src/dog_maker/gpu_server.py` | GPU가 있는 서버에 만들기를 맡기고, 꺼지면 이 서버가 이어받는다 |
+| `src/dog_look/gpu.py` | AI를 GPU와 CPU 가운데 어디서 돌릴지 정한다 |
+| `gpu/` | GPU 서버의 이미지와 켜는 방법, 시간과 모습을 재는 `measure.py` |
+| `src/dog_maker/store.py` | 다 만든 `dog.bin`을 S3의 `dogs/`에 두고 거기서 가져온다 |
 | `requirements.txt` | `dog_look`과 `dog_maker`에 필요한 패키지와 정확한 버전 |
 | `src/white-curly-dog.body.glb` | 블렌더로 만든 털 없는 몸 |
 | `frontend/public/dogs/curly-white/` | 만들어진 파일이 놓이는 곳 |
@@ -49,14 +53,14 @@ python src/build.py 0.385 ../../frontend/public/dogs/curly-white 70000 420000
 
 ```bash
 uv venv --python 3.14
-uv pip install -r requirements.txt
+uv pip install --index-strategy unsafe-best-match -r requirements.txt
 uv pip install --no-deps -e .
 ```
 
 패키지를 바꿀 때는 `pyproject.toml`을 고치고 목록을 다시 만든다.
 
 ```bash
-uv pip compile pyproject.toml -o requirements.txt --universal --python-version 3.14 --index https://download.pytorch.org/whl/cpu --emit-index-url
+uv pip compile pyproject.toml -o requirements.txt --universal --python-version 3.14 --index https://download.pytorch.org/whl/cpu --emit-index-url --index-strategy unsafe-best-match
 ```
 
 ### 명령어로 쓰기
@@ -117,7 +121,7 @@ uv run --no-project python -m dog_look.server
 
 ### 테스트
 
-색 읽기와 3D 모양 식, 만드는 서버의 순서를 확인한다. AI 모델과 사진은 쓰지 않는다.
+색 읽기와 3D 모양 식, 만드는 서버의 순서, S3에 두는 순서를 확인한다. AI 모델, 사진, 진짜 S3는 쓰지 않는다.
 
 ```bash
 uv run --no-project python -m unittest discover tests
@@ -207,6 +211,12 @@ uv run --no-project python -m dog_maker.server
 - 한 마리를 다 만들 때마다 단계별로 몇 초 걸렸는지 서버 로그에 한 줄 남긴다(`3D를 만듦: 사진 5장, 맡은 뒤 40초 (read 12.0, face 5.1, ...)`).
 - 실패하면 `failureReason`이 `no_dog`(강아지 없음), `error`(그 밖)다. 기다리는 사람이 5명 넘게 밀리면 `busy`로 받지 않는다.
 - 사진은 메모리에서만 쓰고 디스크와 로그에 남기지 않는다. 다시 부탁할 때를 위해 마지막 세 마리의 사진만 메모리에 둔다. 다 만든 `dog.bin`만 임시 폴더에 둔다. 마지막으로 본 뒤 90일이 지나면 지우고, 그 뒤에 화면을 열면 다시 만든다. 폴더는 환경 변수 `DOG_MAKER_DIR`로 바꾼다.
+- 환경 변수 `S3_BUCKET`과 `S3_REGION`이 있으면(배포 서버) 다 만든 파일을 S3의 `dogs/`에도 둔다. 내 컴퓨터에서는 비워 두면 된다.
+- 환경 변수 `DOG_GPU_URL`이 있으면 그 주소의 GPU 서버가 켜져 있는 동안 만들기와 사진 읽기를 맡긴다. 내 컴퓨터에서는 비워 두면 된다. 켜는 방법은 `deploy/README.md`의 "3D 강아지를 GPU 서버에서 만들기"에 있다.
+  - S3에 다 올라간 다음에 `done`으로 바꾼다. S3가 안 되거나 15초가 넘으면 기다리지 않고 폴더의 파일로 보여 주고, 10분마다 다시 보낸다. S3에 없는 파일은 90일이 지나도 폴더에서 지우지 않는다.
+  - 폴더에 없는 강아지는 S3에서 받아 온다. 그래서 서버를 바꾸거나 둘로 늘려도 `VERSION`이 같으면 다시 만들지 않는다. 전 `VERSION`으로 만든 것도 S3에서 찾아 `old`로 보여 준다.
+  - S3에 없는 파일은 404나 403으로 온다. 둘 다 없는 것으로 본다. 권한이 없는 것과 헷갈리지 않게, 서버를 켤 때 `dogs/check`를 써 보고 어느 권한이 없는지 로그에 `S3 확인:`으로 남긴다.
+  - 강아지를 볼 때 하루에 한 번 S3의 저장 날짜를 새로 고친다. S3의 자동 삭제는 저장한 날부터 세기 때문이다. 지우는 규칙은 버킷에 넣는다(`deploy/README.md`).
 - 만드는 방법을 고쳐 결과가 달라지면 `server.py`의 `VERSION`에 1을 더한다. 그래야 같은 사진도 새로 만든다. 새로 만드는 동안 화면은 전에 만든 파일을 보여 준다. `dog.bin`의 형식을 바꿔 옛 파일을 못 읽게 되면 `OLDEST`를 `VERSION`과 맞춘다.
 - 내 컴퓨터에서만 열린다. 로그인 확인이 없으므로 그대로 인터넷에 열지 않는다.
 
@@ -265,3 +275,25 @@ React에서는 `AnimatedDogViewer`를 쓴다. 그 안에서 아래 함수를 부
 - 보여주기용이다. 옷 사이즈 판정에는 쓰지 않는다.
 - 숨쉬기 폭, 걸음, 꼬리 각도는 실제 강아지를 재서 넣은 값이 아니라 눈으로 맞춘 값이다.
 - 기본 몸무게 6.3kg은 모형 부피로 짐작한 값이다. 몸무게는 배와 허리 굵기에 ±10%까지만 반영한다.
+
+### GPU 서버
+
+같은 `dog_maker.server`를 GPU가 있는 서버에서 하나 더 켠 것이다. AI만 GPU에서 돌고, 얼굴·몸·털·색을 만드는 계산은 거기서도 CPU가 한다.
+화면은 늘 지금 서버하고만 말한다. 지금 서버가 `gpu_server.py`로 맡기고, 0.5초마다 물어보고, 다 되면 파일을 받아 둔다.
+
+| 일어난 일 | 지금 서버가 하는 일 |
+| --- | --- |
+| GPU 서버가 꺼져 있음, AI를 불러오는 중, `VERSION`이 다름 | 맡기지 않고 직접 만든다 |
+| 만드는 중에 꺼짐 | 잇따라 3번 답이 없으면 맡긴 강아지를 맡긴 차례대로 처음부터 만든다. 사진은 지금 서버의 메모리에도 있어 다시 받지 않는다 |
+| GPU 서버가 S3에 못 올리고 꺼짐 | 다 만든 파일은 이미 받아 두었다. S3에는 지금 서버가 올린다 |
+| 한 마리를 실패함 | 그 강아지만 직접 만든다. 잇따라 2마리면 5분 동안 맡기지 않는다 |
+| 한 단계가 2분 넘게 그대로임 | 멈춘 것으로 보고 모두 직접 만든다. 5분 동안 맡기지 않는다 |
+| 지금 서버가 만드는 중에 GPU 서버가 켜짐 | 만들던 것은 끝까지 직접 만들고, 다음 강아지부터 맡긴다 |
+
+GPU용 패키지 목록(`gpu/requirements.txt`)은 PyPI에서만 받는다. PyPI의 리눅스용 torch가 GPU용이다. `requirements.txt`를 바꾸면 이것도 다시 만든다. 버전이 어긋나면 테스트가 실패한다.
+
+```bash
+grep '==' requirements.txt | sed 's/+cpu//' | uv pip compile pyproject.toml -c - -o gpu/requirements.txt --python-version 3.14 --python-platform x86_64-manylinux_2_28
+```
+
+CPU와 GPU는 곱셈을 하는 차례가 달라 숫자의 끝자리가 조금 다르다. 그래서 3D도 숫자까지 같지는 않다. 얼마나 다른지는 `gpu/measure.py`가 잰다. `gpu/`는 리눅스에서만 쓴다.

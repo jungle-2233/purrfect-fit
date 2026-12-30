@@ -40,15 +40,13 @@ export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduc
   const status = size?.verdict ?? verdict.verdict;
   const text = sizeVerdictText(verdict, item, dog);
   const link = { href: "/dog-profile", text: text.missing.length > 0 ? "아이 치수 넣기" : "아이 치수 고치기" };
-  const title: Conclusion["title"] = [`${dog.name}한테`, SIZE_TITLES[status]];
+  const title: Conclusion["title"] = [`${dog.name}한테`, !size && text.badge === "확인" ? "맞는 사이즈가 여러 개예요" : SIZE_TITLES[status]];
 
   const estimate = status === "unknown" ? sizeEstimateText(verdict) : null;
   if (estimate) return { title: [`${dog.name}의`, estimate.size], points: [{ tone: "warn", text: estimate.reason, sub: estimate.hint }], link };
   const body = item.sizeMeasureType === "body";
   if (!size || status === "unknown") {
-    const reason = (status === "unfit" && body) || verdict.verdict === "unknown"
-      ? text.lines[0]
-      : `${size?.sizeLabel ?? "이"} 사이즈는 비교하지 못한 치수가 있어요.`;
+    const reason = !size || verdict.verdict === "unknown" ? text.lines[0] : `${size.sizeLabel} 사이즈는 비교하지 못한 치수가 있어요.`;
     return { title, points: [{ tone: "warn", text: reason }], link };
   }
   const points: Point[] = [];

@@ -1,17 +1,17 @@
-import type { PurchaseProduct } from "./api";
+import { categoryName, type PurchaseProduct } from "./api";
 import { sizeEstimateText } from "./sizeEstimateText";
 import type { ProductSizeVerdict, SizeVerdict } from "./sizeVerdict";
 import { withParticle } from "@/lib/particle";
 import type { DogProfile } from "@/entities/pet/types";
 
-type Item = Pick<PurchaseProduct, "sizes" | "sizeMeasureType" | "isStretchy" | "options" | "soldOut">;
+type Item = Pick<PurchaseProduct, "sizes" | "sizeMeasureType" | "isStretchy" | "options" | "soldOut" | "category">;
 type Dog = Pick<DogProfile, "name" | "neckCm" | "chestCm" | "backCm">;
 export type SizeVerdictText = { badge: string; title: string; lines: string[]; missing: MeasurePart[] };
 
 const PARTS = [
-  { key: "neck", cm: "neckCm", label: "목", full: "목둘레", small: "작아요" },
-  { key: "chest", cm: "chestCm", label: "가슴", full: "가슴둘레", small: "작아요" },
-  { key: "back", cm: "backCm", label: "등", full: "등 길이", small: "짧아요" },
+  { key: "neck", cm: "neckCm", minCm: "neckMinCm", label: "목", full: "목둘레", small: "작아요" },
+  { key: "chest", cm: "chestCm", minCm: "chestMinCm", label: "가슴", full: "가슴둘레", small: "작아요" },
+  { key: "back", cm: "backCm", minCm: "backMinCm", label: "등", full: "등 길이", small: "짧아요" },
 ] as const;
 type Part = (typeof PARTS)[number];
 /** 넣으면 판정할 수 있는 아이 치수 */
@@ -19,6 +19,11 @@ export type MeasurePart = Pick<Part, "cm" | "full">;
 
 const ASK_SELLER = "사기 전에 판매자에게 확인해 주세요.";
 const NOT_STRETCHY = "신축성이 충분한지 확인하기 어려워, 늘어나지 않는 옷을 기준으로 판정했어요.";
+
+/** 하네스처럼 판매자가 안내한 몸 치수 범위와 바로 견주는 상품인지. 여유(cm)는 없고 범위 안인지만 안다. */
+function isBodyRange({ category, sizeMeasureType }: Item): boolean {
+  return sizeMeasureType === "body" && category === categoryName("outdoor");
+}
 
 function misfit({ label, small }: Part, slack: number): string {
   if (slack < 0) return `${withParticle(label, "이", "가")} ${-slack}cm ${small}`;
@@ -31,12 +36,15 @@ function misfit({ label, small }: Part, slack: number): string {
 export function misfits(size: SizeVerdict): string[] {
   return PARTS.flatMap((part) => {
     const { verdict, slackCm } = size[part.key];
-    return verdict === "fit" || slackCm === null ? [] : [misfit(part, slackCm)];
+    if (slackCm === null) return verdict === "unfit" ? [`${part.full}가 판매자 안내 범위를 벗어나요`] : [];
+    return verdict === "fit" ? [] : [misfit(part, slackCm)];
   });
 }
 
 function slacks(size: SizeVerdict): string {
-  return PARTS.map(({ key, label }) => `${label} ${size[key].slackCm}cm`).join(" · ");
+  const known = PARTS.filter(({ key }) => size[key].slackCm !== null);
+  if (known.length === 0) return "치수가 맞아요.";
+  return `여유 · ${known.map(({ key, label }) => `${label} ${size[key].slackCm}cm`).join(" · ")}`;
 }
 
 export function bodyRangeReason(size: SizeVerdict): string {
@@ -54,9 +62,9 @@ function whyNotForSale(item: Item, sizeId: string): string | null {
 
 function unknownLines({ sizes }: ProductSizeVerdict, item: Item, missing: Part[]): string[] {
   if (item.sizes.length === 0) return [`상품에 사이즈표가 없어요. ${ASK_SELLER}`];
-  if (item.sizeMeasureType === "body") return [`권장 몸 치수표에서 맞는 사이즈를 확정하지 못했어요. ${ASK_SELLER}`];
   if (item.sizeMeasureType === null) return [`사이즈표가 옷 치수인지 몸 치수인지 적혀 있지 않아요. ${ASK_SELLER}`];
   if (missing.length > 0) return [`우리 아이의 ${missing.map(({ full }) => full).join(", ")}를 넣으면 비교할 수 있어요.`];
+  if (item.sizeMeasureType === "body") return [`권장 몸 치수표에서 맞는 사이즈를 확정하지 못했어요. ${ASK_SELLER}`];
 
   const unknown = sizes.filter(({ verdict }) => verdict === "unknown");
   const size = unknown.find((candidate) => misfits(candidate).length === 0) ?? unknown[0];
@@ -77,7 +85,7 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSize
   const recommended = selected?.verdict === "fit" ? selected : find(result.recommendedSizeId);
   const body = item.sizeMeasureType === "body";
   if (result.verdict === "fit" && recommended) {
-    const fitDetail = (size: SizeVerdict) => body ? bodyRangeReason(size) : `여유 · ${slacks(size)}`;
+    const fitDetail = (size: SizeVerdict) => body ? bodyRangeReason(size) : slacks(size);
     const lines = [`${dog.name} 치수로 추천한 사이즈예요.`, fitDetail(recommended)];
     const reason = whyNotForSale(item, recommended.sizeId);
     if (reason) {
@@ -111,9 +119,22 @@ function describe(result: ProductSizeVerdict, item: Item, dog: Dog, selectedSize
     };
   }
 
-  const comparable = result.sizes.length > 0 && item.sizes.length > 0 && item.sizeMeasureType === "garment";
+  // 범위가 겹쳐 둘 이상 맞으면 서버가 하나를 고르지 않는다
+  const fits = result.sizes.filter(({ verdict }) => verdict === "fit").map(({ sizeLabel }) => sizeLabel);
+  if (body && result.verdict === "unknown" && fits.length > 1) {
+    return {
+      badge: "확인",
+      title: `${dog.name}에게 맞는 사이즈가 여러 개예요`,
+      lines: [`${fits.join(", ")} 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요.`],
+      missing: [],
+    };
+  }
+
+  const comparable = result.sizes.length > 0 && (item.sizeMeasureType === "garment" || isBodyRange(item));
   // 상품에 없는 치수는 아이 치수를 넣어도 비교할 수 없으니 넣어 달라고 하지 않는다.
-  const missing = comparable ? PARTS.filter(({ cm }) => dog[cm] === null && item.sizes.some((size) => size[cm] !== null)) : [];
+  const missing = comparable ? PARTS.filter(({ cm, minCm }) =>
+    dog[cm] === null && item.sizes.some((size) => size[cm] != null && (!body || size[minCm] != null)),
+  ) : [];
   const estimate = sizeEstimateText(result);
   if (estimate) return { badge: "예상", title: `${dog.name}의 ${estimate.size}`, lines: [`${estimate.reason}.`, `${estimate.hint}.`], missing };
   return {

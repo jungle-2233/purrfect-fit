@@ -31,7 +31,7 @@ void posed(int id, vec3 rest, vec3 nor, vec3 bone, vec2 wgt, float breath, float
     rest += a.xyz * uLick + moved(id, 2).xyz * k.x + moved(id, 4).xyz * k.y + moved(id, 6).xyz * k.z; nor += b.xyz * uLick + moved(id, 3).xyz * k.x + moved(id, 5).xyz * k.y + moved(id, 7).xyz * k.z;
   }
   vec3 w = vec3(wgt, max(0., 1. - wgt.x - wgt.y)); mat3x4 A = NOW(bone, w); vec4 h = vec4(puff(rest, rest, breath), 1.);
-  p = h * A; if (late > 0.) p = mix(p, h * LATE(bone, w), late); p.y = max(p.y, .002); face = vec4(nor, 0.) * A;
+  p = h * A; if (late > 0.) p = mix(p, h * LATE(bone, w), late); face = vec4(nor, 0.) * A; if (uHeld > 0.) { face = normalize(face) + dent(p); p = sunk(p); } p.y = max(p.y, .002);
 }`;
 // 끼거나 남는 부위의 옷감 색을 바꾼다. 옷감의 밝고 어두운 결은 남긴다. vR = 서 있을 때의 자리. fur.js도 같이 쓴다
 export const MARKED = /* glsl */ `

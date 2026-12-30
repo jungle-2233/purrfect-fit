@@ -2,7 +2,8 @@
 
 한 마리에 수십 초 걸려서, 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다.
 사진을 고르는 동안에도 미리 만들어 둔다(isEarly). 확인을 누르고 기다리는 사람이 있으면 미리 만들기는 멈추고 비켜 준다.
-사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다. 다 만든 dog.bin만 폴더에 둔다.
+사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다. 다 만든 dog.bin만 폴더와 S3(store.py)에 둔다.
+DOG_GPU_URL을 넣으면 GPU가 있는 서버가 켜져 있는 동안 그쪽에 맡긴다(gpu_server.py). 비워 두면 모두 여기서 만든다.
 """
 
 import os
@@ -13,7 +14,6 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 import hashlib
 import logging
-import tempfile
 import threading
 import time
 import uuid
@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Annotated
 
 import uvicorn
+from dog_look.gpu import DEVICE
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
 from fastapi import FastAPI, Response
 from fastapi.exceptions import RequestValidationError
@@ -33,6 +34,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 from pydantic import Field
 
+from . import store
+from .gpu_server import URL as GPU_URL
+from .gpu_server import GpuServer
 from .memory import give_back, share_heap
 from .stopping import Stopped, stop_when
 
@@ -44,7 +48,7 @@ VERSION = 8  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다.
 OLDEST = 2  # 이때부터 만든 파일은 지금 화면에서도 보인다. dog.bin 형식을 바꾸면 VERSION과 맞춘다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
-FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "dog-maker")
+FOLDER = store.FOLDER
 
 log = logging.getLogger("uvicorn.error")
 
@@ -81,6 +85,7 @@ class Job:
 jobs: dict[str, Job] = {}
 waiting: list[Job] = []
 is_ready = threading.Event()
+is_broken = False  # AI를 불러오지 못했는지. GPU 서버가 그러면 지금 서버가 일을 맡기지 않는다
 lock = threading.Lock()
 changed = threading.Condition(lock)  # waiting에 더하거나 확인을 기다리는 강아지가 끝나면 알린다
 early = ThreadPoolExecutor(2)  # 고르는 대로 미리 읽는 일. 사진 한 장에 코어를 하나씩 쓴다
@@ -103,20 +108,34 @@ def _use_file(dog_id: str) -> bool:
         os.utime(_file(dog_id))
     except FileNotFoundError:
         return False
+    store.touch(_file(dog_id))
     return True
 
 
 def _old_file(dog_id: str) -> Path | None:
     """만드는 방법을 고치기 전에 만들어 둔 파일"""
-    files = (FOLDER / f"v{version}-{dog_id}.bin" for version in range(VERSION - 1, OLDEST - 1, -1))
-    return next((file for file in files if file.exists()), None)
+    return next((file for file in _old_places(dog_id) if file.exists()), None)
 
 
-def _save(ids: list[str], data: bytes) -> None:
-    for dog_id in ids:
-        part = _file(dog_id).with_suffix(".part")
-        part.write_bytes(data)
-        part.replace(_file(dog_id))  # 반쯤 쓴 파일이 나가지 않게
+def _old_places(dog_id: str) -> list[Path]:
+    versions = range(VERSION - 1, OLDEST - 1, -1)
+    return [FOLDER / f"v{version}-{dog_id}.bin" for version in versions]
+
+
+def _bring(files: list[Path]) -> Path | None:
+    """폴더에 없는 파일을 S3에서 받아 폴더에 둔다. 다른 서버가 만들었거나 폴더가 비워진 강아지다"""
+    for file in files:
+        data = store.load(file.name)
+        if data:
+            _write(file, data)
+            return file
+    return None
+
+
+def _write(file: Path, data: bytes) -> None:
+    part = file.with_suffix(f".{uuid.uuid4().hex}.part")  # 둘이 같은 파일을 함께 받아도 섞이지 않게
+    part.write_bytes(data)
+    part.replace(file)  # 반쯤 쓴 파일이 나가지 않게
 
 
 def _someone_waits() -> bool:
@@ -164,8 +183,17 @@ def _make(job: Job) -> None:
             with stop_when(lambda: _must_stop(job)):
                 data = make_dog(job.photos, on_step, lambda: job.weight_kg)
             with lock:
-                if job.weight_kg == weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
-                    _save(job.ids, data)
+                ids = job.ids
+                if job.weight_kg != weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
+                    continue
+            on_step("save")
+            # 폴더에 두면 바로 "완성"이 된다. 그래서 S3에 다 올라간 다음에 둔다. S3가 안 되면 폴더에만 둔다
+            store.save([_file(dog_id).name for dog_id in ids], data)
+            on_step("done")
+            with lock:
+                if job.ids is ids:  # 올리는 동안에도 몸무게가 바뀔 수 있다
+                    for dog_id in ids:
+                        _write(_file(dog_id), data)
                     job.status = "done"
                     _log_time(job, steps)
     except Stopped:
@@ -196,7 +224,7 @@ def _clean() -> None:
         for dog_id in [k for k, job in jobs.items() if job.made < old and job.photos is None]:
             del jobs[dog_id]
     for file in FOLDER.glob("*.bin"):
-        if file.stat().st_mtime < now - KEEP_SECONDS:
+        if file.stat().st_mtime < now - KEEP_SECONDS and store.is_safe(file.name):
             file.unlink(missing_ok=True)
 
 
@@ -222,14 +250,16 @@ def work_on(job: Job) -> None:
 
 def _get_ready() -> None:
     """서버를 켤 때 AI를 미리 불러와, 첫 번째 사용자가 그만큼 더 기다리지 않게 한다. 그 사이에 온 부탁은 이어서 만든다"""
+    global is_broken
     try:
         from .read_photos import ready
 
         began = time.time()
         ready()
-        log.info("AI를 불러옴: %.0f초", time.time() - began)
+        log.info("AI를 불러옴: %.0f초 (%s)", time.time() - began, DEVICE)
     except Exception as error:  # 인터넷이 끊기는 등으로 못 불러오면 부탁을 받았을 때 다시 해 본다
         log.error("AI를 미리 불러오지 못함: %s", type(error).__name__)
+        is_broken = True
     is_ready.set()
 
 
@@ -245,6 +275,10 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     share_heap()
     FOLDER.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=_work, daemon=True).start()
+    if store.BUCKET:
+        threading.Thread(target=store.keep_sending, args=(FOLDER,), daemon=True).start()
+    if gpu:
+        threading.Thread(target=gpu.watch, daemon=True).start()
     yield
 
 
@@ -260,8 +294,16 @@ def _fail(status: int, reason: str) -> Response:
 @app.post("/look")
 def look_when_ready(body: LookRequest) -> Response:
     """비슷한 강아지 고르기(dog_look). 같은 서버에서 하면 두 일이 사진을 한 번만 읽고 답을 나눠 쓴다"""
+    if gpu and (answer := gpu.pass_on("/look", body.model_dump())):
+        return _pass(answer)
     is_ready.wait()
     return look(body)
+
+
+def _pass(answer: tuple[int, bytes, str]) -> Response:
+    """GPU 서버의 답을 화면에 그대로 준다"""
+    status, data, kind = answer
+    return Response(data, status, media_type=kind)
 
 
 def _is_busy() -> bool:
@@ -290,6 +332,8 @@ def read_early(body: Photo) -> Response:
     photo = open_photo(body.imageUrl)
     if photo is None:
         return _fail(422, "bad_photo")
+    if gpu and gpu.pass_on("/photos", body.model_dump()):
+        return Response(status_code=202)
     if early_room.acquire(blocking=False):
         early.submit(_read_early, photo)
     return Response(status_code=202)
@@ -301,6 +345,8 @@ def sticker(body: LookRequest) -> Response:
     photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
     if any(photo is None for photo in photos.values()):
         return _fail(422, "bad_photo")
+    if gpu and (answer := gpu.pass_on("/sticker", body.model_dump())):
+        return _pass(answer)
     is_ready.wait()
     try:
         from .sticker import make_sticker
@@ -323,6 +369,36 @@ def start(body: DogRequest) -> Response:
         return _fail(422, "bad_photo")
     dog_id = _id_of(body)
     without_weight = _id_of(body.model_copy(update={"weightKg": None}))
+    if dog_id not in jobs and not _file(dog_id).exists():
+        _bring([_file(dog_id)])  # 오래 걸릴 수 있어 lock을 잡기 전에 한다
+    if gpu:
+        is_here = _file(dog_id).exists() or _is_made_here(dog_id, without_weight)
+        if not is_here and gpu.make(dog_id, body.model_dump()):
+            with changed:
+                _leave(body.draftId)  # GPU 서버가 켜지기 전에 여기서 만들던 전 사진의 강아지
+            return JSONResponse({"id": dog_id}, status_code=202)
+        gpu.leave(body.draftId)
+    return _start_here(body, photos, dog_id, without_weight)
+
+
+def _is_made_here(*ids: str) -> bool:
+    """이 서버가 이미 만들고 있는지. 그러면 GPU 서버가 켜져도 옮기지 않고 끝까지 만든다"""
+    with lock:
+        return any(jobs[i].status in ("waiting", "working") for i in ids if i in jobs)
+
+
+def _take_back(given: dict) -> None:
+    """GPU 서버에 맡겼던 강아지를 여기서 처음부터 만든다. 이미 기다리던 사람이라 줄이 길어도 받는다"""
+    body = DogRequest.model_validate(given)
+    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
+    without_weight = _id_of(body.model_copy(update={"weightKg": None}))
+    _start_here(body, photos, _id_of(body), without_weight, is_new=False)
+
+
+def _start_here(
+    body: DogRequest, photos: dict, dog_id: str, without_weight: str, is_new: bool = True
+) -> Response:
+    """is_new: 줄이 길면 받지 않는다. 이미 받은 부탁이면 False"""
     with changed:
         job = jobs.get(dog_id)
         if job is None or job.status == "failed":
@@ -336,7 +412,7 @@ def start(body: DogRequest) -> Response:
             return JSONResponse({"id": dog_id}, status_code=202)
         if job is None:
             line = [other for other in waiting if other.is_early == body.isEarly]
-            if len(line) >= (MAX_EARLY if body.isEarly else MAX_WAITING):
+            if is_new and len(line) >= (MAX_EARLY if body.isEarly else MAX_WAITING):
                 return _fail(503, "busy")
             job = Job([dog_id], photos, body.weightKg, is_early=body.isEarly)
             waiting.append(job)
@@ -361,6 +437,8 @@ def leave_draft(draft_id: uuid.UUID) -> Response:
     """화면에서 사진을 바꾸거나 지웠다. 그 화면에서 고르던 사진으로 하던 일을 바로 멈춘다. 새 사진은 다시 보내온다"""
     with changed:
         _leave(draft_id.hex)
+    if gpu:
+        gpu.leave(draft_id.hex)
     return Response(status_code=204)
 
 
@@ -369,9 +447,14 @@ def status(dog_id: uuid.UUID) -> Response:
     # 화면은 열 때마다 이 주소로 먼저 묻는다. 서버를 껐다 켜도 다 만든 파일은 남아 있다
     if _use_file(dog_id.hex):
         return JSONResponse({"status": "done"})
+    if gpu and (progress := gpu.progress(dog_id.hex)):
+        return JSONResponse(progress)
     job = jobs.get(dog_id.hex)
     if job is None or job.status == "done":
-        if _old_file(dog_id.hex):  # 이것을 보여 주면서 새로 맡기면 된다
+        if _bring([_file(dog_id.hex)]):
+            return JSONResponse({"status": "done"})
+        # 전에 만든 것이라도 있으면 그것을 보여 주면서 새로 맡기면 된다
+        if _old_file(dog_id.hex) or _bring(_old_places(dog_id.hex)):
             return JSONResponse({"status": "old"})
         return _fail(404, "unknown")
     return JSONResponse({"status": job.status, "step": job.step, "failureReason": job.reason})
@@ -381,7 +464,7 @@ def status(dog_id: uuid.UUID) -> Response:
 def dog_bin(dog_id: uuid.UUID) -> Response:
     file = _file(dog_id.hex)
     if not file.exists():
-        file = _old_file(dog_id.hex)
+        file = _old_file(dog_id.hex) or _bring([file, *_old_places(dog_id.hex)])
     if file is None:
         return _fail(404, "unknown")
     return FileResponse(
@@ -392,8 +475,23 @@ def dog_bin(dog_id: uuid.UUID) -> Response:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict[str, str | int | bool | None]:
+    """version, isReady, device: GPU 서버의 것을 지금 서버가 보고 맡길지 정한다. commit: GPU 서버가 지금 서버를 보고 같은 코드로 맞춘다"""
+    return {
+        "status": "ok",
+        "version": VERSION,
+        "isReady": is_ready.is_set() and not is_broken,
+        "device": DEVICE,
+        "commit": os.environ.get("DOG_COMMIT") or None,
+        "isGpuServerUsed": bool(gpu and gpu.is_up),
+    }
+
+
+def _keep(dog_id: str, data: bytes) -> None:
+    _write(_file(dog_id), data)
+
+
+gpu = GpuServer(GPU_URL, VERSION, _take_back, _keep) if GPU_URL else None
 
 
 if __name__ == "__main__":

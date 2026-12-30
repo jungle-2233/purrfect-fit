@@ -19,7 +19,7 @@ const BEND = 0.22; // 버클의 끝이 가운데보다 내려가는 높이의 �
  *   atTurn 사진에 찍힌 자리(surface.js의 seek), 또는 on "back"(기본) | "belly", atCm [옆, 목솔기에서 아래] 또는 atShare [옆 cm, 아래로 간 몫 0~1. 배 쪽은 배 끝이 1],
  *   turnDeg 끈의 방향. 0 = 몸을 옆으로 두름, 90 = 목에서 밑단 쪽,
  *   widthCm 끈의 폭, lengthCm 끈의 길이(숫자, 또는 자리에서 양쪽으로 [뒤, 앞]) 또는 lengthShare 등 길이의 몇 배, color 끈의 색,
- *   buckles [{ kind "release"(기본) 눌러 푸는 버클 | "slide" 조절 고리, atCm 끈을 따라간 자리(또는 along 등 길이의 몇 배), color, metal, flip }],
+ *   buckles [{ kind "release"(기본) 눌러 푸는 버클 | "slide" 조절 고리 | "keeper" 겹친 끈을 잡는 띠, atCm 끈을 따라간 자리(또는 along 등 길이의 몇 배), color, metal, flip }],
  *   ends "sewn"(기본) 옷에 박은 끝 | "under" 옷 솔기 밑으로 들어간 끝 }
  */
 export function makeStraps(body, { surface, lens, thick }, straps) {
@@ -88,18 +88,18 @@ function settle(lay, goal) {
  * @param strap makeStraps의 끈 하나 + { spanM: [시작 u, 끝 u], liftM 면에서 띄울 높이, bare 끈은 이미 있고 버클만 달 때 true }
  */
 export function strapOn(ground, bind, strap) {
-  const { widthCm = 2, color = "#2b2b2e", buckles = [{}], spanM: [from, to], liftM = 0, ends = "sewn", bare = false, rib = RIB } = strap,
+  const { widthCm = 2, color = "#2b2b2e", buckles = [{}], spanM: [from, to], liftM = 0, ends = "sewn", bare = false, rib = RIB, print } = strap,
     w = widthCm / 100,
     { over, facing } = tighten(ground, from, to, w),
     made = [],
     seats = buckles.map((buckle) => {
       const { kind = "release", atCm = 0, flip = false } = buckle,
         u = atCm / 100,
-        half = (kind === "slide" ? SLIDE : RELEASE).half * w,
+        half = KINDS[kind].half * w,
         frame = seat(over, facing, u, half, w, liftM),
         way = flip ? -1 : 1,
         tools = makeSolids({ ...frame, along: frame.along.map((v) => v * way), across: frame.across.map((v) => v * way) }, bind);
-      (kind === "slide" ? slide : release)(tools, w, buckle, color);
+      KINDS[kind].make(tools, w, buckle, color);
       made.push(...tools.parts);
       return { u, half, frame, kind, way };
     });
@@ -111,7 +111,7 @@ export function strapOn(ground, bind, strap) {
       const d = Math.abs(u - u0),
         near = 1 - smooth(half, half + 0.6 * w, d);
       if (near <= 0) continue;
-      const rise = (kind === "slide" ? SLIDE : RELEASE).path(((u - u0) * way) / w) * w,
+      const rise = KINDS[kind].path(((u - u0) * way) / w) * w,
         q = move(frame.p, [frame.along, u - u0], [frame.across, v], [frame.out, rise + n - frame.bend * (u - u0) ** 2]);
       p = p.map((a, k) => mix(a, q[k], near));
     }
@@ -124,16 +124,17 @@ export function strapOn(ground, bind, strap) {
     .sort((a, b) => a[0] - b[0]);
   let start = from;
   for (const [a, b] of [...cuts, [to, to]]) {
-    if (a - start > RIB * 4) made.push(webbing(spot, bind, start, a, w, color, { sewn: ends === "sewn", from, to, layer: 0, rib }));
+    if (a - start > RIB * 4) made.push(webbing(spot, bind, start, a, w, color, { sewn: ends === "sewn", from, to, layer: 0, rib, print }));
     start = b;
   }
   // 버클에 꿰어 되돌아온 끈의 끝: 한 겹 더 놓이고 네모로 박혀 있다
   for (const { u, half, kind, way } of seats) {
+    if (kind === "keeper") continue;
     const long = Math.min(1.5 * w, 0.03),
       side = way * (kind === "slide" ? -1 : 1),
       [a, b] = [u + side * half * 0.96, u + side * (half + long)].sort((p, q) => p - q),
       free = a >= from + RIB && b <= to - RIB && seats.every((other) => other.u === u || Math.min(Math.abs(other.u - a), Math.abs(other.u - b)) > other.half);
-    if (free) made.push(webbing(spot, bind, a, b, w * 0.985, color, { layer: 1, tail: side, from, to }));
+    if (free) made.push(webbing(spot, bind, a, b, w * 0.985, color, { layer: 1, tail: side, from, to, print }));
   }
   return made;
 }
@@ -283,6 +284,18 @@ function slide({ frame, rod }, w, { color, metal }, strapColor) {
   frame([0, 0], [1.0 * w, 1.3 * w], [0.7 * w, 1.02 * w], w * 0.02, w * 0.02 + H, tint, { round: 0.14 * w, soft: H * 0.32 });
   rod([0, -0.56 * w, H * 0.45], [0, 0.56 * w, H * 0.45], H * 0.24, tint);
 }
+
+// 겹친 끈을 모아 잡는 납작한 띠. 끈은 그 밑을 지난다
+const KEEPER = { half: 0.24, path: () => 0 };
+function keeper({ slab }, w, { color }, strapColor) {
+  slab(roundRect(0, 0, 0.42 * w, 1.14 * w, 0.06 * w), 0, 0.0014 + w * 0.09, dye(color ?? strapColor), { soft: w * 0.05, crown: 0 });
+}
+
+const KINDS = {
+  release: { ...RELEASE, make: release },
+  slide: { ...SLIDE, make: slide },
+  keeper: { ...KEEPER, make: keeper },
+};
 
 /** 테두리를 반대쪽(side = -1)으로 뒤집는다. 도는 방향은 그대로 둔다 */
 const turned = (side, list) => (side > 0 ? list : list.toReversed().map(([u, v]) => [u, -v]));

@@ -1,0 +1,22 @@
+{
+  "productId": "1c1c7ad2-744b-5774-91b4-7c0ad28d7304",
+  "name": "도그아이 강아지 신발 미끄럼방지 생활방수 고고슈즈",
+  "color": "베이지",
+  "footwear": "gogo-beige",
+  "sizes": [
+    {
+      "sizeLabel": "S"
+    },
+    {
+      "sizeLabel": "M"
+    },
+    {
+      "sizeLabel": "L"
+    },
+    {
+      "sizeLabel": "XL"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}
