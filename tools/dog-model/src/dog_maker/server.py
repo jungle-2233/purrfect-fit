@@ -2,7 +2,7 @@
 
 한 마리에 수십 초 걸려서, 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다.
 사진을 고르는 동안에도 미리 만들어 둔다(isEarly). 확인을 누르고 기다리는 사람이 있으면 미리 만들기는 멈추고 비켜 준다.
-사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다. 다 만든 dog.bin만 폴더에 둔다.
+사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다. 다 만든 dog.bin만 폴더와 S3(store.py)에 둔다.
 """
 
 import os
@@ -13,7 +13,6 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 import hashlib
 import logging
-import tempfile
 import threading
 import time
 import uuid
@@ -33,6 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 from pydantic import Field
 
+from . import store
 from .memory import give_back, share_heap
 from .stopping import Stopped, stop_when
 
@@ -44,7 +44,7 @@ VERSION = 8  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다.
 OLDEST = 2  # 이때부터 만든 파일은 지금 화면에서도 보인다. dog.bin 형식을 바꾸면 VERSION과 맞춘다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
-FOLDER = Path(os.environ.get("DOG_MAKER_DIR") or Path(tempfile.gettempdir()) / "dog-maker")
+FOLDER = store.FOLDER
 
 log = logging.getLogger("uvicorn.error")
 
@@ -103,20 +103,34 @@ def _use_file(dog_id: str) -> bool:
         os.utime(_file(dog_id))
     except FileNotFoundError:
         return False
+    store.touch(_file(dog_id))
     return True
 
 
 def _old_file(dog_id: str) -> Path | None:
     """만드는 방법을 고치기 전에 만들어 둔 파일"""
-    files = (FOLDER / f"v{version}-{dog_id}.bin" for version in range(VERSION - 1, OLDEST - 1, -1))
-    return next((file for file in files if file.exists()), None)
+    return next((file for file in _old_places(dog_id) if file.exists()), None)
 
 
-def _save(ids: list[str], data: bytes) -> None:
-    for dog_id in ids:
-        part = _file(dog_id).with_suffix(".part")
-        part.write_bytes(data)
-        part.replace(_file(dog_id))  # 반쯤 쓴 파일이 나가지 않게
+def _old_places(dog_id: str) -> list[Path]:
+    versions = range(VERSION - 1, OLDEST - 1, -1)
+    return [FOLDER / f"v{version}-{dog_id}.bin" for version in versions]
+
+
+def _bring(files: list[Path]) -> Path | None:
+    """폴더에 없는 파일을 S3에서 받아 폴더에 둔다. 다른 서버가 만들었거나 폴더가 비워진 강아지다"""
+    for file in files:
+        data = store.load(file.name)
+        if data:
+            _write(file, data)
+            return file
+    return None
+
+
+def _write(file: Path, data: bytes) -> None:
+    part = file.with_suffix(f".{uuid.uuid4().hex}.part")  # 둘이 같은 파일을 함께 받아도 섞이지 않게
+    part.write_bytes(data)
+    part.replace(file)  # 반쯤 쓴 파일이 나가지 않게
 
 
 def _someone_waits() -> bool:
@@ -164,8 +178,17 @@ def _make(job: Job) -> None:
             with stop_when(lambda: _must_stop(job)):
                 data = make_dog(job.photos, on_step, lambda: job.weight_kg)
             with lock:
-                if job.weight_kg == weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
-                    _save(job.ids, data)
+                ids = job.ids
+                if job.weight_kg != weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
+                    continue
+            on_step("save")
+            # 폴더에 두면 바로 "완성"이 된다. 그래서 S3에 다 올라간 다음에 둔다. S3가 안 되면 폴더에만 둔다
+            store.save([_file(dog_id).name for dog_id in ids], data)
+            on_step("done")
+            with lock:
+                if job.ids is ids:  # 올리는 동안에도 몸무게가 바뀔 수 있다
+                    for dog_id in ids:
+                        _write(_file(dog_id), data)
                     job.status = "done"
                     _log_time(job, steps)
     except Stopped:
@@ -196,7 +219,7 @@ def _clean() -> None:
         for dog_id in [k for k, job in jobs.items() if job.made < old and job.photos is None]:
             del jobs[dog_id]
     for file in FOLDER.glob("*.bin"):
-        if file.stat().st_mtime < now - KEEP_SECONDS:
+        if file.stat().st_mtime < now - KEEP_SECONDS and store.is_safe(file.name):
             file.unlink(missing_ok=True)
 
 
@@ -245,6 +268,8 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     share_heap()
     FOLDER.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=_work, daemon=True).start()
+    if store.BUCKET:
+        threading.Thread(target=store.keep_sending, args=(FOLDER,), daemon=True).start()
     yield
 
 
@@ -323,6 +348,8 @@ def start(body: DogRequest) -> Response:
         return _fail(422, "bad_photo")
     dog_id = _id_of(body)
     without_weight = _id_of(body.model_copy(update={"weightKg": None}))
+    if dog_id not in jobs and not _file(dog_id).exists():
+        _bring([_file(dog_id)])  # 오래 걸릴 수 있어 lock을 잡기 전에 한다
     with changed:
         job = jobs.get(dog_id)
         if job is None or job.status == "failed":
@@ -371,7 +398,10 @@ def status(dog_id: uuid.UUID) -> Response:
         return JSONResponse({"status": "done"})
     job = jobs.get(dog_id.hex)
     if job is None or job.status == "done":
-        if _old_file(dog_id.hex):  # 이것을 보여 주면서 새로 맡기면 된다
+        if _bring([_file(dog_id.hex)]):
+            return JSONResponse({"status": "done"})
+        # 전에 만든 것이라도 있으면 그것을 보여 주면서 새로 맡기면 된다
+        if _old_file(dog_id.hex) or _bring(_old_places(dog_id.hex)):
             return JSONResponse({"status": "old"})
         return _fail(404, "unknown")
     return JSONResponse({"status": job.status, "step": job.step, "failureReason": job.reason})
@@ -381,7 +411,7 @@ def status(dog_id: uuid.UUID) -> Response:
 def dog_bin(dog_id: uuid.UUID) -> Response:
     file = _file(dog_id.hex)
     if not file.exists():
-        file = _old_file(dog_id.hex)
+        file = _old_file(dog_id.hex) or _bring([file, *_old_places(dog_id.hex)])
     if file is None:
         return _fail(404, "unknown")
     return FileResponse(

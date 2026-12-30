@@ -38,6 +38,12 @@
     },
     {
       "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::purrfect-fit-images-2233",
+      "Condition": { "StringLike": { "s3:prefix": "dogs/*" } }
+    },
+    {
+      "Effect": "Allow",
       "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
       "Resource": [
         "arn:aws:ssm:ap-northeast-2:계정번호:parameter/purrfect-fit",
@@ -139,6 +145,28 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 
 - `AWS_DEPLOY_ROLE_ARN`: `arn:aws:iam::계정번호:role/purrfect-fit-deploy`
 - `EC2_INSTANCE_ID`: `인스턴스ID`
+
+## 만든 3D 강아지를 S3에 두기
+
+3D 강아지 서버는 만든 파일을 자기 디스크(`dogs` 볼륨)와 S3의 `dogs/`에 함께 둡니다. 전에 만든 파일은 새 버전이 켜지면 저절로 S3로 복사하고, 디스크의 파일은 지우지 않습니다.
+
+1. EC2 역할 `purrfect-fit-server`에 `dogs/`를 읽고(`s3:GetObject`) 쓰는(`s3:PutObject`) 권한과 목록 보기(`s3:ListBucket`) 권한을 넣습니다. 위 인라인 정책에 들어 있습니다. 목록 보기가 없어도 돌아가지만, 없는 파일과 권한 없음이 로그에서 똑같이 403으로 보입니다.
+2. S3 → `purrfect-fit-images-2233` → **Management** → **Create lifecycle rule**
+   - 이름 `delete-old-dogs`, **Limit the scope**를 고르고 Prefix에 `dogs/`. 비워 두면 상품 사진까지 지워집니다
+   - **Expire current versions of objects** `90`일
+   - 버킷 버전 관리(Versioning)를 켰으면 **Permanently delete noncurrent versions of objects** `1`일도 넣습니다. 안 넣으면 지운 파일이 남아 요금이 계속 나옵니다
+   - 명령어(`put-bucket-lifecycle-configuration`)로 넣으면 이미 있던 규칙이 모두 지워지므로 콘솔에서 더합니다
+3. `dogs/`는 CloudFront에 연결하지 않습니다.
+4. 배포한 뒤 다 옮겨졌는지 서버에서 확인합니다. 디스크와 S3의 파일을 하나씩 내용까지 견주고, 아무것도 바꾸지 않습니다.
+
+```bash
+sudo docker exec purrfect-fit-server-dog-maker-1 python -m dog_maker.store
+sudo docker logs purrfect-fit-server-dog-maker-1 2>&1 | grep S3
+```
+
+**"모두 옮겨졌습니다"가 나오기 전에는 `dogs` 볼륨을 지우거나, 3D 강아지 서버를 다른 서버로 옮긴 뒤 이 서버를 끄지 않습니다.** 디스크에만 있는 강아지가 안 보이게 됩니다.
+
+강아지를 보면 하루에 한 번 저장 날짜를 새로 고치므로, 90일 동안 아무도 안 본 강아지만 지워집니다. 지워진 강아지는 화면을 열면 다시 만듭니다.
 
 ## 3D 옷 저절로 만들기 켜기
 
