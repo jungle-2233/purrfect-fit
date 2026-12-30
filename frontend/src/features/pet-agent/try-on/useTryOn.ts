@@ -94,6 +94,8 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: Shop
     colors: worn?.clothes ?? [],
     color: cloth?.color ?? null,
     verdict,
+    /** 직접 고른 사이즈. 고르기 전에는 null */
+    chosenSize: isWorn ? worn.chosenSize : null,
     /** 추천 사이즈 안내 */
     sizeText: fitting && sizeLabel && isWorn
       ? fittingText(fitting, sizeLabel, row?.chestCm, row?.previousChest)
@@ -108,7 +110,8 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: Shop
       dispatch({ type: "color", color });
       if (isWorn) pickWornOption({ color });
     },
-    pickSize(next: string) {
+    /** null이면 고르기 전으로 되돌려 판정을 따라간다 */
+    pickSize(next: string | null) {
       dispatch({ type: "size", sizeLabel: next });
       if (isWorn) pickWornOption({ sizeLabel: next });
     },
