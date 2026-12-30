@@ -48,8 +48,11 @@ function reasonOf(size: SizeVerdict, verdict: ProductSizeVerdict["verdict"]): st
   }).join(", ");
 }
 
-/** 입혀 본 옷의 판정을 글로 바꾼다. 판정이 없거나 모르면 null */
-export function sizeText(result: ProductSizeVerdict | null): SizeText | null {
+/**
+ * 입혀 본 옷의 판정을 글로 바꾼다. 판정이 없거나 모르면 null
+ * @param wornSize 지금 입은 사이즈. 맞는 사이즈가 없을 때 추천으로 보이지 않게 미리보기라고 적는다
+ */
+export function sizeText(result: ProductSizeVerdict | null, wornSize?: string | null): SizeText | null {
   if (!result) return null;
   const find = (sizeId: string | null) => result.sizes.find((size) => size.sizeId === sizeId);
   if (result.verdict === "fit") {
@@ -67,7 +70,7 @@ export function sizeText(result: ProductSizeVerdict | null): SizeText | null {
   const hasSlack = result.sizes.some((size) => PARTS.some(({ key }) => size[key].slackCm !== null));
   if (result.verdict === "unfit" && !hasSlack) { // 범위와 견주면 얼마나 벗어났는지는 모른다
     const reason = "판매자가 안내한 몸 치수 범위를 벗어나요";
-    return { title: "맞는 사이즈가 없어요", reason, short: `맞는 사이즈가 없어요. ${reason}` };
+    return { title: "맞는 사이즈가 없어요", reason, short: `${wornSize ? `${wornSize} 미리보기 · ` : ""}맞는 사이즈가 없어요. ${reason}` };
   }
   if (!closest || result.verdict === "unknown") return null;
   const reason = reasonOf(closest, result.verdict);
@@ -89,6 +92,8 @@ interface SizeNoteInput {
   /** 상품 정보를 받지 못했으면 undefined */
   product?: Detail;
   pet: string;
+  /** 지금 입은 사이즈 */
+  wornSize?: string;
   /** 3D 옷에 사이즈표가 없어 입은 크기를 짐작했는지 */
   isGuessed?: boolean;
 }
@@ -118,8 +123,8 @@ function notForSale(verdict: ProductSizeVerdict, { options }: Detail, pet: strin
 }
 
 /** 옷 카드의 사이즈 안내. 우리 아이 치수가 없어서 모르면 넣어야 할 치수를, 그 밖에는 문구를 준다. */
-export function sizeNote({ verdict, product, pet, isGuessed }: SizeNoteInput): { dogParts: string[] } | string | null {
-  const text = sizeText(verdict);
+export function sizeNote({ verdict, product, pet, wornSize, isGuessed }: SizeNoteInput): { dogParts: string[] } | string | null {
+  const text = sizeText(verdict, wornSize);
   if (text?.reason) return text.short;
   const isUnknown = verdict?.verdict === "unknown";
   if (product ? !product.sizes.length : isGuessed) return NO_CHART;

@@ -16,10 +16,19 @@ def new_rows():
 
 def test_harnesses_have_ranges_and_no_back():
     for row in parse_products(DATA.read_bytes()):
-        assert row.size_measure_type == "body"
         for size in row.sizes:
             assert size.neck_min_cm < size.neck_cm and size.chest_min_cm < size.chest_cm
             assert size.back_cm is None  # 끈의 길이를 강아지 등길이로 적지 않는다
+
+
+def test_only_harnesses_with_a_seller_body_guide_are_body():
+    # 꿀벌과 펫베오의 판매자 표에는 강아지 몸을 쟀다는 그림이나 글이 없다
+    rows = parse_products(DATA.read_bytes())
+    assert {row.name for row in rows if row.size_measure_type is None} == {
+        "펫볼루션 꿀벌 하네스",
+        "펫베오 워크윗 H형 하네스",
+    }
+    assert {row.size_measure_type for row in rows} == {"body", None}
 
 
 def test_adds_new_and_fills_only_empty_sizes(db):
@@ -43,6 +52,6 @@ def test_adds_new_and_fills_only_empty_sizes(db):
     small = next(size for size in sizes if size.size_label == "S")
     options = db.scalars(select(ProductOption).filter_by(product_id=product.id)).all()
     assert {o.name: o.size_id for o in options} == {"[품절] S": small.id, "색상만": None}
-    assert (product.name, product.price, product.size_measure_type) == ("그대로", 1, "body")
+    assert (product.name, product.price, product.size_measure_type) == ("그대로", 1, None)
 
     assert add_harnesses(db, rows) == (0, 0)  # 다시 실행해도 바뀌지 않는다
