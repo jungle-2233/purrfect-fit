@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { legPoint, reviewPoint, sizeConclusion, snackConclusion, summaryPoints } = await import("./productConclusion.ts");
+const { defaultSizeId, legPoint, reviewPoint, sizeConclusion, snackConclusion, summaryPoints } = await import("./productConclusion.ts");
 
 const dog = {
   petId: "d", name: "콩이", neckCm: 20, chestCm: 31, backCm: 24, allergyStatus: "has", allergies: ["닭"], unlistedAllergies: [],
@@ -38,6 +38,13 @@ test("추천 사이즈로 말하다가, 다른 사이즈를 고르면 그 사이
   const large = sizeConclusion(fit, item, dog, "l");
   assert.equal(large.title[1], "안 맞아요");
   assert.deepEqual(large.points, [{ tone: "warn", text: "가슴이 15cm 남아요", sub: "L 사이즈 기준" }]);
+});
+
+test("추천 사이즈나 애매한 옷의 가장 가까운 사이즈만 미리 골라 둔다", () => {
+  assert.equal(defaultSizeId(judged("fit", { recommendedSizeId: "s" })), "s");
+  assert.equal(defaultSizeId(judged("ambiguous", { closestSizeId: "m" })), "m");
+  assert.equal(defaultSizeId(judged("unfit", { closestSizeId: "l" })), null);
+  assert.equal(defaultSizeId(judged("unknown")), null);
 });
 
 test("맞는 사이즈가 없거나, 모르거나, 품절이면 맞는다고만 하지 않는다", () => {
