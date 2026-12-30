@@ -1,0 +1,16 @@
+{
+  "productId": "970eb74d-8c60-572d-92d7-e72e127ddd25",
+  "name": "바크독 벨루아 썬캡 모자",
+  "color": "벨루아카키",
+  "headwear": "bark-khaki",
+  "sizes": [
+    {
+      "sizeLabel": "M"
+    },
+    {
+      "sizeLabel": "L"
+    }
+  ],
+  "sizesGuessed": true,
+  "status": "ready"
+}
