@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 PERK = 9  # 이 각도나 품종 값에서 5도까지만 더 벌어진다
 SIDE = 6  # 눈이 하나만 보이는 사진은 거의 옆에서(64도 넘게) 찍은 것이다. 덜 돌아간 각도에 주는 벌점
 WIDE = 0.42  # 반폭은 길이의 이만큼까지
+# 둥글게 깎은 머리는 얼굴을 통째로 공으로 만든다. 안 깎은 강아지에 쓰면 다른 견종으로 보여서, 점수가 이만큼 더 높아야 믿는다.
+# 깎은 두 마리는 깎지 않은 이름보다 2.3 넘게 높았고, 안 깎은 두 마리는 2.3 넘게 낮았다
+TRIMMED = {"pomeranian with a short round haircut": 1.2}
 
 
 def trust(breeds, kg, k=5):
@@ -30,7 +33,7 @@ def trust(breeds, kg, k=5):
         else 0
     )
     return sorted(
-        [(n, s - far(n)) for n, s in breeds if not n.startswith("mixed")],
+        [(n, s - far(n) - TRIMMED.get(n, 0)) for n, s in breeds if not n.startswith("mixed")],
         key=lambda a: -a[1],
     )[:k]
 
@@ -84,7 +87,8 @@ def fit(job):
             rear = int(hx)
             while rear > 0 and mid[rear]:
                 rear -= 1
-            hang = (x < rear - 0.10 * g) & (y > back) & (y < back + 0.75 * H)
+            # 등 높이로 뻗은 꼬리는 처진 것이 아니다. 북슬한 꼬리는 윤곽이 끊겨 밑동만 남기도 한다
+            hang = (x < rear - 0.10 * g) & (y > back + 0.25 * H) & (y < back + H)
             a, b = up.sum() / H**2, hang.sum() / H**2
             over = float((x[up] > rear + 0.05 * g).mean()) if up.sum() > 5 else 0
             r.append((a, b, over))
@@ -209,7 +213,14 @@ def fit(job):
         )
         V["coat"] = {**co[int(np.argmax(cw))], "L": [l.tolist() for l in L]}
         V["label"] = names[0]
-        G = {"curl": "up", "plume": "up", "up": "up", "hang": "hang", "dock": "none"}
+        G = {
+            "curl": "up",
+            "plume": "up",
+            "up": "up",
+            "hang": "hang",
+            "level": "hang",
+            "dock": "none",
+        }
         if (
             seen
             and seen != "none"
@@ -795,9 +806,71 @@ def fit(job):
             cams[k] = c0[k] + x[nk + 6 * i : nk + 6 * i + 6] * xs[k]
         say(it, "cost", round(s.cost, 2), {k: len(sel[k]) for k in names}, round(time.time() - t0))
     F = {**base, **{k: float(v) for k, v in zip(KEYS, B0 + np.clip(x[:nk], -2.6, 2.6) * sg)}}
+
+    EARS = [KEYS.index(k) for k in ("el", "ew", "eo", "eb", "eh", "ey") if k in KEYS]
+
+    def ear_edge(k):
+        """사진 k의 윤곽에서 선 귀의 가장자리인 점들. 귀가 윤곽에 안 보이면 None"""
+        o, c = PH[k], cams[k]
+        S = 0.035 * o["sz"]
+        q = BD[k]
+        up = (R_(c) @ np.array([0, 0, -1.0]))[:2]
+        q = q[(q - np.mean([v for _, v in o["ev"]], 0)) @ (up / np.hypot(*up)) < -0.25 * o["sz"]]
+        if len(q) < 12:
+            return None
+        p, z = rays(c, q, o)
+        f = fold(p)
+        px = lambda d: d.min(1) * o["f"] / z[d.argmin(1)]
+        bare, ear = px(face_(f, 1.0)), px(B.ear_field(f) - HF[3])
+        t, n, _ = shape.trunk(f)
+        body = px(np.minimum(t, n) - np.mean(V["coat"]["L"][1]) * 0.45)
+        s = (ear < bare) & (ear < 14 * S) & (ear < body)
+        return (p[s], z, o["f"] / S / 1.3) if s.sum() >= 12 else None
+
+    def with_ears(e):
+        most = np.full(len(EARS), 2.6)
+        if B.kind in ("prick", "semi"):
+            most[:2] = 4.5  # 품종 표의 귀는 실제보다 작을 때가 많아 크기는 넓게 찾는다
+        v = dict(
+            zip([KEYS[i] for i in EARS], (B0[EARS] + np.clip(e, -most, most) * sg[EARS]).tolist())
+        )
+        B.set(**{**F, **v})
+        return v
+
+    def ears_off(e, edge):
+        """귀 값이 e일 때 윤곽의 귀 점들이 어긋난 정도"""
+        with_ears(e)
+        p, z, unit = edge
+        d = headsdf(p)
+        d = d.min(1) / z[d.argmin(1)] * unit
+        return np.sign(d) * np.sqrt(np.log1p(d * d))
+
+    # 선 귀의 길이와 벌어진 각도는 정면 사진에서만 바로 보인다. 옆모습까지 한꺼번에 맞춘 값은 어느 사진과도 안 맞는 가운데 값이라,
+    # 가장 정면인 사진 하나에 다시 맞춘다
+    aside = lambda k: abs(np.degrees(np.arctan2(R_(cams[k])[2, 0], R_(cams[k])[2, 1])))
+    facing = min(names, key=aside)
+    if B.EAR_UP and aside(facing) < 50 and (edge := ear_edge(facing)):
+        x0 = np.clip(x[EARS], -2.6, 2.6)
+        miss = lambda e: np.r_[
+            e * 0.35, ears_off(e, edge) * 6 / np.sqrt(len(edge[0])), 0.02 * (e - x0)
+        ]
+        ears = with_ears(least_squares(miss, x0, diff_step=0.03, max_nfev=10).x)
+        say(
+            "귀",
+            facing,
+            round(aside(facing)),
+            {k: (round(F[k], 3), round(v, 3)) for k, v in ears.items()},
+        )
+        if (
+            ears["el"] * ears["ew"] > 0.5 * F["el"] * F["ew"]
+        ):  # 귀를 뒤로 눕힌 사진이면 전의 값을 쓴다
+            F.update(ears)
+        B.set(**F)
     if B.FLAT and B.kind == "drop":
         F["eo"] = min(F["eo"], max(e["out"], PERK) + 5)
         F["ew"] = min(F["ew"], WIDE * F["el"])
+    # 위에서 가까이 찍거나 고개를 든 사진에서는 정수리가 눌려 보인다. 그대로 두면 머리가 납작해진다
+    F["sh"] = max(F["sh"], 0.93 - 0.4 * (0.93 - F["sh"]))
     V["face"] = F
     say("값", {k: (round(F[k], 4), round(float(z), 1)) for k, z in zip(KEYS, x[:nk])})
     return V, {

@@ -20,6 +20,7 @@ N = dict(
     er=0.0098,
     wr=0.0,
     fl=0.0,
+    pad=0.0,  # 윗입술이 코 밑으로 두툼하게 내려온 길이
 )
 F = {  # 얼굴 틀
     "flat": dict(
@@ -183,14 +184,14 @@ EAR = {  # 종류, 길이, 반폭, 기운 각도, 뿌리 x, z
     "rose": dict(type="rose", len=0.038, wid=0.0150, out=10, x=0.0400, z=0.3620),
 }
 B0 = dict(
-    wide=1.0, bone=1.0, muscle=1.0, tuck=0.9, chest=1.0, legs=1.02, head=1.10, rise=0.022, paw=1.0
+    wide=1.0, bone=1.0, muscle=1.0, tuck=0.55, chest=1.0, legs=1.02, head=1.10, rise=0.022, paw=1.0
 )
 BODY_ = {
     "toy": dict(bone=0.86, muscle=0.92, legs=0.80, head=1.16, rise=0.014, paw=0.84),
-    "cobby": dict(bone=1.12, muscle=1.05, wide=1.04, tuck=0.5, legs=0.82, head=1.14, rise=0.012),
+    "cobby": dict(bone=1.12, muscle=1.05, wide=1.04, tuck=0.3, legs=0.82, head=1.14, rise=0.012),
     "normal": dict(),
-    "square": dict(bone=1.02, legs=1.08, head=1.10, rise=0.026, tuck=0.85),
-    "athletic": dict(bone=1.02, muscle=1.08, legs=1.10, head=1.02, rise=0.026, tuck=1.05),
+    "square": dict(bone=1.02, legs=1.08, head=1.10, rise=0.026, tuck=0.5),
+    "athletic": dict(bone=1.02, muscle=1.08, legs=1.10, head=1.02, rise=0.026, tuck=0.7),
     "big": dict(
         neck=(0.0445, 0.0375),
         throat=(0.0395, 0.0325),
@@ -200,7 +201,7 @@ BODY_ = {
         legs=1.05,
         head=1.02,
         rise=0.022,
-        tuck=0.75,
+        tuck=0.45,
     ),
     "giant": dict(
         neck=(0.0460, 0.0390),
@@ -211,7 +212,7 @@ BODY_ = {
         legs=1.08,
         head=1.04,
         rise=0.020,
-        tuck=0.6,
+        tuck=0.35,
     ),
     "sight": dict(
         bone=0.92,
@@ -227,7 +228,7 @@ BODY_ = {
         throat=(0.0315, 0.0260),
     ),
     "low": dict(
-        bone=1.16, muscle=1.0, wide=1.02, legs=0.56, head=1.10, rise=0.018, tuck=0.5, chest=1.10
+        bone=1.16, muscle=1.0, wide=1.02, legs=0.56, head=1.10, rise=0.018, tuck=0.1, chest=1.10
     ),
     "bully": dict(
         bone=1.30,
@@ -236,7 +237,7 @@ BODY_ = {
         legs=0.84,
         head=1.22,
         rise=0.006,
-        tuck=0.7,
+        tuck=0.45,
         chest=1.15,
         thigh=1.05,
         neck=(0.0475, 0.0400),
@@ -344,7 +345,7 @@ E(
     "cobby",
     "smooth",
     (37, 50, 27, 7.5),
-    dict(wr=1.0, er=0.0112),
+    dict(wr=1.0, er=0.0112, pad=0.012, fl=0.009),
     dict(len=0.036),
     dict(legs=0.72, bone=1.24, chest=1.1),
 )
@@ -356,7 +357,7 @@ E(
     "bully",
     "smooth",
     (38, 56, 30, 11),
-    dict(ny=-0.2490, wr=0.20, mw=1.62, md=1.45, sw=1.14, ex=0.0305, cw=1.45),
+    dict(ny=-0.2490, wr=0.50, pad=0.025, fl=0.013, mw=1.62, md=1.45, sw=1.14, ex=0.0305, cw=1.45),
     {},
     dict(legs=0.78),
 )
@@ -368,7 +369,18 @@ E(
     "bully",
     "smooth",
     (50, 74, 38, 23),
-    dict(ny=-0.2500, wr=0.55, mw=1.62, md=1.45, sw=1.16, ex=0.0300, er=0.0094, cw=1.7),
+    dict(
+        ny=-0.2500,
+        wr=0.85,
+        pad=0.027,
+        fl=0.015,
+        mw=1.62,
+        md=1.45,
+        sw=1.16,
+        ex=0.0300,
+        er=0.0094,
+        cw=1.7,
+    ),
     {},
     dict(legs=0.70, wide=1.18, bone=1.42),
 )
@@ -380,7 +392,7 @@ E(
     "square",
     "smooth",
     (32, 48, 32, 8.5),
-    dict(ny=-0.2530, mw=1.22, sw=1.10, er=0.0118),
+    dict(ny=-0.2530, mw=1.22, sw=1.10, er=0.0118, pad=0.009, fl=0.006),
     dict(len=0.050),
     dict(legs=0.98, head=1.12),
 )
@@ -482,7 +494,7 @@ E(
     "athletic",
     "smooth",
     (46, 76, 55, 30),
-    dict(wr=0.3),
+    dict(wr=0.40, pad=0.010),
     dict(len=0.050),
 )
 E(
@@ -493,7 +505,7 @@ E(
     "giant",
     "smooth",
     (64, 92, 66, 52),
-    dict(ny=-0.2720, wr=0.35, mw=1.45),
+    dict(ny=-0.2720, wr=0.60, mw=1.45, pad=0.009),
     {},
     dict(head=1.14),
 )
@@ -505,7 +517,7 @@ E(
     "athletic",
     "smooth",
     (42, 68, 42, 20),
-    dict(ny=-0.2740, mw=1.18, md=1.05, cw=1.65, sw=1.12),
+    dict(ny=-0.2740, mw=1.18, md=1.05, cw=1.65, sw=1.12, pad=0.004),
     {},
     dict(muscle=1.24, wide=1.08, legs=0.96, head=1.12),
 )
@@ -586,7 +598,7 @@ E(
     dict(cw=1.1),
     {},
     dict(legs=0.76, head=1.20),
-    {4: 0.034, 6: 0.020},
+    {4: 0.034, 6: 0.012},
 )
 E(
     ["pomeranian with a short round haircut"],
@@ -663,7 +675,30 @@ E(
     dict(ny=-0.2980, er=0.0092),
 )
 E(
-    ["chinese crested dog", "mexican hairless dog", "peruvian inca orchid"],
+    ["chinese crested dog"],  # 몸은 맨살이고 머리, 귀, 발, 꼬리에만 긴 털이 있다
+    "long",
+    "big prick",
+    "hang .9 .7",
+    "athletic",
+    "long",
+    (25, 40, 32, 5),
+    dict(ny=-0.2880),
+    {},
+    dict(bone=0.9),
+    {
+        0: 0.004,
+        1: 0.016,
+        2: [0.030, 0.012, 0.004],
+        3: 0.018,
+        4: 0.055,
+        5: 0.004,
+        6: 0.006,
+        7: 0.045,
+        8: 0.060,
+    },
+)
+E(
+    ["mexican hairless dog", "peruvian inca orchid"],
     "long",
     "big prick",
     "hang .9 .7",
@@ -1156,13 +1191,14 @@ E(
     ["golden retriever", "flat coated retriever", "nova scotia duck tolling retriever"],
     "lab",
     "drop",
-    "hang 1.05 1.1",
+    "level 1 1.1",
     "athletic",
     "feather",
     (46, 76, 58, 30),
     dict(mw=1.10),
-    dict(len=0.066),
+    dict(len=0.053),
     dict(bone=1.08),
+    {1: 0.0480, 7: 0.0200},
 )
 E(
     ["chesapeake bay retriever"],
@@ -1212,7 +1248,7 @@ E(
     ["irish setter", "english setter", "gordon setter"],
     "long",
     "hound",
-    "hang 1",
+    "level 1",
     "athletic",
     "feather",
     (42, 72, 60, 27),
@@ -1287,7 +1323,7 @@ E(
     "giant",
     "smooth",
     (58, 86, 66, 45),
-    dict(ny=-0.3040, md=1.5, mw=1.2, wr=0.35),
+    dict(ny=-0.3040, md=1.5, mw=1.2, wr=0.70),
     dict(len=0.120, z=0.3380),
 )
 E(
@@ -1300,7 +1336,7 @@ E(
     (34, 64, 56, 18),
 )
 E(
-    ["borzoi", "saluki", "afghan hound"],
+    ["saluki"],  # 몸 털은 짧고 귀, 다리 뒤, 꼬리에만 긴 털이 있다
     "needle",
     "drop",
     "hang 1.05 .8",
@@ -1310,7 +1346,43 @@ E(
     {},
     {},
     {},
-    {0: 0.026, 1: 0.036, 4: 0.008},
+    {0: 0.014, 1: 0.020, 4: 0.008},
+)
+E(
+    ["borzoi"],
+    "needle",
+    "rose",
+    "hang 1.05 .8",
+    "sight",
+    "silky",
+    (36, 72, 62, 26),
+    {},
+    {},
+    {},
+    {0: 0.026, 1: 0.036, 4: 0.008, 7: 0.012},
+)
+E(
+    ["afghan hound"],  # 정수리, 귀, 다리까지 비단 같은 긴 털이고 주둥이와 꼬리만 짧다
+    "needle",
+    "drop",
+    "hang 1.05 .7",
+    "sight",
+    "long",
+    (36, 72, 62, 26),
+    {},
+    {},
+    {},
+    {
+        0: 0.055,
+        1: 0.060,
+        2: [0.045, 0.050, 0.060],
+        3: 0.024,
+        4: 0.048,
+        5: 0.004,
+        6: 0.006,
+        7: 0.075,
+        8: 0.022,
+    },
 )
 E(
     ["irish wolfhound", "scottish deerhound"],
@@ -1459,7 +1531,7 @@ E(
     "big",
     "smooth",
     (46, 72, 48, 23),
-    dict(ny=-0.2740, wr=1.0, mw=1.5, md=1.35, er=0.0078),
+    dict(ny=-0.2740, wr=1.0, mw=1.5, md=1.35, er=0.0078, pad=0.010),
     dict(len=0.024),
 )
 E(["mixed breed dog with drop ears"], "mid", "drop", "hang .9", "normal", "short", (32, 50, 38, 10))
@@ -1553,6 +1625,9 @@ PATTERNED = {
     "brittany spaniel",
 }
 assert PATTERNED <= set(T), PATTERNED - set(T)
+# 옅은 몸에 얼굴과 귀만 검은 품종
+BLACK_EARS = {"pug", "bullmastiff"}
+assert BLACK_EARS <= set(T), BLACK_EARS - set(T)
 # 등이나 어깨가 검은 것이 흔한 품종. 사진 속 몸의 아주 어두운 곳을 그늘이 아니라 털 색으로 본다
 DARK_BACK = {
     "beagle",

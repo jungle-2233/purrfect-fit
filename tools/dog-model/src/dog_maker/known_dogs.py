@@ -70,6 +70,11 @@ def common(root, parts, own, usual):
     return moved
 
 
+def usual(root, parts):
+    """이 강아지의 털 자리를 보통 크기 강아지 몸에서의 자리로"""
+    return common(root, parts, boxes(root, parts), _known()["boxes"])
+
+
 def choose(photos):
     """사진과 가장 닮은 강아지들의 칸(참·거짓). photos: 사진마다 [돌린 것마다 칸들의 특징(short)]"""
     known = _known()
@@ -96,6 +101,6 @@ def places(use, root, normal, parts):
     root, normal, parts: 이 강아지 털의 자리, 방향, 부위"""
     known = _known()
     few = np.random.default_rng(0).permutation(len(root))[:FEW]
-    at = common(root[few], parts[few], boxes(root, parts), known["boxes"])
+    at = usual(root, parts)[few]
     tree = cKDTree(_place(at, normal[few], parts[few]).astype(np.float32))
     return few[tree.query(known["place"][use], workers=CORES)[1]]

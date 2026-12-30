@@ -52,6 +52,10 @@ TAILS = {  # 꼬리 관절 5개 (y, z), 굵기 5개
         ((0.160, 0.262), (0.190, 0.248), (0.207, 0.212), (0.214, 0.170), (0.226, 0.130)),
         (0.0125, 0.0108, 0.0092, 0.0074, 0.0045),
     ),
+    "level": (  # 등 높이로 뻗어 밑으로 긴 털이 늘어진 꼬리(골든 리트리버, 세터)
+        ((0.160, 0.264), (0.192, 0.264), (0.222, 0.255), (0.250, 0.239), (0.274, 0.218)),
+        (0.0125, 0.0108, 0.0092, 0.0074, 0.0045),
+    ),
     "dock": (
         ((0.158, 0.262), (0.172, 0.270), (0.181, 0.277), (0.188, 0.284), (0.193, 0.290)),
         (0.0130, 0.0125, 0.0118, 0.0108, 0.0085),
@@ -296,25 +300,28 @@ class Any(Mix):
                 {
                     **K["wool"],
                     "head": dict(
-                        amp=0.0072,
-                        lam=0.020,
+                        amp=0.0068,
+                        lam=0.018,
                         rough=1.0,
                         loft=1.0,
-                        mid=0.0084,
-                        big=0.017,
-                        swirl=1.1,
-                        t1=0.30,
-                        t2=0.86,
+                        mid=0.0070,
+                        big=0.013,
+                        swirl=0.2,
+                        t1=0.12,
+                        t2=0.70,
                     ),
                     "body": {
                         **K["wool"]["body"],
                         "amp": 0.0060,
-                        "lam": 0.020,
-                        "t2": 0.78,
-                        "swirl": 0.8,
+                        "lam": 0.016,
+                        "mid": 0.0060,
+                        "big": 0.011,
+                        "t1": 0.06,
+                        "t2": 0.56,
+                        "swirl": 0.05,  # 크면 털이 가마처럼 갈라져 뿌리가 거뭇하게 드러난다
                     },
                     "ear": dict(
-                        amp=0.0070, lam=0.020, loft=1.0, mid=0.0084, swirl=0.8, t1=0.30, t2=0.84
+                        amp=0.0066, lam=0.018, loft=1.0, mid=0.0070, swirl=0.2, t1=0.14, t2=0.72
                     ),
                 }
                 if c.get("tight")
@@ -405,6 +412,7 @@ class Any(Mix):
             h = one(4) * 0.51 * B.CF
             B.BALL = c.get("ball") or (h, h)
             B.trim = B.ball
+            B.APART, B.HANG, B.HANG_LOW = c.get("ears") or (0.0, 0.0, 0.0)
             c = {
                 **c,
                 "L": [
@@ -420,7 +428,10 @@ class Any(Mix):
             lay[5], lay[6] = 0.0130, 0.0200
             br = B.FUR["L"]
             B.FUR["L"] = (*br[:5], max(br[5], 0.0220), max(br[6], 0.040), *br[7:])
-            lay[7] = max(B.BALL) * 0.90 if B.PUFF else lay[7]
+            lay[7] = max(*B.BALL, B.HANG) * 0.90 if B.PUFF else lay[7]
+            if B.HANG:
+                long = np.maximum(np.array(B.FUR["L"][7], float), B.HANG * 1.15)
+                B.FUR["L"] = (*B.FUR["L"][:7], long, *B.FUR["L"][8:])
             B.FUR["layer"] = tuple(
                 lay
             )  # 머리털을 겹겹이 쌓아 둥근 겉면을 털 옆면으로 덮는다(끝만 보이면 지푸라기 같다)
@@ -451,7 +462,8 @@ class Any(Mix):
         )
         P["eh"] += 0.030 * (P["sh"] - 1)
         h = at(ny, (0.0205, 0.0190, 0.0186, 0.0250, 0.0275)) - 0.009 * (1 - md)
-        mz = nz - h
+        pad = P.get("pad", 0.0)
+        mz = nz - h - 0.55 * pad
         half = at(ny, (0.058, 0.037, 0.0290, 0.0260, 0.0215))
         B.MOUTH = (
             (0, ny + at(ny, (0.052, 0.032, 0.0235, 0.0215, 0.0125)), mz),
@@ -502,6 +514,8 @@ class Any(Mix):
         fl = P.get("fl", 0.0)
         B.HUSH = 0.0 if B.style == "smooth" and fl < 0.004 else 0.9 - 0.5 * B.jowl()
         B.fold = B.crease if P["wr"] > 0.05 else None
+        # 목과 어깨의 주름은 짧은 털에서만 보인다
+        B.body = B.rolls if P["wr"] > 0.30 and B.style == "smooth" else None
         B.LIP = (0.0004, 0.0018) if B.ROUND or B.style in ("long", "curly") else (0.0010, 0.0030)
         return B.ears(P)
 
@@ -545,7 +559,7 @@ class Any(Mix):
             B.earSwing = 0.22
         elif k == "button":
             B.EAR_FACE = (-0.35, 0.55, -0.75)
-            B.EAR_TIP = tuple(V(*B.EAR_AT) + nrm(V(0.52 + 0.3 * np.sin(a), -0.62, -0.62)) * L)
+            B.EAR_TIP = tuple(V(*B.EAR_AT) + nrm(V(0.40 + 0.3 * np.sin(a), -0.55, -0.78)) * L)
             B.earSwing = 0.25
         elif k == "rose":
             B.EAR_FACE = (0.80, 0.20, 0.45)
@@ -714,6 +728,7 @@ class Any(Mix):
             )
         L = lerp
         kc = kx**0.6
+        pad = P.get("pad", 0.0)
         m = (
             0.5
             * (1 + kc)
@@ -728,8 +743,12 @@ class Any(Mix):
         m = B.lips(
             m,
             p,
-            (L(0.0100, 0.0118, b) * mw * kl, ny + L(0.0140, 0.0122, b), nz - L(0.0115, 0.0183, b)),
-            (0.0130 * mw * kl, L(0.0165, 0.0130, b), 0.0122 * md),
+            (
+                L(0.0100, 0.0118, b) * mw * kl,
+                ny + L(0.0140, 0.0122, b),
+                nz - L(0.0115, 0.0183, b) - 0.42 * pad,
+            ),
+            (0.0130 * mw * kl, L(0.0165, 0.0130, b), 0.0122 * md + 0.50 * pad),
         )
         m = smin(
             m,
@@ -738,12 +757,12 @@ class Any(Mix):
                 (
                     L(0.0170, 0.0200, b) * mw * kx,
                     L(-0.240 + dy * 0.5, -0.229, b),
-                    nz - L(0.0050, 0.0135, b),
+                    nz - L(0.0050, 0.0135, b) - 0.60 * pad,
                 ),
                 (
-                    L(0.0130, 0.0110, b) * mw * kx,
+                    L(0.0130, 0.0110, b) * mw * kx + 0.10 * pad,
                     L(0.026 - dy * 0.25, 0.017, b),
-                    L(0.0130, 0.0120, b) * md,
+                    L(0.0130, 0.0120, b) * md + 0.62 * pad,
                 ),
             ),
             0.01,
@@ -818,6 +837,30 @@ class Any(Mix):
             * step(B.EYE_R + 0.0020, B.EYE_R + 0.0060, np.linalg.norm(p - B.EYE, axis=-1))
         )
 
+    def rolls(B, p):
+        """목을 두르고 어깨로 넘어가는 주름의 골(깊이 m). 미리 만든 퍼그와 같다"""
+        return min(1.15 * B.P["wr"], 1.0) * PUG.body(p)
+
+    def furrow(B, c):
+        """주름의 골에 지는 어두운 줄의 세기(0~1). 살을 파기만 하면 털에 덮여 주름이 안 보인다"""
+        out = np.zeros(c.m, np.float32)
+        much = min(1.1 * B.P["wr"], 1.0)
+        if B.fold:
+            deep = B.fold(c.q, np.zeros(c.m, np.float32)) / (0.0018 * much)
+            out = 0.62 * much * np.clip(deep, 0, 1) * c.hd
+        if B.body:
+            out = np.maximum(
+                out, 0.40 * much**0.5 * np.clip(B.body(c.p) / 0.0026, 0, 1) * (1 - c.hd)
+            )
+        return out
+
+    def ear_puff(B, q):
+        """머리에서 따로 늘어진 귀털의 둥근 겉면(푸들). B.HANG: 머리 살에서 귀 끝까지 옆으로 나온 만큼"""
+        w = 0.021 + 0.15 * B.HANG
+        out = 0.0450 * B.P["sw"] + B.HANG
+        low = 0.013 * B.HANG_LOW
+        return ell(q, (out - w, -0.176, 0.3180 - low), (w, 0.036, 0.0480 + low))
+
     def ball(B, C, q):
         """둥글게 깎은 머리와 다리: 머리뼈 겉에서 머리털 길이만큼 떨어진 둥근 겉면 밖은 자른다"""
         a, b = B.BALL
@@ -860,9 +903,10 @@ class Any(Mix):
             hb = B.FUR["L"][0] * 0.52
             body = sdf(q.reshape(-1, 3)).reshape(q.shape[:-1]) - hb
             g = np.where((C.body > 0.5)[:, None], body, np.where((C.leg > 0.6)[:, None], g, -1))
-            return np.where(
-                (C.hd > 0.5)[:, None], e, np.where((C.ear > 0.5)[:, None], e - 0.003, g)
-            )
+            ear = e - 0.003
+            if B.APART:
+                ear = ear * (1 - B.APART) + np.minimum(B.ear_puff(q), ear + 0.006) * B.APART
+            return np.where((C.hd > 0.5)[:, None], e, np.where((C.ear > 0.5)[:, None], ear, g))
         return np.where(
             (C.hd > 0.5)[:, None],
             e,
@@ -1049,7 +1093,13 @@ class Any(Mix):
             0.024, 0.036, np.float32(np.mean(B.FUR["L"][0]))
         )  # 말라뮤트처럼 속털이 두꺼운 긴 겹털
         waist = shag * c.body * step(0.35, -0.35, c.n[:, 2]) * step(-0.060, 0.010, c.y)
-        L = L * (1 - 0.25 * belly * (np.mean(B.FUR["L"][0]) > 0.02) * (1 - shag))
+        feather = B.style in ("long", "wavy")  # 골든 리트리버처럼 가슴 밑과 배에 늘어진 장식 털
+        under = step(0.15, -0.55, c.n[:, 2]) * c.body
+        L = L * np.where(
+            feather,
+            1 + 0.45 * under,
+            1 - 0.25 * belly * (np.mean(B.FUR["L"][0]) > 0.02) * (1 - shag),
+        )
         L = (
             L
             * (1 - 0.62 * step(0.0065, 0.0005, c.dn - 0.013))

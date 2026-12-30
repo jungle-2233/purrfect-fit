@@ -9,7 +9,7 @@ from scipy import ndimage as nd
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from . import known_dogs, white
+from . import known_dogs, like_photo, white
 from .breeds import Ctx
 from .cam import Ro, fit_body, proj, turn
 from .cutout import crop, crop_mask
@@ -17,7 +17,7 @@ from .dino import CELL
 from .memory import in_pieces
 from .shape import CORES, PARTS, V, along_tail, eye_gap, fold, nrm, step, weights
 from .stopping import Stopped
-from .table import BLUE_EYED, DARK_BACK, PATTERNED
+from .table import BLACK_EARS, BLUE_EYED, DARK_BACK, PATTERNED
 
 log = logging.getLogger(__name__)
 V_ = V
@@ -515,6 +515,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
 
     SM = V["coat"]["type"] == "smooth"
     WQ, CR = tone(job)
+    raw = C.copy()  # 고치기 전의 사진 색. 다 칠한 뒤 이 색에 맞춘다
     # 고개: 사진에서 얼굴을 얼마나 내려다보고 찍었는지. 서 있는 3D도 고개를 그만큼 숙여(들어), 화면에서 처음 보는 얼굴이 사진 속 얼굴과 같게 한다
     el = []
     for k, c in C_.items():
@@ -1320,6 +1321,9 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
         clear = (1 - ON[c]) * step(0.50, 0.70, sc_.astype(np.float32))
         near = 0.22 * nearness(u[s], PX[k], 0.25 * sz) - near
         AT[np.ix_(s, c)] = a * near * part_ * PM[s][:, [0, 2, 3]].sum(1, keepdims=True) * clear
+    # 털과 사진의 칸이 온몸 11곳 가운데 어디인지
+    ZH = like_photo.zones(known_dogs.usual(rt, w), G[:, 2], w)
+    ZP = like_photo.photo_zones(ZH[ID], S_, Wn, YX)
     # 3. 몸 색
 
     def face_ratio(k, c):
@@ -1424,6 +1428,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
             C[c] = C[c] * np.exp(
                 w_ * np.log(np.clip(goal / np.maximum(C[c], 0.35 * lt), 1.0, 5.0)) * 0.85
             )
+    C = like_photo.same_photos(C, ZP * (ON < 0.5)[:, None], Wn)
     Cl = np.log(np.clip(C, 0.004, 1.0))
     bk = S_.argmax(0)
     GP = PM[bk]
@@ -1438,6 +1443,7 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     br = [(b_, v) for b_, v in job.read["breeds"] if not b_.startswith("mixed")][:5]
     w_ = np.exp(0.55 * (np.array([v for _, v in br]) - br[0][1]))
     DB = float(w_ @ np.array([b_ in DARK_BACK for b_, _ in br]) / w_.sum())
+    black_ears = float(w_ @ np.array([b_ in BLACK_EARS for b_, _ in br]) / w_.sum())
     # 빛은 위에서 와서 등처럼 위를 보는 자리에는 그늘이 안 진다. 거기까지 이어진 검은 곳은 품종과 상관없이 검은 털이다
     FUR = np.zeros(len(Wn))
     nz = G[ID[bk]][:, 2]
@@ -2077,6 +2083,35 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     nz = (0.90 * rn.normal(0, 1, len(sd_))[i] + 0.42 * rn.normal(0, 1, len(mid))).clip(-2.2, 2.2)
     am_ = am_ * QD * (1 - 0.6 * wl[:, 0])  # 흰 털의 어두운 가닥은 털색이 아니라 그늘이다
     full = np.clip(full * np.exp(am_ * nz - am_**2 * 0.5)[:, None], 0.004, 1.0)
+    face = {
+        k: (0.1, 0.35, 1.0)[min(len(p["pt"]["eyes"] or []), 2)]
+        for k, p in job.read["photos"].items()
+    }
+    shade_, one_, plain = (np.float32(job.read[k]) for k in ("shade", "one", "neutral"))
+    plain = step(0.50, 0.80, plain) * step(
+        0.50, 0.58, shade_
+    )  # 어두운 곳에서 찍힌 흰 강아지는 크림색처럼 어두워도 색기가 없다
+    full = like_photo.black_ears(full, root, ZH, black_ears)
+    full = like_photo.fix_colors(
+        full,
+        glow(b, full, an),
+        sheen(b, pos),
+        root,
+        G,
+        ZH,
+        (raw, ZP, Wn, face),
+        float(step(-1.5, 0.8, np.float32(WQ))),
+        float(max(step(0.60, 0.66, shade_), plain) * step(0.85, 0.94, one_)),
+        float(
+            step(0.63, 0.58, shade_)
+            * step(0.40, 0.48, shade_)
+            * step(0.90, 0.97, one_)
+            * (1 - plain)
+        ),
+        float(step(0.60, 0.50, shade_) * step(0.88, 0.96, one_) * (1 - plain)),
+    )
+    # 주름의 골은 털끼리 빛을 주고받아 회색이 아니라 짙은 갈색으로 어두워진다
+    full = full * (1 - B.furrow(Ctx(B, rt, G))[:, None] * np.array([0.75, 1.0, 1.23]))
     lr = only(P_["muzzle"] > 0.3, B.lip_rim)[:, None]
     full = full * (1 - 0.72 * lr) + 0.004 * lr  # 처진 윗입술의 어두운 끝선
     say(
@@ -2089,6 +2124,11 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     c4 = b.arr("col").reshape(-1, 4).copy()
     c4[:, :3] = np.clip(np.sqrt(full) * 255 + 0.5, 0, 255)
     b.put("col", c4)
+    r4 = b.arr("root").reshape(-1, 4).copy()
+    bound = {"smooth": (0.9, 1.15), "curly": (0.65, 1.3)}.get(V["coat"]["type"], (0.45, 1.6))
+    longer = like_photo.fluff(b, root, pos, ZH, ZP, Wn, job.found, bound)
+    r4[:, 3] = np.clip(r4[:, 3] * longer, 0, 65535)
+    b.put("root", r4)
     pt = b.arr("pts").reshape(len(ao), -1)
     b.put(
         "pts", (pt & 0x7FFFFFF) | (np.clip(np.round(an / 0.62 * 31), 0, 31).astype(np.uint32) << 27)
@@ -2129,8 +2169,8 @@ def paint(job, V, C_, B, b, fur, seen, shaded):
     ec_ = full[i[ie]].mean(1)
     sc[ie, :3] = np.clip(
         np.sqrt(
-            (ec_ * 0.95 + pk * (0.10 + 0.90 * (ec_ @ LUM))[:, None] * 0.32)
-            * (1 + 0.35 * step(0.35, 0.75, ec_ @ LUM))[:, None]
+            (ec_ * 0.95 + pk * (0.10 + 0.90 * (ec_ @ LUM))[:, None] * 0.16)
+            * (1 + 0.10 * step(0.35, 0.75, ec_ @ LUM))[:, None]
         )
         * 255,
         0,

@@ -71,8 +71,14 @@ def table(o, ymax=50, off=0.012, far=0.055):
             v = [x for x in v if x < far]
             t.append(min(v) if v else np.nan)
             two.append(len(v) == 2)  # far보다 먼 것은 얼굴 둘레 털이 아니라 몸이다
-        for j in range(4):  # 한쪽만 보이는데 바로 아래보다 훨씬 두꺼우면 뒤의 몸이나 꼬리다
-            if not two[j] and t[j + 1] > 0 and t[j] > 1.3 * t[j + 1]:
+        for j in (3, 2, 1, 0):  # 한쪽만 보이는데 그 아래보다 훨씬 두꺼우면 뒤의 몸이나 꼬리다
+            low = next((v for v in t[j + 1 :] if np.isfinite(v)), np.nan)
+            next_to = np.isfinite(t[j + 1]) or (j > 0 and np.isfinite(t[j - 1]))
+            many = 1.3 if low == t[j + 1] else 2.0
+            if (not two[j] and t[j] > many * max(low, 0.004)) or (
+                not next_to
+                and t[j] > 3 * max(low, 0.004)  # 위아래와 이어지지 않고 홀로 두꺼운 곳은 귀다
+            ):
                 t[j] = np.nan
         r.append(t)
     return np.array(r) if r else np.full((1, len(SEC)), np.nan)
@@ -258,6 +264,17 @@ def refine(job, V, C):
                 if np.isfinite(h)
                 else None
             )
+            c["ears"] = None
+            crown, out = np.nanmedian(t[:3]), np.nanmedian(t[3:5])
+            apart = float(step(0.008, 0.018, np.float32(out - crown)))
+            if (
+                c["ball"] and apart > 0
+            ):  # 귀 높이가 머리보다 훨씬 넓으면 귀가 머리와 한 공이 아니라 따로 늘어져 있다(푸들). long: 턱 아래까지 내려온 정도
+                wide = float(np.clip(1.06 * crown + 0.004, 0.016, 0.060))
+                c["ball"][0] += (min(wide, c["ball"][0]) - c["ball"][0]) * apart
+                long = float(step(0.7, 1.0, np.float32(t[5] / out))) if np.isfinite(t[5]) else 0.0
+                far = 0.25 * np.nanmin(t[3:5]) + 0.75 * np.nanmax(t[3:5])
+                c["ears"] = [round(apart, 3), round(float(np.clip(far, 0.030, 0.068)), 4), long]
         else:
             nk = m(1)
             pri = 0.30 * nk if c["type"] == "dense" and nk > 0.03 else 0.0
