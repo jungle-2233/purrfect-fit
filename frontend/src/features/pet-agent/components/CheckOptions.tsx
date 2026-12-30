@@ -1,5 +1,6 @@
 import { won } from "@/entities/cart/cart";
 import type { PurchaseProduct } from "@/entities/product/api";
+import { plainName } from "@/entities/product/wornOption";
 
 interface SizeButton { name: string; status: string; pressed: boolean; choose: () => void }
 
@@ -9,7 +10,7 @@ export function CheckOptions({ product, sizes, choice, onSelect }: {
 }) {
   if (product.soldOut || product.options.length < 2) return null;
   const buttons: SizeButton[] = sizes ?? product.options.map(({ optionId, name, stock, extraPrice }) => ({
-    name: extraPrice > 0 ? `${name} +${won(extraPrice)}` : name, status: stock ? "" : "품절",
+    name: extraPrice > 0 ? `${plainName(name)} +${won(extraPrice)}` : plainName(name), status: stock ? "" : "품절",
     pressed: optionId === choice, choose: () => onSelect(optionId),
   }));
   return (

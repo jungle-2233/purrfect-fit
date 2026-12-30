@@ -142,9 +142,11 @@ export function follow(sewn, net, parts = []) {
     find = nearest(net.pos, all);
   // 버클처럼 딱딱한 부품은 모든 점이 가운데와 똑같이 옮겨 가야 휘지 않는다
   const stiff = new Map(),
-    still = new Set(); // 머리에 쓴 모자는 옷감에 끌려가지 않고 뼈만 따라간다
+    still = new Set(), // 머리에 쓴 모자는 옷감에 끌려가지 않고 뼈만 따라간다
+    hoods = []; // 그 가운데 목솔기에 박은 조각. 솔기에 가까울수록 몸판을 따라간다
   let first = 0;
-  for (const { pos, stiff: middle, still: alone } of parts) {
+  for (const { pos, cols, rows, sewnBy, stiff: middle, still: alone } of parts) {
+    if (sewnBy) hoods.push({ first, cols, rows, sewnBy });
     if (middle) for (let v = first; v < first + pos.length / 3; v++) stiff.set(v, middle);
     if (alone) for (let v = first; v < first + pos.length / 3; v++) still.add(v);
     first += pos.length / 3;
@@ -186,6 +188,19 @@ export function follow(sewn, net, parts = []) {
       });
     }
   }
+  const onLimb = (n) => net.grids.some((g) => g.limb && n >= g.start && n < g.start + g.is.length * g.js.length),
+    panels = hoods.length ? nearest(net.pos, all.filter((n) => !onLimb(n))) : null;
+  for (const { first, cols, rows, sewnBy } of hoods)
+    for (let j = 0; j < cols; j++) {
+      const found = panels(sewn.pos.subarray((first + j) * 3, (first + j) * 3 + 3), 4),
+        weights = found.map(([d]) => 1 / (d + 1e-6)),
+        sum = weights.reduce((a, b) => a + b, 0),
+        seam = found.map(([, n], k) => [n, weights[k] / sum]);
+      for (let i = 0; i < rows; i++) {
+        const share = sewnBy(i);
+        if (share > 0) sewnTo.push({ v: first + i * cols + j, share, near: seam });
+      }
+    }
   return { near, part, sewnTo };
 }
 

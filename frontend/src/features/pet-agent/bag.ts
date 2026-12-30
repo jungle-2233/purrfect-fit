@@ -6,12 +6,17 @@ import type { ShoppingProduct } from "./types";
 type Result = { recommended: ShoppingProduct[]; needsCheck: ShoppingProduct[] };
 type Answer = { result: Pick<Result, "recommended"> | null };
 
-/** 이 화면에서 바로 담을 수 있는 상품. 옷은 추천 사이즈가 있어야 하고, 먹는 상품은 품절만 아니면 된다. */
-function canPick({ category, isSoldOut, size }: ShoppingProduct) {
+/** 추천 사이즈로 담는 옷이 아니어서 옵션을 직접 고르는 상품. 신발처럼 사이즈를 판정하지 않는 옷도 포함한다. */
+export function picksOption({ category, size }: ShoppingProduct) {
+  return category !== "clothes" || size.status === "not_applicable";
+}
+
+/** 이 화면에서 바로 담을 수 있는 상품. 사이즈를 판정하는 옷은 추천 사이즈가 있어야 하고, 나머지는 품절만 아니면 된다. */
+function canPick(item: ShoppingProduct) {
+  const { isSoldOut, size } = item;
   if (isSoldOut) return false;
-  if (previewOf(category) === "eat") return true;
-  return category === "clothes" && size.status === "fit"
-    && size.recommendedSizeId !== null && size.availability === "available";
+  return picksOption(item) || (size.status === "fit"
+    && size.recommendedSizeId !== null && size.availability === "available");
 }
 
 /** 체크를 보여 줄 상품. 확인이 필요한 상품은 품절만 아니면 옵션을 직접 골라 담을 수 있다. */
@@ -19,9 +24,9 @@ export function pickable({ recommended, needsCheck }: Result): ShoppingProduct[]
   return [...recommended.filter(canPick), ...needsCheck.filter(({ isSoldOut }) => !isSoldOut)];
 }
 
-/** 답변이 처음 왔을 때 골라 둘 상품. 비슷한 상품을 여러 개 담지 않게 맨 위 하나만 고르고, 확인이 필요한 상품은 고르지 않는다. */
+/** 답변이 처음 왔을 때 골라 둘 상품. 비슷한 상품을 여러 개 담지 않게 맨 위 하나만 고르고, 입히거나 먹일 수 없는 상품과 확인이 필요한 상품은 고르지 않는다. */
 export function firstPicks(answer: Answer | null): string[] {
-  const first = answer?.result?.recommended.find(canPick);
+  const first = answer?.result?.recommended.find(item => canPick(item) && (!picksOption(item) || previewOf(item.category) === "eat"));
   return first ? [first.productId] : [];
 }
 
@@ -32,7 +37,7 @@ export function optionToAdd(options: ProductOption[], sizeId: string | null, sel
   return matches.length === 1 && matches[0].stock > 0 ? matches[0] : null;
 }
 
-/** 확인이 필요한 상품에서 담을 옵션. 직접 고르기 전에는 추천 사이즈나 하나뿐인 옵션만 정해 둔다. */
+/** 옵션을 직접 고르는 상품에서 담을 옵션. 직접 고르기 전에는 추천 사이즈나 하나뿐인 옵션만 정해 둔다. */
 export function checkedOption(options: ProductOption[], sizeId: string | null, pickedId?: string): ProductOption | null {
   if (pickedId !== undefined) return options.find(({ optionId, stock }) => optionId === pickedId && stock > 0) ?? null;
   if (options.length === 1) return optionToAdd(options, options[0].sizeId);

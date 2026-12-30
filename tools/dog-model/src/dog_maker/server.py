@@ -40,7 +40,7 @@ HOST, PORT = "127.0.0.1", 8200
 MAX_WAITING = 5  # 기다리는 강아지가 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
-VERSION = 7  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
+VERSION = 8  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
 OLDEST = 2  # 이때부터 만든 파일은 지금 화면에서도 보인다. dog.bin 형식을 바꾸면 VERSION과 맞춘다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
@@ -329,6 +329,8 @@ def start(body: DogRequest) -> Response:
             job = jobs.get(without_weight)
         if job and job.status not in ("waiting", "working"):
             job = None
+        if job and job.is_saved and job.weight_kg and dog_id not in job.ids:
+            job = None  # 저장한 몸무게로 만들고 있다. 다른 화면에서 적는 몸무게로 바꾸지 않는다
         _leave(body.draftId, but=job)
         if _file(dog_id).exists():
             return JSONResponse({"id": dog_id}, status_code=202)
@@ -339,9 +341,12 @@ def start(body: DogRequest) -> Response:
             job = Job([dog_id], photos, body.weightKg, is_early=body.isEarly)
             waiting.append(job)
         elif dog_id not in job.ids:
-            # 몸무게를 넣기 전에 만들기 시작한 강아지다. 새로 맡지 않고 몸무게만 알려 준다
+            # 몸무게를 넣기 전에 만들기 시작했거나 적은 몸무게를 고친 강아지다. 새로 맡지 않고 몸무게만 알려 준다
+            for old in job.ids:
+                if old != without_weight:
+                    jobs.pop(old, None)
             job.weight_kg = body.weightKg
-            job.ids.append(dog_id)
+            job.ids = [without_weight, dog_id]
         jobs[dog_id] = job
         if body.draftId:
             job.drafts.add(body.draftId)

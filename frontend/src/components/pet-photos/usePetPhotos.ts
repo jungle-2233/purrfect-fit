@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { makeCustomDogEarly, readPhotoEarly } from "@/entities/pet/customDog";
+import { addWeightEarly, makeCustomDogEarly, readPhotoEarly } from "@/entities/pet/customDog";
 import { imageUrlOf, isFrontMissing } from "@/entities/pet/images";
 import type { PetImage, PetImageAngle } from "@/entities/pet/types";
 import { checkPhoto, shrinkPhoto } from "@/lib/photo";
@@ -11,7 +11,7 @@ export type PetPhotos = ReturnType<typeof usePetPhotos>;
 /**
  * 방향별 사진을 고르고 지운다. 사진 목록은 부르는 쪽이 갖고, 바뀔 때 onChange로 알린다(지우면 null).
  * isLocked면 사진을 바꿀 수 없다. 저장하는 동안 쓴다.
- * 바뀔 때마다 그 사진들로 3D를 미리 만들게 한다. weightKg는 아는 몸무게다. 모르면 null이고, 저장할 때 더한다.
+ * 바뀔 때마다 그 사진들로 3D를 미리 만들게 한다. weightKg는 아는 몸무게다. 모르면 null이고, 적는 대로 더한다.
  * isFrontRequired면 사진이 한 장도 없을 때도 정면을 넣으라고 알린다.
  */
 export function usePetPhotos(
@@ -29,7 +29,7 @@ export function usePetPhotos(
   const isPicked = useRef(false);
 
   useEffect(() => {
-    if (!isPicked.current) return; // 저장된 사진을 채운 것은 이미 만들어 두었다
+    if (!isPicked.current) return addWeightEarly(images, weightKg); // 저장된 사진을 채운 것은 이미 만들어 두었다
     isPicked.current = false;
     makeCustomDogEarly(images, weightKg);
   }, [images, weightKg]);

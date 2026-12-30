@@ -28,6 +28,7 @@ const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
 const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
 const NEXT_PHOTO_MS = 1_500; // 사진을 이어서 고르는 중일 수 있어, 이만큼 더 고르지 않으면 만들기 시작한다
+const NEXT_KEY_MS = 1_000; // 몸무게를 적는 중일 수 있어, 이만큼 더 적지 않으면 보낸다
 const GIVE_UP_MS = 15 * 60_000; // 앞에 다른 강아지가 밀려 있어도 이보다 오래 기다리지 않는다
 // shortcut: 만든 3D의 번호를 이 브라우저에만 저장한다. pet_models에 저장하게 되면 이 파일만 바꾼다.
 const storageKey = (petId: string) => `custom-dog:${petId}`;
@@ -102,10 +103,16 @@ export function readPhotoEarly(image: PetImage): void {
 
 // 고르는 중인 사진으로 하는 일. 사진 화면은 한 번에 하나만 열린다.
 let draftId = "";
+/** 미리 만들고 있는 강아지. 없거나 저장했으면 null */
+let draft: { images: PetImage[]; weightKg: number | null; isEarly: boolean } | null = null;
 let earlyTimer: ReturnType<typeof setTimeout> | undefined;
 let sending = new AbortController();
 
-function sendDraft(images: PetImage[], weightKg: number | null, isEarly: boolean): void {
+function sendDraft(): void {
+  if (!draft) return;
+  const { images, weightKg, isEarly } = draft;
+  sending.abort(); // 아직 가는 중인 것이 늦게 닿으면 새로 적은 몸무게가 지워진다
+  sending = new AbortController();
   // https가 아닌 주소에서는 crypto.randomUUID가 없다
   draftId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const { signal } = sending;
@@ -127,22 +134,36 @@ export function makeCustomDogEarly(images: PetImage[], weightKg: number | null):
       (error: unknown) => console.warn("미리 만들던 3D를 멈추지 못했어요.", error),
     );
   }
-  if (images.length === 0 || isFrontMissing(images)) return;
-  earlyTimer = setTimeout(() => sendDraft(images, weightKg, true), NEXT_PHOTO_MS);
+  draft = images.length === 0 || isFrontMissing(images) ? null : { images, weightKg, isEarly: true };
+  if (draft) earlyTimer = setTimeout(sendDraft, NEXT_PHOTO_MS);
+}
+
+/**
+ * 고른 사진은 그대로인데 몸무게를 적거나 고쳤을 때 부른다. 저장할 때까지 두지 않고 미리 만드는 강아지에 바로 더한다.
+ * 몸무게에 따라 얼굴부터 다시 만드는 강아지가 있어서, 일찍 알려 줄수록 저장한 뒤에 덜 기다린다.
+ */
+export function addWeightEarly(images: PetImage[], weightKg: number | null): void {
+  if (draft?.images !== images || weightKg === null || draft.weightKg === weightKg) return;
+  draft.weightKg = weightKg;
+  clearTimeout(earlyTimer);
+  earlyTimer = setTimeout(sendDraft, NEXT_KEY_MS);
 }
 
 /**
  * 등록하기 전이라 petId가 없지만 사진을 확인했을 때, 기다리지 않고 바로 만들게 한다. 번호는 적지 않는다.
- * 같은 사진으로 startCustomDog를 부르면 서버가 새로 시작하지 않고 몸무게만 더해 이어서 만든다.
+ * 같은 사진으로 startCustomDog를 부르면 서버가 새로 시작하지 않고 몸무게만 더해 이어서 만든다. weightKg는 아는 몸무게다.
  */
-export function prepareCustomDog(images: PetImage[]): void {
+export function prepareCustomDog(images: PetImage[], weightKg: number | null): void {
   clearTimeout(earlyTimer);
-  if (images.length > 0) sendDraft(images, null, false);
+  draft = images.length > 0 ? { images, weightKg, isEarly: false } : null;
+  sendDraft();
 }
 
 /** 프로필을 저장하자마자 만들기를 맡긴다. 3D를 보는 화면은 열릴 때 이어서 물어본다. 못 맡겼으면 그때 다시 맡긴다. */
 export async function startCustomDog(dog: DogProfile): Promise<void> {
   clearTimeout(earlyTimer);
+  sending.abort();
+  draft = null;
   const images = imagesOf(dog);
   const photoKey = photoKeyOf(images);
   if (images.length === 0 || read(dog.petId)?.photoKey === photoKey) return;

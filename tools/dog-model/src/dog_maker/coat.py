@@ -6,6 +6,7 @@ from scipy.spatial import cKDTree
 from . import shape
 from .breeds import EAR, MUZZLE, Ctx
 from .shape import CORES, V, fold, grad, halves, length, nrm, step
+from .stopping import check
 
 
 def curl(T, pos, own, root, nor, cid, dd, fly, tv, r, eye):
@@ -271,7 +272,7 @@ def grow(D, want, f, K=9, seed=5):
         B.MOUTH[0][1] + B.MOUTH[1][1] - 0.006, B.MOUTH[0][1] + B.MOUTH[1][1] - 0.018, C.y
     )
     T["L"] = (
-        T["L"] * (1 - 0.5 * (1 - hush) * C.w[:, MUZZLE] * step(0.0110, 0.0030, C.mo))
+        T["L"] * (1 - 0.78 * (1 - hush) * C.w[:, MUZZLE] * step(0.0130, 0.0028, C.mo))
         if B.LIP[1] > 0.002
         else T["L"]
     )  # 입술 가까이는 짧게
@@ -358,7 +359,9 @@ def grow(D, want, f, K=9, seed=5):
             path.append(x - root[some])
         return np.stack(path, 1), way
 
+    check()
     own, d = halves(bend, m)
+    check()
     if soft:
         tv = np.linspace(0, 1, K, dtype=np.float32)
         pos = wool(T, own, root, nor, L, C.de, tv, want / 1.1e5 * T["den"], r)
@@ -368,6 +371,7 @@ def grow(D, want, f, K=9, seed=5):
         )
     if getattr(B, "trim", None):
         pos, L = scissor(B, C, pos, root, L, r)
+    check()
     pos = pos + root[:, None]
     pos[:, 0] = root
     q = pos.reshape(-1, 3)

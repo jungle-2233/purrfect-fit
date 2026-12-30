@@ -88,6 +88,11 @@ export function sectionError(draft: OnboardingDraft, need: OnboardingNeed): stri
     : "몸무게는 0보다 큰 숫자로, 소수점 둘째 자리까지 입력해 주세요. 예: 4.25";
 }
 
+/** 바르게 적은 몸무게. 아직 안 적었거나 잘못 적었으면 null이다. */
+export function weightOf(draft: OnboardingDraft): number | null {
+  return sectionError(draft, "size") === null ? Number(draft.weightText) : null;
+}
+
 /** 이 항목 말고 더 채워야 하는 항목. 없으면 이 항목이 마지막이다. */
 export function nextSection(draft: OnboardingDraft, need: OnboardingNeed): OnboardingNeed | undefined {
   return NEED_ORDER.find((item) => item !== need && (!draft.doneSections[item] || sectionError(draft, item) !== null));

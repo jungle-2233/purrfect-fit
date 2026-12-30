@@ -12,6 +12,7 @@ import { createPrints } from "./prints.js";
 import { STITCH_FRAG, stitchVert } from "./stitches.js";
 import { strideShares } from "./stride.js";
 import { createTailor } from "./tailor.js";
+import { createVeil } from "./veil.js";
 import { grainOf, weaveImage, WEAVES } from "./weave.js";
 
 /**
@@ -60,6 +61,11 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     return material("cast", CLOTH_VERT, CLOTH_SHADOW, { ...both, uniforms });
   };
 
+  const veil = createVeil(U, () => {
+    const uniforms = { ...U, uShade: { value: null }, uVeil: { value: null } };
+    return material("veil", CLOTH_VERT, CLOTH_SHADOW, { side: THREE.FrontSide, uniforms });
+  });
+
   /** 옷을 벗긴다 */
   function clear() {
     for (const m of meshes) {
@@ -71,6 +77,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     U.uBack.value.forEach((ring) => ring.set(0, 0, 0, 0));
     U.uMoves.value?.dispose();
     U.uMoves.value = null;
+    veil.put(null);
   }
 
   /** 옷감의 결을 셰이더에 넘긴다. */
@@ -104,6 +111,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
         add(group, pile, material(`fur${layers}`, furVert(POSED, layers), FUR_FRAG, both));
       }
       U.uMoves.value = picture;
+      veil.put(geometry, dress.hooded);
     }
     tailor.wear(next);
     marks.put(next);
@@ -185,6 +193,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       U.uUnder.value.fromArray(under);
       U.uBehind.value.fromArray(behind);
     },
+    /** 화면을 그리기 전에 장면마다. 옷 앞으로 나온 털을 가릴 수 있게 옷의 깊이를 적는다 */
+    veil: veil.draw,
     /** 털을 더 심어 털 자료가 바뀌었을 때 */
     refur() {
       marks.refur();
@@ -206,6 +216,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       clear();
       tailor.close();
       prints.dispose();
+      veil.dispose();
       for (const one of materials.values()) one.dispose();
     },
   };

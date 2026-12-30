@@ -24,6 +24,7 @@ import {
   keepFailedPhotos,
   nextSection,
   sectionError,
+  weightOf,
 } from "../onboardingModel";
 import type { OnboardingAllergyChoice, OnboardingDraft, OnboardingNeed, OnboardingScreen } from "../types";
 import { useOnboardingPhotos } from "./useOnboardingPhotos";
@@ -98,7 +99,7 @@ export function useOnboardingFlow() {
     // 기다리지 않는다. 같은 사진으로 저장하면 이 결과를 쓴다. 저장된 사진 그대로면 새로 만들 것이 없다.
     if (draft.changedAngles.length > 0) {
       prepareModel(draft.images);
-      prepareCustomDog(draft.images);
+      prepareCustomDog(draft.images, weightOf(draft));
     }
     setDraft((prev) => ({ ...prev, photoConfirmed: true }));
     startBridge();

@@ -21,6 +21,7 @@ N = dict(
     wr=0.0,
     fl=0.0,
     pad=0.0,  # 윗입술이 코 밑으로 두툼하게 내려온 길이
+    lam=0.0,  # 불독처럼 코 밑에서 갈라져 양옆으로 처진 입인 정도(0~1)
 )
 F = {  # 얼굴 틀
     "flat": dict(
@@ -345,7 +346,7 @@ E(
     "cobby",
     "smooth",
     (37, 50, 27, 7.5),
-    dict(wr=1.0, er=0.0112, pad=0.012, fl=0.009),
+    dict(wr=1.0, er=0.0112, pad=0.015, fl=0.009, lam=1.0),
     dict(len=0.036),
     dict(legs=0.72, bone=1.24, chest=1.1),
 )
@@ -357,7 +358,18 @@ E(
     "bully",
     "smooth",
     (38, 56, 30, 11),
-    dict(ny=-0.2490, wr=0.50, pad=0.025, fl=0.013, mw=1.62, md=1.45, sw=1.14, ex=0.0305, cw=1.45),
+    dict(
+        ny=-0.2490,
+        wr=0.18,
+        pad=0.025,
+        fl=0.013,
+        lam=1.0,
+        mw=1.62,
+        md=1.45,
+        sw=1.14,
+        ex=0.0305,
+        cw=1.45,
+    ),
     {},
     dict(legs=0.78),
 )
@@ -371,17 +383,18 @@ E(
     (50, 74, 38, 23),
     dict(
         ny=-0.2500,
-        wr=0.85,
+        wr=0.72,
         pad=0.027,
         fl=0.015,
+        lam=1.0,
         mw=1.62,
         md=1.45,
         sw=1.16,
         ex=0.0300,
-        er=0.0094,
-        cw=1.7,
+        er=0.0082,
+        cw=1.45,
     ),
-    {},
+    dict(out=28, len=0.041),
     dict(legs=0.70, wide=1.18, bone=1.42),
 )
 E(
@@ -392,7 +405,7 @@ E(
     "square",
     "smooth",
     (32, 48, 32, 8.5),
-    dict(ny=-0.2530, mw=1.22, sw=1.10, er=0.0118, pad=0.009, fl=0.006),
+    dict(ny=-0.2530, mw=1.30, sw=1.10, er=0.0118, pad=0.014, fl=0.008, lam=1.0),
     dict(len=0.050),
     dict(legs=0.98, head=1.12),
 )
@@ -471,7 +484,7 @@ E(
     dict(ny=-0.2500, er=0.0114),
     dict(len=0.034),
     {},
-    {0: 0.020, 1: 0.024, 4: 0.026, 6: 0.042},
+    {0: 0.020, 1: 0.024, 4: 0.026, 6: 0.042, 7: 0.012},
 )
 E(
     ["cavalier king charles spaniel"],
@@ -494,7 +507,7 @@ E(
     "athletic",
     "smooth",
     (46, 76, 55, 30),
-    dict(wr=0.40, pad=0.010),
+    dict(wr=0.15, er=0.0102, pad=0.021, lam=1.0),
     dict(len=0.050),
 )
 E(
@@ -505,7 +518,7 @@ E(
     "giant",
     "smooth",
     (64, 92, 66, 52),
-    dict(ny=-0.2720, wr=0.60, mw=1.45, pad=0.009),
+    dict(ny=-0.2720, wr=0.60, mw=1.45, pad=0.013),
     {},
     dict(head=1.14),
 )
@@ -517,7 +530,7 @@ E(
     "athletic",
     "smooth",
     (42, 68, 42, 20),
-    dict(ny=-0.2740, mw=1.18, md=1.05, cw=1.65, sw=1.12, pad=0.004),
+    dict(ny=-0.2740, mw=1.18, md=1.05, cw=1.34, sw=1.12, pad=0.004),
     {},
     dict(muscle=1.24, wide=1.08, legs=0.96, head=1.12),
 )
@@ -529,10 +542,10 @@ E(
     "giant",
     "spitz",
     (48, 74, 48, 26),
-    dict(ny=-0.2660, wr=0.3, er=0.0080),
+    dict(ny=-0.2720, wr=0.3, mw=2.0, md=1.75, er=0.0078, lam=0.5),
     dict(len=0.028),
     dict(legs=0.96, head=1.16),
-    {4: 0.046, 7: 0.024},
+    {4: 0.036, 7: 0.024},
 )
 # 작은 개
 E(
@@ -786,10 +799,10 @@ E(
     "athletic",
     "wool",
     (30, 52, 38, 9),
-    dict(ny=-0.2960),
+    dict(ny=-0.2960, mw=0.90, cw=0.84),
+    dict(len=0.082),
     {},
-    {},
-    {4: 0.042, 5: 0.024, 6: 0.010},
+    {4: 0.034, 5: 0.013, 6: 0.010, 7: 0.020},
 )
 E(
     ["curly coated retriever", "irish water spaniel", "lagotto romagnolo", "portuguese water dog"],
@@ -1377,7 +1390,7 @@ E(
         1: 0.060,
         2: [0.045, 0.050, 0.060],
         3: 0.024,
-        4: 0.048,
+        4: 0.024,
         5: 0.004,
         6: 0.006,
         7: 0.075,
@@ -1427,7 +1440,7 @@ E(
     "big",
     "short",
     (56, 86, 62, 45),
-    dict(ny=-0.2780, mw=1.26, md=1.12, wr=0),
+    dict(ny=-0.2790, mw=1.34, md=1.30, wr=0),
     {},
     dict(muscle=1.2),
     {0: 0.0105},
@@ -1625,8 +1638,48 @@ PATTERNED = {
     "brittany spaniel",
 }
 assert PATTERNED <= set(T), PATTERNED - set(T)
+# 주둥이와 눈 둘레가 검은 견종. 얼굴의 검은 곳을 그늘로 보지 않는다
+MASKED = {
+    "pug",
+    "bullmastiff",
+    "leonberger",
+    "boxer",
+    "great dane",
+    "pekingese",
+    "french bulldog",
+    "german shepherd",
+    "akita",
+    "belgian malinois",
+    "brussels griffon",
+    "cane corso",
+    "afghan hound",
+}
+assert MASKED <= set(T), MASKED - set(T)
+# 그 가운데 주둥이가 늘 검은 견종
+ALWAYS_MASKED = {"pug", "bullmastiff", "leonberger", "belgian malinois"}
 # 옅은 몸에 얼굴과 귀만 검은 품종
 BLACK_EARS = {"pug", "bullmastiff"}
+# 몸에 작은 점이나 얼룩이 흩어진 것이 흔한 품종. 잔 얼룩을 큰 무늬로 모으지 않는다
+SPOTTED = {
+    "dalmatian",
+    "german shorthaired pointer",
+    "english setter",
+    "australian cattle dog",
+    "bluetick coonhound",
+    "australian shepherd",
+    "cardigan welsh corgi",
+    "brittany spaniel",
+    "english springer spaniel",
+    "english cocker spaniel",
+}
+# 흰 바탕에 짙은 잔점이 촘촘한 품종
+FLECKED = {
+    "german shorthaired pointer",
+    "english setter",
+    "bluetick coonhound",
+    "australian cattle dog",
+}
+assert FLECKED <= set(T), FLECKED - set(T)
 assert BLACK_EARS <= set(T), BLACK_EARS - set(T)
 # 등이나 어깨가 검은 것이 흔한 품종. 사진 속 몸의 아주 어두운 곳을 그늘이 아니라 털 색으로 본다
 DARK_BACK = {

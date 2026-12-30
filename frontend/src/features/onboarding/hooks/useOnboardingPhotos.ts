@@ -3,7 +3,7 @@ import { usePetPhotos } from "@/components/pet-photos/usePetPhotos";
 import { fetchDogProfile, isLoginRequired } from "@/entities/pet/api";
 import { imageUrlOf } from "@/entities/pet/images";
 import { fillSavedProfile } from "../onboardingDraft";
-import { changePhoto } from "../onboardingModel";
+import { changePhoto, weightOf } from "../onboardingModel";
 import type { OnboardingDraft } from "../types";
 
 type SetDraft = Dispatch<SetStateAction<OnboardingDraft>>;
@@ -32,7 +32,7 @@ export function useOnboardingPhotos(
       const hasFront = imageUrlOf(next.images, "front") !== null;
       return { ...next, photoConfirmed: hasFront && prev.photoConfirmed };
     });
-  }, null, true);
+  }, weightOf(draft), true);
 
   useEffect(() => {
     void loadSavedProfile(setDraft);

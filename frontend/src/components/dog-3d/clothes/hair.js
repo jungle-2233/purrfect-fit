@@ -14,6 +14,7 @@ const PAST = [0.002, 0.007]; // 수염과 귀털이 끝나는 높이보다 아�
 const HANG = 0.04; // 턱털에서 안쪽으로 이만큼(m) 안에 옷이 있으면 옷 위에 걸친 것이다
 const SKIM = 0.004; // 옷 밑의 털이 옷에 이만큼(m)보다 가까우면 바짝 붙은 것이다
 const TUCK = 0.035; // 밑단 안쪽 이만큼(m)까지의 긴 털은 옷 밑에 눌렸다가 밑단 밖으로 나온다
+const HOODED = 0.005; // 쓴 모자 안에서 얼굴 둘레로부터 이보다(m) 깊은 목과 머리의 털은 어떤 자세에서도 안 보인다. 모자가 몸판에 이어져 있어서 볼 틈이 없다
 const SLACK = 0.004; // 털의 길이와 가장자리까지의 거리를 견줄 때 봐주는 오차(m)
 const MARGIN = 0.008; // 눕히면 털끝이 이만큼(m)까지는 더 나갈 수 있다고 본다
 const DRAWN = [2, 3, 5, 6, 8]; // 화면에 털을 그릴 때 잇는 점(dog.js의 SOME). 뿌리는 뺐다
@@ -182,6 +183,11 @@ export function fitFur(body, grid, cover, fur, laid, moves, look, out, press, fr
       loose = weightOf(free) > 127 && !covered,
       rim = loose ? undefined : skin.rim; // skin은 cover.at을 다시 부르면 바뀐다
     const hidden = covered && (skin.gap < 0 || deep(skin.rim, skin.gap));
+    if (body.hooded && covered && skin.rim > HOODED * body.scale && weightOf(chin) > 76) {
+      out[b] = out[b + 3] = 255;
+      moves.out.fill(255, b, b + 4);
+      continue;
+    }
     const tucks =
       covered && weightOf(trunk) > 127 && skin.gap > 0 && skin.rim < Math.min(TUCK * body.scale, len * 0.7);
     if (tucks && tuck(i, p, len)) {

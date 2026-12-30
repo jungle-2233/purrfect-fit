@@ -12,13 +12,15 @@ from . import coat, rig
 from .binio import Bin
 from .memory import in_pieces
 from .shape import CORES, fold, halves, nrm, step
-from .stopping import check
+from .stopping import check, with_reasons
 
 GROWN = 90_000  # 그늘을 계산할 때 심는 털 수
 KEPT = 70_000  # 파일에 넣는 털 수. 나머지는 화면의 animated/grow.js가 심는다
 SINK = 0.0014  # 짧은 털의 뿌리를 살 밑으로 묻는 깊이(m)
 FULL = 420_000  # 기기가 버틸 때 화면이 이 수까지 늘린다
 POINTS = 9  # 털 한 올의 점 수
+# 그늘 계산이 쓰는 코어. 옆에서 색을 칠하고 있어, 다 쓰면 색칠이 늦어진다
+BESIDE = max(1, CORES // 2)
 
 # 털이 얼마나 빽빽한지 담는 격자
 CELL = 0.0016
@@ -40,10 +42,10 @@ def _sky(count=16):
 
 def _blur(a, sigma):
     """scipy의 gaussian_filter와 같은 답을 여러 코어로 낸다. 한 방향씩 뭉개고, 그 방향이 아닌 쪽으로 나눠 맡는다"""
-    with ThreadPoolExecutor(CORES) as pool:
+    with ThreadPoolExecutor(BESIDE) as pool:
         for axis in range(3):
             out, side = np.empty_like(a), 1 if axis == 0 else 0
-            pieces = zip(np.array_split(a, CORES, side), np.array_split(out, CORES, side))
+            pieces = zip(np.array_split(a, BESIDE, side), np.array_split(out, BESIDE, side))
             list(pool.map(lambda x: gaussian_filter1d(x[0], sigma, axis, output=x[1]), pieces))
             a = out
     return a
@@ -125,8 +127,10 @@ def _light_fur(B, H, shade):
     half = pos[near, ::2]
     ao, total = np.zeros(half.shape[:2], np.float32), 0
     sky, steps = _sky(), [0.002, 0.0045, 0.008, 0.014, 0.024, 0.040, 0.064]
-    with ThreadPoolExecutor() as pool:
-        for d, light in zip(sky, pool.map(lambda d: shade.march(half, d, steps, 0.15), sky)):
+    with ThreadPoolExecutor(BESIDE) as pool:
+        for d, light in zip(
+            sky, pool.map(with_reasons(lambda d: shade.march(half, d, steps, 0.15)), sky)
+        ):
             w = 0.55 + 0.45 * d[2]
             ao += w * light
             total += w
@@ -151,7 +155,7 @@ def _light_fur(B, H, shade):
     g = g[sleek[g] > 0.3]
     if (sleek > 0.3).sum() > 1000 and len(g) >= 100:
         _, j = cKDTree(np.c_[root[g], nor[g] * 0.006]).query(
-            np.c_[root[i], nor[i] * 0.006], k=40, workers=CORES
+            np.c_[root[i], nor[i] * 0.006], k=40, workers=BESIDE
         )
         k = sleek[i]
         flat = getattr(B, "FLATAO", 0.0) * k[:, None]
@@ -177,12 +181,14 @@ def _light_fur(B, H, shade):
 def _light_skin(B, S, H, shade, sleek, eye):
     """살마다의 그늘(ao)과, 그 위에 선 털의 높이(h), 색(c)"""
     height = ((H["pos"] - H["root"][:, None]) * H["nor"][:, None]).sum(2).max(1)
-    near, j = cKDTree(H["root"]).query(S["p"], k=12, workers=CORES)
+    near, j = cKDTree(H["root"]).query(S["p"], k=12, workers=BESIDE)
     high = np.where(near[:, 0] < 0.006, np.median(height[j], 1), 0)
     ao, total = np.zeros(len(S["p"]), np.float32), 0
     sky, steps, above = _sky(), [0.004, 0.008, 0.014, 0.024, 0.040, 0.064], S["p"] + S["n"] * 0.003
-    with ThreadPoolExecutor() as pool:
-        for d, light in zip(sky, pool.map(lambda d: shade.march(above, d, steps, 0.15), sky)):
+    with ThreadPoolExecutor(BESIDE) as pool:
+        for d, light in zip(
+            sky, pool.map(with_reasons(lambda d: shade.march(above, d, steps, 0.15)), sky)
+        ):
             w = 0.55 + 0.45 * d[2]
             facing = np.clip((S["n"] @ d) * 3 + 0.4, 0, 1)
             ao += w * facing * light
@@ -191,7 +197,7 @@ def _light_skin(B, S, H, shade, sleek, eye):
     if (sleek > 0.3).sum() > 1000:
         g = np.random.default_rng(5).choice(len(ao), min(len(ao), 40000), replace=False)
         _, m = cKDTree(np.c_[S["p"][g], S["n"][g] * 0.006]).query(
-            np.c_[S["p"], S["n"] * 0.006], k=24, workers=CORES
+            np.c_[S["p"], S["n"] * 0.006], k=24, workers=BESIDE
         )
         ao += (ao[g][m].mean(1) - ao) * np.median(sleek[j], 1)
     color = S["c"]

@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { hasCustomDog, makeCustomDogEarly, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { addWeightEarly, hasCustomDog, makeCustomDogEarly, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
@@ -165,7 +165,7 @@ test("만드는 사이에 답이 몇 번 끊겨도 기다리고, 계속 끊기�
 });
 
 test("등록하기 전에는 몸무게 없이 맡기고 번호를 적지 않는다", async () => {
-  prepareCustomDog(dogOf().images);
+  prepareCustomDog(dogOf().images, null);
   await pass();
   const { draftId, ...sent } = server.sent;
   assert.match(draftId, /^[0-9a-f]{32}$/);
@@ -207,7 +207,7 @@ test("정면이 없으면 미리 만들지 않고, 사진을 확인하면 기다
   await pass(3);
   assert.ok(!calls.some((call) => call.startsWith("POST")));
   makeCustomDogEarly(dogOf().images, null);
-  prepareCustomDog(dogOf().images);
+  prepareCustomDog(dogOf().images, null);
   await settle();
   assert.equal(server.sent.isEarly, false);
   await pass(3);
@@ -220,6 +220,51 @@ test("저장하면 곧 시작하려던 미리 만들기는 그만두고, 화면 
   await pass(3);
   assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
   assert.equal(server.sent.draftId, undefined);
+});
+
+test("몸무게를 적으면 저장하기 전에 한 번만 보내고, 저장한 뒤에는 보내지 않는다", async () => {
+  const { images } = dogOf();
+  const posts = () => calls.filter((call) => call.startsWith("POST")).length;
+  addWeightEarly(images, 4); // 고른 사진이 없으면 할 일이 없다
+  await pass(3);
+  assert.equal(posts(), 0);
+  makeCustomDogEarly(images, null);
+  await pass(3);
+  addWeightEarly(images, 4);
+  addWeightEarly(images, 4.2);
+  await pass(3);
+  assert.equal(posts(), 2);
+  assert.equal(server.sent.weightKg, 4.2);
+  assert.equal(server.sent.isEarly, true);
+  addWeightEarly(images, 4.2);
+  addWeightEarly(images, null);
+  await pass(3);
+  assert.equal(posts(), 2);
+  prepareCustomDog(images, 4.2);
+  addWeightEarly(images, 5);
+  await pass(3);
+  assert.equal(server.sent.weightKg, 5);
+  assert.equal(server.sent.isEarly, false); // 사진을 확인하고 기다리는 사람이다
+  await startCustomDog(dogOf());
+  const before = posts();
+  addWeightEarly(images, 6);
+  await pass(3);
+  assert.equal(posts(), before);
+});
+
+test("몸무게를 적는 사이에 먼저 보내던 것이 늦게 닿지 않게 끊는다", async () => {
+  const { images } = dogOf();
+  const signals = [];
+  const reply = globalThis.fetch;
+  globalThis.fetch = (url, options = {}) => {
+    if (options.method === "POST") signals.push(options.signal);
+    return reply(url, options);
+  };
+  prepareCustomDog(images, null);
+  await settle();
+  addWeightEarly(images, 4.2);
+  await pass(2);
+  assert.deepEqual(signals.map((signal) => signal.aborted), [true, false]);
 });
 
 test("사진을 고르면 한 장씩 먼저 보내고, 실패해도 조용히 넘어간다", async () => {

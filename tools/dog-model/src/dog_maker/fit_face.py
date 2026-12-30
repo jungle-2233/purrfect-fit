@@ -1,5 +1,6 @@
 """사진에서 읽은 눈, 코, 윤곽에 얼굴과 귀 모양을 맞추고, 사진을 찍은 각도(카메라)를 찾는다."""
 
+import functools
 import logging
 import time
 
@@ -17,12 +18,14 @@ from .table import T
 
 log = logging.getLogger(__name__)
 # 처진 귀는 사진을 찍은 순간 들려 있을 때가 많아, 윤곽에 맞춘 값을 서 있을 때의 귀로 되돌린다
-PERK = 9  # 이 각도나 품종 값에서 5도까지만 더 벌어진다
+PERK = 4  # 이 각도에서 3도까지만 더 벌어진다. 고개를 숙인 사진의 들린 귀를 그대로 쓰면 양옆으로 튀어나온다
 SIDE = 6  # 눈이 하나만 보이는 사진은 거의 옆에서(64도 넘게) 찍은 것이다. 덜 돌아간 각도에 주는 벌점
 WIDE = 0.42  # 반폭은 길이의 이만큼까지
 # 둥글게 깎은 머리는 얼굴을 통째로 공으로 만든다. 안 깎은 강아지에 쓰면 다른 견종으로 보여서, 점수가 이만큼 더 높아야 믿는다.
 # 깎은 두 마리는 깎지 않은 이름보다 2.3 넘게 높았고, 안 깎은 두 마리는 2.3 넘게 낮았다
 TRIMMED = {"pomeranian with a short round haircut": 1.2}
+
+NEAR = 0.2  # 부위 값이 품종끼리 다른 정도(표준편차)의 이만큼까지는 달라도 눈에 안 보인다
 
 
 def trust(breeds, kg, k=5):
@@ -46,196 +49,235 @@ def mix(breeds, kg, beta=1.1):
     return [n for n, _ in br], w / w.sum()
 
 
+def say(*a):
+    log.debug(" ".join(str(x) for x in a))
+
+
+def _tail_seen(job):
+    """옆모습 사진의 윤곽에서 꼬리가 등 위로 섰는지(up), 아래로 처졌는지(hang)"""
+    r = []
+    for n in job.read["photos"]:
+        g = job.found[n]
+        m = nd.binary_opening(g.mask, iterations=1)
+        P = g.points.copy()
+        sc = g.scores
+        if min(sc[[5, 6, 11, 12]].max(), 1) < 0.3:
+            continue
+        sx, hx = P[[5, 6], 0].mean(), P[[11, 12], 0].mean()
+        y, x = np.nonzero(m)
+        if abs(sx - hx) < 0.28 * np.ptp(x):
+            continue
+        if sx < hx:
+            m = m[:, ::-1]
+            w = m.shape[1] - 1
+            sx, hx = w - sx, w - hx
+        g = sx - hx
+        T0 = [np.flatnonzero(m[:, int(v)]) for v in np.linspace(hx + 0.3 * g, hx + 0.7 * g, 12)]
+        T0 = [t for t in T0 if len(t) > 4]
+        if len(T0) < 6:
+            continue
+        back = np.median([t.min() for t in T0])
+        belly = np.percentile([t.max() for t in T0], 25)
+        H = max(belly - back, 4)
+        y, x = np.nonzero(m)
+        up = (x < hx + 0.15 * g) & (y < back - 0.22 * H)
+        mid = m[int(back + 0.45 * H)]
+        rear = int(hx)
+        while rear > 0 and mid[rear]:
+            rear -= 1
+        # 등 높이로 뻗은 꼬리는 처진 것이 아니다. 북슬한 꼬리는 윤곽이 끊겨 밑동만 남기도 한다
+        hang = (x < rear - 0.10 * g) & (y > back + 0.25 * H) & (y < back + H)
+        a, b = up.sum() / H**2, hang.sum() / H**2
+        over = float((x[up] > rear + 0.05 * g).mean()) if up.sum() > 5 else 0
+        r.append((a, b, over))
+        say(
+            n,
+            "꼬리 윤곽 위",
+            round(float(a), 2),
+            "뒤",
+            round(float(b), 2),
+            "등 위로",
+            round(over, 2),
+        )
+    if not r:
+        return None, 0
+    a, b, o = np.median(np.array(r), 0)
+    return ("up" if a > 0.10 and a > b * 0.8 else "hang" if b > 0.07 else "none"), o
+
+
+def prior(job, kg):
+    """몸무게가 kg일 때의 부위 값: 품종 점수로 섞는다. 숫자는 가중 평균, 종류(귀·꼬리·털)는 가장 센 쪽"""
+    RD = job.read
+    names, w = mix(RD["breeds"], kg)
+    say("품종", [(n, round(float(x), 2)) for n, x in zip(names, w)])
+    vs = [T[n] for n in names]
+    A = RD["ask"]["ear"]
+    dp = A["drop"] - A["prick"]
+    ew = []
+    for v, x in zip(vs, w):
+        ty = v["ear"]["type"]
+        up = ty in ("prick", "semi")
+        ew.append(
+            x * (np.exp(np.clip(-dp, -6, 6) * (1 if up else -1) * 0.55) if abs(dp) > 0.8 else 1)
+        )
+    # 사진에서 바로 읽은 값(품종 이름과 따로): 털 길이 9, 귀 종류 5, 털 종류 6, 꼬리 5 ...
+    AT = (
+        np.mean([p["attr"] for p in RD["photos"].values()], 0)
+        if all("attr" in p for p in RD["photos"].values())
+        else None
+    )
+    ET = ["drop", "prick", "semi", "button", "rose"]
+    CT = ["smooth", "dense", "long", "wavy", "curly", "wire"]
+    cw = w.copy()
+    if AT is not None:
+        ew = [
+            x * np.clip(AT[9 + ET.index(v["ear"]["type"])], 0.08, 1) ** 0.8 for v, x in zip(vs, ew)
+        ]
+        cw = np.array(
+            [
+                x * np.clip(AT[14 + CT.index(v["coat"]["type"])], 0.08, 1) ** 0.8
+                for v, x in zip(vs, w)
+            ]
+        )
+        cw /= cw.sum()
+        say(
+            "사진에서 읽은 털 길이(mm) 몸",
+            round(float(np.exp(AT[0])) * 1e3, 1),
+            "다리",
+            round(float(np.exp(AT[2])) * 1e3, 1),
+            "이마",
+            round(float(np.exp(AT[4])) * 1e3, 1),
+            "귀",
+            round(float(np.exp(AT[7])) * 1e3, 1),
+            "털",
+            dict(zip(CT, AT[14:20].round(2).tolist())),
+            "귀",
+            dict(zip(ET, AT[9:14].round(2).tolist())),
+        )
+    ew = np.array(ew) / sum(ew)
+
+    def cat(f, ww):
+        c = {}
+        [c.__setitem__(f(v), c.get(f(v), 0) + x) for v, x in zip(vs, ww)]
+        return max(c, key=c.get)
+
+    def avg(ds, ww):
+        K = set().union(*[d.keys() for d in ds])
+        o = {}
+        for q in K:
+            z = [(d[q], x) for d, x in zip(ds, ww) if q in d]
+            if isinstance(z[0][0], (int, float)):
+                o[q] = float(sum(a * b for a, b in z) / sum(b for _, b in z))
+            elif isinstance(z[0][0], (tuple, list)):
+                o[q] = (
+                    np.array([np.array(a, float) * b for a, b in z]).sum(0) / sum(b for _, b in z)
+                ).tolist()
+            else:
+                o[q] = max(z, key=lambda a: a[1])[0]
+        return o
+
+    et = cat(lambda v: v["ear"]["type"], ew)
+    tt = cat(lambda v: v["tail"]["type"], w)
+    seen, over = _tail_seen(job)
+    ct = cat(lambda v: v["coat"]["type"], cw)
+    sel = lambda key, ty, ww: (
+        [v[key] for v in vs if v[key]["type"] == ty],
+        [x for v, x in zip(vs, ww) if v[key]["type"] == ty],
+    )
+    V = dict(
+        face=avg([v["face"] for v in vs], w),
+        ear=avg(*sel("ear", et, ew)),
+        tail=avg(*sel("tail", tt, w)),
+        body=avg([v["body"] for v in vs], w),
+        cm=avg([v["cm"] for v in vs], w),
+    )
+    co, cw = sel("coat", ct, w)
+    cw = np.array(cw) / sum(cw)
+    L = [
+        np.array([np.array(c["L"][i], float) * x for c, x in zip(co, cw)]).sum(0) for i in range(9)
+    ]
+    ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
+    cp = lambda i: (
+        -0.10 if ro == 2 and i in (4, 6) else -1.05,
+        0.12 if ct == "smooth" else 0.35,
+    )
+    L = [
+        l * (np.exp(np.clip(0.5 * (AT[i] - np.log(np.mean(l))), *cp(i))) if AT is not None else 1)
+        for i, l in enumerate(L)
+    ]
+    L[7] = np.minimum(L[7], 0.0085) if et in ("prick", "semi") and np.mean(L[7]) < 0.022 else L[7]
+    V["coat"] = {**co[int(np.argmax(cw))], "L": [l.tolist() for l in L]}
+    V["label"] = names[0]
+    G = {
+        "curl": "up",
+        "plume": "up",
+        "up": "up",
+        "hang": "hang",
+        "level": "hang",
+        "dock": "none",
+    }
+    if (
+        seen
+        and seen != "none"
+        and G[tt] != seen
+        and not (tt == "dock" and seen == "up" and V["tail"]["len"] < 0.75)
+    ):
+        V["tail"] = dict(
+            type="hang" if seen == "hang" else ("curl" if over > 0.5 else "up"),
+            len=1.0,
+            thick=V["tail"]["thick"],
+        )
+    say("귀", et, round(dp, 1), "꼬리", tt, "→", V["tail"]["type"], "털", ct)
+    return V
+
+
+def _flat(values, at=()):
+    """겹겹이 든 표를 {자리: 값} 하나로 편다"""
+    if isinstance(values, dict):
+        inside = values.items()
+    elif isinstance(values, (tuple, list)):
+        inside = enumerate(values)
+    else:
+        return {at: values}
+    return {spot: x for key, v in inside for spot, x in _flat(v, (*at, key)).items()}
+
+
+@functools.cache
+def _spread():
+    """자리마다 품종끼리 값이 다른 정도(표준편차)"""
+    seen = {}
+    for breed in T.values():
+        for spot, x in _flat(breed).items():
+            if isinstance(x, (int, float)):
+                seen.setdefault(spot, []).append(x)
+    return {spot: float(np.std(xs)) for spot, xs in seen.items()}
+
+
+def same_look(job, a, b):
+    """몸무게가 a일 때와 b일 때의 3D가 눈으로 구별되지 않을지. 다시 만들지를 여기서 정한다.
+    품종을 섞는 비율이 6%보다 적게 바뀌었거나, 비율은 더 바뀌었어도 닮은 품종끼리라 부위 값이 거의 그대로면 같다"""
+    x, y = (dict(zip(*mix(job.read["breeds"], kg), strict=True)) for kg in (a, b))
+    if all(abs(x.get(name, 0) - y.get(name, 0)) < 0.06 for name in x | y):
+        return True
+    x, y = (_flat({**prior(job, kg), "label": None}) for kg in (a, b))
+    if x.keys() != y.keys():
+        return False
+    is_near = lambda spot, u, v: (
+        u == v
+        or isinstance(u, float)
+        and isinstance(v, float)
+        and abs(u - v) < NEAR * _spread().get(spot, 0)
+    )
+    return all(is_near(spot, x[spot], y[spot]) for spot in x)
+
+
 def fit(job):
     """→ (부위 값 look, 사진마다의 카메라)"""
     RD = job.read
     t0 = time.time()
 
-    def say(*a):
-        log.debug(" ".join(str(x) for x in a))
-
-    # 1. 품종 점수로 부위 값을 섞는다. 숫자는 가중 평균, 종류(귀·꼬리·털)는 가장 센 쪽
-    def tail_seen():
-        """옆모습 사진의 윤곽에서 꼬리가 등 위로 섰는지(up), 아래로 처졌는지(hang)"""
-        r = []
-        for n in RD["photos"]:
-            g = job.found[n]
-            m = nd.binary_opening(g.mask, iterations=1)
-            P = g.points.copy()
-            sc = g.scores
-            if min(sc[[5, 6, 11, 12]].max(), 1) < 0.3:
-                continue
-            sx, hx = P[[5, 6], 0].mean(), P[[11, 12], 0].mean()
-            y, x = np.nonzero(m)
-            if abs(sx - hx) < 0.28 * np.ptp(x):
-                continue
-            if sx < hx:
-                m = m[:, ::-1]
-                w = m.shape[1] - 1
-                sx, hx = w - sx, w - hx
-            g = sx - hx
-            T0 = [np.flatnonzero(m[:, int(v)]) for v in np.linspace(hx + 0.3 * g, hx + 0.7 * g, 12)]
-            T0 = [t for t in T0 if len(t) > 4]
-            if len(T0) < 6:
-                continue
-            back = np.median([t.min() for t in T0])
-            belly = np.percentile([t.max() for t in T0], 25)
-            H = max(belly - back, 4)
-            y, x = np.nonzero(m)
-            up = (x < hx + 0.15 * g) & (y < back - 0.22 * H)
-            mid = m[int(back + 0.45 * H)]
-            rear = int(hx)
-            while rear > 0 and mid[rear]:
-                rear -= 1
-            # 등 높이로 뻗은 꼬리는 처진 것이 아니다. 북슬한 꼬리는 윤곽이 끊겨 밑동만 남기도 한다
-            hang = (x < rear - 0.10 * g) & (y > back + 0.25 * H) & (y < back + H)
-            a, b = up.sum() / H**2, hang.sum() / H**2
-            over = float((x[up] > rear + 0.05 * g).mean()) if up.sum() > 5 else 0
-            r.append((a, b, over))
-            say(
-                n,
-                "꼬리 윤곽 위",
-                round(float(a), 2),
-                "뒤",
-                round(float(b), 2),
-                "등 위로",
-                round(over, 2),
-            )
-        if not r:
-            return None, 0
-        a, b, o = np.median(np.array(r), 0)
-        return ("up" if a > 0.10 and a > b * 0.8 else "hang" if b > 0.07 else "none"), o
-
-    def prior():
-        names, w = mix(RD["breeds"], job.weight_kg)
-        say("품종", [(n, round(float(x), 2)) for n, x in zip(names, w)])
-        vs = [T[n] for n in names]
-        A = RD["ask"]["ear"]
-        dp = A["drop"] - A["prick"]
-        ew = []
-        for v, x in zip(vs, w):
-            ty = v["ear"]["type"]
-            up = ty in ("prick", "semi")
-            ew.append(
-                x * (np.exp(np.clip(-dp, -6, 6) * (1 if up else -1) * 0.55) if abs(dp) > 0.8 else 1)
-            )
-        # 사진에서 바로 읽은 값(품종 이름과 따로): 털 길이 9, 귀 종류 5, 털 종류 6, 꼬리 5 ...
-        AT = (
-            np.mean([p["attr"] for p in RD["photos"].values()], 0)
-            if all("attr" in p for p in RD["photos"].values())
-            else None
-        )
-        ET = ["drop", "prick", "semi", "button", "rose"]
-        CT = ["smooth", "dense", "long", "wavy", "curly", "wire"]
-        cw = w.copy()
-        if AT is not None:
-            ew = [
-                x * np.clip(AT[9 + ET.index(v["ear"]["type"])], 0.08, 1) ** 0.8
-                for v, x in zip(vs, ew)
-            ]
-            cw = np.array(
-                [
-                    x * np.clip(AT[14 + CT.index(v["coat"]["type"])], 0.08, 1) ** 0.8
-                    for v, x in zip(vs, w)
-                ]
-            )
-            cw /= cw.sum()
-            say(
-                "사진에서 읽은 털 길이(mm) 몸",
-                round(float(np.exp(AT[0])) * 1e3, 1),
-                "다리",
-                round(float(np.exp(AT[2])) * 1e3, 1),
-                "이마",
-                round(float(np.exp(AT[4])) * 1e3, 1),
-                "귀",
-                round(float(np.exp(AT[7])) * 1e3, 1),
-                "털",
-                dict(zip(CT, AT[14:20].round(2).tolist())),
-                "귀",
-                dict(zip(ET, AT[9:14].round(2).tolist())),
-            )
-        ew = np.array(ew) / sum(ew)
-
-        def cat(f, ww):
-            c = {}
-            [c.__setitem__(f(v), c.get(f(v), 0) + x) for v, x in zip(vs, ww)]
-            return max(c, key=c.get)
-
-        def avg(ds, ww):
-            K = set().union(*[d.keys() for d in ds])
-            o = {}
-            for q in K:
-                z = [(d[q], x) for d, x in zip(ds, ww) if q in d]
-                if isinstance(z[0][0], (int, float)):
-                    o[q] = float(sum(a * b for a, b in z) / sum(b for _, b in z))
-                elif isinstance(z[0][0], (tuple, list)):
-                    o[q] = (
-                        np.array([np.array(a, float) * b for a, b in z]).sum(0)
-                        / sum(b for _, b in z)
-                    ).tolist()
-                else:
-                    o[q] = max(z, key=lambda a: a[1])[0]
-            return o
-
-        et = cat(lambda v: v["ear"]["type"], ew)
-        tt = cat(lambda v: v["tail"]["type"], w)
-        seen, over = tail_seen()
-        ct = cat(lambda v: v["coat"]["type"], cw)
-        sel = lambda key, ty, ww: (
-            [v[key] for v in vs if v[key]["type"] == ty],
-            [x for v, x in zip(vs, ww) if v[key]["type"] == ty],
-        )
-        V = dict(
-            face=avg([v["face"] for v in vs], w),
-            ear=avg(*sel("ear", et, ew)),
-            tail=avg(*sel("tail", tt, w)),
-            body=avg([v["body"] for v in vs], w),
-            cm=avg([v["cm"] for v in vs], w),
-        )
-        co, cw = sel("coat", ct, w)
-        cw = np.array(cw) / sum(cw)
-        L = [
-            np.array([np.array(c["L"][i], float) * x for c, x in zip(co, cw)]).sum(0)
-            for i in range(9)
-        ]
-        ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
-        cp = lambda i: (
-            -0.10 if ro == 2 and i in (4, 6) else -1.05,
-            0.12 if ct == "smooth" else 0.35,
-        )
-        L = [
-            l
-            * (np.exp(np.clip(0.5 * (AT[i] - np.log(np.mean(l))), *cp(i))) if AT is not None else 1)
-            for i, l in enumerate(L)
-        ]
-        L[7] = (
-            np.minimum(L[7], 0.0085) if et in ("prick", "semi") and np.mean(L[7]) < 0.022 else L[7]
-        )
-        V["coat"] = {**co[int(np.argmax(cw))], "L": [l.tolist() for l in L]}
-        V["label"] = names[0]
-        G = {
-            "curl": "up",
-            "plume": "up",
-            "up": "up",
-            "hang": "hang",
-            "level": "hang",
-            "dock": "none",
-        }
-        if (
-            seen
-            and seen != "none"
-            and G[tt] != seen
-            and not (tt == "dock" and seen == "up" and V["tail"]["len"] < 0.75)
-        ):
-            V["tail"] = dict(
-                type="hang" if seen == "hang" else ("curl" if over > 0.5 else "up"),
-                len=1.0,
-                thick=V["tail"]["thick"],
-            )
-        say("귀", et, round(dp, 1), "꼬리", tt, "→", V["tail"]["type"], "털", ct)
-        return V
-
-    V = prior()
+    # 1. 품종 점수로 부위 값을 섞는다
+    V = prior(job, job.weight_kg)
 
     def bright():
         v = []
@@ -698,13 +740,18 @@ def fit(job):
     V["face"].update(
         el=e["len"],
         ew=e["wid"],
-        eo=e["out"],
+        eo=min(e["out"], PERK) if B.FLAT and B.kind == "drop" else e["out"],
         eb=e["x"],
         eh=e["z"],
         cf=1.0,
         ey=0.0,
         et=float(step(0.095, 0.065, np.float32(e["len"]))) * 0.8,
     )
+    # 사진이 적으면 주둥이 길이 같은 앞뒤 값이 흔들린다. 그만큼 품종의 보통 값을 더 믿는다
+    hold = {1: 1.5, 2: 1.0}.get(len(names), 0.8)
+    SIG["ny"] = {1: 0.0035, 2: 0.0055}.get(len(names), SIG["ny"])
+    SIG["fy"] = {1: 0.0020}.get(len(names), SIG["fy"])
+    SIG["ex"] = {1: 0.0014, 2: 0.0020}.get(len(names), SIG["ex"])
     B0 = np.array([V["face"].get(k, B.P0.get(k)) for k in KEYS], float)
     sg = np.array([SIG[k] * (b if k in ("el", "ew") else 1) for k, b in zip(KEYS, B0)])
     base = dict(V["face"])
@@ -759,7 +806,7 @@ def fit(job):
                 r.append(one(at_c(x, i), i, d[np.arange(len(j)), j] * PH[k]["f"] / z[j]))
                 spot.append(np.argpartition(d, 8, 1)[:, :8])
             last[:] = x.copy(), r, spot
-            return np.concatenate([x[:nk] * 0.8] + r)
+            return np.concatenate([x[:nk] * hold] + r)
 
         def near(todo, spot):
             """todo의 (카메라, 사진 번호)마다 머리에 가까웠던 자리(spot)들만 한데 모은다 → (점, 거리에서 틀린 정도를 내는 함수)"""
@@ -781,7 +828,7 @@ def fit(job):
             _, r, spot = last
             at_ = np.cumsum([nk] + [len(v) for v in r])
             J = np.zeros((at_[-1], len(x)))
-            J[:nk, :nk] = np.eye(nk) * 0.8
+            J[:nk, :nk] = np.eye(nk) * hold
             moved = lambda j: x + h * (np.arange(len(x)) == j)
             # 카메라 값은 그 사진에만 듣는다
             todo = [
@@ -867,7 +914,7 @@ def fit(job):
             F.update(ears)
         B.set(**F)
     if B.FLAT and B.kind == "drop":
-        F["eo"] = min(F["eo"], max(e["out"], PERK) + 5)
+        F["eo"] = min(F["eo"], PERK + 3)
         F["ew"] = min(F["ew"], WIDE * F["el"])
     # 위에서 가까이 찍거나 고개를 든 사진에서는 정수리가 눌려 보인다. 그대로 두면 머리가 납작해진다
     F["sh"] = max(F["sh"], 0.93 - 0.4 * (0.93 - F["sh"]))
