@@ -70,3 +70,34 @@ def test_longitude_filter_supports_dateline_and_poles(client, db):
         response = client.get("/api/hospitals", params={"latitude": lat, "longitude": lon})
         assert response.status_code == 200
         assert [row["placeId"] for row in response.json()] == [str(expected.id)]
+
+
+def test_distance_and_radius(client, db):
+    for name, offset in (("far", 0.015), ("near", 0.001), ("outside", 0.018)):
+        db.add(Place(
+            name=name, address="Seoul", categories=["hotel"], is_active=True,
+            latitude=CENTER["latitude"], longitude=CENTER["longitude"] + offset,
+        ))
+    db.flush()
+    response = client.get("/api/places", params=CENTER)
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row["name"] for row in rows] == ["near", "far"]
+    assert 87 <= rows[0]["distanceMeters"] <= 89
+    assert 1300 < rows[1]["distanceMeters"] <= 1500
+
+
+def test_invalid_search_params(client):
+    for params in ({"latitude": 91}, {"longitude": -181}, {"category": "unknown"}):
+        assert client.get("/api/places", params=CENTER | params).status_code == 422
+
+
+def test_open_hours_boundaries():
+    from app.places.search import KST, _open_at
+
+    place = Place(business_hours={"hours": [{
+        "weekday": 0, "open": "09:00", "close": "18:00",
+        "breaks": [{"start": "12:00", "end": "13:00"}],
+    }]})
+    for hour, expected in [(8, False), (9, True), (12, False), (13, True), (18, False)]:
+        assert _open_at(place, datetime(2026, 1, 5, hour, tzinfo=KST)) is expected
