@@ -8,6 +8,7 @@ import ctypes
 import gc
 
 import numpy as np
+from dog_look import gpu
 
 from .stopping import check
 
@@ -33,6 +34,7 @@ def share_heap() -> None:
 
 def give_back() -> None:
     gc.collect()
+    gpu.give_back()
     if _libc:
         _libc.malloc_trim(0)
 

@@ -197,7 +197,10 @@ curl -s localhost:8200/health
 
 ```bash
 sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh
+sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh crowd # 여러 명이 동시에 저장할 때의 시간. 약 10분, dogs/test/result-crowd.zip
 ```
+
+재는 동안에는 GPU 서버의 3D 서버를 잠깐 끄고, 끝나면 저절로 다시 켭니다.
 
 6. 괜찮으면 Parameter Store에 `/purrfect-fit/DOG_GPU_URL`(String) = `http://GPU서버의사설IP:8200`을 넣고 Actions → `deploy` → **Run workflow**(dev)를 누릅니다. 사설 IP는 껐다 켜도 그대로입니다
 7. `https://사이트주소/api/dog-maker/health`에서 `"isGpuServerUsed":true`면 쓰고 있는 것입니다

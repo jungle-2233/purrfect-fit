@@ -1,6 +1,6 @@
 """사진으로 3D 강아지를 만드는 서버. 이 컴퓨터에서만 열린다. 실행: python -m dog_maker.server
 
-한 마리에 수십 초 걸려서, 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다.
+한 마리에 수십 초 걸려서, 부탁을 받으면 번호를 먼저 주고 뒤에서 한 마리씩 만든다. DOG_MAKERS를 2 이상으로 하면 여러 마리를 함께 만든다.
 사진을 고르는 동안에도 미리 만들어 둔다(isEarly). 확인을 누르고 기다리는 사람이 있으면 미리 만들기는 멈추고 비켜 준다.
 사진은 메모리에서만 다루고 디스크나 로그에 남기지 않는다. 다 만든 dog.bin만 폴더와 S3(store.py)에 둔다.
 DOG_GPU_URL을 넣으면 GPU가 있는 서버가 켜져 있는 동안 그쪽에 맡긴다(gpu_server.py). 비워 두면 모두 여기서 만든다.
@@ -17,7 +17,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -37,11 +37,13 @@ from pydantic import Field
 from . import store
 from .gpu_server import URL as GPU_URL
 from .gpu_server import GpuServer
+from .helper import Helper
 from .memory import give_back, share_heap
 from .stopping import Stopped, stop_when
 
 HOST, PORT = "127.0.0.1", 8200
-MAX_WAITING = 5  # 기다리는 강아지가 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
+MAKERS = int(os.environ.get("DOG_MAKERS") or 1)  # 함께 만드는 강아지 수. 메모리도 그만큼 더 쓴다
+MAX_WAITING = 5 * MAKERS  # 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
 VERSION = 9  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
@@ -76,6 +78,7 @@ class Job:
     step: str | None = None
     reason: str | None = None
     made: float = field(default_factory=time.time)
+    maker: int | None = None  # 만들던 자리. 멈췄어도 같은 자리에서 하면 이어서 한다
 
     @property
     def is_wanted(self) -> bool:
@@ -84,6 +87,8 @@ class Job:
 
 jobs: dict[str, Job] = {}
 waiting: list[Job] = []
+makers: set[int] = set()  # AI를 다 불러와 만들 수 있는 자리
+idle: set[int] = set()  # 할 일이 없어 쉬고 있는 자리(0부터 MAKERS - 1)
 is_ready = threading.Event()
 is_broken = False  # AI를 불러오지 못했는지. GPU 서버가 그러면 지금 서버가 일을 맡기지 않는다
 lock = threading.Lock()
@@ -144,8 +149,15 @@ def _someone_waits() -> bool:
 
 
 def _must_stop(job: Job) -> bool:
-    """사진이 바뀌어 쓸모없어졌거나, 미리 만드는 사이에 기다리는 사람이 왔는지"""
-    return not job.is_wanted or (job.is_early and _someone_waits())
+    """사진이 바뀌어 쓸모없어졌거나, 미리 만드는 사이에 기다리는 사람이 왔는지.
+    쉬는 자리가 있으면 비키지 않는다. 비켜야 하면 가장 늦게 맡은 것부터 필요한 만큼만 비킨다"""
+    if not job.is_wanted:
+        return True
+    need = sum(not other.is_early for other in tuple(waiting)) - len(idle)
+    if not job.is_early or need <= 0:
+        return False
+    early = [other for other in set(jobs.values()) if other.is_early and other.status == "working"]
+    return job in sorted(early, key=lambda other: -other.made)[:need]
 
 
 def _forget(job: Job) -> None:
@@ -165,11 +177,15 @@ def _leave(draft_id: str | None, but: Job | None = None) -> None:
                 _forget(job)
 
 
-def _make(job: Job) -> None:
-    from .maker import (  # 불러오는 데 오래 걸려서, 서버가 먼저 열리게 여기서 부른다
-        NoDog,
-        make_dog,
-    )
+def _make_here(photos: dict, on_step: Callable, weight_of: Callable, must_stop: Callable) -> bytes:
+    from .maker import make_dog
+
+    with stop_when(must_stop):
+        return make_dog(photos, on_step, weight_of)
+
+
+def _make(job: Job, make: Callable[..., bytes]) -> None:
+    from .maker import NoDog  # 불러오는 데 오래 걸려서, 서버가 먼저 열리게 여기서 부른다
 
     steps = []
 
@@ -180,8 +196,7 @@ def _make(job: Job) -> None:
     try:
         while job.status != "done":
             weight = job.weight_kg
-            with stop_when(lambda: _must_stop(job)):
-                data = make_dog(job.photos, on_step, lambda: job.weight_kg)
+            data = make(job.photos, on_step, lambda: job.weight_kg, lambda: _must_stop(job))
             with lock:
                 ids = job.ids
                 if job.weight_kg != weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
@@ -228,18 +243,22 @@ def _clean() -> None:
             file.unlink(missing_ok=True)
 
 
-def _next() -> Job:
-    """다음에 만들 강아지. 기다리는 사람이 있으면 그 사람 것부터, 없으면 미리 만들 것을 고른다"""
+def _next(maker: int = 0) -> Job:
+    """다음에 만들 강아지. 기다리는 사람이 있으면 그 사람 것부터, 없으면 미리 만들 것을 고른다.
+    여러 자리가 쉬고 있으면 번호가 작은 자리가 맡는다. 0번은 사진을 미리 읽는 프로세스라 읽은 답을 바로 쓴다"""
     with changed:
-        changed.wait_for(lambda: waiting)
-        job = min(waiting, key=lambda job: job.is_early)
+        idle.add(maker)
+        changed.wait_for(lambda: waiting and maker == min(idle))
+        idle.remove(maker)
+        job = min(waiting, key=lambda job: (job.is_early, job.maker not in (None, maker)))
         waiting.remove(job)
-        job.status = "working"
+        job.status, job.maker = "working", maker
+        changed.notify_all()
         return job
 
 
-def work_on(job: Job) -> None:
-    _make(job)
+def work_on(job: Job, make: Callable[..., bytes] = _make_here) -> None:
+    _make(job, make)
     if job.status != "waiting":
         job.photos = None
     with changed:
@@ -260,14 +279,31 @@ def _get_ready() -> None:
     except Exception as error:  # 인터넷이 끊기는 등으로 못 불러오면 부탁을 받았을 때 다시 해 본다
         log.error("AI를 미리 불러오지 못함: %s", type(error).__name__)
         is_broken = True
+    makers.add(0)
     is_ready.set()
 
 
 def _work() -> None:
-    """부탁을 한 번에 하나씩 처리한다. 둘을 같이 돌리면 메모리가 두 배로 들고 훨씬 느려진다."""
+    """부탁을 한 번에 하나씩 처리한다. MAKERS가 2 이상이면 나머지 자리는 다른 프로세스가 맡는다"""
     _get_ready()
+    for maker in range(1, MAKERS):
+        threading.Thread(target=_work_beside, args=(maker,), daemon=True).start()
     while True:
         work_on(_next())
+
+
+def _work_beside(maker: int) -> None:
+    helper = Helper()
+    while True:
+        try:
+            helper.get_ready()
+            makers.add(maker)
+        except Exception as error:  # 메모리가 모자라는 등. 이 자리 없이 나머지가 만든다
+            makers.discard(maker)
+            log.error("옆에서 만드는 프로세스를 켜지 못함: %s", type(error).__name__)
+            time.sleep(60)
+            continue
+        work_on(_next(maker), helper.make)
 
 
 @asynccontextmanager
@@ -307,8 +343,10 @@ def _pass(answer: tuple[int, bytes, str]) -> Response:
 
 
 def _is_busy() -> bool:
-    return _someone_waits() or any(
-        job.status == "working" and not job.is_early for job in tuple(jobs.values())
+    """쉬는 자리가 없고, 확인을 누르고 기다리는 사람의 것을 만들고 있는지"""
+    return _someone_waits() or (
+        not idle
+        and any(job.status == "working" and not job.is_early for job in tuple(jobs.values()))
     )
 
 
@@ -477,13 +515,14 @@ def dog_bin(dog_id: uuid.UUID) -> Response:
 @app.get("/health")
 def health() -> dict[str, str | int | bool | None]:
     """version, isReady, device: GPU 서버의 것을 지금 서버가 보고 맡길지 정한다. commit: GPU 서버가 지금 서버를 보고 같은 코드로 맞춘다.
-    isBroken: GPU 서버가 이것을 보고 스스로 다시 켠다"""
+    isBroken: GPU 서버가 이것을 보고 스스로 다시 켠다. makers: 지금 함께 만들 수 있는 강아지 수"""
     return {
         "status": "ok",
         "version": VERSION,
         "isReady": is_ready.is_set() and not is_broken,
         "isBroken": is_broken,
         "device": DEVICE,
+        "makers": len(makers),
         "commit": os.environ.get("DOG_COMMIT") or None,
         "isGpuServerUsed": bool(gpu and gpu.is_up),
     }
