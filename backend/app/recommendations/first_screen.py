@@ -190,7 +190,7 @@ def _view(item: EvaluatedProductView, tab: ProductTab) -> FirstScreenProduct:
         image_url=item.image_url,
         tags=item.tags,
         is_shoes=is_shoe_product(
-            category=item.category, name=item.name, category_detail=item.category_detail,
+            category=item.category, tags=item.tags, category_detail=item.category_detail,
         ),
         check=_check(item),
         missing_dog_parts=_fixable_dog_parts(item),

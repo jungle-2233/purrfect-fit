@@ -94,20 +94,20 @@ def test_chartless_harness_requires_a_product_size_chart(db, pet, pet_chest):
     assert item.needs_check_action == _HARNESS_CHECK
 
 
-@pytest.mark.parametrize(("name", "category", "chart", "tab", "check"), [
-    ("이동가방 베이지", "outdoor", None, "gear", _CARRIER_CHECK),
-    ("이동 가방 - 베이지 / M", "outdoor", None, "gear", _CARRIER_CHECK),
-    ("강아지 신발 블랙 2개", "clothes", "garment", "gear", _SHOE_CHECK),
-    ("방수 신발 - 블랙", "outdoor", None, "gear", _SHOE_CHECK),
-    ("한강 목줄 베이지", "outdoor", None, "gear", _COLLAR_CHECK),
-    ("하네스 (고리)", "outdoor", None, "gear", None),
-    ("이동가방 커버 베이지", "outdoor", None, "gear", None),
-    ("신발 호환 산책 조끼 M", "clothes", "garment", "clothes", None),
+@pytest.mark.parametrize(("name", "category", "chart", "tags", "tab", "check"), [
+    ("파노라마 캐리어 - 라벤더", "outdoor", None, ("carrier",), "gear", _CARRIER_CHECK),
+    ("강아지 방한 부츠", "clothes", "garment", ("shoes",), "gear", _SHOE_CHECK),
+    ("방수 신발 - 스카이블루", "outdoor", None, ("shoes",), "gear", _SHOE_CHECK),
+    ("한강 산책용품 - 라벤더", "outdoor", None, ("collar",), "gear", _COLLAR_CHECK),
+    ("하네스 (고리)", "outdoor", None, (), "gear", None),
+    ("이동가방 커버 베이지", "outdoor", None, ("transport",), "gear", None),
+    ("액세서리 - 이동가방", "outdoor", None, (), "gear", None),
+    ("신발 호환 산책 조끼 M", "clothes", "garment", (), "clothes", None),
 ])
-def test_catalog_title_with_option_suffix_keeps_product_fit_policy(
-    db, pet, name, category, chart, tab, check,
+def test_registered_product_type_controls_fit_policy_independent_of_title(
+    db, pet, name, category, chart, tags, tab, check,
 ):
-    product, _ = _add_product(db, name, category=category, chart=chart)
+    product, _ = _add_product(db, name, category=category, chart=chart, tags=tags)
     result = evaluate_shopping_turn(
         db, pet.user_id, pet.id, SearchScope(category_code=category, query=name),
     )
@@ -232,7 +232,7 @@ def test_first_screen_uses_same_harness_classification_without_confusing_other_g
         ("배변봉투", "outdoor", (), None, "gear"),
         ("하네스 호환 산책 조끼", "clothes", ("harness_compatible",), None, "clothes"),
         ("신발 호환 산책 조끼", "clothes", (), "조끼", "clothes"),
-        ("산책 신발", "clothes", (), None, "gear"),
+        ("산책 신발", "clothes", ("shoes",), None, "gear"),
     ]
     dressable_ids = set()
     expected = {}
@@ -335,7 +335,7 @@ def test_unverified_harness_has_model_evidence_and_keeps_the_previously_selected
 def test_shoe_candidate_does_not_require_new_chest_measurement(
     db, pet, monkeypatch, previous_chest_cm, with_coat,
 ):
-    shoe, _ = _add_product(db, "방수 신발", category="clothes", chart="garment")
+    shoe, _ = _add_product(db, "방수 신발", category="clothes", tags=("shoes",), chart="garment")
     if with_coat:
         _add_product(db, "방수 조끼", category="clothes", chart="garment")
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
@@ -369,7 +369,7 @@ def test_shoe_candidate_does_not_require_new_chest_measurement(
 def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
     db, pet, monkeypatch,
 ):
-    _add_product(db, "방수 신발", category="clothes")
+    _add_product(db, "방수 신발", category="clothes", tags=("shoes",))
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(
         user_id=pet.user_id, pet_id=pet.id, pet_name=pet.name, message="",

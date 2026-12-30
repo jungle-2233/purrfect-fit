@@ -113,14 +113,14 @@ def test_collar_product_length_is_not_a_wearable_neck_range():
     assert shopping.requires_manual_check
 
 
-@pytest.mark.parametrize(("name", "status"), [
-    ("파노라마 이동가방", "unknown"),
-    ("이동가방용 배변봉투", "not_applicable"),
+@pytest.mark.parametrize(("name", "tags", "status"), [
+    ("파노라마 이동가방", ["carrier", "transport"], "unknown"),
+    ("이동가방용 배변봉투", ["transport"], "not_applicable"),
 ])
-def test_carrier_without_verified_weight_limit_does_not_claim_fit(name, status):
+def test_carrier_without_verified_weight_limit_does_not_claim_fit(name, tags, status):
     product = _chart()
     product.name = name
-    product.tags = ["transport"]
+    product.tags = tags
     product.size_measure_type = None
     pet = PetRead(pet_id=uuid4(), name="콩이", weight_kg=5)
 

@@ -112,7 +112,7 @@ def judge_product(
     if required_part := body_range_required_part(product, category_detail=category_detail):
         return _judge_body_ranges(pet, product.sizes, required_part)
     if manual_size_check(
-        category=product.category, tags=product.tags, name=product.name,
+        category=product.category, tags=product.tags,
         category_detail=category_detail,
     ):
         return ProductSizeVerdict(
@@ -149,7 +149,7 @@ def body_range_required_part(
         category=product.category, tags=product.tags, category_detail=category_detail,
     ):
         return "chest"
-    if is_collar(category=product.category, name=product.name, category_detail=category_detail):
+    if is_collar(category=product.category, tags=product.tags, category_detail=category_detail):
         return "neck"
     return None
 

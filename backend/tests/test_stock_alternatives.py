@@ -1367,7 +1367,7 @@ def test_unrelated_option_and_other_owners_pet_cannot_start_search(db, dog):
 def test_unverified_clothing_without_size_never_becomes_recommended(db, dog):
     original = product_option(db, "패딩", category="clothes", stock=0,
                               tags=["padded_jacket"], chest=44)
-    product_option(db, "패딩 신발", category="clothes", tags=["padded_jacket"])
+    product_option(db, "패딩 신발", category="clothes", tags=["padded_jacket", "shoes"])
     assert all(c.product.bucket != "recommended" for c in search(db, dog, original))
 
 

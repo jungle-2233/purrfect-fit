@@ -141,7 +141,7 @@ def compute_bayesian_score(good_count: int, sample_count: int) -> float | None:
 
 def is_shoe(record: ProductRecord) -> bool:
     return is_shoe_product(
-        category=record.detail.category, name=record.detail.name,
+        category=record.detail.category, tags=record.detail.tags,
         category_detail=record.category_detail,
     )
 
@@ -155,7 +155,7 @@ def should_judge_size(record: ProductRecord) -> bool:
 def manual_check_for_product(record: ProductRecord) -> str | None:
     product = record.detail
     return manual_size_check(
-        category=product.category, tags=product.tags, name=product.name,
+        category=product.category, tags=product.tags,
         category_detail=record.category_detail,
     )
 
