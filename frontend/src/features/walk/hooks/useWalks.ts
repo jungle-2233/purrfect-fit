@@ -51,7 +51,10 @@ export function useWalks(petId: string, place: string) {
     const key = JSON.stringify(plan);
     if (opening.current?.plan !== key) opening.current = { plan: key, walkId: crypto.randomUUID() };
     const { walkId } = opening.current;
-    return run(() => openWalk(petId, walkId, plan), "모임을 열지 못했어요. 한 번 더 눌러 주세요.", () => onDone(walkId));
+    return run(() => openWalk(petId, walkId, plan), "모임을 열지 못했어요. 한 번 더 눌러 주세요.", () => {
+      opening.current = null; // 취소한 뒤 같은 조건으로 다시 열면 새 모임이어야 한다
+      onDone(walkId);
+    });
   }
 
   return {
