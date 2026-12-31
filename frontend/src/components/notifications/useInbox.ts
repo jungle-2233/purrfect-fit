@@ -73,12 +73,12 @@ export function useInbox(enabled: boolean) {
     const href = internalLink(item.link);
     if (href) {
       close();
-      // 같은 주소로 이동하면 현재 화면의 데이터 조회가 다시 실행되지 않는다.
-      if (href === pathname) {
-        window.dispatchEvent(new CustomEvent(NOTICE_OPENED, { detail: href }));
-      }
       router.push(href);
-      window.dispatchEvent(new Event(NOTICE_OPENED));
+      // 같은 주소에서는 화면이 다시 열리지 않으므로 기존 구독자에게 경로도 전달한다.
+      const event = href === pathname
+        ? new CustomEvent(NOTICE_OPENED, { detail: href })
+        : new Event(NOTICE_OPENED);
+      window.dispatchEvent(event);
     }
   }
 

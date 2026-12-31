@@ -1,5 +1,3 @@
-export const NOTICE_OPENED = "notification:opened";
-
 export interface Notice {
   id: string;
   type: string;

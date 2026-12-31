@@ -28,6 +28,7 @@ registerHooks({
     return next(name, context);
   },
 });
+const { NOTICE_OPENED } = await import("../../../components/notifications/inbox.ts");
 const { useInbox } = await import("../../../components/notifications/useInbox.ts");
 const { useReservationHistory } = await import("./useReservationHistory.ts");
 
@@ -37,6 +38,8 @@ for (const result of [
 ]) {
   test(`같은 예약의 알림을 열면 승인 대기 대신 ${result.status} 상세를 다시 읽는다`, async () => {
     globalThis.window = new EventTarget();
+    const opened = [];
+    window.addEventListener(NOTICE_OPENED, event => opened.push(event.detail));
     globalThis.routes = [];
     globalThis.effects = [];
     const slots = [];
@@ -70,5 +73,6 @@ for (const result of [
     await open(path, "now");
     assert.equal(slots[2], 2);
     assert.equal(globalThis.routes.at(-1), path);
+    assert.deepEqual(opened, [undefined, path, path, path], "알림 한 번당 열기 이벤트 한 건");
   });
 }
