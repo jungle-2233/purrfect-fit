@@ -18,9 +18,7 @@ const mocks = {
   `,
   "../api": `
     export const askAi = async () => ({ isUrgent: false });
-    export const sendConsult = () => new Promise((resolve) => { globalThis.finishSending = () => resolve("sent-1"); });
-    export const fetchMyConsults = async () => ["새 목록"];
-    export const askEveryVet = fetchMyConsults;
+    export const sendConsult = () => new Promise((resolve) => { globalThis.finishSending = () => resolve({ consultId: "sent-1", consults: ["새 목록"] }); });
   `,
 };
 registerHooks({
