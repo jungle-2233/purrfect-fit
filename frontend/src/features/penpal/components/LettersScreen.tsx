@@ -27,7 +27,7 @@ interface LettersScreenProps {
 
 /** 대화창: 왼쪽에 주고받은 편지, 오른쪽 무대에 내 강아지와 상대 강아지가 함께 있다. 끝난 펜팔이면 내 강아지만 남고 답장할 수 없다. */
 export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, onChanged, onEnded }: LettersScreenProps) {
-  const { letters, isSending, error, send } = useLetters(thread.penpalId, onChanged);
+  const { letters, isSending, error, send } = useLetters(thread.penpalId, thread.lastLetter.letterId, onChanged);
   const { status, isFirstMine, replyDueAt, viewableUntil } = thread;
   const { name } = thread.dog;
   const due = timeText(replyDueAt, new Date());
@@ -53,11 +53,12 @@ export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, on
           {note && <p className={`text-[13px] leading-[1.6] text-foreground-muted ${canReply ? "" : "rounded-[26px] bg-white/45 px-5 py-3.5"}`}>{note}</p>}
           {isEnded && (
             <div className="rounded-[26px] bg-white/55 px-5 py-4">
-              <p className="text-[16px] font-bold">펜팔이 끝났어요.</p>
+              {/* 볼 수 있는 마지막 시각이 없으면 답장 기한이 지나 목록에서 사라진 첫 편지다 */}
+              <p className="text-[16px] font-bold">{viewableUntil ? "펜팔이 끝났어요." : "답장할 수 있는 시간이 지났어요."}</p>
               {viewableUntil && <p className="mt-1 text-[14px] leading-[1.6] text-foreground-muted">주고받은 편지는 {dayText(viewableUntil, new Date())}까지 볼 수 있어요.</p>}
             </div>
           )}
-          <p role="alert" className="text-[13px] font-bold leading-[1.5] text-danger empty:hidden">{error}</p>
+          <p role="alert" className="text-[13px] font-bold leading-[1.5] text-danger empty:hidden">{isEnded && letters ? null : error}</p>
           {letters && canReply && (
             <ReplyForm body={draft.body} isSending={isSending} onChange={onWrite}
               onSend={async () => {

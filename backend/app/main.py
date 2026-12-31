@@ -14,6 +14,7 @@ from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
 from app.notifications.router import router as notifications_router
 from app.orders.router import router as orders_router
+from app.penpals.cleanup import clean as clean_penpals
 from app.penpals.router import router as penpals_router
 from app.pet_changes.router import router as pet_changes_router
 from app.pet_models.router import router as pet_models_router
@@ -42,8 +43,11 @@ import_models()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # 보관 기간이 지난 펜팔과 신고를 뒤에서 지운다
+    watching = [asyncio.create_task(clean_penpals())]
     # 새로 등록된 옷 상품의 3D 옷을 뒤에서 만든다
-    watching = [asyncio.create_task(watch_clothes())] if settings.dog_clothes_url else []
+    if settings.dog_clothes_url:
+        watching.append(asyncio.create_task(watch_clothes()))
     # 새로 등록된 사료·간식의 원료를 뒤에서 읽는다
     if settings.read_labels_per_day:
         watching.append(asyncio.create_task(watch_labels()))
