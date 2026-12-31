@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction, nextBagView } from "./recommendationPanel.ts";
+import { bagGroups, checkHint, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction, nextBagView } from "./recommendationPanel.ts";
 
 test("새 응답에만 이동하고 대기 중 직접 고른 탭과 취소 전 위치를 지킨다", () => {
   const rows = [{ key: "coat" }, { key: "food" }];
@@ -85,6 +85,16 @@ test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부
   assert.equal(stock.hasAllergyExclusion, false);
   assert.deepEqual(stock.excluded, [other]);
   assert.equal(bagGroups(null).hasAllergyExclusion, false);
+});
+
+test("확인이 필요한 묶음은 확인할 내용을 한 줄로 알린다", () => {
+  const item = (size, allergy) => ({ size: { status: size }, allergy: { status: allergy } });
+  const coat = item("unknown", "not_applicable");
+  const treat = item("not_applicable", "unknown");
+  assert.equal(checkHint([coat]), "사이즈를 확인해 주세요");
+  assert.equal(checkHint([treat]), "원료를 확인해 주세요");
+  assert.equal(checkHint([treat, coat]), "사이즈나 원료를 확인해 주세요");
+  assert.equal(checkHint([item("fit", "safe")]), "상세 정보를 확인해 주세요");
 });
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {
