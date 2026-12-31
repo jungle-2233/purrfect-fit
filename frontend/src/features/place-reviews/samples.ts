@@ -1,3 +1,6 @@
+import type { Entry, Kind } from "./types";
+export type { Entry, Kind } from "./types";
+
 export const places = {
   grooming: {
     label: "미용", name: "포근살롱 성수점", service: "목욕 + 전체 미용", tags: ["소형견 전문", "1:1 미용"],
@@ -7,11 +10,6 @@ export const places = {
     label: "호텔", name: "오후의 펫스테이", service: "스탠다드룸 · 2박", tags: ["개별 객실", "24시간 상주"],
     visit: "2026.12.23 – 12.25", price: "90,000원", hint: "객실은 깨끗했나요? 머무는 동안 아이가 어떻게 지냈는지 들려주세요.",
   },
-};
-
-export type Kind = keyof typeof places;
-export type Entry = {
-  kind: Kind; name: string; date: string; service: string; rating: number; body: string; mine?: boolean;
 };
 
 export const samples: Entry[] = [
@@ -36,14 +34,65 @@ export const samples: Entry[] = [
 export const url = (kind: Kind, view = "detail") => "/preview/place-reviews?place=" + kind + "&view=" + view;
 export const storageKey = (kind: Kind) => "place-review-preview-v1-" + kind;
 export function readReview(kind: Kind): Entry | undefined {
-  const raw = localStorage.getItem(storageKey(kind));
-  if (!raw) return;
+  return parseReview(kind, localStorage.getItem(storageKey(kind)));
+}
+
+function parseReview(kind: Kind, raw: string | null): Entry | undefined {
+  if (raw === null) return;
   const item = JSON.parse(raw);
-  if (item?.kind === kind && typeof item.body === "string" && typeof item.date === "string"
+  if (item?.kind === kind && typeof item.body === "string" && item.body.trim()
+      && typeof item.date === "string" && /^\d{4}\.\d{2}\.\d{2}$/.test(item.date)
       && Number.isInteger(item.rating) && item.rating >= 1 && item.rating <= 5) {
     return { kind, service: places[kind].service, name: "콩이", mine: true, date: item.date, body: item.body, rating: item.rating };
   }
+  throw new Error("잘못된 미리보기 후기");
 }
 export function average(rows: Entry[]) {
   return rows.length ? (rows.reduce((sum, row) => sum + row.rating, 0) / rows.length).toFixed(1) : null;
+}
+
+// 저장소 접근 실패와 손상된 값은 구분한다. 다른 탭에서 복구한 값도 보존한다.
+export function clearInvalidReviews(kinds: Kind[]) {
+  for (const kind of kinds) {
+    const key = storageKey(kind);
+    const raw = localStorage.getItem(key);
+    try {
+      parseReview(kind, raw);
+    } catch {
+      localStorage.removeItem(key);
+    }
+  }
+}
+
+export function loadPreview() {
+  const saved: Entry[] = [];
+  const failed: Kind[] = [];
+  for (const kind of ["grooming", "hotel"] as const) {
+    try {
+      const entry = readReview(kind);
+      if (entry) saved.push(entry);
+    } catch {
+      failed.push(kind);
+    }
+  }
+  return { saved, failed };
+}
+
+export function previewRows(saved: Entry[], kind: Kind, screen: string, filter: string, sort: string) {
+  const rows = (screen === "empty" ? [] : [...saved, ...samples])
+    .filter(row => screen === "mine"
+      ? row.mine && (filter === "all" || filter === row.kind)
+      : row.kind === kind)
+    .sort((a, b) => {
+      const diff = sort === "high" ? b.rating - a.rating : sort === "low" ? a.rating - b.rating : 0;
+      return diff || b.date.localeCompare(a.date);
+    })
+    .map(row => ({
+      ...row,
+      key: saved.includes(row) ? "saved-" + row.kind : "example-" + samples.indexOf(row),
+      placeName: places[row.kind].name,
+      href: url(row.kind),
+    }));
+  const counts = [5, 4, 3, 2, 1].map(stars => rows.filter(r => r.rating === stars).length);
+  return { rows, score: average(rows), counts };
 }
