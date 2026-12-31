@@ -49,7 +49,7 @@
 {
   "isOn": true,
   "drawn": {
-    "dog": { "petId": "0b7e…", "name": "보리", "breed": "maltese", "ageMonths": 38, "weightBandKg": 4, "imageUrl": "https://…", "customModelId": "3f9a…" },
+    "dog": { "petId": "0b7e…", "name": "보리", "breed": "maltese", "ageMonths": 38, "weightBandKg": 4, "imageUrl": "https://…", "customModelId": null },
     "reason": "breed"
   },
   "redrawsLeft": 3,
@@ -60,7 +60,7 @@
       "penpalId": "5a71…",
       "status": "active",
       "isFirstMine": true,
-      "dog": { "petId": "9c02…", "name": "초코", "breed": null, "ageMonths": null, "weightBandKg": null, "imageUrl": "https://…", "customModelId": null },
+      "dog": { "petId": "9c02…", "name": "초코", "breed": null, "ageMonths": null, "weightBandKg": null, "imageUrl": "https://…", "customModelId": "3f9a…" },
       "replyDueAt": "2027-01-06T20:10:00+09:00",
       "viewableUntil": null,
       "lastLetter": { "letterId": "e41d…", "isMine": false, "isRead": false, "createdAt": "2026-12-30T15:20:00+09:00" }
@@ -74,7 +74,7 @@
 | `drawn` | 지금 뽑힌 상대. 참여를 껐거나 만날 상대가 없으면 `null` |
 | `drawn.reason` | `breed` 견종이 같다 / `weight` 몸무게 차이가 2kg 이내다 / `random` 전체에서 골랐다. 견종과 몸무게가 모두 맞으면 `breed`. `etc`(기타)와 `null`끼리는 같은 견종으로 보지 않는다 |
 | `imageUrl` | 정면 사진. 없으면 먼저 올린 사진. 사진이 하나도 없으면 `null` |
-| `customModelId` | 지금 사진으로 만든 3D의 번호(`pet_models.custom_model_id`). 없거나 그 뒤에 사진이 바뀌었으면 `null`이고, 화면은 사진을 보여 준다 |
+| `customModelId` | 지금 사진으로 만든 3D의 번호(`pet_models.custom_model_id`). 없거나 그 뒤에 사진이 바뀌었으면 `null`이고, 화면은 사진을 보여 준다. 번호를 알면 3D 파일을 받을 수 있어 편지함(`threads`)에서만 보내고, 뽑힌 상대(`drawn`)는 항상 `null` |
 | `weightBandKg` | 몸무게에서 소수점을 버린 값. 정확한 몸무게는 보내지 않는다 |
 | `nextFirstLetterAt` | 새 첫 편지를 다시 보낼 수 있는 시각. 지금 보낼 수 있으면 `null`. ✅ 한국 시각 자정에 다시 한 통을 보낼 수 있다 |
 | `threads` | 편지함. 마지막 편지가 새것부터 |
