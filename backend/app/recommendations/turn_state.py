@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from app.pet_changes.schemas import ChangeInput, ChangeRead
+from app.pet_changes.schemas import ChangeInput, ChangeRead, Measurement
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -30,15 +30,15 @@ class TurnDraft:
     previous_chest_cm: float | None = None
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
-    asked_chest: bool = False
-    chest_check_ids: set[UUID] = field(default_factory=set)
-    initial_chest_ids: set[UUID] = field(default_factory=set)
+    asked_measurement: Measurement | None = None
+    remeasurement_ids: set[UUID] = field(default_factory=set)
+    initial_measurement_ids: set[UUID] = field(default_factory=set)
     stock_cards: list[StockAlternative] | None = None
-    chest_question: str = _CHEST_QUESTION
+    measurement_question_text: str = _CHEST_QUESTION
 
     @property
     def needs_chest_question(self) -> bool:
-        return self.asked_chest or bool(self.chest_check_ids)
+        return self.asked_measurement == "chest_cm" or bool(self.remeasurement_ids)
 
 
 class TurnProgress(TypedDict):
@@ -75,10 +75,8 @@ class ShoppingTurn:
     session_id: UUID | None = None
     changes: list[ChangeInput] = field(default_factory=list)
     allergy_correction: AllergyCorrection | None = None
-    remeasure_chest: bool = False
-    asked_chest: bool = False
-    has_weight_change: bool = False
-    measurements: dict[str, ChangeRead] = field(default_factory=dict)
+    asked_measurement: Measurement | None = None
+    known_changes: list[ChangeRead] = field(default_factory=list)
     measurement_question: TurnDraft | None = None
     awaiting_change_validation: bool = False
     on_progress: ProgressCallback | None = None
@@ -101,6 +99,4 @@ class ShoppingTurn:
 
     @property
     def needs_chest_remeasurement(self) -> bool:
-        return self.remeasure_chest or bool(
-            self.stock and self.stock.weight_change and self.stock.chest_cm is None
-        )
+        return "chest_cm" in self.context.remeasure

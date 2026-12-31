@@ -18,7 +18,7 @@ from app.recommendations.schemas import (
     ReviewSummaryView,
     SizeJudgmentView,
 )
-from app.recommendations.turn_state import _CHEST_QUESTION
+from app.recommendations.turn_state import _CHEST_QUESTION, _INITIAL_CHEST_QUESTION
 
 
 def test_reply_keeps_complete_and_partial_rows_when_structured_items_are_missing():
@@ -92,12 +92,12 @@ def test_lone_comparison_preserves_name_even_when_note_does_not_repeat_it():
 def test_other_item_answer_keeps_its_scope_while_clothing_is_waiting(action):
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "사료는 어떤 용량이 좋아?", set(), {})
     food_state = agent.SearchState(scope=agent.SearchScope(category_code="food", query="사료"))
-    turn = agent.ShoppingTurn(context, food_state, 0, remeasure_chest=True)
+    turn = agent.ShoppingTurn(replace(context, remeasure=("chest_cm",)), food_state, 0)
     food_answer = agent.TurnDraft("사료는 어떤 용량으로 찾을까요?")
     turn.search.answer = food_answer
     turn.items["패딩"] = agent.ItemSearch(
         agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩")),
-        answer=agent.TurnDraft(_CHEST_QUESTION, asked_chest=True),
+        answer=agent.TurnDraft(_CHEST_QUESTION, asked_measurement="chest_cm"),
     )
     output = ShoppingAnswer(action=action, reply=food_answer.reply)
 
@@ -105,7 +105,7 @@ def test_other_item_answer_keeps_its_scope_while_clothing_is_waiting(action):
 
     assert turn.state is food_state and turn.answer is food_answer
     assert answer.reply == food_answer.reply
-    assert not answer.asked_chest
+    assert not answer.asked_measurement
 
 
 def _food_result(name, bucket, status, reason, *, warnings=()):
@@ -147,7 +147,7 @@ def _first_and_restored_replies(
         clothes = agent.ItemSearch(
             agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩")),
             answer=agent.TurnDraft(
-                "", asked_chest=True,
+                "", asked_measurement="chest_cm",
                 result=agent.RecommendationResultView(needs_check=[preview])
                 if previous_chest is not None else None,
             ),
@@ -217,7 +217,7 @@ def test_mixed_results_keep_specific_evidence_and_question_visible_after_restore
     )
 
     assert restored == first.reply
-    assert metadata["asked_chest"] is True
+    assert metadata["asked_measurement"] == "chest_cm"
     assert first.result.recommended[0].name == "연어 사료"
     assert first.result.excluded[0].name == "치킨 사료"
     assert [item.name for item in first.result.needs_check][-1] == "원료 미확인 사료"
@@ -260,7 +260,7 @@ def test_single_waiting_item_guarantees_the_question_even_with_only_a_folded_mod
     )
 
     assert restored == first.reply
-    assert metadata["asked_chest"] is True
+    assert metadata["asked_measurement"] == "chest_cm"
     assert _CHEST_QUESTION in first.reply
     assert "상품을 확인했어요." in first.reply
 
@@ -275,17 +275,20 @@ def test_urgent_guidance_takes_precedence_over_waiting_measurements_and_model_it
     assert first.result is None and "asked_chest" not in metadata
 
 
-def test_server_uses_existing_measurement_headline_without_adding_a_second_question():
+def test_server_renders_initial_measurement_request_instead_of_ask_headline():
     output = ShoppingAnswer(
         action="ask",
         measurement_target="chest_cm",
-        headline="지금 잰 콩이의 가슴둘레는 몇 cm인가요?",
-        reply="살이 빠져서 새 치수가 필요해요.",
+        headline="패딩을 다시 비교할까요?",
+        reply="후리스 후보를 찾았어요.",
     )
 
-    reply = _result_reply(output, asked_chest=True)
+    reply = _result_reply(
+        output, include_question=True,
+        measurement_question_text=_INITIAL_CHEST_QUESTION, initial_measurement=True,
+    )
 
-    assert reply == "살이 빠져서 새 치수가 필요해요.\n지금 잰 콩이의 가슴둘레는 몇 cm인가요?"
+    assert reply == f"후리스 후보를 찾았어요.\n{_INITIAL_CHEST_QUESTION}"
 
 
 def test_only_ambiguous_size_warning_is_added_for_recommended_items():

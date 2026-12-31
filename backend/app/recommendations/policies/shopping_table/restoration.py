@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine
 from app.recommendations.io.structured_response import ShoppingAnswer
-from app.recommendations.policies.search_conditions.scope import TurnContext
+from app.recommendations.policies.search_conditions.scope import SearchState, TurnContext
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
 from app.recommendations.policies.stock_replacement.approval import (
     ReadStockCards,
@@ -29,7 +29,11 @@ from app.size_verdicts.service import judge_product
 
 def _load_journey(metadata: dict) -> ShoppingTable:
     if "stock" in metadata:
-        return StockSearch.model_validate(metadata["stock"])
+        stock = StockSearch.model_validate(metadata["stock"])
+        stock.allergies = list(dict.fromkeys([
+            *stock.allergies, *SearchState.model_validate(metadata).retained_ingredients(),
+        ]))
+        return stock
     journey = ShoppingTable.model_validate(metadata.get("table", {}))
     journey.discard_unverified_item_assignments()
     return journey
@@ -75,6 +79,7 @@ def restore_table(
     stock = journey if isinstance(journey, StockSearch) else None
     if stock:
         limits = list(dict.fromkeys([*limits, *stock.allergies]))
+        stock.allergies = limits
     if stock and stock.opened and not unknown_ingredients(stock.allergies):
         cards = stock_cards if stock_cards is not None else read_cards(
             context.user_id, context.pet_id, stock, context.session_pet,
@@ -105,7 +110,7 @@ def restore_table(
         ]}
         products = [by_id[pid] for pid in journey.candidates[key] if pid in by_id]
         if (stock and context.previous_chest_cm is None
-                and stock.weight_change and stock.chest_cm is None):
+                and "chest_cm" in context.remeasure):
             products = [
                 item for item in products if "chest_cm" not in item.size.missing_profile_parts
             ]

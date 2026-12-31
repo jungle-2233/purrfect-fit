@@ -68,7 +68,8 @@ def read_changes(
     """이 대화에서 말한 변화와, 전에 저장한 변화."""
     pet = pets.get_pet(db, user_id, pet_id)
     rows = _live(db, pet_id, session_id)
-    return ChangesRead(changes=[_read(row, pet) for row in rows], remeasure=_remeasure(rows))
+    changes = [_read(row, pet) for row in rows]
+    return ChangesRead(changes=changes, remeasure=required_measurements(changes))
 
 
 def find_follow_up(db: Session, user_id: UUID, pet_id: UUID) -> FollowUpRead | None:
@@ -274,19 +275,27 @@ def _key(change: PetChange | ChangeInput) -> tuple[str, str | None]:
     return _kind(change), change.name and normalize_name(change.name)
 
 
-def _when(row: PetChange) -> tuple[date, datetime]:
+def _when(row: PetChange | ChangeRead) -> tuple[date, datetime]:
     """잰 날이나 변화를 본 날. 모르면 말한 날로 본다. 같은 날이면 나중에 말한 것이 뒤다."""
     return row.happened_on or row.created_at.astimezone(pets.KST).date(), row.created_at
 
 
-def _remeasure(rows: list[PetChange]) -> list[Measurement]:
+def required_measurements(
+    changes: list[ChangeRead], pending: list[ChangeInput] | None = None,
+) -> list[Measurement]:
     """체중이 달라진 뒤에 잰 기록이 없으면 가슴둘레를 다시 재야 한다. 치수를 추정하지는 않는다.
 
     같은 날이면 말한 순서와 관계없이 새로 잰 것으로 본다. 재고 나서 체중 변화를 말할 수도 있다.
     """
+    # _add_change와 같이 같은 종류의 미저장 기록은 마지막 입력으로 교체한다.
+    latest = {c.kind: c for c in pending or ()}
+    rows = [c for c in changes if c.is_saved or c.kind not in latest]
     changed = [_when(row)[0] for row in rows if row.kind in WEIGHT_CHANGES]
+    changed.extend(c.happened_on or datetime.now(pets.KST).date()
+                   for c in latest.values() if c.kind in WEIGHT_CHANGES)
     # 언제 쟀는지 모르면 체중이 달라진 뒤에 쟀다고 볼 수 없다
-    measured = [_when(row)[0] for row in rows if row.kind == "chest_cm" and row.happened_on]
+    measured = [row.happened_on for row in [*rows, *latest.values()]
+                if row.kind == "chest_cm" and row.happened_on]
     if changed and (not measured or max(changed) > max(measured)):
         return ["chest_cm"]
     return []

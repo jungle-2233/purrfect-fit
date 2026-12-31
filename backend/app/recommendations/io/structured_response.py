@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from app.pet_changes.schemas import Measurement
 from app.recommendations.policies.search_conditions.scope import RequestedCondition
 
 MAX_TURN_TOOLS = 4
@@ -47,7 +48,10 @@ class ItemPicks(BaseModel):
 
 class ShoppingAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["ask", "reply", "results"]
+    action: Literal["ask", "reply", "results"] = Field(
+        description="상품 결과를 함께 전달하면 results(질문이 있어도 동일). "
+        "상품 결과 없이 질문하면 ask, 설명만 하면 reply.",
+    )
     panel_target: str | None = Field(
         default=None,
         description="전체 예산·여러 품목 비교·선택 목록은 '전체', 특정 상품 상세는 table의 name, "
@@ -66,7 +70,8 @@ class ShoppingAnswer(BaseModel):
     )
     headline: str = Field(
         default="",
-        description="가장 중요한 한 문장. ask는 질문, 그 외에는 결론. 화면에서 굵게 보인다.",
+        description="results/reply의 결론 또는 일반 ask의 질문. "
+        "measurement_target이 있는 ask에서는 비운다.",
     )
     reply: str = Field(
         default="", max_length=500,
@@ -86,16 +91,14 @@ class ShoppingAnswer(BaseModel):
     )
     check_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
-        description="최신 needs_check 중 요청한 종류와 일치해 직접 확인할 상품 ID. 추천과 별개.",
+        description="results에서만 사용. 최신 needs_check 중 직접 확인할 상품 ID. "
+        "서버가 이미 표시하는 awaiting_measurement 후보는 고를 필요가 없다.",
     )
     conditions: list[RequestedCondition] = Field(default_factory=list)
     stock_action: Literal["view", "reoffer", "accept", "decline"] | None = None
-    measurement_target: Literal["chest_cm"] | None = Field(
-        default=None, description="가슴둘레 실측을 직접 요청할 때만 chest_cm. 그 외에는 null.",
-    )
-    corrected_allergy_quote: str | None = Field(
-        default=None, description="알레르기 정정 시 이번 원문에서 잘못 말했던 이전 원료명만 "
-        "인용. 새 원료는 record_pet_changes로 전달한다. 추가·모호한 정정은 null.",
+    measurement_target: Measurement | None = Field(
+        default=None,
+        description="지금 필요한 실측 항목 하나만 지정. 질문 문장은 서버가 표시한다.",
     )
 
     def message(self, *, notices: Sequence[str] = (), question: str = "") -> str:
@@ -143,7 +146,7 @@ class ShoppingAnswer(BaseModel):
             self.action == "reply" and self.stock_action == "accept"
             and not self.safety and not self.conditions
             and not self.product_ids and not self.item_picks and not self.check_ids
-            and self.corrected_allergy_quote is None and self.measurement_target is None
+            and self.measurement_target is None
         )
 
     @field_validator("items", mode="before")

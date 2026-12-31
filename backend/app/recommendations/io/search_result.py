@@ -65,8 +65,13 @@ def publish_search(
             data["own_size_experience"] = answer.experiences[item.product_id]
         return data
 
+    def missing_measurement(card: EvaluatedProductView) -> str:
+        if card.product_id in answer.remeasurement_ids:
+            return "chest_cm"
+        return card.size.missing_profile_parts[0]
+
     observation = {
-        **({"missing": "chest_cm"} if waiting and previous is None else {}),
+        **({"missing": missing_measurement(waiting[0])} if waiting and previous is None else {}),
         **({"previous_chest_cm": previous} if waiting and previous is not None else {}),
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "available_ids": [str(pid) for pid in search.candidates],
@@ -76,7 +81,7 @@ def publish_search(
     }
     if waiting and previous is None:
         observation["awaiting_measurement"] = [
-            {"name": card.name, "missing": "chest_cm"}
+            {"name": card.name, "missing": missing_measurement(card)}
             for card in waiting[:MAX_CHECK_CARDS_PER_ITEM]
         ]
     if scope.query and not candidates and not result.needs_check and not waiting:

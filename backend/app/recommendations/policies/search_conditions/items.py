@@ -10,13 +10,21 @@ from app.recommendations.policies.search_conditions.scope import (
     exploration_scope,
 )
 from app.recommendations.turn_state import _CHEST_QUESTION, ItemSearch, ShoppingTurn, TurnDraft
+from app.snack_verdicts.service import EDIBLE
 
 
-def _await_current_chest(turn: ShoppingTurn, search: ItemSearch) -> dict:
-    if turn.stock:
-        turn.stock.awaiting_chest = True
+def prepare_evaluation(turn: ShoppingTurn, search: ItemSearch, scope: SearchScope) -> dict | None:
+    """적용할 구매 조건과 프로필 없이 판정할 수 없는 검색을 구분한다."""
+    category = scope.category_filter
+    if not category or category in EDIBLE:
+        scope.excluded_ingredients = list(dict.fromkeys([
+            *search.state.retained_ingredients(), *(turn.stock.allergies if turn.stock else []),
+        ]))
+    if not (category == "clothes" and turn.needs_chest_remeasurement
+            and turn.context.session_pet is None):
+        return None
     search.candidates.clear()
-    search.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
+    search.answer = TurnDraft(_CHEST_QUESTION, asked_measurement="chest_cm")
     return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
 
 

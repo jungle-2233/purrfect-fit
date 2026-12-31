@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic_ai import ModelRetry
 
 from app.recommendations.io.structured_response import MAX_ITEM_PICKS, ShoppingAnswer
+from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.recommendation_selection.candidates import (
     InvalidProductSelection,
     recommendation_candidates,
@@ -48,20 +49,19 @@ def prepare_item_checks(
     elif turn.stock is None:
         waiting = [
             card for card in result.needs_check
-            if "chest_cm" in card.size.missing_profile_parts
+            if card.size.missing_profile_parts
             and not (card.conflict_reasons or card.is_sold_out or card.size.requires_manual_check)
         ]
-        answer.initial_chest_ids = {card.product_id for card in waiting}
-        if waiting:
-            answer.chest_question = _INITIAL_CHEST_QUESTION
+        answer.initial_measurement_ids = {card.product_id for card in waiting}
     else:
         waiting = []
 
-    answer.chest_check_ids = {card.product_id for card in waiting}
+    if not answer.initial_measurement_ids:
+        answer.remeasurement_ids = {card.product_id for card in waiting}
     result.needs_check = (
-        [item for item in result.needs_check if item.product_id in answer.initial_chest_ids]
+        [item for item in result.needs_check if item.product_id in answer.initial_measurement_ids]
         + [item for item in result.needs_check
-           if item.product_id not in answer.initial_chest_ids and _has_actionable_check(item)]
+           if item.product_id not in answer.initial_measurement_ids and _has_actionable_check(item)]
     )
     return waiting
 
@@ -73,16 +73,23 @@ def _resolve_item_checks(answer: TurnDraft, output: ShoppingAnswer) -> None:
     checks = answer.result.needs_check
     chosen = {item.product_id for item in _visible_checks(answer.result)} & set(output.check_ids)
     if chosen and output.measurement_target is None:
-        answer.chest_check_ids.intersection_update(chosen | answer.initial_chest_ids)
-    answer.asked_chest = answer.needs_chest_question
+        answer.remeasurement_ids.intersection_update(chosen)
+    if answer.needs_chest_question:
+        answer.asked_measurement = "chest_cm"
+    elif output.measurement_target and any(
+        card.product_id in answer.initial_measurement_ids
+        and output.measurement_target in card.size.missing_profile_parts for card in checks
+    ):
+        answer.asked_measurement = output.measurement_target
+        answer.measurement_question_text = measurement_prompt(output.measurement_target)
     # 원료·안전 안내는 직접 확인할 치수 후보의 선택과 독립적이다.
     answer.result.needs_check = [
         item for item in checks
-        if item.product_id in chosen or item.product_id in answer.initial_chest_ids
+        if item.product_id in chosen or item.product_id in answer.initial_measurement_ids
         or item.size.status == "not_applicable"
         or (not chosen and not item.size.requires_manual_check)
     ]
-    if answer.initial_chest_ids:
+    if answer.initial_measurement_ids:
         # 최초 응답에도 대화 재조회와 같은 품목별 카드 상한을 적용한다.
         answer.result.needs_check = answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM]
 
@@ -106,6 +113,13 @@ def _validate_check_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> Non
         raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 선택을 보류하세요.")
 
 
+def measurement_prompt(target: str) -> str:
+    if target == "chest_cm":
+        return _INITIAL_CHEST_QUESTION
+    unit = "kg" if target == "weight_kg" else "cm"
+    return f"지금 잰 {_CHANGE_LABELS[target]} 값을 {unit}로 알려 주세요."
+
+
 def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAnswer:
     # 안전 안내는 상품 선택이나 생성 문구를 사용하지 않는다.
     if output.safety:
@@ -117,6 +131,9 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
         raise ModelRetry("변화 검증이 끝나지 않았어요. 원문을 확인하고 다시 전달하세요.")
 
     answer = turn.answer
+    target = output.measurement_target
+    if target and getattr(turn.context.session_pet, target, None) is not None:
+        raise ModelRetry(f"현재 {_CHANGE_LABELS[target]} 값이 확인됐어요. 실측 요청은 빼세요.")
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":

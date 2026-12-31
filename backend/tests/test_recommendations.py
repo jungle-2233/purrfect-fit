@@ -1452,6 +1452,31 @@ def test_required_ingredient_can_be_normalized_without_quote():
     assert state.scope.excluded_ingredients == ["닭"]
 
 
+def test_negative_trait_uses_its_declared_category(monkeypatch):
+    from app.recommendations.policies.search_conditions import scope
+
+    labels = ("훈련용 제외", "훈련용")
+    monkeypatch.setitem(scope.TRAITS_BY_CATEGORY, "snack", {"training_treat": labels})
+    monkeypatch.setitem(scope.TRAIT_LABELS, "training_treat", labels)
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "", set(), {"snack": "간식"})
+    request = SearchRequest(conditions=[clothing_tag("training_treat", "훈련용 제외")])
+    state = prepare_search(context, request, SearchState())
+    assert state.scope.category_filter == "snack"
+
+
+def test_independent_purchase_limit_survives_matching_allergy():
+    from app.pets.schemas import Allergy, PetRead
+
+    pet = PetRead(pet_id=uuid4(), name="콩이", allergies=[Allergy(name="닭")])
+    context = agent.TurnContext(uuid4(), pet.pet_id, pet.name, "", set(), {"food": "사료"},
+                                session_pet=pet)
+    request = SearchRequest(category="food", conditions=[
+        {"kind": "ingredient", "value": "닭", "priority": "required", "negated": True,
+         "independent_of_allergy": True},
+    ])
+    assert prepare_search(context, request, SearchState()).retained_ingredients() == ["닭"]
+
+
 def test_inferred_category_cannot_bypass_ingredient_limits():
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "더워 보여", set(), {"clothes": "의류"})
     state = prepare_search(context, SearchRequest(
@@ -1790,7 +1815,7 @@ def test_answer_parts_become_lines_the_screen_can_split():
         output = results.model_copy(update={"measurement_target": target})
         turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
         turn.search.answer = agent.TurnDraft(
-            "", result=RecommendationResultView(), asked_chest=True,
+            "", result=RecommendationResultView(), asked_measurement="chest_cm",
         )
         text, item = _finish_turn(turn, output).reply.rsplit("\n", 1)
         assert "임시 판정" in text and item.startswith("제외 | ")

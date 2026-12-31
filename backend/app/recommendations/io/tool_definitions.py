@@ -27,7 +27,7 @@ class ShoppingTools:
     def record_pet_changes(
         self, ctx: RunContext[ShoppingTurn], changes: list[ReportedChange],
         corrected_allergy: Annotated[str | None, Field(
-            description="일반 추천에서 잘못 말한 기존 알레르기 원료명. 해제 승인이 아니다.",
+            description="잘못 말한 기존 알레르기 원료명. 해제 승인이 아니다.",
             min_length=1, max_length=100,
         )] = None,
     ) -> dict:

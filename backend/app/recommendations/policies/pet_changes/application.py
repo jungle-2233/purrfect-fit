@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine
 from app.pet_changes import service as pet_changes
-from app.pet_changes.schemas import ChangesRead
+from app.pet_changes.schemas import Measurement
 from app.pets.schemas import Allergy, PetRead
 from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
@@ -19,7 +19,6 @@ from app.recommendations.policies.search_conditions.scope import (
     SearchState,
     TurnContext,
 )
-from app.recommendations.policies.stock_replacement.candidates import StockSearch
 from app.recommendations.ports import load_alias_map
 from app.recommendations.turn_state import (
     _CHEST_QUESTION,
@@ -37,20 +36,14 @@ _CHANGE_LABELS = {
 
 
 def apply_known_changes(
-    pet: PetRead, known: ChangesRead, stock: StockSearch | None,
+    pet: PetRead, remeasure: list[Measurement], previous: float | None = None,
 ) -> tuple[PetRead, float | None]:
     """이전 치수는 임시 판정에만 넘기고 현재 프로필과 교체 후보에는 같은 값을 적용한다."""
-    remeasure = "chest_cm" in known.remeasure
-    previous_chest = pet.chest_cm if remeasure else None
+    previous_chest = None
+    if "chest_cm" in remeasure:
+        previous_chest = pet.chest_cm or previous
     if remeasure:
-        pet = pet.model_copy(update={"chest_cm": None})
-
-    if stock:
-        stock.weight_change = next((c.kind for c in reversed(known.changes)
-                                    if c.kind in pet_changes.WEIGHT_CHANGES), None)
-        stock.chest_cm = pet.chest_cm if stock.weight_change else None
-        if not remeasure:
-            stock.awaiting_chest = False
+        pet = pet.model_copy(update=dict.fromkeys(remeasure))
     return pet, previous_chest
 
 
@@ -62,12 +55,12 @@ def apply_reported_changes(
     if (pet is None or turn.session_id is None or not (changes or corrected_allergy)
             or turn.changes or turn.allergy_correction):
         raise ModelRetry("이번 턴의 확정된 변화만 한 번에 전달하세요.")
-    if corrected_allergy and turn.stock:
-        raise ModelRetry("품절 교체 상담의 알레르기 정정은 최종 답변에 전달하세요.")
+    measurements = {c.kind: c for c in turn.known_changes if c.value is not None}
     try:
         verified = [
-            c.verified(turn.session_id, turn.context.message, asked_chest=turn.asked_chest,
-                       previous=turn.measurements.get(c.kind)
+            c.verified(turn.session_id, turn.context.message,
+                       asked_measurement=turn.asked_measurement,
+                       previous=measurements.get(c.kind)
                        if c.corrects_value == getattr(pet, c.kind, None) else None)
             for c in changes
         ]
@@ -79,19 +72,18 @@ def apply_reported_changes(
             unit = "kg" if kind == "weight_kg" else "cm"
             turn.measurement_question = TurnDraft(
                 f"지금 잰 {_CHANGE_LABELS[kind]} 값을 {unit}로 알려 주세요.",
-                asked_chest=kind == "chest_cm",
+                asked_measurement=kind,
             )
             return {"applied": [], "error": turn.measurement_question.reply}
         raise ModelRetry("변화 종류와 값, 원료명, 실측 질문 여부를 확인하세요.") from error
 
     # 정정은 기존 측정 시점을 유지한다. 체중 변화 전 기록을 고쳐도 재측정이 되지 않는다.
-    pending = turn.remeasure_chest
-    for change, reported in zip(verified, changes, strict=True):
-        if change.kind in pet_changes.WEIGHT_CHANGES:
-            pending = True
-        elif change.kind == "chest_cm" and reported.corrects_value is not None and pending:
-            turn.measurement_question = TurnDraft(_CHEST_QUESTION, asked_chest=True)
-            return {"applied": [], "error": _CHEST_QUESTION}
+    remeasure = pet_changes.required_measurements(turn.known_changes, verified)
+    if "chest_cm" in remeasure and any(
+        c.kind == "chest_cm" and c.corrects_value is not None for c in changes
+    ):
+        turn.measurement_question = TurnDraft(_CHEST_QUESTION, asked_measurement="chest_cm")
+        return {"applied": [], "error": _CHEST_QUESTION}
 
     previous_allergy = pet.allergy_status
     correction = None
@@ -102,25 +94,9 @@ def apply_reported_changes(
     # 기록 요청만으로 적용을 단정하지 않는다. 기존 제한이나 동시 추가한 원료가 우선이다.
     if previous_allergy != "unknown" or pet.allergy_status != "none":
         verified = [c for c in verified if c.kind != "no_allergy"]
-    stock = turn.stock
-    for change in verified:
-        if change.kind in pet_changes.WEIGHT_CHANGES:
-            turn.has_weight_change = True
-            turn.remeasure_chest = True
-            if stock:
-                stock.weight_change = change.kind
-        elif change.kind == "chest_cm":
-            turn.remeasure_chest = turn.has_weight_change and not change.happened_on
-    previous_chest = turn.context.previous_chest_cm
-    if turn.remeasure_chest:
-        previous_chest = pet.chest_cm or previous_chest
-        pet = pet.model_copy(update={"chest_cm": None})
-    if stock:
-        stock.chest_cm = pet.chest_cm if stock.weight_change else None
-        stock.awaiting_chest = False
-
+    pet, previous = apply_known_changes(pet, remeasure, turn.context.previous_chest_cm)
     turn.context = replace(turn.context, session_pet=pet,
-                           previous_chest_cm=previous_chest if turn.remeasure_chest else None)
+                           previous_chest_cm=previous, remeasure=tuple(remeasure))
     turn.changes = verified
     turn.allergy_correction = correction
     turn.measurement_question = None
@@ -139,7 +115,7 @@ def apply_reported_changes(
         "is_saved": False, "chest_cm": pet.chest_cm, "allergy_status": pet.allergy_status,
         "allergies": [allergy.name for allergy in pet.allergies],
         **({"allergy_correction": turn.allergy_correction} if turn.allergy_correction else {}),
-        "remeasure": ["chest_cm"] if turn.remeasure_chest else [],
+        "remeasure": remeasure,
         "instructions": "최종 allergy_status를 따르세요. 같이 요청한 검색은 반복하지 마세요.",
     }
 

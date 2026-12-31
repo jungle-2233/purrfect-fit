@@ -82,14 +82,14 @@ def _result_notices(
 
 def _result_reply(
     output: ShoppingAnswer, result: RecommendationResultView | None = None,
-    *, asked_chest: bool = False, previous_chest: float | None = None,
-    chest_question: str = _CHEST_QUESTION,
+    *, include_question: bool = False, previous_chest: float | None = None,
+    measurement_question_text: str = _CHEST_QUESTION, initial_measurement: bool = False,
 ) -> str:
-    notices = _result_notices(result, previous_chest=previous_chest if asked_chest else None)
-    question_in_headline = (
-        output.measurement_target == "chest_cm" and output.headline.rstrip().endswith("?")
-    )
-    question = chest_question if asked_chest and not question_in_headline else ""
+    notices = _result_notices(result, previous_chest=previous_chest if include_question else None)
+    question = measurement_question_text if include_question else ""
+    if question and initial_measurement and output.action == "ask":
+        # 최초 실측 요청에서는 서버 질문이 ask의 제목을 대신한다.
+        output = output.model_copy(update={"headline": ""})
     return output.message(notices=notices, question=question)
 
 
@@ -119,12 +119,12 @@ def _describe_allergy_result(
         names = ", ".join(item.name for item in answer.result.recommended)
         if names:
             parts.append(f"추천 상품: {names}")
-        elif not answer.asked_chest:
+        elif not answer.asked_measurement:
             parts.append(_fallback_result_reply(answer.result, answer.conditions))
     elif turn.state.unresolved_constraint:
         parts.append(turn.state.unresolved_constraint)
     parts.extend(_result_notices(answer.result, previous_chest=answer.previous_chest_cm))
-    if answer.asked_chest:
-        parts.append(answer.chest_question)
+    if answer.asked_measurement:
+        parts.append(answer.measurement_question_text)
     answer.reply = "\n".join(parts)
     answer.quick_replies = []

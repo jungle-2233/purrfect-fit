@@ -2,8 +2,10 @@
 
 import json
 
+from pydantic_ai import RunContext
+
 from app.codes.product_tags import PRODUCT_TAGS
-from app.pet_changes.schemas import ChangesRead
+from app.pet_changes.schemas import ChangesRead, Measurement
 from app.pets.schemas import PetRead
 from app.recommendations.io.model_input.tools import (
     CHANGE_ACTIONS,
@@ -18,6 +20,7 @@ from app.recommendations.policies.stock_replacement.candidates import (
     age_months,
 )
 from app.recommendations.schemas import ShoppingRow, WornPreview
+from app.recommendations.turn_state import ShoppingTurn
 
 ROLE = """[정체성]
 이렇개 딱맞냥의 반려견 퍼스널 쇼퍼다. 보호자가 상품명을 몰라도 불편을 해결할 상품을
@@ -39,13 +42,14 @@ DECISION_POLICY = """[쇼핑 판단 — 위에서부터 적용한다]
 조회 없이 유지해도 되는 이유를 설명하고 끝낸다.
 
 3. 구체적 상품 요청이나 불편을 줄일 기능이 분명한 상황은 바로 탐색한다.
-상품 사실은 직접 조사한다. 보호자만 아는 정보에 따라 해결 방향이 갈릴 때만
-불편이 생기는 구체적인 순간을 한 가지 묻는다. 이미 답했거나 모른다는 내용은 다시 묻지 않는다.
-짧은 답도 원래 고민과 이어 읽는다. 예: 추운 산책 중 '떨어'는 몸을 떠는 관찰이다.
+상품 사실은 직접 조사한다. 탐색 전후 모두 현재 정보만으로 다음 판단을 할 수 없고
+보호자의 답에 따라 선택이 달라질 때만 한 가지 묻는다. 이미 확인했거나 모른다고 한
+내용은 다시 묻지 않는다. 짧은 답도 원래 고민과 이어 읽는다.
 
 4. 처음 불편을 줄일 특징이 확인되면 바로 답한다. 판단에 꼭 필요한 근거만 추가 조회한다.
 후보가 없거나 무관할 때는 필수 조건을 지키면서 새 후보를 찾을 수 있을 때만 재검색한다.
-옷을 요청하면 신발 등 다른 종류로 대신 추천하지 않는다.
+요청한 품목을 다른 종류로 대신 추천하지 않는다.
+추가 질문이 있어도 이미 확인한 결과는 함께 전한다.
 
 5. 의류는 fit을 우선하고 recommended의 ambiguous도 비교한다. 넉넉한 옷을 원하지 않으면
 경계 후보를 권하지 않는다. 경계 후보를 추천할 때만 closest_size와 warnings의 여유 부위·수치를
@@ -89,8 +93,7 @@ REPLY_STYLE = """[표현]
 CARD_GUIDANCE = """[상품 목록과 대화]
 results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 상품이 나뉘어 표시되고,
 제외 상품은 접혀 있다. 카드에는 상품명·가격과 해당되는 사이즈·구매 가능 여부·주의점이 보인다.
-· headline: 요청에 대한 결론을 한 문장으로 쓴다. 사용자의 답이 있어야 진행할 수 있다면
-  필요한 질문을 여기에 한 번만 쓴다.
+· headline: 요청에 대한 결론을 한 문장으로 쓴다. 질문은 [행동]의 작성 위치를 따른다.
 · reply: 선택을 바꾼 이유나 지금 필요한 행동을 쓴다. 카드와 적용 조건이 이미 보여 주는
   가격·옵션·재고·판정은 그대로 읽어 주지 않는다. 사용자가 물었거나 결론을 바꾼 근거라면 답한다.
   headline의 결론·이유·질문을 바꿔 말하지 않는다. 덧붙일 정보가 없으면 비운다.
@@ -102,7 +105,7 @@ results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 �
 알고 있는 범위에서 결론과 결정적인 이유 하나를 headline에 함께 쓴다. reply는 필요한
 안전 안내나 사용자가 실행할 수 있는 구체적인 다음 행동이 있을 때만 쓴다.
 검색에 조건을 적용한 것과 상품이 그 조건을 충족한다고 확인한 것을 구분한다.
-‘확인 필요’는 정보가 부족해 추천을 보류한 상태다. 실제 판정이 ‘제외’인 상품과 구분해서 말한다.
+‘확인 필요’는 추천을 보류한 상태다. 상품별 판정 이유를 따르고 ‘제외’와 구분한다.
 도구가 보여 준 후보는 전체 목록의 일부일 수 있다. 위치·순서·총개수를 단정하지 않는다.
 질문만 하면 이전 목록이 남을 수 있다. 새 상품을 보여 줬다고 말하지 않는다.
 채팅은 일반 텍스트다. 마크다운 없이 쓴다.
@@ -143,11 +146,43 @@ def profile_prompt(pet: PetRead, categories: dict[str, str] | None = None) -> st
     )
 
 
+def stock_instructions(ctx: RunContext[ShoppingTurn]) -> str:
+    if not ctx.deps.stock:
+        return ""
+    return """[품절 교체]
+준비한 대안에 대한 답은 검색 없이 action=reply. 보기 동의는 stock_action=view,
+직전 제안에 조건 없이 명시적으로 동의할 때만 accept, 거절은 decline.
+교체안을 다시 보여 달라는 명시적 요청은 reoffer. 가격 질문·보류·새 조건·모호한 답은 null.
+교체 완료를 단정하지 않는다. replacement_costs는 현재 수량과 옵션을 반영한 합계이며
+difference가 양수면 추가 금액, 음수면 절약 금액이다. 다른 구매 요청은 독립적으로 탐색한다."""
+
+
+def stock_prompt(stock: StockSearch, cards: list[StockAlternative] | None) -> dict:
+    return {
+        "replacement_costs": [
+            {
+                "name": card.product.name, "option": card.option.name,
+                "proposed": card.replacement_target == stock.proposed,
+                "original_total": card.source_price * stock.quantity,
+                "replacement_total": card.unit_price * stock.quantity,
+                "difference": (card.unit_price - card.source_price) * stock.quantity,
+            }
+            for card in cards or [] if card.product.bucket == "recommended"
+        ],
+        "pending": stock.pending, "quantity": stock.quantity,
+        "correction": stock.correction if stock.pending == "correction" else None,
+        "question": "품절 대체 후보를 보실래요?" if stock.pending == "view" else None,
+        "prepared_count": len(stock.shown),
+        "allergies": stock.allergies,
+    }
+
+
 def turn_prompt(
     previous: SearchState, message: str, stock: StockSearch | None = None,
     table: list[ShoppingRow] | None = None,
     known: ChangesRead | None = None,
-    *, asked_chest: bool = False, stock_cards: list[StockAlternative] | None = None,
+    *, asked_measurement: Measurement | None = None,
+    stock_cards: list[StockAlternative] | None = None,
     preview: WornPreview | None = None,
 ) -> str:
     search = previous.model_dump(mode="json")
@@ -155,8 +190,8 @@ def turn_prompt(
         if search[key]:
             search[key]["traits"] = dict(sorted(search[key]["traits"].items()))
     data = {"search": search, "message": message}
-    if asked_chest:
-        data["measurement_target"] = "chest_cm"
+    if asked_measurement:
+        data["measurement_target"] = asked_measurement
     if known is not None:
         data["pet_changes"] = {
             "changes": [c.model_dump(mode="json", exclude_none=True,
@@ -165,7 +200,7 @@ def turn_prompt(
             "remeasure": known.remeasure,
         }
     if stock:
-        data["stock"] = stock.prompt(stock_cards)
+        data["stock"] = stock_prompt(stock, stock_cards)
         if known:
             data["stock"]["allergies"] = list(dict.fromkeys([
                 *stock.allergies, *(c.name for c in known.changes if c.name),

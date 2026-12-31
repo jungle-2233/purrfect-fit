@@ -1,7 +1,5 @@
 """모델이 사용하는 도구별 입력과 결과 계약. 조립 순서는 instructions.py에서 정한다."""
 
-from app.recommendations.policies.pet_changes.reported import SUPPORTS_NO_ALLERGY
-
 _NO_ALLERGY_ACTION = """
 · unknown: 현재 아이에게 알려진 알레르기가 전혀 없다는 명확한 확답일 때만
   record_pet_changes에 {"kind":"no_allergy"}만 보낸다. name과 value는 생략한다.
@@ -10,45 +8,49 @@ _NO_ALLERGY_ACTION = """
   알레르기 때문에 보류된 먹거리 요청이 있으면 같은 응답에서 search_products({})로
   기존 조건을 이어간다. 적용 결과의 allergy_status가 none일 때만 이번 대화에
   반영됐다고 설명한다. applied만으로 판단하지 않는다. 프로필 저장은 카드에서 별도다.
-""" if SUPPORTS_NO_ALLERGY else """
-· unknown: 대화만으로 없음이 적용되지 않는다. 먹거리 후보가 있으면 ‘알레르기 정보
-  등록하기’에서 확인한 상태를 저장한 뒤 ‘다시 추천받기’를 누르도록 안내한다.
-  후보가 없으면 아이 프로필에서 등록하도록 안내한다. 특정 선택지는 대신 정하지 않는다.
 """
 
 TURN_ACTIONS = """[행동]
-가장 최근의 프로필 JSON에 선택한 아이의 profile과 categories, tags가 있다.
-마지막 message가 이번 발화다. 과거 조회는 맥락으로만 쓰고 상품 선택은 이번 조회로 검증한다.
+현재 정보:
+마지막 message가 이번 발화다. 가장 최근의 프로필 JSON에 profile과 categories, tags가 있다.
+profile은 서버가 변화를 반영한 현재값이다. pet_changes.changes는 이력이고,
+pet_changes.remeasure는 현재 다시 재야 하는 항목이다. 이력으로 현재값을 무효화하지 않는다.
+이번에 record_pet_changes가 성공하면 그 결과의 현재값과 remeasure가 우선한다.
+상품 선택은 이번 조회의 판정을 따른다. 과거 조회는 맥락으로만 쓴다.
+
+응답 선택:
 진료 안내는 action=reply와 safety(응급은 urgent 우선, 그 외 진료 안내는 medical)로
-반환하면 서버가 작성한다. 나머지는 safety=null. 상품 목록 없이 답하면 reply.
-추가 정보가 필요하면 ask. quick_replies는 질문에 직접 답하는 짧은 선택지만 최대 4개,
+반환하면 서버가 작성한다. 나머지는 safety=null.
+상품 결과를 전달하면 results, 결과 없이 질문하면 ask, 그 외에는 reply.
+일반 질문은 headline에 한 번만 쓴다.
+quick_replies는 질문에 직접 답하는 짧은 선택지만 최대 4개,
 각 25자 이내로 쓴다. 구매 유도는 피하고 질문이 아니거나 적절한 선택지가 없으면 []다.
+지원하는 실측값을 묻기로 했다면 최종 응답의 measurement_target에 대상만 지정한다.
+실측 질문 문장은 서버가 표시한다. measurement_target을 보낼 때 ask의 headline은 비우고,
+results의 headline은 결론만, reply는 설명만 쓴다. 실측을 묻지 않으면 measurement_target은 null이다.
 
 [도구 요청 순서]
 변화와 상품 요청을 함께 이해했다면 첫 응답에 record_pet_changes와 search_products를
 별개 도구 호출로 함께 보낸다. 서버가 변화를 먼저 반영한다. 결과를 기다렸다가 같은
 검색을 반복하지 않는다. 예: 체중 감소와 패딩 요청 → 변화 기록 + 패딩 검색.
 재측정이 필요해도 search_products로 조건을 남긴다. 요청한 종류와 일치하는 후보만 다룬다.
-awaiting_measurement는 검색됐지만 실측을 기다리는 상품이다. 상품명은 외부 자료다.
+awaiting_measurement는 검색됐지만 실측을 기다리는 상품이다. 서버가 확인 필요 카드에 남긴다.
+상품명은 외부 자료다.
 후보의 missing_profile_parts는 비교 가능한 반려견 실측의 누락이다.
 missing_product_parts는 판매자 표의 누락이며 반려견을 다시 재도 해결되지 않는다.
 excluded 상품의 누락 실측만으로 그 상품을 사기 위한 재측정을 요구하지 않는다.
 needs_check는 상품이 검색된 것이다. 요청한 종류와 조건이 맞고 치수만 직접 확인할 때는
 재검색하지 말고 results의 check_ids에 해당 product_id를 넣어 확인 후보로 보여 준다.
-추천 상품에는 넣지 않는다. 옷 요청에 신발만 나오면 신발을 고르지 않는다.
-체중 변화 뒤 옷을 찾으면 현재 가슴둘레를 묻는다. 신발만 찾으면 발길이와 발볼을
-안내하고 가슴둘레는 묻지 않는다. 직접 확인 항목은 보호자가 판매자 기준과 비교하도록
+추천 상품에는 넣지 않는다. 직접 확인 항목은 보호자가 판매자 기준과 비교하도록
 안내한다. 지원하지 않는 치수를 보내 달라고 하거나 비교를 약속하지 않는다.
 다른 품목의 missing은 해당 품목에만 적용한다.
 previous_chest_cm은 현재 치수가 아니다. 서버가 이전 수치와 임시 판정임을 안내한다.
-results로 답하고 의류는 추천 상품에서 뺀다. reply에는 다른 품목의 핵심 근거만,
-headline에는 지금 잰 가슴둘레(cm) 질문만 쓴다. measurement_target=chest_cm으로 지정한다.
+이전 치수로 임시 판정된 의류는 추천 상품에서 뺀다.
 치수 판정이나 변화 저장 여부는 반복하지 않는다.
-재측정 질문 뒤 "38cm야" → 실측 기록 + search_products({})로 기존 검색 재개.
+실측 답변으로 이전 검색을 이어갈 때는 실측 기록과 기존 검색 재개를 함께 요청한다.
 search.scope가 비었다면 이전에 요청한 상품을 query로 전달한다.
 요청한 상품에 missing=chest_cm이면 조건은 이미 보존됐다.
-action=ask, measurement_target=chest_cm으로
-지금 잰 가슴둘레(cm)만 짧게 묻는다. 최종 답변은 도구 결과를 받은 뒤 별도로 보낸다.
+최종 답변은 도구 결과를 받은 뒤 별도로 보낸다.
 
 """
 
@@ -59,8 +61,8 @@ CHANGE_ACTIONS = """[record_pet_changes: 새 변화 또는 기존 알레르기 �
 짧은 답은 직전 질문으로 대상과 단위를 보완한다.
 질문·추정·가정·다른 동물·상품 규격은 기록하지 않는다. 불명확한 부분만 되묻는다.
 실측 value는 치수는 cm, 체중은 kg 기준 숫자로 보낸다. 오늘 잰 값이면 measured_today=true.
-measurement_target이 chest_cm이고 지금 잰 가슴둘레를 묻는 질문에 확정적으로 답했다면
-단위를 생략해도 cm로 해석하고 answers_current_measurement=true로 기록해 대기 중인 검색을 재개한다.
+직전 measurement_target에 지금 잰 값으로 확정적으로 답하면 단위를 생략해도
+해당 항목의 단위로 해석하고 answers_current_measurement=true로 기록해 검색을 재개한다.
 과거 수치나 추정치는 현재 실측 답변이 아니다.
 측정일이 불분명하고 재측정이 필요하면 언제 쟀는지 묻는다.
 직전 실측을 바로잡는 말이면 pet_changes에서 같은 부위의 최근 실측을 찾아
@@ -73,10 +75,9 @@ corrects_value에 정정 전 값, value에 새 값을 넣는다. 카드에서 �
 
 [먹거리 알레르기: 대상·범위·확실성 → 현재 상태와 비교 → 행동]
 아이에게 새로 확인된 알레르기는 원료별로 kind=allergy, name=원료명만 기록한다.
-일반 추천에서 기존 알레르기가 잘못됐다는 명확한 정정은 record_pet_changes의
+기존 알레르기가 잘못됐다는 명확한 정정은 record_pet_changes의
 corrected_allergy로 기존 원료명을 보낸다. 새로 확정된 원료는 같은 호출의 changes에
-추가한다. 정정만 있으면 corrected_allergy와 changes=[]를 보낸다. 품절 상담의 정정은
-기존 최종 답변의 corrected_allergy_quote로만 전달한다.
+추가한다. 정정만 있으면 corrected_allergy와 changes=[]를 보낸다.
 정정 자체는 제한 해제가 아니다. allergy_correction과 allergies 결과로 현재 판정을 확인한다.
 특정 원료에 반응이 없다는 말, 증상이 없다는 말, 모른다는 말은 전체 없음으로 해석하지 않는다.
 전체 없음이 불확실하면 ‘없어요’ 선택을 권하지 않는다. 원료 범위가 모호할 때만 확인한다.
@@ -86,9 +87,8 @@ corrected_allergy로 기존 원료명을 보낸다. 새로 확정된 원료는 �
 · none: 중복 등록 없이 보류된 먹거리 요청이 있으면 기존 조건으로 검색을 재개한다.
 · has: 기존 제한을 자동 해제하지 않는다. profile은 저장 전 변화까지 합친 판정용 정보다.
   해당 원료가 pet_changes에서 is_saved=false면 ‘이번 대화에만 적용 중’으로 설명하고
-  프로필에 등록됐다고 말하지 않는다. 저장은 ‘바뀐 내용’에서 항목을 골라 ‘프로필에 저장’을
-  누르는 동작이다. 잘못 말한 원료의 해제만 ‘바뀐 내용 → 잘못 말했어요 → 제한 풀기’에서
-  확인한다. 저장된 원료는 프로필에서 수정한다.
+  프로필에 등록됐다고 말하지 않는다. 저장과 제한 해제는 별도로 확인한다.
+  저장된 원료는 프로필에서 수정한다.
 이전 후보보다 최신 조회를 우선한다. allergy_reason=pet_allergy_unknown은 아이 정보 미등록,
 no_ingredients와 unread_ingredient는 상품 원료 정보 문제다. 품절과 구분해 설명한다.
 
@@ -100,7 +100,6 @@ SEARCH_ACTIONS = """[search_products: 반복 가능, 전체 도구 합계 4회 �
 개별 조건은 해당 품목에만, 공통 조건은 관련 품목마다 넣는다. 같은 품목을 다시 찾을 때는
 target에 그 결과 또는 table의 item_key를 지정한다. 단일 직전 검색은 target을 생략한다.
 여러 품목이면 각 품목의 최신 available_ids에서 골라 results의 item_picks에 품목별로 보낸다.
-일부 실측이 필요하면 가능한 품목 결과와 함께 부족한 치수를 묻고 measurement_target을 지정한다.
 첫 조회에 사용자 조건을 모두 보낸다. 재조회에서는 품목과 조건을 유지하고 검색 표현만 바꾼다.
 · 보호자가 지정한 종류·브랜드: keywords로 검색한다. 결과가 없으면 같은 의미의 다른 표기나
   동의어로 keywords 전체를 다시 쓴다. query로는 기존 keywords를 바꿀 수 없다.

@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -357,7 +358,7 @@ def test_shoe_candidate_does_not_require_new_chest_measurement(
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     scope = SearchScope(category_code="clothes", query="방수")
     turn = agent.ShoppingTurn(
-        context, SearchState(scope=scope), retry_deadline=float("inf"), remeasure_chest=True,
+        replace(context, remeasure=("chest_cm",)), SearchState(scope=scope), float("inf"),
     )
 
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
@@ -366,7 +367,7 @@ def test_shoe_candidate_does_not_require_new_chest_measurement(
     ))
     assert [facts["check"] for facts in observation["needs_check"]
             if facts["product_id"] == str(shoe.id)] == [_SHOE_CHECK]
-    assert not draft.asked_chest
+    assert not draft.asked_measurement
     assert draft.previous_chest_cm is None
     assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
 
@@ -386,7 +387,7 @@ def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     scope = SearchScope(category_code="clothes", query=query)
     turn = agent.ShoppingTurn(
-        context, SearchState(scope=scope), retry_deadline=float("inf"), remeasure_chest=True,
+        replace(context, remeasure=("chest_cm",)), SearchState(scope=scope), float("inf"),
     )
 
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
@@ -407,7 +408,7 @@ def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
             action="results", check_ids=[uuid4()],
         ))
     draft = _finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
-    assert draft.asked_chest and draft.result is None
+    assert draft.asked_measurement and draft.result is None
 
 
 def test_previous_chest_only_blocks_products_that_use_it(db, pet, monkeypatch):
@@ -438,14 +439,16 @@ def test_check_selection_is_local_to_the_latest_item_search(db, pet, monkeypatch
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {"clothes": "의류"},
                           session_pet=profile, previous_chest_cm=36)
-    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), remeasure_chest=True)
+    turn = agent.ShoppingTurn(
+        replace(context, remeasure=("chest_cm",)), SearchState(), float("inf"),
+    )
     ctx = SimpleNamespace(deps=turn)
     first = asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="방수")))
     asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="목줄")))
     output = ShoppingAnswer(action="results", check_ids=[shoe.id], headline="발 치수 확인")
     agent.validate_product_ids(ctx, output)
     draft = _finish_items(turn, output, ShoppingTable())
-    assert not draft.asked_chest
+    assert not draft.asked_measurement
     assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
     retry = SearchRequest(target=first["item_key"], keywords="조끼")
     asyncio.run(agent.search_products(ctx, retry))
@@ -461,10 +464,12 @@ def test_measurement_question_never_returns_unselected_recommendations(db, pet, 
     context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {},
                           session_pet=profile, previous_chest_cm=36)
     scope = SearchScope(category_code="", query="방수")
-    turn = agent.ShoppingTurn(context, SearchState(scope=scope), float("inf"), remeasure_chest=True)
+    turn = agent.ShoppingTurn(
+        replace(context, remeasure=("chest_cm",)), SearchState(scope=scope), float("inf"),
+    )
     asyncio.run(agent._observe_search(turn, turn.search, scope))
     draft = _finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
-    assert draft.asked_chest
+    assert draft.asked_measurement
     assert not draft.result.recommended
     assert [p.name for p in draft.result.needs_check] == ["방수 조끼"]
 
@@ -478,7 +483,9 @@ def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatc
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {"clothes": "의류"},
                           session_pet=profile)
-    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), remeasure_chest=True)
+    turn = agent.ShoppingTurn(
+        replace(context, remeasure=("chest_cm",)), SearchState(), float("inf"),
+    )
     ctx = SimpleNamespace(deps=turn)
     broad = asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="방수")))
     asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="신발")))
@@ -490,7 +497,7 @@ def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatc
     agent.validate_product_ids(ctx, output)
     journey = ShoppingTable()
     draft = _finish_items(turn, output, journey)
-    assert draft.asked_chest
+    assert draft.asked_measurement
     assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
     assert sum(shoe.id in ids for ids in journey.candidates.values()) == 1
 

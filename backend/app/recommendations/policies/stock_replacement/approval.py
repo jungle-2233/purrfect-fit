@@ -10,7 +10,6 @@ from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.search_conditions.scope import (
     SearchState,
     TurnContext,
-    _is_valid_quote,
 )
 from app.recommendations.policies.stock_replacement.candidates import (
     PendingStockQuestion,
@@ -28,8 +27,18 @@ from app.recommendations.turn_state import ShoppingTurn, TurnDraft
 ReadStockCards = Callable[[UUID, UUID, StockSearch, PetRead | None], list[StockAlternative]]
 
 
-def stock_response_for_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAnswer:
+def stock_response_for_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAnswer | None:
     """같은 턴에 조건이 달라지면 이전 제안에 대한 동의를 사용할 수 없다."""
+    if not turn.stock:
+        return None
+    if turn.allergy_correction:
+        turn.stock.consume_question()
+        return None
+    if (turn.stock.pending == "correction"
+            and turn.stock.correction in turn.previous.retained_ingredients()):
+        # 구버전 해제 질문도 독립적으로 지정한 구매 제한까지 지울 수 없다.
+        turn.stock.consume_question()
+        return None
     if turn.changes and output.stock_action == "accept":
         return output.model_copy(update={"stock_action": None})
     return output
@@ -47,7 +56,7 @@ def resolve_replacement_status(
     unavailable = stock.opened and replacement is None
     if (
         unavailable and answer.result is None and output and output.action == "reply"
-        and not (output.safety or output.stock_action or answer.asked_chest)
+        and not (output.safety or output.stock_action or answer.asked_measurement)
     ):
         _refresh_replacement_reply(stock, answer, cards, model_cards, prior_question)
     return replacement, unavailable
@@ -85,8 +94,6 @@ def prepare_stock_view(
             stock = old
         else:
             stock.allergies = old.allergies
-            stock.weight_change = old.weight_change
-            stock.chest_cm = old.chest_cm
             stock.searches = old.searches
             stock.active_key = old.active_key
             stock.candidates = old.candidates
@@ -100,30 +107,6 @@ def prepare_stock_view(
     return stock
 
 
-def _apply_stock_changes(
-    context: TurnContext, stock: StockSearch, output: ShoppingAnswer,
-    question: PendingStockQuestion, names: list[str],
-    unknown_ingredients: Callable[[list[str]], list[str]],
-) -> TurnDraft | None:
-    """안전 제한은 즉시 추가한다. 해제는 직전 정정 질문의 대상에만 허용한다."""
-    if output.safety:
-        return None
-    if old := output.corrected_allergy_quote:
-        if context.session_pet and any(a.name == old for a in context.session_pet.allergies):
-            return TurnDraft("기존 알레르기는 유지했어요. 변경 카드나 프로필에서 확인해 주세요.")
-        if (old in stock.allergies and old not in names and _is_valid_quote(old, context.message)
-                and names and not unknown_ingredients(names)):
-            stock.pending = "correction"
-            stock.correction = old
-            return TurnDraft(
-                f"{', '.join(names)} 제외를 반영했어요. 이번 대화의 {old} 제외만 해제할까요?"
-            )
-        return TurnDraft("기존 제한은 유지했어요. 정정할 원료와 새로 피할 원료를 알려 주세요.")
-    if output.is_unconditional_acceptance():
-        stock.confirm_correction(question)
-    return None
-
-
 def resolve_stock_reply(
     context: TurnContext, stock: StockSearch, output: ShoppingAnswer,
     *, read_cards: ReadStockCards, unknown_ingredients: Callable[[list[str]], list[str]],
@@ -131,11 +114,9 @@ def resolve_stock_reply(
 ) -> TurnDraft | None:
     question = stock.consume_question()
     names = new_allergies or []
-    clarification = _apply_stock_changes(
-        context, stock, output, question, names, unknown_ingredients,
-    )
-    if clarification:
-        return clarification
+    # 이전 세션에서 이미 물어본 제외 해제만 처리한다. 새 정정은 변경 카드에서 확인한다.
+    if question.kind == "correction" and not names and output.is_unconditional_acceptance():
+        stock.confirm_correction(question)
 
     # 진료 안내와 일반 대화는 _finish_turn()에서 처리한다.
     if output.safety or (not output.stock_action and not names):
