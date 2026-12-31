@@ -1,7 +1,7 @@
 """add reservations
 
 Revision ID: 27f6e3c89da1
-Revises: 9f9c2d4178ac
+Revises: ea39bc938e8e
 Create Date: 2026-12-31 02:13:09.694070
 
 """
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "27f6e3c89da1"
-down_revision = "9f9c2d4178ac"
+down_revision = "ea39bc938e8e"
 branch_labels = None
 depends_on = None
 
