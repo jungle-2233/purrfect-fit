@@ -7,15 +7,21 @@ from uuid import UUID
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from app.codes.product_tags import PRODUCT_TAGS
+from app.pet_changes.schemas import Measurement
 from app.pets.schemas import PetRead
 from app.snack_verdicts.service import EDIBLE
 
 MAX_QUERY_LENGTH = 500
-TRAIT_LABELS = {
-    "leg_insertion": ("다리 끼움 없음", "다리 끼우는 옷"),
-    "rustling": ("바스락거리는 소재 제외", "바스락거리는 소재"),
-    "thickness_thick": ("두꺼운 옷 제외", "두꺼운 옷"),
+NEW_ITEM_TARGET = "new"
+TRAITS_BY_CATEGORY = {
+    "clothes": {
+        "leg_insertion": ("다리 끼움 없음", "다리 끼우는 옷"),
+        "rustling": ("바스락거리는 소재 제외", "바스락거리는 소재"),
+        "thickness_thick": ("두꺼운 옷 제외", "두꺼운 옷"),
+    },
 }
+TRAIT_LABELS = {key: labels for traits in TRAITS_BY_CATEGORY.values()
+                for key, labels in traits.items()}
 
 
 class RequestedCondition(BaseModel):
@@ -74,7 +80,7 @@ class UserRequirements(BaseModel):
 
 class SearchRequest(UserRequirements):
     target: str | None = Field(
-        default=None, description="독립 품목은 new, 기존 품목은 item_key, 직전 단일 검색은 생략.",
+        default=None, description="조회할 품목의 식별자. 품목명이나 검색어는 넣지 않는다.",
     )
     keywords: str | None = Field(
         default=None, max_length=MAX_QUERY_LENGTH,
@@ -161,10 +167,7 @@ class TurnContext:
     chest_cm: float | None = None
     session_pet: PetRead | None = None
     previous_chest_cm: float | None = None
-
-
-def _is_valid_quote(quote: str, message: str) -> bool:
-    return bool(quote.strip()) and quote in message
+    remeasure: tuple[Measurement, ...] = ()
 
 
 def _check_pet_name(context: TurnContext, pet_name: str | None) -> str | None:
@@ -323,7 +326,8 @@ def prepare_search(
         known.update(a.name for a in context.session_pet.allergies)
     current = [
         item for item in request.conditions
-        if not (item.kind == "ingredient" and item.negated and item.value in known)
+        if not (item.kind == "ingredient" and item.negated and item.value in known
+                and not item.independent_of_allergy)
     ]
 
     code = category_code(category, context.categories) if category is not None else None
@@ -370,8 +374,13 @@ def prepare_search(
     limits = previous.retained_ingredients()
     if reason := _apply_conditions(scope, conditions, limits):
         return blocked(reason)
-    if not scope.category_code and any(not wanted for wanted in scope.traits.values()):
-        scope.category_code = "clothes"
+    excluded = {tag for tag, wanted in scope.traits.items() if not wanted}
+    if excluded and not scope.category_code:
+        matching = [category for category, traits in TRAITS_BY_CATEGORY.items()
+                    if excluded <= traits.keys()]
+        if len(matching) != 1:
+            return blocked("제외 조건을 적용할 상품 종류를 알려 주세요.")
+        scope.category_code = matching[0]
     scope.excluded_ingredients = limits.copy() if scope.category_filter in EDIBLE else []
     if not (
         scope.category_code or query or inherited or scope.traits or request.query.strip()

@@ -16,7 +16,8 @@ from pydantic_ai.usage import RequestUsage
 
 from app.core.ai import AiCallError
 from app.pets.models import Pet
-from app.recommendations import agent, chat_store
+from app.recommendations import agent
+from app.recommendations.io import chat_store
 from app.users.models import User
 
 

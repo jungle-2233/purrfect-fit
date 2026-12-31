@@ -141,7 +141,9 @@ def test_member_sees_no_private_values(host, guest):
     guest.save_temper(**TEMPER | {"walkBite": "yes"})
     guest.join(walk_id)
     [member] = host.walks()[walk_id]["confirmed"]["members"]
-    assert set(member) == {"name", "imageUrl", "weightBandKg", "walkGreeting", "isHost"}
+    assert set(member) == {
+        "memberId", "name", "imageUrl", "weightBandKg", "walkGreeting", "isHost", "customModelId",
+    }  # fmt: skip
 
 
 def test_temper_is_per_pet_and_only_for_owner(db, host, guest):

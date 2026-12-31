@@ -1,9 +1,10 @@
 // 블렌더로 만든 강아지를 불러와 뼈대에 붙이고 그린다. 털은 한 올씩 뼈를 따라 움직인다.
 import * as THREE from 'three';
 import { breedOf, motionOf, readDog } from './dog-file.js';
+import { coarsen, lineUp } from './crowd.js';
 import { createFeel, TOUCH_GLSL, touchUniforms } from './feel.js';
 import { fitDog, fitPos, fitUniforms, FIT_GLSL } from './fit.js';
-import { growFur } from './grow.js';
+import { plant } from './gardener.js';
 import { createLids, LID_GLSL, lidUniforms } from './lids.js';
 import { applyLook, isLook, lookUniforms, LOOK_GLSL } from './look.js';
 import { readBasis, toRatios } from './proportions.js';
@@ -48,7 +49,7 @@ vec3 shade(vec3 alb, vec3 N, vec3 V, float ao, float sun) {
 const FUR_VERT = VEIL_GLSL + FUR_COVER + FOOT_COVER + /* glsl */`
 in vec4 aRoot, aCol, aBone, aWgt, aNor, aHide, aMove, aWas; in vec2 aLong; in float aPress; uniform float uTurn; uniform highp usampler2D uWas;   // 뒤의 셋과 aWas(빛 방향)·aLong(길이, 굵기) = 컷이 바뀔 때 앞 모습에서 이어지게 한다(groom/salon.js)
    // aHide(clothes/hair.js) = 옷에 잘리는 정도(1이면 안 보인다), 옷 위에 눕힌 털인지(모양이 이미 정해져 곱슬을 펴지 않는다), 옷 가장자리의 그늘, 옷 밑에서 자란 털이 어디까지 옷 밑인지
-uniform highp usampler2D uPts; uniform vec3 uLo, uSize; uniform float uTime, uWide, uTongue, uPixel, uThin; out vec3 vC;
+uniform highp usampler2D uPts; uniform vec3 uLo, uSize; uniform float uFacing, uReach, uTime, uWide, uTongue, uPixel, uThin; out vec3 vC;
 // aMove(clothes/hair-moves.js) = 핥을 때, 걷는 다리가 앞으로 갔을 때, 몸 밑을 지날 때, 뒤로 갔을 때 잘리는 정도(0~255). 더 잘릴 때는 먼저, 다시 나올 때는 나중에 바뀐다
 float toward(float from, float to, float t) { return mix(from, to, clamp(to > from ? t * 1.6 : t * 1.6 - .6, 0., 1.)); }
 float hidden() { float h = aHide.x; if (uLick > 0.) h = toward(h, aMove.x / 255., uLick); return uWalk > 0. ? toward(h, max(max(aMove.y, aMove.z), aMove.w) / 255., uWalk) : h; }   // 걷는 동안은 더 잘리는 쪽에 머물러, 걸음마다 털이 들락거리지 않는다
@@ -79,13 +80,13 @@ void main() {
   float sprout = 1., open = 0.; mat3 turn = mat3(1.); vec3 bent = at;   // 기본 강아지는 귀와 색을 바꾸는 계산이 필요 없다
 #endif
   float wide = aCol.w; vec4 nor = aNor; if (uTurn < 1.) { turned = smoothstep(0., 1., uTurn * 1.7 - .5 * smoothstep(.3, -.3, at.z) - .2 * fract(float(gl_InstanceID) * .618)); was = aLong.x / max(aRoot.w, 1e-5); wide = mix(aLong.y, wide, turned); nor = mix(aWas, nor, turned); }   // 머리에서 꼬리 쪽으로 차례로 바뀐다
-  float hide = hidden(), u = position.y * (1. - hide), t = u / float(K - 1), e = aRoot.w * REACH * uFit.w * sprout, ao, x; int i = int(u + .001); float f = max(u - float(i), 0.);   // 잘린 털은 남은 길이에 점을 다시 나눠 놓는다
+  vec3 root = lidded(fitPos(bent) + pressed(nor.xyz, aPress)); mat3x4 A = NOW(aBone.xyz, w); if (uFacing > -1. && dot(w, step(float(TAIL) - .5, aBone.xyz) * step(aBone.xyz, vec3(float(TAIL) + 3.5))) < .3 && dot(normalize(vec4(turn * nor.xyz, 0.) * A), normalize(cameraPosition - vec4(root, 1.) * A)) < uFacing) { gl_Position = vec4(2., 2., 2., 1.); return; }   // 몸 반대쪽에 나서 안 보이는 털은 셈하지 않는다(skipBack). 늘어진 꼬리털은 반대쪽에서 나도 보인다
+  float hide = hidden(), u = position.y * (1. - hide), t = u / float(K - 1), e = aRoot.w * uReach * uFit.w * sprout, ao, x; int i = int(u + .001); float f = max(u - float(i), 0.);   // 잘린 털은 남은 길이에 점을 다시 나눠 놓는다
 #ifdef LOOK
   if (uCurl < 1.) { vec3 tip = raw(K - 1, e, x), n = normalize(nor.xyz), g = flow(at, ear); g = normalize(g - n * dot(g, n) + 1e-5); lay = normalize(normalize(tip + 1e-6) * .45 + g * .75 + n * .28) * length(tip) * 1.15; }
 #endif
   vec3 a = pt(i, e, ao), b = pt(min(i + 1, K - 1), e, x), z = pt(max(i - 1, 0), e, x); e *= mix(was, 1., turned);
-  vec3 root = lidded(fitPos(bent) + pressed(nor.xyz, aPress)), d = turn * mix(a, b, f), d1 = turn * b, d0 = turn * mix(z, a, f);
-  mat3x4 A = NOW(aBone.xyz, w);
+  vec3 d = turn * mix(a, b, f), d1 = turn * b, d0 = turn * mix(z, a, f);
   vec4 q = vec4(puff(root + d, root, aWgt.z), 1.); vec3 p = q * A; float droop = aBone.w / 255.;
 #ifndef LIGHT
   p = mix(p, q * LATE(aBone.xyz, w), t * t * mix(.25, .95, smoothstep(.012, .07, e / uFit.w)));                                          // 긴 털 끝은 늦게 따라온다
@@ -213,6 +214,7 @@ class Tongue {
 // 털을 그리는 단계. 뒤로 갈수록 곱고 무겁다. points = 올마다 이을 점(0~8 가운데), light = 털끼리의 그림자와 늦게 따라오기를 뺀 것
 // 올을 먼저 다 늘리고 그림자를 나중에 켠다. 그림자를 켠 7만 올보다 그림자를 뺀 14만 올이 더 풍성해 보인다
 // 4만·7만 올은 갤럭시·아이폰·맥·윈도우 9대에서 쟀다. 10만 올부터 29만 올까지는 아직 실제 기기에서 재지 않았다
+const SPARE = [0, 4, 8], MORE = 4 / 3;   // 작게 보일 때(setSmall): 한 올의 점을 줄이고 그만큼 털을 더 그린다. 셈은 줄고, 털이 다 있을 때의 모습에 더 가깝다
 const FEW = [0, 2, 4, 6, 8], SOME = [0, 2, 3, 5, 6, 8], ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 export const LEVELS = [
   { strands: 40000, points: FEW, light: true },
@@ -226,15 +228,27 @@ export const LEVELS = [
   { strands: 420000, points: ALL, light: false },
 ];
 
-/** dresses = 옷을 입힐 강아지인지. 아니면 옷 만드는 일꾼을 부르지 않는다 */
-export async function loadDog(renderer, base, signal, level = 0, dresses = true) {
+/** 단계 level에서 그릴 수 있는 털 수. isSmall = 화면에서 작게 보이는지(setSmall) */
+export const mostStrands = (level, isSmall = false) => LEVELS[level].strands * (isSmall && LEVELS[level].points === FEW ? MORE : 1);
+
+/** 밀린 장면을 그리게 잠깐 비켜 준다. 이미 돌아가는 화면에 강아지를 더할 때 준비하는 일을 나눠서 한다 */
+export const breathe = () => new Promise(done => setTimeout(done));
+
+/**
+ * @param dresses 옷을 입힐 강아지인지. 아니면 옷 만드는 일꾼을 부르지 않는다
+ * @param isFriend 여러 마리가 함께 나오는 화면의 다른 강아지인지
+ */
+export async function loadDog(renderer, base, signal, level = 0, dresses = true, isFriend = false) {
   if (dresses) callAhead(1 + helpersFor(window.matchMedia('(pointer: coarse)').matches));
   const { meta, a } = await readDog(base, signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = breedOf(meta), native = !meta.breed || meta.breed.native === true, motion = motionOf({ meta, a }, breed), sun = new THREE.Vector3(...meta.sun);
-  const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0'), HEAD: motion.names.indexOf('head'), NECK: motion.names.indexOf('neck2'), NAPE: motion.names.indexOf('neck1'), JAW: motion.names.indexOf('jaw'), FORE_L: motion.names.indexOf('foreL'), FORE_R: motion.names.indexOf('foreR'), SHIN_L: motion.names.indexOf('shinL'), SHIN_R: motion.names.indexOf('shinR') }, G = THREE.GLSL3;
+  if (isFriend) { await breathe(); lineUp(a); }   // 옷 만드는 일꾼은 파일의 차례대로 털을 세므로, 옷을 입지 않는 강아지만 바꾼다
+  if (!dresses) await breathe();
+  // 강아지마다 다른 값은 여기에 넣지 않는다. 넣으면 셰이더를 강아지마다 새로 만들어서, 들판에 친구가 올 때마다 화면이 멈춘다
+  const defines = { NB3: NB * 3, K, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0'), HEAD: motion.names.indexOf('head'), NECK: motion.names.indexOf('neck2'), NAPE: motion.names.indexOf('neck1'), JAW: motion.names.indexOf('jaw'), FORE_L: motion.names.indexOf('foreL'), FORE_R: motion.names.indexOf('foreR'), SHIN_L: motion.names.indexOf('shinL'), SHIN_R: motion.names.indexOf('shinR') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType), magFilter: THREE.LinearFilter }); rt.depthTexture.magFilter = rt.depthTexture.minFilter = THREE.NearestFilter;
   const poses = new Float32Array(NB * 3 * 2 * 4), boneTexture = new THREE.DataTexture(poses, NB * 3, 2, THREE.RGBAFormat, THREE.FloatType); boneTexture.needsUpdate = true;
-  const U = { ...lookUniforms(), ...salonUniforms(), uCoatRef: { value: breed.coatRef }, uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uBelly: { value: 1 }, uRise: { value: new THREE.Vector2() }, uMid: { value: 0.228 }, uBig: { value: 1 }, uBones: { value: boneTexture }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
+  const U = { ...lookUniforms(), ...salonUniforms(), uCoatRef: { value: breed.coatRef }, uReach: { value: breed.reach }, uEarUp: { value: breed.earUp ? 1 : 0 }, uFacing: { value: -1 }, uFit: { value: new THREE.Vector4(1, 1, 0, 1) }, uFit2: { value: new THREE.Vector4(1, 1, 1, 1) }, uBelly: { value: 1 }, uRise: { value: new THREE.Vector2() }, uMid: { value: 0.228 }, uBig: { value: 1 }, uBones: { value: boneTexture }, uBreath: { value: 0 }, uSun: { value: sun }, uKey: { value: KEY }, uSky: { value: SKY }, uLow: { value: LOW }, uSunMat: { value: new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) }, uShade: { value: rt.depthTexture }, uExposure: { value: 1.0 },
     uLo: { value: new THREE.Vector3(...meta.lo) }, uSize: { value: new THREE.Vector3(...meta.size) }, uTime: { value: 0 }, uWide: { value: 1 }, uTongue: { value: 0 }, uThin: { value: 0 }, ...touchUniforms(), ...lidUniforms(), ...clothUniforms(), ...veilUniforms(), ...headwearUniforms(), ...footwearUniforms(), uBack: backUniform(), uPixel: { value: 0.001 }, uPts: { value: null }, uPaw: { value: motion.paws }, uBody: { value: new THREE.Vector3() }, uTravel: { value: 0 }, uMove: { value: 0 }, uUp: { value: 0 }, uDisc: { value: new THREE.Vector3(0, 0, 1) } };
   const mat = (v, f, o = {}) => new THREE.ShaderMaterial({ glslVersion: G, defines, uniforms: U, vertexShader: COMMON + v, fragmentShader: COMMON + f, ...o });
 
@@ -242,7 +256,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true)
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(a.sPos, 3)); sg.setIndex(new THREE.BufferAttribute(a.sIdx, 1));
   sg.setAttribute('aNor', new THREE.BufferAttribute(a.sNor, 4, true)); sg.setAttribute('aCol', new THREE.BufferAttribute(a.sCol, 4, true)); sg.setAttribute('aBone', new THREE.BufferAttribute(a.sBone, 4, false)); sg.setAttribute('aWgt', new THREE.BufferAttribute(a.sWgt, 4, true));
   const skin = new THREE.Mesh(sg, mat(SKIN_VERT, SKIN_FRAG, { side: THREE.DoubleSide })), cast = new THREE.Mesh(sg, mat(CAST_VERT, 'out vec4 o; void main() { o = vec4(1.); }', { side: THREE.DoubleSide, uniforms: { ...U, uShade: { value: null } } })); skin.frustumCulled = cast.frustumCulled = false;
-  const caster = new THREE.Scene(); caster.add(cast); group.add(skin);
+  const caster = new THREE.Scene(); caster.add(cast); group.add(skin); let rough = null;   // rough = 작게 보일 때 쓰는 성긴 살
 
   // 털: 처음 받은 만큼으로 시작하고, 더 받으면 이어 붙인다
   const fur = { ...Object.fromEntries(['root', 'col', 'bone', 'wgt', 'nor', 'pts'].map(k => [k, a[k]])), n: meta.strands };
@@ -302,21 +316,29 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true)
   function setLook(look) { if (isLook(look) && !native) tones ??= readTones(fur.col); const r = applyLook(U, look, native ? null : breed, tones), seen = isLook(look) ? look.ratios : null; looks = isLook(look); hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, Object.values(seen ?? {}).some(Number.isFinite) ? toRatios(seen, measured()) : {}); }
   const feel = createFeel({ motion, skin: { pos: a.sPos, nor: a.sNor, idx: a.sIdx, bone: a.sBone, wgt: a.sWgt }, uniforms: U, covered: i => sg.getAttribute('aUnder')?.getX(i) > 0 });
   const fitMap = createFitMap(U);   // 끼고 남는 부위 표시
-  let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
+  let small = false; const pointsOf = n => small && LEVELS[n].points === FEW ? SPARE : LEVELS[n].points, mostOf = n => Math.min(mostStrands(n, small), fur.n, most);
+  let shown = 0, wanted = 0, most = Infinity; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, touch: feel.touch, press: feel.press, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; },
+    group, motion, breed, touch: feel.touch, press: feel.press, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
-      if (LEVELS[n].points !== LEVELS[level].points) { fg.dispose(); strip(LEVELS[n].points); }
-      level = n; U.uEven.value = LEVELS[n].light ? 1 : 0; hair.material = furMat(); wanted = Math.min(LEVELS[n].strands, fur.n); if (!slowly) dog.setStrands(wanted);
+      if (pointsOf(n) !== pointsOf(level)) { fg.dispose(); strip(pointsOf(n)); }
+      level = n; U.uEven.value = LEVELS[n].light ? 1 : 0; hair.material = furMat(); wanted = mostOf(n); if (!slowly) dog.setStrands(wanted);
     },
+    /** 단계가 높아도 n올보다 많이 그리지 않는다. 화면에서 작게 보여 털이 더 있어도 티가 안 날 때 쓴다. 털 수는 update에서 조금씩 바뀐다. */
+    setMost(n) { most = n; wanted = mostOf(level); },
     setStrands(n) { shown = Math.min(n, fur.n); U.uThin.value = Math.min(1, (1 - shown / meta.full) / (1 - THIN)); fg.instanceCount = shown; U.uWide.value = Math.pow(meta.full / shown, 0.62) * 0.80 * widen; wardrobe.show(shown); },   // 올이 적으면 조금 굵게 그려 빈틈을 막는다
     /** 털이 n올일 때만큼 무겁게 그려 본다. 지금 보이는 수의 두 배까지 된다. 0이면 그만둔다. */
     rehearse(n) { extra = Math.max(0, n - shown); spare.visible = extra > 0; spare.material = hair.material; },
     /** 단계 n의 셰이더를 미리 준비한다. 처음 그릴 때 준비하면 화면이 잠깐 멈춘다. */
     warm(n, camera, scene) { return renderer.compileAsync(new THREE.Mesh(fg, furMat(n)), camera, scene); },
+    /** 몸과 털과 그림자를 그리는 셰이더를 미리 준비한다. 이미 돌아가는 화면에 새 강아지를 더할 때 화면이 멈추지 않게 한다. */
+    async warmBody(camera, scene) {
+      const old = renderer.getRenderTarget(), seen = renderer.compileAsync(group, camera, scene);
+      renderer.setRenderTarget(rt); const cast = renderer.compileAsync(caster, cam); renderer.setRenderTarget(old); await Promise.all([seen, cast]);
+    },
     /** 옷을 그리는 셰이더를 미리 준비한다. */
     async warmClothes(camera, scene) {
       const [cloth, shadow] = wardrobe.samples(), old = renderer.getRenderTarget(), seen = renderer.compileAsync(cloth, camera, scene);
@@ -326,10 +348,20 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true)
     feetZ: 0, length: 0.56, mouth: new THREE.Vector3(), headSize: 1,   // mouth = 처음 자세에서 입의 자리
     /** 그림자를 그릴 둥근 땅. x, z = 받침 가운데가 옮겨 간 자리 */
     setDisc(radius, x = 0, z = 0) { U.uDisc.value.set(x, z + dog.feetZ, radius); },
-    /** 처음 받은 털 사이에 새로 심어 털을 끝까지 늘린다. */
-    async loadAll(signal) {
-      if (fur.n >= meta.full) return;
-      await salon.grew(await growFur(salon.whole, { pos: a.sPos, nor: a.sNor, idx: a.sIdx }, meta, breed.reach, signal, rest[1]));
+    /** 카메라의 반대쪽에 난 털을 건너뛴다. 여러 마리를 그릴 때 쓴다. */
+    skipBack(on) { U.uFacing.value = on ? -0.35 : -1; },
+    /** 화면에서 작게 보이는지. 작으면 느린 기기에서 털 한 올의 점을 줄이고, 옷을 입지 않는 강아지는 살도 성기게 그린다. */
+    setSmall(isSmall) {
+      if (isSmall === small) return;
+      const old = pointsOf(level); small = isSmall; if (pointsOf(level) !== old) { fg.dispose(); strip(pointsOf(level)); } wanted = mostOf(level);
+      if (dresses) return;
+      if (isSmall && !rough) { rough = new THREE.BufferGeometry(); for (const [name, value] of Object.entries(sg.attributes)) rough.setAttribute(name, value); rough.setIndex(new THREE.BufferAttribute(coarsen({ pos: a.sPos, nor: a.sNor, idx: a.sIdx }, 0.006), 1)); }
+      skin.geometry = cast.geometry = isSmall ? rough : sg;
+    },
+    /** 처음 받은 털 사이에 새로 심어 털을 upTo올까지 늘린다. */
+    async loadAll(signal, upTo = meta.full) {
+      if (fur.n >= upTo) return;
+      await salon.grew(await plant(salon.whole, upTo, { skin: { pos: a.sPos, nor: a.sNor, idx: a.sIdx }, meta, reach: breed.reach, eye: rest[1] }, signal));
     },
     update(dt, camera, height) {
       if (shown < wanted) dog.setStrands(Math.min(wanted, Math.ceil(shown * Math.exp(dt * 1.2)))); else if (shown > wanted) dog.setStrands(Math.max(wanted, Math.floor(shown * Math.exp(dt * -4))));
@@ -343,8 +375,9 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true)
     },
     dispose() {
       for (const o of [group, caster]) o.traverse(x => { x.geometry?.dispose(); x.material?.dispose(); });
-      U.uPts.value.dispose(); salon.close(); wardrobe.dispose(); headwear.dispose(); footwear.dispose(); boneTexture.dispose(); Object.values(mats).forEach(m => m.dispose()); rt.depthTexture.dispose(); rt.dispose();
+      sg.dispose(); rough?.dispose(); U.uPts.value.dispose(); salon.close(); wardrobe.dispose(); headwear.dispose(); footwear.dispose(); boneTexture.dispose(); Object.values(mats).forEach(m => m.dispose()); rt.depthTexture.dispose(); rt.dispose();
     },
   };
+  if (!dresses) await breathe();
   dog.setLevel(level); if (meta.breed) setFit(); return dog;
 }

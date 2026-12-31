@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pydantic_ai import Agent
 
 from app.core.ai import AiCallError, close_shared_models, resolve_model, run_agent_guarded
-from app.recommendations.prompts import REPLY_STYLE, SHOPPING_POLICY
+from app.recommendations.io.model_input import REPLY_STYLE, SHOPPING_POLICY
 
 MODEL = "gpt-6-luna"
 BASELINE = """반려견 쇼핑몰의 도우미로서 보호자에게 다음 답변을 짧은 존댓말로 전하세요.

@@ -4,14 +4,53 @@ from scripts.situation_eval import cases, replay
 
 
 def test_variants_keep_the_service_contract_when_wording_changes():
-    from app.recommendations.prompts import SHOPPING_ACTIONS, SHOPPING_INSTRUCTIONS, SHOPPING_POLICY
+    from uuid import uuid4
+
+    from pydantic_ai import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from app.recommendations import agent
+    from app.recommendations.io.model_input import CARD_GUIDANCE, REPLY_STYLE, SHOPPING_POLICY
+    from app.recommendations.io.model_input.tools import (
+        ALLERGY_ACTIONS,
+        BUDGET_ACTIONS,
+        MEASUREMENT_ACTIONS,
+        SEARCH_ACTIONS,
+    )
+    from app.recommendations.io.structured_response import (
+        MAX_QUICK_REPLIES,
+        MAX_QUICK_REPLY_LENGTH,
+        MAX_TURN_TOOLS,
+    )
     from scripts.shopper_prompt_eval import variants
 
-    prompts = variants()
-    assert prompts["A"] == SHOPPING_INSTRUCTIONS
-    assert all(prompt.startswith(SHOPPING_POLICY) for prompt in prompts.values())
-    assert len(set(prompts.values())) == 3
-    assert all(SHOPPING_ACTIONS in prompt for prompt in prompts.values())
+    def capture(messages, info):
+        prompts.append(info.instructions)
+        assert sorted(t.name for t in info.function_tools) == [
+            "product_detail", "record_pet_changes", "search_products",
+        ]
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "reply", "reply": "기준을 안내합니다.",
+        })])
+
+    shoppers = variants()
+    assert shoppers["A"] is agent.shopper
+    prompts = []
+    for key in ("A", "B", "C"):
+        context = agent.TurnContext(uuid4(), uuid4(), "콩이", "기준만 알려줘", set(), {})
+        turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+        shoppers[key].run_sync(context.message, deps=turn, model=FunctionModel(capture))
+
+    service, without_cards, without_style = prompts
+    assert service.startswith(SHOPPING_POLICY.strip())
+    for guidance in (ALLERGY_ACTIONS, BUDGET_ACTIONS, MEASUREMENT_ACTIONS, SEARCH_ACTIONS):
+        assert service.count(guidance.strip()) == 1
+    assert f"전체 도구 합계 {MAX_TURN_TOOLS}회" in service
+    assert f"선택지만 최대 {MAX_QUICK_REPLIES}개" in service
+    assert f"각 {MAX_QUICK_REPLY_LENGTH}자" in service
+    assert service.count(REPLY_STYLE.strip()) == service.count(CARD_GUIDANCE.strip()) == 1
+    assert service.replace(CARD_GUIDANCE.strip(), "").strip() == without_cards.strip()
+    assert service.replace(REPLY_STYLE.strip(), "").split() == without_style.split()
 
 
 def test_public_cases_keep_observations_hidden():
