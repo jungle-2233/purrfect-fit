@@ -38,7 +38,7 @@ function Flow({ dog }: { dog: DogProfile }) {
       {field && <WalkField key={`field-${field.walk.walkId}`} {...field} dog={dog} isOpen={isFieldOpen} onOpen={setIsFieldOpen} />}
       {/* 휴대폰에서는 들판의 강아지들이 칸에 가리지 않게 가운데를 넓게 비운다 */}
       <div className={`flex min-w-0 items-center [grid-area:stage] ${isFieldOpen ? "invisible max-lg:min-h-[42svh]" : ""}`}>
-        <MyDogStage dog={dog} className="h-[230px] lg:h-[420px]" />
+        <MyDogStage dog={dog} className="h-[230px] lg:h-[420px]" isPlaying={isFieldOpen} />
       </div>
       {screen}
     </Frame>

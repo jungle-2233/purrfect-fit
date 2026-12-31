@@ -500,6 +500,7 @@ export function createDogStage(box) {
     /** 기기에 맞춰 털 수가 바뀔 때 알려 준다. */
     onStrands(callback) { onStrandsChange = callback; },
     dispose() {
+      this.leaveField(); // 들판에 나가 있는 동안 치워도, 들판을 열어 둔 쪽이 나중에 부르는 leaveField가 없어진 칸을 찾지 않게 먼저 돌아온다
       stopping.abort();
       album.forget();
       renderer.setAnimationLoop(null);
@@ -507,7 +508,6 @@ export function createDogStage(box) {
       watcher.disconnect();
       view.dispose();
       controls.dispose();
-      outing?.dispose();
       play.dispose();
       dog?.dispose();
       floor.dispose();
