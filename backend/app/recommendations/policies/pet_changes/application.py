@@ -106,7 +106,7 @@ def apply_reported_changes(
             turn.on_progress({"kind": "changeChecked", "target": f"{pet.name}의 {label}"})
     # 모델이 순서를 어겨 먼저 검색했다면 기존 후보로 답변하거나 승인할 수 없다.
     turn.search.answer = None
-    turn.search.candidates.clear()
+    turn.search.clear_candidates()
     turn.items.clear()
     turn.detail_ids.clear()
     return {

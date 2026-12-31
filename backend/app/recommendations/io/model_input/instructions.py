@@ -1,19 +1,31 @@
 """쇼핑 대화와 평가에서 공유하는 역할 및 서비스의 도구·응답 계약."""
 
 import json
+from collections import Counter
 
 from pydantic_ai import RunContext
 
 from app.pet_changes.schemas import ChangeRead, Measurement
 from app.pets.schemas import PetRead
-from app.recommendations.policies.search_conditions.scope import SearchState
+from app.recommendations.policies.recommendation_selection.candidates import (
+    MAX_VISIBLE_RECOMMENDATIONS,
+)
+from app.recommendations.policies.search_conditions.scope import (
+    SearchScope,
+    SearchState,
+    condition_labels,
+)
 from app.recommendations.policies.stock_replacement.candidates import (
     StockAlternative,
     StockSearch,
     age_months,
 )
 from app.recommendations.schemas import ShoppingRow, WornPreview
-from app.recommendations.turn_state import ShoppingTurn
+from app.recommendations.turn_state import (
+    MAX_CHECK_CARDS_PER_ITEM,
+    MAX_EXCLUDED_CARDS_PER_ITEM,
+    ShoppingTurn,
+)
 
 ROLE = """[정체성]
 이렇개 딱맞냥의 반려견 퍼스널 쇼퍼다. 보호자가 상품명을 몰라도 불편을 해결할 상품을
@@ -42,7 +54,8 @@ DECISION_POLICY = """[쇼핑 판단 — 위에서부터 적용한다]
 4. 처음 불편을 줄일 특징이 확인되면 바로 답한다. 판단에 꼭 필요한 근거만 추가 조회한다.
 후보가 없거나 무관할 때는 필수 조건을 지키면서 새 후보를 찾을 수 있을 때만 재검색한다.
 요청한 품목을 다른 종류로 대신 추천하지 않는다.
-추가 질문이 있어도 이미 확인한 결과는 함께 전한다.
+추천을 요청받으면 목적에 맞는 근거가 충분한 추천 가능 상품을 먼저 제안한다.
+추가 확인은 해당 상품에만 한정하고, 질문이 있어도 이미 확인한 결과는 함께 전한다.
 
 5. 의류는 fit을 우선하고 recommended의 ambiguous도 비교한다. 넉넉한 옷을 원하지 않으면
 경계 후보를 권하지 않는다. 경계 후보를 추천할 때만 closest_size와 warnings의 여유 부위·수치를
@@ -51,8 +64,8 @@ DECISION_POLICY = """[쇼핑 판단 — 위에서부터 적용한다]
 사용 목적에 맞는지 판단할 때 후기 본문이 꼭 필요하면 include_reviews=true로
 추가 확인한다. 착용 평가가 실측과
 엇갈리면 적합한 대안을 우선하고, 마땅한 대안이 없으면 우려를 밝히고 추천할 수 있다.
-명시한 필수 조건이 미확인이거나 목적에 맞는 근거가 전혀 없으면 추천을 보류하고
-상품 선택을 비운다. 상품명을 직접 지정해도 조회만으로 추천하지 않는다.
+명시한 필수 조건을 확인할 수 없거나 목적에 맞는 근거가 전혀 없는 상품은 권하지 않는다.
+상품명을 직접 지정해도 조회만으로 추천하지 않는다.
 품절·조건 충돌·정보 부족을 구분해 다음에 확인할 점을 알려준다.
 """
 
@@ -80,12 +93,15 @@ SHOPPING_POLICY = ROLE + DECISION_POLICY + GUARDRAILS
 REPLY_STYLE = """[표현]
 짧고 자연스러운 존댓말로 답한다. 보호자가 말한 사실과 추측을 구분하고,
 결정에 도움이 되는 이유와 한계를 설명한다. 확인되지 않은 효과나 안전을 보장하지 않는다.
+‘추천을 보류할게요’처럼 결정을 미룬다고 말하지 않는다. 어떤 상품에 어떤 정보가
+더 필요한지, 또는 어떤 조건이 맞지 않는지 구체적으로 설명한다.
 치수 판정과 여유 수치만으로 착용감·활동성·무게·보온성을 추정하지 않는다.
 """
 
 CARD_GUIDANCE = """[상품 목록과 대화]
-results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 상품이 나뉘어 표시되고,
+검색하면 서버가 목록에 추천 가능 상품과 확인이 필요한 상품을 나눠 표시하고,
 제외 상품은 접혀 있다. 카드에는 상품명·가격과 해당되는 사이즈·구매 가능 여부·주의점이 보인다.
+목록에는 권하지 않은 후보도 있으므로 대화에서 추천하는 상품은 이름으로 구분해 준다.
 · headline: 요청에 대한 결론을 한 문장으로 쓴다. 질문은 [행동]의 작성 위치를 따른다.
 · reply: 선택을 바꾼 이유나 지금 필요한 행동을 쓴다. 카드와 적용 조건이 이미 보여 주는
   가격·옵션·재고·판정은 그대로 읽어 주지 않는다. 사용자가 물었거나 결론을 바꾼 근거라면 답한다.
@@ -98,9 +114,9 @@ results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 �
 알고 있는 범위에서 결론과 결정적인 이유 하나를 headline에 함께 쓴다. reply는 필요한
 안전 안내나 사용자가 실행할 수 있는 구체적인 다음 행동이 있을 때만 쓴다.
 검색에 조건을 적용한 것과 상품이 그 조건을 충족한다고 확인한 것을 구분한다.
-‘확인 필요’는 추천을 보류한 상태다. 상품별 판정 이유를 따르고 ‘제외’와 구분한다.
+‘확인 필요’는 본문에서 안내하고 ‘제외’로 표시되는 passed에는 넣지 않는다.
 도구가 보여 준 후보는 전체 목록의 일부일 수 있다. 위치·순서·총개수를 단정하지 않는다.
-질문만 하면 이전 목록이 남을 수 있다. 새 상품을 보여 줬다고 말하지 않는다.
+대화에서 권하지 않은 후보도 목록에 남는다. 조회하지 않은 새 상품을 보여 줬다고 말하지 않는다.
 채팅은 일반 텍스트다. 마크다운 없이 쓴다.
 """
 
@@ -165,6 +181,34 @@ def stock_prompt(stock: StockSearch, cards: list[StockAlternative] | None) -> di
     }
 
 
+_TABLE_CARD_LIMITS = {
+    "recommended": MAX_VISIBLE_RECOMMENDATIONS,
+    "needs_check": MAX_CHECK_CARDS_PER_ITEM,
+    "excluded": MAX_EXCLUDED_CARDS_PER_ITEM,
+}
+
+
+def _table_cards(row: ShoppingRow) -> list[dict]:
+    selected = set(row.selected_ids)
+    cards = []
+    counts = Counter()
+    for card in row.cards:
+        picked = card.product_id in selected
+        counts[card.bucket] += 1
+        if counts[card.bucket] > _TABLE_CARD_LIMITS[card.bucket] and not picked:
+            continue
+
+        cards.append({
+            "item": row.label, "item_key": row.key, "quantity": row.quantity,
+            "name": card.name, "price": card.price,
+            "size": card.size.recommended_size_label, "slack_cm": card.size.slack_cm,
+            "limiting_part": card.size.limiting_part, "tags": card.tags,
+            "status": card.bucket, "selected": picked,
+            **({"allergy_reason": card.allergy.reason_code} if card.allergy.reason_code else {}),
+        })
+    return cards
+
+
 def turn_prompt(
     previous: SearchState, message: str, stock: StockSearch | None = None,
     table: list[ShoppingRow] | None = None,
@@ -172,6 +216,8 @@ def turn_prompt(
     *, asked_measurement: Measurement | None = None,
     stock_cards: list[StockAlternative] | None = None,
     preview: WornPreview | None = None,
+    saved_scopes: dict[str, SearchScope] | None = None,
+    categories: dict[str, str] | None = None,
 ) -> str:
     search = previous.model_dump(mode="json")
     for key in ("scope", "pending_override"):
@@ -200,15 +246,15 @@ def turn_prompt(
                         "chest_slack_cm": size.chest.slack_cm, "previous_chest": row.previous_chest,
                     }
                     break
-        data["table"] = [
-            {"item": row.label, "item_key": row.key, "quantity": row.quantity,
-             "name": card.name, "price": card.price,
-             "size": card.size.recommended_size_label, "slack_cm": card.size.slack_cm,
-             "limiting_part": card.size.limiting_part, "tags": card.tags,
-             "status": card.bucket, "selected": card.product_id in row.selected_ids,
-             **({"allergy_reason": card.allergy.reason_code} if card.allergy.reason_code else {})}
-            for row in table or [] for card in row.cards
-        ]
+        data["table_summary"] = {
+            row.key: {
+                "item": row.label,
+                "conditions": condition_labels((saved_scopes or {}).get(row.key), categories or {}),
+                "counts": Counter(card.bucket for card in row.cards),
+            }
+            for row in table if row.key != "stock"
+        }
+        data["table"] = [card for row in table for card in _table_cards(row)]
     return json.dumps(
         data,
         ensure_ascii=False, separators=(",", ":"),

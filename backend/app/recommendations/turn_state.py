@@ -70,6 +70,12 @@ class ItemSearch:
     requirements: UserRequirements | None = None
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
     saved_key: str | None = None
+    # 모델에 공개한 candidates와 달리 표에는 공개 한도 밖의 추천 가능 상품도 남긴다.
+    table_candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
+
+    def clear_candidates(self) -> None:
+        self.candidates.clear()
+        self.table_candidates.clear()
 
 
 class AllergyCorrection(TypedDict):
@@ -90,6 +96,7 @@ class ShoppingTurn:
     known_changes: list[ChangeRead] = field(default_factory=list)
     measurement_question: TurnDraft | None = None
     awaiting_change_validation: bool = False
+    recovering_answer: bool = False
     on_progress: ProgressCallback | None = None
     preview: WornPreview | None = None
     search: ItemSearch = field(init=False)

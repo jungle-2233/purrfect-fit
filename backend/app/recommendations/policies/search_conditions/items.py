@@ -26,7 +26,7 @@ def prepare_evaluation(turn: ShoppingTurn, search: ItemSearch, scope: SearchScop
     if category != "clothes" or target is None or turn.context.session_pet is not None:
         return None
     question = measurement_prompt(target, remeasure=True)
-    search.candidates.clear()
+    search.clear_candidates()
     search.answer = TurnDraft(
         question, asked_measurement=target, measurement_question_text=question,
     )

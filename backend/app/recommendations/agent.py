@@ -101,7 +101,6 @@ from app.recommendations.policies.shopping_table.restoration import (
     _load_journey,
     _panel_target,
     apply_regular_selections,
-    remember_turn_result,
     restore_table,
 )
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
@@ -534,7 +533,7 @@ async def _run_shopper(
     prompt = _turn_prompt(
         turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,
-        preview=turn.preview,
+        preview=turn.preview, saved_scopes=turn.saved_scopes, categories=turn.context.categories,
     )
 
     if model is None:
@@ -598,7 +597,6 @@ async def _apply_shopping_answer(
         if turn.state.unresolved_constraint:
             answer = TurnDraft(turn.state.unresolved_constraint)
     finalize_search_conditions(turn)
-    remember_turn_result(turn, answer, journey)
     if not output.safety and (turn.allergy_correction or (
         not turn.stock and answer.result and any(
             change.kind in ("allergy", "no_allergy") for change in turn.changes

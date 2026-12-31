@@ -1,5 +1,6 @@
 """품목별 선택을 확정하고 다음 질문에 이어갈 품목을 정한다."""
 
+from dataclasses import replace
 from uuid import UUID
 
 from app.recommendations.io.presentation import (
@@ -18,6 +19,7 @@ from app.recommendations.policies.recommendation_selection.checks import (
     _resolve_item_checks,
 )
 from app.recommendations.policies.search_conditions.scope import SearchState, condition_labels
+from app.recommendations.policies.shopping_table.restoration import remember_item_search
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
 from app.recommendations.turn_state import (
@@ -48,7 +50,7 @@ def _finish_items(
     pending = None
     pending_key = None
     pending_answer = None
-    for item_key, item in turn.items.items():
+    for item in turn.items.values():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
@@ -61,20 +63,11 @@ def _finish_items(
             pending_key = None
         if not answer.result:
             continue
-        cards = cards_by_item.get(item_key, [])
-        checks = answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM]
-        excluded = answer.result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM]
-        key = item.saved_key
-        if key:
-            journey.active_key = key
-        journey.remember_search(
-            scope, [*cards, *checks, *excluded],
-            previous_scope=journey.searches[key] if key else None,
-        )
+        key = remember_item_search(turn, item, journey)
         if answer is pending_answer:
-            pending_key = journey.active_key
-        result.needs_check.extend(checks)
-        result.excluded.extend(excluded)
+            pending_key = key
+        result.needs_check.extend(answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM])
+        result.excluded.extend(answer.result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM])
         turn.search.state = item.state
 
     # 실측 답변은 대기하던 품목으로 이어진다. 완료한 품목은 표에 남긴다.
@@ -115,14 +108,16 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
 
     if answer:
         _resolve_item_checks(answer, output)
-        if answer.result and (answer.asked_measurement or output.action == "results"):
+        if answer.result:
             selected = resolve_recommendations(
                 turn.search.candidates, output.product_ids,
                 has_explanation=bool(answer.asked_measurement) or bool(output.message()),
-            )
-            answer.result.recommended = selected
+            ) if output.action == "results" else []
+            # 상품 판정은 그대로 두고 대화에서 권할 상품만 별도로 구성한다.
+            result = answer.result.model_copy(update={"recommended": selected})
             if selected:
-                answer.result.blocked_by_reason = None
+                result.blocked_by_reason = None
+            answer = replace(answer, result=result)
     if answer and answer.asked_measurement:
         previous = answer.preview_chest(context)
         if (previous is None and answer.result
@@ -193,6 +188,7 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
             break
     if not (turn.changes or target or any(a and a.initial_measurement_ids for a in searches)):
         return None
+    turn.recovering_answer = True
     notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
     target = target or turn.primary_remeasurement
     if target:
@@ -205,32 +201,21 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
 def finish_shopping_reply(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
-    if turn.items and not output.safety:
-        if len(turn.items) == 1:
-            item = next(iter(turn.items.values()))
-            if item.answer is turn.answer:
-                turn.search = item
-                if output.item_picks:
-                    output = output.model_copy(update={
-                        "product_ids": output.item_picks[0].product_ids, "item_picks": [],
-                    })
-                return _finish_turn(turn, output)
-        if output.action == "results" or any(
-            item.answer and item.answer.initial_measurement_ids for item in turn.items.values()
+    if output.safety:
+        return _finish_turn(turn, output)
+    if turn.items:
+        item = next(iter(turn.items.values()))
+        if len(turn.items) == 1 and item.answer is turn.answer:
+            turn.search = item
+            if output.item_picks:
+                output = output.model_copy(update={
+                    "product_ids": output.item_picks[0].product_ids, "item_picks": [],
+                })
+        elif output.action == "results" or any(
+            search.answer and search.answer.result for search in turn.items.values()
         ):
             return _finish_items(turn, output, journey)
-        # 질문만 한 경우에도 실측 대기 중인 품목의 조건과 임시 판정을 함께 보존한다.
-        if output.action == "ask" and output.measurement_target in turn.context.remeasure:
-            pending = None
-            for item in turn.items.values():
-                if not item.answer:
-                    continue
-                target = item.answer.remeasurement_target(output.measurement_target)
-                if target == output.measurement_target:
-                    pending = item
-                    break
-                if target and pending is None:
-                    pending = item
-            if pending:
-                turn.search = pending
-    return _finish_turn(turn, output)
+
+    answer = _finish_turn(turn, output)
+    answer.searched_key = remember_item_search(turn, turn.search, journey)
+    return answer

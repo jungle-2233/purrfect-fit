@@ -33,10 +33,11 @@ def apply_search_result(
     # 완료된 재검색만 저장한다. 다른 검색 표현의 후보를 새 범위로 복원하지 않는다.
     if retry and search.state.scope and scope.query != search.state.scope.query:
         search.state.scope.query = scope.query
-        search.candidates.clear()
+        search.clear_candidates()
 
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
     update_candidates(search.candidates, result)
+    update_candidates(search.table_candidates, result, for_table=True)
     waiting = prepare_item_checks(turn, answer, result)
     if search.state.scope and scope.excluded_ingredients:
         search.state.scope.excluded_ingredients = search.state.retained_ingredients()

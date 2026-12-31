@@ -25,8 +25,8 @@ from app.recommendations.schemas import (
 from app.recommendations.turn_state import (
     MAX_CHECK_CARDS_PER_ITEM,
     MAX_EXCLUDED_CARDS_PER_ITEM,
+    ItemSearch,
     ShoppingTurn,
-    TurnDraft,
 )
 from app.size_verdicts.service import judge_product
 
@@ -207,32 +207,40 @@ def _panel_target(
     return PanelTarget(key=targets[0].key) if len(targets) == 1 else None
 
 
-def remember_turn_result(turn: ShoppingTurn, answer: TurnDraft, journey: ShoppingTable) -> None:
-    previous, state = turn.previous, turn.state
+def remember_item_search(
+    turn: ShoppingTurn, item: ItemSearch, journey: ShoppingTable,
+) -> str | None:
+    """완료한 검색을 품목별로 저장한다. 모델 검증 실패 시에는 실측 대기만 복구한다."""
+    scope, answer = item.state.scope, item.answer
+    if not scope or not answer or not answer.result:
+        return None
+    if turn.recovering_answer and not (answer.asked_measurement or answer.initial_measurement_ids):
+        return None
+
+    if turn.items:
+        previous_scope = journey.searches.get(item.saved_key) if item.saved_key else None
+        if previous_scope:
+            journey.active_key = item.saved_key
+    else:
+        previous_scope = turn.previous.inherited_scope(item.requirements)
+        if previous_scope and previous_scope.category_filter != scope.category_filter:
+            previous_scope = None
+
+    measured = any(
+        change.kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
+        for change in turn.changes
+    )
     result = answer.result
-    if result and answer is turn.answer and state.scope:
-        measured = any(
-            change.kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
-            for change in turn.changes
-        )
-        if turn.items:
-            target = turn.search.saved_key
-            previous_scope = journey.searches.get(target)
-            if previous_scope:
-                journey.active_key = target
-        else:
-            previous_scope = previous.inherited_scope(turn.search.requirements)
-            if previous_scope and previous_scope.category_filter != state.scope.category_filter:
-                previous_scope = None
-        journey.remember_search(
-            state.scope, [
-                *result.recommended, *result.needs_check[:MAX_CHECK_CARDS_PER_ITEM],
-                *result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM],
-            ],
-            keep_preview=turn.preview.product_id if measured and turn.preview else None,
-            previous_scope=previous_scope,
-        )
-        answer.searched_key = journey.active_key
+    eligible = [] if turn.recovering_answer else list(item.table_candidates.values())
+    journey.remember_search(
+        scope, [
+            *eligible, *result.needs_check[:MAX_CHECK_CARDS_PER_ITEM],
+            *result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM],
+        ],
+        keep_preview=turn.preview.product_id if measured and turn.preview else None,
+        previous_scope=previous_scope,
+    )
+    return journey.active_key
 
 
 def apply_regular_selections(journey: ShoppingTable, payload: ShoppingTurnRequest) -> int:

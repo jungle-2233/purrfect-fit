@@ -123,7 +123,7 @@ def _validate_check_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> Non
             or not selected.issubset(shown) or selected.intersection(recommended)):
         raise ModelRetry("check_ids에는 최신 needs_check의 ID만 추천과 중복 없이 넣으세요.")
     if any(shown.count(pid) > 1 for pid in selected):
-        raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 선택을 보류하세요.")
+        raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 check_ids에서 빼세요.")
 
 
 def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAnswer:

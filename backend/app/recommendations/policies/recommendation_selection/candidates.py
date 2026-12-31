@@ -8,6 +8,7 @@ from app.recommendations.schemas import EvaluatedProductView, RecommendationResu
 MAX_VISIBLE_RECOMMENDATIONS = 8
 MAX_DETAILED_CANDIDATES = 3
 MAX_VISIBLE_EXCLUSIONS = 2
+_MISSING_SELECTION = "추천할 상품을 고르거나 맞지 않는 조건이나 부족한 근거를 설명하세요."
 
 
 class InvalidProductSelection(ValueError):
@@ -34,11 +35,16 @@ def recommendation_candidates(result: RecommendationResultView) -> list[Evaluate
 
 
 def update_candidates(
-    allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView,
+    allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView, *,
+    for_table: bool = False,
 ) -> None:
-    """이번 턴에서 공개한 후보만 유지하고, 재판정된 상품은 최신 결과를 따른다."""
+    """재판정은 두 목록에 함께 반영하고, 모델의 선택 범위만 공개한 상품으로 한정한다."""
     for item in result.needs_check + result.excluded:
         allowed.pop(item.product_id, None)
+    if for_table:
+        allowed.update((item.product_id, item) for item in result.recommended)
+        return
+
     for item in result.recommended:
         if item.product_id in allowed:
             allowed[item.product_id] = item
@@ -52,7 +58,7 @@ def resolve_recommendations(
     if len(product_ids) > MAX_ITEM_PICKS:
         raise InvalidProductSelection(f"한 품목에서 최대 {MAX_ITEM_PICKS}개만 고르세요.")
     if allowed and not product_ids and not has_explanation:
-        raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
+        raise InvalidProductSelection(_MISSING_SELECTION)
 
     selected = set(product_ids)
     if len(selected) != len(product_ids) or not selected <= allowed.keys():
@@ -86,7 +92,7 @@ def resolve_item_recommendations(
                 )
             selected.setdefault(keys[0], []).append(pid)
     elif any(candidates_by_item.values()) and not output.message():
-        raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
+        raise InvalidProductSelection(_MISSING_SELECTION)
 
     cards_by_item = {}
     for key, ids in selected.items():

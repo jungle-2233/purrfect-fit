@@ -29,7 +29,7 @@ def _read_item_cells(line: str) -> tuple[str, str, str] | None:
 
 class ReplyItem(BaseModel):
     kind: Literal["compare", "passed"] = Field(
-        description="compare는 비교하거나 함께 추천한 상품, passed는 조회했지만 고르지 않은 상품.",
+        description="compare는 비교·추천 상품, passed는 선택하지 않은 상품(needs_check 제외).",
     )
     name: str = Field(description="조회 결과에 있는 상품명 그대로")
     note: str = Field(description="차이나 이유 한 문장")

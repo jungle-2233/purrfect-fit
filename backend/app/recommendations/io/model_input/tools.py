@@ -12,7 +12,7 @@ from app.recommendations.policies.search_conditions.scope import NEW_ITEM_TARGET
 
 TURN_ACTIONS = f"""[행동]
 마지막 message가 이번 발화다.
-상품 선택은 이번 조회의 판정을 따른다. 과거 조회는 맥락으로만 쓴다.
+대화에서 새로 추천할 상품은 이번 조회의 판정을 따른다. 과거 조회는 맥락으로만 쓴다.
 
 응답 선택:
 진료 안내는 action=reply와 safety로 반환하면 서버가 작성한다. 응급 안내가 우선이다.
@@ -43,6 +43,7 @@ MEASUREMENT_ACTIONS = """[실측과 재측정]
 profile.remeasure는 현재 다시 재야 하는 항목이다. profile에 유효한 값이 있으면 다시 묻지 않는다.
 실측을 물을 때는 measurement_target만 지정한다. 질문 문장은 서버가 표시한다.
 이때 ask의 headline은 비우고, results의 headline은 결론만, reply는 설명만 쓴다.
+지금 잴 수 없거나 나중에 재겠다고 하면 measurement_target을 비우고 필요한 치수만 안내한다.
 재측정이 필요해도 search_products로 조건을 남긴다. 요청한 종류와 일치하는 후보만 다룬다.
 awaiting_measurement는 검색됐지만 실측을 기다리는 상품이다. 서버가 확인 필요 카드에 남긴다.
 후보의 missing_profile_parts는 비교 가능한 반려견 실측의 누락이다.
@@ -166,7 +167,7 @@ RESULT_ACTIONS = f"""[조회 결과 활용]
 missing=search_target이면 조회 전이며 조건은 보존됐다. 고민에 맞춰 질문을 이어간다.
 keywords, query와 tags 없이 조회해 recommended가 {MAX_VISIBLE_RECOMMENDATIONS}개 미만이면
 해당 조건의 추천 후보를 모두 봤다.
-새 추천을 찾으려고 같은 범위에 검색어나 태그를 추가하지 않는다. 필요하면 보류 이유를 답한다.
+새 추천을 찾으려고 같은 범위에 검색어나 태그를 추가하지 않는다.
 재검색이 중단되면 직전 판정을 사용한다. 조회 실패를 상품 없음으로 해석하지 않는다.
 잘린 정보로 원료 부재를 단정하지 않는다.
 서버 판정과 공개된 근거로 답할 수 있으면 바로 답한다. product_detail은 선택을 바꿀
@@ -178,8 +179,9 @@ close_fit은 가슴둘레 차이가 within_cm 이내인 dog_count마리 중 최�
 
 [근거와 결과]
 preview는 입혀 본 옷과 사이즈다. 구매 선택과 구분하고 새 실측 뒤에는 이전 판정을 쓰지 않는다.
-table은 현재 화면의 최신 후보와 선택이다. 기존 후보의 이유·차이만 물으면 대상을
-확인하고 table과 일치하는 근거로 바로 reply한다. 순서를 바꾸거나 재검색하지 않는다.
+table_summary는 품목별 검색 조건과 판정별 개수다. table은 서버가 방금 재검증한 후보 일부와
+사용자 선택 전부다. recommended는 추천 가능 판정이고 selected=true는 사용자가 고른 상품이다.
+현재 선택이나 기존 후보에 관한 질문은 최신 table의 근거로 답할 수 있으면 도구 없이 reply한다.
 대상이 모호하면 묻는다. 새 추천·재고 확인이나 부족한 근거가 필요할 때만 다시 조회한다.
 이번 턴의 마지막 조회에서 공개한 recommended와 needs_check의 product_id만 상세 조회에 쓴다.
 새 정보 없이 모른다고만 답하면 추가 조회 없이 reply로 답한다.
@@ -190,5 +192,5 @@ table은 현재 화면의 최신 후보와 선택이다. 기존 후보의 이유
 후보에 포함됐어도 요청한 품목 자체가 아니면 그 행에서는 고르지 않는다.
 같은 추천 상품이 두 요청에 각각 맞을 때만 item_picks에 품목별로 지정한다.
 여러 품목은 각각 핵심 근거만 짧게 말한다. 앞서 찾은 다른 품목은 자동 유지된다.
-추천을 보류하거나 다른 행동을 할 때는 상품 선택을 비운다. 추천을 보류한 이유는 설명한다.
+권할 상품이 없거나 다른 행동을 할 때는 추천 상품 선택을 비운다.
 """

@@ -529,10 +529,13 @@ def test_independent_items_keep_separate_budgets_and_resume_measurement(
                     assert response.panel_target.key == next(
                         row.key for row in response.table if row.label == "패딩"
                     )
-                if ask_only:
-                    assert "사료" not in rows  # 모델이 선택하지 않은 후보를 자동 추천하지 않는다.
-                else:
-                    assert rows["사료"] == [p.product_id for p in [food, *extra_food]]
+                assert set(rows["사료"]) == {p.product_id for p in [food, *extra_food]}
+                if first and ask_only:
+                    assert not response.result.recommended
+                elif first:
+                    assert [p.product_id for p in response.result.recommended[:3]] == [
+                        p.product_id for p in [food, *extra_food]
+                    ]
                 if first and measure:
                     assert rows["패딩"] == [coat.product_id]
                     assert response.result.needs_check[0].product_id == coat.product_id
@@ -546,10 +549,8 @@ def test_independent_items_keep_separate_budgets_and_resume_measurement(
                 first = False
             saved = await chat_store.load_chat(dog.user_id, dog.id, chat.session_id)
             scopes = saved.metadata["table"]["searches"].values()
-            assert len(scopes) == (1 if ask_only else 2)
-            expected = {"clothes": 20000}
-            if not ask_only:
-                expected["food"] = 30000
+            assert len(scopes) == 2
+            expected = {"clothes": 20000, "food": 30000}
             assert {s["category_code"]: s["budget"] for s in scopes} == expected
         finally:
             async with chat_store._open_store(write=True) as store:
@@ -1586,6 +1587,161 @@ def test_remeasurement_keeps_preview_and_direct_pick_when_new_shortlist_changes(
     assert table.candidates["request:1"] == [picked]
 
 
+@pytest.mark.parametrize("action", ["results", "reply", "ask"])
+@pytest.mark.parametrize("multi", [False, True])
+def test_table_keeps_eligible_products_independently_of_chat_picks(
+    db, dog, monkeypatch, action, multi,
+):
+    from app.recommendations import agent
+    from app.recommendations.io import chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    dog.chest_cm = None
+    bags = [product_option(db, f"방수 파우치 {i}", category="living", price=1000 + i)
+            for i in range(12)]
+    coat = product_option(db, "방수 조끼", category="clothes", chest=42)
+    food = product_option(db, "사료")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    observed = []
+
+    def respond(messages, info):
+        searches = [p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart)
+                    and p.tool_name == "search_products"]
+        if not searches:
+            search = {"keywords": "방수", "prefer_cheaper": True}
+            if multi:
+                return ModelResponse(parts=[
+                    ToolCallPart("search_products", {**search, "target": "new"}),
+                    ToolCallPart("search_products", {"category": "food", "target": "new"}),
+                ])
+            return ModelResponse(parts=[ToolCallPart("search_products", search)])
+
+        observed.extend(searches)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": action, "reply": "방수 상품을 확인했어요.",
+            "product_ids": [str(bags[2].product_id)] if action == "results" else [],
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="방수 상품 찾아줘",
+            ), model=FunctionModel(respond))
+            assert len(observed[0]["available_ids"]) == 8
+            assert [p.product_id for p in response.result.recommended] == (
+                [bags[2].product_id] if action == "results" else []
+            )
+            assert [p.product_id for p in response.result.needs_check] == [coat.product_id]
+            rows = {r.label: r for r in response.table}
+            assert [c.product_id for c in rows["방수"].cards] == [
+                *(p.product_id for p in bags), coat.product_id,
+            ]
+            if multi:
+                assert [c.product_id for c in rows["사료"].cards] == [food.product_id]
+            restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+            assert restored.table == response.table
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("action", ["ask", "reply", "urgent"])
+def test_completed_search_without_measurements_preserves_only_valid_table_candidates(
+    db, dog, monkeypatch, action,
+):
+    from types import SimpleNamespace
+
+    from app.recommendations import agent
+
+    bags = [product_option(db, f"산책 파우치 {i}", category="living") for i in range(10)]
+    cup = product_option(db, "세척컵", category="living")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "외출 용품", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    journey = agent.ShoppingTable()
+    ctx = SimpleNamespace(deps=turn)
+
+    async def replay():
+        await agent.tools.search_products(ctx, agent.SearchRequest(query="파우치"))
+        await agent.tools.search_products(ctx, agent.SearchRequest(query="세척컵"))
+        output = (
+            agent.ShoppingAnswer(action="reply", safety="urgent") if action == "urgent"
+            else agent.ShoppingAnswer(action=action, reply="목적을 더 확인할게요.")
+        )
+        draft = await agent._apply_shopping_answer(turn, output, journey)
+        assert draft.result is None
+        if action == "urgent":
+            assert not journey.searches
+            return
+        assert set(journey.candidates[journey.active_key]) == {
+            *(bag.product_id for bag in bags), cup.product_id,
+        }
+
+    asyncio.run(replay())
+
+
+def test_table_summary_includes_user_selection_outside_model_window(db, dog, monkeypatch):
+    from app.recommendations import agent
+    from app.recommendations.io import chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    ids = [product_option(db, f"사료 {i}").product_id for i in range(24)]
+    scope = agent.SearchScope(category_code="food", query="사료", budget=30000)
+    journey = agent.ShoppingTable(searches={"food": scope}, candidates={"food": ids})
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    prompts = []
+
+    def respond(messages, info):
+        prompts.append(json.loads(messages[-1].parts[-1].content))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "reply", "reply": "선택을 확인했어요.",
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {"table": journey.model_dump(mode="json")})
+        try:
+            for selected in [ids[-2:], []]:
+                response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                    pet_id=dog.id, session_id=chat.session_id, message="고른 상품 알려줘",
+                    selections={"food": [*selected, uuid4()]},
+                ), model=FunctionModel(respond))
+                assert response.table[0].selected_ids == selected
+                assert len(response.table[0].cards) == 24
+                prompt = prompts[-1]
+                assert len(prompt["table"]) == 8 + len(selected)
+                assert [c["name"] for c in prompt["table"] if c["selected"]] == (
+                    ["사료 22", "사료 23"] if selected else []
+                )
+                summary = prompt["table_summary"]["food"]
+                assert summary["counts"] == {"recommended": 24}
+                assert "기본가 30,000원 이하" in summary["conditions"]
+
+            # 복원 중 대량으로 제외된 상품을 모두 다음 발화에 싣지 않는다.
+            response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="다시 확인해줘",
+                selections={"food": ids[-2:]},
+            ), model=FunctionModel(respond))
+            assert response.table[0].selected_ids == ids[-2:]
+            db.execute(update(ProductOption).where(ProductOption.product_id.in_(ids)).values(stock=0))
+            response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="고른 상품 있어?",
+            ), model=FunctionModel(respond))
+            assert not response.table[0].selected_ids
+            assert not any(c["selected"] for c in prompts[-1]["table"])
+            assert prompts[-1]["table_summary"]["food"]["counts"] == {"excluded": 24}
+            assert len(prompts[-1]["table"]) <= 3
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
 def test_regular_selections_are_validated_before_chat_and_restored(db, dog, monkeypatch, caplog):
     from app.recommendations import agent
     from app.recommendations.io import chat_store
@@ -2335,18 +2491,26 @@ def test_recommendations_are_bound_to_each_item_through_selection_and_restore(
             ))
             assert len(retries) == 1 and "item_picks" in retries[0]
             left, right = initial.table
-            assert [card.product_id for card in left.cards] == [cup]
-            assert [card.product_id for card in right.cards] == [right_product]
-            assert len(initial.result.recommended) == (1 if shared else 2)
+            # ‘발 세척컵’에는 교체용 솔도 검색된다. 대화 추천은 품목별 선택으로 한정한다.
+            assert {card.product_id for card in left.cards} == {cup, brush}
+            assert {card.product_id for card in right.cards} == (
+                {cup, brush} if shared else {brush}
+            )
+            assert [c.product_id for c in initial.result.recommended] == (
+                [cup] if shared else [cup, brush]
+            )
 
             def select_at(key, product_id):
                 return agent.run_shopping_turn(dog.user_id, payload.model_copy(update={
                     "message": "선택", "selection": TableSelection(key=key, product_id=product_id),
                 }))
 
-            with pytest.raises(HTTPException) as rejected:
-                await select_at(left.key, brush)
-            assert rejected.value.status_code == 409
+            picked = await select_at(left.key, brush)
+            assert picked.table[0].selected_ids == [brush]
+            if not shared:
+                with pytest.raises(HTTPException) as rejected:
+                    await select_at(right.key, cup)
+                assert rejected.value.status_code == 409
             await select_at(left.key, cup)
             await select_at(right.key, right_product)
 
