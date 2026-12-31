@@ -2,14 +2,14 @@ import Link from "next/link";
 import { useState } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { withParticle } from "@/lib/particle";
-import { blockReason, dayText, greetingCounts, greetingText, labelOf, matchText, paceText, seatsLeft, timeText, WEIGHT_LIMITS, weightRange } from "../text";
+import { blockReason, dayText, greetingCounts, greetingText, labelOf, matchText, MEETING_SPOTS, paceText, seatsLeft, timeText, WEIGHT_LIMITS, weightRange } from "../text";
 import type { Walk, WalkState } from "../types";
-import { Facts, Intro, mainButton, Side } from "./parts";
+import { ErrorText, Facts, Intro, mainButton, Side } from "./parts";
 
 const card = "min-h-[76px] shrink-0 rounded-[22px] border-2 px-4 py-3 text-left transition hover:bg-white";
 
 /** 모임 고르기: 아래에서 고르면 우리 아이와 견준 사실을 보여 준다. */
-export function ListScreen({ dog, state }: { dog: DogProfile; state: WalkState }) {
+export function ListScreen({ dog, state, error }: { dog: DogProfile; state: WalkState; error: string | null }) {
   const { walks, temper } = state;
   const [pickedId, setPickedId] = useState<string | null>(null);
   const reasonOf = (walk: Walk) => (walk.role ? null : blockReason(walk, dog.weightKg, temper));
@@ -24,7 +24,7 @@ export function ListScreen({ dog, state }: { dog: DogProfile; state: WalkState }
       <Side>
         <div>
           <h2 className="text-[20px] font-bold tracking-[-0.02em]">{dayText(walk.startsAt)} {timeText(walk.startsAt)}</h2>
-          <p className="mt-1 text-[14px] text-foreground-muted">서울숲 {walk.confirmed?.place ?? "· 정확한 위치는 확정되면 보여요"}</p>
+          <p className="mt-1 text-[14px] text-foreground-muted">서울숲 {walk.confirmed ? labelOf(MEETING_SPOTS, walk.confirmed.meetingSpot) : "· 정확한 위치는 확정되면 보여요"}</p>
         </div>
         <Facts rows={[
           ...(walk.dogs.length > 0 ? [["체중", weightRange(walk)], ["반응", greetingCounts(walk)]] as [string, string][] : []),
@@ -32,6 +32,7 @@ export function ListScreen({ dog, state }: { dog: DogProfile; state: WalkState }
           ["참가 체중", labelOf(WEIGHT_LIMITS, walk.weightLimit)],
           ["입질·달려듦", walk.allowsReactive ? "받아요" : "받지 않아요"],
         ]} />
+        <ErrorText>{error}</ErrorText>
         {walk.role ? (
           <Link href={`/walk?view=field&walkId=${walk.walkId}`} className={`${mainButton} lg:self-start`}>
             {walk.role === "host" ? "내가 연 모임 보기" : "확정된 모임 보기"}

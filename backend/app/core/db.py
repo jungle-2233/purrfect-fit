@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+from asyncio import Semaphore
+from collections.abc import AsyncIterator, Iterator
 from datetime import datetime
 from importlib import import_module
 from pathlib import Path
@@ -53,9 +54,21 @@ def import_models() -> None:
         import_module(f"app.{path.parent.name}.models")
 
 
-def get_db() -> Iterator[Session]:
+# 요청 스레드가 모두 커넥션을 기다리면, 커넥션을 쥔 요청이 응답을 만들 스레드가 없어 함께 멈춘다.
+# 그래서 커넥션 수만큼만 들여보내고, 나머지는 스레드를 쓰지 않고 기다리게 한다
+_slots = Semaphore(settings.db_pool_size + settings.db_max_overflow)
+
+
+async def _db_slot() -> AsyncIterator[None]:
+    async with _slots:
+        yield
+
+
+# scope="function": 응답을 보내고 백그라운드 작업(AI)을 하는 동안에는 커넥션과 자리를 쥐지 않는다
+def get_db(_: Annotated[None, Depends(_db_slot, scope="function")]) -> Iterator[Session]:
     with Session(engine) as session:
         yield session
 
 
-DbSession = Annotated[Session, Depends(get_db)]
+# 사진처럼 받는 데 오래 걸리는 것은 라우터 함수에서 DbSession보다 앞에 적는다
+DbSession = Annotated[Session, Depends(get_db, scope="function")]

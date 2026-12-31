@@ -11,6 +11,16 @@
 | `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`과 `/api/dog-maker`는 3D 강아지 서버, 나머지는 프론트 |
 | `deploy.sh` | 비밀 값 받기 → 이미지 받기 → DB 반영 → 켜기 → 실패하면 되돌리기 |
 
+## 서버 사양
+
+| 구분 | 사양 | 맡은 일 |
+| --- | --- | --- |
+| EC2 `purrfect-fit` | `t3.xlarge` (vCPU 4개, 메모리 16GB, 디스크 50GB) | 화면, API, 3D 강아지, 3D 옷 |
+| RDS | `db.t4g.micro` (vCPU 2개, 메모리 1GB) | PostgreSQL 17 |
+| GPU 서버 (선택) | `g6.2xlarge` (디스크 100GB) | 켜져 있으면 3D 강아지를 대신 만듦 |
+
+사양을 바꾸면 이 표도 고칩니다.
+
 ## 처음 한 번 할 일 (AWS 콘솔)
 
 지역은 모두 **서울(ap-northeast-2)** 입니다.

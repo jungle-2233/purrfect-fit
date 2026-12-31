@@ -44,6 +44,21 @@ export function MailIcon({ className }: Props) {
   );
 }
 
+export function PawChatIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
+      <path d="M6.5 3.5h11A3.5 3.5 0 0 1 21 7v8.5a3.5 3.5 0 0 1-3.5 3.5H12l-4.5 3v-3h-1A3.5 3.5 0 0 1 3 15.5V7a3.5 3.5 0 0 1 3.5-3.5z" />
+      <g transform="translate(0 -1.3)" fill="currentColor" stroke="none">
+        <path d="M12 12.2c-1.9 0-3.3 1.5-3.3 2.9 0 1 .8 1.5 1.7 1.5.6 0 1-.2 1.6-.2s1 .2 1.6.2c.9 0 1.7-.5 1.7-1.5 0-1.4-1.4-2.9-3.3-2.9z" />
+        <circle cx="8" cy="11.3" r="1.15" />
+        <circle cx="10.5" cy="8.9" r="1.2" />
+        <circle cx="13.5" cy="8.9" r="1.2" />
+        <circle cx="16" cy="11.3" r="1.15" />
+      </g>
+    </svg>
+  );
+}
+
 export function BoxIcon({ className }: Props) {
   return (
     <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
