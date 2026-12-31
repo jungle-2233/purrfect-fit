@@ -63,7 +63,7 @@ export function createDogStage(box) {
   let strands = 0;
   let onStrandsChange = () => {};
   let onFitLines = null;
-  let feedNo = 0; // 먹이는 코드를 불러오는 사이에 다른 음식을 눌렀는지 가리는 번호
+  let feedNo = 0; // 먹이는 코드를 불러오는 사이에 다른 음식을 누르거나 다른 몸짓을 시켰는지 가리는 번호
   let away = null; // 다른 칸에 가 있는 동안, 돌아올 때 되돌릴 것들
   let headroom = 0; // 쓰고 있는 모자의 높이 ÷ 강아지 길이. 모자를 바꾸면 서서히 따라간다
   const redraw = () => { dirty = true; };
@@ -482,9 +482,9 @@ export function createDogStage(box) {
       redraw();
     },
     /** 장바구니에 담았을 때: 하트가 올라오며 방방 뛴다 */
-    cheer() { if (!still) play.cheer(); },
+    cheer() { feedNo++; if (!still) play.cheer(); },
     /** 판정에 맞는 몸짓: "spin"(맞음) "wriggle"(작음) "loose"(큼) "puzzled"(확인 못 함) */
-    react(name) { if (!still) play.react(name); },
+    react(name) { feedNo++; if (!still) play.react(name); },
     /**
      * 음식을 앞에 떨어뜨려 냄새를 맡게 한다. 다 먹거나 그만두거나 다른 음식을 놓으면 끝난다.
      * @param look 음식의 종류와 원료 { kind, tone }(foods.js)

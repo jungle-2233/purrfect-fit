@@ -8,7 +8,7 @@ import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ReplacementConfirmation, ShoppingProduct, ShoppingRow, RowPick, ShoppingTurnResponse } from "../types";
 import { bagGroups, emptyBagText, needsPetAllergy, regularCardNotice } from "../recommendationPanel";
-import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, wearLabel } from "../bag";
+import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, tastedIn, wearLabel, type Tasted } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -48,6 +48,7 @@ interface BagPanelProps {
 export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove, onReview, selectionNotice, phone }: BagPanelProps) {
   const [checked, setChecked] = useState<string[] | null>(null); // 서버가 기억하지 않는 상품(확인이 필요한 상품)의 선택
   const [tapped, setTapped] = useState<string[]>([]); // 카드를 누른 순서
+  const [tasted, setTasted] = useState<Tasted>({ result: null, ids: [] }); // 이 답변에서 누른 음식
   const [added, setAdded] = useState<string[]>([]); // 장바구니에 담아 체크를 푼 상품
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
@@ -193,9 +194,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const hasFailed = tapped.at(-1) === id && !!wearing?.failure;
     const clothes = chosen.filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId);
     const isWear = previewOf(item.category) === "wear";
+    const result = answer?.result ?? null, foods = tastedIn(tasted, result);
     const next = cardTap({ isPicked: ids.includes(id), isOn: !!preview?.isOn, canPreview: !!preview?.toggle && !hasFailed,
-      isUntried: isWear ? !clothes.some(one => one === wornProductId) : !tapped.includes(id) });
+      isUntried: isWear ? !clothes.some(one => one === wornProductId) : !foods.includes(id) });
     setTapped(prev => [...prev.filter(one => one !== id), id]);
+    if (!isWear) setTasted({ result, ids: [...foods, id] });
     if (next.pick) toggle(id);
     if (!next.preview) return;
     const other = isWear && preview?.isOn ? nextWorn(clothes, tapped, id) : null;

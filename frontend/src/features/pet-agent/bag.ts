@@ -112,6 +112,17 @@ export function cardTap({ isPicked, isOn, canPreview, isUntried }: Record<"isPic
   return { pick: true, preview: isOn };
 }
 
+/** 음식을 누른 기록과, 누를 때 보고 있던 답변의 상품 묶음 */
+export type Tasted = { result: Result | null; ids: string[] };
+
+/**
+ * 지금 답변에서 눌러 본 음식. 답변이 새로 오면 비어 있어서, 또 골라져 있는 음식도 처음 누를 때 먹는다.
+ * 선택만 바꿀 때는 result가 그대로라(useShoppingTurn의 select) 다시 누르면 선택이 풀린다.
+ */
+export function tastedIn({ result, ids }: Tasted, now: Result | null) {
+  return result === now ? ids : [];
+}
+
 /** 입던 옷의 선택을 풀면 대신 입힐 옷: 남은 옷 중 마지막에 누른 옷 */
 export function nextWorn(clothes: string[], tapped: string[], removed: string) {
   const left = clothes.filter(id => id !== removed);
