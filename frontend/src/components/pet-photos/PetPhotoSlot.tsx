@@ -33,13 +33,14 @@ interface PetPhotoSlotProps {
   tone: PetPhotoTone;
   imageUrl: string | null;
   isLoading: boolean;
+  isChecking: boolean;
   isLocked: boolean;
   hasError: boolean;
   onPick: (file: File) => void;
   onRemove: () => void;
 }
 
-export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, isLocked, hasError, onPick, onRemove }: PetPhotoSlotProps) {
+export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, isChecking, isLocked, hasError, onPick, onRemove }: PetPhotoSlotProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLButtonElement>(null);
   const style = TONES[tone];
@@ -69,9 +70,9 @@ export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, isLocked
         disabled={isLocked}
         onClick={choose}
         aria-label={`${label} 사진 ${imageUrl ? "바꾸기" : "올리기"}`}
-        aria-busy={isLoading}
+        aria-busy={isLoading || isChecking}
         className={`relative flex w-full cursor-pointer items-center justify-center overflow-hidden border-[1.5px] transition disabled:cursor-not-allowed disabled:opacity-60 ${style.shape} ${
-          imageUrl ? style.filled : hasError ? style.error : style.empty
+          hasError ? style.error : imageUrl ? style.filled : style.empty
         }`}
       >
         {imageUrl ? (
@@ -84,6 +85,11 @@ export function PetPhotoSlot({ angle, label, tone, imageUrl, isLoading, isLocked
         {isLoading && (
           <span role="status" className="absolute inset-0 flex items-center justify-center bg-white/80 text-[12px] font-bold">
             줄이는 중
+          </span>
+        )}
+        {isChecking && (
+          <span role="status" className="absolute inset-x-0 bottom-0 bg-white/85 py-1 text-[11.5px] font-bold">
+            확인하는 중
           </span>
         )}
       </button>

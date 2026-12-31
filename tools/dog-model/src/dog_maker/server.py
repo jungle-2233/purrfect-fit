@@ -29,6 +29,7 @@ from typing import Annotated
 import uvicorn
 from anyio import CapacityLimiter, move_on_after, to_thread
 from dog_look.gpu import DEVICE
+from dog_look.reader import open_image
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -448,6 +449,39 @@ async def read_early(body: Photo) -> Response:
     if early_room.acquire(blocking=False):
         early.submit(_read_early, photo)
     return Response(status_code=202)
+
+
+check_room = threading.BoundedSemaphore(MAX_EARLY)  # 한꺼번에 많이 오면 확인하지 않고 쓰게 한다
+opening = threading.Lock()  # 큰 사진은 줄이기 전에 메모리를 100MB 넘게 쓴다. 한 장씩만 줄인다
+
+
+@app.post("/check")
+def check(body: Photo) -> Response:
+    """고른 사진이 3D를 만들기에 좋은지 보고 문제를 하나만 답한다(photo_check). 괜찮으면 problem이 null이다.
+    강아지와 얼굴을 찾은 답은 만들 때 그대로 다시 쓴다. 답을 주는 동안 나머지도 뒤에서 미리 읽는다"""
+    photo = open_photo(body.imageUrl)
+    if photo is None:
+        return _fail(422, "bad_photo")
+    if not check_room.acquire(blocking=False):
+        return _fail(503, "busy")  # 화면은 확인하지 않고 그대로 쓴다
+    try:
+        if gpu and (answer := gpu.pass_on("/check", body.model_dump())):
+            return _pass(answer)
+        if not is_ready.is_set():
+            return _fail(503, "busy")
+        from .photo_check import problem_of
+
+        with opening:
+            photo = open_image(photo)
+        problem = problem_of(photo, body.angle)
+    except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
+        log.error("사진을 확인하지 못함: %s", type(error).__name__)
+        return _fail(500, "error")
+    finally:
+        check_room.release()
+    if problem != "no_dog" and early_room.acquire(blocking=False):
+        early.submit(_read_early, photo)
+    return JSONResponse({"problem": problem})
 
 
 @app.post("/sticker")

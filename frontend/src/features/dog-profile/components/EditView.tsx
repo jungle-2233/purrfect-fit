@@ -52,7 +52,7 @@ export function EditView({ profile, menu }: { profile: ReturnType<typeof useDogP
             </div>
             <button
               type="submit"
-              disabled={status === "saving" || photos.isLoading}
+              disabled={status === "saving" || photos.isLoading || photos.isFrontChecking}
               className="h-[52px] w-32 shrink-0 cursor-pointer rounded-2xl bg-(--brand) font-bold text-white disabled:opacity-60 sm:w-56"
             >
               {status === "saving" ? "저장하는 중" : "저장하기"}
