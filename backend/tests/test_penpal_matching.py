@@ -76,8 +76,8 @@ def test_j04_first_join_needs_adult(db, body):
 def test_j05_join_draws(db):
     me = Guardian(db, is_on=None)
     assert me.state() == {
-        "isOn": False, "drawn": None, "redrawsLeft": 3, "replyLimitMinutes": 10080,
-        "nextFirstLetterAt": None, "threads": [],
+        "isOn": False, "isSuspended": False, "drawn": None, "redrawsLeft": 3,
+        "replyLimitMinutes": 10080, "nextFirstLetterAt": None, "threads": [],
     }
     alone = me.post("/join", isAdult=True).json()
     assert (alone["isOn"], alone["drawn"]) == (True, None)

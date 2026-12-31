@@ -33,49 +33,9 @@ export const samples: Entry[] = [
 
 export const url = (kind: Kind, view = "detail") => "/preview/place-reviews?place=" + kind + "&view=" + view;
 export const storageKey = (kind: Kind) => "place-review-preview-v1-" + kind;
-export function readReview(kind: Kind): Entry | undefined {
-  return parseReview(kind, localStorage.getItem(storageKey(kind)));
-}
 
-function parseReview(kind: Kind, raw: string | null): Entry | undefined {
-  if (raw === null) return;
-  const item = JSON.parse(raw);
-  if (item?.kind === kind && typeof item.body === "string" && item.body.trim()
-      && typeof item.date === "string" && /^\d{4}\.\d{2}\.\d{2}$/.test(item.date)
-      && Number.isInteger(item.rating) && item.rating >= 1 && item.rating <= 5) {
-    return { kind, service: places[kind].service, name: "콩이", mine: true, date: item.date, body: item.body, rating: item.rating };
-  }
-  throw new Error("잘못된 미리보기 후기");
-}
 export function average(rows: Entry[]) {
   return rows.length ? (rows.reduce((sum, row) => sum + row.rating, 0) / rows.length).toFixed(1) : null;
-}
-
-// 저장소 접근 실패와 손상된 값은 구분한다. 다른 탭에서 복구한 값도 보존한다.
-export function clearInvalidReviews(kinds: Kind[]) {
-  for (const kind of kinds) {
-    const key = storageKey(kind);
-    const raw = localStorage.getItem(key);
-    try {
-      parseReview(kind, raw);
-    } catch {
-      localStorage.removeItem(key);
-    }
-  }
-}
-
-export function loadPreview() {
-  const saved: Entry[] = [];
-  const failed: Kind[] = [];
-  for (const kind of ["grooming", "hotel"] as const) {
-    try {
-      const entry = readReview(kind);
-      if (entry) saved.push(entry);
-    } catch {
-      failed.push(kind);
-    }
-  }
-  return { saved, failed };
 }
 
 export function previewRows(saved: Entry[], kind: Kind, screen: string, filter: string, sort: string) {

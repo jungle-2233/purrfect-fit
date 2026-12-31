@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { clearInvalidReviews, loadPreview, places, readReview, storageKey } from "../samples";
+import { clearInvalidReviews, loadPreview, readReview } from "@/entities/place-review/previewStorage";
+import { places, storageKey } from "../samples";
 import type { Entry, Kind } from "../types";
 
 export function useReviewPreview(kind: Kind) {
@@ -8,7 +9,7 @@ export function useReviewPreview(kind: Kind) {
   const [posted, setPosted] = useState(false);
 
   function refresh() {
-    setData(loadPreview());
+    setData(loadPreview(storageKey));
     setNotice("");
   }
 
@@ -28,8 +29,12 @@ export function useReviewPreview(kind: Kind) {
 
   function save(rating: number, body: string) {
     try {
-      const previous = readReview(kind);
-      if (!previous) {
+      const previous = readReview(storageKey(kind), kind);
+      if (previous.status === "invalid" || previous.status === "unavailable") {
+        refresh();
+        return;
+      }
+      if (previous.status === "empty") {
         const row: Entry = {
           kind, name: "콩이", service: places[kind].service, mine: true, rating, body,
           date: new Date().toLocaleDateString("sv-SE").replaceAll("-", "."),
@@ -37,21 +42,22 @@ export function useReviewPreview(kind: Kind) {
         localStorage.setItem(storageKey(kind), JSON.stringify(row));
       }
       refresh();
-      setPosted(!previous);
+      setPosted(previous.status === "empty");
     } catch {
       setNotice("후기를 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.");
     }
   }
 
   function reset() {
-    const failed = data?.failed ?? [];
+    if (!data || data.resetMode === "none") return;
+    const failed = data.invalid;
     const message = failed.length
       ? "손상된 미리보기 후기만 지울까요? 정상적으로 저장된 후기는 유지됩니다."
       : "직접 입력한 미리보기 후기를 모두 지울까요?";
     if (!window.confirm(message)) return;
     try {
       if (failed.length) {
-        clearInvalidReviews(failed);
+        clearInvalidReviews(failed, storageKey);
       } else {
         localStorage.removeItem(storageKey("grooming"));
         localStorage.removeItem(storageKey("hotel"));
@@ -65,7 +71,11 @@ export function useReviewPreview(kind: Kind) {
   }
 
   return {
-    saved: data?.saved ?? [], failed: data?.failed ?? [], ready: data !== null,
+    saved: data?.saved.map(row => ({
+      ...row, service: places[row.kind].service, name: "콩이", mine: true,
+    })) ?? [],
+    invalid: data?.invalid ?? [], unavailable: data?.unavailable ?? [],
+    resetMode: data?.resetMode ?? "none", ready: data !== null,
     posted, notice, save, reset, retry: refresh,
   };
 }

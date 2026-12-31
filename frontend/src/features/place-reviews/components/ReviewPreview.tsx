@@ -15,7 +15,7 @@ const primary = "block w-full rounded-2xl bg-brand px-4 py-4 text-center font-bo
 const secondary = "block rounded-2xl border border-surface-border p-3 text-center text-sm font-bold hover:bg-surface";
 
 export function ReviewPreview({ kind, screen }: { kind: Kind; screen: string }) {
-  const { saved, ready, notice, posted, failed, retry, save, reset } = useReviewPreview(kind);
+  const { saved, ready, notice, posted, invalid, unavailable, resetMode, retry, save, reset } = useReviewPreview(kind);
   const [sort, setSort] = useState("recent");
   const [filter, setFilter] = useState("all");
   const place = places[kind];
@@ -26,7 +26,12 @@ export function ReviewPreview({ kind, screen }: { kind: Kind; screen: string }) 
   const all = screen === "all";
   const { rows, score, counts } = previewRows(saved, kind, screen, filter, sort);
   const existingRow = rows.find(row => row.key === "saved-" + kind);
-  const blocked = mine ? failed.length === 2 : failed.includes(kind);
+  const failed = [...invalid, ...unavailable];
+  const errorMessage = [
+    unavailable.length && unavailable.map(k => places[k].label).join("·") + " 후기 저장소에 접근할 수 없어요. 브라우저 저장 설정을 확인한 뒤 다시 시도해 주세요.",
+    invalid.length && invalid.map(k => places[k].label).join("·") + " 후기 데이터가 손상됐어요. 손상된 후기만 초기화해 주세요.",
+  ].filter(Boolean).join(" ");
+  const blocked = mine ? failed.length === Object.keys(places).length : failed.includes(kind);
   const title = mine ? "내 업체 후기" : screen === "write" ? existing ? "내가 쓴 후기" : "후기 작성" : all ? "전체 이용 후기" : "보호자 이용 후기";
   return <main className="mx-auto w-full max-w-6xl px-4 pb-16 text-brand md:px-8">
     <nav aria-label="업체 후기" className="flex gap-5 border-y border-brand/10 text-sm font-bold md:gap-9 md:text-base">
@@ -70,7 +75,7 @@ export function ReviewPreview({ kind, screen }: { kind: Kind; screen: string }) 
       </aside>
       <section className={card + " min-w-0"}>
         {(blocked || (mine && failed.length > 0)) && <ProductLoadError
-          message={failed.map(k => places[k].label).join("·") + " 후기를 불러오지 못했어요. 저장 설정을 확인한 뒤 다시 시도하거나 손상된 후기를 초기화해 주세요."}
+          message={errorMessage}
           retry={retry}
         />}
         {notice && <p role="alert" className="mb-4 text-danger">{notice}</p>}
@@ -98,7 +103,7 @@ export function ReviewPreview({ kind, screen }: { kind: Kind; screen: string }) 
     </div>
     <div className="mt-5 flex flex-wrap justify-end gap-4 text-xs text-foreground-muted">
       {!mine && <Link href={url(kind,empty ? "detail" : "empty")} className="underline">{empty ? "예시 복원" : "후기 없는 화면 보기"}</Link>}
-      {(!!saved.length || !!failed.length) && <button className="cursor-pointer underline" onClick={reset}>{failed.length ? "손상된 후기만 초기화" : "미리보기 초기화"}</button>}
+      {(resetMode !== "none") && <button className="cursor-pointer underline" onClick={reset}>{resetMode === "invalid" ? "손상된 후기만 초기화" : "미리보기 초기화"}</button>}
     </div>
   </main>;
 }
