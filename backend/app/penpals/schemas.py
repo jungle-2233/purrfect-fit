@@ -57,6 +57,7 @@ class DogRead(ApiModel):
     age_months: int | None
     weight_band_kg: int | None
     image_url: str | None
+    custom_model_id: str | None  # 지금 사진으로 만든 3D의 번호
 
 
 class DrawnRead(ApiModel):
