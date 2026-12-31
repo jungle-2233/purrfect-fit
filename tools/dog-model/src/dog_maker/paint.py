@@ -4,11 +4,11 @@ import logging
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage as nd
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from . import known_dogs, like_photo, same_place, white
+from . import fast, known_dogs, like_photo, same_place, white
+from . import ndimage as nd
 from .breeds import Ctx, rig_jaw
 from .cam import Ro, fit_body, proj, turn
 from .cutout import crop, crop_mask
@@ -40,7 +40,7 @@ LIN = lin(np.arange(256) / 255.0)
 
 def rgb(a):
     """사진의 색(0~255)을 빛의 세기(0~1)로. 256가지뿐이라 미리 계산한 표에서 찾는다"""
-    return LIN[np.asarray(a)]
+    return fast.pick(LIN, np.asarray(a))
 
 
 def glow(b, alb, ao):
@@ -527,7 +527,7 @@ def clear_shade(pc, at, lit):
     mid = np.nanpercentile(np.where(near, L[i], np.nan), 60, axis=1)
     w_ = step(0.80, 0.55, (L / mid).astype(np.float32)) * (lit > 0.6 * mid)
     o = near & (L[i] > 0.7 * mid[:, None])
-    t = (pc[i] * o[..., None]).sum(1) / np.maximum(o.sum(1), 1)[:, None]
+    t = fast.blend(pc, i, o.astype(pc.dtype)) / np.maximum(o.sum(1), 1)[:, None]
     w_ = w_ * (o.sum(1) >= 5)
     say("다리의 그늘 자리", int((w_ > 0.5).sum()), "/", len(at))
     return pc + w_[:, None] * (t - pc)
@@ -1507,7 +1507,7 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
     # 흰 다리와 가슴은 바닥에 비친 빛과 몸 그늘 때문에 누런 회색으로 찍힌다. 얼굴의 흰 털에 맞춘다
     ne = float(step(0.70, 0.95, np.float32(job.read["neutral"])))
     if hv > 0 and n:
-        low = PM[S_.argmax(0)][:, [1, 2, 3]].sum(1)
+        low = PM[fast.best(S_)][:, [1, 2, 3]].sum(1)
         for k in ph:
             c = np.flatnonzero((Wn == k) & (low > 0.5) & (ON < 0.5))
             if len(c) < 15:
@@ -1545,7 +1545,7 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
             )
     C = like_photo.same_photos(C, ZP * (ON < 0.5)[:, None], Wn)
     Cl = np.log(np.clip(C, 0.004, 1.0))
-    bk = S_.argmax(0)
+    bk = fast.best(S_)
     GP = PM[bk]
     L0 = np.exp(Cl) @ LUM
     dark = L0 < min(0.10, 0.20 * np.median(L0))
@@ -1659,7 +1659,7 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         s = np.maximum(d[at, 5:6] * 0.7, 0.006)
         a = np.exp(-((d[at] / s) ** 2)) * CF[i[at]] ** 5
         a = a * ((PT[i[at]] * part[at, None]).sum(2) + 0.02)
-        return np.exp((PC[i[at]] * a[..., None]).sum(1) / a.sum(1)[:, None])
+        return np.exp(fast.blend(PC, i[at], a) / a.sum(1)[:, None])
 
     body = in_pieces(near_color, len(root))
     if n:

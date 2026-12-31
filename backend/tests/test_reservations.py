@@ -9,7 +9,7 @@ from app.auth.security import create_access_token
 from app.notifications.models import Notification
 from app.notifications.service import create_notification
 from app.pets.service import KST
-from app.places.models import Place, PlaceService
+from app.places.models import Place, PlaceService, ServiceAvailability
 from app.reservations import expiry
 from app.reservations.expiry import expire_pending
 from app.reservations.models import Reservation
@@ -121,7 +121,7 @@ def test_reservation_validates_and_stores_one_row(client, db, kind, mode, status
     assert result.status_code == 201, result.text
     receipt = result.json()
     assert receipt["status"] == status
-    assert receipt["totalPrice"] == price
+    assert receipt["totalPrice"] == request["reviewedQuote"]["estimatedPrice"] == price
     assert bool(receipt["approvalExpiresAt"]) == (mode == "manual")
     row = db.get(Reservation, UUID(receipt["reservationId"]))
     assert row.quote_snapshot["requirements"] == request["requirements"]
@@ -219,6 +219,57 @@ def booking(client, db, request):
         return patch, db.get(Reservation, UUID(rid)), body
 
     return create
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_seller_history(client, db, kind):
+    body = setup_request(client, db, kind, "manual")
+    store_id, headers = seller_headers(db)
+    db.get(Place, UUID(body["placeId"])).store_id = store_id
+    db.commit()
+    receipt = client.post("/api/reservations", json=body).json()
+    url = "/api/seller/reservations"
+    detail = f"{url}/{receipt['reservationId']}"
+    _, other = seller_headers(db)
+    assert client.get(url, headers=other).json() == []
+    assert client.get(detail, headers=other).status_code == 404
+    response = client.get(url, headers=headers)
+    assert response.headers["cache-control"] == "no-store"
+    (summary,) = response.json()
+    assert summary["reservationId"] == receipt["reservationId"]
+    assert summary["approvalExpiresAt"] == receipt["approvalExpiresAt"]
+    assert summary["status"] == "pending"
+    assert summary["canCancel"] is False
+    data = client.get(detail, headers=headers).json()
+    assert data["quoteSnapshot"]["serviceName"] == summary["serviceName"]
+    assert "userId" not in data
+    row = db.get(Reservation, UUID(receipt["reservationId"]))
+    row.approval_expires_at = datetime.now(KST) - timedelta(seconds=1)
+    db.commit()
+    assert client.get(url, headers=headers).json()[0]["status"] == "canceled"
+    assert client.get(detail, headers=headers).json()["cancellationReason"] == "approval_timeout"
+    db.refresh(row)
+    assert row.status == "pending"
+
+
+def test_seller_history_pagination(client, db):
+    store_id, headers = seller_headers(db)
+    ids = []
+    for kind in ("grooming", "hotel"):
+        body = setup_request(client, db, kind, "auto")
+        db.get(Place, UUID(body["placeId"])).store_id = store_id
+        db.commit()
+        ids.append(client.post("/api/reservations", json=body).json()["reservationId"])
+
+    url = "/api/seller/reservations"
+    rows = client.get(url, headers=headers).json()
+    assert {item["reservationId"] for item in rows} == set(ids)
+    assert all(item["canCancel"] for item in rows)
+    for offset in range(3):
+        page = client.get(url, headers=headers, params={"limit": 1, "offset": offset})
+        assert page.json() == rows[offset : offset + 1]
+    for params in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+        assert client.get(url, headers=headers, params=params).status_code == 422
 
 
 def test_seller_accept_and_cancel(client, db, booking):
@@ -610,3 +661,112 @@ def test_reservation_with_selected_option(client, db, kind):
     row = db.get(Reservation, UUID(receipt.json()["reservationId"]))
     assert row.selected_options[0]["optionId"] == option_id
     assert row.total_price == quote["estimatedPrice"]
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_invalid_pricing_after_quote(client, db, kind):
+    body = setup_request(client, db, kind, "auto")
+    service = db.get(PlaceService, UUID(body["serviceId"]))
+    # DB는 nullable이지만 미용은 소요 시간이 필요하고 호텔은 없어야 한다.
+    service.duration_minutes = None if kind == "grooming" else 90
+    db.commit()
+    fields = ("serviceId", "petId", "startAt", "checkInDate", "checkOutDate")
+    request = {key: body[key] for key in fields if key in body}
+    quote = client.post(f"/api/places/{body['placeId']}/quote", json=request)
+    result = client.post("/api/reservations", json=body)
+    assert quote.status_code == 409, quote.text
+    assert result.status_code == 409, result.text
+    assert (
+        quote.json()
+        == result.json()
+        == {"detail": "업체의 요금이나 소요 시간 설정을 확인할 수 없습니다."}
+    )
+    assert not client.get("/api/reservations").json()
+
+
+@pytest.mark.parametrize("change", ["real", "hospital", "inactive"])
+def test_ineligible_place_after_quote(client, db, change):
+    body = setup_request(client, db, "grooming", "manual")
+    place = db.get(Place, UUID(body["placeId"]))
+    if change == "real":
+        place.is_demo = False
+    elif change == "hospital":
+        place.categories = ["hospital", "grooming"]
+    else:
+        place.is_active = False
+    db.commit()
+    quote = {key: body[key] for key in ("serviceId", "petId", "startAt")}
+    assert client.post(f"/api/places/{place.id}/quote", json=quote).status_code == 404
+    assert client.post("/api/reservations", json=body).status_code == 404
+    assert not client.get("/api/reservations").json()
+
+
+def test_hotel_middle_night_and_checkout_boundary(client, db):
+    body = setup_request(client, db, "hotel", "auto")
+    start = datetime.fromisoformat(body["checkInDate"]).replace(tzinfo=KST)
+    closed = ServiceAvailability(
+        place_id=UUID(body["placeId"]),
+        service_id=UUID(body["serviceId"]),
+        starts_at=start + timedelta(days=1),
+        ends_at=start + timedelta(days=2),
+        capacity=0,
+    )
+    db.add(closed)
+    db.commit()
+    result = client.post("/api/reservations", json=body)
+    assert result.status_code == 409, result.text
+    assert not client.get("/api/reservations").json()
+    # 퇴실일 밤의 객실 수량은 이번 숙박에 영향을 주지 않는다.
+    closed.starts_at = start + timedelta(days=2)
+    closed.ends_at = start + timedelta(days=3)
+    db.commit()
+    result = client.post("/api/reservations", json=body)
+    assert result.status_code == 201, result.text
+
+
+@pytest.mark.parametrize("booking", ["grooming"], indirect=True)
+def test_shared_grooming_capacity_recovers_on_seller_cancel(client, db, booking):
+    patch, _, body = booking()
+    other = PlaceService(
+        place_id=UUID(body["placeId"]),
+        name="다른 메뉴",
+        service_type="grooming",
+        price=45000,
+        duration_minutes=90,
+    )
+    db.add(other)
+    db.commit()
+    pet = client.post("/api/pets", json={"name": "두부", "weightKg": 3.2}).json()
+    second = body | {"petId": pet["petId"], "serviceId": str(other.id)}
+    assert client.post("/api/reservations", json=second).status_code == 409
+    assert patch("confirmed").status_code == 200
+    assert client.post("/api/reservations", json=second).status_code == 409
+    assert patch("canceled", cancellationReason="휴무").status_code == 200
+    result = client.post("/api/reservations", json=second)
+    assert result.status_code == 201, result.text
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_place_closure_overrides_service_capacity(client, db, kind):
+    body = setup_request(client, db, kind, "auto")
+    start = (
+        datetime.fromisoformat(body["startAt"])
+        if kind == "grooming"
+        else datetime.fromisoformat(body["checkInDate"]).replace(hour=15, tzinfo=KST)
+    )
+    period = dict(
+        place_id=UUID(body["placeId"]),
+        starts_at=start + timedelta(minutes=30),
+        ends_at=start + timedelta(minutes=60),
+    )
+    closed = ServiceAvailability(**period, capacity=0)
+    extra = ServiceAvailability(**period, service_id=UUID(body["serviceId"]), capacity=2)
+    db.add_all([closed, extra])
+    db.commit()
+    result = client.post("/api/reservations", json=body)
+    assert result.status_code == 409, result.text
+    assert "휴무" in result.json()["detail"]
+    db.delete(closed)
+    db.commit()
+    result = client.post("/api/reservations", json=body)
+    assert result.status_code == 201, result.text

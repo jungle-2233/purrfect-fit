@@ -9,6 +9,7 @@ from app.pets.models import Pet
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
 from app.reservations.schemas import ReservationDetail, ReservationSummary
+from app.reservations.service import seller_reservations
 
 
 def _mine(user_id: UUID):
@@ -38,7 +39,9 @@ def _can_cancel(row: Reservation, now: datetime) -> bool:
     )
 
 
-def _summary(row: Reservation, pet_name: str, now: datetime) -> ReservationSummary:
+def _summary(
+    row: Reservation, pet_name: str, now: datetime, *, seller: bool = False
+) -> ReservationSummary:
     return ReservationSummary(
         reservation_id=row.id,
         place_name=row.quote_snapshot["placeName"],
@@ -52,7 +55,9 @@ def _summary(row: Reservation, pet_name: str, now: datetime) -> ReservationSumma
         total_price=row.total_price,
         created_at=row.created_at,
         approval_expires_at=row.approval_expires_at,
-        can_cancel=_can_cancel(row, now),
+        can_cancel=(row.status == "confirmed" and now < row.start_at)
+        if seller
+        else _can_cancel(row, now),
     )
 
 
@@ -70,10 +75,12 @@ def _find(db: Session, user_id: UUID, reservation_id: UUID, *, lock: bool = Fals
     return result
 
 
-def _detail(row: Reservation, pet_name: str, now: datetime) -> ReservationDetail:
+def _detail(
+    row: Reservation, pet_name: str, now: datetime, *, seller: bool = False
+) -> ReservationDetail:
     expired = _expired(row, now)
     return ReservationDetail(
-        **_summary(row, pet_name, now).model_dump(),
+        **_summary(row, pet_name, now, seller=seller).model_dump(),
         quote_snapshot=row.quote_snapshot,
         selected_options=row.selected_options,
         request_note=row.request_note,
@@ -104,3 +111,32 @@ def cancel_reservation(db: Session, user_id: UUID, reservation_id: UUID) -> Rese
     result = _detail(row, pet_name, now)
     db.commit()
     return result
+
+
+def _seller_history(user_id: UUID):
+    return (
+        seller_reservations(user_id).add_columns(Pet.name).join(Pet, Pet.id == Reservation.pet_id)
+    )
+
+
+def list_seller_reservations(
+    db: Session, user_id: UUID, *, limit: int, offset: int
+) -> list[ReservationSummary]:
+    rows = db.execute(
+        _seller_history(user_id)
+        .order_by(Reservation.created_at.desc(), Reservation.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    now = datetime.now(UTC)
+    return [_summary(row, name, now, seller=True) for row, name in rows]
+
+
+def get_seller_reservation(db: Session, user_id: UUID, reservation_id: UUID) -> ReservationDetail:
+    result = db.execute(
+        _seller_history(user_id).where(Reservation.id == reservation_id)
+    ).one_or_none()
+    if result is None:
+        raise HTTPException(404, "예약을 찾을 수 없습니다.")
+    row, name = result
+    return _detail(row, name, datetime.now(UTC), seller=True)

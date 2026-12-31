@@ -6,8 +6,9 @@ from pathlib import Path
 import numpy as np
 from dog_look.models import Dog
 from PIL import Image
-from scipy import ndimage as nd
 
+from . import fast
+from . import ndimage as nd
 from .dino import CELL, features
 from .known_dogs import short
 
@@ -44,8 +45,7 @@ def crop_mask(mask, side, box):
 def crop(image, mask, side, box=None):
     """배경을 회색으로 지우고 네모만큼 잘라 한 변을 side로 맞춘다 → (그림, 강아지인 자리, 네모)"""
     box = box or box_of(mask)
-    pixels = np.array(image)
-    pixels[~mask] = 205
+    pixels = fast.paint_out(np.array(image), mask, 205)
     cut = Image.new("RGB", (box[2] - box[0],) * 2, (200, 200, 200))
     cut.paste(Image.fromarray(pixels), (-box[0], -box[1]))
     return cut.resize((side, side), Image.LANCZOS), crop_mask(mask, side, box), box

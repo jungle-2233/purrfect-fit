@@ -27,7 +27,7 @@ test("모르는 값은 빼고 보여 준다", () => {
 });
 
 test("상대에게는 정해진 값만 보인다", () => {
-  assert.deepEqual(Object.keys(toPenpalDog(kong, "2026-12-30")), ["petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl"]);
+  assert.deepEqual(Object.keys(toPenpalDog(kong, "2026-12-30")), ["petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl", "customModelId"]);
 });
 
 test("상대가 나온 까닭을 이름의 받침에 맞춰 적는다", () => {
@@ -57,6 +57,12 @@ test("편지함에는 펜팔마다 지금 할 일을 적는다", () => {
   assert.equal(line({}, { isMine: true }), "오늘 편지를 보냈어요");
   assert.equal(line({ status: "waiting" }, { isMine: true }), "답장을 기다리고 있어요");
   assert.equal(line({ status: "waiting", isFirstMine: false }), "답장하면 펜팔이 돼요");
+});
+
+test("정지된 회원에게는 받은 첫 편지만 답장할 수 없다고 적는다", () => {
+  const line = (thread) => threadText({ ...thread, lastLetter: { isMine: false, isRead: true, createdAt: at(2026, 11, 30, 15) } }, now, true);
+  assert.equal(line({ status: "waiting", isFirstMine: false }), "지금은 답장할 수 없어요");
+  assert.equal(line({ status: "active", isFirstMine: true }), "답장을 써 보세요");
 });
 
 test("받은 첫 편지는 답장하기 전까지 펜팔 자리를 쓰지 않는다", () => {

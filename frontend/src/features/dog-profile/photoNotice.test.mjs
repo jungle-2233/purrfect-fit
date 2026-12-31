@@ -114,7 +114,7 @@ beforeEach((t) => {
   globalThis.document = { getElementById: () => null, getElementsByName: () => [] };
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   globalThis.fetch = async (address, { method = "GET", body } = {}) => {
-    if (address === "/api/dog-look") return new Response("", { status: 503 });
+    if (address === "/api/dog-look") return new Response("", { status: 502 });
     const angle = address.match(/images\/(\w+)$/)?.[1];
     if (method === "GET") return Response.json(server.pet ? [server.pet] : []);
     if (angle ? server.broken.includes(angle) : server.isDown) return Response.json({}, { status: 503 });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { isTouchDevice } from "@/components/dog-3d/earlyOutfits";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useCart } from "@/entities/cart/useCart";
 import { fetchProducts } from "@/entities/product/useProducts";
@@ -26,6 +27,8 @@ import { useFeeding } from "../play/useFeeding";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
+import { TryOnBar } from "../try-on/TryOnBar";
+import { opensTalk, replacementState } from "../talkView";
 import type { HomeProduct, ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { stageTint } from "../stageTint";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
@@ -34,14 +37,20 @@ import { BagPanel } from "./BagPanel";
 import { ClothesStrip } from "./ClothesStrip";
 import { CommandBar } from "./CommandBar";
 import { StageIntro } from "./StageIntro";
+import { DogActions } from "./DogActions";
+import { TalkBubble } from "./TalkBubble";
 import { TalkLog } from "./TalkLog";
 import { WornCard } from "./WornCard";
 
 // 두 화면은 같은 칸을 다르게 늘어놓은 것이다. 강아지와 입력칸은 그대로 남아서 3D를 다시 불러오지 않는다.
 const STAGE =
   "[grid-template-areas:'talk'_'dog'_'strip'_'side'_'bar'] lg:[grid-template-areas:'talk_dog_side'_'strip_strip_strip'_'bar_bar_bar'] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto]";
+// 휴대폰의 대화 화면은 강아지와 최근 답변을 위에, 입력칸을 아래에 고정하고 가운데(side)만 스크롤한다. 전체 대화와 상품이 가운데를 번갈아 쓴다.
+// 글을 쓰는 동안에는 키보드 자리만큼 위쪽을 줄인다. 입력칸에서 벗어나는 순간 카드가 밀려 다른 카드가 눌리지 않게 조금 늦게 되돌린다.
+const PHONE_TALK =
+  "max-lg:h-[max(520px,calc(100dvh-76px))] max-lg:grid-cols-[132px_minmax(0,1fr)] max-lg:grid-rows-[116px_minmax(0,1fr)_auto] max-lg:gap-x-2 max-lg:gap-y-2 max-lg:pt-0 max-lg:pb-4 max-lg:transition-[grid-template-rows,grid-template-columns] max-lg:delay-100 max-lg:duration-1 max-lg:has-[form_input:focus]:h-[max(320px,calc(100dvh-76px))] max-lg:has-[form_input:focus]:grid-cols-[64px_minmax(0,1fr)] max-lg:has-[form_input:focus]:grid-rows-[52px_minmax(0,1fr)_auto]";
 const TALK =
-  "[grid-template-areas:'talk'_'bar'_'dog'_'side'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)_minmax(300px,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
+  "[grid-template-areas:'dog_bubble'_'side_side'_'bar_bar'] lg:[grid-template-areas:'talk_dog_side'_'bar_dog_side'] lg:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)_minmax(300px,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]";
 // 들판에 나가 있으면 칸들을 반투명하게, 강아지가 있던 칸은 안 보이게 한다. 휴대폰에서는 칸이 화면을 다 덮어서 모두 감춘다.
 const SEE_THROUGH = "*:opacity-0 lg:*:opacity-45 lg:*:nth-2:opacity-0";
 // 돌아올 때는 들판이 걷히는 데 맞춰 조금 늦게 다시 보여 준다.
@@ -50,6 +59,7 @@ const FADE = "relative z-[1] *:transition-opacity *:duration-500", COMING_BACK =
 const HALO = "[text-shadow:0_0_2px_var(--tint),0_0_5px_var(--tint),0_0_10px_var(--tint),0_0_16px_var(--tint)] [&_.bg-brand]:[text-shadow:none]";
 type FieldStep = "opening" | "open" | "leaving" | "closed";
 const fieldLook = (step: FieldStep) => step === "closed" ? { fade: "", halo: HALO } : { fade: `${FADE} ${{ opening: "", open: SEE_THROUGH, leaving: COMING_BACK }[step]}`, halo: "" };
+const PHONE_AWAY = "max-lg:invisible"; // 자리는 남겨 두어 스크롤 위치를 잃지 않는다
 const APPEAR = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
 
 /** 콩이 무대에서 시작해, 말을 걸면 대화와 고른 옷이 함께 보이는 화면으로 넘어간다. */
@@ -98,6 +108,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const cart = useCart();
   const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, cartApproval(owner, cart));
   const { turn } = chat;
+  const [talkPick, setTalkPick] = useState<boolean | null>(null); // 휴대폰에서 대화와 상품 중 직접 고른 쪽
+  const isTalkShown = turn !== null && (talkPick ?? opensTalk(turn, chat.panel !== null));
+  const [changedTurn, setChangedTurn] = useState<typeof turn>(null); // 프로필에 저장할 변화가 뜬 답변
   const approved = chat.panel?.replacement;
   const approvalNotice = approved?.approved && approved.approvalId ? (
     cart.approvalIds?.includes(approved.approvalId) ? "장바구니에서 교체했어요."
@@ -156,6 +169,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     if (!trimmed || isBusy) return;
     setText((current) => (current.trim() === trimmed ? "" : current)); // 다시 시도할 때 새로 쓰던 글은 남긴다
     window.scrollTo({ top: 0 }); // 휴대폰에서는 답변이 맨 위에 나온다
+    if (isTouchDevice()) inputRef.current?.blur(); // 키보드를 내려 답변과 상품을 보여 준다
+    setTalkPick(null);
     const preview = wornProductId && !tryOn.isLoading && tryOn.outfit && table?.some(row => row.fittings?.[wornProductId])
       ? { productId: wornProductId, sizeLabel: tryOn.outfit.sizeLabel } : undefined;
     void chat.send(trimmed, preview);
@@ -175,26 +190,27 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     chat.stop();
     inputRef.current?.focus({ preventScroll: true });
   };
+  const roam = () => { groom.close(); setField("opening"); };
   const facts = [["목", size.neckCm], ["가슴", size.chestCm], ["등", size.backCm]].flatMap(([part, cm]) => (cm ? [`${part} ${cm}cm`] : []));
   const notice = profile.status === "failed" ? "반려견 프로필을 불러오지 못했어요. 새로고침해 주세요."
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
   return (
     <div
-      // 강아지가 칸을 넘어가도 이 안(data-dog-room)에서는 잘리지 않는다. 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
-      data-dog-room className="relative -mt-[76px] flex flex-1 flex-col bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
+      // 강아지가 칸을 넘어가도 이 안(data-dog-room)에서는 잘리지 않는다. 들판에서 화면을 돌리면 남는 옛 그림은 화면을 넓히지 않게 자른다(overflow-x-clip). 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
+      data-dog-room className="relative -mt-[76px] flex flex-1 flex-col overflow-x-clip bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
       // 흰 옷이면 배경이 순백이 되어 그 위의 반투명 흰색 버튼이 사라지므로 밝기를 0.96까지만 올린다
       style={{ "--tint": stageTint(wornHex) ?? "var(--personalized)" } as CSSProperties}
     >
       {field !== "closed" && <DogField onStep={setField} />}
       <div
         inert={isOut}
-        className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 transition-[grid-template-columns] duration-500 motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? TALK : STAGE} ${fade}`}
+        className={`group/flow mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-6 lg:transition-[grid-template-columns] lg:duration-500 lg:motion-reduce:transition-none sm:px-6 lg:h-[max(640px,calc(100dvh-76px))] xl:gap-x-10 xl:px-[120px] ${turn ? `${TALK} ${PHONE_TALK}` : STAGE} ${fade}`}
       >
-        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`z-10 min-h-0 min-w-0 [grid-area:talk] ${APPEAR} ${halo}`}>
+        <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`z-10 min-h-0 min-w-0 ${turn ? `[grid-area:side] lg:[grid-area:talk] ${isTalkShown ? "" : PHONE_AWAY}` : "[grid-area:talk]"} ${APPEAR} ${halo}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} approvalNotice={approvalNotice} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} />
+              onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} onChangeFound={() => setChangedTurn(turn)} />
           ) : (
             <StageIntro petId={pet?.petId} onAskWeight={askWeight}
               isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
@@ -206,17 +222,28 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             groom={groom} showGroomButton={!turn}
-            onRoam={() => { groom.close(); setField("opening"); }}
+            onRoam={roam} isCompact={Boolean(turn)}
             actionState={[feeding.action, feeding.setAction]} />
         </div>
 
+        {turn && (
+          <div className="z-10 flex min-w-0 items-center [grid-area:bubble] lg:hidden">
+            <TalkBubble turn={turn} replacement={replacementState(turn, chat.panel, approvalNotice)} isOpen={isTalkShown} hasChange={changedTurn === turn} onToggle={() => setTalkPick(!isTalkShown)} />
+          </div>
+        )}
+
         {turn ? (
-          <aside key="bag" aria-label="맞춤 상품" className={`z-10 min-h-0 min-w-0 [grid-area:side] ${APPEAR} ${halo}`}>
+          <aside key="bag" aria-label="맞춤 상품" className={`z-10 min-h-0 min-w-0 [grid-area:side] ${isTalkShown ? PHONE_AWAY : ""} ${APPEAR} ${halo}`}>
             <BagPanel wearing={tryOn.isLoading ? null : tryOn} petName={petName} turn={turn}
               onSelect={chat.select} selectionNotice={chat.selectionNotice} onApprove={chat.approve} onReview={chat.refreshReplacement}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
               answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
-              foodId={feeding.foodId} onFeed={isStill ? undefined : toggleFed} />
+              foodId={feeding.foodId} onFeed={isStill ? undefined : toggleFed}
+              phone={{
+                actions: !isStill && <div className="flex gap-1.5 pb-1 lg:hidden"><DogActions action={feeding.action} setAction={feeding.setAction} onRoam={roam} /></div>,
+                // 이름은 아래 상품 카드에 있어 빼고, 안내는 있을 때만 자리를 차지한다
+                tryOnBar: <div data-compact className="group/try flex shrink-0 justify-center empty:hidden group-has-[form_input:focus]/flow:hidden lg:hidden"><TryOnBar tryOn={tryOn} /></div>,
+              }} />
           </aside>
         ) : (
           <>

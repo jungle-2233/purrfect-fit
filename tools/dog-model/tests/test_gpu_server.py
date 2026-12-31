@@ -4,7 +4,9 @@
 AI와 GPU는 쓰지 않는다. 같은 server.py를 두 번 불러와 서로 다른 서버로 쓴다.
 """
 
+import asyncio
 import importlib.util
+import json
 import sys
 import tempfile
 import threading
@@ -13,12 +15,13 @@ import unittest
 import uuid
 from pathlib import Path
 from unittest import mock
+from urllib import error, request
 
 import uvicorn
 
 from dog_look import gpu
 from dog_maker import gpu_server, maker, server
-from dog_maker.gpu_server import GpuServer
+from dog_maker.gpu_server import GpuServers
 from test_maker import MY_SCREEN, OTHER_SCREEN, json_of, photo
 
 
@@ -46,10 +49,15 @@ class TwoServers(unittest.TestCase):
         far.is_broken = False
         self.enterContext(mock.patch.multiple(gpu_server, SHORT=1, LONG=2))
         self.turn_on()
-        self.gpu = GpuServer(
-            f"http://127.0.0.1:{self.port}", server.VERSION, server._take_back, server._keep
+        servers = GpuServers(
+            f"http://127.0.0.1:{self.port}",
+            server.VERSION,
+            server._take_back,
+            server._keep,
+            server._hand_over,
         )
-        self.enterContext(mock.patch.object(server, "gpu", self.gpu))
+        (self.gpu,) = servers.all
+        self.enterContext(mock.patch.object(server, "gpu", servers))
         with self.assertLogs("uvicorn.error", "INFO"):
             self.gpu.check()
         self.assertTrue(self.gpu.is_up)
@@ -136,9 +144,9 @@ class TwoServers(unittest.TestCase):
         self.assertEqual([job.ids for job in server.waiting], [[dog_id]])
 
     def test_moved_dogs_are_taken_even_if_the_line_is_long(self):
-        ids = [self.ask(3.0, (i * 20, 0, 0)) for i in range(server.MAX_WAITING)]
+        ids = [self.ask(3.0, (i * 20, 0, 0)) for i in range(12)]
         with mock.patch.object(self.gpu, "is_up", False):
-            here = [self.ask(3.0, (0, i * 20, 9)) for i in range(server.MAX_WAITING)]
+            here = [self.ask(3.0, (0, i * 20, 9)) for i in range(12)]
         self.lose()
         self.assertEqual([job.ids[0] for job in server.waiting], here + ids)
 
@@ -157,6 +165,69 @@ class TwoServers(unittest.TestCase):
         self.ask(4.2)
         self.assertEqual(far.waiting, [])
         self.assertEqual([job.weight_kg for job in server.waiting], [4.2])
+
+    def test_dogs_waiting_here_go_there_when_the_gpu_server_comes(self):
+        with mock.patch.object(self.gpu, "is_up", False):
+            ids = [self.ask(4.2, color) for color in ("tan", "black", "white")]
+            self.ask(color="gray", draftId=MY_SCREEN, isEarly=True)
+        making = server._next()  # 이미 만들고 있는 것은 여기서 끝까지 만든다
+        server._hand_over()
+        self.assertEqual((making.ids, server.waiting), ([ids[0]], []))
+        self.assertEqual([job.ids for job in far.waiting[:2]], [[ids[1]], [ids[2]]])
+        self.assertEqual(far.waiting[2].drafts, {MY_SCREEN})
+        for dog_id in ids[1:]:
+            self.assertEqual(self.status(dog_id)["status"], "waiting")
+        self.assertNotIn(ids[1], server.jobs)
+
+    def test_early_dog_that_is_refused_there_is_not_started_here(self):
+        for i in range(server.MAX_EARLY):
+            self.ask(color=(i * 20, 0, 0), draftId=f"{i:032x}", isEarly=True)
+        body = {"images": [{"angle": "front", "imageUrl": photo("white")}]}
+        more = {"draftId": MY_SCREEN, "isEarly": True}
+        answer = server.start(server.DogRequest.model_validate(body | more))
+        self.assertEqual((answer.status_code, server.waiting), (503, []))
+        self.ask(color="white")  # 저장하면 줄이 길어도 받는다
+        self.assertEqual(server.waiting, [])
+
+    def test_dogs_stay_in_line_here_when_they_could_not_be_handed_over(self):
+        with mock.patch.object(self.gpu, "is_up", False):
+            ids = [self.ask(4.2, color) for color in ("tan", "black")]
+        self.turn_off()
+        server._hand_over()
+        self.assertEqual([job.ids for job in server.waiting], [[one] for one in ids])
+
+    def test_people_who_wait_go_there_even_if_early_dogs_are_refused(self):
+        with mock.patch.object(self.gpu, "is_up", False):
+            early = self.ask(color="gray", draftId=MY_SCREEN, isEarly=True)
+            ids = [self.ask(4.2, (i * 40, 0, 0)) for i in range(5)]
+        with mock.patch.object(far, "MAX_EARLY", 0):
+            self.gpu.check()
+        self.assertEqual([job.ids for job in far.waiting], [[one] for one in ids])
+        self.assertEqual([job.ids for job in server.waiting], [[early]])
+        self.gpu.check()  # 자리가 나면 나머지도 넘어간다
+        self.assertEqual((server.waiting, len(far.waiting)), ([], 6))
+
+    def test_people_refused_by_a_full_line_go_there_when_there_is_room(self):
+        with mock.patch.object(far, "MAX_WAITING", 2):
+            ids = [self.ask(4.2, (i * 40, 0, 0)) for i in range(4)]
+            self.assertEqual([job.ids for job in server.waiting], [[ids[2]], [ids[3]]])
+            self.gpu.check()
+            self.assertEqual(len(server.waiting), 2)
+            self.work(far)
+            self.gpu.check()
+        self.assertEqual([job.ids for job in server.waiting], [[ids[3]]])
+
+    def test_dog_the_gpu_server_cannot_make_is_not_sent_back_there(self):
+        def broken(photos, on_step, weight):
+            raise RuntimeError
+
+        with self.assertLogs("uvicorn.error"):
+            dog_id = self.ask(4.2)
+            self.work(far, broken)
+            self.gpu.follow()
+        self.gpu.check()
+        self.assertEqual((far.waiting, server.waiting[0].ids), ([], [dog_id]))
+        self.assertEqual(self.work(server), [dog_id])
 
     def test_new_photos_go_there_and_the_old_ones_here_are_dropped(self):
         with mock.patch.object(self.gpu, "is_up", False):
@@ -250,14 +321,17 @@ class TwoServers(unittest.TestCase):
             {"images": [{"angle": "front", "imageUrl": photo()}]}
         )
         with mock.patch.object(far, "look", return_value=far.JSONResponse({"kind": "shiba"})):
-            self.assertEqual(json_of(server.look_when_ready(body))["kind"], "shiba")
+            self.assertEqual(json_of(asyncio.run(server.look_when_ready(body)))["kind"], "shiba")
         here = server.JSONResponse({"kind": "pug"})
         self.enterContext(mock.patch.object(server.is_ready, "wait"))
         with mock.patch.object(server, "look", return_value=here):
             with mock.patch.object(far, "look", return_value=far._fail(500, "error")):
-                self.assertEqual(json_of(server.look_when_ready(body))["kind"], "pug")
+                self.assertEqual(json_of(asyncio.run(server.look_when_ready(body)))["kind"], "pug")
+            # GPU 서버가 바쁘다고 하면 더 느린 여기서 읽지 않는다
+            with mock.patch.object(far, "look", return_value=far._fail(503, "busy")):
+                self.assertEqual(asyncio.run(server.look_when_ready(body)).status_code, 503)
             self.turn_off()
-            self.assertEqual(json_of(server.look_when_ready(body))["kind"], "pug")
+            self.assertEqual(json_of(asyncio.run(server.look_when_ready(body)))["kind"], "pug")
 
     def test_watching_goes_on_after_an_unexpected_error(self):
         turns = []
@@ -278,17 +352,206 @@ class TwoServers(unittest.TestCase):
         self.assertEqual(len(turns), 3)
 
 
+class Crowd(unittest.TestCase):
+    """여러 명이 한꺼번에 만들 때"""
+
+    def servers(self, count: int) -> GpuServers:
+        self.moved = []
+        urls = ", ".join(f"http://gpu{i}:8200/" for i in range(count))
+        made = GpuServers(urls, server.VERSION, self.move, lambda *_: None)
+        self.sent = {one: [] for one in made.all}
+        for one in made.all:
+            one.is_up = True
+
+            def ask(method, path, body=None, wait=0, one=one):
+                if path != "/dogs":
+                    return 200, b"{}", ""
+                self.sent[one].append(body["name"])
+                return 202, json.dumps({"id": body["name"]}).encode(), ""
+
+            self.enterContext(mock.patch.object(one, "_ask", ask))
+        return made
+
+    def move(self, body: dict, is_bad: bool):
+        self.moved.append(body)
+
+    def body(self, name: str, draft: str | None = None, photo: str | None = None) -> dict:
+        images = [{"angle": "front", "imageUrl": photo or name}]
+        return {"name": name, "images": images, "draftId": draft, "isEarly": draft is not None}
+
+    def test_dogs_are_spread_over_the_servers_that_are_on(self):
+        gpus = self.servers(3)
+        self.assertEqual([one._url for one in gpus.all], [f"http://gpu{i}:8200" for i in range(3)])
+        gpus.all[1].is_up = False
+        gpus.all[2]._makers = 2
+        for i in range(9):
+            self.assertTrue(gpus.make(str(i), self.body(str(i))))
+        self.assertEqual([len(self.sent[one]) for one in gpus.all], [3, 0, 6])
+
+    def test_weight_goes_to_the_server_that_already_makes_the_dog(self):
+        gpus = self.servers(2)
+        gpus.make("a", self.body("a", "me", "photo"))
+        gpus.make("b", self.body("b", "you"))
+        gpus.make("a2", self.body("a2", "me", "photo"))
+        gpus.make("a3", self.body("a3", None, "photo"))
+        self.assertEqual(self.sent[gpus.all[0]], ["a", "a2", "a3"])
+
+    def test_other_servers_take_over_from_the_one_that_went_away(self):
+        gpus = self.servers(3)
+        for i in range(6):
+            gpus.make(str(i), self.body(str(i)))
+        gone = gpus.all[0]
+        gone.is_up = False
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            gone.follow()
+        self.assertEqual([one.load for one in gpus.all], [0, 3, 3])
+        self.assertEqual(self.moved, [])
+        for one in gpus.all[1:]:
+            one.is_up = False
+            with self.assertLogs("uvicorn.error", "WARNING"):
+                one.follow()
+        self.assertEqual(sorted(body["name"] for body in self.moved), list("012345"))
+
+    def test_bad_dog_is_not_passed_between_gpu_servers(self):
+        gpus = self.servers(2)
+        gpus.make("a", self.body("a"))
+        gone = gpus.all[0]
+        failed = 200, b'{"status": "failed", "failureReason": "error"}', ""
+        with (
+            mock.patch.object(gone, "_ask", return_value=failed),
+            self.assertLogs("uvicorn.error", "WARNING"),
+        ):
+            gone.follow()
+        self.assertEqual([body["name"] for body in self.moved], ["a"])
+        self.assertEqual(self.sent[gpus.all[1]], [])
+
+    def test_late_answer_is_busy_not_gone(self):
+        (one,) = self.servers(1).all
+        late = GpuServers.__new__(type(one))
+        late.__dict__ |= one.__dict__
+        del late.__dict__["_ask"]
+        with mock.patch.object(gpu_server, "_open", side_effect=TimeoutError):
+            for _ in range(gpu_server.MAX_MISSES + 1):
+                self.assertEqual(late.pass_on("/look", {}, time.time())[0], 503)
+            self.assertTrue(late.is_up)
+            with self.assertLogs("uvicorn.error", "WARNING"):
+                for _ in range(gpu_server.MAX_MISSES):
+                    late.check()
+        self.assertFalse(late.is_up)
+
+    def test_line_is_told_and_nobody_is_refused(self):
+        self.enterContext(mock.patch.dict(server.jobs, clear=True))
+        self.enterContext(mock.patch.object(server, "waiting", []))
+        self.enterContext(mock.patch.object(server, "makers", {0, 1}))
+        self.enterContext(mock.patch.object(server, "paces", [10.0]))
+        self.enterContext(mock.patch.object(server, "FOLDER", Path(tempfile.mkdtemp())))
+        ids = []
+        for i in range(90):
+            images = [{"angle": "front", "imageUrl": photo((i % 10 * 25, i // 10 * 28, 0))}]
+            answer = server.start(server.DogRequest.model_validate({"images": images}))
+            self.assertEqual(answer.status_code, 202)
+            ids.append(json_of(answer)["id"])
+        last = json_of(server.status(uuid.UUID(ids[-1])))
+        self.assertEqual((last["ahead"], last["waitSeconds"]), (89, 460))
+        server._next()
+        self.assertNotIn("ahead", json_of(server.status(uuid.UUID(ids[0]))))
+        self.assertEqual(json_of(server.status(uuid.UUID(ids[1])))["ahead"], 0)
+
+
+class Limits(unittest.TestCase):
+    """메모리와 자리. AI 없이 server.py만 본다"""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(mock.patch.object(server, "FOLDER", Path(folder.name)))
+        self.enterContext(mock.patch.dict(server.jobs, clear=True))
+        self.enterContext(mock.patch.object(server, "waiting", []))
+
+    def ask(self, number: int, sender: str | None = None, **more) -> int:
+        images = [{"angle": "front", "imageUrl": photo((number % 10 * 25, number // 10 * 12, 0))}]
+        body = server.DogRequest.model_validate({"images": images} | more)
+        return server.start(body, sender).status_code
+
+    def test_one_address_leaves_room_for_others(self):
+        with mock.patch.object(server, "MAX_WAITING", 8):
+            answers = [self.ask(i, "1.1.1.1") for i in range(7)]
+            self.assertEqual(answers, [202] * 6 + [503])
+            self.assertEqual(self.ask(0, "1.1.1.1"), 202)  # 이미 줄에 있는 강아지다
+            self.assertEqual(self.ask(0, "1.1.1.1", weightKg=4.2), 202)
+            self.assertEqual(self.ask(8, "9.9.9.9, 2.2.2.2"), 202)
+            self.assertEqual(server.waiting[-1].body["sender"], "2.2.2.2")
+
+    def test_ninety_people_on_the_same_wifi_are_all_taken(self):
+        self.assertEqual({self.ask(i, "1.1.1.1") for i in range(90)}, {202})
+        real = 90 * 3_000_000  # 사진 다섯 장이 큰 편일 때
+        self.assertLess(real, server.MAX_HELD * server.ONE_SHARE)
+
+    def test_photos_that_are_held_have_a_limit(self):
+        size = server._size_of([{"images": [{"imageUrl": photo((0, 0, 0))}]}])
+        with mock.patch.object(server, "MAX_HELD", size * 4.5):
+            self.assertEqual([self.ask(i) for i in range(5)], [202] * 4 + [503])
+            self.assertEqual(self.ask(1, "1.1.1.1"), 202)
+            server._next()  # 만들기 시작해도 다 만들 때까지는 들고 있다
+            self.assertEqual(self.ask(5), 503)
+            server._forget(server.waiting.pop())
+            self.assertEqual(self.ask(5), 202)
+
+    def test_reading_that_does_not_get_a_turn_is_busy(self):
+        def slow(_):
+            time.sleep(0.3)
+            return server.JSONResponse({})
+
+        images = {"images": [{"angle": "front", "imageUrl": photo()}]}
+        body = server.LookRequest.model_validate(images)
+
+        async def ask_four():
+            work = (server._read("/look", body, slow) for _ in range(4))
+            return [answer.status_code for answer in await asyncio.gather(*work)]
+
+        with (
+            mock.patch.dict(server.READ_WAIT, {"/look": 0.1}),
+            mock.patch.dict(server.READING, {"/look": server.CapacityLimiter(2)}),
+        ):
+            self.assertEqual(asyncio.run(ask_four()), [200, 200, 503, 503])
+
+    def test_too_many_photos_at_once_are_not_put_in_memory(self):
+        config = uvicorn.Config(server.app, port=0, log_config=None, lifespan="off")
+        http = uvicorn.Server(config)
+        thread = threading.Thread(target=http.run, daemon=True)
+        thread.start()
+        while not http.started:
+            time.sleep(0.01)
+        url = f"http://127.0.0.1:{http.servers[0].sockets[0].getsockname()[1]}"
+
+        def post(path: str) -> int:
+            body = json.dumps({"images": [], "more": "a" * 3_000_000}).encode()
+            ask = request.Request(url + path, body, {"Content-Type": "application/json"})
+            try:
+                return request.urlopen(ask, timeout=5).status
+            except error.HTTPError as refused:
+                with refused:
+                    return refused.code
+
+        with mock.patch.dict(server.taking, {"read": server.MAX_TAKING - 1000}):
+            self.assertEqual(post("/look"), 503)
+            self.assertEqual(post("/dogs"), 422)  # 만들어 달라는 부탁은 막지 않는다
+            self.assertEqual(server.taking, {"make": 0, "read": server.MAX_TAKING - 1000})
+        http.should_exit = True
+        thread.join(5)
+
+
 class Alone(unittest.TestCase):
     def test_nothing_is_asked_when_no_gpu_server_is_set(self):
         self.assertIsNone(server.gpu)
-        self.assertFalse(server.health()["isGpuServerUsed"])
+        self.assertFalse(asyncio.run(server.health())["isGpuServerUsed"])
 
     def test_health_tells_when_ai_did_not_load(self):
         """GPU 서버의 update.sh가 이것을 보고 컨테이너를 새로 만든다"""
-        self.assertFalse(server.health()["isBroken"])
+        self.assertFalse(asyncio.run(server.health())["isBroken"])
         with mock.patch.object(server, "is_broken", True):
-            self.assertTrue(server.health()["isBroken"])
-            self.assertFalse(server.health()["isReady"])
+            self.assertTrue(asyncio.run(server.health())["isBroken"])
+            self.assertFalse(asyncio.run(server.health())["isReady"])
 
     def test_answer_comes_back_to_the_cpu(self):
         one = mock.Mock(spec=["to"])

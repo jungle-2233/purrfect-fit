@@ -17,6 +17,13 @@ export const REPORT_REASONS: { code: ReportReason; label: string }[] = [
   { code: "other", label: "그 밖의 이유" },
 ];
 
+export const SUSPENDED_TEXT = "운영 기준에 따라 새 펜팔을 시작할 수 없어요.";
+
+export const reportReasonText = (reason: ReportReason) => REPORT_REASONS.find(({ code }) => code === reason)?.label ?? "그 밖의 이유";
+
+/** 관리자 화면에서 부르는 이름. 강아지를 지운 보호자는 이름이 없다. */
+export const guardianName = (dogName: string | null) => (dogName ? `${dogName} 보호자` : "강아지를 지운 보호자");
+
 /** 첫 편지를 쓸 때 고르는 질문 카드 */
 export const QUESTIONS = ["산책할 때 꼭 챙기는 것은?", "제일 좋아하는 간식은?", "겨울옷은 어떻게 고르세요?"];
 
@@ -29,6 +36,7 @@ export function toPenpalDog(dog: DogProfile, today: string): PenpalDog {
     ageMonths: dog.birthDate === null ? null : monthsOn(dog.birthDate, today),
     weightBandKg: dog.weightKg === null ? null : Math.floor(dog.weightKg),
     imageUrl: dog.photoUrl,
+    customModelId: null, // 참여하기 전 미리 보기는 사진만 쓴다
   };
 }
 
@@ -72,9 +80,10 @@ export const takesSlot = ({ status, isFirstMine }: PenpalThread) => status === "
 export const isUnread = ({ lastLetter }: PenpalThread) => !lastLetter.isMine && !lastLetter.isRead;
 
 /** 편지함에서 상대 이름 아래에 적는 지금 상태 */
-export function threadText(thread: PenpalThread, now: Date): string {
+export function threadText(thread: PenpalThread, now: Date, isSuspended = false): string {
   const { status, isFirstMine, lastLetter } = thread;
   if (status === "ended") return "펜팔이 끝났어요";
+  if (status === "waiting" && !isFirstMine && isSuspended) return "지금은 답장할 수 없어요";
   if (status === "waiting") return isFirstMine ? "답장을 기다리고 있어요" : "답장하면 펜팔이 돼요";
   const day = dayText(lastLetter.createdAt, now);
   if (lastLetter.isMine) return `${day} 편지를 보냈어요`;

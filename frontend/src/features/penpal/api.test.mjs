@@ -13,7 +13,7 @@ registerHooks({
 const api = await import("./api.ts");
 const { keepPhotoUrl } = await import("./photoUrls.ts");
 
-const EMPTY = { isOn: true, drawn: null, redrawsLeft: 3, replyLimitMinutes: 10080, nextFirstLetterAt: null, threads: [] };
+const EMPTY = { isOn: true, isSuspended: false, drawn: null, redrawsLeft: 3, replyLimitMinutes: 10080, nextFirstLetterAt: null, threads: [] };
 let requests;
 
 function answer(status, body) {

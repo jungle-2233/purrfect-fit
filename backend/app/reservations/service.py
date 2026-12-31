@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from app.pets.models import Pet
 from app.pets.service import get_pet
 from app.places.models import Place, PlaceService
-from app.places.quotes import calculate, find_weight_band
-from app.places.schemas import QuoteRead, ServicePricing
+from app.places.quotes import calculate, find_weight_band, validate_service_pricing
+from app.places.schemas import QuoteRead
 from app.reservations.availability import active_reservations, ensure_available, reservation_period
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
@@ -43,7 +43,7 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
         select(Pet.id).where(Pet.id == data.pet_id, Pet.user_id == user_id).with_for_update()
     )
     pet = get_pet(db, user_id, data.pet_id)
-    pricing = ServicePricing.model_validate(service)
+    pricing = validate_service_pricing(service)
     quote = calculate(pricing, pet, data).model_copy(update={"booking_mode": place.booking_mode})
     if quote.estimated_price is None:
         raise HTTPException(422, quote.unavailable_message or "예약 견적을 계산할 수 없습니다.")
@@ -185,21 +185,27 @@ def _status_result(row: Reservation) -> SellerStatusRead:
     )
 
 
-def change_status(
-    db: Session, user_id: UUID, reservation_id: UUID, data: SellerStatusUpdate
-) -> SellerStatusRead:
-    # 신청과 같은 업체 행, 보호자 취소와 같은 예약 행을 잠근 뒤 기한을 검사한다.
-    row = db.scalar(
+def seller_reservations(user_id: UUID):
+    return (
         select(Reservation)
         .join(PlaceService, PlaceService.id == Reservation.service_id)
         .join(Place, Place.id == PlaceService.place_id)
         .join(SellerStore, SellerStore.id == Place.store_id)
         .where(
-            Reservation.id == reservation_id,
             SellerStore.user_id == user_id,
             Place.is_demo.is_(True),
             ~Place.categories.contains(["hospital"]),
         )
+    )
+
+
+def change_status(
+    db: Session, user_id: UUID, reservation_id: UUID, data: SellerStatusUpdate
+) -> SellerStatusRead:
+    # 신청과 같은 업체 행, 보호자 취소와 같은 예약 행을 잠근 뒤 기한을 검사한다.
+    row = db.scalar(
+        seller_reservations(user_id)
+        .where(Reservation.id == reservation_id)
         .with_for_update(of=(Place, Reservation))
         .execution_options(populate_existing=True)
     )

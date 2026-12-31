@@ -1,9 +1,9 @@
 """맞춘 얼굴 위에 사진에서 잰 눈과 코의 크기, 얼굴 둘레 털(갈기, 볼 털) 두께를 더하고, 짧은 털은 실제 몸 크기에 맞춰 줄인다."""
 
 import numpy as np
-from scipy import ndimage as nd
 
 from . import anydog, shape
+from . import ndimage as nd
 from .cam import Ro, proj
 from .shape import fold, step
 
