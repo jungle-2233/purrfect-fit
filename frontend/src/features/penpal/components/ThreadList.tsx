@@ -16,7 +16,7 @@ export function ThreadList({ title, threads, hasLimit = false }: { title: string
         {threads.map((thread) => (
           <li key={thread.penpalId}>
             <Link
-              href={`/penpal?penpalId=${thread.penpalId}`}
+              href={`/penpal?id=${thread.penpalId}`}
               className="flex min-h-[72px] items-center gap-3 rounded-[22px] bg-white/55 py-2.5 pr-4 pl-3 transition hover:bg-white"
             >
               <AssetImage src={thread.dog.imageUrl ?? ""} alt="" className="size-[46px] shrink-0 rounded-full bg-brand-soft object-cover object-top" />
