@@ -21,6 +21,7 @@
   - `PUT /api/pets/{petId}/custom-model`에 같은 모양으로 보내 저장합니다. 화면이 3D가 다 만들어진 뒤에 부릅니다. `photoKey`가 지금 사진과 다르면 409입니다. 남의 강아지는 둘 다 404입니다.
   - 번호를 알면 누구나 3D 파일을 받을 수 있습니다. 다른 보호자에게 줄 때는 봐도 되는 사람인지 먼저 확인하고 `app.pet_models.service.custom_model_ids`로 읽습니다.
   - `photoKey`는 사진의 방향과 파일 경로로 계산합니다. 화면(`petModel.ts`의 `photoKeyOf`)과 백엔드(`pet_models/photo_key.py`)를 함께 고칩니다.
+- 산책 성향(`walk_greeting`, `walk_bite`, `walk_pace`, `walk_minutes`)은 [산책 모임](walk.md)에서 씁니다. 강아지 API에는 아직 없습니다.
 - 견종을 화면에 보여 줄 때는 `frontend/src/entities/pet/breeds.ts`의 이름을 씁니다. `seed.py`의 `BREED`를 고치면 이 파일도 똑같이 고칩니다.
 - 화면은 고친 칸만 PATCH로 보냅니다. 알레르기는 저장하기 직전에 다시 읽어, 그 사이 다른 곳에서 더한 원료를 지우지 않습니다.
 - 알레르기 저장 규칙

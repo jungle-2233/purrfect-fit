@@ -16,6 +16,7 @@
 | 추천 | [추천](recommendation.md) |
 | 기존 반려견 프로필로 외출용품 판정 | [외출용품 추천 설계](profile-based-gear-recommendation.md) |
 | 개개팅 | [개개팅](penpal.md) |
+| 산책 모임, 산책 성향 | [산책 모임](walk.md) |
 | DB 표 | [공통 DB](db.md) |
 
 강아지가 필요한 기능은 모두 [여러 마리 지원](multi-pet.md)도 읽습니다.

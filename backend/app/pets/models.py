@@ -20,6 +20,17 @@ class Pet(Timestamps, Base):
         CheckConstraint("neck_cm > 0", name="neck_cm"),
         CheckConstraint("chest_cm > 0", name="chest_cm"),
         CheckConstraint("back_cm > 0", name="back_cm"),
+        CheckConstraint(
+            "walk_greeting IN ('friendly', 'shy', 'reactive', 'unknown')", name="walk_greeting"
+        ),
+        CheckConstraint("walk_bite IN ('no', 'yes', 'unknown')", name="walk_bite"),
+        CheckConstraint("walk_pace IN ('slow', 'normal', 'fast')", name="walk_pace"),
+        CheckConstraint("walk_minutes IN (20, 40, 60, 90)", name="walk_minutes"),
+        # 산책 성향은 네 칸을 한 번에 채운다
+        CheckConstraint(
+            "num_nulls(walk_greeting, walk_bite, walk_pace, walk_minutes) IN (0, 4)",
+            name="walk_temper",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -39,6 +50,11 @@ class Pet(Timestamps, Base):
     preferences: Mapped[dict[str, list[str]]] = mapped_column(
         JSONB(none_as_null=True), default=lambda: {"like": [], "dislike": []}
     )
+    # 산책 성향. 산책 모임에서 받기 전에는 네 칸 모두 null이다
+    walk_greeting: Mapped[str | None]  # 다른 개를 만났을 때. reactive는 짖거나 달려듦
+    walk_bite: Mapped[str | None]  # 사람이나 개를 문 적
+    walk_pace: Mapped[str | None]
+    walk_minutes: Mapped[int | None]  # 90은 1시간 넘게
 
 
 class PetAllergy(Base):
