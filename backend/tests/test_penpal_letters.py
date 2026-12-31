@@ -197,6 +197,25 @@ def test_l11_reading(db, pair):
     assert bori.http.patch(path, json={"letterId": str(uuid4())}).status_code == 404
 
 
+def has_unread(guardian):
+    return guardian.http.get(f"{URL}/unread").json()["hasUnread"]
+
+
+def test_l14_unread(db, pair):
+    me, bori = pair
+    assert not has_unread(me)
+    penpal_id = send(me, bori)
+    assert has_unread(bori) and not has_unread(me)  # 내가 보낸 편지는 세지 않는다
+    letter_id = bori.threads()[penpal_id]["lastLetter"]["letterId"]
+    bori.http.patch(f"{URL}/{penpal_id}/read", json={"letterId": letter_id})
+    assert not has_unread(bori)
+
+    bori.reply(penpal_id)
+    assert has_unread(me)
+    me.post(f"/{penpal_id}/end")
+    assert not has_unread(me)  # 편지함에서 사라진 펜팔은 세지 않는다
+
+
 def test_l12_reply_after_leaving(pair):
     me, bori = pair
     penpal_id = send(me, bori)
