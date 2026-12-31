@@ -45,6 +45,9 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
           <ReviewRow label="입실" value={[request.checkInDate, place.checkInTime?.slice(0, 5)].filter(Boolean).join(" ")} />
           <ReviewRow label="퇴실" value={[request.checkOutDate, place.checkOutTime?.slice(0, 5)].filter(Boolean).join(" ")} />
         </>}
+        {quote.options.map((option) => (
+          <ReviewRow key={option.optionId} label={option.name} value={won(option.amount)} />
+        ))}
         <ReviewRow label={receipt ? "예약 요금" : "예상 요금"} value={won(receipt?.totalPrice ?? quote.estimatedPrice)} />
         {quote.bookingMode && <ReviewRow label="확정 방식" value={quote.bookingMode === "auto" ? "즉시 확정" : "판매자 승인 후 확정"} />}
         {quote.durationMinutes != null && <ReviewRow label="예상 소요 시간" value={`${quote.durationMinutes}분`} />}

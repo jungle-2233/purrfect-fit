@@ -1,9 +1,25 @@
+export type QuoteOption = {
+  optionId: string;
+  name: string;
+  amountType: "fixed" | "percent";
+  amount: number;
+  isPerNight: boolean;
+  extraMinutes: number | null;
+};
+
+export function optionLabel(option: QuoteOption) {
+  const price = option.amountType === "percent" ? `${option.amount}%` : won(option.amount);
+  const unit = option.isPerNight ? "1박당 " : "";
+  return `${unit}+${price}${option.extraMinutes ? ` · +${option.extraMinutes}분` : ""}`;
+}
+
 export type QuoteService = {
   serviceId: string;
   serviceType: "grooming" | "hotel";
   name: string;
   description: string | null;
   price: number;
+  extraOptions?: QuoteOption[];
   weightPricing: { price: number }[] | null;
 };
 
@@ -23,7 +39,11 @@ export type QuotePlace = {
 };
 
 export type Schedule = { startAt: string } | { checkInDate: string; checkOutDate: string };
-export type QuoteRequest = Schedule & { petId: string; serviceId: string };
+export type QuoteRequest = Schedule & {
+  petId: string;
+  serviceId: string;
+  selectedOptions: { optionId: string }[];
+};
 
 export type Quote = {
   estimatedPrice: number | null;

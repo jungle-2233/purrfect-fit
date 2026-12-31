@@ -482,3 +482,102 @@ def test_expiry_watcher_retries_after_unexpected_error(monkeypatch, caplog):
         asyncio.run(expiry.watch())
     assert len(calls) == 2
     assert "예약 만료 처리 실패" in caplog.text
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_pet_overlap_and_adjacent_schedule(client, db, kind, mode):
+    body = setup_request(client, db, kind, mode)
+    url = "/api/reservations"
+    db.get(Place, UUID(body["placeId"])).grooming_capacity = 3
+    db.get(PlaceService, UUID(body["serviceId"])).capacity = 3
+    db.commit()
+    assert client.post(url, json=body).status_code == 201
+    if kind == "grooming":
+        start = datetime.fromisoformat(body["startAt"])
+        overlap = {"startAt": (start + timedelta(minutes=30)).isoformat()}
+        adjacent = {"startAt": (start + timedelta(minutes=90)).isoformat()}
+    else:
+        start = datetime.fromisoformat(body["checkInDate"]).date()
+        overlap = {
+            "checkInDate": str(start + timedelta(days=1)),
+            "checkOutDate": str(start + timedelta(days=3)),
+        }
+        adjacent = {
+            "checkInDate": str(start + timedelta(days=2)),
+            "checkOutDate": str(start + timedelta(days=4)),
+        }
+    assert client.post(url, json=body | overlap).status_code == 409
+    assert client.post(url, json=body | adjacent).status_code == 201
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_expired_pending_is_read_as_canceled_without_writing(client, db, kind):
+    body = setup_request(client, db, kind, "manual")
+    url = "/api/reservations"
+    rid = client.post(url, json=body).json()["reservationId"]
+    row = db.get(Reservation, UUID(rid))
+    row.approval_expires_at = datetime.now(KST)
+    db.commit()
+    summary = client.get(url).json()[0]
+    detail = client.get(f"{url}/{rid}").json()
+    for item in (summary, detail):
+        assert item["status"] == "canceled" and not item["canCancel"]
+    assert detail["canceledBy"] == "system"
+    assert detail["cancellationReason"] == "approval_timeout"
+    assert detail["canceledAt"] is None
+    assert row.status == "pending"
+    assert client.post(url, json=body).json()["reservationId"] != rid
+
+
+def test_same_pet_overlaps_across_stores_and_services(client, db):
+    salon = setup_request(client, db, "grooming", "auto")
+    hotel = setup_request(client, db, "hotel", "manual")
+    hotel["petId"] = salon["petId"]
+    url = "/api/reservations"
+    receipt = client.post(url, json=salon).json()
+    assert client.post(url, json=hotel).status_code == 409
+    assert client.patch(f"{url}/{receipt['reservationId']}/cancel").status_code == 200
+    assert client.post(url, json=hotel).status_code == 201
+    assert client.post(url, json=salon).status_code == 409
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_reservation_with_selected_option(client, db, kind):
+    body = setup_request(client, db, kind, "auto")
+    service = db.get(PlaceService, UUID(body["serviceId"]))
+    option_id = str(uuid4())
+    hotel = kind == "hotel"
+    service.extra_options = [
+        {
+            "id": option_id,
+            "name": "단독 케어" if hotel else "가위컷",
+            "amountType": "fixed",
+            "applyMode": "guardian",
+            "amount": 10000 if hotel else 15000,
+            "isPerNight": hotel,
+            "extraMinutes": None if hotel else 30,
+        }
+    ]
+    db.commit()
+    selected = [{"optionId": option_id}]
+    schedule = {
+        k: body[k]
+        for k in ("petId", "serviceId", "startAt", "checkInDate", "checkOutDate")
+        if k in body
+    }
+    response = client.post(
+        f"/api/places/{body['placeId']}/quote", json=schedule | {"selectedOptions": selected}
+    )
+    assert response.status_code == 200, response.text
+    quote = response.json()
+    assert quote["estimatedPrice"] == (100000 if hotel else 60000)
+    assert quote["durationMinutes"] == (None if hotel else 120)
+    assert client.post("/api/reservations", json=body | {"reviewedQuote": quote}).status_code == 409
+    receipt = client.post(
+        "/api/reservations", json=body | {"reviewedQuote": quote, "selectedOptions": selected}
+    )
+    assert receipt.status_code == 201, receipt.text
+    row = db.get(Reservation, UUID(receipt.json()["reservationId"]))
+    assert row.selected_options[0]["optionId"] == option_id
+    assert row.total_price == quote["estimatedPrice"]

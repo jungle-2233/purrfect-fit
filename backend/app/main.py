@@ -15,6 +15,7 @@ from app.core.storage import router as files_router
 from app.notifications.router import router as notifications_router
 from app.orders.router import router as orders_router
 from app.pet_changes.router import router as pet_changes_router
+from app.pet_models.router import router as pet_models_router
 from app.pets.router import router as pets_router
 from app.places.router import hospitals_router
 from app.places.router import router as places_router
@@ -69,6 +70,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(pet_changes_router, prefix="/api")
+app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
 app.include_router(hospitals_router, prefix="/api")

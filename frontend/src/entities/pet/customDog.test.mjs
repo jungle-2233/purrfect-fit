@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { addWeightEarly, hasCustomDog, makeCustomDogEarly, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { addWeightEarly, findCustomDogUrl, makeCustomDogEarly, openCustomDog, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
@@ -19,6 +19,12 @@ const saved = () => JSON.parse(localStorage.getItem("custom-dog:kong"));
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 let calls;
 let server;
+let account; // 서버의 pet_models에 저장한 것. 기기를 바꿔도 남는다
+
+/** 다른 기기에서 로그인한 것처럼 이 브라우저에 저장한 것만 지운다. */
+const changeDevice = () => localStorage.removeItem("custom-dog:kong");
+/** 3D 서버에 사진을 보낸 횟수 */
+const posts = () => calls.filter((call) => call.startsWith("POST")).length;
 
 /** 1초씩 기다리는 것을 건너뛴다. */
 async function pass(times = 1) {
@@ -40,7 +46,14 @@ beforeEach(() => {
   makeCustomDogEarly([], null); // 앞의 테스트가 남긴 기다림을 지운다
   calls = [];
   server = { post: [202, { id: "abc" }], get: [[200, { status: "waiting" }], [200, { status: "working" }], [200, { status: "done" }]] };
+  account = { customModelId: null, photoKey: null, saves: 0, status: 200 };
   globalThis.fetch = async (url, { method = "GET", body } = {}) => {
+    if (url === "/api/pets/kong/custom-model") {
+      if (account.status !== 200) return Response.json({ detail: "실패" }, { status: account.status });
+      if (method === "GET") return Response.json({ customModelId: account.customModelId, photoKey: account.photoKey });
+      Object.assign(account, JSON.parse(body), { saves: account.saves + 1 });
+      return new Response(null, { status: 204 });
+    }
     calls.push(`${method} ${url}`);
     const [status, data] = method === "POST" ? server.post : url.endsWith(".bin") ? [200, {}] : server.get.length > 1 ? server.get.shift() : server.get[0];
     if (body) server.sent = JSON.parse(body);
@@ -59,7 +72,7 @@ test("사진과 몸무게를 보내고, 다 되면 파일을 받아 둔 뒤 폴�
   assert.deepEqual(server.sent, { images: [{ angle: "front", imageUrl: PHOTO }], weightKg: 4.2, isEarly: false });
   assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
   assert.equal(calls.at(-1), "GET /api/dog-maker/dogs/abc/dog.bin");
-  assert.deepEqual(saved(), { id: "abc", photoKey: photoKeyOf(dogOf().images) });
+  assert.deepEqual(saved(), { id: "abc", photoKey: photoKeyOf(dogOf().images), isSaved: true });
 });
 
 test("같은 사진으로 만든 것이 있으면 다시 보내지 않고, 사진이 바뀌면 새로 보낸다", async () => {
@@ -67,7 +80,7 @@ test("같은 사진으로 만든 것이 있으면 다시 보내지 않고, 사�
   watchCustomDog(dogOf(), () => {});
   await pass();
   calls = [];
-  assert.ok(hasCustomDog("kong", photoKeyOf(dogOf().images)));
+  assert.equal(await findCustomDogUrl("kong", photoKeyOf(dogOf().images)), "/api/dog-maker/dogs/abc/");
   watchCustomDog(dogOf(), () => {}, () => assert.fail("만들어 둔 것이 있는데 비슷한 강아지를 보여줌"));
   await pass();
   assert.ok(!calls.some((call) => call.startsWith("POST")));
@@ -109,7 +122,8 @@ test("다 만들었거나 못 만들게 되면 한 번 알리고, 그만 기다�
   const failed = [[200, { status: "working" }], [200, { status: "failed", failureReason: "error" }]];
   const done = [[200, { status: "working" }], [200, { status: "done" }]];
   for (const [post, get] of [[202, done], [202, failed], [500, []]]) {
-    localStorage.removeItem("custom-dog:kong");
+    changeDevice();
+    account.customModelId = null;
     server.post = [post, { id: "abc" }];
     server.get = get;
     let ends = 0;
@@ -224,7 +238,6 @@ test("저장하면 곧 시작하려던 미리 만들기는 그만두고, 화면 
 
 test("몸무게를 적으면 저장하기 전에 한 번만 보내고, 저장한 뒤에는 보내지 않는다", async () => {
   const { images } = dogOf();
-  const posts = () => calls.filter((call) => call.startsWith("POST")).length;
   addWeightEarly(images, 4); // 고른 사진이 없으면 할 일이 없다
   await pass(3);
   assert.equal(posts(), 0);
@@ -309,4 +322,123 @@ test("화면을 바로 닫으면 보내지 않는다", async () => {
   watchCustomDog(dogOf(), () => assert.fail("닫은 뒤에 알림"))();
   await pass();
   assert.deepEqual(calls, []);
+});
+
+test("사진을 알아보는 값은 서버와 같고, 주소 뒤쪽의 서명과 사진의 차례가 달라도 같다", () => {
+  // backend/tests/test_custom_model.py의 PHOTO_KEY_EXAMPLE과 같은 예시다
+  const folder = "/pets/0b7e1f1e-6c3f-4a52-9d0e-2f6f8f0f7a11";
+  const at = (sign) => [
+    { angle: "left", imageUrl: `https://photos.example${folder}/b2.png?X-Amz-Signature=${sign}` },
+    { angle: "front", imageUrl: `https://photos.example${folder}/a1.jpg?X-Amz-Signature=${sign}` },
+  ];
+  assert.equal(photoKeyOf(at(1)), "1z8bgq5rhyp");
+  assert.equal(photoKeyOf(at(2).reverse()), "1z8bgq5rhyp");
+});
+
+test("다 만들어진 뒤에만 서버에 저장하고, 다시 열 때는 또 저장하지 않는다", async () => {
+  watchCustomDog(dogOf(), () => {});
+  await pass(1);
+  assert.equal(account.saves, 0);
+  await pass(2);
+  assert.deepEqual([account.customModelId, account.photoKey, account.saves], ["abc", photoKeyOf(dogOf().images), 1]);
+  watchCustomDog(dogOf(), () => {});
+  await pass(2);
+  assert.equal(account.saves, 1);
+});
+
+test("다른 기기에서 열면 사진을 다시 보내지 않고 서버에 저장한 번호로 보여준다", async () => {
+  watchCustomDog(dogOf(), () => {});
+  await pass(3);
+  changeDevice();
+  calls = [];
+  const ready = [];
+  await startCustomDog(dogOf()); // 사진은 그대로 두고 이름만 고쳐 저장했다
+  assert.equal(await findCustomDogUrl("kong", photoKeyOf(dogOf().images)), "/api/dog-maker/dogs/abc/");
+  watchCustomDog(dogOf(), (...made) => ready.push(made), () => assert.fail("만들어 둔 것이 있는데 만드는 중이라고 함"));
+  await pass(2);
+  assert.deepEqual(ready, [["/api/dog-maker/dogs/abc/", false]]);
+  assert.equal(posts(), 0);
+  assert.equal(account.saves, 1);
+});
+
+test("서버에 저장하기 전에 이 브라우저에만 적어 둔 번호는 볼 때 서버로 옮긴다", async () => {
+  const photoKey = photoKeyOf(dogOf().images);
+  localStorage.setItem("custom-dog:kong", JSON.stringify({ id: "before", photoKey }));
+  server.get = [[200, { status: "done" }]];
+  watchCustomDog(dogOf(), () => {});
+  await pass();
+  assert.deepEqual([account.customModelId, account.photoKey], ["before", photoKey]);
+  assert.equal(posts(), 0);
+});
+
+test("만드는 방법이 바뀌면 새것이 다 될 때까지 서버의 전 번호를 그대로 둔다", async () => {
+  watchCustomDog(dogOf(), () => {});
+  await pass(3);
+  server.post = [202, { id: "new" }];
+  server.get = [[200, { status: "old" }], [200, { status: "working" }], [200, { status: "working" }], [200, { status: "done" }]];
+  watchCustomDog(dogOf(), () => {});
+  await pass(1);
+  assert.equal(saved().id, "new");
+  assert.equal(account.customModelId, "abc");
+  await pass(2);
+  assert.equal(account.customModelId, "new");
+});
+
+test("만드는 방법이 바뀐 뒤 다른 기기에서 먼저 새로 만들었으면 그것을 쓴다", async () => {
+  watchCustomDog(dogOf(), () => {});
+  await pass(3);
+  account.customModelId = "other";
+  server.get = [[200, { status: "old" }], [200, { status: "done" }]];
+  const ready = [];
+  calls = [];
+  watchCustomDog(dogOf(), (url) => ready.push(url));
+  await pass(3);
+  assert.equal(ready.at(-1), "/api/dog-maker/dogs/other/");
+  assert.equal(posts(), 0);
+});
+
+test("사진이 바뀌었으면 서버에 있는 전 사진의 번호를 쓰지 않는다", async () => {
+  watchCustomDog(dogOf(), () => {});
+  await pass(3);
+  changeDevice();
+  server.post = [202, { id: "new" }];
+  server.get = [[200, { status: "done" }]];
+  const changed = dogOf("data:image/jpeg;base64,BBBB");
+  assert.equal(await findCustomDogUrl("kong", photoKeyOf(changed.images)), null);
+  const ready = [];
+  watchCustomDog(changed, (url) => ready.push(url));
+  await pass(2);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/new/"]);
+});
+
+test("번호를 서버에 묻거나 저장하지 못해도 3D는 보이고, 다음에 볼 때 다시 저장한다", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  account.status = 500;
+  const ready = [];
+  watchCustomDog(dogOf(), (url) => ready.push(url));
+  await pass(3);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
+  assert.equal(saved().isSaved, undefined);
+  account.status = 200;
+  watchCustomDog(dogOf(), () => {});
+  await pass(2);
+  assert.equal(account.customModelId, "abc");
+  warn.mock.restore();
+});
+
+test("상대의 3D는 다 만든 것과 전에 만든 것만 보여주고, 나머지는 사진으로 보여주게 null을 준다", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const url = "/api/dog-maker/dogs/friend/";
+  for (const [answer, expected] of [
+    [[200, { status: "done" }], url],
+    [[200, { status: "old" }], url],
+    [[200, { status: "working" }], null],
+    [[404, {}], null], // 90일 동안 안 봐서 지워졌다
+    [[500, {}], null],
+  ]) {
+    server.get = [answer];
+    assert.equal(await openCustomDog("friend"), expected);
+  }
+  assert.equal(posts(), 0);
+  warn.mock.restore();
 });

@@ -51,7 +51,7 @@ export function ReservationDetail({ reservationId }: { reservationId: string }) 
               {data.rejectionReason && <Row label="거절 사유" value={data.rejectionReason} />}
               {data.canceledAt && <Row label="취소 시각" value={reservationTime(data.canceledAt)} />}
               {data.canceledBy && <Row label="취소 주체" value={canceledByLabel[data.canceledBy]} />}
-              {data.cancellationReason && <Row label="취소 사유" value={data.cancellationReason} />}
+              {data.cancellationReason && <Row label="취소 사유" value={data.canceledBy === "system" && data.cancellationReason === "approval_timeout" ? "승인 기한이 지나 자동 취소됐어요." : data.cancellationReason} />}
             </dl>
           </section>
           <QuoteHistory reservation={data} />

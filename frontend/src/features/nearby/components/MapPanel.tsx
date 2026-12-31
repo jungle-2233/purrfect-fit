@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { loadMapSdk } from "@/lib/kakaoMaps";
 import { mountMap } from "../kakao";
-import type { Place } from "../places";
+import type { Place, Point } from "../places";
 
 type Props = {
+  center: Point;
   places: Place[];
   selected: number | null;
   onSelect: (index: number) => void;
   onReset: () => void;
 };
 
-export function MapPanel({ places, selected, onSelect, onReset }: Props) {
+export function MapPanel({ center, places, selected, onSelect, onReset }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -22,7 +23,7 @@ export function MapPanel({ places, selected, onSelect, onReset }: Props) {
     let cancelled = false;
     loadMapSdk().then((sdk) => {
       if (cancelled) return;
-      view.current = mountMap(sdk, container, places, onSelect);
+      view.current = mountMap(sdk, container, center, places, onSelect);
       setStatus("ready");
     }).catch(() => {
       if (!cancelled) setStatus("error");
@@ -32,7 +33,7 @@ export function MapPanel({ places, selected, onSelect, onReset }: Props) {
       view.current?.dispose();
       view.current = null;
     };
-  }, [attempt, places, onSelect]);
+  }, [attempt, center, places, onSelect]);
 
   useEffect(() => {
     if (status === "ready") view.current?.select(selected);
@@ -41,9 +42,9 @@ export function MapPanel({ places, selected, onSelect, onReset }: Props) {
   return (
     <section aria-label="카카오맵" className="relative isolate h-[36svh] min-h-56 overflow-hidden rounded-3xl border border-surface-border bg-surface md:h-full">
       <div ref={root} className="absolute inset-0" />
-      {status === "ready" ? (
+      {status === "ready" ? places.length > 0 && (
         <button type="button" className="shadow-pawfit-sm absolute top-3 left-3 z-10 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-brand"
-          onClick={() => { onReset(); view.current?.select(null); }}>
+          onClick={() => { onReset(); view.current?.fit(); }}>
           전체 위치 보기
         </button>
       ) : (
