@@ -68,11 +68,11 @@ export function applyLook(U, look, breed = null, tones = null) {
 
 // 몸, 털, 그림자 셰이더가 모두 이 함수를 써서 귀의 살과 털이 함께 움직인다. EAR_L, EAR_R은 귀뼈 번호
 export const LOOK_GLSL = TONE_GLSL + /* glsl */`
-uniform vec4 uTint[9]; uniform float uCoatRef, uCurl, uFurLong; uniform vec4 uEar; uniform vec2 uEar2;
+uniform vec4 uTint[9]; uniform float uCoatRef, uCurl, uFurLong, uEarUp; uniform vec4 uEar; uniform vec2 uEar2;
 const vec3 EAR_AT = vec3(.041, .360, .180); const vec2 EAR_DOWN = vec2(.292, -.956);   // 귀뿌리, 늘어진 귀가 뻗은 방향
 // 귀에 속한 정도. 귀뼈 비율은 귀뿌리 쪽에서 일부러 줄여 둔 값이라 되돌려서 쓴다
 float earPart(vec3 p, vec3 id, vec3 w) {
-  vec3 on = step(abs(id - float(EAR_L)), vec3(.5)) + step(abs(id - float(EAR_R)), vec3(.5)); float e = dot(on, w); if (EAR_UP == 1) return smoothstep(.25, .7, e);
+  vec3 on = step(abs(id - float(EAR_L)), vec3(.5)) + step(abs(id - float(EAR_R)), vec3(.5)); float e = dot(on, w); if (uEarUp > .5) return smoothstep(.25, .7, e);
   return smoothstep(.25, .7, e / max(1. - smoothstep(.340, .366, p.y), .06)) * step(p.y, .364);
 }
 mat2 spin(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }

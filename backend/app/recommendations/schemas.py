@@ -228,15 +228,20 @@ class ShoppingTurnRequest(ApiModel):
     selection: TableSelection | None = None
     # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
     selections: dict[str, ProductIds] | None = None
-    branch: bool = False
     replacement_confirmation: ReplacementConfirmation | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_removed_branch(cls, data: object) -> object:
+        # 구형 요청을 그대로 실행하면 사용자가 보존하려던 원본 대화가 변경된다.
+        if isinstance(data, dict) and "branch" in data:
+            raise ValueError("대화 분기는 지원하지 않아요. branch를 빼고 보내 주세요.")
+        return data
 
     @model_validator(mode="after")
     def check_replacement_confirmation(self):
-        if self.replacement_confirmation and (
-            self.session_id is None or self.selection or self.branch
-        ):
-            raise ValueError("교체 승인은 기존 대화에서 상품 선택·분기와 별도로 보내야 해요.")
+        if self.replacement_confirmation and (self.session_id is None or self.selection):
+            raise ValueError("교체 승인은 기존 대화에서 상품 선택과 별도로 보내야 해요.")
         return self
 
 

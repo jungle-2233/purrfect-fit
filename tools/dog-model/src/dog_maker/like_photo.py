@@ -136,9 +136,15 @@ def middle(color, weight):
 
 def same_light(color, zone, photo):
     """같은 부위가 사진마다 다른 색이면(노출, 조명) 사진 전체를 밀어 가운데로 모은다"""
+    return even_light(color, zone, photo)[0]
+
+
+def even_light(color, zone, photo):
+    """same_light의 색과, 칸마다 그 사진의 밝기가 다른 사진들과 동떨어진 정도(0~1).
+    캄캄한 데서 찍은 사진 한 장까지 섞어 가운데로 모으면 흰 강아지가 회색이 된다. 석 장부터는 그런 사진을 빼고 가운데를 정한다"""
     names, at = np.unique(photo, return_inverse=True)
     if len(names) < 2:
-        return color
+        return color, np.zeros(len(color))
     mean, sure = np.zeros((len(names), len(ZONES), 3)), np.zeros((len(names), len(ZONES)))
     for i in range(len(names)):
         w = zone[at == i]
@@ -153,13 +159,17 @@ def same_light(color, zone, photo):
         move += 0.7 * (
             ((whole - now) * both[..., None]).sum(1) / np.maximum(both.sum(1), 1e-6)[:, None]
         )
-    share = sure.sum(1) / sure.sum()
-    return color + (move - share @ move)[at]
+    many = sure.sum(1)
+    order = np.argsort(move[:, 0])
+    half = np.argmax(np.cumsum(many[order]) >= many.sum() / 2)
+    odd = step(40, 55, np.abs(move[:, 0] - move[order[half], 0])) * (len(names) > 2)
+    many = many * (1 - odd)
+    return color + (move - many @ move / max(many.sum(), 1e-6))[at], odd[at]
 
 
-def best_light(color, evened, weight, photo, white=1.0):
+def best_light(color, evened, weight, photo, white=1.0, usual_light=100.0, one=0.0):
     """색이 있는 털은 어두운 방에서 찍히면 어둡고 칙칙하다. 환하게 찍힌 사진에 맞추려면 밝기와 색을 얼마나 옮길지.
-    evened: same_light를 거친 색, white: 흰 털이 있는 강아지인 정도"""
+    evened: same_light를 거친 색, white: 흰 털이 있는 강아지인 정도, usual_light: 털색 이름의 보통 밝기(L), one: 한 가지 색인 정도"""
     names = np.unique(photo[weight > 0])
     if len(names) < 2:
         return np.zeros(3)
@@ -175,7 +185,11 @@ def best_light(color, evened, weight, photo, white=1.0):
     )
     tint = step(10, 18, np.hypot(*middle(evened, weight)[1:]))
     tint = max(tint, (1 - white) * step(8, 12, np.hypot(*(share @ usual[:, 1:] / share.sum()))))
-    return np.clip(share @ back / share.sum(), [0, -3, 0], [9, 3, 8]) * float(tint)
+    move = np.clip(share @ back / share.sum(), [0, -3, 0], [9, 3, 8]) * float(tint)
+    # 짙은 털이 사진 한 장에서만 환한 것은 햇빛이나 플래시다. 털색 이름보다 밝아질 만큼은 옮기지 않는다(초콜릿색이 회갈색이 된다)
+    room = max(usual_light - middle(evened, weight)[0], 0)
+    move[0] -= one * max(move[0] - room, 0)
+    return move
 
 
 def sunlit(color, weight, photo):
@@ -236,8 +250,9 @@ def same_coat(a, b):
     return abs(a[0] - b[0]) < 38 and tint < 0.45
 
 
-def coats(color, weight):
-    """털 색의 갈래(흰 털, 갈색 털, 검은 털 등). 그늘 때문에 다른 것은 나누지 않는다"""
+def coats(color, weight, greyish=False):
+    """털 색의 갈래(흰 털, 갈색 털, 검은 털 등). 그늘 때문에 다른 것은 나누지 않는다.
+    greyish: 온몸이 회색인데 흰 털도 있는 강아지인지. 그런 강아지의 어두운 털은 그늘이 아니라 회색 털이다"""
     q = color * SCALE
     start = [int(np.argmin(((q - middle(q, weight)) ** 2).sum(1)))]
     for _ in range(2):  # 앞에서 고른 색과 가장 먼 색(외딴 칸이 아니라 상위 8%)
@@ -263,7 +278,19 @@ def coats(color, weight):
             and not any(same_coat(center[i], center[j]) for j in keep)
         ):
             keep.append(int(i))
+    if greyish and len(keep) == 1:
+        # 흰 털과 회색 털 사이의 중간 밝기가 가장 많으면 둘 다 그 색에 묶여 온몸이 희게 된다(베들링턴 테리어)
+        a, b = sorted(set(range(3)) - set(keep), key=lambda i: -size[i])
+        apart = np.linalg.norm((center[a] - center[b]) * SCALE) > 20
+        if apart and size[b] > 0.12 * size.sum() and not same_coat(center[a], center[b]):
+            keep = [a, b]
     return center[keep]
+
+
+def glare(color, main):
+    """한 가지 색 강아지에서, 다른 털 색이 아니라 빛에 날아간 자리인지: 밝고 색기가 옅지만 흰 털만큼 색이 없지는 않다"""
+    tint = lambda c: np.hypot(c[..., 1], c[..., 2])
+    return (color[..., 0] > main[0] + 8) & (tint(color) > 14) & (tint(color) < 1.15 * tint(main))
 
 
 def whiteness(color, only):
@@ -291,10 +318,23 @@ def spread(color, weight):
     return middle(off, weight)
 
 
-def moves(photo, photo_zone, made, made_zone, made_weight, calm, white, only, cream=0.0):
+def moves(
+    photo,
+    photo_zone,
+    made,
+    made_zone,
+    made_weight,
+    calm,
+    white,
+    only,
+    cream=0.0,
+    solid=0.0,
+    greyish=False,
+):
     """3D의 털마다 색(Lab)을 얼마나 옮겨야 사진 속 같은 부위, 같은 갈래의 색이 되는지.
     calm: 둘레의 털과 섞은 3D의 색, white: 흰 털이 있는 강아지인 정도(0~1), only: 온몸이 흰 강아지인 정도,
-    cream: 온몸이 크림색인 강아지인 정도"""
+    cream: 온몸이 크림색인 강아지인 정도, solid: 흰색이 아닌 한 가지 색 강아지인 정도,
+    greyish: 온몸이 회색인데 흰 털도 있는 강아지인지"""
     seen = photo_zone.sum(1)
     some = slice(None, None, 3)  # 가운데 값은 셋 가운데 한 올만 재도 거의 같고 훨씬 빠르다
     made_, calm_, sure_ = made[some], calm[some], 3 * made_weight[some]
@@ -307,7 +347,9 @@ def moves(photo, photo_zone, made, made_zone, made_weight, calm, white, only, cr
     if not base:
         return np.zeros_like(made), np.ones(len(made)), {}
     whole = np.median(base, 0)
-    center = coats(photo, seen)
+    center = coats(photo, seen, greyish)
+    if solid > 0.5:
+        center = center[~glare(center, center[0])]
     alone = np.zeros(len(center), bool)
     for _ in range(
         2
@@ -316,9 +358,13 @@ def moves(photo, photo_zone, made, made_zone, made_weight, calm, white, only, cr
         odd = sure_ * step(20, 28, np.float32(far))
         if odd.sum() < 0.01 * sure_.sum():
             break
-        center = np.vstack([center, middle(calm_ + whole, odd)])
+        more = middle(calm_ + whole, odd)
+        if solid > 0.5 and glare(more, center[0]):
+            break
+        center = np.vstack([center, more])
         alone = np.append(alone, True)
     pale = white * whiteness(center, only)
+    warm = max(cream, solid)
     m = len(center)
     of_photo, of_made = belong(photo, center), belong(calm + whole, center)
     of_some = of_made[some]
@@ -327,7 +373,10 @@ def moves(photo, photo_zone, made, made_zone, made_weight, calm, white, only, cr
         """갈래 c의 사진 색(비중 a)이 되려면 3D의 색(비중 b)을 옮길 만큼. 흰 털은 그늘에서 찍혀도 희게 두고 색기만 따른다"""
         goal, now = middle(photo, a), middle(made_, b)
         # 온몸이 같은 흰색이게 부위마다가 아니라 갈래 전체의 색기를 쓴다. 흰 털의 색기는 대개 조명이라 반만 믿고, 크림색이면 다 믿는다
-        tint = np.clip((0.5 + 0.5 * cream) * center[c, 2], 1, 5 + 9 * cream)
+        # 옅은 털도 그 강아지의 한 가지 색이면 다 믿는다. 색기는 그늘에서 밝기와 같은 비율로 옅어지니, 옮길 밝기에 맞춰 되돌린다
+        tint = (0.5 + 0.5 * warm) * center[c, 2]
+        tint *= 1 + warm * max((max(goal[0], min(now[0], 88.0)) + 16) / (center[c, 0] + 16) - 1, 0)
+        tint = np.clip(tint, 1, 5 + 17 * warm)
         if name not in (None, *LOW):  # 귀나 등만 살구색인 흰 강아지
             tint += np.clip(goal[2] - center[c, 2] - 4, 0, 12)
         as_white = np.array(
@@ -397,10 +446,12 @@ def moves(photo, photo_zone, made, made_zone, made_weight, calm, white, only, cr
 
 
 def same_photos(color, zone, photo):
-    """사진마다 밝기와 빛깔이 달라 몸에 얼룩이 지지 않게, 여러 사진에 같이 나온 부위(얼굴은 따로 칠해서 뺀다)의 색을 맞춘다"""
+    """사진마다 밝기와 빛깔이 달라 몸에 얼룩이 지지 않게, 여러 사진에 같이 나온 부위(얼굴은 따로 칠해서 뺀다)의 색을 맞춘다
+    → (맞춘 색, 혼자 캄캄하거나 환한 사진의 칸인 정도)"""
     zone = zone.copy()
     zone[:, :HEAD] = 0
-    return unlab(same_light(lab(color), zone, photo))
+    color, odd = even_light(lab(color), zone, photo)
+    return unlab(color), odd
 
 
 def sides(dogs):
@@ -488,17 +539,31 @@ def whole_patches(full, root, zone, much):
     return np.clip(out, 0.002, 1)
 
 
-def fur_only(color):
+def fur_only(color, solid=0.0):
     """개의 털에는 파란색, 초록색, 분홍색이 없다. 윤기나 그늘에 비친 하늘빛이나 풀빛이니 뺀다.
     분홍색은 어두울 때만 뺀다. 밝은 분홍은 귀 안쪽이나 콧잔등의 살일 수 있다.
-    금빛 털은 붉은 기운도 함께 있다. 붉은 기운 없이 노랗기만 한 것은 전등 빛이다(어두운 방의 흰 말티즈)"""
+    금빛 털은 붉은 기운도 함께 있다. 붉은 기운 없이 노랗기만 한 것은 전등 빛이다(어두운 방의 흰 말티즈).
+    solid: 흰 털이 없는 한 가지 색 강아지인 정도. 그런 강아지에서 노랗기만 한 것은 햇빛에 하얗게 날아가던 제 털이다"""
     out = color.copy()
     out[:, 1] = np.maximum(out[:, 1], -1.0)
     low = np.where(out[:, 0] < 45, 0.0, -1.5)
     out[:, 2] = np.maximum(
         out[:, 2], np.maximum(low, out[:, 1] * step(70, 55, np.float32(out[:, 0])))
     )
-    out[:, 2] = np.minimum(out[:, 2], 12 + 3.5 * np.maximum(out[:, 1] + 1, 0))
+    out[:, 2] = np.minimum(out[:, 2], 12 + 3.5 * np.maximum(out[:, 1] + 1, 0) + 60 * solid)
+    return out
+
+
+def burnt(light, color, weight, solid):
+    """햇빛이 세면 사진에서 빨강이 먼저 끝까지 차서, 주황 털의 밝은 곳이 노랗게 찍힌다. 한 가지 색 강아지면 그 자리의 붉은 기운을
+    덜 밝은 털에서 가져온다. light: 사진의 색(빛의 세기), color: 같은 색(Lab), solid: 흰 털이 없는 한 가지 색 강아지인 정도"""
+    fine = (light[:, 0] < 0.8) & (color[:, 0] > 30) & (color[:, 2] > 5) & (weight > 0)
+    if solid < 0.05 or fine.sum() < 30:
+        return color
+    red = np.median(color[fine, 1] / color[fine, 2])
+    full = solid * step(0.80, 0.97, np.float32(light[:, 0]))
+    out = color.copy()
+    out[:, 1] += full * np.maximum(red * color[:, 2] - color[:, 1], 0)
     return out
 
 
@@ -675,8 +740,9 @@ def plain_black(full, photo, much):
     return unlab(color).astype(full.dtype)
 
 
-def no_green(full):
-    """초록빛 털은 없다. 흰 털에 비친 풀빛이 입가에 누르스름한 초록 얼룩으로 남은 것을 덜어 낸다(그레이트 피레니즈)"""
+def no_green(full, warm=0.0):
+    """초록빛 털은 없다. 흰 털에 비친 풀빛이 입가에 누르스름한 초록 얼룩으로 남은 것을 덜어 낸다(그레이트 피레니즈)
+    warm: 흰색이 아닌 한 가지 색(크림색도) 강아지인 정도. 그러면 흰 털의 얼룩이 아니다"""
     color = lab(full)
     # 크림색과 금빛 털은 노란 기운의 5분의 1 넘게 붉다
     green = step(0.14, 0.02, color[:, 1] / np.maximum(color[:, 2], 1)) * step(5, 10, color[:, 2])
@@ -686,11 +752,35 @@ def no_green(full):
     # 털의 많은 곳이 이렇고 흰 강아지도 아니면 얼룩이 아니라 크림색이나 황금색 털이 푸르스름하게 찍힌 것이다(코카스패니얼, 시추).
     # 노란 기운은 두고 모자란 붉은 기운만 채운다
     own = np.median(color[color[:, 0] > 45, 2])
-    stain = max(float(step(0.2, 0.06, green.mean())), float(step(10, 7, own)))
+    stain = max(float(step(0.2, 0.06, green.mean())), float(step(10, 7, own))) * (1 - warm)
     log.debug("풀빛 털 %.2f, 밝은 털의 노란 기운 %.0f, 얼룩 %.2f", green.mean(), own, stain)
+    # 온몸이 노르스름한 강아지에서 그만큼 노란 털은 얼룩이 아니라 환하게 찍힌 제 털이다. 색을 빼면 흰 얼룩이 된다(비즐라)
+    stain = stain * (1 - step(0.55, 0.80, color[:, 2] / max(own, 1)) * step(14, 22, own))
     color[:, 2] *= 1 - 0.6 * green * stain
     color[:, 1] += (0.15 * color[:, 2] - color[:, 1]) * green
     color[:, 0] += 5 * green * stain
+    return unlab(color).astype(full.dtype)
+
+
+def one_hue(full, solid, short):
+    """한 가지 색 강아지의 털은 밝기만 다르고 색기는 같다. 사진의 그늘에 비친 하늘빛이 자줏빛이나 회색 얼룩으로 남은 것을
+    온몸의 색기로 맞춘다. 밝은 털은 옅은 가슴 털일 수 있으니 둔다.
+    solid: 흰색이 아닌 한 가지 색 강아지인 정도, short: 흰 털이 없는 짧은 털인 정도. 매끈한 털의 옅은 곳은 번쩍인 자리다"""
+    if solid < 0.05:
+        return full
+    color = lab(full)
+    light = np.maximum(color[:, 0], 0) + 10
+    usual = np.median(color[:, 1:] / light[:, None], 0) * light[:, None]
+    now, goal = (np.hypot(*c.T) for c in (color[:, 1:], usual))
+    log.debug("한 가지 색 정도 %.2f 짧은 털 %.2f 색기 %.3f", solid, short, np.median(goal / light))
+    # 색기의 방향은 온몸을 따르고, 세기는 모자란 만큼의 절반을 채운다
+    tint = now + 0.5 * np.maximum(goal - now, 0)
+    over = np.float32(color[:, 0] - np.median(color[:, 0]))
+    much = solid * np.maximum(0.8 * step(6, -4, over), 0.9 * short)
+    color[:, 0] -= 0.8 * solid * short * np.maximum(over - 6, 0)
+    color[:, 1:] += much[:, None] * (
+        usual * (tint / np.maximum(goal, 1e-3))[:, None] - color[:, 1:]
+    )
     return unlab(color).astype(full.dtype)
 
 
@@ -827,6 +917,34 @@ def tan_marks(color, face, photo, weight):
     out = color.copy()
     out[:, 1:] += (goal - out[:, 1:]) * k[:, None]
     return out
+
+
+def bright_tan(full, light, shine, color, weight, photo, much):
+    """검은 몸에 황갈색 무늬가 있는 강아지는 거의 다 검어서, 어두운 방에서 찍힌 사진인지 온몸의 색으로는 모른다. 그대로 칠하면
+    같은 강아지도 사진에 따라 무늬가 황갈색이 되거나 안 보일 만큼 짙은 갈색이 된다. 무늬가 환하게 찍힌 사진이 있으면 그만큼 밝힌다.
+    color: 사진 칸의 색(Lab), weight: 칸의 무게, photo: 칸이 어느 사진인지, much: 검은 바탕에 흰 털이 없는 강아지인 정도"""
+
+    def tan(c):
+        tint = np.hypot(c[:, 1], c[:, 2])
+        return step(9, 15, tint) * step(1, 4, c[:, 1]) * step(0.7, 1.0, c[:, 2] / (c[:, 1] + 0.1))
+
+    here = weight * tan(color) * (color[:, 0] > 15)
+    names = [k for k in np.unique(photo) if here[photo == k].sum() >= 4]
+    if much < 0.01 or len(names) < 2:
+        return full
+    top = max(middle(color[photo == k], here[photo == k])[0] for k in names)
+    shine = shine[:, None] * KEY
+    shown = lab(on_screen(full * light + shine))
+    mine = tan(shown)
+    if mine.sum() < 50:
+        return full
+    now = middle(shown, mine)[0]
+    lift = much * np.clip(min(top, 46) - 2 - now, 0, 15)
+    log.debug("황갈색 무늬 밝기 %.0f, 환한 사진 %.0f → +%.1f", now, top, lift)
+    if lift < 0.5:
+        return full
+    goal = shown * ((now + 16 + lift) / (now + 16)) + [16 * lift / (now + 16), 0, 0]
+    return full + (hair_color(unlab(goal), light, shine) - full) * mine[:, None]
 
 
 def dots(dogs, wide, deep):
@@ -1155,12 +1273,28 @@ def neighbors(root, normal):
     return few, *nearest(here[few], here, 24), twin
 
 
-def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream, solid, close):
+def fix_colors(
+    full,
+    light,
+    shine,
+    root,
+    normal,
+    zone,
+    photo,
+    white,
+    only,
+    cream,
+    solid,
+    close,
+    usual=(1.0, 0.0),
+    greyish=False,
+):
     """칠이 끝난 털 색(full)을 화면에서 사진과 같은 색으로 보이게 고친다.
     light: 털마다 화면에서 받는 빛(색마다), shine: 색과 상관없이 더해지는 윤기, normal: 겉면의 방향, zone: 털의 ZONES 비중.
     photo: 사진의 칸마다 (색, ZONES의 비중, 어느 사진인지)와, 사진마다 얼굴이 보이는 정도.
     white: 흰 털이 있는 강아지인 정도(0~1), only: 온몸이 흰 강아지인 정도, cream: 온몸이 크림색인 강아지인 정도,
-    solid: 흰색이 아닌 한 가지 색 강아지인 정도, close: neighbors의 답"""
+    solid: 흰색이 아닌 한 가지 색 강아지인 정도, close: neighbors의 답,
+    usual: 털색 이름의 보통 밝기(빛의 세기)와 한 가지 색인 정도, greyish: 온몸이 회색인데 흰 털도 있는 강아지인지"""
     color, photo_zone, which, face = photo
     shine = shine[:, None] * KEY
     photo_zone = photo_zone.copy()
@@ -1169,13 +1303,19 @@ def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream
         :, None
     ]  # 얼굴 색은 얼굴이 잘 보이는 사진을 따른다
     seen = same_light(lab(color), photo_zone, which)
-    lighter = best_light(lab(color), seen, photo_zone.sum(1), which, white)
+    lighter = best_light(
+        lab(color), seen, photo_zone.sum(1), which, white, lab(np.full(3, usual[0]))[0], usual[1]
+    )
     lighter = lighter + sunlit(lab(color), photo_zone.sum(1), which)
     sky = step(-3, -9, np.float32(seen[:, 2]))  # 검은 털의 윤기에 비친 하늘
     blue = seen, sky, photo_zone.copy()
     if ((1 - sky) * photo_zone.sum(1)).sum() > 0.3 * photo_zone.sum():
         photo_zone *= (1 - sky)[:, None]
-    seen = even_shade(fur_only(seen), photo_zone, solid)
+    warm = solid * (
+        1 - white
+    )  # 흰 털이 없는 한 가지 색 강아지인 정도. 흰 강아지의 노란 기운은 조명이다
+    seen = burnt(color, fur_only(seen, warm), photo_zone.sum(1), warm)
+    seen = even_shade(seen, photo_zone, solid)
     made = lab(on_screen(full * light + shine)) + [HIDDEN, 0, 0]
     view = np.clip(normal @ np.array([[0, 1, -1], [-1, 0, 0], [0.15, 0.15, 0.15]]), 0.05, 1).max(1)
     few, far, near, twin = close
@@ -1196,12 +1336,14 @@ def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream
     log.debug("검은 털에 비친 하늘빛 %.3f", lit.mean())
     stain = shade_stains(made, calm, seen, photo_zone, root, zone, solid)
     made, calm = made + stain, calm + stain
-    move, alone, told = moves(seen, photo_zone, made, zone, view, calm, white, only, cream)
+    move, alone, told = moves(
+        seen, photo_zone, made, zone, view, calm, white, only, cream, solid, greyish
+    )
     log.debug("사진 색에 맞춤 %s", told)
     # 갈래째 옮기다 사진에 없는 짙은 색이 되지 않게 한다. 사진에 작게 찍힌 무늬는 둔다
     vivid = zone @ zone_top(np.hypot(seen[:, 1], seen[:, 2]), photo_zone) + 3
     vivid += alone * np.maximum(np.hypot(calm[:, 1], calm[:, 2]) + 2 - vivid, 0)
-    goal = fur_only(np.clip(made + move, [HIDDEN, -128, -128], [98 + HIDDEN, 127, 127]))
+    goal = fur_only(np.clip(made + move, [HIDDEN, -128, -128], [98 + HIDDEN, 127, 127]), warm)
     goal[:, 1:] *= np.minimum(1, vivid / np.maximum(np.hypot(goal[:, 1], goal[:, 2]), vivid))[
         :, None
     ]

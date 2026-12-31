@@ -2,10 +2,13 @@
 
 import numpy as np
 
-from . import anydog, shape
+from . import anydog, eyes, nose, shape
 from . import ndimage as nd
 from .cam import Ro, proj
 from .shape import fold, step
+
+FLAT_FACE = -0.2600  # 코가 이보다 뒤에 있으면(m) 납작한 얼굴이다
+GAP = 1.16  # 눈알은 비스듬히 바깥을 봐서, 사진에 보이는 두 눈동자 사이는 눈알 가운데 사이보다 이만큼 멀다
 
 
 def ear_fluff(thick, ball):
@@ -96,150 +99,23 @@ def table(o, ymax=50, off=0.012, far=0.055):
     return np.array(r) if r else np.full((1, len(SEC)), np.nan)
 
 
-def blob(im, e, sp):
-    """e 자리의 어두운 덩어리(눈, 코)의 크기를 sp로 나눈 값"""
-    r = 0.36 * sp
-    S = 64
-    g = np.linspace(-1, 1, S) * r
-    X, Y = np.meshgrid(e[0] + g, e[1] + g)
-    L = nd.map_coordinates(im, [Y, X], order=1, mode="nearest")
-    L = nd.gaussian_filter(L, 1.0)
-    R = np.hypot(*np.meshgrid(np.linspace(-1, 1, S), np.linspace(-1, 1, S)))
-    lo = np.percentile(L[R < 0.35], 12)
-    hi = np.median(L[(R > 0.55) & (R < 1)])
-    if hi - lo < 18:
-        return None
-    m = L < lo + 0.50 * (hi - lo)
-    m = nd.binary_opening(nd.binary_fill_holes(m))
-    lb, n = nd.label(m)
-    if not n:
-        return None
-    c = lb[(R < 0.45) & m]
-    if not len(c):
-        return None
-    k = np.bincount(c).argmax()
-    q = lb == k
-    y, x = np.nonzero(q)
-    a = q.sum() * (2 * r / S) ** 2
-    edge = (q & (R > 0.93)).sum() / q.sum()
-    w = (np.percentile(x, 97) - np.percentile(x, 3)) * (2 * r / S)
-    h = (np.percentile(y, 97) - np.percentile(y, 3)) * (2 * r / S)
-    return np.sqrt(a * 4 / np.pi) / sp, w / sp, h / sp, edge, (hi - lo)
-
-
-def nose_width(im, e, sp):
-    """코를 가로지르는 줄마다 어두운 폭을 재서 넓은 쪽을 고른다(sp로 나눈 값). 벌린 입이나 콧수염 그늘과 이어져도 코 높이에서만 잰다"""
-    r = 0.62 * sp
-    S = 80
-    g = np.linspace(-1, 1, S) * r
-    X, Y = np.meshgrid(e[0] + g, e[1] + g)
-    L = nd.gaussian_filter(nd.map_coordinates(im, [Y, X], order=1, mode="nearest"), 1.0)
-    c = S // 2
-    R = np.hypot(*np.meshgrid(np.linspace(-1, 1, S), np.linspace(-1, 1, S)))
-    lo = np.percentile(L[R < 0.25], 15)
-    hi = np.median(
-        L[
-            (np.abs(np.linspace(-1, 1, S))[None] > 0.62)
-            & (np.abs(np.linspace(-1, 1, S))[:, None] < 0.45)
-        ]
-    )
-    if hi - lo < 40:
-        return None
-    m = L < lo + 0.50 * (hi - lo)
-    w = []
-    for y in range(c - S // 6, c + S // 8):
-        b = m[y]
-        x = c
-        if not b[x]:
-            x = next((c + d for d in (-2, 2, -4, 4, -6, 6) if b[c + d]), None)
-        if x is None:
-            continue
-        a = x
-        while a > 0 and b[a - 1]:
-            a -= 1
-        z = x
-        while z < S - 1 and b[z + 1]:
-            z += 1
-        w.append(z - a + 1 if a > 0 and z < S - 1 else np.nan)
-    if len(w) < 6 or np.isfinite(w).mean() < 0.6:
-        return None
-    return float(np.nanpercentile(w, 75) * 2 * r / S / sp), float(hi - lo)
-
-
-def noses(job, C):
-    """정면에 가까운 사진에서 코 너비 / 두 눈 사이 거리"""
-    RD = job.read
-    o = []
-    for n, c in C.items():
-        p = RD["photos"][n]["pt"]
-        if len(p["eyes"] or []) != 2 or not p["nose"]:
-            continue
-        R = Ro.from_rotvec(c["cam"][:3]).as_matrix()
-        yaw = np.degrees(np.arctan2(R[2] @ np.array([1, 0, 0]), R[2] @ np.array([0, 1, 0])))
-        if abs(yaw) > 38:
-            continue
-        e = np.array([v[:2] for v in p["eyes"]])
-        sp = np.hypot(*(e[1] - e[0])) / np.cos(np.radians(yaw))
-        im = np.asarray(job.images[n].convert("L"), float)
-        s = im.shape[1] / RD["photos"][n]["size"][0]
-        x = nose_width(im, np.array(p["nose"][:2]) * s, sp * s)
-        if x:
-            o.append((n, x[0], 0.0, x[1], round(float(yaw))))
-    return o
-
-
-def eyes(job):
-    RD = job.read
-    o = []
-    for n, r in RD["photos"].items():
-        p = r["pt"]
-        if len(p["eyes"] or []) != 2:
-            continue
-        e = np.array([v[:2] for v in p["eyes"]])
-        sp = np.hypot(*(e[1] - e[0]))
-        im = np.asarray(job.images[n].convert("L"), float)
-        s = im.shape[1] / r["size"][0]
-        for v in e:
-            x = blob(im, v * s, sp * s)
-            o.append((n,) + (tuple(np.round(x, 2)) if x else ("-",)))
-    return o
-
-
 def refine(job, V, C):
     F = V["face"]
     c = V["coat"]
     m = lambda i: float(np.mean(c["L"][i]))
-    # 1. 눈 크기: 두 눈 사이 거리에 견준 눈 너비. 잘 안 보이면(어두운 털) 보통 강아지 값
-    q = {}
-    [
-        q.setdefault(x[0], []).append(x[2])
-        for x in eyes(job)
-        if len(x) == 6 and x[4] < 0.06 and x[5] > 70 and 0.18 < x[1] < 0.48
-    ]
-    q = [min(max(v), 1.6 * min(v)) if len(v) > 1 else v[0] for v in q.values()]
-    pr = F["er"] / F["ex"] / 1.15
-    k = pr if not q else float((np.median(q) * len(q) + pr * 1.5) / (len(q) + 1.5))
-    k = min(k, 0.385 if F["ny"] > -0.262 else 0.36)
-    V["eye"] = round(k, 3)
-    half = k * F["ex"] / 0.95
-    F["er"] = float(
-        np.clip((half - 0.0009) / 0.955, 0.0042, 0.0098) / 0.80
-    )  # 사진마다 가까운 쪽 눈. 사진에서 어두워 보이는 폭 = 열린 눈 + 검은 눈꺼풀(양쪽 0.9mm)
-    # 눈을 뜬 모양: 눈 높이 / 너비
-    q = [
-        x[3] / x[2]
-        for x in eyes(job)
-        if len(x) == 6 and x[4] < 0.06 and x[5] > 70 and 0.18 < x[1] < 0.48 and x[2] > 0.05
-    ]
-    pr = 0.89 if c.get("round") == 2 or F["ny"] > -0.258 else 0.77
-    k = pr if not q else float((np.median(q) * len(q) + pr * 3) / (len(q) + 3))
-    F["eo_"] = float(np.clip((k * half - 0.0009) / (half - 0.0009) * 1.02, 0.55, 0.98))
-    V["open"] = round(k, 2)
+    # 1. 눈 크기: 두 눈 사이 거리에 견준 눈 너비와, 눈을 뜬 모양(높이 / 너비)
+    wide, tall = eyes.size(job, F["er"] / F["ex"] / 1.15)
+    V["eye"], V["open"] = round(wide, 3), round(tall, 2)
+    half = wide * GAP * F["ex"]  # 뜬 눈 너비의 절반(m) = 눈알이 보이는 폭 + 검은 눈꺼풀 0.9mm
+    F["er"] = float(np.clip((half - 0.0009) / 0.955, 0.0036, 0.0098) / 0.80)
+    F["eo_"] = float(np.clip((tall * half - 0.0009) / (half - 0.0009) * 1.02, 0.50, 0.98))
     # 코 크기: 두 눈 사이 거리에 견준 코 너비
-    q = [x[1] for x in noses(job, C) if 0.30 < x[1] < 0.72 and x[2] < 0.08 and x[3] > 40]
-    pr = F["ns"] * 0.0138 * 1.07 / F["ex"]
-    k = pr if not q else float((np.median(q) * len(q) + pr * 0.6) / (len(q) + 0.6))
-    F["ns"] = float(np.clip(k * F["ex"] / (0.0138 * 1.07), 0.50, 1.10))
+    k = nose.size(job, C, F["ns"] * 0.0138 * 1.07 / F["ex"], flat=F["ny"] > FLAT_FACE)
+    was = F["ns"]
+    F["ns"] = float(np.clip(k * F["ex"] / (0.0138 * 1.07), 0.50, 1.25))
+    F["no"] = 0.0100 * max(
+        was - F["ns"], 0.0
+    )  # 작아진 코가 얼굴 속으로 묻히지 않게, 코끝은 제자리에 둔다
     V["nose"] = round(k, 3)
     # 2. 얼굴 둘레 털
     V["ruff"] = None

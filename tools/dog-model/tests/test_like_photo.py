@@ -90,6 +90,25 @@ class LikePhoto(unittest.TestCase):
         self.assertTrue((now[:, 1:] >= -1.5).all())
         np.testing.assert_allclose(now[2], TAN)
 
+    def test_sunlit_orange_fur_is_not_yellow(self):
+        """주황 털이 햇빛에 빨강부터 끝까지 차서 노랗게 찍혔다(차우차우). 한 가지 색 강아지면 덜 밝은 털처럼 붉게 본다"""
+        light = lp.unlab(np.repeat([(50, 34, 52), (88, 1, 45)], 200, 0).astype(float))
+        seen, weight = lp.lab(light), np.ones(400)
+        red = lambda solid: np.median(lp.burnt(light, seen, weight, solid)[200:, 1])
+        self.assertGreater(red(1.0), 20)
+        self.assertLess(red(0.0), 3)
+        yellow = np.array([(88, 1, 45)], float)
+        self.assertEqual(lp.fur_only(yellow, 1.0)[0, 2], 45)
+        self.assertLess(lp.fur_only(yellow)[0, 2], 20)
+
+    def test_grey_hair_of_a_grey_and_white_dog_stays(self):
+        """흰 털과 회색 털 사이의 중간 밝기가 가장 많은 베들링턴 테리어. 흰 강아지라면 그늘이니 나누지 않는다"""
+        color, zone = patches(
+            ((90, 0, 0), None, 100), ((68, 0, 1), None, 200), ((45, 0, 3), None, 90)
+        )
+        many = lambda grey: len(lp.coats(color, zone.sum(1), grey))
+        self.assertEqual((many(True), many(False)), (2, 1))
+
     def test_photos_of_one_dog_get_the_same_light(self):
         color, zone = patches((TAN, None, 300), ((40, 12, 32), None, 300))
         photo = np.repeat([0, 1], 300)
@@ -233,6 +252,35 @@ class LikePhoto(unittest.TestCase):
             self.assertEqual(np.median(lit[6000:]) > 0.5, there)
             self.assertLess(lit[:6000].max(), 0.1)
             np.testing.assert_allclose(black, BLACK, atol=3)
+
+    def test_a_cream_dog_in_the_shade_stays_cream(self):
+        """그늘에서 찍힌 크림색 털은 색기도 옅게 찍힌다. 그 옅은 색기를 밝은 털에 그대로 옮기면 회색 강아지가 된다"""
+        color, zone = patches(((81, 4, 19), None, 3000))
+        photo = patches(((50, 0, 12), None, 60))
+        make = lambda **k: color + lp.moves(*photo, color, zone, np.ones(3000), color, 1, 0, **k)[0]
+        self.assertGreater(np.median(make(solid=1.0)[:, 2]), 14)
+        self.assertLess(np.median(make()[:, 2]), 8)  # 흰 강아지의 누런 기운은 조명이다
+
+    def test_blown_out_fur_is_not_a_white_patch(self):
+        """햇빛에 날아간 자리는 털 색의 갈래가 아니다. 색기가 아주 없는 진짜 흰 털은 둔다"""
+        coat, bright, snow = np.array([(65, 7, 35), (84, 2, 22), (88, 0, 4)], float)
+        self.assertTrue(lp.glare(bright, coat))
+        self.assertFalse(lp.glare(snow, coat))
+        self.assertFalse(lp.glare(coat, coat))
+
+    def test_shade_of_a_one_colored_dog_is_not_purple(self):
+        """초콜릿색 강아지의 그늘에 비친 하늘빛이 자줏빛 얼룩으로 남지 않는다. 두 가지 색 강아지는 건드리지 않는다"""
+        coat, _ = patches(((40, 14, 22), None, 3000), ((28, 12, -4), None, 300))
+        full = lp.unlab(coat)
+        self.assertGreater(np.median(lp.lab(lp.one_hue(full, 1.0, 1.0))[3000:, 2]), 6)
+        np.testing.assert_array_equal(lp.one_hue(full, 0.0, 1.0), full)
+
+    def test_shine_on_a_smooth_coat_is_calmed(self):
+        coat, _ = patches(((40, 14, 22), None, 3000), ((66, 4, 9), None, 300))
+        shine = lambda short: np.median(lp.lab(lp.one_hue(lp.unlab(coat), 1.0, short))[3000:], 0)
+        self.assertLess(shine(1.0)[0], 52)
+        self.assertGreater(shine(1.0)[2], 14)
+        self.assertGreater(shine(0.0)[0], 64)  # 긴 털에서 밝은 곳은 옅은 가슴 털일 수 있다
 
     def test_hair_in_the_shade_keeps_its_tint(self):
         """닿을 수 없는 밝기를 바라면 색을 자르지 않고 어둡게 한다(주황 얼룩)"""

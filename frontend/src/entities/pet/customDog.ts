@@ -67,20 +67,11 @@ async function send(
   return ((await response.json()) as { id: string }).id;
 }
 
-/** 사진을 고를 때마다 보내 서버가 미리 읽게 한다. 다 고르고 만들기 시작하면 읽는 시간이 빠진다. 답은 쓰지 않는다. */
-export function readPhotoEarly(image: PetImage): void {
-  fetch(`${MAKER_URL}/photos`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ angle: image.angle, imageUrl: image.imageUrl }),
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-  }).catch((error: unknown) => console.warn("사진을 미리 읽지 못했어요.", error));
-}
-
 // 고르는 중인 사진으로 하는 일. 사진 화면은 한 번에 하나만 열린다.
 let draftId = "";
 /** 미리 만들고 있는 강아지. 없거나 저장했으면 null */
 let draft: { images: PetImage[]; weightKg: number | null; isEarly: boolean } | null = null;
+let emptiedAt: number | null = null; // 정면이 없는 채로 부른 때
 let earlyTimer: ReturnType<typeof setTimeout> | undefined;
 let sending = new AbortController();
 
@@ -99,7 +90,7 @@ function sendDraft(): void {
 
 /**
  * 고르는 사진이 바뀔 때마다 부른다. 바뀌기 전 사진으로 하던 일은 바로 멈추고, 더 고르지 않으면 지금 사진으로 끝까지 미리 만든다.
- * 이미 읽은 사진은 서버가 다시 읽지 않는다.
+ * 이미 읽은 사진은 서버가 다시 읽지 않는다. 새 정면을 확인하는 동안에는 빈 목록으로 부르고, 그동안 기다린 만큼은 덜 기다린다.
  */
 export function makeCustomDogEarly(images: PetImage[], weightKg: number | null): void {
   clearTimeout(earlyTimer);
@@ -111,7 +102,8 @@ export function makeCustomDogEarly(images: PetImage[], weightKg: number | null):
     );
   }
   draft = images.length === 0 || isFrontMissing(images) ? null : { images, weightKg, isEarly: true };
-  if (draft) earlyTimer = setTimeout(sendDraft, NEXT_PHOTO_MS);
+  if (draft) earlyTimer = setTimeout(sendDraft, Math.max(0, NEXT_PHOTO_MS - (emptiedAt === null ? 0 : Date.now() - emptiedAt)));
+  emptiedAt = draft ? null : Date.now();
 }
 
 /**

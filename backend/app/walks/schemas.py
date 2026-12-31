@@ -1,7 +1,7 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, StringConstraints
 
 from app.core.schemas import ApiModel
 
@@ -49,9 +49,11 @@ class DogRead(ApiModel):
 
 
 class MemberRead(DogRead):
+    member_id: UUID  # 들판의 실시간 연결에서 누구인지 알아볼 때 쓴다
     name: str
     image_url: str | None
     is_host: bool
+    custom_model_id: str | None  # 사진으로 만든 3D의 번호. 없거나 끝난 모임이면 null
 
 
 class ConfirmedRead(ApiModel):
@@ -70,3 +72,25 @@ class WalkRead(WalkPlan):
 class WalkState(ApiModel):
     temper: Temper | None
     walks: list[WalkRead]
+
+
+# 들판의 실시간 연결(live.py)에서 화면이 보내는 말
+Meters = Annotated[float, Field(ge=-5000, le=5000, allow_inf_nan=False)]
+
+
+class Step(ApiModel):
+    """강아지가 있는 자리(m)와 보는 쪽(라디안). fast는 뛰는 중인지."""
+
+    type: Literal["move"]
+    x: Meters
+    z: Meters
+    yaw: Annotated[float, Field(ge=-7, le=7, allow_inf_nan=False)]
+    fast: bool
+
+
+class Say(ApiModel):
+    type: Literal["say"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+LiveInput = Annotated[Step | Say, Field(discriminator="type")]

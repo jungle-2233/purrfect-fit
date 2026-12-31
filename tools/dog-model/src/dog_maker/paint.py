@@ -1,13 +1,14 @@
 """사진 색을 털로 옮긴다. 얼굴은 사진을 찍은 각도로 그대로 비추고, 몸은 부위가 같은 자리를 찾아(known_dogs) 옮긴다."""
 
 import logging
+from dataclasses import replace
 
 import numpy as np
 from PIL import Image
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from . import fast, known_dogs, like_photo, same_place, white
+from . import eyes, fast, known_dogs, like_photo, same_place, white
 from . import ndimage as nd
 from .breeds import Ctx, rig_jaw
 from .cam import Ro, fit_body, proj, turn
@@ -21,6 +22,7 @@ from .table import (
     ALWAYS_MASKED,
     BLACK_EARS,
     BLUE_EYED,
+    BROWN_NOSED,
     DARK_BACK,
     FLECKED,
     MASKED,
@@ -216,10 +218,60 @@ def green(pixels):
     return (z[:, 1] - (z[:, 0] + z[:, 2]) / 2) / z.mean(1) if len(z) > 100 else None
 
 
+def matte(image, mask, black, sure=0.0):
+    """검은 강아지의 사진에서 털 색이 아닌 밝은 자리를 검은 털의 밝기로 낮춘 사진. 그대로 칠하면 흰 얼룩이 있는 강아지가 된다.
+    반들거리는 짧은 털에 햇빛이나 플래시가 번쩍이면 회색이나 흰색으로 찍힌다. 윤기만으로는 몸의 2%까지만 그렇게 찍혀서(검은 강아지 사진 31장),
+    그보다 훨씬 많은 사진에서만 고치고, 그때는 하얗게 바랜 황갈색 점도 보통 밝기로 낮춘다. 뒤집힌 귀의 분홍 속살은 늘 고친다.
+    black: 짧은 털이 검고 흰 털이 없는 강아지인 정도(0~1), sure: 흰 털이 없는 것이 뚜렷한 정도(0~1). 그러면 가슴이나 어깨에만
+    조금 번쩍인 것도 흰 무늬가 아니니 낮춘다"""
+    if black < 0.01:
+        return image
+    pixels = np.array(image)
+    color = np.float32(like_photo.lab(rgb(pixels[mask])))
+    light, a, b = color.T
+    plain = step(16, 10, np.hypot(a, b))
+    glare = float(step(0.03, 0.07, np.float32((plain * (light > 60)).mean())))
+    # 푸른 하늘빛에 찍힌 황갈색 주둥이도 붉은 기운만 남지만, 살보다 어둡다
+    pink = step(4, 8, a) * step(1.3, 1.0, b / np.maximum(a, 1)) * step(24, 18, a)
+    pink = pink * step(45, 60, light)
+    dark = light[(plain > 0.5) & (light < 45)]
+    if len(dark) < 100:
+        return image
+    dark = np.median(dark) + 6
+    shiny = np.maximum(glare, sure * step(45, 62, light))
+    down = black * np.maximum(shiny * plain, pink) * np.maximum(light - dark, 0)
+    down = np.maximum(down, black * glare * np.maximum(light - 48, 0))
+    log.debug(
+        "검은 털에 번쩍인 빛 %.2f, 검은 털의 밝기 %.0f, 낮춘 자리 %.3f",
+        glare,
+        dark,
+        (down > 5).mean(),
+    )
+    keep = 1 - 0.85 * down / np.maximum(light, 1)
+    fade = np.maximum(plain, pink)[:, None]
+    color[:, 0] *= keep
+    color[:, 1:] *= 1 - fade * (1 - keep[:, None])
+    pixels[mask] = np.uint8(np.clip(ENC(like_photo.unlab(color)), 0, 1) * 255)
+    return Image.fromarray(pixels)
+
+
+def black_coat(read):
+    """바탕이 검고 흰 털이 없는 강아지인 정도(0~1)"""
+    black, white = np.float32(read["black"]), np.float32(read["white"])
+    return float(step(0.40, 0.60, black) * step(-1.0, -2.0, white))
+
+
 def look_alone(job, k):
     """사진 k에서 3D가 없어도 알 수 있는 것 → (오려 낸 강아지, 돌린 것마다 (횟수, 칸마다의 특징, 거의 다 강아지인 칸),
     그 밖에 look이 답에 그대로 담는 것들)"""
     cut = job.cut[k]()
+    short = np.average(
+        [p["attr"][14] - max(p["attr"][15:20]) for p in job.read["photos"].values()],
+        weights=[p["trust"] for p in job.read["photos"].values()],
+    )  # 짧고 매끈한 털인 정도
+    black = black_coat(job.read) * step(0.0, 0.15, np.float32(short))
+    sure = step(-2.0, -2.8, np.float32(job.read["white"]))
+    cut = replace(cut, image=matte(cut.image, cut.mask, float(black), float(sure)))
     im, m = cut.image, cut.mask
     # 특징은 밝히기 전에 본 것이다. 밝기는 특징을 거의 안 바꾼다
     turns = [
@@ -240,6 +292,16 @@ def look_ahead(job):
     return {k: look_alone(job, k) for k in job.cut}
 
 
+def light_color(job, im, dog, cam, B):
+    """조명의 색. 까만 코에 도는 색은 조명 탓이지만, 갈색 코인 품종(비즐라)에서는 코의 색이라 보지 않는다. 그러지 않으면
+    적갈색 털에서 붉은 기운을 빼서 연한 노란색 강아지가 된다"""
+    colored = float(step(0.8, -1.5, np.float32(tone(job)[0])))
+    breeds = zip(*mix(job.read["breeds"], job.weight_kg), strict=True)
+    if cam is None or sum(v for n, v in breeds if n in BROWN_NOSED) > 0.5:
+        return white.cast(im, dog=dog, colored=colored)
+    return white.cast(im, cam["cam"], cam["f"], B.NOSE, B.NOSE_S[0], dog, colored)
+
+
 def look_at(job, k, cam, B, alone):
     """look에서 사진 k 한 장으로 하는 일 → (오려 낸 강아지, EX, TG, 밝힌 그림,
     돌린 것마다 (횟수, 칸마다의 특징, 거의 다 강아지인 칸), IN, EDGE, bp, tips, greens)"""
@@ -247,7 +309,7 @@ def look_at(job, k, cam, B, alone):
     im, m = cut.image, cut.mask
     # 흰 털이 없는 강아지는 사진을 덜 밝힌다
     xp = 0.45 + 0.55 * float(step(-3.0, -0.5, np.float32(tone(job)[0])))
-    cast = white.cast(im, cam["cam"], cam["f"], B.NOSE, B.NOSE_S[0]) if cam else white.cast(im)
+    cast = light_color(job, im, m, cam, B)
     ex = exposure(im) ** xp * cast[0]
     # 어두운 곳에서 찍힌 사진: 털색 이름의 보통 밝기보다 많이 어두우면 그만큼 밝힌다. 사람은 어두운 방의 황갈색 강아지를 황갈색으로 본다
     a = float(np.median((near * ex) @ LUM))
@@ -722,73 +784,53 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
     )
     b.head()
     say("고개", b.h["breed"]["nod"], [round(e) for e, _ in el])
-    # 눈동자 색: 눈알 자리에서 가장 어두운 곳(동공)과 반짝이는 곳을 뺀 색
-    IR = []
-    pale = []
-    PALE = False
     maybe = job.read["breeds"][0][0] in BLUE_EYED
-    blue_ = lambda a: maybe and a[2] > a[0] * 0.74 and 0.05 < a @ LUM < 0.55
-    for k, c in C_.items():
+
+    def pale(k, at):
+        """작게 찍힌 하늘색 눈인지: 동공과 눈 테에 섞여 AI에게도 어두운 눈으로 보이지만, 동공보다 몇 배 밝은 푸르스름한 띠가 있다"""
+        c = C_[k]
         h, wd = ph[k][1].shape
-        cam = np.array(c["cam"])
-        for e in job.read["photos"][k]["pt"]["eyes"]:
-            z = proj(np.array([B.EYE]), cam, c["f"], wd, h)[1][0]
-            r = B.EYE_R * c["f"] / z * 0.62
-            qe = spot(ph[k][0], e, r) * EX[k] / TG[k]
-            if r < 2.6 or len(qe) < 16:
-                continue
-            Le = qe @ LUM
-            # 작게 찍힌 하늘색 눈은 동공과 눈 테에 섞여 어둡게 읽힌다. 동공보다 몇 배 밝은 푸르스름한 띠가 있으면 옅은 눈이다
-            lo, a, b_ = np.percentile(Le, [12, 68, 95])
-            t = np.median(qe[(Le >= a) & (Le <= b_)], 0)
-            lt = maybe and t[2] > 0.80 * t[0] and t @ LUM > max(0.035, 4.5 * (lo + 1e-3))
-            pale.append(t if lt else None)
-            a, b_ = np.percentile(Le, [45, 85])
-            t = np.median(qe[(Le >= a) & (Le <= b_)], 0)
-            a, b_ = np.percentile(Le, [72, 94])
-            t2 = np.median(qe[(Le >= a) & (Le <= b_)], 0)
-            IR.append(
-                np.r_[t2 if blue_(t2) and t2 @ LUM > 0.08 else t, r]
-            )  # 하늘색 눈은 동공 둘레의 밝은 띠로 본다
-    if IR:
-        I = np.array(IR)
-        a = np.average(np.log(I[:, :3] + 1e-3), axis=0, weights=I[:, 3])
-        a = np.exp(a)
-        say("눈동자", (ENC(a) * 255).astype(int).tolist(), len(IR))
-        lum = a @ LUM
-        k_ = (
-            float(step(0.030, 0.10, np.float32(lum)))
-            if blue_(a)
-            else float(step(0.018, 0.075, np.float32(lum))) * 0.85
-        )
-        blue = blue_(a)
-        lt = [x for x in pale if x is not None]
-        PALE = len(lt) >= 2 and len(lt) >= 0.5 * len(pale)
-        if PALE:
-            a = np.median(lt, 0)
-            say("옅은 눈", len(lt), "/", len(pale), (ENC(a) * 255).astype(int).tolist())
-            a = 0.6 * a + 0.4 * (a @ LUM) * np.array([0.86, 1.02, 1.18])
-            a = a * np.clip(2.0 * (a @ LUM), 0.14, 0.26) / (a @ LUM)
-            blue, k_ = True, 1.0
-        if not blue:
-            k_ *= float(step(0.20, 0.11, np.float32(lum)))
-            a = np.array(
-                [a[0], min(a[1], 0.62 * a[0]), min(a[2], 0.36 * a[0])]
-            )  # 파란 눈이 아니면 갈색 쪽만. 너무 밝게 읽힌 것은 눈을 덮은 털이다
-        if k_ > 0:
-            t = np.clip(a * (1.1 if blue else min(0.75, 0.050 / max(a @ LUM, 1e-3))), 0.004, 0.55)
-            v = b.arr("EyeP").reshape(-1, 3)
-            v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
-            s = np.where(v[:, :1] < 0, -1, 1)
-            mm = np.concatenate([s, s * 0 + 1, s * 0 + 1], 1)
-            an = np.degrees(
-                np.arccos(np.clip(((v - B.EYE * mm) * (B.LOOK * mm)).sum(1) / B.EYE_R, -1, 1))
-            )
-            ec = b.arr("EyeC").reshape(-1, 3).copy()
-            pu = 22 if blue else 26
-            w_ = (step(54, 50, an) * step(pu, pu + 4, an))[:, None] * k_
-            edge = 0.45 + 0.55 * step(50, 43, an)[:, None]
-            b.put("EyeC", (ec * (1 - w_) + t * edge * w_).astype(np.float32))
+        z = proj(np.array([B.EYE]), np.array(c["cam"]), c["f"], wd, h)[1][0]
+        r = B.EYE_R * c["f"] / z * 0.62
+        q = spot(ph[k][0], at, r) * EX[k] / TG[k]
+        if not maybe or r < 2.6 or len(q) < 16:
+            return False
+        l = q @ LUM
+        low, a, b_ = np.percentile(l, [12, 68, 95])
+        t = np.median(q[(l >= a) & (l <= b_)], 0)
+        return bool(t[2] > 0.80 * t[0] and t @ LUM > max(0.035, 4.5 * (low + 1e-3)))
+
+    def side_of(k, at):
+        """사진 k의 at에 있는 눈이 3D의 어느 쪽 눈인지(-1, 1). 너무 멀면 None"""
+        if k not in C_:
+            return None
+        h, wd = ph[k][1].shape
+        two = B.EYE * np.array([[-1, 1, 1], [1, 1, 1]])
+        q = proj(two, np.array(C_[k]["cam"]), C_[k]["f"], wd, h)[0]
+        d = np.hypot(*(q - at).T)
+        return (-1, 1)[int(d.argmin())] if d.min() < 0.45 * np.hypot(*(q[1] - q[0])) else None
+
+    many = dict(zip(*mix(job.read["breeds"], job.weight_kg)))
+    iris, why = eyes.irises(job, many, side_of, lambda k: EX[k] / TG[k], pale)
+    say("눈동자", why)
+    say({s: (blue, (ENC(a) * 255).astype(int).tolist()) for s, (blue, a) in iris.items()})
+    v = b.arr("EyeP").reshape(-1, 3)
+    v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
+    side = np.where(v[:, 0] < 0, -1, 1)
+    mm = np.stack([side, side * 0 + 1, side * 0 + 1], 1)
+    an = np.degrees(np.arccos(np.clip(((v - B.EYE * mm) * (B.LOOK * mm)).sum(1) / B.EYE_R, -1, 1)))
+    ec = b.arr("EyeC").reshape(-1, 3).copy()
+    PALE = False
+    for s in (-1, 1):
+        blue, t = iris.get(s, (False, eyes.DARK))
+        PALE = PALE or blue
+        # 밝은 눈일수록 동공이 작게 보인다
+        l_ = np.float32(t @ LUM)
+        pu = 20 if blue else 27 - 5 * float(step(0.03, 0.12, l_)) - 3 * float(step(0.126, 0.18, l_))
+        w_ = step(54, 50, an) * step(pu, pu + 3, an) * (side == s)
+        edge = 0.42 + 0.58 * step(50, 41, an)  # 눈동자의 테두리는 어둡다
+        ec += (t * edge[:, None] - ec) * w_[:, None]
+    b.put("EyeC", ec.astype(np.float32))
     # 코 색: 검은 코는 그대로 두고, 갈색이나 분홍 코만 사진 색으로
     NT = []
     for k, c in C_.items():
@@ -808,14 +850,16 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         I = np.array(NT)
         a = np.exp(np.average(np.log(I[:, :3] + 1e-3), axis=0, weights=I[:, 3]))
         say("코", (ENC(a) * 255).astype(int).tolist())
+        l_ = float(a @ LUM)
+        # 분홍 코는 붉은 기가 옅은 대신, 까만 코가 그만큼 밝게 찍히는 일이 없다
+        r_ = np.interp(l_, (0.03, 0.15), (1.55, 1.20))
         w_ = float(
-            step(1.55, 2.3, np.float32(a[0] / a[2])) * step(0.012, 0.030, np.float32(a @ LUM))
+            step(r_, r_ + 0.75 - 0.20 * step(0.03, 0.15, np.float32(l_)), np.float32(a[0] / a[2]))
+            * step(0.010, 0.026, np.float32(l_))
         )
         if w_ > 0:
-            c_ = (
-                np.array([0.0110, 0.0086, 0.0091]) * (1 - w_)
-                + a * min(1.0, 0.045 / max(a @ LUM, 1e-3)) * w_
-            )
+            top_ = 0.045 + min(0.30 * max(l_ - 0.06, 0), 0.05)
+            c_ = np.array([0.0110, 0.0086, 0.0091]) * (1 - w_) + a * min(1.0, top_ / l_) * w_
             b.h["breed"]["nose"] = "#%02x%02x%02x" % tuple((ENC(c_) * 255).round().astype(int))
             b.head()
     BM = 0.0
@@ -1463,6 +1507,8 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
     BAD = np.zeros(len(Wn))
     SPR = {}
     hv = float(step(0.0, 1.2, np.float32(WQ)))
+    # 멀은 회색 털이 흰 털의 그늘처럼 보인다. 그늘로 보고 지우면 온몸이 하얘진다
+    merle = float(step(0.5, 1.5, np.float32(job.read["merle"])))
     # 온몸이 흰 강아지는 색기 없이 많이 어두운 곳도 무늬가 아니라 그늘이다
     WS = 0.9 * hv * float(step(0.85, 0.94, np.float32(job.read["one"])))
     for k in ph:
@@ -1501,7 +1547,7 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         flat = (dc < 0.35) & (np.abs(L - ref) < 1.0)
         SPR[k] = float(L[flat].std()) if flat.sum() > 15 else 0.5
         light = float(step(0.05, 0.22, np.float32(np.exp(ref))))
-        fl = light * near_ * np.exp(-((dc / 0.30) ** 2)) * 0.95
+        fl = light * near_ * np.exp(-((dc / 0.30) ** 2)) * 0.95 * (1 - merle)
         C[c] = C[c] * np.exp(fl * (ref - sm))[:, None]
         say(k, "그늘로 본 비율", round(float(fl.mean()), 2))
     # 흰 다리와 가슴은 바닥에 비친 빛과 몸 그늘 때문에 누런 회색으로 찍힌다. 얼굴의 흰 털에 맞춘다
@@ -1543,7 +1589,10 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
             C[c] = C[c] * np.exp(
                 w_ * np.log(np.clip(goal / np.maximum(C[c], 0.35 * lt), 1.0, 5.0)) * 0.85
             )
-    C = like_photo.same_photos(C, ZP * (ON < 0.5)[:, None], Wn)
+    C, odd = like_photo.same_photos(C, ZP * (ON < 0.5)[:, None], Wn)
+    say("혼자 캄캄하거나 환한 사진", {k: round(float(odd[Wn == k].max(initial=0)), 2) for k in ph})
+    ZP = ZP.copy()  # 그런 사진의 몸 색은 뒤에서 털 색을 사진과 견줄 때도 안 믿는다
+    ZP[:, like_photo.HEAD :] *= 1 - odd[:, None]
     Cl = np.log(np.clip(C, 0.004, 1.0))
     bk = fast.best(S_)
     GP = PM[bk]
@@ -1555,6 +1604,7 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         UN[Wn == k] = 0.15 * np.clip(
             (SPR[k] - mn) / 0.30, 0, 1
         )  # 그늘이 심하게 진 사진은 더 고른 사진이 있으면 덜 쓴다
+    UN += 0.15 * odd
     br = [(b_, v) for b_, v in job.read["breeds"] if not b_.startswith("mixed")][:5]
     w_ = np.exp(0.55 * (np.array([v for _, v in br]) - br[0][1]))
     DB = float(w_ @ np.array([b_ in DARK_BACK for b_, _ in br]) / w_.sum())
@@ -2233,6 +2283,9 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         ),
         solid_,
         close_all(),
+        # 흰 곳이 있는 붉은 강아지(시바견)는 털색 이름의 밝기가 덜 맞는다
+        (shade_, float(step(0.90, 0.97, one_))),
+        bool(0.30 < shade_ < 0.55 and one_ > 0.92 and job.read["neutral"] > 0.65 and WQ > 0),
     )
     check()
     full = same_place.match(
@@ -2265,7 +2318,12 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         * step(0.10, 0.06, shade_)
     )
     full = like_photo.plain_black(full, like_photo.lab(raw), float(black))
-    full = like_photo.no_green(full)
+    full = like_photo.no_green(full, solid_)
+    full = like_photo.one_hue(
+        full,
+        solid_ * float(step(0.955, 0.985, one_)) * (1 - two_tone) * (1 - masked),
+        SM * float(step(-0.8, -1.4, np.float32(job.read["white"]))),
+    )
     views = []
     for k, c in C_.items():
         cam = np.array(c["cam"])
@@ -2341,6 +2399,9 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
         ZH[:, 8] + ZH[:, 9] > 0.5,
         placed,
     )
+    full = like_photo.bright_tan(
+        full, glow(b, full, an), Sh, like_photo.lab(raw), ZP.sum(1), Wn, black_coat(job.read)
+    )
     full = like_photo.show_black(full, glow(b, full, an), Sh)
     # 주름의 골은 털끼리 빛을 주고받아 회색이 아니라 짙은 갈색으로 어두워진다
     # 새까만 털의 골은 그대로 검다
@@ -2362,7 +2423,7 @@ def paint(job, V, C_, B, b, fur, seen, light, ratios, aside):
     bound = {"smooth": (0.9, 1.15), "curly": (0.65, 1.3)}.get(V["coat"]["type"], (0.45, 1.6))
     b.h["breed"]["ratios"] = measured()
     b.head()
-    longer = like_photo.fluff(b, root, pos, ZH, ZP, Wn, job.found, bound)
+    longer = like_photo.fluff(b, root, pos, ZH, cells()[-1], Wn, job.found, bound)
     if B.PUFF:  # 둥글게 다듬어 심은 머리는 여기서 더 길게 하지 않는다
         longer = np.where(head | ear, np.minimum(longer, 1.04), longer)
     r4[:, 3] = np.clip(r4[:, 3] * longer, 0, 65535)

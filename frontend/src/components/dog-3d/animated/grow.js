@@ -189,12 +189,13 @@ function createEyeGuard(eye) {
  * @param meta dog.bin의 meta. 털 수를 meta.full까지 늘린다
  * @param reach 털 길이의 단위(m). root의 네 번째 값 65535가 이 길이다
  * @param eye 두 눈의 점 자리. dog.bin의 EyeP
+ * @param seed 이 수가 같으면 늘 같은 자리에 심는다
+ * @param turn 이따금 불러 화면에 차례를 넘기는 함수
  * @returns 앞부분은 fur와 같고 뒤에 새 털이 붙은 자료. like = 새 털마다 모양을 따라 한 털의 번호
  */
-export async function growFur(fur, skin, { full, lo, size, K }, reach, signal, eye) {
+export async function growFur(fur, skin, { full, lo, size, K }, reach, signal, eye, { seed = 1, turn = createTurns(signal) } = {}) {
   const { n } = fur;
-  const turn = createTurns(signal);
-  const random = dice(1);
+  const random = dice(seed);
   const pos = new Float32Array(n * 3);
   for (let i = 0; i < n * 3; i++) pos[i] = (fur.root[Math.floor(i / 3) * 4 + (i % 3)] / 65535) * size[i % 3] + lo[i % 3];
   const owner = await findSkin(pos, skin.pos, turn);
@@ -330,4 +331,30 @@ export async function growFur(fur, skin, { full, lo, size, K }, reach, signal, e
     for (const [, all, each] of parts) all.copyWithin(order[made] * each, parent * each, (parent + 1) * each);
   }
   return { ...grown, like, n: full };
+}
+
+/**
+ * 털을 upTo올까지 늘린다. 이미 더 심어 둔 털이면 그 뒤에 이어 심는다.
+ * 이어 심을 때도 처음 받은 털(meta.strands)만 보고 심는다. 새로 심은 털을 또 따라 하면 심을수록 짧아진다.
+ * @param whole 지금까지의 털
+ * @param dog { skin, meta, reach, eye }. growFur의 값들
+ */
+export async function growTo(whole, upTo, { skin, meta, reach, eye }, signal, turn) {
+  const more = upTo - whole.n;
+  const each = (k) => whole[k].length / whole.n;
+  const parts = ["root", "pts", "col", "bone", "wgt", "nor"];
+  const first = { n: meta.strands, ...Object.fromEntries(parts.map((k) => [k, whole[k].subarray(0, meta.strands * each(k))])) };
+  const grown = await growFur(first, skin, { ...meta, full: first.n + more }, reach, signal, eye, { seed: 1 + whole.n - first.n, turn });
+  if (whole.n === first.n) return grown;
+  const join = (old, added) => {
+    const all = new old.constructor(old.length + added.length);
+    all.set(old);
+    all.set(added, old.length);
+    return all;
+  };
+  return {
+    n: upTo,
+    like: join(whole.like, grown.like),
+    ...Object.fromEntries(parts.map((k) => [k, join(whole[k], grown[k].subarray(first[k].length))])),
+  };
 }

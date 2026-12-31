@@ -25,7 +25,7 @@ export function useJoin(dog: DogProfile, onJoined: (penpal: PenpalState) => void
   async function join() {
     setIsAsked(true);
     setFailure(null);
-    if (missing || photos.isLoading || isSaving) return;
+    if (missing || photos.isLoading || isSaving || photos.isFrontChecking) return;
     setIsSaving(true);
     try {
       if (picked) {
@@ -47,8 +47,10 @@ export function useJoin(dog: DogProfile, onJoined: (penpal: PenpalState) => void
     setIsAdult,
     photoUrl,
     hasNewPhoto: picked !== null,
-    isPhotoLoading: photos.isLoading,
+    isPhotoLoading: photos.isLoading || photos.isFrontChecking,
     photoError: photos.errors.front,
+    /** 막지 않고 알리기만 한다. 이 화면은 편지를 시작하는 곳이라 3D가 덜 닮을 사진이어도 시작할 수 있다 */
+    photoTip: photos.advice.front?.isBlocking ? `${photos.advice.front.softText} 그대로 써도 돼요.` : undefined,
     pickPhoto: (file: File) => void photos.pick("front", file),
     isSaving,
     message: failure ?? (isAsked ? missing : null),

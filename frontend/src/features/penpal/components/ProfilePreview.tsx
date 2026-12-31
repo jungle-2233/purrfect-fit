@@ -9,11 +9,12 @@ interface ProfilePreviewProps {
   isLoading: boolean;
   isLocked: boolean;
   error?: string;
+  tip?: string;
   onPick: (file: File) => void;
 }
 
 /** 상대에게 보이는 내 정보. 꼭 필요한 사진 한 장을 여기서 넣거나 바꾼다. */
-export function ProfilePreview({ dog, isLoading, isLocked, error, onPick }: ProfilePreviewProps) {
+export function ProfilePreview({ dog, isLoading, isLocked, error, tip, onPick }: ProfilePreviewProps) {
   const input = useRef<HTMLInputElement>(null);
   const choose = () => input.current?.click();
   const isDisabled = isLocked || isLoading;
@@ -64,6 +65,7 @@ export function ProfilePreview({ dog, isLoading, isLocked, error, onPick }: Prof
           <p className="mt-2 text-[13px] font-semibold leading-[1.5] text-brand">{dog.name} 사진 한 장이 꼭 필요해요.</p>
         )}
         {error && <p role="alert" className="mt-1 text-[13px] font-bold text-danger">{error}</p>}
+        <p role="status" className="mt-1 text-[13px] leading-[1.5] text-foreground-muted empty:hidden">{tip}</p>
       </div>
     </div>
   );
