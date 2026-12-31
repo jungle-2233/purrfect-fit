@@ -28,3 +28,6 @@ class PetModel(Timestamps, Base):
     )  # 사진에서 읽은 털색, 귀 등
     status: Mapped[str] = mapped_column(default="processing")
     failure_reason: Mapped[str | None]
+    # 사진으로 만든 이 강아지만의 3D. 다 만들어진 뒤에만 저장한다
+    custom_model_id: Mapped[str | None]  # 3D 서버(tools/dog-model의 dog_maker)가 준 번호
+    photo_key: Mapped[str | None]  # 그 3D를 만든 사진들을 알아보는 짧은 값. 계산은 photo_key.py

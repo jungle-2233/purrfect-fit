@@ -1,4 +1,4 @@
-// 머리의 겉면. 컷의 덩어리(머리 공, 주둥이, 더 얹는 뭉치)를 부드럽게 잇고, 머리 살이 덩어리 밖으로 나온 자리는 살 위로 고르게 부풀린다.
+// 머리의 겉면. 컷의 덩어리(머리 공, 주둥이)를 부드럽게 잇고, 머리 살이 덩어리 밖으로 나온 자리는 살 위로 고르게 부풀린다.
 // 그래서 어느 강아지든 맨살이나 살의 굴곡이 드러나지 않는다. 털마다 여러 번 물어보는 값이라, 만든 겉면은 칸에 나눠 적어 두고 읽는다.
 import { clamp, mix } from "./shapes.js";
 
@@ -24,14 +24,15 @@ const join = (a, b, k) => {
 function lumpsOf({ head, muzzle, eyes, nose }, big, face) {
   const [side, up, rear] = face.puff, eye = eyes[0][2], chin = muzzle.at[1] - muzzle.half[1];
   const top = head.at[1] + head.half[1] + big * up, low = chin - big * face.chin, back = head.at[2] - head.half[2] - big * rear, front = mix(eye, nose[2], face.front);
-  const ball = { at: [0, (top + low) / 2, (front + back) / 2], half: [head.half[0] + big * side, (top - low) / 2, (front - back) / 2], square: face.square, taper: face.taper };
+  const ball = { at: [0, (top + low) / 2, (front + back) / 2], half: [head.half[0] + big * side, (top - low) / 2, (front - back) / 2], taper: face.taper };
   const m = big * face.snout, drop = big * (face.beard ?? 0);
   const snout = { at: [0, muzzle.at[1] - m * 0.12 - drop / 2, muzzle.at[2] - m * 0.1], half: [muzzle.half[0] + m * (face.wide ?? 1), muzzle.half[1] + m * 0.8 + drop / 2, muzzle.half[2] + m * 0.3], square: face.beard ? 2.8 : 2 };
-  const more = (face.more ?? []).map(({ at, half }) => ({ at: [0, head.at[1] + head.half[1] * at[0], head.at[2] + head.half[2] * at[1]], half: half.map((v) => v * big) })), soft = big * (face.soft ?? 0.55);
+  const soft = big * (face.soft ?? 0.55);
+  // 콧수염: 코 양옆의 도톰한 덩어리 둘
+  const w = big * (face.whisker ?? 0), whisker = { at: [muzzle.half[0] * 0.6 + w * 0.75, muzzle.at[1] - w * 0.25, mix(muzzle.at[2], nose[2], 0.25)], half: [w, w * 0.62, w * 0.66] };
   return (x, y, z) => {
-    let d = join(depth(ball, x, y, z), depth(snout, x, y, z), soft);
-    for (const one of more) d = join(d, depth(one, x, y, z), big * 0.25);
-    return d;
+    const plain = join(depth(ball, x, y, z), depth(snout, x, y, z), soft);
+    return w ? join(plain, depth(whisker, Math.abs(x), y, z), w * 0.35) : plain;
   };
 }
 
