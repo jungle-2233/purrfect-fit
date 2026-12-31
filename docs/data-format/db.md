@@ -15,12 +15,29 @@
 | 회원 | `backend/app/users/models.py` |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |
+| 업체 찜 | `backend/app/place_favorites/models.py`의 `place_favorites`. 회원과 업체 조합(`user_id`, `place_id`)은 고유하다. 비공개 업체는 찜 목록에서 제외하며 기존 찜은 해제할 수 있다. |
 | 개개팅 | `backend/app/penpals/models.py`(참여, 연결, 편지, 차단, 신고) |
 | 산책 모임 | `backend/app/walks/models.py`(모임, 참가, 공지, 신고). 산책 성향은 `pets`의 `walk_*` 칸 |
 | 공통코드 | `backend/app/codes/models.py`, 값은 `backend/app/codes/seed.py` |
 | 대화 저장소 | ✅ `4af950525ca8`에서 `pet_agent_harness` 스키마를 만들고 `8c921b3e6af4`에서 `PostgresConversationStore`의 표 4개와 인덱스를 준비한다. 기존 기록은 유지하며, 어느 표에든 데이터가 있으면 다운그레이드를 중단한다. |
 
 표를 고치는 규칙은 최상위 `AGENTS.md`의 "공통 DB"를 따릅니다. 승인 없이 고치지 않습니다.
+
+## ✅ 미용·호텔 예약 (`reservations`)
+
+[예약 모델](../../backend/app/reservations/models.py) · 마이그레이션 `27f6e3c89da1`. 한 행은 반려견 한 마리의 서비스 예약 한 건이다.
+
+✅ 미용 방문일과 호텔 입실일은 한국 날짜 기준 오늘부터 90일 뒤까지 선택할 수 있다. 호텔은 입실일부터 최대 30박이며 퇴실일은 숙박일 수에 포함하지 않는다. 견적과 예약 신청 모두 같은 상한을 적용한다.
+
+| 칸 | 의미 |
+| --- | --- |
+| `id`, `user_id`, `pet_id`, `service_id` | 예약 ID와 `users`, `pets`, `place_services` 참조. 업체는 서비스의 `place_id`로 찾는다. |
+| `start_at`, `end_at` | 미용 시작·종료 또는 호텔 입실·퇴실 시각. 같은 반려견은 업체와 업종에 관계없이 유효한 대기·확정 예약과 겹칠 수 없다. 종료 시각과 다음 시작 시각이 같으면 겹치지 않는다. |
+| `booking_mode`, `approval_expires_at` | 신청 당시 확정 방식. 즉시 확정(`auto`)은 기한이 없고 승인형(`manual`)은 신청 24시간 후와 이용 시작 중 이른 시각을 저장한다. |
+| `status`, `decided_at`, `rejection_reason` | 대기 `pending`, 확정 `confirmed`, 거절 `rejected`, 취소 `canceled`, 완료 `completed`, 노쇼 `no_show`. 확정·거절 시각과 거절 사유를 기록한다. |
+| `total_price`, `quote_snapshot`, `selected_options`, `request_note` | 원 단위 견적 총액, 신청 당시 가격·이용 조건·취소 규정·동의 기록, 직접 선택한 옵션, 요청사항. |
+| `canceled_at`, `canceled_by`, `cancellation_reason` | 취소 시각·주체(`user`, `seller`, `system`)·사유. 기한이 지난 대기는 저장 전에도 조회 시 `canceled`와 `system`, `approval_timeout`으로 표시한다. |
+| `completed_at`, `no_show_at`, `created_at`, `updated_at` | 완료·노쇼 처리 시각, 생성·수정 시각. |
 
 ## ✅ 알아 둘 것
 

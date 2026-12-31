@@ -93,7 +93,7 @@ export function PetStage({
     <>
       <div ref={stageRef} className={`flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1 ${isCompact ? "max-lg:h-full max-lg:[&_[role=status]]:hidden" : ""}`}>
         <div className={`relative ${isCompact ? "h-full" : "h-[320px]"} lg:h-auto lg:min-h-[260px] lg:flex-1`}>
-          <div className="absolute inset-x-0 bottom-0 top-[8px] [&_canvas]:size-full [&_canvas]:max-w-full">
+          <div className="absolute inset-x-0 bottom-0 top-[8px]">
             {isMine && !isWaiting && (
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
@@ -150,7 +150,7 @@ export function PetStage({
         {/* 강아지 발을 가리지 않게 아래에 놓는다. 입고 벗을 때 강아지 칸의 높이가 바뀌면 강아지가 움직이므로 자리를 늘 비워 둔다.
             110px은 옷 이름, 알약, 안내 한 줄까지의 높이다. 안내가 두 줄이 되면 넓은 화면에서는 아래 여백(-mb-5)으로 내려간다. */}
         {showTryOnBar && (
-          <div className={`mt-2 flex min-h-[110px] items-start justify-center ${isCompact ? "max-lg:hidden" : ""}`}>
+          <div className={`relative z-10 mt-2 flex min-h-[110px] items-start justify-center ${isCompact ? "max-lg:hidden" : ""}`}>
             {ready && !isWaiting && <div className="flex min-w-0 max-w-full justify-center lg:-mb-5"><TryOnBar tryOn={tryOn} /></div>}
           </div>
         )}

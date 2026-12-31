@@ -49,11 +49,15 @@ export class PhotoSaveError extends Error {
 
 const toProfile = (pet: PetResponse): DogProfile => ({ ...pet, photoUrl: imageUrlOf(pet.images, "front") });
 
+export async function fetchDogProfiles(signal?: AbortSignal): Promise<DogProfile[]> {
+  const pets = await apiRequest<PetResponse[]>("/api/pets", { signal });
+  return pets.map(toProfile);
+}
+
 /** 먼저 등록한 강아지 한 마리. 없으면 null이고, 로그인하지 않았으면 isLoginRequired인 오류를 던진다. */
 export async function fetchDogProfile(): Promise<DogProfile | null> {
-  // shortcut: 1주차는 한 마리만 다룬다. 여러 마리로 늘릴 때 petId를 받는다.
-  const [pet] = await apiRequest<PetResponse[]>("/api/pets");
-  return pet ? toProfile(pet) : null;
+  const [pet] = await fetchDogProfiles();
+  return pet ?? null;
 }
 
 /**
