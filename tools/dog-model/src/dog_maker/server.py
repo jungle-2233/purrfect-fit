@@ -29,6 +29,7 @@ from typing import Annotated
 import uvicorn
 from anyio import CapacityLimiter, move_on_after, to_thread
 from dog_look.gpu import DEVICE
+from dog_look.reader import open_image
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -52,7 +53,7 @@ ONE_SHARE = 0.75  # 한 주소(IP)가 차지할 수 있는 몫. 여러 명이 �
 MAX_TAKING = 300_000_000  # 지금 받고 있는 사진을 모두 더한 크기. 90명이 3MB씩 한꺼번에 보내도 들어간다. 만들기와 읽기를 따로 세고, 한 주소는 ONE_SHARE만큼만 쓴다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
-VERSION = 10  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
+VERSION = 11  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
 OLDEST = 2  # 이때부터 만든 파일은 지금 화면에서도 보인다. dog.bin 형식을 바꾸면 VERSION과 맞춘다
 KEEP_SECONDS = 90 * 24 * 3600  # 마지막으로 본 뒤 이만큼 지나면 지운다. 그 뒤에 열면 다시 만든다
 JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 파일은 이것과 상관없이 남는다
@@ -448,6 +449,39 @@ async def read_early(body: Photo) -> Response:
     if early_room.acquire(blocking=False):
         early.submit(_read_early, photo)
     return Response(status_code=202)
+
+
+check_room = threading.BoundedSemaphore(MAX_EARLY)  # 한꺼번에 많이 오면 확인하지 않고 쓰게 한다
+opening = threading.Lock()  # 큰 사진은 줄이기 전에 메모리를 100MB 넘게 쓴다. 한 장씩만 줄인다
+
+
+@app.post("/check")
+def check(body: Photo) -> Response:
+    """고른 사진이 3D를 만들기에 좋은지 보고 문제를 하나만 답한다(photo_check). 괜찮으면 problem이 null이다.
+    강아지와 얼굴을 찾은 답은 만들 때 그대로 다시 쓴다. 답을 주는 동안 나머지도 뒤에서 미리 읽는다"""
+    photo = open_photo(body.imageUrl)
+    if photo is None:
+        return _fail(422, "bad_photo")
+    if not check_room.acquire(blocking=False):
+        return _fail(503, "busy")  # 화면은 확인하지 않고 그대로 쓴다
+    try:
+        if gpu and (answer := gpu.pass_on("/check", body.model_dump())):
+            return _pass(answer)
+        if not is_ready.is_set():
+            return _fail(503, "busy")
+        from .photo_check import problem_of
+
+        with opening:
+            photo = open_image(photo)
+        problem = problem_of(photo, body.angle)
+    except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
+        log.error("사진을 확인하지 못함: %s", type(error).__name__)
+        return _fail(500, "error")
+    finally:
+        check_room.release()
+    if problem != "no_dog" and early_room.acquire(blocking=False):
+        early.submit(_read_early, photo)
+    return JSONResponse({"problem": problem})
 
 
 @app.post("/sticker")

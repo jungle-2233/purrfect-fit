@@ -146,13 +146,18 @@ def scissor(B, C, pos, root, L, r):
     return pos[k_, k] * (1 - f) + pos[k_, k + 1] * f, L * u / (K - 1)
 
 
-def clear_eye(pos, L, keep, c, cam, w):
+def clear_eye(pos, L, keep, c, cam, w, veil=0.0):
     """눈앞 비우기: 눈 c를 cam 쪽에서 볼 때 반지름 w 안으로 들어오는 털은 들어오기 전에 자르고, 그 안에서 난 털은 뺀다(keep).
-    화면에서 늘리는 털은 옆 털의 모양을 따라 하므로 조금 넉넉히 자른다"""
+    화면에서 늘리는 털은 옆 털의 모양을 따라 하므로 조금 넉넉히 자른다. veil: 눈 위쪽에서 털이 덮어도 되는 정도(반지름으로 나눈 값)"""
     by = np.flatnonzero((length(pos - c) < 0.08).any(1))
     rel = pos[by] - c
     al = rel @ cam
-    pl = np.linalg.norm(rel - al[..., None] * cam, axis=2)
+    per = rel - al[..., None] * cam
+    if veil:
+        up = nrm(V(0, 0, 1) - cam[2] * cam)
+        high = per @ up
+        per = per + (np.maximum(high, 0) * veil / (1 - veil))[..., None] * up
+    pl = np.linalg.norm(per, axis=2)
     K = al.shape[1]
     fr = (al > 0) & (al < 0.05)
     keep[by] &= ~(fr[:, 0] & (pl[:, 0] < w))
@@ -275,6 +280,9 @@ def grow(D, want, f, K=9, seed=5):
         if B.LIP[1] > 0.002
         else T["L"]
     )  # 입술 가까이는 짧게
+    if smile := getattr(B, "SMILE", 0.0):
+        near = step(0.0085, 0.0020, C.mo) * step(0.020, 0.012, C.x) * step(-0.215, -0.225, C.y)
+        T["L"] = T["L"] * (1 - smile * C.w[:, MUZZLE] * near)
     L = T["L"] * r.normal(1, 0.11, m).clip(0.55, 1.4)
     fly = r.random(m) < 0.035
     L[fly] *= 1 + 0.25 * r.random(fly.sum())
@@ -331,6 +339,8 @@ def grow(D, want, f, K=9, seed=5):
         k = (step(*((0.016, 0.010) if near else (0.022, 0.012)), C.de) * (0.55 if near else 0.7))[
             :, None
         ]
+        if getattr(B, "VEIL", 0.0):
+            k = k * (1 - 0.9 * B.brows(C)[:, None])
         d = nrm(d * (1 - k) + (nrm(h - (h * nor).sum(1, keepdims=True) * nor) + nor * 0.25) * k)
 
     def bend(some):
@@ -380,6 +390,7 @@ def grow(D, want, f, K=9, seed=5):
     R = B.OPEN[0] / 0.0097 if B.SOCKET else B.EYE_R / 0.0100
     keep = np.ones(m, bool)
     L0 = L.copy()
+    veil = getattr(B, "VEIL", 0.0)
     # 눈까지 닿을 수 있는 털만 본다. 가닥으로 모이며 조금 옮겨지는 만큼 넉넉히 잡는다
     eyed = np.flatnonzero(C.de < 0.10 + 1.3 * L)
     pos_, L_, keep_ = pos[eyed], L[eyed], keep[eyed]
@@ -391,7 +402,7 @@ def grow(D, want, f, K=9, seed=5):
         al = rel @ G
         per = rel - al[:, None] * G
         pl = np.linalg.norm(per, axis=1)
-        pr = np.where(per[:, 2] > 0, 0.0074, 0.0088) * R
+        pr = np.where(per[:, 2] > 0, 0.0074 * (1 - veil), 0.0088) * R
         i = np.flatnonzero((al > 0) & (al < 0.04) & (pl < pr) & (np.abs(q[:, 0]) > 0.006))
         q[i] += (
             per[i]
@@ -411,9 +422,18 @@ def grow(D, want, f, K=9, seed=5):
                 c + G * 0.004 * (z == 1),
                 nrm(cam),
                 getattr(B, "WINDOW", 0.0072 if near else 0.0098 if soft else 0.0086) * R * z,
+                veil,
             )
         q = pos_.reshape(-1, 3)
     pos[eyed], L[eyed], keep[eyed] = pos_, L_, keep_
+    # 납작한 얼굴의 긴 털(페키니즈)이 작은 코를 덮지 않게, 코앞으로 들어오는 털도 조금 넉넉히 자른다. 코 밑의 윗입술에서 난 털은 둔다
+    wide = 0.0125 * B.NOSE_S[0]
+    by = np.flatnonzero(length(C.q - B.NOSE) < 0.03 + 1.3 * L)
+    by = by[(C.q[by, 1] > B.NOSE[1]) | (np.hypot(C.q[by, 0], C.q[by, 2] - B.NOSE[2]) > wide)]
+    ok = np.ones(len(by), bool)
+    for x in (0, -0.6, 0.6):
+        pos[by], L[by] = clear_eye(pos[by], L[by], ok, B.NOSE, nrm(V(x, -1, 0.05)), 1.25 * wide)
+    keep[by] &= ok
     q = pos.reshape(-1, 3)
     i = np.flatnonzero(
         ~keep & (C.de > B.EYE_R + 0.0007) & (C.de < B.EYE_R + 0.016) & (C.hd > 0.5)

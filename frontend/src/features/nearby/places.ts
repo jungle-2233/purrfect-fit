@@ -58,3 +58,17 @@ export function pinGroups(places: Point[]) {
   });
   return [...groups.values()];
 }
+
+export type NearbySnapshot = {
+  center: SearchCenter;
+  category: Category;
+  only24Hours: boolean;
+  openNow: boolean;
+  placeId: string;
+  scrollTop: number;
+};
+
+export function restoreSelection(places: Pick<Place, "placeId">[], placeId?: string) {
+  const index = places.findIndex(place => place.placeId === placeId);
+  return index < 0 ? null : index;
+}

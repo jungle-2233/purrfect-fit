@@ -22,6 +22,13 @@ function resolveApiBaseUrl(): string {
   return (serverUrl || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 }
 
+/** 실시간 연결(WebSocket)의 주소. 로그인 쿠키는 브라우저가 함께 보낸다. */
+export function socketUrlOf(path: string): string {
+  const url = new URL(`${resolveApiBaseUrl()}${path}`, window.location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.href;
+}
+
 async function readErrorDetail(response: Response): Promise<string> {
   try {
     const data = (await response.json()) as { detail?: unknown };

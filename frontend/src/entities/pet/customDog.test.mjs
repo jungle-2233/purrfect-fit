@@ -10,7 +10,7 @@ registerHooks({
     return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { addWeightEarly, findCustomDogUrl, makeCustomDogEarly, openCustomDog, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { addWeightEarly, findCustomDogUrl, makeCustomDogEarly, openCustomDog, prepareCustomDog, startCustomDog, watchCustomDog } = await import("./customDog.ts");
 const { lineText } = await import("./dogLine.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
@@ -202,6 +202,17 @@ test("사진을 이어서 고르는 동안에는 기다렸다가, 마지막 사�
   assert.equal(server.sent.isEarly, true);
 });
 
+test("사진을 확인하는 동안 기다린 만큼은 덜 기다리고 미리 만들게 한다", async () => {
+  const began = Date.now();
+  makeCustomDogEarly([], null);
+  mock.method(Date, "now", () => began + 2_000);
+  makeCustomDogEarly(dogOf().images, null);
+  Date.now.mock.restore();
+  mock.timers.tick(0);
+  await settle();
+  assert.equal(posts(), 1);
+});
+
 test("사진을 바꾸거나 지우면 하던 것을 바로 멈추게 한다", async () => {
   makeCustomDogEarly(dogOf().images, null);
   await pass(2);
@@ -279,20 +290,6 @@ test("몸무게를 적는 사이에 먼저 보내던 것이 늦게 닿지 않게
   addWeightEarly(images, 4.2);
   await pass(2);
   assert.deepEqual(signals.map((signal) => signal.aborted), [true, false]);
-});
-
-test("사진을 고르면 한 장씩 먼저 보내고, 실패해도 조용히 넘어간다", async () => {
-  readPhotoEarly(dogOf().images[0]);
-  assert.deepEqual(calls, ["POST /api/dog-maker/photos"]);
-  assert.deepEqual(server.sent, { angle: "front", imageUrl: PHOTO });
-  globalThis.fetch = async () => {
-    throw new TypeError("offline");
-  };
-  const warn = mock.method(console, "warn", () => {});
-  readPhotoEarly(dogOf().images[0]);
-  await settle();
-  assert.equal(warn.mock.callCount(), 1);
-  warn.mock.restore();
 });
 
 test("저장하자마자 맡기고, 화면을 열면 다시 보내지 않고 이어서 물어본다", async () => {

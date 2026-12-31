@@ -4,8 +4,8 @@ import { centers, type SearchCenter } from "../places";
 
 const fallback = { ...centers.성동구, label: centers.성동구.station };
 
-export function useNearbyCenter() {
-  const [center, setCenter] = useState<SearchCenter>(fallback);
+export function useNearbyCenter(restored?: SearchCenter) {
+  const [center, setCenter] = useState<SearchCenter>(restored ?? fallback);
   const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState("");
   const request = useRef(0);
@@ -27,13 +27,14 @@ export function useNearbyCenter() {
   const invalidate = useCallback(() => { request.current++; }, []);
 
   useEffect(() => {
+    if (restored) return;
     // Strict Mode에서 첫 번째 효과가 정리된 뒤에만 브라우저 측 요청을 시작한다.
     const timer = window.setTimeout(() => { void locate(true); }, 0);
     return () => {
       window.clearTimeout(timer);
       invalidate();
     };
-  }, [invalidate, locate]);
+  }, [invalidate, locate, restored]);
 
   function choose(result: SearchCenter) {
     invalidate();

@@ -10,12 +10,22 @@ LIN = lin(np.arange(256) / 255.0)  # 사진의 색은 256가지뿐이라 미리 
 LIN5 = np.power(LIN, 5)
 
 
-def cast(im, cam=None, f=None, nose=None, ns=1.0):
+def cast(im, cam=None, f=None, nose=None, ns=1.0, dog=None, colored=0.0):
     a = np.asarray(im)
     e, count = fast.mean_lit(a, LIN, LIN5)
     e1 = np.power(e, 1 / 5) if count > 100 else np.ones(3)
     c = lambda e: np.array([np.log(e[0] / e[1]), np.log(e[2] / e[1])])
     g = c(e1)
+    # 색이 있는 강아지(colored)가 사진을 꽉 채우면 평균은 조명이 아니라 털의 색이다. 배경(dog의 바깥)도 같은 쪽으로 물든 만큼만
+    # 조명으로 본다. 흰 강아지는 털에 도는 색이 조명이라 그대로 둔다
+    if colored > 0:
+        rest = a[~dog]
+        light = LIN[rest.max(1)]
+        rest = rest[(light > 0.004) & (light < 0.97)]
+    if colored > 0 and len(rest) > 500:
+        r = c(np.power(LIN5[rest].mean(0), 1 / 5))
+        both = np.where(np.sign(g) == np.sign(r), np.sign(g) * np.minimum(abs(g), abs(r)), 0)
+        g = g * (1 - colored) + both * colored
     n = None
     if cam is not None:
         h, w = a.shape[:2]

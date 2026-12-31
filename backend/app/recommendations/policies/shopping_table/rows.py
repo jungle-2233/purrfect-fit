@@ -1,0 +1,56 @@
+"""품목별 검색 조건과 선택한 상품을 같은 행에 유지한다."""
+
+from collections import Counter
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from app.recommendations.policies.search_conditions.scope import SearchScope
+from app.recommendations.schemas import EvaluatedProductView, ProductIds
+
+
+class ShoppingTable(BaseModel):
+    searches: dict[str, SearchScope] = {}
+    candidates: dict[str, list[UUID]] = {}
+    selected: dict[str, ProductIds] = {}
+    active_key: str | None = None
+    item_assignments_verified: bool = False
+
+    def keeps_empty_rows(self) -> bool:
+        return bool(self.searches)
+
+    def discard_unverified_item_assignments(self) -> None:
+        if self.item_assignments_verified:
+            return
+
+        # 예전 평면 응답은 여러 행에 복사됐다. 어느 행이 맞는지 알 수 없어 모두 재확인한다.
+        counts = Counter(pid for ids in self.candidates.values() for pid in set(ids))
+        ambiguous = {pid for pid, count in counts.items() if count > 1}
+        for key, ids in self.candidates.items():
+            self.candidates[key] = [pid for pid in ids if pid not in ambiguous]
+        for key, ids in self.selected.items():
+            self.selected[key] = [pid for pid in ids if pid not in ambiguous]
+        self.item_assignments_verified = True
+
+    def remember_search(
+        self, scope: SearchScope, items: list[EvaluatedProductView], *,
+        previous_scope: SearchScope | None, keep_preview: UUID | None = None,
+    ) -> None:
+        key = self.active_key
+        if not key or not previous_scope or self.searches.get(key) != previous_scope:
+            key = None
+        if not key:
+            # 일반 검색에서 새 검색이 비어도 복원 시 직전 상품이 다시 나타나지 않게 한다.
+            if not items and not self.keeps_empty_rows():
+                return
+            key = f"request:{len(self.searches) + 1}"
+        self.active_key = key
+        self.searches[key] = scope
+        # 직접 고른 상품과 재측정 중 입힌 옷은 기존 행 안에서만 보존한다.
+        # 현재 조건에 맞는지와 선택 가능 여부는 표를 다시 읽을 때 검증한다.
+        retained = {keep_preview, *self.selected.get(key, [])}
+        ids = [item.product_id for item in items]
+        ids.extend(
+            pid for pid in self.candidates.get(key, []) if pid in retained and pid not in ids
+        )
+        self.candidates[key] = ids

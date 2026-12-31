@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from time import time
+from typing import get_args
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -14,9 +15,43 @@ from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai_harness.conversation_store import PostgresConversationStore
 
 from app.core.config import settings
+from app.pet_changes.schemas import Measurement
+from app.recommendations.policies.search_conditions.scope import SearchState
+from app.recommendations.policies.shopping_table.rows import ShoppingTable
+from app.recommendations.policies.stock_replacement.candidates import StockSearch
 from app.recommendations.schemas import ChatMessageView
+from app.recommendations.turn_state import ShoppingTurn, TurnDraft
 
 SESSION_IDLE_SECONDS = 30 * 60
+
+
+def previous_measurement(metadata: dict) -> Measurement | None:
+    target = metadata.get("asked_measurement")
+    if target in get_args(Measurement):
+        return target
+    return "chest_cm" if metadata.get("asked_chest") is True else None
+
+
+def journey_metadata(journey: ShoppingTable, state: SearchState) -> dict:
+    if not isinstance(journey, StockSearch):
+        return {"table": journey.model_dump(mode="json")}
+
+    # 구매 제외는 검색 상태에만 저장한다. 출처를 모르는 구버전 제한은 보존한다.
+    stock = journey.model_dump(mode="json", exclude={"allergies"})
+    limits = state.retained_ingredients()
+    legacy = [name for name in journey.allergies if name not in limits]
+    if legacy:
+        stock["allergies"] = legacy
+    return {"stock": stock}
+
+
+def turn_metadata(turn: ShoppingTurn, journey: ShoppingTable, answer: TurnDraft) -> dict:
+    metadata = turn.state.model_dump(mode="json")
+    if answer.asked_measurement:
+        metadata["asked_measurement"] = answer.asked_measurement
+    if turn.stock or journey.searches:
+        metadata.update(journey_metadata(journey, turn.state))
+    return metadata
 
 
 class _HarnessConnection:
@@ -76,17 +111,6 @@ class Chat:
     @property
     def session_id(self) -> UUID:
         return UUID(self.conversation.conversation_id)
-
-    def append_profile_if_changed(self, profile: str) -> None:
-        for message in reversed(self.conversation.messages):
-            if (message.metadata or {}).get("pet_profile"):
-                if message.parts[0].content == profile:
-                    return
-                break
-
-        self.conversation.messages.append(
-            ModelRequest(parts=[UserPromptPart(profile)], metadata={"pet_profile": True})
-        )
 
     def visible_messages(self) -> list[ChatMessageView]:
         visible = []
