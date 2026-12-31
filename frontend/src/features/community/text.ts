@@ -12,6 +12,9 @@ export const PHOTO_MAX = 5;
 /** 새 글 쓰기 창이 열린 커뮤니티 홈 */
 export const WRITE_PATH = "/community?write=photo";
 
+/** 양옆이 상담으로 바뀐 커뮤니티 홈 */
+export const CONSULT_PATH = "/community?consult=new";
+
 export const HASHTAG_MAX = 10;
 const HASHTAG_LENGTH = 20;
 
@@ -56,8 +59,8 @@ export function draftProblem({ photos, content, hashtags, purchase }: PostDraft)
   return purchase && !canTag(purchase) ? "배송이 끝난 상품만 태그할 수 있어요." : null;
 }
 
-/** 홈에 보여 줄 진행 중인 상담: 수의사에게 보냈고 아직 답변이 없는 가장 최근 상담 */
-export const waitingConsult = (consults: Consult[]) => consults.find(({ isAnswered }) => !isAnswered);
+/** 홈에 보여 줄 진행 중인 상담: 수의사의 답변을 기다리는 가장 최근 상담 */
+export const waitingConsult = (consults: Consult[]) => consults.find(({ status }) => status !== "answered" && status !== "done");
 
 // 임시: 비슷한 친구를 프론트가 판단한다. 글 API를 연결하면 서버가 판단하게 바꾸고 아래 두 함수를 지운다.
 // 구간은 백엔드 reviews/summary.py의 WEIGHT_EDGES_KG와 같다. 후기 담당자(yeooonee)와 확인하기 전이다.

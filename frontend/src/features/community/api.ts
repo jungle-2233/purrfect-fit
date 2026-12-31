@@ -1,11 +1,14 @@
 import type { DogProfile } from "@/entities/pet/types";
-import { exampleConsults, examplePhotoPosts, examplePurchases } from "./examples";
+import { EXAMPLE_VET, EXAMPLE_VET_ANSWER, exampleConsults, exampleVets } from "./consultExamples";
+import { exampleAiReply, QUESTION_MAX } from "./consultText";
+import { examplePhotoPosts, examplePurchases } from "./examples";
 import { canTag, draftProblem, pickPosts, react, REASON_MAX } from "./text";
-import type { Consult, FeedView, PhotoPost, PostDraft, Purchase, Reaction } from "./types";
+import type { AiReply, Consult, ConsultTopic, FeedView, PhotoPost, PostDraft, Purchase, Reaction, Vet } from "./types";
 
 // shortcut: 예시 데이터로만 움직이고 새로고침하면 처음으로 돌아간다. 커뮤니티와 상담 API가 생기면 이 파일의 함수 안만 apiRequest로 바꾼다.
 let photoPosts = examplePhotoPosts();
 let consults = exampleConsults();
+let vets = exampleVets();
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -70,6 +73,60 @@ export async function fetchMyConsults(): Promise<Consult[]> {
 
 /** 단골 병원의 답을 기다리는 상담을 다른 수의사에게도 보낸다. */
 export async function askEveryVet(consultId: string): Promise<Consult[]> {
-  consults = consults.map((consult) => (consult.consultId === consultId ? { ...consult, sentTo: "everyone" } : consult));
+  return changeConsult(consultId, () => ({ sentTo: "everyone" }));
+}
+
+function changeConsult(consultId: string, change: (consult: Consult) => Partial<Consult>): Consult[] {
+  consults = consults.map((consult) => (consult.consultId === consultId ? { ...consult, ...change(consult) } : consult));
   return consults;
+}
+
+function checkQuestion(question: string) {
+  if (question.trim() === "" || question.length > QUESTION_MAX) throw new Error("질문을 보내지 못했어요.");
+}
+
+/** AI에게 먼저 묻는다. 주제는 고르지 않아도 된다. */
+export async function askAi(topic: ConsultTopic | null, question: string): Promise<AiReply> {
+  await wait();
+  checkQuestion(question);
+  return exampleAiReply(topic, question);
+}
+
+/** 단골로 고를 수 있는 병원을 가져온다. */
+export async function fetchVets(): Promise<Vet[]> {
+  await wait();
+  return vets;
+}
+
+/** 수의사에게 상담을 보내고 상담 번호를 돌려준다. 고른 병원은 단골이 되고, 단골이 없으면 바로 공용 목록에 올린다. */
+export async function sendConsult(question: string, aiReply: AiReply, vetId: string | null): Promise<string> {
+  await wait();
+  checkQuestion(question);
+  vets = vets.map((vet) => ({ ...vet, isRegular: vet.vetId === vetId }));
+  const regularVet = vets.find(({ isRegular }) => isRegular)?.name ?? null;
+  const consultId = crypto.randomUUID();
+  consults = [{
+    consultId, title: question.trim(), aiReply, regularVet,
+    sentTo: regularVet ? "regular" : "everyone",
+    status: "sent", vetName: null, vetAnswer: null, followUp: null, followUpAnswer: null,
+  }, ...consults];
+  return consultId;
+}
+
+/** 답변을 받은 뒤 추가 질문을 한 번만 보낸다. */
+export async function sendFollowUp(consultId: string, question: string): Promise<Consult[]> {
+  await wait();
+  checkQuestion(question);
+  if (consults.find((consult) => consult.consultId === consultId)?.status !== "answered") throw new Error("추가 질문을 할 수 없는 상담이에요.");
+  return changeConsult(consultId, () => ({ status: "asked", followUp: question.trim() }));
+}
+
+// 임시: 수의사 화면이 없어 미리 보기 버튼으로 수의사의 일을 대신한다. 상담 API를 연결하면 아래 함수와 PreviewTools를 지운다.
+export async function playVet(consultId: string): Promise<Consult[]> {
+  return changeConsult(consultId, ({ status }) => {
+    if (status === "sent") return { status: "taken", vetName: EXAMPLE_VET };
+    if (status === "taken") return { status: "answered", vetAnswer: EXAMPLE_VET_ANSWER };
+    if (status === "asked") return { status: "done", followUpAnswer: "평소보다 적게 주고 상태를 지켜봐 주세요. 걱정되면 병원에 전화해 주세요." };
+    return {};
+  });
 }

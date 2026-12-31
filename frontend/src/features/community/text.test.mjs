@@ -73,8 +73,8 @@ test("글을 나눠 불러오고, 저장한 글만 보고, 신고한 글은 사�
 
 test("답변을 기다리는 상담이 있을 때만 상담 카드를 보여 준다", () => {
   assert.equal(waitingConsult([]), undefined);
-  assert.equal(waitingConsult([{ consultId: "a", isAnswered: true }]), undefined);
-  assert.equal(waitingConsult([{ consultId: "a", isAnswered: true }, { consultId: "b", isAnswered: false }]).consultId, "b");
+  assert.equal(waitingConsult([{ consultId: "a", status: "answered" }]), undefined);
+  assert.equal(waitingConsult([{ consultId: "a", status: "answered" }, { consultId: "b", status: "sent" }]).consultId, "b");
 });
 
 test("고른 상담만 다른 수의사에게도 보낸다", async () => {

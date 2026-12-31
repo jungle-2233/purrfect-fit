@@ -35,11 +35,31 @@ export type FeedView = {
   query: string;
 };
 
+export type ConsultTopic = "구토" | "설사" | "피부" | "금지 음식" | "예방접종";
+
+/** AI 답변. urgent면 병원 안내를 먼저 보여 준다. source가 null이면 근거 자료를 찾지 못한 답이다. */
+export type AiReply = { isUrgent: boolean; text: string; source: string | null };
+
+/** 단골로 고를 수 있는 병원. 단골은 보호자마다 1곳이다. */
+export type Vet = { vetId: string; name: string; phone: string; isRegular: boolean };
+
+/** sent: 보냄, taken: 수의사가 맡음, answered: 답변 도착, asked: 추가 질문을 보냄, done: 끝 */
+export type ConsultStatus = "sent" | "taken" | "answered" | "asked" | "done";
+
 /** 수의사에게 보낸 내 상담 */
 export type Consult = {
   consultId: string;
+  /** 보호자가 물은 말 */
   title: string;
+  aiReply: AiReply;
   /** regular: 단골 병원에만, everyone: 다른 수의사에게도 보냈다. */
   sentTo: "regular" | "everyone";
-  isAnswered: boolean;
+  /** 보낼 때의 단골 병원 이름 */
+  regularVet: string | null;
+  status: ConsultStatus;
+  vetName: string | null;
+  vetAnswer: string | null;
+  /** 추가 질문과 그 답변. 한 번만 할 수 있다. */
+  followUp: string | null;
+  followUpAnswer: string | null;
 };
