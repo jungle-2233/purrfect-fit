@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -41,6 +42,14 @@ class OpenInput(WalkPlan, JoinInput):
     meeting_spot: MeetingSpot
 
 
+class NoticeInput(ApiModel):
+    notice_id: UUID  # 화면이 만든다. 같은 번호로 다시 보내면 공지 하나만 저장된다
+    # 앞뒤 빈칸을 지운 뒤 1~200자. DB가 저장하지 못하는 NUL 글자도 막는다
+    body: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^[^\x00]+$")
+    ]
+
+
 class DogRead(ApiModel):
     """누구에게나 보이는 참가 강아지. 이름, 사진, 정확한 몸무게, 입질 경험은 넣지 않는다."""
 
@@ -56,9 +65,16 @@ class MemberRead(DogRead):
     custom_model_id: str | None  # 사진으로 만든 3D의 번호. 없거나 끝난 모임이면 null
 
 
+class NoticeRead(ApiModel):
+    notice_id: UUID
+    body: str
+    created_at: datetime
+
+
 class ConfirmedRead(ApiModel):
     meeting_spot: str
     members: list[MemberRead]
+    notices: list[NoticeRead]  # 새 공지부터
 
 
 class WalkRead(WalkPlan):

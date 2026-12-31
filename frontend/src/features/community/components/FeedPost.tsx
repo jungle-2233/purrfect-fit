@@ -17,12 +17,13 @@ type Props = {
   canAct: () => boolean;
   onReact: (kind: Reaction, isOn: boolean) => void;
   onReport: (reason: string) => Promise<void>;
+  onDelete: () => void;
   onLeave: () => void;
 };
 
 /** 글 하나. 넓은 화면은 왼쪽에 사진, 오른쪽에 글과 상품을 두고 휴대폰은 아래로 잇는다. */
-export function FeedPost({ post, dog, canAct, onReact, onReport, onLeave }: Props) {
-  const { postId, petName, content, imageUrls, products, likeCount, isLiked, isSaved } = post;
+export function FeedPost({ post, dog, canAct, onReact, onReport, onDelete, onLeave }: Props) {
+  const { postId, petName, content, imageUrls, hashtags, products, likeCount, isLiked, isSaved } = post;
   const [isReporting, setIsReporting] = useState(false);
   const facts = petFacts(post);
   const reason = similarReason(dog, post);
@@ -36,11 +37,14 @@ export function FeedPost({ post, dog, canAct, onReact, onReport, onLeave }: Prop
               <h3 className="truncate text-[24px] font-bold tracking-[-0.02em]">{petName}</h3>
               {facts && <p className="mt-1 text-[14px] text-foreground-muted">올릴 때 {facts}</p>}
             </div>
-            <PostMenu petName={petName} onReport={() => canAct() && setIsReporting(true)} />
+            {post.isMine
+              ? <PostMenu petName={petName} label="삭제하기" onPick={onDelete} />
+              : <PostMenu petName={petName} label="신고하기" onPick={() => canAct() && setIsReporting(true)} />}
           </div>
           {reason && <p className="mt-2.5 w-fit rounded-full bg-surface-muted px-3 py-1 text-[13px] font-bold break-keep text-brand">{reason}</p>}
           {isReporting && <ReportForm onSave={onReport} onClose={() => setIsReporting(false)} />}
           {content && <p className="mt-3 text-[16px] leading-[1.6] break-words whitespace-pre-line">{content}</p>}
+          {hashtags.length > 0 && <p className="mt-2 text-[15px] font-bold break-words text-brand">{hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
           <div className="mt-4 flex flex-wrap gap-2.5">
             <button type="button" aria-pressed={isLiked} onClick={() => onReact("like", !isLiked)} className={softButton}><span aria-hidden className="mr-1.5">♥</span>좋아요 {likeCount}</button>
             <button type="button" aria-pressed={isSaved} onClick={() => onReact("save", !isSaved)} className={softButton}>{isSaved ? "저장됨" : "저장"}</button>

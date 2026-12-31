@@ -22,7 +22,7 @@ export function PhotoSlides({ imageUrls, petName }: { imageUrls: string[]; petNa
       </div>
       {count > 1 && (
         <div aria-hidden className="flex justify-center gap-1.5 pt-3">
-          {imageUrls.map((url, at) => <span key={url} className={`size-2 rounded-full ${at === index ? "bg-brand" : "bg-brand-soft"}`} />)}
+          {imageUrls.map((_, at) => <span key={at} className={`size-2 rounded-full ${at === index ? "bg-brand" : "bg-brand-soft"}`} />)}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { products } from "@/entities/product/shopProducts";
-import type { Consult, PhotoPost, PostProduct } from "./types";
+import type { PhotoPost, PostProduct, Purchase } from "./types";
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
 
@@ -8,7 +8,7 @@ function worn(productId: string): PostProduct[] {
   return product ? [{ productId, name: product.name, imageUrl: product.imageUrl, isActive: true }] : [];
 }
 
-const base = { isLiked: false, isSaved: false, isMine: false };
+const base = { hashtags: [], isLiked: false, isSaved: false, isMine: false };
 
 /** API를 연결하기 전에 화면을 보려고 넣은 예시. 사진은 상품 사진을 빌려 쓴다. 최신순이다. */
 export const examplePhotoPosts = (): PhotoPost[] => [
@@ -74,8 +74,12 @@ export const examplePhotoPosts = (): PhotoPost[] => [
   },
 ];
 
-/** 답변을 기다리는 상담 하나와 답변이 끝난 상담 하나 */
-export const exampleConsults = (): Consult[] => [
-  { consultId: "example-paw", title: "산책 뒤에 발을 핥아요", sentTo: "regular", isAnswered: false },
-  { consultId: "example-skin", title: "옷을 입으면 목 주변을 긁어요", sentTo: "regular", isAnswered: true },
+const bought = (productId: string, status: string): Purchase[] =>
+  worn(productId).map((product) => ({ orderItemId: `example-${productId}`, status, product }));
+
+/** 산 상품 예시. 배송 중인 하나는 태그 목록에 나오지 않아야 한다. */
+export const examplePurchases = (): Purchase[] => [
+  ...bought("bc749f0d-e842-43b0-8378-7ebb9247f453", "delivered"),
+  ...bought("310964d8-623b-406e-8e6c-61180748e307", "delivered"),
+  ...bought("39644be5-8709-4bcc-a28e-57fd3902bf53", "shipping"),
 ];

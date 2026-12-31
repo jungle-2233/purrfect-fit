@@ -7,6 +7,9 @@ export interface Notice {
   readAt: string | null;
 }
 
+/** 알림을 눌러 그 화면으로 갈 때 window에 보내는 이벤트. 이미 열려 있는 화면은 주소가 같아 이것으로 안다. */
+export const NOTICE_OPENED = "purrfect:notice-opened";
+
 export type Inbox = { items: Notice[]; unreadCount: number; page: number; hasMore: boolean };
 
 export function applyRead(inbox: Inbox, updated: Notice): Inbox {

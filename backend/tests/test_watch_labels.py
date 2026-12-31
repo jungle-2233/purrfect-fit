@@ -16,8 +16,8 @@ from app.products import label_checks, watch_labels
 from app.products.label_photo import LabelText
 from app.products.models import IngredientAlias, Product, ProductIngredient, ProductOption
 from app.products.service import read_with_saved_aliases, save_label_ingredients
+from app.recommendations.policies.product_suitability import evaluate_products
 from app.recommendations.ports import build_db_ports, load_visible_products
-from app.recommendations.service import evaluate_products
 from app.seller.models import SellerAiInspection
 
 PHOTO = Image(b"\xff\xd8\xffphoto", "jpg")

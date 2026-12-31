@@ -44,6 +44,8 @@ export type WalkMember = WalkDog & {
   customModelId: string | null;
 };
 
+export type WalkNotice = { noticeId: string; body: string; createdAt: string };
+
 export type Walk = Omit<WalkPlan, "meetingSpot"> & {
   walkId: string;
   /** 끝났거나 취소된 모임은 확정됐던 사람에게만 30일 동안 온다. */
@@ -52,8 +54,8 @@ export type Walk = Omit<WalkPlan, "meetingSpot"> & {
   role: "host" | "guest" | null;
   /** 내 강아지를 뺀 참가 강아지 */
   dogs: WalkDog[];
-  /** 정확한 위치, 이름과 사진. 확정되기 전에는 null */
-  confirmed: { meetingSpot: MeetingSpot; members: WalkMember[] } | null;
+  /** 정확한 위치, 이름과 사진, 모임장 공지(새것부터). 확정되기 전에는 null */
+  confirmed: { meetingSpot: MeetingSpot; members: WalkMember[]; notices: WalkNotice[] } | null;
 };
 
 /** 내가 참가하기로 확정된 모임 */
