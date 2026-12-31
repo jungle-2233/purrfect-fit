@@ -20,6 +20,7 @@ from app.penpals.router import router as penpals_router
 from app.pet_changes.router import router as pet_changes_router
 from app.pet_models.router import router as pet_models_router
 from app.pets.router import router as pets_router
+from app.place_favorites.router import router as place_favorites_router
 from app.places.router import hospitals_router
 from app.places.router import router as places_router
 from app.places.seller_router import router as seller_places_router
@@ -80,6 +81,7 @@ app.include_router(pet_changes_router, prefix="/api")
 app.include_router(community_router, prefix="/api")
 app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
+app.include_router(place_favorites_router, prefix="/api")
 app.include_router(penpals_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
 app.include_router(hospitals_router, prefix="/api")

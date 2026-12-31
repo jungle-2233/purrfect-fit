@@ -7,12 +7,14 @@ import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useWalks } from "../hooks/useWalks";
+import { dayText, timeText } from "../text";
+import type { Walk } from "../types";
 import { ApplyScreen } from "./ApplyScreen";
 import { CreateScreen } from "./CreateScreen";
 import { EmptyScreen } from "./EmptyScreen";
 import { FieldScreen } from "./FieldScreen";
 import { ListScreen } from "./ListScreen";
-import { Intro, mainButton } from "./parts";
+import { Intro, mainButton, Side } from "./parts";
 import { TemperScreen } from "./TemperScreen";
 import { WalkField } from "./WalkField";
 
@@ -44,24 +46,24 @@ function Flow({ dog }: { dog: DogProfile }) {
 
 function useScreen(dog: DogProfile, params: URLSearchParams): { screen: ReactNode; isField?: boolean; isWide?: boolean } {
   const router = useRouter();
-  const { state, isBusy, error, ...api } = useWalks();
-  if (!state) return { screen: <Intro title={error ? "잠시 문제가 생겼어요." : "산책 모임을 여는 중이에요."}>{error}</Intro> };
+  const { state, isBusy, loadError, error, ...api } = useWalks(dog.petId, params.toString());
+  if (!state) return { screen: <Intro title={loadError ? "잠시 문제가 생겼어요." : "산책 모임을 여는 중이에요."}>{loadError}</Intro> };
 
-  // shortcut: 모임이 없을 때 화면을 보려고 둔 주소(?example=empty). API를 연결할 때 지운다.
-  const { temper, walks } = params.get("example") === "empty" ? { ...state, walks: [] } : state;
+  const { temper } = state;
+  const walks = state.walks.filter(({ status }) => status === "open");
   const view = params.get("view");
-  const walk = walks.find(({ walkId }) => walkId === params.get("walkId"));
+  const walk = state.walks.find(({ walkId }) => walkId === params.get("walkId"));
   const toList = () => router.replace("/walk");
   const toField = (walkId: string) => router.replace(`/walk?view=field&walkId=${walkId}`);
 
+  if (view === "field" && walk && walk.status !== "open") return { screen: <PastScreen walk={walk} /> };
   if (view === "field" && walk?.confirmed) {
     const { walkId, role, confirmed } = walk;
     return {
       isField: true,
       screen: (
         <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isBusy={isBusy} error={error}
-          onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)}
-          onNotify={(notice, onDone) => void api.notify(walkId, notice, onDone)} />
+          onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)} />
       ),
     };
   }
@@ -69,21 +71,27 @@ function useScreen(dog: DogProfile, params: URLSearchParams): { screen: ReactNod
   const isOpening = view === "new" && walks.every(({ role }) => role !== "host");
   if ((isApplying || isOpening) && !temper) return { screen: <TemperScreen isBusy={isBusy} error={error} onSave={(next) => void api.saveTemper(next, () => window.scrollTo(0, 0))} /> };
   if (isApplying && temper) {
-    return { screen: <ApplyScreen walk={walk} weightKg={dog.weightKg} temper={temper} isBusy={isBusy} error={error} onJoin={() => void api.join(walk.walkId, dog.weightKg, () => toField(walk.walkId))} /> };
+    return { screen: <ApplyScreen walk={walk} weightKg={dog.weightKg} temper={temper} isBusy={isBusy} error={error} onJoin={() => void api.join(walk.walkId, () => toField(walk.walkId))} /> };
   }
   if (isOpening && temper) {
     return {
       isWide: true,
       screen: (
-        <CreateScreen temper={temper} isBusy={isBusy} error={error}
-          onOpen={(plan) => {
-            const walkId = crypto.randomUUID();
-            void api.open(walkId, plan, () => toField(walkId));
-          }} />
+        <CreateScreen weightKg={dog.weightKg} temper={temper} isBusy={isBusy} error={error} onOpen={(plan) => void api.open(plan, toField)} />
       ),
     };
   }
-  return { screen: walks.length === 0 ? <EmptyScreen /> : <ListScreen dog={dog} state={{ temper, walks }} /> };
+  return { screen: walks.length === 0 ? <EmptyScreen error={error} /> : <ListScreen dog={dog} state={{ temper, walks }} error={error} /> };
+}
+
+/** 종 알림에서 끝났거나 취소된 모임을 열었을 때 */
+function PastScreen({ walk }: { walk: Walk }) {
+  return (
+    <>
+      <Intro title={walk.status === "cancelled" ? "이 산책 모임은 취소됐어요." : "이 산책은 끝났어요."}>{dayText(walk.startsAt)} {timeText(walk.startsAt)} 모임이에요.</Intro>
+      <Side><Link href="/walk" className={`${mainButton} lg:self-start`}>다른 모임 보기</Link></Side>
+    </>
+  );
 }
 
 const NARROW = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)] lg:[grid-template-areas:'intro_stage_side'_'bottom_bottom_bottom'] lg:grid-rows-[minmax(0,1fr)_auto]";
@@ -95,7 +103,7 @@ function Frame({ isWide = false, children }: { isWide?: boolean; children: React
   return (
     <div className="-mt-[76px] flex flex-1 flex-col bg-personalized pt-[76px]">
       <p className="relative z-10 mx-4 mt-1 self-center rounded-full bg-warn-soft px-4 py-1.5 text-center text-[13px] font-semibold text-warn">
-        미리 보기예요. 모임은 예시이고 신청은 전달되지 않아요.
+        시험 중이에요. 만날 곳을 서울숲에 확인하고 있으니 아직 실제로 만나지는 마세요.
       </p>
       <div className={`mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 px-4 pt-4 pb-6 [grid-template-areas:'intro'_'stage'_'bottom'_'side'] max-lg:content-start sm:px-6 lg:min-h-[600px] xl:px-[120px] ${isWide ? WIDE : NARROW}`}>
         {children}
