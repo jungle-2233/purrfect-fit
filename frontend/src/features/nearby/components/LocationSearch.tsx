@@ -4,7 +4,6 @@ import { centers, type SearchCenter } from "../places";
 
 export function LocationSearch({ initial, onSearch, onChoose }: { initial: string; onSearch: (term: string) => void; onChoose: (center: SearchCenter) => void }) {
   const [query, setQuery] = useState(initial);
-  const [ai, setAi] = useState(false);
   const [quick, setQuick] = useState(false);
   const [results, setResults] = useState<SearchCenter[]>([]);
   const [status, setStatus] = useState("");
@@ -38,23 +37,16 @@ export function LocationSearch({ initial, onSearch, onChoose }: { initial: strin
 
   return (
     <section aria-label="업체 및 위치 검색">
-      <form onSubmit={event => { event.preventDefault(); if (!ai) void search(); }}>
-        <button disabled={ai} aria-label="검색">
+      <form onSubmit={event => { event.preventDefault(); void search(); }}>
+        <button type="submit" aria-label="검색">
           <svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none">
             <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
           </svg>
         </button>
-        <input type="search" aria-label="업체명 또는 지역 검색" disabled={ai}
-          placeholder={ai ? "AI 추천 검색 준비 중" : "업체명 또는 지역 검색"} value={query}
+        <input type="search" aria-label="업체명 또는 지역 검색"
+          placeholder="업체명 또는 지역 검색" value={query}
           onChange={event => change(event.target.value)} />
       </form>
-      <div className="modes">
-        <button aria-pressed={ai} onClick={() => { change(""); setAi(true); }}>
-          <span className="text-orange-500">✦</span> AI 검색
-        </button>
-        <button aria-pressed={!ai} onClick={() => setAi(false)}>일반 검색</button>
-      </div>
-      {ai && <p role="status">AI 검색 준비 중 · 아래는 거리순 목록입니다.</p>}
       {status && <p role="status" className="mt-3 text-sm">{status}</p>}
       <ul className="mt-2 max-h-64 divide-y divide-surface-border overflow-auto">
         {(!quick ? results : Object.values(centers).map((point) => ({
