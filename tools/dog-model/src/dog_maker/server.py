@@ -440,6 +440,36 @@ async def read_early(body: Photo) -> Response:
     return Response(status_code=202)
 
 
+check_room = threading.BoundedSemaphore(MAX_EARLY)  # 한꺼번에 많이 오면 확인하지 않고 쓰게 한다
+
+
+@app.post("/check")
+def check(body: Photo) -> Response:
+    """고른 사진이 3D를 만들기에 좋은지 보고 문제를 하나만 답한다(photo_check). 괜찮으면 problem이 null이다.
+    강아지와 얼굴을 찾은 답은 만들 때 그대로 다시 쓴다. 답을 주는 동안 나머지도 뒤에서 미리 읽는다"""
+    photo = open_photo(body.imageUrl)
+    if photo is None:
+        return _fail(422, "bad_photo")
+    if not check_room.acquire(blocking=False):
+        return _fail(503, "busy")  # 화면은 확인하지 않고 그대로 쓴다
+    try:
+        if gpu and (answer := gpu.pass_on("/check", body.model_dump())):
+            return _pass(answer)
+        if not is_ready.is_set():
+            return _fail(503, "busy")
+        from .photo_check import problem_of
+
+        problem = problem_of(photo, body.angle)
+    except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
+        log.error("사진을 확인하지 못함: %s", type(error).__name__)
+        return _fail(500, "error")
+    finally:
+        check_room.release()
+    if problem != "no_dog" and early_room.acquire(blocking=False):
+        early.submit(_read_early, photo)
+    return JSONResponse({"problem": problem})
+
+
 @app.post("/sticker")
 async def sticker(body: LookRequest) -> Response:
     """3D를 만드는 동안 보여 줄, 강아지만 오려 낸 그림. 이미 읽은 사진이면 바로 나오고, 읽는 중이면 그 답을 같이 기다린다"""

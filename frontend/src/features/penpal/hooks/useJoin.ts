@@ -22,10 +22,14 @@ export function useJoin(dog: DogProfile, onJoined: (penpal: PenpalState) => void
 
   const missing = !photoUrl ? `${dog.name} 사진을 넣어 주세요.` : !isAdult ? "만 19세 이상인지 확인해 주세요." : null;
 
+  const advice = photos.advice.front;
+  // 강아지가 없는 사진만 막는다. 이 화면에는 "그래도 쓸게요" 버튼이 없어서, 나머지는 알리고 그대로 시작할 수 있게 둔다
+  const isPhotoBad = photos.isFrontChecking || Boolean(advice?.isBlocking && !advice.canUse);
+
   async function join() {
     setIsAsked(true);
     setFailure(null);
-    if (missing || photos.isLoading || isSaving) return;
+    if (missing || photos.isLoading || isSaving || isPhotoBad) return;
     setIsSaving(true);
     try {
       if (picked) {
@@ -47,8 +51,8 @@ export function useJoin(dog: DogProfile, onJoined: (penpal: PenpalState) => void
     setIsAdult,
     photoUrl,
     hasNewPhoto: picked !== null,
-    isPhotoLoading: photos.isLoading,
-    photoError: photos.errors.front,
+    isPhotoLoading: photos.isLoading || photos.isFrontChecking,
+    photoError: photos.errors.front ?? (advice?.isBlocking ? advice.text : undefined),
     pickPhoto: (file: File) => void photos.pick("front", file),
     isSaving,
     message: failure ?? (isAsked ? missing : null),

@@ -9,6 +9,7 @@ import type { PetPhotos } from "./usePetPhotos";
 export function PetPhotoSlots({ photos, tone }: { photos: PetPhotos; tone: PetPhotoTone }) {
   const mutedText = tone === "profile" ? "text-(--sub)" : "text-foreground-muted";
   const errorText = tone === "profile" ? "text-(--danger)" : "text-danger";
+  const keepButton = tone === "profile" ? "border-(--line)" : "border-surface-border text-foreground";
 
   return (
     <div className="@container text-left">
@@ -25,8 +26,9 @@ export function PetPhotoSlots({ photos, tone }: { photos: PetPhotos; tone: PetPh
             tone={tone}
             imageUrl={imageUrlOf(photos.images, angle)}
             isLoading={Boolean(photos.loading[angle])}
+            isChecking={Boolean(photos.checking[angle])}
             isLocked={photos.isLocked}
-            hasError={Boolean(photos.errors[angle])}
+            hasError={Boolean(photos.errors[angle] || photos.advice[angle]?.isBlocking)}
             onPick={(file) => photos.pick(angle, file)}
             onRemove={() => photos.remove(angle)}
           />
@@ -41,6 +43,34 @@ export function PetPhotoSlots({ photos, tone }: { photos: PetPhotos; tone: PetPh
               </p>
             ),
         )}
+        {PET_IMAGE_ANGLES.map(({ angle, label }) => {
+          const advice = photos.advice[angle];
+          return advice?.isBlocking && (
+            <p key={angle} className="mt-2">
+              {label}: {advice.text}
+              {advice.canUse && (
+                <button
+                  type="button"
+                  disabled={photos.isLocked}
+                  onClick={photos.keepFront}
+                  className={`ml-2 inline-flex min-h-8 cursor-pointer items-center rounded-full border bg-white px-3 text-[12px] font-bold disabled:opacity-60 ${keepButton}`}
+                >
+                  그래도 쓸게요
+                </button>
+              )}
+            </p>
+          );
+        })}
+      </div>
+      <div role="status" className={`text-[12.5px] leading-[1.5] ${mutedText}`}>
+        {PET_IMAGE_ANGLES.map(({ angle, label }) => {
+          const advice = photos.advice[angle];
+          return advice && !advice.isBlocking && (
+            <p key={angle} className="mt-2">
+              <b className="font-bold">{label}</b>: {advice.text}
+            </p>
+          );
+        })}
       </div>
     </div>
   );

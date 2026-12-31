@@ -73,10 +73,10 @@ export function PhotoFirstStep({ petName, photos, onBackToName, onConfirmPhoto }
         <button
           type="button"
           onClick={onConfirmPhoto}
-          disabled={photos.isLoading}
+          disabled={photos.isLoading || photos.isFrontChecking || photos.advice.front?.isBlocking}
           className="h-[46px] cursor-pointer rounded-full bg-brand px-6 text-[14px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60"
         >
-          {hasFront ? "이 사진으로 할게요" : "다음"}
+          {!hasFront ? "다음" : photos.isFrontChecking ? "사진을 확인하고 있어요" : "이 사진으로 할게요"}
         </button>
       </div>
     </div>
