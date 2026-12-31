@@ -95,3 +95,7 @@ class LetterRead(ApiModel):
     is_mine: bool
     body: str
     created_at: datetime
+
+
+class UnreadRead(ApiModel):
+    has_unread: bool
