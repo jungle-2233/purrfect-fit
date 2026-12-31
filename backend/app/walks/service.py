@@ -1,0 +1,313 @@
+from datetime import datetime, time, timedelta
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.notifications.service import create_notification
+from app.penpals.matching import now
+from app.penpals.models import UserBlock
+from app.penpals.views import read_dogs
+from app.pets.models import Pet
+from app.pets.service import KST
+from app.users.models import User
+from app.walks.models import Walk, WalkMember
+from app.walks.schemas import (
+    ConfirmedRead,
+    JoinInput,
+    MemberRead,
+    OpenInput,
+    Temper,
+    TemperInput,
+    WalkRead,
+    WalkState,
+)
+
+LAST_DAY = 7  # 며칠 뒤의 모임까지 열 수 있는지
+KEEP = timedelta(days=30)  # 끝나거나 취소된 모임을 확정됐던 사람에게 보여 주는 기간
+ENDS_AT = Walk.starts_at + func.make_interval(0, 0, 0, 0, 0, Walk.minutes)
+
+
+def get_state(db: Session, user_id: UUID, pet_id: UUID) -> WalkState:
+    pet = _my_pet(db, user_id, pet_id)
+    is_mine = _joined(user_id)
+    walks = db.scalars(
+        select(Walk)
+        .where(
+            or_(
+                and_(is_mine, func.coalesce(Walk.cancelled_at, ENDS_AT) > now() - KEEP),
+                and_(Walk.cancelled_at.is_(None), Walk.starts_at > now(), ~_has_blocked(user_id)),
+            )
+        )
+        .order_by(Walk.starts_at, Walk.id)
+    ).all()
+    return WalkState(
+        temper=Temper.model_validate(pet) if pet.walk_greeting else None,
+        walks=_read(db, user_id, walks),
+    )
+
+
+def save_temper(db: Session, user_id: UUID, data: TemperInput) -> WalkState:
+    pet = _my_pet(db, user_id, data.pet_id)
+    for key, value in data.model_dump(exclude={"pet_id"}).items():
+        setattr(pet, key, value)
+    db.commit()
+    return get_state(db, user_id, data.pet_id)
+
+
+def open_walk(db: Session, user_id: UUID, data: OpenInput) -> WalkState:
+    _lock_user(db, user_id)
+    pet = _my_pet(db, user_id, data.pet_id)
+    if saved := db.get(Walk, data.walk_id):  # 답을 못 받아 다시 보낸 요청
+        if saved.host_user_id != user_id:
+            raise HTTPException(409, "모임을 열지 못했어요. 다시 열어 주세요.")
+        return get_state(db, user_id, data.pet_id)
+
+    today = datetime.combine(now().astimezone(KST), time(), KST)
+    if not now() < data.starts_at < today + timedelta(days=LAST_DAY + 1):
+        raise HTTPException(409, "시작 시간을 다시 골라 주세요.")
+    unfinished = select(Walk.id).where(
+        Walk.host_user_id == user_id, Walk.cancelled_at.is_(None), ENDS_AT > now()
+    )
+    if db.scalar(unfinished.limit(1)):
+        raise HTTPException(409, "끝나지 않은 모임이 있어요.")
+    walk = Walk(
+        id=data.walk_id,
+        host_user_id=user_id,
+        **data.model_dump(exclude={"walk_id", "pet_id", "is_adult"}),
+    )
+    _check(db, user_id, walk, pet)
+    db.add(walk)
+    db.flush()
+    _add_member(db, walk, pet)
+    db.commit()
+    return get_state(db, user_id, data.pet_id)
+
+
+def join(db: Session, user_id: UUID, walk_id: UUID, data: JoinInput) -> WalkState:
+    _lock_user(db, user_id)
+    walk = _lock_walk(db, walk_id)
+    pet = _my_pet(db, user_id, data.pet_id)
+    if _find_member(db, walk_id, user_id):  # 답을 못 받아 다시 보낸 요청
+        return get_state(db, user_id, data.pet_id)
+    # 차단 때문에 숨긴 모임은 없는 모임과 똑같이 답한다
+    if db.scalar(select(Walk.id).where(Walk.id == walk_id, _has_blocked(user_id))):
+        raise _not_found()
+    _check_not_started(walk)
+    _check(db, user_id, walk, pet)
+    active = select(func.count()).where(
+        WalkMember.walk_id == walk_id, WalkMember.cancelled_at.is_(None)
+    )
+    if db.scalar(active) >= walk.capacity:
+        raise HTTPException(409, "자리가 다 찼어요.")
+    member = _add_member(db, walk, pet)
+    _notify_host(db, walk, member, "walk_joined", "산책 모임에 참가해요.")
+    db.commit()
+    return get_state(db, user_id, data.pet_id)
+
+
+def leave(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
+    walk = _lock_walk(db, walk_id)
+    member = _find_member(db, walk_id, user_id, is_active=False)
+    if member is None or walk.host_user_id == user_id:
+        raise _not_found()
+    if member.cancelled_at is None:
+        _check_not_started(walk)
+        member.cancelled_at = now()
+        _notify_host(db, walk, member, "walk_left", "산책 모임 참가를 취소했어요.")
+        db.commit()
+    return get_state(db, user_id, member.pet_id)
+
+
+def cancel(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
+    walk = _lock_walk(db, walk_id)
+    if walk.host_user_id != user_id:
+        raise _not_found()
+    if walk.cancelled_at is None:
+        _check_not_started(walk)
+        walk.cancelled_at = now()
+        day = walk.starts_at.astimezone(KST)
+        guests = select(WalkMember.user_id).where(
+            WalkMember.walk_id == walk_id,
+            WalkMember.user_id != user_id,
+            WalkMember.cancelled_at.is_(None),
+        )
+        for guest_id in db.scalars(guests).all():
+            create_notification(
+                db,
+                user_id=guest_id,
+                event_key=f"walk_cancelled:{walk_id}",
+                type="walk_cancelled",
+                message=f"{day.month}월 {day.day}일 산책 모임이 취소됐어요.",
+                link=_link(walk_id),
+            )
+        db.commit()
+    return get_state(db, user_id, _find_member(db, walk_id, user_id).pet_id)
+
+
+def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
+    rows = db.execute(
+        select(WalkMember, Pet.walk_greeting)
+        .join(Pet, Pet.id == WalkMember.pet_id)
+        .where(
+            WalkMember.walk_id.in_([walk.id for walk in walks]), WalkMember.cancelled_at.is_(None)
+        )
+        .order_by(WalkMember.created_at, WalkMember.id)
+    ).all()
+    dogs = read_dogs(db, {member.pet_id for member, _ in rows})
+    result = []
+    for walk in walks:
+        joined = [(member, greeting) for member, greeting in rows if member.walk_id == walk.id]
+        others = [
+            MemberRead(
+                name=dogs[member.pet_id].name,
+                image_url=dogs[member.pet_id].image_url,
+                weight_band_kg=dogs[member.pet_id].weight_band_kg,
+                walk_greeting=greeting,
+                is_host=member.user_id == walk.host_user_id,
+            )
+            for member, greeting in joined
+            if member.user_id != user_id
+        ]
+        is_mine = len(others) < len(joined)
+        ends_at = walk.starts_at + timedelta(minutes=walk.minutes)
+        result.append(
+            WalkRead(
+                walk_id=walk.id,
+                status="cancelled" if walk.cancelled_at else "open" if ends_at > now() else "ended",
+                role=None if not is_mine else "host" if walk.host_user_id == user_id else "guest",
+                starts_at=walk.starts_at,
+                pace=walk.pace,
+                minutes=walk.minutes,
+                capacity=walk.capacity,
+                weight_limit=walk.weight_limit,
+                allows_reactive=walk.allows_reactive,
+                dogs=[
+                    dog.model_dump(include={"weight_band_kg", "walk_greeting"}) for dog in others
+                ],
+                confirmed=ConfirmedRead(meeting_spot=walk.meeting_spot, members=others)
+                if is_mine
+                else None,
+            )
+        )
+    return result
+
+
+def _joined(user_id: UUID) -> ColumnElement[bool]:
+    return (
+        select(WalkMember.id)
+        .where(
+            WalkMember.walk_id == Walk.id,
+            WalkMember.user_id == user_id,
+            WalkMember.cancelled_at.is_(None),
+        )
+        .exists()
+    )
+
+
+def _has_blocked(user_id: UUID) -> ColumnElement[bool]:
+    """나를 차단했거나 내가 차단한 사람이 참가하는 모임인지."""
+    other = WalkMember.user_id
+    return (
+        select(WalkMember.id)
+        .join(
+            UserBlock,
+            or_(
+                and_(UserBlock.blocker_user_id == user_id, UserBlock.blocked_user_id == other),
+                and_(UserBlock.blocker_user_id == other, UserBlock.blocked_user_id == user_id),
+            ),
+        )
+        .where(WalkMember.walk_id == Walk.id, WalkMember.cancelled_at.is_(None))
+        .exists()
+    )
+
+
+def _lock_user(db: Session, user_id: UUID) -> None:
+    """한 사람이 동시에 여러 모임을 열거나 신청해도 하나씩 처리한다.
+
+    key_share가 없으면 서로의 모임에 동시에 신청한 두 사람이 상대의 알림을 저장하다 멈춘다.
+    """
+    db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
+def _lock_walk(db: Session, walk_id: UUID) -> Walk:
+    walk = db.get(Walk, walk_id, with_for_update=True)
+    if walk is None:
+        raise _not_found()
+    return walk
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(404, "모임을 찾을 수 없어요.")
+
+
+def _my_pet(db: Session, user_id: UUID, pet_id: UUID) -> Pet:
+    pet = db.scalar(select(Pet).where(Pet.id == pet_id, Pet.user_id == user_id))
+    if pet is None:
+        raise HTTPException(404, "강아지를 찾을 수 없습니다.")
+    return pet
+
+
+def _find_member(
+    db: Session, walk_id: UUID, user_id: UUID, *, is_active: bool = True
+) -> WalkMember | None:
+    """is_active가 False면 취소한 참가도 찾는다. 참가 중인 것, 최근에 취소한 것 차례로 고른다."""
+    query = select(WalkMember).where(WalkMember.walk_id == walk_id, WalkMember.user_id == user_id)
+    if is_active:
+        query = query.where(WalkMember.cancelled_at.is_(None))
+    return db.scalar(query.order_by(WalkMember.cancelled_at.desc().nulls_first()).limit(1))
+
+
+def _check_not_started(walk: Walk) -> None:
+    if walk.cancelled_at or walk.starts_at <= now():
+        raise HTTPException(409, "이미 시작했거나 취소된 모임이에요.")
+
+
+def _check(db: Session, user_id: UUID, walk: Walk, pet: Pet) -> None:
+    """모임장과 참가자가 함께 지키는 조건: 성향 입력, 겹치지 않는 시간, 체중, 입질과 달려듦."""
+    if pet.walk_greeting is None:
+        raise HTTPException(409, "산책 성향을 먼저 알려 주세요.")
+    overlapping = select(Walk.id).where(
+        _joined(user_id),
+        Walk.cancelled_at.is_(None),
+        Walk.starts_at < walk.starts_at + timedelta(minutes=walk.minutes),
+        ENDS_AT > walk.starts_at,
+    )
+    if db.scalar(overlapping.limit(1)):
+        raise HTTPException(409, "같은 시간에 참가하는 모임이 있어요.")
+    if walk.weight_limit != "any" and pet.weight_kg is None:
+        raise HTTPException(409, "몸무게를 먼저 등록해 주세요.")
+    fits = {
+        "any": lambda kg: True,
+        "up_to_5": lambda kg: kg <= 5,
+        "up_to_10": lambda kg: kg <= 10,
+        "from_10": lambda kg: kg >= 10,
+    }[walk.weight_limit](pet.weight_kg)
+    is_reactive = pet.walk_bite == "yes" or pet.walk_greeting == "reactive"
+    if not fits or (is_reactive and not walk.allows_reactive):
+        raise HTTPException(409, "우리 아이와 조건이 맞지 않는 모임이에요.")
+
+
+def _add_member(db: Session, walk: Walk, pet: Pet) -> WalkMember:
+    member = WalkMember(
+        walk_id=walk.id, user_id=pet.user_id, pet_id=pet.id, adult_confirmed_at=now()
+    )
+    db.add(member)
+    db.flush()
+    return member
+
+
+def _notify_host(db: Session, walk: Walk, member: WalkMember, type: str, message: str) -> None:
+    create_notification(
+        db,
+        user_id=walk.host_user_id,
+        event_key=f"{type}:{member.id}",
+        type=type,
+        message=f"{db.get_one(Pet, member.pet_id).name} 보호자가 {message}",
+        link=_link(walk.id),
+    )
+
+
+def _link(walk_id: UUID) -> str:
+    return f"/walk?view=field&walkId={walk_id}"

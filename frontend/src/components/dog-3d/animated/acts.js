@@ -5,21 +5,21 @@
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
-const TAU = Math.PI * 2;
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
 /** a에서 b까지 켜졌다가 c에서 d까지 꺼진다 */
 const during = (a, b, c, d, t) => step(a, b, t) * (1 - step(c, d, t));
 
 export const FEET = ['fL', 'fR', 'hL', 'hR'];
 
-/** 서 있는 자세에서 달라지는 만큼. 매 장면 비우고 다시 채운다 */
+/** 서 있는 자세에서 달라지는 만큼. 매 장면 비우고 다시 채운다. legs = 다리 길이(보통 강아지가 1). 다리가 짧으면 낮게 뛰고 얕게 웅크린다 */
 export class Pose {
-  constructor() { this.feet = Object.fromEntries(FEET.map(f => [f, { x: 0, y: 0, z: 0, tilt: 0, toe: 0, reach: 0, up: 0, ahead: 0 }])); this.turns = {}; this.reset(); }
+  constructor() { this.legs = 1; this.feet = Object.fromEntries(FEET.map(f => [f, { x: 0, y: 0, z: 0, tilt: 0, toe: 0, reach: 0, up: 0, ahead: 0 }])); this.turns = {}; this.reset(); }
   reset() {
     this.y = this.z = this.x = 0;       // 몸통을 옮기는 거리
     this.sit = 0;                       // 앉은 정도
     this.rear = 0;                      // 뒷발로 일어선 정도. 앞발은 feet의 reach(0~1)만큼 어깨에서 [위, 앞]으로 다리 길이의 up, ahead배 뻗는다
     this.lift = 0;                      // 네 발까지 함께 뜬 높이
-    this.jaw = 0; this.tongue = 0; this.lids = 0; this.smile = 0; this.flap = [0, 0]; this.whip = 0; this.scratch = 0; this.curl = null; this.pant = 0; this.spin = 0; this.excited = 0; this.tuck = 0; this.scratchAt = 0; this.calm = 1;
+    this.jaw = 0; this.tongue = 0; this.lids = 0; this.smile = 0; this.flap = [0, 0]; this.whip = 0; this.scratch = 0; this.curl = null; this.pant = 0; this.spin = 0; this.excited = 0; this.tuck = 0; this.scratchAt = 0; this.calm = 1; this.stream = 0;
     for (const f of FEET) Object.assign(this.feet[f], { x: 0, y: 0, z: 0, tilt: 0, toe: 0, reach: 0, up: 0, ahead: 0 });
     for (const n in this.turns) this.turns[n].fill(0);
   }
@@ -29,8 +29,8 @@ export class Pose {
 
 /** 하품: 고개를 들며 입을 크게 벌리고 눈을 감는다. 끝나면 입맛을 한 번 다신다 */
 function yawn(P, t) {
-  const open = during(0.35, 1.15, 1.95, 2.3, t), k = during(0, 0.7, 2.0, 2.7, t), tremble = open * Math.sin(t * 38) * 0.35, smack = during(2.5, 2.62, 2.66, 2.8, t) + during(2.86, 2.96, 3.0, 3.12, t);
-  P.turn('neck1', -5 * k); P.turn('neck2', -8 * k); P.turn('head', -13 * k + tremble, 0, 5 * k); P.turn('chest', -2 * k);
+  const open = during(0.35, 1.15, 1.95, 2.3, t), k = during(0, 0.7, 2.0, 2.7, t), smack = during(2.5, 2.62, 2.66, 2.8, t) + during(2.86, 2.96, 3.0, 3.12, t);
+  P.turn('neck1', -5 * k); P.turn('neck2', -8 * k); P.turn('head', -13 * k, 0, 5 * k); P.turn('chest', -2 * k);
   P.jaw += 27 * open + 7 * smack; P.tongue += 0.7 * during(0.7, 1.2, 1.8, 2.15, t); P.lids += during(0.3, 0.8, 2.1, 2.5, t);
   P.y -= 0.006 * k; P.z -= 0.008 * k; P.flap[0] += -10 * k; P.flap[1] += -10 * k; P.calm *= 1 - 0.7 * k;
 }
@@ -50,34 +50,44 @@ function shake(P, t) {
 function scratch(P, t) {
   const sit = during(0, 0.75, 4.1, 4.8, t), up = during(0.85, 1.35, 3.45, 3.9, t), go = during(1.3, 1.5, 3.2, 3.5, t), beat = Math.sin(TAU * 5.6 * t);
   P.sit = Math.max(P.sit, sit); P.scratch = up; P.scratchAt = go * beat;
-  P.turn('neck1', 4 * up, 10 * up, -8 * up); P.turn('neck2', 5 * up, 12 * up, -12 * up + go * beat * 1.2); P.turn('head', 6 * up + go * beat * 1.6, 6 * up, -17 * up + go * beat * 2);
-  P.turn('chest', 0, 7 * up, 0); P.turn('spine', 0, 7 * up, 5 * up); P.turn('pelvis', 0, 4 * up, 7 * up + go * beat * 0.8);
+  P.turn('neck1', 5 * up, 14 * up, -11 * up); P.turn('neck2', 4 * up, 14 * up, -14 * up + go * beat * 1.2); P.turn('head', 4 * up + go * beat * 1.6, 6 * up, -17 * up + go * beat * 2);
+  P.turn('chest', 0, 8 * up, -3 * up); P.turn('spine', 0, 7 * up, 3 * up); P.turn('pelvis', 0, 2 * up, 7 * up); P.x -= 0.010 * up;
   P.lids += 0.8 * up; P.jaw += 4 * go; P.calm *= 1 - 0.8 * sit; P.flap[0] += 6 * go * beat;
 }
 
-/** 한 번 뛰는 모양. u = 0~1 */
-function hop(P, u, high) {
-  const crouch = u < 0.3 ? Math.sin(Math.PI * step(0, 0.3, u) * 0.5) * (1 - step(0.2, 0.32, u)) : during(0.84, 0.92, 0.92, 1, u), a = clamp((u - 0.28) / 0.6), air = u > 0.28 && u < 0.88 ? 4 * a * (1 - a) : 0;
-  P.lift += high * air; P.y -= 0.036 * crouch; const nose = air > 0 ? mix(-13, 9, a) * Math.min(1, air * 2) : 0;
-  P.turn('pelvis', nose); P.turn('neck1', -nose * 0.4 - 4 * crouch); P.turn('head', -nose * 0.5 - 4 * crouch);
-  P.eachFoot((q, front) => { q.y += (front ? 0.022 : 0.012) * air; q.z += (front ? 0.012 : -0.018) * air; q.tilt += (front ? 46 : 34) * air; q.toe += (front ? 60 : 50) * air; });
-  P.flap[0] += 26 * (u > 0.5 ? air : -air * 0.4); P.flap[1] += 26 * (u > 0.5 ? air : -air * 0.4);
+/**
+ * 제자리에서 여러 번 뛰는 박자. 땅에 닿을 때 몸이 내려앉는 빠르기를 떨어지던 빠르기에 맞춰, 뛸 때마다 몸이 덜컥거리지 않는다.
+ * air = 발까지 뜬 정도(0~1), dip = 다리를 굽힌 정도(0~1), rise = 오르는 빠르기(1)에서 내리는 빠르기(-1), turned = 뜬 동안만 늘어나는 뛴 횟수
+ */
+const READY = 0.16, SETTLE = 0.28; // 처음 웅크리는 시간과 마지막에 다시 서는 시간(초)
+function bounce(t, hops, up, down) {
+  const k = t - READY - down / 2, period = up + down, n = Math.floor(k / period), u = k - Math.max(0, n) * period;
+  if (t < READY) return { air: 0, dip: step(0, READY, t), rise: 0, turned: 0 };
+  if (k < 0) { const g = (t - READY) / down * Math.PI; return { air: 0, dip: Math.cos(g), rise: Math.sin(g), turned: 0 }; }
+  if (n < hops && u < up) { const a = u / up; return { air: 4 * a * (1 - a), dip: 0, rise: 1 - 2 * a, turned: n + step(0, 1, a) }; }
+  const last = k - hops * period + down, g = (n < hops - 1 ? u - up : last) / down;
+  if (n < hops - 1 || g < 0.5) return { air: 0, dip: Math.sin(Math.PI * g), rise: -Math.cos(Math.PI * g), turned: Math.min(n + 1, hops) };
+  return { air: 0, dip: 1 - step(0, SETTLE, last - down / 2), rise: 0, turned: hops };
 }
+/** high만큼 뛸 때, 땅에 닿은 시간 동안 다리를 굽히는 깊이 */
+const depth = (high, up, down) => 4 * high * down / (Math.PI * up);
 
 /** 반가워서 사람에게 매달리려는 듯 앞발을 높이 들고 뒷발로 껑충껑충 뛴다. 두 번 뛰고 내려왔다가 다시 일어나 세 번 뛴다 */
-const HOP = 0.44, UPS = [[0.26, 2], [1.86, 3]];   // [일어나는 때, 뛰는 횟수]
+const SLANT = 32;                                 // 정면으로 서면 사람처럼 보여서 몸은 이만큼(도) 비스듬히 두고 고개만 돌린다
+const UPS = [[0, 2], [1.55, 3]], JOY = [0.30, 0.22]; // [시작하는 때, 뛰는 횟수], [떠 있는 시간, 땅에 닿은 시간]
 function joy(P, t, toward, facing) {
-  const face = during(0, 0.35, 3.5, 4.0, t), glee = during(0, 0.2, 3.5, 3.9, t); let rear = 0, air = 0, crouch = during(0, 0.16, 0.20, 0.40, t), side = 0;
+  const face = during(0, 0.35, 3.5, 4.0, t), glee = during(0, 0.2, 3.5, 3.9, t), [up, down] = JOY; let rear = 0, air = 0, dip = 0, side = 0;
   for (const [from, hops] of UPS) {
-    const end = from + 0.12 + hops * HOP; rear += during(from, from + 0.30, end, end + 0.30, t); crouch += during(from - 0.16, from - 0.04, from, from + 0.18, t) * 0.8 + during(end + 0.18, end + 0.30, end + 0.34, end + 0.50, t) * 0.7;
-    const n = Math.floor((t - from - 0.06) / HOP), u = (t - from - 0.06) / HOP - n; if (n >= 0 && n < hops) { const a = clamp((u - 0.12) / 0.62); air = 4 * a * (1 - a); side = (n % 2 ? 1 : -1) * Math.sin(Math.PI * u); crouch += 0.55 * during(0.70, 0.84, 0.90, 1, u); }
+    const at = t - from, land = READY + hops * (up + down); if (at < 0) continue;
+    const b = bounce(at, hops, up, down); air += b.air; dip += b.dip; rear += during(READY - 0.02, READY + 0.34, land - 0.02, land + 0.32, at); side += b.air * (Math.floor(b.turned) % 2 ? 1 : -1);
   }
-  P.rear = Math.min(1, rear); P.lift += 0.068 * air * P.rear; P.y -= 0.036 * crouch; P.spin = facing / TAU * 0.72 * face; P.turn('pelvis', 5 * crouch * (1 - P.rear) - 4 * air, 0, 4 * side); P.turn('head', -3 * crouch, 0, -7 * side); P.turn('neck1', 5 * crouch * P.rear - 4 * air);
-  const beat = TAU * 2.6 * t; P.eachFoot((q, front, s) => {   // 앞발은 번갈아 위로 뻗었다가 끌어내린다
-    if (front) { const w = Math.sin(beat + (s > 0 ? 0 : Math.PI * 0.8)), v = Math.cos(beat + (s > 0 ? 0 : Math.PI * 0.8)); q.reach = P.rear; q.up = 0.10 + 0.30 * w + 0.12 * air; q.ahead = 0.70 + 0.10 * v; q.tilt += (-34 - 30 * w) * P.rear; q.toe += (-20 - 34 * w) * P.rear; }
-    else { q.z += 0.030 * P.rear; q.x += 0.006 * s * P.rear; q.y += 0.006 * air * P.rear; q.tilt += (10 + 24 * air) * P.rear; q.toe += 40 * air * P.rear; }
+  const high = 0.056 * P.legs; P.rear = rear; P.lift += high * air; P.y -= mix(0.030 * P.legs, depth(high, up, down), rear) * dip; P.spin = (facing - SLANT * toward * D2R) / TAU * face; const gaze = SLANT * toward * face;
+  P.turn('pelvis', 5 * dip * (1 - rear) - 4 * air, 0, 3 * side); P.turn('spine', 5 * dip * rear); P.turn('neck1', 3 * air, 0.25 * gaze); P.turn('neck2', 0, 0.30 * gaze); P.turn('head', 2 * air - 3 * dip, 0.40 * gaze, -5 * side);
+  const beat = TAU * 2.3 * t; P.eachFoot((q, front, s) => {   // 앞발은 두 발을 함께 들고 번갈아 허우적거린다. 손목은 늘어뜨려 발등이 보인다
+    if (front) { const w = Math.sin(beat + (s > 0 ? 0 : Math.PI * 0.8)), v = Math.cos(beat + (s > 0 ? 0 : Math.PI * 0.8)); q.reach = rear; q.up = 0.07 + 0.12 * w + 0.03 * air; q.ahead = 0.70 + 0.09 * v; q.tilt += (-16 - 16 * w) * rear; q.toe += (26 - 16 * w) * rear; }
+    else { q.x += 0.012 * s * rear; q.y += 0.012 * air * rear; q.z -= 0.008 * air * rear; q.tilt += (-22 + 20 * air) * rear; q.toe += 34 * air * rear; }
   });
-  P.jaw += 15 * glee; P.tongue += 0.85 * glee; P.excited = glee; P.flap[0] += (20 * air - 10 * crouch) * P.rear; P.flap[1] += (20 * air - 10 * crouch) * P.rear;
+  P.jaw += 15 * glee; P.tongue += 0.85 * glee; P.excited = glee; P.flap[0] += (16 * air - 8 * dip) * rear; P.flap[1] += (16 * air - 8 * dip) * rear;
 }
 
 /** 코 핥기: 혀를 내밀어 코 쪽으로 말아 올린다. 두 번 */
@@ -90,14 +100,16 @@ function nose(P, t) {
 export function pant(P, t, k) {
   const fast = 0.75 + 0.25 * Math.sin(t * 0.9), beat = Math.sin(TAU * 2.9 * t + 1.2 * Math.sin(t * 0.8));
   P.jaw += (15 + 3.4 * beat * fast) * k; P.tongue = Math.max(P.tongue, (0.86 + 0.10 * beat * fast) * step(0.35, 1, k)); if (P.curl === null) P.curl = 0;
-  P.pant = k; P.y += 0.0009 * beat * k; P.turn('head', -2.5 * k + 0.7 * beat * k); P.turn('chest', 0.35 * beat * k);
+  P.pant = k; P.y += 0.0006 * beat * k; P.turn('head', -2.5 * k + 0.45 * beat * k); P.turn('chest', 0.25 * beat * k);
 }
 
-/** 옷이 잘 맞을 때: 폴짝거리며 제자리에서 한 바퀴 돈다 */
+/** 옷이 잘 맞을 때: 폴짝폴짝 네 번 뛰며 제자리에서 한 바퀴 돈다. 발이 땅에 닿은 동안에는 돌지 않는다 */
+const TURNS = 4, SPIN = [0.27, 0.19];
 function spin(P, t) {
-  const n = Math.floor(t / 0.36), u = t / 0.36 - n, k = during(0, 0.2, 1.9, 2.3, t);
-  if (n < 5) hop(P, u, 0.045); P.spin = step(0.1, 1.8, t); P.turn('neck1', -4 * k, 12 * during(0.1, 0.5, 1.3, 1.8, t)); P.turn('spine', 0, 9 * during(0.1, 0.5, 1.3, 1.8, t));
-  P.jaw += 15 * k; P.tongue += 0.8 * k; P.excited = k;
+  const { air, dip, rise, turned } = bounce(t, TURNS, ...SPIN), high = 0.045 * P.legs, k = during(0, 0.2, 2.0, 2.4, t), ahead = during(0.1, 0.35, 1.6, 2.0, t);
+  P.lift += high * air; P.y -= depth(high, ...SPIN) * dip; P.spin = turned / TURNS; P.turn('pelvis', -8 * rise); P.turn('spine', 2 * dip, 7 * ahead); P.turn('neck1', 3 * rise - 4 * k, 10 * ahead); P.turn('head', 4 * rise - 3 * dip);
+  P.eachFoot((q, front) => { q.y += (front ? 0.020 : 0.010) * air; q.z += (front ? 0.010 : -0.014) * air; q.tilt += (front ? 42 : 28) * air; q.toe += (front ? 52 : 42) * air; });
+  P.jaw += 15 * k; P.tongue += 0.8 * k; P.excited = k; const flap = 14 * air - 9 * rise * (1 - dip); P.flap[0] += flap; P.flap[1] += flap;
 }
 
 /** 옷이 작을 때: 낑낑대며 몸을 비틀고 제 몸을 돌아본다 */
@@ -136,7 +148,7 @@ function puzzled(P, t, toward) {
 /** 눈 깜빡임 */
 export const blink = t => [[4.3, 2.1], [11.7, 7.4]].reduce((sum, [every, at]) => { const u = (t % every - at) / 0.055; return sum + Math.exp(-u * u); }, 0);
 
-export const ACTS = { yawn: { run: yawn, seconds: 3.2 }, shake: { run: shake, seconds: 2.1 }, scratch: { run: scratch, seconds: 4.8 }, nose: { run: nose, seconds: 1.6 }, joy: { run: joy, seconds: 4.0 }, spin: { run: spin, seconds: 2.3 }, wriggle: { run: wriggle, seconds: 3.1 }, loose: { run: loose, seconds: 3.2 }, refuse: { run: refuse, seconds: 3.1 }, sniff: { run: sniff, seconds: 3.2 }, puzzled: { run: puzzled, seconds: 2.9 } };
+export const ACTS = { yawn: { run: yawn, seconds: 3.2 }, shake: { run: shake, seconds: 2.1 }, scratch: { run: scratch, seconds: 4.8 }, nose: { run: nose, seconds: 1.6 }, joy: { run: joy, seconds: 4.0 }, spin: { run: spin, seconds: 2.4 }, wriggle: { run: wriggle, seconds: 3.1 }, loose: { run: loose, seconds: 3.2 }, refuse: { run: refuse, seconds: 3.1 }, sniff: { run: sniff, seconds: 3.2 }, puzzled: { run: puzzled, seconds: 2.9 } };
 /** 이 몸짓을 하는 동안은 헥헥거리지 않는다 */
 export const QUIET = new Set(['yawn', 'shake', 'scratch', 'nose', 'joy', 'spin', 'wriggle', 'loose', 'refuse', 'sniff', 'puzzled']);
 export { during, step, mix, clamp };

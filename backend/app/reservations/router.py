@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
 
-from app.auth.dependencies import ensure_allowed_origin
+from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
 from app.core.db import DbSession
 from app.reservations import history, service
 from app.reservations.schemas import (
@@ -10,6 +10,8 @@ from app.reservations.schemas import (
     ReservationDetail,
     ReservationRead,
     ReservationSummary,
+    SellerStatusRead,
+    SellerStatusUpdate,
 )
 from app.users.service import CurrentUserId
 
@@ -48,3 +50,15 @@ def cancel_reservation(
     reservation_id: UUID, db: DbSession, user_id: CurrentUserId
 ) -> ReservationDetail:
     return history.cancel_reservation(db, user_id, reservation_id)
+
+
+seller_router = APIRouter(
+    prefix="/seller/reservations", tags=["예약"], dependencies=[Depends(ensure_allowed_origin)]
+)
+
+
+@seller_router.patch("/{reservation_id}/status")
+def change_status(
+    reservation_id: UUID, data: SellerStatusUpdate, db: DbSession, user: CurrentUserStrict
+) -> SellerStatusRead:
+    return service.change_status(db, user.user_id, reservation_id, data)
