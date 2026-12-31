@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
+from http.client import HTTPException
 from time import monotonic
 from typing import Literal
 from urllib.parse import urlencode
@@ -81,7 +82,8 @@ def _fetch() -> Weather:
 async def _refresh() -> None:
     try:
         kept.weather = await asyncio.to_thread(_fetch)
-    except (OSError, ValueError, KeyError, TypeError) as error:  # 연결 실패, 모르는 답
+    # 연결 실패, 중간에 끊긴 답, 모르는 답
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
         logger.warning("날씨를 받지 못했다: %r", error)
         if monotonic() - kept.got_at > TOO_OLD:
             kept.weather = None

@@ -2,6 +2,7 @@
 
 import io
 import json
+from http.client import BadStatusLine, IncompleteRead
 from urllib.error import URLError
 
 import pytest
@@ -61,6 +62,22 @@ def test_failure_keeps_recent_weather_then_gives_none(client, sky):
     sky.code = 71
     sky.now += weather.RETRY
     assert client.get(URL).json()["weather"]["sky"] == "snow"
+
+
+@pytest.mark.parametrize("error", [IncompleteRead(b"{"), BadStatusLine("?")])
+def test_broken_reply_is_a_failure_too(client, sky, monkeypatch, error):
+    client.get(URL)
+    sky.now += weather.KEEP
+
+    def broken(url, timeout):
+        sky.calls += 1
+        raise error
+
+    monkeypatch.setattr(weather, "urlopen", broken)
+    for _ in range(2):  # 마지막 날씨를 쓰고, 바로 다시 받지 않는다
+        reply = client.get(URL)
+        assert reply.status_code == 200 and reply.json()["weather"]["sky"] == "rain"
+    assert sky.calls == 2
 
 
 def test_unknown_code_is_not_guessed(client, sky):
