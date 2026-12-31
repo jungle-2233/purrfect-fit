@@ -1,5 +1,5 @@
-import { PhotoFeed } from "@/features/community/components/PhotoFeed";
+import { CommunityHome } from "@/features/community/components/CommunityHome";
 
 export default function CommunityPage() {
-  return <PhotoFeed />;
+  return <CommunityHome />;
 }
