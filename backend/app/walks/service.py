@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from uuid import UUID
 
@@ -155,27 +156,39 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
         )
         .order_by(WalkMember.created_at, WalkMember.id)
     ).all()
-    dogs = read_dogs(db, {member.pet_id for member, _ in rows})
+    # 3D 번호를 알면 누구나 파일을 받으므로, 내가 확정됐고 끝나지 않은 모임의 강아지만 넣는다
+    open_ids = {walk.id for walk in walks if _is_open(walk)} & {
+        member.walk_id for member, _ in rows if member.user_id == user_id
+    }
+    dogs = read_dogs(
+        db,
+        {member.pet_id for member, _ in rows},
+        model_pet_ids={member.pet_id for member, _ in rows if member.walk_id in open_ids},
+    )
     result = []
     for walk in walks:
         joined = [(member, greeting) for member, greeting in rows if member.walk_id == walk.id]
         others = [
             MemberRead(
+                member_id=member.id,
                 name=dogs[member.pet_id].name,
                 image_url=dogs[member.pet_id].image_url,
                 weight_band_kg=dogs[member.pet_id].weight_band_kg,
                 walk_greeting=greeting,
                 is_host=member.user_id == walk.host_user_id,
+                # 다른 열린 모임에서 만난 강아지여도, 이 모임이 끝났으면 넣지 않는다
+                custom_model_id=dogs[member.pet_id].custom_model_id
+                if walk.id in open_ids
+                else None,
             )
             for member, greeting in joined
             if member.user_id != user_id
         ]
         is_mine = len(others) < len(joined)
-        ends_at = walk.starts_at + timedelta(minutes=walk.minutes)
         result.append(
             WalkRead(
                 walk_id=walk.id,
-                status="cancelled" if walk.cancelled_at else "open" if ends_at > now() else "ended",
+                status="cancelled" if walk.cancelled_at else "open" if _is_open(walk) else "ended",
                 role=None if not is_mine else "host" if walk.host_user_id == user_id else "guest",
                 starts_at=walk.starts_at,
                 pace=walk.pace,
@@ -194,6 +207,34 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
     return result
 
 
+@dataclass(frozen=True)
+class Seat:
+    """들판에 들어갈 수 있는 참가자."""
+
+    member_id: UUID
+    blocked: frozenset[UUID]  # 나를 차단했거나 내가 차단한 참가자. 서로의 채팅을 보내지 않는다
+
+
+def find_seat(db: Session, user_id: UUID, walk_id: UUID) -> Seat | None:
+    """끝나지 않은 모임에 확정된 사람만 들판에서 실시간으로 만난다. 아니면 None."""
+    walk = db.get(Walk, walk_id)
+    if walk is None or not _is_open(walk):
+        return None
+    member = _find_member(db, walk_id, user_id)
+    if member is None:
+        return None
+    blocked = db.scalars(
+        select(WalkMember.id)
+        .join(UserBlock, _is_block_between(user_id, WalkMember.user_id))
+        .where(WalkMember.walk_id == walk_id)
+    )
+    return Seat(member_id=member.id, blocked=frozenset(blocked))
+
+
+def _is_open(walk: Walk) -> bool:
+    return not walk.cancelled_at and walk.starts_at + timedelta(minutes=walk.minutes) > now()
+
+
 def _joined(user_id: UUID) -> ColumnElement[bool]:
     return (
         select(WalkMember.id)
@@ -208,18 +249,18 @@ def _joined(user_id: UUID) -> ColumnElement[bool]:
 
 def _has_blocked(user_id: UUID) -> ColumnElement[bool]:
     """나를 차단했거나 내가 차단한 사람이 참가하는 모임인지."""
-    other = WalkMember.user_id
     return (
         select(WalkMember.id)
-        .join(
-            UserBlock,
-            or_(
-                and_(UserBlock.blocker_user_id == user_id, UserBlock.blocked_user_id == other),
-                and_(UserBlock.blocker_user_id == other, UserBlock.blocked_user_id == user_id),
-            ),
-        )
+        .join(UserBlock, _is_block_between(user_id, WalkMember.user_id))
         .where(WalkMember.walk_id == Walk.id, WalkMember.cancelled_at.is_(None))
         .exists()
+    )
+
+
+def _is_block_between(user_id: UUID, other: ColumnElement[UUID]) -> ColumnElement[bool]:
+    return or_(
+        and_(UserBlock.blocker_user_id == user_id, UserBlock.blocked_user_id == other),
+        and_(UserBlock.blocker_user_id == other, UserBlock.blocked_user_id == user_id),
     )
 
 
