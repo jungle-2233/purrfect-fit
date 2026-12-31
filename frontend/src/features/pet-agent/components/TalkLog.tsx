@@ -38,6 +38,8 @@ export function TalkLog({ chat, turn, facts, needsLogin, approvalNotice, onReply
   const reply = useRef<HTMLDivElement>(null);
   const replies = turn.status === "answered" && turn.answer.status === "clarification"
     ? turn.answer.quickReplies ?? [] : [];
+  const currentApprovalNotice = turn.status === "restored" || (turn.status === "answered" && turn.answer.replacement?.approved)
+    ? approvalNotice : undefined;
   const showCurrentStock = chat.panel?.replacementUnavailable && (
     turn.status === "restored" || (turn.status === "answered" && turn.answer.replacement && !turn.answer.replacement.approved)
   );
@@ -86,7 +88,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, approvalNotice, onReply
           ) : <ReplyText key={index} text={message.text} isPast />)}
           {turn.text && <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>}
           {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : (
-            <ReplyText ref={reply} text={approvalNotice ?? replyOf(turn)} isPast={Boolean(showCurrentStock)} />
+            <ReplyText ref={reply} text={currentApprovalNotice ?? replyOf(turn)} isPast={Boolean(showCurrentStock)} />
           )}
           {showCurrentStock && <p role="status" className="text-[14px] text-warn">
             {currentCards?.length
