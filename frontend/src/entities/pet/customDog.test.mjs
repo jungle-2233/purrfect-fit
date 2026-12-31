@@ -11,6 +11,7 @@ registerHooks({
   },
 });
 const { addWeightEarly, findCustomDogUrl, makeCustomDogEarly, openCustomDog, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { lineText } = await import("./dogLine.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
@@ -316,6 +317,106 @@ test("저장할 때 서버가 꺼져 있으면 화면을 열 때 다시 맡긴�
   await pass();
   assert.equal(saved().id, "abc");
   warn.mock.restore();
+});
+
+test("줄에서 기다리는 자리를 알려 주고, 줄이 길면 3초마다 묻고, 오래 걸려도 끝까지 기다린다", async () => {
+  const lines = [];
+  server.get = [[200, { status: "waiting", ahead: 40, waitSeconds: 160 }]];
+  const stop = watchCustomDog(dogOf(), () => {}, () => {}, () => assert.fail("줄에 있는데 그만둠"), (line) => lines.push(line));
+  await pass(7);
+  assert.equal(calls.filter((call) => call.startsWith("GET")).length, 3);
+  assert.deepEqual(lines[0], { ahead: 40, waitSeconds: 160 });
+  const began = Date.now();
+  for (const [minutes, ahead] of [[10, 30], [20, 20], [30, 10], [40, 6]]) {
+    server.get = [[200, { status: "waiting", ahead, waitSeconds: ahead * 4 }]];
+    await pass(3);
+    mock.method(Date, "now", () => began + minutes * 60_000);
+    await pass(3);
+  }
+  server.get = [[200, { status: "working" }]];
+  await pass(6);
+  assert.equal(lines.at(-1), null);
+  Date.now.mock.restore();
+  stop();
+});
+
+for (const stuck of [{ status: "working", step: "face" }, { status: "waiting", ahead: 40, waitSeconds: 160 }]) {
+  test(`서버가 멈춰 15분 동안 그대로면(${stuck.status}) 그만둔다`, async () => {
+    let ends = 0;
+    server.get = [[200, stuck]];
+    watchCustomDog(dogOf(), () => {}, () => {}, () => ends++);
+    await pass(4);
+    const began = Date.now();
+    mock.method(Date, "now", () => began + 14 * 60_000);
+    await pass(4);
+    assert.equal(ends, 0);
+    mock.method(Date, "now", () => began + 16 * 60_000);
+    await pass(4);
+    assert.equal(ends, 1);
+    Date.now.mock.restore();
+  });
+}
+
+test("줄이 꽉 찬 동안에는 다시 보내는 간격을 1분까지 늘리고, 1시간쯤 뒤에는 그만둔다", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  let ends = 0;
+  server.post = [503, {}];
+  watchCustomDog(dogOf(), () => {}, () => {}, () => ends++);
+  const sentBy = [];
+  for (const seconds of [4, 6, 10, 20, 40, 60, 60]) {
+    await pass(seconds);
+    sentBy.push(posts());
+  }
+  assert.deepEqual(sentBy, [1, 2, 3, 4, 5, 6, 7]); // 5, 15, 35, 75, 135, 195초
+  assert.equal(ends, 0);
+  await pass(60 * 60);
+  assert.deepEqual([posts(), ends], [60, 1]);
+  warn.mock.restore();
+});
+
+test("전에 만든 3D를 보여주는 동안 줄이 꽉 찼으면 그 파일을 또 받지 않는다", async () => {
+  localStorage.setItem("custom-dog:kong", JSON.stringify({ id: "before", photoKey: photoKeyOf(dogOf().images) }));
+  server.post = [503, {}];
+  server.get = [[200, { status: "old" }]];
+  const ready = [];
+  const stop = watchCustomDog(dogOf(), (...made) => ready.push(made));
+  await pass(40);
+  assert.equal(posts(), 4);
+  assert.deepEqual(ready, [["/api/dog-maker/dogs/before/", true]]);
+  assert.equal(calls.filter((call) => call.endsWith(".bin")).length, 1);
+  stop();
+});
+
+test("사진을 보내는 데 오래 걸려 끊겼으면 실패로 끝내지 않고 다시 맡긴다", async () => {
+  const answer = globalThis.fetch;
+  let isSlow = true;
+  globalThis.fetch = async (url, options = {}) => {
+    if (options.method !== "POST" || !isSlow) return answer(url, options);
+    isSlow = false;
+    throw new DOMException("늦음", "TimeoutError");
+  };
+  const ready = [];
+  watchCustomDog(dogOf(), (url) => ready.push(url), () => {}, () => {});
+  await pass(9);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
+});
+
+test("줄이 꽉 찼으면(503) 조금 뒤에 다시 맡긴다", async () => {
+  const ready = [];
+  server.post = [503, {}];
+  watchCustomDog(dogOf(), (url) => ready.push(url), () => {}, () => {});
+  await pass(3);
+  assert.deepEqual(ready, []);
+  server.post = [202, { id: "abc" }];
+  await pass(8);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
+});
+
+test("기다리는 사람에게 보여줄 말", () => {
+  assert.equal(lineText(null), null);
+  assert.equal(lineText({ ahead: 0, waitSeconds: 20 }), null);
+  assert.equal(lineText({ ahead: 3, waitSeconds: 30 }), "앞에 3마리가 있어요 · 1분쯤 걸려요");
+  assert.equal(lineText({ ahead: 40, waitSeconds: 160 }), "앞에 40마리가 있어요 · 약 3분 걸려요");
 });
 
 test("화면을 바로 닫으면 보내지 않는다", async () => {

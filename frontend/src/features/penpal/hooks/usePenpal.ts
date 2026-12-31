@@ -1,6 +1,8 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { setUnreadLetter } from "@/entities/penpal/unreadLetter";
 import { isLoginRequired } from "@/entities/pet/api";
 import { failureText, fetchPenpal, isRefused, joinPenpal, leavePenpal, redrawPenpal, sendFirstLetter } from "../api";
+import { isUnread } from "../text";
 import type { LetterDraft, PenpalState } from "../types";
 
 const POLL_MS = 5000;
@@ -55,6 +57,10 @@ export function usePenpal() {
       setError("개개팅을 불러오지 못했어요. 새로고침해 주세요.");
     });
   }, [load]);
+
+  useEffect(() => {
+    if (penpal) setUnreadLetter(penpal.threads.some(isUnread));
+  }, [penpal]);
 
   // 화면이 보이는 동안 새 편지를 확인한다. 참여하기 전에는 올 편지가 없다
   const isWatching = penpal !== null && (penpal.isOn || penpal.threads.length > 0);

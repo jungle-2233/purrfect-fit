@@ -98,7 +98,7 @@ def delete_review(review_id: UUID, db: DbSession, user_id: CurrentUserId) -> Non
 
 @router.post("/reviews/{review_id}/images", status_code=201, openapi_extra=IMAGE_BODY)
 def add_image(
-    review_id: UUID, db: DbSession, user_id: CurrentUserId, image: ImageUpload
+    review_id: UUID, user_id: CurrentUserId, image: ImageUpload, db: DbSession
 ) -> ReviewRead:
     """후기에 사진 한 장을 더한다. 5장까지 올릴 수 있다."""
     return service.add_image(db, user_id, review_id, image)

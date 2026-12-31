@@ -12,7 +12,7 @@ from dog_look.gpu import DEVICE, run
 from PIL import Image
 from scipy import ndimage as nd
 
-from . import known_dogs
+from . import known_dogs, warm
 from .cutout import SIDE, TURNED_SIDE, Cutout, cut_out
 from .dino import MEAN, STD, dino_model, features
 from .later import Later, urgent
@@ -292,6 +292,7 @@ def ready():
     model, processor = models._load("match")
     del model.text_model
     del processor.tokenizer
+    warm.warm()
     if DEVICE != "cpu":
         _warm_up()
     give_back()

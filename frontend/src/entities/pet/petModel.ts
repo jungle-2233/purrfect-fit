@@ -1,3 +1,4 @@
+import { fetchOrBusy, untilTaken } from "./busy";
 import { COAT_MODELS, isCoatLength, isDogKind, type CoatLength, type DogKind } from "./coatModels";
 import type { DogLook } from "./dogLook";
 import { imagesOf } from "./images";
@@ -80,16 +81,21 @@ export function photoKeyOf(images: PetImage[]): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-async function requestLook(images: PetImage[]): Promise<Result> {
+/** 사람이 몰려 서버가 바쁘면 isStopped가 될 때까지 다시 부탁한다. 그동안 화면은 "만드는 중"이다. */
+async function requestLook(images: PetImage[], isStopped: () => boolean): Promise<Result> {
   try {
     const originals = toOriginals(images);
     const photos = originals.every(({ imageUrl }) => isDataUrl(imageUrl)) ? originals : await toDataUrls(originals);
-    const response = await fetch(LOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ images: photos.map(({ angle, imageUrl }) => ({ angle, imageUrl })) }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const sent = JSON.stringify({ images: photos.map(({ angle, imageUrl }) => ({ angle, imageUrl })) });
+    const ask = () =>
+      fetchOrBusy(LOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: sent,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    const response = await untilTaken(ask, isStopped);
+    if (!response) return { failureReason: "unavailable" };
     const body = await response.json();
     if (!response.ok) return { failureReason: body.failureReason ?? "unavailable" };
     if (!isDogKind(body.kind) || !isCoatLength(body.coat)) return { failureReason: "error" };
@@ -98,18 +104,19 @@ async function requestLook(images: PetImage[]): Promise<Result> {
     // 새로고침하면 브라우저가 요청을 끊어 여기로 온다. 떠난 페이지는 기다린 뒤를 실행하지 못하므로
     // "만드는 중"이 그대로 남고, 다음 화면이 이어서 만든다.
     await new Promise((resolve) => setTimeout(resolve, LEAVE_MS));
-    return { failureReason: "unavailable" }; // 꺼져 있거나, 사진을 못 받았거나, 너무 오래 걸리거나, JSON이 아닌 답
+    return { failureReason: "unavailable" }; // 꺼져 있거나, 사진을 못 받았거나, 1시간 넘게 바쁘거나, JSON이 아닌 답
   }
 }
 
 // 온보딩에서 미리 시작한 것을 저장할 때 이어서 쓰려고 마지막 사진의 결과 하나만 기억한다.
 // 사진을 올리면 주소가 바뀌므로 올리기 전의 사진(toOriginals)으로 알아본다.
-let latest: { key: string; result: Promise<Result> } | null = null;
+type Work = { key: string; result: Promise<Result> };
+let latest: Work | null = null;
 
 function make(images: PetImage[]): Promise<Result> {
   const key = photoKeyOf(toOriginals(images));
   if (latest?.key === key) return latest.result;
-  const work = { key, result: requestLook(images) };
+  const work: Work = { key, result: requestLook(images, () => latest !== work) }; // 사진을 바꿨으면 그만둔다
   latest = work;
   void work.result.then((result) => {
     if ("failureReason" in result && latest === work) latest = null; // 실패는 기억하지 않고 다음에 다시 해 본다

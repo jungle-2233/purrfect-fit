@@ -10,9 +10,9 @@ export function useDogReactions(tryOn: ReturnType<typeof useTryOn>, still: boole
   const { stage, isLent } = useShownStage();
   useEffect(() => stopWaiting(sessionStorage), []); // 강아지를 보러 왔으니 쇼핑 화면으로 마중 나가지 않는다
 
-  // 상품 창에 빌려 준 동안에는 장난감을 치우고, 강아지를 끌면 쓰다듬는 대신 돌아가게 한다.
+  // 상품 창에 빌려 준 동안에는 강아지를 끌면 쓰다듬는 대신 돌아가게 한다.
   useEffect(() => {
-    stage?.showToys(!still && !isLent);
+    stage?.letPet(!still && !isLent);
   }, [stage, still, isLent]);
 
   const { count, ready } = useCart();

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,13 @@ MAX_ADVANCE_DAYS = 90
 MAX_HOTEL_NIGHTS = 30
 
 
+def validate_service_pricing(service: PlaceService) -> ServicePricing:
+    try:
+        return ServicePricing.model_validate(service)
+    except ValidationError as exc:
+        raise HTTPException(409, "업체의 요금이나 소요 시간 설정을 확인할 수 없습니다.") from exc
+
+
 def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) -> QuoteRead:
     """남의 강아지이거나 예약을 받지 않는 서비스면 404다. 빈자리는 확인하지 않는다."""
     row = db.execute(
@@ -44,7 +52,7 @@ def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) ->
         raise HTTPException(404, "예약할 수 있는 서비스를 찾을 수 없습니다.")
     pet = pets_service.get_pet(db, user_id, data.pet_id)
     service, booking_mode = row
-    return calculate(ServicePricing.model_validate(service), pet, data).model_copy(
+    return calculate(validate_service_pricing(service), pet, data).model_copy(
         update={"booking_mode": booking_mode}
     )
 

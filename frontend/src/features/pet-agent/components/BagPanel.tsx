@@ -7,7 +7,7 @@ import { fittingText } from "../try-on/sizeText";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ReplacementConfirmation, ShoppingProduct, ShoppingRow, RowPick, ShoppingTurnResponse } from "../types";
-import { bagGroups, emptyBagText, exclusionReason, needsPetAllergy, regularCardNotice } from "../recommendationPanel";
+import { bagGroups, emptyBagText, needsPetAllergy, regularCardNotice } from "../recommendationPanel";
 import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, wearLabel } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
@@ -17,6 +17,7 @@ import { BagTotal } from "./BagTotal";
 import { BagOrder } from "./BagOrder";
 import { CheckGroup } from "./CheckGroup";
 import { CheckOptions } from "./CheckOptions";
+import { ExcludedList } from "./ExcludedList";
 import { RecommendedGroup } from "./RecommendedGroup";
 import { StockRows } from "./StockRows";
 import { useBagAdd } from "../hooks/useBagAdd";
@@ -39,10 +40,12 @@ interface BagPanelProps {
   foodId?: string;
   /** 애니메이션을 줄인 사람에게는 먹는 동작이 안 보이므로 없다 */
   onFeed?: (item: ShoppingProduct) => void;
+  /** 휴대폰에서는 강아지 칸이 작아 동작 버튼과 사이즈·색상 칸을 상품 쪽에 놓는다 */
+  phone: { actions: React.ReactNode; tryOnBar: React.ReactNode };
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
-export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove, onReview, selectionNotice }: BagPanelProps) {
+export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove, onReview, selectionNotice, phone }: BagPanelProps) {
   const [checked, setChecked] = useState<string[] | null>(null); // 서버가 기억하지 않는 상품(확인이 필요한 상품)의 선택
   const [tapped, setTapped] = useState<string[]>([]); // 카드를 누른 순서
   const [added, setAdded] = useState<string[]>([]); // 장바구니에 담아 체크를 푼 상품
@@ -233,12 +236,12 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3" aria-busy={turn.status === "sending"}>
+    <div className="flex h-full min-h-0 flex-col gap-3 max-lg:gap-2" aria-busy={turn.status === "sending"}>
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
         {petName ? `${petName} 맞춤 상품` : "맞춤 상품"}
       </h2>
       {canAdd.length > 0 && (
-        <p className="-mt-1 shrink-0 text-[14px] text-foreground-muted">
+        <p className="-mt-1 shrink-0 text-[14px] text-foreground-muted max-lg:hidden">
           {canAdd.some(({ category }) => previewOf(category) === "wear") ? "옷을 누르면 입어 보고, 고른 옷을 함께 담아요" : "상품을 누르면 골라서 함께 담아요"}
         </p>
       )}
@@ -248,6 +251,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
             garment={orderGarment} optionName={options.get(orderGarment.productId)} />
         )}>
         {({ stock, recommended, needsCheck, excluded, hasAllergyExclusion }, active) => <>
+        {phone.actions}
         {stock?.cards.some(needsPetAllergy) && allergyNotice}
         {answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
           busy={turn.status === "sending"} onApprove={onApprove} onReview={onReview} />}
@@ -275,22 +279,15 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           </CheckGroup>
         )}
         {excluded.length > 0 && (
-          <details
-            key={excluded.map(item => item.productId).join(",")}
-            className="rounded-[22px] bg-white/55 p-4 text-[13px]"
-          >
-            <summary className="cursor-pointer font-bold">{hasAllergyExclusion ? "제외 상품" : "추천하지 않은 상품"} {excluded.length}개</summary>
-            <ul className="mt-2 space-y-2">
-              {excluded.map((item) => <li key={item.productId}>{item.name} · {exclusionReason(item)}</li>)}
-            </ul>
-          </details>
+          <ExcludedList key={excluded.map(item => item.productId).join(",")} items={excluded} title={hasAllergyExclusion ? "제외 상품" : "추천하지 않은 상품"} />
         )}
         </>}
       </BagTabs>
+      {phone.tryOnBar}
       {canAdd.length > 0 && (
-        <div className="shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3">
+        <div className={`shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-2 max-lg:space-y-0 max-lg:p-2 max-lg:group-has-[form_input:focus]/flow:hidden ${chosen.length ? "" : "max-lg:hidden"}`}>
           <BagTotal chosen={chosen} options={options} />
-          {previewOnly && <p className="text-sm">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
+          {previewOnly && <p className="text-sm max-lg:basis-full">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
           {(catalog.error || checkCatalog.error) && <button type="button" onClick={catalog.error ? catalog.retry : checkCatalog.retry}>상품 옵션 다시 불러오기</button>}
           <button
             type="button"
@@ -306,11 +303,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
               done.forEach(unselect);
               showAdded(lines);
             }}
-            className="h-11 w-full rounded-full bg-brand text-[14px] font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"
+            className="h-11 w-full rounded-full bg-brand text-[14px] max-lg:w-auto max-lg:min-w-[176px] max-lg:flex-1 font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"
           >
             {prompt || (chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요")}
           </button>
-          {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger">{bag.problem}</p>}
+          {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger max-lg:basis-full">{bag.problem}</p>}
         </div>
       )}
     </div>

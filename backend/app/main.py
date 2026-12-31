@@ -8,17 +8,20 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.router import router as auth_router
+from app.community.router import router as community_router
 from app.core.ai import close_shared_models
 from app.core.config import settings
 from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
 from app.notifications.router import router as notifications_router
 from app.orders.router import router as orders_router
+from app.penpals.admin_router import router as penpal_reports_router
 from app.penpals.cleanup import clean as clean_penpals
 from app.penpals.router import router as penpals_router
 from app.pet_changes.router import router as pet_changes_router
 from app.pet_models.router import router as pet_models_router
 from app.pets.router import router as pets_router
+from app.place_favorites.router import router as place_favorites_router
 from app.places.router import hospitals_router
 from app.places.router import router as places_router
 from app.places.seller_router import router as seller_places_router
@@ -29,12 +32,15 @@ from app.products.watch_labels import watch as watch_labels
 from app.products.watch_sizes import watch as watch_sizes
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
+from app.reservations.expiry import watch as watch_reservation_expiry
 from app.reservations.router import router as reservations_router
+from app.reservations.router import seller_router as seller_reservations_router
 from app.reviews.router import router as reviews_router
 from app.seller.router import router as seller_router
 from app.size_verdicts.router import router as size_verdicts_router
 from app.snack_verdicts.router import router as snack_verdicts_router
 from app.users.router import router as users_router
+from app.walks.router import router as walks_router
 
 import_models()
 
@@ -52,6 +58,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # 새로 등록된 옷의 사이즈표를 뒤에서 읽는다
     if settings.read_sizes_per_day:
         watching.append(asyncio.create_task(watch_sizes()))
+    watching.append(asyncio.create_task(watch_reservation_expiry()))
     yield
     for task in watching:
         task.cancel()
@@ -72,9 +79,12 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(pet_changes_router, prefix="/api")
+app.include_router(community_router, prefix="/api")
 app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
+app.include_router(place_favorites_router, prefix="/api")
 app.include_router(penpals_router, prefix="/api")
+app.include_router(penpal_reports_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
 app.include_router(hospitals_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
@@ -82,6 +92,7 @@ app.include_router(product_models_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(orders_router, prefix="/api")
 app.include_router(reservations_router, prefix="/api")
+app.include_router(seller_reservations_router, prefix="/api")
 app.include_router(recommendations_router, prefix="/api")
 app.include_router(agent_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")
@@ -90,6 +101,7 @@ app.include_router(seller_places_router, prefix="/api")
 app.include_router(size_verdicts_router, prefix="/api")
 app.include_router(snack_verdicts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
+app.include_router(walks_router, prefix="/api")
 
 
 @app.get("/ready")

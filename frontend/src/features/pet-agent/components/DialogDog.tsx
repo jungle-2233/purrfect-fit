@@ -60,7 +60,7 @@ export function DialogDog({ productId, photo, name, sizeLabel, color, verdict, m
   if (!outfit || !stage) return image; // 화면의 강아지가 아직 없으면 사진을 보여 준다
   return (
     <>
-      <div className="absolute inset-x-0 top-0 bottom-8 [&_canvas]:size-full [&_canvas]:max-w-full">
+      <div className="absolute inset-x-0 top-0 bottom-8">
         <BorrowedDogViewer
           stage={stage}
           label={`${name} 입은 모습`}

@@ -11,6 +11,16 @@
 | `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`과 `/api/dog-maker`는 3D 강아지 서버, 나머지는 프론트 |
 | `deploy.sh` | 비밀 값 받기 → 이미지 받기 → DB 반영 → 켜기 → 실패하면 되돌리기 |
 
+## 서버 사양
+
+| 구분 | 사양 | 맡은 일 |
+| --- | --- | --- |
+| EC2 `purrfect-fit` | `t3.xlarge` (vCPU 4개, 메모리 16GB, 디스크 50GB) | 화면, API, 3D 강아지, 3D 옷 |
+| RDS | `db.t4g.micro` (vCPU 2개, 메모리 1GB) | PostgreSQL 17 |
+| GPU 서버 (선택) | `g6.2xlarge` (디스크 100GB) | 켜져 있으면 3D 강아지를 대신 만듦 |
+
+사양을 바꾸면 이 표도 고칩니다.
+
 ## 처음 한 번 할 일 (AWS 콘솔)
 
 지역은 모두 **서울(ap-northeast-2)** 입니다.
@@ -135,6 +145,7 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 | `/purrfect-fit/JWT_SECRET_KEY` | SecureString | `openssl rand -hex 32`로 만든 값 |
 | `/purrfect-fit/DOMAIN` | String | `https://`를 뺀 사이트 주소. 도메인의 A 레코드는 고정 IP로 둡니다 |
 | `/purrfect-fit/IMAGE_BASE_URL` | String | (선택) CloudFront 주소. 넣기 전에는 상품 사진이 안 보입니다 |
+| `/purrfect-fit/ADMIN_USER_IDS` | String | (선택) 신고를 확인할 관리자의 회원 번호. `["회원번호1","회원번호2"]`. 없으면 아무도 관리자 화면에 못 들어갑니다 |
 | `/purrfect-fit/OPENAI_API_KEY` 등 | SecureString | (선택) AI 기능 값. 이름은 `backend/.env.example` |
 
 값을 바꾸면 다음 배포 때 반영됩니다. 바로 반영하려면 Actions → `deploy` → **Run workflow**(dev)를 누릅니다.
@@ -209,6 +220,12 @@ sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh crowd # 여러 명이 동시�
 - **정한 시간에 켜고 끄기:** EventBridge → Scheduler → **Create schedule**을 두 개 만듭니다. 시간대 `Asia/Seoul`, cron `0 10 * * ? *`는 EC2 `StartInstances`, `0 18 * * ? *`는 `StopInstances`, 입력은 둘 다 `{"InstanceIds":["i-..."]}`, Flexible time window는 Off. 역할은 `scheduler.amazonaws.com`이 쓰고, 이 인스턴스의 `ec2:StartInstances`와 `ec2:StopInstances`만 있으면 됩니다
 - **GPU가 끊기면:** GPU 서버가 1분마다 GPU가 잡히는지 보고, 안 잡히면 컨테이너를 스스로 새로 만듭니다. 그동안은 지금 서버가 만듭니다
 - **새 버전:** GPU 서버가 1분마다 사이트의 커밋을 보고 스스로 같은 코드로 바꿉니다. 만드는 방법의 번호(`VERSION`)가 다른 동안에는 지금 서버가 만듭니다
+- **여러 대로 늘리기:** 여러 명이 한꺼번에 만드는 날에만 더 켭니다
+  1. Service Quotas → **Amazon EC2** → `Running On-Demand G and VT instances`를 `8 × 대수`로 늘려 달라고 신청합니다. 며칠 걸릴 수 있습니다
+  2. 지금 GPU 서버에서 **Create image**로 AMI를 만들고, 그 AMI로 같은 종류, 보안 그룹, 역할, 홉 제한 `2`의 서버를 더 켭니다. `setup.sh`는 다시 하지 않습니다. 켜지면 스스로 사이트와 같은 코드로 맞춥니다
+  3. `/purrfect-fit/DOG_GPU_URL`에 주소를 쉼표로 이어 적습니다. 예: `http://10.0.1.5:8200,http://10.0.2.7:8200`. 다시 배포합니다. 꺼 둔 서버의 주소가 들어 있어도 됩니다
+  4. `https://사이트주소/api/dog-maker/health`의 `gpuServers`가 켠 대수와 같은지 봅니다. 사람들이 오기 전에 모두 켜 둡니다. 이미 줄에 선 강아지는 나중에 켠 GPU 서버로 옮겨 가지 않습니다(지금 서버에서 기다리던 것만 옮깁니다)
+  5. 끝나면 끕니다. 꺼 둔 서버는 디스크 요금만 나옵니다. 더 안 쓸 서버는 Terminate 합니다
 - **그만 쓰기:** `DOG_GPU_URL`을 지우고 다시 배포합니다
 - **기록 보기:** GPU 서버에서 `sudo docker logs --tail 50 dog-gpu`, `sudo journalctl -u dog-gpu -n 50`. 지금 서버에서 `sudo docker logs purrfect-fit-server-dog-maker-1 2>&1 | grep "GPU 서버"`
 

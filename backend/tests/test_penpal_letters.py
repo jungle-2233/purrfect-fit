@@ -13,9 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import engine
+from app.core.storage import image_url
 from app.notifications.models import Notification
 from app.penpals.cleanup import delete_expired
 from app.penpals.models import Penpal, PenpalLetter, PenpalMember, PenpalReport, UserBlock
+from app.pet_models.models import PetModel
+from app.pet_models.photo_key import photo_key_of
 from app.pets.models import Pet, PetImage
 from app.users.models import User
 
@@ -196,6 +199,25 @@ def test_l11_reading(db, pair):
     assert bori.threads()[penpal_id]["lastLetter"]["isRead"] is True
     assert me.threads()[penpal_id] == before
     assert bori.http.patch(path, json={"letterId": str(uuid4())}).status_code == 404
+
+
+def has_unread(guardian):
+    return guardian.http.get(f"{URL}/unread").json()["hasUnread"]
+
+
+def test_l14_unread(db, pair):
+    me, bori = pair
+    assert not has_unread(me)
+    penpal_id = send(me, bori)
+    assert has_unread(bori) and not has_unread(me)  # 내가 보낸 편지는 세지 않는다
+    letter_id = bori.threads()[penpal_id]["lastLetter"]["letterId"]
+    bori.http.patch(f"{URL}/{penpal_id}/read", json={"letterId": letter_id})
+    assert not has_unread(bori)
+
+    bori.reply(penpal_id)
+    assert has_unread(me)
+    me.post(f"/{penpal_id}/end")
+    assert not has_unread(me)  # 편지함에서 사라진 펜팔은 세지 않는다
 
 
 def test_l12_reply_after_leaving(pair):
@@ -412,8 +434,42 @@ def test_p02_p03_private_values_stay_hidden(db, pair):
         assert secret not in text
     assert drawn["drawn"]["dog"]["weightBandKg"] == 4
     assert set(drawn["drawn"]["dog"]) == {
-        "petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl",
+        "petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl", "customModelId",
     }
+
+
+def add_model(db, guardian):
+    image = db.scalar(select(PetImage).where(PetImage.pet_id == guardian.pet_id))
+    db.add(PetModel(
+        pet_id=guardian.pet_id, status="ready", custom_model_id="a" * 32,
+        photo_key=photo_key_of([("front", image_url(image.s3_key))]),
+    ))
+    db.commit()
+    return image
+
+
+def test_opponent_custom_model(db, pair):
+    me, bori = pair
+    image = add_model(db, bori)
+    assert me.state()["drawn"]["dog"]["customModelId"] is None  # 뽑기만 한 상대
+    penpal_id = send(me, bori)
+    assert me.threads()[penpal_id]["dog"]["customModelId"] == "a" * 32
+    assert bori.threads()[penpal_id]["dog"]["customModelId"] is None
+    image.s3_key = "보리/new.jpg"  # 사진을 바꾸면 전 사진의 3D는 보내지 않는다
+    db.commit()
+    assert me.threads()[penpal_id]["dog"]["customModelId"] is None
+
+
+@pytest.mark.parametrize("path", ["end", "block"])
+def test_ended_penpal_hides_custom_model(db, pair, path):
+    me, bori = pair
+    add_model(db, bori)
+    penpal_id = befriend(me, bori)
+    assert me.threads()[penpal_id]["dog"]["customModelId"] == "a" * 32
+    assert bori.post(f"/{penpal_id}/{path}").status_code == 200
+    thread = me.threads()[penpal_id]  # 편지는 30일 동안 남는다
+    assert thread["status"] == "ended"
+    assert thread["dog"]["customModelId"] is None
 
 
 def test_p04_last_photo(db, pair):

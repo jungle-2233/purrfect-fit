@@ -57,7 +57,7 @@ export function OrderedDog({ items, fallback }: OrderedDogProps) {
   }
   return (
     <figure className="flex size-full flex-col items-center gap-3">
-      <div className="min-h-0 w-full flex-1 [&_canvas]:size-full [&_canvas]:max-w-full">
+      <div className="min-h-0 w-full flex-1">
         <AnimatedDogViewer
           baseUrl={myDog.baseUrl}
           label={worn ? `${worn.name} 입은 모습` : "강아지 미리보기"}
