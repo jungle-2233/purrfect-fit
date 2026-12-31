@@ -48,13 +48,13 @@ export function HashtagField({ tags, suggested, onChange }: Props) {
       </div>
       {!isFull && suggested.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {/* 임시 문구. AI가 사진까지 보고 고르게 되면 시안대로 "AI 추천", "글과 사진을 보고 골랐어요"로 바꾼다. */}
-          <span className="rounded-xl bg-brand px-2.5 py-[3px] text-[12px] font-bold text-white">추천</span>
+          {/* 임시 프론트 추천. AI 추천 API가 생기면 바꾸고, 아래 문구도 시안대로 "글과 사진을 보고 골랐어요"로 고친다. */}
+          <span className="rounded-xl bg-brand px-2.5 py-[3px] text-[12px] font-bold text-white">AI 추천</span>
           {suggested.map((tag) => (
             <button key={tag} type="button" aria-label={`#${tag} 추가`} onClick={() => onChange(addHashtags(tags, tag))}
               className="min-h-10 cursor-pointer rounded-full border border-dashed border-brand/25 bg-surface/40 px-3.5 text-[14px] font-bold text-brand hover:bg-surface">+ #{tag}</button>
           ))}
-          <span className="text-[12px] text-foreground-muted">글과 상품, 견종을 보고 골랐어요</span>
+          <span className="text-[12px] text-foreground-muted">추천 예시 · 글과 상품, 견종을 보고 골랐어요</span>
         </div>
       )}
     </div>

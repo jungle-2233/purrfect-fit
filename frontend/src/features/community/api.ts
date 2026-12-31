@@ -37,6 +37,15 @@ export async function fetchTaggable(): Promise<Purchase[]> {
   return examplePurchases().filter(canTag);
 }
 
+/**
+ * 사진 속 옷을 내가 산 상품과 비교해 찾는다. 못 찾으면 null이다.
+ * 임시 프론트 결과: 사진을 보지 않고 태그할 수 있는 첫 상품을 준다. AI 인식 API가 생기면 바꾼다.
+ */
+export async function recognizeProduct(photos: string[]): Promise<Purchase | null> {
+  const purchases = await fetchTaggable();
+  return photos.length > 0 ? purchases[0] ?? null : null;
+}
+
 /** 사진 글을 올린다. 이름, 견종, 몸무게는 지금 값을 글에 남긴다. */
 export async function createPost(dog: DogProfile, draft: PostDraft): Promise<void> {
   await wait();

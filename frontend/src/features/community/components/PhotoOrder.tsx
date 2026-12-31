@@ -33,7 +33,7 @@ export function PhotoOrder({ photos, shown, onShow, onMove, children }: Props) {
 
   return (
     <ul onPointerDown={grab} onPointerMove={drag} onLostPointerCapture={() => { dragged.current = null; }} onDragStart={(event) => event.preventDefault()}
-      className="mt-2.5 grid max-w-[412px] grid-cols-5 gap-2">
+      className="mt-2.5 grid max-w-[420px] grid-cols-5 gap-2.5">
       {photos.map((photo, index) => (
         <li key={photo}>
           <button type="button" data-index={index} aria-label={`${index + 1}번째 사진${index === 0 ? ", 대표 사진" : ""}`} aria-pressed={photo === shown}
@@ -42,8 +42,8 @@ export function PhotoOrder({ photos, shown, onShow, onMove, children }: Props) {
               if (key === "ArrowLeft" && index > 0) onMove(index, index - 1);
               if (key === "ArrowRight" && index < photos.length - 1) onMove(index, index + 1);
             }}
-            className="relative block aspect-square w-full cursor-grab touch-none overflow-hidden rounded-[14px] border-[3px] border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:cursor-grabbing aria-pressed:border-brand">
-            <AssetImage src={photo} alt="" className="size-full rounded-[10px] object-cover" />
+            className="relative block aspect-square w-full cursor-grab touch-none overflow-hidden rounded-[14px] ring-brand ring-offset-2 focus-visible:outline-2 focus-visible:outline-offset-[6px] focus-visible:outline-brand active:cursor-grabbing aria-pressed:ring-3">
+            <AssetImage src={photo} alt="" className="size-full object-cover" />
             {index === 0 && <span className="absolute bottom-1 left-1 rounded-lg bg-brand px-1.5 text-[11px] leading-[18px] font-bold text-white">대표</span>}
           </button>
         </li>
