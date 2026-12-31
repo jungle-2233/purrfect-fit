@@ -675,7 +675,7 @@
     "category": "clothes",
     "price": 12000,
     "sourceImagePath": "/figma-1223/prod-snow-shoes.png",
-    "tags": ["cold_protection", "snowy_road"],
+    "tags": ["cold_protection", "snowy_road", "shoes"],
     "rawMaterials": null,
     "description": [
       {
@@ -933,7 +933,7 @@
     "category": "outdoor",
     "price": 32905,
     "sourceImagePath": "/figma-1223/prod-gatigati-bag.png",
-    "tags": ["transport", "travel"],
+    "tags": ["transport", "travel", "carrier"],
     "rawMaterials": null,
     "description": [
       {

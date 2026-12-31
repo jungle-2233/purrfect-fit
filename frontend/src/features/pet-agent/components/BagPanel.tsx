@@ -7,7 +7,7 @@ import { fittingText } from "../try-on/sizeText";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ShoppingProduct, RowPick, ShoppingTurnResponse } from "../types";
-import { bagGroups, exclusionReason, needsPetAllergy, nextAction } from "../recommendationPanel";
+import { bagGroups, exclusionReason, needsPetAllergy, nextAction, regularCardNotice } from "../recommendationPanel";
 import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, wearLabel } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
@@ -221,7 +221,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const optionRow = (item: ShoppingProduct, isCheck = false) => {
     const { product, option, sizes, variant } = checkOf(item);
     return (
-      <BagRow key={item.productId} {...row(item)} variant={variant} needsCheck={isCheck}>
+      <BagRow key={item.productId} {...row(item)} variant={variant} needsCheck={isCheck}
+        notice={isCheck ? regularCardNotice(answer, item.productId) : undefined}>
         {product && checking.includes(item) && <CheckOptions product={product} sizes={sizes} choice={option?.optionId}
           onSelect={(optionId) => {
             setCheckedIds(prev => ({ ...prev, [item.productId]: optionId }));
