@@ -115,10 +115,13 @@ class StockSearch(ShoppingTable):
     chest_cm: float | None = None
     opened: bool = False
 
-    def consume_question(self) -> PendingStockQuestion:
-        question = PendingStockQuestion(
+    def current_question(self) -> PendingStockQuestion:
+        return PendingStockQuestion(
             self.pending, self.proposed, self.checked_for, self.correction,
         )
+
+    def consume_question(self) -> PendingStockQuestion:
+        question = self.current_question()
         self.pending = self.proposed = self.approved = self.correction = None
         self.approval_id = None
         return question

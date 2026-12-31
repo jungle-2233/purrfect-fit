@@ -5,7 +5,8 @@ import { productImage } from "@/entities/product/api";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason } from "../recommendationPanel";
 import type { SizeBadge } from "../try-on/sizeText";
-import type { ShoppingProduct } from "../types";
+import type { ShoppingProduct, ShoppingRow } from "../types";
+import type { ConversationFitting } from "../productConclusion";
 import { ProductDialogButton } from "./ProductDialog";
 
 interface BagRowProps {
@@ -13,6 +14,8 @@ interface BagRowProps {
   notice?: string;
   /** 입혔거나 추천한 사이즈의 판정 */
   fitting?: SizeBadge;
+  judged?: ShoppingRow;
+  measurements?: ConversationFitting["measurements"];
   children?: React.ReactNode;
   item: ShoppingProduct;
   petId: string;
@@ -25,7 +28,7 @@ interface BagRowProps {
 }
 
 /** 고른 상품 한 칸: 누르면 고르면서 입혀 보고, 하트로 찜하고, 이름 옆 >로 자세히 본다. */
-export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, children }: BagRowProps) {
+export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, judged, measurements, children }: BagRowProps) {
   const { liked, toggle: toggleWish } = useWishlist(item.productId);
   const sizeId = item.size.recommendedSizeId;
   const summary = cardSummary(item, needsCheck, fitting);
@@ -62,7 +65,9 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
               {stockVerdict && `${{ recommended: "추천", needs_check: "확인 필요", excluded: "제외" }[stockVerdict]} · `}
               {item.name}
             </p>
-            <ProductDialogButton productId={item.productId} query={query}
+            <ProductDialogButton productId={item.productId} query={query} fitting={{
+              verdict: judged?.fittings?.[item.productId], chestCm: judged?.chestCm, previousChest: judged?.previousChest, measurements,
+            }}
               className="relative z-10 -my-3 -ml-2.5 grid size-11 shrink-0 place-items-center rounded-full text-foreground-muted hover:text-brand">
               <span className="sr-only">{item.name} 상세보기</span>
               <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
