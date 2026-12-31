@@ -1,5 +1,12 @@
 import { apiRequest } from "@/lib/apiClient";
+import type { Detail } from "./detail";
 import { centers, type Category, type Place, type Region } from "./places";
+
+export function fetchDetail(placeId: string, signal: AbortSignal) {
+  return apiRequest<Detail>("/api/places/" + encodeURIComponent(placeId), {
+    signal, skipRefresh: true, cache: "no-store",
+  });
+}
 
 export function fetchNearbyPlaces(region: Region, category: Category, signal: AbortSignal) {
   const { latitude, longitude } = centers[region];

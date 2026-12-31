@@ -1,8 +1,39 @@
 from datetime import UTC, datetime
 
-from app.places.models import Place
+from app.places.models import Place, PlaceService
 
 CENTER = {"latitude": 37.60339, "longitude": 127.02505}
+
+
+def test_public_detail_only_shows_active_demo_services(client, db):
+    client.headers.pop("authorization")
+    for demo, category in [(True, "grooming"), (False, "grooming"), (True, "hospital")]:
+        place = Place(
+            name="테스트", categories=[category], is_active=True, is_demo=demo,
+            address="서울", **CENTER, requirements=["접종 확인"], cancel_policy="전날까지",
+            business_hours={"hours": [{"weekday": 1, "open": "00:00", "close": "24:00"}]},
+        )
+        db.add(place)
+        db.flush()
+        for active in (True, False):
+            db.add(PlaceService(
+                place_id=place.id, name=str(active), service_type="grooming",
+                price=50000, is_active=active, duration_minutes=60,
+                weight_pricing=[{"maxKg": 5, "price": 50000, "durationMinutes": 60}],
+            ))
+        db.flush()
+        response = client.get(f"/api/places/{place.id}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["hours"][0]["close"] == "24:00"
+        assert "storeId" not in data and "sourceKey" not in data
+        if demo and category == "grooming":
+            assert [s["name"] for s in data["services"]] == ["True"]
+            assert data["services"][0]["weightPricing"][0]["maxKg"] == 5
+            assert data["requirements"] == ["접종 확인"]
+        else:
+            assert data["services"] == [] and not data["requirements"]
+            assert data["cancelPolicy"] is None
 
 
 def test_nearby_and_detail_exclude_held_places(client, db):

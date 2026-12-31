@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { fetchNearbyPlaces } from "../api";
@@ -100,9 +101,10 @@ function Results({ region, category }: { region: Region; category: Category }) {
                 </button>
                 {active && (
                   <div className="flex flex-wrap items-center gap-2 px-4 pb-4 pl-15 text-sm font-semibold text-brand">
+                    <Link href={`/nearby/${place.placeId}`} className="rounded-full bg-brand px-4 py-2 text-white hover:bg-brand-hover">상세 보기</Link>
                     {place.phone && <a href={"tel:" + place.phone} className="rounded-full bg-surface-muted px-3 py-2">{place.phone}</a>}
                     <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
-                      className="rounded-full bg-brand px-4 py-2 text-white">길찾기 ↗</a>
+                      className="rounded-full bg-surface-muted px-4 py-2">길찾기 ↗</a>
                   </div>
                 )}
               </li>
