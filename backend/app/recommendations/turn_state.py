@@ -52,12 +52,25 @@ class TurnDraft:
         return context.previous_chest_cm if target == "chest_cm" else None
 
 
-class TurnProgress(TypedDict):
+class CheckedProgress(TypedDict):
     kind: Literal["changeChecked", "catalogChecked"]
     target: str
     count: NotRequired[int]
 
 
+class Guidance(TypedDict):
+    kind: Literal["guidance"]
+    text: str
+
+
+class TablePreview(TypedDict):
+    kind: Literal["tablePreview"]
+    petId: str
+    sessionId: str
+    table: list[dict]
+
+
+TurnProgress = CheckedProgress | Guidance | TablePreview
 ProgressCallback = Callable[[TurnProgress], None]
 
 
@@ -98,6 +111,9 @@ class ShoppingTurn:
     awaiting_change_validation: bool = False
     recovering_answer: bool = False
     on_progress: ProgressCallback | None = None
+    publish_table: Callable[["ShoppingTurn"], None] | None = None
+    has_table_preview: bool = False
+    guidance: str = ""
     preview: WornPreview | None = None
     search: ItemSearch = field(init=False)
     items: dict[str, ItemSearch] = field(default_factory=dict)

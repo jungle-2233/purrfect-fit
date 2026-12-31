@@ -11,6 +11,7 @@ from pydantic_ai import RunContext
 
 from app.products.schemas import ProductDetail
 from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS
+from app.recommendations.io.search_result import publish_search_guidance
 from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
 from app.recommendations.policies.search_conditions.items import search_target
@@ -32,7 +33,11 @@ class ShoppingTools:
         )] = None,
     ) -> dict:
         """이번 대화에 반영할 변화와 기존 알레르기 정정을 검증한다."""
-        return await to_thread(self.apply_changes, ctx.deps, changes, corrected_allergy)
+        turn = ctx.deps
+        result = await to_thread(self.apply_changes, turn, changes, corrected_allergy)
+        if turn.publish_table and turn.has_table_preview:
+            turn.publish_table(turn)
+        return result
 
     async def search_products(
         self, ctx: RunContext[ShoppingTurn], request: SearchRequest,
@@ -47,6 +52,12 @@ class ShoppingTools:
         if key:
             turn.items[key] = search
             turn.search.answer = search.answer  # 상세 조회 대상은 직전 조회 기준이다.
+        if "available_ids" in observation:
+            if key and not turn.stock:
+                publish_search_guidance(turn)
+            if turn.publish_table:
+                turn.publish_table(turn)
+        if key:
             return {"item_key": key, **observation}
         return observation
 
