@@ -108,8 +108,8 @@ export function trim(seat, look) {
   const { head, eyes, nose, legs, torso, tail } = body, big = sizeOf(head), shape = seat.headOf(cut.face), hidden = !!cut.ears.hidden;
   const ears = body.ears.map((ear) => {
     if (!ear || hidden) return null;
-    const { mm: long, long: more = 0, tassel, round } = cut.ears, half = ear.half.map((v, k) => (k ? v : tassel ? v * 0.5 : v) + long * mm + (k ? 0 : more * mm * 0.5)), ball = ear.half[0] * 1.02 + (round ?? 0) * mm;
-    const shift = more * mm * 0.5 + (tassel ? ear.half[0] * 0.5 : 0);
+    const { mm: long, long: more = 0, round, size = 1 } = cut.ears, half = ear.half.map((v, k) => v + long * mm + (k ? 0 : more * mm * 0.5)), ball = Math.max(ear.half[0] * 1.02 + 4 * mm, ((round ?? 0) * big) / size);
+    const shift = more * mm * 0.5;
     return { axes: ear.axes.flat(), half: round ? [ball, ball, ball * 0.82] : half, at: ear.at.map((v, k) => v + ear.axes[0][k] * shift), most: round ? ball * 1.2 : (long * 1.8 + more) * mm };
   });
   const pom = cut.tail.pom && tail ? { far: Math.min(cut.tail.pom * mm, tail.total * 0.75), at: tail.spot(0.9) } : null;
@@ -117,9 +117,11 @@ export function trim(seat, look) {
   let tx = 0, ty = 0, tz = 0, fx = 0, fy = 0, fz = 0, foot = 0; // 부위마다 바라는 털끝의 자리(뿌리에서의 벡터)와 겉면의 방향을 뼈의 비율로 섞은 값, 몸에서 먼 다리인지
   const add = (share, gx, gy, gz, h, nx, ny, nz) => { const s = share * h; tx += s * gx; ty += s * gy; tz += s * gz; fx += share * nx; fy += share * ny; fz += share * nz; };
 
+  // 엉덩이 위 방울 두 개의 가운데와 반지름
+  const hip = cut.body.hips ? { x: (Math.abs(legs[2].top[0]) + Math.abs(legs[3].top[0])) * 0.42, y: mix(torso.low, torso.high, 0.86), z: mix(torso.back, torso.front, 0.13), far: cut.body.hips * mm } : null;
   function addBody(share, i, x, y, z, nx, ny, nz, roll, roll2) {
     const { mm: short, neck: long, skirt = 0, coat: front } = cut.body, high = (y - torso.low) / (torso.high - torso.low), along = (z - torso.back) / (torso.front - torso.back), collar = seat.neck[i];
-    const hang = skirt ? ease(0.62, 0.3, high + roll * 0.06) * (1 - 0.6 * collar) : 0, plain = front ? mix(short, front, ease(0.5, 0.56, along + roll2 * 0.02)) : short;
+    const hang = skirt ? ease(0.62, 0.3, high + roll * 0.06) * (1 - 0.6 * collar) : 0, ball = hip ? ease(0.95, 0.8, Math.hypot(Math.abs(x) - hip.x, y - hip.y, z - hip.z) / hip.far) : 0, plain = mix(front ? mix(short, front, ease(0.5, 0.56, along + roll2 * 0.02)) : short, 24, ball);
     const gx = nx * (1 - hang * 0.5), gy = ny - 0.15 - hang * 1.5, gz = (nz - 0.45) * (1 - hang * 0.6), l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1e-9;
     add(share, gx / l, gy / l, gz / l, (mix(plain, long, collar) + hang * skirt) * mm, nx, ny, nz);
   }
@@ -208,10 +210,10 @@ export function trim(seat, look) {
         side = Math.sqrt(Math.max(1e-12, side));
 
         // 털을 새로 만들지 않고 원래 털의 모양을 줄이거나 키운다. 그래서 눕고 굽은 결과 뭉치가 그대로 남는다. 둘레보다 높고 낮던 차이도 남긴다
-        const limit = Math.max(L * LONGER, (skull + parts[m + 3]) * coat.face * 0.95), want = shape * Math.min(1.1, 0.25 + 0.8 * high[i]), have = mix(Math.min(want, limit), tall, same);
+        const limit = Math.max(L * LONGER, (skull + parts[m + 3]) * coat.face * 0.95), want = shape * Math.min(1.1, 0.25 + 0.8 * high[i]), lie = parts[m] * ease(2, 4, side / tall), have = mix(Math.min(want, limit, lie > 0 ? mix(Math.max(want, tall), tall, lie) : Infinity), tall, same); // 몸에 누워 흐르는 긴 털은 세우지 않고 누운 채로 짧게 자른다
         if (shape > limit && same < 0.5) this.wanting++;
         result.left[i] = Math.min(1, have / tall); // 부풀린 털의 그림자까지 키우면 이마가 그늘에 덮인다
-        const round = pom ? 1 - 0.7 * parts[m + 4] : 1, grow = Math.min(have / tall, STRETCH), lift = have - tall * grow, over = mix(Math.min(grow, 1, (have * FLAT * round) / side, onHead > 0.5 ? Math.sqrt(2 * big * BULGE) / side : 1, lift > 0 ? Math.max(ASIDE, have * 0.5) / side : 1), 1, same), bend = Math.max(0, Math.min(have / tall, WAVY) - grow) * Math.min(1, (tall * 3) / have) * (1 - same), ex = path[K * 3 - 3], ey = path[K * 3 - 2], ez = path[K * 3 - 1];
+        const round = pom ? 1 - 0.7 * parts[m + 4] : 1, grow = Math.min(have / tall, STRETCH), lift = have - tall * grow, over = mix(Math.min(grow, 1, (Math.max(have, shape * lie) * FLAT * round) / side, onHead > 0.5 ? Math.sqrt(2 * big * BULGE) / side : 1, lift > 0 ? Math.max(ASIDE, have * 0.5) / side : 1), 1, same), bend = Math.max(0, Math.min(have / tall, WAVY) - grow) * Math.min(1, (tall * 3) / have) * (1 - same), ex = path[K * 3 - 3], ey = path[K * 3 - 2], ez = path[K * 3 - 1];
         let far = 1e-6;
         for (let k = 0, d = 0; k < K; k++, d += 3) {
           const g = k / (K - 1), a = path[d], b = path[d + 1], c = path[d + 2], up = a * bx + b * by + c * bz, rise = Math.max(0, up) * (grow - over) + lift * g * (1.45 - 0.45 * g), X = a * over + bx * rise + (a - ex * g) * bend, Y = b * over + by * rise + (b - ey * g) * bend, Z = c * over + bz * rise + (c - ez * g) * bend;

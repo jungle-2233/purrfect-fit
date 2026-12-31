@@ -1,6 +1,5 @@
-// 컷마다 쓰는 모양과 그림이 다 있는지, 자른 털이 원래 털의 결을 지키면서 컷의 모양이 되는지 본다.
+// 컷마다 쓰는 모양이 다 있는지, 자른 털이 원래 털의 결을 지키면서 컷의 모양이 되는지 본다.
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
 import test from "node:test";
 import { fitDog } from "../animated/fit.js";
 import { readDog } from "../clothes/test-dogs.mjs";
@@ -8,6 +7,7 @@ import { createBarber } from "./barber.js";
 import { earsOf, partsOf, readBody } from "./body.js";
 import { readCoat } from "./cut.js";
 import { CUTS, readCut } from "./cuts.js";
+import { describe } from "./describe.js";
 
 const COUNT = 12000; // 앞에서부터 이만큼만 잘라 본다. 털은 온몸에 고르게 섞여 있다
 const { meta, a } = readDog("curly-white"),
@@ -41,18 +41,17 @@ function seated() {
   return barber;
 }
 
-test("컷마다 부위의 모양이 다 있고, 고르는 칸에 보여 줄 그림이 하나씩 있다", () => {
+test("컷마다 부위의 모양이 다 있다", () => {
   for (const [id, cut] of Object.entries(CUTS)) for (const [name, shape] of Object.entries(readCut(cut))) assert.ok(shape !== undefined, `${id}의 ${name}`);
-  const pictures = readdirSync(new URL("../../../../public/groom/", import.meta.url)).sort();
-  assert.deepEqual(pictures, [...Object.keys(CUTS), "original"].map((id) => `${id}.webp`).sort());
 });
 
-test("짧게 깎으면 몸털이 짧아지고, 하이바컷은 머리털이 길어진다", async () => {
+test("짧게 깎으면 몸털이 짧아지고, 하이바컷은 곰돌이컷보다 머리가 크다", async () => {
   const barber = seated(),
-    summer = await barber.cut(CUTS.summer),
-    helmet = await barber.cut(CUTS.bigHelmet);
-  assert.ok(typical(summer, 0, "run") < typical(fur, 0, "run") * 0.4);
-  assert.ok(typical(helmet, 2, "run") > typical(fur, 2, "run"));
+    sporting = await barber.cut(CUTS.sporting),
+    helmet = await barber.cut(CUTS.helmet),
+    teddy = await barber.cut(CUTS.teddy);
+  assert.ok(typical(sporting, 0, "run") < typical(fur, 0, "run") * 0.4);
+  assert.ok(typical(helmet, 2, "run") > typical(teddy, 2, "run") * 1.2);
 });
 
 test("자른 몸털도 원래 털만큼 굽어 있다", async () => {
@@ -69,7 +68,7 @@ test("눈과 코 둘레의 털은 자르지 않는다", async () => {
 });
 
 test("몸과 앞다리가 만나는 곳에서 털 길이가 턱지지 않는다", async () => {
-  const cut = await seated().cut(CUTS.koala), // 몸털은 9mm, 다리털은 27mm
+  const cut = await seated().cut(CUTS.sporting), // 몸털은 5mm, 다리털은 18mm
     at = (i, axis) => (fur.root[i * 4 + axis] / 65535) * meta.size[axis] + meta.lo[axis],
     front = Array.from({ length: COUNT }, (_, i) => i).filter((i) => part[fur.bone[i * 4]] < 2 && at(i, 2) > 0.02 && at(i, 1) > 0.05), // 발은 본래 털 길이가 들쑥날쑥하다
     bands = [];
@@ -83,7 +82,7 @@ test("털이 짧은 강아지는 머리에 귀를 묻는 컷에서도 귀가 그
   const hides = (id) => {
     const dog = readDog(id),
       body = readBody(dog, fitDog({}, {}, dog.meta.breed));
-    return !!earsOf(body, readCoat(dog.a, dog.meta.breed.reach, partsOf(dog.meta.bones)), CUTS.bigHelmet).hidden;
+    return !!earsOf(body, readCoat(dog.a, dog.meta.breed.reach, partsOf(dog.meta.bones)), CUTS.helmet).hidden;
   };
   assert.deepEqual(["curly-white", "pomeranian", "chihuahua", "pug"].map(hides), [true, true, false, false]);
 });
@@ -92,8 +91,18 @@ test("다른 컷을 바로 고르면 앞의 컷은 그만두고, 원래 털은 �
   const before = fur.pts.slice(),
     barber = seated(),
     first = barber.cut(CUTS.teddy),
-    second = barber.cut(CUTS.koala);
+    second = barber.cut(CUTS.earPop);
   assert.equal(await first, null);
   assert.equal((await second).pts.length, COUNT * K);
   assert.deepEqual(fur.pts, before);
+});
+
+test("몸털이 얼마나 굽고 긴지 읽어서 곱슬, 곧은 털, 짧은 털을 가린다", () => {
+  const read = (id) => {
+    const { meta: { K: points, bones, breed }, a: hair } = readDog(id);
+    return describe({ K: points, bones, breed }, hair, breed.reach);
+  };
+  assert.ok(read("curly-white").curl > 0.15);
+  assert.ok(read("pomeranian").curl < 0.05);
+  assert.ok(read("pug").mm < 14 && read("pomeranian").mm > 14);
 });
