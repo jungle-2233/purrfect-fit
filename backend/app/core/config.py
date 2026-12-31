@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     # 하루에 사진에서 사이즈표를 저절로 읽을 옷의 수. 0이면 읽지 않는다
     read_sizes_per_day: int = Field(default=0, ge=0)
 
+    # 개개팅 첫 편지에 답장할 수 있는 시간(분). 기본은 7일
+    penpal_reply_minutes: int = Field(default=10080, ge=1)
+    # 많은 사람이 잠깐 써 볼 때 켠다. 첫 편지의 하루 한 통 제한이 없어지고,
+    # 새 상대가 없으면 답장이 없었던 상대도 30일 전에 다시 나온다
+    penpal_trial: bool = False
+
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"
     current_marketing_version: str = "2026-12-01"
