@@ -25,8 +25,8 @@ DOUBLE_COAT_BREEDS = {"pomeranian", "shiba", "welsh_corgi", "golden_retriever", 
 
 def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) -> QuoteRead:
     """남의 강아지이거나 예약을 받지 않는 서비스면 404다. 빈자리는 확인하지 않는다."""
-    row = db.scalar(
-        select(PlaceService)
+    row = db.execute(
+        select(PlaceService, Place.booking_mode)
         .join(Place)
         .where(
             PlaceService.id == data.service_id,
@@ -34,13 +34,17 @@ def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) ->
             PlaceService.is_active,
             Place.is_active,
             Place.categories.has_key(PlaceService.service_type),  # 업종을 바꾸면 옛 서비스가 남는다
+            ~Place.categories.has_key("hospital"),
             Place.is_demo,  # 실제 업체는 공공데이터만 보여 주고 예약을 받지 않는다
         )
-    )
+    ).one_or_none()
     if row is None:
         raise HTTPException(404, "예약할 수 있는 서비스를 찾을 수 없습니다.")
     pet = pets_service.get_pet(db, user_id, data.pet_id)
-    return calculate(ServicePricing.model_validate(row), pet, data)
+    service, booking_mode = row
+    return calculate(ServicePricing.model_validate(service), pet, data).model_copy(
+        update={"booking_mode": booking_mode}
+    )
 
 
 def calculate(pricing: ServicePricing, pet: PetRead, data: QuoteRequest) -> QuoteRead:
@@ -51,7 +55,7 @@ def calculate(pricing: ServicePricing, pet: PetRead, data: QuoteRequest) -> Quot
     if len(selected) != len(set(selected)) or not selectable.issuperset(selected):
         raise HTTPException(422, "이 서비스에서 고를 수 없는 추가 항목이 있습니다.")
 
-    band = _find_band(pricing.bands, pet.weight_kg)
+    band = find_weight_band(pricing.bands, pet.weight_kg)
     if band is None and pet.weight_kg is None:
         return QuoteRead(
             unavailable_reason="weight_unknown",
@@ -106,7 +110,7 @@ def _read_days(data: QuoteRequest, is_hotel: bool) -> tuple[date, int]:
     return start.astimezone(KST).date(), 1
 
 
-def _find_band(bands: list[WeightBand], weight_kg: float | None) -> WeightBand | None:
+def find_weight_band(bands: list[WeightBand], weight_kg: float | None) -> WeightBand | None:
     if weight_kg is None:  # 전 체중 동일 요금도 체중을 모르면 예약을 받지 않는다
         return None
     return next(

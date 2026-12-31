@@ -1,0 +1,153 @@
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.pets.service import get_pet
+from app.places.models import Place, PlaceService
+from app.places.quotes import calculate, find_weight_band
+from app.places.schemas import QuoteRead, ServicePricing
+from app.reservations.availability import active_reservations, ensure_available, reservation_period
+from app.reservations.models import Reservation
+from app.reservations.schemas import ReservationCreate, ReservationRead
+
+
+def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> ReservationRead:
+    # 같은 업체의 신청과 판매자 설정 변경을 직렬화한다.
+    place = db.scalar(select(Place).where(Place.id == data.place_id).with_for_update())
+    if not place or not place.is_active or not place.is_demo or "hospital" in place.categories:
+        raise HTTPException(404, "예약할 수 있는 업체를 찾을 수 없습니다.")
+    service = db.get(PlaceService, data.service_id)
+    if (
+        not service
+        or service.place_id != place.id
+        or not service.is_active
+        or service.service_type not in place.categories
+    ):
+        raise HTTPException(404, "예약할 수 있는 서비스를 찾을 수 없습니다.")
+    if place.booking_mode not in ("auto", "manual"):
+        raise HTTPException(409, "업체의 예약 확정 방식이 설정되지 않았습니다.")
+
+    pet = get_pet(db, user_id, data.pet_id)
+    pricing = ServicePricing.model_validate(service)
+    quote = calculate(pricing, pet, data).model_copy(update={"booking_mode": place.booking_mode})
+    if quote.estimated_price is None:
+        raise HTTPException(422, quote.unavailable_message or "예약 견적을 계산할 수 없습니다.")
+    _check_review(place, service, data, quote)
+
+    start, end = reservation_period(place, service, data, quote)
+    now = datetime.now(UTC)
+    if not now < start < end:
+        raise HTTPException(422, "현재보다 늦은 이용 일정을 선택해 주세요.")
+
+    snapshot = _snapshot(place, service, pricing, pet.weight_kg, quote, data)
+    duplicate = db.scalar(
+        select(Reservation).where(
+            Reservation.user_id == user_id,
+            Reservation.pet_id == data.pet_id,
+            Reservation.service_id == service.id,
+            Reservation.start_at == start,
+            Reservation.end_at == end,
+            active_reservations(now),
+        )
+    )
+    if duplicate is not None:
+        if duplicate.quote_snapshot == snapshot and duplicate.request_note == data.request_note:
+            return _read(duplicate)
+        raise HTTPException(409, "같은 반려견과 일정으로 이미 예약했어요.")
+
+    ensure_available(db, place, service, start, end, now)
+    immediate = place.booking_mode == "auto"
+    chosen_ids = {option.option_id for option in data.selected_options}
+    reservation = Reservation(
+        user_id=user_id,
+        pet_id=pet.pet_id,
+        service_id=service.id,
+        start_at=start,
+        end_at=end,
+        total_price=quote.estimated_price,
+        status="confirmed" if immediate else "pending",
+        booking_mode=place.booking_mode,
+        decided_at=now if immediate else None,
+        approval_expires_at=None if immediate else min(now + timedelta(hours=24), start),
+        request_note=data.request_note,
+        quote_snapshot=snapshot,
+        selected_options=[
+            option for option in snapshot["options"] if UUID(option["optionId"]) in chosen_ids
+        ],
+    )
+    db.add(reservation)
+    db.flush()
+    read = _read(reservation)
+    db.commit()
+    return read
+
+
+def _check_review(
+    place: Place, service: PlaceService, data: ReservationCreate, quote: QuoteRead
+) -> None:
+    hotel = service.service_type == "hotel"
+    if (
+        data.requirements != place.requirements
+        or data.cancel_policy != place.cancel_policy
+        or data.reviewed_quote != quote
+        or (
+            hotel
+            and (
+                data.check_in_time != place.check_in_time
+                or data.check_out_time != place.check_out_time
+            )
+        )
+    ):
+        raise HTTPException(
+            409, "견적이나 이용 조건이 변경됐어요. 견적 화면을 새로고침하고 다시 확인해 주세요."
+        )
+    if (place.requirements and not data.requirements_accepted) or (
+        place.cancel_policy and not data.cancel_policy_accepted
+    ):
+        raise HTTPException(422, "이용 조건과 취소 규정에 동의해 주세요.")
+
+
+def _snapshot(place, service, pricing, weight, quote, data):
+    band = find_weight_band(pricing.bands, weight)
+    options_by_id = {option.id: option for option in pricing.extra_options}
+    options = [
+        {
+            **option.model_dump(mode="json", by_alias=True),
+            "amountType": options_by_id[option.option_id].amount_type,
+            "applyMode": options_by_id[option.option_id].apply_mode,
+        }
+        for option in quote.options
+    ]
+    return {
+        **quote.model_dump(mode="json", by_alias=True),
+        "placeId": str(place.id),
+        "placeName": place.name,
+        "serviceName": service.name,
+        "serviceType": service.service_type,
+        "weightKg": weight,
+        "weightBand": band.model_dump(mode="json", by_alias=True) if band else None,
+        "nightlyPrice": band.price if band and quote.nights is not None else None,
+        "checkInDate": data.check_in_date.isoformat() if data.check_in_date else None,
+        "checkOutDate": data.check_out_date.isoformat() if data.check_out_date else None,
+        "options": options,
+        "requirements": place.requirements,
+        "cancelPolicy": place.cancel_policy,
+        "requirementsAccepted": data.requirements_accepted,
+        "cancelPolicyAccepted": data.cancel_policy_accepted,
+    }
+
+
+def _read(row: Reservation) -> ReservationRead:
+    return ReservationRead(
+        reservation_id=row.id,
+        status=row.status,
+        booking_mode=row.booking_mode,
+        approval_expires_at=row.approval_expires_at,
+        start_at=row.start_at,
+        end_at=row.end_at,
+        total_price=row.total_price,
+        selected_options=row.selected_options,
+    )
