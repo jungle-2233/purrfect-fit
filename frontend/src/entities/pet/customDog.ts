@@ -1,4 +1,5 @@
 import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog } from "./customDogStore";
+import { askAgainMs, type DogLine } from "./dogLine";
 import { imagesOf, isFrontMissing } from "./images";
 import { toDataUrls } from "./photoData";
 import { photoKeyOf } from "./petModel";
@@ -13,11 +14,14 @@ import { isDataUrl, toOriginals } from "./uploadedPhotos";
  */
 
 /** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
-type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null };
+type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null } & Partial<DogLine>;
+
+/** 만드는 줄이 꽉 찼다. 조금 뒤에 다시 맡기면 된다. */
+class BusyError extends Error {}
 
 export const MAKER_URL = "/api/dog-maker";
 const DOGS_URL = `${MAKER_URL}/dogs`;
-const ASK_EVERY_MS = 1_000;
+const SEND_AGAIN_MS = 5_000;
 const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
 const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
@@ -62,6 +66,7 @@ async function send(
     signal,
   });
   if (response.status === 422) return null;
+  if (response.status === 503) throw new BusyError("3D를 만들려는 사람이 많아요.");
   if (!response.ok) throw new Error(`3D 만들기를 맡기지 못했어요. (${response.status})`);
   return ((await response.json()) as { id: string }).id;
 }
@@ -158,7 +163,7 @@ async function ask(id: string): Promise<Progress | null> {
   return (await response.json()) as Progress;
 }
 
-const waitToAsk = () => new Promise((resolve) => setTimeout(resolve, ASK_EVERY_MS));
+const waitToAsk = (ms = askAgainMs(null)) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 강아지를 바꿔 끼울 때 빈 화면이 길지 않게 파일을 미리 받아 둔다. */
 async function preload(id: string): Promise<void> {
@@ -188,6 +193,7 @@ export async function openCustomDog(id: string): Promise<string | null> {
  * 이 브라우저에 없으면 서버에 저장한 번호를 찾아보고, 거기도 없을 때만 사진을 보낸다. 다 되면 번호를 서버에 저장한다.
  * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
  * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다). 다 만들었거나 더 기다리지 않게 되면 onEnd를 부른다.
+ * 줄에서 기다리는 동안에는 물어볼 때마다 onLine에 자리를 알린다. 차례가 되면 null이다. 줄이 꽉 찼으면 조금 뒤에 다시 맡긴다.
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
  */
 export function watchCustomDog(
@@ -195,6 +201,7 @@ export function watchCustomDog(
   onReady: (baseUrl: string, isOld: boolean) => void,
   onWait: () => void = () => {},
   onEnd: () => void = () => {},
+  onLine: (line: DogLine | null) => void = () => {},
 ): () => void {
   let isStopped = false;
   const { petId } = dog;
@@ -224,7 +231,7 @@ export function watchCustomDog(
     let isSearched = false;
     const firstId = id;
     let misses = 0;
-    const start = Date.now();
+    let start = Date.now();
     while (!isStopped && Date.now() - start < GIVE_UP_MS) {
       if (id === undefined) {
         if (!isSearched) {
@@ -270,12 +277,29 @@ export function watchCustomDog(
         return;
       }
       if (progress === null || progress.status === "old") id = undefined;
-      else await waitToAsk();
+      else {
+        const { ahead, waitSeconds = 0 } = progress;
+        const line = ahead === undefined ? null : { ahead, waitSeconds };
+        if (!isStopped) onLine(line);
+        start = Date.now(); // 서버가 살아 있고 줄에도 있으니 끝까지 기다린다
+        await waitToAsk(askAgainMs(line));
+      }
+    }
+  }
+
+  async function runUntilTaken() {
+    while (!isStopped) {
+      try {
+        return await run();
+      } catch (error) {
+        if (!(error instanceof BusyError)) throw error;
+        await waitToAsk(SEND_AGAIN_MS);
+      }
     }
   }
 
   if (imagesOf(dog).length > 0) {
-    run()
+    runUntilTaken()
       .catch((error: unknown) => console.warn("비슷한 강아지를 그대로 보여줘요.", error))
       .then(() => {
         if (!isStopped) onEnd();

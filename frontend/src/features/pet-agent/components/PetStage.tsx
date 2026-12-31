@@ -116,7 +116,7 @@ export function PetStage({
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
             {isWaiting ? (
-              <MakingStage message={!paper && (myDog.isMaking || isMakingMine) ? "내 강아지를 만드는 중이에요" : null} />
+              <MakingStage message={!paper && (myDog.isMaking || isMakingMine) ? myDog.makingMessage : null} />
             ) : (
               <AnimatedDogViewer
                 baseUrl={breedTest.baseUrl}
@@ -150,7 +150,7 @@ export function PetStage({
                 picture={paper}
                 still={still}
                 turnRef={turnRef}
-                message={tryOn.productId ? "다 만들면 고른 옷을 입혀 볼게요" : "내 강아지를 만드는 중이에요"}
+                message={tryOn.productId ? "다 만들면 고른 옷을 입혀 볼게요" : myDog.makingMessage}
               />
             )}
             {ready && !isWaiting && (

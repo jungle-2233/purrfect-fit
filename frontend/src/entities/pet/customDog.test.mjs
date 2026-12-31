@@ -11,6 +11,7 @@ registerHooks({
   },
 });
 const { addWeightEarly, findCustomDogUrl, makeCustomDogEarly, openCustomDog, prepareCustomDog, readPhotoEarly, startCustomDog, watchCustomDog } = await import("./customDog.ts");
+const { lineText } = await import("./dogLine.ts");
 const { photoKeyOf } = await import("./petModel.ts");
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
@@ -316,6 +317,43 @@ test("저장할 때 서버가 꺼져 있으면 화면을 열 때 다시 맡긴�
   await pass();
   assert.equal(saved().id, "abc");
   warn.mock.restore();
+});
+
+test("줄에서 기다리는 자리를 알려 주고, 줄이 길면 3초마다 묻고, 오래 걸려도 끝까지 기다린다", async () => {
+  const lines = [];
+  server.get = [[200, { status: "waiting", ahead: 40, waitSeconds: 160 }]];
+  const stop = watchCustomDog(dogOf(), () => {}, () => {}, () => assert.fail("줄에 있는데 그만둠"), (line) => lines.push(line));
+  await pass(7);
+  assert.equal(calls.filter((call) => call.startsWith("GET")).length, 3);
+  assert.deepEqual(lines[0], { ahead: 40, waitSeconds: 160 });
+  const began = Date.now();
+  for (const minutes of [10, 20, 30]) {
+    mock.method(Date, "now", () => began + minutes * 60_000);
+    await pass(3);
+  }
+  server.get = [[200, { status: "working" }]];
+  await pass(6);
+  assert.equal(lines.at(-1), null);
+  Date.now.mock.restore();
+  stop();
+});
+
+test("줄이 꽉 찼으면(503) 조금 뒤에 다시 맡긴다", async () => {
+  const ready = [];
+  server.post = [503, {}];
+  watchCustomDog(dogOf(), (url) => ready.push(url), () => {}, () => {});
+  await pass(3);
+  assert.deepEqual(ready, []);
+  server.post = [202, { id: "abc" }];
+  await pass(8);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
+});
+
+test("기다리는 사람에게 보여줄 말", () => {
+  assert.equal(lineText(null), null);
+  assert.equal(lineText({ ahead: 0, waitSeconds: 20 }), null);
+  assert.equal(lineText({ ahead: 3, waitSeconds: 30 }), "앞에 3마리가 있어요 · 1분쯤 걸려요");
+  assert.equal(lineText({ ahead: 40, waitSeconds: 160 }), "앞에 40마리가 있어요 · 약 3분 걸려요");
 });
 
 test("화면을 바로 닫으면 보내지 않는다", async () => {
