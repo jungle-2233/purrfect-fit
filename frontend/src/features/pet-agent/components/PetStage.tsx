@@ -92,7 +92,8 @@ export function PetStage({
   return (
     <>
       <div ref={stageRef} className={`flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1 ${isCompact ? "max-lg:h-full max-lg:[&_[role=status]]:hidden" : ""}`}>
-        <div className={`relative ${isCompact ? "h-full" : "h-[320px]"} lg:h-auto lg:min-h-[260px] lg:flex-1`}>
+        {/* 휴대폰의 작은 칸에서는 확대한 강아지가 말풍선과 상품을 덮지 않게 칸 안에만 보여 준다 */}
+        <div className={`relative ${isCompact ? "h-full max-lg:overflow-clip" : "h-[320px]"} lg:h-auto lg:min-h-[260px] lg:flex-1`}>
           <div className="absolute inset-x-0 bottom-0 top-[8px]">
             {isMine && !isWaiting && (
               <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
