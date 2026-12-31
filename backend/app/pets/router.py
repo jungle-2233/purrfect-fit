@@ -41,7 +41,7 @@ def add_allergy(pet_id: UUID, data: Allergy, db: DbSession, user_id: CurrentUser
 
 @router.put("/{pet_id}/images/{angle}", openapi_extra=IMAGE_BODY)
 def save_image(
-    pet_id: UUID, angle: Angle, db: DbSession, user_id: CurrentUserId, image: ImageUpload
+    pet_id: UUID, angle: Angle, user_id: CurrentUserId, image: ImageUpload, db: DbSession
 ) -> PetRead:
     """그 방향의 사진을 올린다. 이미 있으면 바꾼다."""
     return service.save_image(db, user_id, pet_id, angle, image)
