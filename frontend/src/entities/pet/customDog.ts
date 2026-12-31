@@ -14,20 +14,22 @@ import { isDataUrl, toOriginals } from "./uploadedPhotos";
  */
 
 /** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
-type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null } & Partial<DogLine>;
+type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; step?: string | null; failureReason?: string | null } & Partial<DogLine>;
 
 /** 만드는 줄이 꽉 찼다. 조금 뒤에 다시 맡기면 된다. */
 class BusyError extends Error {}
 
 export const MAKER_URL = "/api/dog-maker";
 const DOGS_URL = `${MAKER_URL}/dogs`;
-const SEND_AGAIN_MS = 5_000;
+const SEND_AGAIN_MS = 5_000; // 줄이 꽉 찼을 때 다시 맡기기까지. 사진을 통째로 다시 보내는 일이라 거절될 때마다 두 배로 늘린다
+const MAX_SEND_AGAIN_MS = 60_000;
+const MAX_SENDS = 60; // 약 1시간. 이만큼 맡겨도 자리가 없으면 다음에 화면을 열 때 다시 맡긴다
 const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
 const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
 const NEXT_PHOTO_MS = 1_500; // 사진을 이어서 고르는 중일 수 있어, 이만큼 더 고르지 않으면 만들기 시작한다
 const NEXT_KEY_MS = 1_000; // 몸무게를 적는 중일 수 있어, 이만큼 더 적지 않으면 보낸다
-const GIVE_UP_MS = 15 * 60_000; // 앞에 다른 강아지가 밀려 있어도 이보다 오래 기다리지 않는다
+const GIVE_UP_MS = 15 * 60_000; // 이만큼 지나도 줄이나 만드는 단계가 그대로면 서버가 멈춘 것으로 본다. 한 마리는 보통 1분 안에 끝난다
 
 /** dog.bin이 있는 폴더 주소. "/"로 끝난다. */
 export const customDogUrlOf = (id: string) => `${DOGS_URL}/${id}/`;
@@ -193,7 +195,7 @@ export async function openCustomDog(id: string): Promise<string | null> {
  * 이 브라우저에 없으면 서버에 저장한 번호를 찾아보고, 거기도 없을 때만 사진을 보낸다. 다 되면 번호를 서버에 저장한다.
  * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
  * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다). 다 만들었거나 더 기다리지 않게 되면 onEnd를 부른다.
- * 줄에서 기다리는 동안에는 물어볼 때마다 onLine에 자리를 알린다. 차례가 되면 null이다. 줄이 꽉 찼으면 조금 뒤에 다시 맡긴다.
+ * 줄에서 기다리는 동안에는 물어볼 때마다 onLine에 자리를 알린다. 차례가 되면 null이다. 줄이 꽉 찼으면 간격을 늘려 가며 다시 맡긴다.
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
  */
 export function watchCustomDog(
@@ -206,6 +208,7 @@ export function watchCustomDog(
   let isStopped = false;
   const { petId } = dog;
   const photoKey = photoKeyOf(imagesOf(dog));
+  let isOldShown = false; // 다시 맡길 때 전에 만든 것을 또 받지 않는다
 
   async function run() {
     await null; // 화면이 바로 닫히면(개발 모드에서 두 번 켜질 때) 맡기지 않는다
@@ -213,7 +216,6 @@ export function watchCustomDog(
     let id = saved?.photoKey === photoKey ? saved.id : undefined;
     if (id === null) return; // 이 사진으로는 만들 수 없었다
     let oldId = id && saved?.oldId;
-    let isOldShown = false;
 
     async function wait() {
       if (isOldShown) return;
@@ -232,6 +234,7 @@ export function watchCustomDog(
     const firstId = id;
     let misses = 0;
     let start = Date.now();
+    let place = "";
     while (!isStopped && Date.now() - start < GIVE_UP_MS) {
       if (id === undefined) {
         if (!isSearched) {
@@ -278,22 +281,27 @@ export function watchCustomDog(
       }
       if (progress === null || progress.status === "old") id = undefined;
       else {
-        const { ahead, waitSeconds = 0 } = progress;
+        const { status, step, ahead, waitSeconds = 0 } = progress;
         const line = ahead === undefined ? null : { ahead, waitSeconds };
         if (!isStopped) onLine(line);
-        start = Date.now(); // 서버가 살아 있고 줄에도 있으니 끝까지 기다린다
+        // 줄이 줄거나 다음 단계로 넘어가는 동안에는 오래 걸려도 끝까지 기다린다
+        const newPlace = `${status}/${step}/${ahead}`;
+        if (newPlace !== place) start = Date.now();
+        place = newPlace;
         await waitToAsk(askAgainMs(line));
       }
     }
   }
 
   async function runUntilTaken() {
-    while (!isStopped) {
+    let again = SEND_AGAIN_MS;
+    for (let sends = 1; !isStopped; sends++) {
       try {
         return await run();
       } catch (error) {
-        if (!(error instanceof BusyError)) throw error;
-        await waitToAsk(SEND_AGAIN_MS);
+        if (!(error instanceof BusyError) || sends >= MAX_SENDS) throw error;
+        await waitToAsk(again);
+        again = Math.min(again * 2, MAX_SEND_AGAIN_MS);
       }
     }
   }
