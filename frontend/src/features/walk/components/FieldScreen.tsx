@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
 import { useConfirm } from "@/components/useConfirm";
@@ -7,7 +8,7 @@ import type { ConfirmedWalk } from "../types";
 import { NoticeForm, NoticeList } from "./Notices";
 import { ErrorText, Facts, mainButton, Point, subButton } from "./parts";
 
-const panel = "relative z-10 rounded-[28px] bg-white/90 text-foreground";
+const panel = "relative z-10 rounded-[28px] bg-white/90 text-foreground in-data-typing:invisible";
 /** 무대 둘레의 자리. 가운데는 강아지가 서 있어 비운다. */
 const SPOTS = ["left-0 top-0", "right-0 top-0", "left-0 bottom-0", "right-0 bottom-0"];
 
@@ -23,9 +24,13 @@ type Props = {
   onCancel: () => void;
 };
 
-/** 확정된 모임: 약속과 빈자리를 보여 준다. 함께 걸을 친구는 들판(WalkField)에 나와 있다. 누르는 곳이 아니면 들판이 눌리게 비워 둔다. */
+/**
+ * 확정된 모임: 약속과 빈자리를 보여 준다. 함께 걸을 친구는 들판(WalkField)에 나와 있다. 누르는 곳이 아니면 들판이 눌리게 비워 둔다.
+ * 휴대폰에서는 강아지가 가리지 않게 약속만 보이고, 공지와 나머지는 "모임 정보"를 누르면 펼쳐진다.
+ */
 export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCancel }: Props) {
   const { confirm, dialog } = useConfirm();
+  const [isInfoOpen, setIsInfoOpen] = useState(false);
   const isHost = walk.role === "host";
   const { members, notices } = walk.confirmed;
   const place = `서울숲 ${labelOf(MEETING_SPOTS, walk.confirmed.meetingSpot)}`;
@@ -39,12 +44,18 @@ export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCanc
 
   return (
     <>
-      <section data-over-field className={`${panel} self-start justify-self-start px-6 py-5 [grid-area:intro]`}>
-        <h1 className="text-[24px] font-bold leading-[1.3] tracking-[-0.035em] lg:text-[28px]">
-          {members.length === 0 ? "친구들을 기다려요!" : `${weekdayText(walk.startsAt)}에 같이 걸어요!`}
-        </h1>
-        <p className="mt-1 text-[15px] text-foreground-muted">{dayText(walk.startsAt)} {timeText(walk.startsAt)} · {paceText(walk)}</p>
-        {isFieldOpen && !isHost && left > 0 && <p className="mt-1 text-[15px] text-foreground-muted">빈자리 {left}</p>}
+      <section data-over-field className={`${panel} flex items-center gap-3 self-start px-5 py-4 [grid-area:intro] lg:justify-self-start lg:px-6 lg:py-5`}>
+        <div className="flex-1">
+          <h1 className="text-[20px] font-bold leading-[1.3] tracking-[-0.035em] lg:text-[28px]">
+            {members.length === 0 ? "친구들을 기다려요!" : `${weekdayText(walk.startsAt)}에 같이 걸어요!`}
+          </h1>
+          <p className="mt-1 text-[14px] text-foreground-muted lg:text-[15px]">{dayText(walk.startsAt)} {timeText(walk.startsAt)} · {paceText(walk)}</p>
+          {isFieldOpen && !isHost && left > 0 && <p className="mt-1 text-[14px] text-foreground-muted lg:text-[15px]">빈자리 {left}</p>}
+        </div>
+        <button type="button" aria-expanded={isInfoOpen} aria-controls="walk-info" onClick={() => setIsInfoOpen(!isInfoOpen)}
+          className="min-h-11 shrink-0 rounded-full bg-brand-soft px-4 text-[14px] font-bold text-brand lg:hidden">
+          {isInfoOpen ? "닫기" : notices.length > 0 ? "공지·정보" : "모임 정보"}
+        </button>
       </section>
       {!isFieldOpen && <ul aria-label="함께 걷는 강아지" className="pointer-events-none relative z-10 [grid-area:stage] lg:my-auto lg:h-[360px]">
         {SPOTS.slice(0, walk.capacity - 1).map((spot, index) => {
@@ -61,7 +72,8 @@ export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCanc
           );
         })}
       </ul>}
-      <section data-over-field className={`${panel} flex flex-col gap-4 self-start p-6 [grid-area:side]`}>
+      <section id="walk-info" data-over-field
+        className={`${panel} flex flex-col gap-4 p-6 lg:self-start max-lg:absolute max-lg:inset-0 max-lg:z-20 max-lg:overflow-y-auto max-lg:bg-white max-lg:[grid-area:2/1/4/2] lg:[grid-area:side] ${isInfoOpen ? "" : "max-lg:hidden"}`}>
         {isHost ? (
           <>
             <div>

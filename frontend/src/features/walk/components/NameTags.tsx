@@ -22,7 +22,7 @@ export type Tag = {
 /** 강아지의 이름표와 말풍선. 자리는 createTagMover가 그릴 때마다 옮긴다. */
 export function NameTags({ ref, tags }: { ref: Ref<HTMLUListElement>; tags: Tag[] }) {
   return (
-    <ul ref={ref} aria-label="함께 걷는 강아지" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+    <ul ref={ref} aria-label="함께 걷는 강아지" className="pointer-events-none fixed inset-x-0 top-(--field-top,0px) z-0 h-(--field-height,100%) overflow-hidden">
       {tags.map(({ id, name, imageUrl, note, isOnline, line }) => (
         <li key={id ?? ME} data-tag={id ?? ME} className="absolute top-0 left-0 flex flex-col items-center gap-1.5 opacity-0">
           {line && (
@@ -31,7 +31,7 @@ export function NameTags({ ref, tags }: { ref: Ref<HTMLUListElement>; tags: Tag[
               {line.text}
             </p>
           )}
-          <span className={`flex items-center gap-1.5 rounded-full py-1 pr-3 pl-1 text-[13px] leading-[1.25] whitespace-nowrap ${id === null ? "bg-brand text-white" : "bg-white/90"}`}>
+          <span className={`flex items-center gap-1.5 rounded-full py-1 pr-3 pl-1 text-[13px] leading-[1.25] whitespace-nowrap ${id === null ? "bg-brand text-white in-data-typing:hidden" : "bg-white/90"}`}>
             <span aria-hidden className="relative grid size-8 place-items-center rounded-full bg-brand-soft text-brand">
               {imageUrl ? <AssetImage src={imageUrl} alt="" className="size-full rounded-full object-cover" /> : <PawIcon className="w-4" />}
               {isOnline && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-safe" />}
