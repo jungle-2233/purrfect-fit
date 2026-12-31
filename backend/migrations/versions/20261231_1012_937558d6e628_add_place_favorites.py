@@ -1,7 +1,7 @@
 """add place favorites
 
 Revision ID: 937558d6e628
-Revises: c3534a4205f0
+Revises: ea39bc938e8e
 Create Date: 2026-12-31 10:12:17.749246
 
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = '937558d6e628'
-down_revision = 'c3534a4205f0'
+down_revision = 'ea39bc938e8e'
 branch_labels = None
 depends_on = None
 
