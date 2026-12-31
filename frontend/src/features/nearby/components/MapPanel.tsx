@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { loadMapSdk } from "@/lib/kakaoMaps";
 import { mountMap } from "../kakao";
-import type { Place, Point } from "../places";
+import type { PlaceInfo, Point } from "../places";
 
 type Props = {
   center: Point;
-  places: Place[];
+  places: PlaceInfo[];
   selected: number | null;
   onSelect: (index: number) => void;
   onReset: () => void;
