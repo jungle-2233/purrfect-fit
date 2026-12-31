@@ -524,19 +524,28 @@ class Limits(unittest.TestCase):
             time.sleep(0.01)
         url = f"http://127.0.0.1:{http.servers[0].sockets[0].getsockname()[1]}"
 
-        def post(path: str) -> int:
+        def post(path: str, sender: str = "2.2.2.2") -> int:
             body = json.dumps({"images": [], "more": "a" * 3_000_000}).encode()
-            ask = request.Request(url + path, body, {"Content-Type": "application/json"})
+            more = {"Content-Type": "application/json", "X-Forwarded-For": sender}
+            ask = request.Request(url + path, body, more)
             try:
                 return request.urlopen(ask, timeout=5).status
             except error.HTTPError as refused:
                 with refused:
                     return refused.code
 
-        with mock.patch.dict(server.taking, {"read": server.MAX_TAKING - 1000}):
+        full = [("read", None, server.MAX_TAKING - 1000)]
+        with mock.patch.object(server, "taking", full.copy()):
             self.assertEqual(post("/look"), 503)
             self.assertEqual(post("/dogs"), 422)  # 만들어 달라는 부탁은 막지 않는다
-            self.assertEqual(server.taking, {"make": 0, "read": server.MAX_TAKING - 1000})
+            self.assertEqual(server.taking, full)
+        # 한 주소가 자리를 붙잡아도 다른 주소의 사진은 받는다. 주소는 Caddy가 적은 마지막 것만 믿는다
+        held = [("make", "1.1.1.1", int(server.MAX_TAKING * server.ONE_SHARE))]
+        with mock.patch.object(server, "taking", held.copy()):
+            self.assertEqual(post("/dogs", "1.1.1.1"), 503)
+            self.assertEqual(post("/dogs", "2.2.2.2, 1.1.1.1"), 503)
+            self.assertEqual(post("/dogs"), 422)
+            self.assertEqual(server.taking, held)
         http.should_exit = True
         thread.join(5)
 

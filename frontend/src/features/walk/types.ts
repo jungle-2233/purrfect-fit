@@ -3,7 +3,7 @@ export type Greeting = "friendly" | "shy" | "reactive" | "unknown";
 export type Pace = "slow" | "normal" | "fast";
 /** up_to는 이하, from은 이상 */
 export type WeightLimit = "any" | "up_to_5" | "up_to_10" | "from_10";
-/** 서울숲에 확인하기 전의 임시 후보. 백엔드 schemas.py의 MeetingSpot과 함께 고친다. */
+/** 백엔드 schemas.py의 MeetingSpot과 함께 고친다. */
 export type MeetingSpot = "visitor_center" | "horse_statue";
 
 /** 산책 성향. 모임을 열거나 신청하기 전에 한 번 받는다. */
