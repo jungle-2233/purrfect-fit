@@ -1,12 +1,14 @@
 from datetime import datetime, time, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
 
+from app.auth.security import create_access_token
 from app.pets.service import KST
 from app.places.models import Place, PlaceService
 from app.reservations.models import Reservation
+from app.users.models import User
 
 
 def setup_request(client, db, kind, mode):
@@ -104,3 +106,38 @@ def test_reservation_validates_and_stores_one_row(client, db, kind, mode, status
         )
         == 1
     )
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_reservation_history_and_cancellation_restore_capacity(client, db, kind):
+    request = setup_request(client, db, kind, "auto")
+    result = client.post("/api/reservations", json=request)
+    assert result.status_code == 201, result.text
+    reservation_id = result.json()["reservationId"]
+    path = f"/api/reservations/{reservation_id}"
+    listing = client.get("/api/reservations").json()
+    assert [item["reservationId"] for item in listing] == [reservation_id]
+    detail = client.get(path)
+    assert detail.status_code == 200
+    assert detail.json()["quoteSnapshot"]["cancelPolicyAccepted"] is True
+
+    stranger = User(email=f"{uuid4()}@example.com", display_name="다른 보호자")
+    db.add(stranger)
+    db.flush()
+    foreign_token = create_access_token(user_id=stranger.id, family_id=uuid4(), token_version=0)
+    headers = {"Authorization": f"Bearer {foreign_token}"}
+    assert client.get(path, headers=headers).status_code == 404
+    assert client.patch(path + "/cancel", headers=headers).status_code == 404
+
+    cancel = client.patch(path + "/cancel")
+    assert cancel.status_code == 200, cancel.text
+    canceled = cancel.json()
+    assert canceled["status"] == "canceled"
+    assert canceled["canceledBy"] == "user"
+    assert canceled["canCancel"] is False
+    row = db.get(Reservation, UUID(reservation_id))
+    assert row.canceled_at is not None
+    assert client.patch(path + "/cancel").json()["canceledAt"] == canceled["canceledAt"]
+    again = client.post("/api/reservations", json=request)
+    assert again.status_code == 201, again.text
+    assert again.json()["reservationId"] != reservation_id

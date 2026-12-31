@@ -29,3 +29,29 @@ class ReservationRead(ApiModel):
     end_at: datetime
     total_price: int
     selected_options: list[dict[str, Any]]
+
+
+class ReservationSummary(ApiModel):
+    reservation_id: UUID
+    place_name: str
+    service_name: str
+    service_type: Literal["grooming", "hotel"]
+    pet_name: str
+    status: Literal["pending", "confirmed", "rejected", "canceled", "completed", "no_show"]
+    booking_mode: Literal["auto", "manual"]
+    start_at: datetime
+    end_at: datetime
+    total_price: int
+    created_at: datetime
+    approval_expires_at: datetime | None
+    can_cancel: bool
+
+
+class ReservationDetail(ReservationSummary):
+    quote_snapshot: dict[str, Any]
+    selected_options: list[dict[str, Any]]
+    request_note: str | None
+    rejection_reason: str | None
+    canceled_at: datetime | None
+    canceled_by: Literal["user", "seller", "system"] | None
+    cancellation_reason: str | None
