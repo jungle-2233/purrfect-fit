@@ -15,6 +15,7 @@
 | 회원 | `backend/app/users/models.py` |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |
+| 업체 찜 | `backend/app/place_favorites/models.py`의 `place_favorites`. 회원과 업체 조합(`user_id`, `place_id`)은 고유하다. 비공개 업체는 찜 목록에서 제외하며 기존 찜은 해제할 수 있다. |
 | 개개팅 | `backend/app/penpals/models.py`(참여, 연결, 편지, 차단, 신고) |
 | 산책 모임 | `backend/app/walks/models.py`(모임, 참가, 공지, 신고). 산책 성향은 `pets`의 `walk_*` 칸 |
 | 공통코드 | `backend/app/codes/models.py`, 값은 `backend/app/codes/seed.py` |

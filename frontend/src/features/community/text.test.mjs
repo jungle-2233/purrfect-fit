@@ -10,63 +10,43 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { agoText, ALL, consultStatus, filterPosts, isSimilarWeight, isWritten, petFacts, react, weightGapText } = await import("./text.ts");
-const { addConsult, addFollowUp, addPhotoPost, deletePhotoPost, fetchConsults, fetchPhotoPosts, reportPhotoPost } = await import("./api.ts");
+const { ALL_POSTS, isFound, petFacts, pickPosts, react, similarReason, waitingConsult } = await import("./text.ts");
+const { askEveryVet, fetchMyConsults, fetchPosts, reportPost, setReaction } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
-const draft = { topic: "피부", title: "긁어요", body: "목을 긁어요" };
-
-test("주제와 찾는 말로 글을 거른다", () => {
-  const posts = [{ topic: "세탁", title: "니트 세탁", body: "줄었어요" }, { topic: "사이즈", title: "S와 M", body: "니트예요" }];
-  assert.equal(filterPosts(posts, ALL, " 니트 ").length, 2);
-  assert.equal(filterPosts(posts, ALL, "s와").length, 1);
-  assert.equal(filterPosts(posts, "세탁", "니트").length, 1);
-  assert.equal(filterPosts(posts, "사이즈", "세탁").length, 0);
-});
+const post = (other) => ({ postId: "a", petName: "보리", breed: "poodle", weightKg: 20, content: null, products: [], likeCount: 0, isLiked: false, isSaved: false, isMine: false, ...other });
+const names = async (view, pet = dog) => (await fetchPosts({ ...ALL_POSTS, ...view }, pet, 0, 50)).items.map(({ petName }) => petName);
 
 test("모르는 견종과 몸무게는 뺀다", () => {
-  assert.equal(petFacts(dog), "말티즈 4.3kg");
+  assert.equal(petFacts(dog), "말티즈 · 4.3kg");
   assert.equal(petFacts({ breed: null, weightKg: 4 }), "4kg");
   assert.equal(petFacts({ breed: null, weightKg: null }), "");
 });
 
-test("쓴 시각을 짧게 보여 준다", () => {
-  const now = new Date(2026, 11, 30, 12);
-  const ago = (minutes) => agoText(new Date(now.getTime() - minutes * 60_000).toISOString(), now);
-  assert.deepEqual([ago(0), ago(59), ago(60), ago(24 * 60)], ["방금", "59분 전", "1시간 전", "12월 29일"]);
+test("견종이나 몸무게 가운데 하나만 비슷해도 비슷한 친구다", () => {
+  assert.equal(similarReason(dog, post({ breed: "maltese" })), "콩이와 견종이 같아요");
+  assert.equal(similarReason(dog, post({ weightKg: 5.4 })), "콩이와 몸무게가 비슷해요");
+  assert.equal(similarReason(dog, post({ breed: "maltese", weightKg: 4 })), "콩이와 견종이 같고 몸무게도 비슷해요");
+  assert.equal(similarReason(dog, post({ weightKg: 5.5 })), null);
+  assert.equal(similarReason(dog, post({ weightKg: null })), null);
+  assert.equal(similarReason({ ...dog, breed: "mix" }, post({ breed: "mix" })), null);
+  assert.equal(similarReason({ ...dog, breed: null }, post({ breed: null })), null);
+  assert.equal(similarReason(dog, post({ breed: "maltese", isMine: true })), null);
+  assert.equal(similarReason(null, post()), null);
 });
 
-test("빈칸뿐인 글과 너무 긴 글은 올리지 못한다", () => {
-  assert.equal(isWritten(draft), true);
-  assert.equal(isWritten({ ...draft, title: "  " }), false);
-  assert.equal(isWritten({ ...draft, body: "가".repeat(501) }), false);
+test("말하듯 써도 글과 상품에서 찾는다", () => {
+  const walk = post({ content: "산책했어요", products: [{ name: "겨울 패딩" }] });
+  assert.equal(isFound("산책 옷 입은 사진 보여줘", walk), true);
+  assert.equal(isFound("푸들 패딩", walk), true);
+  assert.equal(isFound("산책 우비", walk), false);
+  assert.equal(isFound("사진", walk), false); // 뺄 말만 있으면 그 말 그대로 찾는다
+  assert.equal(isFound("", walk), true);
 });
 
-test("급한 상담은 수의사 답변이 있어도 병원 안내가 먼저다", () => {
-  assert.equal(consultStatus({ isUrgent: true, aiAnswer: {}, vetAnswer: {} }).label, "병원 안내");
-  assert.equal(consultStatus({ isUrgent: false, aiAnswer: {}, vetAnswer: {} }).label, "수의사 답변");
-  assert.equal(consultStatus({ isUrgent: false, aiAnswer: null, vetAnswer: null }).label, "답변을 기다려요");
-});
-
-test("상담은 고른 대로 공개하고, 추가 질문은 한 번만 받는다", async () => {
-  const [added] = await addConsult(draft, false, dog);
-  assert.equal(added.isPublic, false);
-  assert.equal("petName" in added, false);
-
-  const mine = (await fetchConsults()).find(({ isMine, vetAnswer }) => isMine && vetAnswer);
-  const after = await addFollowUp(mine.consultId, "더 궁금해요");
-  assert.equal(after.find(({ consultId }) => consultId === mine.consultId).followUp, "더 궁금해요");
-  await assert.rejects(addFollowUp(mine.consultId, "또 궁금해요"));
-  await assert.rejects(addFollowUp(added.consultId, "답변 전이에요"));
-});
-
-test("몸무게 구간이 같으면 비슷한 아이다", () => {
-  assert.equal(isSimilarWeight(4, 5.4), true);
-  assert.equal(isSimilarWeight(3.9, 4), false);
-  assert.equal(isSimilarWeight(5.5, 5.4), false);
-  assert.equal(isSimilarWeight(null, 4), false);
-  assert.equal(weightGapText("콩이", 4.3, 4.1), "콩이와 0.2kg 차이");
-  assert.equal(weightGapText("봄", 4.3, 4.3), "봄과 몸무게가 같아요");
+test("인기순은 좋아요가 많은 글이 먼저고, 같으면 최신순이다", () => {
+  const posts = [post({ postId: "a", likeCount: 1 }), post({ postId: "b", likeCount: 5 }), post({ postId: "c", likeCount: 1 })];
+  assert.deepEqual(pickPosts(posts, { ...ALL_POSTS, sort: "popular" }, null).map(({ postId }) => postId), ["b", "a", "c"]);
 });
 
 test("좋아요는 두 번 눌러도 한 번만 센다", () => {
@@ -75,19 +55,29 @@ test("좋아요는 두 번 눌러도 한 번만 센다", () => {
   assert.equal(react(liked, "like", false).likeCount, 3);
 });
 
-test("비슷한 아이의 사진이 먼저 나오고, 신고한 글은 사라진다", async () => {
-  const names = async (pet) => (await fetchPhotoPosts(pet)).map(({ petName }) => petName);
-  assert.deepEqual(await names(null), ["바다", "밤이", "하루"]);
-  assert.deepEqual(await names(dog), ["밤이", "하루", "바다"]);
+test("글을 나눠 불러오고, 저장한 글만 보고, 신고한 글은 사라진다", async () => {
+  const first = await fetchPosts(ALL_POSTS, null, 0, 5);
+  const rest = await fetchPosts(ALL_POSTS, null, 5, 50);
+  assert.deepEqual([first.items.length, first.hasMore, rest.hasMore], [5, true, false]);
+  assert.equal(new Set([...first.items, ...rest.items].map(({ postId }) => postId)).size, 5 + rest.items.length);
 
-  await assert.rejects(addPhotoPost([], "사진이 없어요", dog));
-  const mine = await addPhotoPost(["data:image/jpeg;base64,"], " ", dog);
-  assert.equal(mine.content, null);
-  assert.deepEqual(await names(dog), ["밤이", "하루", "콩이", "바다"]);
+  assert.deepEqual(await names({ who: "saved" }), []);
+  await setReaction("example-haru", "save", true);
+  assert.deepEqual(await names({ who: "saved" }), ["하루"]);
 
-  await deletePhotoPost("example-bada"); // 남의 글은 지울 수 없다
-  await deletePhotoPost(mine.postId);
-  await assert.rejects(reportPhotoPost("example-haru", " "));
-  await reportPhotoPost("example-haru", "광고예요");
-  assert.deepEqual(await names(dog), ["밤이", "바다"]);
+  await assert.rejects(reportPost("example-haru", " "));
+  await reportPost("example-haru", "광고예요");
+  assert.equal((await names({})).includes("하루"), false);
+});
+
+test("답변을 기다리는 상담이 있을 때만 상담 카드를 보여 준다", () => {
+  assert.equal(waitingConsult([]), undefined);
+  assert.equal(waitingConsult([{ consultId: "a", isAnswered: true }]), undefined);
+  assert.equal(waitingConsult([{ consultId: "a", isAnswered: true }, { consultId: "b", isAnswered: false }]).consultId, "b");
+});
+
+test("고른 상담만 다른 수의사에게도 보낸다", async () => {
+  const [waiting, other] = await fetchMyConsults();
+  const after = await askEveryVet(waiting.consultId);
+  assert.deepEqual(after.map(({ sentTo }) => sentTo), ["everyone", other.sentTo]);
 });
