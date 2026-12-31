@@ -9,6 +9,7 @@ import { fetchDetail } from "../api";
 import { rateLabel, schedule, weightLabel, type Detail, type Service } from "../detail";
 import { categoryLabels, mapLink } from "../places";
 import { MapPanel } from "./MapPanel";
+import { PlaceHeart } from "./PlaceHeart";
 
 const card = "min-w-0 rounded-3xl border border-surface-border bg-surface p-5 md:p-7";
 const heading = "text-lg font-bold tracking-tight text-brand";
@@ -56,9 +57,14 @@ function Overview({ place }: { place: Detail }) {
     <article className="grid items-start gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:gap-6">
       <div className="grid min-w-0 gap-4">
         <section className={card}>
-          {place.imageUrl && <AssetImage src={place.imageUrl} alt={place.name + " 대표 사진"}
-            loading="eager" className="mb-5 aspect-[2/1] w-full rounded-2xl object-cover" />}
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-brand">
+          <div className="relative">
+            {place.imageUrl && <AssetImage src={place.imageUrl} alt={place.name + " 대표 사진"}
+              loading="eager" className="mb-5 aspect-[2/1] w-full rounded-2xl object-cover" />}
+            <div className={place.imageUrl ? "absolute top-3 right-3" : "float-right ml-2"}>
+              <PlaceHeart place={place} />
+            </div>
+          </div>
+          <div className="flex min-h-11 flex-wrap items-center gap-2 text-xs font-bold text-brand">
             <PawIcon className="size-5" />
             {place.categories.map((c) => <span key={c} className="rounded-full bg-surface-muted px-3 py-1">{categoryLabels[c]}</span>)}
             {hospital && place.is24Hours && <span className="rounded-full bg-safe-soft px-3 py-1 text-safe">24시간 운영</span>}
