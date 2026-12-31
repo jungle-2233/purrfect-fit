@@ -1,25 +1,35 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { fetchPosts } from "../api";
-import { ALL_POSTS } from "../text";
+import { firstView } from "../text";
 import type { FeedView, PhotoPost } from "../types";
 
-const PAGE = 5;
+export const PAGE = 6;
 
+type Filter = Omit<FeedView, "query">;
 /** 상품을 보러 가기 전에 보던 자리. top은 그 글이 화면 위에서 떨어져 있던 거리다. */
-type Place = { view: FeedView; count: number; postId: string; top: number };
+type Place = { filter: Filter; count: number; postId: string; top: number };
 let left: Place | null = null;
 
-/** 피드의 글과 조건. 이어서 불러오고, 상품을 보고 돌아오면 보던 자리에서 다시 시작한다. */
-export function useFeed(dog: DogProfile | null) {
+/** 피드의 글과 조건. 찾는 말은 주소에서 받는다. 이어서 불러오고, 상품을 보고 돌아오면 보던 자리에서 다시 시작한다. */
+export function useFeed(dog: DogProfile | null, query: string) {
   const [start] = useState(left);
-  const [view, setView] = useState(start?.view ?? ALL_POSTS);
+  const [filter, setFilter] = useState<Filter>(start?.filter ?? firstView(dog));
+  const [shownQuery, setShownQuery] = useState(query);
   const [items, setItems] = useState<PhotoPost[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [isFailed, setIsFailed] = useState(false);
-  const current = useRef(view);
+  const view: FeedView = { who: filter.who, sort: filter.sort, query };
+  const current = useRef(filter);
   const latest = useRef(0);
   const isLoading = useRef(false);
+
+  // 찾는 말이 바뀌면 앞의 글을 바로 치운다
+  if (shownQuery !== query) {
+    setShownQuery(query);
+    setItems(null);
+    setIsFailed(false);
+  }
 
   const load = useCallback((next: FeedView, before: PhotoPost[], limit: number) => {
     const request = ++latest.current; // 조건을 빨리 바꾸면 마지막 답만 쓴다
@@ -44,11 +54,11 @@ export function useFeed(dog: DogProfile | null) {
   }, [dog]);
 
   useEffect(() => {
-    void load(current.current, [], Math.max(PAGE, start?.count ?? 0));
+    void load({ ...current.current, query }, [], Math.max(PAGE, left && left === start ? left.count : 0));
     return () => {
       latest.current += 1;
     };
-  }, [load, start]);
+  }, [load, start, query]);
 
   useLayoutEffect(() => {
     if (!items || !left || left !== start) return;
@@ -57,13 +67,12 @@ export function useFeed(dog: DogProfile | null) {
     left = null;
   }, [items, start]);
 
-  const change = (next: Partial<FeedView>) => {
-    const changed = { ...view, ...next };
-    setView(changed);
+  const change = (changed: Filter) => {
+    setFilter(changed);
     current.current = changed;
     setItems(null);
     setIsFailed(false);
-    return load(changed, [], PAGE);
+    return load({ ...changed, query }, [], PAGE);
   };
 
   return {
@@ -83,7 +92,7 @@ export function useFeed(dog: DogProfile | null) {
     /** 상품을 보러 갈 때 보던 자리를 적어 둔다. */
     leave: (postId: string) => {
       const top = document.getElementById(postId)?.getBoundingClientRect().top ?? 0;
-      left = { view, count: items?.length ?? 0, postId, top };
+      left = { filter, count: items?.length ?? 0, postId, top };
     },
   };
 }

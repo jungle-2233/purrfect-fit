@@ -6,39 +6,43 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
-import { askEveryVet, fetchMyConsults, fetchPosts, playVet, sendFollowUp } from "../api";
+import { askEveryVet, fetchMyConsults, fetchMyShelf, fetchPosts, playVet, sendFollowUp } from "../api";
 import { intentOf, QUESTION_MAX, topicOf } from "../consultText";
 import { useConsult } from "../hooks/useConsult";
-import { useFeed } from "../hooks/useFeed";
+import { PAGE, useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
 import { useSubmit } from "../hooks/useSubmit";
 import { scrollToId } from "../scroll";
-import { activeConsult, ALL_POSTS, CONSULT_PATH, consultPath, similarReason, WRITE_PATH } from "../text";
+import { activeConsult, CONSULT_PATH, consultPath, findLabel, findPath, firstView, QUERY_MAX, todayNews } from "../text";
 import type { ConsultTopic } from "../types";
 import { AskBar } from "./AskBar";
 import { ConsultAside } from "./ConsultAside";
 import { ConsultCard } from "./ConsultCard";
 import { ConsultIntro } from "./ConsultIntro";
 import { ConsultProgress } from "./ConsultProgress";
+import { ConsultStrip } from "./ConsultStrip";
 import { ExampleDogStage } from "./ExampleDogStage";
 import { Feed, FEED_ID } from "./Feed";
-import { PhotoLinks } from "./PhotoLinks";
+import { FindIntro } from "./FindIntro";
+import { FoundProducts } from "./FoundProducts";
+import { FriendCard } from "./FriendCard";
 import { PhotoUpload } from "./PhotoUpload";
-import { cardStyle, homeTitle, mainButton, softButton } from "./styles";
+import { cardStyle, mainButton, softButton } from "./styles";
+import { TodayBubble } from "./TodayBubble";
+import { UploadCard } from "./UploadCard";
 
-const STAGE = "h-[230px] lg:h-[380px]";
 const FRIEND_COUNT = 3;
-/** 이만큼의 최근 글 가운데 비슷한 친구를 먼저 고른다. 피드가 처음 불러오는 글 수와 같아, 누르면 늘 그 글로 내려갈 수 있다. */
-const RECENT = 5;
+/** 넓은 화면에서 친구 사진마다의 크기와 기울기 */
+const CARD_PLACES = ["xl:mt-[110px] xl:w-[215px] xl:-rotate-3", "xl:mt-5 xl:w-[180px] xl:rotate-2", "xl:mt-9 xl:w-[180px] xl:-rotate-2"];
+/** 홈은 강아지 양옆에 사진을 펼치고, 찾거나 상담할 때는 양옆에 글이 들어간다. */
+const WIDE_GRID = "xl:-mx-24 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_372px_minmax(0,1fr)] xl:gap-3 min-[1400px]:gap-6";
+const SIDE_GRID = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-6";
 
-async function fetchFriends(dog: DogProfile | null) {
-  const { items } = await fetchPosts(ALL_POSTS, dog, 0, RECENT);
-  const others = items.filter(({ isMine }) => !isMine);
-  const isSimilar = (post: (typeof items)[number]) => similarReason(dog, post) !== null;
-  return [...others.filter(isSimilar), ...others.filter((post) => !isSimilar(post))].slice(0, FRIEND_COUNT);
-}
+/** 피드가 처음 불러오는 글에서 고른다. 그래서 누르면 늘 그 글로 내려갈 수 있다. */
+const fetchFriends = async (dog: DogProfile | null) =>
+  (await fetchPosts(firstView(dog), dog, 0, PAGE)).items.filter(({ isMine }) => !isMine).slice(0, FRIEND_COUNT);
 
-/** 커뮤니티 첫 화면: 우리 아이와 상담 아래로 친구들 소식이 이어진다. 상담을 시작하면 강아지는 그대로 두고 양옆만 바뀐다. */
+/** 커뮤니티 첫 화면: 우리 아이가 소식을 말하고, 아래로 친구들 소식이 이어진다. 말해서 찾거나 상담을 시작하면 강아지 양옆이 바뀐다. */
 export function CommunityHome() {
   const profile = useDogProfile();
   if (profile.status === "loading") return <p role="status" className="py-16 text-center text-[15px] text-foreground-muted">커뮤니티를 여는 중이에요.</p>;
@@ -53,8 +57,13 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   const consultId = params.get("consult");
   const isConsulting = consultId !== null;
   const isNew = consultId === "new";
-  const feed = useFeed(dog);
+  /** 주소의 find: 말해서 찾는 중인 것들 */
+  const finds = params.getAll("find");
+  const isFinding = !isConsulting && finds.length > 0;
+  const isHome = !isConsulting && !isFinding;
+  const feed = useFeed(dog, finds.join(" "));
   const friends = useList(useCallback(() => fetchFriends(dog), [dog]));
+  const shelf = useList(useCallback(async () => (needsLogin ? [] : fetchMyShelf()), [needsLogin]));
   const consults = useList(useCallback(async () => (needsLogin ? [] : fetchMyConsults()), [needsLogin]));
   const consult = useConsult((items, sentId, isShown) => {
     consults.setItems(items);
@@ -65,22 +74,27 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   const active = consults.items && activeConsult(consults.items);
   const opened = consults.items?.find((item) => item.consultId === consultId);
   const lines = isNew ? consult.lines : [];
-  const titleRef = useFocusOnChange(`${consultId} ${lines.length} ${lines.at(-1)} ${opened?.status}`);
+  const titleRef = useFocusOnChange(`${finds.join()} ${consultId} ${lines.length} ${lines.at(-1)} ${opened?.status}`);
 
-  let intro = "비슷한 친구들만 골라서 볼 수도 있어요.";
-  if (needsLogin) intro = "로그인하면 비슷한 친구들만 골라서 볼 수 있어요.";
-  else if (!dog) intro = "강아지를 등록하면 비슷한 친구들만 골라서 볼 수 있어요.";
+  const name = dog?.name ?? "우리 아이";
+  // 아직 모르거나 불러오지 못했으면 소식이 있다고도 없다고도 말하지 않는다
+  const news = friends.items && (shelf.items || shelf.isFailed) ? todayNews(name, friends.items, shelf.items ?? []) : { title: `${name} 닮은 친구들\n구경해 볼까요?` };
+  const friendCard = (at: number) => {
+    const post = friends.items?.[at];
+    return post && <FriendCard key={post.postId} post={post} dog={dog} className={CARD_PLACES[at]} onPick={() => void openPost(post.postId)} />;
+  };
 
-  function search(query: string) {
-    void feed.change({ ...ALL_POSTS, query });
-    scrollToId(FEED_ID);
+  /** 찾는 말을 주소에 적는다. 뒤로 가면 찾기 전 화면이다. */
+  function find(text: string) {
+    if (feed.view.who === "saved") void feed.change(firstView(dog)); // 저장한 사진만이 아니라 모든 글에서 찾는다
+    router.push(findPath([...new Set([...finds, findLabel(text)])]), { scroll: false });
   }
 
-  /** 홈에서 쓴 말을 상담이나 사진 찾기로 잇는다. */
+  /** 홈이나 찾은 화면에서 쓴 말을 상담이나 사진 찾기로 잇는다. */
   function hear(text: string) {
     const intent = intentOf(text);
     setIsInfoAsked(intent === "info");
-    if (intent === "photo") search(text);
+    if (intent === "photo") find(text);
     if (intent === "consult") openConsult(text);
   }
 
@@ -101,14 +115,12 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
 
   async function openPost(postId: string) {
     if (scrollToId(postId)) return;
-    await feed.change(ALL_POSTS); // 조건에 가려진 글이면 조건을 지우고 찾는다
+    await feed.change(firstView(dog)); // 조건에 가려진 글이면 처음 조건으로 찾는다
     requestAnimationFrame(() => scrollToId(postId) || scrollToId(FEED_ID));
   }
 
-  const activeCard = active && (
-    <ConsultCard key={active.consultId} consult={active}
-      onAskEveryone={async () => consults.setItems(await askEveryVet(active.consultId))} />
-  );
+  const askEveryone = async (id: string) => consults.setItems(await askEveryVet(id));
+  const stage = isHome ? "h-[230px] xl:h-[300px]" : isFinding ? "h-[230px] lg:h-[330px]" : "h-[230px] lg:h-[380px]";
 
   let placeholder = "다른 걱정도 말해 주세요";
   if (opened?.status === "answered") placeholder = "수의사에게 추가 질문을 1번 할 수 있어요";
@@ -117,58 +129,84 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   return (
     // 상담 중에 피드를 숨겨도 스크롤 막대가 남게 해서 강아지가 옆으로 밀리지 않는다
     <div className={`flex flex-col gap-5 lg:gap-6 ${isConsulting ? "lg:min-h-dvh" : ""}`}>
-      {/* 넓은 화면은 높이를 고정해서 양옆 내용이 길어져도 강아지와 입력칸이 움직이지 않는다 */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:h-[440px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-6">
-        <section aria-label={isConsulting ? "상담하기" : "커뮤니티 시작하기"} className="flex flex-col items-start gap-3.5 lg:pt-12">
-          {isConsulting ? (
-            <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} titleRef={opened ? undefined : titleRef}
-              question={opened ? opened.title.split("\n").at(-1) : lines.at(-1)} topic={opened ? topicOf(opened.title) : consult.topic} status={opened?.status}
-              isBusy={consult.isAsking || consult.isSending} onPickTopic={(topic, question) => openConsult(question, topic)} onRestart={() => openConsult()}
-              onBack={() => router.replace("/community", { scroll: false })} />
-          ) : (
-            <>
-              <h1 ref={titleRef} tabIndex={-1} className={homeTitle}>{dog?.name ?? "우리 아이"} 닮은 친구들<br />구경해 볼까요?</h1>
-              <p className="text-[15px] leading-[1.55] break-keep text-foreground-muted">{intro}</p>
-              <div className="flex flex-wrap gap-2.5 lg:flex-col lg:items-start">
-                <button type="button" onClick={() => search("산책 옷 입은 사진")} className={softButton}>산책 옷 입은 사진 보여줘</button>
-                <Link href={WRITE_PATH} scroll={false} className={softButton}>사진 올릴래</Link>
-                <button type="button" onClick={() => openConsult()} className={mainButton}>AI 건강 상담할래</button>
-              </div>
-            </>
+      {isHome && active && <ConsultStrip consult={active} />}
+      {/* 상담 중에는 높이를 고정해서 양옆 내용이 길어져도 강아지와 입력칸이 움직이지 않는다 */}
+      <div className={`grid grid-cols-[minmax(0,1fr)] gap-5 ${isHome ? WIDE_GRID : SIDE_GRID} ${isConsulting ? "lg:h-[440px]" : ""}`}>
+        {isHome ? (
+          <section aria-label="친구 사진" className="flex items-start justify-center gap-3 empty:hidden md:justify-end xl:empty:block min-[1400px]:gap-6">{friendCard(0)}{friendCard(1)}</section>
+        ) : (
+          <section aria-label={isConsulting ? "상담하기" : "찾은 결과"} className="flex min-w-0 flex-col items-start gap-3.5 lg:pt-12">
+            {isConsulting ? (
+              <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} titleRef={opened ? undefined : titleRef}
+                question={opened ? opened.title.split("\n").at(-1) : lines.at(-1)} topic={opened ? topicOf(opened.title) : consult.topic} status={opened?.status}
+                isBusy={consult.isAsking || consult.isSending} onPickTopic={(topic, question) => openConsult(question, topic)} onRestart={() => openConsult()}
+                onBack={() => router.replace("/community", { scroll: false })} />
+            ) : (
+              <FindIntro finds={finds} count={feed.items?.length ?? null} hasMore={feed.hasMore} isFailed={feed.isFailed} titleRef={titleRef}
+                similarTo={dog && feed.view.sort === "similar" ? dog.name : null} onDropSimilar={() => void feed.change({ who: "all", sort: "latest" })}
+                onBack={() => router.replace("/community", { scroll: false })}
+                onDrop={(dropped) => router.replace(findPath(finds.filter((item) => item !== dropped)), { scroll: false })} />
+            )}
+          </section>
+        )}
+        <div className={`flex min-w-0 flex-col items-center ${isHome ? "max-xl:order-first md:max-xl:col-span-2" : "lg:pt-[30px]"}`}>
+          {isHome && (
+            <TodayBubble dogName={name} title={news.title} detail={news.detail} titleRef={titleRef}>
+              {news.post && <button type="button" onClick={() => void openPost(news.post!.postId)} className={mainButton}>사진 볼래</button>}
+              {needsLogin && <Link href="/login?next=/community" className={softButton}>로그인하기</Link>}
+              {!needsLogin && !dog && <Link href="/dog-profile" className={softButton}>강아지 등록하기</Link>}
+            </TodayBubble>
           )}
-        </section>
-        <div className="min-w-0 lg:py-[30px]">
-          {dog ? <MyDogStage dog={dog} className={STAGE} /> : <ExampleDogStage className={STAGE} />}
+          {dog ? <MyDogStage key="stage" dog={dog} className={stage} /> : <ExampleDogStage key="stage" className={stage} />}
         </div>
-        {isConsulting ? (
+        {isHome && (
+          <section aria-label="친구 사진과 사진 올리기" className="flex items-start justify-center gap-3 md:justify-start min-[1400px]:gap-6">
+            {friendCard(2)}
+            <UploadCard dogName={name} productName={shelf.items?.find(({ isPosted }) => !isPosted)?.name} />
+          </section>
+        )}
+        {isFinding && <div className="min-w-0 lg:pt-12"><FoundProducts posts={feed.items ?? []} onLeave={feed.leave} /></div>}
+        {isConsulting && (
           <aside aria-label="상담 답변" className="lg:pt-12">
             {/* 길면 입력칸을 가리지 않고 이 칸 안에서 내려 본다 */}
             <div className="flex flex-col gap-3.5 lg:max-h-[512px] lg:overflow-y-auto lg:rounded-[22px] lg:[scrollbar-width:thin]">
-              {isNew ? <ConsultAside dog={dog} consult={consult}>{activeCard}</ConsultAside>
-                : opened ? (
-                  <ConsultProgress consult={opened} newsRef={titleRef}
-                    onPlayVet={async () => consults.setItems(await playVet(opened.consultId))} />
-                ) : !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}
+              {isNew ? (
+                <ConsultAside dog={dog} consult={consult}>
+                  {active && <ConsultCard key={active.consultId} consult={active} onAskEveryone={() => askEveryone(active.consultId)} />}
+                </ConsultAside>
+              ) : opened ? (
+                <ConsultProgress consult={opened} newsRef={titleRef} onAskEveryone={() => askEveryone(opened.consultId)}
+                  onPlayVet={async () => consults.setItems(await playVet(opened.consultId))} />
+              ) : !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}
             </div>
           </aside>
-        ) : activeCard && <aside aria-label="진행 중인 상담" className="lg:pt-12">{activeCard}</aside>}
+        )}
       </div>
-      {/* 불러오기 전이나 상담 중에도 자리를 남겨 입력칸이 밀리지 않게 한다. 실패하면 피드가 알려 준다. */}
-      <div className={`md:min-h-[88px] ${isConsulting ? "max-lg:hidden" : ""}`}>{!isConsulting && friends.items && <PhotoLinks posts={friends.items} onPick={(postId) => void openPost(postId)} />}</div>
       {isConsulting ? (
-        <AskBar key="consult" label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
-          note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
-          maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
+        // 오른쪽 답변 칸이 길어도 입력칸과 겹치지 않게 띄운다
+        <div className="lg:pt-[112px]">
+          <AskBar key="consult" label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
+            note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
+            maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
+        </div>
       ) : (
-        <AskBar key="home" hasPhotoButton label="말하기" placeholder="보고 싶은 옷, 걱정되는 증상, 궁금한 정보를 말해 주세요" maxLength={100} onSend={hear}
-          note={isInfoAsked ? "정보 글은 아직 준비 중이에요. 증상이 걱정되면 상담으로 물어봐 주세요." : "사진은 올리기로, 증상은 AI 건강 상담으로, 궁금한 건 정보 글로 바로 이어져요."} />
+        <AskBar key="home" photoHref={findPath(finds, true)} label={`${name}에게 말하기`} onSend={hear}
+          placeholder={isFinding ? "더 좁혀 볼까요? 예: 우비만 보여줘" : `보고 싶은 사진이나 걱정되는 증상을 ${name}에게 말해 주세요`}
+          maxLength={Math.max(0, QUERY_MAX - (isFinding ? finds.join(" ").length + 1 : 0))}
+          note={isInfoAsked ? "정보 글은 아직 준비 중이에요. 증상이 걱정되면 상담으로 물어봐 주세요." : undefined} />
+      )}
+      {isHome && (
+        <div className="-mt-2 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => find("산책 옷")} className={softButton}>산책 옷 입은 사진 보여줘</button>
+          <button type="button" onClick={() => openConsult()} className={softButton}>AI 건강 상담할래</button>
+        </div>
       )}
       {!isConsulting && (
-        <Feed feed={feed} dog={dog} needsLogin={needsLogin}
+        <Feed feed={feed} dog={dog} needsLogin={needsLogin} isFinding={isFinding}
           onReported={(id) => friends.setItems((posts) => posts && posts.filter(({ postId }) => postId !== id))} />
       )}
       {/* 주소에 write=photo가 있으면 새 글 쓰기 창을 연다. 뒤로 가기로도 닫힌다. */}
-      {params.get("write") === "photo" && <PhotoUpload dog={dog} needsLogin={needsLogin} onClose={() => router.replace("/community", { scroll: false })} />}
+      {params.get("write") === "photo" && <PhotoUpload dog={dog} needsLogin={needsLogin} onClose={() => router.replace(findPath(finds), { scroll: false })} />}
     </div>
   );
 }

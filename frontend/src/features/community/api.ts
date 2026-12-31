@@ -42,6 +42,13 @@ export const reportPost = (postId: string, reason: string) =>
 export const fetchTaggable = async (): Promise<Purchase[]> =>
   (await apiRequest<Purchase[]>("/api/orders/me", { cache: "no-store" })).filter(canTag);
 
+/** 배송이 끝난 내 상품과, 그 상품으로 사진을 올렸는지 */
+export async function fetchMyShelf(): Promise<(Purchase & { isPosted: boolean })[]> {
+  const [purchases, posts] = await Promise.all([fetchTaggable(), fetchMyPosts()]);
+  const posted = new Set(posts.flatMap(({ products }) => products.map(({ productId }) => productId)));
+  return purchases.map((purchase) => ({ ...purchase, isPosted: posted.has(purchase.productId) }));
+}
+
 /** 사진 속 상품을 내가 산 상품에서 AI로 찾는다. 못 찾으면 null이다. */
 export async function recognizeProduct(photo: string): Promise<Purchase | null> {
   const body = new FormData();
