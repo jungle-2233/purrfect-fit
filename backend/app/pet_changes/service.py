@@ -101,20 +101,11 @@ def add_change(db: Session, user_id: UUID, pet_id: UUID, data: ChangeInput) -> C
 
 
 def record_chat_changes(
-    db: Session, user_id: UUID, pet_id: UUID, session_id: UUID,
-    changes: list[ChangeInput], *, branch_from: UUID | None = None,
+    db: Session, user_id: UUID, pet_id: UUID, session_id: UUID, changes: list[ChangeInput],
 ) -> None:
-    """한 턴의 변화를 함께 기록한다. 분기 시 원본의 저장 전 값과 측정 순서를 보존한다."""
+    """한 턴에서 확인한 변화를 해당 대화에 함께 기록한다."""
     _lock(db, user_id, pet_id)
-    if branch_from and branch_from != session_id:
-        for row in _live(db, pet_id, branch_from):
-            if row.saved_at is None:
-                db.add(PetChange(
-                    pet_id=pet_id, session_id=session_id, kind=row.kind, value=row.value,
-                    name=row.name, quote=row.quote, happened_on=row.happened_on,
-                    created_at=row.created_at,
-                ))
-        db.flush()
+
     for data in changes:
         if data.session_id != session_id:
             raise ValueError("대화 번호가 다릅니다.")

@@ -346,6 +346,15 @@ def test_stream_skips_empty_search_and_keeps_final_answer(client, db, monkeypatc
     assert events[-1]["answer"]["petId"] == pet["petId"]
 
 
+@pytest.mark.parametrize("value", [True, False])
+def test_turn_rejects_removed_branch_before_loading_session(client, value):
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": str(uuid4()), "sessionId": str(uuid4()), "message": "응", "branch": value,
+    })
+    assert response.status_code == 422
+    assert "branch" in response.text
+
+
 def test_stream_deduplicates_per_target_and_updates_count(monkeypatch):
     from app.recommendations import router
 

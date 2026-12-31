@@ -330,7 +330,7 @@ def test_previous_chest_preview_never_authorizes_stock_replacement(db, dog, monk
 
     agent._record_changes(dog.user_id, dog.id, session_id, [
         ChangeInput(session_id=session_id, kind="weight_loss", quote="살 빠졌어"),
-    ], None)
+    ])
     pet, categories, _, previous = agent._read_shopping_context(
         dog.user_id, dog.id, session_id,
     )
@@ -1697,7 +1697,6 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
             candidates={"coat": [coat.product_id]}, selected={"coat": [coat.product_id]},
         )
         await chat_store.save_chat(chat, {"table": table.model_dump(mode="json")})
-        sessions = {sid}
         try:
             waiting = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
                 pet_id=dog.id, session_id=sid, message="요즘 홀쭉해졌어",
@@ -1710,14 +1709,20 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
             change, = read_changes(db, dog.user_id, dog.id, sid).changes
             assert change.kind == "weight_loss" and not change.is_saved
             assert change.quote == "요즘 홀쭉해졌어"
-            branch = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
-                pet_id=dog.id, session_id=sid, message="38", branch=True,
+            measured = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=sid, message="38",
             ), model=FunctionModel(respond))
-            sessions.add(branch.session_id)
-            pending = read_changes(db, dog.user_id, dog.id, branch.session_id)
-            assert {c.kind for c in pending.changes} == {"weight_loss", "chest_cm"}
+            assert measured.session_id == waiting.session_id == sid
+            pending = read_changes(db, dog.user_id, dog.id, sid)
+            assert sorted(c.kind for c in pending.changes) == ["chest_cm", "weight_loss"]
             assert not pending.remeasure
-            assert read_changes(db, dog.user_id, dog.id, sid).remeasure == ["chest_cm"]
+            resumed = await agent.read_chat_session(dog.user_id, dog.id, sid)
+            assert resumed.measurements.chest_cm == measured.measurements.chest_cm == 38
+            assert resumed.table == measured.table
+            assert resumed.table[0].cards[0].bucket == "recommended"
+            messages = [m.text for m in resumed.messages if m.role == "user"]
+            assert messages == ["요즘 홀쭉해졌어", "38"]
+
             for chest in (38, 50):
                 add_change(db, dog.user_id, dog.id, ChangeInput(
                     session_id=sid, kind="chest_cm", value=chest, quote=f"{chest}cm",
@@ -1740,8 +1745,7 @@ def test_chat_records_weight_and_restores_cards_with_edited_measurement(db, dog,
             assert dog.chest_cm == 40
         finally:
             async with chat_store._open_store(write=True) as store:
-                for session in sessions:
-                    await store.delete(str(session), scope=chat.scope)
+                await store.delete(str(sid), scope=chat.scope)
 
     asyncio.run(replay())
 
@@ -1959,9 +1963,11 @@ def test_direct_selection_replaces_offer_and_requires_current_prices(
     asyncio.run(replay())
 
 
-def test_table_selection_survives_discarded_turn_and_restore(
+def test_table_selection_survives_stale_approval_and_restore(
     db, dog, monkeypatch, approval_messages,
 ):
+    from pydantic_ai.conversation_store import ConversationConflict
+
     from app.recommendations import agent
     from app.recommendations.io import chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
@@ -1972,34 +1978,46 @@ def test_table_selection_survives_discarded_turn_and_restore(
 
     async def replay():
         sid = await agent.prepare_stock_chat(dog.user_id, dog.id, source.product_id, source.id, 2)
-        sessions = {sid}
 
-        async def send(**kwargs):
+        async def send(message, **kwargs):
             return await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
-                pet_id=dog.id, session_id=sid, message="응", **kwargs,
+                pet_id=dog.id, session_id=sid, message=message, **kwargs,
             ))
 
+        # 승인 응답을 저장하기 직전에 같은 대화의 직접 선택이 먼저 저장된다.
+        async def select_before_approval(chat, message, *args, **kwargs):
+            nonlocal picked
+            if message == "응":
+                picked = await send(
+                    "상품 선택", selection={"key": "stock", "productId": salmon.product_id},
+                )
+            await chat_store.store_turn(chat, message, *args, **kwargs)
+
+        picked = None
         try:
-            viewed = await send()
+            viewed = await send("후보 보기")
             assert viewed.table[0].selected_id is None
-            late = await send(branch=True)
-            sessions.add(late.session_id)
-            assert late.session_id != sid
-            picked = await send(selection={"key": "stock", "productId": salmon.product_id})
-            assert approval_messages == ["응", "응"]
+            monkeypatch.setattr(agent, "store_turn", select_before_approval)
+            with pytest.raises(ConversationConflict):
+                await send("응")
+
+            assert approval_messages == ["후보 보기", "응"]
+            assert picked and picked.session_id == viewed.session_id == sid
             assert picked.table[0].selected_id == salmon.product_id
             assert picked.table[0].quantity == 2
             restored = await agent.read_chat_session(dog.user_id, dog.id, sid)
             assert restored.table == picked.table
-            assert late.reply not in [m.text for m in restored.messages]
+            assert restored.replacement and not restored.replacement.approved
+            assert restored.replacement.approval_id is None
+            assert restored.messages[-2].text == "상품 선택"
+            assert "응" not in [m.text for m in restored.messages]
             salmon.stock = 0
             db.flush()
             restored = await agent.read_chat_session(dog.user_id, dog.id, sid)
             assert all(row.selected_id is None for row in restored.table)
         finally:
             async with chat_store._open_store(write=True) as store:
-                for session in sessions:
-                    await store.delete(str(session), scope=f"{dog.user_id}:{dog.id}")
+                await store.delete(str(sid), scope=f"{dog.user_id}:{dog.id}")
 
     asyncio.run(replay())
 

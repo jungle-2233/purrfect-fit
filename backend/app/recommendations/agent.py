@@ -4,7 +4,6 @@ import logging
 from asyncio import CancelledError, create_task, shield, timeout, to_thread
 from collections.abc import Callable
 from contextlib import nullcontext
-from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from time import monotonic
@@ -191,12 +190,11 @@ def _read_shopping_context(
         return pet, catalog_categories(db), known, previous_chest
 
 
-def _record_changes(user_id: UUID, pet_id: UUID, session_id: UUID,
-                    changes: list[ChangeInput], branch_from: UUID | None) -> None:
+def _record_changes(
+    user_id: UUID, pet_id: UUID, session_id: UUID, changes: list[ChangeInput],
+) -> None:
     with Session(engine) as db:
-        pet_changes.record_chat_changes(
-            db, user_id, pet_id, session_id, changes, branch_from=branch_from,
-        )
+        pet_changes.record_chat_changes(db, user_id, pet_id, session_id, changes)
 
 
 def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
@@ -427,21 +425,13 @@ async def run_shopping_turn(
 ) -> ShoppingTurnResponse:
     started = monotonic()
     chat = await load_chat(user_id, payload.pet_id, payload.session_id)
-    source_id = chat.session_id
     asked_measurement = previous_measurement(chat.metadata)
     previous = SearchState.model_validate(chat.metadata)
     journey = _load_journey(chat.metadata)
     stock = journey if isinstance(journey, StockSearch) else None
 
-    # 직접 선택할 수 있는 동안에는 기존 이력을 덮지 않는다. 채택한 응답의 ID로만 이어간다.
-    if payload.branch and (journey.searches or (stock and stock.opened)) and not payload.selection:
-        branch = await load_chat(user_id, payload.pet_id, None)
-        branch.conversation.messages.extend(chat.conversation.messages)
-        branch.conversation.usage = deepcopy(chat.conversation.usage)
-        chat = branch
-
     pet, categories, known, previous_chest = await to_thread(
-        _read_shopping_context, user_id, payload.pet_id, source_id,
+        _read_shopping_context, user_id, payload.pet_id, chat.session_id,
     )
     context = TurnContext(
         user_id, payload.pet_id, pet.name, payload.message,
@@ -508,7 +498,7 @@ async def run_shopping_turn(
     response.panel_target = _panel_target(
         response.table, output, answer.searched_key, turn.detail_ids,
     )
-    await _save_shopping_turn(chat, source_id, turn, journey, answer, conversation)
+    await _save_shopping_turn(chat, turn, journey, answer, conversation)
     if response.replacement and not response.replacement.approved:
         saved = conversation if conversation is not None else chat.conversation
         response.replacement.offer_revision = saved.revision
@@ -627,7 +617,7 @@ async def _build_turn_response(
 
 
 async def _save_shopping_turn(
-    chat: Chat, source_id: UUID, turn: ShoppingTurn, journey: ShoppingTable,
+    chat: Chat, turn: ShoppingTurn, journey: ShoppingTable,
     answer: TurnDraft, conversation: Conversation | None,
 ) -> None:
     context = turn.context
@@ -636,10 +626,9 @@ async def _save_shopping_turn(
     async def persist_turn() -> None:
         await store_turn(chat, context.message, answer.reply, metadata, conversation=conversation)
         # 대화 충돌로 버린 턴은 변화도 기록하지 않는다.
-        if turn.changes or source_id != chat.session_id:
+        if turn.changes:
             await to_thread(
-                _record_changes, context.user_id, context.pet_id, chat.session_id,
-                turn.changes, source_id if source_id != chat.session_id else None,
+                _record_changes, context.user_id, context.pet_id, chat.session_id, turn.changes,
             )
 
     # SSE 연결이 닫혀도 이미 시작한 대화 저장과 변화 기록 사이에서 중단하지 않는다.
