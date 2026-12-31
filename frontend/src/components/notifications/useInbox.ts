@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/apiClient";
-import { applyRead, internalLink, type Inbox, type Notice } from "./inbox";
+import { applyRead, internalLink, NOTICE_OPENED, type Inbox, type Notice } from "./inbox";
 
 export function useInbox(enabled: boolean) {
   const router = useRouter();
@@ -74,6 +74,7 @@ export function useInbox(enabled: boolean) {
     if (href) {
       close();
       router.push(href);
+      window.dispatchEvent(new Event(NOTICE_OPENED));
     }
   }
 
