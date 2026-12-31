@@ -8,7 +8,7 @@ import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useWalks } from "../hooks/useWalks";
 import { dayText, timeText } from "../text";
-import type { Walk } from "../types";
+import type { ConfirmedWalk, Walk } from "../types";
 import { ApplyScreen } from "./ApplyScreen";
 import { CreateScreen } from "./CreateScreen";
 import { EmptyScreen } from "./EmptyScreen";
@@ -32,11 +32,12 @@ export function Walks() {
 function Flow({ dog }: { dog: DogProfile }) {
   const params = useSearchParams();
   const [isFieldOpen, setIsFieldOpen] = useState(false);
-  const { screen, isField, isWide } = useScreen(dog, params);
+  const { screen, field, isWide } = useScreen(dog, params, isFieldOpen);
   return (
     <Frame isWide={isWide}>
-      {isField && <WalkField isOpen={isFieldOpen} onOpen={setIsFieldOpen} />}
-      <div className={`flex min-w-0 items-center [grid-area:stage] ${isFieldOpen ? "invisible" : ""}`}>
+      {field && <WalkField key={`field-${field.walk.walkId}`} {...field} dog={dog} isOpen={isFieldOpen} onOpen={setIsFieldOpen} />}
+      {/* 휴대폰에서는 들판의 강아지들이 칸에 가리지 않게 가운데를 넓게 비운다 */}
+      <div className={`flex min-w-0 items-center [grid-area:stage] ${isFieldOpen ? "invisible max-lg:min-h-[42svh]" : ""}`}>
         <MyDogStage dog={dog} className="h-[230px] lg:h-[420px]" />
       </div>
       {screen}
@@ -44,7 +45,9 @@ function Flow({ dog }: { dog: DogProfile }) {
   );
 }
 
-function useScreen(dog: DogProfile, params: URLSearchParams): { screen: ReactNode; isField?: boolean; isWide?: boolean } {
+type Screen = { screen: ReactNode; field?: { walk: ConfirmedWalk; refresh: () => Promise<void> }; isWide?: boolean };
+
+function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolean): Screen {
   const router = useRouter();
   const { state, isBusy, loadError, error, ...api } = useWalks(dog.petId, params.toString());
   if (!state) return { screen: <Intro title={loadError ? "잠시 문제가 생겼어요." : "산책 모임을 여는 중이에요."}>{loadError}</Intro> };
@@ -60,9 +63,10 @@ function useScreen(dog: DogProfile, params: URLSearchParams): { screen: ReactNod
   if (view === "field" && walk?.confirmed) {
     const { walkId, role, confirmed } = walk;
     return {
-      isField: true,
+      field: { walk: { ...walk, confirmed }, refresh: api.refresh },
       screen: (
-        <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isBusy={isBusy} error={error}
+        <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isFieldOpen={isFieldOpen} isBusy={isBusy} error={error}
+          onNotify={(body, onDone) => void api.notify(walkId, body, onDone)}
           onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)} />
       ),
     };

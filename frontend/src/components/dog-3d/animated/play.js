@@ -10,6 +10,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 const IDLE = ['yawn', 'nose', 'shake', 'nose', 'scratch', 'nose']; // 저절로 하는 차례
 const WAIT = [5, 9]; // 몸짓 사이에 쉬는 시간(초)
 const DASH = 0.5; // 들판에서 달리는 힘(0~1). 카메라가 따라오는 빠르기에 맞춘 값이라, 올리면 강아지가 화면 끝으로 밀린다
+const AHEAD = 0.9, COAST = 0.45; // 키로 달릴 때 목표를 두는 앞의 거리, 키를 뗀 뒤 멈출 때까지 가는 거리(m, 보통 강아지)
 const GRIP = { mouse: 10, touch: 24 }; // 장난감에서 이만큼(px) 벗어나 눌러도 잡힌다. 손가락은 더 넉넉하게
 const turnTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
@@ -19,6 +20,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
   let state = 'idle', idle = WAIT[0], turnNo = 0, seed = 0.37, burst = null, heartNo = 0, still = false, on = false;
   let hand = null; // 강아지를 만지는 동안 손이 움직이는, 화면과 나란한 벽
   let games = null, toy = null; // 들판의 장난감 놀이(games.js), 장난감을 쥔 손 { id, wall(손이 움직이는 벽) }
+  let steer = null, isSteered = false; // 산책 모임에서 키보드로 가는 방향을 알려 주는 것({ heading() }), 지금 키를 누르고 있는지
   let petFor = 0;
   const petting = createPetting(), spotOn = new THREE.Vector2(); // 쓰다듬기, 화면에서 마우스의 자리
   const ray = new THREE.Raycaster(), motion = () => getDog().motion, random = () => (seed = (seed * 9301 + 0.49297) % 1);
@@ -37,12 +39,12 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
   const toyAt = (e) => games?.touched(seen(e), (p) => lengthAt(p, e.pointerType === 'touch' ? GRIP.touch : GRIP.mouse)) ?? null;
   const wall = at => new THREE.Plane().setFromNormalAndCoplanarPoint(near(), at);
   function down(e) {
-    if (e.button || state === 'leave') return; if (state === 'roam') { e.stopImmediatePropagation(); if (toy) return; element.setPointerCapture?.(e.pointerId); const hit = toyAt(e); if (hit) { toy = { id: e.pointerId, wall: wall(hit.at) }; goal.on = roaming = false; games.grab(hit); element.style.cursor = 'grabbing'; } else { roaming = true; aim(e, true); } return; } if (!on || state !== 'idle' || !wantPets) return; const hit = getDog().touch(seen(e)); if (!hit) return; e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; element.setPointerCapture?.(e.pointerId);
+    if (e.button || state === 'leave') return; if (state === 'roam') { if (steer) return; e.stopImmediatePropagation(); if (toy) return; element.setPointerCapture?.(e.pointerId); const hit = toyAt(e); if (hit) { toy = { id: e.pointerId, wall: wall(hit.at) }; goal.on = roaming = false; games.grab(hit); element.style.cursor = 'grabbing'; } else { roaming = true; aim(e, true); } return; } if (!on || state !== 'idle' || !wantPets) return; const hit = getDog().touch(seen(e)); if (!hit) return; e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; element.setPointerCapture?.(e.pointerId);
     hand = wall(hit.over); motion().acting = null; redraw();
   }
   function move(e) {
     if (toy) { const at = e.pointerId === toy.id && seen(e).intersectPlane(toy.wall, V()); if (at) games.drag(at); return; }
-    if (state === 'roam') { element.style.cursor = !roaming && toyAt(e) ? 'grab' : 'pointer'; if (roaming) aim(e, false); return; }
+    if (state === 'roam') { if (steer) return; element.style.cursor = !roaming && toyAt(e) ? 'grab' : 'pointer'; if (roaming) aim(e, false); return; }
     if (hand) { seen(e); redraw(); }
   }
   function up(e) { if (toy) { if (e.pointerId === toy.id) { toy = null; games.release(); element.style.cursor = ''; } return; } roaming = false; if (!hand) return; hand = null; controls.enabled = true; }
@@ -61,8 +63,13 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     goal.x = m.at.x + dx * k; goal.z = m.at.z + dz * k; if (isNew) onAim(goal.x, goal.z);
     if (games?.isPlaying) return games.bringTo(goal.x, goal.z); goal.on = true; if (isNew || !goal.far) goal.far = d > 0.5 * u;
   }
+  /** 키로 가는 쪽(라디안)을 향해 달린다. 키를 떼면(null) 달리던 힘만큼만 더 가서 선다 */
+  function follow(yaw) {
+    if (yaw === null && !isSteered) return; isSteered = yaw !== null; const { at, scale } = motion(), way = yaw ?? at.yaw, far = (isSteered ? AHEAD : COAST) * scale;
+    goal.x = at.x + Math.sin(way) * far; goal.z = at.z + Math.cos(way) * far; goal.on = goal.far = true;
+  }
   function roamStep(dt) {
-    const m = motion(); m.dash = DASH; if (games?.isPlaying) { idle = WAIT[1]; return; } if (goal.on) { m.acting = null; idle = WAIT[0]; if (go(goal.x, goal.z, dt, { fast: goal.far, stop: 0.05 }) && !roaming) goal.on = false; return; }
+    const m = motion(); m.dash = DASH; follow(steer?.heading() ?? null); if (games?.isPlaying) { idle = WAIT[1]; return; } if (goal.on) { m.acting = null; idle = WAIT[0]; if (go(goal.x, goal.z, dt, { fast: goal.far, stop: 0.05 }) && !roaming) goal.on = false; return; }
     if (m.acting) return; games?.keepNear(dt); idle -= dt; if (idle <= 0) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); }
   }
 
@@ -107,11 +114,15 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     react(name) { if (state !== 'idle' || !QUIET.has(name)) return; motion().play(name); if (name === 'spin') heart(6, 0.3); },
     setStill(yes) { still = yes; },
     get back() { return Math.max(entrance?.back ?? 0, step(0, 1, tall)); },
-    /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다 */
-    roam(yes, onMark = () => {}, toys = null) {
-      const m = motion(); entrance?.dispose(); entrance = null; hand = toy = null; games = toys; controls.enabled = !yes; m.acting = m.action = null; m.wantRun = false; m.dash = m.steer = m.push = 0; m.glide = 1; m.hidden = false;
-      goal.on = roaming = false; onAim = onMark; element.style.cursor = ''; idle = WAIT[0]; state = yes ? 'roam' : 'idle'; m.at.x = m.at.z = m.at.yaw = 0; m.roams = yes; if (!yes) { m.first = true; return; } m.at.x = -2.3 * m.scale; m.at.yaw = 1.45; goal.x = goal.z = 0; goal.on = goal.far = true; // 왼쪽에서 뛰어 들어온다
+    /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리 }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */
+    roam(yes, onMark = () => {}, toys = null, way = null) {
+      const m = motion(); entrance?.dispose(); entrance = null; hand = toy = null; games = toys; steer = way; isSteered = false; controls.enabled = !yes; m.acting = m.action = null; m.wantRun = false; m.dash = m.steer = m.push = 0; m.glide = 1; m.hidden = false;
+      goal.on = roaming = false; onAim = onMark; element.style.cursor = ''; idle = WAIT[0]; state = yes ? 'roam' : 'idle'; m.at.x = m.at.z = m.at.yaw = 0; m.roams = yes; if (!yes) { m.first = true; return; } const { x, z } = way?.spot ?? { x: 0, z: 0 }; m.at.x = x - 2.3 * m.scale; m.at.z = z; m.at.yaw = 1.45; goal.x = x; goal.z = z; goal.on = goal.far = true; // 왼쪽에서 뛰어 들어온다
     },
+    /** 화면에서 누른 땅으로 뛰어간다 */
+    runTo(e) { if (state === 'roam') aim(e, true); },
+    /** 강아지를 (dx, dz)만큼 옮긴다. 가던 곳도 함께 옮긴다 */
+    shift(dx, dz) { const { at } = motion(); at.x += dx; at.z += dz; goal.x += dx; goal.z += dz; },
     /** 들판에서 돌아가기 시작한다. 강아지가 그 자리에서 앞을 보고 선다 */
     leave() { goal.on = roaming = false; toy = null; games?.stop(); element.style.cursor = ''; motion().acting = null; state = 'leave'; },
     /** 강아지 말고 지금 화면에 나와 있는 것들의 자리와 반지름을 알려 준다. 화면을 얼마나 넓게 그릴지 정할 때 쓴다 */

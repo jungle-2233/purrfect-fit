@@ -73,6 +73,13 @@ class Walker(Guardian):
     def cancel(self, walk_id):
         return self.http.post(f"{URL}/{walk_id}/cancel")
 
+    def send(self, walk_id, body="5분 늦어요", notice_id=None):
+        values = {"noticeId": str(notice_id or uuid4()), "body": body}
+        return self.http.post(f"{URL}/{walk_id}/notices", json=values)
+
+    def bodies(self, walk_id):
+        return [notice["body"] for notice in self.walks()[walk_id]["confirmed"]["notices"]]
+
 
 def error(response):
     return response.status_code, response.json()["detail"]
@@ -141,7 +148,9 @@ def test_member_sees_no_private_values(host, guest):
     guest.save_temper(**TEMPER | {"walkBite": "yes"})
     guest.join(walk_id)
     [member] = host.walks()[walk_id]["confirmed"]["members"]
-    assert set(member) == {"name", "imageUrl", "weightBandKg", "walkGreeting", "isHost"}
+    assert set(member) == {
+        "memberId", "name", "imageUrl", "weightBandKg", "walkGreeting", "isHost", "customModelId",
+    }  # fmt: skip
 
 
 def test_temper_is_per_pet_and_only_for_owner(db, host, guest):
@@ -341,6 +350,66 @@ def test_resending_changes_nothing(db, host, guest):
     members = db.scalars(select(WalkMember).where(WalkMember.walk_id == walk_id)).all()
     assert len(members) == 2
     assert len(host.notices()) == 2
+
+
+def test_notice_reaches_only_members(db, host, guest):
+    walk_id = host.opened()
+    assert host.send(walk_id, "먼저 보낸 공지").status_code == 200  # 참가자가 없어도 보낸다
+    left = Walker(db)
+    for one in (guest, left):
+        one.join(walk_id)
+    left.leave(walk_id)
+    assert host.send(walk_id, "  5분 늦어요\n").status_code == 200
+    assert guest.bodies(walk_id) == ["5분 늦어요", "먼저 보낸 공지"]  # 앞의 공지도 새것부터 본다
+    [notice] = guest.notices()
+    assert (notice["type"], notice["message"]) == ("walk_notice", "산책 모임에 새 공지가 있어요.")
+    assert notice["link"] == f"/walk?view=field&walkId={walk_id}"
+    assert left.notices() == []
+    assert "walk_notice" not in {one["type"] for one in host.notices()}
+    for outsider in (left, Walker(db)):
+        assert "늦어요" not in json.dumps(outsider.state(), ensure_ascii=False)
+
+
+def test_only_host_sends_notice_until_the_end(db, host, guest):
+    ended = (409, "이미 끝났거나 취소된 모임이에요.")
+    walk_id = host.opened()
+    guest.join(walk_id)
+    for response in (guest.send(walk_id), host.send(uuid4())):
+        assert error(response) == NOT_FOUND
+    move(db, walk_id, starts_at=later(minutes=-39))
+    assert host.send(walk_id).status_code == 200
+    move(db, walk_id, starts_at=later(minutes=-41))
+    assert error(host.send(walk_id)) == ended
+    move(db, walk_id, starts_at=later(days=1), cancelled_at=later())
+    assert error(host.send(walk_id)) == ended
+
+
+def test_resending_notice_saves_one(db, host, guest):
+    walk_id, notice_id = host.opened(), uuid4()
+    guest.join(walk_id)
+    for _ in range(2):
+        assert host.send(walk_id, notice_id=notice_id).status_code == 200
+    assert len(guest.bodies(walk_id)) == len(guest.notices()) == 1
+    other = Walker(db)
+    wrong = (409, "공지를 보내지 못했어요. 다시 보내 주세요.")
+    assert error(other.send(other.opened(), notice_id=notice_id)) == wrong
+
+
+def test_twenty_notices_per_walk(host):
+    walk_id, last = host.opened(), uuid4()
+    for index in range(20):
+        assert host.send(walk_id, str(index), last if index == 19 else None).status_code == 200
+    assert error(host.send(walk_id)) == (409, "공지는 20개까지 보낼 수 있어요.")
+    assert host.send(walk_id, notice_id=last).status_code == 200  # 다시 보낸 것은 세지 않는다
+    assert host.bodies(walk_id)[0] == "19"
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [("", 422), (" \n", 422), ("가" * 201, 422), ("a\0b", 422), ("가\n" * 100, 200)],
+)
+def test_notice_length(host, body, status):
+    assert host.send(host.opened(), body).status_code == status
 
 
 @pytest.fixture

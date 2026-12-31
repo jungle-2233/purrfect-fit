@@ -4,9 +4,9 @@ import pytest
 
 from app.pets.models import Pet
 from app.products.models import Product, ProductIngredient, ProductOption
+from app.recommendations.policies.product_suitability import evaluate_shopping_turn
+from app.recommendations.policies.search_conditions.scope import SearchScope
 from app.recommendations.schemas import ShoppingResults, ShoppingRow
-from app.recommendations.search_scope import SearchScope
-from app.recommendations.service import evaluate_shopping_turn
 from app.users.models import User
 
 _TRAINING_REASON = "확인된 급여 용도: 훈련용 간식"

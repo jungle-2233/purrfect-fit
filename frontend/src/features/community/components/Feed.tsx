@@ -7,6 +7,7 @@ import type { DogProfile } from "@/entities/pet/types";
 import { withParticle } from "@/lib/particle";
 import { reportPost, setReaction } from "../api";
 import type { useFeed } from "../hooks/useFeed";
+import { useDeletePost } from "../hooks/useDeletePost";
 import { react } from "../text";
 import type { FeedView, PhotoPost, Reaction } from "../types";
 import { FeedPost } from "./FeedPost";
@@ -20,6 +21,7 @@ type Props = { feed: ReturnType<typeof useFeed>; dog: DogProfile | null; needsLo
 export function Feed({ feed, dog, needsLogin, onReported }: Props) {
   const { view, items, hasMore, isFailed } = feed;
   const { toast, showToast } = useToast();
+  const { remove, dialog } = useDeletePost(showToast);
   const people: [FeedView["who"], string][] = [["all", "모든 친구"]];
   if (dog) people.push(["similar", "비슷한 친구"]);
   if (!needsLogin) people.push(["saved", "저장한 사진"]);
@@ -67,6 +69,7 @@ export function Feed({ feed, dog, needsLogin, onReported }: Props) {
         {items?.map((post) => (
           <FeedPost key={post.postId} post={post} dog={dog} canAct={canAct} onLeave={() => feed.leave(post.postId)}
             onReact={(kind, isOn) => void onReact(post, kind, isOn)}
+            onDelete={() => void remove(post.postId, () => feed.drop(post.postId))}
             onReport={async (reason) => {
               await reportPost(post.postId, reason);
               feed.drop(post.postId);
@@ -84,6 +87,7 @@ export function Feed({ feed, dog, needsLogin, onReported }: Props) {
           <Note text={items.length > 0 ? "모두 봤어요." : emptyText(view)} />
         )}
       </div>
+      {dialog}
       {toast}
     </section>
   );

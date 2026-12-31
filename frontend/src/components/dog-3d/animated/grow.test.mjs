@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { growFur } from "./grow.js";
+import { growFur, growTo } from "./grow.js";
 
 const K = 9;
 const SIZE = 0.1; // 살로 쓸 네모난 판의 한 변(m)
@@ -123,4 +123,24 @@ test("멀리 있는 털을 따라 하지 않는다", async () => {
   let wrong = 0;
   for (let i = n; i < grown.n; i++) if (grown.bone[i * 4] !== 3) wrong++;
   assert.equal(wrong, 0, `새 털 ${wrong}올이 먼 곳의 뼈를 따른다`);
+});
+
+test("몇 번에 나눠 심어도 먼저 심은 털은 그대로다", async () => {
+  const dog = { skin: makeSkin(), meta: { ...meta, strands: 1000 }, reach: REACH };
+  const some = await growTo(makeFur(), 2500, dog);
+  assert.equal(some.n, 2500);
+  const more = await growTo(some, 4000, dog);
+  assert.equal(more.n, 4000);
+  assert.equal(more.like.length, 3000);
+  assert.ok(more.like.every((parent) => parent < 1000), "새로 심은 털을 또 따라 함");
+  for (const k of ["root", "pts", "col", "bone", "wgt", "nor"]) {
+    assert.equal(more[k].length / more.n, some[k].length / some.n);
+    assert.deepEqual(more[k].slice(0, some[k].length), some[k]);
+  }
+  assert.notDeepEqual(more.root.slice(1000 * 4, 1010 * 4), more.root.slice(2500 * 4, 2510 * 4), "같은 자리에 또 심음");
+});
+
+test("한 번에 끝까지 심으면 나누지 않을 때와 똑같다", async () => {
+  const whole = await growFur(makeFur(), makeSkin(), meta, REACH);
+  assert.deepEqual(await growTo(makeFur(), meta.full, { skin: makeSkin(), meta: { ...meta, strands: 1000 }, reach: REACH }), whole);
 });

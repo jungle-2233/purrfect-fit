@@ -1,7 +1,8 @@
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, StringConstraints
 
 from app.core.schemas import ApiModel
 
@@ -41,6 +42,14 @@ class OpenInput(WalkPlan, JoinInput):
     meeting_spot: MeetingSpot
 
 
+class NoticeInput(ApiModel):
+    notice_id: UUID  # 화면이 만든다. 같은 번호로 다시 보내면 공지 하나만 저장된다
+    # 앞뒤 빈칸을 지운 뒤 1~200자. DB가 저장하지 못하는 NUL 글자도 막는다
+    body: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^[^\x00]+$")
+    ]
+
+
 class DogRead(ApiModel):
     """누구에게나 보이는 참가 강아지. 이름, 사진, 정확한 몸무게, 입질 경험은 넣지 않는다."""
 
@@ -49,14 +58,23 @@ class DogRead(ApiModel):
 
 
 class MemberRead(DogRead):
+    member_id: UUID  # 들판의 실시간 연결에서 누구인지 알아볼 때 쓴다
     name: str
     image_url: str | None
     is_host: bool
+    custom_model_id: str | None  # 사진으로 만든 3D의 번호. 없거나 끝난 모임이면 null
+
+
+class NoticeRead(ApiModel):
+    notice_id: UUID
+    body: str
+    created_at: datetime
 
 
 class ConfirmedRead(ApiModel):
     meeting_spot: str
     members: list[MemberRead]
+    notices: list[NoticeRead]  # 새 공지부터
 
 
 class WalkRead(WalkPlan):
@@ -70,3 +88,25 @@ class WalkRead(WalkPlan):
 class WalkState(ApiModel):
     temper: Temper | None
     walks: list[WalkRead]
+
+
+# 들판의 실시간 연결(live.py)에서 화면이 보내는 말
+Meters = Annotated[float, Field(ge=-5000, le=5000, allow_inf_nan=False)]
+
+
+class Step(ApiModel):
+    """강아지가 있는 자리(m)와 보는 쪽(라디안). fast는 뛰는 중인지."""
+
+    type: Literal["move"]
+    x: Meters
+    z: Meters
+    yaw: Annotated[float, Field(ge=-7, le=7, allow_inf_nan=False)]
+    fast: bool
+
+
+class Say(ApiModel):
+    type: Literal["say"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+LiveInput = Annotated[Step | Say, Field(discriminator="type")]
