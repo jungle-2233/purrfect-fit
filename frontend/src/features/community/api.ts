@@ -107,8 +107,8 @@ export async function fetchVets(): Promise<Vet[]> {
   return vets;
 }
 
-/** 수의사에게 상담을 보내고 상담 번호를 돌려준다. 고른 병원은 단골이 되고, 단골이 없으면 바로 공용 목록에 올린다. */
-export async function sendConsult(question: string, aiReply: AiReply, vetId: string | null): Promise<string> {
+/** 수의사에게 상담을 보내고 상담 번호와 새 목록을 한 번에 받는다. 나눠 부르면 뒤만 실패했을 때 다시 눌러 같은 상담이 두 번 생긴다. 고른 병원은 단골이 되고, 단골이 없으면 바로 공용 목록에 올린다. */
+export async function sendConsult(question: string, aiReply: AiReply, vetId: string | null, toEveryone: boolean): Promise<{ consultId: string; consults: Consult[] }> {
   await wait();
   checkQuestion(question);
   vets = vets.map((vet) => ({ ...vet, isRegular: vet.vetId === vetId }));
@@ -116,10 +116,10 @@ export async function sendConsult(question: string, aiReply: AiReply, vetId: str
   const consultId = crypto.randomUUID();
   consults = [{
     consultId, title: question.trim(), aiReply, regularVet,
-    sentTo: regularVet ? "regular" : "everyone",
+    sentTo: regularVet && !toEveryone ? "regular" : "everyone",
     status: "sent", vetName: null, vetAnswer: null, followUp: null, followUpAnswer: null,
   }, ...consults];
-  return consultId;
+  return { consultId, consults };
 }
 
 /** 답변을 받은 뒤 추가 질문을 한 번만 보낸다. */

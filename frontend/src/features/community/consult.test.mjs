@@ -35,7 +35,7 @@ test("근거가 없으면 출처 없이 모른다고 하고, 아는 주제는 �
 });
 
 test("단골이 있으면 단골에 먼저 보내고, 추가 질문은 답변 뒤에 한 번만 한다", async () => {
-  const id = await sendConsult("어제부터 토해요", reply, "example-vet-b");
+  const { consultId: id } = await sendConsult("어제부터 토해요", reply, "example-vet-b", false);
   assert.deepEqual([(await get(id)).sentTo, (await get(id)).regularVet], ["regular", "예시 동물병원 B"]);
   assert.equal((await fetchVets()).filter(({ isRegular }) => isRegular).length, 1);
   await assert.rejects(sendFollowUp(id, "밥은 줘도 되나요?"));
@@ -55,7 +55,9 @@ test("홈에서 쓴 말을 상담, 정보, 사진 찾기로 나눈다", () => {
 });
 
 test("단골이 없으면 바로 공용 목록에 올린다", async () => {
-  const id = await sendConsult("어제부터 토해요", reply, null);
-  assert.equal((await get(id)).sentTo, "everyone");
-  await assert.rejects(sendConsult("  ", reply, null));
+  const { consultId: id, consults } = await sendConsult("어제부터 토해요", reply, null, false);
+  assert.deepEqual([consults[0].consultId, (await get(id)).sentTo], [id, "everyone"]);
+  const toAll = await sendConsult("어제부터 토해요", reply, "example-vet-b", true); // 단골이 있어도 한 번에 모두에게 보낸다
+  assert.deepEqual([toAll.consults.length, toAll.consults[0].sentTo], [consults.length + 1, "everyone"]);
+  await assert.rejects(sendConsult("  ", reply, null, false));
 });

@@ -78,7 +78,7 @@ test("답변을 기다리는 상담이 있을 때만 상담 카드를 보여 준
 });
 
 test("고른 상담만 다른 수의사에게도 보낸다", async () => {
-  const consultId = await sendConsult("어제부터 토해요", { isUrgent: false, text: "답", source: null }, "example-vet-a");
+  const { consultId } = await sendConsult("어제부터 토해요", { isUrgent: false, text: "답", source: null }, "example-vet-a", false);
   const after = await askEveryVet(consultId);
   assert.deepEqual(after.map(({ sentTo }) => sentTo), ["everyone", "regular"]);
 });
