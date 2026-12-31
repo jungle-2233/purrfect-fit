@@ -56,6 +56,17 @@ def enter(walker, walk_id, **headers):
     return walker.http.websocket_connect(f"/api/walks/{walk_id}/live", headers=headers)
 
 
+@contextmanager
+def inside(walker, walk_id):
+    """들판에 들어가 자리를 잡을 때까지 기다린다.
+
+    연결은 바로 되지만 참가를 확인한 뒤에야 들어간다. 기다리지 않으면 순서가 바뀔 수 있다.
+    """
+    with enter(walker, walk_id) as socket:
+        assert socket.receive_json()["type"] == "here"
+        yield socket
+
+
 def member_id_of(viewer, walk_id, name):
     members = viewer.walks()[walk_id]["confirmed"]["members"]
     return next(member["memberId"] for member in members if member["name"] == name)
@@ -108,14 +119,14 @@ def test_broken_messages_are_ignored(host, walk_id, text):
         assert socket.receive_json() == {"type": "said", "memberId": me, "text": "들려요?"}
 
 
-def test_talking_too_fast_is_refused(host, walk_id):
-    with enter(host, walk_id) as socket:
-        socket.receive_json()
+def test_talking_too_fast_is_refused(host, walk_id, monkeypatch):
+    now = live.monotonic() + 1
+    monkeypatch.setattr(live, "monotonic", lambda: now)  # 느린 컴퓨터에서도 한꺼번에 보낸 것이 되게
+    with inside(host, walk_id) as socket:
         for _ in range(7):
             socket.send_json({"type": "say", "text": "멍"})
         kinds = [socket.receive_json()["type"] for _ in range(7)]
-    assert kinds[:5] == ["said"] * 5
-    assert "refused" in kinds[5:]
+    assert kinds == ["said"] * 5 + ["refused"] * 2
 
 
 def test_blocked_members_do_not_hear_each_other(db, host, guest, walk_id):
@@ -123,8 +134,11 @@ def test_blocked_members_do_not_hear_each_other(db, host, guest, walk_id):
     third.join(walk_id)
     db.add(UserBlock(blocker_user_id=guest.user_id, blocked_user_id=host.user_id))
     db.commit()
-    with enter(host, walk_id) as one, enter(guest, walk_id) as two, enter(third, walk_id) as three:
-        three.receive_json()
+    with (
+        inside(host, walk_id) as one,
+        inside(guest, walk_id) as two,
+        inside(third, walk_id) as three,
+    ):
         one.send_json({"type": "say", "text": "안녕"})
         assert three.receive_json()["text"] == "안녕"
         two.send_json({"type": "say", "text": "반가워요"})
@@ -141,8 +155,8 @@ def test_blocked_members_do_not_hear_each_other(db, host, guest, walk_id):
 
 
 def test_second_window_replaces_the_first(host, guest, walk_id):
-    with enter(guest, walk_id) as friend, enter(host, walk_id) as old:
-        assert [friend.receive_json()["type"] for _ in range(2)] == ["here", "came"]
+    with inside(guest, walk_id) as friend, inside(host, walk_id) as old:
+        assert friend.receive_json()["type"] == "came"
         with enter(host, walk_id) as new:
             assert [one["memberId"] for one in new.receive_json()["members"]]
             assert closed_with(old) == live.OPENED_ELSEWHERE
@@ -166,8 +180,7 @@ def test_only_members_of_an_open_walk_can_enter(db, host, guest, walk_id):
 
 
 def test_member_who_left_cannot_talk(host, guest, walk_id):
-    with enter(guest, walk_id) as socket:
-        socket.receive_json()
+    with inside(guest, walk_id) as socket:
         assert guest.leave(walk_id).status_code == 200
         socket.send_json({"type": "say", "text": "아직 있어요"})
         assert closed_with(socket) == live.NOT_MEMBER
