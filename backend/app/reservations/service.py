@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.pets.models import Pet
 from app.pets.service import get_pet
 from app.places.models import Place, PlaceService
 from app.places.quotes import calculate, find_weight_band
@@ -30,6 +31,10 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
     if place.booking_mode not in ("auto", "manual"):
         raise HTTPException(409, "업체의 예약 확정 방식이 설정되지 않았습니다.")
 
+    # 서로 다른 업체에 동시에 신청해도 같은 반려견의 일정은 순서대로 검사한다.
+    db.execute(
+        select(Pet.id).where(Pet.id == data.pet_id, Pet.user_id == user_id).with_for_update()
+    )
     pet = get_pet(db, user_id, data.pet_id)
     pricing = ServicePricing.model_validate(service)
     quote = calculate(pricing, pet, data).model_copy(update={"booking_mode": place.booking_mode})
@@ -45,18 +50,23 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
     snapshot = _snapshot(place, service, pricing, pet.weight_kg, quote, data)
     duplicate = db.scalar(
         select(Reservation).where(
-            Reservation.user_id == user_id,
             Reservation.pet_id == data.pet_id,
-            Reservation.service_id == service.id,
-            Reservation.start_at == start,
-            Reservation.end_at == end,
+            Reservation.start_at < end,
+            Reservation.end_at > start,
             active_reservations(now),
         )
     )
     if duplicate is not None:
-        if duplicate.quote_snapshot == snapshot and duplicate.request_note == data.request_note:
+        if (
+            duplicate.user_id == user_id
+            and duplicate.service_id == service.id
+            and duplicate.start_at == start
+            and duplicate.end_at == end
+            and duplicate.quote_snapshot == snapshot
+            and duplicate.request_note == data.request_note
+        ):
             return _read(duplicate)
-        raise HTTPException(409, "같은 반려견과 일정으로 이미 예약했어요.")
+        raise HTTPException(409, "이 반려견은 선택한 시간에 다른 예약이 있어요.")
 
     ensure_available(db, place, service, start, end, now)
     immediate = place.booking_mode == "auto"
