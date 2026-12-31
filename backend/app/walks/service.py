@@ -12,11 +12,13 @@ from app.penpals.views import read_dogs
 from app.pets.models import Pet
 from app.pets.service import KST
 from app.users.models import User
-from app.walks.models import Walk, WalkMember
+from app.walks.models import Walk, WalkMember, WalkNotice
 from app.walks.schemas import (
     ConfirmedRead,
     JoinInput,
     MemberRead,
+    NoticeInput,
+    NoticeRead,
     OpenInput,
     Temper,
     TemperInput,
@@ -25,6 +27,7 @@ from app.walks.schemas import (
 )
 
 LAST_DAY = 7  # 며칠 뒤의 모임까지 열 수 있는지
+MAX_NOTICES = 20  # 공지마다 참가자에게 알림이 가서 모임 하나에 보낼 수를 막는다
 KEEP = timedelta(days=30)  # 끝나거나 취소된 모임을 확정됐던 사람에게 보여 주는 기간
 ENDS_AT = Walk.starts_at + func.make_interval(0, 0, 0, 0, 0, Walk.minutes)
 
@@ -128,20 +131,28 @@ def cancel(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
         _check_not_started(walk)
         walk.cancelled_at = now()
         day = walk.starts_at.astimezone(KST)
-        guests = select(WalkMember.user_id).where(
-            WalkMember.walk_id == walk_id,
-            WalkMember.user_id != user_id,
-            WalkMember.cancelled_at.is_(None),
-        )
-        for guest_id in db.scalars(guests).all():
-            create_notification(
-                db,
-                user_id=guest_id,
-                event_key=f"walk_cancelled:{walk_id}",
-                type="walk_cancelled",
-                message=f"{day.month}월 {day.day}일 산책 모임이 취소됐어요.",
-                link=_link(walk_id),
-            )
+        message = f"{day.month}월 {day.day}일 산책 모임이 취소됐어요."
+        _notify_guests(db, walk, "walk_cancelled", walk_id, message)
+        db.commit()
+    return get_state(db, user_id, _find_member(db, walk_id, user_id).pet_id)
+
+
+def send_notice(db: Session, user_id: UUID, walk_id: UUID, data: NoticeInput) -> WalkState:
+    walk = _lock_walk(db, walk_id)
+    if walk.host_user_id != user_id:
+        raise _not_found()
+    saved = db.get(WalkNotice, data.notice_id)
+    if saved and saved.walk_id != walk_id:
+        raise HTTPException(409, "공지를 보내지 못했어요. 다시 보내 주세요.")
+    if saved is None:  # 저장돼 있으면 답을 못 받아 다시 보낸 요청
+        if walk.cancelled_at or walk.starts_at + timedelta(minutes=walk.minutes) <= now():
+            raise HTTPException(409, "이미 끝났거나 취소된 모임이에요.")
+        sent = select(func.count()).where(WalkNotice.walk_id == walk_id)
+        if db.scalar(sent) >= MAX_NOTICES:
+            raise HTTPException(409, f"공지는 {MAX_NOTICES}개까지 보낼 수 있어요.")
+        db.add(WalkNotice(id=data.notice_id, walk_id=walk_id, body=data.body, created_at=now()))
+        message = "산책 모임에 새 공지가 있어요."
+        _notify_guests(db, walk, "walk_notice", data.notice_id, message)
         db.commit()
     return get_state(db, user_id, _find_member(db, walk_id, user_id).pet_id)
 
@@ -156,6 +167,11 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
         .order_by(WalkMember.created_at, WalkMember.id)
     ).all()
     dogs = read_dogs(db, {member.pet_id for member, _ in rows})
+    notices = db.scalars(
+        select(WalkNotice)
+        .where(WalkNotice.walk_id.in_([m.walk_id for m, _ in rows if m.user_id == user_id]))
+        .order_by(WalkNotice.created_at.desc(), WalkNotice.id)
+    ).all()
     result = []
     for walk in walks:
         joined = [(member, greeting) for member, greeting in rows if member.walk_id == walk.id]
@@ -186,7 +202,15 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
                 dogs=[
                     dog.model_dump(include={"weight_band_kg", "walk_greeting"}) for dog in others
                 ],
-                confirmed=ConfirmedRead(meeting_spot=walk.meeting_spot, members=others)
+                confirmed=ConfirmedRead(
+                    meeting_spot=walk.meeting_spot,
+                    members=others,
+                    notices=[
+                        NoticeRead(notice_id=one.id, body=one.body, created_at=one.created_at)
+                        for one in notices
+                        if one.walk_id == walk.id
+                    ],
+                )
                 if is_mine
                 else None,
             )
@@ -307,6 +331,24 @@ def _notify_host(db: Session, walk: Walk, member: WalkMember, type: str, message
         message=f"{db.get_one(Pet, member.pet_id).name} 보호자가 {message}",
         link=_link(walk.id),
     )
+
+
+def _notify_guests(db: Session, walk: Walk, type: str, event_id: UUID, message: str) -> None:
+    """모임장을 뺀 지금의 참가자 모두에게 알린다."""
+    guests = select(WalkMember.user_id).where(
+        WalkMember.walk_id == walk.id,
+        WalkMember.user_id != walk.host_user_id,
+        WalkMember.cancelled_at.is_(None),
+    )
+    for guest_id in db.scalars(guests).all():
+        create_notification(
+            db,
+            user_id=guest_id,
+            event_key=f"{type}:{event_id}",
+            type=type,
+            message=message,
+            link=_link(walk.id),
+        )
 
 
 def _link(walk_id: UUID) -> str:
