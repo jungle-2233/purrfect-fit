@@ -66,6 +66,7 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
       field: { walk: { ...walk, confirmed }, refresh: api.refresh },
       screen: (
         <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isFieldOpen={isFieldOpen} isBusy={isBusy} error={error}
+          onNotify={(body, onDone) => void api.notify(walkId, body, onDone)}
           onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)} />
       ),
     };
