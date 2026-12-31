@@ -34,6 +34,7 @@ from app.seller.router import router as seller_router
 from app.size_verdicts.router import router as size_verdicts_router
 from app.snack_verdicts.router import router as snack_verdicts_router
 from app.users.router import router as users_router
+from app.walks.router import router as walks_router
 
 import_models()
 
@@ -88,6 +89,7 @@ app.include_router(seller_places_router, prefix="/api")
 app.include_router(size_verdicts_router, prefix="/api")
 app.include_router(snack_verdicts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
+app.include_router(walks_router, prefix="/api")
 
 
 @app.get("/ready")
