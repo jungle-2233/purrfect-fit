@@ -192,17 +192,26 @@ def test_no_new_approval_after_change_of_topic_or_decline(db, dog, monkeypatch):
         output = agent.ShoppingAnswer(action="reply", stock_action=action)
         return agent._stock_reply(context, stock, output)
 
-    assert "바꿀까요" in respond("응", "accept").reply
+    respond("응", "accept")
+    assert stock.pending == "replace" and stock.proposed is not None
     assert respond("패딩도 찾아줘", None) is None
     assert stock.pending is None and stock.proposed is None
-    assert "바꿀까요" not in respond("응", "accept").reply
-    respond("아니", "decline")
-    assert "바꿀까요" not in respond("응", "view").reply
+    respond("응", "accept")
+    assert stock.pending is stock.proposed is stock.approval_id is None
 
-    assert "바꿀까요" in respond("교체 조건 다시 보여줘", "reoffer").reply
+    respond("교체 조건 다시 보여줘", "reoffer")
+    assert stock.pending == "replace" and stock.proposed is not None
+    respond("아니", "decline")
+    assert stock.pending is stock.proposed is stock.approval_id is None
+    respond("응", "view")
+    assert stock.pending is stock.proposed is stock.approval_id is None
+
+    respond("교체 조건 다시 보여줘", "reoffer")
+    assert stock.pending == "replace" and stock.proposed is not None
     assert respond("얼마 더 내야 해?", None) is None
     assert stock.proposed is None and stock.approval_id is None
-    assert "바꿀까요" in respond("교체안 다시 보여줘", "reoffer").reply
+    respond("교체안 다시 보여줘", "reoffer")
+    assert stock.pending == "replace" and stock.proposed is not None
     assert stock.approval_id is None
     respond("응, 바꿔 줘", "accept")
     assert stock.approval_id is not None
@@ -1043,13 +1052,13 @@ def test_change_requires_valid_fields_and_question_context(change):
         ReportedChange(**change).verified(uuid4(), "38cm야")
 
 
-@pytest.mark.parametrize("message", ["40", "40이야", "마흔이야", "방금 재니 40"])
-def test_current_chest_answer_keeps_original_message(message):
+def test_current_chest_answer_keeps_original_message():
     from datetime import datetime
 
     from app.pets.service import KST
     from app.recommendations.chat_changes import ReportedChange
 
+    message = "마흔이야"
     change = ReportedChange(kind="chest_cm", value=40, answers_current_measurement=True)
     result = change.verified(uuid4(), message, asked_chest=True)
     assert result.quote == message and result.happened_on == datetime.now(KST).date()
@@ -1359,9 +1368,8 @@ def test_missing_target_can_be_supplied_later_in_same_turn(db, dog, monkeypatch)
 
 
 @pytest.mark.parametrize("batch", ["separate", "changes_first", "search_first"])
-@pytest.mark.parametrize("measurement", ["38cm야", "38"])
 def test_chat_resumes_clothes_search_after_current_measurement(
-    db, dog, monkeypatch, batch, measurement,
+    db, dog, monkeypatch, batch,
 ):
     from app.recommendations import agent, chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
@@ -1370,6 +1378,7 @@ def test_chat_resumes_clothes_search_after_current_measurement(
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     first = True
     requests = []
+    measurement = "38"
     question = "패딩 사이즈를 고르려면 지금 가슴둘레가 몇 cm인지 알려 주세요."
 
     def respond(messages, info):

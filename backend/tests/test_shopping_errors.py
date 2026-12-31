@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 from psycopg import OperationalError as PostgresError
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.core.ai import AiCallError
 from app.recommendations import router
@@ -14,6 +14,9 @@ from app.recommendations import router
         (AiCallError("rate_limited", "HTTP 429"), "rate_limited", "HTTP 429"),
         (AiCallError("unconfigured", "키 없음"), "unconfigured", "키 없음"),
         (AiCallError("timeout", "30s"), "timeout", "30s"),
+        (AiCallError("provider_error", "공급자 오류"), "provider_error", "공급자 오류"),
+        (AiCallError("validation_error", "검증 오류"), "validation_error", "검증 오류"),
+        (SQLAlchemyError("내부 DB 정보"), "database_error", "내부 DB 정보"),
         (OperationalError("SELECT 비밀", {}, Exception("끊김")), "database_error", "끊김"),
         (PostgresError("연결 실패"), "database_error", "연결 실패"),
     ],

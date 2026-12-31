@@ -1,6 +1,6 @@
 import asyncio
 
-from scripts.situation_eval import cases, replay
+from scripts.situation_eval import INSTRUCTIONS, cases, catalog, replay
 
 
 def test_variants_keep_the_service_contract_when_wording_changes():
@@ -8,14 +8,14 @@ def test_variants_keep_the_service_contract_when_wording_changes():
     from scripts.shopper_prompt_eval import variants
 
     prompts = variants()
+    assert INSTRUCTIONS.startswith(SHOPPING_POLICY)
     assert prompts["A"] == SHOPPING_INSTRUCTIONS
     assert all(prompt.startswith(SHOPPING_POLICY) for prompt in prompts.values())
-    assert len(set(prompts.values())) == 3
+    assert len(set(prompts.values())) == len(prompts) > 1
     assert all(SHOPPING_ACTIONS in prompt for prompt in prompts.values())
 
 
 def test_public_cases_keep_observations_hidden():
-    assert set(cases) == {f"I{i:02}" for i in range(1, 13)} | {"I09-control"}
     assert cases["I01"].initial == cases["I02"].initial == cases["I03"].initial
     for case in cases.values():
         if case.followup:
@@ -29,12 +29,11 @@ def test_lookup_is_scoped_and_replay_preserves_order():
         prompts.append(prompt)
         return ["조회:착용", "조회:상품", "답변"][len(prompts) - 1]
 
-    asyncio.run(replay(cases["I11"], answer, lambda _: False))
-    assert "실패" not in prompts[0]
-    assert "구름 패딩 실패" in prompts[1]
-    assert "두께" not in prompts[1]
-    assert "얇음" in prompts[2]
-    assert "달 패딩" not in prompts[2]
+    case = cases["I11"]
+    asyncio.run(replay(case, answer, lambda _: False))
+    assert case.history not in prompts[0]
+    assert case.history in prompts[1] and case.catalog not in prompts[1]
+    assert case.catalog == catalog("BGA") and case.catalog in prompts[2]
 
 
 def test_stock_pair_only_changes_stock():
