@@ -238,6 +238,7 @@ def test_seller_history(client, db, kind):
     (summary,) = response.json()
     assert summary["reservationId"] == receipt["reservationId"]
     assert summary["approvalExpiresAt"] == receipt["approvalExpiresAt"]
+    assert summary["status"] == "pending"
     assert summary["canCancel"] is False
     data = client.get(detail, headers=headers).json()
     assert data["quoteSnapshot"]["serviceName"] == summary["serviceName"]
@@ -249,6 +250,26 @@ def test_seller_history(client, db, kind):
     assert client.get(detail, headers=headers).json()["cancellationReason"] == "approval_timeout"
     db.refresh(row)
     assert row.status == "pending"
+
+
+def test_seller_history_pagination(client, db):
+    store_id, headers = seller_headers(db)
+    ids = []
+    for kind in ("grooming", "hotel"):
+        body = setup_request(client, db, kind, "auto")
+        db.get(Place, UUID(body["placeId"])).store_id = store_id
+        db.commit()
+        ids.append(client.post("/api/reservations", json=body).json()["reservationId"])
+
+    url = "/api/seller/reservations"
+    rows = client.get(url, headers=headers).json()
+    assert {item["reservationId"] for item in rows} == set(ids)
+    assert all(item["canCancel"] for item in rows)
+    for offset in range(3):
+        page = client.get(url, headers=headers, params={"limit": 1, "offset": offset})
+        assert page.json() == rows[offset : offset + 1]
+    for params in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+        assert client.get(url, headers=headers, params=params).status_code == 422
 
 
 def test_seller_accept_and_cancel(client, db, booking):

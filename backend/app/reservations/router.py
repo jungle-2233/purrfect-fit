@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
 from app.core.db import DbSession
@@ -59,16 +59,25 @@ seller_router = APIRouter(
 
 @seller_router.get("")
 def list_seller_reservations(
-    db: DbSession, user: CurrentUserStrict, response: Response
+    db: DbSession,
+    user: CurrentUserStrict,
+    response: Response,
+    limit: int = Query(default=20, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[ReservationSummary]:
+    """최신 신청부터 조회한다. 수락·거절은 pending 상태와 수락 기한으로 판단한다.
+
+    canCancel은 이용 시작 전 확정 예약의 판매자 취소 가능 여부만 나타낸다.
+    """
     response.headers["Cache-Control"] = "no-store"
-    return history.list_seller_reservations(db, user.user_id)
+    return history.list_seller_reservations(db, user.user_id, limit=limit, offset=offset)
 
 
 @seller_router.get("/{reservation_id}")
 def get_seller_reservation(
     reservation_id: UUID, db: DbSession, user: CurrentUserStrict, response: Response
 ) -> ReservationDetail:
+    """수락·거절은 pending 상태와 수락 기한으로, 확정 건 취소는 canCancel로 판단한다."""
     response.headers["Cache-Control"] = "no-store"
     return history.get_seller_reservation(db, user.user_id, reservation_id)
 

@@ -119,9 +119,14 @@ def _seller_history(user_id: UUID):
     )
 
 
-def list_seller_reservations(db: Session, user_id: UUID) -> list[ReservationSummary]:
+def list_seller_reservations(
+    db: Session, user_id: UUID, *, limit: int, offset: int
+) -> list[ReservationSummary]:
     rows = db.execute(
-        _seller_history(user_id).order_by(Reservation.created_at.desc(), Reservation.id.desc())
+        _seller_history(user_id)
+        .order_by(Reservation.created_at.desc(), Reservation.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
     now = datetime.now(UTC)
     return [_summary(row, name, now, seller=True) for row, name in rows]
