@@ -36,6 +36,7 @@ from app.recommendations.answer_validation import (
     InvalidProductSelection,
     ShoppingAnswer,
     recommendation_candidates,
+    resolve_item_recommendations,
     resolve_recommendations,
     update_candidates,
 )
@@ -588,8 +589,10 @@ def _validate_check_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> Non
         if search.answer and search.answer.result
         for card in _visible_checks(search.answer.result)
     ]
+    recommended = set(output.product_ids)
+    recommended.update(pid for pick in output.item_picks for pid in pick.product_ids)
     if (output.action != "results" or len(selected) != len(output.check_ids)
-            or not selected.issubset(shown) or selected.intersection(output.product_ids)):
+            or not selected.issubset(shown) or selected.intersection(recommended)):
         raise ModelRetry("check_ids에는 최신 needs_check의 ID만 추천과 중복 없이 넣으세요.")
     if any(shown.count(pid) > 1 for pid in selected):
         raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 선택을 보류하세요.")
@@ -611,30 +614,28 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":
-        if ids:
+        if ids or output.item_picks:
             raise ModelRetry("조회 없이 특정 상품을 추천할 수 없어요. 일반적인 기준만 안내하세요.")
         return output
 
-    if turn.items:
-        for item in turn.items.values():
-            if len(item.candidates.keys() & set(ids)) > MAX_ITEM_PICKS:
-                raise ModelRetry("한 품목에서 최대 3개만 고르세요.")
-        allowed = _item_candidates(turn)
-    elif not answer:
-        raise ModelRetry("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
-    elif answer.result is None:
-        if ids:
-            raise ModelRetry("최신 recommended의 product_id만 중복 없이 선택하세요.")
-        return output
-    else:
-        if len(ids) > MAX_ITEM_PICKS:
-            raise ModelRetry("한 품목에서 최대 3개만 고르세요.")
-        allowed = turn.search.candidates
-
     try:
-        resolve_recommendations(
-            allowed, ids, has_explanation=bool(output.message()),
-        )
+        if turn.items:
+            resolve_item_recommendations(_item_candidates(turn), output)
+        elif output.item_picks:
+            raise InvalidProductSelection("item_key 없는 단일 검색에는 product_ids를 사용하세요.")
+        elif not answer:
+            raise InvalidProductSelection("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
+        elif answer.result is None:
+            if ids:
+                raise InvalidProductSelection(
+                    "최신 recommended의 product_id만 중복 없이 선택하세요."
+                )
+        else:
+            if len(ids) > MAX_ITEM_PICKS:
+                raise InvalidProductSelection("한 품목에서 최대 3개만 고르세요.")
+            resolve_recommendations(
+                turn.search.candidates, ids, has_explanation=bool(output.message()),
+            )
     except InvalidProductSelection as error:
         raise ModelRetry(str(error)) from error
     return output
@@ -869,6 +870,17 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
                 raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
             if target != "new" and request.category is not None:
                 raise ModelRetry("저장된 품목은 target을 유지하고 category를 생략하세요.")
+            if target != "new" and any(c.kind == "budget" for c in request.conditions):
+                scope = turn.saved_scopes[target]
+                if not (
+                    scope.category_filter or (scope.query and not scope.query_inferred)
+                    or scope.traits or scope.required_ingredients
+                    or (request.keywords or "").strip() or request.query.strip()
+                ):
+                    raise ModelRetry(
+                        "이 행의 확정 품목이 없어요. 기존 후보로 대상을 알 수 있다면 "
+                        "keywords에 넣고, 모호하면 상품을 새로 찾기 전에 어떤 품목인지 확인하세요."
+                    )
             return
         search = turn.items[target]
     elif turn.items:
@@ -1033,8 +1045,8 @@ async def product_detail(
     }
 
 
-def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
-    return {pid: card for item in turn.items.values() for pid, card in item.candidates.items()}
+def _item_candidates(turn: ShoppingTurn) -> dict[str, dict[UUID, EvaluatedProductView]]:
+    return {key: item.candidates for key, item in turn.items.items()}
 
 
 def _result_notices(
@@ -1066,13 +1078,19 @@ def _result_reply(
 def _finish_items(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
-    selected = resolve_recommendations(
-        _item_candidates(turn), output.product_ids, has_explanation=bool(output.message()),
-    )
+    cards_by_item = resolve_item_recommendations(_item_candidates(turn), output)
+    unique_cards: dict[UUID, EvaluatedProductView] = {}
+    for cards in cards_by_item.values():
+        for card in cards:
+            unique_cards.setdefault(card.product_id, card)
+    if output.product_ids:
+        selected = [unique_cards[pid] for pid in output.product_ids]
+    else:
+        selected = list(unique_cards.values())
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
-    for item in turn.items.values():
+    for item_key, item in turn.items.items():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
@@ -1081,7 +1099,7 @@ def _finish_items(
             pending = item.state
         if not answer.result:
             continue
-        cards = [card for card in selected if card.product_id in item.candidates]
+        cards = cards_by_item.get(item_key, [])
         checks, excluded = answer.result.needs_check[:3], answer.result.excluded[:3]
         key = item.saved_key
         if key:
@@ -1329,7 +1347,9 @@ def _replacement_view(stock: StockSearch) -> Replacement | None:
 def _load_journey(metadata: dict) -> ShoppingTable:
     if "stock" in metadata:
         return StockSearch.model_validate(metadata["stock"])
-    return ShoppingTable.model_validate(metadata.get("table", {}))
+    journey = ShoppingTable.model_validate(metadata.get("table", {}))
+    journey.discard_unverified_item_assignments()
+    return journey
 
 
 def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
@@ -1617,6 +1637,10 @@ async def _resolve_turn_answer(
             item = next(iter(turn.items.values()))
             if item.answer is turn.answer:
                 turn.search = item
+                if output.item_picks:
+                    output = output.model_copy(update={
+                        "product_ids": output.item_picks[0].product_ids, "item_picks": [],
+                    })
                 return _finish_turn(turn, output)
         if output.action == "results":
             return _finish_items(turn, output, journey)

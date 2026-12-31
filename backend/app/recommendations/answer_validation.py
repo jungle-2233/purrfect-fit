@@ -37,6 +37,15 @@ class ReplyItem(BaseModel):
         return _LINE_LABELS[self.kind], name, " ".join(self.note.split())
 
 
+class ItemPicks(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_key: str = Field(description="이번 search_products가 돌려준 item_key.")
+    product_ids: list[UUID] = Field(
+        min_length=1, max_length=MAX_ITEM_PICKS,
+        description="이 품목 자체에 맞는 상품만 이 품목의 available_ids에서 고른다.",
+    )
+
+
 class ShoppingAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["ask", "reply", "results"]
@@ -70,7 +79,11 @@ class ShoppingAnswer(BaseModel):
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
-        description="이번 턴에서 조회한 품목당 최대 3개. 기존 화면의 다른 품목은 자동 유지된다.",
+        description="한 품목만 조회했을 때 최대 3개. 여러 품목이면 비우고 item_picks를 쓴다.",
+    )
+    item_picks: list[ItemPicks] = Field(
+        default_factory=list, max_length=MAX_TURN_TOOLS,
+        description="여러 품목을 조회했을 때 상품 추천을 품목별로 지정한다. 품목당 한 항목.",
     )
     check_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
@@ -130,7 +143,7 @@ class ShoppingAnswer(BaseModel):
         return (
             self.action == "reply" and self.stock_action == "accept"
             and not self.safety and not self.conditions
-            and not self.product_ids and not self.check_ids
+            and not self.product_ids and not self.item_picks and not self.check_ids
             and self.corrected_allergy_quote is None and self.measurement_target is None
         )
 
@@ -209,3 +222,40 @@ def resolve_recommendations(
         raise InvalidProductSelection("이번 턴의 최신 available_ids에서 중복 없이 선택하세요.")
 
     return [allowed[key] for key in product_ids]
+
+
+def resolve_item_recommendations(
+    candidates_by_item: dict[str, dict[UUID, EvaluatedProductView]], output: ShoppingAnswer,
+) -> dict[str, list[EvaluatedProductView]]:
+    """품목의 최신 후보를 검증한다. 평면 응답은 귀속이 유일할 때만 허용한다."""
+    selected: dict[str, list[UUID]] = {}
+    if output.item_picks:
+        if output.product_ids:
+            raise InvalidProductSelection("item_picks를 쓰면 product_ids는 비우세요.")
+        for pick in output.item_picks:
+            if pick.item_key not in candidates_by_item or pick.item_key in selected:
+                raise InvalidProductSelection("이번 조회의 item_key를 중복 없이 사용하세요.")
+            selected[pick.item_key] = pick.product_ids
+    elif output.product_ids:
+        if len(set(output.product_ids)) != len(output.product_ids):
+            raise InvalidProductSelection("product_ids는 중복 없이 선택하세요.")
+        for pid in output.product_ids:
+            keys = [key for key, candidates in candidates_by_item.items() if pid in candidates]
+            if not keys:
+                raise InvalidProductSelection("이번 턴의 최신 available_ids에서만 선택하세요.")
+            if len(keys) > 1:
+                raise InvalidProductSelection(
+                    "여러 품목에 나온 상품은 item_picks로 품목을 지정하세요."
+                )
+            selected.setdefault(keys[0], []).append(pid)
+    elif any(candidates_by_item.values()) and not output.message():
+        raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
+
+    cards_by_item = {}
+    for key, ids in selected.items():
+        if len(ids) > MAX_ITEM_PICKS:
+            raise InvalidProductSelection("한 품목에서 최대 3개만 고르세요.")
+        cards_by_item[key] = resolve_recommendations(
+            candidates_by_item[key], ids, has_explanation=True,
+        )
+    return cards_by_item
