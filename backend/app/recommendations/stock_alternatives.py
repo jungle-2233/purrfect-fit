@@ -1,6 +1,7 @@
 """품절 알림에서 호출할 읽기 전용 후보 탐색. 한 번의 호출은 한 번의 조건 판정이다."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
@@ -71,6 +72,20 @@ class ShoppingTable(BaseModel):
     candidates: dict[str, list[UUID]] = {}
     selected: dict[str, ProductIds] = {}
     active_key: str | None = None
+    item_assignments_verified: bool = False
+
+    def discard_unverified_item_assignments(self) -> None:
+        if self.item_assignments_verified:
+            return
+
+        # 예전 평면 응답은 여러 행에 복사됐다. 어느 행이 맞는지 알 수 없어 모두 재확인한다.
+        counts = Counter(pid for ids in self.candidates.values() for pid in set(ids))
+        ambiguous = {pid for pid, count in counts.items() if count > 1}
+        for key, ids in self.candidates.items():
+            self.candidates[key] = [pid for pid in ids if pid not in ambiguous]
+        for key, ids in self.selected.items():
+            self.selected[key] = [pid for pid in ids if pid not in ambiguous]
+        self.item_assignments_verified = True
 
     def remember_search(
         self, scope: SearchScope, items: list[EvaluatedProductView], *,
@@ -115,10 +130,13 @@ class StockSearch(ShoppingTable):
     chest_cm: float | None = None
     opened: bool = False
 
-    def consume_question(self) -> PendingStockQuestion:
-        question = PendingStockQuestion(
+    def current_question(self) -> PendingStockQuestion:
+        return PendingStockQuestion(
             self.pending, self.proposed, self.checked_for, self.correction,
         )
+
+    def consume_question(self) -> PendingStockQuestion:
+        question = self.current_question()
         self.pending = self.proposed = self.approved = self.correction = None
         self.approval_id = None
         return question

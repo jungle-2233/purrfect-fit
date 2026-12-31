@@ -1,11 +1,11 @@
 import type { MapSdk } from "@/lib/kakaoMaps";
-import { pinGroups, type Place, type Point } from "./places";
+import { pinGroups, type PlaceInfo, type Point } from "./places";
 
 export function mountMap(
   sdk: MapSdk,
   container: HTMLElement,
   center: Point,
-  places: Place[],
+  places: PlaceInfo[],
   onSelect: (index: number) => void,
 ) {
   const points = places.map((p) => new sdk.LatLng(p.latitude, p.longitude));

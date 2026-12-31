@@ -1,8 +1,9 @@
-import { bubbleText } from "../talkView";
+import { bubbleText, type replacementState } from "../talkView";
 import type { Turn } from "../talkStore";
 
 interface TalkBubbleProps {
   turn: Turn;
+  replacement: ReturnType<typeof replacementState>;
   /** 상품 대신 전체 대화를 펼쳤는지 */
   isOpen: boolean;
   /** 대화 안에 프로필에 저장할 변화가 있는지 */
@@ -11,11 +12,11 @@ interface TalkBubbleProps {
 }
 
 /** 휴대폰에서 고정된 강아지 옆의 최근 답변. 누르면 아래 칸이 상품과 전체 대화 사이를 오간다. */
-export function TalkBubble({ turn, isOpen, hasChange, onToggle }: TalkBubbleProps) {
+export function TalkBubble({ turn, replacement, isOpen, hasChange, onToggle }: TalkBubbleProps) {
   return (
     <div className="relative w-full rounded-[18px] rounded-bl-[4px] bg-white px-3.5 py-2.5 focus-within:ring-2 focus-within:ring-brand">
       <p role={isOpen ? undefined : "status"} className="line-clamp-3 break-keep wrap-anywhere text-[14px] font-bold leading-[1.45] text-foreground group-has-[form_input:focus]/flow:line-clamp-1">
-        {bubbleText(turn)}
+        {bubbleText(turn, replacement)}
       </p>
       {/* 버튼을 말풍선 전체로 넓혀 어디를 눌러도 열리게 한다 */}
       <button type="button" aria-expanded={isOpen} onClick={onToggle}

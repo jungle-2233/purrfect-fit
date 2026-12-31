@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { fetchNearbyPlaces } from "../api";
-import { categories, categoryLabels, distanceLabel, mapLink } from "../places";
+import { categories, categoryLabels, distanceLabel, mapLink, nearbyPath } from "../places";
 import type { Category, Place, SearchCenter } from "../places";
 import { useNearbyCenter } from "../hooks/useNearbyCenter";
 import { LocationSearch } from "./LocationSearch";
@@ -16,6 +17,9 @@ export function Nearby() {
   const { center, locating, message, locate, choose } = useNearbyCenter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [category, setCategory] = useState<Category>("all");
+  const [only24Hours, setOnly24Hours] = useState(false);
+  const [openNow, setOpenNow] = useState(false);
+  const path = nearbyPath(center, category, only24Hours, openNow);
   return (
     <div className="mx-auto">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -34,8 +38,21 @@ export function Nearby() {
           <SegmentedControl name="category" label="업종 선택" options={options} value={category} onChange={setCategory} />
         </div>
       </div>
+      {category === "hospital" && (
+        <fieldset className="mb-4 flex flex-wrap gap-4 text-sm font-semibold text-brand">
+          <legend className="sr-only">병원 운영시간</legend>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={only24Hours} onChange={(e) => setOnly24Hours(e.target.checked)} />
+            24시간
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={openNow} onChange={(e) => setOpenNow(e.target.checked)} />
+            지금 운영 중
+          </label>
+        </fieldset>
+      )}
       {message && <p role="status" className="mb-3 text-sm text-brand">{message}</p>}
-      <Results key={JSON.stringify([center, category])} center={center} category={category} />
+      <Results key={path} path={path} center={center} category={category} />
       <p className="mt-4 text-xs leading-5 text-foreground-muted">
         <a className="underline underline-offset-2" href="https://www.data.go.kr/data/15111389/fileData.do"
           target="_blank" rel="noopener noreferrer">한국문화정보원 공공데이터</a> (2025. 3. 24.) 중 일부예요. 방문 전 영업 여부를 전화로 확인해 주세요.
@@ -44,13 +61,13 @@ export function Nearby() {
   );
 }
 
-function Results({ center, category }: { center: SearchCenter; category: Category }) {
+function Results({ path, center, category }: { path: string; center: SearchCenter; category: Category }) {
   const [places, setPlaces] = useState<Place[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    fetchNearbyPlaces(center, category, controller.signal).then((results) => {
+    fetchNearbyPlaces(path, controller.signal).then((results) => {
       if (controller.signal.aborted) return;
       setPlaces(results);
       setStatus("ready");
@@ -58,7 +75,7 @@ function Results({ center, category }: { center: SearchCenter; category: Categor
       if (!controller.signal.aborted) setStatus("error");
     });
     return () => controller.abort();
-  }, [center, category, attempt]);
+  }, [path, attempt]);
 
   const [selected, setSelected] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -102,15 +119,21 @@ function Results({ center, category }: { center: SearchCenter; category: Categor
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="text-xs font-medium text-safe">{place.categories.map((code) => categoryLabels[code]).join(" · ")}</span>
                     <strong className="break-words leading-snug">{place.name}</strong>
+                    {place.categories.includes("hospital") && (
+                      <span className="text-xs text-brand">
+                        {place.is24Hours ? "24시간 운영" : place.hoursNote || "운영시간 확인 필요"}
+                      </span>
+                    )}
                     <span className="text-[13px] text-foreground-muted">{place.address}</span>
                   </span>
                   <span className="text-xs font-semibold text-brand">{distanceLabel(place.distanceMeters)}</span>
                 </button>
                 {active && (
                   <div className="flex flex-wrap items-center gap-2 px-4 pb-4 pl-15 text-sm font-semibold text-brand">
+                    <Link href={`/nearby/${place.placeId}`} className="rounded-full bg-brand px-4 py-2 text-white hover:bg-brand-hover">상세 보기</Link>
                     {place.phone && <a href={"tel:" + place.phone} className="rounded-full bg-surface-muted px-3 py-2">{place.phone}</a>}
                     <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
-                      className="rounded-full bg-brand px-4 py-2 text-white">길찾기 ↗</a>
+                      className="rounded-full bg-surface-muted px-4 py-2">길찾기 ↗</a>
                   </div>
                 )}
               </li>

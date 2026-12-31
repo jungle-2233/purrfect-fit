@@ -1,6 +1,6 @@
-import { nextAction } from "./recommendationPanel";
 import { splitReply } from "./replyText";
 import type { Turn } from "./talkStore";
+import type { ShoppingTurnResponse } from "./types";
 
 export function replyOf(turn: Exclude<Turn, { status: "sending" }>): string {
   switch (turn.status) {
@@ -11,9 +11,21 @@ export function replyOf(turn: Exclude<Turn, { status: "sending" }>): string {
   }
 }
 
+/** 지금 답변이 교체 이야기일 때만, 답변 대신 보여 줄 승인 결과와 이전 제안이 끝났는지 */
+export function replacementState(turn: Turn, panel: ShoppingTurnResponse | null, approvalNotice?: string) {
+  const offer = turn.status === "answered" ? turn.answer.replacement : null;
+  const isRestored = turn.status === "restored";
+  return {
+    approved: isRestored || offer?.approved ? approvalNotice : undefined,
+    isOfferGone: Boolean(panel?.replacementUnavailable && (isRestored || (offer && !offer.approved))),
+  };
+}
+
 /** 휴대폰의 강아지 옆 말풍선에 넣을 한 문장 */
-export function bubbleText(turn: Turn): string {
+export function bubbleText(turn: Turn, { approved, isOfferGone }: Partial<ReturnType<typeof replacementState>> = {}): string {
   if (turn.status === "sending") return "고르고 있어요, 멍!";
+  if (approved) return approved;
+  if (isOfferGone) return "이전 제안은 승인할 수 없어요.";
   const reply = replyOf(turn);
   return splitReply(reply).text.find(({ isKey }) => isKey)?.text ?? reply;
 }
@@ -27,12 +39,4 @@ export function opensTalk(turn: Turn, hasPanel: boolean): boolean {
     case "restored": return !!turn.unsent;
     default: return true;
   }
-}
-
-/** 상품 칸에 보여 줄 상품이 없을 때의 안내 */
-export function emptyText(turn: Turn): string {
-  if (turn.status === "answered" && turn.answer.result) {
-    return nextAction(turn.answer) ?? "조건에 맞는 상품이 없어요.";
-  }
-  return "찾은 상품이 여기에 모여요.";
 }

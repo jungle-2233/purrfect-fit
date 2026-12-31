@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { centers, pinGroups, distanceLabel, mapLink } from "./places.ts";
+import { centers, pinGroups, distanceLabel, mapLink, nearbyPath } from "./places.ts";
+
+test("지역 좌표와 업종을 보내고 병원 필터는 병원 검색에만 적용한다", () => {
+  assert.equal(nearbyPath(centers.성북구, "all", true, true), "/api/places?latitude=37.60339&longitude=127.02505");
+  for (const category of ["hotel", "grooming"]) {
+    assert.equal(nearbyPath(centers.강남구, category, true, true),
+      "/api/places?latitude=37.50066&longitude=127.03643&category=" + category);
+  }
+  const moved = { latitude: 37.5451, longitude: 127.0423 };
+  assert.equal(nearbyPath(moved, "hospital", true, true),
+    "/api/hospitals?latitude=37.5451&longitude=127.0423&only24Hours=true&openNow=true");
+  const hospitals = "/api/hospitals?latitude=37.60339&longitude=127.02505";
+  assert.equal(nearbyPath(centers.성북구, "hospital"), hospitals);
+  assert.equal(nearbyPath(centers.성북구, "hospital", true), hospitals + "&only24Hours=true");
+  assert.equal(nearbyPath(centers.성북구, "hospital", false, true), hospitals + "&openNow=true");
+  assert.equal(nearbyPath(centers.성북구, "hospital", true, true), hospitals + "&only24Hours=true&openNow=true");
+});
 
 test("서울숲역과 기존 두 역을 검색 기준점으로 제공한다", () => {
   assert.deepEqual(centers.성동구, { station: "서울숲역", latitude: 37.54365, longitude: 127.04469 });
