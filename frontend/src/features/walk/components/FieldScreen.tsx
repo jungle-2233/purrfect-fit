@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useState } from "react";
+import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
 import { useConfirm } from "@/components/useConfirm";
 import { dayText, GREETINGS, labelOf, paceText, seatsLeft, timeText, weekdayText, WEIGHT_LIMITS } from "../text";
@@ -45,8 +46,8 @@ export function FieldScreen({ walk, isBusy, error, onCancel, onNotify }: Props) 
           const member = members.at(index);
           return (
             <li key={spot} className={`absolute flex flex-col items-center gap-1 ${spot}`}>
-              <span aria-hidden className={`grid size-[52px] place-items-center rounded-full border-2 border-white ${member ? "bg-brand-soft text-brand" : "border-dashed bg-foreground/40 text-white"}`}>
-                {member ? <PawIcon className="w-6" /> : "+"}
+              <span aria-hidden className={`grid size-[52px] place-items-center overflow-hidden rounded-full border-2 border-white ${member ? "bg-brand-soft text-brand" : "border-dashed bg-foreground/40 text-white"}`}>
+                {!member ? "+" : member.imageUrl ? <AssetImage src={member.imageUrl} alt="" className="size-full object-cover" /> : <PawIcon className="w-6" />}
               </span>
               <span className="rounded-2xl bg-white/90 px-3 py-1 text-center text-[13px]">
                 {member ? <><strong className="block">{member.name}</strong>{member.isHost ? "모임장" : labelOf(GREETINGS, member.greeting)}</> : <strong>빈자리</strong>}

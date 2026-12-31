@@ -1,3 +1,4 @@
+import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog } from "./customDogStore";
 import { imagesOf, isFrontMissing } from "./images";
 import { toDataUrls } from "./photoData";
 import { photoKeyOf } from "./petModel";
@@ -8,15 +9,8 @@ import { isDataUrl, toOriginals } from "./uploadedPhotos";
  * 사진으로 이 강아지만의 3D를 만든다(tools/dog-model의 dog_maker). 수십 초 걸려서 번호를 먼저 받고, 다 될 때까지 물어본다.
  * 사진을 고르는 동안에도 미리 만들어 둔다(makeCustomDogEarly). 저장할 때 다 되어 있으면 기다리지 않는다.
  * 서버가 꺼져 있거나 만들지 못하면 null로 두고, 화면은 petModel이 고른 비슷한 강아지를 그대로 보여준다.
+ * 번호는 customDogStore가 이 브라우저와 서버에 저장한다.
  */
-type CustomDog = {
-  /** 만드는 서버가 준 번호. 만들 수 없는 사진이면 null */
-  id: string | null;
-  /** 어느 사진으로 만들었는지 알아보는 짧은 값 */
-  photoKey: string;
-  /** 만드는 방법이 바뀌기 전에 같은 사진으로 만든 것의 번호. 새것이 다 될 때까지 보여준다 */
-  oldId?: string;
-};
 
 /** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
 type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null };
@@ -30,35 +24,16 @@ const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼
 const NEXT_PHOTO_MS = 1_500; // 사진을 이어서 고르는 중일 수 있어, 이만큼 더 고르지 않으면 만들기 시작한다
 const NEXT_KEY_MS = 1_000; // 몸무게를 적는 중일 수 있어, 이만큼 더 적지 않으면 보낸다
 const GIVE_UP_MS = 15 * 60_000; // 앞에 다른 강아지가 밀려 있어도 이보다 오래 기다리지 않는다
-// shortcut: 만든 3D의 번호를 이 브라우저에만 저장한다. pet_models에 저장하게 되면 이 파일만 바꾼다.
-const storageKey = (petId: string) => `custom-dog:${petId}`;
 
 /** dog.bin이 있는 폴더 주소. "/"로 끝난다. */
 export const customDogUrlOf = (id: string) => `${DOGS_URL}/${id}/`;
 
-function read(petId: string): CustomDog | null {
-  try {
-    return JSON.parse(localStorage.getItem(storageKey(petId)) ?? "null") as CustomDog | null;
-  } catch {
-    return null; // 깨진 값은 없는 것으로 본다
-  }
-}
-
-/** 이 사진으로 만들어 둔 3D의 폴더 주소. 아직 만드는 중일 수도 있다. 없으면 null */
-export function savedCustomDogUrl(petId: string, photoKey: string): string | null {
-  const saved = read(petId);
-  return saved?.id && saved.photoKey === photoKey ? customDogUrlOf(saved.id) : null;
-}
-
-/** 이 사진으로 만들어 둔 3D가 적혀 있는지. 아직 만드는 중일 수도 있다. */
-export const hasCustomDog = (petId: string, photoKey: string) => savedCustomDogUrl(petId, photoKey) !== null;
-
-function write(petId: string, dog: CustomDog) {
-  try {
-    localStorage.setItem(storageKey(petId), JSON.stringify(dog));
-  } catch (error) {
-    console.error("만든 3D의 번호를 저장하지 못했어요.", error);
-  }
+/** 이 사진으로 만들어 둔 3D의 폴더 주소. 이 브라우저에 없으면 서버에 묻는다. 아직 만드는 중일 수도 있다. 없으면 null */
+export async function findCustomDogUrl(petId: string, photoKey: string): Promise<string | null> {
+  const saved = readCustomDog(petId);
+  if (saved?.photoKey === photoKey) return saved.id && customDogUrlOf(saved.id);
+  const id = await fetchSavedId(petId, photoKey);
+  return id && customDogUrlOf(id);
 }
 
 type SendOptions = {
@@ -166,9 +141,10 @@ export async function startCustomDog(dog: DogProfile): Promise<void> {
   draft = null;
   const images = imagesOf(dog);
   const photoKey = photoKeyOf(images);
-  if (images.length === 0 || read(dog.petId)?.photoKey === photoKey) return;
+  if (images.length === 0 || readCustomDog(dog.petId)?.photoKey === photoKey) return;
+  if (await fetchSavedId(dog.petId, photoKey)) return; // 다른 기기에서 만들었다. 3D를 보는 화면이 이어서 쓴다
   try {
-    write(dog.petId, { id: await send(images, dog.weightKg), photoKey });
+    writeCustomDog(dog.petId, { id: await send(images, dog.weightKg), photoKey });
   } catch (error) {
     console.warn("3D 만들기를 맡기지 못했어요.", error);
   }
@@ -192,7 +168,24 @@ async function preload(id: string): Promise<void> {
 }
 
 /**
+ * 번호만 아는 강아지의 3D 폴더 주소. 개개팅 상대처럼 내 강아지가 아닐 때 쓴다. 새로 만들지는 않는다.
+ * 만드는 방법이 바뀌었으면 전에 만든 것을 보여준다. 90일 동안 아무도 안 봐서 지워졌거나 받지 못했으면 null이고, 사진을 보여주면 된다.
+ */
+export async function openCustomDog(id: string): Promise<string | null> {
+  try {
+    const status = (await ask(id))?.status;
+    if (status !== "done" && status !== "old") return null;
+    await preload(id);
+    return customDogUrlOf(id);
+  } catch (error) {
+    console.warn("3D 대신 사진을 보여줘요.", error);
+    return null;
+  }
+}
+
+/**
  * 이 강아지의 3D를 만들고, 볼 수 있게 되면 onReady에 폴더 주소를 넘긴다. 같은 사진으로 만든 것이 있으면 바로 넘긴다.
+ * 이 브라우저에 없으면 서버에 저장한 번호를 찾아보고, 거기도 없을 때만 사진을 보낸다. 다 되면 번호를 서버에 저장한다.
  * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
  * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다). 다 만들었거나 더 기다리지 않게 되면 onEnd를 부른다.
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
@@ -209,7 +202,7 @@ export function watchCustomDog(
 
   async function run() {
     await null; // 화면이 바로 닫히면(개발 모드에서 두 번 켜질 때) 맡기지 않는다
-    const saved = read(petId);
+    const saved = readCustomDog(petId);
     let id = saved?.photoKey === photoKey ? saved.id : undefined;
     if (id === null) return; // 이 사진으로는 만들 수 없었다
     let oldId = id && saved?.oldId;
@@ -228,15 +221,27 @@ export function watchCustomDog(
     }
 
     let isSent = false;
+    let isSearched = false;
+    const firstId = id;
     let misses = 0;
     const start = Date.now();
     while (!isStopped && Date.now() - start < GIVE_UP_MS) {
       if (id === undefined) {
+        if (!isSearched) {
+          isSearched = true;
+          const found = await fetchSavedId(petId, photoKey);
+          if (isStopped) return;
+          if (found && found !== firstId) {
+            id = found;
+            writeCustomDog(petId, { id, photoKey, oldId, isSaved: true });
+            continue;
+          }
+        }
         if (isSent) return; // 방금 맡긴 것을 서버가 모르면 다시 맡기지 않는다
         isSent = true;
         await wait();
         id = await send(imagesOf(dog), dog.weightKg, { isEarly: isOldShown });
-        write(petId, { id, photoKey, oldId });
+        writeCustomDog(petId, { id, photoKey, oldId });
         if (id === null) return;
       }
       let progress: Progress | null;
@@ -253,6 +258,7 @@ export function watchCustomDog(
         continue;
       }
       if (progress?.status === "done") {
+        void saveToServer(petId, id);
         if (!isStopped) onReady(customDogUrlOf(id), false);
         return;
       }
@@ -260,7 +266,7 @@ export function watchCustomDog(
       await wait();
       if (progress?.status === "failed") {
         // 강아지가 안 보이는 사진은 다시 해도 같다. 다른 까닭이면 다음에 화면을 열 때 다시 맡긴다.
-        if (progress.failureReason === "no_dog" && !oldId) write(petId, { id: null, photoKey });
+        if (progress.failureReason === "no_dog" && !oldId) writeCustomDog(petId, { id: null, photoKey });
         return;
       }
       if (progress === null || progress.status === "old") id = undefined;

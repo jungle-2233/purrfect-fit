@@ -100,7 +100,7 @@ function Overview({ place }: { place: Detail }) {
       <aside className={card + " md:sticky md:top-24"}>
         <h2 className={heading}>오시는 길</h2>
         <div className="mt-4 md:h-80">
-          <MapPanel places={points} selected={focused ? 0 : null} onSelect={selectPin}
+          <MapPanel center={place} places={points} selected={focused ? 0 : null} onSelect={selectPin}
             onReset={() => setFocused(false)} />
         </div>
         <p className="mt-4 text-sm leading-6">{place.address}</p>

@@ -610,7 +610,10 @@ def black_ears(full, root, zone, much):
 
 
 def dark_ear(full, ear):
-    """처지거나 접힌 귀는 대개 한 색이다. 짙은 귀의 한쪽만 훨씬 밝으면 귀 너머의 목이 찍힌 것이다(세인트버나드, 퍼그)"""
+    """처지거나 접힌 귀는 대개 한 색이다. 짙은 귀의 한쪽만 훨씬 밝으면 귀 너머의 목이 찍힌 것이다(세인트버나드, 퍼그)
+
+    귀가 거의 다 갈색인데 색 없는 흰 털이 조금 끼었으면 귀의 짙기가 고르지 않아도 그 흰 털은 목이다(비글).
+    """
     at = np.flatnonzero(ear > 0.3)
     core = ear[at] > 0.6
     if core.sum() < 50:
@@ -618,11 +621,26 @@ def dark_ear(full, ear):
     color = lab(full[at])
     dark = np.median(color[color[:, 0] <= np.percentile(color[core, 0], 30)], 0)
     share = float((color[core, 0] < dark[0] + 14).mean())
-    k = step(10, 22, color[:, 0] - dark[0]) * step(0.35, 0.6, np.float32(ear[at]))
+    edge = step(0.35, 0.6, np.float32(ear[at]))
+    k = step(10, 22, color[:, 0] - dark[0]) * edge
     k = k * float(step(60, 48, np.float32(dark[0])) * step(0.30, 0.44, np.float32(share)))
-    log.debug("짙은 귀 %s 비율 %.2f, 고친 털 %.2f", dark.round(), share, float(k.mean()))
+    mid = np.median(color[core], 0)
+    deep = float(np.hypot(mid[1], mid[2]))
+    pale = step(10, 22, color[:, 0] - mid[0])
+    pale = pale * step(0.60, 0.35, np.hypot(color[:, 1], color[:, 2]) / max(deep, 1.0))
+    few = step(0.30, 0.18, np.float32(pale[core].mean()))
+    brown = float(step(12, 18, np.float32(deep)) * step(65, 52, np.float32(mid[0])))
+    pale = pale * edge * brown * few * (1 - k)
+    log.debug(
+        "짙은 귀 %s 비율 %.2f, 고친 털 %.2f, 흰 털 %.3f",
+        dark.round(),
+        share,
+        float(k.mean()),
+        float(pale.mean()),
+    )
     out = full.copy()
-    out[at] = unlab(color + (dark + 0.15 * (color - dark) - color) * (0.9 * k)[:, None])
+    fixed = color + (mid + 0.15 * (color - mid) - color) * (0.9 * pale)[:, None]
+    out[at] = unlab(fixed + (dark + 0.15 * (color - dark) - fixed) * (0.9 * k)[:, None])
     return out
 
 
@@ -703,7 +721,7 @@ def lost_patches(full, light, shine, root, zone, spots, like, color, photo_zone,
     now, _ = patch_kind(made)
     left = float((now * body[who]).sum() / body[who].sum())
     much = much * float(step(0.05, 0.09, np.float32(share)) * step(0.22, 0.32, np.float32(snowy)))
-    much *= float(step(0.75, 0.55, np.float32(left / max(share, 1e-3))))
+    much *= float(step(0.95, 0.75, np.float32(left / max(share, 1e-3))))
     log.debug("사라진 무늬 사진 %.2f 흰 털 %.2f 3D %.2f 되살림 %.2f", share, snowy, left, much)
     if much < 0.05:
         return full

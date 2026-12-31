@@ -1,6 +1,6 @@
 import { apiRequest } from "@/lib/apiClient";
 import type { Detail } from "./detail";
-import { centers, type Category, type Place, type Region } from "./places";
+import { type Category, type Place, type Point } from "./places";
 
 export function fetchDetail(placeId: string, signal: AbortSignal) {
   return apiRequest<Detail>("/api/places/" + encodeURIComponent(placeId), {
@@ -8,8 +8,7 @@ export function fetchDetail(placeId: string, signal: AbortSignal) {
   });
 }
 
-export function fetchNearbyPlaces(region: Region, category: Category, signal: AbortSignal) {
-  const { latitude, longitude } = centers[region];
+export function fetchNearbyPlaces({ latitude, longitude }: Point, category: Category, signal: AbortSignal) {
   const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
   const path = category === "hospital" ? "/api/hospitals" : "/api/places";
   if (category !== "all" && category !== "hospital") query.set("category", category);

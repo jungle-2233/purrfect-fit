@@ -73,6 +73,18 @@ test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화�
   assert.equal(nextAction({ result: null }), null);
 });
 
+test("확인이 필요한 상품은 일반 행의 용도별 안내를 복원해서도 보여 준다", () => {
+  const shoe = { productId: "shoe", bucket: "needs_check",
+    size: { status: "unknown", missingDogParts: [] }, allergy: { status: "not_applicable" } };
+  const notice = "발길이와 발볼을 확인해 주세요.";
+  const chat = { messages: [], table: [
+    { key: "request:1", selectedIds: [], cards: [shoe], notices: { shoe: notice } },
+  ] };
+  assert.equal(nextAction(restoredPanel(chat)), notice);
+  assert.equal(nextAction(restoredPanel({ ...chat, table: [{ ...chat.table[0], key: "stock" }] })),
+    "상품 치수표를 확인해 주세요.");
+});
+
 test("애매한 조끼 카드에 가장 가까운 사이즈와 가슴 여유를 표시한다", () => {
   const size = { status: "ambiguous", closestSizeLabel: "M", chestSlackCm: 1 };
   const reasons = (measurement) => cardReasons({
@@ -90,6 +102,27 @@ test("알레르기 없음과 등록 원료 대조를 구분한다", () => {
   const item = { size: { status: "not_applicable" }, allergy: { status: "safe",
     checkedExclusions: [], registeredStatus: "none" }, preferenceChecks: {} };
   assert.deepEqual(cardReasons(item, false), ["등록된 알레르기가 없어요."]);
+});
+
+test("원료 판정과 확인한 훈련 용도를 최초 카드와 복원 카드에 각각 표시한다", () => {
+  const purpose = "확인된 급여 용도: 훈련용 간식";
+  const snack = { productId: "snack", category: "snack", tags: ["training_treat"],
+    size: { status: "not_applicable" }, verifiedFeedingPurpose: "training_treat" };
+  for (const [bucket, allergy, badge] of [
+    ["recommended", { status: "safe", registeredStatus: "none", checkedExclusions: [] }, "등록된 알레르기 없음"],
+    ["needs_check", { status: "unknown", reasonCode: "no_ingredients" }, "원료 확인 필요"],
+  ]) {
+    const item = { ...snack, bucket, allergy };
+    const needsCheck = bucket === "needs_check";
+    const panel = restoredPanel({ messages: [], table: [{ key: "1", cards: [item], selectedIds: [] }] });
+    const restored = panel.result[needsCheck ? "needsCheck" : "recommended"][0];
+    for (const card of [item, restored]) {
+      assert.equal(cardSummary(card, needsCheck).badge.text, badge);
+      assert.deepEqual(cardSummary(card, needsCheck).notes, [purpose]);
+      assert.ok(cardReasons(card, needsCheck).includes(purpose));
+    }
+    assert.deepEqual(cardSummary({ ...item, verifiedFeedingPurpose: null }, needsCheck).notes, []);
+  }
 });
 
 test("일반 상품 안내는 전문 판정이 모두 비적용인 추천 카드에만 붙인다", () => {

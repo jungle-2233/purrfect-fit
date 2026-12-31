@@ -127,7 +127,6 @@ export function PetStage({
                 onOutfitReady={tryOn.onOutfitReady}
                 onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
                 cut={groom?.cut}
-                onGroomed={groom?.onGroomed}
                 loadingMessage={text.loading}
                 still={still}
                 action={action}

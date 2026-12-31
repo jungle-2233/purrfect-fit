@@ -226,8 +226,9 @@ export const LEVELS = [
   { strands: 420000, points: ALL, light: false },
 ];
 
-export async function loadDog(renderer, base, signal, level = 0) {
-  callAhead(1 + helpersFor(window.matchMedia('(pointer: coarse)').matches));
+/** dresses = 옷을 입힐 강아지인지. 아니면 옷 만드는 일꾼을 부르지 않는다 */
+export async function loadDog(renderer, base, signal, level = 0, dresses = true) {
+  if (dresses) callAhead(1 + helpersFor(window.matchMedia('(pointer: coarse)').matches));
   const { meta, a } = await readDog(base, signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = breedOf(meta), native = !meta.breed || meta.breed.native === true, motion = motionOf({ meta, a }, breed), sun = new THREE.Vector3(...meta.sun);
   const defines = { NB3: NB * 3, K, REACH: breed.reach.toFixed(4), EAR_UP: breed.earUp ? 1 : 0, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0'), HEAD: motion.names.indexOf('head'), NECK: motion.names.indexOf('neck2'), NAPE: motion.names.indexOf('neck1'), JAW: motion.names.indexOf('jaw'), FORE_L: motion.names.indexOf('foreL'), FORE_R: motion.names.indexOf('foreR'), SHIN_L: motion.names.indexOf('shinL'), SHIN_R: motion.names.indexOf('shinR') }, G = THREE.GLSL3;
   const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.1, 1.9); cam.position.set(0, 0.17, 0).addScaledVector(sun, 1); cam.lookAt(0, 0.17, 0); cam.updateMatrixWorld(true);
@@ -256,7 +257,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
   const attach = (keep = false) => {   // keep = 앞의 털 모양을 그래픽 카드에 남겨 둔다. 컷이 바뀌는 동안 이어 그리고 groom/salon.js가 지운다
     fg.dispose();   // 먼저 올려 둔 털을 그래픽 메모리에서 비운다. 다음에 그릴 때 새로 올라간다
     [['aRoot', 'root', true], ['aCol', 'col', true], ['aBone', 'bone', false], ['aWgt', 'wgt', true], ['aNor', 'nor', true]].forEach(([n, k, norm]) => fg.setAttribute(n, new THREE.InstancedBufferAttribute(k === 'bone' ? fur.bone : fur[k], 4, norm)));
-    const h = Math.ceil(fur.n * K / TW), px = new Uint32Array(TW * h); px.set(fur.pts); const t = new THREE.DataTexture(px, TW, h, THREE.RedIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'R32UI'; t.needsUpdate = true; if (!keep) U.uPts.value?.dispose(); U.uPts.value = t; wardrobe.refur();
+    const h = Math.ceil(fur.n * K / TW), px = new Uint32Array(TW * h); px.set(fur.pts); const t = new THREE.DataTexture(px, TW, h, THREE.RedIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'R32UI'; t.needsUpdate = true; if (!keep) U.uPts.value?.dispose(); U.uPts.value = t; wardrobe.refur(dresses);
   };
   const wardrobe = createWardrobe({ dog: { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur }, U, fur: fg, skin: sg, group, caster, mat, pose: { nod: motion.nod, earGather: motion.earGather, mouth: breed.mouth }, redraw: () => dog.onRedraw() });
   attach();
@@ -291,7 +292,7 @@ export async function loadDog(renderer, base, signal, level = 0) {
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
     cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.far = 1.9 * Math.max(1, big); cam.position.set(motion.at.x, mid, motion.at.z).addScaledVector(sun, Math.max(1, big)); cam.lookAt(motion.at.x, mid, motion.at.z); ground.position.set(motion.at.x, 0, motion.at.z); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); ground.scale.setScalar(big);
-    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); headwear.setFit(f); footwear.setFit(f); fitMap.setFit(f); feel.fit(at, f.scale, U.uFurLong.value); salon.setFit(f); return f;
+    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; if (dresses) wardrobe.setFit(f); headwear.setFit(f); footwear.setFit(f); fitMap.setFit(f); feel.fit(at, f.scale, U.uFurLong.value); salon.setFit(f); return f;
   }
   const salon = createSalon({ meta, reach: breed.reach, a, fur, eye: rest[1], nose: rest[0], motion }, { U, hair: fg, skin: sg, put: attach, redraw: () => dog.onRedraw() });
   // 특징 값(DogLook)에 맞춰 귀, 털, 비율을 바꾼다. null이면 기본 강아지

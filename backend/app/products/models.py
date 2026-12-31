@@ -1,7 +1,8 @@
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -64,6 +65,51 @@ class ProductSize(Timestamps, Base):
     sleeve_cm: Mapped[float | None]  # 소매 길이
     width_cm: Mapped[float | None]  # 판초 가로 폭
     sort_order: Mapped[int]  # 보여 줄 순서. 예: S, M, L
+
+
+class ProductSizeFitCondition(Timestamps, Base):
+    """판매자가 확인한 상품 규격별 수치 조건. 두 체중 조건의 단위는 kg이다."""
+
+    __tablename__ = "product_size_fit_conditions"
+    __table_args__ = (
+        UniqueConstraint("size_id", "condition_code"),
+        CheckConstraint(
+            "condition_code IN ('recommended_dog_weight_kg', 'max_load_kg')",
+            name="condition_code",
+        ),
+        CheckConstraint(
+            "min_value IS NOT NULL OR max_value IS NOT NULL", name="has_bound",
+        ),
+        CheckConstraint(
+            "(min_value IS NULL AND min_inclusive IS NULL) OR "
+            "(min_value > 0 AND min_value < 'Infinity' AND min_inclusive IS NOT NULL "
+            "AND min_value IS NOT NULL)",
+            name="min_bound",
+        ),
+        CheckConstraint(
+            "(max_value IS NULL AND max_inclusive IS NULL) OR "
+            "(max_value > 0 AND max_value < 'Infinity' AND max_inclusive IS NOT NULL "
+            "AND max_value IS NOT NULL)",
+            name="max_bound",
+        ),
+        CheckConstraint(
+            "min_value IS NULL OR max_value IS NULL OR min_value < max_value OR "
+            "(min_value = max_value AND min_inclusive AND max_inclusive)",
+            name="bound_order",
+        ),
+        CheckConstraint(
+            "condition_code <> 'max_load_kg' OR (min_value IS NULL AND max_value IS NOT NULL)",
+            name="load_upper_bound",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    size_id: Mapped[UUID] = mapped_column(ForeignKey("product_sizes.id", ondelete="CASCADE"))
+    condition_code: Mapped[str]
+    min_value: Mapped[Decimal | None] = mapped_column(Numeric())
+    max_value: Mapped[Decimal | None] = mapped_column(Numeric())
+    min_inclusive: Mapped[bool | None]
+    max_inclusive: Mapped[bool | None]
 
 
 class ProductOption(Timestamps, Base):

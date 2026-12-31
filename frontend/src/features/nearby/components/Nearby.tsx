@@ -4,32 +4,39 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { fetchNearbyPlaces } from "../api";
-import { categories, categoryLabels, centers, distanceLabel, mapLink } from "../places";
-import type { Category, Place, Region } from "../places";
+import { categories, categoryLabels, distanceLabel, mapLink } from "../places";
+import type { Category, Place, SearchCenter } from "../places";
+import { useNearbyCenter } from "../hooks/useNearbyCenter";
+import { LocationSearch } from "./LocationSearch";
 import { MapPanel } from "./MapPanel";
 import "./pins.css";
 
 const options = categories.map((value) => ({ value, label: categoryLabels[value] }));
 
 export function Nearby() {
-  const [region, setRegion] = useState<Region>("성동구");
+  const { center, locating, message, locate, choose } = useNearbyCenter();
+  const [searchOpen, setSearchOpen] = useState(false);
   const [category, setCategory] = useState<Category>("all");
   return (
     <div className="mx-auto">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="relative flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-bold tracking-tight md:text-3xl">내 주변</h1>
-          <select aria-label="검색 기준 지역 선택" value={region}
-            onChange={(event) => setRegion(event.target.value as Region)}
-            className="cursor-pointer rounded-full border border-surface-border bg-white py-2 pr-2 pl-3 text-sm font-semibold text-brand">
-            {Object.entries(centers).map(([name, center]) => <option key={name} value={name}>{name} · {center.station} 주변</option>)}
-          </select>
+          <span className="text-sm font-semibold text-brand">{center.label} 주변</span>
+          <button type="button" aria-expanded={searchOpen}
+            className="rounded-full border border-surface-border bg-white px-3 py-2 text-sm font-semibold text-brand"
+            onClick={() => setSearchOpen((open) => !open)}>위치 변경</button>
+          <button type="button" disabled={locating}
+            className="rounded-full border border-surface-border bg-white px-3 py-2 text-sm font-semibold text-brand disabled:opacity-50"
+            onClick={() => { void locate(); }}>{locating ? "위치 확인 중" : "내 위치"}</button>
+          {searchOpen && <LocationSearch onChoose={(point) => { choose(point); setSearchOpen(false); }} />}
         </div>
         <div className="w-full md:w-96">
           <SegmentedControl name="category" label="업종 선택" options={options} value={category} onChange={setCategory} />
         </div>
       </div>
-      <Results key={region + category} region={region} category={category} />
+      {message && <p role="status" className="mb-3 text-sm text-brand">{message}</p>}
+      <Results key={JSON.stringify([center, category])} center={center} category={category} />
       <p className="mt-4 text-xs leading-5 text-foreground-muted">
         <a className="underline underline-offset-2" href="https://www.data.go.kr/data/15111389/fileData.do"
           target="_blank" rel="noopener noreferrer">한국문화정보원 공공데이터</a> (2025. 3. 24.) 중 일부예요. 방문 전 영업 여부를 전화로 확인해 주세요.
@@ -38,13 +45,13 @@ export function Nearby() {
   );
 }
 
-function Results({ region, category }: { region: Region; category: Category }) {
+function Results({ center, category }: { center: SearchCenter; category: Category }) {
   const [places, setPlaces] = useState<Place[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    fetchNearbyPlaces(region, category, controller.signal).then((results) => {
+    fetchNearbyPlaces(center, category, controller.signal).then((results) => {
       if (controller.signal.aborted) return;
       setPlaces(results);
       setStatus("ready");
@@ -52,7 +59,7 @@ function Results({ region, category }: { region: Region; category: Category }) {
       if (!controller.signal.aborted) setStatus("error");
     });
     return () => controller.abort();
-  }, [region, category, attempt]);
+  }, [center, category, attempt]);
 
   const [selected, setSelected] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -67,12 +74,12 @@ function Results({ region, category }: { region: Region; category: Category }) {
 
   return (
     <div className="grid gap-3 md:h-[clamp(480px,calc(100dvh-245px),820px)] md:grid-cols-[minmax(300px,36%)_1fr] md:gap-5">
-      {status === "ready" && places.length > 0 ? (
-        <MapPanel places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
+      {status === "ready" ? (
+        <MapPanel center={center} places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
       ) : (
         <div className="grid min-h-56 place-content-center gap-3 rounded-3xl bg-surface p-5 text-center">
           <p role="status">{status === "loading" ? "업체를 불러오고 있어요" :
-            status === "error" ? "업체 정보를 불러오지 못했어요" : "이 지역에 표시할 업체가 없어요"}</p>
+            "업체 정보를 불러오지 못했어요"}</p>
           {status === "error" && <button type="button" className="font-bold text-brand"
             onClick={() => { setStatus("loading"); setAttempt((n) => n + 1); }}>다시 시도</button>}
         </div>
@@ -82,9 +89,10 @@ function Results({ region, category }: { region: Region; category: Category }) {
           <span aria-live="polite" className="font-bold">
             {categoryLabels[category]}{status === "ready" && ` ${places.length}곳`}
           </span>
-          <span className="text-xs text-foreground-muted">{centers[region].station} 반경 3km · 인접 지역 포함</span>
+          <span className="text-xs text-foreground-muted">{center.label} 반경 3km · 인접 지역 포함</span>
         </h2>
         <ol ref={list} className="min-h-0 flex-1 divide-y divide-surface-border overflow-y-auto">
+          {status === "ready" && !places.length && <li className="p-5 text-sm">이 지역에 표시할 업체가 없어요.</li>}
           {places.map((place, i) => {
             const active = i === selected;
             return (
