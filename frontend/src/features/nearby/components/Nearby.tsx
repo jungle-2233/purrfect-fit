@@ -28,7 +28,7 @@ export function Nearby() {
     <div className="explore">
       <div className="explore-search">
         <h1 className="sr-only">내 주변</h1>
-        <LocationSearch key={JSON.stringify(center)} initial={filter} onSearch={setFilter} onChoose={choose} />
+        <LocationSearch initial={filter} onSearch={setFilter} onChoose={choose} />
         <div className="area"><strong><svg width="16" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 23S3 14 3 9a9 9 0 1 1 18 0c0 5-9 14-9 14Z"/><circle cx="12" cy="9" r="3" fill="white"/></svg>{center.label} 주변</strong><span>반경 3km · 거리순</span></div>
       {category === "hospital" && (
         <fieldset className="mb-4 flex flex-wrap gap-4 text-sm font-semibold text-brand">
