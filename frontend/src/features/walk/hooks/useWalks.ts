@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { cancelWalk, failureText, fetchWalks, isRefused, joinWalk, leaveWalk, openWalk, saveTemper } from "../api";
 import type { Temper, WalkPlan, WalkState } from "../types";
 
@@ -47,6 +47,9 @@ export function useWalks(petId: string, place: string) {
     };
   }, [petId]);
 
+  /** 다른 참가자가 들어오거나 나갔을 때 다시 받는다. 못 받으면 오류를 낸다. */
+  const refresh = useCallback(async () => setState(await fetchWalks(petId)), [petId]);
+
   function open(plan: WalkPlan, onDone: (walkId: string) => void) {
     const key = JSON.stringify(plan);
     if (opening.current?.plan !== key) opening.current = { plan: key, walkId: crypto.randomUUID() };
@@ -62,6 +65,7 @@ export function useWalks(petId: string, place: string) {
     isBusy,
     loadError,
     error: error?.place === place ? error.text : null,
+    refresh,
     saveTemper: (temper: Temper, onDone: () => void) => run(() => saveTemper(petId, temper), "저장하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     join: (walkId: string, onDone: () => void) => run(() => joinWalk(petId, walkId), "신청하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     leave: (walkId: string, onDone: () => void) => run(() => leaveWalk(walkId), "취소하지 못했어요. 한 번 더 눌러 주세요.", onDone),

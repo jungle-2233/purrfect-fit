@@ -8,6 +8,7 @@ const fakes = {
     export const useState = (first) => [first, () => {}];
     export const useRef = (first) => ({ current: first });
     export const useEffect = () => {};
+    export const useCallback = (run) => run;
     export const startTransition = (run) => run();`,
   "../api": `
     const send = async (kind, walkId) => {
