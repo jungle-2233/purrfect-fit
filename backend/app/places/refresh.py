@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,10 @@ def refresh_places(db: Session, rows: list[PublicPlace]) -> None:
         values = item.model_dump(exclude_unset=True)
         stmt = insert(Place).values(**values)
         updates = {key: stmt.excluded[key] for key in values if key != "source_key"}
+        if "business_hours" in values:
+            changed = Place.business_hours.is_distinct_from(stmt.excluded.business_hours)
+            updates["verified_at"] = case((changed, None), else_=Place.verified_at)
+            updates["is_24_hours"] = case((changed, None), else_=Place.is_24_hours)
         result = db.scalar(
             stmt.on_conflict_do_update(
                 index_elements=[Place.source_key],

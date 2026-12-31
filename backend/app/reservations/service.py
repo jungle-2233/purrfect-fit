@@ -56,12 +56,16 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
         )
     )
     if duplicate is not None:
+        # 공공데이터 갱신으로 업체명이 달라져도 예약 당시 원본은 그대로 보존한다.
+        previous = duplicate.quote_snapshot
+        if snapshot.get("isTrial") and previous.get("isTrial"):
+            previous = previous | {"placeName": snapshot["placeName"]}
         if (
             duplicate.user_id == user_id
             and duplicate.service_id == service.id
             and duplicate.start_at == start
             and duplicate.end_at == end
-            and duplicate.quote_snapshot == snapshot
+            and previous == snapshot
             and duplicate.request_note == data.request_note
         ):
             return _read(duplicate)

@@ -98,6 +98,10 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     changed = source(source_key=item.source_key, name="이전 후 업체", address="경기", latitude=37.6)
     for _ in range(2):
         assert load(db, changed).id == pid
+    retry = client.post(url, json=body)
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["reservationId"] == rid
+    assert client.post(url, json=body | {"requestNote": "changed"}).status_code == 409
     current = client.get(path).json()
     assert current["name"] == changed.name and current["address"] == changed.address
     assert str(sid) in {s["serviceId"] for s in current["services"]}
@@ -174,3 +178,21 @@ def test_refresh_refuses_demo_collision(db):
     with pytest.raises(ValueError, match="가상 업체"):
         refresh_places(db, [item])
     assert db.scalar(select(Place.name).where(Place.source_key == item.source_key)) == "가상 업체"
+
+
+@pytest.mark.parametrize("hours", [{"raw": "09:00-18:00"}, None])
+def test_refresh_invalidates_verification_only_when_hours_change(db, hours):
+    item = source(categories=["hospital"])
+    place = load(db, item)
+    verified = datetime.now(KST)
+    place.verified_at = verified
+    place.is_24_hours = True
+    db.commit()
+
+    for row in (PublicPlace.model_validate(item.model_dump(exclude={"business_hours"})), item):
+        unchanged = load(db, row)
+        assert unchanged.verified_at == verified and unchanged.is_24_hours is True
+
+    changed = load(db, item.model_copy(update={"business_hours": hours}))
+    assert changed.business_hours == hours
+    assert changed.verified_at is None and changed.is_24_hours is None
