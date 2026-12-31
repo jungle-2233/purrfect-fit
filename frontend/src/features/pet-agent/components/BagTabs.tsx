@@ -46,6 +46,8 @@ export function BagTabs({ turn, answer, chosen, notice, order, children }: BagTa
     const card = view.target.productId
       ? container.querySelector<HTMLElement>(`[data-product-id="${CSS.escape(view.target.productId)}"]`)
       : null;
+    // 접힌 묶음 안의 상품은 위치를 잴 수 없어 먼저 펼친다.
+    for (let group = card?.closest("details"); group; group = group.parentElement?.closest("details")) group.open = true;
     container.scrollTop = card
       ? container.scrollTop + card.getBoundingClientRect().top - container.getBoundingClientRect().top
       : 0;

@@ -15,7 +15,9 @@ import { BagRow } from "./BagRow";
 import { BagTabs } from "./BagTabs";
 import { BagTotal } from "./BagTotal";
 import { BagOrder } from "./BagOrder";
+import { CheckGroup } from "./CheckGroup";
 import { CheckOptions } from "./CheckOptions";
+import { RecommendedGroup } from "./RecommendedGroup";
 import { StockRows } from "./StockRows";
 import { useBagAdd } from "../hooks/useBagAdd";
 
@@ -259,20 +261,18 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           </p>
         ) : null}
         {recommended.length > 0 && (
-          <section className="space-y-2">
-            {hasAllergyExclusion && <h3 className="text-[14px] font-bold">추천 상품</h3>}
-            <ul aria-label="추천 상품" className="space-y-2.5">
-              {recommended.map((item) => picksOption(item) ? optionRow(item, active) : <BagRow key={item.productId} {...row(item, active)}
-                variant={hasTryOnColors(item.productId) ? selection(item) : undefined} />)}
-            </ul>
-          </section>
+          <RecommendedGroup count={recommended.length}>
+            {recommended.map((item) => picksOption(item) ? optionRow(item, active) : <BagRow key={item.productId} {...row(item, active)}
+              variant={hasTryOnColors(item.productId) ? selection(item) : undefined} />)}
+          </RecommendedGroup>
         )}
         {needsCheck.length > 0 && (
-          <section className="space-y-3 pt-1">
-            <h3 className="text-[14px] font-bold text-warn">확인이 필요한 상품</h3>
-            {!stock?.cards.some(needsPetAllergy) && needsCheck.some(needsPetAllergy) && allergyNotice}
-            <ul className="space-y-2.5">{needsCheck.map((item) => optionRow(item, active, true))}</ul>
-          </section>
+          <CheckGroup items={needsCheck} startsOpen={!recommended.length}
+            pickedCount={needsCheck.filter(({ productId }) => ids.includes(productId)).length}
+            notice={!stock?.cards.some(needsPetAllergy) && needsCheck.some(needsPetAllergy) && allergyNotice}
+            shortNotice={isAllergyRegistered ? "다시 추천받을 수 있어요" : "알레르기 등록이 필요해요"}>
+            {(item) => optionRow(item, active, true)}
+          </CheckGroup>
         )}
         {excluded.length > 0 && (
           <details
