@@ -120,3 +120,44 @@ def test_longitude_filter_supports_dateline_and_poles(client, db):
         response = client.get("/api/hospitals", params={"latitude": lat, "longitude": lon})
         assert response.status_code == 200
         assert [row["placeId"] for row in response.json()] == [str(expected.id)]
+
+
+def test_public_detail_accepts_public_break_times(client, db):
+    client.headers.pop("authorization")
+    day = {
+        "weekday": 0, "open": "8:00", "close": "24:00",
+        "breaks": [{"start": "9:00", "end": "10:00"}, {"start": "23:00", "end": "24:00"}],
+    }
+    place = Place(
+        name="시간표 테스트", categories=["hospital"], is_active=True, is_demo=False,
+        address="서울", **CENTER, business_hours={"hours": [day]},
+    )
+    db.add(place)
+    db.flush()
+    response = client.get(f"/api/places/{place.id}")
+    assert response.status_code == 200
+    assert response.json()["hours"] == [{
+        "weekday": 0, "open": "08:00", "close": "24:00",
+        "breaks": [{"start": "09:00", "end": "10:00"}, {"start": "23:00", "end": "24:00"}],
+    }]
+
+
+def test_public_detail_preserves_raw_note_on_invalid_hours(client, db):
+    client.headers.pop("authorization")
+    day = {"weekday": 1, "open": "09:00", "close": "18:00"}
+    place = Place(
+        name="시간표 테스트", categories=["hospital"], is_active=True, is_demo=False,
+        address="서울", **CENTER,
+    )
+    db.add(place)
+    for hours in [
+        [day, None], [day, day], "월요일", [day | {"breaks": None}],
+        [day | {"breaks": [{"start": "12:00", "end": "24:01"}]}],
+        [day | {"breaks": [{"start": "13:00", "end": "12:30"}]}],
+    ]:
+        place.business_hours = {"hours": hours, "raw": "방문 전 전화 확인"}
+        db.flush()
+        response = client.get(f"/api/places/{place.id}")
+        assert response.status_code == 200
+        assert response.json()["hours"] == []
+        assert response.json()["hoursNote"] == "방문 전 전화 확인"
