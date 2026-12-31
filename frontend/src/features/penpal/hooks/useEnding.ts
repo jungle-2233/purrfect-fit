@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
-import { blockPenpal, endPenpal } from "../api";
+import { blockPenpal, endPenpal, failureText } from "../api";
 import type { PenpalState, PenpalThread } from "../types";
 
 /** 한 번 묻고 펜팔을 마치거나 첫 편지를 거절하거나 상대를 차단한다. 끝나면 새 상태로 onEnded를 부른다. */
@@ -18,7 +18,7 @@ export function useEnding({ penpalId, status, isFirstMine, dog }: PenpalThread, 
       onEnded(await work(penpalId), isRejected);
     } catch (cause) {
       console.error(failure, cause);
-      setError(failure);
+      setError(failureText(cause, failure));
     } finally {
       setIsBusy(false);
     }

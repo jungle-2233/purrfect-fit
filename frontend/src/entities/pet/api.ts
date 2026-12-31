@@ -22,7 +22,10 @@ export function removeOldPhotos(): void {
   }
 }
 
-/** 프로필은 저장됐는데 사진 일부를 저장하지 못했다. message는 보호자에게 그대로 보여 준다. */
+/**
+ * 프로필은 저장됐는데 사진 일부를 저장하지 못했다. message는 보호자에게 그대로 보여 준다.
+ * refusal은 서버가 지울 수 없다고 답한 까닭이다. 다시 눌러도 지워지지 않아 그 사진은 칸에 되돌린다.
+ */
 export class PhotoSaveError extends Error {
   /** 서버에 저장된 결과 */
   readonly profile: DogProfile;
@@ -30,9 +33,12 @@ export class PhotoSaveError extends Error {
   /** 사진 칸에 보여 줄 사진. 실패한 방향은 보호자가 고른 그대로라 다시 저장하면 그 사진만 보낸다. */
   readonly images: PetImage[];
 
-  constructor(profile: DogProfile, angles: PetImageAngle[], wanted: PetImage[]) {
+  constructor(profile: DogProfile, angles: PetImageAngle[], wanted: PetImage[], refusal: string | null = null) {
     const labels = PET_IMAGE_ANGLES.filter(({ angle }) => angles.includes(angle)).map(({ label }) => label);
-    super(`프로필은 저장했는데 ${labels.join(", ")} 사진은 저장하지 못했어요. 한 번 더 누르면 그 사진만 다시 보내요.`);
+    const retry = labels.length > 0
+      ? `프로필은 저장했는데 ${labels.join(", ")} 사진은 저장하지 못했어요. 한 번 더 누르면 그 사진만 다시 보내요.`
+      : "프로필은 저장했어요.";
+    super(refusal ? `${retry} ${refusal}` : retry);
     this.name = "PhotoSaveError";
     this.profile = profile;
     this.angles = angles;
@@ -89,17 +95,25 @@ async function deletePhoto(petId: string, angle: PetImageAngle): Promise<void> {
   }
 }
 
-/** 새로 고른 사진만 올리고, 화면을 연 뒤 지운 방향만 지운다. 하나가 실패해도 나머지는 계속한다. */
+/**
+ * 새로 고른 사진만 올리고, 화면을 연 뒤 지운 방향만 지운다. 하나가 실패해도 나머지는 계속한다.
+ * 마지막 사진은 지울 수 없는 때가 있어, 새 사진을 먼저 올린다.
+ */
 async function savePhotos(pet: PetResponse, next: PetImage[], saved: PetImage[]) {
   const failed: PetImageAngle[] = [];
+  let refusal: string | null = null;
   let { images } = pet;
   async function attempt(angle: PetImageAngle, work: () => Promise<PetImage[]>) {
     try {
       images = await work();
     } catch (error) {
       console.error("사진을 저장하지 못했어요.", error);
-      failed.push(angle);
+      if (error instanceof ApiError && error.status === 409) refusal = error.message;
+      else failed.push(angle);
     }
+  }
+  for (const image of next.filter(({ imageUrl }) => isDataUrl(imageUrl))) {
+    await attempt(image.angle, () => uploadPhoto(pet.petId, image));
   }
   for (const { angle } of saved.filter((image) => imageUrlOf(next, image.angle) === null)) {
     await attempt(angle, async () => {
@@ -107,10 +121,7 @@ async function savePhotos(pet: PetResponse, next: PetImage[], saved: PetImage[])
       return images.filter((image) => image.angle !== angle);
     });
   }
-  for (const image of next.filter(({ imageUrl }) => isDataUrl(imageUrl))) {
-    await attempt(image.angle, () => uploadPhoto(pet.petId, image));
-  }
-  return { images, failed };
+  return { images, failed, refusal };
 }
 
 /**
@@ -126,10 +137,10 @@ export async function saveDogProfile(
   const pet = saved
     ? await apiRequest<PetResponse>(`/api/pets/${saved.petId}`, { method: "PATCH", body: changesOf(next, saved, latest ?? saved) })
     : await apiRequest<PetResponse>("/api/pets", { method: "POST", body: toBody(next) });
-  const { images, failed } = await savePhotos(pet, next.images, saved?.images ?? []);
+  const { images, failed, refusal } = await savePhotos(pet, next.images, saved?.images ?? []);
   const profile = toProfile({ ...pet, images });
   window.dispatchEvent(new Event(DOG_PROFILE_CHANGE));
-  if (failed.length > 0) throw new PhotoSaveError(profile, failed, next.images);
+  if (failed.length > 0 || refusal) throw new PhotoSaveError(profile, failed, next.images, refusal);
   return profile;
 }
 
