@@ -12,7 +12,7 @@ from dog_look.gpu import DEVICE, run
 from PIL import Image
 from scipy import ndimage as nd
 
-from . import known_dogs, warm
+from . import eyes, known_dogs, nose, warm
 from .cutout import SIDE, TURNED_SIDE, Cutout, cut_out
 from .dino import MEAN, STD, dino_model, features
 from .later import Later, urgent
@@ -190,6 +190,10 @@ TWO = [
     "a black and tan dog",
     "a dog with a dark back and tan legs",
 ]
+# 흰 털에 회색과 검은 털이 대리석처럼 섞인 강아지. 회색 무늬가 흰 털의 그늘과 색이 같아서 따로 물어본다
+MERLE = ["a blue merle dog", "a merle dog with a marbled gray coat"]
+NOT_MERLE = ["a white dog", "a black and white dog", "a brown and white dog", "a black dog"]
+NOT_MERLE += ["a white dog with colored patches", "a tricolor dog", "a gray dog"]
 CURLY = ["a dog with tight curly fur", "a dog with curly woolly fur"]
 BRUSHED = ["a dog with fluffy brushed straight fur", "a dog with a smooth powder puff haircut"]
 # 색 이름마다의 보통 밝기(0~1). 어둡게 찍힌 사진을 얼마나 밝힐지 정할 때 쓴다. 0은 여러 색이 섞인 강아지
@@ -213,10 +217,10 @@ SHADE = {
 }
 
 
-def shade(views):
-    """털색의 보통 밝기, 한 가지 색이라고 믿는 정도(0~1), 흑백·회색이라고 믿는 정도(0~1)"""
-    q = [models.match_texts(v, {t: (t,) for t in SHADE}) for v in views]
-    s = np.array([np.mean([a[t] for a in q]) for t in SHADE])
+def shade(names):
+    """털색 이름마다의 점수(SHADE) → 털색의 보통 밝기, 한 가지 색이라고 믿는 정도(0~1), 흑백·회색이라고 믿는 정도(0~1),
+    바탕이 검다고 믿는 정도(0~1). 반들거리는 검은 털은 "검고 흰 강아지"로도 읽혀서, 흰 털이 있는지는 white로 따로 본다"""
+    s = np.array([names[t] for t in SHADE])
     w = np.exp((s - s.max()) * 1.6)
     w /= w.sum()
     L = np.array(list(SHADE.values()))
@@ -230,24 +234,19 @@ def shade(views):
             for t in SHADE
         ]
     )
+    black = np.array(["black" in t or "dark back" in t for t in SHADE])
     return (
         float(np.exp((w[one] * np.log(L[one])).sum() / w[one].sum())),
         float(w[one].sum()),
         float(w[gray].sum() / w[:-1].sum()),
+        float(w[black].sum()),
     )
 
 
-def versus(views, a, b):
+def versus(view, a, b):
     """사진이 a의 문장들과 b의 문장들 중 어느 쪽에 가까운지(+면 a)"""
-    return float(
-        np.mean(
-            [
-                max(q[t] for t in a) - max(q[t] for t in b)
-                for v in views
-                for q in [models.match_texts(v, {t: (t,) for t in a + b})]
-            ]
-        )
-    )
+    q = models.match_texts(view, {t: (t,) for t in a + b})
+    return max(q[t] for t in a) - max(q[t] for t in b)
 
 
 @torch.no_grad()
@@ -286,7 +285,8 @@ def ready():
     texts = [
         *G.values(),
         *(tuple(t) for A in ASK.values() for t in A.values()),
-        *((t,) for t in WHT + SOL + ONE + TWO + CURLY + BRUSHED + list(SHADE)),
+        *eyes.KINDS.values(),
+        *((t,) for t in WHT + SOL + ONE + TWO + CURLY + BRUSHED + MERLE + NOT_MERLE + list(SHADE)),
     ]
     models.each(models.see_texts, texts)
     model, processor = models._load("match")
@@ -322,6 +322,15 @@ class Seen:
     body: np.ndarray  # 몸 전체의 특징(SigLIP)
     head: np.ndarray | None  # 머리의 특징. 얼굴이 잘 안 보이면 None
     cut: Later[Cutout]  # 색을 칠할 때에야 쓴다
+
+
+def _trust(photo, breeds):
+    """이 사진이 견종, 털, 귀를 얼마나 잘 알려 주는지(0.05~1). 얼굴이 안 보이면(뒷모습, 위에서 찍음, 고개를 돌림) 견종을 절반쯤만
+    맞히고, 어떤 견종 이름과도 안 닮았으면(너무 멀거나, 어둡거나, 잘림) 거의 못 맞힌다. 일부러 나쁘게 찍은 것까지 사진 155장으로 쟀다"""
+    eyes, nose = photo["pt"]["eyes"], photo["pt"]["nose"]
+    is_face = bool(eyes) and bool(nose) and nose[2] > 0.6
+    like = max(breeds.values()) - (10 if is_face else 12)
+    return float(np.clip(like / 4, 0.1, 1)) * (1 if is_face else 0.5)
 
 
 def _is_upright(eyes, nose):
@@ -372,9 +381,13 @@ def _see(g) -> Seen:
             pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
             ratio={k: float(v) for k, v in r[0].items()},
             curled=bool(r[2]),
+            standing=_is_standing(g),
             attr=parts.result().tolist(),
+            eye=eyes.look(im, e),
+            nose=None if head is None else nose.guess(head),
         )
-        turn = not _is_upright(e, no) and not _is_standing(g)
+        photo["trust"] = _trust(photo, models.match_texts(body.result(), G))
+        turn = not _is_upright(e, no) and not photo["standing"]
         return Seen(g, photo, body.result(), head, Later(lambda: cut_out(g, turn)))
 
 
@@ -404,39 +417,44 @@ def read(images):
     out = dict(photos={n: one.photo for n, one in seen.items()})
     V = {n: one.body for n, one in seen.items()}
     H = {n: one.head for n, one in seen.items() if one.head is not None}
-    S = [models.match_texts(v, G) for v in V.values()]
-    Sh = [models.match_texts(v, G) for v in H.values()]
+    S = {n: models.match_texts(v, G) for n, v in V.items()}
+    Sh = {n: models.match_texts(v, G) for n, v in H.items()}
+    trust = {n: photo["trust"] for n, photo in out["photos"].items()}
+
+    def mean(told):
+        """사진마다의 값(이름 → 값)을 믿는 만큼 섞는다"""
+        return float(np.average(list(told.values()), weights=[trust[n] for n in told]))
+
     m = {
-        k: float(np.mean([s[k] for s in S]) + (np.mean([s[k] for s in Sh]) * 0.6 if Sh else 0))
+        k: mean({n: s[k] for n, s in S.items()})
+        + (mean({n: s[k] for n, s in Sh.items()}) * 0.6 if Sh else 0)
         for k in G
     }
     out["breeds"] = sorted(m.items(), key=lambda x: -x[1])[:12]
     out["ask"] = {
         q: {
-            k: float(
-                np.mean(
-                    [
-                        models.match_texts(v, {k: t_})[k]
-                        for v in ((H or V) if q == "ear" else V).values()
-                    ]
-                )
+            k: mean(
+                {
+                    n: models.match_texts(v, {k: t_})[k]
+                    for n, v in ((H or V) if q == "ear" else V).items()
+                }
             )
             for k, t_ in A.items()
         }
         for q, A in ASK.items()
     }
-    out["white"] = float(
-        np.mean(
-            [
-                max(q[t_] for t_ in WHT) - max(q[t_] for t_ in SOL)
-                for v in V.values()
-                for q in [models.match_texts(v, {t_: (t_,) for t_ in WHT + SOL})]
-            ]
-        )
+    out["white"] = mean(
+        {n: versus(v, WHT, SOL) for n, v in V.items()}
     )  # 흰 털이 있는 강아지인지(흰색 맞춤을 할지)
-    out["solid"] = versus(V.values(), ONE, TWO)
-    out["curly"] = versus(V.values(), CURLY, BRUSHED)  # 온몸이 한 색인지, 털이 곱슬인지
-    out["shade"], out["one"], out["neutral"] = shade(V.values())
+    out["merle"] = mean({n: versus(v, MERLE, NOT_MERLE) for n, v in V.items()})
+    out["solid"] = mean({n: versus(v, ONE, TWO) for n, v in V.items()})
+    out["curly"] = mean(
+        {n: versus(v, CURLY, BRUSHED) for n, v in V.items()}
+    )  # 온몸이 한 색인지, 털이 곱슬인지
+    names = {n: models.match_texts(v, {t: (t,) for t in SHADE}) for n, v in V.items()}
+    out["shade"], out["one"], out["neutral"], out["black"] = shade(
+        {t: mean({n: q[t] for n, q in names.items()}) for t in SHADE}
+    )
     return Job(
         images={n: one.dog.image for n, one in seen.items()},
         found={n: one.dog for n, one in seen.items()},

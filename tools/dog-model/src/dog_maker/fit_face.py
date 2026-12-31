@@ -71,6 +71,8 @@ def _tail_seen(job):
             m = m[:, ::-1]
             w = m.shape[1] - 1
             sx, hx = w - sx, w - hx
+        if hx < 0 or sx >= m.shape[1]:
+            continue  # 얼굴만 크게 찍은 사진: 어깨나 엉덩이가 사진 밖이다
         g = sx - hx
         T0 = [np.flatnonzero(m[:, int(v)]) for v in np.linspace(hx + 0.3 * g, hx + 0.7 * g, 12)]
         T0 = [t for t in T0 if len(t) > 4]
@@ -122,7 +124,11 @@ def prior(job, kg):
         )
     # 사진에서 바로 읽은 값(품종 이름과 따로): 털 길이 9, 귀 종류 5, 털 종류 6, 꼬리 5 ...
     AT = (
-        np.mean([p["attr"] for p in RD["photos"].values()], 0)
+        np.average(
+            [p["attr"] for p in RD["photos"].values()],
+            axis=0,
+            weights=[p["trust"] for p in RD["photos"].values()],
+        )
         if all("attr" in p for p in RD["photos"].values())
         else None
     )
@@ -854,64 +860,114 @@ def fit(job):
         say(it, "cost", round(s.cost, 2), {k: len(sel[k]) for k in names}, round(time.time() - t0))
     F = {**base, **{k: float(v) for k, v in zip(KEYS, B0 + np.clip(x[:nk], -2.6, 2.6) * sg)}}
 
-    EARS = [KEYS.index(k) for k in ("el", "ew", "eo", "eb", "eh", "ey") if k in KEYS]
+    aside = lambda k: abs(np.degrees(np.arctan2(R_(cams[k])[2, 0], R_(cams[k])[2, 1])))
 
-    def ear_edge(k):
-        """사진 k의 윤곽에서 선 귀의 가장자리인 점들. 귀가 윤곽에 안 보이면 None"""
+    def ear_spots(k):
+        """사진 k에서 귀가 있을 만한 자리의 점들: (점마다 카메라에서 나가는 광선 위의 자리들, 깊이, 강아지인 정도, 귀 없는 머리까지의 거리).
+        머리나 몸에 가려 귀가 있는지 알 수 없는 점은 뺀다"""
         o, c = PH[k], cams[k]
         S = 0.035 * o["sz"]
-        q = BD[k]
+        m = np.mean([v for _, v in o["ev"]], 0)
         up = (R_(c) @ np.array([0, 0, -1.0]))[:2]
-        q = q[(q - np.mean([v for _, v in o["ev"]], 0)) @ (up / np.hypot(*up)) < -0.25 * o["sz"]]
-        if len(q) < 12:
-            return None
-        p, z = rays(c, q, o)
+        up = -up / np.hypot(*up)  # 사진에서 머리 위쪽
+        g = np.arange(-3.4, 3.4, 0.075) * o["sz"]
+        q = m + np.stack(np.meshgrid(g, g), -1).reshape(-1, 2)
+        q = q[(q - m) @ up > -0.15 * o["sz"]]
+        q = q[((q > 2) & (q < [o["w"] - 3, o["h"] - 3])).all(1)]
+        z = nd.binary_opening(nd.binary_fill_holes(job.found[k].mask), iterations=1)
+        s = o["w"] / z.shape[1]
+        gap = (nd.distance_transform_edt(~z) - nd.distance_transform_edt(z)) * s / S
+        j = (q / s).astype(int)
+        gap = gap[j[:, 1].clip(0, z.shape[0] - 1), j[:, 0].clip(0, z.shape[1] - 1)]
+        p, far = rays(c, q, o, n=24, near=0.075)
         f = fold(p)
-        px = lambda d: d.min(1) * o["f"] / z[d.argmin(1)]
-        bare, ear = px(face_(f, 1.0)), px(B.ear_field(f) - HF[3])
+        unit = o["f"] / S
+        px = lambda d: d.min(1) / far[d.argmin(1)] * unit
+        bare = px(face_(f, 1.0))
         t, n, _ = shape.trunk(f)
-        body = px(np.minimum(t, n) - np.mean(V["coat"]["L"][1]) * 0.45)
-        s = (ear < bare) & (ear < 14 * S) & (ear < body)
-        return (p[s], z, o["f"] / S / 1.3) if s.sum() >= 12 else None
+        body = px(np.minimum(t, n) - np.mean(V["coat"]["L"][1]) * 0.8)
+        near = px(B.ear_field(f) - HF[3]) < 16
+        ok = near & (bare > 0.4) & ((body > 3) | (gap > 0))
+        if ok.sum() < 40:
+            return None
+        return p[ok], far, unit, full(gap[ok]), bare[ok]
+
+    full = lambda d: 1 / (1 + np.exp(np.clip(d / 0.35, -30, 30)))
+    EARS = [k for k in ("el", "ew", "eo", "eb", "eh", "ey") if k in KEYS]
+    tip = 0.56 if B.kind != "prick" else V["ear"].get("blunt", 0.56)
 
     def with_ears(e):
+        """귀 값들(품종의 보통 값에서 벗어난 정도, 마지막은 귀 끝의 뾰족함)을 넣는다"""
         most = np.full(len(EARS), 2.6)
         if B.kind in ("prick", "semi"):
             most[:2] = 4.5  # 품종 표의 귀는 실제보다 작을 때가 많아 크기는 넓게 찾는다
-        v = dict(
-            zip([KEYS[i] for i in EARS], (B0[EARS] + np.clip(e, -most, most) * sg[EARS]).tolist())
-        )
+        at = [KEYS.index(k) for k in EARS]
+        v = dict(zip(EARS, (B0[at] + np.clip(e[:-1], -most, most) * sg[at]).tolist()))
+        if B.kind == "prick":
+            V["ear"]["blunt"] = float(np.clip(tip + 0.16 * e[-1], 0.36, 1.05))
         B.set(**{**F, **v})
         return v
 
-    def ears_off(e, edge):
-        """귀 값이 e일 때 윤곽의 귀 점들이 어긋난 정도"""
+    def ears_off(e, spots):
+        """귀 값이 e일 때 귀 자리의 점마다 3D와 사진이 다른 정도. 윤곽의 점만 재면, 얇은 귀가 사진 밖으로 나가도 틀린 줄 모른다"""
         with_ears(e)
-        p, z, unit = edge
-        d = headsdf(p)
-        d = d.min(1) / z[d.argmin(1)] * unit
-        return np.sign(d) * np.sqrt(np.log1p(d * d))
+        p, far, unit, dog, bare = spots
+        d = B.ear_field(fold(p)) - HF[3]
+        d = d.min(1) / far[d.argmin(1)] * unit
+        return (full(np.minimum(d, bare)) - dog) * 9 / np.sqrt(len(dog))
 
-    # 선 귀의 길이와 벌어진 각도는 정면 사진에서만 바로 보인다. 옆모습까지 한꺼번에 맞춘 값은 어느 사진과도 안 맞는 가운데 값이라,
-    # 가장 정면인 사진 하나에 다시 맞춘다
-    aside = lambda k: abs(np.degrees(np.arctan2(R_(cams[k])[2, 0], R_(cams[k])[2, 1])))
+    # 선 귀의 모양은 정면 사진에서만 바로 보인다. 옆모습까지 한꺼번에 맞춘 값은 어느 사진과도 안 맞는 가운데 값이라,
+    # 정면에 가까운 사진들에만 다시 맞춘다. 벌어진 각도는 사진마다 다를 수 있어서 가장 정면인 사진의 것을 쓴다
     facing = min(names, key=aside)
-    if B.EAR_UP and aside(facing) < 50 and (edge := ear_edge(facing)):
-        x0 = np.clip(x[EARS], -2.6, 2.6)
-        miss = lambda e: np.r_[
-            e * 0.35, ears_off(e, edge) * 6 / np.sqrt(len(edge[0])), 0.02 * (e - x0)
-        ]
-        ears = with_ears(least_squares(miss, x0, diff_step=0.03, max_nfev=10).x)
+    seen = [k for k in names if aside(k) < max(32, min(aside(facing), 50) + 1)] if B.EAR_UP else []
+    seen = [s for k in sorted(seen, key=aside) if (s := ear_spots(k))]
+    if seen:
+        n = len(EARS) + 1
+        turn_ = EARS.index("eo")
+        at = lambda x, i: np.r_[x[:turn_], x[turn_] + (x[n + i - 1] if i else 0), x[turn_ + 1 : n]]
+        x0 = np.r_[[np.clip(x[KEYS.index(k)], -2.6, 2.6) for k in EARS], 0]
+
+        gap = lambda e, spots: float((ears_off(e, spots) ** 2).sum() / 2)
+        # 비스듬한 사진뿐이면 귀가 어디까지인지 잘 안 보인다. 그때는 품종의 보통 귀에 더 기댄다
+        sure = 0.35 + 1.1 * float(step(28, 50, np.float32(aside(facing))))
+
+        def look(use, starts):
+            """use의 사진들에 맞는 귀 값들"""
+            miss = lambda x: np.concatenate(
+                [x[:n] * sure, x[n:] * 0.5]
+                + [ears_off(at(x, i), s) * (0.7 if i else 1) for i, s in enumerate(use)]
+            )
+            one = np.eye(n + len(use) - 1) * 0.06
+            slope = lambda x: (np.stack([miss(x + h) for h in one], 1) - miss(x)[:, None]) / 0.06
+            starts = [np.r_[x, np.zeros(len(use) - 1)] for x in starts]
+            return min(
+                (least_squares(miss, x, slope, max_nfev=12) for x in starts),
+                key=lambda s: s.cost,
+            )
+
+        wide = x0 + 1.8 * (np.arange(n) == turn_)
+        s = look(seen[:1], (x0, np.r_[0 * x0[:2] - 0.8, x0[2:]], wide))
+        # 얼굴 각도를 잘못 읽은 사진의 귀는 가장 정면인 사진의 귀와 크게 어긋난다. 그런 사진은 빼고 함께 맞춘다
+        use = seen[:1] + [p for p in seen[1:] if gap(s.x, p) < 1.6 * gap(s.x, seen[0]) + 1.2]
+        if len(use) > 1:
+            s = look(use, (s.x,))
+        ears = with_ears(s.x[:n])
         say(
             "귀",
             facing,
             round(aside(facing)),
+            [round(gap(s.x[:n], p), 1) for p in seen],
+            len(use),
             {k: (round(F[k], 3), round(v, 3)) for k, v in ears.items()},
+            V["ear"].get("blunt"),
         )
+        with_ears(s.x[:n])
         if (
-            ears["el"] * ears["ew"] > 0.5 * F["el"] * F["ew"]
+            ears["el"] * ears["ew"] > 0.35 * F["el"] * F["ew"]
         ):  # 귀를 뒤로 눕힌 사진이면 전의 값을 쓴다
             F.update(ears)
+        elif B.kind == "prick":
+            V["ear"]["blunt"] = tip
         B.set(**F)
     if B.FLAT and B.kind == "drop":
         F["eo"] = min(F["eo"], PERK + 3)

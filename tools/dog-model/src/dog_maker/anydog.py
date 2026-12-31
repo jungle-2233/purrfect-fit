@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import shape
-from .breeds import MUZZLE, PAW, Breed, Drop, Mix, Pug, blend, interp, soft, srgb
+from .breeds import MUZZLE, PAW, SKULL, Breed, Drop, Mix, Pug, blend, interp, soft, srgb
 from .shape import (
     BODY,
     V,
@@ -415,8 +415,9 @@ class Any(Mix):
                 droop=(*v["droop"][:5], 0.02, 0.05, *v["droop"][7:]),
             )
         B.PUFF = c.get("round") == 2
-        B.WINDOW = 0.0112 if c.get("round") else Any.WINDOW
         B.ROUND = bool(c.get("round"))
+        B.VEIL = B.brow()
+        B.WINDOW = (0.0112 if c.get("round") else Any.WINDOW) - 0.0016 * (B.VEIL > 0)
         B.BEARD = c["type"] == "wire" and float(np.mean(c["L"][6])) >= 0.022
         if B.PUFF:
             K = {**K, "lift": (*K["lift"][:4], 0.34, 0.46, 0.60, 0.34, K["lift"][8])}
@@ -473,7 +474,8 @@ class Any(Mix):
             P["eo"] = max(P["eo"], 34.0)
             P["ew"] *= 1.15
         ny, nz, mw, md = P["ny"], P["nz"], P["mw"], P["md"]
-        B.NOSE = V(0, ny + 0.0040 * P.get("lam", 0.0), nz)  # 불독의 코는 윗입술보다 나오지 않는다
+        # 불독의 코는 윗입술보다 나오지 않는다
+        B.NOSE = V(0, ny + 0.0040 * P.get("lam", 0.0) - P.get("no", 0.0), nz)
         B.NOSE_S = (
             P["ns"],
             P["ns"] * at(ny, (1, 1, 0.97, 0.92, 0.86)),
@@ -547,6 +549,9 @@ class Any(Mix):
         # 목과 어깨의 주름은 짧은 털에서만 보인다
         B.body = B.rolls if P["wr"] > 0.60 and B.style == "smooth" else None
         B.LIP = (0.0004, 0.0018) if B.HUSH else (0.0011, 0.0028)
+        B.SMILE = 0.75 * (
+            B.ROUND and B.style in ("wavy", "curly")
+        )  # 얼굴을 짧게 깎은 강아지는 입술 선이 털 사이로 보인다
         return B.ears(P)
 
     def ears(B, P):
@@ -730,7 +735,11 @@ class Any(Mix):
     def muzzle(B):
         """불독처럼 납작한 주둥이의 크기: 반폭, 윗입술이 가운데에서 양옆으로 처지는 길이, 가운데 갈라지는 높이(m)"""
         P = B.P
-        return 0.0235 * P["mw"], 0.004 + 0.85 * P.get("pad", 0.0), P["nz"] - 0.0230
+        return (
+            0.0235 * P["mw"],
+            0.004 + 0.85 * P.get("pad", 0.0),
+            P["nz"] - 0.0230 * P.get("mh", 1.0),
+        )
 
     def pads(B, p):
         """불독의 주둥이: 코 밑에서 만나 아래로 갈수록 벌어지며 처진 두툼한 윗입술 두 쪽과, 입꼬리로 이어지는 볼"""
@@ -738,6 +747,9 @@ class Any(Mix):
         ny, nz = P["ny"], P["nz"]
         W, D, za = B.muzzle()
         long = min(ny + 0.2560, 0.0)  # 불독보다 주둥이가 긴 만큼(-)
+        h = P.get(
+            "mh", 1.0
+        )  # 퍼그처럼 입술이 코 바로 밑에서 갈라지면 입술도 그만큼 낮다. 그대로면 코를 덮는다
         m = cone(p, (0, -0.216, 0.3190), (0, ny + 0.0140, nz - 0.0060), 0.0250, 0.0150)
         m = smin(
             m,
@@ -751,10 +763,11 @@ class Any(Mix):
         lip = ell(
             p,
             (0.50 * W, ny + 0.0120 - 0.30 * long, za + 0.0020 - 0.28 * D),
-            (0.52 * W, 0.0170 - 0.30 * long, 0.0130 + 0.60 * D),
+            (0.52 * W, 0.0170 - 0.30 * long, (0.0130 + 0.60 * D) * (0.35 + 0.65 * h)),
             ry(-16),
         )
-        lip = smin(lip, ell(p, (0, ny + 0.0125, za + 0.0060), (0.34 * W, 0.0140, 0.0130)), 0.0030)
+        mid = ell(p, (0, ny + 0.0125, za + 0.0060 * h), (0.34 * W, 0.0140, 0.0130 * h))
+        lip = smin(lip, mid, 0.0030)
         return smin(m, lip, 0.0050)
 
     def slim(B):
@@ -905,6 +918,25 @@ class Any(Mix):
     def jowl(B):
         """그레이트데인, 마스티프처럼 입술이 많이 처진 정도(0~1): 앞에서 보면 두 입술이 'ㅅ'으로 갈라지고 옆에서는 입꼬리까지 덮는다"""
         return float(step(0.008, 0.014, np.float32(B.P.get("fl", 0.0))))
+
+    def brow(B):
+        """눈썹 털이 눈 위쪽을 덮는 정도(눈알 반지름으로 나눈 값). 얼굴 털이 긴 강아지는 눈이 다 드러나지 않고 윗부분이 털에 가린다"""
+        if B.style not in ("curly", "wavy", "long", "wire") or not (
+            B.ROUND or B.style in ("curly", "long")
+        ):
+            return 0.0
+        return 0.50 * float(step(0.010, 0.020, np.float32(np.mean(B.FUR["L"][4]))))
+
+    def brows(B, c):
+        """눈 바로 위에 난 털인 정도(0~1)"""
+        if not B.VEIL:
+            return np.zeros(c.m, np.float32)
+        return (
+            step(0.024, 0.014, c.de)
+            * step(0.0005, 0.0050, c.z - B.EYE[2])
+            * step(0.022, 0.012, np.abs(c.x - B.EYE[0]))
+            * c.hd
+        )
 
     def saggy(B):
         """불독과 복서처럼 납작한 얼굴에 입술이 아주 많이 처진 정도(0~1). 퍼그와 보스턴테리어는 0"""
@@ -1161,9 +1193,21 @@ class Any(Mix):
         )  # 긴 갈기는 바깥으로 섰다가 뒤와 아래로 흐른다
 
     def lay(B, c):
+        f, k = B.lay_(c), B.brows(c)[:, None]
+        # 눈썹 털은 앞으로 나왔다가 눈 위로 내려온다
+        return nrm(f * (1 - k) + c.side(0.25, -0.55, -0.75) * k) if B.VEIL else f
+
+    def lay_(B, c):
         if B.style == "long":
             return Drop.flow(B, c)
         f = Breed.flow(B, c)
+        if (
+            B.VEIL and B.style == "wavy"
+        ):  # 말티즈처럼 이마 털이 가운데에서 갈라져 양옆으로 흘러내린다
+            top = step(B.EYE[2] - 0.004, B.EYE[2] + 0.016, c.z) * c.w[:, SKULL]
+            mid = step(0.016, 0.003, c.x)
+            g = (top * (1 - 0.65 * mid))[:, None]
+            f = nrm(f) * (1 - g) + c.side(0.78, 0.18, -0.42) * g
         k = 1.0 if B.style in ("curly", "wire") else 0.0
         if k:
             low = (c.w[:, MUZZLE] * step(0.0, 0.012, B.NOSE[2] - c.z))[:, None] * k
@@ -1285,6 +1329,8 @@ class Any(Mix):
             ),
             L,
         )  # 눈 가까이는 눈을 덮지 않을 만큼 짧게
+        if B.VEIL:
+            L = L + np.maximum(0.0085 + 0.70 * np.maximum(c.de - B.EYE_R, 0) - L, 0) * B.brows(c)
         L = L * (
             1 - 0.28 * (B.style == "dense") * (1 - 0.55 * shag) * np.clip(c.body + c.leg, 0, 1)
         )
