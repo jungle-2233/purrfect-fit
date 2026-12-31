@@ -1,34 +1,98 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useShownStage } from "@/components/dog-3d/shownStage";
+import type { DogProfile } from "@/entities/pet/types";
+import { useFriends } from "../hooks/useFriends";
+import { useWalkLive } from "../hooks/useWalkLive";
+import { GREETINGS, labelOf } from "../text";
+import type { ConfirmedWalk } from "../types";
+import { FieldChat } from "./FieldChat";
+import { createTagMover, NameTags, type Tag } from "./NameTags";
+
+const APART = 0.9; // 처음 서는 자리를 가운데에서 이만큼(m) 떨어뜨린다. 동시에 들어와도 겹치지 않게
+
+/** 들판 위에 떠 있는 칸들의 자리(화면의 비율). 친구들이 그 뒤에 숨지 않게 한다. */
+function findCovers() {
+  return [...document.querySelectorAll("[data-over-field]")].map((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return { left: left / window.innerWidth, right: right / window.innerWidth, top: top / window.innerHeight, bottom: bottom / window.innerHeight };
+  });
+}
+
+type Props = {
+  walk: ConfirmedWalk;
+  dog: DogProfile;
+  isOpen: boolean;
+  onOpen: (isOpen: boolean) => void;
+  refresh: () => Promise<void>;
+};
 
 /**
- * 무대의 강아지를 화면 가득한 들판으로 데려간다. 들판을 누르면 그리로 뛰어간다.
- * 3D를 열지 못했거나 움직임을 줄인 기기에서는 들판이 열리지 않고 무대가 그대로 남는다.
+ * 무대의 강아지를 화면 가득한 들판으로 데려가 친구들과 만나게 한다. 지금 들어와 있는 친구는 서로 움직이는 대로 보이고, 나머지는 스스로 돌아다닌다.
+ * 3D를 열지 못했거나 움직임을 줄인 기기에서는 들판이 열리지 않고 무대와 채팅만 남는다.
  */
-export function WalkField({ isOpen, onOpen }: { isOpen: boolean; onOpen: (isOpen: boolean) => void }) {
+export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
   const { stage } = useShownStage();
+  const { members } = walk.confirmed;
+  const { meeting, online, lines, ...live } = useWalkLive(walk.walkId, refresh);
+  const friends = useFriends(members);
   const box = useRef<HTMLDivElement>(null);
+  const tagList = useRef<HTMLUListElement>(null);
 
   useLayoutEffect(() => {
     if (!stage) return;
     let stopped = false;
-    stage.enterField(box.current!).then(
-      (isOut) => !stopped && isOut && onOpen(true),
+    const angle = Math.random() * Math.PI * 2;
+    const moveTags = createTagMover();
+    const spot = { x: Math.sin(angle) * APART, z: Math.cos(angle) * APART };
+    stage.enterField(box.current!, {
+      walk: {
+        spot,
+        covers: findCovers,
+        onFrame: (places) => {
+          meeting.frame(performance.now());
+          if (tagList.current) moveTags(tagList.current, places);
+        },
+      },
+    }).then(
+      (isOut) => {
+        if (stopped || !isOut) return;
+        meeting.open(stage.party);
+        onOpen(true);
+      },
       (error: unknown) => console.error("들판을 펼치지 못했어요.", error),
     );
     return () => {
       stopped = true;
+      meeting.open(null);
       stage.leaveField();
       onOpen(false);
     };
-  }, [stage, onOpen]);
+  }, [stage, onOpen, meeting]);
+
+  useEffect(() => {
+    if (isOpen) stage?.party?.setFriends(friends);
+  }, [isOpen, stage, friends]);
+
+  const lineOf = (memberId: string | null) => lines.findLast((line) => line.memberId === memberId);
+  const nameOf = (memberId: string) => (memberId === live.me ? dog.name : (members.find((member) => member.memberId === memberId)?.name ?? "나간 친구"));
+  const tags: Tag[] = [
+    { id: null, name: dog.name, imageUrl: dog.photoUrl, note: null, isOnline: live.status === "online", line: lineOf(live.me) },
+    ...members.map(({ memberId, name, imageUrl, isHost, walkGreeting }) => ({
+      id: memberId, name, imageUrl, note: isHost ? "모임장" : labelOf(GREETINGS, walkGreeting), isOnline: online.has(memberId), line: lineOf(memberId),
+    })),
+  ];
 
   return (
-    <div
-      ref={box}
-      role="img"
-      aria-label="푸른 들판에 있는 우리 강아지"
-      className={`fixed inset-0 z-0 touch-pan-y transition-opacity duration-500 motion-reduce:transition-none [&_canvas]:size-full ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
-    />
+    <>
+      <div
+        ref={box}
+        role="img"
+        aria-label="푸른 들판에 함께 있는 우리 강아지와 친구들"
+        className={`fixed inset-0 z-0 touch-pan-y transition-opacity duration-500 motion-reduce:transition-none [&_canvas]:size-full ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      />
+      {isOpen && <NameTags ref={tagList} tags={tags} />}
+      <FieldChat status={live.status} isTooFast={live.isTooFast} onSay={live.say} lines={lines} nameOf={nameOf} isFieldOpen={isOpen}
+        onlineNames={members.filter(({ memberId }) => online.has(memberId)).map(({ name }) => name)} />
+    </>
   );
 }
