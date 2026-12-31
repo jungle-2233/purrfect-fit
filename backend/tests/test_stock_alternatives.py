@@ -1669,6 +1669,89 @@ def test_unverified_clothing_without_size_never_becomes_recommended(db, dog):
     assert all(c.product.bucket != "recommended" for c in search(db, dog, original))
 
 
+@pytest.mark.parametrize("case", ["missing", "outdoor_missing", "measured", "shoes_only", "empty"])
+def test_warm_clothing_search_distinguishes_measurement_from_no_clothing(
+    db, dog, monkeypatch, case,
+):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    dog.chest_cm = 36 if case == "measured" else None
+    coat = None if case in {"shoes_only", "empty"} else product_option(
+        db, "방한 조끼", category="outdoor" if case == "outdoor_missing" else "clothes",
+        tags=["cold_protection"], chest=40,
+    )
+    if case != "empty":
+        product_option(db, "방한 신발", category="clothes", tags=["cold_protection", "shoes"])
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    observation = {}
+    measuring = False
+
+    def respond(messages, info):
+        for part in messages[-1].parts:
+            if isinstance(part, ToolReturnPart) and part.tool_name == "search_products":
+                observation.update(part.content)
+                ids = [str(coat.product_id)] if case == "measured" or measuring else []
+                return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                    "action": "results", "reply": "방한 옷을 확인했어요.",
+                    "product_ids": ids,
+                })])
+        if measuring:
+            change = record_changes({
+                "kind": "chest_cm", "value": 36, "answers_current_measurement": True,
+            })
+            change.parts.append(ToolCallPart("search_products", {}))
+            return change
+        scope = {"keywords": "조끼"} if case == "outdoor_missing" else {"category": "clothes"}
+        return ModelResponse(parts=[ToolCallPart("search_products", {
+            **scope,
+            "conditions": [
+                {"kind": "product_tag", "value": "cold_protection", "priority": "preferred",
+                 "negated": False},
+            ],
+        })])
+
+    async def replay():
+        nonlocal measuring
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            response = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="더 따뜻한 옷 찾아줘",
+            ), model=FunctionModel(respond))
+            cards = [(c.product_id, c.bucket) for row in response.table for c in row.cards]
+            if case in {"missing", "outdoor_missing"}:
+                assert observation.get("awaiting_measurement") == [
+                    {"name": "방한 조끼", "missing": "chest_cm"},
+                ]
+                assert cards == [(coat.product_id, "needs_check")]
+                assert not response.result.recommended
+                assert "가슴둘레" in response.reply and "체중이 달라졌" not in response.reply
+                restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+                restored_cards = [(c.product_id, c.bucket)
+                                  for row in restored.table for c in row.cards]
+                assert restored_cards == cards
+                measuring = True
+                resumed = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                    pet_id=dog.id, session_id=chat.session_id, message="36cm야",
+                ), model=FunctionModel(respond))
+                assert [(c.product_id, c.bucket) for row in resumed.table for c in row.cards] == [
+                    (coat.product_id, "recommended"),
+                ]
+            elif case == "measured":
+                assert cards == [(coat.product_id, "recommended")]
+            else:
+                assert not cards
+            if case not in {"missing", "outdoor_missing"}:
+                assert "awaiting_measurement" not in observation
+                assert "가슴둘레" not in response.reply
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
 def test_direct_selection_replaces_offer_and_requires_current_prices(
     db, dog, monkeypatch, approval_messages,
 ):
