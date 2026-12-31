@@ -24,7 +24,7 @@ class ShoppingTools:
     search_one: Callable[[ShoppingTurn, ItemSearch, SearchRequest], Awaitable[dict]]
     read_detail: Callable[[UUID, TurnContext | None], tuple[ProductDetail | None, dict | None]]
 
-    def record_pet_changes(
+    async def record_pet_changes(
         self, ctx: RunContext[ShoppingTurn], changes: list[ReportedChange],
         corrected_allergy: Annotated[str | None, Field(
             description="잘못 말한 기존 알레르기 원료명. 해제 승인이 아니다.",
@@ -32,7 +32,7 @@ class ShoppingTools:
         )] = None,
     ) -> dict:
         """새 변화 또는 기존 알레르기 정정을 전달한다. 상품 요청도 있으면 검색을 함께 보낸다."""
-        return self.apply_changes(ctx.deps, changes, corrected_allergy)
+        return await to_thread(self.apply_changes, ctx.deps, changes, corrected_allergy)
 
     async def search_products(
         self, ctx: RunContext[ShoppingTurn], request: SearchRequest,

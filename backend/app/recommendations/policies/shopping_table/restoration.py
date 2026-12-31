@@ -40,7 +40,8 @@ def _load_journey(metadata: dict) -> ShoppingTable:
 
 
 def _attach_fittings(
-    rows: list[ShoppingRow], context: TurnContext, session_factory: type[Session],
+    rows: list[ShoppingRow], context: TurnContext,
+    *, db: Session | None = None, session_factory: type[Session] = Session,
 ) -> None:
     pet = context.session_pet
     ids = {
@@ -53,11 +54,19 @@ def _attach_fittings(
     # 과거 치수는 표시 전용이다. 승인이나 구매 판정에 쓰는 프로필은 바꾸지 않는다.
     if context.previous_chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": context.previous_chest_cm})
-    with session_factory(engine) as db:
+    if db is not None:
         verdicts = {
             p.detail.product_id: judge_product(pet, p.detail, category_detail=p.category_detail)
             for p in load_visible_products(db, product_ids=ids)
         }
+    else:
+        with session_factory(engine) as session:
+            verdicts = {
+                p.detail.product_id: judge_product(
+                    pet, p.detail, category_detail=p.category_detail,
+                )
+                for p in load_visible_products(session, product_ids=ids)
+            }
 
     for row in rows:
         row.fittings = {c.product_id: verdicts[c.product_id] for c in row.cards
@@ -70,7 +79,8 @@ def _attach_fittings(
 def restore_table(
     context: TurnContext, journey: ShoppingTable, limits: list[str],
     *, evaluate: Callable[..., RecommendationResultView], read_cards: ReadStockCards,
-    unknown_ingredients: Callable[[list[str]], list[str]], session_factory: type[Session],
+    unknown_ingredients: Callable[[list[str]], list[str]],
+    db: Session | None = None, session_factory: type[Session] = Session,
     stock_cards: list[StockAlternative] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     """세션에는 후보 ID와 검색 조건만 남기고 화면 복원과 선택 때 다시 판정한다."""
@@ -109,10 +119,11 @@ def restore_table(
             *result.recommended, *result.needs_check, *result.excluded,
         ]}
         products = [by_id[pid] for pid in journey.candidates[key] if pid in by_id]
-        if (stock and context.previous_chest_cm is None
-                and "chest_cm" in context.remeasure):
+        remeasure = set(context.remeasure)
+        if stock and context.previous_chest_cm is None and remeasure:
             products = [
-                item for item in products if "chest_cm" not in item.size.missing_profile_parts
+                item for item in products
+                if not (remeasure & set(item.size.missing_profile_parts))
             ]
             if not products:
                 continue
@@ -139,7 +150,7 @@ def restore_table(
     if not stock:
         rows.sort(key=lambda row: row.key == journey.active_key)
     journey.selected = {r.key: r.selected_ids for r in rows if r.selected_ids}
-    _attach_fittings(rows, context, session_factory)
+    _attach_fittings(rows, context, db=db, session_factory=session_factory)
     return rows, cards
 
 
@@ -208,7 +219,10 @@ def remember_turn_result(turn: ShoppingTurn, answer: TurnDraft, journey: Shoppin
     previous, state = turn.previous, turn.state
     result = answer.result
     if result and answer is turn.answer and state.scope:
-        measured = any(change.kind == "chest_cm" for change in turn.changes)
+        measured = any(
+            change.kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
+            for change in turn.changes
+        )
         if turn.items:
             target = turn.search.saved_key
             previous_scope = journey.searches.get(target)

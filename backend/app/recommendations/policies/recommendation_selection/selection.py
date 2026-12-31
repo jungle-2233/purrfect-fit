@@ -51,7 +51,7 @@ def _finish_items(
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
-        _resolve_item_checks(answer, output)
+        _resolve_item_checks(answer, output, turn.context.remeasure)
         if answer.asked_measurement:
             pending = item.state
             pending_answer = answer
@@ -108,7 +108,7 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
 
     if answer:
-        _resolve_item_checks(answer, output)
+        _resolve_item_checks(answer, output, turn.context.remeasure)
         if answer.result and (answer.asked_measurement or output.action == "results"):
             selected = resolve_recommendations(
                 turn.search.candidates, output.product_ids,
@@ -129,9 +129,14 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
             initial_measurement=bool(answer.initial_measurement_ids),
         )
         return answer
-    if (turn.needs_chest_remeasurement and output.action == "ask"
-            and output.measurement_target == "chest_cm"):
-        return TurnDraft(_result_reply(output, include_question=True), asked_measurement="chest_cm")
+    if (turn.needs_remeasurement and output.action == "ask"
+            and output.measurement_target in turn.context.remeasure):
+        target = output.measurement_target
+        question = _CHEST_QUESTION if target == "chest_cm" else measurement_prompt(target)
+        return TurnDraft(
+            _result_reply(output, include_question=True, measurement_question_text=question),
+            asked_measurement=target, measurement_question_text=question,
+        )
 
     guidance = output.message()
     if answer and answer.result is None:
@@ -176,14 +181,14 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
     """AI가 규칙을 거듭 어겨 답을 못 냈을 때, 서버가 확인한 변화와 실측 질문은 잃지 않는다."""
     searches = [item.answer for item in turn.items.values()] or [turn.answer]
     waiting = any(
-        answer and (answer.needs_chest_question or answer.initial_measurement_ids)
+        answer and (answer.needs_remeasurement_question or answer.initial_measurement_ids)
         for answer in searches
     )
     if not turn.changes and not waiting:
         return None
     notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
-    if turn.needs_chest_remeasurement:
-        return ShoppingAnswer(action="ask", measurement_target="chest_cm", reply=notice)
+    if target := turn.primary_remeasurement:
+        return ShoppingAnswer(action="ask", measurement_target=target, reply=notice)
     return ShoppingAnswer(
         action="reply", reply=f"{notice} 더 찾으시는 상품이 있으면 말씀해 주세요.",
     )
@@ -207,9 +212,9 @@ def finish_shopping_reply(
         ):
             return _finish_items(turn, output, journey)
         # 질문만 한 경우에도 실측 대기 중인 품목의 조건과 임시 판정을 함께 보존한다.
-        if output.action == "ask" and output.measurement_target == "chest_cm":
+        if output.action == "ask" and output.measurement_target in turn.context.remeasure:
             for item in turn.items.values():
-                if item.answer and item.answer.needs_chest_question:
+                if item.answer and item.answer.needs_remeasurement_question:
                     turn.search = item
                     break
     return _finish_turn(turn, output)

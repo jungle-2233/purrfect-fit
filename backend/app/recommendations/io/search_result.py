@@ -67,7 +67,11 @@ def publish_search(
 
     def missing_measurement(card: EvaluatedProductView) -> str:
         if card.product_id in answer.remeasurement_ids:
-            return "chest_cm"
+            missing_parts = card.size.missing_profile_parts
+            return next(
+                (part for part in turn.context.remeasure if part in missing_parts),
+                turn.primary_remeasurement or "chest_cm",
+            )
         return card.size.missing_profile_parts[0]
 
     observation = {

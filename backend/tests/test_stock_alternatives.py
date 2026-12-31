@@ -239,7 +239,7 @@ def test_turn_remeasurement_matches_reloaded_changes(db, dog, monkeypatch, first
     if first == "chest_cm":
         changes.reverse()
 
-    result = agent.record_pet_changes(SimpleNamespace(deps=turn), changes)
+    result = asyncio.run(agent.record_pet_changes(SimpleNamespace(deps=turn), changes))
     agent.pet_changes.record_chat_changes(db, dog.user_id, dog.id, turn.session_id, turn.changes)
     restored = agent.pet_changes.read_changes(db, dog.user_id, dog.id, turn.session_id)
 
@@ -2041,9 +2041,9 @@ def test_stock_correction_uses_change_card_and_preserves_purchase_limits(db, dog
     stock = agent.StockSearch(product_id=uuid4(), option_id=uuid4(), quantity=1)
     state = agent.SearchState(ingredient_limits=["닭"])
     turn = agent.ShoppingTurn(context, state, 0, stock=stock, session_id=uuid4())
-    result = agent.record_pet_changes(
+    result = asyncio.run(agent.record_pet_changes(
         SimpleNamespace(deps=turn), [ReportedChange(kind="allergy", name="오리")], "닭",
-    )
+    ))
     assert result["allergy_correction"]["status"] == "confirmation_required"
     assert set(result["allergies"]) == {"닭", "오리"}
     answer = asyncio.run(agent._apply_shopping_answer(

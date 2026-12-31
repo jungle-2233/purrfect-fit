@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic_ai import ModelRetry
 
+from app.pet_changes.schemas import Measurement
 from app.recommendations.io.structured_response import MAX_ITEM_PICKS, ShoppingAnswer
 from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.recommendation_selection.candidates import (
@@ -44,8 +45,8 @@ def prepare_item_checks(
     turn: ShoppingTurn, answer: TurnDraft, result: RecommendationResultView,
 ) -> list[EvaluatedProductView]:
     """최초 실측과 재측정 후보를 구분하고 답변에서 사용할 질문 근거를 남긴다."""
-    if turn.needs_chest_remeasurement or turn.context.previous_chest_cm is not None:
-        waiting = _chest_remeasurement_candidates(result)
+    if turn.needs_remeasurement or turn.context.previous_chest_cm is not None:
+        waiting = _remeasurement_candidates(result, turn.context.remeasure)
     elif turn.stock is None:
         waiting = [
             card for card in result.needs_check
@@ -66,7 +67,27 @@ def prepare_item_checks(
     return waiting
 
 
-def _resolve_item_checks(answer: TurnDraft, output: ShoppingAnswer) -> None:
+def _pick_remeasurement_target(
+    answer: TurnDraft, output: ShoppingAnswer, remeasure: tuple[Measurement, ...],
+) -> Measurement:
+    if output.measurement_target and output.measurement_target in remeasure:
+        return output.measurement_target
+    if answer.asked_measurement:
+        return answer.asked_measurement
+    if answer.result and answer.remeasurement_ids:
+        waiting = [
+            card for card in answer.result.needs_check
+            if card.product_id in answer.remeasurement_ids
+        ]
+        for part in remeasure:
+            if any(part in card.size.missing_profile_parts for card in waiting):
+                return part
+    return remeasure[0] if remeasure else "chest_cm"
+
+
+def _resolve_item_checks(
+    answer: TurnDraft, output: ShoppingAnswer, remeasure: tuple[Measurement, ...] = (),
+) -> None:
     """품목별로 직접 확인 대상과 실측 대기를 확정한다. 다른 품목의 선택은 무시한다."""
     if not answer.result:
         return
@@ -74,8 +95,11 @@ def _resolve_item_checks(answer: TurnDraft, output: ShoppingAnswer) -> None:
     chosen = {item.product_id for item in _visible_checks(answer.result)} & set(output.check_ids)
     if chosen and output.measurement_target is None:
         answer.remeasurement_ids.intersection_update(chosen)
-    if answer.needs_chest_question:
-        answer.asked_measurement = "chest_cm"
+    if answer.needs_remeasurement_question:
+        target = _pick_remeasurement_target(answer, output, remeasure)
+        answer.asked_measurement = target
+        if target != "chest_cm":
+            answer.measurement_question_text = measurement_prompt(target)
     elif output.measurement_target and any(
         card.product_id in answer.initial_measurement_ids
         and output.measurement_target in card.size.missing_profile_parts for card in checks
@@ -164,11 +188,15 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
     return output
 
 
-def _chest_remeasurement_candidates(result: RecommendationResultView) -> list[EvaluatedProductView]:
+def _remeasurement_candidates(
+    result: RecommendationResultView, required: tuple[Measurement, ...] = (),
+) -> list[EvaluatedProductView]:
     """치수 판정의 근거로 질문하되, 구매를 막는 다른 사유가 있으면 질문을 보류한다."""
+    required_parts = set(required) or {"chest_cm"}
     return [
         card for card in [*result.recommended, *result.needs_check, *result.excluded]
-        if "chest_cm" in card.size.missing_profile_parts and not card.conflict_reasons
+        if any(part in required_parts for part in card.size.missing_profile_parts)
+        and not card.conflict_reasons
     ]
 
 

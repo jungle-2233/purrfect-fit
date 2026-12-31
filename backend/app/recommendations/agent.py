@@ -196,48 +196,81 @@ def _record_changes(user_id: UUID, pet_id: UUID, session_id: UUID,
         )
 
 
-def _unknown_ingredients(names: list[str]) -> list[str]:
-    with Session(engine) as db:
+def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
+    if db is not None:
         aliases = load_alias_map(db)
+        return [name for name in names if normalize_name(name) not in aliases]
+    with Session(engine) as session:
+        aliases = load_alias_map(session)
         return [name for name in names if normalize_name(name) not in aliases]
 
 
-def _read_shopping_result(
+def _default_read_shopping_result(
     context: TurnContext, scope: SearchScope, check_deadline: Callable[[], None] | None,
 ) -> RecommendationResultView:
     return _evaluate_candidates(context, scope, check_deadline=check_deadline)
 
 
+_read_shopping_result = _default_read_shopping_result
+
+
 def _evaluate_candidates(
     context: TurnContext, scope: SearchScope, *, candidate_ids: set[UUID] | None = None,
-    check_deadline: Callable[[], None] | None = None,
+    check_deadline: Callable[[], None] | None = None, db: Session | None = None,
 ) -> RecommendationResultView:
-    with Session(engine) as db:
+    def run(session: Session) -> RecommendationResultView:
         return evaluate_shopping_turn(
-            db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
+            session, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
             chest_cm=context.chest_cm, previous_chest_cm=context.previous_chest_cm,
             session_pet=context.session_pet,
             candidate_ids=candidate_ids,
         )
 
+    if db is not None:
+        return run(db)
+    with Session(engine) as session:
+        return run(session)
+
 
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
 ) -> TurnDraft:
+    def load_evidence(
+        session: Session, visible: list, result: RecommendationResultView,
+    ) -> tuple[dict, dict]:
+        candidates = visible + result.excluded[:2]
+        sizes = {
+            item.product_id: item.size.recommended_size_id or item.size.closest_size_id
+            for item in candidates
+            if item.size.recommended_size_id or item.size.closest_size_id
+        }
+        ids = {item.product_id for item in visible[:3]}
+        if not (ids or sizes):
+            return {}, {}
+        if check_deadline:
+            check_deadline()
+        own = personal_evidence(session, context.user_id, context.pet_id, sizes) if sizes else {}
+        evidence = _search_evidence(session, context, ids, ids & sizes.keys()) if ids else {}
+        return own, evidence
+
+    if _read_shopping_result is _default_read_shopping_result:
+        def evaluate_and_load() -> TurnDraft:
+            with Session(engine) as db:
+                result = _evaluate_candidates(
+                    context, scope, check_deadline=check_deadline, db=db,
+                )
+                answer, visible = prepare_search_result(context, scope, result)
+                answer.experiences, answer.evidence = load_evidence(db, visible, result)
+                return answer
+
+        return await to_thread(evaluate_and_load)
+
     result = await to_thread(_read_shopping_result, context, scope, check_deadline)
     answer, visible = prepare_search_result(context, scope, result)
-    candidates = visible + result.excluded[:2]
-    sizes = {item.product_id: item.size.recommended_size_id or item.size.closest_size_id
-             for item in candidates if item.size.recommended_size_id or item.size.closest_size_id}
-    ids = {item.product_id for item in visible[:3]}
-    if ids or sizes:
-        def read_evidence():
-            if check_deadline:
-                check_deadline()
+    if visible or result.excluded:
+        def read_evidence() -> tuple[dict, dict]:
             with Session(engine) as db:
-                own = personal_evidence(db, context.user_id, context.pet_id, sizes) if sizes else {}
-                evidence = _search_evidence(db, context, ids, ids & sizes.keys()) if ids else {}
-                return own, evidence
+                return load_evidence(db, visible, result)
 
         answer.experiences, answer.evidence = await to_thread(read_evidence)
     return answer
@@ -363,11 +396,19 @@ shopper.instructions(stock_instructions)
 product_detail = shopper.tool(sequential=True)(tools.product_detail)
 
 
-def _read_stock_cards(user_id: UUID, pet_id: UUID, stock: StockSearch,
-                      session_pet: PetRead | None = None):
-    with Session(engine) as db:
+def _read_stock_cards(
+    user_id: UUID, pet_id: UUID, stock: StockSearch,
+    session_pet: PetRead | None = None, *, db: Session | None = None,
+):
+    if db is not None:
         return find_stock_alternatives(
             db, user_id, pet_id, stock.product_id, stock.option_id, quantity=stock.quantity,
+            previous=stock if stock.shown else None, excluded_ingredients=stock.allergies,
+            session_pet=session_pet,
+        )
+    with Session(engine) as session:
+        return find_stock_alternatives(
+            session, user_id, pet_id, stock.product_id, stock.option_id, quantity=stock.quantity,
             previous=stock if stock.shown else None, excluded_ingredients=stock.allergies,
             session_pet=session_pet,
         )
@@ -405,11 +446,16 @@ def _read_table(
     context: TurnContext, journey: ShoppingTable, limits: list[str],
     *, stock_cards: list[StockAlternative] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
-    return restore_table(
-        context, journey, limits, stock_cards=stock_cards, evaluate=_evaluate_candidates,
-        read_cards=_read_stock_cards, unknown_ingredients=_unknown_ingredients,
-        session_factory=Session,
-    )
+    with Session(engine) as db:
+        return restore_table(
+            context, journey, limits, stock_cards=stock_cards,
+            evaluate=lambda ctx, scope, **kw: _evaluate_candidates(ctx, scope, db=db, **kw),
+            read_cards=lambda uid, pid, stk, pet=None: _read_stock_cards(
+                uid, pid, stk, pet, db=db,
+            ),
+            unknown_ingredients=lambda names: _unknown_ingredients(names, db=db),
+            db=db,
+        )
 
 
 async def run_shopping_turn(

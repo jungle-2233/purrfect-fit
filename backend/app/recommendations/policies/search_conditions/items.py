@@ -20,12 +20,13 @@ def prepare_evaluation(turn: ShoppingTurn, search: ItemSearch, scope: SearchScop
         scope.excluded_ingredients = list(dict.fromkeys([
             *search.state.retained_ingredients(), *(turn.stock.allergies if turn.stock else []),
         ]))
-    if not (category == "clothes" and turn.needs_chest_remeasurement
+    if not (category == "clothes" and turn.needs_remeasurement
             and turn.context.session_pet is None):
         return None
+    target = turn.primary_remeasurement or "chest_cm"
     search.candidates.clear()
-    search.answer = TurnDraft(_CHEST_QUESTION, asked_measurement="chest_cm")
-    return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
+    search.answer = TurnDraft(_CHEST_QUESTION, asked_measurement=target)
+    return {"searched": False, "missing": target, "reason": "체중 변화 후 새 실측 필요"}
 
 
 def finalize_search_conditions(turn: ShoppingTurn) -> None:

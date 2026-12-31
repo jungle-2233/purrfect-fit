@@ -37,8 +37,8 @@ class TurnDraft:
     measurement_question_text: str = _CHEST_QUESTION
 
     @property
-    def needs_chest_question(self) -> bool:
-        return self.asked_measurement == "chest_cm" or bool(self.remeasurement_ids)
+    def needs_remeasurement_question(self) -> bool:
+        return self.asked_measurement is not None or bool(self.remeasurement_ids)
 
 
 class TurnProgress(TypedDict):
@@ -98,5 +98,9 @@ class ShoppingTurn:
         return self.search.answer
 
     @property
-    def needs_chest_remeasurement(self) -> bool:
-        return "chest_cm" in self.context.remeasure
+    def needs_remeasurement(self) -> bool:
+        return bool(self.context.remeasure)
+
+    @property
+    def primary_remeasurement(self) -> Measurement | None:
+        return self.context.remeasure[0] if self.context.remeasure else None
