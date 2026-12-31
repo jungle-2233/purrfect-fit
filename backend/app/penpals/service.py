@@ -131,7 +131,9 @@ def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
     ).all()
     rows = sorted(rows, key=lambda row: row[1].created_at, reverse=True)
     pet_ids = {row.id: other_side(row, user_id)[1] for row, _ in rows}
-    dogs = read_dogs(db, pet_ids.values(), with_model=True)
+    # 번호를 알면 3D 파일을 받을 수 있어, 상대가 마치거나 차단한 뒤에는 보내지 않는다
+    open_pet_ids = [pet_ids[row.id] for row, _ in rows if row.status != "ended"]
+    dogs = read_dogs(db, pet_ids.values(), model_pet_ids=open_pet_ids)
     return [
         ThreadRead(
             penpal_id=row.id,
