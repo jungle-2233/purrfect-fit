@@ -5,19 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.pet_changes.schemas import ChangeInput, ChangeRead, Words
+from app.pet_changes.schemas import ChangeInput, ChangeKind, ChangeRead, Measurement, Words
 from app.pets.schemas import Positive
 from app.pets.service import KST
-
-try:
-    from app.pet_changes.schemas import ChangeKind
-except ImportError:
-    # pet_changes의 no_allergy 지원이 병합되기 전에는 기존 도구 형식만 노출한다.
-    from app.pet_changes.schemas import Kind as ChangeKind
-
-    SUPPORTS_NO_ALLERGY = False
-else:
-    SUPPORTS_NO_ALLERGY = True
 
 
 class ReportedChange(BaseModel):
@@ -34,16 +24,16 @@ class ReportedChange(BaseModel):
         default=False,
         description=(
             "직전 실측 질문(measurement_target)에 지금 잰 값으로 답하면 true. "
-            "직전 가슴둘레(cm) 질문에 숫자만 답해도 포함하며, 과거 값이나 추정이면 false."
+            "직전 질문에 숫자만 답해도 포함하며, 과거 값이나 추정이면 false."
         ),
     )
 
     def verified(
-        self, session_id: UUID, message: str, *, asked_chest: bool = False,
+        self, session_id: UUID, message: str, *, asked_measurement: Measurement | None = None,
         previous: ChangeRead | None = None,
     ) -> ChangeInput:
-        if self.answers_current_measurement and (not asked_chest or self.kind != "chest_cm"):
-            raise ValueError("직전에 요청한 가슴둘레 실측이 아닙니다.")
+        if self.answers_current_measurement and self.kind != asked_measurement:
+            raise ValueError("직전에 요청한 실측이 아닙니다.")
         if self.measured_today and self.value is None:
             raise ValueError("측정일은 실측값과 함께 보내야 합니다.")
 

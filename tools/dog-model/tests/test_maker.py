@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import os
+import platform
 import tempfile
 import threading
 import time
@@ -190,7 +191,11 @@ class BodyColor(unittest.TestCase):
                 for t in (wide / 5, wide)
             )
             whole = np.median(np.abs(fine - rough)[inner > 0]) / 0.6745
-            self.assertEqual(paint.strands_contrast(pixels, mask, inner > 0), whole)
+            got = paint.strands_contrast(pixels, mask, inner > 0)
+            if platform.machine() in ("x86_64", "AMD64"):
+                self.assertEqual(got, whole)
+            else:  # 애플 칩에서는 numba와 scipy의 끝자리가 다를 수 있다 (test_fast.py)
+                np.testing.assert_allclose(got, whole, rtol=1e-6)
 
     def test_white_tail_tip_is_seen_behind_the_hip(self):
         y, x = np.mgrid[:300, :400]

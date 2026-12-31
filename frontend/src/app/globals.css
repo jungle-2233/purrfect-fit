@@ -134,3 +134,10 @@ body {
     outline-offset: -2px;
   }
 }
+
+/* 산책 모임 들판의 말풍선: 톡 나왔다가 서서히 사라진다 */
+@keyframes speech {
+  from { opacity: 0; scale: 0.9; }
+  4%, 90% { opacity: 1; scale: 1; }
+  to { opacity: 0; }
+}

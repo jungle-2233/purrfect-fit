@@ -1,0 +1,112 @@
+"""품목별 조건을 유지하고 재검색 가능 범위를 판단한다."""
+
+from pydantic_ai import ModelRetry, RunContext
+
+from app.recommendations.io.presentation import measurement_prompt
+from app.recommendations.policies.search_conditions.scope import (
+    NEW_ITEM_TARGET,
+    SearchArgumentError,
+    SearchRequest,
+    SearchScope,
+    SearchState,
+    exploration_scope,
+)
+from app.recommendations.turn_state import ItemSearch, ShoppingTurn, TurnDraft
+from app.snack_verdicts.service import EDIBLE
+
+
+def prepare_evaluation(turn: ShoppingTurn, search: ItemSearch, scope: SearchScope) -> dict | None:
+    """적용할 구매 조건과 프로필 없이 판정할 수 없는 검색을 구분한다."""
+    category = scope.category_filter
+    if not category or category in EDIBLE:
+        scope.excluded_ingredients = list(dict.fromkeys([
+            *search.state.retained_ingredients(), *(turn.stock.allergies if turn.stock else []),
+        ]))
+    target = turn.primary_remeasurement
+    if category != "clothes" or target is None or turn.context.session_pet is not None:
+        return None
+    question = measurement_prompt(target, remeasure=True)
+    search.clear_candidates()
+    search.answer = TurnDraft(
+        question, asked_measurement=target, measurement_question_text=question,
+    )
+    return {"searched": False, "missing": target, "reason": "체중 변화 후 새 실측 필요"}
+
+
+def finalize_search_conditions(turn: ShoppingTurn) -> None:
+    """품목 간 제외 조건을 합치고 직전 턴의 미응답 예외 제안만 만료시킨다."""
+    if turn.items:
+        turn.state.ingredient_limits = _shared_limits(turn)
+
+    pending = turn.previous.pending_override
+    if pending and turn.state.pending_override is pending:
+        turn.state.pending_override = None
+
+
+def _shared_limits(turn: ShoppingTurn) -> list[str]:
+    """제외 원료는 품목이 아니라 대화 전체에 유지한다."""
+    states = [turn.state, *(item.state for item in turn.items.values())]
+    return list(dict.fromkeys(name for state in states for name in state.retained_ingredients()))
+
+
+def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> None:
+    turn = ctx.deps
+    search = turn.search
+    target = request.target
+    if target is not None:
+        if search.answer and not turn.items:
+            raise ModelRetry("단일 검색의 재조회는 target을 생략하세요.")
+        if target not in turn.items:
+            if target != NEW_ITEM_TARGET and target not in turn.saved_scopes:
+                raise ModelRetry("현재 표나 이번 검색 결과의 item_key를 사용하세요.")
+            if request.confirm_override:
+                raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
+            if target != NEW_ITEM_TARGET and request.category is not None:
+                raise ModelRetry("저장된 품목은 target을 유지하고 category를 생략하세요.")
+            if target != NEW_ITEM_TARGET and any(c.kind == "budget" for c in request.conditions):
+                scope = turn.saved_scopes[target]
+                if not (
+                    scope.category_filter or (scope.query and not scope.query_inferred)
+                    or scope.traits or scope.required_ingredients
+                    or (request.keywords or "").strip() or request.query.strip()
+                ):
+                    raise ModelRetry(
+                        "이 행의 확정 품목이 없어요. 기존 후보로 대상을 알 수 있다면 "
+                        "keywords에 넣고, 모호하면 상품을 새로 찾기 전에 어떤 품목인지 확인하세요."
+                    )
+            return
+        search = turn.items[target]
+    elif turn.items:
+        raise ModelRetry("재조회할 품목의 item_key를 target에 넣으세요.")
+    confirmed = search.requirements
+    if confirmed and not confirmed.allows_retry(request.requirements()):
+        raise ModelRetry("이번 턴의 사용자 조건은 이미 확정됐어요. 탐색 인자만 보내세요.")
+    if confirmed and request.keywords:
+        terms = set(request.keywords.split())
+        if any(item.kind == "search_term" and item.negated and item.value in terms
+               for item in confirmed.conditions):
+            raise ModelRetry("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
+
+
+def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | None, ItemSearch]:
+    key = request.target
+    if key == NEW_ITEM_TARGET:
+        key = f"item:{len(turn.items) + 1}"
+    search = turn.items.get(key) if key else turn.search
+    if search is None:
+        search = ItemSearch(SearchState(
+            scope=turn.saved_scopes.get(key), ingredient_limits=_shared_limits(turn),
+            pending_conditions=turn.previous.pending_conditions,
+        ), saved_key=key if key in turn.saved_scopes else None)
+    return key, search
+
+
+def retry_scope(
+    turn: ShoppingTurn, scope: SearchScope, request: SearchRequest,
+) -> SearchScope:
+    if request.keywords is not None:
+        terms = " ".join(dict.fromkeys(request.keywords.split()))
+        if not terms:
+            raise SearchArgumentError("재검색할 상품 종류·브랜드를 지정하세요.")
+        scope = scope.model_copy(update={"query": terms})
+    return exploration_scope(scope, request, turn.context.categories)

@@ -64,6 +64,7 @@ class Dog:
     mask: np.ndarray  # 강아지인 자리가 True
     points: np.ndarray  # 관절 17개의 (x, y)
     scores: np.ndarray  # 관절마다 얼마나 확실한지 0~1
+    other: float = 0.0  # 같이 나온 다른 동물 가운데 가장 큰 것의 크기. 이 강아지의 몇 배인지
 
 
 _one_at_a_time = threading.Lock()
@@ -197,6 +198,7 @@ def find_dog(image: Image.Image) -> Dog | None:
     if not found:
         return None
     box = max(found)[1]
+    other = max((_size(b) for _, b in found if _shared(b, box) < 0.6), default=0) / _size(box)
 
     # 강아지를 오려내는 일과 관절을 찾는 일은 서로 기다릴 것이 없어 같이 한다
     with ThreadPoolExecutor(1, initializer=torch.set_num_threads, initargs=(1,)) as beside:
@@ -206,7 +208,17 @@ def find_dog(image: Image.Image) -> Dog | None:
     if mask is None:
         return None
     points, scores = joints.result()
-    return Dog(image, dog_side(mask, box, points, scores), points, scores)
+    return Dog(image, dog_side(mask, box, points, scores), points, scores, other)
+
+
+def _size(box: Sequence[float]) -> float:
+    return max(box[2] - box[0], 0) * max(box[3] - box[1], 0)
+
+
+def _shared(a: Sequence[float], b: Sequence[float]) -> float:
+    """두 네모 가운데 작은 쪽이 얼마나 겹치는지. 같은 강아지의 얼굴과 온몸을 따로 찾을 때가 있다"""
+    both = [max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])]
+    return _size(both) / max(min(_size(a), _size(b)), 1e-6)
 
 
 def dog_side(mask, box, points, scores):

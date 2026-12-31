@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { centers, pinGroups, distanceLabel, mapLink, nearbyPath } from "./places.ts";
+import { centers, pinGroups, distanceLabel, mapLink, nearbyPath, restoreSelection } from "./places.ts";
 
 test("지역 좌표와 업종을 보내고 병원 필터는 병원 검색에만 적용한다", () => {
   assert.equal(nearbyPath(centers.성북구, "all", true, true), "/api/places?latitude=37.60339&longitude=127.02505");
@@ -34,4 +34,16 @@ test("길찾기는 상호를 인코딩하고 위도, 경도 순서를 유지한�
 test("같은 좌표에 업체가 여러 곳 있어도 각 목록 번호를 유지한다", () => {
   const first = { latitude: 37.6, longitude: 127 };
   assert.deepEqual(pinGroups([first, { ...first, latitude: 37.61 }, { ...first }]), [[0, 2], [1]]);
+});
+
+test("상세에서 복귀할 때 순서가 바뀌어도 같은 업체를 선택한다", () => {
+  const results = [{ placeId: "new" }, { placeId: "hospital" }];
+  assert.equal(restoreSelection(results, "hospital"), 1);
+  assert.equal(restoreSelection(results.toReversed(), "hospital"), 0);
+});
+
+test("복귀 시 사라진 업체나 빈 목록은 다른 핀을 선택하지 않는다", () => {
+  assert.equal(restoreSelection([{ placeId: "other" }], "gone"), null);
+  assert.equal(restoreSelection([], "gone"), null);
+  assert.equal(restoreSelection([{ placeId: "other" }]), null);
 });

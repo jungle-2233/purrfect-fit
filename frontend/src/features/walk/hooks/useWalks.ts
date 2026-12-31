@@ -19,20 +19,25 @@ export function useWalks(petId: string, place: string) {
   /** 가장 늦게 시작한 읽기의 순번. 그 뒤에 신청이나 취소가 끝나면 올려서 읽던 목록을 버린다. */
   const reading = useRef(0);
 
-  /** 목록은 모두 여기서 읽는다. 읽는 동안 새로 읽기 시작했으면 늦게 온 답은 버린다. */
-  const load = useCallback(() => {
+  /** 목록은 모두 여기서 읽는다. 읽는 동안 새로 읽기 시작했으면 늦게 온 답은 버린다. 못 받으면 오류를 낸다. */
+  const refresh = useCallback(() => {
     const turn = ++reading.current;
-    return fetchWalks(petId)
-      .then((next) => {
-        if (turn !== reading.current) return;
-        setLoadError(null);
-        setState(next);
-      })
-      .catch((cause: unknown) => {
-        console.error("산책 모임을 불러오지 못했어요.", cause);
-        if (turn === reading.current) setLoadError(failureText(cause, "산책 모임을 불러오지 못했어요. 새로고침해 주세요."));
-      });
+    return fetchWalks(petId).then((next) => {
+      if (turn !== reading.current) return;
+      setLoadError(null);
+      setState(next);
+    });
   }, [petId]);
+
+  /** refresh와 같지만 못 받으면 화면에 안내한다. */
+  const load = useCallback(() => {
+    const done = refresh();
+    const turn = reading.current;
+    return done.catch((cause: unknown) => {
+      console.error("산책 모임을 불러오지 못했어요.", cause);
+      if (turn === reading.current) setLoadError(failureText(cause, "산책 모임을 불러오지 못했어요. 새로고침해 주세요."));
+    });
+  }, [refresh]);
 
   /** onDone에서 주소를 바꾸면 새 상태와 새 화면이 한꺼번에 나온다. */
   async function run(work: () => Promise<WalkState>, failure: string, onDone?: () => void) {
@@ -87,6 +92,8 @@ export function useWalks(petId: string, place: string) {
     isBusy,
     loadError,
     error: error?.place === place ? error.text : loadError,
+    /** 다른 참가자가 들어왔거나 실시간 연결이 끊겼을 때 부른다. */
+    refresh,
     saveTemper: (temper: Temper, onDone: () => void) => run(() => saveTemper(petId, temper), "저장하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     join: (walkId: string, onDone: () => void) => run(() => joinWalk(petId, walkId), "신청하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     leave: (walkId: string, onDone: () => void) => run(() => leaveWalk(walkId), "취소하지 못했어요. 한 번 더 눌러 주세요.", onDone),

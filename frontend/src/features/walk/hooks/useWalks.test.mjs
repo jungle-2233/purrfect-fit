@@ -98,3 +98,15 @@ for (const [name, isNoticeFirst] of [
   await joining;
   assert.deepEqual(globalThis.shown.walks, ["새 목록"]);
 });
+
+test("친구가 들어와 다시 읽은 목록도 늦게 오면 새 목록을 덮지 않는다", async () => {
+  const walks = useWalks("pet", "view=field");
+  const cameIn = walks.refresh();
+  window.dispatchEvent(new Event("opened"));
+  const [, older, newer] = globalThis.reads;
+  newer("새 공지");
+  await new Promise(setImmediate);
+  older("옛 목록");
+  await cameIn;
+  assert.deepEqual(globalThis.shown.walks, ["새 공지"]);
+});
