@@ -71,6 +71,12 @@ function Overview({ place }: { place: Detail }) {
             <a className={action + " bg-brand text-white hover:bg-brand-hover"} href={mapLink(place)}
               target="_blank" rel="noopener noreferrer">길찾기 ↗</a>
           </div>
+          {demo && place.services.length > 0 && (
+            <Link href={`/nearby/${place.placeId}/quote`}
+              className={action + " mt-3 w-full bg-brand text-white hover:bg-brand-hover"}>
+              맞춤 견적
+            </Link>
+          )}
           {place.phone && <p className="mt-3 text-center text-sm text-foreground-muted">{place.phone}</p>}
         </section>
         <section className={card}>
