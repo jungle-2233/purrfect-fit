@@ -1,16 +1,16 @@
 """add community
 
-Revision ID: 10fc57f849a8
-Revises: 9f9c2d4178ac
-Create Date: 2026-12-31 11:26:39.877319
+Revision ID: c78a4818e962
+Revises: 27f6e3c89da1
+Create Date: 2026-12-31 14:40:37.454098
 
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = '10fc57f849a8'
-down_revision = '9f9c2d4178ac'
+revision = 'c78a4818e962'
+down_revision = '27f6e3c89da1'
 branch_labels = None
 depends_on = None
 
