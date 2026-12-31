@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { NOTICE_OPENED } from "@/components/notifications/inbox";
 import { cancelWalk, failureText, fetchWalks, isRefused, joinWalk, leaveWalk, openWalk, saveTemper, sendNotice } from "../api";
 import type { Temper, WalkPlan, WalkState } from "../types";
@@ -16,8 +16,23 @@ export function useWalks(petId: string, place: string) {
   const opening = useRef<{ plan: string; walkId: string } | null>(null);
   /** 보낸 공지. 모임 열기처럼 답을 못 받아 다시 보내면 같은 번호를 쓴다. */
   const sending = useRef<{ notice: string; noticeId: string } | null>(null);
-  /** 지금 써야 할 읽기. 그사이 신청이나 취소를 했으면 먼저 읽기 시작한 목록은 버린다. */
+  /** 가장 늦게 시작한 읽기의 순번. 그 뒤에 신청이나 취소가 끝나면 올려서 읽던 목록을 버린다. */
   const reading = useRef(0);
+
+  /** 목록은 모두 여기서 읽는다. 읽는 동안 새로 읽기 시작했으면 늦게 온 답은 버린다. */
+  const load = useCallback(() => {
+    const turn = ++reading.current;
+    return fetchWalks(petId)
+      .then((next) => {
+        if (turn !== reading.current) return;
+        setLoadError(null);
+        setState(next);
+      })
+      .catch((cause: unknown) => {
+        console.error("산책 모임을 불러오지 못했어요.", cause);
+        if (turn === reading.current) setLoadError(failureText(cause, "산책 모임을 불러오지 못했어요. 새로고침해 주세요."));
+      });
+  }, [petId]);
 
   /** onDone에서 주소를 바꾸면 새 상태와 새 화면이 한꺼번에 나온다. */
   async function run(work: () => Promise<WalkState>, failure: string, onDone?: () => void) {
@@ -35,34 +50,17 @@ export function useWalks(petId: string, place: string) {
     } catch (cause) {
       console.error(failure, cause);
       setError({ text: failureText(cause, failure), place });
-      if (isRefused(cause)) await fetchWalks(petId).then(setState, (again: unknown) => console.error("모임을 다시 불러오지 못했어요.", again));
+      if (isRefused(cause)) await load();
     } finally {
       setIsBusy(false);
     }
   }
 
   useEffect(() => {
-    let ignore = false;
-    function load() {
-      const turn = ++reading.current;
-      fetchWalks(petId)
-        .then((next) => {
-          if (ignore || turn !== reading.current) return;
-          setLoadError(null);
-          setState(next);
-        })
-        .catch((cause: unknown) => {
-          console.error("산책 모임을 불러오지 못했어요.", cause);
-          if (!ignore && turn === reading.current) setLoadError(failureText(cause, "산책 모임을 불러오지 못했어요. 새로고침해 주세요."));
-        });
-    }
-    load();
+    void load();
     window.addEventListener(NOTICE_OPENED, load);
-    return () => {
-      ignore = true;
-      window.removeEventListener(NOTICE_OPENED, load);
-    };
-  }, [petId]);
+    return () => window.removeEventListener(NOTICE_OPENED, load);
+  }, [load]);
 
   function open(plan: WalkPlan, onDone: (walkId: string) => void) {
     const key = JSON.stringify(plan);
