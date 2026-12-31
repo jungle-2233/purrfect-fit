@@ -1,79 +1,76 @@
 import type { DogProfile } from "@/entities/pet/types";
+import { apiRequest } from "@/lib/apiClient";
+import { dataUrlToBlob } from "@/lib/photo";
 import { EXAMPLE_VET, EXAMPLE_VET_ANSWER, exampleConsults, exampleVets } from "./consultExamples";
 import { exampleAiReply, QUESTION_MAX } from "./consultText";
-import { examplePhotoPosts, examplePurchases } from "./examples";
-import { canTag, draftProblem, pickPosts, react, REASON_MAX } from "./text";
+import { canTag } from "./text";
 import type { AiReply, Consult, ConsultTopic, FeedView, PhotoPost, PostDraft, Purchase, Reaction, Vet } from "./types";
 
-// shortcut: 예시 데이터로만 움직이고 새로고침하면 처음으로 돌아간다. 커뮤니티와 상담 API가 생기면 이 파일의 함수 안만 apiRequest로 바꾼다.
-let photoPosts = examplePhotoPosts();
+const POSTS = "/api/community/posts";
+const PAGE_MAX = 50; // 서버가 한 번에 주는 글 수
+
+type Posts = { items: PhotoPost[]; hasMore: boolean };
+
+/** offset부터 limit개를 50개씩 나눠 가져온다. */
+async function fetchPages(path: string, values: Record<string, string>, offset: number, limit: number): Promise<Posts> {
+  const items: PhotoPost[] = [];
+  let hasMore = true;
+  while (hasMore && items.length < limit) {
+    const query = new URLSearchParams({ ...values, offset: `${offset + items.length}`, limit: `${Math.min(PAGE_MAX, limit - items.length)}` });
+    const page = await apiRequest<{ posts: PhotoPost[]; hasMore: boolean }>(`${path}?${query}`, { cache: "no-store" });
+    items.push(...page.posts);
+    hasMore = page.hasMore && page.posts.length > 0;
+  }
+  return { items, hasMore };
+}
+
+/** 조건에 맞는 글을 offset부터 limit개 가져온다. dog를 주면 우리 아이와 비슷한 점도 함께 온다. */
+export const fetchPosts = (view: FeedView, dog: DogProfile | null, offset: number, limit: number): Promise<Posts> =>
+  fetchPages(POSTS, { ...view, ...(dog && { petId: dog.petId }) }, offset, limit);
+
+/** 내가 올린 글을 최신순으로 모두 가져온다. */
+export const fetchMyPosts = async (): Promise<PhotoPost[]> => (await fetchPages(`${POSTS}/me`, {}, 0, Infinity)).items;
+
+export const setReaction = (postId: string, kind: Reaction, isOn: boolean) =>
+  apiRequest<void>(`${POSTS}/${postId}/reactions/${kind}`, { method: isOn ? "PUT" : "DELETE" });
+
+/** 신고한 글은 신고한 보호자에게 바로 보이지 않는다. */
+export const reportPost = (postId: string, reason: string) =>
+  apiRequest<void>(`${POSTS}/${postId}/report`, { method: "POST", body: { reason } });
+
+/** 글에 태그할 수 있는 내 상품을 가져온다. */
+export const fetchTaggable = async (): Promise<Purchase[]> =>
+  (await apiRequest<Purchase[]>("/api/orders/me", { cache: "no-store" })).filter(canTag);
+
+/** 사진 속 상품을 내가 산 상품에서 AI로 찾는다. 못 찾으면 null이다. */
+export async function recognizeProduct(photo: string): Promise<Purchase | null> {
+  const body = new FormData();
+  body.append("file", dataUrlToBlob(photo), "photo.jpg");
+  const { orderItemId } = await apiRequest<{ orderItemId: string | null }>(`${POSTS}/find-product`, { method: "POST", body });
+  if (!orderItemId) return null;
+  return (await fetchTaggable()).find((purchase) => purchase.orderItemId === orderItemId) ?? null;
+}
+
+/** 사진 글을 올린다. 같은 postId로 다시 보내면 한 번만 올라간다. */
+export function createPost(postId: string, petId: string, { photos, content, hashtags, purchase }: PostDraft) {
+  const body = new FormData();
+  body.append("postId", postId);
+  body.append("petId", petId);
+  body.append("content", content);
+  for (const tag of hashtags) body.append("hashtags", tag);
+  if (purchase) body.append("orderItemIds", purchase.orderItemId);
+  for (const photo of photos) body.append("files", dataUrlToBlob(photo), "photo.jpg");
+  return apiRequest<PhotoPost>(POSTS, { method: "POST", body });
+}
+
+/** 내 글을 지운다. */
+export const deletePost = (postId: string) => apiRequest<void>(`${POSTS}/${postId}`, { method: "DELETE" });
+
+// shortcut: 상담은 예시 데이터로만 움직이고 새로고침하면 처음으로 돌아간다. 상담 API가 생기면 아래 함수 안만 apiRequest로 바꾼다.
 let consults = exampleConsults();
 let vets = exampleVets();
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
-
-/** 조건에 맞는 글을 offset부터 limit개 가져온다. */
-export async function fetchPosts(view: FeedView, dog: DogProfile | null, offset: number, limit: number): Promise<{ items: PhotoPost[]; hasMore: boolean }> {
-  await wait();
-  const picked = pickPosts(photoPosts, view, dog);
-  return { items: picked.slice(offset, offset + limit), hasMore: picked.length > offset + limit };
-}
-
-export async function setReaction(postId: string, kind: Reaction, isOn: boolean): Promise<void> {
-  await wait();
-  photoPosts = photoPosts.map((post) => (post.postId === postId ? react(post, kind, isOn) : post));
-}
-
-/** 신고한 글은 신고한 보호자에게 바로 보이지 않는다. */
-export async function reportPost(postId: string, reason: string): Promise<void> {
-  await wait();
-  if (reason.trim() === "" || reason.length > REASON_MAX) throw new Error("신고하지 못했어요.");
-  photoPosts = photoPosts.filter((post) => post.postId !== postId);
-}
-
-/** 글에 태그할 수 있는 내 상품을 가져온다. */
-export async function fetchTaggable(): Promise<Purchase[]> {
-  await wait();
-  return examplePurchases().filter(canTag);
-}
-
-/**
- * 사진 속 옷을 내가 산 상품과 비교해 찾는다. 못 찾으면 null이다.
- * 임시 프론트 결과: 사진을 보지 않고 태그할 수 있는 첫 상품을 준다. AI 인식 API가 생기면 바꾼다.
- */
-export async function recognizeProduct(photos: string[]): Promise<Purchase | null> {
-  const purchases = await fetchTaggable();
-  return photos.length > 0 ? purchases[0] ?? null : null;
-}
-
-/** 사진 글을 올린다. 이름, 견종, 몸무게는 지금 값을 글에 남긴다. */
-export async function createPost(dog: DogProfile, draft: PostDraft): Promise<void> {
-  await wait();
-  const problem = draftProblem(draft);
-  if (problem) throw new Error(problem);
-  photoPosts = [{
-    postId: crypto.randomUUID(),
-    petName: dog.name, breed: dog.breed, weightKg: dog.weightKg,
-    content: draft.content.trim() || null,
-    imageUrls: draft.photos,
-    hashtags: draft.hashtags,
-    products: draft.purchase ? [draft.purchase.product] : [],
-    likeCount: 0, isLiked: false, isSaved: false, isMine: true,
-    createdAt: new Date().toISOString(),
-  }, ...photoPosts];
-}
-
-/** 내가 올린 글을 최신순으로 가져온다. */
-export async function fetchMyPosts(): Promise<PhotoPost[]> {
-  await wait();
-  return photoPosts.filter(({ isMine }) => isMine);
-}
-
-/** 내 글을 지운다. */
-export async function deletePost(postId: string): Promise<void> {
-  await wait();
-  photoPosts = photoPosts.filter((post) => post.postId !== postId || !post.isMine);
-}
 
 /** 수의사에게 보낸 내 상담을 최신순으로 가져온다. */
 export async function fetchMyConsults(): Promise<Consult[]> {

@@ -9,18 +9,22 @@ export type PhotoPost = {
   weightKg: number | null;
   content: string | null;
   imageUrls: string[];
-  /** "#"을 뺀 말. 아직 DB와 백엔드 PostRead에 없다. */
+  /** "#"을 뺀 말 */
   hashtags: string[];
   products: PostProduct[];
   likeCount: number;
   isLiked: boolean;
   isSaved: boolean;
   isMine: boolean;
+  /** 우리 아이와 비슷한 점. 강아지 없이 불러왔거나 내 글이면 비어 있다. */
+  similarBy: ("breed" | "weight")[];
+  /** 신고가 쌓여 나에게만 보이는 내 글 */
+  isHidden: boolean;
   createdAt: string;
 };
 
-/** 주문한 상품 하나. status는 배송 상태이고 delivered(배송 완료)만 글에 태그할 수 있다. */
-export type Purchase = { orderItemId: string; status: string; product: PostProduct };
+/** 주문한 상품 하나. 백엔드 orders의 PurchaseRead에서 쓰는 칸만 적었다. status는 배송 상태이고 delivered(배송 완료)만 글에 태그할 수 있다. */
+export type Purchase = { orderItemId: string; status: string; name: string; imageUrl: string };
 
 /** 올릴 글. 사진은 줄인 사진의 data URL이다. */
 export type PostDraft = { photos: string[]; content: string; hashtags: string[]; purchase: Purchase | null };

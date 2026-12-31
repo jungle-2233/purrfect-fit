@@ -73,6 +73,12 @@ export function useFeed(dog: DogProfile | null) {
     },
     replace: (postId: string, edit: (post: PhotoPost) => PhotoPost) =>
       setItems((posts) => posts && posts.map((post) => (post.postId === postId ? edit(post) : post))),
+    /** 보고 있는 글의 사진 주소만 새로 받는다. */
+    refreshPhotos: async () => {
+      const page = await fetchPosts(view, dog, 0, items?.length ?? 0);
+      const urls = new Map(page.items.map(({ postId, imageUrls }) => [postId, imageUrls]));
+      setItems((posts) => posts && posts.map((post) => ({ ...post, imageUrls: urls.get(post.postId) ?? post.imageUrls })));
+    },
     drop: (postId: string) => setItems((posts) => posts && posts.filter((post) => post.postId !== postId)),
     /** 상품을 보러 갈 때 보던 자리를 적어 둔다. */
     leave: (postId: string) => {
