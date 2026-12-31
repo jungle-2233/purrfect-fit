@@ -7,7 +7,7 @@ import type { LetterDraft, PenpalState, PenpalThread } from "../types";
 import { BackToList } from "./BackToList";
 import { LetterList } from "./LetterList";
 import { PenpalFrame } from "./PenpalFrame";
-import { PhotoStage } from "./PhotoStage";
+import { OpponentStage } from "./OpponentStage";
 import { ReplyForm } from "./ReplyForm";
 import { ThreadMenu } from "./ThreadMenu";
 
@@ -70,8 +70,8 @@ export function LettersScreen({ dog, thread, hasSlot, isSuspended, draft, onWrit
           )}
         </section>
         <div className="flex min-w-0 items-center justify-center">
-          {/* 3D 강아지는 왼쪽을 보고 서 있어, 상대를 왼쪽에 두어야 마주 본다 */}
-          {!isEnded && <StageSide name={name}><PhotoStage dog={thread.dog} className="h-[170px] lg:h-[340px]" /></StageSide>}
+          {/* 3D 강아지는 왼쪽을 보고 서 있어, 상대를 왼쪽에 두고 좌우를 뒤집어야 마주 본다 */}
+          {!isEnded && <StageSide name={name}><OpponentStage dog={thread.dog} className="h-[170px] lg:h-[340px]" /></StageSide>}
           {isEnded ? <MyDogStage dog={dog} /> : <StageSide name={dog.name}><MyDogStage dog={dog} className="h-[170px] lg:h-[340px]" /></StageSide>}
         </div>
       </div>

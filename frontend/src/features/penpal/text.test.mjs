@@ -27,7 +27,7 @@ test("모르는 값은 빼고 보여 준다", () => {
 });
 
 test("상대에게는 정해진 값만 보인다", () => {
-  assert.deepEqual(Object.keys(toPenpalDog(kong, "2026-12-30")), ["petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl"]);
+  assert.deepEqual(Object.keys(toPenpalDog(kong, "2026-12-30")), ["petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl", "customModelId"]);
 });
 
 test("상대가 나온 까닭을 이름의 받침에 맞춰 적는다", () => {
