@@ -1,7 +1,7 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import { bagGroups, nextBagView, type BagView } from "../recommendationPanel";
 import type { Turn } from "../talkStore";
-import type { ShoppingProduct, ShoppingTurnResponse } from "../types";
+import type { ShoppingProduct, ShoppingRow, ShoppingTurnResponse } from "../types";
 
 interface BagTabsProps {
   turn: Turn;
@@ -9,7 +9,7 @@ interface BagTabsProps {
   chosen: ShoppingProduct[];
   notice?: string | null;
   order: React.ReactNode;
-  children: (groups: ReturnType<typeof bagGroups>) => React.ReactNode;
+  children: (groups: ReturnType<typeof bagGroups>, active?: ShoppingRow) => React.ReactNode;
 }
 
 /** 탭은 보이는 목록만 바꾼다. 상품 선택과 담기는 모든 품목에 걸쳐 유지한다. */
@@ -46,6 +46,8 @@ export function BagTabs({ turn, answer, chosen, notice, order, children }: BagTa
     const card = view.target.productId
       ? container.querySelector<HTMLElement>(`[data-product-id="${CSS.escape(view.target.productId)}"]`)
       : null;
+    // 접힌 묶음 안의 상품은 위치를 잴 수 없어 먼저 펼친다.
+    for (let group = card?.closest("details"); group; group = group.parentElement?.closest("details")) group.open = true;
     container.scrollTop = card
       ? container.scrollTop + card.getBoundingClientRect().top - container.getBoundingClientRect().top
       : 0;
@@ -91,7 +93,7 @@ export function BagTabs({ turn, answer, chosen, notice, order, children }: BagTa
         role={tabs.length ? "tabpanel" : undefined} tabIndex={tabs.length ? 0 : undefined}
         aria-labelledby={tabs.length ? `${panelId}-${tabs.indexOf(active)}` : undefined}>
         {/* 탭별 목록만 교체하고 함께 주문할 사료와 확인 상태는 유지한다. */}
-        <Fragment key={active?.key ?? "all"}>{children(bagGroups(answer, active?.key))}</Fragment>
+        <Fragment key={active?.key ?? "all"}>{children(bagGroups(answer, active?.key), active)}</Fragment>
         {order}
       </div>
     </>

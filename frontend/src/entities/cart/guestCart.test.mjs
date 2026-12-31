@@ -13,6 +13,13 @@ const {
 import * as cart from "./cart.ts";
 import { readLines, summarize, updateCart } from "./cart.ts";
 
+test("교체 적용 기록은 저장된 승인만 읽고 없거나 읽기 실패한 기록은 구분한다", () => {
+  assert.deepEqual(cart.readApprovalIds(JSON.stringify({ lines: [], approvalIds: ["applied"] })), ["applied"]);
+  assert.deepEqual(cart.readApprovalIds("[]"), []);
+  assert.deepEqual(cart.readApprovalIds(null), []);
+  assert.equal(cart.readApprovalIds(undefined), null);
+  assert.equal(cart.readApprovalIds("{"), null);
+});
 const prefix = "pawfit-cart-v2:";
 const guest = prefix + "guest";
 const member = prefix + "a";

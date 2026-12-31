@@ -10,7 +10,17 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { defaultSizeId, legPoint, reviewPoint, sizeConclusion, snackConclusion, summaryPoints } = await import("./productConclusion.ts");
+const { conversationSizeConclusion, defaultSizeId, legPoint, reviewPoint, sizeConclusion, snackConclusion, summaryPoints } = await import("./productConclusion.ts");
+
+test("대화 상품 창은 서버 판정만 사용하고 이전 치수나 다른 사이즈를 확정하지 않는다", () => {
+  const current = { verdict: "fit", recommendedSizeId: "m", closestSizeId: null, estimate: null,
+    sizes: [size("m", "fit", 3, 1)] };
+  const product = { ...item, options: [{ sizeId: "m", stock: 1 }] };
+  assert.match(conversationSizeConclusion({ verdict: current }, product, dog, "m").points[0].text, /가슴 3cm/);
+  assert.match(conversationSizeConclusion({ verdict: current, previousChest: true, chestCm: 40 }, product, dog, "m").title[1], /임시 판정/);
+  assert.match(conversationSizeConclusion({ verdict: current }, product, dog, "l").title[1], /확인 필요/);
+  assert.match(conversationSizeConclusion({}, product, dog, "m").title[1], /확인 필요/);
+});
 
 const dog = {
   petId: "d", name: "콩이", neckCm: 20, chestCm: 31, backCm: 24, allergyStatus: "has", allergies: ["닭"], unlistedAllergies: [],
