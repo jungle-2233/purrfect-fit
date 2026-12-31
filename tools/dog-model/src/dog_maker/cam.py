@@ -2,6 +2,8 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation as Ro
 
+from . import fast
+
 
 def turn(v):
     """회전 벡터 → 회전 행렬. 얼굴을 맞출 때 몇만 번 부르는데, scipy의 Rotation은 부를 때마다 준비가 길다"""
@@ -26,6 +28,7 @@ def proj(P, c, f, w, h):
     return np.stack([q[:, 0] / q[:, 2] * f + w / 2, q[:, 1] / q[:, 2] * f + h / 2], 1), q[:, 2]
 
 
+@fast.instead(fast.turns)
 def turns(v):
     """회전 벡터 여러 개 → 회전 행렬 여러 개"""
     a = np.sqrt((v * v).sum(1))
