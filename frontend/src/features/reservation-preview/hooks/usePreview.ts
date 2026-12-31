@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { readReview } from "@/entities/place-review/previewStorage";
-import { destination, examples, fresh, updateBooking, type Changes, type Kind, type Venues } from "../scenarios";
+import { destination, examples, fresh, updateBooking, type Changes, type Venues } from "../scenarios";
 
 const key = "reservation-preview-v1";
 
