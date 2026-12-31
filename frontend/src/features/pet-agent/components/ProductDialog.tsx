@@ -11,7 +11,7 @@ import { won } from "@/entities/cart/cart";
 import { useQuickAdd } from "@/entities/cart/useQuickAdd";
 import { categoryName, getProduct, lastProduct, purchaseProduct, type PurchaseProduct } from "@/entities/product/api";
 import { useProductConclusion } from "../hooks/useProductConclusion";
-import type { Point } from "../productConclusion";
+import type { ConversationFitting, Point } from "../productConclusion";
 import { DialogDog } from "./DialogDog";
 
 // purchaseProduct가 바꿔 준 화면용 분류 이름
@@ -36,15 +36,15 @@ export function PointRow({ tone, text, sub }: Point) {
   );
 }
 
-function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; close: () => void }) {
+function Body({ item, query, fitting, close }: { item: PurchaseProduct; query?: Query; fitting?: ConversationFitting; close: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const pickedOption = item.options.find(({ optionId }) => optionId === picked);
-  const { conclusion, initialSizeId, size } = useProductConclusion(item, pickedOption?.sizeId);
+  const { conclusion, initialSizeId, size } = useProductConclusion(item, pickedOption?.sizeId, fitting);
   const isSized = item.option === "사이즈";
   // 직접 고르기 전에는 살 수 있는 추천 사이즈(애매하면 가장 가까운 사이즈)를, 옵션이 하나뿐이면 그 옵션을 골라 둔다.
   const needsColor = hasSaleColors(item);
   const initialOption = item.options.find(({ sizeId, stock }) =>
-    stock > 0 && (item.options.length === 1 || (sizeId !== null && sizeId === initialSizeId)));
+    stock > 0 && ((!fitting || !isSized) && item.options.length === 1 || (sizeId !== null && sizeId === initialSizeId)));
   const option = pickedOption ?? (needsColor ? undefined : initialOption);
   // 색상도 골라야 하는 상품은 사이즈만 골라 둔다. 해제한 뒤(picked가 "")에는 다시 골라 두지 않는다.
   const initialSize = needsColor && picked === null ? splitSelection(initialOption?.name).size : undefined;
@@ -74,7 +74,9 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
     <div className="grid md:min-h-[446px] md:grid-cols-[2fr_3fr]">
       <div className="relative h-[260px] bg-surface-muted md:h-auto">
         {item.category === CLOTHES
-          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant?.color} sizeLabel={variant?.size ?? size?.sizeLabel ?? option?.name} verdict={size} />
+          ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant?.color}
+            sizeLabel={variant?.size ?? size?.sizeLabel ?? option?.name} verdict={fitting?.previousChest ? undefined : size}
+            measurements={fitting ? fitting.measurements ?? null : undefined} />
           : <AssetImage src={item.imageUrl} alt={item.name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />}
       </div>
       <div className="flex flex-col justify-center gap-5 px-6 py-7 md:px-9 md:py-9">
@@ -120,7 +122,7 @@ function Body({ item, query, close }: { item: PurchaseProduct; query?: Query; cl
   );
 }
 
-function ProductDialog({ id, query, close: onDismiss }: { id: string; query?: Query; close: () => void }) {
+function ProductDialog({ id, query, fitting, close: onDismiss }: { id: string; query?: Query; fitting?: ConversationFitting; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   // 앞서 받은 상품 정보가 있으면 먼저 보여 주고, 새로 받으면 바꾼다. 담을 때는 가격과 재고를 다시 확인한다(useQuickAdd).
   const [item, setItem] = useState<PurchaseProduct | "loading" | "failed">(() => {
@@ -165,18 +167,18 @@ function ProductDialog({ id, query, close: onDismiss }: { id: string; query?: Qu
             <p role="alert">상품 정보를 불러오지 못했어요.</p>
             <button type="button" className="font-bold text-brand underline" onClick={() => { setItem("loading"); setAttempt(n => n + 1); }}>다시 시도</button>
           </div>
-        ) : <Body item={item} query={query} close={close} />}
+        ) : <Body item={item} query={query} fitting={fitting} close={close} />}
     </dialog>
   );
 }
 
 /** 누르면 상품 창이 열리는 버튼. 콩이 화면의 모든 상품 이름에 쓴다. */
-export function ProductDialogButton({ productId, query, className, children }: { productId: string; query?: Query; className: string; children: ReactNode }) {
+export function ProductDialogButton({ productId, query, fitting, className, children }: { productId: string; query?: Query; fitting?: ConversationFitting; className: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={`text-left ${className}`}>{children}</button>
-      {open && createPortal(<ProductDialog id={productId} query={query} close={() => setOpen(false)} />, document.body)}
+      {open && createPortal(<ProductDialog id={productId} query={query} fitting={fitting} close={() => setOpen(false)} />, document.body)}
     </>
   );
 }

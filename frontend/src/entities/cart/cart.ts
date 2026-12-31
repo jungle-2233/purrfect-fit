@@ -55,6 +55,16 @@ export function serializeCart(lines: CartLine[], approvalIds: string[]) {
   return JSON.stringify(approvalIds.length ? { lines, approvalIds } : lines);
 }
 
+/** 읽지 못한 저장소와 승인 기록이 비어 있는 장바구니를 구분한다. */
+export function readApprovalIds(raw: string | null | undefined): string[] | null {
+  if (raw === undefined) return null;
+  try {
+    return parseStoredCart(raw).approvalIds;
+  } catch {
+    return null;
+  }
+}
+
 export function saveCartAction(storage: Pick<Storage, "getItem" | "setItem">, key: string,
   action: CartAction | CartReplacement, items: SaleItem[]) {
   const { lines, approvalIds } = parseStoredCart(storage.getItem(key));
