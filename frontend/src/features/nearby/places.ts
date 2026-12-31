@@ -9,7 +9,9 @@ export const categoryLabels: Record<Category, string> = {
   all: "전체", grooming: "미용", hotel: "호텔", hospital: "동물병원",
 };
 export type Category = typeof categories[number];
-type Point = { latitude: number; longitude: number };
+export type Point = { latitude: number; longitude: number };
+
+export type SearchCenter = Point & { label: string };
 
 export type Place = Point & {
   placeId: string;
@@ -22,8 +24,7 @@ export type Place = Point & {
   hoursNote: string | null;
 };
 
-export function nearbyPath(region: Region, category: Category, only24Hours = false, openNow = false) {
-  const { latitude, longitude } = centers[region];
+export function nearbyPath({ latitude, longitude }: Point, category: Category, only24Hours = false, openNow = false) {
   const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
   if (category === "hospital") {
     if (only24Hours) query.set("only24Hours", "true");

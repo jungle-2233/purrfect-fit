@@ -6,12 +6,12 @@ import type { Temper, Walk, WalkPlan, WalkState } from "./types";
 let temper: Temper | null = null;
 let stored: StoredWalk[] = exampleWalks();
 
-/** 확정되기 전에는 정확한 위치, 이름, 공지를 빼고 준다. */
+/** 확정되기 전에는 정확한 위치, 이름과 사진, 공지를 빼고 준다. */
 function toWalk({ members, place, notice, ...walk }: StoredWalk): Walk {
   return {
     ...walk,
     dogs: members.map(({ weightBandKg, greeting }) => ({ weightBandKg, greeting })),
-    confirmed: walk.role && { place, notice, members: members.map(({ name, greeting, isHost }) => ({ name, greeting, isHost })) },
+    confirmed: walk.role && { place, notice, members: members.map(({ name, imageUrl, greeting, isHost }) => ({ name, imageUrl, greeting, isHost })) },
   };
 }
 

@@ -108,7 +108,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const isOut = field === "open";
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
-  const groom = useGroom();
+  const groom = useGroom(pet?.breed ?? null);
   const toggleWorn = (productId: string) => {
     groom.close(); // 미용 칸이 있던 자리에 옷 정보를 보여 준다
     setTappedId(productId);
