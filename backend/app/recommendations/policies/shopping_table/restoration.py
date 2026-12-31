@@ -16,6 +16,7 @@ from app.recommendations.policies.stock_replacement.approval import (
 from app.recommendations.policies.stock_replacement.candidates import StockAlternative, StockSearch
 from app.recommendations.ports import load_visible_products
 from app.recommendations.schemas import (
+    EvaluatedProductView,
     PanelTarget,
     RecommendationResultView,
     ShoppingRow,
@@ -208,7 +209,8 @@ def _panel_target(
 
 
 def remember_item_search(
-    turn: ShoppingTurn, item: ItemSearch, journey: ShoppingTable,
+    turn: ShoppingTurn, item: ItemSearch, journey: ShoppingTable, *,
+    chat_picks: list[EvaluatedProductView],
 ) -> str | None:
     """완료한 검색을 품목별로 저장한다. 모델 검증 실패 시에는 실측 대기만 복구한다."""
     scope, answer = item.state.scope, item.answer
@@ -231,7 +233,14 @@ def remember_item_search(
         for change in turn.changes
     )
     result = answer.result
-    eligible = [] if turn.recovering_answer else list(item.table_candidates.values())
+    # 대화 추천은 이 품목의 후보 순서만 바꾼다. 나머지는 검색 순서를 유지한다.
+    eligible = []
+    if not turn.recovering_answer:
+        candidates = item.table_candidates
+        priority = dict.fromkeys(p.product_id for p in chat_picks if p.product_id in candidates)
+        eligible = [candidates[pid] for pid in priority]
+        eligible.extend(card for pid, card in candidates.items() if pid not in priority)
+
     journey.remember_search(
         scope, [
             *eligible, *result.needs_check[:MAX_CHECK_CARDS_PER_ITEM],

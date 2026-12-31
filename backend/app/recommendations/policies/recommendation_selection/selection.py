@@ -50,7 +50,7 @@ def _finish_items(
     pending = None
     pending_key = None
     pending_answer = None
-    for item in turn.items.values():
+    for item_key, item in turn.items.items():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
@@ -63,7 +63,7 @@ def _finish_items(
             pending_key = None
         if not answer.result:
             continue
-        key = remember_item_search(turn, item, journey)
+        key = remember_item_search(turn, item, journey, chat_picks=cards_by_item.get(item_key, []))
         if answer is pending_answer:
             pending_key = key
         result.needs_check.extend(answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM])
@@ -217,5 +217,7 @@ def finish_shopping_reply(
             return _finish_items(turn, output, journey)
 
     answer = _finish_turn(turn, output)
-    answer.searched_key = remember_item_search(turn, turn.search, journey)
+    answer.searched_key = remember_item_search(
+        turn, turn.search, journey, chat_picks=answer.result.recommended if answer.result else [],
+    )
     return answer

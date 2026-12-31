@@ -1601,6 +1601,7 @@ def test_table_keeps_eligible_products_independently_of_chat_picks(
             for i in range(12)]
     coat = product_option(db, "방수 조끼", category="clothes", chest=42)
     food = product_option(db, "사료")
+    picks = [bags[2].product_id, bags[1].product_id] if action == "results" else []
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     observed = []
 
@@ -1619,7 +1620,7 @@ def test_table_keeps_eligible_products_independently_of_chat_picks(
         observed.extend(searches)
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
             "action": action, "reply": "방수 상품을 확인했어요.",
-            "product_ids": [str(bags[2].product_id)] if action == "results" else [],
+            "product_ids": [str(pid) for pid in picks],
         })])
 
     async def replay():
@@ -1630,14 +1631,14 @@ def test_table_keeps_eligible_products_independently_of_chat_picks(
                 pet_id=dog.id, session_id=chat.session_id, message="방수 상품 찾아줘",
             ), model=FunctionModel(respond))
             assert len(observed[0]["available_ids"]) == 8
-            assert [p.product_id for p in response.result.recommended] == (
-                [bags[2].product_id] if action == "results" else []
-            )
+            assert [p.product_id for p in response.result.recommended] == picks
             assert [p.product_id for p in response.result.needs_check] == [coat.product_id]
             rows = {r.label: r for r in response.table}
+            expected = [bags[2], bags[1], bags[0], *bags[3:]] if picks else bags
             assert [c.product_id for c in rows["방수"].cards] == [
-                *(p.product_id for p in bags), coat.product_id,
+                *(p.product_id for p in expected), coat.product_id,
             ]
+            assert not rows["방수"].selected_ids
             if multi:
                 assert [c.product_id for c in rows["사료"].cards] == [food.product_id]
             restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
@@ -2499,6 +2500,8 @@ def test_recommendations_are_bound_to_each_item_through_selection_and_restore(
             assert [c.product_id for c in initial.result.recommended] == (
                 [cup] if shared else [cup, brush]
             )
+            assert left.cards[0].product_id == cup
+            assert right.cards[0].product_id == right_product
 
             def select_at(key, product_id):
                 return agent.run_shopping_turn(dog.user_id, payload.model_copy(update={
@@ -2507,6 +2510,7 @@ def test_recommendations_are_bound_to_each_item_through_selection_and_restore(
 
             picked = await select_at(left.key, brush)
             assert picked.table[0].selected_ids == [brush]
+            assert picked.table[0].cards[0].product_id == cup
             if not shared:
                 with pytest.raises(HTTPException) as rejected:
                     await select_at(right.key, cup)
