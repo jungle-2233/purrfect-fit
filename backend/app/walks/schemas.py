@@ -8,7 +8,6 @@ from app.core.schemas import ApiModel
 Greeting = Literal["friendly", "shy", "reactive", "unknown"]
 Pace = Literal["slow", "normal", "fast"]
 Minutes = Literal[20, 40, 60, 90]  # 90은 1시간 넘게
-# 후보 2곳의 임시 코드. 서울숲에 확인한 뒤 화면을 연결하기 전에 확정한다
 MeetingSpot = Literal["visitor_center", "horse_statue"]
 
 
