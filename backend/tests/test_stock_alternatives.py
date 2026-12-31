@@ -1796,6 +1796,9 @@ def test_warm_clothing_search_distinguishes_measurement_from_no_clothing(
 
     def respond(messages, info):
         assert "[품절 교체]" not in info.instructions
+        assert {tool.name for tool in info.function_tools} == {
+            "record_pet_changes", "search_products", "product_detail",
+        }
         for part in messages[-1].parts:
             if isinstance(part, ToolReturnPart) and part.tool_name == "search_products":
                 observation.update(part.content)

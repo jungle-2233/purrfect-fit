@@ -1,4 +1,4 @@
-"""모델에 공개하는 네 도구의 인자, 설명과 반환 형식."""
+"""모델에 공개하는 세 도구의 인자, 설명과 반환 형식."""
 
 from asyncio import to_thread
 from collections.abc import Awaitable, Callable
@@ -10,7 +10,7 @@ from pydantic import Field
 from pydantic_ai import RunContext
 
 from app.products.schemas import ProductDetail
-from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS, _product_facts
+from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS
 from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
 from app.recommendations.policies.search_conditions.items import search_target
@@ -51,31 +51,20 @@ class ShoppingTools:
         observation = await self.search_one(turn, search, request)
         if key:
             turn.items[key] = search
-            turn.search.answer = search.answer  # 상세·비교 도구의 번호는 직전 조회 기준이다.
+            turn.search.answer = search.answer  # 상세 조회 대상은 직전 조회 기준이다.
             return {"item_key": key, **observation}
         return observation
 
-    def compare_products(self, ctx: RunContext[ShoppingTurn], indices: list[int]) -> dict:
-        """최근 조회의 recommended 다음 needs_check 순서로 0부터 센 후보 2~3개를 비교한다."""
-        turn = ctx.deps
-        candidates = _visible_candidates(turn)
-        if not 2 <= len(indices) <= 3 or len(set(indices)) != len(indices) or any(
-            not 0 <= index < len(candidates) for index in indices
-        ):
-            return {"error": "최근 조회한 서로 다른 후보 번호를 확인하세요."}
-
-        return {"items": [_product_facts(candidates[index]) for index in indices]}
-
     async def product_detail(
-        self, ctx: RunContext[ShoppingTurn], index: int, include_reviews: bool = False,
+        self, ctx: RunContext[ShoppingTurn], product_id: UUID, include_reviews: bool = False,
     ) -> dict:
         """최근 후보의 상세 조회. include_reviews로 후기 발췌와 유사 가슴둘레 착용 통계를 본다."""
         turn = ctx.deps
         candidates = _visible_candidates(turn)
-        if not 0 <= index < len(candidates):
-            return {"error": "최근 조회한 후보 번호를 확인하세요."}
+        item = next((card for card in candidates if card.product_id == product_id), None)
+        if item is None:
+            return {"error": "최근 조회한 후보 ID를 확인하세요."}
 
-        item = candidates[index]
         detail, review_data = await to_thread(
             self.read_detail, item.product_id, turn.context if include_reviews else None,
         )

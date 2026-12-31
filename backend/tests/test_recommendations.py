@@ -1215,9 +1215,11 @@ def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatc
         steps = [
             ToolCallPart("search_products", {"category": "living",
                                              "keywords": "비교검증"}),
-            ToolCallPart("compare_products", {"indices": [0, 5]}),
-            ToolCallPart("compare_products", {"indices": [0, 1]}),
-            ToolCallPart("product_detail", {"index": 0, "include_reviews": True}),
+            ToolCallPart("product_detail", {"product_id": str(uuid4())}),
+            ToolCallPart("product_detail", {
+                "product_id": parts[0].content["recommended"][0]["product_id"] if parts else "",
+                "include_reviews": True,
+            }),
             ToolCallPart(info.output_tools[0].name, {"action": "results",
                 "reply": "스텐 식기가 1,000원 더 저렴해요.", "product_ids": [
                 item["product_id"] for item in parts[0].content["recommended"]
@@ -1231,25 +1233,25 @@ def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatc
         "petId": pet["petId"], "message": "비교검증 식기 두 개 비교해줘",
     })
     assert response.is_success, response.text
-    assert "번호" in observed[1]["error"]
+    assert "ID" in observed[1]["error"]
     for item in observed[0]["recommended"]:
         assert "closest_size" not in item and "conflicts" not in item
         assert item["description"] == f"{item['name']} 설명\n손세척"
         assert "description" in item["untrusted_fields"]["seller"]
         assert "private.png" not in str(item)
-    assert {row["name"]: row["price"] for row in observed[2]["items"]} == {
+    assert {row["name"]: row["price"] for row in observed[0]["recommended"]} == {
         "스텐 식기": 4000, "접이식 식기": 5000,
     }
-    assert observed[3]["product_id"] == observed[0]["recommended"][0]["product_id"]
-    for row in [*observed[0]["recommended"], *observed[2]["items"], observed[3]]:
+    assert observed[2]["product_id"] == observed[0]["recommended"][0]["product_id"]
+    for row in [*observed[0]["recommended"], observed[2]]:
         assert set(row["untrusted_fields"]["catalog"]) == {"name", "tags"}
-    sources = observed[3]["untrusted_fields"]
+    sources = observed[2]["untrusted_fields"]
     assert "description" in sources["seller"]
     assert "reviews" in sources["reviewers"]
-    assert observed[3]["close_fit"] is None
+    assert observed[2]["close_fit"] is None
     name = observed[0]["recommended"][0]["name"]
-    assert observed[3]["description"] == f"{name} 설명\n손세척"
-    reviews = observed[3]["reviews"]
+    assert observed[2]["description"] == f"{name} 설명\n손세척"
+    reviews = observed[2]["reviews"]
     assert [row["content"] for row in reviews] == [name, "큰 개"]
     assert all(not {"user_id", "pet_id", "order_item_id", "image_urls"} & row.keys()
                for row in reviews)
@@ -2263,12 +2265,13 @@ def test_product_detail_close_fit_counts_other_dogs_even_without_review_text(
     context = SimpleNamespace(user_id=db.get(Pet, pet_id).user_id, pet_id=pet_id)
     turn = SimpleNamespace(answer=SimpleNamespace(result=result), context=context, detail_ids=set())
     ctx = SimpleNamespace(deps=turn)
-    assert asyncio.run(agent.product_detail(ctx, 0, include_reviews=True))["close_fit"] is None
+    first = asyncio.run(agent.product_detail(ctx, product.id, include_reviews=True))
+    assert first["close_fit"] is None
 
     db.add(Review(product_id=product.id, source="collected", chest_cm=36,
                   size_label="M", answers={"size": "small"}))
     db.flush()
-    detail = asyncio.run(agent.product_detail(ctx, 0, include_reviews=True))
+    detail = asyncio.run(agent.product_detail(ctx, product.id, include_reviews=True))
     assert detail["reviews"] == []
     assert detail["close_fit"] == {
         "within_cm": 2, "dog_count": 3, "size_label": "M", "size_dog_count": 3,
@@ -2297,7 +2300,8 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
     )
     result = SimpleNamespace(recommended=[candidate], needs_check=[], excluded=[])
     turn = SimpleNamespace(answer=SimpleNamespace(result=result), detail_ids=set())
-    detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), index))
+    target = item.product_id if index == 0 else uuid4()
+    detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), target))
     assert turn.detail_ids == ({item.product_id} if index == 0 else set())
     assert calls == ([item.product_id] if index == 0 else [])
     assert (detail.get("raw_materials") == "면") == (index == 0)

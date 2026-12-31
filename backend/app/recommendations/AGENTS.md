@@ -19,9 +19,11 @@
 - 구조 오류와 정보 부족을 구분한다. 모델 인자 오류를 사용자에게 같은 질문을 반복하는 방식으로 처리하지 않는다. 안전 조건이나 승인이 충족되지 않으면 실행하지 않는다.
 
 예: 가슴둘레를 cm로 물은 뒤 “40”, “40이야”, “방금 재니 40”은 같은 답일 수 있다.
-LLM이 `answers_current_measurement`로 현재 실측임을 판단한다. 서버는 `asked_chest`, `kind`, 구조화된 `value`의 유효성을 확인한다.
+LLM이 `answers_current_measurement`로 현재 실측임을 판단한다. 서버는 원본 대화의 `asked_measurement`, `kind`, 구조화된 `value`의 유효성을 확인한다. 이전 세션의 `asked_chest`는 `previous_measurement()`에서 읽는다.
 “마흔이야”를 40cm로 해석할 수 있는지, “40kg”이나 과거 값을 현재 가슴둘레로 오인하지 않는지는 실제 모델로 평가한다.
-실측 질문이 끝났다면 다음 숫자에 그 질문의 단위를 자동 적용하지 않는다.
+실측 질문이 끝났다면 다음 숫자에 그 질문의 단위를 자동 적용하지 않는다. `required_measurements()`가 발화 직후와 재조회 시 같은 기준으로 재측정 대상을 계산한다. `TurnContext.remeasure`를 참조하고 품절 상태에서 다시 계산하지 않는다.
+
+일반·품절 모두 `record_pet_changes`의 `corrected_allergy`로 정정한다. 프로필 변경과 대화 중 제한 해제에는 각각 기존 승인 절차가 필요하다. `independent_of_allergy`로 명시한 구매 제외는 별도로 유지한다.
 
 ## 변경 전후 검증
 
@@ -48,8 +50,8 @@ LLM이 `answers_current_measurement`로 현재 실측임을 판단한다. 서버
 
 ### 입출력 (`io/`)
 
-- 모델 입력: `model_input/instructions.py`의 `profile_prompt()`, `turn_prompt()`와 `model_input/tools.py`의 도구 지침.
-- 도구 정의: `tool_definitions.py`의 `ShoppingTools`. 모델에 전달할 상품 근거는 `product_evidence.py`, 검색 결과는 `search_result.py`에서 구성한다.
+- 모델 입력: `model_input/instructions.py`의 `profile_prompt()`, `turn_prompt()`와 `model_input/tools.py`의 도구 지침. `stock_instructions()`는 품절 상담에서만 적용한다.
+- 도구 정의: `tool_definitions.py`의 `ShoppingTools`. 모델에 전달할 상품 근거는 `product_evidence.py`, 검색 결과는 `search_result.py`에서 구성한다. 비교에는 검색 근거를 사용하고 `product_detail`은 직전 검색에서 공개한 `product_id`만 허용한다.
 - 구조화된 응답: `structured_response.py`의 `ShoppingAnswer`가 출력 형식을 검증한다. 실제로 선택할 수 있는 상품은 `policies/recommendation_selection/`에서 검증한다.
 - 사용자 표시: `presentation.py`의 `present_turn()`이 확정한 답변과 상품을 `ShoppingTurnResponse`로 구성한다.
 - 대화 기록: `chat_store.py`의 `turn_metadata()`, `store_turn()`, `load_chat()`이 다음 턴에 필요한 상태와 이력을 다룬다.

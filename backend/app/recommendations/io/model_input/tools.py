@@ -183,10 +183,9 @@ close_fit은 가슴둘레 차이가 within_cm 이내인 dog_count마리 중 최�
 table은 현재 화면의 최신 후보와 선택이다. 기존 후보의 이유·차이만 물으면 대상을
 확인하고 table과 일치하는 근거로 바로 reply한다. 순서를 바꾸거나 재검색하지 않는다.
 대상이 모호하면 묻는다. 새 추천·재고 확인이나 부족한 근거가 필요할 때만 다시 조회한다.
-이전 턴의 번호와 ID는 만료된다. 이번 턴에 검색하기 전에는 비교·상세를 호출하지 않는다.
+이번 턴의 마지막 조회에서 공개한 recommended와 needs_check의 product_id만 상세 조회에 쓴다.
 새 정보 없이 모른다고만 답하면 추가 조회 없이 reply로 답한다.
-비교·상세 번호는 이번 턴 마지막 조회의 recommended(최대 8개) 다음 needs_check(최대 2개)를
-이어 0부터 센다. excluded는 대상이 아니다. is_sold_out은 전체, size_availability는
+검색 결과의 근거로 직접 비교한다. is_sold_out은 전체, size_availability는
 해당 사이즈, not_applicable은 판정 대상 밖이다.
 조회 결과를 제시하면 results. 한 품목만 조회했다면 최신 available_ids에서
 최대 3개를 골라 product_ids에 추천 순서대로 중복 없이 담는다.

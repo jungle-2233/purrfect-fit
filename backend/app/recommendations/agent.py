@@ -360,7 +360,6 @@ search_products = shopper.tool(sequential=True, args_validator=validate_search_a
     tools.search_products,
 )
 shopper.instructions(stock_instructions)
-compare_products = shopper.tool(sequential=True)(tools.compare_products)
 product_detail = shopper.tool(sequential=True)(tools.product_detail)
 
 
