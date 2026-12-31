@@ -9,7 +9,9 @@ export const categoryLabels: Record<Category, string> = {
   all: "전체", grooming: "미용", hotel: "호텔", hospital: "동물병원",
 };
 export type Category = typeof categories[number];
-type Point = { latitude: number; longitude: number };
+export type Point = { latitude: number; longitude: number };
+
+export type SearchCenter = Point & { label: string };
 
 export type Place = Point & {
   placeId: string;
