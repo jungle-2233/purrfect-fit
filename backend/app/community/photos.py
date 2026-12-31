@@ -36,6 +36,11 @@ POST_BODY: dict[str, Any] = {
                         "postId": {"type": "string", "format": "uuid"},
                         "petId": {"type": "string", "format": "uuid"},
                         "content": {"type": "string", "maxLength": 500},
+                        "hashtags": {
+                            "type": "array",
+                            "maxItems": 10,
+                            "items": {"type": "string", "maxLength": 20},
+                        },
                         "orderItemIds": {
                             "type": "array",
                             "items": {"type": "string", "format": "uuid"},
@@ -70,7 +75,7 @@ async def read_post_form(request: Request) -> PostForm:
     if "content-type" not in request.headers:  # 없으면 MultiPartParser가 KeyError를 낸다
         raise _wrong_form()
     parser = MultiPartParser(
-        request.headers, _limited(request), max_files=MAX_PHOTOS, max_fields=20
+        request.headers, _limited(request), max_files=MAX_PHOTOS, max_fields=30
     )
     try:
         form = await parser.parse()
@@ -82,7 +87,11 @@ async def read_post_form(request: Request) -> PostForm:
             raise _wrong_form()
         values = {name: form[key] for key, name in FIELDS.items() if key in form}
         try:
-            data = PostCreate(**values, order_item_ids=form.getlist("orderItemIds"))
+            data = PostCreate(
+                **values,
+                hashtags=form.getlist("hashtags"),
+                order_item_ids=form.getlist("orderItemIds"),
+            )
         except ValidationError as error:
             raise RequestValidationError(error.errors(include_context=False)) from error
         photos = []
@@ -92,14 +101,18 @@ async def read_post_form(request: Request) -> PostForm:
                 raise HTTPException(
                     413, f"사진은 한 장에 {MAX_BYTES // 1024 // 1024}MB까지 올릴 수 있습니다."
                 )
-            async with _one_at_a_time:
-                photos.append(await run_in_threadpool(clean_photo, content))
+            photos.append(await clean_one(content))
     finally:
         await form.close()
     return PostForm(data, photos)
 
 
 PostUpload = Annotated[PostForm, Depends(read_post_form)]
+
+
+async def clean_one(data: bytes) -> Image:
+    async with _one_at_a_time:
+        return await run_in_threadpool(clean_photo, data)
 
 
 def clean_photo(data: bytes) -> Image:

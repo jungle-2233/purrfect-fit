@@ -1,7 +1,8 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -27,6 +28,10 @@ class CommunityPost(Base):
     breed: Mapped[str | None]
     weight_kg: Mapped[float | None]
     content: Mapped[str | None]
+    # "#"을 뺀 말. 예: ["첫산책", "겨울패딩"]
+    hashtags: Mapped[list[str]] = mapped_column(
+        JSONB(none_as_null=True), default=list, server_default=text("'[]'::jsonb")
+    )
     hidden_at: Mapped[datetime | None]  # 신고가 쌓여 모두에게 숨긴 시각
     # 글쓴이가 지웠지만 신고 확인 때문에 남긴 글. 모든 신고를 확인한 날부터 90일 뒤 지운다
     deleted_at: Mapped[datetime | None]

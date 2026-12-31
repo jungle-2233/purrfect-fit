@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from uuid import uuid4
@@ -5,11 +6,15 @@ from uuid import uuid4
 import PIL.Image
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.messages import BinaryContent, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import select
 
 from app.auth.security import create_access_token
+from app.community import product_photo, router
 from app.community.models import CommunityPost, CommunityReport
 from app.core import storage
+from app.core.ai import AiCallError
 from app.core.config import settings
 from app.core.db import get_db
 from app.main import app
@@ -36,11 +41,11 @@ def folder(db, tmp_path, monkeypatch):
 class Guardian:
     """강아지 한 마리를 키우고 로그인한 보호자."""
 
-    def __init__(self, db, name="콩이", weight_kg=4.5):
+    def __init__(self, db, name="콩이", weight_kg=4.5, breed="maltese"):
         user = User(email=f"{uuid4()}@example.com", display_name="홍길동")
         db.add(user)
         db.flush()
-        pet = Pet(user_id=user.id, name=name, weight_kg=weight_kg, breed="maltese")
+        pet = Pet(user_id=user.id, name=name, weight_kg=weight_kg, breed=breed)
         db.add(pet)
         db.commit()
         self.db, self.user_id, self.pet_id = db, user.id, pet.id
@@ -192,6 +197,10 @@ def test_wrong_photos_are_refused(kong, folder, monkeypatch):
         ({"content": "가" * 501}, 422),
         ({"content": "a\x00b"}, 422),
         ({"postId": "1"}, 422),
+        ({"hashtags": ["띄어 쓰기"]}, 422),
+        ({"hashtags": ["#산책"]}, 422),
+        ({"hashtags": ["가" * 21]}, 422),
+        ({"hashtags": [str(number) for number in range(11)]}, 422),
         ({"petId": str(uuid4())}, 404),
         ({"orderItemIds": [str(uuid4())]}, 404),
     ],
@@ -236,11 +245,12 @@ def test_only_delivered_purchases_are_tagged_once(kong, bori):
     assert bori.send(orderItemIds=[str(first.id)]).status_code == 404
 
 
-def test_similar_dogs_come_first(db, kong):
+def test_similar_dogs_share_breed_or_weight_range(db, kong):
     writers = {
-        "가까운 아이": Guardian(db, weight_kg=4),  # 4kg 이상 5.5kg 미만이 같은 구간이다
-        "경계 밖": Guardian(db, weight_kg=5.5),
-        "모름": Guardian(db, weight_kg=None),
+        "둘 다": Guardian(db, weight_kg=4),  # 4kg 이상 5.5kg 미만이 같은 구간이다
+        "몸무게만": Guardian(db, weight_kg=5, breed="poodle"),
+        "견종만": Guardian(db, weight_kg=5.5),
+        "다름": Guardian(db, weight_kg=None, breed=None),
         "우리 아이": kong,
     }
     now = datetime.now(UTC)
@@ -250,16 +260,149 @@ def test_similar_dogs_come_first(db, kong):
         row.created_at = now + timedelta(minutes=minutes)
     db.commit()
 
-    newest = ["우리 아이", "모름", "경계 밖", "가까운 아이"]
-    assert [post["content"] for post in kong.feed()] == newest
-    posts = kong.feed(petId=str(kong.pet_id))
-    assert [post["content"] for post in posts] == ["가까운 아이", *newest[:3]]
-    assert [post["isSimilar"] for post in posts] == [True, False, False, False]
+    pet = {"petId": str(kong.pet_id)}
+    posts = kong.feed(**pet)
+    assert [post["content"] for post in posts] == list(writers)[::-1]  # 비슷해도 최신순이다
+    reasons = {post["content"]: post["similarBy"] for post in posts}
+    assert reasons == {
+        "둘 다": ["breed", "weight"],
+        "몸무게만": ["weight"],
+        "견종만": ["breed"],
+        "다름": [],
+        "우리 아이": [],
+    }
+    similar = [post["content"] for post in kong.feed(who="similar", **pet)]
+    assert similar == ["견종만", "몸무게만", "둘 다"]
 
     page = kong.client.get(URL, params={"limit": 3}).json()
     assert (len(page["posts"]), page["hasMore"]) == (3, True)
     page = kong.client.get(URL, params={"limit": 3, "offset": 3}).json()
-    assert (len(page["posts"]), page["hasMore"]) == (1, False)
+    assert (len(page["posts"]), page["hasMore"]) == (2, False)
+
+
+def test_mixed_dogs_are_not_the_same_breed(db):
+    mixed, other = (Guardian(db, weight_kg=weight, breed="mix") for weight in (4, 20))
+    other.write()
+    assert mixed.feed(petId=str(mixed.pet_id))[0]["similarBy"] == []
+    assert mixed.feed(petId=str(mixed.pet_id), who="similar") == []
+
+
+def test_filters_need_login_and_pet(kong):
+    for who in ("similar", "saved"):
+        assert TestClient(app).get(URL, params={"who": who}).status_code == 401
+    assert kong.client.get(URL, params={"who": "similar"}).status_code == 422
+    for wrong in ({"who": "x"}, {"sort": "x"}, {"query": "a\x00"}, {"query": "가" * 101}):
+        assert kong.client.get(URL, params=wrong).status_code == 422
+
+
+def test_popular_posts_come_first(db, kong, bori):
+    liked, _ = kong.write(), kong.write()
+    bori.react(liked, "like")
+    bori.react(liked, "save")
+    assert bori.ids(sort="popular")[0] == liked["postId"]
+    assert bori.ids(who="saved", sort="popular") == [liked["postId"]]
+
+
+def test_hashtags_are_kept_once_in_order(kong):
+    post = kong.write(hashtags=["첫산책", "winter_2026", "첫산책"])
+    assert post["hashtags"] == kong.feed()[0]["hashtags"] == ["첫산책", "winter_2026"]
+    assert kong.write()["hashtags"] == []
+
+
+def test_search_looks_in_every_field(kong, bori):
+    item, _ = kong.buy()
+    post = kong.write(content="눈 100% 왔다", hashtags=["첫산책"], orderItemIds=[str(item.id)])
+    bori.write(content="낮잠")
+    for query in ("콩이", "말티즈 눈", "#첫산책", "산책 옷 입은 사진 보여줘", "패딩 100%"):
+        assert bori.ids(query=query) == [post["postId"]], query
+    assert bori.ids(query="눈 낮잠") == bori.ids(query="_") == []  # 낱말이 모두 있어야 한다
+    assert len(bori.ids(query="말티즈")) == len(bori.ids(query=" ")) == 2
+    assert bori.ids(query="사진") == []  # 뺄 말만 있으면 그 말을 그대로 찾는다
+
+
+@pytest.fixture
+def ai(db, monkeypatch):
+    """AI 대신 정해 둔 번호를 답하고, 받은 질문을 남긴다."""
+    seen = []
+    answer = {
+        "seen": "빨간 패딩",
+        "closest": 1,
+        "closest_look": "빨간 패딩",
+        "difference": "",
+        "is_same": True,
+    }
+
+    def reply(messages, info):
+        seen.append(messages[0].parts[0].content)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, answer)])
+
+    monkeypatch.setattr(router, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(
+        product_photo, "resolve_photo_model", lambda: (FunctionModel(reply), "test")
+    )
+    monkeypatch.setattr(product_photo, "load_image", lambda _: storage.to_image(picture()))
+    return seen, answer
+
+
+def find(guardian, photo=None):
+    return guardian.client.post(f"{URL}/find-product", files={"file": photo or picture()})
+
+
+def test_ai_finds_only_my_delivered_product(kong, bori, ai):
+    seen, answer = ai
+    item, product = kong.buy()
+    kong.buy(product)
+    kong.buy(status="shipping")
+    bori.buy()
+    exif = PIL.Image.Exif()
+    exif[0x010F] = "SecretPhone"
+    response = find(kong, picture(exif=exif))
+    assert response.status_code == 200, response.text
+    assert kong.write(orderItemIds=[response.json()["orderItemId"]])["products"]
+    photos = [part for part in seen[0] if isinstance(part, BinaryContent)]
+    assert len(photos) == 2  # 올린 사진과, 배송이 끝난 내 상품 한 가지
+    assert b"Secret" not in photos[-1].data
+
+    for number in (None, 0, 2):  # 못 찾았거나 없는 번호를 말해도 태그하지 않는다
+        answer["closest"] = number
+        assert find(kong).json() == {"orderItemId": None}
+    answer.update(closest=1, is_same=False)  # 가장 비슷해도 같은 상품이 아니면 태그하지 않는다
+    assert find(kong).json() == {"orderItemId": None}
+
+
+def test_ai_is_not_called_without_a_product_to_compare(kong, ai, monkeypatch):
+    assert find(kong).json() == {"orderItemId": None}
+    kong.buy()
+    monkeypatch.setattr(product_photo, "load_image", lambda _: None)
+    assert find(kong).json() == {"orderItemId": None}
+    assert ai[0] == []
+
+
+def test_finding_a_product_can_fail(kong, ai, monkeypatch):
+    assert TestClient(app).post(f"{URL}/find-product").status_code == 401
+    kong.buy()
+    assert find(kong, b"not a photo").status_code == 415
+
+    def fail():
+        raise AiCallError("unconfigured", "")
+
+    monkeypatch.setattr(product_photo, "resolve_photo_model", fail)
+    assert find(kong).status_code == 503
+
+
+def test_busy_ai_is_asked_once_more(kong, ai, monkeypatch):
+    item, _ = kong.buy()
+    ask, calls = product_photo.run_agent_guarded, []
+
+    async def busy_first(*args, **options):
+        calls.append(options)
+        if len(calls) == 1:
+            raise AiCallError("provider_error", "HTTP 503")
+        return await ask(*args, **options)
+
+    monkeypatch.setattr(product_photo, "RETRY_SECONDS", 0)
+    monkeypatch.setattr(product_photo, "run_agent_guarded", busy_first)
+    assert find(kong).json() == {"orderItemId": str(item.id)}
 
 
 def test_like_and_save(kong, bori):
@@ -269,10 +412,10 @@ def test_like_and_save(kong, bori):
     assert (seen["likeCount"], seen["isLiked"], seen["isSaved"]) == (1, True, True)
     [seen] = kong.feed()
     assert (seen["likeCount"], seen["isLiked"], seen["isSaved"]) == (1, False, False)
-    assert (bori.ids("/saved"), kong.ids("/saved")) == ([post["postId"]], [])
+    assert (bori.ids(who="saved"), kong.ids(who="saved")) == ([post["postId"]], [])
 
     assert [bori.react(post, kind, "delete") for kind in ("like", "save")] == [204] * 2
-    assert (bori.feed()[0]["likeCount"], bori.feed("/saved")) == (0, [])
+    assert (bori.feed()[0]["likeCount"], bori.feed(who="saved")) == (0, [])
     assert bori.react(post, "love") == 422
     assert bori.react({"postId": uuid4()}, "like") == 404
 
@@ -282,7 +425,7 @@ def test_report_hides_from_reporter_then_from_everyone(db, kong, bori):
     assert kong.report(post).status_code == 409
     bori.react(post, "save")
     assert [bori.report(post).status_code for _ in range(2)] == [204, 204]
-    assert bori.feed() == bori.feed("/saved") == []
+    assert bori.feed() == bori.feed(who="saved") == []
     assert bori.react(post, "like") == 404
 
     others = [Guardian(db) for _ in range(3)]
