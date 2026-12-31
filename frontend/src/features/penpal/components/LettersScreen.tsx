@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useLetters } from "../hooks/useLetters";
-import { dayText, SLOT_MAX, timeText } from "../text";
+import { dayText, SLOT_MAX, SUSPENDED_TEXT, timeText } from "../text";
 import type { LetterDraft, PenpalState, PenpalThread } from "../types";
 import { BackToList } from "./BackToList";
 import { LetterList } from "./LetterList";
@@ -16,6 +16,8 @@ interface LettersScreenProps {
   thread: PenpalThread;
   /** 펜팔 자리가 비어 있는지. 받은 첫 편지에 답장하려면 있어야 한다. */
   hasSlot: boolean;
+  /** 이용이 정지됐는지. 받은 첫 편지에 답장할 수 없다. */
+  isSuspended: boolean;
   draft: LetterDraft;
   onWrite: (body: string) => void;
   onSent: () => void;
@@ -26,7 +28,7 @@ interface LettersScreenProps {
 }
 
 /** 대화창: 왼쪽에 주고받은 편지, 오른쪽 무대에 내 강아지와 상대 강아지가 함께 있다. 끝난 펜팔이면 내 강아지만 남고 답장할 수 없다. */
-export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, onChanged, onEnded }: LettersScreenProps) {
+export function LettersScreen({ dog, thread, hasSlot, isSuspended, draft, onWrite, onSent, onChanged, onEnded }: LettersScreenProps) {
   const { letters, isSending, error, send } = useLetters(thread.penpalId, thread.lastLetter.letterId, onChanged);
   const { status, isFirstMine, replyDueAt, viewableUntil } = thread;
   const { name } = thread.dog;
@@ -34,9 +36,10 @@ export function LettersScreen({ dog, thread, hasSlot, draft, onWrite, onSent, on
 
   const isWaiting = status === "waiting";
   const isEnded = status === "ended";
-  const canReply = status === "active" || (isWaiting && !isFirstMine && hasSlot);
+  const canReply = status === "active" || (isWaiting && !isFirstMine && hasSlot && !isSuspended);
   let note: string | null = null;
   if (isWaiting && isFirstMine) note = `${name} 보호자가 ${due}까지 답장하면 펜팔이 되고, 편지를 이어서 쓸 수 있어요.`;
+  else if (isWaiting && isSuspended) note = SUSPENDED_TEXT;
   else if (isWaiting && hasSlot) note = `${due}까지 답장하면 ${name} 보호자와 펜팔이 돼요.`;
   else if (isWaiting) note = `펜팔 ${SLOT_MAX}자리가 모두 찼어요. ${due} 전에 자리가 비면 답장할 수 있어요.`;
 

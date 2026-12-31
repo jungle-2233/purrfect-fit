@@ -47,7 +47,7 @@ function Flow({ dog }: { dog: DogProfile }) {
   const drafts = useDrafts();
 
   if (!penpal) return <Notice title={error ? "잠시 문제가 생겼어요." : "개개팅을 여는 중이에요."} text={error ?? undefined} />;
-  const { isOn, drawn, redrawsLeft, replyLimitMinutes, nextFirstLetterAt, threads } = penpal;
+  const { isOn, isSuspended, drawn, redrawsLeft, replyLimitMinutes, nextFirstLetterAt, threads } = penpal;
   const hasThreads = threads.length > 0;
   const hasSlot = threads.filter(takesSlot).length < SLOT_MAX;
   const penpalId = params.get("id");
@@ -65,7 +65,7 @@ function Flow({ dog }: { dog: DogProfile }) {
     if (!thread) return <Notice title="이 펜팔을 찾을 수 없어요." text="끝났거나 없는 펜팔이에요." link={TO_LIST} />;
     const { petId } = thread.dog;
     return (
-      <LettersScreen key={penpalId} dog={dog} thread={thread} hasSlot={hasSlot} draft={drafts.draftOf(petId)}
+      <LettersScreen key={penpalId} dog={dog} thread={thread} hasSlot={hasSlot} isSuspended={isSuspended} draft={drafts.draftOf(petId)}
         onWrite={(body) => drafts.write(petId, body)} onSent={() => drafts.clear(petId)} onChanged={refresh}
         onEnded={(next, endedNotice) => startTransition(() => {
           router.replace("/penpal");
@@ -74,6 +74,9 @@ function Flow({ dog }: { dog: DogProfile }) {
           drafts.clear(petId);
         })} />
     );
+  }
+  if (isSuspended && !hasThreads) {
+    return <Notice title="새 펜팔을 시작할 수 없어요." text="운영 기준에 따라 개개팅 이용이 정지됐어요." link={{ href: "/", label: "쇼핑몰로 가기" }} />;
   }
   if (!isOn && !hasThreads) return <JoinScreen dog={dog} onJoined={setPenpal} />;
   if (hasThreads && (!isOn || !hasSlot || params.get("view") !== "new")) {
