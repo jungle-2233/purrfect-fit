@@ -147,6 +147,8 @@ def _resolve_needs_check_action(
         return "찜해 두고 나중에 다시 확인해 주세요."
     if size.availability == "unlinked":
         return "상품 상세에서 해당 사이즈의 옵션을 확인해 주세요."
+    if size.requires_manual_check:
+        return size.reason
     if pet is None:
         return "반려동물을 선택해 주세요."
     if size.status == "unknown":
@@ -197,6 +199,7 @@ def _evaluate_single_product(
 ) -> tuple[EvaluatedProductView, int, int, int, bool, bool]:
     product = record.detail
     size = policy.judge_size(ports, record, pet)
+    preview = size.used_previous_measurement
     allergy = policy.judge_allergy(ports, record, pet, extra_excluded)
     review = _safe_read_reviews(ports, record, pet)
     purchase = _safe_read_purchase(ports, record)
@@ -234,6 +237,9 @@ def _evaluate_single_product(
 
     unknown_reasons: list[str] = []
     is_user_fixable = False
+    if preview:
+        unknown_reasons.append("이전 가슴둘레 기준의 임시 판정입니다.")
+        is_user_fixable = True
     if pet is None:
         unknown_reasons.append("반려동물 선택 전이라 적합 판정을 보류합니다.")
         is_user_fixable = True
@@ -275,6 +281,8 @@ def _evaluate_single_product(
         if checks and size.status == "fit" and size.reason not in reasons:
             reasons.append(size.reason)
         needs_check_action = _resolve_needs_check_action(pet, size, allergy)
+        if preview:
+            needs_check_action = "현재 가슴둘레를 다시 재어 주세요."
         if checks:
             needs_check_action = " ".join(filter(None, [needs_check_action, *check_reasons]))
         is_previous_mismatch = False
@@ -313,6 +321,7 @@ def _evaluate_single_product(
         is_safety_conflict=is_safety_conflict,
         is_previous_mismatch=is_previous_mismatch,
         size=SizeJudgmentView(
+            missing_profile_parts=size.missing_profile_parts,
             status=size.status,
             recommended_size_id=size.recommended_size_id,
             recommended_size_label=size.recommended_size_label,
@@ -326,6 +335,7 @@ def _evaluate_single_product(
             limiting_part=size.limiting_part,
             slack_cm=size.slack_cm,
             chest_slack_cm=size.chest_slack_cm,
+            requires_manual_check=size.requires_manual_check,
         ),
         allergy=AllergyJudgmentView(
             status=allergy.status,
@@ -606,10 +616,20 @@ def _has_required_ingredients(
     return all(aliases.get(normalize_name(name)) in codes for name in names)
 
 
+def _shopping_candidate_ids(db: Session, scope: SearchScope) -> list[UUID]:
+    required = [code for code, wanted in scope.traits.items() if wanted]
+    return search_candidate_products(
+        db, category=scope.category_filter, query=scope.query,
+        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
+        budget=scope.budget,
+    )
+
+
 def evaluate_shopping_turn(
     db: Session, user_id: UUID, pet_id: UUID, scope: SearchScope,
     *, check_deadline: Callable[[], None] | None = None,
     chest_cm: float | None = None,
+    previous_chest_cm: float | None = None,
     candidate_ids: set[UUID] | None = None,
     session_pet: PetRead | None = None,
 ) -> RecommendationResultView:
@@ -619,16 +639,10 @@ def evaluate_shopping_turn(
     if chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": chest_cm})
     traits = scope.traits
-    required = [code for code, wanted in traits.items() if wanted]
     excluded_tags = [code for code, wanted in traits.items() if not wanted]
     if check_deadline:
         check_deadline()
-    matching_ids = search_candidate_products(
-        db, category=scope.category_filter,
-        query=scope.query,
-        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
-        budget=scope.budget,
-    )
+    matching_ids = _shopping_candidate_ids(db, scope)
     if candidate_ids is not None:
         matching_ids = [pid for pid in matching_ids if pid in candidate_ids]
     scores = {}
@@ -678,7 +692,7 @@ def evaluate_shopping_turn(
     result = evaluate_products(
         products=products,
         pet=pet,
-        ports=build_shopping_ports(db),
+        ports=build_shopping_ports(db, previous_chest_cm=previous_chest_cm),
         policy=SHOPPING_POLICY,
         include_ambiguous=True,
         check_deadline=check_deadline,
@@ -687,6 +701,14 @@ def evaluate_shopping_turn(
         like_traits=[*pet.preferences.like, *scope.preferred_tags],
         dislike_traits=dislikes,
     )
+    training_tag = "training_treat"
+    if traits.get(training_tag) or training_tag in scope.preferred_tags:
+        purpose = PRODUCT_TAGS[training_tag]
+        for item in (*result.recommended, *result.needs_check):
+            if item.category == "snack" and training_tag in item.tags:
+                item.verified_feeding_purpose = training_tag
+                item.reasons.append(f"확인된 급여 용도: {purpose}")
+
     if scores:
         for bucket in (result.recommended, result.needs_check):
             bucket.sort(key=lambda item: -scores[item.product_id])

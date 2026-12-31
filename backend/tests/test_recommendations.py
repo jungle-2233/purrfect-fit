@@ -175,12 +175,12 @@ def test_bayesian_score_prevents_small_sample_3_of_3_beating_27_of_30() -> None:
 
 def test_size_and_allergy_applicability_rules() -> None:
     pet = _make_pet()
-    shoe = _make_record(name="눈길 미끄럼 방지 강아지 신발", category="clothes")
+    shoe = _make_record(name="눈길 미끄럼 방지 강아지 신발", category="clothes", tags=["shoes"])
     toy = _make_record(name="노즈워크 인형", category="toy")
     vest = _make_record(name="패딩 조끼", category="clothes", sizes=[_make_size()])
     health = _make_record(name="관절 영양제", category="health")
 
-    assert judge_size_via_service(shoe, pet).status == "not_applicable"
+    assert judge_size_via_service(shoe, pet).status == "unknown"
     assert judge_size_via_service(toy, pet).status == "not_applicable"
     assert judge_size_via_service(vest, pet).status == "fit"
     assert judge_recommendation_allergy(toy, pet, [], {}).status == "not_applicable"
@@ -3393,7 +3393,7 @@ def test_exploration_uses_description_text_but_not_images_or_missing_required_ta
     result = evaluate_shopping_turn(db, pet.user_id, pet.id, plan)
     assert [p.product_id for p in result.recommended] == [match]
 
-    _add_product(db, "강아지 신발", "clothes", tags=tags)
+    _add_product(db, "강아지 신발", "clothes", tags=[*tags, "shoes"])
     plan = agent.exploration_scope(scope, SearchRequest(query="강아지 등지퍼"), {})
     result = evaluate_shopping_turn(db, pet.user_id, pet.id, plan)
     assert [p.product_id for p in result.recommended] == [match]
@@ -3434,7 +3434,7 @@ def test_chat_compares_loose_sizes_but_keeps_the_official_verdict(db, first_scre
         _add_product(db, f"적합{i}", "clothes", sizes=(27, 40, 30), tags=["no_leg_insertion"])
     # 다리 끼움이 없다고 표시된 신발도 의류에 들어오지만 옷 핏 비교를 밀어내면 안 된다.
     for i in range(3):
-        _add_product(db, f"신발{i}", "clothes", tags=["no_leg_insertion", "walking"])
+        _add_product(db, f"신발{i}", "clothes", tags=["no_leg_insertion", "walking", "shoes"])
     scope.preferred_tags = ["walking"]
     result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope)
     candidates = agent.recommendation_candidates(result)
@@ -3549,10 +3549,10 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
     _add_product(db, "다리 끼우는 옷", "clothes", sizes=fit, tags=["leg_insertion"], made=True)
     _add_product(db, "태그가 있는 가슴줄", "outdoor", tags=["harness"])
     _add_product(db, "이름만 있는 하네스", "outdoor")
-    _add_product(db, "이동가방", "outdoor")
+    _add_product(db, "이동가방", "outdoor", tags=["carrier"])
     _add_product(db, "샴푸", "hygiene")
-    _add_product(db, "눈길 신발", "clothes")
-    _add_product(db, "사이즈표 있는 신발", "clothes", sizes=fit)
+    _add_product(db, "눈길 신발", "clothes", tags=["shoes"])
+    _add_product(db, "사이즈표 있는 신발", "clothes", sizes=fit, tags=["shoes"])
     _add_product(db, "공", "toy")
     for category in ("food", "snack", "health"):
         _add_product(db, f"연어 {category}", category, ingredient=("연어", "salmon"))
@@ -3566,11 +3566,19 @@ def test_first_products_fill_every_tab_and_leave_out_unsafe_ones(client, db, fir
 
     assert tabs == {
         "clothes": {"맞는 옷": None},
-        "harness": {"태그가 있는 가슴줄": None, "이름만 있는 하네스": None},
+        "harness": {
+            "태그가 있는 가슴줄": "판매자가 안내한 권장 몸 치수와 반려견의 실측을 비교해 주세요.",
+        },
         "food": {"연어 food": None},
         "snack": {"연어 snack": None},
         "gear": {
-            "이동가방": None, "샴푸": None, "눈길 신발": None, "사이즈표 있는 신발": None,
+            "이름만 있는 하네스": None,
+            "이동가방": "판매자가 안내한 반려견 체중 기준과 추가 필수 조건을 확인해 주세요.",
+            "샴푸": None,
+            "눈길 신발": "반려견의 발길이와 발볼을 재어 판매자의 사이즈 안내와 비교해 주세요.",
+            "사이즈표 있는 신발": (
+                "반려견의 발길이와 발볼을 재어 판매자의 사이즈 안내와 비교해 주세요."
+            ),
             "연어 health": None,
         },
     }
@@ -3619,7 +3627,7 @@ def test_first_products_send_more_clothes_than_other_tabs(client, db, first_scre
     for n in range(50):
         _add_product(db, f"옷 {n}", "clothes", sizes=(27, 40, 30), made=True)
     for n in range(14):
-        _add_product(db, f"하네스 {n}", "outdoor")
+        _add_product(db, f"하네스 {n}", "outdoor", tags=["harness"])
 
     tabs = [item["tab"] for item in _first_products(client, first_screen_pet.id)]
     assert (tabs.count("clothes"), tabs.count("harness")) == (48, 12)

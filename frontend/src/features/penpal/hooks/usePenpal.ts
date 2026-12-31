@@ -50,7 +50,7 @@ export function usePenpal() {
     isBusy,
     error,
     refresh,
-    onJoined: setPenpal,
+    setPenpal,
     rejoin: () => run(joinPenpal, "참여를 켜지 못했어요. 한 번 더 눌러 주세요."),
     leave: () => run(leavePenpal, "참여를 끄지 못했어요. 한 번 더 눌러 주세요."),
     redraw: () => run(redrawPenpal, "다시 뽑지 못했어요. 한 번 더 눌러 주세요."),

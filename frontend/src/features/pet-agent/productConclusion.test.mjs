@@ -51,10 +51,10 @@ test("하네스는 여유 대신 판매자가 안내한 몸 치수 범위로 말
   const range = (id, verdict) => ({ sizeId: id, sizeLabel: id.toUpperCase(), verdict, neck: { verdict, slackCm: null }, chest: { verdict: "fit", slackCm: null }, back: { verdict: "unknown", slackCm: null } });
   const harness = { ...item, category: "산책·외출", sizeMeasureType: "body" };
   const fit = judged("fit", { recommendedSizeId: "s", sizes: [range("s", "fit"), range("m", "unfit")] });
-  assert.equal(sizeConclusion(fit, harness, dog, null).points[0].text, "판매자가 안내한 몸 치수 범위 안이에요");
-  assert.equal(sizeConclusion(fit, harness, dog, "m").points[0].text, "목둘레가 판매자 안내 범위를 벗어나요");
+  assert.equal(sizeConclusion(fit, harness, dog, null).points[0].text, "목둘레·가슴둘레 치수가 판매자 권장 범위에 들어요.");
+  assert.equal(sizeConclusion(fit, harness, dog, "m").points[0].text, "목둘레 치수가 판매자 권장 범위를 벗어나요.");
   const none = sizeConclusion(judged("unfit", { sizes: [range("m", "unfit")] }), harness, dog, null);
-  assert.deepEqual([none.title[1], none.points[0].text], ["안 맞아요", "판매자가 안내한 몸 치수 범위에 드는 사이즈가 없어요."]);
+  assert.deepEqual([none.title[1], none.points[0].text], ["안 맞아요", "판매자 권장 범위에 맞는 사이즈가 없어요."]);
   const both = sizeConclusion(judged("unknown", { sizes: [range("s", "fit"), range("m", "fit")] }), harness, dog, null);
   assert.equal(both.title[1], "맞는 사이즈가 여러 개예요");
 });
@@ -77,6 +77,17 @@ test("치수로 추천했는지, 몸무게로 어림했는지 이유를 밝힌�
   const guessed = sizeConclusion(judged("unknown", { estimate }), item, dog, null);
   assert.deepEqual(guessed.title, ["콩이의", "예상 사이즈 S~M"]);
   assert.deepEqual(guessed.points, [{ tone: "warn", text: "몸무게로 어림한 예상 사이즈예요", sub: "가슴둘레를 재면 더 정확해요" }]);
+});
+
+test("권장 몸 치수에 맞거나 벗어난 부위를 상품 창에서 설명한다", () => {
+  const body = (id, status) => ({ ...size(id, status, null, null),
+    neck: { verdict: "unknown", slackCm: null }, back: { verdict: "unknown", slackCm: null } });
+  const fit = judged("fit", { recommendedSizeId: "s", sizes: [body("s", "fit"), body("m", "unfit")] });
+  const product = { ...item, sizeMeasureType: "body" };
+  assert.match(sizeConclusion(fit, product, dog, null).points[0].text, /가슴둘레.*권장 범위/);
+  assert.match(sizeConclusion(fit, product, dog, "m").points[0].text, /가슴둘레.*벗어나요/);
+  const none = judged("unfit", { sizes: [body("m", "unfit")] });
+  assert.match(sizeConclusion(none, product, dog, null).points[0].text, /권장 범위.*맞는 사이즈가 없어요/);
 });
 
 const snack = { productId: "p", rawIngredients: "연어 70%, 고구마(국산, 분말) 20%, 완두콩 10%" };

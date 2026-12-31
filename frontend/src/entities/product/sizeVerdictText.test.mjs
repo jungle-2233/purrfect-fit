@@ -17,7 +17,8 @@ const part = (verdict, slackCm) => ({ verdict, slackCm });
 const size = (sizeLabel, verdict, neck, chest, back) => ({ sizeId: sizeLabel, sizeLabel, verdict, neck: part(...neck), chest: part(...chest), back: part(...back) });
 const fit = (label) => size(label, "fit", ["fit", 2], ["fit", 4], ["fit", 1]);
 const item = (stocks = { S: 1, M: 1 }, more = {}) => ({
-  sizes: [{ sizeId: "S" }], sizeMeasureType: "garment", isStretchy: false, soldOut: false,
+  sizes: [{ sizeId: "S", neckCm: 25, chestCm: 35, backCm: 28 }],
+  sizeMeasureType: "garment", isStretchy: false, soldOut: false,
   options: Object.entries(stocks).map(([sizeId, stock]) => ({ optionId: sizeId, sizeId, name: sizeId, extraPrice: 0, stock })),
   ...more,
 });
@@ -96,6 +97,27 @@ test("상품에 목둘레가 없으면 아는 부위의 결과와 확인할 것�
   assert.equal(only.lines[0], "S 사이즈 · 등은 맞아요, 가슴 여유가 1cm뿐이에요.");
 });
 
+test("상품에 표가 있어도 비교한 사이즈가 없으면 판매자 안내를 확인한다", () => {
+  const product = item(undefined, { sizes: [{ sizeId: "S", chestCm: 32 }] });
+  for (const profile of [dog, { ...dog, chestCm: null }]) {
+    const text = sizeVerdictText(result("unknown", []), product, profile);
+    assert.equal(text.badge, "모름");
+    assert.match(text.lines[0], /판매자/);
+    assert.deepEqual(text.missing, []);
+  }
+});
+
+test("권장 몸 치수 범위는 옷의 여유 없이 실제 판정을 표시한다", () => {
+  const product = item(undefined, { sizeMeasureType: "body" });
+  const body = (verdict) => size("S", verdict, ["unknown", null], [verdict, null], ["unknown", null]);
+  const matched = sizeVerdictText(result("fit", [body("fit")], { recommendedSizeId: "S" }), product, dog);
+  assert.match(matched.lines.join(" "), /가슴둘레.*권장 범위/);
+  assert.doesNotMatch(matched.lines.join(" "), /여유|nullcm/);
+  const rejected = sizeVerdictText(result("unfit", [body("unfit")]), product, dog);
+  assert.equal(rejected.badge, "안 맞음");
+  assert.match(rejected.title, /맞는 사이즈가 없어요/);
+});
+
 test("상품에 없는 치수는 아이 치수를 넣어 달라고 하지 않는다", () => {
   const sizes = [{ sizeId: "M", neckCm: null, chestCm: 35, backCm: 25 }];
   const noNeck = size("M", "unknown", ["unknown", null], ["fit", 4], ["fit", 1]);
@@ -123,12 +145,13 @@ test("신축성을 모르는 옷은 늘어나지 않는 옷을 기준으로 판�
 });
 
 test("하네스는 판매자가 안내한 몸 치수 범위로 말하고, 모르는 여유(cm)를 적지 않는다", () => {
-  const harness = item(undefined, { category: "산책·외출", sizeMeasureType: "body", sizes: [{ sizeId: "S", neckCm: 26, chestCm: 36, backCm: null }] });
+  const harness = item(undefined, { category: "산책·외출", sizeMeasureType: "body",
+    sizes: [{ sizeId: "S", neckMinCm: 18, neckCm: 26, chestMinCm: 28, chestCm: 36, backCm: null }] });
   const range = (label, verdict, neck, chest) => size(label, verdict, [neck, null], [chest, null], ["unknown", null]);
   const s = range("S", "fit", "fit", "fit");
   const m = range("M", "unfit", "unfit", "fit");
   assert.deepEqual(sizeVerdictText(result("fit", [s, m], { recommendedSizeId: "S" }), harness, dog).lines, [
-    "콩이 치수로 추천한 사이즈예요.", "판매자가 안내한 몸 치수 범위 안이에요.",
+    "콩이 치수로 추천한 사이즈예요.", "목둘레·가슴둘레 치수가 판매자 권장 범위에 들어요.",
   ]);
   assert.deepEqual(misfits(m), ["목둘레가 판매자 안내 범위를 벗어나요"]);
   const none = sizeVerdictText(result("unfit", [m]), harness, dog);
@@ -137,4 +160,8 @@ test("하네스는 판매자가 안내한 몸 치수 범위로 말하고, 모르
   assert.deepEqual([both.title, ...both.lines], ["콩이에게 맞는 사이즈가 여러 개예요", "S, M 사이즈가 모두 맞아요. 판매자 안내를 보고 골라 주세요."]);
   const noNeck = sizeVerdictText(result("unknown", [range("S", "unknown", "unknown", "fit")]), harness, { ...dog, neckCm: null, backCm: null });
   assert.deepEqual([noNeck.lines[0], noNeck.missing.map(({ cm }) => cm)], ["우리 아이의 목둘레를 넣으면 비교할 수 있어요.", ["neckCm"]]);
+  const partial = { ...harness, sizes: [{ ...harness.sizes[0], neckMinCm: null }] };
+  const unchecked = sizeVerdictText(result("unknown", [range("S", "unknown", "unknown", "fit")]), partial, { ...dog, neckCm: null });
+  assert.deepEqual(unchecked.missing, []);
+  assert.match(unchecked.lines[0], /확정하지 못했어요/);
 });

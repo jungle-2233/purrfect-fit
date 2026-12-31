@@ -28,7 +28,7 @@
 - `order_items`의 `name`과 `unit_price`는 주문할 때의 값을 남겨 둡니다. 나중에 상품 가격이 바뀌어도 주문 내역은 그대로여야 합니다.
 - `product_sizes`는 옷의 치수, `product_options`는 살 때 고르는 것과 재고입니다. 색이 달라도 M의 치수는 한 번만 저장하고 `size_id`로 이어 씁니다. 옵션이 없는 상품도 "단일 상품" 한 줄을 넣습니다.
 - 모아 온 후기는 주문이 없으므로 `order_item_id`를 비워 둡니다. 값이 있으면 주문한 상품 하나에 후기 하나만 쓸 수 있습니다.
-- `product_changes`와 `notifications`는 지금 만들지 않고, 그 기능을 시작할 때 만듭니다. 알림은 종류가 늘어나도 `notifications` 하나에 모으고, 기능마다 알림 표를 따로 만들지 않습니다.
+- `product_changes`는 해당 기능을 시작할 때 만듭니다. 예약·개개팅·상품 알림은 [공통 알림 함수](../../backend/app/notifications/README.md)를 사용합니다.
 - **표로 만들지 않는 것**: 사이즈 판정, 간식 판정, 추천 결과는 그때그때 계산합니다. 저장하면 몸무게가 바뀌어도 옛날 결과가 남습니다. 구매 기록은 주문에서 꺼냅니다.
 - **DB가 막는 값**: 0 이하의 치수·몸무게·수량, 0보다 작은 가격·재고·금액. 모르는 치수는 null로 둡니다.
 - **목록 칸**: `tags`, `pros`, `cons`는 null로 저장할 수 없습니다. 내용이 없으면 빈 목록 `[]`로 둡니다.
@@ -42,4 +42,4 @@
 | 순서 | 표 | 한 줄이 뜻하는 것 | 주요 칸 | 가리키는 표 | 담당 제안 |
 | --- | --- | --- | --- | --- | --- |
 | 나중에 | `product_changes` | 상품 수정 한 번 | `id`: 변경 번호<br>· `product_id`: 어느 상품인지<br>· `changes`: 바뀐 항목의 전과 후(`JSONB`). 예: 원료 "연어" → "연어, 닭고기"<br>· `changed_by`: 누가 바꿨는지<br>· `created_at`: 바꾼 시각 | `products`, `users` | 미정 (상품 수정 기능을 만드는 사람) |
-| 나중에 | `notifications` | 한 사람에게 보낸 알림 하나 | `id`: 알림 번호<br>· `user_id`: 받는 사람<br>· `type`: 알림 종류(`product_changed`, `question_answered` 등)<br>· `message`: 보여 줄 글<br>· `link`: 누르면 갈 곳<br>· `created_at`: 보낸 시각<br>· `read_at`: 읽은 시각. 안 읽었으면 null | `users` | 미정 (알림을 처음 만드는 사람) |
+| ✅ | `notifications` | 한 사람에게 보낸 알림 하나 | `id`, `user_id`, `event_key`, `type`, `message`, `link`, `read_at`, `created_at`, `updated_at` · 수신자와 이벤트 키 조합은 고유하며 읽기 전에는 `read_at`이 null | `users` | 보호자·예약 측 |
