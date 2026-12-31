@@ -15,6 +15,7 @@ from app.penpals.models import PenpalReport
 from app.pets.models import Pet
 from app.users.models import AuthSession
 
+CANNOT_MEET = "지금은 이 강아지에게 편지를 보낼 수 없어요."
 URL = "/api/admin/penpal-reports"
 SUSPENDED = "운영 기준에 따라 새 펜팔을 시작할 수 없어요."
 
@@ -140,6 +141,19 @@ def test_a05_suspended_cannot_start_penpals(db, people, admin):
     assert friend.reply(old_id).status_code == 200
     assert Guardian(db, "호두").write_first(bori).status_code == 409  # 뽑히지도 않는다
     assert not kong.state()["isSuspended"]
+
+
+def test_a05_cannot_reply_to_suspended_senders_first_letter(db, people, admin):
+    kong, bori, choco = people
+    waiting_id = send(bori, choco)
+    report_id = report(db, kong, bori)
+    handle(admin, report_id, isSuspended=True)
+    response = choco.reply(waiting_id)
+    # 상대가 정지됐다는 것은 알리지 않는다
+    assert (response.status_code, response.json()["detail"]) == (409, CANNOT_MEET)
+    assert choco.state()["threads"][0]["status"] == "waiting"
+    handle(admin, report_id, isSuspended=False)
+    assert choco.reply(waiting_id).status_code == 200
 
 
 def test_a06_lift_suspension(db, people, admin):

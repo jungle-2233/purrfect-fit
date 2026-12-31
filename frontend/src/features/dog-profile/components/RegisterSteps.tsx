@@ -58,7 +58,7 @@ export function RegisterSteps({ profile, menu }: { profile: ReturnType<typeof us
             )}
             <button
               type="submit"
-              disabled={status === "saving" || photos.isLoading}
+              disabled={status === "saving" || photos.isLoading || photos.isFrontChecking}
               onClick={(event) => {
                 if (event.detail > 1) event.preventDefault(); // 두 번 눌러도 다음 단계를 건너뛰지 않게 한다.
               }}

@@ -1,25 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { fetchNearbyPlaces } from "../api";
-import { categories, categoryLabels, distanceLabel, mapLink, nearbyPath } from "../places";
-import type { Category, Place, SearchCenter } from "../places";
+import { categories, categoryLabels, distanceLabel, mapLink, nearbyPath, restoreSelection } from "../places";
+import type { Category, Place, SearchCenter, NearbySnapshot } from "../places";
 import { useNearbyCenter } from "../hooks/useNearbyCenter";
 import { LocationSearch } from "./LocationSearch";
+import { useNearbyHistory } from "./NearbyHistory";
 import { MapPanel } from "./MapPanel";
 import "./pins.css";
 
 const options = categories.map((value) => ({ value, label: categoryLabels[value] }));
 
 export function Nearby() {
-  const { center, locating, message, locate, choose } = useNearbyCenter();
+  const { snapshot, remember } = useNearbyHistory();
+  const [initial] = useState(snapshot);
+  const { center, locating, message, locate, choose } = useNearbyCenter(initial?.center);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [category, setCategory] = useState<Category>("all");
-  const [only24Hours, setOnly24Hours] = useState(false);
-  const [openNow, setOpenNow] = useState(false);
+  const [category, setCategory] = useState<Category>(initial?.category ?? "all");
+  const [only24Hours, setOnly24Hours] = useState(initial?.only24Hours ?? false);
+  const [openNow, setOpenNow] = useState(initial?.openNow ?? false);
   const path = nearbyPath(center, category, only24Hours, openNow);
+  const [restorePath, setRestorePath] = useState<string | null>(initial ? path : null);
+  // 직접 조건을 바꾼 뒤에는 이전 선택을 다시 적용하지 않는다.
+  if (restorePath && restorePath !== path) setRestorePath(null);
   return (
     <div className="mx-auto">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -52,7 +58,10 @@ export function Nearby() {
         </fieldset>
       )}
       {message && <p role="status" className="mb-3 text-sm text-brand">{message}</p>}
-      <Results key={path} path={path} center={center} category={category} />
+      <Results key={path} path={path} center={center} category={category}
+        initial={restorePath === path ? initial : null}
+        remember={(placeId, scrollTop) => remember({ center, category, only24Hours, openNow, placeId, scrollTop })}
+      />
       <p className="mt-4 text-xs leading-5 text-foreground-muted">
         <a className="underline underline-offset-2" href="https://www.data.go.kr/data/15111389/fileData.do"
           target="_blank" rel="noopener noreferrer">한국문화정보원 공공데이터</a> (2025. 3. 24.) 중 일부예요. 방문 전 영업 여부를 전화로 확인해 주세요.
@@ -61,24 +70,37 @@ export function Nearby() {
   );
 }
 
-function Results({ path, center, category }: { path: string; center: SearchCenter; category: Category }) {
+type ResultsProps = {
+  path: string;
+  center: SearchCenter;
+  category: Category;
+  initial: NearbySnapshot | null;
+  remember: (placeId: string, scrollTop: number) => void;
+};
+
+function Results({ path, center, category, initial, remember }: ResultsProps) {
   const [places, setPlaces] = useState<(Place & { isDemo: boolean })[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [selected, setSelected] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     fetchNearbyPlaces(path, controller.signal).then((results) => {
       if (controller.signal.aborted) return;
+      setSelected(restoreSelection(results, initial?.placeId));
       setPlaces(results);
       setStatus("ready");
     }).catch(() => {
       if (!controller.signal.aborted) setStatus("error");
     });
     return () => controller.abort();
-  }, [path, attempt]);
+  }, [path, attempt, initial]);
 
-  const [selected, setSelected] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    if (status === "ready" && initial && list.current) list.current.scrollTop = initial.scrollTop;
+  }, [status, initial]);
+
   const selectPin = useCallback((index: number) => {
     setSelected(index);
     const panel = list.current;
@@ -111,6 +133,7 @@ function Results({ path, center, category }: { path: string; center: SearchCente
           {status === "ready" && !places.length && <li className="p-5 text-sm">이 지역에 표시할 업체가 없어요.</li>}
           {places.map((place, i) => {
             const active = i === selected;
+            const rememberList = () => remember(place.placeId, list.current?.scrollTop ?? 0);
             return (
               <li key={place.placeId} className={active ? "bg-white" : "hover:bg-white/70"}>
                 <button type="button" aria-pressed={active} onClick={() => setSelected(active ? null : i)}
@@ -130,12 +153,12 @@ function Results({ path, center, category }: { path: string; center: SearchCente
                 </button>
                 {active && (
                   <div className="flex flex-wrap items-center gap-2 px-4 pb-4 pl-15 text-sm font-semibold text-brand">
-                    <Link href={`/nearby/${place.placeId}`} className="rounded-full bg-brand px-4 py-2 text-white hover:bg-brand-hover">상세 보기</Link>
+                    <Link onNavigate={rememberList} href={`/nearby/${place.placeId}`} className="rounded-full bg-brand px-4 py-2 text-white hover:bg-brand-hover">상세 보기</Link>
                     {place.phone && <a href={"tel:" + place.phone} className="rounded-full bg-surface-muted px-3 py-2">{place.phone}</a>}
                     <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
                       className="rounded-full bg-surface-muted px-4 py-2">길찾기 ↗</a>
                     {place.isDemo && !place.categories.includes("hospital") && (
-                      <Link href={`/nearby/${place.placeId}/quote`}
+                      <Link onNavigate={rememberList} href={`/nearby/${place.placeId}/quote`}
                         className="rounded-full bg-surface-muted px-3 py-2 hover:bg-white">맞춤 견적</Link>
                     )}
                   </div>

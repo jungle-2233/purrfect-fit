@@ -311,7 +311,12 @@ def reply(db: Session, user_id: UUID, penpal_id: UUID, data: LetterInput) -> Let
     if row.status == "waiting":
         if is_sender:
             raise HTTPException(409, "답장이 오면 편지를 이어서 쓸 수 있어요.")
-        _check_suspended(lock_members(db, user_id).get(user_id))  # 답장하면 새 펜팔이 된다
+        # 답장하면 새 펜팔이 되므로, 두 사람 가운데 하나라도 정지됐으면 막는다
+        members = lock_members(db, row.sender_user_id, user_id)
+        _check_suspended(members.get(user_id))
+        sender = members.get(row.sender_user_id)
+        if sender and sender.suspended_at:
+            raise HTTPException(409, CANNOT_MEET)  # 상대가 정지됐다고 알리지 않는다
         _check_slot(db, user_id)
         row.status = "active"
     letter = _add_letter(db, row, user_id, data)

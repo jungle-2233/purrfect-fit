@@ -29,6 +29,7 @@ from typing import Annotated
 import uvicorn
 from anyio import CapacityLimiter, move_on_after, to_thread
 from dog_look.gpu import DEVICE
+from dog_look.reader import open_image
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -49,7 +50,7 @@ MAKERS = int(os.environ.get("DOG_MAKERS") or 1)  # 함께 만드는 강아지 �
 MAX_WAITING = 200  # 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
 MAX_HELD = 600_000_000  # 기다리는 강아지들의 사진을 모두 더한 크기. 보통 한 마리에 1~3MB라 200마리가 들어간다
 ONE_SHARE = 0.75  # 한 주소(IP)가 차지할 수 있는 몫. 여러 명이 같은 와이파이를 쓰면 주소가 하나로 보여 넉넉하게 둔다
-MAX_TAKING = 300_000_000  # 지금 받고 있는 사진을 모두 더한 크기. 90명이 3MB씩 한꺼번에 보내도 들어간다. 만들기와 읽기를 따로 센다
+MAX_TAKING = 300_000_000  # 지금 받고 있는 사진을 모두 더한 크기. 90명이 3MB씩 한꺼번에 보내도 들어간다. 만들기와 읽기를 따로 세고, 한 주소는 ONE_SHARE만큼만 쓴다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
 VERSION = 11  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
@@ -343,27 +344,37 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-taking = {"make": 0, "read": 0}  # 지금 받고 있는 사진의 크기
+taking: list[tuple[str, str | None, int]] = []  # 지금 받고 있는 사진들(하는 일, 보낸 주소, 크기)
+
+
+def _sender_of(forwarded: str | None) -> str | None:
+    """보낸 주소(IP). 마지막 것은 Caddy가 적은 것이라 화면이 속일 수 없다. 지금 서버가 GPU 서버에 보낼 때는 없다"""
+    return forwarded.split(",")[-1].strip() if forwarded else None
 
 
 @app.middleware("http")
 async def limit_taking(request: Request, call_next: Callable) -> Response:
     """한꺼번에 받는 사진이 너무 많으면 메모리에 올리지 않고 바쁘다고 답한다.
-    사진 읽기는 답할 때까지 오래 걸려서, 만들어 달라는 부탁까지 막지 않게 따로 센다"""
+    사진 읽기는 답할 때까지 오래 걸려서, 만들어 달라는 부탁까지 막지 않게 따로 센다.
+    다 오기 전에 자리부터 잡으므로, 한 주소가 보내지도 않으면서 자리를 다 차지하지 못하게 주소마다도 센다"""
     if request.method != "POST":
         return await call_next(request)
     kind = "make" if request.url.path == "/dogs" else "read"
     size = int(request.headers["content-length"])  # limit_body가 먼저 확인했다
-    if taking[kind] + size > MAX_TAKING:
+    sender = _sender_of(request.headers.get("x-forwarded-for"))
+    same = [(whose, much) for what, whose, much in taking if what == kind]
+    mine = sum(much for whose, much in same if whose == sender) if sender else 0
+    if sum(much for _, much in same) + size > MAX_TAKING or mine + size > MAX_TAKING * ONE_SHARE:
         # 다 받아서 버린다. 받다가 끊으면 화면은 서버가 꺼진 줄 안다
         async for _ in request.stream():
             pass
         return _fail(503, "busy")
-    taking[kind] += size
+    one = (kind, sender, size)
+    taking.append(one)
     try:
         return await call_next(request)
     finally:
-        taking[kind] -= size
+        taking.remove(one)
 
 
 app.middleware("http")(limit_body)  # 나중에 더한 것이 먼저 본다
@@ -440,6 +451,39 @@ async def read_early(body: Photo) -> Response:
     return Response(status_code=202)
 
 
+check_room = threading.BoundedSemaphore(MAX_EARLY)  # 한꺼번에 많이 오면 확인하지 않고 쓰게 한다
+opening = threading.Lock()  # 큰 사진은 줄이기 전에 메모리를 100MB 넘게 쓴다. 한 장씩만 줄인다
+
+
+@app.post("/check")
+def check(body: Photo) -> Response:
+    """고른 사진이 3D를 만들기에 좋은지 보고 문제를 하나만 답한다(photo_check). 괜찮으면 problem이 null이다.
+    강아지와 얼굴을 찾은 답은 만들 때 그대로 다시 쓴다. 답을 주는 동안 나머지도 뒤에서 미리 읽는다"""
+    photo = open_photo(body.imageUrl)
+    if photo is None:
+        return _fail(422, "bad_photo")
+    if not check_room.acquire(blocking=False):
+        return _fail(503, "busy")  # 화면은 확인하지 않고 그대로 쓴다
+    try:
+        if gpu and (answer := gpu.pass_on("/check", body.model_dump())):
+            return _pass(answer)
+        if not is_ready.is_set():
+            return _fail(503, "busy")
+        from .photo_check import problem_of
+
+        with opening:
+            photo = open_image(photo)
+        problem = problem_of(photo, body.angle)
+    except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
+        log.error("사진을 확인하지 못함: %s", type(error).__name__)
+        return _fail(500, "error")
+    finally:
+        check_room.release()
+    if problem != "no_dog" and early_room.acquire(blocking=False):
+        early.submit(_read_early, photo)
+    return JSONResponse({"problem": problem})
+
+
 @app.post("/sticker")
 async def sticker(body: LookRequest) -> Response:
     """3D를 만드는 동안 보여 줄, 강아지만 오려 낸 그림. 이미 읽은 사진이면 바로 나오고, 읽는 중이면 그 답을 같이 기다린다"""
@@ -470,7 +514,7 @@ def start(body: DogRequest, x_forwarded_for: Annotated[str | None, Header()] = N
     if None in _open(body.model_dump()["images"]).values():
         return _fail(422, "bad_photo")
     if x_forwarded_for:
-        body.sender = x_forwarded_for.split(",")[-1].strip()  # 마지막 것은 Caddy가 적은 것이다
+        body.sender = _sender_of(x_forwarded_for)
     dog_id = _id_of(body)
     without_weight = _id_of(body.model_copy(update={"weightKg": None}))
     if dog_id not in jobs and not _file(dog_id).exists():

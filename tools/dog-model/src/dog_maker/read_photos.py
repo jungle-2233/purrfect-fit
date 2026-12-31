@@ -355,6 +355,14 @@ def _is_standing(dog):
 
 
 @models.once
+def see_face(image):
+    """강아지가 있는 사진의 눈, 코, 얼굴 크기(face). 고른 사진이 좋은지 먼저 볼 때(photo_check) 쓴 답을 이어서 읽을 때 다시 쓴다"""
+    dog = models.find_dog(image)
+    models.use_idle_cores()
+    return face(image, Image.fromarray(dog.mask.astype(np.uint8) * 255), dog.points)
+
+
+@models.once
 def see(image) -> Seen | None:
     """사진 한 장을 읽는다. 강아지가 없으면 None.
     사진을 고를 때마다 서버가 미리 불러 두면, 다 고른 뒤에는 이미 읽은 답을 쓴다"""
@@ -371,7 +379,7 @@ def _see(g) -> Seen:
         parts = beside.submit(attr, im, g.mask)
         models.use_idle_cores()
         L = np.array(im) @ np.array([0.3, 0.59, 0.11])
-        e, no, sz = face(im, Image.fromarray(g.mask.astype(np.uint8) * 255), p)
+        e, no, sz = see_face(im)
         d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz / 2
         r = _ratio(g)
         models.use_idle_cores()

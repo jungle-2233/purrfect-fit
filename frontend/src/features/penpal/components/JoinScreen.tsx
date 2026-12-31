@@ -25,6 +25,7 @@ export function JoinScreen({ dog, onJoined }: { dog: DogProfile; onJoined: (penp
             isLoading={form.isPhotoLoading}
             isLocked={form.isSaving}
             error={form.photoError}
+            tip={form.photoTip}
             onPick={form.pickPhoto}
           />
           <p className="text-[13px] leading-[1.6] text-foreground-muted">

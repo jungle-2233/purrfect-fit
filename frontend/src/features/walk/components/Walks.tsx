@@ -102,9 +102,6 @@ const WIDE = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:[grid-template-are
 function Frame({ isWide = false, children }: { isWide?: boolean; children: ReactNode }) {
   return (
     <div className="-mt-[76px] flex flex-1 flex-col bg-personalized pt-[76px]">
-      <p className="relative z-10 mx-4 mt-1 self-center rounded-full bg-warn-soft px-4 py-1.5 text-center text-[13px] font-semibold text-warn">
-        시험 중이에요. 만날 곳을 서울숲에 확인하고 있으니 아직 실제로 만나지는 마세요.
-      </p>
       <div className={`mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 px-4 pt-4 pb-6 [grid-template-areas:'intro'_'stage'_'bottom'_'side'] max-lg:content-start sm:px-6 lg:min-h-[600px] xl:px-[120px] ${isWide ? WIDE : NARROW}`}>
         {children}
       </div>
