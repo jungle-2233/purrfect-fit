@@ -53,7 +53,7 @@ export function BookingDetail({ row, venue, reviewed, picture, cancel }: {
         <Info label="방문 일시">{row.start}</Info>
         <Info label="종료 예정">{row.end.slice(-5)} · 120분</Info>
       </>}
-      <Info label={hotel ? "숙박 요금" : "미용 요금"}>{hotel ? "45,000원 × 2박" : venue.service}</Info>
+      <Info label={hotel ? "숙박 요금" : "미용 서비스"}>{hotel ? "45,000원 × 2박" : venue.service}</Info>
     </dl>
     <div className="flex items-center justify-between py-5 font-bold">
       예약 당시 견적 <span className="text-xl">{venue.price}</span>
