@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VIEW_SCALE, VIEW_SIDE_SCALE } from "../viewScale.js";
 import { loadDog } from "./dog.js";
+import { createCanvasArea, widen } from "./canvas-area.js";
 import { createEnvironment } from "./environment.js";
 import { createFloor } from "./floor.js";
 import { makeEntrance } from "./entrance.js";
@@ -11,9 +12,11 @@ import { createPlay } from "./play.js";
 import { keepSmooth } from "./quality.js";
 import { standInFor } from "./stand-in.js";
 import { createUserView } from "./user-view.js";
+import { createAlbum } from "../groom/booth.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
 const START = [50, 16];
+const LENS = 20; // 세로로 보이는 각도
 // 받침 반지름 = 기본 강아지 길이 × PLATE, 카메라가 바라보는 높이 = 받침 반지름 × EYE_LEVEL.
 // EmptyFloor.tsx의 그림이 이 값에 맞춰져 있어서, 바꾸면 그쪽도 다시 맞춰야 한다.
 const PLATE = 0.62;
@@ -26,16 +29,17 @@ const GROW = [0.5, 1.1]; // 화면에서 강아지가 기본보다 작아지고 
 const HAT_SHRINK = 0.45;
 const HAT_DROP = 0.6;
 
+const FUR = 0.08; // 보통 강아지의 뼈에서 털끝까지(m). 화면에서 강아지가 차지하는 넓이를 셈할 때 뼈 둘레에 더한다
+const HEAD = 0.12; // 머리뼈에서 주둥이와 귀 끝까지
+
 export function createDogStage(box) {
-  let sideAspect = 1; // 양옆으로 더 그리는 폭(--dog-bleed)을 뺀 칸의 비율
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.NeutralToneMapping; // 코·눈·혀에만 쓰인다. 털은 dog.js가 직접 색을 낸다.
   renderer.autoClear = false;
-  box.append(renderer.domElement);
 
   const scene = new THREE.Scene();
   const floor = createFloor();
-  const camera = new THREE.PerspectiveCamera(20, 1, 0.05, 50);
+  const camera = new THREE.PerspectiveCamera(LENS, 1, 0.05, 50);
   const environment = createEnvironment(renderer);
   scene.environment = environment.texture;
   scene.environmentIntensity = 0.8;
@@ -66,33 +70,22 @@ export function createDogStage(box) {
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
   let radius = 1; // 받침 반지름(m)
-  let wide = 0; // 공놀이하려고 받침을 넓힌 정도
   let outing = null; // 들판에 나가 있는 동안(outing.js)
+  let onLeft = () => {}; // 들판에서 다 돌아왔을 때
   let outings = 0; // 들판을 불러오는 사이에 그만뒀는지 가리는 번호
-  const play = createPlay({
-    scene, camera, controls, element: renderer.domElement, redraw, getDog: () => dog, getRadius: () => radius,
-    setWide(next) {
-      if (next === wide) return;
-      wide = next;
-      spread();
-      applyZoom();
-    },
-  });
+  const area = createCanvasArea(renderer, camera);
+  area.moveTo(box, { pixelRatio: PIXELS });
+  const play = createPlay({ scene, camera, controls, element: renderer.domElement, redraw, getDog: () => dog });
   function spread() {
-    const wider = radius * (1 + (play.ROOM - 1) * wide);
-    floor.place(wider, dog.feetZ);
-    dog.setDisc(wider);
+    floor.place(radius, dog.feetZ);
+    dog.setDisc(radius);
   }
   const view = createUserView(renderer.domElement, controls, redraw);
 
   function resize() {
-    const { clientWidth: w, clientHeight: h } = box;
-    if (!w || !h) return;
-    renderer.setPixelRatio(outing ? FIELD_PIXELS : PIXELS);
-    renderer.setSize(w, h);
-    camera.aspect = w / h;
-    const bleed = parseFloat(getComputedStyle(box).getPropertyValue("--dog-bleed")) || 0;
-    sideAspect = (w - bleed * 2) / h;
+    if (!area.measure()) return;
+    camera.aspect = area.width / area.height;
+    controls.rotateSpeed = area.fullHeight / area.height; // 그림을 넓혀도 같은 빠르기로 돌아가게
     applyZoom();
     if (dog) draw(0); // 크기를 바꾸면 그림이 지워져서 바로 다시 그린다
   }
@@ -100,12 +93,28 @@ export function createDogStage(box) {
 
   function applyZoom() {
     if (outing) return outing.fitLens();
-    camera.zoom = Math.min(VIEW_SCALE, sideAspect * VIEW_SIDE_SCALE) * view.zoom * (1 - 0.40 * wide) * (1 - 0.26 * play.back);
+    fitLens();
+    area.widenLens();
+  }
+  /** 칸 안에 강아지와 받침이 알맞게 들어오는 렌즈 */
+  function fitLens() {
+    camera.zoom = Math.min(VIEW_SCALE, camera.aspect * VIEW_SIDE_SCALE) * view.zoom * (1 - 0.26 * play.back);
     camera.updateProjectionMatrix();
     // 일어서서 뛸 때 얼굴이 위쪽 버튼에 가리지 않게 화면을 조금 내린다
     camera.projectionMatrix.elements[9] += 0.13 * play.back;
     leaveHeadroom();
-    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+
+  /** 들판에 있는 동안, 원래 칸(home)에서 보던 모습을 지금 그림의 그 자리에 똑같이 그리는 렌즈 */
+  function lensOf(home) {
+    const { fov, aspect, zoom } = camera, at = home.getBoundingClientRect(), all = box.getBoundingClientRect();
+    camera.fov = LENS;
+    camera.aspect = at.width / at.height || 1;
+    fitLens();
+    const lens = [...camera.projectionMatrix.elements];
+    widen(lens, at.width, at.height, [at.left - all.left, at.top - all.top, all.right - at.right, all.bottom - at.bottom]);
+    Object.assign(camera, { fov, aspect, zoom });
+    return lens;
   }
 
   /** 높은 모자가 위쪽 버튼에 가리거나 잘리지 않게, 모자의 높이만큼 그림을 줄이고 내린다. */
@@ -116,7 +125,31 @@ export function createDogStage(box) {
     lens[0] *= scale;
     lens[5] *= scale;
     lens[9] = lens[9] * scale + HAT_DROP * headroom;
-    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+
+  /** 지금 화면에 나와 있는 것이 칸에서 차지하는 자리(px): [왼쪽, 위, 오른쪽, 아래] */
+  function extent() {
+    const spread = [Infinity, Infinity, -Infinity, -Infinity], at = new THREE.Vector3(), { motion } = dog;
+    const near = (area.height * camera.zoom) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); // 1m 앞에 있는 1m의 px
+    camera.updateMatrixWorld();
+    function add(point, reach) {
+      const px = (reach * near) / -at.copy(point).applyMatrix4(camera.matrixWorldInverse).z;
+      const [x, y] = area.toBox(at.copy(point).project(camera));
+      spread[0] = Math.min(spread[0], x - px);
+      spread[1] = Math.min(spread[1], y - px);
+      spread[2] = Math.max(spread[2], x + px);
+      spread[3] = Math.max(spread[3], y + px);
+    }
+    for (const name of motion.names) {
+      const hat = name === "head" ? dog.headwear.rise : 0;
+      add(play.onBone(name, motion.rest[name]), (/^(head|jaw|ear|tail)/.test(name) ? HEAD : FUR) * motion.scale + hat);
+    }
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      for (const y of [0, -0.09]) add(new THREE.Vector3(Math.sin(a) * radius, y * radius, dog.feetZ + Math.cos(a) * radius), 0);
+    }
+    play.eachThing(add);
+    return spread;
   }
 
   /**
@@ -131,24 +164,42 @@ export function createDogStage(box) {
     controls.target.set(0, radius * EYE_LEVEL, dog.feetZ);
     camera.position.copy(from).multiplyScalar(radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))).add(controls.target);
     spread();
-    play.refit();
     controls.update();
     redraw();
   }
 
   function draw(seconds) {
-    dog.update(seconds, camera, renderer.domElement.height * view.zoom);
+    dog.update(seconds, camera, outing ? outing.dots() : area.height * area.pixels * view.zoom);
     play.update(seconds);
-    renderer.clear();
-    if (outing) outing.update(seconds);
-    else {
-      floor.lookFrom(camera, controls.target);
-      renderer.render(floor.scene, camera);
-      renderer.clearDepth();
+    if (!outing && area.cover(extent(), seconds)) {
+      controls.rotateSpeed = area.fullHeight / area.height;
+      applyZoom();
     }
-    dog.group.visible = !dog.motion.hidden;
-    renderer.render(scene, camera);
+    renderer.clear();
+    if (outing) {
+      outing.update(seconds);
+      outing.render(renderer, drawFloor);
+    } else {
+      drawFloor();
+      renderer.clearDepth();
+      dog.group.visible = !dog.motion.hidden;
+      renderer.render(scene, camera);
+    }
     onFitLines?.(fitLines());
+  }
+
+  /** 받침을 그린다. at = 강아지가 원래 자리에서 옮겨 간 곳. 받침은 늘 강아지 밑에 있다 */
+  function drawFloor(opacity = 1, at = { x: 0, z: 0 }) {
+    const { x, z } = camera.position;
+    camera.position.x -= at.x;
+    camera.position.z -= at.z;
+    camera.updateMatrixWorld();
+    floor.show(opacity);
+    floor.lookFrom(camera, controls.target);
+    renderer.render(floor.scene, camera);
+    camera.position.x = x;
+    camera.position.z = z;
+    camera.updateMatrixWorld();
   }
 
   /** 보는 방향을 바꾼다. 거리는 frame이 맞춘다. */
@@ -161,11 +212,17 @@ export function createDogStage(box) {
   }
 
   function moveTo(next) {
-    watcher.unobserve(box);
+    watcher.disconnect();
     box = next;
-    box.append(renderer.domElement);
-    watcher.observe(box);
+    area.moveTo(box, { pixelRatio: outing ? FIELD_PIXELS : PIXELS });
+    watch();
     resize();
+  }
+  /** 칸이 커지거나, 칸을 감싼 넓은 자리(data-dog-room)가 바뀌면 다시 잰다 */
+  function watch() {
+    watcher.observe(box);
+    const room = box.closest("[data-dog-room]");
+    if (room && room !== box) watcher.observe(room);
   }
 
   /** 몸을 재는 선이 화면에서 놓인 자리(px) { neck, chest, back } */
@@ -174,7 +231,7 @@ export function createDogStage(box) {
       at = new THREE.Vector3(),
       toScreen = (p) => {
         at.set(...p).applyMatrix4(dog.group.matrixWorld).project(camera);
-        return [((at.x + 1) / 2) * box.clientWidth, ((1 - at.y) / 2) * box.clientHeight];
+        return area.toBox(at);
       };
     return Object.fromEntries(Object.entries(lines).map(([part, line]) => [part, line.map(toScreen)]));
   }
@@ -198,6 +255,7 @@ export function createDogStage(box) {
     applyZoom();
     if (!still && !outing) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
+    outing?.finish();
     if (!still && !busy) quality.measure(ms, now);
     if (!away && !play.busy && dog.motion.action !== action) {
       action = dog.motion.action;
@@ -229,6 +287,15 @@ export function createDogStage(box) {
     }
   }
 
+  // 미용 카드에 넣을 그림을 찍는 데 쓰는, 지금 강아지의 주소와 치수와 특징
+  let sitter = null;
+  const album = createAlbum({ renderer, environment: environment.texture, key, refresh: () => draw(0) }, () => sitter);
+  function sitFor(next) {
+    if (JSON.stringify({ ...sitter, ...next }) === JSON.stringify(sitter)) return;
+    sitter = { ...sitter, ...next };
+    album.forget();
+  }
+
   /** 동작을 끝내고 네 발로 서 있는 자세가 될 때까지 시간을 미리 돌린다. */
   function settle() {
     dog.motion.play(null);
@@ -240,6 +307,7 @@ export function createDogStage(box) {
   return {
     /** 처음부터 닮은 모습으로 나타나게 치수와 특징도 함께 받는다. */
     async load(baseUrl, size, look = null) {
+      sitter = { baseUrl, size, look };
       const loaded = await loadDog(renderer, baseUrl, stopping.signal);
       if (stopping.signal.aborted) { loaded.dispose(); return; }
       dog = loaded;
@@ -250,7 +318,7 @@ export function createDogStage(box) {
       dog.setLook(look);
       lookFrom(startDirection());
       play.attach();
-      watcher.observe(box);
+      watch();
       resize();
       run();
       dog.warmClothes(camera, scene).catch(() => {}); // 못 하면 처음 입힐 때 준비한다
@@ -259,11 +327,13 @@ export function createDogStage(box) {
     usualSize: () => dog?.breed.cm ?? null,
     /** 치수(cm)에 맞춰 몸 모양을 바꾼다. 모르는 값은 null */
     setSize(size) {
+      sitFor({ size });
       dog.setFit(size);
       frame();
     },
     /** 특징 값(DogLook)에 맞춰 귀, 털 색, 곱슬함, 비율을 바꾼다. null이면 기본 강아지 */
     setLook(look) {
+      sitFor({ look });
       dog.setLook(look);
       frame();
     },
@@ -271,6 +341,10 @@ export function createDogStage(box) {
     wear: (outfit) => whileBusy(() => dog.wear(outfit)),
     /** 컷(groom/cuts.js)대로 털을 자른다. null이면 원래 털. 새 털로 바꿨으면 { short 털이 짧아 모양이 덜 나온 정도 }, 그사이 다른 컷을 골랐으면 null을 준다. */
     groom: (cut) => whileBusy(() => dog.salon.groom(cut, !still)),
+    /** 견종과 털의 생김새 { kind, curl, mm }(groom/describe.js) */
+    describe: () => dog.salon.describe(),
+    /** 컷(groom/cuts.js의 이름. null이면 원래 모습)마다 이 강아지가 그 컷을 한 그림을 찍어 onPicture(이름, { picture, short })로 하나씩 알린다. 찍어 둔 그림은 다시 쓴다. */
+    photograph: (ids, onPicture, signal) => whileBusy(() => album.take(ids, onPicture, AbortSignal.any([signal, stopping.signal]))),
     /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 누르면 바로 입는다. 강아지를 불러오는 동안에도 부를 수 있다. */
     planOutfits(outfits) {
       coming = outfits;
@@ -320,16 +394,28 @@ export function createDogStage(box) {
       moveTo(home);
       run();
     },
-    /** 화면을 꽉 채운 칸(there)에 푸른 들판을 펼치고, 누른 곳으로 뛰어다니게 한다. 원래 칸에는 지금 모습을 그림으로 남긴다. 나갔으면 true */
-    async enterField(there) {
+    /** 화면을 꽉 채운 칸(there)에 푸른 들판을 펼치고, 누른 곳으로 뛰어다니게 한다. 원래 칸에는 지금 모습을 그림으로 남긴다. toys = 공과 터그 줄도 놓을지. 나갔으면 true */
+    async enterField(there, { toys = false } = {}) {
       const mine = ++outings;
-      const field = await loadField();
+      const [field, games] = await Promise.all([loadField(), toys ? loadGames() : undefined]);
       if (mine !== outings || stopping.signal.aborted || !dog || still || away || outing) return false;
       draw(0);
       const standIn = standInFor(renderer.domElement);
       renderer.domElement.replaceWith(standIn);
       const { level } = dog, home = box, from = camera.position.clone().sub(controls.target), unzoom = view.restart();
-      outing = createOuting({ scene, camera, dog, play, field });
+      outing = createOuting({ scene, camera, dog, play, field, games });
+      // 털의 굵기를 정하는 그림의 높이(점의 수). 돌아가는 동안에는 원래 칸에서 보던 굵기로 이어진다
+      outing.dots = () => {
+        const field = area.height * area.pixels, half = (fov) => Math.tan(THREE.MathUtils.degToRad(fov / 2));
+        return outing.homing === null ? field : THREE.MathUtils.lerp(field, ((home.clientHeight * area.pixels * half(camera.fov)) / half(LENS)) * view.zoom, outing.homing);
+      };
+      outing.view = () => {
+        standIn.style.visibility = "hidden"; // 돌아가는 강아지와 겹쳐 보이지 않게
+        unzoom();
+        spread();
+        const target = new THREE.Vector3(0, radius * EYE_LEVEL, dog.feetZ);
+        return { eye: from.clone().setLength(radius / Math.sin(THREE.MathUtils.degToRad(LENS / 2))).add(target), target, radius, lens: () => lensOf(home) };
+      };
       outing.back = () => {
         dog.setLevel(level);
         unzoom();
@@ -343,20 +429,35 @@ export function createDogStage(box) {
       quality.reset();
       return true;
     },
-    /** 들판에서 원래 칸으로 돌아온다. 들판 칸에는 마지막 모습을 그림으로 남겨, 서서히 지울 수 있게 한다. */
+    /** 들판에서 원래 칸으로 바로 돌아온다. 들판 칸에는 마지막 모습을 그림으로 남겨, 서서히 지울 수 있게 한다. */
     leaveField() {
       outings++;
       if (!outing) return;
-      draw(0);
-      renderer.domElement.before(standInFor(renderer.domElement));
+      if (outing.homing === null) {
+        draw(0);
+        renderer.domElement.before(standInFor(renderer.domElement));
+      }
       const { back } = outing;
       outing.dispose();
       outing = null;
+      floor.show(1);
       back();
       quality.reset();
+      onLeft();
     },
-    /** 공과 터그 줄을 바닥에 놓을지 */
-    showToys(on, pets = on) { play.showToys(on, pets); redraw(); },
+    /** 들판이 걷히고 강아지가 받침 위에 서며 원래 칸으로 이어진다. 다 돌아오면 끝난다 */
+    comeBack() {
+      if (!outing || still) {
+        this.leaveField();
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        onLeft = resolve;
+        outing.goHome(outing.view(), () => this.leaveField());
+      });
+    },
+    /** 강아지를 끌면 쓰다듬을지. 끄면 끄는 대로 돌아간다 */
+    letPet(on) { play.letPet(on); },
     /** 3D를 만드는 동안 돌던 사진(picture)을 뛰어넘으며 나온다. turn = 사진이 돈 바퀴 수 */
     async enter(picture, turn) {
       if (still || away || outing) return;
@@ -383,6 +484,7 @@ export function createDogStage(box) {
     onStrands(callback) { onStrandsChange = callback; },
     dispose() {
       stopping.abort();
+      album.forget();
       renderer.setAnimationLoop(null);
       document.removeEventListener("visibilitychange", run);
       watcher.disconnect();
@@ -405,6 +507,7 @@ export function createDogStage(box) {
 
 /** 들판은 나갈 때만 쓰므로 그때 불러온다. */
 const loadField = () => import("./field.js").then(({ createField }) => createField);
+const loadGames = () => import("./games.js").then(({ createGames }) => createGames);
 
 function startDirection() {
   const [yaw, pitch] = START.map(THREE.MathUtils.degToRad);

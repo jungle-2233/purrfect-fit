@@ -29,6 +29,8 @@ export async function makeEntrance(picture, turn, { scene, camera, motion, radiu
     /** 뛰어오를 때 화면 밖으로 나가지 않게 물러나는 정도(0~1) */
     get back() { return during(T.stop - 0.5, T.jump, T.land, T.bow + 0.3, t); },
     get landed() { return t > T.land; },
+    /** 사진의 네 모서리를 알려 준다. 화면을 얼마나 넓게 그릴지 정할 때 쓴다 */
+    eachCorner(add) { for (const x of [-0.5, 0.5]) for (const y of [0, 1.05]) add(new THREE.Vector3(x * paper.wide, y * paper.tall, 0).applyMatrix4(group.matrixWorld), 0); },
     dispose() { group.removeFromParent(); paper.dispose(); },
   };
 }

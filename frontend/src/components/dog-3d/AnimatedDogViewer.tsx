@@ -37,14 +37,17 @@ export type Stage = {
   setLook(look: DogLook | null): void;
   wear(outfit: DogOutfit | null): Promise<boolean>;
   groom(cut: DogCut | null): Promise<{ short: number } | null>;
+  describe(): { kind: string; curl: number; mm: number };
+  photograph(ids: (keyof typeof CUTS | null)[], onPicture: (id: keyof typeof CUTS | null, page: { picture: string; short: number }) => void, signal: AbortSignal): Promise<void>;
   planOutfits(outfits: DogOutfit[]): void;
   setFitMarks(marks: FitMark[], onLines: (lines: FitLines) => void): void;
   setStill(on: boolean): void;
   lend(there: HTMLElement, productId: string): void;
   comeHome(): void;
-  enterField(there: HTMLElement): Promise<boolean>;
+  enterField(there: HTMLElement, options?: { toys?: boolean }): Promise<boolean>;
   leaveField(): void;
-  showToys(on: boolean): void;
+  comeBack(): Promise<void>;
+  letPet(on: boolean): void;
   enter(picture: string, turn: number): Promise<void>;
   cheer(): void;
   react(name: DogReaction): void;
@@ -71,8 +74,6 @@ type AnimatedDogViewerProps = {
   onOutfitError?: () => void;
   /** 이 컷대로 털을 자른다. null이면 원래 털. 미용을 안 하는 화면에서는 넘기지 않는다. */
   cut?: DogCut | null;
-  /** 털을 다 잘랐을 때. short = 털이 짧아 모양이 덜 나온 정도(0~1) */
-  onGroomed?: (short: number) => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -89,7 +90,7 @@ type AnimatedDogViewerProps = {
   onUsualSize?: (size: DogSize | null) => void;
 };
 
-/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. 부모에 --dog-bleed를 적으면 강아지 크기는 그대로 두고 양옆으로 그만큼 더 그린다. 다 나온 강아지는 BorrowedDogViewer가 잠시 빌려 갈 수 있다. */
+/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. 감싼 요소에 data-dog-room을 적으면 강아지 크기는 그대로 두고, 칸 밖으로 나간 부분도 그 요소 안에서는 잘리지 않게 그린다. 다 나온 강아지는 BorrowedDogViewer가 잠시 빌려 갈 수 있다. */
 export function AnimatedDogViewer({
   label,
   baseUrl,
@@ -99,7 +100,6 @@ export function AnimatedDogViewer({
   onOutfitReady,
   onOutfitError,
   cut,
-  onGroomed,
   loadingMessage,
   fallback,
   still = false,
@@ -121,7 +121,7 @@ export function AnimatedDogViewer({
   const here = shown.isLent && shown.stage === stage ? null : stage;
   const failed = failedUrl === baseUrl;
 
-  const props = { size, look, onOutfitReady, onOutfitError, onGroomed, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -198,7 +198,7 @@ export function AnimatedDogViewer({
 
   useEffect(() => {
     if (cut === undefined) return;
-    void here?.groom(cut).then((done) => done && latest.current.onGroomed?.(done.short));
+    void here?.groom(cut);
   }, [here, cut]);
 
   return (
@@ -220,7 +220,7 @@ export function AnimatedDogViewer({
         role="img"
         aria-label={label}
         aria-hidden={!ready}
-        className={`absolute inset-y-0 inset-x-[calc(var(--dog-bleed,0px)*-1)] ${
+        className={`absolute inset-0 ${
           ready
             ? "cursor-grab opacity-100 transition-opacity duration-300 active:cursor-grabbing motion-reduce:transition-none"
             : "pointer-events-none opacity-0"

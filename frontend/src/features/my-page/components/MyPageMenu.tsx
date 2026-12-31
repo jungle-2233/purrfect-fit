@@ -13,7 +13,7 @@ const groups: { title: string; items: { label: string; href?: string }[] }[] = [
     ],
   },
   { title: "쇼핑", items: [{ label: "주문 · 배송", href: "/my-page/orders" }, { label: "자주 구매", href: "/my-page/frequent" }, { label: "찜한 상품", href: "/my-page/wishlist" }] },
-  { title: "내 활동", items: [{ label: "후기 모음", href: "/my-page/reviews" }, { label: "상품 문의", href: "/my-page/inquiries" }] },
+  { title: "내 활동", items: [{ label: "예약 내역", href: "/my-page/reservations" }, { label: "후기 모음", href: "/my-page/reviews" }, { label: "상품 문의", href: "/my-page/inquiries" }] },
   { title: "도움말", items: [{ label: "고객센터" }, { label: "회원 정보", href: "/my-page/settings" }] },
 ];
 
@@ -32,8 +32,8 @@ export function MyPageMenu() {
                 {href ? (
                   <Link
                     href={href}
-                    aria-current={href === pathname ? "page" : undefined}
-                    className={`${row} font-bold hover:bg-(--field) aria-[current=page]:bg-(--chip) aria-[current=page]:text-(--brand)`}
+                    aria-current={href === pathname ? "page" : href === "/my-page/reservations" && pathname.startsWith(href + "/") ? "location" : undefined}
+                    className={`${row} font-bold hover:bg-(--field) aria-[current=page]:bg-(--chip) aria-[current=page]:text-(--brand) aria-[current=location]:bg-(--chip) aria-[current=location]:text-(--brand)`}
                   >
                     {label}
                   </Link>

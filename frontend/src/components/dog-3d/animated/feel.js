@@ -11,7 +11,8 @@ export const touchUniforms = () => ({
   uEyes: { value: [0, 1].map(() => new THREE.Vector4(0, 0, 0, 0)) }, // 지금 두 눈의 자리와 반지름. 눈 둘레를 누르면 눈알이 튀어나와 보이므로 그 둘레는 누르지 않는다
 });
 
-// sunk = 살과 옷이 눌리는 거리(옷에도 쓴다. clothes/cloth-shader.js), brushed = 털 한 올이 살 쪽으로 눕고 손이 가는 쪽으로 쓸리는 것
+// sunk = 살과 옷이 눌리는 거리(옷에도 쓴다. clothes/cloth-shader.js), brushed = 털 한 올이 살 쪽으로 눕고 손이 가는 쪽으로 쓸리는 것.
+// 짧은 털도 움푹 들어간 살에 묻혀 맨살이 드러나지 않게 살짝 띄운다
 export const TOUCH_GLSL = /* glsl */ `
 uniform vec4 uTouch[${SPOTS}], uInto[${SPOTS}]; uniform vec3 uRub[${SPOTS}]; uniform float uHeld; uniform vec4 uEyes[2];
 float near(int i, vec3 p) { vec3 d = p - uTouch[i].xyz; float k = exp(-dot(d, d) / (uInto[i].w * uInto[i].w)) * uTouch[i].w; for (int e = 0; e < 2; e++) k *= smoothstep(1.3, 3.2, distance(p, uEyes[e].xyz) / max(uEyes[e].w, 1e-5)); return k; }
@@ -27,8 +28,8 @@ vec3 brushed(vec3 r, vec3 o, out float dark, out vec3 slope) {
   dark = 0.; slope = vec3(0.);
   for (int i = 0; i < ${SPOTS}; i++) if (uTouch[i].w > 0.) {
     float k = near(i, r), size = length(o); if (k < .01 || size < 1e-6) continue; vec3 away = r - uTouch[i].xyz; away -= uInto[i].xyz * dot(away, uInto[i].xyz);
-    vec3 low = o - uInto[i].xyz * dot(o, uInto[i].xyz) * .86 + (uRub[i] * .85 + away / uInto[i].w * .55) * size; low *= size / max(length(low), 1e-6);
-    float on = min(1., k * 1.35); o = mix(o, low, on); dark = max(dark, min(1., k * 1.7)); slope -= away / uInto[i].w * k * 1.8;
+    vec3 low = o - uInto[i].xyz * (dot(o, uInto[i].xyz) + size * .3) + (uRub[i] * .7 + away / uInto[i].w * .12) * size; low *= size / max(length(low), 1e-6);
+    float on = min(1., k * 1.35); o = mix(o, low, on) - uInto[i].xyz * uInto[i].w * .06 * on; dark = max(dark, min(1., k * 1.7)); slope -= away / uInto[i].w * k * 1.8;
   }
   return o;
 }`;

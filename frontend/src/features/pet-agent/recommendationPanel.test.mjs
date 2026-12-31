@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bagGroups, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction, nextBagView } from "./recommendationPanel.ts";
+import { bagGroups, checkHint, restoredPanel, nextPanel, mentionsProduct, cardReasons, cardSummary, exclusionReason, needsPetAllergy, nextAction, nextBagView } from "./recommendationPanel.ts";
 
 test("새 응답에만 이동하고 대기 중 직접 고른 탭과 취소 전 위치를 지킨다", () => {
   const rows = [{ key: "coat" }, { key: "food" }];
@@ -52,6 +52,27 @@ test("재조회 시 일반 선택과 해제를 복원하고 재판정된 부적�
   assert.deepEqual(restoredPanel(chat).table[1].selectedIds, ["a"]);
 });
 
+test("교체 상태 없음과 미검증 응답을 구분하고, 최신 교체 조건과 일반 품목을 함께 반영한다", () => {
+  const identity = { petId: "pet", sessionId: "session" };
+  const regular = { key: "food", selectedIds: ["food"], cards: [{ productId: "food", bucket: "recommended" }] };
+  const stock = { key: "stock", cards: [{ productId: "alternative", price: 28000, bucket: "recommended" }] };
+  const replacement = { unitPrice: 28000, offerRevision: "rev" };
+  const old = restoredPanel({ ...identity, table: [stock, regular], replacement, messages: [] });
+  assert.equal(old.replacement, replacement);
+  const unchanged = { ...identity, status: "clarification", table: [], reply: "설명", result: null };
+  assert.equal(nextPanel(old, unchanged), old);
+  const checked = nextPanel(old, { ...unchanged, replacement: null, replacementUnavailable: true });
+  assert.deepEqual(checked.table, [regular]);
+  assert.equal(checked.replacement, null);
+  assert.equal(nextPanel(old, { ...unchanged, petId: "other" }), null);
+
+  const newStock = { ...stock, cards: [{ ...stock.cards[0], price: 30000 }] };
+  const changed = nextPanel(old, { ...unchanged, table: [newStock, regular], replacement: null, replacementUnavailable: true });
+  assert.equal(changed.table[0].cards[0].price, 30000);
+  assert.equal(changed.replacement, null);
+  const approved = { approved: true, approvalId: "applied" };
+  assert.equal(restoredPanel({ ...identity, table: [], replacement: approved, messages: [] }).replacement, approved);
+});
 test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부를 판별한다", () => {
   const chicken = { productId: "a", allergy: { status: "has", matchedIngredients: ["닭"] } };
   const other = { productId: "b", allergy: { status: "not_applicable" }, isSoldOut: true };
@@ -64,6 +85,16 @@ test("품절 교체 후보를 빼고 일반 목록의 알레르기 제외 여부
   assert.equal(stock.hasAllergyExclusion, false);
   assert.deepEqual(stock.excluded, [other]);
   assert.equal(bagGroups(null).hasAllergyExclusion, false);
+});
+
+test("확인이 필요한 묶음은 확인할 내용을 한 줄로 알린다", () => {
+  const item = (size, allergy) => ({ size: { status: size }, allergy: { status: allergy } });
+  const coat = item("unknown", "not_applicable");
+  const treat = item("not_applicable", "unknown");
+  assert.equal(checkHint([coat]), "사이즈를 확인해 주세요");
+  assert.equal(checkHint([treat]), "원료를 확인해 주세요");
+  assert.equal(checkHint([treat, coat]), "사이즈나 원료를 확인해 주세요");
+  assert.equal(checkHint([item("fit", "safe")]), "상세 정보를 확인해 주세요");
 });
 
 test("품절이어도 제외 원료가 우선이고 추천 불가 안내는 화면에서 정한다", () => {

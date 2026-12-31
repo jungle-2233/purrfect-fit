@@ -15,7 +15,13 @@
   - 방향마다 한 장입니다. 같은 방향에 다시 올리면 바뀝니다.
   - 강아지를 조회하면 `images: [{ angle, imageUrl }]`이 함께 옵니다. 사진이 없으면 빈 목록입니다.
   - JPG, PNG, WebP만 15MB까지 받습니다. 확장자가 아니라 파일 내용으로 확인합니다.
-- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 정면 사진 주소인 `photoUrl`만 더 있습니다. 화면은 새로 고른 방향만 올리고 지운 방향만 지웁니다. 3D 정보는 아직 그 브라우저에만 강아지별로 저장합니다.
+- 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 정면 사진 주소인 `photoUrl`만 더 있습니다. 화면은 새로 고른 방향만 올리고 지운 방향만 지웁니다. 3D 정보 중 사진으로 만든 3D의 번호는 아래 API로 서버에 저장하고, 비슷한 강아지를 고른 결과(`base_model`, `look`)는 아직 그 브라우저에만 강아지별로 저장합니다.
+- 사진으로 만든 3D의 번호 (`pet_models.custom_model_id`, `photo_key`, #565)
+  - `GET /api/pets/{petId}/custom-model`은 `{ "customModelId", "photoKey" }`를 줍니다. 저장한 것이 없거나 그 뒤에 사진이 바뀌었으면 둘 다 `null`입니다.
+  - `PUT /api/pets/{petId}/custom-model`에 같은 모양으로 보내 저장합니다. 화면이 3D가 다 만들어진 뒤에 부릅니다. `photoKey`가 지금 사진과 다르면 409입니다. 남의 강아지는 둘 다 404입니다.
+  - 번호를 알면 누구나 3D 파일을 받을 수 있습니다. 다른 보호자에게 줄 때는 봐도 되는 사람인지 먼저 확인하고 `app.pet_models.service.custom_model_ids`로 읽습니다.
+  - `photoKey`는 사진의 방향과 파일 경로로 계산합니다. 화면(`petModel.ts`의 `photoKeyOf`)과 백엔드(`pet_models/photo_key.py`)를 함께 고칩니다.
+- 산책 성향(`walk_greeting`, `walk_bite`, `walk_pace`, `walk_minutes`)은 [산책 모임](walk.md) API로 주고받습니다. 강아지 API에는 넣지 않습니다.
 - 견종을 화면에 보여 줄 때는 `frontend/src/entities/pet/breeds.ts`의 이름을 씁니다. `seed.py`의 `BREED`를 고치면 이 파일도 똑같이 고칩니다.
 - 화면은 고친 칸만 PATCH로 보냅니다. 알레르기는 저장하기 직전에 다시 읽어, 그 사이 다른 곳에서 더한 원료를 지우지 않습니다.
 - 알레르기 저장 규칙

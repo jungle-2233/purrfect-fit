@@ -435,7 +435,7 @@ def solid(kk):
 
 def black_fur(at, up, collar, light, torso):
     """사진 속 검은 칸(자리 at)이 그늘이 아니라 검은 털인 정도(0~1). 빛은 위에서 와서 등처럼 위를 보는 자리(up)에는
-    그늘이 안 진다. 거기까지 이어진 덩어리는 털로 본다.
+    그늘이 안 진다. 거기까지 이어진 덩어리는 털로 본다. 어느 부위든 흰 털의 1%쯤으로 새까만 큰 덩어리도 그늘일 수 없어 털이다.
     색기 없이 검은 옆구리(torso)의 큰 무늬는 등까지 안 이어져도, 흰 털에 견준 밝기(light)가 그늘로는 안 나올 만큼 검으면 털이다. 목줄 바로 옆(collar)의 작은 덩어리는 덜 지워진 목줄이다"""
     d = np.abs(at[:, None] - at[None]).max(-1)
     of = connected_components(d < 1.5 * d[d > 0].min())[1]
@@ -445,6 +445,8 @@ def black_fur(at, up, collar, light, torso):
         fur[z] = (
             max(
                 step(0.15, 0.35, np.float32(up[z].mean())),
+                step(0.018, 0.010, np.float32(np.median(light[z])))
+                * step(12, 24, np.float32(z.sum())),
                 step(0.040, 0.028, np.float32(np.median(light[z])))
                 * step(0.6, 0.8, np.float32(torso[z].mean()))
                 * step(8, 20, np.float32(z.sum())),

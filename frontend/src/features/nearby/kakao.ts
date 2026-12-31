@@ -1,14 +1,16 @@
 import type { MapSdk } from "@/lib/kakaoMaps";
-import { pinGroups, type Place } from "./places";
+import { pinGroups, type PlaceInfo, type Point } from "./places";
 
 export function mountMap(
   sdk: MapSdk,
   container: HTMLElement,
-  places: Place[],
+  center: Point,
+  places: PlaceInfo[],
   onSelect: (index: number) => void,
 ) {
   const points = places.map((p) => new sdk.LatLng(p.latitude, p.longitude));
-  const map = new sdk.Map(container, { center: points[0], level: 4 });
+  const origin = new sdk.LatLng(center.latitude, center.longitude);
+  const map = new sdk.Map(container, { center: origin, level: 7 });
   map.addControl(new sdk.ZoomControl(), sdk.ControlPosition.RIGHT);
   const bounds = new sdk.LatLngBounds();
   const pins = pinGroups(places).map((indices) => {
@@ -30,22 +32,23 @@ export function mountMap(
     return { buttons, overlay };
   });
 
-  let focused = false;
   const fit = () => {
-    if (pins.length === 1) {
+    if (pins.length === 0) {
+      map.setLevel(7);
+      map.setCenter(origin);
+    } else if (pins.length === 1) {
       map.setLevel(4);
       map.setCenter(points[0]);
     } else map.setBounds(bounds, 54, 55, 40, 36);
   };
-  fit();
   const observer = new ResizeObserver(() => {
     const center = map.getCenter();
     map.relayout();
-    if (focused) map.setCenter(center);
-    else fit();
+    map.setCenter(center);
   });
   observer.observe(container);
   return {
+    fit,
     select(index: number | null) {
       pins.forEach(({ buttons, overlay }) => {
         for (const pin of buttons) {
@@ -53,8 +56,7 @@ export function mountMap(
         }
         overlay.setZIndex(buttons.some((pin) => pin.index === index) ? 10 : 1);
       });
-      focused = index !== null;
-      if (index === null) return fit();
+      if (index === null) return;
       if (map.getLevel() > 3) map.setLevel(3);
       map.setCenter(points[index]);
     },
