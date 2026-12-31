@@ -221,6 +221,36 @@ def booking(client, db, request):
     return create
 
 
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_seller_history(client, db, kind):
+    body = setup_request(client, db, kind, "manual")
+    store_id, headers = seller_headers(db)
+    db.get(Place, UUID(body["placeId"])).store_id = store_id
+    db.commit()
+    receipt = client.post("/api/reservations", json=body).json()
+    url = "/api/seller/reservations"
+    detail = f"{url}/{receipt['reservationId']}"
+    _, other = seller_headers(db)
+    assert client.get(url, headers=other).json() == []
+    assert client.get(detail, headers=other).status_code == 404
+    response = client.get(url, headers=headers)
+    assert response.headers["cache-control"] == "no-store"
+    (summary,) = response.json()
+    assert summary["reservationId"] == receipt["reservationId"]
+    assert summary["approvalExpiresAt"] == receipt["approvalExpiresAt"]
+    assert summary["canCancel"] is False
+    data = client.get(detail, headers=headers).json()
+    assert data["quoteSnapshot"]["serviceName"] == summary["serviceName"]
+    assert "userId" not in data
+    row = db.get(Reservation, UUID(receipt["reservationId"]))
+    row.approval_expires_at = datetime.now(KST) - timedelta(seconds=1)
+    db.commit()
+    assert client.get(url, headers=headers).json()[0]["status"] == "canceled"
+    assert client.get(detail, headers=headers).json()["cancellationReason"] == "approval_timeout"
+    db.refresh(row)
+    assert row.status == "pending"
+
+
 def test_seller_accept_and_cancel(client, db, booking):
     patch, row, body = booking()
     _, other = seller_headers(db)

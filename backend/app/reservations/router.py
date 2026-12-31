@@ -57,6 +57,22 @@ seller_router = APIRouter(
 )
 
 
+@seller_router.get("")
+def list_seller_reservations(
+    db: DbSession, user: CurrentUserStrict, response: Response
+) -> list[ReservationSummary]:
+    response.headers["Cache-Control"] = "no-store"
+    return history.list_seller_reservations(db, user.user_id)
+
+
+@seller_router.get("/{reservation_id}")
+def get_seller_reservation(
+    reservation_id: UUID, db: DbSession, user: CurrentUserStrict, response: Response
+) -> ReservationDetail:
+    response.headers["Cache-Control"] = "no-store"
+    return history.get_seller_reservation(db, user.user_id, reservation_id)
+
+
 @seller_router.patch("/{reservation_id}/status")
 def change_status(
     reservation_id: UUID, data: SellerStatusUpdate, db: DbSession, user: CurrentUserStrict
