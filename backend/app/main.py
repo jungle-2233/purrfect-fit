@@ -15,6 +15,7 @@ from app.core.db import DbSession, import_models
 from app.core.storage import router as files_router
 from app.notifications.router import router as notifications_router
 from app.orders.router import router as orders_router
+from app.penpals.admin_router import router as penpal_reports_router
 from app.penpals.cleanup import clean as clean_penpals
 from app.penpals.router import router as penpals_router
 from app.pet_changes.router import router as pet_changes_router
@@ -83,6 +84,7 @@ app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(place_favorites_router, prefix="/api")
 app.include_router(penpals_router, prefix="/api")
+app.include_router(penpal_reports_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
 app.include_router(hospitals_router, prefix="/api")
 app.include_router(products_router, prefix="/api")

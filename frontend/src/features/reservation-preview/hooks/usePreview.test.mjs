@@ -12,6 +12,9 @@ registerHooks({
     if (Object.hasOwn(mocks, name)) {
       return { url: "data:text/javascript," + encodeURIComponent(mocks[name]), shortCircuit: true };
     }
+    if (name === "@/entities/place-review/previewStorage") {
+      return next("../../../entities/place-review/previewStorage.ts", context);
+    }
     return next(name === "../scenarios" ? "../scenarios.ts" : name, context);
   },
 });
@@ -92,4 +95,13 @@ test("손상된 값은 초기화하고 저장소 접근이 회복되면 경고�
   localStorage.getItem = get;
   window.dispatchEvent(new Event("pageshow"));
   assert.equal(render().warning, false);
+});
+
+test("예약의 작성 완료 표시는 유효한 후기만 반영한다", () => {
+  const row = { kind: "hotel", date: "2026.12.31", rating: 4, body: "잘 쉬었어요" };
+  for (const change of [{}, { body: " " }, { rating: 4.5 }, { date: "2026-12-31" }, { kind: "grooming" }]) {
+    storage.set("h", JSON.stringify({ ...row, ...change }));
+    window.dispatchEvent(new Event("storage"));
+    assert.equal(render("hotel").reviewed, Object.keys(change).length === 0);
+  }
 });

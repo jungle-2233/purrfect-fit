@@ -1,4 +1,5 @@
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -48,6 +49,9 @@ class Settings(BaseSettings):
     # 많은 사람이 잠깐 써 볼 때 켠다. 첫 편지의 하루 한 통 제한이 없어지고,
     # 새 상대가 없으면 답장이 없었던 상대도 30일 전에 다시 나온다
     penpal_trial: bool = False
+
+    # 신고를 확인할 수 있는 관리자의 회원 번호. 비어 있으면 아무도 들어가지 못한다
+    admin_user_ids: list[UUID] = []
 
     current_terms_version: str = "2026-12-01"
     current_privacy_version: str = "2026-12-01"

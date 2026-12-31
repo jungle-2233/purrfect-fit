@@ -185,21 +185,27 @@ def _status_result(row: Reservation) -> SellerStatusRead:
     )
 
 
-def change_status(
-    db: Session, user_id: UUID, reservation_id: UUID, data: SellerStatusUpdate
-) -> SellerStatusRead:
-    # 신청과 같은 업체 행, 보호자 취소와 같은 예약 행을 잠근 뒤 기한을 검사한다.
-    row = db.scalar(
+def seller_reservations(user_id: UUID):
+    return (
         select(Reservation)
         .join(PlaceService, PlaceService.id == Reservation.service_id)
         .join(Place, Place.id == PlaceService.place_id)
         .join(SellerStore, SellerStore.id == Place.store_id)
         .where(
-            Reservation.id == reservation_id,
             SellerStore.user_id == user_id,
             Place.is_demo.is_(True),
             ~Place.categories.contains(["hospital"]),
         )
+    )
+
+
+def change_status(
+    db: Session, user_id: UUID, reservation_id: UUID, data: SellerStatusUpdate
+) -> SellerStatusRead:
+    # 신청과 같은 업체 행, 보호자 취소와 같은 예약 행을 잠근 뒤 기한을 검사한다.
+    row = db.scalar(
+        seller_reservations(user_id)
+        .where(Reservation.id == reservation_id)
         .with_for_update(of=(Place, Reservation))
         .execution_options(populate_existing=True)
     )

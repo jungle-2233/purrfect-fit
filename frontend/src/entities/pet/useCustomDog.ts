@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { watchCustomDog } from "./customDog";
+import type { DogLine } from "./dogLine";
 import { imagesOf } from "./images";
 import { photoKeyOf } from "./petModel";
 import type { DogProfile } from "./types";
@@ -14,6 +15,7 @@ export function useCustomDog(dog: DogProfile | null, tries: number) {
   const [made, setMade] = useState<{ key: string; baseUrl: string; isOld: boolean } | null>(null);
   const [waitingKey, setWaitingKey] = useState<string | null>(null);
   const [endedTry, setEndedTry] = useState<string | null>(null);
+  const [place, setPlace] = useState<{ key: string; line: DogLine | null } | null>(null);
   const images = dog ? imagesOf(dog) : [];
   const photoKey = dog ? photoKeyOf(images) : null;
   const key = dog ? `${dog.petId}:${photoKey}` : null;
@@ -24,7 +26,7 @@ export function useCustomDog(dog: DogProfile | null, tries: number) {
   useEffect(() => {
     if (!dog || key === null || isLatest) return;
     const wait = () => setWaitingKey(key);
-    const stop = watchCustomDog(dog, (baseUrl, isOld) => setMade({ key, baseUrl, isOld }), wait, () => setEndedTry(thisTry));
+    const stop = watchCustomDog(dog, (baseUrl, isOld) => setMade({ key, baseUrl, isOld }), wait, () => setEndedTry(thisTry), (line) => setPlace({ key, line }));
     const timer = setTimeout(wait, CHECK_MS);
     return () => {
       clearTimeout(timer);
@@ -40,5 +42,7 @@ export function useCustomDog(dog: DogProfile | null, tries: number) {
     isOpening,
     /** 아직 보여줄 3D가 없고 만들어지기를 기다리는 중. 만들지 못하게 되면 false가 된다. */
     isMaking: images.length > 0 && !isMade && !isOpening && endedTry !== thisTry,
+    /** 만드는 줄에서 기다리는 중이면 자리. 만들고 있거나 아직 모르면 null이다. */
+    line: place?.key === key ? place.line : null,
   };
 }

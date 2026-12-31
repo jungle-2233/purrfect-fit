@@ -84,6 +84,7 @@ class ThreadRead(ApiModel):
 
 class PenpalState(ApiModel):
     is_on: bool
+    is_suspended: bool  # 관리자가 정지했다. 하던 펜팔만 이어 갈 수 있다
     drawn: DrawnRead | None
     redraws_left: int
     reply_limit_minutes: int
@@ -96,6 +97,42 @@ class LetterRead(ApiModel):
     is_mine: bool
     body: str
     created_at: datetime
+
+
+class ReportSummary(ApiModel):
+    """관리자가 보는 신고 한 줄. 이메일과 표시 이름은 넣지 않는다."""
+
+    report_id: UUID
+    status: Literal["received", "handled"]
+    reason: str
+    detail: str | None
+    created_at: datetime
+    reported_dog_name: str | None  # 강아지를 지웠으면 null
+    report_count: int  # 이 신고를 넣어 지금까지 신고당한 횟수
+    is_suspended: bool
+
+
+class ReportList(ApiModel):
+    items: list[ReportSummary]
+    page: int
+    has_more: bool
+
+
+class ReportedLetter(ApiModel):
+    letter_id: UUID
+    is_reported: bool  # 신고당한 사람이 쓴 편지인지
+    body: str
+    created_at: datetime
+
+
+class ReportDetail(ReportSummary):
+    reporter_dog_name: str | None
+    handled_at: datetime | None
+    letters: list[ReportedLetter]
+
+
+class HandleInput(ApiModel):
+    is_suspended: bool | None = None  # 비우면 정지 상태를 바꾸지 않는다
 
 
 class UnreadRead(ApiModel):

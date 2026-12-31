@@ -6,6 +6,7 @@ import logging
 
 import numpy as np
 
+from . import fast
 from .like_photo import (
     HIDDEN,
     KEY,
@@ -40,7 +41,7 @@ def around(close, value, weight, wide, k=24):
     fade = np.exp(-((far / wide) ** 2))
     share = fade * weight[near]
     total = share.sum(1)
-    mean = np.einsum("ij,ijc->ic", share, value[near]) / np.maximum(total, 1e-6)[:, None]
+    mean = fast.blend(value, near, share) / np.maximum(total, 1e-6)[:, None]
     return mean, total / np.maximum(fade.sum(1), 1e-6)
 
 

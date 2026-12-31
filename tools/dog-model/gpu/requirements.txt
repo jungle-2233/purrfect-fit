@@ -70,6 +70,8 @@ kernels==0.19.3
     # via transformers
 lazy-loader==0.6
     # via scikit-image
+llvmlite==0.50.0
+    # via numba
 markdown-it-py==4.4.0
     # via rich
 markupsafe==3.0.3
@@ -82,11 +84,14 @@ networkx==3.7
     # via
     #   scikit-image
     #   torch
+numba==0.68.1
+    # via dog-look (pyproject.toml)
 numpy==2.5.5
     # via
     #   dog-look (pyproject.toml)
     #   fast-simplification
     #   imageio
+    #   numba
     #   scikit-image
     #   scipy
     #   tifffile

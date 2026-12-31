@@ -59,6 +59,12 @@ test("편지함에는 펜팔마다 지금 할 일을 적는다", () => {
   assert.equal(line({ status: "waiting", isFirstMine: false }), "답장하면 펜팔이 돼요");
 });
 
+test("정지된 회원에게는 받은 첫 편지만 답장할 수 없다고 적는다", () => {
+  const line = (thread) => threadText({ ...thread, lastLetter: { isMine: false, isRead: true, createdAt: at(2026, 11, 30, 15) } }, now, true);
+  assert.equal(line({ status: "waiting", isFirstMine: false }), "지금은 답장할 수 없어요");
+  assert.equal(line({ status: "active", isFirstMine: true }), "답장을 써 보세요");
+});
+
 test("받은 첫 편지는 답장하기 전까지 펜팔 자리를 쓰지 않는다", () => {
   assert.equal(takesSlot({ status: "waiting", isFirstMine: false }), false);
   assert.equal(takesSlot({ status: "waiting", isFirstMine: true }), true);

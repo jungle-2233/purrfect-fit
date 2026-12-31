@@ -7,9 +7,10 @@ import logging
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
+from . import fast
+from . import ndimage as nd
 from .shape import CORES, PARTS, nearest, step
 from .stand import photo_trunk, side_view, standing, trunk_of
 
@@ -1179,7 +1180,7 @@ def fix_colors(full, light, shine, root, normal, zone, photo, white, only, cream
     view = np.clip(normal @ np.array([[0, 1, -1], [-1, 0, 0], [0.15, 0.15, 0.15]]), 0.05, 1).max(1)
     few, far, near, twin = close
     share = np.exp(-((far / 0.010) ** 2)) + 1e-6
-    calm = (made[few][near] * share[..., None]).sum(1) / share.sum(1)[:, None]
+    calm = fast.blend(made[few], near, share) / share.sum(1)[:, None]
     # 얼굴 한쪽에만 있는 어두운 자리가 사진의 그 부위에는 거의 없으면 무늬가 아니라 윤곽 밖의 배경이나 그늘이다. 반대쪽 색으로 바꾼다
     other = calm[few][twin]
     lone = step(14 - 8 * only, 26 - 12 * only, np.float32(other[:, 0] - calm[:, 0])) * (
