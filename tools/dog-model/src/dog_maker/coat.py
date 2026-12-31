@@ -3,7 +3,7 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import shape
+from . import fast, shape
 from .breeds import EAR, MUZZLE, Ctx
 from .shape import CORES, V, fold, grad, halves, length, nrm, step
 from .stopping import check
@@ -87,8 +87,7 @@ def gather(pos, root, nor, sp, k, keep, dens, tv, r):
     cid = c[j]
     same = ((nor * nor[cid]).sum(1) > 0.45) & (np.linalg.norm(root - root[cid], axis=1) < sp * 2.2)
     w = (k * same * r.uniform(0.55, 1, m)).astype(np.float32)[:, None] * tv[None] ** 1.25
-    tgt = pos[cid] + (root[cid] - root)[:, None] * (1 - keep)
-    return pos + (tgt - pos) * w[..., None], cid
+    return fast.pull(pos, root, cid, w, keep), cid
 
 
 def wool(T, own, root, nor, L, eye, tv, dens, r):
