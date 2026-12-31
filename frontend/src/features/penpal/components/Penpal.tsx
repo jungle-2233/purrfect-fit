@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, useState } from "react";
+import { startTransition, useState, type ReactNode } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useDrafts } from "../hooks/useDrafts";
@@ -12,6 +12,7 @@ import type { PenpalDog, PenpalThread } from "../types";
 import { BoxScreen } from "./BoxScreen";
 import { DrawScreen } from "./DrawScreen";
 import { JoinScreen } from "./JoinScreen";
+import { LeaveButton } from "./LeaveButton";
 import { LettersScreen } from "./LettersScreen";
 import { PenpalLayout } from "./PenpalLayout";
 import { WriteScreen } from "./WriteScreen";
@@ -96,20 +97,27 @@ function Flow({ dog }: { dog: DogProfile }) {
         })} />
     );
   }
+  /** 편지함이 비어 있으면 편지함 화면이 없어 여기서 끈다. */
+  const leaveButton = !hasThreads && (
+    <div className="flex flex-col items-start">
+      <p role="alert" className="text-[13px] font-bold text-danger empty:hidden">{error}</p>
+      <LeaveButton isBusy={isBusy} onLeave={() => void leave()} />
+    </div>
+  );
   if (nextFirstLetterAt) {
-    return <Notice title="오늘은 첫 편지를 보냈어요." text="새 첫 편지는 하루에 한 통 보낼 수 있어요. 내일 새 강아지를 만나 보세요." link={hasThreads ? TO_LIST : undefined} />;
+    return <Notice title="오늘은 첫 편지를 보냈어요." text="새 첫 편지는 하루에 한 통 보낼 수 있어요. 내일 새 강아지를 만나 보세요." link={hasThreads ? TO_LIST : undefined}>{leaveButton}</Notice>;
   }
   if (!drawn) {
-    return <Notice title="지금은 만날 친구가 없어요." text="새 친구가 참여하면 만날 수 있어요. 나중에 다시 와 주세요." link={hasThreads ? TO_LIST : undefined} />;
+    return <Notice title="지금은 만날 친구가 없어요." text="새 친구가 참여하면 만날 수 있어요. 나중에 다시 와 주세요." link={hasThreads ? TO_LIST : undefined}>{leaveButton}</Notice>;
   }
   return (
     <DrawScreen myName={dog.name} drawn={drawn} redrawsLeft={redrawsLeft} isBusy={isBusy} error={error} hasThreads={hasThreads}
-      onRedraw={() => void redraw()} onWrite={(question) => setWriting({ dog: drawn.dog, question })} />
+      onRedraw={() => void redraw()} onLeave={() => void leave()} onWrite={(question) => setWriting({ dog: drawn.dog, question })} />
   );
 }
 
 /** 아직 시작할 수 없을 때의 안내 */
-function Notice({ title, text, link }: { title: string; text?: string; link?: { href: string; label: string } }) {
+function Notice({ title, text, link, children }: { title: string; text?: string; link?: { href: string; label: string }; children?: ReactNode }) {
   return (
     <PenpalLayout
       title={title}
@@ -121,6 +129,7 @@ function Notice({ title, text, link }: { title: string; text?: string; link?: { 
               {link.label}
             </Link>
           )}
+          {children}
         </>
       }
     />
