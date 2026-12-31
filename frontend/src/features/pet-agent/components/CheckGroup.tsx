@@ -11,6 +11,8 @@ interface CheckGroupProps {
   startsOpen: boolean;
   pickedCount: number;
   notice?: React.ReactNode;
+  /** 접혀 있어 notice가 안 보이는 동안 제목 아래에 대신 보여 줄 짧은 말 */
+  shortNotice?: string;
   children: (item: ShoppingProduct) => React.ReactNode;
 }
 
@@ -23,7 +25,7 @@ function Chevron({ className }: { className: string }) {
 }
 
 /** 확인이 필요한 상품을 추천 상품과 섞이지 않게 한 묶음으로 접어 둔다. */
-export function CheckGroup({ items, startsOpen, pickedCount, notice, children }: CheckGroupProps) {
+export function CheckGroup({ items, startsOpen, pickedCount, notice, shortNotice, children }: CheckGroupProps) {
   const rest = items.slice(FIRST_COUNT);
   const focus = "cursor-pointer list-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden";
   return (
@@ -33,6 +35,7 @@ export function CheckGroup({ items, startsOpen, pickedCount, notice, children }:
         <div className="min-w-0 flex-1 space-y-0.5">
           <h3 className="text-[15px] font-bold text-warn">확인이 필요한 상품 {items.length}</h3>
           <p className="text-[13px] text-foreground-muted">{checkHint(items)}{pickedCount > 0 && ` · ${pickedCount}개 고름`}</p>
+          {notice && shortNotice && <p className="text-[13px] font-bold text-warn group-open/check:hidden">{shortNotice}</p>}
         </div>
         <div aria-hidden className="flex shrink-0 -space-x-3.5 group-open/check:hidden">
           {items.slice(0, FIRST_COUNT).map(item => (

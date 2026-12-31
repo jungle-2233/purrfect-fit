@@ -272,7 +272,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
         {needsCheck.length > 0 && (
           <CheckGroup items={needsCheck} startsOpen={!recommended.length}
             pickedCount={needsCheck.filter(({ productId }) => ids.includes(productId)).length}
-            notice={!stock?.cards.some(needsPetAllergy) && needsCheck.some(needsPetAllergy) && allergyNotice}>
+            notice={!stock?.cards.some(needsPetAllergy) && needsCheck.some(needsPetAllergy) && allergyNotice}
+            shortNotice={isAllergyRegistered ? "다시 추천받을 수 있어요" : "알레르기 등록이 필요해요"}>
             {(item) => optionRow(item, true)}
           </CheckGroup>
         )}
