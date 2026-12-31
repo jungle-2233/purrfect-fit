@@ -10,7 +10,6 @@ import { useNearbyCenter } from "../hooks/useNearbyCenter";
 import { LocationSearch } from "./LocationSearch";
 import { useNearbyHistory } from "./NearbyHistory";
 import { MapPanel } from "./MapPanel";
-import "./pins.css";
 
 const options = categories.map((value) => ({ value, label: categoryLabels[value] }));
 
@@ -40,7 +39,7 @@ export function Nearby() {
             onClick={() => { void locate(); }}>{locating ? "위치 확인 중" : "내 위치"}</button>
           {searchOpen && <LocationSearch onChoose={(point) => { choose(point); setSearchOpen(false); }} />}
         </div>
-        <div className="w-full md:w-96">
+        <div className="nearby-categories w-full md:w-[440px]">
           <SegmentedControl name="category" label="업종 선택" options={options} value={category} onChange={setCategory} />
         </div>
       </div>
@@ -113,7 +112,7 @@ function Results({ path, center, category, initial, remember }: ResultsProps) {
   return (
     <div className="grid gap-3 md:h-[clamp(480px,calc(100dvh-245px),820px)] md:grid-cols-[minmax(300px,36%)_1fr] md:gap-5">
       {status === "ready" ? (
-        <MapPanel center={center} places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
+        <MapPanel category={category} center={center} places={places} selected={selected} onSelect={selectPin} onReset={() => setSelected(null)} />
       ) : (
         <div className="grid min-h-56 place-content-center gap-3 rounded-3xl bg-surface p-5 text-center">
           <p role="status">{status === "loading" ? "업체를 불러오고 있어요" :
