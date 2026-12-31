@@ -28,12 +28,17 @@ def _side(b):
     return Image.fromarray(image), mask, box
 
 
-def fix_ratios(job, look, b):
+def measured(photos):
+    """사진마다 잰 비율의 가운데 값. 눕거나, 앉거나, 위에서 찍은 사진은 다리가 0에 가깝게 재진다. 서 있는 사진이 있으면 그것만 본다"""
     seen = {}
-    for photo in job.read["photos"].values():
+    for photo in [p for p in photos if p["standing"] and p["ratio"]] or photos:
         for name, value in photo["ratio"].items():
             seen.setdefault(name, []).append(value)
-    seen = {name: float(np.median(values)) for name, values in seen.items()}
+    return {name: float(np.median(values)) for name, values in seen.items()}
+
+
+def fix_ratios(job, look, b):
+    seen = measured(job.read["photos"].values())
     if not any(name in seen for name in LIMITS):
         return b
     try:

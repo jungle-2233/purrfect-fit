@@ -21,6 +21,7 @@ N = dict(
     wr=0.0,
     fl=0.0,
     pad=0.0,  # 윗입술이 코 밑으로 두툼하게 내려온 길이
+    mh=1.0,  # 코에서 윗입술이 갈라지는 곳까지의 거리(불독이 1)
     lam=0.0,  # 불독처럼 코 밑에서 갈라져 양옆으로 처진 입인 정도(0~1)
 )
 F = {  # 얼굴 틀
@@ -346,7 +347,7 @@ E(
     "cobby",
     "smooth",
     (37, 50, 27, 7.5),
-    dict(wr=1.0, er=0.0112, pad=0.015, fl=0.009, lam=1.0),
+    dict(wr=1.0, er=0.0112, pad=0.004, mh=0.65, fl=0.009, lam=1.0),
     dict(len=0.036),
     dict(legs=0.72, bone=1.24, chest=1.1),
 )
@@ -1711,6 +1712,16 @@ DARK_BACK = {
     "papillon",
     "japanese chin",
     "boston terrier",
+} & set(T)
+# 코가 갈색이나 분홍인 품종: 코의 붉은 기운이 조명 탓이 아니다
+BROWN_NOSED = {
+    "vizsla",
+    "weimaraner",
+    "dogue de bordeaux",
+    "chesapeake bay retriever",
+    "pharaoh hound",
+    "ibizan hound",
+    "sussex spaniel",
 } & set(T)
 # 하늘색 눈이 나오는 품종. 다른 품종에서 푸르게 읽힌 눈은 비친 하늘이거나 눈을 덮은 흰 털이다
 BLUE_EYED = {

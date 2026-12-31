@@ -39,8 +39,16 @@ class Mouth(unittest.TestCase):
                 line = [lip(dog, x) for x in np.linspace(0.004, 0.62 * width, 8)]
                 self.assertTrue(np.all(np.diff(line) < 0))
                 lowest = min(lip(dog, x) for x in np.linspace(0.004, 0.9 * width, 20))
-                self.assertGreater(line[0] - lowest, 0.009)
+                self.assertGreater(line[0] - lowest, 0.009 * dog.P.get("mh", 1.0))
                 self.assertLess(dog.P["nz"] - apex, 0.030)
+
+    def test_a_pugs_muzzle_is_shorter_than_a_bulldogs(self):
+        """퍼그의 윗입술은 불독처럼 길게 처지지 않는다"""
+        drop = {}
+        for name in ("pug", "English bulldog"):
+            dog = load(name)
+            drop[name] = dog.P["nz"] - min(lip(dog, x) for x in np.linspace(0.004, 0.02, 20))
+        self.assertLess(drop["pug"], 0.85 * drop["English bulldog"])
 
     def test_folds_beside_a_bulldog_nose_only(self):
         for name in (*BULLDOGS, "labrador retriever", "great dane"):

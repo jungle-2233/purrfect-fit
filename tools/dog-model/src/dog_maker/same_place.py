@@ -10,6 +10,7 @@ from . import fast
 from .like_photo import (
     HIDDEN,
     KEY,
+    burnt,
     fur_only,
     hair_color,
     lab,
@@ -131,12 +132,15 @@ def match(
     low = np.zeros(len(few), bool)
     if masked > 0.3 and eye is not None:
         low = (here[few, 1] < eye[1] - 0.004) & (here[few, 2] < eye[2] - 0.004)
+    warm = solid * (1 - white)  # 흰 털이 없는 한 가지 색 강아지인 정도
     gaps, sure, rise, whole = [], [], [], []
     for color, weight, facing in photos:
         w = weight[at][few]
         if w.sum() < 150:
             continue
-        shown, much = around(close_few, fur_only(lab(color[at][few])), w, WIDE)
+        light_ = color[at][few]
+        shown = burnt(light_, fur_only(lab(light_), warm), w, warm)
+        shown, much = around(close_few, shown, w, WIDE)
         w = w * much
         gap = shown - calm
         # 거의 다 흰 얼굴이 사진 한 장에서만 온통 어두우면 창문을 등지고 찍은 것이다
@@ -270,7 +274,9 @@ def match(
         even *= np.maximum(same_fur(now, goal), pure)[:, None]
         move += solid * around(close, even, ones, WIDE)[0]
     fix = np.flatnonzero(np.abs(move).max(1) > 0.5)
-    goal = fur_only(np.clip(made + move, [HIDDEN + 1, -128, -128], [98 + HIDDEN, 127, 127])[fix])
+    goal = fur_only(
+        np.clip(made + move, [HIDDEN + 1, -128, -128], [98 + HIDDEN, 127, 127])[fix], warm
+    )
     goal = not_red(goal)
     out = full.copy()
     out[at[fix]] = np.clip(
