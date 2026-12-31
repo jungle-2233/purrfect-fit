@@ -27,7 +27,7 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
   const policy = place.cancelPolicy ?? null;
   const canContinue = (!requirements.length || requirementsRead) && (!policy || policyRead);
   const hotel = "checkInDate" in request;
-  const title = receipt ? (receipt.status === "confirmed" ? "예약이 확정됐어요" : "예약 신청을 접수했어요") :
+  const title = receipt && place.trialAvailable ? "체험 예약이 확정됐어요" : receipt ? (receipt.status === "confirmed" ? "예약이 확정됐어요" : "예약 신청을 접수했어요") :
     application ? "예약 신청 내용 확인" : "이용 조건과 취소 규정";
 
   return (
@@ -35,6 +35,7 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
       <h2 ref={heading} tabIndex={-1} className="text-lg font-bold">
         {title}
       </h2>
+      {place.trialAvailable && <p className="font-bold text-brand">체험용 예약입니다. 실제 업체에 전달되지 않습니다.</p>}
       <dl className="grid gap-2 rounded-xl bg-surface-muted p-4 text-sm">
         <ReviewRow label="업체" value={place.name} />
         <ReviewRow label="반려견" value={petName} />
@@ -84,7 +85,7 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
               cancelPolicyAccepted: policyRead,
               ...(hotel && { checkInTime: place.checkInTime, checkOutTime: place.checkOutTime }),
             })}>
-            {pending ? "예약 신청 중…" : "예약 신청하기"}
+            {pending ? "예약 신청 중…" : place.trialAvailable ? "체험 예약 신청하기" : "예약 신청하기"}
           </button>
           <div className="flex flex-wrap justify-between gap-3 text-sm font-bold text-brand">
             <button type="button" disabled={pending} onClick={() => setApplication(false)} className="min-h-11 underline underline-offset-4 disabled:opacity-60">동의 내용 다시 보기</button>

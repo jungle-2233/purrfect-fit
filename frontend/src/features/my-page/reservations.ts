@@ -18,6 +18,7 @@ export type ReservationSummary = {
 
 export type ReservationHistory = ReservationSummary & {
   quoteSnapshot: {
+    isTrial?: boolean;
     basePrice: number | null;
     durationMinutes: number | null;
     nights: number | null;
