@@ -387,6 +387,20 @@ test("전에 만든 3D를 보여주는 동안 줄이 꽉 찼으면 그 파일을
   stop();
 });
 
+test("사진을 보내는 데 오래 걸려 끊겼으면 실패로 끝내지 않고 다시 맡긴다", async () => {
+  const answer = globalThis.fetch;
+  let isSlow = true;
+  globalThis.fetch = async (url, options = {}) => {
+    if (options.method !== "POST" || !isSlow) return answer(url, options);
+    isSlow = false;
+    throw new DOMException("늦음", "TimeoutError");
+  };
+  const ready = [];
+  watchCustomDog(dogOf(), (url) => ready.push(url), () => {}, () => {});
+  await pass(9);
+  assert.deepEqual(ready, ["/api/dog-maker/dogs/abc/"]);
+});
+
 test("줄이 꽉 찼으면(503) 조금 뒤에 다시 맡긴다", async () => {
   const ready = [];
   server.post = [503, {}];

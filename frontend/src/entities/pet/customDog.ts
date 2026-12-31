@@ -1,3 +1,4 @@
+import { fetchOrBusy, untilTaken } from "./busy";
 import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog } from "./customDogStore";
 import { askAgainMs, type DogLine } from "./dogLine";
 import { imagesOf, isFrontMissing } from "./images";
@@ -16,14 +17,8 @@ import { isDataUrl, toOriginals } from "./uploadedPhotos";
 /** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
 type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; step?: string | null; failureReason?: string | null } & Partial<DogLine>;
 
-/** 만드는 줄이 꽉 찼다. 조금 뒤에 다시 맡기면 된다. */
-class BusyError extends Error {}
-
 export const MAKER_URL = "/api/dog-maker";
 const DOGS_URL = `${MAKER_URL}/dogs`;
-const SEND_AGAIN_MS = 5_000; // 줄이 꽉 찼을 때 다시 맡기기까지. 사진을 통째로 다시 보내는 일이라 거절될 때마다 두 배로 늘린다
-const MAX_SEND_AGAIN_MS = 60_000;
-const MAX_SENDS = 60; // 약 1시간. 이만큼 맡겨도 자리가 없으면 다음에 화면을 열 때 다시 맡긴다
 const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
 const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
@@ -57,7 +52,7 @@ async function send(
   signal = AbortSignal.timeout(SEND_TIMEOUT_MS),
 ): Promise<string | null> {
   const photos = await toDataUrls(toOriginals(images));
-  const response = await fetch(DOGS_URL, {
+  const response = await fetchOrBusy(DOGS_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -68,7 +63,6 @@ async function send(
     signal,
   });
   if (response.status === 422) return null;
-  if (response.status === 503) throw new BusyError("3D를 만들려는 사람이 많아요.");
   if (!response.ok) throw new Error(`3D 만들기를 맡기지 못했어요. (${response.status})`);
   return ((await response.json()) as { id: string }).id;
 }
@@ -293,21 +287,8 @@ export function watchCustomDog(
     }
   }
 
-  async function runUntilTaken() {
-    let again = SEND_AGAIN_MS;
-    for (let sends = 1; !isStopped; sends++) {
-      try {
-        return await run();
-      } catch (error) {
-        if (!(error instanceof BusyError) || sends >= MAX_SENDS) throw error;
-        await waitToAsk(again);
-        again = Math.min(again * 2, MAX_SEND_AGAIN_MS);
-      }
-    }
-  }
-
   if (imagesOf(dog).length > 0) {
-    runUntilTaken()
+    untilTaken(run, () => isStopped)
       .catch((error: unknown) => console.warn("비슷한 강아지를 그대로 보여줘요.", error))
       .then(() => {
         if (!isStopped) onEnd();

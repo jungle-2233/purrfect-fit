@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchDogSticker } from "./dogSticker";
+import { watchDogSticker } from "./dogSticker";
 import { imagesOf } from "./images";
 import type { DogProfile } from "./types";
 
@@ -9,13 +9,7 @@ export function useDogSticker(dog: DogProfile | null, isNeeded: boolean): string
 
   useEffect(() => {
     if (!dog || !isNeeded) return;
-    let ignore = false;
-    void fetchDogSticker(imagesOf(dog)).then((picture) => {
-      if (!ignore) setMade({ dog, picture });
-    });
-    return () => {
-      ignore = true;
-    };
+    return watchDogSticker(imagesOf(dog), (picture) => setMade({ dog, picture }));
   }, [dog, isNeeded]);
 
   return made !== null && made.dog === dog ? made.picture : undefined;

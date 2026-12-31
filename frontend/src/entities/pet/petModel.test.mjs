@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
-import test, { beforeEach } from "node:test";
+import test, { beforeEach, mock } from "node:test";
 
 // node는 "@/" 주소와 확장자가 없는 주소를 몰라서 바꿔 준다.
 registerHooks({
@@ -105,6 +105,35 @@ test("서버가 꺼져 있으면 실패로 남는다", async () => {
   calls[0].reject(new TypeError("fetch failed"));
   await off;
   assert.deepEqual([saved().status, saved().failureReason, saved().baseModel], ["failed", "unavailable", null]);
+});
+
+test("서버가 바쁘거나(503) 답이 늦으면 실패로 남기지 않고 다시 부탁한다", async () => {
+  const { syncPetModel } = await reload();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = async (ms) => {
+    for (let i = 0; i < 9; i++) await new Promise((resolve) => setImmediate(resolve));
+    mock.timers.tick(ms);
+    for (let i = 0; i < 9; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const done = syncPetModel(KONG, A);
+  calls[0].reply(503, { failureReason: "busy" });
+  await pass(4_000);
+  assert.deepEqual([calls.length, saved().status], [1, "processing"]);
+  await pass(1_000);
+  calls[1].reject(new DOMException("늦음", "TimeoutError"));
+  await pass(10_000);
+  assert.deepEqual([calls.length, saved().status], [3, "processing"]);
+  calls[2].reply(200, answer("pug"));
+  await done;
+  assert.deepEqual([saved().status, saved().baseModel], ["ready", "pug"]);
+
+  void syncPetModel(KONG, B);
+  calls[3].reply(503, { failureReason: "busy" });
+  await pass(0);
+  void syncPetModel(KONG, A); // 사진을 바꿨으면 전 사진은 다시 보내지 않는다
+  await pass(60_000);
+  assert.equal(calls.length, 5);
+  mock.timers.reset();
 });
 
 test("사진이 그대로면 다시 만들지 않는다", async () => {

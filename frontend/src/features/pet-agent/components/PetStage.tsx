@@ -91,8 +91,8 @@ export function PetStage({
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
-  // 만드는 동안에는 오려 낸 사진을 보여준다. 사진을 오려 내지 못했으면(null) 비슷한 강아지를 보여준다.
-  const isMakingMine = isMine && myDog.isMakingCustom && myDog.sticker !== null;
+  // 만드는 동안에는 오려 낸 사진을 보여준다. 사진을 오려 내지 못했으면(null) 비슷한 강아지를, 그것도 못 골랐으면 빈 받침을 보여준다.
+  const isMakingMine = isMine && myDog.isMakingCustom && (myDog.sticker !== null || myDog.failure !== null);
   const isWaiting = isMine && (myDog.isLoading || myDog.isMaking || isMakingMine);
   // 3D를 다 불러올 때까지 남겨 두어, 빈 받침이 잠깐 보이지 않게 한다.
   const { isDebut, turnRef } = useDebut({ isMaking: isMakingMine, ready, sticker: myDog.sticker, still });
@@ -113,7 +113,7 @@ export function PetStage({
         <div className="relative h-[320px] lg:h-auto lg:min-h-[260px] lg:flex-1">
           <div className="absolute inset-x-0 bottom-0 top-[8px] [&_canvas]:size-full [&_canvas]:max-w-full">
             {isMine && !isWaiting && (
-              <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
+              <MyDogNotice makingMessage={myDog.isMakingCustom ? myDog.makingMessage : null} failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
             {isWaiting ? (
               <MakingStage message={!paper && (myDog.isMaking || isMakingMine) ? myDog.makingMessage : null} />
@@ -156,7 +156,7 @@ export function PetStage({
             {ready && !isWaiting && (
               <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 gap-1.5 ${
                 // 위쪽에는 MyDogNotice가 먼저 있어 그 아래에 놓는다
-                !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
+                !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.isMakingCustom || myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
               }`}>
                 {!still && ACTIONS.map(({ action: name, label }) => (
                   <Pill key={name} label={label} isOn={action === name} onPress={() => setAction(action === name ? null : name)} />
