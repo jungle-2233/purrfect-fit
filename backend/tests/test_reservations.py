@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from app.auth.security import create_access_token
 from app.pets.service import KST
 from app.places.models import Place, PlaceService
+from app.reservations.expiry import expire_pending
 from app.reservations.models import Reservation
 from app.seller.models import SellerStore
 from app.users.models import AuthSession, User
@@ -258,3 +259,67 @@ def test_seller_terminal_status(db, booking, status, stamp):
     assert result.json()[stamp]
     assert patch(status).json() == result.json()
     assert patch("completed" if status == "no_show" else "no_show").status_code == 409
+
+
+@pytest.mark.parametrize("run_first", [True, False], ids=["expired", "worker-delayed"])
+def test_expiry_releases_one_slot(client, db, booking, run_first):
+    patch, row, body = booking()
+    rid = row.id
+    assert abs((row.approval_expires_at - datetime.now(KST)).total_seconds() - 86400) < 60
+    pet = client.post("/api/pets", json={"name": "두부", "weightKg": 3.2}).json()
+    other = body | {"petId": pet["petId"]}
+    url = "/api/reservations"
+    expire_pending(db)
+    assert row.status == "pending"
+    assert client.post(url, json=other).status_code == 409
+
+    row.approval_expires_at = datetime.now(KST) - timedelta(seconds=1)
+    db.commit()
+    if run_first:
+        expire_pending(db)
+    assert patch("confirmed").status_code == 409
+    replacement = client.post(url, json=other)
+    assert replacement.status_code == 201, replacement.text
+    expire_pending(db)
+    db.refresh(row)
+    assert row.status == "canceled" and row.canceled_by == "system"
+    assert row.cancellation_reason == "approval_timeout"
+    assert row.canceled_at is not None and row.decided_at is None
+    canceled_at = row.canceled_at
+    expire_pending(db)
+    assert row.canceled_at == canceled_at
+    detail = client.get(f"{url}/{rid}").json()
+    assert detail["canceledBy"] == "system" and detail["canCancel"] is False
+    assert client.post(url, json=body).status_code == 409
+
+
+def test_expiry_ignores_accepted_booking(db, booking):
+    patch, row, _ = booking()
+    assert patch("confirmed").status_code == 200
+    row.approval_expires_at = datetime.now(KST) - timedelta(seconds=1)
+    db.commit()
+    expire_pending(db)
+    assert row.status == "confirmed" and row.canceled_at is None
+
+
+def test_expiry_at_start_when_less_than_24_hours_remain(db, booking, monkeypatch):
+    # 예약 테스트의 이용일은 이틀 뒤, 미용은 14시, 호텔은 15시다.
+    morning = datetime.combine(datetime.now(KST).date() + timedelta(days=2), time(9), tzinfo=KST)
+
+    class Clock(datetime):
+        current = morning
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz)
+
+    monkeypatch.setattr("app.reservations.service.datetime", Clock)
+    monkeypatch.setattr("app.reservations.expiry.datetime", Clock)
+    _, row, _ = booking()
+    assert row.approval_expires_at == row.start_at
+    Clock.current = row.start_at - timedelta(microseconds=1)
+    expire_pending(db)
+    assert row.status == "pending"
+    Clock.current = row.start_at
+    expire_pending(db)
+    assert row.status == "canceled" and row.canceled_at == row.start_at

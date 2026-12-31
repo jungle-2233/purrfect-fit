@@ -26,6 +26,7 @@ from app.products.watch_labels import watch as watch_labels
 from app.products.watch_sizes import watch as watch_sizes
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
+from app.reservations.expiry import watch as watch_reservation_expiry
 from app.reservations.router import router as reservations_router
 from app.reservations.router import seller_router as seller_reservations_router
 from app.reviews.router import router as reviews_router
@@ -47,6 +48,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # 새로 등록된 옷의 사이즈표를 뒤에서 읽는다
     if settings.read_sizes_per_day:
         watching.append(asyncio.create_task(watch_sizes()))
+    watching.append(asyncio.create_task(watch_reservation_expiry()))
     yield
     for task in watching:
         task.cancel()
