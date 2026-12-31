@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import date, time
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
@@ -77,6 +77,43 @@ class ServiceInput(ServicePricing, StrictModel):
         return self
 
 
+class DraftBand(ApiModel):
+    label: str | None  # 사진에 적힌 구간 글자. 예: "소형견"
+    over_kg: float | None
+    max_kg: float | None
+    price: int | None
+    duration_minutes: int | None
+
+
+class DraftExtra(ApiModel):
+    name: str
+    amount_type: Literal["fixed", "percent", "hourly"]
+    amount: int
+    is_per_night: bool
+    extra_minutes: int | None
+    apply_mode: Literal["auto", "guardian", "onsite"]
+    auto_rule: Literal["breed", "double_coat", "date_range"] | None
+    breed_codes: list[str]
+    starts_on: date | None
+    ends_on: date | None
+
+
+class DraftService(ApiModel):
+    """사진에서 읽은 메뉴·객실. ServiceInput과 칸이 같지만 못 읽은 칸은 null이다."""
+
+    service_type: ServiceType
+    name: str
+    price: int | None = None
+    duration_minutes: int | None = None
+    weight_pricing: list[DraftBand] | None = None
+    extra_options: list[DraftExtra] = []
+
+
+class PricePhotoRead(ApiModel):
+    services: list[DraftService]
+    notes: list[str]  # 옮기지 못했거나 사장님이 확인해야 하는 것
+
+
 class AvailabilityInput(StrictModel):
     """휴무나 수량 변경 하나. service_id가 없으면 업체 전체 휴무다."""
 
@@ -137,3 +174,7 @@ class PlaceRead(ApiModel):
     is_demo: bool
     services: list[ServiceRead]
     missing: list[str]  # 공개하기 전에 채워야 할 것. 비어 있으면 공개할 수 있다
+
+
+class PlaceReview(ApiModel):
+    suggestions: list[str]  # 고칠지는 사장님이 정한다. 없으면 빈 목록

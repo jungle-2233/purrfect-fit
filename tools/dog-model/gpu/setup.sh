@@ -17,11 +17,8 @@ nvidia-ctk runtime configure --runtime=docker >/dev/null 2>&1
 systemctl enable -q docker
 systemctl restart docker
 
-echo "2/3 이미지 만들기 (처음에는 약 6GB를 받아 몇 분 걸립니다)"
 here=$(cd "$(dirname "$0")" && pwd -P)
-"$here/update.sh"
-
-echo "3/3 켤 때마다 저절로 맞추게 하기"
+echo "2/3 켤 때마다 저절로 맞추게 하기"
 cat >/etc/systemd/system/dog-gpu.service <<UNIT
 [Unit]
 Description=GPU 3D dog maker: follow the code of the site
@@ -40,6 +37,12 @@ OnUnitInactiveSec=60s
 [Install]
 WantedBy=timers.target
 UNIT
+# 컨테이너를 켜기 전에 한다. systemd를 다시 읽으면 켜져 있던 컨테이너에서 GPU가 끊길 수 있다
 systemctl daemon-reload
-systemctl enable -q --now dog-gpu.timer
+systemctl enable -q dog-gpu.timer
+
+echo "3/3 이미지 만들기 (처음에는 약 6GB를 받아 몇 분 걸립니다)"
+"$here/update.sh"
+
+systemctl start dog-gpu.timer
 echo "끝났습니다. 켜졌는지 보기: curl -s localhost:8200/health  (isReady가 true면 준비된 것)"

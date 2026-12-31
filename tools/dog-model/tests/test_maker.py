@@ -527,6 +527,7 @@ class Server(unittest.TestCase):
         self.enterContext(mock.patch.object(server, "FOLDER", Path(folder.name)))
         self.enterContext(mock.patch.dict(server.jobs, clear=True))
         server.waiting.clear()
+        server.idle.clear()
 
     def ask(self, weight_kg: float | None = None, color="tan", **more) -> str:
         body = server.DogRequest.model_validate(
@@ -685,6 +686,54 @@ class Server(unittest.TestCase):
         self.assertEqual((answer["status"], answer["failureReason"]), ("failed", "no_dog"))
         self.ask()
         self.assertEqual(len(server.waiting), 1)
+
+    def test_two_people_are_made_together(self):
+        first, second = self.ask(), self.ask(color="black")
+        self.assertEqual([server._next(0).ids, server._next(1).ids], [[first], [second]])
+        self.assertEqual([self.status(first), self.status(second)], ["working", "working"])
+
+    def test_first_maker_goes_first_when_both_are_free(self):
+        taken = []
+        beside = threading.Thread(target=lambda: taken.append(server._next(1)), daemon=True)
+        beside.start()
+        while 1 not in server.idle:
+            time.sleep(0.01)
+        server.idle.add(0)
+        first = self.ask()
+        time.sleep(0.1)
+        self.assertEqual(taken, [])
+        self.assertEqual(server._next(0).ids, [first])
+        second = self.ask(color="black")
+        beside.join(5)
+        self.assertEqual(taken[0].ids, [second])
+
+    def test_early_dog_goes_on_while_another_maker_is_free(self):
+        self.ask(draftId=MY_SCREEN, isEarly=True)
+        early = server._next(0)
+        server.idle.add(1)
+        self.ask(color="black")
+        self.assertFalse(server._must_stop(early))
+        server.idle.clear()
+        self.assertTrue(server._must_stop(early))
+
+    def test_only_as_many_early_dogs_as_needed_make_room(self):
+        self.ask(draftId=MY_SCREEN, isEarly=True)
+        older = server._next(0)
+        self.ask(color="blue", draftId=OTHER_SCREEN, isEarly=True)
+        newer = server._next(1)
+        self.ask(color="black")
+        self.assertEqual([server._must_stop(older), server._must_stop(newer)], [False, True])
+        self.ask(color="red")
+        self.assertEqual([server._must_stop(older), server._must_stop(newer)], [True, True])
+
+    def test_stopped_dog_goes_back_to_the_maker_that_began_it(self):
+        self.ask(draftId=MY_SCREEN, isEarly=True)
+        other = server._next(0)
+        self.ask(color="blue", draftId=OTHER_SCREEN, isEarly=True)
+        mine = server._next(1)
+        other.status = mine.status = "waiting"
+        server.waiting.extend([other, mine])
+        self.assertIs(server._next(1), mine)
 
     def test_photo_picked_on_the_screen_is_read_early(self):
         read = threading.Event()

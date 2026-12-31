@@ -11,6 +11,8 @@ from app.products import service as products
 from app.products.schemas import ProductDetail, Size
 from app.reviews.models import Review
 from app.reviews.summary import count_dogs, in_weight_bucket, similar_reviews, size_counts
+from app.seller.models import SellerProductConfig
+from app.size_verdicts.manual import is_collar, is_standalone_harness, manual_size_check
 from app.size_verdicts.schemas import (
     PartVerdict,
     ProductSizeVerdict,
@@ -42,8 +44,18 @@ def get_size_verdict(
     product = products.get_product(db, product_id)
     if product is None:
         raise HTTPException(404, "상품을 찾을 수 없습니다.")
-    result = judge_product(pet, product)
-    if result.verdict == "unknown" and pet.chest_cm is None and pet.weight_kg is not None:
+    category_detail = None
+    if product.category in ("clothes", "outdoor"):
+        category_detail = db.scalar(
+            select(SellerProductConfig.category_detail)
+            .where(SellerProductConfig.product_id == product_id)
+        )
+    result = judge_product(pet, product, category_detail=category_detail)
+    if (
+        result.verdict == "unknown" and result.sizes
+        and pet.chest_cm is None and pet.weight_kg is not None
+        and body_range_required_part(product, category_detail=category_detail) is None
+    ):
         result.estimate = _estimate_by_reviews(db, pet, product) or _estimate_by_weight(
             pet, product
         )
@@ -94,7 +106,19 @@ def _estimate_by_weight(pet: PetRead, product: ProductDetail) -> SizeEstimate | 
     return SizeEstimate(basis="weight", size_ids=size_ids) if 1 <= len(size_ids) <= 2 else None
 
 
-def judge_product(pet: PetRead, product: ProductDetail) -> ProductSizeVerdict:
+def judge_product(
+    pet: PetRead, product: ProductDetail, *, category_detail: str | None = None,
+) -> ProductSizeVerdict:
+    if required_part := body_range_required_part(product, category_detail=category_detail):
+        return _judge_body_ranges(pet, product.sizes, required_part)
+    if manual_size_check(
+        category=product.category, tags=product.tags,
+        category_detail=category_detail,
+    ):
+        return ProductSizeVerdict(
+            verdict="unknown", recommended_size_id=None, closest_size_id=None, sizes=[],
+        )
+
     judged = [_judge_size(pet, product, size) for size in product.sizes]
     sizes = [size for size, _ in judged]
     found = {size.verdict for size in sizes}
@@ -113,6 +137,68 @@ def judge_product(pet: PetRead, product: ProductDetail) -> ProductSizeVerdict:
         recommended_size_id=next((s.size_id for s in sizes if s.verdict == "fit"), None),
         closest_size_id=closest,
         sizes=sizes,
+    )
+
+
+def body_range_required_part(
+    product: ProductDetail, *, category_detail: str | None,
+) -> str | None:
+    if product.size_measure_type != "body":
+        return None
+    if is_standalone_harness(
+        category=product.category, tags=product.tags, category_detail=category_detail,
+    ):
+        return "chest"
+    if is_collar(category=product.category, tags=product.tags, category_detail=category_detail):
+        return "neck"
+    return None
+
+
+def body_range_parts(sizes: list[Size], required_part: str) -> tuple[str, ...]:
+    return tuple(
+        part for part in ("neck", "chest", "back")
+        if part == required_part or any(
+            getattr(size, f"{part}_min_cm") is not None or getattr(size, f"{part}_cm") is not None
+            for size in sizes
+        )
+    )
+
+
+def _judge_body_ranges(pet: PetRead, sizes: list[Size], required_part: str) -> ProductSizeVerdict:
+    parts = ("neck", "chest", "back")
+    required = body_range_parts(sizes, required_part)
+    judged = []
+    for size in sizes:
+        measurements = {}
+        for part in parts:
+            actual = getattr(pet, f"{part}_cm")
+            minimum = getattr(size, f"{part}_min_cm")
+            maximum = getattr(size, f"{part}_cm")
+            verdict: Verdict = "unknown"
+            if (
+                part in required and actual is not None
+                and minimum is not None and maximum is not None
+            ):
+                verdict = "fit" if minimum <= actual <= maximum else "unfit"
+            measurements[part] = PartVerdict(verdict=verdict, slack_cm=None)
+
+        found = {measurements[part].verdict for part in required}
+        order: tuple[Verdict, ...] = ("unfit", "unknown", "fit")
+        judged.append(SizeVerdict(
+            size_id=size.size_id, size_label=size.size_label,
+            verdict=next(verdict for verdict in order if verdict in found),
+            neck=measurements["neck"], chest=measurements["chest"], back=measurements["back"],
+        ))
+
+    fits = [size for size in judged if size.verdict == "fit"]
+    verdict = "unknown"
+    if len(fits) == 1 and all(size.verdict != "unknown" for size in judged):
+        verdict = "fit"
+    elif judged and all(size.verdict == "unfit" for size in judged):
+        verdict = "unfit"
+    return ProductSizeVerdict(
+        verdict=verdict, recommended_size_id=fits[0].size_id if verdict == "fit" else None,
+        closest_size_id=None, sizes=judged,
     )
 
 

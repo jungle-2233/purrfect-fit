@@ -1,3 +1,4 @@
+import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import { PawCheckbox } from "@/components/PawCheckbox";
 import type { DogProfile } from "@/entities/pet/types";
 import { toDateString } from "@/lib/date";
@@ -5,7 +6,6 @@ import { withParticle } from "@/lib/particle";
 import { useJoin } from "../hooks/useJoin";
 import { toPenpalDog } from "../text";
 import type { PenpalState } from "../types";
-import { MyDogStage } from "./MyDogStage";
 import { PenpalLayout } from "./PenpalLayout";
 import { ProfilePreview } from "./ProfilePreview";
 

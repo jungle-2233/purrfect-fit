@@ -36,9 +36,11 @@ class ShoppingSize(ApiModel):
     limiting_part: Literal["neck", "chest", "back"] | None = None
     slack_cm: float | None = None
     chest_slack_cm: float | None = None
+    requires_manual_check: bool = Field(default=False, exclude=True)
 
 
 class SizeJudgmentView(ShoppingSize):
+    missing_profile_parts: tuple[str, ...] = Field(default=(), exclude=True)
     limiting_part: Literal["neck", "chest", "back"] | None = Field(default=None, exclude=True)
     slack_cm: float | None = Field(default=None, exclude=True)
     reason: str
@@ -94,6 +96,9 @@ class ShoppingProduct(ApiModel):
     bucket: BucketKind
     size: ShoppingSize
     allergy: ShoppingAllergy
+    verified_feeding_purpose: Literal["training_treat"] | None = Field(
+        default=None, exclude_if=lambda purpose: purpose is None,
+    )
     matched_likes: list[str] = Field(default_factory=list)
     preference_checks: PreferenceChecks = Field(default_factory=dict)
 

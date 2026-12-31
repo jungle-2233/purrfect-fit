@@ -262,7 +262,9 @@ def _assess_option(source: ProductRecord, original: Option, record: ProductRecor
         if product.category == "clothes":
             if is_shoe(source) != is_shoe(record):
                 return exclude("용도가 다릅니다.")
-            if view.size.status != "fit" or not view.size.recommended_size_id:
+            if not view.size.requires_manual_check and (
+                view.size.status != "fit" or not view.size.recommended_size_id
+            ):
                 return check("현재 치수와 맞는 옵션인지 확인해 주세요.")
         purpose = _PURPOSES.intersection(source.detail.tags)
         if source.category_detail and record.category_detail:

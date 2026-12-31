@@ -112,6 +112,16 @@ class TurnDraft:
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_chest: bool = False
+    chest_check_ids: set[UUID] = field(default_factory=set)
+
+    @property
+    def needs_chest_question(self) -> bool:
+        return self.asked_chest or bool(self.chest_check_ids)
+
+
+def _visible_checks(result: RecommendationResultView) -> list[EvaluatedProductView]:
+    """도구에 공개한 순서와 선택 가능한 범위를 일치시킨다."""
+    return result.needs_check[:2]
 
 
 class TurnProgress(TypedDict):
@@ -137,6 +147,7 @@ class ItemSearch:
     answer: TurnDraft | None = None
     requirements: UserRequirements | None = None
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
+    saved_key: str | None = None
 
 
 class AllergyCorrection(TypedDict):
@@ -163,7 +174,7 @@ class ShoppingTurn:
     preview: WornPreview | None = None
     search: ItemSearch = field(init=False)
     items: dict[str, ItemSearch] = field(default_factory=dict)
-    separate_items: bool = False
+    saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
     detail_ids: set[UUID] = field(default_factory=set)
 
     def __post_init__(self) -> None:
@@ -178,21 +189,6 @@ class ShoppingTurn:
         return self.search.answer
 
 
-def _has_distinct_item_requests(calls: list[ToolCallPart]) -> bool:
-    """모델이 같은 응답에서 별개로 지정한 품목을 식별한다. 탐색용 query는 제외한다."""
-    targets = set()
-    for call in calls:
-        if call.tool_name != "search_products":
-            continue
-        args = call.args_as_dict()
-        category = args.get("category")
-        if isinstance(category, dict):
-            target = args.get("search_quote") or category.get("quote") or category.get("code")
-            if isinstance(target, str) and target.strip():
-                targets.add(target.strip())
-    return len(targets) > 1
-
-
 class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
     """한 응답의 도구들은 같은 턴을 수정하므로 변화 검증부터 순차 실행한다."""
 
@@ -204,7 +200,9 @@ class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
         if len(calls) > 1 and any(p.tool_name == "final_result" for p in calls):
             raise ModelRetry("도구 요청과 최종 답변을 분리하세요. 먼저 필요한 도구만 요청하세요.")
 
-        ctx.deps.separate_items = _has_distinct_item_requests(calls)
+        searches = [p for p in calls if p.tool_name == "search_products"]
+        if len(searches) > 1 and any(not p.args_as_dict().get("target") for p in searches):
+            raise ModelRetry("품목마다 target에 new 또는 기존 item_key를 지정하세요.")
         changes = [p for p in calls if p.tool_name == "record_pet_changes"]
         if not changes:
             return response
@@ -421,23 +419,13 @@ def _evaluate_candidates(
     context: TurnContext, scope: SearchScope, *, candidate_ids: set[UUID] | None = None,
     check_deadline: Callable[[], None] | None = None,
 ) -> RecommendationResultView:
-    # 이전 실측은 일반 의류 조회와 표 복원에만 쓴다. 품절 교체용 session_pet은 그대로 둔다.
-    previous = context.previous_chest_cm if scope.category_code == "clothes" else None
     with Session(engine) as db:
-        result = evaluate_shopping_turn(
+        return evaluate_shopping_turn(
             db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
-            chest_cm=previous or context.chest_cm, session_pet=context.session_pet,
+            chest_cm=context.chest_cm, previous_chest_cm=context.previous_chest_cm,
+            session_pet=context.session_pet,
             candidate_ids=candidate_ids,
         )
-
-    if previous is not None:
-        # 사이즈 판정은 유지하되 과거 치수로 선택할 수 있는 추천을 만들지 않는다.
-        previews = [card.model_copy(update={
-            "bucket": "needs_check", "needs_check_action": _CHEST_QUESTION,
-        }) for card in result.recommended]
-        result.needs_check = [*previews, *result.needs_check]
-        result.recommended = []
-    return result
 
 
 def _has_actionable_check(item: EvaluatedProductView) -> bool:
@@ -449,7 +437,26 @@ def _has_actionable_check(item: EvaluatedProductView) -> bool:
     if size.status == "fit" or (size.status == "ambiguous" and size.closest_size_id):
         return True
     # A partial garment chart gives the owner a specific measurement to ask for.
-    return not size.missing_dog_parts and 0 < len(size.missing_product_parts) < 3
+    return size.requires_manual_check or (
+        not size.missing_dog_parts and 0 < len(size.missing_product_parts) < 3
+    )
+
+
+def _resolve_item_checks(answer: TurnDraft, output: ShoppingAnswer) -> None:
+    """품목별로 직접 확인 대상과 실측 대기를 확정한다. 다른 품목의 선택은 무시한다."""
+    if not answer.result:
+        return
+    checks = answer.result.needs_check
+    chosen = {item.product_id for item in _visible_checks(answer.result)} & set(output.check_ids)
+    if chosen and output.measurement_target is None:
+        answer.chest_check_ids.intersection_update(chosen)
+    answer.asked_chest = answer.needs_chest_question
+    # 원료·안전 안내는 직접 확인할 치수 후보의 선택과 독립적이다.
+    answer.result.needs_check = [
+        item for item in checks
+        if item.product_id in chosen or item.size.status == "not_applicable"
+        or (not chosen and not item.size.requires_manual_check)
+    ]
 
 
 def _blocked_summary(
@@ -571,6 +578,23 @@ def _fallback_result_reply(result: RecommendationResultView, labels: list[str]) 
     return " · ".join([*labels, reason])
 
 
+def _validate_check_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> None:
+    selected = set(output.check_ids)
+    if not selected:
+        return
+    shown = [
+        card.product_id
+        for search in (turn.items.values() if turn.items else [turn.search])
+        if search.answer and search.answer.result
+        for card in _visible_checks(search.answer.result)
+    ]
+    if (output.action != "results" or len(selected) != len(output.check_ids)
+            or not selected.issubset(shown) or selected.intersection(output.product_ids)):
+        raise ModelRetry("check_ids에는 최신 needs_check의 ID만 추천과 중복 없이 넣으세요.")
+    if any(shown.count(pid) > 1 for pid in selected):
+        raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 선택을 보류하세요.")
+
+
 @shopper.output_validator
 def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) -> ShoppingAnswer:
     # 안전 안내는 상품 선택이나 생성 문구를 사용하지 않는다.
@@ -585,6 +609,7 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
     turn = ctx.deps
     answer = turn.answer
     ids = output.product_ids
+    _validate_check_selection(turn, output)
     if output.action != "results":
         if ids:
             raise ModelRetry("조회 없이 특정 상품을 추천할 수 없어요. 일반적인 기준만 안내하세요.")
@@ -674,6 +699,14 @@ def _catalog_progress(
             for target, ids in grouped.items()]
 
 
+def _chest_remeasurement_candidates(result: RecommendationResultView) -> list[EvaluatedProductView]:
+    """치수 판정의 근거로 질문하되, 구매를 막는 다른 사유가 있으면 질문을 보류한다."""
+    return [
+        card for card in [*result.recommended, *result.needs_check, *result.excluded]
+        if "chest_cm" in card.size.missing_profile_parts and not card.conflict_reasons
+    ]
+
+
 async def _observe_search(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, *, retry: bool = False,
 ) -> dict:
@@ -686,31 +719,35 @@ async def _observe_search(
     missing_chest = turn.remeasure_chest or (
         stock and stock.weight_change and stock.chest_cm is None
     )
-    previous = turn.context.previous_chest_cm if scope.category_code == "clothes" else None
-    if missing_chest and scope.category_code == "clothes" and previous is None:
-        if stock:
-            stock.awaiting_chest = True
-        search.candidates.clear()
-        search.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
-        return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
+    previous = turn.context.previous_chest_cm
+    deadline_check = check_deadline if retry else None
+    # 대화 프로필이 없으면 저장된 변경 전 치수로 판정하지 않는다.
+    if missing_chest and turn.context.session_pet is None and scope.category_filter == "clothes":
+        return _await_current_chest(turn, search)
 
     if not scope.category_filter or scope.category_filter in EDIBLE:
         scope.excluded_ingredients = list(dict.fromkeys([
             *search.state.retained_ingredients(), *(stock.allergies if stock else []),
         ]))
-    answer = await _evaluate_search(
-        turn.context, scope, check_deadline=check_deadline if retry else None,
-    )
+    answer = await _evaluate_search(turn.context, scope, check_deadline=deadline_check)
     if retry:
         check_deadline()
     result = answer.result
     if result is None:
         raise ValueError("상품 판정 결과가 누락됐습니다.")
 
+    # 완료된 재검색만 저장한다. 다른 검색 표현의 후보를 새 범위로 복원하지 않는다.
+    if retry and search.state.scope and scope.query != search.state.scope.query:
+        search.state.scope.query = scope.query
+        search.candidates.clear()
+    waiting = (
+        _chest_remeasurement_candidates(result) if missing_chest or previous is not None else []
+    )
+    answer.chest_check_ids = {card.product_id for card in waiting}
+
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
     update_candidates(search.candidates, result)
     result.needs_check = [item for item in result.needs_check if _has_actionable_check(item)]
-    answer.asked_chest = previous is not None
     if search.state.scope and scope.excluded_ingredients:
         search.state.scope.excluded_ingredients = search.state.retained_ingredients()
     search.answer = answer
@@ -731,19 +768,37 @@ async def _observe_search(
         return data
 
     observation = {
-        **({"previous_chest_cm": previous} if previous is not None else {}),
+        **({"missing": "chest_cm"} if waiting and previous is None else {}),
+        **({"previous_chest_cm": previous} if waiting and previous is not None else {}),
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "available_ids": [str(pid) for pid in search.candidates],
         "recommended": [facts(item) for item in candidates],
-        "needs_check": [facts(item) for item in result.needs_check[:2]],
+        "needs_check": [facts(item) for item in _visible_checks(result)],
         "excluded": [facts(item) for item in result.excluded[:2]],
     }
+    if waiting and previous is None:
+        observation["awaiting_measurement"] = [
+            {"name": card.name, "missing": "chest_cm"} for card in waiting[:3]
+        ]
+    if scope.query and not candidates and not result.needs_check and not waiting:
+        observation["keywords"] = scope.query
+        observation["retry_hint"] = (
+            "표기·동의어 변경은 keywords 전체 교체. query는 추가 필터입니다."
+        )
     if turn.context.session_pet and (not scope.category_filter or scope.category_filter in EDIBLE):
         observation["allergies"] = [a.name for a in turn.context.session_pet.allergies]
     if turn.on_progress:
         for event in _catalog_progress(scope, turn.context.categories, candidates):
             turn.on_progress(event)
     return observation
+
+
+def _await_current_chest(turn: ShoppingTurn, search: ItemSearch) -> dict:
+    if turn.stock:
+        turn.stock.awaiting_chest = True
+    search.candidates.clear()
+    search.answer = TurnDraft(_CHEST_QUESTION, asked_chest=True)
+    return {"searched": False, "missing": "chest_cm", "reason": "체중 변화 후 새 실측 필요"}
 
 
 def _product_facts(item: EvaluatedProductView) -> dict:
@@ -757,6 +812,8 @@ def _product_facts(item: EvaluatedProductView) -> dict:
         "closest_size": item.size.closest_size_label,
         "size": item.size.recommended_size_label, "size_availability": item.size.availability,
         "is_sold_out": item.is_sold_out, "reasons": item.reasons, "check": item.needs_check_action,
+        "missing_profile_parts": list(item.size.missing_profile_parts),
+        "missing_product_parts": item.size.missing_product_parts,
     }
     return {k: v for k, v in facts.items() if v is not None and v != []}
 
@@ -798,32 +855,32 @@ def _shared_limits(turn: ShoppingTurn) -> list[str]:
     return list(dict.fromkeys(name for state in states for name in state.retained_ingredients()))
 
 
-def _item_quote(turn: ShoppingTurn, request: SearchRequest) -> str | None:
-    if request.item_quote:
-        return request.item_quote
-    if request.category and (turn.separate_items or turn.items):
-        return request.search_quote or request.category.quote
-    return None
-
-
 def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> None:
     turn = ctx.deps
     search = turn.search
-    if quote := _item_quote(turn, request):
-        if not _is_valid_quote(quote, turn.context.message) or search.requirements:
-            raise ModelRetry("여러 품목이면 처음부터 품목마다 이번 발화의 원문을 인용하세요.")
-        if quote not in turn.items:
-            if not request.category or quote != (request.search_quote or request.category.quote):
-                raise ModelRetry("품목별 category와 search_quote 또는 상품군 원문을 확인하세요.")
+    target = request.target
+    if target is not None:
+        if search.answer and not turn.items:
+            raise ModelRetry("단일 검색의 재조회는 target을 생략하세요.")
+        if target not in turn.items:
+            if target != "new" and target not in turn.saved_scopes:
+                raise ModelRetry("현재 표나 이번 검색 결과의 item_key를 사용하세요.")
+            if request.confirm_override:
+                raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
+            if target != "new" and request.category is not None:
+                raise ModelRetry("저장된 품목은 target을 유지하고 category를 생략하세요.")
             return
-        search = turn.items[quote]
-    elif turn.separate_items:
-        raise ModelRetry("품목마다 search_quote 또는 category.quote로 구분하세요.")
+        search = turn.items[target]
     elif turn.items:
-        raise ModelRetry("재조회할 품목의 item_quote를 보내세요.")
+        raise ModelRetry("재조회할 품목의 item_key를 target에 넣으세요.")
     confirmed = search.requirements
-    if confirmed and request.requirements() not in (UserRequirements(), confirmed):
+    if confirmed and not confirmed.allows_retry(request.requirements()):
         raise ModelRetry("이번 턴의 사용자 조건은 이미 확정됐어요. 탐색 인자만 보내세요.")
+    if confirmed and request.keywords:
+        terms = set(request.keywords.split())
+        if any(item.kind == "search_term" and item.negated and item.value in terms
+               for item in confirmed.conditions):
+            raise ModelRetry("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
 
 
 @shopper.tool(sequential=True, args_validator=validate_search_args)
@@ -831,24 +888,28 @@ async def search_products(ctx: RunContext[ShoppingTurn], request: SearchRequest)
     """상품 후보와 판정·재고가 필요할 때 호출한다. 현재 사용 상황을 묻는 턴에는 호출하지 않는다.
 
     search.scope의 조건을 그대로 이어가면 {}만 보낸다. 이전 상품명·상품군은 생략한다.
-    이번 발화에 나온 상품 종류는 search_quote로만 검색한다. conditions에는
-    별도로 요구한 기능·용도·예산 등을 넣는다. 예: '새 패딩 찾아줘'는
-    search_quote='패딩', conditions=[]. '방수 패딩'은 여기에 waterproof 조건만 추가한다.
+    종류·브랜드는 keywords로 검색한다. 원문을 복사할 필요 없이 카탈로그에 맞게 표현한다.
+    품목 자체를 강조해도 conditions에는 별도로 요구한 기능·용도·예산 등만 넣는다.
     """
     turn = ctx.deps
     if turn.awaiting_change_validation:
         return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}
-    quote = _item_quote(turn, request)
-    search = turn.items.get(quote) if quote else turn.search
+    key = request.target
+    if key == "new":
+        key = f"item:{len(turn.items) + 1}"
+    search = turn.items.get(key) if key else turn.search
     if search is None:
-        search = ItemSearch(SearchState(ingredient_limits=_shared_limits(turn)))
+        search = ItemSearch(SearchState(
+            scope=turn.saved_scopes.get(key), ingredient_limits=_shared_limits(turn),
+            pending_conditions=turn.previous.pending_conditions,
+        ), saved_key=key if key in turn.saved_scopes else None)
 
     turn.detail_ids.clear()
     observation = await _search_one(turn, search, request)
-    if quote:
-        turn.items[quote] = search
+    if key:
+        turn.items[key] = search
         turn.search.answer = search.answer  # 상세·비교 도구의 번호는 직전 조회 기준이다.
-        return {"item_quote": quote, **observation}
+        return {"item_key": key, **observation}
     return observation
 
 
@@ -858,7 +919,13 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
         if not search.answer.result or not previous.scope:
             return {"error": search.answer.reply}
         try:
-            plan = exploration_scope(previous.scope, request, turn.context.categories)
+            scope = previous.scope
+            if request.keywords is not None:
+                terms = " ".join(dict.fromkeys(request.keywords.split()))
+                if not terms:
+                    raise SearchArgumentError("재검색할 상품 종류·브랜드를 지정하세요.")
+                scope = scope.model_copy(update={"query": terms})
+            plan = exploration_scope(scope, request, turn.context.categories)
         except SearchArgumentError as error:
             raise ModelRetry(str(error)) from error
         return await _search_before_deadline(turn, search, plan)
@@ -912,7 +979,7 @@ def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:
     if not turn.answer or not turn.answer.result:
         return []
     result = turn.answer.result
-    return recommendation_candidates(result) + result.needs_check[:2]
+    return recommendation_candidates(result) + _visible_checks(result)
 
 
 @shopper.tool(sequential=True)
@@ -1005,27 +1072,24 @@ def _finish_items(
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
-    used = set()
     for item in turn.items.values():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
+        _resolve_item_checks(answer, output)
         if answer.asked_chest:
             pending = item.state
         if not answer.result:
             continue
         cards = [card for card in selected if card.product_id in item.candidates]
         checks, excluded = answer.result.needs_check[:3], answer.result.excluded[:3]
-        # 같은 품목을 다시 찾으면 기존 행을 바꾼다. 이번 턴에 채운 행은 서로 덮지 않는다.
-        key = next((k for k, old in journey.searches.items() if k not in used
-                    and (old.category_code, old.query) == (scope.category_code, scope.query)), None)
+        key = item.saved_key
         if key:
             journey.active_key = key
         journey.remember_search(
             scope, [*cards, *checks, *excluded],
             previous_scope=journey.searches[key] if key else None,
         )
-        used.add(journey.active_key)
         if answer.asked_chest:
             pending_key = journey.active_key
         result.needs_check.extend(checks)
@@ -1042,6 +1106,10 @@ def _finish_items(
         output, result, asked_chest=pending is not None,
         previous_chest=previous_chest,
     ) or "품목별로 확인했어요."
+    blocked = [item.state.unresolved_constraint for item in turn.items.values()
+               if item.state.unresolved_constraint]
+    if blocked:
+        reply = "\n".join(dict.fromkeys([*blocked, reply]))
     return TurnDraft(
         reply, result=result, asked_chest=pending is not None, previous_chest_cm=previous_chest,
         searched_key="all" if len(turn.items) > 1 else journey.active_key,
@@ -1056,7 +1124,22 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
 
     stock = turn.stock
+    if answer:
+        _resolve_item_checks(answer, output)
+        if answer.result and (answer.asked_chest or output.action == "results"):
+            selected = resolve_recommendations(
+                turn.search.candidates, output.product_ids,
+                has_explanation=answer.asked_chest or bool(output.message()),
+            )
+            answer.result.recommended = selected
+            if selected:
+                answer.result.blocked_by_reason = None
     if answer and answer.asked_chest:
+        if (context.previous_chest_cm is None and answer.result
+                and not (answer.result.recommended or answer.result.needs_check)):
+            answer.result = None
+        if stock:
+            stock.awaiting_chest = True
         answer.previous_chest_cm = context.previous_chest_cm if answer.result is not None else None
         answer.reply = _result_reply(
             output, answer.result, asked_chest=True,
@@ -1064,9 +1147,7 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         )
         return answer
     if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
-        clothing_search = (answer and answer.result and turn.state.scope
-                           and turn.state.scope.category_code == "clothes")
-        if (stock and stock.awaiting_chest) or clothing_search or (
+        if (stock and stock.awaiting_chest and not answer) or (
             output.action == "ask" and output.measurement_target == "chest_cm"
         ):
             if stock:
@@ -1085,14 +1166,6 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
             )
         return answer
     if output.action == "results" and answer and answer.result:
-        # 검증된 후보 중 모델이 이번 고민에 맞다고 선택한 순서로만 추천한다.
-        selected = resolve_recommendations(
-            turn.search.candidates, output.product_ids, has_explanation=bool(guidance),
-        )
-        answer.result = answer.result.model_copy(update={
-            "recommended": selected,
-            "blocked_by_reason": None if selected else answer.result.blocked_by_reason,
-        })
         answer.reply = _result_reply(output, answer.result) if guidance else "\n".join(
             dict.fromkeys([
                 answer.reply or _fallback_result_reply(answer.result, answer.conditions),
@@ -1261,7 +1334,10 @@ def _load_journey(metadata: dict) -> ShoppingTable:
 
 def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
     pet = context.session_pet
-    ids = {c.product_id for row in rows for c in row.cards if c.category == "clothes"}
+    ids = {
+        c.product_id for row in rows for c in row.cards
+        if c.category == "clothes" and not c.size.requires_manual_check
+    }
     if not ids or pet is None:
         return
 
@@ -1270,7 +1346,7 @@ def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
         pet = pet.model_copy(update={"chest_cm": context.previous_chest_cm})
     with Session(engine) as db:
         verdicts = {
-            p.detail.product_id: judge_product(pet, p.detail)
+            p.detail.product_id: judge_product(pet, p.detail, category_detail=p.category_detail)
             for p in load_visible_products(db, product_ids=ids)
         }
 
@@ -1309,9 +1385,6 @@ def _read_table(
             if not stock and key == journey.active_key:
                 rows.append(ShoppingRow(key=key, label=scope.query or "추천 상품", cards=[]))
             continue
-        if (stock and scope.category_code == "clothes" and context.previous_chest_cm is None
-                and stock.weight_change and stock.chest_cm is None):
-            continue
         exclusions = list(dict.fromkeys([*scope.excluded_ingredients, *limits]))
         effective = scope.model_copy(update={"excluded_ingredients": exclusions})
         result = _evaluate_candidates(
@@ -1321,10 +1394,22 @@ def _read_table(
             *result.recommended, *result.needs_check, *result.excluded,
         ]}
         products = [by_id[pid] for pid in journey.candidates[key] if pid in by_id]
+        if (stock and context.previous_chest_cm is None
+                and stock.weight_change and stock.chest_cm is None):
+            products = [
+                item for item in products if "chest_cm" not in item.size.missing_profile_parts
+            ]
+            if not products:
+                continue
         category = scope.category_code or (products[0].category if products else "")
         rows.append(ShoppingRow(
             key=key, label=scope.query or context.categories.get(category, "추천 상품"),
             cards=products,
+            notices={
+                p.product_id: p.needs_check_action for p in products
+                if p.bucket == "needs_check" and p.size.requires_manual_check
+                and p.needs_check_action
+            },
         ))
     for row in rows:
         eligible = {c.product_id for c in row.cards if c.bucket == "recommended"}
@@ -1434,6 +1519,8 @@ async def run_shopping_turn(
         context, previous,
         retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
         stock=stock, session_id=chat.session_id, remeasure_chest="chest_cm" in known.remeasure,
+        saved_scopes={row.key: journey.searches[row.key] for row in table
+                      if row.key in journey.searches},
         asked_chest=bool(chat.metadata.get("asked_chest")),
         on_progress=on_progress,
         preview=payload.preview,
@@ -1459,7 +1546,7 @@ async def run_shopping_turn(
 def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
     """AI가 규칙을 거듭 어겨 답을 못 냈을 때, 서버가 확인한 변화와 실측 질문은 잃지 않는다."""
     searches = [item.answer for item in turn.items.values()] or [turn.answer]
-    waiting = any(answer and answer.asked_chest for answer in searches)
+    waiting = any(answer and answer.needs_chest_question for answer in searches)
     if not turn.changes and not waiting:
         return None
     notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
@@ -1526,13 +1613,18 @@ async def _resolve_turn_answer(
             return answer
 
     if turn.items and not output.safety:
+        if len(turn.items) == 1:
+            item = next(iter(turn.items.values()))
+            if item.answer is turn.answer:
+                turn.search = item
+                return _finish_turn(turn, output)
         if output.action == "results":
             return _finish_items(turn, output, journey)
         # 질문만 한 경우에도 실측 대기 중인 품목의 조건과 임시 판정을 함께 보존한다.
         if output.action == "ask" and output.measurement_target == "chest_cm":
             for item in turn.items.values():
-                if item.answer and item.answer.asked_chest:
-                    turn.search.state, turn.search.answer = item.state, item.answer
+                if item.answer and item.answer.needs_chest_question:
+                    turn.search = item
                     break
     return _finish_turn(turn, output)
 
@@ -1564,12 +1656,19 @@ async def _apply_shopping_answer(
     result = answer.result
     if result and answer is turn.answer and state.scope:
         measured = any(change.kind == "chest_cm" for change in turn.changes)
+        if turn.items:
+            target = turn.search.saved_key
+            previous_scope = journey.searches.get(target)
+            if previous_scope:
+                journey.active_key = target
+        else:
+            previous_scope = previous.inherited_scope(turn.search.requirements)
+            if previous_scope and previous_scope.category_filter != state.scope.category_filter:
+                previous_scope = None
         journey.remember_search(
             state.scope, [*result.recommended, *result.needs_check[:3], *result.excluded[:3]],
             keep_preview=turn.preview.product_id if measured and turn.preview else None,
-            previous_scope=previous.inherited_scope(turn.search.requirements)
-            if previous.scope and previous.scope.category_filter == state.scope.category_filter
-            else None,
+            previous_scope=previous_scope,
         )
         answer.searched_key = journey.active_key
     if not turn.stock and not output.safety:

@@ -283,6 +283,13 @@ class Alone(unittest.TestCase):
         self.assertIsNone(server.gpu)
         self.assertFalse(server.health()["isGpuServerUsed"])
 
+    def test_health_tells_when_ai_did_not_load(self):
+        """GPU 서버의 update.sh가 이것을 보고 컨테이너를 새로 만든다"""
+        self.assertFalse(server.health()["isBroken"])
+        with mock.patch.object(server, "is_broken", True):
+            self.assertTrue(server.health()["isBroken"])
+            self.assertFalse(server.health()["isReady"])
+
     def test_answer_comes_back_to_the_cpu(self):
         one = mock.Mock(spec=["to"])
         there = mock.Mock(spec=["cpu"])
