@@ -206,6 +206,14 @@ export function cardReasons(item: ShoppingProduct, needsCheck: boolean) {
 /** 상품마다 되풀이하지 않고 목록 위에서 한 번만 안내할 상품인지 */
 export const needsPetAllergy = ({ allergy }: ShoppingProduct) => allergy.reasonCode === "pet_allergy_unknown";
 
+/** 접어 둔 묶음에서 무엇을 확인해야 하는지 한 줄로 알린다 */
+export function checkHint(items: ShoppingProduct[]) {
+  const size = items.some(item => ["unknown", "ambiguous"].includes(item.size.status));
+  const allergy = items.some(item => item.allergy.status === "unknown");
+  const target = size && allergy ? "사이즈나 원료를" : size ? "사이즈를" : allergy ? "원료를" : "상세 정보를";
+  return `${target} 확인해 주세요`;
+}
+
 export function exclusionReason(item: ShoppingProduct) {
   if (item.allergy.status === "has") return `알레르기 또는 제외 원료 포함: ${item.allergy.matchedIngredients.join(", ")}`;
   if (item.size.status === "unfit") return "맞는 사이즈가 없어요.";
