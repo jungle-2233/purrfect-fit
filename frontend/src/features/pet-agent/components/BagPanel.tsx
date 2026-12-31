@@ -194,7 +194,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const clothes = chosen.filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId);
     const isWear = previewOf(item.category) === "wear";
     const next = cardTap({ isPicked: ids.includes(id), isOn: !!preview?.isOn, canPreview: !!preview?.toggle && !hasFailed,
-      canWearPicked: isWear && !clothes.some(one => one === wornProductId) });
+      isUntried: isWear ? !clothes.some(one => one === wornProductId) : !tapped.includes(id) });
     setTapped(prev => [...prev.filter(one => one !== id), id]);
     if (next.pick) toggle(id);
     if (!next.preview) return;

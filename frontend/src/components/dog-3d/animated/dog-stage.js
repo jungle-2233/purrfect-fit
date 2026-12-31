@@ -60,11 +60,10 @@ export function createDogStage(box) {
   let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 그린다
   let last = 0;
   let busy = 0; // 하고 있는 옷 입히기와 미용의 수
-  let action = null;
-  let onActionChange = () => {};
   let strands = 0;
   let onStrandsChange = () => {};
   let onFitLines = null;
+  let feedNo = 0; // 먹이는 코드를 불러오는 사이에 다른 음식을 눌렀는지 가리는 번호
   let away = null; // 다른 칸에 가 있는 동안, 돌아올 때 되돌릴 것들
   let headroom = 0; // 쓰고 있는 모자의 높이 ÷ 강아지 길이. 모자를 바꾸면 서서히 따라간다
   const redraw = () => { dirty = true; };
@@ -260,10 +259,6 @@ export function createDogStage(box) {
     draw(still ? 0 : ms / 1000);
     outing?.finish();
     if (!still && !busy) pace().measure(ms, now);
-    if (!away && !play.busy && dog.motion.action !== action) {
-      action = dog.motion.action;
-      onActionChange(action);
-    }
     if (dog.strands !== strands) {
       strands = dog.strands;
       onStrandsChange(strands);
@@ -488,15 +483,18 @@ export function createDogStage(box) {
     },
     /** 장바구니에 담았을 때: 하트가 올라오며 방방 뛴다 */
     cheer() { if (!still) play.cheer(); },
-    /** 판정에 맞는 몸짓: "spin"(맞음) "wriggle"(작음) "loose"(큼) "sniff"(먹어도 됨) "refuse"(알레르기) "puzzled"(확인 못 함) */
+    /** 판정에 맞는 몸짓: "spin"(맞음) "wriggle"(작음) "loose"(큼) "puzzled"(확인 못 함) */
     react(name) { if (!still) play.react(name); },
-    /** "lick" | "walk" | null */
-    play(name) {
-      if (play.busy) return;
-      if (name !== dog.motion.action) dog.motion.play(name);
+    /**
+     * 음식을 앞에 떨어뜨려 냄새를 맡게 한다. 다 먹거나 그만두거나 다른 음식을 놓으면 끝난다.
+     * @param look 음식의 종류와 원료 { kind, tone }(foods.js)
+     * @param reaction 냄새를 맡은 다음: "sniff"(먹는다) "refuse"(고개를 돌린다) "puzzled"(갸웃한다)
+     */
+    async feed(look, reaction) {
+      const mine = ++feedNo, createMeal = await loadMeal();
+      if (mine === feedNo && dog && !still && !away && !outing) await play.feed(createMeal, look, reaction);
     },
-    /** 동작이 시작되거나 저절로 끝날 때 알려 준다. */
-    onAction(callback) { onActionChange = callback; },
+    stopFeeding() { feedNo++; play.stopFeeding(); },
     /** 기기에 맞춰 털 수가 바뀔 때 알려 준다. */
     onStrands(callback) { onStrandsChange = callback; },
     dispose() {
@@ -522,9 +520,10 @@ export function createDogStage(box) {
   };
 }
 
-/** 들판은 나갈 때만 쓰므로 그때 불러온다. */
+/** 들판과 먹이기는 처음 쓸 때 불러온다. */
 const loadField = () => import("./field.js").then(({ createField }) => createField);
 const loadParty = () => import("../walk/party.js").then(({ createParty }) => createParty);
+const loadMeal = () => import("./meal.js").then(({ createMeal }) => createMeal);
 const loadGames = () => import("./games.js").then(({ createGames }) => createGames);
 
 function startDirection() {

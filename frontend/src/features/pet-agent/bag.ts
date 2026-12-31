@@ -104,11 +104,11 @@ export function canWear(status: ClothStatus | undefined, isWearingOther: boolean
 
 /**
  * 카드를 눌렀을 때 할 일. 고르면서 바로 입히거나 먹이고, 다시 누르면 푼다.
- * 처음에 자동으로 골라 둔 옷처럼 고른 옷을 하나도 입지 않았으면(canWearPicked) 풀지 않고 입힌다.
+ * 처음에 자동으로 골라 둔 상품처럼 고르고도 아직 입히거나 먹이지 않았으면(isUntried) 풀지 않고 입히거나 먹인다.
  */
-export function cardTap({ isPicked, isOn, canPreview, canWearPicked }: Record<"isPicked" | "isOn" | "canPreview" | "canWearPicked", boolean>) {
+export function cardTap({ isPicked, isOn, canPreview, isUntried }: Record<"isPicked" | "isOn" | "canPreview" | "isUntried", boolean>) {
   if (!isPicked) return { pick: true, preview: canPreview && !isOn };
-  if (canPreview && canWearPicked) return { pick: false, preview: true };
+  if (canPreview && isUntried) return { pick: false, preview: true };
   return { pick: true, preview: isOn };
 }
 
