@@ -30,7 +30,6 @@ export const WEIGHT_LIMITS: Options<WeightLimit> = [
   { value: "up_to_10", label: "10kg까지" },
   { value: "from_10", label: "10kg 이상" },
 ];
-/** 확정되지 않은 임시 후보 */
 export const MEETING_SPOTS: Options<MeetingSpot> = [
   { value: "visitor_center", label: "방문자센터 앞" },
   { value: "horse_statue", label: "군마상 앞" },
