@@ -19,7 +19,9 @@ def has_photo(db: Session, pet_id: UUID) -> bool:
     return db.scalar(select(PetImage.id).where(PetImage.pet_id == pet_id).limit(1)) is not None
 
 
-def read_dogs(db: Session, pet_ids: Collection[UUID]) -> dict[UUID, DogRead]:
+def read_dogs(
+    db: Session, pet_ids: Collection[UUID], *, with_model: bool = False
+) -> dict[UUID, DogRead]:
     if not pet_ids:
         return {}
     # 정면 사진을, 없으면 먼저 올린 사진을 보여 준다
@@ -30,7 +32,8 @@ def read_dogs(db: Session, pet_ids: Collection[UUID]) -> dict[UUID, DogRead]:
         .order_by(PetImage.pet_id, PetImage.angle != "front", PetImage.created_at, PetImage.id)
     )
     keys = {pet_id: key for pet_id, key in photos}
-    models = custom_model_ids(db, pet_ids)
+    # 번호를 알면 3D 파일을 받을 수 있어, 3D를 보여 주는 편지함에서만 보낸다
+    models = custom_model_ids(db, pet_ids) if with_model else {}
     return {
         pet.id: DogRead(
             pet_id=pet.id,

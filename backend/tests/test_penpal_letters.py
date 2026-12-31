@@ -427,7 +427,7 @@ def test_opponent_custom_model(db, pair):
         photo_key=photo_key_of([("front", image_url(image.s3_key))]),
     ))
     db.commit()
-    assert me.state()["drawn"]["dog"]["customModelId"] == "a" * 32
+    assert me.state()["drawn"]["dog"]["customModelId"] is None  # 뽑기만 한 상대
     penpal_id = send(me, bori)
     assert me.threads()[penpal_id]["dog"]["customModelId"] == "a" * 32
     assert bori.threads()[penpal_id]["dog"]["customModelId"] is None

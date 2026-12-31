@@ -131,7 +131,7 @@ def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
     ).all()
     rows = sorted(rows, key=lambda row: row[1].created_at, reverse=True)
     pet_ids = {row.id: other_side(row, user_id)[1] for row, _ in rows}
-    dogs = read_dogs(db, pet_ids.values())
+    dogs = read_dogs(db, pet_ids.values(), with_model=True)
     return [
         ThreadRead(
             penpal_id=row.id,
