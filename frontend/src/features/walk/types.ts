@@ -28,7 +28,7 @@ export type WalkPlan = {
 };
 
 /** 확정된 참가자에게만 보이는 다른 강아지 */
-export type WalkMember = { name: string; greeting: Greeting; isHost: boolean };
+export type WalkMember = { name: string; imageUrl: string | null; greeting: Greeting; isHost: boolean };
 
 export type Walk = Omit<WalkPlan, "place"> & {
   walkId: string;
@@ -36,7 +36,7 @@ export type Walk = Omit<WalkPlan, "place"> & {
   role: "host" | "guest" | null;
   /** 내 강아지를 뺀 참가 강아지. 몸무게는 소수점을 버린 값이다. */
   dogs: { weightBandKg: number; greeting: Greeting }[];
-  /** 정확한 위치, 이름, 공지. 확정되기 전에는 null */
+  /** 정확한 위치, 이름과 사진, 공지. 확정되기 전에는 null */
   confirmed: { place: string; members: WalkMember[]; notice: string | null } | null;
 };
 

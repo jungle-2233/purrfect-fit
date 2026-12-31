@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { hasCustomDog, watchCustomDog } from "./customDog";
+import { watchCustomDog } from "./customDog";
 import { imagesOf } from "./images";
 import { photoKeyOf } from "./petModel";
 import type { DogProfile } from "./types";
@@ -32,11 +32,11 @@ export function useCustomDog(dog: DogProfile | null, tries: number) {
     };
   }, [dog, key, thisTry, isLatest]);
 
-  const isOpening = dog !== null && photoKey !== null && !isMade && waitingKey !== key && hasCustomDog(dog.petId, photoKey);
+  const isOpening = images.length > 0 && !isMade && waitingKey !== key && endedTry !== thisTry;
   return {
     /** 3D가 있는 폴더 주소. 만드는 중이거나 만들지 못했으면 null이다. */
     url: isMade ? made.baseUrl : null,
-    /** 전에 만들어 둔 것을 받는 중. 이때 비슷한 강아지를 보여주면 잠깐 비쳤다가 바뀐다. */
+    /** 전에 만들어 둔 것이 있는지 찾거나 받는 중. 이때 비슷한 강아지를 보여주면 잠깐 비쳤다가 바뀐다. */
     isOpening,
     /** 아직 보여줄 3D가 없고 만들어지기를 기다리는 중. 만들지 못하게 되면 false가 된다. */
     isMaking: images.length > 0 && !isMade && !isOpening && endedTry !== thisTry,
