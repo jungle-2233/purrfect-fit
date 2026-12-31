@@ -62,3 +62,21 @@
 | --- | --- | --- | --- | --- | --- |
 | 나중에 | `product_changes` | 상품 수정 한 번 | `id`: 변경 번호<br>· `product_id`: 어느 상품인지<br>· `changes`: 바뀐 항목의 전과 후(`JSONB`). 예: 원료 "연어" → "연어, 닭고기"<br>· `changed_by`: 누가 바꿨는지<br>· `created_at`: 바꾼 시각 | `products`, `users` | 미정 (상품 수정 기능을 만드는 사람) |
 | ✅ | `notifications` | 한 사람에게 보낸 알림 하나 | `id`, `user_id`, `event_key`, `type`, `message`, `link`, `read_at`, `created_at`, `updated_at` · 수신자와 이벤트 키 조합은 고유하며 읽기 전에는 `read_at`이 null | `users` | 보호자·예약 측 |
+
+## ✅ 공공데이터 미용실·호텔 체험 예약
+
+- 공개 중이고 원본 키와 주소·좌표가 있는 미용실·위탁호텔에서 체험한다. 병원은 제외한다. `isDemo`는 계속 false다. 업체 목록·상세의 `trialAvailable`로 체험 가능 여부를 구분한다.
+- 실제 정보와 체험용 예시를 구분해 보여 준다. 체험임을 확인한 뒤 즉시 확정하고 시작 전까지 취소할 수 있다. 업체에는 알림이나 결제 요청을 보내지 않는다. 후기는 기존 가상 업체에만 허용한다.
+- 예시 운영시간은 매일 09:00~20:00이다. 미용 90분 45,000원, 호텔 1박 40,000원(15시 입실·12시 퇴실)이다. 업체 ID와 업종으로 체험 서비스 ID를 정하고 첫 예약 때만 서비스 행을 생성한다. 예약 당시 명칭·금액과 `isTrial`은 `quote_snapshot`에 남긴다.
+
+### 공공데이터를 갱신할 때
+
+`backend/`에서 검토를 마친 업체 JSON 배열을 사용한다. 지도 비교용 GeoJSON의 분석용 키를 직접 사용하지 않는다. 같은 업체의 원본 키가 바뀌었다면 먼저 기존 `source_key`와 대조해 같은 키로 정규화한다. 이름이나 주소만으로 합치지 않는다.
+
+```json
+[{"source_key":"example:123","name":"예시 업체","categories":["grooming"],"address":"서울","latitude":37.5,"longitude":127.0,"is_active":true}]
+```
+
+1. `uv run python -m app.places.refresh places.json`으로 입력과 DB 제약을 검증한다. 기본 실행은 트랜잭션을 롤백한다.
+2. 실제로 반영할 때만 명령 뒤에 `--apply`를 추가한다. 같은 키는 기존 행을 갱신하고 다른 키는 신규 행을 만든다. 신규 업체는 `is_active`를 생략하면 비공개다.
+3. 선택 항목인 `phone`, `description`, `business_hours`, `is_active`는 기존 행에서 생략하면 유지된다. 파일에 없는 업체는 변경하지 않는다. 폐업을 확인한 업체는 삭제하지 않고 기존 키로 `is_active: false`를 보낸다. 비공개 동안 찜은 목록에서만 숨겨지고 예약 내역은 계속 조회·취소할 수 있다.
