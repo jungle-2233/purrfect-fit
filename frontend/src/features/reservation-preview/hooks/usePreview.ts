@@ -6,6 +6,17 @@ import { destination, examples, fresh, updateBooking, type Changes, type Kind, t
 
 const key = "reservation-preview-v1";
 
+function parseChanges(raw: string | null): Changes {
+  if (!raw) return fresh;
+  try {
+    const data = JSON.parse(raw);
+    const ids = (value: unknown) => Array.isArray(value) && value.every(id => typeof id === "string");
+    return ids(data?.read) && ids(data?.canceled) ? data : fresh;
+  } catch {
+    return fresh;
+  }
+}
+
 function hasReview(name: string, kind: Kind) {
   try {
     const entry = JSON.parse(localStorage.getItem(name) || "null");
@@ -27,9 +38,8 @@ export function usePreview(venues: Venues) {
   useEffect(() => {
     function refresh() {
       try {
-        const data = JSON.parse(localStorage.getItem(key) || "null");
-        if (Array.isArray(data?.read) && Array.isArray(data?.canceled)) setChanges(data);
-        else setChanges(fresh);
+        setChanges(parseChanges(localStorage.getItem(key)));
+        setWarning(false);
       } catch { setWarning(true); }
       setReviews({ grooming: hasReview(venues.grooming.key, "grooming"), hotel: hasReview(venues.hotel.key, "hotel") });
     }
@@ -50,16 +60,17 @@ export function usePreview(venues: Venues) {
     catch { setWarning(true); }
   }
 
-  const notices = examples.filter(row => row.ago);
+  const rows = examples.filter(row => kind === "all" || row.kind === kind)
+    .map(row => updateBooking(row, changes));
+  const notices = rows.filter(row => row.ago);
   const unread = notices.filter(row => !changes.read.includes(row.id));
-  const rows = (history ? examples : notices).filter(row => kind === "all" || row.kind === kind);
-  const selected = rows.find(row => row.id === id);
-  const visible = history ? rows.map(row => updateBooking(row, changes)).sort((a,b) => {
+  const visible = history ? rows.sort((a,b) => {
     const upcoming = (stage: string) => ["pending","confirmed"].includes(stage);
     return Number(upcoming(b.stage))-Number(upcoming(a.stage)) ||
       (upcoming(a.stage) ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start));
-  }) : rows;
-  const current = updateBooking(selected ?? visible[0], changes);
+  }) : notices;
+  const selected = visible.find(row => row.id === id);
+  const current = selected ?? visible[0];
 
   return {
     history, kind, scene, warning, selected, current, visible, unread,
@@ -69,7 +80,7 @@ export function usePreview(venues: Venues) {
       if (window.matchMedia("(max-width: 1023px)").matches) window.scrollTo(0, 0);
       if (!history && !changes.read.includes(rowId)) save({...changes, read: [...changes.read, rowId]});
     },
-    readAll: () => save({...changes, read: notices.map(r => r.id)}),
+    readAll: () => save({...changes, read: [...changes.read, ...unread.map(row => row.id)]}),
     cancel: () => save({...changes, canceled: [...changes.canceled, current.id]}),
     reset: () => save(fresh),
   };
