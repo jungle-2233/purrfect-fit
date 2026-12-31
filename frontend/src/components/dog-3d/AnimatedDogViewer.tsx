@@ -46,6 +46,7 @@ export type Stage = {
   comeHome(): void;
   enterField(there: HTMLElement): Promise<boolean>;
   leaveField(): void;
+  comeBack(): Promise<void>;
   showToys(on: boolean): void;
   enter(picture: string, turn: number): Promise<void>;
   cheer(): void;
@@ -89,7 +90,7 @@ type AnimatedDogViewerProps = {
   onUsualSize?: (size: DogSize | null) => void;
 };
 
-/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. 부모에 --dog-bleed를 적으면 강아지 크기는 그대로 두고 양옆으로 그만큼 더 그린다. 다 나온 강아지는 BorrowedDogViewer가 잠시 빌려 갈 수 있다. */
+/** 부모 크기를 꽉 채우는 움직이는 3D 강아지. 배경은 투명하다. 감싼 요소에 data-dog-room을 적으면 강아지 크기는 그대로 두고, 칸 밖으로 나간 부분도 그 요소 안에서는 잘리지 않게 그린다. 다 나온 강아지는 BorrowedDogViewer가 잠시 빌려 갈 수 있다. */
 export function AnimatedDogViewer({
   label,
   baseUrl,
@@ -219,7 +220,7 @@ export function AnimatedDogViewer({
         role="img"
         aria-label={label}
         aria-hidden={!ready}
-        className={`absolute inset-y-0 inset-x-[calc(var(--dog-bleed,0px)*-1)] ${
+        className={`absolute inset-0 ${
           ready
             ? "cursor-grab opacity-100 transition-opacity duration-300 active:cursor-grabbing motion-reduce:transition-none"
             : "pointer-events-none opacity-0"

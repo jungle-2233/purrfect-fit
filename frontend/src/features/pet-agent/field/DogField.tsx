@@ -3,12 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 
-const FADE_MS = 500;
-
 /**
  * 뛰어다니기: 화면 가득 푸른 들판을 펼치고, 나와 있던 강아지를 데려와 누른 곳으로 달리게 한다.
  * 이 컴포넌트가 있는 동안 상품과 대화 칸을 반투명하게 하고 누르지 못하게 하는 일은 부르는 쪽이 한다.
- * onStep("open") = 들판이 펼쳐지기 시작할 때, "leaving" = 돌아가기를 눌러 걷히기 시작할 때, "closed" = 다 걷혔을 때
+ * onStep("open") = 들판이 펼쳐지기 시작할 때, "leaving" = 돌아가기를 눌러 걷히기 시작할 때, "closed" = 강아지가 받침 위로 다 돌아왔을 때
  */
 export function DogField({ onStep }: { onStep: (step: "open" | "leaving" | "closed") => void }) {
   const { stage } = useShownStage();
@@ -47,10 +45,12 @@ export function DogField({ onStep }: { onStep: (step: "open" | "leaving" | "clos
 
   useEffect(() => {
     if (step !== "leaving") return;
-    home?.leaveField();
     tell.current("leaving");
-    const timer = setTimeout(() => tell.current("closed"), FADE_MS);
-    return () => clearTimeout(timer);
+    let stopped = false;
+    home?.comeBack().then(() => !stopped && tell.current("closed"));
+    return () => {
+      stopped = true;
+    };
   }, [step, home]);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function DogField({ onStep }: { onStep: (step: "open" | "leaving" | "clos
   const fade = `transition-opacity duration-500 ${step === "open" ? "opacity-100" : "opacity-0"}`;
   return (
     <>
-      <div ref={box} role="img" aria-label="푸른 들판에서 뛰어다니는 강아지" className={`fixed inset-0 z-0 touch-none ${fade} ${step === "open" ? "" : "pointer-events-none"} [&_canvas]:size-full`} />
+      <div ref={box} role="img" aria-label="푸른 들판에서 뛰어다니는 강아지" className={`fixed inset-0 z-0 touch-none transition-opacity duration-500 ${step === "opening" ? "opacity-0" : ""} ${step === "open" ? "" : "pointer-events-none"} [&_canvas]:size-full`} />
       <div className={`pointer-events-none fixed inset-x-0 top-[92px] z-30 flex flex-col items-center gap-2.5 px-4 ${fade}`}>
         <p className="rounded-full bg-white/75 px-5 py-2.5 text-center text-[14px] font-bold text-foreground backdrop-blur-sm">
           들판을 누르면 그리로 뛰어가요
