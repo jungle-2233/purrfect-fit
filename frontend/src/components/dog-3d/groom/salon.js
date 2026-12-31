@@ -1,8 +1,9 @@
 // 미용실. 강아지의 털을 고른 컷으로 바꾸고, 앞 모습에서 새 모습으로 한 올씩 이어지게 한다.
 import * as THREE from "three";
 import { createBarber } from "./barber.js";
-import { partsOf } from "./body.js";
+import { partsOf, readBody } from "./body.js";
 import { readCoat } from "./cut.js";
+import { describe } from "./describe.js";
 
 const TURN = 0.55; // 새 모습으로 바뀌는 시간(초)
 const LIT = 0.4; // 짧아진 털의 뿌리와 살까지 빛이 드는 정도. 0이면 짧은 털이 거뭇하고, 1이면 하얗게 날아간다
@@ -20,7 +21,7 @@ export const salonUniforms = () => {
  */
 export function createSalon({ meta, reach, a, fur, eye, nose, motion }, { U, hair, skin, put, redraw }) {
   const bare = { col: a.sCol.slice(), wgt: a.sWgt.slice() }, blank = U.uWas.value, arrays = { ...a, sCol: bare.col, sWgt: bare.wgt, EyeP: eye, NoseP: nose };
-  let whole = { ...fur }, fit = null, look = null, barber = null, seated = false, asked = 0, short = 0, from = null, to = null;
+  let whole = { ...fur }, fit = null, look = null, barber = null, seated = false, asked = 0, short = 0, from = null, to = null, measured = null;
 
   function sit() {
     if (seated || !fit) return;
@@ -99,6 +100,19 @@ export function createSalon({ meta, reach, a, fur, eye, nose, motion }, { U, hai
       put();
     },
     get whole() { return whole; },
+    /** 견종과 털의 생김새(describe.js). 어떤 컷이 맞는지 고를 때 쓴다 */
+    describe: () => describe(meta, whole, reach),
+    /** 지금 털끝들의 자리와 머리의 크기. 그림에 담을 만큼을 재는 데 쓴다. tips는 [뼈의 이름, 그 뼈에서 본 자리(m), 머리나 귀인지] */
+    outline() {
+      if (measured?.fit !== fit) measured = { fit, body: readBody({ meta, a: arrays }, fit) };
+      const { head: { half }, bone, at } = measured.body, { lo, size, K, bones } = meta, parts = partsOf(bones), tips = [];
+      for (let i = 0; i < fur.n; i += Math.ceil(fur.n / 3000)) {
+        const o = i * 4, long = (fur.root[o + 3] / 65535) * reach, tip = fur.pts[i * K + K - 1], { name } = bones[fur.bone[o]];
+        const from = at([0, 1, 2].map((k) => (fur.root[o + k] / 65535) * size[k] + lo[k]));
+        tips.push([name, from.map((v, k) => (v + (((tip >>> (9 * k)) & 511) / 255 - 1) * long - bone[name][k]) * fit.scale), /^[23]$/.test(parts[fur.bone[o]])]);
+      }
+      return { tips, head: Math.cbrt(half[0] * half[1] * half[2]) * fit.scale };
+    },
     /** @returns 아직 바뀌는 중인지 */
     update(dt) {
       if (U.uTurn.value >= 1) return false;

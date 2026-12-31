@@ -44,6 +44,8 @@ from app.snack_verdicts.service import EDIBLE
 _LEG_INSERTION_DISLIKES = {"다리 끼우는 옷", "다리 끼움", "leg_insertion"}
 _RUSTLING_DISLIKES = {"바스락거리는 소리", "바스락거림", "rustling"}
 _HOME_CARD_LIMIT = 4
+# 판매자 검색어 전체를 검색하지 않는다. 검토된 표현이라도 해당 상품에 등록돼야 한다.
+_SHOPPING_EXACT_ALIASES = {"패딩 베스트"}
 
 
 def clothing_dislike_codes(dislikes: list[str]) -> set[str]:
@@ -587,6 +589,10 @@ def _exploration_scores(db: Session, ids: list[UUID], query: str) -> dict[UUID, 
         Product.id.in_(_matching_products(term).with_only_columns(Product.id).correlate(None))
         for term in terms
     ]
+    if query in _SHOPPING_EXACT_ALIASES:
+        terms = [*terms, query]
+        phrase_match = _matching_products(query, exact_aliases=_SHOPPING_EXACT_ALIASES)
+        matches.append(Product.id.in_(phrase_match.with_only_columns(Product.id).correlate(None)))
     rows = db.execute(select(Product.id, Product.description, *matches).where(Product.id.in_(ids)))
     scores = {}
     for pid, blocks, *hits in rows:
@@ -622,6 +628,7 @@ def _shopping_candidate_ids(db: Session, scope: SearchScope) -> list[UUID]:
         db, category=scope.category_filter, query=scope.query,
         required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
         budget=scope.budget,
+        exact_aliases=_SHOPPING_EXACT_ALIASES,
     )
 
 

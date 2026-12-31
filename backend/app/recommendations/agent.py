@@ -36,6 +36,7 @@ from app.recommendations.answer_validation import (
     InvalidProductSelection,
     ShoppingAnswer,
     recommendation_candidates,
+    resolve_item_recommendations,
     resolve_recommendations,
     update_candidates,
 )
@@ -113,6 +114,7 @@ class TurnDraft:
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_chest: bool = False
     chest_check_ids: set[UUID] = field(default_factory=set)
+    stock_cards: list[StockAlternative] | None = None
 
     @property
     def needs_chest_question(self) -> bool:
@@ -588,8 +590,10 @@ def _validate_check_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> Non
         if search.answer and search.answer.result
         for card in _visible_checks(search.answer.result)
     ]
+    recommended = set(output.product_ids)
+    recommended.update(pid for pick in output.item_picks for pid in pick.product_ids)
     if (output.action != "results" or len(selected) != len(output.check_ids)
-            or not selected.issubset(shown) or selected.intersection(output.product_ids)):
+            or not selected.issubset(shown) or selected.intersection(recommended)):
         raise ModelRetry("check_ids에는 최신 needs_check의 ID만 추천과 중복 없이 넣으세요.")
     if any(shown.count(pid) > 1 for pid in selected):
         raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 선택을 보류하세요.")
@@ -611,30 +615,28 @@ def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) 
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":
-        if ids:
+        if ids or output.item_picks:
             raise ModelRetry("조회 없이 특정 상품을 추천할 수 없어요. 일반적인 기준만 안내하세요.")
         return output
 
-    if turn.items:
-        for item in turn.items.values():
-            if len(item.candidates.keys() & set(ids)) > MAX_ITEM_PICKS:
-                raise ModelRetry("한 품목에서 최대 3개만 고르세요.")
-        allowed = _item_candidates(turn)
-    elif not answer:
-        raise ModelRetry("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
-    elif answer.result is None:
-        if ids:
-            raise ModelRetry("최신 recommended의 product_id만 중복 없이 선택하세요.")
-        return output
-    else:
-        if len(ids) > MAX_ITEM_PICKS:
-            raise ModelRetry("한 품목에서 최대 3개만 고르세요.")
-        allowed = turn.search.candidates
-
     try:
-        resolve_recommendations(
-            allowed, ids, has_explanation=bool(output.message()),
-        )
+        if turn.items:
+            resolve_item_recommendations(_item_candidates(turn), output)
+        elif output.item_picks:
+            raise InvalidProductSelection("item_key 없는 단일 검색에는 product_ids를 사용하세요.")
+        elif not answer:
+            raise InvalidProductSelection("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
+        elif answer.result is None:
+            if ids:
+                raise InvalidProductSelection(
+                    "최신 recommended의 product_id만 중복 없이 선택하세요."
+                )
+        else:
+            if len(ids) > MAX_ITEM_PICKS:
+                raise InvalidProductSelection("한 품목에서 최대 3개만 고르세요.")
+            resolve_recommendations(
+                turn.search.candidates, ids, has_explanation=bool(output.message()),
+            )
     except InvalidProductSelection as error:
         raise ModelRetry(str(error)) from error
     return output
@@ -869,6 +871,17 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
                 raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
             if target != "new" and request.category is not None:
                 raise ModelRetry("저장된 품목은 target을 유지하고 category를 생략하세요.")
+            if target != "new" and any(c.kind == "budget" for c in request.conditions):
+                scope = turn.saved_scopes[target]
+                if not (
+                    scope.category_filter or (scope.query and not scope.query_inferred)
+                    or scope.traits or scope.required_ingredients
+                    or (request.keywords or "").strip() or request.query.strip()
+                ):
+                    raise ModelRetry(
+                        "이 행의 확정 품목이 없어요. 기존 후보로 대상을 알 수 있다면 "
+                        "keywords에 넣고, 모호하면 상품을 새로 찾기 전에 어떤 품목인지 확인하세요."
+                    )
             return
         search = turn.items[target]
     elif turn.items:
@@ -1033,8 +1046,8 @@ async def product_detail(
     }
 
 
-def _item_candidates(turn: ShoppingTurn) -> dict[UUID, EvaluatedProductView]:
-    return {pid: card for item in turn.items.values() for pid, card in item.candidates.items()}
+def _item_candidates(turn: ShoppingTurn) -> dict[str, dict[UUID, EvaluatedProductView]]:
+    return {key: item.candidates for key, item in turn.items.items()}
 
 
 def _result_notices(
@@ -1066,13 +1079,19 @@ def _result_reply(
 def _finish_items(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
-    selected = resolve_recommendations(
-        _item_candidates(turn), output.product_ids, has_explanation=bool(output.message()),
-    )
+    cards_by_item = resolve_item_recommendations(_item_candidates(turn), output)
+    unique_cards: dict[UUID, EvaluatedProductView] = {}
+    for cards in cards_by_item.values():
+        for card in cards:
+            unique_cards.setdefault(card.product_id, card)
+    if output.product_ids:
+        selected = [unique_cards[pid] for pid in output.product_ids]
+    else:
+        selected = list(unique_cards.values())
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
-    for item in turn.items.values():
+    for item_key, item in turn.items.items():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
@@ -1081,7 +1100,7 @@ def _finish_items(
             pending = item.state
         if not answer.result:
             continue
-        cards = [card for card in selected if card.product_id in item.candidates]
+        cards = cards_by_item.get(item_key, [])
         checks, excluded = answer.result.needs_check[:3], answer.result.excluded[:3]
         key = item.saved_key
         if key:
@@ -1278,24 +1297,36 @@ def _stock_reply(
         return TurnDraft("원료를 확인할 수 없어 교체를 보류했어요. 원료명을 확인해 주세요.")
 
     cards = _read_stock_cards(context.user_id, context.pet_id, stock, context.session_pet)
+    return _decide_stock_replacement(
+        context.pet_id, stock, question, cards,
+        accept=not names and output.is_unconditional_acceptance(), names=names,
+    )
+
+
+def _decide_stock_replacement(
+    pet_id: UUID, stock: StockSearch, question: PendingStockQuestion,
+    cards: list[StockAlternative], *, accept: bool, names: list[str] | None = None,
+) -> TurnDraft:
     stock.remember_cards(cards)
-    result = RecommendationResultView(pet_id=context.pet_id)
+    result = RecommendationResultView(pet_id=pet_id)
     stock.opened = True
     for card in cards:
         getattr(result, card.product.bucket).append(card.product)
 
+    if accept:
+        agreed = next((card for card in cards if question.matches_replacement(card)), None)
+        if agreed and stock.approve_replacement(question, agreed):
+            return TurnDraft("교체 요청을 확인했어요. 아직 장바구니는 바뀌지 않았어요.",
+                             result=result, stock_cards=cards)
+
     best = stock.preferred_replacement(cards)
     if not best:
-        return TurnDraft("지금 교체할 수 있는 후보가 없어요.", result=result)
-
-    if (not names and output.is_unconditional_acceptance()
-            and stock.approve_replacement(question, best)):
-        return TurnDraft("교체 요청을 확인했어요. 아직 장바구니는 바뀌지 않았어요.", result=result)
+        return TurnDraft("지금 교체할 수 있는 후보가 없어요.", result=result, stock_cards=cards)
 
     reply = _propose_replacement(stock, best, len(result.needs_check))
     if names:
         reply = f"{', '.join(names)} 제외 조건을 반영했어요. {reply}"
-    return TurnDraft(reply, result=result)
+    return TurnDraft(reply, result=result, stock_cards=cards)
 
 
 def _propose_replacement(stock: StockSearch, best: StockAlternative, needs_check: int) -> str:
@@ -1314,22 +1345,31 @@ def _propose_replacement(stock: StockSearch, best: StockAlternative, needs_check
     return " ".join(reasons)
 
 
-def _replacement_view(stock: StockSearch) -> Replacement | None:
-    target = stock.approved or stock.proposed
-    if not target:
+def _replacement_view(
+    stock: StockSearch, cards: list[StockAlternative], revision: str | None,
+) -> Replacement | None:
+    approved = stock.approved if stock.approval_id else None
+    question = stock.current_question()
+    offer = None if approved else next((c for c in cards if question.matches_replacement(c)), None)
+    target = approved or (offer.replacement_target if offer else None)
+    if target is None:
         return None
     return Replacement(
         source_product_id=stock.product_id, source_option_id=stock.option_id,
         quantity=stock.quantity, product_id=target[0], option_id=target[1],
-        unit_price=target[2], approved=stock.approved is not None and stock.approval_id is not None,
-        approval_id=stock.approval_id if stock.approved else None,
+        unit_price=target[2], approved=approved is not None,
+        approval_id=stock.approval_id if approved else None,
+        offer_revision=revision if offer else None,
+        option_name=offer.option.name if offer else None,
     )
 
 
 def _load_journey(metadata: dict) -> ShoppingTable:
     if "stock" in metadata:
         return StockSearch.model_validate(metadata["stock"])
-    return ShoppingTable.model_validate(metadata.get("table", {}))
+    journey = ShoppingTable.model_validate(metadata.get("table", {}))
+    journey.discard_unverified_item_assignments()
+    return journey
 
 
 def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
@@ -1360,6 +1400,7 @@ def _attach_fittings(rows: list[ShoppingRow], context: TurnContext) -> None:
 
 def _read_table(
     context: TurnContext, journey: ShoppingTable, limits: list[str],
+    *, stock_cards: list[StockAlternative] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     """세션에는 후보 ID와 검색 조건만 남기고 화면 복원과 선택 때 다시 판정한다."""
     rows = []
@@ -1368,7 +1409,9 @@ def _read_table(
     if stock:
         limits = list(dict.fromkeys([*limits, *stock.allergies]))
     if stock and stock.opened and not _unknown_ingredients(stock.allergies):
-        cards = _read_stock_cards(context.user_id, context.pet_id, stock, context.session_pet)
+        cards = stock_cards if stock_cards is not None else _read_stock_cards(
+            context.user_id, context.pet_id, stock, context.session_pet,
+        )
         if cards:
             label = context.categories.get(cards[0].product.category, "품절")
             rows.append(ShoppingRow(
@@ -1501,6 +1544,37 @@ async def run_shopping_turn(
 
     table, cards = await to_thread(_read_table, context, journey, previous.retained_ingredients())
 
+    if confirmation := payload.replacement_confirmation:
+        if (
+            stock is None or confirmation.offer_revision != chat.conversation.revision
+            or stock.pending != "replace" or stock.proposed != (
+                confirmation.product_id, confirmation.option_id, confirmation.unit_price,
+            )
+            or (stock.product_id, stock.option_id, stock.quantity) != (
+                confirmation.source_product_id, confirmation.source_option_id,
+                confirmation.quantity,
+            )
+        ):
+            raise HTTPException(409, "교체안이 바뀌었어요. 다시 확인해 주세요.")
+
+        draft = _decide_stock_replacement(
+            context.pet_id, stock, stock.consume_question(), cards, accept=True,
+        )
+        stock_row = next((row for row in table if row.key == "stock"), None)
+        if stock_row and stock.approved:
+            stock_row.selected_ids = [stock.approved[0]]
+            stock_row.selected_option_id = stock.approved[1]
+        await store_turn(chat, payload.message, draft.reply, {
+            **chat.metadata, "asked_chest": False, "stock": stock.model_dump(mode="json"),
+        })
+        offer = _replacement_view(stock, cards, chat.conversation.revision)
+        return ShoppingTurnResponse(
+            measurements=SessionMeasurements.model_validate(pet), table=table,
+            status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
+            reply=draft.reply, replacement=offer, replacement_unavailable=offer is None,
+            active_conditions=condition_labels(previous.scope, categories),
+        )
+
     if selection := payload.selection:
         reply = _apply_table_selection(journey, table, cards, selection)
         await store_turn(chat, payload.message, reply, {
@@ -1508,10 +1582,12 @@ async def run_shopping_turn(
             "asked_chest": False,  # 이제 직전 응답은 실측 질문이 아니라 선택 결과다.
             ("stock" if stock else "table"): journey.model_dump(mode="json"),
         })
+        offer = _replacement_view(stock, cards, chat.conversation.revision) if stock else None
         return ShoppingTurnResponse(
             measurements=SessionMeasurements.model_validate(pet),
             status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
-            reply=reply, table=table, replacement=_replacement_view(stock) if stock else None,
+            reply=reply, table=table, replacement=offer,
+            replacement_unavailable=bool(stock and stock.opened and offer is None),
             active_conditions=condition_labels(previous.scope, categories),
         )
 
@@ -1527,13 +1603,24 @@ async def run_shopping_turn(
         has_weight_change=any(c.kind in pet_changes.WEIGHT_CHANGES for c in known.changes),
         measurements={c.kind: c for c in known.changes if c.value is not None},
     )
+    prior_question = stock.current_question() if stock else None
     output, conversation = await _run_shopper(chat, turn, pet, known, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
-    response = await _build_turn_response(chat, turn, journey, answer)
+    response = await _build_turn_response(
+        chat, turn, journey, answer, model_cards=cards,
+        prior_question=prior_question,
+        can_refresh_reply=(
+            output.action == "reply"
+            and not (output.safety or output.stock_action or answer.asked_chest)
+        ),
+    )
     response.panel_target = _panel_target(
         response.table, output, answer.searched_key, turn.detail_ids,
     )
     await _save_shopping_turn(chat, source_id, turn, journey, answer, conversation)
+    if response.replacement and not response.replacement.approved:
+        saved = conversation if conversation is not None else chat.conversation
+        response.replacement.offer_revision = saved.revision
 
     elapsed = monotonic() - started
     logger.info(
@@ -1617,6 +1704,10 @@ async def _resolve_turn_answer(
             item = next(iter(turn.items.values()))
             if item.answer is turn.answer:
                 turn.search = item
+                if output.item_picks:
+                    output = output.model_copy(update={
+                        "product_ids": output.item_picks[0].product_ids, "item_picks": [],
+                    })
                 return _finish_turn(turn, output)
         if output.action == "results":
             return _finish_items(turn, output, journey)
@@ -1755,20 +1846,41 @@ def _panel_target(
 
 async def _build_turn_response(
     chat: Chat, turn: ShoppingTurn, journey: ShoppingTable, answer: TurnDraft,
+    *, model_cards: list[StockAlternative] | None = None,
+    prior_question: PendingStockQuestion | None = None, can_refresh_reply: bool = False,
 ) -> ShoppingTurnResponse:
     context, stock, state = turn.context, turn.stock, turn.state
     table = []
+    cards = []
     if stock or journey.searches:
         limits = state.retained_ingredients()
         if stock:
             stock.allergies = list(dict.fromkeys([*stock.allergies, *limits]))
-        table, _ = await to_thread(_read_table, context, journey, limits)
+        if answer.stock_cards is None:
+            table, cards = await to_thread(_read_table, context, journey, limits)
+        else:
+            table, cards = await to_thread(
+                _read_table, context, journey, limits, stock_cards=answer.stock_cards,
+            )
 
     result = answer.result
-    replacement = _replacement_view(stock) if stock and result else None
+    replacement = _replacement_view(stock, cards, None) if stock else None
+    unavailable = bool(stock and stock.opened and replacement is None)
+    if unavailable and can_refresh_reply and result is None and stock:
+        current = stock.preferred_replacement(cards)
+        if current is None:
+            answer.reply = "지금 교체할 수 있는 후보가 없어요."
+        elif current not in (model_cards or []) or (
+            prior_question and prior_question.kind == "replace"
+            and not any(prior_question.matches_replacement(card) for card in cards)
+        ):
+            answer.reply = (
+                f"현재 교체 후보는 {current.product.name} ({current.option.name})예요. "
+                f"개당 {current.unit_price:,}원이고, 기존 교체안은 다시 확인해야 해요."
+            )
     return ShoppingTurnResponse(
         measurements=SessionMeasurements.model_validate(context.session_pet),
-        table=table, replacement=replacement,
+        table=table, replacement=replacement, replacement_unavailable=unavailable,
         status="evaluated" if result else "clarification",
         pet_id=context.pet_id, session_id=chat.session_id, reply=answer.reply,
         quick_replies=answer.quick_replies,
@@ -1818,18 +1930,22 @@ async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> Ch
         _read_shopping_context, user_id, pet_id, session_id, stock,
     )
     table = []
+    cards = []
     if "stock" in chat.metadata or "table" in chat.metadata:
         context = TurnContext(user_id, pet_id, pet.name, "",
                               clothing_dislike_codes(pet.preferences.dislike), categories,
                               session_pet=pet, previous_chest_cm=previous_chest)
         limits = SearchState.model_validate(chat.metadata).retained_ingredients()
-        table, _ = await to_thread(_read_table, context, journey, limits)
+        table, cards = await to_thread(_read_table, context, journey, limits)
+    replacement = _replacement_view(stock, cards, chat.conversation.revision) if stock else None
     return ChatSessionView(
         measurements=SessionMeasurements.model_validate(pet),
         table=table,
         session_id=session_id,
         pet_id=pet_id,
         messages=chat.visible_messages(),
+        replacement=replacement,
+        replacement_unavailable=bool(stock and stock.opened and replacement is None),
         active_conditions=condition_labels(
             SearchState.model_validate(chat.metadata).scope, categories,
         ),

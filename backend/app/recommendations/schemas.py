@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field, StringConstraints, computed_field
+from pydantic import BeforeValidator, Field, StringConstraints, computed_field, model_validator
 
 from app.core.schemas import ApiModel
 from app.size_verdicts.schemas import ProductSizeVerdict
@@ -171,6 +171,18 @@ class Replacement(ApiModel):
     option_id: UUID
     unit_price: int
     approved: bool
+    offer_revision: str | None = None
+    option_name: str | None = None
+
+
+class ReplacementConfirmation(ApiModel):
+    offer_revision: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    source_product_id: UUID
+    source_option_id: UUID
+    product_id: UUID
+    option_id: UUID
+    quantity: int = Field(gt=0)
+    unit_price: int = Field(ge=0)
 
 
 # 하나만 보내던 화면과 하나만 저장한 대화도 읽는다.
@@ -217,6 +229,15 @@ class ShoppingTurnRequest(ApiModel):
     # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
     selections: dict[str, ProductIds] | None = None
     branch: bool = False
+    replacement_confirmation: ReplacementConfirmation | None = None
+
+    @model_validator(mode="after")
+    def check_replacement_confirmation(self):
+        if self.replacement_confirmation and (
+            self.session_id is None or self.selection or self.branch
+        ):
+            raise ValueError("교체 승인은 기존 대화에서 상품 선택·분기와 별도로 보내야 해요.")
+        return self
 
 
 class ShoppingResults(ApiModel):
@@ -243,6 +264,7 @@ class ShoppingTurnResponse(ApiModel):
     panel_target: PanelTarget | None = None
     measurements: SessionMeasurements
     replacement: Replacement | None = None
+    replacement_unavailable: bool = False
     table: list[ShoppingRow] = Field(default_factory=list)
     status: Literal["evaluated", "clarification"]
     pet_id: UUID
@@ -266,6 +288,8 @@ class ChatSessionView(ApiModel):
     pet_id: UUID
     messages: list[ChatMessageView]
     active_conditions: list[str] = Field(default_factory=list)
+    replacement: Replacement | None = None
+    replacement_unavailable: bool = False
 
 
 class EvaluateRequest(ApiModel):

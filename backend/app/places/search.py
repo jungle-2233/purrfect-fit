@@ -4,13 +4,14 @@ from math import asin, cos, degrees, radians, sin, sqrt
 from typing import Literal
 from uuid import UUID
 
+from pydantic import Field, ValidationError, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.images import build_public_image_url
 from app.core.schemas import ApiModel
 from app.places.models import Place, PlaceService
-from app.places.schemas import BreakTime, WeightBand
+from app.places.schemas import ExtraOption, WeightBand
 
 Category = Literal["grooming", "hotel", "hospital"]
 RADIUS_METERS = 3000
@@ -45,8 +46,12 @@ def _visible_places():
     )
 
 
+def _business_hours(place: Place) -> dict:
+    return place.business_hours if isinstance(place.business_hours, dict) else {}
+
+
 def _public_info(place: Place) -> PlaceRead:
-    raw_hours = (place.business_hours or {}).get("raw")
+    raw_hours = _business_hours(place).get("raw")
     return PlaceRead(
         place_id=place.id,
         name=place.name,
@@ -61,6 +66,30 @@ def _public_info(place: Place) -> PlaceRead:
     )
 
 
+class PublicOption(ApiModel):
+    option_id: UUID
+    name: str
+    amount_type: Literal["fixed", "percent"]
+    amount: int
+    is_per_night: bool
+    extra_minutes: int | None
+
+
+def _guardian_options(service: PlaceService) -> list[PublicOption]:
+    options = (ExtraOption.model_validate(item) for item in service.extra_options)
+    return [
+        PublicOption(
+            option_id=option.id,
+            name=option.name,
+            amount_type=option.amount_type,
+            amount=option.amount,
+            is_per_night=option.is_per_night,
+            extra_minutes=option.extra_minutes,
+        )
+        for option in options if option.apply_mode == "guardian"
+    ]
+
+
 class PublicService(ApiModel):
     service_id: UUID
     service_type: Literal["grooming", "hotel"]
@@ -69,14 +98,56 @@ class PublicService(ApiModel):
     price: int
     duration_minutes: int | None
     weight_pricing: list[WeightBand] | None
+    extra_options: list[PublicOption]
+
+
+def _public_clock(value: str, *, allow_midnight: bool) -> str:
+    if re.fullmatch(r"[0-9]:[0-5][0-9]", value):
+        value = "0" + value
+    if CLOCK.fullmatch(value) or (allow_midnight and value == "24:00"):
+        return value
+    raise ValueError("잘못된 영업 시각입니다.")
+
+
+class PublicBreak(ApiModel):
+    start: str
+    end: str
+
+    @field_validator("start", "end")
+    @classmethod
+    def validate_time(cls, value: str, info) -> str:
+        return _public_clock(value, allow_midnight=info.field_name == "end")
 
 
 class PublicHours(ApiModel):
-    # 공공데이터의 종료 시각은 판매자 입력과 달리 24:00도 허용한다.
-    weekday: int
+    weekday: int = Field(strict=True, ge=0, le=6)
     open: str
     close: str
-    breaks: list[BreakTime] = []
+    breaks: list[PublicBreak] = []
+
+    @field_validator("open", "close")
+    @classmethod
+    def validate_time(cls, value: str, info) -> str:
+        return _public_clock(value, allow_midnight=info.field_name == "close")
+
+
+def _public_hours(place: Place) -> list[PublicHours]:
+    rows = _business_hours(place).get("hours")
+    if not isinstance(rows, list):
+        return []
+    # 상세 화면은 누락된 요일을 휴무로 표시하므로 불완전한 시간표 대신 원문을 보여 준다.
+    try:
+        days = [PublicHours.model_validate(row) for row in rows]
+    except ValidationError:
+        return []
+    if len({day.weekday for day in days}) != len(days):
+        return []
+    for day in days:
+        if day.open >= day.close or any(
+            not day.open <= pause.start < pause.end <= day.close for pause in day.breaks
+        ):
+            return []
+    return days
 
 
 class PlaceDetail(PlaceRead):
@@ -108,6 +179,7 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
                 service_id=row.id, service_type=row.service_type, name=row.name,
                 description=row.description, price=row.price,
                 duration_minutes=row.duration_minutes, weight_pricing=row.weight_pricing,
+                extra_options=_guardian_options(row),
             )
             for row in db.scalars(query)
         ]
@@ -116,7 +188,7 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
         **_public_info(place).model_dump(),
         description=place.description,
         image_url=build_public_image_url(key) if key else None,
-        hours=(place.business_hours or {}).get("hours") or [],
+        hours=_public_hours(place),
         services=services,
         requirements=place.requirements if show_services else [],
         cancel_policy=place.cancel_policy if show_services else None,
@@ -148,7 +220,10 @@ def _longitude_filter(latitude: float, longitude: float, angular_radius: float):
 
 
 def _open_at(place: Place, now: datetime) -> bool:
-    hours = (place.business_hours or {}).get("hours")
+    hours = _business_hours(place).get("hours")
+    # 시간표가 있으면 확인된 24시간 병원도 명시된 휴무·휴게시간을 따른다.
+    if hours is None:
+        return place.is_24_hours is True and place.verified_at is not None
     if not isinstance(hours, list):
         return False
     current = now.strftime("%H:%M")
