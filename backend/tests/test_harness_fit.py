@@ -442,15 +442,17 @@ def test_check_selection_is_local_to_the_latest_item_search(db, pet, monkeypatch
         replace(context, remeasure=("chest_cm",)), SearchState(), float("inf"),
     )
     ctx = SimpleNamespace(deps=turn)
-    first = asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="방수")))
-    asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="목줄")))
+    first = asyncio.run(agent.tools.search_products(
+        ctx, SearchRequest(target="new", keywords="방수"),
+    ))
+    asyncio.run(agent.tools.search_products(ctx, SearchRequest(target="new", keywords="목줄")))
     output = ShoppingAnswer(action="results", check_ids=[shoe.id], headline="발 치수 확인")
     agent.validate_product_ids(ctx, output)
     draft = _finish_items(turn, output, ShoppingTable())
     assert not draft.asked_measurement
     assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
     retry = SearchRequest(target=first["item_key"], keywords="조끼")
-    asyncio.run(agent.search_products(ctx, retry))
+    asyncio.run(agent.tools.search_products(ctx, retry))
     with pytest.raises(ModelRetry):
         agent.validate_product_ids(ctx, output)
 
@@ -486,13 +488,15 @@ def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatc
         replace(context, remeasure=("chest_cm",)), SearchState(), float("inf"),
     )
     ctx = SimpleNamespace(deps=turn)
-    broad = asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="방수")))
-    asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="신발")))
+    broad = asyncio.run(agent.tools.search_products(
+        ctx, SearchRequest(target="new", keywords="방수"),
+    ))
+    asyncio.run(agent.tools.search_products(ctx, SearchRequest(target="new", keywords="신발")))
     output = ShoppingAnswer(action="results", check_ids=[shoe.id], measurement_target="chest_cm")
     with pytest.raises(ModelRetry, match="여러 품목"):
         agent.validate_product_ids(ctx, output)
     retry = SearchRequest(target=broad["item_key"], keywords="조끼")
-    asyncio.run(agent.search_products(ctx, retry))
+    asyncio.run(agent.tools.search_products(ctx, retry))
     agent.validate_product_ids(ctx, output)
     journey = ShoppingTable()
     draft = _finish_items(turn, output, journey)

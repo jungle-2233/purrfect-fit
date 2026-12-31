@@ -31,18 +31,13 @@ class ShoppingTools:
             min_length=1, max_length=100,
         )] = None,
     ) -> dict:
-        """새 변화 또는 기존 알레르기 정정을 전달한다. 상품 요청도 있으면 검색을 함께 보낸다."""
+        """이번 대화에 반영할 변화와 기존 알레르기 정정을 검증한다."""
         return await to_thread(self.apply_changes, ctx.deps, changes, corrected_allergy)
 
     async def search_products(
         self, ctx: RunContext[ShoppingTurn], request: SearchRequest,
     ) -> dict:
-        """상품 후보와 판정·재고가 필요할 때 호출한다. 현재 사용 상황을 묻는 턴에는 호출하지 않는다.
-
-        search.scope의 조건을 그대로 이어가면 {}만 보낸다. 이전 상품명·상품군은 생략한다.
-        종류·브랜드는 keywords로 검색한다. 원문을 복사할 필요 없이 카탈로그에 맞게 표현한다.
-        품목 자체를 강조해도 conditions에는 별도로 요구한 기능·용도·예산 등만 넣는다.
-        """
+        """한 품목의 상품 후보와 적합성 판정·재고를 조회한다."""
         turn = ctx.deps
         if turn.awaiting_change_validation:
             return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}

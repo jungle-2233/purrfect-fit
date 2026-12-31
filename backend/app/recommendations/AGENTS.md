@@ -33,7 +33,7 @@ LLM이 `answers_current_measurement`로 현재 실측임을 판단한다. 서버
 
 ## 한 턴을 수정할 때 읽을 곳
 
-`agent.py`의 `run_shopping_turn()`에서 시작한다. 직접 선택과 교체 확인은 모델 호출 전에 처리한다. 대화 요청은 `_run_shopper()` → `_apply_shopping_answer()` → `_build_turn_response()` → `_save_shopping_turn()` 순서다. 도구 등록과 실행 순서, 시간 제한, 저장 중 취소 처리는 `agent.py`에서 관리한다.
+`agent.py`의 `run_shopping_turn()`에서 시작한다. 직접 선택과 교체 확인은 모델 호출 전에 처리한다. 대화 요청은 `_run_shopper()` → `_apply_shopping_answer()` → `_build_turn_response()` → `_save_shopping_turn()` 순서다. 도구 등록은 `io/model_input/__init__.py`, 실행 순서와 시간 제한, 저장 중 취소 처리는 `agent.py`에서 관리한다.
 
 `turn_state.py`의 `ShoppingTurn`은 한 턴 동안 도구와 응답 처리가 공유하는 작업 상태다. 판단을 옮길 때는 허용·거절 조건과 상태를 갱신하거나 만료하는 경우를 함께 검토한다.
 
@@ -50,8 +50,15 @@ LLM이 `answers_current_measurement`로 현재 실측임을 판단한다. 서버
 
 ### 입출력 (`io/`)
 
-- 모델 입력: `model_input/instructions.py`의 `profile_prompt()`, `turn_prompt()`와 `model_input/tools.py`의 도구 지침. `stock_instructions()`는 품절 상담에서만 적용한다.
+- 모델 입력: `model_input/__init__.py`의 `shopping_capabilities()`가 기능별 지침·상태·도구를 등록한다. `model_input/instructions.py`의 `turn_prompt()`는 이번 발화, 직전 질문과 화면 맥락을 구성한다. `stock_instructions()`는 품절 상담에서만 적용한다.
 - 도구 정의: `tool_definitions.py`의 `ShoppingTools`. 모델에 전달할 상품 근거는 `product_evidence.py`, 검색 결과는 `search_result.py`에서 구성한다. 비교에는 검색 근거를 사용하고 `product_detail`은 직전 검색에서 공개한 `product_id`만 허용한다.
 - 구조화된 응답: `structured_response.py`의 `ShoppingAnswer`가 출력 형식을 검증한다. 실제로 선택할 수 있는 상품은 `policies/recommendation_selection/`에서 검증한다.
 - 사용자 표시: `presentation.py`의 `present_turn()`이 확정한 답변과 상품을 `ShoppingTurnResponse`로 구성한다.
 - 대화 기록: `chat_store.py`의 `turn_metadata()`, `store_turn()`, `load_chat()`이 다음 턴에 필요한 상태와 이력을 다룬다.
+
+### 쇼핑 조건을 추가하거나 변경할 때
+
+1. 먼저 `policies/search_conditions/scope.py`의 `RequestedCondition`, `SearchRequest`로 표현할 수 있는지 확인한다. 인자의 형식·단위는 스키마에, 여러 인자와 대화 맥락을 함께 판단하는 기준은 `io/model_input/tools.py`의 해당 기능 지침에 둔다. 예산 변경은 `BUDGET_ACTIONS`, 알레르기와 별도 원료 제외는 `ALLERGY_ACTIONS`에서 시작한다. 기존 기능의 지침만 바뀌면 `agent.py`와 평가 스크립트는 수정하지 않는다.
+2. 독립된 기능을 추가할 때만 `shopping_capabilities()`에 `Capability`를 등록한다. 전용 도구가 필요하면 직렬 실행과 인자 검증을 함께 등록한다. 여러 도구에 걸친 실행 순서는 `ShoppingToolOrder`가 보장한다. 정책 판단과 승인은 `policies/`에 둔다.
+3. 모델이 읽는 상태는 `@capability.state(authority="none")`에서 `ShoppingTurn`을 읽어 만든다. `profile_state()`는 `TurnContext.session_pet`과 `TurnContext.remeasure`에서 판정에 필요한 값만 공개한다. `previous_changes`는 턴 시작 전 이력이다. 이력을 이번 `message`와 함께 넣으면 모델이 과거 변화를 새로 기록할 수 있다. 현재값을 이력에서 다시 계산하거나 사용자 입력을 지침에 넣지 않는다. `profile`, `previous_changes`, `catalog`는 각각 값이 바뀔 때만 이력에 추가된다. 구버전 `pet_profile` 메시지는 `Chat.visible_messages()`에서 계속 숨긴다.
+4. `agent.py`의 `build_shopper()`를 서비스와 `scripts/shopper_prompt_eval.py`가 공유한다. `tests/test_situation_eval.py`에서 실제로 조립된 지침을 비교하고, 같은 턴의 도구 실행 후와 다음 턴의 복원 결과도 검증한다. 여러 번 모델을 요청하면 입력 토큰이 늘 수 있으므로 자연어 실험에서는 턴별 요청 수와 입력 토큰을 함께 기록한다.

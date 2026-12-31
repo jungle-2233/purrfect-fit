@@ -4,6 +4,7 @@ from pydantic_ai import ModelRetry, RunContext
 
 from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.policies.search_conditions.scope import (
+    NEW_ITEM_TARGET,
     SearchArgumentError,
     SearchRequest,
     SearchScope,
@@ -56,13 +57,13 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
         if search.answer and not turn.items:
             raise ModelRetry("단일 검색의 재조회는 target을 생략하세요.")
         if target not in turn.items:
-            if target != "new" and target not in turn.saved_scopes:
+            if target != NEW_ITEM_TARGET and target not in turn.saved_scopes:
                 raise ModelRetry("현재 표나 이번 검색 결과의 item_key를 사용하세요.")
             if request.confirm_override:
                 raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
-            if target != "new" and request.category is not None:
+            if target != NEW_ITEM_TARGET and request.category is not None:
                 raise ModelRetry("저장된 품목은 target을 유지하고 category를 생략하세요.")
-            if target != "new" and any(c.kind == "budget" for c in request.conditions):
+            if target != NEW_ITEM_TARGET and any(c.kind == "budget" for c in request.conditions):
                 scope = turn.saved_scopes[target]
                 if not (
                     scope.category_filter or (scope.query and not scope.query_inferred)
@@ -89,7 +90,7 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
 
 def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | None, ItemSearch]:
     key = request.target
-    if key == "new":
+    if key == NEW_ITEM_TARGET:
         key = f"item:{len(turn.items) + 1}"
     search = turn.items.get(key) if key else turn.search
     if search is None:

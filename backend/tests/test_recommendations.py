@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import ModelRequest, ModelRetry, UserPromptPart, capture_run_messages
+from pydantic_ai import ModelRequest, ModelRetry, StatePart, UserPromptPart, capture_run_messages
 from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -1102,6 +1102,7 @@ def test_allergy_release_rejudges_cards_without_releasing_independent_exclusions
                 ])
             results = {p.tool_name: p.content for p in messages[-1].parts
                        if isinstance(p, ToolReturnPart)}
+            assert "instructions" not in results["record_pet_changes"]
             if check:
                 check(results)
             return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
@@ -1200,13 +1201,13 @@ def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
     monkeypatch.setattr(agent.pet_changes, "apply_changes", fail_once)
 
     with pytest.raises(ModelRetry, match="변화 반영 실패"):
-        asyncio.run(agent.record_pet_changes(ctx, changes, corrected_allergy="닭"))
-    result = asyncio.run(agent.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+        asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+    result = asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
 
     assert result["allergy_correction"] == {"name": "닭", "status": "profile_edit_required"}
     assert result["allergies"] == ["닭", "소"]
     with pytest.raises(ModelRetry, match="확정된 변화만 한 번에"):
-        asyncio.run(agent.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+        asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
@@ -2286,13 +2287,13 @@ def test_product_detail_close_fit_counts_other_dogs_even_without_review_text(
     context = SimpleNamespace(user_id=db.get(Pet, pet_id).user_id, pet_id=pet_id)
     turn = SimpleNamespace(answer=SimpleNamespace(result=result), context=context, detail_ids=set())
     ctx = SimpleNamespace(deps=turn)
-    first = asyncio.run(agent.product_detail(ctx, product.id, include_reviews=True))
+    first = asyncio.run(agent.tools.product_detail(ctx, product.id, include_reviews=True))
     assert first["close_fit"] is None
 
     db.add(Review(product_id=product.id, source="collected", chest_cm=36,
                   size_label="M", answers={"size": "small"}))
     db.flush()
-    detail = asyncio.run(agent.product_detail(ctx, product.id, include_reviews=True))
+    detail = asyncio.run(agent.tools.product_detail(ctx, product.id, include_reviews=True))
     assert detail["reviews"] == []
     assert detail["close_fit"] == {
         "within_cm": 2, "dog_count": 3, "size_label": "M", "size_dog_count": 3,
@@ -2322,7 +2323,7 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
     result = SimpleNamespace(recommended=[candidate], needs_check=[], excluded=[])
     turn = SimpleNamespace(answer=SimpleNamespace(result=result), detail_ids=set())
     target = item.product_id if index == 0 else uuid4()
-    detail = asyncio.run(agent.product_detail(SimpleNamespace(deps=turn), target))
+    detail = asyncio.run(agent.tools.product_detail(SimpleNamespace(deps=turn), target))
     assert turn.detail_ids == ({item.product_id} if index == 0 else set())
     assert calls == ([item.product_id] if index == 0 else [])
     assert (detail.get("raw_materials") == "면") == (index == 0)
@@ -2526,15 +2527,17 @@ def test_medical_word_alone_does_not_stop_clothing_search(follow_up_chat):
 
 
 def test_turn_prompt_keeps_same_prefix_for_equivalent_profile_and_search():
+    from app.recommendations.io.model_input.instructions import profile_state
+
     pet = _make_pet(preferences=Preferences(like=["조끼", "가벼운 옷"]))
     scope = agent.SearchScope(category_code="clothes", query="패딩",
                               traits={"rustling": False, "leg_insertion": False})
     state = agent.SearchState(scope=scope)
-    first_profile = agent._profile_prompt(pet)
+    first_profile = profile_state(pet, ())
     first = agent._turn_prompt(state, "왜?")
     pet.preferences.like.reverse()
     scope.traits = dict(reversed(scope.traits.items()))
-    assert agent._profile_prompt(pet) == first_profile
+    assert profile_state(pet, ()) == first_profile
     second = agent._turn_prompt(state, "다시 찾아줘")
     assert first.rsplit('"message":', 1)[0] == second.rsplit('"message":', 1)[0]
 
@@ -2563,7 +2566,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
     initial, followup = instructions
     assert initial == followup
     assert initial.startswith("[정체성]")
-    assert initial.split("[행동]")[0] == INSTRUCTIONS.split("[행동]")[0]
+    assert initial.split("[행동]")[0].strip() == INSTRUCTIONS.split("[행동]")[0].strip()
     assert "조회:상품" not in initial and "조회:착용" not in initial
     assert "조회:상품" in INSTRUCTIONS and "조회:착용" in INSTRUCTIONS
     assert "pending_override" in initial and "offered_scope" not in initial
@@ -2578,8 +2581,15 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
     run = agent.run_agent_guarded
 
     async def capture(interpreter, prompt, **kwargs):
-        prompts.append((kwargs["conversation"].messages[-1].parts[0].content, prompt))
-        return await run(interpreter, prompt, **kwargs)
+        result = await run(interpreter, prompt, **kwargs)
+        parts = [p for m in result.conversation.messages for p in m.parts
+                 if isinstance(p, StatePart)]
+        profiles = [json.loads(p.text) for p in parts if p.key == "profile"]
+        assert len(profiles) == len(prompts) + 1
+        catalog, = [json.loads(p.text) for p in parts if p.key == "catalog"]
+        assert "clothes" in catalog["categories"] and "walking" in catalog["tags"]
+        prompts.append((profiles[-1], prompt))
+        return result
 
     monkeypatch.setattr(agent, "run_agent_guarded", capture)
     first = turn("추천해줘")
@@ -2595,14 +2605,13 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
     answer = turn(message, session_id=sid,
                   category="clothes")
     assert answer["conditions"] == ["의류"]
-    before, after = [json.loads(prefix) for prefix, _ in prompts]
-    assert before != after
+    before, profile = [value for value, _ in prompts]
+    assert before != profile
     current = json.loads(prompts[1][1])
-    assert list(current) == ["search", "message", "pet_changes"]
-    assert current["pet_changes"] == {"changes": [], "remeasure": []}
-    assert before["profile"]["allergy_status"] == "unknown"
-    assert before["profile"]["chest_cm"] is None
-    profile = after["profile"]
+    assert list(current) == ["search", "message"]
+    assert before["allergy_status"] == "unknown"
+    assert before["chest_cm"] is None
+    assert profile["remeasure"] == []
     assert profile["name"] == "콩이" and profile["weight_kg"] == 4.2
     assert profile["chest_cm"] == 36 and profile["age_months"] > 0
     assert profile["is_birth_date_estimated"] is True
@@ -2614,6 +2623,47 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
     assert [m["text"] for m in restored["messages"] if m["role"] == "user"] == [
         "추천해줘", message,
     ]
+
+
+def test_existing_chat_uses_current_state_and_keeps_legacy_profile_hidden(follow_up_chat, db):
+    from app.recommendations.io import chat_store
+
+    _, pet_id, _ = follow_up_chat
+    pet_id = UUID(pet_id)
+    user_id = db.get(Pet, pet_id).user_id
+
+    async def resume_legacy_chat():
+        chat = await chat_store.load_chat(user_id, pet_id, None)
+        sid = chat.session_id
+        chat.conversation.messages.append(ModelRequest(
+            parts=[UserPromptPart('{"profile":{"name":"옛 이름","chest_cm":42}}')],
+            metadata={"pet_profile": True},
+        ))
+        await chat_store.store_turn(chat, "산책할 때 입을 옷 찾아줘", "치수를 알려주세요.", {
+            "asked_chest": True,
+        })
+
+        def answer(messages, info):
+            prompt = json.loads(messages[-1].parts[-1].content)
+            assert prompt["measurement_target"] == "chest_cm"
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "reply", "reply": "치수는 아직 등록되지 않았어요.",
+            })])
+
+        await agent.run_shopping_turn(user_id, agent.ShoppingTurnRequest(
+            pet_id=pet_id, session_id=sid, message="등록된 치수 알려줘",
+        ), model=FunctionModel(answer))
+        chat = await chat_store.load_chat(user_id, pet_id, sid)
+        profile, = [p for m in chat.conversation.messages for p in m.parts
+                    if isinstance(p, StatePart) and p.key == "profile"]
+        assert json.loads(profile.text)["name"] == "콩이"
+        assert json.loads(profile.text)["chest_cm"] is None
+        restored = await agent.read_chat_session(user_id, pet_id, sid)
+        assert [m.text for m in restored.messages if m.role == "user"] == [
+            "산책할 때 입을 옷 찾아줘", "등록된 치수 알려줘",
+        ]
+
+    asyncio.run(resume_legacy_chat())
 
 
 def test_chat_continues_after_answer_to_product_question(client, follow_up_chat, monkeypatch):
@@ -2648,8 +2698,11 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
     assert answer["activeConditions"] == ["의류", "산책 선호"]
     assert evaluations == [(pet_id, "general", "")]
     first, second = histories
-    assert json.loads(first[0].content)["profile"]["name"] == "콩이"
-    assert json.loads(first[1].content)["message"] == "산책할 때 쓸 거 찾아줘"
+    profile, = [p for p in first if isinstance(p, StatePart) and p.key == "profile"]
+    assert json.loads(profile.text)["name"] == "콩이"
+    user, = [p for p in first if isinstance(p, UserPromptPart)]
+    assert json.loads(user.content)["message"] == "산책할 때 쓸 거 찾아줘"
+    assert not any(isinstance(p, StatePart) for p in second[len(first):])
     assert second[:len(first) - 1] == first[:-1]
     assert second[len(first) - 1].content == clarification["reply"]
     assert [p.tool_name for p in first if isinstance(p, ToolCallPart)] == [

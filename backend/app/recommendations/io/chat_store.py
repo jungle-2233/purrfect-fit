@@ -112,17 +112,6 @@ class Chat:
     def session_id(self) -> UUID:
         return UUID(self.conversation.conversation_id)
 
-    def append_profile_if_changed(self, profile: str) -> None:
-        for message in reversed(self.conversation.messages):
-            if (message.metadata or {}).get("pet_profile"):
-                if message.parts[0].content == profile:
-                    return
-                break
-
-        self.conversation.messages.append(
-            ModelRequest(parts=[UserPromptPart(profile)], metadata={"pet_profile": True})
-        )
-
     def visible_messages(self) -> list[ChatMessageView]:
         visible = []
         for message in self.conversation.messages:

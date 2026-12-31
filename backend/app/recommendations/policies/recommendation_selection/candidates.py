@@ -5,26 +5,30 @@ from uuid import UUID
 from app.recommendations.io.structured_response import MAX_ITEM_PICKS, ShoppingAnswer
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
 
+MAX_VISIBLE_RECOMMENDATIONS = 8
+MAX_DETAILED_CANDIDATES = 3
+MAX_VISIBLE_EXCLUSIONS = 2
+
 
 class InvalidProductSelection(ValueError):
     """모델이 현재 추천 범위에서 다시 선택해야 한다."""
 
 
 def recommendation_candidates(result: RecommendationResultView) -> list[EvaluatedProductView]:
-    # 상위 세 후보의 치수 판정이 한쪽에 몰리면 비교할 다른 판정 한 건도 공개한다.
-    candidates = result.recommended[:3]
-    if len(result.recommended) <= 3:
+    # 상세 근거를 읽는 상위 후보의 치수 판정이 한쪽에 몰리면 다른 판정도 공개한다.
+    candidates = result.recommended[:MAX_DETAILED_CANDIDATES]
+    if len(result.recommended) <= MAX_DETAILED_CANDIDATES:
         return candidates
 
     missing = {"fit", "ambiguous"} - {item.size.status for item in candidates}
     if len(missing) == 1:
-        for item in result.recommended[3:]:
+        for item in result.recommended[MAX_DETAILED_CANDIDATES:]:
             if item.size.status in missing:
                 candidates.append(item)
                 break
-    # 첫 세 후보와 치수 비교 대상의 번호를 유지하고, 추가 후보는 간략 정보만 공개한다.
-    for item in result.recommended[3:8]:
-        if item not in candidates and len(candidates) < 8:
+    # 기존 순서를 유지하고 추가 후보는 간략 정보만 공개한다.
+    for item in result.recommended[MAX_DETAILED_CANDIDATES:MAX_VISIBLE_RECOMMENDATIONS]:
+        if item not in candidates and len(candidates) < MAX_VISIBLE_RECOMMENDATIONS:
             candidates.append(item)
     return candidates
 
@@ -45,6 +49,8 @@ def resolve_recommendations(
     allowed: dict[UUID, EvaluatedProductView], product_ids: list[UUID], *, has_explanation: bool,
 ) -> list[EvaluatedProductView]:
     """현재 공개한 후보에서만 모델의 순서대로 서버 상품을 돌려준다."""
+    if len(product_ids) > MAX_ITEM_PICKS:
+        raise InvalidProductSelection(f"한 품목에서 최대 {MAX_ITEM_PICKS}개만 고르세요.")
     if allowed and not product_ids and not has_explanation:
         raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
 
@@ -84,8 +90,6 @@ def resolve_item_recommendations(
 
     cards_by_item = {}
     for key, ids in selected.items():
-        if len(ids) > MAX_ITEM_PICKS:
-            raise InvalidProductSelection("한 품목에서 최대 3개만 고르세요.")
         cards_by_item[key] = resolve_recommendations(
             candidates_by_item[key], ids, has_explanation=True,
         )

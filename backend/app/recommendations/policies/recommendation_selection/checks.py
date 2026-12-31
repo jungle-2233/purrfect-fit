@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic_ai import ModelRetry
 
 from app.recommendations.io.presentation import measurement_prompt
-from app.recommendations.io.structured_response import MAX_ITEM_PICKS, ShoppingAnswer
+from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.recommendation_selection.candidates import (
     InvalidProductSelection,
@@ -20,10 +20,12 @@ from app.recommendations.turn_state import (
     TurnDraft,
 )
 
+MAX_VISIBLE_CHECKS = 2
+
 
 def _visible_checks(result: RecommendationResultView) -> list[EvaluatedProductView]:
     """도구에 공개한 순서와 선택 가능한 범위를 일치시킨다."""
-    return result.needs_check[:2]
+    return result.needs_check[:MAX_VISIBLE_CHECKS]
 
 
 def _has_actionable_check(item: EvaluatedProductView) -> bool:
@@ -158,8 +160,6 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
                     "최신 recommended의 product_id만 중복 없이 선택하세요."
                 )
         else:
-            if len(ids) > MAX_ITEM_PICKS:
-                raise InvalidProductSelection("한 품목에서 최대 3개만 고르세요.")
             resolve_recommendations(
                 turn.search.candidates, ids, has_explanation=bool(output.message()),
             )

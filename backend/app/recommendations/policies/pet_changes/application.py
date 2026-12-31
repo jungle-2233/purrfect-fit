@@ -116,7 +116,6 @@ def apply_reported_changes(
         "allergies": [allergy.name for allergy in pet.allergies],
         **({"allergy_correction": turn.allergy_correction} if turn.allergy_correction else {}),
         "remeasure": remeasure,
-        "instructions": "최종 allergy_status를 따르세요. 같이 요청한 검색은 반복하지 마세요.",
     }
 
 

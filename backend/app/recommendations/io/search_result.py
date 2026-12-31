@@ -5,6 +5,7 @@ from uuid import UUID
 from app.codes.product_tags import PRODUCT_TAGS
 from app.recommendations.io.product_evidence import _product_facts
 from app.recommendations.policies.recommendation_selection.candidates import (
+    MAX_VISIBLE_EXCLUSIONS,
     recommendation_candidates,
 )
 from app.recommendations.policies.recommendation_selection.checks import (
@@ -77,7 +78,7 @@ def publish_search(
         "available_ids": [str(pid) for pid in search.candidates],
         "recommended": [facts(item) for item in candidates],
         "needs_check": [facts(item) for item in _visible_checks(result)],
-        "excluded": [facts(item) for item in result.excluded[:2]],
+        "excluded": [facts(item) for item in result.excluded[:MAX_VISIBLE_EXCLUSIONS]],
     }
     if waiting and previous is None:
         observation["awaiting_measurement"] = [

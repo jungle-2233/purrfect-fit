@@ -12,6 +12,8 @@ from app.recommendations.policies.search_conditions.scope import RequestedCondit
 
 MAX_TURN_TOOLS = 4
 MAX_ITEM_PICKS = 3
+MAX_QUICK_REPLIES = 4
+MAX_QUICK_REPLY_LENGTH = 25
 # 화면(replyText.ts)이 항목으로 그리는 줄: "비교 | 상품명 | 내용", "제외 | 상품명 | 이유"
 _LINE_LABELS = {"compare": "비교", "passed": "제외"}
 
@@ -49,8 +51,7 @@ class ItemPicks(BaseModel):
 class ShoppingAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["ask", "reply", "results"] = Field(
-        description="상품 결과를 함께 전달하면 results(질문이 있어도 동일). "
-        "상품 결과 없이 질문하면 ask, 설명만 하면 reply.",
+        description="상품 결과는 results(질문 포함), 결과 없이 질문은 ask, 설명만 하면 reply.",
     )
     panel_target: str | None = Field(
         default=None,
@@ -70,8 +71,7 @@ class ShoppingAnswer(BaseModel):
     )
     headline: str = Field(
         default="",
-        description="results/reply의 결론 또는 일반 ask의 질문. "
-        "measurement_target이 있는 ask에서는 비운다.",
+        description="결론 또는 일반 질문 한 문장.",
     )
     reply: str = Field(
         default="", max_length=500,
@@ -83,7 +83,7 @@ class ShoppingAnswer(BaseModel):
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
-        description="한 품목만 조회했을 때 최대 3개. 여러 품목이면 비우고 item_picks를 쓴다.",
+        description=f"한 품목만 조회했을 때 최대 {MAX_ITEM_PICKS}개. 여러 품목이면 비운다.",
     )
     item_picks: list[ItemPicks] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS,
@@ -91,14 +91,14 @@ class ShoppingAnswer(BaseModel):
     )
     check_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
-        description="results에서만 사용. 최신 needs_check 중 직접 확인할 상품 ID. "
+        description="results에서만 사용. 한 품목의 최신 needs_check에만 있는 직접 확인 상품 ID. "
         "서버가 이미 표시하는 awaiting_measurement 후보는 고를 필요가 없다.",
     )
     conditions: list[RequestedCondition] = Field(default_factory=list)
     stock_action: Literal["view", "reoffer", "accept", "decline"] | None = None
     measurement_target: Measurement | None = Field(
         default=None,
-        description="지금 필요한 실측 항목 하나만 지정. 질문 문장은 서버가 표시한다.",
+        description="지금 요청할 실측 항목 하나. 요청하지 않으면 null.",
     )
 
     def message(self, *, notices: Sequence[str] = (), question: str = "") -> str:
@@ -163,7 +163,7 @@ class ShoppingAnswer(BaseModel):
     @classmethod
     def validate_quick_replies(cls, value: object) -> list[str]:
         # 선택지만 잘못된 경우에는 질문 전체를 재생성하지 않는다.
-        if not isinstance(value, list) or len(value) > 4:
+        if not isinstance(value, list) or len(value) > MAX_QUICK_REPLIES:
             return []
 
         replies: list[str] = []
@@ -171,7 +171,8 @@ class ShoppingAnswer(BaseModel):
             if not isinstance(item, str):
                 return []
             text = item.strip()
-            if not text or len(text) > 25 or text in replies or not text.isprintable():
+            if (not text or len(text) > MAX_QUICK_REPLY_LENGTH
+                    or text in replies or not text.isprintable()):
                 return []
             replies.append(text)
         return replies

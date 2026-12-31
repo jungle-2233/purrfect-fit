@@ -12,6 +12,7 @@ from app.pets.schemas import PetRead
 from app.snack_verdicts.service import EDIBLE
 
 MAX_QUERY_LENGTH = 500
+NEW_ITEM_TARGET = "new"
 TRAITS_BY_CATEGORY = {
     "clothes": {
         "leg_insertion": ("다리 끼움 없음", "다리 끼우는 옷"),
@@ -79,7 +80,7 @@ class UserRequirements(BaseModel):
 
 class SearchRequest(UserRequirements):
     target: str | None = Field(
-        default=None, description="독립 품목은 new, 기존 품목은 item_key, 직전 단일 검색은 생략.",
+        default=None, description="조회할 품목의 식별자. 품목명이나 검색어는 넣지 않는다.",
     )
     keywords: str | None = Field(
         default=None, max_length=MAX_QUERY_LENGTH,

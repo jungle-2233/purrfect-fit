@@ -5,6 +5,7 @@ from app.recommendations.policies.recommendation_selection.candidates import (
     update_candidates,
 )
 from app.recommendations.policies.recommendation_selection.checks import (
+    MAX_VISIBLE_CHECKS,
     _has_actionable_check,
     prepare_item_checks,
 )
@@ -70,5 +71,5 @@ def prepare_search_result(
         if reason:
             result.blocked_by_reason = " ".join(filter(None, [result.blocked_by_reason, reason]))
     answer = TurnDraft("", labels, result)
-    visible = recommendation_candidates(result) + visible_checks[:2]
+    visible = recommendation_candidates(result) + visible_checks[:MAX_VISIBLE_CHECKS]
     return answer, visible

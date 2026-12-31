@@ -10,7 +10,7 @@ from time import monotonic
 from uuid import UUID
 
 from pydantic_ai import Agent, Conversation, ModelResponse, ModelRetry, RunContext, ToolCallPart
-from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import WrapUpAtLimits
@@ -35,10 +35,14 @@ from app.recommendations.io.chat_store import (
     store_turn,
     turn_metadata,
 )
-from app.recommendations.io.model_input import SHOPPING_INSTRUCTIONS
-from app.recommendations.io.model_input import profile_prompt as _profile_prompt
+from app.recommendations.io.model_input import (
+    CARD_GUIDANCE,
+    REPLY_STYLE,
+    SHOPPING_POLICY,
+    TURN_ACTIONS,
+    shopping_capabilities,
+)
 from app.recommendations.io.model_input import turn_prompt as _turn_prompt
-from app.recommendations.io.model_input.instructions import stock_instructions
 from app.recommendations.io.presentation import (
     _describe_allergy_result,
     _result_notices,
@@ -63,6 +67,10 @@ from app.recommendations.policies.product_suitability import (
     clothing_dislike_codes,
     evaluate_shopping_turn,
 )
+from app.recommendations.policies.recommendation_selection.candidates import (
+    MAX_DETAILED_CANDIDATES,
+    MAX_VISIBLE_EXCLUSIONS,
+)
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
@@ -76,9 +84,9 @@ from app.recommendations.policies.search_conditions.items import (
     finalize_search_conditions,
     prepare_evaluation,
     retry_scope,
-    validate_search_args,
 )
 from app.recommendations.policies.search_conditions.scope import (
+    NEW_ITEM_TARGET,
     SearchArgumentError,
     SearchRequest,
     SearchScope,
@@ -133,6 +141,7 @@ logger = logging.getLogger(__name__)
 RESPONSE_TARGET_SECONDS = 5.0
 TURN_TIMEOUT_SECONDS = 30.0
 FINALIZATION_RESERVE_SECONDS = 5.0
+MAX_TURN_REQUESTS = 6
 
 
 class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
@@ -148,7 +157,9 @@ class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
 
         searches = [p for p in calls if p.tool_name == "search_products"]
         if len(searches) > 1 and any(not p.args_as_dict().get("target") for p in searches):
-            raise ModelRetry("품목마다 target에 new 또는 기존 item_key를 지정하세요.")
+            raise ModelRetry(
+                f"품목마다 target에 {NEW_ITEM_TARGET} 또는 기존 item_key를 지정하세요."
+            )
         changes = [p for p in calls if p.tool_name == "record_pet_changes"]
         if not changes:
             return response
@@ -168,16 +179,6 @@ class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
         return replace(response, parts=[
             next(ordered) if isinstance(p, ToolCallPart) else p for p in response.parts
         ])
-
-
-shopper = Agent(
-    deps_type=ShoppingTurn, output_type=ShoppingAnswer,
-    instructions=SHOPPING_INSTRUCTIONS, retries=1,
-    model_settings={"parallel_tool_calls": True},
-    capabilities=[ShoppingToolOrder(), WrapUpAtLimits(
-        prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요.",
-    )],
-)
 
 
 def _read_shopping_context(
@@ -220,13 +221,13 @@ async def _evaluate_search(
     def load_evidence(
         session: Session, visible: list[EvaluatedProductView], result: RecommendationResultView,
     ) -> tuple[dict, dict]:
-        candidates = visible + result.excluded[:2]
+        candidates = visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS]
         sizes = {
             item.product_id: item.size.recommended_size_id or item.size.closest_size_id
             for item in candidates
             if item.size.recommended_size_id or item.size.closest_size_id
         }
-        ids = {item.product_id for item in visible[:3]}
+        ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
         if not (ids or sizes):
             return {}, {}
         if check_deadline:
@@ -245,7 +246,6 @@ async def _evaluate_search(
     return await to_thread(evaluate_and_load)
 
 
-@shopper.output_validator
 def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) -> ShoppingAnswer:
     return validate_selection(ctx.deps, output)
 
@@ -357,12 +357,28 @@ tools = ShoppingTools(
     search_one=_search_one,
     read_detail=lambda product_id, context: _read_detail(product_id, context),
 )
-record_pet_changes = shopper.tool(sequential=True)(tools.record_pet_changes)
-search_products = shopper.tool(sequential=True, args_validator=validate_search_args)(
-    tools.search_products,
-)
-shopper.instructions(stock_instructions)
-product_detail = shopper.tool(sequential=True)(tools.product_detail)
+
+
+def build_shopper(
+    *, presentation: tuple[str, ...] = (REPLY_STYLE, CARD_GUIDANCE),
+) -> Agent[ShoppingTurn, ShoppingAnswer]:
+    """평가에서도 표현 지침만 바꾸고 도구·상태·검증은 서비스와 공유한다."""
+    agent = Agent(
+        deps_type=ShoppingTurn, output_type=ShoppingAnswer,
+        instructions=SHOPPING_POLICY + TURN_ACTIONS, retries=1,
+        model_settings={"parallel_tool_calls": True},
+        capabilities=[
+            *shopping_capabilities(tools),
+            Capability(id="presentation", instructions=presentation),
+            ShoppingToolOrder(),
+            WrapUpAtLimits(prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요."),
+        ],
+    )
+    agent.output_validator(validate_product_ids)
+    return agent
+
+
+shopper = build_shopper()
 
 
 def _read_stock_cards(
@@ -488,7 +504,7 @@ async def run_shopping_turn(
         known_changes=known.changes,
     )
     prior_question = stock.current_question() if stock else None
-    output, conversation = await _run_shopper(chat, turn, pet, known, table, cards, model)
+    output, conversation = await _run_shopper(chat, turn, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
     response = await _build_turn_response(
         chat, turn, journey, answer, model_cards=cards,
@@ -512,25 +528,24 @@ async def run_shopping_turn(
 
 
 async def _run_shopper(
-    chat: Chat, turn: ShoppingTurn, pet: PetRead, known: ChangesRead,
+    chat: Chat, turn: ShoppingTurn,
     table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
 ) -> tuple[ShoppingAnswer, Conversation | None]:
     prompt = _turn_prompt(
-        turn.previous, turn.context.message, turn.stock, table, known,
+        turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,
         preview=turn.preview,
     )
 
     if model is None:
         model, _ = resolve_model()
-    chat.append_profile_if_changed(_profile_prompt(pet, turn.context.categories))
     usage = chat.conversation.usage
     try:
         run = await run_agent_guarded(
             shopper, prompt, deps=turn, conversation=chat.conversation,
             model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
             usage_limits=UsageLimits(
-                request_limit=usage.requests + 6,
+                request_limit=usage.requests + MAX_TURN_REQUESTS,
                 tool_calls_limit=usage.tool_calls + MAX_TURN_TOOLS,
             ),
         )

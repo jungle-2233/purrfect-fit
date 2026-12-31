@@ -4,15 +4,8 @@ import json
 
 from pydantic_ai import RunContext
 
-from app.codes.product_tags import PRODUCT_TAGS
-from app.pet_changes.schemas import ChangesRead, Measurement
+from app.pet_changes.schemas import ChangeRead, Measurement
 from app.pets.schemas import PetRead
-from app.recommendations.io.model_input.tools import (
-    CHANGE_ACTIONS,
-    RESULT_ACTIONS,
-    SEARCH_ACTIONS,
-    TURN_ACTIONS,
-)
 from app.recommendations.policies.search_conditions.scope import SearchState
 from app.recommendations.policies.stock_replacement.candidates import (
     StockAlternative,
@@ -111,10 +104,7 @@ results를 반환하면 별도 목록에 추천 상품과 확인이 필요한 �
 채팅은 일반 텍스트다. 마크다운 없이 쓴다.
 """
 
-SHOPPING_ACTIONS = TURN_ACTIONS + CHANGE_ACTIONS + SEARCH_ACTIONS + RESULT_ACTIONS
-
-SHOPPING_INSTRUCTIONS = SHOPPING_POLICY + SHOPPING_ACTIONS + REPLY_STYLE + CARD_GUIDANCE + """
-고른 이유와 고르지 않은 이유는 현재 판정에서 찾아 위의 칸과 길이에 맞춰 쓴다.
+EXPERIENCE_GUIDANCE = """[개인 착용 경험]
 own_size_experience만 이 아이가 같은 상품의 같은 사이즈를 사용한 직접 응답이다.
 size(작음·딱 맞음·큼)와 comfort(편함·어색함·싫어함)를 구분해 설명한다.
 서로 다른 응답은 단정하지 않고 색상·다른 사이즈에 옮기지 않는다. 과거 경험으로 현재
@@ -123,8 +113,9 @@ size(작음·딱 맞음·큼)와 comfort(편함·어색함·싫어함)를 구분
 """
 
 
-def profile_prompt(pet: PetRead, categories: dict[str, str] | None = None) -> str:
-    profile = {
+def profile_state(pet: PetRead, remeasure: tuple[Measurement, ...]) -> dict:
+    """판정에 쓰는 현재값만 공개한다. 변화 이력과 이전 치수는 현재값에 섞지 않는다."""
+    return {
         "name": pet.name,
         "breed": pet.breed,
         "age_months": age_months(pet),
@@ -133,6 +124,7 @@ def profile_prompt(pet: PetRead, categories: dict[str, str] | None = None) -> st
         "neck_cm": pet.neck_cm,
         "chest_cm": pet.chest_cm,
         "back_cm": pet.back_cm,
+        "remeasure": list(remeasure),
         "preferences": {
             "like": sorted(pet.preferences.like),
             "dislike": sorted(pet.preferences.dislike),
@@ -140,10 +132,6 @@ def profile_prompt(pet: PetRead, categories: dict[str, str] | None = None) -> st
         "allergy_status": pet.allergy_status,
         "allergies": sorted(item.name for item in pet.allergies),
     }
-    return json.dumps(
-        {"profile": profile, "categories": categories, "tags": PRODUCT_TAGS},
-        ensure_ascii=False, separators=(",", ":"),
-    )
 
 
 def stock_instructions(ctx: RunContext[ShoppingTurn]) -> str:
@@ -180,7 +168,7 @@ def stock_prompt(stock: StockSearch, cards: list[StockAlternative] | None) -> di
 def turn_prompt(
     previous: SearchState, message: str, stock: StockSearch | None = None,
     table: list[ShoppingRow] | None = None,
-    known: ChangesRead | None = None,
+    known_changes: list[ChangeRead] | None = None,
     *, asked_measurement: Measurement | None = None,
     stock_cards: list[StockAlternative] | None = None,
     preview: WornPreview | None = None,
@@ -192,18 +180,11 @@ def turn_prompt(
     data = {"search": search, "message": message}
     if asked_measurement:
         data["measurement_target"] = asked_measurement
-    if known is not None:
-        data["pet_changes"] = {
-            "changes": [c.model_dump(mode="json", exclude_none=True,
-                                     include={"kind", "value", "name", "is_saved", "happened_on"})
-                        for c in known.changes],
-            "remeasure": known.remeasure,
-        }
     if stock:
         data["stock"] = stock_prompt(stock, stock_cards)
-        if known:
+        if known_changes:
             data["stock"]["allergies"] = list(dict.fromkeys([
-                *stock.allergies, *(c.name for c in known.changes if c.name),
+                *stock.allergies, *(c.name for c in known_changes if c.name),
             ]))
     if table:
         if preview:
@@ -219,7 +200,6 @@ def turn_prompt(
                         "chest_slack_cm": size.chest.slack_cm, "previous_chest": row.previous_chest,
                     }
                     break
-        data["table_note"] = "기존 행은 자동 유지된다. 이번에 조회한 품목의 ID만 보낸다."
         data["table"] = [
             {"item": row.label, "item_key": row.key, "quantity": row.quantity,
              "name": card.name, "price": card.price,

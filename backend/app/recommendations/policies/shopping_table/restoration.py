@@ -22,7 +22,12 @@ from app.recommendations.schemas import (
     ShoppingTurnRequest,
     TableSelection,
 )
-from app.recommendations.turn_state import MAX_CHECK_CARDS_PER_ITEM, ShoppingTurn, TurnDraft
+from app.recommendations.turn_state import (
+    MAX_CHECK_CARDS_PER_ITEM,
+    MAX_EXCLUDED_CARDS_PER_ITEM,
+    ShoppingTurn,
+    TurnDraft,
+)
 from app.size_verdicts.service import judge_product
 
 
@@ -222,7 +227,7 @@ def remember_turn_result(turn: ShoppingTurn, answer: TurnDraft, journey: Shoppin
         journey.remember_search(
             state.scope, [
                 *result.recommended, *result.needs_check[:MAX_CHECK_CARDS_PER_ITEM],
-                *result.excluded[:3],
+                *result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM],
             ],
             keep_preview=turn.preview.product_id if measured and turn.preview else None,
             previous_scope=previous_scope,

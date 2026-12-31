@@ -23,6 +23,7 @@ from app.recommendations.schemas import EvaluatedProductView, RecommendationResu
 from app.recommendations.turn_state import (
     _CHEST_QUESTION,
     MAX_CHECK_CARDS_PER_ITEM,
+    MAX_EXCLUDED_CARDS_PER_ITEM,
     ShoppingTurn,
     TurnDraft,
 )
@@ -62,7 +63,7 @@ def _finish_items(
             continue
         cards = cards_by_item.get(item_key, [])
         checks = answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM]
-        excluded = answer.result.excluded[:3]
+        excluded = answer.result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM]
         key = item.saved_key
         if key:
             journey.active_key = key

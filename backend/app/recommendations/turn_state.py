@@ -18,6 +18,7 @@ from app.recommendations.schemas import EvaluatedProductView, RecommendationResu
 _CHEST_QUESTION = "체중이 달라졌다고 하셔서요. 지금 가슴둘레를 재면 몇 cm인가요?"
 _INITIAL_CHEST_QUESTION = "사이즈를 확인하려면 가슴둘레가 필요해요. 지금 재면 몇 cm인가요?"
 MAX_CHECK_CARDS_PER_ITEM = 3
+MAX_EXCLUDED_CARDS_PER_ITEM = 3
 
 
 @dataclass
