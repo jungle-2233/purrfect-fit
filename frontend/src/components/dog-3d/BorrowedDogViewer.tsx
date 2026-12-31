@@ -66,7 +66,7 @@ export function BorrowedDogViewer({
   }, [stage, fitMarks]);
 
   return (
-    <div className="relative size-full">
+    <div data-dog-room className="relative size-full"> {/* 창 밖으로 넘어가지 않게 여기까지만 그린다 */}
       <div ref={box} role="img" aria-label={label} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
       {!isDressed && <LoadingNote className="transition-opacity delay-300 duration-200 starting:opacity-0">{loadingMessage}</LoadingNote>}
     </div>

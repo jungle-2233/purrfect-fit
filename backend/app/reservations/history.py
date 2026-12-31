@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.pets.models import Pet
 from app.reservations.models import Reservation
+from app.reservations.notifications import notify_reservation
 from app.reservations.schemas import ReservationDetail, ReservationSummary
 
 
@@ -99,6 +100,7 @@ def cancel_reservation(db: Session, user_id: UUID, reservation_id: UUID) -> Rese
     row.status = "canceled"
     row.canceled_by = "user"
     row.canceled_at = now
+    notify_reservation(db, row)
     result = _detail(row, pet_name, now)
     db.commit()
     return result

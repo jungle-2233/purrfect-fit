@@ -132,3 +132,7 @@ class ReportDetail(ReportSummary):
 
 class HandleInput(ApiModel):
     is_suspended: bool | None = None  # 비우면 정지 상태를 바꾸지 않는다
+
+
+class UnreadRead(ApiModel):
+    has_unread: bool

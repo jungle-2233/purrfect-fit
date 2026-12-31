@@ -3,16 +3,19 @@
 import * as THREE from 'three';
 import { ACTS, blink, pant, Pose, QUIET } from './acts.js';
 import { DROOP } from './ears.js';
+import { RUN_DUTY, RUN_EASE, RUN_PHASE, RUN_SHIFT, runPose, runReach, runTime, STEP_EASE } from './running.js';
 
 const D2R = Math.PI / 180, TAU = Math.PI * 2;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const X = V(1, 0, 0), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _a = V(), _b = V(), _c = V();
+const X = V(1, 0, 0), Y = V(0, 1, 0), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _a = V(), _b = V(), _c = V();
 
 const MOUTH_LOW = 0.02346;   // 기본 모형이 핥을 때 입의 높이(m)
 export const TIMES = { lick: 8, walk: 10 };          // 버튼을 누르면 이만큼(초) 되풀이하고 다시 서 있는다
+const WALK_PHASE = { hL: 0, fL: 0.25, hR: 0.5, fR: 0.75 };   // 걸을 때 발이 땅에 닿는 차례: 왼뒤 → 왼앞 → 오른뒤 → 오른앞
+const HIP = 0.217;                                     // 보통 강아지의 엉덩관절 높이(m)
 const JAW_SHUT = -11.5;                                // 원래 모형은 입을 벌리고 있어서 다물게 하는 각도
 
 // 꼬리 흔드는 모양: [좌우 폭, 위아래 폭, 두 움직임의 어긋남, 들어 올림(+뒤로 눕힘), 빠르기, 시간]
@@ -42,11 +45,13 @@ export const SWAY = {
   tailShare: [0.30, 0.28, 0.24, 0.18],                // 꼬리 마디마다 나눠 갖는 몫
 };
 const held = (rate, per, max) => max * Math.tanh(rate * per / max);   // 느리면 빠르기만큼, 빨라질수록 max에 가까워진다
+// along을 위로, side를 옆으로 두는 방향
+const frame = (along, side) => { const y = along.clone(), z = V(0, 0, 0).crossVectors(side, y).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 0).crossVectors(y, z), y, z)); };
 // 용수철 한 걸음. s = [지금 각도, 빠르기]
 const spring = (s, goal, { stiff, damp }, dt) => { for (let k = 0, h = dt / 4; k < 4; k++) { s[1] += ((goal - s[0]) * stiff - s[1] * damp) * h; s[0] += s[1] * h; } return s[0]; };
 
 // 동작이 어디까지 왔는지를 정하는 값들. 치수로 정해지는 값은 뺀다
-const PROGRESS = ['time', 'walk', 'lick', 'action', 'left', 'stride', 'lickT', 'wag', 'travel', 'breathPhase', 'wagI', 'wagT', 'wagNow', 'earLag', 'earVel', 'lastPitch', 'earSide', 'earFront', 'tailSide', 'tailLift', 'late', 'actT', 'acting', 'breathing', 'bow', 'run'];
+const PROGRESS = ['time', 'walk', 'lick', 'action', 'left', 'stride', 'lickT', 'wag', 'travel', 'breathPhase', 'wagI', 'wagT', 'wagNow', 'earLag', 'earVel', 'lastPitch', 'earSide', 'earFront', 'tailSide', 'tailLift', 'late', 'actT', 'acting', 'breathing', 'bow', 'run', 'glided'];
 
 export class Motion {
   constructor(bones, scale = 1) {
@@ -63,7 +68,7 @@ export class Motion {
     this.extra = null;                                                      // 놀 때 자세를 더하는 함수(play.js)
     this.panting = false; this.breathing = 0; this.holding = false;          // 헥헥거릴지, 그 정도, 입에 물건을 물었는지
     this.bow = 0; this.wantBow = false;                                      // 물건을 물려고 고개를 숙인 정도
-    this.run = 0; this.wantRun = false; this.pace = 0; this.dash = 0;                       // 달리는 정도, 한 걸음에 나아가는 빠르기(m/s)
+    this.run = 0; this.wantRun = false; this.pace = 0; this.dash = 0; this.steer = 0; this.glide = this.glided = 1; this.sweep = this.push = 0; this.roams = false;                       // 달리는 정도, 나아가는 빠르기(m/s), 힘껏 달리는 정도, 도는 빠르기(라디안/초), 발을 내딛는 만큼 몸이 나아가는 정도, 들판에 나갔는지
     this.at = { x: 0, z: 0, yaw: 0 }; this.away = new THREE.Matrix4();       // 받침 가운데에서 옮겨 간 자리와 보는 방향
     this.own = new Float32Array(this.now.length); this.lids = 0; this.lift = 0; this.reachZ = 0;
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];
@@ -105,11 +110,11 @@ export class Motion {
     dt = Math.min(dt, 0.1); this.time += dt; const B = this.b, R = this.rest, m = this.scale;
     if (this.action) { this.left -= dt; if (this.left <= 0) this.action = null; }
     const to = (v, on, sec) => clamp(v + (on ? dt : -dt) / sec);
-    this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25, 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25, 1.15);
-    this.bow = to(this.bow, this.wantBow, 0.34); this.run = to(this.run, this.wantRun && this.action === 'walk', 0.25);
+    this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25, this.roams ? STEP_EASE : 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25, 1.15);
+    this.bow = to(this.bow, this.wantBow, 0.34); this.run = to(this.run, this.wantRun && this.action === 'walk', RUN_EASE);
     const w = step(0, 1, this.walk), licking = step(0, 1, this.lick), l = this.low = Math.max(licking, step(0, 1, this.bow)), g = step(0, 1, this.run), t = this.time;   // low = 핥으려고 숙인 정도(0~1)
     for (const n of this.names) B[n].quaternion.identity();
-    const P = this.pose; P.reset(); P.lids = blink(t) * (1 - licking);
+    const P = this.pose; P.reset(); P.legs = R.thighL.y / m / HIP; P.lids = blink(t) * (1 - licking);
     if (this.acting) { this.actT += dt; const act = ACTS[this.acting]; if (this.actT < act.seconds) act.run(P, this.actT, this.toward, this.facing); else this.acting = null; }
     this.extra?.(P, dt);
     const hush = !this.panting || QUIET.has(this.acting) || this.action === 'lick' || this.wantBow || this.holding; this.breathing = clamp(this.breathing + (hush ? -dt / 0.22 : dt / 0.5)); if (this.breathing > 0) pant(P, t, step(0, 1, this.breathing));
@@ -126,30 +131,31 @@ export class Motion {
     const [wa, wb, wo, wl, wf] = this.wagNow; this.wag += dt * wf * mix(1, 0.85, w) * (1 + 0.9 * P.excited); const calm = mix(1, 0.72, Math.max(w, l * 0.5)) * this.wagScale * P.calm;
     const pull = spring(this.tailSide, held(this.turn, SWAY.tailSide.perTurn, SWAY.tailSide.max), SWAY.tailSpring, dt), lift = spring(this.tailLift, held(this.grow, SWAY.tailLift.perZoom, SWAY.tailLift.max), SWAY.tailSpring, dt);
     for (let i = 0; i < 4; i++) {
-      const ph = TAU * this.wag - i * 0.62, k = [0.60, 0.44, 0.30, 0.22][i] * calm, side = wa * k * Math.sin(ph) - pull * SWAY.tailShare[i] + P.whip * [0.3, 0.34, 0.36, 0.3][i], up = lift * SWAY.tailShare[i] + wb * k * Math.sin(ph + TAU * wo) - wl * [0.6, 0.3, 0.1, 0][i] - P.tuck * [34, 14, 6, 0][i];
+      const ph = TAU * this.wag - i * 0.62, k = [0.60, 0.44, 0.30, 0.22][i] * calm, side = wa * k * Math.sin(ph) - pull * SWAY.tailShare[i] + P.whip * [0.3, 0.34, 0.36, 0.3][i], up = lift * SWAY.tailShare[i] + wb * k * Math.sin(ph + TAU * wo) - wl * [0.6, 0.3, 0.1, 0][i] - P.tuck * [34, 14, 6, 0][i] + P.stream * [0.8, 0.5, 0.4, 0.3][i];
       const d = _a.copy(R['tail' + Math.min(3, i + 1)]).sub(R['tail' + Math.min(2, i)]).normalize();          // 이 마디가 뻗은 방향
       _q.setFromAxisAngle(_b.crossVectors(X, d).normalize(), side * D2R); _p.setFromAxisAngle(X, up * D2R); B['tail' + i].quaternion.copy(_q).multiply(_p);
     }
     const hip = Math.sin(TAU * this.wag - 0.5) * wa / 42 * 1.8 * calm;                                        // 엉덩이도 따라 씰룩
 
     // 걷기: 네 발이 차례로 (왼뒤 → 왼앞 → 오른뒤 → 오른앞)
-    const T = mix(0.70, 0.36 - 0.05 * this.dash, g), duty = mix(0.63, 0.40, g), reach = mix(0.062, 0.088 + 0.020 * this.dash, g) * m * this.legs; this.pace = w * 2 * reach / (duty * T); if (w > 0) this.stride = (this.stride + dt / T) % 1; else this.stride = 0.12;
-    this.travel += dt * w * 2 * reach / (duty * T); const s = this.stride, S1 = Math.sin(TAU * s), S2 = Math.sin(2 * TAU * s + 0.6);
+    const pivot = clamp(Math.abs(this.steer) / 3) * (1 - clamp(this.glided)), T = mix(mix(0.70, 0.46, pivot), runTime(P.legs, this.dash), g), duty = mix(0.63, RUN_DUTY, g), far = mix(0.062, runReach(this.dash), g) * m * this.legs; this.pace = w * 2 * far / (duty * T); if (w > 0) this.stride = (this.stride + dt / T) % 1; else this.stride = 0.12;
+    this.travel += dt * this.pace; this.glided += (this.glide - this.glided) * (1 - Math.exp(-dt / 0.06)); const reach = far * Math.max(this.glided, 0.05); this.sweep = clamp(this.steer * duty * T, -1.1, 1.1) * w;   // 디딘 발은 몸이 돌아도 땅에 그대로 있다
+    const s = this.stride, S1 = Math.sin(TAU * s), S2 = Math.sin(2 * TAU * s + 0.6);
     // 핥기: 혀가 나왔다 들어가는 박자. 다섯 번 핥고 잠깐 쉰다
     if (licking > 0.75) this.lickT += dt; const beat = this.lickT * 2.15, inSet = beat % 6.2, lc = inSet < 5 ? inSet % 1 : 0;
     const out = licking > 0.75 && inSet < 5 ? (lc < 0.38 ? step(0, 0.38, lc) : 1 - step(0.46, 0.92, lc)) : 0; this.tongue = Math.max(out * step(0.75, 0.95, licking), P.tongue); this.curl = P.tongue > out ? P.curl ?? 0.2 : lc;
     const nod = Math.sin(2 * TAU * s + 0.2) * (1 - g) * (1 + 0.25 * Math.sin(t * 1.3));   // 앞발이 닿을 때마다 고개를 끄덕인다
-    const S3 = Math.sin(TAU * s + 0.9) * g, bound = Math.max(0, Math.sin(TAU * s - 0.4)) * g;   // 달릴 때 등을 굽혔다 펴는 박자, 몸이 뜨는 박자
+    if (w > 0) runPose(P, g, s, (R.upperL.z - R.thighL.z) / m, this.steer * w, this.push);
     const look = Math.sin(t * 0.55) * 3.2 * (1 - w) * (1 - l) + Math.sin(this.lickT * 0.9) * 7 * l, idle = Math.sin(t * 0.37 + 1) * 1.6 * (1 - l);
 
-    B.pelvis.position.set((Math.sin(TAU * s + 0.4) * 0.0062 * w * (1 - g) + hip * 0.0006 + P.x) * m, R.pelvis.y + (P.y + P.lift + bound * 0.018 - 0.0095 * w + S2 * 0.0042 * w * (1 - g) - (0.006 + this.dip * 0.4) * l + br * 0.0006) * m, R.pelvis.z + (P.z - 0.008 * l) * m);
-    rot('pelvis', this.tilt(0) * l + 9 * S3, 5.2 * S1 * w * (1 - g) + hip, 4.6 * Math.sin(TAU * s + 1.2) * w * (1 - g) + hip * 0.5);
-    rot('spine', this.tilt(1) * l - 0.3 * br - 9 * S3, -4.4 * S1 * w * (1 - g) - hip * 0.6, -3.4 * Math.sin(TAU * s + 1.2) * w * (1 - g) - hip * 0.3);
-    rot('chest', this.tilt(2) * l - 0.4 * br - 5 * S3, -4.0 * Math.sin(TAU * s - 0.5) * w * (1 - g) - hip * 0.4, -4.2 * Math.sin(TAU * s + 0.7) * w * (1 - g));
+    B.pelvis.position.set((Math.sin(TAU * s + 0.4) * 0.0062 * w * (1 - g) + hip * 0.0006 + P.x) * m, R.pelvis.y + (P.y + P.lift - 0.0095 * w + S2 * 0.0042 * w * (1 - g) - (0.006 + this.dip * 0.4) * l + br * 0.0006) * m, R.pelvis.z + (P.z - 0.008 * l) * m);
+    rot('pelvis', this.tilt(0) * l, 5.2 * S1 * w * (1 - g) + hip, 4.6 * Math.sin(TAU * s + 1.2) * w * (1 - g) + hip * 0.5);
+    rot('spine', this.tilt(1) * l - 0.3 * br, -4.4 * S1 * w * (1 - g) - hip * 0.6, -3.4 * Math.sin(TAU * s + 1.2) * w * (1 - g) - hip * 0.3);
+    rot('chest', this.tilt(2) * l - 0.4 * br, -4.0 * Math.sin(TAU * s - 0.5) * w * (1 - g) - hip * 0.4, -4.2 * Math.sin(TAU * s + 0.7) * w * (1 - g));
     const lap = out * l;
-    rot('neck1', this.tilt(3) * l + 5 * w + 9 * g + nod * 3.2 * w - 0.7 * br + idle * 0.4, look * 0.3 + 2.4 * Math.sin(TAU * s - 1.0) * w * (1 - g), 0);
+    rot('neck1', this.tilt(3) * l + 5 * w + nod * 3.2 * w - 0.7 * br + idle * 0.4, look * 0.3 + 2.4 * Math.sin(TAU * s - 1.0) * w * (1 - g), 0);
     rot('neck2', this.tilt(4) * l + 3 * w + nod * 1.6 * w - 0.5 * br + idle * 0.3 + 3 * lap, look * 0.35, 0);
-    rot('head', this.tilt(5) * l - 7 * g + 4 * S3 + this.nod * (1 - l) - 6 * w - nod * 3.4 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 1.2 * S1 * w * (1 - g), look * 0.25 + 2.2 * Math.sin(TAU * s + 2.2) * w * (1 - g));
+    rot('head', this.tilt(5) * l + this.nod * (1 - l) - 6 * w - nod * 3.4 * w + 1.1 * br + idle * 0.3 - 5 * lap, look * 0.35 + 1.2 * S1 * w * (1 - g), look * 0.25 + 2.2 * Math.sin(TAU * s + 2.2) * w * (1 - g));
     rot('jaw', this.jawShut + (13 * (0.25 + 0.75 * step(0.0, 0.5, out)) * (inSet < 5 && licking > 0.7 ? 1 : 0)) * step(0.7, 0.9, licking) + P.jaw);
     if (P.sit > 0) this.holdShoulders(P); if (P.rear > 0) this.holdHips(P);
 
@@ -159,7 +165,7 @@ export class Motion {
     const loose = Math.max(this.earSwing, SWAY.earLeast), push = held(this.turn, SWAY.earSide.perTurn, SWAY.earSide.max), flap = held(Math.abs(this.grow), SWAY.earLift.perZoom, SWAY.earLift.max), front = spring(this.earFront, held(this.turn, SWAY.earFront.perTurn, SWAY.earFront.max), SWAY.earSpring, dt);
     const slow = 1 - Math.exp(-dt / 0.12); this.earHung += (this.earHang - this.earHung) * slow; this.earSized += (this.earSize - this.earSized) * slow;   // 미용한 귀가 머리 쪽으로 붙는 각도와 접힌 크기(groom/salon.js)
     ['earL', 'earR'].forEach((n, i) => {
-      const g = -0.80 * Math.max(0, pitch) + nod * 7 * w + S3 * 16, sub = 4, h = dt / sub; for (let k = 0; k < sub; k++) { this.earVel[i] += ((g - this.earLag[i]) * 190 - this.earVel[i] * 13 - vp * 2.2) * h; this.earLag[i] += this.earVel[i] * h; }
+      const g = -0.80 * Math.max(0, pitch) + nod * 7 * w - P.stream * 1.6, sub = 4, h = dt / sub; for (let k = 0; k < sub; k++) { this.earVel[i] += ((g - this.earLag[i]) * 190 - this.earVel[i] * 13 - vp * 2.2) * h; this.earLag[i] += this.earVel[i] * h; }
       const e = clamp(this.earLag[i], -75, 25) * this.earSwing;   // 선 귀는 고개를 숙여도 거의 처지지 않는다
        const out = i ? -1 : 1;
       const fling = P.flap[i] * loose, lean = fling + Math.max(out * spring(this.earSide[i], out * flap - push, SWAY.earSpring, dt) * loose, -SWAY.earInward);   // 바깥쪽이 +
@@ -167,8 +173,8 @@ export class Motion {
       rot(n, e - out * front * loose, 0, out * (1.5 * S2 * w + (most ? 0 : Math.abs(e) * 0.08) - tuck + lean - this.earHung)); B[n].scale.setScalar(this.earSized); B[n].updateMatrixWorld(true);
     });
 
-    const phase = { hL: 0, fL: mix(0.75, 0.46, g), hR: mix(0.5, 0.12, g), fR: mix(0.25, 0.58, g) };
-    ['L', 'R'].forEach((k, i) => { this.leg(k, true, (s + phase['f' + k]) % 1, duty, reach, w, l, this.paws[i]); this.leg(k, false, (s + phase['h' + k]) % 1, duty, reach, w, l, this.paws[2 + i]); });
+    const lead = f => mix(WALK_PHASE[f], RUN_PHASE[f], g);   // 그 발이 땅에 닿는 때
+    ['L', 'R'].forEach((k, i) => { this.leg(k, true, (s - lead('f' + k) + 1) % 1, duty, reach, w, l, this.paws[i], g); this.leg(k, false, (s - lead('h' + k) + 1) % 1, duty, reach, w, l, this.paws[2 + i], g); });
 
     // 서 있는 자리로 옮긴다. 자세는 늘 받침 가운데에서 앞을 보고 만든다
     const { x: ax, z: az, yaw: heading } = this.at, yaw = heading + P.spin * TAU, cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -191,7 +197,10 @@ export class Motion {
     const a = lean * D2R, hipZ = front.z - L * Math.cos(a), move = (hipZ - hip.z) / m + 0.066, up = Math.sin(Math.PI * k) * 0.006;
     for (const f of ['hL', 'hR']) { const q = P.feet[f]; q.z += move * k; q.y += up; q.x += (f === 'hL' ? 0.018 : -0.018) * k; q.tilt -= 74 * k; q.flat = k; }
     P.calm *= 1 - 0.35 * k;
+    this.liftTail(P, 1.5 * k);
   }
+  /** 등을 세우면 늘어진 꼬리가 바닥이나 다리 사이로 들어가므로 뒤로 들어 올린다. 이미 선 꼬리는 그대로 둔다 */
+  liftTail(P, k) { P.tuck -= clamp(0.45 - _a.copy(this.rest.tail3).sub(this.rest.tail0).normalize().y) * k; }
   /** 앉을 때 앞다리 위쪽이 앞발 위에 그대로 있게 몸을 옮긴다 */
   holdShoulders(P) {
     const B = this.b, R = this.rest; this.root.updateMatrixWorld(true); _a.copy(R.upperL).sub(R.scapL).applyMatrix4(B.scapL.matrixWorld); _b.copy(R.upperR).sub(R.scapR).applyMatrix4(B.scapR.matrixWorld); _a.add(_b).multiplyScalar(0.5);
@@ -200,7 +209,9 @@ export class Motion {
 
   /** 뒷발로 일어선다: 등을 세우고, 고개는 앞(사람)을 올려다보게 되돌린다 */
   rearUp(P) {
-    const k = P.rear; P.turn('pelvis', -40 * k); P.turn('spine', -9 * k); P.turn('chest', -8 * k); P.turn('neck1', 10 * k); P.turn('neck2', 14 * k); P.turn('head', 14 * k);
+    const k = P.rear, R = this.rest; P.turn('pelvis', -56 * k); P.turn('spine', 5 * k); P.turn('chest', 3 * k); P.turn('neck1', 8 * k); P.turn('neck2', 14 * k); P.turn('head', 18 * k);
+    this.liftTail(P, 1.9 * k);   // 그대로 두면 다리 사이로 들어간다
+    P.y -= 0.20 * R.thighL.y / this.scale * k; for (const f of ['hL', 'hR']) P.feet[f].z += 0.16 * (R.upperL.z - R.thighL.z) / this.scale * k;
   }
   /** 일어설 때 엉덩이가 뒷발 위에 그대로 있게 몸을 옮긴다 */
   holdHips(P) {
@@ -209,37 +220,43 @@ export class Motion {
   }
 
   // 발 자리를 먼저 정하고, 그 자리에 닿게 관절을 굽힌다(역운동학)
-  leg(k, front, u, duty, reach, w, l, paw) {
+  leg(k, front, u, duty, reach, w, l, paw, g = 0) {
     const B = this.b, R = this.rest, [n1, n2, n3, n4] = front ? ['upper', 'fore', 'fmeta', 'fpaw'] : ['thigh', 'shin', 'hmeta', 'hpaw'];
+    const swing = clamp((u - duty) / (1 - duty)), around = this.sweep * (u < duty ? 0.5 - u / duty : swing * swing * (3 - 2 * swing) - 0.5);
     let z, y = 0, tilt, toe;                                    // tilt: 발등이 기우는 각도, toe: 발가락 각도
     if (u < duty) { const a = u / duty, h = step(0.62, 1, a); z = mix(reach, -reach, a); tilt = h * (front ? 26 : 24) - (1 - step(0, 0.25, a)) * 6; toe = h * 16; y = h * 0.004; }
     else {
       const a = (u - duty) / (1 - duty), push = -2 * reach * (1 - duty) / duty, b = a * a, c = b * a; z = -reach * (2 * c - 3 * b + 1) + reach * (3 * b - 2 * c) + push * (c - 2 * b + a) + push * (c - b);   // 땅을 떠나고 닿을 때의 빠르기가 디딘 발과 같아서 걸음이 끊기지 않는다
-      y = mix(0.004, 0, a) + (front ? 0.031 : 0.024) * Math.pow(Math.sin(Math.PI * Math.pow(a, 0.82)), 1.25);
+      y = mix(0.004, 0, a) + (front ? mix(0.031, 0.062 * this.pose.legs, g) : mix(0.024, 0.058 * this.pose.legs, g)) * Math.pow(Math.sin(Math.PI * Math.pow(a, 0.82)), 1.25);
       tilt = front ? mix(26, -6, step(0.35, 0.95, a)) + 64 * Math.sin(Math.PI * clamp(a * 1.2)) ** 1.2 : mix(24, -6, step(0.3, 0.95, a)) + 30 * Math.sin(Math.PI * clamp(a * 1.25)) ** 1.2; toe = mix(16, -8, step(0.1, 0.8, a)) + 46 * Math.sin(Math.PI * clamp(a * 1.25)) * (front ? 1 : 0.75);
     }
-    z *= w; y *= w * this.scale; tilt *= w; toe *= w; const more = this.pose.feet[(front ? 'f' : 'h') + k], M = this.scale; tilt += more.tilt; toe += more.toe;
-    if (front) { B['scap' + k].quaternion.setFromAxisAngle(X, (-z / reach * 11 - 6 * l - 16 * more.reach) * D2R); B['scap' + k].updateMatrixWorld(true); }
+    z = (z + (front ? RUN_SHIFT.front : RUN_SHIFT.hind) * reach * g) * w; y *= w * this.scale; tilt *= w; toe *= w; const more = this.pose.feet[(front ? 'f' : 'h') + k], M = this.scale; tilt += more.tilt; toe += more.toe;
+    if (front) { B['scap' + k].quaternion.setFromAxisAngle(X, (-z / reach * mix(11, 15, g) - 6 * l - 16 * more.reach) * D2R); B['scap' + k].updateMatrixWorld(true); }
     const F = _c.copy(R[n4 + k]); F.z += z + more.z * M; F.y += y + (more.y + this.pose.lift) * M; F.x += more.x * M;
+    if (around) F.applyAxisAngle(Y, around);
     const S = B[n1 + k].getWorldPosition(V()); if (more.reach > 0) { const long = R[n1 + k].distanceTo(R[n2 + k]) + R[n2 + k].distanceTo(R[n3 + k]) + R[n3 + k].distanceTo(R[n4 + k]); F.lerp(_b.set(S.x * 0.92, S.y + more.up * long, S.z + more.ahead * long), more.reach); }
-    const qt = new THREE.Quaternion().setFromAxisAngle(X, tilt * D2R), mid = V().copy(R[n3 + k]).sub(R[n4 + k]).applyQuaternion(qt).add(F), scratching = !front && k === 'L' ? this.pose.scratch : 0;
+    const qt = new THREE.Quaternion().setFromAxisAngle(Y, around).multiply(_q.setFromAxisAngle(X, tilt * D2R)), mid = V().copy(R[n3 + k]).sub(R[n4 + k]).applyQuaternion(qt).add(F), scratching = !front && k === 'L' ? this.pose.scratch : 0;
     if (scratching > 0) this.toNeck(scratching, F, mid, qt); paw.copy(F);
     const l1 = R[n1 + k].distanceTo(R[n2 + k]), l2 = R[n2 + k].distanceTo(R[n3 + k]), d = V().copy(mid).sub(S), len = Math.min(d.length(), (l1 + l2) * 0.9995); d.normalize();
-    const a = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)), pole = V((front ? 0 : 0.35 * this.pose.sit + 0.35 * scratching) * (k === 'L' ? 1 : -1), 0.25 * scratching, front ? -1 : 1); pole.addScaledVector(d, -pole.dot(d)).normalize();
+    const a = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)), rear = this.pose.rear, pole = V((front ? 0.3 * rear : 0.35 * this.pose.sit + 0.35 * scratching + 0.3 * rear) * (k === 'L' ? 1 : -1), 0, front ? -1 : 1);
+    if (scratching > 0) pole.lerp(_b.crossVectors(d, X).setX(0.2), scratching);   // 긁을 때는 다리가 위로 향하므로 무릎도 위로 굽는다. 앞으로 굽히면 무릎이 거꾸로 꺾인다
+    if (front && rear > 0) pole.applyQuaternion(B.chest.getWorldQuaternion(_q));   // 팔꿈치는 가슴의 뒤쪽(일어서면 아래쪽)으로만 굽는다
+     pole.addScaledVector(d, -pole.dot(d)).normalize();
     const knee = V().copy(S).addScaledVector(d, a).addScaledVector(pole, h), end = V().copy(S).addScaledVector(d, len);
     const aim = (n, child, from, to) => {
-      const q = new THREE.Quaternion().setFromUnitVectors(V().copy(R[child + k]).sub(R[n + k]).normalize(), V().copy(to).sub(from).normalize());
+      const was = V().copy(R[child + k]).sub(R[n + k]).normalize(), is = V().copy(to).sub(from).normalize(), q = new THREE.Quaternion().setFromUnitVectors(was, is);
+      if (scratching > 0) q.slerp(frame(is, V().crossVectors(pole, d)).multiply(frame(was, X).invert()), scratching);   // 다리가 위로 향하면 무릎이 접히는 방향까지 맞춘다. 안 맞추면 허벅지가 비틀린다
       B[n + k].quaternion.copy(B[n + k].parent.getWorldQuaternion(_q).invert()).multiply(q); B[n + k].updateMatrixWorld(true);
     };
     aim(n1, n2, S, knee); aim(n2, n3, knee, end);
     B[n3 + k].quaternion.copy(B[n2 + k].getWorldQuaternion(_q).invert()).multiply(qt); B[n3 + k].updateMatrixWorld(true);
-    _p.setFromAxisAngle(X, toe * D2R); if (scratching > 0) _p.slerp(qt, scratching); B[n4 + k].quaternion.copy(B[n3 + k].getWorldQuaternion(_q).invert()).multiply(_p); B[n4 + k].updateMatrixWorld(true);
+    _p.setFromAxisAngle(Y, around).multiply(_q.setFromAxisAngle(X, toe * D2R)); if (scratching > 0) _p.slerp(qt, scratching); B[n4 + k].quaternion.copy(B[n3 + k].getWorldQuaternion(_q).invert()).multiply(_p); B[n4 + k].updateMatrixWorld(true);
   }
 
   /** 긁는 뒷발을 목 옆으로 가져간다. 닿지 않으면 닿는 데까지만 뻗는다 */
   toNeck(k, F, mid, qt) {
-    const B = this.b, R = this.rest, m = this.scale, hip = B.thighL.getWorldPosition(V()), bone = V().copy(R.hmetaL).sub(R.hpawL), long = bone.length(), l = (R.thighL.distanceTo(R.shinL) + R.shinL.distanceTo(R.hmetaL)) * 0.985;
-    const goal = V(0.052 * m, -0.012 * m, 0.004 * m).applyMatrix4(B.neck2.matrixWorld), back = V().copy(hip).sub(goal).normalize(); back.x += 0.55; back.y -= 0.25; back.normalize();
+    const B = this.b, R = this.rest, m = this.scale, hip = B.thighL.getWorldPosition(V()), bone = V().copy(R.hmetaL).sub(R.hpawL), long = bone.length(), l = (R.thighL.distanceTo(R.shinL) + R.shinL.distanceTo(R.hmetaL)) * 0.97;
+    const goal = V(0.052 * m, -0.012 * m, 0.004 * m).applyMatrix4(B.neck2.matrixWorld), back = V().copy(hip).sub(goal).normalize(); back.x += 0.35; back.y -= 0.25; back.normalize();
     goal.addScaledVector(back, (0.006 + 0.016 * this.pose.scratchAt) * m); const knee = V().copy(goal).addScaledVector(back, long), d = V().copy(knee).sub(hip), far = d.length(); if (far > l) { knee.copy(hip).addScaledVector(d, l / far); goal.copy(knee).addScaledVector(back, -long); }
     F.lerp(goal, k); mid.lerp(knee, k); qt.slerp(new THREE.Quaternion().setFromUnitVectors(bone.normalize(), V().copy(mid).sub(F).normalize()), k); mid.copy(R.hmetaL).sub(R.hpawL).applyQuaternion(qt).add(F);
   }

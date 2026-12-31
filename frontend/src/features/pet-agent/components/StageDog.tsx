@@ -51,7 +51,7 @@ export function StageDog({ cloth, photo, name, sizeLabel, verdict }: StageDogPro
   if (!outfit || myDog.isLoading || myDog.isMaking) return image;
   return (
     <>
-      <div className="absolute inset-x-0 top-0 bottom-8 [&_canvas]:size-full [&_canvas]:max-w-full">
+      <div className="absolute inset-x-0 top-0 bottom-8">
         <AnimatedDogViewer
           baseUrl={myDog.baseUrl}
           label={`${name} 입은 모습`}
