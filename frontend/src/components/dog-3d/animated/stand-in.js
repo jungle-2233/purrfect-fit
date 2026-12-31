@@ -3,7 +3,7 @@ export function standInFor(canvas) {
   const picture = document.createElement("canvas");
   picture.width = canvas.width;
   picture.height = canvas.height;
-  picture.style.cssText = "display:block;width:100%;height:100%";
+  picture.style.cssText = canvas.style.cssText; // 칸 밖으로 넘어간 만큼도 같은 자리에 보이게
   picture.getContext("2d").drawImage(canvas, 0, 0);
   return picture;
 }

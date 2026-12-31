@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
+import { won } from "@/entities/cart/cart";
 import type { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { ProfileChangeCard } from "../profile-change/ProfileChangeCard";
 import type { Turn } from "../talkStore";
@@ -25,17 +26,26 @@ interface TalkLogProps {
   /** 답을 기다리는 동안 보여 줄 아이 치수 */
   facts: string[];
   needsLogin: boolean;
+  approvalNotice?: string;
   onReply: (message: string) => void;
   onRetry: () => void;
   onStartOver: () => void;
 }
 
 /** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
-export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onStartOver }: TalkLogProps) {
+export function TalkLog({ chat, turn, facts, needsLogin, approvalNotice, onReply, onRetry, onStartOver }: TalkLogProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const reply = useRef<HTMLDivElement>(null);
   const replies = turn.status === "answered" && turn.answer.status === "clarification"
     ? turn.answer.quickReplies ?? [] : [];
+  const currentApprovalNotice = turn.status === "restored" || (turn.status === "answered" && turn.answer.replacement?.approved)
+    ? approvalNotice : undefined;
+  const showCurrentStock = chat.panel?.replacementUnavailable && (
+    turn.status === "restored" || (turn.status === "answered" && turn.answer.replacement && !turn.answer.replacement.approved)
+  );
+  const currentCards = showCurrentStock
+    ? chat.panel?.table?.find(row => row.key === "stock")?.cards.filter(card => card.bucket === "recommended")
+    : undefined;
 
   useLayoutEffect(() => {
     if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
@@ -76,8 +86,15 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
           {chat.previousMessages.map((message, index) => message.role === "user" ? (
             <p key={index} className={MINE}><span className="sr-only">보호자: </span>{message.text}</p>
           ) : <ReplyText key={index} text={message.text} isPast />)}
-          <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>
-          {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : <ReplyText ref={reply} text={replyOf(turn)} />}
+          {turn.text && <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>}
+          {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : (
+            <ReplyText ref={reply} text={currentApprovalNotice ?? replyOf(turn)} isPast={Boolean(showCurrentStock)} />
+          )}
+          {showCurrentStock && <p role="status" className="text-[14px] text-warn">
+            {currentCards?.length
+              ? `현재 후보: ${currentCards.map(card => `${card.name} 개당 ${won(card.price)}`).join(", ")}. 이전 제안은 승인할 수 없어요.`
+              : "현재 승인할 수 있는 교체안이 없어요."}
+          </p>}
           {chat.petId && chat.sessionId && (
             <ProfileChangeCard petId={chat.petId} sessionId={chat.sessionId} refreshKey={turn}
               onLoaded={showReply} onApplied={chat.refreshPanel} />
@@ -95,7 +112,8 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
           {turn.status === "restored" && turn.unsent && (
             <p className="text-[14px] text-warn">대화가 바뀌었어요. 최신 답변을 확인한 뒤 다시 보내 주세요.</p>
           )}
-          {(turn.status === "failed" || (turn.status === "restored" && turn.unsent)) && (
+          {((turn.status === "failed" && (turn.text || turn.unsent || turn.stock)) ||
+            (turn.status === "restored" && turn.unsent)) && (
             <button type="button" onClick={onRetry} className="min-h-11 w-fit rounded-full bg-white/60 px-5 text-[14px] font-bold text-brand hover:bg-white/90">
               다시 시도
             </button>

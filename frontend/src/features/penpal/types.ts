@@ -24,7 +24,7 @@ export type PenpalThread = {
   replyDueAt: string;
   /** 끝난 펜팔의 편지를 볼 수 있는 마지막 시각. 끝나지 않았으면 null */
   viewableUntil: string | null;
-  lastLetter: { isMine: boolean; isRead: boolean; createdAt: string };
+  lastLetter: { letterId: string; isMine: boolean; isRead: boolean; createdAt: string };
 };
 
 export type PenpalLetter = {
@@ -50,6 +50,8 @@ export type PenpalState = {
   redrawsLeft: number;
   /** 첫 편지에 답장할 수 있는 시간. 도구 푸딩에서는 짧아진다. */
   replyLimitMinutes: number;
+  /** 새 첫 편지를 다시 보낼 수 있는 시각. 지금 보낼 수 있으면 null */
+  nextFirstLetterAt: string | null;
   /** 답장을 기다리는 편지, 펜팔, 받은 첫 편지, 상대가 끝낸 펜팔. 마지막 편지가 새것부터 */
   threads: PenpalThread[];
 };

@@ -11,6 +11,7 @@ import { fitLabels } from "../fitMarks";
 import { PageProfile } from "../pageProfile";
 import { fetchProductClothes, lastClothes, type ProductCloth } from "../try-on/api";
 import { FitLabels } from "./FitLabels";
+import type { ConversationFitting } from "../productConclusion";
 
 interface DialogDogProps {
   productId: string;
@@ -21,10 +22,11 @@ interface DialogDogProps {
   color?: string;
   /** 결론에서 말하는 사이즈의 판정. 이 사이즈를 입혔을 때만 어디가 끼고 남는지 보여 준다. */
   verdict?: SizeVerdict;
+  measurements?: ConversationFitting["measurements"] | null;
 }
 
 /** 상품 창 왼쪽: 이 옷을 입은 강아지와 끼거나 남는 부위. 3D 옷이 없거나 입히지 못하면 상품 사진을 보여 준다. */
-export function DialogDog({ productId, photo, name, sizeLabel, color, verdict }: DialogDogProps) {
+export function DialogDog({ productId, photo, name, sizeLabel, color, verdict, measurements }: DialogDogProps) {
   const profile = useContext(PageProfile);
   const dog = profile.status === "ready" ? profile.dog : null;
   const { stage } = useShownStage();
@@ -52,12 +54,13 @@ export function DialogDog({ productId, photo, name, sizeLabel, color, verdict }:
   );
   // 사이즈를 바꾸면 새 옷을 다 입힌 뒤에 보여 준다. 그 전에는 앞의 옷에 새 판정이 붙는다.
   const isShown = outfit !== null && worn === outfit && outfit.sizeLabel === verdict?.sizeLabel;
-  const labels = useMemo(() => (isShown && verdict && dog ? fitLabels(verdict, toMemberDog(dog)) : []), [isShown, verdict, dog]);
+  const labels = useMemo(() => isShown && verdict && dog && measurements !== null
+    ? fitLabels(verdict, { ...toMemberDog(dog), ...measurements }) : [], [isShown, verdict, dog, measurements]);
   const image = <AssetImage src={photo} alt={name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />;
   if (!outfit || !stage) return image; // 화면의 강아지가 아직 없으면 사진을 보여 준다
   return (
     <>
-      <div className="absolute inset-x-0 top-0 bottom-8 [&_canvas]:size-full [&_canvas]:max-w-full">
+      <div className="absolute inset-x-0 top-0 bottom-8">
         <BorrowedDogViewer
           stage={stage}
           label={`${name} 입은 모습`}

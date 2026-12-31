@@ -38,7 +38,7 @@ function answer(status, body) {
   };
 }
 
-/** 사진을 받아 두는 서버. failing에 있는 방향은 올리거나 지울 때 실패한다. */
+/** 사진을 받아 두는 서버. failing에 있는 방향은 올리거나 지울 때 실패하고, needsOne이면 마지막 사진을 지울 수 없다. */
 function photoServer(saved = []) {
   const server = { images: saved, failing: new Set() };
   let count = 0;
@@ -48,6 +48,7 @@ function photoServer(saved = []) {
     requests.push(angle ? [method, angle, file].filter(Boolean).join(" ") : `${method} ${url}`);
     if (!angle) return Response.json({ ...pet, images: server.images });
     if (server.failing.has(angle)) return Response.json({ detail: "실패" }, { status: 503 });
+    if (method === "DELETE" && server.needsOne && server.images.length === 1) return Response.json({ detail: "지울 수 없어요." }, { status: 409 });
     if (method === "PUT") assert.equal(new Headers(headers).get("Content-Type"), null, "경계 글자는 브라우저가 넣는다");
     server.images = server.images.filter((image) => image.angle !== angle);
     if (method === "DELETE") return new Response(null, { status: 204 });
@@ -106,12 +107,12 @@ test("등록할 때 보내는 값에 사진은 없다", async () => {
   assert.deepEqual(requests, [{ url: "/api/pets", method: "POST", body }]);
 });
 
-test("바꾼 사진만 올리고, 지운 사진만 지운다", async () => {
+test("바꾼 사진만 먼저 올리고, 지운 사진만 지운다", async () => {
   const saved = { ...kong, images: [onServer("front"), onServer("left"), onServer("right")] };
   photoServer(saved.images);
   const next = { ...saved, images: [onServer("front", "front", 2), photo("left", "new left")] };
   const profile = await saveDogProfile(next, saved);
-  assert.deepEqual(requests, ["PATCH /api/pets/p1", "DELETE right", "PUT left new left"]);
+  assert.deepEqual(requests, ["PATCH /api/pets/p1", "PUT left new left", "DELETE right"]);
   assert.deepEqual(profile.images.map(({ angle }) => angle).sort(), ["front", "left"]);
 });
 
@@ -155,6 +156,19 @@ test("지우지 못한 사진도 다시 저장할 때 다시 지운다", async (
   server.failing.clear();
   await saveDogProfile({ ...saved, images: error.images }, error.profile);
   assert.deepEqual(requests, ["PATCH /api/pets/p1", "DELETE left"]);
+});
+
+test("서버가 지울 수 없다고 한 사진은 까닭을 알리고 칸에 되돌린다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const saved = { ...kong, images: [onServer("front")] };
+  photoServer(saved.images).needsOne = true;
+  const error = await saveDogProfile({ ...saved, images: [] }, saved).catch((reason) => reason);
+  assert.equal(error.message, "프로필은 저장했어요. 지울 수 없어요.");
+  assert.deepEqual(error.images, saved.images);
+  assert.deepEqual(error.angles, []);
+
+  const profile = await saveDogProfile({ ...saved, images: [photo("left")] }, saved);
+  assert.deepEqual(profile.images.map(({ angle }) => angle), ["left"], "다른 방향으로 한 번에 바꿀 수 있다");
 });
 
 test("로그인이 끝나 있어도 이어 받은 뒤 같은 사진을 다시 보낸다", async () => {
