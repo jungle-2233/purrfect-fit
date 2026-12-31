@@ -14,15 +14,16 @@ export function mountMap(
   center: Point,
   places: PlaceInfo[],
   onSelect: (index: number) => void,
-  category: Category = "all",
+  kind?: Category,
 ) {
+  const category = kind ?? "all";
   const points = places.map((p) => new sdk.LatLng(p.latitude, p.longitude));
   const origin = new sdk.LatLng(center.latitude, center.longitude);
   const map = new sdk.Map(container, { center: origin, level: 7 }) as InstanceType<MapSdk["Map"]> & {
     getProjection(): { containerPointFromCoords(position: Coordinate): { x: number; y: number } };
   };
   const events = (sdk as MapSdk & { event: ZoomEvents }).event;
-  map.addControl(new sdk.ZoomControl(), sdk.ControlPosition.RIGHT);
+  if (!kind) map.addControl(new sdk.ZoomControl(), sdk.ControlPosition.RIGHT);
   const bounds = new sdk.LatLngBounds();
   points.forEach(point => bounds.extend(point));
   let selected: number | null = null;
@@ -71,7 +72,8 @@ export function mountMap(
           button.type = "button";
           button.className = "nearby-pin";
           button.dataset.kind = category === "all" ? places[index].categories[0] : category;
-          button.textContent = String(index + 1);
+          if (kind) button.dataset.name = places[index].name;
+          else button.textContent = String(index + 1);
           button.setAttribute("aria-label", places[index].name + " 선택");
           button.setAttribute("aria-pressed", String(index === selected));
           button.onclick = () => onSelect(index);
@@ -95,6 +97,14 @@ export function mountMap(
     render();
   };
   fit();
+  let locationDot: InstanceType<MapSdk["CustomOverlay"]> | undefined;
+  if (kind && "label" in center && center.label === "현재 위치") {
+    const dot = document.createElement("div");
+    dot.className = "gps-dot";
+    locationDot = new sdk.CustomOverlay({ map, position: origin, content: dot, clickable: false, yAnchor: 0.5 });
+    map.setCenter(origin);
+    map.setLevel(4);
+  }
   const observer = new ResizeObserver(() => {
     const current = map.getCenter();
     map.relayout();
@@ -104,6 +114,7 @@ export function mountMap(
   observer.observe(container);
   return {
     fit,
+    zoom(delta: number) { map.setLevel(Math.max(1, map.getLevel() + delta)); },
     select(index: number | null) {
       selected = index;
       if (index !== null && points[index]) {
@@ -118,6 +129,7 @@ export function mountMap(
       render();
     },
     dispose() {
+      locationDot?.setMap(null);
       observer.disconnect();
       events.removeListener(map, "zoom_changed", render);
       clear();
