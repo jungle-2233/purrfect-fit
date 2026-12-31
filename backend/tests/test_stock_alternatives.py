@@ -765,17 +765,17 @@ def test_approval_requires_unchanged_offer_and_unambiguous_intent(db, dog, monke
         output = agent.ShoppingAnswer(stock_action="accept", **details)
         return agent._stock_reply(context, stock, output)
 
-    respond("보여줘", action="reply")
+    offer = respond("보여줘", action="reply")
     assert stock.proposed and not stock.approved
-    assert agent._replacement_view(stock).approval_id is None
+    assert agent._replacement_view(stock, offer.stock_cards, None).approval_id is None
     respond("응", action="ask")
     assert not stock.approved
     respond("그 제안대로 바꿔 줘", action="reply")
     assert stock.approved and not stock.pending
-    first_id = agent._replacement_view(stock).approval_id
+    first_id = agent._replacement_view(stock, [], None).approval_id
     assert first_id
     restored = agent.StockSearch.model_validate_json(stock.model_dump_json())
-    assert agent._replacement_view(restored).approval_id == first_id
+    assert agent._replacement_view(restored, [], None).approval_id == first_id
     respond("그 제안대로 바꿔 줘", action="reply")
     assert not stock.approved
     assert stock.approval_id is None
@@ -847,6 +847,105 @@ def test_short_yes_is_scoped_to_last_question_and_rechecks_price(
         finally:
             async with chat_store._open_store(write=True) as store:
                 await store.delete(str(session), scope=f"{dog.user_id}:{dog.id}")
+
+    asyncio.run(replay())
+
+
+def test_restore_and_confirm_share_the_current_offer(db, dog, monkeypatch, approval_messages):
+    from fastapi import HTTPException
+
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    source = product_option(db, "전연령 원본 1kg", stock=0)
+    candidate = product_option(db, "전연령 연어 1kg")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+
+    async def replay():
+        sid = await agent.prepare_stock_chat(dog.user_id, dog.id, source.product_id, source.id, 2)
+        request = ShoppingTurnRequest(pet_id=dog.id, session_id=sid, message="후보 보기")
+
+        async def read():
+            return await agent.read_chat_session(dog.user_id, dog.id, sid)
+
+        async def approve(offer):
+            return await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=sid, message="교체 승인",
+                replacement_confirmation=offer,
+            ))
+
+        try:
+            first = await agent.run_shopping_turn(dog.user_id, request)
+            assert (await read()).replacement == first.replacement
+            previous = first.replacement.model_dump()
+            assert previous["offer_revision"]
+            candidate.extra_price = 2000
+            db.flush()
+            invalid = await read()
+            assert invalid.replacement is None and invalid.replacement_unavailable
+            assert invalid.table[0].cards[0].price == 30000
+            assert (await read()).messages == invalid.messages
+
+            changed = await approve(previous)
+            assert not changed.replacement.approved and changed.replacement.unit_price == 30000
+            assert changed.replacement == (await read()).replacement
+            with pytest.raises(HTTPException) as error:
+                await approve(previous)
+            assert error.value.status_code == 409
+            approved = await approve(changed.replacement.model_dump())
+            assert approved.replacement.approved and approved.replacement.approval_id
+            candidate.stock = 0
+            db.flush()
+            assert (await read()).replacement == approved.replacement
+            assert approval_messages == ["후보 보기"]
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(sid), scope=f"{dog.user_id}:{dog.id}")
+
+    asyncio.run(replay())
+
+
+def test_price_question_and_empty_candidates_replace_stale_display(
+    db, dog, monkeypatch, approval_messages,
+):
+    from app.recommendations import agent, chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    source = product_option(db, "전연령 원본 1kg", stock=0)
+    candidate = product_option(db, "전연령 연어 1kg")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    facts = []
+
+    def reply(messages, info):
+        prompt = json.loads(messages[-1].parts[-1].content)
+        facts.append(prompt["stock"]["replacement_costs"])
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "reply", "reply": "대체 옵션은 개당 30,000원이에요.",
+        })])
+
+    async def replay():
+        sid = await agent.prepare_stock_chat(dog.user_id, dog.id, source.product_id, source.id, 2)
+        request = ShoppingTurnRequest(pet_id=dog.id, session_id=sid, message="후보 보기")
+        try:
+            await agent.run_shopping_turn(dog.user_id, request)
+            request.message = "지금 얼마예요?"
+            candidate.extra_price = 2000
+            db.flush()
+            changed = await agent.run_shopping_turn(
+                dog.user_id, request, model=FunctionModel(reply),
+            )
+            assert "30,000원" in changed.reply and facts[-1][0]["replacement_total"] == 60000
+            assert changed.table[0].cards[0].price == 30000
+            assert changed.replacement_unavailable and changed.replacement is None
+
+            candidate.stock = 1
+            db.flush()
+            empty = await agent.run_shopping_turn(dog.user_id, request, model=FunctionModel(reply))
+            assert not facts[-1] and "교체할 수 있는 후보가 없어요" in empty.reply
+            assert empty.replacement is None and empty.replacement_unavailable
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(sid), scope=f"{dog.user_id}:{dog.id}")
 
     asyncio.run(replay())
 

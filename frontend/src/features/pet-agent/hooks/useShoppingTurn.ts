@@ -5,7 +5,7 @@ import { ApiError } from "@/lib/apiClient";
 import { nextPanel, regularSelections, restoredPanel } from "../recommendationPanel";
 import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi";
 import type { SoldOutCartOption } from "../cartStock";
-import type { RowPick, ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
+import type { ReplacementConfirmation, RowPick, ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
 import {
   enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, showTurnProgress, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
@@ -104,7 +104,7 @@ async function openStock(original: SoldOutCartOption) {
   }
 }
 
-async function refreshPanel() {
+async function refreshPanel(checkingReplacement = false) {
   const current = getTalk();
   if (!current.owner || !current.petId || !current.sessionId || current.turn?.status === "sending") return;
   const signal = startRequest();
@@ -115,18 +115,31 @@ async function refreshPanel() {
     const selections = regularSelections(getTalk().panel) ?? readSelections(current.owner, current.sessionId);
     const panel = restoredPanel(chat, selections);
     if (selections) rememberChatSession(current.owner, current.sessionId, regularSelections(panel) ?? {});
+    const changed = chat.messages.length !== current.conversation.messages.length
+      || chat.messages.at(-1)?.text !== current.conversation.messages.at(-1)?.text;
+    const [user, assistant] = chat.messages.slice(-2);
     patchTalk({
       panel, selectionNotice: selectionNotice(panel, selections),
       measurements: chat.measurements,
+      ...(changed && user?.role === "user" && assistant?.role === "assistant" ? {
+        conversation: { messages: chat.messages, activeConditions: chat.activeConditions ?? [] },
+        turn: { status: "restored", text: user.text, reply: assistant.text },
+      } : {}),
     });
   } catch {
-    if (!signal.aborted) patchTalk({ panel: null });
+    if (!signal.aborted) {
+      const { panel } = getTalk();
+      patchTalk({ panel: checkingReplacement && panel ? {
+        ...panel, replacement: null, replacementUnavailable: false,
+      } : null });
+      throw new Error("최신 교체 조건을 확인하지 못했어요.");
+    }
   }
 }
 
-type ApplyApproval = (answer: ShoppingTurnResponse, signal: AbortSignal) => Promise<string>;
+type ApplyApproval = (answer: ShoppingTurnResponse, signal: AbortSignal) => Promise<void>;
 
-async function send(text: string, selection?: TableSelection, apply?: ApplyApproval, preview?: WornPreview) {
+async function send(text: string, selection?: TableSelection, apply?: ApplyApproval, preview?: WornPreview, confirmation?: ReplacementConfirmation) {
   const { owner, petId, turn, sessionId, isRestoring } = getTalk();
   if (!text || !owner || isRestoring || turn?.status === "sending") return;
   if (!petId) {
@@ -138,17 +151,16 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
   markSending(text);
   try {
     const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection,
-      (kind) => showTurnProgress(signal, kind), preview, selections);
+      confirmation ? undefined : (kind) => showTurnProgress(signal, kind), preview, selections, confirmation);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     // 서버가 검증한 선택을 저장했으므로 미전송 선택을 지운다. 새로고침 시 서버에서 복원한다.
     rememberChatSession(owner, answer.sessionId);
     if (answer.replacement?.approved && apply && answer.sessionId === sessionId) {
-      answer.reply = await apply(answer, signal);
+      await apply(answer, signal);
       if (signal.aborted) return;
     }
-    const panel = answer.table?.length ? { ...restoredPanel({ ...answer, messages: [] })!,
-      reply: answer.reply, replacement: answer.replacement } : nextPanel(getTalk().panel, answer);
+    const panel = nextPanel(getTalk().panel, answer);
     patchTalk({
       panel,
       selectionNotice: selectionNotice(panel, selections),
@@ -177,19 +189,26 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
       if (signal.aborted) return;
 
       if (latest) {
-        patchTalk({ ...latest, turn: { ...latest.turn, unsent: text } });
+        patchTalk({
+          ...latest, turn: { ...latest.turn, unsent: confirmation ? undefined : text },
+          ...(confirmation ? { selectionNotice: "교체안이 바뀌었어요. 최신 조건을 다시 확인해 주세요." } : {}),
+        });
         return;
       }
       dropSession(owner);
-      unsent = text;
+      unsent = confirmation ? undefined : text;
       message = "바뀐 대화를 불러오지 못했어요. 다음 메시지는 새 대화로 시작해요.";
     } else if (error instanceof ApiError && error.status === 401) {
       message = "다시 로그인한 뒤 요청해 주세요.";
     } else if (error instanceof ApiError && error.status === 404 && sessionId) {
       dropSession(owner);
       message = "이전 대화를 이어갈 수 없어요. 찾을 상품과 조건을 다시 알려 주세요.";
+    } else if (confirmation) {
+      const { panel } = getTalk();
+      if (panel?.replacement) patchTalk({ panel: { ...panel, replacement: null } });
+      message = "승인 결과를 확인하지 못했어요. 교체안을 다시 확인해 주세요.";
     }
-    patchTalk({ turn: { status: "failed", text, message, unsent } });
+    patchTalk({ turn: { status: "failed", text: confirmation ? "" : text, message, unsent } });
   }
 }
 
@@ -224,6 +243,11 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     clear,
     stop: stopTurn,
     send: (text: string, preview?: WornPreview) => send(text, undefined, apply, preview),
+    approve(confirmation: ReplacementConfirmation) {
+      if (getTalk().panel?.replacement?.offerRevision === confirmation.offerRevision) {
+        return send("교체 승인", undefined, apply, undefined, confirmation);
+      }
+    },
     select,
     openStock,
     retry(resend: (text: string) => void) {
@@ -231,6 +255,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
       if (turn.status === "failed" && turn.stock) return openStock(turn.stock);
       resend(unsent || turn.text);
     },
-    refreshPanel,
+    refreshPanel: () => refreshPanel().catch(() => undefined),
+    refreshReplacement: () => refreshPanel(true),
   };
 }
