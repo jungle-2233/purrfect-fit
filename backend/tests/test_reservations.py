@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, time, timedelta
 from uuid import UUID, uuid4
 
@@ -6,8 +7,10 @@ from sqlalchemy import func, select
 
 from app.auth.security import create_access_token
 from app.notifications.models import Notification
+from app.notifications.service import create_notification
 from app.pets.service import KST
 from app.places.models import Place, PlaceService
+from app.reservations import expiry
 from app.reservations.expiry import expire_pending
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
@@ -410,27 +413,72 @@ def test_notification_recipients_and_retries(
                 assert any("철회" in n["message"] for n in items)
 
 
-def test_expiry_rolls_back_both_inboxes_on_failure(booking, db, monkeypatch):
-    _, row, _ = booking()
-    row.approval_expires_at = datetime.now(KST)
+@pytest.mark.parametrize("batch_size", [1, 100])
+@pytest.mark.parametrize("failure", ["database", "application"])
+def test_expiry_isolates_failed_notification(
+    booking, client, db, monkeypatch, caplog, batch_size, failure
+):
+    _, failed, body = booking()
+    failed.approval_expires_at = datetime.now(KST) - timedelta(minutes=1)
     db.commit()
-    from app.notifications.service import create_notification
+    # 첫 신청은 이미 기한이 지나 같은 일정에 새 신청을 받을 수 있다.
+    receipt = client.post("/api/reservations", json=body)
+    other = db.get(Reservation, UUID(receipt.json()["reservationId"]))
+    assert other.id != failed.id
+    other.approval_expires_at = datetime.now(KST)
+    db.commit()
+    failed_key = f"reservation:{failed.id}:approval_timeout"
+    other_key = f"reservation:{other.id}:approval_timeout"
+    guardian_id = failed.user_id
+    attempts = []
 
     def fail_seller(session, **kwargs):
-        if kwargs["user_id"] != row.user_id:
-            raise RuntimeError("판매자 알림 저장 실패")
+        if kwargs["event_key"] == failed_key and kwargs["user_id"] != guardian_id:
+            attempts.append(failed_key)
+            if failure == "application":
+                raise RuntimeError("판매자 알림 저장 실패")
+            # 실제 PostgreSQL 외래 키 오류를 발생시킨다.
+            kwargs["user_id"] = uuid4()
         return create_notification(session, **kwargs)
 
-    monkeypatch.setattr("app.reservations.notifications.create_notification", fail_seller)
-    with pytest.raises(RuntimeError, match="판매자 알림 저장 실패"):
-        expire_pending(db)
-    db.rollback()
-    assert row.status == "pending" and row.canceled_at is None
-    assert (
-        db.scalar(
-            select(Notification).where(
-                Notification.event_key == f"reservation:{row.id}:approval_timeout"
-            )
-        )
-        is None
-    )
+    def recipients(key):
+        return db.scalars(select(Notification.user_id).where(Notification.event_key == key)).all()
+
+    monkeypatch.setattr(expiry, "BATCH_SIZE", batch_size)
+    with monkeypatch.context() as patch:
+        patch.setattr("app.reservations.notifications.create_notification", fail_seller)
+        assert expire_pending(db) == 1
+        assert attempts == [failed_key]
+        assert str(failed.id) in caplog.text
+        assert failed.status == "pending" and failed.canceled_at is None
+        assert recipients(failed_key) == []
+        assert other.status == "canceled" and other.canceled_by == "system"
+        canceled_at = other.canceled_at
+        delivered = recipients(other_key)
+        assert len(delivered) == 2 and guardian_id in delivered
+        assert expire_pending(db) == 0
+        assert attempts == [failed_key, failed_key]
+
+    assert expire_pending(db) == 1
+    assert expire_pending(db) == 0
+    assert failed.status == "canceled" and failed.canceled_by == "system"
+    assert other.canceled_at == canceled_at
+    assert sorted(recipients(failed_key)) == sorted(delivered)
+    assert sorted(recipients(other_key)) == sorted(delivered)
+
+
+def test_expiry_watcher_retries_after_unexpected_error(monkeypatch, caplog):
+    calls = []
+
+    def run():
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("placeName")
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(expiry, "_run_cycle", run)
+    monkeypatch.setattr(expiry, "POLL_SECONDS", 0)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(expiry.watch())
+    assert len(calls) == 2
+    assert "예약 만료 처리 실패" in caplog.text
