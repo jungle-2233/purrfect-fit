@@ -128,7 +128,7 @@ def resolve_stock_reply(
     if output.stock_action == "decline":
         return TurnDraft("교체하지 않을게요.")
     if (stock.allergies or names) and unknown_ingredients([*stock.allergies, *names]):
-        return TurnDraft("원료를 확인할 수 없어 교체를 보류했어요. 원료명을 확인해 주세요.")
+        return TurnDraft("제외할 원료가 불분명해 교체하지 않았어요. 원료명을 확인해 주세요.")
 
     cards = read_cards(context.user_id, context.pet_id, stock, context.session_pet)
     return _decide_stock_replacement(
@@ -170,7 +170,7 @@ def _propose_replacement(stock: StockSearch, best: StockAlternative, needs_check
     if stock.allergies:
         reasons.append(f"{', '.join(stock.allergies)} 제외 조건을 반영했어요.")
     if needs_check:
-        reasons.append(f"확인이 필요한 후보 {needs_check}개는 보류했어요.")
+        reasons.append(f"다른 후보 {needs_check}개는 추가 확인이 필요해요.")
     reasons.append(
         f"품절된 {best.source_name} {stock.quantity}개를 {best.product.name} ({best.option.name}) "
         f"{stock.quantity}개로 바꿀까요? {best.source_price * stock.quantity:,}원 → "

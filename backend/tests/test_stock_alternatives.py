@@ -201,6 +201,22 @@ def test_same_condition_does_not_refill_again_after_empty_search(db, dog):
     assert [c.product.bucket for c in again] == ["excluded"]
 
 
+def test_unknown_ingredient_explains_what_to_check_before_replacement(dog, monkeypatch):
+    from app.recommendations import agent
+
+    stock = agent.StockSearch(product_id=uuid4(), option_id=uuid4(), quantity=1)
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "교체해 줘", set(), {})
+    monkeypatch.setattr(agent, "_unknown_ingredients", lambda names: names)
+
+    answer = agent._stock_reply(
+        context, stock, agent.ShoppingAnswer(action="reply", stock_action="accept"),
+        new_allergies=["미확인 원료"],
+    )
+
+    assert "원료명" in answer.reply and "보류" not in answer.reply
+    assert stock.approved is None and stock.approval_id is None
+
+
 def test_no_new_approval_after_change_of_topic_or_decline(db, dog, monkeypatch):
     from app.recommendations import agent
 
@@ -1088,6 +1104,7 @@ def test_stock_conversation_preserves_restrictions(db, dog, monkeypatch):
             assert len(answer.result.excluded) == len(answer.result.needs_check) == 1
             assert "28,000" in answer.reply and "교체 완료" not in answer.reply
             assert "닭" in answer.reply and "확인" in answer.reply
+            assert "보류" not in answer.reply and "바꿀까요" in answer.reply
             changed = await send("응. 근데 연어도 알레르기야")
             assert not changed.result.recommended and "교체 완료" not in changed.reply
             await send("병원 갈 때 입을 패딩도 골라 줘")
