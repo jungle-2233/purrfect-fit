@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.storage import image_url
 from app.penpals.schemas import DogRead
+from app.pet_models.service import custom_model_ids
 from app.pets.models import Pet, PetImage
 from app.pets.service import KST
 
@@ -29,6 +30,7 @@ def read_dogs(db: Session, pet_ids: Collection[UUID]) -> dict[UUID, DogRead]:
         .order_by(PetImage.pet_id, PetImage.angle != "front", PetImage.created_at, PetImage.id)
     )
     keys = {pet_id: key for pet_id, key in photos}
+    models = custom_model_ids(db, pet_ids)
     return {
         pet.id: DogRead(
             pet_id=pet.id,
@@ -37,6 +39,7 @@ def read_dogs(db: Session, pet_ids: Collection[UUID]) -> dict[UUID, DogRead]:
             age_months=pet.birth_date and _months(pet.birth_date),
             weight_band_kg=None if pet.weight_kg is None else int(pet.weight_kg),
             image_url=image_url(keys[pet.id]) if pet.id in keys else None,
+            custom_model_id=models.get(pet.id),
         )
         for pet in db.scalars(select(Pet).where(Pet.id.in_(pet_ids)))
     }

@@ -13,9 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import engine
+from app.core.storage import image_url
 from app.notifications.models import Notification
 from app.penpals.cleanup import delete_expired
 from app.penpals.models import Penpal, PenpalLetter, PenpalMember, PenpalReport, UserBlock
+from app.pet_models.models import PetModel
+from app.pet_models.photo_key import photo_key_of
 from app.pets.models import Pet, PetImage
 from app.users.models import User
 
@@ -412,8 +415,25 @@ def test_p02_p03_private_values_stay_hidden(db, pair):
         assert secret not in text
     assert drawn["drawn"]["dog"]["weightBandKg"] == 4
     assert set(drawn["drawn"]["dog"]) == {
-        "petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl",
+        "petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl", "customModelId",
     }
+
+
+def test_opponent_custom_model(db, pair):
+    me, bori = pair
+    image = db.scalar(select(PetImage).where(PetImage.pet_id == bori.pet_id))
+    db.add(PetModel(
+        pet_id=bori.pet_id, status="ready", custom_model_id="a" * 32,
+        photo_key=photo_key_of([("front", image_url(image.s3_key))]),
+    ))
+    db.commit()
+    assert me.state()["drawn"]["dog"]["customModelId"] == "a" * 32
+    penpal_id = send(me, bori)
+    assert me.threads()[penpal_id]["dog"]["customModelId"] == "a" * 32
+    assert bori.threads()[penpal_id]["dog"]["customModelId"] is None
+    image.s3_key = "보리/new.jpg"  # 사진을 바꾸면 전 사진의 3D는 보내지 않는다
+    db.commit()
+    assert me.threads()[penpal_id]["dog"]["customModelId"] is None
 
 
 def test_p04_last_photo(db, pair):
