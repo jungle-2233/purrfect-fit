@@ -16,7 +16,11 @@ hooks.deregister();
 
 const saved = new Map();
 globalThis.localStorage = { getItem: (key) => saved.get(key) ?? null };
-globalThis.fetch = () => assert.fail("서버에 묻거나 새로 만들지 않는다");
+let account = { customModelId: null, photoKey: null }; // 서버에 저장한 3D의 번호
+globalThis.fetch = async (url, { method = "GET" } = {}) => {
+  assert.deepEqual([method, url], ["GET", "/api/pets/p/custom-model"], "3D 서버에 묻거나 새로 만들지 않는다");
+  return Response.json(account);
+};
 
 const images = [{ angle: "front", imageUrl: "https://photos.example/a.jpg?key=1" }],
   photoKey = photoKeyOf(images),
@@ -37,4 +41,6 @@ test("사진으로 만든 강아지를 먼저 받아 보고, 아직이면 비슷
   assert.deepEqual(await savedDogs(dog), [{ baseUrl: "/api/dog-maker/dogs/abc/", look: null }, similar]);
   save("custom-dog", { id: "abc", photoKey: "다른 사진" });
   assert.deepEqual(await savedDogs(dog), [similar]);
+  account = { customModelId: "other-device", photoKey };
+  assert.deepEqual(await savedDogs(dog), [{ baseUrl: "/api/dog-maker/dogs/other-device/", look: null }, similar]);
 });
