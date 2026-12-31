@@ -3834,7 +3834,7 @@ def test_multiple_missing_measurements_follow_priority_and_continue_to_remaining
     output = ShoppingAnswer(
         action="results", measurement_target="neck_cm", headline="목둘레를 알려 주세요.",
     )
-    _resolve_item_checks(answer, output, turn.context.remeasure)
+    _resolve_item_checks(answer, output)
     assert answer.asked_measurement == "neck_cm"
     assert "목둘레" in answer.measurement_question_text
 
@@ -3849,7 +3849,7 @@ def test_multiple_missing_measurements_follow_priority_and_continue_to_remaining
     output_next = ShoppingAnswer(
         action="results", measurement_target="chest_cm", headline="가슴둘레를 알려 주세요.",
     )
-    _resolve_item_checks(answer_next, output_next, turn.context.remeasure)
+    _resolve_item_checks(answer_next, output_next)
     assert answer_next.asked_measurement == "chest_cm"
     assert "가슴둘레" in answer_next.measurement_question_text
 
@@ -3885,7 +3885,7 @@ def test_multiple_remeasurements_do_not_hardcode_chest_cm():
     assert observation["missing"] == "neck_cm"
 
     _resolve_item_checks(
-        answer, ShoppingAnswer(action="results", headline="확인해 주세요."), turn.context.remeasure,
+        answer, ShoppingAnswer(action="results", headline="확인해 주세요."),
     )
     assert answer.asked_measurement == "neck_cm"
     assert "목둘레" in answer.measurement_question_text
@@ -3894,6 +3894,78 @@ def test_multiple_remeasurements_do_not_hardcode_chest_cm():
     recovered = _recover_answer(turn)
     assert recovered is not None
     assert recovered.measurement_target == "neck_cm"
+
+
+@pytest.mark.parametrize(("missing", "requested", "expected", "label"), [
+    (["chest_cm"], None, "chest_cm", "가슴둘레"),
+    (["neck_cm"], "chest_cm", "neck_cm", "목둘레"),
+    (["neck_cm", "chest_cm"], "chest_cm", "chest_cm", "가슴둘레"),
+])
+def test_remeasurement_uses_candidate_evidence_before_display_filtering(
+    missing, requested, expected, label,
+):
+    context = agent.TurnContext(
+        uuid4(), uuid4(), "콩이", "", set(), {}, remeasure=("neck_cm", "chest_cm"),
+    )
+    scope = SearchScope(category_code="clothes", query="패딩")
+    turn = agent.ShoppingTurn(context, SearchState(scope=scope), 0)
+    result = RecommendationResultView(
+        pet_id=context.pet_id, needs_check=[_make_missing_parts_card(missing)],
+    )
+    draft = agent.TurnDraft("", result=result)
+    waiting = agent.apply_search_result(turn, turn.search, scope, draft, retry=False)
+    observed = agent.publish_search(turn, turn.search, scope, draft, waiting)
+
+    assert observed["missing"] == missing[0]
+    assert agent._recover_answer(turn).measurement_target == observed["missing"]
+    output = agent.ShoppingAnswer(action="results", measurement_target=requested)
+    answer = _finish_turn(turn, output)
+    assert answer.asked_measurement == expected
+    metadata = chat_store.turn_metadata(turn, agent.ShoppingTable(), answer)
+    assert chat_store.previous_measurement(metadata) == expected
+    assert label in answer.measurement_question_text
+    assert answer.measurement_question_text in answer.reply
+
+
+@pytest.mark.parametrize(("target", "label", "unit"), [
+    ("neck_cm", "목둘레", "cm"), ("weight_kg", "체중", "kg"),
+])
+def test_no_profile_remeasurement_matches_prompt_and_saved_target(target, label, unit):
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "", set(), {}, remeasure=(target,))
+    scope = SearchScope(category_code="clothes", query="")
+    turn = agent.ShoppingTurn(context, SearchState(scope=scope), 0)
+    observed = agent.prepare_evaluation(turn, turn.search, scope)
+    answer = _finish_turn(turn, agent.ShoppingAnswer(action="ask", measurement_target=target))
+
+    assert observed["missing"] == answer.asked_measurement == target
+    metadata = chat_store.turn_metadata(turn, agent.ShoppingTable(), answer)
+    assert chat_store.previous_measurement(metadata) == target
+    assert label in answer.reply and unit in answer.reply
+    assert answer.measurement_question_text in answer.reply
+    assert "가슴둘레" not in answer.reply
+
+
+@pytest.mark.parametrize("action", ["ask", "results"])
+@pytest.mark.parametrize("requested", ["neck_cm", "chest_cm"])
+def test_multi_item_remeasurement_continues_the_item_matching_the_question(action, requested):
+    context = agent.TurnContext(
+        uuid4(), uuid4(), "콩이", "", set(), {}, remeasure=("neck_cm", "chest_cm"),
+    )
+    turn = agent.ShoppingTurn(context, SearchState(), 0)
+    for target in context.remeasure:
+        scope = SearchScope(category_code="clothes", query=target)
+        item = agent.ItemSearch(SearchState(scope=scope))
+        turn.items[target] = item
+        result = RecommendationResultView(
+            pet_id=context.pet_id, needs_check=[_make_missing_parts_card([target])],
+        )
+        draft = agent.TurnDraft("", result=result)
+        agent.apply_search_result(turn, item, scope, draft, retry=False)
+
+    output = agent.ShoppingAnswer(action=action, measurement_target=requested)
+    answer = agent.finish_shopping_reply(turn, output, agent.ShoppingTable())
+    assert answer.asked_measurement == requested
+    assert turn.state.scope.query == requested
 
 
 def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch):

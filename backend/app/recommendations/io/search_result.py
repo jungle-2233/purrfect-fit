@@ -45,7 +45,7 @@ def publish_search(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, answer: TurnDraft,
     waiting: list[EvaluatedProductView],
 ) -> dict:
-    previous = turn.context.previous_chest_cm
+    previous = answer.preview_chest(turn.context)
     result = answer.result
     if result is None:
         raise ValueError("상품 판정 결과가 누락됐습니다.")
@@ -66,12 +66,8 @@ def publish_search(
         return data
 
     def missing_measurement(card: EvaluatedProductView) -> str:
-        if card.product_id in answer.remeasurement_ids:
-            missing_parts = card.size.missing_profile_parts
-            return next(
-                (part for part in turn.context.remeasure if part in missing_parts),
-                turn.primary_remeasurement or "chest_cm",
-            )
+        if required := answer.remeasurements_by_product.get(card.product_id):
+            return required[0]
         return card.size.missing_profile_parts[0]
 
     observation = {

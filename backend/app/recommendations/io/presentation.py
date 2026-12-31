@@ -2,7 +2,9 @@
 
 from uuid import UUID
 
+from app.pet_changes.schemas import Measurement
 from app.recommendations.io.structured_response import ShoppingAnswer
+from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.search_conditions.scope import condition_labels
 from app.recommendations.schemas import (
     EvaluatedProductView,
@@ -15,10 +17,18 @@ from app.recommendations.schemas import (
 )
 from app.recommendations.turn_state import (
     _CHEST_QUESTION,
+    _INITIAL_CHEST_QUESTION,
     AllergyCorrection,
     ShoppingTurn,
     TurnDraft,
 )
+
+
+def measurement_prompt(target: Measurement, *, remeasure: bool = False) -> str:
+    if target == "chest_cm":
+        return _CHEST_QUESTION if remeasure else _INITIAL_CHEST_QUESTION
+    unit = "kg" if target == "weight_kg" else "cm"
+    return f"지금 잰 {_CHANGE_LABELS[target]} 값을 {unit}로 알려 주세요."
 
 
 def present_turn(

@@ -6,6 +6,7 @@ from app.recommendations.io.presentation import (
     _fallback_result_reply,
     _result_notices,
     _result_reply,
+    measurement_prompt,
 )
 from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.recommendation_selection.candidates import (
@@ -15,7 +16,6 @@ from app.recommendations.policies.recommendation_selection.candidates import (
 from app.recommendations.policies.recommendation_selection.checks import (
     _item_candidates,
     _resolve_item_checks,
-    measurement_prompt,
 )
 from app.recommendations.policies.search_conditions.scope import SearchState, condition_labels
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
@@ -51,10 +51,13 @@ def _finish_items(
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
-        _resolve_item_checks(answer, output, turn.context.remeasure)
-        if answer.asked_measurement:
+        _resolve_item_checks(answer, output)
+        if answer.asked_measurement and (
+            pending_answer is None or answer.asked_measurement == output.measurement_target
+        ):
             pending = item.state
             pending_answer = answer
+            pending_key = None
         if not answer.result:
             continue
         cards = cards_by_item.get(item_key, [])
@@ -67,7 +70,7 @@ def _finish_items(
             scope, [*cards, *checks, *excluded],
             previous_scope=journey.searches[key] if key else None,
         )
-        if answer.asked_measurement:
+        if answer is pending_answer:
             pending_key = journey.active_key
         result.needs_check.extend(checks)
         result.excluded.extend(excluded)
@@ -78,7 +81,9 @@ def _finish_items(
         turn.search.state = pending
     if pending_key:
         journey.active_key = pending_key
-    previous_chest = turn.context.previous_chest_cm if pending_key else None
+    previous_chest = (
+        pending_answer.preview_chest(turn.context) if pending_answer and pending_key else None
+    )
     measurement_question_text = (
         pending_answer.measurement_question_text if pending_answer else _CHEST_QUESTION
     )
@@ -108,7 +113,7 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
 
     if answer:
-        _resolve_item_checks(answer, output, turn.context.remeasure)
+        _resolve_item_checks(answer, output)
         if answer.result and (answer.asked_measurement or output.action == "results"):
             selected = resolve_recommendations(
                 turn.search.candidates, output.product_ids,
@@ -118,10 +123,11 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
             if selected:
                 answer.result.blocked_by_reason = None
     if answer and answer.asked_measurement:
-        if (context.previous_chest_cm is None and answer.result
+        previous = answer.preview_chest(context)
+        if (previous is None and answer.result
                 and not (answer.result.recommended or answer.result.needs_check)):
             answer.result = None
-        answer.previous_chest_cm = context.previous_chest_cm if answer.result is not None else None
+        answer.previous_chest_cm = previous if answer.result is not None else None
         answer.reply = _result_reply(
             output, answer.result, include_question=True,
             previous_chest=answer.previous_chest_cm,
@@ -132,7 +138,7 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     if (turn.needs_remeasurement and output.action == "ask"
             and output.measurement_target in turn.context.remeasure):
         target = output.measurement_target
-        question = _CHEST_QUESTION if target == "chest_cm" else measurement_prompt(target)
+        question = measurement_prompt(target, remeasure=True)
         return TurnDraft(
             _result_reply(output, include_question=True, measurement_question_text=question),
             asked_measurement=target, measurement_question_text=question,
@@ -180,14 +186,15 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
 def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
     """AI가 규칙을 거듭 어겨 답을 못 냈을 때, 서버가 확인한 변화와 실측 질문은 잃지 않는다."""
     searches = [item.answer for item in turn.items.values()] or [turn.answer]
-    waiting = any(
-        answer and (answer.needs_remeasurement_question or answer.initial_measurement_ids)
-        for answer in searches
-    )
-    if not turn.changes and not waiting:
+    target = None
+    for answer in searches:
+        if answer and (target := answer.remeasurement_target()):
+            break
+    if not (turn.changes or target or any(a and a.initial_measurement_ids for a in searches)):
         return None
     notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
-    if target := turn.primary_remeasurement:
+    target = target or turn.primary_remeasurement
+    if target:
         return ShoppingAnswer(action="ask", measurement_target=target, reply=notice)
     return ShoppingAnswer(
         action="reply", reply=f"{notice} 더 찾으시는 상품이 있으면 말씀해 주세요.",
@@ -213,8 +220,16 @@ def finish_shopping_reply(
             return _finish_items(turn, output, journey)
         # 질문만 한 경우에도 실측 대기 중인 품목의 조건과 임시 판정을 함께 보존한다.
         if output.action == "ask" and output.measurement_target in turn.context.remeasure:
+            pending = None
             for item in turn.items.values():
-                if item.answer and item.answer.needs_remeasurement_question:
-                    turn.search = item
+                if not item.answer:
+                    continue
+                target = item.answer.remeasurement_target(output.measurement_target)
+                if target == output.measurement_target:
+                    pending = item
                     break
+                if target and pending is None:
+                    pending = item
+            if pending:
+                turn.search = pending
     return _finish_turn(turn, output)

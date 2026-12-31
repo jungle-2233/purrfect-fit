@@ -31,14 +31,24 @@ class TurnDraft:
     experiences: dict = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_measurement: Measurement | None = None
-    remeasurement_ids: set[UUID] = field(default_factory=set)
+    remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
     initial_measurement_ids: set[UUID] = field(default_factory=set)
     stock_cards: list[StockAlternative] | None = None
     measurement_question_text: str = _CHEST_QUESTION
 
-    @property
-    def needs_remeasurement_question(self) -> bool:
-        return self.asked_measurement is not None or bool(self.remeasurement_ids)
+    def remeasurement_target(self, preferred: Measurement | None = None) -> Measurement | None:
+        """검색에서 확인한 치수 중 모델이 요청한 값 또는 첫 후보의 우선 치수를 고른다."""
+        if not self.remeasurements_by_product:
+            return self.asked_measurement
+        parts = self.remeasurements_by_product.values()
+        if preferred and any(preferred in required for required in parts):
+            return preferred
+        return next(iter(parts))[0]
+
+    def preview_chest(self, context: TurnContext) -> float | None:
+        """이전 가슴둘레는 해당 치수를 다시 묻는 상품의 임시 판정에만 쓴다."""
+        target = self.asked_measurement or self.remeasurement_target()
+        return context.previous_chest_cm if target == "chest_cm" else None
 
 
 class TurnProgress(TypedDict):

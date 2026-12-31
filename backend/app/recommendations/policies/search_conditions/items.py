@@ -2,6 +2,7 @@
 
 from pydantic_ai import ModelRetry, RunContext
 
+from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.policies.search_conditions.scope import (
     SearchArgumentError,
     SearchRequest,
@@ -9,7 +10,7 @@ from app.recommendations.policies.search_conditions.scope import (
     SearchState,
     exploration_scope,
 )
-from app.recommendations.turn_state import _CHEST_QUESTION, ItemSearch, ShoppingTurn, TurnDraft
+from app.recommendations.turn_state import ItemSearch, ShoppingTurn, TurnDraft
 from app.snack_verdicts.service import EDIBLE
 
 
@@ -20,12 +21,14 @@ def prepare_evaluation(turn: ShoppingTurn, search: ItemSearch, scope: SearchScop
         scope.excluded_ingredients = list(dict.fromkeys([
             *search.state.retained_ingredients(), *(turn.stock.allergies if turn.stock else []),
         ]))
-    if not (category == "clothes" and turn.needs_remeasurement
-            and turn.context.session_pet is None):
+    target = turn.primary_remeasurement
+    if category != "clothes" or target is None or turn.context.session_pet is not None:
         return None
-    target = turn.primary_remeasurement or "chest_cm"
+    question = measurement_prompt(target, remeasure=True)
     search.candidates.clear()
-    search.answer = TurnDraft(_CHEST_QUESTION, asked_measurement=target)
+    search.answer = TurnDraft(
+        question, asked_measurement=target, measurement_question_text=question,
+    )
     return {"searched": False, "missing": target, "reason": "체중 변화 후 새 실측 필요"}
 
 
