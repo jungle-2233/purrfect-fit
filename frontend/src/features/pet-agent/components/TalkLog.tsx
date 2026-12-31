@@ -3,21 +3,13 @@ import { useLayoutEffect, useRef } from "react";
 import type { useShoppingTurn } from "../hooks/useShoppingTurn";
 import { ProfileChangeCard } from "../profile-change/ProfileChangeCard";
 import type { Turn } from "../talkStore";
+import { replyOf } from "../talkView";
 import { PickingCard } from "./PickingCard";
 import { ReplyText } from "./ReplyText";
 
 type Chat = ReturnType<typeof useShoppingTurn>;
 
 const MINE = "ml-auto w-fit max-w-[88%] wrap-anywhere rounded-[22px] rounded-br-[6px] bg-brand-soft px-[18px] py-3 text-[15px] font-medium leading-[1.5] text-brand";
-
-function replyOf(turn: Exclude<Turn, { status: "sending" }>): string {
-  switch (turn.status) {
-    case "answered": return turn.answer.reply;
-    case "restored": return turn.reply;
-    case "failed": return turn.message;
-    case "needs_profile": return "우리 아이에게 맞는 상품을 찾으려면 먼저 아이 정보가 필요해요.";
-  }
-}
 
 interface TalkLogProps {
   chat: Chat;
@@ -28,10 +20,12 @@ interface TalkLogProps {
   onReply: (message: string) => void;
   onRetry: () => void;
   onStartOver: () => void;
+  /** 프로필에 저장할 변화가 대화에 떴을 때 */
+  onChangeFound: () => void;
 }
 
 /** 대화 화면 왼쪽: 주고받은 말과 지금 적용 중인 조건 */
-export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onStartOver }: TalkLogProps) {
+export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onStartOver, onChangeFound }: TalkLogProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const reply = useRef<HTMLDivElement>(null);
   const replies = turn.status === "answered" && turn.answer.status === "clarification"
@@ -43,6 +37,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
 
   /** 카드는 답변보다 늦게 뜬다. 답변부터 보이게 맞춰 카드가 아래에 숨지 않게 한다. */
   function showReply() {
+    onChangeFound();
     if (!viewport.current || !reply.current) return;
     // 양쪽 페이드 안에 답변과 첫 변화 항목을 맞추고, 공간이 부족하면 변화 항목을 우선한다.
     const top = viewport.current.getBoundingClientRect().top;
@@ -70,7 +65,7 @@ export function TalkLog({ chat, turn, facts, needsLogin, onReply, onRetry, onSta
         role="region"
         aria-label="현재 대화"
         tabIndex={0}
-        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:max-h-[50vh] scroll-fade"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-fade"
       >
         <div className="flex min-h-full flex-col justify-end gap-4 pb-2 pr-1">
           {chat.previousMessages.map((message, index) => message.role === "user" ? (
