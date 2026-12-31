@@ -29,6 +29,7 @@ from typing import Annotated
 import uvicorn
 from anyio import CapacityLimiter, move_on_after, to_thread
 from dog_look.gpu import DEVICE
+from dog_look.reader import open_image
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -441,6 +442,7 @@ async def read_early(body: Photo) -> Response:
 
 
 check_room = threading.BoundedSemaphore(MAX_EARLY)  # 한꺼번에 많이 오면 확인하지 않고 쓰게 한다
+opening = threading.Lock()  # 큰 사진은 줄이기 전에 메모리를 100MB 넘게 쓴다. 한 장씩만 줄인다
 
 
 @app.post("/check")
@@ -459,6 +461,8 @@ def check(body: Photo) -> Response:
             return _fail(503, "busy")
         from .photo_check import problem_of
 
+        with opening:
+            photo = open_image(photo)
         problem = problem_of(photo, body.angle)
     except Exception as error:  # 에러 내용에 사진 정보가 섞일 수 있어 종류만 남긴다
         log.error("사진을 확인하지 못함: %s", type(error).__name__)

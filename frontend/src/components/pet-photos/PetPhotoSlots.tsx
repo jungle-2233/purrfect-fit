@@ -48,16 +48,14 @@ export function PetPhotoSlots({ photos, tone }: { photos: PetPhotos; tone: PetPh
           return advice?.isBlocking && (
             <p key={angle} className="mt-2">
               {label}: {advice.text}
-              {advice.canUse && (
-                <button
-                  type="button"
-                  disabled={photos.isLocked}
-                  onClick={photos.keepFront}
-                  className={`ml-2 inline-flex min-h-8 cursor-pointer items-center rounded-full border bg-white px-3 text-[12px] font-bold disabled:opacity-60 ${keepButton}`}
-                >
-                  그래도 쓸게요
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={photos.isLocked}
+                onClick={photos.keepFront}
+                className={`ml-2 inline-flex min-h-8 cursor-pointer items-center rounded-full border bg-white px-3 text-[12px] font-bold disabled:opacity-60 ${keepButton}`}
+              >
+                그래도 쓸게요
+              </button>
             </p>
           );
         })}

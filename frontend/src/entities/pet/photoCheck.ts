@@ -9,14 +9,16 @@ import type { PetImage, PetImageAngle } from "./types";
 export type PhotoProblem = "no_dog" | "no_face" | "too_dark" | "dark" | "bright" | "blurry" | "small" | "many";
 export type PhotoAdvice = {
   text: string;
-  /** 이 사진으로는 만들지 않는다. 보호자가 다른 사진을 고르거나, canUse면 그대로 쓰겠다고 할 수 있다 */
+  /** 다른 사진을 고르거나 그대로 쓰겠다고 할 때까지 만들지 않는다. AI가 잘못 볼 수도 있어서, 그대로 쓰는 길은 늘 열어 둔다 */
   isBlocking: boolean;
-  canUse: boolean;
+  /** 막지 않고 알리기만 하는 화면(개개팅 참여)에서 보일 말 */
+  softText: string;
 };
 
 const TIMEOUT_MS = 10_000; // 이보다 오래 기다리게 하지 않는다
 
-const tip = (text: string): PhotoAdvice => ({ text, isBlocking: false, canUse: false });
+const tip = (text: string): PhotoAdvice => ({ text, isBlocking: false, softText: text });
+const again = (text: string, softText: string): PhotoAdvice => ({ text, isBlocking: true, softText });
 
 const TIPS: Record<PhotoProblem, PhotoAdvice> = {
   no_dog: tip("강아지를 찾지 못했어요. 3D를 만들 때 이 사진은 빼고 만들어요."),
@@ -31,9 +33,9 @@ const TIPS: Record<PhotoProblem, PhotoAdvice> = {
 
 /** 정면은 이 사진이 얼굴을 정해서, 강아지나 얼굴이 안 보이거나 털색을 알 수 없게 어두우면 다시 고르게 한다. */
 const FRONT_TIPS: Partial<Record<PhotoProblem, PhotoAdvice>> = {
-  no_dog: { text: "강아지를 찾지 못했어요. 강아지가 크게 나온 사진으로 다시 골라 주세요.", isBlocking: true, canUse: false },
-  too_dark: { text: "너무 어두워요. 밝은 곳에서 찍은 사진으로 다시 골라 주세요.", isBlocking: true, canUse: true },
-  no_face: { text: "얼굴이 안 보여요. 눈과 코가 보이는 사진으로 다시 골라 주세요.", isBlocking: true, canUse: true },
+  no_dog: again("강아지가 안 보여요. 크게 나온 사진으로 다시 골라 주세요.", "강아지를 찾지 못했어요. 이대로면 3D가 안 만들어질 수 있어요."),
+  too_dark: again("너무 어두워요. 밝은 곳에서 찍은 사진으로 다시 골라 주세요.", TIPS.too_dark.text),
+  no_face: again("얼굴이 안 보여요. 눈과 코가 보이는 사진으로 다시 골라 주세요.", TIPS.no_face.text),
 };
 
 export function adviceOf(problem: string | null, angle: PetImageAngle): PhotoAdvice | null {

@@ -90,6 +90,15 @@ class CheckAnswer(unittest.TestCase):
         self.assertEqual(self.ask(return_value="dark"), (200, {"problem": "dark"}))
         self.early.assert_called_once()
 
+    def test_big_photo_is_made_small_like_when_making(self):
+        file = io.BytesIO()
+        Image.new("RGB", (4000, 2000)).save(file, "PNG")
+        data = base64.b64encode(file.getvalue()).decode()
+        self.body.imageUrl = "data:image/png;base64," + data
+        with mock.patch.object(photo_check, "problem_of", return_value="no_dog") as problem_of:
+            server.check(self.body)
+        self.assertEqual(problem_of.call_args.args[0].size, (1600, 800))
+
     def test_photo_without_a_dog_is_not_read_further(self):
         self.assertEqual(self.ask(return_value="no_dog"), (200, {"problem": "no_dog"}))
         self.early.assert_not_called()

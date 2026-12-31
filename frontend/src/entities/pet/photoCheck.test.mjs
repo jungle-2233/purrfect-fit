@@ -30,14 +30,12 @@ test("고른 사진 한 장을 보내고, 괜찮으면 아무 말도 하지 않�
   assert.deepEqual(sent, ["POST /api/dog-maker/check", front]);
 });
 
-test("정면에 강아지나 얼굴이 안 보이거나 너무 어두우면 막고, 강아지가 있으면 보호자가 그대로 쓰겠다고 할 수 있다", async () => {
-  answer(200, { problem: "no_dog" });
-  const noDog = await checkPetPhoto(front);
-  assert.deepEqual([noDog.isBlocking, noDog.canUse], [true, false]);
-  for (const problem of ["no_face", "too_dark"]) {
+test("정면에 강아지나 얼굴이 안 보이거나 너무 어두우면 다시 고르게 한다", async () => {
+  for (const problem of ["no_dog", "no_face", "too_dark"]) {
     answer(200, { problem });
     const advice = await checkPetPhoto(front);
-    assert.deepEqual([advice.isBlocking, advice.canUse], [true, true]);
+    assert.equal(advice.isBlocking, true);
+    assert.doesNotMatch(advice.softText, /다시 골라/);
   }
 });
 
