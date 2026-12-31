@@ -1,6 +1,6 @@
 """견적 계산. 예약 화면, 에이전트, 판매자 화면이 모두 여기서 나온 금액을 쓴다."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -21,6 +21,8 @@ from app.places.schemas import (
 )
 
 DOUBLE_COAT_BREEDS = {"pomeranian", "shiba", "welsh_corgi", "golden_retriever", "jindo"}
+MAX_ADVANCE_DAYS = 90
+MAX_HOTEL_NIGHTS = 30
 
 
 def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) -> QuoteRead:
@@ -50,6 +52,12 @@ def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) ->
 def calculate(pricing: ServicePricing, pet: PetRead, data: QuoteRequest) -> QuoteRead:
     is_hotel = pricing.service_type == "hotel"
     first_day, days = _read_days(data, is_hotel)
+    if first_day > datetime.now(KST).date() + timedelta(days=MAX_ADVANCE_DAYS):
+        raise HTTPException(
+            422, f"방문일과 입실일은 오늘부터 {MAX_ADVANCE_DAYS}일 이내로 선택해 주세요."
+        )
+    if is_hotel and days > MAX_HOTEL_NIGHTS:
+        raise HTTPException(422, f"호텔은 최대 {MAX_HOTEL_NIGHTS}박까지 예약할 수 있어요.")
     selected = [option.option_id for option in data.selected_options]
     selectable = {option.id for option in pricing.extra_options if option.apply_mode == "guardian"}
     if len(selected) != len(set(selected)) or not selectable.issuperset(selected):

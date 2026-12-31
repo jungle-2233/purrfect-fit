@@ -18,6 +18,35 @@ from app.seller.models import SellerStore
 from app.users.models import AuthSession, User
 
 
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_booking_window_for_quote_and_reservation(client, db, kind):
+    body = setup_request(client, db, kind, "auto")
+    today = datetime.now(KST).date()
+    url = f"/api/places/{body['placeId']}/quote"
+
+    def schedule(offset, nights=30):
+        day = today + timedelta(days=offset)
+        if kind == "grooming":
+            return {"startAt": datetime.combine(day, time(14), tzinfo=KST).isoformat()}
+        return {"checkInDate": str(day), "checkOutDate": str(day + timedelta(days=nights))}
+
+    ids = {key: body[key] for key in ("serviceId", "petId")}
+    invalid = [(schedule(91), "90일")]
+    if kind == "hotel":
+        invalid.extend((schedule(1, nights), "30박") for nights in (31, 3000, 80000))
+    for dates, reason in invalid:
+        for path, fields in [(url, ids), ("/api/reservations", body)]:
+            response = client.post(path, json=fields | dates)
+            assert response.status_code == 422
+            assert reason in response.json()["detail"]
+
+    dates = schedule(90)
+    quote = client.post(url, json=ids | dates)
+    assert quote.status_code == 200
+    request = body | dates | {"reviewedQuote": quote.json()}
+    assert client.post("/api/reservations", json=request).status_code == 201
+
+
 def setup_request(client, db, kind, mode):
     first = datetime.now(KST).date() + timedelta(days=2)
     place = Place(

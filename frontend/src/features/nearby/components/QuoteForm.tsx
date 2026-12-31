@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import type { DogProfile } from "@/entities/pet/types";
 import { usePlaceQuote } from "../hooks/usePlaceQuote";
-import { koreaToday, optionLabel, quoteSchedule, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
+import { optionLabel, quoteSchedule, scheduleLimits, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
 import { QuoteSummary } from "./QuoteSummary";
 import { ReservationReview } from "./ReservationReview";
 
@@ -17,6 +17,7 @@ export function QuoteForm({ place, services, pets }: {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [checkOut, setCheckOut] = useState("");
+  const limits = scheduleLimits(date);
   const [scheduleError, setScheduleError] = useState("");
   const [reviewSchedule, setReviewSchedule] = useState<Schedule | null>(null);
   const quoteHeading = useRef<HTMLHeadingElement>(null);
@@ -36,7 +37,7 @@ export function QuoteForm({ place, services, pets }: {
     event.preventDefault();
     const schedule = quoteSchedule(service.serviceType, date, time, checkOut);
     if (!schedule) {
-      setScheduleError(hotel ? "오늘부터 입실일을 고르고, 그보다 늦은 퇴실일을 선택해 주세요." : "현재보다 늦은 방문 날짜와 시간을 선택해 주세요.");
+      setScheduleError(hotel ? "입실일은 오늘부터 90일 이내, 숙박은 1~30박으로 선택해 주세요." : "현재보다 늦은 시간으로 오늘부터 90일 이내에 방문 일정을 선택해 주세요.");
       return;
     }
     void submit({ petId, serviceId: service.serviceId, selectedOptions, ...schedule });
@@ -103,15 +104,18 @@ export function QuoteForm({ place, services, pets }: {
       )}
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-bold">{hotel ? "숙박 일정" : "방문 일정"}</legend>
+        <p className="mb-2 text-xs text-foreground-muted">
+          {hotel ? "오늘부터 90일 이내에 입실하고 최대 30박까지 예약할 수 있어요." : "오늘부터 90일 이내의 날짜를 선택해 주세요."}
+        </p>
         <div className="grid grid-cols-2 gap-3">
           <label className="grid min-w-0 gap-2 text-xs text-foreground-muted">
             {hotel ? "입실일" : "방문 날짜"}
-            <input className={field} type="date" required min={koreaToday()} value={date}
+            <input className={field} type="date" required min={limits.today} max={limits.lastStart} value={date}
               onChange={(e) => update(e.target.value, setDate)} />
           </label>
           {hotel ? <label className="grid min-w-0 gap-2 text-xs text-foreground-muted">
             퇴실일
-            <input className={field} type="date" required min={date || koreaToday()} value={checkOut}
+            <input className={field} type="date" required min={limits.firstCheckout} max={limits.lastCheckout} value={checkOut}
               onChange={(e) => update(e.target.value, setCheckOut)} />
           </label> : <label className="grid min-w-0 gap-2 text-xs text-foreground-muted">
             방문 시간 (한국 시간)

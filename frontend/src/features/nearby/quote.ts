@@ -78,15 +78,39 @@ export function koreaToday() {
   return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+function addDays(date: string, days: number) {
+  const day = new Date(date + "T00:00:00Z");
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
+function isDay(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
+    && addDays(value, 0) === value;
+}
+
+export function scheduleLimits(checkIn: string) {
+  const today = koreaToday();
+  const lastStart = addDays(today, 90);
+  const valid = isDay(checkIn) && checkIn >= today && checkIn <= lastStart;
+  return {
+    today, lastStart, valid,
+    firstCheckout: addDays(valid ? checkIn : today, 1),
+    lastCheckout: addDays(valid ? checkIn : lastStart, 30),
+  };
+}
+
 export function quoteSchedule(
   serviceType: QuoteService["serviceType"],
   date: string,
   time: string,
   checkOut: string,
 ): Schedule | null {
-  if (!date || date < koreaToday()) return null;
+  const { valid, firstCheckout, lastCheckout } = scheduleLimits(date);
+  if (!valid) return null;
   if (serviceType === "hotel") {
-    return checkOut > date ? { checkInDate: date, checkOutDate: checkOut } : null;
+    if (!isDay(checkOut) || checkOut < firstCheckout || checkOut > lastCheckout) return null;
+    return { checkInDate: date, checkOutDate: checkOut };
   }
   if (!time) return null;
   const startAt = `${date}T${time}:00+09:00`;
