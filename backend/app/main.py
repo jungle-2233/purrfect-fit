@@ -9,6 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.router import router as auth_router
 from app.community.router import router as community_router
+from app.consults.router import router as consults_router
+from app.consults.seller_router import router as seller_consults_router
 from app.core.ai import close_shared_models
 from app.core.config import settings
 from app.core.db import DbSession, import_models
@@ -81,6 +83,8 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(pet_changes_router, prefix="/api")
 app.include_router(community_router, prefix="/api")
+app.include_router(consults_router, prefix="/api")
+app.include_router(seller_consults_router, prefix="/api")
 app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(place_favorites_router, prefix="/api")
