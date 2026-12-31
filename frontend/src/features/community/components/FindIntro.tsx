@@ -1,5 +1,4 @@
 import type { Ref } from "react";
-import { withParticle } from "@/lib/particle";
 import { homeTitle, tagStyle } from "./styles";
 
 type Props = {
@@ -8,16 +7,13 @@ type Props = {
   count: number | null;
   hasMore: boolean;
   isFailed: boolean;
-  /** 비슷한 친구를 먼저 보여 주는 중이면 우리 아이 이름 */
-  similarTo: string | null;
   titleRef: Ref<HTMLHeadingElement>;
   onBack: () => void;
   onDrop: (find: string) => void;
-  onDropSimilar: () => void;
 };
 
 /** 말한 대로 찾은 화면의 왼쪽: 무엇을 찾았는지와 뺄 수 있는 조건 */
-export function FindIntro({ finds, count, hasMore, isFailed, similarTo, titleRef, onBack, onDrop, onDropSimilar }: Props) {
+export function FindIntro({ finds, count, hasMore, isFailed, titleRef, onBack, onDrop }: Props) {
   let result = "찾고 있어요";
   if (isFailed) result = "찾지 못했어요";
   else if (count === 0) result = "아직 없어요";
@@ -29,10 +25,8 @@ export function FindIntro({ finds, count, hasMore, isFailed, similarTo, titleRef
       </button>
       <p className={tagStyle}>말한 대로 찾았어요</p>
       <h1 ref={titleRef} tabIndex={-1} aria-live="polite" className={`max-w-full wrap-anywhere ${homeTitle}`}>‘{finds.join(" · ")}’ 글이<br />{result}</h1>
-      {similarTo && count !== 0 && <p className="text-[15px] leading-[1.55] break-keep text-foreground-muted">{withParticle(similarTo, "과", "와")} 견종이 같거나 몸무게가 비슷한 친구부터 보여 줘요.</p>}
       <ul aria-label="고른 조건" className="flex flex-wrap gap-2">
         {finds.map((find) => <Condition key={find} label={find} onDrop={() => onDrop(find)} />)}
-        {similarTo && <Condition label="비슷한 친구 먼저" onDrop={onDropSimilar} />}
       </ul>
     </>
   );

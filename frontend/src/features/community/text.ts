@@ -58,8 +58,8 @@ export function suggestHashtags({ breed }: { breed: string | null }, content: st
   return [...matched, breedTag, "댕댕이일상", "오늘의옷"].filter((tag): tag is string => !!tag && !tags.includes(tag)).slice(0, 3);
 }
 
-/** 처음에 보여 줄 조건. 강아지가 있으면 비슷한 친구가 먼저다. */
-export const firstView = (dog: object | null): FeedView => ({ who: "all", sort: dog ? "similar" : "latest", query: "" });
+/** 처음에 보여 줄 조건 */
+export const FIRST_VIEW: FeedView = { who: "all", sort: "latest", query: "" };
 
 type Pet = { breed: string | null; weightKg: number | null };
 

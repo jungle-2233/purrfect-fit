@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { fetchPosts } from "../api";
-import { firstView } from "../text";
+import { FIRST_VIEW } from "../text";
 import type { FeedView, PhotoPost } from "../types";
 
 export const PAGE = 6;
@@ -14,7 +14,7 @@ let left: Place | null = null;
 /** 피드의 글과 조건. 찾는 말은 주소에서 받는다. 이어서 불러오고, 상품을 보고 돌아오면 보던 자리에서 다시 시작한다. */
 export function useFeed(dog: DogProfile | null, query: string) {
   const [start] = useState(left);
-  const [filter, setFilter] = useState<Filter>(start?.filter ?? firstView(dog));
+  const [filter, setFilter] = useState<Filter>(start?.filter ?? FIRST_VIEW);
   const [shownQuery, setShownQuery] = useState(query);
   const [items, setItems] = useState<PhotoPost[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -77,6 +77,8 @@ export function useFeed(dog: DogProfile | null, query: string) {
 
   return {
     view, items, hasMore, isFailed, change,
+    /** 상품을 보고 돌아왔는지 */
+    isReturned: start !== null,
     more: () => {
       if (!isLoading.current) void load(view, items ?? [], PAGE);
     },

@@ -13,8 +13,8 @@ import { PAGE, useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
 import { useSubmit } from "../hooks/useSubmit";
 import { scrollToId } from "../scroll";
-import { activeConsult, CONSULT_PATH, consultPath, findLabel, findPath, firstView, QUERY_MAX, todayNews } from "../text";
-import type { ConsultTopic } from "../types";
+import { activeConsult, CONSULT_PATH, consultPath, findLabel, findPath, FIRST_VIEW, QUERY_MAX, todayNews } from "../text";
+import type { ConsultTopic, PhotoPost } from "../types";
 import { AskBar } from "./AskBar";
 import { ConsultAside } from "./ConsultAside";
 import { ConsultCard } from "./ConsultCard";
@@ -38,9 +38,9 @@ const CARD_PLACES = ["xl:mt-[110px] xl:w-[215px] xl:-rotate-3", "xl:mt-5 xl:w-[1
 const WIDE_GRID = "xl:-mx-24 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_372px_minmax(0,1fr)] xl:gap-3 min-[1400px]:gap-6";
 const SIDE_GRID = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-6";
 
-/** 피드가 처음 불러오는 글에서 고른다. 그래서 누르면 늘 그 글로 내려갈 수 있다. */
+/** 비슷한 친구를 먼저 고르고, 모자라면 가장 새 글로 채운다. */
 const fetchFriends = async (dog: DogProfile | null) =>
-  (await fetchPosts(firstView(dog), dog, 0, PAGE)).items.filter(({ isMine }) => !isMine).slice(0, FRIEND_COUNT);
+  (await fetchPosts({ ...FIRST_VIEW, sort: dog ? "similar" : "latest" }, dog, 0, PAGE)).items.filter(({ isMine }) => !isMine).slice(0, FRIEND_COUNT);
 
 /** 커뮤니티 첫 화면: 우리 아이가 소식을 말하고, 아래로 친구들 소식이 이어진다. 말해서 찾거나 상담을 시작하면 강아지 양옆이 바뀐다. */
 export function CommunityHome() {
@@ -81,12 +81,12 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   const news = friends.items && (shelf.items || shelf.isFailed) ? todayNews(name, friends.items, shelf.items ?? []) : { title: `${name} 닮은 친구들\n구경해 볼까요?` };
   const friendCard = (at: number) => {
     const post = friends.items?.[at];
-    return post && <FriendCard key={post.postId} post={post} dog={dog} className={CARD_PLACES[at]} onPick={() => void openPost(post.postId)} />;
+    return post && <FriendCard key={post.postId} post={post} dog={dog} className={CARD_PLACES[at]} onPick={() => void openPost(post)} />;
   };
 
   /** 찾는 말을 주소에 적는다. 뒤로 가면 찾기 전 화면이다. */
   function find(text: string) {
-    if (feed.view.who === "saved") void feed.change(firstView(dog)); // 저장한 사진만이 아니라 모든 글에서 찾는다
+    if (feed.view.who === "saved") void feed.change(FIRST_VIEW); // 저장한 사진만이 아니라 모든 글에서 찾는다
     router.push(findPath([...new Set([...finds, findLabel(text)])]), { scroll: false });
   }
 
@@ -113,9 +113,10 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
     return true;
   }
 
-  async function openPost(postId: string) {
+  async function openPost({ postId, similarBy }: PhotoPost) {
     if (scrollToId(postId)) return;
-    await feed.change(firstView(dog)); // 조건에 가려진 글이면 처음 조건으로 찾는다
+    // 아직 안 불러왔거나 조건에 가려진 글이면, 그 글이 앞쪽에 오는 조건으로 바꾼다
+    await feed.change({ who: similarBy.length > 0 ? "similar" : "all", sort: "latest" });
     requestAnimationFrame(() => scrollToId(postId) || scrollToId(FEED_ID));
   }
 
@@ -143,7 +144,6 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
                 onBack={() => router.replace("/community", { scroll: false })} />
             ) : (
               <FindIntro finds={finds} count={feed.items?.length ?? null} hasMore={feed.hasMore} isFailed={feed.isFailed} titleRef={titleRef}
-                similarTo={dog && feed.view.sort === "similar" ? dog.name : null} onDropSimilar={() => void feed.change({ who: "all", sort: "latest" })}
                 onBack={() => router.replace("/community", { scroll: false })}
                 onDrop={(dropped) => router.replace(findPath(finds.filter((item) => item !== dropped)), { scroll: false })} />
             )}
@@ -152,7 +152,7 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
         <div className={`flex min-w-0 flex-col items-center ${isHome ? "max-xl:order-first md:max-xl:col-span-2" : "lg:pt-[30px]"}`}>
           {isHome && (
             <TodayBubble dogName={name} title={news.title} detail={news.detail} titleRef={titleRef}>
-              {news.post && <button type="button" onClick={() => void openPost(news.post!.postId)} className={mainButton}>사진 볼래</button>}
+              {news.post && <button type="button" onClick={() => void openPost(news.post!)} className={mainButton}>사진 볼래</button>}
               {needsLogin && <Link href="/login?next=/community" className={softButton}>로그인하기</Link>}
               {!needsLogin && !dog && <Link href="/dog-profile" className={softButton}>강아지 등록하기</Link>}
             </TodayBubble>

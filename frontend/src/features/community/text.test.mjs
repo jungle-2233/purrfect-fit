@@ -10,7 +10,7 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { addHashtags, draftProblem, findLabel, findPath, firstView, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
+const { addHashtags, draftProblem, findLabel, findPath, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
 const { askEveryVet, createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable, recognizeProduct, sendConsult } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
@@ -104,10 +104,10 @@ test("사진 순서를 앞뒤로 옮긴다", () => {
 test("글은 50개씩 나눠 이어서 불러온다", async () => {
   const page = (count, hasMore) => ({ posts: Array(count).fill({ postId: "a" }), hasMore });
   const requests = serve(page(50, true), page(10, true));
-  const { items, hasMore } = await fetchPosts({ ...firstView(dog), query: "첫 산책" }, dog, 5, 60);
+  const { items, hasMore } = await fetchPosts({ who: "similar", sort: "popular", query: "첫 산책" }, dog, 5, 60);
   assert.deepEqual([items.length, hasMore], [60, true]);
   const [first, second] = requests.map(({ url }) => Object.fromEntries(new URL(url, "http://localhost").searchParams));
-  assert.deepEqual(first, { who: "all", sort: "similar", query: "첫 산책", petId: "p1", offset: "5", limit: "50" });
+  assert.deepEqual(first, { who: "similar", sort: "popular", query: "첫 산책", petId: "p1", offset: "5", limit: "50" });
   assert.deepEqual([second.offset, second.limit], ["55", "10"]);
 
   serve(page(50, true), page(0, true)); // 그사이 글이 지워져도 끝없이 부르지 않는다

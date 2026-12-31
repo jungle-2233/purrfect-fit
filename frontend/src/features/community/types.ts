@@ -33,9 +33,10 @@ export type Reaction = "like" | "save";
 
 /** 피드에서 고른 조건 */
 export type FeedView = {
-  who: "all" | "saved";
+  /** similar: 견종이 같거나 몸무게가 비슷한 친구의 글만. 강아지가 있어야 한다. */
+  who: "all" | "similar" | "saved";
   /** similar: 비슷한 친구의 글을 먼저, 그 안에서 최신순. 강아지가 있어야 한다. */
-  sort: "latest" | "similar";
+  sort: "latest" | "popular" | "similar";
   /** 찾는 말. 비어 있으면 모두 보여 준다. */
   query: string;
 };
