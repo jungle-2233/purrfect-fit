@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/apiClient";
-import { applyRead, internalLink, type Inbox, type Notice } from "./inbox";
+import { applyRead, internalLink, NOTICE_OPENED, type Inbox, type Notice } from "./inbox";
 
 export function useInbox(enabled: boolean) {
   const router = useRouter();
@@ -73,6 +73,10 @@ export function useInbox(enabled: boolean) {
     const href = internalLink(item.link);
     if (href) {
       close();
+      // 같은 주소로 이동하면 현재 화면의 데이터 조회가 다시 실행되지 않는다.
+      if (href === pathname) {
+        window.dispatchEvent(new CustomEvent(NOTICE_OPENED, { detail: href }));
+      }
       router.push(href);
     }
   }
