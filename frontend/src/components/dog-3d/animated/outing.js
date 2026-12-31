@@ -18,11 +18,10 @@ const PLATE = [0.34, 0.8]; // 받침이 나타나는 동안
 const LATEST = 2; // 아무리 늦어도 이만큼 뒤에는 끝낸다
 
 /**
- * @param {{ scene, camera, dog, play, field: typeof import("./field.js").createField, games?: typeof import("./games.js").createGames, walk?: Function }} parts
- *   games를 주면 장난감도 놓인다. walk(land)를 주면 산책 모임의 들판이 된다(../walk/party.js). 카메라와 조종과 친구들을 거기서 맡는다
+ * @param {{ scene, camera, dog, play, land: ReturnType<typeof import("./field.js").createField>, games?: typeof import("./games.js").createGames, walk?: Function }} parts
+ *   games를 주면 장난감도 놓인다. walk()를 주면 산책 모임의 들판이 된다(../walk/party.js). 카메라와 조종과 친구들을 거기서 맡는다
  */
-export function createOuting({ scene, camera, dog, play, field, games, walk }) {
-  const land = field(scene, { around: Boolean(walk) });
+export function createOuting({ scene, camera, dog, play, land, games, walk }) {
   const lens = camera.fov;
   const at = new THREE.Vector3();
   const { motion } = dog;
@@ -37,7 +36,7 @@ export function createOuting({ scene, camera, dog, play, field, games, walk }) {
       return point.z < 1 && Math.abs(point.x) < EDGE && Math.abs(point.y) < EDGE;
     },
   });
-  const party = walk?.(land) ?? null;
+  const party = walk?.() ?? null;
   if (!party) play.roam(true, land.mark, fun);
   at.set(motion.at.x * 0.4, 0, motion.at.z);
   let homing = null; // 돌아가는 동안 { t, k(카메라가 옮겨 간 정도), from(떠날 때의 카메라), view(원래 카메라), onEnd, isDone }

@@ -14,6 +14,8 @@ const FULL_WIDTH = 2; // 내 강아지가 있는 곳에서 화면의 옆 폭 절
 const BODY = 0.7; // 화면 밖인지 볼 때 더하는 몸의 길이
 const LOOK_EVERY = 0.5; // 들판을 가리는 칸이 어디 있는지 다시 보는 간격(초)
 const ASIDE = { x: 0.06, y: 0.05 }; // 가리는 칸에서 이만큼(화면의 비율)은 떨어져 서야 몸이 보인다
+const SMALL = { from: 240, to: 280 }; // 이보다(px) 작게 보이면 티가 안 나는 만큼 셈을 줄이고(dog.js의 setSmall), 더 커지면 되돌린다
+const MORE = [140000, 210000, 300000, LEVELS.at(-1).strands]; // 털을 더 심을 때는 이만큼씩. 화면에서 티가 나는 만큼만 심어 메모리와 화면이 멈추는 시간을 줄인다
 // 여러 마리를 그릴 때 이 기기가 올라갈 수 있는 단계. 한 마리만 그리는 화면과 따로 잰다
 const device = { highest: LEVELS.length - 1 };
 
@@ -32,7 +34,9 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   const steps = new Map(); // 접속한 친구가 알려 준 마지막 자리. 3D를 불러오는 동안 온 것도 기억한다
   let height = 1; // 그림의 높이(px)
   let covers = [], looked = 0; // 들판을 가리는 칸들과, 마지막으로 본 뒤 지난 시간
+  let tending = false; // 털을 더 심는 중인지
 
+  dog.skipBack(true);
   play.roam(true, land.mark, null, { heading: view.heading, spot });
   view.jump(spot.x - motion.scale, spot.z);
 
@@ -42,6 +46,17 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   function sizeOf({ dog: one, motion: { at } }) {
     const far = Math.max(0.3, -point.set(at.x, 0.2, at.z).applyMatrix4(camera.matrixWorldInverse).z);
     return (one.length * camera.projectionMatrix.elements[5] * height) / 2 / far;
+  }
+  /** 지금 단계와 화면에서의 크기에 알맞은 털 수 */
+  const needsOf = (one, px = sizeOf(one)) => strandsFor(px, dog.level, one === me, one.dog.isSmall);
+  /** 털이 모자란 만큼 올을 굵게 그리는 배율 */
+  const wideOf = (one, px = sizeOf(one)) => widthFor(px, needsOf(one, px));
+  /** 화면에서의 크기에 맞춰 털 수와 셈을 정한다 */
+  function tune(one) {
+    const px = sizeOf(one);
+    if (px < SMALL.from) one.dog.setSmall(true);
+    else if (px > SMALL.to) one.dog.setSmall(false);
+    one.limit(needsOf(one, px));
   }
   /** 땅 위의 자리가 화면에서 others와 얼마나 떨어져 보이는지(화면 높이의 반 = 1). 화면 밖이거나, 칸에 가리거나, 카메라에 너무 가까우면 0보다 작다 */
   function roomAt({ x, z }, others) {
@@ -62,12 +77,27 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   // 여러 마리의 털을 한 마리처럼 늘리고 줄인다(quality.js)
   const herd = {
     get level() { return dog.level; },
-    get loaded() { return Math.min(...all().map((one) => one.dog.loaded)); },
+    loaded: LEVELS.at(-1).strands, // 털은 단계를 올린 뒤에 tend가 심는다
     setLevel(level, slowly) { for (const one of all()) one.dog.setLevel(Math.min(level, one === me ? level : LEVELS.findLastIndex(({ light }) => light)), slowly); },
-    loadAll: (by) => all().reduce((before, one) => before.then(() => one.dog.loadAll(by)), Promise.resolve()), // 한 마리씩 심는다
-    rehearse(strands) { for (const one of all()) one.dog.rehearse(strands && strandsFor(sizeOf(one), dog.level + 1, one === me)); },
   };
-  const quality = keepSmooth(() => herd, { redraw, warm: (level) => dog.warm(level, camera, scene), signal: stopped, isCrowded: () => bringing !== null, device });
+  const pace = keepSmooth(() => herd, { redraw, warm: (level) => dog.warm(level, camera, scene), signal: stopped, isCrowded: () => bringing !== null, device });
+  const quality = { reset: pace.reset, measure(ms, now) { if (!tending) pace.measure(ms, now); } }; // 털이 늘어난 다음에 잰다
+
+  /** 지금 단계와 화면에서의 크기에 견줘 털이 모자란 강아지가 있으면 한 마리만 더 심는다 */
+  async function tend() {
+    if (tending || bringing) return;
+    const one = all().find((some) => !some.isBare && needsOf(some) > some.dog.loaded);
+    if (!one) return;
+    tending = true;
+    try {
+      await one.dog.loadAll(stopped, MORE.find((strands) => strands >= needsOf(one)));
+      one.limit = createLimit(one.dog);
+    } catch {
+      one.isBare = true; // 처음 받은 털로만 그린다
+    }
+    tending = false;
+    quality.reset();
+  }
 
   /** 왼쪽, 오른쪽에서 번갈아 뛰어 들어온다 */
   function doorOf(index) {
@@ -99,6 +129,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
         continue;
       }
       friend.limit = createLimit(friend.dog);
+      friend.dog.skipBack(true);
       friend.dog.setLevel(Math.min(dog.level, LEVELS.findLastIndex(({ light }) => light)));
       friends.push(friend);
       const step = steps.get(next.id);
@@ -145,31 +176,35 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
     update(seconds, dots) {
       height = dots;
       looked -= seconds;
-      if (looked <= 0) [covers, looked] = [options.covers?.() ?? [], LOOK_EVERY];
+      if (looked <= 0) {
+        [covers, looked] = [options.covers?.() ?? [], LOOK_EVERY];
+        tend();
+      }
       const dogs = all(), unit = motion.scale, leader = { ...motion.at, isRunning: motion.wantRun };
       const wide = Math.min(1, Math.max(0.45, camera.position.distanceTo(view.at) / unit / camera.projectionMatrix.elements[0] / FULL_WIDTH));
       pushApart(dogs.map((one) => ({ at: one.motion.at, size: one.motion.scale, weight: one.isLed ? 0 : 1 })));
       view.update(seconds, motion.at, unit);
-      me.limit(strandsFor(sizeOf(me), dog.level, true));
+      tune(me);
       for (const one of friends) {
         one.see({ leader, unit, eye: view.yaw, wide, roomAt, others: othersOf(one) });
-        const px = sizeOf(one), strands = strandsFor(px, dog.level, false);
         one.dog.group.visible = isShown(one);
         if (!one.dog.group.visible) { one.motion.update(seconds); continue; }
-        one.limit(strands);
-        one.dog.update(seconds, camera, dots / widthFor(px, strands));
+        tune(one);
+        one.dog.update(seconds, camera, dots / wideOf(one));
       }
       land.update(seconds, camera, motion.at, unit, [], { yaw: view.yaw, dogs: friends.map(({ motion: { at, scale } }) => ({ x: at.x, z: at.z, size: scale })) });
       options.onFrame?.(places());
     },
     /** 내 강아지의 털을 그릴 때 쓸 높이. 털이 모자라면 굵게 그린다 */
-    dots: (dots) => dots / widthFor(sizeOf(me), strandsFor(sizeOf(me), dog.level, true)),
+    dots: (dots) => dots / wideOf(me),
     dispose() {
       leaving.abort();
       view.dispose();
       for (const one of friends) one.dispose();
       friends = wanted = [];
       dog.setMost(Infinity);
+      dog.skipBack(false);
+      dog.setSmall(false);
       options.onFrame?.([]);
     },
   };

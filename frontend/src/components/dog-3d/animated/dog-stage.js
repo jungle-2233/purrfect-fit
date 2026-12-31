@@ -312,13 +312,15 @@ export function createDogStage(box) {
     async load(baseUrl, size, look = null) {
       sitter = { baseUrl, size, look };
       const loaded = await loadDog(renderer, baseUrl, stopping.signal);
+      loaded.planOutfits(coming); // 치수를 받으면 바로 만들기 시작한다
+      loaded.setFit(size);
+      loaded.setLook(look);
+      await loaded.warmBody(camera, scene).catch(() => {}); // 처음 그릴 때 셰이더를 만드느라 화면이 멈추지 않게 한다. 못 하면 처음 그릴 때 준비한다
       if (stopping.signal.aborted) { loaded.dispose(); return; }
       dog = loaded;
       dog.onRedraw = redraw;
-      dog.planOutfits(coming); // 치수를 받으면 바로 만들기 시작한다
+      dog.planOutfits(coming); // 셰이더를 준비하는 사이에 바뀌었을 수 있다
       scene.add(dog.group);
-      dog.setFit(size);
-      dog.setLook(look);
       lookFrom(startDirection());
       play.attach();
       watch();
@@ -401,14 +403,21 @@ export function createDogStage(box) {
     async enterField(there, { toys = false, walk = null } = {}) {
       const mine = ++outings;
       const [field, games, party] = await Promise.all([loadField(), toys ? loadGames() : undefined, walk ? loadParty() : undefined]);
-      if (mine !== outings || stopping.signal.aborted || !dog || still || away || outing) return false;
+      const cannot = () => mine !== outings || stopping.signal.aborted || !dog || still || away || outing;
+      if (cannot()) return false;
+      const land = field(scene, { around: Boolean(walk) });
+      await renderer.compileAsync(land.group, camera, scene).catch(() => {}); // 셰이더를 미리 준비해, 펼칠 때 멈추지 않게 한다. 못 하면 처음 그릴 때 준비한다
+      if (cannot()) {
+        land.dispose();
+        return false;
+      }
       draw(0);
       const standIn = standInFor(renderer.domElement);
       renderer.domElement.replaceWith(standIn);
       const { level } = dog, home = box, from = camera.position.clone().sub(controls.target), unzoom = view.restart();
       outing = createOuting({
-        scene, camera, dog, play, field, games,
-        walk: party && ((land) => party({ renderer, scene, camera, element: renderer.domElement, dog, play, land, redraw, signal: stopping.signal, options: walk })),
+        scene, camera, dog, play, land, games,
+        walk: party && (() => party({ renderer, scene, camera, element: renderer.domElement, dog, play, land, redraw, signal: stopping.signal, options: walk })),
       });
       // 털의 굵기를 정하는 그림의 높이(점의 수). 돌아가는 동안에는 원래 칸에서 보던 굵기로 이어진다
       outing.dots = () => {

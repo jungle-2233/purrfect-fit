@@ -17,6 +17,13 @@ float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1., 0.)), f.x), mix(h21(i + vec2(0., 1.)), h21(i + vec2(1., 1.)), f.x), f.y); }
 vec3 grassTone(vec2 p) { float n = noise(p * .55) * .6 + noise(p * 1.9) * .4; return mix(vec3(.335, .565, .225), vec3(.520, .725, .315), n); }`;
 
+/** 풀의 자리(seed)를 가까운 것끼리 이웃하게 늘어놓는다. 그래픽 카드는 이웃한 풀 몇 올을 한꺼번에 셈해서, 모두 화면 밖이어야 셈이 준다(SKIP) */
+function gather(seeds) {
+  const CELLS = 24, old = seeds.slice(), cell = i => { const x = Math.floor(old[i * 4] * CELLS), y = Math.floor(old[i * 4 + 1] * CELLS); return y * CELLS + (y % 2 ? CELLS - 1 - x : x); };
+  const order = Uint32Array.from({ length: seeds.length / 4 }, (_, i) => i), cells = order.map(cell); order.sort((p, q) => cells[p] - cells[q]);
+  order.forEach((from, to) => seeds.set(old.subarray(from * 4, from * 4 + 4), to * 4));
+}
+
 /** 멀리 줄지어 선 나무. 동그란 잎 뭉치를 겹쳐 그리고 왼쪽 위에 햇빛을 준다 */
 function drawTrees(next) {
   const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 164; const ball = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
@@ -57,12 +64,14 @@ export function createField(scene, { around = false } = {}) {
 
   // 풀: 한 올이 세모 두 개. 땅의 네모 안에서 자리를 돌려 쓴다
   const blade = new THREE.InstancedBufferGeometry(); blade.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.62, 0.55, 0, 0.62, 0.55, 0, 0, 1, 0], 3)); blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-  const seeds = new Float32Array(BLADES * 4); for (let i = 0; i < seeds.length; i++) seeds[i] = next(); blade.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4)); blade.instanceCount = BLADES;
+  const seeds = new Float32Array(BLADES * 4); for (let i = 0; i < seeds.length; i++) seeds[i] = next(); if (around) gather(seeds); blade.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4)); blade.instanceCount = BLADES;
   const MORE = around ? `uniform vec2 uAhead; uniform vec3 uPack[${AROUND.dogs}];` : ''; // 다른 강아지들의 자리와 크기
   const PACK = around ? `for (int i = 0; i < ${AROUND.dogs}; i++) { vec2 b = (q - uPack[i].xy) / uPack[i].z; float n = exp(-dot(b, b) / .030); if (n > near) { near = n; away = b; } }` : '';
   const PLACE = `vec2 q = (seed.xy - .5) * ${PATCH.toFixed(1)}, c = uAt / uUnit + ${around ? 'uAhead' : `vec2(0., -${(PATCH * 0.16).toFixed(2)})`}; q = q + floor((c - q) / ${PATCH.toFixed(1)} + .5) * ${PATCH.toFixed(1)}; vec2 e = abs(q - c) / ${(PATCH / 2).toFixed(1)}; float edge = 1. - smoothstep(.55, 1., max(e.x, e.y));`;
   const BEND = `vec2 away = q - uDog.xy; float near = exp(-dot(away, away) / .030) * uDog.w; ${PACK} float low = 0.; for (int i = 0; i < 4; i++) { vec2 b = q - uToys[i]; low = max(low, exp(-dot(b, b) / .010)); } float gust = sin(uTime * 1.7 + q.x * 1.3 + q.y * .7) * .5 + sin(uTime * 2.9 + q.x * 3.1 - q.y * 1.7) * .22;`;
-  const grass = new THREE.Mesh(blade, mat(`${NOISE} ${MORE} in vec4 seed; uniform float uTime, uUnit, uGrown; uniform vec2 uAt; uniform vec3 uEye; uniform vec4 uDog; uniform vec2 uToys[4]; out vec3 tone; out float up, d, flat_; void main() { ${PLACE} ${BEND}
+  // 카메라가 돌면 풀의 대부분이 화면 밖이다. 자리만 보고 화면에 안 들어오는 풀은 나머지를 셈하지 않는다
+  const SKIP = around ? 'vec4 at = projectionMatrix * viewMatrix * vec4(vec3(q.x, .05, q.y) * uUnit, 1.); vec2 room = at.ww + .3 * uUnit * (1. + vec2(projectionMatrix[0][0], projectionMatrix[1][1])); if (edge <= 0. || abs(at.x) > room.x || abs(at.y) > room.y) { gl_Position = vec4(2., 2., 2., 1.); return; }' : '';
+  const grass = new THREE.Mesh(blade, mat(`${NOISE} ${MORE} in vec4 seed; uniform float uTime, uUnit, uGrown; uniform vec2 uAt; uniform vec3 uEye; uniform vec4 uDog; uniform vec2 uToys[4]; out vec3 tone; out float up, d, flat_; void main() { ${PLACE} ${SKIP} ${BEND}
     float tall = (.040 + .052 * seed.w * seed.w + .018 * noise(q * 2.3)) * edge * (1. - .62 * near) * (1. - .88 * low) * uGrown, a = seed.z * 6.283, wide = .0052 * (.7 + .6 * seed.w); up = position.y; vec3 p = vec3(q.x, 0., q.y); vec2 side = vec2(cos(a), sin(a)); d = distance(q, uEye.xz / uUnit); wide *= 1. + d * .16;
     p.xz += side * position.x * wide; p.y = up * tall; p.xz += (vec2(cos(a * 3.), sin(a * 3.)) * .32 + vec2(gust * .34, gust * .12) + normalize(away + 1e-4) * near * .9) * tall * up * up; vec2 under = away + vec2(.05, .04); tone = mix(grassTone(q) * .86, grassTone(q) * (.80 + .36 * seed.w), edge) * (1. - .45 * exp(-dot(under, under) / .055)) * (1. - .30 * low); flat_ = edge; gl_Position = projectionMatrix * viewMatrix * vec4(p * uUnit, 1.); }`, `in vec3 tone; in float up, d, flat_; out vec4 o; uniform vec3 uFar; void main() { vec3 c = tone * mix(1., mix(.74, 1.22, up), flat_); o = vec4(mix(c, uFar, smoothstep(3., 15., d)), 1.); }`, { side: THREE.DoubleSide })); grass.frustumCulled = false; group.add(grass);
 

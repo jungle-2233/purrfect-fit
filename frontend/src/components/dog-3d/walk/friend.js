@@ -1,5 +1,5 @@
 // 들판에 함께 있는 친구 강아지 한 마리. 접속한 친구는 서버가 알려 준 자리로 따라가고, 접속하지 않은 친구는 스스로 다닌다(wander.js).
-import { loadDog } from "../animated/dog.js";
+import { breathe, loadDog } from "../animated/dog.js";
 import { createRunner } from "../animated/running.js";
 import { createWanderer } from "./wander.js";
 
@@ -21,13 +21,16 @@ export function topOf(motion, out) {
  * @param from 처음 나타나는 자리 { x, z, yaw }
  */
 export async function bringFriend({ renderer, scene, camera, signal }, info, index, from) {
-  const dog = await loadDog(renderer, info.url, signal, FIRST, false);
+  const dog = await loadDog(renderer, info.url, signal, FIRST, false, true);
   if (signal.aborted) {
     dog.dispose();
     return null;
   }
+  await breathe();
   dog.setFit({ weightKg: info.weightKg });
+  await breathe();
   dog.setLook(null);
+  dog.setSmall(true); // 멀리서 뛰어온다. 가까워지면 party.js가 되돌린다
   dog.setDisc(99); // 그림자를 그릴 땅
   await dog.warmBody(camera, scene).catch(() => {}); // 못 하면 처음 그릴 때 준비한다
   if (signal.aborted) {
