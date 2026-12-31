@@ -30,6 +30,7 @@ from app.products.watch_labels import watch as watch_labels
 from app.products.watch_sizes import watch as watch_sizes
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
+from app.reservations.router import router as reservations_router
 from app.reviews.router import router as reviews_router
 from app.seller.router import router as seller_router
 from app.size_verdicts.router import router as size_verdicts_router
@@ -82,6 +83,7 @@ app.include_router(products_router, prefix="/api")
 app.include_router(product_models_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(orders_router, prefix="/api")
+app.include_router(reservations_router, prefix="/api")
 app.include_router(recommendations_router, prefix="/api")
 app.include_router(agent_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")

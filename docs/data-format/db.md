@@ -23,6 +23,22 @@
 
 표를 고치는 규칙은 최상위 `AGENTS.md`의 "공통 DB"를 따릅니다. 승인 없이 고치지 않습니다.
 
+## ✅ 미용·호텔 예약 (`reservations`)
+
+[예약 모델](../../backend/app/reservations/models.py) · 마이그레이션 `27f6e3c89da1`. 한 행은 반려견 한 마리의 서비스 예약 한 건이다.
+
+✅ 미용 방문일과 호텔 입실일은 한국 날짜 기준 오늘부터 90일 뒤까지 선택할 수 있다. 호텔은 입실일부터 최대 30박이며 퇴실일은 숙박일 수에 포함하지 않는다. 견적과 예약 신청 모두 같은 상한을 적용한다.
+
+| 칸 | 의미 |
+| --- | --- |
+| `id`, `user_id`, `pet_id`, `service_id` | 예약 ID와 `users`, `pets`, `place_services` 참조. 업체는 서비스의 `place_id`로 찾는다. |
+| `start_at`, `end_at` | 미용 시작·종료 또는 호텔 입실·퇴실 시각. 같은 반려견은 업체와 업종에 관계없이 유효한 대기·확정 예약과 겹칠 수 없다. 종료 시각과 다음 시작 시각이 같으면 겹치지 않는다. |
+| `booking_mode`, `approval_expires_at` | 신청 당시 확정 방식. 즉시 확정(`auto`)은 기한이 없고 승인형(`manual`)은 신청 24시간 후와 이용 시작 중 이른 시각을 저장한다. |
+| `status`, `decided_at`, `rejection_reason` | 대기 `pending`, 확정 `confirmed`, 거절 `rejected`, 취소 `canceled`, 완료 `completed`, 노쇼 `no_show`. 확정·거절 시각과 거절 사유를 기록한다. |
+| `total_price`, `quote_snapshot`, `selected_options`, `request_note` | 원 단위 견적 총액, 신청 당시 가격·이용 조건·취소 규정·동의 기록, 직접 선택한 옵션, 요청사항. |
+| `canceled_at`, `canceled_by`, `cancellation_reason` | 취소 시각·주체(`user`, `seller`, `system`)·사유. 기한이 지난 대기는 저장 전에도 조회 시 `canceled`와 `system`, `approval_timeout`으로 표시한다. |
+| `completed_at`, `no_show_at`, `created_at`, `updated_at` | 완료·노쇼 처리 시각, 생성·수정 시각. |
+
 ## ✅ 알아 둘 것
 
 - DB의 칸 이름은 `weight_kg`처럼 쓰고, 화면에 보낼 때는 `weightKg`로 바뀝니다. DB의 `id`는 화면에서 `productId`, `petId`처럼 부릅니다.

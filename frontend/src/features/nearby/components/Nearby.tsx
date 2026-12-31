@@ -62,7 +62,7 @@ export function Nearby() {
 }
 
 function Results({ path, center, category }: { path: string; center: SearchCenter; category: Category }) {
-  const [places, setPlaces] = useState<Place[]>([]);
+  const [places, setPlaces] = useState<(Place & { isDemo: boolean })[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -134,6 +134,10 @@ function Results({ path, center, category }: { path: string; center: SearchCente
                     {place.phone && <a href={"tel:" + place.phone} className="rounded-full bg-surface-muted px-3 py-2">{place.phone}</a>}
                     <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
                       className="rounded-full bg-surface-muted px-4 py-2">길찾기 ↗</a>
+                    {place.isDemo && !place.categories.includes("hospital") && (
+                      <Link href={`/nearby/${place.placeId}/quote`}
+                        className="rounded-full bg-surface-muted px-3 py-2 hover:bg-white">맞춤 견적</Link>
+                    )}
                   </div>
                 )}
               </li>
