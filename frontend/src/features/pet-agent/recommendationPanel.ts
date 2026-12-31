@@ -38,17 +38,22 @@ export function regularSelections(panel: ShoppingTurnResponse | null) {
 }
 
 export function restoredPanel(chat: ChatSession, selections?: Record<string, string[]>): ShoppingTurnResponse | null {
-  if (!chat.table?.length) return null;
-  const table = chat.table.map(row => {
+  return panelFromTable({
+    ...chat, status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
+    conditions: [], result: null,
+  }, selections);
+}
+
+function panelFromTable(answer: ShoppingTurnResponse, selections?: Record<string, string[]>): ShoppingTurnResponse | null {
+  if (!answer.table?.length && !answer.replacement && !answer.replacementUnavailable) return null;
+  const table = (answer.table ?? []).map(row => {
     if (!selections || row.key === "stock") return row;
     const isValid = (id: string) => row.cards.some(card => card.productId === id && card.bucket === "recommended");
     return { ...row, selectedIds: (selections[row.key] ?? []).filter(isValid) };
   });
-  const cards = [...new Map(chat.table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
+  const cards = [...new Map(table.flatMap(row => row.cards).map(c => [c.productId, c])).values()];
   return {
-    petId: chat.petId, sessionId: chat.sessionId, table,
-    status: "evaluated", reply: chat.messages.at(-1)?.text ?? "", quickReplies: [],
-    conditions: [], activeConditions: chat.activeConditions,
+    ...answer, table,
     result: {
       recommended: cards.filter(c => c.bucket === "recommended"),
       needsCheck: cards.filter(c => c.bucket === "needs_check"),
@@ -222,6 +227,12 @@ export function nextAction(answer: ShoppingTurnResponse) {
   return "다른 조건으로도 찾아볼 수 있어요.";
 }
 
+export function emptyBagText(turn: Turn) {
+  return turn.status === "answered" && turn.answer.result
+    ? nextAction(turn.answer) ?? "조건에 맞는 상품이 없어요."
+    : "찾은 상품이 여기에 모여요.";
+}
+
 export function mentionsProduct(message: string, name: string) {
   const normalizedName = name.replace(/\s/g, "");
   return normalizedName.length > 0 && message.replace(/\s/g, "").includes(normalizedName);
@@ -231,7 +242,13 @@ export function nextPanel(
   previous: ShoppingTurnResponse | null,
   answer: ShoppingTurnResponse,
 ): ShoppingTurnResponse | null {
+  if (answer.table?.length) return panelFromTable(answer);
+  const sameSession = previous?.petId === answer.petId && previous.sessionId === answer.sessionId;
+  if (answer.replacementUnavailable || answer.replacement) {
+    // 명시적인 교체 재판정은 이전 stock 행만 대체한다.
+    const table = sameSession ? previous.table?.filter(row => row.key !== "stock") : undefined;
+    return panelFromTable({ ...answer, table });
+  }
   if (answer.status === "evaluated" && answer.result) return answer;
-  if (previous?.petId !== answer.petId || previous.sessionId !== answer.sessionId) return null;
-  return previous;
+  return sameSession ? previous : null;
 }
