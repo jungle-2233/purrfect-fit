@@ -1,26 +1,24 @@
 import Link from "next/link";
 import { useState } from "react";
 import { PawCheckbox } from "@/components/PawCheckbox";
-import { dayOptions, labelOf, MINUTES, PACES, paceText, startError, startOf, timeText, weekdayText, WEIGHT_LIMITS } from "../text";
+import { blockReason, dayOptions, labelOf, MEETING_SPOTS, MINUTES, PACES, paceText, startError, startOf, timeText, weekdayText, WEIGHT_LIMITS } from "../text";
 import type { Temper, WalkPlan } from "../types";
 import { Choices } from "./Choices";
 import { buttonRow, ErrorText, Intro, mainButton, subButton } from "./parts";
 
 const TIMES = [{ value: "10:30", label: "오전 10:30" }, { value: "14:00", label: "오후 2:00" }, { value: "16:00", label: "오후 4:00" }];
-// shortcut: 서울숲 규칙을 확인하고 만날 곳을 정할 때까지 쓰는 자리표시
-const PLACES = ["위치 A", "위치 B", "위치 C"].map((place) => ({ value: place, label: place }));
 const SIZES = [2, 3, 4, 5].map((size) => ({ value: size, label: `${size}마리` }));
 const ALLOWS = [{ value: "no", label: "받지 않아요" }, { value: "yes", label: "받아요" }];
 
-type Props = { temper: Temper; isBusy: boolean; error: string | null; onOpen: (plan: WalkPlan) => void };
+type Props = { weightKg: number | null; temper: Temper; isBusy: boolean; error: string | null; onOpen: (plan: WalkPlan) => void };
 
 /** 모임 열기. 고른 조건을 강아지의 말로 바로 보여 준다. 속도와 시간은 저장한 성향으로 시작한다. */
-export function CreateScreen({ temper, isBusy, error, onOpen }: Props) {
+export function CreateScreen({ weightKg, temper, isBusy, error, onOpen }: Props) {
   const [now] = useState(() => new Date());
   const [daysLater, setDaysLater] = useState(1);
   const [time, setTime] = useState("14:00");
   const [draft, setDraft] = useState<Omit<WalkPlan, "startsAt">>({
-    place: "위치 A", pace: temper.pace, minutes: temper.minutes, capacity: 5, weightLimit: "any", allowsReactive: false,
+    meetingSpot: "visitor_center", pace: temper.walkPace, minutes: temper.walkMinutes, capacity: 5, weightLimit: "any", allowsReactive: false,
   });
   const [isAdult, setIsAdult] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -29,7 +27,8 @@ export function CreateScreen({ temper, isBusy, error, onOpen }: Props) {
   const friends = draft.weightLimit === "any" ? "체중은 상관없어요." : `${labelOf(WEIGHT_LIMITS, draft.weightLimit)} 만날래요.`;
 
   function open() {
-    const wrong = startError(startsAt, new Date()); // 화면을 열어 둔 사이 시간이 지났을 수 있다
+    // 화면을 열어 둔 사이 시간이 지났을 수 있다. 모임장의 강아지도 자기가 정한 조건에 맞아야 한다
+    const wrong = startError(startsAt, new Date()) ?? blockReason({ ...draft, dogs: [], role: null }, weightKg, temper);
     setProblem(wrong);
     if (!wrong) onOpen({ ...draft, startsAt });
   }
@@ -48,7 +47,7 @@ export function CreateScreen({ temper, isBusy, error, onOpen }: Props) {
             <input type="time" value={time} onChange={(event) => event.target.value && setTime(event.target.value)} className="min-h-11 rounded-full bg-surface px-4 text-[16px] font-semibold text-brand" />
           </label>
         </div>
-        <Choices label="서울숲 만남 위치" hint="확정된 참가자에게만 보여요" options={PLACES} value={draft.place} onChange={(place) => change({ place })} />
+        <Choices label="서울숲 만남 위치" hint="확정된 참가자에게만 보여요" options={MEETING_SPOTS} value={draft.meetingSpot} onChange={(meetingSpot) => change({ meetingSpot })} />
         <Choices label="산책 속도" options={PACES} value={draft.pace} onChange={(pace) => change({ pace })} />
         <Choices label="산책 시간" options={MINUTES} value={draft.minutes} onChange={(minutes) => change({ minutes })} />
         <Choices label="함께할 강아지 수" hint="우리 아이를 포함한 수예요" options={SIZES} value={draft.capacity} onChange={(capacity) => change({ capacity })} />
