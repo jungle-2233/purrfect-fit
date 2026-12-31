@@ -29,6 +29,7 @@ export function toPenpalDog(dog: DogProfile, today: string): PenpalDog {
     ageMonths: dog.birthDate === null ? null : monthsOn(dog.birthDate, today),
     weightBandKg: dog.weightKg === null ? null : Math.floor(dog.weightKg),
     imageUrl: dog.photoUrl,
+    customModelId: null, // 참여하기 전 미리 보기는 사진만 쓴다
   };
 }
 

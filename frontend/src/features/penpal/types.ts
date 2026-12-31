@@ -7,6 +7,8 @@ export type PenpalDog = {
   /** 몸무게에서 소수점을 버린 값. 4면 "4kg대" */
   weightBandKg: number | null;
   imageUrl: string | null;
+  /** 지금 사진으로 만든 3D의 번호. 없으면 사진을 보여 준다 */
+  customModelId: string | null;
 };
 
 /** 이 상대가 나온 까닭: 견종이 같다, 몸무게 차이가 2kg 이내다, 맞는 상대가 없어 전체에서 골랐다 */

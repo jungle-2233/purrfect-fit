@@ -11,7 +11,7 @@ const DIVIDER = <span aria-hidden className="h-8 w-px shrink-0 bg-surface-border
 /** 사이즈와 색상 대신 짧은 말만 보여 주는 알약 */
 function MessagePill({ children, action }: { children: ReactNode; action: ReactNode }) {
   return (
-    <div role="status" className={`${PILL} mt-[30px] min-h-[52px] items-center gap-2 py-1 pr-1 pl-5 text-[14px] leading-[1.5] text-foreground`}>
+    <div role="status" className={`${PILL} mt-[30px] group-data-compact/try:mt-0 min-h-[52px] items-center gap-2 py-1 pr-1 pl-5 text-[14px] leading-[1.5] text-foreground`}>
       <p className="break-keep">{children}</p>
       {action}
     </div>
@@ -54,7 +54,7 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
   return (
     <div role="group" aria-label="입혀 본 옷" className="group/bar flex max-w-full flex-col items-center gap-1.5 text-[14px]">
       {/* 색상을 펼치면 이름 자리를 덮으므로, 옆으로 잘려 보이지 않게 이름을 잠깐 숨긴다. */}
-      <ProductDialogButton key={productId} productId={productId} className="h-6 max-w-full truncate font-semibold text-foreground hover:underline group-has-[[aria-expanded=true]]/bar:invisible">
+      <ProductDialogButton key={productId} productId={productId} className="h-6 max-w-full truncate font-semibold text-foreground hover:underline group-data-compact/try:hidden group-has-[[aria-expanded=true]]/bar:invisible">
         {name}
       </ProductDialogButton>
       <div className={`${PILL} relative items-center gap-1 p-1`}>
@@ -84,7 +84,7 @@ export function TryOnBar({ tryOn }: { tryOn: ReturnType<typeof useTryOn> }) {
         <TakeOffButton />
       </div>
       {/* 안내가 생기거나 사라져도 아래가 움직이지 않게 한 줄을 늘 비워 둔다. */}
-      <p role="status" className="min-h-[21px] break-keep text-center leading-[1.5] text-foreground-muted">{note}</p>
+      <p role="status" className="min-h-[21px] break-keep text-center leading-[1.5] text-foreground-muted group-data-compact/try:min-h-0 group-data-compact/try:empty:hidden">{note}</p>
     </div>
   );
 }
