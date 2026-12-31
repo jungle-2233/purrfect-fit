@@ -1,9 +1,10 @@
 """견적 계산. 예약 화면, 에이전트, 판매자 화면이 모두 여기서 나온 금액을 쓴다."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,12 +22,21 @@ from app.places.schemas import (
 )
 
 DOUBLE_COAT_BREEDS = {"pomeranian", "shiba", "welsh_corgi", "golden_retriever", "jindo"}
+MAX_ADVANCE_DAYS = 90
+MAX_HOTEL_NIGHTS = 30
+
+
+def validate_service_pricing(service: PlaceService) -> ServicePricing:
+    try:
+        return ServicePricing.model_validate(service)
+    except ValidationError as exc:
+        raise HTTPException(409, "업체의 요금이나 소요 시간 설정을 확인할 수 없습니다.") from exc
 
 
 def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) -> QuoteRead:
     """남의 강아지이거나 예약을 받지 않는 서비스면 404다. 빈자리는 확인하지 않는다."""
-    row = db.scalar(
-        select(PlaceService)
+    row = db.execute(
+        select(PlaceService, Place.booking_mode)
         .join(Place)
         .where(
             PlaceService.id == data.service_id,
@@ -34,24 +44,34 @@ def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) ->
             PlaceService.is_active,
             Place.is_active,
             Place.categories.has_key(PlaceService.service_type),  # 업종을 바꾸면 옛 서비스가 남는다
+            ~Place.categories.has_key("hospital"),
             Place.is_demo,  # 실제 업체는 공공데이터만 보여 주고 예약을 받지 않는다
         )
-    )
+    ).one_or_none()
     if row is None:
         raise HTTPException(404, "예약할 수 있는 서비스를 찾을 수 없습니다.")
     pet = pets_service.get_pet(db, user_id, data.pet_id)
-    return calculate(ServicePricing.model_validate(row), pet, data)
+    service, booking_mode = row
+    return calculate(validate_service_pricing(service), pet, data).model_copy(
+        update={"booking_mode": booking_mode}
+    )
 
 
 def calculate(pricing: ServicePricing, pet: PetRead, data: QuoteRequest) -> QuoteRead:
     is_hotel = pricing.service_type == "hotel"
     first_day, days = _read_days(data, is_hotel)
+    if first_day > datetime.now(KST).date() + timedelta(days=MAX_ADVANCE_DAYS):
+        raise HTTPException(
+            422, f"방문일과 입실일은 오늘부터 {MAX_ADVANCE_DAYS}일 이내로 선택해 주세요."
+        )
+    if is_hotel and days > MAX_HOTEL_NIGHTS:
+        raise HTTPException(422, f"호텔은 최대 {MAX_HOTEL_NIGHTS}박까지 예약할 수 있어요.")
     selected = [option.option_id for option in data.selected_options]
     selectable = {option.id for option in pricing.extra_options if option.apply_mode == "guardian"}
     if len(selected) != len(set(selected)) or not selectable.issuperset(selected):
         raise HTTPException(422, "이 서비스에서 고를 수 없는 추가 항목이 있습니다.")
 
-    band = _find_band(pricing.bands, pet.weight_kg)
+    band = find_weight_band(pricing.bands, pet.weight_kg)
     if band is None and pet.weight_kg is None:
         return QuoteRead(
             unavailable_reason="weight_unknown",
@@ -106,7 +126,7 @@ def _read_days(data: QuoteRequest, is_hotel: bool) -> tuple[date, int]:
     return start.astimezone(KST).date(), 1
 
 
-def _find_band(bands: list[WeightBand], weight_kg: float | None) -> WeightBand | None:
+def find_weight_band(bands: list[WeightBand], weight_kg: float | None) -> WeightBand | None:
     if weight_kg is None:  # 전 체중 동일 요금도 체중을 모르면 예약을 받지 않는다
         return None
     return next(

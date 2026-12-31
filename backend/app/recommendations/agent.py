@@ -97,6 +97,8 @@ RESPONSE_TARGET_SECONDS = 5.0
 TURN_TIMEOUT_SECONDS = 30.0
 FINALIZATION_RESERVE_SECONDS = 5.0
 _CHEST_QUESTION = "체중이 달라졌다고 하셔서요. 지금 가슴둘레를 재면 몇 cm인가요?"
+_INITIAL_CHEST_QUESTION = "사이즈를 확인하려면 가슴둘레가 필요해요. 지금 재면 몇 cm인가요?"
+MAX_CHECK_CARDS_PER_ITEM = 3
 MAX_DESCRIPTION_CHARS = 1500
 MAX_REVIEW_CHARS = 400
 MAX_REVIEW_EXAMPLES = 3
@@ -114,7 +116,9 @@ class TurnDraft:
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_chest: bool = False
     chest_check_ids: set[UUID] = field(default_factory=set)
+    initial_chest_ids: set[UUID] = field(default_factory=set)
     stock_cards: list[StockAlternative] | None = None
+    chest_question: str = _CHEST_QUESTION
 
     @property
     def needs_chest_question(self) -> bool:
@@ -451,14 +455,18 @@ def _resolve_item_checks(answer: TurnDraft, output: ShoppingAnswer) -> None:
     checks = answer.result.needs_check
     chosen = {item.product_id for item in _visible_checks(answer.result)} & set(output.check_ids)
     if chosen and output.measurement_target is None:
-        answer.chest_check_ids.intersection_update(chosen)
+        answer.chest_check_ids.intersection_update(chosen | answer.initial_chest_ids)
     answer.asked_chest = answer.needs_chest_question
     # 원료·안전 안내는 직접 확인할 치수 후보의 선택과 독립적이다.
     answer.result.needs_check = [
         item for item in checks
-        if item.product_id in chosen or item.size.status == "not_applicable"
+        if item.product_id in chosen or item.product_id in answer.initial_chest_ids
+        or item.size.status == "not_applicable"
         or (not chosen and not item.size.requires_manual_check)
     ]
+    if answer.initial_chest_ids:
+        # 최초 응답에도 대화 재조회와 같은 품목별 카드 상한을 적용한다.
+        answer.result.needs_check = answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM]
 
 
 def _blocked_summary(
@@ -745,11 +753,24 @@ async def _observe_search(
     waiting = (
         _chest_remeasurement_candidates(result) if missing_chest or previous is not None else []
     )
+    if stock is None and not missing_chest and previous is None:
+        waiting = [
+            card for card in result.needs_check
+            if "chest_cm" in card.size.missing_profile_parts
+            and not (card.conflict_reasons or card.is_sold_out or card.size.requires_manual_check)
+        ]
+        answer.initial_chest_ids = {card.product_id for card in waiting}
+        if waiting:
+            answer.chest_question = _INITIAL_CHEST_QUESTION
     answer.chest_check_ids = {card.product_id for card in waiting}
 
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
     update_candidates(search.candidates, result)
-    result.needs_check = [item for item in result.needs_check if _has_actionable_check(item)]
+    result.needs_check = (
+        [item for item in result.needs_check if item.product_id in answer.initial_chest_ids]
+        + [item for item in result.needs_check
+           if item.product_id not in answer.initial_chest_ids and _has_actionable_check(item)]
+    )
     if search.state.scope and scope.excluded_ingredients:
         search.state.scope.excluded_ingredients = search.state.retained_ingredients()
     search.answer = answer
@@ -780,7 +801,8 @@ async def _observe_search(
     }
     if waiting and previous is None:
         observation["awaiting_measurement"] = [
-            {"name": card.name, "missing": "chest_cm"} for card in waiting[:3]
+            {"name": card.name, "missing": "chest_cm"}
+            for card in waiting[:MAX_CHECK_CARDS_PER_ITEM]
         ]
     if scope.query and not candidates and not result.needs_check and not waiting:
         observation["keywords"] = scope.query
@@ -1067,12 +1089,13 @@ def _result_notices(
 def _result_reply(
     output: ShoppingAnswer, result: RecommendationResultView | None = None,
     *, asked_chest: bool = False, previous_chest: float | None = None,
+    chest_question: str = _CHEST_QUESTION,
 ) -> str:
     notices = _result_notices(result, previous_chest=previous_chest if asked_chest else None)
     question_in_headline = (
         output.measurement_target == "chest_cm" and output.headline.rstrip().endswith("?")
     )
-    question = _CHEST_QUESTION if asked_chest and not question_in_headline else ""
+    question = chest_question if asked_chest and not question_in_headline else ""
     return output.message(notices=notices, question=question)
 
 
@@ -1091,6 +1114,7 @@ def _finish_items(
     result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
+    chest_question = _CHEST_QUESTION
     for item_key, item in turn.items.items():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
@@ -1098,10 +1122,12 @@ def _finish_items(
         _resolve_item_checks(answer, output)
         if answer.asked_chest:
             pending = item.state
+            chest_question = answer.chest_question
         if not answer.result:
             continue
         cards = cards_by_item.get(item_key, [])
-        checks, excluded = answer.result.needs_check[:3], answer.result.excluded[:3]
+        checks = answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM]
+        excluded = answer.result.excluded[:3]
         key = item.saved_key
         if key:
             journey.active_key = key
@@ -1123,7 +1149,7 @@ def _finish_items(
     previous_chest = turn.context.previous_chest_cm if pending_key else None
     reply = _result_reply(
         output, result, asked_chest=pending is not None,
-        previous_chest=previous_chest,
+        previous_chest=previous_chest, chest_question=chest_question,
     ) or "품목별로 확인했어요."
     blocked = [item.state.unresolved_constraint for item in turn.items.values()
                if item.state.unresolved_constraint]
@@ -1131,6 +1157,7 @@ def _finish_items(
         reply = "\n".join(dict.fromkeys([*blocked, reply]))
     return TurnDraft(
         reply, result=result, asked_chest=pending is not None, previous_chest_cm=previous_chest,
+        chest_question=chest_question,
         searched_key="all" if len(turn.items) > 1 else journey.active_key,
     )
 
@@ -1163,6 +1190,7 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
         answer.reply = _result_reply(
             output, answer.result, asked_chest=True,
             previous_chest=answer.previous_chest_cm,
+            chest_question=answer.chest_question,
         )
         return answer
     if turn.remeasure_chest or (stock and stock.weight_change and stock.chest_cm is None):
@@ -1757,7 +1785,10 @@ async def _apply_shopping_answer(
             if previous_scope and previous_scope.category_filter != state.scope.category_filter:
                 previous_scope = None
         journey.remember_search(
-            state.scope, [*result.recommended, *result.needs_check[:3], *result.excluded[:3]],
+            state.scope, [
+                *result.recommended, *result.needs_check[:MAX_CHECK_CARDS_PER_ITEM],
+                *result.excluded[:3],
+            ],
             keep_preview=turn.preview.product_id if measured and turn.preview else None,
             previous_scope=previous_scope,
         )
@@ -1811,7 +1842,7 @@ def _describe_allergy_result(
         parts.append(turn.state.unresolved_constraint)
     parts.extend(_result_notices(answer.result, previous_chest=answer.previous_chest_cm))
     if answer.asked_chest:
-        parts.append(_CHEST_QUESTION)
+        parts.append(answer.chest_question)
     answer.reply = "\n".join(parts)
     answer.quick_replies = []
 

@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from . import fast
 from .cam import proj
 
 lin = lambda a: np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
@@ -11,9 +12,8 @@ LIN5 = np.power(LIN, 5)
 
 def cast(im, cam=None, f=None, nose=None, ns=1.0):
     a = np.asarray(im)
-    top = LIN[a.max(2)]
-    p = a[(top > 0.004) & (top < 0.97)]
-    e1 = np.power(LIN5[p].mean(0), 1 / 5) if len(p) > 100 else np.ones(3)
+    e, count = fast.mean_lit(a, LIN, LIN5)
+    e1 = np.power(e, 1 / 5) if count > 100 else np.ones(3)
     c = lambda e: np.array([np.log(e[0] / e[1]), np.log(e[2] / e[1])])
     g = c(e1)
     n = None

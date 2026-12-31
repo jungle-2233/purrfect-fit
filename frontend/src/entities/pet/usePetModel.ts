@@ -43,6 +43,8 @@ export function usePetModel() {
     customUrl: custom.url,
     /** customUrl을 만들기를 기다리는 중 */
     isMakingCustom: custom.isMaking,
+    /** 기다리는 사람이 많으면 앞에 몇 마리가 있는지 */
+    line: custom.line,
     /** 기다리는 동안 보여줄, 사진에서 오려 낸 강아지. 받는 중이면 undefined, 없으면 null. 다 만든 뒤에도 남아 있다. */
     sticker,
     retry,

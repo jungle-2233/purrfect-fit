@@ -7,9 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import numpy as np
-from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 
+from . import fast
 from .stopping import check
 
 
@@ -17,6 +17,7 @@ def V(*a):
     return np.array(a, np.float32)
 
 
+@fast.instead(fast.length)
 def length(v):
     """마지막 축(2칸이나 3칸)의 길이. x, y, z를 따로 떼어 계산하면 np.linalg.norm보다 열 배쯤 빠르다"""
     return np.sqrt(_sum(*(v[..., i] for i in range(v.shape[-1]))))
@@ -47,11 +48,13 @@ def shift(op, p, v):
     return o.reshape(p.shape)
 
 
+@fast.instead(fast.step)
 def step(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
 
 
+@fast.instead(fast.smin)
 def smin(a, b, k):
     h = k - np.abs(a - b)
     if h.ndim == 0:
@@ -91,6 +94,7 @@ def together(p):
         _seen.keep = old
 
 
+@fast.instead(fast.ell)
 def ell(p, c, r, rot=None):
     """타원 공. 점마다 세 칸을 돌지 않고 x, y, z를 따로 계산한다(답은 같고 네 배쯤 빠르다)"""
     c, r = V(*c), V(*r)
@@ -113,6 +117,7 @@ def ell(p, c, r, rot=None):
     return t
 
 
+@fast.instead(fast.cone)
 def cone(p, a, b, ra, rb):
     a, b = V(*a), V(*b)
     ab = b - a
@@ -124,6 +129,7 @@ def cone(p, a, b, ra, rb):
     )
 
 
+@fast.instead(fast.rcone)
 def rcone(p, a, b, ra, rb):
     """굵기가 다른 두 공을 매끈하게 잇는다. cone은 굵기가 빨리 변하면 끝에 금이 가 보인다"""
     a, b = V(*a), V(*b)
@@ -155,6 +161,7 @@ def ry(d):
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
+@fast.instead(fast.nrm)
 def nrm(v):
     return v / np.maximum(length(v)[..., None], 1e-9)
 
@@ -507,8 +514,7 @@ def field(f, x, y, z):
         for k in range(3):
             i = np.clip(np.searchsorted(few[k], axes[k], "right") - 1, 0, len(few[k]) - 2)
             t = (axes[k] - few[k][i]) / (few[k][i + 1] - few[k][i])
-            t = t.reshape([-1 if a == k else 1 for a in range(3)]).astype(np.float32)
-            d = np.take(d, i, k) * (1 - t) + np.take(d, i + 1, k) * t
+            d = fast.between(d, i, t.astype(np.float32), k)
         # 이웃 값으로 채운 거리는 성긴 칸의 대각선 절반(0.87칸)까지 틀릴 수 있다. 겉면에서 한 칸 안은 모두 다시 잰다
         near = np.stack(np.nonzero(np.abs(d) < (0.87 * 2 + 1) * stride * (x[1] - x[0])), -1)
         d[tuple(near.T)] = f(np.stack([a[near[:, k]] for k, a in enumerate(axes)], -1))
@@ -531,8 +537,7 @@ class Grid:
     def _at(self, p):
         q = fold(p)
         c = np.clip(q, self.lo, self.hi)
-        d = map_coordinates(self.d, ((c - self.lo) / self.h).T, order=1, mode="nearest")
-        return d + length(q - c)
+        return fast.lookup(self.d, (c - self.lo) / self.h) + length(q - c)
 
     def on(self, *axes):
         """다른 격자(축마다의 자리)에서의 거리"""
@@ -540,8 +545,7 @@ class Grid:
         for k, (old, new) in enumerate(zip(self.axes, axes)):
             i = np.clip(np.searchsorted(old, new, "right") - 1, 0, len(old) - 2)
             t = np.clip((new - old[i]) / (old[i + 1] - old[i]), 0, 1).astype(np.float32)
-            t = t.reshape([-1 if a == k else 1 for a in range(3)])
-            d = np.take(d, i, k) * (1 - t) + np.take(d, i + 1, k) * t
+            d = fast.between(d, i, t, k)
         return d
 
 

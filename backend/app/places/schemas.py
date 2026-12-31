@@ -177,6 +177,7 @@ class QuoteRead(ApiModel):
     """견적. 계산할 수 없으면 금액은 null이고 unavailable_reason에 이유가 있다."""
 
     estimated_price: int | None = None
+    booking_mode: Literal["auto", "manual"] | None = None
     base_price: int | None = None
     options: list[QuoteOption] = []
     duration_minutes: int | None = None  # 호텔은 null

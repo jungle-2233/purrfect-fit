@@ -22,17 +22,13 @@ import { useDebut } from "../play/useDebut";
 import { useDogReactions } from "../play/useDogReactions";
 import { TryOnBar } from "../try-on/TryOnBar";
 import type { useTryOn } from "../try-on/useTryOn";
+import { DogActions, Pill } from "./DogActions";
 
 // 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
 const DEMO_DOG_TEXT = { label: "콩이 미리보기", loading: "콩이를 불러오는 중이에요" };
 const DOG_URL = "/dogs/curly-white/";
 const SHOW_TEST_PICKERS = process.env.NODE_ENV !== "production";
-
-const ACTIONS: { action: DogAction; label: string }[] = [
-  { action: "lick", label: "바닥 핥기" },
-  { action: "walk", label: "걷기" },
-];
 
 interface PetStageProps {
   /** 몸 모양을 보여주는 데만 쓴다. 옷 사이즈 판정에는 쓰지 않는다. */
@@ -57,28 +53,14 @@ interface PetStageProps {
   groom?: ReturnType<typeof useGroom>;
   /** 미용 칸을 여닫는 버튼을 보여 줄지 */
   showGroomButton?: boolean;
-}
-
-/** 강아지 위의 작은 버튼 */
-function Pill({ label, isOn, onPress }: { label: string; isOn: boolean; onPress: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={isOn}
-      onClick={onPress}
-      className={`shadow-pawfit-sm h-[30px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-bold transition ${
-        isOn ? "bg-brand text-white" : "bg-white/60 text-foreground-muted backdrop-blur-sm hover:text-brand"
-      }`}
-    >
-      {label}
-    </button>
-  );
+  /** 휴대폰에서 부모 칸 크기에 맞춰 강아지만 작게 보여 줄지. 안내와 버튼은 숨긴다. */
+  isCompact?: boolean;
 }
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
 export function PetStage({
   size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState, onRoam,
-  groom, showGroomButton = false,
+  groom, showGroomButton = false, isCompact = false,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -91,8 +73,8 @@ export function PetStage({
   const dressTest = useDressTest(breedTest.measured);
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
-  // 만드는 동안에는 오려 낸 사진을 보여준다. 사진을 오려 내지 못했으면(null) 비슷한 강아지를 보여준다.
-  const isMakingMine = isMine && myDog.isMakingCustom && myDog.sticker !== null;
+  // 만드는 동안에는 오려 낸 사진을 보여준다. 사진을 오려 내지 못했으면(null) 비슷한 강아지를, 그것도 못 골랐으면 빈 받침을 보여준다.
+  const isMakingMine = isMine && myDog.isMakingCustom && (myDog.sticker !== null || myDog.failure !== null);
   const isWaiting = isMine && (myDog.isLoading || myDog.isMaking || isMakingMine);
   // 3D를 다 불러올 때까지 남겨 두어, 빈 받침이 잠깐 보이지 않게 한다.
   const { isDebut, turnRef } = useDebut({ isMaking: isMakingMine, ready, sticker: myDog.sticker, still });
@@ -109,14 +91,14 @@ export function PetStage({
 
   return (
     <>
-      <div ref={stageRef} className="flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1">
-        <div className="relative h-[320px] lg:h-auto lg:min-h-[260px] lg:flex-1">
-          <div className="absolute inset-x-0 bottom-0 top-[8px] [&_canvas]:size-full [&_canvas]:max-w-full">
+      <div ref={stageRef} className={`flex scroll-mt-[90px] flex-col lg:order-1 lg:flex-1 ${isCompact ? "max-lg:h-full max-lg:[&_[role=status]]:hidden" : ""}`}>
+        <div className={`relative ${isCompact ? "h-full" : "h-[320px]"} lg:h-auto lg:min-h-[260px] lg:flex-1`}>
+          <div className="absolute inset-x-0 bottom-0 top-[8px]">
             {isMine && !isWaiting && (
-              <MyDogNotice failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
+              <MyDogNotice makingMessage={myDog.isMakingCustom ? myDog.makingMessage : null} failure={myDog.failure} isSimilar={myDog.isSimilar} onRetry={() => void myDog.retry()} />
             )}
             {isWaiting ? (
-              <MakingStage message={!paper && (myDog.isMaking || isMakingMine) ? "내 강아지를 만드는 중이에요" : null} />
+              <MakingStage message={!paper && (myDog.isMaking || isMakingMine) ? myDog.makingMessage : null} />
             ) : (
               <AnimatedDogViewer
                 baseUrl={breedTest.baseUrl}
@@ -150,18 +132,15 @@ export function PetStage({
                 picture={paper}
                 still={still}
                 turnRef={turnRef}
-                message={tryOn.productId ? "다 만들면 고른 옷을 입혀 볼게요" : "내 강아지를 만드는 중이에요"}
+                message={tryOn.productId ? "다 만들면 고른 옷을 입혀 볼게요" : myDog.makingMessage}
               />
             )}
             {ready && !isWaiting && (
-              <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 gap-1.5 ${
+              <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 gap-1.5 ${isCompact ? "max-lg:hidden" : ""} ${
                 // 위쪽에는 MyDogNotice가 먼저 있어 그 아래에 놓는다
-                !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
+                !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.isMakingCustom || myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
               }`}>
-                {!still && ACTIONS.map(({ action: name, label }) => (
-                  <Pill key={name} label={label} isOn={action === name} onPress={() => setAction(action === name ? null : name)} />
-                ))}
-                {!still && onRoam && <Pill label="뛰어다니기" isOn={false} onPress={onRoam} />}
+                {!still && <DogActions action={action} setAction={setAction} onRoam={onRoam} />}
                 {groom && showGroomButton && <Pill label="미용해 보기" isOn={groom.isOpen} onPress={groom.toggle} />}
                 {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
               </div>
@@ -171,7 +150,7 @@ export function PetStage({
         {/* 강아지 발을 가리지 않게 아래에 놓는다. 입고 벗을 때 강아지 칸의 높이가 바뀌면 강아지가 움직이므로 자리를 늘 비워 둔다.
             110px은 옷 이름, 알약, 안내 한 줄까지의 높이다. 안내가 두 줄이 되면 넓은 화면에서는 아래 여백(-mb-5)으로 내려간다. */}
         {showTryOnBar && (
-          <div className="mt-2 flex min-h-[110px] items-start justify-center">
+          <div className={`relative z-10 mt-2 flex min-h-[110px] items-start justify-center ${isCompact ? "max-lg:hidden" : ""}`}>
             {ready && !isWaiting && <div className="flex min-w-0 max-w-full justify-center lg:-mb-5"><TryOnBar tryOn={tryOn} /></div>}
           </div>
         )}

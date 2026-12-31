@@ -773,7 +773,7 @@ class Any(Mix):
             return np.float32(0)
         x, y, z = p[..., 0], p[..., 1], p[..., 2]
         w = step(-0.222, -0.196, y) * step(0.245, 0.285 if round_cut else 0.320, z)
-        w = w * step(0.012, 0.034, np.linalg.norm(p - B.EYE, axis=-1))
+        w = w * step(0.012, 0.034, length(p - B.EYE))
         if not round_cut:
             side = np.degrees(np.arctan2(np.abs(x), z - 0.338))
             w = w * step(48, 84, side) * (0.25 + 0.75 * step(-0.095, -0.185, y))
@@ -939,7 +939,7 @@ class Any(Mix):
             f = B.P["wr"] * up * (G.face(q) - 0.45 * G.puff(q))
         if B.P.get("lam", 0.0):
             f = np.maximum(f, 0.0032 * B.cheek_fold(p))
-        return f * step(B.EYE_R + 0.0020, B.EYE_R + 0.0060, np.linalg.norm(p - B.EYE, axis=-1))
+        return f * step(B.EYE_R + 0.0020, B.EYE_R + 0.0060, length(p - B.EYE))
 
     def cheek_fold(B, p):
         """콧등 옆에서 주둥이를 감싸며 입꼬리로 내려오는 주름인 정도(0~1)"""

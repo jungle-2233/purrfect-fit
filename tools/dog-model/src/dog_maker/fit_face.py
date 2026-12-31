@@ -5,12 +5,12 @@ import logging
 import time
 
 import numpy as np
-from scipy import ndimage as nd
 from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 from skimage import measure
 
 from . import anydog, shape
+from . import ndimage as nd
 from .cam import best_camera, proj, projs, start, turn, turns
 from .shape import fold, length, shift, smin, step, together
 from .stopping import check

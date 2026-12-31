@@ -13,6 +13,7 @@ from app.penpals.schemas import (
     PenpalState,
     ReadInput,
     ReportInput,
+    UnreadRead,
 )
 from app.users.service import CurrentUserId
 
@@ -32,6 +33,12 @@ router = APIRouter(
 def get_state(db: DbSession, user_id: CurrentUserId) -> PenpalState:
     """개개팅 상태 전체. 보이는 상대를 더 만날 수 없으면 다른 상대로 바꿔 준다."""
     return service.get_state(db, user_id)
+
+
+@router.get("/unread")
+def has_unread(db: DbSession, user_id: CurrentUserId) -> UnreadRead:
+    """헤더의 빨간 점을 보여 줄지."""
+    return service.has_unread(db, user_id)
 
 
 @router.post("")

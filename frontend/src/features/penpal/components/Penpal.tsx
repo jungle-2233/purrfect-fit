@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, useState } from "react";
+import { startTransition, useState, type ReactNode } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useDrafts } from "../hooks/useDrafts";
 import { usePenpal } from "../hooks/usePenpal";
 import { SLOT_MAX, takesSlot } from "../text";
+import type { PenpalDog, PenpalThread } from "../types";
 import { BoxScreen } from "./BoxScreen";
 import { DrawScreen } from "./DrawScreen";
 import { JoinScreen } from "./JoinScreen";
+import { LeaveButton } from "./LeaveButton";
 import { LettersScreen } from "./LettersScreen";
 import { PenpalLayout } from "./PenpalLayout";
 import { WriteScreen } from "./WriteScreen";
@@ -31,34 +33,39 @@ export function Penpal() {
   return <Flow key={profile.dog.petId} dog={profile.dog} />;
 }
 
-/** 주소에 따라 화면을 고른다. penpalId가 있으면 대화창, view=new면 새 강아지 만나기, 없으면 편지함이다. */
+/** 주소에 따라 화면을 고른다. id가 있으면 대화창, view=new면 새 강아지 만나기, 없으면 편지함이다. */
 function Flow({ dog }: { dog: DogProfile }) {
   const router = useRouter();
   const params = useSearchParams();
-  const { penpal, isBusy, error, refresh, setPenpal, rejoin, leave, redraw, send } = usePenpal();
-  const [question, setQuestion] = useState<string | null>(null);
+  const { penpal, isBusy, error, clearError, refresh, setPenpal, rejoin, leave, redraw, send } = usePenpal();
+  /** 첫 편지를 쓰는 상대와 고른 질문. 그사이 뽑힌 상대가 바뀌어도 쓰던 상대에게 남는다. */
+  const [writing, setWriting] = useState<{ dog: PenpalDog; question: string } | null>(null);
+  /** 마지막으로 연 대화. 답장 기한이 지나 편지함에서 사라져도 신고하고 차단할 수 있게 남긴다. */
+  const [opened, setOpened] = useState<PenpalThread | null>(null);
   /** 방금 끝낸 펜팔의 안내. 다른 화면을 열면 지운다. */
   const [notice, setNotice] = useState<string | null>(null);
   const drafts = useDrafts();
 
   if (!penpal) return <Notice title={error ? "잠시 문제가 생겼어요." : "개개팅을 여는 중이에요."} text={error ?? undefined} />;
-  const { isOn, drawn, redrawsLeft, replyLimitMinutes, threads } = penpal;
+  const { isOn, isSuspended, drawn, redrawsLeft, replyLimitMinutes, nextFirstLetterAt, threads } = penpal;
   const hasThreads = threads.length > 0;
   const hasSlot = threads.filter(takesSlot).length < SLOT_MAX;
-  const penpalId = params.get("penpalId");
+  const penpalId = params.get("id");
 
   if (notice && (penpalId || params.get("view"))) setNotice(null);
 
   if (notice && !hasThreads) {
     return <Notice title={`${notice}.`} text={isOn ? "새 친구에게 편지를 보내 보세요." : undefined} link={{ href: "/penpal?view=new", label: isOn ? "새 강아지 만나기" : "처음으로 가기" }} />;
   }
-  if (!isOn && !hasThreads) return <JoinScreen dog={dog} onJoined={setPenpal} />;
-  if (hasThreads && penpalId) {
-    const thread = threads.find((other) => other.penpalId === penpalId);
+  if (penpalId) {
+    const found = threads.find((other) => other.penpalId === penpalId);
+    if (found && found !== opened) setOpened(found);
+    const isLate = !found && opened?.penpalId === penpalId && opened.status === "waiting" && !opened.isFirstMine;
+    const thread = found ?? (isLate ? { ...opened, status: "ended" as const } : null);
     if (!thread) return <Notice title="이 펜팔을 찾을 수 없어요." text="끝났거나 없는 펜팔이에요." link={TO_LIST} />;
     const { petId } = thread.dog;
     return (
-      <LettersScreen key={penpalId} dog={dog} thread={thread} hasSlot={hasSlot} draft={drafts.draftOf(petId)}
+      <LettersScreen key={penpalId} dog={dog} thread={thread} hasSlot={hasSlot} isSuspended={isSuspended} draft={drafts.draftOf(petId)}
         onWrite={(body) => drafts.write(petId, body)} onSent={() => drafts.clear(petId)} onChanged={refresh}
         onEnded={(next, endedNotice) => startTransition(() => {
           router.replace("/penpal");
@@ -68,34 +75,52 @@ function Flow({ dog }: { dog: DogProfile }) {
         })} />
     );
   }
+  if (isSuspended && !hasThreads) {
+    return <Notice title="새 펜팔을 시작할 수 없어요." text="운영 기준에 따라 개개팅 이용이 정지됐어요." link={{ href: "/", label: "쇼핑몰로 가기" }} />;
+  }
+  if (!isOn && !hasThreads) return <JoinScreen dog={dog} onJoined={setPenpal} />;
   if (hasThreads && (!isOn || !hasSlot || params.get("view") !== "new")) {
     return <BoxScreen dog={dog} penpal={penpal} notice={notice} isBusy={isBusy} error={error} onRejoin={() => void rejoin()} onLeave={() => void leave()} />;
   }
-  if (!drawn) {
-    return <Notice title="지금은 만날 친구가 없어요." text="새 친구가 참여하면 만날 수 있어요. 나중에 다시 와 주세요." link={hasThreads ? TO_LIST : undefined} />;
-  }
-  if (question === null) {
+  if (writing) {
+    const { petId } = writing.dog;
+    const draft = drafts.draftOf(petId);
     return (
-      <DrawScreen myName={dog.name} drawn={drawn} redrawsLeft={redrawsLeft} isBusy={isBusy} error={error} hasThreads={hasThreads}
-        onRedraw={() => void redraw()} onWrite={setQuestion} />
+      <WriteScreen dog={writing.dog} question={writing.question} body={draft.body} replyLimitMinutes={replyLimitMinutes} isBusy={isBusy} error={error}
+        onQuestion={(question) => setWriting({ ...writing, question })} onChange={(body) => drafts.write(petId, body)}
+        onBack={() => {
+          clearError();
+          setWriting(null);
+        }}
+        onSend={() => void send(petId, draft, (next) => {
+          const sent = next.threads.find((thread) => thread.dog.petId === petId);
+          router.replace(sent ? `/penpal?id=${sent.penpalId}` : "/penpal");
+          setWriting(null);
+          drafts.clear(petId);
+        })} />
     );
   }
-  const { petId } = drawn.dog;
-  const draft = drafts.draftOf(petId);
+  /** 편지함이 비어 있으면 편지함 화면이 없어 여기서 끈다. */
+  const leaveButton = !hasThreads && (
+    <div className="flex flex-col items-start">
+      <p role="alert" className="text-[13px] font-bold text-danger empty:hidden">{error}</p>
+      <LeaveButton isBusy={isBusy} onLeave={() => void leave()} />
+    </div>
+  );
+  if (nextFirstLetterAt) {
+    return <Notice title="오늘은 첫 편지를 보냈어요." text="새 첫 편지는 하루에 한 통 보낼 수 있어요. 내일 새 강아지를 만나 보세요." link={hasThreads ? TO_LIST : undefined}>{leaveButton}</Notice>;
+  }
+  if (!drawn) {
+    return <Notice title="지금은 만날 친구가 없어요." text="새 친구가 참여하면 만날 수 있어요. 나중에 다시 와 주세요." link={hasThreads ? TO_LIST : undefined}>{leaveButton}</Notice>;
+  }
   return (
-    <WriteScreen dog={drawn.dog} question={question} body={draft.body} replyLimitMinutes={replyLimitMinutes} isBusy={isBusy} error={error}
-      onQuestion={setQuestion} onChange={(body) => drafts.write(petId, body)} onBack={() => setQuestion(null)}
-      onSend={() => void send(petId, draft, dog.name, (next) => {
-        const sent = next.threads.find((thread) => thread.dog.petId === petId);
-        router.replace(sent ? `/penpal?penpalId=${sent.penpalId}` : "/penpal");
-        setQuestion(null);
-        drafts.clear(petId);
-      })} />
+    <DrawScreen myName={dog.name} drawn={drawn} redrawsLeft={redrawsLeft} isBusy={isBusy} error={error} hasThreads={hasThreads}
+      onRedraw={() => void redraw()} onLeave={() => void leave()} onWrite={(question) => setWriting({ dog: drawn.dog, question })} />
   );
 }
 
 /** 아직 시작할 수 없을 때의 안내 */
-function Notice({ title, text, link }: { title: string; text?: string; link?: { href: string; label: string } }) {
+function Notice({ title, text, link, children }: { title: string; text?: string; link?: { href: string; label: string }; children?: ReactNode }) {
   return (
     <PenpalLayout
       title={title}
@@ -107,6 +132,7 @@ function Notice({ title, text, link }: { title: string; text?: string; link?: { 
               {link.label}
             </Link>
           )}
+          {children}
         </>
       }
     />

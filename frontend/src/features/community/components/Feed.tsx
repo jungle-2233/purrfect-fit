@@ -15,10 +15,10 @@ import { softButton } from "./styles";
 
 export const FEED_ID = "community-feed";
 
-type Props = { feed: ReturnType<typeof useFeed>; dog: DogProfile | null; needsLogin: boolean };
+type Props = { feed: ReturnType<typeof useFeed>; dog: DogProfile | null; needsLogin: boolean; onReported: (postId: string) => void };
 
 /** 친구들 소식. 고른 조건의 글을 아래로 이어서 보여 준다. */
-export function Feed({ feed, dog, needsLogin }: Props) {
+export function Feed({ feed, dog, needsLogin, onReported }: Props) {
   const { view, items, hasMore, isFailed } = feed;
   const { toast, showToast } = useToast();
   const { remove, dialog } = useDeletePost(showToast);
@@ -73,6 +73,7 @@ export function Feed({ feed, dog, needsLogin }: Props) {
             onReport={async (reason) => {
               await reportPost(post.postId, reason);
               feed.drop(post.postId);
+              onReported(post.postId);
               showToast("신고했어요.", { detail: "이 글은 이제 보이지 않아요." });
             }} />
         ))}

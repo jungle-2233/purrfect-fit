@@ -19,6 +19,7 @@ test("알림 유형과 경과 시간을 한글로 표시한다", () => {
   assert.equal(noticeSource("penpal_ended"), "개개팅");
   assert.equal(noticeSource("product_changed"), "상품");
   assert.equal(noticeSource("reservation_confirmed"), "예약");
+  assert.equal(noticeSource("walk_joined"), "산책 모임");
   const start = "2026-12-30T01:00:00Z";
   assert.deepEqual([0, 1, 60, 1440].map((n) => elapsed(start, Date.parse(start) + n * 60000)),
     ["방금 전", "1분 전", "1시간 전", "1일 전"]);

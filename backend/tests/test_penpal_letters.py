@@ -13,8 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import engine
+from app.core.storage import image_url
 from app.notifications.models import Notification
+from app.penpals.cleanup import delete_expired
 from app.penpals.models import Penpal, PenpalLetter, PenpalMember, PenpalReport, UserBlock
+from app.pet_models.models import PetModel
+from app.pet_models.photo_key import photo_key_of
 from app.pets.models import Pet, PetImage
 from app.users.models import User
 
@@ -197,6 +201,25 @@ def test_l11_reading(db, pair):
     assert bori.http.patch(path, json={"letterId": str(uuid4())}).status_code == 404
 
 
+def has_unread(guardian):
+    return guardian.http.get(f"{URL}/unread").json()["hasUnread"]
+
+
+def test_l14_unread(db, pair):
+    me, bori = pair
+    assert not has_unread(me)
+    penpal_id = send(me, bori)
+    assert has_unread(bori) and not has_unread(me)  # 내가 보낸 편지는 세지 않는다
+    letter_id = bori.threads()[penpal_id]["lastLetter"]["letterId"]
+    bori.http.patch(f"{URL}/{penpal_id}/read", json={"letterId": letter_id})
+    assert not has_unread(bori)
+
+    bori.reply(penpal_id)
+    assert has_unread(me)
+    me.post(f"/{penpal_id}/end")
+    assert not has_unread(me)  # 편지함에서 사라진 펜팔은 세지 않는다
+
+
 def test_l12_reply_after_leaving(pair):
     me, bori = pair
     penpal_id = send(me, bori)
@@ -324,6 +347,60 @@ def test_e09_late_report(db, pair, path, body):
     assert count(db, UserBlock, blocker_user_id=bori.user_id) == 1
 
 
+def test_e11_delete_after_thirty_days(db, pair):
+    me, bori = pair
+    penpal_id = befriend(me, bori)
+    me.post(f"/{penpal_id}/end")
+    shift(db, penpal_id, ended_at=datetime.now(UTC) - timedelta(days=29, hours=23))
+    delete_expired(db)
+    assert penpal_id in bori.threads()  # 볼 수 있는 동안에는 지우지 않는다
+
+    notices = len(bori.notices())
+    shift(db, penpal_id, ended_at=datetime.now(UTC) - timedelta(days=30))
+    delete_expired(db)
+    assert count(db, Penpal, id=penpal_id) == count(db, PenpalLetter, penpal_id=penpal_id) == 0
+    assert len(bori.notices()) == notices > 0
+
+
+def test_e11_delete_late_first_letter(db, pair):
+    me, bori = pair
+    penpal_id = send(me, bori)
+    expire(db, penpal_id, days=29)
+    delete_expired(db)
+    assert count(db, Penpal, id=penpal_id) == 1  # 아직 신고할 수 있다
+    expire(db, penpal_id, days=30)
+    delete_expired(db)
+    assert count(db, Penpal, id=penpal_id) == 0
+
+
+def test_e11_keep_active(db, pair):
+    me, bori = pair
+    penpal_id = befriend(me, bori)
+    shift(db, penpal_id, reply_due_at=datetime.now(UTC) - timedelta(days=400))
+    delete_expired(db)
+    assert len(me.http.get(f"{URL}/{penpal_id}/letters").json()) == 2
+
+
+def test_e12_delete_handled_report(db, pair):
+    me, bori = pair
+    penpal_id = befriend(me, bori)
+    bori.post(f"/{penpal_id}/report", reason="abuse")
+    long_ago = datetime.now(UTC) - timedelta(days=400)
+    shift(db, penpal_id, ended_at=long_ago)
+    db.execute(update(PenpalReport).values(created_at=long_ago))
+    delete_expired(db)
+    [report] = db.scalars(select(PenpalReport).where(PenpalReport.reporter_user_id == bori.user_id))
+    assert len(report.letters) == 2  # 펜팔은 지워져도 처리하지 않은 신고는 남는다
+    assert count(db, Penpal, id=penpal_id) == 0
+
+    for days, left in ((89, 1), (90, 0)):
+        handled_at = datetime.now(UTC) - timedelta(days=days)
+        db.execute(update(PenpalReport).values(status="handled", handled_at=handled_at))
+        delete_expired(db)
+        assert count(db, PenpalReport, reporter_user_id=bori.user_id) == left
+    assert count(db, UserBlock, blocker_user_id=bori.user_id) == 1
+
+
 def test_p01_strangers_get_404(db, pair):
     me, bori = pair
     stranger = Guardian(db, "남")
@@ -357,8 +434,42 @@ def test_p02_p03_private_values_stay_hidden(db, pair):
         assert secret not in text
     assert drawn["drawn"]["dog"]["weightBandKg"] == 4
     assert set(drawn["drawn"]["dog"]) == {
-        "petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl",
+        "petId", "name", "breed", "ageMonths", "weightBandKg", "imageUrl", "customModelId",
     }
+
+
+def add_model(db, guardian):
+    image = db.scalar(select(PetImage).where(PetImage.pet_id == guardian.pet_id))
+    db.add(PetModel(
+        pet_id=guardian.pet_id, status="ready", custom_model_id="a" * 32,
+        photo_key=photo_key_of([("front", image_url(image.s3_key))]),
+    ))
+    db.commit()
+    return image
+
+
+def test_opponent_custom_model(db, pair):
+    me, bori = pair
+    image = add_model(db, bori)
+    assert me.state()["drawn"]["dog"]["customModelId"] is None  # 뽑기만 한 상대
+    penpal_id = send(me, bori)
+    assert me.threads()[penpal_id]["dog"]["customModelId"] == "a" * 32
+    assert bori.threads()[penpal_id]["dog"]["customModelId"] is None
+    image.s3_key = "보리/new.jpg"  # 사진을 바꾸면 전 사진의 3D는 보내지 않는다
+    db.commit()
+    assert me.threads()[penpal_id]["dog"]["customModelId"] is None
+
+
+@pytest.mark.parametrize("path", ["end", "block"])
+def test_ended_penpal_hides_custom_model(db, pair, path):
+    me, bori = pair
+    add_model(db, bori)
+    penpal_id = befriend(me, bori)
+    assert me.threads()[penpal_id]["dog"]["customModelId"] == "a" * 32
+    assert bori.post(f"/{penpal_id}/{path}").status_code == 200
+    thread = me.threads()[penpal_id]  # 편지는 30일 동안 남는다
+    assert thread["status"] == "ended"
+    assert thread["dog"]["customModelId"] is None
 
 
 def test_p04_last_photo(db, pair):

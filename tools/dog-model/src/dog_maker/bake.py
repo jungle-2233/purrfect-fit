@@ -3,12 +3,13 @@
 import json
 import struct
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 
-from . import coat, rig
+from . import coat, fast, rig
 from .binio import Bin
 from .memory import in_pieces
 from .shape import CORES, fold, halves, nrm, step
@@ -103,16 +104,10 @@ class _Shade:
     def march(self, p, d, steps, k):
         """p에서 d 쪽으로 나아가며 털에 막히지 않고 남는 빛"""
         check()
-        total, prev = np.zeros(p.shape[:-1], np.float32), steps[0] * 0.5
-        flat = self.density.ravel()
+        ends = [steps[0] * 0.5, *((x + y) / 2 for x, y in pairwise(steps)), steps[-1] * 1.15]
         across = [((p[..., c] - self.corner[c]) / CELL).astype(np.float32) for c in range(3)]
-        for i, x in enumerate(steps):
-            nxt = (x + steps[i + 1]) / 2 if i + 1 < len(steps) else x * 1.15
-            cell = 0  # at과 같은 칸을 x, y, z 따로 계산한다
-            for v, go, n in zip(across, d * x / CELL, self.shape):
-                cell = cell * n + np.clip((v + np.float32(go)).astype(np.int32), 0, n - 1)
-            total += flat[cell] * (nxt - prev)
-            prev = nxt
+        go = np.array([d * x / CELL for x in steps], np.float32)
+        total = fast.through(self.density, across, go, np.diff(ends).astype(np.float32))
         return np.exp(-total * k * self.k)
 
 
@@ -160,7 +155,7 @@ def _light_fur(B, H, shade):
         k = sleek[i]
         flat = getattr(B, "FLATAO", 0.0) * k[:, None]
         ao_g, sun_g = ao[g], sun[g]
-        ao[i] += (in_pieces(lambda at: ao_g[j[at]].mean(1), len(i)) - ao[i]) * k[:, None]
+        ao[i] += (in_pieces(lambda at: fast.mean_of(ao_g, j[at]), len(i)) - ao[i]) * k[:, None]
         sun[i] += (in_pieces(lambda at: sun_g[j[at]].mean(1), len(i)) - sun[i]) * k
         ao[i] = (
             ao[i] * (1 - flat) + ao[i].mean(1, keepdims=True) * np.linspace(0.92, 1.06, K) * flat

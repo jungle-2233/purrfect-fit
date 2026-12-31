@@ -20,11 +20,13 @@ from app.penpals.schemas import (
     LetterRead,
     PenpalState,
     ThreadRead,
+    UnreadRead,
 )
 from app.penpals.views import has_photo, read_dogs
 from app.pets.models import Pet
 from app.pets.service import KST
 
+SUSPENDED = "운영 기준에 따라 새 펜팔을 시작할 수 없어요."
 CANNOT_MEET = "지금은 이 강아지에게 편지를 보낼 수 없어요."
 
 
@@ -42,6 +44,7 @@ def get_state(db: Session, user_id: UUID) -> PenpalState:
         reason = "breed" if drawn[1] else "weight" if drawn[2] else "random"
     return PenpalState(
         is_on=bool(me and me.is_on),
+        is_suspended=bool(me and me.suspended_at),
         drawn=DrawnRead(dog=dogs[drawn[0].id], reason=reason) if drawn else None,
         redraws_left=matching.redraws_left(me) if me else matching.REDRAWS,
         reply_limit_minutes=settings.penpal_reply_minutes,
@@ -64,7 +67,9 @@ def join(db: Session, user_id: UUID, data: JoinInput) -> PenpalState:
         .values(user_id=user_id, adult_confirmed_at=now())
         .on_conflict_do_nothing(index_elements=["user_id"])
     )
-    lock_members(db, user_id)[user_id].is_on = True
+    me = lock_members(db, user_id)[user_id]
+    _check_suspended(me)
+    me.is_on = True
     db.commit()
     return get_state(db, user_id)
 
@@ -87,7 +92,13 @@ def redraw(db: Session, user_id: UUID) -> PenpalState:
     return get_state(db, user_id)
 
 
+def _check_suspended(me: PenpalMember | None) -> None:
+    if me and me.suspended_at:
+        raise HTTPException(409, SUSPENDED)
+
+
 def _joined(me: PenpalMember | None) -> PenpalMember:
+    _check_suspended(me)
     if me is None or not me.is_on:
         raise HTTPException(409, "개개팅 참여를 먼저 켜 주세요.")
     return me
@@ -121,17 +132,34 @@ def _visible(user_id: UUID) -> ColumnElement[bool]:
     )
 
 
-def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
+def _last_letters(db: Session, user_id: UUID) -> list[tuple[Penpal, PenpalLetter]]:
+    """편지함에 보이는 펜팔과 그 마지막 편지"""
     rows = db.execute(
         select(Penpal, PenpalLetter)
         .join(PenpalLetter, PenpalLetter.penpal_id == Penpal.id)
         .where(_visible(user_id))
         .ext(distinct_on(Penpal.id))
         .order_by(Penpal.id, PenpalLetter.created_at.desc(), PenpalLetter.id)
-    ).all()
-    rows = sorted(rows, key=lambda row: row[1].created_at, reverse=True)
+    )
+    return [(row, letter) for row, letter in rows]
+
+
+def _is_read(letter: PenpalLetter, user_id: UUID) -> bool:
+    return letter.sender_user_id == user_id or letter.read_at is not None
+
+
+def has_unread(db: Session, user_id: UUID) -> UnreadRead:
+    """편지함에 읽지 않은 표시가 하나라도 있는지. 상대를 뽑지 않아 아무 화면에서나 불러도 된다."""
+    letters = _last_letters(db, user_id)
+    return UnreadRead(has_unread=any(not _is_read(letter, user_id) for _, letter in letters))
+
+
+def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
+    rows = sorted(_last_letters(db, user_id), key=lambda row: row[1].created_at, reverse=True)
     pet_ids = {row.id: other_side(row, user_id)[1] for row, _ in rows}
-    dogs = read_dogs(db, pet_ids.values())
+    # 번호를 알면 3D 파일을 받을 수 있어, 상대가 마치거나 차단한 뒤에는 보내지 않는다
+    open_pet_ids = [pet_ids[row.id] for row, _ in rows if row.status != "ended"]
+    dogs = read_dogs(db, pet_ids.values(), model_pet_ids=open_pet_ids)
     return [
         ThreadRead(
             penpal_id=row.id,
@@ -143,7 +171,7 @@ def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
             last_letter=LastLetterRead(
                 letter_id=letter.id,
                 is_mine=letter.sender_user_id == user_id,
-                is_read=letter.sender_user_id == user_id or letter.read_at is not None,
+                is_read=_is_read(letter, user_id),
                 created_at=letter.created_at,
             ),
         )
@@ -283,6 +311,12 @@ def reply(db: Session, user_id: UUID, penpal_id: UUID, data: LetterInput) -> Let
     if row.status == "waiting":
         if is_sender:
             raise HTTPException(409, "답장이 오면 편지를 이어서 쓸 수 있어요.")
+        # 답장하면 새 펜팔이 되므로, 두 사람 가운데 하나라도 정지됐으면 막는다
+        members = lock_members(db, row.sender_user_id, user_id)
+        _check_suspended(members.get(user_id))
+        sender = members.get(row.sender_user_id)
+        if sender and sender.suspended_at:
+            raise HTTPException(409, CANNOT_MEET)  # 상대가 정지됐다고 알리지 않는다
         _check_slot(db, user_id)
         row.status = "active"
     letter = _add_letter(db, row, user_id, data)

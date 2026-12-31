@@ -65,3 +65,13 @@ def get_current_user_strict(
 
 
 CurrentUserStrict = Annotated[AuthUserResponse, Depends(get_current_user_strict)]
+
+
+def get_admin_user(user: CurrentUserStrict) -> AuthUserResponse:
+    """관리자 API용. 관리자는 서버 설정(ADMIN_USER_IDS)으로만 정한다."""
+    if user.user_id not in settings.admin_user_ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "관리자만 볼 수 있어요.")
+    return user
+
+
+AdminUser = Annotated[AuthUserResponse, Depends(get_admin_user)]

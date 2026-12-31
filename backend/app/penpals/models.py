@@ -18,6 +18,7 @@ class PenpalMember(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     is_on: Mapped[bool] = mapped_column(default=True, server_default="true")
     adult_confirmed_at: Mapped[datetime]  # 만 19세 이상이라고 직접 확인한 시각
+    suspended_at: Mapped[datetime | None]  # 관리자가 정지한 시각. 풀면 비운다
     # 이번에 뽑은 강아지 번호를 차례로 담는다. 마지막이 지금 보이는 상대다.
     # 첫 편지를 보내거나 draw_started_at에서 하루가 지나면 둘 다 비운다
     drawn_pet_ids: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True), default=list)

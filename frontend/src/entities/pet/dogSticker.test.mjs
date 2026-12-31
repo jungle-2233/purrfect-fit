@@ -10,7 +10,8 @@ registerHooks({
     return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { fetchDogSticker } = await import("./dogSticker.ts");
+const { watchDogSticker } = await import("./dogSticker.ts");
+const fetchDogSticker = (images) => new Promise((resolve) => watchDogSticker(images, resolve));
 
 const photo = (angle, data = "AAAA") => ({ angle, imageUrl: `data:image/jpeg;base64,${data}` });
 let sent;
@@ -47,4 +48,33 @@ test("못 만들면 null이고, 다음에 다시 해 본다", async () => {
 test("쓸 사진이 없으면 묻지 않는다", async () => {
   assert.equal(await fetchDogSticker([photo("belly")]), null);
   assert.deepEqual(sent, []);
+});
+
+test("바쁘다고 하면(503) 기다렸다가 다시 부탁하고, 아무도 안 기다리면 그만둔다", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const pass = async (seconds) => {
+    for (let i = 0; i < seconds; i++) {
+      for (let j = 0; j < 5; j++) await settle();
+      mock.timers.tick(1_000);
+    }
+    for (let j = 0; j < 5; j++) await settle();
+  };
+  status = 503;
+  const pictures = [];
+  const stop = watchDogSticker([photo("front", "CCCC")], (picture) => pictures.push(picture));
+  await pass(16);
+  assert.equal(sent.length, 3); // 0, 5, 15초
+  assert.deepEqual(pictures, [], "바쁜 동안에는 못 만들었다고 알리지 않는다");
+  status = 200;
+  await pass(20);
+  assert.deepEqual(pictures, ["data:image/webp;base64,AQID"]);
+  stop();
+
+  status = 503;
+  sent = [];
+  watchDogSticker([photo("front", "DDDD")], () => assert.fail("그만 기다린 화면에 알림"))();
+  await pass(60);
+  assert.equal(sent.length, 1);
+  mock.timers.reset();
 });

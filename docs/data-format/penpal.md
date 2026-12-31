@@ -2,7 +2,7 @@
 
 > ❓ **"✅"가 붙은 부분, DB 코드에 있는 것, [팀 결정](decisions.md)에서 정한 것을 빼고 모두 제안입니다.** AI는 제안으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
 
-보호자끼리 1:1로 편지를 주고받는 펜팔입니다. 기능 설명은 [#531](https://github.com/jungle-2233/purrfect-fit/issues/531)에 있습니다. API 코드는 `backend/app/penpals/`에 있고, 완료 기준은 [개개팅 서버 명세](../penpal-server-spec.md)에 있습니다. 화면은 아직 예시 데이터를 쓰며 이 API에 연결하지 않았습니다.
+보호자끼리 1:1로 편지를 주고받는 펜팔입니다. 기능 설명은 [#531](https://github.com/jungle-2233/purrfect-fit/issues/531)에 있습니다. API 코드는 `backend/app/penpals/`에 있고, 완료 기준은 [개개팅 서버 명세](../penpal-server-spec.md)에 있습니다. 화면 코드는 `frontend/src/features/penpal/`에 있습니다.
 
 ## ✅ DB에 있는 값
 
@@ -13,6 +13,7 @@
 | `penpals.status` | `waiting` 답장 대기 / `active` 펜팔 / `ended` 끝남 |
 | `penpals.ended_by_user_id` | 마치기, 거절, 차단한 사람. 답장 기한이 지나 끝났거나 끝나기 전에는 null |
 | `penpals.end_reason` | `finished` 마치기 / `no_reply` 답장 없음 / `declined` 거절 / `blocked` 차단. 끝나기 전에는 null |
+| `penpal_members.suspended_at` | 관리자가 이용을 정지한 시각. 정지가 아니면 null. 정지할 때 `is_on`도 끈다 |
 | `penpal_reports.status` | `received` 접수 / `handled` 처리함 |
 | `penpal_reports.letters` | 신고할 때까지의 편지 전체. `[{ letter_id, sender_user_id, body, created_at }]` |
 | `penpal_members.drawn_pet_ids` | 이번에 뽑은 강아지 번호를 차례로 담은 목록. 마지막이 지금 보이는 상대. 없으면 `[]` |
@@ -32,6 +33,7 @@
 | 하는 일 | 주소 | 보내는 값 | 받는 값 |
 | --- | --- | --- | --- |
 | 개개팅 상태 보기 | `GET /api/penpals` | 없음 | 상태 전체 |
+| 안 읽은 편지가 있는지 보기 | `GET /api/penpals/unread` | 없음 | `{ "hasUnread": true }` |
 | 참여 켜기 | `POST /api/penpals/join` | `isAdult`: 처음에는 꼭 `true`. 다시 켤 때는 빼도 된다 | 상태 전체 |
 | 참여 끄기 | `POST /api/penpals/leave` | 없음 | 상태 전체 |
 | 다시 뽑기 | `POST /api/penpals/redraw` | 없음 | 상태 전체 |
@@ -48,8 +50,9 @@
 ```json
 {
   "isOn": true,
+  "isSuspended": false,
   "drawn": {
-    "dog": { "petId": "0b7e…", "name": "보리", "breed": "maltese", "ageMonths": 38, "weightBandKg": 4, "imageUrl": "https://…" },
+    "dog": { "petId": "0b7e…", "name": "보리", "breed": "maltese", "ageMonths": 38, "weightBandKg": 4, "imageUrl": "https://…", "customModelId": null },
     "reason": "breed"
   },
   "redrawsLeft": 3,
@@ -60,7 +63,7 @@
       "penpalId": "5a71…",
       "status": "active",
       "isFirstMine": true,
-      "dog": { "petId": "9c02…", "name": "초코", "breed": null, "ageMonths": null, "weightBandKg": null, "imageUrl": "https://…" },
+      "dog": { "petId": "9c02…", "name": "초코", "breed": null, "ageMonths": null, "weightBandKg": null, "imageUrl": "https://…", "customModelId": "3f9a…" },
       "replyDueAt": "2027-01-06T20:10:00+09:00",
       "viewableUntil": null,
       "lastLetter": { "letterId": "e41d…", "isMine": false, "isRead": false, "createdAt": "2026-12-30T15:20:00+09:00" }
@@ -71,9 +74,11 @@
 
 | 필드 | 뜻 |
 | --- | --- |
+| `isSuspended` | 관리자가 이용을 정지했는지. `true`면 `isOn`은 언제나 `false`이고 하던 펜팔만 이어 갈 수 있다 |
 | `drawn` | 지금 뽑힌 상대. 참여를 껐거나 만날 상대가 없으면 `null` |
 | `drawn.reason` | `breed` 견종이 같다 / `weight` 몸무게 차이가 2kg 이내다 / `random` 전체에서 골랐다. 견종과 몸무게가 모두 맞으면 `breed`. `etc`(기타)와 `null`끼리는 같은 견종으로 보지 않는다 |
 | `imageUrl` | 정면 사진. 없으면 먼저 올린 사진. 사진이 하나도 없으면 `null` |
+| `customModelId` | 지금 사진으로 만든 3D의 번호(`pet_models.custom_model_id`). 없거나 그 뒤에 사진이 바뀌었으면 `null`이고, 화면은 사진을 보여 준다. 번호를 알면 3D 파일을 받을 수 있어 편지함(`threads`)의 끝나지 않은 펜팔에서만 보낸다. 뽑힌 상대(`drawn`)와 끝난 펜팔(`ended`)은 항상 `null` |
 | `weightBandKg` | 몸무게에서 소수점을 버린 값. 정확한 몸무게는 보내지 않는다 |
 | `nextFirstLetterAt` | 새 첫 편지를 다시 보낼 수 있는 시각. 지금 보낼 수 있으면 `null`. ✅ 한국 시각 자정에 다시 한 통을 보낼 수 있다 |
 | `threads` | 편지함. 마지막 편지가 새것부터 |
@@ -124,13 +129,33 @@
 - 동시에 눌러도 제한을 넘지 않게, 관련된 두 회원의 줄을 번호 순서로 잠그고 셉니다.
 - 참여를 꺼도 하던 펜팔과 이미 받은 첫 편지에는 답장할 수 있습니다.
 - 답장 기한이 지난 편지는 정리 작업이 아직 안 돌았어도 끝난 것으로 봅니다.
+- ✅ 끝났거나 답장 기한이 지난 지 30일이 된 펜팔은 편지와 함께, 처리한 지 90일이 된 신고는 신고만 DB에서 지웁니다. 서버가 켜질 때와 그 뒤 1시간마다 합니다(`penpals/cleanup.py`). 지운 펜팔의 종 알림은 남아, 누르면 "이 펜팔을 찾을 수 없어요."가 나옵니다.
 - 편지와 종 알림은 함께 저장합니다. 편지를 읽으면 그 편지의 종 알림도 읽음으로 바꿉니다. 문구는 "보리 보호자가 편지를 보냈어요."와 "보리 보호자와의 펜팔이 끝났어요."이고, 누르면 가는 주소는 `/penpal?id={penpalId}`입니다.
 - 도구 푸딩에서는 코드를 고치지 않고 서버 설정만 바꿉니다. `PENPAL_REPLY_MINUTES`는 답장 기한(기본 10080, 7일)입니다. `PENPAL_TRIAL=true`면 하루 한 통 제한이 없고, 답장이 없었던 상대를 일찍 다시 뽑습니다.
+
+### ✅ 관리자: 신고 확인과 이용 정지
+
+관리자는 서버 설정 `ADMIN_USER_IDS`에 회원 번호를 적은 사람입니다. 로그인하지 않으면 401, 관리자가 아니면 403("관리자만 볼 수 있어요.")입니다. 화면 주소는 `/admin/penpal-reports`이고, 쇼핑몰 메뉴에는 넣지 않습니다.
+
+| 하는 일 | 주소 | 보내는 값 | 받는 값 |
+| --- | --- | --- | --- |
+| 신고 목록 | `GET /api/admin/penpal-reports?status=received&page=1` | `status`: `received`(기본) 또는 `handled` | `{ items, page, hasMore }`. 새 신고부터 50건 |
+| 신고 보기 | `GET /api/admin/penpal-reports/{reportId}` | 없음 | 신고 하나 |
+| 처리하기, 정지하기, 정지 풀기 | `POST /api/admin/penpal-reports/{reportId}/handle` | `isSuspended`: `true` 정지 / `false` 풀기 / 빼면 그대로 | 신고 하나 |
+
+- 목록 한 줄: `{ reportId, status, reason, detail, createdAt, reportedDogName, reportCount, isSuspended }`. 신고 하나에는 `reporterDogName`, `handledAt`, `letters`가 더 있습니다.
+- `letters`는 `[{ letterId, isReported, body, createdAt }]`이고, `isReported`는 신고당한 사람이 쓴 편지인지입니다. 신고된 펜팔의 편지만 보냅니다.
+- `reportCount`는 이 신고를 넣어 지금까지 신고당한 횟수입니다. 처리한 지 90일이 지나 지운 신고는 세지 않습니다.
+- 이메일, 표시 이름, 회원 번호는 보내지 않습니다. 강아지를 지웠으면 이름은 `null`입니다.
+- 관리자가 신고당한 신고는 그 관리자에게 보이지 않습니다(404). 누가 신고했는지 알 수 없게 하기 위해서입니다.
+- 정지는 관리자가 풀 때까지 이어집니다. 새 펜팔만 막고 하던 펜팔은 이어 갈 수 있습니다. 정지되기 전에 보낸 첫 편지에도 상대가 답장할 수 없습니다. 정지를 풀면 본인이 참여를 다시 켭니다.
+- 정지를 알리는 문구에는 누가 왜 신고했는지 넣지 않습니다. 신고한 사람에게 처리 결과를 알리지도 않습니다.
 
 ### 화면이 지킬 것
 
 - ✅ 화면이 보이는 동안 5초마다 `GET /api/penpals`만 부릅니다. `lastLetter.letterId`가 바뀐 대화가 열려 있을 때만 편지를 다시 가져옵니다.
-- 강아지 사진 주소는 부를 때마다 바뀌고 15분 동안만 열립니다. 5초마다 사진을 새로 받지 않도록, 같은 `petId`면 쓰던 주소를 계속 쓰고 사진이 열리지 않을 때만 새 주소로 바꿉니다.
+- 헤더의 빨간 점은 `GET /api/penpals/unread`로 정합니다. 로그인했을 때 화면을 옮기거나 창으로 돌아오면 다시 확인하고, 개개팅 화면에서는 위의 5초 확인을 따릅니다.
+- 강아지 사진 주소는 부를 때마다 바뀌고 15분 동안만 열립니다. 5초마다 사진을 새로 받지 않도록, 같은 사진이면(주소에서 `?` 앞이 같으면) 쓰던 주소를 10분 동안 이어 쓰고, 그 뒤나 사진이 바뀌었을 때 새 주소로 바꿉니다.
 
 ### 오류
 
@@ -143,9 +168,10 @@
 | 409 | 강아지가 없음 | 강아지를 먼저 등록해 주세요. |
 | 409 | 강아지 사진이 없음 | 강아지 사진을 먼저 넣어 주세요. |
 | 409 | 참여하지 않고 뽑거나 첫 편지를 보냄 | 개개팅 참여를 먼저 켜 주세요. |
+| 409 | 정지된 회원이 참여를 켜거나, 뽑거나, 첫 편지를 보내거나, 받은 첫 편지에 답장함 | 운영 기준에 따라 새 펜팔을 시작할 수 없어요. |
 | 409 | 다시 뽑기를 모두 씀 | 다시 뽑기를 모두 썼어요. |
 | 409 | 다시 뽑을 다른 강아지가 없음. 횟수는 줄지 않음 | 지금은 더 만날 강아지가 없어요. |
-| 409 | 뽑힌 상대가 아니거나, 그사이 만날 수 없게 됨 | 지금은 이 강아지에게 편지를 보낼 수 없어요. |
+| 409 | 뽑힌 상대가 아니거나, 그사이 만날 수 없게 됨. 정지된 회원이 보낸 첫 편지에 답장함 | 지금은 이 강아지에게 편지를 보낼 수 없어요. |
 | 409 | 펜팔 자리 3개가 참 | 펜팔 3자리가 모두 찼어요. |
 | 409 | 오늘 첫 편지를 이미 보냄 | 새 첫 편지는 하루에 한 통만 보낼 수 있어요. |
 | 409 | 답장 전에 한 통 더 보냄 | 답장이 오면 편지를 이어서 쓸 수 있어요. |
@@ -155,7 +181,7 @@
 | 409 | 개개팅에 쓰는 마지막 사진을 지움 | 개개팅에 쓰는 사진이라 지울 수 없어요. 다른 사진으로 바꿔 주세요. |
 | 422 | 글자 수, 나이 확인, 신고 이유가 맞지 않음 | 기존 입력 오류와 같음 |
 
-상대를 만날 수 없는 까닭(차단, 참여 끔, 편지함 가득 참)은 나누어 알려 주지 않습니다.
+상대를 만날 수 없는 까닭(차단, 참여 끔, 편지함 가득 참, 이용 정지)은 나누어 알려 주지 않습니다.
 
 ### ✅ 정한 것 (2026-12-30~31, yeooonee)
 
@@ -171,3 +197,5 @@
 | 답장 기한이 지난 받은 첫 편지를 신고할 수 있을까? | 신고와 차단은 기한 뒤 30일까지 받는다 |
 | 종 알림에 무엇을 적을까? | 강아지 이름을 넣고 편지 내용은 넣지 않는다 |
 | 상대에게 어떤 사진을 보여 줄까? | 정면 사진. 없으면 먼저 올린 사진 |
+| 신고가 맞으면 어떻게 할까? | 개개팅 이용 정지. 관리자가 풀 때까지 새 펜팔만 막고, 정지됐다고 본인에게 알린다 |
+| 신고는 누가 확인할까? | 팀원 모두. 서버 설정에 회원 번호를 적는다 |

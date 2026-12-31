@@ -163,7 +163,10 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
         <AskBar key="home" hasPhotoButton label="말하기" placeholder="보고 싶은 옷, 걱정되는 증상, 궁금한 정보를 말해 주세요" maxLength={100} onSend={hear}
           note={isInfoAsked ? "정보 글은 아직 준비 중이에요. 증상이 걱정되면 상담으로 물어봐 주세요." : "사진은 올리기로, 증상은 AI 건강 상담으로, 궁금한 건 정보 글로 바로 이어져요."} />
       )}
-      {!isConsulting && <Feed feed={feed} dog={dog} needsLogin={needsLogin} />}
+      {!isConsulting && (
+        <Feed feed={feed} dog={dog} needsLogin={needsLogin}
+          onReported={(id) => friends.setItems((posts) => posts && posts.filter(({ postId }) => postId !== id))} />
+      )}
       {/* 주소에 write=photo가 있으면 새 글 쓰기 창을 연다. 뒤로 가기로도 닫힌다. */}
       {params.get("write") === "photo" && <PhotoUpload dog={dog} needsLogin={needsLogin} onClose={() => router.replace("/community", { scroll: false })} />}
     </div>
