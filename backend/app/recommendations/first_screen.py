@@ -13,6 +13,7 @@ from app.pets import service as pets
 from app.pets.schemas import PetRead
 from app.product_models.models import ProductModel
 from app.products.schemas import ProductDetail
+from app.recommendations.policies.product_suitability import evaluate_products, has_disliked_feature
 from app.recommendations.ports import (
     MIN_REVIEW_SAMPLE,
     PART_LABELS,
@@ -28,7 +29,6 @@ from app.recommendations.schemas import (
     FirstScreenView,
     ProductTab,
 )
-from app.recommendations.service import evaluate_products, has_disliked_feature
 from app.reviews.models import Review
 from app.size_verdicts.manual import is_shoe as is_shoe_product
 from app.size_verdicts.manual import is_standalone_harness

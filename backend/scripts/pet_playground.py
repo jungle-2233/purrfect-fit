@@ -21,9 +21,10 @@ from app.core.ai import AiCallError, close_shared_models, resolve_model
 from app.core.db import engine, import_models
 from app.pets.models import Pet
 from app.products.models import Product, ProductOption
-from app.recommendations import agent, chat_store
+from app.recommendations import agent
+from app.recommendations.io import chat_store
+from app.recommendations.policies.stock_replacement.candidates import StockSearch
 from app.recommendations.schemas import ShoppingTurnRequest, TableSelection
-from app.recommendations.stock_alternatives import StockSearch
 
 PLAYGROUND_MODEL = "gpt-6.1-terra"
 PLAYGROUND_SETTINGS = OpenAIResponsesModelSettings(
