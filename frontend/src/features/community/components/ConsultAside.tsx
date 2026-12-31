@@ -1,27 +1,25 @@
 import Link from "next/link";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { ErrorText } from "@/components/Card";
 import type { DogProfile } from "@/entities/pet/types";
 import { fetchVets } from "../api";
 import { dogFacts } from "../consultText";
 import type { useConsult } from "../hooks/useConsult";
 import { useList } from "../hooks/useList";
-import type { AiReply, Consult } from "../types";
+import type { AiReply } from "../types";
 import { cardStyle, mainButton, softButton } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
 
 type Props = {
   dog: DogProfile | null;
   consult: ReturnType<typeof useConsult>;
-  /** 보냈다는 제목. 보낸 뒤 초점을 여기로 옮긴다. */
-  sentRef: Ref<HTMLHeadingElement>;
   /** 묻기 전에 보여 줄 진행 중인 상담 */
   children: ReactNode;
 };
 
-/** 상담 중일 때 오른쪽: 응급 안내, AI 답변, 수의사에게 보내기 */
-export function ConsultAside({ dog, consult, sentRef, children }: Props) {
-  const { lines, reply, sent, askError, retry } = consult;
+/** 수의사에게 보내기 전 오른쪽: 응급 안내, AI 답변, 수의사에게 보내기 */
+export function ConsultAside({ dog, consult, children }: Props) {
+  const { lines, reply, askError, retry } = consult;
   if (lines.length === 0) return <>{children}<HurryCard /></>;
   if (askError) {
     return (
@@ -37,7 +35,7 @@ export function ConsultAside({ dog, consult, sentRef, children }: Props) {
       {reply.isUrgent && <UrgentNotice />}
       <ReplyCard reply={reply} />
       {/* 위험할 때는 수의사의 답을 기다리지 않도록 병원 안내만 보여 준다 */}
-      {sent ? <SentCard sent={sent} titleRef={sentRef} /> : !reply.isUrgent && <SendCard dog={dog} consult={consult} />}
+      {!reply.isUrgent && <SendCard dog={dog} consult={consult} />}
     </>
   );
 }
@@ -52,7 +50,7 @@ function HurryCard() {
   );
 }
 
-function ReplyCard({ reply }: { reply: AiReply }) {
+export function ReplyCard({ reply }: { reply: AiReply }) {
   return (
     <section aria-label="AI 답변" role="status" className={cardStyle}>
       <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">AI 답변</p>
@@ -90,17 +88,6 @@ function SendCard({ dog, consult: { lines, isAsking, isSending, sendError, send 
             <ErrorText id="consult-send-error">{sendError}</ErrorText>
           </>
         )}
-    </section>
-  );
-}
-
-function SentCard({ sent: { sentTo, regularVet }, titleRef }: { sent: Consult; titleRef: Ref<HTMLHeadingElement> }) {
-  const to = sentTo === "regular" ? `${regularVet}에 보냈어요` : regularVet ? "다른 수의사에게도 보냈어요" : "공용 목록에 올렸어요";
-  return (
-    <section className={cardStyle}>
-      <p className="w-fit rounded-full bg-warn-soft px-2.5 py-1 text-[12px] font-bold text-warn">수의사 확인 중</p>
-      <h2 ref={titleRef} tabIndex={-1} className="mt-2.5 text-[18px] font-bold tracking-[-0.02em] break-keep outline-none">{to}</h2>
-      <p className="mt-1.5 text-[14px] break-keep text-foreground-muted">답이 오면 알림으로 알려 드려요. 답변까지 시간이 걸릴 수 있어요.</p>
     </section>
   );
 }

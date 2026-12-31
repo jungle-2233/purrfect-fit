@@ -12,7 +12,8 @@ type Props = {
   maxLength: number;
   isDisabled?: boolean;
   hasPhotoButton?: boolean;
-  onSend: (text: string) => void;
+  /** false를 돌려주면 보내지 못한 것이라 쓴 말을 남긴다. */
+  onSend: (text: string) => void | Promise<boolean>;
 };
 
 /** 말하는 입력칸. 홈에서는 찾거나 묻고, 상담 중에는 증상을 적는다. */
@@ -21,11 +22,10 @@ export function AskBar({ label, placeholder, note, maxLength, isDisabled, hasPho
   return (
     <div className="mx-auto w-full max-w-[760px]">
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           if (!text.trim() || isDisabled) return;
-          onSend(text.trim());
-          setText("");
+          if ((await onSend(text.trim())) !== false) setText("");
         }}
         className="flex items-center gap-2 rounded-full bg-white p-2 shadow-[0_14px_34px_rgba(74,46,39,0.14)] focus-within:ring-2 focus-within:ring-brand"
       >

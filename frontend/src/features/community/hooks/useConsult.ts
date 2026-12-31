@@ -4,12 +4,11 @@ import { topicOf } from "../consultText";
 import type { AiReply, Consult, ConsultTopic } from "../types";
 import { useSubmit } from "./useSubmit";
 
-/** 홈 양옆에서 이어지는 상담 하나. lines는 보호자가 차례로 적은 말이고, sent는 수의사에게 보낸 상담이다. */
-export function useConsult(onSent: (consults: Consult[]) => void) {
+/** 수의사에게 보내기 전까지의 상담 하나. lines는 보호자가 차례로 적은 말이다. */
+export function useConsult(onSent: (consults: Consult[], consultId: string, isShown: boolean) => void) {
   const [topic, setTopic] = useState<ConsultTopic | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [reply, setReply] = useState<AiReply | null>(null);
-  const [sent, setSent] = useState<Consult | null>(null);
   const asking = useSubmit();
   const sending = useSubmit();
   const latest = useRef(0);
@@ -19,7 +18,6 @@ export function useConsult(onSent: (consults: Consult[]) => void) {
     setTopic(null);
     setLines([]);
     setReply(null);
-    setSent(null);
   }
 
   function ask(nextTopic: ConsultTopic | null, nextLines: string[]) {
@@ -34,16 +32,13 @@ export function useConsult(onSent: (consults: Consult[]) => void) {
   }
 
   return {
-    topic, lines, reply, sent, reset,
+    topic, lines, reply, reset,
     isAsking: asking.isSaving, askError: asking.error,
     isSending: sending.isSaving, sendError: sending.error,
-    /** 주제를 고르면 새로 묻는다. */
-    pickTopic: (next: ConsultTopic, question: string) => ask(next, [question]),
-    /** 답을 본 뒤에 적으면 증상을 더하고, 이미 보냈으면 새로 묻는다. */
-    tell: (text: string) => {
-      const before = sent ? [] : lines;
-      return ask(topicOf(text) ?? (before.length > 0 ? topic : null), [...before, text]);
-    },
+    /** 앞에 적은 말과 상관없이 새로 묻는다. */
+    start: (question: string, next = topicOf(question)) => ask(next, [question]),
+    /** 앞에 적은 말에 증상을 더해 묻는다. */
+    tell: (text: string) => ask(topicOf(text) ?? topic, [...lines, text]),
     retry: () => ask(topic, lines),
     /** vetId가 null이면 단골이 없는 것이라 바로 공용 목록에 올린다. */
     send: (vetId: string | null, toEveryone: boolean) =>
@@ -51,9 +46,7 @@ export function useConsult(onSent: (consults: Consult[]) => void) {
         if (!reply) return;
         const request = latest.current;
         const consultId = await sendConsult(lines.join("\n"), reply, vetId);
-        const consults = toEveryone ? await askEveryVet(consultId) : await fetchMyConsults();
-        onSent(consults);
-        if (request === latest.current) setSent(consults.find((consult) => consult.consultId === consultId) ?? null);
+        onSent(toEveryone ? await askEveryVet(consultId) : await fetchMyConsults(), consultId, request === latest.current);
       }, "보내지 못했어요. 잠시 뒤에 다시 눌러 주세요."),
   };
 }

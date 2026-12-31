@@ -130,7 +130,7 @@ export async function sendFollowUp(consultId: string, question: string): Promise
   return changeConsult(consultId, () => ({ status: "asked", followUp: question.trim() }));
 }
 
-// 임시: 수의사 화면이 없어 미리 보기 버튼으로 수의사의 일을 대신한다. 상담 API를 연결하면 아래 함수와 PreviewTools를 지운다.
+// 임시: 수의사 화면이 없어 미리 보기 버튼으로 수의사의 일을 대신한다. 상담 API를 연결하면 아래 함수와 ConsultProgress의 버튼을 지운다.
 export async function playVet(consultId: string): Promise<Consult[]> {
   return changeConsult(consultId, ({ status }) => {
     if (status === "sent") return { status: "taken", vetName: EXAMPLE_VET };

@@ -10,8 +10,8 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { addHashtags, ALL_POSTS, draftProblem, isFound, moveItem, petFacts, pickPosts, react, similarReason, suggestHashtags, waitingConsult } = await import("./text.ts");
-const { askEveryVet, createPost, deletePost, fetchMyConsults, fetchMyPosts, fetchPosts, fetchTaggable, reportPost, setReaction } = await import("./api.ts");
+const { addHashtags, ALL_POSTS, draftProblem, isFound, moveItem, petFacts, pickPosts, react, similarReason, suggestHashtags, activeConsult } = await import("./text.ts");
+const { askEveryVet, createPost, deletePost, fetchMyPosts, fetchPosts, fetchTaggable, reportPost, sendConsult, setReaction } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
 const post = (other) => ({ postId: "a", petName: "보리", breed: "poodle", weightKg: 20, content: null, hashtags: [], products: [], likeCount: 0, isLiked: false, isSaved: false, isMine: false, ...other });
@@ -72,15 +72,15 @@ test("글을 나눠 불러오고, 저장한 글만 보고, 신고한 글은 사�
 });
 
 test("답변을 기다리는 상담이 있을 때만 상담 카드를 보여 준다", () => {
-  assert.equal(waitingConsult([]), undefined);
-  assert.equal(waitingConsult([{ consultId: "a", status: "answered" }]), undefined);
-  assert.equal(waitingConsult([{ consultId: "a", status: "answered" }, { consultId: "b", status: "sent" }]).consultId, "b");
+  assert.equal(activeConsult([{ consultId: "a", status: "done" }]), undefined);
+  assert.equal(activeConsult([{ consultId: "a", status: "sent" }, { consultId: "b", status: "answered" }]).consultId, "b");
+  assert.equal(activeConsult([{ consultId: "a", status: "done" }, { consultId: "b", status: "taken" }]).consultId, "b");
 });
 
 test("고른 상담만 다른 수의사에게도 보낸다", async () => {
-  const [waiting, other] = await fetchMyConsults();
-  const after = await askEveryVet(waiting.consultId);
-  assert.deepEqual(after.map(({ sentTo }) => sentTo), ["everyone", other.sentTo]);
+  const consultId = await sendConsult("어제부터 토해요", { isUrgent: false, text: "답", source: null }, "example-vet-a");
+  const after = await askEveryVet(consultId);
+  assert.deepEqual(after.map(({ sentTo }) => sentTo), ["everyone", "regular"]);
 });
 
 test("사진이 없거나 배송이 끝나지 않은 상품이면 올릴 수 없다", () => {

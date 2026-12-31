@@ -27,14 +27,10 @@ export const EXAMPLE_VET = "예시 수의사";
 export const EXAMPLE_VET_ANSWER = "적어 두신 내용을 잘 봤어요. 오늘도 계속되면 병원에 와 주세요.";
 const skinAnswer = exampleTopics[2].answer;
 
-/** 답변을 기다리는 상담 하나와 답변이 온 상담 하나 */
+/** 답변을 기다리는 상담 하나 */
 export const exampleConsults = (): Consult[] => [
   {
     consultId: "example-paw", title: "산책 뒤에 발을 핥아요", aiReply: exampleReply(skinAnswer), sentTo: "regular", regularVet: "예시 동물병원 A",
     status: "sent", vetName: null, vetAnswer: null, followUp: null, followUpAnswer: null,
-  },
-  {
-    consultId: "example-skin", title: "옷을 입으면 목 주변을 긁어요", aiReply: exampleReply(skinAnswer), sentTo: "regular", regularVet: "예시 동물병원 A",
-    status: "answered", vetName: EXAMPLE_VET, vetAnswer: EXAMPLE_VET_ANSWER, followUp: null, followUpAnswer: null,
   },
 ];
