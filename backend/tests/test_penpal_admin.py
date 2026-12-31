@@ -49,6 +49,8 @@ def admin(db, people, monkeypatch):
 
 def report(db, reporter, reported, **body):
     """reporter가 먼저 쓰고 reported가 답장한 펜팔을 신고한다."""
+    # 테스트에서는 모두 같은 시각에 저장되어, 먼저 한 신고를 앞당겨 순서를 정한다
+    db.execute(update(PenpalReport).values(created_at=PenpalReport.created_at - timedelta(hours=1)))
     penpal_id = befriend(reporter, reported)
     response = reporter.post(f"/{penpal_id}/report", **(body or {"reason": "abuse"}))
     assert response.status_code == 200, response.text

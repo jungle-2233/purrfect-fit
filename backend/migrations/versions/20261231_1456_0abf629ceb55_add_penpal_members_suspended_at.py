@@ -1,16 +1,16 @@
 """add penpal_members suspended_at
 
-Revision ID: a1db6b502fbd
-Revises: 27f6e3c89da1
-Create Date: 2026-12-31 14:22:28.575718
+Revision ID: 0abf629ceb55
+Revises: d9c52b52e1f6
+Create Date: 2026-12-31 14:56:53.365012
 
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = 'a1db6b502fbd'
-down_revision = '27f6e3c89da1'
+revision = '0abf629ceb55'
+down_revision = 'd9c52b52e1f6'
 branch_labels = None
 depends_on = None
 
