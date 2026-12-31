@@ -1,23 +1,26 @@
 /** 다른 강아지를 만났을 때: 잘 어울림, 낯가림, 짖거나 달려듦, 모름 */
 export type Greeting = "friendly" | "shy" | "reactive" | "unknown";
 export type Pace = "slow" | "normal" | "fast";
-export type WeightLimit = "any" | "upTo5" | "upTo10" | "over10";
+/** up_to는 이하, from은 이상 */
+export type WeightLimit = "any" | "up_to_5" | "up_to_10" | "from_10";
+/** 서울숲에 확인하기 전의 임시 후보. 백엔드 schemas.py의 MeetingSpot과 함께 고친다. */
+export type MeetingSpot = "visitor_center" | "horse_statue";
 
 /** 산책 성향. 모임을 열거나 신청하기 전에 한 번 받는다. */
 export type Temper = {
-  greeting: Greeting;
+  walkGreeting: Greeting;
   /** 사람이나 강아지를 문 적 */
-  bite: "no" | "yes" | "unknown";
-  pace: Pace;
+  walkBite: "no" | "yes" | "unknown";
+  walkPace: Pace;
   /** 90은 1시간 넘게 */
-  minutes: number;
+  walkMinutes: number;
 };
 
 /** 모임을 열 때 정하는 것 */
 export type WalkPlan = {
   startsAt: string;
   /** 정확한 만남 위치 */
-  place: string;
+  meetingSpot: MeetingSpot;
   pace: Pace;
   minutes: number;
   /** 모임장의 강아지를 포함한 마릿수 */
@@ -27,17 +30,22 @@ export type WalkPlan = {
   allowsReactive: boolean;
 };
 
-/** 확정된 참가자에게만 보이는 다른 강아지 */
-export type WalkMember = { name: string; imageUrl: string | null; greeting: Greeting; isHost: boolean };
+/** 참가 강아지. 몸무게는 소수점을 버린 값이고, 등록하지 않았으면 null */
+export type WalkDog = { weightBandKg: number | null; walkGreeting: Greeting };
 
-export type Walk = Omit<WalkPlan, "place"> & {
+/** 확정된 참가자에게만 보이는 다른 강아지 */
+export type WalkMember = WalkDog & { name: string; imageUrl: string | null; isHost: boolean };
+
+export type Walk = Omit<WalkPlan, "meetingSpot"> & {
   walkId: string;
+  /** 끝났거나 취소된 모임은 확정됐던 사람에게만 30일 동안 온다. */
+  status: "open" | "ended" | "cancelled";
   /** 내 역할. 참가하지 않았으면 null */
   role: "host" | "guest" | null;
-  /** 내 강아지를 뺀 참가 강아지. 몸무게는 소수점을 버린 값이다. */
-  dogs: { weightBandKg: number; greeting: Greeting }[];
-  /** 정확한 위치, 이름과 사진, 공지. 확정되기 전에는 null */
-  confirmed: { place: string; members: WalkMember[]; notice: string | null } | null;
+  /** 내 강아지를 뺀 참가 강아지 */
+  dogs: WalkDog[];
+  /** 정확한 위치, 이름과 사진. 확정되기 전에는 null */
+  confirmed: { meetingSpot: MeetingSpot; members: WalkMember[] } | null;
 };
 
 export type WalkState = { temper: Temper | null; walks: Walk[] };

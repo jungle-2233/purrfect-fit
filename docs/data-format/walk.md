@@ -2,7 +2,7 @@
 
 > ❓ **"✅"가 붙은 부분, DB 코드에 있는 것, [팀 결정](decisions.md)에서 정한 것을 빼고 모두 제안입니다.** AI는 제안으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
 
-서울숲에서 함께 산책할 강아지를 만나는 모임입니다. 기능 설명은 [#555](https://github.com/jungle-2233/purrfect-fit/issues/555)에 있습니다. API 코드는 `backend/app/walks/`에 있습니다. 공지, 차단, 신고 API는 아직 없고, 화면(`frontend/src/features/walk/`)은 예시 데이터를 쓰며 이 API에 연결하지 않았습니다.
+서울숲에서 함께 산책할 강아지를 만나는 모임입니다. 기능 설명은 [#555](https://github.com/jungle-2233/purrfect-fit/issues/555)에 있습니다. API 코드는 `backend/app/walks/`에 있습니다. 화면(`frontend/src/features/walk/`)은 이 API를 씁니다. 공지, 차단, 신고는 API와 화면이 아직 없습니다.
 
 ## ✅ DB에 있는 값
 
