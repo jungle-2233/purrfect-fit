@@ -169,7 +169,7 @@ export function createDogStage(box) {
   }
 
   function draw(seconds) {
-    dog.update(seconds, camera, outing ? outing.dots() : area.height * area.pixels * view.zoom);
+    dog.update(seconds, camera, outing ? (outing.party?.dots(outing.dots()) ?? outing.dots()) : area.height * area.pixels * view.zoom);
     play.update(seconds);
     if (!outing && area.cover(extent(), seconds)) {
       controls.rotateSpeed = area.fullHeight / area.height;
@@ -177,7 +177,7 @@ export function createDogStage(box) {
     }
     renderer.clear();
     if (outing) {
-      outing.update(seconds);
+      outing.update(seconds, outing.dots());
       outing.render(renderer, drawFloor);
     } else {
       drawFloor();
@@ -243,6 +243,9 @@ export function createDogStage(box) {
     isCrowded: () => dog.isCrowded(),
   });
 
+  /** 여러 마리가 있는 들판에서는 속도를 따로 잰다 */
+  const pace = () => outing?.party?.quality ?? quality;
+
   function tick(now) {
     const ms = last ? now - last : 16;
     last = now;
@@ -256,7 +259,7 @@ export function createDogStage(box) {
     if (!still && !outing) dog.motion.nudge(turn, grow); // 귀와 꼬리가 돌리는 쪽보다 늦게 따라오게
     draw(still ? 0 : ms / 1000);
     outing?.finish();
-    if (!still && !busy) quality.measure(ms, now);
+    if (!still && !busy) pace().measure(ms, now);
     if (!away && !play.busy && dog.motion.action !== action) {
       action = dog.motion.action;
       onActionChange(action);
@@ -269,7 +272,7 @@ export function createDogStage(box) {
 
   function run() {
     last = 0;
-    quality.reset();
+    pace().reset();
     renderer.setAnimationLoop(dog && !document.hidden ? tick : null);
   }
   document.addEventListener("visibilitychange", run);
@@ -282,7 +285,7 @@ export function createDogStage(box) {
     } finally {
       busy--;
       last = 0;
-      quality.reset();
+      pace().reset();
       redraw();
     }
   }
@@ -394,16 +397,19 @@ export function createDogStage(box) {
       moveTo(home);
       run();
     },
-    /** 화면을 꽉 채운 칸(there)에 푸른 들판을 펼치고, 누른 곳으로 뛰어다니게 한다. 원래 칸에는 지금 모습을 그림으로 남긴다. toys = 공과 터그 줄도 놓을지. 나갔으면 true */
-    async enterField(there, { toys = false } = {}) {
+    /** 화면을 꽉 채운 칸(there)에 푸른 들판을 펼치고, 누른 곳으로 뛰어다니게 한다. 원래 칸에는 지금 모습을 그림으로 남긴다. toys = 공과 터그 줄도 놓을지. walk = 산책 모임의 들판이면 { spot, onFrame }(../walk/party.js). 나갔으면 true */
+    async enterField(there, { toys = false, walk = null } = {}) {
       const mine = ++outings;
-      const [field, games] = await Promise.all([loadField(), toys ? loadGames() : undefined]);
+      const [field, games, party] = await Promise.all([loadField(), toys ? loadGames() : undefined, walk ? loadParty() : undefined]);
       if (mine !== outings || stopping.signal.aborted || !dog || still || away || outing) return false;
       draw(0);
       const standIn = standInFor(renderer.domElement);
       renderer.domElement.replaceWith(standIn);
       const { level } = dog, home = box, from = camera.position.clone().sub(controls.target), unzoom = view.restart();
-      outing = createOuting({ scene, camera, dog, play, field, games });
+      outing = createOuting({
+        scene, camera, dog, play, field, games,
+        walk: party && ((land) => party({ renderer, scene, camera, element: renderer.domElement, dog, play, land, redraw, signal: stopping.signal, options: walk })),
+      });
       // 털의 굵기를 정하는 그림의 높이(점의 수). 돌아가는 동안에는 원래 칸에서 보던 굵기로 이어진다
       outing.dots = () => {
         const field = area.height * area.pixels, half = (fov) => Math.tan(THREE.MathUtils.degToRad(fov / 2));
@@ -429,6 +435,8 @@ export function createDogStage(box) {
       quality.reset();
       return true;
     },
+    /** 산책 모임의 들판에 나가 있는 동안의 친구들(../walk/party.js). 아니면 null */
+    get party() { return outing?.party ?? null; },
     /** 들판에서 원래 칸으로 바로 돌아온다. 들판 칸에는 마지막 모습을 그림으로 남겨, 서서히 지울 수 있게 한다. */
     leaveField() {
       outings++;
@@ -507,6 +515,7 @@ export function createDogStage(box) {
 
 /** 들판은 나갈 때만 쓰므로 그때 불러온다. */
 const loadField = () => import("./field.js").then(({ createField }) => createField);
+const loadParty = () => import("../walk/party.js").then(({ createParty }) => createParty);
 const loadGames = () => import("./games.js").then(({ createGames }) => createGames);
 
 function startDirection() {

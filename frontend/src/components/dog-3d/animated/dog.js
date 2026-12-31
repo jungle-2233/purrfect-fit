@@ -302,7 +302,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true)
   function setLook(look) { if (isLook(look) && !native) tones ??= readTones(fur.col); const r = applyLook(U, look, native ? null : breed, tones), seen = isLook(look) ? look.ratios : null; looks = isLook(look); hair.material = furMat(); widen = r.widen; motion.earSwing = r.earSwing; dog.setStrands(shown); return setFit(size, Object.values(seen ?? {}).some(Number.isFinite) ? toRatios(seen, measured()) : {}); }
   const feel = createFeel({ motion, skin: { pos: a.sPos, nor: a.sNor, idx: a.sIdx, bone: a.sBone, wgt: a.sWgt }, uniforms: U, covered: i => sg.getAttribute('aUnder')?.getX(i) > 0 });
   const fitMap = createFitMap(U);   // 끼고 남는 부위 표시
-  let shown = 0, wanted = 0; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
+  let shown = 0, wanted = 0, most = Infinity; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
     group, motion, breed, touch: feel.touch, press: feel.press, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; },
@@ -310,13 +310,20 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true)
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
       if (LEVELS[n].points !== LEVELS[level].points) { fg.dispose(); strip(LEVELS[n].points); }
-      level = n; U.uEven.value = LEVELS[n].light ? 1 : 0; hair.material = furMat(); wanted = Math.min(LEVELS[n].strands, fur.n); if (!slowly) dog.setStrands(wanted);
+      level = n; U.uEven.value = LEVELS[n].light ? 1 : 0; hair.material = furMat(); wanted = Math.min(LEVELS[n].strands, fur.n, most); if (!slowly) dog.setStrands(wanted);
     },
+    /** 단계가 높아도 n올보다 많이 그리지 않는다. 화면에서 작게 보여 털이 더 있어도 티가 안 날 때 쓴다. 털 수는 update에서 조금씩 바뀐다. */
+    setMost(n) { most = n; wanted = Math.min(LEVELS[level].strands, fur.n, most); },
     setStrands(n) { shown = Math.min(n, fur.n); U.uThin.value = Math.min(1, (1 - shown / meta.full) / (1 - THIN)); fg.instanceCount = shown; U.uWide.value = Math.pow(meta.full / shown, 0.62) * 0.80 * widen; wardrobe.show(shown); },   // 올이 적으면 조금 굵게 그려 빈틈을 막는다
     /** 털이 n올일 때만큼 무겁게 그려 본다. 지금 보이는 수의 두 배까지 된다. 0이면 그만둔다. */
     rehearse(n) { extra = Math.max(0, n - shown); spare.visible = extra > 0; spare.material = hair.material; },
     /** 단계 n의 셰이더를 미리 준비한다. 처음 그릴 때 준비하면 화면이 잠깐 멈춘다. */
     warm(n, camera, scene) { return renderer.compileAsync(new THREE.Mesh(fg, furMat(n)), camera, scene); },
+    /** 몸과 털과 그림자를 그리는 셰이더를 미리 준비한다. 이미 돌아가는 화면에 새 강아지를 더할 때 화면이 멈추지 않게 한다. */
+    async warmBody(camera, scene) {
+      const old = renderer.getRenderTarget(), seen = renderer.compileAsync(group, camera, scene);
+      renderer.setRenderTarget(rt); const cast = renderer.compileAsync(caster, cam); renderer.setRenderTarget(old); await Promise.all([seen, cast]);
+    },
     /** 옷을 그리는 셰이더를 미리 준비한다. */
     async warmClothes(camera, scene) {
       const [cloth, shadow] = wardrobe.samples(), old = renderer.getRenderTarget(), seen = renderer.compileAsync(cloth, camera, scene);

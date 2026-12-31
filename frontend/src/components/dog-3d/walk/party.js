@@ -1,0 +1,186 @@
+// 산책 모임의 들판: 내 강아지와 친구 강아지들을 한 화면에 그린다. 카메라와 조종은 view.js, 친구가 다니는 규칙은 wander.js, 털 수는 strands.js가 정한다.
+import * as THREE from "three";
+import { LEVELS } from "../animated/dog.js";
+import { keepSmooth } from "../animated/quality.js";
+import { bringFriend, topOf } from "./friend.js";
+import { createLimit, strandsFor, widthFor } from "./strands.js";
+import { createView, LENS } from "./view.js";
+import { pickSpot, pushApart } from "./wander.js";
+
+const SEEN = 0.86; // 화면 끝(1)보다 이만큼 안쪽이면 잘 보이는 자리로 친다
+const NEAR = 0.6; // 카메라에서 내 강아지까지의 이만큼보다 앞에 서면 내 강아지를 가린다
+const COME_FROM = 3.4; // 처음 뛰어 들어올 때 떨어진 거리(m, 보통 강아지)
+const FULL_WIDTH = 2; // 내 강아지가 있는 곳에서 화면의 옆 폭 절반이 이만큼(m, 보통 강아지)은 돼야 친구들이 넉넉히 벌려 선다
+const BODY = 0.7; // 화면 밖인지 볼 때 더하는 몸의 길이
+const LOOK_EVERY = 0.5; // 들판을 가리는 칸이 어디 있는지 다시 보는 간격(초)
+const ASIDE = { x: 0.06, y: 0.05 }; // 가리는 칸에서 이만큼(화면의 비율)은 떨어져 서야 몸이 보인다
+// 여러 마리를 그릴 때 이 기기가 올라갈 수 있는 단계. 한 마리만 그리는 화면과 따로 잰다
+const device = { highest: LEVELS.length - 1 };
+
+/**
+ * @param parts { renderer, scene, camera, element, dog, play, land, redraw, signal, options }
+ * @param options { spot 처음 서는 자리 { x, z }, onFrame(places) 그릴 때마다 머리 위 자리를 알려 주는 함수, covers() 들판을 가리는 칸들 [{ left, right, top, bottom }](화면의 비율, 0~1) }
+ */
+export function createParty({ renderer, scene, camera, element, dog, play, land, redraw, signal, options }) {
+  const leaving = new AbortController(), stopped = AbortSignal.any([signal, leaving.signal]);
+  const view = createView({ element, camera, onTap: play.runTo });
+  const { motion } = dog, me = { dog, motion, limit: createLimit(dog) }, point = new THREE.Vector3();
+  const spot = options.spot ?? { x: 0, z: 0 };
+  let friends = []; // 나와 있는 친구들
+  let wanted = []; // 있어야 하는 친구들
+  let bringing = null; // 데려오는 중인 일
+  const steps = new Map(); // 접속한 친구가 알려 준 마지막 자리. 3D를 불러오는 동안 온 것도 기억한다
+  let height = 1; // 그림의 높이(px)
+  let covers = [], looked = 0; // 들판을 가리는 칸들과, 마지막으로 본 뒤 지난 시간
+
+  play.roam(true, land.mark, null, { heading: view.heading, spot });
+  view.jump(spot.x - motion.scale, spot.z);
+
+  const all = () => [me, ...friends];
+  const othersOf = (one) => all().filter((other) => other !== one).map(({ motion: { at } }) => at);
+  /** 강아지 하나가 화면에서 차지하는 길이(px) */
+  function sizeOf({ dog: one, motion: { at } }) {
+    const far = Math.max(0.3, -point.set(at.x, 0.2, at.z).applyMatrix4(camera.matrixWorldInverse).z);
+    return (one.length * camera.projectionMatrix.elements[5] * height) / 2 / far;
+  }
+  /** 땅 위의 자리가 화면에서 others와 얼마나 떨어져 보이는지(화면 높이의 반 = 1). 화면 밖이거나, 칸에 가리거나, 카메라에 너무 가까우면 0보다 작다 */
+  function roomAt({ x, z }, others) {
+    const on = (at) => point.set(at.x, 0.15 * motion.scale, at.z).project(camera), { aspect } = camera;
+    if (camera.position.distanceTo(point.set(x, 0, z)) < camera.position.distanceTo(point.clone().set(motion.at.x, 0, motion.at.z)) * NEAR) return -1;
+    const seen = on({ x, z }).clone();
+    if (seen.z > 1 || Math.abs(seen.x) > SEEN || Math.abs(seen.y) > SEEN) return -1;
+    const left = seen.x / 2 + 0.5, top = 0.5 - seen.y / 2;
+    if (covers.some((box) => left > box.left - ASIDE.x && left < box.right + ASIDE.x && top > box.top && top < box.bottom + ASIDE.y)) return -1;
+    return others.reduce((room, other) => { on(other); return Math.min(room, Math.hypot((point.x - seen.x) * aspect, (point.y - seen.y) * 0.7)); }, 9);
+  }
+  /** 몸의 일부라도 화면에 들어오는지. 아니면 털을 그리지 않는다 */
+  function isShown({ dog: one, motion: { at } }) {
+    const far = -point.set(at.x, 0.2, at.z).applyMatrix4(camera.matrixWorldInverse).z, reach = one.length * BODY, { elements } = camera.projectionMatrix;
+    return far > -reach && Math.abs(point.x) * elements[0] < far + reach * elements[0] * 1.5 && Math.abs(point.y) * elements[5] < far + reach * elements[5] * 1.5;
+  }
+
+  // 여러 마리의 털을 한 마리처럼 늘리고 줄인다(quality.js)
+  const herd = {
+    get level() { return dog.level; },
+    get loaded() { return Math.min(...all().map((one) => one.dog.loaded)); },
+    setLevel(level, slowly) { for (const one of all()) one.dog.setLevel(Math.min(level, one === me ? level : LEVELS.findLastIndex(({ light }) => light)), slowly); },
+    loadAll: (by) => all().reduce((before, one) => before.then(() => one.dog.loadAll(by)), Promise.resolve()), // 한 마리씩 심는다
+    rehearse(strands) { for (const one of all()) one.dog.rehearse(strands && strandsFor(sizeOf(one), dog.level + 1, one === me)); },
+  };
+  const quality = keepSmooth(() => herd, { redraw, warm: (level) => dog.warm(level, camera, scene), signal: stopped, isCrowded: () => bringing !== null, device });
+
+  /** 왼쪽, 오른쪽에서 번갈아 뛰어 들어온다 */
+  function doorOf(index) {
+    const side = index % 2 ? 1 : -1, u = motion.scale, a = view.yaw + Math.PI + side * (1.05 + 0.25 * index);
+    return { x: motion.at.x + Math.sin(a) * COME_FROM * u, z: motion.at.z + Math.cos(a) * COME_FROM * u, yaw: a + Math.PI };
+  }
+  const isWanted = ({ info }) => wanted.some(({ id, url }) => id === info.id && url === info.url);
+
+  /** 있어야 하는 친구와 나와 있는 친구를 맞춘다. 화면이 멈추지 않게 한 마리씩 데려온다 */
+  async function gather() {
+    for (;;) {
+      for (const gone of friends.filter((one) => !isWanted(one))) gone.dispose(); // 데려오는 사이에 빠진 친구도 보낸다
+      friends = friends.filter(isWanted);
+      const next = wanted.find(({ id }) => !friends.some(({ info }) => info.id === id));
+      if (!next || stopped.aborted) return;
+      const index = wanted.indexOf(next);
+      let friend = null;
+      try {
+        friend = await bringFriend({ renderer, scene, camera, signal: stopped }, next, index, doorOf(index));
+      } catch (error) {
+        if (stopped.aborted) return;
+        console.error("친구 강아지를 불러오지 못했어요.", error);
+        wanted = wanted.filter((one) => one !== next); // 이름표만 남는다
+        continue;
+      }
+      if (!friend) return;
+      if (!isWanted(friend)) {
+        friend.dispose();
+        continue;
+      }
+      friend.limit = createLimit(friend.dog);
+      friend.dog.setLevel(Math.min(dog.level, LEVELS.findLastIndex(({ light }) => light)));
+      friends.push(friend);
+      const step = steps.get(next.id);
+      if (step) Object.assign(friend.motion.at, { x: step.x, z: step.z, yaw: step.yaw });
+      friend.lead(step ?? null);
+      friend.send(pickSpot({ leader: spot, others: othersOf(friend), unit: motion.scale, isShy: next.isShy, roomAt, random: Math.random }) ?? spot);
+      quality.reset();
+      redraw();
+    }
+  }
+
+  return {
+    fitLens() {
+      camera.fov = LENS;
+      camera.zoom = Math.min(1, 0.45 + camera.aspect * 0.42); // 세로로 긴 화면에서는 넓게 봐서 옆의 친구들도 들어오게
+      camera.updateProjectionMatrix();
+    },
+    quality,
+    /** 함께 있을 친구들 [{ id, url, weightKg, isShy }] */
+    setFriends(next) {
+      wanted = [...next];
+      bringing ??= gather().finally(() => { bringing = null; });
+    },
+    /** 접속한 친구의 자리 { x, z, yaw, fast }를 알려 준다. null이면 스스로 다닌다 */
+    lead(id, step) {
+      if (step) steps.set(id, step);
+      else steps.delete(id);
+      friends.find(({ info }) => info.id === id)?.lead(step);
+    },
+    /** 내 강아지의 지금 자리. fast = 뛰는 중인지 */
+    here: () => ({ x: motion.at.x, z: motion.at.z, yaw: motion.at.yaw, fast: motion.wantRun }),
+    /** 내 강아지와 스스로 다니는 친구들을 spot 둘레로 옮긴다. 먼저 와 있는 친구들 곁에서 시작할 때 쓴다 */
+    moveTo({ x, z }) {
+      const dx = x - motion.at.x, dz = z - motion.at.z;
+      play.shift(dx, dz);
+      view.jump(view.at.x + dx, view.at.z + dz);
+      for (const one of friends) if (!one.isLed) {
+        one.motion.at.x += dx;
+        one.motion.at.z += dz;
+        one.send({ x: one.motion.at.x, z: one.motion.at.z });
+      }
+    },
+    /** 그리기 직전에. dots = 그림의 높이(점의 수) */
+    update(seconds, dots) {
+      height = dots;
+      looked -= seconds;
+      if (looked <= 0) [covers, looked] = [options.covers?.() ?? [], LOOK_EVERY];
+      const dogs = all(), unit = motion.scale, leader = { ...motion.at, isRunning: motion.wantRun };
+      const wide = Math.min(1, Math.max(0.45, camera.position.distanceTo(view.at) / unit / camera.projectionMatrix.elements[0] / FULL_WIDTH));
+      pushApart(dogs.map((one) => ({ at: one.motion.at, size: one.motion.scale, weight: one.isLed ? 0 : 1 })));
+      view.update(seconds, motion.at, unit);
+      me.limit(strandsFor(sizeOf(me), dog.level, true));
+      for (const one of friends) {
+        one.see({ leader, unit, eye: view.yaw, wide, roomAt, others: othersOf(one) });
+        const px = sizeOf(one), strands = strandsFor(px, dog.level, false);
+        one.dog.group.visible = isShown(one);
+        if (!one.dog.group.visible) { one.motion.update(seconds); continue; }
+        one.limit(strands);
+        one.dog.update(seconds, camera, dots / widthFor(px, strands));
+      }
+      land.update(seconds, camera, motion.at, unit, [], { yaw: view.yaw, dogs: friends.map(({ motion: { at, scale } }) => ({ x: at.x, z: at.z, size: scale })) });
+      options.onFrame?.(places());
+    },
+    /** 내 강아지의 털을 그릴 때 쓸 높이. 털이 모자라면 굵게 그린다 */
+    dots: (dots) => dots / widthFor(sizeOf(me), strandsFor(sizeOf(me), dog.level, true)),
+    dispose() {
+      leaving.abort();
+      view.dispose();
+      for (const one of friends) one.dispose();
+      friends = wanted = [];
+      dog.setMost(Infinity);
+      options.onFrame?.([]);
+    },
+  };
+
+  /** 강아지마다 머리 위가 화면의 어디인지. x, y는 화면의 왼쪽 위에서 잰 비율(0~1), 내 강아지는 id가 null이다 */
+  function places() {
+    return all().map((one) => {
+      topOf(one.motion, point);
+      const far = -point.applyMatrix4(camera.matrixWorldInverse).z;
+      point.applyMatrix4(camera.projectionMatrix);
+      return { id: one.info?.id ?? null, x: point.x / 2 + 0.5, y: 0.5 - point.y / 2, far, isBehind: far <= 0 };
+    });
+  }
+}

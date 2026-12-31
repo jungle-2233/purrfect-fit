@@ -17,9 +17,12 @@ const CLEAR = [0.3, 0.85]; // 들판이 걷히는 동안
 const PLATE = [0.34, 0.8]; // 받침이 나타나는 동안
 const LATEST = 2; // 아무리 늦어도 이만큼 뒤에는 끝낸다
 
-/** @param {{ scene, camera, dog, play, field: typeof import("./field.js").createField, games?: typeof import("./games.js").createGames }} parts games를 주면 장난감도 놓인다 */
-export function createOuting({ scene, camera, dog, play, field, games }) {
-  const land = field(scene);
+/**
+ * @param {{ scene, camera, dog, play, field: typeof import("./field.js").createField, games?: typeof import("./games.js").createGames, walk?: Function }} parts
+ *   games를 주면 장난감도 놓인다. walk(land)를 주면 산책 모임의 들판이 된다(../walk/party.js). 카메라와 조종과 친구들을 거기서 맡는다
+ */
+export function createOuting({ scene, camera, dog, play, field, games, walk }) {
+  const land = field(scene, { around: Boolean(walk) });
   const lens = camera.fov;
   const at = new THREE.Vector3();
   const { motion } = dog;
@@ -34,7 +37,8 @@ export function createOuting({ scene, camera, dog, play, field, games }) {
       return point.z < 1 && Math.abs(point.x) < EDGE && Math.abs(point.y) < EDGE;
     },
   });
-  play.roam(true, land.mark, fun);
+  const party = walk?.(land) ?? null;
+  if (!party) play.roam(true, land.mark, fun);
   at.set(motion.at.x * 0.4, 0, motion.at.z);
   let homing = null; // 돌아가는 동안 { t, k(카메라가 옮겨 간 정도), from(떠날 때의 카메라), view(원래 카메라), onEnd, isDone }
   const veil = new THREE.Scene().add(new THREE.Mesh( // 들판을 옅게 만드는 막. 그려진 것의 색과 불투명도를 함께 줄인다
@@ -53,6 +57,7 @@ export function createOuting({ scene, camera, dog, play, field, games }) {
   const split = (eye, target) => ({ target, away: new THREE.Spherical().setFromVector3(eye.clone().sub(target)) });
 
   function fitLens() {
+    if (party) return party.fitLens();
     const home = homing?.view.lens(); // camera를 빌려 셈하므로 먼저 부른다
     camera.zoom = Math.min(1, camera.aspect * 1.15); // 세로로 긴 화면에서는 뒤로 물러난 만큼 넓게 본다
     camera.updateProjectionMatrix();
@@ -82,6 +87,7 @@ export function createOuting({ scene, camera, dog, play, field, games }) {
 
   return {
     fitLens,
+    party,
     /** 돌아가기 시작한다. view = 원래 칸에서 보던 카메라 { eye, target, radius(받침 반지름), lens(): 지금 그림에 맞춘 원래 칸의 렌즈 }. 다 돌아오면 onEnd */
     goHome(view, onEnd) {
       if (homing) return;
@@ -114,8 +120,10 @@ export function createOuting({ scene, camera, dog, play, field, games }) {
       land.group.visible = !isClear;
       if (fun) fun.toys.visible = !isClear;
     },
-    update(seconds) {
+    /** dots = 그림의 높이(점의 수) */
+    update(seconds, dots) {
       if (homing) return moveHome(seconds);
+      if (party) return party.update(seconds, dots);
       const unit = motion.scale;
       const ease = 1 - Math.exp(-seconds * FOLLOW);
       const goal = fun ? fun.focus(point) : motion.at;
@@ -127,6 +135,7 @@ export function createOuting({ scene, camera, dog, play, field, games }) {
       land.update(seconds, camera, motion.at, unit, fun?.spots);
     },
     dispose() {
+      party?.dispose();
       play.roam(false);
       fun?.dispose();
       land.dispose();

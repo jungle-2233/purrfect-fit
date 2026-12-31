@@ -30,6 +30,25 @@ export type FitMark = { part: FitPart; paint: string | null };
 /** 부위마다 몸을 재는 선이 화면에서 놓인 자리(px). 목과 가슴은 위에서 아래로, 등은 꼬리에서 목으로 */
 export type FitLines = Record<FitPart, [number, number][]>;
 
+/** 들판의 땅 위 자리(m). yaw는 보는 쪽(라디안), fast는 뛰는 중인지 */
+export type FieldStep = { x: number; z: number; yaw: number; fast: boolean };
+/** 강아지의 머리 위가 화면의 어디인지. x와 y는 왼쪽 위에서 잰 비율(0~1), far는 카메라에서 떨어진 거리. 내 강아지는 id가 null이다 */
+export type FieldPlace = { id: string | null; x: number; y: number; far: number; isBehind: boolean };
+export type FieldFriend = { id: string; url: string; weightKg: number | null; isShy: boolean };
+/** 들판에 함께 있는 친구 강아지들. walk/party.js가 만든다. */
+export type FieldParty = {
+  setFriends(friends: FieldFriend[]): void;
+  lead(id: string, step: FieldStep | null): void;
+  here(): FieldStep;
+  moveTo(spot: { x: number; z: number }): void;
+};
+/** 여럿이 있는 들판. spot은 내 강아지가 처음 서는 자리, onFrame은 그릴 때마다 불린다. covers는 들판을 가리는 칸들(화면의 비율, 0~1)이고, 친구들은 그 뒤에 서지 않는다. */
+export type FieldWalk = {
+  spot: { x: number; z: number };
+  onFrame: (places: FieldPlace[]) => void;
+  covers?: () => { left: number; right: number; top: number; bottom: number }[];
+};
+
 export type Stage = {
   load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
   usualSize(): DogSize | null;
@@ -44,7 +63,9 @@ export type Stage = {
   setStill(on: boolean): void;
   lend(there: HTMLElement, productId: string): void;
   comeHome(): void;
-  enterField(there: HTMLElement, options?: { toys?: boolean }): Promise<boolean>;
+  enterField(there: HTMLElement, options?: { toys?: boolean; walk?: FieldWalk }): Promise<boolean>;
+  /** 여럿이 있는 들판(walk)에 나가 있는 동안에만 있다. */
+  readonly party: FieldParty | null;
   leaveField(): void;
   comeBack(): Promise<void>;
   letPet(on: boolean): void;
