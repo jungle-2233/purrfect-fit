@@ -51,6 +51,28 @@ def test_nearby_and_detail_exclude_held_places(client, db):
         ).status_code == 403
 
 
+def test_open_now_includes_verified_24h_hospitals_without_schedule(client, db):
+    verified = datetime.now(UTC)
+    for name, flag, checked, hours in [
+        ("24시간", True, verified, None),
+        ("원문만 있음", True, verified, {"raw": "24시간"}),
+        ("미확인", True, None, None),
+        ("일반", False, verified, None),
+    ]:
+        db.add(Place(
+            name=name, categories=["hospital"], address="서울", is_active=True,
+            is_24_hours=flag, verified_at=checked, business_hours=hours, **CENTER,
+        ))
+    db.flush()
+
+    for filters in (
+        {"only24Hours": True}, {"openNow": True}, {"only24Hours": True, "openNow": True},
+    ):
+        response = client.get("/api/hospitals", params=CENTER | filters)
+        assert response.status_code == 200
+        assert {row["name"] for row in response.json()} == {"24시간", "원문만 있음"}
+
+
 def test_places_and_hospitals_use_three_kilometer_radius(client, db):
     def hospital(latitude, longitude):
         return Place(

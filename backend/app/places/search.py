@@ -88,6 +88,9 @@ def _longitude_filter(latitude: float, longitude: float, angular_radius: float):
 
 def _open_at(place: Place, now: datetime) -> bool:
     hours = (place.business_hours or {}).get("hours")
+    # 시간표가 있으면 확인된 24시간 병원도 명시된 휴무·휴게시간을 따른다.
+    if hours is None:
+        return place.is_24_hours is True and place.verified_at is not None
     if not isinstance(hours, list):
         return False
     current = now.strftime("%H:%M")
