@@ -17,7 +17,7 @@
 
 연결: `users`, `pets`, `places` → `consults`. `places` → `vet_licenses`. `users`, `places` → `regular_vets`.
 
-`consult_sources`는 다른 표와 연결하지 않는다. 답변할 때 쓴 자료의 이름과 링크를 상담에 함께 남긴다.
+`consult_sources`는 검토한 사람(`users`)만 가리키고 상담과는 연결하지 않는다. 답변할 때 쓴 자료의 이름과 링크를 상담에 함께 남긴다.
 
 ## 정해야 할 것
 
