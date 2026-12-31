@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
+import { RoundCheckbox } from "@/components/RoundCheckbox";
 import type { DogProfile } from "@/entities/pet/types";
 import { usePlaceQuote } from "../hooks/usePlaceQuote";
-import { koreaToday, quoteSchedule, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
+import { koreaToday, optionLabel, quoteSchedule, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
 import { QuoteSummary } from "./QuoteSummary";
 import { ReservationReview } from "./ReservationReview";
 
@@ -12,6 +13,7 @@ export function QuoteForm({ place, services, pets }: {
 }) {
   const [petId, setPetId] = useState(pets[0].petId);
   const [serviceId, setServiceId] = useState(services[0].serviceId);
+  const [selected, setSelected] = useState<string[]>([]);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [checkOut, setCheckOut] = useState("");
@@ -21,6 +23,8 @@ export function QuoteForm({ place, services, pets }: {
   const { quote, pending, error, reset, submit } = usePlaceQuote(place.placeId);
   const service = services.find((item) => item.serviceId === serviceId) ?? services[0];
   const hotel = service.serviceType === "hotel";
+
+  const selectedOptions = selected.map((optionId) => ({ optionId }));
 
   function update(value: string, setter: (value: string) => void) {
     setter(value);
@@ -35,7 +39,7 @@ export function QuoteForm({ place, services, pets }: {
       setScheduleError(hotel ? "오늘부터 입실일을 고르고, 그보다 늦은 퇴실일을 선택해 주세요." : "현재보다 늦은 방문 날짜와 시간을 선택해 주세요.");
       return;
     }
-    void submit({ petId, serviceId: service.serviceId, ...schedule });
+    void submit({ petId, serviceId: service.serviceId, selectedOptions, ...schedule });
   }
 
   function openReview() {
@@ -50,7 +54,7 @@ export function QuoteForm({ place, services, pets }: {
 
   if (reviewSchedule && quote?.estimatedPrice != null) {
     return <ReservationReview place={place} petName={(pets.find((pet) => pet.petId === petId) ?? pets[0]).name}
-      serviceName={service.name} request={{ ...reviewSchedule, petId, serviceId: service.serviceId }}
+      serviceName={service.name} request={{ ...reviewSchedule, petId, selectedOptions, serviceId: service.serviceId }}
       quote={{ ...quote, estimatedPrice: quote.estimatedPrice }}
       onEdit={() => {
         setReviewSchedule(null);
@@ -71,13 +75,32 @@ export function QuoteForm({ place, services, pets }: {
       </label>
       <label className="grid gap-2 text-sm font-bold">
         미용 메뉴 또는 객실
-        <select className={field} value={service.serviceId} onChange={(e) => update(e.target.value, setServiceId)}>
+        <select className={field} value={service.serviceId} onChange={(e) => {
+          setSelected([]);
+          update(e.target.value, setServiceId);
+        }}>
           {services.map((item) => <option key={item.serviceId} value={item.serviceId}>
             {item.name} · {item.serviceType === "hotel" ? "1박" : "1회"} {won(item.price)}{item.weightPricing?.length ? "부터" : ""}
           </option>)}
         </select>
         {service.description && <span className="font-normal text-foreground-muted">{service.description}</span>}
       </label>
+      {!!service.extraOptions?.length && (
+        <fieldset className="grid gap-1">
+          <legend className="mb-2 text-sm font-bold">추가 옵션 (선택)</legend>
+          {service.extraOptions.map((option) => (
+            <label key={option.optionId} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-surface-muted px-3 py-2 text-sm">
+              <RoundCheckbox checked={selected.includes(option.optionId)} onChange={(event) => {
+                const checked = event.target.checked;
+                setSelected((ids) => checked ? [...ids, option.optionId] : ids.filter((id) => id !== option.optionId));
+                reset();
+              }} />
+              <span className="flex-1 font-semibold">{option.name}</span>
+              <span className="text-xs tabular-nums text-brand">{optionLabel(option)}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-bold">{hotel ? "숙박 일정" : "방문 일정"}</legend>
         <div className="grid grid-cols-2 gap-3">
