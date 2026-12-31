@@ -135,6 +135,7 @@ Systems Manager → **Parameter Store**에 넣습니다. 이름의 마지막 부
 | `/purrfect-fit/JWT_SECRET_KEY` | SecureString | `openssl rand -hex 32`로 만든 값 |
 | `/purrfect-fit/DOMAIN` | String | `https://`를 뺀 사이트 주소. 도메인의 A 레코드는 고정 IP로 둡니다 |
 | `/purrfect-fit/IMAGE_BASE_URL` | String | (선택) CloudFront 주소. 넣기 전에는 상품 사진이 안 보입니다 |
+| `/purrfect-fit/ADMIN_USER_IDS` | String | (선택) 신고를 확인할 관리자의 회원 번호. `["회원번호1","회원번호2"]`. 없으면 아무도 관리자 화면에 못 들어갑니다 |
 | `/purrfect-fit/OPENAI_API_KEY` 등 | SecureString | (선택) AI 기능 값. 이름은 `backend/.env.example` |
 
 값을 바꾸면 다음 배포 때 반영됩니다. 바로 반영하려면 Actions → `deploy` → **Run workflow**(dev)를 누릅니다.
