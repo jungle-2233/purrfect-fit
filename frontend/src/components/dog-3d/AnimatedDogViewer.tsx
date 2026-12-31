@@ -44,10 +44,10 @@ export type Stage = {
   setStill(on: boolean): void;
   lend(there: HTMLElement, productId: string): void;
   comeHome(): void;
-  enterField(there: HTMLElement): Promise<boolean>;
+  enterField(there: HTMLElement, options?: { toys?: boolean }): Promise<boolean>;
   leaveField(): void;
   comeBack(): Promise<void>;
-  showToys(on: boolean): void;
+  letPet(on: boolean): void;
   enter(picture: string, turn: number): Promise<void>;
   cheer(): void;
   react(name: DogReaction): void;

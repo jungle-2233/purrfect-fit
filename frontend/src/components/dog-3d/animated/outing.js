@@ -9,6 +9,7 @@ const BEHIND = 2.5; // 강아지에서 카메라까지
 const ABOVE = 0.78; // 카메라 높이
 const LOOK = 0.3; // 바라보는 높이. 낮출수록 하늘이 많이 보인다
 const FOLLOW = 3.2; // 강아지를 따라가는 빠르기
+const EDGE = 0.97; // 화면의 끝(1)에 이만큼 다가가면 안 보이는 것으로 친다
 // 돌아가는 시간표(초)
 const HOME = 1.15; // 카메라가 원래 자리로 가는 시간
 const LAY = [0, 0.34]; // 풀이 눕는 동안
@@ -16,15 +17,24 @@ const CLEAR = [0.3, 0.85]; // 들판이 걷히는 동안
 const PLATE = [0.34, 0.8]; // 받침이 나타나는 동안
 const LATEST = 2; // 아무리 늦어도 이만큼 뒤에는 끝낸다
 
-/** @param {{ scene, camera, dog, play, field: typeof import("./field.js").createField }} parts */
-export function createOuting({ scene, camera, dog, play, field }) {
+/** @param {{ scene, camera, dog, play, field: typeof import("./field.js").createField, games?: typeof import("./games.js").createGames }} parts games를 주면 장난감도 놓인다 */
+export function createOuting({ scene, camera, dog, play, field, games }) {
   const land = field(scene);
   const lens = camera.fov;
   const at = new THREE.Vector3();
   const { motion } = dog;
   camera.fov = LENS;
   land.group.visible = true;
-  play.roam(true, land.mark);
+  const point = new THREE.Vector3();
+  const fun = games?.({
+    scene, motion: () => motion, go: play.go, axes: play.axes, mouth: play.mouth, onBone: play.onBone, onHearts: play.heart,
+    halfWide: (p) => -point.copy(p).applyMatrix4(camera.matrixWorldInverse).z / camera.projectionMatrix.elements[0],
+    isSeen(p) {
+      point.copy(p).project(camera);
+      return point.z < 1 && Math.abs(point.x) < EDGE && Math.abs(point.y) < EDGE;
+    },
+  });
+  play.roam(true, land.mark, fun);
   at.set(motion.at.x * 0.4, 0, motion.at.z);
   let homing = null; // 돌아가는 동안 { t, k(카메라가 옮겨 간 정도), from(떠날 때의 카메라), view(원래 카메라), onEnd, isDone }
   const veil = new THREE.Scene().add(new THREE.Mesh( // 들판을 옅게 만드는 막. 그려진 것의 색과 불투명도를 함께 줄인다
@@ -99,23 +109,26 @@ export function createOuting({ scene, camera, dog, play, field }) {
       drawFloor(step(...PLATE, homing.t), motion.at);
       renderer.clearDepth();
       land.group.visible = false;
+      if (fun) fun.toys.visible = false;
       renderer.render(scene, camera);
       land.group.visible = !isClear;
+      if (fun) fun.toys.visible = !isClear;
     },
     update(seconds) {
       if (homing) return moveHome(seconds);
       const unit = motion.scale;
       const ease = 1 - Math.exp(-seconds * FOLLOW);
-      at.x += (motion.at.x - at.x) * ease;
-      at.z += (motion.at.z - at.z) * ease;
+      const goal = fun ? fun.focus(point) : motion.at;
+      at.x += (goal.x - at.x) * ease;
+      at.z += (goal.z - at.z) * ease;
       camera.position.set(at.x, ABOVE * unit, at.z + BEHIND * unit);
       camera.lookAt(at.x, LOOK * unit, at.z);
       camera.updateMatrixWorld();
-      land.update(seconds, camera, motion.at, unit);
+      land.update(seconds, camera, motion.at, unit, fun?.spots);
     },
     dispose() {
       play.roam(false);
-      if (homing) play.bringToys();
+      fun?.dispose();
       land.dispose();
       sheet.geometry.dispose();
       sheet.material.dispose();

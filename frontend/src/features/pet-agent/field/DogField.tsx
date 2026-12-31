@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 
 /**
- * 뛰어다니기: 화면 가득 푸른 들판을 펼치고, 나와 있던 강아지를 데려와 누른 곳으로 달리게 한다.
+ * 뛰어다니기: 화면 가득 푸른 들판을 펼치고, 나와 있던 강아지를 데려와 누른 곳으로 달리게 한다. 강아지 옆에 놓인 공은 던지고 터그 줄은 당기며 논다.
  * 이 컴포넌트가 있는 동안 상품과 대화 칸을 반투명하게 하고 누르지 못하게 하는 일은 부르는 쪽이 한다.
  * onStep("open") = 들판이 펼쳐지기 시작할 때, "leaving" = 돌아가기를 눌러 걷히기 시작할 때, "closed" = 강아지가 받침 위로 다 돌아왔을 때
  */
@@ -24,7 +24,7 @@ export function DogField({ onStep }: { onStep: (step: "open" | "leaving" | "clos
   useLayoutEffect(() => {
     if (!home) return;
     let stopped = false;
-    home.enterField(box.current!).then(
+    home.enterField(box.current!, { toys: true }).then(
       (isOut) => {
         if (!isOut) return;
         setStep("open");
