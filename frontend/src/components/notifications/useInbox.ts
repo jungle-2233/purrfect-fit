@@ -78,6 +78,7 @@ export function useInbox(enabled: boolean) {
         window.dispatchEvent(new CustomEvent(NOTICE_OPENED, { detail: href }));
       }
       router.push(href);
+      window.dispatchEvent(new Event(NOTICE_OPENED));
     }
   }
 

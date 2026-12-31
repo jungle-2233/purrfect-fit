@@ -7,7 +7,7 @@ from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
 from app.users.service import CurrentUserId
 from app.walks import service
-from app.walks.schemas import JoinInput, OpenInput, TemperInput, WalkState
+from app.walks.schemas import JoinInput, NoticeInput, OpenInput, TemperInput, WalkState
 
 
 def no_store(response: Response) -> None:
@@ -54,3 +54,11 @@ def leave(walk_id: UUID, db: DbSession, user_id: CurrentUserId) -> WalkState:
 def cancel(walk_id: UUID, db: DbSession, user_id: CurrentUserId) -> WalkState:
     """모임장이 모임을 취소한다."""
     return service.cancel(db, user_id, walk_id)
+
+
+@router.post("/{walk_id}/notices")
+def send_notice(
+    walk_id: UUID, data: NoticeInput, db: DbSession, user_id: CurrentUserId
+) -> WalkState:
+    """모임장이 참가자에게 공지한다."""
+    return service.send_notice(db, user_id, walk_id, data)

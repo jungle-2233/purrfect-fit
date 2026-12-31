@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/** 글의 ⋯ 메뉴. Esc를 누르거나 바깥을 누르면 닫힌다. */
-export function PostMenu({ petName, onReport }: { petName: string; onReport: () => void }) {
+/** 글의 ⋯ 메뉴. 내 글이면 삭제, 남의 글이면 신고가 들어간다. Esc를 누르거나 바깥을 누르면 닫힌다. */
+export function PostMenu({ petName, label, onPick }: { petName: string; label: string; onPick: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
 
@@ -33,9 +33,9 @@ export function PostMenu({ petName, onReport }: { petName: string; onReport: () 
       </button>
       {isOpen && (
         <div className="shadow-pawfit absolute top-full right-0 z-10 w-36 rounded-2xl border border-surface-border bg-white p-1.5">
-          <button type="button" onClick={() => { setIsOpen(false); onReport(); }}
+          <button type="button" onClick={() => { setIsOpen(false); onPick(); }}
             className="min-h-11 w-full cursor-pointer rounded-lg px-3 text-left text-[15px] font-medium hover:bg-surface-muted">
-            신고하기
+            {label}
           </button>
         </div>
       )}

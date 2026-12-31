@@ -22,7 +22,7 @@ import { useDebut } from "../play/useDebut";
 import { useDogReactions } from "../play/useDogReactions";
 import { TryOnBar } from "../try-on/TryOnBar";
 import type { useTryOn } from "../try-on/useTryOn";
-import { DogActions, Pill } from "./DogActions";
+import { Pill } from "./Pill";
 
 // 이름은 화면 위쪽에 나오므로 등록한 강아지는 이름 없이 적는다.
 const MY_DOG_TEXT = { label: "내 강아지 미리보기", loading: "강아지를 불러오는 중이에요" };
@@ -35,7 +35,7 @@ interface PetStageProps {
   size: DogSize;
   /** 강아지가 있는 칸. 옷을 입힐 때 화면 안으로 스크롤하는 데 쓴다. */
   stageRef: RefObject<HTMLDivElement | null>;
-  /** 동작 버튼을 강아지 위쪽에 놓을지. 기본은 아래쪽 */
+  /** 미용과 털 길이 버튼을 강아지 위쪽에 놓을지. 기본은 아래쪽 */
   actionsOnTop?: boolean;
   /** 개발용 강아지·옷 고르는 칸을 보여 줄지. 배포된 사이트에서는 늘 숨긴다. */
   showTestPickers?: boolean;
@@ -45,10 +45,9 @@ interface PetStageProps {
   showTryOnBar?: boolean;
   /** 사진으로 3D를 만들기를 기다리기 시작하거나 끝났을 때 */
   onMakingChange?: (isMaking: boolean) => void;
-  /** 강아지 동작을 이 칸 밖에서도 시키려면 넘긴다. 없으면 이 칸의 동작 버튼만 쓴다. */
-  actionState?: [DogAction | null, (action: DogAction | null) => void];
-  /** 들판에서 뛰어다니기를 눌렀을 때. 없으면 버튼이 나오지 않는다. */
-  onRoam?: () => void;
+  /** 강아지에게 시킬 동작. 끝나면 onActionChange(null)로 알린다. */
+  action?: DogAction | null;
+  onActionChange?: (action: DogAction | null) => void;
   /** 미용해 볼 수 있는 화면이면 넘긴다. */
   groom?: ReturnType<typeof useGroom>;
   /** 미용 칸을 여닫는 버튼을 보여 줄지 */
@@ -57,16 +56,14 @@ interface PetStageProps {
   isCompact?: boolean;
 }
 
-/** 드래그로 돌려 보는 움직이는 3D 강아지와 동작 버튼. */
+/** 드래그로 돌려 보는 움직이는 3D 강아지와 미용·털 길이 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, actionState, onRoam,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, action, onActionChange,
   groom, showGroomButton = false, isCompact = false,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
-  const ownAction = useState<DogAction | null>(null);
-  const [action, setAction] = actionState ?? ownAction;
   const [strands, setStrands] = useState(0);
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
@@ -112,7 +109,7 @@ export function PetStage({
                 loadingMessage={text.loading}
                 still={still}
                 action={action}
-                onActionChange={setAction}
+                onActionChange={onActionChange}
                 onReadyChange={setReady}
                 onStrandsChange={setStrands}
                 onUsualSize={breedTest.onUsualSize}
@@ -140,7 +137,6 @@ export function PetStage({
                 // 위쪽에는 MyDogNotice가 먼저 있어 그 아래에 놓는다
                 !actionsOnTop ? "bottom-[8px]" : isMine && (myDog.isMakingCustom || myDog.failure || myDog.isSimilar) ? "top-[44px]" : "top-[4px] lg:top-[10%]"
               }`}>
-                {!still && <DogActions action={action} setAction={setAction} onRoam={onRoam} />}
                 {groom && showGroomButton && <Pill label="미용해 보기" isOn={groom.isOpen} onPress={groom.toggle} />}
                 {coat && <CoatPicker coat={coat} onPick={(length) => void myDog.changeCoat(length)} />}
               </div>

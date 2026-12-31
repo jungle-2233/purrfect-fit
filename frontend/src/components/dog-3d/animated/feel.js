@@ -9,17 +9,20 @@ export const touchUniforms = () => ({
   uTouch: { value: Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0)) }, uInto: { value: Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 1)) },
   uRub: { value: Array.from({ length: SPOTS }, () => new THREE.Vector3()) }, uHeld: { value: 0 },
   uEyes: { value: [0, 1].map(() => new THREE.Vector4(0, 0, 0, 0)) }, // 지금 두 눈의 자리와 반지름. 눈 둘레를 누르면 눈알이 튀어나와 보이므로 그 둘레는 누르지 않는다
+  uMaw: { value: [0, 1].map(() => new THREE.Vector4(0, 0, 0, 0)) }, // 지금 혀뿌리와 아래턱 앞 끝의 자리, 혀의 크기. 턱을 누르면 혀가 턱을 뚫고 나오므로 혀를 감싼 살은 누르지 않는다
 });
 
 // sunk = 살과 옷이 눌리는 거리(옷에도 쓴다. clothes/cloth-shader.js), brushed = 털 한 올이 살 쪽으로 눕고 손이 가는 쪽으로 쓸리는 것.
 // 짧은 털도 움푹 들어간 살에 묻혀 맨살이 드러나지 않게 살짝 띄운다
 export const TOUCH_GLSL = /* glsl */ `
-uniform vec4 uTouch[${SPOTS}], uInto[${SPOTS}]; uniform vec3 uRub[${SPOTS}]; uniform float uHeld; uniform vec4 uEyes[2];
+uniform vec4 uTouch[${SPOTS}], uInto[${SPOTS}]; uniform vec3 uRub[${SPOTS}]; uniform float uHeld; uniform vec4 uEyes[2], uMaw[2];
 float near(int i, vec3 p) { vec3 d = p - uTouch[i].xyz; float k = exp(-dot(d, d) / (uInto[i].w * uInto[i].w)) * uTouch[i].w; for (int e = 0; e < 2; e++) k *= smoothstep(1.3, 3.2, distance(p, uEyes[e].xyz) / max(uEyes[e].w, 1e-5)); return k; }
+// 혀에서 떨어진 만큼 0~1
+float offTongue(vec3 p) { vec3 a = uMaw[0].xyz, way = uMaw[1].xyz - a, to = p - a; return smoothstep(.018, .045, length(to - way * clamp(dot(to, way) / max(dot(way, way), 1e-8), 0., 1.)) / max(uMaw[0].w, 1e-5)); }
 vec3 sunk(vec3 p) {
   if (uHeld <= 0.) return p; vec3 to = vec3(0.);
   for (int i = 0; i < ${SPOTS}; i++) if (uTouch[i].w > 0.) { float k = near(i, p); to += (uInto[i].xyz * .36 + uRub[i] * .16) * uInto[i].w * k; }
-  return p + to;
+  return p + to * offTongue(p);
 }
 // 눌린 옷의 겉면이 기우는 쪽
 vec3 dent(vec3 p) { vec3 s = vec3(0.); if (uHeld > 0.) for (int i = 0; i < ${SPOTS}; i++) if (uTouch[i].w > 0.) { vec3 away = p - uTouch[i].xyz; away -= uInto[i].xyz * dot(away, uInto[i].xyz); s -= away / uInto[i].w * near(i, p) * 1.1; } return s; }
