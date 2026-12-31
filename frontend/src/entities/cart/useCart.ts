@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { SaleItem, VerifiedOrder } from "./cart";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { checkoutCart, itemCount, readLines, saveCartAction } from "./cart";
+import { checkoutCart, itemCount, readApprovalIds, readLines, saveCartAction } from "./cart";
 import { withCartLock } from "./guestCart";
 import type { CartAction, CartLine, CartReplacement } from "./types";
 
@@ -22,7 +22,7 @@ function snapshot(key: string) {
   try {
     return localStorage.getItem(key);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -32,6 +32,7 @@ export function useCart() {
   const key = `pawfit-cart-v2:${session?.userId ?? "guest"}`;
   const raw = useSyncExternalStore(subscribe, () => snapshot(key), () => undefined);
   const lines = useMemo(() => readLines(raw ?? null), [raw]);
+  const approvalIds = useMemo(() => waiting ? null : readApprovalIds(raw), [raw, waiting]);
   const [error, setError] = useState("");
 
   function commit(action: CartAction | CartReplacement, products: SaleItem[]) {
@@ -71,5 +72,5 @@ export function useCart() {
     return order;
   }
 
-  return { lines, count: itemCount(lines), dispatch, replaceSoldOut, completeCheckout, error, ready: !waiting && raw !== undefined };
+  return { lines, approvalIds, count: itemCount(lines), dispatch, replaceSoldOut, completeCheckout, error, ready: !waiting && raw !== undefined };
 }
