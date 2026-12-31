@@ -3,6 +3,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { CartLink } from "./CartLink";
+import { CommunityLink } from "./CommunityLink";
 import { StoreIcon } from "./icons";
 import { Logo } from "./Logo";
 import { MyMenu } from "./MyMenu";
@@ -38,6 +39,7 @@ export function ShopHeader({ query = "", isText = false }) {
 
         <nav aria-label="내 메뉴" className="ml-auto flex shrink-0 items-center gap-3 text-[13px] font-bold text-foreground lg:gap-5">
           <PetMenu />
+          <CommunityLink />
           <PenpalLink />
           <NotificationMenu />
           <MyMenu />
@@ -55,9 +57,10 @@ function TextHeader() {
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-6 xl:px-[120px]">
         <Logo isCompact />
         <nav aria-label="내 메뉴" className="flex items-center text-[15px] font-semibold whitespace-nowrap text-foreground md:gap-1">
-          <Link href="/shop" aria-label="쇼핑몰로 가기" title="쇼핑몰로 가기" className="grid size-11 place-items-center rounded-full hover:bg-white/60">
+          <Link href="/shop" aria-label="쇼핑몰로 가기" title="쇼핑몰로 가기" className="grid h-11 w-9 place-items-center rounded-full hover:bg-white/60 md:w-11">
             <StoreIcon className="size-[22px] text-brand" />
           </Link>
+          <CommunityLink isText />
           <PenpalLink isText />
           <NotificationMenu isText />
           <MyMenu isText />

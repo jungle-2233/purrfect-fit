@@ -44,6 +44,14 @@ export function MailIcon({ className }: Props) {
   );
 }
 
+export function ChatIcon({ className }: Props) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
+      <path d="M5 4.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L8 20.5v-4H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM8 10.5h.01M12 10.5h.01M16 10.5h.01" />
+    </svg>
+  );
+}
+
 export function BoxIcon({ className }: Props) {
   return (
     <svg viewBox="0 0 24 24" className={className} strokeWidth="2" {...line}>
