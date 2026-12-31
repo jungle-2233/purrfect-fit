@@ -11,6 +11,7 @@ from app.codes.ingredients import find_ingredient_codes
 from app.codes.models import CommonCode
 from app.core import storage
 from app.core.images import Image
+from app.penpals.matching import needs_photo
 from app.pets.models import Pet, PetAllergy, PetImage
 from app.pets.schemas import Allergy, Angle, PetCreate, PetImageRead, PetRead, PetUpdate
 from app.products.ingredients import normalize_name
@@ -82,6 +83,11 @@ def delete_image(db: Session, user_id: UUID, pet_id: UUID, angle: Angle) -> None
     rows = _images(db, pet_id, angle)
     if not rows:
         raise HTTPException(404, "사진을 찾을 수 없습니다.")
+    other = select(PetImage.id).where(PetImage.pet_id == pet_id, PetImage.angle != angle)
+    if db.scalar(other.limit(1)) is None and needs_photo(db, user_id, pet_id):
+        raise HTTPException(
+            409, "개개팅에 쓰는 사진이라 지울 수 없어요. 다른 사진으로 바꿔 주세요."
+        )
     keys = [row.s3_key for row in rows]
     for row in rows:
         db.delete(row)

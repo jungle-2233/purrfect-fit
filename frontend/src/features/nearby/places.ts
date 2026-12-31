@@ -13,20 +13,36 @@ export type Point = { latitude: number; longitude: number };
 
 export type SearchCenter = Point & { label: string };
 
-export type Place = Point & {
+export type PlaceInfo = Point & {
   placeId: string;
   name: string;
   address: string;
   phone: string | null;
   categories: Exclude<Category, "all">[];
-  distanceMeters: number;
 };
+
+export type Place = PlaceInfo & {
+  distanceMeters: number;
+  is24Hours: boolean | null;
+  hoursNote: string | null;
+};
+
+export function nearbyPath({ latitude, longitude }: Point, category: Category, only24Hours = false, openNow = false) {
+  const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
+  if (category === "hospital") {
+    if (only24Hours) query.set("only24Hours", "true");
+    if (openNow) query.set("openNow", "true");
+    return "/api/hospitals?" + query;
+  }
+  if (category !== "all") query.set("category", category);
+  return "/api/places?" + query;
+}
 
 export function distanceLabel(meters: number) {
   return meters < 1000 ? meters + "m" : (meters / 1000).toFixed(1) + "km";
 }
 
-export function mapLink(place: Place) {
+export function mapLink(place: PlaceInfo) {
   return "https://map.kakao.com/link/to/" + encodeURIComponent(place.name) +
     "," + place.latitude + "," + place.longitude;
 }
