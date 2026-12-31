@@ -2,6 +2,9 @@
 
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from threading import Lock
+from time import sleep
+from uuid import uuid4
 
 import pytest
 from anyio.from_thread import start_blocking_portal
@@ -9,10 +12,13 @@ from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from test_walk_api import Walker, later, move
 
+from app.auth.security import decode_access_token
+from app.auth.service import revoke_all_user_sessions
 from app.core.storage import image_url
 from app.penpals.models import UserBlock
 from app.pet_models.models import PetModel
 from app.pet_models.photo_key import photo_key_of
+from app.users.models import AuthSession
 from app.walks import live
 
 STEP = {"type": "move", "x": 1.5, "z": -2.0, "yaw": 0.5, "fast": True}
@@ -20,29 +26,48 @@ STEP = {"type": "move", "x": 1.5, "z": -2.0, "yaw": 0.5, "fast": True}
 
 @pytest.fixture(autouse=True)
 def same_db(db, monkeypatch):
-    """실시간 연결도 되돌릴 수 있는 테스트 DB를 쓰게 한다."""
+    """실시간 연결도 되돌릴 수 있는 테스트 DB를 쓰게 한다.
+
+    돌려주는 자물쇠를 잡고 있는 동안에는 실시간 연결이 DB를 쓰지 않고 기다린다.
+    """
+    using = Lock()
 
     @contextmanager
     def session(_engine):
-        db.expire_all()
-        yield db
+        with using:
+            db.expire_all()
+            yield db
 
     monkeypatch.setattr(live, "Session", session)
     # 진짜 서버처럼 모든 연결을 한 이벤트 루프에서 돌린다. 따로 돌면 서로 소식이 안 간다
     with start_blocking_portal() as portal:
         monkeypatch.setattr(TestClient, "portal", portal)
-        yield
+        yield using
     assert live.rooms == {}  # 모두 나가면 방을 지운다
+
+
+def signed_in(db, name):
+    """들판은 로그인 기록까지 확인하므로 기록이 있는 로그인을 만든다."""
+    walker = Walker(db, name)
+    claims = decode_access_token(walker.http.headers["Authorization"].removeprefix("Bearer "))
+    db.add(
+        AuthSession(
+            user_id=claims.user_id, family_id=claims.family_id, token_hash=uuid4().hex,
+            expires_at=later(hours=1),
+        )
+    )  # fmt: skip
+    db.commit()
+    return walker
 
 
 @pytest.fixture
 def host(db, client):
-    return Walker(db, "보리")
+    return signed_in(db, "보리")
 
 
 @pytest.fixture
 def guest(db, client):
-    return Walker(db, "콩이")
+    return signed_in(db, "콩이")
 
 
 @pytest.fixture
@@ -129,16 +154,17 @@ def test_talking_too_fast_is_refused(host, walk_id, monkeypatch):
     assert kinds == ["said"] * 5 + ["refused"] * 2
 
 
-def test_blocked_members_do_not_hear_each_other(db, host, guest, walk_id):
-    third = Walker(db, "초코")
+def test_blocked_members_do_not_hear_each_other(db, host, guest, walk_id, same_db):
+    third = signed_in(db, "초코")
     third.join(walk_id)
-    db.add(UserBlock(blocker_user_id=guest.user_id, blocked_user_id=host.user_id))
-    db.commit()
     with (
         inside(host, walk_id) as one,
         inside(guest, walk_id) as two,
         inside(third, walk_id) as three,
     ):
+        with same_db:  # 들어온 뒤에 차단해도 다음 채팅부터 안 간다
+            db.add(UserBlock(blocker_user_id=guest.user_id, blocked_user_id=host.user_id))
+            db.commit()
         one.send_json({"type": "say", "text": "안녕"})
         assert three.receive_json()["text"] == "안녕"
         two.send_json({"type": "say", "text": "반가워요"})
@@ -165,7 +191,7 @@ def test_second_window_replaces_the_first(host, guest, walk_id):
 
 
 def test_only_members_of_an_open_walk_can_enter(db, host, guest, walk_id):
-    stranger = Walker(db, "초코")
+    stranger = signed_in(db, "초코")
     with enter(stranger, walk_id) as socket:
         assert closed_with(socket) == live.NOT_MEMBER
     stranger.http.headers.pop("Authorization")
@@ -179,11 +205,34 @@ def test_only_members_of_an_open_walk_can_enter(db, host, guest, walk_id):
         assert closed_with(socket) == live.NOT_MEMBER
 
 
-def test_member_who_left_cannot_talk(host, guest, walk_id):
-    with inside(guest, walk_id) as socket:
+def test_member_who_left_cannot_talk_or_hear(host, guest, walk_id):
+    with inside(host, walk_id) as friend, inside(guest, walk_id) as socket:
         assert guest.leave(walk_id).status_code == 200
+        friend.send_json({"type": "say", "text": "우리끼리 얘기"})
+        assert [friend.receive_json()["type"] for _ in range(2)] == ["came", "said"]
         socket.send_json({"type": "say", "text": "아직 있어요"})
-        assert closed_with(socket) == live.NOT_MEMBER
+        with pytest.raises(WebSocketDisconnect) as closed:
+            pytest.fail(f"나간 사람에게 보냄: {socket.receive_json()}")
+        assert closed.value.code == live.NOT_MEMBER
+
+
+@pytest.mark.parametrize("why", ["left", "cancelled", "ended", "signed_out"])
+def test_silent_connection_is_closed(db, host, guest, walk_id, same_db, monkeypatch, why):
+    end = {
+        "left": lambda: guest.leave(walk_id),
+        "cancelled": lambda: host.cancel(walk_id),
+        "ended": lambda: move(db, walk_id, starts_at=later(hours=-3)),
+        "signed_out": lambda: revoke_all_user_sessions(db, guest.user_id),
+    }[why]
+    monkeypatch.setattr(live, "CHECK_EVERY", 0.01)
+    with inside(host, walk_id) as friend, inside(guest, walk_id) as silent:
+        sleep(0.1)  # 참가자이면 여러 번 확인해도 가만히 있을 수 있다
+        friend.send_json({"type": "say", "text": "안녕"})
+        assert silent.receive_json()["text"] == "안녕"
+        with same_db:
+            end()
+        code = live.LOGIN_NEEDED if why == "signed_out" else live.NOT_MEMBER
+        assert closed_with(silent) == code  # guest는 끝까지 아무것도 보내지 않았다
 
 
 def test_custom_model_is_only_for_open_confirmed_walks(db, host, guest):

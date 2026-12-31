@@ -17,7 +17,12 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import ensure_allowed_origin, get_current_claims
+from app.auth.dependencies import (
+    ensure_allowed_origin,
+    get_current_claims,
+    get_current_user_strict,
+)
+from app.auth.security import AccessTokenClaims
 from app.core.db import engine
 from app.walks.schemas import LiveInput, Say, Step
 from app.walks.service import Seat, find_seat
@@ -28,7 +33,7 @@ NOT_MEMBER = 4404  # 모임이 끝났거나, 취소됐거나, 참가자가 아�
 OPENED_ELSEWHERE = 4409  # 같은 사람이 다른 창에서 열었다
 TOO_SLOW = 1013
 
-CHECK_EVERY = 60  # 참가가 그대로인지 다시 확인하는 간격(초). 채팅은 보낼 때마다 확인한다
+CHECK_EVERY = 60  # 로그인과 참가가 그대로인지 다시 확인하는 간격(초). 채팅은 보낼 때마다 확인한다
 MAX_WAITING = 200  # 못 보내고 쌓인 말이 이보다 많으면 끊는다. 5마리가 다 뛰어도 5초치다
 MAX_CHARS = 1000
 
@@ -66,7 +71,6 @@ class Visitor:
     """들판에 들어와 있는 참가자의 연결 하나."""
 
     seat: Seat
-    checked_at: float = field(default_factory=monotonic)
     step: dict[str, Any] | None = None  # 마지막으로 알려 준 자리
     # 보낼 말. 숫자는 그 번호로 연결을 닫으라는 뜻이다
     outbox: asyncio.Queue[dict[str, Any] | int] = field(default_factory=asyncio.Queue)
@@ -112,10 +116,10 @@ class Room:
             self.tell_others(me, {"type": "left", "memberId": str(me)})
 
     def tell_others(
-        self, me: UUID, message: dict[str, Any], *, hidden_from: Collection[UUID] = ()
+        self, me: UUID, message: dict[str, Any], *, only: Collection[UUID] | None = None
     ) -> None:
         for member_id, visitor in self.visitors.items():
-            if member_id != me and member_id not in hidden_from:
+            if member_id != me and (only is None or member_id in only):
                 visitor.tell(message)
 
 
@@ -131,13 +135,13 @@ async def live(socket: WebSocket, walk_id: UUID) -> None:
         return
     await socket.accept()  # 받은 뒤에 닫아야 화면이 닫은 번호를 읽는다
     try:
-        user_id = get_current_claims(socket).user_id
+        claims = get_current_claims(socket)
     except HTTPException:
         await socket.close(LOGIN_NEEDED)
         return
-    seat = await asyncio.to_thread(_load_seat, user_id, walk_id)
-    if seat is None:
-        await socket.close(NOT_MEMBER)
+    seat = await asyncio.to_thread(_load_seat, claims, walk_id)
+    if isinstance(seat, int):
+        await socket.close(seat)
         return
 
     visitor = Visitor(seat)
@@ -145,7 +149,7 @@ async def live(socket: WebSocket, walk_id: UUID) -> None:
     room.enter(visitor)
     sending = asyncio.create_task(_send(socket, visitor))
     try:
-        await _listen(socket, visitor, room, user_id, walk_id)
+        await _listen(socket, visitor, room, claims, walk_id)
     finally:
         room.leave(visitor)
         if not room.visitors and rooms.get(walk_id) is room:
@@ -155,9 +159,14 @@ async def live(socket: WebSocket, walk_id: UUID) -> None:
             await sending
 
 
-def _load_seat(user_id: UUID, walk_id: UUID) -> Seat | None:
+def _load_seat(claims: AccessTokenClaims, walk_id: UUID) -> Seat | int:
+    """들판에 있어도 되면 자리를, 안 되면 닫을 번호를 준다."""
     with Session(engine) as db:
-        return find_seat(db, user_id, walk_id)
+        try:
+            get_current_user_strict(db, claims)  # 로그아웃했으면 토큰이 남아 있어도 안 된다
+        except HTTPException:
+            return LOGIN_NEEDED
+        return find_seat(db, claims.user_id, walk_id) or NOT_MEMBER
 
 
 async def _send(socket: WebSocket, visitor: Visitor) -> None:
@@ -172,29 +181,45 @@ async def _send(socket: WebSocket, visitor: Visitor) -> None:
 
 
 async def _listen(
-    socket: WebSocket, visitor: Visitor, room: Room, user_id: UUID, walk_id: UUID
+    socket: WebSocket, visitor: Visitor, room: Room, claims: AccessTokenClaims, walk_id: UUID
 ) -> None:
+    now = asyncio.get_running_loop().time
+    check_at = now() + CHECK_EVERY
     with suppress(WebSocketDisconnect):
         while True:
-            text = await socket.receive_text()
-            if len(text) > MAX_CHARS:
-                continue
-            try:
-                said = _incoming.validate_json(text)
-            except ValidationError:
-                continue  # 화면이 새 버전일 수 있으므로 모르는 말은 넘긴다
-            if isinstance(said, Step) and not visitor.moves.take():
-                continue
-            if isinstance(said, Say) and not visitor.words.take():
-                visitor.tell({"type": "refused", "reason": "too_fast"})
-                continue
-            if isinstance(said, Say) or monotonic() - visitor.checked_at > CHECK_EVERY:
-                seat = await asyncio.to_thread(_load_seat, user_id, walk_id)
-                if seat is None or seat.member_id != visitor.seat.member_id:
-                    visitor.tell(NOT_MEMBER)
+            said = None
+            with suppress(TimeoutError):
+                async with asyncio.timeout_at(check_at):  # 아무것도 안 보내는 사람도 확인한다
+                    said = await _hear(socket, visitor)
+            if said is None or isinstance(said, Say):
+                seat = await asyncio.to_thread(_load_seat, claims, walk_id)
+                if isinstance(seat, Seat) and seat.member_id != visitor.seat.member_id:
+                    seat = NOT_MEMBER  # 취소하고 다시 신청했다
+                if isinstance(seat, int):
+                    visitor.tell(seat)
                     return await _wait_close(socket)
-                visitor.seat, visitor.checked_at = seat, monotonic()
-            _pass_on(room, visitor, said)
+                visitor.seat, check_at = seat, now() + CHECK_EVERY
+            if said:
+                _pass_on(room, visitor, said)
+
+
+async def _hear(socket: WebSocket, visitor: Visitor) -> Step | Say:
+    """전해도 되는 말이 올 때까지 기다린다."""
+    while True:
+        text = await socket.receive_text()
+        if len(text) > MAX_CHARS:
+            continue
+        try:
+            said = _incoming.validate_json(text)
+        except ValidationError:
+            continue  # 화면이 새 버전일 수 있으므로 모르는 말은 넘긴다
+        if isinstance(said, Step):
+            if visitor.moves.take():
+                return said
+        elif visitor.words.take():
+            return said
+        else:
+            visitor.tell({"type": "refused", "reason": "too_fast"})
 
 
 def _pass_on(room: Room, visitor: Visitor, said: Step | Say) -> None:
@@ -205,7 +230,7 @@ def _pass_on(room: Room, visitor: Visitor, said: Step | Say) -> None:
         return
     message = {"type": "said", "memberId": str(me), "text": " ".join(said.text.split())}
     visitor.tell(message)  # 보낸 사람은 이것이 돌아와야 말풍선을 띄운다
-    room.tell_others(me, message, hidden_from=visitor.seat.blocked)
+    room.tell_others(me, message, only=visitor.seat.listeners)
 
 
 async def _wait_close(socket: WebSocket) -> None:

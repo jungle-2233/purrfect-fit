@@ -212,7 +212,7 @@ class Seat:
     """들판에 들어갈 수 있는 참가자."""
 
     member_id: UUID
-    blocked: frozenset[UUID]  # 나를 차단했거나 내가 차단한 참가자. 서로의 채팅을 보내지 않는다
+    listeners: frozenset[UUID]  # 내 채팅을 받을 참가자. 서로 차단한 사이면 뺀다
 
 
 def find_seat(db: Session, user_id: UUID, walk_id: UUID) -> Seat | None:
@@ -223,12 +223,16 @@ def find_seat(db: Session, user_id: UUID, walk_id: UUID) -> Seat | None:
     member = _find_member(db, walk_id, user_id)
     if member is None:
         return None
-    blocked = db.scalars(
+    listeners = db.scalars(
         select(WalkMember.id)
-        .join(UserBlock, _is_block_between(user_id, WalkMember.user_id))
-        .where(WalkMember.walk_id == walk_id)
+        .outerjoin(UserBlock, _is_block_between(user_id, WalkMember.user_id))
+        .where(
+            WalkMember.walk_id == walk_id,
+            WalkMember.cancelled_at.is_(None),
+            UserBlock.blocker_user_id.is_(None),
+        )
     )
-    return Seat(member_id=member.id, blocked=frozenset(blocked))
+    return Seat(member_id=member.id, listeners=frozenset(listeners))
 
 
 def _is_open(walk: Walk) -> bool:
