@@ -50,7 +50,10 @@ class UserRequirements(BaseModel):
     confirm_override: bool = False
     other_pet: bool = False
     prefer_cheaper: bool = False
-    category: str | None = Field(default=None, description="명시한 상품군의 categories 코드.")
+    category: str | None = Field(
+        default=None,
+        description="상품군 전체를 요청하거나 그 범위로 명시한 경우만 categories 코드.",
+    )
     pet_name: str | None = Field(default=None, description="이름으로 지정한 대상 반려견.")
     replace_ingredients: bool = Field(
         default=False,
@@ -81,7 +84,10 @@ class SearchRequest(UserRequirements):
         default="", max_length=MAX_QUERY_LENGTH,
         description="보호자가 품목을 정하지 않은 상황의 임시 탐색어. keywords를 바꾸지 않는다.",
     )
-    preferred_category: str | None = Field(default=None, description="이번 조회의 우선 정렬 상품군")
+    preferred_category: str | None = Field(
+        default=None,
+        description="추측한 상품군이 있다면 우선 정렬에만 사용. 다른 상품군을 제외하지 않는다.",
+    )
     tags: list[str] = Field(
         default_factory=list,
         description="모두 있어야 통과하는 임시 필터. 사용 장면·선호는 넣지 않는다.",
@@ -332,7 +338,7 @@ def prepare_search(
     if scope.category_inferred:
         scope.category_code, scope.category_inferred = "", False
     # 새 상황에서 상품군을 우선순위로만 제안했다면 직전 상품군만으로 후보를 제한하지 않는다.
-    if (inherited and request.preferred_category and not scope.query
+    if (inherited and request.target is None and request.preferred_category and not scope.query
             and not scope.traits and scope.budget is None):
         scope.category_code = ""
     if code:

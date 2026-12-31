@@ -1,8 +1,51 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
-from app.places.models import Place
+from app.places.models import Place, PlaceService
 
 CENTER = {"latitude": 37.60339, "longitude": 127.02505}
+
+
+def test_public_detail_only_shows_active_demo_services(client, db):
+    client.headers.pop("authorization")
+    option_id = str(uuid4())
+    for demo, category in [(True, "grooming"), (False, "grooming"), (True, "hospital")]:
+        place = Place(
+            name="테스트", categories=[category], is_active=True, is_demo=demo,
+            address="서울", **CENTER, requirements=["접종 확인"], cancel_policy="전날까지",
+            business_hours={"hours": [{"weekday": 1, "open": "00:00", "close": "24:00"}]},
+        )
+        db.add(place)
+        db.flush()
+        for active in (True, False):
+            db.add(PlaceService(
+                place_id=place.id, name=str(active), service_type="grooming",
+                price=50000, is_active=active, duration_minutes=60,
+                extra_options=[
+                    {"id": option_id, "name": "가위컷", "applyMode": "guardian",
+                     "amountType": "fixed", "amount": 15000, "extraMinutes": 30},
+                    {"id": str(uuid4()), "name": "엉킴", "applyMode": "onsite",
+                     "amountType": "hourly", "amount": 1000},
+                ],
+                weight_pricing=[{"maxKg": 5, "price": 50000, "durationMinutes": 60}],
+            ))
+        db.flush()
+        response = client.get(f"/api/places/{place.id}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["hours"][0]["close"] == "24:00"
+        assert "storeId" not in data and "sourceKey" not in data
+        if demo and category == "grooming":
+            assert [s["name"] for s in data["services"]] == ["True"]
+            assert data["services"][0]["weightPricing"][0]["maxKg"] == 5
+            assert data["services"][0]["extraOptions"] == [
+                {"optionId": option_id, "name": "가위컷", "amountType": "fixed",
+                 "amount": 15000, "extraMinutes": 30, "isPerNight": False}
+            ]
+            assert data["requirements"] == ["접종 확인"]
+        else:
+            assert data["services"] == [] and not data["requirements"]
+            assert data["cancelPolicy"] is None
 
 
 def test_nearby_and_detail_exclude_held_places(client, db):
@@ -111,6 +154,47 @@ def test_longitude_filter_supports_dateline_and_poles(client, db):
         response = client.get("/api/hospitals", params={"latitude": lat, "longitude": lon})
         assert response.status_code == 200
         assert [row["placeId"] for row in response.json()] == [str(expected.id)]
+
+
+def test_public_detail_accepts_public_break_times(client, db):
+    client.headers.pop("authorization")
+    day = {
+        "weekday": 0, "open": "8:00", "close": "24:00",
+        "breaks": [{"start": "9:00", "end": "10:00"}, {"start": "23:00", "end": "24:00"}],
+    }
+    place = Place(
+        name="시간표 테스트", categories=["hospital"], is_active=True, is_demo=False,
+        address="서울", **CENTER, business_hours={"hours": [day]},
+    )
+    db.add(place)
+    db.flush()
+    response = client.get(f"/api/places/{place.id}")
+    assert response.status_code == 200
+    assert response.json()["hours"] == [{
+        "weekday": 0, "open": "08:00", "close": "24:00",
+        "breaks": [{"start": "09:00", "end": "10:00"}, {"start": "23:00", "end": "24:00"}],
+    }]
+
+
+def test_public_detail_preserves_raw_note_on_invalid_hours(client, db):
+    client.headers.pop("authorization")
+    day = {"weekday": 1, "open": "09:00", "close": "18:00"}
+    place = Place(
+        name="시간표 테스트", categories=["hospital"], is_active=True, is_demo=False,
+        address="서울", **CENTER,
+    )
+    db.add(place)
+    for hours in [
+        [day, None], [day, day], "월요일", [day | {"breaks": None}],
+        [day | {"breaks": [{"start": "12:00", "end": "24:01"}]}],
+        [day | {"breaks": [{"start": "13:00", "end": "12:30"}]}],
+    ]:
+        place.business_hours = {"hours": hours, "raw": "방문 전 전화 확인"}
+        db.flush()
+        response = client.get(f"/api/places/{place.id}")
+        assert response.status_code == 200
+        assert response.json()["hours"] == []
+        assert response.json()["hoursNote"] == "방문 전 전화 확인"
 
 
 def test_distance_and_radius(client, db):
