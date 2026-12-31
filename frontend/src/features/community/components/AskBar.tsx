@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { WRITE_PATH } from "../text";
 
 /** 사진을 올리러 가거나, 쓴 말로 피드의 글을 찾는 입력칸 */
 export function AskBar({ onSearch }: { onSearch: (text: string) => void }) {
@@ -17,7 +18,7 @@ export function AskBar({ onSearch }: { onSearch: (text: string) => void }) {
         }}
         className="flex items-center gap-2 rounded-full bg-white p-2 shadow-[0_14px_34px_rgba(74,46,39,0.14)] focus-within:ring-2 focus-within:ring-brand"
       >
-        <Link href="/community/photos/new" aria-label="사진 올리기"
+        <Link href={WRITE_PATH} scroll={false} aria-label="사진 올리기"
           className="inline-flex min-h-12 shrink-0 items-center rounded-full bg-surface-muted px-[18px] text-[15px] font-bold text-brand hover:bg-brand-soft">+ 사진</Link>
         <input type="text" aria-label="보고 싶은 사진 찾기" placeholder="보고 싶은 옷이나 친구를 말해 주세요" value={text} maxLength={100}
           onChange={(event) => setText(event.target.value)}

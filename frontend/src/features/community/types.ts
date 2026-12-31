@@ -9,6 +9,8 @@ export type PhotoPost = {
   weightKg: number | null;
   content: string | null;
   imageUrls: string[];
+  /** "#"을 뺀 말. 아직 DB와 백엔드 PostRead에 없다. */
+  hashtags: string[];
   products: PostProduct[];
   likeCount: number;
   isLiked: boolean;
@@ -21,7 +23,7 @@ export type PhotoPost = {
 export type Purchase = { orderItemId: string; status: string; product: PostProduct };
 
 /** 올릴 글. 사진은 줄인 사진의 data URL이다. */
-export type PostDraft = { photos: string[]; content: string; purchase: Purchase | null };
+export type PostDraft = { photos: string[]; content: string; hashtags: string[]; purchase: Purchase | null };
 
 export type Reaction = "like" | "save";
 

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback } from "react";
 import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
@@ -9,12 +10,13 @@ import { askEveryVet, fetchMyConsults, fetchPosts } from "../api";
 import { useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
 import { scrollToId } from "../scroll";
-import { ALL_POSTS, similarReason, waitingConsult } from "../text";
+import { ALL_POSTS, similarReason, waitingConsult, WRITE_PATH } from "../text";
 import { AskBar } from "./AskBar";
 import { ConsultCard } from "./ConsultCard";
 import { ExampleDogStage } from "./ExampleDogStage";
 import { Feed, FEED_ID } from "./Feed";
 import { PhotoLinks } from "./PhotoLinks";
+import { PhotoUpload } from "./PhotoUpload";
 import { mainButton, softButton } from "./styles";
 
 const STAGE = "h-[230px] lg:h-[380px]";
@@ -68,7 +70,7 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
           <p className="text-[15px] leading-[1.55] break-keep text-foreground-muted">{intro}</p>
           <div className="flex flex-wrap gap-2.5 lg:flex-col lg:items-start">
             <button type="button" onClick={() => search("산책 옷 입은 사진")} className={softButton}>산책 옷 입은 사진 보여줘</button>
-            <Link href="/community/photos/new" className={softButton}>사진 올릴래</Link>
+            <Link href={WRITE_PATH} scroll={false} className={softButton}>사진 올릴래</Link>
             {/* 아직 만들지 않은 화면이라 미리 불러오지 않는다. 화면이 생기면 prefetch를 지운다. */}
             <Link prefetch={false} href="/community/consults/new" className={mainButton}>수의사 상담할래</Link>
           </div>
@@ -87,6 +89,14 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
       <div className="md:min-h-[88px]">{friends.items && <PhotoLinks posts={friends.items} onPick={(postId) => void openPost(postId)} />}</div>
       <AskBar onSearch={search} />
       <Feed feed={feed} dog={dog} needsLogin={needsLogin} />
+      <Suspense><WriteDialog dog={dog} needsLogin={needsLogin} /></Suspense>
     </div>
   );
+}
+
+/** 주소에 write=photo가 있으면 새 글 쓰기 창을 연다. 뒤로 가기로도 닫힌다. */
+function WriteDialog(props: { dog: DogProfile | null; needsLogin: boolean }) {
+  const router = useRouter();
+  if (useSearchParams().get("write") !== "photo") return null;
+  return <PhotoUpload {...props} onClose={() => router.replace("/community", { scroll: false })} />;
 }

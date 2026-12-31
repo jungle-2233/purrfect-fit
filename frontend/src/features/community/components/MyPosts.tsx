@@ -6,7 +6,7 @@ import { useToast } from "@/components/useToast";
 import { fetchMyPosts } from "../api";
 import { useDeletePost } from "../hooks/useDeletePost";
 import { useList } from "../hooks/useList";
-import { petFacts } from "../text";
+import { petFacts, WRITE_PATH } from "../text";
 import { MyDogGate } from "./MyDogGate";
 import { PhotoSlides } from "./PhotoSlides";
 import { cardStyle, mainButton, pageTitle, softButton } from "./styles";
@@ -55,6 +55,7 @@ function PostList() {
                 </div>
                 <div className="mt-2.5"><PhotoSlides imageUrls={post.imageUrls} petName={post.petName} /></div>
                 {post.content && <p className="mt-2.5 text-[15px] leading-[1.6] break-words whitespace-pre-line">{post.content}</p>}
+                {post.hashtags.length > 0 && <p className="mt-1 text-[14px] font-bold break-words text-brand">{post.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
                 {post.products.map(({ productId, name }) => <p key={productId} className="mt-1 text-[13px] text-foreground-muted">태그: {name}</p>)}
               </li>
             ))}
@@ -62,7 +63,7 @@ function PostList() {
         )}
       <div className="mt-6 flex flex-wrap justify-center gap-2.5">
         <Link href="/community" className={softButton}>친구들 소식 보기</Link>
-        <Link href="/community/photos/new" className={mainButton}>사진 올리기</Link>
+        <Link href={WRITE_PATH} className={mainButton}>사진 올리기</Link>
       </div>
       {dialog}
       {toast}

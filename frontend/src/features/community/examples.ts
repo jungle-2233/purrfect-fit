@@ -8,7 +8,7 @@ function worn(productId: string): PostProduct[] {
   return product ? [{ productId, name: product.name, imageUrl: product.imageUrl, isActive: true }] : [];
 }
 
-const base = { isLiked: false, isSaved: false, isMine: false };
+const base = { hashtags: [], isLiked: false, isSaved: false, isMine: false };
 
 /** API를 연결하기 전에 화면을 보려고 넣은 예시. 사진은 상품 사진을 빌려 쓴다. 최신순이다. */
 export const examplePhotoPosts = (): PhotoPost[] => [

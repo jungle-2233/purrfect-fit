@@ -44,6 +44,7 @@ export async function createPost(dog: DogProfile, draft: PostDraft): Promise<voi
     petName: dog.name, breed: dog.breed, weightKg: dog.weightKg,
     content: draft.content.trim() || null,
     imageUrls: draft.photos,
+    hashtags: draft.hashtags,
     products: draft.purchase ? [draft.purchase.product] : [],
     likeCount: 0, isLiked: false, isSaved: false, isMine: true,
     createdAt: new Date().toISOString(),

@@ -9,6 +9,34 @@ export const REASON_MAX = 200;
 export const CONTENT_MAX = 500;
 export const PHOTO_MAX = 5;
 
+/** 새 글 쓰기 창이 열린 커뮤니티 홈 */
+export const WRITE_PATH = "/community?write=photo";
+
+export const HASHTAG_MAX = 10;
+const HASHTAG_LENGTH = 20;
+
+/** 쓴 말을 해시태그로 더한다. 띄어쓰기, 쉼표, #으로 나누고 글자와 숫자만 남긴다. 예: "#첫 산책!" → 첫, 산책 */
+export function addHashtags(tags: string[], words: string): string[] {
+  const added = words.split(/[\s,#]+/).map((word) => word.replace(/[^\p{L}\p{N}_]/gu, "").slice(0, HASHTAG_LENGTH)).filter(Boolean);
+  return [...new Set([...tags, ...added])].slice(0, HASHTAG_MAX);
+}
+
+/** from번째를 빼서 to번째 자리에 넣는다. */
+export function moveItem<T>(items: T[], from: number, to: number): T[] {
+  return items.toSpliced(from, 1).toSpliced(to, 0, items[from]);
+}
+
+// 임시: 해시태그 추천을 프론트가 낱말로 고른다. AI 추천 API가 생기면 서버가 맡고 아래를 지운다.
+const TAGS_BY_WORD = [["패딩", "겨울패딩"], ["우비", "비오는날"], ["조끼", "조끼코디"], ["하네스", "하네스"], ["산책", "산책룩"], ["여행", "댕댕이여행"], ["미용", "미용한날"], ["생일", "생일"]];
+
+/** 글과 상품 이름, 견종에 맞는 해시태그를 아직 안 넣은 것만 3개까지 준다. */
+export function suggestHashtags({ breed }: { breed: string | null }, content: string, purchase: Purchase | null, tags: string[]): string[] {
+  const text = `${content} ${purchase?.product.name ?? ""}`;
+  const matched = TAGS_BY_WORD.filter(([word]) => text.includes(word)).map(([, tag]) => tag);
+  const breedTag = breed && breed !== "etc" ? breedName(breed)?.replace(/\s/g, "") : null;
+  return [...matched, breedTag, "댕댕이일상", "오늘의옷"].filter((tag): tag is string => !!tag && !tags.includes(tag)).slice(0, 3);
+}
+
 export const ALL_POSTS: FeedView = { who: "all", sort: "latest", query: "" };
 
 type Pet = { breed: string | null; weightKg: number | null };
@@ -20,10 +48,11 @@ export const petFacts = (pet: Pet) => [breedName(pet.breed), pet.weightKg !== nu
 export const canTag = ({ status }: Purchase) => status === "delivered";
 
 /** 올릴 수 없는 글이면 이유를, 괜찮으면 null을 준다. */
-export function draftProblem({ photos, content, purchase }: PostDraft): string | null {
+export function draftProblem({ photos, content, hashtags, purchase }: PostDraft): string | null {
   if (photos.length === 0) return "사진을 한 장 이상 골라 주세요.";
   if (photos.length > PHOTO_MAX) return `사진은 ${PHOTO_MAX}장까지 올릴 수 있어요.`;
   if (content.trim().length > CONTENT_MAX) return `글은 ${CONTENT_MAX}자까지 쓸 수 있어요.`;
+  if (hashtags.length > HASHTAG_MAX) return `해시태그는 ${HASHTAG_MAX}개까지 넣을 수 있어요.`;
   return purchase && !canTag(purchase) ? "배송이 끝난 상품만 태그할 수 있어요." : null;
 }
 
@@ -52,11 +81,11 @@ export function similarReason(dog: (Pet & { name: string }) | null, post: PhotoP
 // 임시: "산책 옷 입은 사진 보여줘"처럼 말해도 찾게, 찾는 데 쓰지 않는 말을 뺀다. 찾기 API가 생기면 서버가 맡는다.
 const EXTRA_WORDS = new Set(["옷", "사진", "글", "입은", "입힌", "친구", "친구들", "강아지", "보여줘", "보여주세요", "찾아줘", "찾아주세요", "볼래", "보고", "싶어"]);
 
-/** 찾는 말이 이름, 견종, 글, 상품 이름에 모두 들어 있는지 */
-export function isFound(query: string, { petName, breed, content, products }: PhotoPost): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+/** 찾는 말이 이름, 견종, 글, 해시태그, 상품 이름에 모두 들어 있는지 */
+export function isFound(query: string, { petName, breed, content, hashtags, products }: PhotoPost): boolean {
+  const words = query.toLowerCase().split(/[\s#]+/).filter(Boolean);
   const wanted = words.filter((word) => !EXTRA_WORDS.has(word));
-  const text = [petName, breedName(breed), content, ...products.map(({ name }) => name)].join(" ").toLowerCase();
+  const text = [petName, breedName(breed), content, ...hashtags, ...products.map(({ name }) => name)].join(" ").toLowerCase();
   return (wanted.length > 0 ? wanted : words).every((word) => text.includes(word));
 }
 

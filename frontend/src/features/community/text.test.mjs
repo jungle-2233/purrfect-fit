@@ -10,11 +10,11 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { ALL_POSTS, draftProblem, isFound, petFacts, pickPosts, react, similarReason, waitingConsult } = await import("./text.ts");
+const { addHashtags, ALL_POSTS, draftProblem, isFound, moveItem, petFacts, pickPosts, react, similarReason, suggestHashtags, waitingConsult } = await import("./text.ts");
 const { askEveryVet, createPost, deletePost, fetchMyConsults, fetchMyPosts, fetchPosts, fetchTaggable, reportPost, setReaction } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
-const post = (other) => ({ postId: "a", petName: "보리", breed: "poodle", weightKg: 20, content: null, products: [], likeCount: 0, isLiked: false, isSaved: false, isMine: false, ...other });
+const post = (other) => ({ postId: "a", petName: "보리", breed: "poodle", weightKg: 20, content: null, hashtags: [], products: [], likeCount: 0, isLiked: false, isSaved: false, isMine: false, ...other });
 const names = async (view, pet = dog) => (await fetchPosts({ ...ALL_POSTS, ...view }, pet, 0, 50)).items.map(({ petName }) => petName);
 
 test("모르는 견종과 몸무게는 뺀다", () => {
@@ -42,6 +42,7 @@ test("말하듯 써도 글과 상품에서 찾는다", () => {
   assert.equal(isFound("산책 우비", walk), false);
   assert.equal(isFound("사진", walk), false); // 뺄 말만 있으면 그 말 그대로 찾는다
   assert.equal(isFound("", walk), true);
+  assert.equal(isFound("#첫산책", post({ hashtags: ["첫산책"] })), true);
 });
 
 test("인기순은 좋아요가 많은 글이 먼저고, 같으면 최신순이다", () => {
@@ -83,11 +84,12 @@ test("고른 상담만 다른 수의사에게도 보낸다", async () => {
 });
 
 test("사진이 없거나 배송이 끝나지 않은 상품이면 올릴 수 없다", () => {
-  const draft = { photos: ["a"], content: "", purchase: null };
+  const draft = { photos: ["a"], content: "", hashtags: [], purchase: null };
   assert.equal(draftProblem(draft), null);
   assert.ok(draftProblem({ ...draft, photos: [] }));
   assert.ok(draftProblem({ ...draft, photos: Array(6).fill("a") }));
   assert.ok(draftProblem({ ...draft, content: "가".repeat(501) }));
+  assert.ok(draftProblem({ ...draft, hashtags: Array(11).fill("a") }));
   assert.ok(draftProblem({ ...draft, purchase: { status: "shipping" } }));
   assert.equal(draftProblem({ ...draft, purchase: { status: "delivered" } }), null);
 });
@@ -95,7 +97,7 @@ test("사진이 없거나 배송이 끝나지 않은 상품이면 올릴 수 없
 test("올린 글은 지금 견종과 몸무게로 맨 앞에 남고, 내 글만 지울 수 있다", async () => {
   const bought = await fetchTaggable();
   assert.ok(bought.length > 0 && bought.every(({ status }) => status === "delivered"));
-  await createPost(dog, { photos: ["data:a"], content: "  첫 산책!  ", purchase: bought[0] });
+  await createPost(dog, { photos: ["data:a"], content: "  첫 산책!  ", hashtags: ["첫산책"], purchase: bought[0] });
   const [mine] = await fetchMyPosts();
   assert.deepEqual([mine.petName, mine.breed, mine.weightKg, mine.content], ["콩이", "maltese", 4.3, "첫 산책!"]);
   assert.equal(mine.products[0].productId, bought[0].product.productId);
@@ -105,4 +107,20 @@ test("올린 글은 지금 견종과 몸무게로 맨 앞에 남고, 내 글만 
   assert.equal((await fetchPosts(ALL_POSTS, dog, 1, 1)).items[0].postId, friend.postId);
   await deletePost(mine.postId);
   assert.deepEqual(await fetchMyPosts(), []);
+});
+
+test("해시태그는 낱말로 나누고, 겹치면 한 번만, 10개까지 넣는다", () => {
+  assert.deepEqual(addHashtags(["산책"], "#첫산책! 산책, 말티즈"), ["산책", "첫산책", "말티즈"]);
+  assert.deepEqual(addHashtags([], " #!, "), []);
+  assert.equal(addHashtags([], "a b c d e f g h i j k").length, 10);
+});
+
+test("글과 견종에서 해시태그를 추천하고, 넣은 것은 빼고 준다", () => {
+  assert.deepEqual(suggestHashtags(dog, "새 패딩 입고 첫 산책!", null, []), ["겨울패딩", "산책룩", "말티즈"]);
+  assert.deepEqual(suggestHashtags(dog, "", null, ["말티즈"]), ["댕댕이일상", "오늘의옷"]);
+});
+
+test("사진 순서를 앞뒤로 옮긴다", () => {
+  assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
+  assert.deepEqual(moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
 });
