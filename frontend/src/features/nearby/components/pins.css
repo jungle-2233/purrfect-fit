@@ -67,7 +67,7 @@
   border-radius: 25px;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--pin-color) 22%, transparent), 0 3px 9px #33211955;
 }
-.nearby-pins button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+.nearby-pins button:is(:hover, :focus-visible, [aria-pressed="true"], [data-selected="true"]) {
   transform: scale(1.12);
   outline: 3px solid #fff;
   background: #35201a;
