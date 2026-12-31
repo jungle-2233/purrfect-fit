@@ -3,6 +3,7 @@
 AI 모델과 사진 없이, 부위 값으로 모양을 만드는 식과 서버의 순서만 확인한다.
 """
 
+import asyncio
 import base64
 import copy
 import io
@@ -567,7 +568,7 @@ class Server(unittest.TestCase):
         self.work_once()
         self.assertEqual(self.status(first), "done")
         self.assertEqual(server.dog_bin(uuid.UUID(first)).status_code, 200)
-        self.assertIsNone(server.jobs[first].photos)
+        self.assertIsNone(server.jobs[first].body)
 
     def test_order_of_photos_does_not_matter(self):
         images = [{"angle": angle, "imageUrl": photo()} for angle in ("right", "front")]
@@ -753,10 +754,10 @@ class Server(unittest.TestCase):
         body = server.Photo(angle="front", imageUrl=photo())
         self.enterContext(mock.patch.object(server.is_ready, "wait"))
         with mock.patch.object(read_photos, "see", side_effect=lambda image: read.set()):
-            self.assertEqual(server.read_early(body).status_code, 202)
+            self.assertEqual(asyncio.run(server.read_early(body)).status_code, 202)
             self.assertTrue(read.wait(5))
         bad = server.Photo(angle="front", imageUrl="data:image/png;base64,AAAA")
-        self.assertEqual(server.read_early(bad).status_code, 422)
+        self.assertEqual(asyncio.run(server.read_early(bad)).status_code, 422)
 
     def test_sticker_is_a_picture_or_a_reason(self):
         self.enterContext(mock.patch.object(server.is_ready, "wait"))
@@ -765,10 +766,10 @@ class Server(unittest.TestCase):
         )
         for made, status in ((b"picture", 200), (None, 422)):
             with mock.patch.object(sticker, "make_sticker", return_value=made):
-                self.assertEqual(server.sticker(body).status_code, status)
+                self.assertEqual(asyncio.run(server.sticker(body)).status_code, status)
         broken = mock.patch.object(sticker, "make_sticker", side_effect=OSError)
         with broken, self.assertLogs("uvicorn.error", "ERROR"):
-            self.assertEqual(server.sticker(body).status_code, 500)
+            self.assertEqual(asyncio.run(server.sticker(body)).status_code, 500)
 
     def test_server_keeps_going_when_ai_cannot_be_loaded_early(self):
         broken = mock.patch.object(read_photos, "ready", side_effect=OSError("offline"))

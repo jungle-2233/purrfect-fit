@@ -1,7 +1,7 @@
 {$DOMAIN} {
 	encode
 
-	# 강아지 사진을 읽고 3D를 만드는 서버. 로그인 확인이 없다. 한 번에 한 마리만 만들고 5마리 넘게 밀리면 안 받는다
+	# 강아지 사진을 읽고 3D를 만드는 서버. 로그인 확인이 없다. 많이 밀리면 안 받는다. 누가 보냈는지는 아래가 적는 X-Forwarded-For로 안다
 	handle /api/dog-look {
 		rewrite * /look
 		reverse_proxy dog-maker:8200

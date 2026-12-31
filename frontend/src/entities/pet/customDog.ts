@@ -1,4 +1,6 @@
+import { fetchOrBusy, untilTaken } from "./busy";
 import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog } from "./customDogStore";
+import { askAgainMs, type DogLine } from "./dogLine";
 import { imagesOf, isFrontMissing } from "./images";
 import { toDataUrls } from "./photoData";
 import { photoKeyOf } from "./petModel";
@@ -13,17 +15,16 @@ import { isDataUrl, toOriginals } from "./uploadedPhotos";
  */
 
 /** old: 만드는 방법이 바뀌기 전에 만든 것만 있다. 그것을 보여주면서 새로 맡긴다 */
-type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; failureReason?: string | null };
+type Progress = { status: "waiting" | "working" | "done" | "old" | "failed"; step?: string | null; failureReason?: string | null } & Partial<DogLine>;
 
 export const MAKER_URL = "/api/dog-maker";
 const DOGS_URL = `${MAKER_URL}/dogs`;
-const ASK_EVERY_MS = 1_000;
 const ASK_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 60_000;
 const MAX_MISSES = 15; // 잇따라 이만큼 답을 못 받으면 서버가 꺼진 것으로 본다
 const NEXT_PHOTO_MS = 1_500; // 사진을 이어서 고르는 중일 수 있어, 이만큼 더 고르지 않으면 만들기 시작한다
 const NEXT_KEY_MS = 1_000; // 몸무게를 적는 중일 수 있어, 이만큼 더 적지 않으면 보낸다
-const GIVE_UP_MS = 15 * 60_000; // 앞에 다른 강아지가 밀려 있어도 이보다 오래 기다리지 않는다
+const GIVE_UP_MS = 15 * 60_000; // 이만큼 지나도 줄이나 만드는 단계가 그대로면 서버가 멈춘 것으로 본다. 한 마리는 보통 1분 안에 끝난다
 
 /** dog.bin이 있는 폴더 주소. "/"로 끝난다. */
 export const customDogUrlOf = (id: string) => `${DOGS_URL}/${id}/`;
@@ -51,7 +52,7 @@ async function send(
   signal = AbortSignal.timeout(SEND_TIMEOUT_MS),
 ): Promise<string | null> {
   const photos = await toDataUrls(toOriginals(images));
-  const response = await fetch(DOGS_URL, {
+  const response = await fetchOrBusy(DOGS_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -158,7 +159,7 @@ async function ask(id: string): Promise<Progress | null> {
   return (await response.json()) as Progress;
 }
 
-const waitToAsk = () => new Promise((resolve) => setTimeout(resolve, ASK_EVERY_MS));
+const waitToAsk = (ms = askAgainMs(null)) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 강아지를 바꿔 끼울 때 빈 화면이 길지 않게 파일을 미리 받아 둔다. */
 async function preload(id: string): Promise<void> {
@@ -188,6 +189,7 @@ export async function openCustomDog(id: string): Promise<string | null> {
  * 이 브라우저에 없으면 서버에 저장한 번호를 찾아보고, 거기도 없을 때만 사진을 보낸다. 다 되면 번호를 서버에 저장한다.
  * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
  * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다). 다 만들었거나 더 기다리지 않게 되면 onEnd를 부른다.
+ * 줄에서 기다리는 동안에는 물어볼 때마다 onLine에 자리를 알린다. 차례가 되면 null이다. 줄이 꽉 찼으면 간격을 늘려 가며 다시 맡긴다.
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
  */
 export function watchCustomDog(
@@ -195,10 +197,12 @@ export function watchCustomDog(
   onReady: (baseUrl: string, isOld: boolean) => void,
   onWait: () => void = () => {},
   onEnd: () => void = () => {},
+  onLine: (line: DogLine | null) => void = () => {},
 ): () => void {
   let isStopped = false;
   const { petId } = dog;
   const photoKey = photoKeyOf(imagesOf(dog));
+  let isOldShown = false; // 다시 맡길 때 전에 만든 것을 또 받지 않는다
 
   async function run() {
     await null; // 화면이 바로 닫히면(개발 모드에서 두 번 켜질 때) 맡기지 않는다
@@ -206,7 +210,6 @@ export function watchCustomDog(
     let id = saved?.photoKey === photoKey ? saved.id : undefined;
     if (id === null) return; // 이 사진으로는 만들 수 없었다
     let oldId = id && saved?.oldId;
-    let isOldShown = false;
 
     async function wait() {
       if (isOldShown) return;
@@ -224,7 +227,8 @@ export function watchCustomDog(
     let isSearched = false;
     const firstId = id;
     let misses = 0;
-    const start = Date.now();
+    let start = Date.now();
+    let place = "";
     while (!isStopped && Date.now() - start < GIVE_UP_MS) {
       if (id === undefined) {
         if (!isSearched) {
@@ -270,12 +274,21 @@ export function watchCustomDog(
         return;
       }
       if (progress === null || progress.status === "old") id = undefined;
-      else await waitToAsk();
+      else {
+        const { status, step, ahead, waitSeconds = 0 } = progress;
+        const line = ahead === undefined ? null : { ahead, waitSeconds };
+        if (!isStopped) onLine(line);
+        // 줄이 줄거나 다음 단계로 넘어가는 동안에는 오래 걸려도 끝까지 기다린다
+        const newPlace = `${status}/${step}/${ahead}`;
+        if (newPlace !== place) start = Date.now();
+        place = newPlace;
+        await waitToAsk(askAgainMs(line));
+      }
     }
   }
 
   if (imagesOf(dog).length > 0) {
-    run()
+    untilTaken(run, () => isStopped)
       .catch((error: unknown) => console.warn("비슷한 강아지를 그대로 보여줘요.", error))
       .then(() => {
         if (!isStopped) onEnd();
