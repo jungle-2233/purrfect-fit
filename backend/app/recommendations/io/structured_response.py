@@ -1,4 +1,4 @@
-"""모델 응답의 표시 형식과 최종 추천 범위. 조회·저장·모델 재시도는 호출자가 맡는다."""
+"""모델 응답의 구조와 필드 형식. 조회·저장·모델 재시도는 호출자가 맡는다."""
 
 from collections.abc import Sequence
 from contextlib import suppress
@@ -7,8 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
-from app.recommendations.search_scope import RequestedCondition
+from app.recommendations.policies.search_conditions.scope import RequestedCondition
 
 MAX_TURN_TOOLS = 4
 MAX_ITEM_PICKS = 3
@@ -173,89 +172,3 @@ class ShoppingAnswer(BaseModel):
                 return []
             replies.append(text)
         return replies
-
-
-class InvalidProductSelection(ValueError):
-    """모델이 현재 추천 범위에서 다시 선택해야 한다."""
-
-
-def recommendation_candidates(result: RecommendationResultView) -> list[EvaluatedProductView]:
-    # 상위 세 후보의 치수 판정이 한쪽에 몰리면 비교할 다른 판정 한 건도 공개한다.
-    candidates = result.recommended[:3]
-    if len(result.recommended) <= 3:
-        return candidates
-
-    missing = {"fit", "ambiguous"} - {item.size.status for item in candidates}
-    if len(missing) == 1:
-        for item in result.recommended[3:]:
-            if item.size.status in missing:
-                candidates.append(item)
-                break
-    # 첫 세 후보와 치수 비교 대상의 번호를 유지하고, 추가 후보는 간략 정보만 공개한다.
-    for item in result.recommended[3:8]:
-        if item not in candidates and len(candidates) < 8:
-            candidates.append(item)
-    return candidates
-
-
-def update_candidates(
-    allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView,
-) -> None:
-    """이번 턴에서 공개한 후보만 유지하고, 재판정된 상품은 최신 결과를 따른다."""
-    for item in result.needs_check + result.excluded:
-        allowed.pop(item.product_id, None)
-    for item in result.recommended:
-        if item.product_id in allowed:
-            allowed[item.product_id] = item
-    allowed.update((item.product_id, item) for item in recommendation_candidates(result))
-
-
-def resolve_recommendations(
-    allowed: dict[UUID, EvaluatedProductView], product_ids: list[UUID], *, has_explanation: bool,
-) -> list[EvaluatedProductView]:
-    """현재 공개한 후보에서만 모델의 순서대로 서버 상품을 돌려준다."""
-    if allowed and not product_ids and not has_explanation:
-        raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
-
-    selected = set(product_ids)
-    if len(selected) != len(product_ids) or not selected <= allowed.keys():
-        raise InvalidProductSelection("이번 턴의 최신 available_ids에서 중복 없이 선택하세요.")
-
-    return [allowed[key] for key in product_ids]
-
-
-def resolve_item_recommendations(
-    candidates_by_item: dict[str, dict[UUID, EvaluatedProductView]], output: ShoppingAnswer,
-) -> dict[str, list[EvaluatedProductView]]:
-    """품목의 최신 후보를 검증한다. 평면 응답은 귀속이 유일할 때만 허용한다."""
-    selected: dict[str, list[UUID]] = {}
-    if output.item_picks:
-        if output.product_ids:
-            raise InvalidProductSelection("item_picks를 쓰면 product_ids는 비우세요.")
-        for pick in output.item_picks:
-            if pick.item_key not in candidates_by_item or pick.item_key in selected:
-                raise InvalidProductSelection("이번 조회의 item_key를 중복 없이 사용하세요.")
-            selected[pick.item_key] = pick.product_ids
-    elif output.product_ids:
-        if len(set(output.product_ids)) != len(output.product_ids):
-            raise InvalidProductSelection("product_ids는 중복 없이 선택하세요.")
-        for pid in output.product_ids:
-            keys = [key for key, candidates in candidates_by_item.items() if pid in candidates]
-            if not keys:
-                raise InvalidProductSelection("이번 턴의 최신 available_ids에서만 선택하세요.")
-            if len(keys) > 1:
-                raise InvalidProductSelection(
-                    "여러 품목에 나온 상품은 item_picks로 품목을 지정하세요."
-                )
-            selected.setdefault(keys[0], []).append(pid)
-    elif any(candidates_by_item.values()) and not output.message():
-        raise InvalidProductSelection("추천할 상품을 선택하거나 추천을 보류한 이유를 설명하세요.")
-
-    cards_by_item = {}
-    for key, ids in selected.items():
-        if len(ids) > MAX_ITEM_PICKS:
-            raise InvalidProductSelection("한 품목에서 최대 3개만 고르세요.")
-        cards_by_item[key] = resolve_recommendations(
-            candidates_by_item[key], ids, has_explanation=True,
-        )
-    return cards_by_item

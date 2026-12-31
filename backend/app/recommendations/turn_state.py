@@ -1,0 +1,106 @@
+"""한 턴 동안 도구와 응답 처리가 공유하는 품목별 검색 결과와 대화 상태."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Literal, NotRequired, TypedDict
+from uuid import UUID
+
+from app.pet_changes.schemas import ChangeInput, ChangeRead
+from app.recommendations.policies.search_conditions.scope import (
+    SearchScope,
+    SearchState,
+    TurnContext,
+    UserRequirements,
+)
+from app.recommendations.policies.stock_replacement.candidates import StockAlternative, StockSearch
+from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView, WornPreview
+
+_CHEST_QUESTION = "체중이 달라졌다고 하셔서요. 지금 가슴둘레를 재면 몇 cm인가요?"
+_INITIAL_CHEST_QUESTION = "사이즈를 확인하려면 가슴둘레가 필요해요. 지금 재면 몇 cm인가요?"
+MAX_CHECK_CARDS_PER_ITEM = 3
+
+
+@dataclass
+class TurnDraft:
+    reply: str
+    searched_key: str | None = field(default=None, kw_only=True)
+    conditions: list[str] = field(default_factory=list)
+    result: RecommendationResultView | None = None
+    quick_replies: list[str] = field(default_factory=list)
+    previous_chest_cm: float | None = None
+    experiences: dict = field(default_factory=dict)
+    evidence: dict[UUID, dict] = field(default_factory=dict)
+    asked_chest: bool = False
+    chest_check_ids: set[UUID] = field(default_factory=set)
+    initial_chest_ids: set[UUID] = field(default_factory=set)
+    stock_cards: list[StockAlternative] | None = None
+    chest_question: str = _CHEST_QUESTION
+
+    @property
+    def needs_chest_question(self) -> bool:
+        return self.asked_chest or bool(self.chest_check_ids)
+
+
+class TurnProgress(TypedDict):
+    kind: Literal["changeChecked", "catalogChecked"]
+    target: str
+    count: NotRequired[int]
+
+
+ProgressCallback = Callable[[TurnProgress], None]
+
+
+@dataclass
+class ItemSearch:
+    """한 품목의 최초 조건과 재검색으로 확인한 후보."""
+
+    state: SearchState
+    answer: TurnDraft | None = None
+    requirements: UserRequirements | None = None
+    candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
+    saved_key: str | None = None
+
+
+class AllergyCorrection(TypedDict):
+    name: str
+    status: Literal["confirmation_required", "profile_edit_required", "not_found"]
+
+
+@dataclass
+class ShoppingTurn:
+    context: TurnContext
+    previous: SearchState
+    retry_deadline: float
+    stock: StockSearch | None = None
+    session_id: UUID | None = None
+    changes: list[ChangeInput] = field(default_factory=list)
+    allergy_correction: AllergyCorrection | None = None
+    remeasure_chest: bool = False
+    asked_chest: bool = False
+    has_weight_change: bool = False
+    measurements: dict[str, ChangeRead] = field(default_factory=dict)
+    measurement_question: TurnDraft | None = None
+    awaiting_change_validation: bool = False
+    on_progress: ProgressCallback | None = None
+    preview: WornPreview | None = None
+    search: ItemSearch = field(init=False)
+    items: dict[str, ItemSearch] = field(default_factory=dict)
+    saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
+    detail_ids: set[UUID] = field(default_factory=set)
+
+    def __post_init__(self) -> None:
+        self.search = ItemSearch(self.previous)
+
+    @property
+    def state(self) -> SearchState:
+        return self.search.state
+
+    @property
+    def answer(self) -> TurnDraft | None:
+        return self.search.answer
+
+    @property
+    def needs_chest_remeasurement(self) -> bool:
+        return self.remeasure_chest or bool(
+            self.stock and self.stock.weight_change and self.stock.chest_cm is None
+        )

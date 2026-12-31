@@ -7,8 +7,10 @@ from pydantic_ai import ModelResponse, TextPart
 
 from app.pet_changes.schemas import ChangesRead
 from app.pets.schemas import PetRead
-from app.recommendations import agent, chat_store
-from app.recommendations.answer_validation import ShoppingAnswer
+from app.recommendations import agent
+from app.recommendations.io import chat_store
+from app.recommendations.io.presentation import _result_reply
+from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.schemas import (
     AllergyJudgmentView,
     EvaluatedProductView,
@@ -16,6 +18,7 @@ from app.recommendations.schemas import (
     ReviewSummaryView,
     SizeJudgmentView,
 )
+from app.recommendations.turn_state import _CHEST_QUESTION
 
 
 def test_reply_keeps_complete_and_partial_rows_when_structured_items_are_missing():
@@ -94,7 +97,7 @@ def test_other_item_answer_keeps_its_scope_while_clothing_is_waiting(action):
     turn.search.answer = food_answer
     turn.items["패딩"] = agent.ItemSearch(
         agent.SearchState(scope=agent.SearchScope(category_code="clothes", query="패딩")),
-        answer=agent.TurnDraft(agent._CHEST_QUESTION, asked_chest=True),
+        answer=agent.TurnDraft(_CHEST_QUESTION, asked_chest=True),
     )
     output = ShoppingAnswer(action=action, reply=food_answer.reply)
 
@@ -245,7 +248,7 @@ def test_mixed_allergy_correction_preserves_server_clothing_notices(
     assert "닭 알레르기를 해제했어요." not in first.reply
     assert "연어 사료" in first.reply
     assert notice in first.reply
-    assert (agent._CHEST_QUESTION in first.reply) == (previous_chest is not None)
+    assert (_CHEST_QUESTION in first.reply) == (previous_chest is not None)
 
 
 @pytest.mark.parametrize("previous_chest", [None, 36])
@@ -258,7 +261,7 @@ def test_single_waiting_item_guarantees_the_question_even_with_only_a_folded_mod
 
     assert restored == first.reply
     assert metadata["asked_chest"] is True
-    assert agent._CHEST_QUESTION in first.reply
+    assert _CHEST_QUESTION in first.reply
     assert "상품을 확인했어요." in first.reply
 
 
@@ -280,7 +283,7 @@ def test_server_uses_existing_measurement_headline_without_adding_a_second_quest
         reply="살이 빠져서 새 치수가 필요해요.",
     )
 
-    reply = agent._result_reply(output, asked_chest=True)
+    reply = _result_reply(output, asked_chest=True)
 
     assert reply == "살이 빠져서 새 치수가 필요해요.\n지금 잰 콩이의 가슴둘레는 몇 cm인가요?"
 

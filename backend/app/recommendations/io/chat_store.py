@@ -14,9 +14,20 @@ from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai_harness.conversation_store import PostgresConversationStore
 
 from app.core.config import settings
+from app.recommendations.policies.shopping_table.rows import ShoppingTable
 from app.recommendations.schemas import ChatMessageView
+from app.recommendations.turn_state import ShoppingTurn, TurnDraft
 
 SESSION_IDLE_SECONDS = 30 * 60
+
+
+def turn_metadata(turn: ShoppingTurn, journey: ShoppingTable, answer: TurnDraft) -> dict:
+    metadata = turn.state.model_dump(mode="json")
+    if answer.asked_chest:
+        metadata["asked_chest"] = True
+    if turn.stock or journey.searches:
+        metadata["stock" if turn.stock else "table"] = journey.model_dump(mode="json")
+    return metadata
 
 
 class _HarnessConnection:

@@ -19,7 +19,7 @@ from app.pet_changes.schemas import (
     SaveResult,
     VoidInput,
 )
-from app.recommendations.chat_store import load_chat
+from app.recommendations.io.chat_store import load_chat
 from app.users.service import CurrentUserId
 
 router = APIRouter(

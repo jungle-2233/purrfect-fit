@@ -13,14 +13,16 @@ from pydantic_ai import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from app.core.ai import AiCallError
 from app.main import app  # noqa: F401  # 모델 매핑 초기화
 from app.pets.schemas import PetRead, Preferences
-from app.recommendations import agent, service
-from app.recommendations.prompts import (
+from app.recommendations import agent
+from app.recommendations.io.model_input import (
     CARD_GUIDANCE,
     REPLY_STYLE,
     SHOPPING_ACTIONS,
     SHOPPING_INSTRUCTIONS,
     SHOPPING_POLICY,
 )
+from app.recommendations.policies import product_suitability as service
+from app.recommendations.policies.recommendation_selection.selection import _finish_turn
 
 FIRST = "산책할 때 추워 보여"
 QUESTION = "지금 산책할 때 어떤 옷을 입히고 계세요?"
@@ -69,7 +71,7 @@ async def replay(key, text, prompt, pet, categories, model, previous=None):
                 timeout_seconds=agent.TURN_TIMEOUT_SECONDS,
                 usage_limits=agent.UsageLimits(request_limit=6, tool_calls_limit=4),
             )
-        answer = agent._finish_turn(turn, result.output)
+        answer = _finish_turn(turn, result.output)
         cards = answer.result.recommended if answer.result else []
         return dict(
             action=result.output.action, safety=result.output.safety,

@@ -30,7 +30,30 @@ from app.products.models import (
     ProductSize,
 )
 from app.products.schemas import Ingredient, Option, ProductDetail, Size
-from app.recommendations import agent, chat_store
+from app.recommendations import agent
+from app.recommendations.io import chat_store
+from app.recommendations.io.presentation import _blocked_summary
+from app.recommendations.io.product_evidence import _product_facts
+from app.recommendations.policies.pet_changes.reported import ReportedChange
+from app.recommendations.policies.product_suitability import (
+    SHOPPING_POLICY,
+    evaluate_products,
+    evaluate_shopping_turn,
+)
+from app.recommendations.policies.recommendation_selection.candidates import (
+    recommendation_candidates,
+    resolve_recommendations,
+    update_candidates,
+)
+from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
+from app.recommendations.policies.recommendation_selection.selection import _finish_turn
+from app.recommendations.policies.search_conditions.scope import (
+    SearchRequest,
+    SearchScope,
+    SearchState,
+    condition_labels,
+    prepare_search,
+)
 from app.recommendations.ports import (
     AllergyResult,
     DomainPorts,
@@ -46,14 +69,6 @@ from app.recommendations.ports import (
     read_similar_reviews,
 )
 from app.recommendations.schemas import EvaluateRequest, RecommendationResultView
-from app.recommendations.search_scope import (
-    SearchRequest,
-    SearchScope,
-    SearchState,
-    condition_labels,
-    prepare_search,
-)
-from app.recommendations.service import SHOPPING_POLICY, evaluate_products, evaluate_shopping_turn
 from app.reviews.models import Review, ReviewSummary
 from app.reviews.seed import example_reviews
 from app.reviews.summary import review_key, summary_sources
@@ -1153,7 +1168,7 @@ def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
     )
     turn = agent.ShoppingTurn(context, SearchState(), float("inf"), session_id=uuid4())
     ctx = SimpleNamespace(deps=turn)
-    changes = [agent.ReportedChange(kind="allergy", name="소")]
+    changes = [ReportedChange(kind="allergy", name="소")]
     apply_changes = agent.pet_changes.apply_changes
 
     def fail_once(*args):
@@ -1719,10 +1734,10 @@ def test_search_exposes_more_choices_without_authorizing_hidden_products():
         pet=pet, ports=_stub_ports(), policy=SHOPPING_POLICY,
     )
     allowed = {}
-    agent.update_candidates(allowed, result)
+    update_candidates(allowed, result)
     assert list(allowed) == [p.product_id for p in result.recommended[:8]]
     with pytest.raises(ValueError, match="available_ids"):
-        agent.resolve_recommendations(
+        resolve_recommendations(
             allowed, [result.recommended[8].product_id], has_explanation=True,
         )
 
@@ -1743,7 +1758,7 @@ def test_result_cards_follow_selection_and_can_be_empty():
         ids = [result.recommended[i].product_id for i in indices]
         output = agent.ShoppingAnswer(action="results", product_ids=ids, reply="확인했어요.")
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
-        answer = agent._finish_turn(turn, output)
+        answer = _finish_turn(turn, output)
         assert [item.product_id for item in answer.result.recommended] == ids
 
 
@@ -1777,7 +1792,7 @@ def test_answer_parts_become_lines_the_screen_can_split():
         turn.search.answer = agent.TurnDraft(
             "", result=RecommendationResultView(), asked_chest=True,
         )
-        text, item = agent._finish_turn(turn, output).reply.rsplit("\n", 1)
+        text, item = _finish_turn(turn, output).reply.rsplit("\n", 1)
         assert "임시 판정" in text and item.startswith("제외 | ")
 
 
@@ -2169,7 +2184,7 @@ def test_no_recommendation_distinguishes_missing_traits_from_sold_out():
                               size=SimpleNamespace(availability="available"))
     sold = SimpleNamespace(name="다른 옷", is_sold_out=True,
                            size=SimpleNamespace(availability="sold_out"))
-    reply = agent._blocked_summary([unknown], [sold])
+    reply = _blocked_summary([unknown], [sold])
     assert "후보" in reply and "두께" in reply and "다른 옷" in reply and "품절" in reply
 
 
@@ -3426,8 +3441,8 @@ def test_chat_compares_loose_sizes_but_keeps_the_official_verdict(db, first_scre
     loose = next(p for p in result.recommended if p.name == "목여유")
     assert loose.size.status == "ambiguous" and loose.size.recommended_size_id is None
     assert loose.size.availability == "available"
-    assert "목 6cm" in agent._product_facts(loose)["warnings"][0]
-    assert agent._product_facts(loose)["closest_size"] == "M"
+    assert "목 6cm" in _product_facts(loose)["warnings"][0]
+    assert _product_facts(loose)["closest_size"] == "M"
 
     # 적합 후보가 첫 세 자리를 채워도 경계 후보를 상세 조회하고 선택할 수 있다.
     for i in range(2):
@@ -3437,20 +3452,20 @@ def test_chat_compares_loose_sizes_but_keeps_the_official_verdict(db, first_scre
         _add_product(db, f"신발{i}", "clothes", tags=["no_leg_insertion", "walking", "shoes"])
     scope.preferred_tags = ["walking"]
     result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope)
-    candidates = agent.recommendation_candidates(result)
+    candidates = recommendation_candidates(result)
     assert [p.size.status for p in candidates[:4]] == ["fit", "fit", "fit", "ambiguous"]
     context = agent.TurnContext(pet.user_id, pet.id, pet.name, "옷", set(), {})
     turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
     turn.search.answer = agent.TurnDraft("", result=result)
     turn.search.candidates = {item.product_id: item for item in candidates}
     selected = agent.ShoppingAnswer(action="results", product_ids=[candidates[3].product_id])
-    assert agent._visible_candidates(turn)[3] == candidates[3]
+    assert _visible_candidates(turn)[3] == candidates[3]
     # 최종 조립도 동일한 후보 제한을 지킨다. 검증 실패로 원본 목록이 바뀌면 안 된다.
     for ids in ([candidates[0].product_id] * 2, [result.needs_check[0].product_id]):
         with pytest.raises(ValueError, match="최신 available_ids"):
-            agent._finish_turn(turn, selected.model_copy(update={"product_ids": ids}))
+            _finish_turn(turn, selected.model_copy(update={"product_ids": ids}))
         assert turn.answer.result is result
-    assert agent._finish_turn(turn, selected).result.recommended == [candidates[3]]
+    assert _finish_turn(turn, selected).result.recommended == [candidates[3]]
 
 
 @pytest.mark.parametrize("stock", [None, 0])

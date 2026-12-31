@@ -11,12 +11,21 @@ from app.pets import service as pets_service
 from app.pets.models import Pet
 from app.products.models import Product, ProductOption, ProductSize
 from app.recommendations import agent
-from app.recommendations.answer_validation import ShoppingAnswer
 from app.recommendations.first_screen import get_first_screen
+from app.recommendations.io.structured_response import ShoppingAnswer
+from app.recommendations.policies.product_suitability import evaluate_shopping_turn
+from app.recommendations.policies.recommendation_selection.selection import (
+    _finish_items,
+    _finish_turn,
+)
+from app.recommendations.policies.search_conditions.scope import (
+    SearchScope,
+    SearchState,
+    TurnContext,
+)
+from app.recommendations.policies.shopping_table.rows import ShoppingTable
+from app.recommendations.policies.stock_replacement.candidates import find_stock_alternatives
 from app.recommendations.ports import load_visible_products
-from app.recommendations.search_scope import SearchScope, SearchState, TurnContext
-from app.recommendations.service import evaluate_shopping_turn
-from app.recommendations.stock_alternatives import ShoppingTable, find_stock_alternatives
 from app.seller.models import SellerProductConfig, SellerStore
 from app.size_verdicts.service import get_size_verdict
 from app.users.models import User
@@ -352,7 +361,7 @@ def test_shoe_candidate_does_not_require_new_chest_measurement(
     )
 
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
-    draft = agent._finish_turn(turn, ShoppingAnswer(
+    draft = _finish_turn(turn, ShoppingAnswer(
         action="results", headline=_SHOE_CHECK, check_ids=[shoe.id],
     ))
     assert [facts["check"] for facts in observation["needs_check"]
@@ -397,7 +406,7 @@ def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
         agent.validate_product_ids(SimpleNamespace(deps=turn), ShoppingAnswer(
             action="results", check_ids=[uuid4()],
         ))
-    draft = agent._finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
+    draft = _finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
     assert draft.asked_chest and draft.result is None
 
 
@@ -420,7 +429,7 @@ def test_previous_chest_only_blocks_products_that_use_it(db, pet, monkeypatch):
 
 
 def test_check_selection_is_local_to_the_latest_item_search(db, pet, monkeypatch):
-    from app.recommendations.search_scope import SearchRequest
+    from app.recommendations.policies.search_conditions.scope import SearchRequest
 
     shoe, _ = _add_product(db, "방수 신발", category="clothes", tags=("shoes",))
     _add_product(db, "방수 조끼", category="clothes", chart="garment")
@@ -435,7 +444,7 @@ def test_check_selection_is_local_to_the_latest_item_search(db, pet, monkeypatch
     asyncio.run(agent.search_products(ctx, SearchRequest(target="new", keywords="목줄")))
     output = ShoppingAnswer(action="results", check_ids=[shoe.id], headline="발 치수 확인")
     agent.validate_product_ids(ctx, output)
-    draft = agent._finish_items(turn, output, ShoppingTable())
+    draft = _finish_items(turn, output, ShoppingTable())
     assert not draft.asked_chest
     assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
     retry = SearchRequest(target=first["item_key"], keywords="조끼")
@@ -454,14 +463,14 @@ def test_measurement_question_never_returns_unselected_recommendations(db, pet, 
     scope = SearchScope(category_code="", query="방수")
     turn = agent.ShoppingTurn(context, SearchState(scope=scope), float("inf"), remeasure_chest=True)
     asyncio.run(agent._observe_search(turn, turn.search, scope))
-    draft = agent._finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
+    draft = _finish_turn(turn, ShoppingAnswer(action="ask", measurement_target="chest_cm"))
     assert draft.asked_chest
     assert not draft.result.recommended
     assert [p.name for p in draft.result.needs_check] == ["방수 조끼"]
 
 
 def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatch):
-    from app.recommendations.search_scope import SearchRequest
+    from app.recommendations.policies.search_conditions.scope import SearchRequest
 
     shoe, _ = _add_product(db, "방수 신발", category="clothes", tags=("shoes",))
     _add_product(db, "방수 조끼", category="clothes", chart="garment")
@@ -480,7 +489,7 @@ def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatc
     asyncio.run(agent.search_products(ctx, retry))
     agent.validate_product_ids(ctx, output)
     journey = ShoppingTable()
-    draft = agent._finish_items(turn, output, journey)
+    draft = _finish_items(turn, output, journey)
     assert draft.asked_chest
     assert [card.product_id for card in draft.result.needs_check] == [shoe.id]
     assert sum(shoe.id in ids for ids in journey.candidates.values()) == 1

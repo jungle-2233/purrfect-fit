@@ -1,19 +1,18 @@
 """품절 알림에서 호출할 읽기 전용 후보 탐색. 한 번의 호출은 한 번의 조건 판정이다."""
-
 import re
-from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.pets.schemas import PetRead
 from app.pets.service import KST, get_pet
 from app.products.ingredients import normalize_name
 from app.products.schemas import Option
+from app.recommendations.policies.product_suitability import SHOPPING_POLICY, evaluate_products
+from app.recommendations.policies.shopping_table.rows import ShoppingTable
 from app.recommendations.ports import (
     ProductRecord,
     build_shopping_ports,
@@ -21,9 +20,7 @@ from app.recommendations.ports import (
     load_alias_map,
     load_visible_products,
 )
-from app.recommendations.schemas import EvaluatedProductView, ProductIds
-from app.recommendations.search_scope import SearchScope
-from app.recommendations.service import SHOPPING_POLICY, evaluate_products
+from app.recommendations.schemas import EvaluatedProductView
 from app.snack_verdicts.service import EDIBLE
 
 _LIMIT = 3
@@ -67,50 +64,6 @@ class PendingStockQuestion:
         )
 
 
-class ShoppingTable(BaseModel):
-    searches: dict[str, SearchScope] = {}
-    candidates: dict[str, list[UUID]] = {}
-    selected: dict[str, ProductIds] = {}
-    active_key: str | None = None
-    item_assignments_verified: bool = False
-
-    def discard_unverified_item_assignments(self) -> None:
-        if self.item_assignments_verified:
-            return
-
-        # 예전 평면 응답은 여러 행에 복사됐다. 어느 행이 맞는지 알 수 없어 모두 재확인한다.
-        counts = Counter(pid for ids in self.candidates.values() for pid in set(ids))
-        ambiguous = {pid for pid, count in counts.items() if count > 1}
-        for key, ids in self.candidates.items():
-            self.candidates[key] = [pid for pid in ids if pid not in ambiguous]
-        for key, ids in self.selected.items():
-            self.selected[key] = [pid for pid in ids if pid not in ambiguous]
-        self.item_assignments_verified = True
-
-    def remember_search(
-        self, scope: SearchScope, items: list[EvaluatedProductView], *,
-        previous_scope: SearchScope | None, keep_preview: UUID | None = None,
-    ) -> None:
-        key = self.active_key
-        if not key or not previous_scope or self.searches.get(key) != previous_scope:
-            key = None
-        if not key:
-            # 일반 검색에서 새 검색이 비어도 복원 시 직전 상품이 다시 나타나지 않게 한다.
-            if not items and (not self.searches or isinstance(self, StockSearch)):
-                return
-            key = f"request:{len(self.searches) + 1}"
-        self.active_key = key
-        self.searches[key] = scope
-        # 직접 고른 상품과 재측정 중 입힌 옷은 기존 행 안에서만 보존한다.
-        # 현재 조건에 맞는지와 선택 가능 여부는 표를 다시 읽을 때 검증한다.
-        retained = {keep_preview, *self.selected.get(key, [])}
-        ids = [item.product_id for item in items]
-        ids.extend(
-            pid for pid in self.candidates.get(key, []) if pid in retained and pid not in ids
-        )
-        self.candidates[key] = ids
-
-
 class StockSearch(ShoppingTable):
     """세션에는 탐색 위치와 제안의 대상만 둔다. 판정 결과는 매번 다시 계산한다."""
 
@@ -129,6 +82,9 @@ class StockSearch(ShoppingTable):
     awaiting_chest: bool = False
     chest_cm: float | None = None
     opened: bool = False
+
+    def keeps_empty_rows(self) -> bool:
+        return False
 
     def current_question(self) -> PendingStockQuestion:
         return PendingStockQuestion(

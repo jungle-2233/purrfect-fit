@@ -4,7 +4,11 @@ from scripts.situation_eval import cases, replay
 
 
 def test_variants_keep_the_service_contract_when_wording_changes():
-    from app.recommendations.prompts import SHOPPING_ACTIONS, SHOPPING_INSTRUCTIONS, SHOPPING_POLICY
+    from app.recommendations.io.model_input import (
+        SHOPPING_ACTIONS,
+        SHOPPING_INSTRUCTIONS,
+        SHOPPING_POLICY,
+    )
     from scripts.shopper_prompt_eval import variants
 
     prompts = variants()
