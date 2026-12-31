@@ -8,6 +8,8 @@
 
 - `POST /api/pet-agent/turns`에서 `replacement`가 있을 때 제안 단계는 `approved: false`, `approvalId: null`입니다. 서버가 직전 제안의 조건을 재검증하고 승인을 확정하면 `approved: true`와 UUID 문자열 `approvalId`를 반환합니다. 같은 승인 결과를 다시 직렬화해도 ID는 같고, 같은 상품·가격이라도 새 제안에 다시 동의하면 새 ID입니다.
 - `approvalId`는 승인 건을 식별합니다. 장바구니 교체 완료를 보장하지 않습니다. 교체 쪽에서 같은 ID의 중복 반영을 막고 결과가 불확실하면 장바구니를 확인합니다. 승인 ID가 없는 응답으로는 교체하지 않습니다.
+- #511: 대화 조회와 턴 응답의 `replacement`는 현재 검증된 대기 제안 또는 이미 확인한 승인을 전달합니다. 대기 제안의 `offerRevision`은 제안과 함께 저장된 대화 버전입니다. 버튼 승인 요청은 `replacementConfirmation`에 이 버전과 `sourceProductId`, `sourceOptionId`, `productId`, `optionId`, `quantity`, `unitPrice`를 보내며, 조건이 달라지면 기존 버튼으로 승인할 수 없습니다.
+- `replacementUnavailable`이 참이면 이번 확인으로 더 이상 유효한 제안이 없음을 뜻합니다. 승인 버튼을 제거하고, 화면의 현재 후보와 가격은 같은 응답의 `table`을 사용합니다. 대화 조회만으로 교체하거나 새 제안을 저장하지 않습니다.
 - “살이 빠졌어”, “닭 알레르기가 생겼어요”, “오늘 가슴둘레 38cm”처럼 명확한 변화는 응답의 `sessionId`로 [대화별 변화](pet.md)에 기록합니다. 보호자가 저장하기 전에는 프로필을 변경하지 않습니다.
 - 카드에서 실측을 수정한 뒤 `GET /api/pet-agent/sessions/{sessionId}?petId={petId}`로 같은 대화의 `table`을 다시 읽습니다. 서버는 저장 전 변화까지 반영해 기존 후보를 다시 판정합니다. 장바구니·구매 이력은 `POST /api/pets/{petId}/recheck`에 같은 `sessionId`를 보냅니다.
 

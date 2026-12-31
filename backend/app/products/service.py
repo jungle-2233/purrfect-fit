@@ -1,7 +1,7 @@
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import Text, case, column, delete, func, or_, select, update
+from sqlalchemy import Text, and_, case, column, delete, func, or_, select, update
 from sqlalchemy.orm import Session, load_only
 
 from app.codes.models import CommonCode
@@ -49,9 +49,10 @@ def search_candidate_products(
     query: str = "",
     budget: int | None = None,
     required_tags: Collection[str] = (),
+    exact_aliases: Collection[str] = (),
 ) -> list[UUID]:
     """검색어, 필수 태그 전체, 기본가 상한을 만족하는 모든 후보 ID를 조회한다."""
-    stmt = _matching_products(query).with_only_columns(Product.id)
+    stmt = _matching_products(query, exact_aliases=exact_aliases).with_only_columns(Product.id)
     if category is not None:
         stmt = stmt.where(Product.category == category)
     if budget is not None:
@@ -75,7 +76,7 @@ def _summary(product: Product, is_sold_out: bool, stats: ReviewStats) -> Product
     )
 
 
-def _matching_products(query: str):
+def _matching_products(query: str, *, exact_aliases: Collection[str] = ()):
     stmt = _visible_products()
     terms = query.split()
     if not terms:
@@ -87,6 +88,7 @@ def _matching_products(query: str):
         (func.jsonb_typeof(Product.tags) == "array", Product.tags), else_=func.jsonb_build_array()
     )
     tags = func.jsonb_array_elements_text(tag_array).table_valued(column("value", Text))
+    matching_terms = []
     for term in terms:
         matching_codes = select(CommonCode.code).where(
             CommonCode.group_code == "PRODUCT_TAG", CommonCode.name.icontains(term, autoescape=True)
@@ -108,7 +110,7 @@ def _matching_products(query: str):
             for name in SEARCH_ALIASES
             if term in name
         ]
-        stmt = stmt.where(
+        matching_terms.append(
             or_(
                 Product.name.icontains(term, autoescape=True),
                 Product.brand.icontains(term, autoescape=True),
@@ -116,7 +118,13 @@ def _matching_products(query: str):
                 *aliases,
             )
         )
-    return stmt
+    phrase = " ".join(terms)
+    if phrase in exact_aliases:
+        return stmt.where(or_(
+            and_(*matching_terms),
+            SellerProductConfig.search_keywords.contains([phrase]),
+        ))
+    return stmt.where(*matching_terms)
 
 
 def list_products(

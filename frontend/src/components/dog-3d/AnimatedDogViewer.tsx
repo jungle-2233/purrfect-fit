@@ -37,6 +37,8 @@ export type Stage = {
   setLook(look: DogLook | null): void;
   wear(outfit: DogOutfit | null): Promise<boolean>;
   groom(cut: DogCut | null): Promise<{ short: number } | null>;
+  describe(): { kind: string; curl: number; mm: number };
+  photograph(ids: (keyof typeof CUTS | null)[], onPicture: (id: keyof typeof CUTS | null, page: { picture: string; short: number }) => void, signal: AbortSignal): Promise<void>;
   planOutfits(outfits: DogOutfit[]): void;
   setFitMarks(marks: FitMark[], onLines: (lines: FitLines) => void): void;
   setStill(on: boolean): void;
@@ -71,8 +73,6 @@ type AnimatedDogViewerProps = {
   onOutfitError?: () => void;
   /** 이 컷대로 털을 자른다. null이면 원래 털. 미용을 안 하는 화면에서는 넘기지 않는다. */
   cut?: DogCut | null;
-  /** 털을 다 잘랐을 때. short = 털이 짧아 모양이 덜 나온 정도(0~1) */
-  onGroomed?: (short: number) => void;
   /** 불러오는 동안 빈 받침대와 함께 보여줄 문구 */
   loadingMessage: string;
   /** 불러오지 못했을 때만 대신 보여줄 화면 */
@@ -99,7 +99,6 @@ export function AnimatedDogViewer({
   onOutfitReady,
   onOutfitError,
   cut,
-  onGroomed,
   loadingMessage,
   fallback,
   still = false,
@@ -121,7 +120,7 @@ export function AnimatedDogViewer({
   const here = shown.isLent && shown.stage === stage ? null : stage;
   const failed = failedUrl === baseUrl;
 
-  const props = { size, look, onOutfitReady, onOutfitError, onGroomed, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -198,7 +197,7 @@ export function AnimatedDogViewer({
 
   useEffect(() => {
     if (cut === undefined) return;
-    void here?.groom(cut).then((done) => done && latest.current.onGroomed?.(done.short));
+    void here?.groom(cut);
   }, [here, cut]);
 
   return (

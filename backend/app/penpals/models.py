@@ -57,6 +57,8 @@ class Penpal(Base):
     receiver_pet_id: Mapped[UUID] = mapped_column(ForeignKey("pets.id"))
     status: Mapped[str] = mapped_column(default="waiting")
     end_reason: Mapped[str | None]  # 상대에게 보내지 않는다
+    # 마치기, 거절, 차단한 사람. 답장 기한이 지나 끝나면 비운다
+    ended_by_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     reply_due_at: Mapped[datetime]  # 보낼 때 정해, 설정을 바꿔도 이미 보낸 편지의 기한은 그대로다
     ended_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

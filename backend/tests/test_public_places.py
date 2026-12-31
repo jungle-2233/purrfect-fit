@@ -51,6 +51,28 @@ def test_nearby_and_detail_exclude_held_places(client, db):
         ).status_code == 403
 
 
+def test_open_now_includes_verified_24h_hospitals_without_schedule(client, db):
+    verified = datetime.now(UTC)
+    for name, flag, checked, hours in [
+        ("24시간", True, verified, None),
+        ("원문만 있음", True, verified, {"raw": "24시간"}),
+        ("미확인", True, None, None),
+        ("일반", False, verified, None),
+    ]:
+        db.add(Place(
+            name=name, categories=["hospital"], address="서울", is_active=True,
+            is_24_hours=flag, verified_at=checked, business_hours=hours, **CENTER,
+        ))
+    db.flush()
+
+    for filters in (
+        {"only24Hours": True}, {"openNow": True}, {"only24Hours": True, "openNow": True},
+    ):
+        response = client.get("/api/hospitals", params=CENTER | filters)
+        assert response.status_code == 200
+        assert {row["name"] for row in response.json()} == {"24시간", "원문만 있음"}
+
+
 def test_places_and_hospitals_use_three_kilometer_radius(client, db):
     def hospital(latitude, longitude):
         return Place(
@@ -89,3 +111,34 @@ def test_longitude_filter_supports_dateline_and_poles(client, db):
         response = client.get("/api/hospitals", params={"latitude": lat, "longitude": lon})
         assert response.status_code == 200
         assert [row["placeId"] for row in response.json()] == [str(expected.id)]
+
+
+def test_distance_and_radius(client, db):
+    for name, offset in (("far", 0.033), ("near", 0.001), ("outside", 0.035)):
+        db.add(Place(
+            name=name, address="Seoul", categories=["hotel"], is_active=True,
+            latitude=CENTER["latitude"], longitude=CENTER["longitude"] + offset,
+        ))
+    db.flush()
+    response = client.get("/api/places", params=CENTER)
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row["name"] for row in rows] == ["near", "far"]
+    assert 87 <= rows[0]["distanceMeters"] <= 89
+    assert 2900 < rows[1]["distanceMeters"] <= 3000
+
+
+def test_invalid_search_params(client):
+    for params in ({"latitude": 91}, {"longitude": -181}, {"category": "unknown"}):
+        assert client.get("/api/places", params=CENTER | params).status_code == 422
+
+
+def test_open_hours_boundaries():
+    from app.places.search import KST, _open_at
+
+    place = Place(business_hours={"hours": [{
+        "weekday": 0, "open": "09:00", "close": "18:00",
+        "breaks": [{"start": "12:00", "end": "13:00"}],
+    }]})
+    for hour, expected in [(8, False), (9, True), (12, False), (13, True), (18, False)]:
+        assert _open_at(place, datetime(2026, 1, 5, hour, tzinfo=KST)) is expected

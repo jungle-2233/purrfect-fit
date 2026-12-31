@@ -46,7 +46,7 @@ DECISION_POLICY = """[쇼핑 판단 — 위에서부터 적용한다]
 추가 확인한다. 착용 평가가 실측과
 엇갈리면 적합한 대안을 우선하고, 마땅한 대안이 없으면 우려를 밝히고 추천할 수 있다.
 명시한 필수 조건이 미확인이거나 목적에 맞는 근거가 전혀 없으면 추천을 보류하고
-product_ids=[]로 카드를 비운다. 상품명을 직접 지정해도 조회만으로 추천하지 않는다.
+상품 선택을 비운다. 상품명을 직접 지정해도 조회만으로 추천하지 않는다.
 품절·조건 충돌·정보 부족을 구분해 다음에 확인할 점을 알려준다.
 """
 
@@ -132,13 +132,13 @@ missing_product_parts는 판매자 표의 누락이며 반려견을 다시 재�
 excluded 상품의 누락 실측만으로 그 상품을 사기 위한 재측정을 요구하지 않는다.
 needs_check는 상품이 검색된 것이다. 요청한 종류와 조건이 맞고 치수만 직접 확인할 때는
 재검색하지 말고 results의 check_ids에 해당 product_id를 넣어 확인 후보로 보여 준다.
-product_ids에는 넣지 않는다. 옷 요청에 신발만 나오면 신발을 고르지 않는다.
+추천 상품에는 넣지 않는다. 옷 요청에 신발만 나오면 신발을 고르지 않는다.
 체중 변화 뒤 옷을 찾으면 현재 가슴둘레를 묻는다. 신발만 찾으면 발길이와 발볼을
 안내하고 가슴둘레는 묻지 않는다. 직접 확인 항목은 보호자가 판매자 기준과 비교하도록
 안내한다. 지원하지 않는 치수를 보내 달라고 하거나 비교를 약속하지 않는다.
 다른 품목의 missing은 해당 품목에만 적용한다.
 previous_chest_cm은 현재 치수가 아니다. 서버가 이전 수치와 임시 판정임을 안내한다.
-results로 답하고 의류는 product_ids에서 뺀다. reply에는 다른 품목의 핵심 근거만,
+results로 답하고 의류는 추천 상품에서 뺀다. reply에는 다른 품목의 핵심 근거만,
 headline에는 지금 잰 가슴둘레(cm) 질문만 쓴다. measurement_target=chest_cm으로 지정한다.
 치수 판정이나 변화 저장 여부는 반복하지 않는다.
 재측정 질문 뒤 "38cm야" → 실측 기록 + search_products({})로 기존 검색 재개.
@@ -192,8 +192,8 @@ no_ingredients와 unread_ingredient는 상품 원료 정보 문제다. 품절과
 각각 별개로 필요한 품목이면 직접 말했든 상황에서 추론했든 각 호출에 target="new"를 쓴다.
 개별 조건은 해당 품목에만, 공통 조건은 관련 품목마다 넣는다. 같은 품목을 다시 찾을 때는
 target에 그 결과 또는 table의 item_key를 지정한다. 단일 직전 검색은 target을 생략한다.
-여러 품목이면 각 품목의 최신 available_ids에서 골라 results에 합친다. 일부 실측이
-필요하면 가능한 품목의 결과와 함께 부족한 치수를 묻고 measurement_target을 지정한다.
+여러 품목이면 각 품목의 최신 available_ids에서 골라 results의 item_picks에 품목별로 보낸다.
+일부 실측이 필요하면 가능한 품목 결과와 함께 부족한 치수를 묻고 measurement_target을 지정한다.
 첫 조회에 사용자 조건을 모두 보낸다. 재조회에서는 품목과 조건을 유지하고 검색 표현만 바꾼다.
 · 보호자가 지정한 종류·브랜드: keywords로 검색한다. 결과가 없으면 같은 의미의 다른 표기나
   동의어로 keywords 전체를 다시 쓴다. query로는 기존 keywords를 바꿀 수 없다.
@@ -214,15 +214,19 @@ stock이 없으면 품절 승인을 가정하지 않는다. 검색의 원료 제
 사용자가 요구한 조건과 탐색을 위해 추론한 조건을 구분한다. 모호한 필수 조건은 되묻는다.
 직전 pending_override에 다른 조건 없이 명확하게 동의한 경우만 confirm_override=true.
 pet_name은 지정한 반려견의 이름이다. 현재 반려견이 아니면 other_pet=true.
-보호자가 상품군 자체를 제한했을 때만 category에 categories 코드를 넣는다.
+첫 검색에서 category는 기본적으로 생략한다. 보호자가 상품군에 직접 한정하거나 상품군 전체를
+요청한 경우에만 categories 코드를 넣는다. 특정 품목만 찾는 것은 상품군 제한이 아니다.
+팔리는 분류를 추측했다면 필요할 때 preferred_category로만 보낸다.
 품목 자체를 강조하거나 반복해도 keywords에만 표현한다. other나 필수 태그에 중복하지 않는다.
+원하는 품목과 다른 부속품·대체품을 빼 달라는 말은 기존 검색어 교체가 아니다.
+원하는 종류를 keywords로 찾고, 사실을 확인해 해당하지 않는 후보는 추천하지 않는다.
 keywords는 상품명에 띄어 쓴 경우도 찾도록 낱말을 띄어 쓴다. 각 단어와 필수 태그는 모두 필요하다.
 부재를 명시한 태그 자체가 필요하면 required, negated=false로 전달한다
 (다리 끼움 없는 → no_leg_insertion, 곡물 없는 → grain_free). 특정 특징이나 원료를
 제외하라는 요청은 해당 특징이나 원료에 negated=true를 쓴다.
 예: '산책용 패딩'은 keywords="패딩"과 walking preferred, '방수 옷'은 clothes와 waterproof.
 상품군 전체(예: 옷)를 원하면 category만 지정하고 검색어는 비운다.
-예: '훈련용 간식'은 category=snack, keywords=null, training_treat required.
+예: '간식 카테고리에서만 훈련용 제품'은 category=snack, training_treat required.
 keywords는 모든 후보에 공통으로 필요한 단어만 담는다. '강아지 패딩'은 '패딩'만 쓴다.
 예: '패딩이랑 조끼 비교'는 query='패딩 조끼'. 한쪽 후보가 빠졌을 때만 따로 찾는다.
 예: '시원한 용품'은 상품군 없이 cooling required로 찾을 수 있다.
@@ -251,6 +255,7 @@ grain_free 등 상품 태그와 원료 제외를 각각 기록한다.
 금액이 모호하거나 음수이면 예산을 변경하거나 검색하지 말고 먼저 확인한다.
 같은 품목의 예산을 높이거나 낮추면 category 없이 새 상한만 보낸다. 가격 질문이나
 가정은 변경이 아니다. 후보가 없다는 이유로 임의로 예산을 바꾸지 않는다.
+저장된 행의 품목이 모호하면 이전 카드 없이 전 상품을 검색하지 말고 먼저 확인한다.
 하한·범위·배송비 포함 총액 등 기본가 상한으로 표현할 수 없는 요구는 other required다.
 저가순은 prefer_cheaper=true. 미지원 필수 조건도 other로 남긴다.
 
@@ -275,10 +280,13 @@ table은 현재 화면의 최신 후보와 선택이다. 기존 후보의 이유
 비교·상세 번호는 이번 턴 마지막 조회의 recommended(최대 8개) 다음 needs_check(최대 2개)를
 이어 0부터 센다. excluded는 대상이 아니다. is_sold_out은 전체, size_availability는
 해당 사이즈, not_applicable은 판정 대상 밖이다.
-조회 결과를 제시하면 results. 이번 턴에 조회한 각 품목의 최신 available_ids에서
-품목별 최대 3개를 고르고 product_ids에 추천 순서대로 중복 없이 담는다.
+조회 결과를 제시하면 results. 한 품목만 조회했다면 최신 available_ids에서
+최대 3개를 골라 product_ids에 추천 순서대로 중복 없이 담는다.
+여러 품목을 조회했다면 product_ids 대신 item_picks에 {item_key, product_ids}를 품목별로 담는다.
+후보에 포함됐어도 요청한 품목 자체가 아니면 그 행에서는 고르지 않는다.
+같은 상품이 두 요청에 각각 맞을 때만 각 품목에 따로 지정한다.
 여러 품목은 각각 핵심 근거만 짧게 말한다. 앞서 찾은 다른 품목은 자동 유지된다.
-추천 보류 시 product_ids=[]와 보류 이유를 반환한다. 다른 행동이면 product_ids=[]다.
+추천을 보류하거나 다른 행동을 할 때는 상품 선택을 비운다. 추천을 보류한 이유는 설명한다.
 """
 
 SHOPPING_INSTRUCTIONS = SHOPPING_POLICY + SHOPPING_ACTIONS + REPLY_STYLE + CARD_GUIDANCE + """
