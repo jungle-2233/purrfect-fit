@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from app.places.models import Place, PlaceService
 
@@ -7,6 +8,7 @@ CENTER = {"latitude": 37.60339, "longitude": 127.02505}
 
 def test_public_detail_only_shows_active_demo_services(client, db):
     client.headers.pop("authorization")
+    option_id = str(uuid4())
     for demo, category in [(True, "grooming"), (False, "grooming"), (True, "hospital")]:
         place = Place(
             name="테스트", categories=[category], is_active=True, is_demo=demo,
@@ -19,6 +21,12 @@ def test_public_detail_only_shows_active_demo_services(client, db):
             db.add(PlaceService(
                 place_id=place.id, name=str(active), service_type="grooming",
                 price=50000, is_active=active, duration_minutes=60,
+                extra_options=[
+                    {"id": option_id, "name": "가위컷", "applyMode": "guardian",
+                     "amountType": "fixed", "amount": 15000, "extraMinutes": 30},
+                    {"id": str(uuid4()), "name": "엉킴", "applyMode": "onsite",
+                     "amountType": "hourly", "amount": 1000},
+                ],
                 weight_pricing=[{"maxKg": 5, "price": 50000, "durationMinutes": 60}],
             ))
         db.flush()
@@ -30,6 +38,10 @@ def test_public_detail_only_shows_active_demo_services(client, db):
         if demo and category == "grooming":
             assert [s["name"] for s in data["services"]] == ["True"]
             assert data["services"][0]["weightPricing"][0]["maxKg"] == 5
+            assert data["services"][0]["extraOptions"] == [
+                {"optionId": option_id, "name": "가위컷", "amountType": "fixed",
+                 "amount": 15000, "extraMinutes": 30, "isPerNight": False}
+            ]
             assert data["requirements"] == ["접종 확인"]
         else:
             assert data["services"] == [] and not data["requirements"]

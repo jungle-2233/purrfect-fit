@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.images import build_public_image_url
 from app.core.schemas import ApiModel
 from app.places.models import Place, PlaceService
-from app.places.schemas import WeightBand
+from app.places.schemas import ExtraOption, WeightBand
 
 Category = Literal["grooming", "hotel", "hospital"]
 RADIUS_METERS = 3000
@@ -66,6 +66,30 @@ def _public_info(place: Place) -> PlaceRead:
     )
 
 
+class PublicOption(ApiModel):
+    option_id: UUID
+    name: str
+    amount_type: Literal["fixed", "percent"]
+    amount: int
+    is_per_night: bool
+    extra_minutes: int | None
+
+
+def _guardian_options(service: PlaceService) -> list[PublicOption]:
+    options = (ExtraOption.model_validate(item) for item in service.extra_options)
+    return [
+        PublicOption(
+            option_id=option.id,
+            name=option.name,
+            amount_type=option.amount_type,
+            amount=option.amount,
+            is_per_night=option.is_per_night,
+            extra_minutes=option.extra_minutes,
+        )
+        for option in options if option.apply_mode == "guardian"
+    ]
+
+
 class PublicService(ApiModel):
     service_id: UUID
     service_type: Literal["grooming", "hotel"]
@@ -74,6 +98,7 @@ class PublicService(ApiModel):
     price: int
     duration_minutes: int | None
     weight_pricing: list[WeightBand] | None
+    extra_options: list[PublicOption]
 
 
 def _public_clock(value: str, *, allow_midnight: bool) -> str:
@@ -154,6 +179,7 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
                 service_id=row.id, service_type=row.service_type, name=row.name,
                 description=row.description, price=row.price,
                 duration_minutes=row.duration_minutes, weight_pricing=row.weight_pricing,
+                extra_options=_guardian_options(row),
             )
             for row in db.scalars(query)
         ]
