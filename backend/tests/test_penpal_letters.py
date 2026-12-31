@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.db import engine
 from app.notifications.models import Notification
+from app.penpals.cleanup import delete_expired
 from app.penpals.models import Penpal, PenpalLetter, PenpalMember, PenpalReport, UserBlock
 from app.pets.models import Pet, PetImage
 from app.users.models import User
@@ -340,6 +341,60 @@ def test_e09_late_report(db, pair, path, body):
     assert bori.post(f"/{penpal_id}/end").status_code == 404
     assert bori.post(f"/{penpal_id}/{path}", **body).status_code == 200
     assert me.notices() == [] and me.threads() == {}
+    assert count(db, UserBlock, blocker_user_id=bori.user_id) == 1
+
+
+def test_e11_delete_after_thirty_days(db, pair):
+    me, bori = pair
+    penpal_id = befriend(me, bori)
+    me.post(f"/{penpal_id}/end")
+    shift(db, penpal_id, ended_at=datetime.now(UTC) - timedelta(days=29, hours=23))
+    delete_expired(db)
+    assert penpal_id in bori.threads()  # 볼 수 있는 동안에는 지우지 않는다
+
+    notices = len(bori.notices())
+    shift(db, penpal_id, ended_at=datetime.now(UTC) - timedelta(days=30))
+    delete_expired(db)
+    assert count(db, Penpal, id=penpal_id) == count(db, PenpalLetter, penpal_id=penpal_id) == 0
+    assert len(bori.notices()) == notices > 0
+
+
+def test_e11_delete_late_first_letter(db, pair):
+    me, bori = pair
+    penpal_id = send(me, bori)
+    expire(db, penpal_id, days=29)
+    delete_expired(db)
+    assert count(db, Penpal, id=penpal_id) == 1  # 아직 신고할 수 있다
+    expire(db, penpal_id, days=30)
+    delete_expired(db)
+    assert count(db, Penpal, id=penpal_id) == 0
+
+
+def test_e11_keep_active(db, pair):
+    me, bori = pair
+    penpal_id = befriend(me, bori)
+    shift(db, penpal_id, reply_due_at=datetime.now(UTC) - timedelta(days=400))
+    delete_expired(db)
+    assert len(me.http.get(f"{URL}/{penpal_id}/letters").json()) == 2
+
+
+def test_e12_delete_handled_report(db, pair):
+    me, bori = pair
+    penpal_id = befriend(me, bori)
+    bori.post(f"/{penpal_id}/report", reason="abuse")
+    long_ago = datetime.now(UTC) - timedelta(days=400)
+    shift(db, penpal_id, ended_at=long_ago)
+    db.execute(update(PenpalReport).values(created_at=long_ago))
+    delete_expired(db)
+    [report] = db.scalars(select(PenpalReport).where(PenpalReport.reporter_user_id == bori.user_id))
+    assert len(report.letters) == 2  # 펜팔은 지워져도 처리하지 않은 신고는 남는다
+    assert count(db, Penpal, id=penpal_id) == 0
+
+    for days, left in ((89, 1), (90, 0)):
+        handled_at = datetime.now(UTC) - timedelta(days=days)
+        db.execute(update(PenpalReport).values(status="handled", handled_at=handled_at))
+        delete_expired(db)
+        assert count(db, PenpalReport, reporter_user_id=bori.user_id) == left
     assert count(db, UserBlock, blocker_user_id=bori.user_id) == 1
 
 

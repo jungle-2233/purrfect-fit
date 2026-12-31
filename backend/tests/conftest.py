@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -19,6 +20,12 @@ def no_dog_clothes(monkeypatch):
     monkeypatch.setattr(settings, "dog_clothes_url", "")
     monkeypatch.setattr(settings, "read_labels_per_day", 0)
     monkeypatch.setattr(settings, "read_sizes_per_day", 0)
+
+
+@pytest.fixture(autouse=True)
+def no_penpal_cleanup(monkeypatch):
+    # 테스트가 내 DB에 있던 지난 펜팔을 지우지 않는다
+    monkeypatch.setattr("app.main.clean_penpals", AsyncMock())
 
 
 @pytest.fixture
