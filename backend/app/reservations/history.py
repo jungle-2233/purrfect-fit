@@ -18,6 +18,15 @@ def _mine(user_id: UUID):
     )
 
 
+def _expired(row: Reservation, now: datetime) -> bool:
+    # 자동 만료 작업 전에도 조회 결과만 보정한다. 상태 저장과 알림은 만료 작업이 맡는다.
+    return (
+        row.status == "pending"
+        and row.approval_expires_at is not None
+        and row.approval_expires_at <= now
+    )
+
+
 def _can_cancel(row: Reservation, now: datetime) -> bool:
     if now >= row.start_at:
         return False
@@ -35,7 +44,7 @@ def _summary(row: Reservation, pet_name: str, now: datetime) -> ReservationSumma
         service_name=row.quote_snapshot["serviceName"],
         service_type=row.quote_snapshot["serviceType"],
         pet_name=pet_name,
-        status=row.status,
+        status="canceled" if _expired(row, now) else row.status,
         booking_mode=row.booking_mode,
         start_at=row.start_at,
         end_at=row.end_at,
@@ -61,6 +70,7 @@ def _find(db: Session, user_id: UUID, reservation_id: UUID, *, lock: bool = Fals
 
 
 def _detail(row: Reservation, pet_name: str, now: datetime) -> ReservationDetail:
+    expired = _expired(row, now)
     return ReservationDetail(
         **_summary(row, pet_name, now).model_dump(),
         quote_snapshot=row.quote_snapshot,
@@ -68,8 +78,8 @@ def _detail(row: Reservation, pet_name: str, now: datetime) -> ReservationDetail
         request_note=row.request_note,
         rejection_reason=row.rejection_reason,
         canceled_at=row.canceled_at,
-        canceled_by=row.canceled_by,
-        cancellation_reason=row.cancellation_reason,
+        canceled_by="system" if expired else row.canceled_by,
+        cancellation_reason="approval_timeout" if expired else row.cancellation_reason,
     )
 
 
