@@ -33,6 +33,11 @@ export function mountMap(
   }
 
   function render() {
+    const focused = container.ownerDocument.activeElement;
+    const focusedIndex = focused instanceof HTMLElement && container.contains(focused)
+      ? focused.dataset.nearbyFocusIndex
+      : undefined;
+    let replacement: HTMLButtonElement | undefined;
     clear();
     const level = map.getLevel();
     const projection = map.getProjection();
@@ -54,8 +59,13 @@ export function mountMap(
         button.className = "nearby-cluster";
         button.dataset.kind = kind;
         button.dataset.count = String(indices.length);
+        button.dataset.selected = String(active);
+        const focusIndex = indices.find(index => String(index) === focusedIndex);
+        button.dataset.nearbyFocusIndex = String(focusIndex ?? (active ? selected : indices[0]));
+        if (focusIndex !== undefined) replacement = button;
         button.textContent = indices.length + "곳";
-        button.setAttribute("aria-label", "업체 " + indices.length + "곳 확대");
+        const selection = active && selected !== null ? `, 선택한 업체 ${places[selected].name} 포함` : "";
+        button.setAttribute("aria-label", `업체 ${indices.length}곳 확대${selection}`);
         button.onclick = () => {
           map.setCenter(position);
           const xs = indices.map(i => pixels[i].x);
@@ -71,6 +81,8 @@ export function mountMap(
           button.type = "button";
           button.className = "nearby-pin";
           button.dataset.kind = category === "all" ? places[index].categories[0] : category;
+          button.dataset.nearbyFocusIndex = String(index);
+          if (focusedIndex === String(index)) replacement = button;
           button.textContent = String(index + 1);
           button.setAttribute("aria-label", places[index].name + " 선택");
           button.setAttribute("aria-pressed", String(index === selected));
@@ -82,6 +94,7 @@ export function mountMap(
       overlay.setZIndex(active ? 10 : 1);
       overlays.push(overlay);
     }
+    replacement?.focus({ preventScroll: true });
   }
   events.addListener(map, "zoom_changed", render);
   const fit = () => {
