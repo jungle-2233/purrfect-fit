@@ -8,7 +8,8 @@ from app.auth.security import create_access_token
 from app.pets.service import KST
 from app.places.models import Place, PlaceService
 from app.reservations.models import Reservation
-from app.users.models import User
+from app.seller.models import SellerStore
+from app.users.models import AuthSession, User
 
 
 def setup_request(client, db, kind, mode):
@@ -141,3 +142,119 @@ def test_reservation_history_and_cancellation_restore_capacity(client, db, kind)
     again = client.post("/api/reservations", json=request)
     assert again.status_code == 201, again.text
     assert again.json()["reservationId"] != reservation_id
+
+
+def seller_headers(db):
+    user = User(email=f"{uuid4()}@example.com", display_name="예약 판매자")
+    db.add(user)
+    db.flush()
+    store = SellerStore(user_id=user.id, store_name="예약 스토어")
+    family = uuid4()
+    db.add_all(
+        [
+            store,
+            AuthSession(
+                user_id=user.id,
+                family_id=family,
+                token_hash=uuid4().hex,
+                expires_at=datetime.now(KST) + timedelta(days=1),
+            ),
+        ]
+    )
+    db.flush()
+    token = create_access_token(user_id=user.id, family_id=family, token_version=0)
+    return store.id, {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture(params=["grooming", "hotel"])
+def booking(client, db, request):
+    def create(mode="manual"):
+        body = setup_request(client, db, request.param, mode)
+        store_id, headers = seller_headers(db)
+        db.get(Place, UUID(body["placeId"])).store_id = store_id
+        db.commit()
+        receipt = client.post("/api/reservations", json=body)
+        assert receipt.status_code == 201, receipt.text
+        rid = receipt.json()["reservationId"]
+        url = f"/api/seller/reservations/{rid}/status"
+
+        def patch(status, **fields):
+            return client.patch(url, headers=headers, json={"status": status, **fields})
+
+        return patch, db.get(Reservation, UUID(rid)), body
+
+    return create
+
+
+def test_seller_accept_and_cancel(client, db, booking):
+    patch, row, body = booking()
+    _, other = seller_headers(db)
+    url = f"/api/seller/reservations/{row.id}/status"
+    assert client.patch(url, headers=other, json={"status": "confirmed"}).status_code == 404
+    assert patch("canceled", cancellationReason="휴무").status_code == 409
+    accepted = patch("confirmed")
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["decidedAt"]
+    assert patch("confirmed").json() == accepted.json()
+    assert patch("rejected", rejectionReason="마감").status_code == 409
+    assert patch("canceled", cancellationReason="  ").status_code == 422
+    assert patch("canceled").status_code == 422
+    pet = client.post("/api/pets", json={"name": "두부", "weightKg": 3.2}).json()
+    retry = body | {"petId": pet["petId"]}
+    assert client.post("/api/reservations", json=retry).status_code == 409
+    canceled = patch("canceled", cancellationReason=" 휴무 ")
+    assert canceled.status_code == 200
+    assert canceled.json()["canceledBy"] == "seller"
+    assert patch("canceled", cancellationReason="휴무").json() == canceled.json()
+    assert patch("canceled", cancellationReason="변경").status_code == 409
+    assert client.get(f"/api/reservations/{row.id}").json()["cancellationReason"] == "휴무"
+    assert client.post("/api/reservations", json=retry).status_code == 201
+
+
+def test_seller_reject(client, booking):
+    patch, row, body = booking()
+    assert patch("rejected", rejectionReason=" ").status_code == 422
+    result = patch("rejected", rejectionReason="마감")
+    assert result.status_code == 200, result.text
+    assert result.json()["decidedAt"]
+    assert row.rejection_reason == "마감"
+    assert patch("confirmed").status_code == 409
+    assert client.post("/api/reservations", json=body).status_code == 201
+
+
+def test_seller_expired(db, booking):
+    patch, row, _ = booking()
+    row.approval_expires_at = datetime.now(KST)
+    db.commit()
+    assert patch("confirmed").status_code == 409
+    assert patch("rejected", rejectionReason="마감").status_code == 409
+    assert row.status == "pending" and row.decided_at is None
+
+
+def test_seller_cannot_replace_guardian_cancel(client, booking):
+    patch, row, _ = booking()
+    assert client.patch(f"/api/reservations/{row.id}/cancel").status_code == 200
+    assert patch("confirmed").status_code == 409
+    assert patch("canceled", cancellationReason="휴무").status_code == 409
+    assert row.canceled_by == "user"
+
+
+@pytest.mark.parametrize(
+    ("status", "stamp"), [("completed", "completedAt"), ("no_show", "noShowAt")]
+)
+def test_seller_terminal_status(db, booking, status, stamp):
+    patch, row, _ = booking("auto")
+    assert patch("confirmed").status_code == 409
+    assert patch(status).status_code == 409
+    row.start_at = datetime.now(KST) - timedelta(minutes=1)
+    db.commit()
+    assert patch("canceled", cancellationReason="휴무").status_code == 409
+    if status == "completed":
+        assert patch(status).status_code == 409
+        row.end_at = datetime.now(KST)
+        db.commit()
+    result = patch(status)
+    assert result.status_code == 200, result.text
+    assert result.json()[stamp]
+    assert patch(status).json() == result.json()
+    assert patch("completed" if status == "no_show" else "no_show").status_code == 409

@@ -11,7 +11,13 @@ from app.places.quotes import calculate, find_weight_band
 from app.places.schemas import QuoteRead, ServicePricing
 from app.reservations.availability import active_reservations, ensure_available, reservation_period
 from app.reservations.models import Reservation
-from app.reservations.schemas import ReservationCreate, ReservationRead
+from app.reservations.schemas import (
+    ReservationCreate,
+    ReservationRead,
+    SellerStatusRead,
+    SellerStatusUpdate,
+)
+from app.seller.models import SellerStore
 
 
 def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> ReservationRead:
@@ -151,3 +157,80 @@ def _read(row: Reservation) -> ReservationRead:
         total_price=row.total_price,
         selected_options=row.selected_options,
     )
+
+
+def _status_result(row: Reservation) -> SellerStatusRead:
+    return SellerStatusRead(
+        reservation_id=row.id,
+        status=row.status,
+        decided_at=row.decided_at,
+        rejection_reason=row.rejection_reason,
+        canceled_at=row.canceled_at,
+        canceled_by=row.canceled_by,
+        cancellation_reason=row.cancellation_reason,
+        completed_at=row.completed_at,
+        no_show_at=row.no_show_at,
+    )
+
+
+def change_status(
+    db: Session, user_id: UUID, reservation_id: UUID, data: SellerStatusUpdate
+) -> SellerStatusRead:
+    # 신청과 같은 업체 행, 보호자 취소와 같은 예약 행을 잠근 뒤 기한을 검사한다.
+    row = db.scalar(
+        select(Reservation)
+        .join(PlaceService, PlaceService.id == Reservation.service_id)
+        .join(Place, Place.id == PlaceService.place_id)
+        .join(SellerStore, SellerStore.id == Place.store_id)
+        .where(
+            Reservation.id == reservation_id,
+            SellerStore.user_id == user_id,
+            Place.is_demo.is_(True),
+            ~Place.categories.contains(["hospital"]),
+        )
+        .with_for_update(of=(Place, Reservation))
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise HTTPException(404, "예약을 찾을 수 없습니다.")
+
+    now = datetime.now(UTC)
+    target = data.status
+    if row.status == target:
+        if (
+            (target == "confirmed" and row.booking_mode != "manual")
+            or (target == "canceled" and row.canceled_by != "seller")
+            or row.rejection_reason != data.rejection_reason
+            or row.cancellation_reason != data.cancellation_reason
+        ):
+            raise HTTPException(409, "이미 다른 내용으로 처리된 예약입니다.")
+        return _status_result(row)
+
+    if target in ("confirmed", "rejected"):
+        if row.status != "pending" or row.approval_expires_at is None:
+            raise HTTPException(409, "수락 대기 중인 예약만 처리할 수 있어요.")
+        if now >= min(row.approval_expires_at, row.start_at):
+            raise HTTPException(409, "수락 기한이 지났어요.")
+        row.decided_at = now
+        row.rejection_reason = data.rejection_reason
+    elif row.status != "confirmed":
+        raise HTTPException(409, "확정된 예약만 처리할 수 있어요.")
+    elif target == "canceled":
+        if now >= row.start_at:
+            raise HTTPException(409, "이용 시작 전까지만 취소할 수 있어요.")
+        row.canceled_by = "seller"
+        row.canceled_at = now
+        row.cancellation_reason = data.cancellation_reason
+    elif target == "completed":
+        if now < row.end_at:
+            raise HTTPException(409, "이용 종료 후 완료할 수 있어요.")
+        row.completed_at = now
+    else:
+        if now <= row.start_at:
+            raise HTTPException(409, "이용 시작 시각이 지난 뒤 노쇼로 처리할 수 있어요.")
+        row.no_show_at = now
+
+    row.status = target
+    result = _status_result(row)
+    db.commit()
+    return result

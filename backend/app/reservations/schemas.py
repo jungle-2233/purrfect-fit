@@ -2,7 +2,7 @@ from datetime import datetime, time
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, model_validator
 
 from app.core.schemas import ApiModel
 from app.places.schemas import QuoteRead, QuoteRequest
@@ -55,3 +55,31 @@ class ReservationDetail(ReservationSummary):
     canceled_at: datetime | None
     canceled_by: Literal["user", "seller", "system"] | None
     cancellation_reason: str | None
+
+
+class SellerStatusUpdate(ApiModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    status: Literal["confirmed", "rejected", "canceled", "completed", "no_show"]
+    rejection_reason: str | None = Field(default=None, min_length=1)
+    cancellation_reason: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def check_reasons(self):
+        if (self.status == "rejected") != (self.rejection_reason is not None):
+            raise ValueError("거절할 때만 거절 사유를 입력해 주세요.")
+        if (self.status == "canceled") != (self.cancellation_reason is not None):
+            raise ValueError("취소할 때만 취소 사유를 입력해 주세요.")
+        return self
+
+
+class SellerStatusRead(ApiModel):
+    reservation_id: UUID
+    status: str
+    decided_at: datetime | None
+    rejection_reason: str | None
+    canceled_at: datetime | None
+    canceled_by: str | None
+    cancellation_reason: str | None
+    completed_at: datetime | None
+    no_show_at: datetime | None
