@@ -338,7 +338,7 @@ def test_previous_chest_preview_never_authorizes_stock_replacement(db, dog, monk
     context = agent.TurnContext(dog.user_id, dog.id, dog.name, "응", set(), categories,
                                 session_pet=pet, previous_chest_cm=previous)
     scope = agent.SearchScope(category_code="clothes", query="조끼")
-    preview = agent._read_shopping_result(context, scope, None)
+    preview = agent._read_shopping_result(db, context, scope)
     assert any(card.product_id == vest.product_id for card in preview.needs_check)
     assert not preview.recommended
 
@@ -354,7 +354,7 @@ def test_no_search_or_detail_round_trip_for_unmeasured_size(monkeypatch):
     stock = agent.StockSearch(
         product_id=uuid4(), option_id=uuid4(), quantity=1,
     )
-    monkeypatch.setattr(agent, "_read_shopping_result", lambda *_: pytest.fail("기존 치수 조회"))
+    monkeypatch.setattr(agent, "Session", lambda *_: pytest.fail("기존 치수 조회"))
     scope = agent.SearchScope(category_code="clothes", query="패딩")
     turn = agent.ShoppingTurn(context, agent.SearchState(scope=scope), 0, stock=stock,
                               on_progress=lambda _: pytest.fail("미조회 진행 표시"))
@@ -382,15 +382,14 @@ def test_early_measurement_question_retains_original_request():
     assert answer.asked_measurement == "chest_cm"
 
 
-def test_measured_chest_only_applies_to_current_search(db, dog, monkeypatch):
+def test_measured_chest_only_applies_to_current_search(db, dog):
     from app.recommendations import agent
 
     coat = product_option(db, "패딩", category="clothes", chest=42, tags=["padded_jacket"])
-    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     context = agent.TurnContext(dog.user_id, dog.id, dog.name, "38cm야", set(), {},
                                 chest_cm=38)
     scope = agent.SearchScope(category_code="clothes", query="패딩")
-    result = agent._read_shopping_result(context, scope, None)
+    result = agent._read_shopping_result(db, context, scope)
     assert [p.product_id for p in result.recommended] == [coat.product_id]
     assert dog.chest_cm == 40
 
@@ -1198,9 +1197,9 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     read = agent._read_shopping_result
 
-    def checked_read(context, *args):
+    def checked_read(db, context, scope, **kwargs):
         assert valid and context.session_pet.chest_cm is None and context.chest_cm is None
-        return read(context, *args)
+        return read(db, context, scope, **kwargs)
 
     monkeypatch.setattr(agent, "_read_shopping_result", checked_read)
     attempts = []
@@ -1389,9 +1388,9 @@ def test_invalid_change_blocks_batched_search_until_corrected(db, dog, monkeypat
     product_option(db, "패딩", category="clothes", chest=42)
     read = agent._read_shopping_result
 
-    def checked_read(context, *args):
+    def checked_read(db, context, scope, **kwargs):
         assert len(attempts) == 2 and context.session_pet.chest_cm is None
-        return read(context, *args)
+        return read(db, context, scope, **kwargs)
 
     monkeypatch.setattr(agent, "_read_shopping_result", checked_read)
     attempts = []

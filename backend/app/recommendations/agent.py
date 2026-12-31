@@ -3,8 +3,10 @@
 import logging
 from asyncio import CancelledError, create_task, shield, timeout, to_thread
 from collections.abc import Callable
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
+from functools import partial
 from time import monotonic
 from uuid import UUID
 
@@ -113,6 +115,7 @@ from app.recommendations.policies.stock_replacement.candidates import (
 from app.recommendations.ports import load_alias_map
 from app.recommendations.schemas import (
     ChatSessionView,
+    EvaluatedProductView,
     RecommendationResultView,
     SessionMeasurements,
     ShoppingRow,
@@ -197,46 +200,27 @@ def _record_changes(user_id: UUID, pet_id: UUID, session_id: UUID,
 
 
 def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
-    if db is not None:
-        aliases = load_alias_map(db)
-        return [name for name in names if normalize_name(name) not in aliases]
-    with Session(engine) as session:
+    with nullcontext(db) if db is not None else Session(engine) as session:
         aliases = load_alias_map(session)
         return [name for name in names if normalize_name(name) not in aliases]
 
 
-def _default_read_shopping_result(
-    context: TurnContext, scope: SearchScope, check_deadline: Callable[[], None] | None,
+def _read_shopping_result(
+    db: Session, context: TurnContext, scope: SearchScope, *,
+    candidate_ids: set[UUID] | None = None, check_deadline: Callable[[], None] | None = None,
 ) -> RecommendationResultView:
-    return _evaluate_candidates(context, scope, check_deadline=check_deadline)
-
-
-_read_shopping_result = _default_read_shopping_result
-
-
-def _evaluate_candidates(
-    context: TurnContext, scope: SearchScope, *, candidate_ids: set[UUID] | None = None,
-    check_deadline: Callable[[], None] | None = None, db: Session | None = None,
-) -> RecommendationResultView:
-    def run(session: Session) -> RecommendationResultView:
-        return evaluate_shopping_turn(
-            session, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
-            chest_cm=context.chest_cm, previous_chest_cm=context.previous_chest_cm,
-            session_pet=context.session_pet,
-            candidate_ids=candidate_ids,
-        )
-
-    if db is not None:
-        return run(db)
-    with Session(engine) as session:
-        return run(session)
+    return evaluate_shopping_turn(
+        db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
+        chest_cm=context.chest_cm, previous_chest_cm=context.previous_chest_cm,
+        session_pet=context.session_pet, candidate_ids=candidate_ids,
+    )
 
 
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
 ) -> TurnDraft:
     def load_evidence(
-        session: Session, visible: list, result: RecommendationResultView,
+        session: Session, visible: list[EvaluatedProductView], result: RecommendationResultView,
     ) -> tuple[dict, dict]:
         candidates = visible + result.excluded[:2]
         sizes = {
@@ -253,27 +237,14 @@ async def _evaluate_search(
         evidence = _search_evidence(session, context, ids, ids & sizes.keys()) if ids else {}
         return own, evidence
 
-    if _read_shopping_result is _default_read_shopping_result:
-        def evaluate_and_load() -> TurnDraft:
-            with Session(engine) as db:
-                result = _evaluate_candidates(
-                    context, scope, check_deadline=check_deadline, db=db,
-                )
-                answer, visible = prepare_search_result(context, scope, result)
-                answer.experiences, answer.evidence = load_evidence(db, visible, result)
-                return answer
+    def evaluate_and_load() -> TurnDraft:
+        with Session(engine) as db:
+            result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
+            answer, visible = prepare_search_result(context, scope, result)
+            answer.experiences, answer.evidence = load_evidence(db, visible, result)
+            return answer
 
-        return await to_thread(evaluate_and_load)
-
-    result = await to_thread(_read_shopping_result, context, scope, check_deadline)
-    answer, visible = prepare_search_result(context, scope, result)
-    if visible or result.excluded:
-        def read_evidence() -> tuple[dict, dict]:
-            with Session(engine) as db:
-                return load_evidence(db, visible, result)
-
-        answer.experiences, answer.evidence = await to_thread(read_evidence)
-    return answer
+    return await to_thread(evaluate_and_load)
 
 
 @shopper.output_validator
@@ -400,13 +371,7 @@ def _read_stock_cards(
     user_id: UUID, pet_id: UUID, stock: StockSearch,
     session_pet: PetRead | None = None, *, db: Session | None = None,
 ):
-    if db is not None:
-        return find_stock_alternatives(
-            db, user_id, pet_id, stock.product_id, stock.option_id, quantity=stock.quantity,
-            previous=stock if stock.shown else None, excluded_ingredients=stock.allergies,
-            session_pet=session_pet,
-        )
-    with Session(engine) as session:
+    with nullcontext(db) if db is not None else Session(engine) as session:
         return find_stock_alternatives(
             session, user_id, pet_id, stock.product_id, stock.option_id, quantity=stock.quantity,
             previous=stock if stock.shown else None, excluded_ingredients=stock.allergies,
@@ -449,11 +414,9 @@ def _read_table(
     with Session(engine) as db:
         return restore_table(
             context, journey, limits, stock_cards=stock_cards,
-            evaluate=lambda ctx, scope, **kw: _evaluate_candidates(ctx, scope, db=db, **kw),
-            read_cards=lambda uid, pid, stk, pet=None: _read_stock_cards(
-                uid, pid, stk, pet, db=db,
-            ),
-            unknown_ingredients=lambda names: _unknown_ingredients(names, db=db),
+            evaluate=partial(_read_shopping_result, db),
+            read_cards=partial(_read_stock_cards, db=db),
+            unknown_ingredients=partial(_unknown_ingredients, db=db),
             db=db,
         )
 

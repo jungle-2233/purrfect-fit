@@ -315,14 +315,26 @@ def shopping_model(custom_output_args, *, retry=None, observations=None, final=N
     return FunctionModel(respond)
 
 
+def _stub_catalog_search(monkeypatch, evaluate):
+    """새 검색만 대체하고 표에 저장된 ID의 재판정은 실제 DB에서 수행한다."""
+    read = agent._read_shopping_result
+
+    def read_result(db, context, scope, **kwargs):
+        if kwargs.get("candidate_ids") is not None:
+            return read(db, context, scope, **kwargs)
+        return evaluate(db, context, scope, **kwargs)
+
+    monkeypatch.setattr(agent, "_read_shopping_result", read_result)
+
+
 def test_stream_skips_empty_search_and_keeps_final_answer(client, db, monkeypatch):
     pet = client.post("/api/pets", json={"name": "콩이"}).json()
     model = shopping_model({"query": "패딩"}, retry="조끼", observations=[])
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
-    monkeypatch.setattr(
-        agent, "_read_shopping_result",
-        lambda context, *args, **kw: RecommendationResultView(pet_id=context.pet_id),
+    _stub_catalog_search(
+        monkeypatch,
+        lambda db, context, *args, **kw: RecommendationResultView(pet_id=context.pet_id),
     )
     response = client.post("/api/pet-agent/turns", headers={"Accept": "text/event-stream"},
                            json={"petId": pet["petId"], "message": "추워 보여"})
@@ -407,7 +419,7 @@ def test_loop_observes_empty_results_and_keeps_constraints(
     pet = client.post("/api/pets", json={"name": "콩이"}).json()
     scopes, observations = [], []
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         scopes.append((scope.query, scope.exploration_query, scope.budget))
         return RecommendationResultView(pet_id=context.pet_id)
 
@@ -418,7 +430,7 @@ def test_loop_observes_empty_results_and_keeps_constraints(
         "conditions": [dict(clothing_tag("30000", "3만원 이하", negated=False), kind="budget")],
     }, retry="조끼", observations=observations)
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
     response = client.post("/api/pet-agent/turns", json={"petId": pet["petId"], "message": message})
     assert response.is_success, response.text
@@ -482,7 +494,7 @@ def test_inferred_query_can_retry_despite_verified_candidates(client, db, monkey
     pet = client.post("/api/pets", json={"name": "콩이"}).json()
     calls, observations = [], []
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         calls.append(scope.exploration_query)
         return evaluate_products(
             products=[_make_record(name=f"산책 {scope.exploration_query}")],
@@ -495,7 +507,7 @@ def test_inferred_query_can_retry_despite_verified_candidates(client, db, monkey
         retry="패딩", observations=observations,
     )
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
     response = client.post("/api/pet-agent/turns", json={
         "petId": pet["petId"], "message": "추워 보여. 덧입을 거 찾아줘",
@@ -512,7 +524,7 @@ def test_repeat_search_keeps_first_candidate_and_constraints(client, db, monkeyp
     calls = []
     first = _make_record(name="첫 후보")
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         calls.append((scope.exploration_query, scope.budget, scope.excluded_ingredients.copy()))
         return evaluate_products(
             products=[first] if len(calls) == 1 else [],
@@ -537,7 +549,7 @@ def test_repeat_search_keeps_first_candidate_and_constraints(client, db, monkeyp
         return ModelResponse(parts=[ToolCallPart("search_products", args)])
 
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
     monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
     response = client.post("/api/pet-agent/turns", json={
         "petId": pet["petId"], "message": "닭 제외 3만원 이하",
@@ -552,7 +564,7 @@ def test_repeated_search_revokes_candidate_when_stock_runs_out(client, db, monke
     item = _make_record(name="패딩 조끼")
     observations = []
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         item.detail.is_sold_out = bool(observations)
         return evaluate_products(
             products=[item], pet=_make_pet(pet_id=context.pet_id),
@@ -561,7 +573,7 @@ def test_repeated_search_revokes_candidate_when_stock_runs_out(client, db, monke
 
     model = shopping_model({"query": "패딩"}, retry="조끼", observations=observations)
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
     response = client.post("/api/pet-agent/turns", json={
         "petId": pet["petId"], "message": "따뜻한 옷",
@@ -671,7 +683,7 @@ def test_only_inferred_category_may_change_during_search(client, db, monkeypatch
     pet = client.post("/api/pets", json={"name": "콩이"}).json()
     calls = []
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         calls.append((scope.category_code, scope.budget))
         return RecommendationResultView(pet_id=context.pet_id)
 
@@ -683,7 +695,7 @@ def test_only_inferred_category_may_change_during_search(client, db, monkeypatch
         args["preferred_category"] = "outdoor"
     model = shopping_model(args, retry={"query": "식기", "preferred_category": "living"})
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
     monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
     message = "이름표가 부딪혀요. 1만원 이하" + (" 외출용품만" if explicit else "")
     response = client.post("/api/pet-agent/turns", json={"petId": pet["petId"], "message": message})
@@ -732,13 +744,13 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
 
     evaluations = []
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         evaluations.append((context.pet_id, scope.traits.get("walking", False)))
         return evaluate_shopping_turn(db, context.user_id, context.pet_id, scope)
 
     # 같은 롤백용 세션의 테스트 데이터를 읽고, 외부 모델 호출만 SDK의 테스트 모델로 대신한다.
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
     output = {
         "category": "clothes",
         "pet_name": "콩이",
@@ -1264,12 +1276,12 @@ def follow_up_chat(client, db, monkeypatch):
     evaluations = []
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
 
-    def evaluate(context, scope, check_deadline):
+    def evaluate(db, context, scope, *, check_deadline):
         walking = "walking" if scope.traits.get("walking") else "general"
         evaluations.append((str(context.pet_id), walking, scope.query or scope.exploration_query))
         return RecommendationResultView(pet_id=context.pet_id)
 
-    monkeypatch.setattr(agent, "_read_shopping_result", evaluate)
+    _stub_catalog_search(monkeypatch, evaluate)
 
     def turn(
         message, *, session_id=None, target_pet_id=pet_id,
@@ -3968,7 +3980,8 @@ def test_multi_item_remeasurement_continues_the_item_matching_the_question(actio
     assert turn.state.scope.query == requested
 
 
-def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch):
+@pytest.mark.parametrize("trace_reads", [False, True])
+def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch, trace_reads):
     from contextlib import nullcontext
 
     from app.recommendations import agent
@@ -3976,6 +3989,7 @@ def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch):
     from app.recommendations.policies.shopping_table.rows import ShoppingTable
 
     opens = 0
+    sessions = []
 
     def counting_session(_bind):
         nonlocal opens
@@ -3985,10 +3999,28 @@ def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch):
     card = _make_missing_parts_card([])
     empty_result = RecommendationResultView(pet_id=uuid4(), recommended=[card])
 
+    def evaluate(db, *args, **kwargs):
+        sessions.append(db)
+        return empty_result
+
+    def evidence(db, *args, **kwargs):
+        sessions.append(db)
+        return {}
+
+    traced_scopes = []
+    if trace_reads:
+        read = agent._read_shopping_result
+
+        def traced_read(db, context, scope, **kwargs):
+            traced_scopes.append(scope.category_code)
+            return read(db, context, scope, **kwargs)
+
+        monkeypatch.setattr(agent, "_read_shopping_result", traced_read)
+
     monkeypatch.setattr(agent, "Session", counting_session)
-    monkeypatch.setattr(agent, "evaluate_shopping_turn", lambda *args, **kwargs: empty_result)
+    monkeypatch.setattr(agent, "evaluate_shopping_turn", evaluate)
     monkeypatch.setattr(agent, "personal_evidence", lambda *args, **kwargs: {})
-    monkeypatch.setattr(agent, "_search_evidence", lambda *args, **kwargs: {})
+    monkeypatch.setattr(agent, "_search_evidence", evidence)
     monkeypatch.setattr(
         "app.recommendations.policies.shopping_table.restoration.load_visible_products",
         lambda *args, **kwargs: [],
@@ -4005,6 +4037,9 @@ def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch):
         context, SearchScope(category_code="clothes", query=""), check_deadline=None,
     ))
     assert opens == 1
+    assert len(sessions) == 2 and sessions[0] is sessions[1]
+    if trace_reads:
+        assert traced_scopes == ["clothes"]
 
     # 2) _read_table은 3개 검색 행 복원 시에도 단일 세션만 오픈
     journey = ShoppingTable()
@@ -4015,6 +4050,8 @@ def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch):
     journey.active_key = "request:1"
 
     opens = 0
+    sessions.clear()
     rows, _ = agent._read_table(context, journey, [])
     assert len(rows) == 3
     assert opens == 1
+    assert len(sessions) == 3 and all(db is sessions[0] for db in sessions)

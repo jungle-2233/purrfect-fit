@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.db import engine
 from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.search_conditions.scope import SearchState, TurnContext
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
@@ -39,10 +38,7 @@ def _load_journey(metadata: dict) -> ShoppingTable:
     return journey
 
 
-def _attach_fittings(
-    rows: list[ShoppingRow], context: TurnContext,
-    *, db: Session | None = None, session_factory: type[Session] = Session,
-) -> None:
+def _attach_fittings(db: Session, rows: list[ShoppingRow], context: TurnContext) -> None:
     pet = context.session_pet
     ids = {
         c.product_id for row in rows for c in row.cards
@@ -54,19 +50,10 @@ def _attach_fittings(
     # 과거 치수는 표시 전용이다. 승인이나 구매 판정에 쓰는 프로필은 바꾸지 않는다.
     if context.previous_chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": context.previous_chest_cm})
-    if db is not None:
-        verdicts = {
-            p.detail.product_id: judge_product(pet, p.detail, category_detail=p.category_detail)
-            for p in load_visible_products(db, product_ids=ids)
-        }
-    else:
-        with session_factory(engine) as session:
-            verdicts = {
-                p.detail.product_id: judge_product(
-                    pet, p.detail, category_detail=p.category_detail,
-                )
-                for p in load_visible_products(session, product_ids=ids)
-            }
+    verdicts = {
+        p.detail.product_id: judge_product(pet, p.detail, category_detail=p.category_detail)
+        for p in load_visible_products(db, product_ids=ids)
+    }
 
     for row in rows:
         row.fittings = {c.product_id: verdicts[c.product_id] for c in row.cards
@@ -80,7 +67,7 @@ def restore_table(
     context: TurnContext, journey: ShoppingTable, limits: list[str],
     *, evaluate: Callable[..., RecommendationResultView], read_cards: ReadStockCards,
     unknown_ingredients: Callable[[list[str]], list[str]],
-    db: Session | None = None, session_factory: type[Session] = Session,
+    db: Session,
     stock_cards: list[StockAlternative] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     """세션에는 후보 ID와 검색 조건만 남기고 화면 복원과 선택 때 다시 판정한다."""
@@ -150,7 +137,7 @@ def restore_table(
     if not stock:
         rows.sort(key=lambda row: row.key == journey.active_key)
     journey.selected = {r.key: r.selected_ids for r in rows if r.selected_ids}
-    _attach_fittings(rows, context, db=db, session_factory=session_factory)
+    _attach_fittings(db, rows, context)
     return rows, cards
 
 

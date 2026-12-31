@@ -411,15 +411,14 @@ def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
     assert draft.asked_measurement and draft.result is None
 
 
-def test_previous_chest_only_blocks_products_that_use_it(db, pet, monkeypatch):
+def test_previous_chest_only_blocks_products_that_use_it(db, pet):
     coat, _ = _add_product(db, "방수 조끼", category="clothes", chart="garment")
     bag, _ = _add_product(db, "방수 파우치")
-    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {},
                           session_pet=profile, previous_chest_cm=36)
     scope = SearchScope(category_code="", query="방수")
-    result = agent._evaluate_candidates(context, scope)
+    result = agent._read_shopping_result(db, context, scope)
     assert [p.product_id for p in result.recommended] == [bag.id]
     assert [p.product_id for p in result.needs_check] == [coat.id]
     assert result.needs_check[0].size.status == "fit"
