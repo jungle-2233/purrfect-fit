@@ -10,8 +10,8 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { ALL_POSTS, isFound, petFacts, pickPosts, react, similarReason, waitingConsult } = await import("./text.ts");
-const { askEveryVet, fetchMyConsults, fetchPosts, reportPost, setReaction } = await import("./api.ts");
+const { ALL_POSTS, draftProblem, isFound, petFacts, pickPosts, react, similarReason, waitingConsult } = await import("./text.ts");
+const { askEveryVet, createPost, deletePost, fetchMyConsults, fetchMyPosts, fetchPosts, fetchTaggable, reportPost, setReaction } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
 const post = (other) => ({ postId: "a", petName: "보리", breed: "poodle", weightKg: 20, content: null, products: [], likeCount: 0, isLiked: false, isSaved: false, isMine: false, ...other });
@@ -80,4 +80,29 @@ test("고른 상담만 다른 수의사에게도 보낸다", async () => {
   const [waiting, other] = await fetchMyConsults();
   const after = await askEveryVet(waiting.consultId);
   assert.deepEqual(after.map(({ sentTo }) => sentTo), ["everyone", other.sentTo]);
+});
+
+test("사진이 없거나 배송이 끝나지 않은 상품이면 올릴 수 없다", () => {
+  const draft = { photos: ["a"], content: "", purchase: null };
+  assert.equal(draftProblem(draft), null);
+  assert.ok(draftProblem({ ...draft, photos: [] }));
+  assert.ok(draftProblem({ ...draft, photos: Array(6).fill("a") }));
+  assert.ok(draftProblem({ ...draft, content: "가".repeat(501) }));
+  assert.ok(draftProblem({ ...draft, purchase: { status: "shipping" } }));
+  assert.equal(draftProblem({ ...draft, purchase: { status: "delivered" } }), null);
+});
+
+test("올린 글은 지금 견종과 몸무게로 맨 앞에 남고, 내 글만 지울 수 있다", async () => {
+  const bought = await fetchTaggable();
+  assert.ok(bought.length > 0 && bought.every(({ status }) => status === "delivered"));
+  await createPost(dog, { photos: ["data:a"], content: "  첫 산책!  ", purchase: bought[0] });
+  const [mine] = await fetchMyPosts();
+  assert.deepEqual([mine.petName, mine.breed, mine.weightKg, mine.content], ["콩이", "maltese", 4.3, "첫 산책!"]);
+  assert.equal(mine.products[0].productId, bought[0].product.productId);
+  const [first, friend] = (await fetchPosts(ALL_POSTS, dog, 0, 2)).items;
+  assert.equal(first.postId, mine.postId);
+  await deletePost(friend.postId);
+  assert.equal((await fetchPosts(ALL_POSTS, dog, 1, 1)).items[0].postId, friend.postId);
+  await deletePost(mine.postId);
+  assert.deepEqual(await fetchMyPosts(), []);
 });

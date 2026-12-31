@@ -4,3 +4,4 @@ const pill = "inline-flex min-h-[46px] cursor-pointer items-center justify-cente
 export const softButton = `${pill} border-surface-border bg-white/70 text-brand hover:bg-surface aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-white`;
 export const mainButton = `${pill} border-brand bg-brand text-white hover:bg-brand-hover`;
 export const fieldStyle = "w-full rounded-xl border border-surface-border bg-surface px-3.5 py-3 text-[15px] placeholder:text-foreground-muted";
+export const pageTitle = "min-w-0 text-[24px] leading-[1.35] font-bold tracking-[-0.03em] break-keep sm:text-[28px]";

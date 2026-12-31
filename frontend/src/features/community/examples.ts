@@ -1,5 +1,5 @@
 import { products } from "@/entities/product/shopProducts";
-import type { Consult, PhotoPost, PostProduct } from "./types";
+import type { Consult, PhotoPost, PostProduct, Purchase } from "./types";
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
 
@@ -72,6 +72,16 @@ export const examplePhotoPosts = (): PhotoPost[] => [
     content: "목까지 올라오는 패딩이라 겨울 산책이 든든해요.",
     imageUrls: ["/home/prod-dogeye-neckwarmer.png"], products: worn("5047062e-0e8e-476c-be72-ea29012289c4"),
   },
+];
+
+const bought = (productId: string, status: string): Purchase[] =>
+  worn(productId).map((product) => ({ orderItemId: `example-${productId}`, status, product }));
+
+/** 산 상품 예시. 배송 중인 하나는 태그 목록에 나오지 않아야 한다. */
+export const examplePurchases = (): Purchase[] => [
+  ...bought("bc749f0d-e842-43b0-8378-7ebb9247f453", "delivered"),
+  ...bought("310964d8-623b-406e-8e6c-61180748e307", "delivered"),
+  ...bought("39644be5-8709-4bcc-a28e-57fd3902bf53", "shipping"),
 ];
 
 /** 답변을 기다리는 상담 하나와 답변이 끝난 상담 하나 */

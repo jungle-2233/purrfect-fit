@@ -1,9 +1,13 @@
 import { breedName } from "@/entities/pet/breeds";
 import { withParticle } from "@/lib/particle";
-import type { Consult, FeedView, PhotoPost, Reaction } from "./types";
+import type { Consult, FeedView, PhotoPost, PostDraft, Purchase, Reaction } from "./types";
 
 /** 신고 이유 길이. 백엔드 community와 같다. */
 export const REASON_MAX = 200;
+
+/** 글 길이와 사진 수. 백엔드 community와 같다. */
+export const CONTENT_MAX = 500;
+export const PHOTO_MAX = 5;
 
 export const ALL_POSTS: FeedView = { who: "all", sort: "latest", query: "" };
 
@@ -11,6 +15,17 @@ type Pet = { breed: string | null; weightKg: number | null };
 
 /** 예: "말티즈 · 4.3kg". 모르는 값은 뺀다. */
 export const petFacts = (pet: Pet) => [breedName(pet.breed), pet.weightKg !== null && `${pet.weightKg}kg`].filter(Boolean).join(" · ");
+
+/** 배송이 끝난 상품만 태그할 수 있다. */
+export const canTag = ({ status }: Purchase) => status === "delivered";
+
+/** 올릴 수 없는 글이면 이유를, 괜찮으면 null을 준다. */
+export function draftProblem({ photos, content, purchase }: PostDraft): string | null {
+  if (photos.length === 0) return "사진을 한 장 이상 골라 주세요.";
+  if (photos.length > PHOTO_MAX) return `사진은 ${PHOTO_MAX}장까지 올릴 수 있어요.`;
+  if (content.trim().length > CONTENT_MAX) return `글은 ${CONTENT_MAX}자까지 쓸 수 있어요.`;
+  return purchase && !canTag(purchase) ? "배송이 끝난 상품만 태그할 수 있어요." : null;
+}
 
 /** 홈에 보여 줄 진행 중인 상담: 수의사에게 보냈고 아직 답변이 없는 가장 최근 상담 */
 export const waitingConsult = (consults: Consult[]) => consults.find(({ isAnswered }) => !isAnswered);

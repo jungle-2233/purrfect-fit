@@ -1,7 +1,7 @@
 import type { DogProfile } from "@/entities/pet/types";
-import { exampleConsults, examplePhotoPosts } from "./examples";
-import { pickPosts, react, REASON_MAX } from "./text";
-import type { Consult, FeedView, PhotoPost, Reaction } from "./types";
+import { exampleConsults, examplePhotoPosts, examplePurchases } from "./examples";
+import { canTag, draftProblem, pickPosts, react, REASON_MAX } from "./text";
+import type { Consult, FeedView, PhotoPost, PostDraft, Purchase, Reaction } from "./types";
 
 // shortcut: 예시 데이터로만 움직이고 새로고침하면 처음으로 돌아간다. 커뮤니티와 상담 API가 생기면 이 파일의 함수 안만 apiRequest로 바꾼다.
 let photoPosts = examplePhotoPosts();
@@ -26,6 +26,40 @@ export async function reportPost(postId: string, reason: string): Promise<void> 
   await wait();
   if (reason.trim() === "" || reason.length > REASON_MAX) throw new Error("신고하지 못했어요.");
   photoPosts = photoPosts.filter((post) => post.postId !== postId);
+}
+
+/** 글에 태그할 수 있는 내 상품을 가져온다. */
+export async function fetchTaggable(): Promise<Purchase[]> {
+  await wait();
+  return examplePurchases().filter(canTag);
+}
+
+/** 사진 글을 올린다. 이름, 견종, 몸무게는 지금 값을 글에 남긴다. */
+export async function createPost(dog: DogProfile, draft: PostDraft): Promise<void> {
+  await wait();
+  const problem = draftProblem(draft);
+  if (problem) throw new Error(problem);
+  photoPosts = [{
+    postId: crypto.randomUUID(),
+    petName: dog.name, breed: dog.breed, weightKg: dog.weightKg,
+    content: draft.content.trim() || null,
+    imageUrls: draft.photos,
+    products: draft.purchase ? [draft.purchase.product] : [],
+    likeCount: 0, isLiked: false, isSaved: false, isMine: true,
+    createdAt: new Date().toISOString(),
+  }, ...photoPosts];
+}
+
+/** 내가 올린 글을 최신순으로 가져온다. */
+export async function fetchMyPosts(): Promise<PhotoPost[]> {
+  await wait();
+  return photoPosts.filter(({ isMine }) => isMine);
+}
+
+/** 내 글을 지운다. */
+export async function deletePost(postId: string): Promise<void> {
+  await wait();
+  photoPosts = photoPosts.filter((post) => post.postId !== postId || !post.isMine);
 }
 
 /** 수의사에게 보낸 내 상담을 최신순으로 가져온다. */

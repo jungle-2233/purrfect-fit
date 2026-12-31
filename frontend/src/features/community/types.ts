@@ -17,6 +17,12 @@ export type PhotoPost = {
   createdAt: string;
 };
 
+/** 주문한 상품 하나. status는 배송 상태이고 delivered(배송 완료)만 글에 태그할 수 있다. */
+export type Purchase = { orderItemId: string; status: string; product: PostProduct };
+
+/** 올릴 글. 사진은 줄인 사진의 data URL이다. */
+export type PostDraft = { photos: string[]; content: string; purchase: Purchase | null };
+
 export type Reaction = "like" | "save";
 
 /** 피드에서 고른 조건 */

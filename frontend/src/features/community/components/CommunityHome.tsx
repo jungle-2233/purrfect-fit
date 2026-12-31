@@ -24,8 +24,9 @@ const RECENT = 5;
 
 async function fetchFriends(dog: DogProfile | null) {
   const { items } = await fetchPosts(ALL_POSTS, dog, 0, RECENT);
+  const others = items.filter(({ isMine }) => !isMine);
   const isSimilar = (post: (typeof items)[number]) => similarReason(dog, post) !== null;
-  return [...items.filter(isSimilar), ...items.filter((post) => !isSimilar(post))].slice(0, FRIEND_COUNT);
+  return [...others.filter(isSimilar), ...others.filter((post) => !isSimilar(post))].slice(0, FRIEND_COUNT);
 }
 
 /** 커뮤니티 첫 화면: 우리 아이와 상담 아래로 친구들 소식이 이어진다. */
@@ -67,8 +68,8 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
           <p className="text-[15px] leading-[1.55] break-keep text-foreground-muted">{intro}</p>
           <div className="flex flex-wrap gap-2.5 lg:flex-col lg:items-start">
             <button type="button" onClick={() => search("산책 옷 입은 사진")} className={softButton}>산책 옷 입은 사진 보여줘</button>
-            {/* 아직 만들지 않은 화면들이라 미리 불러오지 않는다. 화면이 생기면 prefetch를 지운다. */}
-            <Link prefetch={false} href="/community/photos/new" className={softButton}>사진 올릴래</Link>
+            <Link href="/community/photos/new" className={softButton}>사진 올릴래</Link>
+            {/* 아직 만들지 않은 화면이라 미리 불러오지 않는다. 화면이 생기면 prefetch를 지운다. */}
             <Link prefetch={false} href="/community/consults/new" className={mainButton}>수의사 상담할래</Link>
           </div>
         </section>
