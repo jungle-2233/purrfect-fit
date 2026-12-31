@@ -38,6 +38,8 @@ def notify_reservation(db: Session, row: Reservation) -> None:
         return
 
     snapshot = row.quote_snapshot
+    if snapshot.get("isTrial") and guardian:
+        guardian = "체험 예약이 확정됐어요. 실제 업체에 전달되지 않습니다."
     title = (
         f"{snapshot['placeName']} · {snapshot['serviceName']} "
         f"{row.start_at.astimezone(KST):%m월 %d일 %H:%M}"
@@ -52,7 +54,7 @@ def notify_reservation(db: Session, row: Reservation) -> None:
             message=f"{title} · {guardian}",
             link=f"/my-page/reservations/{row.id}",
         )
-    if seller:
+    if seller and not snapshot.get("isTrial"):
         seller_id = db.scalar(
             select(SellerStore.user_id)
             .join(Place, Place.store_id == SellerStore.id)
