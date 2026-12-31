@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { destination, examples, fresh, updateBooking, type Changes, type Kind, type Venues } from "../scenarios";
+import { readReview } from "@/entities/place-review/previewStorage";
+import { destination, examples, fresh, updateBooking, type Changes, type Venues } from "../scenarios";
 
 const key = "reservation-preview-v1";
 
@@ -15,13 +16,6 @@ function parseChanges(raw: string | null): Changes {
   } catch {
     return fresh;
   }
-}
-
-function hasReview(name: string, kind: Kind) {
-  try {
-    const entry = JSON.parse(localStorage.getItem(name) || "null");
-    return entry?.kind === kind && typeof entry.body === "string" && entry.rating >= 1 && entry.rating <= 5;
-  } catch { return false; }
 }
 
 export function usePreview(venues: Venues) {
@@ -41,7 +35,7 @@ export function usePreview(venues: Venues) {
         setChanges(parseChanges(localStorage.getItem(key)));
         setWarning(false);
       } catch { setWarning(true); }
-      setReviews({ grooming: hasReview(venues.grooming.key, "grooming"), hotel: hasReview(venues.hotel.key, "hotel") });
+      setReviews({ grooming: readReview(venues.grooming.key, "grooming").status === "saved", hotel: readReview(venues.hotel.key, "hotel").status === "saved" });
     }
     refresh();
     window.addEventListener("storage", refresh);
