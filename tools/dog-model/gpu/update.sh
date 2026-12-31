@@ -10,9 +10,18 @@ is_fine() {
   case "$(curl -s --max-time 5 localhost:8200/health)" in *'"isBroken":true'*) return 1 ;; esac
 }
 
+# 함께 만들 강아지 수. 한 마리에 vCPU 2개, 메모리 4GB, GPU 메모리 3.3GB를 잡는다(g6.2xlarge에서 4마리에 14.1GB, 11.7GB를 썼다)
+makers_for_this_server() {
+  local cpu ram gpu
+  cpu=$(($(nproc) / 2))
+  ram=$(awk '/^MemTotal/ {print int($2 / 4000000)}' /proc/meminfo)
+  gpu=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | awk 'NR == 1 {print int($1 / 3300)}')
+  printf '%s\n' "$cpu" "$ram" "$gpu" | sort -n | head -1 | awk '{print ($1 < 1) ? 1 : $1}'
+}
+
 # 도중에 git이 이 파일을 새것으로 바꿔도 되게, 다 읽은 뒤에 시작한다
 main() {
-  local root=/opt/dog-gpu name=dog-gpu commit code device
+  local root=/opt/dog-gpu name=dog-gpu commit code device makers
   local -a devices=()
   # shellcheck disable=SC1091
   . "$root/config"
@@ -44,12 +53,13 @@ main() {
     if [ -e "$device" ]; then devices+=(--device "$device"); fi
   done
   docker rm -f "$name" >/dev/null 2>&1 || true
+  makers=$(makers_for_this_server)
   docker run -d --name "$name" --restart unless-stopped --gpus all "${devices[@]}" -p 8200:8200 \
     --log-driver local -v dog-gpu-models:/models -v dog-gpu-dogs:/dogs \
-    -e S3_BUCKET=purrfect-fit-images-2233 -e S3_REGION=ap-northeast-2 "$name:$code" >/dev/null
+    -e S3_BUCKET=purrfect-fit-images-2233 -e S3_REGION=ap-northeast-2 -e DOG_MAKERS="$makers" "$name:$code" >/dev/null
   docker image prune -af >/dev/null
   docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
-  echo "켬: $commit"
+  echo "켬: $commit, 함께 만드는 수 $makers"
 }
 
 main "$@"

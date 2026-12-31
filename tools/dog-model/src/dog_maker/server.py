@@ -17,6 +17,7 @@ import logging
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Annotated
 
 import uvicorn
+from anyio import CapacityLimiter, to_thread
 from dog_look.gpu import DEVICE
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
 from fastapi import FastAPI, Response
@@ -36,14 +38,14 @@ from pydantic import Field
 
 from . import store
 from .gpu_server import URL as GPU_URL
-from .gpu_server import GpuServer
+from .gpu_server import GpuServers
 from .helper import Helper
 from .memory import give_back, share_heap
 from .stopping import Stopped, stop_when
 
 HOST, PORT = "127.0.0.1", 8200
 MAKERS = int(os.environ.get("DOG_MAKERS") or 1)  # 함께 만드는 강아지 수. 메모리도 그만큼 더 쓴다
-MAX_WAITING = 5 * MAKERS  # 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
+MAX_WAITING = 200  # 이보다 많이 밀리면 받지 않는다. 기다리는 동안에는 사진 파일(한 마리에 1~2MB)만 들고 있다. 미리 만들기는 따로 센다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
 VERSION = 10  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
@@ -53,6 +55,11 @@ JOB_SECONDS = 7 * 24 * 3600  # 끝난 부탁을 기억하는 시간. 다 만든 
 FOLDER = store.FOLDER
 
 log = logging.getLogger("uvicorn.error")
+
+# 오래 걸리는 사진 읽기는 스레드를 따로 쓴다. 같이 쓰면 여러 명이 한꺼번에 올 때 스레드를 다 차지해, 만들어 달라거나 어디까지 됐는지 묻는 부탁까지 멈춘다
+# READING은 여기서 읽는 일이고(AI는 어차피 거의 하나씩 돈다), PASSING은 GPU 서버의 답을 기다리기만 하는 일이다
+READING = {"/look": CapacityLimiter(2), "/sticker": CapacityLimiter(2)}
+PASSING = CapacityLimiter(100)
 
 
 DraftId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
@@ -78,6 +85,7 @@ class Job:
     step: str | None = None
     reason: str | None = None
     made: float = field(default_factory=time.time)
+    body: dict | None = None  # 화면이 보낸 것. 기다리는 사이에 GPU 서버가 켜지면 이것을 넘긴다
     maker: int | None = None  # 만들던 자리. 멈췄어도 같은 자리에서 하면 이어서 한다
 
     @property
@@ -95,6 +103,8 @@ lock = threading.Lock()
 changed = threading.Condition(lock)  # waiting에 더하거나 확인을 기다리는 강아지가 끝나면 알린다
 early = ThreadPoolExecutor(2)  # 고르는 대로 미리 읽는 일. 사진 한 장에 코어를 하나씩 쓴다
 early_room = threading.BoundedSemaphore(MAX_EARLY)
+# 최근에 한 마리를 만드는 데 걸린 시간(초)
+paces: deque[float] = deque([12.0 if DEVICE == "cuda" else 35.0], maxlen=5)
 
 
 def _id_of(body: DogRequest) -> str:
@@ -164,7 +174,7 @@ def _forget(job: Job) -> None:
     for dog_id in job.ids:
         if jobs.get(dog_id) is job:
             del jobs[dog_id]
-    job.photos = None
+    job.photos = job.body = None
 
 
 def _leave(draft_id: str | None, but: Job | None = None) -> None:
@@ -229,6 +239,7 @@ def _log_time(job: Job, steps: list[tuple[str, float]]) -> None:
     """어디서 오래 걸렸는지 서버 로그에 한 줄로 남긴다"""
     parts = [f"{step} {after - at:.1f}" for (step, at), (_, after) in pairwise(steps)]
     took = time.time() - job.made
+    paces.append(steps[-1][1] - steps[0][1])
     log.info("3D를 만듦: 사진 %d장, 맡은 뒤 %.0f초 (%s)", len(job.photos), took, ", ".join(parts))
 
 
@@ -260,7 +271,7 @@ def _next(maker: int = 0) -> Job:
 def work_on(job: Job, make: Callable[..., bytes] = _make_here) -> None:
     _make(job, make)
     if job.status != "waiting":
-        job.photos = None
+        job.photos = job.body = None
     with changed:
         changed.notify_all()
     give_back()
@@ -314,7 +325,7 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     if store.BUCKET:
         threading.Thread(target=store.keep_sending, args=(FOLDER,), daemon=True).start()
     if gpu:
-        threading.Thread(target=gpu.watch, daemon=True).start()
+        gpu.watch()
     yield
 
 
@@ -327,11 +338,22 @@ def _fail(status: int, reason: str) -> Response:
     return JSONResponse({"failureReason": reason}, status_code=status)
 
 
+async def _read(path: str, body: LookRequest, work: Callable[[LookRequest], Response]) -> Response:
+    """사진을 읽는 일을 GPU 서버에 맡기거나 여기서 한다. 차례를 기다리는 동안 스레드를 쓰지 않는다"""
+    if gpu:
+        answer = await to_thread.run_sync(gpu.pass_on, path, body.model_dump(), limiter=PASSING)
+        if answer:
+            return _pass(answer)
+    return await to_thread.run_sync(work, body, limiter=READING[path])
+
+
 @app.post("/look")
-def look_when_ready(body: LookRequest) -> Response:
+async def look_when_ready(body: LookRequest) -> Response:
     """비슷한 강아지 고르기(dog_look). 같은 서버에서 하면 두 일이 사진을 한 번만 읽고 답을 나눠 쓴다"""
-    if gpu and (answer := gpu.pass_on("/look", body.model_dump())):
-        return _pass(answer)
+    return await _read("/look", body, _look)
+
+
+def _look(body: LookRequest) -> Response:
     is_ready.wait()
     return look(body)
 
@@ -365,12 +387,12 @@ def _read_early(photo: Image.Image) -> None:
 
 
 @app.post("/photos")
-def read_early(body: Photo) -> Response:
+async def read_early(body: Photo) -> Response:
     """화면이 사진을 고를 때마다 한 장씩 보낸다. 미리 읽어 두면 다 고르고 만들기 시작할 때 읽을 것이 없다. 답은 메모리에만 잠깐 둔다"""
     photo = open_photo(body.imageUrl)
     if photo is None:
         return _fail(422, "bad_photo")
-    if gpu and gpu.pass_on("/photos", body.model_dump()):
+    if gpu and await to_thread.run_sync(gpu.pass_on, "/photos", body.model_dump(), limiter=PASSING):
         return Response(status_code=202)
     if early_room.acquire(blocking=False):
         early.submit(_read_early, photo)
@@ -378,13 +400,15 @@ def read_early(body: Photo) -> Response:
 
 
 @app.post("/sticker")
-def sticker(body: LookRequest) -> Response:
+async def sticker(body: LookRequest) -> Response:
     """3D를 만드는 동안 보여 줄, 강아지만 오려 낸 그림. 이미 읽은 사진이면 바로 나오고, 읽는 중이면 그 답을 같이 기다린다"""
+    return await _read("/sticker", body, _sticker)
+
+
+def _sticker(body: LookRequest) -> Response:
     photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
     if any(photo is None for photo in photos.values()):
         return _fail(422, "bad_photo")
-    if gpu and (answer := gpu.pass_on("/sticker", body.model_dump())):
-        return _pass(answer)
     is_ready.wait()
     try:
         from .sticker import make_sticker
@@ -416,6 +440,8 @@ def start(body: DogRequest) -> Response:
                 _leave(body.draftId)  # GPU 서버가 켜지기 전에 여기서 만들던 전 사진의 강아지
             return JSONResponse({"id": dog_id}, status_code=202)
         gpu.leave(body.draftId)
+        if not is_here and body.isEarly and gpu.is_up:
+            return _fail(503, "busy")  # 느린 여기서 시작하면 저장한 뒤에도 여기서 만들게 된다
     return _start_here(body, photos, dog_id, without_weight)
 
 
@@ -423,6 +449,38 @@ def _is_made_here(*ids: str) -> bool:
     """이 서버가 이미 만들고 있는지. 그러면 GPU 서버가 켜져도 옮기지 않고 끝까지 만든다"""
     with lock:
         return any(jobs[i].status in ("waiting", "working") for i in ids if i in jobs)
+
+
+def _hand_over() -> None:
+    """GPU 서버가 켜지면, 여기서 차례를 기다리던 강아지를 그쪽에 넘긴다. 이미 만들고 있는 것은 여기서 끝까지 만든다"""
+    with changed:
+        line = [job for job in waiting if job.body and job.maker is None]
+    for job in line:
+        with changed:
+            if job not in waiting:
+                continue
+            at = waiting.index(job)
+            # 넘기는 사이에 여기서 만들기 시작하지 않게 뺀다. 화면에는 계속 기다리는 중으로 보인다
+            waiting.remove(job)
+            before = _wanted_by(job)
+        dog_id, weight, is_early, is_saved, drafts = before
+        body = job.body | {"weightKg": weight, "isEarly": is_early}
+        screens = [None] * is_saved + sorted(drafts)
+        is_given = all(gpu.make(dog_id, body | {"draftId": screen}) for screen in screens)
+        with changed:
+            if is_given and _wanted_by(job) == before:
+                _forget(job)
+            elif job.is_wanted:  # 못 넘겼거나, 그 사이 몸무게가 바뀌었다
+                waiting.insert(min(at, len(waiting)), job)
+                changed.notify_all()
+            else:
+                _forget(job)
+        if not is_given:
+            return
+
+
+def _wanted_by(job: Job) -> tuple:
+    return job.ids[-1], job.weight_kg, job.is_early, job.is_saved, frozenset(job.drafts)
 
 
 def _take_back(given: dict) -> None:
@@ -453,6 +511,7 @@ def _start_here(
             if is_new and len(line) >= (MAX_EARLY if body.isEarly else MAX_WAITING):
                 return _fail(503, "busy")
             job = Job([dog_id], photos, body.weightKg, is_early=body.isEarly)
+            job.body = body.model_dump() if gpu else None
             waiting.append(job)
         elif dog_id not in job.ids:
             # 몸무게를 넣기 전에 만들기 시작했거나 적은 몸무게를 고친 강아지다. 새로 맡지 않고 몸무게만 알려 준다
@@ -495,7 +554,22 @@ def status(dog_id: uuid.UUID) -> Response:
         if _old_file(dog_id.hex) or _bring(_old_places(dog_id.hex)):
             return JSONResponse({"status": "old"})
         return _fail(404, "unknown")
-    return JSONResponse({"status": job.status, "step": job.step, "failureReason": job.reason})
+    return JSONResponse(
+        {"status": job.status, "step": job.step, "failureReason": job.reason, **_wait_of(job)}
+    )
+
+
+def _wait_of(job: Job) -> dict[str, int]:
+    """기다리는 중이면 ahead: 먼저 만들 강아지 수, waitSeconds: 다 될 때까지 걸릴 어림 시간(초)"""
+    with lock:
+        if job not in waiting:
+            return {}
+        first = sum(not other.is_early for other in waiting) if job.is_early else 0
+        line = [other for other in waiting if other.is_early == job.is_early]
+        ahead = first + line.index(job)
+    seats = max(1, len(makers))
+    pace = sum(paces) / len(paces)
+    return {"ahead": ahead, "waitSeconds": round((ahead / seats + 1.5) * pace)}
 
 
 @app.get("/dogs/{dog_id}/dog.bin")
@@ -513,9 +587,11 @@ def dog_bin(dog_id: uuid.UUID) -> Response:
 
 
 @app.get("/health")
-def health() -> dict[str, str | int | bool | None]:
-    """version, isReady, device: GPU 서버의 것을 지금 서버가 보고 맡길지 정한다. commit: GPU 서버가 지금 서버를 보고 같은 코드로 맞춘다.
-    isBroken: GPU 서버가 이것을 보고 스스로 다시 켠다. makers: 지금 함께 만들 수 있는 강아지 수"""
+async def health() -> dict[str, str | int | bool | None]:
+    """async라 스레드가 모자라도 답한다. 바쁠 때 답이 없으면 꺼진 것으로 오해받는다.
+    version, isReady, device: GPU 서버의 것을 지금 서버가 보고 맡길지 정한다. commit: GPU 서버가 지금 서버를 보고 같은 코드로 맞춘다.
+    isBroken: GPU 서버가 이것을 보고 스스로 다시 켠다. makers: 지금 함께 만들 수 있는 강아지 수,
+    waiting: 기다리는 강아지 수(미리 만들기는 뺀다), gpuServers: 지금 쓰는 GPU 서버 수"""
     return {
         "status": "ok",
         "version": VERSION,
@@ -524,7 +600,9 @@ def health() -> dict[str, str | int | bool | None]:
         "device": DEVICE,
         "makers": len(makers),
         "commit": os.environ.get("DOG_COMMIT") or None,
+        "waiting": sum(not job.is_early for job in tuple(waiting)),
         "isGpuServerUsed": bool(gpu and gpu.is_up),
+        "gpuServers": gpu.count_up() if gpu else 0,
     }
 
 
@@ -532,7 +610,7 @@ def _keep(dog_id: str, data: bytes) -> None:
     _write(_file(dog_id), data)
 
 
-gpu = GpuServer(GPU_URL, VERSION, _take_back, _keep) if GPU_URL else None
+gpu = GpuServers(GPU_URL, VERSION, _take_back, _keep, _hand_over) if GPU_URL else None
 
 
 if __name__ == "__main__":
