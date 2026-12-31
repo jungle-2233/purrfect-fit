@@ -1,7 +1,7 @@
 """add penpals ended_by_user_id
 
 Revision ID: ea39bc938e8e
-Revises: c3534a4205f0
+Revises: 9f9c2d4178ac
 Create Date: 2026-12-31 11:07:13.820463
 
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = 'ea39bc938e8e'
-down_revision = 'c3534a4205f0'
+down_revision = '9f9c2d4178ac'
 branch_labels = None
 depends_on = None
 
