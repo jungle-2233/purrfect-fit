@@ -41,3 +41,24 @@ test("서버가 알려 준 때에 다시 묻고, 실패하면 보던 날씨를 �
   t.mock.timers.tick(600_000);
   assert.equal(asked, 3);
 });
+
+test("한 시간 넘게 못 받으면 옛 날씨를 지운다", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mock.method(console, "error", () => {});
+  const seen = [];
+  let asked = 0;
+  const stop = watchWeather((weather) => seen.push(weather), async () => {
+    if (asked++) throw new Error("끊김");
+    return { weather: rain, checkAfterSeconds: 60 };
+  });
+  await settle();
+  for (let minute = 1; minute <= 60; minute++) {
+    t.mock.timers.tick(60_000);
+    await settle();
+  }
+  assert.deepEqual(seen, [rain]);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.deepEqual(seen, [rain, null]);
+  stop();
+});
