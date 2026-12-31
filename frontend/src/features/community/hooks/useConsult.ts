@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { askAi, askEveryVet, fetchMyConsults, sendConsult } from "../api";
 import { topicOf } from "../consultText";
+import { CONSULT_PATH } from "../text";
 import type { AiReply, Consult, ConsultTopic } from "../types";
 import { useSubmit } from "./useSubmit";
 
@@ -46,7 +47,12 @@ export function useConsult(onSent: (consults: Consult[], consultId: string, isSh
         if (!reply) return;
         const request = latest.current;
         const consultId = await sendConsult(lines.join("\n"), reply, vetId);
-        onSent(toEveryone ? await askEveryVet(consultId) : await fetchMyConsults(), consultId, request === latest.current);
+        const items = toEveryone ? await askEveryVet(consultId) : await fetchMyConsults();
+        const isCurrent = request === latest.current;
+        // 보내는 동안 홈이나 다른 화면으로 나갔으면 상담 화면으로 다시 데려오지 않는다
+        const isShown = isCurrent && location.pathname + location.search === CONSULT_PATH;
+        if (isCurrent && !isShown) reset(); // 앞으로 가기로 돌아와도 같은 상담을 또 보내지 않게 비운다
+        onSent(items, consultId, isShown);
       }, "보내지 못했어요. 잠시 뒤에 다시 눌러 주세요."),
   };
 }
