@@ -298,6 +298,18 @@ class Colors(unittest.TestCase):
                 self.assertEqual(np.median(moved[~own]) > 20, changed)
                 self.assertLess(moved[own].max(), 3)
 
+    def test_white_neck_on_an_uneven_brown_ear(self):
+        """귀의 갈색이 고르지 않아도 조금 낀 흰 털은 목이다. 흰 털이 많으면 무늬일 수 있어 둔다"""
+        for few, changed in ((40, True), (200, False)):
+            with self.subTest(few=few):
+                color = np.repeat([(46.0, 8, 22)], 500, 0)
+                color[:155, 0] = 20
+                color[-few:] = (80, -1, 5)
+                now = lp.lab(lp.dark_ear(lp.unlab(color), np.ones(500)))
+                moved = np.abs(now - color).max(1)
+                self.assertEqual(moved[-few:].min() > 20, changed)
+                self.assertLess(moved[:-few].max(), 3)
+
     def test_fur_is_never_purple(self):
         hair = np.array([(16, 14, 6), (45, 40, 8), (45, 18, 34)], float)
         now = lp.not_red(hair)

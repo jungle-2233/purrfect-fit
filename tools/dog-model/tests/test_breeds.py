@@ -177,13 +177,15 @@ class WhiteChest(unittest.TestCase):
 class LostPatches(unittest.TestCase):
     """흰 불독의 엉덩이에 있는 갈색 무늬. 사진과 3D의 칸을 같은 격자로 두고, 자리가 가까울수록 닮았다고 한다"""
 
-    def put(self, body, photo, much=1.0):
+    def put(self, body, photo, much=1.0, kept=1.0):
+        """kept: 3D에 무늬가 남아 있는 자리(몸의 앞뒤로 이 값보다 뒤)"""
         y, z = np.meshgrid(np.linspace(-0.2, 0.2, 24), np.linspace(0.1, 0.3, 12))
         spots = np.c_[np.full(y.size, 0.05), y.ravel(), z.ravel()].astype(np.float32)
         rump = spots[:, 1] > 0.12  # 옆구리의 1/5
         color = np.where(rump[:, None], photo, WHITE).astype(float)
         like = 0.8 - np.linalg.norm(spots[:, None] - spots[None], axis=2)
         full, root, zone = coat((body, "옆구리", 6000))
+        full[root[:, 1] > kept] = lp.unlab(np.array([photo], float))
         light, shine = np.ones((len(full), 1)), np.zeros(len(full))
         seen = np.eye(len(lp.ZONES))[np.full(len(spots), lp.ZONES.index("옆구리"))]
         out = lp.lost_patches(
@@ -196,6 +198,15 @@ class LostPatches(unittest.TestCase):
             now, before, y = self.put(WHITE, photo)
             np.testing.assert_allclose(np.median(now[y > 0.15], 0), photo, atol=9)
             np.testing.assert_allclose(now[y < 0.08], before[y < 0.08], atol=1)
+
+    def test_half_lost_patch_comes_back_whole(self):
+        """무늬가 사진의 2/3만 남았어도 끝까지 되살린다. 넓이가 거의 같으면 그대로 둔다"""
+        now, before, y = self.put(WHITE, BLACK, kept=0.14)
+        lost = (y > 0.125) & (y < 0.14)
+        self.assertGreater(np.median(before[lost, 0]), 80)
+        self.assertLess(np.median(now[lost, 0]), 45)
+        now, before, _ = self.put(WHITE, BLACK, kept=0.12)
+        np.testing.assert_allclose(now, before, atol=0.01)
 
     def test_nothing_changes_without_a_lost_patch(self):
         shade = (66, 0, 2)
