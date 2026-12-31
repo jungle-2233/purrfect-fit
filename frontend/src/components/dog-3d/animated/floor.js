@@ -13,7 +13,7 @@ export function createFloor() {
   const points = EDGE.map(([x, y]) => new THREE.Vector2(x, y)).reverse();
   const plate = new THREE.Mesh(
     new THREE.LatheGeometry(points, 96),
-    new THREE.MeshLambertMaterial({ color: 0xe7ded1, toneMapped: false }),
+    new THREE.MeshLambertMaterial({ color: 0xe7ded1, toneMapped: false, transparent: true }),
   );
   scene.add(plate);
 
@@ -23,6 +23,8 @@ export function createFloor() {
       plate.scale.setScalar(radius);
       plate.position.z = z;
     },
+    /** 들판에서 돌아올 때 서서히 나타나는 정도(0~1) */
+    show(k) { plate.material.opacity = k; },
     /** 빛은 늘 보는 쪽 위에서 온다. 배를 볼 때는 받침을 치운다. */
     lookFrom(camera, target) {
       sun.position.copy(camera.position).sub(target).normalize().multiplyScalar(0.7);

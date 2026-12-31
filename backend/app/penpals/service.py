@@ -20,6 +20,7 @@ from app.penpals.schemas import (
     LetterRead,
     PenpalState,
     ThreadRead,
+    UnreadRead,
 )
 from app.penpals.views import has_photo, read_dogs
 from app.pets.models import Pet
@@ -121,15 +122,30 @@ def _visible(user_id: UUID) -> ColumnElement[bool]:
     )
 
 
-def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
+def _last_letters(db: Session, user_id: UUID) -> list[tuple[Penpal, PenpalLetter]]:
+    """편지함에 보이는 펜팔과 그 마지막 편지"""
     rows = db.execute(
         select(Penpal, PenpalLetter)
         .join(PenpalLetter, PenpalLetter.penpal_id == Penpal.id)
         .where(_visible(user_id))
         .ext(distinct_on(Penpal.id))
         .order_by(Penpal.id, PenpalLetter.created_at.desc(), PenpalLetter.id)
-    ).all()
-    rows = sorted(rows, key=lambda row: row[1].created_at, reverse=True)
+    )
+    return [(row, letter) for row, letter in rows]
+
+
+def _is_read(letter: PenpalLetter, user_id: UUID) -> bool:
+    return letter.sender_user_id == user_id or letter.read_at is not None
+
+
+def has_unread(db: Session, user_id: UUID) -> UnreadRead:
+    """편지함에 읽지 않은 표시가 하나라도 있는지. 상대를 뽑지 않아 아무 화면에서나 불러도 된다."""
+    letters = _last_letters(db, user_id)
+    return UnreadRead(has_unread=any(not _is_read(letter, user_id) for _, letter in letters))
+
+
+def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
+    rows = sorted(_last_letters(db, user_id), key=lambda row: row[1].created_at, reverse=True)
     pet_ids = {row.id: other_side(row, user_id)[1] for row, _ in rows}
     dogs = read_dogs(db, pet_ids.values())
     return [
@@ -143,7 +159,7 @@ def _threads(db: Session, user_id: UUID) -> list[ThreadRead]:
             last_letter=LastLetterRead(
                 letter_id=letter.id,
                 is_mine=letter.sender_user_id == user_id,
-                is_read=letter.sender_user_id == user_id or letter.read_at is not None,
+                is_read=_is_read(letter, user_id),
                 created_at=letter.created_at,
             ),
         )

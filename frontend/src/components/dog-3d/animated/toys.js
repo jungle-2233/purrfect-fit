@@ -1,4 +1,4 @@
-// 바닥에 놓인 장난감: 공과 터그 줄. 모양과 물리만 맡고, 누가 잡고 있는지는 play.js가 정한다.
+// 바닥에 놓인 장난감: 공과 터그 줄. 모양과 물리만 맡고, 누가 잡고 있는지는 games.js가 정한다.
 import * as THREE from 'three';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -34,17 +34,21 @@ export function makeBall() {
   const ball = {
     mesh, shade, at: mesh.position, v: V(), r: 0.03, held: false, resting: true,
     size(r) { ball.r = r; mesh.scale.setScalar(r); },
-    /** 날아가고 튀고 구른다. far = 가운데에서 갈 수 있는 거리 */
-    fly(dt, far, unit) {
+    /** 날아가고 튀고 구른다 */
+    fly(dt, unit) {
       if (ball.held || ball.resting) return; const { at, v, r } = ball, G = 5.2 * unit;
       for (let k = 0; k < 4; k++) {
         const h = dt / 4; v.y -= G * h; at.addScaledVector(v, h);
         if (at.y < r) { at.y = r; const hit = v.y < -0.3 * unit; if (v.y < 0) v.y *= -0.52; if (v.y < 0.16 * unit) v.y = 0; if (hit) { v.x *= 0.8; v.z *= 0.8; } }
         if (at.y <= r * 1.02) { const slow = Math.exp(-1.9 * h); v.x *= slow; v.z *= slow; }
-        const d = Math.hypot(at.x, at.z); if (d > far) { const n = V(at.x / d, 0, at.z / d), out = v.dot(n); at.x = n.x * far; at.z = n.z * far; if (out > 0) v.addScaledVector(n, -1.45 * out); }
       }
       const s = Math.hypot(v.x, v.z); if (s > 1e-4) mesh.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(V(v.z / s, 0, -v.x / s), s * dt / r));
       if (s < 0.03 * unit && v.y === 0) { ball.resting = true; v.set(0, 0, 0); }
+    },
+    /** 지금 빠르기로 던지면 멈출 때까지 바닥에서 나아가는 거리와 방향 */
+    reach(unit) {
+      const { at, v } = ball, from = at.clone(), speed = v.clone(), turn = mesh.quaternion.clone(); for (let i = 0; i < 600 && !ball.resting; i++) ball.fly(1 / 60, unit);
+      const far = at.clone().sub(from).setY(0); at.copy(from); v.copy(speed); mesh.quaternion.copy(turn); ball.resting = false; return far;
     },
     draw() { bell.quaternion.copy(mesh.quaternion).invert(); bell.position.set(0, -0.46, 0).applyQuaternion(bell.quaternion); shade.position.set(ball.at.x, 0.0012, ball.at.z); const h = Math.max(0, ball.at.y - ball.r) / ball.r; shade.scale.setScalar(ball.r * (2.7 + h * 0.25)); shade.material.opacity = 1 / (1 + h * 0.3); },
     dispose() { for (const o of [mesh, shade]) o.traverse(m => { m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose(); }); },
@@ -95,9 +99,12 @@ export function makeRope() {
     size(unit) { rope.long = 0.2375 * unit; rope.r = 0.006 * unit; rope.fist = 0.0325 * unit; },
     /** 그 마디를 잡을 수 있는 거리 */
     reach: (i) => i === N - 1 ? rope.fist * 1.15 : rope.r * 3.6,
-    /** 바닥에 구불하게 놓는다 */
-    lay(x, z, yaw) { for (let i = 0; i < N; i++) { const t = i / (N - 1) - 0.5, bend = Math.sin(t * 5.2) * rope.long * 0.10; p[i].set(x + (Math.cos(yaw) * t * rope.long - Math.sin(yaw) * bend) * 0.96, Math.max(rope.r, rope.fist * (1 - (N - 1 - i) / 3.4)), z + (Math.sin(yaw) * t * rope.long + Math.cos(yaw) * bend) * 0.96); q[i].copy(p[i]); } rope.laid = p.map(v => v.clone()); },
-    /** 놀고 난 뒤 처음 놓였던 모양으로 스르르 펴진다 */
+    /** 바닥에 구불하게 놓일 모양을 정한다 */
+    plan(x, z, yaw) { rope.laid = p.map((_, i) => { const t = i / (N - 1) - 0.5, bend = Math.sin(t * 5.2) * rope.long * 0.10; return V(x + (Math.cos(yaw) * t * rope.long - Math.sin(yaw) * bend) * 0.96, Math.max(rope.r, rope.fist * (1 - (N - 1 - i) / 3.4)), z + (Math.sin(yaw) * t * rope.long + Math.cos(yaw) * bend) * 0.96); }); },
+    lay(x, z, yaw) { rope.plan(x, z, yaw); rope.drop(0); },
+    /** 놓일 모양 그대로 high만큼 위에서 떨어뜨린다 */
+    drop(high) { for (let i = 0; i < N; i++) { p[i].copy(rope.laid[i]); p[i].y += high; q[i].copy(p[i]); } },
+    /** 놀고 난 뒤 정해 둔 모양으로 스르르 펴진다 */
     tidy(k) { for (let i = 0; i < N; i++) { p[i].lerp(rope.laid[i], k); q[i].copy(p[i]); } },
     move(dt, unit) {
       const seg = rope.long / (N - 1), steps = 3, h = dt / steps;
