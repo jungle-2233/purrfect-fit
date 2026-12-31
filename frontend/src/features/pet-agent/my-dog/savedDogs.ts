@@ -1,5 +1,5 @@
 import { modelUrlOf } from "@/entities/pet/coatModels";
-import { savedCustomDogUrl } from "@/entities/pet/customDog";
+import { findCustomDogUrl } from "@/entities/pet/customDog";
 import type { DogLook } from "@/entities/pet/dogLook";
 import { imagesOf } from "@/entities/pet/images";
 import { fetchPetModel, photoKeyOf } from "@/entities/pet/petModel";
@@ -15,7 +15,7 @@ const DEFAULT_DOG = "curly-white"; // 사진이 없으면 나오는 강아지(co
 export async function savedDogs(dog: DogProfile): Promise<{ baseUrl: string; look: DogLook | null }[]> {
   const images = imagesOf(dog);
   if (!images.length) return [{ baseUrl: modelUrlOf(DEFAULT_DOG), look: null }];
-  const customUrl = savedCustomDogUrl(dog.petId, photoKeyOf(images));
+  const customUrl = await findCustomDogUrl(dog.petId, photoKeyOf(images));
   const model = await fetchPetModel(dog.petId);
   const custom = customUrl ? [{ baseUrl: customUrl, look: null }] : [];
   if (!model?.baseModel || !model.look) return custom;
