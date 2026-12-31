@@ -9,5 +9,5 @@ export function fetchDetail(placeId: string, signal: AbortSignal) {
 }
 
 export function fetchNearbyPlaces(path: string, signal: AbortSignal) {
-  return apiRequest<Place[]>(path, { signal, skipRefresh: true, cache: "no-store" });
+  return apiRequest<(Place & { isDemo: boolean })[]>(path, { signal, skipRefresh: true, cache: "no-store" });
 }
