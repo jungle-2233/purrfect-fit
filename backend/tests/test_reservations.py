@@ -5,10 +5,12 @@ import pytest
 from sqlalchemy import func, select
 
 from app.auth.security import create_access_token
+from app.notifications.models import Notification
 from app.pets.service import KST
 from app.places.models import Place, PlaceService
 from app.reservations.expiry import expire_pending
 from app.reservations.models import Reservation
+from app.reservations.notifications import notify_reservation
 from app.seller.models import SellerStore
 from app.users.models import AuthSession, User
 
@@ -323,3 +325,112 @@ def test_expiry_at_start_when_less_than_24_hours_remain(db, booking, monkeypatch
     Clock.current = row.start_at
     expire_pending(db)
     assert row.status == "canceled" and row.canceled_at == row.start_at
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+@pytest.mark.parametrize(
+    ("mode", "action", "guardian_events", "seller_events"),
+    [
+        ("manual", "seller_cancel", ["confirmed", "canceled"], ["pending"]),
+        ("manual", "reject", ["rejected"], ["pending"]),
+        ("manual", "withdraw", [], ["pending", "canceled"]),
+        ("manual", "timeout", ["approval_timeout"], ["pending", "approval_timeout"]),
+        ("auto", "user_cancel", ["confirmed"], ["confirmed", "canceled"]),
+        ("auto", "completed", ["confirmed"], ["confirmed"]),
+        ("auto", "no_show", ["confirmed"], ["confirmed"]),
+    ],
+)
+def test_notification_recipients_and_retries(
+    client, db, kind, mode, action, guardian_events, seller_events
+):
+    body = setup_request(client, db, kind, mode)
+    store_id, headers = seller_headers(db)
+    db.get(Place, UUID(body["placeId"])).store_id = store_id
+    db.commit()
+    seller_id = db.get(SellerStore, store_id).user_id
+    url = "/api/reservations"
+    rid = client.post(url, json=body).json()["reservationId"]
+    assert client.post(url, json=body).json()["reservationId"] == rid
+    row = db.get(Reservation, UUID(rid))
+    path = f"/api/seller/reservations/{rid}/status"
+
+    def change(**data):
+        for _ in range(2):
+            response = client.patch(path, json=data, headers=headers)
+            assert response.status_code == 200, response.text
+
+    if action == "seller_cancel":
+        change(status="confirmed")
+        change(status="canceled", cancellationReason="시설 점검")
+    elif action == "reject":
+        change(status="rejected", rejectionReason="담당자 부재")
+    elif action in ("withdraw", "user_cancel"):
+        for _ in range(2):
+            assert client.patch(f"{url}/{rid}/cancel").status_code == 200
+    elif action == "timeout":
+        row.approval_expires_at = datetime.now(KST)
+        db.commit()
+        expire_pending(db)
+        expire_pending(db)
+    else:
+        row.start_at = datetime.now(KST) - timedelta(days=3)
+        row.end_at = datetime.now(KST) - timedelta(days=1)
+        db.commit()
+        change(status=action)
+
+    # 상태 변경 API의 재시도 방어와 별개로 같은 이벤트를 다시 저장해 본다.
+    notify_reservation(db, row)
+    db.commit()
+    records = db.scalars(
+        select(Notification).where(Notification.event_key.like(f"reservation:{rid}:%"))
+    ).all()
+    expected = [(row.user_id, e) for e in guardian_events] + [(seller_id, e) for e in seller_events]
+    assert len(records) == len(expected)
+    assert {(n.user_id, n.event_key) for n in records} == {
+        (uid, f"reservation:{rid}:{event}") for uid, event in expected
+    }
+
+    for auth, events, link in [
+        ({}, guardian_events, f"/my-page/reservations/{rid}"),
+        (headers, seller_events, "/seller"),
+    ]:
+        inbox = client.get("/api/notifications", headers=auth).json()
+        assert inbox["unreadCount"] == len(events)
+        items = inbox["items"]
+        assert sorted(n["type"] for n in items) == sorted(f"reservation_{e}" for e in events)
+        assert all(n["link"] == link for n in items)
+        if items:
+            read = f"/api/notifications/{items[0]['id']}/read"
+            assert client.patch(read, headers={} if auth else headers).status_code == 404
+            if action == "seller_cancel" and not auth:
+                assert any("시설 점검" in n["message"] for n in items)
+            if action == "reject" and not auth:
+                assert "담당자 부재" in items[0]["message"]
+            if action == "withdraw" and auth:
+                assert any("철회" in n["message"] for n in items)
+
+
+def test_expiry_rolls_back_both_inboxes_on_failure(booking, db, monkeypatch):
+    _, row, _ = booking()
+    row.approval_expires_at = datetime.now(KST)
+    db.commit()
+    from app.notifications.service import create_notification
+
+    def fail_seller(session, **kwargs):
+        if kwargs["user_id"] != row.user_id:
+            raise RuntimeError("판매자 알림 저장 실패")
+        return create_notification(session, **kwargs)
+
+    monkeypatch.setattr("app.reservations.notifications.create_notification", fail_seller)
+    with pytest.raises(RuntimeError, match="판매자 알림 저장 실패"):
+        expire_pending(db)
+    db.rollback()
+    assert row.status == "pending" and row.canceled_at is None
+    assert (
+        db.scalar(
+            select(Notification).where(
+                Notification.event_key == f"reservation:{row.id}:approval_timeout"
+            )
+        )
+        is None
+    )

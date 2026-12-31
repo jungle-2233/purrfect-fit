@@ -11,6 +11,7 @@ from app.places.quotes import calculate, find_weight_band
 from app.places.schemas import QuoteRead, ServicePricing
 from app.reservations.availability import active_reservations, ensure_available, reservation_period
 from app.reservations.models import Reservation
+from app.reservations.notifications import notify_reservation
 from app.reservations.schemas import (
     ReservationCreate,
     ReservationRead,
@@ -86,6 +87,7 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
     )
     db.add(reservation)
     db.flush()
+    notify_reservation(db, reservation)
     read = _read(reservation)
     db.commit()
     return read
@@ -231,6 +233,7 @@ def change_status(
         row.no_show_at = now
 
     row.status = target
+    notify_reservation(db, row)
     result = _status_result(row)
     db.commit()
     return result

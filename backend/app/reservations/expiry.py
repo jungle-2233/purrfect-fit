@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine
 from app.reservations.models import Reservation
+from app.reservations.notifications import notify_reservation
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 100
@@ -33,6 +34,7 @@ def expire_pending(db: Session) -> int:
         row.canceled_by = "system"
         row.canceled_at = now
         row.cancellation_reason = "approval_timeout"
+        notify_reservation(db, row)
     db.commit()
     return len(rows)
 
