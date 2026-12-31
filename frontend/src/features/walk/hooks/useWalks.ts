@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useRef, useState } from "react";
-import { cancelWalk, failureText, fetchWalks, isRefused, joinWalk, leaveWalk, openWalk, saveTemper } from "../api";
+import { NOTICE_OPENED } from "@/components/notifications/inbox";
+import { cancelWalk, failureText, fetchWalks, isRefused, joinWalk, leaveWalk, openWalk, saveTemper, sendNotice } from "../api";
 import type { Temper, WalkPlan, WalkState } from "../types";
 
 /**
@@ -13,6 +14,10 @@ export function useWalks(petId: string, place: string) {
   const [error, setError] = useState<{ text: string; place: string } | null>(null);
   /** 열려고 보낸 모임. 답을 못 받아 그대로 다시 누르면 같은 번호를 쓴다. */
   const opening = useRef<{ plan: string; walkId: string } | null>(null);
+  /** 보낸 공지. 모임 열기처럼 답을 못 받아 다시 보내면 같은 번호를 쓴다. */
+  const sending = useRef<{ notice: string; noticeId: string } | null>(null);
+  /** 지금 써야 할 읽기. 그사이 신청이나 취소를 했으면 먼저 읽기 시작한 목록은 버린다. */
+  const reading = useRef(0);
 
   /** onDone에서 주소를 바꾸면 새 상태와 새 화면이 한꺼번에 나온다. */
   async function run(work: () => Promise<WalkState>, failure: string, onDone?: () => void) {
@@ -21,6 +26,8 @@ export function useWalks(petId: string, place: string) {
     setError(null);
     try {
       const next = await work();
+      reading.current++;
+      setLoadError(null);
       startTransition(() => {
         onDone?.();
         setState(next);
@@ -36,14 +43,24 @@ export function useWalks(petId: string, place: string) {
 
   useEffect(() => {
     let ignore = false;
-    fetchWalks(petId)
-      .then((next) => !ignore && setState(next))
-      .catch((cause: unknown) => {
-        console.error("산책 모임을 불러오지 못했어요.", cause);
-        if (!ignore) setLoadError(failureText(cause, "산책 모임을 불러오지 못했어요. 새로고침해 주세요."));
-      });
+    function load() {
+      const turn = ++reading.current;
+      fetchWalks(petId)
+        .then((next) => {
+          if (ignore || turn !== reading.current) return;
+          setLoadError(null);
+          setState(next);
+        })
+        .catch((cause: unknown) => {
+          console.error("산책 모임을 불러오지 못했어요.", cause);
+          if (!ignore && turn === reading.current) setLoadError(failureText(cause, "산책 모임을 불러오지 못했어요. 새로고침해 주세요."));
+        });
+    }
+    load();
+    window.addEventListener(NOTICE_OPENED, load);
     return () => {
       ignore = true;
+      window.removeEventListener(NOTICE_OPENED, load);
     };
   }, [petId]);
 
@@ -57,15 +74,26 @@ export function useWalks(petId: string, place: string) {
     });
   }
 
+  function notify(walkId: string, body: string, onDone: () => void) {
+    const key = JSON.stringify([walkId, body]);
+    if (sending.current?.notice !== key) sending.current = { notice: key, noticeId: crypto.randomUUID() };
+    const { noticeId } = sending.current;
+    return run(() => sendNotice(walkId, noticeId, body), "공지를 보내지 못했어요. 쓴 글은 그대로 있으니 다시 보내 주세요.", () => {
+      sending.current = null; // 같은 글을 또 보내면 새 공지여야 한다
+      onDone();
+    });
+  }
+
   return {
     state,
     isBusy,
     loadError,
-    error: error?.place === place ? error.text : null,
+    error: error?.place === place ? error.text : loadError,
     saveTemper: (temper: Temper, onDone: () => void) => run(() => saveTemper(petId, temper), "저장하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     join: (walkId: string, onDone: () => void) => run(() => joinWalk(petId, walkId), "신청하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     leave: (walkId: string, onDone: () => void) => run(() => leaveWalk(walkId), "취소하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     open,
+    notify,
     cancel: (walkId: string, onDone: () => void) => run(() => cancelWalk(walkId), "모임을 취소하지 못했어요. 한 번 더 눌러 주세요.", onDone),
   };
 }

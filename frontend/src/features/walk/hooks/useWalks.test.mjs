@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
 
 const fakes = {
+  "@/components/notifications/inbox": `export const NOTICE_OPENED = "opened";`,
   react: `
     export const useState = (first) => [first, () => {}];
     export const useRef = (first) => ({ current: first });
@@ -17,6 +18,7 @@ const fakes = {
     };
     export const openWalk = (petId, walkId) => send("open", walkId);
     export const cancelWalk = (walkId) => send("cancel", walkId);
+    export const sendNotice = (walkId, noticeId) => send("notice", noticeId);
     export const [fetchWalks, joinWalk, leaveWalk, saveTemper] = Array(4).fill(() => {});
     export const isRefused = () => false;
     export const failureText = (cause, text) => text;`,
@@ -56,4 +58,17 @@ test("답을 못 받아 그대로 다시 누르면 같은 번호를 보낸다", 
   await walks.open(plan, () => {});
   const [first, second] = globalThis.sent.map(([, walkId]) => walkId);
   assert.equal(second, first);
+});
+
+test("공지는 답을 못 받았을 때만 같은 번호로 다시 보낸다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const walks = useWalks("pet", "view=field");
+  globalThis.isLost = true;
+  await walks.notify("walk", "5분 늦어요", () => assert.fail("보내지 못했다"));
+  globalThis.isLost = false;
+  await walks.notify("walk", "5분 늦어요", () => {});
+  await walks.notify("walk", "5분 늦어요", () => {});
+  const [lost, again, next] = globalThis.sent.map(([, noticeId]) => noticeId);
+  assert.equal(again, lost);
+  assert.notEqual(next, again);
 });

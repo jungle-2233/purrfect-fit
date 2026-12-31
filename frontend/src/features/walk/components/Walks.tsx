@@ -63,6 +63,7 @@ function useScreen(dog: DogProfile, params: URLSearchParams): { screen: ReactNod
       isField: true,
       screen: (
         <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isBusy={isBusy} error={error}
+          onNotify={(body, onDone) => void api.notify(walkId, body, onDone)}
           onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)} />
       ),
     };

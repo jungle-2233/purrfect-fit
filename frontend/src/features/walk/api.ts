@@ -20,6 +20,9 @@ export const openWalk = (petId: string, walkId: string, plan: WalkPlan) => reque
 
 export const cancelWalk = (walkId: string) => request(`/${walkId}/cancel`, "POST");
 
+/** 같은 noticeId로 다시 보내면 공지가 하나만 생긴다. */
+export const sendNotice = (walkId: string, noticeId: string, body: string) => request(`/${walkId}/notices`, "POST", { noticeId, body });
+
 /** 다시 눌러도 되지 않는 실패. 그사이 모임이 바뀐 것이라 목록을 다시 가져와야 한다. */
 export const isRefused = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 409 || error.status === 404);
 
