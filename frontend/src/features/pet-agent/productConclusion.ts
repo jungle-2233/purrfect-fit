@@ -11,11 +11,18 @@ import { stageText } from "@/entities/review/reviewSummary";
 import type { SummarySentence } from "@/entities/review/types";
 import type { ProductReviewsState } from "@/entities/review/useProductReviews";
 import { withParticle } from "@/lib/particle";
+import type { ShoppingTurnResponse } from "./types";
 
 /** 결론을 뒷받침하는 한 줄. warn이면 체크 대신 주의 표시를 붙인다. */
 export type Point = { tone: "good" | "warn"; text: string; sub?: string };
 /** 상품 창의 결론. 판정은 서버가 하고, 여기서는 글로 바꾸기만 한다. */
 export type Conclusion = { title: [string, string]; points: Point[]; note?: string; link?: { href: string; text: string } };
+export type ConversationFitting = {
+  verdict?: ProductSizeVerdict;
+  chestCm?: number | null;
+  previousChest?: boolean;
+  measurements?: ShoppingTurnResponse["measurements"];
+};
 
 const SIZE_TITLES: Record<SizeVerdict["verdict"], string> = {
   fit: "딱 맞아요",
@@ -33,6 +40,25 @@ export function sizeInUse(verdict: ProductSizeVerdict, sizeId: string | null): S
 /** 창이 열릴 때 골라 둘 사이즈. 추천이 없고 애매하면 결론에서 이유와 함께 말하는 가장 가까운 사이즈를, 안 맞으면 고르지 않는다. */
 export function defaultSizeId(verdict: ProductSizeVerdict): string | null {
   return verdict.recommendedSizeId ?? (verdict.verdict === "ambiguous" ? verdict.closestSizeId : null);
+}
+
+export function conversationSizeConclusion(
+  { verdict, chestCm, previousChest, measurements }: ConversationFitting, item: PurchaseProduct, dog: MemberDog, sizeId: string | null,
+): Conclusion {
+  if (!verdict || (sizeId && !verdict.sizes.some(size => size.sizeId === sizeId))) {
+    return { title: [item.name, "사이즈 확인 필요"], points: [{ tone: "warn", text: "이 대화에서 확인한 사이즈 판정이 없어요." }] };
+  }
+  const fitDog = { ...dog, ...measurements, ...(previousChest ? { chestCm: chestCm ?? null } : {}) };
+  const conclusion = sizeConclusion(verdict, item, fitDog, sizeId);
+  if (!previousChest) return conclusion;
+
+  return {
+    title: [item.name, "이전 치수로 임시 판정"],
+    points: [{ tone: "warn", text: `이전 가슴둘레${chestCm == null ? "" : ` ${chestCm}cm`} 기준이에요. 새 실측이 필요해요.` },
+      ...conclusion.points
+        .filter(point => point.tone === "warn" || point === conclusion.points[0])
+        .map(point => ({ ...point, tone: "warn" as const }))],
+  };
 }
 
 export function sizeConclusion(verdict: ProductSizeVerdict, item: PurchaseProduct, dog: MemberDog, sizeId: string | null): Conclusion {

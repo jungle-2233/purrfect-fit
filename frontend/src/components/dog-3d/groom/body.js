@@ -94,9 +94,10 @@ const FOLDED = 0.4; // 머리에 묻는 컷에서 선 귀를 접는 크기. 그�
 export const LONGER = 1.7; // 지금 털보다 이만큼까지는 늘려서 모양을 채운다
 const longest = (ears) => Math.max(...ears.map((ear) => ear?.half[0] ?? 0));
 
-/** 이 강아지에게 맞춘 귀 모양. 머리털이 접은 귀보다 짧은 강아지는 귀를 묻으면 잘린 것처럼 보여서 그대로 둔다 */
+/** 이 강아지에게 맞춘 귀 모양. 머리털이 접은 귀보다 짧은 강아지는 귀를 묻으면 잘린 것처럼 보여서 그대로 둔다. 선 귀(포메, 스피츠)는 끝만 동그랗게 다듬는다 */
 export function earsOf({ ears }, coat, cut) {
   const own = readCut(cut).ears;
+  if (!own.hidden && ears.some((ear) => ear?.isUp)) return EARS.up;
   return own.hidden && coat.face * LONGER < longest(ears) * 2 * FOLDED ? EARS.short : own;
 }
 

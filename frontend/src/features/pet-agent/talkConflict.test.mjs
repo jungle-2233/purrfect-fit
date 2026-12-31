@@ -104,6 +104,57 @@ test.beforeEach(() => {
   globalThis.latest = latest;
 });
 
+test("늦은 교체안 재조회는 새 턴의 가격과 승인 상태를 덮지 않는다", async () => {
+  const page = screen();
+  await settle();
+  const offer = (unitPrice, offerRevision) => ({
+    approved: false, unitPrice, offerRevision,
+    sourceProductId: "source", sourceOptionId: "old", productId: "p", optionId: "next", quantity: 1,
+  });
+  const first = page.render().send("대체안 보기");
+  globalThis.sent[0].resolve({ ...latest(), replacement: offer(28000, "old"), reply: "이전 가격" });
+  await first;
+
+  let finishReview;
+  globalThis.latest = () => new Promise(resolve => { finishReview = resolve; });
+  const review = page.render().refreshReplacement();
+  const second = page.render().send("현재 가격?");
+  globalThis.sent[1].resolve({ ...latest(), replacement: null, replacementUnavailable: true, reply: "30,000원" });
+  await second;
+  finishReview({ ...latest(), replacement: offer(28000, "old") });
+  await review;
+  assert.equal(getTalk().panel.replacement, null);
+  assert.equal(getTalk().panel.replacementUnavailable, true);
+  assert.equal(getTalk().turn.answer.reply, "30,000원");
+  page.leave();
+});
+
+test("버튼 승인 응답을 읽지 못하면 기존 제안을 다시 실행하거나 채팅으로 재시도하지 않는다", async () => {
+  const page = screen();
+  await settle();
+  const confirmation = {
+    offerRevision: "revision", sourceProductId: "source", sourceOptionId: "old",
+    productId: "p", optionId: "next", quantity: 1, unitPrice: 30000,
+  };
+  const first = page.render().send("대체안 보기");
+  globalThis.sent[0].resolve({
+    ...latest(), replacement: { ...confirmation, approved: false }, reply: "30,000원",
+  });
+  await first;
+
+  const request = page.render().approve(confirmation);
+  assert.deepEqual(globalThis.sent[1].args[8], confirmation);
+  assert.equal(globalThis.sent[1].args[5], undefined);
+  globalThis.sent[1].reject(new TypeError("연결 종료"));
+  await request;
+  assert.equal(getTalk().panel.replacement, null);
+  assert.equal(getTalk().turn.status, "failed");
+  assert.equal(getTalk().turn.text, "");
+  assert.equal(page.render().approve(confirmation), undefined);
+  assert.equal(globalThis.sent.length, 2);
+  page.leave();
+});
+
 test("상품 없이도 대화 치수를 갱신하고 재측정 대기와 새 대화를 구분한다", async () => {
   const page = screen();
   await settle();

@@ -202,9 +202,9 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     /** 화면을 그리기 전에 장면마다. 옷 앞으로 나온 털을 가릴 수 있게 옷의 깊이를 적는다 */
     veil: veil.draw,
     /** 털을 더 심거나 잘라 털 자료가 바뀌었을 때. 잘랐으면 입고 있던 옷도 새 털에 맞춰 다시 만들어 갈아입힌다 */
-    async refur() {
+    async refur(dresses = true) {
       marks.refur();
-      if (tailor.refur()) await remake();
+      if (dresses && tailor.refur()) await remake();
     },
     /** 그리는 털 수가 바뀌었을 때 */
     show(strands) {

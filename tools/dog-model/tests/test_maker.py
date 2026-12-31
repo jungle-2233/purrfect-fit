@@ -146,6 +146,19 @@ class BodyColor(unittest.TestCase):
         side = paint.black_fur(at, nothing > 0, nothing, nothing + 0.02, all_)  # 옆구리의 검은 무늬
         self.assertGreater(side.min(), 0.9)
 
+    def test_pitch_black_patch_is_fur_wherever_it_is(self):
+        """비글의 새까만 허벅지 무늬: 등까지 이어진 정도가 조금만 달라져도 털과 그늘을 오가면 안 된다"""
+        row, col = np.mgrid[:4, :12]
+        at = np.stack([row.ravel(), col.ravel()], 1).astype(float)
+        nothing = np.zeros(len(at))
+        for reach in (0, 6, 15):  # 위를 보는 칸의 수
+            patch = paint.black_fur(at, np.arange(48) < reach, nothing, nothing + 0.006, nothing)
+            self.assertGreater(patch.min(), 0.9)
+        small = paint.black_fur(
+            at[:10], nothing[:10] > 0, *(nothing[:10] + v for v in (0, 0.006, 0))
+        )
+        self.assertEqual(small.max(), 0)  # 발가락 사이 같은 작은 틈
+
     def test_dark_spot_on_leg_goes_away_only_if_another_photo_shows_it_bright(self):
         up, round_ = np.mgrid[:20, :6]
         at = np.stack([round_.ravel() * 0.008, np.zeros(120), up.ravel() * 0.01], 1)
