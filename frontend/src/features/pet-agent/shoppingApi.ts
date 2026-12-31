@@ -1,5 +1,5 @@
 import { ApiError, apiRequest, requestApiResponse } from "@/lib/apiClient";
-import type { ChatSession, ShoppingTurnResponse, TableSelection, WornPreview } from "./types";
+import type { ChatSession, ReplacementConfirmation, ShoppingTurnResponse, TableSelection, WornPreview } from "./types";
 import type { SoldOutCartOption } from "./cartStock";
 
 export function prepareStock(petId: string, { line }: SoldOutCartOption, signal: AbortSignal) {
@@ -66,11 +66,12 @@ export async function sendShoppingTurn(
   onProgress?: (progress: TurnProgress) => void,
   preview?: WornPreview,
   selections?: Record<string, string[]>,
+  replacementConfirmation?: ReplacementConfirmation,
 ): Promise<ShoppingTurnResponse> {
   const response = await requestApiResponse("/api/pet-agent/turns", {
     method: "POST",
     headers: { Accept: onProgress ? "text/event-stream" : "application/json" },
-    body: { petId, message, sessionId, selection, preview, selections },
+    body: { petId, message, sessionId, selection, preview, selections, replacementConfirmation },
     signal,
   });
   if (onProgress && response.headers.get("content-type")?.startsWith("text/event-stream")) {
@@ -82,6 +83,6 @@ export async function sendShoppingTurn(
 export function fetchChatSession(petId: string, sessionId: string, signal: AbortSignal) {
   return apiRequest<ChatSession>(
     `/api/pet-agent/sessions/${encodeURIComponent(sessionId)}?${new URLSearchParams({ petId })}`,
-    { signal },
+    { signal, cache: "no-store" },
   );
 }

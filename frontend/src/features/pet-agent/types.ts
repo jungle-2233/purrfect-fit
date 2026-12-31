@@ -74,9 +74,13 @@ export type ShoppingRow = {
 };
 export type Replacement = {
   approvalId: string | null; approved: boolean;
+  offerRevision?: string | null; optionName?: string | null;
   sourceProductId: string; sourceOptionId: string; quantity: number;
   productId: string; optionId: string; unitPrice: number;
 };
+export type ReplacementConfirmation = Pick<Replacement,
+  "sourceProductId" | "sourceOptionId" | "quantity" | "productId" | "optionId" | "unitPrice"
+> & { offerRevision: string };
 
 type SessionMeasurements = Pick<DogProfile, "neckCm" | "chestCm" | "backCm" | "weightKg">;
 
@@ -85,6 +89,7 @@ export interface ShoppingTurnResponse {
   measurements?: SessionMeasurements;
   table?: ShoppingRow[];
   replacement?: Replacement | null;
+  replacementUnavailable?: boolean;
   status: "evaluated" | "clarification";
   petId: string;
   reply: string;
@@ -111,6 +116,8 @@ export interface ChatSession {
   petId: string;
   messages: ChatMessage[];
   activeConditions: string[];
+  replacement?: Replacement | null;
+  replacementUnavailable?: boolean;
 }
 
 export type IntentKind =
