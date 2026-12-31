@@ -27,16 +27,17 @@ from pathlib import Path
 from typing import Annotated
 
 import uvicorn
-from anyio import CapacityLimiter, to_thread
+from anyio import CapacityLimiter, move_on_after, to_thread
 from dog_look.gpu import DEVICE
 from dog_look.server import LookRequest, Photo, bad_request, limit_body, look, open_photo
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 from pydantic import Field
 
 from . import store
+from .gpu_server import READ_WAIT
 from .gpu_server import URL as GPU_URL
 from .gpu_server import GpuServers
 from .helper import Helper
@@ -45,7 +46,10 @@ from .stopping import Stopped, stop_when
 
 HOST, PORT = "127.0.0.1", 8200
 MAKERS = int(os.environ.get("DOG_MAKERS") or 1)  # 함께 만드는 강아지 수. 메모리도 그만큼 더 쓴다
-MAX_WAITING = 200  # 이보다 많이 밀리면 받지 않는다. 기다리는 동안에는 사진 파일(한 마리에 1~2MB)만 들고 있다. 미리 만들기는 따로 센다
+MAX_WAITING = 200  # 이보다 많이 밀리면 받지 않는다. 미리 만들기는 따로 센다
+MAX_HELD = 600_000_000  # 기다리는 강아지들의 사진을 모두 더한 크기. 보통 한 마리에 1~3MB라 200마리가 들어간다
+ONE_SHARE = 0.75  # 한 주소(IP)가 차지할 수 있는 몫. 여러 명이 같은 와이파이를 쓰면 주소가 하나로 보여 넉넉하게 둔다
+MAX_TAKING = 300_000_000  # 지금 받고 있는 사진을 모두 더한 크기. 90명이 3MB씩 한꺼번에 보내도 들어간다. 만들기와 읽기를 따로 센다
 MAX_EARLY = 10  # 미리 읽을 사진이나 미리 만들 강아지가 이만큼 밀리면 더 받지 않는다. 확인을 누른 뒤에 해도 된다
 EARLY_PATIENCE = 60  # 미리 읽을 사진이 기다리는 사람에게 비켜 주는 가장 긴 시간(초)
 VERSION = 10  # 만드는 방법을 고쳐 결과가 달라지면 1을 더한다. 화면은 새로 만드는 동안 전에 만든 것을 보여 준다
@@ -71,21 +75,23 @@ class DogRequest(LookRequest):
     """사진을 고르는 화면의 이름표. 한 화면에서는 마지막에 고른 사진의 강아지만 만든다. 저장한 강아지면 비운다"""
     isEarly: bool = False
     """아직 확인을 누르지 않아 기다리는 사람이 없으면 True"""
+    sender: str | None = None
+    """보낸 주소(IP). 화면이 적는 것이 아니라 지금 서버가 적는다. GPU 서버에 맡길 때도 함께 간다"""
 
 
 @dataclass(eq=False)
 class Job:
     ids: list[str]  # 이 강아지의 번호들. 몸무게를 넣기 전에 시작했으면 넣은 뒤의 번호가 더해진다
-    photos: dict | None
+    body: dict | None  # 화면이 보낸 것. 사진은 만들 때 연다. 다 만들었으면 비운다
     weight_kg: float | None
     is_early: bool = False
+    is_bad: bool = False  # GPU 서버가 만들지 못한 강아지. 다시 넘기지 않는다
     is_saved: bool = False  # 저장한 강아지. 화면에서 사진을 바꿔도 끝까지 만든다
     drafts: set[str] = field(default_factory=set)  # 이 강아지를 고르고 있는 화면들
     status: str = "waiting"  # waiting → working → done | failed
     step: str | None = None
     reason: str | None = None
     made: float = field(default_factory=time.time)
-    body: dict | None = None  # 화면이 보낸 것. 기다리는 사이에 GPU 서버가 켜지면 이것을 넘긴다
     maker: int | None = None  # 만들던 자리. 멈췄어도 같은 자리에서 하면 이어서 한다
 
     @property
@@ -105,6 +111,10 @@ early = ThreadPoolExecutor(2)  # 고르는 대로 미리 읽는 일. 사진 한 
 early_room = threading.BoundedSemaphore(MAX_EARLY)
 # 최근에 한 마리를 만드는 데 걸린 시간(초)
 paces: deque[float] = deque([12.0 if DEVICE == "cuda" else 35.0], maxlen=5)
+
+
+def _open(images: list[dict]) -> dict[str, Image.Image | None]:
+    return {photo["angle"]: open_photo(photo["imageUrl"]) for photo in images}
 
 
 def _id_of(body: DogRequest) -> str:
@@ -174,7 +184,7 @@ def _forget(job: Job) -> None:
     for dog_id in job.ids:
         if jobs.get(dog_id) is job:
             del jobs[dog_id]
-    job.photos = job.body = None
+    job.body = None
 
 
 def _leave(draft_id: str | None, but: Job | None = None) -> None:
@@ -204,9 +214,10 @@ def _make(job: Job, make: Callable[..., bytes]) -> None:
         steps.append((step, time.time()))
 
     try:
+        photos = _open(job.body["images"])
         while job.status != "done":
             weight = job.weight_kg
-            data = make(job.photos, on_step, lambda: job.weight_kg, lambda: _must_stop(job))
+            data = make(photos, on_step, lambda: job.weight_kg, lambda: _must_stop(job))
             with lock:
                 ids = job.ids
                 if job.weight_kg != weight:  # 만드는 동안 몸무게가 바뀌었으면 맞는지 다시 본다
@@ -240,14 +251,16 @@ def _log_time(job: Job, steps: list[tuple[str, float]]) -> None:
     parts = [f"{step} {after - at:.1f}" for (step, at), (_, after) in pairwise(steps)]
     took = time.time() - job.made
     paces.append(steps[-1][1] - steps[0][1])
-    log.info("3D를 만듦: 사진 %d장, 맡은 뒤 %.0f초 (%s)", len(job.photos), took, ", ".join(parts))
+    log.info(
+        "3D를 만듦: 사진 %d장, 맡은 뒤 %.0f초 (%s)", len(job.body["images"]), took, ", ".join(parts)
+    )
 
 
 def _clean() -> None:
     now = time.time()
     with lock:
         old = now - JOB_SECONDS
-        for dog_id in [k for k, job in jobs.items() if job.made < old and job.photos is None]:
+        for dog_id in [k for k, job in jobs.items() if job.made < old and job.body is None]:
             del jobs[dog_id]
     for file in FOLDER.glob("*.bin"):
         if file.stat().st_mtime < now - KEEP_SECONDS and store.is_safe(file.name):
@@ -271,7 +284,7 @@ def _next(maker: int = 0) -> Job:
 def work_on(job: Job, make: Callable[..., bytes] = _make_here) -> None:
     _make(job, make)
     if job.status != "waiting":
-        job.photos = job.body = None
+        job.body = None
     with changed:
         changed.notify_all()
     give_back()
@@ -330,7 +343,30 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.middleware("http")(limit_body)
+taking = {"make": 0, "read": 0}  # 지금 받고 있는 사진의 크기
+
+
+@app.middleware("http")
+async def limit_taking(request: Request, call_next: Callable) -> Response:
+    """한꺼번에 받는 사진이 너무 많으면 메모리에 올리지 않고 바쁘다고 답한다.
+    사진 읽기는 답할 때까지 오래 걸려서, 만들어 달라는 부탁까지 막지 않게 따로 센다"""
+    if request.method != "POST":
+        return await call_next(request)
+    kind = "make" if request.url.path == "/dogs" else "read"
+    size = int(request.headers["content-length"])  # limit_body가 먼저 확인했다
+    if taking[kind] + size > MAX_TAKING:
+        # 다 받아서 버린다. 받다가 끊으면 화면은 서버가 꺼진 줄 안다
+        async for _ in request.stream():
+            pass
+        return _fail(503, "busy")
+    taking[kind] += size
+    try:
+        return await call_next(request)
+    finally:
+        taking[kind] -= size
+
+
+app.middleware("http")(limit_body)  # 나중에 더한 것이 먼저 본다
 app.exception_handler(RequestValidationError)(bad_request)
 
 
@@ -339,12 +375,17 @@ def _fail(status: int, reason: str) -> Response:
 
 
 async def _read(path: str, body: LookRequest, work: Callable[[LookRequest], Response]) -> Response:
-    """사진을 읽는 일을 GPU 서버에 맡기거나 여기서 한다. 차례를 기다리는 동안 스레드를 쓰지 않는다"""
-    if gpu:
-        answer = await to_thread.run_sync(gpu.pass_on, path, body.model_dump(), limiter=PASSING)
-        if answer:
-            return _pass(answer)
-    return await to_thread.run_sync(work, body, limiter=READING[path])
+    """사진을 읽는 일을 GPU 서버에 맡기거나 여기서 한다. 차례를 기다리는 동안 스레드를 쓰지 않는다.
+    차례가 제때 안 오면 바쁘다고 답한다. 화면이 조금 뒤에 다시 부탁한다"""
+    until = time.time() + READ_WAIT[path]
+    with move_on_after(READ_WAIT[path]):
+        if gpu:
+            given = body.model_dump()
+            answer = await to_thread.run_sync(gpu.pass_on, path, given, until, limiter=PASSING)
+            if answer:
+                return _pass(answer)
+        return await to_thread.run_sync(work, body, limiter=READING[path])
+    return _fail(503, "busy")
 
 
 @app.post("/look")
@@ -406,8 +447,8 @@ async def sticker(body: LookRequest) -> Response:
 
 
 def _sticker(body: LookRequest) -> Response:
-    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
-    if any(photo is None for photo in photos.values()):
+    photos = _open(body.model_dump()["images"])
+    if None in photos.values():
         return _fail(422, "bad_photo")
     is_ready.wait()
     try:
@@ -423,18 +464,21 @@ def _sticker(body: LookRequest) -> Response:
 
 
 @app.post("/dogs")
-def start(body: DogRequest) -> Response:
+def start(body: DogRequest, x_forwarded_for: Annotated[str | None, Header()] = None) -> Response:
     # 다른 기기에서 열면 저장된 사진이 다른 차례로 온다. 차례를 맞춰 같은 번호가 되게 한다
     body.images.sort(key=lambda photo: photo.angle)
-    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
-    if any(photo is None for photo in photos.values()):
+    if None in _open(body.model_dump()["images"]).values():
         return _fail(422, "bad_photo")
+    if x_forwarded_for:
+        body.sender = x_forwarded_for.split(",")[-1].strip()  # 마지막 것은 Caddy가 적은 것이다
     dog_id = _id_of(body)
     without_weight = _id_of(body.model_copy(update={"weightKg": None}))
     if dog_id not in jobs and not _file(dog_id).exists():
         _bring([_file(dog_id)])  # 오래 걸릴 수 있어 lock을 잡기 전에 한다
+    is_here = _file(dog_id).exists() or _is_made_here(dog_id, without_weight)
+    if not is_here and not _has_room(body, dog_id):
+        return _fail(503, "busy")
     if gpu:
-        is_here = _file(dog_id).exists() or _is_made_here(dog_id, without_weight)
         if not is_here and gpu.make(dog_id, body.model_dump()):
             with changed:
                 _leave(body.draftId)  # GPU 서버가 켜지기 전에 여기서 만들던 전 사진의 강아지
@@ -442,22 +486,46 @@ def start(body: DogRequest) -> Response:
         gpu.leave(body.draftId)
         if not is_here and body.isEarly and gpu.is_up:
             return _fail(503, "busy")  # 느린 여기서 시작하면 저장한 뒤에도 여기서 만들게 된다
-    return _start_here(body, photos, dog_id, without_weight)
+    return _start_here(body, dog_id, without_weight)
 
 
 def _is_made_here(*ids: str) -> bool:
-    """이 서버가 이미 만들고 있는지. 그러면 GPU 서버가 켜져도 옮기지 않고 끝까지 만든다"""
+    """이 서버가 이미 맡고 있는지. 아직 만들기 전이면 _hand_over가 나중에 GPU 서버로 옮긴다"""
     with lock:
         return any(jobs[i].status in ("waiting", "working") for i in ids if i in jobs)
 
 
+def _has_room(body: DogRequest, dog_id: str) -> bool:
+    """새 강아지의 사진을 더 들고 있어도 되는지. GPU 서버에 맡긴 강아지의 사진도 여기 메모리에 있어 함께 센다"""
+    given = body.model_dump()
+    if gpu and gpu.has(dog_id, given):
+        return True  # 이미 들고 있는 사진이다
+    with lock:
+        held = [job.body | {"isEarly": job.is_early} for job in set(jobs.values()) if job.body]
+    if gpu:
+        held += gpu.held()
+    mine = [other for other in held if other["sender"] == body.sender] if body.sender else []
+    size = _size_of([given])
+    return (
+        _size_of(held) + size <= MAX_HELD
+        and _size_of(mine) + size <= MAX_HELD * ONE_SHARE
+        and (body.isEarly or sum(not i["isEarly"] for i in mine) < MAX_WAITING * ONE_SHARE)
+    )
+
+
+def _size_of(bodies: list[dict]) -> int:
+    return sum(len(photo["imageUrl"]) for body in bodies for photo in body["images"])
+
+
 def _hand_over() -> None:
-    """GPU 서버가 켜지면, 여기서 차례를 기다리던 강아지를 그쪽에 넘긴다. 이미 만들고 있는 것은 여기서 끝까지 만든다"""
+    """여기서 차례를 기다리던 강아지를 GPU 서버에 넘긴다. 이미 만들고 있는 것은 여기서 끝까지 만든다.
+    GPU 서버가 켜져 있는 동안 몇 초마다 부른다. 그래서 줄이 꽉 차 거절된 것도 자리가 나면 넘어간다"""
     with changed:
-        line = [job for job in waiting if job.body and job.maker is None]
-    for job in line:
+        line = [job for job in waiting if job.maker is None and not job.is_bad]
+    refused = set()  # 거절된 쪽. 미리 만들기와 기다리는 사람은 GPU 서버에서도 줄이 따로다
+    for job in sorted(line, key=lambda job: job.is_early):  # 기다리는 사람 것부터
         with changed:
-            if job not in waiting:
+            if job not in waiting or job.is_early in refused:
                 continue
             at = waiting.index(job)
             # 넘기는 사이에 여기서 만들기 시작하지 않게 뺀다. 화면에는 계속 기다리는 중으로 보인다
@@ -476,23 +544,27 @@ def _hand_over() -> None:
             else:
                 _forget(job)
         if not is_given:
-            return
+            refused.add(is_early)
 
 
 def _wanted_by(job: Job) -> tuple:
     return job.ids[-1], job.weight_kg, job.is_early, job.is_saved, frozenset(job.drafts)
 
 
-def _take_back(given: dict) -> None:
-    """GPU 서버에 맡겼던 강아지를 여기서 처음부터 만든다. 이미 기다리던 사람이라 줄이 길어도 받는다"""
+def _take_back(given: dict, is_bad: bool) -> None:
+    """GPU 서버에 맡겼던 강아지를 여기서 처음부터 만든다. 이미 기다리던 사람이라 줄이 길어도 받는다.
+    is_bad: GPU 서버가 꺼진 것이 아니라 이 강아지를 만들지 못했다"""
     body = DogRequest.model_validate(given)
-    photos = {photo.angle: open_photo(photo.imageUrl) for photo in body.images}
     without_weight = _id_of(body.model_copy(update={"weightKg": None}))
-    _start_here(body, photos, _id_of(body), without_weight, is_new=False)
+    dog_id = _id_of(body)
+    _start_here(body, dog_id, without_weight, is_new=False)
+    with lock:
+        if job := jobs.get(dog_id):
+            job.is_bad |= is_bad
 
 
 def _start_here(
-    body: DogRequest, photos: dict, dog_id: str, without_weight: str, is_new: bool = True
+    body: DogRequest, dog_id: str, without_weight: str, is_new: bool = True
 ) -> Response:
     """is_new: 줄이 길면 받지 않는다. 이미 받은 부탁이면 False"""
     with changed:
@@ -510,8 +582,7 @@ def _start_here(
             line = [other for other in waiting if other.is_early == body.isEarly]
             if is_new and len(line) >= (MAX_EARLY if body.isEarly else MAX_WAITING):
                 return _fail(503, "busy")
-            job = Job([dog_id], photos, body.weightKg, is_early=body.isEarly)
-            job.body = body.model_dump() if gpu else None
+            job = Job([dog_id], body.model_dump(), body.weightKg, is_early=body.isEarly)
             waiting.append(job)
         elif dog_id not in job.ids:
             # 몸무게를 넣기 전에 만들기 시작했거나 적은 몸무게를 고친 강아지다. 새로 맡지 않고 몸무게만 알려 준다

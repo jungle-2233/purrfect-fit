@@ -50,6 +50,7 @@ class Away:
     drafts: set[str] = field(default_factory=set)
     is_saved: bool = False
     is_early: bool = True
+    is_bad: bool = False  # GPU 서버에서 실패했거나 멈춘 강아지. 다른 GPU 서버에도 맡기지 않는다
     status: str = "waiting"
     step: str | None = None
     reason: str | None = None
@@ -78,15 +79,15 @@ class GpuServers:
         self,
         urls: str,
         version: int,
-        make_here: Callable[[dict], None],
+        make_here: Callable[[dict, bool], None],
         keep: Callable,
-        on_up: Callable[[], None] = lambda: None,
+        on_room: Callable[[], None] = lambda: None,
     ) -> None:
-        """make_here(body): 이 서버가 만든다. keep(번호, 파일 내용): 다 만든 것을 이 서버에 둔다.
-        on_up(): GPU 서버가 하나 켜질 때마다 부른다"""
+        """make_here(body, is_bad): 이 서버가 만든다. is_bad면 다시 맡기지 않는다. keep(번호, 파일 내용): 다 만든 것을 이 서버에 둔다.
+        on_room(): GPU 서버가 켜져 있는 동안 CHECK_EVERY초마다 부른다. 여기서 기다리던 것을 그때 맡긴다"""
         self._make_here = make_here
         self.all = [
-            GpuServer(url.strip().rstrip("/"), version, self._move, keep, on_up)
+            GpuServer(url.strip().rstrip("/"), version, self._move, keep, on_room)
             for url in urls.split(",")
             if url.strip()
         ]
@@ -116,9 +117,23 @@ class GpuServers:
                 return True
         return False
 
-    def pass_on(self, path: str, body: dict) -> tuple[int, bytes, str] | None:
+    def has(self, dog_id: str, body: dict) -> bool:
+        return any(one.has(dog_id, body) for one in self.all)
+
+    def held(self) -> list[dict]:
+        """맡긴 강아지마다 이 서버가 들고 있는 것(화면이 보낸 것)"""
+        return [
+            away.body | {"isEarly": away.is_early}
+            for one in self.all
+            for _, away in one._list()
+            if away.body
+        ]
+
+    def pass_on(
+        self, path: str, body: dict, until: float | None = None
+    ) -> tuple[int, bytes, str] | None:
         for one in self._in_order(body=body):
-            if answer := one.pass_on(path, body):
+            if answer := one.pass_on(path, body, until):
                 return answer
         return None
 
@@ -138,10 +153,11 @@ class GpuServers:
         for one in self.all:
             threading.Thread(target=one.watch, daemon=True).start()
 
-    def _move(self, gone: "GpuServer", dog_id: str, body: dict) -> None:
-        """gone이 꺼졌거나 만들지 못한 강아지. 켜져 있는 다른 서버가 있으면 거기에, 없으면 이 서버에 맡긴다"""
-        if not self.make(dog_id, body, but=gone):
-            self._make_here(body)
+    def _move(self, gone: "GpuServer", dog_id: str, body: dict, is_bad: bool) -> None:
+        """gone이 꺼졌거나 만들지 못한 강아지. 켜져 있는 다른 서버가 있으면 거기에, 없으면 이 서버에 맡긴다.
+        is_bad면 바로 이 서버가 만든다. GPU 서버끼리 주고받으며 끝나지 않는 일이 없게 한다"""
+        if is_bad or not self.make(dog_id, body, but=gone):
+            self._make_here(body, is_bad)
 
 
 class GpuServer:
@@ -149,13 +165,13 @@ class GpuServer:
         self,
         url: str,
         version: int,
-        move: Callable[["GpuServer", str, dict], None],
+        move: Callable[["GpuServer", str, dict, bool], None],
         keep: Callable,
-        on_up: Callable[[], None] = lambda: None,
+        on_room: Callable[[], None] = lambda: None,
     ) -> None:
-        """move(이 서버, 번호, body): 이 서버에 맡겼던 것을 다른 데서 만들게 한다. keep과 on_up은 GpuServers와 같다"""
+        """move(이 서버, 번호, body, is_bad): 이 서버에 맡겼던 것을 다른 데서 만들게 한다. keep과 on_room은 GpuServers와 같다"""
         self._url, self._version = url, version
-        self._move, self._keep, self._on_up = move, keep, on_up
+        self._move, self._keep, self._on_room = move, keep, on_room
         self._makers = 1
         self._away: dict[str, Away] = {}  # 맡긴 차례대로
         self._lock = threading.Lock()
@@ -206,18 +222,23 @@ class GpuServer:
                     del self._away[other_id]
         return True
 
-    def pass_on(self, path: str, body: dict) -> tuple[int, bytes, str] | None:
+    def pass_on(
+        self, path: str, body: dict, until: float | None = None
+    ) -> tuple[int, bytes, str] | None:
         """사진을 읽는 일(/look, /sticker, /photos)을 맡기고 답을 그대로 준다 → (상태 번호, 내용, 형식).
+        until: 이때까지만 답을 기다린다.
         켜져 있는데 답이 늦으면 바쁜 것이다. 더 느린 이 서버까지 밀리지 않게 바쁘다고 답한다"""
         if not self.is_up:
             return None
         try:
-            answer = self._ask("POST", path, body, READ_WAIT.get(path, LONG))
+            wait = LONG if until is None else max(SHORT + 1, until - time.time())
+            answer = self._ask("POST", path, body, wait)
         except Late:
             return BUSY
         except NoAnswer:
             return None
-        return answer if answer[0] in (200, 202, 422) else None  # 422: 강아지가 없는 사진 등
+        # 422: 강아지가 없는 사진 등. 503: GPU 서버도 바쁘다. 더 느린 이 서버가 대신하지 않는다
+        return answer if answer[0] in (200, 202, 422, 503) else None
 
     def leave(self, draft: str | None) -> None:
         """이 화면이 고르던 강아지를 GPU 서버에서도 놓는다"""
@@ -271,6 +292,7 @@ class GpuServer:
         elif time.time() >= self._rest_until:
             self._makers = max(1, health.get("makers") or 1)
             self._turn(True, str(health.get("device")))
+            self._on_room()
 
     def follow(self) -> None:
         """맡긴 강아지마다 어디까지 됐는지 본다. 다 됐으면 받아 두고, 못 하게 됐으면 이 서버가 만든다"""
@@ -303,11 +325,13 @@ class GpuServer:
             if (status, now.get("step")) != (one.status, one.step):
                 one.status, one.step, one.since = status, now.get("step"), time.time()
             elif status == "working" and time.time() - one.since > STUCK:
+                one.is_bad = True
                 self._break(f"{one.step}에서 {STUCK}초 넘게 멈춤")
         elif now.get("failureReason") == "no_dog":
             one.status, one.reason, one.since, one.body = "failed", "no_dog", time.time(), None
         else:  # 만들다 실패했거나, 다시 켜져서 잊었거나, 다른 몸무게로 바뀌어 버린 것이다
             if status == "failed":
+                one.is_bad = True
                 self._errors += 1
                 if self._errors >= MAX_ERRORS:
                     self._break(f"{self._errors}마리를 잇따라 실패함")
@@ -332,7 +356,7 @@ class GpuServer:
         """맡긴 차례대로 다른 서버의 줄에 넣는다. 먼저 넣고 나서 지워야, 그 사이에 물어본 화면이 모른다는 답을 받지 않는다"""
         for dog_id, one in dogs:
             for body in one.requests():
-                self._move(self, dog_id, body)
+                self._move(self, dog_id, body, one.is_bad)
             if one.status != "failed":
                 self._drop(dog_id, one)
         if count := sum(bool(one.requests()) for _, one in dogs):
@@ -363,7 +387,6 @@ class GpuServer:
             self.is_up = is_up
             if is_up:
                 log.info("GPU 서버에 맡기기 시작함 (%s)", why)
-                self._on_up()
             else:
                 log.warning("GPU 서버(%s)를 안 씀: %s", self._url, why)
 

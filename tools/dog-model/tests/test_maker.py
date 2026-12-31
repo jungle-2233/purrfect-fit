@@ -568,7 +568,7 @@ class Server(unittest.TestCase):
         self.work_once()
         self.assertEqual(self.status(first), "done")
         self.assertEqual(server.dog_bin(uuid.UUID(first)).status_code, 200)
-        self.assertIsNone(server.jobs[first].photos)
+        self.assertIsNone(server.jobs[first].body)
 
     def test_order_of_photos_does_not_matter(self):
         images = [{"angle": angle, "imageUrl": photo()} for angle in ("right", "front")]
