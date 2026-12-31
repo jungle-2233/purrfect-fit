@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback } from "react";
 import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
@@ -15,7 +14,7 @@ import { ConsultCard } from "./ConsultCard";
 import { ExampleDogStage } from "./ExampleDogStage";
 import { Feed, FEED_ID } from "./Feed";
 import { PhotoLinks } from "./PhotoLinks";
-import { mainButton, softButton } from "./styles";
+import { softButton } from "./styles";
 
 const STAGE = "h-[230px] lg:h-[380px]";
 const FRIEND_COUNT = 3;
@@ -67,9 +66,7 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
           <p className="text-[15px] leading-[1.55] break-keep text-foreground-muted">{intro}</p>
           <div className="flex flex-wrap gap-2.5 lg:flex-col lg:items-start">
             <button type="button" onClick={() => search("산책 옷 입은 사진")} className={softButton}>산책 옷 입은 사진 보여줘</button>
-            {/* 아직 만들지 않은 화면들이라 미리 불러오지 않는다. 화면이 생기면 prefetch를 지운다. */}
-            <Link prefetch={false} href="/community/photos/new" className={softButton}>사진 올릴래</Link>
-            <Link prefetch={false} href="/community/consults/new" className={mainButton}>수의사 상담할래</Link>
+            {/* "사진 올릴래"와 "수의사 상담할래"는 그 화면을 만들 때 함께 넣는다. */}
           </div>
         </section>
         <div className="min-w-0 lg:py-[30px]">
@@ -85,7 +82,8 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
       {/* 불러오기 전에도 자리를 남겨 아래가 밀리지 않게 한다. 실패하면 피드가 알려 준다. */}
       <div className="md:min-h-[88px]">{friends.items && <PhotoLinks posts={friends.items} onPick={(postId) => void openPost(postId)} />}</div>
       <AskBar onSearch={search} />
-      <Feed feed={feed} dog={dog} needsLogin={needsLogin} />
+      <Feed feed={feed} dog={dog} needsLogin={needsLogin}
+        onReported={(id) => friends.setItems((posts) => posts && posts.filter(({ postId }) => postId !== id))} />
     </div>
   );
 }
