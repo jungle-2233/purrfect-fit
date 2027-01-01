@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock
+from contextlib import nullcontext
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
+from app.core.ai import AiCallError
 from app.core.config import settings
 from app.core.db import engine, get_db
 from app.main import app
@@ -20,6 +22,13 @@ def no_dog_clothes(monkeypatch):
     monkeypatch.setattr(settings, "dog_clothes_url", "")
     monkeypatch.setattr(settings, "read_labels_per_day", 0)
     monkeypatch.setattr(settings, "read_sizes_per_day", 0)
+
+
+@pytest.fixture(autouse=True)
+def no_consult_ai(monkeypatch):
+    # 내 .env에 키가 있어도 상담 테스트가 진짜 AI를 부르지 않는다
+    off = Mock(side_effect=AiCallError("unconfigured", "테스트"))
+    monkeypatch.setattr("app.consults.reading.resolve_photo_model", off)
 
 
 @pytest.fixture(autouse=True)
@@ -47,11 +56,12 @@ def db():
 
 
 @pytest.fixture
-def client(db):
+def client(db, monkeypatch):
     user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
     db.add(user)
     db.commit()
     token = create_access_token(user_id=user.id, family_id=uuid4(), token_version=0)
     app.dependency_overrides[get_db] = lambda: db
+    monkeypatch.setattr("app.consults.router.Session", lambda _: nullcontext(db))
     yield TestClient(app, headers={"Authorization": f"Bearer {token}"})
     app.dependency_overrides.clear()

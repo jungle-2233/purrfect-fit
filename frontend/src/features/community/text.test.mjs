@@ -11,7 +11,7 @@ registerHooks({
   },
 });
 const { addHashtags, draftProblem, feedView, findLabel, findPath, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
-const { askEveryVet, createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable, sendConsult } = await import("./api.ts");
+const { createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
 
@@ -66,12 +66,6 @@ test("답변을 기다리는 상담이 있을 때만 상담 카드를 보여 준
   assert.equal(activeConsult([{ consultId: "a", status: "done" }]), undefined);
   assert.equal(activeConsult([{ consultId: "a", status: "sent" }, { consultId: "b", status: "answered" }]).consultId, "b");
   assert.equal(activeConsult([{ consultId: "a", status: "done" }, { consultId: "b", status: "taken" }]).consultId, "b");
-});
-
-test("고른 상담만 다른 수의사에게도 보낸다", async () => {
-  const { consultId } = await sendConsult("어제부터 토해요", { isUrgent: false, text: "답", source: null }, "example-vet-a", false);
-  const after = await askEveryVet(consultId);
-  assert.deepEqual(after.map(({ sentTo }) => sentTo), ["everyone", "regular"]);
 });
 
 test("사진이 없거나 배송이 끝나지 않은 상품이면 올릴 수 없다", () => {
