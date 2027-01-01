@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -60,3 +60,4 @@ class PetImageRead(StrictModel):
 class PetRead(PetCreate):
     pet_id: UUID
     images: list[PetImageRead] = []
+    photos_locked_until: datetime | None = None  # 이때까지 사진을 바꿀 수 없다. 지금 되면 null

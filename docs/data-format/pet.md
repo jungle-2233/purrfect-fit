@@ -14,6 +14,7 @@
   - 올리기와 바꾸기는 `PUT /api/pets/{petId}/images/{angle}`, 지우기는 `DELETE /api/pets/{petId}/images/{angle}`입니다. 사진은 form의 `file` 칸에 한 장씩 보냅니다. 올리면 강아지 정보 전체를 돌려줍니다.
   - 방향마다 한 장입니다. 같은 방향에 다시 올리면 바뀝니다.
   - 강아지를 조회하면 `images: [{ angle, imageUrl }]`이 함께 옵니다. 사진이 없으면 빈 목록입니다.
+  - ✅ 3D가 만들어진 사진은 마지막으로 올린 때부터 7일 동안 바꾸거나 더하거나 지울 수 없습니다(409, 2027-01-01 hoon2005 결정, #107). 3D를 못 만든 사진과 정면이 없는 강아지는 언제든 바꿉니다. 다시 바꿀 수 있는 때는 강아지 조회의 `photosLockedUntil`이고, 지금 바꿀 수 있으면 `null`입니다. 날수는 백엔드 설정 `PHOTO_CHANGE_DAYS`이고 0이면 제한이 없습니다.
   - JPG, PNG, WebP만 15MB까지 받습니다. 확장자가 아니라 파일 내용으로 확인합니다.
 - 프론트의 `DogProfile`(`frontend/src/entities/pet/types.ts`)은 강아지 API 응답과 같은 모양이고, 정면 사진 주소인 `photoUrl`만 더 있습니다. 화면은 새로 고른 방향만 올리고 지운 방향만 지웁니다. 3D 정보 중 사진으로 만든 3D의 번호는 아래 API로 서버에 저장하고, 비슷한 강아지를 고른 결과(`base_model`, `look`)는 아직 그 브라우저에만 강아지별로 저장합니다.
 - 사진으로 만든 3D의 번호 (`pet_models.custom_model_id`, `photo_key`, #565)

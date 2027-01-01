@@ -96,11 +96,10 @@ def looks(use):
     return _known()["seen"][use]
 
 
-def places(use, root, normal, parts):
+def places(use, at, normal, parts):
     """고른(choose) 강아지들의 칸마다, 이 강아지에서 그 자리에 가장 가까운 털의 번호.
-    root, normal, parts: 이 강아지 털의 자리, 방향, 부위"""
+    at: 이 강아지의 털을 보통 크기 강아지로 옮긴 자리(usual), normal, parts: 방향, 부위"""
     known = _known()
-    few = np.random.default_rng(0).permutation(len(root))[:FEW]
-    at = usual(root, parts)[few]
-    tree = cKDTree(_place(at, normal[few], parts[few]).astype(np.float32))
+    few = np.random.default_rng(0).permutation(len(at))[:FEW]
+    tree = cKDTree(_place(at[few], normal[few], parts[few]).astype(np.float32))
     return few[tree.query(known["place"][use], workers=CORES)[1]]

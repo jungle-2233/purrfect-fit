@@ -9,7 +9,7 @@ import { ProfileSummary } from "./ProfileSummary";
 import { SaveMessage } from "./SaveMessage";
 
 export function EditView({ profile, menu }: { profile: ReturnType<typeof useDogProfile>; menu: ReactNode }) {
-  const { status, photoError, isChanged, form, errors, setField, photos, save } = profile;
+  const { status, photoError, isChanged, form, errors, setField, photos, photosLockedUntil, save } = profile;
   // 이 화면이 처음 나올 때 저장된 상태면 방금 등록을 마친 것이다.
   const [isJustRegistered, setIsJustRegistered] = useState(status === "saved" || status === "photoFailed");
   const title = useRef<HTMLHeadingElement>(null);
@@ -37,7 +37,7 @@ export function EditView({ profile, menu }: { profile: ReturnType<typeof useDogP
           {/* 아래에 붙은 저장 막대가 Tab으로 옮겨 간 칸을 가리지 않게 한다 */}
           <div className="grid gap-4 [&_:is(input,select,button)]:scroll-mb-28">
             <ProfileSummary form={form} />
-            <PhotoCard photos={photos} />
+            <PhotoCard photos={photos} lockedUntil={photosLockedUntil} />
             <div className="grid gap-4 md:grid-cols-2">
               <BasicInfoCard form={form} errors={errors} setField={setField} />
               <MeasureCard form={form} errors={errors} setField={setField} />
