@@ -40,8 +40,8 @@ class ShoppingTable(BaseModel):
         if not key or not previous_scope or self.searches.get(key) != previous_scope:
             key = None
         if not key:
-            # 일반 검색에서 새 검색이 비어도 복원 시 직전 상품이 다시 나타나지 않게 한다.
-            if not items and not self.keeps_empty_rows():
+            # 이름이 있는 독립 품목은 첫 조회가 0건이어도 후속 조건을 받을 행이 필요하다.
+            if not items and not scope.item_label and not self.keeps_empty_rows():
                 return
             key = f"request:{len(self.searches) + 1}"
         self.active_key = key

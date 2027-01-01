@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
+import { fetchPreparedIds } from "@/components/dog-3d/productClothes";
 import type { DogProfile } from "@/entities/pet/types";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
 import { fetchFirstProducts } from "../api";
 import { dogKey } from "../firstProducts";
-import { fetchPreparedIds } from "../try-on/api";
 import type { HomeProduct } from "../types";
 
 type Loaded = { key: string; products: HomeProduct[] };

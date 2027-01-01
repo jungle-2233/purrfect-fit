@@ -1,5 +1,5 @@
 import { ApiError, apiRequest, requestApiResponse } from "@/lib/apiClient";
-import type { ChatSession, ReplacementConfirmation, ShoppingTurnResponse, TableSelection, WornPreview } from "./types";
+import type { ChatSession, ReplacementConfirmation, ShoppingRow, ShoppingTurnResponse, TableSelection, WornPreview } from "./types";
 import type { SoldOutCartOption } from "./cartStock";
 
 export function prepareStock(petId: string, { line }: SoldOutCartOption, signal: AbortSignal) {
@@ -15,12 +15,17 @@ export type TurnProgress =
   | { kind: "changeChecked"; target: string }
   | { kind: "catalogChecked"; target: string; count: number };
 
+export type TablePreview = { kind: "tablePreview"; petId: string; sessionId: string; table: ShoppingRow[] };
+type PreviewEvent = { kind: "guidance"; text: string } | TablePreview;
+export type TurnUpdate = TurnProgress | PreviewEvent;
+
 type TurnEvent =
+  | PreviewEvent
   | { kind: ProgressKind; target?: unknown; count?: unknown }
   | { kind: "final"; answer: ShoppingTurnResponse }
   | { kind: "error"; status: number; detail: string };
 
-async function readTurnEvents(response: Response, onProgress: (progress: TurnProgress) => void) {
+async function readTurnEvents(response: Response, onProgress: (progress: TurnUpdate) => void) {
   if (!response.body) throw new Error("응답 본문이 없습니다.");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -38,6 +43,17 @@ async function readTurnEvents(response: Response, onProgress: (progress: TurnPro
         const event = JSON.parse(data) as TurnEvent;
         if (event.kind === "final") return event.answer;
         if (event.kind === "error") throw new ApiError(event.status, event.detail);
+        if (event.kind === "guidance") {
+          if (typeof event.text === "string" && event.text.trim()) onProgress(event);
+          continue;
+        }
+        if (event.kind === "tablePreview") {
+          if (typeof event.sessionId === "string" && event.sessionId && Array.isArray(event.table)
+            && event.table.every(row => row && Array.isArray(row.cards) && Array.isArray(row.selectedIds))) {
+            onProgress(event);
+          }
+          continue;
+        }
         if (event.kind !== "changeChecked" && event.kind !== "catalogChecked") continue;
 
         const { kind, target, count } = event;
@@ -63,7 +79,7 @@ export async function sendShoppingTurn(
   signal: AbortSignal,
   sessionId?: string,
   selection?: TableSelection,
-  onProgress?: (progress: TurnProgress) => void,
+  onProgress?: (progress: TurnUpdate) => void,
   preview?: WornPreview,
   selections?: Record<string, string[]>,
   replacementConfirmation?: ReplacementConfirmation,

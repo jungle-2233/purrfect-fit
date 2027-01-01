@@ -1,3 +1,4 @@
+import { fetchWithLogin } from "@/lib/apiClient";
 import { fetchOrBusy, untilTaken } from "./busy";
 import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog } from "./customDogStore";
 import { askAgainMs, type DogLine } from "./dogLine";
@@ -97,7 +98,7 @@ export function makeCustomDogEarly(images: PetImage[], weightKg: number | null):
   sending.abort();
   sending = new AbortController();
   if (draftId) {
-    fetch(`${MAKER_URL}/drafts/${draftId}`, { method: "DELETE", signal: AbortSignal.timeout(ASK_TIMEOUT_MS) }).catch(
+    fetchWithLogin(`${MAKER_URL}/drafts/${draftId}`, { method: "DELETE", signal: AbortSignal.timeout(ASK_TIMEOUT_MS) }).catch(
       (error: unknown) => console.warn("미리 만들던 3D를 멈추지 못했어요.", error),
     );
   }
@@ -145,7 +146,7 @@ export async function startCustomDog(dog: DogProfile): Promise<void> {
 
 /** 어디까지 만들었는지 묻는다. 서버가 그 번호를 모르면(오래돼 지웠으면) null */
 async function ask(id: string): Promise<Progress | null> {
-  const response = await fetch(`${DOGS_URL}/${id}`, { cache: "no-store", signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
+  const response = await fetchWithLogin(`${DOGS_URL}/${id}`, { cache: "no-store", signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`3D를 어디까지 만들었는지 묻지 못했어요. (${response.status})`);
   return (await response.json()) as Progress;
@@ -155,7 +156,7 @@ const waitToAsk = (ms = askAgainMs(null)) => new Promise((resolve) => setTimeout
 
 /** 강아지를 바꿔 끼울 때 빈 화면이 길지 않게 파일을 미리 받아 둔다. */
 async function preload(id: string): Promise<void> {
-  const response = await fetch(`${customDogUrlOf(id)}dog.bin`, { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+  const response = await fetchWithLogin(`${customDogUrlOf(id)}dog.bin`, { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`만든 3D를 받지 못했어요. (${response.status})`);
   await response.arrayBuffer();
 }

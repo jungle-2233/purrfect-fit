@@ -108,6 +108,8 @@ class SearchRequest(UserRequirements):
 
 
 class SearchScope(BaseModel):
+    # 독립 품목은 0건이어도 이름을 기억한다. 추론한 이름을 재검색의 필수 조건으로 쓰지 않는다.
+    item_label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     category_code: str = Field(max_length=500)
     query: str = Field(max_length=MAX_QUERY_LENGTH)
     category_inferred: bool = False

@@ -4,6 +4,7 @@ import { firstOf, startsWith } from "./marks.js";
 import { nameOf } from "./order.js";
 import { unwrap } from "./parcel.js";
 import { helpersFor, roomFor } from "./room.js";
+import { callOnDemand } from "./visit.js";
 import { createWorkroom } from "./workroom.js";
 
 const NOW = 0; // 지금 입으려고 기다리는 옷
@@ -20,17 +21,20 @@ const ENOUGH = 4; // CPU 코어가 이보다 적은 기기에서는 미리 만�
  * @param onMarks (표시) 입고 있는 옷에서 더 본 털의 표시가 왔을 때
  * @param helperCount 여러 벌을 함께 만들 일꾼의 수
  * @param spareCount 화면은 들고 있지 않고 브라우저에만(shelf.js) 미리 만들어 둘 옷의 수. 개발 서버에서는 옷을 두지 않아 만들지 않는다
+ * @param isGuest 옷을 안 입을 수도 있는 친구 강아지인지. 일꾼을 옷 만들 때만 부르고(visit.js), 나중에 더 심은 털은 옆의 털을 따라 둔다(marks.js)
  */
 export function createTailor({
   dog,
   pose,
   onMarks,
+  isGuest = false,
   isTouch = window.matchMedia("(pointer: coarse)").matches,
-  helperCount = helpersFor(isTouch),
+  helperCount = isGuest ? 0 : helpersFor(isTouch),
   spareCount = helperCount && process.env.NODE_ENV === "production" ? roomFor(isTouch).spare : 0,
 }) {
   const { most, keeps } = roomFor(isTouch);
   const firstCome = dog.fur.n; // 처음 받은 털 수. 일을 나눠 맡은 일꾼은 이 털만 갖고 있다
+  const hairs = () => (isGuest ? firstCome : dog.fur.n); // 옷에 닿는지 볼 털 수
   const made = new Map(); // 이름 → 옷 { key, item, size, dress, sheets, marked 표시를 본 털 수, job 부탁한 일, turn 미리 만들 차례 }. 오래 안 쓴 것이 앞에 온다
   let spares = new Map(); // 이름 → 브라우저에만 둘 옷 { key, item, size, marked, job, turn, isSpare }. 먼저 만들 것이 앞에 온다
   const stocked = new Set(); // 브라우저에 두었다고 답을 받은 옷의 이름
@@ -41,15 +45,15 @@ export function createTailor({
   let shape = null; // { fit, style }
   let worn = null;
   let aimed = null; // 마우스를 올린 옷
-  let room = openWorker() ?? openHere();
+  let room = (isGuest ? callOnDemand(openWorker, receive, retreat) : openWorker()) ?? openHere();
   // 여러 벌을 미리 만들 때 일을 나눠 맡는 일꾼들. 처음 받은 털까지만 본다. 뒤에 심은 털은 room이 본다
-  let helpers = room.isApart ? Array.from({ length: helperCount }, openWorker).filter(Boolean) : [];
+  let helpers = room.isApart ? Array.from({ length: helperCount }, () => openWorker()).filter(Boolean) : [];
   let leaving = 0; // helpers를 보낼 알람
 
-  function openWorker() {
+  function openWorker(take = receive) {
     try {
       const worker = hireWorker();
-      worker.onmessage = ({ data }) => receive(data);
+      worker.onmessage = ({ data }) => take(data);
       worker.onerror = retreat;
       return { send: (order) => worker.postMessage(order), close: () => worker.terminate(), isApart: true };
     } catch {
@@ -149,7 +153,7 @@ export function createTailor({
     if (!one.isSpare && spares.get(one.key)?.job) return claim(one, rank);
     if (!one.isSpare) spares.delete(one.key);
     const { key, item, size, isSpare, marked: from } = one,
-      to = Math.min(dog.fur.n, from && need > from ? need : Math.max(need, from + PIECE)),
+      to = Math.min(hairs(), from && need > from ? need : Math.max(need, from + PIECE)),
       job = { id: ++count, rank, one, room: at ?? (!from && to <= firstCome ? freest() : room) };
     one.job = job;
     jobs.set(job.id, job);
@@ -192,7 +196,7 @@ export function createTailor({
 
   /** 아직 안 본 털이 있으면 쉬는 동안 이어서 본다 */
   function goOn(one) {
-    if (one.marked < dog.fur.n && (one === worn || room.isApart)) ask(one, rankOf(one));
+    if (one.marked < hairs() && (one === worn || room.isApart)) ask(one, rankOf(one));
   }
 
   /** 만들어 둔 옷을 모두 버리고, 바뀐 강아지로 다시 만들 준비를 한다 */

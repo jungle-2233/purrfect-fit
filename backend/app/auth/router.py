@@ -6,6 +6,7 @@ from app.auth.dependencies import (
     REFRESH_COOKIE_NAME,
     CurrentUserStrict,
     ensure_allowed_origin,
+    get_current_claims,
 )
 from app.auth.schemas import AuthUserResponse, LoginRequest, MessageResponse, SignupRequest
 from app.auth.service import (
@@ -143,6 +144,15 @@ def logout_all(
     revoke_all_user_sessions(db, current_user.user_id)
     _clear_auth_cookies(response)
     return MessageResponse(detail="모든 기기에서 로그아웃되었습니다.")
+
+
+@router.get(
+    "/check",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(get_current_claims)],
+)
+def check_login() -> None:
+    """로그인했으면 204, 아니면 401. 배포 서버의 Caddy가 3D 강아지 서버로 넘기기 전에 묻는다."""
 
 
 @router.get("/me", response_model=AuthUserResponse)

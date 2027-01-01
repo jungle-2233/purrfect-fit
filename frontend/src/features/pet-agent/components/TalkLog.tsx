@@ -78,7 +78,9 @@ export function TalkLog({ chat, turn, facts, needsLogin, approvalNotice, onReply
             <p key={index} className={MINE}><span className="sr-only">보호자: </span>{message.text}</p>
           ) : <ReplyText key={index} text={message.text} isPast />)}
           {turn.text && <p className={MINE}><span className="sr-only">보호자: </span>{turn.text}</p>}
-          {turn.status === "sending" ? <PickingCard facts={facts} progress={turn.progress} /> : (
+          {turn.status === "sending" ? (
+            turn.guidance ? <ReplyText text={turn.guidance} /> : <PickingCard facts={facts} progress={turn.progress} />
+          ) : (
             <ReplyText ref={reply} text={approved ?? replyOf(turn)} isPast={isOfferGone} />
           )}
           {isOfferGone && <p role="status" className="text-[14px] text-warn">

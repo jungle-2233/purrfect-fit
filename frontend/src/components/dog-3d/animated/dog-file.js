@@ -7,9 +7,15 @@ import { Motion } from './motion.js';
 // earUp = 선 귀, earSwing = 귀가 흔들리는 정도, coatRef = 털 색의 평균 밝기, wag = 꼬리 흔드는 폭, tongue·mouth = 혀가 시작하는 자리와 바닥에 닿는 입의 자리, nose = 코 색
 const FIRST_DOG = { reach: 0.12, cm: null, ratios: {}, rise: [0, 0], jawShut: -11.5, earUp: false, earSwing: 1, coatRef: 0.84, wag: 1, tongue: [0, 0.2836, 0.238], mouth: [0, 0.272, 0.285], tongueSize: 1, nose: '#1b1718' };
 
+/** 로그인이 만료됐으면 새로 받고 한 번 더 받는다. 드문 일이라 그때만 불러온다 */
+async function load(url, options) {
+  const res = await fetch(url, options);
+  return res.status === 401 ? (await import('@/lib/apiClient')).fetchWithLogin(url, options) : res;
+}
+
 /** @param base dog.bin이 있는 폴더 주소. "/"로 끝난다 */
 export async function readDog(base, signal) {
-  const url = base + 'dog.bin', res = await fetch(url, { signal }); if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const url = base + 'dog.bin', res = await load(url, { signal }); if (!res.ok) throw new Error(`${url}: ${res.status}`);
   let blob = await res.blob(); const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
   if (head[0] === 0x1f && head[1] === 0x8b) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
   const buf = await blob.arrayBuffer(), n = new DataView(buf).getUint32(0, true), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), T = { float32: Float32Array, uint32: Uint32Array, uint16: Uint16Array, uint8: Uint8Array, int8: Int8Array };

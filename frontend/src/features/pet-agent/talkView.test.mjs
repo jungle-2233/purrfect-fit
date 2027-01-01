@@ -12,6 +12,16 @@ test("말풍선에는 답변에서 가장 중요한 한 문장만 넣는다", ()
   assert.equal(bubbleText({ status: "sending", text: "겨울 옷", progress: [] }), "고르고 있어요, 멍!");
 });
 
+test("탐색 중에는 품목을, 완료하거나 다시 열면 답변의 핵심 문장을 보여 준다", () => {
+  const guidance = "먼저 살펴볼 품목: 이동가방, 물그릇.";
+  const headline = "이동 중에는 접이식 물그릇이 편해요.";
+  const reply = `${guidance}\n${headline} 물도 챙겨 주세요.`;
+  assert.equal(bubbleText({ status: "sending", text: "여행 준비", progress: [], guidance }), guidance);
+  assert.equal(bubbleText(answered({ reply })), headline);
+  assert.equal(bubbleText({ status: "restored", text: "여행 준비", reply }), headline);
+  assert.equal(bubbleText(answered({ reply: `${reply}\n차로 가시나요?` })), "차로 가시나요?");
+});
+
 test("상품이 없거나 대화에서 누를 것이 있으면 대화를 먼저 펼친다", () => {
   const done = answered({ status: "recommendation", reply: "골랐어요." });
   assert.equal(opensTalk(done, true), false);
