@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Card, Note } from "@/components/Card";
+import { useMockSession } from "@/entities/session/useMockSession";
 import { answerDeadline, consultTitle, pastLabel } from "../../consults";
 import type { VetConsult } from "../../consultTypes";
 import { petFacts } from "../../petFacts";
@@ -21,6 +22,7 @@ type Props = {
 /** 상담 하나를 물은 순서대로 보여 주고, 맨 아래에서 맡거나 답한다. */
 export function ConsultDetail({ consult, now, canClaim, isSaving, onClaim, onSend }: Props) {
   const { pet, sentAt, answerBy } = consult;
+  const { session, restoring } = useMockSession();
   return (
     <Card title={consultTitle(consult)}>
       <div className="grid gap-4">
@@ -62,7 +64,7 @@ export function ConsultDetail({ consult, now, canClaim, isSaving, onClaim, onSen
             </button>
           </div>
         )}
-        {answerBy && <AnswerForm key={consult.vetAnswer === null ? "first" : "follow-up"} consult={consult} isSaving={isSaving} onSend={onSend} />}
+        {answerBy && !restoring && <AnswerForm key={consult.vetAnswer === null ? "first" : "follow-up"} userId={session?.userId} consult={consult} isSaving={isSaving} onSend={onSend} />}
       </div>
     </Card>
   );
