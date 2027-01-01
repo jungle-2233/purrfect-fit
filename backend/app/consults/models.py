@@ -55,7 +55,7 @@ class Consult(Timestamps, Base):
             name="claimed",
         ),
         CheckConstraint(
-            "num_nulls(vet_name, vet_answer, answered_at) IN (0, 3) "
+            "num_nulls(answered_place_id, vet_name, vet_answer, answered_at) IN (0, 4) "
             "AND (answered_at IS NULL OR claimed_at IS NOT NULL)",
             name="answered",
         ),
@@ -65,7 +65,7 @@ class Consult(Timestamps, Base):
             name="followed_up",
         ),
         CheckConstraint(
-            "num_nulls(follow_up_answer, follow_up_answered_at) IN (0, 2) "
+            "num_nulls(follow_up_vet_name, follow_up_answer, follow_up_answered_at) IN (0, 3) "
             "AND (follow_up_answered_at IS NULL OR follow_up_at IS NOT NULL)",
             name="follow_up_answered",
         ),
@@ -100,14 +100,18 @@ class Consult(Timestamps, Base):
     )  # 보낼 때의 단골 병원
     # 공용 목록에 올라가는 시각. 단골에게 보내면 5시간 뒤, 단골이 없으면 보낸 시각이다
     open_at: Mapped[datetime | None] = mapped_column(index=True)
+    # 지금 맡은 병원. 추가 질문에 답이 없어 다른 병원이 맡으면 그 병원으로 바뀐다
     claimed_place_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"), index=True)
     claimed_at: Mapped[datetime | None]  # 5시간 안에 답이 없으면 다른 병원도 맡을 수 있다
 
+    # 첫 답변을 한 병원
+    answered_place_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"), index=True)
     vet_name: Mapped[str | None]  # 답변할 때의 이름
     vet_answer: Mapped[str | None]
     answered_at: Mapped[datetime | None]
     follow_up: Mapped[str | None]
     follow_up_at: Mapped[datetime | None]
+    follow_up_vet_name: Mapped[str | None]  # 추가 질문은 다른 수의사가 답할 수 있다
     follow_up_answer: Mapped[str | None]
     follow_up_answered_at: Mapped[datetime | None]
 

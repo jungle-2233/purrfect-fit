@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { centers, pinGroups, distanceLabel, mapLink, nearbyPath, restoreSelection } from "./places.ts";
+import { matchesPlaceName, centers, pinGroups, distanceLabel, mapLink, nearbyPath, restoreSelection } from "./places.ts";
 
 test("지역 좌표와 업종을 보내고 병원 필터는 병원 검색에만 적용한다", () => {
   assert.equal(nearbyPath(centers.성북구, "all", true, true), "/api/places?latitude=37.60339&longitude=127.02505");
@@ -46,4 +46,11 @@ test("복귀 시 사라진 업체나 빈 목록은 다른 핀을 선택하지 �
   assert.equal(restoreSelection([{ placeId: "other" }], "gone"), null);
   assert.equal(restoreSelection([], "gone"), null);
   assert.equal(restoreSelection([{ placeId: "other" }]), null);
+});
+
+test("주변 업체명 검색은 띄어쓰기와 영문 대소문자를 무시하고 일부 이름으로 찾는다", () => {
+  assert.equal(matchesPlaceName("포근 Salon 강남", "근salon"), true);
+  assert.equal(matchesPlaceName("달밤 호텔", "달 밤"), true);
+  assert.equal(matchesPlaceName("달밤 호텔", "미용"), false);
+  assert.equal(matchesPlaceName("동물병원", ""), true);
 });

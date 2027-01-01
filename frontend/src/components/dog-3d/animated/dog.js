@@ -94,7 +94,7 @@ void main() {
   p += (vec3(0., -1., 0.) - vec4(0., -1., 0., 0.) * A) * e * t * t * mix(.05, .62, droop);   // 몸이 기울면 털은 아래로 처진다
   float ph = uTime * 1.4 + root.x * 21. + root.z * 17.; p += vec3(sin(ph), 0., cos(ph * .83)) * e * t * t * .022;
   p = mix(p, vec4(root, 1.) * A, step(.5, aWgt.w) * uTongue * .75);                          // 혀가 나오는 길의 털은 비켜 준다
-  float dark = 0.; vec3 slope = vec3(0.); if (uHeld > 0.) { vec3 r = vec4(root, 1.) * A; p = sunk(r + brushed(r, p - r, dark, slope)); }   // 손이 닿은 자리의 털은 눌리고 쓸린다(feel.js). 털끝은 그 밑의 살만큼 들어가야 살에 묻히지 않는다
+  float dark = 0.; vec3 slope = vec3(0.); if (uHeld > 0.) { vec3 r = vec4(root, 1.) * A; p = r + brushed(r, p - r, dark, slope); p = mix(p, sunk(p), offTongue(r)); }   // 손이 닿은 자리의 털은 눌리고 쓸린다(feel.js). 털끝은 그 밑의 살만큼 들어가야 살에 묻히지 않는다
   p.y = max(p.y, .0006 + .0006 * t);
   p = covered(p, root, aBone.xyz, w);   // 모자 안쪽에 머문다(headwear/headwear.js)
   bool gone; p = shod(p, root, aBone.xyz, w, fract(float(gl_InstanceID) * .618), gone);   // 신발 속의 털은 그리지 않는다(footwear/footwear.js)
@@ -320,7 +320,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   let shown = 0, wanted = 0, most = Infinity; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, touch: feel.touch, press: feel.press, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
+    group, motion, breed, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
@@ -368,7 +368,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
       motion.update(dt); poses.set(motion.now); poses.set(motion.late, NB * 12); boneTexture.needsUpdate = true; U.uTime.value = motion.time; U.uBreath.value = (motion.breath - 0.25) * 0.115 * (1 - motion.walk * 0.5); // 걸을 때 숨이 빨라지므로, 폭까지 그대로면 옷이 통통 튀어 보인다
       U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = motion.roams ? 0 : Math.min(1, motion.walk * 1.5); wardrobe.pose(motion);
       if (salon.update(dt)) dog.onRedraw();
-      const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); headwear.follow(rigid.matrix); footwear.follow(motion.now); [1, -1].forEach((side, i) => { const { x, y, z, w } = U.uEye.value; eyeNow.set(x * side, y, z).applyMatrix4(rigid.matrix); U.uEyes.value[i].set(eyeNow.x, eyeNow.y, eyeNow.z, w); }); lids.set(motion.lids, motion.pose.smile); tongue.set(motion.tongue * tongue.reach, motion.curl, motion.now.subarray(jaw, jaw + 12));
+      const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); headwear.follow(rigid.matrix); footwear.follow(motion.now); [1, -1].forEach((side, i) => { const { x, y, z, w } = U.uEye.value; eyeNow.set(x * side, y, z).applyMatrix4(rigid.matrix); U.uEyes.value[i].set(eyeNow.x, eyeNow.y, eyeNow.z, w); }); [tongue.from, dog.mouth.toArray()].forEach(([x, y, z], i) => { const m = motion.now.subarray(jaw, jaw + 12); U.uMaw.value[i].set(...[0, 4, 8].map(o => m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]), tongue.size); }); lids.set(motion.lids, motion.pose.smile); tongue.set(motion.tongue * tongue.reach, motion.curl, motion.now.subarray(jaw, jaw + 12));
       U.uPixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
       U.uUp.value = motion.lift; const { x, z, yaw } = motion.at; if (x !== ground.position.x || z !== ground.position.z) { cam.position.x += x - ground.position.x; cam.position.z += z - ground.position.z; cam.updateMatrixWorld(true); U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); } ground.position.set(x, 0, z); ground.rotation.y = yaw + motion.pose.spin * Math.PI * 2;
       const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(caster, cam); renderer.setRenderTarget(old); wardrobe.veil(renderer, camera);

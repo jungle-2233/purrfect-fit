@@ -15,7 +15,7 @@ const card = "min-w-0 rounded-3xl border border-surface-border bg-surface p-5 md
 const heading = "text-lg font-bold tracking-tight text-brand";
 const action = "flex min-h-12 flex-1 items-center justify-center rounded-full px-4 text-sm font-bold";
 
-export function PlaceDetail({ placeId }: { placeId: string }) {
+export function PlaceDetail({ placeId, children }: { placeId: string; children?: React.ReactNode }) {
   const [place, setPlace] = useState<Detail>();
   const [status, setStatus] = useState<"loading" | "missing" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -35,7 +35,7 @@ export function PlaceDetail({ placeId }: { placeId: string }) {
       <Link href="/nearby" className="mb-4 inline-flex items-center gap-2 py-2 text-sm font-bold text-brand">
         <span aria-hidden="true">←</span> 내 주변
       </Link>
-      {place ? <Overview place={place} /> : (
+      {place ? <Overview place={place}>{children}</Overview> : (
         <div className={card + " grid min-h-64 place-content-center gap-4 text-center"}>
           <p role="status">{status === "loading" ? "업체 정보를 불러오고 있어요" :
             status === "missing" ? "현재 공개된 업체를 찾을 수 없어요." : "업체 정보를 불러오지 못했어요."}</p>
@@ -47,7 +47,7 @@ export function PlaceDetail({ placeId }: { placeId: string }) {
   );
 }
 
-function Overview({ place }: { place: Detail }) {
+function Overview({ place, children }: { place: Detail; children?: React.ReactNode }) {
   const points = useMemo(() => [place], [place]);
   const [focused, setFocused] = useState(false);
   const selectPin = useCallback(() => setFocused(true), []);
@@ -108,6 +108,7 @@ function Overview({ place }: { place: Detail }) {
           </p>}
         </section>
         {demo && <Services place={place} />}
+        {demo && children}
       </div>
       <aside className={card + " md:sticky md:top-24"}>
         <h2 className={heading}>오시는 길</h2>

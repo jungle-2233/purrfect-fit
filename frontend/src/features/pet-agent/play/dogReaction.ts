@@ -1,4 +1,4 @@
-import type { DogReaction } from "@/components/dog-3d/AnimatedDogViewer";
+import type { DogReaction, FoodReaction } from "@/components/dog-3d/AnimatedDogViewer";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
 import type { ShoppingProduct } from "../types";
 
@@ -16,8 +16,8 @@ export function sizeReaction(size: Pick<SizeVerdict, "verdict" | "neck" | "chest
   return slacks.some((cm) => cm <= ENOUGH_CM) ? "wriggle" : "loose"; // 한 곳이라도 끼면 못 입는다
 }
 
-/** 먹거리의 알레르기 확인 결과에 맞는 몸짓. 안전하다고 확인된 것만 냄새를 맡으며 꼬리를 흔든다. */
-export function foodReaction({ status }: Pick<ShoppingProduct["allergy"], "status">): DogReaction {
+/** 먹거리의 알레르기 확인 결과에 맞는 몸짓. 안전하다고 확인된 것만 냄새를 맡고 먹는다. */
+export function foodReaction({ status }: Pick<ShoppingProduct["allergy"], "status">): FoodReaction {
   if (status === "safe") return "sniff";
   return status === "has" ? "refuse" : "puzzled";
 }

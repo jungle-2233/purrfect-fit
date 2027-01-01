@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { connectWalk, type LiveStatus } from "../live";
+import { connectWalk, type LiveStatus, type Refusal } from "../live";
 import { createMeeting } from "../step";
 
 /** 채팅 한 줄 */
@@ -14,7 +14,7 @@ export function useWalkLive(walkId: string, refresh: () => Promise<void>) {
   const [me, setMe] = useState<string | null>(null);
   const [online, setOnline] = useState<ReadonlySet<string>>(new Set());
   const [lines, setLines] = useState<Line[]>([]);
-  const [isTooFast, setIsTooFast] = useState(false);
+  const [refused, setRefused] = useState<Refusal | null>(null);
   /** 자리 소식은 1초에 여러 번 와서, 화면을 다시 그리지 않고 3D에 바로 넘긴다. */
   const [meeting] = useState(createMeeting);
   const live = useRef<ReturnType<typeof connectWalk> | null>(null);
@@ -35,7 +35,7 @@ export function useWalkLive(walkId: string, refresh: () => Promise<void>) {
         if (message.type === "here") {
           setMe(message.me);
           setOnline(new Set(message.members.map(({ memberId }) => memberId)));
-          meeting.connect(connected.move, message.members.flatMap(({ memberId, step }) => (step ? [[memberId, step]] : [])));
+          meeting.connect(connected.move, message.me, message.members.flatMap(({ memberId, step }) => (step ? [[memberId, step]] : [])), message.plays, message.strolls);
         } else if (message.type === "came") {
           setOnline((before) => new Set([...before, message.memberId]));
           tryRefresh(); // 방금 신청한 친구일 수 있다
@@ -43,13 +43,18 @@ export function useWalkLive(walkId: string, refresh: () => Promise<void>) {
           setOnline((before) => without(before, message.memberId));
           meeting.lead(message.memberId, null);
         } else if (message.type === "move") {
-          const { memberId, x, z, yaw, fast } = message;
-          meeting.lead(memberId, { x, z, yaw, fast });
+          const { memberId, x, z, yaw, fast, auto } = message;
+          meeting.lead(memberId, { x, z, yaw, fast, auto });
+        } else if (message.type === "play") {
+          meeting.play(message);
+          setRefused(null);
+        } else if (message.type === "stroll") {
+          meeting.stroll(message);
         } else if (message.type === "said") {
           const { memberId, text } = message;
-          setIsTooFast(false);
+          setRefused(null);
           setLines((before) => [...before, { id: ++lineId, memberId, text }].slice(-KEEP));
-        } else setIsTooFast(true);
+        } else if (message.type === "refused") setRefused(message.reason);
       },
     });
     live.current = connected;
@@ -67,9 +72,15 @@ export function useWalkLive(walkId: string, refresh: () => Promise<void>) {
     /** 지금 들어와 있는 다른 참가자들 */
     online,
     lines,
-    /** 채팅을 너무 빨리 보내 서버가 막았는지 */
-    isTooFast,
+    /** 서버가 마지막으로 못 해 준 일. 없으면 null */
+    refused,
     meeting,
+    /** 카메라가 보는 쪽으로 공을 던진다 */
+    throwBall() {
+      if (meeting.ahead !== null) live.current?.throwBall(meeting.ahead);
+    },
+    /** 줄을 꺼내 가까운 강아지와 당긴다 */
+    tug: () => void live.current?.tug(),
     /** 보냈으면 true. 서버가 돌려준 뒤에 lines에 나온다. */
     say: (text: string) => live.current?.say(text) ?? false,
   };

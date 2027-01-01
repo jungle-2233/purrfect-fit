@@ -8,7 +8,7 @@ import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
 import type { ReplacementConfirmation, ShoppingProduct, ShoppingRow, RowPick, ShoppingTurnResponse } from "../types";
 import { bagGroups, emptyBagText, needsPetAllergy, regularCardNotice } from "../recommendationPanel";
-import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, wearLabel } from "../bag";
+import { canWear, cardTap, firstPicks, nextWorn, pickable, picksOption, previewOf, sizedOption, sizeLabelOf, tastedIn, wearLabel, type Tasted } from "../bag";
 import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
@@ -40,14 +40,15 @@ interface BagPanelProps {
   foodId?: string;
   /** 애니메이션을 줄인 사람에게는 먹는 동작이 안 보이므로 없다 */
   onFeed?: (item: ShoppingProduct) => void;
-  /** 휴대폰에서는 강아지 칸이 작아 동작 버튼과 사이즈·색상 칸을 상품 쪽에 놓는다 */
-  phone: { actions: React.ReactNode; tryOnBar: React.ReactNode };
+  /** 휴대폰에서는 강아지 칸이 작아 사이즈·색상 칸을 상품 쪽에 놓는다 */
+  phone: { tryOnBar: React.ReactNode };
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
 export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, turn, answer, wornProductId, onTryOn, foodId, onFeed, onSelect, onApprove, onReview, selectionNotice, phone }: BagPanelProps) {
   const [checked, setChecked] = useState<string[] | null>(null); // 서버가 기억하지 않는 상품(확인이 필요한 상품)의 선택
   const [tapped, setTapped] = useState<string[]>([]); // 카드를 누른 순서
+  const [tasted, setTasted] = useState<Tasted>({ result: null, ids: [] }); // 이 답변에서 누른 음식
   const [added, setAdded] = useState<string[]>([]); // 장바구니에 담아 체크를 푼 상품
   const { showAdded } = useCartDialog();
   const bag = useBagAdd();
@@ -193,9 +194,11 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const hasFailed = tapped.at(-1) === id && !!wearing?.failure;
     const clothes = chosen.filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId);
     const isWear = previewOf(item.category) === "wear";
+    const result = answer?.result ?? null, foods = tastedIn(tasted, result);
     const next = cardTap({ isPicked: ids.includes(id), isOn: !!preview?.isOn, canPreview: !!preview?.toggle && !hasFailed,
-      canWearPicked: isWear && !clothes.some(one => one === wornProductId) });
+      isUntried: isWear ? !clothes.some(one => one === wornProductId) : !foods.includes(id) });
     setTapped(prev => [...prev.filter(one => one !== id), id]);
+    if (!isWear) setTasted({ result, ids: [...foods, id] });
     if (next.pick) toggle(id);
     if (!next.preview) return;
     const other = isWear && preview?.isOn ? nextWorn(clothes, tapped, id) : null;
@@ -251,7 +254,6 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
             garment={orderGarment} optionName={options.get(orderGarment.productId)} />
         )}>
         {({ stock, recommended, needsCheck, excluded, hasAllergyExclusion }, active) => <>
-        {phone.actions}
         {stock?.cards.some(needsPetAllergy) && allergyNotice}
         {answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
           busy={turn.status === "sending"} onApprove={onApprove} onReview={onReview} />}

@@ -23,8 +23,24 @@ export class Pose {
     for (const f of FEET) Object.assign(this.feet[f], { x: 0, y: 0, z: 0, tilt: 0, toe: 0, reach: 0, up: 0, ahead: 0 });
     for (const n in this.turns) this.turns[n].fill(0);
   }
+  /** 지금까지 더한 몸짓을 k(0~1)만큼만 남긴다. lids = 몸짓을 빼고 눈을 감은 정도 */
+  fade(k, lids) {
+    for (const key of ['x', 'y', 'z', 'sit', 'rear', 'lift', 'jaw', 'tongue', 'smile', 'whip', 'scratch', 'spin', 'excited', 'tuck', 'stream']) this[key] *= k;
+    this.lids = lids + (this.lids - lids) * k; this.calm = 1 + (this.calm - 1) * k; this.flap[0] *= k; this.flap[1] *= k;
+    for (const f of FEET) for (const key in this.feet[f]) this.feet[f][key] *= k; for (const n in this.turns) for (let i = 0; i < 3; i++) this.turns[n][i] *= k;
+  }
   turn(name, x = 0, y = 0, z = 0) { const t = this.turns[name] ??= [0, 0, 0]; t[0] += x; t[1] += y; t[2] += z; }
   eachFoot(change) { for (const f of FEET) change(this.feet[f], f[0] === 'f', f[1] === 'L' ? 1 : -1); }
+}
+
+/** 몸짓 Q를 k(0~1)만큼만 P에 더한다. 하던 몸짓을 서서히 풀 때 쓴다 */
+const AIMS = new Set(['up', 'ahead']), SUMS = ['x', 'y', 'z', 'sit', 'rear', 'lift', 'jaw', 'lids', 'smile', 'whip', 'scratch', 'spin', 'tuck', 'stream'];
+export function blend(P, Q, k) {
+  for (const n of SUMS) P[n] += Q[n] * k;
+  P.tongue = Math.max(P.tongue, Q.tongue * k); P.excited = Math.max(P.excited, Q.excited * k); P.calm *= mix(1, Q.calm, k); P.curl ??= Q.curl; if (Q.scratch) P.scratchAt = Q.scratchAt;
+  P.flap[0] += Q.flap[0] * k; P.flap[1] += Q.flap[1] * k;
+  for (const n in Q.turns) { const [x, y, z] = Q.turns[n]; P.turn(n, x * k, y * k, z * k); }
+  for (const f of FEET) for (const n in P.feet[f]) P.feet[f][n] += (Q.feet[f][n] ?? 0) * (Q.feet[f].reach && AIMS.has(n) ? 1 : k); // 발을 뻗는 자리는 그대로 두고 뻗는 정도(reach)만 줄인다
 }
 
 /** 하품: 고개를 들며 입을 크게 벌리고 눈을 감는다. 끝나면 입맛을 한 번 다신다 */
@@ -134,12 +150,6 @@ function refuse(P, t, toward) {
   P.z += 0.010 * smell - 0.026 * k; P.y -= 0.008 * k; P.turn('pelvis', -2.5 * k); P.lids += 0.85 * k; P.flap[0] -= 8 * k; P.flap[1] -= 8 * k; P.calm *= 1 - 0.95 * k; P.tuck = 0.7 * k;
 }
 
-/** 먹어도 되는 것: 킁킁 냄새를 맡으며 꼬리를 흔든다 */
-function sniff(P, t) {
-  const k = during(0, 0.45, 2.8, 3.2, t), q = Math.max(0, Math.sin(TAU * 4.2 * t)) * during(0.4, 0.6, 2.5, 2.8, t), slow = Math.sin(TAU * 0.55 * t);
-  P.turn('neck1', 17 * k + 1.5 * q); P.turn('neck2', 13 * k, 3 * slow * k); P.turn('head', -17 * k - 3.2 * q, 6 * slow * k, 3 * slow * k); P.z += 0.018 * k; P.excited = k; P.flap[0] += 3 * q; P.flap[1] += 3 * q;
-}
-
 /** 모르겠는 것: 고개만 갸웃한다. 좋다거나 싫다는 몸짓은 섞지 않는다 */
 function puzzled(P, t, toward) {
   const s = toward, a = during(0.1, 0.4, 1.2, 1.5, t), b = during(1.35, 1.65, 2.5, 2.85, t); P.turn('neck1', 0, 0, 4 * a - 4 * b); P.turn('neck2', 0, 14 * s * (a + b), 10 * a - 10 * b); P.turn('head', 2 * (a + b), 16 * s * (a + b), 24 * a - 24 * b); P.flap[0] += 5 * (a + b); P.flap[1] += 5 * (a + b); P.calm *= 1 - 0.75 * Math.max(a, b);
@@ -148,7 +158,7 @@ function puzzled(P, t, toward) {
 /** 눈 깜빡임 */
 export const blink = t => [[4.3, 2.1], [11.7, 7.4]].reduce((sum, [every, at]) => { const u = (t % every - at) / 0.055; return sum + Math.exp(-u * u); }, 0);
 
-export const ACTS = { yawn: { run: yawn, seconds: 3.2 }, shake: { run: shake, seconds: 2.1 }, scratch: { run: scratch, seconds: 4.8 }, nose: { run: nose, seconds: 1.6 }, joy: { run: joy, seconds: 4.0 }, spin: { run: spin, seconds: 2.4 }, wriggle: { run: wriggle, seconds: 3.1 }, loose: { run: loose, seconds: 3.2 }, refuse: { run: refuse, seconds: 3.1 }, sniff: { run: sniff, seconds: 3.2 }, puzzled: { run: puzzled, seconds: 2.9 } };
+export const ACTS = { yawn: { run: yawn, seconds: 3.2 }, shake: { run: shake, seconds: 2.1 }, scratch: { run: scratch, seconds: 4.8 }, nose: { run: nose, seconds: 1.6 }, joy: { run: joy, seconds: 4.0 }, spin: { run: spin, seconds: 2.4 }, wriggle: { run: wriggle, seconds: 3.1 }, loose: { run: loose, seconds: 3.2 }, refuse: { run: refuse, seconds: 3.1 }, puzzled: { run: puzzled, seconds: 2.9 } };
 /** 이 몸짓을 하는 동안은 헥헥거리지 않는다 */
-export const QUIET = new Set(['yawn', 'shake', 'scratch', 'nose', 'joy', 'spin', 'wriggle', 'loose', 'refuse', 'sniff', 'puzzled']);
+export const QUIET = new Set(['yawn', 'shake', 'scratch', 'nose', 'joy', 'spin', 'wriggle', 'loose', 'refuse', 'puzzled']);
 export { during, step, mix, clamp };

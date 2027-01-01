@@ -1,16 +1,27 @@
-import type { FieldStep } from "@/components/dog-3d/AnimatedDogViewer";
+import type { FieldPlay, FieldStep, FieldStroll } from "@/components/dog-3d/AnimatedDogViewer";
 import { socketUrlOf } from "@/lib/apiClient";
 
 /** connecting 연결하는 중(끊겨서 다시 하는 중도), online 연결됨, elsewhere 다른 창에서 열어 끊김, closed 모임이 끝났거나 로그인이 풀려 다시 연결하지 않음 */
 export type LiveStatus = "connecting" | "online" | "elsewhere" | "closed";
 
+/** 서버가 못 해 준 까닭: 채팅을 너무 빨리 보냄, 이미 던진 공이 있음, 줄을 같이 당길 강아지가 없음 */
+export type Refusal = "too_fast" | "no_throw" | "no_tug";
+
+/** 서버가 정한 놀이. dogs는 참가 번호들 */
+export type LivePlay = Omit<FieldPlay, "dogs"> & { dogs: string[] };
+
+/** 보호자가 자리를 알리지 않은 강아지가 있는 자리. 서버가 정해서 모두의 화면에서 같다 */
+export type LiveStroll = { memberId: string } & FieldStroll;
+
 /** 서버가 보내는 말. 뜻은 docs/data-format/walk.md에 있다. */
 type LiveMessage =
-  | { type: "here"; me: string; members: { memberId: string; step: FieldStep | null }[] }
+  | { type: "here"; me: string; members: { memberId: string; step: FieldStep | null }[]; plays: LivePlay[]; strolls: LiveStroll[] }
   | { type: "came" | "left"; memberId: string }
   | ({ type: "move"; memberId: string } & FieldStep)
+  | ({ type: "play" } & LivePlay)
+  | ({ type: "stroll" } & LiveStroll)
   | { type: "said"; memberId: string; text: string }
-  | { type: "refused"; reason: string };
+  | { type: "refused"; reason: Refusal };
 
 type Handlers = {
   onStatus: (status: LiveStatus) => void;
@@ -84,6 +95,10 @@ export function connectWalk(walkId: string, { onStatus, onMessage, renewLogin }:
   open();
   return {
     move: (step: FieldStep) => send({ type: "move", ...step }),
+    /** 카메라가 보는 쪽(라디안)으로 공을 던진다 */
+    throwBall: (yaw: number) => send({ type: "throw", yaw }),
+    /** 가까운 강아지와 줄을 당긴다 */
+    tug: () => send({ type: "tug" }),
     say: (text: string) => send({ type: "say", text }),
     close() {
       isStopped = true;

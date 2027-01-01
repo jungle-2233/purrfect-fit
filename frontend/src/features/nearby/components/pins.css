@@ -1,38 +1,86 @@
+.kinds [data-kind="all"],
+.nearby-pins [data-kind="all"] {
+  --pin-color: #4a2f27;
+  --pin-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%203h7v7H3zM14%203h7v7h-7zM3%2014h7v7H3zM14%2014h7v7h-7z%22/%3E%3C/svg%3E");
+}
+.kinds [data-kind="grooming"],
+.nearby-pins [data-kind="grooming"] {
+  --pin-color: #a1482d;
+  --pin-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%206a3%203%200%201%201-6%200%203%203%200%201%201%206%200M9%2018a3%203%200%201%201-6%200%203%203%200%201%201%206%200M8%208l12%2012M8%2016%2020%204%22/%3E%3C/svg%3E");
+}
+.kinds [data-kind="hotel"],
+.nearby-pins [data-kind="hotel"] {
+  --pin-color: #425296;
+  --pin-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%205v15m18%200v-6a4%204%200%200%200-4-4h-5v6M3%2016h18M9.5%2011a2%202%200%201%201-4%200%202%202%200%201%201%204%200%22/%3E%3C/svg%3E");
+}
+.kinds [data-kind="hospital"],
+.nearby-pins [data-kind="hospital"] {
+  --pin-color: #18675b;
+  --pin-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%203h6v6h6v6h-6v6H9v-6H3V9h6z%22/%3E%3C/svg%3E");
+}
+
+.nearby-categories label {
+  gap: 5px;
+  white-space: nowrap;
+}
+.kinds button::before,
+.nearby-pins button::before {
+  content: "";
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  mask: var(--pin-icon) center / contain no-repeat;
+}
+.nearby-categories label:not(:has(:checked))::before {
+  background: var(--pin-color);
+}
 .nearby-pins {
   display: flex;
-  gap: 4px;
+  gap: 3px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 196px;
 }
-
-.nearby-pin {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
+.nearby-pins button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   border: 2px solid white;
-  border-radius: 50% 50% 50% 8px;
-  background: var(--brand);
-  box-shadow: 0 3px 8px #36251f42;
+  background: var(--pin-color);
+  box-shadow: 0 2px 6px #33211944;
   color: white;
   cursor: pointer;
-  font: 700 14px/1 var(--font-sans);
+  font: 750 13px/1 var(--font-sans);
+  transition: transform 120ms;
 }
-.nearby-pin:hover,
-.nearby-pin:focus-visible,
-.nearby-pin[aria-pressed="true"] {
-  background: var(--safe);
-  transform: scale(1.18);
-  outline: 3px solid #ffffffa8;
+.nearby-pin {
+  height: 32px;
+  min-width: 40px;
+  padding: 0 6px;
+  border-radius: 18px 18px 18px 5px;
 }
-
+.nearby-pins .nearby-cluster {
+  height: 44px;
+  min-width: 55px;
+  padding: 0 7px;
+  border-radius: 25px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--pin-color) 22%, transparent), 0 3px 9px #33211955;
+}
+.nearby-pins button:is(:hover, :focus-visible, [aria-pressed="true"], [data-selected="true"]) {
+  transform: scale(1.12);
+  outline: 3px solid #fff;
+  background: #35201a;
+}
 @media (max-width: 767px) {
-  .nearby-pin {
-    width: 25px;
-    height: 25px;
-    border-width: 1.5px;
+  .nearby-categories label {
+    gap: 3px;
     font-size: 12px;
   }
-
-  .nearby-pin[aria-pressed="true"] {
-    transform: scale(1.32);
+  .kinds button::before,
+  .nearby-pins button::before {
+    width: 15px;
+    height: 15px;
   }
+  .nearby-categories label:last-child { flex-grow: 1.35; }
 }
