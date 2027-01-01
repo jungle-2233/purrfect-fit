@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { NOTICE_OPENED } from "@/components/notifications/inbox";
 import { ApiError } from "@/lib/apiClient";
 import { cancelReservation } from "../reservations";
 
-export function useReservationHistory<T>(load: (signal: AbortSignal) => Promise<T>) {
+export function useReservationHistory<T>(load: (signal: AbortSignal) => Promise<T>, reservationId?: string) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<"login" | "missing" | "failed">();
   const [attempt, setAttempt] = useState(0);
@@ -19,11 +20,20 @@ export function useReservationHistory<T>(load: (signal: AbortSignal) => Promise<
     return () => controller.abort();
   }, [load, attempt]);
 
-  function retry() {
+  const retry = useCallback(() => {
     setData(undefined);
     setError(undefined);
     setAttempt((count) => count + 1);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!reservationId) return;
+    function onNotice(event: Event) {
+      if (event instanceof CustomEvent && event.detail === `/my-page/reservations/${reservationId}`) retry();
+    }
+    window.addEventListener(NOTICE_OPENED, onNotice);
+    return () => window.removeEventListener(NOTICE_OPENED, onNotice);
+  }, [reservationId, retry]);
 
   return { data, error, retry, setData };
 }
