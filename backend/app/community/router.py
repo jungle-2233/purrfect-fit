@@ -2,23 +2,17 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session
 
 from app.auth.dependencies import ACCESS_COOKIE_NAME, ensure_allowed_origin, get_current_claims
-from app.auth.security import AccessTokenClaims
 from app.community import service
-from app.community.photos import POST_BODY, PostUpload, clean_one
-from app.community.product_photo import find_product
+from app.community.photos import POST_BODY, PostUpload
 from app.community.schemas import (
-    FoundProduct,
     PostList,
     PostRead,
     ReactionKind,
     ReportCreate,
 )
-from app.core.ai import AiCallError
-from app.core.db import DbSession, engine
-from app.core.images import IMAGE_BODY, ImageUpload
+from app.core.db import DbSession
 from app.pets import service as pets_service
 from app.users.service import CurrentUserId
 
@@ -77,31 +71,6 @@ def list_my_posts(
 def create_post(db: DbSession, user_id: CurrentUserId, form: PostUpload) -> PostRead:
     """사진 글을 쓴다. 사진의 위치 정보는 저장하기 전에 지운다."""
     return service.create_post(db, user_id, form.data, form.photos)
-
-
-def get_tag_candidates(
-    claims: Annotated[AccessTokenClaims, Depends(get_current_claims)],
-) -> list[service.TagCandidate]:
-    """AI를 기다리는 동안 DB 연결을 잡지 않게, 산 상품을 먼저 읽고 닫는다."""
-    with Session(engine) as db:
-        return service.list_tag_candidates(db, claims.user_id)
-
-
-@router.post("/find-product", openapi_extra=IMAGE_BODY)
-async def find_product_in_photo(
-    # 로그인하지 않은 요청의 파일을 받지 않게 image보다 앞에 둔다
-    candidates: Annotated[list[service.TagCandidate], Depends(get_tag_candidates)],
-    image: ImageUpload,
-) -> FoundProduct:
-    """사진 속 상품을 배송이 끝난 내 구매 상품에서 찾는다. 사진은 저장하지 않는다."""
-    if not candidates:
-        return FoundProduct(order_item_id=None)
-    photo = await clean_one(image.data)  # 찍은 장소를 AI 회사에 보내지 않는다
-    try:
-        found = await find_product(photo, candidates)
-    except AiCallError as error:
-        raise HTTPException(503, "사진 속 상품을 찾지 못했습니다. 직접 골라 주세요.") from error
-    return FoundProduct(order_item_id=found)
 
 
 @router.delete("/{post_id}", status_code=204)

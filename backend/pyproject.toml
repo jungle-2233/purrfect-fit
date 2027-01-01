@@ -8,6 +8,7 @@ dependencies = [
     "boto3>=1.45.8",
     "fastapi>=0.168.4",
     "pillow>=13.0.0",
+    "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.11",
     "pydantic-ai-harness==1.0.0",
     "pydantic-ai-slim[bedrock,openai,google]>=2.84.0",

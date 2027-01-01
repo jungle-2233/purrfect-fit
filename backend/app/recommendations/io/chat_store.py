@@ -1,5 +1,6 @@
 """Harness 실행 이력과 사용자에게 확정해 보낸 대화를 함께 저장한다."""
 
+from asyncio import AbstractEventLoop, get_running_loop
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -9,6 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from psycopg import AsyncConnection, AsyncRawCursor
+from psycopg_pool import AsyncConnectionPool
 from pydantic_ai import Conversation, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ToolReturnPart
@@ -83,15 +85,59 @@ class _HarnessConnection:
             return await cursor.fetchall()
 
 
-@asynccontextmanager
-async def _open_store(*, write: bool = False) -> AsyncIterator[PostgresConversationStore]:
+def _create_chat_pool() -> AsyncConnectionPool:
     dsn = settings.database_url.get_secret_value().replace(
         "postgresql+psycopg://", "postgresql://", 1
     )
-    async with await AsyncConnection.connect(
-        dsn, autocommit=True, cursor_factory=AsyncRawCursor,
-        options="-c search_path=pet_agent_harness", connect_timeout=5,
-    ) as connection:
+    return AsyncConnectionPool(
+        dsn,
+        open=False,
+        min_size=0,
+        max_size=10,
+        timeout=5,
+        max_waiting=150,
+        check=AsyncConnectionPool.check_connection,
+        kwargs={
+            "autocommit": True,
+            "cursor_factory": AsyncRawCursor,
+            "options": "-c search_path=pet_agent_harness",
+            "connect_timeout": 5,
+        },
+    )
+
+
+@dataclass
+class _SharedPool:
+    pool: AsyncConnectionPool
+    users: int = 0
+
+
+_chat_pools: dict[AbstractEventLoop, _SharedPool] = {}
+
+
+@asynccontextmanager
+async def chat_pool() -> AsyncIterator[AsyncConnectionPool]:
+    """앱은 lifespan 동안, 별도 asyncio.run()은 마지막 저장소 사용까지 풀을 유지한다."""
+    loop = get_running_loop()
+    shared = _chat_pools.get(loop)
+    if shared is None:
+        shared = _chat_pools[loop] = _SharedPool(_create_chat_pool())
+
+    # 같은 루프에서 등록과 참조 수 변경 사이에는 제어권을 넘기지 않는다.
+    shared.users += 1
+    try:
+        await shared.pool.open()
+        yield shared.pool
+    finally:
+        shared.users -= 1
+        if not shared.users:
+            del _chat_pools[loop]
+            await shared.pool.close()
+
+
+@asynccontextmanager
+async def _open_store(*, write: bool = False) -> AsyncIterator[PostgresConversationStore]:
+    async with chat_pool() as pool, pool.connection() as connection:
         store = PostgresConversationStore(
             connection=_HarnessConnection(connection), table="pet_agent", media_store=None
         )

@@ -20,7 +20,6 @@ from app.recommendations.schemas import (
     PanelTarget,
     RecommendationResultView,
     ShoppingRow,
-    ShoppingTurnRequest,
     TableSelection,
 )
 from app.recommendations.turn_state import (
@@ -254,15 +253,17 @@ def remember_item_search(
     return journey.active_key
 
 
-def apply_regular_selections(journey: ShoppingTable, payload: ShoppingTurnRequest) -> int:
-    if payload.selections is not None:
+def apply_regular_selections(
+    journey: ShoppingTable, selections: dict[str, list[UUID]] | None,
+) -> int:
+    if selections is not None:
         # 품절 교체는 별도 승인 흐름만 변경할 수 있다. 일반 선택은 아래 _read_table에서
         # 기존 후보와 현재 추천 판정을 대조한 뒤에만 모델과 저장소에 전달한다.
         regular = {
-            key: product_ids for key, product_ids in payload.selections.items()
+            key: product_ids for key, product_ids in selections.items()
             if key in journey.searches and key != "stock"
         }
-        ignored = len(payload.selections) - len(regular)
+        ignored = len(selections) - len(regular)
         journey.selected = regular | {k: v for k, v in journey.selected.items() if k == "stock"}
         return ignored
     return 0

@@ -2,11 +2,11 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { AnimatedDogViewer, type FitLines } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
-import { sizeOrDefault } from "@/components/dog-3d/firstSize";
+import { firstSize, sizeOrDefault } from "@/components/dog-3d/firstSize";
 import type { ProductCloth } from "@/components/dog-3d/productClothes";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 import { toMemberDog } from "@/entities/pet/memberDog";
-import type { SizeVerdict } from "@/entities/product/sizeVerdict";
+import type { ProductSizeVerdict, SizeVerdict } from "@/entities/product/sizeVerdict";
 import { toDogSize } from "../dogSize";
 import { fitLabels } from "../fitMarks";
 import { useMyDog } from "../my-dog/useMyDog";
@@ -20,14 +20,15 @@ interface StageDogProps {
   cloth?: ProductCloth;
   photo: string;
   name: string;
-  /** 고른 사이즈. 없으면 옷에 적힌 기본 사이즈를 입힌다. */
+  /** 고른 사이즈. 없으면 입혀보기처럼 productVerdict로 처음 입힐 사이즈를 정한다. */
   sizeLabel?: string;
+  productVerdict: ProductSizeVerdict | null;
   /** 결론에서 말하는 사이즈의 판정. 이 사이즈를 입혔을 때만 어디가 끼고 남는지 보여 준다. */
   verdict?: SizeVerdict;
 }
 
 /** 옷 상세의 강아지. 상품 창(DialogDog)과 달리 빌려 올 강아지가 화면에 없어서 직접 띄운다. */
-export function StageDog({ cloth, photo, name, sizeLabel, verdict }: StageDogProps) {
+export function StageDog({ cloth, photo, name, sizeLabel, productVerdict, verdict }: StageDogProps) {
   const profile = useContext(PageProfile);
   const dog = profile.status === "ready" ? profile.dog : null;
   const myDog = useMyDog(DOG_URL);
@@ -36,9 +37,10 @@ export function StageDog({ cloth, photo, name, sizeLabel, verdict }: StageDogPro
   const [worn, setWorn] = useState<DogOutfit | null>(null);
   const [lines, setLines] = useState<FitLines | null>(null);
 
+  const wornSize = cloth && (sizeLabel ? sizeOrDefault(cloth.item, sizeLabel) : firstSize(cloth.item, productVerdict));
   const outfit = useMemo<DogOutfit | null>(
-    () => (cloth && cloth !== failed ? { item: cloth.item, sizeLabel: sizeOrDefault(cloth.item, sizeLabel), baseUrl: cloth.baseUrl } : null),
-    [cloth, failed, sizeLabel],
+    () => (cloth && wornSize && cloth !== failed ? { item: cloth.item, sizeLabel: wornSize, baseUrl: cloth.baseUrl } : null),
+    [cloth, failed, wornSize],
   );
   // 사이즈를 바꾸면 새 옷을 다 입힌 뒤에 보여 준다. 그 전에는 앞의 옷에 새 판정이 붙는다.
   const isShown = outfit !== null && worn === outfit && outfit.sizeLabel === verdict?.sizeLabel;
