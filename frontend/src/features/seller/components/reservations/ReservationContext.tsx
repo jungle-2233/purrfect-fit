@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/useConfirm";
 import type { ReservationAction, SellerReservation } from "../../reservationTypes";
 import { stayText } from "../../reservations";
 import { fetchSellerReservations, updateReservationStatus } from "../../reservationsApi";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { usePlace } from "../place/PlaceContext";
 import { useSave } from "../place/useSave";
 import { ReasonDialog } from "./ReasonDialog";
@@ -64,20 +65,7 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
     setList((old) => ({ reservations: reservations ?? old.reservations, now: Date.now(), isLoadFailed: !reservations }));
   }, []);
 
-  // 새 신청과 지난 기한이 보이게, 화면을 보는 동안 1분마다 다시 불러온다
-  useEffect(() => {
-    if (!placeId) return;
-    const refresh = () => {
-      if (!document.hidden) void reload();
-    };
-    refresh();
-    const timer = window.setInterval(refresh, 60_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [placeId, reload]);
+  useAutoRefresh(Boolean(placeId), reload);
 
   async function send({ reservationId, petName }: SellerReservation, action: ReservationAction, reason?: string) {
     let isDone = false;

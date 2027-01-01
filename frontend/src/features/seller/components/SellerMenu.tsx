@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { groupConsults } from "../consults";
 import { placeTodos } from "../placeTodos";
 import { waitingOf } from "../reservations";
 import type { SellerDashboardBadges } from "../types";
+import { useConsults } from "./consults/ConsultContext";
 import { usePlace } from "./place/PlaceContext";
 import { useReservations } from "./reservations/ReservationContext";
 
@@ -74,7 +76,11 @@ export function SellerMenu({
   const pathname = usePathname();
   const { place } = usePlace();
   const { reservations = [], now } = useReservations();
-  const groups: SellerMenuGroup[] = place
+  const { consults } = useConsults();
+  const waiting = consults && groupConsults(consults);
+  const groups: SellerMenuGroup[] = waiting
+    ? [{ title: "상담", items: [{ label: "건강 상담", href: "/seller", count: waiting.writing.length + waiting.claimable.length }] }]
+    : place
     ? [
         { title: "예약", items: [{ label: "예약 관리", href: "/seller/reservations", count: waitingOf(reservations, now).length }] },
         { title: "가게 관리", items: placeTodos(place) },
@@ -85,7 +91,8 @@ export function SellerMenu({
 
   return (
     <nav aria-label="판매자센터 메뉴" className="flex flex-col gap-4 p-3 text-surface">
-      <div className="grid gap-0.5">
+      {/* 병원은 첫 화면이 건강 상담이라 홈을 따로 두지 않는다 */}
+      {!consults && <div className="grid gap-0.5">
         <Link
           href="/seller"
           aria-current={isDashboardActive ? "page" : undefined}
@@ -103,7 +110,7 @@ export function SellerMenu({
             {UPCOMING_BADGE}
           </span>
         ))}
-      </div>
+      </div>}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
         {groups.map(({ title, items }) => (
