@@ -95,6 +95,8 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     path = f"/api/places/{pid}"
     detail = client.get(path).json()
     assert detail["trialAvailable"] and not detail["isDemo"]
+    assert "체험" not in str(detail)
+    assert "실제 업체에 전달" not in str(detail)
     assert detail["hoursNote"] == "원본 영업시간"
     assert len(detail["services"]) == 2
     service = next(s for s in detail["services"] if s["serviceType"] == kind)
@@ -159,6 +161,12 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     assert db.get(Reservation, UUID(rid)).service_id == sid
     info = client.get(f"{url}/{rid}").json()
     assert info["placeName"] == item.name and info["quoteSnapshot"]["isTrial"]
+    assert "체험" not in str(info)
+    notice = db.scalar(
+        select(Notification).where(Notification.event_key == f"reservation:{rid}:confirmed")
+    )
+    assert notice is not None and notice.message.endswith("예약이 확정됐어요.")
+    assert "체험" not in notice.message
     assert info["totalPrice"] == receipt["totalPrice"]
     load(db, changed.model_copy(update={"is_active": False}))
     assert client.get(path).status_code == 404

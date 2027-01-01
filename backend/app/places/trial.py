@@ -8,8 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.places.models import Place, PlaceService
 
-TRIAL_NOTICE = "체험용 예약입니다. 실제 업체에 전달되지 않으며 결제되지 않습니다."
-
 
 def allows_trial(place: Place) -> bool:
     return bool(
@@ -40,8 +38,8 @@ def trial_settings(place: Place) -> Place:
         business_hours={
             "hours": [{"weekday": day, "open": "09:00", "close": "20:00"} for day in range(7)]
         },
-        requirements=[TRIAL_NOTICE, "예시 운영시간은 매일 09:00~20:00입니다."],
-        cancel_policy="체험 예약은 이용 시작 전까지 마이페이지에서 취소할 수 있습니다.",
+        requirements=["예시 운영시간은 매일 09:00~20:00입니다."],
+        cancel_policy="예약은 이용 시작 전까지 마이페이지에서 취소할 수 있습니다.",
     )
 
 
@@ -52,7 +50,7 @@ def trial_services(place: Place) -> list[PlaceService]:
             id=uuid5(place.id, f"trial/{kind}"),
             place_id=place.id,
             service_type=kind,
-            name="체험용 전체 미용" if kind == "grooming" else "체험용 스탠다드룸",
+            name="전체 미용" if kind == "grooming" else "스탠다드룸",
             price=45000 if kind == "grooming" else 40000,
             duration_minutes=90 if kind == "grooming" else None,
             capacity=5 if kind == "hotel" else None,

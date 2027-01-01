@@ -98,7 +98,7 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
             db.add(service)
             db.flush()
         elif stored.place_id != place.id or stored.service_type != service.service_type:
-            raise HTTPException(409, "체험 서비스 정보를 확인할 수 없습니다.")
+            raise HTTPException(409, "예약 서비스 정보를 확인할 수 없습니다.")
     db.add(reservation)
     db.flush()
     notify_reservation(db, reservation)
