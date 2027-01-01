@@ -9,6 +9,7 @@ import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { usePlace } from "../place/PlaceContext";
 import { useSave } from "../place/useSave";
 import { ReasonDialog } from "./ReasonDialog";
+import { RecordDialog } from "./RecordDialog";
 
 type ReservationState = {
   /** 아직 불러오지 못했으면 undefined */
@@ -23,6 +24,8 @@ type ReservationState = {
   clearNotice: () => void;
   /** 한 번 확인하거나 이유를 받은 뒤 처리한다. 처리했으면 true. */
   act: (reservation: SellerReservation, action: ReservationAction) => Promise<boolean>;
+  /** 이용을 마친 예약의 기록을 쓰는 창을 연다. */
+  writeRecord: (reservation: SellerReservation) => void;
 };
 
 const ReservationContext = createContext<ReservationState | null>(null);
@@ -54,6 +57,7 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<{ reservations?: SellerReservation[]; now: number; isLoadFailed: boolean }>({ now: 0, isLoadFailed: false });
   const [message, setMessage] = useState<string>();
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [writing, setWriting] = useState<SellerReservation | null>(null);
   const { confirm, dialog } = useConfirm();
   const { isSaving, error, setError, save } = useSave();
   const latest = useRef(0);
@@ -95,7 +99,9 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
     }
     const { question, ok } = CONFIRMS[action];
     const detail = `${reservation.petName} · ${reservation.serviceName}, ${stayText(reservation)}`;
-    return (await confirm(question, ok, { detail })) && send(reservation, action);
+    const isDone = (await confirm(question, ok, { detail })) && (await send(reservation, action));
+    if (isDone && action === "completed") setWriting(reservation);
+    return isDone;
   }
 
   function closeReason(isDone: boolean) {
@@ -105,7 +111,7 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ReservationContext value={{ ...list, reload, isSaving, error, message, clearNotice, act }}>
+    <ReservationContext value={{ ...list, reload, isSaving, error, message, clearNotice, act, writeRecord: setWriting }}>
       {children}
       {dialog}
       {asking && (
@@ -118,6 +124,15 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
             if (await send(asking.reservation, asking.action, reason)) closeReason(true);
           }}
           onClose={() => closeReason(false)}
+        />
+      )}
+      {writing && (
+        <RecordDialog
+          reservation={writing}
+          onClose={(isSent) => {
+            if (isSent) setMessage(`${writing.petName} · 기록을 보냈어요.`);
+            setWriting(null);
+          }}
         />
       )}
     </ReservationContext>
