@@ -102,3 +102,10 @@ export function fetchChatSession(petId: string, sessionId: string, signal: Abort
     { signal, cache: "no-store" },
   );
 }
+
+export function saveSelections(petId: string, sessionId: string, selections: Record<string, string[]>, signal: AbortSignal) {
+  return apiRequest<Omit<ChatSession, "messages" | "activeConditions">>(
+    `/api/pet-agent/sessions/${encodeURIComponent(sessionId)}/selections`,
+    { method: "PUT", body: { petId, selections }, signal },
+  );
+}
