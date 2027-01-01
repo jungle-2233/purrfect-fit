@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { TrialNotice } from "./TrialNotice";
 import { useReservationSubmit } from "../hooks/useReservationSubmit";
 import { won, type Quote, type QuotePlace, type QuoteRequest } from "../quote";
 
@@ -36,7 +35,6 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
       <h2 ref={heading} tabIndex={-1} className="text-lg font-bold">
         {title}
       </h2>
-      {receipt && place.trialAvailable && <TrialNotice />}
       <dl className="grid gap-2 rounded-xl bg-surface-muted p-4 text-sm">
         <ReviewRow label="업체" value={place.name} />
         <ReviewRow label="반려견" value={petName} />
@@ -75,7 +73,6 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
           )}
           {error && <p role="alert" className="rounded-xl border border-surface-border p-3 text-sm text-brand">{error}</p>}
           {!quote.bookingMode && <p role="status" className="text-sm text-foreground-muted">업체의 예약 확정 방식을 확인할 수 없어요.</p>}
-          {place.trialAvailable && <TrialNotice />}
           <button type="button" disabled={pending || !canContinue || !quote.bookingMode} className={primary}
             onClick={() => void submit({
               ...request,
