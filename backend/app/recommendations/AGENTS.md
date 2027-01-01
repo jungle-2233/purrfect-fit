@@ -16,6 +16,8 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 - 긴 목록에서 대화로 권한 상품을 바로 찾을 수 있도록 `remember_item_search()`는 품목별로 검증된 대화 추천을 추천 순서대로 앞에 놓고 나머지 후보의 상대 순서를 유지한다. 이 순서는 `ShoppingTable.candidates`에 남아 대화를 다시 열어도 유지되며, `ShoppingTable.selected`에는 영향을 주지 않는다.
 - 모델 비용은 검색당 공개 범위(`MAX_VISIBLE_RECOMMENDATIONS`)와 상세 근거 범위(`MAX_DETAILED_CANDIDATES`), 품목당 대화 추천 수(`MAX_ITEM_PICKS`)로 관리한다. 표의 추천 가능 상품에는 이 한도를 적용하지 않는다. 실측 대기 등 확인 카드와 제외 카드, 품절 교체는 각각의 표시·승인 규칙을 따른다.
 - 다음 발화에서 `turn_prompt()`는 품목별 조건과 판정 개수를 `table_summary`로, 후보 일부와 유효한 사용자 선택 전부를 `table`로 전달한다. `selected`는 재검증한 현재 선택이다. 과거 대화나 대화 추천으로 채우지 않는다.
+- `table`의 `status`는 상품의 `bucket`, `size_status`는 `ShoppingSize.status`다. `recommended` 중에도 `ambiguous`가 있어 `size`와 `closest_size`를 구별한다. `slack_cm`은 `limiting_part`의 치수 차이로만 설명한다.
+- 구매·재구매할 상품이나 사이즈를 고르는 질문은 기존 후보라도 이번 턴에 조회하고, 구매를 권할 때 `action=results`로 문장과 추천 목록을 일치시킨다. 같은 사이즈의 후기가 엇갈리면 현재 판정에 따른 조언에 두 평가를 함께 전한다. 가격·후기 등 사실만 확인하는 질문은 최신 `table`로 충분하면 `action=reply`로 답한다.
 
 ## 코드 구조와 진입점
 
@@ -24,23 +26,31 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 - **쇼핑 대화** — `agent.py`의 `run_shopping_turn()`이 대화를 복원하고, 요청을 처리한 뒤 결과를 저장한다. 한 턴의 작업 상태는 `turn_state.py`의 `ShoppingTurn`에 모인다.
   - `policies/pet_changes/`는 반려견 변화, `policies/search_conditions/`는 품목별 검색 조건을 다룬다.
   - `policies/recommendation_selection/`은 후보 공개와 최종 선택 검증, `policies/shopping_table/`은 품목별 선택과 복원, `policies/stock_replacement/`는 품절 대안과 승인을 맡는다.
-  - `io/model_input/`은 모델 지침·상태·도구 등록, `io/structured_response.py`는 모델 출력 형식, `io/presentation.py`는 사용자에게 보여줄 답변, `io/chat_store.py`는 대화 저장과 조회를 담당한다.
+  - `io/model_input/`은 공통 지침과 기능별 지침·상태·도구 등록, `io/structured_response.py`는 모델 출력 형식, `io/presentation.py`는 사용자에게 보여줄 답변, `io/chat_store.py`는 대화 저장과 조회를 담당한다.
 - **대화 밖 추천** — `first_screen.py`는 펫 에이전트 첫 화면, `service.py`는 홈·목록 추천과 상품 재평가의 진입점이다.
 - **공통 상품 판정** — `policies/product_suitability.py`의 `evaluate_products()`가 `ports.py`를 통해 치수·원료 등의 판정 결과를 모은다. 여러 화면에서 같은 상품의 판정이 다르면 각 경로가 넘긴 반려견 정보와 조건부터 비교한다.
 
 ## 책임을 나누는 기준
 
 - **LLM**은 대화 맥락에서 대상·단위·정정·동의의 의미를 해석한다. 질문, 도구 호출, 후보 선택과 보류 여부도 결정한다. 서버는 원문을 대화 이력에 보존하되 발화나 `quote`를 문자열 규칙으로 다시 해석하거나 모델에 원문 복사를 요구하지 않는다.
-- **대화 표현**은 상품별 판정에 맞춘다. 추천 요청에는 목적에 맞는 근거가 충분한 상품을 먼저 제안한다. 추가 확인이 필요한 상품은 무엇을 확인해야 하는지 알려 준다. 사용자에게 “추천을 보류할게요”처럼 내부 결정을 선언하지 않는다.
+- **대화 표현**은 질문에 먼저 답하고 결정에 필요한 근거를 전한다. 정보 누락·조건 불일치·근거 충돌은 구체적인 사실로 설명한다. “단정하기 어려워요”, “추천을 보류할게요”처럼 모델의 확신 수준이나 내부 결정을 선언하지 않는다. 실제 조회 실패와 안전 경고는 분명히 알린다.
 - **`agent.py`**는 실행 순서와 자원, 실패 처리를 조율한다. 직접 선택과 교체 확인처럼 이미 행동이 정해진 요청은 모델을 거치지 않는다.
 - **`policies/`**는 구조화된 요청을 현재 대화와 실제 후보에 대조한다. 모델의 인자 오류를 사용자 정보 부족으로 처리하지 않는다.
 - **`io/`**는 판정 결과를 전달한다. 답변 문구에서 상품의 적합성이나 승인 여부를 추론하지 않는다.
 
 ## 코드를 작성하고 확장할 때
 
-- **같은 규칙은 한 곳에서 관리한다.** 입력 형식과 단위는 스키마에, 모델이 맥락을 해석하는 기준은 `io/model_input/`에 둔다. 담당 정책은 허용·거절 기준과 그 결과로 갱신하거나 무효화할 상태를 함께 다룬다. 지침에 필요한 한도는 검증 코드와 같은 상수를 쓴다.
+- **같은 규칙은 한 곳에서 관리한다.** 입력 형식과 단위는 스키마에 둔다. 담당 정책은 허용·거절 기준과 그 결과로 갱신하거나 무효화할 상태를 함께 다룬다. 지침에 필요한 한도는 검증 코드와 같은 상수를 쓴다.
 - **기존 표현으로 충분한지 먼저 본다.** 예를 들어 예산 변경의 의미를 명확히 하려면 `BUDGET_ACTIONS`를, 예산이 상품을 거르는 방식을 바꾸려면 해당 판정 코드를 살핀다. 독립된 지침·상태·도구가 필요할 때 `shopping_capabilities()`를 확장한다. 서비스와 평가는 `build_shopper()`를 공유한다.
 - **호출부에서 결정과 결과가 읽히게 쓴다.** 공통 실행부가 개별 정책의 내부 상태를 해석한다면 책임이 어디에 있는지 다시 본다. 실제로 같은 규칙을 공유하는 경로가 있을 때 공통화하고, 예상만으로 새 계층이나 도구를 만들지 않는다.
+
+### 쇼핑 지침의 위치
+
+- `io/model_input/instructions.py`의 `SHOPPING_POLICY`는 역할·안전·공통 판단 순서, `REPLY_STYLE`은 말투, `CARD_GUIDANCE`는 답변 배치와 카드 중복 방지를 맡는다. `io/model_input/tools.py`의 `TURN_ACTIONS`는 도구 간 호출 순서와 공통 응답 규칙을 맡는다.
+- 기능별 판단은 `policies/`의 각 기능 폴더 안 `instructions.py`에 둔다. 예를 들어 알레르기 정정은 `pet_changes/`, 별도 구매 제외는 `search_conditions/`, 추천 대상 선택은 `recommendation_selection/`에 둔다. 상품 판정의 의미는 `policies/product_suitability.py`, 개인 후기는 `basket.py`, 상품 상세와 유사 체형 통계는 `io/product_evidence.py`에서 관리한다.
+- `shopping_capabilities()`는 담당 모듈의 지침을 등록한다. `build_shopper()`에서 표현을 바꿔도 판단 기준을 유지한다. 예전에는 `REPLY_STYLE`을 빼면 치수만으로 보온성을 추정하지 않는 규칙도 빠졌다. `tests/test_situation_eval.py`에서 실제 모델 요청의 `instruction_parts`를 비교해 판단 누락과 중복을 확인한다.
+- 첫 응답에서 바로 답하는 경우도 `final_result` 호출이다. `TURN_ACTIONS`와 모델에 노출되는 도구 설명을 함께 점검한다. 이번 턴의 `table`로 답할 수 있는 가격·후기 질문에 이전 턴의 ID로 `product_detail`을 요청하면 거절되고 모델을 한 번 더 호출하게 된다. 새 추천·재고 확인이나 실제 변화 반영은 생략하지 않는다.
+- `needs_check`는 확인이 필요하다는 판정이다. `check`에 적힌 행동을 화면에서 수행할 수 있다고 추측하지 않는다. 예를 들어 `no_ingredients`일 때 포장지나 판매자에게 원료를 확인하도록 안내하되 카드에 전체 원료표가 있다고 말하지 않는다.
 
 ## 상태를 바꿀 때 지킬 것
 

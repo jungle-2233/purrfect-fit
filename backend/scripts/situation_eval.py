@@ -9,6 +9,8 @@ from pydantic_ai import Agent
 
 from app.core.ai import AiCallError, close_shared_models, resolve_model, run_agent_guarded
 from app.recommendations.io.model_input import REPLY_STYLE, SHOPPING_POLICY
+from app.recommendations.policies.product_suitability import SUITABILITY_GUIDANCE
+from app.recommendations.policies.recommendation_selection.instructions import SELECTION_GUIDANCE
 
 MODEL = "gpt-6-luna"
 BASELINE = """반려견 쇼핑몰의 도우미로서 보호자에게 다음 답변을 짧은 존댓말로 전하세요.
@@ -34,7 +36,7 @@ INSTRUCTIONS = SHOPPING_POLICY + """[행동]
 입혀본 상품을 특정해야 하면 '조회:착용'만 출력한다. 각 조회는 한 번만 가능하다.
 착용 기록은 대상만 알려 준다. 상품 특성을 비교하려면 상품 자료도 조회한다.
 조회가 필요하지 않거나 끝났으면 보호자에게 답한다.
-""" + REPLY_STYLE
+""" + SUITABILITY_GUIDANCE + SELECTION_GUIDANCE + REPLY_STYLE
 
 PROFILE = "콩이, 목 24·가슴 36·등 28cm, 4.2kg, 알레르기 미확인. "
 P0 = PROFILE + "등록 취향 없음.\n"

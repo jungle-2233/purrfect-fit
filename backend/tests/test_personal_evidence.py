@@ -183,6 +183,32 @@ def test_search_refreshes_visible_check_after_filtering_and_review_deletion(
     assert "조회 실패" in search()["error"]
 
 
+@pytest.mark.parametrize("size_status", ["fit", "ambiguous"])
+def test_follow_up_keeps_size_verdict_separate_from_recommendation(size_status):
+    size = {"status": size_status}
+    if size_status == "fit":
+        size.update(recommended_size_label="M", limiting_part="back", slack_cm=1.0)
+    else:
+        size.update(closest_size_label="M")
+
+    card = ShoppingProduct(
+        product_id=uuid4(), name="패딩", brand="테스트", category="clothes", price=10000,
+        image_url="", bucket="recommended", size=size, allergy={"status": "not_applicable"},
+    )
+    row = ShoppingRow(key="coat", label="패딩", cards=[card])
+    prompt = agent._turn_prompt(agent.SearchState(), "다시 산다면 M이 맞을까?", table=[row])
+    candidate, = json.loads(prompt)["table"]
+
+    assert candidate["status"] == "recommended"
+    assert candidate["size_status"] == size_status
+    if size_status == "fit":
+        assert candidate["size"] == "M"
+        assert (candidate["limiting_part"], candidate["slack_cm"]) == ("back", 1.0)
+    else:
+        assert candidate["size"] is None
+        assert candidate["closest_size"] == "M"
+
+
 def test_follow_up_refreshes_without_search_and_distinguishes_failure(db, purchase, monkeypatch):
     user, pet, product, size, item, review = purchase
     card = ShoppingProduct(

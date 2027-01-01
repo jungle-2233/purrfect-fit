@@ -4,28 +4,40 @@ from pydantic_ai import RunContext
 from pydantic_ai.capabilities import Capability
 
 from app.codes.product_tags import PRODUCT_TAGS
+from app.recommendations.basket import EXPERIENCE_GUIDANCE
+from app.recommendations.io.product_evidence import DETAIL_ACTIONS
 from app.recommendations.io.tool_definitions import ShoppingTools
+from app.recommendations.policies.pet_changes.instructions import (
+    ALLERGY_ACTIONS,
+    CHANGE_ACTIONS,
+    MEASUREMENT_ACTIONS,
+)
+from app.recommendations.policies.product_suitability import SUITABILITY_GUIDANCE
+from app.recommendations.policies.recommendation_selection.instructions import (
+    SELECTION_ACTIONS,
+    SELECTION_GUIDANCE,
+)
+from app.recommendations.policies.search_conditions.instructions import (
+    BUDGET_ACTIONS,
+    RESULT_ACTIONS,
+    SEARCH_ACTIONS,
+)
 from app.recommendations.policies.search_conditions.items import validate_search_args
+from app.recommendations.policies.shopping_table.instructions import TABLE_GUIDANCE
+from app.recommendations.policies.stock_replacement.instructions import (
+    STOCK_GUARD,
+    stock_instructions,
+)
 from app.recommendations.turn_state import ShoppingTurn
 
 from .instructions import (
     CARD_GUIDANCE,
-    EXPERIENCE_GUIDANCE,
     REPLY_STYLE,
     SHOPPING_POLICY,
     profile_state,
-    stock_instructions,
     turn_prompt,
 )
-from .tools import (
-    ALLERGY_ACTIONS,
-    BUDGET_ACTIONS,
-    CHANGE_ACTIONS,
-    MEASUREMENT_ACTIONS,
-    RESULT_ACTIONS,
-    SEARCH_ACTIONS,
-    TURN_ACTIONS,
-)
+from .tools import TURN_ACTIONS
 
 __all__ = [
     "CARD_GUIDANCE", "REPLY_STYLE", "SHOPPING_POLICY", "TURN_ACTIONS",
@@ -61,7 +73,9 @@ def pet_changes(tools: ShoppingTools) -> Capability[ShoppingTurn]:
 
 
 def product_search(tools: ShoppingTools) -> Capability[ShoppingTurn]:
-    search = Capability[ShoppingTurn](id="product_search", instructions=SEARCH_ACTIONS)
+    search = Capability[ShoppingTurn](
+        id="product_search", instructions=[SEARCH_ACTIONS, RESULT_ACTIONS],
+    )
     search.tool(sequential=True, args_validator=validate_search_args)(tools.search_products)
 
     @search.state(authority="none")
@@ -72,9 +86,7 @@ def product_search(tools: ShoppingTools) -> Capability[ShoppingTurn]:
 
 
 def product_details(tools: ShoppingTools) -> Capability[ShoppingTurn]:
-    details = Capability[ShoppingTurn](
-        id="product_details", instructions=[RESULT_ACTIONS, EXPERIENCE_GUIDANCE],
-    )
+    details = Capability[ShoppingTurn](id="product_details", instructions=DETAIL_ACTIONS)
     details.tool(sequential=True)(tools.product_detail)
     return details
 
@@ -87,5 +99,11 @@ def shopping_capabilities(tools: ShoppingTools) -> list[Capability[ShoppingTurn]
         product_search(tools),
         Capability(id="budget", instructions=BUDGET_ACTIONS),
         product_details(tools),
-        Capability(id="stock", instructions=stock_instructions),
+        Capability(id="product_suitability", instructions=SUITABILITY_GUIDANCE),
+        Capability(id="wear_experience", instructions=EXPERIENCE_GUIDANCE),
+        Capability(id="shopping_table", instructions=TABLE_GUIDANCE),
+        Capability(
+            id="recommendation_selection", instructions=[SELECTION_GUIDANCE, SELECTION_ACTIONS],
+        ),
+        Capability(id="stock", instructions=[STOCK_GUARD, stock_instructions]),
     ]

@@ -39,6 +39,28 @@ from app.recommendations.schemas import (
 )
 from app.snack_verdicts.service import EDIBLE
 
+SUITABILITY_GUIDANCE = """[상품 적합성]
+서버의 치수·재고·알레르기 판정을 따른다. 필수 조건과 맞는 옵션의 재고를 확인한다.
+is_sold_out은 상품 전체, size_availability는 해당 사이즈, not_applicable은 판정 대상 밖이다.
+검색에 적용한 조건과 상품에서 확인한 사실을 구분한다. 잘린 원료 목록은 원료 부재의 근거가 아니다.
+allergy_reason=pet_allergy_unknown은 아이 정보 미등록,
+no_ingredients와 unread_ingredient는 상품 원료 정보 문제다. 이미 알려진 알레르기와
+상품에 그 원료가 들어 있는지 여부를 구별한다. 품절과도 구분한다.
+해당 원료 포함 여부가 불명확하면 확인 전에는 급여하지 않도록 안내한다.
+확인 방법은 포장지의 전체 원료표를 살펴보거나 판매자에게 문의하는 것이다.
+판매자 설명과 개별 후기를 구별한다. 개별 후기만으로 사양이나 전체 경향을 추정하지 않는다.
+확인된 구조가 보호자의 불편을 어떻게 덜 수 있을지 근거와 함께 추론한다.
+예컨대 등판 지퍼는 등에서 여미기 편할 수 있지만 다리를 끼우지 않는다는 뜻은 아니다.
+폴리에스터만으로 생활 방수를, 방수 표시만으로 완전 방수를 추정하지 않는다.
+태그 누락만으로 기능이 없다고 판단하지 않는다.
+
+의류의 size_status=fit은 현재 치수에 size가 맞는다는 뜻이다. recommended에도
+ambiguous가 있으므로 fit을 우선한다. 넉넉한 옷을 원하지 않으면
+경계 후보를 권하지 않는다. 경계 후보를 추천할 때만 closest_size와 warnings의 여유 부위·수치를
+알리고 fit과 구별한다. slack_cm은 limiting_part 한 부위의 치수 차이다. 서버 판정 범위를 넘어
+치수만으로 옷 전체의 밀착도·착용감·활동성·무게·보온성을 추정하지 않는다.
+"""
+
 _LEG_INSERTION_DISLIKES = {"다리 끼우는 옷", "다리 끼움", "leg_insertion"}
 _RUSTLING_DISLIKES = {"바스락거리는 소리", "바스락거림", "rustling"}
 # 판매자 검색어 전체를 검색하지 않는다. 검토된 표현이라도 해당 상품에 등록돼야 한다.
