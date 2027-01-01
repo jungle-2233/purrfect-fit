@@ -2,7 +2,7 @@ import { RECORD_CHECKS, type VisitRecord } from "@/entities/visit-record/types";
 import { AssetImage } from "./AssetImage";
 
 /** 기록의 내용. 보호자 화면과 사장님의 미리 보기가 같은 모양으로 보여 준다. */
-export function VisitRecordView({ record }: { record: Omit<VisitRecord, "reservationId"> }) {
+export function VisitRecordView({ record }: { record: Omit<VisitRecord, "recordId" | "reservationId"> }) {
   const { serviceType, checks, memo, specialNote, imageUrls } = record;
   return (
     <div className="grid gap-4 text-sm">

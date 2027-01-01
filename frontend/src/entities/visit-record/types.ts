@@ -1,5 +1,6 @@
 /** 이용을 마친 예약에 가게가 남긴 기록. 사진 주소는 15분 동안만 열린다. */
 export interface VisitRecord {
+  recordId: string;
   reservationId: string;
   serviceType: "grooming" | "hotel";
   checks: string[];

@@ -4,7 +4,8 @@ import { useCallback, useState } from "react";
 import { ProductLoadError } from "@/components/ProductLoadError";
 import { useConfirm } from "@/components/useConfirm";
 import { VisitRecordView } from "@/components/VisitRecordView";
-import { RECORD_TITLES } from "@/entities/visit-record/types";
+import { RECORD_TITLES, type VisitRecord } from "@/entities/visit-record/types";
+import { ApiError } from "@/lib/apiClient";
 import { useReservationHistory } from "../hooks/useReservationHistory";
 import { deleteVisitRecord, fetchVisitRecord } from "../visitRecordApi";
 import { reservationCard } from "./ReservationLoadState";
@@ -15,17 +16,19 @@ export function VisitRecordCard({ reservationId }: { reservationId: string }) {
   const { data: record, error, retry, setData } = useReservationHistory(load, reservationId);
   const { confirm, dialog } = useConfirm();
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isFailed, setIsFailed] = useState(false);
+  const [failure, setFailure] = useState<string>();
 
-  async function remove() {
+  async function remove(shown: VisitRecord) {
     if (!(await confirm("기록을 지울까요?", "지우기", { detail: "사진과 글이 모두 지워지고 되돌릴 수 없어요.", isDanger: true }))) return;
     setIsDeleting(true);
-    setIsFailed(false);
+    setFailure(undefined);
     try {
-      await deleteVisitRecord(reservationId);
+      await deleteVisitRecord(shown);
       setData(null);
-    } catch {
-      setIsFailed(true);
+    } catch (reason) {
+      const isChanged = reason instanceof ApiError && [404, 409].includes(reason.status);
+      if (isChanged) retry(); // 다른 화면에서 지웠거나 가게가 다시 보냈다
+      setFailure(isChanged ? "그사이 기록이 바뀌어 다시 불러왔어요. 새 기록을 확인해 주세요." : "기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setIsDeleting(false);
     }
@@ -39,9 +42,9 @@ export function VisitRecordCard({ reservationId }: { reservationId: string }) {
       <VisitRecordView record={record} />
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-(--line) pt-4 text-sm">
         {record.placePhone ? <a href={`tel:${record.placePhone}`} className="font-bold text-(--brand) underline underline-offset-4">가게에 전화하기 {record.placePhone}</a> : <span />}
-        <button type="button" disabled={isDeleting} onClick={() => void remove()} className="min-h-9 cursor-pointer rounded-lg px-2 text-(--sub) hover:text-danger disabled:opacity-60">{isDeleting ? "지우는 중" : "기록 지우기"}</button>
+        <button type="button" disabled={isDeleting} onClick={() => void remove(record)} className="min-h-9 cursor-pointer rounded-lg px-2 text-(--sub) hover:text-danger disabled:opacity-60">{isDeleting ? "지우는 중" : "기록 지우기"}</button>
       </div>
-      {isFailed && <p role="alert" className="mt-2 text-sm text-danger">기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.</p>}
+      {failure && <p role="alert" className="mt-2 text-sm text-danger">{failure}</p>}
       {dialog}
     </section>
   );
