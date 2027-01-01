@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { ErrorText, Note } from "@/components/Card";
 import { useConfirm } from "@/components/useConfirm";
+import { PRIVATE_DRAFT } from "@/entities/session/privateDraft";
 import type { VetConsult } from "../../consultTypes";
 import { primaryButton, TextArea } from "../place/fields";
 
@@ -10,10 +11,10 @@ const ANSWER_MAX = 2000;
 
 type Props = { userId?: string; consult: VetConsult; isSaving: boolean; onSend: (answer: string) => Promise<boolean> };
 
-/** 목록에 다녀오거나 새로고침해도 쓰던 답변이 남게, 보낼 때까지 이 탭에 회원별로 저장한다. */
+/** 목록에 다녀오거나 새로고침해도 쓰던 답변이 남게, 이 탭에 회원별로 저장한다. 보내거나 로그아웃하면 지운다. */
 export function AnswerForm({ userId, consult, isSaving, onSend }: Props) {
   const isFirst = consult.vetAnswer === null;
-  const draftKey = userId && `vet-answer:${userId}:${consult.consultId}:${isFirst ? "first" : "follow-up"}`;
+  const draftKey = userId && `${PRIVATE_DRAFT}vet-answer:${userId}:${consult.consultId}:${isFirst ? "first" : "follow-up"}`;
   const [answer, setAnswer] = useState(() => (draftKey && sessionStorage.getItem(draftKey)) || "");
   const [error, setError] = useState<string>();
   const { confirm, dialog } = useConfirm();

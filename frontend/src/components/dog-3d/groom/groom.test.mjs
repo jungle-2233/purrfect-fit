@@ -6,7 +6,7 @@ import { readDog } from "../clothes/test-dogs.mjs";
 import { createBarber } from "./barber.js";
 import { earsOf, partsOf, readBody } from "./body.js";
 import { readCoat } from "./cut.js";
-import { CUTS, readCut } from "./cuts.js";
+import { CUTS, FACES, readCut } from "./cuts.js";
 import { describe } from "./describe.js";
 
 const COUNT = 12000; // 앞에서부터 이만큼만 잘라 본다. 털은 온몸에 고르게 섞여 있다
@@ -105,4 +105,20 @@ test("몸털이 얼마나 굽고 긴지 읽어서 곱슬, 곧은 털, 짧은 털
   assert.ok(read("curly-white").curl > 0.15);
   assert.ok(read("pomeranian").curl < 0.05);
   assert.ok(read("pug").mm < 14 && read("pomeranian").mm > 14);
+});
+
+test("그대로 두는 부위의 털은 원래 길이이고, 다듬기만 하는 컷은 어느 털도 길게 하지 않는다", async () => {
+  const barber = seated(),
+    wash = await barber.cut(CUTS.hygiene),
+    tidy = await barber.cut(CUTS.feathers);
+  for (const where of [0, 2]) assert.ok(Math.abs(typical(wash, where, "run") / typical(fur, where, "run") - 1) < 0.02);
+  assert.deepEqual(wash.ears, { hang: 0, size: 1 });
+  for (let i = 0; i < COUNT; i += 7) assert.ok(measure(tidy, i).run <= measure(fur, i).run * 1.05 + 0.5, `${i}번째 털`);
+});
+
+test("아무리 긴 모양을 골라도 털끝이 담을 수 있는 길이를 넘어 네모나게 잘리지 않는다", async () => {
+  const { root } = await seated().cut({ ...CUTS.dandelion, face: { ...FACES.cloud, puff: [2, 2, 2] } });
+  let full = 0;
+  for (let i = 0; i < COUNT; i++) if (root[i * 4 + 3] >= 65535) full++;
+  assert.ok(full < COUNT * 0.002, `${full}올`);
 });

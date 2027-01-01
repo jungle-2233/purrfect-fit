@@ -10,7 +10,7 @@ export function GroomPanel({ groom, className }: { groom: ReturnType<typeof useG
   return (
     <section aria-label="미용해 보기" className={`flex min-h-0 min-w-0 flex-col gap-2 ${className}`}>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[18px] font-bold leading-[1.35] tracking-[-0.02em] text-foreground lg:text-[20px]">어떤 컷이 어울릴까요?</h2>
+        <h2 className="text-[18px] font-bold leading-[1.35] tracking-[-0.02em] text-foreground lg:text-[20px]">어떤 미용이 어울릴까요?</h2>
         <button type="button" onClick={groom.close} className="min-h-11 shrink-0 px-1 text-[14px] font-bold text-brand hover:underline">닫기</button>
       </div>
       <p role="status" className="break-keep text-[14px] leading-[1.5] text-foreground-muted">
