@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/useConfirm";
+import { RECORD_CHECKS } from "@/entities/visit-record/types";
 import type { ReservationAction, SellerReservation } from "../../reservationTypes";
 import { stayText } from "../../reservations";
 import { fetchSellerReservations, updateReservationStatus } from "../../reservationsApi";
@@ -100,7 +101,7 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
     const { question, ok } = CONFIRMS[action];
     const detail = `${reservation.petName} · ${reservation.serviceName}, ${stayText(reservation)}`;
     const isDone = (await confirm(question, ok, { detail })) && (await send(reservation, action));
-    if (isDone && action === "completed") setWriting(reservation);
+    if (isDone && action === "completed" && reservation.serviceType in RECORD_CHECKS) setWriting(reservation);
     return isDone;
   }
 
