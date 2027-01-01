@@ -109,7 +109,7 @@ def test_without_topic_reads_every_topic_that_has_official_source(ask, add_sourc
 def test_word_rule_or_ai_finds_urgent(ask, add_source, ai):
     add_source("자료")
     prompts = ai(("지켜보세요.", [1], True))
-    for question in ("배가 빵빵하고 헛구역질해요", "경련을 해요"):
+    for question in ("눈이 갑자기 안 보이는 것 같아요", "경련을 해요"):
         consult = ask(question).json()
         assert consult["isUrgent"] and consult["aiAnswer"] == answers.URGENT_ANSWER
         assert consult["aiSources"] == []
