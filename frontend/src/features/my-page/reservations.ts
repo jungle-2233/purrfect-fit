@@ -14,6 +14,7 @@ export type ReservationSummary = {
   createdAt: string;
   approvalExpiresAt: string | null;
   canCancel: boolean;
+  isTrial: boolean;
 };
 
 export type ReservationHistory = ReservationSummary & {
