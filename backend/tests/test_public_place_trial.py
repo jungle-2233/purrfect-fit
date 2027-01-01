@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
+from app.auth.security import create_access_token
 from app.notifications.models import Notification
 from app.pets.service import KST
 from app.place_favorites.models import PlaceFavorite
@@ -13,6 +14,46 @@ from app.places.refresh import PublicPlace, refresh_places
 from app.reservations.models import Reservation
 from app.seller.models import SellerStore
 from app.users.models import User
+
+
+def test_trial_capacity_is_per_user(client, db):
+    place = load(db, source(categories=["grooming"]))
+    path = f"/api/places/{place.id}"
+    detail = client.get(path).json()
+    day = datetime.now(KST).date() + timedelta(days=3)
+
+    def reserve(headers):
+        pet = client.post("/api/pets", json={"name": "콩이", "weightKg": 4}, headers=headers)
+        args = {
+            "petId": pet.json()["petId"],
+            "serviceId": detail["services"][0]["serviceId"],
+            "startAt": datetime.combine(day, time(13), tzinfo=KST).isoformat(),
+        }
+        quote = client.post(path + "/quote", json=args, headers=headers)
+        assert quote.status_code == 200, quote.text
+        return client.post(
+            "/api/reservations",
+            headers=headers,
+            json={
+                **args,
+                "placeId": str(place.id),
+                "reviewedQuote": quote.json(),
+                "requirements": detail["requirements"],
+                "cancelPolicy": detail["cancelPolicy"],
+                "requirementsAccepted": True,
+                "cancelPolicyAccepted": True,
+                "checkInTime": detail["checkInTime"],
+                "checkOutTime": detail["checkOutTime"],
+            },
+        )
+
+    assert reserve({}).status_code == 201
+    assert reserve({}).status_code == 409
+    other = User(email=f"{uuid4()}@example.com", display_name="다른 보호자")
+    db.add(other)
+    db.commit()
+    token = create_access_token(user_id=other.id, family_id=uuid4(), token_version=0)
+    assert reserve({"Authorization": f"Bearer {token}"}).status_code == 201
 
 
 def source(**changes):
@@ -91,6 +132,7 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     assert receipt["status"] == "confirmed" and receipt["approvalExpiresAt"] is None
     assert receipt["totalPrice"] == (45000 if kind == "grooming" else 80000)
     rid = receipt["reservationId"]
+    assert client.get(url).json()[0]["isTrial"] is True
     assert client.post(url, json=body).json()["reservationId"] == rid
     assert db.get(Place, pid).booking_mode is None
     assert db.get(Place, pid).business_hours == item.business_hours

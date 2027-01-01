@@ -44,6 +44,7 @@ def _summary(
 ) -> ReservationSummary:
     return ReservationSummary(
         reservation_id=row.id,
+        is_trial=row.quote_snapshot.get("isTrial", False),
         place_name=row.quote_snapshot["placeName"],
         service_name=row.quote_snapshot["serviceName"],
         service_type=row.quote_snapshot["serviceType"],

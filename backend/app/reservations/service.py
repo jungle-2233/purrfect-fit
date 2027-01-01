@@ -71,7 +71,7 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
             return _read(duplicate)
         raise HTTPException(409, "이 반려견은 선택한 시간에 다른 예약이 있어요.")
 
-    ensure_available(db, place, service, start, end, now)
+    ensure_available(db, place, service, start, end, now, user_id=user_id)
     immediate = place.booking_mode == "auto"
     chosen_ids = {option.option_id for option in data.selected_options}
     reservation = Reservation(

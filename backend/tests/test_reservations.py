@@ -171,6 +171,7 @@ def test_reservation_history_and_cancellation_restore_capacity(client, db, kind)
     assert canceled["status"] == "canceled"
     assert canceled["canceledBy"] == "user"
     assert canceled["canCancel"] is False
+    assert listing[0]["isTrial"] is False
     row = db.get(Reservation, UUID(reservation_id))
     assert row.canceled_at is not None
     assert client.patch(path + "/cancel").json()["canceledAt"] == canceled["canceledAt"]

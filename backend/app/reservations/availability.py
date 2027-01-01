@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -66,7 +67,14 @@ def active_reservations(now: datetime):
 
 
 def ensure_available(
-    db: Session, place: Place, service: PlaceService, start: datetime, end: datetime, now: datetime
+    db: Session,
+    place: Place,
+    service: PlaceService,
+    start: datetime,
+    end: datetime,
+    now: datetime,
+    *,
+    user_id: UUID,
 ) -> None:
     hotel = service.service_type == "hotel"
     try:
@@ -101,19 +109,21 @@ def ensure_available(
     ):
         raise HTTPException(409, "선택한 일정에 업체 휴무가 포함되어 있어요.")
 
-    occupied = list(
-        db.execute(
-            select(Reservation.start_at, Reservation.end_at, Reservation.service_id)
-            .join(PlaceService, PlaceService.id == Reservation.service_id)
-            .where(
-                PlaceService.place_id == place.id,
-                PlaceService.service_type == service.service_type,
-                Reservation.start_at < range_end,
-                Reservation.end_at > range_start,
-                active_reservations(now),
-            )
+    occupancy = (
+        select(Reservation.start_at, Reservation.end_at, Reservation.service_id)
+        .join(PlaceService, PlaceService.id == Reservation.service_id)
+        .where(
+            PlaceService.place_id == place.id,
+            PlaceService.service_type == service.service_type,
+            Reservation.start_at < range_end,
+            Reservation.end_at > range_start,
+            active_reservations(now),
         )
     )
+    # 공공데이터 체험 예약은 다른 보호자의 이용 가능 수량에 영향을 주지 않는다.
+    if not place.is_demo:
+        occupancy = occupancy.where(Reservation.user_id == user_id)
+    occupied = db.execute(occupancy).all()
     service_exceptions = [row for row in exceptions if row.service_id is not None]
     if hotel:
         valid = _hotel_available(service, range_start, range_end, occupied, service_exceptions)
