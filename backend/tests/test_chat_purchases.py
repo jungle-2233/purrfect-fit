@@ -313,6 +313,32 @@ def test_eligible_product_cannot_be_picked_while_asking_about_reuse(shop, campin
     assert not response.result or not response.result.recommended
 
 
+@pytest.mark.parametrize(("tags", "trait", "negated", "can_reuse"), [
+    ([], "waterproof", False, False),
+    (["waterproof"], "waterproof", False, True),
+    (["all_in_one"], "leg_insertion", True, False),
+    (["waterproof"], "leg_insertion", True, False),
+    (["no_leg_insertion"], "leg_insertion", True, True),
+])
+def test_reuse_requires_confirmed_traits(shop, camping, db, tags, trait, negated, can_reuse):
+    old, option = shop.product("clothes", ingredient="", chest=44, tags=tags)
+    new, _ = shop.product("clothes", ingredient="", chest=44,
+                          tags=["waterproof", "no_leg_insertion"])
+    old.name, new.name = "기존 패딩", "새 패딩"
+    shop.buy(old, option)
+    db.scalar(select(OrderItem).where(OrderItem.option_id == option.id)).status = "delivered"
+    db.commit()
+
+    _, facts = ask(shop, category="clothes", keywords="패딩", conditions=[
+        {"kind": "product_tag", "value": trait, "priority": "required", "negated": negated},
+    ])
+    history = facts["purchase_history"]
+    assert history["orders"][0]["current_fit"] == "fit"
+    assert history["ask_reuse"] is can_reuse
+    assert history["orders"][0]["ask_reuse"] is can_reuse
+    assert facts["available_ids"] == ([] if can_reuse else [str(new.id)])
+
+
 def test_reorder_for_another_pet_obeys_current_size_and_stock(shop, camping, db):
     from app.pets.models import Pet
 

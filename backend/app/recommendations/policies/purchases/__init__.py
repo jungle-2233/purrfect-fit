@@ -19,6 +19,7 @@ from app.recommendations.ports import (
     load_visible_products,
     should_judge_size,
 )
+from app.recommendations.suitability.categories import clothing, registry
 from app.size_verdicts.service import judge_product
 
 if TYPE_CHECKING:
@@ -138,6 +139,24 @@ def _current_fit(order: Purchase, record: ProductRecord | None, pet: PetRead) ->
     return size.verdict if size else "unknown"
 
 
+def _meets_reuse_traits(record: ProductRecord | None, traits: dict[str, bool]) -> bool:
+    """이름으로 찾은 주문도 이번 필수 특징과 제외 조건을 확인해야 구매를 보류한다."""
+    if record is None:
+        return False
+    if any(wanted and code not in record.detail.tags for code, wanted in traits.items()):
+        return False
+
+    excluded = [code for code, wanted in traits.items() if not wanted]
+    if not excluded:
+        return True
+
+    # 현재 제외 조건은 의류만 지원한다. 미확인도 재사용을 권할 근거가 되지 않는다.
+    if registry.policy_for(record) is not clothing.POLICY:
+        return False
+    checks, _ = clothing.preference_checks(record, excluded)
+    return not checks
+
+
 def purchase_guidance(
     db: Session, orders: tuple[Purchase, ...] | None, scope: "SearchScope",
     products: list[ProductRecord], pet: PetRead,
@@ -162,11 +181,13 @@ def purchase_guidance(
 
     evidence = []
     for order in relevant:
-        fit = _current_fit(order, records.get(order.product_id), pet)
+        record = records.get(order.product_id)
+        fit = _current_fit(order, record, pet)
         # 넓은 상품군 전체를 한 상품의 재사용 질문으로 막지 않는다.
         reusable = (scope.purchase is None and order.status == "delivered"
                     and bool(scope.query or scope.exploration_query or scope.item_label)
-                    and fit in ("fit", "not_applicable") and order.category != "toy")
+                    and fit in ("fit", "not_applicable") and order.category != "toy"
+                    and _meets_reuse_traits(record, scope.traits))
         evidence.append({"product_id": str(order.product_id), "name": order.name,
                          "option": order.option, "status": order.status,
                          "current_fit": fit, "ask_reuse": reusable})
