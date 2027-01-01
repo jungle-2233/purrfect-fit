@@ -33,9 +33,24 @@ def steps(place_id):
     """상담이 차례로 채우는 칸"""
     return [
         ("claimed", {"claimed_place_id": place_id, "claimed_at": NOW}),
-        ("answered", {"vet_name": "수의사", "vet_answer": "답변", "answered_at": NOW}),
+        (
+            "answered",
+            {
+                "answered_place_id": place_id,
+                "vet_name": "수의사",
+                "vet_answer": "답변",
+                "answered_at": NOW,
+            },
+        ),
         ("followed_up", {"follow_up": "질문", "follow_up_at": NOW}),
-        ("follow_up_answered", {"follow_up_answer": "답변", "follow_up_answered_at": NOW}),
+        (
+            "follow_up_answered",
+            {
+                "follow_up_vet_name": "다른 수의사",
+                "follow_up_answer": "답변",
+                "follow_up_answered_at": NOW,
+            },
+        ),
     ]
 
 
