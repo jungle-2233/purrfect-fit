@@ -28,7 +28,9 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
   - `policies/recommendation_selection/`은 후보 공개와 최종 선택 검증, `policies/shopping_table/`은 품목별 선택과 복원, `policies/stock_replacement/`는 품절 대안과 승인을 맡는다.
   - `io/model_input/`은 공통 지침과 기능별 지침·상태·도구 등록, `io/structured_response.py`는 모델 출력 형식, `io/presentation.py`는 사용자에게 보여줄 답변, `io/chat_store.py`는 대화 저장과 조회를 담당한다.
 - **대화 밖 추천** — `first_screen.py`는 펫 에이전트 첫 화면, `service.py`는 홈·목록 추천과 상품 재평가의 진입점이다.
-- **공통 상품 판정** — `policies/product_suitability.py`의 `evaluate_products()`가 `ports.py`를 통해 치수·원료 등의 판정 결과를 모은다. 여러 화면에서 같은 상품의 판정이 다르면 각 경로가 넘긴 반려견 정보와 조건부터 비교한다.
+- **공통 상품 판정** — `policies/product_suitability.py`의 `evaluate_shopping_turn()`이 검색·예산 조건을 적용한 뒤 `suitability/evaluator.py`의 `evaluate_products()`를 호출한다. 홈·목록도 같은 평가 함수를 사용한다. 화면별 결과가 다르면 반려견 정보와 조건, `SHOPPING_POLICY`와 `CATALOG_POLICY`의 차이부터 확인한다.
+
+상품군 정책·공통 검사·판정 계약이나 관련 테스트를 변경할 때는 [상품 적합성 판정과 분업 지침](suitability/AGENTS.md)을 따른다.
 
 ## 책임을 나누는 기준
 

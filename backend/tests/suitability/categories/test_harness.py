@@ -1,3 +1,4 @@
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from app.pets.schemas import PetRead
 from app.products.models import ProductOption
 from app.products.schemas import Option, ProductDetail, Size
 from app.recommendations.ports import ProductRecord, judge_size_via_service
+from app.recommendations.suitability.categories import harness
 from app.size_verdicts.service import judge_product
 
 
@@ -72,6 +74,25 @@ def test_harness_overlapping_ranges_do_not_auto_select():
     assert detail.recommended_size_id is None
     assert shopping.status == "unknown"
     assert shopping.requires_manual_check
+
+
+def test_harness_can_interpret_overlaps_independently_of_collars(monkeypatch):
+    pet = PetRead(pet_id=uuid4(), name="콩이", chest_cm=36, neck_cm=25)
+    product = _chart((30, 38), (36, 42))
+    collar = product.model_copy(deep=True, update={"tags": ["collar"]})
+    for size in collar.sizes:
+        size.neck_min_cm, size.neck_cm = 23, 27
+    original = harness.body_range_result
+    before = judge_size_via_service(ProductRecord(collar), pet)
+    assert before.requires_manual_check
+
+    def explain_overlap(record, profile, required, verdict):
+        assert sum(size.verdict == "fit" for size in verdict.sizes) == 2
+        return replace(original(record, profile, required, verdict), reason="하네스 범위 중첩")
+
+    monkeypatch.setattr(harness, "body_range_result", explain_overlap)
+    assert judge_size_via_service(ProductRecord(product), pet).reason == "하네스 범위 중첩"
+    assert judge_size_via_service(ProductRecord(collar), pet) == before
 
 
 def test_harness_fit_keeps_exact_option_stock():
