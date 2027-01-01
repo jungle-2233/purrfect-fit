@@ -9,7 +9,6 @@ import { useWalkLive } from "../hooks/useWalkLive";
 import { useWeather } from "../hooks/useWeather";
 import { GREETINGS, labelOf } from "../text";
 import type { ConfirmedWalk } from "../types";
-import { ClosetTray } from "./ClosetTray";
 import { FieldActions, type FieldAction } from "./FieldActions";
 import { FieldChat } from "./FieldChat";
 import { createTagMover, NameTags, type Tag } from "./NameTags";
@@ -49,7 +48,6 @@ export function WalkField({ walk, dog, mine, isOpen, onOpen, refresh }: Props) {
   const friends = useFriends(members, clothes);
   const weather = useWeather();
   const [shownTag, setShownTag] = useState<string | null>(); // 옷을 보고 있는 강아지. 내 강아지는 null
-  const [isClosetOpen, setIsClosetOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const tagList = useRef<HTMLUListElement>(null);
 
@@ -104,15 +102,7 @@ export function WalkField({ walk, dog, mine, isOpen, onOpen, refresh }: Props) {
 
   const shown = tags.find(({ id }) => id === shownTag);
   const closeCard = () => setShownTag(undefined);
-  const actions: FieldAction[] = [
-    { name: "옷 고르기", letter: "C", run: toggleCloset },
-    ...(isOpen && live.status === "online" ? [{ name: "공 던지기", letter: "F", run: live.throwBall }, { name: "터그 놀이", letter: "G", run: live.tug }] : []),
-  ];
-
-  function toggleCloset() {
-    if (document.pointerLockElement) document.exitPointerLock(); // 옷을 누를 수 있게 커서를 돌려준다
-    setIsClosetOpen(!isClosetOpen);
-  }
+  const actions: FieldAction[] = isOpen && live.status === "online" ? [{ name: "공 던지기", letter: "F", run: live.throwBall }, { name: "터그 놀이", letter: "G", run: live.tug }] : [];
 
   return (
     <>
@@ -132,7 +122,6 @@ export function WalkField({ walk, dog, mine, isOpen, onOpen, refresh }: Props) {
         onlineNames={members.filter(({ memberId }) => online.has(memberId)).map(({ name }) => name)}>
         <FieldActions actions={actions} />
       </FieldChat>
-      {isClosetOpen && <ClosetTray dogName={dog.name} onClose={() => setIsClosetOpen(false)} />}
     </>
   );
 }
