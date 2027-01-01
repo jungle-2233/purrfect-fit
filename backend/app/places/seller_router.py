@@ -134,10 +134,10 @@ def replace_service(
     return service.replace_service(db, user.user_id, place_id, service_id, data)
 
 
-# 사진을 받는 동안 DB 연결을 잡지 않게, 로그인은 토큰만 보고 확인한다
+# 사진을 받는 동안 DB 자리를 잡지 않게, 로그인은 토큰만 보고 db는 image 뒤에 적는다
 @router.post("/{place_id}/photos", status_code=201, openapi_extra=IMAGE_BODY)
 def add_photo(
-    place_id: UUID, db: DbSession, user_id: CurrentUserId, image: CleanImageUpload
+    place_id: UUID, user_id: CurrentUserId, image: CleanImageUpload, db: DbSession
 ) -> PlaceRead:
     """가게 사진을 맨 뒤에 한 장 넣는다. 첫 사진이 대표 사진이고 5장까지 받는다."""
     return service.add_photo(db, user_id, place_id, image)
@@ -161,9 +161,9 @@ def delete_photo(
 def set_service_photo(
     place_id: UUID,
     service_id: UUID,
-    db: DbSession,
     user_id: CurrentUserId,
     image: CleanImageUpload,
+    db: DbSession,
 ) -> PlaceRead:
     """메뉴나 객실의 사진 한 장을 넣거나 바꾼다."""
     return service.set_service_photo(db, user_id, place_id, service_id, image)

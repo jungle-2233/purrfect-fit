@@ -1,3 +1,4 @@
+from asyncio import Semaphore
 from io import BytesIO
 from uuid import uuid4
 
@@ -6,7 +7,8 @@ import pytest
 
 from app.auth.dependencies import get_current_user_strict
 from app.auth.schemas import AuthUserResponse
-from app.core import storage
+from app.core import db as core_db
+from app.core import images, storage
 from app.core.config import settings
 from app.main import app
 from app.users.models import User
@@ -137,3 +139,20 @@ def test_file_is_removed_when_saving_fails(client, shop, folder, monkeypatch):
     with pytest.raises(RuntimeError):
         send(client, f"{shop}/photos")
     assert files(folder) == []
+
+
+def test_db_slot_is_free_while_reading_a_photo(client, shop, monkeypatch):
+    slots = Semaphore(1)
+    monkeypatch.setattr(core_db, "_slots", slots)
+    # 시험용 세션 대신 실제 DbSession을 쓴다. 가게는 시험용 세션에만 있어 404가 된다
+    monkeypatch.delitem(app.dependency_overrides, core_db.get_db)
+    clean, was_busy = images.clean_one, []
+
+    async def watch(data):
+        was_busy.append(slots.locked())
+        return await clean(data)
+
+    monkeypatch.setattr(images, "clean_one", watch)
+    assert send(client, f"{shop}/photos").status_code == 404
+    assert send(client, f"{shop}/services/{uuid4()}/photo", method="PUT").status_code == 404
+    assert was_busy == [False, False]
