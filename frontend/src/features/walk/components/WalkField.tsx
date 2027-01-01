@@ -3,10 +3,12 @@ import { useShownStage } from "@/components/dog-3d/shownStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useFriends } from "../hooks/useFriends";
 import { useWalkLive } from "../hooks/useWalkLive";
+import { useWeather } from "../hooks/useWeather";
 import { GREETINGS, labelOf } from "../text";
 import type { ConfirmedWalk } from "../types";
 import { FieldChat } from "./FieldChat";
 import { createTagMover, NameTags, type Tag } from "./NameTags";
+import { WeatherBadge } from "./WeatherBadge";
 
 const APART = 0.9; // 처음 서는 자리를 가운데에서 이만큼(m) 떨어뜨린다. 동시에 들어와도 겹치지 않게
 
@@ -35,6 +37,7 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
   const { members } = walk.confirmed;
   const { meeting, online, lines, ...live } = useWalkLive(walk.walkId, refresh);
   const friends = useFriends(members);
+  const weather = useWeather();
   const box = useRef<HTMLDivElement>(null);
   const tagList = useRef<HTMLUListElement>(null);
 
@@ -73,6 +76,10 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
     if (isOpen) stage?.party?.setFriends(friends);
   }, [isOpen, stage, friends]);
 
+  useEffect(() => {
+    if (isOpen) stage?.party?.setWeather(weather);
+  }, [isOpen, stage, weather]);
+
   const lineOf = (memberId: string | null) => lines.findLast((line) => line.memberId === memberId);
   const nameOf = (memberId: string) => (memberId === live.me ? dog.name : (members.find((member) => member.memberId === memberId)?.name ?? "나간 친구"));
   const tags: Tag[] = [
@@ -91,6 +98,7 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
         className={`fixed inset-0 z-0 touch-pan-y transition-opacity duration-500 motion-reduce:transition-none [&_canvas]:size-full ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
       />
       {isOpen && <NameTags ref={tagList} tags={tags} />}
+      {weather && <WeatherBadge weather={weather} />}
       <FieldChat status={live.status} isTooFast={live.isTooFast} onSay={live.say} lines={lines} nameOf={nameOf} isFieldOpen={isOpen}
         onlineNames={members.filter(({ memberId }) => online.has(memberId)).map(({ name }) => name)} />
     </>
