@@ -24,7 +24,7 @@ const join = (a, b, k) => {
 function lumpsOf({ head, muzzle, eyes, nose }, big, face) {
   const [side, up, rear] = face.puff, eye = eyes[0][2], chin = muzzle.at[1] - muzzle.half[1];
   const top = head.at[1] + head.half[1] + big * up, low = chin - big * face.chin, back = head.at[2] - head.half[2] - big * rear, front = mix(eye, nose[2], face.front);
-  const ball = { at: [0, (top + low) / 2, (front + back) / 2], half: [head.half[0] + big * side, (top - low) / 2, (front - back) / 2], taper: face.taper };
+  const ball = { at: [0, (top + low) / 2, (front + back) / 2], half: [head.half[0] + big * side, (top - low) / 2, (front - back) / 2], square: face.square, taper: face.taper };
   const m = big * face.snout, drop = big * (face.beard ?? 0);
   const snout = { at: [0, muzzle.at[1] - m * 0.12 - drop / 2, muzzle.at[2] - m * 0.1], half: [muzzle.half[0] + m * (face.wide ?? 1), muzzle.half[1] + m * 0.8 + drop / 2, muzzle.half[2] + m * 0.3], square: face.beard ? 2.8 : 2 };
   const soft = big * (face.soft ?? 0.55);
