@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { consultPath } from "../text";
 import type { Consult } from "../types";
-import { cardDetail, ConsultBadge } from "./ConsultBadge";
+import { cardDetail, ConsultBadge } from "./ConsultCard";
 
 /** 홈 맨 위에 한 줄로 알리는 진행 중인 상담. 누르면 메인 안에서 상담을 연다. */
 export function ConsultStrip({ consult }: { consult: Consult }) {

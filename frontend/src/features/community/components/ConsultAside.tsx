@@ -14,12 +14,14 @@ type Props = {
   consult: ReturnType<typeof useConsult>;
   /** 수의사에게 보낸 내 상담. 최신순 */
   sent: Consult[];
+  /** 묻기 전에 보여 줄 진행 중인 상담 */
+  children: ReactNode;
 };
 
 /** 수의사에게 보내기 전 오른쪽: 응급 안내, 자료 안내, 수의사에게 보내기 */
-export function ConsultAside({ consult, sent }: Props) {
+export function ConsultAside({ consult, sent, children }: Props) {
   const { lines, reply, askError, retry } = consult;
-  if (lines.length === 0) return <HurryCard />;
+  if (lines.length === 0) return <>{children}<HurryCard /></>;
   if (askError) {
     return (
       <section className={cardStyle}>
