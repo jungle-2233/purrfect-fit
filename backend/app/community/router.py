@@ -55,7 +55,7 @@ def list_posts(
     sort가 similar면 비슷한 아이의 글을 먼저, 그 안에서 최신순으로 준다.
     petId, similar, saved는 로그인해야 쓸 수 있다.
     """
-    if viewer_id is None and (pet_id is not None or who != "all"):
+    if viewer_id is None and (pet_id is not None or who != "all" or sort == "similar"):
         raise HTTPException(401, "로그인이 필요합니다.")
     if "similar" in (who, sort) and pet_id is None:
         raise HTTPException(422, "비슷한 친구를 보려면 petId가 필요합니다.")
