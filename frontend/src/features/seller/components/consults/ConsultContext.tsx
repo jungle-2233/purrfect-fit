@@ -9,6 +9,7 @@ import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 type Loaded = VetConsults | null | undefined;
 
 type ConsultState = {
+  hospitalName?: string;
   consults: Loaded;
   /** 목록을 불러온 시각. 남은 시간을 여기에 맞춘다. */
   now: number;
@@ -24,8 +25,10 @@ export function useConsults(): ConsultState {
   return state;
 }
 
+type Props = { initialConsults: Loaded; hospitalName?: string; children: ReactNode };
+
 /** 메뉴와 상담 화면이 같은 상담 목록을 본다. */
-export function ConsultProvider({ initialConsults, children }: { initialConsults: Loaded; children: ReactNode }) {
+export function ConsultProvider({ initialConsults, hospitalName, children }: Props) {
   const [state, setState] = useState(() => ({ consults: initialConsults, now: Date.now(), isLoadFailed: false }));
   const latest = useRef(0);
 
@@ -42,5 +45,5 @@ export function ConsultProvider({ initialConsults, children }: { initialConsults
 
   useAutoRefresh(Boolean(state.consults), reload);
 
-  return <ConsultContext value={{ ...state, reload }}>{children}</ConsultContext>;
+  return <ConsultContext value={{ ...state, hospitalName, reload }}>{children}</ConsultContext>;
 }

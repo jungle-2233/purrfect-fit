@@ -17,11 +17,11 @@ import { ConsultDetail } from "./ConsultDetail";
 
 /** 병원 계정의 첫 화면. 주소에 상담 번호가 있으면 그 상담만 보여 준다. */
 export function ConsultsPage({ consults }: { consults: VetConsults }) {
-  const { now, isLoadFailed, reload } = useConsults();
+  const { hospitalName, now, isLoadFailed, reload } = useConsults();
   const openId = useSearchParams().get("consult");
 
   return (
-    <SellerFrame title="건강 상담" activeHref="/seller">
+    <SellerFrame title={hospitalName ? `${hospitalName} 건강 상담` : "건강 상담"} storeName={hospitalName} activeHref="/seller">
       <div className="grid max-w-3xl gap-4">
         {isLoadFailed && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-(--line) bg-white p-5 text-sm">
