@@ -7,7 +7,7 @@ import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { askEveryVet, fetchMyShelf, fetchPosts, sendFollowUp } from "../api";
-import { dogFacts, intentOf, QUESTION_MAX } from "../consultText";
+import { consultTopics, dogFacts, intentOf, QUESTION_MAX } from "../consultText";
 import { useConsult } from "../hooks/useConsult";
 import { PAGE, useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
@@ -75,6 +75,8 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   const active = consults.items && activeConsult(consults.items);
   const opened = consults.items?.find((item) => item.consultId === consultId);
   const lines = isNew ? consult.lines : [];
+  const inputRef = useRef<HTMLInputElement>(null);
+  const example = consultTopics.find(({ topic }) => topic === consult.topic)?.example;
   const titleRef = useFocusOnChange(`${finds.join()} ${consultId} ${lines.length} ${lines.at(-1)} ${opened?.status}`);
 
   const name = dog?.name ?? "우리 아이";
@@ -100,17 +102,23 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   }
 
   /** 새 상담을 연다. 이미 상담 중이면 주소만 바꿔서 뒤로 가면 늘 홈이다. */
-  function openConsult(text?: string, topic?: ConsultTopic) {
-    consult.reset();
+  function openConsult(text?: string, topic?: ConsultTopic | null) {
+    consult.reset(topic);
     if (!isNew) router[isConsulting ? "replace" : "push"](CONSULT_PATH, { scroll: false });
-    if (text && dog) void consult.start(text, topic);
+    if (text && dog) void consult.start(text, topic ?? undefined);
+  }
+
+  /** 주제만 고른다. 질문은 보호자가 입력칸에 쓴다. */
+  function pickTopic(topic: ConsultTopic) {
+    openConsult(undefined, topic);
+    inputRef.current?.focus();
   }
 
   /** 상담 중 입력칸: 증상을 더하거나, 답변이 온 상담에 추가 질문을 하거나, 새로 묻는다. */
   async function tell(text: string) {
     if (opened?.status === "answered") return following.submit(async () => consults.setItems(await sendFollowUp(opened.consultId, text)), "보내지 못했어요. 잠시 뒤에 다시 보내 주세요.");
     if (isNew && lines.length > 0) void consult.tell(text);
-    else openConsult(text);
+    else openConsult(text, isNew ? consult.topic : null);
     return true;
   }
 
@@ -126,14 +134,14 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
 
   let placeholder = "다른 걱정도 말해 주세요";
   if (opened?.status === "answered") placeholder = "수의사에게 추가 질문을 1번 할 수 있어요";
-  else if (isNew) placeholder = lines.length > 0 ? "증상을 더 말해 주세요" : "주제를 고르거나 증상을 말해 주세요";
+  else if (isNew) placeholder = lines.length > 0 ? "증상을 더 말해 주세요" : example ? `예: ${example}` : "주제를 고르거나 증상을 말해 주세요";
 
   return (
     // 상담 중에 피드를 숨겨도 스크롤 막대가 남게 해서 강아지가 옆으로 밀리지 않는다
     <div className={`flex flex-col gap-5 lg:gap-6 ${isConsulting ? "lg:min-h-dvh" : ""}`}>
       {isHome && active && <ConsultStrip consult={active} />}
-      {/* 상담 중에는 높이를 고정해서 양옆 내용이 길어져도 강아지와 입력칸이 움직이지 않는다 */}
-      <div className={`grid grid-cols-[minmax(0,1fr)] gap-5 ${isHome ? WIDE_GRID : SIDE_GRID} ${isConsulting ? "lg:h-[440px]" : ""}`}>
+      {/* 상담 중에는 오른쪽 답변이 두 줄을 차지해서, 길어져도 강아지와 입력칸이 움직이지 않는다 */}
+      <div className={`grid grid-cols-[minmax(0,1fr)] gap-5 ${isHome ? WIDE_GRID : SIDE_GRID} ${isConsulting ? "lg:grid-rows-[minmax(440px,max-content)_1fr]" : ""}`}>
         {isHome ? (
           <section aria-label="친구 사진" className="flex items-start justify-center gap-3 empty:hidden md:justify-end xl:empty:block min-[1400px]:gap-6">{friendCard(0)}{friendCard(1)}</section>
         ) : (
@@ -141,7 +149,7 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
             {isConsulting ? (
               <ConsultIntro dog={dog} facts={opened ? dogFacts(opened.pet) : dog && dogFacts({ ...dog, allergies: dog.allergies.map((allergy) => allergy.name) })} needsLogin={needsLogin} path={consultPath(consultId)} titleRef={opened ? undefined : titleRef}
                 question={opened ? opened.question.split("\n").at(-1) : lines.at(-1)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
-                isBusy={consult.isAsking || consult.isSending} onPickTopic={(topic, question) => openConsult(question, topic)} onRestart={() => openConsult()}
+                isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()}
                 onBack={() => router.replace("/community", { scroll: false })} />
             ) : (
               <FindIntro finds={finds} count={feed.items?.length ?? null} hasMore={feed.hasMore} isFailed={feed.isFailed} titleRef={titleRef}
@@ -168,9 +176,8 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
         )}
         {isFinding && <div className="min-w-0 lg:pt-12"><FoundProducts posts={feed.items ?? []} onLeave={feed.leave} /></div>}
         {isConsulting && (
-          <aside aria-label="상담 답변" className="lg:pt-12">
-            {/* 길면 입력칸을 가리지 않고 이 칸 안에서 내려 본다 */}
-            <div className="flex flex-col gap-3.5 lg:max-h-[512px] lg:overflow-y-auto lg:rounded-[22px] lg:[scrollbar-width:thin]">
+          <aside aria-label="상담 답변" className="min-w-0 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:pt-12">
+            <div className="flex flex-col gap-3.5">
               {isNew ? (
                 <ConsultAside consult={consult}>
                   {active && <ConsultCard key={active.consultId} consult={active} onAskEveryone={() => askEveryone(active.consultId)} />}
@@ -181,15 +188,15 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
             </div>
           </aside>
         )}
+        {isConsulting && (
+          <div className="self-start lg:col-span-2 lg:col-start-1 lg:row-start-2">
+            <AskBar key="consult" inputRef={inputRef} label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
+              note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
+              maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
+          </div>
+        )}
       </div>
-      {isConsulting ? (
-        // 오른쪽 답변 칸이 길어도 입력칸과 겹치지 않게 띄운다
-        <div className="lg:pt-[112px]">
-          <AskBar key="consult" label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
-            note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
-            maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
-        </div>
-      ) : (
+      {!isConsulting && (
         <AskBar key="home" photoHref={findPath(finds, true)} label={`${name}에게 말하기`} onSend={hear}
           placeholder={isFinding ? "더 좁혀 볼까요? 예: 우비만 보여줘" : `보고 싶은 사진이나 걱정되는 증상을 ${name}에게 말해 주세요`}
           maxLength={Math.max(0, QUERY_MAX - (isFinding ? finds.join(" ").length + 1 : 0))}

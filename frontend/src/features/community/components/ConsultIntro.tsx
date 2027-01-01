@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { ReactNode, Ref } from "react";
 import type { DogProfile } from "@/entities/pet/types";
-import { withParticle } from "@/lib/particle";
 import { CONSULT_STEPS, consultTopics } from "../consultText";
 import type { ConsultStatus, ConsultTopic } from "../types";
 import { homeTitle, mainButton, softButton } from "./styles";
@@ -20,13 +19,14 @@ type Props = {
   status?: ConsultStatus | null;
   isBusy: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
-  onPickTopic: (topic: ConsultTopic, question: string) => void;
+  onPickTopic: (topic: ConsultTopic) => void;
   onRestart: () => void;
   onBack: () => void;
 };
 
 /** 상담 중일 때 왼쪽: 물은 말과 고를 주제. 수의사가 맡은 뒤에는 주제 대신 진행 단계를 보여 준다. */
 export function ConsultIntro({ dog, facts, needsLogin, path, question, topic, status, isBusy, titleRef, onPickTopic, onRestart, onBack }: Props) {
+  const picked = consultTopics.find((item) => item.topic === topic);
   const title = (children: ReactNode) => <h1 ref={titleRef} tabIndex={-1} className={`${homeTitle} line-clamp-4 wrap-anywhere`}>{children}</h1>;
 
   return (
@@ -41,7 +41,7 @@ export function ConsultIntro({ dog, facts, needsLogin, path, question, topic, st
         <>{title("강아지를 등록하면 AI 건강 상담을 할 수 있어요")}<Link href="/dog-profile" className={mainButton}>강아지 등록하기</Link></>
       ) : (
         <>
-          {title(question ?? <>{dog?.name}, 어디가<br />걱정되세요?</>)}
+          {title(question ?? (picked ? <>{picked.label}, 무엇이<br />궁금하세요?</> : <>{dog?.name}, 어디가<br />걱정되세요?</>))}
           {facts && <p className="text-[15px] break-keep text-foreground-muted">{facts}</p>}
           {status && status !== "sent" ? (
             <ol aria-label="상담 진행" className="flex flex-wrap gap-2 text-[12px] font-bold">
@@ -56,7 +56,7 @@ export function ConsultIntro({ dog, facts, needsLogin, path, question, topic, st
             <div role="group" aria-label="상담 주제" className="flex flex-wrap gap-2">
               {consultTopics.map(({ topic: name, label }) => (
                 <button key={name} type="button" aria-pressed={topic === name} disabled={isBusy} className={softButton}
-                  onClick={() => onPickTopic(name, `${withParticle(label, "이", "가")} 걱정돼요`)}>{label}</button>
+                  onClick={() => onPickTopic(name)}>{label}</button>
               ))}
             </div>
           )}

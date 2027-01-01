@@ -7,16 +7,19 @@ import { useSubmit } from "./useSubmit";
 
 /** 수의사에게 보내기 전까지의 상담 하나. lines는 보호자가 차례로 적은 말이다. */
 export function useConsult(petId: string | undefined, onSent: (consults: Consult[], consultId: string, isShown: boolean) => void) {
+  const [picked, setPicked] = useState<ConsultTopic | null>(null);
   const [asked, setAsked] = useState<ConsultQuestion | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [reply, setReply] = useState<Consult | null>(null);
   const asking = useSubmit();
   const sending = useSubmit();
   const latest = useRef(0);
-  const topic = reply?.topic ?? asked?.topic ?? null;
+  const topic = reply?.topic ?? asked?.topic ?? picked;
 
-  function reset() {
+  /** 비우고 새 질문을 기다린다. 주제를 고르면 다음 질문을 그 주제로 묻는다. */
+  function reset(topicToAsk: ConsultTopic | null = null) {
     latest.current += 1; // 그만둔 질문의 답이 늦게 와도 쓰지 않는다
+    setPicked(topicToAsk);
     setAsked(null);
     setLines([]);
     setReply(null);

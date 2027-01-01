@@ -4,13 +4,13 @@ import type { Consult, ConsultStatus, ConsultTopic } from "./types";
 
 export const QUESTION_MAX = 300;
 
-/** words는 이 주제로 보는 말이다. */
-export const consultTopics: { topic: ConsultTopic; label: string; words: RegExp }[] = [
-  { topic: "vomiting", label: "구토", words: /구토|토를|토해|토했|토하/ },
-  { topic: "diarrhea", label: "설사", words: /설사|묽/ },
-  { topic: "skin", label: "피부", words: /피부|긁|가려|핥/ },
-  { topic: "food", label: "금지 음식", words: /먹었|먹어도|먹여도|줘도|주면|삼켰|삼킨/ },
-  { topic: "vaccination", label: "예방접종", words: /접종|백신/ },
+/** words는 이 주제로 보는 말이고, example은 주제를 고르면 입력칸에 보이는 예시다. */
+export const consultTopics: { topic: ConsultTopic; label: string; words: RegExp; example: string }[] = [
+  { topic: "vomiting", label: "구토", words: /구토|토를|토해|토했|토하/, example: "아침에 노란 물을 토했어요" },
+  { topic: "diarrhea", label: "설사", words: /설사|묽/, example: "어제부터 변이 묽어요" },
+  { topic: "skin", label: "피부", words: /피부|긁|가려|핥/, example: "발을 계속 핥아요" },
+  { topic: "food", label: "금지 음식", words: /먹었|먹어도|먹여도|줘도|주면|삼켰|삼킨/, example: "포도 줘도 돼요?" },
+  { topic: "vaccination", label: "예방접종", words: /접종|백신/, example: "다음 접종은 언제예요?" },
 ];
 
 export const CONSULT_STEPS: { status: ConsultStatus; label: string }[] = [
