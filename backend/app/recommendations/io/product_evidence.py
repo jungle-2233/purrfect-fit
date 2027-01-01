@@ -19,6 +19,18 @@ MAX_DESCRIPTION_CHARS = 1500
 MAX_REVIEW_CHARS = 400
 MAX_REVIEW_EXAMPLES = 3
 
+DETAIL_ACTIONS = """[상품 상세 조회]
+서버 판정과 공개된 근거로 충분하면 바로 답한다. product_detail은 선택을 바꿀 구체적인
+근거가 빠졌을 때만 쓴다. 이미 받은 판정이나 설명을 다시 확인하지 않는다.
+이번 턴에 search_products를 호출하기 전에는 사용할 수 없다. 이전 대화의 ID는 무효다.
+이번 턴의 마지막 조회에서 공개한 recommended와 needs_check의 product_id만 사용한다.
+다른 구매자의 후기 본문이 꼭 필요하면 include_reviews=true로 추가 확인한다.
+close_fit은 가슴둘레 차이가 within_cm 이내인 dog_count마리 중 최다 구매 사이즈(size_label)
+하나의 집계다. 그 사이즈를 산 size_dog_count와 딱 맞음·작음·큼 응답 수를 구분한다.
+최다 구매를 적합 판정으로 간주하지 않는다. 서버 추천 사이즈와 다르면 차이를 밝히고
+같은 사이즈만 참고한다. null이면 발췌로 통계를 추정하지 않는다.
+"""
+
 
 def _fit_summaries(db: Session, pet: PetRead, ids: set[UUID]) -> dict[UUID, dict]:
     if not ids or pet.chest_cm is None:

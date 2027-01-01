@@ -49,6 +49,8 @@ class ItemPicks(BaseModel):
 
 
 class ShoppingAnswer(BaseModel):
+    """최종 답변. 추가 조회나 변화 기록이 필요 없으면 첫 응답에 바로 선택한다."""
+
     model_config = ConfigDict(extra="forbid")
     action: Literal["ask", "reply", "results"] = Field(
         description="상품 결과는 results(질문 포함), 결과 없이 질문은 ask, 설명만 하면 reply.",

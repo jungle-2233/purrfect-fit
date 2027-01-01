@@ -32,7 +32,7 @@ class ShoppingTools:
             min_length=1, max_length=100,
         )] = None,
     ) -> dict:
-        """이번 대화에 반영할 변화와 기존 알레르기 정정을 검증한다."""
+        """새 변화나 기존 알레르기 정정이 있을 때만 호출한다."""
         turn = ctx.deps
         result = await to_thread(self.apply_changes, turn, changes, corrected_allergy)
         if turn.publish_table and turn.has_table_preview:
@@ -42,7 +42,7 @@ class ShoppingTools:
     async def search_products(
         self, ctx: RunContext[ShoppingTurn], request: SearchRequest,
     ) -> dict:
-        """한 품목의 상품 후보와 적합성 판정·재고를 조회한다."""
+        """한 품목의 후보·판정·재고를 조회한다. 현재 table로 충분한 사실 확인에는 쓰지 않는다."""
         turn = ctx.deps
         if turn.awaiting_change_validation:
             return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}
@@ -64,7 +64,7 @@ class ShoppingTools:
     async def product_detail(
         self, ctx: RunContext[ShoppingTurn], product_id: UUID, include_reviews: bool = False,
     ) -> dict:
-        """최근 후보의 상세 조회. include_reviews로 후기 발췌와 유사 가슴둘레 착용 통계를 본다."""
+        """이번 턴 검색 후에만 상세 조회. include_reviews로 타인 후기 발췌와 착용 통계를 본다."""
         turn = ctx.deps
         candidates = _visible_candidates(turn)
         item = next((card for card in candidates if card.product_id == product_id), None)
