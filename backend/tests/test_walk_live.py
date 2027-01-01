@@ -306,8 +306,9 @@ def test_dog_of_absent_owner_is_in_the_same_place_for_everyone(host, guest, walk
 
 def test_ball_and_rope_are_shown_to_everyone(host, guest, walk_id):
     with inside(host, walk_id) as one, inside(guest, walk_id) as two:
-        two.send_json({"type": "tug"})  # 아직 자리를 모른다
-        assert two.receive_json() == {"type": "refused", "reason": "no_tug"}
+        for toy in ({"type": "tug"}, {"type": "throw", "yaw": 1}):  # 아직 자리를 모른다
+            two.send_json(toy)
+            assert two.receive_json() == {"type": "refused", "reason": "no_spot"}
         one.send_json(STEP)
         one.send_json({"type": "throw", "yaw": 1})
         kinds = [[socket.receive_json() for _ in range(2)] for socket in (one, two)]

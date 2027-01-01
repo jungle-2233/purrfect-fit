@@ -274,6 +274,9 @@ def _pass_on(room: Room, visitor: Visitor, said: Step | Say | Wear | Throw | Tug
         room.tell_others(me, {"type": "move", "memberId": str(me), **visitor.step})
         return
     if isinstance(said, Throw | Tug):
+        if me not in room.director.online:  # 막 들어와서 강아지가 어디 있는지 아직 모른다
+            visitor.tell({"type": "refused", "reason": "no_spot"})
+            return
         now = monotonic()
         if isinstance(said, Throw):
             play = room.director.throw(me, said.yaw, now, room.members)

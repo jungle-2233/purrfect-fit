@@ -215,7 +215,7 @@ yeooonee가 2026-12-31에 정했습니다. 모두 로그인이 필요하고, `pe
 | 서버 | `play` | `id`, `kind`, `dogs`, `x`, `z`, `yaw`, `hand`, `ago` | 놀이가 시작됨. 아래 "강아지끼리 노는 놀이" |
 | 서버 | `stroll` | `memberId`, `x`, `z`, `act` | 보호자가 없는 강아지가 이 자리로 감. `act`는 거기서 할 몸짓(`nose`, `yawn`, `shake`, `scratch`)이고 없으면 `null` |
 | 서버 | `said` | `memberId`, `text` | 채팅. 보낸 사람에게도 보냄 |
-| 서버 | `refused` | `reason` | 못 해 준 일. `too_fast`는 채팅을 너무 빨리 보냄, `no_throw`는 이미 던진 공이 있음, `no_tug`는 줄을 같이 당길 강아지가 곁에 없음 |
+| 서버 | `refused` | `reason` | 못 해 준 일. `too_fast`는 채팅을 너무 빨리 보냄, `no_spot`은 막 들어와서 강아지의 자리를 아직 모름, `no_throw`는 이미 던진 공이 있음, `no_tug`는 줄을 같이 당길 강아지가 곁에 없음 |
 
 `outfit`은 `{ productId, color, sizeLabel }`입니다. `color`는 색을 고르지 않는 상품이면 `null`, `sizeLabel`은 입어 본 사이즈입니다.
 
