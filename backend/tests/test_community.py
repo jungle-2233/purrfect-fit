@@ -273,6 +273,8 @@ def test_similar_dogs_share_breed_or_weight_range(db, kong):
     }
     similar = [post["content"] for post in kong.feed(who="similar", **pet)]
     assert similar == ["견종만", "몸무게만", "둘 다"]
+    first = [post["content"] for post in kong.feed(sort="similar", **pet)]
+    assert first == ["견종만", "몸무게만", "둘 다", "우리 아이", "다름"]
 
     page = kong.client.get(URL, params={"limit": 3}).json()
     assert (len(page["posts"]), page["hasMore"]) == (3, True)
@@ -290,7 +292,9 @@ def test_mixed_dogs_are_not_the_same_breed(db):
 def test_filters_need_login_and_pet(kong):
     for who in ("similar", "saved"):
         assert TestClient(app).get(URL, params={"who": who}).status_code == 401
-    assert kong.client.get(URL, params={"who": "similar"}).status_code == 422
+    assert TestClient(app).get(URL, params={"sort": "similar"}).status_code == 401
+    for name in ("who", "sort"):
+        assert kong.client.get(URL, params={name: "similar"}).status_code == 422
     for wrong in ({"who": "x"}, {"sort": "x"}, {"query": "a\x00"}, {"query": "가" * 101}):
         assert kong.client.get(URL, params=wrong).status_code == 422
 

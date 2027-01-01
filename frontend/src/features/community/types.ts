@@ -24,7 +24,7 @@ export type PhotoPost = {
 };
 
 /** 주문한 상품 하나. 백엔드 orders의 PurchaseRead에서 쓰는 칸만 적었다. status는 배송 상태이고 delivered(배송 완료)만 글에 태그할 수 있다. */
-export type Purchase = { orderItemId: string; status: string; name: string; imageUrl: string };
+export type Purchase = { orderItemId: string; productId: string; status: string; name: string; imageUrl: string };
 
 /** 올릴 글. 사진은 줄인 사진의 data URL이다. */
 export type PostDraft = { photos: string[]; content: string; hashtags: string[]; purchase: Purchase | null };
@@ -33,8 +33,10 @@ export type Reaction = "like" | "save";
 
 /** 피드에서 고른 조건 */
 export type FeedView = {
+  /** similar: 견종이 같거나 몸무게가 비슷한 친구의 글만. 강아지가 있어야 한다. */
   who: "all" | "similar" | "saved";
-  sort: "latest" | "popular";
+  /** similar: 비슷한 친구의 글을 먼저, 그 안에서 최신순. 강아지가 있어야 한다. */
+  sort: "latest" | "popular" | "similar";
   /** 찾는 말. 비어 있으면 모두 보여 준다. */
   query: string;
 };
