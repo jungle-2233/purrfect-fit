@@ -35,11 +35,20 @@ def validate_service_pricing(service: PlaceService) -> ServicePricing:
 
 def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) -> QuoteRead:
     """남의 강아지이거나 예약을 받지 않는 서비스면 404다. 빈자리는 확인하지 않는다."""
+    _, _, quote = get_quote_context(db, user_id, place_id, data)
+    return quote
+
+
+def get_quote_context(
+    db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest
+) -> tuple[Place, PlaceService, QuoteRead]:
+    """견적과 그 계산에 사용한 업체·서비스 설정을 함께 돌려준다."""
     place, service = booking_service(db, db.get(Place, place_id), data.service_id)
     pet = pets_service.get_pet(db, user_id, data.pet_id)
-    return calculate(validate_service_pricing(service), pet, data).model_copy(
+    quote = calculate(validate_service_pricing(service), pet, data).model_copy(
         update={"booking_mode": place.booking_mode}
     )
+    return place, service, quote
 
 
 def calculate(pricing: ServicePricing, pet: PetRead, data: QuoteRequest) -> QuoteRead:

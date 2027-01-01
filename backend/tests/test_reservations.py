@@ -3,18 +3,22 @@ from datetime import datetime, time, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.auth.security import create_access_token
 from app.notifications.models import Notification
 from app.notifications.service import create_notification
+from app.pets.models import Pet
 from app.pets.service import KST
 from app.places.models import Place, PlaceService, ServiceAvailability
+from app.places.schemas import QuoteRequest
 from app.reservations import expiry
 from app.reservations.expiry import expire_pending
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
 from app.reservations.schemas import ReservationRead
+from app.reservations.service import check_booking_conditions
 from app.seller.models import SellerStore
 from app.users.models import AuthSession, User
 
@@ -103,6 +107,54 @@ def setup_request(client, db, kind, mode):
         "checkInTime": "15:00",
         "checkOutTime": "12:00",
     }
+
+
+@pytest.mark.parametrize(("kind", "price"), [("grooming", 45000), ("hotel", 80000)])
+def test_condition_check_uses_quote_total_without_writing(client, db, kind, price):
+    body = setup_request(client, db, kind, "auto")
+    fields = ("petId", "serviceId", "startAt", "checkInDate", "checkOutDate")
+    data = QuoteRequest.model_validate({key: body[key] for key in fields if key in body})
+    pet = db.get(Pet, data.pet_id)
+    place_id = UUID(body["placeId"])
+    quote = check_booking_conditions(db, pet.user_id, place_id, data, max_budget=price)
+    assert quote.model_dump(by_alias=True, mode="json") == body["reviewedQuote"]
+
+    with pytest.raises(HTTPException, match="예산") as over_budget:
+        check_booking_conditions(db, pet.user_id, place_id, data, max_budget=price - 1)
+    assert over_budget.value.status_code == 409
+    assert db.scalar(select(func.count()).select_from(Reservation)) == 0
+    assert db.scalar(select(func.count()).select_from(Notification)) == 0
+
+
+def test_condition_check_keeps_weight_and_availability_reasons(client, db):
+    body = setup_request(client, db, "grooming", "auto")
+    data = QuoteRequest.model_validate(
+        {key: body[key] for key in ("petId", "serviceId", "startAt")}
+    )
+    pet = db.get(Pet, data.pet_id)
+    place_id = UUID(body["placeId"])
+    service = db.get(PlaceService, data.service_id)
+    service.weight_pricing = [{"maxKg": 5, "price": 45000, "durationMinutes": 90}]
+    for weight, reason in [(None, "weight_unknown"), (6, "weight_not_accepted")]:
+        pet.weight_kg = weight
+        db.flush()
+        quote = check_booking_conditions(db, pet.user_id, place_id, data)
+        assert quote.estimated_price is None
+        assert quote.unavailable_reason == reason
+
+    pet.weight_kg = 5
+    closed = data.model_copy(update={"start_at": data.start_at.replace(hour=20)})
+    with pytest.raises(HTTPException, match="영업시간"):
+        check_booking_conditions(db, pet.user_id, place_id, closed)
+
+    response = client.post("/api/reservations", json=body)
+    assert response.status_code == 201, response.text
+    with pytest.raises(HTTPException, match="다른 예약"):
+        check_booking_conditions(db, pet.user_id, place_id, data)
+    second = client.post("/api/pets", json={"name": "두부", "weightKg": 4}).json()
+    other_pet_data = data.model_copy(update={"pet_id": UUID(second["petId"])})
+    with pytest.raises(HTTPException, match="남은 자리"):
+        check_booking_conditions(db, pet.user_id, place_id, other_pet_data)
 
 
 @pytest.mark.parametrize(
