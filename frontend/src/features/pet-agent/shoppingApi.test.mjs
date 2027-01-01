@@ -67,6 +67,24 @@ test("확인한 변화와 품목별 후보 수를 전달하고 잘못된 결과�
   assert.deepEqual(progress, events);
 });
 
+test("준비 안내와 조회된 표는 최종 답변이 오기 전에 전달한다", async (t) => {
+  let writer;
+  const body = new ReadableStream({ start(controller) { writer = controller; } });
+  t.mock.method(globalThis, "fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+  const updates = [];
+  const pending = send(event => updates.push(event));
+  const intro = { kind: "guidance", text: "물과 사료를 챙기세요." };
+  const preview = { kind: "tablePreview", petId: "p", sessionId: "s", table: [
+    { key: "request:1", label: "물그릇", cards: [], selectedIds: [], quantity: 1 },
+  ] };
+  writer.enqueue(new TextEncoder().encode(frame(intro) + frame(preview)));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(updates, [intro, preview]);
+  writer.enqueue(new TextEncoder().encode(frame({ kind: "final", answer: { reply: "완료" } })));
+  writer.close();
+  assert.equal((await pending).reply, "완료");
+});
+
 test("충돌 상태를 보존하고 끊긴 스트림을 재전송하지 않는다", async (t) => {
   const responses = [frame({ kind: "error", status: 409, detail: "충돌" }), frame({ kind: "catalogChecked" })];
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(responses.shift(), {

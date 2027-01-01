@@ -121,6 +121,14 @@ def test_dog_whose_owner_leaves_goes_back_to_playing_by_itself():
     assert any(B in dogs for _, _, dogs in run(director, [A, B], 4, 20))
 
 
+def test_dog_that_left_the_walk_is_forgotten():
+    director = field({A: (0, 0), B: (1, 1)})
+    director.go(B)
+    assert [stroll.dog for stroll in director.strolls()] == [B]
+    director.tick(1, [A])
+    assert director.strolls() == []
+
+
 def test_every_dog_without_an_owner_is_in_one_place_and_stays_around_there():
     for seed in range(10):
         director = field({A: (0, 0), B: (20, 0)}, seed)

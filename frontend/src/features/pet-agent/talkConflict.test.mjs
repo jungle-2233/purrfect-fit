@@ -30,6 +30,31 @@ const { readSelections, rememberChatSession, forgetChatSession } = await import(
 const { useShoppingTurn: openTalk } = await import("./hooks/useShoppingTurn.ts");
 const { getTalk, markSending, resetTalk, showTurnProgress, startRequest, stopTurn } = await import("./talkStore.ts");
 
+test("중간 표는 같은 아이와 대화에서만 열람하고 중단하면 원래 선택으로 돌아간다", async () => {
+  const { enterTalk } = await import("./talkStore.ts");
+  const leave = enterTalk();
+  const panel = { sessionId: "s", table: [{ key: "old", selectedIds: ["a"] }] };
+  resetTalk({ petId: "p", sessionId: "s", panel });
+  const signal = startRequest();
+  markSending("여행 준비");
+  const event = { kind: "tablePreview", petId: "p", sessionId: "s", table: [{ key: "new" }] };
+  showTurnProgress(signal, { ...event, petId: "other" });
+  showTurnProgress(signal, { ...event, sessionId: "other" });
+  assert.equal(getTalk().turn.preview, undefined);
+  showTurnProgress(signal, { kind: "guidance", text: "물을 챙기세요." });
+  showTurnProgress(signal, event);
+  assert.equal(getTalk().turn.guidance, "물을 챙기세요.");
+  assert.deepEqual(getTalk().turn.preview.table, event.table);
+  assert.deepEqual(getTalk().turn.progress, []);
+  assert.equal(getTalk().panel, panel);
+  stopTurn();
+  showTurnProgress(signal, event);
+  assert.equal(getTalk().turn, null);
+  assert.equal(getTalk().panel, panel);
+  leave();
+  resetTalk();
+});
+
 test("재검색은 같은 품목의 수만 갱신하고 다른 품목은 유지한다", () => {
   resetTalk();
   const signal = startRequest();
@@ -102,6 +127,37 @@ test.beforeEach(() => {
   resetTalk();
   globalThis.sent = [];
   globalThis.latest = latest;
+});
+
+test("재검색 표는 교체하고 선택은 최종 응답에서만 허용하며 연결 실패 시 복구한다", async () => {
+  const page = screen();
+  await settle();
+  const preview = (productId) => ({
+    kind: "tablePreview", petId: "p1", sessionId: "s1",
+    table: [{ key: "request:1", selectedIds: [], cards: [{ productId, bucket: "recommended" }] }],
+  });
+  const first = page.render().send("물병");
+  const update = globalThis.sent[0].args[5];
+  update(preview("a"));
+  assert.equal(page.render().panel.result.recommended[0].productId, "a");
+  update(preview("b"));
+  assert.deepEqual(page.render().panel.result.recommended.map(item => item.productId), ["b"]);
+  assert.equal(getTalk().sessionId, undefined);
+  globalThis.sent[0].resolve({ ...preview("c"), status: "evaluated", reply: "완료", conditions: [] });
+  await first;
+  const pick = { key: "request:1", productId: "c", isPicked: true };
+  page.render().select(pick);
+  const previous = getTalk().panel;
+  assert.deepEqual(previous.table[0].selectedIds, ["c"]);
+  const next = page.render().send("다른 물병");
+  globalThis.sent[1].args[5](preview("d"));
+  page.render().select({ ...pick, isPicked: false });
+  assert.equal(getTalk().panel, previous);
+  globalThis.sent[1].reject(new TypeError("연결 종료"));
+  await next;
+  assert.equal(page.render().panel, previous);
+  assert.equal(getTalk().turn.status, "failed");
+  page.leave();
 });
 
 test("늦은 교체안 재조회는 새 턴의 가격과 승인 상태를 덮지 않는다", async () => {

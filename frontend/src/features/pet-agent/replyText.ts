@@ -6,7 +6,7 @@ export interface ReplyItem {
 // 백엔드 answer_validation.py의 ReplyItem이 만드는 줄. 이 형식이 아닌 글은 모두 그대로 보여 준다.
 const ITEM_LINE = /^(비교|제외)\s*\|\s*(.+?)\s*\|\s*(.+)$/;
 
-/** 답변을 글과 상품별 항목으로 나누고, 글에서 굵게 보여 줄 한 문장을 고른다. 질문이 있으면 마지막 질문, 없으면 첫 문장이다. */
+/** 답변을 글과 상품별 항목으로 나누고, 마지막 질문 또는 본문 첫 문장을 강조한다. */
 export function splitReply(reply: string) {
   const compared: ReplyItem[] = [];
   const passed: ReplyItem[] = [];
@@ -18,7 +18,10 @@ export function splitReply(reply: string) {
   }
   const sentences = paragraphs.flat();
   const question = sentences.findLastIndex((sentence) => sentence.endsWith("?"));
-  const keyIndex = Math.max(question, 0);
+  // 서버가 최종 답변 앞에 붙인 품목 안내는 유지하되, 안내만 있을 때만 강조한다.
+  const hasGuidance = paragraphs.length > 1 && sentences[0].startsWith("먼저 살펴볼 품목: ");
+  const firstBodyIndex = hasGuidance ? paragraphs[0].length : 0;
+  const keyIndex = question >= 0 ? question : firstBodyIndex;
 
   let index = 0;
   const text = paragraphs.flatMap((paragraph) => {

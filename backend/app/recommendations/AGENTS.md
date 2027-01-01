@@ -49,6 +49,8 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 - `io/model_input/instructions.py`의 `SHOPPING_POLICY`는 역할·안전·공통 판단 순서, `REPLY_STYLE`은 말투, `CARD_GUIDANCE`는 답변 배치와 카드 중복 방지를 맡는다. `io/model_input/tools.py`의 `TURN_ACTIONS`는 도구 간 호출 순서와 공통 응답 규칙을 맡는다.
 - 기능별 판단은 `policies/`의 각 기능 폴더 안 `instructions.py`에 둔다. 예를 들어 알레르기 정정은 `pet_changes/`, 별도 구매 제외는 `search_conditions/`, 추천 대상 선택은 `recommendation_selection/`에 둔다. 상품 판정의 의미는 `policies/product_suitability.py`, 개인 후기는 `basket.py`, 상품 상세와 유사 체형 통계는 `io/product_evidence.py`에서 관리한다.
 - `shopping_capabilities()`는 담당 모듈의 지침을 등록한다. `build_shopper()`에서 표현을 바꿔도 판단 기준을 유지한다. 예전에는 `REPLY_STYLE`을 빼면 치수만으로 보온성을 추정하지 않는 규칙도 빠졌다. `tests/test_situation_eval.py`에서 실제 모델 요청의 `instruction_parts`를 비교해 판단 누락과 중복을 확인한다.
+- 준비물 선정과 품목별 조회는 `SEARCH_ACTIONS`에서 다룬다. `MAX_TURN_TOOLS`는 변화 기록과 추가 확인에도 쓰는 전체 한도다. `TABLE_GUIDANCE`는 이번 턴의 `item_key`와 다음 턴의 `table_summary` 키를 구별한다. 검색 결과가 0건인 독립 품목도 저장된 키로 이어간다.
+- `io/search_result.py`의 `publish_search_guidance()`와 `publish_table_preview()`가 실제 검색 진행 상황을 알린다. `CARD_GUIDANCE`는 먼저 안내한 품목의 반복을 줄인다. 미리보기는 읽기 전용이며 최종 추천과 사용자 선택을 결정하지 않는다.
 - 첫 응답에서 바로 답하는 경우도 `final_result` 호출이다. `TURN_ACTIONS`와 모델에 노출되는 도구 설명을 함께 점검한다. 이번 턴의 `table`로 답할 수 있는 가격·후기 질문에 이전 턴의 ID로 `product_detail`을 요청하면 거절되고 모델을 한 번 더 호출하게 된다. 새 추천·재고 확인이나 실제 변화 반영은 생략하지 않는다.
 - `needs_check`는 확인이 필요하다는 판정이다. `check`에 적힌 행동을 화면에서 수행할 수 있다고 추측하지 않는다. 예를 들어 `no_ingredients`일 때 포장지나 판매자에게 원료를 확인하도록 안내하되 카드에 전체 원료표가 있다고 말하지 않는다.
 

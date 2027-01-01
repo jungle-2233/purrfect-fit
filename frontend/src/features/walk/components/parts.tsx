@@ -1,9 +1,14 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 export const mainButton = "inline-flex min-h-[52px] items-center justify-center rounded-full bg-brand px-6 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60";
 export const subButton = "inline-flex min-h-[52px] items-center justify-center rounded-full bg-surface px-6 text-[15px] font-bold text-brand transition hover:bg-white";
 /** 휴대폰에서는 버튼을 한 줄에 꽉 채운다. */
 export const buttonRow = "flex gap-2.5 [&>:first-child]:max-lg:flex-1";
+
+/** 들판의 버튼을 마우스로 눌렀으면 초점을 거둔다. 그래야 이어서 치는 엔터가 그 버튼이 아니라 채팅을 연다. */
+export function letGo({ currentTarget, detail }: MouseEvent<HTMLButtonElement>) {
+  if (detail) currentTarget.blur();
+}
 
 /** 왼쪽: 강아지가 하는 말 */
 export function Intro({ title, children }: { title: string; children?: ReactNode }) {

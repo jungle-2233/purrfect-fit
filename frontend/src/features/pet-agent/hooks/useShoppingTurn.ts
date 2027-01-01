@@ -228,11 +228,14 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
   const previousMessages = turn?.status === "answered" || turn?.status === "restored"
     ? conversation.messages.slice(0, -2)
     : conversation.messages;
+  const preview = turn?.status === "sending" ? turn.preview : undefined;
   return {
     petId,
     sessionId,
     turn,
-    panel,
+    panel: preview ? restoredPanel({
+      ...preview, messages: [], activeConditions: conversation.activeConditions, measurements: talk.measurements,
+    }) : panel,
     selectionNotice: isMine ? talk.selectionNotice : null,
     panelText,
     hideResults,

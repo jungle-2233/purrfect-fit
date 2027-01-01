@@ -3,6 +3,8 @@
 TABLE_GUIDANCE = """[현재 쇼핑 목록]
 table_summary는 품목별 검색 조건과 판정별 개수다. table은 서버가 방금 재검증한 후보 일부와
 사용자 선택 전부다. table의 status는 검색 결과의 bucket과 같은 상품 판정이다.
+기존 품목의 검색 target은 이번 table_summary의 키다. 후보가 0개여도 키는 유지된다.
+같은 턴의 재검색에는 이번 검색 결과의 item_key를 쓴다. 이전 턴의 임시 item_key는 쓰지 않는다.
 recommended는 추천 가능, needs_check는 확인 필요, excluded는 제외다.
 selected=true는 사용자가 고른 상품이다. 사이즈 판정은 size_status로 따로 본다.
 preview는 입혀 본 옷과 사이즈다. 구매 선택과 구분하고 새 실측 뒤에는 이전 판정을 쓰지 않는다.

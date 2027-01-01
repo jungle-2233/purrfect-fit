@@ -2,12 +2,12 @@ import { useContext } from "react";
 import { toMemberDog } from "@/entities/pet/memberDog";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
 import { categoryName, type PurchaseProduct } from "@/entities/product/api";
+import { lastVerdict } from "@/entities/product/askVerdict";
 import { useSizeVerdict, type SizeVerdictState } from "@/entities/product/useSizeVerdict";
 import { useSnackVerdicts } from "@/entities/product/useSnackVerdicts";
 import { useProductReviews } from "@/entities/review/useProductReviews";
 import { PageProfile } from "../pageProfile";
 import { conversationSizeConclusion, defaultSizeId, legPoint, reviewPoint, sizeConclusion, sizeInUse, snackConclusion, summaryPoints, type Conclusion, type ConversationFitting } from "../productConclusion";
-import { lastVerdict } from "../try-on/verdicts";
 
 // 간식 판정 API가 받는 분류
 const EDIBLE = ["food", "snack", "health"].map(categoryName);

@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { ShoppingReadOnly } from "../shoppingReadOnly";
 import { AssetImage } from "@/components/AssetImage";
 import { HeartIcon } from "@/components/HeartIcon";
 import { won } from "@/entities/cart/cart";
@@ -30,6 +32,7 @@ interface BagRowProps {
 /** 고른 상품 한 칸: 누르면 고르면서 입혀 보고, 하트로 찜하고, 이름 옆 >로 자세히 본다. */
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, judged, measurements, children }: BagRowProps) {
   const { liked, toggle: toggleWish } = useWishlist(item.productId);
+  const readOnly = useContext(ShoppingReadOnly);
   const sizeId = item.size.recommendedSizeId;
   const summary = cardSummary(item, needsCheck, fitting);
   const excluded = stockVerdict === "excluded";
@@ -49,7 +52,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
     <li data-product-id={item.productId} className={`relative isolate flex flex-col gap-3 rounded-[22px] bg-white p-3 transition ${isPressed ? "ring-[3px] ring-brand ring-inset" : ""} ${press && !isPressed ? "hover:bg-white/70" : ""}`}>
       {/* 카드 전체가 버튼이다. 안의 다른 버튼은 z-10으로 이 위에 올린다. */}
       {press && (
-        <button type="button" aria-pressed={isPressed} aria-label={`${item.name} ${pick ? "고르기" : "미리 보기"}${preview?.label ? `, ${preview.label}` : ""}`} onClick={press}
+        <button type="button" disabled={readOnly} aria-pressed={isPressed} aria-label={`${item.name} ${pick ? "고르기" : "미리 보기"}${preview?.label ? `, ${preview.label}` : ""}`} onClick={press}
           className="absolute inset-0 rounded-[22px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
       )}
       <div className="flex items-center gap-3">
@@ -87,19 +90,19 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
             <div role="group" aria-label={`${item.name} 색상`} className="relative z-10 flex flex-wrap gap-2 self-start">
               {variant.choices.map(({ name, hex, status }) => (
                 <button key={name} type="button" aria-label={status ? `${name} ${status}` : name} title={status ? `${name} · ${status}` : name}
-                  aria-pressed={name === variant.color} disabled={!!status && name !== variant.color}
+                  aria-pressed={name === variant.color} disabled={readOnly || (!!status && name !== variant.color)}
                   onClick={() => variant.choose(name)} style={{ backgroundColor: hex }}
                   className={`size-7 rounded-full border border-black/10 disabled:cursor-not-allowed disabled:opacity-30 ${name === variant.color ? "ring-2 ring-brand ring-offset-2" : ""}`} />
               ))}
             </div>
           )}
         </div>
-        <button type="button" aria-pressed={liked} aria-label={`${item.name} 찜하기`} onClick={toggleWish}
+        <button type="button" disabled={readOnly} aria-pressed={liked} aria-label={`${item.name} 찜하기`} onClick={toggleWish}
           className="relative z-10 -my-1.5 -mr-1.5 grid size-11 shrink-0 place-items-center self-start rounded-full hover:bg-brand-soft">
           <HeartIcon filled={liked} />
         </button>
       </div>
-      {children && <div className="relative z-10">{children}</div>}
+      {children && <div inert={readOnly} className="relative z-10">{children}</div>}
     </li>
   );
 }

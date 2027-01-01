@@ -1,8 +1,17 @@
 // 실행: node --test src/features/pet-agent/clothFit.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { noteFit, pickSize, startSize } from "./clothFit.ts";
+
+const src = new URL("../../", import.meta.url);
+registerHooks({
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL(`${name.slice(2)}.ts`, src).href, context);
+    return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
+  },
+});
+const { noteFit, pickSize, startSize } = await import("./clothFit.ts");
 
 const item = (name) =>
   JSON.parse(readFileSync(new URL(`../../../public/dress-test/likalika-${name}/item.json`, import.meta.url)));

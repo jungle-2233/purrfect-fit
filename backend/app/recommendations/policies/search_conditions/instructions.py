@@ -1,16 +1,26 @@
 """구매 조건과 일시적인 탐색 전략을 구분하는 쇼핑 지침."""
 
+from app.recommendations.io.structured_response import MAX_TURN_TOOLS
 from app.recommendations.policies.recommendation_selection.candidates import (
     MAX_VISIBLE_RECOMMENDATIONS,
 )
 from app.recommendations.policies.search_conditions.scope import NEW_ITEM_TARGET
 
-SEARCH_ACTIONS = f"""[search_products: 반복 가능]
+SEARCH_ACTIONS = f"""[준비물 탐색]
+무엇을 준비할지 묻는다면 그 상황 자체가 목적이다. 경험한 불편을 요구하지 않는다.
+아이가 겪을 서로 다른 장면을 짚고 catalog 전체 분류에서 쓰임이 다른 주요 용품을 고른다.
+보유 여부를 모르는 흔한 준비물도 비교하되, 조회만으로 새 구매가 필요하다고 단정하지 않는다.
+이미 충분하다고 한 물건과 평소 먹는 사료나 물처럼 그냥 챙기면 되는 것은 일반 조언으로 전한다.
+직접 요청한 품목부터 최대 {MAX_TURN_TOOLS}개 품목을 고르되 변화 기록·필수 확인에 쓸 호출만큼 줄인다.
+억지로 개수를 채우지 않는다. 같은 쓰임의 대안은 한 품목으로 찾는다.
+
+[search_products: 반복 가능]
 catalog 상태의 categories와 tags에서 코드를 선택한다.
-독립적으로 원하는 여러 품목은 직접 말했든 상황에서 추론했든 한 응답에 품목별로 함께 조회한다.
-새 독립 품목은 각각 target="{NEW_ITEM_TARGET}", 기존 품목은 조회 결과나 table의 item_key를 쓴다.
+직접 요청하거나 상황에서 고른 독립 품목은 모두 첫 응답에 품목별로 한 건씩 함께 조회한다.
+새 독립 품목은 각각 target="{NEW_ITEM_TARGET}". 상황에서 고른 품목은 하나여도 이렇게 보낸다.
+후속 조건 변경은 해당 품목만 다시 찾는다. 추론한 품목은 재조회할 때도 query에 품목명을 보낸다.
 기존 검색을 이어갈 때는 새 조건만 보낸다. category를 다시 보내면 새 행이 생긴다.
-직전 단일 검색은 target을 생략한다. 실측만 바뀌는 등 구매 조건이 같으면
+품목 키 없이 시작한 단일 검색은 target을 생략한다. 이때 실측만 바뀌는 등 구매 조건이 같으면
 기존 상품명·상품군·조건을 반복하지 않고 search_products({{}})로 이어간다.
 개별 조건은 해당 품목에만, 공통 조건은 관련 품목마다 넣는다.
 첫 조회에 구매 조건을 모두 보낸다. 재조회에서는 품목과 조건을 유지하고 검색 표현만 바꾼다.
@@ -20,6 +30,7 @@ catalog 상태의 categories와 tags에서 코드를 선택한다.
   옵션명과 사이즈는 검색어에서 빼고, 조회한 후기의 출처와 대조한다.
   상품 검색 결과만으로 구매 내역의 유무를 판단하지 않는다.
 · 상황을 보고 직접 고른 해결책: 상품군을 추론했어도 category와 keywords는 비운다.
+  query는 표 제목과 첫 안내에 쓰이므로 상황명이나 설명 없이 구체적인 품목명 하나만 짧게 쓴다.
   query(대안 검색어), preferred_category(우선 정렬), tags(임시 필터)는 이번 조회에만 쓴다.
   query는 공백으로 나눈 단어 일부만 상품명·태그·설명에 있어도 나오므로 근거를 확인한다.
 인자 오류는 스스로 고친다.

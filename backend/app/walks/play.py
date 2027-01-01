@@ -141,6 +141,7 @@ class Director:
                 rest = LONG_REST if is_calm else REST
                 self._rest_until[dog] = now + self.random.uniform(*rest)
                 self._stroll_at.pop(dog, None)
+        self._forget_strangers(members)
         if not self.online:
             return []
         started = []
@@ -220,6 +221,15 @@ class Director:
         if not mates:
             return None
         return self._start("tug", [dog, mates[0]], self.online[dog].spot, now)
+
+    def _forget_strangers(self, members: Collection[UUID]) -> None:
+        """참가를 취소한 강아지의 자리를 치운다. 안 그러면 늦게 들어온 사람에게 계속 알린다."""
+        gone = [dog for dog in self._spots if dog not in members and dog not in self.online]
+        for dog in gone:
+            if self._find(dog):
+                continue  # 하던 놀이는 마친다. 화면도 끝까지 그린다
+            for known in (self._spots, self._homes, self._stroll_at, self._rest_until, self._last):
+                known.pop(dog, None)
 
     def _has_online(self, play: Play) -> bool:
         return any(dog in self.online for dog in play.dogs)

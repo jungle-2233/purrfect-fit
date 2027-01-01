@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { fetchProductClothes } from "@/components/dog-3d/productClothes";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
+import { askVerdict, lastVerdict } from "@/entities/product/askVerdict";
 import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 import {
   pickWornOption,
@@ -9,11 +11,9 @@ import {
   wearLinkedProduct,
   wearProduct,
 } from "@/entities/product/wornProduct";
-import { fetchProductClothes } from "./api";
 import type { ShoppingRow } from "../types";
 import { fittingText, sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
-import { askVerdict, lastVerdict } from "./verdicts";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
 const MAKING = "이 옷을 3D로 만드는 중이에요. 잠시 뒤에 다시 눌러 주세요";

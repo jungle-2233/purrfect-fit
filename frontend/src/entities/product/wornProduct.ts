@@ -48,9 +48,9 @@ function save(next: WornProduct | null) {
   window.dispatchEvent(new Event(CHANGE));
 }
 
-/** 강아지에게 입힐 상품을 바꾼다. 색상과 사이즈는 새로 고른다. null이면 벗긴다. */
-export function wearProduct(productId: string | null) {
-  save(productId === null ? null : { productId, color: null, sizeLabel: null });
+/** 강아지에게 입힐 상품을 바꾼다. 색상과 사이즈를 정하지 않으면 새로 고른다. null이면 벗긴다. */
+export function wearProduct(productId: string | null, { color, sizeLabel }: Pick<WornProduct, "color" | "sizeLabel"> = { color: null, sizeLabel: null }) {
+  save(productId === null ? null : { productId, color, sizeLabel });
 }
 
 /** 입고 있는 상품의 색상이나 사이즈를 바꾼다. */
@@ -67,6 +67,11 @@ export function wearLinkedProduct() {
   url.searchParams.delete(LINK_PARAM);
   window.history.replaceState(null, "", url);
   wearProduct(productId);
+}
+
+/** 입혀 보고 있는 상품과 직접 고른 색상, 사이즈. 바뀌기 전에는 늘 같은 객체를 준다. 없으면 null */
+export function useWorn(): WornProduct | null {
+  return useSyncExternalStore(subscribe, readWorn, () => null);
 }
 
 /** 입고 있는 상품에서 직접 고른 색상과 사이즈. 고르지 않은 것은 null */

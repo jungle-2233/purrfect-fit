@@ -23,6 +23,7 @@ def test_shopper_keeps_judgment_instructions_when_presentation_is_disabled():
     judgments = instructions(no_presentation)
     assert judgments == [(key, text) for key, text in service if key != "capability:presentation"]
     for subject, owner in (
+        ("준비물", "product_search"),
         ("보온성", "product_suitability"),
         ("own_size_experience", "wear_experience"),
         ("table_summary", "shopping_table"),
@@ -81,6 +82,7 @@ def test_variants_keep_the_service_contract_when_wording_changes():
     for guidance in (ALLERGY_ACTIONS, BUDGET_ACTIONS, MEASUREMENT_ACTIONS, SEARCH_ACTIONS):
         assert service.count(guidance.strip()) == 1
     assert f"전체 도구 합계 {MAX_TURN_TOOLS}회" in service
+    assert f"최대 {MAX_TURN_TOOLS}개 품목" in SEARCH_ACTIONS
     assert f"선택지만 최대 {MAX_QUICK_REPLIES}개" in service
     assert f"각 {MAX_QUICK_REPLY_LENGTH}자" in service
     assert service.count(REPLY_STYLE.strip()) == service.count(CARD_GUIDANCE.strip()) == 1

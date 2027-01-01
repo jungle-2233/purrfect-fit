@@ -55,7 +55,7 @@ from app.recommendations.io.product_evidence import (
     _review_excerpts,
     _search_evidence,
 )
-from app.recommendations.io.search_result import publish_search
+from app.recommendations.io.search_result import publish_search, publish_table_preview
 from app.recommendations.io.structured_response import MAX_TURN_TOOLS, ShoppingAnswer
 from app.recommendations.io.tool_definitions import ShoppingTools
 from app.recommendations.policies.pet_changes.application import (
@@ -334,6 +334,8 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
 
     plan.required_ingredients = search.state.scope.required_ingredients.copy()
     search.requirements = request.requirements()
+    if not turn.stock and request.target == NEW_ITEM_TARGET:
+        search.state.scope.item_label = scope.query or plan.exploration_query or None
     return await _observe_search(turn, search, plan)
 
 
@@ -506,12 +508,16 @@ async def run_shopping_turn(
                       if row.key in journey.searches},
         asked_measurement=asked_measurement,
         on_progress=on_progress,
+        publish_table=(lambda current: publish_table_preview(current, journey, table))
+        if on_progress and not stock else None,
         preview=payload.preview,
         known_changes=known.changes,
     )
     prior_question = stock.current_question() if stock else None
     output, conversation = await _run_shopper(chat, turn, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
+    if turn.guidance and not output.safety and not turn.recovering_answer:
+        answer.reply = f"{turn.guidance}\n{answer.reply}"
     response = await _build_turn_response(
         chat, turn, journey, answer, model_cards=cards,
         prior_question=prior_question,
