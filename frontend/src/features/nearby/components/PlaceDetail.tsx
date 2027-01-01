@@ -53,7 +53,7 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
   const selectPin = useCallback(() => setFocused(true), []);
   const hospital = place.categories.includes("hospital");
   const demo = place.isDemo && !hospital;
-  const trial = place.trialAvailable && !hospital;
+  const trial = place.trialAvailable;
   return (
     <article className="grid items-start gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:gap-6">
       <div className="grid min-w-0 gap-4">
@@ -81,7 +81,7 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
           {(demo || trial) && place.services.length > 0 && (
             <Link href={`/nearby/${place.placeId}/quote`}
               className={action + " mt-3 w-full bg-brand text-white hover:bg-brand-hover"}>
-              맞춤 견적
+              {hospital ? "진료 예약" : "맞춤 견적"}
             </Link>
           )}
           {place.phone && <p className="mt-3 text-center text-sm text-foreground-muted">{place.phone}</p>}

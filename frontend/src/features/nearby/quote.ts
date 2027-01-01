@@ -15,7 +15,7 @@ export function optionLabel(option: QuoteOption) {
 
 export type QuoteService = {
   serviceId: string;
-  serviceType: "grooming" | "hotel";
+  serviceType: "grooming" | "hotel" | "hospital";
   name: string;
   description: string | null;
   price: number;
@@ -57,6 +57,7 @@ export type Quote = {
 };
 
 export type ReservationRequest = QuoteRequest & {
+  requestNote?: string;
   placeId: string;
   reviewedQuote: Quote;
   requirements: string[];

@@ -22,7 +22,7 @@ export function ReservationDetail({ reservationId, children }: { reservationId: 
     const withdraw = reservation.status === "pending";
     const agreed = await confirm(withdraw ? "예약 신청을 철회할까요?" : "예약을 취소할까요?",
       withdraw ? "신청 철회 확정" : "예약 취소 확정", {
-        detail: `${reservation.placeName} · ${reservationPeriod(reservation)} · ${reservationPrice(reservation.totalPrice)}`,
+        detail: `${reservation.placeName} · ${reservationPeriod(reservation)} · ${reservation.serviceType === "hospital" ? "진료 후 결정" : reservationPrice(reservation.totalPrice)}`,
         cancelLabel: "유지하기",
         isDanger: true,
       });
@@ -46,7 +46,7 @@ export function ReservationDetail({ reservationId, children }: { reservationId: 
               <Row label="반려견" value={data.petName} />
               <Row label="서비스" value={data.serviceName} />
               <Row label="이용 일정" value={reservationPeriod(data)} />
-              <Row label="예약 요금" value={reservationPrice(data.totalPrice)} />
+              <Row label="예약 요금" value={data.serviceType === "hospital" ? "진료 후 결정" : reservationPrice(data.totalPrice)} />
               <Row label="확정 방식" value={data.bookingMode === "auto" ? "즉시 확정" : "판매자 승인 후 확정"} />
               {data.status === "pending" && data.approvalExpiresAt && <Row label="승인 기한" value={reservationTime(data.approvalExpiresAt)} />}
               {data.requestNote && <Row label="요청사항" value={data.requestNote} />}
@@ -78,12 +78,12 @@ function QuoteHistory({ reservation }: { reservation: ReservationHistory }) {
     <section className={reservationCard + " grid gap-4 text-sm"}>
       <h2 className="text-lg font-bold">신청 당시 견적과 동의</h2>
       <dl className="grid gap-2">
-        {quote.basePrice != null && <Row label="기본 요금" value={reservationPrice(quote.basePrice)} />}
-        {quote.durationMinutes != null && <Row label="미용 소요 시간" value={`${quote.durationMinutes}분`} />}
+        {reservation.serviceType !== "hospital" && quote.basePrice != null && <Row label="기본 요금" value={reservationPrice(quote.basePrice)} />}
+        {quote.durationMinutes != null && <Row label={reservation.serviceType === "hospital" ? "진료 소요 시간" : "미용 소요 시간"} value={`${quote.durationMinutes}분`} />}
         {quote.nights != null && <Row label="숙박 기간" value={`${quote.nights}박`} />}
         {quote.options.map((option) => <Row key={option.optionId} label={option.name} value={reservationPrice(option.amount)} />)}
       </dl>
-      {quote.onSiteFeeNotes.length > 0 && <div>
+      {reservation.serviceType !== "hospital" && quote.onSiteFeeNotes.length > 0 && <div>
         <h3 className="font-bold">현장 확인 비용</h3>
         <ul className="mt-2 list-disc space-y-1 pl-5">{quote.onSiteFeeNotes.map((note, i) => <li key={i}>{note}</li>)}</ul>
       </div>}
