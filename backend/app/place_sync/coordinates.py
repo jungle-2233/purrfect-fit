@@ -1,4 +1,4 @@
-"""공공데이터 비교본에서 사용한 EPSG:5174 → WGS84 근사 변환."""
+"""공공데이터 EPSG:5174 → WGS84 변환. 측지 기준 변환은 EPSG:5191을 따른다."""
 
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin, sqrt, tan
 
@@ -46,15 +46,19 @@ def coordinates(easting: str | None, northing: str | None) -> tuple[float, float
         d - (1 + 2 * tangent + c) * d**3 / 6 + (5 + 28 * tangent + 24 * tangent**2) * d**5 / 120
     ) / cos(t)
 
-    # Bessel 지심 좌표를 WGS84로 변환
+    # EPSG:5191 Molodensky-Badekas (coordinate frame). 기준점 상대 벡터에만
+    # 회전과 축척을 적용한다. 위치 벡터 방식과 회전 부호가 반대다.
     n = A / sqrt(1 - E2 * sin(lat) ** 2)
-    x, y, z = n * cos(lat) * cos(lon), n * cos(lat) * sin(lon), n * (1 - E2) * sin(lat)
+    px, py, pz = -3159521.31, 4068151.32, 3748113.85
+    dx = n * cos(lat) * cos(lon) - px
+    dy = n * cos(lat) * sin(lon) - py
+    dz = n * (1 - E2) * sin(lat) - pz
     u, v, w = (radians(j / 3600) for j in (-1.162, 2.347, 1.592))
     scale = 1.000006342
     x, y, z = (
-        -145.907 + scale * (x - w * y + v * z),
-        505.034 + scale * (w * x + y - u * z),
-        685.756 + scale * (-v * x + u * y + z),
+        px - 145.907 + scale * (dx + w * dy - v * dz),
+        py + 505.034 + scale * (-w * dx + dy + u * dz),
+        pz + 685.756 + scale * (v * dx - u * dy + dz),
     )
     lon = degrees(atan2(y, x))
     for _ in range(5):

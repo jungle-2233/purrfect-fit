@@ -20,7 +20,8 @@ uv run python -m app.place_sync.collect "$HOME/places-data/licenses.json"
 
 - licenses 배열은 source, licenseType, managementNo로 구분한다. managementNo는 문자열이다. boarding은 위탁관리업을 뜻하며 숙박 가능 여부는 별도 확인한다.
 - 코드 01·02·03은 active·suspended·closed로 변환한다. 말소와 행정처분이 섞인 04 등은 unknown으로 두고 statusCode와 rawStatus를 함께 보관한다.
-- 도로명주소가 없으면 지번주소를 사용하고 비식별 표시는 유지한다. 전화번호는 일반적인 구분자만 제거한다. EPSG:5174 좌표는 비교용 WGS84 경위도로 근사 변환한다. 누락·오류·국내 범위 밖의 좌표는 모두 null이다.
+- 도로명주소가 없으면 지번주소를 사용하고 비식별 표시는 유지한다. 전화번호는 일반적인 구분자만 제거한다. EPSG:5174 좌표는 [EPSG:5191](https://epsg.io/5191)의 기준점과 회전 방향을 적용해 WGS84 경위도로 변환한다. 누락·오류·국내 범위 밖의 좌표는 모두 null이다.
+- 변환식 변경 전후에는 같은 인허가도 좌표와 payloadHash가 달라질 수 있다. 기존 비교본도 같은 변환식으로 다시 생성하거나 새 기준 수집본을 만든 뒤 재매칭한다. 이전 변경안을 그대로 운영 DB에 반영하지 않는다.
 - sourceUpdatedAt은 DAT_UPDT_PNT를 우선하고 없으면 LAST_MDFCN_PNT를 사용한다. 한국 시간 기준이며 둘 다 없으면 null이다. payloadHash는 시각을 제외한 정제 필드의 SHA-256이다.
 - 이 파일은 매칭 전 인허가 자료다. 업체 갱신 명령의 입력으로 직접 사용하지 않는다. 수집기는 DB와 지도 공개 상태를 변경하지 않는다.
 
