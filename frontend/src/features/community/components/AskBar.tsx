@@ -17,7 +17,7 @@ type Props = {
   onSend: (text: string) => void | Promise<boolean>;
 };
 
-/** 말하는 입력칸. 홈에서는 찾거나 묻고, 상담 중에는 증상을 적는다. */
+/** 말하는 입력칸. 홈에서는 사진을 찾고, 상담 중에는 증상을 적는다. */
 export function AskBar({ label, placeholder, note, maxLength, isDisabled, inputRef, photoHref, onSend }: Props) {
   const [text, setText] = useState("");
   return (

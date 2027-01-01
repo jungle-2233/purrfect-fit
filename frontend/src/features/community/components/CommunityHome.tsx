@@ -7,7 +7,7 @@ import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { askEveryVet, fetchMyShelf, fetchPosts, sendFollowUp } from "../api";
-import { consultTitle, consultTopics, dogFacts, intentOf, QUESTION_MAX } from "../consultText";
+import { consultTitle, consultTopics, dogFacts, QUESTION_MAX } from "../consultText";
 import { useConsult } from "../hooks/useConsult";
 import { PAGE, useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
@@ -72,7 +72,6 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
     if (isShown) router.replace(consultPath(sentId), { scroll: false });
   });
   const following = useSubmit();
-  const [isInfoAsked, setIsInfoAsked] = useState(false);
   const active = consults.items && activeConsult(consults.items);
   const opened = consults.items?.find((item) => item.consultId === consultId);
   const lines = isNew ? consult.lines : [];
@@ -94,14 +93,6 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   /** 찾는 말을 주소에 적는다. 뒤로 가면 찾기 전 화면이다. */
   function find(text: string) {
     router.push(findPath([...new Set([...finds, findLabel(text)])]), { scroll: false });
-  }
-
-  /** 홈이나 찾은 화면에서 쓴 말을 상담이나 사진 찾기로 잇는다. */
-  function hear(text: string) {
-    const intent = intentOf(text);
-    setIsInfoAsked(intent === "info");
-    if (intent === "photo") find(text);
-    if (intent === "consult") openConsult(text);
   }
 
   const goHome = () => router.replace("/community", { scroll: false });
@@ -194,10 +185,14 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
         </div>
       )}
       {!isConsulting && (
-        <AskBar key="home" photoHref={findPath(finds, true)} label={`${name}에게 말하기`} onSend={hear}
-          placeholder={isFinding ? "더 좁혀 볼까요? 예: 우비만 보여줘" : `보고 싶은 사진이나 걱정되는 증상을 ${name}에게 말해 주세요`}
-          maxLength={Math.max(0, QUERY_MAX - (isFinding ? finds.join(" ").length + 1 : 0))}
-          note={isInfoAsked ? "정보 글은 아직 준비 중이에요. 증상이 걱정되면 상담으로 물어봐 주세요." : undefined} />
+        <AskBar key="home" photoHref={findPath(finds, true)} label={`${name}에게 말하기`} onSend={find}
+          placeholder={isFinding ? "더 좁혀 볼까요? 예: 우비만 보여줘" : `보고 싶은 사진을 ${name}에게 말해 주세요`}
+          maxLength={Math.max(0, QUERY_MAX - (isFinding ? finds.join(" ").length + 1 : 0))} />
+      )}
+      {isFinding && (
+        <p className="-mt-2 text-center text-[13px] break-keep text-foreground-muted">
+          아픈 곳이 있으면 <button type="button" onClick={() => openConsult()} className="min-h-11 cursor-pointer font-bold text-brand underline">AI 건강 상담</button>에서 물어봐 주세요
+        </p>
       )}
       {isHome && (
         <div className="-mt-2 flex flex-wrap justify-center gap-2">
