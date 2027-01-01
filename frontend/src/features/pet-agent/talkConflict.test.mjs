@@ -12,6 +12,7 @@ const mocks = {
   "@/lib/apiClient": "export class ApiError extends Error { constructor(status) { super(); this.status = status; } }",
   "@/entities/session/sessionStore": "export const getAuthSnapshot = () => ({}); export const subscribeAuth = () => {};",
   "../shoppingApi": `
+    export const saveSelections = (...args) => new Promise((resolve, reject) => globalThis.saves.push({ args, resolve, reject }));
     export const prepareStock = (...args) => globalThis.prepareStock(...args);
     export const sendShoppingTurn = (...args) => new Promise((resolve, reject) => globalThis.sent.push({ args, resolve, reject }));
     export const fetchChatSession = async () => globalThis.latest();
@@ -126,6 +127,7 @@ test.beforeEach(() => {
   } });
   resetTalk();
   globalThis.sent = [];
+  globalThis.saves = [];
   globalThis.latest = latest;
 });
 
@@ -243,6 +245,105 @@ test("같은 보호자·아이·대화에서만 선택과 전체 해제를 복�
   assert.equal(readSelections("a", "s"), undefined);
 });
 
+async function selectableChat() {
+  const row = { key: "food", selectedIds: [], cards: ["a", "b"].map(productId => ({ productId, bucket: "recommended" })) };
+  const saved = selectedIds => ({ ...latest(), table: [{ ...row, selectedIds }] });
+  rememberChatSession('["u1","p1"]', "s1");
+  globalThis.latest = () => saved([]);
+  const page = screen();
+  await settle();
+  const pick = (productId, isPicked = true) => page.render().select({ key: "food", productId, isPicked });
+  return { page, saved, pick };
+}
+
+test("연속 선택은 화면에 즉시 반영하고 이전 저장이 끝나면 최종 선택만 저장한다", async () => {
+  const { saved, pick } = await selectableChat();
+  const result = getTalk().panel.result;
+  pick("a");
+  await settle();
+  assert.equal(globalThis.saves.length, 1);
+  pick("b");
+  pick("a", false);
+  assert.deepEqual(getTalk().panel.table[0].selectedIds, ["b"]);
+  globalThis.saves[0].resolve(saved(["a"]));
+  await settle();
+  assert.deepEqual(globalThis.saves[1].args[2], { food: ["b"] });
+  assert.deepEqual(getTalk().panel.table[0].selectedIds, ["b"]);
+  globalThis.saves[1].resolve(saved(["b"]));
+  await settle();
+  assert.equal(readSelections('["u1","p1"]', "s1"), undefined);
+  assert.equal(globalThis.sent.length, 0);
+  assert.equal(getTalk().panel.result, result);
+});
+
+test("1·3·8초 뒤 재시도하고 실패 안내 후 화면에 돌아오면 자동으로 복구한다", async t => {
+  const { saved, pick } = await selectableChat();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  pick("a");
+  await settle();
+  for (const delay of [1000, 3000, 8000]) {
+    const count = globalThis.saves.length;
+    globalThis.saves.at(-1).reject(new ApiError(delay === 1000 ? 409 : 503));
+    await settle();
+    assert.deepEqual(getTalk().panel?.table[0].selectedIds, ["a"]);
+    t.mock.timers.tick(delay - 1);
+    assert.equal(globalThis.saves.length, count);
+    assert.equal(getTalk().saveNotice, null);
+    t.mock.timers.tick(1);
+    assert.equal(globalThis.saves.length, count + 1);
+  }
+  globalThis.saves.at(-1).reject(new TypeError("offline"));
+  await settle();
+  assert.match(getTalk().saveNotice, /저장하지 못했어요/);
+  assert.deepEqual(readSelections('["u1","p1"]', "s1"), { food: ["a"] });
+  const { resumeSelectionSave } = await import("./hooks/selectionSave.ts");
+  resumeSelectionSave();
+  globalThis.saves.at(-1).resolve(saved(["a"]));
+  await settle();
+  assert.equal(getTalk().saveNotice, null);
+  assert.equal(readSelections('["u1","p1"]', "s1"), undefined);
+});
+
+test("늦게 도착한 조회가 먼저 저장된 최신 선택을 덮지 않는다", async () => {
+  const { page, saved, pick } = await selectableChat();
+  const read = Promise.withResolvers();
+  globalThis.latest = () => read.promise;
+  const refreshing = page.render().refreshPanel();
+  pick("a");
+  await settle();
+  globalThis.saves[0].resolve(saved(["a"]));
+  await settle();
+  read.resolve(saved([]));
+  await refreshing;
+  assert.deepEqual(getTalk().panel.table[0].selectedIds, ["a"]);
+});
+
+test("새 대화에는 이전 저장 결과와 실패 안내가 남지 않는다", async () => {
+  const { page, saved, pick } = await selectableChat();
+  pick("a");
+  await settle();
+  page.render().clear();
+  globalThis.saves[0].resolve(saved(["a"]));
+  await settle();
+  assert.equal(getTalk().panel, null);
+  assert.equal(getTalk().saveNotice, null);
+  assert.equal(readSelections('["u1","p1"]', "s1"), undefined);
+});
+
+test("저장 중 대화는 재판정에서 탈락한 상품을 다시 선택하지 않는다", async () => {
+  const { page, saved, pick } = await selectableChat();
+  pick("a");
+  await settle();
+  const next = page.render().send("확인");
+  assert.equal(globalThis.sent.length, 0);
+  globalThis.saves[0].resolve(saved([]));
+  await settle();
+  assert.deepEqual(globalThis.sent[0].args[7], {});
+  globalThis.sent[0].resolve({ ...saved([]), reply: "확인", conditions: [] });
+  await next;
+  assert.deepEqual(getTalk().panel.table[0].selectedIds, []);
+});
+
 test("직접 선택은 대화에 추가하지 않고 치수 재조회 후에도 유지한다", async () => {
   const page = screen();
   await settle();
@@ -307,6 +408,9 @@ for (const [label, initial, picked] of [["여러 개 선택", [], ["a", "b"]], [
     assert.equal(globalThis.sent.length, 0);
     const pending = await reload();
     assert.deepEqual(pending.panel.table[0].selectedIds, picked);
+    // 복원 직후 자동 저장도 아직 성공하지 못한 상태에서 대화로 동기화한다.
+    globalThis.saves.at(-1).reject(new TypeError("offline"));
+    await settle();
 
     const sending = pending.send("고른 상품 확인");
     const request = globalThis.sent[0];

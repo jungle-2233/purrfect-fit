@@ -8,10 +8,19 @@ from sqlalchemy.orm import Session
 from app.pets.models import Pet
 from app.pets.service import get_pet
 from app.places.models import Place, PlaceService
-from app.places.quotes import calculate, find_weight_band, validate_service_pricing
-from app.places.schemas import QuoteRead
+from app.places.quotes import (
+    calculate,
+    find_weight_band,
+    get_quote_context,
+    validate_service_pricing,
+)
+from app.places.schemas import QuoteRead, QuoteRequest
 from app.places.trial import booking_service
-from app.reservations.availability import active_reservations, ensure_available, reservation_period
+from app.reservations.availability import (
+    ensure_available,
+    find_overlapping_reservation,
+    reservation_period,
+)
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
 from app.reservations.schemas import (
@@ -21,6 +30,39 @@ from app.reservations.schemas import (
     SellerStatusUpdate,
 )
 from app.seller.models import SellerStore
+
+
+def check_booking_conditions(
+    db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest, *, max_budget: int | None = None
+) -> QuoteRead:
+    """후보 한 건의 견적과 신청 가능 일정을 읽는다. 신청 시점에는 다시 검증해야 한다."""
+    if max_budget is not None and max_budget < 0:
+        raise HTTPException(422, "예산은 0원 이상이어야 합니다.")
+    place, service, quote = get_quote_context(db, user_id, place_id, data)
+    if quote.estimated_price is None:
+        return quote
+    if quote.booking_mode not in ("auto", "manual"):
+        raise HTTPException(409, "업체의 예약 확정 방식이 설정되지 않았습니다.")
+    if max_budget is not None and quote.estimated_price > max_budget:
+        raise HTTPException(
+            409, f"견적 {quote.estimated_price:,}원이 예산 {max_budget:,}원을 초과해요."
+        )
+
+    start, end, now = _future_reservation_period(place, service, data, quote)
+    if find_overlapping_reservation(db, data.pet_id, start, end, now) is not None:
+        raise HTTPException(409, "이 반려견은 선택한 시간에 다른 예약이 있어요.")
+    ensure_available(db, place, service, start, end, now, user_id=user_id)
+    return quote
+
+
+def _future_reservation_period(
+    place: Place, service: PlaceService, data: QuoteRequest, quote: QuoteRead
+) -> tuple[datetime, datetime, datetime]:
+    start, end = reservation_period(place, service, data, quote)
+    now = datetime.now(UTC)
+    if not now < start < end:
+        raise HTTPException(422, "현재보다 늦은 이용 일정을 선택해 주세요.")
+    return start, end, now
 
 
 def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> ReservationRead:
@@ -41,20 +83,10 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
         raise HTTPException(422, quote.unavailable_message or "예약 견적을 계산할 수 없습니다.")
     _check_review(place, service, data, quote)
 
-    start, end = reservation_period(place, service, data, quote)
-    now = datetime.now(UTC)
-    if not now < start < end:
-        raise HTTPException(422, "현재보다 늦은 이용 일정을 선택해 주세요.")
+    start, end, now = _future_reservation_period(place, service, data, quote)
 
     snapshot = _snapshot(place, service, pricing, pet.weight_kg, quote, data)
-    duplicate = db.scalar(
-        select(Reservation).where(
-            Reservation.pet_id == data.pet_id,
-            Reservation.start_at < end,
-            Reservation.end_at > start,
-            active_reservations(now),
-        )
-    )
+    duplicate = find_overlapping_reservation(db, data.pet_id, start, end, now)
     if duplicate is not None:
         # 공공데이터 갱신으로 업체명이 달라져도 예약 당시 원본은 그대로 보존한다.
         previous = duplicate.quote_snapshot

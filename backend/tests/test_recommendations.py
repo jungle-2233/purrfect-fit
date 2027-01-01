@@ -35,6 +35,7 @@ from app.recommendations import agent
 from app.recommendations.io import chat_store
 from app.recommendations.io.presentation import _blocked_summary
 from app.recommendations.io.product_evidence import _product_facts
+from app.recommendations.policies.candidate_retrieval import find_candidates
 from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.product_suitability import (
     SHOPPING_POLICY,
@@ -1036,6 +1037,42 @@ def test_budget_follow_up_rechecks_offer_without_raising_cap(clothing_budget_cha
     updated, seen = send(session=first["sessionId"], budget=33000, message="그 가격까지 볼게")
     assert "기본가 33,000원 이하" in updated["activeConditions"]
     assert not updated["result"]["recommended"] and not seen["available_ids"]
+
+
+def test_save_selections_without_turn(clothing_budget_chat, client, monkeypatch, db):
+    add, send = clothing_budget_chat
+    first, second = add(33000), add(35000)
+    initial, _ = send(budget=80000, message="8만원 이내 방수 조끼")
+    monkeypatch.setattr(agent, "resolve_model", lambda: pytest.fail("선택은 AI를 부르지 않는다"))
+    key = initial["table"][0]["key"]
+    ids = [str(first.product_id), str(second.product_id)]
+    path = f"/api/pet-agent/sessions/{initial['sessionId']}"
+    pet = {"petId": initial["petId"]}
+
+    def read():
+        return client.get(path, params=pet).json()
+
+    def save(picks):
+        response = client.put(f"{path}/selections", json={**pet, "selections": picks})
+        assert response.status_code == 200, response.text
+        return response.json()["table"][0]["selectedIds"]
+
+    before = read()
+    assert save({key: [*ids, ids[0], str(uuid4())]}) == ids
+    assert read()["table"][0]["selectedIds"] == ids
+    stock = {**pet, "selections": {"stock": ids}}
+    other_pet = {"petId": str(uuid4()), "selections": {}}
+    assert client.put(f"{path}/selections", json=stock).status_code == 409
+    assert client.put(f"{path}/selections", json=other_pet).status_code == 404
+    assert read()["table"][0]["selectedIds"] == ids
+    first.stock = 0
+    db.flush()
+    assert save({key: ids}) == ids[1:]
+    assert save({}) == []
+    after = read()
+    assert after["table"][0]["selectedIds"] == []
+    assert after["messages"] == before["messages"]
+    assert after["activeConditions"] == before["activeConditions"]
 
 
 def test_budget_comparison_keeps_selection_and_refusal_keeps_cap(clothing_budget_chat):
@@ -2059,6 +2096,37 @@ def test_result_cards_follow_selection_and_can_be_empty():
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
         answer = _finish_turn(turn, output)
         assert [item.product_id for item in answer.result.recommended] == ids
+
+
+def test_selection_keeps_item_ownership_and_rechecks_current_candidates():
+    from app.recommendations.policies.recommendation_selection.checks import (
+        resolve_turn_selection,
+    )
+
+    pet = _make_pet()
+    context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "두 품목", set(), {})
+    turn = agent.ShoppingTurn(context, SearchState(), 0)
+    result = evaluate_products(
+        products=[_make_record(name=name) for name in ("가", "나")],
+        pet=pet, ports=_stub_ports(), policy=SHOPPING_POLICY,
+    )
+    for key, card in zip(("a", "b"), result.recommended, strict=True):
+        item = agent.ItemSearch(SearchState())
+        item.candidates[card.product_id] = card
+        turn.items[key] = item
+
+    ids = [card.product_id for card in reversed(result.recommended)]
+    output = agent.ShoppingAnswer(action="results", product_ids=ids)
+    agent.validate_product_ids(SimpleNamespace(deps=turn), output)
+    picks = resolve_turn_selection(turn, output)
+    assert [card.product_id for card in picks.ordered] == ids
+    assert picks.by_item == {"b": [result.recommended[1]], "a": [result.recommended[0]]}
+
+    turn.items["b"].clear_candidates()
+    with pytest.raises(ValueError, match="available_ids"):
+        resolve_turn_selection(turn, output)
+    with pytest.raises(ModelRetry, match="available_ids"):
+        agent.validate_product_ids(SimpleNamespace(deps=turn), output)
 
 
 def test_answer_parts_become_lines_the_screen_can_split():
@@ -3742,6 +3810,92 @@ def first_screen_pet(client, db):
     db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
     db.commit()
     return pet
+
+
+def test_shopping_requirements_apply_checks_in_order_without_mutating_input():
+    from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+
+    snack = _make_record(category="snack", raw_ingredients="닭")
+    clothes = _make_record(tags=["leg_insertion"])
+    products = [snack, clothes]
+    aliases = {"닭": "chicken", "닭고기": "chicken"}
+    scope = SearchScope(category_code="", query="", required_ingredients=["닭고기"])
+    matched = evaluate_requirements(products, scope, load_aliases=lambda: aliases)
+    assert matched.products == [snack] and matched.blocked_by_reason is None
+
+    scope.traits = {"leg_insertion": False}
+    excluded = evaluate_requirements(products, scope, load_aliases=lambda: aliases)
+    assert not excluded.products and "제외 조건" in excluded.blocked_by_reason
+
+    missing = evaluate_requirements(products, scope, load_aliases=lambda: {})
+    assert not missing.products
+    assert missing.blocked_by_reason == "요청한 원료가 확인된 상품이 없어요."
+    assert products == [snack, clothes]
+
+
+def test_shopping_requirements_load_only_selected_evidence_and_keep_order():
+    from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+
+    products = [_make_record(name=name, tags=["no_leg_insertion"]) for name in ("나", "가")]
+    scope = SearchScope(category_code="clothes", query="", traits={"leg_insertion": False})
+    matched = evaluate_requirements(
+        products, scope, load_aliases=lambda: pytest.fail("원료 조건이 없는 검색"),
+    )
+    assert matched.products == products and matched.blocked_by_reason is None
+
+
+def test_extra_discovery_expands_exploration_but_never_saved_scope(db, first_screen_pet):
+    pet = first_screen_pet
+    tags = ["waterproof", "no_leg_insertion", "walking"]
+    a = _add_product(db, "등지퍼 우비", "clothes", tags=tags, sizes=(27, 40, 30))
+    b = _add_product(db, "등지퍼 우비 B", "clothes", tags=tags, sizes=(27, 40, 30))
+    c = _add_product(db, "후드 우비", "clothes", tags=tags[:2], sizes=(27, 40, 30))
+    unknown = _add_product(db, "우비", "clothes", tags=tags[:1], sizes=(27, 40, 30))
+    scope = SearchScope(
+        category_code="clothes", query="우비", traits={"waterproof": True},
+        exploration_query="등지퍼", exploration_tags=["walking"], budget=10000,
+    )
+    extra = {b, c, uuid4()}
+    for name, category, features in [
+        ("우비", "outdoor", tags), ("우비", "clothes", []), ("조끼", "clothes", tags),
+    ]:
+        extra.add(_add_product(db, name, category, tags=features))
+    expensive = _add_product(db, "우비", "clothes", tags=tags)
+    hidden = _add_product(db, "우비", "clothes", tags=tags)
+    db.get(Product, expensive).price = 10001
+    db.get(Product, hidden).is_active = False
+    db.flush()
+    extra.update({expensive, hidden})
+    found = find_candidates(db, scope, additional_ids=extra)
+    assert found.catalog_ids == {a, b}
+    assert found.additional_ids == {b, c}
+
+    def search(**kwargs):
+        result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope, **kwargs)
+        assert not result.needs_check and not result.excluded
+        return [item.product_id for item in result.recommended]
+
+    original = search()
+    assert set(original) == {a, b}
+    assert search(additional_ids=extra) == [*original, c]
+    assert search(additional_ids=extra, candidate_ids={b, c}) == [b, c]
+    assert search(additional_ids=extra, candidate_ids=set()) == []
+
+    # 새 출처가 찾았어도 프로필의 다리 끼움 기피를 확인할 수 없으면 권하지 않는다.
+    result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope, additional_ids={unknown})
+    assert [p.product_id for p in result.needs_check] == [unknown]
+
+
+def test_extra_discovery_preserves_ingredient_and_stock_checks(db, first_screen_pet):
+    pet = first_screen_pet
+    unsafe = _add_product(db, "트릿", "snack", ingredient=("닭", "chicken"))
+    sold = _add_product(db, "큐브", "snack", ingredient=("소", "beef"), stock=0)
+    scope = SearchScope(category_code="snack", query="", exploration_query="육포")
+    result = evaluate_shopping_turn(
+        db, pet.user_id, pet.id, scope, additional_ids={unsafe, sold},
+    )
+    assert not result.recommended
+    assert {p.product_id for p in result.excluded} == {unsafe, sold}
 
 
 def test_exploration_uses_description_text_but_not_images_or_missing_required_tags(
