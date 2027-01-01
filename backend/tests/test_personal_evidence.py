@@ -179,7 +179,7 @@ def test_search_refreshes_visible_check_after_filtering_and_review_deletion(
     def unavailable(*args, **kwargs):
         raise OperationalError("unavailable", {}, None)
 
-    monkeypatch.setattr(agent, "personal_evidence", unavailable)
+    monkeypatch.setattr("app.recommendations.basket.personal_evidence", unavailable)
     assert "조회 실패" in search()["error"]
 
 
@@ -243,5 +243,5 @@ def test_follow_up_refreshes_without_search_and_distinguishes_failure(db, purcha
     def unavailable(*args, **kwargs):
         raise OperationalError("unavailable", {}, None)
 
-    monkeypatch.setattr(agent, "personal_evidence", unavailable)
+    monkeypatch.setattr("app.recommendations.basket.personal_evidence", unavailable)
     assert "조회 실패" in latest()["error"]

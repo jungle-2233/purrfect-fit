@@ -1,6 +1,6 @@
 """모델이 전달한 검색 조건을 기존 범위와 카탈로그 기준에 맞춰 적용한다."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pet_changes.schemas import Measurement
 from app.pets.schemas import PetRead
+from app.recommendations.policies.purchases import OrderLookup, PurchaseIntent
 from app.snack_verdicts.service import EDIBLE
 
 MAX_QUERY_LENGTH = 500
@@ -53,6 +54,14 @@ class RequestedCondition(BaseModel):
 
 class UserRequirements(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    purchase: PurchaseIntent | None = Field(
+        default=None,
+        description=(
+            "일반 추천 요청은 생략. 사용자가 재구매·추가·교체 의사를 명시한 경우에만 replace. "
+            "기존 물건을 쓰기로 한 품목은 새 후보를 찾지 않아도 기존 target과 함께 reuse. "
+            "과거 주문·옵션만 조회하면 품목 keywords와 함께 history."
+        ),
+    )
     confirm_override: bool = False
     other_pet: bool = False
     prefer_cheaper: bool = False
@@ -108,6 +117,7 @@ class SearchRequest(UserRequirements):
 
 
 class SearchScope(BaseModel):
+    purchase: PurchaseIntent | None = Field(default=None, exclude_if=lambda value: value is None)
     # 독립 품목은 0건이어도 이름을 기억한다. 추론한 이름을 재검색의 필수 조건으로 쓰지 않는다.
     item_label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     category_code: str = Field(max_length=500)
@@ -170,6 +180,8 @@ class TurnContext:
     session_pet: PetRead | None = None
     previous_chest_cm: float | None = None
     remeasure: tuple[Measurement, ...] = ()
+    orders: OrderLookup = field(default_factory=OrderLookup, compare=False, repr=False)
+    selected_ids: frozenset[UUID] = frozenset()
 
 
 def _check_pet_name(context: TurnContext, pet_name: str | None) -> str | None:
@@ -280,7 +292,10 @@ def exploration_scope(
         if not scope.category_filter:
             plan.category_code = preferred
             plan.category_inferred = True
-    terms = dict.fromkeys(request.query.split())
+    # 저장된 품목을 키만으로 이어가도 전체 카탈로그로 넓어지지 않게 한다.
+    # 기존 제목은 임시 탐색어로만 사용하고 새 필수 조건으로 저장하지 않는다.
+    fallback = scope.item_label if request.target and not scope.query else None
+    terms = dict.fromkeys((request.query.strip() or fallback or "").split())
     # 반려견 쇼핑몰의 공통 수식어만 일치하는 상품이 대안으로 섞이지 않게 한다.
     specific = [t for t in terms if t not in {"강아지", "반려견", "애견"}]
     required = set(scope.query.split())
@@ -371,6 +386,8 @@ def prepare_search(
     if len(query) > MAX_QUERY_LENGTH:
         raise SearchArgumentError(f"검색어를 {MAX_QUERY_LENGTH}자 이내로 줄이세요.")
     scope.query = query
+    if request.purchase or any(term not in terms for term in new_terms):
+        scope.purchase = request.purchase
     # 정렬은 이번 요청에서 다시 정한다. 같은 턴의 추가 탐색은 이 범위를 공유한다.
     scope.preferred_tags = []
     scope.prefer_cheaper = request.prefer_cheaper

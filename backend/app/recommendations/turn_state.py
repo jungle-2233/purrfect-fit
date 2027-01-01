@@ -85,6 +85,7 @@ class ItemSearch:
     requirements: UserRequirements | None = None
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
     saved_key: str | None = None
+    confirmed_from_table: bool = False
     # 모델에 공개한 candidates와 달리 표에는 공개 한도 밖의 추천 가능 상품도 남긴다.
     table_candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
 
@@ -123,6 +124,8 @@ class ShoppingTurn:
     saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
     saved_categories: dict[str, set[str]] = field(default_factory=dict)
     requested_saved_key: str | None = None
+    table_results: dict[str, RecommendationResultView] = field(default_factory=dict)
+    table_picks: dict[str, dict[UUID, EvaluatedProductView]] = field(default_factory=dict)
     detail_ids: set[UUID] = field(default_factory=set)
 
     def __post_init__(self) -> None:
