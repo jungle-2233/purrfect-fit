@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { useToast } from "@/components/useToast";
 import { fetchMyPosts } from "../api";
+import { useFreshPhotos } from "../hooks/useFreshPhotos";
 import { useDeletePost } from "../hooks/useDeletePost";
 import { useList } from "../hooks/useList";
 import { petFacts, WRITE_PATH } from "../text";
@@ -24,6 +25,7 @@ export function MyPosts() {
 
 function PostList() {
   const { items, isFailed, setItems } = useList(fetchMyPosts);
+  const onPhotoError = useFreshPhotos(async () => setItems(await fetchMyPosts()));
   const { toast, showToast } = useToast();
   const { remove, dialog } = useDeletePost(showToast);
 
@@ -40,7 +42,7 @@ function PostList() {
         : !items ? <p role="status" className="py-16 text-center text-[15px] text-foreground-muted">내 글을 불러오는 중이에요.</p>
         : items.length === 0 ? <p className="py-16 text-center text-[15px] text-foreground-muted">아직 올린 글이 없어요.</p>
         : (
-          <ul className="mt-3 grid items-start gap-4 sm:grid-cols-2">
+          <ul onErrorCapture={onPhotoError} className="mt-3 grid items-start gap-4 sm:grid-cols-2">
             {items.map((post) => (
               <li key={post.postId} className={`min-w-0 ${cardStyle}`}>
                 <div className="flex items-center gap-2.5">
@@ -53,6 +55,7 @@ function PostList() {
                     삭제
                   </button>
                 </div>
+                {post.isHidden && <p className="mt-2 rounded-xl bg-warn-soft px-3 py-2 text-[13px] break-keep text-warn">신고가 여러 번 들어와서 다른 보호자에게 보이지 않아요.</p>}
                 <div className="mt-2.5"><PhotoSlides imageUrls={post.imageUrls} petName={post.petName} /></div>
                 {post.content && <p className="mt-2.5 text-[15px] leading-[1.6] break-words whitespace-pre-line">{post.content}</p>}
                 {post.hashtags.length > 0 && <p className="mt-1 text-[14px] font-bold break-words text-brand">{post.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
