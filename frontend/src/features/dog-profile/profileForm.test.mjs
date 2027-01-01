@@ -11,9 +11,27 @@ registerHooks({
 const { ageOn, monthsOn } = await import("../../lib/date.ts");
 const { emptyForm, missingInfo, toForm, toProfile, validate, validateStep } = await import("./profileForm.ts");
 const { hugeNumbers } = await import("../../entities/pet/numberFields.ts");
+const { changesOf } = await import("../../entities/pet/changes.ts");
 
 const today = "2026-12-24";
 const kong = { ...emptyForm, name: "콩이" };
+
+test("성별과 중성화 여부는 모름으로 시작하고 수정한 값만 저장한다", () => {
+  const saved = { petId: "kong", ...toProfile(kong, null, today) };
+  assert.equal(saved.gender, "unknown");
+  assert.equal(saved.neuterStatus, "unknown");
+
+  const form = toForm(saved, today);
+  const selected = toProfile({ ...form, gender: "female", neuterStatus: "intact" }, saved, today);
+  assert.deepEqual(changesOf(selected, saved, saved), { gender: "female", neuterStatus: "intact" });
+
+  const reloaded = { ...saved, ...selected };
+  const restored = toForm(reloaded, today);
+  assert.equal(restored.gender, "female");
+  assert.equal(restored.neuterStatus, "intact");
+  const updated = toProfile({ ...restored, gender: "unknown" }, reloaded, today);
+  assert.deepEqual(changesOf(updated, reloaded, { ...reloaded, neuterStatus: "neutered" }), { gender: "unknown" });
+});
 
 test("모르는 치수는 0이 아니라 null로 저장한다", () => {
   assert.deepEqual(validate(kong, today), {});

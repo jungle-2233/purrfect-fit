@@ -7,14 +7,14 @@ const LEAST = 0.7; // 다리를 뻗어도 소매는 서 있을 때 길이의 이
 const PULLED = 0.03; // 솔기가 다리를 따라 오르내릴 때 함께 끌려가는 둘레의 몸판(m)
 const SEWN = 0.006; // 서 있을 때 이보다 가까운 다른 조각은 이어져 있다(m)
 
-/** 옷감의 점을 듬성하게 골라 그물을 만든다. nets = 옷감인 조각들의 { first 첫 점, cols, rows, seam 앞 조각에 박은 줄 수 } */
-export function makeNet(sewn, nets) {
+/** 옷감의 점을 듬성하게(step칸마다 하나씩) 골라 그물을 만든다. nets = 옷감인 조각들의 { first 첫 점, cols, rows, seam 앞 조각에 박은 줄 수 } */
+export function makeNet(sewn, nets, step = STEP) {
   const ids = [],
     ties = [],
     grids = nets.map(({ first, cols, rows, seam, limb }) => {
       const pick = (n) => {
           const list = [];
-          for (let k = 0; k < n - 1; k += STEP) list.push(k);
+          for (let k = 0; k < n - 1; k += step) list.push(k);
           return [...list, n - 1];
         },
         [is, js] = [pick(rows), pick(cols)],
@@ -33,6 +33,7 @@ export function makeNet(sewn, nets) {
   const far = (a, b) =>
     Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
   return {
+    step,
     ids,
     grids,
     pos,
@@ -129,8 +130,8 @@ export function follow(sewn, net, parts = []) {
     for (let i = 0; i < rows; i++)
       for (let j = 0; j < cols; j++) {
         const v = first + i * cols + j,
-          a = Math.min(is.length - 2, (i / STEP) | 0),
-          b = Math.min(js.length - 2, (j / STEP) | 0),
+          a = Math.min(is.length - 2, (i / net.step) | 0),
+          b = Math.min(js.length - 2, (j / net.step) | 0),
           u = (i - is[a]) / (is[a + 1] - is[a]),
           w = (j - js[b]) / (js[b + 1] - js[b]),
           n = start + a * js.length + b;

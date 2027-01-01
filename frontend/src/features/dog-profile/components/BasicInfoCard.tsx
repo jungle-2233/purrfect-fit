@@ -4,6 +4,7 @@ import type { DogProfileForm, FormErrors, SetField } from "../types";
 import { Card, ErrorText } from "@/components/Card";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { TextField } from "@/components/TextField";
+import { genderOptions, neuterStatusOptions } from "../basicInfoOptions";
 
 type Props = { form: DogProfileForm; errors: FormErrors; setField: SetField; isNew?: boolean };
 
@@ -45,6 +46,30 @@ export function BasicInfoCard({ form, errors, setField, isNew = false }: Props) 
               ]}
             />
           </div>
+        )}
+        {!isNew && (
+          <>
+            <div className="col-span-2 min-w-0">
+              <p aria-hidden className="mb-1.5 text-xs text-(--sub)">성별</p>
+              <SegmentedControl
+                name="gender"
+                label="성별"
+                value={form.gender}
+                options={genderOptions}
+                onChange={(value) => setField("gender", value)}
+              />
+            </div>
+            <div className="col-span-2 min-w-0">
+              <p aria-hidden className="mb-1.5 text-xs text-(--sub)">중성화 여부</p>
+              <SegmentedControl
+                name="neuterStatus"
+                label="중성화 여부"
+                value={form.neuterStatus}
+                options={neuterStatusOptions}
+                onChange={(value) => setField("neuterStatus", value)}
+              />
+            </div>
+          </>
         )}
       </div>
       <div className="mt-2 space-y-1 empty:hidden">

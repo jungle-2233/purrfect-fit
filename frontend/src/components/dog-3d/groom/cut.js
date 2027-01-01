@@ -11,6 +11,7 @@ const WAVY = 2; // 세워 올린 털의 구불거림을 키우는 한계. 그대
 const FLAT = 1.9; // 누운 털이 옆으로 뻗는 길이는 높이의 이 배까지
 const BULGE = 0.006; // 머리의 털이 옆으로 뻗다가 둥근 겉면 밖으로 나가도 되는 길이(m)
 const ASIDE = 0.013; // 세워 올린 털은 옆으로 이만큼(m)까지, 긴 털은 높이의 반까지 뻗는다
+const LONGEST = 0.92; // 털 한 올은 이 배까지만 늘인다(dog.bin이 담을 수 있는 길이에 대해). 넘으면 머리가 네모나게 잘린다
 const SOME = 8000; // 부위 사이를 이을 때 골라 보는 털의 수
 const PARTS = 5;
 const CELL = 0.012; // 둘레의 털을 모아 보통 높이와 방향을 재는 칸(m)
@@ -105,29 +106,35 @@ export function sit(dog, hair, first = 0) {
 export function trim(seat, look) {
   const { dog, hair, first, n } = seat, { meta: { K }, reach, scale, body, coat } = dog, { root, col, pts, nor } = hair, cut = { ...readCut(look), ears: earsOf(body, coat, look) }, mm = 0.001 / scale;
   const result = { root: root.slice(), col: col.slice(), pts: pts.slice(), nor: nor.slice(), left: new Float32Array(n) };
-  const { head, eyes, nose, legs, torso, tail } = body, big = sizeOf(head), shape = seat.headOf(cut.face), hidden = !!cut.ears.hidden;
+  const { head, eyes, nose, legs, torso, tail } = body, big = sizeOf(head), shape = cut.face.own ? null : seat.headOf(cut.face), hidden = !!cut.ears.hidden;
   const ears = body.ears.map((ear) => {
-    if (!ear || hidden) return null;
-    const { mm: long, long: more = 0, round, size = 1 } = cut.ears, half = ear.half.map((v, k) => v + long * mm + (k ? 0 : more * mm * 0.5)), ball = Math.max(ear.half[0] * 1.02 + 4 * mm, ((round ?? 0) * big) / size);
-    const shift = more * mm * 0.5;
+    if (!ear || hidden || cut.ears.own) return null;
+    const { mm: long, long: more = 0, tassel, round, size = 1 } = cut.ears, half = ear.half.map((v, k) => (k ? v : tassel ? v * 0.5 : v) + long * mm + (k ? 0 : more * mm * 0.5)), ball = Math.max(ear.half[0] * 1.02 + 4 * mm, ((round ?? 0) * big) / size);
+    const shift = more * mm * 0.5 + (tassel ? ear.half[0] * 0.5 : 0);
     return { axes: ear.axes.flat(), half: round ? [ball, ball, ball * 0.82] : half, at: ear.at.map((v, k) => v + ear.axes[0][k] * shift), most: round ? ball * 1.2 : (long * 1.8 + more) * mm };
   });
   const pom = cut.tail.pom && tail ? { far: Math.min(cut.tail.pom * mm, tail.total * 0.75), at: tail.spot(0.9) } : null;
   const path = new Float64Array(K * 3), field = new Float64Array(4), axis = new Float64Array(4), skin = new Float64Array(3);
-  let tx = 0, ty = 0, tz = 0, fx = 0, fy = 0, fz = 0, foot = 0; // 부위마다 바라는 털끝의 자리(뿌리에서의 벡터)와 겉면의 방향을 뼈의 비율로 섞은 값, 몸에서 먼 다리인지
+  let tx = 0, ty = 0, tz = 0, fx = 0, fy = 0, fz = 0, foot = 0, kept = 0, size = 1; // 부위마다 바라는 털끝의 자리(뿌리에서의 벡터)와 겉면의 방향을 뼈의 비율로 섞은 값, 몸에서 먼 다리인지, 원래 털을 그대로 두는 정도와 그 길이의 몫
   const add = (share, gx, gy, gz, h, nx, ny, nz) => { const s = share * h; tx += s * gx; ty += s * gy; tz += s * gz; fx += share * nx; fy += share * ny; fz += share * nz; };
 
-  // 엉덩이 위 방울 두 개의 가운데와 반지름
+  /** 자르지 않는 부위. high는 이 털의 원래 높이, share는 남기는 길이의 몫 */
+  const addOwn = (part, high, share, nx, ny, nz) => { kept += part; size += part * (share - 1); add(part, nx, ny, nz, high * share, nx, ny, nz); };
+
+  // 엉덩이 위 방울 두 개의 가운데와 반지름, 둥글게 부풀린 양쪽 엉덩이의 가운데와 반지름
   const hip = cut.body.hips ? { x: (Math.abs(legs[2].top[0]) + Math.abs(legs[3].top[0])) * 0.42, y: mix(torso.low, torso.high, 0.86), z: mix(torso.back, torso.front, 0.13), far: cut.body.hips * mm } : null;
+  const bun = cut.body.buns ? { x: Math.abs(legs[2].top[0]) * 0.72, y: mix(torso.low, torso.high, 0.52), z: mix(torso.back, torso.front, 0.1), far: cut.body.buns * mm } : null;
   function addBody(share, i, x, y, z, nx, ny, nz, roll, roll2) {
-    const { mm: short, neck: long, skirt = 0, coat: front } = cut.body, high = (y - torso.low) / (torso.high - torso.low), along = (z - torso.back) / (torso.front - torso.back), collar = seat.neck[i];
-    const hang = skirt ? ease(0.62, 0.3, high + roll * 0.06) * (1 - 0.6 * collar) : 0, ball = hip ? ease(0.95, 0.8, Math.hypot(Math.abs(x) - hip.x, y - hip.y, z - hip.z) / hip.far) : 0, plain = mix(front ? mix(short, front, ease(0.5, 0.56, along + roll2 * 0.02)) : short, 24, ball);
+    const { mm: short, neck: long, skirt = 0, coat: front, chest = 0 } = cut.body, high = (y - torso.low) / (torso.high - torso.low), along = (z - torso.back) / (torso.front - torso.back), collar = seat.neck[i];
+    const hang = skirt ? ease(0.62, 0.3, high + roll * 0.06) * (1 - 0.6 * collar) : 0, ball = hip ? ease(0.95, 0.8, Math.hypot(Math.abs(x) - hip.x, y - hip.y, z - hip.z) / hip.far) : 0;
+    let plain = mix(front ? mix(short, front, ease(0.5, 0.56, along + roll2 * 0.02)) : mix(short, Math.max(short, chest), ease(0.72, 0.95, along)), 24, ball);
+    if (bun) plain = Math.max(plain, (bun.far - Math.hypot(Math.abs(x) - bun.x, y - bun.y, z - bun.z)) / mm);
     const gx = nx * (1 - hang * 0.5), gy = ny - 0.15 - hang * 1.5, gz = (nz - 0.45) * (1 - hang * 0.6), l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1e-9;
     add(share, gx / l, gy / l, gz / l, (mix(plain, long, collar) + hang * skirt) * mm, nx, ny, nz);
   }
-  function addLeg(share, x, y, z, nx, ny, nz) {
+  function addLeg(share, x, y, z, nx, ny, nz, high) {
     const leg = legs[(z > 0 ? 0 : 2) + (x > 0 ? 0 : 1)]; skin[0] = x; skin[1] = y; skin[2] = z;
-    offAxis(leg, skin, axis); const t = axis[0]; foot = share * ease(0.8, 0.5, t); const far = axis[1], ox = axis[2], oz = axis[3], thick = mix(follow(cut.legs.thick, t), cut.body.mm, ease(0.55, 1.05, t)) * mm; // 다리 위쪽은 몸털과 같은 길이로 이어진다
+    offAxis(leg, skin, axis); const t = axis[0]; if (cut.legs.own) return addOwn(share, high, mix(cut.legs.paw ?? cut.legs.share, cut.legs.share, ease(0.06, 0.2, t)), nx, ny, nz); foot = share * ease(0.8, 0.5, t); const far = axis[1], ox = axis[2], oz = axis[3], thick = mix(follow((leg.back && cut.legs.rear) || cut.legs.thick, t), cut.body.mm, ease(0.55, 1.05, t)) * mm; // 다리 위쪽은 몸털과 같은 길이로 이어진다
     let gx = ox * 0.8 + nx * 0.4, gy = -0.22, gz = oz * 0.8 + nz * 0.4; const l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1e-9; gx /= l; gy /= l; gz /= l;
     const h = Math.max(Math.min(thick, 3 * mm), ((leg.thick + thick) * (1 - 0.18 * ease(0.12, 0, t)) - far) / Math.max(0.55, gx * ox + gz * oz));
     add(share, gx, gy, gz, Math.min(h, thick * 1.7), ox * 0.993, 0.119, oz * 0.993);
@@ -172,22 +179,22 @@ export function trim(seat, look) {
     add(share * on, gx, gy, gz, Math.max(long, -b + Math.sqrt(Math.max(0, b * b - v2 + pom.far * pom.far))), vx / vl, vy / vl, vz / vl);
   }
 
-  const { at, out, parts, high, deep, face, away, even } = seat, keep = cut.face.keep ?? 1;
+  const { at, out, parts, high, deep, face, away, even } = seat, { keep = 1, loose = 0 } = cut.face;
   /** i번째 털이 컷의 겉면까지 자라야 하는 만큼과 방향을 tx~fz에 적는다 */
   function aim(i) {
     const q = i * 3, m = i * PARTS, x = at[q], y = at[q + 1], z = at[q + 2], nx = out[q], ny = out[q + 1], nz = out[q + 2], roll = dice(first + i), onHead = parts[m + 2] + (hidden ? parts[m + 3] : 0);
-    tx = ty = tz = fx = fy = fz = foot = 0;
-    if (parts[m] > 0) addBody(parts[m], i, x, y, z, nx, ny, nz, roll, dice2(first + i));
-    if (parts[m + 1] > 0) addLeg(parts[m + 1], x, y, z, nx, ny, nz);
-    if (onHead > 0) addHead(onHead, x, y, z, nx, ny, nz);
-    if (!hidden && parts[m + 3] > 0) addEar(parts[m + 3], x, y, z, nx, ny, nz);
-    if (parts[m + 4] > 0) addTail(parts[m + 4], x, y, z, nx, ny, nz, roll);
+    tx = ty = tz = fx = fy = fz = foot = kept = 0; size = 1;
+    if (parts[m] > 0) { if (cut.body.own) addOwn(parts[m], deep[i], cut.body.share, nx, ny, nz); else addBody(parts[m], i, x, y, z, nx, ny, nz, roll, dice2(first + i)); }
+    if (parts[m + 1] > 0) addLeg(parts[m + 1], x, y, z, nx, ny, nz, deep[i]);
+    if (onHead > 0) { if (shape) addHead(onHead, x, y, z, nx, ny, nz); else addOwn(onHead, deep[i], cut.face.share, nx, ny, nz); }
+    if (!hidden && parts[m + 3] > 0) { if (cut.ears.own) addOwn(parts[m + 3], deep[i], cut.ears.share, nx, ny, nz); else addEar(parts[m + 3], x, y, z, nx, ny, nz); }
+    if (parts[m + 4] > 0) { if (cut.tail.own) addOwn(parts[m + 4], deep[i], cut.tail.share, nx, ny, nz); else addTail(parts[m + 4], x, y, z, nx, ny, nz, roll); }
     return Math.sqrt(tx * tx + ty * ty + tz * tz) || 1e-9;
   }
   /** 귀와 꼬리는 몸과 따로 다듬는 자리라 잇지 않는다. 머리에서 얼굴과 떨어진 곳(away)과 다리 아래쪽(foot)은 이미 매끈한 한 겉면이다 */
   const apartOf = (m) => parts[m + 4] + (hidden ? 0 : parts[m + 3]);
   even.clear();
-  for (let i = 0, step = Math.max(1, Math.floor(n / SOME)); i < n; i += step) if (root[i * 4 + 3] > 1 && apartOf(i * PARTS) < 0.5) even.add(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], mix(aim(i), deep[i], face[i] * keep));
+  for (let i = 0, step = Math.max(1, Math.floor(n / SOME)); i < n; i += step) if (root[i * 4 + 3] > 1 && apartOf(i * PARTS) < 0.5) even.add(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], mix(aim(i), deep[i], shape ? face[i] * keep : 0));
   even.blend();
 
   return {
@@ -196,8 +203,8 @@ export function trim(seat, look) {
       for (let i = from; i < to; i++) {
         const o = i * 4, q = i * 3, m = i * PARTS, long = (root[o + 3] / 65535) * reach;
         if (long < 1e-5) continue;
-        const nx = out[q], ny = out[q + 1], nz = out[q + 2], skull = parts[m + 2], onHead = skull + (hidden ? parts[m + 3] : 0), same = face[i] * keep, own = aim(i), apart = Math.min(1, apartOf(m) + onHead * away[i] + foot);
-        const bx = tx / own, by = ty / own, bz = tz / own, fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1e-9, shape = apart < 1 ? mix(even.read(at[q], at[q + 1], at[q + 2], own), own, apart) : own;
+        const nx = out[q], ny = out[q + 1], nz = out[q + 2], skull = parts[m + 2], onHead = skull + (hidden ? parts[m + 3] : 0), own = aim(i), same = Math.min(1, kept + (shape ? face[i] * keep : 0)), apart = Math.min(1, apartOf(m) + onHead * away[i] + foot);
+        const bx = tx / own, by = ty / own, bz = tz / own, fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1e-9, goal = apart < 1 ? mix(even.read(at[q], at[q + 1], at[q + 2], own), own, apart) : own;
 
         // 원래 털 한 올: 겉면 쪽 높이(tall), 옆으로 누운 길이(side), 전체 길이(L)
         let L = 0, tall = 1e-6, side = 0, px = 0, py = 0, pz = 0;
@@ -210,10 +217,10 @@ export function trim(seat, look) {
         side = Math.sqrt(Math.max(1e-12, side));
 
         // 털을 새로 만들지 않고 원래 털의 모양을 줄이거나 키운다. 그래서 눕고 굽은 결과 뭉치가 그대로 남는다. 둘레보다 높고 낮던 차이도 남긴다
-        const limit = Math.max(L * LONGER, (skull + parts[m + 3]) * coat.face * 0.95), want = shape * Math.min(1.1, 0.25 + 0.8 * high[i]), lie = parts[m] * ease(2, 4, side / tall), have = mix(Math.min(want, limit, lie > 0 ? mix(Math.max(want, tall), tall, lie) : Infinity), tall, same); // 몸에 누워 흐르는 긴 털은 세우지 않고 누운 채로 짧게 자른다
-        if (shape > limit && same < 0.5) this.wanting++;
+        const limit = Math.min(reach * LONGEST, Math.max(L * LONGER, (skull + parts[m + 3]) * coat.face * 0.95)), want = Math.min(goal * Math.min(1.1, 0.25 + 0.8 * high[i]) * (1 + loose * onHead * dice2(first + i) ** 2), look.only ? tall : Infinity), lie = parts[m] * ease(2, 4, side / tall), have = mix(Math.min(want, limit, lie > 0 ? mix(Math.max(want, tall), tall, lie) : Infinity), tall * size, same); // 몸에 누워 흐르는 긴 털은 세우지 않고 누운 채로 짧게 자른다
+        if (goal > limit && same < 0.5 && !look.only) this.wanting++;
         result.left[i] = Math.min(1, have / tall); // 부풀린 털의 그림자까지 키우면 이마가 그늘에 덮인다
-        const round = pom ? 1 - 0.7 * parts[m + 4] : 1, grow = Math.min(have / tall, STRETCH), lift = have - tall * grow, over = mix(Math.min(grow, 1, (Math.max(have, shape * lie) * FLAT * round) / side, onHead > 0.5 ? Math.sqrt(2 * big * BULGE) / side : 1, lift > 0 ? Math.max(ASIDE, have * 0.5) / side : 1), 1, same), bend = Math.max(0, Math.min(have / tall, WAVY) - grow) * Math.min(1, (tall * 3) / have) * (1 - same), ex = path[K * 3 - 3], ey = path[K * 3 - 2], ez = path[K * 3 - 1];
+        const round = pom ? 1 - 0.7 * parts[m + 4] : 1, grow = Math.min(have / tall, STRETCH), lift = have - tall * grow, over = mix(Math.min(grow, 1, (Math.max(have, goal * lie) * FLAT * round) / side, onHead > 0.5 ? Math.sqrt(2 * big * BULGE) / side : 1, lift > 0 ? Math.max(ASIDE, have * 0.5) / side : 1), size, same), bend = Math.max(0, Math.min(have / tall, WAVY) - grow) * Math.min(1, (tall * 3) / have) * (1 - same), ex = path[K * 3 - 3], ey = path[K * 3 - 2], ez = path[K * 3 - 1];
         let far = 1e-6;
         for (let k = 0, d = 0; k < K; k++, d += 3) {
           const g = k / (K - 1), a = path[d], b = path[d + 1], c = path[d + 2], up = a * bx + b * by + c * bz, rise = Math.max(0, up) * (grow - over) + lift * g * (1.45 - 0.45 * g), X = a * over + bx * rise + (a - ex * g) * bend, Y = b * over + by * rise + (b - ey * g) * bend, Z = c * over + bz * rise + (c - ez * g) * bend;

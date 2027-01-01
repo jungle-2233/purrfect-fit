@@ -5,8 +5,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import { fetchSellerAccess, type SellerAccessState } from "../api";
+import { fetchVetConsults } from "../consultsApi";
+import type { VetConsults } from "../consultTypes";
 import { fetchMyPlace } from "../placeApi";
 import type { SellerPlace } from "../placeTypes";
+import { ConsultProvider } from "./consults/ConsultContext";
 import { PlaceProvider } from "./place/PlaceContext";
 import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
 import { ReservationProvider } from "./reservations/ReservationContext";
@@ -38,16 +41,21 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [state, setState] = useState<SellerAccessState | "loading">("loading");
   const [place, setPlace] = useState<SellerPlace | null>();
+  const [consults, setConsults] = useState<VetConsults | null>();
+  const [storeName, setStoreName] = useState<string>();
   const [retryKey, setRetryKey] = useState(0);
-  const loginHref = `/login?next=${encodeURIComponent(pathname || "/seller")}`;
 
   useEffect(() => {
     let active = true;
-    fetchSellerAccess().then(async (next) => {
+    fetchSellerAccess().then(async ({ state: next, storeName: name }) => {
       // 가게를 불러오지 못해도 상품 판매자는 하던 일을 할 수 있어야 한다
       const mine = next === "authorized" ? await fetchMyPlace().catch(() => undefined) : null;
+      // 가게 목록에는 병원이 없어서, 가게가 없으면 병원인지 확인한다
+      const vet = next === "authorized" && !mine ? await fetchVetConsults().catch(() => undefined) : null;
       if (!active) return;
       setPlace(mine);
+      setConsults(vet);
+      setStoreName(name);
       setState(next);
     });
     return () => {
@@ -58,7 +66,9 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   if (state === "authorized") {
     return (
       <PlaceProvider initialPlace={place}>
-        <ReservationProvider>{children}</ReservationProvider>
+        <ReservationProvider>
+          <ConsultProvider initialConsults={consults} hospitalName={storeName}>{children}</ConsultProvider>
+        </ReservationProvider>
       </PlaceProvider>
     );
   }
@@ -72,6 +82,8 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   }
 
   if (state === "unauthenticated") {
+    // 알림에서 온 상담 번호가 물음표 뒤에 있어 함께 넘긴다
+    const loginHref = `/login?next=${encodeURIComponent(pathname + window.location.search)}`;
     return (
       <AccessShell>
         <section className="grid w-full max-w-md justify-items-center gap-4 rounded-2xl border border-(--line) bg-white p-8 text-center">

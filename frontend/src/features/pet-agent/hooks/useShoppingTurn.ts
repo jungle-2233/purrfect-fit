@@ -10,12 +10,9 @@ import {
   enterTalk, getTalk, markSending, NO_CONVERSATION, NO_TALK, patchTalk, resetTalk, showTurnProgress, startRequest, stopTurn, subscribeTalk,
 } from "../talkStore";
 import { forgetChatSession, readChatSessionId, readSelections, rememberChatSession } from "../workspaceStorage";
-
-function selectionNotice(panel: ShoppingTurnResponse | null, previous?: Record<string, string[]>) {
-  const current = regularSelections(panel);
-  return previous && Object.entries(previous).some(([key, ids]) => key !== "stock" && ids.some(id => !current?.[key]?.includes(id)))
-    ? "현재 추천 조건에 맞지 않는 상품은 선택에서 뺐어요." : null;
-}
+import {
+  forgetPendingSave, pauseSelectionSave, queueSelectionSave, resumeSelectionSave, selectionNotice, watchSelectionRecovery,
+} from "./selectionSave";
 
 function select({ key, productId, isPicked }: RowPick) {
   const { panel, owner, sessionId, turn } = getTalk();
@@ -28,8 +25,8 @@ function select({ key, productId, isPicked }: RowPick) {
   const others = row.selectedIds.filter(id => id !== productId);
   const table = panel.table.map(item => item === row ? { ...item, selectedIds: isPicked ? [...others, productId] : others } : item);
   const next = { ...panel, table };
-  rememberChatSession(owner, sessionId, regularSelections(next));
   patchTalk({ panel: next, selectionNotice: null });
+  queueSelectionSave(regularSelections(next) ?? {});
 }
 
 async function readConversation(owner: string, petId: string, id: string, signal: AbortSignal) {
@@ -53,7 +50,11 @@ async function restore(owner: string, petId: string, signal: AbortSignal) {
   try {
     const saved = readChatSessionId(owner);
     const restored = saved ? await readConversation(owner, petId, saved, signal) : undefined;
-    if (!signal.aborted && restored) patchTalk({ ...restored, sessionId: saved });
+    if (!signal.aborted && restored && saved) {
+      patchTalk({ ...restored, sessionId: saved });
+      const pending = readSelections(owner, saved);
+      if (pending) queueSelectionSave(pending);
+    }
   } catch (error) {
     if (!signal.aborted && error instanceof ApiError && error.status === 404) forgetChatSession(owner);
   } finally {
@@ -111,10 +112,12 @@ async function refreshPanel(checkingReplacement = false) {
   try {
     const chat = await fetchChatSession(current.petId, current.sessionId, signal);
     if (signal.aborted || chat.petId !== current.petId || chat.sessionId !== current.sessionId) return;
-    // 조회 도중에 사용자가 바꾼 선택도 최신 판정과 대조한다.
-    const selections = regularSelections(getTalk().panel) ?? readSelections(current.owner, current.sessionId);
+    // 조회 중 저장이 끝났으면 이전 조회의 선택과 교체 승인 버전을 덮어쓰지 않는다.
+    const pending = readSelections(current.owner, current.sessionId);
+    if (current.panel !== getTalk().panel && !pending) return;
+    const selections = pending ?? regularSelections(getTalk().panel);
     const panel = restoredPanel(chat, selections);
-    if (selections) rememberChatSession(current.owner, current.sessionId, regularSelections(panel) ?? {});
+    if (pending) queueSelectionSave(regularSelections(panel) ?? {});
     const changed = chat.messages.length !== current.conversation.messages.length
       || chat.messages.at(-1)?.text !== current.conversation.messages.at(-1)?.text;
     const [user, assistant] = chat.messages.slice(-2);
@@ -147,14 +150,18 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
     return;
   }
   const signal = startRequest();
-  const selections = sessionId ? regularSelections(getTalk().panel) ?? readSelections(owner, sessionId) : undefined;
   markSending(text);
   try {
+    const saving = pauseSelectionSave();
+    if (saving) await saving;
+    if (signal.aborted) return;
+    const selections = sessionId ? regularSelections(getTalk().panel) ?? readSelections(owner, sessionId) : undefined;
     const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection,
       confirmation ? undefined : (kind) => showTurnProgress(signal, kind), preview, selections, confirmation);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     // 서버가 검증한 선택을 저장했으므로 미전송 선택을 지운다. 새로고침 시 서버에서 복원한다.
+    forgetPendingSave();
     rememberChatSession(owner, answer.sessionId);
     if (answer.replacement?.approved && apply && answer.sessionId === sessionId) {
       await apply(answer, signal);
@@ -163,6 +170,7 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
     const panel = nextPanel(getTalk().panel, answer);
     patchTalk({
       panel,
+      saveNotice: null,
       selectionNotice: selectionNotice(panel, selections),
       panelText: answer.result && !selection ? text : getTalk().panelText,
       sessionId: answer.sessionId,
@@ -180,7 +188,10 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
   } catch (error) {
     if (signal.aborted) return;
     // 인증·세션이 달라진 뒤에는 이전 상품을 장바구니에 담을 수 없도록 비운다.
-    if (error instanceof ApiError && [401, 404, 409].includes(error.status)) patchTalk({ panel: null });
+    if (error instanceof ApiError && [401, 404, 409].includes(error.status)) {
+      forgetPendingSave();
+      patchTalk({ panel: null, saveNotice: null });
+    }
     let unsent: string | undefined;
     let message = "추천을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
     if (error instanceof ApiError && error.status === 409 && sessionId) {
@@ -193,6 +204,8 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
           ...latest, turn: { ...latest.turn, unsent: confirmation ? undefined : text },
           ...(confirmation ? { selectionNotice: "교체안이 바뀌었어요. 최신 조건을 다시 확인해 주세요." } : {}),
         });
+        const pending = readSelections(owner, sessionId);
+        if (pending) queueSelectionSave(pending);
         return;
       }
       dropSession(owner);
@@ -209,6 +222,8 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
       message = "승인 결과를 확인하지 못했어요. 교체안을 다시 확인해 주세요.";
     }
     patchTalk({ turn: { status: "failed", text: confirmation ? "" : text, message, unsent } });
+  } finally {
+    if (!signal.aborted) resumeSelectionSave();
   }
 }
 
@@ -217,6 +232,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
   const talk = useSyncExternalStore(subscribeTalk, getTalk, () => NO_TALK);
   // 떠나는 화면과 알림이 한꺼번에 바뀌도록 화면을 그리기 전에 처리한다
   useLayoutEffect(() => (owner ? openTalk(owner, petId) : undefined), [owner, petId]);
+  useEffect(watchSelectionRecovery, []);
 
   const isMine = owner !== null && talk.owner === owner;
   const { turn, panel, panelText, conversation, sessionId } = isMine ? talk : NO_TALK;
@@ -236,7 +252,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     panel: preview ? restoredPanel({
       ...preview, messages: [], activeConditions: conversation.activeConditions, measurements: talk.measurements,
     }) : panel,
-    selectionNotice: isMine ? talk.selectionNotice : null,
+    selectionNotice: isMine ? talk.saveNotice ?? talk.selectionNotice : null,
     panelText,
     hideResults,
     isRestoring: Boolean(petId && owner && (!isMine || talk.isRestoring)),
@@ -244,7 +260,7 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     measurements: isMine ? talk.measurements : undefined,
     activeConditions: conversation.activeConditions,
     clear,
-    stop: stopTurn,
+    stop() { stopTurn(); resumeSelectionSave(); },
     send: (text: string, preview?: WornPreview) => send(text, undefined, apply, preview),
     approve(confirmation: ReplacementConfirmation) {
       if (getTalk().panel?.replacement?.offerRevision === confirmation.offerRevision) {

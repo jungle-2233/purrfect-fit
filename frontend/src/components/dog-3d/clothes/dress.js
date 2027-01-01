@@ -9,6 +9,7 @@ import { makeHarness } from "./harness.js";
 import { KEY_POSES, makeMoves } from "./moves.js";
 import { pack } from "./pack.js";
 import { makePoncho } from "./poncho.js";
+import { makeSlack } from "./slack.js";
 import { makeStitches, stitchOf } from "./stitches.js";
 import { makeTube } from "./tube.js";
 
@@ -18,7 +19,7 @@ export const TEMPLATES = { vest: makeTube, tshirt: makeTube, poncho: makePoncho,
 /**
  * @param fitted 지금 치수의 몸(makeBody), poser = 자세를 미리 보는 뼈대(motion.js)
  * @param size 사이즈표 한 줄
- * @returns { geometry, thread 박음질(없으면 null), picture 자세별 옷 모양(moves.js), back 꼬리털이 기대는 등(back.js), swings 자세마다 다리가 돈 각도, touch 털과 살이 옷에 닿는지 볼 때 쓰는 표 }
+ * @returns { geometry, thread 박음질(없으면 null), picture 자세별 옷 모양(moves.js), back 꼬리털이 기대는 등(back.js), swings 자세마다 다리가 돈 각도, slack 움직일 때 출렁일 남는 천(slack.js. 안 남으면 null), touch 털과 살이 옷에 닿는지 볼 때 쓰는 표 }
  */
 export function* makeDress(fitted, poser, item, size) {
   const { parts, rims, body = fitted } = yield* TEMPLATES[item.templateType](fitted, item, size); // body = 작은 옷에 눌린 몸
@@ -31,7 +32,9 @@ export function* makeDress(fitted, poser, item, size) {
   const cover = coverSkin(body, grid, rims);
   yield;
   const { picture, poses } = yield* makeMoves(body, sewn, parts, toRim, (pose) => poser.poseAt(pose));
-  const geometry = toGeometry(sewn);
+  yield;
+  const geometry = toGeometry(sewn),
+    slack = makeSlack(body, sewn, parts, item, size);
   return {
     geometry,
     fur: makeFur(sewn, parts, geometry),
@@ -39,6 +42,7 @@ export function* makeDress(fitted, poser, item, size) {
     picture,
     back: makeBack(body, sewn),
     swings: measureSwings(poser),
+    slack,
     touch: { body, grid, cover, moved: furMoves(body, poses, rims) },
   };
 }

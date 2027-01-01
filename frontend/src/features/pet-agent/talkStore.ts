@@ -28,6 +28,7 @@ interface Talk {
   /** 보여 줄 상품 목록. 되묻는 답이 와도 앞에서 찾은 상품은 남는다. */
   panel: ShoppingTurnResponse | null;
   selectionNotice?: string | null;
+  saveNotice?: string | null;
   /** panel의 상품을 찾은 질문. 아이 정보가 바뀌면 이 질문을 다시 보낸다. */
   panelText: string;
   conversation: Conversation;
@@ -68,7 +69,7 @@ export function startRequest(): AbortSignal {
 
 export function resetTalk(next: Partial<Talk> = {}) {
   request?.abort();
-  patchTalk({ ...NO_TALK, sessionId: undefined, measurements: undefined, selectionNotice: null, ...next });
+  patchTalk({ ...NO_TALK, sessionId: undefined, measurements: undefined, selectionNotice: null, saveNotice: null, ...next });
 }
 
 export function markSending(text: string) {

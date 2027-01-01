@@ -44,6 +44,17 @@ test("다른 방향과 조금 아쉬운 사진은 권하기만 한다", () => {
   for (const problem of ["dark", "bright", "blurry", "small", "many"]) assert.equal(adviceOf(problem, "front").isBlocking, false);
 });
 
+test("방향이 틀려 보이면 막지 않고 맞는지 묻는다", () => {
+  const side = adviceOf("side_face", "front");
+  assert.equal(side.isBlocking, false);
+  assert.match(side.text, /옆모습 같아요\. 정면 사진이 맞나요\?/);
+  for (const [angle, place] of [["left", "옆"], ["right", "옆"], ["back", "뒤"]]) {
+    const front = adviceOf("front_view", angle);
+    assert.equal(front.isBlocking, false);
+    assert.ok(front.text.startsWith(`정면 사진 같아요. ${place}에서 찍은 사진이 맞나요?`), front.text);
+  }
+});
+
 test("서버가 바쁘거나 꺼졌거나 모르는 답을 주면 막지 않는다", async () => {
   const warn = mock.method(console, "warn", () => {});
   answer(503, { failureReason: "busy" });

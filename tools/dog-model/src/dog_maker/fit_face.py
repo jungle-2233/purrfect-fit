@@ -24,6 +24,8 @@ WIDE = 0.42  # 반폭은 길이의 이만큼까지
 # 둥글게 깎은 머리는 얼굴을 통째로 공으로 만든다. 안 깎은 강아지에 쓰면 다른 견종으로 보여서, 점수가 이만큼 더 높아야 믿는다.
 # 깎은 두 마리는 깎지 않은 이름보다 2.3 넘게 높았고, 안 깎은 두 마리는 2.3 넘게 낮았다
 TRIMMED = {"pomeranian with a short round haircut": 1.2}
+BALL = 0.55  # 머리를 한 공으로 깎은 강아지로 볼 값(read_photos.BALL). 250마리로 쟀을 때 공 모양은 0.9부터, 아닌 강아지는 0.2까지였다
+CURLS = 1.35  # 본래 곱슬인 품종에는 더 받는 값. 귀가 늘어진 골든두들이 1.8, 공 모양으로 깎은 푸들이 2.4였다
 
 NEAR = 0.2  # 부위 값이 품종끼리 다른 정도(표준편차)의 이만큼까지는 달라도 눈에 안 보인다
 
@@ -110,6 +112,21 @@ def _tail_seen(job):
     return ("up" if a > 0.10 and a > b * 0.8 else "hang" if b > 0.07 else "none"), o
 
 
+def recut(ball, usual, coats, share):
+    """사진에서 읽은 머리 모양이 품종의 보통 미용과 다르면 대신 쓸 털. 말티즈나 시추를 비숑처럼 둥글게 깎았으면 비숑의 털,
+    비숑인데 귀를 따로 늘어뜨렸으면 말티푸의 털이다. 얼굴과 몸은 품종대로 둔다.
+    ball: 머리와 귀를 한 공으로 깎은 정도(read_photos.BALL, 못 봤으면 None), usual: 품종으로 고른 털,
+    coats, share: 섞는 품종마다의 털과 비율"""
+    clipped = [bool(c.get("round")) or c["type"] in ("long", "wavy", "curly") for c in coats]
+    if ball is None or np.dot(share, clipped) <= 0.5:
+        return None
+    cut = usual.get("round", 0)
+    if cut == 2:
+        return None if ball > BALL else T["maltipoo"]["coat"]
+    # 온몸이 곱슬이면 귀가 따로 늘어진 강아지(골든두들)도 조금은 공처럼 읽힌다
+    return T["bichon frise"]["coat"] if ball > BALL + CURLS * (usual["type"] == "curly") else None
+
+
 def prior(job, kg):
     """몸무게가 kg일 때의 부위 값: 품종 점수로 섞는다. 숫자는 가중 평균, 종류(귀·꼬리·털)는 가장 센 쪽"""
     RD = job.read
@@ -139,8 +156,10 @@ def prior(job, kg):
     CT = ["smooth", "dense", "long", "wavy", "curly", "wire"]
     cw = w.copy()
     if AT is not None:
+        # 사진에서 귀가 뚜렷하게 보이면 품종 이름보다 사진을 더 믿는다(귀가 선 랫 테리어)
+        low, much = (0.04, 1.0) if AT[9:14].max() > 0.8 else (0.08, 0.8)
         ew = [
-            x * np.clip(AT[9 + ET.index(v["ear"]["type"])], 0.08, 1) ** 0.8 for v, x in zip(vs, ew)
+            x * np.clip(AT[9 + ET.index(v["ear"]["type"])], low, 1) ** much for v, x in zip(vs, ew)
         ]
         cw = np.array(
             [
@@ -201,11 +220,15 @@ def prior(job, kg):
         cm=avg([v["cm"] for v in vs], w),
     )
     co, cw = sel("coat", ct, w)
+    usual = co[int(np.argmax(cw))]
+    if et == "drop" and (other := recut(RD.get("ball"), usual, [v["coat"] for v in vs], w)):
+        co, cw = [other], [1.0]
+        ct = other["type"]
+    ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
     cw = np.array(cw) / sum(cw)
     L = [
         np.array([np.array(c["L"][i], float) * x for c, x in zip(co, cw)]).sum(0) for i in range(9)
     ]
-    ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
     cp = lambda i: (
         -0.10 if ro == 2 and i in (4, 6) else -1.05,
         0.12 if ct == "smooth" else 0.35,
@@ -716,7 +739,6 @@ def fit(job):
         fz=0.004,
         fy=0.004,
         cw=0.12,
-        ny=0.008,
         nz=0.007,
         ns=0.12,
         mw=0.12,
@@ -750,9 +772,11 @@ def fit(job):
         ey=0.0,
         et=float(step(0.095, 0.065, np.float32(e["len"]))) * 0.8,
     )
-    # 사진이 적으면 주둥이 길이 같은 앞뒤 값이 흔들린다. 그만큼 품종의 보통 값을 더 믿는다
+    # 사진이 적으면 눈의 앞뒤 자리 같은 값이 흔들린다. 그만큼 품종의 보통 값을 더 믿는다
     hold = {1: 1.5, 2: 1.0}.get(len(names), 0.8)
-    SIG["ny"] = {1: 0.0035, 2: 0.0055}.get(len(names), SIG["ny"])
+    # 주둥이 길이는 사진이 여러 장이어도 거의 모른다. 같은 강아지의 왼쪽 사진과 오른쪽 사진에서 따로 재도 1cm씩 어긋난다.
+    # 사진에 맞추게 두면 정면 사진이 많은 강아지의 주둥이가 길어진다
+    SIG["ny"] = 0.0025 * hold
     SIG["fy"] = {1: 0.0020}.get(len(names), SIG["fy"])
     SIG["ex"] = {1: 0.0014, 2: 0.0020}.get(len(names), SIG["ex"])
     B0 = np.array([V["face"].get(k, B.P0.get(k)) for k in KEYS], float)

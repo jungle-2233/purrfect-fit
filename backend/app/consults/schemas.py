@@ -49,7 +49,9 @@ class VetRead(ApiModel):
 class SourceRead(ApiModel):
     source_id: UUID
     title: str
+    publisher: str
     url: str
+    summary: str
 
 
 class PetSnapshot(ApiModel):
@@ -97,4 +99,5 @@ class VetConsultRead(ConsultBase):
     summary: str | None
     answer_draft: str | None  # 맡은 병원에만 보낸다
     is_mine: bool  # 지금 우리 병원이 맡고 있다
+    answer_by: datetime | None  # 우리 병원이 답할 기한. 답할 것이 없으면 null
     is_from_regular: bool  # 우리 병원을 단골로 둔 보호자의 상담

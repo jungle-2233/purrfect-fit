@@ -9,6 +9,7 @@ from functools import partial
 from time import monotonic
 from uuid import UUID
 
+from fastapi import HTTPException
 from pydantic_ai import Agent, Conversation, ModelResponse, ModelRetry, RunContext, ToolCallPart
 from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.models import Model, ModelRequestContext
@@ -126,6 +127,7 @@ from app.recommendations.ports import load_alias_map
 from app.recommendations.schemas import (
     ChatSessionView,
     RecommendationResultView,
+    SelectionView,
     SessionMeasurements,
     ShoppingRow,
     ShoppingTurnRequest,
@@ -496,7 +498,7 @@ async def run_shopping_turn(
         clothing_dislike_codes(pet.preferences.dislike), categories,
         session_pet=pet, previous_chest_cm=previous_chest, remeasure=tuple(known.remeasure),
     )
-    ignored = apply_regular_selections(journey, payload)
+    ignored = apply_regular_selections(journey, payload.selections)
     if ignored:
         logger.info("pet_agent_turn ignored_selection_keys=%d", ignored)
 
@@ -706,6 +708,35 @@ async def _save_shopping_turn(
 async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> ChatSessionView:
     chat = await load_chat(user_id, pet_id, session_id)
     journey = _load_journey(chat.metadata)
+    state = SearchState.model_validate(chat.metadata)
+    view, categories = await _restore_session_table(chat, user_id, pet_id, journey, state)
+    return ChatSessionView(
+        **vars(view), messages=chat.visible_messages(),
+        active_conditions=condition_labels(state.scope, categories),
+    )
+
+
+async def save_selections(
+    user_id: UUID, pet_id: UUID, session_id: UUID, selections: dict[str, list[UUID]],
+) -> SelectionView:
+    chat = await load_chat(user_id, pet_id, session_id)
+    journey = _load_journey(chat.metadata)
+    if apply_regular_selections(journey, selections):
+        raise HTTPException(409, "선택할 품목이 바뀌었어요. 다시 확인해 주세요.")
+
+    state = SearchState.model_validate(chat.metadata)
+    view, _ = await _restore_session_table(chat, user_id, pet_id, journey, state)
+    # 현재 추천 가능한 선택만 남긴 뒤 대화 메시지 없이 저장한다.
+    await save_chat(chat, {**chat.metadata, **journey_metadata(journey, state)})
+    if view.replacement and view.replacement.offer_revision:
+        view.replacement.offer_revision = chat.conversation.revision
+    return view
+
+
+async def _restore_session_table(
+    chat: Chat, user_id: UUID, pet_id: UUID, journey: ShoppingTable, state: SearchState,
+) -> tuple[SelectionView, dict[str, str]]:
+    session_id = chat.session_id
     stock = journey if isinstance(journey, StockSearch) else None
     pet, categories, known, previous_chest = await to_thread(
         _read_shopping_context, user_id, pet_id, session_id,
@@ -717,18 +748,14 @@ async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> Ch
                               clothing_dislike_codes(pet.preferences.dislike), categories,
                               session_pet=pet, previous_chest_cm=previous_chest,
                               remeasure=tuple(known.remeasure))
-        limits = SearchState.model_validate(chat.metadata).retained_ingredients()
+        limits = state.retained_ingredients()
         table, cards = await to_thread(_read_table, context, journey, limits)
     replacement = _replacement_view(stock, cards, chat.conversation.revision) if stock else None
-    return ChatSessionView(
+    return SelectionView(
         measurements=SessionMeasurements.model_validate(pet),
         table=table,
         session_id=session_id,
         pet_id=pet_id,
-        messages=chat.visible_messages(),
         replacement=replacement,
         replacement_unavailable=bool(stock and stock.opened and replacement is None),
-        active_conditions=condition_labels(
-            SearchState.model_validate(chat.metadata).scope, categories,
-        ),
-    )
+    ), categories

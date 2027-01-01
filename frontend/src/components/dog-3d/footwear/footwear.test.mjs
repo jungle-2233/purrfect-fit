@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { fitDog } from "../animated/fit.js";
 import { DOGS, readDog } from "../clothes/test-dogs.mjs";
 import { measureFeet } from "./feet.js";
+import { footwearUniforms } from "./footwear.js";
 import { FOOTWEAR } from "./items.js";
 import { KINDS } from "./shoes.js";
 
@@ -36,3 +37,7 @@ for (const dog of ["curly-white", ...DOGS])
         assert.ok(all.max.z > foot.toe && all.min.z < foot.heel + foot.long * 0.05, `${item.id}: 발이 밖으로 나옴`);
       }
   });
+
+test("신발을 신은 적이 없는 강아지의 다리 털은 누르지 않는다", () => {
+  for (const shoe of footwearUniforms().uShoe.value) assert.equal(shoe.w, 0);
+});

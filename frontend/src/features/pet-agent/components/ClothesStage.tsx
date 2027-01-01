@@ -32,7 +32,7 @@ function Stage({ item, recommendation }: ClothesStageProps) {
   const { hideAdded } = useCartDialog();
   const pickedOption = item.options.find(({ optionId }) => optionId === picked);
   const wantedSizeId = recommendation?.petId === dog?.petId ? recommendation?.sizeId : undefined;
-  const { conclusion, recommendedSizeId, size } = useProductConclusion(item, pickedOption?.sizeId ?? wantedSizeId);
+  const { conclusion, recommendedSizeId, size, verdict } = useProductConclusion(item, pickedOption?.sizeId ?? wantedSizeId);
   const { title, points, role, link } = conclusion;
 
   const start = startSize(recommendation, {
@@ -96,7 +96,7 @@ function Stage({ item, recommendation }: ClothesStageProps) {
           <div className="flex min-w-0 flex-col items-center gap-4">
             <div className="relative h-[340px] w-full max-w-[600px] lg:h-[540px]">
               <StageDog cloth={cloth} photo={item.imageUrl} name={item.name}
-                sizeLabel={variant.size ?? size?.sizeLabel ?? option?.name} verdict={size} />
+                sizeLabel={variant.size ?? size?.sizeLabel ?? option?.name} productVerdict={verdict} verdict={size} />
             </div>
             {needsColor ? (
               <div className="max-w-full rounded-[28px] bg-white p-4"><ColorSizePicker item={item} choice={picked ?? undefined} onSelect={pick} /></div>

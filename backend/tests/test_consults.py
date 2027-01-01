@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 
 from app.auth.security import create_access_token
 from app.consults.answers import is_urgent
-from app.consults.models import Consult, RegularVet, VetLicense
+from app.consults.models import Consult, ConsultSource, RegularVet, VetLicense
 from app.main import app
 from app.notifications.models import Notification
 from app.pets.models import Pet, PetAllergy
@@ -44,6 +44,7 @@ def new_user(db, name):
 @pytest.fixture
 def guardian(client, db):
     """client와 같은 회원"""
+    db.execute(delete(ConsultSource))
     db.execute(delete(Consult))  # 내 DB에 있던 상담과 섞이지 않게 한다. 끝나면 되돌아간다
     mine = select(User).where(User.display_name == "테스트 보호자")
     return db.scalars(mine.order_by(User.created_at.desc())).first()
@@ -175,6 +176,23 @@ def test_asking_rejects_wrong_question(client, pet, question):
         ("초콜릿을 조금 먹었어요", True),
         ("어제 먹은 게 포도예요", True),
         ("못 일어나요\n계속 누워 있어요", True),
+        ("마카다미아를 먹었어요", True),
+        ("포도를 먹였어요", True),
+        ("모르고 먹인 게 초콜릿이에요", True),
+        ("양파를 먹어 버렸어요", True),
+        ("양파를 먹어버렸어요", True),
+        ("포도를\n먹었어요", True),
+        ("헛구역질을\n계속해요", True),
+        ("포도 먹여도 돼요?", False),
+        ("커피를 마셨어요", True),
+        ("닭 뼈를 삼켰어요", True),
+        ("헛구역질만 계속해요", True),
+        ("배가 빵빵해요", True),
+        ("몸이 축 처졌어요", True),
+        ("잇몸이 하얘요", True),
+        ("다리가 뻣뻣해지면서 떨어요", True),
+        ("털이 뻣뻣해요", False),
+        ("헛구역질을 한 번 했어요", False),
         ("초콜릿은 왜 안 되나요?", False),
         ("피부가 빨개요", False),
         ("예방접종은 언제 하나요?", False),
@@ -358,3 +376,48 @@ def test_regular_vet_is_changed_and_removed(client, db, guardian, first, second,
     assert (consult["regularVetName"], consult["isOpenToAll"]) == (None, True)
     assert client.delete("/api/consults/regular-vet").status_code == 204
     assert db.scalar(select(RegularVet).where(RegularVet.user_id == guardian.id)) is None
+
+
+def test_vet_sees_when_to_answer_by(client, db, first, second, send):
+    """답할 것이 있을 때만 기한을 준다. 다른 병원이 맡으면 그 병원의 기한만 남는다."""
+
+    def claimed_at():
+        return db.get(Consult, UUID(consult_id), populate_existing=True).claimed_at
+
+    def answer_by(hospital):
+        value = hospital.list("mine")[0]["answerBy"]
+        return value and datetime.fromisoformat(value)
+
+    consult_id = send()["consultId"]
+    assert first.list()[0]["answerBy"] is None
+    first.post(consult_id, "claim")
+    assert answer_by(first) == claimed_at() + 5 * HOUR
+    assert first.post(consult_id, "answer", "답변").json()["answerBy"] is None
+
+    pass_time(db, consult_id, 6 * HOUR)
+    client.post(f"/api/consults/{consult_id}/follow-up", json={"question": "산책은요?"})
+    asked_at = db.get(Consult, UUID(consult_id), populate_existing=True).follow_up_at
+    assert answer_by(first) == asked_at + 5 * HOUR
+
+    pass_time(db, consult_id, 5 * HOUR)
+    second.post(consult_id, "claim")
+    assert answer_by(second) == claimed_at() + 5 * HOUR
+    assert answer_by(first) is None
+
+
+def test_consults_to_answer_come_first(db, first, send):
+    waiting, answered = send()["consultId"], send()["consultId"]
+    first.post(waiting, "claim")
+    pass_time(db, waiting, HOUR)
+    first.post(answered, "claim")
+    first.post(answered, "answer", "답변")
+    assert first.ids("mine") == [waiting, answered]
+
+
+def test_vet_notices_open_the_consult(client, db, first, send):
+    consult_id = send(regular=first)["consultId"]
+    first.post(consult_id, "claim")
+    first.post(consult_id, "answer", "답변")
+    client.post(f"/api/consults/{consult_id}/follow-up", json={"question": "산책은요?"})
+    links = db.scalars(select(Notification.link).where(Notification.user_id == first.user.id))
+    assert list(links) == [f"/seller?consult={consult_id}"] * 2

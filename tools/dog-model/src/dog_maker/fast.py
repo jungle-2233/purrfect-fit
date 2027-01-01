@@ -545,3 +545,47 @@ def turns(v):
     a, out = np.sqrt((v * v).sum(1)), np.empty((len(v), 3, 3))
     _turns(np.ascontiguousarray(v), a, np.sin(a), np.cos(a), out)
     return out
+
+
+# ── 화면에 선 자리(stand.py)
+
+
+@kernel
+def _bend(a, b, x):
+    t = (x - a) / (b - a)
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    return t * t * (3.0 - 2.0 * t)
+
+
+@kernel
+def _settle(p, g, n, stretch, legs, big, back, up, out):
+    for i in range(len(p)):
+        x, y, z = np.float64(p[i, 0]), np.float64(p[i, 2]), -np.float64(p[i, 1])
+        ax = abs(x)
+        head = _bend(0.18, 0.21, z + (y - 0.25) * 0.5)
+        leg = 1 - _bend(0.12, 0.17, y)
+        trunk = (1 - _bend(0.295, 0.325, y)) * (1 - head)
+        X = x + g * (x * (1 - leg) * trunk + np.sign(x) * 0.043 * _bend(0.0, 0.02, ax) * leg)
+        yy = min(max(y, 0.15), 0.285)
+        Y = y + g * (yy + (0.285 - yy) * head - 0.15)
+        Z = z + stretch * (_bend(-0.085, 0.07, z) - 0.5)
+        dy, dz = y - 0.245, z - 0.115
+        t = (dy * 0.7754 + dz * 0.6314) / 0.09027
+        v = dz * 0.7754 - dy * 0.6314 - 0.004
+        w = _bend(0.3, 0.72, t) * (1 - _bend(0.9, 1.25, t)) * (1 - _bend(0.046, 0.056, ax)) * n
+        X, Y, Z = X + w * x, Y - w * v * 0.6314, Z + w * v * 0.7754
+        Y = Y + legs * 0.125 * _bend(0.005, 0.16, y)
+        ear = _bend(0.046, 0.056, ax) * _bend(0.262, 0.285, y) * _bend(0.142, 0.155, z)
+        high = max(_bend(0.25, 1.0, t), ear)
+        Y, Z = Y + high * back, Z + high * up
+        h = max(_bend(0.85, 1.2, t), ear) * big
+        out[i, 0], out[i, 1] = X + h * x, -(Z + h * (z - 0.165))
+        out[i, 2] = Y + h * (y - 0.315)
+
+
+def settle(p, *how):
+    if not is_plain(p) or p.ndim != 2:
+        return None
+    out = np.empty(p.shape)
+    _settle(p, *(float(v) for v in how), out)
+    return out
