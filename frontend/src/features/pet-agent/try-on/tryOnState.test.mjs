@@ -43,6 +43,20 @@ test("처음 사이즈는 추천, 가장 가까운 것, M, 첫 사이즈 순서�
   assert.equal(firstSize(item, overlap), "S");
 });
 
+test("추천이 없고 예상 사이즈가 있으면 M보다 먼저 그 사이즈를 입힌다", () => {
+  const item = itemOf("S", "M", "L");
+  const guess = (...labels) => ({ ...verdictOf(null), estimate: { sizeIds: labels.map((label) => `id-${label}`) } });
+  assert.equal(firstSize(item, guess("L")), "L");
+  assert.equal(firstSize(item, guess("S", "M")), "S"); // 둘이면 작은 것
+  assert.equal(firstSize(itemOf("M", "L"), guess("S", "M")), "M");
+  assert.equal(firstSize(itemOf("S", "M", "XL"), guess("L", "XL")), "XL"); // 작은 것이 3D 옷에 없다
+  assert.equal(firstSize(item, guess("XL")), "M");
+  assert.equal(firstSize(item, { ...verdictOf("S"), estimate: guess("L").estimate }), "S"); // 추천이 먼저다
+  const waited = [start("coat"), cloth("coat"), late("coat"), verdict("coat", guess("L"))];
+  assert.equal(sizeAfter(...waited), "L");
+  assert.equal(sizeAfter(...waited, pick("M")), "M");
+});
+
 test("옷과 판정이 어느 쪽이 먼저 와도 둘 다 온 뒤에 입힌다", () => {
   const answer = verdict("coat", verdictOf("L"));
   assert.equal(sizeAfter(start("coat"), cloth("coat")), null);

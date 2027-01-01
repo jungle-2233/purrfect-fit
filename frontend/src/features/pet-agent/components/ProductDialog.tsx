@@ -41,7 +41,7 @@ function Body({ item, query, fitting, close }: { item: PurchaseProduct; query?: 
   const [picked, setPicked] = useState<string | null>(null);
   const readOnly = useContext(ShoppingReadOnly);
   const pickedOption = item.options.find(({ optionId }) => optionId === picked);
-  const { conclusion, initialSizeId, size } = useProductConclusion(item, pickedOption?.sizeId, fitting);
+  const { conclusion, initialSizeId, size, verdict } = useProductConclusion(item, pickedOption?.sizeId, fitting);
   const isSized = item.option === "사이즈";
   // 직접 고르기 전에는 살 수 있는 추천 사이즈(애매하면 가장 가까운 사이즈)를, 옵션이 하나뿐이면 그 옵션을 골라 둔다.
   const needsColor = hasSaleColors(item);
@@ -77,7 +77,7 @@ function Body({ item, query, fitting, close }: { item: PurchaseProduct; query?: 
       <div className="relative h-[260px] bg-surface-muted md:h-auto">
         {item.category === CLOTHES
           ? <DialogDog productId={item.productId} photo={item.imageUrl} name={item.name} color={variant?.color}
-            sizeLabel={variant?.size ?? size?.sizeLabel ?? option?.name} verdict={fitting?.previousChest ? undefined : size}
+            sizeLabel={variant?.size ?? size?.sizeLabel ?? option?.name} productVerdict={verdict} verdict={fitting?.previousChest ? undefined : size}
             measurements={fitting ? fitting.measurements ?? null : undefined} />
           : <AssetImage src={item.imageUrl} alt={item.name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />}
       </div>
