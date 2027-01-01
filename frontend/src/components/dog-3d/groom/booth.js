@@ -9,8 +9,11 @@ const LIGHT = 1; // 털을 그리는 단계(dog.js의 LEVELS)
 // 찍는 쪽: turn [좌우 각도, 위아래 각도], least = 적어도 머리 반지름의 몇 배까지 담을지. 컷끼리 머리 크기를 견줄 수 있게 한다
 const VIEWS = {
   face: { turn: [16, 4], least: 2.05 },
+  side: { turn: [52, 4], least: 2.2 },
   body: { turn: [48, 9], least: 0 },
+  rear: { turn: [152, 12], least: 0 },
 };
+const isWhole = (view) => view === "body" || view === "rear"; // 온몸을 담는 그림인지
 const MARGIN = 1.05; // 그림 둘레의 빈틈
 const BEHIND = 3.4; // 얼굴 그림에는 머리에서 이만큼(머리 반지름의 배) 뒤까지만 그린다. 머리 뒤로 꼬리가 솟아 보이지 않게
 const rad = THREE.MathUtils.degToRad;
@@ -33,14 +36,17 @@ async function openBooth({ renderer, environment, key, refresh }, { baseUrl, siz
   const page = document.createElement("canvas"), ink = page.getContext("2d");
   page.width = page.height = PX;
 
-  /** 꼬리를 흔들다 말고 눈을 뜬 채 서 있을 때까지 시간을 돌린다 */
-  function stand() {
-    for (let i = 0; i < 30 || (twin.motion.lids > 0 && i < 200); i++) twin.motion.update(1 / 30);
+  /** 꼬리를 흔들다 말고 눈을 뜬 채 서 있을 때까지 시간을 돌린다. 몸짓으로 알아보는 손질은 그 몸짓을 하는 때까지 더 돌린다 */
+  function stand({ act, snap } = {}) {
+    const { motion } = twin;
+    for (let i = 0; i < 30 || ((motion.acting || motion.lids > 0) && i < 200); i++) motion.update(1 / 30);
+    if (snap) motion.play(act);
+    for (let t = 0; t < (snap ?? 0); t += 1 / 30) motion.update(1 / 30);
   }
   /** 머리나 온몸이 그림에 꼭 차게 카메라를 놓는다. 가까운 쪽이 크게 보이므로 놓고 다시 재기를 되풀이한다 */
   function aim(view) {
     const { turn: [yaw, pitch], least } = VIEWS[view], { tips, head } = twin.salon.outline(), axes = [0, 1, 2].map(() => new THREE.Vector3()), target = new THREE.Vector3(), seen = new THREE.Vector3(), slope = Math.tan(rad(camera.fov / 2));
-    const spots = tips.filter(([, , onHead]) => view === "body" || onHead).map(([bone, tip]) => new THREE.Vector3(...tip).applyMatrix4(twin.motion.b[bone].matrixWorld)), from = new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2 - rad(pitch), rad(yaw));
+    const spots = tips.filter(([, , onHead]) => isWhole(view) || onHead).map(([bone, tip]) => new THREE.Vector3(...tip).applyMatrix4(twin.motion.b[bone].matrixWorld)), from = new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2 - rad(pitch), rad(yaw));
     for (const spot of spots) target.addScaledVector(spot, 1 / spots.length);
     let half = head * 6;
     for (let i = 0; i < 4; i++) {
@@ -58,7 +64,7 @@ async function openBooth({ renderer, environment, key, refresh }, { baseUrl, siz
       half = Math.max((Math.max(box[2] - box[0], box[3] - box[1]) / 2) * away * MARGIN, head * least);
     }
     camera.position.copy(target).addScaledVector(from, half / slope);
-    camera.far = view === "body" ? 50 : half / slope + head * BEHIND;
+    camera.far = isWhole(view) ? 50 : half / slope + head * BEHIND;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
   }
@@ -69,11 +75,11 @@ async function openBooth({ renderer, environment, key, refresh }, { baseUrl, siz
   return {
     /** @returns { picture 그림의 주소, short 털이 짧아 모양이 덜 나온 정도 }. id가 null이면 원래 모습. 그만두면 null */
     async take(id) {
-      const done = await twin.salon.groom(id && CUTS[id], false);
+      const cut = id ? CUTS[id] : undefined, done = await twin.salon.groom(cut ?? null, false);
       if (signal.aborted) return null;
-      stand();
+      stand(cut);
       const { domElement } = renderer, ratio = renderer.getPixelRatio(), side = Math.min(PX, domElement.width, domElement.height);
-      aim(id ? CUTS[id].view : "face");
+      aim(cut?.view ?? "face");
       // 무대의 화면 한쪽에 그려서 옮겨 담고 바로 무대를 다시 그린다. 한 번에 끝나서 화면에는 보이지 않는다
       twin.update(0.001, camera, side);
       renderer.setViewport(0, 0, side / ratio, side / ratio);

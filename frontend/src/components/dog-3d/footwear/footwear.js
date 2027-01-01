@@ -8,7 +8,7 @@ import { KINDS } from "./shoes.js";
 const IMAGES = "/footwear/"; // 신발의 무늬 그림이 있는 폴더(public)
 
 /** 털·살 셰이더(animated/dog.js)와 함께 쓰는 값. 앞발과 뒷발의 신발 목: x + y * (발에서 앞쪽으로 간 거리) = 높이, z = 발 뒤끝의 자리, w = 털이 목 아래로 늘어져도 되는 길이(0이면 안 신음) */
-export const footwearUniforms = () => ({ uShoe: { value: [new THREE.Vector4(), new THREE.Vector4()] } });
+export const footwearUniforms = () => ({ uShoe: { value: [0, 1].map(() => new THREE.Vector4(0, 0, 0, 0)) } });
 
 /** 다리뼈의 번호는 위에서 아래로 셋씩 이어진다(fore·fmeta·fpaw, shin·hmeta·hpaw) */
 export const FOOT_COVER = /* glsl */ `

@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { ShoppingReadOnly } from "../shoppingReadOnly";
+import { CardWatch } from "../try-on/useVisibleCards";
 import { AssetImage } from "@/components/AssetImage";
 import { HeartIcon } from "@/components/HeartIcon";
 import { won } from "@/entities/cart/cart";
@@ -33,6 +34,7 @@ interface BagRowProps {
 export function BagRow({ item, petId, needsCheck = false, preview, pick, variant, stockVerdict, notice, fitting, judged, measurements, children }: BagRowProps) {
   const { liked, toggle: toggleWish } = useWishlist(item.productId);
   const readOnly = useContext(ShoppingReadOnly);
+  const watch = useContext(CardWatch);
   const sizeId = item.size.recommendedSizeId;
   const summary = cardSummary(item, needsCheck, fitting);
   const excluded = stockVerdict === "excluded";
@@ -49,7 +51,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
   const press = pick?.toggle ?? preview?.toggle;
 
   return (
-    <li data-product-id={item.productId} className={`relative isolate flex flex-col gap-3 rounded-[22px] bg-white p-3 transition ${isPressed ? "ring-[3px] ring-brand ring-inset" : ""} ${press && !isPressed ? "hover:bg-white/70" : ""}`}>
+    <li ref={watch} data-product-id={item.productId} className={`relative isolate flex flex-col gap-3 rounded-[22px] bg-white p-3 transition ${isPressed ? "ring-[3px] ring-brand ring-inset" : ""} ${press && !isPressed ? "hover:bg-white/70" : ""}`}>
       {/* 카드 전체가 버튼이다. 안의 다른 버튼은 z-10으로 이 위에 올린다. */}
       {press && (
         <button type="button" disabled={readOnly} aria-pressed={isPressed} aria-label={`${item.name} ${pick ? "고르기" : "미리 보기"}${preview?.label ? `, ${preview.label}` : ""}`} onClick={press}

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { createBarber } from "./barber.js";
 import { partsOf, readBody } from "./body.js";
 import { readCoat } from "./cut.js";
+import { readCut } from "./cuts.js";
 import { describe } from "./describe.js";
 
 const TURN = 0.55; // 새 모습으로 바뀌는 시간(초)
@@ -21,13 +22,14 @@ export const salonUniforms = () => {
  */
 export function createSalon({ meta, reach, a, fur, eye, nose, motion }, { U, hair, skin, put, redraw }) {
   const bare = { col: a.sCol.slice(), wgt: a.sWgt.slice() }, blank = U.uWas.value, arrays = { ...a, sCol: bare.col, sWgt: bare.wgt, EyeP: eye, NoseP: nose };
-  let whole = { ...fur }, fit = null, look = null, barber = null, seated = false, asked = 0, short = 0, from = null, to = null, measured = null;
+  let whole = { ...fur }, fit = null, look = null, barber = null, seated = false, faces = [], asked = 0, short = 0, from = null, to = null, measured = null;
 
   function sit() {
     if (seated || !fit) return;
     seated = true;
     barber ??= createBarber({ meta, reach, arrays });
     barber.seat(whole, fit, readCoat(whole, reach, partsOf(meta.bones)));
+    barber.warm(faces);
   }
   const paint = (t) => {
     for (const key of ["col", "wgt"]) {
@@ -83,6 +85,12 @@ export function createSalon({ meta, reach, a, fur, eye, nose, motion }, { U, hai
       if (next !== look) return change(next, slowly);
       sit(); // 원래 털이면 미리 앉혀만 두어, 처음 누른 컷도 바로 바뀌게 한다
       return { short };
+    },
+    /** 카드에 있는 컷들. 처음 누른 컷도 바로 바뀌게 미리 준비한다 */
+    prepare(cuts) {
+      faces = [...new Set(cuts.map((cut) => readCut(cut).face))].filter((face) => !face.own);
+      if (seated) barber.warm(faces);
+      else sit();
     },
     /** 치수가 바뀌었다. 털의 자리가 달라져 다시 자른다 */
     setFit(next) {
