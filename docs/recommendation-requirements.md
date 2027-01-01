@@ -21,11 +21,11 @@
 
 AI의 추가 판단은 **해결되지 않은 조건이 남았을 때** 사용한다. 등록된 의류도 새로운 질문을 받을 수 있다. 반대로 처음 보는 상품이라도 기존 검사로 충분하면 추가 판단을 요청하지 않는다.
 
-## 1. 현재 동작과 변경 경계
+## 1. 변경 전 동작과 변경 경계
 
 아래 경로는 [`backend/app/recommendations/`](../backend/app/recommendations/) 기준이다.
 
-| 현재 실행 흐름 | 확인한 동작 | 설계에서 지킬 경계 |
+| 변경 전 실행 흐름 (`1cd5dffd`) | 확인한 동작 | 설계에서 지킬 경계 |
 |---|---|---|
 | `agent.py`의 `_search_one()` → `policies/search_conditions/scope.py`의 `prepare_search()` | 미지원 필수 조건은 `unresolved_constraint`로 검색을 중단한다. `SearchRequest.requirements()`는 재조회 비교에서 `label`을 제외한다. | 조회할 조건과 확인을 마칠 조건을 구분한다. 설명만 다른 두 미지원 조건을 하나로 합치지 않는다. |
 | `_observe_search()` → `_evaluate_search()` → `policies/product_suitability.py`의 `evaluate_shopping_turn()` | `_shopping_candidate_ids()`가 필수 태그와 `exploration_tags`를 함께 걸러낸다. `candidate_ids`는 교집합이다. `exploration_query`가 있으면 `_exploration_scores()`에서 점수가 없는 상품도 빠진다. | 추가 후보를 기존 검색어·탐색 태그·점수로 다시 탈락시키지 않는다. 명시한 필수 제한은 모든 출처에 적용한다. |
