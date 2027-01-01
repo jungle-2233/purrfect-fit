@@ -662,6 +662,34 @@ def test_untargeted_exploration_does_not_inherit_or_replace_an_independent_item(
     asyncio.run(replay())
 
 
+def test_untargeted_empty_item_survives_another_search_and_can_be_retried(db, item_chat):
+    send, _ = item_chat
+    bowl = product_option(db, "물그릇", category="living").product_id
+    coat = product_option(db, "패딩", category="clothes", chest=42).product_id
+
+    async def replay():
+        first = await send("담요와 물그릇", [{"target": "new", "query": name}
+                                         for name in ("담요", "물그릇")])
+        blanket, water = first.table
+        added = await send("옷도 볼까?", [{"query": "방한복"}],
+                           selections={water.key: [bowl]})
+        _, _, empty = added.table
+        assert not empty.cards
+
+        other = await send("담요 다시 찾아줘.", [{"target": blanket.key, "query": "담요"}])
+        rows = {row.key: row for row in other.table}
+        assert empty.key in rows
+        assert rows[empty.key] == empty and empty.label == "방한복"
+
+        result = await send("패딩으로 찾아줘.", [{"target": empty.key, "query": "패딩"}])
+        retried = {row.key: row for row in result.table}
+        assert retried.keys() == rows.keys()
+        assert [card.product_id for card in retried[empty.key].cards] == [coat]
+        assert retried[water.key].selected_ids == [bowl]
+
+    asyncio.run(replay())
+
+
 def test_budget_without_item_does_not_change_the_last_of_multiple_rows(db, item_chat):
     send, events = item_chat
     product_option(db, "물그릇", category="living")

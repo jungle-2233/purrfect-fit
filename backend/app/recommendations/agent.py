@@ -394,8 +394,12 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
 
     plan.required_ingredients = search.state.scope.required_ingredients.copy()
     search.requirements = request.requirements()
-    if not turn.stock and request.target == NEW_ITEM_TARGET:
+
+    # target을 생략해도 별도로 시작한 품목은 0건일 때 복원할 이름이 필요하다.
+    starts_independent_item = search is not turn.search and search.saved_key is None
+    if not turn.stock and starts_independent_item:
         search.state.scope.item_label = scope.query or plan.exploration_query or None
+
     if result := confirmed_table_result(turn, request):
         search.confirmed_from_table = True
         answer, _ = prepare_search_result(turn.context, plan, result)
