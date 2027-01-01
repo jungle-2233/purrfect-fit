@@ -253,7 +253,7 @@ sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh crowd # 여러 명이 동시�
 | --- | --- | --- |
 | `/purrfect-fit/LLM_PROVIDER` | String | `google`, `openai`, `bedrock` 중 하나. `bedrock`은 아래 "채팅과 후기 AI를 Bedrock으로 바꾸기"를 먼저 합니다 |
 | `/purrfect-fit/LLM_MODEL` | String | 쓸 모델 이름 |
-| `/purrfect-fit/PHOTO_LLM_PROVIDER` | String | (선택) 사진 읽기만 다른 AI를 쓸 때. 예: `google` |
+| `/purrfect-fit/PHOTO_LLM_PROVIDER` | String | (선택) 사진 읽기와 상담의 위험 찾기만 다른 AI를 쓸 때. 예: `google` |
 | `/purrfect-fit/PHOTO_LLM_MODEL` | String | (선택) 위와 함께 넣습니다. 예: `gemini-3.5-flash-lite` |
 | `/purrfect-fit/GEMINI_API_KEY`, `OPENAI_API_KEY` | SecureString | 위에 적은 회사의 API 키. 두 회사를 쓰면 둘 다 |
 | `/purrfect-fit/DOG_CLOTHES_URL` | String | `http://dog-clothes:8101` |
