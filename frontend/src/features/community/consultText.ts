@@ -50,7 +50,7 @@ export function allergyNote({ pet: { name, allergies }, topic }: Pick<Consult, "
 export const pastConsult = ({ pet, topic }: Pick<Consult, "pet" | "topic">, sent: Consult[]) =>
   sent.find((item) => topic !== null && item.topic === topic && item.pet.name === pet.name && item.vetAnswer);
 
-// 임시: 추가 질문의 위험은 서버가 알려 주지 않아 프론트가 낱말로 고른다. 수의사가 검토한 목록이 아니다. 서버가 판단하게 되면 지운다. 상담으로 물은 말은 서버의 isUrgent를 쓴다.
+// 임시: 사진을 찾는 말과 추가 질문의 위험은 서버가 알려 주지 않아 프론트가 낱말로 고른다. 수의사가 검토한 목록이 아니다. 서버가 판단하게 되면 지운다. 상담으로 물은 말은 서버의 isUrgent를 쓴다.
 const URGENT = /(^|\s)피(를|가|도)?(\s|$)|피똥|혈변|혈뇨|늘어[져지졌]|경련|발작|숨|의식|기절|쓰러|못\s*일어|헛구역질[\s\S]*계속|계속[\s\S]*헛구역질|배(가|도)?\s*(빵빵|부풀|부풂)|축\s*처[져지진졌]|비틀|쥐약|(잇몸|혀|입술)[\s\S]*(하얘|하얗|창백|파래|파랗|보라)|(다리|몸|목)[이가]?\s*뻣뻣/;
 const TOXIC = /초콜릿|포도|양파|마늘|자일리톨|마카다미아|카페인|커피|닭\s*뼈/;
 const EATEN = /먹었|먹은|먹였|먹인|삼켰|삼킨|마셨|마신|(먹어|먹여|삼켜|마셔)\s*버[렸린]/;

@@ -7,7 +7,7 @@ import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { askEveryVet, fetchMyShelf, fetchPosts, sendFollowUp } from "../api";
-import { consultTitle, consultTopics, dogFacts, QUESTION_MAX } from "../consultText";
+import { consultTitle, consultTopics, dogFacts, isUrgent, QUESTION_MAX } from "../consultText";
 import { useConsult } from "../hooks/useConsult";
 import { PAGE, useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
@@ -30,6 +30,7 @@ import { PhotoUpload } from "./PhotoUpload";
 import { cardStyle, mainButton, softButton } from "./styles";
 import { TodayBubble } from "./TodayBubble";
 import { UploadCard } from "./UploadCard";
+import { UrgentNotice } from "./UrgentNotice";
 
 const FRIEND_COUNT = 3;
 /** 넓은 화면에서 친구 사진마다의 크기와 기울기 */
@@ -37,6 +38,8 @@ const CARD_PLACES = ["xl:mt-[110px] xl:w-[215px] xl:-rotate-3", "xl:mt-5 xl:w-[1
 /** 상담 중인 입력칸과 펼친 병원 지도. 질문하거나 병원을 찾으면 그쪽으로 내려간다. */
 const ASK_ID = "consult-ask";
 const HOSPITAL_ID = "consult-hospitals";
+/** 찾는 말이 위험할 때의 병원 안내 */
+const URGENT_ID = "find-urgent";
 /** 홈은 강아지 양옆에 사진을 펼치고, 찾을 때는 양옆에 글이 들어간다. 상담은 홈과 같은 자리를 쓴다. */
 const WIDE_GRID = "xl:-mx-24 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_372px_minmax(0,1fr)] xl:gap-3 min-[1400px]:gap-6";
 const SIDE_GRID = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-6";
@@ -63,6 +66,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   const finds = params.getAll("find"); // 주소의 find: 말해서 찾는 중인 것들
   const isFinding = !isConsulting && finds.length > 0;
   const isHome = !isConsulting && !isFinding;
+  const isUrgentFind = isFinding && isUrgent(finds.join(" ")); // 사진은 그대로 찾고 병원 안내를 먼저 보여 준다
   const feed = useFeed(dog, finds.join(" "));
   const friends = useList(useCallback(() => fetchFriends(dog), [dog]));
   const shelf = useList(useCallback(async () => (needsLogin ? [] : fetchMyShelf()), [needsLogin]));
@@ -78,9 +82,9 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   const isTalking = lines.length > 0 || opened !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
   const example = consultTopics.find(({ topic }) => topic === consult.topic)?.example;
-  const titleRef = useFocusOnChange(`${finds.join()} ${consultId} ${lines.length} ${lines.at(-1)} ${opened?.status}`, isTalking ? ASK_ID : null);
-  const asked = `${consultId} ${lines.length}`;
-  const [mapFor, setMapFor] = useState<string | null>(null); // 지도를 펼친 질문. 다른 질문으로 넘어가면 닫힌다
+  const titleRef = useFocusOnChange(`${finds.join()} ${consultId} ${lines.length} ${lines.at(-1)} ${opened?.status}`, isTalking ? ASK_ID : isUrgentFind ? URGENT_ID : null);
+  const asked = `${finds.join()} ${consultId} ${lines.length}`;
+  const [mapFor, setMapFor] = useState<string | null>(null); // 지도를 펼친 질문. 다른 질문이나 찾는 말로 넘어가면 닫힌다
 
   const name = dog?.name ?? "우리 아이";
   // 아직 모르거나 불러오지 못했으면 소식이 있다고도 없다고도 말하지 않는다
@@ -125,7 +129,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
     requestAnimationFrame(() => scrollToId(postId) || scrollToId(FEED_ID));
   }
 
-  /** 상담 안에서 주변 동물병원 지도를 펼치고 그쪽으로 내려간다. */
+  /** 주변 동물병원 지도를 펼치고 그쪽으로 내려간다. */
   function findHospital() {
     setMapFor(asked);
     requestAnimationFrame(() => scrollToId(HOSPITAL_ID));
@@ -136,6 +140,8 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   if (needsLogin || (!dog && !opened)) bubbleTitle = `${needsLogin ? "로그인하면" : "강아지를 등록하면"}\n상담할 수 있어요`;
   const stage = isFinding ? "h-[230px] lg:h-[330px]" : "h-[230px] xl:h-[300px]";
 
+  const hospitalMap = mapFor === asked && <div id={HOSPITAL_ID} className={`mx-auto w-full max-w-[760px] scroll-mt-4 ${isConsulting && !isTalking ? "min-h-dvh" : ""}`}>{hospitals}</div>;
+
   let placeholder = "다른 걱정도 말해 주세요";
   if (opened?.status === "answered") placeholder = "수의사에게 추가 질문을 1번 할 수 있어요";
   else if (isNew) placeholder = lines.length > 0 ? "증상을 더 말해 주세요" : example ? `예: ${example}` : "주제를 고르거나 증상을 말해 주세요";
@@ -143,6 +149,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   return (
     // 상담 중에 피드를 숨겨도 스크롤 막대가 남게 해서 강아지가 옆으로 밀리지 않는다
     <div className={`flex flex-col gap-5 lg:gap-6 ${isConsulting ? "min-h-dvh" : ""}`}>
+      {isUrgentFind && <div id={URGENT_ID} className="mx-auto flex w-full max-w-[760px] scroll-mt-4 flex-col gap-5"><UrgentNotice onFindHospital={findHospital} />{hospitalMap}</div>}
       {!isFinding && active && <ConsultStrip consult={active} />}
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-5 ${isFinding ? SIDE_GRID : WIDE_GRID}`}>
         {isHome ? (
@@ -204,7 +211,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
         <>
           <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
             isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
-          {mapFor === asked && <div id={HOSPITAL_ID} className={`mx-auto w-full max-w-[760px] scroll-mt-4 ${isTalking ? "" : "min-h-dvh"}`}>{hospitals}</div>}
+          {hospitalMap}
           {lines.length > 0 ? <ConsultTalk consult={consult} sent={consults.items ?? []} newsRef={titleRef} onFindHospital={findHospital} />
             : opened ? <SentTalk consult={opened} newsRef={titleRef} onAskEveryone={async () => consults.setItems(await askEveryVet(opened.consultId))} onFindHospital={findHospital} />
             : !isNew && !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}

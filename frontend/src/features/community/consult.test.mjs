@@ -11,6 +11,7 @@ registerHooks({
   },
 });
 const { allergyNote, consultTitle, dogFacts, isUrgent, pastConsult, topicOf } = await import("./consultText.ts");
+const { findLabel } = await import("./text.ts");
 const { askAi, sendConsult, sendFollowUp } = await import("./api.ts");
 
 const question = { consultId: "c1", petId: "p1", topic: "vomiting", question: "어제부터 토해요" };
@@ -36,6 +37,11 @@ test("위험한 말과 상담 주제를 가려낸다", () => {
   for (const text of ["콩이가 피를 토하고 축 늘어져요", "피가 나요", "숨을 못 쉬어요", "초콜릿을 먹었어요", "포도를 먹였어요", "양파를 먹어 버렸어요", "양파를 먹어버렸어요", "포도를\n먹었어요", "어제 먹은 게 포도예요", "닭 뼈를 삼켰어요", "몸이 축 처졌어요", "헛구역질만 계속해요", "헛구역질을\n계속해요", "귀에서 피"]) assert.equal(isUrgent(text), true, text);
   for (const text of ["포도 먹여도 돼요?", "피부를 긁어요", "소피가 토해요", "어제부터 토해요"]) assert.equal(isUrgent(text), false, text);
   assert.deepEqual(["어제부터 토해요", "자꾸 긁어요", "우유 줘도 돼요?", "벽을 보고 있어요"].map(topicOf), ["vomiting", "skin", "food", null]);
+});
+
+test("홈에서 사진을 찾아도 위험한 말은 병원 안내로 이어진다", () => {
+  for (const text of ["피를 토해요", "포도를 먹었어요", "경련을 해요", "피를 토하는 사진 보여줘"]) assert.equal(isUrgent(findLabel(text)), true, text);
+  for (const text of ["산책 옷 입은 사진 보여줘", "어제부터 토해요"]) assert.equal(isUrgent(findLabel(text)), false, text);
 });
 
 test("적어 둔 알레르기와 같은 주제의 지난 답변을 알려 준다", () => {
