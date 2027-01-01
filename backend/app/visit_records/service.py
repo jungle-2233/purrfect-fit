@@ -113,11 +113,13 @@ def get_record(db: Session, user_id: UUID, reservation_id: UUID) -> MyRecordRead
     return MyRecordRead(**read.model_dump(), place_phone=phone)
 
 
-def delete_record(db: Session, user_id: UUID, reservation_id: UUID) -> None:
+def delete_record(db: Session, user_id: UUID, reservation_id: UUID, record_id: UUID) -> None:
     _my_reservation(db, user_id, reservation_id)
     record = _find(db, reservation_id)
     if record is None:
         raise HTTPException(404, "기록을 찾을 수 없습니다.")
+    if record.id != record_id:  # 지운 뒤 가게가 다시 보낸 기록을 예전 화면에서 지우지 않는다
+        raise HTTPException(409, "가게가 기록을 다시 보냈어요. 새 기록을 확인해 주세요.")
     keys = record.image_keys
     db.delete(record)
     db.commit()
@@ -169,6 +171,7 @@ def _notify(db: Session, target: Target, record: VisitRecord) -> None:
 
 def _read(record: VisitRecord, service_type: str) -> VisitRecordRead:
     return VisitRecordRead(
+        record_id=record.id,
         reservation_id=record.reservation_id,
         service_type=service_type,
         checks=record.checks,

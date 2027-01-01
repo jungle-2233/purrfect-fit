@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import (
@@ -77,6 +77,11 @@ def get_record(
 
 
 @router.delete(MY_RECORD, status_code=204)
-def delete_record(reservation_id: UUID, db: DbSession, user_id: CurrentUserId) -> None:
-    """기록과 사진을 모두 지운다."""
-    service.delete_record(db, user_id, reservation_id)
+def delete_record(
+    reservation_id: UUID,
+    record_id: Annotated[UUID, Query(alias="recordId")],
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> None:
+    """보호자가 본 기록과 사진을 모두 지운다."""
+    service.delete_record(db, user_id, reservation_id, record_id)

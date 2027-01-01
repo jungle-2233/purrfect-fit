@@ -143,9 +143,11 @@ def test_send_read_and_delete(client, db, shop, folder):
     assert "꼭 확인할 내용" in notice.message and "상처" not in notice.message
     assert notice.type == "reservation_record"
 
-    assert client.delete(my_url).status_code == 204
+    old = {"recordId": body["recordId"]}
+    assert client.delete(my_url).status_code == 422
+    assert client.delete(my_url, params=old).status_code == 204
     assert saved(folder) == [] and client.get(my_url).json() is None
-    assert client.delete(my_url).status_code == 404
+    assert client.delete(my_url, params=old).status_code == 404
     # 잘못 보낸 기록을 보호자가 지우면 다시 보낼 수 있고 알림도 다시 간다
     assert send(client, seller_url, headers=headers, data={"memo": "다시"}).status_code == 201
     assert len(db.scalars(notices).all()) == 2
@@ -176,7 +178,10 @@ def test_others_cannot_touch(client, db, shop):
     # 가게는 보낸 기록을 지울 수 없다
     for other in (stranger, headers):
         assert client.get(my_url, headers=other).status_code == 404
-        assert client.delete(my_url, headers=other).status_code == 404
+        assert (
+            client.delete(my_url, params={"recordId": str(uuid4())}, headers=other).status_code
+            == 404
+        )
     trial, _ = reserve(is_demo=False)
     assert send(client, trial, headers=headers, data=memo).status_code == 404
     client.headers.pop("Authorization")
@@ -282,3 +287,17 @@ def test_only_grooming_and_hotel_have_records(client, db, shop):
     db.commit()
     assert client.get(url, headers=headers).json() == {"record": None, "canWrite": False}
     assert send(client, url, headers, {"memo": "글"}).status_code == 409
+
+
+def test_old_screen_cannot_delete_new_record(client, db, shop, folder):
+    headers, reserve = shop
+    seller_url, my_url = reserve()
+    first = send(client, seller_url, headers, {"memo": "A"}, [photo()]).json()
+    old = {"recordId": first["recordId"]}
+    assert client.delete(my_url, params=old).status_code == 204
+    second = send(client, seller_url, headers, {"memo": "B"}, [photo()]).json()
+    kept = saved(folder)
+
+    assert client.delete(my_url, params=old).status_code == 409
+    assert client.get(my_url).json()["recordId"] == second["recordId"]
+    assert len(kept) == 1 and saved(folder) == kept

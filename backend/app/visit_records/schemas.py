@@ -23,6 +23,7 @@ class RecordCreate(ApiModel):
 
 
 class VisitRecordRead(ApiModel):
+    record_id: UUID
     reservation_id: UUID
     service_type: Literal["grooming", "hotel"]
     checks: list[str]
