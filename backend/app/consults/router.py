@@ -52,10 +52,12 @@ def check_briefly(data: ConsultCreate, user_id: CurrentUserId) -> bool:
 
 
 async def read_if_new(
-    data: ConsultCreate, is_new: Annotated[bool, Depends(check_briefly)]
+    data: ConsultCreate,
+    user_id: CurrentUserId,
+    is_new: Annotated[bool, Depends(check_briefly)],
 ) -> Reading | None:
     # 이미 답한 질문은 저장된 상담을 돌려주므로 다시 읽지 않는다
-    return await read_question(data) if is_new else None
+    return await read_question(data, user_id) if is_new else None
 
 
 @router.post("", status_code=201)

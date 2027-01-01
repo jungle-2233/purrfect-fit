@@ -29,6 +29,8 @@ registerHooks({
   },
 });
 const { useConsult: callHook } = await import("./useConsult.ts");
+const { useSubmit: callSubmit } = await import("./useSubmit.ts");
+const { ApiError } = await import("../../../lib/apiClient.ts");
 
 const go = (path) => { globalThis.location = new URL(path, "http://localhost"); };
 
@@ -84,4 +86,13 @@ test("답을 못 받아 다시 물으면 같은 번호를, 증상을 더하면 �
   assert.deepEqual(again, first);
   assert.notEqual(more.consultId, first.consultId);
   assert.deepEqual([more.topic, more.question], ["vomiting", "어제부터 토해요\n밥도 안 먹어요"]);
+});
+
+test("하루 횟수를 다 썼을 때만 서버의 안내를 그대로 보여 준다", async () => {
+  const draw = () => { startDraw(); return callSubmit(); };
+  for (const [status, shown] of [[429, "하루에 20번까지 물을 수 있어요."], [500, "답을 받지 못했어요."]]) {
+    clearSlots();
+    await draw().submit(async () => { throw new ApiError(status, "하루에 20번까지 물을 수 있어요."); }, "답을 받지 못했어요.");
+    assert.equal(draw().error, shown);
+  }
 });
