@@ -12,7 +12,7 @@ RUN uv pip install --no-deps .
 # 이미지를 만드는 기계와 돌리는 기계의 CPU가 달라도 쓰게, AVX2가 있는 x86 CPU면 모두 도는 것으로 만든다.
 # 파일 시각이 바뀌면 다시 바꾸므로, 이미지에 담을 때 잘려 나가는 1초 아래를 미리 없앤다
 ENV NUMBA_CACHE_DIR=/numba NUMBA_CPU_NAME=x86-64-v3 NUMBA_CPU_FEATURES=
-RUN cd "$(python -c 'import dog_maker; print(dog_maker.__path__[0])')" && touch -d @0 fast.py ndimage.py \
+RUN cd "$(python -c 'import dog_maker; print(dog_maker.__path__[0])')" && touch -d @0 fast.py ndimage.py seek.py mesh.py \
   && cd /app && python -m dog_maker.warm && chmod -R a+rwX /numba
 # 모델(약 2.3GB)은 처음 켤 때 받아 볼륨에 둔다. 배포할 때마다 다시 받지 않는다
 ENV HF_HOME=/models
