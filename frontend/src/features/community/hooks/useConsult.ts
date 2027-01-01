@@ -13,7 +13,7 @@ export function useConsult(petId: string | undefined, onSent: (consults: Consult
   const asking = useSubmit();
   const sending = useSubmit();
   const latest = useRef(0);
-  const topic = asked?.topic ?? null;
+  const topic = reply?.topic ?? asked?.topic ?? null;
 
   function reset() {
     latest.current += 1; // 그만둔 질문의 답이 늦게 와도 쓰지 않는다

@@ -48,13 +48,13 @@ function HurryCard() {
   );
 }
 
-/** 물은 말에 맞는 안내와 검토한 자료. LLM이 쓴 글이 아니다. 자료가 없으면 자료 카드도 없다. children은 안내와 자료 사이에 놓는다. */
+/** 물은 말에 맞는 안내와 검토한 자료. AI는 위험과 주제만 고르고 글은 쓰지 않는다. 자료가 없으면 자료 카드도 없다. children은 안내와 자료 사이에 놓는다. */
 export function ReplyCard({ consult: { aiAnswer, aiSources }, children }: { consult: Consult; children?: ReactNode }) {
   return (
     <>
       <section aria-label="안내" role="status" className={cardStyle}>
         <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">안내</p>
-        <p className="mt-2 text-[16px] leading-[1.55] font-semibold break-keep">{aiAnswer}</p>
+        <p className="mt-2 text-[16px] leading-[1.55] font-semibold break-keep whitespace-pre-line">{aiAnswer}</p>
       </section>
       {children}
       {aiSources.length > 0 && (

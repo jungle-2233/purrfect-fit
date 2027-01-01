@@ -60,6 +60,7 @@ export function ConsultIntro({ dog, facts, needsLogin, path, question, topic, st
               ))}
             </div>
           )}
+          {dog && !status && <p className="text-[13px] break-keep text-foreground-muted">적은 말은 외부 AI가 읽고 급한지와 주제를 골라요. 답은 사람이 확인한 자료로 보여 줘요.</p>}
           {status === "done" && (
             <>
               <p className="text-[14px] break-keep text-foreground-muted">이 상담은 끝났어요. 더 궁금하면 새 상담을 시작해 주세요.</p>
