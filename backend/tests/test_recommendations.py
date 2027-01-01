@@ -12,6 +12,7 @@ from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import event, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.security import create_access_token
 from app.codes.models import CommonCode
@@ -881,6 +882,255 @@ def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypat
     [checked_item] = needs_check["result"]["needsCheck"]
     assert checked_item["size"]["recommendedSizeId"] == str(large.id)
     assert checked_item["preferenceChecks"] == {"leg_insertion": "unknown"}
+
+
+@pytest.fixture
+def clothing_budget_chat(client, db, monkeypatch):
+    pet_id = client.post("/api/pets", json={
+        "name": "콩이", "neckCm": 24, "chestCm": 36, "backCm": 28,
+    }).json()["petId"]
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    keyword = uuid4().hex
+
+    def add(price, *, chest=40, stock=1, waterproof=True, extra=0, category="clothes"):
+        product = Product(
+            name=f"{keyword} 조끼 {price}", brand="A", category=category, price=price,
+            s3_key="products/test.png", tags=["waterproof"] if waterproof else [],
+            size_measure_type="garment", is_stretchy=False,
+        )
+        db.add(product)
+        db.flush()
+        size = ProductSize(product_id=product.id, size_label="M", sort_order=0,
+                           neck_cm=26, chest_cm=chest, back_cm=30)
+        db.add(size)
+        db.flush()
+        option = ProductOption(product_id=product.id, size_id=size.id, name="M", stock=stock,
+                               sort_order=0, extra_price=extra)
+        db.add(option)
+        db.flush()
+        return option
+
+    def send(*, category="clothes", budget=30000, session=None, message="방수 조끼 3만원 이하",
+             selections=None, new_item=False, **args):
+        conditions = []
+        if budget is not None:
+            conditions.append(dict(kind="budget", value=str(budget), priority="required",
+                                   negated=False))
+        if not session or new_item:
+            conditions.append(clothing_tag("waterproof", "방수", negated=False))
+            args.update(category=category, keywords=keyword)
+        observations = []
+        model = shopping_model(dict(args, conditions=conditions), observations=observations)
+        monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+        response = client.post("/api/pet-agent/turns", json={
+            "petId": pet_id, "message": message, "sessionId": session, "selections": selections,
+        })
+        assert response.is_success, response.text
+        return response.json(), observations[-1] if observations else {}
+
+    return add, send
+
+
+@pytest.mark.parametrize(("category", "target"), [("clothes", None), (None, None), (None, "new")])
+def test_budget_comparison_only_exposes_price_of_matches(clothing_budget_chat, category, target):
+    add, send = clothing_budget_chat
+    add(30500, waterproof=False)
+    add(31000, stock=0)
+    add(32000, chest=25)
+    add(32500, chest=None)
+    add(35000)
+    cheapest = add(33000, extra=2000)
+
+    result, seen = send(category=category, target=target)
+    assert seen.get("budget_comparison") == {"minimum_base_price": 33000, "difference": 3000}
+    assert not seen["available_ids"] and not seen["recommended"]
+    assert str(cheapest.product_id) not in json.dumps(result)
+    assert "기본가 30,000원 이하" in result["activeConditions"]
+
+    updated, seen = send(session=result["sessionId"], budget=33000, message="그 가격까지 찾아줘")
+    assert "budget_comparison" not in seen
+    assert "기본가 33,000원 이하" in updated["activeConditions"]
+    assert "방수" in updated["activeConditions"]
+    assert [p["productId"] for p in updated["result"]["recommended"]] == [
+        str(cheapest.product_id),
+    ]
+
+
+def test_budget_comparison_acknowledgement_preserves_saved_search(clothing_budget_chat, client):
+    add, send = clothing_budget_chat
+    add(33000)
+    initial, _ = send(target="new")
+
+    # 모델이 수긍으로 판단해 조회 없이 답한 경우의 서버 동작을 검증한다.
+    reply, _ = send(session=initial["sessionId"], budget=None, message="응",
+                    action="reply", guidance="기존 예산을 유지할게요.")
+    restored = client.get(f"/api/pet-agent/sessions/{initial['sessionId']}",
+                          params={"petId": initial["petId"]})
+    assert restored.is_success, restored.text
+    assert "기본가 30,000원 이하" in initial["activeConditions"]
+    assert not initial["table"][0]["cards"]
+    for state in (reply, restored.json()):
+        assert state["activeConditions"] == initial["activeConditions"]
+        assert state["table"] == initial["table"]
+
+
+@pytest.mark.parametrize("case", ["check", "fit", "unfit", "sold_out", "mixed"])
+def test_no_budget_evidence_when_price_is_not_the_only_barrier(clothing_budget_chat, case):
+    add, send = clothing_budget_chat
+    if case in ("check", "fit"):
+        add(30000, chest=None if case == "check" else 40)
+    if case == "mixed":
+        add(31000, category="living")
+    add(33000, stock=0 if case == "sold_out" else 1, chest=25 if case == "unfit" else 40)
+
+    _, seen = send(category=None)
+    assert "budget_comparison" not in seen
+
+
+def test_multi_item_search_skips_comparison_even_for_first_item(client, db, monkeypatch):
+    pet = client.post("/api/pets", json={
+        "name": "콩이", "neckCm": 24, "chestCm": 36, "backCm": 28,
+    }).json()
+    budgets = []
+    seen = []
+
+    def evaluate(db, context, scope, **kwargs):
+        budgets.append(scope.budget)
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    def respond(messages, info):
+        seen.extend(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
+        if seen:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "results", "reply": "조건에 맞는 상품이 없어요.",
+            })])
+        return ModelResponse(parts=[ToolCallPart("search_products", {
+            "target": "new", "category": "clothes", "keywords": item,
+            "conditions": [dict(kind="budget", value="30000", priority="required", negated=False)],
+        }) for item in ["조끼", "패딩"]])
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    _stub_catalog_search(monkeypatch, evaluate)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), "test"))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet["petId"], "message": "조끼랑 패딩 각각 3만원 이하로",
+    })
+    assert response.is_success, response.text
+    assert budgets == [30000, 30000]
+    assert len(seen) == 2 and all("budget_comparison" not in obs for obs in seen)
+
+
+@pytest.mark.parametrize("change", ["sold_out", "price_increase"])
+def test_budget_follow_up_rechecks_offer_without_raising_cap(clothing_budget_chat, db, change):
+    add, send = clothing_budget_chat
+    cheapest = add(33000)
+    add(35000)
+    first, seen = send()
+    assert seen.get("budget_comparison") == {"minimum_base_price": 33000, "difference": 3000}
+
+    if change == "sold_out":
+        cheapest.stock = 0
+    else:
+        db.get(Product, cheapest.product_id).price = 36000
+    db.flush()
+    updated, seen = send(session=first["sessionId"], budget=33000, message="그 가격까지 볼게")
+    assert "기본가 33,000원 이하" in updated["activeConditions"]
+    assert not updated["result"]["recommended"] and not seen["available_ids"]
+
+
+def test_budget_comparison_keeps_selection_and_refusal_keeps_cap(clothing_budget_chat):
+    add, send = clothing_budget_chat
+    option = add(72000)
+    initial, _ = send(budget=80000, message="8만원 이내 방수 조끼")
+    row = initial["table"][0]
+    selected = [str(option.product_id)]
+    session = initial["sessionId"]
+    result, seen = send(session=session, selections={row["key"]: selected},
+                        message="방수 조끼를 하나 더 3만원 이하로", new_item=True)
+    assert seen.get("budget_comparison") == {"minimum_base_price": 72000, "difference": 42000}
+    assert result["table"][0]["selectedIds"] == selected
+
+    refusal, _ = send(session=session, budget=None, message="아니, 됐어.",
+                      action="reply", guidance="기존 상한을 유지할게요.")
+    assert "기본가 30,000원 이하" in refusal["activeConditions"]
+    assert refusal["table"][0]["selectedIds"] == selected
+
+
+def test_budget_comparison_deadline_preserves_completed_search(clothing_budget_chat, monkeypatch):
+    add, send = clothing_budget_chat
+    add(33000)
+    clock = [0.0]
+    read = agent._read_shopping_result
+    monkeypatch.setattr(agent, "monotonic", lambda: clock[0])
+
+    def delayed_read(db, context, scope, **kwargs):
+        result = read(db, context, scope, **kwargs)
+        if scope.budget is None:
+            clock[0] += agent.TURN_TIMEOUT_SECONDS
+        return result
+
+    monkeypatch.setattr(agent, "_read_shopping_result", delayed_read)
+    result, seen = send()
+    assert clock[0] > 0 and "budget_comparison" not in seen
+    assert "기본가 30,000원 이하" in result["activeConditions"]
+    assert not seen["available_ids"]
+
+
+def test_budget_comparison_db_failure_preserves_search(clothing_budget_chat, monkeypatch, caplog):
+    _, send = clothing_budget_chat
+    read = agent._read_shopping_result
+
+    def fail_comparison(db, context, scope, **kwargs):
+        if scope.budget is None:
+            raise SQLAlchemyError("comparison only")
+        return read(db, context, scope, **kwargs)
+
+    monkeypatch.setattr(agent, "_read_shopping_result", fail_comparison)
+    result, seen = send()
+    assert "SQLAlchemyError" in caplog.text
+    assert "기본가 30,000원 이하" in result["activeConditions"]
+    assert not seen["available_ids"] and "budget_comparison" not in seen
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_budget_comparison_preserves_completed_retry(client, db, monkeypatch, late):
+    pet_id = client.post("/api/pets", json={
+        "name": "콩이", "neckCm": 24, "chestCm": 36, "backCm": 28,
+    }).json()["petId"]
+    clock = [0.0]
+    observed = []
+    comparisons = []
+    model = shopping_model({
+        "category": "clothes", "keywords": "베스트",
+        "conditions": [dict(kind="budget", value="30000", priority="required", negated=False)],
+    }, retry={"keywords": "조끼"}, observations=observed)
+
+    def evaluate(db, context, scope, **kwargs):
+        if scope.budget is None:
+            comparisons.append(scope.query)
+            if late and scope.query == "조끼":
+                clock[0] += agent.TURN_TIMEOUT_SECONDS
+                kwargs["check_deadline"]()
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    monkeypatch.setattr(agent, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    _stub_catalog_search(monkeypatch, evaluate)
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet_id, "message": "3만원 이하 베스트 찾아줘",
+    })
+    assert response.is_success, response.text
+    assert comparisons == ["베스트", "조끼"]
+    assert observed[-1]["keywords"] == "조끼"
+    assert "budget_comparison" not in observed[-1]
+    result = response.json()
+    restored = client.get(f"/api/pet-agent/sessions/{result['sessionId']}",
+                          params={"petId": pet_id})
+    assert restored.is_success, restored.text
+    for state in (result, restored.json()):
+        assert "조끼" in state["activeConditions"] and "베스트" not in state["activeConditions"]
+        assert "기본가 30,000원 이하" in state["activeConditions"]
 
 
 def test_chat_checks_all_pages_and_never_promotes_relaxed_results(client, db, monkeypatch):

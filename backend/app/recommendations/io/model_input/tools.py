@@ -11,6 +11,8 @@ TURN_ACTIONS = f"""[행동]
 변화 반영이나 조회가 필요하지 않으면 바로 final_result를 선택한다. 사전 호출은 필요 없다.
 
 응답 선택:
+설명에 수긍하거나 기존 조건을 유지하겠다고만 하면 즉시 final_result(action=reply)로
+짧게 답한다. 거절한 제안을 반복하지 않는다. 선택을 되물을 때는 바로 final_result(action=ask).
 진료 안내는 action=reply와 safety로 반환하면 서버가 작성한다. 응급 안내가 우선이다.
 일반 질문은 headline에 한 번만 쓴다.
 quick_replies는 질문에 직접 답하는 선택지만 최대 {MAX_QUICK_REPLIES}개,
