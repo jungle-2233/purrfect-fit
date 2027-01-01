@@ -70,6 +70,49 @@ def load_snapshot(path: Path, expected: str | None = None):
     return json.loads(data), digest
 
 
+def latest_snapshot(db: Session) -> PlaceSyncLog | None:
+    return db.scalar(
+        select(PlaceSyncLog)
+        .where(*job_filters(), PlaceSyncLog.status.in_(("success", "pending_review")))
+        .order_by(PlaceSyncLog.started_at.desc(), PlaceSyncLog.id.desc())
+        .limit(1)
+    )
+
+
+def cleanup(db: Session, root: Path, now: datetime) -> None:
+    # 실패가 오래 이어져도 다음 비교에 필요한 마지막 정상 수집본은 남긴다.
+    latest = latest_snapshot(db)
+    if latest and not (root / str(latest.id) / "licenses.json").is_file():
+        print("정리 제외: 영속 경로의 기준 파일 누락", flush=True)
+        return
+    referenced = select(PlaceLicense.id).where(PlaceLicense.last_seen_run_id == PlaceSyncLog.id)
+    expired = select(PlaceSyncLog, referenced.exists()).where(
+        *job_filters(),
+        PlaceSyncLog.status != "running",
+        PlaceSyncLog.finished_at <= now - timedelta(days=7),
+    )
+    for log, linked in db.execute(expired):
+        folder = root / str(log.id)
+        keep = latest is not None and log.id == latest.id
+        try:
+            if folder.is_symlink() or folder.is_junction():
+                print(f"정리 제외: 링크 경로 {log.id}", flush=True)
+                continue
+            if not keep:
+                (folder / "licenses.json").unlink(missing_ok=True)
+            if log.finished_at <= now - timedelta(days=30):
+                (folder / "report.json").unlink(missing_ok=True)
+                log.report_key = None
+                if folder.exists() and not any(folder.iterdir()):
+                    folder.rmdir()
+        except OSError as exc:
+            print(f"파일 정리 실패 {log.id} ({type(exc).__name__})", flush=True)
+            continue
+        if not keep and not linked and log.finished_at <= now - timedelta(days=90):
+            db.delete(log)
+    db.commit()
+
+
 def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
     # 전용 잠금을 획득한 뒤에만 호출한다. 강제 종료로 남은 실행을 정리한다.
     db.execute(
@@ -86,12 +129,7 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
         db.commit()
         return "already_run"
 
-    previous = db.scalar(
-        select(PlaceSyncLog)
-        .where(*job_filters(), PlaceSyncLog.status.in_(("success", "pending_review")))
-        .order_by(PlaceSyncLog.started_at.desc())
-        .limit(1)
-    )
+    previous = latest_snapshot(db)
     manifest = {"job": JOB, "scheduledDay": day if daily else None}
     if previous:
         manifest["previousRunId"] = str(previous.id)
@@ -163,7 +201,14 @@ def execute(root: Path, *, daily: bool) -> str:
                 return "busy"
             conn.commit()
             with Session(conn, expire_on_commit=False) as db:
-                return run(db, root, datetime.now(UTC), daily=daily)
+                status = run(db, root, datetime.now(UTC), daily=daily)
+                if status != "already_run":
+                    try:
+                        cleanup(db, root, datetime.now(UTC))
+                    except Exception as exc:  # noqa: BLE001
+                        db.rollback()
+                        print(f"보관 기간 정리 실패 ({type(exc).__name__})", flush=True)
+                return status
         finally:
             # 세션 잠금을 풀에 반환하지 않는다.
             conn.invalidate()

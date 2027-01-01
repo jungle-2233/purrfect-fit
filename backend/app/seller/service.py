@@ -11,6 +11,7 @@ from sqlalchemy.sql import Select, Subquery
 from app.core.images import build_public_image_url
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
+from app.products.service import LABEL_FIELD
 from app.reviews.models import Review
 from app.seller.models import (
     SellerAiInspection,
@@ -197,17 +198,20 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         if prod is None:
             continue
         is_fit = insp.inspection_type == "fit_correction"
+        size = insp.size_label or "공통"
+        if is_fit:
+            title = f"[{size}] 실착 치수 보정 제안 ({insp.target_field})"
+        elif insp.target_field == LABEL_FIELD:
+            title = "원료 확인 요청"
+        else:
+            title = f"[{size}] 상세 치수 확인 요청 ({insp.target_field})"
         urgent_requests.append(
             UrgentRequestSchema(
                 request_id=insp.id,
                 product_id=prod.id,
                 product_name=prod.name,
                 type=insp.inspection_type,  # type: ignore[arg-type]
-                title=(
-                    f"[{insp.size_label or '공통'}] 실착 치수 보정 제안 ({insp.target_field})"
-                    if is_fit
-                    else f"[{insp.size_label or '공통'}] 상세 치수 확인 요청 ({insp.target_field})"
-                ),
+                title=title,
                 summary=insp.evidence_summary,
                 severity="danger" if is_fit else "warn",
                 target_href="/seller",

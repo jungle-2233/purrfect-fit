@@ -47,6 +47,86 @@ def logs(db):
     ).all()
 
 
+def old_run(db, root, finished, status="failed", mode="dry_run"):
+    log = PlaceSyncLog(
+        mode=mode,
+        status=status,
+        started_at=finished,
+        finished_at=finished,
+        input_manifest={"job": scheduler.JOB},
+    )
+    db.add(log)
+    db.flush()
+    folder = root / str(log.id)
+    folder.mkdir()
+    for name in ("licenses.json", "report.json"):
+        (folder / name).write_text("{}")
+    log.report_key = f"{log.id}/report.json"
+    return log, folder
+
+
+@pytest.mark.parametrize("days", [6, 7, 29, 30, 89, 90])
+def test_retention_boundaries(db, tmp_path, feed, days):
+    now = datetime.now(UTC)
+    log, folder = old_run(db, tmp_path, now - timedelta(days=days))
+    scheduler.cleanup(db, tmp_path, now)
+    scheduler.cleanup(db, tmp_path, now)
+    assert (folder / "licenses.json").exists() == (days < 7)
+    assert (folder / "report.json").exists() == (days < 30)
+    assert folder.exists() == (days < 30)
+    assert (log in logs(db)) == (days < 90)
+    if days < 90:
+        assert bool(log.report_key) == (days < 30)
+
+
+def test_retention_protects_baseline_links_and_unrelated_files(db, tmp_path, feed):
+    now = datetime.now(UTC)
+    old = now - timedelta(days=100)
+    latest, baseline = old_run(db, tmp_path, old, "pending_review")
+    linked, folder = old_run(db, tmp_path, old - timedelta(days=1), "success")
+    _, applied = old_run(db, tmp_path, old, "success", "apply")
+    db.add(
+        PlaceLicense(
+            source="mois",
+            license_type="hospital",
+            management_no=str(uuid4()),
+            status="active",
+            match_status="pending",
+            last_seen_at=old,
+            last_seen_run_id=linked.id,
+            payload_hash="a" * 64,
+        )
+    )
+    (folder / "notes").touch()
+    scheduler.cleanup(db, tmp_path, now)
+    assert logs(db) == [linked, latest]
+    assert (baseline / "licenses.json").exists()
+    assert not (baseline / "report.json").exists()
+    assert (applied / "report.json").exists()
+    assert list(folder.iterdir()) == [folder / "notes"]
+
+
+def test_wrong_storage_keeps_history(db, tmp_path, feed):
+    now = datetime.now(UTC)
+    old_run(db, tmp_path, now - timedelta(days=100))
+    old_run(db, tmp_path, now, "success")
+    scheduler.cleanup(db, tmp_path / "missing", now)
+    assert len(logs(db)) == 2
+
+
+def test_retention_retries_file_errors(db, tmp_path, feed):
+    now = datetime.now(UTC)
+    log, folder = old_run(db, tmp_path, now - timedelta(days=100))
+    path = folder / "licenses.json"
+    path.unlink()
+    path.mkdir()
+    scheduler.cleanup(db, tmp_path, now)
+    assert log in logs(db)
+    path.rmdir()
+    scheduler.cleanup(db, tmp_path, now)
+    assert not logs(db)
+
+
 def test_daily_baseline_and_status_change(db, tmp_path, feed):
     now = datetime.now(UTC) - timedelta(days=2)
     assert scheduler.run(db, tmp_path, now, daily=True) == "success"

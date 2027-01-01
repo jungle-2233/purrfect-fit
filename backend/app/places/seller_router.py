@@ -13,7 +13,7 @@ from app.auth.dependencies import (
 from app.auth.security import AccessTokenClaims
 from app.core.ai import AiCallError
 from app.core.db import DbSession, engine
-from app.core.images import IMAGE_BODY, ImageUpload
+from app.core.images import IMAGE_BODY, CleanImageUpload, ImageUpload
 from app.places import seller_service as service
 from app.places.price_photo import read_prices, to_draft
 from app.places.review import suggest_fixes
@@ -27,6 +27,7 @@ from app.places.seller_schemas import (
     PricePhotoRead,
     ServiceInput,
 )
+from app.users.service import CurrentUserId
 
 router = APIRouter(
     prefix="/seller/places", tags=["입점"], dependencies=[Depends(ensure_allowed_origin)]
@@ -131,6 +132,48 @@ def replace_service(
 ) -> PlaceRead:
     """값 전체를 바꾼다. 그만 받으려면 isActive를 false로 보낸다."""
     return service.replace_service(db, user.user_id, place_id, service_id, data)
+
+
+# 사진을 받는 동안 DB 자리를 잡지 않게, 로그인은 토큰만 보고 db는 image 뒤에 적는다
+@router.post("/{place_id}/photos", status_code=201, openapi_extra=IMAGE_BODY)
+def add_photo(
+    place_id: UUID, user_id: CurrentUserId, image: CleanImageUpload, db: DbSession
+) -> PlaceRead:
+    """가게 사진을 맨 뒤에 한 장 넣는다. 첫 사진이 대표 사진이고 5장까지 받는다."""
+    return service.add_photo(db, user_id, place_id, image)
+
+
+@router.post("/{place_id}/photos/{photo_id}/cover")
+def set_cover(place_id: UUID, photo_id: str, db: DbSession, user: CurrentUserStrict) -> PlaceRead:
+    """대표 사진으로 바꾼다."""
+    return service.set_cover(db, user.user_id, place_id, photo_id)
+
+
+@router.delete("/{place_id}/photos/{photo_id}")
+def delete_photo(
+    place_id: UUID, photo_id: str, db: DbSession, user: CurrentUserStrict
+) -> PlaceRead:
+    """대표 사진을 지우면 다음 사진이 대표가 된다."""
+    return service.delete_photo(db, user.user_id, place_id, photo_id)
+
+
+@router.put("/{place_id}/services/{service_id}/photo", openapi_extra=IMAGE_BODY)
+def set_service_photo(
+    place_id: UUID,
+    service_id: UUID,
+    user_id: CurrentUserId,
+    image: CleanImageUpload,
+    db: DbSession,
+) -> PlaceRead:
+    """메뉴나 객실의 사진 한 장을 넣거나 바꾼다."""
+    return service.set_service_photo(db, user_id, place_id, service_id, image)
+
+
+@router.delete("/{place_id}/services/{service_id}/photo")
+def delete_service_photo(
+    place_id: UUID, service_id: UUID, db: DbSession, user: CurrentUserStrict
+) -> PlaceRead:
+    return service.delete_service_photo(db, user.user_id, place_id, service_id)
 
 
 @router.get("/{place_id}/availability")

@@ -100,7 +100,7 @@ def make(prices, periods=(), cancel="전날까지 무료", active=True):
     service = ServiceRead(
         service_id=uuid4(), service_type="hotel", name="스탠다드", description=None,
         price=min(prices), duration_minutes=None, capacity=1, is_active=active,
-        weight_pricing=[
+        image_url=None, weight_pricing=[
             WeightBand(over_kg=limits[i], max_kg=limits[i + 1], price=price)
             for i, price in enumerate(prices)
         ],
@@ -116,7 +116,7 @@ def make(prices, periods=(), cancel="전날까지 무료", active=True):
     return PlaceRead(**empty | {
         "place_id": uuid4(), "name": "호텔", "categories": ["hotel"], "requirements": [],
         "cancel_policy": cancel, "is_active": False, "is_demo": True,
-        "services": [service], "missing": [],
+        "photos": [], "services": [service], "missing": [],
     })  # fmt: skip
 
 
