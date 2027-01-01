@@ -11,7 +11,7 @@ registerHooks({
   },
 });
 const { addHashtags, draftProblem, feedView, findLabel, findPath, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
-const { createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable, recognizeProduct } = await import("./api.ts");
+const { createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
 
@@ -126,14 +126,10 @@ test("사진 순서와 해시태그, 산 상품을 담아 올린다", async () =
   assert.deepEqual(await Promise.all(body.getAll("files").map((file) => file.text())), ["one", "two"]);
 });
 
-test("AI가 찾은 주문 상품을 내 배송 완료 상품에서 고른다", async () => {
+test("배송이 끝난 상품만 태그할 수 있다", async () => {
   const bought = [{ orderItemId: "o1", status: "shipping" }, { orderItemId: "o2", status: "delivered" }];
   serve(bought);
   assert.deepEqual(await fetchTaggable(), [bought[1]]);
-  serve({ orderItemId: "o2" }, bought);
-  assert.deepEqual(await recognizeProduct("data:image/jpeg;base64,"), bought[1]);
-  serve({ orderItemId: null });
-  assert.equal(await recognizeProduct("data:image/jpeg;base64,"), null);
 });
 
 test("이미 사진을 올린 상품을 가려낸다", async () => {

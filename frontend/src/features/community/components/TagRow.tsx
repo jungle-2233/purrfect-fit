@@ -1,21 +1,13 @@
 import type { ReactNode, Ref } from "react";
-import type { ProductTag } from "../hooks/useProductTag";
+import type { Purchase } from "../types";
 
-const NO_TAG: Record<ProductTag["status"], [string, string]> = {
-  idle: ["산 상품 태그", "맨 앞 사진을 보고 AI가 산 상품을 찾아 넣어요"],
-  looking: ["사진 속 상품을 찾고 있어요", "산 상품과 비교하는 중이에요"],
-  found: ["", ""],
-  none: ["산 상품을 찾지 못했어요", "눌러서 직접 고를 수 있어요"],
-  picked: ["산 상품 태그", "선택 · 배송 완료된 상품만 고를 수 있어요"],
-};
-
-type Props = { tag: ProductTag; buttonRef: Ref<HTMLButtonElement>; icon: ReactNode; arrow: ReactNode; onOpen: () => void; onRemove: () => void };
+type Props = { purchase: Purchase | null; buttonRef: Ref<HTMLButtonElement>; icon: ReactNode; arrow: ReactNode; onOpen: () => void; onRemove: () => void };
 
 /** 태그한 상품을 보여 주는 줄. 누르면 직접 고르고, 빼기로 태그를 지운다. */
-export function TagRow({ tag: { status, purchase }, buttonRef, icon, arrow, onOpen, onRemove }: Props) {
+export function TagRow({ purchase, buttonRef, icon, arrow, onOpen, onRemove }: Props) {
   const [title, detail] = purchase
-    ? [purchase.name, status === "found" ? "AI가 찾은 상품 · 눌러서 바꾸기" : "태그한 상품 · 눌러서 바꾸기"]
-    : NO_TAG[status];
+    ? [purchase.name, "태그한 상품 · 눌러서 바꾸기"]
+    : ["산 상품 태그", "선택 · 배송 완료된 상품만 고를 수 있어요"];
   return (
     <div className="flex items-center border-y border-surface-border">
       <button ref={buttonRef} type="button" onClick={onOpen} className="flex min-h-[72px] min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pr-3 pl-6 text-left -outline-offset-2 hover:bg-surface/50">
