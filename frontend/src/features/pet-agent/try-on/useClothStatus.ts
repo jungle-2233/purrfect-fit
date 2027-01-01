@@ -1,32 +1,37 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchClothStatus, type ClothStatus } from "@/components/dog-3d/productClothes";
-import { askAgainMs } from "./readyOutfits";
+import { nextAskIn, takeDue, type Asks } from "./readyOutfits";
 
-/** 상품마다 입혀 볼 수 있는지. 아직 모르는 상품은 비어 있다. 아직 입혀 볼 수 없는 옷은 몇 번 더 묻는다. */
-export function useClothStatus(productIds: string[]): Record<string, ClothStatus | undefined> {
+/**
+ * 상품마다 입혀 볼 수 있는지. 아직 모르는 상품은 비어 있다. 아직 입혀 볼 수 없는 옷은 몇 번 더 묻는다.
+ * @param productIds 지금 알아야 하는 상품. 빠진 상품은 묻지 않고, 다시 들어오면 이어서 묻는다
+ * @param answer 답변이 바뀌면 묻는 횟수를 처음부터 센다
+ */
+export function useClothStatus(productIds: string[], answer: unknown): Record<string, ClothStatus | undefined> {
   const [statuses, setStatuses] = useState<Record<string, ClothStatus>>({});
-  const wanted = [...new Set(productIds)].join();
+  const asks = useRef<{ answer: unknown; map: Asks }>({ answer, map: new Map() });
+  const wanted = [...new Set(productIds)].sort().join();
 
   useEffect(() => {
+    if (asks.current.answer !== answer) asks.current = { answer, map: new Map() };
     if (!wanted) return;
-    let ignore = false;
+    const { map } = asks.current;
+    const ids = wanted.split(",");
     let timer: ReturnType<typeof setTimeout>;
-    const ask = async (ids: string[], asked: number) => {
-      const found = await Promise.all(ids.map(async (id) => [id, await fetchClothStatus(id)] as const));
-      if (ignore) return;
-      const known = found.flatMap(([id, status]) => (status ? [[id, status] as const] : []));
-      setStatuses((now) => ({ ...now, ...Object.fromEntries(known) }));
-      // 없다고 나와도 아직 만들기 시작하지 않은 것일 수 있어 함께 다시 묻는다
-      const rest = found.flatMap(([id, status]) => (status === "ready" ? [] : [id]));
-      const wait = askAgainMs(asked);
-      if (rest.length && wait !== null) timer = setTimeout(() => void ask(rest, asked + 1), wait);
+    const ask = () => {
+      for (const id of takeDue(ids, map, Date.now())) {
+        // 스크롤로 빠진 뒤에 온 답도 저장한다. 버리면 다음 차례까지 모르는 상태로 남는다
+        void fetchClothStatus(id).then((status) => {
+          if (status === "ready") map.set(id, { count: 0, at: Infinity });
+          if (status) setStatuses((now) => ({ ...now, [id]: status }));
+        });
+      }
+      const wait = nextAskIn(ids, map, Date.now());
+      if (wait !== null) timer = setTimeout(ask, wait);
     };
-    void ask(wanted.split(","), 1);
-    return () => {
-      ignore = true;
-      clearTimeout(timer);
-    };
-  }, [wanted]);
+    ask();
+    return () => clearTimeout(timer);
+  }, [wanted, answer]);
 
   return statuses;
 }

@@ -48,3 +48,22 @@ const MOST_ASKS = 10; // 옷 하나를 만드는 데 길면 몇 분 걸려, 9분
 export function askAgainMs(asked: number): number | null {
   return asked >= MOST_ASKS ? null : Math.min(15_000 * 2 ** (asked - 1), 60_000);
 }
+
+/** 상품마다 지금까지 물은 횟수와 다음에 물을 수 있는 시각. 더 묻지 않으면 at이 Infinity */
+export type Asks = Map<string, { count: number; at: number }>;
+
+/** 지금 물을 상품들. 물은 것으로 적어 둔다 */
+export function takeDue(ids: string[], asks: Asks, now: number): string[] {
+  const due = ids.filter((id) => (asks.get(id)?.at ?? 0) <= now);
+  due.forEach((id) => {
+    const count = (asks.get(id)?.count ?? 0) + 1;
+    asks.set(id, { count, at: now + (askAgainMs(count) ?? Infinity) });
+  });
+  return due;
+}
+
+/** 이 상품들 중 하나를 다시 물을 때까지 남은 시간. 더 물을 것이 없으면 null */
+export function nextAskIn(ids: string[], asks: Asks, now: number): number | null {
+  const at = Math.min(...ids.map((id) => asks.get(id)?.at ?? 0));
+  return at === Infinity ? null : Math.max(0, at - now);
+}

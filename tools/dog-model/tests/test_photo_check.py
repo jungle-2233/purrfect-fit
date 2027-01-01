@@ -17,6 +17,22 @@ from dog_maker import photo_check, read_photos, server
 
 FACE = ([(100, 90, 0.9), (130, 90, 0.9)], (115, 110, 0.9), 80)
 NO_FACE = ([], None, 80)
+ONE_EYE = ([(40, 50, 0.9)], (20, 60, 0.9), 80)
+
+
+def joints(nose, ears, shoulder: float, hip: float) -> np.ndarray:
+    """코와 귀의 자리와 어깨, 엉덩이의 가로 자리만 정한 관절. 강아지의 키는 200이다"""
+    points = np.zeros((17, 2))
+    points[models.NOSE] = nose
+    points[list(models.EARS)] = ears
+    points[list(models.SHOULDERS), 0], points[list(models.HIPS), 0] = shoulder, hip
+    return points
+
+
+FROM_FRONT = joints((100, 80), ((70, 40), (130, 40)), 100, 110)
+FROM_SIDE = joints((20, 60), ((70, 40), (74, 42)), 80, 180)  # 왼쪽 옆모습
+HALF_TURNED = joints((20, 80), ((30, 40), (70, 40)), 80, 180)
+LOOKING_HERE = joints((40, 60), ((10, 40), (70, 40)), 80, 180)  # 몸은 옆, 얼굴은 정면
 
 
 def picture(light: float = 0.8, dog: int = 200, block: int = 3) -> Image.Image:
@@ -30,10 +46,12 @@ def picture(light: float = 0.8, dog: int = 200, block: int = 3) -> Image.Image:
 
 
 class PhotoCheck(unittest.TestCase):
-    def problem(self, image, angle="front", dog=200, face=FACE, other=0.0) -> str | None:
+    def problem(
+        self, image, angle="front", dog=200, face=FACE, other=0.0, points=FROM_FRONT
+    ) -> str | None:
         mask = np.zeros((image.height, image.width), bool)
         mask[:dog, :dog] = True
-        found = models.Dog(image, mask, np.zeros((17, 2)), np.ones(17), other)
+        found = models.Dog(image, mask, points, np.ones(17), other)
         with (
             mock.patch.object(models, "find_dog", return_value=found if dog else None),
             mock.patch.object(read_photos, "see_face", return_value=face),
@@ -51,6 +69,28 @@ class PhotoCheck(unittest.TestCase):
     def test_face_is_not_asked_of_other_sides(self):
         for angle in ("left", "right", "back", "belly"):
             self.assertIsNone(self.problem(picture(), angle, face=NO_FACE), angle)
+
+    def test_front_needs_a_face_looking_here(self):
+        for points in (FROM_SIDE, HALF_TURNED):
+            self.assertEqual(self.problem(picture(), face=ONE_EYE, points=points), "side_face")
+            self.assertEqual(self.problem(picture(), face=NO_FACE, points=points), "no_face")
+            self.assertIsNone(self.problem(picture(), points=points), "두 눈을 찾았으면 정면이다")
+        for points in (FROM_FRONT, LOOKING_HERE):
+            self.assertIsNone(self.problem(picture(), face=ONE_EYE, points=points))
+
+    def test_other_sides_need_the_body_seen_from_the_side(self):
+        for angle in ("left", "right", "back"):
+            self.assertEqual(self.problem(picture(), angle, points=FROM_FRONT), "front_view", angle)
+            for points in (FROM_SIDE, LOOKING_HERE):
+                self.assertIsNone(self.problem(picture(), angle, points=points), angle)
+            for face in (ONE_EYE, NO_FACE):  # 뒷모습이나 고개를 돌린 사진
+                self.assertIsNone(self.problem(picture(), angle, face=face), angle)
+        self.assertIsNone(self.problem(picture(), "belly", points=FROM_FRONT))
+
+    def test_left_and_right_may_be_swapped(self):
+        """3D를 만들 때 방향을 스스로 알아봐서, 칸을 바꿔 넣어도 똑같이 나온다"""
+        for angle in ("left", "right"):
+            self.assertIsNone(self.problem(picture(), angle, face=ONE_EYE, points=FROM_SIDE), angle)
 
     def test_light(self):
         self.assertEqual(self.problem(picture(0.15)), "too_dark")

@@ -21,6 +21,8 @@ export function UrgentRequestsCard({ badges }: { badges: SellerDashboardBadges }
             ? `신규 주문 ${badges.pendingOrders}건`
             : `발송 대기 ${badges.preparingOrders}건`,
       count: badges.pendingOrders + badges.preparingOrders,
+      href: "/seller/orders",
+      actionLabel: "주문 처리하기 ›",
     },
     {
       category: "상품 문의",

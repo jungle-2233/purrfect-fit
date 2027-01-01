@@ -13,6 +13,7 @@ import { keepSmooth } from "./quality.js";
 import { standInFor } from "./stand-in.js";
 import { createUserView } from "./user-view.js";
 import { createAlbum } from "../groom/booth.js";
+import { CUTS } from "../groom/cuts.js";
 
 // 처음 보이는 모습: [좌우 각도, 위아래 각도]. 정면이 0도이고, 얼굴·옆면·네 발이 같이 보인다.
 const START = [50, 16];
@@ -340,11 +341,19 @@ export function createDogStage(box) {
     /** 옷(DogOutfit)을 입힌다. null이면 벗는다. 다 입혔으면 true, 그사이 다른 옷을 골랐으면 false를 준다. */
     wear: (outfit) => whileBusy(() => dog.wear(outfit)),
     /** 컷(groom/cuts.js)대로 털을 자른다. null이면 원래 털. 새 털로 바꿨으면 { short 털이 짧아 모양이 덜 나온 정도 }, 그사이 다른 컷을 골랐으면 null을 준다. */
-    groom: (cut) => whileBusy(() => dog.salon.groom(cut, !still)),
+    async groom(cut) {
+      const done = await whileBusy(() => dog.salon.groom(cut, !still));
+      if (done && cut?.act) this.react(cut.act); // 씻기거나 빗기는 손질은 몸짓으로도 보여 준다
+      return done;
+    },
     /** 견종과 털의 생김새 { kind, curl, mm }(groom/describe.js) */
     describe: () => dog.salon.describe(),
     /** 컷(groom/cuts.js의 이름. null이면 원래 모습)마다 이 강아지가 그 컷을 한 그림을 찍어 onPicture(이름, { picture, short })로 하나씩 알린다. 찍어 둔 그림은 다시 쓴다. */
-    photograph: (ids, onPicture, signal) => whileBusy(() => album.take(ids, onPicture, AbortSignal.any([signal, stopping.signal]))),
+    async photograph(ids, onPicture, signal) {
+      const stop = AbortSignal.any([signal, stopping.signal]);
+      await whileBusy(() => album.take(ids, onPicture, stop));
+      if (!stop.aborted) dog.salon.prepare(ids.filter(Boolean).map((id) => CUTS[id]));
+    },
     /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 누르면 바로 입는다. 강아지를 불러오는 동안에도 부를 수 있다. */
     planOutfits(outfits) {
       coming = outfits;
