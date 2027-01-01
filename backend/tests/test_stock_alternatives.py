@@ -2566,6 +2566,37 @@ def test_recommendations_are_bound_to_each_item_through_selection_and_restore(
     asyncio.run(replay())
 
 
+@pytest.mark.parametrize(("label", "display"), [
+    ("A/S 키트", "A/S 키트"),
+    ("산책-하네스(소형)", "산책-하네스(소형)"),
+    ("가" * 30, "가" * 30),
+    ("가" * 31, "가" * 29 + "…"),
+    ("- /()", None),
+    ("담요\n다른 문장", None),
+    ("담요를 챙길까요?", None),
+])
+def test_guidance_formats_item_names_without_changing_the_search(label, display):
+    from app.recommendations import agent
+    from app.recommendations.io.search_result import publish_search_guidance
+    from app.recommendations.schemas import RecommendationResultView
+    from app.recommendations.turn_state import ItemSearch
+
+    events = []
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "여행 준비", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), 0, on_progress=events.append)
+    for key, query, name in [("item:1", "물그릇", "물그릇"), ("item:2", "", label)]:
+        scope = agent.SearchScope(category_code="", query=query, item_label=name)
+        turn.items[key] = ItemSearch(
+            agent.SearchState(scope=scope), agent.TurnDraft("", result=RecommendationResultView()),
+        )
+        publish_search_guidance(turn)
+
+    expected = f"먼저 살펴볼 품목: 물그릇, {display}." if display else ""
+    assert turn.guidance == expected
+    assert events == ([{"kind": "guidance", "text": expected}] if display else [])
+    assert turn.items["item:2"].state.scope.item_label == label
+
+
 def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(db, dog, monkeypatch):
     from app.recommendations import agent
     from app.recommendations.io import chat_store

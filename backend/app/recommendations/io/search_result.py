@@ -26,6 +26,17 @@ from app.recommendations.turn_state import (
 )
 from app.snack_verdicts.service import EDIBLE
 
+_GUIDANCE_LABEL_LIMIT = 30
+
+
+def _guidance_label(label: str) -> str:
+    """검색 조건과 표의 원문은 유지하고 한 줄 안내에 쓸 이름만 다듬는다."""
+    if any(not char.isalnum() and char not in " -/()" for char in label):
+        return ""
+    if len(label) > _GUIDANCE_LABEL_LIMIT:
+        label = label[:_GUIDANCE_LABEL_LIMIT - 1].rstrip() + "…"
+    return label if any(char.isalnum() for char in label) else ""
+
 
 def publish_search_guidance(turn: ShoppingTurn) -> None:
     """새로 탐색한 품목만 누적한다. 재조회·미실행·기존 표는 이번 안내에 더하지 않는다."""
@@ -35,8 +46,8 @@ def publish_search_guidance(turn: ShoppingTurn) -> None:
         if item.saved_key or not item.answer or not item.answer.result or not item.state.scope:
             continue
         scope = item.state.scope
-        label = scope.query or scope.item_label
-        if label and len(label) <= 30 and label.replace(" ", "").isalnum():
+        label = _guidance_label(scope.query or scope.item_label or "")
+        if label:
             labels.append(label)
             if not scope.query:
                 has_inferred_item = True
