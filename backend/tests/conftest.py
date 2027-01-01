@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -55,11 +56,12 @@ def db():
 
 
 @pytest.fixture
-def client(db):
+def client(db, monkeypatch):
     user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
     db.add(user)
     db.commit()
     token = create_access_token(user_id=user.id, family_id=uuid4(), token_version=0)
     app.dependency_overrides[get_db] = lambda: db
+    monkeypatch.setattr("app.consults.router.Session", lambda _: nullcontext(db))
     yield TestClient(app, headers={"Authorization": f"Bearer {token}"})
     app.dependency_overrides.clear()

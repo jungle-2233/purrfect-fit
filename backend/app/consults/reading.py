@@ -13,7 +13,6 @@ from pydantic_ai import Agent
 from app.consults.answers import is_urgent
 from app.consults.schemas import ConsultCreate, Topic
 from app.core.ai import AiCallError, resolve_photo_model, run_agent_guarded
-from app.users.service import CurrentUserId
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +52,7 @@ class Reading(NamedTuple):
 sort_agent = Agent(output_type=Sorted, instructions=INSTRUCTIONS, retries=1)
 
 
-async def read_question(data: ConsultCreate, _: CurrentUserId) -> Reading:
+async def read_question(data: ConsultCreate) -> Reading:
     """LLM은 위험하다고 올리기만 한다. 낱말 규칙이 위험하다고 본 말은 LLM에 묻지 않는다."""
     picked = [data.topic] if data.topic else []
     if is_urgent(data.question):

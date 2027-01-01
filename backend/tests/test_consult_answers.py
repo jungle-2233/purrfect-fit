@@ -135,6 +135,25 @@ def test_ai_is_not_called_before_login(client, ai):
     assert calls == []
 
 
+def test_ai_is_called_once_and_only_for_my_pet(client, db, me, ai):
+    calls = ai()
+    pet = Pet(user_id=me.id, name="콩이")
+    db.add(pet)
+    db.flush()
+    body = {"consultId": str(uuid4()), "petId": str(uuid4()), "question": "토해요"}
+    assert client.post("/api/consults", json=body).status_code == 404
+    assert calls == []
+    body["petId"] = str(pet.id)
+    replies = [client.post("/api/consults", json=body) for _ in range(2)]
+    assert [reply.status_code for reply in replies] == [201, 201]
+    assert len(calls) == 1
+
+
+def test_never_answers_without_reading(client, ask, monkeypatch):
+    monkeypatch.setattr("app.consults.service.needs_reading", lambda *_: False)
+    assert ask("경련을 해요").status_code == 409
+
+
 def test_load_and_review(db, me):
     def usable():
         found = [one for topic in answers.TOPIC_ANSWERS for one in sources.find_usable(db, topic)]

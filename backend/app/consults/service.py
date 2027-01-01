@@ -19,16 +19,30 @@ from app.places.models import Place
 from app.users.models import User
 
 
-def ask(db: Session, user_id: UUID, data: ConsultCreate, reading: Reading) -> ConsultRead:
+def find_saved(db: Session, user_id: UUID, data: ConsultCreate) -> Consult | None:
+    """같은 번호로 다시 보낸 질문이면 저장된 상담을 돌려준다."""
+    saved = db.get(Consult, data.consult_id)
+    if saved and (saved.user_id != user_id or saved.question != data.question):
+        raise HTTPException(409, "이미 쓴 상담 번호입니다.")
+    return saved
+
+
+def needs_reading(db: Session, user_id: UUID, data: ConsultCreate) -> bool:
+    """LLM을 부르기 전에 내 강아지인지, 이미 답한 질문인지 확인한다."""
+    pets_service.get_pet(db, user_id, data.pet_id)
+    return find_saved(db, user_id, data) is None
+
+
+def ask(db: Session, user_id: UUID, data: ConsultCreate, reading: Reading | None) -> ConsultRead:
     """검토한 자료로 답한다. 수의사에게 보내지 않은 상담은 마지막 1개만 남긴다."""
     pet = pets_service.get_pet(db, user_id, data.pet_id)
     # 동시에 물어도 보내지 않은 상담이 둘 생기지 않게 회원 줄을 잠근다
     db.execute(select(User.id).where(User.id == user_id).with_for_update())
-    saved = db.get(Consult, data.consult_id)
+    saved = find_saved(db, user_id, data)
     if saved is not None:
-        if saved.user_id != user_id or saved.question != data.question:
-            raise HTTPException(409, "이미 쓴 상담 번호입니다.")
         return _read(db, [saved])[0]
+    if reading is None:  # 확인한 뒤 그 상담이 지워졌다. 위험한지 읽지 않은 채 답하지 않는다
+        raise HTTPException(409, "지워진 상담입니다. 다시 물어봐 주세요.")
 
     by_topic = {}
     if not reading.is_urgent:

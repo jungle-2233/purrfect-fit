@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.consults import service, vets
@@ -13,7 +14,7 @@ from app.consults.schemas import (
     RegularVetUpdate,
     VetRead,
 )
-from app.core.db import DbSession
+from app.core.db import DbSession, engine
 from app.users.service import CurrentUserId
 
 router = APIRouter(
@@ -44,11 +45,24 @@ def list_consults(db: DbSession, user_id: CurrentUserId) -> list[ConsultRead]:
     return service.list_sent(db, user_id)
 
 
+def check_briefly(data: ConsultCreate, user_id: CurrentUserId) -> bool:
+    """LLM을 기다리는 동안 DB 연결을 잡지 않게, 확인을 먼저 끝내고 닫는다."""
+    with Session(engine) as db:
+        return service.needs_reading(db, user_id, data)
+
+
+async def read_if_new(
+    data: ConsultCreate, is_new: Annotated[bool, Depends(check_briefly)]
+) -> Reading | None:
+    # 이미 답한 질문은 저장된 상담을 돌려주므로 다시 읽지 않는다
+    return await read_question(data) if is_new else None
+
+
 @router.post("", status_code=201)
 def ask(
     data: ConsultCreate,
     # LLM을 기다리는 동안 DB 연결을 잡지 않게 db보다 앞에 둔다
-    reading: Annotated[Reading, Depends(read_question)],
+    reading: Annotated[Reading | None, Depends(read_if_new)],
     db: DbSession,
     user_id: CurrentUserId,
 ) -> ConsultRead:
