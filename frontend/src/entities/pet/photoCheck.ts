@@ -7,7 +7,17 @@ import type { PetImage, PetImageAngle } from "./types";
  * 서버가 꺼져 있거나 바빠서 답을 못 받으면 문제가 없는 것으로 본다. 확인을 못 했다고 등록을 막지 않는다.
  */
 
-export type PhotoProblem = "no_dog" | "no_face" | "too_dark" | "dark" | "bright" | "blurry" | "small" | "many";
+export type PhotoProblem =
+  | "no_dog"
+  | "no_face"
+  | "too_dark"
+  | "side_face"
+  | "front_view"
+  | "dark"
+  | "bright"
+  | "blurry"
+  | "small"
+  | "many";
 export type PhotoAdvice = {
   text: string;
   /** 다른 사진을 고르거나 그대로 쓰겠다고 할 때까지 만들지 않는다. AI가 잘못 볼 수도 있어서, 그대로 쓰는 길은 늘 열어 둔다 */
@@ -25,6 +35,9 @@ const TIPS: Record<PhotoProblem, PhotoAdvice> = {
   no_dog: tip("강아지를 찾지 못했어요. 3D를 만들 때 이 사진은 빼고 만들어요."),
   no_face: tip("얼굴이 잘 안 보여요. 눈과 코가 보이면 더 닮아요."),
   too_dark: tip("너무 어두워요. 밝은 곳에서 찍어야 털색이 비슷하게 나와요."),
+  // 3D는 사진의 방향을 스스로 알아봐서 칸을 바꿔 넣어도 똑같이 나온다. 그 방향의 사진이 아예 없을 때 덜 닮으므로 막지 않고 묻기만 한다
+  side_face: tip("옆모습 같아요. 정면 사진이 맞나요? 두 눈이 다 보이면 얼굴이 더 닮아요."),
+  front_view: tip("정면 사진 같아요. 옆에서 찍은 사진이 맞나요? 옆모습이 보이면 몸 무늬가 더 닮아요."),
   dark: tip("사진이 어두워요. 밝은 곳에서 찍으면 털색이 더 비슷해요."),
   bright: tip("빛이 너무 세요. 그늘에서 찍으면 털색이 더 비슷해요."),
   blurry: tip("사진이 흐려요. 또렷한 사진이면 더 닮아요."),
@@ -39,10 +52,16 @@ const FRONT_TIPS: Partial<Record<PhotoProblem, PhotoAdvice>> = {
   no_face: again("얼굴이 안 보여요. 눈과 코가 보이는 사진으로 다시 골라 주세요.", TIPS.no_face.text),
 };
 
+const BACK_TIPS: Partial<Record<PhotoProblem, PhotoAdvice>> = {
+  front_view: tip("정면 사진 같아요. 뒤에서 찍은 사진이 맞나요?"),
+};
+
+const ANGLE_TIPS: Partial<Record<PetImageAngle, Partial<Record<PhotoProblem, PhotoAdvice>>>> = { front: FRONT_TIPS, back: BACK_TIPS };
+
 export function adviceOf(problem: string | null, angle: PetImageAngle): PhotoAdvice | null {
   if (problem === null || !(problem in TIPS)) return null;
   const known = problem as PhotoProblem;
-  return (angle === "front" && FRONT_TIPS[known]) || TIPS[known];
+  return ANGLE_TIPS[angle]?.[known] ?? TIPS[known];
 }
 
 /** 사진 한 장을 보내 확인한다. 서버는 이 사진을 미리 읽어 두기도 해서, 다 고르고 만들기 시작하면 읽는 시간이 빠진다. */
