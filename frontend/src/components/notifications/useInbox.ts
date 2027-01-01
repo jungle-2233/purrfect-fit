@@ -74,7 +74,11 @@ export function useInbox(enabled: boolean) {
     if (href) {
       close();
       router.push(href);
-      window.dispatchEvent(new Event(NOTICE_OPENED));
+      // 같은 주소에서는 화면이 다시 열리지 않으므로 기존 구독자에게 경로도 전달한다.
+      const event = href === pathname
+        ? new CustomEvent(NOTICE_OPENED, { detail: href })
+        : new Event(NOTICE_OPENED);
+      window.dispatchEvent(event);
     }
   }
 
