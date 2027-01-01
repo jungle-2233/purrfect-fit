@@ -10,7 +10,8 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { allergyNote, consultTitle, dogFacts, intentOf, isUrgent, pastConsult, topicOf } = await import("./consultText.ts");
+const { allergyNote, consultTitle, dogFacts, isUrgent, pastConsult, topicOf } = await import("./consultText.ts");
+const { findLabel } = await import("./text.ts");
 const { askAi, sendConsult, sendFollowUp } = await import("./api.ts");
 
 const question = { consultId: "c1", petId: "p1", topic: "vomiting", question: "어제부터 토해요" };
@@ -33,11 +34,14 @@ test("모르는 강아지 정보는 뺀다", () => {
 });
 
 test("위험한 말과 상담 주제를 가려낸다", () => {
-  for (const text of ["콩이가 피를 토하고 축 늘어져요", "피가 나요", "숨을 못 쉬어요", "초콜릿을 먹었어요", "포도를 먹였어요", "양파를 먹어 버렸어요", "양파를 먹어버렸어요", "어제 먹은 게 포도예요", "닭 뼈를 삼켰어요", "몸이 축 처졌어요", "헛구역질만 계속해요", "헛구역질을\n계속해요", "귀에서 피"]) assert.equal(isUrgent(text), true, text);
+  for (const text of ["콩이가 피를 토하고 축 늘어져요", "피가 나요", "숨을 못 쉬어요", "초콜릿을 먹었어요", "포도를 먹였어요", "양파를 먹어 버렸어요", "양파를 먹어버렸어요", "포도를\n먹었어요", "어제 먹은 게 포도예요", "닭 뼈를 삼켰어요", "몸이 축 처졌어요", "헛구역질만 계속해요", "헛구역질을\n계속해요", "귀에서 피"]) assert.equal(isUrgent(text), true, text);
   for (const text of ["포도 먹여도 돼요?", "피부를 긁어요", "소피가 토해요", "어제부터 토해요"]) assert.equal(isUrgent(text), false, text);
-  for (const text of ["포도를 먹였어요", "양파를 먹어 버렸어요", "포도를\n먹었어요"]) assert.deepEqual([intentOf(text), isUrgent(text)], ["consult", true], text);
-  assert.deepEqual([intentOf("포도 먹여도 돼요?"), isUrgent("포도 먹여도 돼요?")], ["consult", false]);
   assert.deepEqual(["어제부터 토해요", "자꾸 긁어요", "우유 줘도 돼요?", "벽을 보고 있어요"].map(topicOf), ["vomiting", "skin", "food", null]);
+});
+
+test("홈에서 사진을 찾아도 위험한 말은 병원 안내로 이어진다", () => {
+  for (const text of ["피를 토해요", "포도를 먹었어요", "경련을 해요", "피를 토하는 사진 보여줘"]) assert.equal(isUrgent(findLabel(text)), true, text);
+  for (const text of ["산책 옷 입은 사진 보여줘", "어제부터 토해요"]) assert.equal(isUrgent(findLabel(text)), false, text);
 });
 
 test("적어 둔 알레르기와 같은 주제의 지난 답변을 알려 준다", () => {
@@ -74,12 +78,6 @@ test("다른 탭에서 새로 물어 지워진 상담은 다시 만들어 보내
   assert.deepEqual(requests.map(([method, url]) => `${method} ${url}`), ["POST /api/consults/c1/send", "POST /api/consults", "POST /api/consults/c1/send", "GET /api/consults"]);
   serve(409);
   await assert.rejects(sendConsult(question, false));
-});
-
-test("홈에서 쓴 말을 상담, 정보, 사진 찾기로 나눈다", () => {
-  for (const text of ["콩이가 어제부터 토해요", "자꾸 발을 핥아요", "피를 토하는 사진이에요"]) assert.equal(intentOf(text), "consult", text);
-  for (const text of ["강아지 이빨은 어떻게 닦아요?", "목욕 방법 알려 주세요"]) assert.equal(intentOf(text), "info", text);
-  for (const text of ["산책 옷 입은 사진", "패딩 입은 친구", "발 핥는 사진 보여줘"]) assert.equal(intentOf(text), "photo", text);
 });
 
 test("상담 중 말풍선은 고른 주제와 보낸 상담의 상태를 말한다", () => {
