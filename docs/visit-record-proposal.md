@@ -125,7 +125,7 @@ UUID `id`와 `created_at`, `updated_at`이 있다. "비움"은 null을 허용한
 | `POST /api/seller/reservations/{id}/record/polish` | 가게 | 메모(`memo`)만 받아 다듬은 글을 돌려준다. 저장하지 않는다 |
 | `GET /api/seller/reservations/{id}/record` | 가게 | 보낸 기록 보기 |
 | `GET /api/reservations/{id}/record` | 보호자 | 기록 보기 |
-| `DELETE /api/reservations/{id}/record` | 보호자 | 기록과 사진 지우기 |
+| `DELETE /api/reservations/{id}/record?recordId=` | 보호자 | 화면에서 본 기록과 사진 지우기. 그사이 가게가 다시 보냈으면 409다 |
 
 - 내 가게나 내 예약이 아니면 404, 아직 완료하지 않았거나 3일이 지났거나 이미 기록이 있으면 409다. 미용과 숙박이 아닌 예약도 409다.
 - 기록이 없을 때의 `GET`은 오류가 아니다. 보호자에게는 `null`을 주고, 가게에는 `record`(없으면 `null`)와 지금 쓸 수 있는지(`canWrite`)를 준다.
