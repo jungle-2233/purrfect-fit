@@ -17,6 +17,8 @@ main:has(>.explore) {
 }
 .explore-results> :first-child {
   grid-area:1/2/4/3;
+  min-height:0;
+  min-width:0;
   height:100%;
   border:0;
   border-radius:0
@@ -180,57 +182,53 @@ main:has(>.explore) {
   border-radius:50%;
   box-shadow:0 0 0 18px #1876ff40
 }
-@media(max-width:767px) {
-.explore {
-  grid-template-columns:100%;
-  grid-template-rows:auto 41dvh minmax(130px,1fr) auto;
-  min-height:610px
+/* 지도와 목록은 검색창·출처를 제외한 높이를 나눠 쓴다. */
+@media (max-width: 767px), (max-height: 540px) {
+  .explore-search {
+    padding:8px 12px 0;
+    max-height:30dvh
+  }
+  .explore-search form,.explore .area { padding:7px }
+  .explore .area strong { overflow-wrap:anywhere }
+  .explore .source { line-height:14px; padding:5px 12px }
+  .explore .kinds { top:10px; gap:6px }
+  .explore .kinds button { padding:8px 12px; font-size:13px; gap:5px }
+  .explore .map-zoom,.explore .gps { right:10px; bottom:24px }
+  .explore .map-zoom button,.explore .gps { width:36px; height:36px }
+  .explore .gps { bottom:104px }
+  .explore h2 { padding:6px 12px }
+  .explore section[aria-label="카카오맵"] > [role="status"] {
+    padding:48px 52px 4px 10px;
+    gap:2px;
+    overflow:auto;
+    align-content:safe center
+  }
 }
-.explore-results>:first-child {
-  grid-area:2/1;
-  min-height:0
+@media (max-width: 767px) and (orientation: portrait), (max-width: 559px) {
+  .explore {
+    grid-template-columns:100%;
+    grid-template-rows:auto minmax(0, 11fr) minmax(0, 9fr) auto
+  }
+  .explore-results > :first-child { grid-area:2/1 }
+  .explore-results > section:last-child { grid-area:3/1 }
+  .explore .source { grid-area:4/1 }
+  .explore .kinds,.explore .gps { grid-area:2/1/3/2 }
+  .explore .kinds { left:10px }
 }
-.explore-results>section:last-child {
-  grid-area:3/1
-}
-.explore .source {
-  grid-area:4/1;
-  line-height:14px
-}
-.explore-search {
-  padding:8px 12px 0
-}
-.explore-search form,.explore .area {
-  padding:7px
-}
-.explore .kinds,.explore .gps {
-  grid-area:2/1/3/2
-}
-.explore .kinds {
-  left:10px;
-  top:10px;
-  gap:6px
-}
-.explore .kinds button {
-  padding:8px 12px;
-  font-size:13px;
-  gap:5px
-}
-.explore .map-zoom,.explore .gps {
-  right:10px;
-  bottom:24px
-}
-.explore .map-zoom button,.explore .gps {
-  width:36px;
-  height:36px
-}
-.explore .gps {
-  top:calc(41dvh - 140px);
-  bottom:auto
-}
-.explore h2 {
-  padding:6px 12px
-}
+/* 가로 휴대폰에서는 목록과 지도를 좌우로 배치한다. */
+@media (min-width: 560px) and (orientation: landscape) and (max-width: 767px),
+       (min-width: 560px) and (max-height: 540px) {
+  .explore { --rail:clamp(240px, 42vw, 350px) }
+  .explore .kinds { left:calc(var(--rail) + 10px); top:10px; gap:4px }
+  .explore .kinds button { padding:8px; font-size:13px; gap:4px }
+  .explore-search { padding:6px 10px 0; max-height:42dvh }
+  .explore-search form,.explore .area { padding:5px }
+  .explore .area { font-size:13px }
+  .explore .area span { font-size:11px }
+  .explore-search fieldset { margin-bottom:5px }
+  .explore .source { padding:4px 10px; line-height:14px }
+  .explore .portrait { width:48px; height:54px }
+  .explore ol li strong { font-size:15px }
 }
 .explore ol li {
   position:relative
@@ -247,4 +245,18 @@ main:has(>.explore) {
   display:flex;
   align-items:center;
   gap:6px
+}
+@media (max-width: 350px) {
+  body:has(.explore) header > div { padding-inline:4px }
+  .explore .kinds button { padding-inline:8px }
+}
+@media (orientation: landscape) and (max-height: 400px) and (min-width: 560px) {
+  .explore-search ul:empty { margin:0 }
+  .explore-search .area { padding-block:2px }
+  .explore-search fieldset { margin-bottom:0 }
+  .explore h2 { padding:2px 10px }
+  .explore .source { font-size:10px; line-height:12px; padding:3px 8px }
+  .explore ol li > button { padding:6px 8px; gap:6px }
+  .explore ol li > button > span:last-child { gap:0 }
+  .explore ol li strong { font-size:14px }
 }
