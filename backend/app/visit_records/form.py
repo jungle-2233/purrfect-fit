@@ -10,8 +10,7 @@ from python_multipart.exceptions import FormParserError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from app.community.photos import clean_one
-from app.core.images import FORM_BYTES, MAX_BYTES, Image
+from app.core.images import FORM_BYTES, MAX_BYTES, Image, clean_one
 from app.visit_records.schemas import RecordCreate
 
 MAX_PHOTOS = 5
