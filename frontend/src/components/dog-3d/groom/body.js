@@ -97,6 +97,7 @@ const longest = (ears) => Math.max(...ears.map((ear) => ear?.half[0] ?? 0));
 /** 이 강아지에게 맞춘 귀 모양. 머리털이 접은 귀보다 짧은 강아지는 귀를 묻으면 잘린 것처럼 보여서 그대로 둔다. 선 귀(포메, 스피츠)는 끝만 동그랗게 다듬는다 */
 export function earsOf({ ears }, coat, cut) {
   const own = readCut(cut).ears;
+  if (own.own) return own;
   if (!own.hidden && ears.some((ear) => ear?.isUp)) return EARS.up;
   return own.hidden && coat.face * LONGER < longest(ears) * 2 * FOLDED ? EARS.short : own;
 }
@@ -106,7 +107,8 @@ export function earsOf({ ears }, coat, cut) {
  * @param own 귀 모양(earsOf)
  * @returns hang 머리 쪽으로 붙이는 각도(-면 벌린다). 옆으로 벌어진 귀는 긴 털에 덮여 있을 때만 자연스러워서 붙인다. 선 귀는 벌리면 머리털에 묻히므로 조금만 벌린다. size 귀의 크기. 선 귀는 묻거나 그대로 두거나 둘 중 하나다
  */
-export function earPose({ ears, head }, { out = 0, size = 1, hidden }) {
+export function earPose({ ears, head }, { out = 0, size = 1, hidden, own }) {
+  if (own) return { hang: 0, size: 1 };
   const list = ears.filter(Boolean), spread = list.reduce((sum, ear) => sum + ear.spread, 0) / (list.length || 1), isUp = list.some((ear) => ear.isUp);
   const inside = isUp ? FOLDED : clamp((head.half[1] * 0.62) / (longest(ears) || 1), FOLDED, 1); // 늘어진 귀는 끝이 머리털 밑으로 나오지 않을 만큼만 접는다
   return { hang: isUp ? -out * 0.3 : clamp(spread - 4, 0, 24) - out, size: hidden ? Math.min(size, inside) : isUp ? Math.max(size, 1) : size };

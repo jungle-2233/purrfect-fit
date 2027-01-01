@@ -75,6 +75,8 @@ export function createBarber({ meta, reach, arrays }) {
 
   return {
     seat,
+    /** 곧 고를 얼굴 모양(cuts.js의 FACES)들을 미리 만들어 둔다. 앉힌 다음에 부른다 */
+    warm(faces) { for (const { send } of crew) send({ type: "warm", faces }); },
     /** @returns 자른 털과 살, 귀의 자세. 그사이 다른 컷을 부탁하거나 그만두면 null */
     cut: (look) => new Promise((done) => {
       stop();
