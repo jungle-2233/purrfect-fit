@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import PurePosixPath
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -12,11 +13,14 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
+from app.core import storage
+from app.core.images import Image, build_public_image_url
 from app.places.models import Place, PlaceService, ServiceAvailability
 from app.places.seller_schemas import (
     AvailabilityInput,
     AvailabilityRead,
     PlaceCreate,
+    PlacePhoto,
     PlaceRead,
     PlaceUpdate,
     ServiceInput,
@@ -24,6 +28,8 @@ from app.places.seller_schemas import (
 )
 from app.seller.models import SellerStore
 from app.users.models import User
+
+MAX_PHOTOS = 5
 
 
 def list_places(db: Session, user_id: UUID) -> list[PlaceRead]:
@@ -113,6 +119,70 @@ def replace_service(
     return _save(db, place)
 
 
+def add_photo(db: Session, user_id: UUID, place_id: UUID, image: Image) -> PlaceRead:
+    _check_photo_room(_find(db, user_id, place_id))
+    db.commit()  # 파일을 저장하는 동안 가게를 잠그지 않는다
+    key = storage.save_image(f"places/{place_id}", image)
+    try:
+        place = _find(db, user_id, place_id)
+        _check_photo_room(place)  # 저장하는 사이 다른 창에서 더 올렸을 수 있다
+        _set_photos(place, [*_photo_keys(place), key])
+        return _save(db, place)
+    except Exception:
+        db.rollback()
+        storage.delete_image(key)
+        raise
+
+
+def set_cover(db: Session, user_id: UUID, place_id: UUID, photo_id: str) -> PlaceRead:
+    """고른 사진을 맨 앞으로 옮긴다."""
+    place = _find(db, user_id, place_id)
+    key = _find_photo(place, photo_id)
+    _set_photos(place, [key, *(other for other in _photo_keys(place) if other != key)])
+    return _save(db, place)
+
+
+def delete_photo(db: Session, user_id: UUID, place_id: UUID, photo_id: str) -> PlaceRead:
+    place = _find(db, user_id, place_id)
+    key = _find_photo(place, photo_id)
+    _set_photos(place, [other for other in _photo_keys(place) if other != key])
+    result = _save(db, place)
+    storage.delete_image(key)
+    return result
+
+
+def set_service_photo(
+    db: Session, user_id: UUID, place_id: UUID, service_id: UUID, image: Image
+) -> PlaceRead:
+    """메뉴나 객실의 사진 한 장을 넣거나 바꾼다."""
+    _find_service(db, _find(db, user_id, place_id), service_id)
+    db.commit()  # 파일을 저장하는 동안 가게를 잠그지 않는다
+    key = storage.save_image(f"places/{place_id}", image)
+    try:
+        place = _find(db, user_id, place_id)
+        service = _find_service(db, place, service_id)
+        old_key, service.s3_key = service.s3_key, key
+        result = _save(db, place)
+    except Exception:
+        db.rollback()
+        storage.delete_image(key)
+        raise
+    if old_key:
+        storage.delete_image(old_key)
+    return result
+
+
+def delete_service_photo(db: Session, user_id: UUID, place_id: UUID, service_id: UUID) -> PlaceRead:
+    place = _find(db, user_id, place_id)
+    service = _find_service(db, place, service_id)
+    old_key, service.s3_key = service.s3_key, None
+    if old_key is None:
+        raise HTTPException(404, "사진을 찾을 수 없습니다.")
+    result = _save(db, place)
+    storage.delete_image(old_key)
+    return result
+
+
 def list_availability(db: Session, user_id: UUID, place_id: UUID) -> list[AvailabilityRead]:
     place = _find(db, user_id, place_id)
     rows = db.scalars(
@@ -188,6 +258,32 @@ def _find_service(db: Session, place: Place, service_id: UUID) -> PlaceService:
     return service
 
 
+def _photo_keys(place: Place) -> list[str]:
+    """대표 사진부터 차례로. 손님 화면과 순서가 같다."""
+    return list(dict.fromkeys(key for key in [place.s3_key, *place.image_keys] if key))
+
+
+def _set_photos(place: Place, keys: list[str]) -> None:
+    place.s3_key = keys[0] if keys else None
+    place.image_keys = keys[1:]
+
+
+def _check_photo_room(place: Place) -> None:
+    if len(_photo_keys(place)) >= MAX_PHOTOS:
+        raise HTTPException(409, f"가게 사진은 {MAX_PHOTOS}장까지 올릴 수 있습니다.")
+
+
+def _photo_id(key: str) -> str:
+    return PurePosixPath(key).stem
+
+
+def _find_photo(place: Place, photo_id: str) -> str:
+    for key in _photo_keys(place):
+        if _photo_id(key) == photo_id:
+            return key
+    raise HTTPException(404, "사진을 찾을 수 없습니다.")
+
+
 def _services(db: Session, place: Place) -> Sequence[PlaceService]:
     return db.scalars(
         select(PlaceService)
@@ -230,10 +326,15 @@ def _read(db: Session, place: Place) -> PlaceRead:
     return PlaceRead(
         **values,
         place_id=place.id,
+        photos=[
+            PlacePhoto(photo_id=_photo_id(key), image_url=build_public_image_url(key))
+            for key in _photo_keys(place)
+        ],
         services=[
             ServiceRead(
                 service_id=row.id,
-                **{n: getattr(row, n) for n in ServiceRead.model_fields if n != "service_id"},
+                image_url=build_public_image_url(row.s3_key) if row.s3_key else None,
+                **{n: getattr(row, n) for n in ServiceRead.model_fields if hasattr(row, n)},
             )
             for row in services
         ],

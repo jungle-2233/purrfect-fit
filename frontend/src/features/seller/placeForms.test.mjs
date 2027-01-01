@@ -4,7 +4,7 @@ import test from "node:test";
 const { bandLabel, EMPTY_EXTRA, toServiceForm, toServiceInput } = await import("./serviceForm.ts");
 const { hoursError, periodText, toPeriod } = await import("./placeHours.ts");
 const { EMPTY_ADDRESS, findAddresses, toAddressUpdate } = await import("./placeAddress.ts");
-const { placeTodos, servicesLabel } = await import("./placeTodos.ts");
+const { currentServices, placeTodos, servicesLabel } = await import("./placeTodos.ts");
 
 const bands = [
   { maxKg: "5", price: "45,000", minutes: "90" },
@@ -97,6 +97,11 @@ test("할 일은 모르는 항목도 빠뜨리지 않는다", () => {
   const todos = placeTodos({ categories: ["hotel"], missing: ["주소", "영업시간", "객실", "새 항목"] });
   assert.deepEqual(todos.map((todo) => todo.missing), [["주소", "새 항목"], ["영업시간"], ["객실"]]);
   assert.equal(servicesLabel(["grooming"]), "메뉴 · 요금");
+});
+
+test("업종을 바꾸기 전의 메뉴는 보여 주지 않는다", () => {
+  const services = [{ serviceType: "grooming", isActive: false }, { serviceType: "hotel", isActive: false }];
+  assert.deepEqual(currentServices({ categories: ["grooming"], services }), [services[0]]);
 });
 
 test("사진에서 읽은 초안은 못 읽은 칸을 채워야 저장할 수 있다", () => {
