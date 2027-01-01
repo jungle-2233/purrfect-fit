@@ -75,7 +75,7 @@
 | 칸 | 타입 | 뜻 |
 | --- | --- | --- |
 | `place_id` | UUID → `places` | 어느 장소인지 |
-| `service_type` | 글자 | ✅ `grooming`, `hotel`, `hospital`(진료 예약용, DB 제약만 반영) |
+| `service_type` | 글자 | ✅ `grooming`, `hotel`, `hospital`(진료 예약용) |
 | `name` | 글자 | 예: "전체 미용", "스탠다드룸" |
 | `description` | 글자, 비움 | 설명 |
 | `price` | 정수, 0 이상 | 미용은 1회, 호텔은 1박 가격(원) |
