@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useKeyboardRoom } from "../hooks/useKeyboardRoom";
 import type { Line } from "../hooks/useWalkLive";
-import type { LiveStatus } from "../live";
+import type { LiveStatus, Refusal } from "../live";
 
 const MAX_LENGTH = 100; // 백엔드 schemas.py의 Say와 같다
 /** 여기에 초점이 있을 때 누른 엔터는 채팅을 열려는 것이 아니다. */
@@ -11,6 +11,11 @@ const TROUBLE: Record<Exclude<LiveStatus, "online">, string> = {
   elsewhere: "다른 창에서 이 들판을 열어서, 여기서는 연결이 끊겼어요.",
   closed: "연결이 끊겼어요. 새로고침해 주세요.",
 };
+const REFUSED: Record<Refusal, string> = {
+  too_fast: "너무 빨리 보냈어요. 잠시 뒤에 다시 보내 주세요.",
+  no_throw: "아직 공을 가지고 놀고 있어요. 조금 뒤에 던져 주세요.",
+  no_tug: "지금은 줄을 같이 당길 친구가 곁에 없어요.",
+};
 
 type Props = {
   status: LiveStatus;
@@ -18,15 +23,17 @@ type Props = {
   onlineNames: string[];
   lines: Line[];
   nameOf: (memberId: string) => string;
-  isTooFast: boolean;
+  refused: Refusal | null;
   /** 보냈으면 true */
   onSay: (text: string) => boolean;
   /** 3D 들판이 열렸는지. 열렸을 때만 움직이는 방법을 알려 준다. */
   isFieldOpen: boolean;
+  /** 채팅 버튼 위에 놓을 것 */
+  children?: ReactNode;
 };
 
 /** 들판의 채팅. 엔터를 치면 열리고, 보내거나 Esc를 누르면 닫혀 다시 강아지를 움직일 수 있다. 컴퓨터에서는 화면의 왼쪽 아래 구석에 있고, 휴대폰에서는 쓰는 동안 키보드 바로 위에 붙는다. */
-export function FieldChat({ status, onlineNames, lines, nameOf, isTooFast, onSay, isFieldOpen }: Props) {
+export function FieldChat({ status, onlineNames, lines, nameOf, refused, onSay, isFieldOpen, children }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -76,6 +83,7 @@ export function FieldChat({ status, onlineNames, lines, nameOf, isTooFast, onSay
             : onlineNames.length === 0 ? <>지금은 나만 들어와 있어요. {isFieldOpen && <span className="max-lg:hidden">다른 친구들은 혼자 놀고 있어요.</span>}</>
             : <>지금 들어와 있는 친구 <strong className="text-foreground">{onlineNames.join(", ")}</strong></>}
         </p>
+        {!isOpen && children}
         {isOpen ? (
           <form onSubmit={(event) => { event.preventDefault(); send(); }}
             onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setIsOpen(false); }}
@@ -92,7 +100,7 @@ export function FieldChat({ status, onlineNames, lines, nameOf, isTooFast, onSay
             채팅하기 <kbd className="font-sans text-[12px] font-semibold text-foreground-muted pointer-coarse:hidden">Enter</kbd>
           </button>
         )}
-        <p role="alert" className="px-1 text-[13px] font-bold text-danger empty:hidden">{isTooFast && "너무 빨리 보냈어요. 잠시 뒤에 다시 보내 주세요."}</p>
+        <p role="alert" className="px-1 text-[13px] font-bold text-danger empty:hidden">{refused && REFUSED[refused]}</p>
         {isOpen ? <p className={`px-1 text-[13px] text-foreground-muted ${lines.length > 0 ? "in-data-typing:sr-only" : ""}`}>지금 들어와 있는 친구에게만 보이고 저장되지 않아요.</p> : isFieldOpen && <Controls />}
       </div>
     </section>
