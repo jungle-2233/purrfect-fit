@@ -2,6 +2,8 @@
 
 코드 경로는 이 폴더 기준이다. 테스트는 `backend/tests/suitability/`에서 같은 역할의 경로를 찾는다. 검색·대화 상태·최종 선택은 [추천 모듈 지침](../AGENTS.md)을 따른다.
 
+**아키텍처 패턴:** 컴파일러가 중간 표현을 공유하듯, `categories/`의 상품군 정책과 `checks/`의 공통 검사는 `contracts.py`의 타입을 공유한다. 상품군별 판단에는 전략 패턴을 적용한다. `categories/registry.py`의 `policy_for()`가 `CategoryPolicy`를 선택하므로 `evaluator.py`에 상품군별 분기를 추가하지 않는다.
+
 ## 상품별 판정을 바꿀 때
 
 - **상품군 정책** — `categories/registry.py`의 `policy_for()`는 세부 유형인 `_PRODUCT_TYPES`를 먼저 확인하고 판매 카테고리별 `POLICIES`를 찾는다. 전용 치수 정책이 없으면 `../ports.py`의 `judge_size_via_service()`가 `categories/defaults.py`를 사용한다.
