@@ -38,7 +38,7 @@
 | --- | --- | --- |
 | `store_id` | UUID → `seller_stores`, 비움 | 운영하는 판매자. 판매자가 없는 장소는 비움. 병원도 연결할 수 있지만 예약은 받지 않는다 |
 | `name` | 글자 | 장소 이름 |
-| `categories` | 글자 목록(JSONB) | `grooming`, `hotel`, `hospital`. 미용실과 호텔은 함께 할 수 있고 병원은 단독이다 |
+| `categories` | 글자 목록(JSONB) | `grooming`, `hotel`, `hospital`. 목록이지만 가게마다 하나만 담는다(2027-01-01 결정, 서버가 검사) |
 | `description`, `phone` | 글자, 비움 | 소개, 전화 |
 | `address` | 글자, 비움 | 주소 |
 | `latitude`, `longitude` | 숫자, 비움 | 지도 위치 |

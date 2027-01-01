@@ -27,7 +27,7 @@ def test_seed_can_run_again_and_restores_the_first_values(db):
     seed_places(db)
     assert (salon.name, salon.is_active, salon.is_demo) == ("포근살롱", True, True)
     assert count(db, Place, map(demo_id, PLACES)) == 4
-    assert count(db, PlaceService, map(demo_id, SERVICES)) == 8
+    assert count(db, PlaceService, map(demo_id, SERVICES)) == 7
 
 
 def test_saved_values_pass_the_checks(db):
@@ -36,6 +36,7 @@ def test_saved_values_pass_the_checks(db):
     for key in SERVICES:
         ServicePricing.model_validate(db.get(PlaceService, demo_id(key)))
     for key in PLACES:
+        assert len(PLACES[key]["categories"]) == 1
         BusinessHours.model_validate(db.get(Place, demo_id(key)).business_hours)
 
 

@@ -135,7 +135,9 @@ def _hood(hood, outline, photo, puffy, cuts, spots, main):
     else:
         part["deep"] = 0.45
         folded = [cover["outline"] for cover in outline.get("covers") or [] if cover["what"] == "hood"]
-        flat = folded_quad(photo, _unit(folded[0])) if folded and main == "back" else None
+        flat = None
+        if folded and main == "back" and not hood.get("earBoxes"):  # 귀가 찍힌 옷감을 되풀이하면 물방울무늬가 된다
+            flat = folded_quad(photo, _unit(folded[0]))
         if folded:
             cloth = flat or _unit(folded[0])
         if flat:

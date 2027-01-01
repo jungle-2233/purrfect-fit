@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { isUrgent } from "../consultText";
 import type { Consult } from "../types";
+import { AskEveryVetButton } from "./AskEveryVetButton";
 import { ReplyCard } from "./ConsultAside";
 import { cardStyle, softButton } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
@@ -9,11 +10,12 @@ type Props = {
   consult: Consult;
   /** 가장 새로운 소식의 제목. 상태가 바뀌면 초점을 여기로 옮긴다. */
   newsRef: Ref<HTMLHeadingElement>;
+  onAskEveryone: () => Promise<void>;
   onPlayVet: () => void;
 };
 
 /** 수의사에게 보낸 상담의 오른쪽: 기다리기, 수의사 답변, 추가 질문, 끝 */
-export function ConsultProgress({ consult, newsRef, onPlayVet }: Props) {
+export function ConsultProgress({ consult, newsRef, onAskEveryone, onPlayVet }: Props) {
   const { status, aiReply, vetName, vetAnswer, followUp, followUpAnswer } = consult;
   const waiting = waitingMessage(consult);
   return (
@@ -36,6 +38,7 @@ export function ConsultProgress({ consult, newsRef, onPlayVet }: Props) {
           <p className="w-fit rounded-full bg-warn-soft px-2.5 py-1 text-[12px] font-bold text-warn">수의사 확인 중</p>
           <h2 ref={newsRef} tabIndex={-1} className="mt-2.5 text-[18px] font-bold tracking-[-0.02em] break-keep outline-none">{waiting.title}</h2>
           <p className="mt-1.5 text-[14px] break-keep text-foreground-muted">{waiting.detail}</p>
+          <AskEveryVetButton consult={consult} onAsk={onAskEveryone} />
         </section>
       )}
       {/* 임시: 수의사 화면이 없어도 다음 상태를 볼 수 있게 한다. 상담 API를 연결하면 playVet과 함께 지운다. */}

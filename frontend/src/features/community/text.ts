@@ -16,6 +16,23 @@ export const WRITE_PATH = "/community?write=photo";
 export const consultPath = (consultId: string) => `/community?consult=${encodeURIComponent(consultId)}`;
 export const CONSULT_PATH = consultPath("new");
 
+/** 찾는 말마다 find를 하나씩 붙인 주소. 찾는 말이 없으면 커뮤니티 홈이다. */
+export function findPath(finds: string[], isWriting = false): string {
+  const query = new URLSearchParams([...finds.map((find) => ["find", find]), ...(isWriting ? [["write", "photo"]] : [])]);
+  return query.size > 0 ? `/community?${query}` : "/community";
+}
+
+/** 찾는 말을 모두 이은 길이. 백엔드 community와 같다. */
+export const QUERY_MAX = 100;
+
+const ASKING = new Set("사진 글 입은 입힌 친구 친구들 보여줘 보여주세요 찾아줘 찾아주세요 볼래 보고 싶어".split(" "));
+
+/** 말에서 찾을 것만 남긴다. 예: "산책 옷 입은 사진 보여줘" → "산책 옷", "우비만 보여줘" → "우비" */
+export function findLabel(text: string): string {
+  const words = text.split(/\s+/).map((word) => (word.length > 2 ? word.replace(/만$/, "") : word)).filter((word) => word && !ASKING.has(word));
+  return words.join(" ") || text.trim();
+}
+
 export const HASHTAG_MAX = 10;
 const HASHTAG_LENGTH = 20;
 
@@ -41,7 +58,11 @@ export function suggestHashtags({ breed }: { breed: string | null }, content: st
   return [...matched, breedTag, "댕댕이일상", "오늘의옷"].filter((tag): tag is string => !!tag && !tags.includes(tag)).slice(0, 3);
 }
 
-export const ALL_POSTS: FeedView = { who: "all", sort: "latest", query: "" };
+/** 처음에 보여 줄 조건 */
+export const FIRST_VIEW: FeedView = { who: "all", sort: "latest", query: "" };
+
+/** 고른 탭과 순서, 주소의 찾는 말로 실제로 볼 조건을 만든다. 찾을 때는 저장한 사진만이 아니라 모든 글에서 찾는다. */
+export const feedView = ({ who, sort }: Omit<FeedView, "query">, query: string): FeedView => ({ who: query && who === "saved" ? "all" : who, sort, query });
 
 type Pet = { breed: string | null; weightKg: number | null };
 
@@ -63,12 +84,29 @@ export function draftProblem({ photos, content, hashtags, purchase }: PostDraft)
 /** 홈에 보여 줄 진행 중인 상담. 답변이 온 상담이 먼저고, 없으면 답변을 기다리는 가장 최근 상담이다. */
 export const activeConsult = (consults: Consult[]) => consults.find(({ status }) => status === "answered") ?? consults.find(({ status }) => status !== "done");
 
-/** 우리 아이와 비슷한 점을 말로 바꾼다. 없으면 null이다. 예: "콩이와 견종이 같아요" */
-export function similarReason(dog: { name: string } | null, { similarBy }: PhotoPost): string | null {
-  if (!dog || similarBy.length === 0) return null;
-  const me = withParticle(dog.name, "과", "와");
-  if (similarBy.length === 2) return `${me} 견종이 같고 몸무게도 비슷해요`;
-  return similarBy[0] === "breed" ? `${me} 견종이 같아요` : `${me} 몸무게가 비슷해요`;
+/** 사진 위에 적을 비슷한 점. 비슷한지는 서버가 정하고 여기서는 말로만 바꾼다. 예: ["같은 말티즈", "0.3kg 차이"] */
+export function similarReasons(dog: Pet | null, { similarBy, breed, weightKg }: Pick<PhotoPost, "similarBy" | "breed" | "weightKg">): string[] {
+  if (!dog) return [];
+  const reasons: string[] = [];
+  if (similarBy.includes("breed")) reasons.push(`같은 ${breedName(breed)}`);
+  if (similarBy.includes("weight") && dog.weightKg !== null && weightKg !== null) {
+    const gap = Math.round(Math.abs(dog.weightKg - weightKg) * 10) / 10;
+    reasons.push(gap === 0 ? "몸무게가 같아요" : `${gap}kg 차이`);
+  }
+  return reasons;
+}
+
+/** 강아지 말풍선에 적을 소식. post가 있으면 그 글을 보여 주고, 없으면 첫 사진을 권한다. */
+export function todayNews(dogName: string, friends: PhotoPost[], purchases: Purchase[]): { title: string; detail?: string; post?: PhotoPost } {
+  const me = withParticle(dogName, "이랑", "랑");
+  const bought = new Set(purchases.map(({ productId }) => productId));
+  for (const post of friends) {
+    const same = post.products.find(({ productId }) => bought.has(productId));
+    if (same) return { title: `${withParticle(post.petName, "이", "가")} ${me} 같은\n상품을 골랐어요`, detail: same.name, post };
+  }
+  const post = friends[0];
+  if (!post) return { title: `${dogName}의 첫 사진을\n올려 볼까요?` };
+  return { title: post.similarBy.length > 0 ? `${me} 닮은 ${post.petName}의\n사진이 올라왔어요` : `${post.petName}의 사진이\n올라왔어요`, post };
 }
 
 /** 좋아요나 저장을 켜고 끈 글. 이미 그 상태면 그대로 둔다. */

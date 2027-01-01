@@ -11,6 +11,7 @@ from sqlalchemy import (
     Select,
     Text,
     and_,
+    case,
     column,
     delete,
     exists,
@@ -69,7 +70,7 @@ def list_posts(
     viewer_id: UUID | None,
     pet: PetRead | None,
     who: Literal["all", "similar", "saved"],
-    sort: Literal["latest", "popular"],
+    sort: Literal["latest", "popular", "similar"],
     query: str,
     limit: int,
     offset: int,
@@ -97,6 +98,10 @@ def list_posts(
             .scalar_subquery()
         )
         posts = posts.order_by(likes.desc())
+    if sort == "similar" and pet is not None:
+        # 내 글은 비슷한 친구의 글이 아니라서 뒤에 둔다
+        similar = and_(_similar_to(pet), CommunityPost.user_id != viewer_id)
+        posts = posts.order_by(case((similar, 0), else_=1))
     posts = posts.order_by(newest.desc(), CommunityPost.id)
     return _page(db, posts, viewer_id, limit, offset, pet)
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
-from sqlalchemy import case, func
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -39,10 +39,14 @@ class PublicPlace(BaseModel):
 def refresh_places(db: Session, rows: list[PublicPlace]) -> None:
     if len({item.source_key for item in rows}) != len(rows):
         raise ValueError("한 파일에 중복된 source_key가 있습니다.")
+    skipped = []
     for item in sorted(rows, key=lambda row: row.source_key):
         values = item.model_dump(exclude_unset=True)
         stmt = insert(Place).values(**values)
         updates = {key: stmt.excluded[key] for key in values if key != "source_key"}
+        differs = or_(
+            *(Place.__table__.c[key].is_distinct_from(value) for key, value in updates.items())
+        )
         if "business_hours" in values:
             changed = Place.business_hours.is_distinct_from(stmt.excluded.business_hours)
             updates["verified_at"] = case((changed, None), else_=Place.verified_at)
@@ -51,11 +55,20 @@ def refresh_places(db: Session, rows: list[PublicPlace]) -> None:
             stmt.on_conflict_do_update(
                 index_elements=[Place.source_key],
                 set_={**updates, "updated_at": func.now()},
-                where=Place.is_demo.is_(False),
+                where=Place.is_demo.is_(False) & differs,
             ).returning(Place.id)
         )
         if result is None:
-            raise ValueError(f"가상 업체와 원본 키가 겹칩니다: {item.source_key}")
+            skipped.append(item.source_key)
+    # RETURNING에서 빠진 행 중 원본과 값이 같은 일반 업체는 정상이다.
+    if skipped:
+        collision = db.scalar(
+            select(Place.source_key)
+            .where(Place.source_key.in_(skipped), Place.is_demo.is_(True))
+            .limit(1)
+        )
+        if collision is not None:
+            raise ValueError(f"가상 업체와 원본 키가 겹칩니다: {collision}")
     db.expire_all()
 
 

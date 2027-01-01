@@ -142,21 +142,23 @@ test("만드는 방법이 바뀌었으면 전에 만든 3D를 보여주다가 �
   assert.equal(calls.filter((call) => call.startsWith("POST")).length, 2);
 });
 
-test("다 만들었거나 못 만들게 되면 한 번 알리고, 그만 기다리면 알리지 않는다", async () => {
+test("다 만들었거나 못 만들게 되면 까닭과 함께 한 번 알리고, 그만 기다리면 알리지 않는다", async () => {
   const warn = mock.method(console, "warn", () => {});
-  const failed = [[200, { status: "working" }], [200, { status: "failed", failureReason: "error" }]];
+  const failed = (failureReason) => [[200, { status: "working" }], [200, { status: "failed", failureReason }]];
   const done = [[200, { status: "working" }], [200, { status: "done" }]];
-  for (const [post, get] of [[202, done], [202, failed], [500, []]]) {
+  for (const [post, get, reason] of [
+    [202, done, null], [202, failed("error"), "error"], [202, failed("no_dog"), "no_dog"], [422, [], "bad_photo"], [500, [], "unavailable"],
+  ]) {
     changeDevice();
     account.customModelId = null;
     server.post = [post, { id: "abc" }];
     server.get = get;
-    let ends = 0;
-    watchCustomDog(dogOf(), () => {}, () => {}, () => ends++);
+    const ends = [];
+    watchCustomDog(dogOf(), () => {}, () => {}, (failure) => ends.push(failure));
     await settle();
-    if (post === 202) assert.equal(ends, 0);
+    if (post === 202) assert.deepEqual(ends, []);
     await pass(4);
-    assert.equal(ends, 1);
+    assert.deepEqual(ends, [reason]);
   }
   localStorage.removeItem("custom-dog:kong");
   server.post = [202, { id: "abc" }];
@@ -174,6 +176,42 @@ test("강아지가 안 보이는 사진은 다시 보내지 않는다", async ()
   watchCustomDog(dogOf(), () => {});
   await pass();
   assert.deepEqual(calls, []);
+});
+
+test("강아지가 안 보이는 사진은 다음에 열어도 까닭을 바로 알린다", async () => {
+  const photoKey = photoKeyOf(dogOf().images);
+  for (const [failureReason, expected] of [["bad_photo", "bad_photo"], [undefined, "no_dog"]]) { // 까닭 없이 저장한 적이 있다
+    localStorage.setItem("custom-dog:kong", JSON.stringify({ id: null, photoKey, failureReason }));
+    const ends = [];
+    watchCustomDog(dogOf(), () => {}, () => {}, (failure) => ends.push(failure));
+    await pass();
+    assert.deepEqual(ends, [expected]);
+  }
+});
+
+test("만들다 오류가 난 것은 화면을 다시 열면 실패라고만 하고, 다시 시도를 누르면 새로 맡긴다", async () => {
+  localStorage.setItem("custom-dog:kong", JSON.stringify({ id: "abc", photoKey: photoKeyOf(dogOf().images) }));
+  const failed = [200, { status: "failed", failureReason: "error" }];
+  server.get = [failed];
+  const ends = [];
+  const watch = (isRetry) => {
+    const ready = [];
+    watchCustomDog(dogOf(), (url) => ready.push(url), () => {}, (failure) => ends.push(failure), () => {}, isRetry);
+    return ready;
+  };
+  watch(false);
+  await pass(3);
+  assert.deepEqual([ends, posts()], [["error"], 0]);
+
+  server.get = [failed, [200, { status: "working" }], [200, { status: "done" }]];
+  const ready = watch(true);
+  await pass(3);
+  assert.deepEqual([ready, ends, posts()], [["/api/dog-maker/dogs/abc/"], ["error", null], 1]);
+
+  server.get = [failed]; // 다시 만들어도 실패하면 또 맡기지 않는다
+  watch(true);
+  await pass(5);
+  assert.deepEqual([ends, posts()], [["error", null, "error"], 2]);
 });
 
 test("서버가 꺼져 있으면 아무것도 알리지 않고, 다음에 다시 맡긴다", async () => {

@@ -173,7 +173,12 @@ def publish_search(
             {"name": card.name, "missing": missing_measurement(card)}
             for card in waiting[:MAX_CHECK_CARDS_PER_ITEM]
         ]
-    if scope.query and not candidates and not result.needs_check and not waiting:
+    if answer.minimum_base_price is not None and scope.budget is not None:
+        observation["budget_comparison"] = {
+            "minimum_base_price": answer.minimum_base_price,
+            "difference": answer.minimum_base_price - scope.budget,
+        }
+    elif scope.query and not candidates and not result.needs_check and not waiting:
         observation["keywords"] = scope.query
         observation["retry_hint"] = (
             "표기·동의어 변경은 keywords 전체 교체. query는 추가 필터입니다."

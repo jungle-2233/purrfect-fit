@@ -10,8 +10,8 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { addHashtags, ALL_POSTS, draftProblem, moveItem, petFacts, react, similarReason, suggestHashtags, activeConsult } = await import("./text.ts");
-const { askEveryVet, createPost, fetchMyPosts, fetchPosts, fetchTaggable, recognizeProduct, sendConsult } = await import("./api.ts");
+const { addHashtags, draftProblem, feedView, findLabel, findPath, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
+const { askEveryVet, createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable, recognizeProduct, sendConsult } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
 
@@ -32,11 +32,28 @@ test("모르는 견종과 몸무게는 뺀다", () => {
 });
 
 test("서버가 알려 준 비슷한 점을 말로 바꾼다", () => {
-  assert.equal(similarReason(dog, { similarBy: ["breed"] }), "콩이와 견종이 같아요");
-  assert.equal(similarReason(dog, { similarBy: ["weight"] }), "콩이와 몸무게가 비슷해요");
-  assert.equal(similarReason(dog, { similarBy: ["breed", "weight"] }), "콩이와 견종이 같고 몸무게도 비슷해요");
-  assert.equal(similarReason(dog, { similarBy: [] }), null);
-  assert.equal(similarReason(null, { similarBy: ["breed"] }), null);
+  const post = { breed: "maltese", weightKg: 4.6, similarBy: ["breed", "weight"] };
+  assert.deepEqual(similarReasons(dog, post), ["같은 말티즈", "0.3kg 차이"]);
+  assert.deepEqual(similarReasons(dog, { ...post, weightKg: 4.3, similarBy: ["weight"] }), ["몸무게가 같아요"]);
+  assert.deepEqual(similarReasons(dog, { ...post, similarBy: [] }), []);
+  assert.deepEqual(similarReasons(null, post), []);
+});
+
+test("말에서 찾을 것만 남겨 주소에 적는다", () => {
+  assert.deepEqual(["산책 옷 입은 사진 보여줘", "우비만 보여줘", "사진 보여줘"].map(findLabel), ["산책 옷", "우비", "사진 보여줘"]);
+  assert.equal(findPath([]), "/community");
+  assert.equal(findPath([], true), "/community?write=photo");
+  assert.deepEqual(new URL(findPath(["산책 옷", "a&b"], true), "http://a").searchParams.getAll("find"), ["산책 옷", "a&b"]);
+});
+
+test("같은 상품을 고른 친구, 닮은 친구, 첫 사진 차례로 소식을 말한다", () => {
+  const post = (petName, similarBy, ...ids) => ({ petName, similarBy, products: ids.map((productId) => ({ productId, name: "겨울 패딩" })) });
+  const friends = [post("보리", ["breed"]), post("구름", [], "a")];
+  const same = todayNews("콩이", friends, [{ productId: "a" }]);
+  assert.deepEqual([same.title, same.detail, same.post], ["구름이 콩이랑 같은\n상품을 골랐어요", "겨울 패딩", friends[1]]);
+  assert.equal(todayNews("콩이", friends, []).title, "콩이랑 닮은 보리의\n사진이 올라왔어요");
+  assert.equal(todayNews("콩이", [friends[1]], []).title, "구름의 사진이\n올라왔어요");
+  assert.equal(todayNews("콩이", [], []).post, undefined);
 });
 
 test("좋아요는 두 번 눌러도 한 번만 센다", () => {
@@ -84,13 +101,20 @@ test("사진 순서를 앞뒤로 옮긴다", () => {
   assert.deepEqual(moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
 });
 
+test("저장한 사진을 보다가 찾으면 모든 글에서 찾는다", () => {
+  const saved = { who: "saved", sort: "popular" };
+  assert.deepEqual(feedView(saved, "산책 옷"), { who: "all", sort: "popular", query: "산책 옷" });
+  assert.deepEqual(feedView(saved, ""), { ...saved, query: "" });
+  assert.equal(feedView({ who: "similar", sort: "latest" }, "산책 옷").who, "similar");
+});
+
 test("글은 50개씩 나눠 이어서 불러온다", async () => {
   const page = (count, hasMore) => ({ posts: Array(count).fill({ postId: "a" }), hasMore });
   const requests = serve(page(50, true), page(10, true));
-  const { items, hasMore } = await fetchPosts({ ...ALL_POSTS, query: "첫 산책" }, dog, 5, 60);
+  const { items, hasMore } = await fetchPosts({ who: "similar", sort: "popular", query: "첫 산책" }, dog, 5, 60);
   assert.deepEqual([items.length, hasMore], [60, true]);
   const [first, second] = requests.map(({ url }) => Object.fromEntries(new URL(url, "http://localhost").searchParams));
-  assert.deepEqual(first, { who: "all", sort: "latest", query: "첫 산책", petId: "p1", offset: "5", limit: "50" });
+  assert.deepEqual(first, { who: "similar", sort: "popular", query: "첫 산책", petId: "p1", offset: "5", limit: "50" });
   assert.deepEqual([second.offset, second.limit], ["55", "10"]);
 
   serve(page(50, true), page(0, true)); // 그사이 글이 지워져도 끝없이 부르지 않는다
@@ -116,4 +140,9 @@ test("AI가 찾은 주문 상품을 내 배송 완료 상품에서 고른다", a
   assert.deepEqual(await recognizeProduct("data:image/jpeg;base64,"), bought[1]);
   serve({ orderItemId: null });
   assert.equal(await recognizeProduct("data:image/jpeg;base64,"), null);
+});
+
+test("이미 사진을 올린 상품을 가려낸다", async () => {
+  serve([{ productId: "a", status: "delivered" }, { productId: "b", status: "delivered" }], { posts: [{ products: [{ productId: "a" }] }], hasMore: false });
+  assert.deepEqual((await fetchMyShelf()).map(({ isPosted }) => isPosted), [true, false]);
 });
