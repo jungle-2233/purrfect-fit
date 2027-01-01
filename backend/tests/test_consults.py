@@ -181,6 +181,8 @@ def test_asking_rejects_wrong_question(client, pet, question):
         ("모르고 먹인 게 초콜릿이에요", True),
         ("양파를 먹어 버렸어요", True),
         ("양파를 먹어버렸어요", True),
+        ("포도를\n먹었어요", True),
+        ("헛구역질을\n계속해요", True),
         ("포도 먹여도 돼요?", False),
         ("커피를 마셨어요", True),
         ("닭 뼈를 삼켰어요", True),

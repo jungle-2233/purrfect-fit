@@ -76,6 +76,19 @@ def test_says_unknown_without_official_source(ask, add_source, topic):
     assert (consult["aiAnswer"], consult["aiSources"]) == (answers.UNKNOWN_ANSWER, [])
 
 
+@pytest.mark.parametrize(
+    ("question", "urgent"),
+    [
+        ("포도를 먹였어요", True),
+        ("양파를 먹어 버렸어요", True),
+        ("포도를\n먹었어요", True),
+        ("포도 먹여도 돼요?", False),
+    ],
+)
+def test_finds_eaten_poison_without_ai(ask, question, urgent):
+    assert ask(question, topic=None).json()["isUrgent"] is urgent
+
+
 def test_urgent_question_shows_only_the_hospital(ask, add_source):
     add_source("자료")
     consult = ask("토하고 경련을 해요").json()
