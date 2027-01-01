@@ -17,6 +17,12 @@ interface KakaoMap {
 export interface MapSdk {
   services: {
     Status: { OK: "OK"; ZERO_RESULT: "ZERO_RESULT"; ERROR: "ERROR" };
+    Places: new () => {
+      keywordSearch(
+        query: string,
+        callback: (results: { x: string; y: string; place_name: string; address_name: string; category_group_code: string }[], status: string) => void,
+      ): void;
+    };
     Geocoder: new () => {
       addressSearch(
         address: string,
