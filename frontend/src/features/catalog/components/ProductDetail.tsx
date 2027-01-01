@@ -7,7 +7,6 @@ import { ApiError } from "@/lib/apiClient";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
 import type { Recommendation } from "@/entities/product/recommendation";
 import { isEdible } from "../petFit";
-import { reviewSummary } from "../productInfo";
 import { AskPetLabel } from "./AskPetLabel";
 import { ClothesDetail, type ClothesStageType } from "./ClothesDetail";
 import { CategoryNav } from "./CategoryNav";
@@ -33,7 +32,6 @@ export async function ProductDetail({ productId, recommendation, ClothesStage }:
   if (detail.category === "clothes") {
     return <ClothesDetail detail={detail} item={item} related={related} recommendation={recommendation} Stage={ClothesStage} />;
   }
-  const review = reviewSummary(productId);
   const edible = isEdible(item);
   const recommendedFoodPetId = edible ? recommendation?.petId : undefined;
   const fitCards = <PetFitCards item={item} recommendedPetId={recommendedFoodPetId} />;
@@ -58,10 +56,7 @@ export async function ProductDetail({ productId, recommendation, ClothesStage }:
             <p className="text-sm font-bold text-safe">{item.category} · {item.brand}</p>
             <h1 className="mt-2 text-3xl font-black lg:text-4xl">{item.name}</h1>
             <p className="mt-3 border-b border-surface-border pb-5 text-2xl font-bold">{item.price}</p>
-            <div className="mt-5 space-y-3">
-              <p className="text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
-              {review && <p>예시 후기 요약 · {review}</p>}
-            </div>
+            <p className="mt-5 text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
             {recommendation && !edible && (recommendation.sizeId || recommendation.needsCheck) ? (
               <RecommendedProductOptions item={item} {...recommendation}>
                 {fitCards}
