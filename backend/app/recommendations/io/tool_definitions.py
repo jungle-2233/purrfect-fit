@@ -49,6 +49,8 @@ class ShoppingTools:
         key, search = search_target(turn, request)
         turn.detail_ids.clear()
         observation = await self.search_one(turn, search, request)
+        if request.purchase == "history":
+            return observation
         if key:
             turn.items[key] = search
             turn.search.answer = search.answer  # 상세 조회 대상은 직전 조회 기준이다.

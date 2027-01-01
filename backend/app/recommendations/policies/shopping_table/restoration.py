@@ -1,6 +1,7 @@
 """사용자가 선택한 행을 복원하고 현재 판정에 따라 표시·선택 가능 범위를 정한다."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -106,7 +107,8 @@ def restore_table(
         exclusions = list(dict.fromkeys([*scope.excluded_ingredients, *limits]))
         effective = scope.model_copy(update={"excluded_ingredients": exclusions})
         result = evaluate(
-            context, effective, candidate_ids=set(journey.candidates[key]),
+            replace(context, selected_ids=frozenset(journey.selected.get(key, []))),
+            effective, candidate_ids=set(journey.candidates[key]),
         )
         by_id = {p.product_id: p for p in [
             *result.recommended, *result.needs_check, *result.excluded,

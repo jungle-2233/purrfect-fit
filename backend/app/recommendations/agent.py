@@ -27,7 +27,11 @@ from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
 from app.products.schemas import ProductDetail
 from app.products.service import get_product
-from app.recommendations.basket import WearEvidence, candidate_sizes, personal_evidence
+from app.recommendations.basket import (
+    WearEvidence,
+    candidate_sizes,
+    wear_evidence_for_sizes,
+)
 from app.recommendations.io.chat_store import (
     Chat,
     journey_metadata,
@@ -54,7 +58,7 @@ from app.recommendations.io.presentation import (
 from app.recommendations.io.product_evidence import (
     _fit_summaries,
     _review_excerpts,
-    _search_evidence,
+    attach_search_evidence,
 )
 from app.recommendations.io.search_result import publish_search, publish_table_preview
 from app.recommendations.io.structured_response import MAX_TURN_TOOLS, ShoppingAnswer
@@ -70,10 +74,7 @@ from app.recommendations.policies.product_suitability import (
     clothing_dislike_codes,
     evaluate_shopping_turn,
 )
-from app.recommendations.policies.recommendation_selection.candidates import (
-    MAX_DETAILED_CANDIDATES,
-    MAX_VISIBLE_EXCLUSIONS,
-)
+from app.recommendations.policies.purchases import purchase_guidance
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
@@ -219,23 +220,16 @@ def _read_shopping_result(
         db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
         chest_cm=context.chest_cm, previous_chest_cm=context.previous_chest_cm,
         session_pet=context.session_pet, candidate_ids=candidate_ids,
+        order_lookup=context.orders, selected_ids=context.selected_ids,
     )
 
 
-def _read_wear_evidence(
-    context: TurnContext, sizes: dict[UUID, UUID], *, db: Session | None = None,
-) -> WearEvidence:
+def _read_table_experiences(context: TurnContext, table: list[ShoppingRow]) -> WearEvidence:
+    sizes = candidate_sizes(card for row in table for card in visible_table_cards(row))
     if not sizes:
         return {}
-
-    try:
-        with nullcontext(db) if db is not None else Session(engine) as session:
-            rows = personal_evidence(session, context.user_id, context.pet_id, sizes)
-    except SQLAlchemyError as error:
-        logger.warning("personal_evidence unavailable: %s", type(error).__name__)
-        return {pid: {"error": "개인 후기 조회 실패"} for pid in sizes}
-
-    return {pid: rows.get(pid, []) for pid in sizes}
+    with Session(engine) as db:
+        return wear_evidence_for_sizes(db, context.user_id, context.pet_id, sizes)
 
 
 async def _evaluate_search(
@@ -245,15 +239,7 @@ async def _evaluate_search(
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
             answer, visible = prepare_search_result(context, scope, result)
-            sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
-            ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
-            if (ids or sizes) and check_deadline:
-                check_deadline()
-
-            if ids:
-                answer.evidence = _search_evidence(db, context, ids, ids & sizes.keys())
-            # 선택적 조회 실패로 세션을 더 쓸 수 없더라도 앞선 판정은 전달한다.
-            answer.experiences = _read_wear_evidence(context, sizes, db=db)
+            attach_search_evidence(db, context, answer, visible, check_deadline=check_deadline)
             return answer
 
     return await to_thread(evaluate_and_load)
@@ -355,6 +341,19 @@ async def _observe_search(
 
 async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchRequest) -> dict:
     previous = search.state
+    if request.purchase == "history":
+        # 명시한 과거 품목에는 직전 쇼핑의 검색어·예산을 합치지 않는다.
+        if request.keywords or request.query or request.category:
+            previous = SearchState()
+        try:
+            state = prepare_search(turn.context, request, previous)
+            if state.unresolved_constraint or not state.scope:
+                return {"error": state.unresolved_constraint or "주문한 품목을 알려 주세요."}
+            history = exploration_scope(state.scope, request, turn.context.categories)
+        except SearchArgumentError as error:
+            raise ModelRetry(str(error)) from error
+        return await to_thread(_read_previous_orders, turn.context, history)
+
     if search.answer and (previous.scope or previous.unresolved_constraint):
         if not search.answer.result or not previous.scope:
             return {"error": search.answer.reply}
@@ -392,6 +391,13 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
     if not turn.stock and request.target == NEW_ITEM_TARGET:
         search.state.scope.item_label = scope.query or plan.exploration_query or None
     return await _observe_search(turn, search, plan)
+
+
+def _read_previous_orders(context: TurnContext, scope: SearchScope) -> dict:
+    with Session(engine) as db:
+        orders = context.orders.related(db, context.user_id, scope, frozenset())
+        pet = context.session_pet or get_pet(db, context.user_id, context.pet_id)
+        return {"purchase_history": purchase_guidance(db, orders, scope, [], pet)}
 
 
 tools = ShoppingTools(
@@ -579,8 +585,7 @@ async def _run_shopper(
     chat: Chat, turn: ShoppingTurn,
     table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
 ) -> tuple[ShoppingAnswer, Conversation | None]:
-    sizes = candidate_sizes(card for row in table for card in visible_table_cards(row))
-    experiences = await to_thread(_read_wear_evidence, turn.context, sizes) if sizes else {}
+    experiences = await to_thread(_read_table_experiences, turn.context, table) if table else {}
     prompt = _turn_prompt(
         turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,

@@ -13,10 +13,8 @@ from app.recommendations.policies.pet_changes.instructions import (
     MEASUREMENT_ACTIONS,
 )
 from app.recommendations.policies.product_suitability import SUITABILITY_GUIDANCE
-from app.recommendations.policies.recommendation_selection.instructions import (
-    SELECTION_ACTIONS,
-    SELECTION_GUIDANCE,
-)
+from app.recommendations.policies.purchases.instructions import PURCHASE_GUIDANCE
+from app.recommendations.policies.recommendation_selection.instructions import SELECTION_GUIDANCE
 from app.recommendations.policies.search_conditions.instructions import (
     BUDGET_ACTIONS,
     RESULT_ACTIONS,
@@ -100,10 +98,9 @@ def shopping_capabilities(tools: ShoppingTools) -> list[Capability[ShoppingTurn]
         Capability(id="budget", instructions=BUDGET_ACTIONS),
         product_details(tools),
         Capability(id="product_suitability", instructions=SUITABILITY_GUIDANCE),
+        Capability(id="purchase_history", instructions=PURCHASE_GUIDANCE),
         Capability(id="wear_experience", instructions=EXPERIENCE_GUIDANCE),
         Capability(id="shopping_table", instructions=TABLE_GUIDANCE),
-        Capability(
-            id="recommendation_selection", instructions=[SELECTION_GUIDANCE, SELECTION_ACTIONS],
-        ),
+        Capability(id="recommendation_selection", instructions=SELECTION_GUIDANCE),
         Capability(id="stock", instructions=[STOCK_GUARD, stock_instructions]),
     ]

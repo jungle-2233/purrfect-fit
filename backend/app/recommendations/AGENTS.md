@@ -8,6 +8,7 @@
 - **Working Table**은 대화 중 탐색하고 직접 선택하는 목록이다. 서버가 품목별 검색 조건과 후보 ID, 사용자 선택을 `ShoppingTable`에 남기고 복원할 때 다시 판정한다. 장바구니 반영이나 교체 승인과는 별개다.
 - **상품 판정**은 서버가 현재 조건과 상품 정보를 대조한 결과다. `bucket`의 `recommended`는 추천 가능, `needs_check`는 추가 확인 필요, `excluded`는 제외를 뜻한다. 추천 가능하다는 사실만으로 LLM이 권했다거나 사용자가 골랐다고 해석하지 않는다.
 - **대화 추천**은 LLM이 이번 턴에 공개된 후보 중 특별히 권한 상품이다. 서버가 `ShoppingAnswer.product_ids` 또는 `item_picks`를 검증해 일반 쇼핑의 `result.recommended`에 담는다. 추천을 보류하면 비워 둔다.
+- **검색 도구의 `recommended`**는 이번 조회에서 모델에 공개한 적합 후보이고, `available_ids`는 이번 턴에 구매를 권할 수 있는 ID다. 재사용 확인 중이거나 재사용에 동의한 품목은 `recommended`를 유지하고 `available_ids`만 비운다. 이유는 `purchase_history`의 `ask_reuse`와 `reuse_confirmed`로 구분한다.
 - **사용자 선택**은 사용자가 직접 고르고 서버가 현재 행에서 다시 검증한 `ShoppingRow.selected_ids`다. 미리 입혀 본 `preview`와 구분한다.
 
 LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 품목별로 표에 남긴다. 목록 구성을 위해 LLM에 재선별을 요구하지 않는다. 단일·다품목 모두 질문이나 추천 보류로 유효한 후보를 지우지 않는다. 예를 들어 ‘발 세척컵’ 검색에 교체용 솔도 포함되면 사용자는 솔도 선택할 수 있다. 검색 범위가 잘못됐다면 검색 조건과 판정을 점검한다.
@@ -25,6 +26,7 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 
 - **쇼핑 대화** — `agent.py`의 `run_shopping_turn()`이 대화를 복원하고, 요청을 처리한 뒤 결과를 저장한다. 한 턴의 작업 상태는 `turn_state.py`의 `ShoppingTurn`에 모인다.
   - `policies/pet_changes/`는 반려견 변화, `policies/search_conditions/`는 품목별 검색 조건을 다룬다.
+  - `policies/purchases/`는 보호자 주문 조회와 같은 상품의 재추천 자격, 이전 주문 옵션의 재사용 질문을 담당한다. `OrderLookup`은 한 요청 동안 주문 사실만 재사용한다. 현재 치수 판정과 주문을 특정 반려견의 착용 경험으로 연결하지 않는다.
   - `policies/recommendation_selection/`은 후보 공개와 최종 선택 검증, `policies/shopping_table/`은 품목별 선택과 복원, `policies/stock_replacement/`는 품절 대안과 승인을 맡는다.
   - `io/model_input/`은 공통 지침과 기능별 지침·상태·도구 등록, `io/structured_response.py`는 모델 출력 형식, `io/presentation.py`는 사용자에게 보여줄 답변, `io/chat_store.py`는 대화 저장과 조회를 담당한다.
 - **대화 밖 추천** — `first_screen.py`는 펫 에이전트 첫 화면, `service.py`는 홈·목록 추천과 상품 재평가의 진입점이다.
@@ -46,6 +48,16 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 - **기존 표현으로 충분한지 먼저 본다.** 예를 들어 예산 변경의 의미를 명확히 하려면 `BUDGET_ACTIONS`를, 예산이 상품을 거르는 방식을 바꾸려면 해당 판정 코드를 살핀다. 독립된 지침·상태·도구가 필요할 때 `shopping_capabilities()`를 확장한다. 서비스와 평가는 `build_shopper()`를 공유한다.
 - **호출부에서 결정과 결과가 읽히게 쓴다.** 공통 실행부가 개별 정책의 내부 상태를 해석한다면 책임이 어디에 있는지 다시 본다. 실제로 같은 규칙을 공유하는 경로가 있을 때 공통화하고, 예상만으로 새 계층이나 도구를 만들지 않는다.
 
+### 모델 지침과 도구·응답 계약을 나누는 기준
+
+모델이 잘못 답하면 지침을 추가하기 전에 실제 도구 입력·반환값·최종 응답을 대조해 처음 어긋난 지점을 찾는다. 같은 규칙을 여러 곳에 반복하면 필드가 바뀔 때 설명과 동작이 달라질 수 있다.
+
+- **기능별 Instructions**에는 언제, 왜 어떤 행동을 선택하는지 적는다. 예: 이전 구매품을 다시 쓸 수 있다면 새 구매를 권하기 전에 사용 여부를 묻는다.
+- **도구 입력 스키마**에는 인자의 의미, 허용값, 단위와 생략 조건을 적는다. 예: `SearchRequest.purchase`에서 추가·교체 구매를 어떤 값으로 전달하는지 설명한다.
+- **도구 반환값**에는 서버가 확인한 사실과 판단 결과를 구분해 담는다. 예: `publish_search()`에서 적합 후보는 `recommended`, 구매를 권할 수 있는 범위는 `available_ids`, 재사용 확인 사유는 `purchase_history`로 전달한다.
+- **최종 응답 스키마**에는 결과를 어느 필드에 어떻게 담는지 적는다. 예: `ShoppingAnswer.product_ids`, `ShoppingAnswer.item_picks`, `ItemPicks.product_ids`의 설명에 단일·다품목별 선택 범위와 빈 목록 처리 기준을 둔다.
+- **서버 검증**은 모델이 설명을 따르지 않아도 동작해야 한다. 예: `validate_selection()`에서 이번 턴의 품목별 허용 범위를 벗어난 선택을 거절한다.
+
 ### 쇼핑 지침의 위치
 
 - `io/model_input/instructions.py`의 `SHOPPING_POLICY`는 역할·안전·공통 판단 순서, `REPLY_STYLE`은 말투, `CARD_GUIDANCE`는 답변 배치와 카드 중복 방지를 맡는다. `io/model_input/tools.py`의 `TURN_ACTIONS`는 도구 간 호출 순서와 공통 응답 규칙을 맡는다.
@@ -61,6 +73,7 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 모델에 전달하는 `profile`은 현재 유효한 값, `previous_changes`는 턴 시작 전 이력, `message`는 이번 발화다. 이력을 새 변화로 기록하거나 사용자 데이터를 모델 지침에 섞지 않는다.
 
 - **현재 판정과 이력:** 같은 변화는 적용 직후와 대화 복원 후에 같은 기준으로 판정한다. 예를 들어 재측정 여부는 `required_measurements()`의 결과인 `TurnContext.remeasure`를 따른다. 필요한 치수가 없으면 질문 여부와 관계없이 해당 의류를 확인 필요로 남긴다.
+- **구매와 착용:** `RepurchasePolicy.evaluate()`는 개별 상품을, `purchase_guidance()`는 판매 후보가 없는 경우까지 포함해 품목을 판단한다. `hold_recommendation()`이 참이면 `ItemSearch.candidates`만 비우고 표의 비교 후보를 유지한다. 개인 후기는 공개 후보를 정한 뒤 `basket.py`에서 보호자·반려견·구매 옵션과 사이즈를 대조한다. 주문과 후기의 조회 실패를 빈 목록으로 해석하지 않는다.
 - **조건과 승인:** 대화에 반영한 변화와 프로필 저장을 구분한다. 알레르기 정정만으로 기존 제한을 풀지 않으며, 해제 승인 뒤에도 `independent_of_allergy`로 지정한 구매 제외는 유지한다. 권한·대상·가격·재고와 승인 유효성은 실행 시 서버가 확인한다.
 - **저장과 복원:** 기존 세션을 계속 읽을 수 있어야 한다. `io/chat_store.py`의 `revision` 충돌 검사를 유지해 늦게 도착한 응답이 사용자의 직접 선택을 덮거나 유효하지 않은 승인을 남기지 않게 한다.
 

@@ -155,7 +155,7 @@ def _evaluate_single_product(
         conflict_reasons.append(size.reason)
         exclusion_rank = max(exclusion_rank, 3)
 
-    if purchase.is_purchased and not purchase.is_consumable:
+    if purchase.excludes_repeat:
         conflict_reasons.append(purchase.label or "보유 중인 상품")
         exclusion_rank = max(exclusion_rank, 2)
 

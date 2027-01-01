@@ -39,12 +39,15 @@ class ReplyItem(BaseModel):
         return _LINE_LABELS[self.kind], name, " ".join(self.note.split())
 
 
+_PICK_IDS = "이번 턴 이 품목의 최신 available_ids에서 권한 ID만 추천 순서대로 중복 없이 담는다."
+
+
 class ItemPicks(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item_key: str = Field(description="이번 search_products가 돌려준 item_key.")
     product_ids: list[UUID] = Field(
         min_length=1, max_length=MAX_ITEM_PICKS,
-        description="이 품목 자체에 맞는 상품만 이 품목의 available_ids에서 고른다.",
+        description=_PICK_IDS,
     )
 
 
@@ -53,7 +56,7 @@ class ShoppingAnswer(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["ask", "reply", "results"] = Field(
-        description="상품 결과는 results(질문 포함), 결과 없이 질문은 ask, 설명만 하면 reply.",
+        description="구매 권유나 상품 결과는 results(질문 포함), 질문만 ask, 설명만 reply.",
     )
     panel_target: str | None = Field(
         default=None,
@@ -73,7 +76,7 @@ class ShoppingAnswer(BaseModel):
     )
     headline: str = Field(
         default="",
-        description="결론 또는 일반 질문 한 문장.",
+        description="결론 또는 일반 질문 한 문장. 구매를 권하면 무엇을 고를지 직접 말한다.",
     )
     reply: str = Field(
         default="", max_length=500,
@@ -85,11 +88,17 @@ class ShoppingAnswer(BaseModel):
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
-        description=f"한 품목만 조회했을 때 최대 {MAX_ITEM_PICKS}개. 여러 품목이면 비운다.",
+        description=(
+            f"한 품목만 조회하고 구매를 권할 때 최대 {MAX_ITEM_PICKS}개. {_PICK_IDS} "
+            "여러 품목이거나 권할 상품이 없으면 []."
+        ),
     )
     item_picks: list[ItemPicks] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS,
-        description="여러 품목을 조회했을 때 상품 추천을 품목별로 지정한다. 품목당 한 항목.",
+        description=(
+            "여러 품목을 조회하면 구매를 권한 품목당 한 항목. available_ids가 빈 품목은 생략한다. "
+            "단일 품목이거나 권할 상품이 없으면 []."
+        ),
     )
     check_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,

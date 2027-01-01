@@ -10,6 +10,7 @@ from app.codes.models import CommonCode
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
 from app.recommendations.policies.candidate_retrieval import find_candidates
+from app.recommendations.policies.purchases import OrderLookup, RepurchasePolicy, purchase_guidance
 from app.recommendations.policies.requirement_evaluation import evaluate_requirements
 from app.recommendations.policies.search_conditions.scope import SearchScope
 from app.recommendations.ports import (
@@ -66,6 +67,8 @@ def evaluate_shopping_turn(
     candidate_ids: set[UUID] | None = None,
     additional_ids: set[UUID] | None = None,
     session_pet: PetRead | None = None,
+    order_lookup: OrderLookup | None = None,
+    selected_ids: frozenset[UUID] = frozenset(),
 ) -> RecommendationResultView:
     if check_deadline:
         check_deadline()
@@ -79,11 +82,22 @@ def evaluate_shopping_turn(
         db, scope, allowed_ids=candidate_ids, additional_ids=additional_ids,
     )
     matching_ids = candidates.ids
+    lookup = order_lookup or OrderLookup()
+    ids = frozenset(matching_ids)
+    orders = (lookup.for_candidates(db, user_id, ids) if candidate_ids is not None
+              else lookup.related(db, user_id, scope, ids))
+
+    def with_history(result: RecommendationResultView) -> RecommendationResultView:
+        if candidate_ids is None:
+            result._purchase_history = purchase_guidance(db, orders, scope, products, pet)
+        return result
+
+    products = []
     if not matching_ids:
-        return RecommendationResultView(
+        return with_history(RecommendationResultView(
             pet_id=pet_id,
             blocked_by_reason="검색어와 조건을 함께 만족하는 상품을 찾지 못했어요.",
-        )
+        ))
 
     if check_deadline:
         check_deadline()
@@ -92,17 +106,22 @@ def evaluate_shopping_turn(
         products, scope, load_aliases=lambda: load_alias_map(db), check_deadline=check_deadline,
     )
     if requirements.blocked_by_reason:
-        return RecommendationResultView(
+        return with_history(RecommendationResultView(
             pet_id=pet_id, blocked_by_reason=requirements.blocked_by_reason,
-        )
+        ))
 
+    repeats = RepurchasePolicy(
+        frozenset(o.product_id for o in orders or ()), scope.purchase, selected_ids, orders is None,
+    )
     result = _evaluate_pet_suitability(
         requirements.products, pet, scope,
-        ports=build_shopping_ports(db, previous_chest_cm=previous_chest_cm),
+        ports=build_shopping_ports(
+            db, previous_chest_cm=previous_chest_cm, read_purchase=repeats.evaluate,
+        ),
         check_deadline=check_deadline,
     )
     candidates.apply_search_order(result, scope)
-    return result
+    return with_history(result)
 
 
 def _evaluate_pet_suitability(

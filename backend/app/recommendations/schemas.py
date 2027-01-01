@@ -1,7 +1,14 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field, StringConstraints, computed_field, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    PrivateAttr,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
 from app.core.schemas import ApiModel
 from app.size_verdicts.schemas import ProductSizeVerdict
@@ -121,6 +128,7 @@ class EvaluatedProductView(ShoppingProduct):
 
 
 class RecommendationResultView(ApiModel):
+    _purchase_history: dict = PrivateAttr(default_factory=dict)
     pet_id: UUID | None = None
     include_ambiguous: bool = False
     recommended: list[EvaluatedProductView] = Field(default_factory=list)

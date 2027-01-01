@@ -75,6 +75,11 @@ class PurchaseResult:
     is_purchased: bool
     is_consumable: bool
     label: str | None = None
+    allow_repeat: bool = False
+
+    @property
+    def excludes_repeat(self) -> bool:
+        return self.is_purchased and not (self.is_consumable or self.allow_repeat)
 
 
 @dataclass(frozen=True)
@@ -361,8 +366,11 @@ def load_visible_products(
     return records
 
 
-def build_shopping_ports(db: Session, *, previous_chest_cm: float | None = None) -> DomainPorts:
-    """대화에서는 구매 이력과 후기 순위를 적용하지 않고 현재 옵션을 재확인한다."""
+def build_shopping_ports(
+    db: Session, *, previous_chest_cm: float | None = None,
+    read_purchase: Callable[[ProductRecord], PurchaseResult] | None = None,
+) -> DomainPorts:
+    """일반 대화는 품목별 재추천 정책을 주입한다. 품절 대체는 기존 판정을 유지한다."""
     aliases: dict[str, str] | None = None
 
     def get_aliases() -> dict[str, str]:
@@ -380,9 +388,9 @@ def build_shopping_ports(db: Session, *, previous_chest_cm: float | None = None)
             record, pet, extra, get_aliases,
         ),
         read_reviews=lambda record, pet: ReviewResult(0, 0, None, None, True),
-        read_purchase=lambda record: PurchaseResult(
+        read_purchase=read_purchase or (lambda record: PurchaseResult(
             is_purchased=False, is_consumable=record.detail.category in CONSUMABLE_CATEGORIES,
-        ),
+        )),
     )
 
 
