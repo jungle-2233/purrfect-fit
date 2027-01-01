@@ -48,7 +48,8 @@ function InfoForm({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!form.name.trim()) return setError("가게 이름을 적어 주세요.");
-    if (form.categories.length === 0) return setError("업종을 하나 이상 골라 주세요.");
+    // 전에 둘 다 고른 가게는 하나를 골라야 저장된다
+    if (form.categories.length !== 1) return setError("업종을 하나만 골라 주세요.");
     const capacity = form.groomingCapacity.trim();
     if (isSalon && capacity && !/^[1-9]\d{0,2}$/.test(capacity)) {
       return setError("동시에 받는 마릿수는 1 이상의 숫자로 적어 주세요.");

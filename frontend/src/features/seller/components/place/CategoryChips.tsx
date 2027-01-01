@@ -11,20 +11,13 @@ type Props = { value: ServiceType[]; onChange: (value: ServiceType[]) => void };
 export function CategoryChips({ value, onChange }: Props) {
   return (
     <fieldset>
-      <legend className="mb-1.5 text-xs text-(--sub)">업종 (둘 다 고를 수 있어요)</legend>
+      <legend className="mb-1.5 text-xs text-(--sub)">업종 (하나만 고를 수 있어요)</legend>
       <div className="flex gap-2">
-        {CATEGORIES.map((category) => {
-          const isOn = value.includes(category.value);
-          return (
-            <Chip
-              key={category.value}
-              isOn={isOn}
-              onClick={() => onChange(isOn ? value.filter((one) => one !== category.value) : [...value, category.value])}
-            >
-              {category.label}
-            </Chip>
-          );
-        })}
+        {CATEGORIES.map((category) => (
+          <Chip key={category.value} isOn={value.includes(category.value)} onClick={() => onChange([category.value])}>
+            {category.label}
+          </Chip>
+        ))}
       </div>
     </fieldset>
   );

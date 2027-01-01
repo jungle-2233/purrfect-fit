@@ -10,6 +10,7 @@ import type { SellerPlace } from "../../placeTypes";
 import { SellerFrame } from "../SellerFrame";
 import { SellerStatusBadge } from "../SellerStatusBadge";
 import { plainButton, primaryButton } from "./fields";
+import { HomeReservations } from "./HomeReservations";
 import { usePlace } from "./PlaceContext";
 import { useSave } from "./useSave";
 
@@ -62,6 +63,7 @@ export function PlaceHome({ place }: { place: SellerPlace }) {
           </Card>
         </div>
       )}
+      <HomeReservations isOpen={place.isActive} />
       <ul className="grid gap-3">
         {todos.map((todo) => {
           const isDone = todo.missing.length === 0;
