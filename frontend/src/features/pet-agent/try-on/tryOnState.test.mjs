@@ -3,10 +3,15 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
+const src = new URL("../../../", import.meta.url);
 registerHooks({
-  resolve: (name, context, next) => next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context),
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL(`${name.slice(2)}.ts`, src).href, context);
+    return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
+  },
 });
-const { firstSize, NOTHING_WORN, tryOnReducer, wearingOf } = await import("./tryOnState.ts");
+const { firstSize } = await import("../../../components/dog-3d/firstSize.ts");
+const { NOTHING_WORN, tryOnReducer, wearingOf } = await import("./tryOnState.ts");
 
 const itemOf = (...labels) => ({ sizes: labels.map((sizeLabel) => ({ sizeLabel })) });
 const clothes = ["빨강", "파랑"].map((color) => ({ item: itemOf("S", "M", "L"), color }));

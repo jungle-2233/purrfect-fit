@@ -25,7 +25,7 @@ from app.auth.dependencies import (
 from app.auth.security import AccessTokenClaims
 from app.core.db import engine
 from app.walks.play import Director, Play
-from app.walks.schemas import LiveInput, Say, Step, Throw, Tug
+from app.walks.schemas import LiveInput, Say, Step, Throw, Tug, Wear
 from app.walks.service import Seat, find_seat
 
 # 화면이 다시 연결할지 정할 때 보는 닫는 번호
@@ -40,7 +40,7 @@ MAX_CHARS = 1000
 PLAY_EVERY = 0.5  # 강아지끼리 놀게 할지 살피는 간격(초)
 
 router = APIRouter(prefix="/walks", tags=["walks"])
-_incoming: TypeAdapter[Step | Say | Throw | Tug] = TypeAdapter(LiveInput)
+_incoming: TypeAdapter[Step | Say | Wear | Throw | Tug] = TypeAdapter(LiveInput)
 
 
 @dataclass
@@ -74,10 +74,12 @@ class Visitor:
 
     seat: Seat
     step: dict[str, Any] | None = None  # 마지막으로 알려 준 자리
+    outfit: dict[str, Any] | None = None  # 입고 있는 옷. 저장하지 않는다
     # 보낼 말. 숫자는 그 번호로 연결을 닫으라는 뜻이다
     outbox: asyncio.Queue[dict[str, Any] | int] = field(default_factory=asyncio.Queue)
     moves: Allowance = field(default_factory=lambda: Allowance(per_second=15, burst=30))
     words: Allowance = field(default_factory=lambda: Allowance(per_second=0.7, burst=5))
+    changes: Allowance = field(default_factory=lambda: Allowance(per_second=0.5, burst=10))
     toys: Allowance = field(default_factory=lambda: Allowance(per_second=0.5, burst=3))
 
     def tell(self, message: dict[str, Any] | int) -> None:
@@ -105,7 +107,7 @@ class Room:
                 "type": "here",
                 "me": str(me),
                 "members": [
-                    {"memberId": str(member_id), "step": other.step}
+                    {"memberId": str(member_id), "step": other.step, "outfit": other.outfit}
                     for member_id, other in self.visitors.items()
                 ],
                 "plays": self.director.running(monotonic()),
@@ -233,7 +235,7 @@ async def _listen(
                 _pass_on(room, visitor, said)
 
 
-async def _hear(socket: WebSocket, visitor: Visitor) -> Step | Say | Throw | Tug:
+async def _hear(socket: WebSocket, visitor: Visitor) -> Step | Say | Wear | Throw | Tug:
     """전해도 되는 말이 올 때까지 기다린다."""
     while True:
         text = await socket.receive_text()
@@ -246,6 +248,9 @@ async def _hear(socket: WebSocket, visitor: Visitor) -> Step | Say | Throw | Tug
         if isinstance(said, Step):
             if visitor.moves.take():
                 return said
+        elif isinstance(said, Wear):
+            if visitor.changes.take():
+                return said
         elif isinstance(said, Throw | Tug):
             if visitor.toys.take():
                 return said
@@ -255,8 +260,12 @@ async def _hear(socket: WebSocket, visitor: Visitor) -> Step | Say | Throw | Tug
             visitor.tell({"type": "refused", "reason": "too_fast"})
 
 
-def _pass_on(room: Room, visitor: Visitor, said: Step | Say | Throw | Tug) -> None:
+def _pass_on(room: Room, visitor: Visitor, said: Step | Say | Wear | Throw | Tug) -> None:
     me = visitor.seat.member_id
+    if isinstance(said, Wear):
+        visitor.outfit = said.outfit and said.outfit.model_dump(mode="json", by_alias=True)
+        room.tell_others(me, {"type": "wore", "memberId": str(me), "outfit": visitor.outfit})
+        return
     if isinstance(said, Step):
         # 처음 알린 자리면 화면들도 그 강아지가 하던 놀이를 멈춘다
         said.auto = said.auto and me in room.director.online
@@ -265,6 +274,9 @@ def _pass_on(room: Room, visitor: Visitor, said: Step | Say | Throw | Tug) -> No
         room.tell_others(me, {"type": "move", "memberId": str(me), **visitor.step})
         return
     if isinstance(said, Throw | Tug):
+        if me not in room.director.online:  # 막 들어와서 강아지가 어디 있는지 아직 모른다
+            visitor.tell({"type": "refused", "reason": "no_spot"})
+            return
         now = monotonic()
         if isinstance(said, Throw):
             play = room.director.throw(me, said.yaw, now, room.members)

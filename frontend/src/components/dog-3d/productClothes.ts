@@ -1,4 +1,4 @@
-import type { ClothItem } from "@/components/dog-3d/clothItem";
+import type { ClothItem } from "./clothItem";
 import { apiRequest } from "@/lib/apiClient";
 
 // 상품을 등록하면 백엔드가 3D 옷을 저절로 만든다(backend/app/product_models).

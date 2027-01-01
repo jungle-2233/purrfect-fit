@@ -2,15 +2,15 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { AnimatedDogViewer, type FitLines } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { sizeOrDefault } from "@/components/dog-3d/firstSize";
+import type { ProductCloth } from "@/components/dog-3d/productClothes";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 import { toMemberDog } from "@/entities/pet/memberDog";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
-import { sizeOrDefault } from "../clothFit";
 import { toDogSize } from "../dogSize";
 import { fitLabels } from "../fitMarks";
 import { useMyDog } from "../my-dog/useMyDog";
 import { PageProfile } from "../pageProfile";
-import type { ProductCloth } from "../try-on/api";
 import { FitLabels } from "./FitLabels";
 
 const DOG_URL = "/dogs/curly-white/";

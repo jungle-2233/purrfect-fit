@@ -3,13 +3,13 @@ import { AssetImage } from "@/components/AssetImage";
 import type { FitLines } from "@/components/dog-3d/AnimatedDogViewer";
 import { BorrowedDogViewer } from "@/components/dog-3d/BorrowedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { sizeOrDefault } from "@/components/dog-3d/firstSize";
+import { fetchProductClothes, lastClothes, type ProductCloth } from "@/components/dog-3d/productClothes";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 import { toMemberDog } from "@/entities/pet/memberDog";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
-import { sizeOrDefault } from "../clothFit";
 import { fitLabels } from "../fitMarks";
 import { PageProfile } from "../pageProfile";
-import { fetchProductClothes, lastClothes, type ProductCloth } from "../try-on/api";
 import { FitLabels } from "./FitLabels";
 import type { ConversationFitting } from "../productConclusion";
 

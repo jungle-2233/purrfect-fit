@@ -1,8 +1,9 @@
 import type { DogSize } from "@/components/dog-3d/AnimatedDogViewer";
 import type { ClothItem, ClothSize } from "@/components/dog-3d/clothItem";
+import { sizeOrDefault } from "@/components/dog-3d/firstSize";
 
 // shortcut: 개발용 "테스트용 옷" 칸(dress-test)이 추천 사이즈를 고르는 임시 기준이다. 여유 0~5cm면 맞는 것으로 본다.
-// 상품의 "입혀보기"(try-on)는 사이즈 판정 API를 따르고, 이 파일에서는 sizeOrDefault만 쓴다.
+// 상품의 "입혀보기"(try-on)는 사이즈 판정 API를 따르고 이 파일을 쓰지 않는다.
 const MAX_SLACK = 5;
 
 const PARTS = {
@@ -69,14 +70,6 @@ export function pickSize(item: FitItem, dog: DogSize): SizePick | null {
     .map(({ sizeLabel }, order) => ({ sizeLabel, order, miss: worstPart(item, item.sizes[order], dog, parts).miss }))
     .sort((a, b) => a.miss - b.miss || a.order - b.order);
   return best ? { sizeLabel: best.sizeLabel, fits: best.miss === 0 } : null;
-}
-
-const FIRST_SIZE = "M"; // 고를 근거가 없을 때 처음 입히는 사이즈
-
-/** 옷에 그 사이즈가 있으면 그대로, 없거나 모르면 M. M도 없으면 첫 사이즈 */
-export function sizeOrDefault({ sizes }: Pick<ClothItem, "sizes">, sizeLabel: string | undefined): string {
-  const has = (label: string | undefined) => sizes.find((size) => size.sizeLabel === label);
-  return (has(sizeLabel) ?? has(FIRST_SIZE) ?? sizes[0]).sizeLabel;
 }
 
 /** 처음 입힐 사이즈. 강아지 치수에 가장 가까운 것이고, 치수를 모르면 M이다. */

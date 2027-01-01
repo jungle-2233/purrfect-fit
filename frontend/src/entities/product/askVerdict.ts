@@ -1,5 +1,5 @@
 import type { DogProfile } from "@/entities/pet/types";
-import { fetchSizeVerdict, type ProductSizeVerdict } from "@/entities/product/sizeVerdict";
+import { fetchSizeVerdict, type ProductSizeVerdict } from "./sizeVerdict";
 
 /** 판정에 쓰는 강아지의 값 */
 type Dog = Pick<DogProfile, "petId" | "neckCm" | "chestCm" | "backCm" | "weightKg" | "breed">;
