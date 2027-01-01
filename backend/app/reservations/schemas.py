@@ -35,7 +35,7 @@ class ReservationSummary(ApiModel):
     reservation_id: UUID
     place_name: str
     service_name: str
-    service_type: Literal["grooming", "hotel"]
+    service_type: Literal["grooming", "hotel", "hospital"]
     pet_name: str
     status: Literal["pending", "confirmed", "rejected", "canceled", "completed", "no_show"]
     booking_mode: Literal["auto", "manual"]

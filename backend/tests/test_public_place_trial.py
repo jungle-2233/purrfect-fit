@@ -77,9 +77,9 @@ def load(db, item):
     return db.scalar(select(Place).where(Place.source_key == item.source_key))
 
 
-@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+@pytest.mark.parametrize("kind", ["grooming", "hotel", "hospital"])
 def test_trial_survives_refresh_and_closure(client, db, kind):
-    item = source()
+    item = source(**({"categories": ["hospital"]} if kind == "hospital" else {}))
     place = load(db, item)
     pid = place.id
     # 판매자 계정이 연결돼 있어도 체험 신청·취소를 전송하지 않는다.
@@ -97,22 +97,28 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     assert "체험" not in str(detail)
     assert "실제 업체에 전달" not in str(detail)
     assert detail["hoursNote"] == "원본 영업시간"
-    assert len(detail["services"]) == 2
+    assert len(detail["services"]) == (1 if kind == "hospital" else 2)
     service = next(s for s in detail["services"] if s["serviceType"] == kind)
     sid = UUID(service["serviceId"])
     assert db.get(PlaceService, sid) is None
     assert client.put(f"/api/me/place-favorites/{pid}").status_code == 204
-    pet = client.post("/api/pets", json={"name": "콩이", "weightKg": 4}).json()
+    pet_data = {"name": "콩이"} if kind == "hospital" else {"name": "콩이", "weightKg": 4}
+    pet = client.post("/api/pets", json=pet_data).json()
     day = datetime.now(KST).date() + timedelta(days=3)
     schedule = (
         {"startAt": datetime.combine(day, time(13), tzinfo=KST).isoformat()}
-        if kind == "grooming"
+        if kind != "hotel"
         else {"checkInDate": str(day), "checkOutDate": str(day + timedelta(days=2))}
     )
     args = {"petId": pet["petId"], "serviceId": str(sid), **schedule}
     quote = client.post(path + "/quote", json=args)
     assert quote.status_code == 200, quote.text
     assert quote.json()["bookingMode"] == "auto"
+    if kind == "hospital":
+        assert quote.json()["durationMinutes"] == 30
+        assert quote.json()["onSiteFeeNotes"] == ["진료 후 결정"]
+        off_slot = args | {"startAt": datetime.combine(day, time(13, 15), tzinfo=KST).isoformat()}
+        assert client.post(path + "/quote", json=off_slot).status_code == 422
     assert db.get(PlaceService, sid) is None
     body = {
         **args,
@@ -125,20 +131,25 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
         "checkInTime": detail["checkInTime"],
         "checkOutTime": detail["checkOutTime"],
     }
+    if kind == "hospital":
+        body["requestNote"] = "식욕이 줄었어요."
     url = "/api/reservations"
     assert client.post(url, json=body | {"requirementsAccepted": False}).status_code == 422
     result = client.post(url, json=body)
     assert result.status_code == 201, result.text
     receipt = result.json()
     assert receipt["status"] == "confirmed" and receipt["approvalExpiresAt"] is None
-    assert receipt["totalPrice"] == (45000 if kind == "grooming" else 80000)
+    assert receipt["totalPrice"] == {"grooming": 45000, "hotel": 80000, "hospital": 0}[kind]
     rid = receipt["reservationId"]
     assert client.get(url).json()[0]["isTrial"] is True
     assert client.post(url, json=body).json()["reservationId"] == rid
     assert db.get(Place, pid).booking_mode is None
     assert db.get(Place, pid).business_hours == item.business_hours
     assert not db.get(Place, pid).is_demo
-    changed = source(source_key=item.source_key, name="이전 후 업체", address="경기", latitude=37.6)
+    changed = source(
+        source_key=item.source_key, name="이전 후 업체", address="경기", latitude=37.6,
+        categories=item.categories,
+    )
     for _ in range(2):
         assert load(db, changed).id == pid
     retry = client.post(url, json=body)
@@ -161,6 +172,8 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     info = client.get(f"{url}/{rid}").json()
     assert info["placeName"] == item.name and info["quoteSnapshot"]["isTrial"]
     assert info["isTrial"] is True
+    if kind == "hospital":
+        assert info["requestNote"] == body["requestNote"]
     notice = db.scalar(
         select(Notification).where(Notification.event_key == f"reservation:{rid}:confirmed")
     )
@@ -181,7 +194,7 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     assert client.post(url, json=body).status_code == 201
 
 
-def test_trial_cannot_use_another_place_or_hospital(client, db):
+def test_trial_rejects_service_from_another_place_or_category(client, db):
     item = source(categories=["grooming"])
     place = load(db, item)
     path = f"/api/places/{place.id}"
@@ -195,5 +208,6 @@ def test_trial_cannot_use_another_place_or_hospital(client, db):
     assert client.post(f"/api/places/{other.id}/quote", json=args).status_code == 404
     load(db, source(source_key=item.source_key, categories=["hospital"]))
     detail = client.get(path).json()
-    assert not detail["trialAvailable"] and not detail["services"]
+    assert detail["trialAvailable"]
+    assert [s["serviceType"] for s in detail["services"]] == ["hospital"]
     assert client.post(path + "/quote", json=args).status_code == 404
