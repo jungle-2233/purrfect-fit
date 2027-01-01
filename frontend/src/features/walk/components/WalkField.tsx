@@ -7,6 +7,7 @@ import { useWeather } from "../hooks/useWeather";
 import { GREETINGS, labelOf } from "../text";
 import type { ConfirmedWalk } from "../types";
 import { FieldChat } from "./FieldChat";
+import { FieldToys } from "./FieldToys";
 import { createTagMover, NameTags, type Tag } from "./NameTags";
 import { WeatherBadge } from "./WeatherBadge";
 
@@ -101,8 +102,10 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
       />
       {isOpen && <NameTags ref={tagList} tags={tags} />}
       {weather && <WeatherBadge weather={weather} />}
-      <FieldChat status={live.status} isTooFast={live.isTooFast} onSay={live.say} lines={lines} nameOf={nameOf} isFieldOpen={isOpen}
-        onlineNames={members.filter(({ memberId }) => online.has(memberId)).map(({ name }) => name)} />
+      <FieldChat status={live.status} refused={live.refused} onSay={live.say} lines={lines} nameOf={nameOf} isFieldOpen={isOpen}
+        onlineNames={members.filter(({ memberId }) => online.has(memberId)).map(({ name }) => name)}>
+        {isOpen && live.status === "online" && <FieldToys onThrow={live.throwBall} onTug={live.tug} />}
+      </FieldChat>
     </>
   );
 }

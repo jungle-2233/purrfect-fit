@@ -21,7 +21,7 @@ globalThis.WebSocket = class {
   hear(message) { this.readyState = 1; this.onmessage({ data: JSON.stringify(message) }); }
   drop(code) { this.readyState = 3; this.onclose({ code }); }
 };
-const HELLO = { type: "here", me: "a", members: [] };
+const HELLO = { type: "here", me: "a", members: [], plays: [] };
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 let seen;
