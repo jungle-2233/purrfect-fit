@@ -1,6 +1,6 @@
 import { fetchWithLogin } from "@/lib/apiClient";
 import { fetchOrBusy, untilTaken } from "./busy";
-import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog } from "./customDogStore";
+import { fetchSavedId, readCustomDog, saveToServer, writeCustomDog, type CustomDog } from "./customDogStore";
 import { askAgainMs, type DogLine } from "./dogLine";
 import { imagesOf, isFrontMissing } from "./images";
 import { toDataUrls } from "./photoData";
@@ -11,7 +11,7 @@ import { isDataUrl, toOriginals } from "./uploadedPhotos";
 /**
  * 사진으로 이 강아지만의 3D를 만든다(tools/dog-model의 dog_maker). 수십 초 걸려서 번호를 먼저 받고, 다 될 때까지 물어본다.
  * 사진을 고르는 동안에도 미리 만들어 둔다(makeCustomDogEarly). 저장할 때 다 되어 있으면 기다리지 않는다.
- * 서버가 꺼져 있거나 만들지 못하면 null로 두고, 화면은 petModel이 고른 비슷한 강아지를 그대로 보여준다.
+ * 서버가 꺼져 있거나 만들지 못하면 까닭을 알리고, 화면은 올린 사진을 보여준다.
  * 번호는 customDogStore가 이 브라우저와 서버에 저장한다.
  */
 
@@ -67,6 +67,9 @@ async function send(
   if (!response.ok) throw new Error(`3D 만들기를 맡기지 못했어요. (${response.status})`);
   return ((await response.json()) as { id: string }).id;
 }
+
+/** 보낸 뒤 적어 둘 것. 번호가 없으면 열 수 없는 사진이다. */
+const sentDog = (id: string | null, photoKey: string): CustomDog => (id === null ? { id, photoKey, failureReason: "bad_photo" } : { id, photoKey });
 
 // 고르는 중인 사진으로 하는 일. 사진 화면은 한 번에 하나만 열린다.
 let draftId = "";
@@ -138,7 +141,7 @@ export async function startCustomDog(dog: DogProfile): Promise<void> {
   if (images.length === 0 || readCustomDog(dog.petId)?.photoKey === photoKey) return;
   if (await fetchSavedId(dog.petId, photoKey)) return; // 다른 기기에서 만들었다. 3D를 보는 화면이 이어서 쓴다
   try {
-    writeCustomDog(dog.petId, { id: await send(images, dog.weightKg), photoKey });
+    writeCustomDog(dog.petId, sentDog(await send(images, dog.weightKg), photoKey));
   } catch (error) {
     console.warn("3D 만들기를 맡기지 못했어요.", error);
   }
@@ -182,26 +185,30 @@ export async function openCustomDog(id: string): Promise<string | null> {
  * 이 브라우저에 없으면 서버에 저장한 번호를 찾아보고, 거기도 없을 때만 사진을 보낸다. 다 되면 번호를 서버에 저장한다.
  * 만드는 방법이 바뀌어 새로 만들 때는 전에 만든 것을 먼저 넘기고(isOld), 다 되면 새것을 넘긴다.
  * 바로 볼 수 있는 것이 없으면 onWait를 부른다(여러 번 부를 수 있다). 다 만들었거나 더 기다리지 않게 되면 onEnd를 부른다.
+ * onEnd에는 만들지 못한 까닭을 넘기고, 다 만들었으면 null을 넘긴다.
  * 줄에서 기다리는 동안에는 물어볼 때마다 onLine에 자리를 알린다. 차례가 되면 null이다. 줄이 꽉 찼으면 간격을 늘려 가며 다시 맡긴다.
+ * isRetry: 사용자가 "다시 시도"를 눌렀는지. 서버는 만들다 오류가 난 것을 "실패"로 기억하므로, 이때만 처음부터 새로 맡긴다.
  * 돌려주는 함수를 부르면 그만 기다린다. 서버는 계속 만들고, 다음에 화면을 열 때 이어서 물어본다.
  */
 export function watchCustomDog(
   dog: DogProfile,
   onReady: (baseUrl: string, isOld: boolean) => void,
   onWait: () => void = () => {},
-  onEnd: () => void = () => {},
+  onEnd: (failure: string | null) => void = () => {},
   onLine: (line: DogLine | null) => void = () => {},
+  isRetry = false,
 ): () => void {
   let isStopped = false;
   const { petId } = dog;
   const photoKey = photoKeyOf(imagesOf(dog));
   let isOldShown = false; // 다시 맡길 때 전에 만든 것을 또 받지 않는다
 
-  async function run() {
+  /** 만들지 못한 까닭을 돌려준다. 다 만들었거나 그만 기다리면 null */
+  async function run(): Promise<string | null> {
     await null; // 화면이 바로 닫히면(개발 모드에서 두 번 켜질 때) 맡기지 않는다
     const saved = readCustomDog(petId);
     let id = saved?.photoKey === photoKey ? saved.id : undefined;
-    if (id === null) return; // 이 사진으로는 만들 수 없었다
+    if (id === null) return saved?.failureReason ?? "no_dog"; // 이 사진으로는 만들 수 없었다
     let oldId = id && saved?.oldId;
 
     async function wait() {
@@ -227,19 +234,19 @@ export function watchCustomDog(
         if (!isSearched) {
           isSearched = true;
           const found = await fetchSavedId(petId, photoKey);
-          if (isStopped) return;
+          if (isStopped) return null;
           if (found && found !== firstId) {
             id = found;
             writeCustomDog(petId, { id, photoKey, oldId, isSaved: true });
             continue;
           }
         }
-        if (isSent) return; // 방금 맡긴 것을 서버가 모르면 다시 맡기지 않는다
+        if (isSent) return "unavailable"; // 방금 맡긴 것을 서버가 모르면 다시 맡기지 않는다
         isSent = true;
         await wait();
         id = await send(imagesOf(dog), dog.weightKg, { isEarly: isOldShown });
-        writeCustomDog(petId, { id, photoKey, oldId });
-        if (id === null) return;
+        writeCustomDog(petId, { ...sentDog(id, photoKey), oldId });
+        if (id === null) return "bad_photo";
       }
       let progress: Progress | null;
       try {
@@ -257,14 +264,19 @@ export function watchCustomDog(
       if (progress?.status === "done") {
         void saveToServer(petId, id);
         if (!isStopped) onReady(customDogUrlOf(id), false);
-        return;
+        return null;
       }
       if (progress?.status === "old") oldId = id;
       await wait();
       if (progress?.status === "failed") {
-        // 강아지가 안 보이는 사진은 다시 해도 같다. 다른 까닭이면 다음에 화면을 열 때 다시 맡긴다.
-        if (progress.failureReason === "no_dog" && !oldId) writeCustomDog(petId, { id: null, photoKey });
-        return;
+        const failureReason = progress.failureReason ?? "error";
+        if (isRetry && !isSent) {
+          id = undefined;
+          continue;
+        }
+        // 강아지가 안 보이는 사진은 다시 해도 같다. 다른 까닭이면 "다시 시도"를 누를 때 새로 맡긴다.
+        if (failureReason === "no_dog" && !oldId) writeCustomDog(petId, { id: null, photoKey, failureReason });
+        return failureReason;
       }
       if (progress === null || progress.status === "old") id = undefined;
       else {
@@ -278,13 +290,17 @@ export function watchCustomDog(
         await waitToAsk(askAgainMs(line));
       }
     }
+    return "unavailable"; // 너무 오래 그대로다
   }
 
   if (imagesOf(dog).length > 0) {
     untilTaken(run, () => isStopped)
-      .catch((error: unknown) => console.warn("비슷한 강아지를 그대로 보여줘요.", error))
-      .then(() => {
-        if (!isStopped) onEnd();
+      .catch((error: unknown) => {
+        console.warn("3D를 만들지 못해 사진을 보여줘요.", error);
+        return "unavailable";
+      })
+      .then((failure) => {
+        if (!isStopped) onEnd(failure);
       });
   }
   return () => {

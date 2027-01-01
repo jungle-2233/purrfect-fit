@@ -44,7 +44,7 @@ def hide_pieces(reading):
             outlines.append((zipper["photo"], _corners(zipper["pull"])))
     snaps = details.get("snaps") or {}
     outlines += [(snaps["photo"], _corners(_wider(box))) for box in snaps.get("boxes") or []]
-    if not outlines:
+    if not outlines and not (details.get("hood") or {}).get("earBoxes"):
         return reading
     reading = dict(reading)
     for side, outline in outlines:
@@ -85,6 +85,7 @@ def bare_hood(photo, details):
         for one in details.get("plush") or []
         if one.get("on") == "hood" and one["photo"] == "back"
     ]
+    outlines += [_oval((np.array(box) * size).ravel()) for box in (details.get("hood") or {}).get("earBoxes") or []]
     spots = []
     for outline in outlines:
         spot = np.zeros(photo.shape[:2], np.uint8)

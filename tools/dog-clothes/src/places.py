@@ -196,8 +196,8 @@ def _details(told, spots, made, main):
         edge for trim in told["trims"] if (edge := _trim(trim, spots, made, main, bool(told["legs"])))
     ]
     raised = raised_details(spots, told)
-    if details["hood"] and "earBox" in raised:
-        details["hood"]["earBox"] = raised.pop("earBox")
+    if hood := raised.pop("hood", None):
+        details["hood"] |= hood
     return details | raised
 
 

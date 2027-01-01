@@ -215,9 +215,3 @@ export async function retryPetModel(petId: string, images: PetImage[]): Promise<
   if (images.length === 0) return syncPetModel(petId, images);
   await build(petId, images, photoKeyOf(images));
 }
-
-/** 사용자가 털 길이를 바꾼다. 사진은 다시 읽지 않는다. */
-export async function changeCoat(petId: string, length: CoatLength): Promise<void> {
-  const saved = read(petId);
-  if (saved?.look) write(petId, { ...saved, ...withCoat(saved.look, length, "user") });
-}
