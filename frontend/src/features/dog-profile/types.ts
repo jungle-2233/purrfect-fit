@@ -1,4 +1,4 @@
-import type { AllergyStatus, PetImage } from "@/entities/pet/types";
+import type { AllergyStatus, PetGender, PetImage, PetNeuterStatus } from "@/entities/pet/types";
 /** 입력 중인 값. 숫자도 입력한 글자 그대로 둔다. */
 export type DogProfileForm = {
   name: string;
@@ -7,6 +7,8 @@ export type DogProfileForm = {
   birthDate: string;
   age: string;
   ageUnit: "year" | "month";
+  gender: PetGender;
+  neuterStatus: PetNeuterStatus;
   weightKg: string;
   neckCm: string;
   chestCm: string;
