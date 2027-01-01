@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { loadMapSdk } from "@/lib/kakaoMaps";
 import { mountMap } from "../kakao";
-import type { PlaceInfo, Point } from "../places";
+import type { Category, PlaceInfo, Point } from "../places";
+
+import "./pins.css";
 
 type Props = {
+  category?: Category;
   center: Point;
   places: PlaceInfo[];
   selected: number | null;
@@ -11,7 +14,7 @@ type Props = {
   onReset: () => void;
 };
 
-export function MapPanel({ center, places, selected, onSelect, onReset }: Props) {
+export function MapPanel({ category, center, places, selected, onSelect, onReset }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -23,7 +26,7 @@ export function MapPanel({ center, places, selected, onSelect, onReset }: Props)
     let cancelled = false;
     loadMapSdk().then((sdk) => {
       if (cancelled) return;
-      view.current = mountMap(sdk, container, center, places, onSelect);
+      view.current = mountMap(sdk, container, center, places, onSelect, category);
       setStatus("ready");
     }).catch(() => {
       if (!cancelled) setStatus("error");
@@ -33,7 +36,7 @@ export function MapPanel({ center, places, selected, onSelect, onReset }: Props)
       view.current?.dispose();
       view.current = null;
     };
-  }, [attempt, center, places, onSelect]);
+  }, [attempt, center, places, onSelect, category]);
 
   useEffect(() => {
     if (status === "ready") view.current?.select(selected);

@@ -13,7 +13,7 @@ import { reservationCard, ReservationLoadState } from "./ReservationLoadState";
 
 export function ReservationDetail({ reservationId }: { reservationId: string }) {
   const load = useCallback((signal: AbortSignal) => fetchReservation(reservationId, signal), [reservationId]);
-  const { data, error, retry, setData } = useReservationHistory(load);
+  const { data, error, retry, setData } = useReservationHistory(load, reservationId);
   const { confirm, dialog } = useConfirm();
   const { cancel, pending, error: cancelError } = useCancelReservation(reservationId, setData);
 

@@ -40,8 +40,8 @@ interface BagPanelProps {
   foodId?: string;
   /** 애니메이션을 줄인 사람에게는 먹는 동작이 안 보이므로 없다 */
   onFeed?: (item: ShoppingProduct) => void;
-  /** 휴대폰에서는 강아지 칸이 작아 동작 버튼과 사이즈·색상 칸을 상품 쪽에 놓는다 */
-  phone: { actions: React.ReactNode; tryOnBar: React.ReactNode };
+  /** 휴대폰에서는 강아지 칸이 작아 사이즈·색상 칸을 상품 쪽에 놓는다 */
+  phone: { tryOnBar: React.ReactNode };
 }
 
 /** 대화 화면 오른쪽: 답변으로 받은 상품을 입히거나 먹여 보고, 골라서 한꺼번에 담는다. */
@@ -251,7 +251,6 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
             garment={orderGarment} optionName={options.get(orderGarment.productId)} />
         )}>
         {({ stock, recommended, needsCheck, excluded, hasAllergyExclusion }, active) => <>
-        {phone.actions}
         {stock?.cards.some(needsPetAllergy) && allergyNotice}
         {answer && <StockRows stock={stock} answer={answer} previewFor={previewFor}
           busy={turn.status === "sending"} onApprove={onApprove} onReview={onReview} />}
