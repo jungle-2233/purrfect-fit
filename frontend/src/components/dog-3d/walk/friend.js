@@ -9,14 +9,14 @@ const LOST = 6; // 알려 준 자리가 이보다 멀면(m, 보통 강아지) �
 const CATCH_UP = 0.9; // 달리는 중에 알려 준 자리로 맞춰 가는 빠르기
 const turnTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-/** 머리 꼭대기가 있는 자리. 이름표와 말풍선을 여기에 단다 */
-export function topOf(motion, out) {
-  const { now: n, rest, scale } = motion, o = motion.names.indexOf("head") * 12, { x, z } = rest.head, y = rest.head.y + 0.1 * scale;
+/** 머리 꼭대기가 있는 자리. 이름표와 말풍선을 여기에 단다. rise = 쓴 모자가 솟은 높이(m) */
+export function topOf(motion, out, rise = 0) {
+  const { now: n, rest, scale } = motion, o = motion.names.indexOf("head") * 12, { x, z } = rest.head, y = rest.head.y + 0.1 * scale + rise;
   return out.set(n[o] * x + n[o + 1] * y + n[o + 2] * z + n[o + 3], n[o + 4] * x + n[o + 5] * y + n[o + 6] * z + n[o + 7], n[o + 8] * x + n[o + 9] * y + n[o + 10] * z + n[o + 11]);
 }
 
 /**
- * @param info { id, url dog.bin이 있는 폴더, weightKg, isShy }
+ * @param info { id, url dog.bin이 있는 폴더, weightKg, isShy }. 옷은 party.js가 입힌다(dresser.js)
  * @param index 몇 번째 친구인지
  * @param from 처음 나타나는 자리 { x, z, yaw }
  */

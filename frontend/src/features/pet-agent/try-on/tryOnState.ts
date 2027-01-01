@@ -1,7 +1,6 @@
-import type { ClothItem } from "@/components/dog-3d/clothItem";
+import { firstSize } from "@/components/dog-3d/firstSize";
+import type { ProductCloth } from "@/components/dog-3d/productClothes";
 import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
-import { sizeOrDefault } from "../clothFit";
-import type { ProductCloth } from "./api";
 
 /** 사이즈 판정. 로그인 전이거나 판정을 받지 못했으면 null */
 type Verdict = ProductSizeVerdict | null;
@@ -77,12 +76,6 @@ export function tryOnReducer(state: TryOnState, action: TryOnAction): TryOnState
     case "size":
       return worn ? { next, worn: { ...worn, chosenSize: action.sizeLabel } } : state;
   }
-}
-
-/** 처음 입힐 사이즈. 추천이 없으면 가장 가까운 것이나 맞는 것 중 처음 것이고, 판정이 없거나 3D 옷에 없는 사이즈면 M이다. */
-export function firstSize(item: Pick<ClothItem, "sizes">, verdict: Verdict): string {
-  const sizeId = verdict?.recommendedSizeId ?? verdict?.closestSizeId ?? verdict?.sizes.find((size) => size.verdict === "fit")?.sizeId;
-  return sizeOrDefault(item, verdict?.sizes.find((size) => size.sizeId === sizeId)?.sizeLabel);
 }
 
 /** 지금 입힐 3D 옷과 사이즈. 입은 옷이 없으면 null */

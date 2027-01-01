@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchClothStatus, type ClothStatus } from "./api";
+import { fetchClothStatus, type ClothStatus } from "@/components/dog-3d/productClothes";
 import { askAgainMs } from "./readyOutfits";
 
 /** 상품마다 입혀 볼 수 있는지. 아직 모르는 상품은 비어 있다. 아직 입혀 볼 수 없는 옷은 몇 번 더 묻는다. */

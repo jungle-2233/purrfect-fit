@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
+import { useMyOutfit } from "../hooks/useMyOutfit";
 import { useWalks } from "../hooks/useWalks";
 import { dayText, timeText } from "../text";
 import type { ConfirmedWalk, Walk } from "../types";
@@ -31,14 +32,15 @@ export function Walks() {
 /** 주소의 view로 화면을 고른다. 강아지 무대는 화면이 바뀌어도 그대로 둔다. 새로 만들면 3D를 다시 불러온다. */
 function Flow({ dog }: { dog: DogProfile }) {
   const params = useSearchParams();
+  const mine = useMyOutfit(dog);
   const [isFieldOpen, setIsFieldOpen] = useState(false);
   const { screen, field, isWide } = useScreen(dog, params, isFieldOpen);
   return (
     <Frame isWide={isWide} isField={Boolean(field)}>
-      {field && <WalkField key={`field-${field.walk.walkId}`} {...field} dog={dog} isOpen={isFieldOpen} onOpen={setIsFieldOpen} />}
+      {field && <WalkField key={`field-${field.walk.walkId}`} {...field} dog={dog} mine={mine} isOpen={isFieldOpen} onOpen={setIsFieldOpen} />}
       {/* 휴대폰에서는 들판의 강아지들이 칸에 가리지 않게, 칸들을 뺀 나머지를 모두 비운다 */}
       <div className={`flex min-w-0 items-center [grid-area:stage] ${isFieldOpen ? "invisible max-lg:h-[120px] max-lg:overflow-hidden" : ""}`}>
-        <MyDogStage dog={dog} className="h-[230px] lg:h-[420px]" isPlaying={isFieldOpen} />
+        <MyDogStage dog={dog} outfit={mine?.outfit} className="h-[230px] lg:h-[420px]" isPlaying={isFieldOpen} />
       </div>
       {screen}
     </Frame>

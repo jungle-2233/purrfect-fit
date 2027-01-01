@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
+import { firstSize } from "@/components/dog-3d/firstSize";
 import { setNextOutfits } from "@/components/dog-3d/nextOutfits";
+import { fetchProductClothes } from "@/components/dog-3d/productClothes";
 import type { DogProfile } from "@/entities/pet/types";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
-import { fetchProductClothes } from "./api";
+import { askVerdict } from "@/entities/product/askVerdict";
 import { outfitsInOrder, type Ready } from "./readyOutfits";
-import { firstSize } from "./tryOnState";
-import { askVerdict } from "./verdicts";
 
 const MOST = 8; // 한 번에 살펴볼 상품 수
 
