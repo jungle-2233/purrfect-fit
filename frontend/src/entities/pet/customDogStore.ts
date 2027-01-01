@@ -6,6 +6,8 @@ export type CustomDog = {
   id: string | null;
   /** 어느 사진으로 만들었는지 알아보는 짧은 값 */
   photoKey: string;
+  /** id가 null이면 만들 수 없는 까닭. petModelText.ts의 failureText가 말로 바꾼다 */
+  failureReason?: string;
   /** 만드는 방법이 바뀌기 전에 같은 사진으로 만든 것의 번호. 새것이 다 될 때까지 보여준다 */
   oldId?: string;
   /** id를 서버에도 저장했는지. 서버에 저장하기 전에 만든 것에는 없어서, 다음에 볼 때 저장한다 */

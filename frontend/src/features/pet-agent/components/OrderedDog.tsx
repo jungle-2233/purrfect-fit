@@ -3,10 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatedDogViewer } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { FailedDog } from "@/components/dog-3d/FailedDog";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { withParticle } from "@/lib/particle";
 import { toDogSize } from "../dogSize";
-import { MakingStage } from "../my-dog/MyDogNotice";
+import { MakingStage } from "../my-dog/MakingStage";
 import { useMyDog } from "../my-dog/useMyDog";
 import { fetchProductClothes } from "../try-on/api";
 import { orderedOutfit } from "../try-on/orderedOutfit";
@@ -35,7 +36,7 @@ async function findWorn(items: Item[]): Promise<Worn | null> {
   return null;
 }
 
-/** 주문 완료 화면에서 주문한 옷을 입은 강아지. 부모 크기를 꽉 채운다. 간식만 주문했으면 옷 없이 보여 준다. */
+/** 주문 완료 화면에서 주문한 옷을 입은 강아지. 부모 크기를 꽉 채운다. 간식만 주문했으면 옷 없이, 3D를 만들지 못했으면 올린 사진을 보여 준다. */
 export function OrderedDog({ items, fallback }: OrderedDogProps) {
   const profile = useDogProfile();
   const myDog = useMyDog(DOG_URL);
@@ -52,6 +53,7 @@ export function OrderedDog({ items, fallback }: OrderedDogProps) {
     };
   }, [items]);
 
+  if (myDog.failure) return <FailedDog sticker={myDog.sticker} photo={myDog.photo} failure={myDog.failure} onRetry={myDog.retry} />;
   if (profile.status === "loading" || worn === undefined || myDog.isLoading || myDog.isMaking) {
     return <MakingStage message={myDog.isMaking ? "내 강아지를 만드는 중이에요" : null} />;
   }

@@ -48,7 +48,8 @@ export function StageDog({ cloth, photo, name, sizeLabel, verdict }: StageDogPro
   }, [stage, labels]);
 
   const image = <AssetImage src={photo} alt={name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />;
-  if (!outfit || myDog.isLoading || myDog.isMaking) return image;
+  // 내 강아지의 3D를 만들지 못했으면 다른 강아지에게 입히지 않는다
+  if (!outfit || myDog.isLoading || myDog.isMaking || myDog.failure) return image;
   return (
     <>
       <div className="absolute inset-x-0 top-0 bottom-8">

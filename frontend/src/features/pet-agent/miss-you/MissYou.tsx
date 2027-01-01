@@ -41,7 +41,7 @@ function RunningDog({ onDone }: { onDone: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLParagraphElement>(null);
   const profile = useDogProfile();
-  const { isLoading, isMakingCustom, baseUrl, look } = useMyDog(DOG_URL);
+  const { isLoading, isMakingCustom, failure, baseUrl, look } = useMyDog(DOG_URL);
   const isReady = profile.status !== "loading" && !isLoading;
   const dog = profile.status === "ready" ? profile.dog : null;
   const finish = useRef(onDone);
@@ -52,7 +52,7 @@ function RunningDog({ onDone }: { onDone: () => void }) {
   });
 
   useEffect(() => {
-    if (!isReady || isMakingCustom) return; // 만드는 중이면 다른 강아지가 나오지 않게 다 될 때까지 기다린다
+    if (!isReady || isMakingCustom || failure) return; // 다른 강아지가 나오지 않게, 만드는 중이면 다 될 때까지 기다리고 만들지 못했으면 나오지 않는다
     const stop = new AbortController();
     void (async () => {
       const { createRunBy } = await import("@/components/dog-3d/animated/run-by");
@@ -85,7 +85,7 @@ function RunningDog({ onDone }: { onDone: () => void }) {
       if (!stop.signal.aborted) finish.current(); // 3D를 못 열면 조용히 넘어간다
     });
     return () => stop.abort();
-  }, [isReady, isMakingCustom, baseUrl]);
+  }, [isReady, isMakingCustom, failure, baseUrl]);
 
   return (
     <div ref={host} aria-hidden className="pointer-events-none fixed left-0 top-0 z-40" style={HIDDEN}>
