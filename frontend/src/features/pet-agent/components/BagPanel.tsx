@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useProducts } from "@/entities/product/useProducts";
 import { colorHex, hasTryOnColors, hasSaleColors, optionGroups, saleColors, splitSelection, wornOption } from "@/entities/product/wornOption";
 import { pickWornOption } from "@/entities/product/wornProduct";
 import { useClothStatus } from "../try-on/useClothStatus";
+import { CardWatch, useVisibleCards } from "../try-on/useVisibleCards";
 import { fittingText } from "../try-on/sizeText";
 import type { useTryOn } from "../try-on/useTryOn";
 import { useCartDialog } from "@/components/CartDialog";
@@ -13,7 +13,7 @@ import type { Turn } from "../talkStore";
 import { AllergyNotice } from "./AllergyNotice";
 import { BagRow } from "./BagRow";
 import { BagTabs } from "./BagTabs";
-import { BagTotal } from "./BagTotal";
+import { BagFooter } from "./BagFooter";
 import { BagOrder } from "./BagOrder";
 import { CheckGroup } from "./CheckGroup";
 import { CheckOptions } from "./CheckOptions";
@@ -21,6 +21,7 @@ import { ExcludedList } from "./ExcludedList";
 import { RecommendedGroup } from "./RecommendedGroup";
 import { StockRows } from "./StockRows";
 import { useBagAdd } from "../hooks/useBagAdd";
+import { useBagProducts } from "../hooks/useBagProducts";
 
 interface BagPanelProps {
   selectionNotice?: string | null;
@@ -58,8 +59,10 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
 
   const table = answer?.table ?? [];
   const { stock, recommended, needsCheck } = bagGroups(answer);
+  const visible = useVisibleCards();
   const clothStatus = useClothStatus([...stock?.cards ?? [], ...recommended, ...needsCheck]
-    .filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId));
+    .filter(({ category, productId }) => previewOf(category) === "wear" && visible.ids.has(productId))
+    .map(({ productId }) => productId), answer?.result);
   const canAdd = pickable({ recommended, needsCheck });
   const rowOf = (id: string) => table.find(row => row.key !== "stock"
     && row.cards.some(c => c.productId === id && c.bucket === "recommended"));
@@ -69,8 +72,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const ids = [...table.flatMap(row => row.key === "stock" ? [] : row.selectedIds),
     ...(current ?? (table.length ? [] : firstPicks(answer)))].filter(id => !added.includes(id));
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
-  const catalog = useProducts(recommended.filter(item => hasTryOnColors(item.productId) || !picksOption(item)).map(item => item.productId));
-  const details = new Map(catalog.products.map(item => [item.productId, item]));
+  // 상세 정보는 고른 상품만 필요하다
+  const catalog = useBagProducts(chosen.map(item => item.productId), answer?.result);
   /** 직접 고른 사이즈. 입혀 보기와 카드 중 어디서 골라도 판정과 담을 옵션이 이 값을 함께 쓴다. */
   const sizeOf = (id: string) => (wearing?.productId === id ? wearing.chosenSize : null) ?? choices[id]?.size;
   function setSize(id: string, size?: string) {
@@ -83,7 +86,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const active = id === wornProductId && wearing?.outfit ? wearing : null;
     const color = active?.color ?? choices[id]?.color ?? "";
     const size = sizeOf(id) ?? item.size.recommendedSizeLabel ?? "";
-    const product = details.get(id);
+    const product = catalog.get(id);
     const available = product ? saleColors(product, size) : [];
     return {
       color: available.includes(color) ? color : "", size,
@@ -95,9 +98,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     };
   }
   const checking = chosen.filter(item => needsCheck.includes(item) || picksOption(item));
-  const checkCatalog = useProducts(checking.map(item => item.productId));
   const checkOf = ({ productId, size }: ShoppingProduct) => {
-    const product = checkCatalog.products.find(one => one.productId === productId);
+    const product = catalog.get(productId);
     const option = product && !product.soldOut ? sizedOption(product, size.recommendedSizeId, sizeOf(productId), checkedIds[productId]) : null;
     if (!product || product.soldOut || product.options.length < 2 || !hasSaleColors(product)) return { product, option };
     const initial = sizedOption(product, size.recommendedSizeId);
@@ -124,25 +126,42 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     ...chosen.filter(item => !checking.includes(item) && (hasTryOnColors(item.productId)
       || (sizeOf(item.productId) ?? item.size.recommendedSizeLabel) !== item.size.recommendedSizeLabel)).map(item => {
     const { color, size } = selection(item);
-    const product = details.get(item.productId);
+    const product = catalog.get(item.productId);
     if (!hasTryOnColors(item.productId)) {
       const option = product && !product.soldOut ? sizedOption(product, item.size.recommendedSizeId, size) : null;
       return [item.productId, option?.name ?? ""] as const;
     }
-    return [item.productId, catalog.ready && product ? wornOption(product, color, size) : ""] as const;
+    return [item.productId, product ? wornOption(product, color, size) : ""] as const;
   })]);
-  const missing = chosen.find(item => options.get(item.productId) === "");
-  const garments = chosen.filter(item => item.category === "clothes" && !checking.includes(item));
+  // 상세 조회에 실패한 상품은 빼고 나머지를 담을 수 있게 한다
+  const failed = chosen.filter(item => options.has(item.productId) && catalog.hasFailed(item.productId));
+  const addable = chosen.filter(item => !failed.includes(item));
+  const missing = addable.find(item => options.get(item.productId) === "");
+  const garments = addable.filter(item => item.category === "clothes" && !checking.includes(item));
   const orderGarment = garments.length === 1 ? garments[0] : undefined;
-  const previewOnly = catalog.products.some(item => options.has(item.productId) && hasTryOnColors(item.productId) && !hasSaleColors(item));
-  const prompt = !missing ? "" : checking.includes(missing) ? checkPrompt(missing) : !catalog.ready ? "옵션 확인 중…" : catalog.error ? "옵션 확인 실패"
+  const previewOnly = chosen.some(({ productId }) => {
+    const product = catalog.get(productId);
+    return !!product && options.has(productId) && hasTryOnColors(productId) && !hasSaleColors(product);
+  });
+  const prompt = !missing ? "" : checking.includes(missing) ? checkPrompt(missing) : catalog.isLoading(missing.productId) ? "옵션 확인 중…"
     : selection(missing).choices.length ? "색상을 골라 주세요" : `${missing.name} ${selection(missing).size} 사이즈는 지금 살 수 없어요`;
   function checkPrompt(item: ShoppingProduct) {
     const { product } = checkOf(item);
-    if (!product && !checkCatalog.ready) return "옵션 확인 중…";
-    if (checkCatalog.error) return "옵션 확인 실패";
+    if (catalog.isLoading(item.productId)) return "옵션 확인 중…";
     if (!product || product.soldOut) return `${item.name} 구매 옵션 없음`;
     return hasSaleColors(product) ? "색상과 사이즈를 골라 주세요" : `${product.option === "사이즈" ? "사이즈를" : "옵션을"} 골라 주세요`;
+  }
+  async function addChosen() {
+    const lines = await bag.add(addable, options);
+    // 담지 못했으면 재고가 바뀌었을 수 있어 다시 받는다
+    catalog.reload(addable.filter(item => !lines.some(line => line.productId === item.productId)).map(item => item.productId));
+    if (!lines.length) return;
+    const done = lines.map(({ productId }) => productId);
+    // 그대로 두면 같은 상품을 또 담게 된다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
+    setAdded((now) => [...now, ...done]);
+    setChecked((now) => (now ?? ids).filter((id) => !done.includes(id)));
+    done.forEach(unselect);
+    showAdded(lines);
   }
   const allergyNotice = <AllergyNotice petName={petName ?? "우리 아이"} isRegistered={isAllergyRegistered}
     isBusy={turn.status === "sending"} onAskAgain={onAskAgain} />;
@@ -239,6 +258,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   };
 
   return (
+    <CardWatch value={visible.watch}>
     <div className="flex h-full min-h-0 flex-col gap-3 max-lg:gap-2" aria-busy={turn.status === "sending"}>
       <h2 className="shrink-0 text-[22px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
         {petName ? `${petName} 맞춤 상품` : "맞춤 상품"}
@@ -287,31 +307,12 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       </BagTabs>
       {phone.tryOnBar}
       {canAdd.length > 0 && (
-        <div className={`shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-2 max-lg:space-y-0 max-lg:p-2 max-lg:group-has-[form_input:focus]/flow:hidden ${chosen.length ? "" : "max-lg:hidden"}`}>
-          <BagTotal chosen={chosen} options={options} />
-          {previewOnly && <p className="text-sm max-lg:basis-full">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
-          {(catalog.error || checkCatalog.error) && <button type="button" onClick={catalog.error ? catalog.retry : checkCatalog.retry}>상품 옵션 다시 불러오기</button>}
-          <button
-            type="button"
-            disabled={turn.status === "sending" || !bag.ready || !!missing || chosen.length === 0}
-            aria-busy={bag.isAdding}
-            onClick={async () => {
-              const lines = await bag.add(chosen, options);
-              if (!lines.length) return;
-              const done = lines.map(({ productId }) => productId);
-              // 그대로 두면 같은 상품을 또 담게 된다. 못 담은 상품은 남겨 다시 고르지 않게 한다.
-              setAdded((now) => [...now, ...done]);
-              setChecked((now) => (now ?? ids).filter((id) => !done.includes(id)));
-              done.forEach(unselect);
-              showAdded(lines);
-            }}
-            className="h-11 w-full rounded-full bg-brand text-[14px] max-lg:w-auto max-lg:min-w-[176px] max-lg:flex-1 font-bold text-white transition enabled:hover:bg-brand-hover disabled:bg-white/60 disabled:text-foreground-muted"
-          >
-            {prompt || (chosen.length ? `${chosen.length}개 장바구니에 담기` : "담을 상품을 골라 주세요")}
-          </button>
-          {bag.problem && <p role="alert" className="px-1 text-[13px] text-danger max-lg:basis-full">{bag.problem}</p>}
-        </div>
+        <BagFooter chosen={chosen} addable={addable} failed={failed} options={options} previewOnly={previewOnly} prompt={prompt}
+          picked={addable.flatMap(({ productId }) => catalog.get(productId) ?? [])}
+          disabled={turn.status === "sending" || !bag.ready || !!missing || addable.length === 0} isAdding={bag.isAdding} problem={bag.problem}
+          onRetry={() => catalog.reload(failed.map(({ productId }) => productId))} onAdd={addChosen} />
       )}
     </div>
+    </CardWatch>
   );
 }

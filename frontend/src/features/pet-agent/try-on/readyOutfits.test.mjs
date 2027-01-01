@@ -1,7 +1,7 @@
 // 실행: node --test src/features/pet-agent/try-on/readyOutfits.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { askAgainMs, earlyIds, outfitsInOrder, tryOnIds } from "./readyOutfits.ts";
+import { askAgainMs, earlyIds, nextAskIn, outfitsInOrder, takeDue, tryOnIds } from "./readyOutfits.ts";
 
 const outfitsOf = (...names) => names.map((name) => ({ item: { name }, sizeLabel: "M", baseUrl: "" }));
 const ready = [
@@ -50,4 +50,14 @@ test("다른 화면에서는 곧 입혀볼 것부터 겹치지 않게 고르고,
 
 test("다시 묻는 간격은 1분까지 늘고, 열 번 물으면 그만둔다", () => {
   assert.deepEqual([1, 2, 3, 9, 10].map(askAgainMs), [15_000, 30_000, 60_000, 60_000, null]);
+});
+
+test("보이는 옷만 때가 되었을 때 묻고, 10번 물으면 그만 묻는다", () => {
+  const asks = new Map();
+  assert.deepEqual(takeDue(["a"], asks, 0), ["a"]);
+  assert.deepEqual(takeDue(["a", "b"], asks, 1000), ["b"]);
+  assert.equal(nextAskIn(["a", "b"], asks, 1000), 14_000);
+  assert.deepEqual(takeDue(["a"], asks, 15_000), ["a"]);
+  for (let i = 1; i <= 8; i += 1) takeDue(["a"], asks, i * 100_000);
+  assert.equal(nextAskIn(["a"], asks, 900_000), null);
 });
