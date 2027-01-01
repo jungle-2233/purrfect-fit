@@ -1,4 +1,3 @@
-from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -7,7 +6,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from app.auth.security import create_access_token
-from app.consults import service
 from app.consults.answers import is_urgent
 from app.consults.models import Consult, ConsultSource, RegularVet, VetLicense
 from app.main import app
@@ -44,11 +42,9 @@ def new_user(db, name):
 
 
 @pytest.fixture
-def guardian(client, db, monkeypatch):
+def guardian(client, db):
     """client와 같은 회원"""
-    # AI에게 물을 때는 직접 DB 연결을 연다. 테스트 것으로 바꾼다
-    monkeypatch.setattr(service, "Session", lambda _: nullcontext(db))
-    db.execute(delete(ConsultSource))  # 자료가 없으면 AI를 부르지 않는다
+    db.execute(delete(ConsultSource))
     db.execute(delete(Consult))  # 내 DB에 있던 상담과 섞이지 않게 한다. 끝나면 되돌아간다
     mine = select(User).where(User.display_name == "테스트 보호자")
     return db.scalars(mine.order_by(User.created_at.desc())).first()
@@ -185,6 +181,7 @@ def test_asking_rejects_wrong_question(client, pet, question):
         ("닭 뼈를 삼켰어요", True),
         ("헛구역질만 계속해요", True),
         ("배가 빵빵해요", True),
+        ("몸이 축 처졌어요", True),
         ("헛구역질을 한 번 했어요", False),
         ("초콜릿은 왜 안 되나요?", False),
         ("피부가 빨개요", False),

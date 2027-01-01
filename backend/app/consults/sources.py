@@ -1,4 +1,4 @@
-"""AI 건강 상담의 근거 자료. 담당자가 검토한 자료만 AI에 준다.
+"""AI 건강 상담의 근거 자료. 담당자가 검토한 자료만 보여 준다.
 
 자료 넣기:      uv run python -m app.consults.sources load
 검토 표시하기:  uv run python -m app.consults.sources review 검토한-사람의-이메일 1 2 5
@@ -24,17 +24,19 @@ from app.users.models import User
 FILE = Path(__file__).with_name("sources.json")
 
 
-def find_usable(db: Session, topic: str | None) -> list[SourceRead]:
-    """AI에 줄 수 있는 자료. 주제를 모르면 모든 주제에서 찾는다.
-
-    보충 자료는 단독 근거가 아니라서, 기관 자료가 있는 주제에서만 준다.
-    """
-    usable = (ConsultSource.reviewed_at.is_not(None), ConsultSource.is_active)
-    official = select(ConsultSource.topic).where(*usable, ConsultSource.kind == "official")
-    query = select(ConsultSource).where(*usable, ConsultSource.topic.in_(official))
-    if topic is not None:
-        query = query.where(ConsultSource.topic == topic)
-    rows = db.scalars(query.order_by(ConsultSource.topic, ConsultSource.title, ConsultSource.id))
+def find_usable(db: Session, topic: str) -> list[SourceRead]:
+    """보여 줄 수 있는 자료. 보충 자료는 단독 근거가 아니라서, 기관 자료가 있을 때만 준다."""
+    rows = db.scalars(
+        select(ConsultSource)
+        .where(
+            ConsultSource.topic == topic,
+            ConsultSource.reviewed_at.is_not(None),
+            ConsultSource.is_active,
+        )
+        .order_by(ConsultSource.title, ConsultSource.id)
+    ).all()
+    if all(row.kind != "official" for row in rows):
+        return []
     return [
         SourceRead(
             source_id=row.id,
