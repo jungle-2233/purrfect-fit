@@ -32,29 +32,47 @@ VIEW = 170  # 테두리를 오려 낼 때 네모의 긴 쪽(px)
 AROUND = 0.3  # 그때 네모 둘레를 함께 보는 폭(네모의 비율)
 FILLED = 0.4  # 오려 낸 조각이 네모를 이만큼 채우고
 SPANNED = 0.75  # 가로와 세로를 이만큼 채워야 믿는다. 아니면 모서리가 둥근 네모로 둔다
+LONG = 2  # 긴 쪽이 짧은 쪽의 이만큼이 넘는 것(노리개, 끈)은 둥근 네모로 두면 막대가 된다. 사진의 무늬로 남긴다
+MIDDLE = 0.12  # 꼬리는 등 가운데에 달린다. 가운데 줄에서 몸판 폭의 이만큼 넘게 벗어나면 매달린 장식이다
 POINTS = 28  # 테두리의 점
+BALL_EARS = 0.4  # 모자 네모의 위에서 이만큼 안에 있는 방울은 귀 자리에 달린 것이다
+OTHER_INK = 24  # 귀의 가운데와 모자의 색이 Lab에서 이만큼 멀면 귀 안쪽의 색이 다르다
 
 
 def raised_details(spots, told):
     """spots = { back, belly: places.py의 Spots }.
 
-    돌려주는 값: details에 더할 { plush, zipper, snaps, frill }과 모자에 줄 earBox
+    돌려주는 값: details에 더할 { plush, zipper, snaps, frill }과, 모자에 더할 값 hood { ears, earBoxes, earInside }
     """
     found = {side: _sound(spots[side]) for side in ("back", "belly") if side in spots}
-    has_hood = told["hood"] != "none"
-    ears = told["hoodEars"] != "none"
-    plush, details, hood_seen = [], {}, False  # 등 쪽 사진에서 모자의 장식을 이미 보았는지
+    names = {part["what"] for parts in found.values() for part in parts if part["on"] == "hood"}
+    # 모자가 없는데 귀가 있다면 접힌 카라를 잘못 본 것이다. 상표나 단추만 달린 모자는 머리에 씌우지 않는다
+    has_toys = told["hood"] != "none" and bool(names - {"patch", "button", "pocket"})
+    are_balls = any(_has_ball_ears(parts, spots[side]) for side, parts in found.items())
+    ears = told["hoodEars"] != "none" and not are_balls
+    plush, details, ear_boxes, hood_seen = [], {}, [], False  # 등 쪽 사진에서 모자의 장식을 이미 보았는지
     for side, parts in found.items():
         for part in parts:
-            on_hood = has_hood and part["on"] == "hood"
+            on_hood = part["on"] == "hood"
+            if on_hood and not has_toys:
+                continue
             if on_hood and part["what"] == "ear" and ears:  # 모자의 귀는 모자를 만들 때 함께 만든다
                 if side == "back":
-                    details.setdefault("earBox", _corners(part["box"]))
+                    ear_boxes.append(part["box"])
                 continue
             if on_hood and side == "belly" and hood_seen:
                 continue
+            if on_hood and part["what"] == "ear" and are_balls:
+                part = part | {"what": "ball"}
             plush += _plush(part, spots[side], side, on_hood)
-        hood_seen = any(one.get("on") == "hood" for one in plush)
+        hood_seen = bool(ear_boxes) or any(one.get("on") == "hood" for one in plush)
+    if has_toys and are_balls:
+        details["hood"] = {"ears": "none"}
+    elif ear_boxes:
+        details["hood"] = {
+            "earBoxes": [_corners(box) for box in ear_boxes],
+            "earInside": _ear_inside(ear_boxes[0], spots["back"]),
+        }
     if plush:
         details["plush"] = plush[:MOST]
     zippers = {side: _zipper(parts, spots[side], told) for side, parts in found.items()}
@@ -68,6 +86,35 @@ def raised_details(spots, told):
     if "back" in found and (lace := [part for part in found["back"] if part["what"] == "lace"]):
         details["frill"] = _frill(lace, spots["back"])
     return details
+
+
+def _has_ball_ears(parts, spots):
+    """모자 위쪽에 방울 두 개가 귀처럼 달렸는지. 끈 끝에 달린 방울은 모자 아래쪽에 있다."""
+    hood = spots.boxes.get("hood")
+    if hood is None:
+        return False
+    top = hood[1] + BALL_EARS * (hood[3] - hood[1])
+    balls = [part for part in parts if part["on"] == "hood" and part["what"] == "ball"]
+    return sum(part["box"].mean(0)[1] < top for part in balls) >= 2
+
+
+def _ear_inside(box, spots):
+    """귀 안쪽의 색을 잴 자리. 귀의 가운데가 모자와 같은 색이면 None"""
+    photo, hood = spots.photo, spots.boxes.get("hood")
+    if hood is None:
+        return None
+    size = np.array(photo.shape[1::-1])
+    left, top, right, low = np.int32(np.clip(hood, 0, 1) * [*size, *size])
+    if right <= left or low <= top:
+        return None
+    ear = np.zeros(photo.shape[:2], np.uint8)
+    cv2.fillPoly(ear, [np.int32(outline_in(photo, box) * size)], 1)
+    deep = cv2.distanceTransform(np.pad(ear, 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    y, x = np.unravel_index(deep.argmax(), deep.shape)
+    tone = cv2.cvtColor(photo, cv2.COLOR_BGR2LAB) * np.array([0.6, 1, 1])  # 그늘진 곳을 다른 색으로 보지 않게
+    cloth = np.median(tone[top:low, left:right].reshape(-1, 3), 0)
+    inside = np.median(tone[deep > 0.5 * deep.max()], 0)
+    return None if np.linalg.norm(inside - cloth) < OTHER_INK else _thousand([x, y] / size)
 
 
 def _sound(spots):
@@ -128,7 +175,17 @@ def _plush(part, spots, side, on_hood):
     if what == "ball":
         lean = 15 * np.sign(box.mean(0)[0] - middle[0]) if on_hood else 0
         return [one | {"box": _corners(box), "stalkCm": 0.4 if on_hood else 0, "leanDeg": float(lean)}]
-    outlines = [outline_in(spots.photo, box)]
+    outline = _cut_out(spots.photo, box)
+    if outline is None:
+        wide, tall = (box[1] - box[0]) * spots.photo.shape[1::-1]
+        if max(wide, tall) > LONG * min(wide, tall):
+            return []
+        outline = _rounded(box)
+    outlines = [outline]
+    if what == "tail" and not on_hood:
+        body = spots.boxes.get("body", np.array([0, 0, 1, 1]))
+        if abs(box.mean(0)[0] - middle[0]) > MIDDLE * (body[2] - body[0]):
+            what = "toy"
     share, stand = SHAPES[what]
     if on_hood and what in ("ear", "bow"):
         stand = 70
@@ -151,6 +208,12 @@ def _plush(part, spots, side, on_hood):
 
 def outline_in(photo, box):
     """네모 안에 든 부품의 테두리(사진의 0~1)"""
+    outline = _cut_out(photo, box)
+    return _rounded(box) if outline is None else outline
+
+
+def _cut_out(photo, box):
+    """사진에서 오려 낸 테두리. 부품과 옷감을 나누지 못하면 None"""
     size = np.array(photo.shape[1::-1], float)
     low, high = box * size
     wide = high - low
@@ -167,17 +230,17 @@ def outline_in(photo, box):
     try:
         cv2.grabCut(near, mask, None, np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK)
     except cv2.error:  # 네모 안과 밖의 색이 같아 나눌 수 없다
-        return _rounded(box)
+        return None
     inside = np.uint8((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD))
     inside = cv2.morphologyEx(inside, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     inside = cv2.morphologyEx(inside, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     loops = cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
     if not loops:
-        return _rounded(box)
+        return None
     loop = max(loops, key=cv2.contourArea)
     filled = cv2.contourArea(loop) / np.prod(wide * scale)
     if filled < FILLED or (np.ptp(loop[:, 0], 0) / (wide * scale)).min() < SPANNED:
-        return _rounded(box)
+        return None
     return (_smooth(loop[:, 0].astype(float)) / scale + start) / size
 
 

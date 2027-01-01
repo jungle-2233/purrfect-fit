@@ -31,7 +31,7 @@ async function request(images: PetImage[], isStopped: () => boolean): Promise<st
     if (!response.ok) throw new Error(`사진에서 강아지를 오려 내지 못했어요. (${response.status})`);
     return await blobToDataUrl(await response.blob());
   } catch (error) {
-    console.warn("오려 낸 사진 대신 비슷한 강아지를 보여줘요.", error);
+    console.warn("오려 낸 사진 대신 올린 사진을 보여줘요.", error);
     return null;
   }
 }
@@ -50,7 +50,7 @@ function start(key: string, photos: PetImage[]): Work {
 }
 
 /**
- * 사진에서 강아지만 오려 흰 테두리를 두른 그림(data URL)을 만들어 onPicture에 넘긴다. 3D를 만드는 동안 보여준다. 만들지 못하면 null이다.
+ * 사진에서 강아지만 오려 흰 테두리를 두른 그림(data URL)을 만들어 onPicture에 넘긴다. 3D를 만드는 동안과 만들지 못했을 때 보여준다. 오려 내지 못하면 null이다.
  * 돌려주는 함수를 부르면 그만 기다린다.
  */
 export function watchDogSticker(images: PetImage[], onPicture: (picture: string | null) => void): () => void {

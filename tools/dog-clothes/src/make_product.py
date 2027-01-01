@@ -174,8 +174,8 @@ def _add_pieces(product, faces, cuts, shown, size):
     if "hood" in cuts and cuts["hood"]["photo"] == "back":
         cuts["hood"]["picture"] = bare_hood(pieces["back"], details)
     main = "back" if "back" in photos else "side"
-    if box := (details.get("hood") or {}).get("earBox"):
-        parts["hood"]["ears"]["sizeCm"] = ear_cm(box, photos[main], cm_of(main))
+    if boxes := (details.get("hood") or {}).get("earBoxes"):
+        parts["hood"]["ears"]["sizeCm"] = ear_cm(boxes[0], photos[main], cm_of(main))
     if on_hood and parts.get("hood"):
         parts["hood"] |= {"worn": True, "plush": on_hood}
 
