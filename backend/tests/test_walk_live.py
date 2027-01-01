@@ -22,6 +22,9 @@ from app.users.models import AuthSession
 from app.walks import live, play
 
 STEP = {"type": "move", "x": 1.5, "z": -2.0, "yaw": 0.5, "fast": True}
+OUTFIT = {
+    "productId": "5694a30b-828f-587b-96c7-051370d0d35a", "color": "베이지", "sizeLabel": "M",
+}  # fmt: skip
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +134,7 @@ def test_members_see_each_other_move_and_talk(host, guest, walk_id):
             step = {**{key: STEP[key] for key in ("x", "z", "yaw", "fast")}, "auto": False}
             assert second.receive_json() == {
                 "type": "here", "me": kong,
-                "members": [{"memberId": bori, "step": step}], **NOTHING,
+                "members": [{"memberId": bori, "step": step, "outfit": None}], **NOTHING,
             }
             assert first.receive_json() == {"type": "came", "memberId": kong}
             second.send_json(STEP)
@@ -150,6 +153,7 @@ def test_members_see_each_other_move_and_talk(host, guest, walk_id):
         '{"type": "move", "x": 1e999, "z": 0, "yaw": 0, "fast": false}',
         '{"type": "move", "x": 90000, "z": 0, "yaw": 0, "fast": false}',
         '{"type": "say", "text": "' + " " * 2000 + '가"}',
+        '{"type": "wear"}', '{"type": "wear", "outfit": {"productId": "없는 번호"}}',
     ],
 )  # fmt: skip
 def test_broken_messages_are_ignored(host, walk_id, text):
@@ -158,6 +162,21 @@ def test_broken_messages_are_ignored(host, walk_id, text):
         socket.send_text(text)
         socket.send_json({"type": "say", "text": "들려요?"})
         assert socket.receive_json() == {"type": "said", "memberId": me, "text": "들려요?"}
+
+
+def test_members_see_what_each_other_wears(host, guest, walk_id):
+    with inside(host, walk_id) as first:
+        first.send_json({"type": "wear", "outfit": OUTFIT})
+        first.send_json({"type": "say", "text": "입었어요"})
+        assert first.receive_json()["type"] == "said"  # 내 옷은 나에게 돌려주지 않는다
+        with enter(guest, walk_id) as second:
+            [bori] = second.receive_json()["members"]  # 나중에 들어와도 입은 옷을 안다
+            assert bori["outfit"] == OUTFIT
+            assert first.receive_json()["type"] == "came"
+            for outfit in ({**OUTFIT, "color": None}, None):
+                first.send_json({"type": "wear", "outfit": outfit})
+                wore = {"type": "wore", "memberId": bori["memberId"], "outfit": outfit}
+                assert second.receive_json() == wore
 
 
 def test_talking_too_fast_is_refused(host, walk_id, monkeypatch):
