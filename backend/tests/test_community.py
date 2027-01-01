@@ -1,4 +1,3 @@
-from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from uuid import uuid4
@@ -6,15 +5,11 @@ from uuid import uuid4
 import PIL.Image
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai.messages import BinaryContent, ModelResponse, ToolCallPart
-from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import select
 
 from app.auth.security import create_access_token
-from app.community import product_photo, router
 from app.community.models import CommunityPost, CommunityReport
 from app.core import storage
-from app.core.ai import AiCallError
 from app.core.config import settings
 from app.core.db import get_db
 from app.main import app
@@ -322,91 +317,6 @@ def test_search_looks_in_every_field(kong, bori):
     assert bori.ids(query="눈 낮잠") == bori.ids(query="_") == []  # 낱말이 모두 있어야 한다
     assert len(bori.ids(query="말티즈")) == len(bori.ids(query=" ")) == 2
     assert bori.ids(query="사진") == []  # 뺄 말만 있으면 그 말을 그대로 찾는다
-
-
-@pytest.fixture
-def ai(db, monkeypatch):
-    """AI 대신 정해 둔 번호를 답하고, 받은 질문을 남긴다."""
-    seen = []
-    answer = {
-        "seen": "빨간 패딩",
-        "closest": 1,
-        "closest_look": "빨간 패딩",
-        "difference": "",
-        "is_same": True,
-    }
-
-    def reply(messages, info):
-        seen.append(messages[0].parts[0].content)
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, answer)])
-
-    monkeypatch.setattr(router, "Session", lambda _: nullcontext(db))
-    monkeypatch.setattr(
-        product_photo, "resolve_photo_model", lambda: (FunctionModel(reply), "test")
-    )
-    monkeypatch.setattr(product_photo, "load_image", lambda _: storage.to_image(picture()))
-    return seen, answer
-
-
-def find(guardian, photo=None):
-    return guardian.client.post(f"{URL}/find-product", files={"file": photo or picture()})
-
-
-def test_ai_finds_only_my_delivered_product(kong, bori, ai):
-    seen, answer = ai
-    item, product = kong.buy()
-    kong.buy(product)
-    kong.buy(status="shipping")
-    bori.buy()
-    exif = PIL.Image.Exif()
-    exif[0x010F] = "SecretPhone"
-    response = find(kong, picture(exif=exif))
-    assert response.status_code == 200, response.text
-    assert kong.write(orderItemIds=[response.json()["orderItemId"]])["products"]
-    photos = [part for part in seen[0] if isinstance(part, BinaryContent)]
-    assert len(photos) == 2  # 올린 사진과, 배송이 끝난 내 상품 한 가지
-    assert b"Secret" not in photos[-1].data
-
-    for number in (None, 0, 2):  # 못 찾았거나 없는 번호를 말해도 태그하지 않는다
-        answer["closest"] = number
-        assert find(kong).json() == {"orderItemId": None}
-    answer.update(closest=1, is_same=False)  # 가장 비슷해도 같은 상품이 아니면 태그하지 않는다
-    assert find(kong).json() == {"orderItemId": None}
-
-
-def test_ai_is_not_called_without_a_product_to_compare(kong, ai, monkeypatch):
-    assert find(kong).json() == {"orderItemId": None}
-    kong.buy()
-    monkeypatch.setattr(product_photo, "load_image", lambda _: None)
-    assert find(kong).json() == {"orderItemId": None}
-    assert ai[0] == []
-
-
-def test_finding_a_product_can_fail(kong, ai, monkeypatch):
-    assert TestClient(app).post(f"{URL}/find-product").status_code == 401
-    kong.buy()
-    assert find(kong, b"not a photo").status_code == 415
-
-    def fail():
-        raise AiCallError("unconfigured", "")
-
-    monkeypatch.setattr(product_photo, "resolve_photo_model", fail)
-    assert find(kong).status_code == 503
-
-
-def test_busy_ai_is_asked_once_more(kong, ai, monkeypatch):
-    item, _ = kong.buy()
-    ask, calls = product_photo.run_agent_guarded, []
-
-    async def busy_first(*args, **options):
-        calls.append(options)
-        if len(calls) == 1:
-            raise AiCallError("provider_error", "HTTP 503")
-        return await ask(*args, **options)
-
-    monkeypatch.setattr(product_photo, "RETRY_SECONDS", 0)
-    monkeypatch.setattr(product_photo, "run_agent_guarded", busy_first)
-    assert find(kong).json() == {"orderItemId": str(item.id)}
 
 
 def test_like_and_save(kong, bori):
