@@ -45,6 +45,8 @@ def get_target(db: Session, seller_id: UUID, reservation_id: UUID) -> Target:
     row = _seller_reservation(db, seller_id, reservation_id)
     if row.status != "completed":
         raise HTTPException(409, "이용을 완료한 예약에만 기록을 남길 수 있어요.")
+    if row.quote_snapshot["serviceType"] not in CHECKS:
+        raise HTTPException(409, "미용과 숙박 예약에만 기록을 남길 수 있어요.")
     if _find(db, reservation_id) is not None:
         raise _already_sent()
     if not _in_time(row):
@@ -89,10 +91,11 @@ def create_record(
 
 def get_seller_record(db: Session, seller_id: UUID, reservation_id: UUID) -> SellerRecordRead:
     row = _seller_reservation(db, seller_id, reservation_id)
+    service_type = row.quote_snapshot["serviceType"]
     record = _find(db, reservation_id)
     return SellerRecordRead(
-        record=_read(record, row.quote_snapshot["serviceType"]) if record else None,
-        can_write=record is None and _in_time(row),
+        record=_read(record, service_type) if record else None,
+        can_write=record is None and service_type in CHECKS and _in_time(row),
     )
 
 

@@ -137,16 +137,18 @@ def test_send_read_and_delete(client, db, shop, folder):
 
     # 두 번째 기록은 막고, 알림에는 특이사항 원문을 넣지 않는다
     assert send(client, seller_url, headers=headers, data=form).status_code == 409
-    notice = db.scalars(select(Notification).where(Notification.type == "reservation_record")).one()
+    link = my_url.removesuffix("/record").replace("/api", "/my-page")
+    notices = select(Notification).where(Notification.link == link)
+    notice = db.scalars(notices).one()
     assert "꼭 확인할 내용" in notice.message and "상처" not in notice.message
-    assert notice.link == my_url.removesuffix("/record").replace("/api", "/my-page")
+    assert notice.type == "reservation_record"
 
     assert client.delete(my_url).status_code == 204
     assert saved(folder) == [] and client.get(my_url).json() is None
     assert client.delete(my_url).status_code == 404
     # 잘못 보낸 기록을 보호자가 지우면 다시 보낼 수 있고 알림도 다시 간다
     assert send(client, seller_url, headers=headers, data={"memo": "다시"}).status_code == 201
-    assert len(db.scalars(select(Notification.id)).all()) == 2
+    assert len(db.scalars(notices).all()) == 2
 
 
 def test_only_finished_reservations(client, shop):
@@ -270,3 +272,13 @@ def test_demo_reservation_can_be_shown_again(client, db, shop):
         assert seed.add_finished_reservation(db, seller.email, guardian.email) == first
     with pytest.raises(ValueError):
         seed.add_finished_reservation(db, guardian.email, guardian.email)
+
+
+def test_only_grooming_and_hotel_have_records(client, db, shop):
+    headers, reserve = shop
+    url, _ = reserve()
+    row = db.get(Reservation, UUID(url.split("/")[-2]))
+    row.quote_snapshot = row.quote_snapshot | {"serviceType": "hospital"}
+    db.commit()
+    assert client.get(url, headers=headers).json() == {"record": None, "canWrite": False}
+    assert send(client, url, headers, {"memo": "글"}).status_code == 409
