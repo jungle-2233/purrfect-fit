@@ -33,7 +33,7 @@ export function ReservationList() {
                   <p className="mt-1 text-sm">{reservation.serviceName} · {reservation.petName}</p>
                   <p className="mt-2 text-sm text-(--sub)">{reservationPeriod(reservation)}</p>
                   <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm font-bold">
-                    <span>{reservation.isTrial && "요금 "}{reservationPrice(reservation.totalPrice)}</span>
+                    <span>{reservation.isTrial && "예시 요금 "}{reservationPrice(reservation.totalPrice)}</span>
                     <span className="text-(--brand)">예약 상세 →</span>
                   </div>
                 </Link>
