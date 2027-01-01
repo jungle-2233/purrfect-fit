@@ -9,6 +9,7 @@ import {
   updateMemberInfoApi,
   type AuthUserDto,
 } from "./authApi";
+import { clearPrivateDrafts } from "./privateDraft";
 import type {
   AuthState,
   LoginResult,
@@ -260,6 +261,7 @@ export function logoutMockSession() {
   void logoutApi().catch(() => {
     // 네트워크 오류가 나더라도 화면의 로그인 상태는 먼저 해제한다.
   });
+  clearPrivateDrafts();
 }
 
 /** 이름과 마케팅 수신 동의를 고친다. 실패하면 ApiError를 그대로 던진다. */
