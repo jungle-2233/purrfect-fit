@@ -5,7 +5,7 @@ from functools import lru_cache
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import shape
+from . import head_shape, shape
 from .breeds import MUZZLE, PAW, SKULL, Breed, Drop, Mix, Pug, blend, interp, soft, srgb
 from .shape import (
     BODY,
@@ -23,6 +23,7 @@ from .shape import (
     smin,
     step,
 )
+from .stand import stand
 
 PUG = Pug()
 lerp = lambda a, b, t: a + (b - a) * t
@@ -366,6 +367,14 @@ class Any(Mix):
                 (a + b) * (B.CF if i == 4 else 1) for i, (a, b) in enumerate(zip(K["lift"], up))
             ),
         }  # 스피츠처럼 길고 빽빽한 털은 더 선다
+        if t := c.get(
+            "legs"
+        ):  # 사진에서 잰 두께까지 서서 뻗는 다리 털. 끝은 ball의 leg가 고르게 자른다
+            put = lambda v, x: (*v[:2], x, *v[3:])
+            L = put(L, np.asarray(L[2], float) * (1.9 * t + 0.006) / one(2))
+            lay = put(lay, 0.50 * t)
+            K["lift"] = put(K["lift"], max(K["lift"][2], 0.62))
+            K["droop"] = put(K["droop"], min(K["droop"][2], 0.12))
         B.FUR = dict(L=tuple(L), lift=K["lift"], layer=lay, droop=K["droop"])
         B.WOOL = K["wool"]
         B.coatRef = float(np.clip(one(0) / 0.040, 0.3, 0.9))
@@ -417,7 +426,11 @@ class Any(Mix):
         B.PUFF = c.get("round") == 2
         B.ROUND = bool(c.get("round"))
         B.VEIL = B.brow()
-        B.WINDOW = (0.0112 if c.get("round") else Any.WINDOW) - 0.0016 * (B.VEIL > 0)
+        # 털이 긴 얼굴은 눈꺼풀의 검은 테까지 눈으로 보인다. 테가 털에 덮이면 눈이 사진보다 작아 보인다
+        B.EYE_RIM = 0.0014 if B.VEIL else 0.0
+        B.WINDOW = (0.0112 if c.get("round") else Any.WINDOW) + (0.0018 - 0.0050 * B.VEIL) * (
+            B.VEIL > 0
+        )
         B.BEARD = c["type"] == "wire" and float(np.mean(c["L"][6])) >= 0.022
         if B.PUFF:
             K = {**K, "lift": (*K["lift"][:4], 0.34, 0.46, 0.60, 0.34, K["lift"][8])}
@@ -427,6 +440,13 @@ class Any(Mix):
             B.BALL = c.get("ball") or (h, h)
             B.trim = B.ball
             B.APART, B.HANG, B.HANG_LOW = c.get("ears") or (0.0, 0.0, 0.0)
+            B.SHAPE = c.get("shape") if B.PUFF else None  # 사진에서 잰 머리와 귀의 윤곽
+            if B.SHAPE:
+                B.APART = B.SHAPE["apart"]
+                B.HANG = max(B.SHAPE["ear"]) * 1.2 if B.SHAPE["ear"] else 0.0
+                # 공처럼 빗어 세운 머리털은 뭉치지 않고 고르게 퍼진다
+                head, k = B.WOOL["body"] | B.WOOL.get("head", {}), 0.35 + 0.65 * B.SHAPE["comb"]
+                B.WOOL = {**B.WOOL, "head": head | dict(t1=head["t1"] * k, t2=head["t2"] * k)}
             c = {
                 **c,
                 "L": [
@@ -582,6 +602,15 @@ class Any(Mix):
             B.EAR_TIP = (0.066, -0.176 + P["ey"], z - L)
             B.earBare = 0.6
             B.earSwing = 1.0
+            if (
+                B.PUFF and B.SHAPE and B.HANG
+            ):  # 크게 부푼 귀의 속살이 계산하는 자리 밖으로 나가지 않게
+                x, h = np.linspace(0.05, 0.20, 76), head_shape.MIDDLE[2] + B.SHAPE["at"][1]
+                line = np.stack(
+                    np.broadcast_arrays(x[:, None], -0.176, h + np.linspace(-0.05, 0.03, 9)), -1
+                )
+                wide = x[(B.ear_puff(line.astype(np.float32), 0.60) < 0.002).any(1)]
+                B.XMAX = float(max(B.XMAX, wide.max(initial=0) + 0.004))
             return B
         y = -0.181 + P["ey"]
         B.EAR_AT = (x, y, z)
@@ -608,9 +637,10 @@ class Any(Mix):
     def ear_field(B, p):
         ear = B.ear_flap(p)
         if (
-            B.PUFF and B.APART
+            B.PUFF and B.HANG
         ):  # 푸들의 귀는 털 공이다. 납작한 귀에서만 털이 나면 공이 다 차지 않는다
-            ear = smin(ear, B.ear_puff(p, 0.60) + 0.030 * (1 - B.APART), 0.010)
+            thin = 0.0 if B.SHAPE else 0.030 * (1 - B.APART)
+            ear = smin(ear, B.ear_puff(p, 0.60) + thin, 0.010)
         return ear
 
     def ear_flap(B, p):
@@ -709,7 +739,7 @@ class Any(Mix):
 
     def ear_gap(B, p):
         gap = B.flap_gap(p)
-        return np.minimum(gap, B.ear_puff(p, 0.60)) if B.PUFF and B.APART else gap
+        return np.minimum(gap, B.ear_puff(p, 0.60)) if B.PUFF and B.HANG else gap
 
     def flap_gap(B, p):
         """처진 귀까지의 거리. ear_field는 납작한 타원의 옆쪽에서 실제보다 훨씬 가깝게 나와, 그대로 쓰면 귀 뒤의 어깨 살이 귀로 잡힌다"""
@@ -925,7 +955,10 @@ class Any(Mix):
             B.ROUND or B.style in ("curly", "long")
         ):
             return 0.0
-        return 0.50 * float(step(0.010, 0.020, np.float32(np.mean(B.FUR["L"][4]))))
+        shut = 1 - 0.75 * step(
+            0.65, 0.85, np.float32(B.V.get("open", 0.75))
+        )  # 사진에서 눈이 동그랗게 다 보이면 덮지 않는다
+        return 0.50 * float(shut * step(0.010, 0.020, np.float32(np.mean(B.FUR["L"][4]))))
 
     def brows(B, c):
         """눈 바로 위에 난 털인 정도(0~1)"""
@@ -1014,77 +1047,142 @@ class Any(Mix):
             )
         return out
 
-    def ear_puff(B, q, size=1.0):
+    def ear_puff(B, q, size=1.0, placed=False):
         """머리에서 따로 늘어진 귀털의 둥근 겉면(푸들). B.HANG: 머리 살에서 귀 끝까지 옆으로 나온 만큼, size: 속살이면 1보다 작게"""
+        if B.SHAPE:
+            if not placed:
+                q = B.placed(q)
+            x, z = B.SHAPE["at"]
+            reach = np.array(B.SHAPE["ear"]) * size
+            return B.ratios["head"] * head_shape.star(
+                q,
+                (x, -0.176, head_shape.MIDDLE[2] + z),
+                np.append(head_shape.ROUND, 360),
+                np.append(reach, reach[0]),
+                min(0.036, 1.1 * float(np.mean(reach))) * size,
+            )
         w = 0.022 + 0.19 * B.HANG
         out = 0.0450 * B.P["sw"] + B.HANG
         low = 0.026 * B.HANG_LOW
         size = np.array((w, 0.036, 0.0480 + low)) * size
         return ell(q, (out - w, -0.176, 0.3180 - low), tuple(size))
 
+    def mustache(B, q):
+        """둥글게 깎은 머리의 도톰한 콧수염"""
+        h = min(min(B.BALL) / 0.62, 0.028)
+        return ell(
+            q,
+            (0, B.P["ny"] + 0.030, B.P["nz"] - 0.0125),
+            (0.034 * B.P["mw"] + h * 0.66, 0.034 + h * 0.20, 0.022 + h * 0.48),
+        )
+
+    def dome(B, q):
+        """둥글게 깎은 머리의 겉면까지의 거리. 사진에서 윤곽을 쟀으면(head_shape) 그 모양이고, 못 쟀으면 너비와 높이만 맞춘 공이다"""
+        a, b = B.BALL
+        if B.SHAPE:
+            # 앞뒤로는 이마와 뒤통수가 턱보다 깊다
+            deep = np.interp(head_shape.TURN, (90, 130), (0.052 + (a + b) * 0.40, 0.040 + a * 0.65))
+            middle = 0, -0.188, head_shape.MIDDLE[2]
+            e = head_shape.star(q, middle, head_shape.TURN, B.SHAPE["head"], deep)
+            return smin(e, B.mustache(q), 0.003)
+        w = B.P["sw"]
+        e = ell(
+            q,
+            (0, -0.184, 0.3470 - max(0, a - b) * 0.35),
+            (0.0450 * w + a, 0.052 + (a + b) * 0.40, 0.0430 + b + max(0, a - b) * 0.35),
+        )
+        jaw = (0.0430 * w + a * 0.96, 0.036 + a * 0.65, 0.028 + a * 0.60)
+        e = smin(e, ell(q, (0, -0.200, 0.3130), jaw), 0.012)
+        return smin(e, B.mustache(q), 0.003)
+
+    def combed(B, c):
+        """둥글게 깎은 머리에서 털이 사방으로 서지 않고 밑으로 흐르는 정도: 눈높이 아래의 볼과 머리 옆"""
+        low = step(B.EYE[2] + 0.030, B.EYE[2] - 0.012, c.z)
+        return B.SHAPE["comb"] * c.hd * low * step(0.010, 0.026, np.abs(c.x))
+
+    def placed(B, p):
+        """점 p가 화면에 섰을 때의 자리를, 머리를 기준으로 사진에서 잰 크기(head_shape)로. 화면은 머리를 키우면서 털의 길이는 그대로 두고,
+        턱 아래로 늘어진 귀는 몸처럼 세운다(stand.py). 그만큼 미리 맞춰 두지 않으면 머리가 작고 귀 밑이 잘려 보인다"""
+        flat = p.reshape(-1, 3)
+        middle = V(0, -0.190, 0.345)
+        at = stand(np.r_[middle[None], flat], B.cm, B.ratios, B.RISE)
+        return (middle + (at[1:] - at[0]) / B.ratios["head"]).astype(np.float32).reshape(p.shape)
+
+    def room(B, c):
+        """살에서 깎은 겉면까지 털이 자랄 자리(m)를 보통 두께로 나눈 값: 머리, 귀. 사진에서 윤곽을 잰 머리는 방향마다 두께가 다르다"""
+        head = ear = np.ones(len(c.q), np.float32)
+        if B.PUFF and B.SHAPE:
+            q = B.placed(c.q)
+            head = np.clip(-B.dome(q) * B.ratios["head"] / max(B.BALL), 0.25, 1.6)
+            if B.HANG:
+                ear = np.clip(-B.ear_puff(q, placed=True) / B.HANG, 0.25, 1.3)
+        on = c.hd > 0.5
+        return np.where(on, head, np.where(c.ear > 0.5, ear, 1.0)).astype(np.float32)
+
     def ball(B, C, q):
         """둥글게 깎은 머리와 다리: 머리뼈 겉에서 머리털 길이만큼 떨어진 둥근 겉면 밖은 자른다.
         겉면은 털이 난 부위마다 다르다. 저마다 그 겉면을 쓰는 털만 잰다"""
-        a, b = B.BALL
-        h = min(a, b) / 0.62
-        w = B.P["sw"]
-        ny = B.P["ny"]
 
-        def head(q, _):
-            e = ell(
-                q,
-                (0, -0.184, 0.3470 - max(0, a - b) * 0.35),
-                (0.0450 * w + a, 0.052 + (a + b) * 0.40, 0.0430 + b + max(0, a - b) * 0.35),
-            )
-            e = smin(
-                e,
-                ell(
-                    q,
-                    (0, -0.200, 0.3130),
-                    (0.0430 * w + a * 0.96, 0.036 + a * 0.65, 0.028 + a * 0.60),
-                ),
-                0.012,
-            )
-            return smin(
-                e,
-                ell(
-                    q,
-                    (0, ny + 0.030, B.P["nz"] - 0.0125),
-                    (
-                        0.034 * B.P["mw"] + min(h, 0.028) * 0.66,
-                        0.034 + min(h, 0.028) * 0.20,
-                        0.022 + min(h, 0.028) * 0.48,
-                    ),
-                ),
-                0.003,
-            )  # 도톰한 콧수염
+        def shown(q, root):
+            # 뿌리는 화면에 설 자리로, 털은 머리가 커지는 만큼 짧게 본다
+            if not B.SHAPE:
+                return q
+            return B.placed(root)[:, None] + (q - root[:, None]) / np.float32(B.ratios["head"])
 
-        def leg(q, root_y):
+        head = lambda q, root: B.dome(shown(q, root))
+        thick = B.V["coat"].get("legs") or np.mean(B.FUR["L"][2]) * 0.78
+
+        skin = lambda q: sdf(q.reshape(-1, 3)).reshape(q.shape[:-1])
+        full = bool(B.V["coat"].get("legs"))
+
+        def leg(q, root, far=None):
             x, y, z = q[..., 0], q[..., 1], q[..., 2]
-            r = np.mean(B.FUR["L"][2])
             ya = np.where(
-                root_y[:, None] < 0.03,
+                root[:, 1:2] < 0.03,
                 shape.fpaw() + 0.012,
                 B.HPAW + 0.016 * step(0.03, 0.10, z),
             )
-            g = np.hypot(x - 0.043, (y - ya) * 0.86) - (
-                0.013 + r * 0.78 + 0.006 * step(0.02, 0.11, z)
-            )
-            return g - 0.16 * np.clip(z - 0.105, 0, 1) - 0.9 * np.clip(z - 0.135, 0, 1)
-
-        def body(q, _):  # 몸도 가위로 다듬어 겉면이 고르다
-            return sdf(q.reshape(-1, 3)).reshape(q.shape[:-1]) - B.FUR["L"][0] * 0.52
-
-        def ear(q, _):
-            e = head(q, _)
-            out = e - 0.003
-            if B.APART:
-                out = out * (1 - B.APART) + np.minimum(B.ear_puff(q), out + 0.006) * B.APART
+            g = np.hypot(x - 0.043, (y - ya) * 0.86) - (0.013 + thick + 0.006 * step(0.02, 0.11, z))
+            g = g - 0.16 * np.clip(z - 0.105, 0, 1)
+            out = g - 0.9 * np.clip(z - 0.135, 0, 1)
+            if full:
+                # 어깨와 허벅지에서는 몸의 겉면에 맞춘다. 다리 털 길이대로 두면 어깨에 갈기가 있는 것처럼 부푼다
+                up = np.flatnonzero((z > 0.06).any(1))
+                far = skin(q[up]) if far is None else far[up]
+                out[up] = np.maximum(out[up], flank(q[up], root[up], far))
             return out
 
-        def mixed(q, root_y):
+        def flank(q, root, far):
+            # far: 살에서 떨어진 거리. 다리 털의 두께에서 몸 털의 두께로 위로 갈수록 이어진다
+            t = (0.52 if B.PUFF else 0.35) * B.FUR["L"][0] + 0.004
+            t = t + (max(thick, t) - t) * step(0.22, 0.12, q[..., 2])
+            # 뿌리보다 한참 밑까지 처진 털끝은 살에 붙은 것만 남긴다. 팔꿈치와 허벅지 끝에서 술처럼 늘어지지 않게 한다
+            low = step(0.018, 0.045, root[:, 2:3] - q[..., 2])
+            return far - t * (1 - 0.55 * low)
+
+        def joint(q, root):
+            # 다리가 몸에 이어지는 자리(팔꿈치 뒤, 엉덩이). 다리 털만큼 길어진 털이 치마처럼 뻗지 않게 한다
+            far = skin(q)
+            low = np.where(q[..., 2] < 0.23, leg(q, root, far), 1.0)
+            return np.minimum(flank(q, root, far), low)
+
+        def body(q, _):  # 몸도 가위로 다듬어 겉면이 고르다
+            return skin(q) - B.FUR["L"][0] * 0.52
+
+        def ear(q, root):
+            q = shown(q, root)
+            out = B.dome(q) - 0.003
+            if B.APART:
+                puff = B.ear_puff(q, placed=True)
+                out = out * (1 - B.APART) + np.minimum(puff, out + 0.006) * B.APART
+            return out
+
+        def mixed(q, root):
             # 부위가 갈리는 자리의 털도 빠짐없이 다듬는다. 남겨 두면 귀털만큼 길어져 철사처럼 삐져나온다
-            return np.minimum(np.minimum(body(q, root_y), head(q, root_y)), leg(q, root_y))
+            # leg의 겉면은 위로 갈수록 넓어져서 다리 높이에서만 쓴다
+            far = skin(q)
+            low = np.where(q[..., 2] < 0.23, leg(q, root, far), 1.0)
+            return np.minimum(np.minimum(far - B.FUR["L"][0] * 0.52, head(q, root)), low)
 
         out = np.full(q.shape[:-1], -1, np.float64)
         left = np.ones(len(q), bool)
@@ -1092,13 +1190,14 @@ class Any(Mix):
             (C.hd > 0.5, head),
             ((C.ear > 0.5) & bool(B.PUFF), ear),
             ((C.body > 0.5) & bool(B.PUFF), body),
-            (C.leg > 0.6, leg),
+            ((C.leg > 0.6) & (C.z < 0.23), leg),
+            ((C.leg > 0.1) & (full and not B.PUFF), joint),
             (np.full(len(q), bool(B.PUFF)), mixed),
         ):
             on = np.flatnonzero(on & left)
             left[on] = False
             if len(on):
-                out[on] = cut(q[on], C.y[on])
+                out[on] = cut(q[on], C.q[on])
         return out
 
     def lion(B):
@@ -1194,6 +1293,10 @@ class Any(Mix):
 
     def lay(B, c):
         f, k = B.lay_(c), B.brows(c)[:, None]
+        if B.PUFF and B.SHAPE:
+            # 민들레처럼 얼굴 가운데에서 사방으로만 뻗으면 강아지가 모두 똑같아 보인다. 볼의 털은 빗은 대로 밑으로 흐른다
+            g = (B.combed(c))[:, None]
+            f = nrm(f) * (1 - g) + c.side(0.42, 0.10, -0.90) * g
         # 눈썹 털은 앞으로 나왔다가 눈 위로 내려온다
         return nrm(f * (1 - k) + c.side(0.25, -0.55, -0.75) * k) if B.VEIL else f
 
@@ -1285,6 +1388,9 @@ class Any(Mix):
                 * (1 + 0.7 * back * (B.style not in ("smooth", "curly")))
             ),
         )
+        room = B.room(c)
+        # 처지고 구부러진 털도 겉면까지 닿아야 윤곽이 뾰족뾰족하지 않다. 남는 길이는 가위질로 자른다
+        L = L * room * (1.35 if B.PUFF and B.SHAPE else 1.0)
         belly = step(-0.5, -0.95, c.n[:, 2]) * c.body
         stop = (
             max(
@@ -1335,7 +1441,9 @@ class Any(Mix):
             1 - 0.28 * (B.style == "dense") * (1 - 0.55 * shag) * np.clip(c.body + c.leg, 0, 1)
         )
         L = L * (1 + 0.35 * waist)  # 배와 옆구리 털이 길어서 허리가 잘록해 보이지 않는다
-        lift, droop, layer = part("lift"), part("droop"), part("layer")
+        lift, droop, layer = part("lift"), part("droop"), part("layer") * room
+        if B.PUFF and B.SHAPE:
+            droop = droop + 0.22 * B.combed(c)
         t, g = B.mane(c)
         thick = 1.0
         # 얇은 갈기는 볼 옆으로 뻗치지 않고 볼을 따라 눕는다
