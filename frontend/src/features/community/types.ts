@@ -63,8 +63,8 @@ export type Consult = {
   /** 참이면 병원 안내를 먼저 보여 주고, 수의사에게 보낼 수 없다. */
   isUrgent: boolean;
   aiAnswer: string;
-  /** 비어 있으면 근거 자료를 찾지 못한 답이다. */
-  aiSources: { sourceId: string; title: string; url: string }[];
+  /** AI가 답에 쓴 자료. 비어 있으면 근거 자료를 찾지 못한 답이다. */
+  aiSources: { sourceId: string; title: string; publisher: string; url: string; summary: string }[];
   /** 수의사에게 보내지 않았으면 null */
   status: ConsultStatus | null;
   /** 보낼 때의 단골 병원 이름 */

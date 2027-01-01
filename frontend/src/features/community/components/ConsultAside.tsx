@@ -48,20 +48,30 @@ function HurryCard() {
   );
 }
 
-export function ReplyCard({ consult: { aiAnswer, aiSources, isUrgent } }: { consult: Consult }) {
+/** AI 답변과 그 답에 쓴 자료. 쓴 자료가 없으면 자료 카드도 없다. */
+export function ReplyCard({ consult: { aiAnswer, aiSources } }: { consult: Consult }) {
   return (
-    <section aria-label="AI 답변" role="status" className={cardStyle}>
-      <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">AI 답변</p>
-      <p className="my-2 text-[16px] leading-[1.55] font-semibold break-keep">{aiAnswer}</p>
-      {/* 위험한 말에는 자료를 찾지 않고 병원 안내만 한다 */}
-      {!isUrgent && (
-        <p className="text-[13px] break-keep text-foreground-muted">
-          출처 {aiSources.length === 0 ? "없음. 맞는 자료를 찾지 못했어요." : aiSources.map(({ sourceId, title, url }) => (
-            <a key={sourceId} href={url} target="_blank" rel="noreferrer" className="mr-2 underline">{title}</a>
-          ))}
-        </p>
+    <>
+      <section aria-label="AI 답변" role="status" className={cardStyle}>
+        <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">AI 답변</p>
+        <p className="mt-2 text-[16px] leading-[1.55] font-semibold break-keep">{aiAnswer}</p>
+      </section>
+      {aiSources.length > 0 && (
+        <section className={cardStyle}>
+          <h2 className="text-[17px] font-bold tracking-[-0.02em]">참고한 자료</h2>
+          <ul className="mt-3 flex flex-col gap-4">
+            {aiSources.map(({ sourceId, title, publisher, url, summary }) => (
+              <li key={sourceId} className="text-[13px] leading-[1.55] break-keep text-foreground-muted">
+                <p className="text-[14px] font-bold text-foreground">{title}</p>
+                <p>{publisher}</p>
+                <p className="mt-1 line-clamp-2 text-[14px] text-foreground">{summary}</p>
+                <a href={url} target="_blank" rel="noreferrer" aria-label={`${title} 원문 보기 (새 창)`} className="inline-flex min-h-11 items-center font-bold text-brand underline">원문 보기</a>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
