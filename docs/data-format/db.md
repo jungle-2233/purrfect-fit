@@ -15,6 +15,7 @@
 | 회원 | `backend/app/users/models.py` |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |
+| 공공데이터 인허가·갱신 실행 기록 | `backend/app/place_sync/models.py`. 인허가별 현재 상태와 실행별 결과를 관리한다. |
 | 업체 찜 | `backend/app/place_favorites/models.py`의 `place_favorites`. 회원과 업체 조합(`user_id`, `place_id`)은 고유하다. 비공개 업체는 찜 목록에서 제외하며 기존 찜은 해제할 수 있다. |
 | 개개팅 | `backend/app/penpals/models.py`(참여, 연결, 편지, 차단, 신고) |
 | 커뮤니티 | `backend/app/community/models.py`(글, 사진, 상품 태그, 좋아요·저장, 신고) |
@@ -24,6 +25,14 @@
 | 대화 저장소 | ✅ `4af950525ca8`에서 `pet_agent_harness` 스키마를 만들고 `8c921b3e6af4`에서 `PostgresConversationStore`의 표 4개와 인덱스를 준비한다. 기존 기록은 유지하며, 어느 표에든 데이터가 있으면 다운그레이드를 중단한다. |
 
 표를 고치는 규칙은 최상위 `AGENTS.md`의 "공통 DB"를 따릅니다. 승인 없이 고치지 않습니다.
+
+## ✅ 공공데이터 인허가와 갱신 실행 기록
+
+- `place_sync_logs`는 비교(`dry_run`) 또는 반영(`apply`) 시도마다 한 행을 둔다. 재시도도 별도 실행이다. 상태는 `running`, `success`, `failed`, `pending_review`로 구분한다.
+- `place_licenses`는 출처, 인허가 업종, 관리번호 조합이 고유하다. 관리번호는 앞자리 0을 보존하도록 문자열 전체를 사용한다. 기존 `places.source_key`를 인허가 번호로 바꾸지 않는다.
+- 겸업 업체에는 인허가 여러 건을 연결할 수 있다. 업종은 `grooming`, `boarding`, `hospital`로 구분한다. 위탁관리업(`boarding`) 등록만으로 호텔 서비스 제공 여부를 판단하지 않는다.
+- 연결 상태는 `pending`, `matched`, `excluded` 중 하나다. `matched`에는 업체가 필요하다. 영업 상태(`active`, `suspended`, `closed`, `unknown`)와 지도 공개 여부(`places.is_active`)는 별개다.
+- `last_seen_run_id`는 마지막 관측 실행만 참조한다. 실행별 집계만으로는 업체별 과거 변경 내역을 복원할 수 없다.
 
 ## ✅ 미용·호텔 예약 (`reservations`)
 
