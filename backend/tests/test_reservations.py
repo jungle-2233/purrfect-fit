@@ -228,6 +228,51 @@ def booking(client, db, request):
 
 
 @pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_seller_detail_pet_profile(client, db, kind):
+    body = setup_request(client, db, kind, "manual")
+    store_id, headers = seller_headers(db)
+    db.get(Place, UUID(body["placeId"])).store_id = store_id
+    db.commit()
+    rid = client.post("/api/reservations", json=body).json()["reservationId"]
+    url = f"/api/seller/reservations/{rid}"
+    initial = {
+        "breed": None,
+        "weightKg": 3.2,
+        "allergyStatus": "unknown",
+        "allergies": [],
+        "gender": "unknown",
+        "birthDate": None,
+        "isBirthDateEstimated": False,
+        "neuterStatus": "unknown",
+    }
+    detail = client.get(url, headers=headers).json()
+    assert {key: detail[key] for key in initial} == initial
+
+    profile = {
+        "breed": "maltese",
+        "weightKg": 4.5,
+        "allergyStatus": "has",
+        "allergies": [{"name": "연어"}, {"name": "닭"}],
+        "gender": "female",
+        "birthDate": "2022-05-01",
+        "isBirthDateEstimated": True,
+        "neuterStatus": "neutered",
+    }
+    updated = client.patch(f"/api/pets/{body['petId']}", json=profile)
+    assert updated.status_code == 200, updated.text
+    response = client.get(url, headers=headers)
+    assert response.headers["cache-control"] == "no-store"
+    detail = response.json()
+    assert {key: detail[key] for key in profile} == profile | {"allergies": ["닭", "연어"]}
+    assert detail["petName"] == "콩이"
+    (summary,) = client.get("/api/seller/reservations", headers=headers).json()
+    assert profile.keys().isdisjoint(summary)
+    assert profile.keys().isdisjoint(client.get(f"/api/reservations/{rid}").json())
+    _, other = seller_headers(db)
+    assert client.get(url, headers=other).status_code == 404
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
 def test_seller_history(client, db, kind):
     body = setup_request(client, db, kind, "manual")
     store_id, headers = seller_headers(db)

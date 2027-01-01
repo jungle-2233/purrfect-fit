@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -56,6 +56,17 @@ class ReservationDetail(ReservationSummary):
     canceled_at: datetime | None
     canceled_by: Literal["user", "seller", "system"] | None
     cancellation_reason: str | None
+
+
+class SellerReservationDetail(ReservationDetail):
+    breed: str | None
+    weight_kg: float | None
+    allergy_status: Literal["unknown", "none", "has"]
+    allergies: list[str]
+    gender: Literal["male", "female", "unknown"]
+    birth_date: date | None
+    is_birth_date_estimated: bool
+    neuter_status: Literal["neutered", "intact", "unknown"]
 
 
 class SellerStatusUpdate(ApiModel):
