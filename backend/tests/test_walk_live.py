@@ -273,6 +273,8 @@ def test_silent_connection_is_closed(db, host, guest, walk_id, same_db, monkeypa
 def test_still_dogs_play_and_everyone_sees_the_same(host, guest, walk_id, monkeypatch):
     monkeypatch.setattr(live, "PLAY_EVERY", 0.01)
     monkeypatch.setattr(play, "IDLE", 0.05)
+    # 한 사람의 자리만 먼저 알려졌을 때 가끔 나오는 혼자 뒹굴기가 끼어들지 않게 한다
+    monkeypatch.setattr(play.Random, "random", lambda _self: 0.5)
     with inside(host, walk_id) as one, inside(guest, walk_id) as two:
         for socket in (one, two):
             socket.send_json({**STEP, "fast": False})
