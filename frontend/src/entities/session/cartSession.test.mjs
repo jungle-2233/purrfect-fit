@@ -5,7 +5,7 @@ import test from "node:test";
 
 registerHooks({
   resolve(name, context, next) {
-    if (name.startsWith("@/") || name === "./authApi") {
+    if (name.startsWith("@/") || name === "./authApi" || name === "./privateDraft") {
       const path = name.replace("@/", "../../") + ".ts";
       return { url: new URL(path, import.meta.url).href, shortCircuit: true };
     }
@@ -28,7 +28,10 @@ async function delayedSession(t) {
 
 test("세션 조회 중 로그아웃하면 로딩을 끝내고 지연된 회원 응답을 무시한다", async t => {
   const { store, response } = await delayedSession(t);
+  globalThis.sessionStorage = { "private-draft:a": "쓰던 글", removeItem(key) { delete this[key]; } };
+  t.after(() => { delete globalThis.sessionStorage; });
   store.logoutMockSession();
+  assert.equal(sessionStorage["private-draft:a"], undefined);
   assert.equal(store.getAuthSnapshot().restoring, false);
   response.resolve(Response.json({ userId: "old" }));
   await setImmediate();
