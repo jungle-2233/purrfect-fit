@@ -385,6 +385,13 @@ read -rs DEMO_VET_PASSWORD && export DEMO_VET_PASSWORD
 sudo --preserve-env=DEMO_VET_PASSWORD docker exec -e DEMO_VET_PASSWORD purrfect-fit-server-backend-1 python -m app.consults.seed
 ```
 
+AI 건강 상담이 읽을 근거 자료를 넣고, 담당자가 원문과 비교한 번호만 검토 표시를 합니다. 검토 표시가 없으면 AI가 쓰지 않습니다. 요약이 바뀌면 `load`가 검토 표시를 지우므로 다시 검토합니다.
+
+```bash
+sudo docker exec purrfect-fit-server-backend-1 python -m app.consults.sources load
+sudo docker exec purrfect-fit-server-backend-1 python -m app.consults.sources review 검토한-사람의-이메일 1 2 5
+```
+
 ## 알아둘 점
 
 - 되돌리기는 코드만 됩니다. DB 표는 새 버전 상태로 남으므로, 칸을 지우거나 이름을 바꾸는 변경은 두 번에 나눠 배포합니다.
