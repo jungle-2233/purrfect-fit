@@ -21,7 +21,7 @@
     "title": "설사",
     "publisher": "미국 코넬대 수의과대학",
     "url": "https://www.vet.cornell.edu/departments-centers-and-institutes/riney-canine-health-center/canine-health-topics/diarrhea",
-    "summary": "가벼운 설사는 저절로 낫는 일이 많아요. 변이 검거나 피가 섞이고, 토하거나 먹지 않거나 기운이 없으면 병원에 가세요. 물은 늘 마실 수 있게 하고, 사람 약은 수의사 지시 없이 먹이지 마세요."
+    "summary": "가벼운 설사는 저절로 낫는 일이 많아요. 변이 검거나, 피가 섞이거나, 토하거나, 먹지 않거나, 기운이 없으면 하나만 해당해도 병원에 가세요. 물은 늘 마실 수 있게 하고, 사람 약은 수의사 지시 없이 먹이지 마세요."
   },
   {
     "topic": "diarrhea",
@@ -85,7 +85,7 @@
     "title": "반려견 건강상식: 예방접종",
     "publisher": "농촌진흥청 국립축산과학원",
     "url": "https://www.nias.go.kr/companion/new_petBoard.do?cmCode=M170718155210816",
-    "summary": "종합백신은 생후 6주부터 2주 간격으로 5번 맞아요. 광견병은 생후 3개월부터 맞을 수 있어요. 코로나 장염, 켄넬코프, 인플루엔자 백신도 안내해요."
+    "summary": "종합백신은 여러 번 나눠 맞아요. 코로나 장염, 켄넬코프, 인플루엔자, 광견병 백신도 안내해요."
   },
   {
     "topic": "vaccination",
@@ -93,6 +93,14 @@
     "title": "2024 반려견 백신 표",
     "publisher": "세계소동물수의사회 WSAVA",
     "url": "https://wsava.org/wp-content/uploads/2025/06/Dogs-Vaccination-Table.pdf",
-    "summary": "파보, 디스템퍼, 아데노바이러스 백신은 모든 강아지에게 권해요. 생후 6주 이후에 시작해 16주가 될 때까지 3~4주 간격으로 맞아요. 광견병은 그 나라의 법과 제품 안내를 먼저 따라요."
+    "summary": "파보, 디스템퍼, 아데노바이러스 백신은 모든 강아지에게 권하는 핵심 백신이에요. 새끼 때는 여러 번 나눠 맞아요. 광견병은 그 나라의 법과 제품 안내를 먼저 따라요."
+  },
+  {
+    "topic": "vomiting",
+    "kind": "official",
+    "title": "초소형견의 저혈당",
+    "publisher": "미국 수의사 정보망 VIN (공공기관이나 수의학 기관은 아니지만 수의사가 쓴 자료예요)",
+    "url": "https://veterinarypartner.vin.com/default.aspx?pid=19239&id=4952329",
+    "summary": "치와와, 몰티즈, 요크셔테리어 같은 초소형견의 새끼는 토하거나, 설사하거나, 먹지 않거나, 기운이 없으면 기다리지 말고 병원에 가세요. 혈당이 떨어지면 비틀거리거나 발작할 수 있어요."
   }
 ]
