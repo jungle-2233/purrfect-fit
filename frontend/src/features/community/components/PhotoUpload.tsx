@@ -40,6 +40,7 @@ export function PhotoUpload({ dog, needsLogin, onClose }: Props) {
 
 function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) {
   const router = useRouter();
+  const [postId] = useState(() => crypto.randomUUID()); // 다시 눌러도 같은 글이 두 번 올라가지 않는다
   const [photos, setPhotos] = useState<string[]>([]);
   const [picked, setPicked] = useState("");
   const [content, setContent] = useState("");
@@ -58,7 +59,7 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
 
   function changePhotos(next: string[]) {
     setPhotos(next);
-    void look(next);
+    void look(next[0]);
   }
 
   function closeTags() {
@@ -82,7 +83,7 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
   }
 
   async function upload() {
-    if (!(await submit(() => createPost(dog, { photos, content, hashtags, purchase })))) return;
+    if (!(await submit(async () => void await createPost(postId, dog.petId, { photos, content, hashtags, purchase }), "글을 올리지 못했어요. 잠시 뒤에 다시 눌러 주세요."))) return;
     markPosted();
     router.replace("/community/photos/mine"); // 뒤로 가도 다 쓴 글쓰기 창이 나오지 않게 한다
   }

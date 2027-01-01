@@ -10,7 +10,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import fast
-from .stopping import check
+from .stopping import check, with_reasons
 
 
 def V(*a):
@@ -438,6 +438,13 @@ def halves(f, n):
     ends = [n * k // CORES for k in range(CORES + 1)]
     r = _POOL.map(lambda s: _inside(f, s), [slice(a, b) for a, b in zip(ends, ends[1:])])
     return [np.concatenate(v) for v in zip(*r)]
+
+
+def each(work, many):
+    """사진마다 하는 일처럼 서로 기다리지 않는 몇 가지를 여러 코어에서 함께 한다 → 답들(차례대로)"""
+    if getattr(_seen, "inside", False):
+        return list(map(work, many))
+    return list(_POOL.map(with_reasons(lambda one: _inside(work, one)), many))
 
 
 def nearest(at, to, k=1, **how):

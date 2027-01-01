@@ -35,7 +35,7 @@ const TAGS_BY_WORD = [["패딩", "겨울패딩"], ["우비", "비오는날"], ["
 
 /** 글과 상품 이름, 견종에 맞는 해시태그를 아직 안 넣은 것만 3개까지 준다. */
 export function suggestHashtags({ breed }: { breed: string | null }, content: string, purchase: Purchase | null, tags: string[]): string[] {
-  const text = `${content} ${purchase?.product.name ?? ""}`;
+  const text = `${content} ${purchase?.name ?? ""}`;
   const matched = TAGS_BY_WORD.filter(([word]) => text.includes(word)).map(([, tag]) => tag);
   const breedTag = breed && breed !== "etc" ? breedName(breed)?.replace(/\s/g, "") : null;
   return [...matched, breedTag, "댕댕이일상", "오늘의옷"].filter((tag): tag is string => !!tag && !tags.includes(tag)).slice(0, 3);
@@ -63,41 +63,12 @@ export function draftProblem({ photos, content, hashtags, purchase }: PostDraft)
 /** 홈에 보여 줄 진행 중인 상담. 답변이 온 상담이 먼저고, 없으면 답변을 기다리는 가장 최근 상담이다. */
 export const activeConsult = (consults: Consult[]) => consults.find(({ status }) => status === "answered") ?? consults.find(({ status }) => status !== "done");
 
-// 임시: 비슷한 친구를 프론트가 판단한다. 글 API를 연결하면 서버가 판단하게 바꾸고 아래 두 함수를 지운다.
-// 구간은 백엔드 reviews/summary.py의 WEIGHT_EDGES_KG와 같다. 후기 담당자(yeooonee)와 확인하기 전이다.
-const WEIGHT_EDGES_KG = [2, 3, 4, 5.5, 7.5, 10, 15, 25];
-const weightBand = (kg: number) => WEIGHT_EDGES_KG.filter((edge) => kg >= edge).length;
-const isSimilarWeight = (a: number | null, b: number | null) => a !== null && b !== null && weightBand(a) === weightBand(b);
-// 믹스와 기타끼리는 생김새가 달라 같은 견종으로 보지 않는다
-const isSameBreed = (a: string | null, b: string | null) => a !== null && a === b && a !== "mix" && a !== "etc";
-
-/** 견종이나 몸무게 가운데 하나라도 비슷하면 그 이유를, 아니면 null을 준다. 예: "콩이와 견종이 같아요" */
-export function similarReason(dog: (Pet & { name: string }) | null, post: PhotoPost): string | null {
-  if (!dog || post.isMine) return null;
-  const hasBreed = isSameBreed(dog.breed, post.breed);
-  const hasWeight = isSimilarWeight(dog.weightKg, post.weightKg);
+/** 우리 아이와 비슷한 점을 말로 바꾼다. 없으면 null이다. 예: "콩이와 견종이 같아요" */
+export function similarReason(dog: { name: string } | null, { similarBy }: PhotoPost): string | null {
+  if (!dog || similarBy.length === 0) return null;
   const me = withParticle(dog.name, "과", "와");
-  if (hasBreed && hasWeight) return `${me} 견종이 같고 몸무게도 비슷해요`;
-  if (hasBreed) return `${me} 견종이 같아요`;
-  return hasWeight ? `${me} 몸무게가 비슷해요` : null;
-}
-
-// 임시: "산책 옷 입은 사진 보여줘"처럼 말해도 찾게, 찾는 데 쓰지 않는 말을 뺀다. 찾기 API가 생기면 서버가 맡는다.
-const EXTRA_WORDS = new Set(["옷", "사진", "글", "입은", "입힌", "친구", "친구들", "강아지", "보여줘", "보여주세요", "찾아줘", "찾아주세요", "볼래", "보고", "싶어"]);
-
-/** 찾는 말이 이름, 견종, 글, 해시태그, 상품 이름에 모두 들어 있는지 */
-export function isFound(query: string, { petName, breed, content, hashtags, products }: PhotoPost): boolean {
-  const words = query.toLowerCase().split(/[\s#]+/).filter(Boolean);
-  const wanted = words.filter((word) => !EXTRA_WORDS.has(word));
-  const text = [petName, breedName(breed), content, ...hashtags, ...products.map(({ name }) => name)].join(" ").toLowerCase();
-  return (wanted.length > 0 ? wanted : words).every((word) => text.includes(word));
-}
-
-/** 고른 조건에 맞는 글을 차례대로 준다. posts는 최신순이다. */
-export function pickPosts(posts: PhotoPost[], { who, sort, query }: FeedView, dog: (Pet & { name: string }) | null): PhotoPost[] {
-  const picked = posts.filter((post) =>
-    (who !== "saved" || post.isSaved) && (who !== "similar" || similarReason(dog, post) !== null) && isFound(query, post));
-  return sort === "popular" ? picked.toSorted((a, b) => b.likeCount - a.likeCount) : picked;
+  if (similarBy.length === 2) return `${me} 견종이 같고 몸무게도 비슷해요`;
+  return similarBy[0] === "breed" ? `${me} 견종이 같아요` : `${me} 몸무게가 비슷해요`;
 }
 
 /** 좋아요나 저장을 켜고 끈 글. 이미 그 상태면 그대로 둔다. */

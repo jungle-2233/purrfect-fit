@@ -2,14 +2,28 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, Select, and_, case, delete, exists, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Text,
+    and_,
+    column,
+    delete,
+    exists,
+    false,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.codes.models import CommonCode
 from app.community.models import (
     CommunityPost,
     CommunityPostImage,
@@ -17,7 +31,14 @@ from app.community.models import (
     CommunityReaction,
     CommunityReport,
 )
-from app.community.schemas import PostCreate, PostList, PostProductRead, PostRead, ReactionKind
+from app.community.schemas import (
+    PostCreate,
+    PostList,
+    PostProductRead,
+    PostRead,
+    ReactionKind,
+    Similarity,
+)
 from app.core import storage
 from app.core.images import Image, build_public_image_url
 from app.orders.models import Order, OrderItem
@@ -28,16 +49,56 @@ from app.products.models import Product
 from app.reviews.summary import WEIGHT_EDGES_KG
 
 REPORTS_TO_HIDE = 3
+MAX_CANDIDATES = 10  # AI가 한 번에 비교할 산 상품 수. 최근에 산 것부터 본다
+MIXED_BREEDS = ("mix", "etc")  # 생김새가 서로 달라 같은 견종으로 보지 않는다
+# "산책 옷 입은 사진 보여줘"처럼 말해도 찾게, 찾는 데 쓰지 않는 말을 뺀다
+EXTRA_WORDS = set(
+    "옷 사진 글 입은 입힌 친구 친구들 강아지"
+    " 보여줘 보여주세요 찾아줘 찾아주세요 볼래 보고 싶어".split()
+)
+
+
+class TagCandidate(NamedTuple):
+    order_item_id: UUID
+    name: str
+    s3_key: str
 
 
 def list_posts(
-    db: Session, viewer_id: UUID | None, pet: PetRead | None, limit: int, offset: int
+    db: Session,
+    viewer_id: UUID | None,
+    pet: PetRead | None,
+    who: Literal["all", "similar", "saved"],
+    sort: Literal["latest", "popular"],
+    query: str,
+    limit: int,
+    offset: int,
 ) -> PostList:
-    query = select(CommunityPost).where(_visible_to(viewer_id))
-    if pet is not None and pet.weight_kg is not None:
-        query = query.order_by(case((_similar_to(pet), 0), else_=1))
-    query = query.order_by(CommunityPost.created_at.desc(), CommunityPost.id)
-    return _page(db, query, viewer_id, limit, offset, pet)
+    posts = select(CommunityPost).where(_visible_to(viewer_id), *_matches(query))
+    newest = CommunityPost.created_at
+    if who == "similar" and pet is not None:
+        posts = posts.where(_similar_to(pet), CommunityPost.user_id != viewer_id)
+    if who == "saved":
+        posts = posts.join(
+            CommunityReaction,
+            and_(
+                CommunityReaction.post_id == CommunityPost.id,
+                CommunityReaction.user_id == viewer_id,
+                CommunityReaction.kind == "save",
+            ),
+        )
+        newest = CommunityReaction.created_at
+    if sort == "popular":
+        likes = (
+            select(func.count())
+            .select_from(CommunityReaction)
+            .where(CommunityReaction.post_id == CommunityPost.id, CommunityReaction.kind == "like")
+            .correlate(CommunityPost)
+            .scalar_subquery()
+        )
+        posts = posts.order_by(likes.desc())
+    posts = posts.order_by(newest.desc(), CommunityPost.id)
+    return _page(db, posts, viewer_id, limit, offset, pet)
 
 
 def list_my_posts(db: Session, user_id: UUID, limit: int, offset: int) -> PostList:
@@ -49,18 +110,19 @@ def list_my_posts(db: Session, user_id: UUID, limit: int, offset: int) -> PostLi
     return _page(db, query, user_id, limit, offset)
 
 
-def list_saved_posts(db: Session, user_id: UUID, limit: int, offset: int) -> PostList:
-    query = (
-        select(CommunityPost)
-        .join(CommunityReaction, CommunityReaction.post_id == CommunityPost.id)
-        .where(
-            CommunityReaction.user_id == user_id,
-            CommunityReaction.kind == "save",
-            _visible_to(user_id),
-        )
-        .order_by(CommunityReaction.created_at.desc(), CommunityPost.id)
+def list_tag_candidates(db: Session, user_id: UUID) -> list[TagCandidate]:
+    """사진과 비교할, 배송이 끝난 내 구매 상품. 같은 상품은 한 번만 준다."""
+    rows = db.execute(
+        select(OrderItem.id, OrderItem.product_id, OrderItem.name, Product.s3_key)
+        .join(Order, Order.id == OrderItem.order_id)
+        .join(Product, Product.id == OrderItem.product_id)
+        .where(Order.user_id == user_id, OrderItem.status == "delivered")
+        .order_by(Order.created_at.desc(), OrderItem.id)
     )
-    return _page(db, query, user_id, limit, offset)
+    found: dict[UUID, TagCandidate] = {}
+    for item_id, product_id, name, s3_key in rows:
+        found.setdefault(product_id, TagCandidate(item_id, name, s3_key))
+    return list(found.values())[:MAX_CANDIDATES]
 
 
 def create_post(db: Session, user_id: UUID, data: PostCreate, photos: list[Image]) -> PostRead:
@@ -84,6 +146,7 @@ def create_post(db: Session, user_id: UUID, data: PostCreate, photos: list[Image
                 breed=pet.breed,
                 weight_kg=pet.weight_kg,
                 content=data.content or None,
+                hashtags=list(dict.fromkeys(data.hashtags)),
             )
         )
         db.flush()  # 사진과 태그가 가리킬 글을 먼저 넣는다
@@ -194,22 +257,60 @@ def _visible_to(viewer_id: UUID | None) -> ColumnElement[bool]:
 
 
 def _similar_to(pet: PetRead) -> ColumnElement[bool]:
-    """후기와 같은 몸무게 구간의 다른 아이가 쓴 글."""
-    edges = (0, *WEIGHT_EDGES_KG, float("inf"))
-    index = bisect_right(WEIGHT_EDGES_KG, pet.weight_kg)
-    return and_(
-        CommunityPost.weight_kg >= edges[index],
-        CommunityPost.weight_kg < edges[index + 1],
-        CommunityPost.pet_id.is_distinct_from(pet.pet_id),
-    )
+    """견종이 같거나, 후기와 같은 몸무게 구간인 아이의 글. _similar_by와 기준이 같아야 한다."""
+    alike = []
+    if pet.breed is not None and pet.breed not in MIXED_BREEDS:
+        alike.append(CommunityPost.breed == pet.breed)
+    if pet.weight_kg is not None:
+        edges = (0, *WEIGHT_EDGES_KG, float("inf"))
+        index = bisect_right(WEIGHT_EDGES_KG, pet.weight_kg)
+        alike.append(
+            and_(
+                CommunityPost.weight_kg >= edges[index], CommunityPost.weight_kg < edges[index + 1]
+            )
+        )
+    return or_(false(), *alike)
 
 
-def _is_similar(post: CommunityPost, pet: PetRead | None) -> bool:
-    if pet is None or pet.weight_kg is None or post.weight_kg is None:
-        return False
-    return post.pet_id != pet.pet_id and (
-        bisect_right(WEIGHT_EDGES_KG, post.weight_kg)
+def _similar_by(post: CommunityPost, pet: PetRead) -> list[Similarity]:
+    found: list[Similarity] = []
+    if post.breed is not None and post.breed == pet.breed and post.breed not in MIXED_BREEDS:
+        found.append("breed")
+    if (
+        post.weight_kg is not None
+        and pet.weight_kg is not None
+        and bisect_right(WEIGHT_EDGES_KG, post.weight_kg)
         == bisect_right(WEIGHT_EDGES_KG, pet.weight_kg)
+    ):
+        found.append("weight")
+    return found
+
+
+def _matches(query: str) -> list[ColumnElement[bool]]:
+    """낱말이 모두 이름, 견종, 글, 해시태그, 상품 이름 가운데 어딘가에 있는 글."""
+    words = query.replace("#", " ").split()
+    # 뺄 말만 있으면 그 말 그대로 찾는다
+    return [_has(word) for word in [word for word in words if word not in EXTRA_WORDS] or words]
+
+
+def _has(word: str) -> ColumnElement[bool]:
+    tags = func.jsonb_array_elements_text(CommunityPost.hashtags).table_valued(
+        column("value", Text)
+    )
+    return or_(
+        CommunityPost.pet_name.icontains(word, autoescape=True),
+        CommunityPost.content.icontains(word, autoescape=True),
+        CommunityPost.breed.in_(
+            select(CommonCode.code).where(
+                CommonCode.group_code == "BREED", CommonCode.name.icontains(word, autoescape=True)
+            )
+        ),
+        select(1).select_from(tags).where(tags.c.value.icontains(word, autoescape=True)).exists(),
+        exists().where(
+            CommunityPostProduct.post_id == CommunityPost.id,
+            CommunityPostProduct.product_id == Product.id,
+            Product.name.icontains(word, autoescape=True),
+        ),
     )
 
 
@@ -324,13 +425,14 @@ def _read(
             breed=post.breed,
             weight_kg=post.weight_kg,
             content=post.content,
+            hashtags=post.hashtags,
             image_urls=image_urls[post.id],
             products=products[post.id],
             like_count=likes.get(post.id, 0),
             is_liked=(post.id, "like") in mine,
             is_saved=(post.id, "save") in mine,
             is_mine=post.user_id == viewer_id,
-            is_similar=_is_similar(post, pet),
+            similar_by=_similar_by(post, pet) if pet and post.user_id != viewer_id else [],
             is_hidden=post.hidden_at is not None,
             created_at=post.created_at,
         )

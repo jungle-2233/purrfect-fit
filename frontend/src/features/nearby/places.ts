@@ -59,7 +59,13 @@ export function pinGroups(places: Point[]) {
   return [...groups.values()];
 }
 
+export function matchesPlaceName(name: string, term: string) {
+  const normalize = (value: string) => value.toLowerCase().replace(/\s+/g, "");
+  return normalize(name).includes(normalize(term));
+}
+
 export type NearbySnapshot = {
+  filter?: string;
   center: SearchCenter;
   category: Category;
   only24Hours: boolean;

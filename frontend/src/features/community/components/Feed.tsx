@@ -7,8 +7,9 @@ import type { DogProfile } from "@/entities/pet/types";
 import { withParticle } from "@/lib/particle";
 import { reportPost, setReaction } from "../api";
 import type { useFeed } from "../hooks/useFeed";
+import { useFreshPhotos } from "../hooks/useFreshPhotos";
 import { useDeletePost } from "../hooks/useDeletePost";
-import { react } from "../text";
+import { react, WRITE_PATH } from "../text";
 import type { FeedView, PhotoPost, Reaction } from "../types";
 import { FeedPost } from "./FeedPost";
 import { softButton } from "./styles";
@@ -22,6 +23,7 @@ export function Feed({ feed, dog, needsLogin, onReported }: Props) {
   const { view, items, hasMore, isFailed } = feed;
   const { toast, showToast } = useToast();
   const { remove, dialog } = useDeletePost(showToast);
+  const onPhotoError = useFreshPhotos(feed.refreshPhotos);
   const people: [FeedView["who"], string][] = [["all", "모든 친구"]];
   if (dog) people.push(["similar", "비슷한 친구"]);
   if (!needsLogin) people.push(["saved", "저장한 사진"]);
@@ -65,7 +67,7 @@ export function Feed({ feed, dog, needsLogin, onReported }: Props) {
         </div>
       )}
       {/* 글이 적어도 이 칸까지 내려올 수 있게 높이를 남긴다 */}
-      <div className="mt-4 flex min-h-[70vh] flex-col gap-7">
+      <div onErrorCapture={onPhotoError} className="mt-4 flex min-h-[70vh] flex-col gap-7">
         {items?.map((post) => (
           <FeedPost key={post.postId} post={post} dog={dog} canAct={canAct} onLeave={() => feed.leave(post.postId)}
             onReact={(kind, isOn) => void onReact(post, kind, isOn)}
@@ -83,6 +85,8 @@ export function Feed({ feed, dog, needsLogin, onReported }: Props) {
           <Note text="글을 불러오는 중이에요." />
         ) : hasMore ? (
           <More onReach={feed.more} count={items.length} />
+        ) : items.length === 0 && view.who === "all" && !view.query ? (
+          <Note text="아직 올라온 글이 없어요. 첫 사진을 올려 주세요."><Link href={WRITE_PATH} scroll={false} className={softButton}>사진 올리기</Link></Note>
         ) : (
           <Note text={items.length > 0 ? "모두 봤어요." : emptyText(view)} />
         )}
@@ -96,7 +100,7 @@ export function Feed({ feed, dog, needsLogin, onReported }: Props) {
 function emptyText({ who, query }: FeedView) {
   if (query) return "찾는 글이 아직 없어요. 다른 말로 찾아보세요.";
   if (who === "saved") return "아직 저장한 사진이 없어요.";
-  return who === "similar" ? "아직 비슷한 친구의 글이 없어요." : "아직 올라온 글이 없어요.";
+  return "아직 비슷한 친구의 글이 없어요.";
 }
 
 function Note({ text, role = "status", children }: { text: string; role?: "status" | "alert"; children?: ReactNode }) {

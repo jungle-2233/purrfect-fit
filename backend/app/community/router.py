@@ -1,13 +1,24 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
 
 from app.auth.dependencies import ACCESS_COOKIE_NAME, ensure_allowed_origin, get_current_claims
+from app.auth.security import AccessTokenClaims
 from app.community import service
-from app.community.photos import POST_BODY, PostUpload
-from app.community.schemas import PostList, PostRead, ReactionKind, ReportCreate
-from app.core.db import DbSession
+from app.community.photos import POST_BODY, PostUpload, clean_one
+from app.community.product_photo import find_product
+from app.community.schemas import (
+    FoundProduct,
+    PostList,
+    PostRead,
+    ReactionKind,
+    ReportCreate,
+)
+from app.core.ai import AiCallError
+from app.core.db import DbSession, engine
+from app.core.images import IMAGE_BODY, ImageUpload
 from app.pets import service as pets_service
 from app.users.service import CurrentUserId
 
@@ -34,14 +45,23 @@ def list_posts(
     limit: Limit = 20,
     offset: Offset = 0,
     pet_id: Annotated[UUID | None, Query(alias="petId")] = None,
+    who: Literal["all", "similar", "saved"] = "all",
+    sort: Literal["latest", "popular"] = "latest",
+    query: Annotated[str, Query(max_length=100, pattern=r"^[^\x00]*$")] = "",
 ) -> PostList:
-    """최신순. petId를 보내면 몸무게 구간이 같은 아이의 글을 앞에 둔다. 이때는 로그인해야 한다."""
+    """글 목록. petId를 보내면 그 강아지와 비슷한 점을 함께 준다.
+
+    who가 similar면 비슷한 아이의 글만, saved면 내가 저장한 글만 최근에 저장한 것부터 준다.
+    petId, similar, saved는 로그인해야 쓸 수 있다.
+    """
+    if viewer_id is None and (pet_id is not None or who != "all"):
+        raise HTTPException(401, "로그인이 필요합니다.")
+    if who == "similar" and pet_id is None:
+        raise HTTPException(422, "비슷한 친구를 보려면 petId가 필요합니다.")
     pet = None
-    if pet_id is not None:
-        if viewer_id is None:
-            raise HTTPException(401, "로그인이 필요합니다.")
+    if viewer_id is not None and pet_id is not None:
         pet = pets_service.get_pet(db, viewer_id, pet_id)
-    return service.list_posts(db, viewer_id, pet, limit, offset)
+    return service.list_posts(db, viewer_id, pet, who, sort, query, limit, offset)
 
 
 @router.get("/me")
@@ -52,18 +72,35 @@ def list_my_posts(
     return service.list_my_posts(db, user_id, limit, offset)
 
 
-@router.get("/saved")
-def list_saved_posts(
-    db: DbSession, user_id: CurrentUserId, limit: Limit = 20, offset: Offset = 0
-) -> PostList:
-    """내가 저장한 글. 최근에 저장한 것부터 준다."""
-    return service.list_saved_posts(db, user_id, limit, offset)
-
-
 @router.post("", status_code=201, openapi_extra=POST_BODY)
 def create_post(db: DbSession, user_id: CurrentUserId, form: PostUpload) -> PostRead:
     """사진 글을 쓴다. 사진의 위치 정보는 저장하기 전에 지운다."""
     return service.create_post(db, user_id, form.data, form.photos)
+
+
+def get_tag_candidates(
+    claims: Annotated[AccessTokenClaims, Depends(get_current_claims)],
+) -> list[service.TagCandidate]:
+    """AI를 기다리는 동안 DB 연결을 잡지 않게, 산 상품을 먼저 읽고 닫는다."""
+    with Session(engine) as db:
+        return service.list_tag_candidates(db, claims.user_id)
+
+
+@router.post("/find-product", openapi_extra=IMAGE_BODY)
+async def find_product_in_photo(
+    # 로그인하지 않은 요청의 파일을 받지 않게 image보다 앞에 둔다
+    candidates: Annotated[list[service.TagCandidate], Depends(get_tag_candidates)],
+    image: ImageUpload,
+) -> FoundProduct:
+    """사진 속 상품을 배송이 끝난 내 구매 상품에서 찾는다. 사진은 저장하지 않는다."""
+    if not candidates:
+        return FoundProduct(order_item_id=None)
+    photo = await clean_one(image.data)  # 찍은 장소를 AI 회사에 보내지 않는다
+    try:
+        found = await find_product(photo, candidates)
+    except AiCallError as error:
+        raise HTTPException(503, "사진 속 상품을 찾지 못했습니다. 직접 골라 주세요.") from error
+    return FoundProduct(order_item_id=found)
 
 
 @router.delete("/{post_id}", status_code=204)

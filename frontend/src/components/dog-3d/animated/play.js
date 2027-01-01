@@ -21,7 +21,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
   let hand = null; // 강아지를 만지는 동안 손이 움직이는, 화면과 나란한 벽
   let games = null, toy = null; // 들판의 장난감 놀이(games.js), 장난감을 쥔 손 { id, wall(손이 움직이는 벽) }
   let steer = null, isSteered = false; // 산책 모임에서 키보드로 가는 방향을 알려 주는 것({ heading() }), 지금 키를 누르고 있는지
-  let petFor = 0;
+  let petFor = 0, meal = null; // meal = 받침 위에서 음식 먹기(meal.js). 처음 먹일 때 만든다
   const petting = createPetting(), spotOn = new THREE.Vector2(); // 쓰다듬기, 화면에서 마우스의 자리
   const ray = new THREE.Raycaster(), motion = () => getDog().motion, random = () => (seed = (seed * 9301 + 0.49297) % 1);
 
@@ -39,7 +39,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
   const toyAt = (e) => games?.touched(seen(e), (p) => lengthAt(p, e.pointerType === 'touch' ? GRIP.touch : GRIP.mouse)) ?? null;
   const wall = at => new THREE.Plane().setFromNormalAndCoplanarPoint(near(), at);
   function down(e) {
-    if (e.button || state === 'leave') return; if (state === 'roam') { if (steer) return; e.stopImmediatePropagation(); if (toy) return; element.setPointerCapture?.(e.pointerId); const hit = toyAt(e); if (hit) { toy = { id: e.pointerId, wall: wall(hit.at) }; goal.on = roaming = false; games.grab(hit); element.style.cursor = 'grabbing'; } else { roaming = true; aim(e, true); } return; } if (!on || state !== 'idle' || !wantPets) return; const hit = getDog().touch(seen(e)); if (!hit) return; e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; element.setPointerCapture?.(e.pointerId);
+    if (e.button || state === 'leave' || meal?.isOn) return; if (state === 'roam') { if (steer) return; e.stopImmediatePropagation(); if (toy) return; element.setPointerCapture?.(e.pointerId); const hit = toyAt(e); if (hit) { toy = { id: e.pointerId, wall: wall(hit.at) }; goal.on = roaming = false; games.grab(hit); element.style.cursor = 'grabbing'; } else { roaming = true; aim(e, true); } return; } if (!on || state !== 'idle' || !wantPets) return; const hit = getDog().touch(seen(e)); if (!hit) return; e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; element.setPointerCapture?.(e.pointerId);
     hand = wall(hit.over); motion().acting = null; redraw();
   }
   function move(e) {
@@ -68,8 +68,8 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     if (yaw === null && !isSteered) return; isSteered = yaw !== null; const { at, scale } = motion(), way = yaw ?? at.yaw, far = (isSteered ? AHEAD : COAST) * scale;
     goal.x = at.x + Math.sin(way) * far; goal.z = at.z + Math.cos(way) * far; goal.on = goal.far = true;
   }
-  function roamStep(dt) {
-    const m = motion(); m.dash = DASH; follow(steer?.heading() ?? null); if (games?.isPlaying) { idle = WAIT[1]; return; } if (goal.on) { m.acting = null; idle = WAIT[0]; if (go(goal.x, goal.z, dt, { fast: goal.far, stop: 0.05 }) && !roaming) goal.on = false; return; }
+  function roamStep(P, dt) {
+    const m = motion(); m.dash = DASH; follow(steer?.heading() ?? null); if (steer?.pastime(P, dt, goal.on)) { idle = WAIT[0]; return; } if (games?.isPlaying) { idle = WAIT[1]; return; } if (goal.on) { m.acting = null; idle = WAIT[0]; if (go(goal.x, goal.z, dt, { fast: goal.far, stop: 0.05 }) && !roaming) goal.on = false; return; }
     if (m.acting) return; games?.keepNear(dt); idle -= dt; if (idle <= 0) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); }
   }
 
@@ -80,8 +80,8 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     petting.pose(P, dt, m.time); if (petting.glad > 0.5 && petting.fast > 0.05) petFor += dt; else petFor = Math.max(0, petFor - dt * 2);
     if (petFor > 0.9 && Math.floor(petFor / 0.62) > Math.floor((petFor - dt) / 0.62)) heart(1);
     if (state === 'enter') { const was = entrance.landed, done = entrance.pose(P, dt); if (!was && entrance.landed) heart(8, 0.05); if (done) { entrance.dispose(); entrance = null; m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; state = 'idle'; } }
-    if (state === 'roam') roamStep(dt);
-    games?.pose(P, dt);
+    if (state === 'roam') roamStep(P, dt);
+    games?.pose(P, dt); meal?.pose(P, dt); if (meal?.isOn) idle = WAIT[1];
     if (state === 'leave') go(m.at.x, m.at.z, dt, { stop: 1, yaw: 0 }); // 제자리에서 앞으로 돌아선다
     if (state === 'idle') { if (m.at.x || m.at.z || Math.abs(m.at.yaw) > 0) { const k = Math.exp(-dt * 6); m.at.x *= k; m.at.z *= k; m.at.yaw *= k; if (Math.abs(m.at.yaw) + Math.abs(m.at.x) + Math.abs(m.at.z) < 0.002) { m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; } } if (!m.acting && !m.action && !hand && petting.glad === 0) { idle -= dt; if (idle <= 0 && !still) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); } } }
     runner.settle(); if (state === 'idle' && m.walk === 0) m.glide = 1; // 받침 위에서 제자리걸음을 할 때는 발을 다 내딛는다
@@ -101,24 +101,28 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     /** 화면을 그리기 전에. 강아지 자세가 정해진 뒤 하트를 움직인다 */
     update(dt) {
       tall = clamp(tall + (getDog().motion.acting === 'joy' ? dt / 0.35 : -dt / 0.6)); // 일어서서 뛸 때 머리가 잘리지 않게 조금 물러선다
-      if (!on || dt <= 0) return; stroke(dt); games?.update(dt); hearts.move(dt, camera);
+      if (!on || dt <= 0) return; stroke(dt); games?.update(dt); meal?.update(dt); hearts.move(dt, camera);
     },
     /** 강아지를 끌면 쓰다듬을지. 상품 창처럼 옷을 돌려 보는 화면에서는 끈다. 거기서는 강아지를 끌면 돌아간다 */
     letPet(yes) { wantPets = yes; },
     /** 돌던 사진을 뛰어넘으며 나온다 */
     enter(next) { entrance?.dispose(); entrance = next; state = 'enter'; motion().acting = null; },
-    get busy() { return state !== 'idle' || Boolean(hand); },
     /** 장바구니에 담았을 때 */
-    cheer() { if (state !== 'idle') return; motion().play('joy'); heart(14, 0.15); },
+    cheer() { if (state !== 'idle') return; meal?.stop(); motion().play('joy'); heart(14, 0.15); },
     /** 옷 사이즈나 먹거리 판정에 맞는 몸짓. 하트는 좋은 결과에만 띄운다 */
-    react(name) { if (state !== 'idle' || !QUIET.has(name)) return; motion().play(name); if (name === 'spin') heart(6, 0.3); },
-    setStill(yes) { still = yes; },
+    react(name) { if (state !== 'idle' || !QUIET.has(name)) return; meal?.stop(); motion().play(name); if (name === 'spin') heart(6, 0.3); },
+    /** 음식을 앞에 떨어뜨려 냄새를 맡고 먹게 한다. create = createMeal(meal.js). 다 먹거나 그만두면 끝난다 */
+    feed(create, look, reaction) { if (state !== 'idle') return Promise.resolve(); hand = null; controls.enabled = true; meal ??= create({ scene, motion, mouth, onHearts: heart }); return meal.serve(look, reaction); },
+    stopFeeding() { meal?.stop(); },
+    setStill(yes) { still = yes; if (yes) { meal?.dispose(); meal = null; } },
     get back() { return Math.max(entrance?.back ?? 0, step(0, 1, tall)); },
-    /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리 }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */
+    /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리, pastime(P, dt, 사용자가 움직이는지): 다른 강아지와 놀거나 놀다가 일어나는 중이면 자세를 만들고 true }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */
     roam(yes, onMark = () => {}, toys = null, way = null) {
-      const m = motion(); entrance?.dispose(); entrance = null; hand = toy = null; games = toys; steer = way; isSteered = false; controls.enabled = !yes; m.acting = m.action = null; m.wantRun = false; m.dash = m.steer = m.push = 0; m.glide = 1; m.hidden = false;
+      const m = motion(); entrance?.dispose(); entrance = null; meal?.dispose(); meal = null; hand = toy = null; games = toys; steer = way; isSteered = false; controls.enabled = !yes; m.acting = m.action = null; m.wantRun = false; m.dash = m.steer = m.push = 0; m.glide = 1; m.hidden = false;
       goal.on = roaming = false; onAim = onMark; element.style.cursor = ''; idle = WAIT[0]; state = yes ? 'roam' : 'idle'; m.at.x = m.at.z = m.at.yaw = 0; m.roams = yes; if (!yes) { m.first = true; return; } const { x, z } = way?.spot ?? { x: 0, z: 0 }; m.at.x = x - 2.3 * m.scale; m.at.z = z; m.at.yaw = 1.45; goal.x = x; goal.z = z; goal.on = goal.far = true; // 왼쪽에서 뛰어 들어온다
     },
+    /** 사용자가 움직이게 하고 있지 않은지 */
+    get isStill() { return !goal.on; },
     /** 화면에서 누른 땅으로 뛰어간다 */
     runTo(e) { if (state === 'roam') aim(e, true); },
     /** 강아지를 (dx, dz)만큼 옮긴다. 가던 곳도 함께 옮긴다 */
@@ -129,7 +133,8 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     eachThing(add) {
       for (const heart of hearts.group.children) add(heart.position, heart.scale.x * 1.3);
       entrance?.eachCorner(add);
+      meal?.eachThing(add);
     },
-    dispose() { for (const [n, f] of listen) element.removeEventListener(n, f, { capture: true }); hearts.dispose(); },
+    dispose() { for (const [n, f] of listen) element.removeEventListener(n, f, { capture: true }); hearts.dispose(); meal?.dispose(); },
   };
 }

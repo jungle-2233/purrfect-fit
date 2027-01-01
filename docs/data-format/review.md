@@ -81,3 +81,21 @@
 > - **크롤링**: 사이트 약관, 저작권, 개인정보를 먼저 확인합니다. 저장소가 공개되어 있으므로 모은 후기를 GitHub에 올리지 않습니다.
 > - **AI로 만든 후기**: 화면에 "예시 데이터"라고 표시합니다. 이 후기로는 요약이 실제로 정확한지 확인할 수 없습니다.
 > - 어느 쪽이든 견종과 몸무게가 있어야 비슷한 아이를 찾을 수 있습니다.
+
+## ✅ 미용·호텔 업체 이용 후기
+
+상품 후기와 분리한다. 가상 미용실·호텔의 이용을 완료한 예약만 대상으로 하며 실제 업체와 동물병원은 제외한다. 사진과 업체 답글은 지원하지 않는다.
+
+| 요청 | 대상과 응답 |
+| --- | --- |
+| `POST /api/reservations/{reservationId}/review` | 로그인한 예약자만 작성한다. 성공하면 201과 내 후기 한 건을 반환한다. |
+| `GET /api/places/{placeId}/reviews` | 공개된 업체의 익명 후기와 평점 집계를 반환한다. |
+| `GET /api/me/place-reviews` | 본인 후기를 최신순으로 반환한다. `serviceType`을 생략하면 전체, `grooming`은 미용, `hotel`은 호텔이다. |
+| `GET /api/seller/places/{placeId}/reviews` | 본인 소유 업체만 조회할 수 있다. 비공개 업체도 포함하며 응답 형식은 공개 조회와 같다. |
+
+- 작성 요청은 정수 `rating`(1~5)과 `content`(앞뒤 공백 제거 후 1~1,000자)만 받는다. `place_reviews.reservation_id`는 `reservations.id`를 참조하며 예약당 최대 한 건이다.
+- 미인증은 401, 접근할 수 없는 예약·업체는 404, 상태가 `completed`가 아니거나 이미 작성했으면 409, 입력값 오류는 422를 반환한다.
+- 공개·판매자 조회는 `page`(기본 1), `pageSize`(기본 10, 최대 100), `sort`(기본 최신순 `recent`, 높은순 `high`, 낮은순 `low`)를 받는다. 동점이면 작성 시각과 후기 ID 내림차순이다.
+- 업체 응답은 `placeId`, `page`, `pageSize`, `averageRating`, `reviewCount`, `ratingDistribution`, `reviews`다. 전체 후기의 평균을 소수점 첫째 자리까지 반올림한다. 0건이면 평균은 null, 건수와 별점별 분포는 0이다.
+- `serviceName`은 예약 당시 견적에 저장한 이름을 쓴다. 이름이 없는 기존 예약은 현재 서비스 이름을 쓴다.
+- 익명 후기에는 `placeReviewId`, `serviceName`, `serviceType`, `rating`, `content`, `createdAt`만 포함한다. 작성 응답과 내 후기에서만 `reservationId`, `placeId`, `placeName`, `petName`을 추가한다. 내 후기 목록은 `reviewCount`와 `reviews`를 반환한다.

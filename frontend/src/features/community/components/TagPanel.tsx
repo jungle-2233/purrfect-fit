@@ -34,7 +34,7 @@ export function TagPanel({ current, onPick }: Props) {
           : !items ? <p role="status" className="py-6 text-center text-[15px] text-foreground-muted">산 상품을 불러오는 중이에요.</p>
           : items.length === 0 ? <p className="py-6 text-center text-[15px] break-keep text-foreground-muted">배송이 끝난 상품이 아직 없어요.<br />태그 없이도 올릴 수 있어요.</p>
           : <>
-              {items.map(({ orderItemId, product }) => option(orderItemId, product.name, "배송 완료", product.imageUrl))}
+              {items.map(({ orderItemId, name, imageUrl }) => option(orderItemId, name, "배송 완료", imageUrl))}
               {option(null, "태그 안 함", "상품 없이 사진만 올려요.")}
             </>}
       </div>

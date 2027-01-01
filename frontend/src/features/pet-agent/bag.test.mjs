@@ -4,7 +4,7 @@ import test from "node:test";
 
 const src = new URL("../../", import.meta.url);
 registerHooks({ resolve: (name, context, next) => next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name, context) });
-const { bagPickedPrices, bagTotal, canWear, cardTap, checkedOption, firstPicks, nextWorn, optionToAdd, pickable, picksOption, previewOf, sizedOption, wearLabel } = await import("./bag.ts");
+const { bagPickedPrices, bagTotal, canWear, cardTap, checkedOption, firstPicks, nextWorn, optionToAdd, pickable, picksOption, previewOf, sizedOption, tastedIn, wearLabel } = await import("./bag.ts");
 
 const cloth = (productId, recommendedSizeId, availability) => ({
   productId, category: "clothes", isSoldOut: false, size: { status: "fit", recommendedSizeId, availability },
@@ -127,14 +127,20 @@ test("색상을 고른 옷과 추천 사료, 확인 후 선택한 간식은 각�
 });
 
 test("카드를 누르면 고르면서 입히고, 다시 누르면 푼다", () => {
-  const tap = (isPicked, isOn, { canPreview = true, canWearPicked = false } = {}) => cardTap({ isPicked, isOn, canPreview, canWearPicked });
+  const tap = (isPicked, isOn, { canPreview = true, isUntried = false } = {}) => cardTap({ isPicked, isOn, canPreview, isUntried });
   assert.deepEqual(tap(false, false), { pick: true, preview: true });
   assert.deepEqual(tap(true, true), { pick: true, preview: true });
   assert.deepEqual(tap(true, false), { pick: true, preview: false }); // 다른 옷을 입고 있으면 선택만 푼다
-  assert.deepEqual(tap(true, false, { canWearPicked: true }), { pick: false, preview: true }); // 자동으로 골라 둔 옷은 입힌다
+  assert.deepEqual(tap(true, false, { isUntried: true }), { pick: false, preview: true }); // 자동으로 골라 둔 상품은 입히거나 먹인다
   assert.deepEqual(tap(false, true), { pick: true, preview: false }); // 이미 입은 옷은 고르기만 한다
   assert.deepEqual(tap(false, false, { canPreview: false }), { pick: true, preview: false });
-  assert.deepEqual(tap(true, false, { canPreview: false, canWearPicked: true }), { pick: true, preview: false }); // 입힐 수 없으면 푼다
+  assert.deepEqual(tap(true, false, { canPreview: false, isUntried: true }), { pick: true, preview: false }); // 입힐 수 없으면 푼다
+});
+
+test("답변이 새로 오면 먹여 본 음식의 기록을 비운다", () => {
+  const first = { recommended: [], needsCheck: [] }, tasted = { result: first, ids: ["snack"] };
+  assert.deepEqual(tastedIn(tasted, first), ["snack"]); // 같은 답변에서 다시 누르면 선택을 푼다
+  assert.deepEqual(tastedIn(tasted, { ...first }), []); // 새 답변에서 또 골라져 있으면 먼저 먹인다
 });
 
 test("입던 옷을 풀면 남은 옷 중 마지막에 누른 옷을 입힌다", () => {

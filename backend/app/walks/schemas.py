@@ -95,13 +95,30 @@ Meters = Annotated[float, Field(ge=-5000, le=5000, allow_inf_nan=False)]
 
 
 class Step(ApiModel):
-    """강아지가 있는 자리(m)와 보는 쪽(라디안). fast는 뛰는 중인지."""
+    """강아지가 있는 자리(m)와 보는 쪽(라디안). fast는 뛰는 중인지.
+
+    auto는 보호자가 움직인 것이 아니라 강아지끼리 놀다가 옮겨 간 것인지.
+    """
 
     type: Literal["move"]
     x: Meters
     z: Meters
     yaw: Annotated[float, Field(ge=-7, le=7, allow_inf_nan=False)]
     fast: bool
+    auto: bool = False
+
+
+class Throw(ApiModel):
+    """공 던지기. yaw는 던지는 쪽(라디안)."""
+
+    type: Literal["throw"]
+    yaw: Annotated[float, Field(ge=-7, le=7, allow_inf_nan=False)]
+
+
+class Tug(ApiModel):
+    """가까운 강아지와 줄 당기기."""
+
+    type: Literal["tug"]
 
 
 class Say(ApiModel):
@@ -109,4 +126,4 @@ class Say(ApiModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
-LiveInput = Annotated[Step | Say, Field(discriminator="type")]
+LiveInput = Annotated[Step | Say | Throw | Tug, Field(discriminator="type")]

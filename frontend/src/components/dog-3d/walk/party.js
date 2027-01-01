@@ -1,16 +1,20 @@
-// 산책 모임의 들판: 내 강아지와 친구 강아지들을 한 화면에 그린다. 카메라와 조종은 view.js, 친구가 다니는 규칙은 wander.js, 털 수는 strands.js가 정한다.
+// 산책 모임의 들판: 내 강아지와 친구 강아지들을 한 화면에 그린다. 카메라와 조종은 view.js, 친구가 처음 서는 자리는 wander.js, 털 수는 strands.js가 정한다.
 import * as THREE from "three";
 import { LEVELS } from "../animated/dog.js";
 import { keepSmooth } from "../animated/quality.js";
 import { bringFriend, topOf } from "./friend.js";
+import { createGames } from "./games.js";
+import { createPlayer } from "./player.js";
+import { createToybox } from "./toybox.js";
 import { createLimit, strandsFor, widthFor } from "./strands.js";
 import { createView, LENS } from "./view.js";
 import { pickSpot, pushApart } from "./wander.js";
+import { createWeather } from "./weather.js";
 
+const COME_WITHIN = 6; // 놀러 오는 친구가 화면 밖에서 이보다 멀리 있으면(m, 보통 강아지) 이만큼 떨어진 데서부터 뛰어온다
 const SEEN = 0.86; // 화면 끝(1)보다 이만큼 안쪽이면 잘 보이는 자리로 친다
 const NEAR = 0.6; // 카메라에서 내 강아지까지의 이만큼보다 앞에 서면 내 강아지를 가린다
 const COME_FROM = 3.4; // 처음 뛰어 들어올 때 떨어진 거리(m, 보통 강아지)
-const FULL_WIDTH = 2; // 내 강아지가 있는 곳에서 화면의 옆 폭 절반이 이만큼(m, 보통 강아지)은 돼야 친구들이 넉넉히 벌려 선다
 const BODY = 0.7; // 화면 밖인지 볼 때 더하는 몸의 길이
 const LOOK_EVERY = 0.5; // 들판을 가리는 칸이 어디 있는지 다시 보는 간격(초)
 const ASIDE = { x: 0.06, y: 0.05 }; // 가리는 칸에서 이만큼(화면의 비율)은 떨어져 서야 몸이 보인다
@@ -26,18 +30,28 @@ const device = { highest: LEVELS.length - 1 };
 export function createParty({ renderer, scene, camera, element, dog, play, land, redraw, signal, options }) {
   const leaving = new AbortController(), stopped = AbortSignal.any([signal, leaving.signal]);
   const view = createView({ element, camera, onTap: play.runTo });
-  const { motion } = dog, me = { dog, motion, limit: createLimit(dog) }, point = new THREE.Vector3();
+  const { motion } = dog, me = { dog, motion, limit: createLimit(dog), player: createPlayer(dog, play.go) }, point = new THREE.Vector3();
   const spot = options.spot ?? { x: 0, z: 0 };
+  const weather = createWeather({ renderer, scene, camera, land, redraw });
   let friends = []; // 나와 있는 친구들
   let wanted = []; // 있어야 하는 친구들
   let bringing = null; // 데려오는 중인 일
   const steps = new Map(); // 접속한 친구가 알려 준 마지막 자리. 3D를 불러오는 동안 온 것도 기억한다
+  const strolls = new Map(); // 보호자가 없는 친구가 있는 자리. 서버가 정해서 모두의 화면에서 같다
   let height = 1; // 그림의 높이(px)
   let covers = [], looked = 0; // 들판을 가리는 칸들과, 마지막으로 본 뒤 지난 시간
   let tending = false; // 털을 더 심는 중인지
 
+  const games = createGames({ me, findFriend: (id) => friends.find(({ info }) => info.id === id) });
+  const toybox = createToybox({ scene, camera, games });
+  /** 놀이와 조종을 잇는다. 사용자가 움직이면 놀이를 그만두고 일어난 다음 달린다 */
+  function pastime(P, dt, isSteered) {
+    if (isSteered) games.quit(null);
+    return me.player.step(P, dt) || !me.player.isUp;
+  }
+
   dog.skipBack(true);
-  play.roam(true, land.mark, null, { heading: view.heading, spot });
+  play.roam(true, land.mark, null, { heading: view.heading, spot, pastime });
   view.jump(spot.x - motion.scale, spot.z);
 
   const all = () => [me, ...friends];
@@ -109,7 +123,11 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   /** 있어야 하는 친구와 나와 있는 친구를 맞춘다. 화면이 멈추지 않게 한 마리씩 데려온다 */
   async function gather() {
     for (;;) {
-      for (const gone of friends.filter((one) => !isWanted(one))) gone.dispose(); // 데려오는 사이에 빠진 친구도 보낸다
+      for (const gone of friends.filter((one) => !isWanted(one))) {
+        games.quit(gone.info.id);
+        gone.dispose();
+      }
+      // 데려오는 사이에 빠진 친구도 보낸다
       friends = friends.filter(isWanted);
       const next = wanted.find(({ id }) => !friends.some(({ info }) => info.id === id));
       if (!next || stopped.aborted) return;
@@ -132,10 +150,17 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
       friend.dog.skipBack(true);
       friend.dog.setLevel(Math.min(dog.level, LEVELS.findLastIndex(({ light }) => light)));
       friends.push(friend);
-      const step = steps.get(next.id);
-      if (step) Object.assign(friend.motion.at, { x: step.x, z: step.z, yaw: step.yaw });
-      friend.lead(step ?? null);
-      friend.send(pickSpot({ leader: spot, others: othersOf(friend), unit: motion.scale, isShy: next.isShy, roomAt, random: Math.random }) ?? spot);
+      const step = steps.get(next.id), { at } = friend.motion;
+      if (step) {
+        Object.assign(at, { x: step.x, z: step.z, yaw: step.yaw });
+        friend.lead(step);
+      } else {
+        // 서버에 아직 연결되지 않았으면 빈자리에 세워 두고, 소식이 오면 그 자리로 간다
+        const goal = strolls.get(next.id) ?? pickSpot({ around: spot, others: othersOf(friend), unit: motion.scale, isShy: next.isShy, roomAt, random: Math.random }) ?? spot;
+        if (Math.hypot(goal.x - at.x, goal.z - at.z) > COME_WITHIN * motion.scale) Object.assign(at, { x: goal.x, z: goal.z });
+        friend.stroll(goal);
+      }
+      games.arrive(friend);
       quality.reset();
       redraw();
     }
@@ -153,46 +178,67 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
       wanted = [...next];
       bringing ??= gather().finally(() => { bringing = null; });
     },
-    /** 접속한 친구의 자리 { x, z, yaw, fast }를 알려 준다. null이면 스스로 다닌다 */
+    /** 지금 날씨 { sky, strength, isDay }. 모르면 null */
+    setWeather: weather.set,
+    /** 접속한 친구의 자리 { x, z, yaw, fast }를 알려 준다. null이면 보호자가 나간 것이다 */
     lead(id, step) {
+      strolls.delete(id);
       if (step) steps.set(id, step);
       else steps.delete(id);
+      if (!step?.auto) games.quit(id);
       friends.find(({ info }) => info.id === id)?.lead(step);
     },
-    /** 내 강아지의 지금 자리. fast = 뛰는 중인지 */
-    here: () => ({ x: motion.at.x, z: motion.at.z, yaw: motion.at.yaw, fast: motion.wantRun }),
-    /** 내 강아지와 스스로 다니는 친구들을 spot 둘레로 옮긴다. 먼저 와 있는 친구들 곁에서 시작할 때 쓴다 */
+    /** 보호자가 없는 친구가 거닐 자리 { x, z, act }를 알려 준다 */
+    stroll(id, next) {
+      strolls.set(id, next);
+      friends.find(({ info }) => info.id === id)?.stroll(next);
+    },
+    /** 강아지끼리 노는 놀이를 시작한다. play는 서버가 정한 것이다(features/walk/live.ts의 Play). dogs에서 내 강아지는 null */
+    play(next) {
+      games.start({ ...next, dogs: next.dogs.map((id) => (id === null && !play.isStill ? undefined : id)) }); // 사용자가 막 움직이기 시작했으면 빠진다
+      for (const id of next.dogs) strolls.delete(id);
+      for (const { dog: one, info, motion: { at } } of friends) if (next.dogs.includes(info.id)) {
+        const dx = at.x - next.x, dz = at.z - next.z, k = (COME_WITHIN * motion.scale) / (Math.hypot(dx, dz) || 1), near = { x: next.x + dx * k, z: next.z + dz * k };
+        if (k < 1 && !isShown({ dog: one, motion: { at } }) && !isShown({ dog: one, motion: { at: near } })) Object.assign(at, near);
+      }
+    },
+    /** 카메라가 보는 쪽(라디안). 공을 이쪽으로 던진다 */
+    get ahead() { return Math.atan2(-Math.sin(view.yaw), -Math.cos(view.yaw)); },
+    /** 내 강아지의 지금 자리. fast = 뛰는 중인지, auto = 사용자가 아니라 놀이 때문에 옮겨 갔는지. 노는 동안에는 모두 같은 놀이를 보므로 null */
+    here: () => (me.player.game ? null : { x: motion.at.x, z: motion.at.z, yaw: motion.at.yaw, fast: motion.wantRun, auto: play.isStill }),
+    /** 내 강아지와, 아직 소식이 없는 친구들을 spot 둘레로 옮긴다. 먼저 와 있는 친구들 곁에서 시작할 때 쓴다 */
     moveTo({ x, z }) {
       const dx = x - motion.at.x, dz = z - motion.at.z;
       play.shift(dx, dz);
       view.jump(view.at.x + dx, view.at.z + dz);
-      for (const one of friends) if (!one.isLed) {
+      for (const one of friends) if (!one.isLed && !strolls.has(one.info.id)) {
         one.motion.at.x += dx;
         one.motion.at.z += dz;
-        one.send({ x: one.motion.at.x, z: one.motion.at.z });
+        one.stroll({ x: one.motion.at.x, z: one.motion.at.z });
       }
     },
     /** 그리기 직전에. dots = 그림의 높이(점의 수) */
     update(seconds, dots) {
+      games.tick(seconds);
       height = dots;
       looked -= seconds;
       if (looked <= 0) {
         [covers, looked] = [options.covers?.() ?? [], LOOK_EVERY];
         tend();
       }
-      const dogs = all(), unit = motion.scale, leader = { ...motion.at, isRunning: motion.wantRun };
-      const wide = Math.min(1, Math.max(0.45, camera.position.distanceTo(view.at) / unit / camera.projectionMatrix.elements[0] / FULL_WIDTH));
-      pushApart(dogs.map((one) => ({ at: one.motion.at, size: one.motion.scale, weight: one.isLed ? 0 : 1 })));
-      view.update(seconds, motion.at, unit);
+      const dogs = all(), unit = motion.scale;
+      pushApart(dogs.map((one) => ({ at: one.motion.at, size: one.motion.scale * one.player.room, weight: one.player.game ? 0.5 : one.isLed ? 0 : 1 })));
+      view.update(seconds, games.focus(motion.at, seconds), unit);
       tune(me);
       for (const one of friends) {
-        one.see({ leader, unit, eye: view.yaw, wide, roomAt, others: othersOf(one) });
         one.dog.group.visible = isShown(one);
         if (!one.dog.group.visible) { one.motion.update(seconds); continue; }
         tune(one);
         one.dog.update(seconds, camera, dots / wideOf(one));
       }
-      land.update(seconds, camera, motion.at, unit, [], { yaw: view.yaw, dogs: friends.map(({ motion: { at, scale } }) => ({ x: at.x, z: at.z, size: scale })) });
+      toybox.update(seconds);
+      land.update(seconds, camera, motion.at, unit, toybox.spots, { yaw: view.yaw, dogs: friends.map(({ motion: { at, scale } }) => ({ x: at.x, z: at.z, size: scale })) });
+      weather.update(seconds, dots, unit);
       options.onFrame?.(places());
     },
     /** 내 강아지의 털을 그릴 때 쓸 높이. 털이 모자라면 굵게 그린다 */
@@ -200,6 +246,8 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
     dispose() {
       leaving.abort();
       view.dispose();
+      weather.dispose();
+      toybox.dispose();
       for (const one of friends) one.dispose();
       friends = wanted = [];
       dog.setMost(Infinity);

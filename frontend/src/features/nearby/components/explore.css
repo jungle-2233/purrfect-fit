@@ -1,0 +1,262 @@
+main:has(>.explore) {
+  padding:0;
+  max-width:none
+}
+.explore {
+  --rail:clamp(350px,28vw,440px);
+  position:relative;
+  display:grid;
+  grid-template-columns:var(--rail) 1fr;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  height:calc(100dvh - 76px);
+  background:white;
+  color:#39241b
+}
+.explore-results {
+  display:contents
+}
+.explore-results> :first-child {
+  grid-area:1/2/4/3;
+  min-height:0;
+  min-width:0;
+  height:100%;
+  border:0;
+  border-radius:0
+}
+.explore-results>section:last-child {
+  grid-area:2/1;
+  min-height:0;
+  height:100%;
+  border:0;
+  border-radius:0;
+  background:white
+}
+.explore-search {
+  padding:18px 18px 0;
+  max-height:45vh;
+  overflow:auto
+}
+.explore-search form,.explore .area,.explore .kinds,.explore .kinds button {
+  display:flex;
+  align-items:center
+}
+.explore-search form {
+  border:1px solid #bcafa8;
+  border-radius:13px;
+  gap:12px;
+  padding:14px
+}
+.explore-search form:focus-within {
+  outline:2px solid var(--brand)
+}
+.explore-search input {
+  flex:1;
+  min-width:0;
+  outline:none
+}
+.explore .area {
+  justify-content:space-between;
+  padding:16px 0 10px;
+  gap:8px
+}
+.explore .area span {
+  font-size:13px;
+  white-space:nowrap
+}
+.explore h2 {
+  padding:0 18px 10px;
+  font-size:13px
+}
+.explore h2 span+span {
+  display:none
+}
+.explore ol li:has([aria-pressed=true]) {
+  background:#ffebdf;
+  border-radius:16px
+}
+.explore ol li:hover {
+  background:#fff7f1
+}
+.explore ol li strong {
+  font-size:18px;
+  order:-1
+}
+.explore .portrait {
+  width:84px;
+  height:90px;
+  background:#faeee3 center/cover;
+  border-radius:13px
+}
+.explore .source {
+  grid-area:3/1;
+  margin:0;
+  padding:8px 16px;
+  background:#fffaf6;
+  font-size:11px
+}
+.explore .kinds,.explore .gps,.explore .map-zoom {
+  position:absolute;
+  z-index:12
+}
+.explore .kinds {
+  top:20px;
+  left:calc(var(--rail) + 20px);
+  gap:10px
+}
+.explore .kinds button,.explore .gps,.explore .map-zoom,.explore section[aria-label="카카오맵"]>button {
+  background:white;
+  box-shadow:0 2px 9px #35180d33;
+  border-radius:12px
+}
+.explore .kinds button {
+  padding:12px 21px;
+  gap:9px;
+  font-weight:700;
+  border-radius:40px
+}
+.explore .kinds button[aria-pressed=true],.explore .kinds button:hover {
+  background:var(--brand);
+  color:white
+}
+.explore .gps,.explore .map-zoom {
+  right:20px;
+  bottom:38px;
+  overflow:hidden
+}
+.explore .gps {
+  bottom:139px
+}
+.explore .map-zoom button,.explore .gps {
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  font-size:25px
+}
+.explore .map-zoom button+button {
+  border-top:1px solid #ddd
+}
+.explore .map-zoom button:hover,.explore .gps:hover {
+  background:#fff2e7
+}
+.explore section[aria-label="카카오맵"]>button {
+  top:auto;
+  bottom:36px;
+  left:16px
+}
+.explore .nearby-pins button {
+  background:#502d1f;
+  border-radius:50%;
+  min-width:36px;
+  height:36px
+}
+.explore .nearby-pins .nearby-cluster {
+  min-width:46px;
+  height:46px
+}
+.explore .nearby-cluster:before {
+  display:none
+}
+.explore .nearby-pins [aria-pressed=true] {
+  background:#ff7316
+}
+.explore .nearby-pin[aria-pressed=true]:after {
+  content:attr(data-name);
+  position:absolute;
+  bottom:42px;
+  background:white;
+  color:#41251a;
+  padding:5px 10px;
+  border-radius:10px;
+  border:1px solid;
+  white-space:nowrap;
+  max-width:220px;
+  text-overflow:ellipsis;
+  overflow:hidden
+}
+.explore .gps-dot {
+  width:22px;
+  height:22px;
+  border:3px solid white;
+  background:#147aff;
+  border-radius:50%;
+  box-shadow:0 0 0 18px #1876ff40
+}
+/* 지도와 목록은 검색창·출처를 제외한 높이를 나눠 쓴다. */
+@media (max-width: 767px), (max-height: 540px) {
+  .explore-search {
+    padding:8px 12px 0;
+    max-height:30dvh
+  }
+  .explore-search form,.explore .area { padding:7px }
+  .explore .area strong { overflow-wrap:anywhere }
+  .explore .source { line-height:14px; padding:5px 12px }
+  .explore .kinds { top:10px; gap:6px }
+  .explore .kinds button { padding:8px 12px; font-size:13px; gap:5px }
+  .explore .map-zoom,.explore .gps { right:10px; bottom:24px }
+  .explore .map-zoom button,.explore .gps { width:36px; height:36px }
+  .explore .gps { bottom:104px }
+  .explore h2 { padding:6px 12px }
+  .explore section[aria-label="카카오맵"] > [role="status"] {
+    padding:48px 52px 4px 10px;
+    gap:2px;
+    overflow:auto;
+    align-content:safe center
+  }
+}
+@media (max-width: 767px) and (orientation: portrait), (max-width: 559px) {
+  .explore {
+    grid-template-columns:100%;
+    grid-template-rows:auto minmax(0, 11fr) minmax(0, 9fr) auto
+  }
+  .explore-results > :first-child { grid-area:2/1 }
+  .explore-results > section:last-child { grid-area:3/1 }
+  .explore .source { grid-area:4/1 }
+  .explore .kinds,.explore .gps { grid-area:2/1/3/2 }
+  .explore .kinds { left:10px }
+}
+/* 가로 휴대폰에서는 목록과 지도를 좌우로 배치한다. */
+@media (min-width: 560px) and (orientation: landscape) and (max-width: 767px),
+       (min-width: 560px) and (max-height: 540px) {
+  .explore { --rail:clamp(240px, 42vw, 350px) }
+  .explore .kinds { left:calc(var(--rail) + 10px); top:10px; gap:4px }
+  .explore .kinds button { padding:8px; font-size:13px; gap:4px }
+  .explore-search { padding:6px 10px 0; max-height:42dvh }
+  .explore-search form,.explore .area { padding:5px }
+  .explore .area { font-size:13px }
+  .explore .area span { font-size:11px }
+  .explore-search fieldset { margin-bottom:5px }
+  .explore .source { padding:4px 10px; line-height:14px }
+  .explore .portrait { width:48px; height:54px }
+  .explore ol li strong { font-size:15px }
+}
+.explore ol li {
+  position:relative
+}
+.explore .save-place {
+  position:absolute;
+  right:10px;
+  top:10px
+}
+.explore ol li:has(.save-place) strong {
+  padding-right:48px
+}
+.explore .area strong {
+  display:flex;
+  align-items:center;
+  gap:6px
+}
+@media (max-width: 350px) {
+  body:has(.explore) header > div { padding-inline:4px }
+  .explore .kinds button { padding-inline:8px }
+}
+@media (orientation: landscape) and (max-height: 400px) and (min-width: 560px) {
+  .explore-search ul:empty { margin:0 }
+  .explore-search .area { padding-block:2px }
+  .explore-search fieldset { margin-bottom:0 }
+  .explore h2 { padding:2px 10px }
+  .explore .source { font-size:10px; line-height:12px; padding:3px 8px }
+  .explore ol li > button { padding:6px 8px; gap:6px }
+  .explore ol li > button > span:last-child { gap:0 }
+  .explore ol li strong { font-size:14px }
+}

@@ -24,6 +24,7 @@ from app.pet_changes.router import router as pet_changes_router
 from app.pet_models.router import router as pet_models_router
 from app.pets.router import router as pets_router
 from app.place_favorites.router import router as place_favorites_router
+from app.place_reviews.router import router as place_reviews_router
 from app.places.router import hospitals_router
 from app.places.router import router as places_router
 from app.places.seller_router import router as seller_places_router
@@ -44,6 +45,7 @@ from app.snack_verdicts.router import router as snack_verdicts_router
 from app.users.router import router as users_router
 from app.walks.live import router as walk_live_router
 from app.walks.router import router as walks_router
+from app.walks.weather import router as walk_weather_router
 
 import_models()
 
@@ -88,6 +90,7 @@ app.include_router(seller_consults_router, prefix="/api")
 app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(place_favorites_router, prefix="/api")
+app.include_router(place_reviews_router, prefix="/api")
 app.include_router(penpals_router, prefix="/api")
 app.include_router(penpal_reports_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
@@ -108,6 +111,7 @@ app.include_router(snack_verdicts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
 app.include_router(walks_router, prefix="/api")
 app.include_router(walk_live_router, prefix="/api")
+app.include_router(walk_weather_router, prefix="/api")
 
 
 @app.get("/ready")

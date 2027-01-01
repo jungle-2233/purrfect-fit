@@ -104,12 +104,23 @@ export function canWear(status: ClothStatus | undefined, isWearingOther: boolean
 
 /**
  * 카드를 눌렀을 때 할 일. 고르면서 바로 입히거나 먹이고, 다시 누르면 푼다.
- * 처음에 자동으로 골라 둔 옷처럼 고른 옷을 하나도 입지 않았으면(canWearPicked) 풀지 않고 입힌다.
+ * 처음에 자동으로 골라 둔 상품처럼 고르고도 아직 입히거나 먹이지 않았으면(isUntried) 풀지 않고 입히거나 먹인다.
  */
-export function cardTap({ isPicked, isOn, canPreview, canWearPicked }: Record<"isPicked" | "isOn" | "canPreview" | "canWearPicked", boolean>) {
+export function cardTap({ isPicked, isOn, canPreview, isUntried }: Record<"isPicked" | "isOn" | "canPreview" | "isUntried", boolean>) {
   if (!isPicked) return { pick: true, preview: canPreview && !isOn };
-  if (canPreview && canWearPicked) return { pick: false, preview: true };
+  if (canPreview && isUntried) return { pick: false, preview: true };
   return { pick: true, preview: isOn };
+}
+
+/** 음식을 누른 기록과, 누를 때 보고 있던 답변의 상품 묶음 */
+export type Tasted = { result: Result | null; ids: string[] };
+
+/**
+ * 지금 답변에서 눌러 본 음식. 답변이 새로 오면 비어 있어서, 또 골라져 있는 음식도 처음 누를 때 먹는다.
+ * 선택만 바꿀 때는 result가 그대로라(useShoppingTurn의 select) 다시 누르면 선택이 풀린다.
+ */
+export function tastedIn({ result, ids }: Tasted, now: Result | null) {
+  return result === now ? ids : [];
 }
 
 /** 입던 옷의 선택을 풀면 대신 입힐 옷: 남은 옷 중 마지막에 누른 옷 */
