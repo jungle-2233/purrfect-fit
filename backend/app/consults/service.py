@@ -7,9 +7,10 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.consults import vets
-from app.consults.answers import UNKNOWN_ANSWER, URGENT_ANSWER, is_urgent
+from app.consults import sources, vets
+from app.consults.answers import TOPIC_ANSWERS, UNKNOWN_ANSWER, URGENT_ANSWER
 from app.consults.models import Consult, VetLicense
+from app.consults.reading import Reading
 from app.consults.schemas import ConsultCreate, ConsultRead, PetSnapshot
 from app.consults.status import FOLLOW_UP_WITHIN, HOLD, status_of
 from app.notifications.service import create_notification
@@ -18,18 +19,36 @@ from app.places.models import Place
 from app.users.models import User
 
 
-def ask(db: Session, user_id: UUID, data: ConsultCreate) -> ConsultRead:
-    """AI에게 묻는다. 수의사에게 보내지 않은 상담은 마지막 1개만 남긴다."""
+def find_saved(db: Session, user_id: UUID, data: ConsultCreate) -> Consult | None:
+    """같은 번호로 다시 보낸 질문이면 저장된 상담을 돌려준다."""
+    saved = db.get(Consult, data.consult_id)
+    if saved and (saved.user_id != user_id or saved.question != data.question):
+        raise HTTPException(409, "이미 쓴 상담 번호입니다.")
+    return saved
+
+
+def needs_reading(db: Session, user_id: UUID, data: ConsultCreate) -> bool:
+    """LLM을 부르기 전에 내 강아지인지, 이미 답한 질문인지 확인한다."""
+    pets_service.get_pet(db, user_id, data.pet_id)
+    return find_saved(db, user_id, data) is None
+
+
+def ask(db: Session, user_id: UUID, data: ConsultCreate, reading: Reading | None) -> ConsultRead:
+    """검토한 자료로 답한다. 수의사에게 보내지 않은 상담은 마지막 1개만 남긴다."""
     pet = pets_service.get_pet(db, user_id, data.pet_id)
     # 동시에 물어도 보내지 않은 상담이 둘 생기지 않게 회원 줄을 잠근다
     db.execute(select(User.id).where(User.id == user_id).with_for_update())
-    saved = db.get(Consult, data.consult_id)
+    saved = find_saved(db, user_id, data)
     if saved is not None:
-        if saved.user_id != user_id or saved.question != data.question:
-            raise HTTPException(409, "이미 쓴 상담 번호입니다.")
         return _read(db, [saved])[0]
+    if reading is None:  # 확인한 뒤 그 상담이 지워졌다. 위험한지 읽지 않은 채 답하지 않는다
+        raise HTTPException(409, "지워진 상담입니다. 다시 물어봐 주세요.")
 
-    urgent = is_urgent(data.question)
+    by_topic = {}
+    if not reading.is_urgent:
+        by_topic = {topic: sources.find_usable(db, topic) for topic in reading.topics}
+    lines = [TOPIC_ANSWERS[topic] for topic, found in by_topic.items() if found]
+    answer = URGENT_ANSWER if reading.is_urgent else "\n".join(lines) or UNKNOWN_ANSWER
     snapshot = PetSnapshot(
         allergies=[item.name for item in pet.allergies],
         **pet.model_dump(include=PetSnapshot.model_fields.keys() - {"allergies"}),
@@ -40,10 +59,15 @@ def ask(db: Session, user_id: UUID, data: ConsultCreate) -> ConsultRead:
         user_id=user_id,
         pet_id=pet.pet_id,
         pet_snapshot=snapshot.model_dump(mode="json", by_alias=True),
-        topic=data.topic,
+        topic=reading.topics[0] if reading.topics else None,
         question=data.question,
-        is_urgent=urgent,
-        ai_answer=URGENT_ANSWER if urgent else UNKNOWN_ANSWER,
+        is_urgent=reading.is_urgent,
+        ai_answer=answer,
+        ai_sources=[
+            one.model_dump(mode="json", by_alias=True)
+            for found in by_topic.values()
+            for one in found
+        ],
     )
     db.add(row)
     db.flush()

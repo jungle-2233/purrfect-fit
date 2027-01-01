@@ -25,6 +25,47 @@ uv run python -m app.place_sync.collect "$HOME/places-data/licenses.json"
 - sourceUpdatedAt은 DAT_UPDT_PNT를 우선하고 없으면 LAST_MDFCN_PNT를 사용한다. 한국 시간 기준이며 둘 다 없으면 null이다. payloadHash는 시각을 제외한 정제 필드의 SHA-256이다.
 - 이 파일은 매칭 전 인허가 자료다. 업체 갱신 명령의 입력으로 직접 사용하지 않는다. 수집기는 DB와 지도 공개 상태를 변경하지 않는다.
 
+## 정기 수집과 비교
+
+DB 마이그레이션과 위 세 키를 준비하고 backend에서 전용 프로세스 하나를 실행한다.
+웹 서버를 시작하거나 배포하는 것만으로는 실행되지 않는다. 운영에서 켜려면 백엔드와
+같은 환경으로 별도 프로세스를 상시 실행하고 재시작 정책을 설정한다. 아래 경로는
+예시다. 컨테이너를 교체해도 유지되는 비공개 볼륨을 연결하고 같은 DB를 쓰는 모든
+실행에서 같은 경로를 사용한다. API 키나 결과 파일은 커밋하지 않는다.
+
+```bash
+# 매일 한국 시간 03시. --hour로 0~23시 중 선택
+uv run python -m app.place_sync.scheduler /var/lib/place-sync --daily --hour 3
+# 즉시 한 번 실행하거나 실패한 작업을 수동 재시도
+uv run python -m app.place_sync.scheduler /var/lib/place-sync --once
+```
+
+- 지정 시각이 지나 시작해도 당일 정기 실행 기록이 없으면 한 번 실행한다. 지난 날짜는
+  소급하지 않는다. 당일 정기 실행이 실패하면 원인을 해결하고 --once로 재시도한다.
+  수동 실행은 별도 이력이며 당일 정기 실행을 대체하지 않는다.
+- PostgreSQL 세션 잠금으로 동시 실행을 막는다. 다른 실행이 진행 중이면 정기 작업은
+  1분 뒤 재확인하고 수동 작업은 busy와 종료 코드 1을 반환한다. 강제 종료 시 남은
+  running 이력은 다음 잠금 획득 시 failed로 정리한다.
+- 첫 수집은 인허가 증감 기준(delta=baseline)을 만들고 현재 DB 업체와 비교한다. 모든 인허가를 신규로
+  집계하지 않는다. 이후 최근 success 또는 pending_review 수집본과 비교한다.
+  수집본 파일이 없거나 SHA-256이 다르면 중단한다. 해당 실행의 원본 파일을 복구한다.
+- 실행 UUID 디렉터리에 licenses.json과 report.json을 저장한다. DB 이력에서 완료된
+  실행의 파일만 사용한다. 실패한 실행에 파일이 남아 있어도 비교 기준으로 쓰지 않는다.
+  자료에는 상호·주소·전화가 포함되므로 접근 권한과 보관 기간을 관리한다.
+- dry_run 모드로 place_sync_logs에만 기록한다. 업체 변경·검토 후보나 인허가 증감이
+  있으면 pending_review, 없으면 success다. 실패 시 failed와 단계·예외 종류를 남긴다.
+  DB 자체 장애 시에는 로그 저장이 불가능할 수 있으므로 프로세스 출력도 확인한다.
+  인허가 연결은 현재 DB의 place_licenses를 읽으며 로컬 검토표의 임시 연결을 가져오지
+  않는다. 매칭 결과는 [검토 안내](MATCHING.md)를 따른다. 업체와 인허가는 수정하지 않는다.
+
+```sql
+SELECT id, started_at, finished_at, status, counts, report_key, error_summary
+FROM place_sync_logs
+WHERE mode = 'dry_run' AND input_manifest->>'job' = 'mois-daily'
+ORDER BY started_at DESC LIMIT 10;
+```
+
 ## 테스트
 
 `uv run pytest tests/test_place_collect.py`로 실제 인증키와 외부 요청 없이 수집 중단, 재시도, 정제와 파일 보존을 검증한다.
+`uv run pytest tests/test_place_scheduler.py`로 정기 실행과 이력, 실패 복구, 중복 차단을 검증한다.

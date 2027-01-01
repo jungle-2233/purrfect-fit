@@ -25,6 +25,7 @@ export function noticeSource(type: string) {
   if (type.startsWith("penpal_")) return "개개팅";
   if (type.startsWith("reservation_")) return "예약";
   if (type.startsWith("product_")) return "상품";
+  if (type.startsWith("consult_")) return "상담";
   if (type.startsWith("walk_")) return "산책 모임";
   return "알림";
 }

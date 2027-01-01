@@ -11,9 +11,9 @@ import type { DogProfile } from "@/entities/pet/types";
 import { PHOTO_GUIDE } from "@/lib/photo";
 import { createPost } from "../api";
 import { usePickPhotos } from "../hooks/usePickPhotos";
-import { useProductTag } from "../hooks/useProductTag";
 import { useSubmit } from "../hooks/useSubmit";
 import { CONTENT_MAX, moveItem, petFacts, PHOTO_MAX, suggestHashtags, WRITE_PATH } from "../text";
+import type { Purchase } from "../types";
 import { HashtagField } from "./HashtagField";
 import { AskFirst } from "./MyDogGate";
 import { markPosted } from "./MyPosts";
@@ -45,8 +45,7 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
   const [picked, setPicked] = useState("");
   const [content, setContent] = useState("");
   const [hashtags, setHashtags] = useState<string[]>([]);
-  const { tag, look, pick: pickTag } = useProductTag();
-  const { purchase } = tag;
+  const [purchase, setPurchase] = useState<Purchase | null>(null);
   const tagButton = useRef<HTMLButtonElement>(null);
   const [isTagging, setIsTagging] = useState(false);
   const { isReading, error: photoError, read, clearError } = usePickPhotos();
@@ -57,11 +56,6 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
   const facts = petFacts(dog);
   const hasDraft = photos.length > 0 || content.trim() !== "" || hashtags.length > 0 || purchase !== null;
 
-  function changePhotos(next: string[]) {
-    setPhotos(next);
-    void look(next[0]);
-  }
-
   function closeTags() {
     setIsTagging(false);
     requestAnimationFrame(() => tagButton.current?.focus()); // 오른쪽 칸이 다시 보인 뒤에 초점을 돌려준다
@@ -71,7 +65,7 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
   async function pick(files: File[], limit: number, place: (added: string[]) => string[]) {
     const added = await read(files, limit);
     if (added.length === 0) return;
-    changePhotos([...new Set(place(added))]);
+    setPhotos([...new Set(place(added))]);
     setPicked(added[0]);
   }
   const addPhotos = (files: File[]) => pick(files, PHOTO_MAX - photos.length, (added) => [...photos, ...added]);
@@ -111,13 +105,13 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
                   <PhotoFileButton onPick={(files) => void pick(files, 1, ([next]) => photos.map((photo) => (photo === shown ? next : photo)))} className={photoButton}>
                     {isReading ? "사진을 여는 중" : "사진 바꾸기"}
                   </PhotoFileButton>
-                  <button type="button" aria-label="이 사진 빼기" onClick={() => { changePhotos(photos.filter((photo) => photo !== shown)); clearError(); }} className={`cursor-pointer ${photoButton}`}>빼기</button>
+                  <button type="button" aria-label="이 사진 빼기" onClick={() => { setPhotos(photos.filter((photo) => photo !== shown)); clearError(); }} className={`cursor-pointer ${photoButton}`}>빼기</button>
                 </div>
                 {photos.length < PHOTO_MAX && <PhotoFileButton multiple onPick={(files) => void addPhotos(files)} className={photoButton}><Icon d={PLUS} className="size-[18px]" />사진 추가</PhotoFileButton>}
               </div>
           </>}
         </div>
-        {isTagging && <TagPanel current={purchase} onPick={(next) => { pickTag(next); closeTags(); }} />}
+        {isTagging && <TagPanel current={purchase} onPick={(next) => { setPurchase(next); closeTags(); }} />}
         <div hidden={isTagging} className="min-w-0 flex-1 pb-6 lg:overflow-y-auto">
           <div className="flex items-center gap-3 px-6 pt-5">
             <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-soft">
@@ -138,8 +132,8 @@ function UploadForm({ dog, onClose }: { dog: DogProfile; onClose: () => void }) 
               )}
             </PhotoOrder>
           </div>
-          <TagRow tag={tag} buttonRef={tagButton} icon={<Icon d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM8 8h.01" />} arrow={<Icon d="M9 6l6 6-6 6" className="size-5" />}
-            onOpen={() => setIsTagging(true)} onRemove={() => { pickTag(null); tagButton.current?.focus(); }} />
+          <TagRow purchase={purchase} buttonRef={tagButton} icon={<Icon d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM8 8h.01" />} arrow={<Icon d="M9 6l6 6-6 6" className="size-5" />}
+            onOpen={() => setIsTagging(true)} onRemove={() => { setPurchase(null); tagButton.current?.focus(); }} />
           <HashtagField tags={hashtags} suggested={suggestHashtags(dog, content, purchase, hashtags)} onChange={setHashtags} />
           <p className="px-6 pt-4 text-[13px] break-keep text-foreground-muted">올릴 때의 견종과 체중이 글에 함께 남아요.</p>
         </div>

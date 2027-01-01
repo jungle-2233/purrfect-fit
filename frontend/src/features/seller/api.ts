@@ -3,16 +3,16 @@ import type { SellerDashboardData } from "./types";
 
 export type SellerAccessState = "authorized" | "unauthenticated" | "forbidden" | "error";
 
-export async function fetchSellerAccess(): Promise<SellerAccessState> {
+export async function fetchSellerAccess(): Promise<{ state: SellerAccessState; storeName?: string }> {
   try {
-    await apiRequest<unknown>("/api/seller/access", { cache: "no-store" });
-    return "authorized";
+    const { storeName } = await apiRequest<{ storeName: string }>("/api/seller/access", { cache: "no-store" });
+    return { state: "authorized", storeName };
   } catch (err: unknown) {
     if (err instanceof ApiError) {
-      if (err.status === 401) return "unauthenticated";
-      if (err.status === 403) return "forbidden";
+      if (err.status === 401) return { state: "unauthenticated" };
+      if (err.status === 403) return { state: "forbidden" };
     }
-    return "error";
+    return { state: "error" };
   }
 }
 

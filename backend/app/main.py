@@ -33,6 +33,7 @@ from app.product_models.watch import watch as watch_clothes
 from app.products.router import router as products_router
 from app.products.watch_labels import watch as watch_labels
 from app.products.watch_sizes import watch as watch_sizes
+from app.recommendations.io.chat_store import chat_pool
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
 from app.reservations.expiry import watch as watch_reservation_expiry
@@ -64,7 +65,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     if settings.read_sizes_per_day:
         watching.append(asyncio.create_task(watch_sizes()))
     watching.append(asyncio.create_task(watch_reservation_expiry()))
-    yield
+    async with chat_pool():
+        yield
     for task in watching:
         task.cancel()
         with suppress(asyncio.CancelledError):
