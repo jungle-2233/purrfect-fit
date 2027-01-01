@@ -10,6 +10,8 @@ function blob() {
   return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false });
 }
 const disc = (material) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material); m.renderOrder = -1; return m; };
+/** 물건 밑의 그림자. 크기는 scale로 정한다 */
+export const makeShade = () => disc(blob());
 
 // 우리 사이트에서 파는 "행복한댕냥이 방울 딸랑이 공 장난감 3개입"의 파란 공: 축구공처럼 오각형 12개와 육각형 20개로 구멍이 뚫리고, 속에 방울이 들었다
 function latticeShape() {

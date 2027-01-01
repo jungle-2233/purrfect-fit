@@ -6,6 +6,7 @@ import { bringFriend, topOf } from "./friend.js";
 import { createLimit, strandsFor, widthFor } from "./strands.js";
 import { createView, LENS } from "./view.js";
 import { pickSpot, pushApart } from "./wander.js";
+import { createWeather } from "./weather.js";
 
 const SEEN = 0.86; // 화면 끝(1)보다 이만큼 안쪽이면 잘 보이는 자리로 친다
 const NEAR = 0.6; // 카메라에서 내 강아지까지의 이만큼보다 앞에 서면 내 강아지를 가린다
@@ -28,6 +29,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   const view = createView({ element, camera, onTap: play.runTo });
   const { motion } = dog, me = { dog, motion, limit: createLimit(dog) }, point = new THREE.Vector3();
   const spot = options.spot ?? { x: 0, z: 0 };
+  const weather = createWeather({ renderer, scene, camera, land, redraw });
   let friends = []; // 나와 있는 친구들
   let wanted = []; // 있어야 하는 친구들
   let bringing = null; // 데려오는 중인 일
@@ -153,6 +155,8 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
       wanted = [...next];
       bringing ??= gather().finally(() => { bringing = null; });
     },
+    /** 지금 날씨 { sky, strength, isDay }. 모르면 null */
+    setWeather: weather.set,
     /** 접속한 친구의 자리 { x, z, yaw, fast }를 알려 준다. null이면 스스로 다닌다 */
     lead(id, step) {
       if (step) steps.set(id, step);
@@ -193,6 +197,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
         one.dog.update(seconds, camera, dots / wideOf(one));
       }
       land.update(seconds, camera, motion.at, unit, [], { yaw: view.yaw, dogs: friends.map(({ motion: { at, scale } }) => ({ x: at.x, z: at.z, size: scale })) });
+      weather.update(seconds, dots, unit);
       options.onFrame?.(places());
     },
     /** 내 강아지의 털을 그릴 때 쓸 높이. 털이 모자라면 굵게 그린다 */
@@ -200,6 +205,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
     dispose() {
       leaving.abort();
       view.dispose();
+      weather.dispose();
       for (const one of friends) one.dispose();
       friends = wanted = [];
       dog.setMost(Infinity);

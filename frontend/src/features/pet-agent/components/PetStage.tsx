@@ -1,11 +1,7 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
-import {
-  AnimatedDogViewer,
-  type DogAction,
-  type DogSize,
-} from "@/components/dog-3d/AnimatedDogViewer";
+import { AnimatedDogViewer, type DogSize } from "@/components/dog-3d/AnimatedDogViewer";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { BreedTestPicker } from "../breed-test/BreedTestPicker";
@@ -45,9 +41,6 @@ interface PetStageProps {
   showTryOnBar?: boolean;
   /** 사진으로 3D를 만들기를 기다리기 시작하거나 끝났을 때 */
   onMakingChange?: (isMaking: boolean) => void;
-  /** 강아지에게 시킬 동작. 끝나면 onActionChange(null)로 알린다. */
-  action?: DogAction | null;
-  onActionChange?: (action: DogAction | null) => void;
   /** 미용해 볼 수 있는 화면이면 넘긴다. */
   groom?: ReturnType<typeof useGroom>;
   /** 미용 칸을 여닫는 버튼을 보여 줄지 */
@@ -58,7 +51,7 @@ interface PetStageProps {
 
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 미용·털 길이 버튼. */
 export function PetStage({
-  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange, action, onActionChange,
+  size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onMakingChange,
   groom, showGroomButton = false, isCompact = false,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
@@ -108,8 +101,6 @@ export function PetStage({
                 cut={groom?.cut}
                 loadingMessage={text.loading}
                 still={still}
-                action={action}
-                onActionChange={onActionChange}
                 onReadyChange={setReady}
                 onStrandsChange={setStrands}
                 onUsualSize={breedTest.onUsualSize}

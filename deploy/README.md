@@ -378,6 +378,13 @@ sudo docker logs --tail 100 purrfect-fit-server-backend-1
 sudo docker exec purrfect-fit-server-backend-1 python -m app.products.seed
 ```
 
+AI 건강 상담에 답할 가상 병원 2곳도 한 번만 넣습니다. 첫 줄을 실행한 뒤 수의사 계정의 비밀번호(8자 이상)를 치고 Enter를 누릅니다. 글자는 화면에 보이지 않습니다. 이 계정은 보호자의 상담을 볼 수 있으므로 비밀번호는 팀에서만 씁니다.
+
+```bash
+read -rs DEMO_VET_PASSWORD && export DEMO_VET_PASSWORD
+sudo --preserve-env=DEMO_VET_PASSWORD docker exec -e DEMO_VET_PASSWORD purrfect-fit-server-backend-1 python -m app.consults.seed
+```
+
 ## 알아둘 점
 
 - 되돌리기는 코드만 됩니다. DB 표는 새 버전 상태로 남으므로, 칸을 지우거나 이름을 바꾸는 변경은 두 번에 나눠 배포합니다.
