@@ -207,8 +207,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
             showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
             groom={groom} showGroomButton={!turn}
-            isCompact={Boolean(turn)}
-            action={feeding.action} onActionChange={feeding.setAction} />
+            isCompact={Boolean(turn)} />
         </div>
 
         {turn && (

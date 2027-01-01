@@ -9,9 +9,15 @@ import { LoadingNote } from "./LoadingNote";
 import { watchNextOutfits } from "./nextOutfits";
 import { offerStage, useShownStage } from "./shownStage";
 
-export type DogAction = "lick" | "walk";
-/** 판정에 맞는 몸짓: 옷이 맞음·작음·큼, 먹거리가 괜찮음·알레르기·확인 못 함 */
-export type DogReaction = "spin" | "wriggle" | "loose" | "sniff" | "refuse" | "puzzled";
+/** 옷 사이즈의 판정에 맞는 몸짓: 맞음·작음·큼·확인 못 함 */
+export type DogReaction = "spin" | "wriggle" | "loose" | "puzzled";
+/** 음식의 냄새를 맡은 다음에 하는 것: 먹기·고개 돌리기·갸웃하기 */
+export type FoodReaction = "sniff" | "refuse" | "puzzled";
+/** 강아지 앞에 떨어지는 음식의 모양(animated/foods.js)과 색을 정하는 원료 */
+export type FoodLook = {
+  kind: "jerky" | "kibble" | "stick" | "biscuit" | "cube" | "bowl";
+  tone: "chicken" | "duck" | "beef" | "salmon" | "fish" | "yellow" | "green" | "plain";
+};
 
 /** 몸 모양을 맞출 치수. 모르는 값은 null */
 export type DogSize = {
@@ -72,8 +78,9 @@ export type Stage = {
   enter(picture: string, turn: number): Promise<void>;
   cheer(): void;
   react(name: DogReaction): void;
-  play(action: DogAction | null): void;
-  onAction(callback: (action: DogAction | null) => void): void;
+  /** 다 먹거나, 그만두거나, 다른 음식을 놓으면 끝난다. */
+  feed(food: FoodLook, reaction: FoodReaction): Promise<void>;
+  stopFeeding(): void;
   onStrands(callback: (strands: number) => void): void;
   dispose(): void;
 };
@@ -101,9 +108,6 @@ type AnimatedDogViewerProps = {
   fallback: ReactNode;
   /** 움직이지 않고 서 있는 모습만 보여준다. */
   still?: boolean;
-  /** 지금 시킬 동작. 정해진 시간이 지나 끝나면 onActionChange(null)로 알린다. */
-  action?: DogAction | null;
-  onActionChange?: (action: DogAction | null) => void;
   onReadyChange?: (ready: boolean) => void;
   /** 이 기기에 맞춰 그리는 털 수가 바뀔 때 */
   onStrandsChange?: (strands: number) => void;
@@ -124,8 +128,6 @@ export function AnimatedDogViewer({
   loadingMessage,
   fallback,
   still = false,
-  action = null,
-  onActionChange,
   onReadyChange,
   onStrandsChange,
   onUsualSize,
@@ -142,7 +144,7 @@ export function AnimatedDogViewer({
   const here = shown.isLent && shown.stage === stage ? null : stage;
   const failed = failedUrl === baseUrl;
 
-  const props = { size, look, onOutfitReady, onOutfitError, onActionChange, onReadyChange, onStrandsChange, onUsualSize };
+  const props = { size, look, onOutfitReady, onOutfitError, onReadyChange, onStrandsChange, onUsualSize };
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -158,7 +160,6 @@ export function AnimatedDogViewer({
         if (stopped || !box.current) return;
         made = createDogStage(box.current) as Stage;
         stopPlans = watchNextOutfits((outfits) => made?.planOutfits(outfits)); // 강아지가 다 뜨기 전부터 만든다
-        made.onAction((next) => latest.current.onActionChange?.(next));
         made.onStrands((strands) => latest.current.onStrandsChange?.(strands));
         await made.load(baseUrl, latest.current.size, latest.current.look);
         if (stopped) return;
@@ -198,10 +199,6 @@ export function AnimatedDogViewer({
   useEffect(() => {
     here?.setStill(still);
   }, [here, still]);
-
-  useEffect(() => {
-    if (!still) here?.play(action);
-  }, [here, still, action]);
 
   useEffect(() => {
     here

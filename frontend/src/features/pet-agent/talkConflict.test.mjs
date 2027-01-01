@@ -196,8 +196,10 @@ test("직접 선택은 대화에 추가하지 않고 치수 재조회 후에도 
   globalThis.sent[0].resolve({ ...latest(), table, reply: "골랐어요", conditions: [] });
   await settle();
   const before = getTalk();
+  const { result } = getTalk().panel;
   page.render().select({ key: "food", productId: "a", isPicked: true });
   page.render().select({ key: "food", productId: "b", isPicked: true });
+  assert.equal(getTalk().panel.result, result); // 선택만 바꾸면 같은 답변이다(bag.ts의 tastedIn)
   await page.render().refreshPanel();
   assert.deepEqual(getTalk().panel.table[0].selectedIds, ["a", "b"]);
   page.render().select({ key: "food", productId: "a", isPicked: false });
