@@ -1,3 +1,4 @@
+import { fetchWithLogin } from "@/lib/apiClient";
 import { MAKER_URL } from "./customDog";
 import type { PetImage, PetImageAngle } from "./types";
 
@@ -47,7 +48,7 @@ export function adviceOf(problem: string | null, angle: PetImageAngle): PhotoAdv
 /** 사진 한 장을 보내 확인한다. 서버는 이 사진을 미리 읽어 두기도 해서, 다 고르고 만들기 시작하면 읽는 시간이 빠진다. */
 export async function checkPetPhoto({ angle, imageUrl }: PetImage): Promise<PhotoAdvice | null> {
   try {
-    const response = await fetch(`${MAKER_URL}/check`, {
+    const response = await fetchWithLogin(`${MAKER_URL}/check`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ angle, imageUrl }),
