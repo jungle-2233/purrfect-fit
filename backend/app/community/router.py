@@ -46,17 +46,18 @@ def list_posts(
     offset: Offset = 0,
     pet_id: Annotated[UUID | None, Query(alias="petId")] = None,
     who: Literal["all", "similar", "saved"] = "all",
-    sort: Literal["latest", "popular"] = "latest",
+    sort: Literal["latest", "popular", "similar"] = "latest",
     query: Annotated[str, Query(max_length=100, pattern=r"^[^\x00]*$")] = "",
 ) -> PostList:
     """글 목록. petId를 보내면 그 강아지와 비슷한 점을 함께 준다.
 
     who가 similar면 비슷한 아이의 글만, saved면 내가 저장한 글만 최근에 저장한 것부터 준다.
+    sort가 similar면 비슷한 아이의 글을 먼저, 그 안에서 최신순으로 준다.
     petId, similar, saved는 로그인해야 쓸 수 있다.
     """
-    if viewer_id is None and (pet_id is not None or who != "all"):
+    if viewer_id is None and (pet_id is not None or who != "all" or sort == "similar"):
         raise HTTPException(401, "로그인이 필요합니다.")
-    if who == "similar" and pet_id is None:
+    if "similar" in (who, sort) and pet_id is None:
         raise HTTPException(422, "비슷한 친구를 보려면 petId가 필요합니다.")
     pet = None
     if viewer_id is not None and pet_id is not None:

@@ -12,7 +12,7 @@ export function ReportForm({ onSave, onClose }: { onSave: (reason: string) => Pr
   const [reason, setReason] = useState("");
   const { isSaving, error, submit } = useSubmit();
   return (
-    <form aria-label="신고하기" className="mt-3 flex flex-col gap-3 rounded-2xl border border-surface-border p-4"
+    <form aria-label="신고하기" className="flex flex-col gap-3"
       onSubmit={(event) => { event.preventDefault(); void submit(() => onSave(reason)); }}>
       <label className="text-[14px] font-bold">
         신고하는 이유

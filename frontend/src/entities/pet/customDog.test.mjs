@@ -90,6 +90,30 @@ test("같은 사진으로 만든 것이 있으면 다시 보내지 않고, 사�
   assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
 });
 
+for (const isRefreshed of [true, false]) {
+  test(`기다리는 사이 로그인이 만료됐을 때 새로 받${isRefreshed ? "으면 이어서 끝까지 만든다" : "지 못하면 같은 것을 되풀이하지 않고 그만둔다"}`, async () => {
+    const answer = globalThis.fetch;
+    let isExpired = true;
+    let refreshes = 0;
+    globalThis.fetch = async (url, options) => {
+      if (url === "/api/auth/refresh") {
+        refreshes += 1;
+        isExpired = !isRefreshed;
+        return { ok: isRefreshed };
+      }
+      if (isExpired && url.startsWith("/api/dog-maker")) return { ok: false, status: 401, json: async () => ({}) };
+      return answer(url, options);
+    };
+    const ready = [];
+    let ends = 0;
+    watchCustomDog(dogOf(), (url) => ready.push(url), () => {}, () => ends++);
+    await pass(3);
+    assert.deepEqual(ready, isRefreshed ? ["/api/dog-maker/dogs/abc/"] : []);
+    assert.equal(ends, 1);
+    assert.equal(refreshes, 1);
+  });
+}
+
 test("서버가 파일을 지웠으면(404) 한 번만 다시 맡긴다", async () => {
   localStorage.setItem("custom-dog:kong", JSON.stringify({ id: "old", photoKey: photoKeyOf(dogOf().images) }));
   server.get = [[404, {}]];
