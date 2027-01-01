@@ -11,6 +11,13 @@ test("질문이 없으면 첫 문장만 굵게 보여 준다", () => {
   assert.deepEqual(shown(""), []);
 });
 
+test("품목 안내는 그대로 남기고 본문이 있으면 본문을 강조한다", () => {
+  const guidance = "먼저 살펴볼 품목: 하네스(소형), 물그릇.";
+  assert.deepEqual(shown(guidance), [`**${guidance}**`]);
+  assert.deepEqual(shown(`${guidance}\n물그릇을 챙겨 주세요. 접어서 넣을 수 있어요.`),
+    [guidance, "**물그릇을 챙겨 주세요.**", "접어서 넣을 수 있어요."]);
+});
+
 test("질문이 있으면 순서를 지키고 마지막 질문만 굵게 보여 준다", () => {
   assert.deepEqual(shown("체중이 달라졌다고 하셔서요. 지금 가슴둘레를 재면 몇 cm인가요?"),
     ["체중이 달라졌다고 하셔서요.", "**지금 가슴둘레를 재면 몇 cm인가요?**"]);

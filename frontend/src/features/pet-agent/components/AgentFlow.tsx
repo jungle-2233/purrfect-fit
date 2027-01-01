@@ -29,6 +29,7 @@ import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
 import { TryOnBar } from "../try-on/TryOnBar";
 import { opensTalk, replacementState } from "../talkView";
+import { ShoppingReadOnly } from "../shoppingReadOnly";
 import type { HomeProduct, ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { stageTint } from "../stageTint";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
@@ -183,6 +184,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
   return (
+    <ShoppingReadOnly value={turn?.status === "sending"}>
     <div
       // 강아지가 칸을 넘어가도 이 안(data-dog-room)에서는 잘리지 않는다. 상품 창에 가 있을 때 화면을 돌리면 남는 옛 그림은 화면을 넓히지 않게 자른다(overflow-x-clip). 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
       data-dog-room className="relative -mt-[76px] flex flex-1 flex-col overflow-x-clip bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
@@ -267,5 +269,6 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         </div>
       </div>
     </div>
+    </ShoppingReadOnly>
   );
 }
