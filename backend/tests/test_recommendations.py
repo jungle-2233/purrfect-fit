@@ -12,6 +12,7 @@ from pydantic_ai.conversation_store import ConversationConflict
 from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import event, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.security import create_access_token
 from app.codes.models import CommonCode
@@ -1073,6 +1074,63 @@ def test_budget_comparison_deadline_preserves_completed_search(clothing_budget_c
     assert clock[0] > 0 and "budget_comparison" not in seen
     assert "기본가 30,000원 이하" in result["activeConditions"]
     assert not seen["available_ids"]
+
+
+def test_budget_comparison_db_failure_preserves_search(clothing_budget_chat, monkeypatch, caplog):
+    _, send = clothing_budget_chat
+    read = agent._read_shopping_result
+
+    def fail_comparison(db, context, scope, **kwargs):
+        if scope.budget is None:
+            raise SQLAlchemyError("comparison only")
+        return read(db, context, scope, **kwargs)
+
+    monkeypatch.setattr(agent, "_read_shopping_result", fail_comparison)
+    result, seen = send()
+    assert "SQLAlchemyError" in caplog.text
+    assert "기본가 30,000원 이하" in result["activeConditions"]
+    assert not seen["available_ids"] and "budget_comparison" not in seen
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_budget_comparison_preserves_completed_retry(client, db, monkeypatch, late):
+    pet_id = client.post("/api/pets", json={
+        "name": "콩이", "neckCm": 24, "chestCm": 36, "backCm": 28,
+    }).json()["petId"]
+    clock = [0.0]
+    observed = []
+    comparisons = []
+    model = shopping_model({
+        "category": "clothes", "keywords": "베스트",
+        "conditions": [dict(kind="budget", value="30000", priority="required", negated=False)],
+    }, retry={"keywords": "조끼"}, observations=observed)
+
+    def evaluate(db, context, scope, **kwargs):
+        if scope.budget is None:
+            comparisons.append(scope.query)
+            if late and scope.query == "조끼":
+                clock[0] += agent.TURN_TIMEOUT_SECONDS
+                kwargs["check_deadline"]()
+        return RecommendationResultView(pet_id=context.pet_id)
+
+    monkeypatch.setattr(agent, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(agent, "resolve_model", lambda: (model, "test"))
+    _stub_catalog_search(monkeypatch, evaluate)
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": pet_id, "message": "3만원 이하 베스트 찾아줘",
+    })
+    assert response.is_success, response.text
+    assert comparisons == ["베스트", "조끼"]
+    assert observed[-1]["keywords"] == "조끼"
+    assert "budget_comparison" not in observed[-1]
+    result = response.json()
+    restored = client.get(f"/api/pet-agent/sessions/{result['sessionId']}",
+                          params={"petId": pet_id})
+    assert restored.is_success, restored.text
+    for state in (result, restored.json()):
+        assert "조끼" in state["activeConditions"] and "베스트" not in state["activeConditions"]
+        assert "기본가 30,000원 이하" in state["activeConditions"]
 
 
 def test_chat_checks_all_pages_and_never_promotes_relaxed_results(client, db, monkeypatch):

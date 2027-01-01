@@ -2,8 +2,8 @@
 
 import logging
 from asyncio import CancelledError, create_task, shield, timeout, to_thread
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from functools import partial
 from time import monotonic
@@ -76,6 +76,7 @@ from app.recommendations.policies.recommendation_selection.candidates import (
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
+    budget_comparison_scope,
     minimum_clothing_price_over_budget,
     prepare_search_result,
 )
@@ -237,29 +238,11 @@ def _read_wear_evidence(
 
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
-    check_comparison_deadline: Callable[[], None] | None = None,
 ) -> TurnDraft:
-    def compare_budget(db: Session, result: RecommendationResultView) -> int | None:
-        if check_comparison_deadline is None:
-            return None
-
-        evaluate = partial(_read_shopping_result, db, context,
-                           check_deadline=check_comparison_deadline)
-        try:
-            minimum = minimum_clothing_price_over_budget(context, scope, result, evaluate)
-            if minimum is not None:
-                check_comparison_deadline()
-            return minimum
-        except RetryDeadlineExceeded:
-            # 부가 비교가 늦어도 이미 완료한 기본 검색 결과는 유지한다.
-            return None
-
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
-            minimum = compare_budget(db, result)
             answer, visible = prepare_search_result(context, scope, result)
-            answer.minimum_base_price = minimum
             sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
             ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
             if (ids or sizes) and check_deadline:
@@ -302,28 +285,69 @@ class RetryDeadlineExceeded(Exception):
     """재검색 시간 소진. DB 자체 장애와 구별한다."""
 
 
+@asynccontextmanager
+async def _within_retry_deadline(deadline: float) -> AsyncIterator[Callable[[], None]]:
+    # to_thread의 대기를 취소해도 실행 중인 동기 작업은 다음 경계에서 직접 멈춰야 한다.
+    def check_deadline() -> None:
+        if monotonic() >= deadline:
+            raise RetryDeadlineExceeded
+
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise RetryDeadlineExceeded
+    limit = timeout(remaining)
+    try:
+        async with limit:
+            yield check_deadline
+            check_deadline()
+    except TimeoutError as error:
+        if not limit.expired():
+            raise
+        raise RetryDeadlineExceeded from error
+
+
+async def _compare_budget(
+    context: TurnContext, scope: SearchScope, budget: int, deadline: float,
+) -> int | None:
+    def read_comparison(check_deadline: Callable[[], None]) -> int | None:
+        with Session(engine) as db:
+            result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
+            return minimum_clothing_price_over_budget(budget, result)
+
+    try:
+        async with _within_retry_deadline(deadline) as check_deadline:
+            return await to_thread(read_comparison, check_deadline)
+    except RetryDeadlineExceeded:
+        return None
+    except SQLAlchemyError as error:
+        logger.warning("budget_comparison unavailable: %s", type(error).__name__)
+        return None
+
+
 async def _observe_search(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, *, retry: bool = False,
 ) -> dict:
-    # to_thread의 대기를 취소해도 실행 중인 동기 작업은 다음 경계에서 직접 멈춰야 한다.
-    def check_deadline() -> None:
-        if monotonic() >= turn.retry_deadline:
-            raise RetryDeadlineExceeded
-
-    deadline_check = check_deadline if retry else None
+    if retry and monotonic() >= turn.retry_deadline:
+        return {"error": "추가 검색 없이 직전 판정으로 답하세요."}
     if blocked := prepare_evaluation(turn, search, scope):
         return blocked
-    single_search = not turn.multiple_items_requested and all(
-        item is search for item in turn.items.values()
-    )
-    compare_budget = single_search and not turn.stock and not search.table_candidates
-    answer = await _evaluate_search(
-        turn.context, scope, check_deadline=deadline_check,
-        check_comparison_deadline=check_deadline if compare_budget else None,
-    )
-    if retry:
-        check_deadline()
+
+    # 표시용 조건을 정리하기 전의 제외 원료까지 동일하게 비교한다.
+    original_scope = scope.model_copy() if scope.budget is not None else scope
+    limit = _within_retry_deadline(turn.retry_deadline) if retry else nullcontext()
+    try:
+        async with limit as check_deadline:
+            answer = await _evaluate_search(turn.context, scope, check_deadline=check_deadline)
+    except RetryDeadlineExceeded:
+        return {"error": "재검색 시간이 끝났어요. 직전 판정으로 답하세요."}
+
+    comparison = budget_comparison_scope(turn, search, original_scope, answer.result)
     waiting = apply_search_result(turn, search, scope, answer, retry=retry)
+    # 기본 판정을 확정한 뒤 남은 시간에만 비교한다. 늦은 조회는 검색 상태를 바꿀 수 없다.
+    if comparison is not None and scope.budget is not None:
+        answer.minimum_base_price = await _compare_budget(
+            turn.context, comparison, scope.budget, turn.retry_deadline,
+        )
     return publish_search(turn, search, scope, answer, waiting)
 
 
@@ -336,7 +360,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
             plan = retry_scope(turn, previous.scope, request)
         except SearchArgumentError as error:
             raise ModelRetry(str(error)) from error
-        return await _search_before_deadline(turn, search, plan)
+        return await _observe_search(turn, search, plan, retry=True)
 
     try:
         conditions = await to_thread(
@@ -366,25 +390,6 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
     if not turn.stock and request.target == NEW_ITEM_TARGET:
         search.state.scope.item_label = scope.query or plan.exploration_query or None
     return await _observe_search(turn, search, plan)
-
-
-async def _search_before_deadline(
-    turn: ShoppingTurn, search: ItemSearch, scope: SearchScope,
-) -> dict:
-    remaining = turn.retry_deadline - monotonic()
-    if remaining <= 0:
-        return {"error": "추가 검색 없이 직전 판정으로 답하세요."}
-
-    budget = timeout(remaining)
-    try:
-        async with budget:
-            return await _observe_search(turn, search, scope, retry=True)
-    except RetryDeadlineExceeded:
-        pass
-    except TimeoutError:
-        if not budget.expired():
-            raise
-    return {"error": "재검색 시간이 끝났어요. 직전 판정으로 답하세요."}
 
 
 tools = ShoppingTools(
