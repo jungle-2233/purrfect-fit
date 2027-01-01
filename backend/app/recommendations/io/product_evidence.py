@@ -1,5 +1,6 @@
 """상품 설명과 후기에서 검색·상세 도구에 공개할 근거를 읽는다."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -9,8 +10,14 @@ from app.pets.schemas import PetRead
 from app.pets.service import get_pet
 from app.products.models import Product
 from app.products.service import _visible_products
+from app.recommendations.basket import candidate_sizes, wear_evidence_for_sizes
+from app.recommendations.policies.recommendation_selection.candidates import (
+    MAX_DETAILED_CANDIDATES,
+    MAX_VISIBLE_EXCLUSIONS,
+)
 from app.recommendations.policies.search_conditions.scope import TurnContext
 from app.recommendations.schemas import EvaluatedProductView
+from app.recommendations.turn_state import TurnDraft
 from app.reviews.models import Review
 from app.reviews.service import list_product_reviews
 from app.reviews.summary import close_fit
@@ -47,6 +54,25 @@ def _fit_summaries(db: Session, pet: PetRead, ids: set[UUID]) -> dict[UUID, dict
         grouped.setdefault(row.product_id, []).append(row)
 
     return {pid: fit.model_dump() for pid, rows in grouped.items() if (fit := close_fit(rows, pet))}
+
+
+def attach_search_evidence(
+    db: Session, context: TurnContext, answer: TurnDraft, visible: list[EvaluatedProductView],
+    *, check_deadline: Callable[[], None] | None,
+) -> None:
+    """상세 설명과 개인 후기는 공개 대상과 비용 한도가 서로 다르다."""
+    if answer.result is None:
+        return
+    sizes = candidate_sizes(visible + answer.result.excluded[:MAX_VISIBLE_EXCLUSIONS])
+    ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
+    if (ids or sizes) and check_deadline:
+        check_deadline()
+    if ids:
+        answer.evidence = _search_evidence(db, context, ids, ids & sizes.keys())
+    # 선택적 조회가 실패하더라도 앞서 읽은 판정과 상세 근거를 전달한다.
+    answer.experiences = wear_evidence_for_sizes(
+        db, context.user_id, context.pet_id, sizes,
+    )
 
 
 def _search_evidence(

@@ -4485,8 +4485,8 @@ def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch, trac
 
     monkeypatch.setattr(agent, "Session", counting_session)
     monkeypatch.setattr(agent, "evaluate_shopping_turn", evaluate)
-    monkeypatch.setattr(agent, "personal_evidence", lambda *args, **kwargs: {})
-    monkeypatch.setattr(agent, "_search_evidence", evidence)
+    monkeypatch.setattr("app.recommendations.basket.personal_evidence", lambda *args: {})
+    monkeypatch.setattr("app.recommendations.io.product_evidence._search_evidence", evidence)
     monkeypatch.setattr(
         "app.recommendations.policies.shopping_table.restoration.load_visible_products",
         lambda *args, **kwargs: [],
