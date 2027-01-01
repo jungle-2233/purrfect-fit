@@ -35,6 +35,7 @@ from app.recommendations import agent
 from app.recommendations.io import chat_store
 from app.recommendations.io.presentation import _blocked_summary
 from app.recommendations.io.product_evidence import _product_facts
+from app.recommendations.policies.candidate_retrieval import find_candidates
 from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.product_suitability import (
     SHOPPING_POLICY,
@@ -3742,6 +3743,60 @@ def first_screen_pet(client, db):
     db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
     db.commit()
     return pet
+
+
+def test_extra_discovery_expands_exploration_but_never_saved_scope(db, first_screen_pet):
+    pet = first_screen_pet
+    tags = ["waterproof", "no_leg_insertion", "walking"]
+    a = _add_product(db, "등지퍼 우비", "clothes", tags=tags, sizes=(27, 40, 30))
+    b = _add_product(db, "등지퍼 우비 B", "clothes", tags=tags, sizes=(27, 40, 30))
+    c = _add_product(db, "후드 우비", "clothes", tags=tags[:2], sizes=(27, 40, 30))
+    unknown = _add_product(db, "우비", "clothes", tags=tags[:1], sizes=(27, 40, 30))
+    scope = SearchScope(
+        category_code="clothes", query="우비", traits={"waterproof": True},
+        exploration_query="등지퍼", exploration_tags=["walking"], budget=10000,
+    )
+    extra = {b, c, uuid4()}
+    for name, category, features in [
+        ("우비", "outdoor", tags), ("우비", "clothes", []), ("조끼", "clothes", tags),
+    ]:
+        extra.add(_add_product(db, name, category, tags=features))
+    expensive = _add_product(db, "우비", "clothes", tags=tags)
+    hidden = _add_product(db, "우비", "clothes", tags=tags)
+    db.get(Product, expensive).price = 10001
+    db.get(Product, hidden).is_active = False
+    db.flush()
+    extra.update({expensive, hidden})
+    found = find_candidates(db, scope, additional_ids=extra)
+    assert found.catalog_ids == {a, b}
+    assert found.additional_ids == {b, c}
+
+    def search(**kwargs):
+        result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope, **kwargs)
+        assert not result.needs_check and not result.excluded
+        return [item.product_id for item in result.recommended]
+
+    original = search()
+    assert set(original) == {a, b}
+    assert search(additional_ids=extra) == [*original, c]
+    assert search(additional_ids=extra, candidate_ids={b, c}) == [b, c]
+    assert search(additional_ids=extra, candidate_ids=set()) == []
+
+    # 새 출처가 찾았어도 프로필의 다리 끼움 기피를 확인할 수 없으면 권하지 않는다.
+    result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope, additional_ids={unknown})
+    assert [p.product_id for p in result.needs_check] == [unknown]
+
+
+def test_extra_discovery_preserves_ingredient_and_stock_checks(db, first_screen_pet):
+    pet = first_screen_pet
+    unsafe = _add_product(db, "트릿", "snack", ingredient=("닭", "chicken"))
+    sold = _add_product(db, "큐브", "snack", ingredient=("소", "beef"), stock=0)
+    scope = SearchScope(category_code="snack", query="", exploration_query="육포")
+    result = evaluate_shopping_turn(
+        db, pet.user_id, pet.id, scope, additional_ids={unsafe, sold},
+    )
+    assert not result.recommended
+    assert {p.product_id for p in result.excluded} == {unsafe, sold}
 
 
 def test_exploration_uses_description_text_but_not_images_or_missing_required_tags(

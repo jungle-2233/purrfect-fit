@@ -10,8 +10,7 @@ from app.codes.models import CommonCode
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
-from app.products.models import Product
-from app.products.service import _matching_products, search_candidate_products
+from app.recommendations.policies.candidate_retrieval import find_candidates
 from app.recommendations.policies.search_conditions.scope import SearchScope
 from app.recommendations.ports import (
     build_shopping_ports,
@@ -51,52 +50,11 @@ ambiguous가 있으므로 fit을 우선한다. 넉넉한 옷을 원하지 않으
 치수만으로 옷 전체의 밀착도·착용감·활동성·무게·보온성을 추정하지 않는다.
 """
 
-# 판매자 검색어 전체를 검색하지 않는다. 검토된 표현이라도 해당 상품에 등록돼야 한다.
-_SHOPPING_EXACT_ALIASES = {"패딩 베스트"}
-
 
 def catalog_categories(db: Session) -> dict[str, str]:
     rows = db.scalars(select(CommonCode).where(CommonCode.group_code == "CATEGORY")
                       .order_by(CommonCode.sort_order, CommonCode.code))
     return {row.code: "의류" if row.code == "clothes" else row.name for row in rows}
-
-
-def _exploration_scores(db: Session, ids: list[UUID], query: str) -> dict[UUID, int]:
-    """필수 조건을 통과한 상품만 대상으로 탐색어 일치 수를 센다."""
-    # 긴 문장은 단어마다 하위 쿼리를 늘리지 않고 기존 검색 방식으로 처리한다.
-    terms = query.split()
-    if len(terms) > 6:
-        terms = [query]
-    matches = [
-        Product.id.in_(_matching_products(term).with_only_columns(Product.id).correlate(None))
-        for term in terms
-    ]
-    if query in _SHOPPING_EXACT_ALIASES:
-        terms = [*terms, query]
-        phrase_match = _matching_products(query, exact_aliases=_SHOPPING_EXACT_ALIASES)
-        matches.append(Product.id.in_(phrase_match.with_only_columns(Product.id).correlate(None)))
-    rows = db.execute(select(Product.id, Product.description, *matches).where(Product.id.in_(ids)))
-    scores = {}
-    for pid, blocks, *hits in rows:
-        description = "\n".join(
-            block.get("text", "") for block in blocks or [] if block.get("type") == "text"
-        ).casefold()
-        # 상품명·브랜드·태그·별칭 일치를 설명 본문보다 우선한다.
-        score = sum(2 if hit else int(term.casefold() in description)
-                    for term, hit in zip(terms, hits, strict=True))
-        if score:
-            scores[pid] = score
-    return scores
-
-
-def _shopping_candidate_ids(db: Session, scope: SearchScope) -> list[UUID]:
-    required = [code for code, wanted in scope.traits.items() if wanted]
-    return search_candidate_products(
-        db, category=scope.category_filter, query=scope.query,
-        required_tags=list(dict.fromkeys([*required, *scope.exploration_tags])),
-        budget=scope.budget,
-        exact_aliases=_SHOPPING_EXACT_ALIASES,
-    )
 
 
 def evaluate_shopping_turn(
@@ -105,6 +63,7 @@ def evaluate_shopping_turn(
     chest_cm: float | None = None,
     previous_chest_cm: float | None = None,
     candidate_ids: set[UUID] | None = None,
+    additional_ids: set[UUID] | None = None,
     session_pet: PetRead | None = None,
 ) -> RecommendationResultView:
     if check_deadline:
@@ -116,13 +75,10 @@ def evaluate_shopping_turn(
     excluded_tags = [code for code, wanted in traits.items() if not wanted]
     if check_deadline:
         check_deadline()
-    matching_ids = _shopping_candidate_ids(db, scope)
-    if candidate_ids is not None:
-        matching_ids = [pid for pid in matching_ids if pid in candidate_ids]
-    scores = {}
-    if matching_ids and scope.exploration_query:
-        scores = _exploration_scores(db, matching_ids, scope.exploration_query)
-        matching_ids = list(scores)
+    candidates = find_candidates(
+        db, scope, allowed_ids=candidate_ids, additional_ids=additional_ids,
+    )
+    matching_ids = candidates.ids
     if not matching_ids:
         return RecommendationResultView(
             pet_id=pet_id,
@@ -131,7 +87,7 @@ def evaluate_shopping_turn(
 
     if check_deadline:
         check_deadline()
-    products = load_visible_products(db, product_ids=set(matching_ids))
+    products = load_visible_products(db, product_ids=matching_ids)
     if scope.required_ingredients:
         aliases = load_alias_map(db)
         products = [
@@ -169,14 +125,5 @@ def evaluate_shopping_turn(
         like_traits=[*pet.preferences.like, *scope.preferred_tags],
         dislike_traits=registry.shopping_dislikes(pet.preferences.dislike, traits),
     )
-    if scores:
-        for bucket in (result.recommended, result.needs_check):
-            bucket.sort(key=lambda item: -scores[item.product_id])
-    if scope.prefers_category:
-        for bucket in (result.recommended, result.needs_check):
-            bucket.sort(key=lambda item: item.category != scope.category_code)
-    elif (registry.category_policy(scope.category_code).prefer_sized_products and not scope.query
-          and not scores and not scope.prefer_cheaper):
-        # 일반 탐색에서만 치수를 비교한 상품을 먼저 보여 준다.
-        result.recommended.sort(key=lambda item: item.size.status == "not_applicable")
+    candidates.apply_search_order(result, scope)
     return result
