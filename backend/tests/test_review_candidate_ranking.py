@@ -118,5 +118,12 @@ def test_verified_reviews_change_only_the_publication_order(db, monkeypatch):
     assert search()["available_ids"] == expected
     third.answers = {"size": "just_right"}
     assert search()["available_ids"][0] == str(candidate.id)
-    db.delete(third)
+
+    # 가격이 섞인 상품을 예산 없이 찾으면 상품 기본가로 동순위를 나누지 않는다.
+    products[7][0].price = 19000
     assert search()["available_ids"] == expected
+    no_budget = scope.model_copy(update={"budget": None})
+    assert search(no_budget)["available_ids"] == [str(candidate.id), *expected[:7]]
+
+    db.delete(third)
+    assert search(no_budget)["available_ids"] == expected

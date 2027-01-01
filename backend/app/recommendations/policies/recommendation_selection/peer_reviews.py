@@ -13,6 +13,7 @@ from app.pets.models import Pet
 from app.pets.service import get_pet
 from app.products.models import ProductOption, ProductSize
 from app.recommendations.policies.recommendation_selection.candidates import (
+    PeerReviewRanking,
     review_comparison_groups,
 )
 from app.recommendations.policies.search_conditions.scope import SearchScope, TurnContext
@@ -24,30 +25,33 @@ logger = logging.getLogger(__name__)
 _SIZE_ANSWERS = {"just_right", "small", "large"}
 
 
-def read_peer_review_counts(
+def read_peer_review_ranking(
     db: Session, context: TurnContext, scope: SearchScope, recommended: list[EvaluatedProductView],
-) -> dict[UUID, int]:
+) -> PeerReviewRanking | None:
     # 탐색어 일치 점수나 사용자가 지정한 저가순과 후기 순위를 섞지 않는다.
     if scope.exploration_query or scope.prefer_cheaper or context.remeasure:
-        return {}
+        return None
     if context.previous_chest_cm is not None:
-        return {}
+        return None
 
+    match_price = scope.budget is not None
+    groups = review_comparison_groups(recommended, match_price=match_price)
     sizes = {
         card.product_id: card.size.recommended_size_id
-        for group in review_comparison_groups(recommended) if len(group) > 1
+        for group in groups if len(group) > 1
         for card in group
     }
     if not sizes:
-        return {}
+        return None
 
     try:
         # 후기 조회만 실패해도 앞선 상품 판정과 이후 근거 조회는 그대로 진행한다.
         with db.begin_nested():
-            return _count_consistent_fit_reviews(db, context, sizes)
+            counts = _count_consistent_fit_reviews(db, context, sizes)
     except SQLAlchemyError as error:
         logger.warning("peer_size_reviews unavailable: %s", type(error).__name__)
-        return {}
+        return None
+    return PeerReviewRanking(counts=counts, match_price=match_price) if counts else None
 
 
 def _count_consistent_fit_reviews(

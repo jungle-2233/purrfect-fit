@@ -1,6 +1,7 @@
 """최신 검색에서 공개한 후보의 추천 자격과 품목별 선택을 검증한다."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from itertools import groupby
 from uuid import UUID
 
@@ -17,29 +18,39 @@ class InvalidProductSelection(ValueError):
     """모델이 현재 추천 범위에서 다시 선택해야 한다."""
 
 
+@dataclass(frozen=True)
+class PeerReviewRanking:
+    counts: dict[UUID, int]
+    match_price: bool
+
+
 def review_comparison_groups(
-    recommended: list[EvaluatedProductView],
+    recommended: list[EvaluatedProductView], *, match_price: bool,
 ) -> Iterator[list[EvaluatedProductView]]:
-    """같은 판정·취향·가격의 연속 후보에만 후기 순위를 적용할 수 있다."""
+    """같은 판정·취향의 연속 후보를 묶고, 예산이 있으면 가격도 맞춰 비교한다."""
     def group(card: EvaluatedProductView) -> tuple:
         if (card.category != "clothes" or card.size.status != "fit"
                 or card.size.availability != "available" or not card.size.recommended_size_id):
             return (card.product_id,)
-        return (card.price, frozenset(card.matched_likes), frozenset(card.warnings))
+        price_key = card.price if match_price else None
+        return (price_key, frozenset(card.matched_likes), frozenset(card.warnings))
 
     for _, cards in groupby(recommended, key=group):
         yield list(cards)
 
 
 def recommendation_candidates(
-    result: RecommendationResultView, *, peer_review_counts: dict[UUID, int] | None = None,
+    result: RecommendationResultView, *, peer_review_ranking: PeerReviewRanking | None = None,
 ) -> list[EvaluatedProductView]:
     ordered = result.recommended
-    if peer_review_counts:
+    if peer_review_ranking:
+        groups = review_comparison_groups(
+            result.recommended, match_price=peer_review_ranking.match_price,
+        )
         ordered = []
-        for group in review_comparison_groups(result.recommended):
+        for group in groups:
             ordered.extend(
-                sorted(group, key=lambda item: item.product_id not in peer_review_counts)
+                sorted(group, key=lambda item: item.product_id not in peer_review_ranking.counts)
             )
 
     # 상세 근거를 읽는 상위 후보의 치수 판정이 한쪽에 몰리면 다른 판정도 공개한다.
@@ -62,7 +73,7 @@ def recommendation_candidates(
 
 def update_candidates(
     allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView, *,
-    for_table: bool = False, peer_review_counts: dict[UUID, int] | None = None,
+    for_table: bool = False, peer_review_ranking: PeerReviewRanking | None = None,
 ) -> None:
     """재판정은 두 목록에 함께 반영하고, 모델의 선택 범위만 공개한 상품으로 한정한다."""
     for item in result.needs_check + result.excluded:
@@ -74,7 +85,7 @@ def update_candidates(
     for item in result.recommended:
         if item.product_id in allowed:
             allowed[item.product_id] = item
-    visible = recommendation_candidates(result, peer_review_counts=peer_review_counts)
+    visible = recommendation_candidates(result, peer_review_ranking=peer_review_ranking)
     allowed.update((item.product_id, item) for item in visible)
 
 

@@ -176,5 +176,5 @@ def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:
     if not turn.answer or not turn.answer.result:
         return []
     result = turn.answer.result
-    visible = recommendation_candidates(result, peer_review_counts=turn.answer.peer_review_counts)
+    visible = recommendation_candidates(result, peer_review_ranking=turn.answer.peer_review_ranking)
     return visible + _visible_checks(result)

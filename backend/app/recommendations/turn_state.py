@@ -7,6 +7,7 @@ from uuid import UUID
 
 from app.pet_changes.schemas import ChangeInput, ChangeRead, Measurement
 from app.recommendations.basket import WearEvidence
+from app.recommendations.policies.recommendation_selection.candidates import PeerReviewRanking
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -33,7 +34,7 @@ class TurnDraft:
     previous_chest_cm: float | None = None
     experiences: WearEvidence = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
-    peer_review_counts: dict[UUID, int] = field(default_factory=dict, kw_only=True)
+    peer_review_ranking: PeerReviewRanking | None = field(default=None, kw_only=True)
     asked_measurement: Measurement | None = None
     remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
     initial_measurement_ids: set[UUID] = field(default_factory=set)

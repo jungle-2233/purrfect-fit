@@ -75,7 +75,7 @@ from app.recommendations.policies.recommendation_selection.candidates import (
 )
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.policies.recommendation_selection.peer_reviews import (
-    read_peer_review_counts,
+    read_peer_review_ranking,
 )
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
@@ -247,9 +247,9 @@ async def _evaluate_search(
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
             if check_deadline:
                 check_deadline()
-            peer_review_counts = read_peer_review_counts(db, context, scope, result.recommended)
+            peer_review_ranking = read_peer_review_ranking(db, context, scope, result.recommended)
             answer, visible = prepare_search_result(
-                context, scope, result, peer_review_counts=peer_review_counts,
+                context, scope, result, peer_review_ranking=peer_review_ranking,
             )
             sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
             ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
