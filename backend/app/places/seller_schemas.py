@@ -146,7 +146,13 @@ class ServiceRead(ApiModel):
     capacity: int | None
     weight_pricing: list[WeightBand] | None
     extra_options: list[ExtraOption]
+    image_url: str | None  # 손님 화면과 같은 공개 주소
     is_active: bool
+
+
+class PlacePhoto(ApiModel):
+    photo_id: str
+    image_url: str  # 손님 화면과 같은 공개 주소
 
 
 class PlaceRead(ApiModel):
@@ -167,6 +173,7 @@ class PlaceRead(ApiModel):
     cancel_policy: str | None
     is_active: bool
     is_demo: bool
+    photos: list[PlacePhoto]  # 맨 앞이 대표 사진이다
     services: list[ServiceRead]
     missing: list[str]  # 공개하기 전에 채워야 할 것. 비어 있으면 공개할 수 있다
 
