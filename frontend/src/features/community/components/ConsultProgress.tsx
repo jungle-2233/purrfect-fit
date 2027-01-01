@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { isUrgent } from "../consultText";
 import type { Consult } from "../types";
 import { AskEveryVetButton } from "./AskEveryVetButton";
-import { ReplyCard } from "./ConsultAside";
+import { MyWords, ReplyCard } from "./ConsultReply";
 import { cardStyle } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
 
@@ -10,37 +10,37 @@ type Props = {
   consult: Consult;
   /** 가장 새로운 소식의 제목. 상태가 바뀌면 초점을 여기로 옮긴다. */
   newsRef: Ref<HTMLHeadingElement>;
-  onAskEveryone: () => Promise<void>;
 };
 
-/** 수의사에게 보낸 상담의 오른쪽: 기다리기, 수의사 답변, 추가 질문, 끝 */
-export function ConsultProgress({ consult, newsRef, onAskEveryone }: Props) {
+/** 수의사에게 보낸 상담의 답: 자료 안내, 수의사 답변, 추가 질문과 그 답 */
+export function ConsultProgress({ consult, newsRef, onFindHospital }: Props & { onFindHospital: () => void }) {
   const { status, vetName, vetAnswer, followUp, followUpVetName, followUpAnswer } = consult;
-  const waiting = waitingMessage(consult);
   return (
     <>
-      {followUp && isUrgent(followUp) && <UrgentNotice />}
+      {followUp && isUrgent(followUp) && <UrgentNotice onFindHospital={onFindHospital} />}
       {!followUp && <ReplyCard consult={consult} />}
       {vetAnswer && (
         <VetAnswer name={vetName} text={vetAnswer} titleRef={status === "answered" ? newsRef : undefined}>
-          {status === "answered" && <p className="mt-2.5 text-[13px] break-keep text-foreground-muted">더 궁금하면 아래 입력칸에 적어 주세요. 추가 질문은 답변을 받고 7일 안에 1번만 할 수 있어요.</p>}
+          {status === "answered" && <p className="mt-2.5 text-[13px] break-keep text-foreground-muted">더 궁금하면 위 입력칸에 적어 주세요. 추가 질문은 답변을 받고 7일 안에 1번만 할 수 있어요.</p>}
         </VetAnswer>
       )}
-      {followUp && (
-        <p className="ml-auto w-fit max-w-[88%] rounded-[18px] bg-brand px-[18px] py-[11px] text-[15px] font-semibold wrap-anywhere whitespace-pre-line text-white">
-          <span className="sr-only">내 추가 질문: </span>{followUp}
-        </p>
-      )}
+      {followUp && <MyWords lines={[followUp]} title="내 추가 질문" />}
       {followUpAnswer && <VetAnswer name={followUpVetName} text={followUpAnswer} titleRef={newsRef} />}
-      {waiting && (
-        <section className={cardStyle}>
-          <p className="w-fit rounded-full bg-warn-soft px-2.5 py-1 text-[12px] font-bold text-warn">수의사 확인 중</p>
-          <h2 ref={newsRef} tabIndex={-1} className="mt-2.5 text-[18px] font-bold tracking-[-0.02em] break-keep outline-none">{waiting.title}</h2>
-          <p className="mt-1.5 text-[14px] break-keep text-foreground-muted">{waiting.detail}</p>
-          <AskEveryVetButton consult={consult} onAsk={onAskEveryone} />
-        </section>
-      )}
     </>
+  );
+}
+
+/** 답을 기다리는 동안 오른쪽에 보이는 상태. 기다리지 않으면 보이지 않는다. */
+export function ConsultWaiting({ consult, newsRef, onAskEveryone }: Props & { onAskEveryone: () => Promise<void> }) {
+  const waiting = waitingMessage(consult);
+  if (!waiting) return null;
+  return (
+    <section className={cardStyle}>
+      <p className="w-fit rounded-full bg-warn-soft px-2.5 py-1 text-[12px] font-bold text-warn">수의사 확인 중</p>
+      <h2 ref={newsRef} tabIndex={-1} className="mt-2.5 text-[18px] font-bold tracking-[-0.02em] break-keep outline-none">{waiting.title}</h2>
+      <p className="mt-1.5 text-[14px] break-keep text-foreground-muted">{waiting.detail}</p>
+      <AskEveryVetButton consult={consult} onAsk={onAskEveryone} />
+    </section>
   );
 }
 

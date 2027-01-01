@@ -22,6 +22,15 @@ export const CONSULT_STEPS: { status: ConsultStatus; label: string }[] = [
   { status: "done", label: "끝" },
 ];
 
+/** 상담 중 강아지가 하는 말. status는 수의사에게 보낸 상담의 상태다. */
+export function consultTitle(topic: ConsultTopic | null, status?: ConsultStatus | null): string {
+  if (status === "answered") return "수의사 답변이\n왔어요";
+  if (status === "done") return "상담이\n끝났어요";
+  if (status) return "수의사 답변을\n기다리고 있어요";
+  const picked = consultTopics.find((item) => item.topic === topic);
+  return picked ? `${picked.label}, 무엇이\n궁금하세요?` : "어디가\n걱정되세요?";
+}
+
 /** 상담에 참고하는 강아지 정보. 모르는 값은 뺀다. 예: "3살 · 말티즈 · 4.5kg · 닭 알레르기" */
 export function dogFacts({ birthDate, breed, weightKg, allergies }: Omit<Consult["pet"], "name">, today = toDateString(new Date())): string {
   const years = birthDate ? ageOn(birthDate, today) : 0;
