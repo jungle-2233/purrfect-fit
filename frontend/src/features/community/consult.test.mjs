@@ -33,8 +33,8 @@ test("모르는 강아지 정보는 뺀다", () => {
 });
 
 test("위험한 말과 상담 주제를 가려낸다", () => {
-  for (const text of ["콩이가 피를 토하고 축 늘어져요", "피가 나요", "숨을 못 쉬어요", "초콜릿을 먹었어요", "닭 뼈를 삼켰어요", "몸이 축 처졌어요", "헛구역질만 계속해요"]) assert.equal(isUrgent(text), true, text);
-  for (const text of ["피부를 긁어요", "소피가 토해요", "어제부터 토해요"]) assert.equal(isUrgent(text), false, text);
+  for (const text of ["콩이가 피를 토하고 축 늘어져요", "피가 나요", "숨을 못 쉬어요", "초콜릿을 먹었어요", "포도를 먹였어요", "양파를 먹어 버렸어요", "양파를 먹어버렸어요", "어제 먹은 게 포도예요", "닭 뼈를 삼켰어요", "몸이 축 처졌어요", "헛구역질만 계속해요"]) assert.equal(isUrgent(text), true, text);
+  for (const text of ["포도 먹여도 돼요?", "피부를 긁어요", "소피가 토해요", "어제부터 토해요"]) assert.equal(isUrgent(text), false, text);
   assert.deepEqual(["어제부터 토해요", "자꾸 긁어요", "우유 줘도 돼요?", "벽을 보고 있어요"].map(topicOf), ["vomiting", "skin", "food", null]);
 });
 
