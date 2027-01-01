@@ -10,7 +10,7 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { dogFacts, intentOf, isUrgent, topicOf } = await import("./consultText.ts");
+const { allergyNote, dogFacts, intentOf, isUrgent, pastConsult, topicOf } = await import("./consultText.ts");
 const { askAi, sendConsult, sendFollowUp } = await import("./api.ts");
 
 const question = { consultId: "c1", petId: "p1", topic: "vomiting", question: "어제부터 토해요" };
@@ -36,6 +36,19 @@ test("위험한 말과 상담 주제를 가려낸다", () => {
   for (const text of ["콩이가 피를 토하고 축 늘어져요", "피가 나요", "숨을 못 쉬어요", "초콜릿을 먹었어요", "닭 뼈를 삼켰어요", "몸이 축 처졌어요", "헛구역질만 계속해요"]) assert.equal(isUrgent(text), true, text);
   for (const text of ["피부를 긁어요", "소피가 토해요", "어제부터 토해요"]) assert.equal(isUrgent(text), false, text);
   assert.deepEqual(["어제부터 토해요", "자꾸 긁어요", "우유 줘도 돼요?", "벽을 보고 있어요"].map(topicOf), ["vomiting", "skin", "food", null]);
+});
+
+test("적어 둔 알레르기와 같은 주제의 지난 답변을 알려 준다", () => {
+  const pet = { name: "콩이", allergies: ["닭"] };
+  assert.equal(allergyNote({ pet, topic: "food" }), "콩이는 닭 알레르기가 있다고 적어 두셨어요. 먹이기 전에 들어 있는지 확인해 주세요.");
+  assert.match(allergyNote({ pet, topic: null }), /수의사에게 보낼 때/);
+  assert.equal(allergyNote({ pet, topic: "vaccination" }), null);
+  assert.equal(allergyNote({ pet: { ...pet, allergies: [] }, topic: "food" }), null);
+
+  const past = { pet, topic: "skin", vetAnswer: "씻겨 주세요" };
+  const others = [{ ...past, vetAnswer: null }, { ...past, pet: { ...pet, name: "보리" } }, { ...past, topic: null }];
+  assert.equal(pastConsult({ pet, topic: "skin" }, [...others, past]), past);
+  assert.equal(pastConsult({ pet, topic: null }, [...others, past]), undefined);
 });
 
 test("먼저 AI에게 묻고, 고른 대로 단골이나 모든 수의사에게 보낸다", async () => {

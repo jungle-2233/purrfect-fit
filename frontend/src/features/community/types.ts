@@ -57,7 +57,7 @@ export type ConsultStatus = "sent" | "taken" | "answered" | "asked" | "done";
 export type Consult = {
   consultId: string;
   /** 물을 때의 강아지 정보 */
-  pet: Pick<DogProfile, "birthDate" | "breed" | "weightKg"> & { allergies: string[] };
+  pet: Pick<DogProfile, "name" | "birthDate" | "breed" | "weightKg"> & { allergies: string[] };
   topic: ConsultTopic | null;
   question: string;
   /** 참이면 병원 안내를 먼저 보여 주고, 수의사에게 보낼 수 없다. */

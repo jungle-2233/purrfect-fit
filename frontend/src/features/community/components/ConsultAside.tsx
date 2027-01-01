@@ -2,23 +2,24 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ErrorText } from "@/components/Card";
 import { fetchVets } from "../api";
-import { dogFacts } from "../consultText";
+import { allergyNote, dogFacts, pastConsult } from "../consultText";
 import type { useConsult } from "../hooks/useConsult";
 import { useList } from "../hooks/useList";
+import { consultPath } from "../text";
 import type { Consult } from "../types";
 import { cardStyle, mainButton, softButton } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
 
 type Props = {
   consult: ReturnType<typeof useConsult>;
-  /** 묻기 전에 보여 줄 진행 중인 상담 */
-  children: ReactNode;
+  /** 수의사에게 보낸 내 상담. 최신순 */
+  sent: Consult[];
 };
 
 /** 수의사에게 보내기 전 오른쪽: 응급 안내, 자료 안내, 수의사에게 보내기 */
-export function ConsultAside({ consult, children }: Props) {
+export function ConsultAside({ consult, sent }: Props) {
   const { lines, reply, askError, retry } = consult;
-  if (lines.length === 0) return <>{children}<HurryCard /></>;
+  if (lines.length === 0) return <HurryCard />;
   if (askError) {
     return (
       <section className={cardStyle}>
@@ -31,10 +32,30 @@ export function ConsultAside({ consult, children }: Props) {
   return (
     <>
       {reply.isUrgent && <UrgentNotice />}
-      <ReplyCard consult={reply}>{!reply.isUrgent && <HurryCard />}</ReplyCard>
+      <ReplyCard consult={reply}>{!reply.isUrgent && <><PetNotes reply={reply} sent={sent} /><HurryCard /></>}</ReplyCard>
       {/* 위험할 때는 수의사의 답을 기다리지 않도록 병원 안내만 보여 준다 */}
       {!reply.isUrgent && <SendCard pet={reply.pet} consult={consult} />}
     </>
+  );
+}
+
+/** 적어 둔 알레르기와 지난 수의사 답변. 알려 줄 것이 없으면 보이지 않는다. */
+function PetNotes({ reply, sent }: { reply: Consult; sent: Consult[] }) {
+  const allergy = allergyNote(reply);
+  const past = pastConsult(reply, sent);
+  if (!allergy && !past) return null;
+  return (
+    <section className={cardStyle}>
+      <h2 className="text-[17px] font-bold tracking-[-0.02em] break-keep">{reply.pet.name} 정보로 알려 드려요</h2>
+      {allergy && <p className="mt-2 text-[14px] break-keep">{allergy}</p>}
+      {past && (
+        <div className="mt-3 text-[14px] break-keep">
+          <p>전에도 비슷한 걱정으로 수의사 답변을 받았어요. 이번 증상과 다를 수 있어요.</p>
+          <p className="mt-2 line-clamp-3 rounded-2xl bg-safe-soft px-3.5 py-2.5 wrap-anywhere">{past.vetAnswer}</p>
+          <Link href={consultPath(past.consultId)} scroll={false} className="inline-flex min-h-11 items-center font-bold text-brand underline">지난 상담 보기</Link>
+        </div>
+      )}
+    </section>
   );
 }
 

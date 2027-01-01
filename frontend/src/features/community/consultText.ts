@@ -1,4 +1,5 @@
 import { breedName } from "@/entities/pet/breeds";
+import { withParticle } from "@/lib/particle";
 import { ageOn, monthsOn, toDateString } from "@/lib/date";
 import type { Consult, ConsultStatus, ConsultTopic } from "./types";
 
@@ -22,12 +23,23 @@ export const CONSULT_STEPS: { status: ConsultStatus; label: string }[] = [
 ];
 
 /** 상담에 참고하는 강아지 정보. 모르는 값은 뺀다. 예: "3살 · 말티즈 · 4.5kg · 닭 알레르기" */
-export function dogFacts({ birthDate, breed, weightKg, allergies }: Consult["pet"], today = toDateString(new Date())): string {
+export function dogFacts({ birthDate, breed, weightKg, allergies }: Omit<Consult["pet"], "name">, today = toDateString(new Date())): string {
   const years = birthDate ? ageOn(birthDate, today) : 0;
   const age = birthDate && (years > 0 ? `${years}살` : `${monthsOn(birthDate, today)}개월`);
   const allergy = allergies.length > 0 && `${allergies.join(", ")} 알레르기`;
   return [age, breedName(breed), weightKg !== null && `${weightKg}kg`, allergy].filter(Boolean).join(" · ");
 }
+
+/** 적어 둔 알레르기 안내. 진단이 아니라 보호자가 적은 것만 다시 알려 준다. */
+export function allergyNote({ pet: { name, allergies }, topic }: Pick<Consult, "pet" | "topic">): string | null {
+  if (allergies.length === 0 || topic === "vaccination") return null;
+  const known = `${withParticle(name, "은", "는")} ${allergies.join(", ")} 알레르기가 있다고 적어 두셨어요.`;
+  return `${known} ${topic === "food" ? "먹이기 전에 들어 있는지 확인해 주세요." : "수의사에게 보낼 때 함께 보내요."}`;
+}
+
+/** 같은 강아지가 같은 주제로 물어 수의사 답변을 받은 가장 새 상담. sent는 최신순이다. */
+export const pastConsult = ({ pet, topic }: Pick<Consult, "pet" | "topic">, sent: Consult[]) =>
+  sent.find((item) => topic !== null && item.topic === topic && item.pet.name === pet.name && item.vetAnswer);
 
 // 임시: 홈에서 쓴 말과 추가 질문의 위험은 서버가 알려 주지 않아 프론트가 낱말로 고른다. 수의사가 검토한 목록이 아니다. 서버가 판단하게 되면 지운다. 상담으로 물은 말은 서버의 isUrgent를 쓴다.
 const URGENT = /(^|\s)피(를|가|도)?\s|피똥|혈변|혈뇨|늘어[져지졌]|경련|발작|숨|의식|기절|쓰러|못\s*일어|헛구역질.*계속|계속.*헛구역질|배(가|도)?\s*(빵빵|부풀|부풂)|축\s*처[져지진졌]|비틀|쥐약|(잇몸|혀|입술).*(하얘|하얗|창백|파래|파랗|보라)|(다리|몸|목)[이가]?\s*뻣뻣|(초콜릿|포도|양파|마늘|자일리톨|마카다미아|카페인|커피|닭\s*뼈).*(먹었|먹은|삼켰|삼킨|마셨|마신)/;
