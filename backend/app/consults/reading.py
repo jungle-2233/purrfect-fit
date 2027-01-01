@@ -63,8 +63,8 @@ sort_agent = Agent(output_type=Sorted, instructions=INSTRUCTIONS, retries=1)
 
 def _count_question(user_id: UUID) -> None:
     today = datetime.now(KST).date()
-    for key in [key for key in _asked if key[0] != today]:
-        del _asked[key]
+    if _asked and next(iter(_asked))[0] != today:  # 날짜가 바뀌면 어제 것을 모두 비운다
+        _asked.clear()
     if _asked[today, user_id] >= QUESTIONS_PER_DAY:
         raise HTTPException(
             429,
@@ -79,7 +79,7 @@ async def read_question(data: ConsultCreate, user_id: UUID) -> Reading:
     picked = [data.topic] if data.topic else []
     if is_urgent(data.question):
         return Reading(True, picked)  # 횟수를 다 써도 위험한 말에는 병원을 안내한다
-    _count_question(user_id)
+    _count_question(user_id)  # 실패해도 비용이 들 수 있고 동시에 물어도 넘지 않게 먼저 센다
     try:
         # 이 일을 시험한 모델(gemini-3.5-flash-lite)을 쓰는 설정이다. 채팅 모델과 다를 수 있다
         model, _label = resolve_photo_model()
