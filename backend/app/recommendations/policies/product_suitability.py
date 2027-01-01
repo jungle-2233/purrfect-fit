@@ -7,12 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
-from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
 from app.pets.schemas import PetRead
 from app.recommendations.policies.candidate_retrieval import find_candidates
+from app.recommendations.policies.requirement_evaluation import evaluate_requirements
 from app.recommendations.policies.search_conditions.scope import SearchScope
 from app.recommendations.ports import (
+    DomainPorts,
     build_shopping_ports,
     load_alias_map,
     load_visible_products,
@@ -25,7 +26,7 @@ from app.recommendations.suitability.categories.clothing import (
 from app.recommendations.suitability.categories.clothing import (
     has_disliked_feature as has_disliked_feature,
 )
-from app.recommendations.suitability.checks.ingredients import has_required_ingredients
+from app.recommendations.suitability.contracts import ProductRecord
 from app.recommendations.suitability.evaluator import SHOPPING_POLICY, evaluate_products
 
 SUITABILITY_GUIDANCE = """[상품 적합성]
@@ -71,8 +72,7 @@ def evaluate_shopping_turn(
     pet = session_pet or pets_service.get_pet(db, user_id, pet_id)
     if chest_cm is not None:
         pet = pet.model_copy(update={"chest_cm": chest_cm})
-    traits = scope.traits
-    excluded_tags = [code for code, wanted in traits.items() if not wanted]
+
     if check_deadline:
         check_deadline()
     candidates = find_candidates(
@@ -88,42 +88,40 @@ def evaluate_shopping_turn(
     if check_deadline:
         check_deadline()
     products = load_visible_products(db, product_ids=matching_ids)
-    if scope.required_ingredients:
-        aliases = load_alias_map(db)
-        products = [
-            product for product in products
-            if has_required_ingredients(product, scope.required_ingredients, aliases)
-        ]
-        if not products:
-            return RecommendationResultView(
-                pet_id=pet_id, blocked_by_reason="요청한 원료가 확인된 상품이 없어요.",
-            )
-    if check_deadline:
-        check_deadline()
-    if excluded_tags:
-        products = [
-            product for product in products if registry.passes_exclusions(product, excluded_tags)
-        ]
-    if not products and excluded_tags:
-        labels = ", ".join(PRODUCT_TAGS[code] for code in excluded_tags)
+    requirements = evaluate_requirements(
+        products, scope, load_aliases=lambda: load_alias_map(db), check_deadline=check_deadline,
+    )
+    if requirements.blocked_by_reason:
         return RecommendationResultView(
-            pet_id=pet_id, blocked_by_reason=f"‘{labels}’ 제외 조건을 적용하면 후보가 없어요.",
+            pet_id=pet_id, blocked_by_reason=requirements.blocked_by_reason,
         )
 
-    result = evaluate_products(
+    result = _evaluate_pet_suitability(
+        requirements.products, pet, scope,
+        ports=build_shopping_ports(db, previous_chest_cm=previous_chest_cm),
+        check_deadline=check_deadline,
+    )
+    candidates.apply_search_order(result, scope)
+    return result
+
+
+def _evaluate_pet_suitability(
+    products: list[ProductRecord], pet: PetRead, scope: SearchScope, *,
+    ports: DomainPorts, check_deadline: Callable[[], None] | None,
+) -> RecommendationResultView:
+    """공통 판정기에 이번 요청과 프로필을 함께 적용한다."""
+    return evaluate_products(
         products=products,
         pet=pet,
-        ports=build_shopping_ports(db, previous_chest_cm=previous_chest_cm),
+        ports=ports,
         policy=SHOPPING_POLICY,
         requested_tags=frozenset(scope.preferred_tags).union(
-            code for code, wanted in traits.items() if wanted
+            code for code, wanted in scope.traits.items() if wanted
         ),
         include_ambiguous=True,
         check_deadline=check_deadline,
         excluded_ingredients=scope.excluded_ingredients,
         use_profile_preferences=False,
         like_traits=[*pet.preferences.like, *scope.preferred_tags],
-        dislike_traits=registry.shopping_dislikes(pet.preferences.dislike, traits),
+        dislike_traits=registry.shopping_dislikes(pet.preferences.dislike, scope.traits),
     )
-    candidates.apply_search_order(result, scope)
-    return result

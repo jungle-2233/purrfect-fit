@@ -2062,6 +2062,37 @@ def test_result_cards_follow_selection_and_can_be_empty():
         assert [item.product_id for item in answer.result.recommended] == ids
 
 
+def test_selection_keeps_item_ownership_and_rechecks_current_candidates():
+    from app.recommendations.policies.recommendation_selection.checks import (
+        resolve_turn_selection,
+    )
+
+    pet = _make_pet()
+    context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "두 품목", set(), {})
+    turn = agent.ShoppingTurn(context, SearchState(), 0)
+    result = evaluate_products(
+        products=[_make_record(name=name) for name in ("가", "나")],
+        pet=pet, ports=_stub_ports(), policy=SHOPPING_POLICY,
+    )
+    for key, card in zip(("a", "b"), result.recommended, strict=True):
+        item = agent.ItemSearch(SearchState())
+        item.candidates[card.product_id] = card
+        turn.items[key] = item
+
+    ids = [card.product_id for card in reversed(result.recommended)]
+    output = agent.ShoppingAnswer(action="results", product_ids=ids)
+    agent.validate_product_ids(SimpleNamespace(deps=turn), output)
+    picks = resolve_turn_selection(turn, output)
+    assert [card.product_id for card in picks.ordered] == ids
+    assert picks.by_item == {"b": [result.recommended[1]], "a": [result.recommended[0]]}
+
+    turn.items["b"].clear_candidates()
+    with pytest.raises(ValueError, match="available_ids"):
+        resolve_turn_selection(turn, output)
+    with pytest.raises(ModelRetry, match="available_ids"):
+        agent.validate_product_ids(SimpleNamespace(deps=turn), output)
+
+
 def test_answer_parts_become_lines_the_screen_can_split():
     passed = {"kind": "passed", "name": "닭 | 간식", "note": "닭이\n들어 있어요."}
     results = agent.ShoppingAnswer(
@@ -3743,6 +3774,38 @@ def first_screen_pet(client, db):
     db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
     db.commit()
     return pet
+
+
+def test_shopping_requirements_apply_checks_in_order_without_mutating_input():
+    from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+
+    snack = _make_record(category="snack", raw_ingredients="닭")
+    clothes = _make_record(tags=["leg_insertion"])
+    products = [snack, clothes]
+    aliases = {"닭": "chicken", "닭고기": "chicken"}
+    scope = SearchScope(category_code="", query="", required_ingredients=["닭고기"])
+    matched = evaluate_requirements(products, scope, load_aliases=lambda: aliases)
+    assert matched.products == [snack] and matched.blocked_by_reason is None
+
+    scope.traits = {"leg_insertion": False}
+    excluded = evaluate_requirements(products, scope, load_aliases=lambda: aliases)
+    assert not excluded.products and "제외 조건" in excluded.blocked_by_reason
+
+    missing = evaluate_requirements(products, scope, load_aliases=lambda: {})
+    assert not missing.products
+    assert missing.blocked_by_reason == "요청한 원료가 확인된 상품이 없어요."
+    assert products == [snack, clothes]
+
+
+def test_shopping_requirements_load_only_selected_evidence_and_keep_order():
+    from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+
+    products = [_make_record(name=name, tags=["no_leg_insertion"]) for name in ("나", "가")]
+    scope = SearchScope(category_code="clothes", query="", traits={"leg_insertion": False})
+    matched = evaluate_requirements(
+        products, scope, load_aliases=lambda: pytest.fail("원료 조건이 없는 검색"),
+    )
+    assert matched.products == products and matched.blocked_by_reason is None
 
 
 def test_extra_discovery_expands_exploration_but_never_saved_scope(db, first_screen_pet):
