@@ -43,3 +43,24 @@ uv run python -m app.place_sync.match places.json current.json previous.json rep
 ## 검증
 
 `uv run pytest tests/test_place_match.py tests/test_place_sync.py`로 매칭과 인허가 DB 제약을 함께 점검한다.
+
+## 기존 업체 인허가 연결
+
+스케줄러와 같은 DB 및 영속 경로에서 실행한다. 정기 수집은 이 명령을 호출하지 않는다.
+
+```bash
+uv run python -m app.place_sync.link /var/lib/place-sync
+# 조회 결과 검토 후 동일한 대상만 저장
+uv run python -m app.place_sync.link /var/lib/place-sync --apply <조회한-receipt>
+```
+
+기본 실행은 읽기 전용이다. 최신 정상 수집본과 비교에 필요한 직전 파일의 해시를
+확인하고 현재 업체 기준으로 다시 매칭한다. 파일 누락·손상이나 동시 수집 시 중단한다.
+업체와 인허가 판정 모두 unchanged 또는 change_candidate인 단일 후보 중
+상호와 주소 또는 상호와 전화가 일치하는 경우만 선택한다. 거리만으로 보완하지 않는다.
+겸업 업체는 전 업종이 기준을 충족해야 한다. 기존 연결을 덮어쓰지 않는다.
+
+receipt는 수집 이력, 수집본 해시, 업체 ID, 인허가 키와 근거를 확인하는 값이다.
+실행 시 재계산한 값이 다르면 다시 조회한다. 신규 연결은 pending으로 저장하며
+last_seen_run_id는 관측한 수집 이력을 가리킨다. 연결 이력은 별도 apply 행에 기록한다.
+업체 속성·공개 여부·예약은 변경하지 않는다. 검증은 `uv run pytest tests/test_place_link.py`로 한다.
