@@ -74,6 +74,9 @@ from app.recommendations.policies.recommendation_selection.candidates import (
     MAX_VISIBLE_EXCLUSIONS,
 )
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
+from app.recommendations.policies.recommendation_selection.peer_reviews import (
+    read_peer_review_counts,
+)
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
     budget_comparison_scope,
@@ -242,7 +245,12 @@ async def _evaluate_search(
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
-            answer, visible = prepare_search_result(context, scope, result)
+            if check_deadline:
+                check_deadline()
+            peer_review_counts = read_peer_review_counts(db, context, scope, result.recommended)
+            answer, visible = prepare_search_result(
+                context, scope, result, peer_review_counts=peer_review_counts,
+            )
             sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
             ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
             if (ids or sizes) and check_deadline:
