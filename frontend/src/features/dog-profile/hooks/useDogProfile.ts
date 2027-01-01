@@ -62,9 +62,10 @@ export function useDogProfile() {
     setStatus("ready");
   };
 
+  const photosLockedUntil = saved?.photosLockedUntil ?? null;
   const photos = usePetPhotos(
     form.images,
-    status === "saving",
+    status === "saving" || photosLockedUntil !== null,
     (angle, imageUrl) => {
       setForm((current) => ({ ...current, images: setImage(current.images, angle, imageUrl) }));
       setStatus("ready");
@@ -132,5 +133,5 @@ export function useDogProfile() {
 
   const isChanged = saved !== null && JSON.stringify(form) !== JSON.stringify(toForm(saved, toDateString(new Date())));
 
-  return { status, photoError, isNew: saved === null, isChanged, form, errors, setField, photos, checkStep, save, dialog };
+  return { status, photoError, isNew: saved === null, isChanged, form, errors, setField, photos, photosLockedUntil, checkStep, save, dialog };
 }

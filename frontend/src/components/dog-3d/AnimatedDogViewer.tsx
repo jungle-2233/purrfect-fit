@@ -42,7 +42,8 @@ export type FieldStep = { x: number; z: number; yaw: number; fast: boolean; auto
 export type FieldPlay = { id: number; kind: string; dogs: (string | null)[]; x: number; z: number; yaw: number; hand: number; ago: number };
 /** 강아지의 머리 위가 화면의 어디인지. x와 y는 왼쪽 위에서 잰 비율(0~1), far는 카메라에서 떨어진 거리. 내 강아지는 id가 null이다 */
 export type FieldPlace = { id: string | null; x: number; y: number; far: number; isBehind: boolean };
-export type FieldFriend = { id: string; url: string; weightKg: number | null; isShy: boolean };
+/** outfit은 입고 온 옷. 갈아입었을 때만 새 객체를 넘긴다. */
+export type FieldFriend = { id: string; url: string; weightKg: number | null; isShy: boolean; outfit: DogOutfit | null };
 /** 들판의 날씨. strength는 비와 눈의 세기(1 약함, 2 보통, 3 강함) */
 export type FieldWeather = { sky: "clear" | "partly" | "cloudy" | "fog" | "rain" | "snow"; strength: number; isDay: boolean };
 /** 들판에 함께 있는 친구 강아지들. walk/party.js가 만든다. */

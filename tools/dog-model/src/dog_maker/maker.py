@@ -39,7 +39,7 @@ KEEP_JOBS = 3
 
 def _read(photos) -> Job:
     """사진을 읽는다. 최근에 읽은 사진이면 그 답을 쓴다. 몸무게를 넣기 전에 만들기 시작하고, 넣은 뒤에 같은 사진이 다시 온다"""
-    images = {name: open_image(photo) for name, photo in photos.items()}
+    images = dict(zip(photos, shape.each(open_image, photos.values())))
     text = repr([(name, image.size) for name, image in images.items()]).encode()
     key = hashlib.sha256(text + b"".join(image.tobytes() for image in images.values())).digest()
     job = _jobs.pop(key, None) or read(images)

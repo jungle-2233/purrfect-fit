@@ -17,7 +17,15 @@ function guideOf(photoKey: string | null, model: PetModel | null, isMaking: bool
   return "메인에서 만날 모습이 만들어졌어요.";
 }
 
-export function PhotoCard({ photos }: { photos: PetPhotos }) {
+/** "2027-01-08T07:24:00Z" → "1월 8일 16:24" */
+function toKoreanTime(time: string): string {
+  return new Date(time).toLocaleString("ko-KR", {
+    timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+}
+
+/** lockedUntil: 이때까지 사진을 바꿀 수 없다. 3D가 만들어진 사진만 그렇다. */
+export function PhotoCard({ photos, lockedUntil = null }: { photos: PetPhotos; lockedUntil?: string | null }) {
   const { model, isMakingCustom, customUrl } = usePetModel();
   const { images } = photos;
   const photoKey = useMemo(() => (images.length > 0 ? photoKeyOf(images) : null), [images]);
@@ -25,6 +33,11 @@ export function PhotoCard({ photos }: { photos: PetPhotos }) {
   return (
     <Card title="사진">
       <p className="-mt-2 mb-3 text-[13px] text-(--sub)">{guideOf(photoKey, model, isMakingCustom, customUrl !== null)}</p>
+      {lockedUntil && (
+        <p className="mb-3 rounded-xl bg-(--field) px-3 py-2 text-[13px] font-bold">
+          사진은 일주일에 한 번만 바꿀 수 있어요. {toKoreanTime(lockedUntil)}부터 다시 바꿀 수 있어요.
+        </p>
+      )}
       <PetPhotoSlots photos={photos} tone="profile" />
     </Card>
   );
