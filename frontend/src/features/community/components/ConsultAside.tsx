@@ -1,24 +1,22 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ErrorText } from "@/components/Card";
-import type { DogProfile } from "@/entities/pet/types";
 import { fetchVets } from "../api";
 import { dogFacts } from "../consultText";
 import type { useConsult } from "../hooks/useConsult";
 import { useList } from "../hooks/useList";
-import type { AiReply } from "../types";
+import type { Consult } from "../types";
 import { cardStyle, mainButton, softButton } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
 
 type Props = {
-  dog: DogProfile | null;
   consult: ReturnType<typeof useConsult>;
   /** 묻기 전에 보여 줄 진행 중인 상담 */
   children: ReactNode;
 };
 
 /** 수의사에게 보내기 전 오른쪽: 응급 안내, AI 답변, 수의사에게 보내기 */
-export function ConsultAside({ dog, consult, children }: Props) {
+export function ConsultAside({ consult, children }: Props) {
   const { lines, reply, askError, retry } = consult;
   if (lines.length === 0) return <>{children}<HurryCard /></>;
   if (askError) {
@@ -33,9 +31,9 @@ export function ConsultAside({ dog, consult, children }: Props) {
   return (
     <>
       {reply.isUrgent && <UrgentNotice />}
-      <ReplyCard reply={reply} />
+      <ReplyCard consult={reply} />
       {/* 위험할 때는 수의사의 답을 기다리지 않도록 병원 안내만 보여 준다 */}
-      {!reply.isUrgent && <SendCard dog={dog} consult={consult} />}
+      {!reply.isUrgent && <SendCard pet={reply.pet} consult={consult} />}
     </>
   );
 }
@@ -50,23 +48,29 @@ function HurryCard() {
   );
 }
 
-export function ReplyCard({ reply }: { reply: AiReply }) {
+export function ReplyCard({ consult: { aiAnswer, aiSources, isUrgent } }: { consult: Consult }) {
   return (
     <section aria-label="AI 답변" role="status" className={cardStyle}>
       <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">AI 답변</p>
-      <p className="my-2 text-[16px] leading-[1.55] font-semibold break-keep">{reply.text}</p>
-      {/* 임시: 지금은 모든 답변이 예시다. 상담 API를 연결하면 "답변 예시"를 지운다. */}
-      <p className="text-[13px] break-keep text-foreground-muted">답변 예시 · 출처 {reply.source ?? "없음. 맞는 자료를 찾지 못했어요."}</p>
+      <p className="my-2 text-[16px] leading-[1.55] font-semibold break-keep">{aiAnswer}</p>
+      {/* 위험한 말에는 자료를 찾지 않고 병원 안내만 한다 */}
+      {!isUrgent && (
+        <p className="text-[13px] break-keep text-foreground-muted">
+          출처 {aiSources.length === 0 ? "없음. 맞는 자료를 찾지 못했어요." : aiSources.map(({ sourceId, title, url }) => (
+            <a key={sourceId} href={url} target="_blank" rel="noreferrer" className="mr-2 underline">{title}</a>
+          ))}
+        </p>
+      )}
     </section>
   );
 }
 
 /** 보낼 내용을 보여 주고, 누르면 바로 보낸다. */
-function SendCard({ dog, consult: { lines, isAsking, isSending, sendError, send } }: Pick<Props, "dog" | "consult">) {
+function SendCard({ pet, consult: { lines, isAsking, isSending, sendError, send } }: { pet: Consult["pet"]; consult: Props["consult"] }) {
   const { items: vets, isFailed } = useList(fetchVets);
   const regular = vets?.find(({ isRegular }) => isRegular);
   const button = (label: string, style: string, toEveryone: boolean) => (
-    <button type="button" disabled={isAsking || isSending} onClick={() => void send(regular?.vetId ?? null, toEveryone)} className={`w-full ${style}`}>{label}</button>
+    <button type="button" disabled={isAsking || isSending} onClick={() => void send(toEveryone)} className={`w-full ${style}`}>{label}</button>
   );
   return (
     <section className={cardStyle}>
@@ -80,7 +84,7 @@ function SendCard({ dog, consult: { lines, isAsking, isSending, sendError, send 
             </p>
             <div className="mt-3 rounded-2xl bg-personalized px-3.5 py-2.5 text-[13px]">
               <b>보낼 내용</b>
-              <p tabIndex={0} aria-label="보낼 내용" className="max-h-[60px] overflow-y-auto wrap-anywhere whitespace-pre-line text-foreground-muted">{[...lines, dog && dogFacts(dog)].filter(Boolean).join("\n")}</p>
+              <p tabIndex={0} aria-label="보낼 내용" className="max-h-[60px] overflow-y-auto wrap-anywhere whitespace-pre-line text-foreground-muted">{[...lines, dogFacts(pet)].filter(Boolean).join("\n")}</p>
             </div>
             <div className="mt-3 flex flex-col gap-2">
               {regular ? <>{button("단골 병원에 보내기", mainButton, false)}{button("다른 수의사에게도 질문 남기기", softButton, true)}</> : button("수의사에게 물어보기", mainButton, false)}

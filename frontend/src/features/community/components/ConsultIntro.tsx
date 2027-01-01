@@ -2,13 +2,14 @@ import Link from "next/link";
 import type { ReactNode, Ref } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { withParticle } from "@/lib/particle";
-import { exampleTopics } from "../consultExamples";
-import { CONSULT_STEPS, dogFacts } from "../consultText";
+import { CONSULT_STEPS, consultTopics } from "../consultText";
 import type { ConsultStatus, ConsultTopic } from "../types";
 import { homeTitle, mainButton, softButton } from "./styles";
 
 type Props = {
   dog: DogProfile | null;
+  /** 상담에 참고하는 강아지 정보 */
+  facts: string | null;
   needsLogin: boolean;
   /** 로그인한 뒤 돌아올 주소 */
   path: string;
@@ -16,7 +17,7 @@ type Props = {
   question?: string;
   topic: ConsultTopic | null;
   /** 수의사에게 보낸 상담이면 그 상태 */
-  status?: ConsultStatus;
+  status?: ConsultStatus | null;
   isBusy: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
   onPickTopic: (topic: ConsultTopic, question: string) => void;
@@ -25,7 +26,7 @@ type Props = {
 };
 
 /** 상담 중일 때 왼쪽: 물은 말과 고를 주제. 수의사가 맡은 뒤에는 주제 대신 진행 단계를 보여 준다. */
-export function ConsultIntro({ dog, needsLogin, path, question, topic, status, isBusy, titleRef, onPickTopic, onRestart, onBack }: Props) {
+export function ConsultIntro({ dog, facts, needsLogin, path, question, topic, status, isBusy, titleRef, onPickTopic, onRestart, onBack }: Props) {
   const title = (children: ReactNode) => <h1 ref={titleRef} tabIndex={-1} className={`${homeTitle} line-clamp-4 wrap-anywhere`}>{children}</h1>;
 
   return (
@@ -41,7 +42,7 @@ export function ConsultIntro({ dog, needsLogin, path, question, topic, status, i
       ) : (
         <>
           {title(question ?? <>{dog?.name}, 어디가<br />걱정되세요?</>)}
-          {dog && <p className="text-[15px] break-keep text-foreground-muted">{dogFacts(dog)}</p>}
+          {facts && <p className="text-[15px] break-keep text-foreground-muted">{facts}</p>}
           {status && status !== "sent" ? (
             <ol aria-label="상담 진행" className="flex flex-wrap gap-2 text-[12px] font-bold">
               {CONSULT_STEPS.map((step, index) => (
@@ -53,9 +54,9 @@ export function ConsultIntro({ dog, needsLogin, path, question, topic, status, i
             </ol>
           ) : dog && (
             <div role="group" aria-label="상담 주제" className="flex flex-wrap gap-2">
-              {exampleTopics.map(({ topic: name }) => (
+              {consultTopics.map(({ topic: name, label }) => (
                 <button key={name} type="button" aria-pressed={topic === name} disabled={isBusy} className={softButton}
-                  onClick={() => onPickTopic(name, `${withParticle(name, "이", "가")} 걱정돼요`)}>{name}</button>
+                  onClick={() => onPickTopic(name, `${withParticle(label, "이", "가")} 걱정돼요`)}>{label}</button>
               ))}
             </div>
           )}

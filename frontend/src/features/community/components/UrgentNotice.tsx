@@ -14,7 +14,7 @@ export function UrgentNotice() {
       <p className="mt-1 text-[14px] text-foreground-muted">말씀하신 내용은 위험할 수 있어요.</p>
       <Link href="/nearby" className={`mt-4 w-full ${mainButton}`}>24시간 동물병원 찾기</Link>
       <p className="mt-2 text-[13px] break-keep text-foreground-muted">내 주변에서 &ldquo;동물병원&rdquo;과 &ldquo;24시간&rdquo;을 골라 주세요. 가기 전에 전화로 확인해 주세요.</p>
-      {vet && (
+      {vet?.phone && (
         <>
           <a href={`tel:${vet.phone}`} className={`mt-3 w-full ${softButton}`}>단골 병원에 전화하기</a>
           <p className="mt-2 text-[13px] text-foreground-muted">{vet.name} · {vet.phone}</p>

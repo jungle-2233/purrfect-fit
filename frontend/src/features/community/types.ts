@@ -1,3 +1,4 @@
+import type { DogProfile } from "@/entities/pet/types";
 /** 글에 붙은 상품. 글쓴이가 실제로 산 상품만 붙는다. */
 export type PostProduct = { productId: string; name: string; imageUrl: string; isActive: boolean };
 
@@ -41,31 +42,39 @@ export type FeedView = {
   query: string;
 };
 
-export type ConsultTopic = "구토" | "설사" | "피부" | "금지 음식" | "예방접종";
+export type ConsultTopic = "vomiting" | "diarrhea" | "skin" | "food" | "vaccination";
 
-/** AI 답변. urgent면 병원 안내를 먼저 보여 준다. source가 null이면 근거 자료를 찾지 못한 답이다. */
-export type AiReply = { isUrgent: boolean; text: string; source: string | null };
+/** 상담에 답할 수 있는 병원. 단골은 보호자마다 1곳이다. */
+export type Vet = { placeId: string; name: string; phone: string | null; isRegular: boolean };
 
-/** 단골로 고를 수 있는 병원. 단골은 보호자마다 1곳이다. */
-export type Vet = { vetId: string; name: string; phone: string; isRegular: boolean };
+/** AI에게 묻는 말. consultId는 화면이 만들고, 같은 번호로 다시 보내도 상담은 하나다. */
+export type ConsultQuestion = { consultId: string; petId: string; topic: ConsultTopic | null; question: string };
 
 /** sent: 보냄, taken: 수의사가 맡음, answered: 답변 도착, asked: 추가 질문을 보냄, done: 끝 */
 export type ConsultStatus = "sent" | "taken" | "answered" | "asked" | "done";
 
-/** 수의사에게 보낸 내 상담 */
+/** 내 상담 */
 export type Consult = {
   consultId: string;
-  /** 보호자가 물은 말 */
-  title: string;
-  aiReply: AiReply;
-  /** regular: 단골 병원에만, everyone: 다른 수의사에게도 보냈다. */
-  sentTo: "regular" | "everyone";
+  /** 물을 때의 강아지 정보 */
+  pet: Pick<DogProfile, "birthDate" | "breed" | "weightKg"> & { allergies: string[] };
+  topic: ConsultTopic | null;
+  question: string;
+  /** 참이면 병원 안내를 먼저 보여 주고, 수의사에게 보낼 수 없다. */
+  isUrgent: boolean;
+  aiAnswer: string;
+  /** 비어 있으면 근거 자료를 찾지 못한 답이다. */
+  aiSources: { sourceId: string; title: string; url: string }[];
+  /** 수의사에게 보내지 않았으면 null */
+  status: ConsultStatus | null;
   /** 보낼 때의 단골 병원 이름 */
-  regularVet: string | null;
-  status: ConsultStatus;
+  regularVetName: string | null;
+  /** 다른 수의사도 맡을 수 있다. */
+  isOpenToAll: boolean;
   vetName: string | null;
   vetAnswer: string | null;
-  /** 추가 질문과 그 답변. 한 번만 할 수 있다. */
+  /** 추가 질문과 그 답변. 한 번만 할 수 있고, 첫 답변과 다른 수의사가 답할 수 있다. */
   followUp: string | null;
+  followUpVetName: string | null;
   followUpAnswer: string | null;
 };

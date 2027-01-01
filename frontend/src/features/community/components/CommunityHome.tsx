@@ -6,11 +6,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MyDogStage } from "@/components/dog-3d/MyDogStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
-import { askEveryVet, fetchMyConsults, fetchMyShelf, fetchPosts, playVet, sendFollowUp } from "../api";
-import { intentOf, QUESTION_MAX, topicOf } from "../consultText";
+import { askEveryVet, fetchMyShelf, fetchPosts, sendFollowUp } from "../api";
+import { dogFacts, intentOf, QUESTION_MAX } from "../consultText";
 import { useConsult } from "../hooks/useConsult";
 import { PAGE, useFeed } from "../hooks/useFeed";
 import { useList } from "../hooks/useList";
+import { useMyConsults } from "../hooks/useMyConsults";
 import { useSubmit } from "../hooks/useSubmit";
 import { scrollToId } from "../scroll";
 import { activeConsult, CONSULT_PATH, consultPath, findLabel, findPath, FIRST_VIEW, QUERY_MAX, todayNews } from "../text";
@@ -64,8 +65,8 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
   const feed = useFeed(dog, finds.join(" "));
   const friends = useList(useCallback(() => fetchFriends(dog), [dog]));
   const shelf = useList(useCallback(async () => (needsLogin ? [] : fetchMyShelf()), [needsLogin]));
-  const consults = useList(useCallback(async () => (needsLogin ? [] : fetchMyConsults()), [needsLogin]));
-  const consult = useConsult((items, sentId, isShown) => {
+  const consults = useMyConsults(needsLogin);
+  const consult = useConsult(dog?.petId, (items, sentId, isShown) => {
     consults.setItems(items);
     if (isShown) router.replace(consultPath(sentId), { scroll: false });
   });
@@ -138,8 +139,8 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
         ) : (
           <section aria-label={isConsulting ? "상담하기" : "찾은 결과"} className="flex min-w-0 flex-col items-start gap-3.5 lg:pt-12">
             {isConsulting ? (
-              <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} titleRef={opened ? undefined : titleRef}
-                question={opened ? opened.title.split("\n").at(-1) : lines.at(-1)} topic={opened ? topicOf(opened.title) : consult.topic} status={opened?.status}
+              <ConsultIntro dog={dog} facts={opened ? dogFacts(opened.pet) : dog && dogFacts({ ...dog, allergies: dog.allergies.map((allergy) => allergy.name) })} needsLogin={needsLogin} path={consultPath(consultId)} titleRef={opened ? undefined : titleRef}
+                question={opened ? opened.question.split("\n").at(-1) : lines.at(-1)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
                 isBusy={consult.isAsking || consult.isSending} onPickTopic={(topic, question) => openConsult(question, topic)} onRestart={() => openConsult()}
                 onBack={() => router.replace("/community", { scroll: false })} />
             ) : (
@@ -171,12 +172,11 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
             {/* 길면 입력칸을 가리지 않고 이 칸 안에서 내려 본다 */}
             <div className="flex flex-col gap-3.5 lg:max-h-[512px] lg:overflow-y-auto lg:rounded-[22px] lg:[scrollbar-width:thin]">
               {isNew ? (
-                <ConsultAside dog={dog} consult={consult}>
+                <ConsultAside consult={consult}>
                   {active && <ConsultCard key={active.consultId} consult={active} onAskEveryone={() => askEveryone(active.consultId)} />}
                 </ConsultAside>
               ) : opened ? (
-                <ConsultProgress consult={opened} newsRef={titleRef} onAskEveryone={() => askEveryone(opened.consultId)}
-                  onPlayVet={async () => consults.setItems(await playVet(opened.consultId))} />
+                <ConsultProgress consult={opened} newsRef={titleRef} onAskEveryone={() => askEveryone(opened.consultId)} />
               ) : !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}
             </div>
           </aside>
