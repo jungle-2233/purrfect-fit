@@ -15,7 +15,7 @@ from pydantic_ai import Agent, BinaryContent
 
 from app.core.ai import AiCallError, resolve_photo_model, run_agent_guarded
 from app.core.images import CONTENT_TYPES, Image
-from app.places.schemas import Minutes, Price, ServiceType
+from app.places.schemas import Minutes, Price, SellerServiceType
 from app.places.seller_schemas import DraftBand, DraftExtra, DraftService, PricePhotoRead
 from app.products.label_photo import FULL_SIZE
 
@@ -88,7 +88,7 @@ class ReadBand(_Answer):
 
 
 class ReadService(_Answer):
-    service_type: ServiceType
+    service_type: SellerServiceType
     name: str
     breed_group: str | None
     bands: Annotated[list[ReadBand], Field(min_length=1)]
@@ -96,7 +96,7 @@ class ReadService(_Answer):
 
 class ReadExtra(_Answer):
     name: str
-    service_type: ServiceType
+    service_type: SellerServiceType
     applies_to: list[str]
     amount_type: Literal["fixed", "percent", "hourly"]
     amount: Annotated[int, Field(gt=0)]

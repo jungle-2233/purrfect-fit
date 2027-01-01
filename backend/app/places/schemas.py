@@ -8,7 +8,8 @@ from pydantic import AwareDatetime, Field, model_validator
 from app.core.schemas import ApiModel
 from app.pets.schemas import Positive, StrictModel, Text
 
-ServiceType = Literal["grooming", "hotel", "hospital"]
+SellerServiceType = Literal["grooming", "hotel"]
+ServiceType = Literal[SellerServiceType, "hospital"]
 Price = Annotated[int, Field(ge=0)]
 Minutes = Annotated[int, Field(gt=0)]
 ClockTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]  # 예: "09:30"
