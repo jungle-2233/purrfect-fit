@@ -1,7 +1,6 @@
 """품목별 선택을 확정하고 다음 질문에 이어갈 품목을 정한다."""
 
 from dataclasses import replace
-from uuid import UUID
 
 from app.recommendations.io.presentation import (
     _fallback_result_reply,
@@ -10,18 +9,14 @@ from app.recommendations.io.presentation import (
     measurement_prompt,
 )
 from app.recommendations.io.structured_response import ShoppingAnswer
-from app.recommendations.policies.recommendation_selection.candidates import (
-    resolve_item_recommendations,
-    resolve_recommendations,
-)
 from app.recommendations.policies.recommendation_selection.checks import (
-    _item_candidates,
     _resolve_item_checks,
+    resolve_turn_selection,
 )
 from app.recommendations.policies.search_conditions.scope import SearchState, condition_labels
 from app.recommendations.policies.shopping_table.restoration import remember_item_search
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
-from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
+from app.recommendations.schemas import RecommendationResultView
 from app.recommendations.turn_state import (
     _CHEST_QUESTION,
     MAX_CHECK_CARDS_PER_ITEM,
@@ -34,19 +29,10 @@ from app.recommendations.turn_state import (
 def _finish_items(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
-    cards_by_item = (
-        resolve_item_recommendations(_item_candidates(turn), output)
-        if output.action == "results" else {}
+    selection = resolve_turn_selection(turn, output)
+    result = RecommendationResultView(
+        pet_id=turn.context.pet_id, recommended=selection.ordered,
     )
-    unique_cards: dict[UUID, EvaluatedProductView] = {}
-    for cards in cards_by_item.values():
-        for card in cards:
-            unique_cards.setdefault(card.product_id, card)
-    if output.product_ids:
-        selected = [unique_cards[pid] for pid in output.product_ids]
-    else:
-        selected = list(unique_cards.values())
-    result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
     pending_answer = None
@@ -63,7 +49,9 @@ def _finish_items(
             pending_key = None
         if not answer.result:
             continue
-        key = remember_item_search(turn, item, journey, chat_picks=cards_by_item.get(item_key, []))
+        key = remember_item_search(
+            turn, item, journey, chat_picks=selection.by_item.get(item_key, []),
+        )
         if answer is pending_answer:
             pending_key = key
         result.needs_check.extend(answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM])
@@ -109,10 +97,9 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     if answer:
         _resolve_item_checks(answer, output)
         if answer.result:
-            selected = resolve_recommendations(
-                turn.search.candidates, output.product_ids,
-                has_explanation=bool(answer.asked_measurement) or bool(output.message()),
-            ) if output.action == "results" else []
+            selected = resolve_turn_selection(
+                turn, output, includes_question=bool(answer.asked_measurement),
+            ).ordered
             # 상품 판정은 그대로 두고 대화에서 권할 상품만 별도로 구성한다.
             result = answer.result.model_copy(update={"recommended": selected})
             if selected:
@@ -207,10 +194,6 @@ def finish_shopping_reply(
         item = next(iter(turn.items.values()))
         if len(turn.items) == 1 and item.answer is turn.answer:
             turn.search = item
-            if output.item_picks:
-                output = output.model_copy(update={
-                    "product_ids": output.item_picks[0].product_ids, "item_picks": [],
-                })
         elif output.action == "results" or any(
             search.answer and search.answer.result for search in turn.items.values()
         ):
