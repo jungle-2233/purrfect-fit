@@ -26,6 +26,7 @@ MAX_EXCLUDED_CARDS_PER_ITEM = 3
 class TurnDraft:
     reply: str
     searched_key: str | None = field(default=None, kw_only=True)
+    minimum_base_price: int | None = field(default=None, kw_only=True)
     conditions: list[str] = field(default_factory=list)
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
@@ -117,6 +118,7 @@ class ShoppingTurn:
     guidance: str = ""
     preview: WornPreview | None = None
     search: ItemSearch = field(init=False)
+    multiple_items_requested: bool = False
     items: dict[str, ItemSearch] = field(default_factory=dict)
     saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
     detail_ids: set[UUID] = field(default_factory=set)

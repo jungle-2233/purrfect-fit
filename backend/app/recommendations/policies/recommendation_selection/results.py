@@ -1,5 +1,7 @@
 """새 검색 결과를 정렬하고 기존 후보의 자격을 갱신한다."""
 
+from collections.abc import Callable
+
 from app.recommendations.policies.recommendation_selection.candidates import (
     recommendation_candidates,
     update_candidates,
@@ -21,6 +23,33 @@ from app.recommendations.turn_state import (
     TurnDraft,
 )
 from app.snack_verdicts.service import EDIBLE
+
+
+def minimum_clothing_price_over_budget(
+    context: TurnContext, scope: SearchScope, result: RecommendationResultView,
+    evaluate: Callable[[SearchScope], RecommendationResultView],
+) -> int | None:
+    """화면용 확인 카드 필터링 전에, 예산만 뺐을 때 처음 살 수 있는 기본가를 찾는다."""
+    if scope.budget is None or result.recommended or result.needs_check:
+        return None
+    # 상품 종류를 직접 말하면 상품군 없이 keywords만 올 수 있다.
+    if scope.category_filter not in (None, "clothes"):
+        return None
+    if not scope.category_filter and not scope.query:
+        return None
+    pet = context.session_pet
+    if pet and not any((context.chest_cm, pet.chest_cm, pet.neck_cm, pet.back_cm)):
+        return None
+
+    comparison = evaluate(scope.model_copy(update={"budget": None}, deep=True))
+    matches = comparison.recommended
+    if not matches or any(item.category != "clothes" for item in matches):
+        return None
+
+    # 추천 순서는 가격순이 아니다. 맞는 옵션 재고가 확인된 옷만 비교한다.
+    minimum = min((item.price for item in matches if item.size.availability == "available"),
+                  default=None)
+    return minimum if minimum is not None and minimum > scope.budget else None
 
 
 def apply_search_result(

@@ -76,6 +76,7 @@ from app.recommendations.policies.recommendation_selection.candidates import (
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
+    minimum_clothing_price_over_budget,
     prepare_search_result,
 )
 from app.recommendations.policies.recommendation_selection.selection import (
@@ -160,6 +161,9 @@ class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
             raise ModelRetry(
                 f"품목마다 target에 {NEW_ITEM_TARGET} 또는 기존 item_key를 지정하세요."
             )
+        # 순차 실행 중 첫 품목에서도 함께 요청된 다른 품목이 있는지 알아야 한다.
+        if len(searches) > 1:
+            ctx.deps.multiple_items_requested = True
         changes = [p for p in calls if p.tool_name == "record_pet_changes"]
         if not changes:
             return response
@@ -233,11 +237,29 @@ def _read_wear_evidence(
 
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
+    check_comparison_deadline: Callable[[], None] | None = None,
 ) -> TurnDraft:
+    def compare_budget(db: Session, result: RecommendationResultView) -> int | None:
+        if check_comparison_deadline is None:
+            return None
+
+        evaluate = partial(_read_shopping_result, db, context,
+                           check_deadline=check_comparison_deadline)
+        try:
+            minimum = minimum_clothing_price_over_budget(context, scope, result, evaluate)
+            if minimum is not None:
+                check_comparison_deadline()
+            return minimum
+        except RetryDeadlineExceeded:
+            # 부가 비교가 늦어도 이미 완료한 기본 검색 결과는 유지한다.
+            return None
+
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
+            minimum = compare_budget(db, result)
             answer, visible = prepare_search_result(context, scope, result)
+            answer.minimum_base_price = minimum
             sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
             ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
             if (ids or sizes) and check_deadline:
@@ -291,7 +313,14 @@ async def _observe_search(
     deadline_check = check_deadline if retry else None
     if blocked := prepare_evaluation(turn, search, scope):
         return blocked
-    answer = await _evaluate_search(turn.context, scope, check_deadline=deadline_check)
+    single_search = not turn.multiple_items_requested and all(
+        item is search for item in turn.items.values()
+    )
+    compare_budget = single_search and not turn.stock and not search.table_candidates
+    answer = await _evaluate_search(
+        turn.context, scope, check_deadline=deadline_check,
+        check_comparison_deadline=check_deadline if compare_budget else None,
+    )
     if retry:
         check_deadline()
     waiting = apply_search_result(turn, search, scope, answer, retry=retry)
