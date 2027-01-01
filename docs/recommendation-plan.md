@@ -638,7 +638,7 @@
 | 상품 상세 | 단일 상품의 적합성·근거를 보여준다. 사이즈는 기존 `GET /api/pets/{petId}/size-verdicts/{productId}`와 [사이즈 판정 카드](../frontend/src/features/catalog/components/SizeVerdictCard.tsx)를 사용한다. |
 | 목록·검색·대체 상품 | 검색 결과 전체에서 추천순을 매기는 것과 기준 상품을 대체하는 것은 후보를 고르는 목적이 다르다. 적합성 규칙은 공유한다. 일반 상품 검색과 검색 화면 안의 AI 검색은 [#244](https://github.com/jungle-2233/purrfect-fit/issues/244)로 보류한다. |
 
-**현재 워크트리:** [추천 라우터](../backend/app/recommendations/router.py)의 `GET /feed`와 `POST /evaluate`는 [추천 서비스](../backend/app/recommendations/service.py)의 `evaluate_products()`를 공유한다. `/pet-agent`의 채팅 입력창은 [`sendShoppingTurn()`](../frontend/src/features/pet-agent/shoppingApi.ts)으로 `POST /api/pet-agent/turns`를 호출한다. [`shopper`](../backend/app/recommendations/agent.py)가 읽기 전용 도구를 호출한다. 메인의 고정 진열과 에이전트의 예시 시나리오·옷장은 별도 경로다.
+**현재 워크트리:** [추천 라우터](../backend/app/recommendations/router.py)의 `GET /feed`와 `POST /evaluate`는 [추천 서비스](../backend/app/recommendations/service.py)를 거쳐 [`suitability/evaluator.py`](../backend/app/recommendations/suitability/evaluator.py)의 `evaluate_products()`를 공유한다. `/pet-agent`의 채팅 입력창은 [`sendShoppingTurn()`](../frontend/src/features/pet-agent/shoppingApi.ts)으로 `POST /api/pet-agent/turns`를 호출한다. [`shopper`](../backend/app/recommendations/agent.py)가 읽기 전용 도구를 호출한다. 메인의 고정 진열과 에이전트의 예시 시나리오·옷장은 별도 경로다.
 
 ### 1주차 팀 분담과 추천의 책임
 
@@ -652,7 +652,7 @@
 | 예훈 (`hoon2005`) | 3D 반려견과 옷 입혀 보기 | 옷 입혀 보기 기능으로 반려견·상품 정보를 넘기는 접점. 3D 모양과 시각화가 치수 판정을 대신하지 않는다. |
 | 박찬 (`chan95821`) | 대화·의도 해석·상품 추천, 로그인·회원가입 | 요청과 선택한 반려견을 기준으로 위 결과를 조합해 추천·확인 필요·제외, 순서, 이유와 다음 행동을 결정한다. 대화 화면은 이 결과를 표시하고 상세·구매 화면으로 연결한다. |
 
-**사이즈가 맞는지와 구매를 권할지는 별개다.** 의류 대화의 `judge_size_via_service()`는 조은의 `judge_product()`로부터 사이즈별 `fit`을 받고, `_choose_purchasable_fit()`에서 정욱의 옵션 재고를 결합한다. M이 맞아도 품절이고 L도 맞으면서 재고가 있으면 구매 추천은 L이 될 수 있다. 공식 사이즈 판정은 재고에 맞춰 바꾸지 않고, 상품 상세에서 추천 사이즈의 적합 여부와 최신 재고를 다시 확인한다.
+**사이즈가 맞는지와 구매를 권할지는 별개다.** 의류 대화에서 `judge_size_via_service()`는 의류 정책의 `judge_size()`를 호출한다. 옷 실측을 비교할 때 [`checks/garment.py`](../backend/app/recommendations/suitability/checks/garment.py)의 `_compare_garment()`가 `judge_product()`의 판정을 받고, [`checks/stock.py`](../backend/app/recommendations/suitability/checks/stock.py)의 `choose_purchasable_fit()`이 `fit`인 사이즈 중 재고가 있는 옵션이 연결된 사이즈를 우선한다. M과 L이 모두 맞고 M만 품절이면 L을 추천할 수 있다. 공식 사이즈 판정은 그대로 유지하고, 상품 상세에서 추천 사이즈의 적합 여부와 최신 재고를 다시 확인한다.
 
 ## 5. 개인화와 규모를 다루는 순서
 

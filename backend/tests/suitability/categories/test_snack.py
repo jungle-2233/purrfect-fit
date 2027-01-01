@@ -115,3 +115,20 @@ def test_purpose_is_not_confirmed_outside_the_requested_use(db, feeding_case):
     )
     [item] = result.recommended
     assert "verifiedFeedingPurpose" not in item.model_dump(mode="json", by_alias=True)
+
+
+def test_preferred_purpose_only_adds_evidence_for_snacks(db, feeding_case):
+    pet, add_snack = feeding_case
+    snack = add_snack(tags=["training_treat"])
+    food = add_snack(tags=["training_treat"])
+    food.category = "food"
+    db.flush()
+
+    scope = SearchScope(category_code="", query="조사 표본", preferred_tags=["training_treat"])
+    result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope)
+
+    by_id = {item.product_id: item for item in result.recommended}
+    assert by_id[snack.id].verified_feeding_purpose == "training_treat"
+    assert by_id[snack.id].reasons[-1] == _TRAINING_REASON
+    assert by_id[food.id].verified_feeding_purpose is None
+    assert _TRAINING_REASON not in by_id[food.id].reasons

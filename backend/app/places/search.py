@@ -12,6 +12,7 @@ from app.core.images import build_public_image_url
 from app.core.schemas import ApiModel
 from app.places.models import Place, PlaceService
 from app.places.schemas import ExtraOption, WeightBand
+from app.places.trial import allows_trial, trial_services, trial_settings
 
 Category = Literal["grooming", "hotel", "hospital"]
 RADIUS_METERS = 3000
@@ -29,6 +30,7 @@ class PlaceRead(ApiModel):
     latitude: float
     longitude: float
     is_demo: bool
+    trial_available: bool
     is_24_hours: bool | None
     hours_note: str | None
 
@@ -61,6 +63,7 @@ def _public_info(place: Place) -> PlaceRead:
         latitude=place.latitude,
         longitude=place.longitude,
         is_demo=place.is_demo,
+        trial_available=allows_trial(place),
         is_24_hours=place.is_24_hours if place.verified_at else None,
         hours_note=raw_hours if isinstance(raw_hours, str) else None,
     )
@@ -165,7 +168,9 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
     place = db.scalar(_visible_places().where(Place.id == place_id))
     if place is None:
         return None
-    show_services = place.is_demo and "hospital" not in place.categories
+    trial = allows_trial(place)
+    settings = trial_settings(place) if trial else place
+    show_services = trial or (place.is_demo and "hospital" not in place.categories)
     hotel = show_services and "hotel" in place.categories
     services = []
     if show_services:
@@ -181,7 +186,7 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
                 duration_minutes=row.duration_minutes, weight_pricing=row.weight_pricing,
                 extra_options=_guardian_options(row),
             )
-            for row in db.scalars(query)
+            for row in (trial_services(place) if trial else db.scalars(query))
         ]
     key = place.s3_key or next(iter(place.image_keys), None)
     return PlaceDetail(
@@ -190,10 +195,10 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
         image_url=build_public_image_url(key) if key else None,
         hours=_public_hours(place),
         services=services,
-        requirements=place.requirements if show_services else [],
-        cancel_policy=place.cancel_policy if show_services else None,
-        check_in_time=place.check_in_time if hotel else None,
-        check_out_time=place.check_out_time if hotel else None,
+        requirements=settings.requirements if show_services else [],
+        cancel_policy=settings.cancel_policy if show_services else None,
+        check_in_time=settings.check_in_time if hotel else None,
+        check_out_time=settings.check_out_time if hotel else None,
     )
 
 

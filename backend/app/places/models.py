@@ -43,7 +43,7 @@ class Place(Timestamps, Base):
     s3_key: Mapped[str | None]  # 대표 사진
     image_keys: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True), default=list)
     is_active: Mapped[bool] = mapped_column(default=False, server_default="false")
-    # 가상 업체. 예약·가격·후기는 가상 업체에서만 쓴다
+    # 가상 업체 여부. 공공데이터 미용실·호텔은 체험 예약만 허용하고 후기는 가상 업체에만 쓴다.
     is_demo: Mapped[bool] = mapped_column(default=False, server_default="false")
     # 공공데이터의 고유 번호. 사장님이 직접 등록한 가게는 비운다
     source_key: Mapped[str | None] = mapped_column(unique=True)

@@ -53,6 +53,7 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
   const selectPin = useCallback(() => setFocused(true), []);
   const hospital = place.categories.includes("hospital");
   const demo = place.isDemo && !hospital;
+  const trial = place.trialAvailable && !hospital;
   return (
     <article className="grid items-start gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:gap-6">
       <div className="grid min-w-0 gap-4">
@@ -77,7 +78,7 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
             <a className={action + " bg-brand text-white hover:bg-brand-hover"} href={mapLink(place)}
               target="_blank" rel="noopener noreferrer">길찾기 ↗</a>
           </div>
-          {demo && place.services.length > 0 && (
+          {(demo || trial) && place.services.length > 0 && (
             <Link href={`/nearby/${place.placeId}/quote`}
               className={action + " mt-3 w-full bg-brand text-white hover:bg-brand-hover"}>
               맞춤 견적
@@ -85,6 +86,7 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
           )}
           {place.phone && <p className="mt-3 text-center text-sm text-foreground-muted">{place.phone}</p>}
         </section>
+        {trial && <Services place={place} />}
         <section className={card}>
           <h2 className={heading}>운영시간</h2>
           {place.hoursNote && <p className="mt-3 whitespace-pre-line text-sm leading-6">{place.hoursNote}</p>}
@@ -128,7 +130,7 @@ function Services({ place }: { place: Detail }) {
       const items = place.services.filter((s) => s.serviceType === type);
       if (!items.length) return null;
       return <section key={type} className={card}>
-        <h2 className={heading}>{type === "hotel" ? "객실 · 1박 요금" : "미용 메뉴"}</h2>
+        <h2 className={heading}>{place.trialAvailable && "예시 · "}{type === "hotel" ? "객실 · 1박 요금" : "미용 메뉴"}</h2>
         {type === "hotel" && <div className="mt-2 flex gap-4 text-sm text-foreground-muted">
           {place.checkInTime && <span>입실 {place.checkInTime.slice(0, 5)}</span>}
           {place.checkOutTime && <span>퇴실 {place.checkOutTime.slice(0, 5)}</span>}
