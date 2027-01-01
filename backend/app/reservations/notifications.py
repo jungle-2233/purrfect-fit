@@ -44,6 +44,8 @@ def notify_reservation(db: Session, row: Reservation) -> None:
     )
     key = f"reservation:{row.id}:{event}"
     if guardian:
+        if snapshot.get("isTrial"):
+            guardian = f"[체험 예약] 실제 업체에 전달되지 않습니다. {guardian}"
         create_notification(
             db,
             user_id=row.user_id,

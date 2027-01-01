@@ -161,12 +161,14 @@ def test_trial_survives_refresh_and_closure(client, db, kind):
     assert db.get(Reservation, UUID(rid)).service_id == sid
     info = client.get(f"{url}/{rid}").json()
     assert info["placeName"] == item.name and info["quoteSnapshot"]["isTrial"]
-    assert "체험" not in str(info)
+    assert info["isTrial"] is True
     notice = db.scalar(
         select(Notification).where(Notification.event_key == f"reservation:{rid}:confirmed")
     )
-    assert notice is not None and notice.message.endswith("예약이 확정됐어요.")
-    assert "체험" not in notice.message
+    assert notice is not None and notice.user_id == db.get(Reservation, UUID(rid)).user_id
+    assert notice.message.endswith(
+        "[체험 예약] 실제 업체에 전달되지 않습니다. 예약이 확정됐어요."
+    )
     assert info["totalPrice"] == receipt["totalPrice"]
     load(db, changed.model_copy(update={"is_active": False}))
     assert client.get(path).status_code == 404
