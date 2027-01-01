@@ -140,8 +140,11 @@ def resolve_turn_selection(
     if output.action != "results":
         return ResolvedSelection([], {})
 
-    if turn.items:
-        by_item = resolve_item_recommendations(_item_candidates(turn), output)
+    if turn.items or uses_table_picks(turn, output):
+        available = _item_candidates(turn)
+        if uses_table_picks(turn, output):
+            available = {**turn.table_picks, **available}
+        by_item = resolve_item_recommendations(available, output)
         unique = {}
         for cards in by_item.values():
             for card in cards:
@@ -196,6 +199,19 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
 
 def _item_candidates(turn: ShoppingTurn) -> dict[str, dict[UUID, EvaluatedProductView]]:
     return {key: item.candidates for key, item in turn.items.items()}
+
+
+def uses_table_picks(turn: ShoppingTurn, output: ShoppingAnswer) -> bool:
+    """새 조건·프로필 또는 새 검색 결과가 생기면 첫 판정의 선택 권한을 넘기지 않는다."""
+    if turn.items and not turn.answer:
+        return False
+    if (not turn.table_picks or output.action != "results" or output.conditions
+            or not (output.product_ids or output.item_picks)
+            or turn.changes or turn.stock or turn.allergy_correction):
+        return False
+    if not turn.items:
+        return turn.answer is None
+    return all(item.confirmed_from_table for item in turn.items.values())
 
 
 def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:

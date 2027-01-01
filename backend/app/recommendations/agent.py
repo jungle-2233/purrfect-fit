@@ -79,8 +79,10 @@ from app.recommendations.policies.recommendation_selection.checks import validat
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
     budget_comparison_scope,
+    confirmed_table_result,
     minimum_clothing_price_over_budget,
     prepare_search_result,
+    prepare_table_picks,
 )
 from app.recommendations.policies.recommendation_selection.selection import (
     _recover_answer,
@@ -215,12 +217,14 @@ def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list
 def _read_shopping_result(
     db: Session, context: TurnContext, scope: SearchScope, *,
     candidate_ids: set[UUID] | None = None, check_deadline: Callable[[], None] | None = None,
+    check_related_orders: bool = False,
 ) -> RecommendationResultView:
     return evaluate_shopping_turn(
         db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
         chest_cm=context.chest_cm, previous_chest_cm=context.previous_chest_cm,
         session_pet=context.session_pet, candidate_ids=candidate_ids,
         order_lookup=context.orders, selected_ids=context.selected_ids,
+        check_related_orders=check_related_orders,
     )
 
 
@@ -315,6 +319,7 @@ async def _compare_budget(
 async def _observe_search(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, *, retry: bool = False,
 ) -> dict:
+    search.confirmed_from_table = False
     if retry and monotonic() >= turn.retry_deadline:
         return {"error": "추가 검색 없이 직전 판정으로 답하세요."}
     if blocked := prepare_evaluation(turn, search, scope):
@@ -390,6 +395,12 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
     search.requirements = request.requirements()
     if not turn.stock and request.target == NEW_ITEM_TARGET:
         search.state.scope.item_label = scope.query or plan.exploration_query or None
+    if result := confirmed_table_result(turn, request):
+        search.confirmed_from_table = True
+        answer, _ = prepare_search_result(turn.context, plan, result)
+        waiting = apply_search_result(turn, search, plan, answer, retry=False)
+        return publish_search(turn, search, plan, answer, waiting)
+
     return await _observe_search(turn, search, plan)
 
 
@@ -473,12 +484,16 @@ def _stock_reply(
 
 def _read_table(
     context: TurnContext, journey: ShoppingTable, limits: list[str],
+    current_results: dict[str, RecommendationResultView] | None = None,
     *, stock_cards: list[StockAlternative] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     with Session(engine) as db:
         return restore_table(
             context, journey, limits, stock_cards=stock_cards,
-            evaluate=partial(_read_shopping_result, db),
+            evaluate=partial(
+                _read_shopping_result, db, check_related_orders=current_results is not None,
+            ),
+            current_results=current_results,
             read_cards=partial(_read_stock_cards, db=db),
             unknown_ingredients=partial(_unknown_ingredients, db=db),
             db=db,
@@ -508,7 +523,11 @@ async def run_shopping_turn(
     if ignored:
         logger.info("pet_agent_turn ignored_selection_keys=%d", ignored)
 
-    table, cards = await to_thread(_read_table, context, journey, previous.retained_ingredients())
+    current_results = {}
+    table, cards = await to_thread(
+        _read_table, context, journey, previous.retained_ingredients(),
+        None if stock else current_results,
+    )
 
     if confirmation := payload.replacement_confirmation:
         draft = confirm_replacement(
@@ -548,6 +567,7 @@ async def run_shopping_turn(
         stock=stock, session_id=chat.session_id,
         saved_scopes={row.key: journey.searches[row.key] for row in table
                       if row.key in journey.searches},
+        table_results=current_results,
         asked_measurement=asked_measurement,
         on_progress=on_progress,
         publish_table=(lambda current: publish_table_preview(current, journey, table))
@@ -586,11 +606,17 @@ async def _run_shopper(
     table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
 ) -> tuple[ShoppingAnswer, Conversation | None]:
     experiences = await to_thread(_read_table_experiences, turn.context, table) if table else {}
+    prepare_table_picks(turn, {
+        row.key: {c.product_id for c in visible_table_cards(row)} for row in table
+    })
     prompt = _turn_prompt(
         turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,
         preview=turn.preview, saved_scopes=turn.saved_scopes, categories=turn.context.categories,
         experiences=experiences,
+        table_picks={key: set(cards) for key, cards in turn.table_picks.items()},
+        reuse_questions={key for key, result in turn.table_results.items()
+                         if result._purchase_history.get("ask_reuse")},
     )
 
     if model is None:

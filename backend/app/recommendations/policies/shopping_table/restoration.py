@@ -75,6 +75,7 @@ def restore_table(
     unknown_ingredients: Callable[[list[str]], list[str]],
     db: Session,
     stock_cards: list[StockAlternative] | None = None,
+    current_results: dict[str, RecommendationResultView] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     """세션에는 후보 ID와 검색 조건만 남기고 화면 복원과 선택 때 다시 판정한다."""
     rows = []
@@ -110,6 +111,8 @@ def restore_table(
             replace(context, selected_ids=frozenset(journey.selected.get(key, []))),
             effective, candidate_ids=set(journey.candidates[key]),
         )
+        if current_results is not None:
+            current_results[key] = result
         by_id = {p.product_id: p for p in [
             *result.recommended, *result.needs_check, *result.excluded,
         ]}

@@ -48,6 +48,64 @@ def test_order_before_delivery_excludes_only_same_product(shop, camping):
     assert response.result.excluded[0].product_id == old.id
 
 
+@pytest.mark.parametrize(
+    "change", ["unchanged", "sold_out", "delivered", "lookup_failed", "budget"],
+)
+def test_choose_from_current_table_without_new_search(shop, camping, db, change, monkeypatch):
+    import json
+
+    from pydantic_ai import ModelResponse, ToolCallPart
+    from pydantic_ai.messages import UserPromptPart
+    from pydantic_ai.models.function import FunctionModel
+
+    old, option, other = camping
+    first, _ = ask(shop, keywords="담요")
+    if change == "sold_out":
+        option.stock = 0
+    if change == "delivered":
+        shop.buy(old, option)
+        db.scalar(select(OrderItem).where(OrderItem.option_id == option.id)).status = "delivered"
+    if change == "lookup_failed":
+        def fail_lookup(*args):
+            raise SQLAlchemyError("lookup failed")
+
+        monkeypatch.setattr("app.recommendations.policies.purchases.read_orders", fail_lookup)
+    db.commit()
+
+    calls = []
+
+    def choose(messages, info):
+        prompt = next(p for m in reversed(messages) for p in m.parts
+                      if isinstance(p, UserPromptPart))
+        calls.append(json.loads(prompt.content)["table"])
+        output = ({"action": "reply", "headline": "다시 확인할게요."} if len(calls) > 1 else
+                  {"action": "results", "headline": old.name, "product_ids": [str(old.id)]})
+        if change == "budget" and len(calls) == 1:
+            output["conditions"] = [
+                {"kind": "budget", "value": "100", "priority": "required", "negated": False},
+            ]
+        return ModelResponse([ToolCallPart(info.output_tools[0].name, output)])
+
+    request = ShoppingTurnRequest(
+        pet_id=shop.pet_id, session_id=first.session_id, message="이 중에서 하나 골라줘",
+    )
+    model = FunctionModel(choose)
+    result = asyncio.run(agent.run_shopping_turn(shop.user_id, request, model=model))
+    public = {c.get("available_id") for c in calls[0]}
+    if change == "unchanged":
+        assert len(calls) == 1
+        assert str(old.id) in public
+        assert [c.product_id for c in result.result.recommended] == [old.id]
+        assert result.table[0].cards[0].product_id == old.id
+    else:
+        if change != "budget":
+            assert str(old.id) not in public
+        assert len(calls) == 2
+        assert not result.result or not result.result.recommended
+        if change == "delivered":
+            assert str(other.id) not in public
+
+
 def test_reuse_holds_only_chat_picks_and_repeat_survives_restore(shop, camping, db):
     old, option, other = camping
     shop.buy(old, option)
@@ -178,6 +236,37 @@ def test_history_question_does_not_inherit_an_unrelated_search(shop, camping):
     response, facts = ask(shop, session_id=first.session_id, keywords="담요", purchase="history")
     assert facts["purchase_history"]["orders"][0]["name"] == old.name
     assert response.table == first.table
+
+
+def test_confirm_and_pick_existing_row_without_new_search(shop, camping, db, monkeypatch):
+    old, option, other = camping
+    shop.buy(old, option)
+    db.scalar(select(OrderItem).where(OrderItem.option_id == option.id)).status = "delivered"
+    coat, _ = shop.product("clothes", ingredient="", chest=44)
+    coat.name = "패딩"
+    db.commit()
+    first, _ = ask(shop, target="new", query="담요")
+    second, _ = ask(shop, session_id=first.session_id, target="new", keywords="패딩")
+    blanket_key = first.table[0].key
+    coat_key = next(row.key for row in second.table if row.key != blanket_key)
+    monkeypatch.setattr(agent, "_evaluate_search", lambda *a, **kw: pytest.fail("재검색"))
+    model = shopping_model(
+        {"target": blanket_key, "purchase": "reuse"},
+        final={"action": "results", "item_picks": [
+            {"item_key": coat_key, "product_ids": [str(coat.id)]},
+        ], "headline": "패딩을 골랐어요."},
+    )
+    request = ShoppingTurnRequest(
+        pet_id=shop.pet_id, session_id=first.session_id, message="담요는 집에 있어. 패딩만 골라줘",
+        selections={blanket_key: [other.id]},
+    )
+    result = asyncio.run(agent.run_shopping_turn(shop.user_id, request, model=model))
+    assert [c.product_id for c in result.result.recommended] == [coat.id]
+    saved = asyncio.run(agent.load_chat(shop.user_id, shop.pet_id, result.session_id))
+    table = agent._load_journey(saved.metadata)
+    assert table.searches[blanket_key].purchase == "reuse"
+    assert table.selected[blanket_key] == [other.id]
+    assert table.searches[coat_key].purchase is None
 
 
 def test_reuse_only_holds_the_confirmed_item(shop, camping, db):

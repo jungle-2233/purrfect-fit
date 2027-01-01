@@ -39,12 +39,15 @@ class ReplyItem(BaseModel):
         return _LINE_LABELS[self.kind], name, " ".join(self.note.split())
 
 
-_PICK_IDS = "이번 턴 이 품목의 최신 available_ids에서 권한 ID만 추천 순서대로 중복 없이 담는다."
+_PICK_IDS = (
+    "이번 턴 검색한 품목은 최신 available_ids, 표에서 바로 고르면 table의 available_id를 "
+    "추천 순서대로 중복 없이 담는다."
+)
 
 
 class ItemPicks(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    item_key: str = Field(description="이번 search_products가 돌려준 item_key.")
+    item_key: str = Field(description="이번 search_products 또는 현재 table의 item_key.")
     product_ids: list[UUID] = Field(
         min_length=1, max_length=MAX_ITEM_PICKS,
         description=_PICK_IDS,

@@ -69,6 +69,7 @@ def evaluate_shopping_turn(
     session_pet: PetRead | None = None,
     order_lookup: OrderLookup | None = None,
     selected_ids: frozenset[UUID] = frozenset(),
+    check_related_orders: bool = False,
 ) -> RecommendationResultView:
     if check_deadline:
         check_deadline()
@@ -84,11 +85,12 @@ def evaluate_shopping_turn(
     matching_ids = candidates.ids
     lookup = order_lookup or OrderLookup()
     ids = frozenset(matching_ids)
-    orders = (lookup.for_candidates(db, user_id, ids) if candidate_ids is not None
-              else lookup.related(db, user_id, scope, ids))
+    need_history = candidate_ids is None or check_related_orders
+    orders = (lookup.related(db, user_id, scope, ids) if need_history
+              else lookup.for_candidates(db, user_id, ids))
 
     def with_history(result: RecommendationResultView) -> RecommendationResultView:
-        if candidate_ids is None:
+        if need_history:
             result._purchase_history = purchase_guidance(db, orders, scope, products, pet)
         return result
 

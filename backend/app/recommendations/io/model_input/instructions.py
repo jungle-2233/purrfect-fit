@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 from collections.abc import Iterator
+from uuid import UUID
 
 from app.pet_changes.schemas import ChangeRead, Measurement
 from app.pets.schemas import PetRead
@@ -165,11 +166,14 @@ def visible_table_cards(row: ShoppingRow) -> Iterator[ShoppingProduct]:
             yield card
 
 
-def _table_cards(row: ShoppingRow, experiences: WearEvidence) -> list[dict]:
+def _table_cards(
+    row: ShoppingRow, experiences: WearEvidence, available: set[UUID],
+) -> list[dict]:
     cards = []
     for card in visible_table_cards(row):
         cards.append({
             "item": row.label, "item_key": row.key, "quantity": row.quantity,
+            **({"available_id": str(card.product_id)} if card.product_id in available else {}),
             "name": card.name, "price": card.price,
             "size_status": card.size.status, "size": card.size.recommended_size_label,
             **({"closest_size": card.size.closest_size_label}
@@ -194,6 +198,8 @@ def turn_prompt(
     saved_scopes: dict[str, SearchScope] | None = None,
     categories: dict[str, str] | None = None,
     experiences: WearEvidence | None = None,
+    table_picks: dict[str, set[UUID]] | None = None,
+    reuse_questions: set[str] | None = None,
 ) -> str:
     search = previous.model_dump(mode="json")
     for key in ("scope", "pending_override"):
@@ -225,12 +231,18 @@ def turn_prompt(
         data["table_summary"] = {
             row.key: {
                 "item": row.label,
+                **({"ask_reuse": True} if reuse_questions and row.key in reuse_questions else {}),
                 "conditions": condition_labels((saved_scopes or {}).get(row.key), categories or {}),
                 "counts": Counter(card.bucket for card in row.cards),
             }
             for row in table if row.key != "stock"
         }
-        data["table"] = [card for row in table for card in _table_cards(row, experiences or {})]
+        data["table"] = [
+            card for row in table
+            for card in _table_cards(
+                row, experiences or {}, (table_picks or {}).get(row.key, set()),
+            )
+        ]
     return json.dumps(
         data,
         ensure_ascii=False, separators=(",", ":"),

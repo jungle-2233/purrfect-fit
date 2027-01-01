@@ -1,5 +1,7 @@
 """새 검색 결과를 정렬하고 기존 후보의 자격을 갱신한다."""
 
+from uuid import UUID
+
 from app.recommendations.policies.purchases import hold_recommendation
 from app.recommendations.policies.recommendation_selection.candidates import (
     recommendation_candidates,
@@ -11,6 +13,7 @@ from app.recommendations.policies.recommendation_selection.checks import (
     prepare_item_checks,
 )
 from app.recommendations.policies.search_conditions.scope import (
+    SearchRequest,
     SearchScope,
     TurnContext,
     condition_labels,
@@ -22,6 +25,39 @@ from app.recommendations.turn_state import (
     TurnDraft,
 )
 from app.snack_verdicts.service import EDIBLE
+
+
+def prepare_table_picks(turn: ShoppingTurn, visible: dict[str, set[UUID]]) -> None:
+    """구매 근거 또는 미확정 조건을 다시 살펴야 하는 행은 일반 검색으로 넘긴다."""
+    previous = turn.previous
+    if (turn.asked_measurement or turn.needs_remeasurement or previous.pending_override
+            or previous.pending_conditions or previous.unresolved_constraint):
+        return
+    for key, result in turn.table_results.items():
+        if result._purchase_history or turn.saved_scopes[key].purchase:
+            continue
+        turn.table_picks[key] = {
+            c.product_id: c for c in result.recommended if c.product_id in visible[key]
+        }
+
+
+def confirmed_table_result(
+    turn: ShoppingTurn, request: SearchRequest,
+) -> RecommendationResultView | None:
+    """재사용에만 동의했다면 다른 행의 재판정과 기존 비교 순서를 그대로 쓴다."""
+    if (request.purchase != "reuse" or not request.target or turn.changes
+            or turn.allergy_correction or turn.recovering_answer
+            or (turn.answer and not turn.items)
+            or any(not item.confirmed_from_table for item in turn.items.values())
+            or request.model_dump(exclude_defaults=True, exclude={"target", "purchase"})):
+        return None
+    restored = turn.table_results.get(request.target)
+    if not restored or not restored._purchase_history.get("ask_reuse"):
+        return None
+
+    result = restored.model_copy()
+    result._purchase_history = {"reuse_confirmed": True}
+    return result
 
 
 def budget_comparison_scope(
