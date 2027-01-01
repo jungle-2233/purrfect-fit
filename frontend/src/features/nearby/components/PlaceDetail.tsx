@@ -9,7 +9,6 @@ import { fetchDetail } from "../api";
 import { rateLabel, schedule, weightLabel, type Detail, type Service } from "../detail";
 import { categoryLabels, mapLink } from "../places";
 import { MapPanel } from "./MapPanel";
-import { TrialNotice } from "./TrialNotice";
 import { PlaceHeart } from "./PlaceHeart";
 
 const card = "min-w-0 rounded-3xl border border-surface-border bg-surface p-5 md:p-7";
@@ -79,11 +78,10 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
             <a className={action + " bg-brand text-white hover:bg-brand-hover"} href={mapLink(place)}
               target="_blank" rel="noopener noreferrer">길찾기 ↗</a>
           </div>
-          {trial && <TrialNotice />}
           {(demo || trial) && place.services.length > 0 && (
             <Link href={`/nearby/${place.placeId}/quote`}
               className={action + " mt-3 w-full bg-brand text-white hover:bg-brand-hover"}>
-              {trial ? "체험 예약 견적 보기" : "맞춤 견적"}
+              맞춤 견적
             </Link>
           )}
           {place.phone && <p className="mt-3 text-center text-sm text-foreground-muted">{place.phone}</p>}
@@ -132,7 +130,7 @@ function Services({ place }: { place: Detail }) {
       const items = place.services.filter((s) => s.serviceType === type);
       if (!items.length) return null;
       return <section key={type} className={card}>
-        <h2 className={heading}>{place.trialAvailable && "체험용 예시 · "}{type === "hotel" ? "객실 · 1박 요금" : "미용 메뉴"}</h2>
+        <h2 className={heading}>{place.trialAvailable && "예시 · "}{type === "hotel" ? "객실 · 1박 요금" : "미용 메뉴"}</h2>
         {type === "hotel" && <div className="mt-2 flex gap-4 text-sm text-foreground-muted">
           {place.checkInTime && <span>입실 {place.checkInTime.slice(0, 5)}</span>}
           {place.checkOutTime && <span>퇴실 {place.checkOutTime.slice(0, 5)}</span>}

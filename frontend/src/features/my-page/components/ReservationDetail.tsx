@@ -39,11 +39,6 @@ export function ReservationDetail({ reservationId, children }: { reservationId: 
               <strong role="status" className="text-sm text-(--brand)">{statusLabel[data.status]}</strong>
             </div>
             <h2 className="mt-3 text-xl font-bold">{data.placeName}</h2>
-            {data.quoteSnapshot.isTrial && (
-              <p className="mt-3 rounded-xl bg-surface-muted p-3 text-sm font-bold text-brand">
-                체험용 예약입니다. 실제 업체에 전달되지 않습니다.
-              </p>
-            )}
             <dl className="mt-4 grid gap-2 text-sm">
               <Row label="예약 번호" value={data.reservationId} />
               <Row label="반려견" value={data.petName} />

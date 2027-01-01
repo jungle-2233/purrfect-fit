@@ -27,11 +27,6 @@ export function ReservationList() {
                     <span className="rounded-full bg-(--chip) px-3 py-1 text-xs font-bold text-(--brand)">{serviceLabel[reservation.serviceType]}</span>
                     <span className="text-sm font-bold text-(--brand)">{statusLabel[reservation.status]}</span>
                   </div>
-                  {reservation.isTrial && (
-                    <p className="mt-3 rounded-lg bg-(--chip) px-3 py-2 text-sm font-bold text-(--brand)">
-                      체험 예약 · 실제 업체에 전달되지 않아요.
-                    </p>
-                  )}
                   <h2 className="mt-3 text-lg font-bold">{reservation.placeName}</h2>
                   <p className="mt-1 text-sm">{reservation.serviceName} · {reservation.petName}</p>
                   <p className="mt-2 text-sm text-(--sub)">{reservationPeriod(reservation)}</p>

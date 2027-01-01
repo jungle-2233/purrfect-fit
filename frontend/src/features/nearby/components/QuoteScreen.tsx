@@ -5,7 +5,6 @@ import { useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
 import { useQuoteInputs } from "../hooks/usePlaceQuote";
-import { TrialNotice } from "./TrialNotice";
 import { QuoteForm } from "./QuoteForm";
 
 const card = "min-w-0 rounded-3xl border border-surface-border bg-surface p-5 md:p-7";
@@ -43,7 +42,6 @@ function QuoteContent({ placeId, onRetry }: { placeId: string; onRetry: () => vo
         {place.description && <p className="mt-3 whitespace-pre-line text-sm leading-6">{place.description}</p>}
       </section>
       <section className={card} aria-label="견적 조건">
-        {place.trialAvailable && <div className="mb-5"><TrialNotice /></div>}
         {(!place.isDemo && !place.trialAvailable) || place.categories.includes("hospital") ? <p>이 업체는 견적을 제공하지 않아요.</p> :
           !place.services?.length ? <p>현재 견적을 조회할 수 있는 메뉴나 객실이 없어요.</p> :
           petList.status === "login" ? (
