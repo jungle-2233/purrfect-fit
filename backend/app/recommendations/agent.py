@@ -374,6 +374,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
         )
         state = prepare_search(
             turn.context, request.model_copy(update={"conditions": conditions}), previous,
+            candidate_categories=turn.saved_categories.get(search.saved_key),
         )
         scope = state.scope
         if scope and not state.unresolved_constraint:
@@ -393,8 +394,12 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
 
     plan.required_ingredients = search.state.scope.required_ingredients.copy()
     search.requirements = request.requirements()
-    if not turn.stock and request.target == NEW_ITEM_TARGET:
+
+    # target을 생략해도 별도로 시작한 품목은 0건일 때 복원할 이름이 필요하다.
+    starts_independent_item = search is not turn.search and search.saved_key is None
+    if not turn.stock and starts_independent_item:
         search.state.scope.item_label = scope.query or plan.exploration_query or None
+
     if result := confirmed_table_result(turn, request):
         search.confirmed_from_table = True
         answer, _ = prepare_search_result(turn.context, plan, result)
@@ -567,6 +572,8 @@ async def run_shopping_turn(
         stock=stock, session_id=chat.session_id,
         saved_scopes={row.key: journey.searches[row.key] for row in table
                       if row.key in journey.searches},
+        saved_categories={row.key: {card.category for card in row.cards} for row in table
+                          if row.key in journey.searches},
         table_results=current_results,
         asked_measurement=asked_measurement,
         on_progress=on_progress,
@@ -575,6 +582,7 @@ async def run_shopping_turn(
         preview=payload.preview,
         known_changes=known.changes,
     )
+    turn.search.saved_key = journey.active_key
     prior_question = stock.current_question() if stock else None
     output, conversation = await _run_shopper(chat, turn, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)

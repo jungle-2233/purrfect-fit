@@ -122,6 +122,8 @@ class ShoppingTurn:
     multiple_items_requested: bool = False
     items: dict[str, ItemSearch] = field(default_factory=dict)
     saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
+    saved_categories: dict[str, set[str]] = field(default_factory=dict)
+    requested_saved_key: str | None = None
     table_results: dict[str, RecommendationResultView] = field(default_factory=dict)
     table_picks: dict[str, dict[UUID, EvaluatedProductView]] = field(default_factory=dict)
     detail_ids: set[UUID] = field(default_factory=set)
