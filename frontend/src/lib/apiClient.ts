@@ -75,6 +75,15 @@ async function requestRefreshSingleFlight(): Promise<boolean> {
   return refreshInFlight;
 }
 
+/**
+ * 3D 강아지 서버처럼 백엔드가 아닌 곳을 부르는 fetch. 기다리는 사이 로그인이 만료됐으면(401) 새로 받고 한 번 더 부른다.
+ * 그래도 401이면 그 답을 그대로 준다.
+ */
+export async function fetchWithLogin(url: string, options?: RequestInit): Promise<Response> {
+  const response = await fetch(url, options);
+  return response.status === 401 && (await requestRefreshSingleFlight()) ? fetch(url, options) : response;
+}
+
 export async function requestApiResponse(
   path: string,
   options: ApiRequestOptions = {},
