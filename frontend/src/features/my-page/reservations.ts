@@ -14,10 +14,12 @@ export type ReservationSummary = {
   createdAt: string;
   approvalExpiresAt: string | null;
   canCancel: boolean;
+  isTrial: boolean;
 };
 
 export type ReservationHistory = ReservationSummary & {
   quoteSnapshot: {
+    isTrial?: boolean;
     basePrice: number | null;
     durationMinutes: number | null;
     nights: number | null;

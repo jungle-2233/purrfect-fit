@@ -5,7 +5,6 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.pets import service as pets_service
@@ -20,6 +19,7 @@ from app.places.schemas import (
     ServicePricing,
     WeightBand,
 )
+from app.places.trial import booking_service
 
 DOUBLE_COAT_BREEDS = {"pomeranian", "shiba", "welsh_corgi", "golden_retriever", "jindo"}
 MAX_ADVANCE_DAYS = 90
@@ -35,25 +35,10 @@ def validate_service_pricing(service: PlaceService) -> ServicePricing:
 
 def get_quote(db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest) -> QuoteRead:
     """남의 강아지이거나 예약을 받지 않는 서비스면 404다. 빈자리는 확인하지 않는다."""
-    row = db.execute(
-        select(PlaceService, Place.booking_mode)
-        .join(Place)
-        .where(
-            PlaceService.id == data.service_id,
-            Place.id == place_id,
-            PlaceService.is_active,
-            Place.is_active,
-            Place.categories.has_key(PlaceService.service_type),  # 업종을 바꾸면 옛 서비스가 남는다
-            ~Place.categories.has_key("hospital"),
-            Place.is_demo,  # 실제 업체는 공공데이터만 보여 주고 예약을 받지 않는다
-        )
-    ).one_or_none()
-    if row is None:
-        raise HTTPException(404, "예약할 수 있는 서비스를 찾을 수 없습니다.")
+    place, service = booking_service(db, db.get(Place, place_id), data.service_id)
     pet = pets_service.get_pet(db, user_id, data.pet_id)
-    service, booking_mode = row
     return calculate(validate_service_pricing(service), pet, data).model_copy(
-        update={"booking_mode": booking_mode}
+        update={"booking_mode": place.booking_mode}
     )
 
 

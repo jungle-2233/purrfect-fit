@@ -28,7 +28,7 @@ export type QuotePlace = {
   name: string;
   address: string;
   categories: ("grooming" | "hotel" | "hospital")[];
-  isDemo: boolean;
+  isDemo: boolean; trialAvailable: boolean;
   imageUrl?: string | null;
   description?: string | null;
   services?: QuoteService[];
