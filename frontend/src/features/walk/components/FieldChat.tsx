@@ -70,7 +70,7 @@ export function FieldChat({ status, onlineNames, lines, nameOf, refused, onSay, 
   }
 
   return (
-    <section data-over-field aria-label="들판 채팅" className="relative z-10 w-full self-end [grid-area:bottom] in-data-typing:fixed in-data-typing:inset-x-0 in-data-typing:top-(--chat-bottom) in-data-typing:-translate-y-full lg:fixed lg:bottom-6 lg:left-6 lg:max-w-[360px] lg:in-data-typing:bottom-auto lg:in-data-typing:left-0 lg:in-data-typing:max-w-none">
+    <section data-over-field aria-label="들판 채팅" className="relative z-10 w-full self-end [grid-area:bottom] max-lg:has-[~[data-closet]]:invisible in-data-typing:fixed in-data-typing:inset-x-0 in-data-typing:top-(--chat-bottom) in-data-typing:-translate-y-full lg:fixed lg:bottom-6 lg:left-6 lg:max-w-[360px] lg:in-data-typing:bottom-auto lg:in-data-typing:left-0 lg:in-data-typing:max-w-none">
       <div ref={log} data-over-field role="log" aria-label="채팅" onScroll={({ currentTarget: { scrollTop, clientHeight, scrollHeight } }) => { isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24; }}
         className="absolute inset-x-0 bottom-full mb-2 flex flex-col gap-1 overflow-y-auto overscroll-contain rounded-[20px] bg-foreground/60 px-4 py-3 text-[15px] leading-[1.45] text-white [scrollbar-color:rgb(255_255_255/0.5)_transparent] [scrollbar-width:thin] empty:hidden max-lg:max-h-[68px] in-data-typing:inset-x-4 in-data-typing:max-h-[38px] in-data-typing:py-2 lg:max-h-[220px] lg:in-data-typing:max-h-[38px]">
         {lines.map(({ id, memberId, text }) => (
