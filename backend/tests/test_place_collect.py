@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from app.place_sync import collect
+from app.place_sync.coordinates import coordinates
 from app.place_sync.normalize import normalize
 
 
@@ -45,12 +46,29 @@ def test_normalized_fields_and_hash():
     assert result["address"] == "서울 길 1"
     assert result["phone"] == "0212345678"
     assert result["sourceUpdatedAt"] == "2026-12-30T21:32:50+09:00"
-    assert result["longitude"] == pytest.approx(127.00064, abs=0.0001)
-    assert result["latitude"] == pytest.approx(38.00286, abs=0.0001)
+    assert result["longitude"] == pytest.approx(127.00078354, abs=1e-7)
+    assert result["latitude"] == pytest.approx(38.00274602, abs=1e-7)
     row.update(TELNO="02 1234 5678", DAT_UPDT_PNT="2026-12-31 00:00:00")
     assert normalize("grooming", row)["payloadHash"] == result["payloadHash"]
     row["BPLC_NM"] = "변경"
     assert normalize("grooming", row)["payloadHash"] != result["payloadHash"]
+
+
+# PROJ 9.8.1, EPSG:5174 → 4326 (EPSG:5191), always_xy=True.
+# 원점에서 떨어진 점도 검사해 회전 방향과 기준점 오류를 잡는다.
+@pytest.mark.parametrize(
+    ("x", "y", "lon", "lat"),
+    [
+        ("198123.45", "451234.56", 126.97954829, 37.56338922),
+        ("150000", "120000", 126.45589210, 34.57703247),
+        ("389000", "185000", 129.07471152, 35.14641864),
+        ("158000", "31000", 126.54739376, 33.77508088),
+        ("480000", "470000", 130.17490780, 37.68973913),
+        ("90000", "340000", 125.77216791, 36.55475747),
+    ],
+)
+def test_coordinates_match_proj(x, y, lon, lat):
+    assert coordinates(x, y) == pytest.approx((lon, lat), abs=1e-7)
 
 
 @pytest.mark.parametrize(
