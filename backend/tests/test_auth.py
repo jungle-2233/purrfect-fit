@@ -248,6 +248,18 @@ def test_csrf_origin_check_blocks_unknown_origin(client: TestClient):
     assert res.status_code == 403
 
 
+def test_check_needs_login(client: TestClient):
+    """배포 서버의 Caddy는 이 답이 2xx일 때만 3D 강아지 서버로 넘긴다."""
+    assert client.get("/api/auth/check").status_code == 401
+    client.cookies.set("purrfect_access", "broken")
+    assert client.get("/api/auth/check").status_code == 401
+    client.cookies.clear()
+    client.post("/api/auth/signup", json=_signup_payload())
+    res = client.get("/api/auth/check")
+    assert res.status_code == 204
+    assert res.content == b""
+
+
 def test_auth_identity_constraints(db_session: Session):
     user = User(email="constraint@auth.test", display_name="제약테스트")
     db_session.add(user)
