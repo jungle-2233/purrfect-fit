@@ -7,7 +7,7 @@
 import numpy as np
 from skimage.measure import marching_cubes
 
-from . import cam, fast, mesh, ndimage, shape  # noqa: F401 - 불러와야 fast.PAIRS에 이름이 올라간다
+from . import cam, fast, mesh, ndimage, shape, stand  # noqa: F401 - 불러와야 fast.PAIRS에 이름이 올라간다
 
 F4, F8 = np.float32, np.float64
 
@@ -69,6 +69,10 @@ def examples():
         "fewer": [(*ball_, 1200)],
         "crossed": [(grid,)],
         "turns": [(r.normal(0, 1, (7, 3)),)],
+        "_settle": [
+            (p.astype(T) * 2 + T((0, -0.1, 0.2)), 0.2, -0.1, 0.03, -0.2, 0.3, 0.01, -0.02)
+            for T in (F4, F8)
+        ],
         "gaussian_filter": [(a, s) for a in (soft, soft.astype(F4), grid) for s in (0.8, 9.0)],
         "binary_erosion": [(alone,)],
         "binary_opening": [(alone,)],
