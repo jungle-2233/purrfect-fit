@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { LEVELS } from "../animated/dog.js";
 import { keepSmooth } from "../animated/quality.js";
+import { createDresser } from "./dresser.js";
 import { bringFriend, topOf } from "./friend.js";
 import { createGames } from "./games.js";
 import { createPlayer } from "./player.js";
@@ -36,6 +37,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   let friends = []; // 나와 있는 친구들
   let wanted = []; // 있어야 하는 친구들
   let bringing = null; // 데려오는 중인 일
+  const dresser = createDresser({ outfitOf: (id) => wanted.find((one) => one.id === id)?.outfit ?? null, camera, scene, redraw, signal: stopped });
   const steps = new Map(); // 접속한 친구가 알려 준 마지막 자리. 3D를 불러오는 동안 온 것도 기억한다
   const strolls = new Map(); // 보호자가 없는 친구가 있는 자리. 서버가 정해서 모두의 화면에서 같다
   let height = 1; // 그림의 높이(px)
@@ -94,7 +96,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
     loaded: LEVELS.at(-1).strands, // 털은 단계를 올린 뒤에 tend가 심는다
     setLevel(level, slowly) { for (const one of all()) one.dog.setLevel(Math.min(level, one === me ? level : LEVELS.findLastIndex(({ light }) => light)), slowly); },
   };
-  const pace = keepSmooth(() => herd, { redraw, warm: (level) => dog.warm(level, camera, scene), signal: stopped, isCrowded: () => bringing !== null, device });
+  const pace = keepSmooth(() => herd, { redraw, warm: (level) => dog.warm(level, camera, scene), signal: stopped, isCrowded: () => bringing !== null || dresser.isBusy, device });
   const quality = { reset: pace.reset, measure(ms, now) { if (!tending) pace.measure(ms, now); } }; // 털이 늘어난 다음에 잰다
 
   /** 지금 단계와 화면에서의 크기에 견줘 털이 모자란 강아지가 있으면 한 마리만 더 심는다 */
@@ -142,6 +144,9 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
         continue;
       }
       if (!friend) return;
+      friend.dog.group.visible = false; // 옷을 입는 동안
+      await dresser.greet(friend);
+      if (stopped.aborted) return friend.dispose();
       if (!isWanted(friend)) {
         friend.dispose();
         continue;
@@ -150,6 +155,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
       friend.dog.skipBack(true);
       friend.dog.setLevel(Math.min(dog.level, LEVELS.findLastIndex(({ light }) => light)));
       friends.push(friend);
+      dresser.check(() => friends); // 옷을 입는 사이에 갈아입었을 수 있다
       const step = steps.get(next.id), { at } = friend.motion;
       if (step) {
         Object.assign(at, { x: step.x, z: step.z, yaw: step.yaw });
@@ -173,10 +179,11 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
       camera.updateProjectionMatrix();
     },
     quality,
-    /** 함께 있을 친구들 [{ id, url, weightKg, isShy }] */
+    /** 함께 있을 친구들 [{ id, url, weightKg, isShy, outfit }]. outfit은 갈아입었을 때만 새 객체를 넘긴다 */
     setFriends(next) {
       wanted = [...next];
       bringing ??= gather().finally(() => { bringing = null; });
+      dresser.check(() => friends);
     },
     /** 지금 날씨 { sky, strength, isDay }. 모르면 null */
     setWeather: weather.set,
@@ -260,7 +267,7 @@ export function createParty({ renderer, scene, camera, element, dog, play, land,
   /** 강아지마다 머리 위가 화면의 어디인지. x, y는 화면의 왼쪽 위에서 잰 비율(0~1), 내 강아지는 id가 null이다 */
   function places() {
     return all().map((one) => {
-      topOf(one.motion, point);
+      topOf(one.motion, point, one.dog.headwear.rise);
       const far = -point.applyMatrix4(camera.matrixWorldInverse).z;
       point.applyMatrix4(camera.projectionMatrix);
       return { id: one.info?.id ?? null, x: point.x / 2 + 0.5, y: 0.5 - point.y / 2, far, isBehind: far <= 0 };

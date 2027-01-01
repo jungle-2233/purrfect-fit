@@ -34,7 +34,9 @@ test("연결되기 전에는 보내지 않고, 연결되면 보낸다", () => {
   assert.equal(sockets[0].url, "ws://test/api/walks/walk/live");
   sockets[0].hear(HELLO);
   assert.equal(live.say("안녕"), true);
-  assert.deepEqual(sockets[0].sent, [{ type: "say", text: "안녕" }]);
+  const outfit = { productId: "p", color: null, sizeLabel: "M" };
+  assert.equal(live.wear(outfit), true);
+  assert.deepEqual(sockets[0].sent, [{ type: "say", text: "안녕" }, { type: "wear", outfit }]);
   assert.deepEqual(seen, ["online"]);
 });
 

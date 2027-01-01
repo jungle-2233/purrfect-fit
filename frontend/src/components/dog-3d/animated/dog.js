@@ -235,13 +235,13 @@ export const mostStrands = (level, isSmall = false) => LEVELS[level].strands * (
 export const breathe = () => new Promise(done => setTimeout(done));
 
 /**
- * @param dresses 옷을 입힐 강아지인지. 아니면 옷 만드는 일꾼을 부르지 않는다
+ * @param dresses 옷을 갈아입어 볼 강아지인지. 아니면 옷 만드는 일꾼을 입힐 때만 부른다
  * @param isFriend 여러 마리가 함께 나오는 화면의 다른 강아지인지
  */
 export async function loadDog(renderer, base, signal, level = 0, dresses = true, isFriend = false) {
   if (dresses) callAhead(1 + helpersFor(window.matchMedia('(pointer: coarse)').matches));
   const { meta, a } = await readDog(base, signal), NB = meta.bones.length, K = meta.K, group = new THREE.Group(), breed = breedOf(meta), native = !meta.breed || meta.breed.native === true, motion = motionOf({ meta, a }, breed), sun = new THREE.Vector3(...meta.sun);
-  if (isFriend) { await breathe(); lineUp(a); }   // 옷 만드는 일꾼은 파일의 차례대로 털을 세므로, 옷을 입지 않는 강아지만 바꾼다
+  if (isFriend) { await breathe(); lineUp(a); }   // 미리 만들어 둔 옷(clothes/shelf.js)은 파일의 차례대로 털을 세므로, 옷을 갈아입어 보는 강아지는 바꾸지 않는다
   if (!dresses) await breathe();
   // 강아지마다 다른 값은 여기에 넣지 않는다. 넣으면 셰이더를 강아지마다 새로 만들어서, 들판에 친구가 올 때마다 화면이 멈춘다
   const defines = { NB3: NB * 3, K, EAR_L: motion.names.indexOf('earL'), EAR_R: motion.names.indexOf('earR'), TAIL: motion.names.indexOf('tail0'), HEAD: motion.names.indexOf('head'), NECK: motion.names.indexOf('neck2'), NAPE: motion.names.indexOf('neck1'), JAW: motion.names.indexOf('jaw'), FORE_L: motion.names.indexOf('foreL'), FORE_R: motion.names.indexOf('foreR'), SHIN_L: motion.names.indexOf('shinL'), SHIN_R: motion.names.indexOf('shinR') }, G = THREE.GLSL3;
@@ -273,7 +273,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
     [['aRoot', 'root', true], ['aCol', 'col', true], ['aBone', 'bone', false], ['aWgt', 'wgt', true], ['aNor', 'nor', true]].forEach(([n, k, norm]) => fg.setAttribute(n, new THREE.InstancedBufferAttribute(k === 'bone' ? fur.bone : fur[k], 4, norm)));
     const h = Math.ceil(fur.n * K / TW), px = new Uint32Array(TW * h); px.set(fur.pts); const t = new THREE.DataTexture(px, TW, h, THREE.RedIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'R32UI'; t.needsUpdate = true; if (!keep) U.uPts.value?.dispose(); U.uPts.value = t; wardrobe.refur(dresses);
   };
-  const wardrobe = createWardrobe({ dog: { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur }, U, fur: fg, skin: sg, group, caster, mat, pose: { nod: motion.nod, earGather: motion.earGather, mouth: breed.mouth }, redraw: () => dog.onRedraw() });
+  const wardrobe = createWardrobe({ dog: { meta, reach: breed.reach, skin: { pos: a.sPos, nor: a.sNor, bone: a.sBone, wgt: a.sWgt }, fur }, U, fur: fg, skin: sg, group, caster, mat, pose: { nod: motion.nod, earGather: motion.earGather, mouth: breed.mouth }, isGuest: !dresses, redraw: () => dog.onRedraw() });
   attach();
 
   // 코·눈·눈꺼풀은 머리에, 혀는 턱에
@@ -296,7 +296,9 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   async function wear(outfit) {
     const now = ++turn, mine = outfit?.item.headwear ? headwear : outfit?.item.footwear ? footwear : wardrobe;
     if (!await mine.wear(outfit) || now !== turn) return false;   // 그사이 다른 상품을 골랐으면 그것을 벗기지 않는다
-    return (await Promise.all([headwear, footwear, wardrobe].filter(one => one !== mine).map(one => one.wear(null)))).every(Boolean);
+    const isDone = (await Promise.all([headwear, footwear, wardrobe].filter(one => one !== mine).map(one => one.wear(null)))).every(Boolean);
+    if (rough) dressRough();
+    return isDone;
   }
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
@@ -306,7 +308,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
     cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.far = 1.9 * Math.max(1, big); cam.position.set(motion.at.x, mid, motion.at.z).addScaledVector(sun, Math.max(1, big)); cam.lookAt(motion.at.x, mid, motion.at.z); ground.position.set(motion.at.x, 0, motion.at.z); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     U.uSunMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); ground.scale.setScalar(big);
-    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; if (dresses) wardrobe.setFit(f); headwear.setFit(f); footwear.setFit(f); fitMap.setFit(f); feel.fit(at, f.scale, U.uFurLong.value); salon.setFit(f); return f;
+    const paw = name => at(meta.bones.find(b => b.name === name).at)[2]; dog.feetZ = (paw('fpawL') + paw('hpawL')) / 2 + 0.009 * f.scale; dog.length = at([0, 0.3, 0.305])[2] - at([0, 0.32, -0.255])[2]; wardrobe.setFit(f); headwear.setFit(f); footwear.setFit(f); fitMap.setFit(f); feel.fit(at, f.scale, U.uFurLong.value); salon.setFit(f); return f;
   }
   const salon = createSalon({ meta, reach: breed.reach, a, fur, eye: rest[1], nose: rest[0], motion }, { U, hair: fg, skin: sg, put: attach, redraw: () => dog.onRedraw() });
   // 특징 값(DogLook)에 맞춰 귀, 털, 비율을 바꾼다. null이면 기본 강아지
@@ -318,6 +320,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   const fitMap = createFitMap(U);   // 끼고 남는 부위 표시
   let small = false; const pointsOf = n => small && LEVELS[n].points === FEW ? SPARE : LEVELS[n].points, mostOf = n => Math.min(mostStrands(n, small), fur.n, most);
   let shown = 0, wanted = 0, most = Infinity; const THIN = LEVELS[1].strands / LEVELS.at(-1).strands;   // 이보다 성기면 틈으로 보이는 털뿌리의 그늘을 다 걷는다. 안 걷으면 흰 털이 회색으로 보인다
+  const dressRough = () => { for (const name of ['aUnder', 'aPress']) rough.setAttribute(name, sg.getAttribute(name)); };   // 성긴 살도 옷에 덮인 자리를 숨긴다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
     group, motion, breed, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
@@ -350,7 +353,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
     setDisc(radius, x = 0, z = 0) { U.uDisc.value.set(x, z + dog.feetZ, radius); },
     /** 카메라의 반대쪽에 난 털을 건너뛴다. 여러 마리를 그릴 때 쓴다. */
     skipBack(on) { U.uFacing.value = on ? -0.35 : -1; },
-    /** 화면에서 작게 보이는지. 작으면 느린 기기에서 털 한 올의 점을 줄이고, 옷을 입지 않는 강아지는 살도 성기게 그린다. */
+    /** 화면에서 작게 보이는지. 작으면 느린 기기에서 털 한 올의 점을 줄이고, 친구 강아지는 살도 성기게 그린다. */
     setSmall(isSmall) {
       if (isSmall === small) return;
       const old = pointsOf(level); small = isSmall; if (pointsOf(level) !== old) { fg.dispose(); strip(pointsOf(level)); } wanted = mostOf(level);
