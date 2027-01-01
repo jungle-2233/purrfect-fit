@@ -385,7 +385,7 @@ read -rs DEMO_VET_PASSWORD && export DEMO_VET_PASSWORD
 sudo --preserve-env=DEMO_VET_PASSWORD docker exec -e DEMO_VET_PASSWORD purrfect-fit-server-backend-1 python -m app.consults.seed
 ```
 
-AI 건강 상담이 읽을 근거 자료를 넣고, 담당자가 원문과 비교한 번호만 검토 표시를 합니다. 검토 표시가 없으면 AI가 쓰지 않습니다. 요약이 바뀌면 `load`가 검토 표시를 지우므로 다시 검토합니다.
+AI 건강 상담에서 보여 줄 근거 자료를 넣고, 담당자가 원문과 비교한 번호만 검토 표시를 합니다. 검토 표시가 없으면 화면에 나오지 않습니다. 요약이 바뀌면 `load`가 검토 표시를 지우므로 다시 검토합니다.
 
 ```bash
 sudo docker exec purrfect-fit-server-backend-1 python -m app.consults.sources load
