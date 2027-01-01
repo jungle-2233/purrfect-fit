@@ -15,7 +15,11 @@ from app.recommendations.io.search_result import publish_search_guidance
 from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
 from app.recommendations.policies.search_conditions.items import search_target
-from app.recommendations.policies.search_conditions.scope import SearchRequest, TurnContext
+from app.recommendations.policies.search_conditions.scope import (
+    SearchArgumentError,
+    SearchRequest,
+    TurnContext,
+)
 from app.recommendations.turn_state import ItemSearch, ShoppingTurn
 
 
@@ -46,12 +50,17 @@ class ShoppingTools:
         turn = ctx.deps
         if turn.awaiting_change_validation:
             return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}
-        key, search = search_target(turn, request)
+        try:
+            key, search = search_target(turn, request)
+        except SearchArgumentError as error:
+            return {"searched": False, "error": str(error)}
         turn.detail_ids.clear()
         observation = await self.search_one(turn, search, request)
         if key:
             turn.items[key] = search
             turn.search.answer = search.answer  # 상세 조회 대상은 직전 조회 기준이다.
+        else:
+            turn.search = search
         if "available_ids" in observation:
             if key and not turn.stock:
                 publish_search_guidance(turn)

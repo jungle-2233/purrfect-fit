@@ -220,8 +220,10 @@ def remember_item_search(
     if turn.recovering_answer and not (answer.asked_measurement or answer.initial_measurement_ids):
         return None
 
-    if turn.items:
-        previous_scope = journey.searches.get(item.saved_key) if item.saved_key else None
+    if not item.saved_key:
+        previous_scope = None
+    elif turn.items:
+        previous_scope = journey.searches.get(item.saved_key)
         if previous_scope:
             journey.active_key = item.saved_key
     else:

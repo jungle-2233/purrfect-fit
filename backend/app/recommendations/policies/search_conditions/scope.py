@@ -80,7 +80,7 @@ class UserRequirements(BaseModel):
 
 class SearchRequest(UserRequirements):
     target: str | None = Field(
-        default=None, description="조회할 품목의 식별자. 품목명이나 검색어는 넣지 않는다.",
+        default=None, description="기존 품목은 표의 키를 재시도에도 유지한다. 새 독립 품목은 new.",
     )
     keywords: str | None = Field(
         default=None, max_length=MAX_QUERY_LENGTH,
@@ -296,6 +296,7 @@ def exploration_scope(
 
 def prepare_search(
     context: TurnContext, request: SearchRequest, previous: SearchState,
+    *, candidate_categories: set[str] | None = None,
 ) -> SearchState:
     """인자 오류는 모델에 돌려보내고, 실제 조건 충돌은 직전 범위를 보존해 안내한다."""
     def blocked(reason: str) -> SearchState:
@@ -377,12 +378,24 @@ def prepare_search(
     if reason := _apply_conditions(scope, conditions, limits):
         return blocked(reason)
     excluded = {tag for tag, wanted in scope.traits.items() if not wanted}
-    if excluded and not scope.category_code:
+    if excluded:
         matching = [category for category, traits in TRAITS_BY_CATEGORY.items()
                     if excluded <= traits.keys()]
-        if len(matching) != 1:
+        # 명시한 상품군이 우선이다. 혼합 후보는 호환되는 상품군으로 좁힐 수 있다.
+        categories = {scope.category_code} if scope.category_code else (
+            candidate_categories if inherited else None
+        )
+        if categories and categories.isdisjoint(matching):
+            raise SearchArgumentError(
+                "이 품목에는 해당 제외 태그를 적용할 수 없어요. 다른 상품군으로 바꾸지 말고 "
+                "확인할 수 없는 필수 조건은 other로 전달하세요."
+            )
+        if categories == set() and not (query or request.query.strip()):
+            raise SearchArgumentError("후보가 없는 품목은 target을 유지하고 품목명도 보내세요.")
+        if not scope.category_code and len(matching) != 1:
             return blocked("제외 조건을 적용할 상품 종류를 알려 주세요.")
-        scope.category_code = matching[0]
+        if not scope.category_code:
+            scope.category_code = matching[0]
     scope.excluded_ingredients = limits.copy() if scope.category_filter in EDIBLE else []
     if not (
         scope.category_code or query or inherited or scope.traits or request.query.strip()

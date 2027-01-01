@@ -595,6 +595,202 @@ def test_independent_inferred_items_keep_their_own_conditions(db, dog, monkeypat
     asyncio.run(run())
 
 
+@pytest.fixture
+def item_chat(db, dog, monkeypatch):
+    from app.recommendations import agent
+    from app.recommendations.io import chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    session_id = None
+    events = []
+
+    async def send(message, *searches, selections=None):
+        nonlocal session_id
+        calls = list(searches)
+        events.clear()
+
+        def respond(messages, info):
+            if calls:
+                return ModelResponse(parts=[ToolCallPart("search_products", args)
+                                            for args in calls.pop(0)])
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "reply", "headline": "조건을 확인했어요.",
+            })])
+
+        result = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+            pet_id=dog.id, session_id=session_id, message=message, selections=selections,
+        ), model=FunctionModel(respond), on_progress=events.append)
+        session_id = result.session_id
+        assert not calls
+        restored = await agent.read_chat_session(dog.user_id, dog.id, session_id)
+        assert restored.table == result.table
+        assert restored.active_conditions == result.active_conditions
+        return result
+
+    async def cleanup():
+        async with chat_store._open_store(write=True) as store:
+            await store.delete(str(session_id), scope=f"{dog.user_id}:{dog.id}")
+
+    yield send, events
+    if session_id:
+        asyncio.run(cleanup())
+
+
+def test_untargeted_exploration_does_not_inherit_or_replace_an_independent_item(db, item_chat):
+    send, events = item_chat
+    bowl = product_option(db, "물그릇", category="living", price=9000).product_id
+    mat = product_option(db, "쿨링 매트", category="living", price=20000).product_id
+    budget = dict(kind="budget", value="10000", priority="required", negated=False)
+
+    async def replay():
+        first = await send("담요랑 만 원 이하 물그릇", [
+            {"target": "new", "query": "담요"},
+            {"target": "new", "query": "물그릇", "conditions": [budget]},
+        ])
+        blanket, bowl_row = first.table
+        result = await send("더워 보여", [{"query": "매트", "preferred_category": "living"}],
+                            [{"query": "쿨링"}], selections={bowl_row.key: [bowl]})
+        assert result.table[:2] == [blanket, bowl_row.model_copy(update={"selected_ids": [bowl]})]
+        assert len(result.table) == 3
+        assert [c.product_id for c in result.table[2].cards] == [mat]
+        assert not any("10,000" in label for label in result.active_conditions)
+        previews = [e["table"] for e in events if e["kind"] == "tablePreview"]
+        assert len(previews) == 2
+        assert all([r["key"] for r in rows] == [r.key for r in result.table] for rows in previews)
+
+    asyncio.run(replay())
+
+
+def test_budget_without_item_does_not_change_the_last_of_multiple_rows(db, item_chat):
+    send, events = item_chat
+    product_option(db, "물그릇", category="living")
+    budget = dict(kind="budget", value="10000", priority="required", negated=False)
+
+    async def replay():
+        first = await send("담요와 물그릇", [{"target": "new", "keywords": name}
+                                        for name in ("담요", "물그릇")])
+        result = await send("만 원 이하로", [{"conditions": [budget]}])
+        assert result.table == first.table
+        assert result.active_conditions == first.active_conditions
+        assert not any(e["kind"] == "tablePreview" for e in events)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("correct_target", [False, True])
+def test_missing_target_after_rejected_budget_never_replaces_another_item(
+    db, dog, item_chat, correct_target,
+):
+    from app.recommendations.io import chat_store
+
+    bowl = product_option(db, "물그릇", category="living").product_id
+    send, events = item_chat
+    budget = dict(kind="budget", value="30000", priority="required", negated=False)
+
+    async def replay():
+        first = await send("눈밭에서 오래 놀 거야.",
+                           [{"target": "new", "query": name} for name in ("방한복", "물그릇")])
+        coat, other = first.table
+        assert not coat.cards and other.cards[0].product_id == bowl
+        result = await send(
+            "옷만 3만 원 이하로 다시 찾아줘.",
+            [{"target": coat.key, "conditions": [budget]}],
+            [{"keywords": "방한복", "conditions": [budget]}],
+            [{"target": coat.key, "query": "겨울옷", "conditions": [budget]}
+             if correct_target else {"keywords": "겨울옷", "conditions": [budget]}],
+            selections={other.key: [bowl]},
+        )
+        rows = {row.key: row for row in result.table}
+        assert set(rows) == {coat.key, other.key}
+        assert rows[other.key].label == other.label
+        assert rows[other.key].cards == other.cards
+        assert rows[other.key].selected_ids == [bowl]
+        assert rows[coat.key].label == coat.label and not rows[coat.key].cards
+        assert sum(e["kind"] == "tablePreview" for e in events) == int(correct_target)
+        saved = await chat_store.load_chat(dog.user_id, dog.id, first.session_id)
+        scopes = saved.metadata["table"]["searches"]
+        assert scopes[other.key]["budget"] is None
+        assert scopes[coat.key]["budget"] == (30000 if correct_target else None)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize(("initial", "retry", "trait"), [
+    ({"query": "장난감", "preferred_category": "toy"}, {}, "rustling"),
+    ({"query": "장난감"}, {"query": "장난감"}, "rustling"),
+    ({"category": "toy"}, {}, "thickness_thick"),
+])
+def test_incompatible_exclusion_keeps_saved_item_and_selection(
+    db, item_chat, initial, retry, trait,
+):
+    toy = product_option(db, "장난감", category="toy").product_id
+    product_option(db, "패딩", category="clothes", chest=42)
+    send, events = item_chat
+
+    async def replay():
+        first = await send("혼자 놀 장난감을 찾아줘.", [{"target": "new", **initial}])
+        row, = first.table
+        assert [c.product_id for c in row.cards] == [toy]
+        result = await send("이 소재는 안 돼.", [{"target": row.key, **retry, "conditions": [
+            dict(kind="product_tag", value=trait, priority="required", negated=True),
+        ]}], selections={row.key: [toy]})
+        assert not any(e["kind"] in {"catalogChecked", "tablePreview"} for e in events)
+        assert result.active_conditions == first.active_conditions
+        assert result.table == [row.model_copy(update={"selected_ids": [toy]})]
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("initial_query", ["방한복", "겨울", "패딩"])
+def test_clothing_exclusion_can_narrow_empty_mixed_or_clothing_rows(db, item_chat, initial_query):
+    send, events = item_chat
+    product_option(db, "겨울 담요", category="living")
+    coat = product_option(db, "겨울 패딩", category="clothes", chest=42,
+                          tags=["thickness_thin"]).product_id
+
+    async def replay():
+        first = await send("겨울에 쓸 거야.", [{"target": "new", "query": initial_query}])
+        row, = first.table
+        assert len(row.cards) == {"방한복": 0, "겨울": 2, "패딩": 1}[initial_query]
+        result = await send("패딩 중 두꺼운 건 빼줘.", [{
+            "target": row.key, "query": "패딩", "conditions": [
+                dict(kind="product_tag", value="thickness_thick",
+                     priority="required", negated=True),
+            ],
+        }])
+        assert any(e["kind"] == "catalogChecked" for e in events)
+        narrowed, = result.table
+        assert narrowed.key == row.key
+        assert [c.product_id for c in narrowed.cards] == [coat]
+        assert "두꺼운 옷 제외" in result.active_conditions
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("with_candidate", [True, False])
+def test_implicit_single_item_exclusion_cannot_switch_to_all_clothes(
+    db, item_chat, with_candidate,
+):
+    send, events = item_chat
+    if with_candidate:
+        product_option(db, "장난감", category="toy")
+    product_option(db, "패딩", category="clothes", chest=42, tags=["thickness_thin"])
+
+    async def replay():
+        first = await send("혼자 놀 거 찾아줘.", [{"target": "new", "query": "장난감"}])
+        row, = first.table
+        assert bool(row.cards) == with_candidate
+        result = await send("두꺼운 건 제외해 줘.", [{"conditions": [
+            dict(kind="product_tag", value="thickness_thick", priority="required", negated=True),
+        ]}])
+        assert result.table == first.table
+        assert result.active_conditions == first.active_conditions
+        assert not any(e["kind"] == "tablePreview" for e in events)
+
+    asyncio.run(replay())
+
+
 def test_saved_item_retry_identifies_which_argument_to_correct():
     from types import SimpleNamespace
 

@@ -370,6 +370,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
         )
         state = prepare_search(
             turn.context, request.model_copy(update={"conditions": conditions}), previous,
+            candidate_categories=turn.saved_categories.get(search.saved_key),
         )
         scope = state.scope
         if scope and not state.unresolved_constraint:
@@ -542,6 +543,8 @@ async def run_shopping_turn(
         stock=stock, session_id=chat.session_id,
         saved_scopes={row.key: journey.searches[row.key] for row in table
                       if row.key in journey.searches},
+        saved_categories={row.key: {card.category for card in row.cards} for row in table
+                          if row.key in journey.searches},
         asked_measurement=asked_measurement,
         on_progress=on_progress,
         publish_table=(lambda current: publish_table_preview(current, journey, table))
@@ -549,6 +552,7 @@ async def run_shopping_turn(
         preview=payload.preview,
         known_changes=known.changes,
     )
+    turn.search.saved_key = journey.active_key
     prior_question = stock.current_question() if stock else None
     output, conversation = await _run_shopper(chat, turn, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
