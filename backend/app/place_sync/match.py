@@ -205,7 +205,7 @@ def compare(places, current, previous):
         key, state = index.links.get(identity, (None, None))
         if row is None:
             result = {"sourceKey": key, "action": "missing_review", "candidates": [], "changes": {}}
-            delta = "missing"
+            delta = "missing" if before is not None else "not_observed"
         else:
             result = classify(index, row, before)
             if before is None:

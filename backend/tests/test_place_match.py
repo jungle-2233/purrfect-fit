@@ -103,6 +103,14 @@ def test_missing_is_not_closed_and_new_is_not_matched():
     assert result["placeCounts"] == {"review": 1}
 
 
+def test_old_link_absent_from_both_snapshots_is_not_a_new_loss():
+    link = license_row(managementNo="old", matchStatus="matched")
+    data = snapshot(license_row())
+    result = compare([place(licenses=[link])], data, data)
+    assert result["deltaCounts"] == {"unchanged": 3, "not_observed": 1}
+    assert result["placeCounts"] == {"review": 1}
+
+
 def test_boarding_closure_does_not_close_hospital():
     hospital = place(categories=["hospital"])
     result = classify(PlaceIndex([hospital]), license_row("boarding", status="closed"), None)
