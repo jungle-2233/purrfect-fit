@@ -169,7 +169,11 @@ def _lids(B, around=72):
         tx, ty = -a * np.sin(t) + s * B.APEX * B.EYE_R * np.sin(2 * t), b * np.cos(t)
         away = nrm(ty[:, None] * side - tx[:, None] * up)
         edges.append([q - out * 0.0005, q + out * 0.0004])
-        for wide, high in ((0.0004, 0.0003), (0.0008, 0.0003), (0.0013, -0.0005)):
+        for wide, high in (
+            (0.0004, 0.0003),
+            (0.0008 + 0.8 * B.EYE_RIM, 0.0003),
+            (0.0013 + B.EYE_RIM, -0.0005),
+        ):
             lifted.append(q + away * wide + out * 0.0012)
             highs.append(np.full(around, high))
     p, high = np.concatenate(lifted), np.concatenate(highs)

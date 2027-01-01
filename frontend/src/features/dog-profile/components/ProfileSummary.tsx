@@ -2,6 +2,7 @@ import Image from "next/image";
 import { FRONT_PHOTO_ID } from "@/components/pet-photos/PetPhotoSlot";
 import { breedName } from "@/entities/pet/breeds";
 import { imageUrlOf } from "@/entities/pet/images";
+import { genderOptions, neuterStatusOptions } from "../basicInfoOptions";
 import { focusField } from "../focusField";
 import { missingInfo } from "../profileForm";
 import type { DogProfileForm } from "../types";
@@ -32,6 +33,11 @@ export function ProfileSummary({ form }: { form: DogProfileForm }) {
           <h2 className="text-[28px] leading-9 font-black wrap-anywhere">{name}</h2>
           <p className="mt-0.5 text-[15px] text-(--sub)">
             {`${breedName(form.breed || null) ?? "견종 모름"} · ${ageText(form) || "나이 모름"}`}
+          </p>
+          <p className="mt-0.5 text-[15px] text-(--sub)">
+            성별 {genderOptions.find(({ value }) => value === form.gender)?.label ?? "모름"}
+            {" · 중성화 "}
+            {neuterStatusOptions.find(({ value }) => value === form.neuterStatus)?.label ?? "모름"}
           </p>
         </div>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">

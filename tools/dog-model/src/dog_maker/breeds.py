@@ -102,6 +102,7 @@ class Breed:
     IRIS = (0.016, 0.007, 0.004)
     APEX = 0.0
     SOCKET = 0.0
+    EYE_RIM = 0.0  # 눈꺼풀 둘레에 털이 없이 드러난 검은 테의 폭(m)
     LID = (
         0.0016,
         0.006,
@@ -249,8 +250,8 @@ class Breed:
             k,
             V(0.018, 0.014, 0.014),
             step(
-                B.EYE_R + (0.0003 if B.SOCKET else 0.0042),
-                B.EYE_R + (-0.0005 if B.SOCKET else 0.0014),
+                B.EYE_R + B.EYE_RIM + (0.0003 if B.SOCKET else 0.0042),
+                B.EYE_R + B.EYE_RIM + (-0.0005 if B.SOCKET else 0.0014),
                 c.de,
             ),
         )

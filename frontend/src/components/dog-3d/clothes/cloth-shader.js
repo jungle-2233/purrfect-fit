@@ -1,5 +1,6 @@
 // 옷을 그리는 셰이더. 뼈와 빛 계산은 animated/dog.js의 것을 함께 쓴다.
 import * as THREE from "three";
+import { SWING_GLSL, swingUniforms } from "./swing.js";
 
 export const clothUniforms = () => ({
   uCloth: { value: null },
@@ -9,6 +10,7 @@ export const clothUniforms = () => ({
   uGrain: { value: new THREE.Vector4() }, // 무늬 그림의 가로·세로가 결 그림 몇 장인지, 도드라지는 정도, 골이 어두운 정도
   uTrim: { value: new THREE.Vector4() }, // 시보리의 같은 값
   uMoves: { value: null }, // 자세마다 옷감을 더 옮길 거리(moves.js)
+  ...swingUniforms(),
   uLick: { value: 0 }, // 핥으려고 숙인 정도(0~1)
   uWalk: { value: 0 }, // 걷는 정도(0~1)
   uAhead: { value: new THREE.Vector4(0, 0, 0, 0) }, // 다리(앞 왼쪽·오른쪽, 뒤 왼쪽·오른쪽)를 앞으로 뻗은 때의 모양을 섞는 몫(stride.js)
@@ -23,6 +25,7 @@ export const clothUniforms = () => ({
 // 옷감의 점 id를 지금 자세로 옮긴다. rest·nor = 서 있을 때의 자리와 겉을 보는 방향, late = 몸보다 늦게 따라오는 정도. stitches.js도 같이 쓴다
 export const POSED = /* glsl */ `
 uniform highp sampler2D uMoves;
+${SWING_GLSL}
 vec4 moved(int id, int k) { int n = id * 8 + k, wide = textureSize(uMoves, 0).x; return texelFetch(uMoves, ivec2(n % wide, n / wide), 0); }
 void posed(int id, vec3 rest, vec3 nor, vec3 bone, vec2 wgt, float breath, float late, out vec3 p, out vec3 face) {
   // 자세의 정도만큼 옷감을 옮긴다
@@ -31,7 +34,7 @@ void posed(int id, vec3 rest, vec3 nor, vec3 bone, vec2 wgt, float breath, float
     rest += a.xyz * uLick + moved(id, 2).xyz * k.x + moved(id, 4).xyz * k.y + moved(id, 6).xyz * k.z; nor += b.xyz * uLick + moved(id, 3).xyz * k.x + moved(id, 5).xyz * k.y + moved(id, 7).xyz * k.z;
   }
   vec3 w = vec3(wgt, max(0., 1. - wgt.x - wgt.y)); mat3x4 A = NOW(bone, w); vec4 h = vec4(puff(rest, rest, breath), 1.);
-  p = h * A; if (late > 0.) p = mix(p, h * LATE(bone, w), late); face = vec4(nor, 0.) * A; if (uHeld > 0.) { face = normalize(face) + dent(p); p = sunk(p); } p.y = max(p.y, .002);
+  p = h * A; if (late > 0.) p = mix(p, h * LATE(bone, w), late); face = vec4(nor, 0.) * A; if (uSwings > 0.) swung(id, rest, nor, A, p, face); if (uHeld > 0.) { face = normalize(face) + dent(p); p = sunk(p); } p.y = max(p.y, .002);
 }`;
 // 끼거나 남는 부위의 옷감 색을 바꾼다. 옷감의 밝고 어두운 결은 남긴다. vR = 서 있을 때의 자리. fur.js도 같이 쓴다
 export const MARKED = /* glsl */ `

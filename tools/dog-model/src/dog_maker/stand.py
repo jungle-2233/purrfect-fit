@@ -5,6 +5,7 @@ frontend/src/components/dog-3d/animated/fit.js의 fitDog, fitPos와 같은 식�
 
 import numpy as np
 
+from . import fast
 from .shape import step
 from .views import CENTER, SPAN, splat
 
@@ -15,15 +16,25 @@ STEEP = 0.60  # 몸통이 몸길이의 이 배보다 두꺼우면 비스듬히 �
 def standing(b, p):
     """b(Bin)의 기본 자세에 있는 점 p가 화면에 서 있을 때의 자리"""
     breed = b.h["breed"]
-    cm, ratio, rise = breed["cm"], breed["ratios"], breed["rise"]
+    return stand(p, breed["cm"], breed["ratios"], breed["rise"])
+
+
+def stand(p, cm, ratio, rise):
+    """기본 자세에 있는 점 p가 화면에 서 있을 때의 자리. cm: 치수, ratio: 다리와 머리의 비율, rise: 머리가 옮겨 가는 거리"""
     back, chest = cm["backCm"] / BACK, cm["chestCm"] / CHEST
     size = np.sqrt(back * chest)
     girth = np.clip(chest / size, 0.72, 1.45)
     neck = np.clip(cm["neckCm"] / size / NECK - 0.175 * (girth - 1), 0.65, 1.5)
     stretch = np.clip(back / size - 1, -0.28, 0.5) * BACK / 100
+    return _settle(p, girth - 1, neck - 1, stretch, ratio["legs"] - 1, ratio["head"] - 1, *rise)
+
+
+@fast.instead(fast.settle)
+def _settle(p, g, n, stretch, legs, big, back, up):
+    """점 p를 옮긴다. g, n, legs, big: 가슴, 목, 다리, 머리가 기본보다 굵거나 긴 비율, stretch: 늘어난 몸길이(m), back, up: 머리가 옮겨 가는 거리(m)"""
     p = np.asarray(p, float)
     x, y, z = p[:, 0], p[:, 2], -p[:, 1]
-    g, ax = girth - 1, np.abs(x)
+    ax = np.abs(x)
     head = step(0.18, 0.21, z + (y - 0.25) * 0.5)
     leg = 1 - step(0.12, 0.17, y)
     trunk = (1 - step(0.295, 0.325, y)) * (1 - head)
@@ -34,13 +45,13 @@ def standing(b, p):
     dy, dz = y - 0.245, z - 0.115
     t = (dy * 0.7754 + dz * 0.6314) / 0.09027
     v = dz * 0.7754 - dy * 0.6314 - 0.004
-    w = step(0.3, 0.72, t) * (1 - step(0.9, 1.25, t)) * (1 - step(0.046, 0.056, ax)) * (neck - 1)
+    w = step(0.3, 0.72, t) * (1 - step(0.9, 1.25, t)) * (1 - step(0.046, 0.056, ax)) * n
     X, Y, Z = X + w * x, Y - w * v * 0.6314, Z + w * v * 0.7754
-    Y = Y + (ratio["legs"] - 1) * 0.125 * step(0.005, 0.16, y)
+    Y = Y + legs * 0.125 * step(0.005, 0.16, y)
     ear = step(0.046, 0.056, ax) * step(0.262, 0.285, y) * step(0.142, 0.155, z)
-    up = np.maximum(step(0.25, 1, t), ear)
-    Y, Z = Y + up * rise[0], Z + up * rise[1]
-    h = np.maximum(step(0.85, 1.2, t), ear) * (ratio["head"] - 1)
+    high = np.maximum(step(0.25, 1, t), ear)
+    Y, Z = Y + high * back, Z + high * up
+    h = np.maximum(step(0.85, 1.2, t), ear) * big
     return np.stack([X + h * x, -(Z + h * (z - 0.165)), Y + h * (y - 0.315)], 1)
 
 

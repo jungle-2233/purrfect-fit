@@ -196,6 +196,21 @@ NOT_MERLE = ["a white dog", "a black and white dog", "a brown and white dog", "a
 NOT_MERLE += ["a white dog with colored patches", "a tricolor dog", "a gray dog"]
 CURLY = ["a dog with tight curly fur", "a dog with curly woolly fur"]
 BRUSHED = ["a dog with fluffy brushed straight fur", "a dog with a smooth powder puff haircut"]
+# 머리와 귀를 한 공으로 둥글게 깎았는지, 정수리는 납작하고 귀가 따로 늘어졌는지. 말티즈도 비숑처럼 깎으므로 품종 이름과 따로 묻는다
+BALL = [
+    "a bichon frise with a big round powder puff head",
+    "a dog groomed with a round fluffy ball shaped head",
+    "a teddy bear haircut, a dog whose ears blend into a round fluffy head",
+    "a dog with an afro",
+]
+HANGING = [
+    "a dog with a flat top of the head and long ears hanging down",
+    "a dog with short hair on top of its head and fluffy hanging ears",
+    "a maltese dog with a puppy cut and hanging ears",
+    "a shih tzu with a short haircut and hanging ears",
+    "a dog with long hair parted in the middle of its head",
+    "a dog with straight silky hair on its head",
+]
 # 색 이름마다의 보통 밝기(0~1). 어둡게 찍힌 사진을 얼마나 밝힐지 정할 때 쓴다. 0은 여러 색이 섞인 강아지
 SHADE = {
     "a white dog": 0.75,
@@ -287,6 +302,7 @@ def ready():
         *(tuple(t) for A in ASK.values() for t in A.values()),
         *eyes.KINDS.values(),
         *((t,) for t in WHT + SOL + ONE + TWO + CURLY + BRUSHED + MERLE + NOT_MERLE + list(SHADE)),
+        *((t,) for t in BALL + HANGING),
     ]
     models.each(models.see_texts, texts)
     model, processor = models._load("match")
@@ -459,6 +475,7 @@ def read(images):
     out["curly"] = mean(
         {n: versus(v, CURLY, BRUSHED) for n, v in V.items()}
     )  # 온몸이 한 색인지, 털이 곱슬인지
+    out["ball"] = mean({n: versus(v, BALL, HANGING) for n, v in H.items()}) if H else None
     names = {n: models.match_texts(v, {t: (t,) for t in SHADE}) for n, v in V.items()}
     out["shade"], out["one"], out["neutral"], out["black"] = shade(
         {t: mean({n: q[t] for n, q in names.items()}) for t in SHADE}

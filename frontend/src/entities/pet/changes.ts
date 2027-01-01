@@ -1,6 +1,9 @@
 import type { DogProfile, DogProfileInput, PetAllergy } from "./types";
 
-const PLAIN_FIELDS = ["name", "breed", "birthDate", "isBirthDateEstimated", "weightKg", "neckCm", "chestCm", "backCm"] as const;
+const PLAIN_FIELDS = [
+  "name", "breed", "birthDate", "isBirthDateEstimated", "gender", "neuterStatus",
+  "weightKg", "neckCm", "chestCm", "backCm",
+] as const;
 
 /** 이름이 달라도 코드가 같으면 같은 원료다. 새로 적은 원료와 사전에 없는 원료는 코드가 없어 이름으로 비교한다. */
 const hasIngredient = (allergies: PetAllergy[], { code, name }: PetAllergy) =>
@@ -33,7 +36,7 @@ export function eraseQuestion(next: DogProfileInput, saved: DogProfile | null, l
 /** 화면에서 고친 칸만 고른다. saved는 화면을 열 때의 값, latest는 저장하기 직전에 다시 읽은 값이다. */
 export function changesOf(next: DogProfileInput, saved: DogProfile, latest: DogProfile): Partial<DogProfileInput> {
   const changes: Partial<DogProfileInput> = Object.fromEntries(
-    PLAIN_FIELDS.filter((key) => next[key] !== saved[key]).map((key) => [key, next[key]]),
+    PLAIN_FIELDS.filter((key) => next[key] !== undefined && next[key] !== saved[key]).map((key) => [key, next[key]]),
   );
   if (isAllergyChanged(next, saved)) {
     changes.allergyStatus = next.allergyStatus;

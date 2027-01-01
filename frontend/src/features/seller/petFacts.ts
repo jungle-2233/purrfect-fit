@@ -8,8 +8,10 @@ const NEUTER = { neutered: "했어요", intact: "안 했어요", unknown: UNKNOW
 
 type Pet = Pick<
   SellerReservationDetail,
-  "breed" | "weightKg" | "gender" | "birthDate" | "isBirthDateEstimated" | "neuterStatus" | "allergyStatus" | "allergies"
->;
+  "breed" | "weightKg" | "birthDate" | "isBirthDateEstimated" | "allergyStatus" | "allergies"
+> &
+  // 건강 상담에는 성별과 중성화가 없다
+  Partial<Pick<SellerReservationDetail, "gender" | "neuterStatus">>;
 
 function ageText({ birthDate, isBirthDateEstimated }: Pet, today: string): string {
   if (!birthDate) return UNKNOWN;
@@ -29,8 +31,8 @@ export function petFacts(pet: Pet, today: string): { label: string; value: strin
     { label: "견종", value: breedName(pet.breed) ?? UNKNOWN },
     { label: "체중", value: pet.weightKg === null ? UNKNOWN : `${pet.weightKg}kg` },
     { label: "나이", value: ageText(pet, today) },
-    { label: "성별", value: GENDER[pet.gender] },
-    { label: "중성화", value: NEUTER[pet.neuterStatus] },
+    ...(pet.gender ? [{ label: "성별", value: GENDER[pet.gender] }] : []),
+    ...(pet.neuterStatus ? [{ label: "중성화", value: NEUTER[pet.neuterStatus] }] : []),
     { label: "알레르기", value: allergyText(pet) },
   ];
 }
