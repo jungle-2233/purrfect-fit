@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.auth.security import create_access_token
 from app.consults.answers import is_urgent
@@ -44,6 +44,7 @@ def new_user(db, name):
 @pytest.fixture
 def guardian(client, db):
     """client와 같은 회원"""
+    db.execute(delete(Consult))  # 내 DB에 있던 상담과 섞이지 않게 한다. 끝나면 되돌아간다
     mine = select(User).where(User.display_name == "테스트 보호자")
     return db.scalars(mine.order_by(User.created_at.desc())).first()
 

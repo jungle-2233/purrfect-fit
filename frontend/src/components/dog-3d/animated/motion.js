@@ -68,6 +68,7 @@ export class Motion {
     this.extra = null;                                                      // 놀 때 자세를 더하는 함수(play.js)
     this.panting = false; this.breathing = 0; this.holding = false;          // 헥헥거릴지, 그 정도, 입에 물건을 물었는지
     this.bow = 0; this.wantBow = false;                                      // 물건을 물려고 고개를 숙인 정도
+    this.dive = 0;                                                           // 음식을 먹으려고 고개를 숙인 정도(0~1). meal.js가 매 장면 정한다
     this.run = 0; this.wantRun = false; this.pace = 0; this.dash = 0; this.steer = 0; this.glide = this.glided = 1; this.sweep = this.push = 0; this.roams = false;                       // 달리는 정도, 나아가는 빠르기(m/s), 힘껏 달리는 정도, 도는 빠르기(라디안/초), 발을 내딛는 만큼 몸이 나아가는 정도, 들판에 나갔는지
     this.at = { x: 0, z: 0, yaw: 0 }; this.away = new THREE.Matrix4();       // 받침 가운데에서 옮겨 간 자리와 보는 방향
     this.own = new Float32Array(this.now.length); this.lids = 0; this.lift = 0; this.reachZ = 0;
@@ -77,7 +78,7 @@ export class Motion {
   resize(bones, scale, legs = 1, mouth = null) {
     this.scale = scale; this.legs = legs; this.first = true;
     for (const b of bones) { const at = this.rest[b.name] = V(...b.at), o = this.b[b.name]; o.position.copy(at); if (b.parent) o.position.sub(this.rest[b.parent]); }
-    if (mouth) this.reachFloor(V(...mouth));
+    if (mouth) { this.mouth = V(...mouth); this.reachFloor(this.mouth); }
   }
   // 바닥 핥기: 다리·목 길이가 달라져도 입이 바닥 가까이 오게 목을 굽히는 정도를 찾는다
   reachFloor(mouth) {
@@ -87,6 +88,12 @@ export class Motion {
     };
     const find = (key, a, b) => { for (let i = 0; i < 18; i++) { this[key] = (a + b) / 2; if (at() > goal) a = this[key]; else b = this[key]; } };
     this.dip = 0; find('bend', 0.6, 1.4); if (at() > goal + 0.001) find('dip', 0, 0.12);
+  }
+  /** 입이 바닥에서 height(m) 위에 오게 숙이는 정도(low, 0~1)와, 그때 입이 몸 가운데에서 앞으로 나간 거리(z) */
+  lowFor(height) {
+    const at = (l) => { for (const n of this.names) this.b[n].quaternion.identity(); this.lickPose(l); this.root.updateMatrixWorld(true); return _a.copy(this.mouth).sub(this.rest.head).applyMatrix4(this.b.head.matrixWorld); };
+    let a = 0, b = 1; for (let i = 0; i < 12; i++) { const l = (a + b) / 2; if (at(l).y > height) a = l; else b = l; }
+    return { low: b, z: at(b).z };
   }
   lickPose(l) {
     const B = this.b, R = this.rest, m = this.scale, d = D2R * l, turn = (n, x) => B[n].quaternion.setFromAxisAngle(X, x * d);
@@ -112,7 +119,7 @@ export class Motion {
     const to = (v, on, sec) => clamp(v + (on ? dt : -dt) / sec);
     this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25, this.roams ? STEP_EASE : 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25, 1.15);
     this.bow = to(this.bow, this.wantBow, 0.34); this.run = to(this.run, this.wantRun && this.action === 'walk', RUN_EASE);
-    const w = step(0, 1, this.walk), licking = step(0, 1, this.lick), l = this.low = Math.max(licking, step(0, 1, this.bow)), g = step(0, 1, this.run), t = this.time;   // low = 핥으려고 숙인 정도(0~1)
+    const w = step(0, 1, this.walk), licking = step(0, 1, this.lick), l = this.low = Math.max(licking, step(0, 1, this.bow), this.dive), g = step(0, 1, this.run), t = this.time;   // low = 핥으려고 숙인 정도(0~1)
     for (const n of this.names) B[n].quaternion.identity();
     const P = this.pose; P.reset(); P.legs = R.thighL.y / m / HIP; P.lids = blink(t) * (1 - licking);
     if (this.acting) { this.actT += dt; const act = ACTS[this.acting]; if (this.actT < act.seconds) act.run(P, this.actT, this.toward, this.facing); else this.acting = null; }

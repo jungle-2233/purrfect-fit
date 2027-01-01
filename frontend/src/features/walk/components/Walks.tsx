@@ -34,11 +34,11 @@ function Flow({ dog }: { dog: DogProfile }) {
   const [isFieldOpen, setIsFieldOpen] = useState(false);
   const { screen, field, isWide } = useScreen(dog, params, isFieldOpen);
   return (
-    <Frame isWide={isWide}>
+    <Frame isWide={isWide} isField={Boolean(field)}>
       {field && <WalkField key={`field-${field.walk.walkId}`} {...field} dog={dog} isOpen={isFieldOpen} onOpen={setIsFieldOpen} />}
-      {/* 휴대폰에서는 들판의 강아지들이 칸에 가리지 않게 가운데를 넓게 비운다 */}
-      <div className={`flex min-w-0 items-center [grid-area:stage] ${isFieldOpen ? "invisible max-lg:min-h-[42svh]" : ""}`}>
-        <MyDogStage dog={dog} className="h-[230px] lg:h-[420px]" />
+      {/* 휴대폰에서는 들판의 강아지들이 칸에 가리지 않게, 칸들을 뺀 나머지를 모두 비운다 */}
+      <div className={`flex min-w-0 items-center [grid-area:stage] ${isFieldOpen ? "invisible max-lg:h-[120px] max-lg:overflow-hidden" : ""}`}>
+        <MyDogStage dog={dog} className="h-[230px] lg:h-[420px]" isPlaying={isFieldOpen} />
       </div>
       {screen}
     </Frame>
@@ -102,11 +102,14 @@ const NARROW = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)] lg:
 /** 고를 것이 많은 모임 열기는 오른쪽을 넓게 쓴다. */
 const WIDE = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:[grid-template-areas:'intro_side'_'stage_side'] lg:grid-rows-[auto_1fr]";
 
+/** 휴대폰의 들판은 한 화면에 꼭 맞춰서 위아래로 밀리지 않게 한다. 밀리면 아래 칸이 올라와 강아지를 덮는다. */
+const FIELD = "relative max-lg:grid-rows-[auto_1fr_auto] max-lg:[grid-template-areas:'intro'_'stage'_'bottom']";
+
 /** 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 글자 메뉴 헤더의 높이와 같다. */
-function Frame({ isWide = false, children }: { isWide?: boolean; children: ReactNode }) {
+function Frame({ isWide = false, isField = false, children }: { isWide?: boolean; isField?: boolean; children: ReactNode }) {
   return (
     <div className="-mt-[76px] flex flex-1 flex-col bg-personalized pt-[76px]">
-      <div className={`mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 px-4 pt-4 pb-6 [grid-template-areas:'intro'_'stage'_'bottom'_'side'] max-lg:content-start sm:px-6 lg:min-h-[600px] xl:px-[120px] ${isWide ? WIDE : NARROW}`}>
+      <div className={`mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 px-4 pt-4 pb-6 [grid-template-areas:'intro'_'stage'_'bottom'_'side'] sm:px-6 lg:min-h-[600px] xl:px-[120px] ${isWide ? WIDE : NARROW} ${isField ? FIELD : "max-lg:content-start"}`}>
         {children}
       </div>
     </div>
