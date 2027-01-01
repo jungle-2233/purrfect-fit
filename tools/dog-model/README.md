@@ -251,17 +251,17 @@ uv run --no-project python -m dog_maker.server
 | `like_photo.py` | 칠이 끝난 색이 화면에서 어떻게 보일지 미리 계산해, 사진 속 같은 부위(11곳)의 색과 다른 만큼 고친다. 꼬리와 몸 털의 길이도 옆모습 사진에 맞춘다 |
 | `same_place.py` | 얼굴과 귀의 자리마다, 칠한 색을 사진의 바로 그 자리 색과 다시 견줘 크게 다른 곳(지워진 검은 입술 등)을 고친다 |
 | `stand.py` | 화면에 서 있는 자세(`animated/fit.js`)의 옆모습을 계산한다. `fit.js`의 `fitPos`를 고치면 같이 고친다 |
-| `fast.py`, `ndimage.py`, `warm.py` | 오래 걸리는 계산을 numba로 다시 쓴 것. 아래 "빨리 계산하기"에 있다 |
+| `fast.py`, `ndimage.py`, `seek.py`, `mesh.py`, `warm.py` | 오래 걸리는 계산을 numba로 다시 쓴 것. 아래 "빨리 계산하기"에 있다 |
 | `stopping.py` | 사진이 바뀌거나, 몸무게가 들어와 모습이 달라지면 만들던 것을 도중에 멈춘다 |
 | `data/` | 눈·코·목줄·털 길이를 읽고 부위를 찾는 데 쓰는 숫자. 사진은 들어 있지 않다. `known_dogs.npz`는 공개 자료의 강아지 사진(대부분 Tsinghua Dogs, CC BY 4.0)으로 만든 3D를 DINOv2로 본 특징이다 |
 
 ### 빨리 계산하기
 
-오래 걸리는 계산은 numba로 한 번 더 써 두었다(`fast.py`, `ndimage.py`). 답은 numpy, scipy와 끝자리까지 같고, 한 마리에 3초쯤 덜 걸린다.
+오래 걸리는 계산은 numba로 한 번 더 써 두었다. `fast.py`는 작은 계산들, `ndimage.py`는 사진 흐리기와 다듬기, `seek.py`는 카메라 찾기, `mesh.py`는 몸의 삼각형 수 줄이기다. 답은 numpy, scipy와 끝자리까지 같고, 한 마리에 4초쯤 덜 걸린다.
 
 - numpy로 쓴 함수 위에 `@instead(빠른 것)`가 붙어 있으면 빠른 것이 대신 계산한다. 무엇을 계산하는지는 numpy 함수만 읽으면 된다.
 - 그 numpy 함수를 고치면 빠른 것도 같이 고친다. 어려우면 `@instead`를 떼면 된다. 느려질 뿐 답은 맞다. 둘이 어긋나면 `tests/test_fast.py`가 실패한다.
-- 처음 부를 때 기계어로 바꾸느라 모두 십 초쯤 걸린다. 첫 강아지가 기다리지 않게 서버를 켤 때 `warm.py`가 미리 부른다. 바꾼 것은 `src/dog_maker/__pycache__`(이미지에서는 `/numba`)에 남아 다음부터는 1초도 안 걸린다.
+- 처음 부를 때 기계어로 바꾸느라 모두 이십 초쯤 걸린다. 첫 강아지가 기다리지 않게 서버를 켤 때 `warm.py`가 미리 부른다. 바꾼 것은 `src/dog_maker/__pycache__`(이미지에서는 `/numba`)에 남아 다음부터는 1초도 안 걸린다.
 - 환경 변수 `DOG_FAST=0`이면 모두 numpy로 계산한다. 3D가 이상한데 여기가 의심되면 이렇게 켜서 견줘 본다.
 - numba는 정해진 numpy 버전까지만 받는다(0.68은 2.6 아래). numpy를 올릴 때는 numba도 함께 올린다.
 

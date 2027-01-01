@@ -116,7 +116,8 @@ class KnownDogs(unittest.TestCase):
         place = known["place"][known["dog"] == dog]
         root, normal, parts = place[:, :3], place[:, 3:6] / 0.02, place[:, 6:] / 0.05
         use = known_dogs.choose([[mine]])
-        seen, at = known_dogs.looks(use), known_dogs.places(use, root, normal, parts)
+        seen = known_dogs.looks(use)
+        at = known_dogs.places(use, known_dogs.usual(root, parts), normal, parts)
         np.testing.assert_allclose((mine @ seen.T).max(1), (mine**2).sum(1), rtol=0.05)
         self.assertLess(at.max(), len(root))
 

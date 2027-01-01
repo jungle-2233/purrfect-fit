@@ -1,7 +1,8 @@
 import copy
-import gzip
 import json
 import struct
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -68,4 +69,24 @@ class Bin:
 
     def pack(s):
         """dog.bin 파일 내용"""
-        return gzip.compress(s.raw, 1)  # 6으로 해도 1%만 작아지고 두 배 걸린다
+        return _gzip(s.raw)
+
+
+PIECES = 4
+
+
+def _gzip(raw):
+    """gzip.compress(raw, 1)을 여러 코어로 나눠 한다. 6으로 해도 1%만 작아지고 두 배 걸린다.
+    조각의 끝을 바이트에 맞춰(Z_FULL_FLUSH) 이으므로, 푸는 쪽에서는 보통의 gzip 하나로 보인다"""
+    raw = memoryview(raw)
+    ends = [len(raw) * k // PIECES for k in range(PIECES + 1)]
+
+    def press(k):
+        z = zlib.compressobj(1, zlib.DEFLATED, -zlib.MAX_WBITS)
+        end = zlib.Z_FINISH if k == PIECES - 1 else zlib.Z_FULL_FLUSH
+        return z.compress(raw[ends[k] : ends[k + 1]]) + z.flush(end)
+
+    with ThreadPoolExecutor(PIECES) as pool:
+        pressed = b"".join(pool.map(press, range(PIECES)))
+    head = b"\x1f\x8b\x08\0\0\0\0\0\x04\xff"  # 만든 때는 적지 않는다
+    return head + pressed + struct.pack("<II", zlib.crc32(raw), len(raw) & 0xFFFFFFFF)
