@@ -1,9 +1,31 @@
 import asyncio
 from contextlib import AsyncExitStack
+from uuid import uuid4
 
 import pytest
 
 from app.recommendations.io import chat_store
+
+
+def test_first_write_replaces_disconnected_idle_connection():
+    async def check():
+        chat = await chat_store.load_chat(uuid4(), uuid4(), None)
+        async with chat_store.chat_pool() as pool:
+            async with pool.connection() as connection:
+                assert not connection.closed
+
+            # 반환된 연결을 끊어 다음 쓰기에서 교체되는지 확인한다.
+            await connection.close()
+            with pytest.raises(ValueError, match="rollback test data"):
+                async with chat_store._open_store(write=True) as store:
+                    await store.save(chat.conversation, scope=chat.scope)
+                    assert await store.read_record(str(chat.session_id)) is not None
+                    raise ValueError("rollback test data")
+
+            async with chat_store._open_store() as store:
+                assert await store.read_record(str(chat.session_id)) is None
+
+    asyncio.run(check())
 
 
 def test_chat_pool_limits_concurrent_stores_and_releases_after_rollback():

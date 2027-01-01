@@ -96,6 +96,7 @@ def _create_chat_pool() -> AsyncConnectionPool:
         max_size=10,
         timeout=5,
         max_waiting=150,
+        check=AsyncConnectionPool.check_connection,
         kwargs={
             "autocommit": True,
             "cursor_factory": AsyncRawCursor,
