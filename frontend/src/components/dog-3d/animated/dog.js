@@ -118,9 +118,9 @@ void main() {
   c += alb * uSky * pow(1. - abs(dot(N, V)), 3.) * .20 * ao;                                // 가장자리로 비치는 빛
   vC = tone(c); gl_Position = projectionMatrix * viewMatrix * vec4(p + S * position.x * hw * 2., 1.); if (hide > .98 || gone) gl_Position = vec4(2., 2., 2., 1.);
   float covered = under(t) * (aHide.x > .99 ? 1. - uLick : 1.); if (covered > 0.) { vec4 back = projectionMatrix * viewMatrix * vec4(p - V * covered * .014 * uFit.w, 1.); gl_Position.z = back.z / back.w * gl_Position.w; }   // 움직일 때 옷 앞으로 나오지 않게 뒤로 물린다. 서 있을 때는 옷에 다 가렸다가 고개를 숙이면 드러나는 털은 물리지 않는다(살 뒤로 숨어 맨살이 보인다)
-  if (uVeiled > 0.) {   // 옷 밑에서 자란 털은 옷 앞에 보이지 않는다. 옷 밖에서 자란 가장자리의 털(모자를 쓰면 얼굴 털도)은 움직여서 뿌리가 옷 밑으로 들어갔을 때만 그렇다. .345 = 원래 모형의 눈높이. 그 위의 이마 털은 쓴 모자 위로 넘어오지 않는다
-    bool below = aHide.w > 0. && aHide.z == 0. || uVeiled > 1. && onTail < .3 && at.y > .345;
-    if (!below && onTail < .3 && (uVeiled > 1. || aHide.w + aHide.z > 0.)) below = veilGap(projectionMatrix * viewMatrix * vec4(vec4(root, 1.) * A, 1.)) < 0.;
+  if (uVeiled > 0.) {   // 옷 밑에서 자란 털은 옷 앞에 보이지 않는다. 옷 밖에서 자란 가장자리의 털은 움직여서 뿌리가 옷 밑으로 들어갔을 때만 그렇다. 쓴 모자 둘레의 얼굴 털은 옷을 만들 때 잘라 두었으므로(clothes/face-hair.js) 여기서 가리지 않는다. 장면마다 가리면 지직거린다
+    bool below = aHide.w > 0. && aHide.z == 0.;
+    if (!below && onTail < .3 && aHide.w + aHide.z > 0.) below = veilGap(projectionMatrix * viewMatrix * vec4(vec4(root, 1.) * A, 1.)) < 0.;
     if (below) gl_Position.z = max(gl_Position.z, veiled(gl_Position));
   }
 }`;
