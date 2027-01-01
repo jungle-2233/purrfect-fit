@@ -1038,6 +1038,42 @@ def test_budget_follow_up_rechecks_offer_without_raising_cap(clothing_budget_cha
     assert not updated["result"]["recommended"] and not seen["available_ids"]
 
 
+def test_save_selections_without_turn(clothing_budget_chat, client, monkeypatch, db):
+    add, send = clothing_budget_chat
+    first, second = add(33000), add(35000)
+    initial, _ = send(budget=80000, message="8만원 이내 방수 조끼")
+    monkeypatch.setattr(agent, "resolve_model", lambda: pytest.fail("선택은 AI를 부르지 않는다"))
+    key = initial["table"][0]["key"]
+    ids = [str(first.product_id), str(second.product_id)]
+    path = f"/api/pet-agent/sessions/{initial['sessionId']}"
+    pet = {"petId": initial["petId"]}
+
+    def read():
+        return client.get(path, params=pet).json()
+
+    def save(picks):
+        response = client.put(f"{path}/selections", json={**pet, "selections": picks})
+        assert response.status_code == 200, response.text
+        return response.json()["table"][0]["selectedIds"]
+
+    before = read()
+    assert save({key: [*ids, ids[0], str(uuid4())]}) == ids
+    assert read()["table"][0]["selectedIds"] == ids
+    stock = {**pet, "selections": {"stock": ids}}
+    other_pet = {"petId": str(uuid4()), "selections": {}}
+    assert client.put(f"{path}/selections", json=stock).status_code == 409
+    assert client.put(f"{path}/selections", json=other_pet).status_code == 404
+    assert read()["table"][0]["selectedIds"] == ids
+    first.stock = 0
+    db.flush()
+    assert save({key: ids}) == ids[1:]
+    assert save({}) == []
+    after = read()
+    assert after["table"][0]["selectedIds"] == []
+    assert after["messages"] == before["messages"]
+    assert after["activeConditions"] == before["activeConditions"]
+
+
 def test_budget_comparison_keeps_selection_and_refusal_keeps_cap(clothing_budget_chat):
     add, send = clothing_budget_chat
     option = add(72000)

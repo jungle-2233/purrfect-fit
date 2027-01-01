@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 
 from app.auth.security import create_access_token
 from app.consults.answers import is_urgent
-from app.consults.models import Consult, RegularVet, VetLicense
+from app.consults.models import Consult, ConsultSource, RegularVet, VetLicense
 from app.main import app
 from app.notifications.models import Notification
 from app.pets.models import Pet, PetAllergy
@@ -44,6 +44,7 @@ def new_user(db, name):
 @pytest.fixture
 def guardian(client, db):
     """client와 같은 회원"""
+    db.execute(delete(ConsultSource))
     db.execute(delete(Consult))  # 내 DB에 있던 상담과 섞이지 않게 한다. 끝나면 되돌아간다
     mine = select(User).where(User.display_name == "테스트 보호자")
     return db.scalars(mine.order_by(User.created_at.desc())).first()
@@ -175,6 +176,23 @@ def test_asking_rejects_wrong_question(client, pet, question):
         ("초콜릿을 조금 먹었어요", True),
         ("어제 먹은 게 포도예요", True),
         ("못 일어나요\n계속 누워 있어요", True),
+        ("마카다미아를 먹었어요", True),
+        ("포도를 먹였어요", True),
+        ("모르고 먹인 게 초콜릿이에요", True),
+        ("양파를 먹어 버렸어요", True),
+        ("양파를 먹어버렸어요", True),
+        ("포도를\n먹었어요", True),
+        ("헛구역질을\n계속해요", True),
+        ("포도 먹여도 돼요?", False),
+        ("커피를 마셨어요", True),
+        ("닭 뼈를 삼켰어요", True),
+        ("헛구역질만 계속해요", True),
+        ("배가 빵빵해요", True),
+        ("몸이 축 처졌어요", True),
+        ("잇몸이 하얘요", True),
+        ("다리가 뻣뻣해지면서 떨어요", True),
+        ("털이 뻣뻣해요", False),
+        ("헛구역질을 한 번 했어요", False),
         ("초콜릿은 왜 안 되나요?", False),
         ("피부가 빨개요", False),
         ("예방접종은 언제 하나요?", False),

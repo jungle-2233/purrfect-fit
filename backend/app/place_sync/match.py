@@ -192,9 +192,12 @@ def snapshot(data):
     return records
 
 
-def compare(places, current, previous):
+def compare(places, current, previous, *, blocked=()):
     index = PlaceIndex(places)
-    now, old = snapshot(current), snapshot(previous)
+    for identity in blocked:
+        index.links[identity] = (None, "excluded")
+    now = snapshot(current)
+    old = snapshot(previous) if previous is not None else {}
     records = []
     by_place = defaultdict(list)
     uncertain = set()
@@ -207,8 +210,11 @@ def compare(places, current, previous):
             result = {"sourceKey": key, "action": "missing_review", "candidates": [], "changes": {}}
             delta = "missing" if before is not None else "not_observed"
         else:
-            result = classify(index, row, before)
-            if before is None:
+            # 첫 수집에서는 미연결 인허가 전부를 신규 업체로 제안하지 않는다.
+            result = classify(index, row, row if previous is None else before)
+            if previous is None:
+                delta = "baseline"
+            elif before is None:
                 delta = "added"
             elif before["status"] != row["status"]:
                 delta = "status_changed"
