@@ -53,6 +53,7 @@ http://localhost:8000/ready 에 `{"status":"ok"}`가 나오면 성공입니다. 
 - 새 옷 상품의 3D 옷을 저절로 만들려면 `tools/dog-clothes/README.md`대로 서버를 하나 더 켜고 `.env`의 `DOG_CLOTHES_URL`을 채웁니다. 비워 두면 만들지 않습니다.
 - `uv run python -m app.auth.seed`는 로그인 화면의 "테스트 계정 정보 자동 입력"에 쓰는 테스트 계정(`demo@purrfect.test`)을 로컬 DB에 넣습니다. `COOKIE_SECURE=false`일 때만 실행됩니다.
 - `uv run python -m app.places.seed`는 예약과 견적을 써 볼 가상 미용실·호텔을 넣습니다. 다시 실행하면 처음 값으로 되돌립니다.
+- `uv run python -m app.consults.seed`는 AI 건강 상담에 답할 가상 병원 2곳과 수의사 계정(`vet-a@purrfect.test`, `vet-b@purrfect.test`)을 넣습니다. `app.seller.seed`를 먼저 실행하고, 처음에는 환경변수 `DEMO_VET_PASSWORD`에 두 계정의 비밀번호(8자 이상)를 적습니다. 비밀번호는 커밋하지 않습니다.
 - 카테고리, 원료 같은 공통코드는 `backend/app/codes/seed.py`의 목록에 한 줄을 더해 추가합니다.
 - DB는 `docker compose stop`으로 끕니다. `docker compose down -v`는 DB 데이터를 모두 지웁니다.
 - 폴더 역할과 코드 규칙은 `backend/AGENTS.md`에 있습니다.

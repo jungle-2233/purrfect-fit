@@ -3,18 +3,21 @@ import { useShownStage } from "@/components/dog-3d/shownStage";
 import type { DogProfile } from "@/entities/pet/types";
 import { useFriends } from "../hooks/useFriends";
 import { useWalkLive } from "../hooks/useWalkLive";
+import { useWeather } from "../hooks/useWeather";
 import { GREETINGS, labelOf } from "../text";
 import type { ConfirmedWalk } from "../types";
 import { FieldChat } from "./FieldChat";
 import { createTagMover, NameTags, type Tag } from "./NameTags";
+import { WeatherBadge } from "./WeatherBadge";
 
 const APART = 0.9; // 처음 서는 자리를 가운데에서 이만큼(m) 떨어뜨린다. 동시에 들어와도 겹치지 않게
 
-/** 들판 위에 떠 있는 칸들의 자리(화면의 비율). 친구들이 그 뒤에 숨지 않게 한다. */
-function findCovers() {
+/** 들판(field) 위에 떠 있는 칸들의 자리(들판의 비율). 친구들이 그 뒤에 숨지 않게 한다. */
+function findCovers(field: HTMLElement) {
+  const all = field.getBoundingClientRect();
   return [...document.querySelectorAll("[data-over-field]")].map((element) => {
     const { left, right, top, bottom } = element.getBoundingClientRect();
-    return { left: left / window.innerWidth, right: right / window.innerWidth, top: top / window.innerHeight, bottom: bottom / window.innerHeight };
+    return { left: (left - all.left) / all.width, right: (right - all.left) / all.width, top: (top - all.top) / all.height, bottom: (bottom - all.top) / all.height };
   });
 }
 
@@ -35,19 +38,21 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
   const { members } = walk.confirmed;
   const { meeting, online, lines, ...live } = useWalkLive(walk.walkId, refresh);
   const friends = useFriends(members);
+  const weather = useWeather();
   const box = useRef<HTMLDivElement>(null);
   const tagList = useRef<HTMLUListElement>(null);
 
   useLayoutEffect(() => {
     if (!stage) return;
     let stopped = false;
+    const field = box.current!;
     const angle = Math.random() * Math.PI * 2;
     const moveTags = createTagMover();
     const spot = { x: Math.sin(angle) * APART, z: Math.cos(angle) * APART };
-    stage.enterField(box.current!, {
+    stage.enterField(field, {
       walk: {
         spot,
-        covers: findCovers,
+        covers: () => findCovers(field),
         onFrame: (places) => {
           meeting.frame(performance.now());
           if (tagList.current) moveTags(tagList.current, places);
@@ -73,6 +78,10 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
     if (isOpen) stage?.party?.setFriends(friends);
   }, [isOpen, stage, friends]);
 
+  useEffect(() => {
+    if (isOpen) stage?.party?.setWeather(weather);
+  }, [isOpen, stage, weather]);
+
   const lineOf = (memberId: string | null) => lines.findLast((line) => line.memberId === memberId);
   const nameOf = (memberId: string) => (memberId === live.me ? dog.name : (members.find((member) => member.memberId === memberId)?.name ?? "나간 친구"));
   const tags: Tag[] = [
@@ -88,9 +97,10 @@ export function WalkField({ walk, dog, isOpen, onOpen, refresh }: Props) {
         ref={box}
         role="img"
         aria-label="푸른 들판에 함께 있는 우리 강아지와 친구들"
-        className={`fixed inset-0 z-0 touch-pan-y transition-opacity duration-500 motion-reduce:transition-none [&_canvas]:size-full ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        className={`fixed inset-x-0 top-(--field-top,0px) z-0 h-(--field-height,100%) touch-pan-y transition-opacity duration-500 motion-reduce:transition-none [&_canvas]:size-full ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
       />
       {isOpen && <NameTags ref={tagList} tags={tags} />}
+      {weather && <WeatherBadge weather={weather} />}
       <FieldChat status={live.status} isTooFast={live.isTooFast} onSay={live.say} lines={lines} nameOf={nameOf} isFieldOpen={isOpen}
         onlineNames={members.filter(({ memberId }) => online.has(memberId)).map(({ name }) => name)} />
     </>

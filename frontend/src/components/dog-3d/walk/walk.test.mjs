@@ -5,6 +5,7 @@ import { LEVELS } from "../animated/dog.js";
 import { enough, strandsFor, widthFor } from "./strands.js";
 import { headingOf } from "./view.js";
 import { createWanderer, isClear, pushApart } from "./wander.js";
+import { showOf } from "./weather.js";
 
 /** 되풀이해도 같은 순서로 나오는 난수 */
 function dice(seed) {
@@ -79,4 +80,14 @@ test("화면에 작게 보일수록 털을 덜 그리지만, 7만 올 밑으로�
   assert.equal(widthFor(130, enough(130)), 1); // 넉넉하면 굵게 하지 않는다
   assert.ok(strandsFor(130, 0, false) < strandsFor(130, 0, true)); // 느리면 친구들의 털부터 줄인다
   assert.ok(widthFor(130, strandsFor(130, 0, false)) > 1);
+});
+
+test("날씨를 모르면 평소 들판이고, 비와 눈은 세기만큼 내리고, 밤에는 햇살이 없다", () => {
+  assert.deepEqual(showOf(null), { look: "usual", fall: null, amount: 0 });
+  assert.equal(showOf({ sky: "hail", strength: 1, isDay: true }).look, "usual"); // 서버가 새 값을 보내도 멈추지 않는다
+  const [light, , heavy] = [1, 2, 3].map((strength) => showOf({ sky: "rain", strength, isDay: false }));
+  assert.equal(light.fall, "rain");
+  assert.ok(light.amount < heavy.amount);
+  assert.equal(showOf({ sky: "clear", strength: 1, isDay: true }).look, "clear");
+  assert.equal(showOf({ sky: "clear", strength: 1, isDay: false }).look, "usual");
 });

@@ -9,6 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.router import router as auth_router
 from app.community.router import router as community_router
+from app.consults.router import router as consults_router
+from app.consults.seller_router import router as seller_consults_router
 from app.core.ai import close_shared_models
 from app.core.config import settings
 from app.core.db import DbSession, import_models
@@ -42,6 +44,7 @@ from app.snack_verdicts.router import router as snack_verdicts_router
 from app.users.router import router as users_router
 from app.walks.live import router as walk_live_router
 from app.walks.router import router as walks_router
+from app.walks.weather import router as walk_weather_router
 
 import_models()
 
@@ -81,6 +84,8 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(pets_router, prefix="/api")
 app.include_router(pet_changes_router, prefix="/api")
 app.include_router(community_router, prefix="/api")
+app.include_router(consults_router, prefix="/api")
+app.include_router(seller_consults_router, prefix="/api")
 app.include_router(pet_models_router, prefix="/api")
 app.include_router(files_router, prefix="/api")
 app.include_router(place_favorites_router, prefix="/api")
@@ -104,6 +109,7 @@ app.include_router(snack_verdicts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
 app.include_router(walks_router, prefix="/api")
 app.include_router(walk_live_router, prefix="/api")
+app.include_router(walk_weather_router, prefix="/api")
 
 
 @app.get("/ready")
