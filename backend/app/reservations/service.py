@@ -10,6 +10,7 @@ from app.pets.service import get_pet
 from app.places.models import Place, PlaceService
 from app.places.quotes import calculate, find_weight_band, validate_service_pricing
 from app.places.schemas import QuoteRead
+from app.places.trial import booking_service
 from app.reservations.availability import active_reservations, ensure_available, reservation_period
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
@@ -25,16 +26,7 @@ from app.seller.models import SellerStore
 def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> ReservationRead:
     # 같은 업체의 신청과 판매자 설정 변경을 직렬화한다.
     place = db.scalar(select(Place).where(Place.id == data.place_id).with_for_update())
-    if not place or not place.is_active or not place.is_demo or "hospital" in place.categories:
-        raise HTTPException(404, "예약할 수 있는 업체를 찾을 수 없습니다.")
-    service = db.get(PlaceService, data.service_id)
-    if (
-        not service
-        or service.place_id != place.id
-        or not service.is_active
-        or service.service_type not in place.categories
-    ):
-        raise HTTPException(404, "예약할 수 있는 서비스를 찾을 수 없습니다.")
+    place, service = booking_service(db, place, data.service_id)
     if place.booking_mode not in ("auto", "manual"):
         raise HTTPException(409, "업체의 예약 확정 방식이 설정되지 않았습니다.")
 
@@ -64,18 +56,22 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
         )
     )
     if duplicate is not None:
+        # 공공데이터 갱신으로 업체명이 달라져도 예약 당시 원본은 그대로 보존한다.
+        previous = duplicate.quote_snapshot
+        if snapshot.get("isTrial") and previous.get("isTrial"):
+            previous = previous | {"placeName": snapshot["placeName"]}
         if (
             duplicate.user_id == user_id
             and duplicate.service_id == service.id
             and duplicate.start_at == start
             and duplicate.end_at == end
-            and duplicate.quote_snapshot == snapshot
+            and previous == snapshot
             and duplicate.request_note == data.request_note
         ):
             return _read(duplicate)
         raise HTTPException(409, "이 반려견은 선택한 시간에 다른 예약이 있어요.")
 
-    ensure_available(db, place, service, start, end, now)
+    ensure_available(db, place, service, start, end, now, user_id=user_id)
     immediate = place.booking_mode == "auto"
     chosen_ids = {option.option_id for option in data.selected_options}
     reservation = Reservation(
@@ -95,6 +91,14 @@ def create_reservation(db: Session, user_id: UUID, data: ReservationCreate) -> R
             option for option in snapshot["options"] if UUID(option["optionId"]) in chosen_ids
         ],
     )
+    # 업체 행 잠금 안에서 최초 체험 예약에만 FK 대상을 생성한다.
+    if not place.is_demo:
+        stored = db.get(PlaceService, service.id)
+        if stored is None:
+            db.add(service)
+            db.flush()
+        elif stored.place_id != place.id or stored.service_type != service.service_type:
+            raise HTTPException(409, "예약 서비스 정보를 확인할 수 없습니다.")
     db.add(reservation)
     db.flush()
     notify_reservation(db, reservation)
@@ -141,6 +145,7 @@ def _snapshot(place, service, pricing, weight, quote, data):
     ]
     return {
         **quote.model_dump(mode="json", by_alias=True),
+        **({"isTrial": True} if not place.is_demo else {}),
         "placeId": str(place.id),
         "placeName": place.name,
         "serviceName": service.name,

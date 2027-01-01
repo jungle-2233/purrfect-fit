@@ -7,7 +7,7 @@ export type Service = Rate & {
   serviceType: "grooming" | "hotel"; weightPricing: Band[] | null;
 };
 export type Detail = PlaceInfo & {
-  isDemo: boolean; is24Hours: boolean | null; hoursNote: string | null;
+  isDemo: boolean; trialAvailable: boolean; is24Hours: boolean | null; hoursNote: string | null;
   description: string | null; imageUrl: string | null;
   hours: { weekday: number; open: string; close: string; breaks: { start: string; end: string }[] }[];
   services: Service[]; requirements: string[]; cancelPolicy: string | null;

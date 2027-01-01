@@ -45,6 +45,7 @@ class ReservationSummary(ApiModel):
     created_at: datetime
     approval_expires_at: datetime | None
     can_cancel: bool
+    is_trial: bool
 
 
 class ReservationDetail(ReservationSummary):
