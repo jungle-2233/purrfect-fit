@@ -36,7 +36,18 @@ AI의 추가 판단은 **해결되지 않은 조건이 남았을 때** 사용한
 
 `policies/candidate_retrieval.py`의 `find_candidates()`가 기존 탐색과 서버에서 전달한 `additional_ids`를 구분한다. `scope.query`(상품 종류·브랜드 등 명시한 검색어), 명시한 상품군, 필수 태그, 기본가 상한과 노출 제한은 양쪽에 적용한다. `exploration_query`와 `exploration_tags`는 기존 탐색에만 적용한다. `SearchCandidates`의 두 집합에 같은 ID가 있으면 두 경로를 확인할 수 있고, `ids`로 한 번만 판정한다. `apply_search_order()`는 기존 정렬을 적용하며 추가 후보의 텍스트 점수가 없으면 0으로 취급한다.
 
-`evaluate_shopping_turn()`은 `candidate_ids`를 `allowed_ids`로 전달해 복원 범위를 제한한다. 현재 실제 대화는 추가 출처를 호출하지 않는다. #529 연결 시에는 미정의 특징을 필수 검색어로 넣지 않아야 하며, 복원 시 추가 후보가 다시 발견되지 않아도 저장된 범위에서 재검사할 수 있어야 한다. 아래 조회 후 검증은 독립 실험 단계다.
+`evaluate_shopping_turn()`은 `candidate_ids`를 `allowed_ids`로 전달해 복원 범위를 제한한다. 현재 실제 대화는 추가 출처를 호출하지 않는다. #529 연결 시에는 미정의 특징을 필수 검색어로 넣지 않아야 하며, 복원 시 추가 후보가 다시 발견되지 않아도 저장된 범위에서 재검사할 수 있어야 한다.
+
+### 실제 쇼핑 경로의 책임과 의존 방향
+
+`agent.py`는 대화와 조회 수명, 시간 한도를 관리한다. `prepare_search()`가 해석한 `SearchScope`를 받아 `evaluate_shopping_turn()`이 아래 순서로 실행한다. 각 정책은 다른 단계의 내부 상태를 수정하지 않는다.
+
+1. **탐색** — `find_candidates()`가 출처별 ID와 순위 정보를 돌려준다. 실행부는 그 범위에서 상품을 읽고, 판정이 끝나면 `SearchCandidates.apply_search_order()`에 정렬을 맡긴다.
+2. **조회한 상품의 구매 조건** — `policies/requirement_evaluation.py`의 `evaluate_requirements()`가 필수 원료와 제외 특징 검사를 선택하고 조합한다. 원료가 필요할 때만 실행부에서 받은 `load_aliases`로 사전을 읽는다. 검사 순서와 후보가 처음 사라진 사유는 이 정책이 소유한다. 실행부는 `RequirementResult.blocked_by_reason`이 있으면 그대로 반환한다.
+3. **반려견 적합성** — `_evaluate_pet_suitability()`가 남은 상품과 프로필, 요청 조건을 `evaluate_products()`에 전달한다. 상품군별 판정은 `suitability/`가 소유한다. 예를 들어 포함 요청한 원료의 존재는 앞 단계에서 검사하고, 알레르기와 구매 제외 원료에 따른 안전 판정은 여기서 유지한다.
+4. **대화 추천** — `validate_selection()`과 최종 조립 함수 `_finish_turn()`·`_finish_items()`가 각각 `resolve_turn_selection()`을 호출한다. 검증 이후 후보가 바뀔 수 있어 매번 최신 `ItemSearch.candidates`로 확인한다. `ResolvedSelection.ordered`는 답변 순서, `by_item`은 품목별 귀속에 쓰인다. 표에 남길 `ItemSearch.table_candidates`와 사용자 선택은 별도로 관리한다.
+
+새 탐색 방식은 `find_candidates()`에 전달하는 후보 출처를, 새 상품군은 `suitability/`의 상품군 정책을 확장한다. 이미 전달되는 상품 정보와 `SearchScope`로 판별할 수 있는 구매 조건은 `evaluate_requirements()`에서 조합한다. 새 근거나 대화 간 상태가 필요하면 입력·복원 계약도 함께 검토한다. 아래의 **AI가 새로운 조건을 해석하고 비교식을 제안하는 부분은 독립 실험**이다. 운영의 미지원 필수 조건 처리와 모델 호출 횟수는 유지한다.
 
 ## 2. 단계별 책임과 전달할 정보
 
