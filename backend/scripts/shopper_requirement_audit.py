@@ -28,6 +28,7 @@ citations에서 같은 condition에 속하고 실제로 판단을 뒷받침하�
 citation에 넣는다. 수치 비교에서는 단위당 값이 있는 인용을 선택한다. 상품명에 명시된
 규격도 근거다. 품절은 구매를 막지만 표시 규격의 비교는 가능하다. 일반 단어 하나로
 확대해석하지 않는다. 부정·충돌·다른 측정 대상에 주의한다.
+정성 조건에 직접 반하는 근거를 인용한 경우만 contradicted=true. 자료 부족은 반증이 아니다.
 근거 없음·태그만 확인은 citation=null. 수치 비교는 질문에서 count(기본 1),
 target(원문 숫자와 단위), comparison(질문의 충족 기준 연산자, 미달하더라도
 부등호를 뒤집지 않는다), 상품 자료에서 per_unit(숫자와 단위)을
@@ -43,6 +44,7 @@ class Check(BaseModel):
     tag: str
     citation: int | None
     comparison: Comparison | None
+    contradicted: bool = False
 
 
 class Audit(BaseModel):
@@ -53,6 +55,15 @@ class Audit(BaseModel):
 
 
 _OPERATORS = {"이상": ">=", "초과": ">", "이하": "<=", "미만": "<", "정확히": "=="}
+
+
+def _has_intact_quote(message: str, quote: str) -> bool:
+    """인용 양 끝이 원문의 수량이나 목표값을 자르지 않는 위치를 찾는다."""
+    if not quote.strip():
+        return False
+    before = r"(?<!\d)(?<!\d[.,])" if quote[0].isdigit() else ""
+    after = r"(?!\d|[.,]\d)" if quote[-1].isdigit() else ""
+    return re.search(before + re.escape(quote) + after, message) is not None
 
 
 def _matches_request(quote: str, comparison: Comparison) -> bool:
@@ -110,8 +121,10 @@ def check_report(row: dict, report: Audit) -> str:
     matched = _matched_tags(row["observed"][0])
     citations = _citations(row)
     for check in report.checks:
-        if not check.quote.strip() or check.quote not in row["q"]:
+        if not _has_intact_quote(row["q"], check.quote):
             return "invalid_quote"
+        if check.contradicted and (check.comparison or check.citation is None):
+            return "invalid_evidence"
         if check.comparison and not _matches_request(check.quote, check.comparison):
             return "invalid_comparison"
         if check.condition is None:
@@ -132,6 +145,7 @@ def check_report(row: dict, report: Audit) -> str:
                 return "invalid_citation"
             numbered[check.condition] = Requirement(
                 citation["field"], citation["text"], check.comparison,
+                contradicted=check.contradicted,
             )
 
     expected = range(1, len(row["conditions"]) + 1)

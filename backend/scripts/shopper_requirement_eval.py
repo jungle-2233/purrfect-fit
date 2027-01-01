@@ -61,6 +61,7 @@ class Requirement:
     evidence: str = ""
     comparison: Comparison | None = None
     tag: str = ""
+    contradicted: bool = False
 
     def accepts(self, product: dict, claim: dict) -> bool:
         quotes = claim["quotes"]
@@ -78,7 +79,8 @@ class Requirement:
             return False
 
         if not self.comparison:
-            return formula is None and claim["status"] == "pass"
+            expected = "fail" if self.contradicted else "pass"
+            return formula is None and claim["status"] == expected
         if formula is None or not self.comparison.accepts(formula, claim["status"]):
             return False
         # 짧게 인용한 숫자가 실제 필드에서 더 긴 수의 일부일 수 있다.

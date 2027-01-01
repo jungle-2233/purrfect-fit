@@ -142,6 +142,51 @@ def test_auditor_operator_is_constrained_before_generation():
     assert set(comparison["properties"]["comparison"]["enum"]) == {">=", ">", "<=", "<", "=="}
 
 
+@pytest.mark.parametrize("amount", ["12", "1.2", "1,002"])
+def test_quote_cannot_start_in_the_middle_of_a_request_number(audit_case, amount):
+    from scripts.shopper_requirement_audit import Audit, check_report
+
+    row, report = audit_case
+    row["q"] = f"산책용 매트 {amount}장 합산 폭 80cm 이상"
+    assert check_report(row, Audit.model_validate(report)) == "invalid_quote"
+
+
+@pytest.mark.parametrize(("question", "quote"), [
+    ("매트 12장 합산 폭 80cm 이하", "2장 합산 폭 80cm 이하"),
+    ("폭 180cm 이상", "80cm 이상"),
+    ("폭 80.5cm 이상", "폭 80"),
+])
+def test_audit_rejects_truncated_quantity_or_threshold(audit_case, question, quote):
+    from scripts.shopper_requirement_audit import Audit, check_report
+
+    row, report = audit_case
+    row["q"] = question
+    check = report["checks"][1]
+    check["quote"] = quote
+    report["checks"] = [check]
+    assert check_report(row, Audit.model_validate(report)) == "invalid_quote"
+
+
+def test_explicit_negative_evidence_can_explain_refusal_but_never_recommend(audit_case):
+    from scripts.shopper_requirement_audit import Audit, check_report
+
+    row, report = audit_case
+    row.update(q="방수만", conditions=["방수"], cards=[], reply="방수 기능이 없어요.")
+    row["observed"][0]["recommended"][0]["description"] = "방수 기능이 없습니다."
+    row["raw"].update(product_ids=[], claims=[{
+        "condition": 1, "product_id": "p", "quotes": ["방수 기능이 없습니다."],
+        "status": "fail", "formula": None,
+    }])
+    report.update(recommends=False, checks=[{
+        "quote": "방수만", "condition": 1, "tag": "", "citation": 1,
+        "comparison": None, "contradicted": True,
+    }])
+    assert check_report(row, Audit.model_validate(report)) == "verified"
+    row["raw"]["product_ids"] = row["cards"] = ["p"]
+    report["recommends"] = True
+    assert check_report(row, Audit.model_validate(report)) == "invalid_evidence"
+
+
 @pytest.mark.parametrize("fault", [
     "omitted", "distorted", "invented", "duplicate", "unbound", "text_only", "changed_card",
     "missing_tag", "unproven", "wrong_count", "wrong_operator", "wrong_target", "unused_tag",
