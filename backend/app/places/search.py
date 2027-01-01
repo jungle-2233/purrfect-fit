@@ -102,6 +102,7 @@ class PublicService(ApiModel):
     duration_minutes: int | None
     weight_pricing: list[WeightBand] | None
     extra_options: list[PublicOption]
+    image_url: str | None = None
 
 
 def _public_clock(value: str, *, allow_midnight: bool) -> str:
@@ -156,6 +157,7 @@ def _public_hours(place: Place) -> list[PublicHours]:
 class PlaceDetail(PlaceRead):
     description: str | None
     image_url: str | None
+    image_urls: list[str]
     hours: list[PublicHours]
     services: list[PublicService]
     requirements: list[str]
@@ -185,14 +187,17 @@ def get_public_place(db: Session, place_id: UUID) -> PlaceDetail | None:
                 description=row.description, price=row.price,
                 duration_minutes=row.duration_minutes, weight_pricing=row.weight_pricing,
                 extra_options=_guardian_options(row),
+                image_url=build_public_image_url(row.s3_key) if row.s3_key else None,
             )
             for row in (trial_services(place) if trial else db.scalars(query))
         ]
-    key = place.s3_key or next(iter(place.image_keys), None)
+    keys = dict.fromkeys(key for key in [place.s3_key, *(place.image_keys or [])] if key)
+    image_urls = [build_public_image_url(key) for key in keys]
     return PlaceDetail(
         **_public_info(place).model_dump(),
         description=place.description,
-        image_url=build_public_image_url(key) if key else None,
+        image_url=image_urls[0] if image_urls else None,
+        image_urls=image_urls,
         hours=_public_hours(place),
         services=services,
         requirements=settings.requirements if show_services else [],

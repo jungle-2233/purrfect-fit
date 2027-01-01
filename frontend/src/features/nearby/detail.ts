@@ -8,7 +8,7 @@ export type Service = Rate & {
 };
 export type Detail = PlaceInfo & {
   isDemo: boolean; trialAvailable: boolean; is24Hours: boolean | null; hoursNote: string | null;
-  description: string | null; imageUrl: string | null;
+  description: string | null; imageUrl: string | null; imageUrls?: string[];
   hours: { weekday: number; open: string; close: string; breaks: { start: string; end: string }[] }[];
   services: Service[]; requirements: string[]; cancelPolicy: string | null;
   checkInTime: string | null; checkOutTime: string | null;

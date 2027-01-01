@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Card, ErrorText } from "@/components/Card";
 import { addAvailability, deleteAvailability, fetchAvailability } from "../../placeApi";
 import { periodText, toPeriod } from "../../placeHours";
+import { currentServices } from "../../placeTodos";
 import type { Availability, SellerPlace } from "../../placeTypes";
 import { InputField, plainButton, SelectField, textButton } from "./fields";
 import { useSave } from "./useSave";
@@ -78,7 +79,7 @@ export function ClosedDays({ place }: { place: SellerPlace }) {
         <div className="grid gap-4 sm:grid-cols-3">
           <SelectField label="무엇을 바꿀까요?" value={form.serviceId} onChange={(event) => change({ serviceId: event.target.value })}>
             <option value="">가게 전체 휴무</option>
-            {services.map((service) => <option key={service.serviceId} value={service.serviceId}>{service.name}</option>)}
+            {currentServices(place).map((service) => <option key={service.serviceId} value={service.serviceId}>{service.name}</option>)}
           </SelectField>
           <InputField label="첫날" type="date" value={form.firstDay} onChange={(event) => change({ firstDay: event.target.value })} />
           <InputField label="마지막 날 (하루면 비워도 돼요)" type="date" min={form.firstDay} value={form.lastDay} onChange={(event) => change({ lastDay: event.target.value })} />

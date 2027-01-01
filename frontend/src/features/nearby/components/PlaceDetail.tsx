@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AssetImage } from "@/components/AssetImage";
+import { FacilityPhotos } from "./FacilityPhotos";
 import { PawIcon } from "@/components/icons";
 import { ApiError } from "@/lib/apiClient";
 import { fetchDetail } from "../api";
@@ -59,8 +59,7 @@ function Overview({ place, children }: { place: Detail; children?: React.ReactNo
       <div className="grid min-w-0 gap-4">
         <section className={card}>
           <div className="relative">
-            {place.imageUrl && <AssetImage src={place.imageUrl} alt={place.name + " 대표 사진"}
-              loading="eager" className="mb-5 aspect-[2/1] w-full rounded-2xl object-cover" />}
+            <FacilityPhotos name={place.name} images={place.imageUrls?.length ? place.imageUrls : place.imageUrl ? [place.imageUrl] : []} />
             <div className={place.imageUrl ? "absolute top-3 right-3" : "float-right ml-2"}>
               <PlaceHeart place={place} />
             </div>

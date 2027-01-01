@@ -14,8 +14,8 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy.orm import Session, defer
 
 from app.core.db import engine
 from app.products.ingredients import ReadIngredient, normalize_name, split_ingredients
@@ -31,6 +31,7 @@ IS_LABEL = (
 )
 # 상품 이름에서 원료를 찾을 때 뺄 말. "오리지널"에는 "오리"가 들어 있다
 NOT_IN_NAME = ("오리지널", "오리지날", "오리진", "오리젠")
+READ_AT_ONCE = 10  # 상품을 찾을 때 DB에서 한 번에 가져올 수
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class Label:
     product_id: UUID
     name: str
     has_text: bool  # raw_ingredients에 이미 원료가 적혀 있는지
-    photo_keys: list[str]  # 대표 사진, 상세 사진 순서
+    photo_keys: list[str]  # 대표 사진, 상세 사진 순서. 사진을 읽을 수 없는 날에는 비어 있다
     named_codes: set[str]  # 상품 이름에 적힌 원료
 
 
@@ -49,9 +50,14 @@ def next_label(db: Session, skipped: Collection[UUID], per_day: int) -> Label | 
 
     상세 사진이 아직 없는 상품은 기다린다. per_day = 하루에 사진을 읽을 상품 수
     """
-    products = db.scalars(
+    can_read_photos = _read_today(db) < per_day
+    readable = Product.raw_ingredients != ""
+    if can_read_photos:
+        readable = or_(readable, Product.description.contains([{"type": "image"}]))
+    waiting = (
         select(Product)
         .where(
+            readable,
             Product.category.in_(EDIBLE),
             Product.is_active,
             Product.id.not_in(skipped),
@@ -59,18 +65,21 @@ def next_label(db: Session, skipped: Collection[UUID], per_day: int) -> Label | 
             ~exists().where(SellerAiInspection.product_id == Product.id, *IS_LABEL),
         )
         .order_by(Product.created_at.desc(), Product.id)
-    ).all()
-    can_read_photos = _read_today(db) < per_day
-    for product in products:
-        has_text = bool(split_ingredients(product.raw_ingredients or ""))
-        keys = photo_keys(product)
-        # 시연용 예시 원료를 쓰는 상품은 화면에 "예시"라고 나오므로 실제 원료를 섞지 않는다
-        is_readable = can_read_photos and keys and product.id not in example_product_ids()
-        if not has_text and not is_readable:
-            continue
-        read_with_saved_aliases(db, "")  # 사전이 비어 있으면 AI를 부르기 전에 멈춘다
-        return Label(product.id, product.name, has_text, keys, _codes_in_name(db, product.name))
-    return None
+        .execution_options(yield_per=READ_AT_ONCE)
+    )
+    if not can_read_photos:
+        waiting = waiting.options(defer(Product.description))
+    with db.scalars(waiting) as products:
+        for product in products:
+            has_text = bool(split_ingredients(product.raw_ingredients or ""))
+            keys = photo_keys(product) if can_read_photos else []
+            # 시연용 예시 원료를 쓰는 상품은 화면에 "예시"라고 나오므로 실제 원료를 섞지 않는다
+            if has_text or (keys and product.id not in example_product_ids()):
+                break
+        else:
+            return None
+    read_with_saved_aliases(db, "")  # 사전이 비어 있으면 AI를 부르기 전에 멈춘다
+    return Label(product.id, product.name, has_text, keys, _codes_in_name(db, product.name))
 
 
 def save_read(

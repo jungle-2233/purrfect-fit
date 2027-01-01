@@ -254,6 +254,9 @@
 | `GET /{id}`, `PATCH /{id}` | 가게 정보 읽기, 보낸 값만 고치기. 주소와 좌표는 함께 보낸다 |
 | `POST /{id}/services`, `PUT /{id}/services/{serviceId}` | 메뉴·객실 추가, 전체 값 바꾸기. 지우지 않고 `isActive`를 끈다 |
 | `POST /{id}/price-photo` | 요금표 사진 한 장(form의 `file`)을 메뉴·객실 초안으로 바꾼다. 저장하지 않는다 |
+| `POST /{id}/photos` | 가게 사진 한 장(form의 `file`)을 맨 뒤에 넣는다. 5장을 넘으면 409 |
+| `POST /{id}/photos/{photoId}/cover`, `DELETE /{id}/photos/{photoId}` | 대표 사진으로 바꾸기, 지우기. 대표를 지우면 다음 사진이 대표가 된다 |
+| `PUT`, `DELETE /{id}/services/{serviceId}/photo` | 메뉴·객실 사진 한 장 넣기(있으면 바꾸기), 지우기 |
 | `POST /{id}/review` | 공개하기 전에 어색한 곳을 알려 준다(`suggestions`). 공개를 막지 않는다 |
 | `POST /{id}/publish`, `POST /{id}/unpublish` | 공개, 비공개 |
 | `GET`, `POST /{id}/availability`, `DELETE /{id}/availability/{availabilityId}` | 휴무·수량 변경 목록, 추가, 삭제 |
@@ -264,7 +267,15 @@
 - 쉬는 시간이 영업시간을 모두 덮는 요일은 저장하지 않는다. 쉬는 요일은 목록에서 뺀다.
 - 휴무에 `serviceId`가 없으면 업체 전체 휴무이고 `capacity`는 0만 받는다. 수량을 바꾸려면 `serviceId`를 보낸다.
 - 추가금의 `id`는 서버가 만든다. 고칠 때는 받은 `id`를 그대로 보낸다.
-- 동물병원 등록은 4단계에서, 가게 사진은 공개 주소를 확인한 뒤 만든다. 휴무와 겹치는 예약은 예약 표가 생기면 보여 준다.
+- 동물병원 등록은 4단계에서 만든다. 휴무와 겹치는 예약은 예약 표가 생기면 보여 준다.
+
+### 가게 사진
+
+- ✅ 가게 사진은 5장까지, 메뉴·객실 사진은 하나에 한 장이다. 맨 앞 사진이 대표이고, 사진이 없어도 공개할 수 있다. (2027-01-01 담당자 silverzzo 결정)
+- ✅ 판매자센터의 사진 화면 한곳에서 모두 올리고, 옆에서 손님에게 보일 모습을 미리 본다. 미리보기는 손님 화면의 사진 자리를 흉내 낸 것이라 손님 화면이 바뀌면 함께 고친다. (2027-01-01 담당자 silverzzo 결정)
+- 대표 사진은 `places.s3_key`, 나머지는 순서대로 `image_keys`, 메뉴·객실 사진은 `place_services.s3_key`에 저장한다.
+- 커뮤니티 사진처럼 서버가 새로 그려 위치와 기기 정보를 없앤 JPG로 저장한다.
+- 사진 주소는 손님 화면과 같은 공개 주소(`IMAGE_BASE_URL`)다. ❓ 배포한 서버에서 `places/` 폴더의 사진이 이 주소로 열리는지 확인한다. 내 컴퓨터에서 보려면 `IMAGE_BASE_URL=http://localhost:8000/api/files`로 둔다.
 
 ### 요금표 사진 읽기
 

@@ -181,7 +181,7 @@ def test_wrong_photos_are_refused(kong, folder, monkeypatch):
     assert kong.send(count=6).status_code == 422
     assert kong.send(photo=b"not a photo").status_code == 415
     assert kong.send(photo=picture((400, 400))[:300]).status_code == 415
-    monkeypatch.setattr("app.community.photos.MAX_PIXELS", 100)
+    monkeypatch.setattr("app.core.images.MAX_PIXELS", 100)
     assert kong.send().status_code == 413
     assert kong.feed() == [] and saved_files(folder) == []
 
