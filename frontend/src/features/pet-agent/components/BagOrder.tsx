@@ -1,13 +1,16 @@
+import { useContext } from "react";
+import { ShoppingReadOnly } from "../shoppingReadOnly";
 import { won } from "@/entities/cart/cart";
 import { useBagOrder } from "../hooks/useBagOrder";
 import type { ShoppingProduct } from "../types";
 
 export function BagOrder({ garment, optionName }: { garment: ShoppingProduct; optionName?: string }) {
   const order = useBagOrder(garment, optionName);
+  const readOnly = useContext(ShoppingReadOnly);
   if (!order.foods.length && !order.error && !order.catalogError) return null;
 
   return (
-    <section aria-label="사료와 함께 주문" className="space-y-2 rounded-2xl border border-surface-border p-3 text-sm">
+    <section inert={readOnly} aria-label="사료와 함께 주문" className="space-y-2 rounded-2xl border border-surface-border p-3 text-sm">
       {order.pending ? (
         <>
           <p className="font-bold">{order.pending.add ? "고른 옷을 담고 사료와 함께 주문서로 갈까요?" : "담아 둔 옷과 사료를 함께 주문서로 넘길까요?"}</p>

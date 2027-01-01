@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PawIcon } from "@/components/icons";
 import { elapsed } from "@/components/notifications/inbox";
 import type { DogProfile } from "@/entities/pet/types";
@@ -25,16 +25,24 @@ type Props = {
   onLeave: () => void;
 };
 
-/** 두 줄까지 보이는 글 길이. 이보다 길면 접어 둔다. */
-const SHORT = 40;
-
 /** 글 하나. 위에서부터 누구인지, 사진, 좋아요와 저장, 글과 상품이 이어진다. */
 export function FeedPost({ post, dog, now, canAct, onReact, onReport, onDelete, onLeave }: Props) {
   const { postId, petName, content, imageUrls, hashtags, products, likeCount, isLiked, isSaved } = post;
   const [isReporting, setIsReporting] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const reasons = similarReasons(dog, post);
-  const isLong = (content?.length ?? 0) > SHORT || !!content?.includes("\n");
+  const text = useRef<HTMLParagraphElement>(null);
+  const [isCut, setIsCut] = useState(false);
+  const isLong = isCut || !!content?.includes("\n");
+
+  // 두 줄에서 잘리는지는 이름 길이와 화면 폭에 따라 달라 직접 잰다
+  useEffect(() => {
+    if (isOpen || !text.current) return;
+    const observer = new ResizeObserver(([{ target }]) => setIsCut(target.scrollHeight > target.clientHeight));
+    observer.observe(text.current);
+    return () => observer.disconnect();
+  }, [isOpen]);
+
   return (
     <article id={postId} aria-label={`${petName} 보호자의 글`} className="scroll-mt-4 border-b border-surface-border pb-6">
       <div className="flex items-center gap-2.5">
@@ -59,7 +67,7 @@ export function FeedPost({ post, dog, now, canAct, onReact, onReport, onDelete, 
       </div>
       {likeCount > 0 && <p className="text-[14px] font-bold">좋아요 {likeCount.toLocaleString()}개</p>}
       {content && (
-        <p className={`mt-1 text-[15px] leading-[1.55] break-words ${isOpen ? "whitespace-pre-line" : "line-clamp-2"}`}><b className="mr-1.5">{petName}</b>{content}</p>
+        <p ref={text} className={`mt-1 text-[15px] leading-[1.55] break-words ${isOpen ? "whitespace-pre-line" : "line-clamp-2"}`}><b className="mr-1.5">{petName}</b>{content}</p>
       )}
       {isLong && <button type="button" aria-expanded={isOpen} aria-label={`${petName}의 글 ${isOpen ? "접기" : "더 보기"}`} onClick={() => setIsOpen(!isOpen)} className="min-h-11 cursor-pointer text-[14px] text-foreground-muted hover:underline">{isOpen ? "접기" : "더 보기"}</button>}
       {hashtags.length > 0 && <p className="mt-1 text-[14px] font-bold break-words text-brand">{hashtags.map((tag) => `#${tag}`).join(" ")}</p>}

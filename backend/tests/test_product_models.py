@@ -32,9 +32,9 @@ REJECTED = ModelHTTPError.for_category(
 )
 
 
-def add_product(db, *, category="clothes", sized=True):
+def add_product(db, *, category="clothes", sized=True, name="줄무늬 티"):
     product = Product(
-        name="줄무늬 티",
+        name=name,
         brand="테스트",
         price=100,
         category=category,
@@ -250,6 +250,20 @@ def test_make_saves_every_color(db, maker):
     assert asked["sizes"][0]["chestCm"] == 34
     assert asked["sizeMeasureType"] == "garment"
     assert maker.reads == 1  # 자세가 같은 색은 한 번만 읽는다
+
+
+@pytest.mark.parametrize(
+    ("name", "colors"),
+    [
+        ("줄무늬 티 파랑 S-XL", ["파랑"]),  # 빨강은 따로 파는 상품의 사진이다
+        ("줄무늬 티 빨강/파랑", ["빨강", "파랑"]),
+        ("줄무늬 티 블루", ["빨강", "파랑"]),  # 색을 다르게 부르면 가려내지 않는다
+    ],
+)
+def test_only_the_color_in_the_name_is_made(db, maker, name, colors):
+    product_id = add_product(db, name=name)
+    assert asyncio.run(make.make_model(product_id)) == "ready"
+    assert [cloth["color"] for cloth in model_of(db, product_id).clothes] == colors
 
 
 def test_color_in_another_pose_is_read_again(db, maker):

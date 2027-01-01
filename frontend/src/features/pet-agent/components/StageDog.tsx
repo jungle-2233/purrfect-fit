@@ -2,15 +2,15 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { AnimatedDogViewer, type FitLines } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { sizeOrDefault } from "@/components/dog-3d/firstSize";
+import type { ProductCloth } from "@/components/dog-3d/productClothes";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 import { toMemberDog } from "@/entities/pet/memberDog";
 import type { SizeVerdict } from "@/entities/product/sizeVerdict";
-import { sizeOrDefault } from "../clothFit";
 import { toDogSize } from "../dogSize";
 import { fitLabels } from "../fitMarks";
 import { useMyDog } from "../my-dog/useMyDog";
 import { PageProfile } from "../pageProfile";
-import type { ProductCloth } from "../try-on/api";
 import { FitLabels } from "./FitLabels";
 
 const DOG_URL = "/dogs/curly-white/";
@@ -48,7 +48,8 @@ export function StageDog({ cloth, photo, name, sizeLabel, verdict }: StageDogPro
   }, [stage, labels]);
 
   const image = <AssetImage src={photo} alt={name} loading="eager" className="absolute inset-0 m-auto aspect-square h-[84%] rounded-[20px] object-cover md:h-auto md:w-[80%]" />;
-  if (!outfit || myDog.isLoading || myDog.isMaking) return image;
+  // 내 강아지의 3D를 만들지 못했으면 다른 강아지에게 입히지 않는다
+  if (!outfit || myDog.isLoading || myDog.isMaking || myDog.failure) return image;
   return (
     <>
       <div className="absolute inset-x-0 top-0 bottom-8">

@@ -1,6 +1,6 @@
 import { getAuthSnapshot, subscribeAuth } from "@/entities/session/sessionStore";
 import type { ChatMessage, ShoppingTurnResponse } from "./types";
-import type { TurnProgress } from "./shoppingApi";
+import type { TablePreview, TurnProgress, TurnUpdate } from "./shoppingApi";
 import type { SoldOutCartOption } from "./cartStock";
 
 // 대화 화면 밖에 두어, 다른 화면을 보는 동안에도 답을 기다린다. 새로고침하거나 탭을 닫으면 사라진다.
@@ -9,7 +9,7 @@ import type { SoldOutCartOption } from "./cartStock";
 /** unsent: 저장이 충돌해 처리되지 못한 질문. 화면을 옮겨도 잃지 않도록 여기에 두고, 자동으로 다시 보내지 않는다. */
 export type Turn =
   | { status: "needs_profile"; text: string }
-  | { status: "sending"; text: string; progress: TurnProgress[] }
+  | { status: "sending"; text: string; progress: TurnProgress[]; guidance?: string; preview?: TablePreview }
   | { status: "answered"; text: string; answer: ShoppingTurnResponse }
   | { status: "restored"; text: string; reply: string; unsent?: string }
   | { status: "failed"; text: string; message: string; unsent?: string; stock?: SoldOutCartOption };
@@ -80,9 +80,19 @@ export function progressKey(event: TurnProgress) {
   return typeof event === "string" ? event : `${event.kind}:${event.target}`;
 }
 
-export function showTurnProgress(signal: AbortSignal, event: TurnProgress) {
+export function showTurnProgress(signal: AbortSignal, event: TurnUpdate) {
   const { turn } = talk;
   if (signal.aborted || signal !== request?.signal || turn?.status !== "sending") return;
+
+  // 중간 결과는 전송 중에만 보인다. 확정한 표와 세션은 중단하거나 실패해도 유지한다.
+  if (typeof event !== "string" && event.kind === "guidance") {
+    return patchTalk({ turn: { ...turn, guidance: event.text } });
+  }
+  if (typeof event !== "string" && event.kind === "tablePreview") {
+    const session = talk.sessionId ?? turn.preview?.sessionId;
+    if (event.petId !== talk.petId || (session && session !== event.sessionId)) return;
+    return patchTalk({ turn: { ...turn, preview: event } });
+  }
 
   const key = progressKey(event);
   const index = turn.progress.findIndex(item => progressKey(item) === key);

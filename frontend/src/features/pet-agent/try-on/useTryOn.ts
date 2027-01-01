@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { fetchProductClothes } from "@/components/dog-3d/productClothes";
 import type { useDogProfile } from "@/entities/pet/useDogProfile";
+import { askVerdict, lastVerdict } from "@/entities/product/askVerdict";
 import type { ProductSizeVerdict } from "@/entities/product/sizeVerdict";
 import {
   pickWornOption,
@@ -9,11 +11,9 @@ import {
   wearLinkedProduct,
   wearProduct,
 } from "@/entities/product/wornProduct";
-import { fetchProductClothes } from "./api";
 import type { ShoppingRow } from "../types";
 import { fittingText, sizeText } from "./sizeText";
 import { NOTHING_WORN, tryOnReducer, wearingOf } from "./tryOnState";
-import { askVerdict, lastVerdict } from "./verdicts";
 
 const NOT_MADE = "이 옷은 아직 3D로 준비되지 않았어요";
 const MAKING = "이 옷을 3D로 만드는 중이에요. 잠시 뒤에 다시 눌러 주세요";
@@ -21,8 +21,8 @@ const LOAD_FAILED = "옷을 불러오지 못했어요. 다시 눌러 주세요";
 const WEAR_FAILED = "옷을 입히지 못했어요. 다시 눌러 주세요";
 const VERDICT_WAIT_MS = 2_000; // 이만큼 기다려도 사이즈 판정이 없으면 먼저 입힌다
 
-/** 입혀보기로 고른 상품의 3D 옷과 지금 고른 색상·사이즈. 처음 사이즈는 상품 상세와 같은 판정으로 고른다. */
-export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: ShoppingRow[]) {
+/** 입혀보기로 고른 상품의 3D 옷과 지금 고른 색상·사이즈. 처음 사이즈는 상품 상세와 같은 판정으로 고른다. canDress: 옷을 입힐 3D 강아지가 나올 화면인지 */
+export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: ShoppingRow[], canDress = true) {
   const productId = useWornProduct();
   const row = table?.find(r => productId && r.fittings?.[productId]);
   const fitting = productId ? row?.fittings?.[productId] : undefined;
@@ -103,7 +103,7 @@ export function useTryOn(profile: ReturnType<typeof useDogProfile>, table?: Shop
     /** 고른 옷을 아직 불러오는 중인지. 그동안 outfit은 앞에 입은 옷이다. */
     isLoading: productId !== null && worn?.productId !== productId,
     /** 옷을 불러오거나 입히는 중인지. 처음 입히면 몇 초 걸린다. */
-    isDressing: productId !== null && (worn?.productId !== productId || shown !== outfit),
+    isDressing: productId !== null && (worn?.productId !== productId || (canDress && shown !== outfit)),
     failure: productId === null ? failure : null,
     closeFailure: () => setFailure(null),
     pickColor(color: string) {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TrialReservationNotice } from "./TrialReservationNotice";
 import { useCallback } from "react";
 import { useConfirm } from "@/components/useConfirm";
 import { useCancelReservation, useReservationHistory } from "../hooks/useReservationHistory";
@@ -11,7 +12,7 @@ import {
 import { MyPageFrame } from "./MyPageFrame";
 import { reservationCard, ReservationLoadState } from "./ReservationLoadState";
 
-export function ReservationDetail({ reservationId }: { reservationId: string }) {
+export function ReservationDetail({ reservationId, children }: { reservationId: string; children?: React.ReactNode }) {
   const load = useCallback((signal: AbortSignal) => fetchReservation(reservationId, signal), [reservationId]);
   const { data, error, retry, setData } = useReservationHistory(load, reservationId);
   const { confirm, dialog } = useConfirm();
@@ -39,6 +40,7 @@ export function ReservationDetail({ reservationId }: { reservationId: string }) 
               <strong role="status" className="text-sm text-(--brand)">{statusLabel[data.status]}</strong>
             </div>
             <h2 className="mt-3 text-xl font-bold">{data.placeName}</h2>
+            {data.isTrial && <TrialReservationNotice />}
             <dl className="mt-4 grid gap-2 text-sm">
               <Row label="예약 번호" value={data.reservationId} />
               <Row label="반려견" value={data.petName} />
@@ -54,6 +56,7 @@ export function ReservationDetail({ reservationId }: { reservationId: string }) 
               {data.cancellationReason && <Row label="취소 사유" value={data.canceledBy === "system" && data.cancellationReason === "approval_timeout" ? "승인 기한이 지나 자동 취소됐어요." : data.cancellationReason} />}
             </dl>
           </section>
+          {data.status === "completed" && children}
           <QuoteHistory reservation={data} />
           {cancelError && <p role="alert" className={reservationCard + " text-sm text-danger"}>{cancelError}</p>}
           {data.canCancel && (

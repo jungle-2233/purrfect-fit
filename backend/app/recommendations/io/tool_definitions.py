@@ -11,6 +11,7 @@ from pydantic_ai import RunContext
 
 from app.products.schemas import ProductDetail
 from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS
+from app.recommendations.io.search_result import publish_search_guidance
 from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
 from app.recommendations.policies.search_conditions.items import search_target
@@ -31,13 +32,17 @@ class ShoppingTools:
             min_length=1, max_length=100,
         )] = None,
     ) -> dict:
-        """이번 대화에 반영할 변화와 기존 알레르기 정정을 검증한다."""
-        return await to_thread(self.apply_changes, ctx.deps, changes, corrected_allergy)
+        """새 변화나 기존 알레르기 정정이 있을 때만 호출한다."""
+        turn = ctx.deps
+        result = await to_thread(self.apply_changes, turn, changes, corrected_allergy)
+        if turn.publish_table and turn.has_table_preview:
+            turn.publish_table(turn)
+        return result
 
     async def search_products(
         self, ctx: RunContext[ShoppingTurn], request: SearchRequest,
     ) -> dict:
-        """한 품목의 상품 후보와 적합성 판정·재고를 조회한다."""
+        """한 품목의 후보·판정·재고를 조회한다. 현재 table로 충분한 사실 확인에는 쓰지 않는다."""
         turn = ctx.deps
         if turn.awaiting_change_validation:
             return {"searched": False, "error": "변화 검증 후 검색을 다시 요청하세요."}
@@ -47,13 +52,19 @@ class ShoppingTools:
         if key:
             turn.items[key] = search
             turn.search.answer = search.answer  # 상세 조회 대상은 직전 조회 기준이다.
+        if "available_ids" in observation:
+            if key and not turn.stock:
+                publish_search_guidance(turn)
+            if turn.publish_table:
+                turn.publish_table(turn)
+        if key:
             return {"item_key": key, **observation}
         return observation
 
     async def product_detail(
         self, ctx: RunContext[ShoppingTurn], product_id: UUID, include_reviews: bool = False,
     ) -> dict:
-        """최근 후보의 상세 조회. include_reviews로 후기 발췌와 유사 가슴둘레 착용 통계를 본다."""
+        """이번 턴 검색 후에만 상세 조회. include_reviews로 타인 후기 발췌와 착용 통계를 본다."""
         turn = ctx.deps
         candidates = _visible_candidates(turn)
         item = next((card for card in candidates if card.product_id == product_id), None)

@@ -40,10 +40,10 @@ export const reportPost = (postId: string, reason: string) =>
 export const fetchTaggable = async (): Promise<Purchase[]> =>
   (await apiRequest<Purchase[]>("/api/orders/me", { cache: "no-store" })).filter(canTag);
 
-/** 배송이 끝난 내 상품과, 그 상품으로 사진을 올렸는지 */
+/** 배송이 끝난 내 상품과, 그 상품으로 사진을 올렸는지. 첫 화면마다 부르므로 내 글은 최근 것만 한 번에 본다. */
 export async function fetchMyShelf(): Promise<(Purchase & { isPosted: boolean })[]> {
-  const [purchases, posts] = await Promise.all([fetchTaggable(), fetchMyPosts()]);
-  const posted = new Set(posts.flatMap(({ products }) => products.map(({ productId }) => productId)));
+  const [purchases, posts] = await Promise.all([fetchTaggable(), fetchPages(`${POSTS}/me`, {}, 0, PAGE_MAX)]);
+  const posted = new Set(posts.items.flatMap(({ products }) => products.map(({ productId }) => productId)));
   return purchases.map((purchase) => ({ ...purchase, isPosted: posted.has(purchase.productId) }));
 }
 

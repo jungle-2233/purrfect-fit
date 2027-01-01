@@ -11,6 +11,7 @@ import { readOutfit } from "./order.js";
 import { createPrints } from "./prints.js";
 import { STITCH_FRAG, stitchVert } from "./stitches.js";
 import { strideShares } from "./stride.js";
+import { createSwing } from "./swing.js";
 import { createTailor } from "./tailor.js";
 import { createVeil } from "./veil.js";
 import { grainOf, weaveImage, WEAVES } from "./weave.js";
@@ -25,19 +26,21 @@ import { grainOf, weaveImage, WEAVES } from "./weave.js";
  * @param caster 그림자를 드리울 것을 담는 곳
  * @param mat (정점 셰이더, 조각 셰이더, 설정) => 재질
  * @param pose { nod, earGather, mouth } 품종마다 다른 자세 값
+ * @param isGuest 옷을 안 입을 수도 있는 친구 강아지인지(tailor.js)
  * @param redraw 입고 있는 옷이나 털이 뒤늦게 바뀌었을 때 부르는 함수
  */
-export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, redraw }) {
+export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, isGuest, redraw }) {
   let worn = null; // { item, size, outfit }
   let made = null; // 입고 있는 옷(tailor.js)
   let dress = null; // 그 옷의 모양(parcel.js)
+  let swing = null; // 그 옷의 남는 천(swing.js). 몸에 맞는 옷은 null
   let meshes = [];
   let turn = 0;
   let round = 0; // 입은 옷을 다시 만든 횟수
   let shown = 0; // 지금 그리는 털 수
   let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   const marks = createMarks({ dog, U, fur, skin });
-  const tailor = createTailor({ dog, pose, onMarks });
+  const tailor = createTailor({ dog, pose, onMarks, isGuest });
   const prints = createPrints();
   /** 옷을 입히기 전에 꼭 봐야 하는 털 수. 더 심은 털은 옆의 털을 따라 두고, 입힌 뒤에 이어서 본다(marks.js) */
   const needed = () => Math.min(shown, firstHairs(dog.fur));
@@ -75,6 +78,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     }
     meshes = [];
     made = dress = null;
+    swing?.dispose();
+    swing = null;
     U.uBack.value.forEach((ring) => ring.set(0, 0, 0, 0));
     U.uMoves.value?.dispose();
     U.uMoves.value = null;
@@ -112,6 +117,10 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
         add(group, pile, material(`fur${layers}`, furVert(POSED, layers), FUR_FRAG, both));
       }
       U.uMoves.value = picture;
+      if (dress.slack) {
+        swing = createSwing(dress.slack, U);
+        swing.put();
+      }
       veil.put(geometry, dress.hooded);
     }
     tailor.wear(next);
@@ -186,8 +195,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
     async setFit(fit) {
       if (tailor.refit(fit, { curl: U.uCurl.value, long: U.uFurLong.value })) await remake();
     },
-    /** 움직일 때마다. motion = 화면의 강아지를 움직이는 뼈대 */
-    pose(motion) {
+    /** 움직일 때마다. motion = 화면의 강아지를 움직이는 뼈대, dt = 지난 시간(초), isSmall = 화면에서 작게 보여 천의 흔들림을 셈하지 않을지 */
+    pose(motion, dt, isSmall) {
       if (!dress) return;
       const { back, swings } = dress;
       if (back) poseBack(back, motion.now, U.uBack);
@@ -198,6 +207,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
       U.uAhead.value.fromArray(ahead);
       U.uUnder.value.fromArray(under);
       U.uBehind.value.fromArray(behind);
+      if (isSmall) swing?.rest();
+      else swing?.update(motion.now, dt, motion.turn, motion.at, walk);
     },
     /** 화면을 그리기 전에 장면마다. 옷 앞으로 나온 털을 가릴 수 있게 옷의 깊이를 적는다 */
     veil: veil.draw,

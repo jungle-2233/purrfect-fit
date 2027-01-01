@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from app.codes.ingredients import find_ingredient_codes
 from app.codes.models import CommonCode
 from app.core import storage
+from app.core.config import settings
 from app.core.images import Image
 from app.penpals.matching import needs_photo
+from app.pet_models.service import photo_locks
 from app.pets.models import Pet, PetAllergy, PetImage
 from app.pets.schemas import Allergy, Angle, PetCreate, PetImageRead, PetRead, PetUpdate
 from app.products.ingredients import normalize_name
@@ -58,11 +60,13 @@ def add_allergy(db: Session, user_id: UUID, pet_id: UUID, data: Allergy) -> PetR
 
 def save_image(db: Session, user_id: UUID, pet_id: UUID, angle: Angle, image: Image) -> PetRead:
     _find(db, user_id, pet_id)
+    _check_photo_lock(db, pet_id)
     db.commit()  # 파일을 저장하는 동안 DB 연결을 붙잡지 않는다
     key = storage.save_image(f"pets/{pet_id}", image)
     try:
         # 같은 방향을 동시에 올려도 한 장만 남게 강아지 줄을 잠근다
         pet = _find(db, user_id, pet_id, lock=True)
+        _check_photo_lock(db, pet_id)
         old = _images(db, pet_id, angle)
         old_keys = [row.s3_key for row in old]
         is_main = any(row.is_main for row in old)
@@ -83,6 +87,7 @@ def delete_image(db: Session, user_id: UUID, pet_id: UUID, angle: Angle) -> None
     rows = _images(db, pet_id, angle)
     if not rows:
         raise HTTPException(404, "사진을 찾을 수 없습니다.")
+    _check_photo_lock(db, pet_id)
     other = select(PetImage.id).where(PetImage.pet_id == pet_id, PetImage.angle != angle)
     if db.scalar(other.limit(1)) is None and needs_photo(db, user_id, pet_id):
         raise HTTPException(
@@ -94,6 +99,18 @@ def delete_image(db: Session, user_id: UUID, pet_id: UUID, angle: Angle) -> None
     db.commit()
     for key in keys:
         storage.delete_image(key)
+
+
+def _check_photo_lock(db: Session, pet_id: UUID) -> None:
+    until = photo_locks(db, [pet_id]).get(pet_id)
+    if until is None:
+        return
+    when = until.astimezone(KST)
+    raise HTTPException(
+        409,
+        f"사진은 {settings.photo_change_days}일에 한 번만 바꿀 수 있어요. "
+        f"{when.month}월 {when.day}일 {when:%H:%M}부터 다시 바꿀 수 있어요.",
+    )
 
 
 def _images(db: Session, pet_id: UUID, angle: Angle) -> list[PetImage]:
@@ -178,6 +195,7 @@ def _allergies(db: Session, pets: list[Pet]) -> dict[UUID, list[dict[str, Any]]]
 def _read(db: Session, pets: list[Pet]) -> list[PetRead]:
     allergies = _allergies(db, pets)
     images = defaultdict(list)
+    locks = photo_locks(db, [pet.id for pet in pets])
     query = select(PetImage).where(PetImage.pet_id.in_([pet.id for pet in pets]))
     for row in db.scalars(query.order_by(PetImage.angle, PetImage.created_at)):
         images[row.pet_id].append(
@@ -189,6 +207,7 @@ def _read(db: Session, pets: list[Pet]) -> list[PetRead]:
             pet_id=pet.id,
             allergies=allergies[pet.id],
             images=images[pet.id],
+            photos_locked_until=locks.get(pet.id),
             **{field: getattr(pet, field) for field in fields},
         )
         for pet in pets

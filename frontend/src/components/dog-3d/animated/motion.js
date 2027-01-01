@@ -16,6 +16,7 @@ const MOUTH_LOW = 0.02346;   // 기본 모형이 핥을 때 입의 높이(m)
 export const TIMES = { lick: 8, walk: 10 };          // 버튼을 누르면 이만큼(초) 되풀이하고 다시 서 있는다
 const WALK_PHASE = { hL: 0, fL: 0.25, hR: 0.5, fR: 0.75 };   // 걸을 때 발이 땅에 닿는 차례: 왼뒤 → 왼앞 → 오른뒤 → 오른앞
 const HIP = 0.217;                                     // 보통 강아지의 엉덩관절 높이(m)
+const CUT = 0.4;                                        // 끊긴 몸짓을 푸는 시간(초)
 const JAW_SHUT = -11.5;                                // 원래 모형은 입을 벌리고 있어서 다물게 하는 각도
 
 // 꼬리 흔드는 모양: [좌우 폭, 위아래 폭, 두 움직임의 어긋남, 들어 올림(+뒤로 눕힘), 빠르기, 시간]
@@ -66,6 +67,8 @@ export class Motion {
     this.calmSway();
     this.pose = new Pose(); this.acting = null; this.actT = 0; this.toward = 1; this.facing = 0;             // 하고 있는 몸짓(acts.js)과 시작한 뒤의 시간
     this.extra = null;                                                      // 놀 때 자세를 더하는 함수(play.js)
+    this.eases = false; this.cut = null;                                     // 몸짓이 도중에 끊기면 뚝 멈추지 않고 서서히 풀지, 풀고 있는 몸짓 { name, t, k }
+    this.over = null;                                                       // 다 만든 자세를 통째로 눕히거나 굴리는 함수(../walk/romp.js)
     this.panting = false; this.breathing = 0; this.holding = false;          // 헥헥거릴지, 그 정도, 입에 물건을 물었는지
     this.bow = 0; this.wantBow = false;                                      // 물건을 물려고 고개를 숙인 정도
     this.dive = 0;                                                           // 음식을 먹으려고 고개를 숙인 정도(0~1). meal.js가 매 장면 정한다
@@ -123,6 +126,7 @@ export class Motion {
     for (const n of this.names) B[n].quaternion.identity();
     const P = this.pose; P.reset(); P.legs = R.thighL.y / m / HIP; P.lids = blink(t) * (1 - licking);
     if (this.acting) { this.actT += dt; const act = ACTS[this.acting]; if (this.actT < act.seconds) act.run(P, this.actT, this.toward, this.facing); else this.acting = null; }
+    if (this.eases) this.easeOut(P, dt);
     this.extra?.(P, dt);
     const hush = !this.panting || QUIET.has(this.acting) || this.action === 'lick' || this.wantBow || this.holding; this.breathing = clamp(this.breathing + (hush ? -dt / 0.22 : dt / 0.5)); if (this.breathing > 0) pant(P, t, step(0, 1, this.breathing));
     this.lids = clamp(P.lids); this.lift = P.lift * m; if (P.sit > 0) this.sitDown(P); if (P.rear > 0) this.rearUp(P);
@@ -192,10 +196,17 @@ export class Motion {
       for (let j = 0; j < 3; j++) { this.now[o + j * 4] = e[j]; this.now[o + j * 4 + 1] = e[4 + j]; this.now[o + j * 4 + 2] = e[8 + j]; this.now[o + j * 4 + 3] = e[12 + j] - e[j] * r.x - e[4 + j] * r.y - e[8 + j] * r.z; }
       for (let j = 0; j < 12; j++) this.own[o + j] = this.now[o + j];
       if (yaw || ax || az) { for (let j = 0; j < 4; j++) { const X = this.now[o + j], Z = this.now[o + 8 + j]; this.now[o + j] = cy * X + sy * Z; this.now[o + 8 + j] = cy * Z - sy * X; } this.now[o + 3] += ax; this.now[o + 11] += az; }
-      for (let j = 0; j < 12; j++) this.late[o + j] += (this.now[o + j] - this.late[o + j]) * f;
     });
+    this.over?.(this.now);
+    for (let j = 0; j < this.now.length; j++) this.late[j] += (this.now[j] - this.late[j]) * f;
   }
 
+  /** 도중에 끊긴 몸짓을 짧은 시간 동안 조금씩 줄이며 이어서 한다. P에는 아직 몸짓만 들어 있을 때 부른다 */
+  easeOut(P, dt) {
+    if (this.acting) { this.cut = { name: this.acting, t: this.actT, k: 1 }; return; }
+    const c = this.cut; if (!c) return; c.t += dt; c.k -= dt / CUT; if (c.k <= 0 || c.t >= ACTS[c.name].seconds) { this.cut = null; return; }
+    const { lids } = P; ACTS[c.name].run(P, c.t, this.toward, this.facing); P.fade(step(0, 1, c.k), lids);
+  }
   /** 앉은 만큼 엉덩이를 내리고 뒷다리를 접는다. 엉덩이가 내려가는 높이로 등이 서는 각도를 정해서 다리가 짧은 강아지도 앉는다 */
   sitDown(P) {
     const R = this.rest, k = P.sit, m = this.scale, hip = R.thighL, front = R.upperL, L = Math.hypot(front.z - hip.z, front.y - hip.y), base = Math.asin(clamp((hip.y - front.y) / L, -0.5, 0.5));
@@ -241,7 +252,7 @@ export class Motion {
     if (front) { B['scap' + k].quaternion.setFromAxisAngle(X, (-z / reach * mix(11, 15, g) - 6 * l - 16 * more.reach) * D2R); B['scap' + k].updateMatrixWorld(true); }
     const F = _c.copy(R[n4 + k]); F.z += z + more.z * M; F.y += y + (more.y + this.pose.lift) * M; F.x += more.x * M;
     if (around) F.applyAxisAngle(Y, around);
-    const S = B[n1 + k].getWorldPosition(V()); if (more.reach > 0) { const long = R[n1 + k].distanceTo(R[n2 + k]) + R[n2 + k].distanceTo(R[n3 + k]) + R[n3 + k].distanceTo(R[n4 + k]); F.lerp(_b.set(S.x * 0.92, S.y + more.up * long, S.z + more.ahead * long), more.reach); }
+    const S = B[n1 + k].getWorldPosition(V()); if (more.reach > 0) { const long = R[n1 + k].distanceTo(R[n2 + k]) + R[n2 + k].distanceTo(R[n3 + k]) + R[n3 + k].distanceTo(R[n4 + k]); F.lerp(_b.set(S.x * 0.92 + more.x * M, S.y + more.up * long, S.z + more.ahead * long), more.reach); }
     const qt = new THREE.Quaternion().setFromAxisAngle(Y, around).multiply(_q.setFromAxisAngle(X, tilt * D2R)), mid = V().copy(R[n3 + k]).sub(R[n4 + k]).applyQuaternion(qt).add(F), scratching = !front && k === 'L' ? this.pose.scratch : 0;
     if (scratching > 0) this.toNeck(scratching, F, mid, qt); paw.copy(F);
     const l1 = R[n1 + k].distanceTo(R[n2 + k]), l2 = R[n2 + k].distanceTo(R[n3 + k]), d = V().copy(mid).sub(S), len = Math.min(d.length(), (l1 + l2) * 0.9995); d.normalize();

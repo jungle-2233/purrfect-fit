@@ -12,7 +12,7 @@ import { recheckReplacement } from "../recheckReplacement";
 import { useProducts } from "@/entities/product/useProducts";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { fetchRecommendations } from "../api";
-import { PetStage } from "./PetStage";
+import { PetStage, type DogState } from "./PetStage";
 import { toDogSize } from "../dogSize";
 import { pickTab } from "../firstProducts";
 import { GroomPanel } from "../groom/GroomPanel";
@@ -29,6 +29,7 @@ import { useCardAction } from "../try-on/useCardAction";
 import { useTryOn } from "../try-on/useTryOn";
 import { TryOnBar } from "../try-on/TryOnBar";
 import { opensTalk, replacementState } from "../talkView";
+import { ShoppingReadOnly } from "../shoppingReadOnly";
 import type { HomeProduct, ShoppingProduct, ShoppingTurnResponse } from "../types";
 import { stageTint } from "../stageTint";
 import { useReadyOutfits } from "../try-on/useReadyOutfits";
@@ -112,8 +113,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   // 재측정 중인 null도 서버의 판정이다. 저장된 치수로 개별 값을 채우지 않는다.
   const size = chat.measurements ?? toDogSize(pet);
   const table = chat.panel?.table;
-  const tryOn = useTryOn(profile, table);
-  const [isMaking, setIsMaking] = useState(false);
+  const [dogState, setDogState] = useState<DogState>("shown");
+  const isFailed = dogState === "failed"; // 강아지가 사진이라 옷을 입히거나 음식을 먹일 수 없다
+  const tryOn = useTryOn(profile, table, !isFailed);
   const wornHex = tryOn.outfit ? tryOn.colors.find(({ color }) => color === tryOn.color)?.hex : undefined;
   const [tappedId, setTappedId] = useState<string | null>(null);
   const groom = useGroom(pet?.breed ?? null);
@@ -183,6 +185,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     : chat.isRestoring ? "이전 대화를 불러오는 중이에요." : null;
 
   return (
+    <ShoppingReadOnly value={turn?.status === "sending"}>
     <div
       // 강아지가 칸을 넘어가도 이 안(data-dog-room)에서는 잘리지 않는다. 상품 창에 가 있을 때 화면을 돌리면 남는 옛 그림은 화면을 넓히지 않게 자른다(overflow-x-clip). 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
       data-dog-room className="relative -mt-[76px] flex flex-1 flex-col overflow-x-clip bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
@@ -198,14 +201,14 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
               onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} onChangeFound={() => setChangedTurn(turn)} />
           ) : (
             <StageIntro petId={pet?.petId} onAskWeight={askWeight}
-              isWearing={wornProductId !== null} isMaking={isMaking} notice={notice} isBusy={isBusy} onAsk={send}
+              isWearing={wornProductId !== null && !isFailed} dogState={dogState} notice={notice} isBusy={isBusy} onAsk={send}
               onExplore={pet ? chat.openStock : undefined} />
           )}
         </section>
 
         <div className="isolate flex min-h-0 min-w-0 flex-col [grid-area:dog]">
           <PetStage size={size} stageRef={stageRef} profile={profile} tryOn={tryOn}
-            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onMakingChange={setIsMaking}
+            showTryOnBar={Boolean(turn)} actionsOnTop showTestPickers={false} onDogStateChange={setDogState}
             groom={groom} showGroomButton={!turn}
             isCompact={Boolean(turn)} />
         </div>
@@ -222,7 +225,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
               onSelect={chat.select} selectionNotice={chat.selectionNotice} onApprove={chat.approve} onReview={chat.refreshReplacement}
               isAllergyRegistered={pet !== null && pet.allergyStatus !== "unknown"} onAskAgain={() => send(chat.panelText)}
               answer={chat.panel} wornProductId={wornProductId} onTryOn={toggleWorn}
-              foodId={feeding.foodId} onFeed={isStill ? undefined : toggleFed}
+              foodId={feeding.foodId} onFeed={isStill || isFailed ? undefined : toggleFed}
               phone={{
                 // 이름은 아래 상품 카드에 있어 빼고, 안내는 있을 때만 자리를 차지한다
                 tryOnBar: <div data-compact className="group/try flex shrink-0 justify-center empty:hidden group-has-[form_input:focus]/flow:hidden lg:hidden"><TryOnBar tryOn={tryOn} /></div>,
@@ -267,5 +270,6 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         </div>
       </div>
     </div>
+    </ShoppingReadOnly>
   );
 }

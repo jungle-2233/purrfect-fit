@@ -96,11 +96,30 @@ def looks(use):
     return _known()["seen"][use]
 
 
-def places(use, root, normal, parts):
+def places(use, at, normal, parts):
     """고른(choose) 강아지들의 칸마다, 이 강아지에서 그 자리에 가장 가까운 털의 번호.
-    root, normal, parts: 이 강아지 털의 자리, 방향, 부위"""
+    at: 이 강아지의 털을 보통 크기 강아지로 옮긴 자리(usual), normal, parts: 방향, 부위"""
     known = _known()
-    few = np.random.default_rng(0).permutation(len(root))[:FEW]
-    at = usual(root, parts)[few]
-    tree = cKDTree(_place(at, normal[few], parts[few]).astype(np.float32))
+    few = np.random.default_rng(0).permutation(len(at))[:FEW]
+    tree = cKDTree(_place(at[few], normal[few], parts[few]).astype(np.float32))
     return few[tree.query(known["place"][use], workers=CORES)[1]]
+
+
+@cache
+def _heads():
+    """부위를 알아볼 때 견주는 칸(특징, 부위). 머리의 칸은 모두, 나머지 몸은 넷에 하나만 쓴다"""
+    with np.load(Path(__file__).parent / "data" / "known_dogs.npz") as file:
+        parts = file["parts"].astype(np.float32) / 255
+    few = parts[:, [PARTS.index(n) for n in ("skull", "muzzle", "ear")]].sum(1) > 0.3
+    few[::4] = True
+    return _known()["seen"][few], parts[few]
+
+
+def parts_of(seen, top=12):
+    """사진의 칸마다 강아지의 어느 부위인지(PARTS 차례의 비율). seen: 칸마다의 특징(short)"""
+    known, parts = _heads()
+    like = seen @ known.T
+    near = np.argpartition(-like, top, 1)[:, :top]
+    close = np.take_along_axis(like, near, 1)
+    weight = np.exp((close - close.max(1, keepdims=True)) * 25)
+    return (parts[near] * (weight / weight.sum(1, keepdims=True))[..., None]).sum(1)

@@ -1,10 +1,9 @@
 """털 없는 몸(살, 코, 발톱, 눈, 눈꺼풀 테두리)의 삼각형 그물을 만든다. 모양은 shape.py의 거리 함수에서 온다."""
 
-import fast_simplification
 import numpy as np
 from skimage.measure import marching_cubes
 
-from . import shape
+from . import mesh, shape
 from .shape import V, cone, ell, fold, grad, nrm, ry, sdf, smax, smin, step
 
 SKIN_FACES = 92_000
@@ -24,14 +23,14 @@ def _surface(a, lo, h, mirror):
     if mirror:
         a = np.concatenate([a[:0:-1], a], 0)
         lo = (-(a.shape[0] // 2) * h, *lo[1:])
-    p, i, _, _ = marching_cubes(a, 0, spacing=(h, h, h))
+    p, i, _, _ = marching_cubes(a, 0, spacing=(h, h, h), mask=mesh.crossed(a))
     return (p + V(*lo)).astype(np.float32), i[:, ::-1].astype(np.int64)
 
 
 def _simplify(p, i, faces, f, steps):
     """면 수를 줄이고, 어긋난 점을 겉면으로 되돌린다."""
     if len(i) > faces:
-        p, i = fast_simplification.simplify(p, i, target_count=faces, agg=2)
+        p, i = mesh.fewer(p, i, faces)
     p = np.asarray(p, np.float32)
     d = f(p)
     out = grad(f, p, here=d)  # 조금만 옮기니 겉면으로 가는 방향은 한 번만 잰다
@@ -170,7 +169,11 @@ def _lids(B, around=72):
         tx, ty = -a * np.sin(t) + s * B.APEX * B.EYE_R * np.sin(2 * t), b * np.cos(t)
         away = nrm(ty[:, None] * side - tx[:, None] * up)
         edges.append([q - out * 0.0005, q + out * 0.0004])
-        for wide, high in ((0.0004, 0.0003), (0.0008, 0.0003), (0.0013, -0.0005)):
+        for wide, high in (
+            (0.0004, 0.0003),
+            (0.0008 + 0.8 * B.EYE_RIM, 0.0003),
+            (0.0013 + B.EYE_RIM, -0.0005),
+        ):
             lifted.append(q + away * wide + out * 0.0012)
             highs.append(np.full(around, high))
     p, high = np.concatenate(lifted), np.concatenate(highs)

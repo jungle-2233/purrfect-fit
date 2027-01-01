@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DogProfile } from "@/entities/pet/types";
 import { fetchPosts } from "../api";
-import { FIRST_VIEW } from "../text";
+import { feedView, FIRST_VIEW } from "../text";
 import type { FeedView, PhotoPost } from "../types";
 
 export const PAGE = 6;
@@ -19,7 +19,7 @@ export function useFeed(dog: DogProfile | null, query: string) {
   const [items, setItems] = useState<PhotoPost[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [isFailed, setIsFailed] = useState(false);
-  const view: FeedView = { who: filter.who, sort: filter.sort, query };
+  const view = feedView(filter, query);
   const current = useRef(filter);
   const latest = useRef(0);
   const isLoading = useRef(false);
@@ -54,7 +54,7 @@ export function useFeed(dog: DogProfile | null, query: string) {
   }, [dog]);
 
   useEffect(() => {
-    void load({ ...current.current, query }, [], Math.max(PAGE, left && left === start ? left.count : 0));
+    void load(feedView(current.current, query), [], Math.max(PAGE, left && left === start ? left.count : 0));
     return () => {
       latest.current += 1;
     };
@@ -72,7 +72,7 @@ export function useFeed(dog: DogProfile | null, query: string) {
     current.current = changed;
     setItems(null);
     setIsFailed(false);
-    return load({ ...changed, query }, [], PAGE);
+    return load(feedView(changed, query), [], PAGE);
   };
 
   return {

@@ -761,6 +761,35 @@ def test_item_retry_keeps_other_candidates_and_uses_turn_deadline(db, dog, monke
     asyncio.run(run())
 
 
+def test_empty_retry_withdraws_preview_without_saving_it(db, dog, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.recommendations import agent
+    from app.recommendations.io.search_result import publish_table_preview
+    from app.recommendations.policies.shopping_table.rows import ShoppingTable
+
+    product_option(db, "물그릇", category="living")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    context = agent.TurnContext(dog.user_id, dog.id, dog.name, "물그릇", set(), {"living": "생활"})
+    journey = ShoppingTable()
+    events = []
+    turn = agent.ShoppingTurn(
+        context, agent.SearchState(), float("inf"), session_id=uuid4(), on_progress=events.append,
+        publish_table=lambda current: publish_table_preview(current, journey, []),
+    )
+    ctx = SimpleNamespace(deps=turn)
+
+    async def run():
+        await agent.tools.search_products(ctx, agent.SearchRequest(target="new", keywords="물그릇"))
+        retry = agent.SearchRequest(target="item:1", keywords="급수기")
+        await agent.tools.search_products(ctx, retry)
+
+    asyncio.run(run())
+    previews = [event["table"] for event in events if event["kind"] == "tablePreview"]
+    assert [len(rows) for rows in previews] == [1, 0]
+    assert journey == ShoppingTable()
+
+
 def test_item_limit_does_not_let_another_item_expand_a_single_selection():
     from types import SimpleNamespace
 
@@ -2530,6 +2559,145 @@ def test_recommendations_are_bound_to_each_item_through_selection_and_restore(
             assert {row.key: row.selected_ids for row in restored.table} == {
                 left.key: [cup], right.key: [],
             }
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize(("label", "display"), [
+    ("A/S 키트", "A/S 키트"),
+    ("산책-하네스(소형)", "산책-하네스(소형)"),
+    ("가" * 30, "가" * 30),
+    ("가" * 31, "가" * 29 + "…"),
+    ("- /()", None),
+    ("담요\n다른 문장", None),
+    ("담요를 챙길까요?", None),
+])
+def test_guidance_formats_item_names_without_changing_the_search(label, display):
+    from app.recommendations import agent
+    from app.recommendations.io.search_result import publish_search_guidance
+    from app.recommendations.schemas import RecommendationResultView
+    from app.recommendations.turn_state import ItemSearch
+
+    events = []
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "여행 준비", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), 0, on_progress=events.append)
+    for key, query, name in [("item:1", "물그릇", "물그릇"), ("item:2", "", label)]:
+        scope = agent.SearchScope(category_code="", query=query, item_label=name)
+        turn.items[key] = ItemSearch(
+            agent.SearchState(scope=scope), agent.TurnDraft("", result=RecommendationResultView()),
+        )
+        publish_search_guidance(turn)
+
+    expected = f"먼저 살펴볼 품목: 물그릇, {display}." if display else ""
+    assert turn.guidance == expected
+    assert events == ([{"kind": "guidance", "text": expected}] if display else [])
+    assert turn.items["item:2"].state.scope.item_label == label
+
+
+def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(db, dog, monkeypatch):
+    from app.recommendations import agent
+    from app.recommendations.io import chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    bowl = product_option(db, "접이식 물그릇", category="living").product_id
+    blanket = product_option(db, "숙소 담요", category="living").product_id
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    events = []
+    calls = []
+
+    def respond(messages, info):
+        calls.append(len(events))
+        if len(calls) == 1:
+            return ModelResponse(parts=[
+                ToolCallPart("search_products", {"target": "new", "query": "물그릇"}),
+                ToolCallPart("search_products", {"target": "new", "query": "담요"}),
+            ])
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "results", "headline": "이동 중에는 접이식 물그릇이 편해요.",
+            "item_picks": [{"item_key": "item:1", "product_ids": [str(bowl)]}],
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            answer = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                pet_id=dog.id, session_id=chat.session_id, message="여행 가야하는데 뭐 준비할까?",
+            ), model=FunctionModel(respond), on_progress=events.append)
+            updates = [e["text"] for e in events[:calls[1]] if e["kind"] == "guidance"]
+            assert "물그릇" in updates[0] and "담요" not in updates[0]
+            intro = updates[-1]
+            assert "물그릇" in intro and "담요" in intro and "접이식" not in intro
+            assert answer.reply.startswith(intro) and answer.reply.count(intro) == 1
+            previews = [e for e in events[:calls[1]] if e["kind"] == "tablePreview"]
+            assert [len(e["table"]) for e in previews] == [1, 2]
+            assert [r["label"] for r in previews[-1]["table"]] == ["물그릇", "담요"]
+            assert [r["key"] for r in previews[-1]["table"]] == [r.key for r in answer.table]
+            assert [r["cards"][0]["productId"] for r in previews[-1]["table"]] == [
+                str(bowl), str(blanket),
+            ]
+            assert [p.product_id for p in answer.result.recommended] == [bowl]
+            restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+            assert restored.table == answer.table and restored.messages[-1].text == answer.reply
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(chat.session_id), scope=chat.scope)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("first_field", ["query", "keywords"])
+def test_empty_trip_items_survive_followup_without_losing_other_tabs(
+    db, dog, monkeypatch, first_field,
+):
+    from app.recommendations import agent
+    from app.recommendations.io import chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    bowl = product_option(db, "물그릇", category="living").product_id
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    events = []
+    names = ["이동장", "배변봉투", "물그릇", "인식표"]
+    searches = [{"target": "new", "query": name} for name in names]
+    searches[0] = {"target": "new", first_field: names[0]}
+
+    def respond(messages, info):
+        if searches:
+            parts = [ToolCallPart("search_products", args) for args in searches]
+            searches.clear()
+            return ModelResponse(parts=parts)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "results", "headline": "이동장 규격은 항공사에 확인해 주세요.",
+        })])
+
+    async def replay():
+        chat = await chat_store.load_chat(dog.user_id, dog.id, None)
+        await chat_store.save_chat(chat, {})
+        try:
+            async def send(message):
+                return await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+                    pet_id=dog.id, session_id=chat.session_id, message=message,
+                ), model=FunctionModel(respond), on_progress=events.append)
+
+            message = "내일 제주도가는데, 뭐가 필요할까"
+            first = await send(message if first_field == "query" else message + " 이동장도 찾아줘")
+            assert [r.label for r in first.table] == names
+            preview = [e["table"] for e in events if e["kind"] == "tablePreview"][-1]
+            assert [r["label"] for r in preview] == names
+            assert [r["key"] for r in preview] == [r.key for r in first.table]
+            assert all(name in first.reply for name in names)
+            assert [p.product_id for r in first.table for p in r.cards] == [bowl]
+            restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+            assert restored.table == first.table
+
+            searches.append({"target": first.table[0].key, "query": "기내용 이동장"})
+            followup = await send("비행기로")
+            assert {r.key: r for r in followup.table} == {r.key: r for r in first.table}
+            restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
+            assert restored.table == followup.table
         finally:
             async with chat_store._open_store(write=True) as store:
                 await store.delete(str(chat.session_id), scope=chat.scope)

@@ -61,6 +61,9 @@ export function suggestHashtags({ breed }: { breed: string | null }, content: st
 /** 처음에 보여 줄 조건 */
 export const FIRST_VIEW: FeedView = { who: "all", sort: "latest", query: "" };
 
+/** 고른 탭과 순서, 주소의 찾는 말로 실제로 볼 조건을 만든다. 찾을 때는 저장한 사진만이 아니라 모든 글에서 찾는다. */
+export const feedView = ({ who, sort }: Omit<FeedView, "query">, query: string): FeedView => ({ who: query && who === "saved" ? "all" : who, sort, query });
+
 type Pet = { breed: string | null; weightKg: number | null };
 
 /** 예: "말티즈 · 4.3kg". 모르는 값은 뺀다. */

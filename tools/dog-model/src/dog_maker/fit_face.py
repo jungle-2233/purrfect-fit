@@ -11,7 +11,7 @@ from skimage import measure
 
 from . import anydog, shape
 from . import ndimage as nd
-from .cam import best_camera, proj, projs, start, turn, turns
+from .cam import face_camera, face_errors, height, proj, projs, start, turn, turns
 from .shape import fold, length, shift, smin, step, together
 from .stopping import check
 from .table import T
@@ -24,6 +24,8 @@ WIDE = 0.42  # 반폭은 길이의 이만큼까지
 # 둥글게 깎은 머리는 얼굴을 통째로 공으로 만든다. 안 깎은 강아지에 쓰면 다른 견종으로 보여서, 점수가 이만큼 더 높아야 믿는다.
 # 깎은 두 마리는 깎지 않은 이름보다 2.3 넘게 높았고, 안 깎은 두 마리는 2.3 넘게 낮았다
 TRIMMED = {"pomeranian with a short round haircut": 1.2}
+BALL = 0.55  # 머리를 한 공으로 깎은 강아지로 볼 값(read_photos.BALL). 250마리로 쟀을 때 공 모양은 0.9부터, 아닌 강아지는 0.2까지였다
+CURLS = 1.35  # 본래 곱슬인 품종에는 더 받는 값. 귀가 늘어진 골든두들이 1.8, 공 모양으로 깎은 푸들이 2.4였다
 
 NEAR = 0.2  # 부위 값이 품종끼리 다른 정도(표준편차)의 이만큼까지는 달라도 눈에 안 보인다
 
@@ -53,58 +55,76 @@ def say(*a):
     log.debug(" ".join(str(x) for x in a))
 
 
+def _tail_in(job, n):
+    """사진 n의 윤곽에서 등 위로 나온 넓이, 뒤로 처진 넓이, 등 쪽으로 넘어온 정도. 옆모습이 아니면 None"""
+    g = job.found[n]
+    m = nd.binary_opening(g.mask, iterations=1)
+    P = g.points.copy()
+    sc = g.scores
+    if min(sc[[5, 6, 11, 12]].max(), 1) < 0.3:
+        return None
+    sx, hx = P[[5, 6], 0].mean(), P[[11, 12], 0].mean()
+    y, x = np.nonzero(m)
+    if abs(sx - hx) < 0.28 * np.ptp(x):
+        return None
+    if sx < hx:
+        m = m[:, ::-1]
+        w = m.shape[1] - 1
+        sx, hx = w - sx, w - hx
+    if hx < 0 or sx >= m.shape[1]:
+        return None  # 얼굴만 크게 찍은 사진: 어깨나 엉덩이가 사진 밖이다
+    g = sx - hx
+    T0 = [np.flatnonzero(m[:, int(v)]) for v in np.linspace(hx + 0.3 * g, hx + 0.7 * g, 12)]
+    T0 = [t for t in T0 if len(t) > 4]
+    if len(T0) < 6:
+        return None
+    back = np.median([t.min() for t in T0])
+    belly = np.percentile([t.max() for t in T0], 25)
+    H = max(belly - back, 4)
+    y, x = np.nonzero(m)
+    up = (x < hx + 0.15 * g) & (y < back - 0.22 * H)
+    mid = m[int(back + 0.45 * H)]
+    rear = int(hx)
+    while rear > 0 and mid[rear]:
+        rear -= 1
+    # 등 높이로 뻗은 꼬리는 처진 것이 아니다. 북슬한 꼬리는 윤곽이 끊겨 밑동만 남기도 한다
+    hang = (x < rear - 0.10 * g) & (y > back + 0.25 * H) & (y < back + H)
+    a, b = up.sum() / H**2, hang.sum() / H**2
+    over = float((x[up] > rear + 0.05 * g).mean()) if up.sum() > 5 else 0
+    say(
+        n,
+        "꼬리 윤곽 위",
+        round(float(a), 2),
+        "뒤",
+        round(float(b), 2),
+        "등 위로",
+        round(over, 2),
+    )
+    return a, b, over
+
+
 def _tail_seen(job):
     """옆모습 사진의 윤곽에서 꼬리가 등 위로 섰는지(up), 아래로 처졌는지(hang)"""
-    r = []
-    for n in job.read["photos"]:
-        g = job.found[n]
-        m = nd.binary_opening(g.mask, iterations=1)
-        P = g.points.copy()
-        sc = g.scores
-        if min(sc[[5, 6, 11, 12]].max(), 1) < 0.3:
-            continue
-        sx, hx = P[[5, 6], 0].mean(), P[[11, 12], 0].mean()
-        y, x = np.nonzero(m)
-        if abs(sx - hx) < 0.28 * np.ptp(x):
-            continue
-        if sx < hx:
-            m = m[:, ::-1]
-            w = m.shape[1] - 1
-            sx, hx = w - sx, w - hx
-        if hx < 0 or sx >= m.shape[1]:
-            continue  # 얼굴만 크게 찍은 사진: 어깨나 엉덩이가 사진 밖이다
-        g = sx - hx
-        T0 = [np.flatnonzero(m[:, int(v)]) for v in np.linspace(hx + 0.3 * g, hx + 0.7 * g, 12)]
-        T0 = [t for t in T0 if len(t) > 4]
-        if len(T0) < 6:
-            continue
-        back = np.median([t.min() for t in T0])
-        belly = np.percentile([t.max() for t in T0], 25)
-        H = max(belly - back, 4)
-        y, x = np.nonzero(m)
-        up = (x < hx + 0.15 * g) & (y < back - 0.22 * H)
-        mid = m[int(back + 0.45 * H)]
-        rear = int(hx)
-        while rear > 0 and mid[rear]:
-            rear -= 1
-        # 등 높이로 뻗은 꼬리는 처진 것이 아니다. 북슬한 꼬리는 윤곽이 끊겨 밑동만 남기도 한다
-        hang = (x < rear - 0.10 * g) & (y > back + 0.25 * H) & (y < back + H)
-        a, b = up.sum() / H**2, hang.sum() / H**2
-        over = float((x[up] > rear + 0.05 * g).mean()) if up.sum() > 5 else 0
-        r.append((a, b, over))
-        say(
-            n,
-            "꼬리 윤곽 위",
-            round(float(a), 2),
-            "뒤",
-            round(float(b), 2),
-            "등 위로",
-            round(over, 2),
-        )
+    r = [v for v in shape.each(functools.partial(_tail_in, job), job.read["photos"]) if v]
     if not r:
         return None, 0
     a, b, o = np.median(np.array(r), 0)
     return ("up" if a > 0.10 and a > b * 0.8 else "hang" if b > 0.07 else "none"), o
+
+
+def recut(ball, usual, coats, share):
+    """사진에서 읽은 머리 모양이 품종의 보통 미용과 다르면 대신 쓸 털. 말티즈나 시추를 비숑처럼 둥글게 깎았으면 비숑의 털,
+    비숑인데 귀를 따로 늘어뜨렸으면 말티푸의 털이다. 얼굴과 몸은 품종대로 둔다.
+    ball: 머리와 귀를 한 공으로 깎은 정도(read_photos.BALL, 못 봤으면 None), usual: 품종으로 고른 털,
+    coats, share: 섞는 품종마다의 털과 비율"""
+    clipped = [bool(c.get("round")) or c["type"] in ("long", "wavy", "curly") for c in coats]
+    if ball is None or np.dot(share, clipped) <= 0.5:
+        return None
+    cut = usual.get("round", 0)
+    if cut == 2:
+        return None if ball > BALL else T["maltipoo"]["coat"]
+    # 온몸이 곱슬이면 귀가 따로 늘어진 강아지(골든두들)도 조금은 공처럼 읽힌다
+    return T["bichon frise"]["coat"] if ball > BALL + CURLS * (usual["type"] == "curly") else None
 
 
 def prior(job, kg):
@@ -136,8 +156,10 @@ def prior(job, kg):
     CT = ["smooth", "dense", "long", "wavy", "curly", "wire"]
     cw = w.copy()
     if AT is not None:
+        # 사진에서 귀가 뚜렷하게 보이면 품종 이름보다 사진을 더 믿는다(귀가 선 랫 테리어)
+        low, much = (0.04, 1.0) if AT[9:14].max() > 0.8 else (0.08, 0.8)
         ew = [
-            x * np.clip(AT[9 + ET.index(v["ear"]["type"])], 0.08, 1) ** 0.8 for v, x in zip(vs, ew)
+            x * np.clip(AT[9 + ET.index(v["ear"]["type"])], low, 1) ** much for v, x in zip(vs, ew)
         ]
         cw = np.array(
             [
@@ -198,11 +220,15 @@ def prior(job, kg):
         cm=avg([v["cm"] for v in vs], w),
     )
     co, cw = sel("coat", ct, w)
+    usual = co[int(np.argmax(cw))]
+    if et == "drop" and (other := recut(RD.get("ball"), usual, [v["coat"] for v in vs], w)):
+        co, cw = [other], [1.0]
+        ct = other["type"]
+    ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
     cw = np.array(cw) / sum(cw)
     L = [
         np.array([np.array(c["L"][i], float) * x for c, x in zip(co, cw)]).sum(0) for i in range(9)
     ]
-    ro = max(zip(cw, [c.get("round", 0) for c in co]))[1]
     cp = lambda i: (
         -0.10 if ro == 2 and i in (4, 6) else -1.05,
         0.12 if ct == "smooth" else 0.35,
@@ -285,24 +311,21 @@ def fit(job):
     # 1. 품종 점수로 부위 값을 섞는다
     V = prior(job, job.weight_kg)
 
-    def bright():
-        v = []
-        for n in RD["photos"]:
-            im = np.asarray(job.images[n], float)
-            m = job.found[n].mask
-            m = (
-                nd.zoom(
-                    m.astype(np.uint8),
-                    (im.shape[0] / m.shape[0], im.shape[1] / m.shape[1]),
-                    order=0,
-                )
-                > 0
+    def bright(n):
+        im = np.asarray(job.images[n])
+        m = job.found[n].mask
+        m = (
+            nd.zoom(
+                m.astype(np.uint8),
+                (im.shape[0] / m.shape[0], im.shape[1] / m.shape[1]),
+                order=0,
             )
-            L = im @ np.array([0.3, 0.59, 0.11])
-            v.append(np.percentile(L[m], 65) / max(np.percentile(L, 96), 90))
-        return float(np.median(v))
+            > 0
+        )
+        L = im.astype(float) @ np.array([0.3, 0.59, 0.11])
+        return np.percentile(L[m], 65) / max(np.percentile(L, 96), 90)
 
-    V["bright"] = round(bright(), 2)
+    V["bright"] = round(float(np.median(shape.each(bright, RD["photos"]))), 2)
     say("밝기", V["bright"])
     B = anydog.Any().load(V)
     shape.B = B
@@ -485,7 +508,7 @@ def fit(job):
                 keep.append(i)
         return q[cKDTree(c[keep]).query(q)[0] < 0.06 * o["sz"]]
 
-    BD = {k: ears_only(k, bound(k)) for k in names}
+    BD = dict(zip(names, shape.each(lambda k: ears_only(k, bound(k)), names)))
 
     def inner(k):
         """처진 귀와 볼 사이: 사진에서 강아지로 이어져 있는 자리는 3D에서도 비어 보이면 안 된다"""
@@ -508,7 +531,7 @@ def fit(job):
         q = q[(a > -0.6) & (a < 0.85) & (b > 0.75) & (b < 2.2)]
         return q[np.random.default_rng(0).permutation(len(q))][:60]
 
-    IN = {k: inner(k) for k in names}
+    IN = dict(zip(names, shape.each(inner, names)))
 
     def rays(c, q, o, n=30, near=0.10, at=None):
         """사진의 점마다 카메라에서 나가는 광선 위의 자리 n개와 깊이. at: 점마다 볼 자리의 번호들"""
@@ -527,6 +550,7 @@ def fit(job):
         return d[np.arange(len(q)), i] * o["f"] / z[i]
 
     def pick(c, q, o, lim):
+        """윤곽의 점마다 머리의 윤곽으로 볼지와, 3D 머리에서 떨어진 거리(px, 머리 안쪽이면 -)"""
         p, z = rays(c, q, o)
         d = headsdf(p)
         f = fold(p)
@@ -547,28 +571,27 @@ def fit(job):
             1.6 * lim,
             np.minimum(lim, lim if V["coat"]["type"] == "smooth" else 5 * 0.035 * o["sz"]),
         )
-        return (
+        on = (
             (m > -1.6 * lim * np.where(top, 1, 0.6))
             & (m < far)
             & ((e > np.abs(m) * np.where(top, 0.4, 1.2)) | ((m < 0) & top))
+        )
+        return (
+            on,
+            m,
         )  # m<0: 3D 머리가 사진 윤곽 밖으로 나온 곳. 정수리는 뒤에 몸이 있어도 틀린 곳이다. 볼 옆으로 부푼 털은 뒤에서 따로 잰다
 
-    def pts(C, o):
-        """카메라(C의 줄)마다 눈과 코가 사진 속 자리에서 어긋난 정도"""
-        S = 0.035 * o["sz"]
-        X = np.array([P3(s) for s, _ in o["ev"]] + [NP()])
-        u, z = projs(X, C, o["f"], o["w"], o["h"])
-        y = np.array([v for _, v in o["ev"]] + [o["nose"]])
-        r = ((u - y) / S).reshape(len(C), -1)
-        r[:, -2:] *= 0.8
-        r = [r]
-        if o["nw"] and len(o["ev"]) == 2 and 0.36 * o["sp"] < o["nw"]["w"] < 0.85 * o["sp"]:
-            wide = 2 * 0.0138 * B.NOSE_S[0] * o["f"] / z[:, -1:]
-            r.append((wide - o["nw"]["w"]) / S / 2.0)
-        if len(o["ev"]) == 1:  # 옆얼굴: 안 보이는 눈은 머리 뒤에 있어야 한다
-            behind = -o["ev"][0][0] * turns(C[:, :3])[:, 2, :1]
-            r.append(np.maximum(0, 0.55 - behind) * 4 + np.maximum(0, 0.90 - behind) * SIDE)
-        return np.concatenate(r, 1)
+    def marks(o):
+        """사진 한 장에서 눈과 코의 자리를 견줄 때 쓰는 값들(face_errors가 받는 차례)"""
+        P = np.array([P3(s) for s, _ in o["ev"]] + [NP()])
+        p = np.array([v for _, v in o["ev"]] + [o["nose"]])
+        two = len(o["ev"]) == 2
+        wide = o["nw"]["w"] if o["nw"] and two else 0
+        if wide and not 0.36 * o["sp"] < wide < 0.85 * o["sp"]:
+            wide = 0
+        near = 2 * 0.0138 * B.NOSE_S[0] * o["f"]
+        eye = 0 if two else o["ev"][0][0]
+        return P, p, o["f"], o["w"], o["h"], 0.035 * o["sz"], wide, near, eye, SIDE
 
     def surf(n=2600):
         g = np.random.default_rng(1)
@@ -586,10 +609,13 @@ def fit(job):
         return p[:n]
 
     SF = surf()
-    MK = {}
-    for k in names:
+
+    def away(k):
+        """강아지 밖의 자리마다 강아지까지의 거리와, 그 그림의 한 칸이 사진의 몇 픽셀인지"""
         z = job.found[k].mask
-        MK[k] = (nd.distance_transform_edt(~z) * PH[k]["w"] / z.shape[1], PH[k]["w"] / z.shape[1])
+        return nd.distance_transform_edt(~z) * PH[k]["w"] / z.shape[1], PH[k]["w"] / z.shape[1]
+
+    MK = dict(zip(names, shape.each(away, names)))
 
     def outside(c, k):
         """3D 머리와 귀가 사진 속 강아지 밖으로 삐져나온 정도(머리 크기로 나눈 값)"""
@@ -608,8 +634,6 @@ def fit(job):
             ).mean()
         )
 
-    cams = {}
-
     def roll_of(o, s=0):
         """사진 속 얼굴이 옆으로 기운 각도(시계 방향 +)"""
         e = dict(o["ev"])
@@ -618,18 +642,14 @@ def fit(job):
         v = o["nose"] - o["ev"][0][1]
         return (np.degrees(np.arctan2(v[1], v[0])) - (152 if s > 0 else 28) + 180) % 360 - 180
 
-    def el_(C):
-        """카메라(C의 줄)마다 얼굴을 내려다본 각도(도)"""
-        p = -(C[:, None, 3:] @ turns(C[:, :3]))[:, 0] - np.array([0, -0.2, 0.33])
-        return np.degrees(np.arcsin(p[:, 2] / np.linalg.norm(p, axis=1)))
-
     def pose(c):
         p = -R_(c).T @ c[3:] - np.array([0, -0.2, 0.33])
         return round(float(np.degrees(np.arctan2(p[0], -p[1])))), round(
             float(np.degrees(np.arcsin(p[2] / np.linalg.norm(p))))
         )
 
-    for k in names:
+    def begin(k):
+        """사진 k를 찍은 카메라를 여러 방향에서 시작해 찾고, 그 가운데 윤곽까지 가장 잘 맞는 것을 고른다"""
         CD = []
         o = PH[k]
         best = None
@@ -643,31 +663,29 @@ def fit(job):
             if sd:
                 o["ev"] = [(sd, ev0[0][1])]
             r0 = roll_of(o, sd)
+            known = marks(o)
             for y in (-50, -18, 0, 18, 50) if two else (sd * 55, sd * 90):
                 for p in (-18, 8, 34):
                     for r in (r0,) if two else (r0 - 15, r0 + 15):
                         check()
-                        s = best_camera(
-                            lambda C: np.c_[
-                                pts(C, o),
-                                (C[:, 5] - Dp) / Dp * 1.5,
-                                (turns(C[:, :3])[:, 0, 2] - np.sin(np.radians(r)))
-                                * (0.3 if two else 0.8),
-                                (el_(C) - 8) / 20 * two,
-                            ],
+                        c, cost = face_camera(
+                            *known,
+                            Dp,
+                            float(np.sin(np.radians(r))),
+                            0.3 if two else 0.8,
+                            float(two),
                             start(y, p, r, Dp, AT),
-                            loss="soft_l1",
-                            x_scale=np.r_[0.1, 0.1, 0.1, Dp * 0.1, Dp * 0.1, Dp * 0.2],
-                            max_nfev=30,
+                            np.r_[0.1, 0.1, 0.1, Dp * 0.1, Dp * 0.1, Dp * 0.2],
+                            30,
                         )
-                        m = pick(s.x, q, o, 8 * S)
-                        v = np.abs(sil(s.x, q[m], o)).mean() / S if m.sum() > 12 else 8
+                        m, far = pick(c, q, o, 8 * S)
+                        v = np.abs(far[m]).mean() / S if m.sum() > 12 else 8
                         tilt = np.degrees(
-                            np.arcsin(np.clip(-(R_(s.x) @ np.array([0, 0, 1.0]))[2], -1, 1))
+                            np.arcsin(np.clip(-(R_(c) @ np.array([0, 0, 1.0]))[2], -1, 1))
                         )
-                        out, ps = outside(s.x, k), pose(s.x)
+                        out, ps = outside(c, k), pose(c)
                         sc = (
-                            s.cost
+                            cost
                             + v * 0.7
                             - m.sum() * 0.012
                             + 1.2 * (1 - np.cos(np.radians(r0)))
@@ -684,16 +702,16 @@ def fit(job):
                             (
                                 round(float(sc), 2),
                                 ps,
-                                round(float(s.cost), 2),
+                                round(float(cost), 2),
                                 round(float(v), 2),
                                 int(m.sum()),
                                 round(out, 3),
                             )
                         )
-                        if s.x[5] > 0.02 and (best is None or sc < best[0]):
+                        if c[5] > 0.02 and (best is None or sc < best[0]):
                             best = (
                                 sc,
-                                s.x,
+                                c,
                                 int(m.sum()),
                                 (
                                     y,
@@ -707,9 +725,11 @@ def fit(job):
                                 o["ev"],
                             )
         say(k, "후보", sorted({c[1]: c for c in sorted(CD, reverse=True)}.values())[:7])
-        cams[k] = best[1]
         o["ev"] = best[4]
         say(k, "시작", round(best[0], 2), best[2], best[3], round(time.time() - t0))
+        return best[1]
+
+    cams = {k: begin(k) for k in names}
     KEYS = ["fw", "st", "sw", "sh", "fz", "fy", "cw", "ny", "nz", "ns", "mw", "ex", "ez", "er"]
     SIG = dict(
         fw=0.10,
@@ -719,7 +739,6 @@ def fit(job):
         fz=0.004,
         fy=0.004,
         cw=0.12,
-        ny=0.008,
         nz=0.007,
         ns=0.12,
         mw=0.12,
@@ -753,9 +772,11 @@ def fit(job):
         ey=0.0,
         et=float(step(0.095, 0.065, np.float32(e["len"]))) * 0.8,
     )
-    # 사진이 적으면 주둥이 길이 같은 앞뒤 값이 흔들린다. 그만큼 품종의 보통 값을 더 믿는다
+    # 사진이 적으면 눈의 앞뒤 자리 같은 값이 흔들린다. 그만큼 품종의 보통 값을 더 믿는다
     hold = {1: 1.5, 2: 1.0}.get(len(names), 0.8)
-    SIG["ny"] = {1: 0.0035, 2: 0.0055}.get(len(names), SIG["ny"])
+    # 주둥이 길이는 사진이 여러 장이어도 거의 모른다. 같은 강아지의 왼쪽 사진과 오른쪽 사진에서 따로 재도 1cm씩 어긋난다.
+    # 사진에 맞추게 두면 정면 사진이 많은 강아지의 주둥이가 길어진다
+    SIG["ny"] = 0.0025 * hold
     SIG["fy"] = {1: 0.0020}.get(len(names), SIG["fy"])
     SIG["ex"] = {1: 0.0014, 2: 0.0020}.get(len(names), SIG["ex"])
     B0 = np.array([V["face"].get(k, B.P0.get(k)) for k in KEYS], float)
@@ -775,7 +796,7 @@ def fit(job):
             o = PH[k]
             S = 0.035 * o["sz"]
             q = BD[k]
-            m = pick(cams[k], q, o, (16, 10, 7)[it] * S)
+            m, _ = pick(cams[k], q, o, (16, 10, 7)[it] * S)
             sel[k] = q[m][:130]
         c0 = {k: cams[k].copy() for k in names}
         xs = {k: np.r_[0.1, 0.1, 0.1, [c0[k][5] * 0.05] * 2, c0[k][5] * 0.1] for k in names}
@@ -792,8 +813,8 @@ def fit(job):
             g_ = np.maximum(g_, 0)
             return np.concatenate(
                 [
-                    pts(c[None], o)[0] * 2.5,
-                    0.5 * (el_(c[None]) - 8) / 20 * (len(o["ev"]) == 2),
+                    face_errors(c[None], *marks(o))[0] * 2.5,
+                    0.5 * (height(c[None]) - 8) / 20 * (len(o["ev"]) == 2),
                     np.sign(v) * np.sqrt(np.log1p(v * v)) * 6 / np.sqrt(max(len(v), 40)),
                     np.sqrt(np.log1p(g_ * g_)) * 5 / np.sqrt(max(len(g_), 40)),
                 ]

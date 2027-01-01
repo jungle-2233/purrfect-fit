@@ -15,7 +15,7 @@ export function PetPhotoSlots({ photos, tone }: { photos: PetPhotos; tone: PetPh
     <div className="@container text-left">
       <p className="text-[13.5px] font-bold">여러 방향을 넣을수록 더 닮아져요</p>
       <p className={`mt-1 text-[12.5px] leading-[1.5] ${mutedText}`}>
-        왼쪽과 오른쪽은 강아지 기준이에요. {PHOTO_GUIDE}
+        왼쪽과 오른쪽은 강아지 기준이지만 바꿔 넣어도 괜찮아요. {PHOTO_GUIDE}
       </p>
       <ul className="mt-3 grid grid-cols-3 gap-x-2 gap-y-4 @[480px]:grid-cols-5">
         {PET_IMAGE_ANGLES.map(({ angle, label }) => (

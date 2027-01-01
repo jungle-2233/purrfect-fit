@@ -15,7 +15,7 @@ const card = "min-w-0 rounded-3xl border border-surface-border bg-surface p-5 md
 const heading = "text-lg font-bold tracking-tight text-brand";
 const action = "flex min-h-12 flex-1 items-center justify-center rounded-full px-4 text-sm font-bold";
 
-export function PlaceDetail({ placeId }: { placeId: string }) {
+export function PlaceDetail({ placeId, children }: { placeId: string; children?: React.ReactNode }) {
   const [place, setPlace] = useState<Detail>();
   const [status, setStatus] = useState<"loading" | "missing" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -35,7 +35,7 @@ export function PlaceDetail({ placeId }: { placeId: string }) {
       <Link href="/nearby" className="mb-4 inline-flex items-center gap-2 py-2 text-sm font-bold text-brand">
         <span aria-hidden="true">←</span> 내 주변
       </Link>
-      {place ? <Overview place={place} /> : (
+      {place ? <Overview place={place}>{children}</Overview> : (
         <div className={card + " grid min-h-64 place-content-center gap-4 text-center"}>
           <p role="status">{status === "loading" ? "업체 정보를 불러오고 있어요" :
             status === "missing" ? "현재 공개된 업체를 찾을 수 없어요." : "업체 정보를 불러오지 못했어요."}</p>
@@ -47,12 +47,13 @@ export function PlaceDetail({ placeId }: { placeId: string }) {
   );
 }
 
-function Overview({ place }: { place: Detail }) {
+function Overview({ place, children }: { place: Detail; children?: React.ReactNode }) {
   const points = useMemo(() => [place], [place]);
   const [focused, setFocused] = useState(false);
   const selectPin = useCallback(() => setFocused(true), []);
   const hospital = place.categories.includes("hospital");
   const demo = place.isDemo && !hospital;
+  const trial = place.trialAvailable && !hospital;
   return (
     <article className="grid items-start gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:gap-6">
       <div className="grid min-w-0 gap-4">
@@ -77,7 +78,7 @@ function Overview({ place }: { place: Detail }) {
             <a className={action + " bg-brand text-white hover:bg-brand-hover"} href={mapLink(place)}
               target="_blank" rel="noopener noreferrer">길찾기 ↗</a>
           </div>
-          {demo && place.services.length > 0 && (
+          {(demo || trial) && place.services.length > 0 && (
             <Link href={`/nearby/${place.placeId}/quote`}
               className={action + " mt-3 w-full bg-brand text-white hover:bg-brand-hover"}>
               맞춤 견적
@@ -85,6 +86,7 @@ function Overview({ place }: { place: Detail }) {
           )}
           {place.phone && <p className="mt-3 text-center text-sm text-foreground-muted">{place.phone}</p>}
         </section>
+        {trial && <Services place={place} />}
         <section className={card}>
           <h2 className={heading}>운영시간</h2>
           {place.hoursNote && <p className="mt-3 whitespace-pre-line text-sm leading-6">{place.hoursNote}</p>}
@@ -108,6 +110,7 @@ function Overview({ place }: { place: Detail }) {
           </p>}
         </section>
         {demo && <Services place={place} />}
+        {demo && children}
       </div>
       <aside className={card + " md:sticky md:top-24"}>
         <h2 className={heading}>오시는 길</h2>
@@ -127,7 +130,7 @@ function Services({ place }: { place: Detail }) {
       const items = place.services.filter((s) => s.serviceType === type);
       if (!items.length) return null;
       return <section key={type} className={card}>
-        <h2 className={heading}>{type === "hotel" ? "객실 · 1박 요금" : "미용 메뉴"}</h2>
+        <h2 className={heading}>{place.trialAvailable && "예시 · "}{type === "hotel" ? "객실 · 1박 요금" : "미용 메뉴"}</h2>
         {type === "hotel" && <div className="mt-2 flex gap-4 text-sm text-foreground-muted">
           {place.checkInTime && <span>입실 {place.checkInTime.slice(0, 5)}</span>}
           {place.checkOutTime && <span>퇴실 {place.checkOutTime.slice(0, 5)}</span>}

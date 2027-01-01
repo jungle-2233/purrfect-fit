@@ -5,10 +5,10 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.pets.models import Pet
+from app.pets.models import Pet, PetAllergy
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
-from app.reservations.schemas import ReservationDetail, ReservationSummary
+from app.reservations.schemas import ReservationDetail, ReservationSummary, SellerReservationDetail
 from app.reservations.service import seller_reservations
 
 
@@ -44,6 +44,7 @@ def _summary(
 ) -> ReservationSummary:
     return ReservationSummary(
         reservation_id=row.id,
+        is_trial=row.quote_snapshot.get("isTrial", False),
         place_name=row.quote_snapshot["placeName"],
         service_name=row.quote_snapshot["serviceName"],
         service_type=row.quote_snapshot["serviceType"],
@@ -114,9 +115,7 @@ def cancel_reservation(db: Session, user_id: UUID, reservation_id: UUID) -> Rese
 
 
 def _seller_history(user_id: UUID):
-    return (
-        seller_reservations(user_id).add_columns(Pet.name).join(Pet, Pet.id == Reservation.pet_id)
-    )
+    return seller_reservations(user_id).join(Pet, Pet.id == Reservation.pet_id)
 
 
 def list_seller_reservations(
@@ -124,6 +123,7 @@ def list_seller_reservations(
 ) -> list[ReservationSummary]:
     rows = db.execute(
         _seller_history(user_id)
+        .add_columns(Pet.name)
         .order_by(Reservation.created_at.desc(), Reservation.id.desc())
         .limit(limit)
         .offset(offset)
@@ -132,11 +132,28 @@ def list_seller_reservations(
     return [_summary(row, name, now, seller=True) for row, name in rows]
 
 
-def get_seller_reservation(db: Session, user_id: UUID, reservation_id: UUID) -> ReservationDetail:
+def get_seller_reservation(
+    db: Session, user_id: UUID, reservation_id: UUID
+) -> SellerReservationDetail:
     result = db.execute(
-        _seller_history(user_id).where(Reservation.id == reservation_id)
+        _seller_history(user_id).add_columns(Pet).where(Reservation.id == reservation_id)
     ).one_or_none()
     if result is None:
         raise HTTPException(404, "예약을 찾을 수 없습니다.")
-    row, name = result
-    return _detail(row, name, datetime.now(UTC), seller=True)
+    row, pet = result
+    allergies = db.scalars(
+        select(PetAllergy.raw_name)
+        .where(PetAllergy.pet_id == pet.id)
+        .order_by(PetAllergy.raw_name, PetAllergy.id)
+    ).all()
+    return SellerReservationDetail(
+        **_detail(row, pet.name, datetime.now(UTC), seller=True).model_dump(),
+        breed=pet.breed,
+        weight_kg=pet.weight_kg,
+        allergy_status=pet.allergy_status,
+        allergies=list(allergies),
+        gender=pet.gender,
+        birth_date=pet.birth_date,
+        is_birth_date_estimated=pet.is_birth_date_estimated,
+        neuter_status=pet.neuter_status,
+    )

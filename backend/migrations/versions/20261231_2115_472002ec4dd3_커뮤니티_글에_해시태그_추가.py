@@ -1,7 +1,7 @@
 """커뮤니티 글에 해시태그 추가
 
 Revision ID: 472002ec4dd3
-Revises: d10995fd2086
+Revises: b912d2906a3a
 Create Date: 2026-12-31 21:15:45.477026
 
 """
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = '472002ec4dd3'
-down_revision = 'd10995fd2086'
+down_revision = 'b912d2906a3a'
 branch_labels = None
 depends_on = None
 

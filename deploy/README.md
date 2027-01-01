@@ -8,7 +8,7 @@
 | 파일 | 하는 일 |
 | --- | --- |
 | `compose.yaml` | 서버에서 켜는 것: Caddy(HTTPS), 프론트, 백엔드, 강아지 사진을 읽고 3D를 만드는 서버 |
-| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`과 `/api/dog-maker`는 3D 강아지 서버, 나머지는 프론트 |
+| `Caddyfile` | 주소 나누기. `/api/*`는 백엔드, `/api/dog-look`과 `/api/dog-maker`는 로그인한 사람만 3D 강아지 서버로, 나머지는 프론트 |
 | `deploy.sh` | 비밀 값 받기 → 이미지 받기 → DB 반영 → 켜기 → 실패하면 되돌리기 |
 
 ## 서버 사양

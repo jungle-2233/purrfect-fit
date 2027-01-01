@@ -95,13 +95,30 @@ Meters = Annotated[float, Field(ge=-5000, le=5000, allow_inf_nan=False)]
 
 
 class Step(ApiModel):
-    """강아지가 있는 자리(m)와 보는 쪽(라디안). fast는 뛰는 중인지."""
+    """강아지가 있는 자리(m)와 보는 쪽(라디안). fast는 뛰는 중인지.
+
+    auto는 보호자가 움직인 것이 아니라 강아지끼리 놀다가 옮겨 간 것인지.
+    """
 
     type: Literal["move"]
     x: Meters
     z: Meters
     yaw: Annotated[float, Field(ge=-7, le=7, allow_inf_nan=False)]
     fast: bool
+    auto: bool = False
+
+
+class Throw(ApiModel):
+    """공 던지기. yaw는 던지는 쪽(라디안)."""
+
+    type: Literal["throw"]
+    yaw: Annotated[float, Field(ge=-7, le=7, allow_inf_nan=False)]
+
+
+class Tug(ApiModel):
+    """가까운 강아지와 줄 당기기."""
+
+    type: Literal["tug"]
 
 
 class Say(ApiModel):
@@ -109,4 +126,19 @@ class Say(ApiModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
-LiveInput = Annotated[Step | Say, Field(discriminator="type")]
+class Outfit(ApiModel):
+    """강아지가 입은 옷. 상품이 정말 있는지는 받는 화면이 상품을 불러 확인한다."""
+
+    product_id: UUID
+    color: Annotated[str, Field(max_length=100)] | None
+    size_label: Annotated[str, Field(min_length=1, max_length=50)]
+
+
+class Wear(ApiModel):
+    """입은 옷을 알린다. 벗었으면 outfit이 null이다."""
+
+    type: Literal["wear"]
+    outfit: Outfit | None
+
+
+LiveInput = Annotated[Step | Say | Wear | Throw | Tug, Field(discriminator="type")]

@@ -292,6 +292,7 @@ def test_mixed_dogs_are_not_the_same_breed(db):
 def test_filters_need_login_and_pet(kong):
     for who in ("similar", "saved"):
         assert TestClient(app).get(URL, params={"who": who}).status_code == 401
+    assert TestClient(app).get(URL, params={"sort": "similar"}).status_code == 401
     for name in ("who", "sort"):
         assert kong.client.get(URL, params={name: "similar"}).status_code == 422
     for wrong in ({"who": "x"}, {"sort": "x"}, {"query": "a\x00"}, {"query": "가" * 101}):

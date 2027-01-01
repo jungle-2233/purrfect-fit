@@ -15,19 +15,14 @@ from app.places.schemas import (
     WeightBand,
 )
 
-Categories = Annotated[list[ServiceType], Field(min_length=1, max_length=2)]
+# 가게 하나는 미용실이나 호텔 중 하나만 한다
+Categories = Annotated[list[ServiceType], Field(min_length=1, max_length=1)]
 Count = Annotated[int, Field(gt=0)]
 
 
 class PlaceCreate(StrictModel):
     name: Text
     categories: Categories  # 동물병원은 수의사 상담 단계에서 받는다
-
-    @model_validator(mode="after")
-    def check(self) -> Self:
-        if len(self.categories) != len(set(self.categories)):
-            raise ValueError("같은 업종이 두 번 있습니다.")
-        return self
 
 
 class PlaceUpdate(PlaceCreate):

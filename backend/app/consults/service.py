@@ -88,6 +88,7 @@ def send(db: Session, user_id: UUID, consult_id: UUID) -> ConsultRead:
                 event_key=f"consult_sent:{row.id}",
                 type="consult_sent",
                 message="단골 보호자가 상담을 보냈어요.",
+                link=vets.CONSULT_LINK.format(row.id),
             )
     return _save(db, row)
 
@@ -117,6 +118,7 @@ def follow_up(db: Session, user_id: UUID, consult_id: UUID, question: str) -> Co
                 event_key=f"consult_follow_up:{row.id}",
                 type="consult_follow_up",
                 message="답변한 상담에 추가 질문이 왔어요.",
+                link=vets.CONSULT_LINK.format(row.id),
             )
     return _save(db, row)
 

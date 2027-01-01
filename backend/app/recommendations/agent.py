@@ -2,8 +2,8 @@
 
 import logging
 from asyncio import CancelledError, create_task, shield, timeout, to_thread
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from functools import partial
 from time import monotonic
@@ -14,6 +14,7 @@ from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import WrapUpAtLimits
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.ai import AiCallError, resolve_model, run_agent_guarded
@@ -25,7 +26,7 @@ from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
 from app.products.schemas import ProductDetail
 from app.products.service import get_product
-from app.recommendations.basket import personal_evidence
+from app.recommendations.basket import WearEvidence, candidate_sizes, personal_evidence
 from app.recommendations.io.chat_store import (
     Chat,
     journey_metadata,
@@ -43,6 +44,7 @@ from app.recommendations.io.model_input import (
     shopping_capabilities,
 )
 from app.recommendations.io.model_input import turn_prompt as _turn_prompt
+from app.recommendations.io.model_input.instructions import visible_table_cards
 from app.recommendations.io.presentation import (
     _describe_allergy_result,
     _result_notices,
@@ -53,7 +55,7 @@ from app.recommendations.io.product_evidence import (
     _review_excerpts,
     _search_evidence,
 )
-from app.recommendations.io.search_result import publish_search
+from app.recommendations.io.search_result import publish_search, publish_table_preview
 from app.recommendations.io.structured_response import MAX_TURN_TOOLS, ShoppingAnswer
 from app.recommendations.io.tool_definitions import ShoppingTools
 from app.recommendations.policies.pet_changes.application import (
@@ -74,6 +76,8 @@ from app.recommendations.policies.recommendation_selection.candidates import (
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
+    budget_comparison_scope,
+    minimum_clothing_price_over_budget,
     prepare_search_result,
 )
 from app.recommendations.policies.recommendation_selection.selection import (
@@ -121,7 +125,6 @@ from app.recommendations.policies.stock_replacement.candidates import (
 from app.recommendations.ports import load_alias_map
 from app.recommendations.schemas import (
     ChatSessionView,
-    EvaluatedProductView,
     RecommendationResultView,
     SessionMeasurements,
     ShoppingRow,
@@ -159,6 +162,9 @@ class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
             raise ModelRetry(
                 f"품목마다 target에 {NEW_ITEM_TARGET} 또는 기존 item_key를 지정하세요."
             )
+        # 순차 실행 중 첫 품목에서도 함께 요청된 다른 품목이 있는지 알아야 한다.
+        if len(searches) > 1:
+            ctx.deps.multiple_items_requested = True
         changes = [p for p in calls if p.tool_name == "record_pet_changes"]
         if not changes:
             return response
@@ -214,32 +220,38 @@ def _read_shopping_result(
     )
 
 
+def _read_wear_evidence(
+    context: TurnContext, sizes: dict[UUID, UUID], *, db: Session | None = None,
+) -> WearEvidence:
+    if not sizes:
+        return {}
+
+    try:
+        with nullcontext(db) if db is not None else Session(engine) as session:
+            rows = personal_evidence(session, context.user_id, context.pet_id, sizes)
+    except SQLAlchemyError as error:
+        logger.warning("personal_evidence unavailable: %s", type(error).__name__)
+        return {pid: {"error": "개인 후기 조회 실패"} for pid in sizes}
+
+    return {pid: rows.get(pid, []) for pid in sizes}
+
+
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
 ) -> TurnDraft:
-    def load_evidence(
-        session: Session, visible: list[EvaluatedProductView], result: RecommendationResultView,
-    ) -> tuple[dict, dict]:
-        candidates = visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS]
-        sizes = {
-            item.product_id: item.size.recommended_size_id or item.size.closest_size_id
-            for item in candidates
-            if item.size.recommended_size_id or item.size.closest_size_id
-        }
-        ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
-        if not (ids or sizes):
-            return {}, {}
-        if check_deadline:
-            check_deadline()
-        own = personal_evidence(session, context.user_id, context.pet_id, sizes) if sizes else {}
-        evidence = _search_evidence(session, context, ids, ids & sizes.keys()) if ids else {}
-        return own, evidence
-
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
             answer, visible = prepare_search_result(context, scope, result)
-            answer.experiences, answer.evidence = load_evidence(db, visible, result)
+            sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
+            ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
+            if (ids or sizes) and check_deadline:
+                check_deadline()
+
+            if ids:
+                answer.evidence = _search_evidence(db, context, ids, ids & sizes.keys())
+            # 선택적 조회 실패로 세션을 더 쓸 수 없더라도 앞선 판정은 전달한다.
+            answer.experiences = _read_wear_evidence(context, sizes, db=db)
             return answer
 
     return await to_thread(evaluate_and_load)
@@ -273,21 +285,69 @@ class RetryDeadlineExceeded(Exception):
     """재검색 시간 소진. DB 자체 장애와 구별한다."""
 
 
+@asynccontextmanager
+async def _within_retry_deadline(deadline: float) -> AsyncIterator[Callable[[], None]]:
+    # to_thread의 대기를 취소해도 실행 중인 동기 작업은 다음 경계에서 직접 멈춰야 한다.
+    def check_deadline() -> None:
+        if monotonic() >= deadline:
+            raise RetryDeadlineExceeded
+
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise RetryDeadlineExceeded
+    limit = timeout(remaining)
+    try:
+        async with limit:
+            yield check_deadline
+            check_deadline()
+    except TimeoutError as error:
+        if not limit.expired():
+            raise
+        raise RetryDeadlineExceeded from error
+
+
+async def _compare_budget(
+    context: TurnContext, scope: SearchScope, budget: int, deadline: float,
+) -> int | None:
+    def read_comparison(check_deadline: Callable[[], None]) -> int | None:
+        with Session(engine) as db:
+            result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
+            return minimum_clothing_price_over_budget(budget, result)
+
+    try:
+        async with _within_retry_deadline(deadline) as check_deadline:
+            return await to_thread(read_comparison, check_deadline)
+    except RetryDeadlineExceeded:
+        return None
+    except SQLAlchemyError as error:
+        logger.warning("budget_comparison unavailable: %s", type(error).__name__)
+        return None
+
+
 async def _observe_search(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, *, retry: bool = False,
 ) -> dict:
-    # to_thread의 대기를 취소해도 실행 중인 동기 작업은 다음 경계에서 직접 멈춰야 한다.
-    def check_deadline() -> None:
-        if monotonic() >= turn.retry_deadline:
-            raise RetryDeadlineExceeded
-
-    deadline_check = check_deadline if retry else None
+    if retry and monotonic() >= turn.retry_deadline:
+        return {"error": "추가 검색 없이 직전 판정으로 답하세요."}
     if blocked := prepare_evaluation(turn, search, scope):
         return blocked
-    answer = await _evaluate_search(turn.context, scope, check_deadline=deadline_check)
-    if retry:
-        check_deadline()
+
+    # 표시용 조건을 정리하기 전의 제외 원료까지 동일하게 비교한다.
+    original_scope = scope.model_copy() if scope.budget is not None else scope
+    limit = _within_retry_deadline(turn.retry_deadline) if retry else nullcontext()
+    try:
+        async with limit as check_deadline:
+            answer = await _evaluate_search(turn.context, scope, check_deadline=check_deadline)
+    except RetryDeadlineExceeded:
+        return {"error": "재검색 시간이 끝났어요. 직전 판정으로 답하세요."}
+
+    comparison = budget_comparison_scope(turn, search, original_scope, answer.result)
     waiting = apply_search_result(turn, search, scope, answer, retry=retry)
+    # 기본 판정을 확정한 뒤 남은 시간에만 비교한다. 늦은 조회는 검색 상태를 바꿀 수 없다.
+    if comparison is not None and scope.budget is not None:
+        answer.minimum_base_price = await _compare_budget(
+            turn.context, comparison, scope.budget, turn.retry_deadline,
+        )
     return publish_search(turn, search, scope, answer, waiting)
 
 
@@ -300,7 +360,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
             plan = retry_scope(turn, previous.scope, request)
         except SearchArgumentError as error:
             raise ModelRetry(str(error)) from error
-        return await _search_before_deadline(turn, search, plan)
+        return await _observe_search(turn, search, plan, retry=True)
 
     try:
         conditions = await to_thread(
@@ -327,26 +387,9 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
 
     plan.required_ingredients = search.state.scope.required_ingredients.copy()
     search.requirements = request.requirements()
+    if not turn.stock and request.target == NEW_ITEM_TARGET:
+        search.state.scope.item_label = scope.query or plan.exploration_query or None
     return await _observe_search(turn, search, plan)
-
-
-async def _search_before_deadline(
-    turn: ShoppingTurn, search: ItemSearch, scope: SearchScope,
-) -> dict:
-    remaining = turn.retry_deadline - monotonic()
-    if remaining <= 0:
-        return {"error": "추가 검색 없이 직전 판정으로 답하세요."}
-
-    budget = timeout(remaining)
-    try:
-        async with budget:
-            return await _observe_search(turn, search, scope, retry=True)
-    except RetryDeadlineExceeded:
-        pass
-    except TimeoutError:
-        if not budget.expired():
-            raise
-    return {"error": "재검색 시간이 끝났어요. 직전 판정으로 답하세요."}
 
 
 tools = ShoppingTools(
@@ -499,12 +542,16 @@ async def run_shopping_turn(
                       if row.key in journey.searches},
         asked_measurement=asked_measurement,
         on_progress=on_progress,
+        publish_table=(lambda current: publish_table_preview(current, journey, table))
+        if on_progress and not stock else None,
         preview=payload.preview,
         known_changes=known.changes,
     )
     prior_question = stock.current_question() if stock else None
     output, conversation = await _run_shopper(chat, turn, table, cards, model)
     answer = await _apply_shopping_answer(turn, output, journey)
+    if turn.guidance and not output.safety and not turn.recovering_answer:
+        answer.reply = f"{turn.guidance}\n{answer.reply}"
     response = await _build_turn_response(
         chat, turn, journey, answer, model_cards=cards,
         prior_question=prior_question,
@@ -530,10 +577,13 @@ async def _run_shopper(
     chat: Chat, turn: ShoppingTurn,
     table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
 ) -> tuple[ShoppingAnswer, Conversation | None]:
+    sizes = candidate_sizes(card for row in table for card in visible_table_cards(row))
+    experiences = await to_thread(_read_wear_evidence, turn.context, sizes) if sizes else {}
     prompt = _turn_prompt(
         turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,
         preview=turn.preview, saved_scopes=turn.saved_scopes, categories=turn.context.categories,
+        experiences=experiences,
     )
 
     if model is None:

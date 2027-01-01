@@ -19,9 +19,12 @@ from app.penpals.models import UserBlock
 from app.pet_models.models import PetModel
 from app.pet_models.photo_key import photo_key_of
 from app.users.models import AuthSession
-from app.walks import live
+from app.walks import live, play
 
 STEP = {"type": "move", "x": 1.5, "z": -2.0, "yaw": 0.5, "fast": True}
+OUTFIT = {
+    "productId": "5694a30b-828f-587b-96c7-051370d0d35a", "color": "베이지", "sizeLabel": "M",
+}  # fmt: skip
 
 
 @pytest.fixture(autouse=True)
@@ -92,6 +95,12 @@ def inside(walker, walk_id):
         yield socket
 
 
+@contextmanager
+def inside_again(walker, walk_id):
+    with enter(walker, walk_id) as socket:
+        yield socket, socket.receive_json()
+
+
 def member_id_of(viewer, walk_id, name):
     members = viewer.walks()[walk_id]["confirmed"]["members"]
     return next(member["memberId"] for member in members if member["name"] == name)
@@ -104,18 +113,28 @@ def closed_with(socket):
     return closed.value.code
 
 
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch):
+    """강아지끼리 노는 소식은 그것을 보는 시험에서만 켠다."""
+    monkeypatch.setattr(live, "PLAY_EVERY", 60)
+
+
+NOTHING = {"plays": [], "strolls": []}
+
+
 def test_members_see_each_other_move_and_talk(host, guest, walk_id):
     bori, kong = member_id_of(guest, walk_id, "보리"), member_id_of(host, walk_id, "콩이")
     with enter(host, walk_id) as first:
-        assert first.receive_json() == {"type": "here", "me": bori, "members": []}
+        assert first.receive_json() == {"type": "here", "me": bori, "members": [], **NOTHING}
         first.send_json(STEP)
         first.send_json({"type": "say", "text": " 안녕\n하세요 "})
         assert first.receive_json() == {"type": "said", "memberId": bori, "text": "안녕 하세요"}
 
         with enter(guest, walk_id) as second:
-            step = {key: STEP[key] for key in ("x", "z", "yaw", "fast")}
+            step = {**{key: STEP[key] for key in ("x", "z", "yaw", "fast")}, "auto": False}
             assert second.receive_json() == {
-                "type": "here", "me": kong, "members": [{"memberId": bori, "step": step}],
+                "type": "here", "me": kong,
+                "members": [{"memberId": bori, "step": step, "outfit": None}], **NOTHING,
             }
             assert first.receive_json() == {"type": "came", "memberId": kong}
             second.send_json(STEP)
@@ -134,6 +153,7 @@ def test_members_see_each_other_move_and_talk(host, guest, walk_id):
         '{"type": "move", "x": 1e999, "z": 0, "yaw": 0, "fast": false}',
         '{"type": "move", "x": 90000, "z": 0, "yaw": 0, "fast": false}',
         '{"type": "say", "text": "' + " " * 2000 + '가"}',
+        '{"type": "wear"}', '{"type": "wear", "outfit": {"productId": "없는 번호"}}',
     ],
 )  # fmt: skip
 def test_broken_messages_are_ignored(host, walk_id, text):
@@ -142,6 +162,21 @@ def test_broken_messages_are_ignored(host, walk_id, text):
         socket.send_text(text)
         socket.send_json({"type": "say", "text": "들려요?"})
         assert socket.receive_json() == {"type": "said", "memberId": me, "text": "들려요?"}
+
+
+def test_members_see_what_each_other_wears(host, guest, walk_id):
+    with inside(host, walk_id) as first:
+        first.send_json({"type": "wear", "outfit": OUTFIT})
+        first.send_json({"type": "say", "text": "입었어요"})
+        assert first.receive_json()["type"] == "said"  # 내 옷은 나에게 돌려주지 않는다
+        with enter(guest, walk_id) as second:
+            [bori] = second.receive_json()["members"]  # 나중에 들어와도 입은 옷을 안다
+            assert bori["outfit"] == OUTFIT
+            assert first.receive_json()["type"] == "came"
+            for outfit in ({**OUTFIT, "color": None}, None):
+                first.send_json({"type": "wear", "outfit": outfit})
+                wore = {"type": "wore", "memberId": bori["memberId"], "outfit": outfit}
+                assert second.receive_json() == wore
 
 
 def test_talking_too_fast_is_refused(host, walk_id, monkeypatch):
@@ -233,6 +268,57 @@ def test_silent_connection_is_closed(db, host, guest, walk_id, same_db, monkeypa
             end()
         code = live.LOGIN_NEEDED if why == "signed_out" else live.NOT_MEMBER
         assert closed_with(silent) == code  # guest는 끝까지 아무것도 보내지 않았다
+
+
+def test_still_dogs_play_and_everyone_sees_the_same(host, guest, walk_id, monkeypatch):
+    monkeypatch.setattr(live, "PLAY_EVERY", 0.01)
+    monkeypatch.setattr(play, "IDLE", 0.05)
+    # 한 사람의 자리만 먼저 알려졌을 때 가끔 나오는 혼자 뒹굴기가 끼어들지 않게 한다
+    monkeypatch.setattr(play.Random, "random", lambda _self: 0.5)
+    with inside(host, walk_id) as one, inside(guest, walk_id) as two:
+        for socket in (one, two):
+            socket.send_json({**STEP, "fast": False})
+        seen = []
+        for socket in (one, two):
+            while (message := socket.receive_json())["type"] != "play":
+                assert message["type"] in ("came", "move", "stroll")
+            seen.append(message)
+        assert seen[0] == seen[1]
+        assert len(seen[0]["dogs"]) == 2
+        with inside_again(host, walk_id) as (again, here):  # 다시 들어와도 하던 놀이를 알려 준다
+            assert [now["id"] for now in here["plays"]] == [seen[0]["id"]]
+            again.send_json({"type": "say", "text": "아직 놀아요"})
+            assert again.receive_json()["type"] == "said"
+
+
+def test_dog_of_absent_owner_is_in_the_same_place_for_everyone(host, guest, walk_id, monkeypatch):
+    monkeypatch.setattr(live, "PLAY_EVERY", 0.01)
+    kong = member_id_of(host, walk_id, "콩이")
+    with inside(host, walk_id) as one:
+        one.send_json({**STEP, "fast": False})
+        told = one.receive_json()
+        assert (told.pop("type"), told["memberId"]) == ("stroll", kong)
+        with enter(guest, walk_id) as two:
+            assert two.receive_json()["strolls"] == [told]
+            two.send_json({**STEP, "auto": True})
+            while (message := one.receive_json())["type"] != "move":
+                assert message["type"] in ("came", "stroll")
+            assert message["auto"] is False  # 이제 보호자를 따른다. 스스로 하던 놀이는 멈춘다
+
+
+def test_ball_and_rope_are_shown_to_everyone(host, guest, walk_id):
+    with inside(host, walk_id) as one, inside(guest, walk_id) as two:
+        for toy in ({"type": "tug"}, {"type": "throw", "yaw": 1}):  # 아직 자리를 모른다
+            two.send_json(toy)
+            assert two.receive_json() == {"type": "refused", "reason": "no_spot"}
+        one.send_json(STEP)
+        one.send_json({"type": "throw", "yaw": 1})
+        kinds = [[socket.receive_json() for _ in range(2)] for socket in (one, two)]
+        balls = [next(m for m in heard if m["type"] == "play") for heard in kinds]
+        assert balls[0] == balls[1]
+        assert (balls[0]["kind"], balls[0]["yaw"]) == ("ball", 1)
+        one.send_json({"type": "throw", "yaw": 1})
+        assert one.receive_json() == {"type": "refused", "reason": "no_throw"}
 
 
 def test_custom_model_is_only_for_open_confirmed_walks(db, host, guest):

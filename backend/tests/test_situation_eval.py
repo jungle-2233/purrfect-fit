@@ -1,31 +1,67 @@
 import asyncio
+from uuid import uuid4
 
 from scripts.situation_eval import cases, replay
 
 
-def test_variants_keep_the_service_contract_when_wording_changes():
-    from uuid import uuid4
+def test_shopper_keeps_judgment_instructions_when_presentation_is_disabled():
+    from pydantic_ai.models.test import TestModel
 
+    from app.recommendations import agent
+    from app.recommendations.policies.stock_replacement.candidates import StockSearch
+
+    def instructions(shopper, stock=None):
+        model = TestModel(call_tools=[], custom_output_args={"action": "reply", "headline": "안내"})
+        context = agent.TurnContext(uuid4(), uuid4(), "콩이", "기준만 알려줘", set(), {})
+        turn = agent.ShoppingTurn(context, agent.SearchState(), 0, stock=stock)
+        shopper.run_sync(context.message, deps=turn, model=model)
+        parts = model.last_model_request_parameters.instruction_parts
+        return [(str(part.id), part.content) for part in parts]
+
+    service = instructions(agent.shopper)
+    no_presentation = agent.build_shopper(presentation=())
+    judgments = instructions(no_presentation)
+    assert judgments == [(key, text) for key, text in service if key != "capability:presentation"]
+    for subject, owner in (
+        ("준비물", "product_search"),
+        ("보온성", "product_suitability"),
+        ("own_size_experience", "wear_experience"),
+        ("table_summary", "shopping_table"),
+        ("available_ids", "recommendation_selection"),
+    ):
+        assert [key for key, text in service if subject in text] == [f"capability:{owner}"]
+
+    stock = StockSearch(product_id=uuid4(), option_id=uuid4(), quantity=1)
+    with_stock = instructions(no_presentation, stock)
+    assert not any("replacement_costs" in text for _, text in judgments)
+    assert sum("replacement_costs" in text for _, text in with_stock) == 1
+
+
+def test_variants_keep_the_service_contract_when_wording_changes():
     from pydantic_ai import ModelResponse, ToolCallPart
     from pydantic_ai.models.function import FunctionModel
 
     from app.recommendations import agent
     from app.recommendations.io.model_input import CARD_GUIDANCE, REPLY_STYLE, SHOPPING_POLICY
-    from app.recommendations.io.model_input.tools import (
-        ALLERGY_ACTIONS,
-        BUDGET_ACTIONS,
-        MEASUREMENT_ACTIONS,
-        SEARCH_ACTIONS,
-    )
     from app.recommendations.io.structured_response import (
         MAX_QUICK_REPLIES,
         MAX_QUICK_REPLY_LENGTH,
         MAX_TURN_TOOLS,
     )
+    from app.recommendations.policies.pet_changes.instructions import (
+        ALLERGY_ACTIONS,
+        MEASUREMENT_ACTIONS,
+    )
+    from app.recommendations.policies.search_conditions.instructions import (
+        BUDGET_ACTIONS,
+        SEARCH_ACTIONS,
+    )
     from scripts.shopper_prompt_eval import variants
 
     def capture(messages, info):
         prompts.append(info.instructions)
+        # 조회가 필요 없는 첫 응답에서도 모델이 실제 최종 출력 도구를 찾을 수 있어야 한다.
+        assert info.output_tools[0].name in info.instructions
         assert sorted(t.name for t in info.function_tools) == [
             "product_detail", "record_pet_changes", "search_products",
         ]
@@ -46,6 +82,7 @@ def test_variants_keep_the_service_contract_when_wording_changes():
     for guidance in (ALLERGY_ACTIONS, BUDGET_ACTIONS, MEASUREMENT_ACTIONS, SEARCH_ACTIONS):
         assert service.count(guidance.strip()) == 1
     assert f"전체 도구 합계 {MAX_TURN_TOOLS}회" in service
+    assert f"최대 {MAX_TURN_TOOLS}개 품목" in SEARCH_ACTIONS
     assert f"선택지만 최대 {MAX_QUICK_REPLIES}개" in service
     assert f"각 {MAX_QUICK_REPLY_LENGTH}자" in service
     assert service.count(REPLY_STYLE.strip()) == service.count(CARD_GUIDANCE.strip()) == 1

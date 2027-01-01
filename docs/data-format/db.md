@@ -15,6 +15,7 @@
 | 회원 | `backend/app/users/models.py` |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |
+| 공공데이터 인허가·갱신 실행 기록 | `backend/app/place_sync/models.py`. 인허가별 현재 상태와 실행별 결과를 관리한다. |
 | 업체 찜 | `backend/app/place_favorites/models.py`의 `place_favorites`. 회원과 업체 조합(`user_id`, `place_id`)은 고유하다. 비공개 업체는 찜 목록에서 제외하며 기존 찜은 해제할 수 있다. |
 | 개개팅 | `backend/app/penpals/models.py`(참여, 연결, 편지, 차단, 신고) |
 | 커뮤니티 | `backend/app/community/models.py`(글, 사진, 상품 태그, 좋아요·저장, 신고) |
@@ -24,6 +25,14 @@
 | 대화 저장소 | ✅ `4af950525ca8`에서 `pet_agent_harness` 스키마를 만들고 `8c921b3e6af4`에서 `PostgresConversationStore`의 표 4개와 인덱스를 준비한다. 기존 기록은 유지하며, 어느 표에든 데이터가 있으면 다운그레이드를 중단한다. |
 
 표를 고치는 규칙은 최상위 `AGENTS.md`의 "공통 DB"를 따릅니다. 승인 없이 고치지 않습니다.
+
+## ✅ 공공데이터 인허가와 갱신 실행 기록
+
+- `place_sync_logs`는 비교(`dry_run`) 또는 반영(`apply`) 시도마다 한 행을 둔다. 재시도도 별도 실행이다. 상태는 `running`, `success`, `failed`, `pending_review`로 구분한다.
+- `place_licenses`는 출처, 인허가 업종, 관리번호 조합이 고유하다. 관리번호는 앞자리 0을 보존하도록 문자열 전체를 사용한다. 기존 `places.source_key`를 인허가 번호로 바꾸지 않는다.
+- 겸업 업체에는 인허가 여러 건을 연결할 수 있다. 업종은 `grooming`, `boarding`, `hospital`로 구분한다. 위탁관리업(`boarding`) 등록만으로 호텔 서비스 제공 여부를 판단하지 않는다.
+- 연결 상태는 `pending`, `matched`, `excluded` 중 하나다. `matched`에는 업체가 필요하다. 영업 상태(`active`, `suspended`, `closed`, `unknown`)와 지도 공개 여부(`places.is_active`)는 별개다.
+- `last_seen_run_id`는 마지막 관측 실행만 참조한다. 실행별 집계만으로는 업체별 과거 변경 내역을 복원할 수 없다.
 
 ## ✅ 미용·호텔 예약 (`reservations`)
 
@@ -62,3 +71,24 @@
 | --- | --- | --- | --- | --- | --- |
 | 나중에 | `product_changes` | 상품 수정 한 번 | `id`: 변경 번호<br>· `product_id`: 어느 상품인지<br>· `changes`: 바뀐 항목의 전과 후(`JSONB`). 예: 원료 "연어" → "연어, 닭고기"<br>· `changed_by`: 누가 바꿨는지<br>· `created_at`: 바꾼 시각 | `products`, `users` | 미정 (상품 수정 기능을 만드는 사람) |
 | ✅ | `notifications` | 한 사람에게 보낸 알림 하나 | `id`, `user_id`, `event_key`, `type`, `message`, `link`, `read_at`, `created_at`, `updated_at` · 수신자와 이벤트 키 조합은 고유하며 읽기 전에는 `read_at`이 null | `users` | 보호자·예약 측 |
+
+## ✅ 공공데이터 미용실·호텔 체험 예약
+
+- 공개 중이고 원본 키와 주소·좌표가 있는 미용실·위탁호텔에서 체험한다. 병원은 제외한다. `isDemo`는 계속 false다. 업체 목록·상세의 `trialAvailable`로 체험 가능 여부를 구분한다.
+- 실제 정보와 체험용 예시를 구분해 보여 준다. 신청 버튼 위와 완료 화면에서 실제 업체에 전달되지 않는다고 안내한다. 마이페이지 예약 목록·상세와 보호자 알림에도 체험 예약임을 표시하고 같은 안내를 제공한다. 신청하면 즉시 확정하고 시작 전까지 취소할 수 있다. 업체에는 알림이나 결제 요청을 보내지 않는다. 후기는 기존 가상 업체에만 허용한다.
+- 예시 운영시간은 매일 09:00~20:00이다. 미용 90분 45,000원, 호텔 1박 40,000원(15시 입실·12시 퇴실)이다. 업체 ID와 업종으로 체험 서비스 ID를 정하고 첫 예약 때만 서비스 행을 생성한다. 예약 당시 명칭·금액과 `isTrial`은 `quote_snapshot`에 남긴다.
+
+- ✅ 체험 정원은 보호자별로 계산한다. 같은 계정의 반려견은 미용 1자리와 호텔 5실을 공유한다. 가상 업체는 모든 보호자의 예약을 함께 센다.
+- ✅ 예약 목록·상세의 `isTrial`은 예약 당시 값이며 기존 예약에 값이 없으면 false다. 이 값이 참일 때만 목록과 상세에 체험 예약 안내를 표시하고 목록 금액 앞에 ‘예시 요금’을 붙인다.
+
+### 공공데이터를 갱신할 때
+
+`backend/`에서 검토를 마친 업체 JSON 배열을 사용한다. 지도 비교용 GeoJSON의 분석용 키를 직접 사용하지 않는다. 같은 업체의 원본 키가 바뀌었다면 먼저 기존 `source_key`와 대조해 같은 키로 정규화한다. 이름이나 주소만으로 합치지 않는다.
+
+```json
+[{"source_key":"example:123","name":"예시 업체","categories":["grooming"],"address":"서울","latitude":37.5,"longitude":127.0,"is_active":true}]
+```
+
+1. `uv run python -m app.places.refresh places.json`으로 입력과 DB 제약을 검증한다. 기본 실행은 트랜잭션을 롤백한다.
+2. 실제로 반영할 때만 명령 뒤에 `--apply`를 추가한다. 같은 키는 기존 행을 갱신하고 다른 키는 신규 행을 만든다. 신규 업체는 `is_active`를 생략하면 비공개다.
+3. 선택 항목인 `phone`, `description`, `business_hours`, `is_active`는 기존 행에서 생략하면 유지된다. 파일에 없는 업체는 변경하지 않는다. 폐업을 확인한 업체는 삭제하지 않고 기존 키로 `is_active: false`를 보낸다. 비공개 동안 찜은 목록에서만 숨겨지고 예약 내역은 계속 조회·취소할 수 있다.

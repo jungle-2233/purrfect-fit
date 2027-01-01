@@ -109,15 +109,15 @@ PLACES: dict[str, dict[str, Any]] = {
     },
     "stay": {
         "name": "몽실 스테이",
-        "categories": ["grooming", "hotel"],
-        "description": "숙박하면서 미용도 받을 수 있어요.",
+        "categories": ["hotel"],
+        "description": "하루에 세 마리까지만 맡는 조용한 호텔이에요.",
         "address": "서울 강남구 역삼동 (가상 업체)",
         "latitude": 37.5007,
         "longitude": 127.0365,
         "business_hours": _hours(range(6), "10:00", "20:00"),
         "check_in_time": time(14),
         "check_out_time": time(11),
-        "grooming_capacity": 2,
+        "grooming_capacity": None,  # 전에 미용도 하던 값을 지운다
         "booking_mode": "manual",
         "requirements": ["중성화한 아이만 숙박할 수 있어요"],
         "cancel_policy": "이용 전날까지 무료로 취소할 수 있어요.",
@@ -183,12 +183,6 @@ SERVICES: dict[str, dict[str, Any]] = {
         "capacity": 2,
         "weight_pricing": _bands((10, 70000, None), (30, 90000, None)),
         "extra_options": [_seollal("hotel/deluxe"), _solo_care("hotel/deluxe")],
-    },
-    "stay/partial": {
-        "service_type": "grooming",
-        "name": "부분 미용",
-        "weight_pricing": _bands((7, 30000, 60), (15, 40000, 90)),
-        "extra_options": [_tangle("stay/partial")],
     },
     "stay/room": {
         "service_type": "hotel",

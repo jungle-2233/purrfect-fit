@@ -23,6 +23,43 @@ from app.recommendations.turn_state import (
 from app.snack_verdicts.service import EDIBLE
 
 
+def budget_comparison_scope(
+    turn: ShoppingTurn, search: ItemSearch, scope: SearchScope,
+    result: RecommendationResultView | None,
+) -> SearchScope | None:
+    """화면용 확인 카드를 거르기 전에 단일 의류 검색의 비교 여부를 정한다."""
+    if scope.budget is None or result is None or result.recommended or result.needs_check:
+        return None
+    if turn.stock or search.table_candidates or turn.multiple_items_requested:
+        return None
+    if any(item is not search for item in turn.items.values()):
+        return None
+    # 상품 종류를 직접 말하면 상품군 없이 keywords만 올 수 있다.
+    if scope.category_filter not in (None, "clothes"):
+        return None
+    if not scope.category_filter and not scope.query:
+        return None
+    context = turn.context
+    pet = context.session_pet
+    if pet and not any((context.chest_cm, pet.chest_cm, pet.neck_cm, pet.back_cm)):
+        return None
+
+    return scope.model_copy(update={"budget": None}, deep=True)
+
+
+def minimum_clothing_price_over_budget(
+    budget: int, comparison: RecommendationResultView,
+) -> int | None:
+    matches = comparison.recommended
+    if not matches or any(item.category != "clothes" for item in matches):
+        return None
+
+    # 추천 순서는 가격순이 아니다. 맞는 옵션 재고가 확인된 옷만 비교한다.
+    minimum = min((item.price for item in matches if item.size.availability == "available"),
+                  default=None)
+    return minimum if minimum is not None and minimum > budget else None
+
+
 def apply_search_result(
     turn: ShoppingTurn, search: ItemSearch, scope: SearchScope, answer: TurnDraft, *, retry: bool,
 ) -> list[EvaluatedProductView]:

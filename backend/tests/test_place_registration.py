@@ -125,6 +125,12 @@ def test_editing_a_service_keeps_the_option_id(seller):
     assert place["services"][0]["extraOptions"] == [option | {"amount": 20000}]
 
 
+def test_place_has_one_category(seller):
+    body = {"name": "포근살롱", "categories": ["grooming", "hotel"]}
+    assert seller.post(URL, json=body).status_code == 422
+    assert seller.get(URL).json() == []
+
+
 def test_only_one_place_per_account(seller):
     create(seller)
     body = {"name": "두 번째", "categories": ["hotel"]}
@@ -219,6 +225,7 @@ def day(**values):
         {"address": "주소만"},
         {"name": None},
         {"categories": []},
+        {"categories": ["grooming", "hotel"]},
         {"isDemo": False},
         {"businessHours": {"hours": []}},
         {"businessHours": {"hours": [day(), day()]}},

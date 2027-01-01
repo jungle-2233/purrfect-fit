@@ -14,6 +14,7 @@ from app.reservations import expiry
 from app.reservations.expiry import expire_pending
 from app.reservations.models import Reservation
 from app.reservations.notifications import notify_reservation
+from app.reservations.schemas import ReservationRead
 from app.seller.models import SellerStore
 from app.users.models import AuthSession, User
 
@@ -41,10 +42,14 @@ def test_booking_window_for_quote_and_reservation(client, db, kind):
             assert reason in response.json()["detail"]
 
     dates = schedule(90)
+    assert client.get("/api/reservations").json() == []
+    assert client.get("/api/notifications").json()["unreadCount"] == 0
     quote = client.post(url, json=ids | dates)
     assert quote.status_code == 200
     request = body | dates | {"reviewedQuote": quote.json()}
-    assert client.post("/api/reservations", json=request).status_code == 201
+    receipt = client.post("/api/reservations", json=request)
+    assert receipt.status_code == 201, receipt.text
+    assert receipt.json()["totalPrice"] == (45000 if kind == "grooming" else 40000 * 30)
 
 
 def setup_request(client, db, kind, mode):
@@ -171,6 +176,7 @@ def test_reservation_history_and_cancellation_restore_capacity(client, db, kind)
     assert canceled["status"] == "canceled"
     assert canceled["canceledBy"] == "user"
     assert canceled["canCancel"] is False
+    assert listing[0]["isTrial"] is False
     row = db.get(Reservation, UUID(reservation_id))
     assert row.canceled_at is not None
     assert client.patch(path + "/cancel").json()["canceledAt"] == canceled["canceledAt"]
@@ -219,6 +225,51 @@ def booking(client, db, request):
         return patch, db.get(Reservation, UUID(rid)), body
 
     return create
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_seller_detail_pet_profile(client, db, kind):
+    body = setup_request(client, db, kind, "manual")
+    store_id, headers = seller_headers(db)
+    db.get(Place, UUID(body["placeId"])).store_id = store_id
+    db.commit()
+    rid = client.post("/api/reservations", json=body).json()["reservationId"]
+    url = f"/api/seller/reservations/{rid}"
+    initial = {
+        "breed": None,
+        "weightKg": 3.2,
+        "allergyStatus": "unknown",
+        "allergies": [],
+        "gender": "unknown",
+        "birthDate": None,
+        "isBirthDateEstimated": False,
+        "neuterStatus": "unknown",
+    }
+    detail = client.get(url, headers=headers).json()
+    assert {key: detail[key] for key in initial} == initial
+
+    profile = {
+        "breed": "maltese",
+        "weightKg": 4.5,
+        "allergyStatus": "has",
+        "allergies": [{"name": "연어"}, {"name": "닭"}],
+        "gender": "female",
+        "birthDate": "2022-05-01",
+        "isBirthDateEstimated": True,
+        "neuterStatus": "neutered",
+    }
+    updated = client.patch(f"/api/pets/{body['petId']}", json=profile)
+    assert updated.status_code == 200, updated.text
+    response = client.get(url, headers=headers)
+    assert response.headers["cache-control"] == "no-store"
+    detail = response.json()
+    assert {key: detail[key] for key in profile} == profile | {"allergies": ["닭", "연어"]}
+    assert detail["petName"] == "콩이"
+    (summary,) = client.get("/api/seller/reservations", headers=headers).json()
+    assert profile.keys().isdisjoint(summary)
+    assert profile.keys().isdisjoint(client.get(f"/api/reservations/{rid}").json())
+    _, other = seller_headers(db)
+    assert client.get(url, headers=other).status_code == 404
 
 
 @pytest.mark.parametrize("kind", ["grooming", "hotel"])
@@ -376,6 +427,62 @@ def test_expiry_releases_one_slot(client, db, booking, run_first):
     detail = client.get(f"{url}/{rid}").json()
     assert detail["canceledBy"] == "system" and detail["canCancel"] is False
     assert client.post(url, json=body).status_code == 409
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_timeout_inboxes_are_independent_and_capacity_is_reusable(client, db, kind):
+    body = setup_request(client, db, kind, "manual")
+    store_id, seller = seller_headers(db)
+    db.get(Place, UUID(body["placeId"])).store_id = store_id
+    db.commit()
+    url = "/api/reservations"
+    rid = client.post(url, json=body).json()["reservationId"]
+    row = db.get(Reservation, UUID(rid))
+    row.approval_expires_at = datetime.now(KST) - timedelta(seconds=1)
+    db.commit()
+    expire_pending(db)
+    expire_pending(db)
+
+    inbox = "/api/notifications"
+    guardian_items = client.get(inbox).json()
+    seller_items = client.get(inbox, headers=seller).json()
+    assert guardian_items["unreadCount"] == 1
+    assert seller_items["unreadCount"] == 2
+    (notice,) = guardian_items["items"]
+    assert notice["type"] == "reservation_approval_timeout"
+    assert notice["link"] == f"/my-page/reservations/{rid}"
+    assert sorted(item["type"] for item in seller_items["items"]) == [
+        "reservation_approval_timeout",
+        "reservation_pending",
+    ]
+    timeout = next(item for item in seller_items["items"] if item["type"] == notice["type"])
+    assert timeout["link"] == "/seller"
+    guardian_read = f"{inbox}/{notice['id']}/read"
+    seller_read = f"{inbox}/{timeout['id']}/read"
+    assert client.patch(guardian_read, headers=seller).status_code == 404
+    assert client.patch(seller_read).status_code == 404
+    for _ in range(2):
+        assert client.patch(guardian_read).status_code == 200
+    assert client.get(inbox).json()["unreadCount"] == 0
+    assert client.get(inbox, headers=seller).json()["unreadCount"] == 2
+    assert client.patch(seller_read, headers=seller).status_code == 200
+    assert client.get(inbox, headers=seller).json()["unreadCount"] == 1
+
+    # 만료 후 같은 반려견과 일정으로 다시 신청하면 새 승인 대기 건 한 개만 생긴다.
+    replacement = client.post(url, json=body)
+    assert replacement.status_code == 201, replacement.text
+    assert replacement.json()["reservationId"] != rid
+    assert replacement.json()["status"] == "pending"
+    assert_same_receipt(replacement, client.post(url, json=body))
+    assert client.get(inbox, headers=seller).json()["unreadCount"] == 2
+
+
+def assert_same_receipt(first, retry):
+    # 같은 시각이 최초 응답은 KST, DB 재조회는 UTC로 표현될 수 있다.
+    assert retry.status_code == 201, retry.text
+    assert ReservationRead.model_validate(first.json()) == ReservationRead.model_validate(
+        retry.json()
+    )
 
 
 def test_expiry_ignores_accepted_booking(db, booking):
@@ -667,6 +774,7 @@ def test_reservation_with_selected_option(client, db, kind):
 def test_invalid_pricing_after_quote(client, db, kind):
     body = setup_request(client, db, kind, "auto")
     service = db.get(PlaceService, UUID(body["serviceId"]))
+    original_duration = service.duration_minutes
     # DB는 nullable이지만 미용은 소요 시간이 필요하고 호텔은 없어야 한다.
     service.duration_minutes = None if kind == "grooming" else 90
     db.commit()
@@ -682,6 +790,25 @@ def test_invalid_pricing_after_quote(client, db, kind):
         == {"detail": "업체의 요금이나 소요 시간 설정을 확인할 수 없습니다."}
     )
     assert not client.get("/api/reservations").json()
+    assert client.get("/api/notifications").json()["items"] == []
+
+    # 설정을 복구하면서 가격도 바뀌면 이전 견적은 여전히 사용할 수 없다.
+    service.duration_minutes = original_duration
+    service.price += 1000
+    db.commit()
+    assert client.post("/api/reservations", json=body).status_code == 409
+    assert client.get("/api/reservations").json() == []
+    assert client.get("/api/notifications").json()["items"] == []
+    fresh = client.post(f"/api/places/{body['placeId']}/quote", json=request)
+    assert fresh.status_code == 200, fresh.text
+    retry = body | {"reviewedQuote": fresh.json()}
+    created = client.post("/api/reservations", json=retry)
+    assert created.status_code == 201, created.text
+    assert created.json()["totalPrice"] == fresh.json()["estimatedPrice"]
+    assert created.json()["totalPrice"] == (46000 if kind == "grooming" else 82000)
+    assert_same_receipt(created, client.post("/api/reservations", json=retry))
+    assert len(client.get("/api/reservations").json()) == 1
+    assert client.get("/api/notifications").json()["unreadCount"] == 1
 
 
 @pytest.mark.parametrize("change", ["real", "hospital", "inactive"])
@@ -699,6 +826,40 @@ def test_ineligible_place_after_quote(client, db, change):
     assert client.post(f"/api/places/{place.id}/quote", json=quote).status_code == 404
     assert client.post("/api/reservations", json=body).status_code == 404
     assert not client.get("/api/reservations").json()
+
+
+def test_hotel_cancel_releases_each_night_without_touching_checkout_booking(client, db):
+    body = setup_request(client, db, "hotel", "auto")
+    url = "/api/reservations"
+    original = client.post(url, json=body)
+    assert original.status_code == 201, original.text
+    first = datetime.fromisoformat(body["checkInDate"]).date()
+    pet = client.post("/api/pets", json={"name": "두부", "weightKg": 3.2}).json()
+
+    def one_night(offset):
+        start = first + timedelta(days=offset)
+        fields = {
+            "petId": pet["petId"],
+            "serviceId": body["serviceId"],
+            "checkInDate": str(start),
+            "checkOutDate": str(start + timedelta(days=1)),
+        }
+        quote = client.post(f"/api/places/{body['placeId']}/quote", json=fields)
+        assert quote.status_code == 200, quote.text
+        return body | fields | {"reviewedQuote": quote.json()}
+
+    nights = [one_night(offset) for offset in range(2)]
+    for night in nights:
+        assert client.post(url, json=night).status_code == 409
+    checkout = client.post(url, json=one_night(2))
+    assert checkout.status_code == 201, checkout.text
+    assert client.patch(f"{url}/{original.json()['reservationId']}/cancel").status_code == 200
+    for night in nights:
+        result = client.post(url, json=night)
+        assert result.status_code == 201, result.text
+        assert result.json()["totalPrice"] == 40000
+    adjacent = client.get(f"{url}/{checkout.json()['reservationId']}")
+    assert adjacent.json()["status"] == "confirmed"
 
 
 def test_hotel_middle_night_and_checkout_boundary(client, db):

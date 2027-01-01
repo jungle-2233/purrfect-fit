@@ -17,7 +17,7 @@ const NIGHT_ICONS: Partial<Record<Weather["sky"], string>> = { clear: MOON, part
 /** 만나는 곳의 지금 날씨. 날씨 자료를 쓰는 조건(CC BY 4.0)이라 출처를 함께 적는다. */
 export function WeatherBadge({ weather }: { weather: Weather }) {
   return (
-    <p data-over-field className="relative z-10 flex items-center gap-2 self-start justify-self-center rounded-full bg-white/90 py-2 pr-4 pl-3 text-[14px] leading-[1.4] [grid-area:stage] max-[380px]:text-[12px]">
+    <p data-over-field className="relative z-10 flex lg:fixed lg:top-[92px] lg:left-6 items-center gap-2 self-start justify-self-start rounded-full bg-white/90 py-1.5 pr-3.5 pl-2.5 text-[13px] leading-[1.4] [grid-area:stage] max-[380px]:text-[12px]">
       <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 shrink-0 text-brand">
         <path d={(!weather.isDay && NIGHT_ICONS[weather.sky]) || ICONS[weather.sky]} />
       </svg>

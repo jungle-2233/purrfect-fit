@@ -5,10 +5,14 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import { fetchSellerAccess, type SellerAccessState } from "../api";
+import { fetchVetConsults } from "../consultsApi";
+import type { VetConsults } from "../consultTypes";
 import { fetchMyPlace } from "../placeApi";
 import type { SellerPlace } from "../placeTypes";
+import { ConsultProvider } from "./consults/ConsultContext";
 import { PlaceProvider } from "./place/PlaceContext";
 import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
+import { ReservationProvider } from "./reservations/ReservationContext";
 import { AccessGateSkeletonCard } from "./SellerSkeletons";
 
 function AccessShell({ children }: { children: ReactNode }) {
@@ -37,6 +41,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [state, setState] = useState<SellerAccessState | "loading">("loading");
   const [place, setPlace] = useState<SellerPlace | null>();
+  const [consults, setConsults] = useState<VetConsults | null>();
   const [retryKey, setRetryKey] = useState(0);
   const loginHref = `/login?next=${encodeURIComponent(pathname || "/seller")}`;
 
@@ -45,8 +50,11 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
     fetchSellerAccess().then(async (next) => {
       // 가게를 불러오지 못해도 상품 판매자는 하던 일을 할 수 있어야 한다
       const mine = next === "authorized" ? await fetchMyPlace().catch(() => undefined) : null;
+      // 가게 목록에는 병원이 없어서, 가게가 없으면 병원인지 확인한다
+      const vet = next === "authorized" && !mine ? await fetchVetConsults().catch(() => undefined) : null;
       if (!active) return;
       setPlace(mine);
+      setConsults(vet);
       setState(next);
     });
     return () => {
@@ -55,7 +63,13 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   }, [retryKey]);
 
   if (state === "authorized") {
-    return <PlaceProvider initialPlace={place}>{children}</PlaceProvider>;
+    return (
+      <PlaceProvider initialPlace={place}>
+        <ReservationProvider>
+          <ConsultProvider initialConsults={consults}>{children}</ConsultProvider>
+        </ReservationProvider>
+      </PlaceProvider>
+    );
   }
 
   if (state === "loading") {

@@ -23,7 +23,7 @@ export function replacementState(turn: Turn, panel: ShoppingTurnResponse | null,
 
 /** 휴대폰의 강아지 옆 말풍선에 넣을 한 문장 */
 export function bubbleText(turn: Turn, { approved, isOfferGone }: Partial<ReturnType<typeof replacementState>> = {}): string {
-  if (turn.status === "sending") return "고르고 있어요, 멍!";
+  if (turn.status === "sending") return turn.guidance ?? "고르고 있어요, 멍!";
   if (approved) return approved;
   if (isOfferGone) return "이전 제안은 승인할 수 없어요.";
   const reply = replyOf(turn);

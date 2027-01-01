@@ -44,6 +44,10 @@ export function MapPanel({ category, center, places, selected, onSelect, onReset
 
   return (
     <section aria-label="카카오맵" className="relative isolate h-[36svh] min-h-56 overflow-hidden rounded-3xl border border-surface-border bg-surface md:h-full">
+      {category && <div className="map-zoom">
+        <button aria-label="확대" onClick={()=>view.current?.zoom(-1)}>+</button>
+        <button aria-label="축소" onClick={()=>view.current?.zoom(1)}>−</button>
+      </div>}
       <div ref={root} className="absolute inset-0" />
       {status === "ready" ? places.length > 0 && (
         <button type="button" className="shadow-pawfit-sm absolute top-3 left-3 z-10 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-brand"

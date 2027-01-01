@@ -252,7 +252,7 @@ def same_coat(a, b):
 
 def coats(color, weight, greyish=False):
     """털 색의 갈래(흰 털, 갈색 털, 검은 털 등). 그늘 때문에 다른 것은 나누지 않는다.
-    greyish: 온몸이 회색인데 흰 털도 있는 강아지인지. 그런 강아지의 어두운 털은 그늘이 아니라 회색 털이다"""
+    greyish: 흰 털 말고 다른 색 털도 뚜렷한 강아지인지(온몸이 회색이거나 무늬가 있다). 그런 강아지의 어두운 털은 그늘이 아니라 다른 색 털이다"""
     q = color * SCALE
     start = [int(np.argmin(((q - middle(q, weight)) ** 2).sum(1)))]
     for _ in range(2):  # 앞에서 고른 색과 가장 먼 색(외딴 칸이 아니라 상위 8%)
@@ -279,11 +279,12 @@ def coats(color, weight, greyish=False):
         ):
             keep.append(int(i))
     if greyish and len(keep) == 1:
-        # 흰 털과 회색 털 사이의 중간 밝기가 가장 많으면 둘 다 그 색에 묶여 온몸이 희게 된다(베들링턴 테리어)
+        # 흰 털과 다른 색 털 사이의 중간 밝기가 가장 많으면 둘 다 그 색에 묶여 온몸이 희게 된다(베들링턴 테리어, 갈색 무늬 시추)
         a, b = sorted(set(range(3)) - set(keep), key=lambda i: -size[i])
         apart = np.linalg.norm((center[a] - center[b]) * SCALE) > 20
         if apart and size[b] > 0.12 * size.sum() and not same_coat(center[a], center[b]):
-            keep = [a, b]
+            # 그 중간 밝기에 색기가 뚜렷하면 그것도 털 색이다(흰 몸, 검은 귀에 연갈색 무늬인 시추)
+            keep = [*(keep if np.hypot(*center[keep[0], 1:]) > 8 else ()), a, b]
     return center[keep]
 
 
@@ -334,7 +335,7 @@ def moves(
     """3D의 털마다 색(Lab)을 얼마나 옮겨야 사진 속 같은 부위, 같은 갈래의 색이 되는지.
     calm: 둘레의 털과 섞은 3D의 색, white: 흰 털이 있는 강아지인 정도(0~1), only: 온몸이 흰 강아지인 정도,
     cream: 온몸이 크림색인 강아지인 정도, solid: 흰색이 아닌 한 가지 색 강아지인 정도,
-    greyish: 온몸이 회색인데 흰 털도 있는 강아지인지"""
+    greyish: 흰 털 말고 다른 색 털도 뚜렷한 강아지인지"""
     seen = photo_zone.sum(1)
     some = slice(None, None, 3)  # 가운데 값은 셋 가운데 한 올만 재도 거의 같고 훨씬 빠르다
     made_, calm_, sure_ = made[some], calm[some], 3 * made_weight[some]
@@ -573,6 +574,84 @@ def not_red(color):
     # 아주 짙은 갈색은 조금만 붉어도 화면에서 자줏빛으로 보인다
     much = 0.8 - 0.45 * step(34, 14, np.float32(out[:, 0] - HIDDEN))
     out[:, 1] = np.minimum(out[:, 1], much * np.maximum(out[:, 2], 0) + 5 * much)
+    return out
+
+
+def no_skin(light, head):
+    """흰 강아지의 얼굴 털(head, 귀는 뺀다)에 비친 분홍을 뺀다. 입꼬리나 눈가의 살이 비친 것이지 털 색이 아니다.
+    눈물 자국은 분홍보다 누렇고, 크림색 털은 얼굴의 가운데 색부터 누레서 그대로 둔다"""
+    if head.sum() < 100:
+        return light
+    color = lab(light[head])
+    usual = np.median(color, 0)
+    white = float(
+        step(86, 93, np.float32(usual[0])) * step(10, 6, np.float32(np.hypot(usual[1], usual[2])))
+    )
+    red = step(3.0, 6.5, color[:, 1]) * step(0.60, 0.85, color[:, 1] / np.maximum(color[:, 2], 1))
+    color += (white * red)[:, None] * (usual - color) * [0.6, 0.9, 0.9]
+    out = light.copy()
+    out[head] = unlab(color)
+    return out
+
+
+def ear_color(full, glow, ear, skull, seen):
+    """처진 귀가 사진에서 머리보다 짙은 만큼 3D의 귀도 짙게(또는 옅게) 한다. seen: head_shape.ear_color의 답
+
+    칠하는 동안 귀의 짙은 색은 옆에서 받는 빛의 그늘로 보고 지워질 때가 많아, 귀가 머리털과 한 색이 된다.
+    glow: 털마다 화면에서 받는 빛, ear: 털마다 귀인 정도, skull: 정수리와 볼의 털인지"""
+    if seen is None or (ear > 0.6).sum() < 200 or skull.sum() < 200:
+        return full
+    times, head, sure = seen
+    at = ear > 0.3
+    made = lab(full[at] * glow[at])
+    core = ear[at] > 0.6
+    face = np.median(on_screen(full[skull] * glow[skull]), 0)
+    gap = lab(face * times) - lab(face)
+    face = lab(face)
+    each = lab(on_screen(full[at] * glow[at])) - face
+    now = np.median(each[core], 0)
+    # 사진마다 빛의 방향이 달라, 이만큼까지는 털 색이 다른 것으로 치지 않는다. 색기는 같고 어둡기만 하면 그늘일 때가 많다
+    shade = 14 - 9 * float(step(2, 6, np.float32(np.hypot(*gap[1:]))))
+    want = np.sign(gap) * np.maximum(np.abs(gap) - [shade, 1, 1], 0)
+    off = want - now
+    # 까만 털의 밝기는 번쩍임이 정하고, 밝은 쪽으로는 햇빛에 바랜 귀일 때가 많다
+    w = sure * float(step(22, 38, np.float32(head)))
+    w = w * float(step(3, 8, np.float32(-off[0])) if off[0] < 0 else 0.8 * step(10, 18, off[0]))
+    goal = np.clip(off, [-26, -8, -14], [10, 8, 14]) * 0.85 * w
+    part = step(0.35, 0.65, np.float32(ear[at]))
+    # 귀의 한쪽만 색이 틀렸을 때가 많다(끝만 희게 칠해진 시추의 귀). 이미 사진의 색에 가까운 털은 그대로 둔다
+    far = max(float(np.linalg.norm(off)), 1e-3)
+    part = (part * step(1.0, 0.3, np.float32((each - now) @ off / far**2)))[:, None]
+    move = goal.copy()
+    for _ in range(
+        2
+    ):  # 화면은 어두운 색을 더 어둡게 보여 줘서, 보이는 차이가 goal만큼이 되게 맞춘다
+        shown = np.median(lab(on_screen(unlab(made[core] + move))), 0) - face - now
+        move += 0.9 * (goal - shown)
+    log.debug("귀 색 사진 %s, 3D %s, 옮김 %s", gap.round(1), now.round(1), move.round(1))
+    made += move * part
+    made[:, 0] = np.maximum(made[:, 0], 5)
+    out = full.copy()
+    out[at] = np.clip(unlab(made) / np.maximum(glow[at], 1e-3), 0, 1)
+    return out
+
+
+def ear_shade(at, ear, other):
+    """처진 귀가 덮은 자리 둘레에 지는 그늘의 세기(0~1). at은 털마다 겉면 가까운 점, other는 귀가 아닌 머리와 목의 털이다.
+
+    같은 색 털끼리는 그늘이 없으면 귀가 머리털에 섞여 안 보인다. 귀가 붙은 위쪽은 머리와 이어져 있어 그늘이 없다
+    """
+    out = np.zeros(len(at), np.float32)
+    flap = at[ear]
+    if len(flap) < 200:
+        return out
+    top, tip = np.percentile(flap[:, 2], [96, 3])
+    i = np.flatnonzero(other & (at[:, 2] < top) & (at[:, 2] > tip - 0.016))
+    far, j = cKDTree(flap).query(at[i], distance_upper_bound=0.016)
+    hit = np.isfinite(far)
+    i, far = i[hit], far[hit]
+    below = step(top - 0.10 * (top - tip), top - 0.40 * (top - tip), at[i, 2])
+    out[i] = step(0.015, 0.003, far.astype(np.float32)) * below
     return out
 
 
@@ -947,6 +1026,90 @@ def bright_tan(full, light, shine, color, weight, photo, much):
     return full + (hair_color(unlab(goal), light, shine) - full) * mine[:, None]
 
 
+NO_MARKS = (0.0, 0.0, 0.0, None)
+
+
+def tan_points(color, zone, photo):
+    """검은 몸에 황갈색 점 무늬(로트와일러, 도베르만, 미니핀, 검은 닥스훈트와 치와와)가 있는 강아지인지를 사진 칸의 색으로 본다
+    → (그 무늬인 정도, 무늬가 가슴에서도 보인 정도, 주둥이 옆에서 뚜렷이 보인 정도, 얼굴과 다리에 있는 황갈색의 Lab).
+    주둥이와 발이 황갈색이고 등과 정수리는 검어야 한다. 부위는 사진마다 따로 보고, 가장 뚜렷한 사진을 믿는다.
+    color: 칸의 색(Lab), zone: 칸마다 ZONES의 비중, photo: 칸이 어느 사진인지"""
+    tint = np.hypot(color[:, 1], color[:, 2])
+    tan = step(9, 15, tint) * step(1, 4, color[:, 1]) * step(80, 72, color[:, 0])
+    tan *= step(0.5, 0.8, color[:, 2] / (color[:, 1] + 0.1)) * step(12, 20, color[:, 0])
+    pale = step(60, 70, color[:, 0]) * step(22, 14, tint)
+    part = lambda name: zone[:, ZONES.index(name)]
+
+    def most(mark, name, least):
+        w = [part(name) * (photo == k) for k in np.unique(photo)]
+        return max((float((mark * v).sum() / v.sum()) for v in w if v.sum() > least), default=0.0)
+
+    black = part("등") + part("옆구리") + part("정수리")
+    low = tan * (part("주둥이") + part("볼") + part("다리") + part("발"))
+    if black.sum() < 20 or low.sum() < 4:
+        return NO_MARKS
+    much = step(0.06, 0.14, most(tan, "주둥이", 10))
+    much *= max(step(0.2, 0.5, most(tan, "발", 4)), step(0.06, 0.14, most(tan, "다리", 20)))
+    much *= step(36, 28, middle(color, black)[0]) * step(0.20, 0.08, most(pale, "목·가슴", 15))
+    return (
+        float(much),
+        float(much * step(0.015, 0.04, most(tan, "목·가슴", 20))),
+        float(much * step(0.12, 0.25, most(tan, "주둥이", 10))),
+        middle(color, low * (step(10, 40, color[:, 0]) * step(10, 24, tint) + 1e-3)),
+    )
+
+
+CHEST_DOT = (0.025, 0.200)  # 가슴 점의 가운데: 몸 가운데에서 옆으로, 바닥에서 위로(m)
+CHEST_DOT_SIZE = (0.014, 0.021)  # 가슴 점의 반지름: 가로, 세로(m)
+TAN_TINT = 24  # 황갈색 점의 색기(Lab의 a와 b를 합한 크기)는 바랜 사진에서도 이만큼은 된다
+
+
+def black_and_tan(full, light, shine, at, normal, zone, nose, marks):
+    """검은 몸에 황갈색 점 무늬가 있는 짧은 털 강아지. 털이 적은 배의 회색 살이 등과 옆구리로 번져 몸이 회갈색이 되고,
+    가슴 양쪽의 황갈색 점은 위에서 내려온 검은 털에 덮인다. 몸의 검은 털을 머리만큼 검게 하고, 가슴의 점을 다시 놓는다.
+    주둥이의 콧등은 검고 옆은 황갈색이다. at: 털의 끝 쪽(보이는 자리), nose: 코끝, marks: tan_points의 답"""
+    much, chest, muzzle, warm = marks
+    part = lambda *names: zone[:, [ZONES.index(n) for n in names]].sum(1)
+    if much < 0.05:
+        return full
+    shine = shine[:, None] * KEY
+    shown = lab(on_screen(full * light + shine))
+    tint = np.hypot(shown[:, 1], shown[:, 2])
+    dark = (shown[:, 0] < 40) & (tint < 12)
+    head = (part("정수리", "귀") > 0.5) & dark
+    if head.sum() < 200:
+        return full
+    usual = np.median(shown[head], 0)
+    goal = shown.copy()
+    body = much * part("목·가슴", "등", "옆구리", "다리", "꼬리") * step(15, 10, tint)
+    goal[:, 0] -= 0.85 * body * np.maximum(shown[:, 0] - usual[0] - 3, 0)
+    limbs = (part("주둥이", "볼", "다리", "발") > 0.5) & (shown[:, 0] > 26) & (shown[:, 2] > 11)
+    if limbs.sum() > 200:
+        warm = np.median(shown[limbs], 0)
+    warm = np.r_[np.clip(warm[0], 36, 56), warm[1:]]
+    warm[1:] *= np.clip(TAN_TINT / max(np.hypot(*warm[1:]), 1e-3), 1, 2)
+    # 흰 털도 회색 털도 없는 강아지라, 주둥이와 눈썹과 다리의 밝은 털은 색이 바랬어도 황갈색이다
+    mixed = np.clip((shown[:, 0] - usual[0]) / (warm[0] - usual[0]), 0, 1)
+    marked = part("주둥이", "볼", "다리", "발") * step(20, 30, shown[:, 0])
+    marked = much * np.maximum(marked, part("정수리") * step(34, 44, shown[:, 0]))
+    short = np.clip(1 - tint / np.maximum(mixed * np.hypot(*warm[1:]), 1e-3), 0, 1)
+    goal[:, 1:] += (mixed[:, None] * warm[1:] - goal[:, 1:]) * (marked * step(0, 0.3, short))[
+        :, None
+    ]
+    far = np.hypot(*((np.abs(at[:, [0, 2]]) - CHEST_DOT) / CHEST_DOT_SIZE).T)
+    dot = (
+        chest * step(1.45, 0.55, far) * step(-0.2, -0.5, normal[:, 1]) * (1 - zone[:, :HEAD].sum(1))
+    )
+    cheek = part("주둥이") * step(0.35, 0.65, np.abs(normal[:, 0]))
+    cheek = 0.85 * muzzle * cheek * step(nose[2] + 0.010, nose[2] + 0.002, at[:, 2])
+    dot = np.maximum(dot, cheek)
+    new = warm + [1, 0.3, 0.3] * (shown - usual).clip(-6, 6)
+    goal += np.where(new[:, :1] > goal[:, :1], new - goal, 0) * dot[:, None]
+    log.debug("검정과 황갈색 %.2f 가슴 %.2f %s 머리 %s", much, chest, warm.round(), usual.round())
+    k = np.linalg.norm(goal - shown, axis=1) > 0.5
+    return np.where(k[:, None], hair_color(unlab(goal), light, shine), full).astype(full.dtype)
+
+
 def dots(dogs, wide, deep):
     """사진 속 흰 털에 짙은 점이 얼마나 촘촘히 흩어져 있는지 → 흰 털 1000칸에 있는 점의 개수. 흰 털이 없으면 0.
     점은 가로, 세로, 두 대각선 어느 쪽으로 봐도 가까이에 흰 털이 있는 짙은 자리다. 큰 무늬의 안쪽과 길게 이어진 그늘은
@@ -1106,11 +1269,11 @@ BROW = (-0.004, 0.0165)  # 눈썹 점의 가운데: 눈에서 안쪽으로, 위�
 BROW_SIZE = (0.0080, 0.0060)  # 눈썹 점의 반지름: 가로, 세로(m)
 
 
-def brow_dots(full, shown, eye, skull, face, legs, photos):
+def brow_dots(full, shown, eye, skull, face, legs, photos, sure=0.0):
     """네눈박이. 이마가 검고 주둥이나 볼, 다리가 황갈색인 강아지(로트와일러, 도베르만, 검은 시바견, 버니즈)는 두 눈 위에도
     황갈색 점이 있다. 점이 작아 사진에서 흐려지고, 심은 뒤에는 앞쪽의 검은 털이 덮어 안 보인다. 얼굴의 황갈색으로 다시 칠한다.
     shown: 털 한가운데의 자리(겉에 보이는 자리), skull: 이마의 털, face: 주둥이와 볼의 털, legs: 다리의 털,
-    photos: 사진마다 (털마다 사진에서 본 색, 그 자리가 잘 보이는 정도, ...)"""
+    photos: 사진마다 (털마다 사진에서 본 색, 그 자리가 잘 보이는 정도, ...), sure: 사진 칸에서 본 황갈색 점 무늬인 정도(tan_points)"""
     if min(skull.sum(), face.sum(), legs.sum()) < 50:
         return full
     low, leg = lab(full[face]), lab(full[legs])
@@ -1120,7 +1283,8 @@ def brow_dots(full, shown, eye, skull, face, legs, photos):
         for c in (low, leg)
     ]
     much = step(44, 38, top[0]) * step(14, 9, np.hypot(top[1], top[2]))
-    much *= step(0.03, 0.07, warm[0].mean()) * step(0.10, 0.25, warm[1].mean())
+    limbs = step(0.03, 0.07, warm[0].mean()) * step(0.10, 0.25, warm[1].mean())
+    much *= max(limbs, sure * (warm[0].sum() > 50))
     out_, up = np.abs(shown[:, 0]) - abs(eye[0]), shown[:, 2] - eye[2]
     front = shown[:, 1] < eye[1] + 0.035
     window = skull & front & (np.abs(out_) < 0.018) & (up > 0.007) & (up < 0.032)
@@ -1140,7 +1304,8 @@ def brow_dots(full, shown, eye, skull, face, legs, photos):
     )
     if much < 0.05 or (seen and max(seen) < 3):
         return full
-    far = np.hypot((out_ - BROW[0]) / BROW_SIZE[0], (up - BROW[1]) / BROW_SIZE[1])
+    wide, high = np.multiply(BROW_SIZE, 1 - 0.2 * sure)  # 도베르만과 닥스훈트의 점은 작고 둥글다
+    far = np.hypot((out_ - BROW[0]) / wide, (up - BROW[1]) / high)
     k = (much * step(1.25, 0.75, far) * front)[:, None]
     tan = np.median(full[face][warm[0]], 0)
     each = full.mean(1) / max(np.median(full[skull].mean(1)), 1e-4)  # 가닥마다의 밝기 차이는 남긴다
@@ -1294,7 +1459,7 @@ def fix_colors(
     photo: 사진의 칸마다 (색, ZONES의 비중, 어느 사진인지)와, 사진마다 얼굴이 보이는 정도.
     white: 흰 털이 있는 강아지인 정도(0~1), only: 온몸이 흰 강아지인 정도, cream: 온몸이 크림색인 강아지인 정도,
     solid: 흰색이 아닌 한 가지 색 강아지인 정도, close: neighbors의 답,
-    usual: 털색 이름의 보통 밝기(빛의 세기)와 한 가지 색인 정도, greyish: 온몸이 회색인데 흰 털도 있는 강아지인지"""
+    usual: 털색 이름의 보통 밝기(빛의 세기)와 한 가지 색인 정도, greyish: 흰 털 말고 다른 색 털도 뚜렷한 강아지인지"""
     color, photo_zone, which, face = photo
     shine = shine[:, None] * KEY
     photo_zone = photo_zone.copy()

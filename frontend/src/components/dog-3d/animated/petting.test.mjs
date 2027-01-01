@@ -14,6 +14,8 @@ const SKIN = {
   side: { bone: "spine", rest: { x: 0.06, y: 0.22, z: 0 } },
   back: { bone: "spine", rest: { x: 0.03, y: 0.28, z: 0 } },
   belly: { bone: "spine", rest: { x: 0.03, y: 0.17, z: 0 } },
+  rump: { bone: "pelvis", rest: { x: 0.03, y: 0.25, z: -0.1 } },
+  paw: { bone: "fpawL", rest: { x: 0.04, y: 0.02, z: 0.1 } },
 };
 const PAWS = ["fpawL", "fpawR", "hpawL", "hpawR"];
 

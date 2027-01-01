@@ -5,8 +5,9 @@
 실행: python -m dog_maker.warm"""
 
 import numpy as np
+from skimage.measure import marching_cubes
 
-from . import cam, fast, ndimage, shape  # noqa: F401 - 불러와야 fast.PAIRS에 이름이 올라간다
+from . import cam, fast, mesh, ndimage, shape, stand  # noqa: F401 - 불러와야 fast.PAIRS에 이름이 올라간다
 
 F4, F8 = np.float32, np.float64
 
@@ -28,6 +29,15 @@ def examples():
     soft, thick = r.random((90, 120)), ndimage.nd.binary_dilation(~alone, iterations=2)
     t, fade = r.random(20).astype(F4), r.random((90, 9)).astype(F4)
     walk = [r.normal(0, s, n).astype(F4) for s, n in ((3, (7, 3)), (1, 7))]
+    # 올록볼록한 공의 겉면
+    x, y, z = np.meshgrid(*[np.arange(-14, 15, dtype=F4)] * 3, indexing="ij")
+    lump = np.sqrt(x * x + y * y + z * z) - 10 + np.sin(x) * np.cos(y / 2)
+    ball_ = marching_cubes(lump, 0)[:2]
+    # 카메라에서 0.5 떨어진 점들이 사진의 어디에 찍히는지. 카메라를 조금 틀어 둔 데서 찾기 시작한다
+    shot, off = np.r_[0.4, -0.2, 0.1, 0.02, 0.01, 0.5], np.r_[0.1, 0.1, 0.1, 0.02, 0.02, 0.1]
+    lens = 800.0, 640, 480
+    marks = [(q := p[:n].astype(F8), cam.projs(q, shot[None], *lens)[0][0]) for n in (170, 3, 2)]
+    marks = [(q, u + r.normal(0, 3, u.shape)) for q, u in marks]
     return {
         "length": [(p,), (p.astype(F8),)],
         "nrm": [(p,), (p.astype(F8),)],
@@ -51,7 +61,18 @@ def examples():
         "pick": [(table, photo), (table, photo[:, ::2])],
         "mean_lit": [(photo, table, table**0.2)],
         "paint_out": [(photo.copy(), alone, 205)],
+        "body_camera": [(*marks[0], share[:170, 0], 120.0, *lens, shot + off, off, 0.35, 12)],
+        "face_camera": [
+            (*at, *lens, 9.0, nose, 22.0, eye, 6, 0.5, 0.1, 0.3, two, shot + off, off, 30)
+            for at, nose, eye, two in ((marks[1], 45.0, 0, 1.0), (marks[2], 0, -1, 0.0))
+        ],
+        "fewer": [(*ball_, 1200)],
+        "crossed": [(grid,)],
         "turns": [(r.normal(0, 1, (7, 3)),)],
+        "_settle": [
+            (p.astype(T) * 2 + T((0, -0.1, 0.2)), 0.2, -0.1, 0.03, -0.2, 0.3, 0.01, -0.02)
+            for T in (F4, F8)
+        ],
         "gaussian_filter": [(a, s) for a in (soft, soft.astype(F4), grid) for s in (0.8, 9.0)],
         "binary_erosion": [(alone,)],
         "binary_opening": [(alone,)],
