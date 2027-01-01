@@ -86,7 +86,6 @@ function Home({ dog, needsLogin }: { dog: DogProfile | null; needsLogin: boolean
 
   /** 찾는 말을 주소에 적는다. 뒤로 가면 찾기 전 화면이다. */
   function find(text: string) {
-    if (feed.view.who === "saved") void feed.change(FIRST_VIEW); // 저장한 사진만이 아니라 모든 글에서 찾는다
     router.push(findPath([...new Set([...finds, findLabel(text)])]), { scroll: false });
   }
 

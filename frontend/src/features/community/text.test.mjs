@@ -10,7 +10,7 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { addHashtags, draftProblem, findLabel, findPath, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
+const { addHashtags, draftProblem, feedView, findLabel, findPath, moveItem, petFacts, react, similarReasons, suggestHashtags, activeConsult, todayNews } = await import("./text.ts");
 const { askEveryVet, createPost, fetchMyPosts, fetchMyShelf, fetchPosts, fetchTaggable, recognizeProduct, sendConsult } = await import("./api.ts");
 
 const dog = { petId: "p1", name: "콩이", breed: "maltese", weightKg: 4.3 };
@@ -99,6 +99,13 @@ test("글과 견종에서 해시태그를 추천하고, 넣은 것은 빼고 준
 test("사진 순서를 앞뒤로 옮긴다", () => {
   assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
   assert.deepEqual(moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+});
+
+test("저장한 사진을 보다가 찾으면 모든 글에서 찾는다", () => {
+  const saved = { who: "saved", sort: "popular" };
+  assert.deepEqual(feedView(saved, "산책 옷"), { who: "all", sort: "popular", query: "산책 옷" });
+  assert.deepEqual(feedView(saved, ""), { ...saved, query: "" });
+  assert.equal(feedView({ who: "similar", sort: "latest" }, "산책 옷").who, "similar");
 });
 
 test("글은 50개씩 나눠 이어서 불러온다", async () => {
