@@ -90,13 +90,13 @@ export function FieldChat({ status, onlineNames, lines, nameOf, refused, onSay, 
           {isOpen ? (
             <form onSubmit={(event) => { event.preventDefault(); send(); }}
               onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setIsOpen(false); }}
-              className="flex flex-1 gap-2">
+              className="flex min-w-0 flex-1 gap-2">
               <input ref={input} value={draft} maxLength={MAX_LENGTH} enterKeyHint="send" autoComplete="off" aria-label="친구들에게 할 말" placeholder="친구들에게 할 말을 적어요"
                 onChange={({ target }) => setDraft(target.value)}
                 onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) setIsOpen(false); }}
                 className="min-h-11 min-w-0 flex-1 rounded-full border border-surface-border bg-white px-4 text-[16px]" />
               {/* 누르는 순간 글 칸이 초점을 잃으면(사파리) 보내기 전에 채팅이 닫힌다 */}
-              <button onMouseDown={(event) => event.preventDefault()} className="min-h-11 rounded-full bg-brand px-5 font-bold text-white transition hover:bg-brand-hover disabled:opacity-60" disabled={status !== "online"}>보내기</button>
+              <button onMouseDown={(event) => event.preventDefault()} className="min-h-11 shrink-0 rounded-full bg-brand px-5 font-bold text-white transition hover:bg-brand-hover disabled:opacity-60" disabled={status !== "online"}>보내기</button>
             </form>
           ) : (
             <button type="button" onClick={() => setIsOpen(true)} className="flex min-h-11 flex-1 items-center justify-between gap-1 rounded-full bg-surface px-4 font-bold whitespace-nowrap text-brand transition hover:bg-white max-lg:justify-center max-lg:px-3">
