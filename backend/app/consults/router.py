@@ -43,9 +43,9 @@ def list_consults(db: DbSession, user_id: CurrentUserId) -> list[ConsultRead]:
 
 
 @router.post("", status_code=201)
-def ask(data: ConsultCreate, db: DbSession, user_id: CurrentUserId) -> ConsultRead:
+async def ask(data: ConsultCreate, user_id: CurrentUserId) -> ConsultRead:
     """AI에게 먼저 묻는다. 증상을 덧붙일 때는 앞의 말까지 이어 붙여 새 번호로 보낸다."""
-    return service.ask(db, user_id, data)
+    return await service.ask(user_id, data)
 
 
 @router.post("/{consult_id}/send")

@@ -49,7 +49,9 @@ class VetRead(ApiModel):
 class SourceRead(ApiModel):
     source_id: UUID
     title: str
+    publisher: str
     url: str
+    summary: str
 
 
 class PetSnapshot(ApiModel):

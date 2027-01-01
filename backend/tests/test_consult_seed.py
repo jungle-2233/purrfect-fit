@@ -1,10 +1,11 @@
+from contextlib import nullcontext
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.consults import seed
+from app.consults import seed, service
 from app.consults.models import VetLicense
 from app.consults.seed import seed_vets
 from app.main import app
@@ -45,7 +46,9 @@ def sign_in(email):
     return api
 
 
-def test_whole_consult_with_seeded_vets(client, db, store, vets):
+def test_whole_consult_with_seeded_vets(client, db, store, vets, monkeypatch):
+    # AI에게 물을 때는 직접 DB 연결을 연다. 테스트 것으로 바꾼다
+    monkeypatch.setattr(service, "Session", lambda _: nullcontext(db))
     seed_vets(db, PASSWORD)
     key_a, key_b = vets
     listed = {vet["placeId"] for vet in client.get("/api/consults/vets").json()}
