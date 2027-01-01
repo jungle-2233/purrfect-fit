@@ -21,14 +21,19 @@ def list_open(db: Session, user_id: UUID, limit: int, offset: int) -> list[VetCo
     """지금 맡을 수 있는 상담. 오래 기다린 것부터 준다."""
     place_id = vets.my_hospital(db, user_id).id
     waiting_since = func.coalesce(Consult.follow_up_at, Consult.sent_at)
-    return _list(db, place_id, _claimable(place_id), waiting_since, limit, offset)
+    return _list(db, place_id, _claimable(place_id), (waiting_since,), limit, offset)
 
 
 def list_mine(db: Session, user_id: UUID, limit: int, offset: int) -> list[VetConsultRead]:
-    """우리 병원이 맡았거나 답한 상담을 최신순으로 준다."""
+    """우리 병원이 맡았거나 답한 상담. 아직 답하지 않은 것을 먼저, 그다음 최신순으로 준다."""
     place_id = vets.my_hospital(db, user_id).id
     mine = or_(Consult.claimed_place_id == place_id, Consult.answered_place_id == place_id)
-    return _list(db, place_id, mine, Consult.claimed_at.desc(), limit, offset)
+    is_waiting = or_(
+        Consult.answered_at.is_(None),
+        and_(Consult.follow_up_at.is_not(None), Consult.follow_up_answered_at.is_(None)),
+    )
+    order = (is_waiting.desc(), Consult.claimed_at.desc())
+    return _list(db, place_id, mine, order, limit, offset)
 
 
 def claim(db: Session, user_id: UUID, consult_id: UUID) -> VetConsultRead:
@@ -125,11 +130,11 @@ def _list(
     db: Session,
     place_id: UUID,
     condition: ColumnElement[bool],
-    order: ColumnElement,
+    order: tuple[ColumnElement, ...],
     limit: int,
     offset: int,
 ) -> list[VetConsultRead]:
-    query = select(Consult).where(condition).order_by(order, Consult.id)
+    query = select(Consult).where(condition).order_by(*order, Consult.id)
     return [_read(row, place_id) for row in db.scalars(query.limit(limit).offset(offset))]
 
 
@@ -141,8 +146,18 @@ def _read(row: Consult, place_id: UUID) -> VetConsultRead:
         summary=row.summary,
         answer_draft=row.answer_draft if is_mine else None,
         is_mine=is_mine,
+        answer_by=_answer_by(row) if is_mine else None,
         is_from_regular=row.regular_place_id == place_id,
     )
+
+
+def _answer_by(row: Consult) -> datetime | None:
+    """맡은 병원이 답할 기한. 추가 질문은 질문이 온 때와 맡은 때 중 늦은 쪽부터 센다."""
+    if row.answered_at is None:
+        return row.claimed_at + HOLD
+    if row.follow_up_at is not None and row.follow_up_answered_at is None:
+        return max(row.claimed_at, row.follow_up_at) + HOLD
+    return None
 
 
 def _not_found() -> HTTPException:

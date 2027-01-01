@@ -358,3 +358,48 @@ def test_regular_vet_is_changed_and_removed(client, db, guardian, first, second,
     assert (consult["regularVetName"], consult["isOpenToAll"]) == (None, True)
     assert client.delete("/api/consults/regular-vet").status_code == 204
     assert db.scalar(select(RegularVet).where(RegularVet.user_id == guardian.id)) is None
+
+
+def test_vet_sees_when_to_answer_by(client, db, first, second, send):
+    """답할 것이 있을 때만 기한을 준다. 다른 병원이 맡으면 그 병원의 기한만 남는다."""
+
+    def claimed_at():
+        return db.get(Consult, UUID(consult_id), populate_existing=True).claimed_at
+
+    def answer_by(hospital):
+        value = hospital.list("mine")[0]["answerBy"]
+        return value and datetime.fromisoformat(value)
+
+    consult_id = send()["consultId"]
+    assert first.list()[0]["answerBy"] is None
+    first.post(consult_id, "claim")
+    assert answer_by(first) == claimed_at() + 5 * HOUR
+    assert first.post(consult_id, "answer", "답변").json()["answerBy"] is None
+
+    pass_time(db, consult_id, 6 * HOUR)
+    client.post(f"/api/consults/{consult_id}/follow-up", json={"question": "산책은요?"})
+    asked_at = db.get(Consult, UUID(consult_id), populate_existing=True).follow_up_at
+    assert answer_by(first) == asked_at + 5 * HOUR
+
+    pass_time(db, consult_id, 5 * HOUR)
+    second.post(consult_id, "claim")
+    assert answer_by(second) == claimed_at() + 5 * HOUR
+    assert answer_by(first) is None
+
+
+def test_consults_to_answer_come_first(db, first, send):
+    waiting, answered = send()["consultId"], send()["consultId"]
+    first.post(waiting, "claim")
+    pass_time(db, waiting, HOUR)
+    first.post(answered, "claim")
+    first.post(answered, "answer", "답변")
+    assert first.ids("mine") == [waiting, answered]
+
+
+def test_vet_notices_open_the_consult(client, db, first, send):
+    consult_id = send(regular=first)["consultId"]
+    first.post(consult_id, "claim")
+    first.post(consult_id, "answer", "답변")
+    client.post(f"/api/consults/{consult_id}/follow-up", json={"question": "산책은요?"})
+    links = db.scalars(select(Notification.link).where(Notification.user_id == first.user.id))
+    assert list(links) == [f"/seller?consult={consult_id}"] * 2

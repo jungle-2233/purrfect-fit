@@ -12,6 +12,8 @@ from app.consults.schemas import VetRead
 from app.places.models import Place
 from app.seller.models import SellerStore
 
+CONSULT_LINK = "/seller?consult={}"  # 병원 계정이 알림에서 여는 상담 화면
+
 
 def _answerable() -> Select[tuple[UUID, str, UUID]]:
     """답변할 수 있는 병원의 번호, 수의사 이름, 병원 계정의 회원 번호."""
