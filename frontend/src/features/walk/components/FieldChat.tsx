@@ -13,6 +13,7 @@ const TROUBLE: Record<Exclude<LiveStatus, "online">, string> = {
 };
 const REFUSED: Record<Refusal, string> = {
   too_fast: "너무 빨리 보냈어요. 잠시 뒤에 다시 보내 주세요.",
+  no_spot: "강아지가 아직 들판에 들어오는 중이에요. 조금 뒤에 다시 눌러 주세요.",
   no_throw: "아직 공을 가지고 놀고 있어요. 조금 뒤에 던져 주세요.",
   no_tug: "지금은 줄을 같이 당길 친구가 곁에 없어요.",
 };

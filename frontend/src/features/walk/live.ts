@@ -5,8 +5,8 @@ import type { Worn } from "./outfit";
 /** connecting 연결하는 중(끊겨서 다시 하는 중도), online 연결됨, elsewhere 다른 창에서 열어 끊김, closed 모임이 끝났거나 로그인이 풀려 다시 연결하지 않음 */
 export type LiveStatus = "connecting" | "online" | "elsewhere" | "closed";
 
-/** 서버가 못 해 준 까닭: 채팅을 너무 빨리 보냄, 이미 던진 공이 있음, 줄을 같이 당길 강아지가 없음 */
-export type Refusal = "too_fast" | "no_throw" | "no_tug";
+/** 서버가 못 해 준 까닭: 채팅을 너무 빨리 보냄, 막 들어와서 강아지의 자리를 아직 모름, 이미 던진 공이 있음, 줄을 같이 당길 강아지가 없음 */
+export type Refusal = "too_fast" | "no_spot" | "no_throw" | "no_tug";
 
 /** 서버가 정한 놀이. dogs는 참가 번호들 */
 export type LivePlay = Omit<FieldPlay, "dogs"> & { dogs: string[] };
