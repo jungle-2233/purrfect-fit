@@ -24,6 +24,7 @@ export type DogProfile = {
   preferences: { like: string[]; dislike: string[] };
   photoUrl: string | null; // 정면 사진. images의 front와 같다
   images: PetImage[];
+  photosLockedUntil?: string | null; // 이때까지 사진을 바꿀 수 없다(ISO 시각). 지금 바꿀 수 있으면 null
 };
 
 /** 저장할 강아지 정보. petId는 서버가 정한다. */
