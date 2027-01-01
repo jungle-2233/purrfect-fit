@@ -40,6 +40,7 @@ vec3 brushed(vec3 r, vec3 o, out float dark, out vec3 slope) {
 /** @param skin 살 { pos, nor, idx, bone, wgt } @param covered 그 점이 옷 밑인지 */
 export function createFeel({ motion, skin, uniforms: U, covered = () => false }) {
   const n = skin.pos.length / 3, rest = new Float32Array(n * 3), fluff = new Float32Array(n * 3), over = new Float32Array(n * 3); let at0 = -1, unit = 1;
+  const light = new Set(['head', 'jaw', 'earL', 'earR', 'tail0', 'tail1', 'tail2', 'tail3'].map(name => motion.names.indexOf(name))), spot = [0, 0, 0], trunk = []; for (let i = 0; i < n; i += 5) if (!light.has(skin.bone[i * 4])) trunk.push(i); // 몸통과 다리의 점들
   const spots = U.uTouch.value.map(() => ({ at: new THREE.Vector3(), into: new THREE.Vector3(), rub: new THREE.Vector3(), k: 0 })); let turn = 0;
 
   /** 치수가 바뀌었을 때 서 있는 자리를 다시 구한다 */
@@ -74,5 +75,16 @@ export function createFeel({ motion, skin, uniforms: U, covered = () => false })
     let most = 0; spots.forEach((q, i) => { if (!held || i !== turn) { q.k *= Math.exp(-dt * 4.2); q.rub.multiplyScalar(Math.exp(-dt * 5)); if (q.k < 0.01) q.k = 0; } most = Math.max(most, q.k); U.uTouch.value[i].set(q.at.x, q.at.y, q.at.z, q.k); U.uInto.value[i].set(q.into.x, q.into.y, q.into.z, wide); U.uRub.value[i].copy(q.rub); });
     U.uHeld.value = most; return most > 0;
   }
-  return { fit, touch, press };
+  /** 지금 자세(M)에서 몸통과 다리의 가장 낮은 높이. thick = 털이 눌리고 남은 두께(0~1). 고개를 들고 눕기 때문에 머리와 꼬리는 뺀다 */
+  function lowest(thick) {
+    let low = Infinity; for (const i of trunk) { put(i, thick, spot, 0); low = Math.min(low, spot[1]); } return low;
+  }
+  /** 서 있을 때 등의 가장 높은 높이(back)와, 머리 겉면의 점들(head) [높이, 앞뒤, ...]. 등을 대고 누울 때 고개를 얼마나 들지 정하는 데 쓴다 */
+  function crown(thick) {
+    const heads = ['head', 'jaw'].map(name => motion.names.indexOf(name)), head = []; let back = 0;
+    for (const i of trunk) back = Math.max(back, rest[i * 3 + 1] + fluff[i * 3 + 1] * thick);
+    for (let i = 0; i < n; i += 5) if (heads.includes(skin.bone[i * 4])) head.push(rest[i * 3 + 1] + fluff[i * 3 + 1] * thick, rest[i * 3 + 2] + fluff[i * 3 + 2] * thick);
+    return { back, head };
+  }
+  return { fit, touch, press, lowest, crown };
 }

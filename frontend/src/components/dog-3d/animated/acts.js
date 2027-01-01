@@ -23,6 +23,12 @@ export class Pose {
     for (const f of FEET) Object.assign(this.feet[f], { x: 0, y: 0, z: 0, tilt: 0, toe: 0, reach: 0, up: 0, ahead: 0 });
     for (const n in this.turns) this.turns[n].fill(0);
   }
+  /** 지금까지 더한 몸짓을 k(0~1)만큼만 남긴다. lids = 몸짓을 빼고 눈을 감은 정도 */
+  fade(k, lids) {
+    for (const key of ['x', 'y', 'z', 'sit', 'rear', 'lift', 'jaw', 'tongue', 'smile', 'whip', 'scratch', 'spin', 'excited', 'tuck', 'stream']) this[key] *= k;
+    this.lids = lids + (this.lids - lids) * k; this.calm = 1 + (this.calm - 1) * k; this.flap[0] *= k; this.flap[1] *= k;
+    for (const f of FEET) for (const key in this.feet[f]) this.feet[f][key] *= k; for (const n in this.turns) for (let i = 0; i < 3; i++) this.turns[n][i] *= k;
+  }
   turn(name, x = 0, y = 0, z = 0) { const t = this.turns[name] ??= [0, 0, 0]; t[0] += x; t[1] += y; t[2] += z; }
   eachFoot(change) { for (const f of FEET) change(this.feet[f], f[0] === 'f', f[1] === 'L' ? 1 : -1); }
 }
