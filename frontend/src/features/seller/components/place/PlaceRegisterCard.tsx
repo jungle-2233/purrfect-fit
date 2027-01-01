@@ -17,7 +17,7 @@ export function PlaceRegisterCard({ onCreated }: { onCreated: (place: SellerPlac
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (categories.length === 0) return setError("미용실과 호텔 중 하나 이상 골라 주세요.");
+    if (categories.length === 0) return setError("미용실과 호텔 중 하나를 골라 주세요.");
     if (!name.trim()) return setError("가게 이름을 적어 주세요.");
     save(async () => onCreated(await createPlace(name.trim(), categories)));
   }
