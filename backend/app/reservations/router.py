@@ -10,6 +10,7 @@ from app.reservations.schemas import (
     ReservationDetail,
     ReservationRead,
     ReservationSummary,
+    SellerReservationDetail,
     SellerStatusRead,
     SellerStatusUpdate,
 )
@@ -76,8 +77,11 @@ def list_seller_reservations(
 @seller_router.get("/{reservation_id}")
 def get_seller_reservation(
     reservation_id: UUID, db: DbSession, user: CurrentUserStrict, response: Response
-) -> ReservationDetail:
-    """수락·거절은 pending 상태와 수락 기한으로, 확정 건 취소는 canCancel로 판단한다."""
+) -> SellerReservationDetail:
+    """예약한 반려견의 현재 프로필과 보호자가 등록한 알레르기 이름을 반환한다.
+
+    수락·거절은 pending 상태와 수락 기한으로, 확정 건 취소는 canCancel로 판단한다.
+    """
     response.headers["Cache-Control"] = "no-store"
     return history.get_seller_reservation(db, user.user_id, reservation_id)
 

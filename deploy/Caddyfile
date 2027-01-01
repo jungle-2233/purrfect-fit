@@ -1,11 +1,20 @@
 {$DOMAIN} {
 	encode
 
-	# 강아지 사진을 읽고 3D를 만드는 서버. 로그인 확인이 없다. 많이 밀리면 안 받는다. 누가 보냈는지는 아래가 적는 X-Forwarded-For로 안다
+	# 강아지 사진을 읽고 3D를 만드는 서버. 스스로는 로그인을 확인하지 않아서 아래에서 먼저 확인한다. 많이 밀리면 안 받는다. 누가 보냈는지는 아래가 적는 X-Forwarded-For로 안다
 	# 사진을 보내다 멈추거나 1초에 20KB보다 느리게 보내면 끊는다. 서버가 받는 중인 사진의 자리를 오래 붙잡지 못하게 한다
 	@dog-photos path /api/dog-look /api/dog-maker/*
 	timeouts @dog-photos {
 		read_timeout 15s 20480
+	}
+	# 로그인한 사람만 보낸다. 사진은 빼고 쿠키만 백엔드에 물어보고, 로그인하지 않았으면 백엔드의 401을 그대로 준다
+	# health는 배포한 사람이 서버 상태를 볼 때 쓴다
+	@dog-login {
+		path /api/dog-look /api/dog-maker/*
+		not path /api/dog-maker/health
+	}
+	forward_auth @dog-login backend:8000 {
+		uri /api/auth/check
 	}
 	handle /api/dog-look {
 		rewrite * /look

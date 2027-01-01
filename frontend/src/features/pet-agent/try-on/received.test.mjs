@@ -11,8 +11,8 @@ registerHooks({
     return next(/^\.\.?\/[^.]*$/.test(name) ? `${name}.ts` : name, context);
   },
 });
-const { fetchClothStatus, fetchProductClothes, lastClothes } = await import("./api.ts");
-const { askVerdict, lastVerdict } = await import("./verdicts.ts");
+const { fetchClothStatus, fetchProductClothes, lastClothes } = await import("../../../components/dog-3d/productClothes.ts");
+const { askVerdict, lastVerdict } = await import("../../../entities/product/askVerdict.ts");
 
 const answer = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 /** 백엔드 대신 답하고, 물은 주소를 모은다 */

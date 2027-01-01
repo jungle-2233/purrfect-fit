@@ -6,6 +6,7 @@ from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from app.pet_changes.schemas import ChangeInput, ChangeRead, Measurement
+from app.recommendations.basket import WearEvidence
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -29,7 +30,7 @@ class TurnDraft:
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
     previous_chest_cm: float | None = None
-    experiences: dict = field(default_factory=dict)
+    experiences: WearEvidence = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_measurement: Measurement | None = None
     remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
@@ -52,12 +53,25 @@ class TurnDraft:
         return context.previous_chest_cm if target == "chest_cm" else None
 
 
-class TurnProgress(TypedDict):
+class CheckedProgress(TypedDict):
     kind: Literal["changeChecked", "catalogChecked"]
     target: str
     count: NotRequired[int]
 
 
+class Guidance(TypedDict):
+    kind: Literal["guidance"]
+    text: str
+
+
+class TablePreview(TypedDict):
+    kind: Literal["tablePreview"]
+    petId: str
+    sessionId: str
+    table: list[dict]
+
+
+TurnProgress = CheckedProgress | Guidance | TablePreview
 ProgressCallback = Callable[[TurnProgress], None]
 
 
@@ -98,6 +112,9 @@ class ShoppingTurn:
     awaiting_change_validation: bool = False
     recovering_answer: bool = False
     on_progress: ProgressCallback | None = None
+    publish_table: Callable[["ShoppingTurn"], None] | None = None
+    has_table_preview: bool = False
+    guidance: str = ""
     preview: WornPreview | None = None
     search: ItemSearch = field(init=False)
     items: dict[str, ItemSearch] = field(default_factory=dict)

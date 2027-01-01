@@ -65,7 +65,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     && row.cards.some(c => c.productId === id && c.bucket === "recommended"));
   // 목록에서 빠지거나 판정이 바뀐 상품이 다시 나왔을 때 예전 체크가 살아나지 않게 한다.
   const current = checked?.filter(id => !rowOf(id) && canAdd.some(item => item.productId === id));
-  if (current && current.length !== checked?.length) setChecked(current);
+  if (turn.status !== "sending" && current && current.length !== checked?.length) setChecked(current);
   const ids = [...table.flatMap(row => row.key === "stock" ? [] : row.selectedIds),
     ...(current ?? (table.length ? [] : firstPicks(answer)))].filter(id => !added.includes(id));
   const chosen = canAdd.filter(({ productId }) => ids.includes(productId));
@@ -188,7 +188,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   };
   const tap = (item: ShoppingProduct) => {
     const id = item.productId;
-    if (turn.status === "sending" && rowOf(id)) return; // 답변을 기다리는 동안에는 선택을 바꿀 수 없어 옷도 그대로 둔다
+    if (turn.status === "sending") return;
     const preview = previewFor(item);
     // 방금 눌렀는데 입히지 못한 옷은 다시 누르면 선택을 푼다
     const hasFailed = tapped.at(-1) === id && !!wearing?.failure;
@@ -293,7 +293,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           {(catalog.error || checkCatalog.error) && <button type="button" onClick={catalog.error ? catalog.retry : checkCatalog.retry}>상품 옵션 다시 불러오기</button>}
           <button
             type="button"
-            disabled={!bag.ready || !!missing || chosen.length === 0}
+            disabled={turn.status === "sending" || !bag.ready || !!missing || chosen.length === 0}
             aria-busy={bag.isAdding}
             onClick={async () => {
               const lines = await bag.add(chosen, options);

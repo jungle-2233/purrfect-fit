@@ -3,7 +3,8 @@
 import { ColorSizePicker } from "@/components/ColorSizePicker";
 import { hasSaleColors, splitSelection } from "@/entities/product/wornOption";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ShoppingReadOnly } from "../shoppingReadOnly";
 import { createPortal } from "react-dom";
 import { AssetImage } from "@/components/AssetImage";
 import { useCartDialog } from "@/components/CartDialog";
@@ -38,6 +39,7 @@ export function PointRow({ tone, text, sub }: Point) {
 
 function Body({ item, query, fitting, close }: { item: PurchaseProduct; query?: Query; fitting?: ConversationFitting; close: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
+  const readOnly = useContext(ShoppingReadOnly);
   const pickedOption = item.options.find(({ optionId }) => optionId === picked);
   const { conclusion, initialSizeId, size } = useProductConclusion(item, pickedOption?.sizeId, fitting);
   const isSized = item.option === "사이즈";
@@ -58,7 +60,7 @@ function Body({ item, query, fitting, close }: { item: PurchaseProduct; query?: 
     : `${isSized ? `${option.name} 사이즈 ` : ""}담기 · ${won(item.unitPrice + option.extraPrice)}`;
 
   const addButton = (
-    <button type="button" disabled={!ready || !option || item.soldOut} aria-busy={pending}
+    <button type="button" disabled={readOnly || !ready || !option || item.soldOut} aria-busy={pending}
       onClick={async () => {
         const line = await add();
         if (!line) return;
@@ -95,7 +97,7 @@ function Body({ item, query, fitting, close }: { item: PurchaseProduct; query?: 
         )}
         {/* 모바일은 내용이 길어도 바로 담을 수 있게 사이즈와 담기 버튼을 창 아래에 붙여 둔다. contents여야 창 전체에서 붙는다. */}
         <div className="flex flex-col gap-3 max-md:contents">
-          <div className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-6 max-md:bg-white max-md:px-6 max-md:py-3">
+          <div inert={readOnly} className="flex flex-wrap items-center gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-6 max-md:bg-white max-md:px-6 max-md:py-3">
             {needsColor ? (
               <ColorSizePicker item={item} choice={picked ?? undefined} initialSize={initialSize} onSelect={setPicked}>{addButton}</ColorSizePicker>
             ) : (isSized || item.options.length > 1) && (

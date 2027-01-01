@@ -3,12 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatedDogViewer } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
+import { fetchProductClothes } from "@/components/dog-3d/productClothes";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { withParticle } from "@/lib/particle";
 import { toDogSize } from "../dogSize";
 import { MakingStage } from "../my-dog/MyDogNotice";
 import { useMyDog } from "../my-dog/useMyDog";
-import { fetchProductClothes } from "../try-on/api";
 import { orderedOutfit } from "../try-on/orderedOutfit";
 
 const DOG_URL = "/dogs/curly-white/";

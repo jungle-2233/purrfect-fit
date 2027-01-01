@@ -100,8 +100,9 @@ def restore_table(
             ))
     for key, scope in journey.searches.items():
         if not journey.candidates[key]:
-            if not stock and key == journey.active_key:
-                rows.append(ShoppingRow(key=key, label=scope.query or "추천 상품", cards=[]))
+            if not stock and (scope.item_label or key == journey.active_key):
+                label = scope.query or scope.item_label or "추천 상품"
+                rows.append(ShoppingRow(key=key, label=label, cards=[]))
             continue
         exclusions = list(dict.fromkeys([*scope.excluded_ingredients, *limits]))
         effective = scope.model_copy(update={"excluded_ingredients": exclusions})
@@ -122,7 +123,8 @@ def restore_table(
                 continue
         category = scope.category_code or (products[0].category if products else "")
         rows.append(ShoppingRow(
-            key=key, label=scope.query or context.categories.get(category, "추천 상품"),
+            key=key,
+            label=scope.query or scope.item_label or context.categories.get(category, "추천 상품"),
             cards=products,
             notices={
                 p.product_id: p.needs_check_action for p in products
