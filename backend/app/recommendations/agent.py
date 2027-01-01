@@ -14,6 +14,7 @@ from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import WrapUpAtLimits
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.ai import AiCallError, resolve_model, run_agent_guarded
@@ -25,7 +26,7 @@ from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
 from app.products.schemas import ProductDetail
 from app.products.service import get_product
-from app.recommendations.basket import personal_evidence
+from app.recommendations.basket import WearEvidence, candidate_sizes, personal_evidence
 from app.recommendations.io.chat_store import (
     Chat,
     journey_metadata,
@@ -43,6 +44,7 @@ from app.recommendations.io.model_input import (
     shopping_capabilities,
 )
 from app.recommendations.io.model_input import turn_prompt as _turn_prompt
+from app.recommendations.io.model_input.instructions import visible_table_cards
 from app.recommendations.io.presentation import (
     _describe_allergy_result,
     _result_notices,
@@ -121,7 +123,6 @@ from app.recommendations.policies.stock_replacement.candidates import (
 from app.recommendations.ports import load_alias_map
 from app.recommendations.schemas import (
     ChatSessionView,
-    EvaluatedProductView,
     RecommendationResultView,
     SessionMeasurements,
     ShoppingRow,
@@ -214,32 +215,38 @@ def _read_shopping_result(
     )
 
 
+def _read_wear_evidence(
+    context: TurnContext, sizes: dict[UUID, UUID], *, db: Session | None = None,
+) -> WearEvidence:
+    if not sizes:
+        return {}
+
+    try:
+        with nullcontext(db) if db is not None else Session(engine) as session:
+            rows = personal_evidence(session, context.user_id, context.pet_id, sizes)
+    except SQLAlchemyError as error:
+        logger.warning("personal_evidence unavailable: %s", type(error).__name__)
+        return {pid: {"error": "개인 후기 조회 실패"} for pid in sizes}
+
+    return {pid: rows.get(pid, []) for pid in sizes}
+
+
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
 ) -> TurnDraft:
-    def load_evidence(
-        session: Session, visible: list[EvaluatedProductView], result: RecommendationResultView,
-    ) -> tuple[dict, dict]:
-        candidates = visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS]
-        sizes = {
-            item.product_id: item.size.recommended_size_id or item.size.closest_size_id
-            for item in candidates
-            if item.size.recommended_size_id or item.size.closest_size_id
-        }
-        ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
-        if not (ids or sizes):
-            return {}, {}
-        if check_deadline:
-            check_deadline()
-        own = personal_evidence(session, context.user_id, context.pet_id, sizes) if sizes else {}
-        evidence = _search_evidence(session, context, ids, ids & sizes.keys()) if ids else {}
-        return own, evidence
-
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
             answer, visible = prepare_search_result(context, scope, result)
-            answer.experiences, answer.evidence = load_evidence(db, visible, result)
+            sizes = candidate_sizes(visible + result.excluded[:MAX_VISIBLE_EXCLUSIONS])
+            ids = {item.product_id for item in visible[:MAX_DETAILED_CANDIDATES]}
+            if (ids or sizes) and check_deadline:
+                check_deadline()
+
+            if ids:
+                answer.evidence = _search_evidence(db, context, ids, ids & sizes.keys())
+            # 선택적 조회 실패로 세션을 더 쓸 수 없더라도 앞선 판정은 전달한다.
+            answer.experiences = _read_wear_evidence(context, sizes, db=db)
             return answer
 
     return await to_thread(evaluate_and_load)
@@ -530,10 +537,13 @@ async def _run_shopper(
     chat: Chat, turn: ShoppingTurn,
     table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
 ) -> tuple[ShoppingAnswer, Conversation | None]:
+    sizes = candidate_sizes(card for row in table for card in visible_table_cards(row))
+    experiences = await to_thread(_read_wear_evidence, turn.context, sizes) if sizes else {}
     prompt = _turn_prompt(
         turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,
         preview=turn.preview, saved_scopes=turn.saved_scopes, categories=turn.context.categories,
+        experiences=experiences,
     )
 
     if model is None:

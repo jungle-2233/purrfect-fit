@@ -6,6 +6,7 @@ from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from app.pet_changes.schemas import ChangeInput, ChangeRead, Measurement
+from app.recommendations.basket import WearEvidence
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -29,7 +30,7 @@ class TurnDraft:
     result: RecommendationResultView | None = None
     quick_replies: list[str] = field(default_factory=list)
     previous_chest_cm: float | None = None
-    experiences: dict = field(default_factory=dict)
+    experiences: WearEvidence = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
     asked_measurement: Measurement | None = None
     remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
