@@ -117,13 +117,13 @@ def test_ai_finds_every_topic(ask, add_source, ai):
     add_source("설사", topic="diarrhea")
     ai(topics=["diarrhea", "vomiting", "diarrhea", "skin"])
     consult = ask("토하고 변이 물러요").json()
-    assert [one["title"] for one in consult["aiSources"]] == ["설사", "구토"]
-    lines = [answers.TOPIC_ANSWERS["diarrhea"], answers.TOPIC_ANSWERS["vomiting"]]
-    assert (consult["topic"], consult["aiAnswer"]) == ("diarrhea", "\n".join(lines))
+    assert [one["title"] for one in consult["aiSources"]] == ["구토", "설사"]
+    lines = [answers.TOPIC_ANSWERS["vomiting"], answers.TOPIC_ANSWERS["diarrhea"]]
+    assert (consult["topic"], consult["aiAnswer"]) == ("vomiting", "\n".join(lines))
 
 
-def test_keeps_the_picked_topic_when_ai_finds_none(ask, ai):
-    ai()
+def test_keeps_the_picked_topic(ask, ai):
+    ai(topics=["food"])
     assert ask(topic="skin").json()["topic"] == "skin"
 
 

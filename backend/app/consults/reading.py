@@ -71,4 +71,5 @@ async def read_question(data: ConsultCreate, _: CurrentUserId) -> Reading:
     except AiCallError as error:
         logger.warning("consult_reading_skipped %s", error.code)
         return Reading(False, picked)
-    return Reading(result.output.is_urgent, list(dict.fromkeys(result.output.topics)) or picked)
+    # 보호자가 고른 주제는 LLM이 못 찾아도 남긴다
+    return Reading(result.output.is_urgent, list(dict.fromkeys([*picked, *result.output.topics])))
