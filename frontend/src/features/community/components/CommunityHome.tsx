@@ -210,7 +210,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
         <>
           <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
             isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
-          {mapFor === asked && <div id={HOSPITAL_ID} className="mx-auto w-full max-w-[760px] scroll-mt-4">{hospitals}</div>}
+          {mapFor === asked && <div id={HOSPITAL_ID} className={`mx-auto w-full max-w-[760px] scroll-mt-4 ${isTalking ? "" : "min-h-dvh"}`}>{hospitals}</div>}
           {lines.length > 0 ? <ConsultTalk consult={consult} sent={consults.items ?? []} newsRef={titleRef} onFindHospital={findHospital} />
             : opened ? <SentTalk consult={opened} newsRef={titleRef} onAskEveryone={async () => consults.setItems(await askEveryVet(opened.consultId))} onFindHospital={findHospital} />
             : !isNew && !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}

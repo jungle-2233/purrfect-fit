@@ -10,7 +10,7 @@ registerHooks({
     return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
   },
 });
-const { allergyNote, dogFacts, intentOf, isUrgent, pastConsult, topicOf } = await import("./consultText.ts");
+const { allergyNote, consultTitle, dogFacts, intentOf, isUrgent, pastConsult, topicOf } = await import("./consultText.ts");
 const { askAi, sendConsult, sendFollowUp } = await import("./api.ts");
 
 const question = { consultId: "c1", petId: "p1", topic: "vomiting", question: "어제부터 토해요" };
@@ -78,4 +78,11 @@ test("홈에서 쓴 말을 상담, 정보, 사진 찾기로 나눈다", () => {
   for (const text of ["콩이가 어제부터 토해요", "자꾸 발을 핥아요", "피를 토하는 사진이에요"]) assert.equal(intentOf(text), "consult", text);
   for (const text of ["강아지 이빨은 어떻게 닦아요?", "목욕 방법 알려 주세요"]) assert.equal(intentOf(text), "info", text);
   for (const text of ["산책 옷 입은 사진", "패딩 입은 친구", "발 핥는 사진 보여줘"]) assert.equal(intentOf(text), "photo", text);
+});
+
+test("상담 중 말풍선은 고른 주제와 보낸 상담의 상태를 말한다", () => {
+  assert.equal(consultTitle(null), "어디가\n걱정되세요?");
+  assert.equal(consultTitle("skin"), "피부, 무엇이\n궁금하세요?");
+  assert.equal(consultTitle("skin", "sent"), "수의사 답변을\n기다리고 있어요");
+  assert.equal(consultTitle("skin", "answered"), "수의사 답변이\n왔어요");
 });
