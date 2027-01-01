@@ -85,7 +85,8 @@ async def _make_clothes(source: service.Source, photos: list[Image]) -> list[dic
     cut = await ask_maker("/panels", {"photos": [pack(photo) for photo in photos]})
     panels, sheet = [unpack(panel) for panel in cut["panels"]], unpack(cut["sheet"])
     chooser = Chooser(source.name, sheet, panels)
-    left = _unique_names(await chooser.pick() or await chooser.pick(again=True))
+    picked = await chooser.pick() or await chooser.pick(again=True)
+    left = _unique_names(_sold_here(source.name, picked))
     if not left:
         raise CannotMakeError("no_clothes_photo")
     made: list[dict[str, Any]] = []
@@ -181,6 +182,12 @@ async def _make_from(
         only_back = [(name, {"back": photos["back"]}) for name, photos in shots]
         return await make(reading.model_copy(update={"belly": None}), only_back)
     raise AssertionError("여기까지 오지 않는다")
+
+
+def _sold_here(product_name: str, colors: list[PickedColor]) -> list[PickedColor]:
+    """상품 이름에 적힌 색이 있으면 그 색만 남긴다. 상세 사진에는 따로 파는 다른 색도 나온다."""
+    named = [color for color in colors if color.name and color.name in product_name]
+    return named or colors
 
 
 def _unique_names(colors: list[PickedColor]) -> list[PickedColor]:

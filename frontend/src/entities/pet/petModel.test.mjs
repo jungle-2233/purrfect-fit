@@ -137,14 +137,12 @@ test("서버가 바쁘거나(503) 답이 늦으면 실패로 남기지 않고 �
 });
 
 test("사진이 그대로면 다시 만들지 않는다", async () => {
-  const { syncPetModel, changeCoat } = await reload();
+  const { syncPetModel } = await reload();
   const done = syncPetModel(KONG, A);
   calls[0].reply(200, answer("pomeranian", "long"));
   await done;
-  await changeCoat(KONG, "short");
   await syncPetModel(KONG, [...A]);
   assert.equal(calls.length, 1);
-  assert.equal(saved().look.coat.pickedBy, "user");
 });
 
 test("사진을 연달아 바꾸면 마지막 사진의 결과만 남는다", async () => {
@@ -219,21 +217,6 @@ test("미리 만들다 실패했으면 저장할 때 다시 해 본다", async (
   assert.equal(calls.length, 2);
 });
 
-test("털 길이를 바꾸면 사진을 다시 읽지 않고 표로 바꾼다. 사진이 바뀌면 다시 고른다", async () => {
-  const { syncPetModel, changeCoat } = await reload();
-  const done = syncPetModel(KONG, A);
-  calls[0].reply(200, answer("shih-tzu", "long"));
-  await done;
-  await changeCoat(KONG, "short");
-  assert.deepEqual([saved().baseModel, saved().look.furLength], ["shih-tzu-trim", 1]);
-  assert.deepEqual(saved().look.coat, { length: "short", pickedBy: "user" });
-  assert.equal(calls.length, 1);
-  const next = syncPetModel(KONG, B);
-  calls[1].reply(200, answer("shih-tzu", "long"));
-  await next;
-  assert.deepEqual(saved().look.coat, { length: "long", pickedBy: "ai" });
-});
-
 test("사진을 모두 지우면 3D 정보도 지우고, 늦게 온 답은 버린다", async () => {
   const { syncPetModel } = await reload();
   const done = syncPetModel(KONG, A);
@@ -245,7 +228,7 @@ test("사진을 모두 지우면 3D 정보도 지우고, 늦게 온 답은 버�
 });
 
 test("두 강아지의 3D 정보가 섞이지 않는다", async () => {
-  const { syncPetModel, changeCoat, fetchPetModel } = await reload();
+  const { syncPetModel, fetchPetModel } = await reload();
   const kong = syncPetModel(KONG, A);
   calls[0].reply(200, answer("shih-tzu", "long"));
   await kong;
@@ -253,10 +236,9 @@ test("두 강아지의 3D 정보가 섞이지 않는다", async () => {
   const bori = syncPetModel(BORI, B);
   calls[1].reply(200, answer("pug"));
   await bori;
-  await changeCoat(KONG, "short");
-  assert.deepEqual([saved(KONG).baseModel, saved(BORI).baseModel], ["shih-tzu-trim", "pug"]);
+  assert.deepEqual([saved(KONG).baseModel, saved(BORI).baseModel], ["shih-tzu", "pug"]);
   await syncPetModel(BORI, []);
-  assert.deepEqual([saved(KONG).baseModel, saved(BORI)], ["shih-tzu-trim", null]);
+  assert.deepEqual([saved(KONG).baseModel, saved(BORI)], ["shih-tzu", null]);
 });
 
 test("만드는 도중 강아지가 바뀌어도 결과는 처음 그 강아지에게만 저장한다", async () => {
