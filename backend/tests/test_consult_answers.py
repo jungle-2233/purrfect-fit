@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -160,6 +160,22 @@ def test_ai_is_called_once_and_only_for_my_pet(client, db, me, ai):
     replies = [client.post("/api/consults", json=body) for _ in range(2)]
     assert [reply.status_code for reply in replies] == [201, 201]
     assert len(calls) == 1
+
+
+def test_daily_limit_still_finds_danger(ask, ai, monkeypatch):
+    monkeypatch.setattr(reading, "QUESTIONS_PER_DAY", 2)
+    calls = ai()
+    assert [ask().status_code for _ in range(3)] == [201, 201, 429]
+    assert len(calls) == 2
+    assert ask("경련을 해요").json()["isUrgent"]  # 횟수를 다 써도 병원은 안내한다
+
+    class Tomorrow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days=1)
+
+    monkeypatch.setattr(reading, "datetime", Tomorrow)
+    assert ask().status_code == 201
 
 
 def test_never_answers_without_reading(client, ask, monkeypatch):
