@@ -308,6 +308,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       {phone.tryOnBar}
       {canAdd.length > 0 && (
         <BagFooter chosen={chosen} addable={addable} failed={failed} options={options} previewOnly={previewOnly} prompt={prompt}
+          picked={addable.flatMap(({ productId }) => catalog.get(productId) ?? [])}
           disabled={turn.status === "sending" || !bag.ready || !!missing || addable.length === 0} isAdding={bag.isAdding} problem={bag.problem}
           onRetry={() => catalog.reload(failed.map(({ productId }) => productId))} onAdd={addChosen} />
       )}

@@ -1,3 +1,4 @@
+import type { PurchaseProduct } from "@/entities/product/api";
 import type { ShoppingProduct } from "../types";
 import { BagTotal } from "./BagTotal";
 
@@ -9,6 +10,8 @@ interface BagFooterProps {
   failed: ShoppingProduct[];
   options: ReadonlyMap<string, string>;
   previewOnly: boolean;
+  /** 고른 상품 중 상세를 받은 것 */
+  picked: PurchaseProduct[];
   prompt: string;
   disabled: boolean;
   isAdding: boolean;
@@ -18,10 +21,10 @@ interface BagFooterProps {
 }
 
 /** 고른 상품의 합계와 담기 버튼 */
-export function BagFooter({ chosen, addable, failed, options, previewOnly, prompt, disabled, isAdding, problem, onRetry, onAdd }: BagFooterProps) {
+export function BagFooter({ chosen, addable, failed, options, previewOnly, picked, prompt, disabled, isAdding, problem, onRetry, onAdd }: BagFooterProps) {
   return (
     <div className={`shrink-0 space-y-2 rounded-[22px] bg-white/60 p-3 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-2 max-lg:space-y-0 max-lg:p-2 max-lg:group-has-[form_input:focus]/flow:hidden ${chosen.length ? "" : "max-lg:hidden"}`}>
-      <BagTotal chosen={addable} options={options} />
+      <BagTotal chosen={addable} options={options} picked={picked} />
       {previewOnly && <p className="text-sm max-lg:basis-full">사이즈만 판매하는 상품의 색상은 입혀보기 전용이에요.</p>}
       {failed.length > 0 && <div role="alert" className="text-sm text-danger max-lg:basis-full">
         상품 정보를 불러오지 못했어요: {failed.map(({ name }) => name).join(", ")}
