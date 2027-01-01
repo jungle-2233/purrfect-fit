@@ -7,6 +7,7 @@ import unittest
 import numpy as np
 
 from dog_maker import like_photo as lp
+from dog_maker import paint
 from dog_maker.stand import trunk_of
 
 WHITE, TAN, BLACK, BLUE = (84, 0, 3), (60, 12, 32), (12, 0, 1), (45, 0, -22)
@@ -108,6 +109,13 @@ class LikePhoto(unittest.TestCase):
         )
         many = lambda grey: len(lp.coats(color, zone.sum(1), grey))
         self.assertEqual((many(True), many(False)), (2, 1))
+
+    def test_tan_patches_stay_between_white_and_dark_ears(self):
+        """흰 몸에 연갈색 무늬와 짙은 귀가 있는 시추. 연갈색이 가장 많아도 셋을 따로 나눈다"""
+        color, zone = patches(
+            ((50, 3, 11), None, 400), ((74, 1, 6), None, 330), ((30, 5, 13), None, 240)
+        )
+        self.assertEqual(len(lp.coats(color, zone.sum(1), True)), 3)
 
     def test_photos_of_one_dog_get_the_same_light(self):
         color, zone = patches((TAN, None, 300), ((40, 12, 32), None, 300))
@@ -313,6 +321,25 @@ class Trunk(unittest.TestCase):
 
     def test_cut_off_body_is_not_measured(self):
         self.assertIsNone(trunk_of(self.dog(80)[:, 110:], 160, 20))
+
+
+class Chin(unittest.TestCase):
+    """갈색 주둥이 털 사이에 햇빛 받은 하얀 털이 몇 올 섞인 사진"""
+
+    RED, PALE = (0.40, 0.22, 0.13), (0.85, 0.80, 0.76)
+
+    def chin(self, white, pale=40):
+        near = np.array([[self.PALE] * pale + [self.RED] * (110 - pale)], np.float32)
+        return paint.lip(near, np.zeros(1), white)[0]
+
+    def test_a_dog_without_white_hair_gets_no_white_chin(self):
+        np.testing.assert_allclose(self.chin(white=-1.5), self.RED, atol=0.02)
+
+    def test_a_dog_with_white_hair_keeps_it(self):
+        np.testing.assert_allclose(self.chin(white=0.5), self.PALE, atol=0.02)
+
+    def test_a_pale_muzzle_stays_pale(self):
+        np.testing.assert_allclose(self.chin(white=-1.5, pale=110), self.PALE, atol=0.02)
 
 
 if __name__ == "__main__":

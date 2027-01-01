@@ -226,14 +226,14 @@ def grow(D, want, f, K=9, seed=5):
         den
         * (1 - 0.55 * C.w[:, 0] * step(-0.35, -0.9, C.n[:, 2]) * step(0.02, 0.09, C.y))
         * step(
-            B.EYE_R + (0.0006 if B.SOCKET else 0.0010),
-            B.EYE_R + (0.0013 if B.SOCKET else 0.0024),
+            B.EYE_R + 0.4 * B.EYE_RIM + (0.0006 if B.SOCKET else 0.0010),
+            B.EYE_R + 0.4 * B.EYE_RIM + (0.0013 if B.SOCKET else 0.0024),
             C.de,
         )
     )  # 사타구니는 성기게, 눈에는 없음
     if B.SOCKET:
         den *= 1 + 3.2 * step(
-            0.010, 0.0015, C.de - B.EYE_R
+            0.010, 0.0015, C.de - B.EYE_R - 0.4 * B.EYE_RIM
         )  # 눈 둘레의 짧은 털은 촘촘해야 살이 안 비친다
     hush = getattr(B, "HUSH", 0.0) * step(
         B.MOUTH[0][1] + B.MOUTH[1][1] - 0.006, B.MOUTH[0][1] + B.MOUTH[1][1] - 0.018, C.y
@@ -414,6 +414,15 @@ def grow(D, want, f, K=9, seed=5):
             (V(0, -1, 0.05), 1),
             (V(0.62 * s, -0.78, 0.10), 1),
             (V(0.95 * s, -0.30, 0.10), 0.74),
+            *(
+                (
+                    (V(-0.30 * s, -0.95, 0.05), 1),
+                    (V(0, -0.85, 0.53), 1),
+                    (V(-0.28 * s, -0.90, 0.33), 1),
+                )
+                if B.EYE_RIM
+                else ()
+            ),
         ) + (((V(0.25 * s, -0.83, 0.50), 1),) if np.mean(B.FUR["L"][4]) > 0.030 else ()):
             pos_, L_ = clear_eye(
                 pos_,
@@ -436,7 +445,10 @@ def grow(D, want, f, K=9, seed=5):
     keep[by] &= ok
     q = pos.reshape(-1, 3)
     i = np.flatnonzero(
-        ~keep & (C.de > B.EYE_R + 0.0007) & (C.de < B.EYE_R + 0.016) & (C.hd > 0.5)
+        ~keep
+        & (C.de > B.EYE_R + 0.4 * B.EYE_RIM + 0.0007)
+        & (C.de < B.EYE_R + 0.016)
+        & (C.hd > 0.5)
     )  # 눈을 가려 뺀 털 자리에는 눈에서 바깥으로 누운 솜털을 심는다. 비워 두면 눈 둘레에 맨살 띠가 보인다
     if len(i):
         h = nrm(C.q[i] - B.EYE)
@@ -449,9 +461,9 @@ def grow(D, want, f, K=9, seed=5):
             + n * 0.22
             + r.normal(0, 0.10, (len(i), 3))
         )
-        l = np.minimum(L0[i], 0.0032 + 0.60 * (C.de[i] - B.EYE_R - 0.0007)) * r.uniform(
-            0.8, 1.2, len(i)
-        )
+        l = np.minimum(
+            L0[i], 0.0032 + 0.60 * (C.de[i] - B.EYE_R - 0.4 * B.EYE_RIM - 0.0007)
+        ) * r.uniform(0.8, 1.2, len(i))
         tt = np.linspace(0, 1, K)[None, :, None]
         pos[i] = root[i][:, None] + (h[:, None] * tt - n[:, None] * 0.20 * tt**2) * l[:, None, None]
         L[i] = l
@@ -475,7 +487,8 @@ def grow(D, want, f, K=9, seed=5):
     col = B.color(C) * (
         1 + (r.normal(0, 0.07, m) + r.normal(0, 0.05, m)[cid])[:, None] * (0.35 + 0.65 * ms)
     )
-    rim = step(B.EYE_R + (0.0018 if B.SOCKET else 0.0030), B.EYE_R + 0.0008, C.de) * 0.6
+    edge = B.EYE_R + 0.4 * B.EYE_RIM
+    rim = step(edge + (0.0018 if B.SOCKET else 0.0030), edge + 0.0008, C.de) * 0.6
     col = col + (V(0.03, 0.02, 0.018) - col) * rim[:, None]
     wid = T["rad"] * 1e-3 * r.normal(1, 0.13, m).clip(0.6, 1.4)
     return {

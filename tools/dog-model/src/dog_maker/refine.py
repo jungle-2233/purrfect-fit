@@ -2,12 +2,17 @@
 
 import numpy as np
 
-from . import anydog, eyes, nose, shape
+from . import anydog, eyes, head_shape, nose, shape
 from . import ndimage as nd
 from .cam import Ro, proj
 from .shape import fold, step
 
+LEGS = ((7, 9), (8, 10))  # 관절 번호: 앞다리의 팔꿈치와 발목
 FLAT_FACE = -0.2600  # 코가 이보다 뒤에 있으면(m) 납작한 얼굴이다
+BIG = (
+    0.072  # 머리 공의 두께 한계(m). 털끝은 성겨서 화면에서는 7mm쯤 작게 보이므로 그만큼 크게 깎는다
+)
+USUAL_LEG, LEG_SKIN = 0.066, 0.026  # 둥글게 다듬은 강아지의 앞다리 굵기, 그 속의 살(m)
 GAP = 1.16  # 눈알은 비스듬히 바깥을 봐서, 사진에 보이는 두 눈동자 사이는 눈알 가운데 사이보다 이만큼 멀다
 
 
@@ -67,6 +72,39 @@ def outline(job, V, C):
     return sorted(out, key=lambda o: (0, C[o[0]]["sil"]) if abs(o[1]) < front else (1, abs(o[1])))
 
 
+def legs(job, C, big):
+    """앞다리의 굵기(m, 모형 크기): 팔꿈치와 발목 사이에서 다리에 직각으로 잰 폭. 못 재면 None
+    big: 3D의 머리가 몸에 견줘 큰 정도(비율). 사진과 3D의 크기를 얼굴로 맞췄으므로 다리는 그만큼 크게 잡는다"""
+    out = []
+    for k, c in C.items():
+        dog = job.found[k]
+        z = dog.mask
+        px = z.shape[1] / c["w"]
+        depth = proj(np.array([[0, -0.195, 0.338]]), np.array(c["cam"]), c["f"], c["w"], c["h"])[1]
+        m = float(depth[0]) / c["f"] / px * big  # 한 픽셀의 길이
+        for elbow, wrist in LEGS:
+            if min(dog.scores[elbow], dog.scores[wrist]) < 0.5:
+                continue
+            a, b = dog.points[elbow][:2], dog.points[wrist][:2]
+            long = np.hypot(*(b - a))
+            u = (b - a) / max(long, 1e-6)
+            if long * m < 0.045 or u[1] < 0.8:  # 접었거나 옆으로 뻗은 다리
+                continue
+            r = np.arange(-0.12 / m, 0.12 / m, 0.5)
+            v = []
+            for t in (0.55, 0.70, 0.85):
+                q = a + u * long * t + r[:, None] * np.array([-u[1], u[0]])
+                on = nd.map_coordinates(z.astype(np.float32), q.T[::-1], order=0) > 0
+                off = np.flatnonzero(~on)
+                i = np.searchsorted(off, len(r) // 2)
+                if on[len(r) // 2] and 0 < i < len(off):
+                    v.append((off[i] - off[i - 1] - 1) * 0.5 * m)
+            if v:
+                out.append(np.median(v))
+    # 겹쳐 보이거나 배의 털과 이어진 다리는 굵게 재진다. 가는 쪽이 맞다
+    return float(np.percentile(out, 25)) if out else None
+
+
 SEC = ((0, 25), (25, 50), (50, 75), (75, 100), (100, 120), (120, 140))
 
 
@@ -99,6 +137,36 @@ def table(o, ymax=50, off=0.012, far=0.055):
     return np.array(r) if r else np.full((1, len(SEC)), np.nan)
 
 
+def hanging(read):
+    """둥글게 깎은 머리에서 귀는 따로 늘어진 정도(0~1). 공 모양이 뚜렷하지 않은데 털이 곱슬이면 귀까지 한 공으로 빗은 것이 아니다"""
+    ball = read.get("ball")
+    if ball is None:
+        return 0.0
+    return float(step(1.10, 0.80, np.float32(ball - 0.25 * np.clip(read["curly"], 0, 2))))
+
+
+def ears_apart(t, hang):
+    """귀가 머리와 한 공이 아니라 따로 늘어진 정도(0~1)와, 그때의 머리 반지름, 귀가 나온 정도(m), 귀가 턱 아래까지 내려온 정도.
+    t: 방향별 두께(table), hang: 사진에서 귀가 늘어져 보이는 정도(hanging). 귀 높이가 머리보다 훨씬 넓으면 따로 늘어진 귀다(푸들).
+    귀가 늘어져 보이는 강아지는 귀가 붙은 자리(50~75도)부터 귀로 보고, 조금만 넓어도 믿는다"""
+    best = (0.0, BIG, 0.030, 0.0)
+    for top, low, widest, thin, clear, sure in (
+        (3, 3, np.nanmedian, 0.010, 0.020, 1.0),
+        (2, 2, np.nanmax, 0.003, 0.008, hang),
+    ):
+        ear = t[low:5]
+        if sure <= best[0] or np.isnan(t[:top]).all() or np.isnan(ear).all():
+            continue
+        crown, out = np.nanmedian(t[:top]), widest(ear)
+        apart = sure * float(step(thin, clear, np.float32(out - crown)))
+        if apart > best[0]:
+            wide = float(np.clip(1.06 * crown + 0.010, 0.016, BIG))
+            far = float(np.clip(0.25 * np.nanmin(ear) + 0.75 * np.nanmax(ear), 0.030, 0.080))
+            long = 0.0 if np.isnan(t[5]) else float(step(0.7, 1.0, np.float32(t[5] / out)))
+            best = (apart, wide, round(far, 4), long)
+    return best
+
+
 def refine(job, V, C):
     F = V["face"]
     c = V["coat"]
@@ -117,7 +185,12 @@ def refine(job, V, C):
         was - F["ns"], 0.0
     )  # 작아진 코가 얼굴 속으로 묻히지 않게, 코끝은 제자리에 둔다
     V["nose"] = round(k, 3)
-    # 2. 얼굴 둘레 털
+    # 2. 가위로 다듬는 강아지의 다리 털 두께
+    c["legs"] = None
+    if (c.get("round") or c["type"] == "curly") and V["ear"]["type"] == "drop":
+        wide = np.clip(legs(job, C, V["body"]["head"]) or USUAL_LEG, 0.036, 0.100)
+        c["legs"] = round(float((wide**0.8 * USUAL_LEG**0.2 - LEG_SKIN) / 2), 4)
+    # 3. 얼굴 둘레 털
     V["ruff"] = None
     c["ball"] = None
     c["tight"] = job.read["curly"] > 0
@@ -147,23 +220,21 @@ def refine(job, V, C):
             h, u = np.nanmedian(t[2:5]), np.nanmedian(t[:2])
             c["ball"] = (
                 [
-                    float(np.clip(x, 0.016, 0.060))
-                    for x in (h * 1.06 + 0.010, (u if np.isfinite(u) else h) - 0.002)
+                    float(np.clip(x, 0.016, BIG))
+                    for x in (h * 1.06 + 0.017, (u if np.isfinite(u) else h) + 0.004)
                 ]
                 if np.isfinite(h)
                 else None
             )
-            c["ears"] = None
-            crown, out = np.nanmedian(t[:3]), np.nanmedian(t[3:5])
-            apart = float(step(0.010, 0.020, np.float32(out - crown)))
-            if (
-                c["ball"] and apart > 0
-            ):  # 귀 높이가 머리보다 훨씬 넓으면 귀가 머리와 한 공이 아니라 따로 늘어져 있다(푸들). long: 턱 아래까지 내려온 정도
-                wide = float(np.clip(1.06 * crown + 0.004, 0.016, 0.060))
-                c["ball"][0] += (min(wide, c["ball"][0]) - c["ball"][0]) * apart
-                long = float(step(0.7, 1.0, np.float32(t[5] / out))) if np.isfinite(t[5]) else 0.0
-                far = 0.25 * np.nanmin(t[3:5]) + 0.75 * np.nanmax(t[3:5])
-                c["ears"] = [round(apart, 3), round(float(np.clip(far, 0.030, 0.080)), 4), long]
+            c["shape"] = c["ears"] = None
+            if shape_ := head_shape.look(job, C):
+                c["shape"] = head_shape.cut(shape_, job.read.get("ball"), F["sw"])
+                c["ball"] = c["shape"]["ball"]
+            elif c["ball"]:
+                apart, wide, *ears = ears_apart(t, hanging(job.read))
+                if apart > 0:
+                    c["ball"][0] += (min(wide, c["ball"][0]) - c["ball"][0]) * apart
+                    c["ears"] = [round(apart, 3), *ears]
         else:
             nk = m(1)
             # 정면 사진이 없어서 못 재면 목털 길이로 짐작한다. 포메라니안처럼 목털이 길수록 더 부푼다
@@ -171,6 +242,22 @@ def refine(job, V, C):
             pri = float(pri) if c["type"] == "dense" and nk > 0.03 else 0.0
             side = float(np.clip(side if np.isfinite(side) else pri, 0, 0.80 * nk))
             top = float(np.clip(top if np.isfinite(top) else 0.5 * side, 0, 0.90 * nk))
+            if V["ear"]["type"] == "drop" and c["type"] == "wavy" and not c.get("round"):
+                # 귀털이 긴 스패니얼은 벌어진 귀털이 볼 털로 재진다. 볼 털로 세우면 귀가 갈기에 묻혀 사자처럼 보인다
+                fringe = float(
+                    step(0.032, 0.040, np.float32(m(7))) * step(0.045, 0.038, np.float32(nk))
+                )
+                side *= 1 - fringe
+                top += (min(top, 0.006) - top) * fringe
+                t[2:6] = np.where(fringe > 0.5, np.nan, t[2:6])
+            if V["ear"]["type"] == "prick" and c["type"] == "dense" and not c.get("round"):
+                # 털이 짧은 강아지(시바견)의 귀 사이 털은 5mm쯤이다. 훨씬 두꺼우면 엎드린 몸이 머리 뒤로 비친 것이라 볼도 못 믿는다
+                behind = float(
+                    step(0.044, 0.038, np.float32(nk)) * step(0.011, 0.015, np.float32(top))
+                )
+                top += (0.005 - top) * behind
+                side += (min(side, 0.35 * nk) - side) * behind
+                t[2:6] = np.where(behind > 0.5, np.nan, t[2:6])
             if V["ear"]["type"] == "semi":
                 # 옆으로 접힌 귀도 옆으로 부푼 털처럼 재진다. 갈기가 긴 콜리와 셸티 말고는 볼 털이 목털의 절반을 넘지 않는다
                 side = min(side, (0.45 + 0.35 * float(step(0.064, 0.074, np.float32(nk)))) * nk)
