@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/apiClient";
+import { dataUrlToBlob } from "@/lib/photo";
 import type {
   Availability,
   AvailabilityInput,
@@ -47,6 +48,33 @@ export function saveService(placeId: string, serviceId: string | null, body: Ser
   return serviceId
     ? apiRequest(`${path}/${serviceId}`, { method: "PUT", body })
     : apiRequest(path, { method: "POST", body });
+}
+
+/** photo는 shrinkPhoto로 줄인 data URL */
+function sendPhoto(path: string, method: "POST" | "PUT", photo: string): Promise<SellerPlace> {
+  const body = new FormData();
+  body.append("file", dataUrlToBlob(photo), "photo.jpg");
+  return apiRequest(path, { method, body });
+}
+
+export function addPlacePhoto(placeId: string, photo: string): Promise<SellerPlace> {
+  return sendPhoto(`${PLACES}/${placeId}/photos`, "POST", photo);
+}
+
+export function setCoverPhoto(placeId: string, photoId: string): Promise<SellerPlace> {
+  return apiRequest(`${PLACES}/${placeId}/photos/${photoId}/cover`, { method: "POST" });
+}
+
+export function deletePlacePhoto(placeId: string, photoId: string): Promise<SellerPlace> {
+  return apiRequest(`${PLACES}/${placeId}/photos/${photoId}`, { method: "DELETE" });
+}
+
+export function setServicePhoto(placeId: string, serviceId: string, photo: string): Promise<SellerPlace> {
+  return sendPhoto(`${PLACES}/${placeId}/services/${serviceId}/photo`, "PUT", photo);
+}
+
+export function deleteServicePhoto(placeId: string, serviceId: string): Promise<SellerPlace> {
+  return apiRequest(`${PLACES}/${placeId}/services/${serviceId}/photo`, { method: "DELETE" });
 }
 
 export function fetchAvailability(placeId: string): Promise<Availability[]> {
