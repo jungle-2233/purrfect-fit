@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # 하루에 사진에서 사이즈표를 저절로 읽을 옷의 수. 0이면 읽지 않는다
     read_sizes_per_day: int = Field(default=0, ge=0)
 
+    # 3D까지 만들어진 강아지 사진을 다시 바꿀 수 있을 때까지의 날수. 0이면 언제든 바꾼다
+    photo_change_days: int = Field(default=7, ge=0)
+
     # 개개팅 첫 편지에 답장할 수 있는 시간(분). 기본은 7일
     penpal_reply_minutes: int = Field(default=10080, ge=1)
     # 많은 사람이 잠깐 써 볼 때 켠다. 첫 편지의 하루 한 통 제한이 없어지고,

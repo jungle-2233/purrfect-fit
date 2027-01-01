@@ -33,6 +33,7 @@ def test_unknown_values_stay_unknown(client):
         "allergies": [],
         "preferences": {"like": [], "dislike": []},
         "images": [],
+        "photosLockedUntil": None,
     }
 
 

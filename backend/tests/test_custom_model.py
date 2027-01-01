@@ -28,6 +28,7 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(settings, "s3_bucket", "")
     monkeypatch.setattr(settings, "cookie_secure", False)
+    monkeypatch.setattr(settings, "photo_change_days", 0)  # 사진이 바뀐 뒤의 일을 본다
 
 
 @pytest.fixture
