@@ -83,7 +83,7 @@ export function SellerMenu({
     : place
     ? [
         { title: "예약", items: [{ label: "예약 관리", href: "/seller/reservations", count: waitingOf(reservations, now).length }] },
-        { title: "가게 관리", items: placeTodos(place) },
+        { title: "가게 관리", items: [...placeTodos(place), { label: "사진", href: "/seller/photos" }] },
       ]
     : MENU_GROUPS;
   const currentHref = activeHref ?? pathname;

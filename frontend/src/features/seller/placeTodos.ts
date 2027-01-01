@@ -6,6 +6,11 @@ export function servicesLabel(categories: ServiceType[]): string {
   return categories.includes("grooming") ? "메뉴 · 객실 · 요금" : "객실 · 요금";
 }
 
+/** 지금 업종의 메뉴·객실. 업종을 바꾸면 전 업종의 것이 꺼진 채 남아서 뺀다. */
+export function currentServices<T extends { serviceType: ServiceType }>({ categories, services }: { categories: ServiceType[]; services: T[] }): T[] {
+  return services.filter(({ serviceType }) => categories.includes(serviceType));
+}
+
 /** 홈에 보여 줄 할 일. missing은 서버(find_missing)가 보내는 이름이다. */
 export function placeTodos({ categories, missing }: Pick<SellerPlace, "categories" | "missing">) {
   const hours = missing.filter((name) => ["영업시간"].includes(name));

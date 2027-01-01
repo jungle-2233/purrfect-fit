@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError, ModelQuotaExceededError
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, event, select, update
 
 from app.core.ai import AiCallError
 from app.core.config import settings
@@ -176,16 +176,57 @@ def test_daily_limit_counts_the_last_24_hours(db):
     assert label_checks.next_label(db, [], 1) is not None
 
 
+@pytest.fixture
+def loaded(db):
+    """DB에서 불러온 상품의 이름"""
+    names = []
+
+    def remember(product, _context):
+        names.append(product.name)
+
+    event.listen(Product, "load", remember)
+    yield names
+    event.remove(Product, "load", remember)
+
+
+def test_daily_limit_does_not_load_photo_only_products(db, loaded):
+    for n in range(3):
+        add_product(db, f"사진 간식 {n}")
+    written = add_product(db, "글자 간식", raw="소", details=0, hours=1)
+    add_product(db, "안내 간식", raw="상세페이지 참조")
+    written_id = written.id
+    db.expunge_all()
+    assert label_checks.next_label(db, [], 0).product_id == written_id
+    assert sorted(loaded) == ["글자 간식", "안내 간식"]
+    db.expunge_all()
+    loaded.clear()
+    assert label_checks.next_label(db, [written_id], 0) is None
+    assert loaded == ["안내 간식"]
+
+
+def test_loads_only_a_few_products_at_once(db, loaded, monkeypatch):
+    monkeypatch.setattr(label_checks, "READ_AT_ONCE", 2)
+    ids = [add_product(db, f"간식 {n}", hours=n).id for n in range(5)]
+    add_product(db, "안내 간식", raw="상세페이지 참조", details=0)  # 읽을 것이 없어 지나간다
+    db.expunge_all()
+    assert label_checks.next_label(db, [], 10).product_id == ids[0]
+    assert len(loaded) == 2
+    db.expunge_all()
+    assert label_checks.next_label(db, ids[:3], 10).product_id == ids[3]  # 다음 묶음에서도 찾는다
+
+
 @pytest.mark.parametrize(
     ("name", "codes"),
     [
         ("오리지널 소프트 영양 간식", set()),
         ("오리 간식", {"duck"}),
         ("닭 간식", {"chicken"}),
+        ("양고기 간식", {"lamb"}),
     ],
 )
 def test_ingredients_in_the_name(db, name, codes):
-    db.merge(IngredientAlias(alias="오리", ingredient_code="duck"))
+    for alias, code in {"오리": "duck", "양": "lamb", "양고기": "lamb"}.items():
+        db.merge(IngredientAlias(alias=alias, ingredient_code=code))
     add_product(db, name)
     assert label_checks.next_label(db, [], 10).named_codes == codes
 

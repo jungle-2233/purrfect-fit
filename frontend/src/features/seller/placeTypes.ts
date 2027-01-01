@@ -50,6 +50,7 @@ export interface ServiceInput {
 export interface PlaceService extends ServiceInput {
   serviceId: string;
   price: number;
+  imageUrl: string | null;
 }
 
 /** 요금표 사진에서 읽은 메뉴·객실. 저장하지 않은 초안이고, 못 읽은 칸은 null이다. */
@@ -82,9 +83,16 @@ export interface PlaceUpdate {
   longitude: number | null;
 }
 
+export interface PlacePhoto {
+  photoId: string;
+  imageUrl: string;
+}
+
 export interface SellerPlace extends PlaceUpdate {
   placeId: string;
   isActive: boolean;
+  /** 맨 앞이 대표 사진이다. */
+  photos: PlacePhoto[];
   services: PlaceService[];
   /** 공개하기 전에 채워야 할 것. 예: ["주소", "영업시간"] */
   missing: string[];
