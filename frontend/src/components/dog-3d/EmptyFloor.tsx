@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { VIEW_SCALE, VIEW_SIDE_SCALE } from "./viewScale.js";
 
 const SIZE = 430;
@@ -11,8 +11,9 @@ const VIEW_BOX = `${(SIZE - BOX_WIDTH) / 2} ${(SIZE - BOX_HEIGHT) / 2} ${BOX_WID
  * 3D를 불러오는 동안 보여주는 빈 받침대.
  * animated/dog-stage.js가 처음 그리는 받침대의 위치와 색을 재서 옮긴 값이다 (그림 높이 430px 기준).
  * dog-stage.js의 START·PLATE·EYE_LEVEL이나 floor.js를 바꾸면 여기도 다시 맞춰야 한다.
+ * children: 받침 위에 겹쳐 그릴 SVG 그림. 칸 크기가 달라도 받침과 함께 줄어든다.
  */
-export function EmptyFloor() {
+export function EmptyFloor({ children }: { children?: ReactNode }) {
   const sideId = useId();
 
   return (
@@ -34,6 +35,7 @@ export function EmptyFloor() {
       <ellipse cx="215" cy="330.2" rx="208.8" ry="75.5" fill="#e5dbcd" />
       <ellipse cx="215" cy="328.2" rx="208" ry="74.9" fill="#f3eadc" />
       <ellipse cx="215" cy="326.4" rx="204" ry="73.2" fill="#f1e8da" />
+      {children}
     </svg>
   );
 }
