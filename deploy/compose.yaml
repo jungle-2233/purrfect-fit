@@ -48,6 +48,7 @@ services:
       COOKIE_SECURE: "true"
       S3_BUCKET: purrfect-fit-images-2233
       S3_REGION: ap-northeast-2
+      PHOTO_CHANGE_DAYS: "0" # 사용자 테스트 동안 강아지 사진을 언제든 바꿀 수 있게 한다. 테스트가 끝나면 이 줄을 지운다 (기본 7일)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/ready')"]
       start_period: 60s

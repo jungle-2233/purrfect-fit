@@ -126,4 +126,19 @@ class Say(ApiModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
-LiveInput = Annotated[Step | Say | Throw | Tug, Field(discriminator="type")]
+class Outfit(ApiModel):
+    """강아지가 입은 옷. 상품이 정말 있는지는 받는 화면이 상품을 불러 확인한다."""
+
+    product_id: UUID
+    color: Annotated[str, Field(max_length=100)] | None
+    size_label: Annotated[str, Field(min_length=1, max_length=50)]
+
+
+class Wear(ApiModel):
+    """입은 옷을 알린다. 벗었으면 outfit이 null이다."""
+
+    type: Literal["wear"]
+    outfit: Outfit | None
+
+
+LiveInput = Annotated[Step | Say | Wear | Throw | Tug, Field(discriminator="type")]

@@ -25,9 +25,10 @@ import { grainOf, weaveImage, WEAVES } from "./weave.js";
  * @param caster 그림자를 드리울 것을 담는 곳
  * @param mat (정점 셰이더, 조각 셰이더, 설정) => 재질
  * @param pose { nod, earGather, mouth } 품종마다 다른 자세 값
+ * @param isGuest 옷을 안 입을 수도 있는 친구 강아지인지(tailor.js)
  * @param redraw 입고 있는 옷이나 털이 뒤늦게 바뀌었을 때 부르는 함수
  */
-export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, redraw }) {
+export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, isGuest, redraw }) {
   let worn = null; // { item, size, outfit }
   let made = null; // 입고 있는 옷(tailor.js)
   let dress = null; // 그 옷의 모양(parcel.js)
@@ -37,7 +38,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, re
   let shown = 0; // 지금 그리는 털 수
   let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   const marks = createMarks({ dog, U, fur, skin });
-  const tailor = createTailor({ dog, pose, onMarks });
+  const tailor = createTailor({ dog, pose, onMarks, isGuest });
   const prints = createPrints();
   /** 옷을 입히기 전에 꼭 봐야 하는 털 수. 더 심은 털은 옆의 털을 따라 두고, 입힌 뒤에 이어서 본다(marks.js) */
   const needed = () => Math.min(shown, firstHairs(dog.fur));

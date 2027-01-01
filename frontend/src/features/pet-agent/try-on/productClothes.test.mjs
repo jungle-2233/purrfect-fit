@@ -30,7 +30,7 @@ for (const [productId, colors] of Object.entries(index)) {
       assert.equal(item.color, color);
       assert.match(hex, /^#[0-9a-f]{6}$/);
       // 모자·신발은 옷 무늬 대신 목록(items.js)의 id로 만든다. 만들어지는지는 headwear.test.mjs와 footwear.test.mjs가 본다
-      // 첫 화면의 옷 목록은 폴더 이름을 보고 모자와 신발을 뺀다(api.ts의 fetchPreparedIds)
+      // 첫 화면의 옷 목록은 폴더 이름을 보고 모자와 신발을 뺀다(productClothes.ts의 fetchPreparedIds)
       assert.equal(/^(head|foot)wear-/.test(folder), Boolean(item.headwear || item.footwear), folder);
       if (item.headwear) assert.ok(HEADWEAR.some(({ id }) => id === item.headwear), item.headwear);
       else if (item.footwear) assert.ok(FOOTWEAR.some(({ id }) => id === item.footwear), item.footwear);

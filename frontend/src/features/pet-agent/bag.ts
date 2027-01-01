@@ -1,6 +1,6 @@
+import type { ClothStatus } from "@/components/dog-3d/productClothes";
 import type { ProductOption, PurchaseProduct } from "@/entities/product/api";
 import type { CartLine } from "@/entities/cart/types";
-import type { ClothStatus } from "./try-on/api";
 import { plainName, splitSelection } from "@/entities/product/wornOption";
 import type { ShoppingProduct } from "./types";
 
