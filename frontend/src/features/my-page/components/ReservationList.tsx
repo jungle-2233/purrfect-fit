@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TrialReservationNotice } from "./TrialReservationNotice";
 import { useReservationHistory } from "../hooks/useReservationHistory";
 import { fetchReservations, reservationPeriod, reservationPrice, serviceLabel, statusLabel } from "../reservations";
 import { MyPageFrame } from "./MyPageFrame";
@@ -28,6 +29,7 @@ export function ReservationList() {
                     <span className="text-sm font-bold text-(--brand)">{statusLabel[reservation.status]}</span>
                   </div>
                   <h2 className="mt-3 text-lg font-bold">{reservation.placeName}</h2>
+                    {reservation.isTrial && <TrialReservationNotice />}
                   <p className="mt-1 text-sm">{reservation.serviceName} · {reservation.petName}</p>
                   <p className="mt-2 text-sm text-(--sub)">{reservationPeriod(reservation)}</p>
                   <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm font-bold">

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TrialReservationNotice } from "./TrialReservationNotice";
 import { useCallback } from "react";
 import { useConfirm } from "@/components/useConfirm";
 import { useCancelReservation, useReservationHistory } from "../hooks/useReservationHistory";
@@ -39,6 +40,7 @@ export function ReservationDetail({ reservationId, children }: { reservationId: 
               <strong role="status" className="text-sm text-(--brand)">{statusLabel[data.status]}</strong>
             </div>
             <h2 className="mt-3 text-xl font-bold">{data.placeName}</h2>
+            {data.isTrial && <TrialReservationNotice />}
             <dl className="mt-4 grid gap-2 text-sm">
               <Row label="예약 번호" value={data.reservationId} />
               <Row label="반려견" value={data.petName} />
