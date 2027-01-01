@@ -68,8 +68,8 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     if (yaw === null && !isSteered) return; isSteered = yaw !== null; const { at, scale } = motion(), way = yaw ?? at.yaw, far = (isSteered ? AHEAD : COAST) * scale;
     goal.x = at.x + Math.sin(way) * far; goal.z = at.z + Math.cos(way) * far; goal.on = goal.far = true;
   }
-  function roamStep(dt) {
-    const m = motion(); m.dash = DASH; follow(steer?.heading() ?? null); if (games?.isPlaying) { idle = WAIT[1]; return; } if (goal.on) { m.acting = null; idle = WAIT[0]; if (go(goal.x, goal.z, dt, { fast: goal.far, stop: 0.05 }) && !roaming) goal.on = false; return; }
+  function roamStep(P, dt) {
+    const m = motion(); m.dash = DASH; follow(steer?.heading() ?? null); if (steer?.pastime(P, dt, goal.on)) { idle = WAIT[0]; return; } if (games?.isPlaying) { idle = WAIT[1]; return; } if (goal.on) { m.acting = null; idle = WAIT[0]; if (go(goal.x, goal.z, dt, { fast: goal.far, stop: 0.05 }) && !roaming) goal.on = false; return; }
     if (m.acting) return; games?.keepNear(dt); idle -= dt; if (idle <= 0) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); }
   }
 
@@ -80,7 +80,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     petting.pose(P, dt, m.time); if (petting.glad > 0.5 && petting.fast > 0.05) petFor += dt; else petFor = Math.max(0, petFor - dt * 2);
     if (petFor > 0.9 && Math.floor(petFor / 0.62) > Math.floor((petFor - dt) / 0.62)) heart(1);
     if (state === 'enter') { const was = entrance.landed, done = entrance.pose(P, dt); if (!was && entrance.landed) heart(8, 0.05); if (done) { entrance.dispose(); entrance = null; m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; state = 'idle'; } }
-    if (state === 'roam') roamStep(dt);
+    if (state === 'roam') roamStep(P, dt);
     games?.pose(P, dt); meal?.pose(P, dt); if (meal?.isOn) idle = WAIT[1];
     if (state === 'leave') go(m.at.x, m.at.z, dt, { stop: 1, yaw: 0 }); // 제자리에서 앞으로 돌아선다
     if (state === 'idle') { if (m.at.x || m.at.z || Math.abs(m.at.yaw) > 0) { const k = Math.exp(-dt * 6); m.at.x *= k; m.at.z *= k; m.at.yaw *= k; if (Math.abs(m.at.yaw) + Math.abs(m.at.x) + Math.abs(m.at.z) < 0.002) { m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; } } if (!m.acting && !m.action && !hand && petting.glad === 0) { idle -= dt; if (idle <= 0 && !still) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); } } }
@@ -116,11 +116,13 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     stopFeeding() { meal?.stop(); },
     setStill(yes) { still = yes; if (yes) { meal?.dispose(); meal = null; } },
     get back() { return Math.max(entrance?.back ?? 0, step(0, 1, tall)); },
-    /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리 }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */
+    /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리, pastime(P, dt, 사용자가 움직이는지): 다른 강아지와 놀거나 놀다가 일어나는 중이면 자세를 만들고 true }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */
     roam(yes, onMark = () => {}, toys = null, way = null) {
       const m = motion(); entrance?.dispose(); entrance = null; meal?.dispose(); meal = null; hand = toy = null; games = toys; steer = way; isSteered = false; controls.enabled = !yes; m.acting = m.action = null; m.wantRun = false; m.dash = m.steer = m.push = 0; m.glide = 1; m.hidden = false;
       goal.on = roaming = false; onAim = onMark; element.style.cursor = ''; idle = WAIT[0]; state = yes ? 'roam' : 'idle'; m.at.x = m.at.z = m.at.yaw = 0; m.roams = yes; if (!yes) { m.first = true; return; } const { x, z } = way?.spot ?? { x: 0, z: 0 }; m.at.x = x - 2.3 * m.scale; m.at.z = z; m.at.yaw = 1.45; goal.x = x; goal.z = z; goal.on = goal.far = true; // 왼쪽에서 뛰어 들어온다
     },
+    /** 사용자가 움직이게 하고 있지 않은지 */
+    get isStill() { return !goal.on; },
     /** 화면에서 누른 땅으로 뛰어간다 */
     runTo(e) { if (state === 'roam') aim(e, true); },
     /** 강아지를 (dx, dz)만큼 옮긴다. 가던 곳도 함께 옮긴다 */
