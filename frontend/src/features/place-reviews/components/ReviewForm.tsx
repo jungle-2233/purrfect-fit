@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 type Props = {
-  petName: string;
+  petName?: string;
   hint: string;
   save: (score: number, text: string) => void;
   saving?: boolean;
@@ -15,7 +15,7 @@ export function ReviewForm({ petName, hint, save, saving = false }: Props) {
     if (!saving && rating && text.trim()) save(rating, text.trim());
   }}>
     <fieldset disabled={saving} className="min-w-0 text-center">
-      <legend className="w-full text-xl font-bold">{petName} · 이번 이용은 어떠셨나요?</legend>
+      <legend className="w-full text-xl font-bold">{petName && petName + " · "}이번 이용은 어떠셨나요?</legend>
       <div className="mt-4 flex justify-center">
         {[1,2,3,4,5].map(n => <label className="cursor-pointer" key={n}>
           <input className="peer sr-only" type="radio" name="rating" required aria-label={n+"점"}
@@ -27,7 +27,8 @@ export function ReviewForm({ petName, hint, save, saving = false }: Props) {
     </fieldset>
     <label className="grid gap-3 font-bold">이용 후기
       <textarea disabled={saving} className="min-h-40 w-full resize-y rounded-2xl border border-surface-border bg-surface p-4 text-base font-normal leading-7 focus:outline-brand"
-        placeholder={hint} required value={text} onChange={e=>edit(e.target.value)}/>
+        placeholder={hint} maxLength={1000} required value={text} onChange={e=>edit(e.target.value)}/>
+      <span className="text-right text-xs font-normal text-foreground-muted">{text.length} / 1,000자</span>
     </label>
     <button className="cursor-pointer rounded-2xl bg-brand py-4 font-bold text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40"
       disabled={saving || !rating || !text.trim()}>{saving ? "등록 중…" : "후기 등록하기"}</button>

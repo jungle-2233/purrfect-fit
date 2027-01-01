@@ -11,7 +11,7 @@ import {
 import { MyPageFrame } from "./MyPageFrame";
 import { reservationCard, ReservationLoadState } from "./ReservationLoadState";
 
-export function ReservationDetail({ reservationId }: { reservationId: string }) {
+export function ReservationDetail({ reservationId, children }: { reservationId: string; children?: React.ReactNode }) {
   const load = useCallback((signal: AbortSignal) => fetchReservation(reservationId, signal), [reservationId]);
   const { data, error, retry, setData } = useReservationHistory(load, reservationId);
   const { confirm, dialog } = useConfirm();
@@ -54,6 +54,7 @@ export function ReservationDetail({ reservationId }: { reservationId: string }) 
               {data.cancellationReason && <Row label="취소 사유" value={data.canceledBy === "system" && data.cancellationReason === "approval_timeout" ? "승인 기한이 지나 자동 취소됐어요." : data.cancellationReason} />}
             </dl>
           </section>
+          {data.status === "completed" && children}
           <QuoteHistory reservation={data} />
           {cancelError && <p role="alert" className={reservationCard + " text-sm text-danger"}>{cancelError}</p>}
           {data.canCancel && (
