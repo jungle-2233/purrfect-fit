@@ -1,9 +1,11 @@
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.consults import service, vets
+from app.consults.reading import Reading, read_question
 from app.consults.schemas import (
     ConsultCreate,
     ConsultRead,
@@ -43,9 +45,15 @@ def list_consults(db: DbSession, user_id: CurrentUserId) -> list[ConsultRead]:
 
 
 @router.post("", status_code=201)
-def ask(data: ConsultCreate, db: DbSession, user_id: CurrentUserId) -> ConsultRead:
+def ask(
+    data: ConsultCreate,
+    # LLM을 기다리는 동안 DB 연결을 잡지 않게 db보다 앞에 둔다
+    reading: Annotated[Reading, Depends(read_question)],
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> ConsultRead:
     """검토한 자료로 먼저 답한다. 증상을 덧붙일 때는 앞의 말까지 이어 붙여 새 번호로 보낸다."""
-    return service.ask(db, user_id, data)
+    return service.ask(db, user_id, data, reading)
 
 
 @router.post("/{consult_id}/send")

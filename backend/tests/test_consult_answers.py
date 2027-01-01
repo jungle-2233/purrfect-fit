@@ -4,9 +4,11 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import delete, select
 
-from app.consults import answers, sources
+from app.consults import answers, reading, sources
 from app.consults.models import ConsultSource
 from app.pets.models import Pet
 from app.users.models import User
@@ -79,6 +81,58 @@ def test_urgent_question_shows_only_the_hospital(ask, add_source):
     consult = ask("토하고 경련을 해요").json()
     assert consult["isUrgent"] and consult["aiSources"] == []
     assert consult["aiAnswer"] == answers.URGENT_ANSWER
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    """LLM이 고른 것을 정한다. 부른 횟수를 calls에 남긴다."""
+
+    def use(**picked):
+        calls = []
+
+        def reply(messages, info):
+            calls.append(messages)
+            args = {"signs": [], "is_urgent": False, "topics": []} | picked
+            return ModelResponse([ToolCallPart(info.output_tools[0].name, args)])
+
+        model = FunctionModel(reply)
+        monkeypatch.setattr(reading, "resolve_photo_model", lambda: (model, "test"))
+        return calls
+
+    return use
+
+
+def test_ai_can_only_raise_the_danger(ask, add_source, ai):
+    add_source("자료")
+    ai(is_urgent=True, topics=["vomiting"])
+    consult = ask("힘이 하나도 없어 보여요").json()
+    assert consult["isUrgent"] and consult["aiSources"] == []
+    assert consult["aiAnswer"] == answers.URGENT_ANSWER
+    calls = ai(is_urgent=False)
+    assert ask("경련을 해요").json()["isUrgent"] and calls == []
+
+
+def test_ai_finds_every_topic(ask, add_source, ai):
+    add_source("구토")
+    add_source("설사", topic="diarrhea")
+    ai(topics=["diarrhea", "vomiting", "diarrhea", "skin"])
+    consult = ask("토하고 변이 물러요").json()
+    assert [one["title"] for one in consult["aiSources"]] == ["설사", "구토"]
+    lines = [answers.TOPIC_ANSWERS["diarrhea"], answers.TOPIC_ANSWERS["vomiting"]]
+    assert (consult["topic"], consult["aiAnswer"]) == ("diarrhea", "\n".join(lines))
+
+
+def test_keeps_the_picked_topic_when_ai_finds_none(ask, ai):
+    ai()
+    assert ask(topic="skin").json()["topic"] == "skin"
+
+
+def test_ai_is_not_called_before_login(client, ai):
+    calls = ai()
+    del client.headers["Authorization"]
+    body = {"consultId": str(uuid4()), "petId": str(uuid4()), "question": "토해요"}
+    assert client.post("/api/consults", json=body).status_code == 401
+    assert calls == []
 
 
 def test_load_and_review(db, me):
