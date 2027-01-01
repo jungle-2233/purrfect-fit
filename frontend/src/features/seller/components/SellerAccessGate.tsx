@@ -9,6 +9,7 @@ import { fetchMyPlace } from "../placeApi";
 import type { SellerPlace } from "../placeTypes";
 import { PlaceProvider } from "./place/PlaceContext";
 import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
+import { ReservationProvider } from "./reservations/ReservationContext";
 import { AccessGateSkeletonCard } from "./SellerSkeletons";
 
 function AccessShell({ children }: { children: ReactNode }) {
@@ -55,7 +56,11 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
   }, [retryKey]);
 
   if (state === "authorized") {
-    return <PlaceProvider initialPlace={place}>{children}</PlaceProvider>;
+    return (
+      <PlaceProvider initialPlace={place}>
+        <ReservationProvider>{children}</ReservationProvider>
+      </PlaceProvider>
+    );
   }
 
   if (state === "loading") {

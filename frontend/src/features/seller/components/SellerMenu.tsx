@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { placeTodos } from "../placeTodos";
+import { waitingOf } from "../reservations";
 import type { SellerDashboardBadges } from "../types";
 import { usePlace } from "./place/PlaceContext";
+import { useReservations } from "./reservations/ReservationContext";
 
 interface UpcomingMenuItem {
   label: string;
@@ -16,6 +18,7 @@ interface SellerMenuGroup {
     label: string;
     href?: string;
     badgeKey?: keyof SellerDashboardBadges;
+    count?: number;
     isUpcoming?: boolean;
   }[];
 }
@@ -70,7 +73,13 @@ export function SellerMenu({
 }) {
   const pathname = usePathname();
   const { place } = usePlace();
-  const groups: SellerMenuGroup[] = place ? [{ title: "가게 관리", items: placeTodos(place) }] : MENU_GROUPS;
+  const { reservations = [], now } = useReservations();
+  const groups: SellerMenuGroup[] = place
+    ? [
+        { title: "예약", items: [{ label: "예약 관리", href: "/seller/reservations", count: waitingOf(reservations, now).length }] },
+        { title: "가게 관리", items: placeTodos(place) },
+      ]
+    : MENU_GROUPS;
   const currentHref = activeHref ?? pathname;
   const isDashboardActive = currentHref === "/seller";
 
@@ -103,7 +112,7 @@ export function SellerMenu({
               {title}
             </h2>
             <ul className="grid gap-0.5">
-              {items.map(({ label, href, badgeKey, isUpcoming }) => {
+              {items.map(({ label, href, badgeKey, count = 0, isUpcoming }) => {
                 if (isUpcoming || !href) {
                   return (
                     <li key={label}>
@@ -118,7 +127,7 @@ export function SellerMenu({
                   );
                 }
 
-                const badgeCount = badgeKey && badges ? (badges[badgeKey] ?? 0) : 0;
+                const badgeCount = badgeKey && badges ? (badges[badgeKey] ?? 0) : count;
                 const isActive = href !== "/seller#products" && currentHref === href;
                 return (
                   <li key={label}>
