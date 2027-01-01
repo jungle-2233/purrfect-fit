@@ -49,15 +49,6 @@ export async function fetchMyShelf(): Promise<(Purchase & { isPosted: boolean })
   return purchases.map((purchase) => ({ ...purchase, isPosted: posted.has(purchase.productId) }));
 }
 
-/** 사진 속 상품을 내가 산 상품에서 AI로 찾는다. 못 찾으면 null이다. */
-export async function recognizeProduct(photo: string): Promise<Purchase | null> {
-  const body = new FormData();
-  body.append("file", dataUrlToBlob(photo), "photo.jpg");
-  const { orderItemId } = await apiRequest<{ orderItemId: string | null }>(`${POSTS}/find-product`, { method: "POST", body });
-  if (!orderItemId) return null;
-  return (await fetchTaggable()).find((purchase) => purchase.orderItemId === orderItemId) ?? null;
-}
-
 /** 사진 글을 올린다. 같은 postId로 다시 보내면 한 번만 올라간다. */
 export function createPost(postId: string, petId: string, { photos, content, hashtags, purchase }: PostDraft) {
   const body = new FormData();
