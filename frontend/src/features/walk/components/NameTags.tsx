@@ -46,8 +46,8 @@ function Label({ tag: { id, name, imageUrl, note, isOnline, cloth }, onShowOutfi
   const look = `flex items-center gap-1.5 rounded-full py-1 pl-1 text-left text-[13px] leading-[1.25] whitespace-nowrap ${id === null ? "bg-brand text-white in-data-typing:hidden" : "bg-white/90"}`;
   const inside = (
     <>
-      <span aria-hidden className="relative grid size-8 place-items-center rounded-full bg-brand-soft text-brand">
-        {imageUrl ? <AssetImage src={imageUrl} alt="" className="size-full rounded-full object-cover" /> : <PawIcon className="w-4" />}
+      <span aria-hidden className="relative grid size-8 shrink-0 place-items-center rounded-full bg-brand-soft text-brand">
+        {imageUrl ? <AssetImage src={imageUrl} alt="" className="absolute inset-0 size-full rounded-full object-cover" /> : <PawIcon className="w-4" />}
         {isOnline && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-safe" />}
       </span>
       <span>
