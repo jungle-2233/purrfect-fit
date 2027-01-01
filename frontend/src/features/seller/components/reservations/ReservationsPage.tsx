@@ -23,9 +23,14 @@ export function ReservationsPage() {
 
 /** 답할 신청은 날짜와 상관없이 늘 위에, 그 아래에 날짜별 일정을 둔다. */
 function Reservations() {
-  const { reservations, now, isLoadFailed, reload } = useReservations();
+  const { reservations, now, isLoadFailed, reload, clearNotice } = useReservations();
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = reservations?.find(({ reservationId }) => reservationId === openId);
+
+  function open(reservationId: string) {
+    clearNotice(); // 다른 예약의 처리 결과가 상세에 보이지 않게 한다
+    setOpenId(reservationId);
+  }
 
   return (
     <div className="grid max-w-3xl gap-4">
@@ -39,8 +44,8 @@ function Reservations() {
       {!reservations && !isLoadFailed && <p role="status" className="py-10 text-center text-sm text-(--sub)">예약을 불러오는 중이에요.</p>}
       {reservations && (
         <>
-          <WaitingRequests requests={waitingOf(reservations, now)} now={now} onOpen={setOpenId} />
-          <ReservationSchedule reservations={reservations} now={now} onOpen={setOpenId} />
+          <WaitingRequests requests={waitingOf(reservations, now)} now={now} onOpen={open} />
+          <ReservationSchedule reservations={reservations} now={now} onOpen={open} />
           {reservations.length >= RESERVATION_LIMIT && <Note>최근에 신청한 {RESERVATION_LIMIT}건까지만 보여요.</Note>}
         </>
       )}

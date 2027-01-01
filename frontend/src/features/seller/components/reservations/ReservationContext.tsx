@@ -19,6 +19,7 @@ type ReservationState = {
   isSaving: boolean;
   error?: string;
   message?: string;
+  clearNotice: () => void;
   /** 한 번 확인하거나 이유를 받은 뒤 처리한다. 처리했으면 true. */
   act: (reservation: SellerReservation, action: ReservationAction) => Promise<boolean>;
 };
@@ -94,9 +95,13 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
     return isDone;
   }
 
-  async function act(reservation: SellerReservation, action: ReservationAction) {
+  function clearNotice() {
     setMessage(undefined);
     setError(undefined);
+  }
+
+  async function act(reservation: SellerReservation, action: ReservationAction) {
+    clearNotice();
     if (action === "rejected" || action === "canceled") {
       return new Promise<boolean>((answer) => setAsking({ reservation, action, answer }));
     }
@@ -112,7 +117,7 @@ export function ReservationProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ReservationContext value={{ ...list, reload, isSaving, error, message, act }}>
+    <ReservationContext value={{ ...list, reload, isSaving, error, message, clearNotice, act }}>
       {children}
       {dialog}
       {asking && (
