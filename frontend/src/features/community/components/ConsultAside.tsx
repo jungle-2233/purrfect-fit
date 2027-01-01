@@ -15,7 +15,7 @@ type Props = {
   children: ReactNode;
 };
 
-/** 수의사에게 보내기 전 오른쪽: 응급 안내, AI 답변, 수의사에게 보내기 */
+/** 수의사에게 보내기 전 오른쪽: 응급 안내, 자료 안내, 수의사에게 보내기 */
 export function ConsultAside({ consult, children }: Props) {
   const { lines, reply, askError, retry } = consult;
   if (lines.length === 0) return <>{children}<HurryCard /></>;
@@ -31,7 +31,7 @@ export function ConsultAside({ consult, children }: Props) {
   return (
     <>
       {reply.isUrgent && <UrgentNotice />}
-      <ReplyCard consult={reply} />
+      <ReplyCard consult={reply}>{!reply.isUrgent && <HurryCard />}</ReplyCard>
       {/* 위험할 때는 수의사의 답을 기다리지 않도록 병원 안내만 보여 준다 */}
       {!reply.isUrgent && <SendCard pet={reply.pet} consult={consult} />}
     </>
@@ -42,20 +42,21 @@ function HurryCard() {
   return (
     <section className="rounded-[22px] bg-danger-soft p-5">
       <h2 className="text-[17px] font-bold tracking-[-0.02em]">급하면 기다리지 마세요</h2>
-      <p className="mt-1 text-[14px] break-keep text-foreground-muted">피를 토하거나 축 늘어지면 바로 병원에 가세요.</p>
+      <p className="mt-1 text-[14px] break-keep text-foreground-muted">숨쉬기 힘들거나, 피를 토하거나, 축 늘어지거나, 배가 부풀면 바로 병원에 가세요.</p>
       <Link href="/nearby" className="mt-3.5 flex min-h-[46px] items-center justify-center rounded-full border border-danger bg-white px-5 text-[14px] font-bold text-danger hover:bg-danger-soft">24시간 동물병원 찾기</Link>
     </section>
   );
 }
 
-/** AI 답변과 그 답에 쓴 자료. 쓴 자료가 없으면 자료 카드도 없다. */
-export function ReplyCard({ consult: { aiAnswer, aiSources } }: { consult: Consult }) {
+/** 물은 말에 맞는 안내와 검토한 자료. LLM이 쓴 글이 아니다. 자료가 없으면 자료 카드도 없다. children은 안내와 자료 사이에 놓는다. */
+export function ReplyCard({ consult: { aiAnswer, aiSources }, children }: { consult: Consult; children?: ReactNode }) {
   return (
     <>
-      <section aria-label="AI 답변" role="status" className={cardStyle}>
-        <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">AI 답변</p>
+      <section aria-label="안내" role="status" className={cardStyle}>
+        <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">안내</p>
         <p className="mt-2 text-[16px] leading-[1.55] font-semibold break-keep">{aiAnswer}</p>
       </section>
+      {children}
       {aiSources.length > 0 && (
         <section className={cardStyle}>
           <h2 className="text-[17px] font-bold tracking-[-0.02em]">참고한 자료</h2>
@@ -64,7 +65,7 @@ export function ReplyCard({ consult: { aiAnswer, aiSources } }: { consult: Consu
               <li key={sourceId} className="text-[13px] leading-[1.55] break-keep text-foreground-muted">
                 <p className="text-[14px] font-bold text-foreground">{title}</p>
                 <p>{publisher}</p>
-                <p className="mt-1 line-clamp-2 text-[14px] text-foreground">{summary}</p>
+                <p className="mt-1 text-[14px] text-foreground">{summary}</p>
                 <a href={url} target="_blank" rel="noreferrer" aria-label={`${title} 원문 보기 (새 창)`} className="inline-flex min-h-11 items-center font-bold text-brand underline">원문 보기</a>
               </li>
             ))}

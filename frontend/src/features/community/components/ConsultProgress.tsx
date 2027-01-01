@@ -52,7 +52,7 @@ function waitingMessage({ status, isOpenToAll, regularVetName }: Consult) {
   return { title, detail: "답이 오면 알림으로 알려 드려요. 답변까지 시간이 걸릴 수 있어요." };
 }
 
-/** 수의사가 쓴 답변. AI 답변과 색과 이름표가 다르다. */
+/** 수의사가 쓴 답변. 자료 안내와 색과 이름표가 다르다. */
 function VetAnswer({ name, text, titleRef, children }: { name: string | null; text: string; titleRef?: Ref<HTMLHeadingElement>; children?: ReactNode }) {
   return (
     <section className="rounded-[22px] border border-safe/40 bg-safe-soft p-5">

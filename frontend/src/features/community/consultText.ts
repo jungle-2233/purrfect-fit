@@ -9,7 +9,7 @@ export const consultTopics: { topic: ConsultTopic; label: string; words: RegExp 
   { topic: "vomiting", label: "구토", words: /구토|토를|토해|토했|토하/ },
   { topic: "diarrhea", label: "설사", words: /설사|묽/ },
   { topic: "skin", label: "피부", words: /피부|긁|가려|핥/ },
-  { topic: "food", label: "금지 음식", words: /먹었|먹어도|삼켰|삼킨/ },
+  { topic: "food", label: "금지 음식", words: /먹었|먹어도|먹여도|줘도|주면|삼켰|삼킨/ },
   { topic: "vaccination", label: "예방접종", words: /접종|백신/ },
 ];
 
@@ -30,7 +30,7 @@ export function dogFacts({ birthDate, breed, weightKg, allergies }: Consult["pet
 }
 
 // 임시: 홈에서 쓴 말과 추가 질문의 위험은 서버가 알려 주지 않아 프론트가 낱말로 고른다. 수의사가 검토한 목록이 아니다. 서버가 판단하게 되면 지운다. 상담으로 물은 말은 서버의 isUrgent를 쓴다.
-const URGENT = /(^|\s)피(를|가|도)?\s|피똥|혈변|혈뇨|늘어[져지졌]|경련|발작|숨|의식|기절|쓰러|못 일어|(초콜릿|포도|양파|자일리톨).*(먹었|삼켰)/;
+const URGENT = /(^|\s)피(를|가|도)?\s|피똥|혈변|혈뇨|늘어[져지졌]|경련|발작|숨|의식|기절|쓰러|못\s*일어|헛구역질.*계속|계속.*헛구역질|배(가|도)?\s*(빵빵|부풀|부풂)|축\s*처[져지진졌]|비틀|쥐약|(초콜릿|포도|양파|마늘|자일리톨|마카다미아|카페인|커피|닭\s*뼈).*(먹었|먹은|삼켰|삼킨|마셨|마신)/;
 
 export const isUrgent = (text: string) => URGENT.test(text);
 

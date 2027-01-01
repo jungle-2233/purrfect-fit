@@ -80,7 +80,7 @@ export const fetchMyConsults = () => apiRequest<Consult[]>(CONSULTS, { cache: "n
 /** 상담에 답할 수 있는 병원을 가져온다. */
 export const fetchVets = () => apiRequest<Vet[]>(`${CONSULTS}/vets`, { cache: "no-store" });
 
-/** AI에게 먼저 묻는다. */
+/** 수의사에게 보내기 전에 검토한 자료로 먼저 답을 받는다. */
 export const askAi = (question: ConsultQuestion) => apiRequest<Consult>(CONSULTS, { method: "POST", body: question });
 
 // 아래 세 요청은 다시 보내도 결과가 같아서, 중간에 실패하면 처음부터 다시 누르면 된다.

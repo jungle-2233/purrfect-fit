@@ -47,7 +47,7 @@ export type ConsultTopic = "vomiting" | "diarrhea" | "skin" | "food" | "vaccinat
 /** 상담에 답할 수 있는 병원. 단골은 보호자마다 1곳이다. */
 export type Vet = { placeId: string; name: string; phone: string | null; isRegular: boolean };
 
-/** AI에게 묻는 말. consultId는 화면이 만들고, 같은 번호로 다시 보내도 상담은 하나다. */
+/** 상담으로 묻는 말. consultId는 화면이 만들고, 같은 번호로 다시 보내도 상담은 하나다. */
 export type ConsultQuestion = { consultId: string; petId: string; topic: ConsultTopic | null; question: string };
 
 /** sent: 보냄, taken: 수의사가 맡음, answered: 답변 도착, asked: 추가 질문을 보냄, done: 끝 */
@@ -63,7 +63,7 @@ export type Consult = {
   /** 참이면 병원 안내를 먼저 보여 주고, 수의사에게 보낼 수 없다. */
   isUrgent: boolean;
   aiAnswer: string;
-  /** AI가 답에 쓴 자료. 비어 있으면 근거 자료를 찾지 못한 답이다. */
+  /** 보여 줄 검토한 자료. 비어 있으면 맞는 자료를 찾지 못했다. */
   aiSources: { sourceId: string; title: string; publisher: string; url: string; summary: string }[];
   /** 수의사에게 보내지 않았으면 null */
   status: ConsultStatus | null;
