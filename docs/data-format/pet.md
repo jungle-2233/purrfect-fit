@@ -77,7 +77,7 @@
 
 따라 하지 않습니다. 이 코드를 고치는 것도 먼저 확인받습니다.
 
-- 프론트에는 `gender`, `neuterStatus`를 넣는 칸이 아직 없습니다. API는 받습니다.
+- ✅ 강아지 프로필 기본 정보에서 `gender`, `neuterStatus`를 수정하고 요약에서 확인합니다. 처음 등록할 때 두 값은 `unknown`으로 저장합니다.
 - `frontend/src/entities/pet/types.ts`의 `MockPetProfile`은 데모 로그인용이고 `backLengthCm`, `confirmedAllergens`를 씁니다.
 
 ## 강아지 정보
