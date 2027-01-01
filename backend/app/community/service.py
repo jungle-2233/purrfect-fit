@@ -2,7 +2,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime
-from typing import Literal, NamedTuple
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -50,19 +50,12 @@ from app.products.models import Product
 from app.reviews.summary import WEIGHT_EDGES_KG
 
 REPORTS_TO_HIDE = 3
-MAX_CANDIDATES = 10  # AI가 한 번에 비교할 산 상품 수. 최근에 산 것부터 본다
 MIXED_BREEDS = ("mix", "etc")  # 생김새가 서로 달라 같은 견종으로 보지 않는다
 # "산책 옷 입은 사진 보여줘"처럼 말해도 찾게, 찾는 데 쓰지 않는 말을 뺀다
 EXTRA_WORDS = set(
     "옷 사진 글 입은 입힌 친구 친구들 강아지"
     " 보여줘 보여주세요 찾아줘 찾아주세요 볼래 보고 싶어".split()
 )
-
-
-class TagCandidate(NamedTuple):
-    order_item_id: UUID
-    name: str
-    s3_key: str
 
 
 def list_posts(
@@ -113,21 +106,6 @@ def list_my_posts(db: Session, user_id: UUID, limit: int, offset: int) -> PostLi
         .order_by(CommunityPost.created_at.desc(), CommunityPost.id)
     )
     return _page(db, query, user_id, limit, offset)
-
-
-def list_tag_candidates(db: Session, user_id: UUID) -> list[TagCandidate]:
-    """사진과 비교할, 배송이 끝난 내 구매 상품. 같은 상품은 한 번만 준다."""
-    rows = db.execute(
-        select(OrderItem.id, OrderItem.product_id, OrderItem.name, Product.s3_key)
-        .join(Order, Order.id == OrderItem.order_id)
-        .join(Product, Product.id == OrderItem.product_id)
-        .where(Order.user_id == user_id, OrderItem.status == "delivered")
-        .order_by(Order.created_at.desc(), OrderItem.id)
-    )
-    found: dict[UUID, TagCandidate] = {}
-    for item_id, product_id, name, s3_key in rows:
-        found.setdefault(product_id, TagCandidate(item_id, name, s3_key))
-    return list(found.values())[:MAX_CANDIDATES]
 
 
 def create_post(db: Session, user_id: UUID, data: PostCreate, photos: list[Image]) -> PostRead:
