@@ -6,13 +6,6 @@ from sqlalchemy.orm import Session
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pets import service as pets_service
-from app.recommendations.policies.product_suitability import (
-    _LEG_INSERTION_DISLIKES,
-    _RUSTLING_DISLIKES,
-    _has_rustling_tag,
-    _wearing_method,
-    evaluate_products,
-)
 from app.recommendations.ports import (
     PART_LABELS,
     ProductRecord,
@@ -25,6 +18,8 @@ from app.recommendations.schemas import (
     EvaluateRequest,
     RecommendationResultView,
 )
+from app.recommendations.suitability.categories import clothing
+from app.recommendations.suitability.evaluator import evaluate_products
 from app.snack_verdicts.service import EDIBLE
 
 _HOME_CARD_LIMIT = 4
@@ -49,23 +44,6 @@ def get_recommendation_feed(
         category=category,
         include_ambiguous=include_ambiguous,
     )
-
-
-def _home_clothing_preference_evidence(
-    tags: set[str], likes: set[str], dislikes: set[str]
-) -> list[str] | None:
-    """None은 비선호 충돌 또는 관련 착용 방식 미확인으로 홈에서 보류한다는 뜻이다."""
-    evidence = []
-    if dislikes & _LEG_INSERTION_DISLIKES:
-        if _wearing_method(tags) != "no_step_in":
-            return None
-        evidence.append(PRODUCT_TAGS["no_leg_insertion"])
-
-    if dislikes & _RUSTLING_DISLIKES and _has_rustling_tag(tags):
-        return None
-    if likes & {"가벼운 옷", "lightweight"} and tags & {"lightweight", PRODUCT_TAGS["lightweight"]}:
-        evidence.append("가벼운 옷 선호")
-    return evidence
 
 
 def _select_home_cards(ranked: list[EvaluatedProductView]) -> list[EvaluatedProductView]:
@@ -108,7 +86,7 @@ def get_home_recommendation_feed(
         if product.category == "clothes":
             if not should_judge_size(record):
                 continue
-            evidence = _home_clothing_preference_evidence(tags, likes, dislikes)
+            evidence = clothing.home_preference_evidence(tags, likes, dislikes)
             if evidence is None:
                 continue
         else:
