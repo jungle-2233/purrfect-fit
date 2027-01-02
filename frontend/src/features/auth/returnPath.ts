@@ -31,23 +31,27 @@ function isSellerPath(path: string): boolean {
   return /^\/seller(?:[/?#]|$)/.test(path);
 }
 
+function isCommunityPath(path: string): boolean {
+  return /^\/community(?:[/?#]|$)/.test(path);
+}
+
 /** 처음에 골라 둘 회원 종류. 판매자센터에서 왔으면 판매자다. */
 export function initialAccountType(type: string | null, next: string | null): AccountType {
   if (type === "buyer" || type === "seller") return type;
   return isSellerPath(resolveSafeReturnPath(next)) ? "seller" : "buyer";
 }
 
-/** 판매자는 판매자센터로, 소비자는 보던 화면으로 간다. */
+/** 판매자는 커뮤니티에서 왔을 때만 보던 화면으로, 그 밖에는 판매자센터로 간다. 소비자는 보던 화면으로 간다. */
 export function afterLogin(next: string | null, type: AccountType): string {
   const path = resolveSafeReturnPath(next);
-  if (type === "seller") return isSellerPath(path) ? path : "/seller";
+  if (type === "seller") return isSellerPath(path) || isCommunityPath(path) ? path : "/seller";
   return isSellerPath(path) ? "/pet-agent" : path;
 }
 
 /** 소비자는 반려견을 등록하고, 주문하다 가입했으면 등록한 뒤 주문서로 돌아간다. */
 export function afterSignup(next: string | null, type: AccountType): string {
   const path = afterLogin(next, type);
-  if (type === "seller") return path;
+  if (type === "seller") return isSellerPath(path) ? path : "/seller";
   return /^\/order(?:\?|$)/.test(path) ? `/onboarding?next=${encodeURIComponent(path)}` : "/onboarding";
 }
 

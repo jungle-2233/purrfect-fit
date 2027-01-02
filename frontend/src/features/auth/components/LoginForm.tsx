@@ -84,7 +84,7 @@ export function LoginForm() {
           <AccountTypePicker
             value={accountType}
             onChange={setAccountType}
-            notes={{ buyer: "로그인하면 보던 화면으로 돌아가요.", seller: "로그인하면 판매자센터로 가요." }}
+            notes={{ buyer: "로그인하면 보던 화면으로 돌아가요.", seller: afterLogin(nextParam, "seller").startsWith("/community") ? "로그인하면 보던 화면으로 돌아가요." : "로그인하면 판매자센터로 가요." }}
           />
 
           <div>
