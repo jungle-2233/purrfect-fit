@@ -18,12 +18,18 @@ from app.recommendations.agent import (
     ProgressCallback,
     TurnProgress,
     prepare_stock_chat,
+    preview_budget_adjustment,
+    preview_budget_alternatives,
     read_chat_session,
     run_shopping_turn,
     save_selections,
 )
 from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
+    BudgetAdjustmentPreview,
+    BudgetAdjustmentPreviewRequest,
+    BudgetAlternativesRequest,
+    BudgetAlternativesView,
     ChatSessionView,
     EvaluateRequest,
     FirstScreenView,
@@ -144,7 +150,10 @@ async def update_selections(
     session_id: UUID, payload: SaveSelectionsRequest, user_id: CurrentUserId,
 ) -> SelectionView:
     try:
-        return await save_selections(user_id, payload.pet_id, session_id, payload.selections)
+        return await save_selections(
+            user_id, payload.pet_id, session_id, payload.selections,
+            budget_selection=payload.budget_selection,
+        )
     except ConversationConflict as error:
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (PostgresError, SQLAlchemyError) as error:
@@ -161,6 +170,32 @@ async def get_chat_session(
         raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
     except (PostgresError, SQLAlchemyError) as error:
         raise HTTPException(503, "대화를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.") from error
+
+
+@agent_router.post("/sessions/{session_id}/budget-adjustment/preview")
+async def get_budget_adjustment_preview(
+    session_id: UUID, payload: BudgetAdjustmentPreviewRequest, user_id: CurrentUserId,
+) -> BudgetAdjustmentPreview:
+    try:
+        return await preview_budget_adjustment(
+            user_id, payload.pet_id, session_id, payload.fixed_lines,
+        )
+    except ConversationConflict as error:
+        raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
+    except (PostgresError, SQLAlchemyError) as error:
+        raise HTTPException(503, "잔여 예산을 확인하지 못했어요.") from error
+
+
+@agent_router.post("/sessions/{session_id}/budget-adjustment/alternatives")
+async def get_budget_alternatives(
+    session_id: UUID, payload: BudgetAlternativesRequest, user_id: CurrentUserId,
+) -> BudgetAlternativesView:
+    try:
+        return await preview_budget_alternatives(user_id, session_id, payload)
+    except ConversationConflict as error:
+        raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
+    except (PostgresError, SQLAlchemyError) as error:
+        raise HTTPException(503, "예산 대안을 확인하지 못했어요.") from error
 
 
 @router.get("/feed", response_model=RecommendationResultView)

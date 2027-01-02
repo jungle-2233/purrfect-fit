@@ -37,6 +37,7 @@ from app.reviews import summary
 from app.reviews.models import Review
 from app.seller.models import SellerProductConfig
 from app.size_verdicts.manual import is_shoe as is_shoe_product
+from app.snack_verdicts.service import EDIBLE
 
 CONSUMABLE_CATEGORIES: frozenset[str] = frozenset({"food", "snack"})
 MIN_REVIEW_SAMPLE = 3
@@ -366,9 +367,50 @@ def load_visible_products(
     return records
 
 
+@dataclass
+class ShoppingJudgmentCache:
+    """한 요청에서만 사용하며, 같은 상품·프로필·판정 조건에서 나온 근거를 재사용한다."""
+
+    sizes: dict[UUID, tuple[tuple[ProductRecord, PetRead | None, float | None], SizeResult]] = (
+        field(default_factory=dict)
+    )
+    allergies: dict[
+        tuple[UUID, tuple[str, ...]],
+        tuple[tuple[ProductRecord, PetRead | None, dict[str, str]], AllergyResult],
+    ] = field(default_factory=dict)
+
+    def judge_size(
+        self, record: ProductRecord, pet: PetRead | None, previous_chest_cm: float | None,
+        evaluate: Callable[[], SizeResult],
+    ) -> SizeResult:
+        facts = (record, pet, previous_chest_cm)
+        key = record.detail.product_id
+        found = self.sizes.get(key)
+        if found is not None and found[0] == facts:
+            return found[1]
+        result = evaluate()
+        self.sizes[key] = facts, result
+        return result
+
+    def judge_allergy(
+        self, record: ProductRecord, pet: PetRead | None, extra: list[str],
+        get_aliases: Callable[[], dict[str, str]],
+    ) -> AllergyResult:
+        aliases = get_aliases() if record.detail.category in EDIBLE and extra else {}
+        facts = (record, pet, aliases)
+        key = (record.detail.product_id, tuple(extra))
+        found = self.allergies.get(key)
+        if found is not None and found[0] == facts:
+            return found[1]
+        result = judge_shopping_allergy(record, pet, extra, lambda: aliases)
+        self.allergies[key] = facts, result
+        return result
+
+
 def build_shopping_ports(
     db: Session, *, previous_chest_cm: float | None = None,
     read_purchase: Callable[[ProductRecord], PurchaseResult] | None = None,
+    judgments: ShoppingJudgmentCache | None = None,
 ) -> DomainPorts:
     """일반 대화는 품목별 재추천 정책을 주입한다. 품절 대체는 기존 판정을 유지한다."""
     aliases: dict[str, str] | None = None
@@ -379,11 +421,14 @@ def build_shopping_ports(
             aliases = load_alias_map(db)
         return aliases
 
-    return DomainPorts(
-        judge_size=lambda record, pet: judge_size_via_service(
+    def judge_size(record: ProductRecord, pet: PetRead | None) -> SizeResult:
+        return judge_size_via_service(
             record, pet, check_purchase_option=True, check_boundary_option=True,
             previous_chest_cm=previous_chest_cm,
-        ),
+        )
+
+    ports = DomainPorts(
+        judge_size=judge_size,
         judge_allergy=lambda record, pet, extra: judge_shopping_allergy(
             record, pet, extra, get_aliases,
         ),
@@ -391,6 +436,18 @@ def build_shopping_ports(
         read_purchase=read_purchase or (lambda record: PurchaseResult(
             is_purchased=False, is_consumable=record.detail.category in CONSUMABLE_CATEGORIES,
         )),
+    )
+    if judgments is None:
+        return ports
+
+    return replace(
+        ports,
+        judge_size=lambda record, pet: judgments.judge_size(
+            record, pet, previous_chest_cm, lambda: judge_size(record, pet),
+        ),
+        judge_allergy=lambda record, pet, extra: judgments.judge_allergy(
+            record, pet, extra, get_aliases,
+        ),
     )
 
 
