@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Card, ErrorText } from "@/components/Card";
-import { oddCells, partName, partsOf, toSizeTable, type Basis, type Chest } from "../../productForm";
+import { oddCells, partName, partsOf, showChestAs, toSizeTable, type Basis, type Chest } from "../../productForm";
 import { approveSizes } from "../../productsApi";
 import type { SizeReview } from "../../productTypes";
 import { plainButton, primaryButton } from "../place/fields";
@@ -17,10 +17,15 @@ export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () 
   const isSaved = review.status === "saved";
   const [rows, setRows] = useState(review.rows);
   const [basis, setBasis] = useState<Basis>(review.measureType ?? (isSaved ? "unknown" : null));
-  const [chest, setChest] = useState<Chest>("girth"); // 저장된 값은 언제나 둘레다
+  const [chest, setChest] = useState<Chest>("girth"); // 저장된 값과 AI가 읽은 값은 언제나 둘레다
   const parts = partsOf(isShoes, chest);
   const { isSaving, error, setError, save } = useSave();
   const odd = oddCells(rows);
+
+  function changeChest(next: Chest) {
+    setRows(showChestAs(next, rows, review.rows));
+    setChest(next);
+  }
 
   function submit() {
     const result = toSizeTable(rows, basis, isShoes, chest);
@@ -33,7 +38,7 @@ export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () 
 
   return (
     <Card title="사이즈표 (cm)">
-      {!isShoes && <ChestChips value={chest} onChange={setChest} />}
+      {!isShoes && <ChestChips value={chest} onChange={changeChest} />}
       <table className="w-full table-fixed text-sm">
         <thead>
           <tr className="text-left text-xs text-(--sub)">

@@ -52,12 +52,24 @@ export function toKeywords(text: string): string[] {
   return [...new Set(text.split(",").map((word) => word.trim()).filter(Boolean))];
 }
 
-/** 펼쳐 놓고 잰 단면을 둘레로 바꾼다. "16~18" → "32~36". 숫자로 읽지 못하면 null */
-export function toGirth(flat: string): string | null {
-  if (!flat.trim()) return "";
-  const match = /^(\d+(?:\.\d+)?)(?:cm)?(?:[~-](\d+(?:\.\d+)?)(?:cm)?)?$/i.exec(flat.replace(/\s/g, ""));
+/** 치수에 times를 곱한다. 숫자로 읽지 못하면 null */
+function multiply(text: string, times: number): string | null {
+  if (!text.trim()) return "";
+  const match = /^(\d+(?:\.\d+)?)(?:cm)?(?:[~-](\d+(?:\.\d+)?)(?:cm)?)?$/i.exec(text.replace(/\s/g, ""));
   if (!match) return null;
-  return match.slice(1).filter(Boolean).map((size) => Number((Number(size) * 2).toFixed(2))).join("~");
+  return match.slice(1).filter(Boolean).map((size) => Number((Number(size) * times).toFixed(3))).join("~");
+}
+
+/** 펼쳐 놓고 잰 단면을 둘레로 바꾼다. "16~18" → "32~36". 숫자로 읽지 못하면 null */
+export const toGirth = (flat: string) => multiply(flat, 2);
+
+/** 불러온 가슴둘레를 고른 방법에 맞춰 보여 준다(34 ↔ 17). 판매자가 새로 적은 숫자는 그대로 둔다. */
+export function showChestAs(chest: Chest, rows: SizeRow[], loaded: SizeRow[]): SizeRow[] {
+  return rows.map((row, index) => {
+    const girth = loaded[index].chest;
+    const flat = multiply(girth, 0.5) ?? girth;
+    return row.chest === girth || row.chest === flat ? { ...row, chest: chest === "flat" ? flat : girth } : row;
+  });
 }
 
 /** 적다 만 사이즈의 빈 칸. 예: "S 등길이". 목둘레는 안 적어도 된다. */

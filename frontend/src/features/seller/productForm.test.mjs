@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { EMPTY_PRODUCT, emptyRow, missingCells, oddCells, toGirth, toProductInput } = await import("./productForm.ts");
+const { EMPTY_PRODUCT, emptyRow, missingCells, oddCells, showChestAs, toGirth, toProductInput, toSizeTable } = await import("./productForm.ts");
 
 const rows = [
   { ...emptyRow("S"), stock: "10" },
@@ -57,6 +57,21 @@ test("단면은 저장할 때 한 번만 2배로 바꾼다", () => {
   assert.deepEqual([chestOf("flat"), chestOf("girth"), typed[0].chest], ["32", "16", "16"]);
   assert.match(make({ rows: typed, basis: "body", chest: "flat" }).error, /가슴둘레로/);
   assert.match(make({ rows: [{ ...rows[0], chest: "약 16" }], basis: "garment", chest: "flat" }).error, /S 가슴 단면/);
+});
+
+test("불러온 둘레는 단면을 골라도 2배로 저장하지 않는다", () => {
+  const loaded = [["S", "34"], ["M", "40"], ["L", "45.25~47"], ["XL", ""]].map(([label, chest]) => ({ ...emptyRow(label), chest }));
+  const chests = (list) => list.map((row) => row.chest);
+  const saved = (list, chest) => toSizeTable(list, "garment", false, chest).table.rows.map((row) => row.chest);
+  const flat = showChestAs("flat", loaded, loaded);
+  assert.deepEqual(chests(flat), ["17", "20", "22.625~23.5", ""]);
+  assert.deepEqual(saved(flat, "flat"), chests(loaded));
+  const fixed = flat.map((row) => (row.label === "M" ? { ...row, chest: "21" } : row));
+  assert.deepEqual(saved(fixed, "flat"), ["34", "42", "45.25~47", ""]);
+  assert.deepEqual(chests(showChestAs("girth", flat, loaded)), chests(loaded));
+  assert.deepEqual(chests(showChestAs("girth", showChestAs("none", flat, loaded), loaded)), chests(loaded));
+  // 둘레 칸에 단면을 먼저 적고 나중에 "단면"을 골라도 적은 숫자는 그대로다
+  assert.equal(showChestAs("flat", [{ ...loaded[0], chest: "18" }], loaded)[0].chest, "18");
 });
 
 test("판초는 가슴 없이 보내고, 적다 만 칸은 알려만 준다", () => {

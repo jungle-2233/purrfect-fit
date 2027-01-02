@@ -14,6 +14,7 @@ export function SizeReviewPage({ productId }: { productId: string }) {
   const [review, setReview] = useState<SizeReview>();
   const [error, setError] = useState<string>();
   const [reloadKey, setReloadKey] = useState(0);
+  const [loadCount, setLoadCount] = useState(0);
   const [isTyping, setIsTyping] = useState(false);
   const [isJustSaved, setIsJustSaved] = useState(false);
 
@@ -23,6 +24,7 @@ export function SizeReviewPage({ productId }: { productId: string }) {
       .then((next) => {
         if (!active) return;
         setReview(next);
+        setLoadCount((prev) => prev + 1);
         setError(undefined);
       })
       .catch((reason: unknown) => {
@@ -56,8 +58,8 @@ export function SizeReviewPage({ productId }: { productId: string }) {
           ) : (
             <div className="grid items-start gap-5 lg:grid-cols-2">
               <PhotoViewer photos={review.photos} />
-              {/* 다시 불러오면 새 값으로 시작한다 */}
-              <SizeForm key={`${review.status}-${reloadKey}`} review={review} onSaved={() => { setIsJustSaved(true); reload(); }} />
+              {/* 새 값을 받은 뒤에 새로 시작한다. 받기 전에 바꾸면 옛값이 남는다 */}
+              <SizeForm key={loadCount} review={review} onSaved={() => { setIsJustSaved(true); reload(); }} />
             </div>
           )}
         </>
