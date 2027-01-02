@@ -1,11 +1,12 @@
 """정기 비교와 실제 반영 직전에 같은 중단 기준을 사용한다."""
 
 import json
-import os
 from datetime import timedelta
 from http.client import HTTPException, HTTPSConnection
 from urllib.parse import urlsplit
 
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 
 from app.place_sync.models import PlaceSyncLog
@@ -42,13 +43,18 @@ def stop_reason(report: dict) -> str | None:
     return None
 
 
+class AlertSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    discord_webhook_data_alert: SecretStr = SecretStr("")
+
+
 def notify(reason: str) -> None:
     """고정된 사유와 집계만 전달하고 웹훅 주소와 예외 본문은 출력하지 않는다."""
-    url = os.getenv("PLACE_SYNC_DISCORD_WEBHOOK_URL")
-    if not url:
-        print("공공데이터 개발 알림 미설정", flush=True)
-        return
     try:
+        url = AlertSettings().discord_webhook_data_alert.get_secret_value().strip()
+        if not url:
+            print("공공데이터 개발 알림 미설정", flush=True)
+            return
         target = urlsplit(url)
         if (
             target.scheme != "https"

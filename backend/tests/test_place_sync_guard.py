@@ -15,7 +15,7 @@ from app.places.models import Place
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    monkeypatch.delenv("PLACE_SYNC_DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.setenv("DISCORD_WEBHOOK_DATA_ALERT", "")
 
 
 @pytest.fixture
@@ -142,9 +142,7 @@ def test_discord_redacts_failure(monkeypatch, capsys):
     from unittest.mock import Mock
 
     connection = Mock()
-    monkeypatch.setenv(
-        "PLACE_SYNC_DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123/secret"
-    )
+    monkeypatch.setenv("DISCORD_WEBHOOK_DATA_ALERT", "https://discord.com/api/webhooks/123/secret")
     monkeypatch.setattr(policy, "HTTPSConnection", lambda *a, **kw: connection)
     connection.getresponse.return_value.status = 204
     policy.notify("수집 실패")

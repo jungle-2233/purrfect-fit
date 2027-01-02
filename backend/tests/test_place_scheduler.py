@@ -15,7 +15,7 @@ from app.seller.models import SellerStore
 
 @pytest.fixture
 def feed(monkeypatch):
-    monkeypatch.delenv("PLACE_SYNC_DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.setenv("DISCORD_WEBHOOK_DATA_ALERT", "")
     records = {}
     for kind in collect.SERVICES:
         monkeypatch.setenv(f"DATA_GO_KR_{kind.upper()}_KEY", "test-only")
