@@ -89,28 +89,30 @@ def evaluate_shopping_turn(
     orders = (lookup.related(db, user_id, scope, ids) if need_history
               else lookup.for_candidates(db, user_id, ids))
 
-    def with_history(result: RecommendationResultView) -> RecommendationResultView:
+    def with_history(
+        result: RecommendationResultView, discovered: list[ProductRecord],
+    ) -> RecommendationResultView:
+        # 구매 이력 안내는 이번 구매 조건으로 좁히기 전의 상품을 기준으로 한다.
         if need_history:
-            result._purchase_history = purchase_guidance(db, orders, scope, products, pet)
+            result._purchase_history = purchase_guidance(db, orders, scope, discovered, pet)
         return result
 
-    products = []
     if not matching_ids:
         return with_history(RecommendationResultView(
             pet_id=pet_id,
             blocked_by_reason="검색어와 조건을 함께 만족하는 상품을 찾지 못했어요.",
-        ))
+        ), [])
 
     if check_deadline:
         check_deadline()
-    products = load_visible_products(db, product_ids=matching_ids)
+    discovered = load_visible_products(db, product_ids=matching_ids)
     requirements = evaluate_requirements(
-        products, scope, load_aliases=lambda: load_alias_map(db), check_deadline=check_deadline,
+        discovered, scope, load_aliases=lambda: load_alias_map(db), check_deadline=check_deadline,
     )
     if requirements.blocked_by_reason:
         return with_history(RecommendationResultView(
             pet_id=pet_id, blocked_by_reason=requirements.blocked_by_reason,
-        ))
+        ), discovered)
 
     repeats = RepurchasePolicy(
         frozenset(o.product_id for o in orders or ()), scope.purchase, selected_ids, orders is None,
@@ -123,7 +125,7 @@ def evaluate_shopping_turn(
         check_deadline=check_deadline,
     )
     candidates.apply_search_order(result, scope)
-    return with_history(result)
+    return with_history(result, discovered)
 
 
 def _evaluate_pet_suitability(

@@ -9,7 +9,6 @@ from app.recommendations.policies.purchases import (
 )
 from app.recommendations.policies.recommendation_selection.candidates import (
     PeerReviewRanking,
-    recommendation_candidates,
     update_candidates,
 )
 from app.recommendations.policies.recommendation_selection.checks import (
@@ -117,10 +116,12 @@ def apply_search_result(
         search.clear_candidates()
 
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
-    update_candidates(search.candidates, result, peer_review_ranking=answer.peer_review_ranking)
     update_candidates(search.table_candidates, result, for_table=True)
     if hold_recommendation(result._purchase_history):
         search.candidates.clear()
+    else:
+        update_candidates(search.candidates, result, visible=answer.visible_recommendations)
+
     waiting = prepare_item_checks(turn, answer, result)
     if search.state.scope and scope.excluded_ingredients:
         search.state.scope.excluded_ingredients = search.state.retained_ingredients()
@@ -156,6 +157,5 @@ def prepare_search_result(
         if reason:
             result.blocked_by_reason = " ".join(filter(None, [result.blocked_by_reason, reason]))
     answer = TurnDraft("", labels, result, peer_review_ranking=peer_review_ranking)
-    visible = recommendation_candidates(result, peer_review_ranking=peer_review_ranking)
-    visible.extend(visible_checks[:MAX_VISIBLE_CHECKS])
+    visible = [*answer.visible_recommendations, *visible_checks[:MAX_VISIBLE_CHECKS]]
     return answer, visible

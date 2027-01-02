@@ -86,6 +86,13 @@ class UserRequirements(BaseModel):
             condition in self.conditions for condition in repeated.conditions
         )
 
+    def restores_replaced_term(self, keywords: str) -> bool:
+        terms = set(keywords.split())
+        return any(
+            item.kind == "search_term" and item.negated and item.value in terms
+            for item in self.conditions
+        )
+
 
 class SearchRequest(UserRequirements):
     target: str | None = Field(
@@ -109,11 +116,19 @@ class SearchRequest(UserRequirements):
     )
 
     def requirements(self) -> UserRequirements:
-        # 같은 턴의 재조회에서는 설명 문구가 달라도 실제 조건만 비교한다.
+        # 품목 키와 이번 탐색 표현은 제외하고, 설명 문구가 달라도 같은 조건으로 비교한다.
         return UserRequirements(**self.model_dump(
-            exclude={"target": True, "keywords": True, "query": True, "preferred_category": True,
-                     "tags": True, "conditions": {"__all__": {"label"}}},
+            include=set(UserRequirements.model_fields),
+            exclude={"conditions": {"__all__": {"label"}}},
         ))
+
+    def validate_retry(self, confirmed: UserRequirements) -> None:
+        if not confirmed.allows_retry(self.requirements()):
+            raise SearchArgumentError(
+                "이번 턴의 사용자 조건은 이미 확정됐어요. 탐색 인자만 보내세요."
+            )
+        if self.keywords and confirmed.restores_replaced_term(self.keywords):
+            raise SearchArgumentError("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
 
 
 class SearchScope(BaseModel):

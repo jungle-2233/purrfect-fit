@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
@@ -9,7 +10,10 @@ from app.pet_changes.agent.application import CHEST_QUESTION as _CHEST_QUESTION
 from app.pet_changes.agent.application import AllergyCorrection
 from app.pet_changes.schemas import ChangeKind, Measurement
 from app.recommendations.basket import WearEvidence
-from app.recommendations.policies.recommendation_selection.candidates import PeerReviewRanking
+from app.recommendations.policies.recommendation_selection.candidates import (
+    PeerReviewRanking,
+    recommendation_candidates,
+)
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -41,6 +45,15 @@ class TurnDraft:
     initial_measurement_ids: set[UUID] = field(default_factory=set)
     stock_cards: list[StockAlternative] | None = None
     measurement_question_text: str = _CHEST_QUESTION
+
+    @cached_property
+    def visible_recommendations(self) -> tuple[EvaluatedProductView, ...]:
+        """이번 조회의 공개 순서를 고정한다. 재검색은 새 TurnDraft에서 다시 정한다."""
+        if self.result is None:
+            return ()
+        return tuple(recommendation_candidates(
+            self.result, peer_review_ranking=self.peer_review_ranking,
+        ))
 
     def remeasurement_target(self, preferred: Measurement | None = None) -> Measurement | None:
         """검색에서 확인한 치수 중 모델이 요청한 값 또는 첫 후보의 우선 치수를 고른다."""

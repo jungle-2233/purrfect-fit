@@ -28,6 +28,7 @@ from app.pets.schemas import Allergy, PetRead, Preferences
 from app.product_models.models import ProductModel
 from app.products.aliases import sync_aliases
 from app.products.models import (
+    IngredientAlias,
     Product,
     ProductIngredient,
     ProductOption,
@@ -3818,6 +3819,68 @@ def first_screen_pet(client, db):
     db.add(PetAllergy(pet_id=pet.id, ingredient_code="chicken", raw_name="닭"))
     db.commit()
     return pet
+
+
+def test_snack_requirements_survive_retry_and_another_items_budget_change(
+    db, first_screen_pet, monkeypatch,
+):
+    pet = first_screen_pet
+    db.merge(IngredientAlias(alias="연어", ingredient_code="salmon"))
+    salmon = ("연어", "salmon")
+    tags = ["training_treat"]
+    safe = _add_product(db, "훈련 큐브", "snack", tags=tags, ingredient=salmon)
+    mixed = _add_product(db, "혼합 큐브", "snack", tags=tags, ingredient=salmon)
+    db.add(ProductIngredient(product_id=mixed, raw_name="닭", ingredient_code="chicken"))
+    _add_product(db, "일반 큐브", "snack", ingredient=salmon)
+    _add_product(db, "소 큐브", "snack", tags=tags, ingredient=("소", "beef"))
+    harness = _add_product(db, "하네스", "outdoor")
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+
+    context = agent.TurnContext(
+        pet.user_id, pet.id, pet.name, "", set(), {"snack": "간식", "outdoor": "산책·외출"},
+    )
+    turn = agent.ShoppingTurn(context, SearchState(), float("inf"))
+
+    def search(turn, **args):
+        return asyncio.run(agent.tools.search_products(
+            SimpleNamespace(deps=turn), SearchRequest(**args),
+        ))
+
+    snack = search(turn, target="new", category="snack", query="육포", conditions=[
+        {"kind": "ingredient", "value": "연어", "priority": "required", "negated": False},
+        {"kind": "ingredient", "value": "닭", "priority": "required", "negated": True,
+         "independent_of_allergy": True},
+        {"kind": "product_tag", "value": "training_treat", "priority": "required",
+         "negated": False},
+    ])
+    assert not snack["available_ids"]
+    retried = search(turn, target=snack["item_key"], query="큐브")
+    assert retried["available_ids"] == [str(safe)]
+    assert [card["product_id"] for card in retried["excluded"]] == [str(mixed)]
+
+    search(turn, target="new", category="outdoor", keywords="하네스")
+    table = agent.ShoppingTable()
+    output = agent.ShoppingAnswer(action="results", product_ids=[safe])
+    agent.finish_shopping_reply(turn, output, table)
+    snack_key, gear_key = table.searches
+    table.selected[snack_key] = [safe]
+    saved = table.model_copy(deep=True)
+
+    turn = agent.ShoppingTurn(context, turn.state, float("inf"), saved_scopes=table.searches)
+    gear = search(turn, target=gear_key, conditions=[
+        {"kind": "budget", "value": "10000", "priority": "required", "negated": False},
+    ])
+    assert gear["available_ids"] == [str(harness)]
+    output = agent.ShoppingAnswer(action="results", product_ids=[harness])
+    agent.finish_shopping_reply(turn, output, table)
+    assert table.searches[gear_key].budget == 10000
+    assert not table.searches[gear_key].required_ingredients
+    assert table.searches[snack_key] == saved.searches[snack_key]
+    assert table.searches[snack_key].required_ingredients == ["연어"]
+    assert table.searches[snack_key].excluded_ingredients == ["닭"]
+    assert table.searches[snack_key].traits == {"training_treat": True}
+    assert table.candidates == saved.candidates
+    assert table.selected == {snack_key: [safe]}
 
 
 def test_shopping_requirements_apply_checks_in_order_without_mutating_input():

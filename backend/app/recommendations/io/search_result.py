@@ -5,10 +5,7 @@ from uuid import UUID
 from app.codes.product_tags import PRODUCT_TAGS
 from app.recommendations.io.product_evidence import _product_facts
 from app.recommendations.policies.purchases import hold_recommendation, should_ask_reuse
-from app.recommendations.policies.recommendation_selection.candidates import (
-    MAX_VISIBLE_EXCLUSIONS,
-    recommendation_candidates,
-)
+from app.recommendations.policies.recommendation_selection.candidates import MAX_VISIBLE_EXCLUSIONS
 from app.recommendations.policies.recommendation_selection.checks import (
     _visible_checks,
 )
@@ -115,7 +112,7 @@ def _send_table_preview(turn: ShoppingTurn, rows: list[ShoppingRow]) -> None:
 
 
 def _catalog_progress(
-    scope: SearchScope, categories: dict[str, str], candidates: list[EvaluatedProductView],
+    scope: SearchScope, categories: dict[str, str], candidates: tuple[EvaluatedProductView, ...],
 ) -> list[TurnProgress]:
     # 탐색어는 대안이 섞일 수 있어 실제 상품명·태그와 일치하는 대상만 표시한다.
     terms = (scope.query or scope.exploration_query).split()
@@ -140,7 +137,7 @@ def publish_search(
     if result is None:
         raise ValueError("상품 판정 결과가 누락됐습니다.")
     ranking = answer.peer_review_ranking
-    candidates = recommendation_candidates(result, peer_review_ranking=ranking)
+    candidates = answer.visible_recommendations
 
     def facts(item):
         data = _product_facts(item)

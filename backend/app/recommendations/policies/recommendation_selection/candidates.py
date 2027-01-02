@@ -73,7 +73,7 @@ def recommendation_candidates(
 
 def update_candidates(
     allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView, *,
-    for_table: bool = False, peer_review_ranking: PeerReviewRanking | None = None,
+    for_table: bool = False, visible: tuple[EvaluatedProductView, ...] | None = None,
 ) -> None:
     """재판정은 두 목록에 함께 반영하고, 모델의 선택 범위만 공개한 상품으로 한정한다."""
     for item in result.needs_check + result.excluded:
@@ -85,7 +85,8 @@ def update_candidates(
     for item in result.recommended:
         if item.product_id in allowed:
             allowed[item.product_id] = item
-    visible = recommendation_candidates(result, peer_review_ranking=peer_review_ranking)
+    if visible is None:
+        visible = tuple(recommendation_candidates(result))
     allowed.update((item.product_id, item) for item in visible)
 
 

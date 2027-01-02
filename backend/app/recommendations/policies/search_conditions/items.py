@@ -5,11 +5,13 @@ from pydantic_ai import ModelRetry, RunContext, ToolCallPart
 from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.policies.search_conditions.scope import (
     NEW_ITEM_TARGET,
+    RequestedCondition,
     SearchArgumentError,
     SearchRequest,
     SearchScope,
     SearchState,
     exploration_scope,
+    prepare_search,
 )
 from app.recommendations.turn_state import ItemSearch, ShoppingTurn, TurnDraft
 from app.snack_verdicts.service import EDIBLE
@@ -91,14 +93,22 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
         search = turn.items[target]
     elif turn.items:
         raise ModelRetry("재조회할 품목의 item_key를 target에 넣으세요.")
-    confirmed = search.requirements
-    if confirmed and not confirmed.allows_retry(request.requirements()):
-        raise ModelRetry("이번 턴의 사용자 조건은 이미 확정됐어요. 탐색 인자만 보내세요.")
-    if confirmed and request.keywords:
-        terms = set(request.keywords.split())
-        if any(item.kind == "search_term" and item.negated and item.value in terms
-               for item in confirmed.conditions):
-            raise ModelRetry("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
+
+    if search.requirements:
+        try:
+            request.validate_retry(search.requirements)
+        except SearchArgumentError as error:
+            raise ModelRetry(str(error)) from error
+
+
+def _start_item_search(turn: ShoppingTurn, key: str | None = None) -> ItemSearch:
+    """공유 제한과 대기 조건은 이어받되 품목별 조건은 지정한 행에서만 가져온다."""
+    saved = turn.saved_scopes.get(key) if key is not None else None
+    state = SearchState(
+        scope=saved, ingredient_limits=_shared_limits(turn),
+        pending_conditions=turn.previous.pending_conditions,
+    )
+    return ItemSearch(state, saved_key=key if saved is not None else None)
 
 
 def _untargeted_search(turn: ShoppingTurn, request: SearchRequest) -> ItemSearch:
@@ -118,9 +128,7 @@ def _untargeted_search(turn: ShoppingTurn, request: SearchRequest) -> ItemSearch
                 c.kind == "product_tag" and not c.negated for c in request.conditions
             )):
         raise SearchArgumentError("조건을 변경할 품목의 키를 target에 넣으세요.")
-    return ItemSearch(SearchState(
-        ingredient_limits=_shared_limits(turn), pending_conditions=turn.previous.pending_conditions,
-    ))
+    return _start_item_search(turn)
 
 
 def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | None, ItemSearch]:
@@ -129,21 +137,70 @@ def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | Non
         return None, _untargeted_search(turn, request)
     if key == NEW_ITEM_TARGET:
         key = f"item:{len(turn.items) + 1}"
-    search = turn.items.get(key)
-    if search is None:
-        search = ItemSearch(SearchState(
-            scope=turn.saved_scopes.get(key), ingredient_limits=_shared_limits(turn),
-            pending_conditions=turn.previous.pending_conditions,
-        ), saved_key=key if key in turn.saved_scopes else None)
-    return key, search
+    return key, turn.items.get(key) or _start_item_search(turn, key)
+
+
+def history_scope(
+    turn: ShoppingTurn, previous: SearchState, request: SearchRequest,
+) -> SearchScope | dict:
+    """명시한 과거 품목에는 직전 쇼핑의 검색어·예산을 합치지 않는다."""
+    if request.keywords or request.query or request.category:
+        previous = SearchState()
+    state = prepare_search(turn.context, request, previous)
+    if state.unresolved_constraint or not state.scope:
+        return {"error": state.unresolved_constraint or "주문한 품목을 알려 주세요."}
+    return exploration_scope(state.scope, request, turn.context.categories)
 
 
 def retry_scope(
-    turn: ShoppingTurn, scope: SearchScope, request: SearchRequest,
-) -> SearchScope:
+    turn: ShoppingTurn, search: ItemSearch, request: SearchRequest,
+) -> SearchScope | dict | None:
+    """확정 전이면 첫 검색으로 넘긴다. 차단된 검색은 탐색어만 바꿔 재개할 수 없다."""
+    scope = search.state.scope
+    if not search.answer or not (scope or search.state.unresolved_constraint):
+        return None
+    if not search.answer.result or not scope:
+        return {"error": search.answer.reply}
+
     if request.keywords is not None:
         terms = " ".join(dict.fromkeys(request.keywords.split()))
         if not terms:
             raise SearchArgumentError("재검색할 상품 종류·브랜드를 지정하세요.")
         scope = scope.model_copy(update={"query": terms})
     return exploration_scope(scope, request, turn.context.categories)
+
+
+def prepare_item_scope(
+    turn: ShoppingTurn, search: ItemSearch, request: SearchRequest,
+    conditions: list[RequestedCondition],
+) -> tuple[SearchState, SearchScope | None]:
+    """저장할 조건과 이번 탐색 범위를 분리하고 인자 오류는 상태 반영 전에 거절한다."""
+    state = prepare_search(
+        turn.context, request.model_copy(update={"conditions": conditions}), search.state,
+        candidate_categories=turn.saved_categories.get(search.saved_key),
+    )
+    if state.unresolved_constraint or not state.scope:
+        return state, None
+    return state, exploration_scope(state.scope, request, turn.context.categories)
+
+
+def apply_verified_scope(
+    turn: ShoppingTurn, search: ItemSearch, request: SearchRequest,
+    state: SearchState, plan: SearchScope | None,
+) -> SearchScope | dict:
+    """대기·차단 상태는 남기되 실제 조회 가능한 요청만 재검색 기준으로 확정한다."""
+    search.state = state
+    if state.unresolved_constraint:
+        search.answer = TurnDraft(state.unresolved_constraint)
+        return {"error": search.answer.reply}
+    if not state.scope or not plan:
+        search.answer = TurnDraft("어떤 상품을 찾으시나요?")
+        return {"searched": False, "missing": "search_target"}
+
+    # 원료 검증에서 이전 포함 조건이 해제됐을 수 있다.
+    plan.required_ingredients = state.scope.required_ingredients.copy()
+    search.requirements = request.requirements()
+    if not turn.stock and search is not turn.search and search.saved_key is None:
+        # 독립 품목은 0건이어도 다음 발화에서 같은 행을 찾을 수 있어야 한다.
+        state.scope.item_label = state.scope.query or plan.exploration_query or None
+    return plan

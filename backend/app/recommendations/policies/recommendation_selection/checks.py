@@ -9,7 +9,6 @@ from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.recommendation_selection.candidates import (
     InvalidProductSelection,
-    recommendation_candidates,
     resolve_item_recommendations,
     resolve_recommendations,
 )
@@ -208,6 +207,4 @@ def uses_table_picks(turn: ShoppingTurn, output: ShoppingAnswer) -> bool:
 def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:
     if not turn.answer or not turn.answer.result:
         return []
-    result = turn.answer.result
-    visible = recommendation_candidates(result, peer_review_ranking=turn.answer.peer_review_ranking)
-    return visible + _visible_checks(result)
+    return [*turn.answer.visible_recommendations, *_visible_checks(turn.answer.result)]
