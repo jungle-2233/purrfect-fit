@@ -125,9 +125,9 @@ UUID `id`와 `created_at`, `updated_at`이 있다. "비움"은 null을 허용한
 | `POST /api/seller/reservations/{id}/record/polish` | 가게 | 메모(`memo`)만 받아 다듬은 글을 돌려준다. 저장하지 않는다 |
 | `GET /api/seller/reservations/{id}/record` | 가게 | 보낸 기록 보기 |
 | `GET /api/reservations/{id}/record` | 보호자 | 기록 보기 |
-| `DELETE /api/reservations/{id}/record` | 보호자 | 기록과 사진 지우기 |
+| `DELETE /api/reservations/{id}/record?recordId=` | 보호자 | 화면에서 본 기록과 사진 지우기. 그사이 가게가 다시 보냈으면 409다 |
 
-- 내 가게나 내 예약이 아니면 404, 아직 완료하지 않았거나 3일이 지났거나 이미 기록이 있으면 409다.
+- 내 가게나 내 예약이 아니면 404, 아직 완료하지 않았거나 3일이 지났거나 이미 기록이 있으면 409다. 미용과 숙박이 아닌 예약도 409다.
 - 기록이 없을 때의 `GET`은 오류가 아니다. 보호자에게는 `null`을 주고, 가게에는 `record`(없으면 `null`)와 지금 쓸 수 있는지(`canWrite`)를 준다.
 - 보호자의 `GET`에는 문의할 수 있게 가게 전화(`placePhone`)도 준다.
 - 전송이 끊겨 다시 보냈다가 409를 받으면, 화면이 저장된 기록이 있는지 보고 보낸 것으로 끝낸다.
@@ -139,7 +139,7 @@ UUID `id`와 `created_at`, `updated_at`이 있다. "비움"은 null을 허용한
 ## 사진 보관과 삭제
 
 - 강아지 사진처럼 **비공개**다. 그 예약의 보호자와 가게에만 15분 동안 열리는 주소를 준다.
-- 저장하기 전에 커뮤니티의 `clean_photo()`로 찍은 장소와 기기 정보를 지우고 크기를 줄인다. 한 장에 15MB까지 받는다.
+- 저장하기 전에 공통 `core/images.py`의 `clean_photo()`로 찍은 장소와 기기 정보를 지우고 크기를 줄인다. 한 장에 15MB까지 받는다.
 - `core/storage.py`로만 저장하고 지운다. 저장 폴더는 `visits/<예약 번호>`다. 지금 코드는 첫 폴더 이름에 영어 소문자만 받아 `visit-records`로 하면 개발용 컴퓨터에서 사진이 열리지 않는다.
 - DB 저장에 실패하면 방금 올린 사진도 지운다.
 
