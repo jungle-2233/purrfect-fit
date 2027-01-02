@@ -1,8 +1,15 @@
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
-from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
+from app.auth.dependencies import (
+    CurrentUserStrict,
+    ensure_allowed_origin,
+    get_current_claims,
+    get_current_user_strict,
+)
+from app.auth.security import AccessTokenClaims
 from app.core.db import DbSession
 from app.seller import product_sizes, products_service
 from app.seller.product_photos import PRODUCT_BODY, ProductUpload
@@ -12,16 +19,20 @@ from app.seller.product_schemas import (
     SizeReview,
     SizeTableInput,
 )
-from app.users.service import CurrentUserId
 
 products_router = APIRouter(prefix="/products", dependencies=[Depends(ensure_allowed_origin)])
 
 
-# 사진을 받는 동안 DB 자리를 잡지 않게, 로그인은 토큰만 보고 db는 form 뒤에 적는다
+# 사진을 받는 동안 DB 자리를 잡지 않게, 토큰만 먼저 보고 세션은 사진을 다 받은 뒤 확인한다
 @products_router.post("", status_code=201, openapi_extra=PRODUCT_BODY)
-def create_product(user_id: CurrentUserId, form: ProductUpload, db: DbSession) -> ProductCreated:
+def create_product(
+    claims: Annotated[AccessTokenClaims, Depends(get_current_claims)],
+    form: ProductUpload,
+    db: DbSession,
+) -> ProductCreated:
     """상품과 사진, 직접 적은 사이즈를 한 번에 저장한다."""
-    return products_service.create_product(db, user_id, form)
+    user = get_current_user_strict(db, claims)
+    return products_service.create_product(db, user.user_id, form)
 
 
 @products_router.put("/{product_id}/sale-status", status_code=204)

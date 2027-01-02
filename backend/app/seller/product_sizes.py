@@ -56,6 +56,8 @@ def size_statuses(
     """옷마다 사이즈가 어디까지 됐는지와 그 까닭. 옷이 아닌 상품은 넣지 않는다."""
     clothes = [product for product in products if product.category == CLOTHES]
     ids = [product.id for product in clothes]
+    if not ids:
+        return {}
     saved = set(db.scalars(select(ProductSize.product_id).where(ProductSize.product_id.in_(ids))))
     pending = {
         row.product_id: row.evidence_summary
@@ -193,13 +195,14 @@ def add_sizes(
         for part in FOOT_PARTS:
             low, high = _cell(row, part, table.measure_type)
             if high is not None:
+                # 하한이 없으면 "이하 모두"라는 뜻이 되므로, 숫자가 하나면 양쪽에 같은 값을 넣는다
                 db.add(
                     ProductSizeFitCondition(
                         size_id=size.id,
                         condition_code=f"{part}_cm",
-                        min_value=None if low is None else Decimal(str(low)),
+                        min_value=Decimal(str(high if low is None else low)),
                         max_value=Decimal(str(high)),
-                        min_inclusive=None if low is None else True,
+                        min_inclusive=True,
                         max_inclusive=True,
                     )
                 )
@@ -333,7 +336,7 @@ def _read(
 def _show(low: float | None, high: float | None) -> str:
     if high is None:
         return ""
-    return f"{high:g}" if low is None else f"{low:g}~{high:g}"
+    return f"{high:g}" if low is None or low == high else f"{low:g}~{high:g}"
 
 
 def _as_text(table: SizeTableInput) -> str:

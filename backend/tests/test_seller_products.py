@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from io import BytesIO
 from uuid import UUID, uuid4
 
@@ -19,6 +20,7 @@ from app.products.models import (
 from app.products.size_table import SizeRow, SizeTable, table_text
 from app.seller import product_sizes
 from app.seller.models import SellerAiInspection, SellerProductConfig, SellerStore
+from app.users.models import AuthSession
 from tests.test_consults import add, login, new_user
 
 
@@ -281,6 +283,15 @@ def test_sizes_of_existing_color_options(db, shop):
     assert len(set(db.scalars(linked))) == 2
 
 
+def test_logged_out_session_cannot_register(db, shop, uploads):
+    """로그아웃하면 아직 만료되지 않은 토큰으로도 등록할 수 없다."""
+    for session in db.scalars(select(AuthSession)):
+        session.revoked_at = func.now()
+    db.flush()
+    assert send(shop).status_code == 401
+    assert not [path for path in uploads.rglob("*") if path.is_file()]
+
+
 def test_shoes_keep_foot_sizes(client, db, shop):
     """신발은 발길이와 발볼을 받고, 사이즈 판정은 보호자가 직접 재는 안내로 남는다."""
     product_id = created(shop, isShoes=True)
@@ -298,12 +309,15 @@ def test_shoes_keep_foot_sizes(client, db, shop):
         ("4.5", "3~3.5"), ("", "4"),
     ]  # fmt: skip
     sizes = sizes_of(db, product_id)
-    width = db.scalar(
-        select(ProductSizeFitCondition).where(
-            ProductSizeFitCondition.size_id == sizes["S"].id,
-            ProductSizeFitCondition.condition_code == "foot_width_cm",
+    feet = {
+        row.condition_code: (row.min_value, row.max_value, row.min_inclusive, row.max_inclusive)
+        for row in db.scalars(
+            select(ProductSizeFitCondition).where(ProductSizeFitCondition.size_id == sizes["S"].id)
         )
-    )
-    assert (float(width.min_value), float(width.max_value)) == (3, 3.5)
+    }
+    assert feet == {
+        "foot_length_cm": (Decimal("4.5"), Decimal("4.5"), True, True),  # 숫자가 하나
+        "foot_width_cm": (Decimal("3"), Decimal("3.5"), True, True),
+    }
     assert sizes["S"].chest_cm is None
     assert client.get(f"/api/products/{product_id}").json()["tags"] == ["shoes"]
