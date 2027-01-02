@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from app.codes.product_tags import PRODUCT_TAGS
-from app.recommendations.io.product_evidence import _product_facts
+from app.recommendations.io.product_evidence import _product_facts, published_options
 from app.recommendations.policies.purchases import hold_recommendation, should_ask_reuse
 from app.recommendations.policies.recommendation_selection.candidates import MAX_VISIBLE_EXCLUSIONS
 from app.recommendations.policies.recommendation_selection.checks import (
@@ -171,10 +171,28 @@ def publish_search(
         **({"previous_chest_cm": previous} if waiting and previous is not None else {}),
         "conditions": answer.conditions, "blocked_by_reason": result.blocked_by_reason,
         "available_ids": [str(pid) for pid in search.candidates],
-        "recommended": [facts(item) for item in candidates],
+        "recommended": [] if search.evaluation and search.evaluation.requires_review else [
+            facts(item) for item in candidates
+        ],
         "needs_check": [facts(item) for item in _visible_checks(result)],
         "excluded": [facts(item) for item in result.excluded[:MAX_VISIBLE_EXCLUSIONS]],
     }
+    if evaluation := search.evaluation:
+        observation["criteria"] = [c.model_dump() for c in evaluation.criteria]
+        observation["criterion_results"] = {
+            str(pid): evaluation.criterion_results(product)
+            for pid, product in evaluation.published.items()
+        }
+        if evaluation.check_links:
+            observation["confirmed_links"] = {
+                str(pid): evaluation.confirmed_links(product)
+                for pid, product in evaluation.published.items()
+            }
+        if evaluation.requires_review:
+            observation["review_candidates"] = [
+                {**facts(product.card), **published_options(product), "bucket": "review"}
+                for product in evaluation.published.values()
+            ]
     if result._purchase_history:
         observation["purchase_history"] = result._purchase_history
     if waiting and previous is None:

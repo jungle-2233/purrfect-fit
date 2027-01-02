@@ -4,6 +4,13 @@
 
 기존 `POST /api/pet-agent/turns`의 `ShoppingTurnRequest`와 `ShoppingTurnResponse`는 유지한다. 아래 F는 모델과 서버 사이의 검토안이다. 아직 운영에서 새 조건을 허용하지 않는다.
 
+### 검증용 구성에서 연결된 범위
+
+- `EvaluationRequest`는 `SearchRequest`에 추가 요구 `criteria`와 선택적인 검사 연결 제안 `check_links`를 더한다. 같은 턴의 재검색에서는 `criteria`를 생략할 수 있다. 명시적으로 비우거나 바꾸면 거절한다.
+- `criterion_results`의 `ingredient:원료명`, `excluded_trait:코드`는 실제 통과한 기존 검사에서 온다. `confirmed_links`는 그 결과와 일치한 제안이다. 제안으로 결과를 변경하지 않는다. 추가 필수 요구는 현재 `insufficient`다.
+- `review_candidates`의 `revision`은 한 번 공개한 근거를 식별한다. 상세 조회 후에는 새 버전을 사용한다. `options`는 해당 상품의 옵션과 규격 연결을 알려 주며 재고·추가금은 서버가 보유한다.
+- `EvaluationAnswer.proposals`의 `recommend`는 구매 제안, `insufficient`와 `unmet`은 권하지 않는 보고다. 보고만으로 해당 사실이 입증되지는 않는다. 수치 계산과 인용 해석은 아직 연결하지 않았다.
+
 ## 현재 계약과 R에서 지킬 것
 
 - [`publish_search()`](../../../io/search_result.py)의 `recommended`는 이번에 공개한 추천 가능 후보, `available_ids`는 해당 턴의 권유 허용 범위다. 같은 조건의 재검색에서는 이전 공개 후보도 남을 수 있다. 재사용 확인 시 비교 후보가 있어도 권유 자격이 없을 수 있다.

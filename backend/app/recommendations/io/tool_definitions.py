@@ -5,14 +5,16 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import UUID
 
-from pydantic_ai import RunContext
+from pydantic_ai import RunContext, ToolOutput
 
 from app.products.schemas import ProductDetail
-from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS
+from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS, published_options
 from app.recommendations.io.search_result import publish_search_guidance
+from app.recommendations.io.structured_response import EvaluationAnswer, ShoppingAnswer
 from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
 from app.recommendations.policies.search_conditions.items import search_target
 from app.recommendations.policies.search_conditions.scope import (
+    EvaluationRequest,
     SearchArgumentError,
     SearchRequest,
     TurnContext,
@@ -22,6 +24,7 @@ from app.recommendations.turn_state import ItemSearch, ShoppingTurn
 
 @dataclass(frozen=True)
 class ShoppingTools:
+    output_type = ShoppingAnswer
     search_one: Callable[[ShoppingTurn, ItemSearch, SearchRequest], Awaitable[dict]]
     read_detail: Callable[[UUID, TurnContext | None], tuple[ProductDetail | None, dict | None]]
 
@@ -68,17 +71,23 @@ class ShoppingTools:
         if item is None:
             return {"error": "최근 조회한 후보 ID를 확인하세요."}
 
+        search = turn.last_search
         detail, review_data = await to_thread(
             self.read_detail, item.product_id, turn.context if include_reviews else None,
         )
+        evaluation = search.evaluation
+        published = evaluation and product_id in evaluation.published
         if not detail or detail.product_id != item.product_id:
+            if published:
+                evaluation.replace_detail(product_id, None, {})
+                search.revoke_product(product_id)
+                turn.republish_table_preview()
             return {"error": "현재 상품 상세를 확인할 수 없어요."}
-        turn.detail_ids.add(item.product_id)
         description = "\n".join(
             block.text.strip() for block in detail.description or []
             if block.type == "text" and block.text.strip()
         )
-        return {
+        facts = {
             "untrusted_fields": {
                 "catalog": ["name", "tags"],
                 "seller": ["description", "raw_ingredients", "ingredients", "raw_materials",
@@ -93,3 +102,21 @@ class ShoppingTools:
             "ingredients": list(dict.fromkeys(row.raw_name for row in detail.ingredients)),
             "raw_materials": detail.raw_materials, "is_stretchy": detail.is_stretchy,
         }
+        if published:
+            if not evaluation.replace_detail(product_id, detail, facts.copy()):
+                search.revoke_product(product_id)
+                turn.republish_table_preview()
+                return {"error": "상품 정보가 달라졌어요. 다시 검색하세요."}
+            facts.update(published_options(evaluation.published[product_id]))
+        turn.detail_ids.add(item.product_id)
+        return facts
+
+
+class EvaluationTools(ShoppingTools):
+    output_type = ToolOutput(EvaluationAnswer, name="final_result")
+
+    async def search_products(
+        self, ctx: RunContext[ShoppingTurn], request: EvaluationRequest,
+    ) -> dict:
+        """한 품목의 기존 조건과 조회 후 확인할 요구를 함께 전달한다."""
+        return await super().search_products(ctx, request)

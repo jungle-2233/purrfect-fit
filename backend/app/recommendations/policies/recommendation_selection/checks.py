@@ -6,12 +6,15 @@ from uuid import UUID
 from pydantic_ai import ModelRetry
 
 from app.recommendations.io.presentation import measurement_prompt
-from app.recommendations.io.structured_response import ShoppingAnswer
+from app.recommendations.io.structured_response import EvaluationAnswer, ShoppingAnswer
+from app.recommendations.policies.purchases import hold_recommendation
 from app.recommendations.policies.recommendation_selection.candidates import (
     InvalidProductSelection,
     resolve_item_recommendations,
     resolve_recommendations,
+    validate_combined_picks,
 )
+from app.recommendations.policies.requirement_evaluation import InvalidProposal
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
 from app.recommendations.turn_state import (
     MAX_CHECK_CARDS_PER_ITEM,
@@ -135,8 +138,13 @@ def resolve_turn_selection(
     turn: ShoppingTurn, output: ShoppingAnswer, *, includes_question: bool = False,
 ) -> ResolvedSelection:
     """모델 응답 검사와 최종 조립 모두 그 시점의 공개 후보로 다시 판단한다."""
+    if isinstance(output, EvaluationAnswer) and output.proposals and output.action != "results":
+        raise InvalidProductSelection("추가 검토 제안은 results에서만 제출하세요.")
     if output.action != "results":
         return ResolvedSelection([], {})
+
+    if isinstance(output, EvaluationAnswer) and (turn.requires_review or output.proposals):
+        return _resolve_reviewed_selection(turn, output, includes_question)
 
     if turn.items or uses_table_picks(turn, output):
         available = _item_candidates(turn)
@@ -168,6 +176,59 @@ def resolve_turn_selection(
     return ResolvedSelection(selected, {})
 
 
+def _resolve_reviewed_selection(
+    turn: ShoppingTurn, output: EvaluationAnswer, includes_question: bool,
+) -> ResolvedSelection:
+    """기존 자격부터 검증한다. 추가 제안은 이번 반환값에만 병합한다."""
+    if turn.items:
+        allowed = _item_candidates(turn)
+        groups = resolve_item_recommendations(allowed, output, defer_missing=True)
+        existing = {c.product_id: c for cards in groups.values() for c in cards}
+        ordered = ([existing[pid] for pid in output.product_ids]
+                   if output.product_ids else list(existing.values()))
+    else:
+        if output.item_picks:
+            raise InvalidProductSelection("단일 검색에는 product_ids를 사용하세요.")
+        allowed = {"": turn.search.candidates}
+        ordered = resolve_recommendations(allowed[""], output.product_ids, has_explanation=True)
+        groups = {"": ordered.copy()}
+
+    options = {card.product_id: None for card in ordered}
+    submitted = set()
+    for proposal in output.proposals:
+        key = proposal.item_key
+        item = turn.items.get(key) if key is not None else (None if turn.items else turn.search)
+        if (not item or not item.evaluation or not item.answer or not item.answer.result
+                or hold_recommendation(item.answer.result._purchase_history)):
+            raise InvalidProductSelection("추가 검토가 가능한 품목을 지정하세요.")
+        pid = proposal.product_id
+        if pid not in {c.product_id for c in item.answer.result.recommended}:
+            raise InvalidProductSelection("현재 추천 후보가 아닌 상품이에요.")
+        if ((key, pid) in submitted or pid in output.check_ids
+                or any(c.product_id == pid for c in groups.get(key or "", []))):
+            raise InvalidProductSelection("같은 상품의 선택과 검토 제안을 중복하지 마세요.")
+        submitted.add((key, pid))
+        try:
+            card = item.evaluation.assess_proposal(proposal)
+        except InvalidProposal as error:
+            raise InvalidProductSelection(str(error)) from error
+        if card is None:
+            continue
+        groups.setdefault(key or "", []).append(card)
+        if pid in options and options[pid] != proposal.option_id:
+            raise InvalidProductSelection("한 상품에 서로 다른 옵션을 권할 수 없어요.")
+        if pid not in options:
+            ordered.append(card)
+            options[pid] = proposal.option_id
+
+    has_report = any(p.decision != "recommend" for p in output.proposals)
+    validate_combined_picks(
+        list(groups.values()), has_candidates=any(allowed.values()),
+        has_reason=includes_question or has_report or bool(output.message()),
+    )
+    return ResolvedSelection(ordered, groups if turn.items else {})
+
+
 def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAnswer:
     # 안전 안내는 상품 선택이나 생성 문구를 사용하지 않는다.
     if output.safety:
@@ -176,7 +237,7 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":
-        if ids or output.item_picks:
+        if ids or output.item_picks or (isinstance(output, EvaluationAnswer) and output.proposals):
             raise ModelRetry("조회 없이 특정 상품을 추천할 수 없어요. 일반적인 기준만 안내하세요.")
         return output
 
@@ -197,7 +258,8 @@ def uses_table_picks(turn: ShoppingTurn, output: ShoppingAnswer) -> bool:
         return False
     if (not turn.table_picks or output.action != "results" or output.conditions
             or not (output.product_ids or output.item_picks)
-            or turn.applied_change_kinds or turn.stock or turn.allergy_correction):
+            or turn.applied_change_kinds or turn.stock or turn.allergy_correction
+            or turn.requires_review):
         return False
     if not turn.items:
         return turn.answer is None
@@ -207,4 +269,8 @@ def uses_table_picks(turn: ShoppingTurn, output: ShoppingAnswer) -> bool:
 def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:
     if not turn.answer or not turn.answer.result:
         return []
-    return [*turn.answer.visible_recommendations, *_visible_checks(turn.answer.result)]
+    visible = [*turn.answer.visible_recommendations, *_visible_checks(turn.answer.result)]
+    evaluation = turn.last_search.evaluation
+    if evaluation:
+        return [card for card in visible if card.product_id not in evaluation.unavailable]
+    return visible

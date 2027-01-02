@@ -3821,6 +3821,425 @@ def first_screen_pet(client, db):
     return pet
 
 
+@pytest.fixture
+def requirement_turn(db, first_screen_pet, monkeypatch):
+    """한 요청씩 독립 대화에서 실행하고 확정 답변과 다시 연 표까지 확인한다."""
+    from pydantic_ai import models
+
+    user_id, pet_id = first_screen_pet.user_id, first_screen_pet.id
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    db.merge(IngredientAlias(alias="연어", ingredient_code="salmon"))
+    db.flush()
+
+    async def run(message, model, **kwargs):
+        request = agent.ShoppingTurnRequest(pet_id=pet_id, message=message)
+        response = await agent.run_shopping_turn(user_id, request, model=model, **kwargs)
+        stored = await agent.load_chat(user_id, pet_id, response.session_id)
+        try:
+            restored = await agent.read_chat_session(user_id, pet_id, response.session_id)
+            assert restored.table == response.table
+            assert restored.messages[-1].text == response.reply
+            return response
+        finally:
+            async with chat_store._open_store(write=True) as store:
+                await store.delete(str(response.session_id), scope=stored.scope)
+
+    return lambda *args, **kwargs: asyncio.run(run(*args, **kwargs))
+
+
+def _salmon_search():
+    return {"category": "snack", "conditions": [
+        {"kind": "ingredient", "value": "연어", "priority": "required", "negated": False},
+    ]}
+
+
+def _sample_mat(db):
+    pid = _add_product(db, "조립 매트", "living", stock=2)
+    db.get(Product, pid).description = [{"type": "text", "text": "나란히 설치 가능. 한 장 폭 40cm"}]
+    db.flush()
+    return pid
+
+
+def test_default_shopper_preserves_purchase_and_allergy_checks(db, requirement_turn):
+    safe = _add_product(db, "연어", "snack", ingredient=("연어", "salmon"))
+    mixed = _add_product(db, "혼합", "snack", ingredient=("연어", "salmon"))
+    db.add(ProductIngredient(product_id=mixed, raw_name="닭", ingredient_code="chicken"))
+    _add_product(db, "소", "snack", ingredient=("소", "beef"))
+    seen = []
+    response = requirement_turn("연어 간식", shopping_model(_salmon_search(), observations=seen))
+    assert seen[0]["available_ids"] == [str(safe)]
+    assert [card.product_id for card in response.result.recommended] == [safe]
+    assert [card.product_id for card in response.result.excluded] == [mixed]
+
+
+@pytest.mark.parametrize("direction", ["이상", "초과"])
+def test_default_shopper_blocks_unverified_width(db, requirement_turn, direction):
+    _sample_mat(db)
+    label = f"나란히 두 장 폭 80cm {direction}"
+    seen = []
+    request = {"category": "living", "keywords": "매트", "conditions": [
+        {"kind": "other", "value": None, "label": label, "priority": "required", "negated": False},
+    ]}
+    response = requirement_turn(f"매트 {label}", shopping_model(request, observations=seen))
+    assert seen == [{"error": f"‘{label}’ 조건은 지금 확인할 수 없어요."}]
+    assert response.result is None and not response.table
+    assert response.reply == seen[0]["error"]
+
+
+def _package_condition():
+    return {"key": "package", "subject": "포장", "expected": "재밀봉 가능"}
+
+
+def test_evaluation_shopper_keeps_first_requirements_on_retry(db, requirement_turn):
+    pid = _add_product(db, "연어 큐브", "snack", ingredient=("연어", "salmon"))
+    _add_product(db, "소 큐브", "snack", ingredient=("소", "beef"))
+    seen = []
+    model = shopping_model(
+        {**_salmon_search(), "criteria": [_package_condition()], "query": "육포"},
+        retry={"query": "큐브"}, observations=seen, final={"action": "reply"},
+    )
+    requirement_turn("연어가 든 재밀봉 간식", model, shopper_agent=agent.build_shopper(
+        evaluate_conditions=True,
+    ))
+    assert seen[0]["criteria"] == seen[1]["criteria"]
+    assert seen[1]["criteria"][0]["subject"] == "포장"
+    assert seen[1]["criterion_results"] == {
+        str(pid): {"ingredient:연어": "met", "package": "insufficient"},
+    }
+
+
+@pytest.mark.parametrize("attempt", [[], [{**_package_condition(), "priority": "preferred"}]])
+def test_evaluation_retry_cannot_relax_criteria(requirement_turn, attempt):
+    seen = []
+    model = shopping_model(
+        {"category": "snack", "criteria": [_package_condition()]},
+        retry={"criteria": attempt}, observations=seen,
+    )
+    requirement_turn("재밀봉 간식", model, shopper_agent=agent.build_shopper(
+        evaluate_conditions=True,
+    ))
+    assert "추가 조건" in seen[-1]
+
+
+def _width_search(direction="gte"):
+    return {"category": "living", "keywords": "매트", "criteria": [{
+        "key": "width", "subject": "폭", "quantity": 2, "arrangement": "나란히",
+        "threshold": 80, "unit": "cm", "comparison": direction,
+    }]}
+
+
+def test_review_only_product_has_scoped_evidence_but_no_pick_or_preview(
+    db, requirement_turn, monkeypatch,
+):
+    from app.recommendations.policies.recommendation_selection import selection
+
+    pid = _sample_mat(db)
+    option = db.scalar(select(ProductOption).where(ProductOption.product_id == pid))
+    option.extra_price = 1000
+    db.get(Product, pid).description = [{"type": "text", "text": "폭 40cm" + "가" * 300}]
+    db.flush()
+    events, observed = [], []
+    submitted = []
+    resolve = selection.resolve_turn_selection
+
+    def capture(turn, output, **kwargs):
+        submitted.extend(output.proposals)
+        return resolve(turn, output, **kwargs)
+
+    monkeypatch.setattr(selection, "resolve_turn_selection", capture)
+
+    def respond(messages, info):
+        observed.extend(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
+        if not observed:
+            call = ToolCallPart("search_products", _width_search())
+        elif len(observed) == 1:
+            call = ToolCallPart("product_detail", {"product_id": str(pid)})
+        else:
+            call = ToolCallPart("final_result", {"action": "results", "proposals": [{
+                "product_id": str(pid), "revision": observed[-1]["revision"],
+                "decision": "insufficient",
+            }]})
+        return ModelResponse(parts=[call])
+
+    response = requirement_turn(
+        "두 장 폭 80cm 이상", FunctionModel(respond), on_progress=events.append,
+        shopper_agent=agent.build_shopper(evaluate_conditions=True),
+    )
+    search, detail = observed
+    assert search["recommended"] == search["available_ids"] == []
+    review, = search["review_candidates"]
+    assert review["product_id"] == detail["product_id"] == str(pid)
+    assert review["truncated_fields"] == ["description"] and not detail["description_truncated"]
+    assert review["revision"] != detail["revision"]
+    assert [str(p.revision) for p in submitted] == [detail["revision"]]
+    assert review["options"] == detail["options"]
+    assert review["options"][0]["option_id"] == str(option.id)
+    assert not response.table and not response.result.recommended
+    assert not any(e.get("table") for e in events)
+
+
+@pytest.mark.parametrize("direction,action", [("gte", "results"), ("gt", "reply")])
+def test_evaluation_does_not_endorse_unverified_width(db, requirement_turn, direction, action):
+    _sample_mat(db)
+    seen = []
+    model = shopping_model(_width_search(direction), observations=seen, final={
+        "action": action, "headline": "조립 매트를 사세요.", "reply": "두 장이면 충분해요.",
+        "items": [{"kind": "compare", "name": "조립 매트", "note": "충분해요."}],
+    })
+    response = requirement_turn(
+        "매트 두 장", model, shopper_agent=agent.build_shopper(evaluate_conditions=True),
+    )
+    assert seen[0]["review_candidates"] and not seen[0]["available_ids"]
+    assert not response.result or not response.result.recommended
+    assert "조립 매트" not in response.reply and "충분" not in response.reply
+    assert "필수 조건" in response.reply
+
+
+def test_invalid_purchase_proposal_discards_entire_selection(db, requirement_turn):
+    _sample_mat(db)
+    safe = _add_product(db, "연어", "snack", ingredient=("연어", "salmon"))
+    calls = []
+
+    def respond(messages, info):
+        calls.append(messages[-1].parts)
+        if len(calls) == 1:
+            return ModelResponse(parts=[
+                ToolCallPart("search_products", {**_salmon_search(), "target": "new"}),
+                ToolCallPart("search_products", {**_width_search(), "target": "new"}),
+            ])
+        if len(calls) == 2:
+            first, second = [p.content for p in calls[-1] if isinstance(p, ToolReturnPart)]
+            mat, = second["review_candidates"]
+            data = {
+                "action": "results", "reply": "둘 다 사세요.",
+                "item_picks": [{"item_key": first["item_key"], "product_ids": [str(safe)]}],
+                "proposals": [{"item_key": second["item_key"], "product_id": mat["product_id"],
+                               "decision": "recommend", "revision": mat["revision"]}],
+            }
+        else:
+            assert "필수 조건" in str([p.content for p in calls[-1]])
+            data = {"action": "results", "product_ids": [str(safe)], "reply": "둘 다 사세요."}
+        return ModelResponse(parts=[ToolCallPart("final_result", data)])
+
+    response = requirement_turn(
+        "연어 간식과 매트", FunctionModel(respond),
+        shopper_agent=agent.build_shopper(evaluate_conditions=True),
+    )
+    assert len(calls) == 3
+    assert [c.product_id for c in response.result.recommended] == [safe]
+    assert "둘 다" not in response.reply and "연어" in response.reply
+
+
+def test_review_selection_is_scoped_and_revalidated_without_granting_access(monkeypatch):
+    from app.recommendations.io.structured_response import EvaluationAnswer
+    from app.recommendations.policies.recommendation_selection.checks import resolve_turn_selection
+    from app.recommendations.policies.recommendation_selection.selection import (
+        finish_shopping_reply,
+    )
+    from app.recommendations.policies.requirement_evaluation import (
+        CheckedProduct,
+        PublishedProduct,
+        PurchaseEvaluation,
+    )
+    from app.recommendations.policies.search_conditions.scope import FeatureCriterion
+    from app.recommendations.policies.shopping_table.rows import ShoppingTable
+
+    pet = _make_pet()
+    turn = agent.ShoppingConversation(
+        agent.TurnContext(uuid4(), pet.pet_id, "콩이", "두 품목", set(), {}), SearchState(), 0,
+    )
+    records = [_make_record(name=name) for name in ("가", "나")]
+    result = evaluate_products(
+        products=records, pet=pet, ports=_stub_ports(), policy=SHOPPING_POLICY,
+    )
+    existing, *review = result.recommended
+    turn.items["a"] = agent.ItemSearch(SearchState(), candidates={existing.product_id: existing})
+    evaluation = PurchaseEvaluation((FeatureCriterion(**_package_condition()),), {})
+    item = agent.ItemSearch(
+        SearchState(), agent.TurnDraft("", result=result), evaluation=evaluation,
+    )
+    turn.items["b"] = item
+    card = review[0]
+    record = next(r for r in records if r.detail.product_id == card.product_id)
+    proof = PublishedProduct(card, CheckedProduct(record.detail, ()), "search", {})
+    evaluation.published[card.product_id] = proof
+    proposal = {"item_key": "b", "product_id": card.product_id, "decision": "recommend",
+                "revision": proof.revision, "evidence": [{"key": "package"}]}
+    output = EvaluationAnswer(
+        action="results", product_ids=[existing.product_id], proposals=[proposal],
+    )
+    with pytest.raises(ModelRetry):
+        agent.validate_product_ids(SimpleNamespace(deps=turn), output)
+
+    # 합치는 규칙만 격리한다. 아직 연결하지 않은 상품 해석 자체는 이 검사에서 평가하지 않는다.
+    monkeypatch.setattr(evaluation, "criterion_results", lambda *args: {"package": "met"})
+    for _ in range(2):
+        resolved = resolve_turn_selection(turn, output)
+        assert resolved.ordered == [existing, card]
+        assert resolved.by_item == {"a": [existing], "b": [card]}
+        assert not item.candidates and not item.table_candidates
+    with pytest.raises(ValueError):
+        resolve_turn_selection(turn, output.model_copy(update={"product_ids": [card.product_id]}))
+    evaluation.invalidate()
+    answer = finish_shopping_reply(turn, output, ShoppingTable())
+    assert not answer.result and not item.candidates
+
+
+def test_check_links_never_replace_or_repeat_required_checks(db, requirement_turn, monkeypatch):
+    from app.recommendations.policies import requirement_evaluation
+
+    pid = _add_product(db, "연어", "snack", ingredient=("연어", "salmon"))
+    other = _add_product(db, "소", "snack", ingredient=("소", "beef"))
+    checked, queries = [], []
+    original = requirement_evaluation.has_required_ingredients
+
+    def trace(record, names, aliases):
+        checked.append(record.detail.product_id)
+        return original(record, names, aliases)
+
+    def record_query(conn, cursor, statement, *args):
+        if statement.startswith("SELECT"):
+            queries.append(statement)
+
+    monkeypatch.setattr(requirement_evaluation, "has_required_ingredients", trace)
+    connection = db.connection()
+    shopper = agent.build_shopper(evaluate_conditions=True)
+    counts = []
+    event.listen(connection, "before_cursor_execute", record_query)
+    try:
+        for links in (None, {"ingredient:연어": "ingredient"}, {}, {"package": "ingredient"}):
+            checked.clear()
+            queries.clear()
+            args = {**_salmon_search(), "criteria": [_package_condition()]}
+            if links is not None:
+                args["check_links"] = links
+            seen = []
+            response = requirement_turn(
+                "재밀봉 가능한 연어 간식", shopping_model(args, observations=seen),
+                shopper_agent=shopper,
+            )
+            facts, = seen
+            assert facts["criterion_results"] == {
+                str(pid): {"ingredient:연어": "met", "package": "insufficient"},
+            }
+            if links:
+                expected = ["ingredient:연어"] if "ingredient:연어" in links else []
+                assert facts["confirmed_links"][str(pid)] == expected
+            assert sorted(checked) == sorted([pid, other])
+            assert not facts["available_ids"] and not response.result.recommended
+            counts.append(len(queries))
+    finally:
+        event.remove(connection, "before_cursor_execute", record_query)
+    assert counts[0] > 0 and len(set(counts)) == 1, counts
+
+
+@pytest.mark.parametrize("empty", ["no_match", "missing_ingredient", "retry"])
+def test_required_review_survives_zero_candidates(db, requirement_turn, empty):
+    _add_product(db, "소", "snack", ingredient=("소", "beef"))
+    args = {**_salmon_search(), "criteria": [_package_condition()]}
+    if empty == "no_match":
+        args["keywords"] = "육포"
+    if empty == "retry":
+        _add_product(db, "연어", "snack", ingredient=("연어", "salmon"))
+    seen = []
+    model = shopping_model(
+        args, observations=seen, retry={"keywords": "육포"} if empty == "retry" else None,
+        final={"action": "ask", "headline": "연어를 사세요.", "quick_replies": ["연어 구매"]},
+    )
+    response = requirement_turn(
+        "재밀봉 가능한 연어 간식", model,
+        shopper_agent=agent.build_shopper(evaluate_conditions=True),
+    )
+    if empty == "retry":
+        assert seen[0]["review_candidates"] and seen[0]["criteria"] == seen[1]["criteria"]
+    assert not seen[-1]["available_ids"] and not seen[-1]["review_candidates"]
+    assert seen[-1]["blocked_by_reason"] in response.reply
+    if empty == "missing_ingredient":
+        assert response.reply == "요청한 원료가 확인된 상품이 없어요."
+    assert not response.quick_replies and "사세요" not in response.reply
+    assert not response.result or not response.result.recommended
+
+
+def test_evaluation_retracts_recommendation_after_replacing_keywords(db, requirement_turn):
+    pid = _add_product(db, "연어 큐브", "snack", ingredient=("연어", "salmon"))
+    seen = []
+    model = shopping_model(
+        {**_salmon_search(), "keywords": "큐브"}, observations=seen, retry={"keywords": "육포"},
+    )
+    response = requirement_turn(
+        "연어 간식", model, shopper_agent=agent.build_shopper(evaluate_conditions=True),
+    )
+    assert seen[0]["available_ids"] == [str(pid)] and not seen[1]["available_ids"]
+    assert not response.result.recommended and not response.table
+
+
+def test_detail_stock_change_revokes_evaluation_and_selection(db, requirement_turn, monkeypatch):
+    pid = _sample_mat(db)
+    read = agent._read_detail
+
+    def sold_out(product_id, context):
+        detail, reviews = read(product_id, context)
+        detail.options[0].stock = 0
+        return detail, reviews
+
+    monkeypatch.setattr(agent, "_read_detail", sold_out)
+    calls = []
+
+    def respond(messages, info):
+        calls.append(messages[-1].parts)
+        if len(calls) == 1:
+            call = ToolCallPart("search_products", {"keywords": "매트"})
+        elif len(calls) == 2:
+            assert calls[-1][0].content["available_ids"] == [str(pid)]
+            call = ToolCallPart("product_detail", {"product_id": str(pid)})
+        elif len(calls) == 3:
+            assert "error" in calls[-1][0].content
+            call = ToolCallPart("final_result", {"action": "results", "product_ids": [str(pid)]})
+        else:
+            call = ToolCallPart("final_result", {"action": "results"})
+        return ModelResponse(parts=[call])
+
+    response = requirement_turn(
+        "매트", FunctionModel(respond), shopper_agent=agent.build_shopper(evaluate_conditions=True),
+    )
+    assert len(calls) == 4 and not response.result.recommended and not response.table
+
+
+def test_profile_change_discards_published_proof_but_preserves_item_requirements(
+    db, first_screen_pet, monkeypatch,
+):
+    from app.recommendations.policies.pet_changes.application import refresh_after_change
+    from app.recommendations.policies.search_conditions.scope import EvaluationRequest
+
+    pet = first_screen_pet
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    pid = _sample_mat(db)
+    profile = agent.get_pet(db, pet.user_id, pet.id)
+    context = agent.TurnContext(
+        pet.user_id, pet.id, pet.name, "매트", set(), {"living": "리빙"}, session_pet=profile,
+    )
+    turn = agent.ShoppingConversation(context, SearchState(), float("inf"))
+
+    def search(**args):
+        return asyncio.run(agent.tools.search_products(
+            SimpleNamespace(deps=turn), EvaluationRequest(**args),
+        ))
+
+    first = search(target="new", **_width_search())
+    item = turn.items[first["item_key"]]
+    proof = item.evaluation.published[pid]
+    refresh_after_change(
+        turn, pet=profile.model_copy(update={"weight_kg": 5}), previous_chest_cm=None,
+        remeasure=(), applied_change_kinds=("weight_kg",), added_allergies=(), correction=None,
+    )
+    assert not item.evaluation.published and not item.answer
+    assert not turn.answer and not turn.detail_ids and turn.requires_review
+    second = search(target=first["item_key"])
+    assert first["criteria"] == second["criteria"] and not second["available_ids"]
+    assert proof.revision != item.evaluation.published[pid].revision
+
+
 def test_snack_requirements_survive_retry_and_another_items_budget_change(
     db, first_screen_pet, monkeypatch,
 ):

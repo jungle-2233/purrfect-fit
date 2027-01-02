@@ -14,6 +14,7 @@ from app.recommendations.policies.recommendation_selection.candidates import (
     PeerReviewRanking,
     recommendation_candidates,
 )
+from app.recommendations.policies.requirement_evaluation import CheckedProduct, PurchaseEvaluation
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -39,6 +40,7 @@ class TurnDraft:
     previous_chest_cm: float | None = None
     experiences: WearEvidence = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
+    checked_products: dict[UUID, CheckedProduct] = field(default_factory=dict, kw_only=True)
     peer_review_ranking: PeerReviewRanking | None = field(default=None, kw_only=True)
     asked_measurement: Measurement | None = None
     remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
@@ -104,10 +106,17 @@ class ItemSearch:
     confirmed_from_table: bool = False
     # 모델에 공개한 candidates와 달리 표에는 공개 한도 밖의 추천 가능 상품도 남긴다.
     table_candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
+    evaluation: PurchaseEvaluation | None = None
 
     def clear_candidates(self) -> None:
         self.candidates.clear()
         self.table_candidates.clear()
+        if self.evaluation:
+            self.evaluation.invalidate()
+
+    def revoke_product(self, pid: UUID) -> None:
+        self.candidates.pop(pid, None)
+        self.table_candidates.pop(pid, None)
 
 
 @dataclass
@@ -150,6 +159,15 @@ class ShoppingTurn:
     def republish_table_preview(self) -> None:
         if self.publish_table and self.has_table_preview:
             self.publish_table(self)
+
+    @property
+    def last_search(self) -> ItemSearch:
+        return next((s for s in self.items.values() if s.answer is self.answer), self.search)
+
+    @property
+    def requires_review(self) -> bool:
+        return any(s.evaluation and s.evaluation.requires_review
+                   for s in (self.search, *self.items.values()))
 
     @property
     def state(self) -> SearchState:

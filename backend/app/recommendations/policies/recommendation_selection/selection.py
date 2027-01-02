@@ -9,7 +9,8 @@ from app.recommendations.io.presentation import (
     _result_reply,
     measurement_prompt,
 )
-from app.recommendations.io.structured_response import ShoppingAnswer
+from app.recommendations.io.structured_response import EvaluationAnswer, ShoppingAnswer
+from app.recommendations.policies.recommendation_selection.candidates import InvalidProductSelection
 from app.recommendations.policies.recommendation_selection.checks import (
     _resolve_item_checks,
     resolve_turn_selection,
@@ -197,6 +198,18 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
 
 
 def finish_shopping_reply(
+    turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
+) -> TurnDraft:
+    try:
+        return _finish_selection(turn, output, journey)
+    except InvalidProductSelection:
+        if not isinstance(output, EvaluationAnswer):
+            raise
+        # 검증 종료 후 자격이 바뀌면 모델을 다시 호출하거나 이전 선택을 저장하지 않는다.
+        return TurnDraft("상품 조건이 바뀌어 다시 확인해야 해요.")
+
+
+def _finish_selection(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
     if output.safety:

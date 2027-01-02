@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pet_changes.schemas import Measurement
@@ -129,6 +129,48 @@ class SearchRequest(UserRequirements):
             )
         if self.keywords and confirmed.restores_replaced_term(self.keywords):
             raise SearchArgumentError("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
+
+
+class PurchaseCriterion(BaseModel):
+    """검색 필터로 표현할 수 없어 조회 후 확인해야 하는 품목별 요구."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+    key: str = Field(pattern=r"^[\w-]{1,40}$", description="품목 안에서 중복 없는 조건 키")
+    subject: str = Field(min_length=1, max_length=100)
+    priority: Literal["required", "preferred"] = "required"
+    negated: bool = False
+
+
+class FeatureCriterion(PurchaseCriterion):
+    expected: str = Field(min_length=1, max_length=200)
+
+
+class MeasurementCriterion(PurchaseCriterion):
+    quantity: int = Field(strict=True, gt=0)
+    arrangement: str = Field(min_length=1, max_length=80)
+    unit: Literal["mm", "cm", "m", "g", "kg", "ml", "l"]
+    comparison: Literal["gt", "gte", "lt", "lte", "eq"]
+    threshold: float = Field(strict=True, ge=0, allow_inf_nan=False)
+    total_budget: int | None = Field(default=None, strict=True, ge=0)
+
+
+class EvaluationRequest(SearchRequest):
+    criteria: list[FeatureCriterion | MeasurementCriterion] = Field(
+        default_factory=list, max_length=12,
+        description="기존 conditions로 확인할 수 없는 추가 요구. 같은 품목 재검색 때는 생략.",
+    )
+    check_links: dict[str, Literal["ingredient", "excluded_trait"]] = Field(
+        default_factory=dict, max_length=12,
+        description="선택 사항. 조건 키(ingredient:원료명, excluded_trait:코드 등)와 검사.",
+    )
+
+    @model_validator(mode="after")
+    def unique_criteria(self) -> "EvaluationRequest":
+        if len({c.key for c in self.criteria}) != len(self.criteria):
+            raise ValueError("추가 조건마다 서로 다른 키를 사용하세요.")
+        if self.purchase == "history" and (self.criteria or self.check_links):
+            raise ValueError("주문 이력 조회와 구매 조건 확인을 분리하세요.")
+        return self
 
 
 class SearchScope(BaseModel):

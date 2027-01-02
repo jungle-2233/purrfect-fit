@@ -115,12 +115,25 @@ def apply_search_result(
         search.state.scope.query = scope.query
         search.clear_candidates()
 
-    # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
-    update_candidates(search.table_candidates, result, for_table=True)
-    if hold_recommendation(result._purchase_history):
+    held = hold_recommendation(result._purchase_history)
+    evaluation = search.evaluation
+    if evaluation:
+        evaluation.replace_search(
+            () if held else answer.visible_recommendations,
+            answer.checked_products, answer.evidence,
+        )
+        answer.checked_products.clear()
+
+    if evaluation and evaluation.requires_review:
+        # 검토할 상품은 이번 응답에만 쓸 수 있고 표·미리보기와 기존 자격에 추가하지 않는다.
+        search.table_candidates.clear()
         search.candidates.clear()
     else:
-        update_candidates(search.candidates, result, visible=answer.visible_recommendations)
+        update_candidates(search.table_candidates, result, for_table=True)
+        if held:
+            search.candidates.clear()
+        else:
+            update_candidates(search.candidates, result, visible=answer.visible_recommendations)
 
     waiting = prepare_item_checks(turn, answer, result)
     if search.state.scope and scope.excluded_ingredients:

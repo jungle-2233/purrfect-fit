@@ -3,8 +3,10 @@
 from pydantic_ai import ModelRetry, RunContext, ToolCallPart
 
 from app.recommendations.io.presentation import measurement_prompt
+from app.recommendations.policies.requirement_evaluation import PurchaseEvaluation
 from app.recommendations.policies.search_conditions.scope import (
     NEW_ITEM_TARGET,
+    EvaluationRequest,
     RequestedCondition,
     SearchArgumentError,
     SearchRequest,
@@ -65,7 +67,7 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
     search = turn.search
     target = request.target
     if target is not None:
-        if search.answer and not turn.items:
+        if (search.answer or search.evaluation) and not turn.items:
             raise ModelRetry("단일 검색의 재조회는 target을 생략하세요.")
         if target not in turn.items:
             if target != NEW_ITEM_TARGET and target not in turn.saved_scopes:
@@ -94,11 +96,13 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
     elif turn.items:
         raise ModelRetry("재조회할 품목의 item_key를 target에 넣으세요.")
 
-    if search.requirements:
-        try:
+    try:
+        if search.evaluation and isinstance(request, EvaluationRequest):
+            search.evaluation.validate_retry(request)
+        if search.requirements:
             request.validate_retry(search.requirements)
-        except SearchArgumentError as error:
-            raise ModelRetry(str(error)) from error
+    except SearchArgumentError as error:
+        raise ModelRetry(str(error)) from error
 
 
 def _start_item_search(turn: ShoppingTurn, key: str | None = None) -> ItemSearch:
@@ -113,7 +117,7 @@ def _start_item_search(turn: ShoppingTurn, key: str | None = None) -> ItemSearch
 
 def _untargeted_search(turn: ShoppingTurn, request: SearchRequest) -> ItemSearch:
     """여러 행 중 하나를 수정하려면 대상이 필요하다. 새 탐색에는 공통 제한만 넘긴다."""
-    if turn.search.answer or len(turn.saved_scopes) < 2:
+    if turn.search.answer or turn.search.evaluation or len(turn.saved_scopes) < 2:
         return turn.search
     if turn.requested_saved_key:
         raise SearchArgumentError(
@@ -157,9 +161,11 @@ def retry_scope(
 ) -> SearchScope | dict | None:
     """확정 전이면 첫 검색으로 넘긴다. 차단된 검색은 탐색어만 바꿔 재개할 수 없다."""
     scope = search.state.scope
-    if not search.answer or not (scope or search.state.unresolved_constraint):
+    # 프로필 갱신 후에도 확정한 범위는 남는다. 새 상품군 요청으로 재해석하지 않는다.
+    rechecking = search.evaluation and search.requirements and scope and not search.answer
+    if not rechecking and (not search.answer or not (scope or search.state.unresolved_constraint)):
         return None
-    if not search.answer.result or not scope:
+    if search.answer and (not search.answer.result or not scope):
         return {"error": search.answer.reply}
 
     if request.keywords is not None:
@@ -190,6 +196,8 @@ def apply_verified_scope(
 ) -> SearchScope | dict:
     """대기·차단 상태는 남기되 실제 조회 가능한 요청만 재검색 기준으로 확정한다."""
     search.state = state
+    if isinstance(request, EvaluationRequest) and search.evaluation is None:
+        search.evaluation = PurchaseEvaluation(tuple(request.criteria), request.check_links.copy())
     if state.unresolved_constraint:
         search.answer = TurnDraft(state.unresolved_constraint)
         return {"error": search.answer.reply}

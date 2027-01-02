@@ -11,7 +11,10 @@ from app.pets import service as pets_service
 from app.pets.schemas import PetRead
 from app.recommendations.policies.candidate_retrieval import find_candidates
 from app.recommendations.policies.purchases import OrderLookup, RepurchasePolicy, purchase_guidance
-from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+from app.recommendations.policies.requirement_evaluation import (
+    CheckedProduct,
+    evaluate_requirements,
+)
 from app.recommendations.policies.search_conditions.scope import SearchScope
 from app.recommendations.ports import (
     DomainPorts,
@@ -70,6 +73,7 @@ def evaluate_shopping_turn(
     order_lookup: OrderLookup | None = None,
     selected_ids: frozenset[UUID] = frozenset(),
     check_related_orders: bool = False,
+    checked_products: dict[UUID, CheckedProduct] | None = None,
 ) -> RecommendationResultView:
     if check_deadline:
         check_deadline()
@@ -125,6 +129,11 @@ def evaluate_shopping_turn(
         check_deadline=check_deadline,
     )
     candidates.apply_search_order(result, scope)
+    if checked_products is not None:
+        checked_products.update(
+            (p.detail.product_id, CheckedProduct(p.detail, requirements.verified))
+            for p in requirements.products
+        )
     return with_history(result, discovered)
 
 
