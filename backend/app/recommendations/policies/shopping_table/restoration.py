@@ -173,6 +173,8 @@ def _apply_table_selection(
         journey.selected.pop(row.key, None)
         reply = f"{row.label} 선택을 해제했어요."
     row.selected_ids = [item.product_id] if item else []
+    if row.key != "stock":
+        journey.prune_budget_lines_for_item_selection(row.key, selection.product_id)
 
     if isinstance(journey, StockSearch):
         journey.consume_question()
@@ -272,5 +274,6 @@ def apply_regular_selections(
         }
         ignored = len(selections) - len(regular)
         journey.selected = regular | {k: v for k, v in journey.selected.items() if k == "stock"}
+        journey.budget_selection = journey.budget_for_current_selections()
         return ignored
     return 0

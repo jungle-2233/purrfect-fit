@@ -857,7 +857,6 @@ async def save_selections(
         view.budget_summary = await to_thread(
             _read_budget_summary, retained_budget_table, verified_selections=journey.selected,
         )
-        journey.retain_requested_budget_selections(retained_budget_table)
 
     # 새 선택은 검증된 것만, 기존 예산 줄은 계속 요청된 것만 대화 메시지 없이 저장한다.
     metadata = journey_metadata(journey, state, stored=chat.metadata)

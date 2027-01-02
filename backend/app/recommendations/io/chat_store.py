@@ -32,8 +32,19 @@ def _unrecognized_fields(saved: object, schema: type[ShoppingTable]) -> dict:
 def journey_metadata(
     journey: ShoppingTable, state: SearchState, *, stored: dict[str, object],
 ) -> dict:
-    # 상품 ID만 보내는 기존 요청도 해제한 상품의 상세 선택은 되살리지 않는다.
-    budget = journey.budget_for_current_selections()
+    # 표의 추천 자격은 변할 수 있다. 사용자가 유지한 예산 줄은 저장 시에만 다시 합친다.
+    budget = journey.budget_selection
+    if budget is not None:
+        lines = [
+            line for line in budget.lines if line.key in journey.searches and line.key != "stock"
+        ]
+        selected = {key: ids.copy() for key, ids in journey.selected.items()}
+        for line in lines:
+            picked = selected.setdefault(line.key, [])
+            if line.product_id not in picked:
+                picked.append(line.product_id)
+        journey = journey.model_copy(update={"selected": selected})
+        budget = budget.model_copy(update={"lines": lines})
     budget_metadata = {"budget_selection": budget.model_dump(mode="json")} if budget else {}
     if not isinstance(journey, StockSearch):
         unknown = _unrecognized_fields(stored.get("table"), ShoppingTable)

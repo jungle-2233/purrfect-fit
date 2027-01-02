@@ -238,6 +238,46 @@ def test_turn_selection_drops_only_the_changed_line_from_saved_budget(client, bu
     }
 
 
+@pytest.mark.parametrize("turn_kind", ["reply", "select_other", "deselect_unavailable", "clear"])
+def test_turn_save_only_drops_budget_lines_on_explicit_deselection(
+    client, db, budget_chat, monkeypatch, turn_kind,
+):
+    path, payload, options = budget_chat
+    saved = client.put(f"{path}/selections", json=payload)
+    assert saved.is_success, saved.text
+    options["request:1"].stock = 0
+    db.flush()
+
+    def reply_only(messages, info):
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "action": "reply", "reply": "확인했어요.",
+        })])
+
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(reply_only), "test"))
+    pet = {"petId": payload["petId"]}
+    body = {**pet, "sessionId": path.split("/")[-1], "message": "확인해 줘"}
+    if turn_kind == "select_other":
+        body["selection"] = {"key": "request:2", "productId": payload["selections"]["request:2"][0]}
+    elif turn_kind == "deselect_unavailable":
+        body["selection"] = {"key": "request:1", "productId": None}
+    elif turn_kind == "clear":
+        body["selections"] = {}
+    turn = client.post("/api/pet-agent/turns", json=body)
+    assert turn.is_success, turn.text
+    assert {row["key"]: row["selectedIds"] for row in turn.json()["table"]}["request:1"] == []
+
+    restored = client.get(path, params=pet)
+    assert restored.is_success, restored.text
+    lines = payload["budgetSelection"]["lines"]
+    if turn_kind == "deselect_unavailable":
+        expected = {"lines": lines[1:], "subtotal": 15_000, "overBy": 0}
+    elif turn_kind == "clear":
+        expected = {"lines": [], "subtotal": 0, "overBy": 0}
+    else:
+        expected = {"lines": lines, "subtotal": None, "overBy": None}
+    assert restored.json()["budgetSummary"] == {"targetAmount": 50_000, **expected}
+
+
 def test_budget_survives_reply_before_any_shopping_search(client, db, monkeypatch):
     pet_id = client.post("/api/pets", json={"name": "콩이"}).json()["petId"]
 
