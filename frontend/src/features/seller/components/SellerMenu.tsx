@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useContext } from "react";
 import { groupConsults } from "../consults";
+import { HasStoreContext } from "../hasStoreContext";
+import { useSellerLogout } from "../hooks/useSellerLogout";
 import { placeTodos } from "../placeTodos";
 import { waitingOf } from "../reservations";
 import type { SellerDashboardBadges } from "../types";
@@ -60,6 +63,8 @@ const UPCOMING_TOP_ITEMS: UpcomingMenuItem[] = [{ label: "성과 대시보드" }
 const ROW_CLASS =
   "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px] transition";
 
+const LINK_CLASS = `${ROW_CLASS} font-semibold text-surface hover:bg-white/10 aria-[current=page]:bg-background aria-[current=page]:text-brand-hover`;
+
 const UPCOMING_BADGE = (
   <span className="shrink-0 rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] leading-none font-bold text-brand-soft">
     준비 중
@@ -77,8 +82,10 @@ export function SellerMenu({
   const { place } = usePlace();
   const { reservations = [], now } = useReservations();
   const { consults } = useConsults();
+  const hasStore = useContext(HasStoreContext);
+  const logout = useSellerLogout();
   const waiting = consults && groupConsults(consults);
-  const groups: SellerMenuGroup[] = waiting
+  const groups: SellerMenuGroup[] = !hasStore ? [] : waiting
     ? [{ title: "상담", items: [{ label: "건강 상담", href: "/seller", count: waiting.writing.length + waiting.claimable.length }] }]
     : place
     ? [
@@ -98,9 +105,9 @@ export function SellerMenu({
           aria-current={isDashboardActive ? "page" : undefined}
           className={`${ROW_CLASS} font-bold text-surface hover:bg-white/10 aria-[current=page]:bg-background aria-[current=page]:text-brand-hover`}
         >
-          <span>{place ? "홈" : "홈 대시보드"}</span>
+          <span>{place || !hasStore ? "홈" : "홈 대시보드"}</span>
         </Link>
-        {!place && UPCOMING_TOP_ITEMS.map(({ label }) => (
+        {!place && hasStore && UPCOMING_TOP_ITEMS.map(({ label }) => (
           <span
             key={label}
             aria-disabled="true"
@@ -141,7 +148,7 @@ export function SellerMenu({
                     <Link
                       href={href}
                       aria-current={isActive ? "page" : undefined}
-                      className={`${ROW_CLASS} font-semibold text-surface hover:bg-white/10 aria-[current=page]:bg-background aria-[current=page]:text-brand-hover`}
+                      className={LINK_CLASS}
                     >
                       <span className="min-w-0 truncate">{label}</span>
                       {badgeCount > 0 && (
@@ -156,6 +163,13 @@ export function SellerMenu({
             </ul>
           </div>
         ))}
+        <div className="grid content-start gap-1">
+          <h2 className="px-3 text-[11px] font-bold tracking-wide text-brand-soft">내 계정</h2>
+          <ul className="grid gap-0.5">
+            <li><Link href="/seller/settings" aria-current={currentHref === "/seller/settings" ? "page" : undefined} className={LINK_CLASS}>회원 정보</Link></li>
+            <li><button type="button" onClick={logout} className={`${LINK_CLASS} w-full cursor-pointer`}>로그아웃</button></li>
+          </ul>
+        </div>
       </div>
     </nav>
   );

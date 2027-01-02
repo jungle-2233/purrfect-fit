@@ -8,7 +8,8 @@ import { MemberInfoCard } from "./MemberInfoCard";
 import { MyPageFrame } from "./MyPageFrame";
 import { PasswordCard } from "./PasswordCard";
 
-function MemberInfo() {
+/** 이름과 비밀번호를 고치는 칸. 판매자센터의 회원 정보도 이것을 쓴다. */
+export function MemberInfo() {
   const { session } = useMockSession();
   // session만으로는 로그인 전인지 확인 중인지 알 수 없어, 그 둘은 강아지 정보로 가린다.
   const dog = useDogProfile();

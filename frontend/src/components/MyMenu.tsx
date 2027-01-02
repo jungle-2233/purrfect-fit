@@ -16,6 +16,12 @@ const items = [
   { label: "찜한 상품", href: "/my-page/wishlist" },
 ];
 
+/** 판매자에게는 마이페이지 대신 판매자센터로 가는 길을 보여 준다. */
+const sellerItems = [
+  { label: "판매자센터", href: "/seller" },
+  { label: "회원 정보", href: "/seller/settings" },
+];
+
 const row = "block w-full rounded-lg px-3 py-2.5 text-left hover:bg-surface-muted";
 const textTrigger = "flex min-h-11 shrink-0 items-center rounded-full px-3 hover:bg-white/60 md:px-4";
 const SCREEN_GAP = 12;
@@ -45,10 +51,12 @@ export function MyMenu({ isText = false }) {
       </Link>
     );
   }
-  const Menu = isText ? PetShortcutMenu : ShortcutMenu;
+  const isSeller = session.accountType === "seller";
+  const Menu = isText && !isSeller ? PetShortcutMenu : ShortcutMenu;
   return (
     <Menu
       isMyPage={pathname === "/my-page"}
+      isSeller={isSeller}
       onLogout={() => {
         logout();
         router.push("/");
@@ -59,6 +67,7 @@ export function MyMenu({ isText = false }) {
 
 interface ShortcutMenuProps {
   isMyPage: boolean;
+  isSeller: boolean;
   onLogout: () => void;
   /** 있으면 아이 프로필을 함께 보여 준다 */
   profile?: ReturnType<typeof useDogProfile>;
@@ -72,7 +81,7 @@ function PetShortcutMenu(props: ShortcutMenuProps) {
  * 마우스를 올리거나 Tab으로 들어오면 열린다. 목록은 모든 화면에서 같다. 아이콘은 마이페이지로 가는 링크다.
  * 마이페이지에서는 아이콘이 목록을 여는 버튼이 된다. 터치 화면에서도 로그아웃할 수 있어야 해서다.
  */
-function ShortcutMenu({ isMyPage, onLogout, profile }: ShortcutMenuProps) {
+function ShortcutMenu({ isMyPage, isSeller, onLogout, profile }: ShortcutMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const close = () => setIsOpen(false);
@@ -99,7 +108,7 @@ function ShortcutMenu({ isMyPage, onLogout, profile }: ShortcutMenuProps) {
   const dog = profile?.status === "ready" ? profile.dog : null;
   const content = profile ? <PetTrigger dog={dog} /> : icon;
   const trigger = {
-    "aria-label": dog ? `${dog.name}, 마이페이지` : "마이페이지",
+    "aria-label": isSeller ? "판매자센터" : dog ? `${dog.name}, 마이페이지` : "마이페이지",
     "aria-expanded": isOpen,
     className: profile ? `${textTrigger} max-md:min-w-11 max-md:justify-center max-md:px-1.5 cursor-pointer` : `-m-2 block cursor-pointer rounded-full p-2 ${isOpen ? "bg-surface-muted" : ""}`,
   };
@@ -135,11 +144,11 @@ function ShortcutMenu({ isMyPage, onLogout, profile }: ShortcutMenuProps) {
         </button>
       ) : (
         <Link
-          href="/my-page"
+          href={isSeller ? "/seller" : "/my-page"}
           {...trigger}
           onClick={(event) => {
-            // 마우스를 올릴 수 없는 터치에서는 마이페이지로 가기 전에 아이 프로필이 있는 목록을 먼저 보여 준다
-            if (!profile || (event.nativeEvent as PointerEvent).pointerType !== "touch") return;
+            // 마우스를 올릴 수 없는 터치에서는 바로 가지 않고 아이 프로필이나 판매자용 바로가기가 있는 목록을 먼저 보여 준다
+            if ((!profile && !isSeller) || (event.nativeEvent as PointerEvent).pointerType !== "touch") return;
             event.preventDefault();
             setIsOpen(!isOpen);
           }}
@@ -153,7 +162,7 @@ function ShortcutMenu({ isMyPage, onLogout, profile }: ShortcutMenuProps) {
           <div className={`shadow-pawfit ${profile ? "w-64" : "w-44"} rounded-2xl border border-surface-border bg-white p-2 text-[15px] font-medium text-foreground`}>
             {profile && <PetRow profile={profile} onPick={close} />}
             <ul>
-              {items.map(({ label, href }) => (
+              {(isSeller ? sellerItems : items).map(({ label, href }) => (
                 <li key={href}>
                   <Link href={href} onClick={close} className={row}>{label}</Link>
                 </li>

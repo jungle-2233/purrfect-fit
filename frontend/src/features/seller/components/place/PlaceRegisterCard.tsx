@@ -70,7 +70,7 @@ export function PlaceRegisterCard({ onCreated }: { onCreated: () => void }) {
         <button type="submit" disabled={isSaving} className={primaryButton}>
           {isSaving ? "만드는 중" : "가게 만들기"}
         </button>
-        <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
+        <Link href="/" className={plainButton}>메인으로 가기</Link>
       </div>
     </form>
   );
