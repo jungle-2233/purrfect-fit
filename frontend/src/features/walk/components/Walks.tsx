@@ -8,7 +8,7 @@ import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMyOutfit } from "../hooks/useMyOutfit";
 import { useWalks } from "../hooks/useWalks";
-import type { ConfirmedWalk } from "../types";
+import type { ConfirmedWalk, PastWalk } from "../types";
 import { ApplyScreen } from "./ApplyScreen";
 import { CreateScreen } from "./CreateScreen";
 import { EmptyScreen } from "./EmptyScreen";
@@ -62,19 +62,23 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
   const toList = () => router.replace("/walk");
   const toField = (walkId: string) => router.replace(`/walk?view=field&walkId=${walkId}`);
 
-  const past = state.walks.filter(({ status }) => status !== "open").reverse();
+  const past: PastWalk[] = [
+    ...state.walks.flatMap(({ confirmed, ...one }) => (one.status !== "open" && confirmed ? [{ ...one, confirmed }] : [])),
+    ...state.leftWalks.map(({ friends, ...one }) => ({ ...one, role: null, status: "left" as const, confirmed: { members: friends, leftMembers: [] } })),
+  ].sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime());
   if (view === "past") return { screen: <PastList walks={past} /> };
+  const actionsFor = (walkId: string): FriendActions => ({
+    onBlock: (memberId, onDone) => void api.block(walkId, memberId, onDone),
+    onReport: (memberId, draft) => api.report(walkId, memberId, draft),
+  });
+  const pastWalk = view === "field" && past.find(({ walkId }) => walkId === params.get("walkId"));
+  if (pastWalk) return { screen: <PastScreen key={pastWalk.walkId} walk={pastWalk} isBusy={isBusy} error={error} {...actionsFor(pastWalk.walkId)} /> };
   if (view === "field" && walk?.confirmed) {
     const { walkId, role, confirmed } = walk;
-    const actions: FriendActions = {
-      onBlock: (memberId, onDone) => void api.block(walkId, memberId, onDone),
-      onReport: (memberId, draft) => api.report(walkId, memberId, draft),
-    };
-    if (walk.status !== "open") return { screen: <PastScreen key={walkId} walk={{ ...walk, confirmed }} isBusy={isBusy} error={error} {...actions} /> };
     return {
       field: { walk: { ...walk, confirmed }, refresh: api.refresh },
       screen: (
-        <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isFieldOpen={isFieldOpen} isBusy={isBusy} error={error} {...actions}
+        <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isFieldOpen={isFieldOpen} isBusy={isBusy} error={error} {...actionsFor(walkId)}
           onNotify={(body, onDone) => void api.notify(walkId, body, onDone)}
           onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)} />
       ),
@@ -95,7 +99,7 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
       ),
     };
   }
-  return { screen: walks.length === 0 ? <EmptyScreen hasTemper={temper !== null} hasPast={past.length > 0} error={error} /> : <ListScreen dog={dog} state={{ temper, walks }} hasPast={past.length > 0} error={error} /> };
+  return { screen: walks.length === 0 ? <EmptyScreen hasTemper={temper !== null} hasPast={past.length > 0} error={error} /> : <ListScreen dog={dog} state={{ ...state, walks }} hasPast={past.length > 0} error={error} /> };
 }
 
 const NARROW = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)] lg:[grid-template-areas:'intro_stage_side'_'bottom_bottom_bottom'] lg:grid-rows-[minmax(0,1fr)_auto]";
