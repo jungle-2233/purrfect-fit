@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.notifications.service import create_notification
 from app.penpals.matching import now
@@ -20,6 +20,7 @@ from app.walks.schemas import (
     ConfirmedRead,
     FriendRead,
     JoinInput,
+    LeftWalkRead,
     MemberRead,
     NoticeInput,
     NoticeRead,
@@ -52,6 +53,7 @@ def get_state(db: Session, user_id: UUID, pet_id: UUID) -> WalkState:
     return WalkState(
         temper=Temper.model_validate(pet) if pet.walk_greeting else None,
         walks=_read(db, user_id, walks),
+        left_walks=_read_left_walks(db, user_id),
     )
 
 
@@ -252,6 +254,35 @@ def _read_left(db: Session, user_id: UUID, active: list[WalkMember]) -> list[Wal
     return list(latest.values())
 
 
+def _read_left_walks(db: Session, user_id: UUID) -> list[LeftWalkRead]:
+    """내가 참가를 취소한 모임과 그때 함께 있던 사람. 나간 뒤에도 신고할 수 있게 보낸다."""
+    mine = aliased(WalkMember)
+    rows = db.execute(
+        select(Walk, WalkMember)
+        .join(WalkMember, WalkMember.walk_id == Walk.id)
+        .join(mine, and_(mine.walk_id == Walk.id, mine.user_id == user_id))
+        .where(
+            ~_joined(user_id),
+            func.coalesce(Walk.cancelled_at, ENDS_AT) > now() - KEEP,
+            WalkMember.user_id != user_id,
+            WalkMember.created_at < mine.cancelled_at,
+            or_(WalkMember.cancelled_at.is_(None), WalkMember.cancelled_at > mine.created_at),
+        )
+        .order_by(Walk.starts_at, Walk.id, WalkMember.created_at, WalkMember.id)
+    ).all()
+    friend = _friend_reader(db, user_id, read_dogs(db, {member.pet_id for _, member in rows}))
+    walks: dict[UUID, LeftWalkRead] = {}
+    seen = set()  # 나갔다가 다시 온 사람은 한 번만
+    for walk, member in rows:
+        left = walks.setdefault(
+            walk.id, LeftWalkRead(walk_id=walk.id, starts_at=walk.starts_at, friends=[])
+        )
+        if (walk.id, member.user_id) not in seen:
+            seen.add((walk.id, member.user_id))
+            left.friends.append(friend(member))
+    return list(walks.values())
+
+
 def _friend_reader(
     db: Session, user_id: UUID, dogs: dict[UUID, DogRead]
 ) -> Callable[[WalkMember], FriendRead]:
@@ -326,6 +357,7 @@ def _joined(user_id: UUID) -> ColumnElement[bool]:
             WalkMember.user_id == user_id,
             WalkMember.cancelled_at.is_(None),
         )
+        .correlate(Walk)  # 바깥에서 참가를 함께 조회해도 섞이지 않게 한다
         .exists()
     )
 
