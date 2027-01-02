@@ -38,12 +38,15 @@
 - `GET /api/seller/products/choices`는 등록 화면에서 고를 카테고리(`categories`: `code`, `name`, `features`), 신발일 때의 특징(`shoeFeatures`), 함께 고를 수 없는 특징(`conflicts`)을 보냅니다. 이름은 공통코드에서 읽습니다.
 - 특징은 `tags`에 영문 코드로 보냅니다. 그 카테고리에서 고를 수 없는 특징이나 함께 고를 수 없는 조합은 422로 거절합니다. 카테고리마다 고를 수 있는 특징은 `backend/app/seller/product_features.py`에 있습니다. 옷은 `isStretchy`(모르면 null)도 보냅니다.
 - 임시저장은 쓰던 글자만 그 브라우저에 회원별로 남깁니다. 서버에는 저장하지 않으며 사진은 남지 않습니다.
-- `GET`·`PUT /api/seller/products/{productId}/sizes`로 사진을 보며 확인하거나 직접 적습니다. 저장하면 `product_sizes`, `product_options.size_id`, `products.size_measure_type`, 확인 기록의 `approved`가 함께 바뀝니다. 하나라도 실패하면 모두 저장하지 않습니다.
+- `GET`·`PUT /api/seller/products/{productId}/sizes`로 사진을 보며 확인하거나 직접 적습니다. 저장하면 `product_sizes`, `product_options.size_id`, `products.size_measure_type`, 확인 기록의 `modified`가 함께 바뀝니다. 확인 기록의 `approved`는 AI가 저절로 저장했다는 뜻이라, `size_checks --undo`는 판매자가 저장한 값을 지우지 않습니다. 거절한 기록(`rejected`)은 바꾸지 않습니다. 하나라도 실패하면 모두 저장하지 않습니다.
 - 무엇을 잰 치수인지 모르면 `size_measure_type`은 null이고, 사이즈 추천은 `unknown`입니다.
 - 신발은 `isShoes: true`로 등록하고 `products.tags`에 `shoes`를 넣습니다. 치수는 목·가슴·등 대신 `footLength`(발길이), `footWidth`(발볼)를 받고 `product_size_fit_conditions`에 `foot_length_cm`, `foot_width_cm`로 저장합니다. 숫자가 하나면 `min_value`와 `max_value`에 같은 값을, 범위면 작은 값은 `min_value`, 큰 값은 `max_value`에 넣고 양쪽 경계를 모두 포함합니다. `garment`의 범위는 옷 치수처럼 작은 값 하나로 봅니다.
 - 신발은 AI가 읽은 사이즈를 쓰지 않아 `sizeStatus`가 `by_hand`나 `saved`입니다. 강아지 프로필에 발 치수가 없어서 사이즈 판정은 지금처럼 보호자가 직접 재는 안내입니다.
-- 이미 저장된 사이즈는 아직 고칠 수 없습니다(409). 사이즈를 나중에 고쳐도 이미 만든 3D 옷은 바뀌지 않습니다.
-- `PUT /api/seller/products/{productId}/sale-status`로 등록 대기 상품의 판매를 시작합니다.
+- 이미 저장된 사이즈도 같은 `PUT`으로 고칩니다. 안 고친 칸과 사이즈 번호는 그대로 두고, AI가 저절로 저장한 값도 고칠 수 있습니다. 사이즈를 고쳐도 이미 만든 3D 옷은 바뀌지 않습니다. (2027-01-02, #243)
+- 판매자가 직접 적을 때는 꼭 적어야 하는 치수가 없습니다. 하나만 적어도 저장하고, 가슴이나 등길이가 비어 있으면 화면에서 알려 주기만 합니다. (2027-01-02, #243)
+- 가슴을 펼쳐서 잰 단면으로 적으면 화면이 보내기 전에 한 번만 2배로 바꿉니다. API와 DB는 언제나 가슴둘레(cm)입니다. 저장된 값이나 AI가 읽은 값을 불러온 뒤 단면을 고르면 안 고친 둘레는 반으로 보여 주어(34 → 17) 다시 저장해도 2배가 되지 않습니다. 판초는 가슴을 비워 보내고, 판초인지는 저장하지 않습니다.
+- `PUT /api/seller/products/{productId}/sale-status`로 판매를 시작하거나(`on_sale`) 품절로 둡니다(`sold_out`). 재고가 남아도 품절로 둘 수 있습니다.
+- `PUT /api/seller/products/{productId}/options/{optionId}/stock`에 `stock`(새 재고)과 `seenStock`(화면에서 본 재고)을 보냅니다. 그사이 주문으로 재고가 바뀌었으면 저장하지 않고 409를 보냅니다.
 
 ## ✅ 상품의 3D 옷 (2026-12-27)
 

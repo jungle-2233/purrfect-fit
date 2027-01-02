@@ -8,14 +8,15 @@ import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
 import { useMyOutfit } from "../hooks/useMyOutfit";
 import { useWalks } from "../hooks/useWalks";
-import { dayText, timeText } from "../text";
-import type { ConfirmedWalk, Walk } from "../types";
+import type { ConfirmedWalk } from "../types";
 import { ApplyScreen } from "./ApplyScreen";
 import { CreateScreen } from "./CreateScreen";
 import { EmptyScreen } from "./EmptyScreen";
 import { FieldScreen } from "./FieldScreen";
+import type { FriendActions } from "./Friends";
 import { ListScreen } from "./ListScreen";
-import { Intro, mainButton, Side } from "./parts";
+import { Intro, mainButton } from "./parts";
+import { PastList, PastScreen } from "./Past";
 import { TemperScreen } from "./TemperScreen";
 import { WalkField } from "./WalkField";
 
@@ -61,13 +62,19 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
   const toList = () => router.replace("/walk");
   const toField = (walkId: string) => router.replace(`/walk?view=field&walkId=${walkId}`);
 
-  if (view === "field" && walk && walk.status !== "open") return { screen: <PastScreen walk={walk} /> };
+  const past = state.walks.filter(({ status }) => status !== "open").reverse();
+  if (view === "past") return { screen: <PastList walks={past} /> };
   if (view === "field" && walk?.confirmed) {
     const { walkId, role, confirmed } = walk;
+    const actions: FriendActions = {
+      onBlock: (memberId, onDone) => void api.block(walkId, memberId, onDone),
+      onReport: (memberId, draft) => api.report(walkId, memberId, draft),
+    };
+    if (walk.status !== "open") return { screen: <PastScreen key={walkId} walk={{ ...walk, confirmed }} isBusy={isBusy} error={error} {...actions} /> };
     return {
       field: { walk: { ...walk, confirmed }, refresh: api.refresh },
       screen: (
-        <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isFieldOpen={isFieldOpen} isBusy={isBusy} error={error}
+        <FieldScreen key={walkId} walk={{ ...walk, confirmed }} isFieldOpen={isFieldOpen} isBusy={isBusy} error={error} {...actions}
           onNotify={(body, onDone) => void api.notify(walkId, body, onDone)}
           onCancel={() => void (role === "host" ? api.cancel : api.leave)(walkId, toList)} />
       ),
@@ -88,17 +95,7 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
       ),
     };
   }
-  return { screen: walks.length === 0 ? <EmptyScreen hasTemper={temper !== null} error={error} /> : <ListScreen dog={dog} state={{ temper, walks }} error={error} /> };
-}
-
-/** 종 알림에서 끝났거나 취소된 모임을 열었을 때 */
-function PastScreen({ walk }: { walk: Walk }) {
-  return (
-    <>
-      <Intro title={walk.status === "cancelled" ? "이 산책 모임은 취소됐어요." : "이 산책은 끝났어요."}>{dayText(walk.startsAt)} {timeText(walk.startsAt)} 모임이에요.</Intro>
-      <Side><Link href="/walk" className={`${mainButton} lg:self-start`}>다른 모임 보기</Link></Side>
-    </>
-  );
+  return { screen: walks.length === 0 ? <EmptyScreen hasTemper={temper !== null} hasPast={past.length > 0} error={error} /> : <ListScreen dog={dog} state={{ temper, walks }} hasPast={past.length > 0} error={error} /> };
 }
 
 const NARROW = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)] lg:[grid-template-areas:'intro_stage_side'_'bottom_bottom_bottom'] lg:grid-rows-[minmax(0,1fr)_auto]";

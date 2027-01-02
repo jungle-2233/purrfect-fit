@@ -133,12 +133,18 @@ from app.recommendations.policies.stock_replacement.candidates import (
     StockSearch,
     find_stock_alternatives,
 )
-from app.recommendations.ports import load_alias_map
+from app.recommendations.ports import ShoppingJudgmentCache, load_alias_map
 from app.recommendations.schemas import (
+    BudgetAdjustmentPreview,
+    BudgetAlternativesRequest,
+    BudgetAlternativesView,
+    BudgetSelectionLine,
     ChatSessionView,
     RecommendationResultView,
     SelectionView,
     SessionMeasurements,
+    ShoppingBudgetSelection,
+    ShoppingBudgetSummary,
     ShoppingRow,
     ShoppingTurnRequest,
     ShoppingTurnResponse,
@@ -150,6 +156,8 @@ from app.recommendations.turn_state import (
     TurnDraft,
 )
 from app.recommendations.turn_state import TurnProgress as TurnProgress
+from app.walks.agent.chat import attach_walk, restore_walk
+from app.walks.context import WalkContext
 
 logger = logging.getLogger(__name__)
 RESPONSE_TARGET_SECONDS = 5.0
@@ -478,6 +486,7 @@ class _ShoppingSession:
     table: list[ShoppingRow]
     cards: list[StockAlternative]
     current_results: dict[str, RecommendationResultView]
+    walk: WalkContext | None
 
 
 @dataclass(frozen=True)
@@ -493,7 +502,11 @@ async def run_shopping_turn(
     shopper_agent: Agent[ShoppingConversation, ShoppingAnswer] | None = None,
 ) -> ShoppingTurnResponse:
     started = monotonic()
-    open_chat = partial(load_chat, user_id, payload.pet_id, payload.session_id)
+
+    async def open_chat() -> Chat:
+        chat = await load_chat(user_id, payload.pet_id, payload.session_id)
+        return attach_walk(chat, payload.walk_id)
+
     if payload.selection or payload.replacement_confirmation:
         chat = await open_chat()
         session = await _restore_shopping(chat, user_id, payload)
@@ -520,6 +533,9 @@ async def run_shopping_turn(
 async def _restore_shopping(
     chat: Chat, user_id: UUID, payload: ShoppingTurnRequest,
 ) -> _ShoppingSession:
+    # 버튼 선택은 모델을 부르지 않아 모임 정보가 필요 없다
+    is_direct = payload.selection or payload.replacement_confirmation
+    walk = None if is_direct else await restore_walk(chat, user_id, payload.pet_id)
     previous = SearchState.model_validate(chat.metadata)
     journey = _load_journey(chat.metadata)
     stock = journey if isinstance(journey, StockSearch) else None
@@ -542,7 +558,9 @@ async def _restore_shopping(
         None if stock else current_results,
     )
 
-    return _ShoppingSession(context, previous, known, journey, table, cards, current_results)
+    return _ShoppingSession(
+        context, previous, known, journey, table, cards, current_results, walk,
+    )
 
 
 async def _run_direct_action(
@@ -597,6 +615,7 @@ async def _prepare_shopping(
         if on_progress and not stock else None,
         preview=payload.preview,
         known_changes=session.known.changes,
+        walk=session.walk,
     )
     turn.search.saved_key = journey.active_key
     if payload.place_search_location is not None:
@@ -756,29 +775,124 @@ async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> Ch
     chat = await load_chat(user_id, pet_id, session_id)
     journey = _load_journey(chat.metadata)
     state = SearchState.model_validate(chat.metadata)
+    # 표 복원은 추천 가능 여부에 따라 선택을 거르지만, 저장된 합산 대상까지 빠지면 안 된다.
+    saved_budget_table = journey.model_copy() if journey.budget_selection is not None else None
     view, categories = await _restore_session_table(chat, user_id, pet_id, journey, state)
+    if saved_budget_table is not None:
+        view.budget_summary = await to_thread(
+            _read_budget_summary, saved_budget_table, verified_selections=journey.selected,
+        )
     return ChatSessionView(
         **vars(view), messages=chat.visible_messages(),
         active_conditions=condition_labels(state.scope, categories),
     )
 
 
+async def preview_budget_adjustment(
+    user_id: UUID, pet_id: UUID, session_id: UUID, fixed_lines: list[BudgetSelectionLine],
+) -> BudgetAdjustmentPreview:
+    chat = await load_chat(user_id, pet_id, session_id)
+    journey = _load_journey(chat.metadata)
+    state = SearchState.model_validate(chat.metadata)
+    await _restore_session_table(chat, user_id, pet_id, journey, state)
+    return await to_thread(_read_fixed_budget_preview, journey, fixed_lines)
+
+
+def _read_fixed_budget_preview(
+    journey: ShoppingTable, fixed_lines: list[BudgetSelectionLine],
+) -> BudgetAdjustmentPreview:
+    from app.recommendations.policies.shopping_table.budget import read_fixed_budget_preview
+
+    with Session(engine) as db:
+        return read_fixed_budget_preview(db, journey, fixed_lines)
+
+
+async def preview_budget_alternatives(
+    user_id: UUID, session_id: UUID, request: BudgetAlternativesRequest,
+) -> BudgetAlternativesView:
+    from app.recommendations.policies.shopping_table.budget_alternatives import (
+        continue_budget_alternatives_request,
+        read_budget_alternatives,
+    )
+
+    pet_id = request.pet_id
+    judgments = ShoppingJudgmentCache()
+
+    def read_for_snapshot(
+        snapshot: Chat, table: ShoppingTable, inputs: BudgetAlternativesRequest,
+    ) -> BudgetAlternativesView:
+        state = SearchState.model_validate(snapshot.metadata)
+        if isinstance(table, StockSearch):
+            state.ingredient_limits = [*state.ingredient_limits, *table.allergies]
+        with Session(engine) as db:
+            pet, _, _ = read_change_context(db, user_id, pet_id, session_id)
+            return read_budget_alternatives(
+                db, table, state, inputs, user_id=user_id, pet=pet, judgments=judgments,
+            )
+
+    chat = await load_chat(user_id, pet_id, session_id)
+    journey = _load_journey(chat.metadata)
+    result = await to_thread(read_for_snapshot, chat, journey, request)
+    latest = await load_chat(user_id, pet_id, session_id)
+    if latest.conversation.revision == chat.conversation.revision:
+        return result
+
+    current = _load_journey(latest.metadata)
+    if type(current) is not type(journey) or latest.visible_messages() != chat.visible_messages():
+        raise HTTPException(409, "대화가 바뀌었어요. 최신 선택을 다시 확인해 주세요.")
+
+    updated_request = continue_budget_alternatives_request(journey, current, request)
+    result = await to_thread(read_for_snapshot, latest, current, updated_request)
+    verified = await load_chat(user_id, pet_id, session_id)
+    if verified.conversation.revision != latest.conversation.revision:
+        raise HTTPException(409, "선택이 다시 바뀌었어요. 최신 선택을 확인해 주세요.")
+    return result
+
+
 async def save_selections(
     user_id: UUID, pet_id: UUID, session_id: UUID, selections: dict[str, list[UUID]],
+    *, budget_selection: ShoppingBudgetSelection | None = None,
 ) -> SelectionView:
     chat = await load_chat(user_id, pet_id, session_id)
     journey = _load_journey(chat.metadata)
     if apply_regular_selections(journey, selections):
         raise HTTPException(409, "선택할 품목이 바뀌었어요. 다시 확인해 주세요.")
 
+    retained_budget_table = (
+        journey.model_copy() if budget_selection is None and journey.budget_selection is not None
+        else None
+    )
     state = SearchState.model_validate(chat.metadata)
     view, _ = await _restore_session_table(chat, user_id, pet_id, journey, state)
-    # 현재 추천 가능한 선택만 남긴 뒤 대화 메시지 없이 저장한다.
+    if budget_selection is not None:
+        journey.budget_selection = budget_selection
+        view.budget_summary = await to_thread(
+            _read_budget_summary, journey, validate_new_lines=True,
+        )
+    elif retained_budget_table is not None:
+        view.budget_summary = await to_thread(
+            _read_budget_summary, retained_budget_table, verified_selections=journey.selected,
+        )
+
+    # 새 선택은 검증된 것만, 기존 예산 줄은 계속 요청된 것만 대화 메시지 없이 저장한다.
     metadata = journey_metadata(journey, state, stored=chat.metadata)
     await save_chat(chat, {**chat.metadata, **metadata})
     if view.replacement and view.replacement.offer_revision:
         view.replacement.offer_revision = chat.conversation.revision
     return view
+
+
+def _read_budget_summary(
+    journey: ShoppingTable, *, validate_new_lines: bool = False,
+    verified_selections: dict[str, list[UUID]] | None = None,
+) -> ShoppingBudgetSummary | None:
+    from app.recommendations.policies.shopping_table.budget import read_budget_summary
+
+    with Session(engine) as db:
+        return read_budget_summary(
+            db, journey, validate_new_lines=validate_new_lines,
+            verified_selections=verified_selections,
+        )
 
 
 async def _restore_session_table(

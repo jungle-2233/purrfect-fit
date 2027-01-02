@@ -239,6 +239,32 @@ def test_logout_all_invalidates_other_device_immediately(db_session: Session):
         app.dependency_overrides.clear()
 
 
+@pytest.mark.parametrize("how", ["logout-all", "password"])
+def test_closed_device_can_read_but_not_write(client: TestClient, real_session, how: str):
+    signed_up = client.post("/api/auth/signup", json=_signup_payload())
+    old = {"Authorization": f"Bearer {signed_up.cookies[ACCESS_COOKIE_NAME]}"}
+    old_refresh = signed_up.cookies[REFRESH_COOKIE_NAME]
+    empty: dict[str, str] = {}  # 통과하면 저장하기 전에 422로 끝나 반려견이 남지 않는다
+    client.cookies.clear()
+    assert client.post("/api/pets", json=empty, headers=old).status_code == 422
+
+    login = {"email": "kim@auth.test", "password": "strongpass123"}
+    token = client.post("/api/auth/login", json=login).cookies[ACCESS_COOKIE_NAME]
+    client.cookies.clear()
+    now = {"Authorization": f"Bearer {token}"}
+    if how == "password":
+        body = {"currentPassword": "strongpass123", "newPassword": "newstrongpass456"}
+        assert client.post("/api/users/me/password", json=body, headers=now).status_code == 204
+        assert client.post("/api/pets", json=empty, headers=now).status_code == 422
+    else:
+        assert client.post("/api/auth/logout-all", headers=now).status_code == 200
+
+    assert client.post("/api/pets", json=empty, headers=old).status_code == 401
+    assert client.get("/api/pets", headers=old).status_code == 200
+    client.cookies.set(REFRESH_COOKIE_NAME, old_refresh)
+    assert client.post("/api/auth/refresh").status_code == 401
+
+
 def test_csrf_origin_check_blocks_unknown_origin(client: TestClient):
     res = client.post(
         "/api/auth/login",

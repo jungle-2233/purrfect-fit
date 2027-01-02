@@ -16,7 +16,7 @@ const FILE = new URL("../../../../public/dress-test/kind-sweatshirt/item.json", 
   { fit } = body,
   chest = fit.measured.chestCm,
   MOUTH = [0, 0.272, 0.285],
-  base = item.sizes.find((size) => size.chestCm > chest),
+  base = { ...item.sizes.find((size) => size.chestCm > chest), neckCm: fit.want.neckCm + 2, backCm: fit.want.backCm },
   /** 가슴둘레가 강아지보다 ease(cm) 큰 사이즈 */
   sized = (ease) => ({ ...base, chestCm: chest + ease }),
   puppet = () => {
@@ -24,8 +24,8 @@ const FILE = new URL("../../../../public/dress-test/kind-sweatshirt/item.json", 
     one.resize(meta.bones.map((bone) => ({ ...bone, at: body.at(bone.at) })), fit.scale, fit.legs, body.at(MOUTH));
     return one;
   },
-  slackOf = (ease) => finish(makeDress(body, puppet(), item, sized(ease))).slack,
-  [snug, loose, huge] = [1, 7, 14].map(slackOf);
+  slackOf = (size) => finish(makeDress(body, puppet(), item, size)).slack,
+  [loose, huge] = [8, 14].map((ease) => slackOf(sized(ease)));
 
 /** 몸을 털고 가만히 선다. 매 장면 seen(옮긴 거리들, 몇 초째) */
 function shake(slack, seconds, seen, dt = 1 / 60) {
@@ -52,10 +52,18 @@ function mostOf(slack, seconds = 1.2) {
 }
 
 test("맞는 옷은 흔들지 않고, 클수록 많이 출렁인다", () => {
-  assert.ok(snug === null);
+  for (const ease of [1, 5, 7.5]) assert.equal(slackOf(sized(ease)), null, `가슴 여유 ${ease}cm`);
   const [some, much] = [loose, huge].map((slack) => mostOf(slack));
   assert.ok(some > 0.003, `${some}`);
   assert.ok(much > some * 1.2, `${some} ${much}`);
+});
+
+test("목이나 등만 커도 흔들리고, 조절되는 옷은 몸에 맞게 조인 것으로 본다", () => {
+  const size = sized(4),
+    { neckCm, backCm } = fit.want;
+  assert.ok(slackOf({ ...size, neckCm: neckCm + 7 }));
+  assert.ok(slackOf({ ...size, backCm: backCm + 7 }));
+  assert.equal(slackOf({ ...size, neckMinCm: neckCm - 2, neckCm: neckCm + 7 }), null);
 });
 
 test("아무리 털어도 남는 천만큼을 넘지 않는다", () => {

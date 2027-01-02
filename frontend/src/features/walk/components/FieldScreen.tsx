@@ -8,6 +8,7 @@ import { dayText, GREETINGS, labelOf, MEETING_SPOTS, paceText, seatsLeft, timeTe
 import type { ConfirmedWalk } from "../types";
 import { Closet } from "./Closet";
 import { Fold } from "./Fold";
+import { Friends, type FriendActions } from "./Friends";
 import { NoticeForm, NoticeList } from "./Notices";
 import { ErrorText, Facts, mainButton, Point, subButton } from "./parts";
 
@@ -15,7 +16,7 @@ const small = "min-h-11! text-[14px]";
 /** 무대 둘레의 자리. 가운데는 강아지가 서 있어 비운다. */
 const SPOTS = ["left-0 top-0", "right-0 top-0", "left-0 bottom-0", "right-0 bottom-0"];
 
-type Props = {
+type Props = FriendActions & {
   walk: ConfirmedWalk;
   /** 3D 들판이 열렸는지. 열리면 친구들이 들판에 나와 있어 동그란 사진을 치운다. */
   isFieldOpen: boolean;
@@ -30,7 +31,7 @@ type Props = {
 /**
  * 확정된 모임의 약속과 공지, 샀던 옷. 함께 걸을 친구는 들판(WalkField)에 나와 있어서, 강아지가 가리지 않게 접어 두고 누르면 아래로 펼쳐진다.
  */
-export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCancel }: Props) {
+export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCancel, onBlock, onReport }: Props) {
   const { confirm, dialog } = useConfirm();
   const [opened, setOpened] = useState<"info" | "closet" | null>(null); // 강아지가 가리지 않게 한 번에 하나만 펼친다
   const isHost = walk.role === "host";
@@ -82,6 +83,7 @@ export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCanc
                 <Link href="/nearby" className={`${subButton} ${small} bg-surface-muted`}>산책 뒤 들를 근처 장소</Link>
               </>
             )}
+            <Friends walk={walk} isBusy={isBusy} onBlock={onBlock} onReport={onReport} onCancel={onCancel} />
             <ErrorText>{error}</ErrorText>
             <div className="flex justify-center gap-6 text-[14px] font-semibold">
               <Link href="/walk" className="inline-flex min-h-11 items-center text-brand underline underline-offset-4">모임 목록</Link>

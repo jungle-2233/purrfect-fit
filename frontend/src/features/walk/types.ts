@@ -33,16 +33,26 @@ export type WalkPlan = {
 /** 참가 강아지. 몸무게는 소수점을 버린 값이고, 등록하지 않았으면 null */
 export type WalkDog = { weightBandKg: number | null; walkGreeting: Greeting };
 
-/** 확정된 참가자에게만 보이는 다른 강아지 */
-export type WalkMember = WalkDog & {
-  /** 들판의 실시간 연결에서 누구인지 알아볼 때 쓴다. */
+/** 차단하고 신고할 수 있는 다른 참가자 */
+export type WalkFriend = {
+  /** 들판의 실시간 연결에서도 누구인지 알아볼 때 쓴다. */
   memberId: string;
   name: string;
   imageUrl: string | null;
+  /** 내가 차단했는지. 상대가 나를 차단한 것은 알 수 없다. */
+  isBlocked: boolean;
+  /** 이 모임에서 내가 신고했는지 */
+  isReported: boolean;
+};
+
+/** 확정된 참가자에게만 보이는 다른 강아지 */
+export type WalkMember = WalkFriend & WalkDog & {
   isHost: boolean;
   /** 사진으로 만든 3D의 번호. 없거나 끝난 모임이면 null */
   customModelId: string | null;
 };
+
+export type WalkReportReason = "abuse" | "sexual" | "contact" | "spam" | "danger" | "false_temper" | "other";
 
 export type WalkNotice = { noticeId: string; body: string; createdAt: string };
 
@@ -54,8 +64,8 @@ export type Walk = Omit<WalkPlan, "meetingSpot"> & {
   role: "host" | "guest" | null;
   /** 내 강아지를 뺀 참가 강아지 */
   dogs: WalkDog[];
-  /** 정확한 위치, 이름과 사진, 모임장 공지(새것부터). 확정되기 전에는 null */
-  confirmed: { meetingSpot: MeetingSpot; members: WalkMember[]; notices: WalkNotice[] } | null;
+  /** 정확한 위치, 이름과 사진, 함께 있다가 참가를 취소한 친구, 모임장 공지(새것부터). 확정되기 전에는 null */
+  confirmed: { meetingSpot: MeetingSpot; members: WalkMember[]; leftMembers: WalkFriend[]; notices: WalkNotice[] } | null;
 };
 
 /** 내가 참가하기로 확정된 모임 */

@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.recommendations.policies.search_conditions.scope import SearchScope
-from app.recommendations.schemas import EvaluatedProductView, ProductIds
+from app.recommendations.schemas import EvaluatedProductView, ProductIds, ShoppingBudgetSelection
 
 
 class ShoppingTable(BaseModel):
@@ -15,6 +15,25 @@ class ShoppingTable(BaseModel):
     selected: dict[str, ProductIds] = {}
     active_key: str | None = None
     item_assignments_verified: bool = False
+    budget_selection: ShoppingBudgetSelection | None = None
+
+    def budget_for_current_selections(self) -> ShoppingBudgetSelection | None:
+        if self.budget_selection is None:
+            return None
+        lines = [
+            line for line in self.budget_selection.lines
+            if line.key != "stock" and line.product_id in self.selected.get(line.key, [])
+        ]
+        return self.budget_selection.model_copy(update={"lines": lines})
+
+    def prune_budget_lines_for_item_selection(self, key: str, product_id: UUID | None) -> None:
+        """직접 선택으로 교체한 행에서만 이전 옵션과 수량을 제거한다."""
+        budget = self.budget_selection
+        if budget is not None:
+            lines = [
+                line for line in budget.lines if line.key != key or line.product_id == product_id
+            ]
+            self.budget_selection = budget.model_copy(update={"lines": lines})
 
     def keeps_empty_rows(self) -> bool:
         return bool(self.searches)
@@ -30,6 +49,7 @@ class ShoppingTable(BaseModel):
             self.candidates[key] = [pid for pid in ids if pid not in ambiguous]
         for key, ids in self.selected.items():
             self.selected[key] = [pid for pid in ids if pid not in ambiguous]
+        self.budget_selection = self.budget_for_current_selections()
         self.item_assignments_verified = True
 
     def remember_search(

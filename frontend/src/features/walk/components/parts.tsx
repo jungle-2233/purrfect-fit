@@ -39,9 +39,15 @@ export function Facts({ rows }: { rows: [label: string, value: string][] }) {
   );
 }
 
-/** 저장한 산책 성향을 고치러 가는 링크 */
-export function TemperLink() {
-  return <Link href="/walk?view=temper" className="inline-flex min-h-11 items-center self-start text-[14px] font-semibold text-brand underline underline-offset-4">산책 성향 고치기</Link>;
+/** 모임 고르기 아래의 작은 링크: 저장한 산책 성향 고치기, 지난 산책 */
+export function SmallLinks({ hasTemper, hasPast }: { hasTemper: boolean; hasPast: boolean }) {
+  const link = "inline-flex min-h-11 items-center text-[14px] font-semibold text-brand underline underline-offset-4";
+  return (
+    <div className="flex flex-wrap gap-x-5 empty:hidden">
+      {hasTemper && <Link href="/walk?view=temper" className={link}>산책 성향 고치기</Link>}
+      {hasPast && <Link href="/walk?view=past" className={link}>지난 산책</Link>}
+    </div>
+  );
 }
 
 /** 굵은 한 줄과 설명 */

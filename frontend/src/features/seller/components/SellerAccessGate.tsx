@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import { useMockSession } from "@/entities/session/useMockSession";
+import { HasStoreContext } from "../hasStoreContext";
+import { useSellerLogout } from "../hooks/useSellerLogout";
 import { fetchSellerAccess, type SellerAccessState } from "../api";
 import { fetchVetConsults } from "../consultsApi";
 import type { VetConsults } from "../consultTypes";
@@ -17,7 +19,9 @@ import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
 import { ReservationProvider } from "./reservations/ReservationContext";
 import { AccessGateSkeletonCard } from "./SellerSkeletons";
 
-function AccessShell({ children }: { children: ReactNode }) {
+/** hasAccount면 가게가 없어도 회원 정보와 로그아웃을 쓸 수 있다. */
+function AccessShell({ hasAccount = false, children }: { hasAccount?: boolean; children: ReactNode }) {
+  const logout = useSellerLogout();
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-(--surface-border) bg-white px-4 lg:px-6">
@@ -31,10 +35,18 @@ function AccessShell({ children }: { children: ReactNode }) {
           href="/"
           className="shrink-0 rounded-lg border border-(--surface-border) bg-white px-3 py-1.5 text-xs font-bold text-(--foreground-muted) transition hover:border-(--brand) hover:text-(--brand)"
         >
-          쇼핑몰로 가기 ↗
+          메인으로 가기 ↗
         </Link>
       </header>
-      <main className="flex flex-1 items-center justify-center px-4 py-12">{children}</main>
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-12">
+        {children}
+        {hasAccount && (
+          <div className="flex gap-5 text-sm font-bold text-(--sub)">
+            <Link href="/seller/settings" className="flex min-h-11 items-center hover:underline">회원 정보</Link>
+            <button type="button" onClick={logout} className="min-h-11 cursor-pointer hover:underline">로그아웃</button>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
@@ -67,13 +79,16 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
     };
   }, [retryKey]);
 
-  if (state === "authorized") {
+  const isWithoutStore = state === "noStore" || state === "hospitalWaiting";
+  if (state === "authorized" || (isWithoutStore && pathname === "/seller/settings")) {
     return (
-      <PlaceProvider initialPlace={place}>
-        <ReservationProvider>
-          <ConsultProvider initialConsults={consults} hospitalName={storeName}>{children}</ConsultProvider>
-        </ReservationProvider>
-      </PlaceProvider>
+      <HasStoreContext value={!isWithoutStore}>
+        <PlaceProvider initialPlace={place}>
+          <ReservationProvider>
+            <ConsultProvider initialConsults={consults} hospitalName={storeName}>{children}</ConsultProvider>
+          </ReservationProvider>
+        </PlaceProvider>
+      </HasStoreContext>
     );
   }
 
@@ -105,7 +120,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
               로그인하기
             </Link>
             <Link href="/signup?type=seller" className={plainButton}>판매자 회원가입</Link>
-            <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
+            <Link href="/" className={plainButton}>메인으로 가기</Link>
           </div>
         </section>
       </AccessShell>
@@ -114,13 +129,13 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
 
   if (state === "hospitalWaiting") {
     return (
-      <AccessShell>
+      <AccessShell hasAccount>
         <section className="grid w-full max-w-md justify-items-center gap-4 rounded-2xl border border-(--line) bg-white p-8 text-center">
           <h1 className="text-xl font-extrabold text-foreground">면허를 확인하고 있어요</h1>
           <p className="text-sm leading-6 text-(--sub)">
             {storeName} 등록을 마쳤어요. 팀이 면허를 확인하면 보호자의 건강 상담에 답할 수 있어요.
           </p>
-          <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
+          <Link href="/" className={plainButton}>메인으로 가기</Link>
         </section>
       </AccessShell>
     );
@@ -145,7 +160,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
             >
               로그아웃하고 판매자로 가입하기
             </button>
-            <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
+            <Link href="/" className={plainButton}>메인으로 가기</Link>
           </div>
         </section>
       </AccessShell>
@@ -154,7 +169,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
 
   if (state === "noStore") {
     return (
-      <AccessShell>
+      <AccessShell hasAccount>
         <PlaceRegisterCard
           onCreated={() => {
             setState("loading");

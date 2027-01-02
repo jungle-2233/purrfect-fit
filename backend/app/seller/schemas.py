@@ -56,6 +56,12 @@ class UrgentRequestSchema(ApiModel):
     target_href: str
 
 
+class ProductOptionSchema(ApiModel):
+    option_id: UUID
+    name: str
+    stock: int
+
+
 class DashboardProductItemSchema(ApiModel):
     product_id: UUID
     name: str
@@ -64,7 +70,8 @@ class DashboardProductItemSchema(ApiModel):
     category_name: str
     category_detail: str | None = None
     price: int
-    stock: int
+    stock: int  # 옵션 재고의 합
+    options: list[ProductOptionSchema]
     sale_status: SaleStatus
     inspection_status: InspectionStatus
     pending_cell_count: int

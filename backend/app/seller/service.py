@@ -25,6 +25,7 @@ from app.seller.product_features import category_names
 from app.seller.product_sizes import size_statuses
 from app.seller.schemas import (
     DashboardProductItemSchema,
+    ProductOptionSchema,
     SellerDashboardBadgesSchema,
     SellerDashboardKpisSchema,
     SellerDashboardResponse,
@@ -152,14 +153,18 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
     product_map = {p.id: p for p in products}
     configs = {row[1].product_id: row[1] for row in product_config_rows}
 
-    stock_by_product: dict[UUID, int] = defaultdict(int)
+    options_by_product: dict[UUID, list[ProductOptionSchema]] = defaultdict(list)
     for opt in db.scalars(
-        select(ProductOption).where(
+        select(ProductOption)
+        .where(
             ProductOption.product_id.in_(owned_product_ids),
             ProductOption.is_active.is_(True),
         )
+        .order_by(ProductOption.sort_order, ProductOption.id)
     ).all():
-        stock_by_product[opt.product_id] += opt.stock
+        options_by_product[opt.product_id].append(
+            ProductOptionSchema(option_id=opt.id, name=opt.name, stock=opt.stock)
+        )
 
     pending_cells_by_product: dict[UUID, int] = defaultdict(int)
     for cell in db.scalars(
@@ -258,7 +263,8 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         else:
             inspection_status = "verified"
 
-        total_stock = stock_by_product.get(prod.id, 0)
+        options = options_by_product[prod.id]
+        total_stock = sum(option.stock for option in options)
         effective_sale_status = (
             "sold_out"
             if cfg.sale_status == "on_sale" and total_stock <= 0
@@ -275,6 +281,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
                 category_detail=cfg.category_detail,
                 price=prod.price,
                 stock=total_stock,
+                options=options,
                 sale_status=effective_sale_status,  # type: ignore[arg-type]
                 inspection_status=inspection_status,  # type: ignore[arg-type]
                 pending_cell_count=pending_count,

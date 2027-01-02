@@ -43,7 +43,7 @@ export function SellerFrame({
           href="/"
           className="shrink-0 rounded-lg border border-(--surface-border) bg-white px-3 py-1.5 text-xs font-bold text-(--foreground-muted) transition hover:border-(--brand) hover:text-(--brand)"
         >
-          쇼핑몰로 가기 ↗
+          메인으로 가기 ↗
         </Link>
       </header>
 
@@ -53,7 +53,7 @@ export function SellerFrame({
         </aside>
 
         <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
-          <div className="mx-auto grid w-full max-w-[1200px] gap-5">
+          <div className="mx-auto grid w-full max-w-[1200px] gap-5 *:min-w-0">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="grid gap-1">
                 {/* 모든 화면이 홈 바로 아래라, 방문 기록 대신 늘 홈으로 돌아간다 */}

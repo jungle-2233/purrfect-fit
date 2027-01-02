@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from uuid import UUID
@@ -9,13 +10,15 @@ from sqlalchemy.orm import Session
 from app.notifications.service import create_notification
 from app.penpals.matching import now
 from app.penpals.models import UserBlock
+from app.penpals.schemas import DogRead
 from app.penpals.views import read_dogs
 from app.pets.models import Pet
 from app.pets.service import KST
 from app.users.models import User
-from app.walks.models import Walk, WalkMember, WalkNotice
+from app.walks.models import Walk, WalkMember, WalkNotice, WalkReport
 from app.walks.schemas import (
     ConfirmedRead,
+    FriendRead,
     JoinInput,
     MemberRead,
     NoticeInput,
@@ -91,13 +94,13 @@ def open_walk(db: Session, user_id: UUID, data: OpenInput) -> WalkState:
 
 def join(db: Session, user_id: UUID, walk_id: UUID, data: JoinInput) -> WalkState:
     _lock_user(db, user_id)
-    walk = _lock_walk(db, walk_id)
+    walk = lock_walk(db, walk_id)
     pet = _my_pet(db, user_id, data.pet_id)
-    if _find_member(db, walk_id, user_id):  # 답을 못 받아 다시 보낸 요청
+    if find_member(db, walk_id, user_id):  # 답을 못 받아 다시 보낸 요청
         return get_state(db, user_id, data.pet_id)
     # 차단 때문에 숨긴 모임은 없는 모임과 똑같이 답한다
     if db.scalar(select(Walk.id).where(Walk.id == walk_id, _has_blocked(user_id))):
-        raise _not_found()
+        raise not_found()
     _check_not_started(walk)
     _check(db, user_id, walk, pet)
     active = select(func.count()).where(
@@ -112,10 +115,10 @@ def join(db: Session, user_id: UUID, walk_id: UUID, data: JoinInput) -> WalkStat
 
 
 def leave(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
-    walk = _lock_walk(db, walk_id)
-    member = _find_member(db, walk_id, user_id, is_active=False)
+    walk = lock_walk(db, walk_id)
+    member = find_member(db, walk_id, user_id, is_active=False)
     if member is None or walk.host_user_id == user_id:
-        raise _not_found()
+        raise not_found()
     if member.cancelled_at is None:
         _check_not_started(walk)
         member.cancelled_at = now()
@@ -125,9 +128,9 @@ def leave(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
 
 
 def cancel(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
-    walk = _lock_walk(db, walk_id)
+    walk = lock_walk(db, walk_id)
     if walk.host_user_id != user_id:
-        raise _not_found()
+        raise not_found()
     if walk.cancelled_at is None:
         _check_not_started(walk)
         walk.cancelled_at = now()
@@ -135,13 +138,13 @@ def cancel(db: Session, user_id: UUID, walk_id: UUID) -> WalkState:
         message = f"{day.month}월 {day.day}일 산책 모임이 취소됐어요."
         _notify_guests(db, walk, "walk_cancelled", walk_id, message)
         db.commit()
-    return get_state(db, user_id, _find_member(db, walk_id, user_id).pet_id)
+    return get_state(db, user_id, find_member(db, walk_id, user_id).pet_id)
 
 
 def send_notice(db: Session, user_id: UUID, walk_id: UUID, data: NoticeInput) -> WalkState:
-    walk = _lock_walk(db, walk_id)
+    walk = lock_walk(db, walk_id)
     if walk.host_user_id != user_id:
-        raise _not_found()
+        raise not_found()
     saved = db.get(WalkNotice, data.notice_id)
     if saved and saved.walk_id != walk_id:
         raise HTTPException(409, "공지를 보내지 못했어요. 다시 보내 주세요.")
@@ -155,7 +158,7 @@ def send_notice(db: Session, user_id: UUID, walk_id: UUID, data: NoticeInput) ->
         message = "산책 모임에 새 공지가 있어요."
         _notify_guests(db, walk, "walk_notice", data.notice_id, message)
         db.commit()
-    return get_state(db, user_id, _find_member(db, walk_id, user_id).pet_id)
+    return get_state(db, user_id, find_member(db, walk_id, user_id).pet_id)
 
 
 def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
@@ -171,9 +174,10 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
     open_ids = {walk.id for walk in walks if _is_open(walk)} & {
         member.walk_id for member, _ in rows if member.user_id == user_id
     }
+    left = _read_left(db, user_id, [member for member, _ in rows])
     dogs = read_dogs(
         db,
-        {member.pet_id for member, _ in rows},
+        {member.pet_id for member in [*left, *(member for member, _ in rows)]},
         model_pet_ids={member.pet_id for member, _ in rows if member.walk_id in open_ids},
     )
     notices = db.scalars(
@@ -181,14 +185,13 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
         .where(WalkNotice.walk_id.in_([m.walk_id for m, _ in rows if m.user_id == user_id]))
         .order_by(WalkNotice.created_at.desc(), WalkNotice.id)
     ).all()
+    friend = _friend_reader(db, user_id, dogs)
     result = []
     for walk in walks:
         joined = [(member, greeting) for member, greeting in rows if member.walk_id == walk.id]
         others = [
             MemberRead(
-                member_id=member.id,
-                name=dogs[member.pet_id].name,
-                image_url=dogs[member.pet_id].image_url,
+                **friend(member).model_dump(),
                 weight_band_kg=dogs[member.pet_id].weight_band_kg,
                 walk_greeting=greeting,
                 is_host=member.user_id == walk.host_user_id,
@@ -218,6 +221,7 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
                 confirmed=ConfirmedRead(
                     meeting_spot=walk.meeting_spot,
                     members=others,
+                    left_members=[friend(member) for member in left if member.walk_id == walk.id],
                     notices=[
                         NoticeRead(notice_id=one.id, body=one.body, created_at=one.created_at)
                         for one in notices
@@ -229,6 +233,47 @@ def _read(db: Session, user_id: UUID, walks: list[Walk]) -> list[WalkRead]:
             )
         )
     return result
+
+
+def _read_left(db: Session, user_id: UUID, active: list[WalkMember]) -> list[WalkMember]:
+    """내가 확정된 모임에서 나와 함께 있다가 참가를 취소한 사람. 다시 신청한 사람은 뺀다."""
+    joined_at = {one.walk_id: one.created_at for one in active if one.user_id == user_id}
+    here = {(member.walk_id, member.user_id) for member in active}
+    rows = db.scalars(
+        select(WalkMember)
+        .where(WalkMember.walk_id.in_(joined_at), WalkMember.cancelled_at.is_not(None))
+        .order_by(WalkMember.cancelled_at.desc(), WalkMember.id)
+    )
+    latest: dict[tuple[UUID, UUID], WalkMember] = {}  # 여러 번 취소했으면 마지막 것 하나만
+    for member in rows:
+        key = (member.walk_id, member.user_id)
+        if key not in here and member.cancelled_at > joined_at[member.walk_id]:
+            latest.setdefault(key, member)
+    return list(latest.values())
+
+
+def _friend_reader(
+    db: Session, user_id: UUID, dogs: dict[UUID, DogRead]
+) -> Callable[[WalkMember], FriendRead]:
+    """참가자에 내가 차단하고 신고했는지를 더하는 함수를 만든다."""
+    blocked = set(
+        db.scalars(select(UserBlock.blocked_user_id).where(UserBlock.blocker_user_id == user_id))
+    )
+    reported = {
+        (walk_id, reported_id)
+        for walk_id, reported_id in db.execute(
+            select(WalkReport.evidence["walk_id"].astext, WalkReport.reported_user_id).where(
+                WalkReport.reporter_user_id == user_id
+            )
+        )
+    }
+    return lambda member: FriendRead(
+        member_id=member.id,
+        name=dogs[member.pet_id].name,
+        image_url=dogs[member.pet_id].image_url,
+        is_blocked=member.user_id in blocked,
+        is_reported=(str(member.walk_id), member.user_id) in reported,
+    )
 
 
 @dataclass(frozen=True)
@@ -245,7 +290,7 @@ def find_seat(db: Session, user_id: UUID, walk_id: UUID) -> Seat | None:
     walk = db.get(Walk, walk_id)
     if walk is None or not _is_open(walk):
         return None
-    member = _find_member(db, walk_id, user_id)
+    member = find_member(db, walk_id, user_id)
     if member is None:
         return None
     members = db.execute(
@@ -265,7 +310,7 @@ def find_my_walk(db: Session, user_id: UUID, pet_id: UUID, walk_id: UUID) -> Wal
     walk = db.get(Walk, walk_id)
     if walk is None or not _is_open(walk):
         return None
-    member = _find_member(db, walk_id, user_id)
+    member = find_member(db, walk_id, user_id)
     return walk if member and member.pet_id == pet_id else None
 
 
@@ -310,14 +355,14 @@ def _lock_user(db: Session, user_id: UUID) -> None:
     db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
-def _lock_walk(db: Session, walk_id: UUID) -> Walk:
+def lock_walk(db: Session, walk_id: UUID) -> Walk:
     walk = db.get(Walk, walk_id, with_for_update=True)
     if walk is None:
-        raise _not_found()
+        raise not_found()
     return walk
 
 
-def _not_found() -> HTTPException:
+def not_found() -> HTTPException:
     return HTTPException(404, "모임을 찾을 수 없어요.")
 
 
@@ -328,7 +373,7 @@ def _my_pet(db: Session, user_id: UUID, pet_id: UUID) -> Pet:
     return pet
 
 
-def _find_member(
+def find_member(
     db: Session, walk_id: UUID, user_id: UUID, *, is_active: bool = True
 ) -> WalkMember | None:
     """is_active가 False면 취소한 참가도 찾는다. 참가 중인 것, 최근에 취소한 것 차례로 고른다."""

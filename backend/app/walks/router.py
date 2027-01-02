@@ -6,8 +6,15 @@ from fastapi import APIRouter, Depends, Query, Response
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
 from app.users.service import CurrentUserId
-from app.walks import service
-from app.walks.schemas import JoinInput, NoticeInput, OpenInput, TemperInput, WalkState
+from app.walks import safety, service
+from app.walks.schemas import (
+    JoinInput,
+    NoticeInput,
+    OpenInput,
+    ReportInput,
+    TemperInput,
+    WalkState,
+)
 
 
 def no_store(response: Response) -> None:
@@ -62,3 +69,16 @@ def send_notice(
 ) -> WalkState:
     """모임장이 참가자에게 공지한다."""
     return service.send_notice(db, user_id, walk_id, data)
+
+
+@router.post("/{walk_id}/members/{member_id}/block")
+def block(walk_id: UUID, member_id: UUID, db: DbSession, user_id: CurrentUserId) -> WalkState:
+    return safety.block(db, user_id, walk_id, member_id)
+
+
+@router.post("/{walk_id}/members/{member_id}/report")
+def report(
+    walk_id: UUID, member_id: UUID, data: ReportInput, db: DbSession, user_id: CurrentUserId
+) -> WalkState:
+    """신고하면 차단도 함께 한다."""
+    return safety.report(db, user_id, walk_id, member_id, data)

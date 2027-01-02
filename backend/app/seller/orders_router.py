@@ -9,6 +9,7 @@ from app.core.db import DbSession
 from app.seller import orders_service
 from app.seller.models import SellerStore
 from app.seller.orders_schemas import (
+    DelayNoticeRequest,
     DeliverOrderRequest,
     SellerOrderListResponse,
     SellerOrderSchema,
@@ -61,6 +62,18 @@ def list_orders(
 )
 def confirm_order(order_id: UUID, db: DbSession, store: StoreDep) -> SellerOrderSchema:
     return orders_service.confirm_order(db, order_id, store.id)
+
+
+@orders_router.post(
+    "/orders/{order_id}/delay",
+    response_model=SellerOrderSchema,
+    dependencies=[Depends(ensure_allowed_origin)],
+)
+def notify_delay(
+    order_id: UUID, payload: DelayNoticeRequest, db: DbSession, store: StoreDep
+) -> SellerOrderSchema:
+    """발송이 늦어진다고 구매자에게 종 알림을 보낸다."""
+    return orders_service.notify_delay(db, order_id, payload, store.id)
 
 
 @orders_router.post(

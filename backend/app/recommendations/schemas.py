@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BeforeValidator,
     Field,
     PrivateAttr,
@@ -229,9 +230,74 @@ class WornPreview(ApiModel):
     size_label: Annotated[str, StringConstraints(min_length=1, max_length=100)]
 
 
+class BudgetSelectionLine(ApiModel):
+    key: str
+    product_id: UUID
+    option_id: UUID
+    quantity: Annotated[int, Field(strict=True, gt=0)]
+
+
+def _unique_budget_selection_lines(lines: list[BudgetSelectionLine]) -> list[BudgetSelectionLine]:
+    identities = {(line.key, line.product_id, line.option_id) for line in lines}
+    if len(identities) != len(lines):
+        raise ValueError("같은 품목의 동일 옵션은 수량을 합쳐 보내 주세요.")
+    return lines
+
+
+BudgetSelectionLines = Annotated[
+    list[BudgetSelectionLine], AfterValidator(_unique_budget_selection_lines),
+]
+
+
+class ShoppingBudgetSelection(ApiModel):
+    target_amount: Annotated[int, Field(strict=True, ge=0)] | None
+    lines: BudgetSelectionLines
+
+
+class ShoppingBudgetSummary(ShoppingBudgetSelection):
+    subtotal: int | None
+    over_by: int | None
+
+
+class BudgetAdjustmentPreviewRequest(ApiModel):
+    pet_id: UUID
+    fixed_lines: BudgetSelectionLines
+
+
+class BudgetAdjustmentPreview(ApiModel):
+    target_amount: int | None
+    fixed_subtotal: int | None
+    remaining_amount: int | None
+    fixed_over_by: int | None
+
+
+class BudgetAlternativesRequest(BudgetAdjustmentPreviewRequest):
+    adjustable_item_keys: Annotated[set[str], Field(min_length=1)]
+
+
+BudgetAlternativeStage = Literal["same_product_option", "one_item", "multiple_items"]
+
+
+class BudgetAlternativeProposal(ApiModel):
+    stage: BudgetAlternativeStage
+    lines: BudgetSelectionLines
+    subtotal: int
+
+
+class BudgetAlternativesView(ApiModel):
+    status: Literal["within_budget", "proposed", "not_found", "unconfirmed"] = "unconfirmed"
+    target_amount: int | None = None
+    current_subtotal: int | None = None
+    fixed_subtotal: int | None = None
+    fixed_over_by: int | None = None
+    proposal: BudgetAlternativeProposal | None = None
+    minimum_shortfall: int | None = None
+
+
 class SaveSelectionsRequest(ApiModel):
     pet_id: UUID
     selections: dict[str, ProductIds]
+    budget_selection: ShoppingBudgetSelection | None = None
 
 
 class PlaceSearchLocation(ApiModel):
@@ -247,6 +313,8 @@ class ShoppingTurnRequest(ApiModel):
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None
+    # 산책 모임 준비 대화를 시작하는 첫 요청에만 보낸다. 이후에는 서버가 대화에서 읽는다.
+    walk_id: UUID | None = None
     selection: TableSelection | None = None
     # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
     selections: dict[str, ProductIds] | None = None
@@ -260,6 +328,12 @@ class ShoppingTurnRequest(ApiModel):
         if isinstance(data, dict) and "branch" in data:
             raise ValueError("대화 분기는 지원하지 않아요. branch를 빼고 보내 주세요.")
         return data
+
+    @model_validator(mode="after")
+    def check_walk(self):
+        if self.walk_id and self.session_id:
+            raise ValueError("산책 모임은 새 대화를 시작할 때만 연결할 수 있어요.")
+        return self
 
     @model_validator(mode="after")
     def check_replacement_confirmation(self):
@@ -311,6 +385,7 @@ class SelectionView(ApiModel):
     pet_id: UUID
     replacement: Replacement | None = None
     replacement_unavailable: bool = False
+    budget_summary: ShoppingBudgetSummary | None = None
 
 
 class ChatSessionView(SelectionView):

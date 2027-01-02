@@ -16,8 +16,13 @@ export function createProduct(productId: string, input: ProductInput, cover: Blo
   return apiRequest(PRODUCTS, { method: "POST", body });
 }
 
-export function startSelling(productId: string): Promise<void> {
-  return apiRequest(`${PRODUCTS}/${productId}/sale-status`, { method: "PUT", body: { saleStatus: "on_sale" } });
+export function changeSaleStatus(productId: string, saleStatus: "on_sale" | "sold_out"): Promise<void> {
+  return apiRequest(`${PRODUCTS}/${productId}/sale-status`, { method: "PUT", body: { saleStatus } });
+}
+
+/** seenStock은 화면에서 본 재고. 그사이 바뀌었으면 저장하지 않고 409가 온다. */
+export function saveStock(productId: string, optionId: string, stock: number, seenStock: number): Promise<void> {
+  return apiRequest(`${PRODUCTS}/${productId}/options/${optionId}/stock`, { method: "PUT", body: { stock, seenStock } });
 }
 
 export function fetchSizeReview(productId: string): Promise<SizeReview> {

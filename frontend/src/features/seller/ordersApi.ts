@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/apiClient";
 import type {
+  DelayReason,
   SellerOrder,
   SellerOrderStatus,
   SellerOrdersResponse,
@@ -46,6 +47,14 @@ export function shipSellerOrder(
   return apiRequest<SellerOrder>(`/api/seller/orders/${encodeURIComponent(orderId)}/ship`, {
     method: "POST",
     body: payload,
+  });
+}
+
+/** 발송이 늦어진다고 구매자에게 종 알림을 보낸다. */
+export function notifySellerOrderDelay(orderId: string, shipDate: string, reason: DelayReason): Promise<SellerOrder> {
+  return apiRequest<SellerOrder>(`/api/seller/orders/${encodeURIComponent(orderId)}/delay`, {
+    method: "POST",
+    body: { shipDate, reason },
   });
 }
 

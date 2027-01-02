@@ -1,12 +1,13 @@
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
 
 from app.auth.schemas import AuthUserResponse
 from app.auth.security import AccessTokenClaims, decode_access_token
 from app.auth.service import load_verified_user_for_sensitive_action
 from app.core.config import settings
-from app.core.db import DbSession
+from app.core.db import DbSession, engine
 
 ACCESS_COOKIE_NAME = "purrfect_access"
 REFRESH_COOKIE_NAME = "purrfect_refresh"
@@ -62,6 +63,12 @@ def get_current_user_strict(
         family_id=claims.family_id,
         token_version=claims.token_version,
     )
+
+
+def check_session(claims: AccessTokenClaims) -> None:
+    """로그아웃한 기기면 401로 답한다. AI나 사진을 기다리는 동안 DB 연결을 잡지 않게 바로 닫는다."""
+    with Session(engine) as db:
+        get_current_user_strict(db, claims)
 
 
 CurrentUserStrict = Annotated[AuthUserResponse, Depends(get_current_user_strict)]

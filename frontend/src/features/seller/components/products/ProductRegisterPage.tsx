@@ -7,13 +7,14 @@ import { useMockSession } from "@/entities/session/useMockSession";
 import { dataUrlToBlob, shrinkPhoto } from "@/lib/photo";
 import { useProductChoices } from "../../hooks/useProductChoices";
 import { clearDraft, readDraft, saveDraft } from "../../productDraft";
-import { EMPTY_PRODUCT, hasSizes, isClothes, isEdible, MAX_KEYWORDS, missingFields, toProductInput, type ProductForm } from "../../productForm";
+import { EMPTY_PRODUCT, hasSizes, isClothes, isEdible, MAX_KEYWORDS, missingFields, partsOf, toProductInput, type ProductForm } from "../../productForm";
 import { createProduct } from "../../productsApi";
 import type { ProductInput } from "../../productTypes";
 import { Chip, InputField, plainButton, primaryButton, TextArea } from "../place/fields";
 import { useSave } from "../place/useSave";
 import { SellerFrame } from "../SellerFrame";
 import { BasisChips } from "./BasisChips";
+import { ChestChips, SizeNotes } from "./ChestChips";
 import { FeaturesCard } from "./FeaturesCard";
 import { OptionRows } from "./OptionRows";
 import { PhotosCard } from "./PhotosCard";
@@ -32,7 +33,7 @@ export function ProductRegisterPage() {
   const userId = useMockSession().session?.userId;
   const draft = useMemo(() => (userId ? readDraft(userId) : null), [userId]);
   const { choices, isFailed, retry } = useProductChoices();
-  const { category, isShoes } = form;
+  const { category, isShoes, chest } = form;
   const chosen = choices?.categories.find(({ code }) => code === category);
   const features = (isClothes(category) && isShoes ? choices?.shoeFeatures : chosen?.features) ?? [];
   const missing = missingFields(form, !!cover);
@@ -68,7 +69,7 @@ export function ProductRegisterPage() {
       if (!shrunk) return setError("대표 사진을 읽지 못했어요. 다른 사진을 골라 주세요.");
       const { sizeStatus } = await createProduct(productId, result.input, dataUrlToBlob(shrunk), details);
       if (userId) clearDraft(userId);
-      router.push(sizeStatus && sizeStatus !== "saved" ? `/seller/products/${productId}/sizes` : "/seller#products");
+      router.push(sizeStatus && sizeStatus !== "saved" ? `/seller/products/${productId}/sizes` : "/seller/products");
     });
   }
 
@@ -128,8 +129,10 @@ export function ProductRegisterPage() {
               ? "신발 사이즈표는 AI가 읽지 않아요. 발길이와 발볼을 적고, 모르는 칸은 비워 두세요."
               : "치수를 모두 비워 두면 상세 사진의 사이즈표를 AI가 나중에 차례대로 읽어요. 읽지 못하면 사진을 보고 직접 적을 수 있어요."}
           </p>
-          <OptionRows isShoes={isShoes} rows={form.rows} onChange={(rows) => change({ rows })} />
-          {hasSizes(form.rows, isShoes) && <div className="mt-4"><BasisChips isShoes={isShoes} value={form.basis} onChange={(basis) => change({ basis })} /></div>}
+          {!isShoes && <ChestChips value={chest} onChange={(next) => change({ chest: next })} />}
+          <OptionRows isShoes={isShoes} chest={chest} rows={form.rows} onChange={(rows) => change({ rows })} />
+          {!isShoes && <div className="mt-3"><SizeNotes rows={form.rows} chest={chest} /></div>}
+          {hasSizes(form.rows, partsOf(isShoes, chest)) && <div className="mt-4"><BasisChips isShoes={isShoes} value={form.basis} onChange={(basis) => change({ basis })} /></div>}
         </Card>
       ) : (
         <Card title={isEdible(category) ? "4. 재고와 원료" : "4. 재고"}>

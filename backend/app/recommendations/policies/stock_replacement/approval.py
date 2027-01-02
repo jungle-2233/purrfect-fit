@@ -100,6 +100,7 @@ def prepare_stock_view(
             stock.active_key = old.active_key
             stock.candidates = old.candidates
             stock.selected = {k: v for k, v in old.selected.items() if k != "stock"}
+            stock.budget_selection = old.budget_selection
 
     state = SearchState.model_validate(metadata)
     stock.allergies = list(dict.fromkeys([*stock.allergies, *state.retained_ingredients()]))

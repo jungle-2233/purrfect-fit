@@ -19,6 +19,7 @@ from app.seller.product_schemas import (
     SaleStatusUpdate,
     SizeReview,
     SizeTableInput,
+    StockUpdate,
 )
 
 products_router = APIRouter(prefix="/products", dependencies=[Depends(ensure_allowed_origin)])
@@ -49,6 +50,14 @@ def set_sale_status(
     products_service.set_sale_status(db, user.user_id, product_id, data.sale_status)
 
 
+@products_router.put("/{product_id}/options/{option_id}/stock", status_code=204)
+def set_stock(
+    product_id: UUID, option_id: UUID, data: StockUpdate, db: DbSession, user: CurrentUserStrict
+) -> None:
+    """옵션 하나의 재고를 고친다. 화면을 연 뒤 재고가 바뀌었으면 409를 보낸다."""
+    products_service.set_stock(db, user.user_id, product_id, option_id, data)
+
+
 @products_router.get("/{product_id}/sizes")
 def get_sizes(product_id: UUID, db: DbSession, user: CurrentUserStrict) -> SizeReview:
     """AI가 읽은 사이즈와 사진. 옷만 볼 수 있다."""
@@ -59,5 +68,5 @@ def get_sizes(product_id: UUID, db: DbSession, user: CurrentUserStrict) -> SizeR
 def approve_sizes(
     product_id: UUID, data: SizeTableInput, db: DbSession, user: CurrentUserStrict
 ) -> None:
-    """사진을 보고 확인하거나 직접 적은 사이즈를 저장한다. 이미 저장된 사이즈는 못 고친다."""
+    """사진을 보고 확인하거나 직접 적은 사이즈를 저장한다. 이미 저장된 사이즈는 고친다."""
     product_sizes.approve_sizes(db, user.user_id, product_id, data)
