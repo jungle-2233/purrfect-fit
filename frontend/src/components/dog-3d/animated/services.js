@@ -2,10 +2,11 @@
 // 길이는 모두 강아지 크기(m)에 곱하는 값이다. 옷을 갈아입는 장면은 소품 없이 옷만 바꾼다.
 import * as THREE from "three";
 import { clamp, step } from "./acts.js";
-import { makeBed, makeLeash, makeSign, makeStethoscope, makeSuitcase, makeTree } from "./service-props.js";
+import { makeBed, makeLeash, makeSign, makeStethoscope, makeSuitcase } from "./service-props.js";
+import { makeScenery } from "./walk-scenery.js";
 
 const IN = 0.5, OUT = 0.22; // 소품이 나타나고 사라지는 시간(초)
-const STEPS = 0.75; // 제자리에서 걸을 때 발을 내딛는 정도. 땅이 그대로라 보폭이 크면 발이 미끄러져 보인다
+const STEPS = 0.75; // 제자리에서 걸을 때 발을 내딛는 정도. 둘레의 풍경도 이 빠르기로 지나간다(walk-scenery.js)
 const LIE = 0.7; // 엎드리는 시간
 const HUSHED = new Set(["vet", "hotel"]); // 입을 다물고 있는 장면
 const FLOOR = { walk: "#cfe0b4", vet: "#d5e8e4", hotel: "#eedbc9" };
@@ -15,7 +16,7 @@ const YAW = (50 * Math.PI) / 180;
 const spot = (right, back) => [right * Math.cos(YAW) - back * Math.sin(YAW), -right * Math.sin(YAW) - back * Math.cos(YAW)];
 
 const SCENES = {
-  walk: [[makeTree, 0.74, 0.3, 1.05], [makeTree, -0.74, -0.34, 0.5], [makeLeash]],
+  walk: [[makeScenery], [makeLeash]],
   vet: [[makeStethoscope], [makeSign, 0.84, 0.16, 1]],
   hotel: [[makeBed], [makeSuitcase, 0.8, 0.22, 1]],
 };
@@ -40,7 +41,7 @@ export function createServices({ scene, getDog, floor }) {
     motion.acting = null;
     if (motion.action === "walk") motion.action = null;
     (SCENES[name] ?? []).forEach(([make, right = 0, back = 0, size = 1], i) => {
-      const prop = make(dog), [x, z] = spot(right, back);
+      const prop = make(dog, radius), [x, z] = spot(right, back);
       if (!prop.follow) { prop.group.position.set(x * radius, 0, z * radius + dog.feetZ); prop.size = size * motion.scale; prop.group.scale.setScalar(1e-4); }
       prop.group.visible = false;
       scene.add(prop.group);
@@ -52,20 +53,22 @@ export function createServices({ scene, getDog, floor }) {
     show,
     /** 셰이더를 미리 준비할 때 쓸 소품을 하나씩 내준다 */
     *samples() {
-      for (const [i, [make]] of Object.values(SCENES).flat().entries()) yield (samples[i] ??= make(getDog())).group;
+      for (const [i, [make]] of Object.values(SCENES).flat().entries()) yield (samples[i] ??= make(getDog(), radius)).group;
     },
     get isOn() { return now !== null; },
     setRadius(r) { radius = r; },
     /** motion.js가 자세를 만들 때 */
     pose(P, dt) {
       const { motion } = getDog();
-      if (now === "walk") { motion.action = "walk"; motion.left = 1; motion.glide = STEPS; motion.isGroundStill = true; }
+      if (now === "walk") { motion.action = "walk"; motion.left = 1; motion.isGroundStill = true; }
       else if (motion.walk === 0) motion.isGroundStill = false;
       lie = clamp(lie + (now === "hotel" ? dt : -dt) / LIE);
       if (HUSHED.has(now)) motion.holding = true;
       if (lie > 0) doze(P, motion, step(0, 1, lie));
       if (now === "vet") { P.turn("neck1", -6); P.turn("head", 2, 0, 7 * Math.sin(motion.time * 1.7)); P.calm *= 0.45; }
     },
+    /** 자세를 다 만든 뒤. 들판에서 가지 않은 장면에는 running.js의 settle이 발을 모으므로, 그다음에 다시 내딛게 한다 */
+    stride() { if (now === "walk") getDog().motion.glide = STEPS; },
     /** 화면을 그리기 전에, 강아지 자세가 정해진 뒤 */
     update(dt) {
       for (let i = shown.length - 1; i >= 0; i--) {
@@ -80,7 +83,7 @@ export function createServices({ scene, getDog, floor }) {
     },
     eachThing(add) {
       const box = new THREE.Box3(), at = new THREE.Vector3();
-      for (const { prop } of shown) if (prop.group.visible) { box.setFromObject(prop.group); for (const y of [box.min.y, box.max.y]) add(box.getCenter(at).setY(y), 0.05); }
+      for (const { prop } of shown) if (prop.group.visible) { if (prop.reach) { prop.reach(add); continue; } box.setFromObject(prop.group); for (const y of [box.min.y, box.max.y]) add(box.getCenter(at).setY(y), 0.05); }
     },
     dispose() { for (const { prop } of shown.splice(0)) { scene.remove(prop.group); prop.dispose(); } samples.splice(0).forEach((one) => one.dispose()); },
   };

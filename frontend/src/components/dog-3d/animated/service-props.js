@@ -3,11 +3,11 @@
 import * as THREE from "three";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const paint = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.82, envMapIntensity: 0.7, ...more });
-const mesh = (geometry, material, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); return m; };
+export const paint = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.82, envMapIntensity: 0.7, ...more });
+export const mesh = (geometry, material, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); return m; };
 
 /** 소품 밑의 흐린 그림자 */
-function shadow(wide, deep = wide) {
+export function shadow(wide, deep = wide) {
   const c = document.createElement("canvas"); c.width = c.height = 64;
   const g = c.getContext("2d"), fade = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   fade.addColorStop(0, "rgba(40,44,38,.42)"); fade.addColorStop(0.55, "rgba(40,44,38,.22)"); fade.addColorStop(1, "rgba(40,44,38,0)");
@@ -17,7 +17,7 @@ function shadow(wide, deep = wide) {
   return m;
 }
 
-function bundle(parts, more = {}) {
+export function bundle(parts, more = {}) {
   const group = new THREE.Group();
   group.add(...parts);
   return { group, dispose: () => group.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }), ...more };
@@ -58,31 +58,50 @@ export function makeLeash({ motion }) {
 }
 
 const NECK_BONES = /^(chest|neck|scap|upper)/;
-/** 목과 가슴의 살 가운데 from에서 dir 쪽으로 가장 멀리 나온 거리. 늘어진 귀와 얼굴과 허리는 세지 않는다 */
-function reachOf({ skin: { pos, bone }, motion }) {
-  const isNeck = motion.names.map((name) => NECK_BONES.test(name)), p = V(), near = [];
-  for (let i = 0; i < pos.length / 3; i++) if (isNeck[bone[i * 4]] && pos[i * 3 + 2] > motion.rest.chest.z) near.push(i);
-  return (from, dir) => {
-    let far = 0;
-    for (const i of near) {
-      p.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).sub(from);
-      const along = p.dot(dir);
-      if (along > far && along > 0.97 * p.length()) far = along;
-    }
+const PRESSED = 0.55; // 줄에 눌리고 남는 털의 두께
+const TURNS = 48; // 목둘레를 나누는 수
+
+/** 목과 가슴의 겉(치수를 맞추고 털까지 얹은 점). 늘어진 귀와 얼굴과 허리는 빼고 from에서 본 자리로 준다 */
+function neckPoints({ skin: { bone }, shell, motion }, from) {
+  const isNeck = motion.names.map((name) => NECK_BONES.test(name)), pos = shell(PRESSED), near = [];
+  for (let i = 0; i < pos.length / 3; i++) if (isNeck[bone[i * 4]] && pos[i * 3 + 2] > motion.rest.chest.z) near.push(V(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).sub(from));
+  return near;
+}
+
+/** 점들 가운데 dir 쪽으로 가장 멀리 나온 거리 */
+function reachOf(points, dir) {
+  let far = 0;
+  for (const p of points) { const along = p.dot(dir); if (along > far && along > 0.97 * p.length()) far = along; }
+  return far;
+}
+
+/** 점들을 팽팽하게 감싼 고리 [[x, y], ...]를 가운데에서 본 각도로 읽는 함수. 움푹한 곳은 건너뛰고 나온 곳에만 닿는다 */
+function snug(points) {
+  const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const side = (list) => { const out = []; for (const p of list) { while (out.length > 1 && turn(out.at(-2), out.at(-1), p) <= 0) out.pop(); out.push(p); } return out.slice(0, -1); };
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]), ring = [...side(sorted), ...side(sorted.reverse())];
+  return (x, y) => {
+    let far = Infinity;
+    ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], nx = b[1] - a[1], ny = a[0] - b[0], d = nx * x + ny * y; if (d > 1e-12) far = Math.min(far, (nx * a[0] + ny * a[1]) / d); });
     return far;
   };
 }
 
-/** 목에 건 청진기. 목뒤를 돌아 가슴 앞에서 한 줄로 모이고, 끝에 둥근 판이 달린다. 강아지마다 목과 가슴의 굵기를 재서 털 위에 얹는다 */
+/** 목에 건 청진기. 목뒤를 돌아 가슴 앞에서 한 줄로 모이고, 끝에 둥근 판이 달린다. 지금 치수의 목과 가슴에 털을 살짝 누르고 얹는다 */
 export function makeStethoscope(dog) {
-  const { motion } = dog, { rest, scale: u } = motion, far = reachOf(dog), lift = 0.024 * u;
+  const { motion } = dog, { rest, scale: u } = motion, lift = 0.005 * u;
   const from = rest.chest.clone().lerp(rest.neck1, 0.9), front = V(0, -0.42, 0.9).normalize(), nape = V(0, 0.9, -0.3).normalize();
-  const at = (x, y, z, more = 0) => { const dir = V(x, y, z).normalize(); return dir.clone().multiplyScalar(far(from, dir) + lift + more).add(from); };
-  const around = (deg) => { const a = (deg * Math.PI) / 180; const c = Math.cos(a), to = c > 0 ? front : nape; return at(Math.sin(a), to.y * Math.abs(c), to.z * Math.abs(c)); };
-  const join = at(0.05, -0.56, 0.8, 0.012 * u), end = at(0.2, -0.92, 0.66, 0.014 * u);
+  const points = neckPoints(dog, from), over = nape.clone().cross(V(1, 0, 0)), under = front.clone().cross(V(1, 0, 0));
+  const at = (x, y, z, more = 0) => { const dir = V(x, y, z).normalize(); return dir.clone().multiplyScalar(reachOf(points, dir) + lift + more).add(from); };
+  // 목뒤 쪽 반과 가슴 쪽 반은 기울기가 다르다. 고리가 지나는 자리의 살만 골라 펼친 그림에서 팽팽하게 감는다
+  const near = []; for (const p of points) for (const [way, off, sign] of [[nape, over, -1], [front, under, 1]]) { const along = p.dot(way); if (along >= 0 && Math.abs(p.dot(off)) < 0.009 * u) near.push([p.x, sign * along]); }
+  const edge = snug(near), rims = Array.from({ length: TURNS }, (_, i) => edge(Math.sin((i / TURNS) * 2 * Math.PI), Math.cos((i / TURNS) * 2 * Math.PI)));
+  const far = (i) => [-2, -1, 0, 1, 2].reduce((sum, k) => sum + rims[(i + k + TURNS) % TURNS] / 5, 0); // 꺾인 곳을 둥글린다
+  const around = (i) => { const a = (i / TURNS) * 2 * Math.PI, x = Math.sin(a), y = Math.cos(a), r = far(i) + lift; return V(x * r, 0, 0).addScaledVector(y > 0 ? front : nape, Math.abs(y) * r).add(from); };
+  const join = at(0.05, -0.56, 0.8, 0.005 * u), end = at(0.2, -0.92, 0.66, 0.006 * u);
   const tube = paint("#2f5d8c", { roughness: 0.42 }), steel = paint("#c3ccd4", { roughness: 0.28, metalness: 0.55, envMapIntensity: 1.3 }), white = paint("#f7fafb", { roughness: 0.4 });
   const pipe = (points, r) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, false, "centripetal"), 120, r * u, 14), tube);
-  const loop = pipe([join, ...[32, 62, 95, 130, 180, 230, 265, 298, 328].map(around), join], 0.0062), drop = pipe([join, join.clone().lerp(end, 0.5).add(V(0, 0, 0.006 * u)), end], 0.0068);
+  const loop = pipe([join, ...Array.from({ length: TURNS / 2 - 3 }, (_, i) => around(i * 2 + 4)), join], 0.0062), drop = pipe([join, join.clone().lerp(end, 0.5).add(V(0, 0, 0.006 * u)), end], 0.0068);
   const knot = mesh(new THREE.SphereGeometry(0.0105 * u, 24, 16), steel, ...join.toArray());
   const disc = new THREE.Group(), out = V(0.3, -0.12, 1).normalize();
   const plate = (r, h, y, material) => { const m = mesh(new THREE.CylinderGeometry(r * u, r * u, h * u, 48), material, 0, y * u, 0); return m; };
