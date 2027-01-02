@@ -376,7 +376,7 @@ class TurnContext:
     selected_ids: frozenset[UUID] = frozenset()
 
 
-def _check_pet_name(context: TurnContext, pet_name: str | None) -> str | None:
+def check_pet_name(context: TurnContext, pet_name: str | None) -> str | None:
     if pet_name is None or pet_name.strip() == context.pet_name:
         return None
     return f"지금은 {context.pet_name} 기준으로 보고 있어요. 반려견을 확인해 주세요."
@@ -514,7 +514,7 @@ def prepare_search(
     requested = request.purchase_conditions
     if request.other_pet:
         return blocked("선물 받을 아이의 치수를 확인해 주세요.")
-    if reason := _check_pet_name(context, request.pet_name):
+    if reason := check_pet_name(context, request.pet_name):
         return blocked(reason)
     if request.confirm_override:
         if previous.pending_override and not (

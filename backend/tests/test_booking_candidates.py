@@ -126,6 +126,7 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
     actions = iter([
         ToolCallPart("search_nearby_services", {
             "service_type": "grooming",
+            "pet_name": pet.name,
             "start_at": schedule,
         }),
         ToolCallPart("final_result", {
@@ -170,6 +171,37 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
     )
     assert restored.status_code == 200, restored.text
     assert restored.json()["messages"][-1]["text"] == reply
+
+
+def test_chat_asks_to_confirm_other_pet_before_searching(client, db, pet, monkeypatch):
+    pet.name = "콩이"
+    db.flush()
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(
+        "app.pet_agent.place_search._search",
+        lambda *args: pytest.fail("다른 반려견 이름으로 업체를 조회했어요."),
+    )
+    day = datetime.now(KST).date() + timedelta(days=2)
+    arguments = {"service_type": "hotel", "check_in_date": day.isoformat(),
+                 "check_out_date": (day + timedelta(days=1)).isoformat()}
+    actions = iter([
+        ToolCallPart("search_nearby_services", {**arguments, "pet_name": "노랑"}),
+        ToolCallPart("search_nearby_services", {**arguments, "pet_name": None}),
+        ToolCallPart("final_result", {"action": "reply", "headline": "호텔 후보를 찾았어요."}),
+    ])
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(
+        lambda *_: ModelResponse([next(actions)]),
+    ), None))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": str(pet.id),
+        "message": f"강남역 근처 호텔 찾아줘. 노랑이 {day}에 입실할 거야.",
+        "placeSearchLocation": {"latitude": 37, "longitude": 127},
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "clarification"
+    assert result["reply"] == "지금은 콩이 기준으로 보고 있어요. 반려견을 확인해 주세요."
+    assert result["petId"] == str(pet.id)
 
 
 def test_only_quote_eligible_hotel_candidates_get_a_hotel_link():

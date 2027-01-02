@@ -12,6 +12,7 @@ from pydantic_ai.capabilities import Capability
 from pydantic_ai.tools import ToolDefinition
 
 from app.places.schemas import SellerServiceType
+from app.recommendations.policies.search_conditions.scope import check_pet_name
 from app.reservations.agent.capability import PLACE_SEARCH_INSTRUCTIONS
 from app.reservations.agent.tools import _search
 
@@ -27,6 +28,9 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
         instructions=(
             PLACE_SEARCH_INSTRUCTIONS,
             "미용·호텔 업체 추천 요청에는 업체 검색 도구를 사용한다. "
+            "요청에서 이름으로 지정한 반려견을 pet_name에 전달한다. "
+            "다른 이름을 선택된 프로필 이름으로 바꾸지 않는다. "
+            "반려견 확인이 필요하다고 나오면 검색을 반복하지 말고 어느 반려견인지 묻는다. "
             "검색 기준 위치가 없으면 찾을 역명, 동네 또는 주소를 알려 달라고 묻는다. "
             "서버가 조회한 규정과 가격을 답변 하단에 표시한다. 금액과 상세 조건은 반복하지 않는다.",
         ),
@@ -42,6 +46,9 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
     async def search_nearby_services(
         ctx: RunContext[ShoppingConversation],
         service_type: SellerServiceType,
+        pet_name: Annotated[str | None, Field(
+            description="요청한 반려견 이름. 조사만 빼고 전달한다. 이름이 없을 때만 null.",
+        )],
         start_at: AwareDatetime | None = None,
         check_in_date: date | None = None,
         check_out_date: date | None = None,
@@ -51,6 +58,10 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
         turn = ctx.deps
         if turn.place_search_context is None:
             raise ModelRetry("찾을 역명, 동네 또는 주소를 알려 달라고 물어보세요.")
+        if reason := check_pet_name(turn.context, pet_name):
+            turn.place_pet_confirmation = reason
+        if turn.place_pet_confirmation:
+            return [{"needsPetConfirmation": turn.place_pet_confirmation}]
         try:
             rows = await to_thread(
                 _search,
