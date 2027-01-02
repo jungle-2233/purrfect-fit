@@ -71,6 +71,12 @@ async function fetchPrepared(productId: string): Promise<ProductCloth[]> {
   );
 }
 
+/** public 안의 폴더에 미리 만들어 둔 3D 옷 한 벌을 불러온다. 상품 목록과 상관없이 첫 화면에서 보여 줄 때 쓴다. */
+export async function fetchClothFolder(folder: string): Promise<{ item: ClothItem; baseUrl: string }> {
+  const baseUrl = `/${folder}/`;
+  return { item: await readJson<ClothItem>(`${baseUrl}item.json`), baseUrl };
+}
+
 /** 이 상품의 3D 옷을 앞서 받아 두었으면 기다리지 않고 준다. 없거나 그림의 주소가 닫힐 때가 되었으면 null */
 export function lastClothes(productId: string): ProductCloth[] | null {
   const made = madeClothes.get(productId);
