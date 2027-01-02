@@ -4,12 +4,13 @@ import { useState } from "react";
 import { resolveAssetUrl } from "@/lib/assetUrl";
 
 export interface AssetImageProps {
-  src: string;
+  src: string | null | undefined;
   alt: string;
   className?: string;
   width?: number;
   height?: number;
   loading?: "eager" | "lazy";
+  fetchPriority?: "high" | "low" | "auto";
   fallbackSrc?: string;
 }
 
@@ -31,28 +32,33 @@ export function AssetImage({
   width,
   height,
   loading = "lazy",
+  fetchPriority,
   fallbackSrc,
 }: AssetImageProps) {
-  const resolved = resolveAssetUrl(src);
+  const resolved = resolveAssetUrl(src ?? "");
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const effectiveSrc =
     !resolved || failedSrc === resolved
       ? resolveAssetUrl(fallbackSrc ?? "") || DEFAULT_FALLBACK_SVG
       : resolved;
+  const markFailed = () => {
+    if (resolved && effectiveSrc === resolved && failedSrc !== resolved) setFailedSrc(resolved);
+  };
 
   return (
     <img
+      ref={(image) => {
+        // 서버에서 그린 이미지가 hydration 전에 실패했을 수도 있다.
+        if (image?.complete && image.naturalWidth === 0) markFailed();
+      }}
       src={effectiveSrc}
       alt={alt}
       width={width}
       height={height}
       loading={loading}
-      onError={() => {
-        if (failedSrc !== resolved) {
-          setFailedSrc(resolved);
-        }
-      }}
+      fetchPriority={fetchPriority}
+      onError={markFailed}
       className={className}
     />
   );

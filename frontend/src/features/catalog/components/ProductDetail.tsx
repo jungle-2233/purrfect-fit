@@ -2,6 +2,7 @@ import { tagLabels } from "@/entities/product/tags";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AssetImage } from "@/components/AssetImage";
 import { ShopHeader } from "@/components/ShopHeader";
 import { ApiError } from "@/lib/apiClient";
 import { getProduct, purchaseProduct } from "@/entities/product/api";
@@ -48,8 +49,8 @@ export async function ProductDetail({ productId, recommendation, ClothesStage }:
         <div className="grid items-start gap-8 md:grid-cols-2">
           <div className="min-w-0">
             <div className="relative aspect-[586/459] overflow-hidden rounded-2xl bg-surface">
-              <Image unoptimized src={item.imageUrl} alt={item.name} fill priority sizes="(min-width:768px) 586px, 100vw"
-                className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
+              <AssetImage src={item.imageUrl} alt={item.name} loading="eager" fetchPriority="high"
+                className={`absolute inset-0 size-full ${item.imageFit === "contain" ? "object-contain" : "object-cover"}`} />
             </div>
           </div>
           <section>

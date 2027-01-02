@@ -5,7 +5,6 @@ import { AssetImage } from "@/components/AssetImage";
 import { ScrollList } from "@/components/ScrollList";
 import { won } from "@/entities/cart/cart";
 import type { Receipt } from "@/entities/order/storage";
-import { productImage } from "@/entities/product/api";
 import { withParticle } from "@/lib/particle";
 import { estimatedArrival, receiptDetail, receiptDog } from "../receiptProducts";
 import { card, cardTitle, cta } from "./styles";
@@ -63,7 +62,7 @@ export function OrderComplete({ receipt, dogName, showHistory, OrderedDog }: Pro
           <ScrollList tabIndex={0} aria-label="주문한 상품" className="mt-1 divide-y divide-surface-border">
             {items.map(item => (
               <li key={item.productId + ":" + (item.optionId ?? item.option)} className="flex items-center gap-3.5 py-3">
-                <AssetImage src={productImage({ productId: item.productId, imageUrl: item.imageUrl ?? "" })} alt=""
+                <AssetImage src={item.imageUrl} alt=""
                   className={`size-[60px] shrink-0 rounded-[15px] bg-surface ${item.imageFit === "contain" ? "object-contain" : "object-cover"}`} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] leading-[1.4] font-bold text-balance [overflow-wrap:anywhere]">{item.name}</p>

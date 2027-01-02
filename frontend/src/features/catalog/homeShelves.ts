@@ -1,8 +1,8 @@
-import { listProducts, productImage, type ProductSummary } from "@/entities/product/api";
+import { listProducts, type ProductSummary } from "@/entities/product/api";
 import type { BestTabKey } from "./homeData";
 
 function card(item: ProductSummary) {
-  return { ...item, imageUrl: productImage(item), imageFit: "contain",
+  return { ...item, imageFit: "contain",
     price: item.price.toLocaleString("ko-KR") + "원" };
 }
 
