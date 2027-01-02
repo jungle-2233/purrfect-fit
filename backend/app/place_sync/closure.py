@@ -1,6 +1,7 @@
 """Apply verified license status changes to public trial reservations."""
 
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -18,6 +19,10 @@ CLOSED = {"closed", "suspended"}
 LICENSE_TYPES = {"grooming": "grooming", "hotel": "boarding", "hospital": "hospital"}
 
 
+def license_is_closed(statuses: Sequence[str]) -> bool:
+    return bool(statuses) and set(statuses) <= CLOSED
+
+
 def ensure_license_available(db: Session, place: Place, service_type: str) -> None:
     if place.is_demo or place.store_id is not None or service_type not in LICENSE_TYPES:
         return
@@ -29,7 +34,7 @@ def ensure_license_available(db: Session, place: Place, service_type: str) -> No
             PlaceLicense.license_type == LICENSE_TYPES[service_type],
         )
     ).all()
-    if statuses and set(statuses) <= CLOSED:
+    if license_is_closed(statuses):
         raise HTTPException(409, "해당 업종의 휴업 또는 폐업으로 예약할 수 없어요.")
 
 
@@ -86,7 +91,7 @@ def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
         (place_id, service_type)
         for (place_id, license_type), statuses in groups.items()
         for service_type, expected in LICENSE_TYPES.items()
-        if license_type == expected and set(statuses) <= CLOSED
+        if license_type == expected and license_is_closed(statuses)
     ]
     now = datetime.now(UTC)
     if closed_services:
