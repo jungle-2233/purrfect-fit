@@ -1,15 +1,23 @@
+from contextlib import nullcontext
 from datetime import datetime, time, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
+from pydantic_ai import ModelResponse, ToolCallPart
+from pydantic_ai.conversation_store import InMemoryConversationStore
+from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import func, select
 
 from app.notifications.models import Notification
+from app.pet_agent.runtime import conversation
 from app.pets.models import Pet
 from app.pets.service import KST
 from app.places.models import Place, PlaceService, ServiceAvailability
+from app.places.public_reference import END, START
+from app.recommendations import agent
 from app.reservations import service as reservation_service
+from app.reservations.agent import tools as place_search_tools
 from app.reservations.candidates import list_booking_candidates
 from app.reservations.models import Reservation
 
@@ -50,6 +58,95 @@ def add_menu(db, name, latitude, kind, price):
     db.add(service)
     db.flush()
     return place, service
+
+
+@pytest.fixture
+def nearby_reference_places(db):
+    public = Place(
+        name="웃개",
+        categories=["grooming"],
+        address="경기도 안산시 상록구 본삼로 21",
+        latitude=37,
+        longitude=127,
+        is_active=True,
+        source_key="data-go-kr:15111389:20250324:44110",
+        requirements=["사전예약 필수, 당일 예약 불가"],
+        description=(
+            f"{START}\n공공데이터 참고 · 자료 작성일 2022-11-30\n"
+            f"요금 참고 · 3kg 미만 소형견 가위컷 110000원\n{END}"
+        ),
+    )
+    db.add(public)
+    add_menu(db, "가상 미용실", 37.001, "grooming", 20000)
+    db.flush()
+
+
+def test_public_reference_and_trial_quote_are_separate_in_search_tool(
+    db, pet, monkeypatch, nearby_reference_places,
+):
+    monkeypatch.setattr(place_search_tools, "Session", lambda _: nullcontext(db))
+    day = datetime.now(KST).date() + timedelta(days=2)
+    results = place_search_tools._search(
+        place_search_tools.PlaceSearchContext(pet.user_id, pet.id, 37, 127),
+        "grooming",
+        datetime.combine(day, time(14), tzinfo=KST),
+        None,
+        None,
+        40000,
+    )
+    reference, trial = results
+    assert reference["placeName"] == "웃개"
+    assert reference["confirmedRequirements"] == ["사전예약 필수, 당일 예약 불가"]
+    assert reference["publicDataReference"]["priceText"] == "3kg 미만 소형견 가위컷 110000원"
+    assert reference["quote"] is None and reference["serviceId"] is None
+    assert reference["reason"] == "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다."
+    assert trial["publicDataReference"] is None
+    assert trial["quoteLabel"] == "체험용 예약 견적"
+    assert trial["quote"]["estimatedPrice"] == 20000
+
+
+def test_chat_shows_public_rule_reference_price_and_trial_quote(
+    client, db, pet, monkeypatch, nearby_reference_places,
+):
+    memory = InMemoryConversationStore()
+    monkeypatch.setattr(conversation, "_open_store", lambda **_: nullcontext(memory))
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    monkeypatch.setattr(place_search_tools, "Session", lambda _: nullcontext(db))
+    day = datetime.now(KST).date() + timedelta(days=2)
+    schedule = datetime.combine(day, time(14), tzinfo=KST).isoformat()
+    actions = iter([
+        ToolCallPart("search_nearby_services", {
+            "service_type": "grooming",
+            "start_at": schedule,
+        }),
+        ToolCallPart("final_result", {
+            "action": "reply", "headline": "주변 미용 업체를 확인했어요.",
+        }),
+    ])
+
+    def respond(_, info):
+        assert any(tool.name == "search_nearby_services" for tool in info.function_tools)
+        return ModelResponse([next(actions)])
+
+    monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(respond), None))
+    response = client.post("/api/pet-agent/turns", json={
+        "petId": str(pet.id),
+        "message": "이 위치에서 모레 오후 2시에 갈 미용실을 추천해줘.",
+        "placeSearchLocation": {"latitude": 37, "longitude": 127},
+    })
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    reply = answer["reply"]
+    assert "웃개 · 0m" in reply
+    assert "확인된 이용 규정 · 사전예약 필수, 당일 예약 불가" in reply
+    assert "공공데이터 참고 요금 · 3kg 미만 소형견 가위컷 110000원" in reply
+    assert "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다." in reply
+    assert "체험용 예약 견적 · 20,000원" in reply
+    restored = client.get(
+        f"/api/pet-agent/sessions/{answer['sessionId']}", params={"petId": str(pet.id)},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["messages"][-1]["text"] == reply
 
 
 @pytest.mark.parametrize("kind", ["grooming", "hotel"])

@@ -10,6 +10,7 @@ from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.pet_changes.application import refresh_after_change
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.turn_state import ShoppingTurn
+from app.reservations.agent.tools import PlaceSearchContext
 
 
 @dataclass
@@ -18,6 +19,8 @@ class ShoppingConversation(ShoppingTurn):
 
     known_changes: InitVar[list[ChangeRead] | None] = None
     change: ChangeTurn = field(init=False)
+    place_search_context: PlaceSearchContext | None = None
+    place_search_results: dict[str, list[dict]] = field(default_factory=dict, init=False)
 
     def __post_init__(self, known_changes: list[ChangeRead] | None = None) -> None:
         super().__post_init__()
