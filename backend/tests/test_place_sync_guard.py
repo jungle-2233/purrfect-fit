@@ -1,16 +1,20 @@
 import json
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select, text
 
 from app.core.db import engine
-from app.place_sync import guard, policy, scheduler
+from app.pets.models import Pet
+from app.place_favorites.models import PlaceFavorite
+from app.place_sync import guard, policy, refresh_confirmed, scheduler
 from app.place_sync.guard import PlaceState, inspect_latest, restore_places
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.place_sync.normalize import normalize
-from app.places.models import Place
+from app.places.models import Place, PlaceService
+from app.reservations.models import Reservation
+from app.users.models import User
 
 
 @pytest.fixture(autouse=True)
@@ -284,6 +288,114 @@ def test_apply_restore_and_expire(db, tmp_path, batch):
     scheduler.cleanup(db, tmp_path, log.finished_at + timedelta(days=30))
     assert "backup" not in log.input_manifest
     assert log.counts == {"updated": 1}
+
+
+def test_confirmed_refresh_preserves_favorite_and_reservation(
+    db, tmp_path, batch, monkeypatch,
+):
+    run_id, _ = batch
+    data = json.loads((tmp_path / str(run_id) / "licenses.json").read_bytes())
+    place = db.scalar(select(Place).where(Place.source_key == "data-go-kr:0"))
+    place.phone, place.latitude, place.longitude = "021234567", 37.5, 127.0
+    original = (place.address, place.phone, place.latitude, place.longitude)
+    row = next(r for r in data["licenses"] if r["managementNo"] == "0")
+    row.update(phone="029876543", latitude=37.5001, longitude=127.0001)
+    user = User(email=f"{uuid4()}@example.com", display_name="보호자")
+    db.add(user)
+    db.flush()
+    pet = Pet(user_id=user.id, name="콩이")
+    service = PlaceService(
+        place_id=place.id, service_type="grooming", name="미용", price=20000,
+    )
+    favorite = PlaceFavorite(user_id=user.id, place_id=place.id)
+    db.add_all([pet, service, favorite])
+    db.flush()
+    now = datetime.now(UTC)
+    reservation = Reservation(
+        user_id=user.id, pet_id=pet.id, service_id=service.id,
+        start_at=now, end_at=now + timedelta(hours=1), total_price=20000,
+        status="confirmed", booking_mode="auto", quote_snapshot={"price": 20000},
+        selected_options=[],
+    )
+    db.add(reservation)
+    db.commit()
+    ids = place.id, favorite.id, reservation.id, service.id
+
+    def collect(path, keys):
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data["counts"]
+
+    monkeypatch.setattr(scheduler, "collect", collect)
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    plan, _ = refresh_confirmed.preview(db, tmp_path)
+    plan = refresh_confirmed.ReviewedPlan.model_validate_json(plan.model_dump_json())
+    assert set(plan.changes[place.source_key]) == {"address", "phone", "latitude", "longitude"}
+    assert (place.address, place.phone, place.latitude, place.longitude) == original
+    wrong = plan.model_copy(deep=True)
+    wrong.changes[place.source_key]["phone"].after = "0000000"
+    with pytest.raises(ValueError, match="변경 전후 값"):
+        refresh_confirmed.apply_reviewed(db, tmp_path, wrong)
+    partial = plan.model_copy(deep=True)
+    del partial.changes[place.source_key]["longitude"]
+    with pytest.raises(ValueError, match="좌표 성분"):
+        refresh_confirmed.apply_reviewed(db, tmp_path, partial)
+
+    result = refresh_confirmed.apply_reviewed(db, tmp_path, plan)
+    assert result["updated"] == 1
+    assert (place.address, place.phone, place.latitude, place.longitude) == (
+        "new", "029876543", 37.5001, 127.0001,
+    )
+    updated_at = place.updated_at
+    assert refresh_confirmed.apply_reviewed(db, tmp_path, plan) == {
+        "updated": 0, "auditId": result["auditId"],
+    }
+    assert place.updated_at == updated_at
+    db.commit()
+
+    def check_links():
+        db.expire_all()
+        assert db.get(PlaceFavorite, ids[1]).place_id == ids[0]
+        saved = db.get(Reservation, ids[2])
+        assert saved.service_id == ids[3] and saved.status == "confirmed"
+        assert saved.quote_snapshot == {"price": 20000}
+        assert db.get(PlaceService, saved.service_id).place_id == ids[0]
+
+    check_links()
+    guard.restore_run(db, UUID(result["auditId"]))
+    db.commit()
+    check_links()
+    assert (place.address, place.phone, place.latitude, place.longitude) == original
+
+
+@pytest.mark.parametrize("protected", ["pending", "hidden", "renamed", "demo"])
+def test_confirmed_refresh_excludes_unreviewable_places(
+    db, tmp_path, batch, monkeypatch, protected,
+):
+    run_id, _ = batch
+    data = json.loads((tmp_path / str(run_id) / "licenses.json").read_bytes())
+    key = "data-go-kr:0"
+    place = db.scalar(select(Place).where(Place.source_key == key))
+    if protected == "pending":
+        link = db.scalar(select(PlaceLicense).where(PlaceLicense.place_id == place.id))
+        link.match_status = "pending"
+    elif protected == "hidden":
+        place.is_active = False
+    elif protected == "renamed":
+        place.name = "기존과 다른 상호"
+    else:
+        place.is_demo = True
+    db.commit()
+
+    def collect(path, keys):
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data["counts"]
+
+    monkeypatch.setattr(scheduler, "collect", collect)
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    plan, _ = refresh_confirmed.preview(db, tmp_path)
+    assert key not in plan.changes
+    assert place.address == "old"
+    assert place.is_active is (protected != "hidden")
 
 
 def test_apply_failure_after_flush(db, tmp_path, batch, monkeypatch):
