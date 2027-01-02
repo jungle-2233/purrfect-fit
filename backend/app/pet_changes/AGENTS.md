@@ -8,7 +8,7 @@
 - [agent/application.py](agent/application.py)의 `ChangeTurn.begin_validation()`이 도구 인자 검사 전에 검증 대기를 관리한다. 여러 변화는 발생 순서대로 한 번에 처리한다. 단독 빈 요청으로 앞선 검증 실패를 해제하지 않는다.
 - [ChangeTools.record_pet_changes()](agent/tools.py)는 `ChangeTools.state`로 `ChangeTurn`을 받아 `apply_reported_changes()`를 호출한다. [ReportedChange.verified()](agent/reported.py)가 직전 질문과 정정 대상을 대조한다. 검증 실패 시 모델의 인자 오류와 보호자에게 실측을 다시 물어야 하는 경우를 구분한다.
 - `ChangeTurn.validate_question()`은 검증 대기 중이면 준비된 실측 질문을 반환하거나 `ModelRetry`로 정정을 요구한다. 이미 유효한 실측값은 다시 묻지 않는다.
-- [펫 에이전트](../pet_agent/AGENTS.md)가 다른 기능을 연결한 경우, 실측 재질문은 `on_question`으로 알리고 검증 성공 시 `on_verified`로 결과를 전달한다. 변화 도구에서 [쇼핑](../recommendations/AGENTS.md)의 후보나 표를 직접 바꾸지 않는다.
+- 다른 기능이 검증 결과를 쓰려면 [펫 에이전트 구성](../pet_agent/AGENTS.md)에서 `ChangeTools`의 `on_question`(실측 재질문)과 `on_verified`(검증 성공)를 연결한다. 결과를 받은 기능이 자기 근거를 유지할지 다시 판정할지 정한다. 예를 들어 후보를 비우는 범위는 [쇼핑](../recommendations/AGENTS.md)이 정한다. 결과를 쓰는 기능이 늘어도 `apply_reported_changes()`에 기능별 분기를 추가하지 않는다.
 
 ## 실측과 알레르기 정정
 
