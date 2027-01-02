@@ -9,7 +9,13 @@ from sqlalchemy import func, select
 from app.core import storage
 from app.core.config import settings
 from app.products import size_checks
-from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
+from app.products.models import (
+    Product,
+    ProductIngredient,
+    ProductOption,
+    ProductSize,
+    ProductSizeFitCondition,
+)
 from app.products.size_table import SizeRow, SizeTable, table_text
 from app.seller import product_sizes
 from app.seller.models import SellerAiInspection, SellerProductConfig, SellerStore
@@ -48,6 +54,15 @@ SIZES = {
     ],
 }
 
+FEET = {
+    "measureType": "body",
+    "rows": [
+        {"label": "S", "footLength": "4.5", "footWidth": "3~3.5"},
+        {"label": "M", "footLength": "", "footWidth": "4"},
+    ],
+}
+
+BIG_FOOT = {"label": "M", "footWidth": "45"}
 FLAT = SIZES | {"rows": [SIZES["rows"][0], {"label": "M", "chest": "20", "back": "29"}]}
 
 
@@ -136,6 +151,10 @@ def test_same_product_twice_and_someone_elses_number(db, shop):
         {"sizes": {**SIZES, "rows": [{"label": "S"}, {"label": "M"}]}},
         {"sizes": {**SIZES, "rows": [SIZES["rows"][0], {"label": "M", "chest": "큼"}]}},
         {"sizes": {**SIZES, "rows": [SIZES["rows"][0], {"label": "M", "chest": "400"}]}},
+        {"category": "toy", "isShoes": True},
+        {"isShoes": True, "sizes": SIZES},  # 신발에 목·가슴·등
+        {"sizes": FEET},  # 옷에 발 치수
+        {"isShoes": True, "sizes": {**FEET, "rows": [FEET["rows"][0], BIG_FOOT]}},
         # 단면
         {"sizes": FLAT},
     ],
@@ -205,7 +224,10 @@ def test_size_status(db, shop, monkeypatch):
         "needs_check", None, 2,
     )  # fmt: skip
     assert "작아지는 치수가 있어요(가슴둘레)." in review["reason"]
-    assert review["rows"][1] == {"label": "M", "neck": "28~30", "chest": "40", "back": "29"}
+    assert review["rows"][1] == {
+        "label": "M", "neck": "28~30", "chest": "40", "back": "29",
+        "footLength": "", "footWidth": "",
+    }  # fmt: skip
 
 
 def test_approve_saves_everything_at_once(db, shop):
@@ -257,3 +279,31 @@ def test_sizes_of_existing_color_options(db, shop):
     assert shop.put(url, json=SIZES).status_code == 204
     linked = select(ProductOption.size_id).where(ProductOption.product_id == product_id)
     assert len(set(db.scalars(linked))) == 2
+
+
+def test_shoes_keep_foot_sizes(client, db, shop):
+    """신발은 발길이와 발볼을 받고, 사이즈 판정은 보호자가 직접 재는 안내로 남는다."""
+    product_id = created(shop, isShoes=True)
+    url = f"/api/seller/products/{product_id}/sizes"
+    ask_check(db, product_id)  # 신발을 옷처럼 읽은 결과는 보여 주지 않는다
+    review = shop.get(url).json()
+    assert (review["isShoes"], review["status"]) == (True, "by_hand")
+    assert review["rows"][0]["chest"] == ""
+    assert shop.put(url, json=SIZES).status_code == 422
+    assert shop.put(url, json=FEET).status_code == 204
+
+    saved = shop.get(url).json()
+    assert (saved["status"], saved["measureType"]) == ("saved", "body")
+    assert [(row["footLength"], row["footWidth"]) for row in saved["rows"]] == [
+        ("4.5", "3~3.5"), ("", "4"),
+    ]  # fmt: skip
+    sizes = sizes_of(db, product_id)
+    width = db.scalar(
+        select(ProductSizeFitCondition).where(
+            ProductSizeFitCondition.size_id == sizes["S"].id,
+            ProductSizeFitCondition.condition_code == "foot_width_cm",
+        )
+    )
+    assert (float(width.min_value), float(width.max_value)) == (3, 3.5)
+    assert sizes["S"].chest_cm is None
+    assert client.get(f"/api/products/{product_id}").json()["tags"] == ["shoes"]

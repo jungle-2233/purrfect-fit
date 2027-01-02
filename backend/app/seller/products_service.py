@@ -17,7 +17,7 @@ from app.products.size_checks import CLOTHES
 from app.seller.models import SellerProductConfig, SellerStore
 from app.seller.product_photos import ProductForm
 from app.seller.product_schemas import ProductCreate, ProductCreated
-from app.seller.product_sizes import add_sizes, size_statuses
+from app.seller.product_sizes import SHOES, add_sizes, size_statuses
 
 
 def create_product(db: Session, user_id: UUID, form: ProductForm) -> ProductCreated:
@@ -69,6 +69,7 @@ def _add(db: Session, store_id: UUID, data: ProductCreate, keys: list[str]) -> N
         price=data.price,
         s3_key=keys[0],
         raw_ingredients=data.raw_ingredients or None,
+        tags=[SHOES] if data.is_shoes else [],
         description=[{"type": "image", "s3_key": key} for key in keys[1:]] or None,
     )
     db.add(product)
@@ -101,6 +102,8 @@ def _check(db: Session, data: ProductCreate) -> None:
         raise HTTPException(422, "없는 카테고리입니다.")
     if data.sizes is not None and data.category != CLOTHES:
         raise HTTPException(422, "옷만 사이즈를 적을 수 있습니다.")
+    if data.is_shoes and data.category != CLOTHES:
+        raise HTTPException(422, "신발은 의류·패션으로만 등록할 수 있습니다.")
     if data.raw_ingredients and data.category not in EDIBLE:
         raise HTTPException(422, "먹는 상품만 원료를 적을 수 있습니다.")
 

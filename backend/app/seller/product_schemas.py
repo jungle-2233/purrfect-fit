@@ -30,6 +30,9 @@ class SizeInput(StrictModel):
     neck: Annotated[str, _text(20, 0)] = ""
     chest: Annotated[str, _text(20, 0)] = ""
     back: Annotated[str, _text(20, 0)] = ""
+    # 신발만 적는다
+    foot_length: Annotated[str, _text(20, 0)] = ""
+    foot_width: Annotated[str, _text(20, 0)] = ""
 
 
 class SizeTableInput(StrictModel):
@@ -52,7 +55,8 @@ class ProductCreate(StrictModel):
     options: Annotated[list[OptionInput], Field(min_length=1, max_length=20)]
     search_keywords: Annotated[list[Annotated[str, _text(20)]], Field(max_length=10)] = []
     raw_ingredients: Annotated[str, _text(3000, 0)] = ""
-    sizes: SizeTableInput | None = None  # 옷의 치수를 직접 적었을 때만
+    is_shoes: bool = False  # 의류·패션 중 신발
+    sizes: SizeTableInput | None = None  # 옷이나 신발의 치수를 직접 적었을 때만
 
     @model_validator(mode="after")
     def check_names(self) -> Self:
@@ -76,11 +80,14 @@ class SizeRead(ApiModel):
     neck: str
     chest: str
     back: str
+    foot_length: str
+    foot_width: str
 
 
 class SizeReview(ApiModel):
     product_id: UUID
     name: str
+    is_shoes: bool  # true면 발길이와 발볼만, 아니면 목·가슴·등만 쓴다
     status: SizeStatus
     reason: str | None  # AI가 확인을 부탁한 까닭이나 직접 적어야 하는 까닭
     photos: list[str]  # 대표 사진, 상세 사진 순서
