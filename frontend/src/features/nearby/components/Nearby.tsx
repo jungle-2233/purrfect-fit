@@ -155,9 +155,9 @@ function Results({ filter, path, center, category, initial, remember }: ResultsP
                     {place.phone && <a href={"tel:" + place.phone} className="rounded-full bg-surface-muted px-3 py-2">{place.phone}</a>}
                     <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
                       className="rounded-full bg-surface-muted px-4 py-2">길찾기 ↗</a>
-                    {(place.isDemo || place.trialAvailable) && !place.categories.includes("hospital") && (
+                    {(place.trialAvailable || (place.isDemo && !place.categories.includes("hospital"))) && (
                       <Link onNavigate={rememberList} href={`/nearby/${place.placeId}/quote`}
-                        className="rounded-full bg-surface-muted px-3 py-2 hover:bg-white">맞춤 견적</Link>
+                        className="rounded-full bg-surface-muted px-3 py-2 hover:bg-white">{place.categories.includes("hospital") ? "진료 예약" : "맞춤 견적"}</Link>
                     )}
                   </div>
                 )}

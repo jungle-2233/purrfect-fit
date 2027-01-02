@@ -17,6 +17,7 @@ export function QuoteForm({ place, services, pets }: {
   const [selected, setSelected] = useState<string[]>([]);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
+  const [requestNote, setRequestNote] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const limits = scheduleLimits(date);
   const [scheduleError, setScheduleError] = useState("");
@@ -24,6 +25,7 @@ export function QuoteForm({ place, services, pets }: {
   const quoteHeading = useRef<HTMLHeadingElement>(null);
   const { quote, pending, error, reset, submit } = usePlaceQuote(place.placeId);
   const service = services.find((item) => item.serviceId === serviceId) ?? services[0];
+  const hospital = service.serviceType === "hospital";
   const hotel = service.serviceType === "hotel";
 
   const selectedOptions = selected.map((optionId) => ({ optionId }));
@@ -57,6 +59,7 @@ export function QuoteForm({ place, services, pets }: {
   if (reviewSchedule && quote?.estimatedPrice != null) {
     return <ReservationReview place={place} petName={(pets.find((pet) => pet.petId === petId) ?? pets[0]).name}
       serviceName={service.name} request={{ ...reviewSchedule, petId, selectedOptions, serviceId: service.serviceId }}
+      requestNote={hospital ? requestNote.trim() : undefined}
       quote={{ ...quote, estimatedPrice: quote.estimatedPrice }}
       onEdit={() => {
         setReviewSchedule(null);
@@ -66,7 +69,7 @@ export function QuoteForm({ place, services, pets }: {
 
   return (
     <form onSubmit={requestQuote} className="grid gap-5">
-      <h2 ref={quoteHeading} tabIndex={-1} className="text-lg font-bold">견적 조건 선택</h2>
+      <h2 ref={quoteHeading} tabIndex={-1} className="text-lg font-bold">{hospital ? "진료 예약" : "견적 조건 선택"}</h2>
       <label className="grid gap-2 text-sm font-bold">
         반려견
         <select className={field} value={petId} onChange={(e) => update(e.target.value, setPetId)}>
@@ -75,7 +78,7 @@ export function QuoteForm({ place, services, pets }: {
           </option>)}
         </select>
       </label>
-      <label className="grid gap-2 text-sm font-bold">
+      {!hospital && <label className="grid gap-2 text-sm font-bold">
         미용 메뉴 또는 객실
         <select className={field} value={service.serviceId} onChange={(e) => {
           setSelected([]);
@@ -86,8 +89,8 @@ export function QuoteForm({ place, services, pets }: {
           </option>)}
         </select>
         {service.description && <span className="font-normal text-foreground-muted">{service.description}</span>}
-      </label>
-      {service.imageUrl && (
+      </label>}
+      {!hospital && service.imageUrl && (
         <AssetImage src={service.imageUrl} alt={service.name + (hotel ? " 객실 사진" : " 미용 예시")}
           className="aspect-[2/1] w-full rounded-2xl object-cover" />
       )}
@@ -124,7 +127,7 @@ export function QuoteForm({ place, services, pets }: {
               onChange={(e) => update(e.target.value, setCheckOut)} />
           </label> : <label className="grid min-w-0 gap-2 text-xs text-foreground-muted">
             방문 시간 (한국 시간)
-            <input className={field} type="time" required value={time} onChange={(e) => update(e.target.value, setTime)} />
+            <input className={field} type="time" step={hospital ? 1800 : undefined} required value={time} onChange={(e) => update(e.target.value, setTime)} />
           </label>}
         </div>
         {hotel && (place.checkInTime || place.checkOutTime) && (
@@ -135,7 +138,12 @@ export function QuoteForm({ place, services, pets }: {
         )}
       </fieldset>
       {(scheduleError || error) && <p role="alert" className="text-sm font-semibold text-brand">{scheduleError || error}</p>}
-      <QuoteSummary quote={quote} pending={pending} onContinue={openReview} />
+      {hospital && <label className="grid gap-2 text-sm font-bold">
+        증상 및 요청사항 (선택)
+        <textarea className={field + " py-3"} maxLength={1000} value={requestNote}
+          onChange={(event) => setRequestNote(event.target.value)} />
+      </label>}
+      <QuoteSummary hospital={hospital} quote={quote} pending={pending} onContinue={openReview} />
     </form>
   );
 }
