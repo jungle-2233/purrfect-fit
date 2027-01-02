@@ -40,7 +40,8 @@
 - 신발은 `isShoes: true`로 등록하고 `products.tags`에 `shoes`를 넣습니다. 치수는 목·가슴·등 대신 `footLength`(발길이), `footWidth`(발볼)를 받고 `product_size_fit_conditions`에 `foot_length_cm`, `foot_width_cm`로 저장합니다. 숫자가 하나면 `min_value`와 `max_value`에 같은 값을, 범위면 작은 값은 `min_value`, 큰 값은 `max_value`에 넣고 양쪽 경계를 모두 포함합니다. `garment`의 범위는 옷 치수처럼 작은 값 하나로 봅니다.
 - 신발은 AI가 읽은 사이즈를 쓰지 않아 `sizeStatus`가 `by_hand`나 `saved`입니다. 강아지 프로필에 발 치수가 없어서 사이즈 판정은 지금처럼 보호자가 직접 재는 안내입니다.
 - 이미 저장된 사이즈는 아직 고칠 수 없습니다(409). 사이즈를 나중에 고쳐도 이미 만든 3D 옷은 바뀌지 않습니다.
-- `PUT /api/seller/products/{productId}/sale-status`로 등록 대기 상품의 판매를 시작합니다.
+- `PUT /api/seller/products/{productId}/sale-status`로 판매를 시작하거나(`on_sale`) 품절로 둡니다(`sold_out`). 재고가 남아도 품절로 둘 수 있습니다.
+- `PUT /api/seller/products/{productId}/options/{optionId}/stock`에 `stock`(새 재고)과 `seenStock`(화면에서 본 재고)을 보냅니다. 그사이 주문으로 재고가 바뀌었으면 저장하지 않고 409를 보냅니다.
 
 ## ✅ 상품의 3D 옷 (2026-12-27)
 
