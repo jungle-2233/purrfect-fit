@@ -48,7 +48,7 @@ const MENU_GROUPS: SellerMenuGroup[] = [
     items: [
       { label: "상품 목록", href: "/seller/products", badgeKey: "pendingInspections" },
       { label: "상품 등록", href: "/seller/products/new" },
-      { label: "수정 제안", isUpcoming: true },
+      { label: "수정 제안", href: "/seller/corrections", badgeKey: "fitCorrections" },
       { label: "상품 일괄 등록", isUpcoming: true },
     ],
   },

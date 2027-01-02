@@ -77,20 +77,21 @@ function RepeatFitIssueBanner({
     <div
       role="region"
       aria-label="반복 치수 이슈 알림"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-(--line) bg-warn-soft px-5 py-4 text-warn"
+      className="grid gap-3 rounded-2xl border border-(--line) bg-warn-soft px-5 py-4 text-warn"
     >
-      <div className="grid gap-1">
-        <p className="text-sm font-bold">실착 치수·적합성 이슈가 반복된 상품이 있어요</p>
-        <p className="text-xs">
-          {products.map((p) => `${p.productName} (${p.issueCount}건)`).join(" · ")}
-        </p>
-      </div>
-      <Link
-        href="/seller"
-        className="shrink-0 rounded-[12px] bg-(--brand) px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-hover"
-      >
-        대시보드 확인 ›
-      </Link>
+      <p className="text-sm font-bold">실착 치수·적합성 이슈가 반복된 상품이 있어요</p>
+      <ul className="flex flex-wrap gap-2">
+        {products.map((p) => (
+          <li key={p.productId}>
+            <Link
+              href={`/seller/corrections?product=${p.productId}`}
+              className="inline-block rounded-[12px] bg-(--brand) px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-hover"
+            >
+              {p.productName} ({p.issueCount}건) ›
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
