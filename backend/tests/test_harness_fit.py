@@ -305,7 +305,9 @@ def test_unverified_harness_has_model_evidence_and_keeps_the_previously_selected
     journey.remember_search(coat_scope, coat_result.recommended, previous_scope=None)
     journey.selected[journey.active_key] = [coat.id]
     scope = SearchScope(category_code=category, query=candidate.name)
-    turn = agent.ShoppingTurn(context, SearchState(scope=scope), retry_deadline=float("inf"))
+    turn = agent.ShoppingConversation(
+        context, SearchState(scope=scope), retry_deadline=float("inf"),
+    )
 
     observation = asyncio.run(agent._observe_search(turn, turn.search, scope))
 
@@ -386,7 +388,7 @@ def test_general_clothing_search_does_not_offer_only_shoes_before_remeasurement(
     )
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     scope = SearchScope(category_code="clothes", query=query)
-    turn = agent.ShoppingTurn(
+    turn = agent.ShoppingConversation(
         replace(context, remeasure=("chest_cm",)), SearchState(scope=scope), float("inf"),
     )
 
@@ -438,7 +440,7 @@ def test_check_selection_is_local_to_the_latest_item_search(db, pet, monkeypatch
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {"clothes": "의류"},
                           session_pet=profile, previous_chest_cm=36)
-    turn = agent.ShoppingTurn(
+    turn = agent.ShoppingConversation(
         replace(context, remeasure=("chest_cm",)), SearchState(), float("inf"),
     )
     ctx = SimpleNamespace(deps=turn)
@@ -484,7 +486,7 @@ def test_shared_check_candidate_must_be_scoped_before_saving(db, pet, monkeypatc
     profile = pets_service.get_pet(db, pet.user_id, pet.id).model_copy(update={"chest_cm": None})
     context = TurnContext(pet.user_id, pet.id, pet.name, "", set(), {"clothes": "의류"},
                           session_pet=profile)
-    turn = agent.ShoppingTurn(
+    turn = agent.ShoppingConversation(
         replace(context, remeasure=("chest_cm",)), SearchState(), float("inf"),
     )
     ctx = SimpleNamespace(deps=turn)

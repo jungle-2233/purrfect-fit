@@ -8,7 +8,8 @@ from pydantic import AwareDatetime, Field, model_validator
 from app.core.schemas import ApiModel
 from app.pets.schemas import Positive, StrictModel, Text
 
-ServiceType = Literal["grooming", "hotel"]
+SellerServiceType = Literal["grooming", "hotel"]
+ServiceType = Literal[SellerServiceType, "hospital"]
 Price = Annotated[int, Field(ge=0)]
 Minutes = Annotated[int, Field(gt=0)]
 ClockTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]  # 예: "09:30"
@@ -91,9 +92,9 @@ class ServicePricing(ApiModel):
         ids = [option.id for option in self.extra_options]
         if len(ids) != len(set(ids)):
             raise ValueError("추가금의 번호가 겹칩니다.")
-        if self.service_type == "grooming":
+        if self.service_type != "hotel":
             if any(band.duration_minutes is None for band in self.bands):
-                raise ValueError("미용은 소요 시간이 필요합니다.")
+                raise ValueError("방문 서비스에는 소요 시간이 필요합니다.")
             if any(option.is_per_night for option in self.extra_options):
                 raise ValueError("1박마다 받는 추가금은 호텔에만 쓸 수 있습니다.")
         elif any(band.duration_minutes for band in self.bands) or any(

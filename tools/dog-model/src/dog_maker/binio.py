@@ -28,6 +28,10 @@ class Bin:
         t, o, n = s.h["arrays"][k]
         return np.frombuffer(s.raw, np.dtype(t), n, s.off + o)
 
+    def ao(s):
+        """털 마디마다의 그늘"""
+        return (s.arr("pts").reshape(s.h["strands"], s.h["K"]) >> 27) / 31 * 0.62
+
     def strands(s):
         if s.hair:
             return s.hair  # 두 단계가 이어서 쓴다
@@ -43,7 +47,7 @@ class Bin:
         pos = root[:, None] + d
         B = lambda q: np.stack([q[..., 0], -q[..., 2], q[..., 1]], -1)
         c = s.arr("col").reshape(m, 4)
-        s.hair = B(root), B(pos), (c[:, :3] / 255.0) ** 2, (p >> 27) / 31 * 0.62
+        s.hair = B(root), B(pos), (c[:, :3] / 255.0) ** 2, s.ao()
         return s.hair
 
     def skin(s):

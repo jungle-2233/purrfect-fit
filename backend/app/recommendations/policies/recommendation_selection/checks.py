@@ -7,7 +7,6 @@ from pydantic_ai import ModelRetry
 
 from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.io.structured_response import ShoppingAnswer
-from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.recommendation_selection.candidates import (
     InvalidProductSelection,
     recommendation_candidates,
@@ -175,14 +174,6 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
     if output.safety:
         return output
 
-    if turn.awaiting_change_validation:
-        if question := turn.measurement_question:
-            return ShoppingAnswer(action="ask", reply=question.reply)
-        raise ModelRetry("변화 검증이 끝나지 않았어요. 원문을 확인하고 다시 전달하세요.")
-
-    target = output.measurement_target
-    if target and getattr(turn.context.session_pet, target, None) is not None:
-        raise ModelRetry(f"현재 {_CHANGE_LABELS[target]} 값이 확인됐어요. 실측 요청은 빼세요.")
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":
@@ -207,7 +198,7 @@ def uses_table_picks(turn: ShoppingTurn, output: ShoppingAnswer) -> bool:
         return False
     if (not turn.table_picks or output.action != "results" or output.conditions
             or not (output.product_ids or output.item_picks)
-            or turn.changes or turn.stock or turn.allergy_correction):
+            or turn.applied_change_kinds or turn.stock or turn.allergy_correction):
         return False
     if not turn.items:
         return turn.answer is None

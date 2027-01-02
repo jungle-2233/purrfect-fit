@@ -1,9 +1,10 @@
-"""scipy.ndimage와 똑같이 쓴다. 자주 부르는 넷(뭉개기, 깎기, 깎았다 불리기, 구멍 메우기)만 numba로 더 빨리 하고, 나머지는 scipy 것을 그대로 준다.
-넷도 흔한 부름만 빠르게 한다. 모르는 값이 오면 scipy가 한다. 답은 scipy와 끝자리까지 같다(tests/test_fast.py)"""
+"""scipy.ndimage와 똑같이 쓴다. 자주 부르는 다섯(뭉개기, 깎기, 깎았다 불리기, 구멍 메우기, 바깥까지의 거리)만 numba로 더 빨리 하고, 나머지는 scipy 것을 그대로 준다.
+다섯도 흔한 부름만 빠르게 한다. 모르는 값이 오면 scipy가 한다. 답은 scipy와 끝자리까지 같다(tests/test_fast.py)"""
 
 import numpy as np
 from scipy import ndimage as nd
 
+from . import on_gpu
 from .fast import instead, is_plain, kernel
 
 ROW = 256  # 이만큼씩 나눠 계산한다
@@ -81,6 +82,8 @@ def _quick_blur(a, sigma, *more, **how):
 
 @instead(_quick_blur)
 def gaussian_filter(a, sigma, *more, **how):
+    if isinstance(a, on_gpu.G):
+        return on_gpu.blur(a, sigma)
     return nd.gaussian_filter(a, sigma, *more, **how)
 
 
@@ -171,3 +174,57 @@ def _quick_fill(a, *more, **how):
 @instead(_quick_fill)
 def binary_fill_holes(a, *more, **how):
     return nd.binary_fill_holes(a, *more, **how)
+
+
+@kernel
+def _far(a, out):
+    """칸마다 가장 가까운 빈 칸까지의 거리. 세로로 잰 거리를 먼저 구하고, 가로로는 칸마다의 포물선 가운데 가장 낮은 것을 고른다"""
+    h, w = a.shape
+    far = np.int64(h + w)  # 세로줄에 빈 칸이 없다
+    up = np.empty((h, w), np.int64)
+    for x in range(w):
+        up[0, x] = far if a[0, x] else 0
+    for y in range(1, h):
+        for x in range(w):
+            up[y, x] = min(up[y - 1, x] + 1, far) if a[y, x] else 0
+    for y in range(h - 2, -1, -1):
+        for x in range(w):
+            up[y, x] = min(up[y, x], up[y + 1, x] + 1)
+    low = np.empty(w, np.int64)  # 가장 낮은 포물선들
+    start = np.empty(w, np.int64)  # 그것이 가장 낮아지는 첫 칸
+    for y in range(h):
+        g, n = up[y], 0
+        low[0] = start[0] = 0
+        for x in range(1, w):
+            while n >= 0:
+                i, at = low[n], start[n]
+                if (at - i) ** 2 + g[i] ** 2 <= (at - x) ** 2 + g[x] ** 2:
+                    break
+                n -= 1
+            if n < 0:
+                n = 0
+                low[0] = x
+            else:
+                i = low[n]
+                at = 1 + (x * x - i * i + g[x] ** 2 - g[i] ** 2) // (2 * (x - i))
+                if at < w:
+                    n += 1
+                    low[n], start[n] = x, at
+        for x in range(w - 1, -1, -1):
+            i = low[n]
+            out[y, x] = np.sqrt(np.float64((x - i) ** 2 + g[i] ** 2))
+            if x == start[n]:
+                n -= 1
+
+
+def _quick_far(a, *more, **how):
+    if _times(a, more, how) != 1 or how or a.all():
+        return None
+    out = np.empty(a.shape)
+    _far(_bytes(a), out)
+    return out
+
+
+@instead(_quick_far)
+def distance_transform_edt(a, *more, **how):
+    return nd.distance_transform_edt(a, *more, **how)

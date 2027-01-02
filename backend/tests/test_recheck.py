@@ -9,10 +9,10 @@ from psycopg import OperationalError
 from pydantic_ai.conversation_store import InMemoryConversationStore
 
 from app.orders.models import Order, OrderItem
+from app.pet_agent.runtime import conversation as chat_store
 from app.pet_changes import recheck as service
 from app.pets.models import Pet
 from app.products.models import Product, ProductIngredient, ProductOption, ProductSize
-from app.recommendations.io import chat_store
 from app.users.models import User
 
 

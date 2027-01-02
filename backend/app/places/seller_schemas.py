@@ -10,13 +10,13 @@ from app.places.schemas import (
     BusinessHours,
     ExtraOption,
     Minutes,
+    SellerServiceType,
     ServicePricing,
-    ServiceType,
     WeightBand,
 )
 
 # 가게 하나는 미용실이나 호텔 중 하나만 한다
-Categories = Annotated[list[ServiceType], Field(min_length=1, max_length=1)]
+Categories = Annotated[list[SellerServiceType], Field(min_length=1, max_length=1)]
 Count = Annotated[int, Field(gt=0)]
 
 
@@ -59,6 +59,7 @@ class ExtraOptionInput(ExtraOption):
 class ServiceInput(ServicePricing, StrictModel):
     """메뉴·객실 하나의 전체 값. 고칠 때도 전부 보낸다."""
 
+    service_type: SellerServiceType
     name: Text
     description: Text | None = None
     capacity: Count | None = None
@@ -96,7 +97,7 @@ class DraftExtra(ApiModel):
 class DraftService(ApiModel):
     """사진에서 읽은 메뉴·객실. ServiceInput과 칸이 같지만 못 읽은 칸은 null이다."""
 
-    service_type: ServiceType
+    service_type: SellerServiceType
     name: str
     price: int | None = None
     duration_minutes: int | None = None
@@ -138,7 +139,7 @@ class AvailabilityRead(ApiModel):
 
 class ServiceRead(ApiModel):
     service_id: UUID
-    service_type: ServiceType
+    service_type: SellerServiceType
     name: str
     description: str | None
     price: int

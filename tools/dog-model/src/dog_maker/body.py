@@ -3,11 +3,12 @@
 import numpy as np
 from skimage.measure import marching_cubes
 
-from . import mesh, shape
+from . import beside, mesh, shape
 from .shape import V, cone, ell, fold, grad, nrm, ry, sdf, smax, smin, step
 
 SKIN_FACES = 92_000
 NOSE_FACES = 10_000
+DARK = V(0.014, 0.011, 0.011)  # 코, 발톱, 눈꺼풀 테두리의 색
 
 
 def _axes(lo, hi, h):
@@ -27,10 +28,12 @@ def _surface(a, lo, h, mirror):
     return (p + V(*lo)).astype(np.float32), i[:, ::-1].astype(np.int64)
 
 
-def _simplify(p, i, faces, f, steps):
-    """면 수를 줄이고, 어긋난 점을 겉면으로 되돌린다."""
-    if len(i) > faces:
-        p, i = mesh.fewer(p, i, faces)
+def _fewer(p, i, faces):
+    return mesh.fewer(p, i, faces) if len(i) > faces else (p, i)
+
+
+def _settle(p, i, f, steps):
+    """면 수를 줄이며(_fewer) 어긋난 점을 겉면으로 되돌린다."""
     p = np.asarray(p, np.float32)
     d = f(p)
     out = grad(f, p, here=d)  # 조금만 옮기니 겉면으로 가는 방향은 한 번만 잰다
@@ -151,7 +154,9 @@ def _eyes(B, rings=24, around=48):
 
 
 def _lids(B, around=72):
-    """검은 눈꺼풀: 눈알에 닿은 가장자리에서 살 위로 얇게 덮는 띠. 살에 뚫은 눈구멍의 거친 가장자리를 가린다"""
+    """검은 눈꺼풀: 눈알에 닿은 가장자리에서 살 위로 얇게 덮는 띠. 살에 뚫은 눈구멍의 거친 가장자리를 가린다.
+    재는 동안 B의 눈을 감겨 두므로, B를 읽는 다른 일과 같이 하지 않는다"""
+    shape.use(B)
     points, faces = [], []
     a, b = B.OPEN[0] * 0.955, B.OPEN[1] * 0.94
     open_, B.OPEN = B.OPEN, (1e-5, 1e-5)  # 눈을 감은 살의 모양
@@ -193,29 +198,42 @@ def _lids(B, around=72):
     c = np.repeat([B.EYE * V(-1, 1, 1), B.EYE], len(p) // 2, 0)
     if ((n * (p - c)).sum(1) < 0).mean() > 0.5:
         i, n = i[:, ::-1], -n
-    return p, i, n
+    return {"EyeRim": _part(p, i, n, DARK)}
 
 
-def make_body(B):
-    """부위 이름 → {p 점, n 법선, c 색, i 삼각형}. Grid는 털을 심을 때 다시 쓰는 살까지의 거리"""
-    dark = V(0.014, 0.011, 0.011)
-    skin = lambda p: sdf(fold(p))
-    lo, hi = (0, min(-0.325, B.NOSE[1] - 0.022), -0.004), (B.XMAX, 0.292, 0.455)
-    axes = _axes(lo, hi, 0.0014)
-    grid = shape.Grid(shape.field(skin, *axes), *axes)
-    p, i = _simplify(*_surface(grid.d, lo, 0.0014, True), SKIN_FACES, skin, 3)
-    n = grad(skin, p)
-    body = {"Skin": _part(p, i, n, B.skin(p, n)), "Grid": grid}
-
+def _small(B):
+    """코, 발톱, 눈"""
+    shape.use(B)
     nose = _nose_field(B)
     y, z = B.NOSE[1], B.NOSE[2]
     lo, hi = (0, y - 0.016, z - 0.018), (0.019, y + 0.016, z + 0.016)
-    p, i = _simplify(*_iso(nose, lo, hi, 0.00045, True), NOSE_FACES, nose, 2)
-    body["Nose"] = _part(p, i, grad(nose, p), dark)
+    p, i = _settle(*_fewer(*_iso(nose, lo, hi, 0.00045, True), NOSE_FACES), nose, 2)
+    q, j = _claws(B)
+    return {
+        "Nose": _part(p, i, grad(nose, p), DARK),
+        "Claws": _part(q, j, _smooth_normals(q, j), DARK),
+        "Eye": _eyes(B),
+    }
 
-    p, i = _claws(B)
-    body["Claws"] = _part(p, i, _smooth_normals(p, i), dark)
-    body["Eye"] = _eyes(B)
-    p, i, n = _lids(B)
-    body["EyeRim"] = _part(p, i, n, dark)
-    return body
+
+def _do(work, *args):
+    return work(*args)
+
+
+def make_body(B):
+    """부위 이름 → {p 점, n 법선, c 색, i 삼각형}. 살(Skin)의 색은 아직 없다(color_skin). Grid는 살까지의 거리"""
+    skin = shape.Shared(shape.skin)
+    lo, hi = (0, min(-0.325, B.NOSE[1] - 0.022), -0.004), (B.XMAX, 0.292, 0.455)
+    axes = _axes(lo, hi, 0.0014)
+    grid = shape.Grid(shape.field(skin, *axes), *axes)
+    p, i = _surface(grid.d, lo, 0.0014, True)
+    # 살의 면을 줄이는 일은 나눌 수 없어서, 그동안 옆 프로세스(beside.py)가 나머지 부위를 만든다
+    (p, i), lids, small = beside.share(_do, [(_fewer, p, i, SKIN_FACES), (_lids, B), (_small, B)])
+    p, i = _settle(p, i, skin, 3)
+    return {"Skin": _part(p, i, grad(skin, p), 0), "Grid": grid, **lids, **small}
+
+
+def color_skin(B, body):
+    """살에 품종의 색을 넣는다. 옆에서 털을 심는 동안 하므로 B를 고치지 않는다"""
+    S = body["Skin"]
+    return {**body, "Skin": {**S, "c": np.asarray(B.skin(S["p"], S["n"]), np.float32)}}

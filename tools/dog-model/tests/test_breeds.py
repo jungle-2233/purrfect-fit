@@ -45,11 +45,10 @@ class Reading(unittest.TestCase):
 
     def test_nose_right_beside_the_eyes(self):
         """그리펀처럼 납작한 얼굴이 작게 찍히면 눈과 코 사이가 몇 픽셀뿐이다. 멈추지 않고 코 폭을 모른다고 한다"""
-        light = np.random.default_rng(0).uniform(0, 255, (60, 60))
-        mask = np.ones((60, 60), bool)
+        photo = Image.fromarray(np.random.default_rng(0).integers(0, 256, (60, 60, 3), np.uint8))
         for apart in (0.5, 1.0, 2.0, 4.0):
             for x in (30.0, 30.4, 59.9):
-                width(light, mask, (x, 30.5), apart)
+                width(photo, (x, 30.5), apart)
 
 
 class Colors(unittest.TestCase):

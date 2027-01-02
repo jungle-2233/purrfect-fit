@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.auth.dependencies import get_current_user_strict
@@ -8,9 +9,23 @@ from app.auth.schemas import AuthUserResponse
 from app.main import app
 from app.places.models import Place, PlaceService, ServiceAvailability
 from app.places.seed import seed_places
-from app.places.seller_schemas import PlaceUpdate
+from app.places.seller_schemas import PlaceCreate, PlaceUpdate, ServiceInput
 from app.places.seller_service import find_missing
 from app.users.models import User
+
+
+@pytest.mark.parametrize("schema", [PlaceCreate, PlaceUpdate])
+def test_seller_rejects_hospital_category(schema):
+    with pytest.raises(ValidationError) as error:
+        schema(name="병원", categories=["hospital"])
+    assert error.value.errors()[0]["loc"] == ("categories", 0)
+
+
+def test_seller_rejects_hospital_service():
+    with pytest.raises(ValidationError) as error:
+        ServiceInput(name="진료", service_type="hospital", price=0, duration_minutes=30)
+    assert error.value.errors()[0]["loc"] == ("service_type",)
+
 
 URL = "/api/seller/places"
 HOURS = {"hours": [{"weekday": 1, "open": "10:00", "close": "19:00"}]}

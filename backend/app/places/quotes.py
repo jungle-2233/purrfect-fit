@@ -65,6 +65,17 @@ def calculate(pricing: ServicePricing, pet: PetRead, data: QuoteRequest) -> Quot
     if len(selected) != len(set(selected)) or not selectable.issuperset(selected):
         raise HTTPException(422, "이 서비스에서 고를 수 없는 추가 항목이 있습니다.")
 
+    if pricing.service_type == "hospital":
+        start = data.start_at.astimezone(KST)
+        if start.minute % 30 or start.second or start.microsecond:
+            raise HTTPException(422, "진료 시작 시각은 30분 단위로 선택해 주세요.")
+        return QuoteRead(
+            estimated_price=0,
+            base_price=0,
+            duration_minutes=pricing.bands[0].duration_minutes,
+            on_site_fee_notes=["진료 후 결정"],
+        )
+
     band = find_weight_band(pricing.bands, pet.weight_kg)
     if band is None and pet.weight_kg is None:
         return QuoteRead(
@@ -116,7 +127,7 @@ def _read_days(data: QuoteRequest, is_hotel: bool) -> tuple[date, int]:
             raise HTTPException(422, "호텔은 입실일과 그보다 늦은 퇴실일이 필요합니다.")
         return check_in, (check_out - check_in).days
     if not start or check_in or check_out:
-        raise HTTPException(422, "미용은 시작 시각이 필요합니다.")
+        raise HTTPException(422, "방문 서비스에는 시작 시각이 필요합니다.")
     return start.astimezone(KST).date(), 1
 
 
