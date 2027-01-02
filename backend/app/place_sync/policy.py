@@ -32,9 +32,15 @@ def eligible_places(report: dict) -> dict[str, str]:
     }
 
 
+MISSING_DELTAS = {"missing", "not_observed"}
+
+
 def stop_reason(report: dict) -> str | None:
-    delta = report["deltaCounts"]
-    if delta.get("missing") or delta.get("not_observed"):
+    # 원본 집계에는 제외된 인허가도 남는다. 검토를 마친 행만 중단 판단에서 뺀다.
+    if any(
+        row["delta"] in MISSING_DELTAS and row["matchStatus"] != "excluded"
+        for row in report["licenses"]
+    ):
         return "인허가 누락"
     eligible = eligible_places(report)
     changed = sum(action == "change_candidate" for action in eligible.values())

@@ -177,7 +177,11 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
             **{k: result[k] for k in ("deltaCounts", "placeCounts", "licenseCounts")},
         }
         review = any(result["placeCounts"].get(k) for k in ("change_candidate", "review"))
-        changed = any(k not in ("unchanged", "baseline") for k in result["deltaCounts"])
+        # 누락은 아래 stop_reason에서 인허가별 제외 여부까지 확인한다.
+        changed = any(
+            k not in ("unchanged", "baseline") and k not in policy.MISSING_DELTAS
+            for k in result["deltaCounts"]
+        )
         reason = policy.stop_reason(result)
         log.error_summary = reason
         log.status = "pending_review" if reason or review or changed else "success"

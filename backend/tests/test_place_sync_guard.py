@@ -81,6 +81,18 @@ def test_guard_uses_collection_lock(db, tmp_path):
         conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": scheduler.LOCK})
         with pytest.raises(ValueError, match="진행 중"):
             inspect_latest(db, tmp_path)
+        run_id = uuid4()
+        with pytest.raises(ValueError, match="진행 중"):
+            guard.apply_plan(db, tmp_path, run_id, {})
+        db.commit()
+        assert (
+            db.scalar(
+                select(PlaceSyncLog.id).where(
+                    PlaceSyncLog.input_manifest["runId"].astext == str(run_id)
+                )
+            )
+            is None
+        )
 
 
 def test_restore_rolls_back_first_row_on_later_conflict(db):
@@ -127,14 +139,14 @@ def test_threshold_counts_distinct_matched_places(changed, total, blocked):
         dict(sourceKey=str(i), action="change_candidate" if i < changed else "unchanged")
         for i in range(total)
     ]
-    rows = [dict(sourceKey=str(i), matchStatus="matched") for i in range(total)]
+    rows = [dict(sourceKey=str(i), matchStatus="matched", delta="unchanged") for i in range(total)]
     report = dict(
         places=places + [dict(sourceKey="pending", action="change_candidate")],
         licenses=rows + rows[:1],
         deltaCounts={},
     )
     assert bool(policy.stop_reason(report)) is blocked
-    report["deltaCounts"] = {"missing": 1}
+    report["licenses"].append(dict(delta="missing", matchStatus=None))
     assert policy.stop_reason(report) == "인허가 누락"
 
 
@@ -208,6 +220,52 @@ def batch(db, tmp_path, monkeypatch):
     monkeypatch.setattr(scheduler, "collect", collect)
     assert scheduler.run(db, tmp_path, now, daily=False) == "pending_review"
     return scheduler.latest_snapshot(db).id, {"data-go-kr:0": {"address": "new"}}
+
+
+@pytest.mark.parametrize("state", ["matched", "pending", "excluded", "excluded_no_place"])
+def test_missing_license_before_and_after_review(db, tmp_path, monkeypatch, batch, state):
+    alerts = []
+    monkeypatch.setattr(policy, "notify", alerts.append)
+    run_id, _ = batch
+    data = json.loads((tmp_path / str(run_id) / "licenses.json").read_bytes())
+    gone = data["licenses"].pop(0)
+    data["counts"]["grooming"] -= 1
+
+    def collect(path, keys):
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data["counts"]
+
+    monkeypatch.setattr(scheduler, "collect", collect)
+    link = db.scalar(
+        select(PlaceLicense).where(
+            PlaceLicense.license_type == "grooming",
+            PlaceLicense.management_no == gone["managementNo"],
+        )
+    )
+    if state == "excluded_no_place":
+        link.place_id = None
+        state = "excluded"
+    link.match_status = state
+    db.commit()
+    for delta in ("missing", "not_observed"):
+        status = scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+        log = scheduler.latest_snapshot(db)
+        assert log.counts["deltaCounts"][delta] == 1
+        if state == "excluded":
+            assert status == "success" and log.error_summary is None
+            assert inspect_latest(db, tmp_path)["deltaCounts"][delta] == 1
+            assert not alerts
+        else:
+            assert status == "pending_review" and log.error_summary == "인허가 누락"
+            assert alerts.pop() == "인허가 누락"
+            with pytest.raises(ValueError, match="인허가 누락"):
+                inspect_latest(db, tmp_path)
+
+    link.match_status = "excluded"
+    db.commit()
+    assert scheduler.run(db, tmp_path, datetime.now(UTC), daily=False) == "success"
+    assert inspect_latest(db, tmp_path)["deltaCounts"]["not_observed"] == 1
+    assert not alerts
 
 
 def test_apply_restore_and_expire(db, tmp_path, batch):
