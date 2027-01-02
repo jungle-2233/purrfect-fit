@@ -5,6 +5,11 @@ type Option = { name: string; stock: number; optionId: string; sizeId?: string |
 type Product = { productId: string; options: readonly Option[]; soldOut?: boolean;
   sizes?: readonly { sizeId: string; sizeLabel: string }[] };
 
+/** 미리 만들어 둔 3D 옷이 있는 상품인지 */
+export function hasPreparedClothes(productId: string) {
+  return (prepared[productId]?.length ?? 0) > 0;
+}
+
 export function hasTryOnColors(productId: string) {
   return (prepared[productId]?.length ?? 0) > 1;
 }

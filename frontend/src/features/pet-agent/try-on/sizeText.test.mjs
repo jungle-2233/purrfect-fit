@@ -36,6 +36,7 @@ test("카드의 한마디는 판정을 정한 부위와 방향을 말한다", ()
   assert.equal(say("ambiguous", { neck: part("ambiguous", 7) }), "M 목이 조금 커요");
   assert.equal(say("unfit", { back: part("unfit", -3) }), "M 등이 짧아요");
   assert.equal(say("unknown", { chest: part("unknown", null) }), "M 확인 필요");
+  assert.equal(say("unfit", { neck: part("unfit", null), chest: part("unfit", null), back: part("unknown", null) }), "M 안 맞아요"); // 하네스
 });
 
 test("맞으면 추천 사이즈를 알려 준다", () => {

@@ -35,7 +35,21 @@ def eligible_places(report: dict) -> dict[str, str]:
 MISSING_DELTAS = {"missing", "not_observed"}
 
 
-def stop_reason(report: dict, *, new_count: int = 0) -> str | None:
+def daily_changes(report, eligible):
+    # 신규 공개 업체는 등록 직전 new_count로 검사한다. 등록 직후 재검증에서 중복 집계하지 않는다.
+    return {
+        row["sourceKey"]
+        for row in report["licenses"]
+        if row["matchStatus"] == "matched"
+        and row["sourceKey"] in eligible
+        and (
+            row["delta"] in ("updated", "status_changed")
+            or (row["delta"] == "added" and eligible[row["sourceKey"]] == "change_candidate")
+        )
+    }
+
+
+def stop_reason(report: dict, *, new_count: int = 0, daily: bool = False) -> str | None:
     # 원본 집계에는 제외된 인허가도 남는다. 검토를 마친 행만 중단 판단에서 뺀다.
     if any(
         row["delta"] in MISSING_DELTAS and row["matchStatus"] != "excluded"
@@ -43,7 +57,11 @@ def stop_reason(report: dict, *, new_count: int = 0) -> str | None:
     ):
         return "인허가 누락"
     eligible = eligible_places(report)
-    changed = sum(action == "change_candidate" for action in eligible.values())
+    if daily:
+        # 기존 DB와의 누적 차이는 제외한다. 겸업은 당일 변경된 업체 한 곳으로 센다.
+        changed = len(daily_changes(report, eligible))
+    else:
+        changed = sum(action == "change_candidate" for action in eligible.values())
     if changed and (changed >= 100 or changed * 20 >= len(eligible)):
         return f"대량 변경 {changed}/{len(eligible)}곳, 수동 검토 필요"
     total = len(eligible) + new_count

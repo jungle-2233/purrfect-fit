@@ -97,6 +97,10 @@ export type Stage = {
   stopFeeding(): void;
   /** 입히지 않고 만들어만 둔다. 만들지 못하면 실패한다. */
   prepare(outfit: DogOutfit): Promise<void>;
+  prepareScenes(): Promise<void>;
+  /** 털을 다 늘리고 가만히 서 있을 때까지. 털은 until(performance.now()의 시각)까지만 기다린다. */
+  untilCalm(signal: AbortSignal, until: number): Promise<void>;
+  setShow(on: boolean): void;
   /** 서비스 장면의 소품과 자세. null이면 치운다. */
   showService(name: "walk" | "vet" | "hotel" | null): Promise<void>;
   onStrands(callback: (strands: number) => void): void;

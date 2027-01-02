@@ -143,6 +143,8 @@ export function makeHearts() {
   const group = new THREE.Group(), live = [];
   return {
     group, get count() { return live.length; },
+    /** 그릴 준비를 미리 할 때 쓰는 하트. 재질을 버리지 않아서, 하트가 다 사라져도 셰이더가 남는다 */
+    sample: () => new THREE.Mesh(shape, looks[0]),
     /** at에서 하나 띄운다 */
     pop(at, size, i) { const mesh = new THREE.Mesh(shape, looks[i % 3].clone()); mesh.position.copy(at); group.add(mesh); live.push({ mesh, size, t: 0, long: 1.5 + (i * 0.37 % 1) * 0.5, sway: i * 2.1, x: at.x, z: at.z, y: at.y }); },
     move(dt, camera) {
