@@ -110,6 +110,42 @@ class WalkState(ApiModel):
     walks: list[WalkRead]
 
 
+class ReportSummary(ApiModel):
+    """관리자가 보는 신고 한 줄. 이메일, 표시 이름, 회원 번호는 넣지 않는다."""
+
+    report_id: UUID
+    status: Literal["received", "handled"]
+    reason: str
+    detail: str | None
+    created_at: datetime
+    reported_dog_name: str  # 신고할 때의 이름
+    report_count: int  # 이 신고를 넣어 지금까지 산책에서 신고당한 횟수
+
+
+class ReportList(ApiModel):
+    items: list[ReportSummary]
+    page: int
+    has_more: bool
+
+
+class ReportedNotice(ApiModel):
+    body: str
+    created_at: datetime
+
+
+class ReportDetail(ReportSummary):
+    """모임과 성향은 모두 신고할 때 복사해 둔 것이다."""
+
+    reporter_dog_name: str | None  # 강아지를 지웠으면 null
+    handled_at: datetime | None
+    starts_at: datetime
+    meeting_spot: str
+    notices: list[ReportedNotice]  # 먼저 보낸 공지부터
+    is_reported_host: bool
+    walk_greeting: str | None
+    walk_bite: str | None
+
+
 # 들판의 실시간 연결(live.py)에서 화면이 보내는 말
 Meters = Annotated[float, Field(ge=-5000, le=5000, allow_inf_nan=False)]
 

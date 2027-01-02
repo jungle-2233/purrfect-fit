@@ -1,25 +1,26 @@
 "use client";
 
-import Link from "next/link";
-import type { ReactNode } from "react";
+import { AdminFailureCard } from "@/components/admin/AdminFailureCard";
+import { Pill } from "@/components/admin/Pill";
+import { CARD, Fact, ReportHead } from "@/components/admin/ReportParts";
+import { useReportDetail } from "@/components/admin/useReportDetail";
 import { useConfirm } from "@/components/useConfirm";
-import { useReportDetail } from "../../hooks/useReportDetail";
+import { fetchReport, handleReport } from "../../adminApi";
 import { guardianName, reportReasonText, timeText } from "../../text";
 import type { ReportDetail } from "../../types";
-import { AdminFailureCard } from "./AdminFailureCard";
-import { Pill } from "./Pill";
 
-const CARD = "rounded-2xl border border-surface-border bg-white p-5";
+const LIST = "/admin/penpal-reports";
 const BUTTON = "min-h-12 rounded-xl px-4 text-sm font-bold transition disabled:opacity-60";
 const DANGER = `${BUTTON} bg-danger text-white hover:opacity-90`;
 const PLAIN = `${BUTTON} border border-surface-border bg-white text-brand hover:border-brand`;
 
 /** 신고 한 건: 주고받은 편지를 읽고, 이용을 정지하거나 정지 없이 처리한다. */
 export function ReportDetailPage({ reportId }: { reportId: string }) {
-  const { report, failure, retry, error, isBusy, handle } = useReportDetail(reportId);
+  const { report, failure, retry, error, isBusy, handle: run } = useReportDetail(fetchReport, reportId);
   const { confirm, dialog } = useConfirm();
+  const handle = (isSuspended?: boolean) => run(() => handleReport(reportId, isSuspended));
 
-  if (failure) return <AdminFailureCard failure={failure} path={`/admin/penpal-reports/${reportId}`} onRetry={retry} />;
+  if (failure) return <AdminFailureCard failure={failure} path={`${LIST}/${reportId}`} listPath={LIST} onRetry={retry} />;
   if (!report) return <p role="status" className="m-auto text-sm text-foreground-muted">신고를 불러오는 중이에요.</p>;
 
   const { status, isSuspended, reportCount, createdAt, handledAt } = report;
@@ -38,14 +39,7 @@ export function ReportDetailPage({ reportId }: { reportId: string }) {
 
   return (
     <>
-      <div className="grid justify-items-start gap-2">
-        <Link href={`/admin/penpal-reports?status=${status}`} className="inline-flex min-h-11 items-center text-[13px] font-bold text-foreground-muted hover:text-brand">← 신고 목록</Link>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-[22px] leading-7 font-extrabold tracking-tight">{reportReasonText(report.reason)}</h1>
-          {isHandled ? <Pill tone="safe">처리함</Pill> : <Pill tone="warn">확인 전</Pill>}
-        </div>
-        {report.detail && <p className="text-sm leading-6 whitespace-pre-line wrap-anywhere">{report.detail}</p>}
-      </div>
+      <ReportHead listUrl={LIST} reason={reportReasonText(report.reason)} detail={report.detail} isHandled={isHandled} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Letters report={report} now={now} />
         <div className="grid gap-4">
@@ -92,14 +86,5 @@ function Letters({ report: { letters, reportedDogName, reporterDogName }, now }:
         ))}
       </ol>
     </section>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className="text-foreground-muted">{label}</dt>
-      <dd>{children}</dd>
-    </div>
   );
 }

@@ -1,37 +1,20 @@
 """개개팅 신고 확인과 이용 정지(A). 번호는 docs/penpal-server-spec.md의 완료 기준이다."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from penpal_guardian import Guardian, befriend, send
+from penpal_guardian import Guardian, befriend, send, strict_client
 from sqlalchemy import select, update
 
-from app.auth.security import create_access_token
 from app.core.config import settings
 from app.main import app
 from app.penpals.models import PenpalReport
 from app.pets.models import Pet
-from app.users.models import AuthSession
 
 CANNOT_MEET = "지금은 이 강아지에게 편지를 보낼 수 없어요."
 URL = "/api/admin/penpal-reports"
 SUSPENDED = "운영 기준에 따라 새 펜팔을 시작할 수 없어요."
-
-
-def strict_client(db, user_id):
-    """관리자 API는 로그인 기록까지 확인하므로 기록이 있는 로그인을 만든다."""
-    family_id = uuid4()
-    expires_at = datetime.now(UTC) + timedelta(hours=1)
-    db.add(
-        AuthSession(
-            user_id=user_id, family_id=family_id, token_hash=uuid4().hex, expires_at=expires_at
-        )
-    )
-    db.commit()
-    token = create_access_token(user_id=user_id, family_id=family_id, token_version=0)
-    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
 
 
 @pytest.fixture

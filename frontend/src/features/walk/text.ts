@@ -44,6 +44,7 @@ export const REPORT_REASONS: { code: WalkReportReason; label: string }[] = [
   { code: "spam", label: "광고나 사기" },
   { code: "other", label: "그 밖의 이유" },
 ];
+export const reportReasonText = (reason: WalkReportReason) => REPORT_REASONS.find(({ code }) => code === reason)?.label ?? "그 밖의 이유";
 
 export const labelOf = <T,>(options: Options<T>, value: T) => options.find((option) => option.value === value)?.label ?? "";
 /** 예: "천천히 40분", "보통 속도로 20분" */
