@@ -43,11 +43,12 @@ class LikePhoto(unittest.TestCase):
             ("목·가슴", -0.12, TAN, TAN),
             ("볼", -0.165, BLACK, TAN),
         )
+        eye = np.float32((0.02, -0.21, 0.30))
         zone = np.repeat(np.eye(len(lp.ZONES))[[lp.ZONES.index(p[0]) for p in parts]], 200, 0)
         root = np.repeat([[0.03, p[1], 0.33] for p in parts], 200, 0)
         before, after = (np.repeat([p[i] for p in parts], 200, 0).astype(float) for i in (2, 3))
         for much, goal in ((1.0, after), (0.0, before)):
-            now = lp.lab(lp.black_ears(lp.unlab(before), root, zone, much))
+            now = lp.lab(lp.black_ears(lp.unlab(before), root, zone, much, eye))
             np.testing.assert_allclose(now, goal, atol=1)
 
     def test_lab_goes_there_and_back(self):

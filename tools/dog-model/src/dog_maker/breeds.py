@@ -136,22 +136,24 @@ class Breed:
     claw = (0.03, 0.026, 0.025)
     TONGUE = 0.85
 
-    def shut(B, p):
-        """벌린 채로 만드는 턱을 다문 자리로 옮긴 좌표(rig.py의 턱관절과 jawShut)"""
-        a = np.radians(B.jawShut)
+    def shut(B, p, wide=1):
+        """벌린 채로 만드는 턱을 다문 자리로 옮긴 좌표(rig.py의 턱관절과 jawShut). wide: 만드는 모양의 몇 배로 벌렸는지(0이면 다문 입)"""
+        a = np.radians(np.float32(B.jawShut) * wide)
         c, s = np.float32(np.cos(a)), np.float32(np.sin(a))
         y, z = p[..., 1] + 0.206, p[..., 2] - B.HINGE
         return np.stack([p[..., 0], c * y - s * z - 0.206, s * y + c * z + B.HINGE], -1)
 
-    def jaw(B, p):
+    def jaw(B, p, wide=1):
         """아래턱. 다물었을 때의 모양으로 정한다: JAW = 앞끝 y, 턱 바닥 z, 윗면 z, 반폭. 앞끝이 윗입술 바로 뒤에 와야 아래에서 봐도 입이 다물려 보인다"""
-        q = B.shut(p)
+        q = B.shut(p, wide)
         y, lo, hi, w = B.JAW
         h = (hi - lo) / 2
         z = (hi + lo) / 2
         l = max(w * 0.95, 0.010)
         f = ell(q, (0, y + l, z), (w, l, h))
-        f = smin(f, cone(q, (0, -0.203, 0.2925), (0, y + l + 0.004, z), 0.0125, h * 0.97), 0.008)
+        f = smin(
+            f, cone(q, (0, -0.203, 0.2925 - B.DEEP), (0, y + l + 0.004, z), 0.0125, h * 0.97), 0.008
+        )
         return smin(
             f,
             cone(
@@ -199,6 +201,7 @@ class Breed:
         return np.minimum(mouth(p), d)
 
     JAW_BACK = 0.0170  # 턱뼈 뒤쪽의 반폭(m)
+    DEEP = 0.0  # 턱 밑이 목 쪽에서 더 내려온 깊이(m)
     PLUMP = 0.002  # 윗입술 끝이 둥글게 말린 정도(m)
     NOTCH = 0.0014
     JAW = (-0.2600, 0.2835, 0.2965, 0.0125)

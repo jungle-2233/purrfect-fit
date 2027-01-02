@@ -49,6 +49,21 @@ class Color(unittest.TestCase):
         self.assertGreater(found[-1][1][2], found[-1][1][0])
         self.assertGreater(found[1][1][0], found[1][1][2])
 
+    def test_small_odd_eyes_are_split_only_when_two_photos_agree(self):
+        """작게 찍힌 짝눈은 한쪽만 파랗다고 어중간하게 읽힌다. 두 사진이 같은 쪽을 가리키면 믿는다"""
+        image = eye_photo((120, 130, 140), (60, 45, 35))
+        faint, dim = (0.45, 0, 0.07, 0.40, 0.08), (0.21, 0, 0.07, 0.60, 0.12)
+        side = lambda _, at: SIDES[int(at[0])]
+        for second, blue in (((faint, dim), {-1: True, 1: False}), ((dim, faint), None)):
+            two = job(image, faint, dim)
+            two.images["left"] = image
+            two.read["photos"]["left"] = job(image, *second).read["photos"]["front"]
+            found, _ = eyes.irises(
+                two, {"siberian husky": 1.0}, side, lambda _: 1.0, lambda *_: False
+            )
+            now = {s: b for s, (b, _) in found.items()}
+            self.assertEqual(now, blue or {-1: now[1], 1: now[1]})
+
     def test_sky_in_a_brown_eye_is_not_a_blue_iris(self):
         """그런 품종이 아니면, 한 번 푸르게 읽힌 눈은 비친 하늘이다"""
         found = irises(

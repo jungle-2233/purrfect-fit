@@ -347,8 +347,8 @@ E(
     "cobby",
     "smooth",
     (37, 50, 27, 7.5),
-    dict(wr=1.0, er=0.0112, pad=0.004, mh=0.65, fl=0.009, lam=1.0),
-    dict(len=0.036),
+    dict(wr=1.0, er=0.0112, pad=0.012, mh=0.75, fl=0.009, lam=1.0),
+    dict(len=0.046, wid=0.0205),
     dict(legs=0.72, bone=1.24, chest=1.1),
 )
 E(
@@ -362,8 +362,8 @@ E(
     dict(
         ny=-0.2490,
         wr=0.18,
-        pad=0.025,
-        fl=0.013,
+        pad=0.019,
+        fl=0.0075,
         lam=1.0,
         mw=1.62,
         md=1.45,
@@ -546,7 +546,7 @@ E(
     dict(ny=-0.2720, wr=0.3, mw=2.0, md=1.75, er=0.0078, lam=0.5),
     dict(len=0.028),
     dict(legs=0.96, head=1.16),
-    {4: 0.036, 7: 0.024},
+    {4: 0.021, 7: 0.024},
 )
 # 작은 개
 E(
@@ -612,7 +612,7 @@ E(
     dict(cw=1.1),
     {},
     dict(legs=0.76, head=1.20),
-    {4: 0.034, 6: 0.012},
+    {4: 0.018, 6: 0.012},
 )
 E(
     ["pomeranian with a short round haircut"],
@@ -1088,6 +1088,7 @@ E(
     dict(cw=1.2),
     dict(len=0.036),
     dict(legs=1.0, head=1.18),
+    {4: 0.012},
 )
 E(
     ["keeshond", "norwegian elkhound", "finnish spitz"],
@@ -1196,8 +1197,8 @@ E(
     "hang 1 1.2",
     "athletic",
     "short",
-    (46, 78, 58, 30),
-    {},
+    (50, 78, 58, 30),
+    dict(mw=1.22, md=1.22),
     dict(len=0.062),
     dict(bone=1.12, wide=1.04),
 )
@@ -1208,8 +1209,8 @@ E(
     "level 1 1.1",
     "athletic",
     "feather",
-    (46, 76, 58, 30),
-    dict(mw=1.10),
+    (48, 76, 58, 30),
+    dict(mw=1.16, md=1.20),
     dict(len=0.053),
     dict(bone=1.08),
     {1: 0.0480, 7: 0.0200},
@@ -1494,7 +1495,7 @@ E(
     dict(legs=1.14),
 )
 E(
-    ["bernese mountain dog", "entlebucher", "appenzeller", "greater swiss mountain dog"],
+    ["bernese mountain dog"],
     "lab",
     "drop",
     "hang 1.05 1.2",
@@ -1505,6 +1506,18 @@ E(
     dict(len=0.058),
     {},
     {0: 0.034, 7: 0.020},
+)
+E(
+    ["entlebucher", "appenzeller", "greater swiss mountain dog"],
+    "lab",
+    "drop",
+    "hang 1.05",
+    "athletic",
+    "short",
+    (46, 78, 58, 32),
+    dict(ny=-0.2810),
+    dict(len=0.058),
+    dict(bone=1.10),
 )
 E(
     ["saint bernard"],
@@ -1578,7 +1591,7 @@ for v_, ns_ in (
         ],
     ),
     (0.005, ["beagle", "dalmatian", "rhodesian ridgeback"]),
-    (0.004, ["labrador retriever", "golden retriever", "chesapeake bay retriever"]),
+    (0.0065, ["labrador retriever", "golden retriever", "chesapeake bay retriever"]),
 ):
     for n_ in ns_:
         for k_ in [
