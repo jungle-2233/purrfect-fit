@@ -260,6 +260,15 @@ def find_seat(db: Session, user_id: UUID, walk_id: UUID) -> Seat | None:
     )
 
 
+def find_my_walk(db: Session, user_id: UUID, pet_id: UUID, walk_id: UUID) -> Walk | None:
+    """이 강아지로 참가가 확정됐고 아직 끝나지 않은 모임. 아니면 None."""
+    walk = db.get(Walk, walk_id)
+    if walk is None or not _is_open(walk):
+        return None
+    member = _find_member(db, walk_id, user_id)
+    return walk if member and member.pet_id == pet_id else None
+
+
 def _is_open(walk: Walk) -> bool:
     return not walk.cancelled_at and walk.starts_at + timedelta(minutes=walk.minutes) > now()
 

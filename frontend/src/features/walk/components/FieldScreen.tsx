@@ -38,6 +38,7 @@ export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCanc
   const place = `서울숲 ${labelOf(MEETING_SPOTS, walk.confirmed.meetingSpot)}`;
   const left = seatsLeft(walk);
   const cancelLabel = isHost ? "모임 취소하기" : "참가 취소하기";
+  const prepare = <Link href={`/pet-agent?walkId=${walk.walkId}`} className={`${mainButton} ${small}`}>산책 준비 같이 하기</Link>;
 
   const toggle = (name: "info" | "closet") => setOpened(opened === name ? null : name);
   useFieldKeys({
@@ -69,6 +70,7 @@ export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCanc
                 <Facts rows={[["만남 위치", place], ["걷기", paceText(walk)], ["체중", labelOf(WEIGHT_LIMITS, walk.weightLimit)], ["입질·달려듦", walk.allowsReactive ? "받아요" : "받지 않아요"]]} />
                 {notices.length > 0 && <NoticeList title="보낸 공지" notices={notices} />}
                 <NoticeForm isBusy={isBusy} onNotify={onNotify} />
+                {prepare}
               </>
             ) : (
               <>
@@ -76,7 +78,7 @@ export function FieldScreen({ walk, isFieldOpen, isBusy, error, onNotify, onCanc
                   <Point title={place}>{paceText(walk)}{left > 0 && ` · 빈자리 ${left}`}<br />만나는 곳은 확정된 참가자에게만 보여요</Point>
                 </ul>
                 <NoticeList title="모임장 공지" notices={notices} />
-                <Link href="/pet-agent" className={`${mainButton} ${small}`}>산책 준비 같이 하기</Link>
+                {prepare}
                 <Link href="/nearby" className={`${subButton} ${small} bg-surface-muted`}>산책 뒤 들를 근처 장소</Link>
               </>
             )}
