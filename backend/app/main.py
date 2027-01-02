@@ -44,6 +44,7 @@ from app.seller.router import router as seller_router
 from app.size_verdicts.router import router as size_verdicts_router
 from app.snack_verdicts.router import router as snack_verdicts_router
 from app.users.router import router as users_router
+from app.visit_records.router import router as visit_records_router
 from app.walks.live import router as walk_live_router
 from app.walks.router import router as walks_router
 from app.walks.weather import router as walk_weather_router
@@ -111,6 +112,7 @@ app.include_router(seller_places_router, prefix="/api")
 app.include_router(size_verdicts_router, prefix="/api")
 app.include_router(snack_verdicts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
+app.include_router(visit_records_router, prefix="/api")
 app.include_router(walks_router, prefix="/api")
 app.include_router(walk_live_router, prefix="/api")
 app.include_router(walk_weather_router, prefix="/api")
