@@ -1,9 +1,12 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 
+from app.pet_changes.agent.profile import age_months
 from app.pets.models import Pet
+from app.pets.schemas import PetRead
+from app.pets.service import KST
 from app.users.models import User
 
 CHICKEN = {"code": "chicken", "name": "닭"}
@@ -57,6 +60,37 @@ def test_patch_changes_only_sent_values(client):
     pet = create(client, chestCm=38, neckCm=24, allergyStatus="has", allergies=[CHICKEN])
     response = client.patch(f"/api/pets/{pet['petId']}", json={"chestCm": 40, "neckCm": None})
     assert response.json() == {**pet, "chestCm": 40, "neckCm": None}
+
+
+@pytest.mark.parametrize(
+    ("birth_date", "is_estimated"),
+    [("2023-05-01", False), ("2023-05-01", True), (None, False)],
+    ids=["생일을 앎", "나이만 앎", "모름"],
+)
+def test_birth_date_is_saved_and_kept(client, birth_date, is_estimated):
+    sent = {"birthDate": birth_date, "isBirthDateEstimated": is_estimated}
+    pet = create(client, **sent)
+    url = f"/api/pets/{pet['petId']}"
+    client.patch(url, json={"weightKg": 4.2})
+    saved = client.get(url).json()
+    assert saved.items() >= sent.items()
+    # 펫 에이전트에 넘기는 나이
+    months = age_months(PetRead.model_validate(saved | {"images": []}))
+    assert months is None if birth_date is None else months > 0
+
+
+def test_clearing_birth_date_clears_estimated(client):
+    pet = create(client, birthDate="2023-05-01", isBirthDateEstimated=True)
+    changed = client.patch(f"/api/pets/{pet['petId']}", json={"birthDate": None}).json()
+    assert (changed["birthDate"], changed["isBirthDateEstimated"]) == (None, False)
+
+
+def test_birth_date_can_be_today_but_not_tomorrow(client):
+    today = datetime.now(KST).date()
+    pet = create(client, birthDate=str(today))
+    tomorrow = {"birthDate": str(today + timedelta(days=1))}
+    assert client.post("/api/pets", json={"name": "보리", **tomorrow}).status_code == 422
+    assert client.patch(f"/api/pets/{pet['petId']}", json=tomorrow).status_code == 422
 
 
 def test_patch_replaces_and_clears_allergies(client):

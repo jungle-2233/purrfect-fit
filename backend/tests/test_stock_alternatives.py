@@ -193,6 +193,17 @@ def test_food_age_uses_dog_not_sold_out_label(db, dog):
     assert [c.product.bucket for c in cards] == ["recommended", "needs_check"]
 
 
+@pytest.mark.parametrize(
+    ("birth_date", "is_estimated"), [(None, False), (date(2022, 1, 1), True)]
+)
+def test_unknown_or_estimated_age_needs_check(db, dog, birth_date, is_estimated):
+    dog.birth_date, dog.is_birth_date_estimated = birth_date, is_estimated
+    original = product_option(db, "성견용 사료 1kg", stock=0)
+    product_option(db, "12개월 이상 연어 1kg")
+    cards = search(db, dog, original)
+    assert [c.product.bucket for c in cards] == ["needs_check"]
+
+
 def test_same_condition_does_not_refill_again_after_empty_search(db, dog):
     original = product_option(db, "전연령 1kg", stock=0)
     product_option(db, "전연령 닭 1kg", ingredient="chicken")
