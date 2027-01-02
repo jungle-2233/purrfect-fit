@@ -45,6 +45,12 @@ def no_penpal_cleanup(monkeypatch):
     monkeypatch.setattr("app.main.clean_penpals", AsyncMock())
 
 
+@pytest.fixture(autouse=True)
+def no_session_cleanup(monkeypatch):
+    # 서버를 켜는 테스트가 내 DB의 만료된 세션을 지우지 않는다
+    monkeypatch.setattr("app.main.clean_sessions", AsyncMock())
+
+
 @pytest.fixture
 def db():
     # API가 commit해도 바깥 트랜잭션을 되돌려 내 DB에 테스트 값이 남지 않는다
