@@ -145,7 +145,8 @@ def approve_sizes(db: Session, user_id: UUID, product_id: UUID, table: SizeTable
     options = _options(db, product_id)
     save_sizes(db, product, options, table)
     if (check := _last_check(db, product_id)) is not None:
-        check.status = "approved"
+        # approved로 두면 size_checks --undo가 AI가 저장한 값으로 보고 판매자 값을 지운다
+        check.status = "modified"
         check.applied_value = _as_text(table)
         check.decision_note = "판매자가 사진을 보고 사이즈표를 확인했어요."
         check.resolved_at = func.now()
@@ -334,10 +335,14 @@ def _by_label(
 
 
 def _last_check(db: Session, product_id: UUID) -> SellerAiInspection | None:
-    """사이즈를 저장하거나 고칠 때 함께 바꿀 기록. 확인을 기다리는 것이 먼저다."""
+    """사이즈를 저장하거나 고칠 때 함께 바꿀 기록. 확인을 기다리는 것이 먼저고, 거절한 것은 뺀다."""
     return db.scalar(
         select(SellerAiInspection)
-        .where(SellerAiInspection.product_id == product_id, *IS_SIZE)
+        .where(
+            SellerAiInspection.product_id == product_id,
+            *IS_SIZE,
+            SellerAiInspection.status != "rejected",
+        )
         .order_by(
             (SellerAiInspection.status == "pending").desc(), SellerAiInspection.created_at.desc()
         )

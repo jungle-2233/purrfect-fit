@@ -241,7 +241,7 @@ def test_approve_saves_everything_at_once(db, shop):
     reply = shop.put(url, json=unsure)
     assert reply.status_code == 204, reply.text
     db.expire_all()
-    assert (check.status, check.resolved_at is not None) == ("approved", True)
+    assert (check.status, check.resolved_at is not None) == ("modified", True)
     assert "S: 목 없음, 가슴 34, 등 24" in check.applied_value
     assert db.get_one(Product, product_id).size_measure_type is None
     sizes = sizes_of(db, product_id)
@@ -303,6 +303,34 @@ def test_fix_sizes_ai_saved(db, shop):
     assert sizes_of(db, product_id)["S"].chest_cm == 34
     linked = select(ProductOption.size_id).where(ProductOption.product_id == product_id)
     assert None not in set(db.scalars(linked))
+
+
+def test_undo_keeps_sizes_seller_saved(db, shop):
+    """AI가 저장한 값을 지우는 명령은 판매자가 고치거나 확인한 값을 지우지 않는다."""
+    fixed, confirmed = created(shop), created(shop)
+    row = SizeRow("M", (None, None), (None, 40.0), (None, 29.0))
+    assert size_checks.save_table(db, fixed, SizeTable((row,), "garment"), []) == "saved"
+    ask_check(db, confirmed)
+    db.commit()
+    for product_id in (fixed, confirmed):
+        url = f"/api/seller/products/{product_id}/sizes"
+        rows = shop.get(url).json()["rows"]
+        next(row for row in rows if row["label"] == "M")["chest"] = "42"
+        assert shop.put(url, json={"measureType": "garment", "rows": rows}).status_code == 204
+        assert not size_checks.undo(db, product_id)
+        db.expire_all()
+        assert sizes_of(db, product_id)["M"].chest_cm == 42
+        assert db.get_one(Product, product_id).size_measure_type == "garment"
+
+
+def test_rejected_check_stays_rejected(db, shop):
+    product_id = created(shop)
+    check = ask_check(db, product_id)
+    check.status = "rejected"
+    db.commit()
+    assert shop.put(f"/api/seller/products/{product_id}/sizes", json=SIZES).status_code == 204
+    db.refresh(check)
+    assert (check.status, check.applied_value) == ("rejected", None)
 
 
 def test_failed_approval_saves_nothing(db, shop, monkeypatch):
