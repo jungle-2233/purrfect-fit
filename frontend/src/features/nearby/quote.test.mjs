@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quoteSchedule, scheduleLimits } from "./quote.ts";
+import { initialQuoteService, quotePath, quoteSchedule, scheduleLimits } from "./quote.ts";
+
+test("호텔 필터로 진입하면 첫 객실을 고르고 다른 진입 경로는 첫 메뉴를 유지한다", () => {
+  const grooming = { serviceId: "wash", serviceType: "grooming" };
+  const hotel = { serviceId: "room", serviceType: "hotel" };
+  const services = [grooming, hotel];
+  assert.equal(quotePath("mixed", true), "/nearby/mixed/quote?service=hotel");
+  assert.equal(quotePath("mixed"), "/nearby/mixed/quote");
+  assert.equal(initialQuoteService(services, true), "room");
+  assert.equal(initialQuoteService(services, false), "wash");
+  assert.equal(initialQuoteService([grooming], true), "wash");
+});
 
 test("한국 날짜 기준 90일 뒤까지 미용 방문과 호텔 입실을 허용한다", (t) => {
   t.mock.method(Date, "now", () => Date.parse("2027-12-31T15:00:00Z"));
