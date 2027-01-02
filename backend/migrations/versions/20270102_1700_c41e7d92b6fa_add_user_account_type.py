@@ -1,14 +1,14 @@
 """소비자와 판매자 계정 구분.
 
 Revision ID: c41e7d92b6fa
-Revises: ab569d70c601
+Revises: c4e19b7d2f60
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "c41e7d92b6fa"
-down_revision = "ab569d70c601"
+down_revision = "c4e19b7d2f60"
 branch_labels = None
 depends_on = None
 
