@@ -139,7 +139,8 @@ def publish_search(
     result = answer.result
     if result is None:
         raise ValueError("상품 판정 결과가 누락됐습니다.")
-    candidates = recommendation_candidates(result)
+    ranking = answer.peer_review_ranking
+    candidates = recommendation_candidates(result, peer_review_ranking=ranking)
 
     def facts(item):
         data = _product_facts(item)
@@ -155,6 +156,12 @@ def publish_search(
                 data["untrusted_fields"]["reviewers"] = ["close_fit.size_label"]
         if item.product_id in answer.experiences:
             data["own_size_experience"] = answer.experiences[item.product_id]
+        if ranking and (count := ranking.counts.get(item.product_id)):
+            data["same_size_peer_fit"] = {
+                "size_label": item.size.recommended_size_label,
+                "dog_count": count,
+                "just_right_dog_count": count,
+            }
         return data
 
     def missing_measurement(card: EvaluatedProductView) -> str:

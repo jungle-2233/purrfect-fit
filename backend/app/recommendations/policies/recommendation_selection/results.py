@@ -8,6 +8,7 @@ from app.recommendations.policies.purchases import (
     should_ask_reuse,
 )
 from app.recommendations.policies.recommendation_selection.candidates import (
+    PeerReviewRanking,
     recommendation_candidates,
     update_candidates,
 )
@@ -116,7 +117,7 @@ def apply_search_result(
         search.clear_candidates()
 
     # 화면에서 생략하는 확인 필요 상품도 이전 추천 자격을 잃는다.
-    update_candidates(search.candidates, result)
+    update_candidates(search.candidates, result, peer_review_ranking=answer.peer_review_ranking)
     update_candidates(search.table_candidates, result, for_table=True)
     if hold_recommendation(result._purchase_history):
         search.candidates.clear()
@@ -129,6 +130,7 @@ def apply_search_result(
 
 def prepare_search_result(
     context: TurnContext, scope: SearchScope, result: RecommendationResultView,
+    *, peer_review_ranking: PeerReviewRanking | None,
 ) -> tuple[TurnDraft, list[EvaluatedProductView]]:
     # 전체 탐색에서는 실제 먹거리 후보가 있을 때만 제외 원료를 적용 조건으로 표시한다.
     if scope.category_filter is None and not any(
@@ -153,6 +155,7 @@ def prepare_search_result(
         reason = result.needs_check[0].needs_check_action
         if reason:
             result.blocked_by_reason = " ".join(filter(None, [result.blocked_by_reason, reason]))
-    answer = TurnDraft("", labels, result)
-    visible = recommendation_candidates(result) + visible_checks[:MAX_VISIBLE_CHECKS]
+    answer = TurnDraft("", labels, result, peer_review_ranking=peer_review_ranking)
+    visible = recommendation_candidates(result, peer_review_ranking=peer_review_ranking)
+    visible.extend(visible_checks[:MAX_VISIBLE_CHECKS])
     return answer, visible
