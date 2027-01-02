@@ -10,8 +10,8 @@ const MAX_DETAILS = 9; // 아래 세 값은 서버의 product_photos.py와 같�
 const MAX_MB = 15;
 const MAX_TOTAL_MB = 50;
 const MB = 1024 * 1024;
-const TILE = "grid size-24 shrink-0 place-items-center overflow-hidden rounded-xl";
-const ADD = `${TILE} cursor-pointer border border-dashed border-(--sub) bg-(--field) text-xs font-bold text-(--brand)`;
+const TILE = "relative grid size-28 shrink-0 place-items-center overflow-hidden rounded-xl border";
+const ADD = `${TILE} cursor-pointer border-dashed border-(--sub) bg-(--field) text-xs font-bold text-(--brand)`;
 
 type Props = {
   note: string;
@@ -44,16 +44,25 @@ export function PhotosCard({ note, cover, details, onCover, onDetails }: Props) 
     <Card title="3. 사진">
       <p className="mb-3 text-xs text-(--sub)">{note}</p>
       <div className="flex flex-wrap gap-3">
-        {cover && <div className={`relative ${TILE}`}><Preview photo={cover} alt="대표 사진" /></div>}
-        <PhotoPicker label={cover ? "대표 사진 바꾸기" : "대표 사진 고르기"} className={ADD} isDisabled={false} onPick={pickCover}>
-          {cover ? "대표 바꾸기" : "+ 대표 사진"}
-        </PhotoPicker>
+        {cover ? (
+          <div className={`${TILE} border-(--line)`}>
+            <Preview photo={cover} alt="대표 사진" />
+            <span aria-hidden className="absolute top-1.5 left-1.5 rounded-md bg-(--brand) px-1.5 py-0.5 text-[11px] font-bold text-white">대표</span>
+            <PhotoPicker label="대표 사진 바꾸기" isDisabled={false} onPick={pickCover}
+              className="absolute inset-x-1.5 bottom-1.5 grid h-9 cursor-pointer place-items-center rounded-lg bg-white/90 text-xs font-bold text-(--brand)">
+              바꾸기
+            </PhotoPicker>
+          </div>
+        ) : (
+          <PhotoPicker label="대표 사진 고르기" className={ADD} isDisabled={false} onPick={pickCover}>+ 대표 사진</PhotoPicker>
+        )}
         {details.map((photo, index) => (
-          <div key={`${photo.name}-${index}`} className={`relative border border-(--line) ${TILE}`}>
+          <div key={`${photo.name}-${index}`} className={`${TILE} border-(--line)`}>
             <Preview photo={photo} alt={`상세 사진 ${index + 1}`} />
             <button type="button" aria-label={`상세 사진 ${index + 1} 빼기`} onClick={() => onDetails(details.filter((_, other) => other !== index))}
-              className="absolute inset-x-1.5 bottom-1.5 min-h-8 cursor-pointer rounded-lg bg-white/90 text-xs font-bold text-(--brand)">
-              빼기
+              className="absolute top-0 right-0 grid size-11 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--brand)">
+              {/* 보이는 동그라미보다 누르는 곳을 넓게 둔다 */}
+              <span aria-hidden className="grid size-7 place-items-center rounded-full bg-white text-sm font-bold text-(--brand) shadow">✕</span>
             </button>
           </div>
         ))}
