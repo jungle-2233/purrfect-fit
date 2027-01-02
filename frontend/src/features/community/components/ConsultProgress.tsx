@@ -3,7 +3,7 @@ import { isUrgent } from "../consultText";
 import type { Consult } from "../types";
 import { AskEveryVetButton } from "./AskEveryVetButton";
 import { MyWords, ReplyCard } from "./ConsultReply";
-import { cardStyle } from "./styles";
+import { cardStyle, replySide } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
 
 type Props = {
@@ -55,7 +55,7 @@ function waitingMessage({ status, isOpenToAll, regularVetName }: Consult) {
 /** 수의사가 쓴 답변. 자료 안내와 색과 이름표가 다르다. */
 function VetAnswer({ name, text, titleRef, children }: { name: string | null; text: string; titleRef?: Ref<HTMLHeadingElement>; children?: ReactNode }) {
   return (
-    <section className="rounded-[22px] border border-safe/40 bg-safe-soft p-5">
+    <section className={`rounded-[22px] border border-safe/40 bg-safe-soft p-5 ${replySide}`}>
       <h2 ref={titleRef} tabIndex={-1} className="w-fit rounded-full bg-safe px-2.5 py-0.5 text-[12px] font-bold text-white outline-none">수의사 답변</h2>
       <p className="my-2 text-[16px] leading-[1.55] font-semibold wrap-anywhere break-keep whitespace-pre-line">{text}</p>
       {name && <p className="text-[13px] text-foreground-muted">{name}</p>}
