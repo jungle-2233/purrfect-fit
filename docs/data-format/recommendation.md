@@ -7,10 +7,12 @@
 ## ✅ 일반 상품 선택 자동 저장
 
 - `PUT /api/pet-agent/sessions/{sessionId}/selections`에 `petId`와 일반 품목별 상품 ID 목록인 `selections`를 보냅니다. 전체 선택을 교체하며 `{}`는 일반 선택을 모두 해제합니다. 품절 교체 행인 `stock`이나 현재 대화에 없는 품목 키는 `409`로 거절합니다.
-- 서버는 각 행에서 현재 `recommended`인 상품만 선택으로 저장합니다. `table`의 `selectedIds`와 최신 `replacement`를 화면에 반영합니다. AI를 호출하거나 대화 메시지를 추가하지 않으며, 기존 상품 ID만 보내는 요청은 목표 예산을 변경하지 않습니다. 장바구니와 교체 승인도 변경하지 않습니다.
+- 서버는 각 행에서 현재 `recommended`인 상품만 선택으로 저장합니다. `table`의 `selectedIds`와 최신 `replacement`를 화면에 반영합니다. AI를 호출하거나 대화 메시지를 추가하지 않습니다. 장바구니와 교체 승인도 변경하지 않습니다.
 - 화면은 선택을 즉시 표시합니다. 같은 탭의 미저장 선택은 복원 시 다시 검증하고, 일시적인 저장 실패는 1초·3초·8초 뒤와 연결 복구·화면 복귀 시 다시 시도합니다. 다음 대화도 최신 선택을 전달합니다.
 
-## ✅ 이번 쇼핑 합산 예산의 백엔드 계약 (#26 첫 단계)
+## ❓ 이번 쇼핑 합산 예산의 백엔드 계약 (#26 첫 단계)
+
+> 이 절부터 기존 후보의 예산 대안까지는 백엔드 검증용 제안입니다. [#26](https://github.com/jungle-2233/purrfect-fit/issues/26)에서 팀이 일반 적용 범위를 확인한 뒤 확정합니다.
 
 - 같은 `PUT`의 선택 입력에 `budgetSelection`을 함께 보낼 수 있습니다. `targetAmount`는 이번 쇼핑의 목표 예산(원 단위 정수, 목표 없음은 `null`)입니다. `lines`는 보호자가 확인한 옵션·수량 전체로, 한 줄에 `key`, `productId`, `optionId`, `quantity`를 보냅니다. 수량은 양의 정수이며, 같은 품목·상품·옵션은 한 줄로 합칩니다. 다른 상품의 옵션이나 최신 재고를 넘는 수량은 `409`이며 저장하지 않습니다.
 - `budgetSelection`을 생략하거나 `null`로 보내면 목표 예산과 계속 선택된 상품의 상세를 유지합니다. 상품 선택이 해제되면 해당 옵션·수량도 제거합니다. 기존 상품 ID 선택만으로 옵션과 수량을 채우지 않습니다. 품절 교체 행은 집계 대상이 아닙니다.
@@ -18,13 +20,13 @@
 - 세션 `GET`에서 품절이나 개별 기본가 상한 때문에 저장된 선택이 현재 표의 `selectedIds`에서 빠져도, `budgetSummary.lines`에는 저장된 옵션과 수량을 유지하고 합계·초과액은 `null`로 반환합니다. 보호자가 선택을 해제해 저장한 경우에는 해당 줄을 빼고 나머지 합계를 계산합니다.
 - 개별 상품 기본가 상한은 [맞춤 상품 후보 조회](#-맞춤-상품-후보-조회-7-250)의 기존 기준을 따릅니다. 합산에는 배송비·할인·기존 장바구니를 포함하지 않습니다. 대화 입력이나 기존 화면에 합산 예산을 연결하는 것은 별도 범위입니다.
 
-## ✅ 고정 선택 후 잔여 예산 (#26 백엔드)
+## ❓ 고정 선택 후 잔여 예산 (#26 백엔드)
 
 - `POST /api/pet-agent/sessions/{sessionId}/budget-adjustment/preview`에 `petId`와 유지할 옵션 목록 `fixedLines`를 보냅니다. 한 줄의 `key`, `productId`, `optionId`, `quantity`가 현재 Working Table에서 확인된 선택과 일치해야 합니다. 이 요청은 대화, 상품 선택, 장바구니를 수정하지 않습니다.
 - `targetAmount`는 저장된 예산, `fixedSubtotal`은 유지할 옵션의 최신 상품 합계입니다. `remainingAmount`는 목표 예산에서 고정 합계를 뺀 금액(최소 0원), `fixedOverBy`는 고정 합계만으로 목표를 넘는 금액(최소 0원)입니다. 다른 품목까지 포함한 최저 필요 금액과는 다릅니다.
 - 고정 줄을 대조할 수 없거나 옵션을 구매할 수 없으면 `fixedSubtotal`, `remainingAmount`, `fixedOverBy`를 확정하지 않습니다. 목표 예산이 없으면 `remainingAmount`, `fixedOverBy`는 `null`입니다. 상세는 [잔여 예산 계약](../../backend/app/recommendations/specs/003-budget-combination/contracts/remaining-budget.md)을 따릅니다.
 
-## ✅ 기존 후보의 예산 대안 (#26 백엔드)
+## ❓ 기존 후보의 예산 대안 (#26 백엔드)
 
 - `POST /api/pet-agent/sessions/{sessionId}/budget-adjustment/alternatives`에 `petId`, `fixedLines`, 변경을 허용한 `adjustableItemKeys`를 전달합니다. 해당 품목의 기존 Working Table 후보만 현재 조건으로 다시 검증합니다. 고정 선택과 수량을 보존합니다.
 - 한 품목에서 같은 상품의 옵션 변경, 한 품목의 상품 교체, 여러 품목 변경 순으로 예산에 맞는 조합을 확인합니다. 검증한 범위에서 예산에 맞는 조합이 없으면 원안을 유지합니다. 새 상품 검색이나 실제 장바구니 반영을 요청하는 경로는 아닙니다. 응답과 실패 조건은 [대안 계약](../../backend/app/recommendations/specs/003-budget-combination/contracts/budget-alternatives.md)을 따릅니다.
