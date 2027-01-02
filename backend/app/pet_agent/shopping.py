@@ -21,6 +21,7 @@ class ShoppingConversation(ShoppingTurn):
     known_changes: InitVar[list[ChangeRead] | None] = None
     change: ChangeTurn = field(init=False)
     place_search_context: PlaceSearchContext | None = None
+    place_pet_confirmation: str | None = field(default=None, init=False)
     place_search_results: dict[str, list[dict]] = field(default_factory=dict, init=False)
     walk: WalkContext | None = None  # 산책 모임에서 시작한 대화일 때만 있다
 

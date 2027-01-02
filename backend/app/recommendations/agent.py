@@ -656,6 +656,18 @@ async def _decide_shopping(
 ) -> TurnDecision[ShoppingTurnResponse]:
     turn, state = prepared.deps, prepared.state
     journey = state.journey
+    if turn.place_pet_confirmation and (
+        isinstance(outcome, AiCallError) or not outcome.output.safety
+    ):
+        answer = TurnDraft(turn.place_pet_confirmation)
+        turn.search.state = turn.previous
+        response = await _build_turn_response(chat, turn, journey, answer)
+        conversation = None if isinstance(outcome, AiCallError) else outcome.conversation
+        confirm_final_reply(conversation, answer.reply)
+        return TurnDecision(
+            turn.context.message, answer.reply, chat.metadata, conversation, response,
+        )
+
     if isinstance(outcome, AiCallError):
         output = _recover_answer(turn) if outcome.code == "validation_error" else None
         if output is None:

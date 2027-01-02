@@ -15,11 +15,23 @@ const deps = {
 
 test("일반 쇼핑에는 GPS를 요청하지 않고 업체 요청과 일정 후속 답변을 구분한다", () => {
   for (const message of ["우비 찾아줘", "호텔에서 입을 옷 추천해줘", "미용실에서 쓸 빗 찾아줘",
-    "미용 가위 추천해줘", "호텔 말고 옷 추천해줘"]) {
+    "미용 가위 추천해줘", "호텔 말고 옷 추천해줘", "미용 받을 때 쓸 빗 찾아줘",
+    "전체 미용할 때 쓸 가위 추천해줘"]) {
     assert.equal(wantsPlaceSearch(message), false, message);
   }
   assert.equal(wantsPlaceSearch("서울숲역 근처 미용실 찾아줘"), true);
   assert.equal(wantsPlaceSearch("내일 오후 2시", "미용실 추천해 줘"), true);
+});
+
+test("미용실이라는 단어 없이 미용 받을 업체나 가게를 찾는다", async () => {
+  for (const message of ["서울숲역 근처에서 전체 미용 받을 수 있는 업체를 찾아줘",
+    "서울숲역 근처 전체 미용을 해주는 가게 추천해줘", "서울숲역 근처 미용 되는 곳 찾아줘"]) {
+    assert.equal(wantsPlaceSearch(message), true, message);
+    assert.deepEqual(await resolvePlaceLocation(message, {
+      ...deps,
+      search: async query => query === "서울숲역" ? [station] : [],
+    }), station, message);
+  }
 });
 
 test("명시한 주소와 역명은 현재 위치보다 먼저 검색한다", async () => {
