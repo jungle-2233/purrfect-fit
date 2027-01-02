@@ -248,7 +248,7 @@ def run(
                 "placeSync": {"published": created, **counts},
                 "refresh": {"updated": refresh["updated"], "review": len(held)},
             }
-            if held:
+            if held or counts.get("reissue_review"):
                 log.status = "pending_review"
             log.finished_at = datetime.now(UTC)
         stage = "최종 저장"

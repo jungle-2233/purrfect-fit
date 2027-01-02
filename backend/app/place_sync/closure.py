@@ -1,6 +1,6 @@
 """Apply verified license status changes to public trial reservations."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -10,6 +10,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.place_sync import policy
+from app.place_sync.match import license_key, signals
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.places.models import Place, PlaceService
 from app.reservations.models import Reservation
@@ -36,8 +37,6 @@ def ensure_license_available(db: Session, place: Place, service_type: str) -> No
 
 def status_stop_reason(report, links, records, new_count):
     """일반 정보 비교에서 검토 대상으로 빠진 휴폐업도 업체별로 한 번만 센다."""
-    from app.place_sync.match import license_key
-
     targets = set()
     changed = set()
     for row in report["licenses"]:
@@ -64,6 +63,62 @@ def status_stop_reason(report, links, records, new_count):
     return None
 
 
+def _possibly_reissued(db: Session, report, records, places, licenses):
+    """Find same-kind operating licenses with enough evidence to defer closure."""
+    pending = {
+        (source, kind, number)
+        for source, kind, number in db.execute(
+            select(
+                PlaceLicense.source, PlaceLicense.license_type, PlaceLicense.management_no
+            ).where(
+                PlaceLicense.source == "mois",
+                PlaceLicense.place_id.is_(None),
+                PlaceLicense.match_status == "pending",
+            )
+        )
+    }
+    # A collection-only run can see the replacement before registration has saved a pending row.
+    pending.update(
+        license_key(row)
+        for row in report["licenses"]
+        if row["delta"] == "added" and row["matchStatus"] is None
+    )
+    evidence = set()
+    for identity in pending:
+        row = records.get(identity)
+        if row is None or row["status"] != "active":
+            continue
+        info = signals(row)
+        if info["name"]:
+            evidence.update(
+                (identity[1], info["name"], field, info[field])
+                for field in ("address", "phone")
+                if info[field]
+            )
+
+    groups = defaultdict(list)
+    for license in licenses:
+        identity = (license.source, license.license_type, license.management_no)
+        record = records.get(identity)
+        status = record["status"] if record else None
+        groups[license.place_id, license.license_type].append(
+            status if status in CLOSED | {"active"} else license.status
+        )
+
+    by_id = {place.id: place for place in places}
+    review = set()
+    for (place_id, kind), statuses in groups.items():
+        if not set(statuses) <= CLOSED:
+            continue
+        place = by_id[place_id]
+        info = signals({"name": place.name, "address": place.address, "phone": place.phone})
+        if any(
+            (kind, info["name"], field, info[field]) in evidence for field in ("address", "phone")
+        ):
+            review.add((place_id, kind))
+    return review
+
+
 def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
     """Apply one explicitly approved snapshot in the caller's transaction."""
     from app.place_sync.guard import _verify_report, load_collections
@@ -72,7 +127,7 @@ def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
     log, current, previous = load_collections(db, root)
     if log.id != run_id:
         raise ValueError("승인한 수집본이 최신 수집본과 다릅니다.")
-    _verify_report(
+    _, report, _ = _verify_report(
         db, root, log, current, previous, daily=bool(log.input_manifest.get("syncPlaces"))
     )
     records = snapshot(current)
@@ -102,9 +157,12 @@ def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
         .order_by(PlaceLicense.id)
         .with_for_update()
     ).all()
+    review = _possibly_reissued(db, report, records, places, licenses)
     groups = {}
     counts = Counter()
     for license in licenses:
+        if (license.place_id, license.license_type) in review:
+            continue
         record = records.get((license.source, license.license_type, license.management_no))
         if (
             record
@@ -141,14 +199,23 @@ def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
             if notify_license_unavailable(db, row):
                 counts["notified"] += 1
     result = {"license_updates": counts["license_updates"], "notified": counts["notified"]}
+    if review:
+        result["reissue_review"] = len(review)
     if any(result.values()):
         db.add(
             PlaceSyncLog(
                 mode="apply",
-                status="success",
+                status="pending_review" if review else "success",
                 started_at=now,
                 finished_at=datetime.now(UTC),
-                input_manifest={"job": "mois-license-status", "snapshotId": str(run_id)},
+                input_manifest={
+                    "job": "mois-license-status",
+                    "snapshotId": str(run_id),
+                    "reissueReview": [
+                        {"placeId": str(place_id), "licenseType": kind}
+                        for place_id, kind in sorted(review)
+                    ],
+                },
                 counts=result,
             )
         )

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.notifications.models import Notification
@@ -13,7 +14,7 @@ from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.place_sync.normalize import normalize
 from app.places.models import Place
 from app.places.search import list_nearby
-from app.places.trial import trial_services
+from app.places.trial import booking_service, trial_services
 from app.reservations.models import Reservation
 from app.users.models import User
 
@@ -180,6 +181,93 @@ def test_sync_places_rolls_back_publication(db, feed, monkeypatch):
     assert not list_nearby(db, 37.51, 127.01)
     assert scheduler.latest_snapshot(db).id == previous
     assert alerts == ["인허가 상태 반영 실패"]
+
+
+@pytest.mark.parametrize("evidence", ["address", "phone", "name_only", "other_kind"])
+def test_sync_defers_closure_only_with_same_kind_reissue(db, feed, evidence):
+    old = record("old", phone="0212345678")
+    feed(old, *(record(str(n)) for n in range(24)), sync=True)
+    place = db.get(Place, links(db)["old"].place_id)
+    user = User(email=f"{uuid4()}@example.com", display_name="보호자")
+    (service,) = trial_services(place)
+    db.add_all([user, service])
+    db.flush()
+    pet = Pet(user_id=user.id, name="테스트")
+    db.add(pet)
+    db.flush()
+    start = datetime.now(UTC) + timedelta(days=1)
+    reservation = Reservation(
+        user_id=user.id,
+        pet_id=pet.id,
+        service_id=service.id,
+        start_at=start,
+        end_at=start + timedelta(hours=1),
+        status="confirmed",
+        booking_mode="auto",
+        total_price=100,
+        selected_options=[],
+        quote_snapshot={"placeName": place.name, "serviceName": "미용", "isTrial": True},
+    )
+    db.add(reservation)
+    db.commit()
+
+    same_kind = evidence != "other_kind"
+    replacement = record(
+        "reissue",
+        "grooming" if same_kind else "hospital",
+        name=old["name"],
+        address=old["address"] if evidence in ("address", "other_kind") else "다른 주소",
+        phone=old["phone"] if evidence == "phone" else None,
+    )
+    old.update(status="closed", payloadHash="closed")
+    assert feed(replacement, sync=True) == "pending_review"
+    assert links(db)["reissue"].match_reason == "new-place:duplicate"
+    counts = scheduler.latest_snapshot(db).counts["placeSync"]
+    notices = select(Notification).where(Notification.user_id == user.id)
+    if evidence in ("address", "phone"):
+        assert counts == {"published": 0, "license_updates": 0, "notified": 0, "reissue_review": 1}
+        assert links(db)["old"].status == "active"
+        assert booking_service(db, place, service.id)
+        assert not db.scalar(notices)
+        assert feed(sync=True) == "pending_review"
+        assert scheduler.latest_snapshot(db).counts["placeSync"] == counts
+        assert not db.scalar(notices)
+        assert booking_service(db, place, service.id)
+    else:
+        assert counts == {"published": 0, "license_updates": 1, "notified": 1}
+        assert links(db)["old"].status == "closed"
+        with pytest.raises(HTTPException) as error:
+            booking_service(db, place, service.id)
+        assert error.value.status_code == 409
+        assert len(db.scalars(notices).all()) == 1
+    assert reservation.status == "confirmed"
+
+
+def test_status_threshold_recovery_uses_collection_only_run(db, feed, tmp_path):
+    closing = [record("close1"), record("close2")]
+    contact = record("contact")
+    feed(*closing, contact, *(record(str(n)) for n in range(22)), sync=True)
+    for row in closing:
+        row.update(status="closed", payloadHash="closed")
+    contact.update(phone="0212345678", payloadHash="contact")
+    assert feed(sync=True) == "pending_review"
+    stopped = scheduler.latest_snapshot(db)
+    assert "영업 상태 포함 대량 변경 3/25" in stopped.error_summary
+    with pytest.raises(ValueError, match="대량 변경"):
+        scheduler.closure.apply_statuses(db, tmp_path, stopped.id)
+    assert all(links(db)[row["managementNo"]].status == "active" for row in closing)
+
+    assert feed(enabled=False) == "pending_review"
+    fresh = scheduler.latest_snapshot(db)
+    assert fresh.id != stopped.id and "placeSync" not in fresh.counts
+    assert scheduler.closure.apply_statuses(db, tmp_path, fresh.id)["license_updates"] == 2
+    db.commit()
+    assert all(links(db)[row["managementNo"]].status == "closed" for row in closing)
+    feed(sync=True)
+    place = db.get(Place, links(db)["contact"].place_id)
+    assert place.phone is None
+    review = scheduler.latest_snapshot(db).input_manifest["refreshReview"]
+    assert "phone" in review[place.source_key]
 
 
 def test_sync_failure_after_notice_and_manual_recovery(db, feed, monkeypatch):
