@@ -18,6 +18,7 @@ from app.recommendations.policies.requirement_evaluation import (
 from app.recommendations.policies.search_conditions.scope import SearchScope
 from app.recommendations.ports import (
     DomainPorts,
+    ShoppingJudgmentCache,
     build_shopping_ports,
     load_alias_map,
     load_visible_products,
@@ -67,6 +68,7 @@ def evaluate_shopping_turn(
     *, check_deadline: Callable[[], None] | None = None,
     chest_cm: float | None = None,
     previous_chest_cm: float | None = None,
+    judgments: ShoppingJudgmentCache | None = None,
     candidate_ids: set[UUID] | None = None,
     additional_ids: set[UUID] | None = None,
     session_pet: PetRead | None = None,
@@ -126,6 +128,7 @@ def evaluate_shopping_turn(
         requirements.products, pet, policy_scope,
         ports=build_shopping_ports(
             db, previous_chest_cm=previous_chest_cm, read_purchase=repeats.evaluate,
+            judgments=judgments,
         ),
         check_deadline=check_deadline,
     )
