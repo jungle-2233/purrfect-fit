@@ -96,8 +96,8 @@ def _result_reply(
 ) -> str:
     notices = _result_notices(result, previous_chest=previous_chest if include_question else None)
     question = measurement_question_text if include_question else ""
-    if question and initial_measurement and output.action == "ask":
-        # 최초 실측 요청에서는 서버 질문이 ask의 제목을 대신한다.
+    if question and initial_measurement and output.has_legacy_ask_headline():
+        # 예전 ask의 제목은 질문이었다. 새 형식에서 추론한 ask의 결론은 유지한다.
         output = output.model_copy(update={"headline": ""})
     return output.message(notices=notices, question=question)
 

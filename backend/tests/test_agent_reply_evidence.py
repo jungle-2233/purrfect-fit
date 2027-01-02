@@ -12,6 +12,7 @@ from app.pets.schemas import PetRead
 from app.recommendations import agent
 from app.recommendations.io.presentation import _result_reply
 from app.recommendations.io.structured_response import ShoppingAnswer
+from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.schemas import (
     AllergyJudgmentView,
     EvaluatedProductView,
@@ -137,10 +138,11 @@ def _food_result(name, bucket, status, reason, *, warnings=()):
 
 def _first_and_restored_replies(
     monkeypatch, *, previous_chest=None, safety=None, mixed=True, allergy_correction=False,
+    initial_measurement_output=None,
 ):
     user_id, pet_id = uuid4(), uuid4()
     pet = PetRead(pet_id=pet_id, name="콩이")
-    known = ChangesRead(changes=[], remeasure=["chest_cm"])
+    known = ChangesRead(changes=[], remeasure=[] if initial_measurement_output else ["chest_cm"])
     saved = {}
 
     async def save(chat, metadata):
@@ -203,6 +205,12 @@ def _first_and_restored_replies(
                 {"kind": "passed", "name": "다른 패딩", "note": "가슴둘레가 몇 cm인가요?"},
             ],
         )
+        if initial_measurement_output is not None:
+            preview.size.missing_profile_parts = ("chest_cm",)
+            clothes.answer.asked_measurement = None
+            clothes.answer.initial_measurement_ids.add(preview.product_id)
+            clothes.answer.result = agent.RecommendationResultView(needs_check=[preview])
+            output = validate_selection(turn, initial_measurement_output)
         conversation.messages.append(ModelResponse(parts=[TextPart("모델 내부 문구")]))
         return execution.AiRunResult(output, "test", None, 0, conversation)
 
@@ -306,6 +314,24 @@ def test_server_renders_initial_measurement_request_instead_of_ask_headline():
     )
 
     assert reply == f"후리스 후보를 찾았어요.\n{_INITIAL_CHEST_QUESTION}"
+
+
+@pytest.mark.parametrize("follow_up_question", ["", "산책은 주로 언제 하나요?"])
+def test_initial_measurement_keeps_conclusion_after_restore(monkeypatch, follow_up_question):
+    output = ShoppingAnswer(
+        headline="비 오는 날엔 배까지 덮는 우비가 좋아요.",
+        measurement_target="chest_cm",
+        follow_up_question=follow_up_question,
+    )
+    first, restored, _ = _first_and_restored_replies(
+        monkeypatch, mixed=False, initial_measurement_output=output,
+    )
+
+    assert first.reply == restored
+    assert "비 오는 날엔 배까지 덮는 우비가 좋아요." in first.reply
+    assert first.reply.count(_INITIAL_CHEST_QUESTION) == 1
+    if follow_up_question:
+        assert follow_up_question in first.reply
 
 
 def test_only_ambiguous_size_warning_is_added_for_recommended_items():

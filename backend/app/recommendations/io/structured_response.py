@@ -5,7 +5,7 @@ from contextlib import suppress
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from app.pet_changes.schemas import Measurement
@@ -121,6 +121,14 @@ class ShoppingAnswer(BaseModel):
         default=None,
         description="지금 요청할 실측 항목 하나. 요청하지 않으면 null.",
     )
+    _legacy_ask_headline: bool = PrivateAttr(default=False)
+
+    def model_post_init(self, context: object) -> None:
+        # 서버가 나중에 추론한 ask는 모델이 예전 형식으로 보낸 ask와 다르다.
+        self._legacy_ask_headline = self.action == "ask" and not self.follow_up_question.strip()
+
+    def has_legacy_ask_headline(self) -> bool:
+        return self._legacy_ask_headline
 
     def message(self, *, notices: Sequence[str] = (), question: str = "") -> str:
         """정해진 표시 형식으로 합쳐 화면과 대화 이력에 같은 답을 남긴다."""
