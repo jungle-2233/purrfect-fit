@@ -6,9 +6,11 @@ from itertools import groupby
 from uuid import UUID
 
 from app.recommendations.io.structured_response import MAX_ITEM_PICKS, ShoppingAnswer
+from app.recommendations.io.structured_response import (
+    MAX_VISIBLE_RECOMMENDATIONS as MAX_VISIBLE_RECOMMENDATIONS,
+)
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
 
-MAX_VISIBLE_RECOMMENDATIONS = 8
 MAX_DETAILED_CANDIDATES = 3
 MAX_VISIBLE_EXCLUSIONS = 2
 _MISSING_SELECTION = "추천할 상품을 고르거나 맞지 않는 조건이나 부족한 근거를 설명하세요."
@@ -73,7 +75,7 @@ def recommendation_candidates(
 
 def update_candidates(
     allowed: dict[UUID, EvaluatedProductView], result: RecommendationResultView, *,
-    for_table: bool = False, peer_review_ranking: PeerReviewRanking | None = None,
+    for_table: bool = False, visible: tuple[EvaluatedProductView, ...] | None = None,
 ) -> None:
     """재판정은 두 목록에 함께 반영하고, 모델의 선택 범위만 공개한 상품으로 한정한다."""
     for item in result.needs_check + result.excluded:
@@ -85,7 +87,8 @@ def update_candidates(
     for item in result.recommended:
         if item.product_id in allowed:
             allowed[item.product_id] = item
-    visible = recommendation_candidates(result, peer_review_ranking=peer_review_ranking)
+    if visible is None:
+        visible = tuple(recommendation_candidates(result))
     allowed.update((item.product_id, item) for item in visible)
 
 
@@ -107,6 +110,7 @@ def resolve_recommendations(
 
 def resolve_item_recommendations(
     candidates_by_item: dict[str, dict[UUID, EvaluatedProductView]], output: ShoppingAnswer,
+    *, defer_missing: bool = False,
 ) -> dict[str, list[EvaluatedProductView]]:
     """품목의 최신 후보를 검증한다. 평면 응답은 귀속이 유일할 때만 허용한다."""
     selected: dict[str, list[UUID]] = {}
@@ -129,7 +133,7 @@ def resolve_item_recommendations(
                     "여러 품목에 나온 상품은 item_picks로 품목을 지정하세요."
                 )
             selected.setdefault(keys[0], []).append(pid)
-    elif any(candidates_by_item.values()) and not output.message():
+    elif not defer_missing and any(candidates_by_item.values()) and not output.message():
         raise InvalidProductSelection(_MISSING_SELECTION)
 
     cards_by_item = {}
@@ -138,3 +142,15 @@ def resolve_item_recommendations(
             candidates_by_item[key], ids, has_explanation=True,
         )
     return cards_by_item
+
+
+def validate_combined_picks(
+    groups: list[list[EvaluatedProductView]], *, has_candidates: bool, has_reason: bool,
+) -> None:
+    if has_candidates and not any(groups) and not has_reason:
+        raise InvalidProductSelection(_MISSING_SELECTION)
+    for cards in groups:
+        if len(cards) > MAX_ITEM_PICKS:
+            raise InvalidProductSelection(f"한 품목에서 최대 {MAX_ITEM_PICKS}개만 고르세요.")
+        if len({card.product_id for card in cards}) != len(cards):
+            raise InvalidProductSelection("한 품목에서 같은 상품을 중복 선택할 수 없어요.")
