@@ -10,6 +10,9 @@ from pydantic_ai.messages import ModelResponse, StatePart, ToolCallPart, ToolRet
 from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import update
 
+from app.pet_agent.registry import shopping_change_tools
+from app.pet_agent.runtime import execution
+from app.pet_changes.agent.reported import ReportedChange
 from app.pets.models import Pet
 from app.products.models import (
     IngredientAlias,
@@ -19,7 +22,6 @@ from app.products.models import (
     ProductSize,
 )
 from app.recommendations.io.product_evidence import _product_facts
-from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.recommendation_selection.checks import (
     _item_candidates,
     _visible_candidates,
@@ -257,14 +259,17 @@ def test_turn_remeasurement_matches_reloaded_changes(db, dog, monkeypatch, first
     pet = agent.get_pet(db, dog.user_id, dog.id)
     context = agent.TurnContext(dog.user_id, dog.id, "콩이", "살 빠졌고 가슴은 34", set(), {},
                                 session_pet=pet)
-    turn = agent.ShoppingTurn(context, agent.SearchState(), 0, session_id=uuid4())
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0, session_id=uuid4())
     changes = [ReportedChange(kind="weight_loss"),
                ReportedChange(kind="chest_cm", value=34, measured_today=today)]
     if first == "chest_cm":
         changes.reverse()
 
-    result = asyncio.run(agent.tools.record_pet_changes(SimpleNamespace(deps=turn), changes))
-    agent.pet_changes.record_chat_changes(db, dog.user_id, dog.id, turn.session_id, turn.changes)
+    tools = shopping_change_tools(session_factory=lambda: agent.Session)
+    result = asyncio.run(tools.record_pet_changes(SimpleNamespace(deps=turn), changes))
+    agent.pet_changes.record_chat_changes(
+        db, dog.user_id, dog.id, turn.session_id, turn.change.changes,
+    )
     restored = agent.pet_changes.read_changes(db, dog.user_id, dog.id, turn.session_id)
 
     assert result["remeasure"] == restored.remeasure == ([] if today else ["chest_cm"])
@@ -280,7 +285,7 @@ def test_valid_chest_rejects_redundant_measurement_request(db, dog, action):
     pet = agent.get_pet(db, dog.user_id, dog.id)
     context = agent.TurnContext(dog.user_id, dog.id, "콩이", "산책할 옷", set(), {},
                                 session_pet=pet)
-    turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
     turn.search.answer = agent.TurnDraft("조회 완료")
     output = agent.ShoppingAnswer(action=action, measurement_target="chest_cm")
 
@@ -895,7 +900,7 @@ def test_explicit_new_item_cannot_hide_an_unsupported_requirement(db, dog, monke
     context = agent.TurnContext(dog.user_id, dog.id, dog.name, "순면 조끼만", set(),
                                 {"clothes": "의류"})
     previous = agent.SearchState(scope=agent.SearchScope(category_code="food", query="사료"))
-    turn = agent.ShoppingTurn(context, previous, float("inf"))
+    turn = agent.ShoppingConversation(context, previous, float("inf"))
     ctx = SimpleNamespace(deps=turn)
 
     async def run():
@@ -1024,8 +1029,9 @@ def test_item_limit_does_not_let_another_item_expand_a_single_selection():
     ids = [uuid4() for _ in range(4)]
     first = SimpleNamespace(candidates=dict.fromkeys(ids))
     second = SimpleNamespace(candidates={uuid4(): None})
-    turn = SimpleNamespace(answer=None, awaiting_change_validation=False,
-                           items={"옷": first, "사료": second})
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "옷과 사료", set(), {})
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
+    turn.items = {"옷": first, "사료": second}
     output = agent.ShoppingAnswer(action="results", product_ids=ids)
     with pytest.raises(ModelRetry, match="3개"):
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
@@ -1386,7 +1392,7 @@ def test_stock_conversation_preserves_restrictions(db, dog, monkeypatch):
     {"kind": "chest_cm", "answers_current_measurement": True, "value": 38},
 ])
 def test_change_requires_valid_fields_and_question_context(change):
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
+    from app.pet_changes.agent.reported import ReportedChange
 
     with pytest.raises(ValueError):
         ReportedChange(**change).verified(uuid4(), "38cm야")
@@ -1396,8 +1402,8 @@ def test_change_requires_valid_fields_and_question_context(change):
 def test_current_chest_answer_keeps_original_message(message):
     from datetime import datetime
 
+    from app.pet_changes.agent.reported import ReportedChange
     from app.pets.service import KST
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
 
     change = ReportedChange(kind="chest_cm", value=40, answers_current_measurement=True)
     result = change.verified(uuid4(), message, asked_measurement="chest_cm")
@@ -1426,7 +1432,7 @@ def test_measurement_target_round_trip(kind, label):
 
 
 def test_chest_question_does_not_date_unrelated_measurements():
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
+    from app.pet_changes.agent.reported import ReportedChange
 
     old = ReportedChange(kind="chest_cm", value=38)
     assert old.verified(uuid4(), "예전에 38", asked_measurement="chest_cm").happened_on is None
@@ -1511,7 +1517,7 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
             committed.set()
             await release.wait()
 
-        monkeypatch.setattr(agent, "store_turn", pause_after_commit)
+        monkeypatch.setattr(execution, "store_turn", pause_after_commit)
         payload = router.ShoppingTurnRequest(
             pet_id=dog.id, session_id=chat.session_id, message="살 빠졌어. 패딩 찾아줘",
         )
@@ -1915,7 +1921,7 @@ def test_completed_search_without_measurements_preserves_only_valid_table_candid
     cup = product_option(db, "세척컵", category="living")
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     context = agent.TurnContext(dog.user_id, dog.id, dog.name, "외출 용품", set(), {})
-    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    turn = agent.ShoppingConversation(context, agent.SearchState(), float("inf"))
     journey = agent.ShoppingTable()
     ctx = SimpleNamespace(deps=turn)
 
@@ -2447,7 +2453,7 @@ def test_table_selection_survives_stale_approval_and_restore(
         try:
             viewed = await send("후보 보기")
             assert viewed.table[0].selected_id is None
-            monkeypatch.setattr(agent, "store_turn", select_before_approval)
+            monkeypatch.setattr(execution, "store_turn", select_before_approval)
             with pytest.raises(ConversationConflict):
                 await send("응")
 
@@ -2507,8 +2513,9 @@ def test_stock_correction_uses_change_card_and_preserves_purchase_limits(db, dog
                                 session_pet=pet)
     stock = agent.StockSearch(product_id=uuid4(), option_id=uuid4(), quantity=1)
     state = agent.SearchState(ingredient_limits=["닭"])
-    turn = agent.ShoppingTurn(context, state, 0, stock=stock, session_id=uuid4())
-    result = asyncio.run(agent.tools.record_pet_changes(
+    turn = agent.ShoppingConversation(context, state, 0, stock=stock, session_id=uuid4())
+    tools = shopping_change_tools(session_factory=lambda: agent.Session)
+    result = asyncio.run(tools.record_pet_changes(
         SimpleNamespace(deps=turn), [ReportedChange(kind="allergy", name="오리")], "닭",
     ))
     assert result["allergy_correction"]["status"] == "confirmation_required"
@@ -2955,9 +2962,9 @@ def test_legacy_table_does_not_restore_unverified_cross_item_cards(db, dog, monk
 def test_correction_keeps_measurement_date_even_when_unknown(measured_days_ago):
     from datetime import UTC, datetime, timedelta
 
+    from app.pet_changes.agent.reported import ReportedChange
     from app.pet_changes.schemas import ChangeRead
     from app.pets.service import KST
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
 
     now = datetime.now(UTC)
     day = None if measured_days_ago is None else (now - timedelta(days=measured_days_ago)).date()

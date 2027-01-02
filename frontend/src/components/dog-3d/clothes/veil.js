@@ -7,7 +7,7 @@ const SIZE = 1024; // 깊이를 적는 그림의 가로와 세로
 
 export const veilUniforms = () => ({
   uVeil: { value: null }, // 옷 겉면의 깊이
-  uVeiled: { value: 0 }, // 옷을 입고 있으면 1, 모자를 머리에 쓴 옷이면 2
+  uVeiled: { value: 0 }, // 옷을 입고 있으면 1
 });
 
 // at = 화면 자리(gl_Position), p = 그 점의 세계 자리. 바로 뒤(LIMIT 안)에 옷의 겉면이 있으면 그 옷의 뒤로 물린 깊이를 돌려준다.
@@ -32,10 +32,10 @@ export function createVeil(U, material) {
   const scene = new THREE.Scene();
   let target = null; // 옷을 처음 입을 때 만든다
   return {
-    /** 입은 옷. 벗었으면 null. hooded = 모자를 머리에 썼는지 */
-    put(geometry, hooded = false) {
+    /** 입은 옷. 벗었으면 null */
+    put(geometry) {
       scene.clear();
-      U.uVeiled.value = geometry ? (hooded ? 2 : 1) : 0;
+      U.uVeiled.value = geometry ? 1 : 0;
       if (!geometry) return;
       const mesh = new THREE.Mesh(geometry, material());
       mesh.frustumCulled = false;

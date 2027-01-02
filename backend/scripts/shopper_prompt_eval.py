@@ -56,7 +56,7 @@ async def replay(key, text, shopper, pet, categories, model, previous=None):
     )
     start = monotonic()
     deadline = start + agent.TURN_TIMEOUT_SECONDS - agent.FINALIZATION_RESERVE_SECONDS
-    turn = agent.ShoppingTurn(context, state, deadline)
+    turn = agent.ShoppingConversation(context, state, deadline)
     try:
         result = await agent.run_agent_guarded(
             shopper, agent._turn_prompt(state, text), deps=turn,

@@ -23,7 +23,6 @@ export function wrap({ geometry, fur, thread, picture, back, swings, slack, touc
     swings,
     slack,
     under: touch.cover.under, // 살의 점마다 옷에 덮인 정도
-    hooded: Boolean(touch.body.hooded), // 모자를 머리에 쓴 옷인지
     press: touch.body.marks ?? null, // 살의 점마다 작은 옷에 눌린 정도
   };
 }
