@@ -237,6 +237,9 @@ class SaveSelectionsRequest(ApiModel):
 class PlaceSearchLocation(ApiModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+    label: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)
+    ] | None = None
 
 
 class ShoppingTurnRequest(ApiModel):
