@@ -10,7 +10,7 @@ import { MapPanel } from "./MapPanel";
 const SHOWN = 5;
 const pill = "inline-flex min-h-11 items-center rounded-full border border-surface-border bg-white px-4 text-[14px] font-bold text-brand hover:bg-surface";
 
-/** 다른 화면 안에 펼치는 주변 동물병원 지도. 가까운 몇 곳만 보여 주고 나머지는 내 주변에서 본다. */
+/** 다른 화면 안에 펼치는 주변 동물병원 지도. 좁은 자리에서는 지도 아래에 목록이 온다. 가까운 몇 곳만 보여 주고 나머지는 내 주변에서 본다. */
 export function HospitalFinder() {
   const { center, locating, locate } = useNearbyCenter();
   const [only24Hours, setOnly24Hours] = useState(false);
@@ -21,7 +21,7 @@ export function HospitalFinder() {
   const isMine = center.label === "현재 위치";
 
   return (
-    <section aria-label="주변 동물병원" className="rounded-[22px] bg-white p-5">
+    <section aria-label="주변 동물병원" className="@container rounded-[22px] bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 ref={title} tabIndex={-1} className="text-[18px] font-bold tracking-[-0.02em] outline-none">주변 동물병원</h2>
         <div className="flex flex-wrap gap-2">
@@ -59,9 +59,9 @@ function Hospitals({ path, center }: { path: string; center: SearchCenter }) {
   if (!places) return <p role="status" className="mt-3 text-[15px] text-foreground-muted">병원을 찾고 있어요.</p>;
   if (places.length === 0) return <p role="status" className="mt-3 text-[15px] break-keep">3km 안에서 조건에 맞는 병원을 찾지 못했어요.</p>;
   return (
-    <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
+    <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4 @xl:grid-cols-2">
       <div className="md:h-[340px]"><MapPanel category="hospital" center={center} places={places} selected={selected} onSelect={setSelected} onReset={() => setSelected(null)} /></div>
-      <ol className="flex flex-col divide-y divide-surface-border md:max-h-[340px] md:overflow-y-auto">
+      <ol className="flex flex-col divide-y divide-surface-border @xl:max-h-[340px] @xl:overflow-y-auto">
         {places.map((place, index) => (
           <li key={place.placeId} className="py-3 first:pt-0">
             <button type="button" aria-pressed={selected === index} onClick={() => setSelected(index)} className="flex w-full cursor-pointer items-start gap-2.5 text-left">
