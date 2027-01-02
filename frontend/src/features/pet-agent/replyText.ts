@@ -6,6 +6,13 @@ export interface ReplyItem {
 // 백엔드 answer_validation.py의 ReplyItem이 만드는 줄. 이 형식이 아닌 글은 모두 그대로 보여 준다.
 const ITEM_LINE = /^(비교|제외)\s*\|\s*(.+?)\s*\|\s*(.+)$/;
 
+// 서버가 업체 조회 결과에 붙이는 견적 링크만 채팅에서 클릭할 수 있게 한다.
+const QUOTE_LINK_LINE = /^\[견적 확인\]\((\/nearby\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\/quote(?:\?service=hotel)?)\)$/i;
+
+export function replyQuoteHref(line: string) {
+  return QUOTE_LINK_LINE.exec(line)?.[1];
+}
+
 /** 답변을 글과 상품별 항목으로 나누고, 마지막 질문 또는 본문 첫 문장을 강조한다. */
 export function splitReply(reply: string) {
   const compared: ReplyItem[] = [];
