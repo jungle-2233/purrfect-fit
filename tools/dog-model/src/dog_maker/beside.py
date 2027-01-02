@@ -11,6 +11,7 @@ import logging
 import os
 import pickle
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -18,7 +19,7 @@ import time
 from collections.abc import Callable
 from itertools import accumulate
 from mmap import mmap
-from multiprocessing import Pipe, reduction
+from multiprocessing import Pipe
 from multiprocessing.connection import Connection
 
 from . import on_gpu
@@ -33,7 +34,8 @@ HANDS = int(
 LIMIT = 60  # 이만큼(초) 답이 없으면 고장 난 것으로 본다. 한 번에 맡기는 일은 길어야 2초쯤이다
 TRIES = 3  # 이만큼 거듭 켜도 못 쓰면 그만 켠다
 LOOK_EVERY = 0.02  # 답을 기다리는 동안 그만 만들어야 하는지 보는 간격(초)
-LARGE = 1e6  # 이보다 큰 것(바이트)은 줄로 보내지 않고 메모리 파일에 담아 준다
+LARGE = 16_000  # 이보다 큰 것(바이트)은 줄로 보내지 않고 메모리 파일에 담아 준다. 줄에는 200KB쯤만 쌓여서,
+# 큰 것을 줄로 보내면 아무도 안 읽은 답이 남아 있을 때 양쪽이 서로 읽어 주기를 기다리며 멈춘다
 
 
 class Failed(Exception):
@@ -199,7 +201,9 @@ def _give(line: Connection, what) -> None:
                 out.seek(at)
                 out.write(one)
         line.send(sizes)
-        reduction.send_handle(line, file, 0)
+        # reduction.send_handle은 받았다는 신호를 기다려서, 안 읽은 답이 남아 있으면 그것을 신호로 잘못 읽는다
+        with socket.socket(fileno=os.dup(line.fileno())) as to:
+            socket.send_fds(to, [b"f"], [file])
     finally:
         os.close(file)
 
@@ -210,7 +214,11 @@ def _take(line: Connection):
     if isinstance(got, tuple):
         head, arrays = got
         return pickle.loads(head, buffers=arrays)
-    file = reduction.recv_handle(line)
+    with socket.socket(fileno=os.dup(line.fileno())) as come:
+        files = socket.recv_fds(come, 1, 1)[1]
+    if not files:
+        raise EOFError  # 보내다 죽었다
+    file = files[0]
     try:
         memory = memoryview(mmap(file, 0))
     finally:

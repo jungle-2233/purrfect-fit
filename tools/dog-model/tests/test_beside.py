@@ -3,6 +3,7 @@
 import copy
 import os
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -39,6 +40,15 @@ def die(boss, value):
     if os.getpid() != boss:
         os._exit(1)
     return value
+
+
+def size_of(array):
+    return array.nbytes
+
+
+def slow_array(seconds, size):
+    time.sleep(seconds)
+    return np.zeros(size, np.uint8)
 
 
 def slow(seconds):
@@ -121,6 +131,27 @@ class Beside(unittest.TestCase):
             beside.share(slow, [(0,), (0.5,)])
         self.assertLess(time.time() - began, 0.4)
         self.assertEqual(beside.share(slow, [(0.01,), (0.02,), (0.03,)]), [0.01, 0.02, 0.03])
+
+    def test_answer_left_behind_does_not_block_what_is_sent_next(self):
+        """큰 답을 안 읽고 떠난 뒤에 큰 것을 보내도 멈추거나 실패하지 않는다"""
+        small = np.zeros(1, np.uint8)
+        for left in (10_000, 240_000, 450_000, 1_500_000):
+            for size in (50_000, 600_000, 718_000, 1_500_000):
+                with self.subTest(left=left, size=size):
+                    until = time.time() + 0.05
+                    with self.assertRaises(Stopped), stop_when(lambda: time.time() > until):
+                        beside.share(slow_array, [(0, 1), (0.15, left), (0.15, left)])
+                    time.sleep(0.2)  # 답이 줄에 와 있게 한다
+                    workers, sizes = beside._team._process, [(small,), (np.zeros(size, np.uint8),)]
+                    answers: list = []
+                    ask = threading.Thread(
+                        target=lambda: answers.append(beside.share(size_of, sizes)), daemon=True
+                    )
+                    ask.start()
+                    ask.join(10)
+                    self.assertEqual(answers, [[1, size]])
+                    self.assertIs(beside._team._process, workers)  # 죽어서 다시 켠 것이 아니다
+                    self.assertTrue(beside._team.is_ready())
 
     def test_skin_is_the_same_to_the_last_digit(self):
         shape.use(Any().load(copy.deepcopy(T["standard poodle"])))
