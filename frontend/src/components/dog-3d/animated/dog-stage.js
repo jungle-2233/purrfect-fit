@@ -180,9 +180,12 @@ export function createDogStage(box) {
 
   /** 안 보이게 한 번 그려 본다. 다음 장면을 그리기 바로 전에 그리고 지운다. 한 장면에 하나씩만 해서 멈춤을 나눈다 */
   const tryOut = (one, isCast) => new Promise((done) => {
+    if (stopping.signal.aborted) return done();
     trials.push({ one, isCast, done });
     redraw();
   });
+  // 화면을 닫으면 더 그리지 않으므로, 기다리는 쪽이 끝나지 않은 채 남지 않게 한다
+  stopping.signal.addEventListener("abort", () => { for (const { done } of trials.splice(0)) done(); });
   function runTrial() {
     if (outing || trials.length === 0) return;
     const { one, isCast, done } = trials.shift();
@@ -371,6 +374,8 @@ export function createDogStage(box) {
     },
     /** 강아지 파일에 적힌 그 품종의 보통 치수(cm). 없으면 null */
     usualSize: () => dog?.breed.cm ?? null,
+    /** 지금 나온 몸을 잰 치수(cm). 모르던 치수도 짐작한 값으로 들어 있다 */
+    measured: () => dog?.cm ?? null,
     /** 치수(cm)에 맞춰 몸 모양을 바꾼다. 모르는 값은 null */
     setSize(size) {
       sitFor({ size });

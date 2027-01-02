@@ -324,7 +324,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   }
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
-    motion.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
+    dog.cm = f.measured; motion.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
     rigid.children.slice(0, 3).forEach((o, i) => { const g = o.geometry.attributes.position, r = rest[i]; for (let k = 0; k < r.length; k += 3) g.array.set(at([r[k], r[k + 1], r[k + 2]]), k); g.needsUpdate = true; }); lids.fit();
     tongue.size = f.scale * f.head * breed.tongueSize; dog.mouth.set(...at(MOUTH)); dog.headSize = f.head; tongue.from = at(breed.tongue); { const [, y0, z0] = tongue.from, [, y1, z1] = at(MOUTH); tongue.reach = Math.min(1.7, Math.max(0.6, ((Math.hypot(y1 - y0, z1 - z0) / tongue.size + 0.030) - 0.030) / 0.050)); } tongue.seat(jawFloor.map(([p, w]) => [at(p), w]), at(meta.bones.find(({ name }) => name === 'jaw').at));
     const big = U.uBig.value = Math.max(0.6, f.scale * Math.max(1, 0.75 + 0.25 * f.legs, 1 + f.stretch * 2)), r = 0.42 * big, mid = 0.17 * big;   // 그림자와 바닥도 크기에 맞춘다
@@ -370,7 +370,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
       renderer.setRenderTarget(rt); const cast = renderer.compileAsync(shadow, cam, caster); renderer.setRenderTarget(old); await Promise.all([seen, cast]);
     },
     // 네 발 가운데의 앞뒤 자리(발목 관절은 발바닥 가운데보다 9mm 뒤에 있다)와, 주둥이 끝에서 꼬리털 끝까지의 길이(m). 받침 크기와 카메라 거리를 정하는 데 쓴다
-    feetZ: 0, length: 0.56, mouth: new THREE.Vector3(), headSize: 1,   // mouth = 처음 자세에서 입의 자리
+    cm: null, feetZ: 0, length: 0.56, mouth: new THREE.Vector3(), headSize: 1,   // mouth = 처음 자세에서 입의 자리
     /** 그림자를 그릴 둥근 땅. x, z = 받침 가운데가 옮겨 간 자리 */
     setDisc(radius, x = 0, z = 0) { U.uDisc.value.set(x, z + dog.feetZ, radius); },
     /** 카메라의 반대쪽에 난 털을 건너뛴다. 여러 마리를 그릴 때 쓴다. */
