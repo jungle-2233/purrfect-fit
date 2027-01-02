@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -148,6 +148,18 @@ def test_asking_saves_only_the_last_unsent_consult(client, db, guardian, ask):
     assert last["status"] is None and last["aiSources"] == [] and not last["isUrgent"]
     assert last["pet"]["allergies"] == ["닭"] and last["pet"]["weightKg"] == 4.5
     assert mine(client) == []  # 보낸 상담만 보여 준다
+
+
+@pytest.mark.parametrize(
+    ("birth_date", "is_estimated"),
+    [(date(2023, 5, 1), False), (date(2023, 5, 1), True), (None, False)],
+)
+def test_consult_keeps_birth_date(db, ask, pet, birth_date, is_estimated):
+    pet.birth_date, pet.is_birth_date_estimated = birth_date, is_estimated
+    db.flush()
+    asked = ask()["pet"]
+    assert asked["birthDate"] == (birth_date and str(birth_date))
+    assert asked["isBirthDateEstimated"] is is_estimated
 
 
 def test_asking_twice_with_same_id(client, db, ask, pet):
