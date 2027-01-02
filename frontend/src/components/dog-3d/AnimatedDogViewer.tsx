@@ -95,6 +95,8 @@ export type Stage = {
   /** 다 먹거나, 그만두거나, 다른 음식을 놓으면 끝난다. */
   feed(food: FoodLook, reaction: FoodReaction): Promise<void>;
   stopFeeding(): void;
+  /** 입히지 않고 만들어만 둔다. 만들지 못하면 실패한다. */
+  prepare(outfit: DogOutfit): Promise<void>;
   /** 서비스 장면의 소품과 자세. null이면 치운다. */
   showService(name: "walk" | "vet" | "hotel" | null): Promise<void>;
   onStrands(callback: (strands: number) => void): void;
