@@ -22,6 +22,7 @@ from app.products.service import lock_products
 from app.reviews.models import Review
 from app.reviews.service import questions_for
 from app.seller.models import SellerProductConfig
+from app.users.service import require_account_type
 
 BLOCKED_SALE_STATUSES = {"sold_out", "pending_review"}  # 주문할 수 없는 판매 상태
 
@@ -118,6 +119,7 @@ class OrderCheckout:
             if previous is not None:
                 self.db.commit()
                 return previous
+            require_account_type(self.db, self.user_id, "buyer")
             prepared = self.prepare(checkout, selections)
             shipping = calculate_shipping(prepared.subtotal)
             if type(shipping) is not int or shipping < 0:

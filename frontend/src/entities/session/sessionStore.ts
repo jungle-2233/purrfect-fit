@@ -110,6 +110,7 @@ function toUserSession(user: AuthUserDto) {
     userId: user.userId,
     email: user.email,
     displayName: user.displayName,
+    accountType: user.accountType,
     provider: "email" as const,
     marketingOptIn: user.marketingOptIn,
     activePetId: memoryState.pets[0]?.petId ?? null,
@@ -187,7 +188,7 @@ export async function loginWithEmail(
       },
       { bumpEpoch: true },
     );
-    return { ok: true };
+    return { ok: true, accountType: user.accountType };
   } catch (error) {
     return { ok: false, error: toErrorMessage(error, "로그인에 실패했습니다.") };
   }

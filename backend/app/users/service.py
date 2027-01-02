@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_claims
-from app.auth.schemas import AuthUserResponse
+from app.auth.schemas import AccountType, AuthUserResponse
 from app.auth.security import AccessTokenClaims, hash_password, verify_password
 from app.auth.service import get_latest_marketing_opt_in
 from app.core.config import settings
@@ -21,6 +21,17 @@ def get_current_user_id(claims: Annotated[AccessTokenClaims, Depends(get_current
 
 
 CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]
+
+WRONG_ACCOUNT = {
+    "buyer": "판매자 계정으로는 주문과 반려견 등록을 할 수 없어요. 소비자 계정으로 이용해 주세요.",
+    "seller": "소비자 계정으로는 가게를 만들 수 없어요. 판매자 계정으로 가입해 주세요.",
+}
+
+
+def require_account_type(db: Session, user_id: UUID, account_type: AccountType) -> None:
+    """소비자와 판매자 계정을 나눈다. 다른 쪽 계정이면 403으로 답한다."""
+    if db.scalar(select(User.account_type).where(User.id == user_id)) != account_type:
+        raise HTTPException(403, WRONG_ACCOUNT[account_type])
 
 
 def update_user(db: Session, user_id: UUID, data: UserUpdate) -> AuthUserResponse:
@@ -43,6 +54,7 @@ def update_user(db: Session, user_id: UUID, data: UserUpdate) -> AuthUserRespons
         user_id=user.id,
         email=user.email,
         display_name=user.display_name,
+        account_type=user.account_type,
         marketing_opt_in=marketing_opt_in,
     )
     db.commit()
