@@ -5,13 +5,14 @@ import { useState } from "react";
 import { Card, ErrorText } from "@/components/Card";
 import { dataUrlToBlob, shrinkPhoto } from "@/lib/photo";
 import { CATEGORY_LABELS } from "../../categories";
-import { EMPTY_PRODUCT, hasSizes, isClothes, isEdible, MAX_KEYWORDS, toProductInput, type ProductForm } from "../../productForm";
+import { EMPTY_PRODUCT, hasSizes, isClothes, isEdible, MAX_KEYWORDS, partsOf, toProductInput, type ProductForm } from "../../productForm";
 import { createProduct } from "../../productsApi";
 import type { ProductInput } from "../../productTypes";
 import { Chip, InputField, plainButton, primaryButton, TextArea } from "../place/fields";
 import { useSave } from "../place/useSave";
 import { SellerFrame } from "../SellerFrame";
 import { BasisChips } from "./BasisChips";
+import { ChestChips, SizeNotes } from "./ChestChips";
 import { OptionRows } from "./OptionRows";
 import { PhotosCard } from "./PhotosCard";
 
@@ -22,7 +23,7 @@ export function ProductRegisterPage() {
   const [cover, setCover] = useState<File | null>(null);
   const [details, setDetails] = useState<File[]>([]);
   const { isSaving, error, setError, save } = useSave();
-  const { category, isShoes } = form;
+  const { category, isShoes, chest } = form;
   function change(values: Partial<ProductForm>) {
     setForm((prev) => ({ ...prev, ...values }));
     setError(undefined);
@@ -83,8 +84,10 @@ export function ProductRegisterPage() {
               ? "신발 사이즈표는 AI가 읽지 않아요. 발길이와 발볼을 적고, 모르는 칸은 비워 두세요."
               : "치수를 모두 비워 두면 상세 사진의 사이즈표를 AI가 나중에 차례대로 읽어요. 읽지 못하면 사진을 보고 직접 적을 수 있어요."}
           </p>
-          <OptionRows isShoes={isShoes} rows={form.rows} onChange={(rows) => change({ rows })} />
-          {hasSizes(form.rows, isShoes) && <div className="mt-4"><BasisChips isShoes={isShoes} value={form.basis} onChange={(basis) => change({ basis })} /></div>}
+          {!isShoes && <ChestChips value={chest} onChange={(next) => change({ chest: next })} />}
+          <OptionRows isShoes={isShoes} chest={chest} rows={form.rows} onChange={(rows) => change({ rows })} />
+          {!isShoes && <div className="mt-3"><SizeNotes rows={form.rows} chest={chest} /></div>}
+          {hasSizes(form.rows, partsOf(isShoes, chest)) && <div className="mt-4"><BasisChips isShoes={isShoes} value={form.basis} onChange={(basis) => change({ basis })} /></div>}
         </Card>
       ) : (
         <Card title={isEdible(category) ? "4. 재고와 원료" : "4. 재고"}>
