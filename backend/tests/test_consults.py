@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from app.auth.security import create_access_token
 from app.consults.answers import is_urgent
 from app.consults.models import Consult, ConsultSource, RegularVet, VetLicense
+from app.core.config import settings
 from app.main import app
 from app.notifications.models import Notification
 from app.pets.models import Pet, PetAllergy
@@ -477,3 +478,51 @@ def test_vet_notices_open_the_consult(client, db, first, send):
     client.post(f"/api/consults/{consult_id}/follow-up", json={"question": "산책은요?"})
     links = db.scalars(select(Notification.link).where(Notification.user_id == first.user.id))
     assert list(links) == [f"/seller?consult={consult_id}"] * 2
+
+
+def open_hospital(api, license_number):
+    body = {"name": "새 병원", "vetName": "김수의", "licenseNumber": license_number}
+    return api.post("/api/seller/consults/hospital", json=body)
+
+
+def test_new_hospital_waits_for_license_check(client, db, send, monkeypatch):
+    monkeypatch.setattr(settings, "vet_trial", False)
+    send()
+    vet = login(db, new_user(db, "수의사"))
+    assert open_hospital(vet, uuid4().hex[:20]).status_code == 204
+    assert vet.get("/api/seller/access").json()["isHospitalWaiting"] is True
+    assert vet.get("/api/seller/consults?view=open").status_code == 403
+    assert "새 병원" not in client.get("/api/consults/vets").text
+
+
+def test_new_hospital_answers_right_away_in_trial(client, db, send, monkeypatch):
+    monkeypatch.setattr(settings, "vet_trial", True)
+    consult_id = send()["consultId"]
+    number = uuid4().hex[:20]
+    vet = login(db, new_user(db, "수의사"))
+    assert vet.get("/api/seller/consults?view=open").status_code == 403
+    reply = open_hospital(vet, number)
+    assert reply.status_code == 204, reply.text
+    access = vet.get("/api/seller/access").json()
+    assert (access["storeName"], access["isHospitalWaiting"]) == ("새 병원", False)
+    assert [row["consultId"] for row in vet.get("/api/seller/consults?view=open").json()] == [
+        consult_id
+    ]
+    assert number not in client.get("/api/consults/vets").text
+
+    # 계정 하나에 가게 하나, 면허번호 하나에 병원 하나
+    assert open_hospital(vet, uuid4().hex[:20]).status_code == 409
+    other = login(db, new_user(db, "다른 수의사"))
+    db.commit()  # 면허번호가 겹치면 저장하지 않은 것을 모두 되돌린다
+    assert open_hospital(other, number).status_code == 409
+    assert other.get("/api/seller/access").status_code == 403
+
+
+def test_new_shop_opens_empty_center(client, db):
+    owner = login(db, new_user(db, "쇼핑몰"))
+    assert owner.post("/api/seller/store", json={"name": " "}).status_code == 422
+    assert owner.post("/api/seller/store", json={"name": "가" * 51}).status_code == 422
+    assert owner.post("/api/seller/store", json={"name": "새 쇼핑몰"}).status_code == 204
+    dashboard = owner.get("/api/seller/dashboard").json()
+    assert (dashboard["store"]["storeName"], dashboard["products"]) == ("새 쇼핑몰", [])
+    assert owner.post("/api/seller/store", json={"name": "또"}).status_code == 409

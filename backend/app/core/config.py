@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     # 새 상대가 없으면 답장이 없었던 상대도 30일 전에 다시 나온다
     penpal_trial: bool = False
 
+    # 시연할 때만 켠다. 병원이 등록하면 면허를 확인하지 않고 바로 상담에 답하게 한다.
+    # 켜 둔 동안은 가입한 누구나 수의사로 답하고 다른 보호자의 상담을 읽을 수 있다
+    vet_trial: bool = False
+
     # 신고를 확인할 수 있는 관리자의 회원 번호. 비어 있으면 아무도 들어가지 못한다
     admin_user_ids: list[UUID] = []
 

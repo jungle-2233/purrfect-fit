@@ -88,6 +88,7 @@ def test_seller_access_401_403_and_200_with_real_login(db_session: Session) -> N
                 "status": "ok",
                 "storeId": str(store.id),
                 "storeName": "실제 인증 스토어",
+                "isHospitalWaiting": False,
             }
             dash_res = seller_client.get("/api/seller/dashboard")
             assert dash_res.status_code == 200

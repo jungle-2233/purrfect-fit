@@ -1,12 +1,12 @@
 import { ApiError, apiRequest } from "@/lib/apiClient";
 import type { SellerDashboardData } from "./types";
 
-export type SellerAccessState = "authorized" | "unauthenticated" | "forbidden" | "error";
+export type SellerAccessState = "authorized" | "hospitalWaiting" | "unauthenticated" | "forbidden" | "error";
 
 export async function fetchSellerAccess(): Promise<{ state: SellerAccessState; storeName?: string }> {
   try {
-    const { storeName } = await apiRequest<{ storeName: string }>("/api/seller/access", { cache: "no-store" });
-    return { state: "authorized", storeName };
+    const { storeName, isHospitalWaiting } = await apiRequest<{ storeName: string; isHospitalWaiting: boolean }>("/api/seller/access", { cache: "no-store" });
+    return { state: isHospitalWaiting ? "hospitalWaiting" : "authorized", storeName };
   } catch (err: unknown) {
     if (err instanceof ApiError) {
       if (err.status === 401) return { state: "unauthenticated" };
@@ -14,6 +14,11 @@ export async function fetchSellerAccess(): Promise<{ state: SellerAccessState; s
     }
     return { state: "error" };
   }
+}
+
+/** 상품을 파는 쇼핑몰로 입점한다. */
+export function openShop(name: string): Promise<void> {
+  return apiRequest("/api/seller/store", { method: "POST", body: { name } });
 }
 
 export async function fetchSellerDashboard(): Promise<SellerDashboardData> {

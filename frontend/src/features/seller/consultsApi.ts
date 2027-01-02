@@ -6,6 +6,11 @@ const CONSULTS = "/api/seller/consults";
 /** 서버가 한 번에 주는 가장 많은 수 */
 export const CONSULT_LIMIT = 50;
 
+/** 병원으로 입점한다. */
+export function openHospital(body: { name: string; vetName: string; licenseNumber: string }): Promise<void> {
+  return apiRequest(`${CONSULTS}/hospital`, { method: "POST", body });
+}
+
 /** 상담에 답할 수 있는 병원 계정이 아니면 null */
 export async function fetchVetConsults(): Promise<VetConsults | null> {
   const read = (view: keyof VetConsults) =>
