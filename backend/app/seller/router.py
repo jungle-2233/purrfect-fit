@@ -6,7 +6,8 @@ from sqlalchemy import select
 from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
 from app.consults.vets import is_waiting
 from app.core.db import DbSession
-from app.seller import service
+from app.seller import fit_corrections, service
+from app.seller.corrections_router import corrections_router
 from app.seller.models import SellerStore
 from app.seller.orders_router import orders_router
 from app.seller.products_router import products_router
@@ -35,6 +36,7 @@ router = APIRouter(prefix="/seller", tags=["seller"])
 router.include_router(orders_router)
 router.include_router(reviews_router)
 router.include_router(products_router)
+router.include_router(corrections_router)
 
 
 @router.post("/store", status_code=204, dependencies=[Depends(ensure_allowed_origin)])
@@ -57,4 +59,5 @@ def check_seller_access(db: DbSession, store: SellerStoreDep) -> SellerAccessRes
 
 @router.get("/dashboard", response_model=SellerDashboardResponse)
 def get_dashboard(db: DbSession, store: SellerStoreDep) -> SellerDashboardResponse:
+    fit_corrections.suggest(db, store.id)
     return service.get_seller_dashboard(db, store.id)

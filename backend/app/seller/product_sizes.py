@@ -39,7 +39,7 @@ from app.size_verdicts.manual import is_shoe
 SHOES = "shoes"  # 공통코드 PRODUCT_TAG의 신발
 # 신발 치수는 product_size_fit_conditions에 "<이름>_cm"으로 저장한다
 FOOT_PARTS = ("foot_length", "foot_width")
-_PART_NAMES = {
+PART_NAMES = {
     "neck": "목둘레", "chest": "가슴둘레", "back": "등길이",
     "foot_length": "발길이", "foot_width": "발볼",
 }  # fmt: skip
@@ -69,7 +69,7 @@ def size_statuses(
             )
         )
     }
-    shoes = _shoes(db, clothes)
+    shoes = shoe_ids(db, clothes)
     sized = {
         product_id
         for product_id, name in db.execute(
@@ -101,28 +101,18 @@ def size_statuses(
 def get_review(db: Session, user_id: UUID, product_id: UUID) -> SizeReview:
     product = _find(db, user_id, product_id)
     status, reason = size_statuses(db, [product])[product_id]
-    for part, part_name in _PART_NAMES.items():
+    for part, part_name in PART_NAMES.items():
         reason = reason and re.sub(rf"\b{part}\b", part_name, reason)
     options = _options(db, product_id)
-    is_shoes = product_id in _shoes(db, [product])
+    is_shoes = product_id in shoe_ids(db, [product])
     check = None if is_shoes else _pending(db, product_id)
     read = _read_lines(check.proposed_value if check else None)
     measure_type: MeasureType | None = product.size_measure_type if status == "saved" else None
     if check and (check.proposed_value or "").startswith("[옷 치수"):
         measure_type = "garment"
-    saved, feet = _saved_sizes(db, product_id), _saved_feet(db, product_id)
-    labels = list(_by_label(options, saved))
-    if saved:
-        labels.sort(
-            key=lambda label: (label not in saved, saved[label].sort_order if label in saved else 0)
-        )
-        read = {
-            label: _read(
-                label, *(_show(*_saved_cell(size, part, feet)) for part in (*PARTS, *FOOT_PARTS))
-            )
-            for label, size in saved.items()
-        }
-    rows = [read.get(label, _read(label)) for label in labels]
+    rows = saved_rows(db, product_id) or [
+        read.get(label, _read(label)) for label in _by_label(options, {})
+    ]
     photos = [product.s3_key, *(b.get("s3_key") for b in product.description or [])]
     return SizeReview(
         product_id=product_id,
@@ -136,21 +126,42 @@ def get_review(db: Session, user_id: UUID, product_id: UUID) -> SizeReview:
     )
 
 
+def saved_rows(db: Session, product_id: UUID) -> list[SizeRead]:
+    """저장된 사이즈표. 팔고 있지만 아직 안 적은 사이즈는 빈칸으로 뒤에 둔다. 없으면 빈 목록"""
+    saved, feet = _saved_sizes(db, product_id), _saved_feet(db, product_id)
+    if not saved:
+        return []
+    labels = sorted(
+        _by_label(_options(db, product_id), saved),
+        key=lambda label: (label not in saved, saved[label].sort_order if label in saved else 0),
+    )
+    read = {
+        label: _read(
+            label, *(_show(*_saved_cell(size, part, feet)) for part in (*PARTS, *FOOT_PARTS))
+        )
+        for label, size in saved.items()
+    }
+    return [read.get(label, _read(label)) for label in labels]
+
+
 def approve_sizes(db: Session, user_id: UUID, product_id: UUID, table: SizeTableInput) -> None:
     """사이즈, 옵션 연결, 치수 기준, 확인 기록을 함께 저장하거나 고친다.
 
     하나라도 실패하면 모두 되돌린다.
     """
-    product = _find(db, user_id, product_id, lock=True)
-    options = _options(db, product_id)
-    save_sizes(db, product, options, table)
-    if (check := _last_check(db, product_id)) is not None:
+    save_checked(db, _find(db, user_id, product_id, lock=True), table)
+    db.commit()
+
+
+def save_checked(db: Session, product: Product, table: SizeTableInput) -> None:
+    """판매자가 확인한 사이즈와 확인 기록을 남긴다. 저장(commit)은 부르는 쪽이 한다."""
+    save_sizes(db, product, _options(db, product.id), table)
+    if (check := _last_check(db, product.id)) is not None:
         # approved로 두면 size_checks --undo가 AI가 저장한 값으로 보고 판매자 값을 지운다
         check.status = "modified"
         check.applied_value = _as_text(table)
         check.decision_note = "판매자가 사진을 보고 사이즈표를 확인했어요."
         check.resolved_at = func.now()
-    db.commit()
 
 
 def save_sizes(
@@ -165,7 +176,7 @@ def save_sizes(
     ]
     if len(set(labels)) != len(labels) or set(labels) != set(by_label):
         raise HTTPException(422, "옵션에 있는 사이즈와 같은 사이즈만 적을 수 있습니다.")
-    is_shoes = product.id in _shoes(db, [product])
+    is_shoes = product.id in shoe_ids(db, [product])
     parts, others = (FOOT_PARTS, PARTS) if is_shoes else (PARTS, FOOT_PARTS)
     if any(getattr(row, part) for row in table.rows for part in others):
         raise HTTPException(422, "신발은 발길이와 발볼만, 다른 옷은 목·가슴·등만 적을 수 있습니다.")
@@ -235,7 +246,7 @@ def _save_foot(
 
 def _cell(row: SizeInput, part: str, measure_type: str | None) -> Cell:
     text = getattr(row, part)
-    name = f"{row.label} {_PART_NAMES[part]}"
+    name = f"{row.label} {PART_NAMES[part]}"
     try:
         low, high = read_cell(text)
     except SizeTableError as error:
@@ -264,7 +275,7 @@ def _find(db: Session, user_id: UUID, product_id: UUID, *, lock: bool = False) -
     return product
 
 
-def _shoes(db: Session, products: Collection[Product]) -> set[UUID]:
+def shoe_ids(db: Session, products: Collection[Product]) -> set[UUID]:
     """신발인 상품. 사이즈 판정과 같은 기준으로 고른다."""
     ids = [product.id for product in products]
     found = db.execute(
