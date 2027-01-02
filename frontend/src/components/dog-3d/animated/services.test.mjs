@@ -45,6 +45,21 @@ for (const name of ["walk", "vet", "hotel"]) {
   });
 }
 
+test("산책할 때 제자리에서 앞을 보고 걷고, 땅은 움직이지 않는다", () => {
+  const { motion, services, run } = stage();
+  services.show("walk");
+  run(3, () => {
+    assert.deepEqual([motion.at.x, motion.at.z, motion.at.yaw], [0, 0, 0]);
+    assert.equal(motion.isGroundStill, true);
+  });
+  assert.equal(motion.walk, 1);
+  services.show("vet");
+  run(0.3);
+  assert.equal(motion.isGroundStill, true, "걸음을 다 멈추기 전에는 땅의 무늬가 나오지 않는다");
+  run(1);
+  assert.deepEqual([motion.walk, motion.isGroundStill], [0, false]);
+});
+
 test("입을 다무는 장면이 끝나면, 먹인 적이 없어도 다시 헥헥거린다", () => {
   for (const name of ["vet", "hotel"]) for (const next of ["walk", null]) {
     const { motion, services, run } = stage();

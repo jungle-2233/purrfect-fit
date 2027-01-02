@@ -96,7 +96,8 @@ export function createWorkroom(send, busy, shelf = null) {
    * @param isSpare () => shelf에만 두고 보내지는 않을지
    */
   function* make({ key, item, size, from, to, isDressed, isLast }, name, show, isSpare) {
-    let sheet = kept.get(key),
+    // 계산표에는 옷 모양이 없어서, 화면이 옷을 버렸다가 다시 부탁하면 처음부터 만든다
+    let sheet = isDressed ? kept.get(key) : null,
       dress = null;
     if (!sheet) {
       const next = yield* makeDress(measured(), poser, item, size);

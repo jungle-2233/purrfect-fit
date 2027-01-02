@@ -65,11 +65,11 @@ export function createCanvasArea(renderer, camera) {
     },
     /** 화면에 찍힌 자리(-1~1)를 칸의 왼쪽 위에서부터의 px로 */
     toBox: ({ x, y }) => [((x + 1) / 2) * (width + spill[0] + spill[2]) - spill[0], ((1 - y) / 2) * (height + spill[1] + spill[3]) - spill[1]],
-    /** 칸의 왼쪽 위에서부터 [왼쪽, 위, 오른쪽, 아래](px)까지 다 보이게 넓힌다. 넓이를 바꿨으면 true */
-    cover([left, top, right, bottom], seconds) {
+    /** 칸의 왼쪽 위에서부터 [왼쪽, 위, 오른쪽, 아래](px)까지 다 보이게 넓힌다. 넓이를 바꿨으면 true. keeps = 곧 다시 넓혀야 해서 좁히지 않을지 */
+    cover([left, top, right, bottom], seconds, keeps = false) {
       const wanted = [-left, -top, right - width, bottom - height].map((far, i) => Math.min(most[i], Math.max(0, Math.ceil((far + SPARE) / STEP) * STEP)));
       const isShort = wanted.some((far, i) => far > spill[i]), isSpare = wanted.some((far, i) => far < spill[i]);
-      spareFor = isSpare && !isShort ? spareFor + seconds : 0;
+      spareFor = isSpare && !isShort && !keeps ? spareFor + seconds : 0;
       if (!isShort && spareFor < NARROW_AFTER) return false;
       spill = isShort ? spill.map((far, i) => Math.max(far, wanted[i])) : wanted;
       spareFor = 0;

@@ -300,6 +300,14 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
     if (rough) dressRough();
     return isDone;
   }
+  /** 곧 입힐 상품을 입히지 않고 만들어만 두고, 그리는 셰이더도 준비한다. 그러면 갈아입힐 때 화면이 멈추지 않는다 */
+  async function prepare(outfit, camera, scene) {
+    if (outfit.item.footwear) return;
+    const [seen, cast] = outfit.item.headwear ? await headwear.prepare(outfit, breathe) : await wardrobe.prepare(outfit);
+    const old = renderer.getRenderTarget(), ready = seen.map(one => renderer.compileAsync(one, camera, scene));
+    renderer.setRenderTarget(rt); ready.push(...cast.map(one => renderer.compileAsync(one, cam, caster))); renderer.setRenderTarget(old); await Promise.all(ready);
+    for (const one of seen) one.traverse(o => { for (const key of ['map', 'bumpMap']) if (o.material?.[key]) renderer.initTexture(o.material[key]); });
+  }
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
     motion.resize(meta.bones.map(b => ({ ...b, at: at(b.at) })), f.scale, f.legs, at(MOUTH));
@@ -323,7 +331,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   const dressRough = () => { for (const name of ['aUnder', 'aPress']) rough.setAttribute(name, sg.getAttribute(name)); };   // 성긴 살도 옷에 덮인 자리를 숨긴다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, skin: { pos: a.sPos, bone: a.sBone }, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
+    group, motion, breed, skin: { pos: a.sPos, bone: a.sBone }, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, prepare, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
@@ -369,7 +377,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
     update(dt, camera, height) {
       if (shown < wanted) dog.setStrands(Math.min(wanted, Math.ceil(shown * Math.exp(dt * 1.2)))); else if (shown > wanted) dog.setStrands(Math.max(wanted, Math.floor(shown * Math.exp(dt * -4))));
       motion.update(dt); poses.set(motion.now); poses.set(motion.late, NB * 12); boneTexture.needsUpdate = true; U.uTime.value = motion.time; U.uBreath.value = (motion.breath - 0.25) * 0.115 * (1 - motion.walk * 0.5); // 걸을 때 숨이 빨라지므로, 폭까지 그대로면 옷이 통통 튀어 보인다
-      U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = motion.roams ? 0 : Math.min(1, motion.walk * 1.5); wardrobe.pose(motion, Math.min(dt, 0.1), small);
+      U.uTongue.value = Math.min(1, motion.tongue * 3); U.uTravel.value = motion.travel % 0.22; U.uMove.value = motion.roams || motion.isGroundStill ? 0 : Math.min(1, motion.walk * 1.5); wardrobe.pose(motion, Math.min(dt, 0.1), small);
       if (salon.update(dt)) dog.onRedraw();
       const e = motion.b.spine.matrixWorld.elements; U.uBody.value.set(e[12], e[13], e[14] + 0.02); rigidOf('head', rigid); headwear.follow(rigid.matrix); footwear.follow(motion.now); [1, -1].forEach((side, i) => { const { x, y, z, w } = U.uEye.value; eyeNow.set(x * side, y, z).applyMatrix4(rigid.matrix); U.uEyes.value[i].set(eyeNow.x, eyeNow.y, eyeNow.z, w); }); [tongue.from, dog.mouth.toArray()].forEach(([x, y, z], i) => { const m = motion.now.subarray(jaw, jaw + 12); U.uMaw.value[i].set(...[0, 4, 8].map(o => m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]), tongue.size); }); lids.set(motion.lids, motion.pose.smile); tongue.set(motion.tongue * tongue.reach, motion.curl, motion.now.subarray(jaw, jaw + 12));
       U.uPixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
