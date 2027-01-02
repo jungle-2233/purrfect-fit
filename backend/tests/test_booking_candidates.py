@@ -10,6 +10,7 @@ from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import func, select
 
 from app.notifications.models import Notification
+from app.pet_agent.place_search import render_place_results
 from app.pet_agent.runtime import conversation
 from app.pets.models import Pet
 from app.pets.service import KST
@@ -77,8 +78,9 @@ def nearby_reference_places(db):
         ),
     )
     db.add(public)
-    add_menu(db, "가상 미용실", 37.001, "grooming", 20000)
+    sample, _ = add_menu(db, "가상 미용실", 37.001, "grooming", 20000)
     db.flush()
+    return public, sample
 
 
 def test_public_reference_and_trial_quote_are_separate_in_search_tool(
@@ -142,11 +144,36 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
     assert "공공데이터 참고 요금 · 3kg 미만 소형견 가위컷 110000원" in reply
     assert "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다." in reply
     assert "체험용 예약 견적 · 20,000원" in reply
+    for place in nearby_reference_places:
+        assert f"[견적 확인](/nearby/{place.id}/quote)" in reply
     restored = client.get(
         f"/api/pet-agent/sessions/{answer['sessionId']}", params={"petId": str(pet.id)},
     )
     assert restored.status_code == 200, restored.text
     assert restored.json()["messages"][-1]["text"] == reply
+
+
+def test_only_quote_eligible_hotel_candidates_get_a_hotel_link():
+    place_id = uuid4()
+    reference_only_id = uuid4()
+    hotel = {
+        "placeId": str(place_id),
+        "placeName": "호텔",
+        "distanceMeters": 200,
+        "serviceId": None,
+        "serviceName": None,
+        "trialAvailable": True,
+        "confirmedRequirements": [],
+        "publicDataReference": None,
+        "quote": None,
+        "reason": "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다.",
+    }
+    reference_only = {**hotel, "placeId": str(reference_only_id), "trialAvailable": False}
+
+    reply = render_place_results({"hotel": [hotel, reference_only]})
+
+    assert f"[견적 확인](/nearby/{place_id}/quote?service=hotel)" in reply
+    assert str(reference_only_id) not in reply
 
 
 @pytest.mark.parametrize("kind", ["grooming", "hotel"])

@@ -101,5 +101,8 @@ def render_place_results(results: dict[str, list[dict]]) -> str:
                 section.append(f"{row['quoteLabel']} · {quote['estimatedPrice']:,}원")
             if row["reason"]:
                 section.append(row["reason"])
+            if row["serviceId"] or row["trialAvailable"]:
+                service_query = "?service=hotel" if service_type == "hotel" else ""
+                section.append(f"[견적 확인](/nearby/{row['placeId']}/quote{service_query})")
         sections.append("\n".join(section))
     return "\n\n".join(sections)
