@@ -67,8 +67,8 @@ export function PetStage({
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
   const dressTest = useDressTest(breedTest.measured);
-  // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const picked = tryOn.outfit ?? dressTest.outfit;
+  // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
   const failure = isMine ? myDog.failure : null;
   // 만드는 동안에는 오려 낸 사진을, 오려 내지 못했으면(null) 올린 사진을 보여준다.
