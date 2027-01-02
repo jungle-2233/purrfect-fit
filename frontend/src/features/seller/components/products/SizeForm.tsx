@@ -70,8 +70,9 @@ export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () 
       )}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         <ErrorText id="size-form-error">{error}</ErrorText>
+        {!isSaved && <p id="size-save-note" className="text-xs text-(--sub)">저장하면 고칠 수 없어요.</p>}
         <Link href="/seller#products" className={plainButton}>{isSaved ? "상품 목록으로" : "나중에 하기"}</Link>
-        {!isSaved && <button type="button" disabled={isSaving} onClick={submit} className={primaryButton}>{isSaving ? "저장하는 중" : "확인하고 저장"}</button>}
+        {!isSaved && <button type="button" disabled={isSaving} aria-describedby="size-save-note" onClick={submit} className={primaryButton}>{isSaving ? "저장하는 중" : "확인하고 저장"}</button>}
       </div>
     </Card>
   );
