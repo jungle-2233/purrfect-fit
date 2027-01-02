@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import type { DeliveryAddress } from "@/entities/order/storage";
-import { fetchAddresses } from "../api";
+import { fetchAddresses, fetchDefaultDelivery } from "../api";
 import { payments, sampleDelivery } from "../checkout";
 import { DeliveryRequest } from "./DeliveryRequest";
 import { card, cardTitle, choice, control, radio } from "./styles";
 
 const SAMPLE = "sample";
 const NEW = "new";
+const DEFAULT = "default";
 
 const fields = [
   { name: "recipient", label: "받는 분", autoComplete: "shipping name", required: true, maxLength: 40, placeholder: "이름" },
@@ -29,28 +30,38 @@ function Summary({ name, delivery: { phone, postalCode, address, detail } }: { n
 
 function DeliveryPlace({ userId }: { userId: string }) {
   const [addresses, setAddresses] = useState<DeliveryAddress[]>([]);
+  const [primary, setPrimary] = useState<DeliveryAddress | null>(null);
+  const [defaultFailed, setDefaultFailed] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
+    fetchDefaultDelivery(userId).then(row => {
+      if (active) setPrimary(row);
+    }).catch(() => { if (active) setDefaultFailed(true); });
     fetchAddresses(userId).then(rows => {
       if (active) setAddresses(rows.filter(row => JSON.stringify(row) !== JSON.stringify(sampleDelivery)));
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [userId]);
-  const [selection, setSelection] = useState(SAMPLE);
+  const [choiceKey, setSelection] = useState<string | null>(null);
+  const selection = choiceKey ?? (primary ? DEFAULT : SAMPLE);
   const [editing, setEditing] = useState(false);
   const places = [
+    ...(primary ? [{ key: DEFAULT, title: "기본 배송지 · " + primary.recipient, delivery: primary }] : []),
     { key: SAMPLE, title: "예시 배송지", delivery: sampleDelivery },
-    ...addresses.map(delivery => ({ key: JSON.stringify(delivery), title: delivery.recipient, delivery })),
+    ...addresses.filter(delivery => JSON.stringify(delivery) === choiceKey || JSON.stringify(delivery) !== JSON.stringify(primary))
+      .map(delivery => ({ key: JSON.stringify(delivery), title: delivery.recipient, delivery })),
     { key: NEW, title: "새 배송지 입력", delivery: undefined },
   ];
   const selected = places.find(place => place.key === selection)?.delivery;
   const open = editing || !selected;
   // 브라우저가 오류 안내를 띄우기 전에 칸이 보여야 해서 바로 펼친다.
-  const openFields = () => flushSync(() => setEditing(true));
+  const edit = () => { setSelection(selection); setEditing(true); };
+  const openFields = () => flushSync(edit);
 
   return (
     <>
+      {defaultFailed && <p role="alert" className="text-sm">기본 배송지를 불러오지 못했어요. 배송지를 확인해 주세요.</p>}
       {failed && <p role="alert" className="text-sm">최근 배송지를 불러오지 못했어요. 직접 입력해 주세요.</p>}
       <fieldset className="min-w-0 space-y-2.5">
         <legend className="sr-only">배송지 선택</legend>
@@ -67,7 +78,7 @@ function DeliveryPlace({ userId }: { userId: string }) {
               </span>
             </label>
             {delivery && selection === key && !editing && (
-              <button type="button" onClick={() => setEditing(true)}
+              <button type="button" onClick={edit}
                 className="min-h-11 shrink-0 px-2 text-sm font-bold text-brand underline">고쳐서 쓰기</button>
             )}
           </div>
@@ -97,7 +108,7 @@ export function CheckoutFields({ userId }: { userId: string }) {
     <>
       <section aria-labelledby="delivery-title" className={`${card} space-y-4`}>
         <h2 id="delivery-title" className={cardTitle}>배송지</h2>
-        <DeliveryPlace userId={userId} />
+        <DeliveryPlace key={userId} userId={userId} />
         <DeliveryRequest />
       </section>
       <section aria-labelledby="payment-title" className={card}>
