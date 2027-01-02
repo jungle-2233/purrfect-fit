@@ -3,10 +3,10 @@ import { useMockSession } from "@/entities/session/useMockSession";
 import { defaultLocation } from "@/entities/address/api";
 import { initialCenter } from "../initialCenter";
 import { locateBrowser } from "@/lib/browserLocation";
-import { searchAddresses } from "../location";
-import { centers, type SearchCenter } from "../places";
+import { searchAddresses, SEOUL_FOREST_STATION } from "@/lib/placeLocation";
+import type { SearchCenter } from "../places";
 
-const fallback = { ...centers.성동구, label: centers.성동구.station };
+const fallback = SEOUL_FOREST_STATION;
 
 export function useNearbyCenter(restored?: SearchCenter) {
   const { session, restoring } = useMockSession();

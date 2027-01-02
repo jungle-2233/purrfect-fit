@@ -12,6 +12,10 @@ import { recheckReplacement } from "../recheckReplacement";
 import { useProducts } from "@/entities/product/useProducts";
 import { wearProduct } from "@/entities/product/wornProduct";
 import { locateBrowser } from "@/lib/browserLocation";
+import { searchAddresses, searchLocations, SEOUL_FOREST_STATION } from "@/lib/placeLocation";
+import { defaultLocation } from "@/entities/address/api";
+import { useMockSession } from "@/entities/session/useMockSession";
+import { resolvePlaceLocation, wantsPlaceSearch } from "../placeSearchLocation";
 import type { PlaceSearchLocation } from "../shoppingApi";
 import { fetchRecommendations } from "../api";
 import { PetStage, type DogState } from "./PetStage";
@@ -102,7 +106,9 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const petName = pet?.name ?? null;
   const [text, setText] = useState("");
   const [locating, setLocating] = useState(false);
+  const locatingRef = useRef(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const { session } = useMockSession();
   const inputRef = useRef<HTMLInputElement>(null);
   const cart = useCart();
   const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, cartApproval(owner, cart));
@@ -175,21 +181,33 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     setLocationError(null);
     void chat.send(trimmed, preview, location);
   };
-  const sendWithLocation = async () => {
-    if (isBusy || locating || !pet || !owner || !text.trim()) return;
-    const sessionId = getTalk().sessionId;
+  const sendFromChat = async (message: string) => {
+    if (isBusy || locatingRef.current || !message.trim()) return;
+    const previous = getTalk();
+    if (!pet || !owner || !wantsPlaceSearch(message, previous.turn?.text)) {
+      send(message);
+      return;
+    }
+    locatingRef.current = true;
     setLocating(true);
     setLocationError(null);
     try {
-      const { latitude, longitude } = await locateBrowser();
+      const location = await resolvePlaceLocation(message, {
+        search: searchLocations,
+        gps: locateBrowser,
+        defaultAddress: () => session?.userId ? defaultLocation(session.userId) : Promise.resolve(null),
+        geocode: searchAddresses,
+        fallback: SEOUL_FOREST_STATION,
+      }, wantsPlaceSearch(message) ? undefined : previous.turn?.text);
       const active = getTalk();
       if (currentOwner(pet.petId) === owner && active.petId === pet.petId
-        && active.sessionId === sessionId && active.turn?.status !== "sending") {
-        send(text, { latitude, longitude });
+        && active.sessionId === previous.sessionId && active.turn === previous.turn) {
+        send(message, location);
       }
     } catch (error) {
       setLocationError(error instanceof Error ? error.message : "현재 위치를 확인하지 못했어요.");
     } finally {
+      locatingRef.current = false;
       setLocating(false);
     }
   };
@@ -226,7 +244,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <section key={turn ? "talk" : "intro"} aria-label="펫 에이전트의 말" className={`z-10 min-h-0 min-w-0 ${turn ? `[grid-area:side] lg:[grid-area:talk] ${isTalkShown ? "" : PHONE_AWAY}` : "[grid-area:talk]"} ${APPEAR} ${HALO}`}>
           {turn ? (
             <TalkLog chat={chat} turn={turn} facts={facts} approvalNotice={approvalNotice} needsLogin={profile.status === "ready" && profile.needsLogin}
-              onReply={send} onRetry={() => chat.retry(send)} onStartOver={startOver} onChangeFound={() => setChangedTurn(turn)} />
+              onReply={sendFromChat} onRetry={() => chat.retry(sendFromChat)} onStartOver={startOver} onChangeFound={() => setChangedTurn(turn)} />
           ) : (
             <StageIntro petId={pet?.petId} onAskWeight={askWeight}
               isWearing={wornProductId !== null && !isFailed} dogState={dogState} notice={notice} isBusy={isBusy} onAsk={send}
@@ -288,17 +306,11 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         <div className="z-10 mx-auto w-full max-w-[760px] [grid-area:bar]">
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
-            text={text} onChange={setText} onSend={() => send(text)}
+            text={text} onChange={setText} onSend={() => void sendFromChat(text)}
             onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy || locating} />
-          {pet && owner && (
-            <div className="mt-1 text-center">
-              <button type="button" onClick={sendWithLocation} disabled={isBusy || locating || !text.trim()}
-                className="min-h-11 px-3 text-sm font-medium text-brand disabled:opacity-50">
-                {locating ? "현재 위치 확인 중" : "현재 위치와 함께 보내기"}
-              </button>
-              {locationError && <p role="status" className="text-sm text-foreground-muted">{locationError}</p>}
-            </div>
-          )}
+          {(locating || locationError) && <p role="status" className="mt-1 text-center text-sm text-foreground-muted">
+            {locating ? "업체 검색 기준 위치를 확인하고 있어요." : locationError}
+          </p>}
           {!turn && (
             <Link href="/products" className="mx-auto mt-2 flex min-h-11 w-fit items-center px-4 text-[14px] font-medium text-brand underline decoration-brand/35 underline-offset-[5px] hover:decoration-brand sm:text-[15px] lg:-mb-3">
               전체 상품 보기
