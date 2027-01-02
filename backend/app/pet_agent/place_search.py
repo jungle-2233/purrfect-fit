@@ -61,10 +61,20 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
             if exc.status_code == 422:
                 raise ModelRetry(str(exc.detail)) from exc
             raise
-        turn.place_search_results[service_type] = rows[:3]
-        return rows[:3]
+        selected = select_place_results(rows)
+        turn.place_search_results[service_type] = selected
+        return selected
 
     return capability
+
+
+def select_place_results(rows: list[dict]) -> list[dict]:
+    by_place = {}
+    for row in sorted(rows, key=lambda row: (bool(row["reason"]), row["distanceMeters"])):
+        by_place.setdefault(row["placeId"], row)
+        if len(by_place) == 3:
+            break
+    return list(by_place.values())
 
 
 def render_place_results(results: dict[str, list[dict]]) -> str:
@@ -74,7 +84,11 @@ def render_place_results(results: dict[str, list[dict]]) -> str:
         if not rows:
             section.append("공유한 위치 주변에서 확인한 업체가 없어요.")
         for row in rows:
-            section.append(f"{row['placeName']} · {row['distanceMeters']}m")
+            title = [row["placeName"]]
+            if row["serviceName"]:
+                title.append(row["serviceName"])
+            title.append(f"{row['distanceMeters']}m")
+            section.append(" · ".join(title))
             if row["confirmedRequirements"]:
                 section.append("확인된 이용 규정 · " + " / ".join(row["confirmedRequirements"]))
             reference = row["publicDataReference"]
