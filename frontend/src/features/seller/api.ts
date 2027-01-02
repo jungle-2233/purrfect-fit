@@ -1,7 +1,8 @@
+import { fetchCurrentUser } from "@/entities/session/authApi";
 import { ApiError, apiRequest } from "@/lib/apiClient";
 import type { SellerDashboardData } from "./types";
 
-export type SellerAccessState = "authorized" | "hospitalWaiting" | "unauthenticated" | "forbidden" | "error";
+export type SellerAccessState = "authorized" | "hospitalWaiting" | "unauthenticated" | "buyer" | "noStore" | "error";
 
 export async function fetchSellerAccess(): Promise<{ state: SellerAccessState; storeName?: string }> {
   try {
@@ -10,7 +11,10 @@ export async function fetchSellerAccess(): Promise<{ state: SellerAccessState; s
   } catch (err: unknown) {
     if (err instanceof ApiError) {
       if (err.status === 401) return { state: "unauthenticated" };
-      if (err.status === 403) return { state: "forbidden" };
+      if (err.status === 403) {
+        const user = await fetchCurrentUser().catch(() => null);
+        if (user) return { state: user.accountType === "seller" ? "noStore" : "buyer" };
+      }
     }
     return { state: "error" };
   }
