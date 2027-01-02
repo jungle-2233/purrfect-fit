@@ -1,7 +1,7 @@
 import type { ClothStatus } from "@/components/dog-3d/productClothes";
 import type { ProductOption, PurchaseProduct } from "@/entities/product/api";
 import type { CartLine } from "@/entities/cart/types";
-import { plainName, splitSelection } from "@/entities/product/wornOption";
+import { hasPreparedClothes, plainName, splitSelection } from "@/entities/product/wornOption";
 import type { ShoppingProduct } from "./types";
 
 type Result = { recommended: ShoppingProduct[]; needsCheck: ShoppingProduct[] };
@@ -27,7 +27,7 @@ export function pickable({ recommended, needsCheck }: Result): ShoppingProduct[]
 
 /** 답변이 처음 왔을 때 골라 둘 상품. 비슷한 상품을 여러 개 담지 않게 맨 위 하나만 고르고, 입히거나 먹일 수 없는 상품과 확인이 필요한 상품은 고르지 않는다. */
 export function firstPicks(answer: Answer | null): string[] {
-  const first = answer?.result?.recommended.find(item => canPick(item) && (!picksOption(item) || previewOf(item.category) === "eat"));
+  const first = answer?.result?.recommended.find(item => canPick(item) && (!picksOption(item) || previewOf(item) === "eat"));
   return first ? [first.productId] : [];
 }
 
@@ -84,9 +84,12 @@ export function bagPickedPrices(
   });
 }
 
-/** 강아지에게 해 볼 수 있는 것. 옷은 입히고, 먹는 상품은 먹이고, 나머지는 없다. */
-export function previewOf(category: string): "wear" | "eat" | null {
-  if (category === "clothes") return "wear";
+/**
+ * 강아지에게 해 볼 수 있는 것. 옷은 입히고, 먹는 상품은 먹이고, 나머지는 없다.
+ * 하네스는 이동가방과 같은 산책·외출 상품이라, 3D가 준비된 상품만 옷처럼 입힌다.
+ */
+export function previewOf({ category, productId }: Pick<ShoppingProduct, "category" | "productId">): "wear" | "eat" | null {
+  if (category === "clothes" || hasPreparedClothes(productId)) return "wear";
   return ["food", "snack", "health"].includes(category) ? "eat" : null;
 }
 

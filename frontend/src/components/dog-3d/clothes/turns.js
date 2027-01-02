@@ -8,6 +8,22 @@ export function finish(job) {
 }
 
 /**
+ * 화면에서 하는 일을 조금씩 나눠서 한다.
+ * @param rest 밀린 장면을 그리게 잠깐 비켜 주는 함수
+ * @param busy 쉬지 않고 이어서 하는 시간(ms)
+ */
+export async function inTurns(job, rest, busy = 5) {
+  for (;;) {
+    await rest();
+    const since = performance.now();
+    while (performance.now() - since < busy) {
+      const step = job.next();
+      if (step.done) return step.value;
+    }
+  }
+}
+
+/**
  * 맡은 일을 급한 것부터 한다. 하는 사이에 더 급한 일이 들어오면 그 일을 먼저 하고, 하던 일은 나중에 이어서 한다.
  * @param busy 쉬지 않고 이어서 하는 시간(ms). 넘으면 화면이나 새 부탁에 차례를 넘긴다
  */

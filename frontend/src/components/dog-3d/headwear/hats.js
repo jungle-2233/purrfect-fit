@@ -96,7 +96,7 @@ export function chinLine(head, from, press, chin = [0, -0.96, 0.2], n = 28) {
 }
 
 /** 고깔모자 */
-export function makeCone(head, item, kit) {
+export function* makeCone(head, item, kit) {
   const { lean = head.earUp ? 24 : 14, share = 0.62, tall = 1.6, tip = 0.24, press = 0.45, pompom, trim } = item,
     seat = seatOf(head, lean, press),
     r = Math.max(0.53 * halfWidth(head), Math.min(share * halfWidth(head), between(head, seat.up) * 1.02)),
@@ -122,12 +122,12 @@ export function makeCone(head, item, kit) {
   out.push({ mesh: new THREE.Mesh(sheet(N, 6, (u, v) => at(u, v, 0.0012), { around: true }), cloth(kit, { color: "#4b4d52" })) });
   const loop = Array.from({ length: N }, (_, i) => at(i / N, 1)),
     outs = loop.map((p) => unit(sub(p, seat.point(0, 0, level))));
-  if (trim) out.push({ mesh: new THREE.Mesh(tufts(fringe(loop.map((p, i) => add(p, outs[i], trim.r * r * 0.35)), outs, trim.r * r, 5200), 0.0007, trim.colors, { bend: 0.8 }), fluff()) });
+  if (trim) out.push({ mesh: new THREE.Mesh(yield* tufts(fringe(loop.map((p, i) => add(p, outs[i], trim.r * r * 0.35)), outs, trim.r * r, 5200), 0.0007, trim.colors, { bend: 0.8 }), fluff()) });
   else if (!item.letters) out.push({ mesh: new THREE.Mesh(cord(even(loop, 0.002), 0.0009, { closed: true, sides: 6 }), cloth(kit, { color: item.edge ?? "#5a5c60" })) });
   if (pompom) {
     const R = pompom.r * r,
       c = seat.point(0, 0, level + r * tall + R * 0.72);
-    out.push({ mesh: new THREE.Mesh(tufts(ball(c, R, pompom.count, 0.4, pompom.rough), pompom.wide * R, pompom.colors, { bend: pompom.bend ?? 0.25 }), fluff()) });
+    out.push({ mesh: new THREE.Mesh(yield* tufts(ball(c, R, pompom.count, 0.4, pompom.rough), pompom.wide * R, pompom.colors, { bend: pompom.bend ?? 0.25 }), fluff()) });
     out.push({ mesh: new THREE.Mesh(new THREE.SphereGeometry(R * 0.62, 20, 14).translate(...c), new THREE.MeshStandardMaterial({ color: pompom.colors[0], roughness: 1 })) });
   }
   if (item.letters) out.push(...makeRibbons(seat, { r, level, high: r * tall, at }, item, kit));

@@ -17,7 +17,7 @@ const turnTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from)
 /** @param stage { scene, camera, controls, element, getDog(), redraw() } */
 export function createPlay({ scene, camera, controls, element, getDog, redraw }) {
   const hearts = makeHearts(); scene.add(hearts.group);
-  let state = 'idle', idle = WAIT[0], turnNo = 0, seed = 0.37, burst = null, heartNo = 0, still = false, on = false;
+  let state = 'idle', idle = WAIT[0], turnNo = 0, seed = 0.37, burst = null, heartNo = 0, still = false, on = false, isShow = false;
   let hand = null; // 강아지를 만지는 동안 손이 움직이는, 화면과 나란한 벽
   let games = null, toy = null; // 들판의 장난감 놀이(games.js), 장난감을 쥔 손 { id, wall(손이 움직이는 벽) }
   let steer = null, isSteered = false; // 산책 모임에서 키보드로 가는 방향을 알려 주는 것({ heading() }), 지금 키를 누르고 있는지
@@ -84,7 +84,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     if (state === 'roam') roamStep(P, dt);
     games?.pose(P, dt); meal?.pose(P, dt); if (meal?.isOn || service?.isOn) idle = WAIT[1]; service?.pose(P, dt);
     if (state === 'leave') go(m.at.x, m.at.z, dt, { stop: 1, yaw: 0 }); // 제자리에서 앞으로 돌아선다
-    if (state === 'idle') { if (m.at.x || m.at.z || Math.abs(m.at.yaw) > 0) { const k = Math.exp(-dt * 6); m.at.x *= k; m.at.z *= k; m.at.yaw *= k; if (Math.abs(m.at.yaw) + Math.abs(m.at.x) + Math.abs(m.at.z) < 0.002) { m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; } } if (!m.acting && !m.action && !hand && petting.glad === 0) { idle -= dt; if (idle <= 0 && !still) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); } } }
+    if (state === 'idle') { if (m.at.x || m.at.z || Math.abs(m.at.yaw) > 0) { const k = Math.exp(-dt * 6); m.at.x *= k; m.at.z *= k; m.at.yaw *= k; if (Math.abs(m.at.yaw) + Math.abs(m.at.x) + Math.abs(m.at.z) < 0.002) { m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; } } if (isShow) idle = WAIT[0]; else if (!m.acting && !m.action && !hand && petting.glad === 0) { idle -= dt; if (idle <= 0 && !still) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); } } }
     runner.settle(); if (state === 'idle' && m.walk === 0) m.glide = 1; // 받침 위에서 제자리걸음을 할 때는 발을 다 내딛는다
     if (burst && (burst.wait -= dt) <= 0) { drop(); burst.wait = 0.11; if (--burst.n <= 0) burst = null; }
   }
@@ -117,7 +117,13 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     stopFeeding() { meal?.stop(); },
     /** 서비스 장면을 보여 준다. create = createServices(services.js)로 만드는 함수. name이 null이면 치운다 */
     showService(create, name) { if (name && state !== 'idle') return; if (name) { meal?.stop(); service ??= create(); } service?.show(name); },
-    get isShowing() { return Boolean(service?.isOn); },
+    /** 하트와 서비스 장면의 소품들. 그릴 준비를 미리 할 때 쓴다 */
+    *sceneSamples(create) { yield hearts.sample(); yield* (service ??= create()).samples(); },
+    /** 서비스를 차례로 보여 주는 동안인지. 이때는 저절로 하품하거나 긁지 않는다 */
+    get isShow() { return isShow; },
+    setShow(yes) { isShow = yes; },
+    /** 하던 몸짓이 없이 가만히 서 있는지 */
+    get isCalm() { const m = motion(); return state === 'idle' && !m.acting && !m.action && !hand && !meal?.isOn; },
     setStill(yes) { still = yes; if (yes) { meal?.dispose(); meal = null; } },
     get back() { return Math.max(entrance?.back ?? 0, step(0, 1, tall)); },
     /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리, pastime(P, dt, 사용자가 움직이는지): 다른 강아지와 놀거나 놀다가 일어나는 중이면 자세를 만들고 true }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */

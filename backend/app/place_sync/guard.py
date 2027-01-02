@@ -83,7 +83,7 @@ def _verify_report(db, root, log, current, previous, *, daily=False):
         raise ValueError("실행 이력과 비교 집계 불일치")
     if reason := policy.stop_reason(report, daily=daily):
         raise ValueError(reason)
-    if daily and log.error_summary and log.error_summary.startswith("신규 포함 대량 변경"):
+    if daily and log.error_summary and not log.input_manifest["baseline"]:
         raise ValueError(log.error_summary)
     return {
         "runId": str(log.id),
@@ -235,8 +235,8 @@ def apply_plan(db: Session, root: Path, run_id: UUID, plan: dict[str, dict]) -> 
     return _apply_plan(db, root, run_id, plan)
 
 
-def _apply_plan(db, root, run_id, plan, *, automatic=None):
-    """전용 세션에서 후속 갱신기가 선정한 값만 검증한다. 실패도 기록하고 커밋한다."""
+def _apply_plan(db, root, run_id, plan, *, automatic=None, commit=True):
+    """통합 실행에서는 수집기가 전체 변경과 복구본을 함께 커밋하거나 롤백한다."""
     _lock(db)
     manifest = {"job": policy.APPLY_JOB, "runId": str(run_id)}
     if automatic:
@@ -275,6 +275,8 @@ def _apply_plan(db, root, run_id, plan, *, automatic=None):
             log.counts = {"updated": len(backup)}
             log.status = "success"
     except Exception as exc:
+        if not commit:
+            raise
         log.status = "failed"
         log.error_summary = (
             str(exc)[:200] if isinstance(exc, ValueError) else f"반영 실패 ({type(exc).__name__})"
@@ -284,7 +286,10 @@ def _apply_plan(db, root, run_id, plan, *, automatic=None):
         policy.notify("업체 자동 반영 중단")
         raise
     log.finished_at = datetime.now(UTC)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return log
 
 

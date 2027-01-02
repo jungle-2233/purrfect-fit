@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.place_sync import policy
+from app.place_sync import closure, policy
 from app.place_sync.duplicates import place_index
 from app.place_sync.match import EvidenceIndex, license_key, phone, signals
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
@@ -45,7 +45,9 @@ def _reason(key, row, places, peers):
     return None
 
 
-def register_new(db: Session, run_id: UUID, current: dict, report: dict) -> tuple[int, str | None]:
+def register_new(
+    db: Session, run_id: UUID, current: dict, report: dict, *, sync_places: bool = False
+) -> tuple[int, str | None]:
     """검증된 수집본의 추가 건과 이 작업이 보류한 미연결 건만 처리한다."""
     added = {license_key(r) for r in report["licenses"] if r["delta"] == "added"}
     links = {
@@ -67,13 +69,14 @@ def register_new(db: Session, run_id: UUID, current: dict, report: dict) -> tupl
         | (retry & records.keys())
     )
     if not targets:
-        return 0, None
+        return 0, closure.status_stop_reason(report, links, records, 0) if sync_places else None
     places = place_index(db)
     peers = EvidenceIndex({k: r for k, r in records.items() if r["status"] == "active"})
     reasons = {k: _reason(k, records[k], places, peers) for k in targets}
-    blocked = policy.stop_reason(
-        report, new_count=sum(v is None for v in reasons.values()), daily=True
-    )
+    new_count = sum(v is None for v in reasons.values())
+    blocked = policy.stop_reason(report, new_count=new_count, daily=True)
+    if sync_places and not blocked:
+        blocked = closure.status_stop_reason(report, links, records, new_count)
     audit = PlaceSyncLog(
         mode="apply",
         status="running",
