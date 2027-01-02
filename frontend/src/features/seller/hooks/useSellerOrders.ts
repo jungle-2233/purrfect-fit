@@ -7,11 +7,12 @@ import {
   confirmSellerOrder,
   deliverSellerOrder,
   fetchSellerOrders,
+  notifySellerOrderDelay,
   shipSellerOrder,
   updateSellerOrderTracking,
 } from "../ordersApi";
 import { ORDERS_PAGE_SIZE, validateTrackingInput } from "../ordersConstants";
-import type { SellerOrder, SellerOrderCounts, SellerOrderStatus, ShipmentSelector } from "../ordersTypes";
+import type { DelayReason, SellerOrder, SellerOrderCounts, SellerOrderStatus, ShipmentSelector } from "../ordersTypes";
 import type { SellerDashboardBadges } from "../types";
 
 export type SellerOrderTab = "all" | SellerOrderStatus;
@@ -127,7 +128,19 @@ function useOrderFulfillmentActions(params: {
     [runOrderAction],
   );
 
+  const handleNotifyDelay = useCallback(
+    (orderId: string, shipDate: string, reason: DelayReason) =>
+      runOrderAction(
+        orderId,
+        () => notifySellerOrderDelay(orderId, shipDate, reason),
+        (updated) => `주문(${updated.orderCode}) 구매자에게 발송 지연을 알렸어요.`,
+        "발송 지연을 알리지 못했어요.",
+      ),
+    [runOrderAction],
+  );
+
   return {
+    handleNotifyDelay,
     clearRowError,
     setRowError,
     handleConfirmOrder,

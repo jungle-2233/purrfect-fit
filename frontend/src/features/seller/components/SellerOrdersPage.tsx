@@ -5,6 +5,7 @@ import { Card } from "@/components/Card";
 import { useSellerOrders, type SellerOrderTab } from "../hooks/useSellerOrders";
 import { formatShipment, SELLER_ORDERS_PAGE_META } from "../ordersConstants";
 import type { SellerOrder, ShipmentSelector } from "../ordersTypes";
+import { DelayNoticeDialog } from "./DelayNoticeDialog";
 import { OrderDetailDialog } from "./OrderDetailDialog";
 import { SellerFrame } from "./SellerFrame";
 import { SellerOrderConfirmDialog } from "./SellerOrderConfirmDialog";
@@ -123,6 +124,7 @@ function OrdersFilterBar({
 export function SellerOrdersPage() {
   const ordersState = useSellerOrders();
   const [selectedOrder, setSelectedOrder] = useState<SellerOrder | null>(null);
+  const [delayOrder, setDelayOrder] = useState<SellerOrder | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   if (ordersState.loading) {
@@ -253,7 +255,7 @@ export function SellerOrdersPage() {
                     onRequestShip={requestShip}
                     onUpdateTracking={ordersState.handleUpdateTracking}
                     onRequestDeliver={requestDeliver}
-                    onOpenDetail={setSelectedOrder}
+                    onOpenDetail={setSelectedOrder} onRequestDelay={setDelayOrder}
                   />
                 ))}
               </tbody>
@@ -271,6 +273,7 @@ export function SellerOrdersPage() {
       {selectedOrder && (
         <OrderDetailDialog order={selectedOrder} onClose={() => setSelectedOrder(null)} />
       )}
+      {delayOrder && <DelayNoticeDialog order={delayOrder} onSend={ordersState.handleNotifyDelay} onClose={() => setDelayOrder(null)} />}
       {pendingConfirm && (
         <SellerOrderConfirmDialog
           {...pendingConfirm}

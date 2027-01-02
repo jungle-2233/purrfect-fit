@@ -9,6 +9,7 @@
 - DB는 `backend/app/orders/models.py`에 있습니다.
 - 배송 상태가 `order_items`에 있습니다: `status`(`new`, `preparing`, `shipping`, `delivered`), `carrier`, `tracking_number`, `confirmed_at`, `shipped_at`, `delivered_at`. 아래 형식에는 없는 칸입니다.
 - 구매자는 배송 중(`shipping`)인 상품만 `POST /api/orders/items/{orderItemId}/receive`로 구매확정(상품을 받았다는 확인)을 할 수 있습니다. 확인하면 판매자의 배송 완료 처리와 똑같이 `delivered`가 되고 `delivered_at`이 채워집니다. `new`, `preparing`은 409입니다.
+- 판매자는 아직 보내지 않은 상품(`new`, `preparing`)이 있는 주문에 `POST /api/seller/orders/{orderId}/delay`로 발송 지연을 알립니다. `shipDate`(오늘부터 90일 안)와 `reason`(`restock` 입고 지연, `busy` 주문 몰림, `carrier` 택배사 사정)을 보내면 구매자에게 종 알림(`order_delay`)이 갑니다. 주문 표에는 저장하지 않고, 판매자 주문 목록의 `delayedUntil`은 마지막으로 보낸 알림의 날짜입니다. 마지막과 같은 날짜로 다시 보내면 409입니다. 한 주문에 하루(한국 시간) 3번까지 보낼 수 있고, 넘으면 429입니다.
 
 ## ✅ 상품 옵션과 테스트 기록
 

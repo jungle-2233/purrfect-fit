@@ -19,7 +19,7 @@ export function ProductCard({ product, onChanged }: { product: SellerDashboardPr
           <AssetImage src={product.imageUrl} alt="" width={56} height={56} className="size-full object-cover" />
         </div>
         <div className="grid min-w-0 flex-1 basis-48 gap-1">
-          <p className="text-[11px] font-semibold text-(--sub)">{product.brand} · {formatSellerCategoryPath(product.category, product.categoryDetail)}</p>
+          <p className="text-[11px] font-semibold text-(--sub)">{product.brand} · {formatSellerCategoryPath(product.categoryName, product.categoryDetail)}</p>
           <h2 className="font-bold break-words text-foreground">
             {needsSizeCheck(product) ? <Link href={sizeCheckPath(productId)} className="hover:underline">{name}</Link> : name}
           </h2>

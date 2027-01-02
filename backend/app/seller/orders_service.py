@@ -1,15 +1,19 @@
 import re
 from collections import defaultdict
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.notifications.models import Notification
+from app.notifications.service import create_notification
 from app.orders.models import Order, OrderItem
 from app.orders.service import build_order_code
 from app.seller.orders_schemas import (
+    DelayNoticeRequest,
     SellerOrderCountsSchema,
     SellerOrderItemSchema,
     SellerOrderListResponse,
@@ -18,9 +22,18 @@ from app.seller.orders_schemas import (
     ShipOrderRequest,
     UpdateOrderTrackingRequest,
 )
-from app.seller.service import build_order_status_subquery, owned_product_ids_select
+from app.seller.service import KST, build_order_status_subquery, owned_product_ids_select
 
 VALID_ORDER_STATUSES = frozenset({"new", "preparing", "shipping", "delivered"})
+DELAY_TYPE = "order_delay"
+MAX_DELAY_DAYS = 90
+MAX_DELAY_NOTICES_PER_DAY = 3
+# 화면의 미리 보기(frontend delayNotice.ts)와 같은 문구여야 한다
+DELAY_REASONS = {
+    "restock": "상품 입고가 미뤄져",
+    "busy": "주문이 몰려",
+    "carrier": "택배사 사정으로",
+}
 TRACKING_NUMBER_PATTERN = re.compile(r"^[0-9-]{8,20}$")
 
 
@@ -92,7 +105,10 @@ def _get_owned_order_and_items_for_update(
 
 
 def _to_order_schema(
-    order: Order, items: list[OrderItem], is_partial_store_order: bool = False
+    order: Order,
+    items: list[OrderItem],
+    is_partial_store_order: bool = False,
+    delayed_until: date | None = None,
 ) -> SellerOrderSchema:
     derived_status = _derive_order_status(items)
     primary = (
@@ -132,6 +148,7 @@ def _to_order_schema(
         confirmed_at=next((i.confirmed_at for i in items if i.confirmed_at), None),
         shipped_at=next((i.shipped_at for i in items if i.shipped_at), None),
         delivered_at=next((i.delivered_at for i in items if i.delivered_at), None),
+        delayed_until=delayed_until,
         items=[
             SellerOrderItemSchema(
                 order_item_id=item.id,
@@ -150,6 +167,45 @@ def _to_order_schema(
             )
             for item in items
         ],
+    )
+
+
+def _delay_key(order_id: UUID, store_id: UUID) -> str:
+    return f"order:{order_id}:delay:{store_id}:"
+
+
+def _delay_dates(db: Session, orders: Sequence[Order], store_id: UUID) -> dict[UUID, list[date]]:
+    """주문마다 구매자에게 알린 발송 예정일을 보낸 순서대로 돌려준다."""
+    if not orders:
+        return defaultdict(list)
+    keys = db.scalars(
+        select(Notification.event_key).where(
+            Notification.user_id.in_({order.user_id for order in orders}),
+            Notification.type == DELAY_TYPE,
+            or_(
+                *(
+                    Notification.event_key.startswith(_delay_key(order.id, store_id))
+                    for order in orders
+                )
+            ),
+        )
+    )
+    dates: dict[UUID, list[date]] = defaultdict(list)
+    # 키는 "order:<주문>:delay:<가게>:<몇 번째>:<날짜>"
+    for parts in sorted((key.split(":") for key in keys), key=lambda parts: int(parts[4])):
+        dates[UUID(parts[1])].append(date.fromisoformat(parts[5]))
+    return dates
+
+
+def _saved_order(
+    db: Session, order: Order, items: list[OrderItem], store_id: UUID
+) -> SellerOrderSchema:
+    dates = _delay_dates(db, [order], store_id)[order.id]
+    return _to_order_schema(
+        order,
+        items,
+        is_partial_store_order=_is_partial_store_order(db, order.id, len(items)),
+        delayed_until=dates[-1] if dates else None,
     )
 
 
@@ -254,6 +310,8 @@ def get_seller_orders(
         ).all()
     }
 
+    delay_dates = _delay_dates(db, page_orders, store_id)
+
     return SellerOrderListResponse(
         counts=counts,
         total_count=filtered_total,
@@ -264,6 +322,7 @@ def get_seller_orders(
                 order,
                 owned := items_by_order.get(order.id, []),
                 is_partial_store_order=total_item_counts.get(order.id, 0) > len(owned),
+                delayed_until=next(reversed(delay_dates[order.id]), None),
             )
             for order in page_orders
         ],
@@ -285,9 +344,53 @@ def confirm_order(db: Session, order_id: UUID, store_id: UUID) -> SellerOrderSch
         item.confirmed_at = now
     db.commit()
 
-    return _to_order_schema(
-        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
+    return _saved_order(db, order, items, store_id)
+
+
+def notify_delay(
+    db: Session, order_id: UUID, payload: DelayNoticeRequest, store_id: UUID
+) -> SellerOrderSchema:
+    today = datetime.now(KST).date()
+    ship_date = payload.ship_date
+    if not today <= ship_date <= today + timedelta(days=MAX_DELAY_DAYS):
+        raise HTTPException(400, f"발송 예정일은 오늘부터 {MAX_DELAY_DAYS}일 안에서 골라 주세요.")
+
+    order, items = _get_owned_order_and_items_for_update(db, order_id, store_id)
+    waiting = [item for item in items if item.status in ("new", "preparing")]
+    if not waiting:
+        raise HTTPException(409, "이미 모두 발송한 주문이에요.")
+    sent = _delay_dates(db, [order], store_id)[order.id]
+    if sent and sent[-1] == ship_date:
+        raise HTTPException(409, "이미 같은 날짜로 알렸어요.")
+    sent_today = db.scalar(
+        select(func.count()).where(
+            Notification.user_id == order.user_id,
+            Notification.event_key.startswith(_delay_key(order.id, store_id)),
+            Notification.created_at >= datetime.combine(today, time.min, KST),
+        )
     )
+    if sent_today >= MAX_DELAY_NOTICES_PER_DAY:
+        raise HTTPException(
+            429,
+            f"한 주문에는 하루에 {MAX_DELAY_NOTICES_PER_DAY}번까지만 알릴 수 있어요. "
+            "내일 다시 알려 주세요.",
+        )
+
+    name = waiting[0].name + (f" 외 {len(waiting) - 1}건" if len(waiting) > 1 else "")
+    create_notification(
+        db,
+        user_id=order.user_id,
+        # 날짜를 바꿨다가 되돌려도 다시 알릴 수 있게 몇 번째인지 함께 적는다
+        event_key=f"{_delay_key(order.id, store_id)}{len(sent) + 1}:{ship_date}",
+        type=DELAY_TYPE,
+        message=(
+            f"{DELAY_REASONS[payload.reason]} '{name}' 발송이 늦어지고 있어요. "
+            f"{ship_date.month}월 {ship_date.day}일에 보낼 예정이에요. 기다리게 해서 죄송해요."
+        ),
+        link="/my-page/orders",
+    )
+    db.commit()
+    return _saved_order(db, order, items, store_id)
 
 
 def ship_order(
@@ -311,9 +414,7 @@ def ship_order(
         item.shipped_at = now
     db.commit()
 
-    return _to_order_schema(
-        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
-    )
+    return _saved_order(db, order, items, store_id)
 
 
 def update_order_tracking(
@@ -340,9 +441,7 @@ def update_order_tracking(
         item.tracking_number = tracking_number
     db.commit()
 
-    return _to_order_schema(
-        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
-    )
+    return _saved_order(db, order, items, store_id)
 
 
 def deliver_order(
@@ -357,9 +456,7 @@ def deliver_order(
         item.delivered_at = now
     db.commit()
 
-    return _to_order_schema(
-        order, items, is_partial_store_order=_is_partial_store_order(db, order.id, len(items))
-    )
+    return _saved_order(db, order, items, store_id)
 
 
 def _select_shipping_items(items: list[OrderItem], shipment: ShipmentSelector) -> list[OrderItem]:

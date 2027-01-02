@@ -19,13 +19,14 @@ test("재고가 남았는데 일부러 품절로 둔 상품은 재고 채우기�
 });
 
 test("판매 상태와 검색어로 함께 거른다", () => {
-  const product = { brand: "콩이네", category: "clothes", categoryDetail: null };
+  const product = { brand: "콩이네", categoryName: "의류·패션", categoryDetail: null };
   const products = [
     { ...product, name: "겨울 패딩", saleStatus: "on_sale" },
     { ...product, name: "겨울 신발", saleStatus: "sold_out" },
   ];
   assert.deepEqual(filterProducts(products, "sold_out", " 겨울 ").map(({ name }) => name), ["겨울 신발"]);
   assert.equal(filterProducts(products, "all", "콩이네").length, 2);
+  assert.equal(filterProducts(products, "all", "패션").length, 2);
   assert.equal(toStatusFilter("없는 상태"), "all");
 });
 

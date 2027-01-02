@@ -21,6 +21,7 @@ from app.seller.models import (
     SellerSpecCell,
     SellerStore,
 )
+from app.seller.product_features import category_names
 from app.seller.product_sizes import size_statuses
 from app.seller.schemas import (
     DashboardProductItemSchema,
@@ -247,6 +248,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
         )
 
     sizes = size_statuses(db, products)
+    categories = category_names(db)
     product_items: list[DashboardProductItemSchema] = []
     for prod in products:
         cfg = configs[prod.id]
@@ -275,6 +277,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
                 name=prod.name,
                 brand=prod.brand,
                 category=prod.category,
+                category_name=categories.get(prod.category, prod.category),
                 category_detail=cfg.category_detail,
                 price=prod.price,
                 stock=total_stock,

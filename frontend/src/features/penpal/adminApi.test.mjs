@@ -7,7 +7,8 @@ registerHooks({
   resolve: (name, context, next) =>
     next(name.startsWith("@/") ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context),
 });
-const { adminFailure, fetchReports, handleReport } = await import("./adminApi.ts");
+const { fetchReports, handleReport } = await import("./adminApi.ts");
+const { adminFailure } = await import("../../lib/adminReports.ts");
 const { ApiError } = await import("../../lib/apiClient.ts");
 
 test("정지하기, 풀기, 그대로 두기를 다르게 보낸다", async () => {

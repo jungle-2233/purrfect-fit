@@ -1,6 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initialQuoteService, quotePath, quoteSchedule, scheduleLimits } from "./quote.ts";
+import { initialQuoteFields, initialQuoteService, quotePath, quoteSchedule, scheduleLimits } from "./quote.ts";
+import { readQuotePrefill } from "../../lib/quotePrefill.ts";
+
+test("채팅 미용 일정은 한국 시간으로 표시하고 유효한 메뉴와 반려견을 미리 고른다", (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2027-01-01T00:00:00Z"));
+  const services = [{ serviceId: "wash", serviceType: "grooming" }, { serviceId: "cut", serviceType: "grooming" }];
+  const pets = [{ petId: "first" }, { petId: "second" }];
+  assert.deepEqual(initialQuoteFields(services, pets, false, {
+    serviceId: "cut", petId: "second", startAt: "2027-01-02T18:00:00Z",
+  }), { serviceId: "cut", petId: "second", date: "2027-01-03", time: "03:00", checkOut: "" });
+  assert.deepEqual(initialQuoteFields(services, pets, false, {
+    serviceId: "deleted", petId: "other-owner", startAt: "2026-12-30T18:00:00Z",
+  }), { serviceId: "wash", petId: "first", date: "", time: "", checkOut: "" });
+});
+
+test("호텔 일정은 입실·퇴실일을 쓰고 잘못된 퇴실일은 비워 둔다", (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2027-01-01T00:00:00Z"));
+  const services = [{ serviceId: "wash", serviceType: "grooming" }, { serviceId: "room", serviceType: "hotel" }];
+  const pets = [{ petId: "first" }];
+  const prefill = { checkInDate: "2027-01-03", checkOutDate: "2027-01-06" };
+  assert.deepEqual(initialQuoteFields(services, pets, true, prefill),
+    { serviceId: "room", petId: "first", date: "2027-01-03", time: "", checkOut: "2027-01-06" });
+  assert.equal(initialQuoteFields(services, pets, true, { ...prefill, checkOutDate: "2027-02-03" }).checkOut, "");
+  assert.equal(quotePath("place", true, prefill), "/nearby/place/quote?service=hotel&checkInDate=2027-01-03&checkOutDate=2027-01-06");
+  assert.deepEqual(readQuotePrefill({ petId: ["duplicate", "duplicate"], ...prefill }), prefill);
+});
 
 test("호텔 필터로 진입하면 첫 객실을 고르고 다른 진입 경로는 첫 메뉴를 유지한다", () => {
   const grooming = { serviceId: "wash", serviceType: "grooming" };

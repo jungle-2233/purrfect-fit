@@ -47,6 +47,7 @@ export interface SellerDashboardProduct {
   name: string;
   brand: string;
   category: string;
+  categoryName: string;
   categoryDetail: string | null;
   price: number;
   /** 옵션 재고의 합 */
