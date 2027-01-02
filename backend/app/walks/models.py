@@ -85,7 +85,9 @@ class WalkReport(Base):
     reporter_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     reported_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     reason: Mapped[str]
-    # 신고할 때의 모임. { walk_id, starts_at, meeting_spot, notices: [{ body, created_at }] }
+    # 신고할 때의 모임과 신고당한 사람의 강아지.
+    # { walk_id, starts_at, meeting_spot, notices: [{ body, created_at }],
+    #   reported: { is_host, pet_name, walk_greeting, walk_bite } }
     evidence: Mapped[dict[str, Any]] = mapped_column(JSONB(none_as_null=True))
     status: Mapped[str] = mapped_column(default="received")
     handled_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))

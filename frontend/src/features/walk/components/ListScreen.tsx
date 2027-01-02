@@ -4,12 +4,12 @@ import type { DogProfile } from "@/entities/pet/types";
 import { withParticle } from "@/lib/particle";
 import { blockReason, dayText, greetingCounts, greetingText, labelOf, matchText, MEETING_SPOTS, paceText, seatsLeft, timeText, WEIGHT_LIMITS, weightRange } from "../text";
 import type { Walk, WalkState } from "../types";
-import { ErrorText, Facts, Intro, mainButton, Side, TemperLink } from "./parts";
+import { ErrorText, Facts, Intro, mainButton, Side, SmallLinks } from "./parts";
 
 const card = "min-h-[76px] shrink-0 rounded-[22px] border-2 px-4 py-3 text-left transition hover:bg-white";
 
 /** 모임 고르기: 아래에서 고르면 우리 아이와 견준 사실을 보여 준다. */
-export function ListScreen({ dog, state, error }: { dog: DogProfile; state: WalkState; error: string | null }) {
+export function ListScreen({ dog, state, hasPast, error }: { dog: DogProfile; state: WalkState; hasPast: boolean; error: string | null }) {
   const { walks, temper } = state;
   const [pickedId, setPickedId] = useState<string | null>(null);
   const reasonOf = (walk: Walk) => (walk.role ? null : blockReason(walk, dog.weightKg, temper));
@@ -45,7 +45,7 @@ export function ListScreen({ dog, state, error }: { dog: DogProfile; state: Walk
             <span className="text-[14px] font-semibold text-brand">{seatsLeft(walk)}자리 남음</span>
           </div>
         )}
-        {temper && <TemperLink />}
+        <SmallLinks hasTemper={temper !== null} hasPast={hasPast} />
       </Side>
       <div role="group" aria-label="열린 산책 모임" className="flex min-w-0 gap-2 overflow-x-auto p-1 [grid-area:bottom] lg:justify-center-safe">
         {walks.map((other) => (

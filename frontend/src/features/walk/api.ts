@@ -1,5 +1,5 @@
 import { ApiError, apiRequest } from "@/lib/apiClient";
-import type { Temper, WalkPlan, WalkState } from "./types";
+import type { Temper, WalkPlan, WalkReportReason, WalkState } from "./types";
 
 const URL = "/api/walks";
 
@@ -22,6 +22,13 @@ export const cancelWalk = (walkId: string) => request(`/${walkId}/cancel`, "POST
 
 /** 같은 noticeId로 다시 보내면 공지가 하나만 생긴다. */
 export const sendNotice = (walkId: string, noticeId: string, body: string) => request(`/${walkId}/notices`, "POST", { noticeId, body });
+
+/** 펜팔 중이면 펜팔도 끝난다. */
+export const blockMember = (walkId: string, memberId: string) => request(`/${walkId}/members/${memberId}/block`, "POST");
+
+/** 차단도 함께 된다. 한 모임에서 같은 사람은 한 번만 저장된다. */
+export const reportMember = (walkId: string, memberId: string, report: { reason: WalkReportReason; detail: string | null }) =>
+  request(`/${walkId}/members/${memberId}/report`, "POST", report);
 
 /** 다시 눌러도 되지 않는 실패. 그사이 모임이 바뀐 것이라 목록을 다시 가져와야 한다. */
 export const isRefused = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 409 || error.status === 404);
