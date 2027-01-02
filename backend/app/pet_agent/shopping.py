@@ -11,6 +11,7 @@ from app.recommendations.policies.pet_changes.application import refresh_after_c
 from app.recommendations.policies.recommendation_selection.checks import validate_selection
 from app.recommendations.turn_state import ShoppingTurn
 from app.reservations.agent.tools import PlaceSearchContext
+from app.walks.context import WalkContext
 
 
 @dataclass
@@ -21,6 +22,7 @@ class ShoppingConversation(ShoppingTurn):
     change: ChangeTurn = field(init=False)
     place_search_context: PlaceSearchContext | None = None
     place_search_results: dict[str, list[dict]] = field(default_factory=dict, init=False)
+    walk: WalkContext | None = None  # 산책 모임에서 시작한 대화일 때만 있다
 
     def __post_init__(self, known_changes: list[ChangeRead] | None = None) -> None:
         super().__post_init__()

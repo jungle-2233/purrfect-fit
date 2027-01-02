@@ -24,6 +24,7 @@ from app.pet_changes.agent.instructions import (
 )
 from app.pet_changes.agent.tools import ChangeTools
 from app.pet_changes.schemas import Measurement
+from app.walks.agent.capability import walk_preparation
 
 if TYPE_CHECKING:
     from app.recommendations.io.structured_response import ShoppingAnswer
@@ -74,6 +75,7 @@ def build_shopping_agent(
             Capability(id="allergies", instructions=ALLERGY_ACTIONS),
             *shopping_capabilities(tools),
             shopping_place_search(),
+            walk_preparation(lambda turn: turn.walk),
             Capability(id="presentation", instructions=presentation),
             ChangesFirst(changes, validate_search_batch),
             WrapUpAtLimits(prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요."),
