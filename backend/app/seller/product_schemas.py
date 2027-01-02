@@ -57,6 +57,8 @@ class ProductCreate(StrictModel):
     raw_ingredients: Annotated[str, _text(3000, 0)] = ""
     is_shoes: bool = False  # 의류·패션 중 신발
     sizes: SizeTableInput | None = None  # 옷이나 신발의 치수를 직접 적었을 때만
+    tags: Annotated[list[str], Field(max_length=20)] = []  # 공통코드 PRODUCT_TAG
+    is_stretchy: bool | None = None  # 옷만. 모르면 null
 
     @model_validator(mode="after")
     def check_names(self) -> Self:
@@ -64,6 +66,21 @@ class ProductCreate(StrictModel):
         if len(set(names)) != len(names):
             raise ValueError("같은 옵션 이름이 두 번 있습니다.")
         return self
+
+
+class FeatureChoice(ApiModel):
+    code: str
+    name: str
+
+
+class CategoryChoice(FeatureChoice):
+    features: list[FeatureChoice]
+
+
+class ProductChoices(ApiModel):
+    categories: list[CategoryChoice]
+    shoe_features: list[FeatureChoice]  # 의류·패션 중 신발일 때 features 대신 쓴다
+    conflicts: list[tuple[str, str]]  # 함께 고를 수 없는 특징
 
 
 class ProductCreated(ApiModel):

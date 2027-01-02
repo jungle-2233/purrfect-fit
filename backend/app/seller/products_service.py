@@ -15,6 +15,7 @@ from app.products.models import IngredientAlias, Product, ProductIngredient, Pro
 from app.products.service import check_ingredient_codes, read_with_saved_aliases
 from app.products.size_checks import CLOTHES
 from app.seller.models import SellerProductConfig, SellerStore
+from app.seller.product_features import check_features
 from app.seller.product_photos import ProductForm
 from app.seller.product_schemas import ProductCreate, ProductCreated
 from app.seller.product_sizes import SHOES, add_sizes, size_statuses
@@ -69,7 +70,8 @@ def _add(db: Session, store_id: UUID, data: ProductCreate, keys: list[str]) -> N
         price=data.price,
         s3_key=keys[0],
         raw_ingredients=data.raw_ingredients or None,
-        tags=[SHOES] if data.is_shoes else [],
+        tags=[SHOES, *data.tags] if data.is_shoes else data.tags,
+        is_stretchy=data.is_stretchy,
         description=[{"type": "image", "s3_key": key} for key in keys[1:]] or None,
     )
     db.add(product)
@@ -106,6 +108,7 @@ def _check(db: Session, data: ProductCreate) -> None:
         raise HTTPException(422, "신발은 의류·패션으로만 등록할 수 있습니다.")
     if data.raw_ingredients and data.category not in EDIBLE:
         raise HTTPException(422, "먹는 상품만 원료를 적을 수 있습니다.")
+    check_features(data)
 
 
 def _save_photo(product_id: UUID, photo: Image) -> str:

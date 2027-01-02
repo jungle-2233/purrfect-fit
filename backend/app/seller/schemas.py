@@ -61,6 +61,7 @@ class DashboardProductItemSchema(ApiModel):
     name: str
     brand: str
     category: str
+    category_name: str
     category_detail: str | None = None
     price: int
     stock: int

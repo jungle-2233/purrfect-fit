@@ -7,6 +7,8 @@ import PIL.Image
 import pytest
 from sqlalchemy import func, select
 
+from app.codes.product_tags import PRODUCT_TAGS
+from app.codes.seed import CODES
 from app.core import storage
 from app.core.config import settings
 from app.products import size_checks
@@ -18,7 +20,7 @@ from app.products.models import (
     ProductSizeFitCondition,
 )
 from app.products.size_table import SizeRow, SizeTable, table_text
-from app.seller import product_sizes
+from app.seller import product_features, product_sizes
 from app.seller.models import SellerAiInspection, SellerProductConfig, SellerStore
 from app.users.models import AuthSession
 from tests.test_consults import add, login, new_user
@@ -321,3 +323,38 @@ def test_shoes_keep_foot_sizes(client, db, shop):
     }
     assert sizes["S"].chest_cm is None
     assert client.get(f"/api/products/{product_id}").json()["tags"] == ["shoes"]
+
+
+def test_features_and_stretch_are_saved(client, db, shop):
+    choices = shop.get("/api/seller/products/choices").json()
+    categories = {row["code"]: row for row in choices["categories"]}
+    assert categories["snack"]["name"] == "간식"
+    assert {"code": "waterproof", "name": "방수"} in categories["clothes"]["features"]
+    assert client.get("/api/seller/products/choices").status_code == 401
+
+    coat = db.get_one(Product, created(shop, tags=["waterproof", "velcro"], isStretchy=False))
+    assert (coat.tags, coat.is_stretchy) == (["waterproof", "velcro"], False)
+    shoes = db.get_one(Product, created(shop, isShoes=True, tags=["non_slip"]))
+    assert shoes.tags == ["shoes", "non_slip"]
+    assert shop.get("/api/seller/dashboard").json()["products"][0]["categoryName"] == "의류·패션"
+
+
+@pytest.mark.parametrize("values", [
+    {"tags": ["grain_free"]},  # 옷에는 없는 특징
+    {"tags": ["shoes"]},
+    {"tags": ["velcro", "velcro"]},
+    *({"tags": list(pair)} for pair in product_features.CONFLICTS),
+    {"isShoes": True, "isStretchy": True},
+    {"category": "toy", "isStretchy": False},
+])
+def test_wrong_features_are_refused(db, shop, values):
+    assert send(shop, **values).status_code == 422
+    assert shop.get("/api/seller/dashboard").json()["products"] == []
+
+
+def test_every_offered_feature_is_a_known_tag():
+    groups = [*product_features.FEATURES.values(), product_features.SHOE_FEATURES]
+    assert {code for codes in groups for code in codes} <= PRODUCT_TAGS.keys()
+    assert set(product_features.FEATURES) == {
+        code for group, code, _ in CODES if group == "CATEGORY"
+    }
