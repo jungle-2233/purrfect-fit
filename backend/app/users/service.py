@@ -1,12 +1,14 @@
+from asyncio import Semaphore
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_current_claims
+from app.auth.dependencies import check_session, get_current_claims
 from app.auth.schemas import AccountType, AuthUserResponse
 from app.auth.security import AccessTokenClaims, hash_password, verify_password
 from app.auth.service import get_latest_marketing_opt_in
@@ -14,9 +16,22 @@ from app.core.config import settings
 from app.users.models import AuthIdentity, AuthSession, User, UserConsent
 from app.users.schemas import PasswordChange, UserUpdate
 
+# 확인하는 요청이 스레드를 모두 차지한 채 DB 커넥션을 기다리면 서버가 멈춘다 (core/db.py의 _slots).
+# DbSession이 이미 자리를 쥐었을 수 있어 _slots를 또 기다리지 않고 따로 센다
+_checks = Semaphore(5)
 
-def get_current_user_id(claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]) -> UUID:
-    """지금 로그인한 회원의 번호를 돌려준다. 로그인하지 않았으면 401로 답한다."""
+
+async def get_current_user_id(
+    request: Request, claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]
+) -> UUID:
+    """지금 로그인한 회원의 번호를 돌려준다. 로그인하지 않았으면 401로 답한다.
+
+    내용을 바꾸는 요청은 로그아웃한 기기를 바로 막는다.
+    보기만 하는 요청은 토큰이 끝날 때까지 통과한다.
+    """
+    if request.method != "GET":
+        async with _checks:
+            await run_in_threadpool(check_session, claims)
     return claims.user_id
 
 

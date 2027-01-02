@@ -4340,7 +4340,7 @@ def _measurement_model(request, *, change=None, option_index=0, option_id=None, 
                 "evidence": [{"key": criterion["key"], "fields": ["description"],
                               "measurement": {**criterion, **(change or {})}}],
             }
-            call = ToolCallPart("final_result", {"action": "results", "proposals": [proposal]})
+            call = ToolCallPart("final_result", {"proposals": [proposal]})
         return ModelResponse(parts=[call])
 
     return FunctionModel(respond), calls
