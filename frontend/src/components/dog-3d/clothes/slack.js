@@ -12,7 +12,8 @@ const SNUG = 0.004; // 이만큼(m) 뜬 것은 남는 천으로 보지 않는다
 const MOST = 0.045; // 살에서 이보다 멀리 떨어진 천은 더 재지 않는다(m)
 const MOST_GO = 0.026; // 아무리 커도 이보다(m) 많이 벗어나지는 않는다
 const SPREADS = [3, 120]; // 남는 천을 둘레로 고르게 하는 횟수. 앞은 그 자리, 뒤는 옷 전체가 헐렁한 정도
-const EASE = 0.018; // 옷의 가슴둘레가 강아지보다 이만큼(m) 큰 것은 맞는 옷이다
+const FITS = { neckCm: 5, chestCm: 7.5, backCm: 5 }; // 옷이 강아지보다 이만큼(cm)까지 커도 맞는 옷이다. 사이즈 판정의 "맞음"(backend/app/size_verdicts/service.py)과 같다
+const EASE = 0.018; // 큰 옷에서 가슴둘레의 이만큼(m)은 남는 천으로 세지 않는다
 const FOLD = [0.034, 0.06]; // 흔들릴 때 잡히는 주름 사이의 간격(m). 얇은 천, 두꺼운 천
 const STIFF = 0.3; // 패딩처럼 두꺼운 천은 얇은 천의 이만큼만 출렁인다
 const NECK = [0.006, 0.075]; // 목솔기에서 이만큼(m)까지는 거의 안 흔들린다
@@ -23,13 +24,14 @@ export const WIDTH = 1024;
 
 /**
  * @param sewn pack.js가 묶은 옷, parts = 그 조각들, item 상품 자료, size 사이즈표 한 줄
- * @returns null이면 흔들릴 만큼 남지 않는 옷이다. 아니면 매듭마다
+ * @returns null이면 강아지에게 맞거나 흔들릴 만큼 남지 않는 옷이다. 아니면 매듭마다
  *   { pos 자리, nor 겉을 보는 방향, bone, wgt 따라가는 뼈, room [몸 쪽, 바깥, 옆으로 갈 수 있는 거리(m)], loose 헐렁한 정도 0~1, fold 주름 사이의 간격(m),
  *     beside 둘레의 매듭 넷(없으면 자기 번호), same 같은 자리에 겹친 매듭의 묶음(묶음마다 개수를 앞에 적는다), seams 몸판을 따라가는 소매의 매듭 { knot, near, part },
  *     ties 옷의 점마다 따라가는 매듭(그림 자료), count 옷의 점 수 }
  */
 export function makeSlack(body, sewn, parts, item, size) {
   if (item.templateType === "harness") return null; // 하네스는 줄을 조여 몸에 붙인다
+  if (isFitting(body.fit.want, size)) return null;
   let first = 0;
   const nets = [];
   for (const p of parts) {
@@ -93,6 +95,10 @@ export function makeSlack(body, sewn, parts, item, size) {
     count: held.length / 4,
   };
 }
+
+/** "잘 맞아요"라고 하는 옷은 천이 조금 남아도 몸을 그대로 따라간다. 따로 출렁이면 큰 옷처럼 보인다. 조절되는 옷은 몸에 맞게 조인 것으로 본다 */
+const isFitting = (dog, size) =>
+  Object.entries(FITS).every(([part, most]) => size[part] && (size[part.replace("Cm", "MinCm")] ?? size[part]) - dog[part] <= most + 0.01);
 
 /** 매듭마다 둘레의 매듭 넷 [왼쪽, 오른쪽, 위, 아래]과, 소매나 바지의 매듭인지 */
 function neighbors({ grids, ids }) {
