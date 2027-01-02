@@ -11,7 +11,7 @@ import { getTalk } from "../talkStore";
 import { recheckReplacement } from "../recheckReplacement";
 import { useProducts } from "@/entities/product/useProducts";
 import { wearProduct } from "@/entities/product/wornProduct";
-import { locateBrowser } from "@/features/nearby/location";
+import { locateBrowser } from "@/lib/browserLocation";
 import type { PlaceSearchLocation } from "../shoppingApi";
 import { fetchRecommendations } from "../api";
 import { PetStage, type DogState } from "./PetStage";
