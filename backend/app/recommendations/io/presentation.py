@@ -2,9 +2,9 @@
 
 from uuid import UUID
 
+from app.pet_changes.agent.application import measurement_question
 from app.pet_changes.schemas import Measurement
 from app.recommendations.io.structured_response import ShoppingAnswer
-from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.search_conditions.scope import condition_labels
 from app.recommendations.schemas import (
     EvaluatedProductView,
@@ -27,8 +27,7 @@ from app.recommendations.turn_state import (
 def measurement_prompt(target: Measurement, *, remeasure: bool = False) -> str:
     if target == "chest_cm":
         return _CHEST_QUESTION if remeasure else _INITIAL_CHEST_QUESTION
-    unit = "kg" if target == "weight_kg" else "cm"
-    return f"지금 잰 {_CHANGE_LABELS[target]} 값을 {unit}로 알려 주세요."
+    return measurement_question(target).reply
 
 
 def present_turn(
@@ -119,8 +118,8 @@ def _describe_allergy_result(
         }
         parts.append(notices[correction["status"]])
 
-    added = [change.name for change in turn.changes if change.name]
-    if added or any(change.kind == "no_allergy" for change in turn.changes):
+    added = turn.added_allergies
+    if added or "no_allergy" in turn.applied_change_kinds:
         label = f"{', '.join(dict.fromkeys(added))} 알레르기" if added else "알레르기 없음"
         parts.append(f"이번 대화에 반영한 내용: {label}. 프로필에는 아직 저장하지 않았어요.")
         parts.append("계속 기억하려면 ‘바뀐 내용’에서 해당 항목을 골라 프로필에 저장해 주세요.")

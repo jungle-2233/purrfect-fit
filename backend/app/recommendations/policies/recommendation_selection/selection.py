@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from app.pet_agent.safety import safety_notice
 from app.recommendations.io.presentation import (
     _fallback_result_reply,
     _result_notices,
@@ -100,10 +101,8 @@ def _finish_items(
 
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     context, answer = turn.context, turn.answer
-    if output.safety == "urgent":
-        return TurnDraft("즉시 동물병원에 연락해 진료를 받아 주세요. 응급 상황일 수 있어요.")
-    if output.safety == "medical":
-        return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
+    if output.safety:
+        return TurnDraft(safety_notice(output.safety))
 
     if answer:
         _resolve_item_checks(answer, output)
@@ -184,10 +183,11 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
     for answer in searches:
         if answer and (target := answer.remeasurement_target()):
             break
-    if not (turn.changes or target or any(a and a.initial_measurement_ids for a in searches)):
+    if not (turn.applied_change_kinds or target
+            or any(a and a.initial_measurement_ids for a in searches)):
         return None
     turn.recovering_answer = True
-    notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
+    notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.applied_change_kinds else ""
     target = target or turn.primary_remeasurement
     if target:
         return ShoppingAnswer(action="ask", measurement_target=target, reply=notice)

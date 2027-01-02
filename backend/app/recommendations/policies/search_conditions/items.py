@@ -1,6 +1,6 @@
 """품목별 조건을 유지하고 재검색 가능 범위를 판단한다."""
 
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import ModelRetry, RunContext, ToolCallPart
 
 from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.policies.search_conditions.scope import (
@@ -47,6 +47,15 @@ def _shared_limits(turn: ShoppingTurn) -> list[str]:
     """제외 원료는 품목이 아니라 대화 전체에 유지한다."""
     states = [turn.state, *(item.state for item in turn.items.values())]
     return list(dict.fromkeys(name for state in states for name in state.retained_ingredients()))
+
+
+def validate_search_batch(turn: ShoppingTurn, calls: list[ToolCallPart]) -> None:
+    searches = [p for p in calls if p.tool_name == "search_products"]
+    if len(searches) <= 1:
+        return
+    if any(not p.args_as_dict().get("target") for p in searches):
+        raise ModelRetry(f"품목마다 target에 {NEW_ITEM_TARGET} 또는 기존 item_key를 지정하세요.")
+    turn.multiple_items_requested = True
 
 
 def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> None:

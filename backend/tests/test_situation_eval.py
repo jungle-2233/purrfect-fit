@@ -13,7 +13,7 @@ def test_shopper_keeps_judgment_instructions_when_presentation_is_disabled():
     def instructions(shopper, stock=None):
         model = TestModel(call_tools=[], custom_output_args={"action": "reply", "headline": "안내"})
         context = agent.TurnContext(uuid4(), uuid4(), "콩이", "기준만 알려줘", set(), {})
-        turn = agent.ShoppingTurn(context, agent.SearchState(), 0, stock=stock)
+        turn = agent.ShoppingConversation(context, agent.SearchState(), 0, stock=stock)
         shopper.run_sync(context.message, deps=turn, model=model)
         parts = model.last_model_request_parameters.instruction_parts
         return [(str(part.id), part.content) for part in parts]
@@ -45,7 +45,7 @@ def test_purchase_and_pick_arguments_are_explained_on_the_model_tools():
 
     model = TestModel(call_tools=[], custom_output_args={"action": "reply", "headline": "안내"})
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "기준만 알려줘", set(), {})
-    turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
     agent.shopper.run_sync(context.message, deps=turn, model=model)
 
     params = model.last_model_request_parameters
@@ -103,7 +103,7 @@ def test_variants_keep_the_service_contract_when_wording_changes():
     prompts = []
     for key in ("A", "B", "C"):
         context = agent.TurnContext(uuid4(), uuid4(), "콩이", "기준만 알려줘", set(), {})
-        turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+        turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
         shoppers[key].run_sync(context.message, deps=turn, model=FunctionModel(capture))
 
     service, without_cards, without_style = prompts

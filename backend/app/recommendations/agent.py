@@ -1,26 +1,30 @@
-"""한 턴의 실행 순서, 도구 등록, DB 세션과 모델 호출의 수명을 관리한다."""
+"""쇼핑 요청을 직접 행동과 자연어로 나누고, 검증된 결과로 응답과 저장 내용을 만든다."""
 
 import logging
-from asyncio import CancelledError, create_task, shield, timeout, to_thread
+from asyncio import timeout, to_thread
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, nullcontext
-from dataclasses import replace
+from dataclasses import dataclass
 from functools import partial
 from time import monotonic
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic_ai import Agent, Conversation, ModelResponse, ModelRetry, RunContext, ToolCallPart
-from pydantic_ai.capabilities import AbstractCapability, Capability
-from pydantic_ai.models import Model, ModelRequestContext
-from pydantic_ai.usage import UsageLimits
-from pydantic_ai_harness import WrapUpAtLimits
+from pydantic_ai import Agent, ModelRetry
+from pydantic_ai.models import Model
+from pydantic_ai.usage import UsageLimits as UsageLimits
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.ai import AiCallError, resolve_model, run_agent_guarded
+from app.core.ai import AiCallError, AiRunResult, resolve_model
+from app.core.ai import run_agent_guarded as run_agent_guarded
 from app.core.db import engine
+from app.pet_agent.registry import build_shopping_agent, confirm_final_reply
+from app.pet_agent.runtime.execution import PreparedTurn, TurnDecision, TurnLimits, run_agent_turn
+from app.pet_agent.shopping import ShoppingConversation
+from app.pet_agent.shopping import validate_product_ids as validate_product_ids
 from app.pet_changes import service as pet_changes
+from app.pet_changes.agent.application import read_change_context
 from app.pet_changes.schemas import ChangeInput, ChangesRead
 from app.pets.schemas import PetRead
 from app.pets.service import get_pet
@@ -44,9 +48,6 @@ from app.recommendations.io.chat_store import (
 from app.recommendations.io.model_input import (
     CARD_GUIDANCE,
     REPLY_STYLE,
-    SHOPPING_POLICY,
-    TURN_ACTIONS,
-    shopping_capabilities,
 )
 from app.recommendations.io.model_input import turn_prompt as _turn_prompt
 from app.recommendations.io.model_input.instructions import visible_table_cards
@@ -66,16 +67,13 @@ from app.recommendations.io.tool_definitions import ShoppingTools
 from app.recommendations.policies.pet_changes.application import (
     _purchase_conditions,
     _verify_ingredient_limits,
-    apply_known_changes,
-    apply_reported_changes,
 )
 from app.recommendations.policies.product_suitability import (
     catalog_categories,
     clothing_dislike_codes,
     evaluate_shopping_turn,
 )
-from app.recommendations.policies.purchases import purchase_guidance
-from app.recommendations.policies.recommendation_selection.checks import validate_selection
+from app.recommendations.policies.purchases import purchase_guidance, should_ask_reuse
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
     budget_comparison_scope,
@@ -94,7 +92,6 @@ from app.recommendations.policies.search_conditions.items import (
     retry_scope,
 )
 from app.recommendations.policies.search_conditions.scope import (
-    NEW_ITEM_TARGET,
     SearchArgumentError,
     SearchRequest,
     SearchScope,
@@ -151,53 +148,11 @@ FINALIZATION_RESERVE_SECONDS = 5.0
 MAX_TURN_REQUESTS = 6
 
 
-class ShoppingToolOrder(AbstractCapability[ShoppingTurn]):
-    """한 응답의 도구들은 같은 턴을 수정하므로 변화 검증부터 순차 실행한다."""
-
-    async def after_model_request(
-        self, ctx: RunContext[ShoppingTurn], *, request_context: ModelRequestContext,
-        response: ModelResponse,
-    ) -> ModelResponse:
-        calls = [p for p in response.parts if isinstance(p, ToolCallPart)]
-        if len(calls) > 1 and any(p.tool_name == "final_result" for p in calls):
-            raise ModelRetry("도구 요청과 최종 답변을 분리하세요. 먼저 필요한 도구만 요청하세요.")
-
-        searches = [p for p in calls if p.tool_name == "search_products"]
-        if len(searches) > 1 and any(not p.args_as_dict().get("target") for p in searches):
-            raise ModelRetry(
-                f"품목마다 target에 {NEW_ITEM_TARGET} 또는 기존 item_key를 지정하세요."
-            )
-        # 순차 실행 중 첫 품목에서도 함께 요청된 다른 품목이 있는지 알아야 한다.
-        if len(searches) > 1:
-            ctx.deps.multiple_items_requested = True
-        changes = [p for p in calls if p.tool_name == "record_pet_changes"]
-        if not changes:
-            return response
-        if len(changes) > 1:
-            raise ModelRetry("변화를 발생 순서대로 모아 record_pet_changes 한 번에 보내세요.")
-
-        # 단독 빈 요청은 인자 검증에서 거절하되, 다음 답변까지 막지 않는다.
-        # 검색이 같이 왔거나 앞선 변화 검증이 실패했다면 기존 차단을 유지한다.
-        if len(calls) == 1 and changes[0].args_as_dict() == {"changes": []}:
-            return response
-        ctx.deps.awaiting_change_validation = True
-        if calls[0] is changes[0]:
-            return response
-
-        # 추론·텍스트 부분과 도구 ID는 유지한다.
-        ordered = iter([changes[0], *(p for p in calls if p is not changes[0])])
-        return replace(response, parts=[
-            next(ordered) if isinstance(p, ToolCallPart) else p for p in response.parts
-        ])
-
-
 def _read_shopping_context(
     user_id: UUID, pet_id: UUID, session_id: UUID,
 ) -> tuple[PetRead, dict[str, str], ChangesRead, float | None]:
     with Session(engine) as db:
-        pet = pet_changes.effective_pet(db, user_id, pet_id, session_id)
-        known = pet_changes.read_changes(db, user_id, pet_id, session_id)
-        pet, previous_chest = apply_known_changes(pet, known.remeasure)
+        pet, known, previous_chest = read_change_context(db, user_id, pet_id, session_id)
         return pet, catalog_categories(db), known, previous_chest
 
 
@@ -247,10 +202,6 @@ async def _evaluate_search(
             return answer
 
     return await to_thread(evaluate_and_load)
-
-
-def validate_product_ids(ctx: RunContext[ShoppingTurn], output: ShoppingAnswer) -> ShoppingAnswer:
-    return validate_selection(ctx.deps, output)
 
 
 def _read_detail(
@@ -417,9 +368,6 @@ def _read_previous_orders(context: TurnContext, scope: SearchScope) -> dict:
 
 
 tools = ShoppingTools(
-    apply_changes=lambda turn, changes, correction: apply_reported_changes(
-        turn, changes, correction, Session,
-    ),
     search_one=_search_one,
     read_detail=lambda product_id, context: _read_detail(product_id, context),
 )
@@ -427,21 +375,9 @@ tools = ShoppingTools(
 
 def build_shopper(
     *, presentation: tuple[str, ...] = (REPLY_STYLE, CARD_GUIDANCE),
-) -> Agent[ShoppingTurn, ShoppingAnswer]:
+) -> Agent[ShoppingConversation, ShoppingAnswer]:
     """평가에서도 표현 지침만 바꾸고 도구·상태·검증은 서비스와 공유한다."""
-    agent = Agent(
-        deps_type=ShoppingTurn, output_type=ShoppingAnswer,
-        instructions=SHOPPING_POLICY + TURN_ACTIONS, retries=1,
-        model_settings={"parallel_tool_calls": True},
-        capabilities=[
-            *shopping_capabilities(tools),
-            Capability(id="presentation", instructions=presentation),
-            ShoppingToolOrder(),
-            WrapUpAtLimits(prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요."),
-        ],
-    )
-    agent.output_validator(validate_product_ids)
-    return agent
+    return build_shopping_agent(tools, session_factory=lambda: Session, presentation=presentation)
 
 
 shopper = build_shopper()
@@ -472,8 +408,12 @@ async def prepare_stock_chat(
         return None
     stock.remember_cards(cards)
     state = SearchState.model_validate(chat.metadata)
-    await save_chat(chat, {**chat.metadata, **journey_metadata(stock, state),
-                           "asked_measurement": None, "asked_chest": False})
+    # 일반 표의 유효한 행은 stock으로 옮기고, 모르는 필드만 원래 위치에 남긴다.
+    metadata = {k: v for k, v in chat.metadata.items() if k != "table"}
+    metadata.update(journey_metadata(stock, state, stored=chat.metadata))
+    await save_chat(chat, {
+        **metadata, "asked_measurement": None, "asked_chest": False,
+    })
     return chat.session_id
 
 
@@ -505,13 +445,56 @@ def _read_table(
         )
 
 
+@dataclass(frozen=True)
+class _ShoppingSession:
+    context: TurnContext
+    previous: SearchState
+    known: ChangesRead
+    journey: ShoppingTable
+    table: list[ShoppingRow]
+    cards: list[StockAlternative]
+    current_results: dict[str, RecommendationResultView]
+
+
+@dataclass(frozen=True)
+class _ReplyContext:
+    journey: ShoppingTable
+    cards: list[StockAlternative]
+    prior_question: PendingStockQuestion | None
+
+
 async def run_shopping_turn(
     user_id: UUID, payload: ShoppingTurnRequest, *, model: Model | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> ShoppingTurnResponse:
     started = monotonic()
-    chat = await load_chat(user_id, payload.pet_id, payload.session_id)
-    asked_measurement = previous_measurement(chat.metadata)
+    open_chat = partial(load_chat, user_id, payload.pet_id, payload.session_id)
+    if payload.selection or payload.replacement_confirmation:
+        chat = await open_chat()
+        session = await _restore_shopping(chat, user_id, payload)
+        return await _run_direct_action(chat, session, payload)
+
+    response, revision = await run_agent_turn(
+        open_chat, shopper,
+        partial(_prepare_shopping, user_id=user_id, payload=payload, started=started,
+                model=model, on_progress=on_progress),
+        _decide_shopping,
+        limits=TurnLimits(MAX_TURN_REQUESTS, MAX_TURN_TOOLS, TURN_TIMEOUT_SECONDS),
+    )
+    if response.replacement and not response.replacement.approved:
+        response.replacement.offer_revision = revision
+
+    elapsed = monotonic() - started
+    logger.info(
+        "pet_agent_turn status=%s elapsed_ms=%.0f within_target=%s",
+        response.status, elapsed * 1000, elapsed <= RESPONSE_TARGET_SECONDS,
+    )
+    return response
+
+
+async def _restore_shopping(
+    chat: Chat, user_id: UUID, payload: ShoppingTurnRequest,
+) -> _ShoppingSession:
     previous = SearchState.model_validate(chat.metadata)
     journey = _load_journey(chat.metadata)
     stock = journey if isinstance(journey, StockSearch) else None
@@ -534,131 +517,137 @@ async def run_shopping_turn(
         None if stock else current_results,
     )
 
+    return _ShoppingSession(context, previous, known, journey, table, cards, current_results)
+
+
+async def _run_direct_action(
+    chat: Chat, session: _ShoppingSession, payload: ShoppingTurnRequest,
+) -> ShoppingTurnResponse:
+    context, previous, journey = session.context, session.previous, session.journey
+    stock = journey if isinstance(journey, StockSearch) else None
+    table, cards = session.table, session.cards
     if confirmation := payload.replacement_confirmation:
         draft = confirm_replacement(
             context.pet_id, stock, confirmation, chat.conversation.revision, table, cards,
         )
-        await store_turn(chat, payload.message, draft.reply, {
-            **chat.metadata, "asked_chest": False, "asked_measurement": None,
-            **journey_metadata(stock, previous),
-        })
-        offer = _replacement_view(stock, cards, chat.conversation.revision)
-        return ShoppingTurnResponse(
-            measurements=SessionMeasurements.model_validate(pet), table=table,
-            status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
-            reply=draft.reply, replacement=offer, replacement_unavailable=offer is None,
-            active_conditions=condition_labels(previous.scope, categories),
-        )
+        reply = draft.reply
+    elif payload.selection:
+        reply = _apply_table_selection(journey, table, cards, payload.selection)
+    else:
+        raise ValueError("직접 선택 또는 교체 확인이 필요합니다.")
 
-    if selection := payload.selection:
-        reply = _apply_table_selection(journey, table, cards, selection)
-        await store_turn(chat, payload.message, reply, {
-            **chat.metadata,
-            "asked_chest": False, "asked_measurement": None,
-            **journey_metadata(journey, previous),
-        })
-        offer = _replacement_view(stock, cards, chat.conversation.revision) if stock else None
-        return ShoppingTurnResponse(
-            measurements=SessionMeasurements.model_validate(pet),
-            status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
-            reply=reply, table=table, replacement=offer,
-            replacement_unavailable=bool(stock and stock.opened and offer is None),
-            active_conditions=condition_labels(previous.scope, categories),
-        )
+    await store_turn(chat, payload.message, reply, {
+        **chat.metadata, "asked_chest": False, "asked_measurement": None,
+        **journey_metadata(journey, previous, stored=chat.metadata),
+    })
+    offer = _replacement_view(stock, cards, chat.conversation.revision) if stock else None
+    return ShoppingTurnResponse(
+        measurements=SessionMeasurements.model_validate(context.session_pet),
+        status="clarification", pet_id=context.pet_id, session_id=chat.session_id,
+        reply=reply, table=table, replacement=offer,
+        replacement_unavailable=bool(stock and (confirmation or stock.opened) and offer is None),
+        active_conditions=condition_labels(previous.scope, context.categories),
+    )
 
-    turn = ShoppingTurn(
-        context, previous,
+
+async def _prepare_shopping(
+    chat: Chat, *, user_id: UUID, payload: ShoppingTurnRequest, started: float,
+    model: Model | None, on_progress: ProgressCallback | None,
+) -> PreparedTurn[ShoppingConversation, _ReplyContext]:
+    session = await _restore_shopping(chat, user_id, payload)
+    journey, table = session.journey, session.table
+    stock = journey if isinstance(journey, StockSearch) else None
+    turn = ShoppingConversation(
+        session.context, session.previous,
         retry_deadline=started + TURN_TIMEOUT_SECONDS - FINALIZATION_RESERVE_SECONDS,
         stock=stock, session_id=chat.session_id,
         saved_scopes={row.key: journey.searches[row.key] for row in table
                       if row.key in journey.searches},
         saved_categories={row.key: {card.category for card in row.cards} for row in table
                           if row.key in journey.searches},
-        table_results=current_results,
-        asked_measurement=asked_measurement,
+        table_results=session.current_results,
+        asked_measurement=previous_measurement(chat.metadata),
         on_progress=on_progress,
         publish_table=(lambda current: publish_table_preview(current, journey, table))
         if on_progress and not stock else None,
         preview=payload.preview,
-        known_changes=known.changes,
+        known_changes=session.known.changes,
     )
     turn.search.saved_key = journey.active_key
     prior_question = stock.current_question() if stock else None
-    output, conversation = await _run_shopper(chat, turn, table, cards, model)
-    answer = await _apply_shopping_answer(turn, output, journey)
-    if turn.guidance and not output.safety and not turn.recovering_answer:
-        answer.reply = f"{turn.guidance}\n{answer.reply}"
-    response = await _build_turn_response(
-        chat, turn, journey, answer, model_cards=cards,
-        prior_question=prior_question,
-        output=output,
-    )
-    response.panel_target = _panel_target(
-        response.table, output, answer.searched_key, turn.detail_ids,
-    )
-    await _save_shopping_turn(chat, turn, journey, answer, conversation)
-    if response.replacement and not response.replacement.approved:
-        saved = conversation if conversation is not None else chat.conversation
-        response.replacement.offer_revision = saved.revision
-
-    elapsed = monotonic() - started
-    logger.info(
-        "pet_agent_turn status=%s elapsed_ms=%.0f within_target=%s",
-        response.status, elapsed * 1000, elapsed <= RESPONSE_TARGET_SECONDS,
-    )
-    return response
+    prompt = await _shopping_prompt(turn, table, session.cards)
+    if model is None:
+        model, _ = resolve_model()
+    return PreparedTurn(prompt, turn, _ReplyContext(journey, session.cards, prior_question), model)
 
 
-async def _run_shopper(
-    chat: Chat, turn: ShoppingTurn,
-    table: list[ShoppingRow], cards: list[StockAlternative], model: Model | None,
-) -> tuple[ShoppingAnswer, Conversation | None]:
+async def _shopping_prompt(
+    turn: ShoppingConversation, table: list[ShoppingRow], cards: list[StockAlternative],
+) -> str:
     experiences = await to_thread(_read_table_experiences, turn.context, table) if table else {}
     prepare_table_picks(turn, {
         row.key: {c.product_id for c in visible_table_cards(row)} for row in table
     })
-    prompt = _turn_prompt(
-        turn.previous, turn.context.message, turn.stock, table, turn.known_changes,
+    return _turn_prompt(
+        turn.previous, turn.context.message, turn.stock, table, turn.change.known_changes,
         asked_measurement=turn.asked_measurement, stock_cards=cards,
         preview=turn.preview, saved_scopes=turn.saved_scopes, categories=turn.context.categories,
         experiences=experiences,
         table_picks={key: set(cards) for key, cards in turn.table_picks.items()},
         reuse_questions={key for key, result in turn.table_results.items()
-                         if result._purchase_history.get("ask_reuse")},
+                         if should_ask_reuse(result._purchase_history)},
     )
 
-    if model is None:
-        model, _ = resolve_model()
-    usage = chat.conversation.usage
-    try:
-        run = await run_agent_guarded(
-            shopper, prompt, deps=turn, conversation=chat.conversation,
-            model=model, purpose="pet_agent_turn", timeout_seconds=TURN_TIMEOUT_SECONDS,
-            usage_limits=UsageLimits(
-                request_limit=usage.requests + MAX_TURN_REQUESTS,
-                tool_calls_limit=usage.tool_calls + MAX_TURN_TOOLS,
-            ),
-        )
-    except AiCallError as error:
-        # 접속 오류나 시간 초과는 다시 시도하도록 그대로 알린다.
-        answer = _recover_answer(turn) if error.code == "validation_error" else None
-        if answer is None:
-            raise
-        return answer, None
-    return run.output, run.conversation
+
+async def _decide_shopping(
+    chat: Chat, prepared: PreparedTurn[ShoppingConversation, _ReplyContext],
+    outcome: AiRunResult[ShoppingAnswer] | AiCallError,
+) -> TurnDecision[ShoppingTurnResponse]:
+    turn, state = prepared.deps, prepared.state
+    journey = state.journey
+    if isinstance(outcome, AiCallError):
+        output = _recover_answer(turn) if outcome.code == "validation_error" else None
+        if output is None:
+            raise outcome
+        conversation = None
+    else:
+        output, conversation = outcome.output, outcome.conversation
+
+    answer = await _apply_shopping_answer(turn, output, journey)
+    if turn.guidance and not output.safety and not turn.recovering_answer:
+        answer.reply = f"{turn.guidance}\n{answer.reply}"
+    response = await _build_turn_response(
+        chat, turn, journey, answer, model_cards=state.cards,
+        prior_question=state.prior_question,
+        output=output,
+    )
+    response.panel_target = _panel_target(
+        response.table, output, answer.searched_key, turn.detail_ids,
+    )
+
+    confirm_final_reply(conversation, answer.reply)
+    context = turn.context
+    changes = turn.change.changes
+    record = partial(
+        to_thread, _record_changes, context.user_id, context.pet_id, chat.session_id, changes,
+    ) if changes else None
+    return TurnDecision(
+        context.message, answer.reply, turn_metadata(turn, journey, answer, previous=chat.metadata),
+        conversation, response, record,
+    )
 
 
 async def _resolve_turn_answer(
-    turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
+    turn: ShoppingConversation, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
-    if turn.measurement_question and not output.safety:
+    if (question := turn.change.measurement_question) and not output.safety:
         turn.search.state = turn.previous
-        return turn.measurement_question
+        return TurnDraft(question.reply, asked_measurement=question.asked_measurement)
     stock_output = stock_response_for_turn(turn, output)
     if turn.stock and stock_output:
         answer = await to_thread(
             _stock_reply, turn.context, turn.stock, stock_output,
-            new_allergies=[c.name for c in turn.changes if c.name],
+            new_allergies=list(turn.added_allergies),
         )
         if answer:
             if answer.result is not None:
@@ -672,7 +661,7 @@ async def _resolve_turn_answer(
 
 
 async def _apply_shopping_answer(
-    turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
+    turn: ShoppingConversation, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
     previous = turn.previous
     if output.action == "ask" and not turn.answer and output.conditions:
@@ -690,7 +679,7 @@ async def _apply_shopping_answer(
     finalize_search_conditions(turn)
     if not output.safety and (turn.allergy_correction or (
         not turn.stock and answer.result and any(
-            change.kind in ("allergy", "no_allergy") for change in turn.changes
+            kind in ("allergy", "no_allergy") for kind in turn.applied_change_kinds
         )
     )):
         _describe_allergy_result(turn, answer, turn.allergy_correction)
@@ -720,30 +709,6 @@ async def _build_turn_response(
     return present_turn(chat.session_id, turn, answer, table, replacement, unavailable)
 
 
-async def _save_shopping_turn(
-    chat: Chat, turn: ShoppingTurn, journey: ShoppingTable,
-    answer: TurnDraft, conversation: Conversation | None,
-) -> None:
-    context = turn.context
-    metadata = turn_metadata(turn, journey, answer)
-
-    async def persist_turn() -> None:
-        await store_turn(chat, context.message, answer.reply, metadata, conversation=conversation)
-        # 대화 충돌로 버린 턴은 변화도 기록하지 않는다.
-        if turn.changes:
-            await to_thread(
-                _record_changes, context.user_id, context.pet_id, chat.session_id, turn.changes,
-            )
-
-    # SSE 연결이 닫혀도 이미 시작한 대화 저장과 변화 기록 사이에서 중단하지 않는다.
-    saving = create_task(persist_turn())
-    try:
-        await shield(saving)
-    except CancelledError:
-        await saving
-        raise
-
-
 async def read_chat_session(user_id: UUID, pet_id: UUID, session_id: UUID) -> ChatSessionView:
     chat = await load_chat(user_id, pet_id, session_id)
     journey = _load_journey(chat.metadata)
@@ -766,7 +731,8 @@ async def save_selections(
     state = SearchState.model_validate(chat.metadata)
     view, _ = await _restore_session_table(chat, user_id, pet_id, journey, state)
     # 현재 추천 가능한 선택만 남긴 뒤 대화 메시지 없이 저장한다.
-    await save_chat(chat, {**chat.metadata, **journey_metadata(journey, state)})
+    metadata = journey_metadata(journey, state, stored=chat.metadata)
+    await save_chat(chat, {**chat.metadata, **metadata})
     if view.replacement and view.replacement.offer_revision:
         view.replacement.offer_revision = chat.conversation.revision
     return view

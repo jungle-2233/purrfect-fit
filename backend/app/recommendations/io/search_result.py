@@ -4,7 +4,7 @@ from uuid import UUID
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.recommendations.io.product_evidence import _product_facts
-from app.recommendations.policies.purchases import hold_recommendation
+from app.recommendations.policies.purchases import hold_recommendation, should_ask_reuse
 from app.recommendations.policies.recommendation_selection.candidates import (
     MAX_VISIBLE_EXCLUSIONS,
     recommendation_candidates,
@@ -70,7 +70,7 @@ def publish_table_preview(
     if not turn.on_progress or not turn.session_id or turn.stock:
         return
 
-    if turn.changes or turn.allergy_correction:
+    if turn.applied_change_kinds or turn.allergy_correction:
         if turn.has_table_preview:
             _send_table_preview(turn, [])
         return
@@ -143,7 +143,7 @@ def publish_search(
 
     def facts(item):
         data = _product_facts(item)
-        if result._purchase_history.get("ask_reuse"):
+        if should_ask_reuse(result._purchase_history):
             data["previously_ordered"] = item.purchase.is_purchased
         if evidence := answer.evidence.get(item.product_id):
             data.update(evidence)

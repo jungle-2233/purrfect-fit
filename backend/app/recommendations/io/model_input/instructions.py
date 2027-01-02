@@ -6,7 +6,6 @@ from collections.abc import Iterator
 from uuid import UUID
 
 from app.pet_changes.schemas import ChangeRead, Measurement
-from app.pets.schemas import PetRead
 from app.recommendations.basket import WearEvidence
 from app.recommendations.policies.recommendation_selection.candidates import (
     MAX_VISIBLE_RECOMMENDATIONS,
@@ -19,7 +18,6 @@ from app.recommendations.policies.search_conditions.scope import (
 from app.recommendations.policies.stock_replacement.candidates import (
     StockAlternative,
     StockSearch,
-    age_months,
 )
 from app.recommendations.schemas import ShoppingProduct, ShoppingRow, WornPreview
 from app.recommendations.turn_state import (
@@ -107,27 +105,6 @@ CARD_GUIDANCE = """[상품 목록과 대화]
 ‘확인 필요’는 본문에서 안내하고 ‘제외’로 표시되는 passed에는 넣지 않는다.
 채팅은 일반 텍스트다. 마크다운 없이 쓴다.
 """
-
-
-def profile_state(pet: PetRead, remeasure: tuple[Measurement, ...]) -> dict:
-    """판정에 쓰는 현재값만 공개한다. 변화 이력과 이전 치수는 현재값에 섞지 않는다."""
-    return {
-        "name": pet.name,
-        "breed": pet.breed,
-        "age_months": age_months(pet),
-        "is_birth_date_estimated": pet.is_birth_date_estimated,
-        "weight_kg": pet.weight_kg,
-        "neck_cm": pet.neck_cm,
-        "chest_cm": pet.chest_cm,
-        "back_cm": pet.back_cm,
-        "remeasure": list(remeasure),
-        "preferences": {
-            "like": sorted(pet.preferences.like),
-            "dislike": sorted(pet.preferences.dislike),
-        },
-        "allergy_status": pet.allergy_status,
-        "allergies": sorted(item.name for item in pet.allergies),
-    }
 
 
 def stock_prompt(stock: StockSearch, cards: list[StockAlternative] | None) -> dict:
