@@ -27,7 +27,7 @@ import { FindIntro } from "./FindIntro";
 import { FoundProducts } from "./FoundProducts";
 import { FriendCard } from "./FriendCard";
 import { PhotoUpload } from "./PhotoUpload";
-import { cardStyle, mainButton, softButton } from "./styles";
+import { cardStyle, mainButton, softButton, TALK_WIDTH } from "./styles";
 import { TodayBubble } from "./TodayBubble";
 import { UploadCard } from "./UploadCard";
 import { UrgentNotice } from "./UrgentNotice";
@@ -37,6 +37,8 @@ const FRIEND_COUNT = 3;
 const CARD_PLACES = ["xl:mt-[110px] xl:w-[215px] xl:-rotate-3", "xl:mt-5 xl:w-[180px] xl:rotate-2", "xl:mt-9 xl:w-[180px] xl:-rotate-2"];
 /** 상담 중인 입력칸. 질문하면 그쪽으로 내려간다. */
 const ASK_ID = "consult-ask";
+/** 상담 중에는 입력칸이 위에 붙는다. 넓고 높은 화면에서는 주제까지 함께 붙어서, 주제가 입력칸 아래로 잘려 들어가지 않는다. */
+const STUCK_ASK = "contents [@media(min-width:64rem)_and_(min-height:800px)]:sticky [@media(min-width:64rem)_and_(min-height:800px)]:top-0 [@media(min-width:64rem)_and_(min-height:800px)]:z-30 [@media(min-width:64rem)_and_(min-height:800px)]:flex [@media(min-width:64rem)_and_(min-height:800px)]:flex-col [@media(min-width:64rem)_and_(min-height:800px)]:gap-5 [@media(min-width:64rem)_and_(min-height:800px)]:bg-personalized [@media(min-width:64rem)_and_(min-height:800px)]:pb-3";
 /** 찾는 말이 위험할 때의 병원 안내 */
 const URGENT_ID = "find-urgent";
 /** 홈은 강아지 양옆에 사진을 펼치고, 찾을 때는 양옆에 글이 들어간다. 상담은 홈과 같은 자리를 쓴다. */
@@ -82,6 +84,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   const lines = isNew ? consult.turns.map(({ text }) => text) : [];
   const isStarting = isNew && lines.length === 0;
   const isTalking = lines.length > 0 || opened !== undefined;
+  const isPinned = isTalking && opened?.status !== "done"; // 끝난 상담은 안내와 버튼까지 있어서, 함께 붙이면 대화를 가린다
   const inputRef = useRef<HTMLInputElement>(null);
   const example = consultTopics.find(({ topic }) => topic === consult.topic)?.example;
   // 답이 길면 물은 말이 화면 아래에 남아서, 답이 온 뒤에도 한 번 더 내려간다
@@ -179,11 +182,17 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
         {isConsulting && !isTalking && <div className={`flex min-w-0 flex-col gap-3.5 xl:ml-auto xl:w-[300px] ${isStarting ? "xl:col-start-3 xl:row-start-2 xl:row-end-6" : ""}`}><HurryCard key={consultId} hospitals={hospitals} /></div>}
       </div>
       {isConsulting && (
-        <div id={ASK_ID} className={`scroll-mt-4 ${isTalking ? "sticky top-0 z-30 bg-personalized pb-2" : ""} ${isStarting ? "xl:col-span-full xl:row-start-3 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
-          {isTalking && <div className="mx-auto w-full max-w-[760px]"><BackButton label="상담 처음으로" onClick={() => openConsult()} /></div>}
-          <AskBar key="consult" inputRef={inputRef} label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
-            note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
-            maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
+        <div className={isPinned ? STUCK_ASK : "contents"}>
+          <div id={ASK_ID} className={`scroll-mt-4 ${isTalking ? "sticky top-0 z-30 bg-personalized pb-2" : ""} ${isPinned ? "[@media(min-width:64rem)_and_(min-height:800px)]:static [@media(min-width:64rem)_and_(min-height:800px)]:pb-0" : ""} ${isStarting ? "xl:col-span-full xl:row-start-3 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
+            {isTalking && <div className={`mx-auto w-full ${TALK_WIDTH}`}><BackButton label="상담 처음으로" onClick={() => openConsult()} /></div>}
+            <AskBar key="consult" isWide={isTalking} inputRef={inputRef} label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
+              note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
+              maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
+          </div>
+          <div className={`flex flex-col ${isStarting ? "xl:col-span-full xl:row-start-4 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
+            <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
+              isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
+          </div>
         </div>
       )}
       {!isConsulting && (
@@ -204,10 +213,6 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
       )}
       {isConsulting && (
         <>
-          <div className={`flex flex-col ${isStarting ? "xl:col-span-full xl:row-start-4 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
-            <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
-              isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
-          </div>
           {lines.length > 0 ? <ConsultTalk consult={consult} sent={consults.items ?? []} newsRef={titleRef} hospitals={hospitals} />
             : opened ? <SentTalk consult={opened} newsRef={titleRef} onAskEveryone={async () => consults.setItems(await askEveryVet(opened.consultId))} hospitals={hospitals} />
             : !isNew && !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}

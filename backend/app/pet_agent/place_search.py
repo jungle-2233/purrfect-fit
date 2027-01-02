@@ -16,6 +16,9 @@ from app.reservations.agent.tools import _search
 
 from .shopping import ShoppingConversation
 
+CANDIDATE_LABELS = {"recommended": "추천", "needs_confirmation": "확인 필요", "unavailable": "불가"}
+CANDIDATE_ORDER = {status: index for index, status in enumerate(CANDIDATE_LABELS)}
+
 
 def shopping_place_search() -> Capability[ShoppingConversation]:
     capability = Capability(
@@ -70,7 +73,9 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
 
 def select_place_results(rows: list[dict]) -> list[dict]:
     by_place = {}
-    for row in sorted(rows, key=lambda row: (bool(row["reason"]), row["distanceMeters"])):
+    for row in sorted(
+        rows, key=lambda row: (CANDIDATE_ORDER[row["recommendationStatus"]], row["distanceMeters"])
+    ):
         by_place.setdefault(row["placeId"], row)
         if len(by_place) == 3:
             break
@@ -83,8 +88,11 @@ def render_place_results(results: dict[str, list[dict]]) -> str:
         section = ["미용 업체" if service_type == "grooming" else "호텔 업체"]
         if not rows:
             section.append("공유한 위치 주변에서 확인한 업체가 없어요.")
+        elif not any(row["recommendationStatus"] == "recommended" for row in rows):
+            section.append("요청 조건을 충족한 업체를 확인하지 못했어요.")
         for row in rows:
-            title = [row["placeName"]]
+            status = row["recommendationStatus"]
+            title = [CANDIDATE_LABELS[status], row["placeName"]]
             if row["serviceName"]:
                 title.append(row["serviceName"])
             title.append(f"{row['distanceMeters']}m")
@@ -101,5 +109,8 @@ def render_place_results(results: dict[str, list[dict]]) -> str:
                 section.append(f"{row['quoteLabel']} · {quote['estimatedPrice']:,}원")
             if row["reason"]:
                 section.append(row["reason"])
+            if status != "unavailable" and (row["serviceId"] or row["trialAvailable"]):
+                service_query = "?service=hotel" if service_type == "hotel" else ""
+                section.append(f"[견적 확인](/nearby/{row['placeId']}/quote{service_query})")
         sections.append("\n".join(section))
     return "\n\n".join(sections)

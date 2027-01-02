@@ -183,7 +183,9 @@ def test_sync_places_rolls_back_publication(db, feed, monkeypatch):
     assert alerts == ["인허가 상태 반영 실패"]
 
 
-@pytest.mark.parametrize("evidence", ["address", "phone", "name_only", "other_kind"])
+@pytest.mark.parametrize(
+    "evidence", ["address", "phone", "linked_pending", "name_only", "other_kind"]
+)
 def test_sync_defers_closure_only_with_same_kind_reissue(db, feed, evidence):
     old = record("old", phone="0212345678")
     feed(old, *(record(str(n)) for n in range(24)), sync=True)
@@ -216,15 +218,23 @@ def test_sync_defers_closure_only_with_same_kind_reissue(db, feed, evidence):
         "reissue",
         "grooming" if same_kind else "hospital",
         name=old["name"],
-        address=old["address"] if evidence in ("address", "other_kind") else "다른 주소",
+        address=old["address"]
+        if evidence in ("address", "linked_pending", "other_kind")
+        else "다른 주소",
         phone=old["phone"] if evidence == "phone" else None,
     )
+    if evidence == "linked_pending":
+        feed(replacement, sync=True)
+        pending = links(db)["reissue"]
+        assert pending.match_status == "pending"
+        pending.place_id = place.id
+        db.commit()
     old.update(status="closed", payloadHash="closed")
     assert feed(replacement, sync=True) == "pending_review"
     assert links(db)["reissue"].match_reason == "new-place:duplicate"
     counts = scheduler.latest_snapshot(db).counts["placeSync"]
     notices = select(Notification).where(Notification.user_id == user.id)
-    if evidence in ("address", "phone"):
+    if evidence in ("address", "phone", "linked_pending"):
         assert counts == {"published": 0, "license_updates": 0, "notified": 0, "reissue_review": 1}
         assert links(db)["old"].status == "active"
         assert booking_service(db, place, service.id)

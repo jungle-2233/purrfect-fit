@@ -1,6 +1,7 @@
 """Apply verified license status changes to public trial reservations."""
 
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -20,6 +21,10 @@ CLOSED = {"closed", "suspended"}
 LICENSE_TYPES = {"grooming": "grooming", "hotel": "boarding", "hospital": "hospital"}
 
 
+def license_is_closed(statuses: Sequence[str]) -> bool:
+    return bool(statuses) and set(statuses) <= CLOSED
+
+
 def ensure_license_available(db: Session, place: Place, service_type: str) -> None:
     if place.is_demo or place.store_id is not None or service_type not in LICENSE_TYPES:
         return
@@ -31,7 +36,7 @@ def ensure_license_available(db: Session, place: Place, service_type: str) -> No
             PlaceLicense.license_type == LICENSE_TYPES[service_type],
         )
     ).all()
-    if statuses and set(statuses) <= CLOSED:
+    if license_is_closed(statuses):
         raise HTTPException(409, "해당 업종의 휴업 또는 폐업으로 예약할 수 없어요.")
 
 
@@ -66,27 +71,31 @@ def status_stop_reason(report, links, records, new_count):
 def _possibly_reissued(db: Session, report, records, places, licenses):
     """Find same-kind operating licenses with enough evidence to defer closure."""
     pending = {
-        (source, kind, number)
-        for source, kind, number in db.execute(
+        (source, kind, number): place_id
+        for source, kind, number, place_id in db.execute(
             select(
-                PlaceLicense.source, PlaceLicense.license_type, PlaceLicense.management_no
+                PlaceLicense.source,
+                PlaceLicense.license_type,
+                PlaceLicense.management_no,
+                PlaceLicense.place_id,
             ).where(
                 PlaceLicense.source == "mois",
-                PlaceLicense.place_id.is_(None),
                 PlaceLicense.match_status == "pending",
             )
         )
     }
     # A collection-only run can see the replacement before registration has saved a pending row.
-    pending.update(
-        license_key(row)
-        for row in report["licenses"]
-        if row["delta"] == "added" and row["matchStatus"] is None
-    )
+    for row in report["licenses"]:
+        if row["delta"] == "added" and row["matchStatus"] is None:
+            pending.setdefault(license_key(row), None)
     evidence = set()
-    for identity in pending:
+    linked = set()
+    for identity, place_id in pending.items():
         row = records.get(identity)
         if row is None or row["status"] != "active":
+            continue
+        if place_id is not None:
+            linked.add((place_id, identity[1]))
             continue
         info = signals(row)
         if info["name"]:
@@ -108,7 +117,10 @@ def _possibly_reissued(db: Session, report, records, places, licenses):
     by_id = {place.id: place for place in places}
     review = set()
     for (place_id, kind), statuses in groups.items():
-        if not set(statuses) <= CLOSED:
+        if not license_is_closed(statuses):
+            continue
+        if (place_id, kind) in linked:
+            review.add((place_id, kind))
             continue
         place = by_id[place_id]
         info = signals({"name": place.name, "address": place.address, "phone": place.phone})
@@ -177,7 +189,7 @@ def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
         (place_id, service_type)
         for (place_id, license_type), statuses in groups.items()
         for service_type, expected in LICENSE_TYPES.items()
-        if license_type == expected and set(statuses) <= CLOSED
+        if license_type == expected and license_is_closed(statuses)
     ]
     now = datetime.now(UTC)
     if closed_services:
