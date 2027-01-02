@@ -225,6 +225,9 @@ def test_is_urgent(question, expected):
         "타이레놀을 먹었어요",
         "양파 먹고 토해요",
         "피가나요",
+        "숨 고르게 못 쉬어요",
+        "혀를 내밀고 있는데 보라색이에요",
+        "검은 변",
     ],
 )
 def test_finds_danger_words(question):
@@ -244,6 +247,9 @@ def test_finds_danger_words(question):
         "사료가 다 떨어졌어요",
         "양말 신은 사진",
         "배변패드에 오줌을 싸요",
+        "산책하다 숨 고르는 사진",
+        "혀 내민 사진 보라색 옷",
+        "몸이 차가운 날 산책",
     ],
 )
 def test_ordinary_words_are_not_urgent(question):
