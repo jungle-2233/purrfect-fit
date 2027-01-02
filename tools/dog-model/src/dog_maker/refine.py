@@ -105,6 +105,7 @@ def legs(job, C, big):
     return float(np.percentile(out, 25)) if out else None
 
 
+MANED = ("pomeranian", "fluffy pomeranian", "japanese spitz", "american eskimo dog", "samoyed")
 SEC = ((0, 25), (25, 50), (50, 75), (75, 100), (100, 120), (120, 140))
 
 
@@ -167,6 +168,180 @@ def ears_apart(t, hang):
     return best
 
 
+def hang(V, end):
+    """처진 귀의 끝을 사진에서 잰 높이(head_shape.ear_end)에 맞춘다. 털이 긴 귀는 털을, 짧은 귀는 살을 늘이거나 줄인다.
+    품종의 보통 길이로 두면 귀털을 기른 강아지도 깎은 강아지도 모두 같은 귀가 된다"""
+    low, sure = end
+    F, L = V["face"], V["coat"]["L"]
+    long, hair = F.get("el", V["ear"]["len"]), float(np.mean(L[7]))
+    # 귀 살의 끝에서 털 길이의 0.6배만큼 더 내려와 보인다
+    made = F.get("eh", V["ear"]["z"]) - long + 0.008 - 0.6 * hair
+    more = made - low  # 사진의 귀가 이만큼 더 길다
+    more = np.sign(more) * max(abs(more) - 0.006, 0) * (0.5 + 0.4 * sure)
+    if hair > 0.015:
+        grown = float(np.clip(hair + more / 0.6, 0.35 * hair, max(min(2.4 * hair, 0.095), hair)))
+        L[7] = (np.array(L[7], float) * grown / hair).tolist()
+        more -= 0.6 * (grown - hair)
+    F["el"] = float(np.clip(long + more, 0.75 * long, 1.35 * long))
+
+
+EAR_AT = -0.175  # ey가 0일 때 처진 귀 가운데의 자리(모형의 y, m)
+EARS_AHEAD = (
+    -0.007
+)  # 옆모습 사진이 없을 때 귀를 앞으로 옮기는 거리(m). 사진으로 잰 귀는 대개 이만큼 더 앞에 있다
+
+
+def set_ears(V, place):
+    """처진 귀를 옆모습 사진에서 잰 앞뒤 자리(head_shape.ear_place)로 옮긴다. 윤곽에는 귀의 앞뒤가 안 보여, 그대로 두면 뒤통수에 붙는다"""
+    F = V["face"]
+    move = EARS_AHEAD
+    if place:
+        at, half, sure = place
+        sure *= (
+            abs(half - F.get("ew", V["ear"]["wid"])) < 0.010
+        )  # 귀의 한 조각만 보였으면 안 믿는다
+        move += (0.7 * (at - EAR_AT - F.get("ey", 0.0)) - move) * sure
+    F["ey"] = F.get("ey", 0.0) + float(np.clip(move, -0.015, 0.005))
+
+
+def between_ears(V, seen):
+    """처진 귀가 볼 옆을 덮은 강아지의 얼굴 너비. 윤곽에는 귀의 바깥쪽만 보여서, 그대로 맞추면 머리뼈가 귀까지 넓어지고 귀는 그 뒤로 밀려
+    넓적한 인형 얼굴이 된다. 사진에서 두 귀 사이로 보이는 얼굴(head_shape.look)만큼 볼을 좁히고 귀를 볼 옆으로 당긴다"""
+    if seen is None or seen["ear"] is None or seen["apart"] < 0.05:
+        return
+    F, L, sure = V["face"], V["coat"]["L"], seen["apart"]
+    jaw = float(np.mean([seen["head"][i] * np.sin(np.radians(10 * i)) for i in (10, 11)]))
+    was = F["cw"]
+    F["cw"] += (min(was, float(np.clip(jaw / JAW, 0.84, 1.10))) - was) * sure
+    F["mw"] = min(F["mw"] * (was / F["cw"]) ** 0.6, max(F["mw"], 1.20))
+    for k in ("sw", "fw"):
+        F[k] += (min(F[k], 1.08) - F[k]) * sure
+    if V["coat"]["type"] in ("wavy", "long", "curly"):
+        F["ey"] = F.get("ey", 0.0) + (min(F.get("ey", 0.0), -0.022) - F.get("ey", 0.0)) * sure
+        F["eo"] = F.get("eo", V["ear"]["out"])
+        F["eo"] += (min(F["eo"], 0.0) - F["eo"]) * sure
+        F["ew"] = max(F.get("ew", V["ear"]["wid"]), 0.029 * sure)
+        # 귀 살이 짧고 털만 길면 귀가 볼에서 벌어진 지푸라기처럼 보인다
+        hair = float(np.mean(L[7]))
+        less = max(hair - FRINGE, 0) * sure
+        if less:
+            L[7] = (np.array(L[7], float) * (hair - less) / hair).tolist()
+            long = V["ear"]["len"]
+            F["el"] = float(
+                min(F.get("el", long) + 0.25 * less, max(1.45 * long, F.get("el", long)))
+            )
+
+
+# 주둥이의 폭과 두께의 끝값
+RETRIEVER = {"golden retriever": (0.95, 1.05), "labrador retriever": (1.06, 1.10)}
+
+
+def brow_over_muzzle(V, slim):
+    """리트리버의 이마는 눈 위로 둥글게 솟고, 눈 사이에서 한 번 꺾여 좁은 주둥이로 이어진다. 정면 사진의 윤곽에는 이 굴곡이 안 보여서,
+    맞추는 대로 두면 이마가 납작하고 주둥이가 얼굴만큼 넓어진다. slim: RETRIEVER의 값"""
+    F = V["face"]
+    F["mw"], F["md"] = min(F["mw"], slim[0]), min(F["md"], slim[1])
+    F["fz"] = max(F["fz"], F["ez"] + 0.0335 - 0.3735)  # 눈썹 위의 이마
+    F["sh"] = max(F["sh"], (F["ez"] + 0.0385 - 0.3380) / 0.0430)  # 정수리
+    # 이마가 눈 위에서 벽처럼 서지 않고 뒤로 누우며, 정수리는 혹이 아니라 넓고 완만하다
+    F["fy"], F["st"] = -0.0040, min(F["st"], -0.0035)
+    F["fw"], F["sw"] = max(F["fw"], 1.10), max(F["sw"], 1.0)
+
+
+def jaw_under_fluff(V):
+    """목털이 있는 강아지의 볼은 눈높이에서 턱으로 갈수록 좁아지고, 사진의 윤곽에 보이는 것은 그 뒤의 목털이다. 윤곽에 볼을 맞추면 턱이
+    둥근 주머니처럼 넓어진다. 얼굴이 납작한 강아지는 볼이 정말 넓다"""
+    F, c = V["face"], V["coat"]
+    neck = float(np.mean(c["L"][1]))
+    much = float(step(0.012, 0.019, np.float32(neck)) * step(-0.266, -0.274, np.float32(F["ny"])))
+    for k, most in (("cw", 0.84), ("sw", 1.02), ("fw", 1.02)):
+        F[k] += (min(F[k], most) - F[k]) * much
+
+
+PLUSH = 1.45  # 비숑의 몸털을 품종의 보통 길이보다 이만큼 더 세운다
+JAW = 0.058  # cw가 1일 때 두 귀 사이로 보이는 턱의 반너비(m)
+CHUBBY = {"chow chow"}  # 얼굴 살이 두툼하게 접히는 견종
+FRINGE = 0.024  # 볼 옆에 붙은 귀의 털 길이(m)
+
+
+def chubby(job, V):
+    """차우차우: 이마와 볼의 살이 두툼하게 접혀 작은 눈이 그 사이에 묻힌다. 얼굴의 살(Any.bones)과 주름(Any.crease)이 쓰는 정도 fat을 정한다"""
+    breeds = [(b, v) for b, v in job.read["breeds"] if not b.startswith("mixed")][:5]
+    w = np.exp(0.55 * (np.array([v for _, v in breeds]) - breeds[0][1]))
+    fat = float(w @ np.array([b in CHUBBY for b, _ in breeds]) / w.sum())
+    fat = float(step(0.15, 0.40, np.float32(fat)))
+    if fat < 0.05:
+        return
+    F, L = V["face"], V["coat"]["L"]
+    F["fat"] = fat
+    F["er"] *= 1 - 0.14 * fat
+    F["eo_"] = F["eo_"] + (min(F["eo_"], 0.62) - F["eo_"]) * fat
+    # 귀는 작고 두툼하고 끝이 둥글며 서로 멀다
+    F["el"] = F.get("el", V["ear"]["len"]) * (1 - 0.06 * fat)
+    F["eb"] = F.get("eb", V["ear"]["x"]) + 0.0030 * fat
+    F["eh"] = F.get("eh", V["ear"]["z"]) - 0.0030 * fat
+    V["ear"]["blunt"] = min(V["ear"].get("blunt", 0.56), 0.56 - 0.16 * fat)
+    F["mw"] = max(F["mw"], 1.50 + 0.45 * fat)
+    F["md"] = max(F["md"], 1.30 + 0.95 * fat)
+    F["ns"] = max(F["ns"], 0.80 + 0.25 * fat)
+    F["pad"] = max(
+        F.get("pad", 0.0), 0.0090 * fat
+    )  # 두툼한 윗입술이 입을 덮어 주둥이가 곰처럼 네모나다
+    F["mh"] = max(F.get("mh", 1.0), 1 + 0.25 * fat)
+    # 털을 짧게 깎았어도 목은 살이 접혀 머리만큼 굵다
+    for k in ("neck", "throat"):
+        if k in V["body"]:
+            V["body"][k] = [v * (1 + 0.10 * fat) for v in V["body"][k]]
+    for i, least in ((0, 0.032), (1, 0.048), (4, 0.012)):
+        now = float(np.mean(L[i]))
+        L[i] = (np.array(L[i], float) * (1 + fat * (max(least / now, 1) - 1))).tolist()
+
+
+NECK, THROAT = (0.0420, 0.0350), (0.0360, 0.0290)  # 보통 강아지의 목(shape.py)
+BULL_NECK = {"shiba inu", "akita"}  # 목살과 목털이 두꺼워 머리와 어깨가 한 기둥처럼 이어지는 견종
+
+
+def thick_neck(V):
+    """시바견과 아키타: 목이 머리만큼 굵다. 품종의 보통 목으로 두면 얼굴은 닮아도 목이 홀쭉한 여우로 보인다"""
+    Y, L = V["body"], V["coat"]["L"]
+    for k, usual in (("neck", NECK), ("throat", THROAT)):
+        Y[k] = [round(max(v, u * w), 4) for v, u, w in zip(Y.get(k, usual), usual, (1.22, 1.45))]
+    L[1] = (np.array(L[1], float) * 1.5).tolist()
+
+
+CHEEKS = [0.018, 0.029, 0.036, 0.040, 0.036]  # 정수리, 귀 옆, 볼, 턱 옆, 턱 밑의 털 두께(m)
+
+
+def hide_ears(V):
+    """시추, 말티즈처럼 머리털을 길러 둥글게 자른 강아지: 볼의 털이 옆으로 둥글게 부풀고, 귀는 그 털에 이어져 머리에 붙어 내려온다.
+    귀털만 밖으로 뻗게 두면 머리는 좁고 귀만 따로 벌어진 사냥개로 보인다"""
+    F, R = V["face"], V["ruff"]
+    V["fall"] = 0.026
+    if V["flare"]:
+        # 사진의 귀가 바깥으로 나온 만큼은 귀털이 아니라 귀의 자리와 볼이 넓은 것으로 본다
+        more = float(np.mean(np.maximum(np.array(V["flare"][:3]) - 0.008, 0)))
+        F["eb"] = F.get("eb", V["ear"]["x"]) + 0.9 * more
+        F["cw"] *= 1 + 12 * more
+        V["flare"] = [round(min(v, 0.008), 4) for v in V["flare"]]
+    if R:
+        R["prof"] = [max(a, b) for a, b in zip(R["prof"], CHEEKS)]
+        R["side"] = max(R["side"], CHEEKS[2])
+
+
+def chow_ruff(V):
+    """차우차우의 갈기: 볼과 목덜미의 털이 얼굴을 사자처럼 두른다"""
+    fat, R = V["face"].get("fat", 0.0), V["ruff"]
+    if R and fat:
+        least = [fat * v for v in (0.008, 0.015, 0.019, 0.026, 0.026)]
+        # 작은 귀가 머리털에 묻히지 않게 정수리는 낮게 두고, 갈기의 겉은 솜처럼 고르게 한다
+        R["prof"][0] += (min(R["prof"][0], 0.010) - R["prof"][0]) * fat
+        R["top"] = R["prof"][0]
+        R["plush"] = max(R["plush"], 0.8 * fat)
+        R["prof"] = [round(max(a, b), 4) for a, b in zip(R["prof"], least)]
+        R["side"], R["top"] = max(R["side"], least[2]), max(R["top"], least[0])
+        R["puff"] = max(R["puff"], 0.011 * fat)
+
+
 def refine(job, V, C):
     F = V["face"]
     c = V["coat"]
@@ -177,6 +352,16 @@ def refine(job, V, C):
     half = wide * GAP * F["ex"]  # 뜬 눈 너비의 절반(m) = 눈알이 보이는 폭 + 검은 눈꺼풀 0.9mm
     F["er"] = float(np.clip((half - 0.0009) / 0.955, 0.0036, 0.0098) / 0.80)
     F["eo_"] = float(np.clip((tall * half - 0.0009) / (half - 0.0009) * 1.02, 0.50, 0.98))
+    if c.get("round"):  # 털에 묻힌 눈은 사진에서 납작하게 재지지만, 뜬 눈은 동그랗다
+        F["eo_"] = max(F["eo_"], 0.85)
+    chubby(job, V)
+    if job.read["breeds"][0][0] in BULL_NECK:
+        thick_neck(V)
+    if (
+        job.read["breeds"][0][0] in MANED
+    ):  # 스피츠의 까만 눈은 둥글고 수평이다. 눈꼬리가 올라가면 화난 여우로 보인다
+        F["level"] = 1.0
+        F["eo_"] = max(F["eo_"], 0.84)
     # 코 크기: 두 눈 사이 거리에 견준 코 너비
     k = nose.size(job, C, F["ns"] * 0.0138 * 1.07 / F["ex"], flat=F["ny"] > FLAT_FACE)
     was = F["ns"]
@@ -190,10 +375,30 @@ def refine(job, V, C):
     if (c.get("round") or c["type"] == "curly") and V["ear"]["type"] == "drop":
         wide = np.clip(legs(job, C, V["body"]["head"]) or USUAL_LEG, 0.036, 0.100)
         c["legs"] = round(float((wide**0.8 * USUAL_LEG**0.2 - LEG_SKIN) / 2), 4)
-    # 3. 얼굴 둘레 털
+    # 3. 처진 귀의 길이와 앞뒤 자리
+    if V["ear"]["type"] == "drop" and (end := head_shape.ear_end(job, C)):
+        hang(V, end)
+    if V["ear"]["type"] == "drop" and c["type"] in ("smooth", "wire"):
+        set_ears(V, head_shape.ear_place(job, C))
+    if V["ear"]["type"] == "drop" and c.get("round") != 2:
+        between_ears(V, head_shape.look(job, C))
+    if slim := RETRIEVER.get(job.read["breeds"][0][0]):
+        brow_over_muzzle(V, slim)
+    if V["ear"]["type"] != "drop" and c["type"] == "smooth":
+        jaw_under_fluff(V)
+    # 4. 얼굴 둘레 털
     V["ruff"] = None
     c["ball"] = None
-    c["tight"] = job.read["curly"] > 0
+    # 비숑은 곱슬이어도 빗어 부풀린다. 아주 또렷하게 말렸을 때만 곱슬로 남긴다
+    c["tight"] = job.read["curly"] > (1.5 if job.read["breeds"][0][0] == "bichon frise" else 0)
+    if (
+        c.get("round") == 2 and not c["tight"]
+    ):  # 말리지 않고 부푼 털(비숑)은 몸에서도 솜처럼 일어선다
+        for i in (0, 1):
+            c["L"][i] = (np.array(c["L"][i], float) * min(PLUSH, max(0.051 / m(i), 1))).tolist()
+    if c.get("round") == 2 and c["tight"]:  # 말린 털은 편 길이보다 훨씬 얇게 보인다
+        for i in (0, 1, 3):
+            c["L"][i] = (np.array(c["L"][i], float) * 1.35).tolist()
     if c["type"] != "smooth" and C:
         o = outline(job, V, C)
         t = table(
@@ -228,8 +433,11 @@ def refine(job, V, C):
             )
             c["shape"] = c["ears"] = None
             if shape_ := head_shape.look(job, C):
-                c["shape"] = head_shape.cut(shape_, job.read.get("ball"), F["sw"])
+                c["shape"] = head_shape.cut(
+                    shape_, job.read.get("ball"), F["sw"], head_shape.chin(job, C)
+                )
                 c["ball"] = c["shape"]["ball"]
+                F["ey"] = c["shape"].get("back", F.get("ey", 0.0))
             elif c["ball"]:
                 apart, wide, *ears = ears_apart(t, hanging(job.read))
                 if apart > 0:
@@ -250,6 +458,10 @@ def refine(job, V, C):
                 side *= 1 - fringe
                 top += (min(top, 0.006) - top) * fringe
                 t[2:6] = np.where(fringe > 0.5, np.nan, t[2:6])
+            if V["ear"]["type"] == "drop" and c["type"] != "dense":
+                # 늘어진 귀털도 옆으로 부푼 볼 털처럼 재진다. 그만큼 볼 털을 세우면 귀가 묻히고 얼굴이 사자처럼 된다(시추, 아프간하운드)
+                side, top = min(side, 0.018), min(top, 0.012)
+                t[2:6] = np.where(t[2:6] > 0.022, np.nan, t[2:6])
             if V["ear"]["type"] == "prick" and c["type"] == "dense" and not c.get("round"):
                 # 털이 짧은 강아지(시바견)의 귀 사이 털은 5mm쯤이다. 훨씬 두꺼우면 엎드린 몸이 머리 뒤로 비친 것이라 볼도 못 믿는다
                 behind = float(
@@ -258,6 +470,11 @@ def refine(job, V, C):
                 top += (0.005 - top) * behind
                 side += (min(side, 0.35 * nk) - side) * behind
                 t[2:6] = np.where(behind > 0.5, np.nan, t[2:6])
+            if job.read["breeds"][0][0] in MANED:
+                # 갈기가 몸까지 이어지면 윤곽에 갈기가 따로 안 보여 얼굴 살만 얇게 재진다. 그대로 두면 목이 가는 여우처럼 된다
+                least = 1.1 * pri * float(step(0.040, 0.050, np.float32(nk)))
+                t[2:6] = np.where(t[2:6] < least, np.nan, t[2:6])
+                side = max(side, least)
             if V["ear"]["type"] == "semi":
                 # 옆으로 접힌 귀도 옆으로 부푼 털처럼 재진다. 갈기가 긴 콜리와 셸티 말고는 볼 털이 목털의 절반을 넘지 않는다
                 side = min(side, (0.45 + 0.35 * float(step(0.064, 0.074, np.float32(nk)))) * nk)
@@ -291,6 +508,7 @@ def refine(job, V, C):
                     4,
                 ),
             )
+            chow_ruff(V)
             # 선 귀 옆으로 길게 늘어진 머리털(요크셔테리어처럼): 양쪽이 비슷하게 부푼 만큼
         V["fall"] = None
         if (
@@ -357,7 +575,9 @@ def refine(job, V, C):
             if r:
                 t = np.array(r)[int(np.argmin([np.isnan(v).sum() for v in r]))]
                 V["flare"] = ear_fluff(t, bool(c.get("ball")))
-    # 3. 짧은 털은 큰 개일수록 몸에 견주어 짧다
+        if V["ear"]["type"] == "drop" and c.get("round") == 1:
+            hide_ears(V)
+    # 5. 짧은 털은 큰 개일수록 몸에 견주어 짧다
     else:
         s = float(np.clip((38 / V["cm"]["backCm"]) ** 0.6, 0.6, 1.12))
         c["L"] = [(np.array(l, float) * s).tolist() for l in c["L"]]

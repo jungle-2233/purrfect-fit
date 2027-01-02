@@ -33,7 +33,7 @@ KINDS = {
 }
 KIND = list(KINDS)
 DARK = np.array(
-    [0.034, 0.0165, 0.0102]
+    [0.021, 0.0102, 0.0063]
 )  # 사진에서 까맣게만 보이는 눈의 눈동자. 실제로는 짙은 갈색이다
 BLUE = np.array([0.20, 0.285, 0.40])
 AMBER = np.array([0.30, 0.165, 0.055])
@@ -175,10 +175,11 @@ def irises(job, breeds, side_of, light, pale):
     breeds: {품종: 비율}. side_of(사진, 자리): 3D의 어느 쪽 눈인지. light(사진): 사진 색에 곱할 값.
     pale(사진, 자리): 작게 찍혀 AI는 몰라도, 푸르스름하고 밝은 띠가 있는 눈인지"""
     seen = {-1: [], 1: []}
-    bright = []
+    bright, pairs = [], []
     for k, photo in job.read["photos"].items():
         if not photo.get("eye"):
             continue
+        n = {s: len(S) for s, S in seen.items()}
         at = np.array([e[:2] for e in photo["pt"]["eyes"]], float)
         gap = np.hypot(*(at[1] - at[0]))
         for a, q in zip(at, np.array(photo["eye"]["kinds"])):
@@ -196,6 +197,8 @@ def irises(job, breeds, side_of, light, pale):
             # 밝은 털만큼 밝게 찍힌 눈동자는 옅은 눈이다. 감겼거나 흐린 눈으로 읽혀도 이 밝기는 남는다
             clear = float(step(-0.75, -0.45, glow) * step(0.07, 0.13, np.median(l[FROM < 0.09])))
             seen[s].append((w, blue, warm, _color(P, True), _color(P, False, clear), clear))
+        if all(len(S) > n[s] for s, S in seen.items()):
+            pairs.append((n[-1], n[1]))
     # 절반이 넘는 사진에서 밝은 띠가 보이면, 흐리게 찍혀 띠가 안 보인 눈도 같은 눈으로 친다
     n = sum(b for _, _, b, _ in bright)
     most = n >= 2 and n >= 0.5 * len(bright)
@@ -206,6 +209,7 @@ def irises(job, breeds, side_of, light, pale):
     both = seen[-1] + seen[1]
     if not both:
         return {}, None
+    odd = [seen[1][b][1] - seen[-1][a][1] for a, b in pairs]  # 같은 사진에서 한쪽이 더 파란 정도
     mean = lambda S, i: float(np.average([v[i] for v in S], weights=[v[0] for v in S]))
     prior = blue_prior(breeds)
     fair = sum(v * breeds.get(n, 0) for n, v in LIGHT_EYED.items())
@@ -214,6 +218,11 @@ def irises(job, breeds, side_of, light, pale):
     # 옅은 눈은 그런 품종에서만 믿는다. 다른 품종에서는 눈을 덮은 밝은 털이다
     clear = mean(both, 5) * min(fair / 0.15, 1)
     split = None not in score.values() and min(score.values()) < -0.8 and max(score.values()) > 0.8
+    # 작게 찍힌 짝눈은 점수가 어중간하지만, 두 사진 이상에서 늘 같은 쪽만 파랗다
+    if not split and len(odd) > 1 and min(score.values()) < 0.5 < max(score.values()):
+        if min(odd) > 0.8 or max(odd) < -0.8:
+            split = True
+            score[min(score, key=score.get)] -= 1.0
     out = {}
     for s, S in seen.items():
         S = S if split else both

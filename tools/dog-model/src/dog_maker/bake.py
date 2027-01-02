@@ -8,10 +8,11 @@ from itertools import pairwise
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
-from . import coat, fast, on_gpu, rig
+from . import coat, fast, on_gpu, rig, shape
 from .binio import Bin
 from .memory import in_pieces
-from .shape import CORES, fold, halves, nearest, nrm, step
+from .shape import CORES, PARTS, fold, halves, length, nearest, nrm, step
+from .stand import stand
 from .stopping import check, with_reasons
 
 GROWN = 90_000  # 그늘을 계산할 때 심는 털 수
@@ -267,11 +268,33 @@ def _moves(p, is_cut):
     return halves(f, len(p)) if is_cut else f(slice(None))
 
 
+def _raised(root, pos, w):
+    """화면은 강아지를 치수에 맞춰 세우면서(stand.py) 털뿌리만 옮기고 털의 방향은 그대로 둔다. 그러면 목둘레가 줄어 비스듬해진
+    목 앞과 옆에서는 누운 짧은 털이 살 속에 묻혀 회색 살이 드러난다. 짧은 털을 그곳의 살과 같은 쪽으로 기울여 둔다.
+    긴 털과 머리의 털은 그대로 둔다. 털끝이 다른 부위까지 뻗어 있어, 옮기면 둥글게 깎은 머리와 갈기가 찌그러진다. w: 털마다의 부위 무게"""
+    B = shape.B
+    move = lambda p: stand(p, B.cm, B.ratios, B.RISE)
+    head = w[:, [PARTS.index(n) for n in ("skull", "muzzle", "ear")]].sum(1)
+    much = step(0.030, 0.016, length(pos[:, -1] - root)) * np.clip(1 - head, 0, 1)
+    some = np.flatnonzero(much > 0)
+    pos = pos.copy()
+
+    def lean(at):
+        i = some[at]
+        new = move(pos[i].reshape(-1, 3)).reshape(pos[i].shape) - move(root[i])[:, None]
+        old = pos[i] - root[i][:, None]
+        return (old + (new - old) * much[i][:, None, None],)
+
+    if len(some):
+        pos[some] = root[some][:, None] + halves(lean, len(some))[0]
+    return pos.astype(np.float32)
+
+
 def _put_fur(file, H, width):
     """털 배열들. 그늘(pts의 위쪽 비트)과 빛을 받는 방향(nor)은 _lit_fur가 채운다"""
     lo, size = np.array([-0.15, -0.01, -0.30]), np.array([0.30, 0.50, 0.66])
     root = _to_web(H["root"])
-    delta = _to_web(H["pos"]) - root[:, None]
+    delta = _to_web(_raised(H["root"], H["pos"], H["w"])) - root[:, None]
     # 짧은 털은 서로 안 덮여서 화면에서 어둡게 그려지는 뿌리가 점처럼 보인다. 뿌리 쪽을 살 밑으로 묻는다
     short = step(0.018, 0.011, np.linalg.norm(delta[:, -1], axis=1))
     sink = (
@@ -413,10 +436,29 @@ def _all_light(B, H, S, grid):
     return ao, sun, normal, _light_skin(B, S, H, shade, sleek, eye)
 
 
+def _coils(B, H, ao, sun, size=0.0075):
+    """길게 부풀린 곱슬머리(푸들). 털 한 올의 점이 아홉 개라 작은 곱슬로는 못 말아, 겉에서 사방으로 뻗은 부챗살로 보인다.
+    동글동글한 곱슬 사이의 그늘을 털마다의 점에 넣는다"""
+    w = H["w"][: len(ao)]
+    head = w[:, [PARTS.index(n) for n in ("skull", "ear")]].sum(1)
+    much = B.RINGS * step(0.022, 0.036, H["len"][: len(ao)]) * step(0.4, 0.7, head)
+    on = np.flatnonzero(much > 0.02)
+    if not B.PUFF or len(on) < 200:
+        return ao, sun
+    at = H["pos"][on]
+    gap = step(0.45, 0.05, np.abs(coat.noise(at.reshape(-1, 3), 11, size))).reshape(at.shape[:2])
+    much = much[on, None] * np.linspace(0.5, 1, POINTS, dtype=np.float32)
+    ao, sun = ao.copy(), sun.copy()
+    ao[on] *= 1 + much * (0.15 - 0.75 * gap)
+    sun[on] *= 1 - 0.5 * (much * gap)[:, POINTS // 2 :].mean(1)
+    return ao, sun
+
+
 def light(B, body, file, H):
     """plant의 답을 받아, 털과 살에 그늘과 햇빛을 넣은 새 Bin을 돌려준다"""
     keys = ("pos", "width", "root", "nor", "len", "w")
     ao, sun, normal, skin = _all_light(B, {k: H[k] for k in keys}, body["Skin"], body["Grid"])
+    ao, sun = _coils(B, H, ao, sun)
     lit = _lit_fur(file.arr("pts"), ao, sun, normal, np.random.default_rng(3))
     lit |= _lit_skin(B, file.arr("sWgt"), skin)
     file = file.copy()

@@ -200,6 +200,7 @@ class Beside(unittest.TestCase):
             usual=np.array([base[k] for k in keys]),
             spread=np.array([0.05 * abs(base[k]) + 1e-4 for k in keys]),
             sunk=1.0,
+            mouths=[0, 2],
         )
         x = np.random.default_rng(0).normal(0, 0.3, len(keys) + 12)
         r, spot = tries.all(x)

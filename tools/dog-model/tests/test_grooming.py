@@ -9,6 +9,7 @@ import numpy as np
 
 from dog_maker import fit_face, read_photos, refine, shape
 from dog_maker.anydog import Any
+from dog_maker.coat import bangs
 from dog_maker.table import T
 
 
@@ -116,9 +117,31 @@ class Eyes(unittest.TestCase):
         """사진에서 눈이 동그랗게 다 보이는 강아지는 눈썹 털이 눈을 덜 덮는다"""
         veil = {}
         for wide in (0.6, 0.95):
-            dog = Any().load(copy.deepcopy(T["bichon frise"]) | {"open": wide})
-            veil[wide] = dog.VEIL
-        self.assertLess(veil[0.95], 0.4 * veil[0.6])
+            for name in ("maltese", "bichon frise"):
+                veil[name, wide] = Any().load(copy.deepcopy(T[name]) | {"open": wide}).VEIL
+        self.assertLess(veil["maltese", 0.95], 0.4 * veil["maltese", 0.6])
+        # 공처럼 부풀린 비숑의 이마 털은 따로 놓으므로(coat.bangs) 여기서는 조금만 덮는다
+        self.assertLess(veil["bichon frise", 0.95], 0.3)
+
+    def test_bangs_cover_both_ends_of_the_eye_alike(self):
+        """눈꼬리 쪽을 더 덮으면 우울한 눈이 된다"""
+        B = Any().load(copy.deepcopy(T["bichon frise"]) | {"open": 0.9})
+        R, up = B.EYE_R, np.array([0, 0, 1.0]) - B.GAZE[2] * B.GAZE
+        up /= np.linalg.norm(up)
+        side = np.cross(up, B.GAZE)
+        side *= np.sign(side[0])
+        r = np.random.default_rng(0)
+        a, b = r.uniform(-1.2, 1.2, 4000), r.uniform(0.7, 1.8, 4000)
+        q = B.EYE + R * (a[:, None] * side + b[:, None] * up)
+        one = np.ones(len(q))
+        pos = np.repeat(q[:, None], 9, 1)
+        bangs(B, SimpleNamespace(q=q, hd=one, de=0 * one, sg=one), pos, q, 0.01 * one, r)
+        tip = (pos[:, -1] - B.EYE) / R
+        moved = np.linalg.norm(pos[:, -1] - q, axis=1) > 0
+        x, y = tip[moved] @ side, tip[moved] @ up
+        inner, outer = (np.median(y[m]) for m in ((x < -0.3) & (x > -0.8), (x > 0.3) & (x < 0.8)))
+        self.assertAlmostEqual(inner, outer, delta=0.06)
+        self.assertGreater(np.percentile(y, 2), 0.1)  # 눈동자의 가운데는 드러난다
 
 
 if __name__ == "__main__":
