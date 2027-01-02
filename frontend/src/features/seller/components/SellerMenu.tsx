@@ -46,7 +46,7 @@ const MENU_GROUPS: SellerMenuGroup[] = [
   {
     title: "상품 관리",
     items: [
-      { label: "상품 목록", href: "/seller#products", badgeKey: "pendingInspections" },
+      { label: "상품 목록", href: "/seller/products", badgeKey: "pendingInspections" },
       { label: "상품 등록", href: "/seller/products/new" },
       { label: "수정 제안", isUpcoming: true },
       { label: "상품 일괄 등록", isUpcoming: true },
@@ -142,7 +142,7 @@ export function SellerMenu({
                 }
 
                 const badgeCount = badgeKey && badges ? (badges[badgeKey] ?? 0) : count;
-                const isActive = href !== "/seller#products" && currentHref === href;
+                const isActive = currentHref === href;
                 return (
                   <li key={label}>
                     <Link

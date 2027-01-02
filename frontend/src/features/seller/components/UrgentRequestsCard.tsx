@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Card } from "@/components/Card";
-import { needsSizeCheck, sizeCheckPath } from "../sizeTodo";
+import { needsSizeCheck, needsStock, sizeCheckPath } from "../productList";
 import type { SellerDashboardBadges, SellerDashboardProduct } from "../types";
 
 interface TodoRow {
@@ -13,6 +13,7 @@ interface TodoRow {
 
 export function UrgentRequestsCard({ badges, products }: { badges: SellerDashboardBadges; products: SellerDashboardProduct[] }) {
   const toCheck = products.filter(needsSizeCheck);
+  const toFill = products.filter(needsStock).length;
   const rows: TodoRow[] = [
     {
       category: "주문",
@@ -37,6 +38,13 @@ export function UrgentRequestsCard({ badges, products }: { badges: SellerDashboa
       count: badges.unansweredReviews,
       href: "/seller/reviews",
       actionLabel: "답글 달기 ›",
+    },
+    {
+      category: "재고",
+      label: `품절된 상품 ${toFill}개`,
+      count: toFill,
+      href: "/seller/products?status=sold_out",
+      actionLabel: "재고 채우기 ›",
     },
     {
       category: "상품",

@@ -40,7 +40,7 @@ export function ProductRegisterPage() {
       const shrunk = await shrinkPhoto(cover).catch(() => null);
       if (!shrunk) return setError("대표 사진을 읽지 못했어요. 다른 사진을 골라 주세요.");
       const { sizeStatus } = await createProduct(productId, result.input, dataUrlToBlob(shrunk), details);
-      router.push(sizeStatus && sizeStatus !== "saved" ? `/seller/products/${productId}/sizes` : "/seller#products");
+      router.push(sizeStatus && sizeStatus !== "saved" ? `/seller/products/${productId}/sizes` : "/seller/products");
     });
   }
 

@@ -36,6 +36,12 @@ export interface SellerUrgentRequest {
   targetHref: string;
 }
 
+export interface SellerProductOption {
+  optionId: string;
+  name: string;
+  stock: number;
+}
+
 export interface SellerDashboardProduct {
   productId: string;
   name: string;
@@ -43,7 +49,9 @@ export interface SellerDashboardProduct {
   category: string;
   categoryDetail: string | null;
   price: number;
+  /** 옵션 재고의 합 */
   stock: number;
+  options: SellerProductOption[];
   saleStatus: SellerSaleStatus;
   inspectionStatus: SellerInspectionStatus;
   pendingCellCount: number;
