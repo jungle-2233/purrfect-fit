@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 from datetime import datetime, time, timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -154,8 +155,16 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
     assert "불가 · 체중 제한 미용실" in reply
     assert "3.2kg 아이는 이용할 수 없는 서비스예요." in reply
     assert "체험용 예약 견적 · 20,000원" in reply
+    links = [
+        urlsplit(line.removeprefix("[견적 확인](").removesuffix(")"))
+        for line in reply.splitlines() if line.startswith("[견적 확인](")
+    ]
     for place in nearby_reference_places:
-        assert f"[견적 확인](/nearby/{place.id}/quote)" in reply
+        link = next(link for link in links if link.path == f"/nearby/{place.id}/quote")
+        params = parse_qs(link.query)
+        assert params["petId"] == [str(pet.id)]
+        assert params["startAt"] == [schedule]
+    assert any("serviceId" in parse_qs(link.query) for link in links)
     restored = client.get(
         f"/api/pet-agent/sessions/{answer['sessionId']}", params={"petId": str(pet.id)},
     )
@@ -330,7 +339,7 @@ def search_reply(db, pet, monkeypatch, kind, *, budget=None):
 
 
 def test_peak_fee_is_included_in_candidate_budget(db, pet, monkeypatch):
-    _, room = add_menu(db, "성수기 호텔", 37, "hotel", 40000)
+    place, room = add_menu(db, "성수기 호텔", 37, "hotel", 40000)
     peak_day = datetime.now(KST).date() + timedelta(days=3)
     room.extra_options = [
         {
@@ -346,7 +355,12 @@ def test_peak_fee_is_included_in_candidate_budget(db, pet, monkeypatch):
     ]
     db.flush()
 
-    assert "추천 · 성수기 호텔" in search_reply(db, pet, monkeypatch, "hotel", budget=88000)
+    eligible = search_reply(db, pet, monkeypatch, "hotel", budget=88000)
+    assert "추천 · 성수기 호텔" in eligible
+    assert (
+        f"[견적 확인](/nearby/{place.id}/quote?service=hotel&petId={pet.id}&serviceId={room.id}"
+        f"&checkInDate={peak_day - timedelta(days=1)}&checkOutDate={peak_day + timedelta(days=1)})"
+    ) in eligible
     reply = search_reply(db, pet, monkeypatch, "hotel", budget=87999)
     assert "요청 조건을 충족한 업체를 확인하지 못했어요." in reply
     assert "불가 · 성수기 호텔" in reply

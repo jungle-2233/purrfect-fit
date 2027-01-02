@@ -4,26 +4,29 @@ import Link from "next/link";
 import { useState } from "react";
 import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
+import type { QuotePrefill } from "@/lib/quotePrefill";
 import { useQuoteInputs } from "../hooks/usePlaceQuote";
 import { quotePath } from "../quote";
 import { QuoteForm } from "./QuoteForm";
 
 const card = "min-w-0 rounded-3xl border border-surface-border bg-surface p-5 md:p-7";
 
-export function QuoteScreen({ placeId, preferHotel }: { placeId: string; preferHotel: boolean }) {
+type QuoteScreenProps = { placeId: string; preferHotel: boolean; prefill: QuotePrefill };
+
+export function QuoteScreen({ placeId, preferHotel, prefill }: QuoteScreenProps) {
   const [attempt, setAttempt] = useState(0);
   return (
     <div className="mx-auto max-w-5xl break-keep [overflow-wrap:anywhere]">
       <Link href="/nearby" className="mb-4 inline-flex py-2 text-sm font-bold text-brand">← 내 주변</Link>
       <h1 className="mb-5 text-2xl font-bold tracking-tight md:text-3xl">맞춤 견적</h1>
-      <QuoteContent key={attempt} placeId={placeId} preferHotel={preferHotel} onRetry={() => setAttempt((count) => count + 1)} />
+      <QuoteContent key={attempt} placeId={placeId} preferHotel={preferHotel} prefill={prefill} onRetry={() => setAttempt((count) => count + 1)} />
     </div>
   );
 }
 
-function QuoteContent({ placeId, preferHotel, onRetry }: { placeId: string; preferHotel: boolean; onRetry: () => void }) {
+function QuoteContent({ placeId, preferHotel, prefill, onRetry }: QuoteScreenProps & { onRetry: () => void }) {
   const state = useQuoteInputs(placeId);
-  const loginUrl = `/login?next=${encodeURIComponent(quotePath(placeId, preferHotel))}`;
+  const loginUrl = `/login?next=${encodeURIComponent(quotePath(placeId, preferHotel, prefill))}`;
 
   if (state.status !== "ready") {
     return <section className={card}>
@@ -49,7 +52,8 @@ function QuoteContent({ placeId, preferHotel, onRetry }: { placeId: string; pref
             <><p>내 반려견의 견적을 확인하려면 로그인해 주세요.</p>
               <Link href={loginUrl} className="mt-3 inline-flex font-bold text-brand underline">로그인</Link></>
           ) : petList.status === "ready" ? (
-            petList.pets.length > 0 ? <QuoteForm place={place} services={place.services} pets={petList.pets} preferHotel={preferHotel} /> : (
+            petList.pets.length > 0 ? <QuoteForm place={place} services={place.services}
+              pets={petList.pets} preferHotel={preferHotel} prefill={prefill} /> : (
               <><p>견적을 확인하려면 반려견 프로필을 먼저 등록해 주세요.</p>
                 <Link href="/dog-profile" className="mt-3 inline-flex font-bold text-brand underline">반려견 등록</Link></>
             )

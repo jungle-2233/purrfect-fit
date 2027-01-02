@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { replyQuoteHref, splitReply } from "./replyText.ts";
+import { registerHooks } from "node:module";
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    return next(name === "@/lib/quotePrefill" ? new URL("../../lib/quotePrefill.ts", import.meta.url).href : name, context);
+  },
+});
+const { replyQuoteHref, splitReply } = await import("./replyText.ts");
+hooks.deregister();
 
 const shown = (reply) => splitReply(reply).text.map(({ text, isKey }) => (isKey ? `**${text}**` : text));
 
@@ -15,6 +23,10 @@ test("업체 견적 링크는 후보 설명 바로 뒤에서 기존 미용·호�
   assert.equal(replyQuoteHref(text[5].text), `${quote}?service=hotel`);
   assert.equal(replyQuoteHref(`[견적 확인](https://example.com${quote})`), undefined);
   assert.equal(replyQuoteHref(`[견적 확인](${quote}?service=hotel&petId=123)`), undefined);
+  const withSchedule = `${quote}?petId=d6aa1fc3-7a39-5510-8225-64e8f3d557a7&startAt=2027-01-04T14%3A00%3A00%2B09%3A00`;
+  assert.equal(replyQuoteHref(`[견적 확인](${withSchedule})`), withSchedule);
+  assert.equal(replyQuoteHref(`[견적 확인](${quote}?service=hotel&service=hotel)`), undefined);
+  assert.equal(replyQuoteHref(`[견적 확인](${quote}?next=https%3A%2F%2Fexample.com)`), undefined);
 });
 
 test("질문이 없으면 첫 문장만 굵게 보여 준다", () => {

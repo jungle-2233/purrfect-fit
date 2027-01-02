@@ -2,23 +2,25 @@ import { useRef, useState, type FormEvent } from "react";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import type { DogProfile } from "@/entities/pet/types";
 import { usePlaceQuote } from "../hooks/usePlaceQuote";
-import { initialQuoteService, optionLabel, quoteSchedule, scheduleLimits, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
+import { initialQuoteFields, optionLabel, quoteSchedule, scheduleLimits, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
+import type { QuotePrefill } from "@/lib/quotePrefill";
 import { AssetImage } from "@/components/AssetImage";
 import { QuoteSummary } from "./QuoteSummary";
 import { ReservationReview } from "./ReservationReview";
 
 const field = "min-h-12 min-w-0 w-full rounded-xl border border-surface-border bg-white px-3 text-sm text-foreground";
 
-export function QuoteForm({ place, services, pets, preferHotel = false }: {
-  place: QuotePlace; services: QuoteService[]; pets: DogProfile[]; preferHotel?: boolean;
+export function QuoteForm({ place, services, pets, preferHotel = false, prefill }: {
+  place: QuotePlace; services: QuoteService[]; pets: DogProfile[]; preferHotel?: boolean; prefill?: QuotePrefill;
 }) {
-  const [petId, setPetId] = useState(pets[0].petId);
-  const [serviceId, setServiceId] = useState(() => initialQuoteService(services, preferHotel));
+  const [initial] = useState(() => initialQuoteFields(services, pets, preferHotel, prefill));
+  const [petId, setPetId] = useState(initial.petId);
+  const [serviceId, setServiceId] = useState(initial.serviceId);
   const [selected, setSelected] = useState<string[]>([]);
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
+  const [date, setDate] = useState(initial.date);
+  const [time, setTime] = useState(initial.time);
   const [requestNote, setRequestNote] = useState("");
-  const [checkOut, setCheckOut] = useState("");
+  const [checkOut, setCheckOut] = useState(initial.checkOut);
   const limits = scheduleLimits(date);
   const [scheduleError, setScheduleError] = useState("");
   const [reviewSchedule, setReviewSchedule] = useState<Schedule | null>(null);
