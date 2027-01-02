@@ -18,7 +18,7 @@ export type TurnProgress =
 export type TablePreview = { kind: "tablePreview"; petId: string; sessionId: string; table: ShoppingRow[] };
 type PreviewEvent = { kind: "guidance"; text: string } | TablePreview;
 export type TurnUpdate = TurnProgress | PreviewEvent;
-export type PlaceSearchLocation = { latitude: number; longitude: number };
+export type PlaceSearchLocation = { latitude: number; longitude: number; label?: string };
 
 type TurnEvent =
   | PreviewEvent

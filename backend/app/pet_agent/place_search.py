@@ -26,7 +26,7 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
         instructions=(
             PLACE_SEARCH_INSTRUCTIONS,
             "미용·호텔 업체 추천 요청에는 업체 검색 도구를 사용한다. "
-            "위치가 없으면 채팅 입력 아래의 ‘현재 위치와 함께 보내기’를 안내한다. "
+            "검색 기준 위치가 없으면 찾을 역명, 동네 또는 주소를 알려 달라고 묻는다. "
             "서버가 조회한 규정과 가격을 답변 하단에 표시한다. 금액과 상세 조건은 반복하지 않는다.",
         ),
     )
@@ -49,7 +49,7 @@ def shopping_place_search() -> Capability[ShoppingConversation]:
         """사용자가 공유한 위치에서 미용·호텔 추천에 쓸 정보를 확인한다."""
         turn = ctx.deps
         if turn.place_search_context is None:
-            raise ModelRetry("채팅 입력 아래의 ‘현재 위치와 함께 보내기’를 안내하세요.")
+            raise ModelRetry("찾을 역명, 동네 또는 주소를 알려 달라고 물어보세요.")
         try:
             rows = await to_thread(
                 _search,
@@ -82,8 +82,10 @@ def select_place_results(rows: list[dict]) -> list[dict]:
     return list(by_place.values())
 
 
-def render_place_results(results: dict[str, list[dict]]) -> str:
+def render_place_results(results: dict[str, list[dict]], location_label: str | None = None) -> str:
     sections = []
+    if location_label:
+        sections.append("검색 기준 · " + " ".join(location_label.split()))
     for service_type, rows in results.items():
         section = ["미용 업체" if service_type == "grooming" else "호텔 업체"]
         if not rows:
