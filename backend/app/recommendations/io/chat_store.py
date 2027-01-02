@@ -32,18 +32,22 @@ def _unrecognized_fields(saved: object, schema: type[ShoppingTable]) -> dict:
 def journey_metadata(
     journey: ShoppingTable, state: SearchState, *, stored: dict[str, object],
 ) -> dict:
+    # 상품 ID만 보내는 기존 요청도 해제한 상품의 상세 선택은 되살리지 않는다.
+    budget = journey.budget_for_current_selections()
+    budget_metadata = {"budget_selection": budget.model_dump(mode="json")} if budget else {}
     if not isinstance(journey, StockSearch):
         unknown = _unrecognized_fields(stored.get("table"), ShoppingTable)
-        return {"table": {**unknown, **journey.model_dump(mode="json")}}
+        table = journey.model_dump(mode="json", exclude={"budget_selection"})
+        return {"table": {**unknown, **table, **budget_metadata}}
 
     # 구매 제외는 검색 상태에만 저장한다. 출처를 모르는 구버전 제한은 보존한다.
     unknown = _unrecognized_fields(stored.get("stock"), StockSearch)
-    stock = journey.model_dump(mode="json", exclude={"allergies"})
+    stock = journey.model_dump(mode="json", exclude={"allergies", "budget_selection"})
     limits = state.retained_ingredients()
     legacy = [name for name in journey.allergies if name not in limits]
     if legacy:
         stock["allergies"] = legacy
-    metadata = {"stock": {**unknown, **stock}}
+    metadata = {"stock": {**unknown, **stock, **budget_metadata}}
     if table := _unrecognized_fields(stored.get("table"), ShoppingTable):
         metadata["table"] = table
     return metadata
@@ -60,7 +64,7 @@ def turn_metadata(
     metadata.update(turn.state.model_dump(mode="json"))
     if answer.asked_measurement:
         metadata["asked_measurement"] = answer.asked_measurement
-    if turn.stock or journey.searches:
+    if turn.stock or journey.searches or journey.budget_selection is not None:
         metadata.update(journey_metadata(journey, turn.state, stored=stored))
     elif unknown := _unrecognized_fields(stored.get("table"), ShoppingTable):
         metadata["table"] = unknown

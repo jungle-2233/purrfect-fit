@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BeforeValidator,
     Field,
     PrivateAttr,
@@ -229,9 +230,74 @@ class WornPreview(ApiModel):
     size_label: Annotated[str, StringConstraints(min_length=1, max_length=100)]
 
 
+class BudgetSelectionLine(ApiModel):
+    key: str
+    product_id: UUID
+    option_id: UUID
+    quantity: Annotated[int, Field(strict=True, gt=0)]
+
+
+def _unique_budget_selection_lines(lines: list[BudgetSelectionLine]) -> list[BudgetSelectionLine]:
+    identities = {(line.key, line.product_id, line.option_id) for line in lines}
+    if len(identities) != len(lines):
+        raise ValueError("같은 품목의 동일 옵션은 수량을 합쳐 보내 주세요.")
+    return lines
+
+
+BudgetSelectionLines = Annotated[
+    list[BudgetSelectionLine], AfterValidator(_unique_budget_selection_lines),
+]
+
+
+class ShoppingBudgetSelection(ApiModel):
+    target_amount: Annotated[int, Field(strict=True, ge=0)] | None
+    lines: BudgetSelectionLines
+
+
+class ShoppingBudgetSummary(ShoppingBudgetSelection):
+    subtotal: int | None
+    over_by: int | None
+
+
+class BudgetAdjustmentPreviewRequest(ApiModel):
+    pet_id: UUID
+    fixed_lines: BudgetSelectionLines
+
+
+class BudgetAdjustmentPreview(ApiModel):
+    target_amount: int | None
+    fixed_subtotal: int | None
+    remaining_amount: int | None
+    fixed_over_by: int | None
+
+
+class BudgetAlternativesRequest(BudgetAdjustmentPreviewRequest):
+    adjustable_item_keys: Annotated[set[str], Field(min_length=1)]
+
+
+BudgetAlternativeStage = Literal["same_product_option", "one_item", "multiple_items"]
+
+
+class BudgetAlternativeProposal(ApiModel):
+    stage: BudgetAlternativeStage
+    lines: BudgetSelectionLines
+    subtotal: int
+
+
+class BudgetAlternativesView(ApiModel):
+    status: Literal["within_budget", "proposed", "not_found", "unconfirmed"] = "unconfirmed"
+    target_amount: int | None = None
+    current_subtotal: int | None = None
+    fixed_subtotal: int | None = None
+    fixed_over_by: int | None = None
+    proposal: BudgetAlternativeProposal | None = None
+    minimum_shortfall: int | None = None
+
+
 class SaveSelectionsRequest(ApiModel):
     pet_id: UUID
     selections: dict[str, ProductIds]
+    budget_selection: ShoppingBudgetSelection | None = None
 
 
 class PlaceSearchLocation(ApiModel):
@@ -308,6 +374,7 @@ class SelectionView(ApiModel):
     pet_id: UUID
     replacement: Replacement | None = None
     replacement_unavailable: bool = False
+    budget_summary: ShoppingBudgetSummary | None = None
 
 
 class ChatSessionView(SelectionView):

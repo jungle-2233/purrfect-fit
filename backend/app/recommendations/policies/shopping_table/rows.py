@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.recommendations.policies.search_conditions.scope import SearchScope
-from app.recommendations.schemas import EvaluatedProductView, ProductIds
+from app.recommendations.schemas import EvaluatedProductView, ProductIds, ShoppingBudgetSelection
 
 
 class ShoppingTable(BaseModel):
@@ -15,6 +15,16 @@ class ShoppingTable(BaseModel):
     selected: dict[str, ProductIds] = {}
     active_key: str | None = None
     item_assignments_verified: bool = False
+    budget_selection: ShoppingBudgetSelection | None = None
+
+    def budget_for_current_selections(self) -> ShoppingBudgetSelection | None:
+        if self.budget_selection is None:
+            return None
+        lines = [
+            line for line in self.budget_selection.lines
+            if line.key != "stock" and line.product_id in self.selected.get(line.key, [])
+        ]
+        return self.budget_selection.model_copy(update={"lines": lines})
 
     def keeps_empty_rows(self) -> bool:
         return bool(self.searches)
