@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Card, ErrorText } from "@/components/Card";
+import { useConfirm } from "@/components/useConfirm";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { dataUrlToBlob, shrinkPhoto } from "@/lib/photo";
 import { useProductChoices } from "../../hooks/useProductChoices";
@@ -29,9 +30,12 @@ export function ProductRegisterPage() {
   const { isSaving, error, setError, save } = useSave();
   const [notice, setNotice] = useState("");
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [isDraftHidden, setIsDraftHidden] = useState(false);
+  // 이어 쓰거나, 지우거나, 바꾸기로 해서 전에 쓴 글을 더 지킬 필요가 없다
+  const [isDraftSettled, setIsDraftSettled] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const userId = useMockSession().session?.userId;
-  const draft = useMemo(() => (userId ? readDraft(userId) : null), [userId]);
+  const savedDraft = useMemo(() => (userId ? readDraft(userId) : null), [userId]);
+  const oldDraft = isDraftSettled ? null : savedDraft;
   const { choices, isFailed, retry } = useProductChoices();
   const { category, isShoes, chest } = form;
   const chosen = choices?.categories.find(({ code }) => code === category);
@@ -46,13 +50,19 @@ export function ProductRegisterPage() {
   function changeKind(values: Partial<ProductForm>) {
     change({ ...values, tags: [], isStretchy: null });
   }
-  function keepDraft() {
+  async function keepDraft() {
+    if (oldDraft && !(await confirm("전에 임시저장한 글을 바꿀까요?", "바꾸기", { detail: `"${oldDraft.name.trim() || "이름 없는 상품"}" 글이 사라져요.`, icon: "!", isDanger: true }))) return;
     if (!userId || !saveDraft(userId, form)) return setError("이 브라우저에 임시저장하지 못했어요.");
+    setIsDraftSettled(true);
     setNotice("이 브라우저에 임시저장했어요. 사진은 저장되지 않아 다시 골라야 해요.");
   }
   function dropDraft() {
     if (userId) clearDraft(userId);
-    setIsDraftHidden(true);
+    setIsDraftSettled(true);
+  }
+  function resumeDraft(saved: ProductForm) {
+    change(saved);
+    setIsDraftSettled(true);
   }
   const field = (key: "name" | "brand" | "price" | "keywords" | "stock" | "ingredients") => ({
     value: form[key],
@@ -68,19 +78,19 @@ export function ProductRegisterPage() {
       const shrunk = await shrinkPhoto(cover).catch(() => null);
       if (!shrunk) return setError("대표 사진을 읽지 못했어요. 다른 사진을 골라 주세요.");
       const { sizeStatus } = await createProduct(productId, result.input, dataUrlToBlob(shrunk), details);
-      if (userId) clearDraft(userId);
+      if (userId && !oldDraft) clearDraft(userId);
       router.push(sizeStatus && sizeStatus !== "saved" ? `/seller/products/${productId}/sizes` : "/seller/products");
     });
   }
 
   return (
     <SellerFrame title="상품 등록" subtitle="팔 상품의 정보와 사진을 적어요." activeHref="/seller/products/new">
-      {draft && !isDraftHidden && form === EMPTY_PRODUCT && (
+      {oldDraft && form === EMPTY_PRODUCT && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-(--notice) px-5 py-3">
-          <p className="text-sm font-bold text-(--brand)">임시저장한 상품이 있어요{draft.name.trim() && `: ${draft.name.trim()}`}</p>
+          <p className="text-sm font-bold text-(--brand)">임시저장한 상품이 있어요{oldDraft.name.trim() && `: ${oldDraft.name.trim()}`}</p>
           <div className="flex gap-2">
             <button type="button" className={plainButton} onClick={dropDraft}>지우기</button>
-            <button type="button" className={primaryButton} onClick={() => change(draft)}>이어 쓰기</button>
+            <button type="button" className={primaryButton} onClick={() => resumeDraft(oldDraft)}>이어 쓰기</button>
           </div>
         </div>
       )}
@@ -160,6 +170,7 @@ export function ProductRegisterPage() {
         <button type="button" disabled={isSaving} className={primaryButton} onClick={() => submit("on_sale")}>{isSaving ? "저장하는 중" : "판매 시작"}</button>
       </div>
       {isPreviewOpen && <ProductPreview form={form} features={features} cover={cover} details={details} onClose={() => setIsPreviewOpen(false)} />}
+      {dialog}
     </SellerFrame>
   );
 }
