@@ -61,7 +61,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   const { stock, recommended, needsCheck } = bagGroups(answer);
   const visible = useVisibleCards();
   const clothStatus = useClothStatus([...stock?.cards ?? [], ...recommended, ...needsCheck]
-    .filter(({ category, productId }) => previewOf(category) === "wear" && visible.ids.has(productId))
+    .filter(item => previewOf(item) === "wear" && visible.ids.has(item.productId))
     .map(({ productId }) => productId), answer?.result);
   const canAdd = pickable({ recommended, needsCheck });
   const rowOf = (id: string) => table.find(row => row.key !== "stock"
@@ -180,8 +180,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
   }
 
   const previewFor = (item: ShoppingProduct) => {
-    const { category, productId } = item;
-    const kind = previewOf(category);
+    const { productId } = item;
+    const kind = previewOf(item);
     if (kind === "wear") {
       const isOn = productId === wornProductId;
       const status = clothStatus[productId];
@@ -211,8 +211,8 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
     const preview = previewFor(item);
     // 방금 눌렀는데 입히지 못한 옷은 다시 누르면 선택을 푼다
     const hasFailed = tapped.at(-1) === id && !!wearing?.failure;
-    const clothes = chosen.filter(({ category }) => previewOf(category) === "wear").map(({ productId }) => productId);
-    const isWear = previewOf(item.category) === "wear";
+    const clothes = chosen.filter(one => previewOf(one) === "wear").map(({ productId }) => productId);
+    const isWear = previewOf(item) === "wear";
     const result = answer?.result ?? null, foods = tastedIn(tasted, result);
     const next = cardTap({ isPicked: ids.includes(id), isOn: !!preview?.isOn, canPreview: !!preview?.toggle && !hasFailed,
       isUntried: isWear ? !clothes.some(one => one === wornProductId) : !foods.includes(id) });
@@ -251,7 +251,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
           onSelect={(optionId) => {
             setCheckedIds(prev => ({ ...prev, [item.productId]: optionId }));
             const next = product.options.find(one => one.optionId === optionId);
-            if (item.category === "clothes" && next) setSize(item.productId, sizeLabelOf(product, next));
+            if (previewOf(item) === "wear" && next) setSize(item.productId, sizeLabelOf(product, next));
           }} />}
       </BagRow>
     );
@@ -265,7 +265,7 @@ export function BagPanel({ wearing, petName, isAllergyRegistered, onAskAgain, tu
       </h2>
       {canAdd.length > 0 && (
         <p className="-mt-1 shrink-0 text-[14px] text-foreground-muted max-lg:hidden">
-          {canAdd.some(({ category }) => previewOf(category) === "wear") ? "옷을 누르면 입어 보고, 고른 옷을 함께 담아요" : "상품을 누르면 골라서 함께 담아요"}
+          {canAdd.some(item => previewOf(item) === "wear") ? "옷을 누르면 입어 보고, 고른 옷을 함께 담아요" : "상품을 누르면 골라서 함께 담아요"}
         </p>
       )}
       <BagTabs key={answer?.sessionId} turn={turn} answer={answer} chosen={chosen} notice={selectionNotice}
