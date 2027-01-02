@@ -74,6 +74,13 @@ class Same(unittest.TestCase):
                 quick, plain = fast.PAIRS[name]
                 self.same(quick(spots, iterations=n), plain(spots, iterations=n))
 
+    def test_far(self):
+        """점이 드물 때와 빈 칸이 한 줄에 하나도 없을 때의 거리"""
+        quick, plain = fast.PAIRS["distance_transform_edt"]
+        spots = np.random.default_rng(1).random((60, 80))
+        for share in (0.1, 0.9, 0.999):
+            self.same(quick(spots < share), plain(spots < share))
+
     def test_unknown_goes_to_numpy(self):
         """빠른 것이 모르는 값은 numpy와 scipy가 그대로 계산한다"""
         point = np.array([0.1, 0.2, 0.3])

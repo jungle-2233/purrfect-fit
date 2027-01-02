@@ -252,7 +252,7 @@ def _beside(table, x, a):
     i, j = u_.astype(np.int32), v_.astype(np.int32)
     s, t = u_ - i, v_ - j
     n = j * w + i
-    T = table.ravel()
+    T = np.asarray(table.ravel(), like=n)
     d = (T[n] * (1 - s) + T[n + 1] * s) * (1 - t) + (T[n + w] * (1 - s) + T[n + w + 1] * s) * t
     return d + np.hypot(u - u_, v - v_) * CELL
 
@@ -963,7 +963,7 @@ class Any(Mix):
     def brows(B, c):
         """눈 바로 위에 난 털인 정도(0~1)"""
         if not B.VEIL:
-            return np.zeros(c.m, np.float32)
+            return np.zeros(c.m, np.float32, like=c.p)
         return (
             step(0.024, 0.014, c.de)
             * step(0.0005, 0.0050, c.z - B.EYE[2])
@@ -978,7 +978,7 @@ class Any(Mix):
     def lip_rim(B, c):
         """입술의 털 없는 어두운 끝선인 정도. 윗입술이 처진 강아지는 더 넓다. 털이 입을 덮는 강아지는 0"""
         if B.HUSH:
-            return np.zeros(c.m, np.float32)
+            return np.zeros(c.m, np.float32, like=c.p)
         f = float(step(0.004, 0.012, np.float32(B.P.get("fl", 0.0))))
         near = np.maximum(
             0.9 * step(0.0052, 0.0022, c.mo),
@@ -1033,10 +1033,10 @@ class Any(Mix):
 
     def furrow(B, c):
         """주름의 골에 지는 어두운 줄의 세기(0~1). 살을 파기만 하면 털에 덮여 주름이 안 보인다"""
-        out = np.zeros(c.m, np.float32)
+        out = np.zeros(c.m, np.float32, like=c.p)
         much = min(1.1 * B.P["wr"], 1.0)
         if B.fold:
-            deep = B.fold(c.q, np.zeros(c.m, np.float32))
+            deep = B.fold(c.q, np.zeros(c.m, np.float32, like=c.p))
             if much > 0.05:
                 out = 0.62 * much * np.clip(deep / (0.0018 * much), 0, 1) * c.hd
             if B.P.get("lam", 0.0):
@@ -1319,7 +1319,9 @@ class Any(Mix):
             B.ROUND or B.BEARD
         ):  # 둥글게 깎은 얼굴과 네모난 수염: 주둥이 털은 코를 가운데로 퍼지고 아래로 처져 입을 덮는다
             k = (c.w[:, MUZZLE] * step(0.016, 0.004, c.z - B.NOSE[2]))[:, None]
-            fan = np.stack([c.sg * (c.x + 0.002), np.full(c.m, -0.004), c.z - B.NOSE[2] - 0.003], 1)
+            fan = np.stack(
+                [c.sg * (c.x + 0.002), np.full(c.m, -0.004, like=c.p), c.z - B.NOSE[2] - 0.003], 1
+            )
             f = nrm(f) * (1 - k) + (nrm(fan) + V(0, 0.05, -0.60)) * k
         return nrm(f)
 

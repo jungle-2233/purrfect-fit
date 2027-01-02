@@ -49,7 +49,8 @@ ANIMAL_POSE = 3  # ViTPose++에서 동물 관절을 찾는 번호
 CORES = torch.get_num_threads()
 # 혼자 일할 때 쓰는 코어 수. 화면을 그리는 브라우저처럼 같이 도는 프로그램에 하나를 남긴다
 ALONE = CORES if (os.cpu_count() or 1) > CORES else max(1, CORES - 1)
-TEAM = min(os.cpu_count() or 1, 4)  # 한 번에 읽는 사진 수. 많을수록 메모리를 더 쓴다
+# 한 번에 읽는 사진 수. 많을수록 메모리를 더 쓴다. GPU가 있으면 한 마리의 사진 5장을 한꺼번에 읽는다
+TEAM = min(os.cpu_count() or 1, 4 if DEVICE == "cpu" else 5)
 KEEP = 10  # 답을 기억하는 사진 수
 
 # 관절 번호
@@ -140,6 +141,16 @@ def each[A, B](work: Callable[[A], B], items: Iterable[A]) -> list[B]:
         return list(pool.map(work, items))
 
 
+def name_of(image: Image.Image) -> bytes:
+    """사진의 내용으로 지은 이름. 사진 한 장을 여러 번 물어보고 클수록 오래 걸려서, 한 번 지으면 사진에 적어 둔다.
+    그래서 읽기 시작한 사진은 고치면 안 된다"""
+    name = getattr(image, "_name", None)
+    if name is None:
+        text = f"{image.mode} {image.size}".encode()
+        name = image._name = hashlib.sha256(text + image.tobytes()).digest()
+    return name
+
+
 def once[B](work: Callable[[Image.Image], B]) -> Callable[[Image.Image], B]:
     """같은 사진은 한 번만 보고 답을 나눠 쓴다. 비슷한 강아지 고르기와 3D 만들기가 같은 사진을 나란히 읽는다."""
     answers: dict[bytes, Future[B]] = {}
@@ -147,8 +158,7 @@ def once[B](work: Callable[[Image.Image], B]) -> Callable[[Image.Image], B]:
 
     @wraps(work)
     def look(image: Image.Image) -> B:
-        text = f"{image.mode} {image.size}".encode()
-        key = hashlib.sha256(text + image.tobytes()).digest()
+        key = name_of(image)
         with lock:
             answer = answers.get(key)
             is_mine = answer is None

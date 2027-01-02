@@ -13,25 +13,33 @@ import numba
 import numpy as np
 from scipy.ndimage import map_coordinates
 
+from . import fast_gpu, on_gpu
+
 ON = os.environ.get("DOG_FAST") != "0"
 PAIRS = {}  # 이름 → (빠른 것, numpy로 쓴 것)
+THERE = {}  # 이름 → (GPU에서 빠른 것, numpy로 쓴 것)
 
 # 파이썬을 붙잡지 않아 다른 스레드가 함께 돌고, 기계어로 바꾼 것을 파일에 적어 둬 다음에 켤 때 다시 쓴다.
 # 답이 달라질 수 있는 fastmath는 쓰지 않는다
 kernel = numba.njit(nogil=True, cache=True, error_model="numpy")
 
 
-def instead(quick):
-    """아래 함수 대신 quick이 계산한다. quick은 다루지 못하는 모양의 값이 오면 None을 주고, 그러면 아래 함수가 계산한다"""
+def instead(quick, there=None):
+    """아래 함수 대신 quick이 계산한다. quick은 다루지 못하는 모양의 값이 오면 None을 주고, 그러면 아래 함수가 계산한다.
+    there: GPU에서 하는 중일 때(on_gpu.run) quick 대신 계산하는 것(fast_gpu.py)"""
 
     def put(plain):
-        PAIRS[plain.__name__] = quick, plain
+        if quick:
+            PAIRS[plain.__name__] = quick, plain
+        if there:
+            THERE[plain.__name__] = there, plain
         if not ON:
             return plain
 
         @functools.wraps(plain)
         def either(*args, **more):
-            answer = quick(*args, **more)
+            fast = there if on_gpu.on() else quick
+            answer = fast and fast(*args, **more)
             return plain(*args, **more) if answer is None else answer
 
         return either
@@ -248,6 +256,56 @@ def rcone(p, a, b, ra, rb):
     return out
 
 
+@kernel
+def _leaf_along(a, L, one, tenth, pi, early, t, slim, turn):
+    zero = one - one
+    for i in range(len(a)):
+        x = a[i] / L
+        y = -a[i] / L
+        t[i] = zero if x < zero else (one if x > one else x)
+        slim[i] = one - tenth * (zero if y < zero else (one if y > one else y))
+        x = t[i] + early
+        turn[i] = pi * (zero if x < zero else (one if x > one else x))
+
+
+@kernel
+def _leaf(a, b, c, t, slim, power, wave, L, low, width, thick, cup, out, pinch, k, far):
+    zero, one, two, three = k[0], k[1], k[2], k[3]
+    for i in range(len(a)):
+        w = width * power[i] * slim[i]
+        x = b[i] - out * wave[i] * w
+        if pinch != zero:
+            s = (a[i] / L - k[4]) / k[5]
+            s = zero if s < zero else (one if s > one else s)
+            v = (x / max(w, k[6]) - zero) / k[7]
+            v = zero if v < zero else (one if v > one else v)
+            w = w * (one - pinch * (s * s * (three - two * s)) * (v * v * (three - two * v)))
+        r = x / max(w, k[6])
+        r = -k[8] if r < -k[8] else (k[8] if r > k[8] else r)
+        z = c[i] + (cup * (one - k[9] * t[i]) * np.sqrt(w / width)) * (one - r * r)
+        z = z - k[10] * t[i] * t[i]
+        e = max(abs(x) - w, zero)
+        o = max(max(a[i] - L, -a[i] - low), zero)
+        edge = thick * (k[11] + k[12] * (one - min(abs(r), one))) * (one - k[13] * t[i])
+        far[i] = (np.sqrt(e * e + o * o + z * z) - edge) * k[14]
+
+
+def leaf(a, b, c, L, width, thick, cup, out, blunt, pinch):
+    if not is_plain(a, b, c) or not a.dtype == b.dtype == c.dtype or type(L) is not np.float32:
+        return None
+    if not is_number(width, thick, cup, out, blunt, pinch):
+        return None
+    T, line = a.dtype.type, [v.reshape(-1) for v in (a, b, c)]
+    t, slim, turn, far = (np.empty(a.size, T) for _ in range(4))
+    _leaf_along(line[0], T(L), T(1), T(0.10), T(np.pi), T(0.12), t, slim, turn)
+    # 지수와 sin은 numpy가 끝자리까지 같은 답을 내도록 numpy로 계산한다
+    power, wave = (1 - t**1.7) ** blunt, np.sin(turn)
+    k = (0, 1, 2, 3, 0.34, -0.20 - 0.34, 0.002, 0.3, 1.15, 0.72, 0.0025, 0.60, 0.40, 0.35, 0.75)
+    size = (T(L), T(0.20 * L), T(width), T(thick), T(cup), T(out), T(pinch))
+    _leaf(*line, t, slim, power, wave, *size, np.array(k, T), far)
+    return far.reshape(a.shape)
+
+
 # ── 격자
 
 
@@ -279,6 +337,38 @@ def between(d, i, t, axis):
 
 
 @kernel
+def _within(d, limit, out):
+    """out이 모자라면 있는 만큼만 적는다 → 모두 몇 칸인지"""
+    n = 0
+    for x in range(d.shape[0]):
+        for y in range(d.shape[1]):
+            for z in range(d.shape[2]):
+                if abs(d[x, y, z]) < limit:
+                    if n < len(out):
+                        out[n, 0], out[n, 1], out[n, 2] = x, y, z
+                    n += 1
+    return n
+
+
+def _quick_within(d, limit):
+    if not is_plain(d) or d.ndim != 3:
+        return None
+    limit = d.dtype.type(limit)
+    out = np.empty((d.size // 8, 3), np.int64)  # 겉면 가까운 칸은 많아야 이만큼이다
+    n = _within(d, limit, out)
+    if n > len(out):
+        out = np.empty((n, 3), np.int64)
+        _within(d, limit, out)
+    return out[:n]
+
+
+@instead(_quick_within)
+def within(d, limit):
+    """격자 d에서 크기가 limit보다 작은 칸들의 번호(x, y, z)"""
+    return np.stack(np.nonzero(np.abs(d) < limit), -1)
+
+
+@kernel
 def _lookup(d, at, out):
     a, b, c = d.shape
     for n in range(len(at)):
@@ -307,7 +397,7 @@ def _quick_lookup(d, at):
     return out
 
 
-@instead(_quick_lookup)
+@instead(_quick_lookup, fast_gpu.lookup)
 def lookup(d, at):
     """격자 d의 값을 칸 사이의 자리 at (점, 3)에서 읽는다. 둘레 여덟 칸을 섞고, 격자 밖은 가장자리 값이다"""
     return map_coordinates(d, at.T, order=1, mode="nearest")
@@ -334,11 +424,11 @@ def _quick_through(grid, at, go, wide):
     return out
 
 
-@instead(_quick_through)
+@instead(_quick_through, fast_gpu.through)
 def through(grid, at, go, wide):
     """자리마다 go만큼씩 나아가며 그 칸의 grid 값에 wide를 곱해 모두 더한다. 격자 밖은 가장자리 칸으로 본다.
     at: 자리의 x, y, z(칸), go: (걸음, 3), wide: 걸음마다의 폭. 모두 float32"""
-    total, flat = np.zeros(at[0].shape, np.float32), grid.ravel()
+    total, flat = np.zeros(at[0].shape, np.float32, like=at[0]), grid.ravel()
     for far, w in zip(go, wide):
         cell = 0
         for v, x, n in zip(at, far, grid.shape):
@@ -526,6 +616,52 @@ def paint_out(pixels, mask, value):
 
 
 # ── 카메라(cam.py)
+
+
+@kernel
+def _middle(c, sure, mask, at, side, out):
+    for n in range(len(at)):
+        y0, x0 = at[n, 0] * side, at[n, 1] * side
+        for use in (sure, mask):  # 안쪽 점이 적은 칸은 강아지인 점을 다 본다
+            many = np.zeros((3, 256), np.int64)
+            count = 0
+            for y in range(y0, min(y0 + side, c.shape[0])):
+                for x in range(x0, min(x0 + side, c.shape[1])):
+                    if use[y, x]:
+                        count += 1
+                        for k in range(3):
+                            many[k, c[y, x, k]] += 1
+            if count > 30:
+                break
+        for k in range(3):
+            total, low, high = 0, -1, -1
+            for v in range(256):
+                total += many[k, v]
+                if low < 0 and total > (count - 1) // 2:
+                    low = v
+                if total > count // 2:
+                    high = v
+                    break
+            out[n, k] = (low + high) / 2 if count else np.nan
+
+
+def _quick_middle(c, sure, mask, at, side):
+    if c.dtype != np.uint8 or c.ndim != 3 or not len(at):
+        return None
+    out = np.empty((len(at), 3))
+    _middle(c, sure, mask, at, side, out)
+    return out
+
+
+@instead(_quick_middle)
+def middle(c, sure, mask, at, side):
+    """사진 c를 한 변이 side인 칸으로 나눠, 칸 at(줄, 칸 번호)마다 sure인 점들의 가운데 색. 30개가 안 되면 mask인 점들로 본다"""
+    out = []
+    for y, x in at * side:
+        part = slice(y, y + side), slice(x, x + side)
+        use = sure[part] if sure[part].sum() > 30 else mask[part]
+        out.append(np.median(c[part][use], 0))
+    return np.array(out)
 
 
 @kernel

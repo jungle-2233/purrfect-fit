@@ -1,11 +1,10 @@
 """털 심기: 뿌리에서 끝까지 조금씩 자라게 하며 결 방향 → 중력 → 몸에 눌림을 차례로 적용한다."""
 
 import numpy as np
-from scipy.spatial import cKDTree
 
-from . import fast, shape
+from . import beside, fast, fast_gpu, on_gpu, shape
 from .breeds import EAR, MUZZLE, Ctx
-from .shape import CORES, V, fold, grad, halves, length, nrm, step
+from .shape import V, fold, grad, halves, length, nearest, nrm, rows, step
 from .stopping import check
 
 
@@ -69,21 +68,27 @@ def curl(T, pos, own, root, nor, cid, dd, fly, tv, r, eye):
 def noise(p, seed, size, n=6):
     """부드러운 무늬. 평균 0, 흩어짐 1 안팎. size = 한 무늬의 크기(m)"""
     r = np.random.default_rng(seed)
-    v = np.zeros(len(p), np.float32)
-    for _ in range(n):
-        d = nrm(r.normal(0, 1, 3))
-        v += np.sin(p @ d * 6.283 / (size * r.uniform(1.4, 2.8)) + r.uniform(0, 6.283)).astype(
-            np.float32
-        )
-    return v / (n / 2) ** 0.5
+    some = [
+        (nrm(r.normal(0, 1, 3)), size * r.uniform(1.4, 2.8), r.uniform(0, 6.283)) for _ in range(n)
+    ]
+    return _waves(p, some) / (n / 2) ** 0.5
+
+
+@fast.instead(None, fast_gpu.waves)
+def _waves(p, some):
+    """물결 여러 개의 합. some: 물결마다 나아가는 방향, 길이(m), 처음 자리"""
+    v = np.zeros(len(p), np.float32, like=p)
+    for way, long, start in some:
+        v += np.sin(p @ way * 6.283 / long + start).astype(np.float32)
+    return v
 
 
 def gather(pos, root, nor, sp, k, keep, dens, tv, r):
     """가까운 털끼리 한 뭉치로 모은다. 중심을 아무렇게나 뽑아 뭉치 크기가 들쭉날쭉하다. sp 뭉치 크기(m), k 모이는 정도, keep 끝에서 남는 굵기"""
     m = len(root)
     c = np.flatnonzero(r.random(m) < np.clip(1 / (dens * (sp * 1000) ** 2 * 0.8), 0, 1))
-    P6 = np.c_[root, nor * 0.009]
-    _, j = cKDTree(P6[c]).query(P6 + r.normal(0, 1, (m, 6)) * sp[:, None] * 0.10, workers=CORES)
+    P6 = np.concatenate([root, nor * 0.009], 1)
+    _, j = nearest(P6[c], P6 + r.normal(0, 1, (m, 6)) * sp[:, None] * 0.10)
     cid = c[j]
     same = ((nor * nor[cid]).sum(1) > 0.45) & (np.linalg.norm(root - root[cid], axis=1) < sp * 2.2)
     w = (k * same * r.uniform(0.55, 1, m)).astype(np.float32)[:, None] * tv[None] ** 1.25
@@ -94,15 +99,13 @@ def wool(T, own, root, nor, L, eye, tv, dens, r):
     """부드러운 털: 물결은 옆 털과 이어지고, 크고 작은 뭉치가 세 겹으로 겹친다. 같은 크기의 뭉치를 고르게 깔면 비늘이나 뜨개처럼 보인다.
     amp 물결 폭(m), lam 물결 한 번의 길이(m), rough 뭉치마다 물결이 어긋나는 정도, tuft (큰, 중간, 가는) 뭉치가 모이는 정도, big·mid 뭉치 크기(m)"""
     m = len(root)
-    fine = np.full(m, 0.0022, np.float32)
+    fine = np.full(m, 0.0022, np.float32, like=root)
     far = step(0.010, 0.020, eye)
     P = own
     P, _ = gather(P, root, nor, fine, T["t3"], 0.30, dens, tv, r)
     c = np.flatnonzero(r.random(m) < np.clip(1 / (dens * (T["mid"] * 1000) ** 2 * 0.8), 0, 1))
-    _, j = cKDTree(np.c_[root, nor * 0.009][c]).query(np.c_[root, nor * 0.009], workers=CORES)
-    tg = nrm(np.gradient(P, axis=1))
-    sd = nrm(np.cross(tg, nor[:, None]) + 1e-5)
-    up = np.cross(sd, tg)
+    P6 = np.concatenate([root, nor * 0.009], 1)
+    _, j = nearest(P6[c], P6)
     s = L[:, None] * tv
     ph = (
         6.283 * s / T["lam"][:, None] * r.uniform(0.8, 1.25, len(c))[j][:, None]
@@ -114,11 +117,16 @@ def wool(T, own, root, nor, L, eye, tv, dens, r):
     )
     A = (T["amp"] * r.uniform(0.55, 1.4, len(c))[j] * far)[:, None] * step(0, 0.40, tv)
     ph, A = ph.astype(np.float32), A.astype(np.float32)
-    P = (
-        P
-        + ((np.sin(ph) - np.sin(ph[:, :1])) * A)[..., None] * sd
-        + (np.cos(ph) - np.cos(ph[:, :1])).__mul__(A * T["loft"][:, None])[..., None] * up
-    )
+
+    def wave(at):
+        tg = nrm(np.gradient(P[at], axis=1))
+        sd = nrm(np.cross(tg, nor[at, None]) + 1e-5)
+        up = np.cross(sd, tg)
+        side = (np.sin(ph[at]) - np.sin(ph[at, :1])) * A[at]
+        high = (np.cos(ph[at]) - np.cos(ph[at, :1])) * (A[at] * T["loft"][at, None])
+        return P[at] + side[..., None] * sd + high[..., None] * up
+
+    P = rows(wave, m)
     P, _ = gather(P, root, nor, T["mid"], T["t2"] * far, 0.28, dens, tv, r)
     P, _ = gather(P, root, nor, T["big"], T["t1"] * far, 0.55, dens, tv, r)
     return P
@@ -127,23 +135,27 @@ def wool(T, own, root, nor, L, eye, tv, dens, r):
 def scissor(B, C, pos, root, L, r):
     """가위질: 정해 둔 둥근 모양(B.trim) 밖으로 나간 털끝을 자른다"""
     m, K = pos.shape[:2]
-    d = (
-        B.trim(C, fold((pos + root[:, None]).reshape(-1, 3)).reshape(m, K, 3))
-        - (r.normal(0, 0.0011, m) + (r.random(m) < 0.05) * r.uniform(0, 0.005, m))[:, None]
-    )
-    out = d > 0
-    out[:, 0] = False
-    hit = out.any(1)
-    i = np.where(hit, out.argmax(1), K - 1)
-    n = np.arange(m)
-    a, b = d[n, i - 1], d[n, i]
-    u = np.where(hit, i - 1 + np.clip(-a / np.maximum(b - a, 1e-6), 0, 1), K - 1).astype(np.float32)
-    u = np.maximum(u, np.clip(0.0045 / np.maximum(L, 0.001), 0, 1) * (K - 1))
-    e = np.linspace(0, 1, K)[None] * u[:, None]
-    k = np.minimum(e.astype(int), K - 2)
-    f = (e - k)[..., None]
-    k_ = n[:, None]
-    return pos[k_, k] * (1 - f) + pos[k_, k + 1] * f, L * u / (K - 1)
+    far = B.trim(C, fold((pos + root[:, None]).reshape(-1, 3)).reshape(m, K, 3))
+    rough = r.normal(0, 0.0011, m) + (r.random(m) < 0.05) * r.uniform(0, 0.005, m)
+
+    def cut(at):
+        d, h = far[at] - rough[at, None], pos[at]
+        out = d > 0
+        out[:, 0] = False
+        hit = out.any(1)
+        i = np.where(hit, out.argmax(1), K - 1)
+        n = np.arange(len(h))
+        a, b = d[n, i - 1], d[n, i]
+        u = np.where(hit, i - 1 + np.clip(-a / np.maximum(b - a, 1e-6), 0, 1), K - 1)
+        u = u.astype(np.float32)
+        u = np.maximum(u, np.clip(0.0045 / np.maximum(L[at], 0.001), 0, 1) * (K - 1))
+        e = np.linspace(0, 1, K)[None] * u[:, None]
+        k = np.minimum(e.astype(int), K - 2)
+        f = (e - k)[..., None]
+        k_ = n[:, None]
+        return h[k_, k] * (1 - f) + h[k_, k + 1] * f, L[at] * u / (K - 1)
+
+    return halves(cut, m)
 
 
 def clear_eye(pos, L, keep, c, cam, w, veil=0.0):
@@ -213,15 +225,14 @@ def clump(T, own, root, cid, dd, nor, d, L, fly, tv, r, C):
     return pos
 
 
-def grow(D, want, f, K=9, seed=5):
-    """f: 살까지의 거리(shape.Grid)"""
-    B = shape.B
-    r = np.random.default_rng(seed)
-    P, N, F = D["p"], D["n"], D["i"]
-    a, b, c = P[F[:, 0]], P[F[:, 1]], P[F[:, 2]]
-    ar = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
-    C = Ctx(B, (a + b + c) / 3, nrm(N[F].mean(1)))
-    den = np.asarray(B.coat(C)["den"], np.float64)
+EVEN = 64
+
+
+def _thick(B, p, n, area):
+    """살의 면마다 털이 얼마나 날지. p, n, area: 면의 가운데, 방향, 넓이"""
+    shape.use(B)
+    C = Ctx(B, p, n)
+    den = np.broadcast_to(np.asarray(B.coat(C)["den"], np.float64), (len(p),)).copy()
     den = (
         den
         * (1 - 0.55 * C.w[:, 0] * step(-0.35, -0.9, C.n[:, 2]) * step(0.02, 0.09, C.y))
@@ -260,9 +271,31 @@ def grow(D, want, f, K=9, seed=5):
     )  # 목이 늘어나는 만큼(fit.js의 rise) 촘촘히
     if B.EAR_FACE is not None:
         den *= 1 - B.earBare * C.w[:, EAR] * step(0.0, -0.4, B.ear_back(C))
-    e = ar * den
-    e *= want * 1.02 / e.sum()
-    fi = np.repeat(np.arange(len(F)), r.poisson(e))
+    return area * den
+
+
+def how_many(D, want):
+    """살의 면마다 털을 몇 올쯤 심을지. 이것으로 난수를 뽑아서, 끝자리만 달라도 그 뒤의 털이 모두 다른 자리에 날 수 있다.
+    그래서 GPU가 있어도 CPU로 계산한다. 옆 프로세스(beside.py)와 나눌 때도 끝자리가 같게 EVEN의 배수에서 자른다.
+    면이 9만 개라 괜찮다. 조각이 2만 개보다 작으면 numpy가 행렬을 다른 방법으로 곱해서 끝자리가 달라진다"""
+    P, N, F = D["p"], D["n"], D["i"]
+    a, b, c = P[F[:, 0]], P[F[:, 1]], P[F[:, 2]]
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+    faces = (a + b + c) / 3, nrm(N[F].mean(1)), area
+    many = beside.how_many()
+    ends = [len(F) * k // many // EVEN * EVEN for k in range(many)] + [len(F)]
+    pieces = [(shape.B, *(x[i:j] for x in faces)) for i, j in zip(ends, ends[1:])]
+    e = np.concatenate(beside.share(_thick, pieces))
+    return e * (want * 1.02 / e.sum())
+
+
+@on_gpu.run
+def grow(D, want, each, f, K=9, seed=5):
+    """each: how_many(D, want)의 답, f: 살까지의 거리(shape.Grid)"""
+    B = shape.B
+    r = np.random.default_rng(seed)
+    P, N, F = D["p"], D["n"], on_gpu.to_cpu(D["i"])
+    fi = np.repeat(np.arange(len(F)), r.poisson(on_gpu.to_cpu(each)))
     m = len(fi)
     u, v = r.random(m), r.random(m)
     s = u + v > 1
@@ -271,7 +304,7 @@ def grow(D, want, f, K=9, seed=5):
     root = (P[F[fi]] * bc[..., None]).sum(1)
     nor = nrm((N[F[fi]] * bc[..., None]).sum(1))
     C = Ctx(B, root, nor)
-    T = {k: np.broadcast_to(np.asarray(x, np.float32), (m,)).copy() for k, x in B.coat(C).items()}
+    T = {k: on_gpu.spread_to(x, m, np.float32, root) for k, x in B.coat(C).items()}
     hush = getattr(B, "HUSH", 0.0) * step(
         B.MOUTH[0][1] + B.MOUTH[1][1] - 0.006, B.MOUTH[0][1] + B.MOUTH[1][1] - 0.018, C.y
     )
@@ -292,23 +325,23 @@ def grow(D, want, f, K=9, seed=5):
     tree = np.flatnonzero(
         r.random(m) < np.clip(1 / (want / 1.1e5 * T["den"] * (T["sp"] * 1000) ** 2 * 0.8), 0, 1)
     )
-    P6 = np.c_[root, nor * 0.009]
+    P6 = np.concatenate([root, nor * 0.009], 1)
     if "lock" in T:  # 곱슬 가닥은 굵기가 고르다: 가운데로 두 번 옮겨 고르게 나눈다
         for _ in range(2):
-            _, j = cKDTree(P6[tree]).query(P6, workers=CORES)
+            _, j = nearest(P6[tree], P6)
             w_ = np.bincount(j, minlength=len(tree)).clip(1)
             mid = np.stack([np.bincount(j, P6[:, k], len(tree)) for k in range(6)], 1) / w_[:, None]
-            tree = np.unique(cKDTree(P6).query(mid, workers=CORES)[1])
+            tree = np.unique(on_gpu.to_cpu(nearest(P6, mid)[1]))
     lk = "lock" in T
-    dd, j = cKDTree((P6 if lk else root)[tree]).query(
-        (P6 if lk else root) + r.normal(0, 0.0005, (m, 6 if lk else 3)), workers=CORES
+    dd, j = nearest(
+        (P6 if lk else root)[tree], (P6 if lk else root) + r.normal(0, 0.0005, (m, 6 if lk else 3))
     )
     cid = tree[j]
     dd = (
         np.linalg.norm(root - root[cid], axis=1) if lk else dd
     )  # 귀처럼 얇은 곳에서 앞뒷면 털이 한 가닥이 되지 않게 살의 방향도 같이 본다
     big = tree[r.random(len(tree)) < 0.10]
-    big = big[cKDTree(root[big]).query(root, workers=CORES)[1]]
+    big = big[nearest(root[big], root)[1]]
     fl = B.flow(C)
     fl = (
         fl + np.stack([noise(root, 31 + k, 0.034) for k in range(3)], 1) * T["swirl"][:, None]
@@ -318,7 +351,7 @@ def grow(D, want, f, K=9, seed=5):
     tan = nrm(fl - (fl * nor).sum(1, keepdims=True) * nor)
     jit = r.normal(0, 1, (m, 3)).astype(np.float32)
     li = np.clip(T["lift"], 0, 1)[:, None]
-    ms = T.get("mess", np.ones(m, np.float32))[
+    ms = T.get("mess", np.ones(m, np.float32, like=root))[
         :, None
     ]  # mess: 결이 흐트러진 정도(1 = 복슬복슬, 0 = 빗은 털)
     d = nrm(
@@ -388,58 +421,63 @@ def grow(D, want, f, K=9, seed=5):
     bad = np.flatnonzero((fx < 0.0006) & (np.tile(np.arange(K), m) > 0))
     q[bad] += grad(f, q[bad], 7e-4, fx[bad]) * (0.0009 - fx[bad])[:, None]
     R = B.OPEN[0] / 0.0097 if B.SOCKET else B.EYE_R / 0.0100
-    keep = np.ones(m, bool)
+    keep = np.ones(m, bool, like=root)
     L0 = L.copy()
     veil = getattr(B, "VEIL", 0.0)
     # 눈까지 닿을 수 있는 털만 본다. 가닥으로 모이며 조금 옮겨지는 만큼 넉넉히 잡는다
     eyed = np.flatnonzero(C.de < 0.10 + 1.3 * L)
-    pos_, L_, keep_ = pos[eyed], L[eyed], keep[eyed]
-    q = pos_.reshape(-1, 3)
-    for s in (-1, 1):
-        c = B.EYE * V(s, 1, 1)
-        G = B.GAZE * V(s, 1, 1)
-        rel = q - c
-        al = rel @ G
-        per = rel - al[:, None] * G
-        pl = np.linalg.norm(per, axis=1)
-        pr = np.where(per[:, 2] > 0, 0.0074 * (1 - veil), 0.0088) * R
-        i = np.flatnonzero((al > 0) & (al < 0.04) & (pl < pr) & (np.abs(q[:, 0]) > 0.006))
-        q[i] += (
-            per[i]
-            / np.maximum(pl[i], 1e-5)[:, None]
-            * ((pr[i] - pl[i]) * (0.4 + 0.6 * np.clip(pl[i] / pr[i], 0, 1)))[:, None]
-        )
-        for cam, z in (
-            (G, 1),
-            (V(0, -1, 0.05), 1),
-            (V(0.62 * s, -0.78, 0.10), 1),
-            (V(0.95 * s, -0.30, 0.10), 0.74),
-            *(
-                (
-                    (V(-0.30 * s, -0.95, 0.05), 1),
-                    (V(0, -0.85, 0.53), 1),
-                    (V(-0.28 * s, -0.90, 0.33), 1),
-                )
-                if B.EYE_RIM
-                else ()
-            ),
-        ) + (((V(0.25 * s, -0.83, 0.50), 1),) if np.mean(B.FUR["L"][4]) > 0.030 else ()):
-            pos_, L_ = clear_eye(
-                pos_,
-                L_,
-                keep_,
-                c + G * 0.004 * (z == 1),
-                nrm(cam),
-                getattr(B, "WINDOW", 0.0072 if near else 0.0098 if soft else 0.0086) * R * z,
-                veil,
-            )
+
+    def open_eyes(some):
+        at = eyed[some]
+        pos_, L_, keep_ = pos[at], L[at], keep[at]
         q = pos_.reshape(-1, 3)
-    pos[eyed], L[eyed], keep[eyed] = pos_, L_, keep_
+        for s in (-1, 1):
+            c = B.EYE * V(s, 1, 1)
+            G = B.GAZE * V(s, 1, 1)
+            rel = q - c
+            al = rel @ G
+            per = rel - al[:, None] * G
+            pl = np.linalg.norm(per, axis=1)
+            pr = np.where(per[:, 2] > 0, 0.0074 * (1 - veil), 0.0088) * R
+            i = np.flatnonzero((al > 0) & (al < 0.04) & (pl < pr) & (np.abs(q[:, 0]) > 0.006))
+            q[i] += (
+                per[i]
+                / np.maximum(pl[i], 1e-5)[:, None]
+                * ((pr[i] - pl[i]) * (0.4 + 0.6 * np.clip(pl[i] / pr[i], 0, 1)))[:, None]
+            )
+            for cam, z in (
+                (G, 1),
+                (V(0, -1, 0.05), 1),
+                (V(0.62 * s, -0.78, 0.10), 1),
+                (V(0.95 * s, -0.30, 0.10), 0.74),
+                *(
+                    (
+                        (V(-0.30 * s, -0.95, 0.05), 1),
+                        (V(0, -0.85, 0.53), 1),
+                        (V(-0.28 * s, -0.90, 0.33), 1),
+                    )
+                    if B.EYE_RIM
+                    else ()
+                ),
+            ) + (((V(0.25 * s, -0.83, 0.50), 1),) if np.mean(B.FUR["L"][4]) > 0.030 else ()):
+                pos_, L_ = clear_eye(
+                    pos_,
+                    L_,
+                    keep_,
+                    c + G * 0.004 * (z == 1),
+                    nrm(cam),
+                    getattr(B, "WINDOW", 0.0072 if near else 0.0098 if soft else 0.0086) * R * z,
+                    veil,
+                )
+            q = pos_.reshape(-1, 3)
+        return pos_, L_, keep_
+
+    pos[eyed], L[eyed], keep[eyed] = halves(open_eyes, len(eyed))
     # 납작한 얼굴의 긴 털(페키니즈)이 작은 코를 덮지 않게, 코앞으로 들어오는 털도 조금 넉넉히 자른다. 코 밑의 윗입술에서 난 털은 둔다
     wide = 0.0125 * B.NOSE_S[0]
     by = np.flatnonzero(length(C.q - B.NOSE) < 0.03 + 1.3 * L)
     by = by[(C.q[by, 1] > B.NOSE[1]) | (np.hypot(C.q[by, 0], C.q[by, 2] - B.NOSE[2]) > wide)]
-    ok = np.ones(len(by), bool)
+    ok = np.ones(len(by), bool, like=root)
     for x in (0, -0.6, 0.6):
         pos[by], L[by] = clear_eye(pos[by], L[by], ok, B.NOSE, nrm(V(x, -1, 0.05)), 1.25 * wide)
     keep[by] &= ok

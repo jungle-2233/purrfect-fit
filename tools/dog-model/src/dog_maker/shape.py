@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import fast
+from . import beside, fast, fast_gpu, on_gpu
 from .stopping import check, with_reasons
 
 
@@ -17,7 +17,7 @@ def V(*a):
     return np.array(a, np.float32)
 
 
-@fast.instead(fast.length)
+@fast.instead(fast.length, fast_gpu.length)
 def length(v):
     """마지막 축(2칸이나 3칸)의 길이. x, y, z를 따로 떼어 계산하면 np.linalg.norm보다 열 배쯤 빠르다"""
     return np.sqrt(_sum(*(v[..., i] for i in range(v.shape[-1]))))
@@ -37,6 +37,8 @@ def _sum(x, y, *z):
 
 def shift(op, p, v):
     """op(p, v): 점 (..., 3)마다 같은 값 (3,)을 빼거나(np.subtract) 곱하기(np.multiply). 세 칸씩 계산하면 느려서 64점을 한 줄로 이어 한꺼번에 한다"""
+    if on_gpu.on():
+        return op(p, v)
     n = p.size // 3
     m = n - n % 64
     if m < 256 or not p.flags.c_contiguous:
@@ -48,13 +50,13 @@ def shift(op, p, v):
     return o.reshape(p.shape)
 
 
-@fast.instead(fast.step)
+@fast.instead(fast.step, fast_gpu.step)
 def step(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
 
 
-@fast.instead(fast.smin)
+@fast.instead(fast.smin, fast_gpu.smin)
 def smin(a, b, k):
     h = k - np.abs(a - b)
     if h.ndim == 0:
@@ -68,6 +70,7 @@ def smin(a, b, k):
     return np.minimum(a, b) - h
 
 
+@fast.instead(None, fast_gpu.smax)
 def smax(a, b, k):
     return -smin(-a, -b, k)
 
@@ -94,7 +97,7 @@ def together(p):
         _seen.keep = old
 
 
-@fast.instead(fast.ell)
+@fast.instead(fast.ell, fast_gpu.ell)
 def ell(p, c, r, rot=None):
     """타원 공. 점마다 세 칸을 돌지 않고 x, y, z를 따로 계산한다(답은 같고 네 배쯤 빠르다)"""
     c, r = V(*c), V(*r)
@@ -117,7 +120,7 @@ def ell(p, c, r, rot=None):
     return t
 
 
-@fast.instead(fast.cone)
+@fast.instead(fast.cone, fast_gpu.cone)
 def cone(p, a, b, ra, rb):
     a, b = V(*a), V(*b)
     ab = b - a
@@ -129,7 +132,7 @@ def cone(p, a, b, ra, rb):
     )
 
 
-@fast.instead(fast.rcone)
+@fast.instead(fast.rcone, fast_gpu.rcone)
 def rcone(p, a, b, ra, rb):
     """굵기가 다른 두 공을 매끈하게 잇는다. cone은 굵기가 빨리 변하면 끝에 금이 가 보인다"""
     a, b = V(*a), V(*b)
@@ -161,7 +164,7 @@ def ry(d):
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
-@fast.instead(fast.nrm)
+@fast.instead(fast.nrm, fast_gpu.nrm)
 def nrm(v):
     return v / np.maximum(length(v)[..., None], 1e-9)
 
@@ -233,7 +236,12 @@ def blade(p, base, tip, face, width, thick, cup=0.006, out=0.0, blunt=0.52, pinc
     s = np.cross(u, f)
     s = s * np.sign(s[0])
     q = shift(np.subtract, p, base)
-    a, b, c = q @ u, q @ s, q @ f
+    return leaf(q @ u, q @ s, q @ f, L, width, thick, cup, out, blunt, pinch)
+
+
+@fast.instead(fast.leaf)
+def leaf(a, b, c, L, width, thick, cup, out, blunt, pinch):
+    """blade의 세모까지의 거리. a, b, c: 밑동에서 끝 쪽, 옆, 두께 쪽으로 잰 자리, L: 밑동에서 끝까지"""
     t = np.clip(a / L, 0, 1)
     w = width * (1 - t**1.7) ** blunt * (1 - 0.10 * np.clip(-a / L, 0, 1))
     b = b - out * np.sin(np.pi * np.clip(t + 0.12, 0, 1)) * w
@@ -414,20 +422,39 @@ CORES = min(
 _POOL = ThreadPoolExecutor(CORES)
 
 
+class Shared:
+    """옆 프로세스들(beside.py)과도 나눠 재는 거리 함수. f: 지금 품종(B)을 재는, 파일 맨 바깥에 있는 함수"""
+
+    def __init__(self, f):
+        self.f = f
+
+    def __call__(self, p):
+        return spread(self, p)[0]
+
+
+def _measure(f, breed, parts):
+    use(breed)
+    return list(_POOL.map(lambda p: _inside(f, p), parts))
+
+
 def spread(f, *many):
-    """점 묶음마다 f를 여러 코어로 나눠 계산한다. 5만 점보다 잘게 나누면 스레드끼리 차례를 기다리느라, 크게 나누면 메모리를 오가느라 느려진다"""
+    """점 묶음마다 f를 여러 코어로 나눠 계산한다. 5만 점보다 잘게 나누면 스레드끼리 차례를 기다리느라, 크게 나누면 메모리를 오가느라 느려진다.
+    답의 끝자리가 조각을 나눈 자리에 따라 달라서, 옆 프로세스가 있든 없든 똑같이 나눈다"""
     check()
+    f, shared = (f.f, True) if isinstance(f, Shared) else (f, False)
     many = [p.astype(np.float32, copy=False) for p in many]
     n = [p.size // 3 for p in many]
     w = sum(n) // 50000
-    if w < 2 or min(n) < 20000 or getattr(_seen, "inside", False):
+    if on_gpu.on() or w < 2 or min(n) < 20000 or getattr(_seen, "inside", False):
         return [f(p) for p in many]  # 이미 나눠 맡은 일 안에서는 더 나누지 않는다
-    r = list(
-        _POOL.map(
-            lambda p: _inside(f, p),
-            np.array_split(np.concatenate(many) if len(many) > 1 else many[0], w),
-        )
-    )
+    parts = np.array_split(np.concatenate(many) if len(many) > 1 else many[0], w)
+    if shared:
+        hands = min(beside.how_many(), w)
+        ends = [w * k // hands for k in range(hands + 1)]
+        pieces = [(f, B, parts[a:b]) for a, b in zip(ends, ends[1:])]
+        r = sum(beside.share(_measure, pieces), [])
+    else:
+        r = _measure(f, B, parts)
     if isinstance(r[0], dict):
         return [{k: np.concatenate([d[k] for d in r]) for k in r[0]}]
     return np.split(np.concatenate(r), np.cumsum([len(p) for p in many])[:-1])
@@ -435,9 +462,16 @@ def spread(f, *many):
 
 def halves(f, n):
     """0부터 n까지를 코어 수만큼 나눠 f(그 사이)를 같이 하고, 답들을 저마다 이어 붙인다"""
+    if on_gpu.on() or getattr(_seen, "inside", False):
+        return list(f(slice(0, n)))
     ends = [n * k // CORES for k in range(CORES + 1)]
     r = _POOL.map(lambda s: _inside(f, s), [slice(a, b) for a, b in zip(ends, ends[1:])])
     return [np.concatenate(v) for v in zip(*r)]
+
+
+def rows(f, n):
+    """halves와 같은데 f의 답이 배열 하나다"""
+    return halves(lambda some: (f(some),), n)[0]
 
 
 def each(work, many):
@@ -447,11 +481,13 @@ def each(work, many):
     return list(_POOL.map(with_reasons(lambda one: _inside(work, one)), many))
 
 
-def nearest(at, to, k=1, **how):
+def nearest(at, to, k=1, workers=CORES, **how):
     """to의 자리마다 가장 가까운 at k개의 (거리, 번호). cKDTree.query와 답이 같다.
     가까운 자리끼리 이어서 찾으면 메모리에서 같은 곳을 읽어 1/4쯤 빠르다"""
+    if on_gpu.on():
+        return on_gpu.nearest(at, to, k)
     order = np.lexsort((to[:, :3] // 0.01).astype(np.int32).T)
-    found = cKDTree(at).query(to[order], k=k, workers=CORES, **how)
+    found = cKDTree(at).query(to[order], k=k, workers=workers, **how)
     out = tuple(np.empty_like(x) for x in found)
     for x, y in zip(out, found):
         x[order] = y
@@ -523,7 +559,7 @@ def field(f, x, y, z):
             t = (axes[k] - few[k][i]) / (few[k][i + 1] - few[k][i])
             d = fast.between(d, i, t.astype(np.float32), k)
         # 이웃 값으로 채운 거리는 성긴 칸의 대각선 절반(0.87칸)까지 틀릴 수 있다. 겉면에서 한 칸 안은 모두 다시 잰다
-        near = np.stack(np.nonzero(np.abs(d) < (0.87 * 2 + 1) * stride * (x[1] - x[0])), -1)
+        near = fast.within(d, (0.87 * 2 + 1) * stride * (x[1] - x[0]))
         d[tuple(near.T)] = f(np.stack([a[near[:, k]] for k, a in enumerate(axes)], -1))
         few = axes
     return d
@@ -537,6 +573,7 @@ class Grid:
         self.d, self.axes, self.h = d, (x, y, z), float(x[1] - x[0])
         self.lo = V(x[0], y[0], z[0])
         self.hi = V(x[-1], y[-1], z[-1])
+        self._there = None
 
     def __call__(self, p):
         return spread(self._at, p)[0]
@@ -544,7 +581,14 @@ class Grid:
     def _at(self, p):
         q = fold(p)
         c = np.clip(q, self.lo, self.hi)
-        return fast.lookup(self.d, (c - self.lo) / self.h) + length(q - c)
+        return self._read((c - self.lo) / self.h) + length(q - c)
+
+    def _read(self, at):
+        if not on_gpu.on():
+            return fast.lookup(self.d, at)
+        if self._there is None:  # 한 번만 보내 두고 계속 쓴다
+            self._there = on_gpu.to_gpu(self.d)
+        return fast.lookup(self._there, at)
 
     def on(self, *axes):
         """다른 격자(축마다의 자리)에서의 거리"""
@@ -605,6 +649,11 @@ def eye_gap(q):
     return (e * w + r * (1 - w)).astype(np.float32)
 
 
+def skin(p):
+    """살 겉면까지의 거리. p는 접지 않은 점"""
+    return sdf(fold(p))
+
+
 def sdf(p):
     """살 겉면까지의 거리(안쪽이 -). p는 parts와 같다"""
     return spread(_sdf, p)[0]
@@ -663,10 +712,10 @@ def weights(p, k=0.006):
 def along_tail(p):
     """꼬리의 어디쯤인지(0~마디 수), 꼬리 방향, 꼬리에서 바깥쪽 방향"""
     T = B.TAIL
-    best = np.full(len(p), 1e9)
-    s = np.zeros(len(p), np.float32)
-    dr = np.zeros((len(p), 3), np.float32)
-    near = np.zeros((len(p), 3), np.float32)
+    best = np.full(len(p), 1e9, like=p)
+    s = np.zeros(len(p), np.float32, like=p)
+    dr = np.zeros((len(p), 3), np.float32, like=p)
+    near = np.zeros((len(p), 3), np.float32, like=p)
     for i in range(len(T) - 1):
         ab = T[i + 1] - T[i]
         t = np.clip(((p - T[i]) @ ab) / (ab @ ab), 0, 1)

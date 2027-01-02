@@ -45,8 +45,6 @@ FACE_SCORE = 0.3
 
 def _crop(dog: Dog, head: bool) -> Image.Image:
     """배경을 회색으로 지우고 머리나 몸만 잘라 낸다"""
-    picture = np.array(dog.image)
-    picture[~dog.mask] = 200
     height, width = dog.mask.shape
     if head:
         face = dog.points[:5]
@@ -54,10 +52,13 @@ def _crop(dog: Dog, head: bool) -> Image.Image:
         size = max(np.ptp(face[:, 0]), np.ptp(face[:, 1]), 0.05 * width) * 1.1
         left, right, top, bottom = x - size, x + size, y - size * 1.1, y + size * 0.9
     else:
-        ys, xs = np.nonzero(dog.mask)
-        left, right, top, bottom = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+        ys, xs = (np.flatnonzero(dog.mask.any(way)) for way in (1, 0))
+        left, right, top, bottom = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
     box = (max(0, left), max(0, top), min(width, right), min(height, bottom))
-    return Image.fromarray(picture).crop(tuple(int(v) for v in box))
+    left, top, right, bottom = (int(v) for v in box)
+    picture = np.array(dog.image.crop((left, top, right, bottom)))
+    picture[~dog.mask[top:bottom, left:right]] = 200
+    return Image.fromarray(picture)
 
 
 def read_ears(dogs: dict[str, Dog]) -> tuple[str | None, str | None]:
