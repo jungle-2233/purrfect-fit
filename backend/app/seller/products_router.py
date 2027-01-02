@@ -11,9 +11,10 @@ from app.auth.dependencies import (
 )
 from app.auth.security import AccessTokenClaims
 from app.core.db import DbSession
-from app.seller import product_sizes, products_service
+from app.seller import product_features, product_sizes, products_service
 from app.seller.product_photos import PRODUCT_BODY, ProductUpload
 from app.seller.product_schemas import (
+    ProductChoices,
     ProductCreated,
     SaleStatusUpdate,
     SizeReview,
@@ -22,6 +23,12 @@ from app.seller.product_schemas import (
 )
 
 products_router = APIRouter(prefix="/products", dependencies=[Depends(ensure_allowed_origin)])
+
+
+@products_router.get("/choices")
+def get_choices(db: DbSession, _: CurrentUserStrict) -> ProductChoices:
+    """상품 등록 화면에서 고를 카테고리와 특징"""
+    return product_features.read_choices(db)
 
 
 # 사진을 받는 동안 DB 자리를 잡지 않게, 토큰만 먼저 보고 세션은 사진을 다 받은 뒤 확인한다

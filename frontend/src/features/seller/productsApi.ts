@@ -1,7 +1,11 @@
 import { apiRequest } from "@/lib/apiClient";
-import type { ProductInput, SizeReview, SizeStatus, SizeTable } from "./productTypes";
+import type { ProductChoices, ProductInput, SizeReview, SizeStatus, SizeTable } from "./productTypes";
 
 const PRODUCTS = "/api/seller/products";
+
+export function fetchProductChoices(): Promise<ProductChoices> {
+  return apiRequest(`${PRODUCTS}/choices`);
+}
 
 /** 상품을 등록한다. 같은 productId로 다시 보내면 한 번만 등록된다. */
 export function createProduct(productId: string, input: ProductInput, cover: Blob, details: File[]): Promise<{ sizeStatus: SizeStatus | null }> {

@@ -17,9 +17,9 @@ export function toStatusFilter(value: unknown): SaleStatusFilter {
 
 export function filterProducts(products: SellerDashboardProduct[], status: SaleStatusFilter, query: string): SellerDashboardProduct[] {
   const word = query.trim().toLowerCase();
-  return products.filter(({ saleStatus, name, brand, category, categoryDetail }) =>
+  return products.filter(({ saleStatus, name, brand, categoryName, categoryDetail }) =>
     (status === "all" || saleStatus === status) &&
-    [name, brand, formatSellerCategoryPath(category, categoryDetail)].some((text) => text.toLowerCase().includes(word)));
+    [name, brand, formatSellerCategoryPath(categoryName, categoryDetail)].some((text) => text.toLowerCase().includes(word)));
 }
 
 /** "1,200"처럼 쉼표를 적어도 된다. 0~100,000의 정수가 아니면 null */

@@ -18,6 +18,8 @@ export type ProductForm = {
   stock: string;
   rows: OptionRow[];
   basis: Basis;
+  tags: string[];
+  isStretchy: boolean | null;
   chest: Chest;
 };
 
@@ -35,21 +37,44 @@ export const emptyRow = (label = ""): OptionRow => ({ label, neck: "", chest: ""
 export const EMPTY_PRODUCT: ProductForm = {
   category: "", name: "", brand: "", price: "", keywords: "", ingredients: "", isShoes: false, stock: "",
   rows: ["S", "M", "L"].map((label) => emptyRow(label)),
-  basis: null,
-  chest: "girth",
+  basis: null, chest: "girth", tags: [], isStretchy: null,
 };
 
 export const isClothes = (category: string) => category === "clothes";
 export const isEdible = (category: string) => EDIBLE.includes(category);
 export const hasSizes = (rows: SizeRow[], parts: readonly Part[]) => rows.some((row) => parts.some((part) => row[part].trim()));
 
-function toCount(text: string): number | null {
+export function toCount(text: string): number | null {
   const digits = text.replace(/[,\s]/g, "");
   return /^\d+$/.test(digits) ? Number(digits) : null;
 }
 
 export function toKeywords(text: string): string[] {
   return [...new Set(text.split(",").map((word) => word.trim()).filter(Boolean))];
+}
+
+/** 특징을 고르거나 뺀다. 함께 고를 수 없는 특징은 새로 고른 쪽만 남긴다. */
+export function toggleTag(tags: string[], code: string, conflicts: [string, string][]): string[] {
+  if (tags.includes(code)) return tags.filter((tag) => tag !== code);
+  const blocked = conflicts.filter((pair) => pair.includes(code)).flat();
+  return [...tags.filter((tag) => !blocked.includes(tag)), code];
+}
+
+/** 아직 안 채운 필수 항목. 저장할 때의 자세한 검사는 toProductInput이 한다. */
+export function missingFields(form: ProductForm, hasCover: boolean): string[] {
+  const { category, rows } = form;
+  const stocks = isClothes(category) ? rows.map((row) => row.stock) : [form.stock];
+  const checks: [string, boolean][] = [
+    ["상품 종류", !!category],
+    ["상품 이름", !!form.name.trim()],
+    ["브랜드", !!form.brand.trim()],
+    ["가격", !!form.price.trim()],
+    ["대표 사진", hasCover],
+    ["사이즈 이름", !isClothes(category) || rows.every((row) => row.label.trim())],
+    ["재고", stocks.every((stock) => stock.trim())],
+    ["무엇을 잰 치수인지", !isClothes(category) || !hasSizes(rows, partsOf(form.isShoes, form.chest)) || !!form.basis],
+  ];
+  return checks.filter(([, isFilled]) => !isFilled).map(([name]) => name);
 }
 
 /** 치수에 times를 곱한다. 숫자로 읽지 못하면 null */
@@ -131,6 +156,7 @@ export function toProductInput(form: ProductForm, saleStatus: ProductInput["sale
   return {
     input: {
       name: form.name.trim(), brand: form.brand.trim(), category, price, saleStatus, options, searchKeywords, isShoes, sizes,
+      tags: form.tags, isStretchy: isClothes(category) && !isShoes ? form.isStretchy : null,
       rawIngredients: isEdible(category) ? form.ingredients.trim() : "",
     },
   };

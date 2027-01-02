@@ -28,4 +28,17 @@ export type ProductInput = {
   rawIngredients: string;
   isShoes: boolean;
   sizes: SizeTable | null;
+  /** 상품 특징의 영문 코드 */
+  tags: string[];
+  /** 옷이 늘어나는지. 모르거나 옷이 아니면 null */
+  isStretchy: boolean | null;
+};
+
+export type FeatureChoice = { code: string; name: string };
+export type ProductChoices = {
+  categories: (FeatureChoice & { features: FeatureChoice[] })[];
+  /** 의류·패션 중 신발일 때 features 대신 쓴다 */
+  shoeFeatures: FeatureChoice[];
+  /** 함께 고를 수 없는 특징 */
+  conflicts: [string, string][];
 };

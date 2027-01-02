@@ -35,6 +35,9 @@
 - `POST /api/seller/products`는 상품 정보(`data`, JSON)와 대표 사진(`cover`) 1장, 상세 사진(`details`) 9장까지를 한 번에 저장합니다. `productId`는 화면이 만들고, 같은 번호로 다시 보내면 한 번만 등록합니다.
 - 치수는 `"34"`나 `"28~32"`처럼 글자로 보내고 모르면 비웁니다. 옷 치수(`garment`)의 범위는 작은 값만 저장합니다.
 - `sizeStatus`는 `reading`(AI가 읽을 차례를 기다림), `needs_check`(확인 필요), `by_hand`(직접 적어야 함), `saved`(저장됨)입니다. 옷이 아니면 null입니다.
+- `GET /api/seller/products/choices`는 등록 화면에서 고를 카테고리(`categories`: `code`, `name`, `features`), 신발일 때의 특징(`shoeFeatures`), 함께 고를 수 없는 특징(`conflicts`)을 보냅니다. 이름은 공통코드에서 읽습니다.
+- 특징은 `tags`에 영문 코드로 보냅니다. 그 카테고리에서 고를 수 없는 특징이나 함께 고를 수 없는 조합은 422로 거절합니다. 카테고리마다 고를 수 있는 특징은 `backend/app/seller/product_features.py`에 있습니다. 옷은 `isStretchy`(모르면 null)도 보냅니다.
+- 임시저장은 쓰던 글자만 그 브라우저에 회원별로 남깁니다. 서버에는 저장하지 않으며 사진은 남지 않습니다.
 - `GET`·`PUT /api/seller/products/{productId}/sizes`로 사진을 보며 확인하거나 직접 적습니다. 저장하면 `product_sizes`, `product_options.size_id`, `products.size_measure_type`, 확인 기록의 `modified`가 함께 바뀝니다. 확인 기록의 `approved`는 AI가 저절로 저장했다는 뜻이라, `size_checks --undo`는 판매자가 저장한 값을 지우지 않습니다. 거절한 기록(`rejected`)은 바꾸지 않습니다. 하나라도 실패하면 모두 저장하지 않습니다.
 - 무엇을 잰 치수인지 모르면 `size_measure_type`은 null이고, 사이즈 추천은 `unknown`입니다.
 - 신발은 `isShoes: true`로 등록하고 `products.tags`에 `shoes`를 넣습니다. 치수는 목·가슴·등 대신 `footLength`(발길이), `footWidth`(발볼)를 받고 `product_size_fit_conditions`에 `foot_length_cm`, `foot_width_cm`로 저장합니다. 숫자가 하나면 `min_value`와 `max_value`에 같은 값을, 범위면 작은 값은 `min_value`, 큰 값은 `max_value`에 넣고 양쪽 경계를 모두 포함합니다. `garment`의 범위는 옷 치수처럼 작은 값 하나로 봅니다.
