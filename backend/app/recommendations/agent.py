@@ -842,16 +842,24 @@ async def save_selections(
     if apply_regular_selections(journey, selections):
         raise HTTPException(409, "선택할 품목이 바뀌었어요. 다시 확인해 주세요.")
 
+    retained_budget_table = (
+        journey.model_copy() if budget_selection is None and journey.budget_selection is not None
+        else None
+    )
     state = SearchState.model_validate(chat.metadata)
     view, _ = await _restore_session_table(chat, user_id, pet_id, journey, state)
     if budget_selection is not None:
         journey.budget_selection = budget_selection
-    if journey.budget_selection is not None:
         view.budget_summary = await to_thread(
-            _read_budget_summary, journey, validate_new_lines=budget_selection is not None,
+            _read_budget_summary, journey, validate_new_lines=True,
         )
+    elif retained_budget_table is not None:
+        view.budget_summary = await to_thread(
+            _read_budget_summary, retained_budget_table, verified_selections=journey.selected,
+        )
+        journey.retain_requested_budget_selections(retained_budget_table)
 
-    # 현재 추천 가능한 선택만 남긴 뒤 대화 메시지 없이 저장한다.
+    # 새 선택은 검증된 것만, 기존 예산 줄은 계속 요청된 것만 대화 메시지 없이 저장한다.
     metadata = journey_metadata(journey, state, stored=chat.metadata)
     await save_chat(chat, {**chat.metadata, **metadata})
     if view.replacement and view.replacement.offer_revision:

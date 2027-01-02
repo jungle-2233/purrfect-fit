@@ -185,6 +185,42 @@ def test_budget_restore_does_not_confirm_partial_total_when_a_selection_is_unava
     assert client.get(path, params=pet).json()["budgetSummary"] == expected
 
 
+@pytest.mark.parametrize("unavailable", ["sold_out", "over_item_limit"])
+def test_id_only_save_preserves_requested_budget_scope_for_unavailable_selection(
+    client, db, budget_chat, unavailable,
+):
+    path, payload, options = budget_chat
+    saved = client.put(f"{path}/selections", json=payload)
+    assert saved.is_success, saved.text
+
+    option = options["request:1"]
+    product = db.get(Product, option.product_id)
+    if unavailable == "sold_out":
+        option.stock = 0
+    else:
+        product.price += 1_000
+    db.flush()
+
+    pet = {"petId": payload["petId"]}
+    unchanged = client.put(f"{path}/selections", json={**pet, "selections": payload["selections"]})
+    assert unchanged.is_success, unchanged.text
+    expected = {**payload["budgetSelection"], "subtotal": None, "overBy": None}
+    assert unchanged.json()["budgetSummary"] == expected
+    assert {row["key"]: row["selectedIds"] for row in unchanged.json()["table"]}["request:1"] == []
+    assert client.get(path, params=pet).json()["budgetSummary"] == expected
+
+    deselected = client.put(f"{path}/selections", json={
+        **pet, "selections": {"request:2": payload["selections"]["request:2"]},
+    })
+    assert deselected.is_success, deselected.text
+    remaining = {
+        "targetAmount": 50_000, "lines": payload["budgetSelection"]["lines"][1:],
+        "subtotal": 15_000, "overBy": 0,
+    }
+    assert deselected.json()["budgetSummary"] == remaining
+    assert client.get(path, params=pet).json()["budgetSummary"] == remaining
+
+
 def test_turn_selection_drops_only_the_changed_line_from_saved_budget(client, budget_chat):
     path, payload, _ = budget_chat
     assert client.put(f"{path}/selections", json=payload).is_success

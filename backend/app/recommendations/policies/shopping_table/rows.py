@@ -26,6 +26,15 @@ class ShoppingTable(BaseModel):
         ]
         return self.budget_selection.model_copy(update={"lines": lines})
 
+    def retain_requested_budget_selections(self, requested: "ShoppingTable") -> None:
+        """상품 ID 전용 저장에서 계속 요청된 기존 예산 줄을 선택 해제로 처리하지 않는다."""
+        budget = requested.budget_for_current_selections()
+        if budget is not None:
+            for line in budget.lines:
+                selected = self.selected.setdefault(line.key, [])
+                if line.product_id not in selected:
+                    selected.append(line.product_id)
+
     def keeps_empty_rows(self) -> bool:
         return bool(self.searches)
 
