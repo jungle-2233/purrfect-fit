@@ -2,7 +2,7 @@
 
 > ❓ **"✅"가 붙은 부분, DB 코드에 있는 것, [팀 결정](decisions.md)에서 정한 것을 빼고 모두 제안입니다.** AI는 제안으로 개발하기 전에 사용자에게 확인받습니다. 방법은 [README](README.md)에 있습니다.
 
-서울숲에서 함께 산책할 강아지를 만나는 모임입니다. 기능 설명은 [#555](https://github.com/jungle-2233/purrfect-fit/issues/555)에 있습니다. API 코드는 `backend/app/walks/`에 있습니다. 화면(`frontend/src/features/walk/`)은 이 API를 씁니다. 신고를 확인하는 관리자 화면은 아직 없습니다.
+서울숲에서 함께 산책할 강아지를 만나는 모임입니다. 기능 설명은 [#555](https://github.com/jungle-2233/purrfect-fit/issues/555)에 있습니다. API 코드는 `backend/app/walks/`에 있습니다. 화면(`frontend/src/features/walk/`)은 이 API를 씁니다. 신고는 관리자가 `/admin/walk-reports`에서 확인합니다.
 
 ## ✅ DB에 있는 값
 
@@ -285,6 +285,22 @@ yeooonee와 chan95821이 2027-01-01에 정했습니다([#575](https://github.com
 - **너무 많이 보내면:** 채팅은 5번까지 몰아 보낼 수 있고 그 뒤로는 약 1.4초에 한 번, 자리는 1초에 15번까지만 전합니다. 옷은 10번까지 몰아 갈아입을 수 있고 그 뒤로는 2초에 한 번입니다.
 - **서버 한 대일 때만 됩니다.** 서버를 여러 대나 여러 프로세스로 늘리면 서로 보이지 않으므로, 그때는 서버끼리 소식을 나누게 고칩니다.
 
+## ✅ 관리자: 신고 확인 (2027-01-02)
+
+관리자와 오류(401, 403, 404)는 [개개팅](penpal.md)과 같습니다. 화면 주소는 `/admin/walk-reports`이고, 쇼핑몰 메뉴에는 넣지 않습니다. 코드는 `backend/app/walks/reports.py`에 있습니다.
+
+| 하는 일 | 주소 | 받는 값 |
+| --- | --- | --- |
+| 신고 목록 | `GET /api/admin/walk-reports?status=received&page=1` (`status`는 `received` 또는 `handled`) | `{ items, page, hasMore }`. 새 신고부터 50건 |
+| 신고 보기 | `GET /api/admin/walk-reports/{reportId}` | 신고 하나 |
+| 처리하기 | `POST /api/admin/walk-reports/{reportId}/handle` (보내는 값 없음) | 신고 하나 |
+
+- 목록 한 줄: `{ reportId, status, reason, detail, createdAt, reportedDogName, reportCount }`. `reportedDogName`은 신고할 때의 이름이고, `reportCount`는 이 신고를 넣어 산책 모임에서 신고당한 횟수입니다. 처리한 지 90일이 지나 지운 신고는 세지 않습니다.
+- 신고 하나에는 `reporterDogName`(강아지를 지웠으면 `null`), `handledAt`, `startsAt`, `meetingSpot`, `notices`(`[{ body, createdAt }]`), `isReportedHost`, `walkGreeting`, `walkBite`가 더 있습니다. 모임, 공지, 성향은 신고할 때 복사한 값입니다.
+- 이메일, 표시 이름, 회원 번호는 보내지 않습니다.
+- 관리자가 신고당한 신고는 그 관리자에게 보이지 않습니다(404).
+- 처리함으로만 바꿉니다. 다시 눌러도 처음 처리한 때는 그대로입니다. 누구에게도 처리 결과를 알리지 않습니다.
+
 ## 다음에 만들 API
 
-신고를 확인하는 관리자 API와 화면입니다. 그전까지는 팀이 DB의 `walk_reports`에서 확인합니다. 산책 이용 정지는 저장할 표가 없어 따로 정해야 합니다.
+산책 이용 정지입니다. 저장할 표가 없어 따로 정해야 합니다.
