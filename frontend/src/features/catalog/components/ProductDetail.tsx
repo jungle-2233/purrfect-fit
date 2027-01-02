@@ -52,9 +52,9 @@ export async function ProductDetail({ productId, recommendation, ClothesStage }:
                 className={item.imageFit === "contain" ? "object-contain" : "object-cover"} />
             </div>
           </div>
-          <section>
+          <section className="min-w-0">
             <p className="text-sm font-bold text-safe">{item.category} · {item.brand}</p>
-            <h1 className="mt-2 text-3xl font-black lg:text-4xl">{item.name}</h1>
+            <h1 className="mt-2 text-3xl font-black wrap-anywhere lg:text-4xl">{item.name}</h1>
             <p className="mt-3 border-b border-surface-border pb-5 text-2xl font-bold">{item.price}</p>
             <p className="mt-5 text-sm text-safe">{tagLabels(item.tags).join(" · ")}</p>
             {recommendation && !edible && (recommendation.sizeId || recommendation.needsCheck) ? (

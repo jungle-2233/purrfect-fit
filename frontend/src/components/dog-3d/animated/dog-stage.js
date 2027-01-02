@@ -70,6 +70,7 @@ export function createDogStage(box) {
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
   let radius = 1; // 받침 반지름(m)
+  let serviceNo = 0; // 서비스 장면을 불러오는 사이에 다른 장면을 골랐는지 가리는 번호
   let outing = null; // 들판에 나가 있는 동안(outing.js)
   let onLeft = () => {}; // 들판에서 다 돌아왔을 때
   let outings = 0; // 들판을 불러오는 사이에 그만뒀는지 가리는 번호
@@ -171,6 +172,7 @@ export function createDogStage(box) {
   function draw(seconds) {
     dog.update(seconds, camera, outing ? (outing.party?.dots(outing.dots()) ?? outing.dots()) : area.height * area.pixels * view.zoom);
     play.update(seconds);
+    floor.update(seconds);
     if (!outing && area.cover(extent(), seconds)) {
       controls.rotateSpeed = area.fullHeight / area.height;
       applyZoom();
@@ -504,6 +506,12 @@ export function createDogStage(box) {
       if (mine === feedNo && dog && !still && !away && !outing) await play.feed(createMeal, look, reaction);
     },
     stopFeeding() { feedNo++; play.stopFeeding(); },
+    /** 서비스 장면("walk" "vet" "hotel")의 소품과 자세를 보여 준다. null이면 치우고 평소 모습으로 돌아간다 */
+    async showService(name) {
+      const mine = ++serviceNo, createServices = await loadServices();
+      if (mine !== serviceNo || !dog || (name && (still || away || outing))) return;
+      play.showService(() => { const made = createServices({ scene, floor, getDog: () => dog }); made.setRadius(radius); return made; }, name);
+    },
     /** 기기에 맞춰 털 수가 바뀔 때 알려 준다. */
     onStrands(callback) { onStrandsChange = callback; },
     dispose() {
@@ -533,6 +541,7 @@ export function createDogStage(box) {
 const loadField = () => import("./field.js").then(({ createField }) => createField);
 const loadParty = () => import("../walk/party.js").then(({ createParty }) => createParty);
 const loadMeal = () => import("./meal.js").then(({ createMeal }) => createMeal);
+const loadServices = () => import("./services.js").then(({ createServices }) => createServices);
 const loadGames = () => import("./games.js").then(({ createGames }) => createGames);
 
 function startDirection() {

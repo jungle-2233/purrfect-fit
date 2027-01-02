@@ -16,6 +16,7 @@ import { PaperDog } from "../my-dog/PaperDog";
 import { useMyDog } from "../my-dog/useMyDog";
 import { useDebut } from "../play/useDebut";
 import { useDogReactions } from "../play/useDogReactions";
+import type { ServiceShow } from "../service-show/useServiceShow";
 import { TryOnBar } from "../try-on/TryOnBar";
 import type { useTryOn } from "../try-on/useTryOn";
 import { Pill } from "./Pill";
@@ -46,6 +47,8 @@ interface PetStageProps {
   onDogStateChange?: (state: DogState) => void;
   /** 미용해 볼 수 있는 화면이면 넘긴다. */
   groom?: ReturnType<typeof useGroom>;
+  /** 첫 화면에서 서비스를 차례로 보여 주는 중이면 넘긴다. 고른 옷이 있으면 그 옷을 입는다 */
+  serviceShow?: ServiceShow;
   /** 미용 칸을 여닫는 버튼을 보여 줄지 */
   showGroomButton?: boolean;
   /** 휴대폰에서 부모 칸 크기에 맞춰 강아지만 작게 보여 줄지. 안내와 버튼은 숨긴다. */
@@ -55,7 +58,7 @@ interface PetStageProps {
 /** 드래그로 돌려 보는 움직이는 3D 강아지와 미용 버튼. 3D를 만들지 못했으면 올린 사진을 보여준다. */
 export function PetStage({
   size, stageRef, profile, tryOn, showTryOnBar = true, actionsOnTop = false, showTestPickers = SHOW_TEST_PICKERS, onDogStateChange,
-  groom, showGroomButton = false, isCompact = false,
+  groom, serviceShow, showGroomButton = false, isCompact = false,
 }: PetStageProps) {
   // 숨쉬기와 꼬리 흔들기는 계속 하고, "애니메이션 줄이기"를 켠 사람에게만 멈춰서 보여준다.
   const still = usePrefersReducedMotion();
@@ -64,6 +67,7 @@ export function PetStage({
   const myDog = useMyDog(DOG_URL);
   const breedTest = useBreedTest(myDog.baseUrl, size);
   const dressTest = useDressTest(breedTest.measured);
+  const picked = tryOn.outfit ?? dressTest.outfit;
   // 테스트용 강아지를 고르면 내 강아지 대신 그 강아지를 보여준다.
   const isMine = !breedTest.isBreedAverage;
   const failure = isMine ? myDog.failure : null;
@@ -98,9 +102,12 @@ export function PetStage({
                 label={text.label}
                 size={breedTest.size}
                 look={isMine ? myDog.look : null}
-                outfit={tryOn.outfit ?? dressTest.outfit}
-                onOutfitReady={tryOn.onOutfitReady}
-                onOutfitError={tryOn.outfit ? tryOn.onWearError : dressTest.onWearError}
+                outfit={picked ?? serviceShow?.outfit ?? null}
+                onOutfitReady={(worn) => {
+                  tryOn.onOutfitReady(picked && worn);
+                  serviceShow?.onDone(picked ? null : worn);
+                }}
+                onOutfitError={tryOn.outfit ? tryOn.onWearError : picked || !serviceShow ? dressTest.onWearError : () => serviceShow.onDone(serviceShow.outfit)}
                 cut={groom?.cut}
                 loadingMessage={text.loading}
                 still={still}

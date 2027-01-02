@@ -21,6 +21,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
   let hand = null; // 강아지를 만지는 동안 손이 움직이는, 화면과 나란한 벽
   let games = null, toy = null; // 들판의 장난감 놀이(games.js), 장난감을 쥔 손 { id, wall(손이 움직이는 벽) }
   let steer = null, isSteered = false; // 산책 모임에서 키보드로 가는 방향을 알려 주는 것({ heading() }), 지금 키를 누르고 있는지
+  let service = null; // 서비스를 보여 주는 장면(services.js). 처음 보여 줄 때 만든다
   let petFor = 0, meal = null; // meal = 받침 위에서 음식 먹기(meal.js). 처음 먹일 때 만든다
   const petting = createPetting(), spotOn = new THREE.Vector2(); // 쓰다듬기, 화면에서 마우스의 자리
   const ray = new THREE.Raycaster(), motion = () => getDog().motion, random = () => (seed = (seed * 9301 + 0.49297) % 1);
@@ -81,7 +82,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     if (petFor > 0.9 && Math.floor(petFor / 0.62) > Math.floor((petFor - dt) / 0.62)) heart(1);
     if (state === 'enter') { const was = entrance.landed, done = entrance.pose(P, dt); if (!was && entrance.landed) heart(8, 0.05); if (done) { entrance.dispose(); entrance = null; m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; state = 'idle'; } }
     if (state === 'roam') roamStep(P, dt);
-    games?.pose(P, dt); meal?.pose(P, dt); if (meal?.isOn) idle = WAIT[1];
+    games?.pose(P, dt); meal?.pose(P, dt); if (meal?.isOn || service?.isOn) idle = WAIT[1]; service?.pose(P, dt);
     if (state === 'leave') go(m.at.x, m.at.z, dt, { stop: 1, yaw: 0 }); // 제자리에서 앞으로 돌아선다
     if (state === 'idle') { if (m.at.x || m.at.z || Math.abs(m.at.yaw) > 0) { const k = Math.exp(-dt * 6); m.at.x *= k; m.at.z *= k; m.at.yaw *= k; if (Math.abs(m.at.yaw) + Math.abs(m.at.x) + Math.abs(m.at.z) < 0.002) { m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; } } if (!m.acting && !m.action && !hand && petting.glad === 0) { idle -= dt; if (idle <= 0 && !still) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); } } }
     runner.settle(); if (state === 'idle' && m.walk === 0) m.glide = 1; // 받침 위에서 제자리걸음을 할 때는 발을 다 내딛는다
@@ -101,7 +102,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     /** 화면을 그리기 전에. 강아지 자세가 정해진 뒤 하트를 움직인다 */
     update(dt) {
       tall = clamp(tall + (getDog().motion.acting === 'joy' ? dt / 0.35 : -dt / 0.6)); // 일어서서 뛸 때 머리가 잘리지 않게 조금 물러선다
-      if (!on || dt <= 0) return; stroke(dt); games?.update(dt); meal?.update(dt); hearts.move(dt, camera);
+      if (!on || dt <= 0) return; stroke(dt); games?.update(dt); meal?.update(dt); service?.update(dt); hearts.move(dt, camera);
     },
     /** 강아지를 끌면 쓰다듬을지. 상품 창처럼 옷을 돌려 보는 화면에서는 끈다. 거기서는 강아지를 끌면 돌아간다 */
     letPet(yes) { wantPets = yes; },
@@ -114,6 +115,8 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     /** 음식을 앞에 떨어뜨려 냄새를 맡고 먹게 한다. create = createMeal(meal.js). 다 먹거나 그만두면 끝난다 */
     feed(create, look, reaction) { if (state !== 'idle') return Promise.resolve(); hand = null; controls.enabled = true; meal ??= create({ scene, motion, mouth, onHearts: heart }); return meal.serve(look, reaction); },
     stopFeeding() { meal?.stop(); },
+    /** 서비스 장면을 보여 준다. create = createServices(services.js)로 만드는 함수. name이 null이면 치운다 */
+    showService(create, name) { if (name && state !== 'idle') return; if (name) { meal?.stop(); service ??= create(); } service?.show(name); },
     setStill(yes) { still = yes; if (yes) { meal?.dispose(); meal = null; } },
     get back() { return Math.max(entrance?.back ?? 0, step(0, 1, tall)); },
     /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리, pastime(P, dt, 사용자가 움직이는지): 다른 강아지와 놀거나 놀다가 일어나는 중이면 자세를 만들고 true }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */
@@ -134,7 +137,8 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
       for (const heart of hearts.group.children) add(heart.position, heart.scale.x * 1.3);
       entrance?.eachCorner(add);
       meal?.eachThing(add);
+      service?.eachThing(add);
     },
-    dispose() { for (const [n, f] of listen) element.removeEventListener(n, f, { capture: true }); hearts.dispose(); meal?.dispose(); },
+    dispose() { for (const [n, f] of listen) element.removeEventListener(n, f, { capture: true }); hearts.dispose(); meal?.dispose(); service?.dispose(); },
   };
 }

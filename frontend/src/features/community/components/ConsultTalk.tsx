@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import { isUrgent } from "../consultText";
 import type { useConsult } from "../hooks/useConsult";
 import type { Consult } from "../types";
 import { HurryCard, SendCard } from "./ConsultAside";
@@ -13,17 +14,17 @@ type Props = {
   sent: Consult[];
   /** 가장 새로운 소식의 제목. 상태가 바뀌면 초점을 여기로 옮긴다. */
   newsRef: Ref<HTMLHeadingElement>;
-  onFindHospital: () => void;
+  hospitals: ReactNode;
 };
 
 /** 물은 뒤 입력칸 아래: 가운데에는 내가 쓴 말과 답, 오른쪽에는 급할 때 할 일과 수의사에게 보내기 */
-export function ConsultTalk({ consult, sent, newsRef, onFindHospital }: Props) {
+export function ConsultTalk({ consult, sent, newsRef, hospitals }: Props) {
   const { lines, reply, askError, retry } = consult;
   const isUrgent = reply?.isUrgent;
   return (
     <TalkLayout side={!isUrgent && (
       // 위험할 때는 수의사의 답을 기다리지 않도록 병원 안내만 보여 준다
-      <><HurryCard onFindHospital={onFindHospital} />{reply && <SendCard pet={reply.pet} consult={consult} />}</>
+      <><HurryCard key={lines.length} hospitals={hospitals} />{reply && <SendCard pet={reply.pet} consult={consult} />}</>
     )}>
       <MyWords lines={lines} titleRef={newsRef} />
       {askError ? (
@@ -33,7 +34,7 @@ export function ConsultTalk({ consult, sent, newsRef, onFindHospital }: Props) {
         </section>
       ) : !reply ? <p role="status" className={`text-[15px] text-foreground-muted ${cardStyle}`}>답을 찾고 있어요.</p> : (
         <>
-          {isUrgent && <UrgentNotice onFindHospital={onFindHospital} />}
+          {isUrgent && <UrgentNotice key={lines.length} hospitals={hospitals} />}
           <ReplyCard consult={reply}>{!isUrgent && <PetNotes reply={reply} sent={sent} />}</ReplyCard>
         </>
       )}
@@ -41,14 +42,14 @@ export function ConsultTalk({ consult, sent, newsRef, onFindHospital }: Props) {
   );
 }
 
-type SentProps = { consult: Consult; newsRef: Ref<HTMLHeadingElement>; onAskEveryone: () => Promise<void>; onFindHospital: () => void };
+type SentProps = { consult: Consult; newsRef: Ref<HTMLHeadingElement>; onAskEveryone: () => Promise<void>; hospitals: ReactNode };
 
-/** 수의사에게 보낸 상담을 열었을 때 */
-export function SentTalk({ consult, newsRef, onAskEveryone, onFindHospital }: SentProps) {
+/** 수의사에게 보낸 상담을 열었을 때. 추가 질문이 위험하면 병원 안내가 두 번 나오지 않게 오른쪽 안내를 뺀다. */
+export function SentTalk({ consult, newsRef, onAskEveryone, hospitals }: SentProps) {
   return (
-    <TalkLayout side={<><ConsultWaiting consult={consult} newsRef={newsRef} onAskEveryone={onAskEveryone} /><HurryCard onFindHospital={onFindHospital} /></>}>
+    <TalkLayout side={<><ConsultWaiting consult={consult} newsRef={newsRef} onAskEveryone={onAskEveryone} />{!isUrgent(consult.followUp ?? "") && <HurryCard key={consult.consultId} hospitals={hospitals} />}</>}>
       <MyWords lines={consult.question.split("\n")} />
-      <ConsultProgress consult={consult} newsRef={newsRef} onFindHospital={onFindHospital} />
+      <ConsultProgress consult={consult} newsRef={newsRef} hospitals={hospitals} />
     </TalkLayout>
   );
 }

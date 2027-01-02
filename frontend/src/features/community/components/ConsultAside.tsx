@@ -1,19 +1,25 @@
+import type { ReactNode } from "react";
 import { ErrorText } from "@/components/Card";
 import { fetchVets } from "../api";
 import { dogFacts } from "../consultText";
 import type { useConsult } from "../hooks/useConsult";
+import { useHospitalMap } from "../hooks/useHospitalMap";
 import { useList } from "../hooks/useList";
 import type { Consult } from "../types";
 import { cardStyle, mainButton, softButton } from "./styles";
 
 /** 급할 때 바로 병원을 찾게 하는 안내 */
-export function HurryCard({ onFindHospital }: { onFindHospital: () => void }) {
+export function HurryCard({ hospitals }: { hospitals: ReactNode }) {
+  const { cardId, button, map } = useHospitalMap(hospitals);
   return (
-    <section className="rounded-[22px] bg-danger-soft p-5">
-      <h2 className="text-[17px] font-bold tracking-[-0.02em]">급하면 기다리지 마세요</h2>
-      <p className="mt-1 text-[14px] break-keep text-foreground-muted">숨쉬기 힘들거나, 피를 토하거나, 축 늘어지거나, 배가 부풀면 바로 병원에 가세요.</p>
-      <button type="button" onClick={onFindHospital} className="mt-3.5 flex w-full cursor-pointer min-h-[46px] items-center justify-center rounded-full border border-danger bg-white px-5 text-[14px] font-bold text-danger hover:bg-danger-soft">주변 동물병원 찾아보기</button>
-    </section>
+    <>
+      <section id={cardId} className="scroll-mt-4 rounded-[22px] bg-danger-soft p-5">
+        <h2 className="text-[17px] font-bold tracking-[-0.02em]">급하면 기다리지 마세요</h2>
+        <p className="mt-1 text-[14px] break-keep text-foreground-muted">숨쉬기 힘들거나, 피를 토하거나, 축 늘어지거나, 배가 부풀면 바로 병원에 가세요.</p>
+        <button {...button} className="mt-3.5 flex w-full cursor-pointer min-h-[46px] items-center justify-center rounded-full border border-danger bg-white px-5 text-[14px] font-bold text-danger hover:bg-danger-soft" />
+      </section>
+      {map}
+    </>
   );
 }
 

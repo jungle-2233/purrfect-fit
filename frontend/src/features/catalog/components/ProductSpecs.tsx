@@ -44,7 +44,7 @@ export function ProductSpecs({ detail, item, recommendedPetId }: {
           </tr>)}</tbody>
         </table>
       </div>}
-      <p>옵션 · {item.choices.join(" / ") || "없음"}</p>
+      <p className="wrap-anywhere">옵션 · {item.choices.join(" / ") || "없음"}</p>
       {detail.isStretchy !== null && <p>신축성 · {detail.isStretchy ? "있음" : "없음"}</p>}
       {detail.rawMaterials && <p>소재 · {detail.rawMaterials}</p>}
       {!edible && detail.rawIngredients && <p>전체 원료 · {detail.rawIngredients}</p>}
