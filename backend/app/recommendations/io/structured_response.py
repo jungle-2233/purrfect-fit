@@ -29,7 +29,8 @@ def _read_item_cells(line: str) -> tuple[str, str, str] | None:
 
 class ReplyItem(BaseModel):
     kind: Literal["compare", "passed"] = Field(
-        description="compare는 비교·추천 상품, passed는 선택하지 않은 상품(needs_check 제외).",
+        description="compare는 둘 이상의 대안 중 선택에 필요한 차이, "
+        "passed는 선택하지 않은 상품(needs_check 제외).",
     )
     name: str = Field(description="조회 결과에 있는 상품명 그대로")
     note: str = Field(description="차이나 이유 한 문장")
@@ -86,7 +87,8 @@ class ShoppingAnswer(BaseModel):
         description="headline을 뒷받침하는 설명 최대 두 문장. 반복하지 않는다.",
     )
     items: list[ReplyItem] = Field(
-        default_factory=list, description="상품마다 나눠 말할 내용. 없으면 빈 목록.",
+        default_factory=list,
+        description="본문에 없는 상품별 비교나 제외 이유. 단순 추천이나 용도 안내만 하면 [].",
     )
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(

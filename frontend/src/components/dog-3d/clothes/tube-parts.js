@@ -13,6 +13,7 @@ import { minus, unit } from "./surface.js";
 
 const TOP = COLS / 2; // 등 가운데 칸
 const NC = 12; // 목의 줄 수
+const TALL = 0.08; // 접힌 목이 서는 가장 큰 높이. 큰 옷의 긴 목은 이보다 더 서지 못하고 흘러내린다. 다 세우면 얼굴을 덮는다
 const SINK = 0.006; // 모자 밑의 목솔기를 가라앉히는 깊이(m). 그대로 두면 몸판이 모자 안감 위로 테처럼 비친다
 const SKIN = 0.0015; // 가라앉힌 천과 살 사이에 남길 틈(m)
 const HOODED = [60, 68]; // 모자가 덮는 칸이 등 가운데에서 여기까지다(hood.js의 REACH)
@@ -139,7 +140,7 @@ export function sew(body, item, size, cloth) {
   if (band) add([...range(cut, ROWS - 1).map((i) => cell(i, bandV)), ...fold(bandV)], trim);
   // 2. 목: 세운 목은 위로 올리고, 없으면 끝을 안으로 살짝 접는다
   const room = body.head + 0.003 * S - neck, // 목이 짧으면 세운 목이 턱에 닿기 전에 접힌다
-    h1 = collar ? Math.min(collar, Math.max(room, collar * 0.5)) : 0.004,
+    h1 = collar ? Math.min(collar, Math.max(room, Math.min(collar * 0.5, TALL * S))) : 0.004,
     ring = Array.from({ length: COLS }, (_, c) => {
       const low = sink(c);
       if (cloth.sAt) return { s: neck, c, r: cloth.ring[c], low };

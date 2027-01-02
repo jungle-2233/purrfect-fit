@@ -193,7 +193,8 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool, register: bool =
             k not in ("unchanged", "baseline") and k not in policy.MISSING_DELTAS
             for k in result["deltaCounts"]
         )
-        reason = registration_stop or policy.stop_reason(result)
+        # 최초 수집에는 비교할 전날 자료가 없어 기존 누적 차이도 한 번 알린다.
+        reason = registration_stop or policy.stop_reason(result, daily=prior is not None)
         log.error_summary = reason
         log.status = "pending_review" if reason or review or changed else "success"
         log.finished_at = datetime.now(UTC)

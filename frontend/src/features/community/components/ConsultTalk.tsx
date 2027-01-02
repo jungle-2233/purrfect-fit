@@ -5,7 +5,7 @@ import type { Consult } from "../types";
 import { HurryCard, SendCard } from "./ConsultAside";
 import { ConsultProgress, ConsultWaiting } from "./ConsultProgress";
 import { MyWords, PetNotes, ReplyCard } from "./ConsultReply";
-import { cardStyle, softButton } from "./styles";
+import { cardStyle, replySide, softButton, TALK_WIDTH } from "./styles";
 import { UrgentNotice } from "./UrgentNotice";
 
 type Props = {
@@ -17,27 +17,36 @@ type Props = {
   hospitals: ReactNode;
 };
 
-/** 물은 뒤 입력칸 아래: 가운데에는 내가 쓴 말과 답, 오른쪽에는 급할 때 할 일과 수의사에게 보내기 */
+/** 가장 새로 물은 말. 더 물으면 그쪽으로 내려간다. */
+export const LATEST_ID = "consult-latest";
+
+/** 물은 뒤 입력칸 아래: 가운데에는 물은 말과 그 답이 차례로, 오른쪽에는 급할 때 할 일과 수의사에게 보내기 */
 export function ConsultTalk({ consult, sent, newsRef, hospitals }: Props) {
-  const { lines, reply, askError, retry } = consult;
+  const { turns, reply, askError, retry } = consult;
+  const latest = turns.length - 1;
   const isUrgent = reply?.isUrgent;
   return (
     <TalkLayout side={!isUrgent && (
       // 위험할 때는 수의사의 답을 기다리지 않도록 병원 안내만 보여 준다
-      <><HurryCard key={lines.length} hospitals={hospitals} />{reply && <SendCard pet={reply.pet} consult={consult} />}</>
+      <><HurryCard key={latest} hospitals={hospitals} />{reply && <SendCard pet={reply.pet} consult={consult} />}</>
     )}>
-      <MyWords lines={lines} titleRef={newsRef} />
-      {askError ? (
-        <section className={cardStyle}>
-          <p role="alert" className="text-[15px]">{askError}</p>
-          <button type="button" onClick={() => void retry()} className={`mt-3 w-full ${softButton}`}>다시 물어보기</button>
-        </section>
-      ) : !reply ? <p role="status" className={`text-[15px] text-foreground-muted ${cardStyle}`}>답을 찾고 있어요.</p> : (
-        <>
-          {isUrgent && <UrgentNotice key={lines.length} hospitals={hospitals} />}
-          <ReplyCard consult={reply}>{!isUrgent && <PetNotes reply={reply} sent={sent} />}</ReplyCard>
-        </>
-      )}
+      {turns.slice(0, -1).map(({ text, reply: before }, index) => (
+        <div key={index} className="flex flex-col gap-3.5">
+          <MyWords lines={[text]} />
+          {before ? <ReplyCard consult={before} /> : <p className={`w-fit text-[15px] text-foreground-muted ${cardStyle}`}>답을 받지 못했어요.</p>}
+        </div>
+      ))}
+      <div id={LATEST_ID} className="flex scroll-mt-[170px] flex-col gap-3.5 [@media(min-width:64rem)_and_(min-height:800px)]:scroll-mt-[260px]">
+        <MyWords lines={[turns[latest].text]} titleRef={newsRef} />
+        {askError ? (
+          <section className={`${cardStyle} ${replySide}`}>
+            <p role="alert" className="text-[15px]">{askError}</p>
+            <button type="button" onClick={() => void retry()} className={`mt-3 w-full ${softButton}`}>다시 물어보기</button>
+          </section>
+        ) : !reply ? <p role="status" className={`w-fit text-[15px] text-foreground-muted ${cardStyle}`}>답을 찾고 있어요.</p>
+          : isUrgent ? <UrgentNotice key={latest} hospitals={hospitals} reason={reply.aiAnswer} />
+          : <ReplyCard consult={reply}><PetNotes reply={reply} sent={sent} /></ReplyCard>}
+      </div>
     </TalkLayout>
   );
 }
@@ -54,12 +63,12 @@ export function SentTalk({ consult, newsRef, onAskEveryone, hospitals }: SentPro
   );
 }
 
-/** 답이 짧아도 입력칸이 화면 위까지 올라오게 높이를 남긴다. */
+/** 입력칸과 같은 폭으로 가운데에 둔다. 오른쪽 안내가 없으면 대화가 그 폭을 다 쓴다. 답이 짧아도 입력칸이 화면 위까지 올라오게 높이를 남긴다. */
 function TalkLayout({ side, children }: { side: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid min-h-[80dvh] grid-cols-[minmax(0,1fr)] content-start items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px] xl:-mx-24 xl:grid-cols-[minmax(0,1fr)_minmax(0,560px)_minmax(0,1fr)]">
-      <section aria-label="상담 내용" className="flex min-w-0 flex-col gap-3.5 xl:col-start-2">{children}</section>
-      <aside aria-label="다음에 할 일" className="flex min-w-0 flex-col gap-3.5 xl:max-w-[320px]">{side}</aside>
+    <div className={`mx-auto grid min-h-[80dvh] w-full grid-cols-[minmax(0,1fr)] content-start items-start gap-5 lg:has-[>aside:not(:empty)]:grid-cols-[minmax(0,1fr)_300px] ${TALK_WIDTH}`}>
+      <section aria-label="상담 내용" className="flex min-w-0 flex-col gap-3.5">{children}</section>
+      <aside aria-label="다음에 할 일" className="top-[170px] flex min-w-0 flex-col gap-3.5 empty:hidden lg:sticky [@media(min-width:64rem)_and_(min-height:800px)]:top-[260px]">{side}</aside>
     </div>
   );
 }

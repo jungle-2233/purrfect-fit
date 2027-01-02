@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type Ref, useState } from "react";
+import { TALK_WIDTH } from "./styles";
 
 type Props = {
   label: string;
@@ -13,15 +14,17 @@ type Props = {
   inputRef?: Ref<HTMLInputElement>;
   /** 사진을 올리는 주소. 주면 앞에 사진 버튼을 둔다. */
   photoHref?: string;
+  /** 상담 중에는 아래 대화와 안내를 합친 폭에 맞춘다. */
+  isWide?: boolean;
   /** false를 돌려주면 보내지 못한 것이라 쓴 말을 남긴다. */
   onSend: (text: string) => void | Promise<boolean>;
 };
 
 /** 말하는 입력칸. 홈에서는 사진을 찾고, 상담 중에는 증상을 적는다. */
-export function AskBar({ label, placeholder, note, maxLength, isDisabled, inputRef, photoHref, onSend }: Props) {
+export function AskBar({ label, placeholder, note, maxLength, isDisabled, inputRef, photoHref, isWide, onSend }: Props) {
   const [text, setText] = useState("");
   return (
-    <div className="mx-auto w-full max-w-[760px]">
+    <div className={`mx-auto w-full ${isWide ? TALK_WIDTH : "max-w-[760px]"}`}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();

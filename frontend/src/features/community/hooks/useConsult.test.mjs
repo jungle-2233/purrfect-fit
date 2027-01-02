@@ -44,12 +44,12 @@ async function sendThen(leave) {
   };
   clearSlots();
   go("/community?consult=new");
-  await draw().start("어제부터 토해요");
+  await draw().start("어제부터 토해요", null);
   const sending = draw().send(false);
   await leave(draw);
   finishSending();
   await sending;
-  return { sent, lines: draw().lines, consultId: asked[0].consultId };
+  return { sent, lines: draw().turns.map(({ text }) => text), consultId: asked[0].consultId };
 }
 
 test("상담 화면에 그대로 있으면 보낸 상담을 연다", async () => {
@@ -67,7 +67,7 @@ test("보내는 동안 나가면 목록만 바꾸고, 앞으로 가기로 돌아
 });
 
 test("보내는 동안 새로 물었으면 새 질문을 그대로 둔다", async () => {
-  const { sent, lines } = await sendThen((draw) => draw().start("귀를 긁어요"));
+  const { sent, lines } = await sendThen((draw) => draw().start("귀를 긁어요", null));
   assert.equal(sent[0][2], false);
   assert.deepEqual(lines, ["귀를 긁어요"]);
 });
@@ -78,14 +78,26 @@ test("답을 못 받아 다시 물으면 같은 번호를, 증상을 더하면 �
   clearSlots();
   globalThis.asked = [];
   globalThis.isLost = true;
-  await draw().start("어제부터 토해요");
+  await draw().start("어제부터 토해요", null);
   globalThis.isLost = false;
   await draw().retry();
   await draw().tell("밥도 안 먹어요");
   const [first, again, more] = asked;
   assert.deepEqual(again, first);
   assert.notEqual(more.consultId, first.consultId);
-  assert.deepEqual([more.topic, more.question], ["vomiting", "어제부터 토해요\n밥도 안 먹어요"]);
+  assert.deepEqual([more.topic, more.question], [null, "어제부터 토해요\n밥도 안 먹어요"]);
+  assert.deepEqual(draw().turns.map(({ text, reply }) => [text, reply !== null]), [["어제부터 토해요", true], ["밥도 안 먹어요", true]]);
+});
+
+test("고른 주제와 다른 것을 물으면 물은 말의 주제로 묻는다", async () => {
+  const draw = () => { startDraw(); return callHook("pet-1", () => {}); };
+  clearSlots();
+  globalThis.asked = [];
+  await draw().start("포도는 먹어도 돼요", "skin");
+  await draw().tell("산책은 얼마나 해요?");
+  draw().pick("skin");
+  await draw().tell("여기가 빨개요");
+  assert.deepEqual(asked.map(({ topic }) => topic), ["food", null, "skin"]);
 });
 
 test("하루 횟수를 다 썼을 때만 서버의 안내를 그대로 보여 준다", async () => {

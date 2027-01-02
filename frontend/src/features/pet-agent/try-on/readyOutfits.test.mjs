@@ -1,7 +1,11 @@
 // 실행: node --test src/features/pet-agent/try-on/readyOutfits.test.mjs
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { askAgainMs, earlyIds, nextAskIn, outfitsInOrder, takeDue, tryOnIds } from "./readyOutfits.ts";
+
+const src = new URL("../../../", import.meta.url);
+registerHooks({ resolve: (name, context, next) => next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name === "../bag" ? `${name}.ts` : name, context) });
+const { askAgainMs, earlyIds, nextAskIn, outfitsInOrder, takeDue, tryOnIds } = await import("./readyOutfits.ts");
 
 const outfitsOf = (...names) => names.map((name) => ({ item: { name }, sizeLabel: "M", baseUrl: "" }));
 const ready = [
@@ -31,12 +35,13 @@ test("입혀보기 버튼이 있는 옷과 하네스만 보이는 순서대로 �
     { productId: "옷2", category: "clothes", actionLabel: "입혀보기" },
   ];
   assert.deepEqual(tryOnIds("recommend", products), ["옷1", "하네스", "옷2"]);
+  const HARNESS = "d964b07c-392f-51a8-87d5-2221fc47a69a"; // 3D가 준비된 하네스
   const answer = { result: {
-    recommended: [{ productId: "a", category: "clothes" }, { productId: "식기", category: "living" }],
+    recommended: [{ productId: "a", category: "clothes" }, { productId: "식기", category: "living" }, { productId: HARNESS, category: "outdoor" }, { productId: "이동가방", category: "outdoor" }],
     needsCheck: [{ productId: "간식", category: "snack" }, { productId: "b", category: "clothes" }],
     excluded: [{ productId: "c", category: "clothes" }],
   } };
-  assert.deepEqual(tryOnIds("results", products, answer), ["a", "b"]);
+  assert.deepEqual(tryOnIds("results", products, answer), ["a", HARNESS, "b"]);
   assert.deepEqual(tryOnIds("results", products), []);
   assert.deepEqual(tryOnIds("closet", products, answer), ["옷1", "하네스", "옷2"]);
 });

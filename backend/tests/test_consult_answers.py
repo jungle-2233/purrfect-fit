@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 from uuid import uuid4
 
 import pytest
@@ -10,6 +11,7 @@ from sqlalchemy import delete, select
 
 from app.consults import answers, reading, sources
 from app.consults.models import ConsultSource
+from app.consults.schemas import Danger
 from app.pets.models import Pet
 from app.users.models import User
 
@@ -93,7 +95,18 @@ def test_urgent_question_shows_only_the_hospital(ask, add_source):
     add_source("자료")
     consult = ask("토하고 경련을 해요").json()
     assert consult["isUrgent"] and consult["aiSources"] == []
-    assert consult["aiAnswer"] == answers.URGENT_ANSWER
+    assert consult["aiAnswer"] == answers.urgent_answer(["seizure"])
+
+
+def test_tells_every_reason_for_the_danger():
+    found = answers.find_dangers(
+        "포도를 먹었어요\n숨을 못 쉬어요\n눈이 튀어나왔어요\n차에 치였어요"
+    )
+    assert found == ["breathing", "injury", "swallowed"]
+    assert set(answers.DANGER_REASONS) == set(get_args(Danger))
+    *reasons, last = answers.urgent_answer(found).split("\n")
+    assert reasons == [answers.DANGER_REASONS[one] for one in found]
+    assert last == answers.URGENT_ANSWER
 
 
 @pytest.fixture
@@ -105,7 +118,7 @@ def ai(monkeypatch):
 
         def reply(messages, info):
             calls.append(messages)
-            args = {"signs": [], "is_urgent": False, "topics": []} | picked
+            args = {"signs": [], "is_urgent": False, "dangers": [], "topics": []} | picked
             return ModelResponse([ToolCallPart(info.output_tools[0].name, args)])
 
         model = FunctionModel(reply)
@@ -117,10 +130,13 @@ def ai(monkeypatch):
 
 def test_ai_can_only_raise_the_danger(ask, add_source, ai):
     add_source("자료")
-    ai(is_urgent=True, topics=["vomiting"])
-    consult = ask("힘이 하나도 없어 보여요").json()
-    assert consult["isUrgent"] and consult["aiSources"] == []
-    assert consult["aiAnswer"] == answers.URGENT_ANSWER
+    for picked, reason in [(["collapse"], "collapse"), ([], "other")]:
+        ai(is_urgent=True, dangers=picked, topics=["vomiting"])
+        consult = ask("평소랑 많이 달라요").json()
+        assert consult["isUrgent"] and consult["aiSources"] == []
+        assert consult["aiAnswer"] == answers.urgent_answer([reason])
+    ai(is_urgent=False, dangers=["collapse"])
+    assert not ask("평소랑 조금 달라요").json()["isUrgent"]
     calls = ai(is_urgent=False)
     assert ask("경련을 해요").json()["isUrgent"] and calls == []
 
@@ -133,6 +149,13 @@ def test_ai_finds_every_topic(ask, add_source, ai):
     assert [one["title"] for one in consult["aiSources"]] == ["구토", "설사"]
     lines = [answers.TOPIC_ANSWERS["vomiting"], answers.TOPIC_ANSWERS["diarrhea"]]
     assert (consult["topic"], consult["aiAnswer"]) == ("vomiting", "\n".join(lines))
+
+
+def test_ai_reads_earlier_words_apart(ask, ai):
+    calls = ai()
+    ask("포도는 먹어도 돼요\n피부를 자꾸 긁어요", topic="skin")
+    said = json.loads(calls[0][0].parts[-1].content)
+    assert said == {"앞에 한 말": ["포도는 먹어도 돼요"], "지금 한 말": "피부를 자꾸 긁어요"}
 
 
 def test_keeps_the_picked_topic(ask, ai):
@@ -213,5 +236,9 @@ def test_written_words_have_no_dose_or_schedule():
     assert len(ITEMS) == len({(item["topic"], item["url"]) for item in ITEMS})
     assert {item["topic"] for item in ITEMS} == set(answers.TOPIC_ANSWERS)
     wrong = re.compile(r"\d\s*(mg|ml|cc|g|알|정|방울|주|개월|일|차|회)")
-    for text in [*(item["summary"] for item in ITEMS), *answers.TOPIC_ANSWERS.values()]:
+    for text in [
+        *(item["summary"] for item in ITEMS),
+        *answers.TOPIC_ANSWERS.values(),
+        *answers.DANGER_REASONS.values(),
+    ]:
         assert not wrong.search(text), text
