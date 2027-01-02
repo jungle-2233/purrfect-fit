@@ -1,6 +1,8 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
+
+from pydantic import StringConstraints
 
 from app.core.schemas import ApiModel
 from app.pets.schemas import StrictModel, Text
@@ -15,13 +17,14 @@ class SellerStoreSchema(ApiModel):
 
 
 class StoreCreate(StrictModel):
-    name: Text
+    name: Annotated[Text, StringConstraints(max_length=50, pattern=r"^[^\x00]*$")]
 
 
 class SellerAccessResponse(ApiModel):
     status: str
     store_id: UUID
     store_name: str
+    is_hospital_waiting: bool  # 면허 확인을 기다리는 병원
 
 
 class SellerDashboardBadgesSchema(ApiModel):

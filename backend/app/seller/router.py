@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
+from app.consults.vets import is_waiting
 from app.core.db import DbSession
 from app.seller import service
 from app.seller.models import SellerStore
@@ -42,9 +43,14 @@ def open_shop(data: StoreCreate, db: DbSession, user: CurrentUserStrict) -> None
 
 
 @router.get("/access", response_model=SellerAccessResponse)
-def check_seller_access(store: SellerStoreDep) -> SellerAccessResponse:
+def check_seller_access(db: DbSession, store: SellerStoreDep) -> SellerAccessResponse:
     """현재 로그인 계정의 판매자센터 접근 권한을 확인한다."""
-    return SellerAccessResponse(status="ok", store_id=store.id, store_name=store.store_name)
+    return SellerAccessResponse(
+        status="ok",
+        store_id=store.id,
+        store_name=store.store_name,
+        is_hospital_waiting=is_waiting(db, store.id),
+    )
 
 
 @router.get("/dashboard", response_model=SellerDashboardResponse)
