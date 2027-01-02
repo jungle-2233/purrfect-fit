@@ -84,6 +84,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   const lines = isNew ? consult.turns.map(({ text }) => text) : [];
   const isStarting = isNew && lines.length === 0;
   const isTalking = lines.length > 0 || opened !== undefined;
+  const isPinned = isTalking && opened?.status !== "done"; // 끝난 상담은 안내와 버튼까지 있어서, 함께 붙이면 대화를 가린다
   const inputRef = useRef<HTMLInputElement>(null);
   const example = consultTopics.find(({ topic }) => topic === consult.topic)?.example;
   // 답이 길면 물은 말이 화면 아래에 남아서, 답이 온 뒤에도 한 번 더 내려간다
@@ -181,8 +182,8 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
         {isConsulting && !isTalking && <div className={`flex min-w-0 flex-col gap-3.5 xl:ml-auto xl:w-[300px] ${isStarting ? "xl:col-start-3 xl:row-start-2 xl:row-end-6" : ""}`}><HurryCard key={consultId} hospitals={hospitals} /></div>}
       </div>
       {isConsulting && (
-        <div className={isTalking ? STUCK_ASK : "contents"}>
-          <div id={ASK_ID} className={`scroll-mt-4 ${isTalking ? "sticky top-0 z-30 bg-personalized pb-2 [@media(min-width:64rem)_and_(min-height:800px)]:static [@media(min-width:64rem)_and_(min-height:800px)]:pb-0" : ""} ${isStarting ? "xl:col-span-full xl:row-start-3 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
+        <div className={isPinned ? STUCK_ASK : "contents"}>
+          <div id={ASK_ID} className={`scroll-mt-4 ${isTalking ? "sticky top-0 z-30 bg-personalized pb-2" : ""} ${isPinned ? "[@media(min-width:64rem)_and_(min-height:800px)]:static [@media(min-width:64rem)_and_(min-height:800px)]:pb-0" : ""} ${isStarting ? "xl:col-span-full xl:row-start-3 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
             {isTalking && <div className={`mx-auto w-full ${TALK_WIDTH}`}><BackButton label="상담 처음으로" onClick={() => openConsult()} /></div>}
             <AskBar key="consult" isWide={isTalking} inputRef={inputRef} label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
               note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
