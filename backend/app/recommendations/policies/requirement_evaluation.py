@@ -127,15 +127,32 @@ class PublishedProduct:
             return "met"
         return self.feature_results.get((criterion.subject, criterion.expected))
 
+    def review_options(self) -> list[Option]:
+        """공개와 제안 검증 모두 카드의 기존 판정에 해당하는 판매 옵션만 사용한다."""
+        size = self.card.size
+        if size.status == "not_applicable":
+            size_id = None
+        elif size.status == "fit" and size.recommended_size_id:
+            size_id = size.recommended_size_id
+        elif size.status == "ambiguous" and size.closest_size_id:
+            size_id = size.closest_size_id
+        else:
+            return []
+
+        return [
+            option for option in self.checked.detail.options
+            if option.size_id == size_id and option.stock > 0
+        ]
+
     def option_for(self, proposal: PurchaseProposal) -> Option | None:
         if self.card.product_id != proposal.product_id or self.revision != proposal.revision:
             raise InvalidProposal("해당 품목의 최신 검토 상품과 공개 버전을 사용하세요.")
         if proposal.option_id is None:
             return None
-        for option in self.checked.detail.options:
-            if option.option_id == proposal.option_id and option.stock > 0:
+        for option in self.review_options():
+            if option.option_id == proposal.option_id:
                 return option
-        raise InvalidProposal("해당 상품에서 구매할 수 있는 옵션을 지정하세요.")
+        raise InvalidProposal("현재 검토 상품에 공개된 구매 가능 옵션을 지정하세요.")
 
 
 class InvalidProposal(ValueError):

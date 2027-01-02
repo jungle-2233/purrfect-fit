@@ -4311,7 +4311,7 @@ def _width_search(direction="gte"):
     }]}
 
 
-def _measurement_model(request, *, change=None, option_index=0, detail=False):
+def _measurement_model(request, *, change=None, option_index=0, option_id=None, detail=False):
     """검토 상품 하나만 제안한다. 거절되면 같은 상품을 다시 권하지 않는다."""
     calls = []
 
@@ -4335,7 +4335,7 @@ def _measurement_model(request, *, change=None, option_index=0, detail=False):
             criterion, = request["criteria"]
             proposal = {
                 "product_id": product["product_id"], "revision": product["revision"],
-                "option_id": product["options"][option_index]["option_id"],
+                "option_id": option_id or product["options"][option_index]["option_id"],
                 "decision": "recommend",
                 "evidence": [{"key": criterion["key"], "fields": ["description"],
                               "measurement": {**criterion, **(change or {})}}],
@@ -4499,6 +4499,77 @@ def test_measurement_turn_same_option_total(
     assert ("조립 매트" in response.reply) == accepted
     if not accepted and option_index == 0:
         assert "구매 수량과 총예산" in str([p.content for p in calls[-1]])
+
+
+@pytest.mark.parametrize(("chest", "submitted", "large_meets", "detail", "accepted"), [
+    (40, "S", False, False, False),
+    (40, "L", False, False, False),
+    (40, "L", True, False, True),
+    (40, "품절", True, True, False),
+    (44, "S", False, True, False),
+    (44, "L", True, True, True),
+])
+def test_measurement_option_must_match_card_size(
+    db, requirement_turn, chest, submitted, large_meets, detail, accepted,
+):
+    from app.recommendations.policies.requirement_evaluation import VerifiedMeasurement
+
+    # 콩이의 가슴둘레는 36cm다. L만 적합하거나 넉넉한 경계 후보이고 S는 작다.
+    pid = _add_product(db, "여행 우비", "clothes", sizes=(27, chest, 30), tags=["no_leg_insertion"])
+    large = db.scalar(select(ProductSize).where(ProductSize.product_id == pid))
+    large.size_label = "L"
+    small = ProductSize(
+        product_id=pid, size_label="S", neck_cm=20, chest_cm=28, back_cm=21, sort_order=1,
+    )
+    db.add(small)
+    db.flush()
+
+    fitted = db.scalar(select(ProductOption).where(ProductOption.product_id == pid))
+    fitted.name = "L"
+    if not large_meets:
+        fitted.stock, fitted.extra_price = 1, 2000
+    options = [
+        fitted,
+        ProductOption(product_id=pid, size_id=small.id, name="S", stock=2, sort_order=1),
+        ProductOption(product_id=pid, size_id=large.id, name="품절", stock=0, sort_order=2),
+    ]
+    db.add_all(options[1:])
+    weight = 95 if large_meets else 130
+    description = f"우비 한 벌 무게 S 80g, L {weight}g"
+    db.get(Product, pid).description = [{"type": "text", "text": description}]
+    db.flush()
+
+    specs = tuple(
+        VerifiedMeasurement(pid, o.id, description, "무게", 80 if o.size_id == small.id else weight,
+                            "g", "합산")
+        for o in options
+    )
+    request = {"category": "clothes", "keywords": "우비", "criteria": [{
+        "key": "weight", "subject": "무게", "quantity": 2, "arrangement": "합산",
+        "threshold": 200, "unit": "g", "comparison": "lte", "total_budget": 20000,
+    }]}
+    # 공개 목록을 무시하고 다른 옵션 ID를 직접 보낸 경우도 서버가 거절해야 한다.
+    option_id = next(str(o.id) for o in options if o.name == submitted)
+    model, calls = _measurement_model(request, option_id=option_id, detail=detail)
+    response = requirement_turn(
+        "콩이한테 맞는 우비 두 벌 합쳐서 200g 이하 총 2만원까지", model,
+        shopper_agent=agent.build_shopper(evaluate_conditions=True, verified_measurements=specs),
+    )
+
+    assert bool(response.result.recommended) == accepted
+    assert ("여행 우비" in response.reply) == accepted
+    if accepted:
+        card, = response.result.recommended
+        if chest == 44:
+            assert card.size.status == "ambiguous" and card.size.closest_size_id == large.id
+            assert card.size.recommended_size_id is None
+        else:
+            assert card.size.status == "fit" and card.size.recommended_size_id == large.id
+
+    published = calls[1][0].content["review_candidates"][0]["options"]
+    assert [o["option_id"] for o in published] == [str(fitted.id)]
+    if detail:
+        assert calls[2][0].content["options"] == published
 
 
 @pytest.mark.parametrize(("subject", "quantity", "unit", "threshold", "accepted"), [

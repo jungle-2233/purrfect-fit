@@ -47,7 +47,7 @@ def published_options(product: PublishedProduct) -> dict:
         "revision": str(product.revision),
         "options": [
             option.model_dump(mode="json", include={"option_id", "size_id", "name"})
-            for option in product.checked.detail.options
+            for option in product.review_options()
         ],
     }
 

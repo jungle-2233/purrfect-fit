@@ -61,6 +61,7 @@ F에서 추가 검증이 필요한 필수 조건이 하나라도 유효하면 **
 
 ## 동일 옵션의 규격과 구매 가능 수량
 
+- **카드와 옵션의 일치**: 검색·상세의 `published_options()`와 최종 제안의 `PublishedProduct.option_for()`는 `PublishedProduct.review_options()`를 공유한다. 이미 추천 후보로 판정한 카드에서 `fit`은 `recommended_size_id`, `ambiguous`는 `closest_size_id`와 일치하는 재고 있는 옵션만 허용한다. 경계 판정은 그대로 유지한다. `not_applicable`은 사이즈 연결이 없는 옵션만 허용한다. 모델이 다른 옵션 ID를 직접 제출해도 그 옵션의 규격·수량·가격으로 카드를 추천할 수 없다.
 - **계산 단독 시험의 출처**: `build_shopper()`에 제공하는 `verified_measurements`는 서버 측 합성 규격이다. `VerifiedMeasurement`는 상품·옵션 ID, 확인한 판매자 설명 전체, 측정 대상, 판매 단위 하나의 값·단위, 합산 가능한 배치를 묶는다. 모델이나 HTTP 요청이 규격을 등록할 수 없다. 해당 상품·옵션·대상과 잘리지 않은 최신 설명이 일치하는 규격이 정확히 하나일 때만 사용한다. 설명의 의미를 해석해 규격을 추출하는 능력은 이 시험에서 다루지 않는다.
 - **제안과 계산**: `PurchaseProposal.option_id`와 `CriterionEvidence.fields`의 `["description"]`을 사용한다. `CriterionEvidence.measurement`가 처음 수용한 `MeasurementCriterion`과 달라지면 정정 대상이다. 서버는 개별 측정값이나 계산식을 모델에서 받지 않는다. 길이·질량·부피는 각각 mm·g·ml로 환산한다. 두 개 이상은 합산 배치가 일치할 때만 더한다. 계산 결과가 `met`이어도 구매 수량과 총액을 별도로 확인한다.
 - [`load_visible_products()`](../../../ports.py#L304)가 읽은 활성 옵션을 `ProductRecord.detail`에서 확인한다. 상품 기본가와 해당 옵션의 추가금·재고는 서버가 보유한다. 모델에는 제안에 필요한 범위만 공개한다. 이 조회는 설명을 채우지 않으므로 판매자 설명은 [`attach_search_evidence()`](../../../io/product_evidence.py#L59) 또는 직전 상세 조회가 실제 공개한 자료로 한정한다.
