@@ -5,7 +5,8 @@ from time import monotonic
 from fastapi import HTTPException, status
 
 WINDOW_SECONDS = 600
-SWEEP_SIZE = 10_000
+# 이메일을 계속 바꿔 보내도 메모리가 늘지 않게 한다
+MAX_KEYS = 10_000
 
 
 class RateLimit:
@@ -31,8 +32,10 @@ class RateLimit:
                     f"{self._message} {math.ceil(wait / 60)}분 뒤에 다시 시도해 주세요.",
                     headers={"Retry-After": str(math.ceil(wait))},
                 )
-            if len(self._times) >= SWEEP_SIZE:
-                self._times = {k: t for k, t in self._times.items() if now - t[-1] < WINDOW_SECONDS}
+            # 다시 넣어 맨 뒤로 보낸다. 그래서 맨 앞이 늘 가장 오래된 것이다
+            self._times.pop(key, None)
+            if len(self._times) >= MAX_KEYS:
+                del self._times[next(iter(self._times))]
             self._times[key] = [t for t in times if now - t < WINDOW_SECONDS] + [now]
 
     def forget(self, key: str) -> None:

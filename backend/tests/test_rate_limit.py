@@ -83,11 +83,9 @@ def test_signup_is_limited_per_address(connect, clock):
     assert signup(api, email).status_code == 409
 
 
-def test_old_keys_are_swept(clock, monkeypatch):
-    monkeypatch.setattr(rate_limit, "SWEEP_SIZE", 2)
+def test_oldest_key_is_dropped_when_full(clock, monkeypatch):
+    monkeypatch.setattr(rate_limit, "MAX_KEYS", 2)
     limit = rate_limit.RateLimit(5, "")
-    limit.take("a")
-    limit.take("b")
-    clock[0] += 600
-    limit.take("c")
-    assert list(limit._times) == ["c"]
+    for key in ["a", "b", "a", "c"]:
+        limit.take(key)
+    assert list(limit._times) == ["a", "c"]
