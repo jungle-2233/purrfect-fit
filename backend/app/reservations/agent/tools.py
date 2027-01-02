@@ -54,6 +54,13 @@ def _search(
             "trialAvailable": row.place.trial_available,
             "serviceId": str(row.service_id) if row.service_id else None,
             "serviceName": row.service_name,
+            "quotePrefill": {
+                "petId": str(context.pet_id),
+                **({"serviceId": str(row.service_id)} if row.service_id else {}),
+                **({"startAt": start_at.isoformat()} if start_at else {}),
+                **({"checkInDate": check_in_date.isoformat()} if check_in_date else {}),
+                **({"checkOutDate": check_out_date.isoformat()} if check_out_date else {}),
+            },
             "recommendationStatus": row.status,
             "quote": row.quote.model_dump(mode="json", by_alias=True) if row.quote else None,
             "quoteLabel": "체험용 예약 견적" if row.quote and row.place.is_demo else None,
