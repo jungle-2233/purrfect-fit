@@ -1,6 +1,7 @@
 """사용자가 선택한 행을 복원하고 현재 판정에 따라 표시·선택 가능 범위를 정한다."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -74,6 +75,7 @@ def restore_table(
     unknown_ingredients: Callable[[list[str]], list[str]],
     db: Session,
     stock_cards: list[StockAlternative] | None = None,
+    current_results: dict[str, RecommendationResultView] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     """세션에는 후보 ID와 검색 조건만 남기고 화면 복원과 선택 때 다시 판정한다."""
     rows = []
@@ -106,8 +108,11 @@ def restore_table(
         exclusions = list(dict.fromkeys([*scope.excluded_ingredients, *limits]))
         effective = scope.model_copy(update={"excluded_ingredients": exclusions})
         result = evaluate(
-            context, effective, candidate_ids=set(journey.candidates[key]),
+            replace(context, selected_ids=frozenset(journey.selected.get(key, []))),
+            effective, candidate_ids=set(journey.candidates[key]),
         )
+        if current_results is not None:
+            current_results[key] = result
         by_id = {p.product_id: p for p in [
             *result.recommended, *result.needs_check, *result.excluded,
         ]}
@@ -220,8 +225,10 @@ def remember_item_search(
     if turn.recovering_answer and not (answer.asked_measurement or answer.initial_measurement_ids):
         return None
 
-    if turn.items:
-        previous_scope = journey.searches.get(item.saved_key) if item.saved_key else None
+    if not item.saved_key:
+        previous_scope = None
+    elif turn.items:
+        previous_scope = journey.searches.get(item.saved_key)
         if previous_scope:
             journey.active_key = item.saved_key
     else:

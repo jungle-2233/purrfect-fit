@@ -1,10 +1,12 @@
 """구매 당시 옵션과 보호자가 직접 고른 평가를 후기 단위로 읽는다."""
 
+import logging
 from collections.abc import Iterable
 from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import select, tuple_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.codes.models import CommonCode
@@ -23,6 +25,7 @@ size_label은 후기 작성 시 연결된 사이즈, answers는 보호자가 고
 반려견 이름은 착용 반응의 주어로만 쓴다. 구매만으로 착용을 추정하지 않는다.
 
 착용감과 재구매는 같은 반려견·상품·사이즈 기준이다. 현재 실측 판정과 과거 평가를 구분한다.
+재사용을 물을 때도 같은 사이즈에 남겨 주신 평가가 있다면 현재 판정과 함께 설명한다.
 후기끼리 엇갈려도 그 이유만으로 추천에서 빼지 않는다. 재구매에 적합한 경우의 예:
 ‘다시 구매하신다면 [사이즈]를 추천해요. 현재 치수에 맞고, 남겨 주신 후기에는
 [평가 1]와 [평가 2]가 모두 있어요.’ 실제 사이즈와 평가는 이번 근거만 쓴다.
@@ -55,6 +58,21 @@ class WearLookupError(TypedDict):
 
 # 상품별로 빈 목록은 조회 성공, 오류는 후기 유무를 모르는 상태다.
 WearEvidence = dict[UUID, list[WearReview] | WearLookupError]
+
+
+def wear_evidence_for_sizes(
+    db: Session, user_id: UUID, pet_id: UUID, sizes: dict[UUID, UUID],
+) -> WearEvidence:
+    if not sizes:
+        return {}
+    try:
+        rows = personal_evidence(db, user_id, pet_id, sizes)
+    except SQLAlchemyError as error:
+        logging.getLogger(__name__).warning(
+            "personal_evidence unavailable: %s", type(error).__name__,
+        )
+        return {pid: {"error": "개인 후기 조회 실패"} for pid in sizes}
+    return {pid: rows.get(pid, []) for pid in sizes}
 
 
 def candidate_sizes(products: Iterable[ShoppingProduct]) -> dict[UUID, UUID]:

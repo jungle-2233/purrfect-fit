@@ -4,6 +4,7 @@ from uuid import UUID
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.recommendations.io.product_evidence import _product_facts
+from app.recommendations.policies.purchases import hold_recommendation
 from app.recommendations.policies.recommendation_selection.candidates import (
     MAX_VISIBLE_EXCLUSIONS,
     recommendation_candidates,
@@ -142,6 +143,8 @@ def publish_search(
 
     def facts(item):
         data = _product_facts(item)
+        if result._purchase_history.get("ask_reuse"):
+            data["previously_ordered"] = item.purchase.is_purchased
         if evidence := answer.evidence.get(item.product_id):
             data.update(evidence)
             seller = [key for key in ("description", "raw_materials", "raw_ingredients",
@@ -168,6 +171,8 @@ def publish_search(
         "needs_check": [facts(item) for item in _visible_checks(result)],
         "excluded": [facts(item) for item in result.excluded[:MAX_VISIBLE_EXCLUSIONS]],
     }
+    if result._purchase_history:
+        observation["purchase_history"] = result._purchase_history
     if waiting and previous is None:
         observation["awaiting_measurement"] = [
             {"name": card.name, "missing": missing_measurement(card)}
@@ -178,7 +183,8 @@ def publish_search(
             "minimum_base_price": answer.minimum_base_price,
             "difference": answer.minimum_base_price - scope.budget,
         }
-    elif scope.query and not candidates and not result.needs_check and not waiting:
+    elif (scope.query and not candidates and not result.needs_check and not waiting
+          and not hold_recommendation(result._purchase_history)):
         observation["keywords"] = scope.query
         observation["retry_hint"] = (
             "표기·동의어 변경은 keywords 전체 교체. query는 추가 필터입니다."

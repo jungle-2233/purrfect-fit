@@ -26,6 +26,7 @@ def test_shopper_keeps_judgment_instructions_when_presentation_is_disabled():
         ("준비물", "product_search"),
         ("보온성", "product_suitability"),
         ("own_size_experience", "wear_experience"),
+        ("purchase_history", "purchase_history"),
         ("table_summary", "shopping_table"),
         ("available_ids", "recommendation_selection"),
     ):
@@ -35,6 +36,34 @@ def test_shopper_keeps_judgment_instructions_when_presentation_is_disabled():
     with_stock = instructions(no_presentation, stock)
     assert not any("replacement_costs" in text for _, text in judgments)
     assert sum("replacement_costs" in text for _, text in with_stock) == 1
+
+
+def test_purchase_and_pick_arguments_are_explained_on_the_model_tools():
+    from pydantic_ai.models.test import TestModel
+
+    from app.recommendations import agent
+
+    model = TestModel(call_tools=[], custom_output_args={"action": "reply", "headline": "안내"})
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "기준만 알려줘", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+    agent.shopper.run_sync(context.message, deps=turn, model=model)
+
+    params = model.last_model_request_parameters
+    search = next(t for t in params.function_tools if t.name == "search_products")
+    purchase = search.parameters_json_schema["properties"]["purchase"]["description"]
+    assert all(value in purchase for value in ("replace", "reuse", "history", "target", "keywords"))
+
+    output = params.output_tools[0].parameters_json_schema
+    picks = output["$defs"]["ItemPicks"]["properties"]
+    for field in (output["properties"]["product_ids"], output["properties"]["item_picks"],
+                  picks["product_ids"]):
+        assert "available_ids" in field["description"]
+
+    for part in params.instruction_parts:
+        if str(part.id) == "capability:purchase_history":
+            assert "purchase=" not in part.content
+        if str(part.id) == "capability:recommendation_selection":
+            assert "item_picks" not in part.content and "product_ids" not in part.content
 
 
 def test_variants_keep_the_service_contract_when_wording_changes():
