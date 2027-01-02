@@ -9,6 +9,8 @@ from app.places.models import Place, PlaceService
 from app.reservations.models import Reservation
 from app.seller.models import SellerStore
 
+LICENSE_UNAVAILABLE = "해당 업종의 휴업 또는 폐업이 확인되었어요."
+
 
 def notify_reservation(db: Session, row: Reservation) -> None:
     guardian = seller = None
@@ -30,6 +32,9 @@ def notify_reservation(db: Session, row: Reservation) -> None:
                 if row.decided_at is None
                 else "보호자가 예약을 취소했어요."
             )
+        elif row.canceled_by == "system" and row.cancellation_reason == LICENSE_UNAVAILABLE:
+            event = "license_unavailable"
+            guardian = "해당 업종의 휴업 또는 폐업이 확인되어 예약이 취소됐어요."
         elif row.canceled_by == "system":
             event = "approval_timeout"
             guardian = "수락 기한이 지나 예약 신청이 자동 취소됐어요."
