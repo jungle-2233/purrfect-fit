@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { ErrorText, Intro, mainButton, Point, Side } from "./parts";
+import { ErrorText, Intro, mainButton, Point, Side, TemperLink } from "./parts";
 
 /** 열린 모임이 하나도 없을 때 */
-export function EmptyScreen({ error }: { error: string | null }) {
+export function EmptyScreen({ hasTemper, error }: { hasTemper: boolean; error: string | null }) {
   return (
     <>
       <Intro title="아직 모임이 없어요. 제가 첫 모임을 열까요?">서울숲에서 같이 걸을 친구를 기다려 볼게요.</Intro>
@@ -14,6 +14,7 @@ export function EmptyScreen({ error }: { error: string | null }) {
         </ol>
         <ErrorText>{error}</ErrorText>
         <Link href="/walk?view=new" className={`${mainButton} lg:self-start`}>첫 모임 열기</Link>
+        {hasTemper && <TemperLink />}
       </Side>
     </>
   );

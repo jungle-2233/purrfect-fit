@@ -25,6 +25,7 @@ export function ApplyScreen({ walk, weightKg, temper, isBusy, error, onJoin }: P
       <Side>
         <ul className="flex flex-col gap-4">
           <Point title={`${dayText(walk.startsAt)} ${timeText(walk.startsAt)}`}>서울숲에서 {paceText(walk)}</Point>
+          <Point title={`입질 경험이 있거나 달려드는 강아지${walk.allowsReactive ? "도 올 수 있어요" : "는 받지 않아요"}`}>보호자가 직접 적은 성향이에요. 모른다고 적은 강아지도 올 수 있어요</Point>
           <Point title="참가자에게 제 정보를 보여줘요">이름, 사진, 체중대, 산책 성향</Point>
           <Point title="목줄은 2m 이내로 잡아 주세요">발정 중이거나 아픈 날에는 쉬어 주세요</Point>
         </ul>
