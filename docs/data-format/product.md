@@ -44,6 +44,8 @@
 - 가슴을 펼쳐서 잰 단면으로 적으면 화면이 보내기 전에 한 번만 2배로 바꿉니다. API와 DB는 언제나 가슴둘레(cm)입니다. 저장된 값이나 AI가 읽은 값을 불러온 뒤 단면을 고르면 안 고친 둘레는 반으로 보여 주어(34 → 17) 다시 저장해도 2배가 되지 않습니다. 판초는 가슴을 비워 보내고, 판초인지는 저장하지 않습니다.
 - `PUT /api/seller/products/{productId}/sale-status`로 판매를 시작하거나(`on_sale`) 품절로 둡니다(`sold_out`). 재고가 남아도 품절로 둘 수 있습니다.
 - `PUT /api/seller/products/{productId}/options/{optionId}/stock`에 `stock`(새 재고)과 `seenStock`(화면에서 본 재고)을 보냅니다. 그사이 주문으로 재고가 바뀌었으면 저장하지 않고 409를 보냅니다.
+- 치수 보정 제안은 `seller_ai_inspections`에 `fit_correction`으로 남깁니다. 같은 사이즈를 3마리 이상이 "작았어요"나 "컸어요"라고 하면 판매자가 홈이나 수정 제안 화면을 열 때 만듭니다. 마리 수는 후기 요약과 같은 방법으로 셉니다. 후기로는 새 숫자를 알 수 없어 `proposed_value`는 비우고 `target_field`는 `product_sizes`로 둡니다. (2027-01-02, #159)
+- `GET /api/seller/corrections`로 제안을 보고 `PUT /api/seller/corrections/{correctionId}`에 `{ "row": 치수 }`를 보내 바꿉니다. `row`가 null이면 그대로 둡니다. 제안대로면 `approved`, 고쳤으면 `modified`, 그대로 뒀으면 `rejected`입니다. 판매자가 누르기 전에는 치수를 바꾸지 않고, 처리한 사이즈는 그 뒤에 쓴 후기만 다시 셉니다.
 
 ## ✅ 상품의 3D 옷 (2026-12-27)
 

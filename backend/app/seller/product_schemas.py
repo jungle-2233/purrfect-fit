@@ -1,5 +1,6 @@
 """상품 등록과 사이즈 확인의 요청·응답 모양"""
 
+from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -101,3 +102,45 @@ class SizeReview(ApiModel):
     photos: list[str]  # 대표 사진, 상세 사진 순서
     measure_type: MeasureType | None
     rows: list[SizeRead]  # AI가 읽었거나 저장된 값. 모르는 칸은 빈 글자
+
+
+class FitCorrection(ApiModel):
+    """확인을 기다리는 치수 보정 제안 하나"""
+
+    correction_id: UUID
+    product_id: UUID
+    product_name: str
+    is_shoes: bool
+    evidence: str
+    row: SizeRead  # 지금 저장된 치수
+    part: Literal["neck", "chest", "back"] | None  # null이면 어느 치수인지 모르는 제안
+    proposed: str | None  # 제안하는 치수. part가 null이면 이것도 null
+
+
+class ResolvedCorrection(ApiModel):
+    correction_id: UUID
+    product_id: UUID
+    product_name: str
+    size_label: str | None
+    status: Literal["approved", "modified", "rejected"]
+    before: str | None
+    after: str | None  # 그대로 뒀으면 null
+    resolved_at: datetime | None
+
+
+class FitIssue(ApiModel):
+    """작거나 컸다는 후기 수. 제안이 없는 상품을 안내할 때 쓴다."""
+
+    product_id: UUID
+    small: int
+    large: int
+
+
+class FitCorrectionList(ApiModel):
+    corrections: list[FitCorrection]
+    resolved: list[ResolvedCorrection]
+    issues: list[FitIssue]
+
+
+class CorrectionDecision(StrictModel):
+    row: SizeInput | None  # 바꿀 치수. null이면 그대로 둔다
