@@ -22,6 +22,20 @@ from app.recommendations.schemas import (
 from app.recommendations.turn_state import _CHEST_QUESTION, _INITIAL_CHEST_QUESTION
 
 
+def test_shopping_output_schema_does_not_require_choosing_between_question_and_recommendation():
+    fields = ShoppingAnswer.model_json_schema()["properties"]
+    assert "action" not in fields
+    assert "follow_up_question" in fields
+    assert "item_picks" in fields
+
+
+def test_follow_up_cannot_be_used_as_unconditional_replacement_acceptance():
+    answer = ShoppingAnswer(
+        action="reply", stock_action="accept", follow_up_question="교체 가격도 알려 주세요.",
+    )
+    assert not answer.is_unconditional_acceptance()
+
+
 def test_reply_keeps_complete_and_partial_rows_when_structured_items_are_missing():
     answer = ShoppingAnswer(
         action="reply",

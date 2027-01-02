@@ -2732,7 +2732,7 @@ def test_recommendations_are_bound_to_each_item_through_selection_and_restore(
                 ])
             if ambiguous_product:
                 return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
-                    "action": "results", "product_ids": [str(ambiguous_product)],
+                    "product_ids": [str(ambiguous_product)],
                 })])
             return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
         return FunctionModel(respond)
@@ -2828,7 +2828,12 @@ def test_guidance_formats_item_names_without_changing_the_search(label, display)
     assert turn.items["item:2"].state.scope.item_label == label
 
 
-def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(db, dog, monkeypatch):
+@pytest.mark.parametrize(
+    "recommends_product, asks_follow_up", [(True, False), (True, True), (False, True)],
+)
+def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(
+    db, dog, monkeypatch, recommends_product, asks_follow_up,
+):
     from app.recommendations import agent
     from app.recommendations.io import chat_store
     from app.recommendations.schemas import ShoppingTurnRequest
@@ -2838,6 +2843,8 @@ def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(db, dog,
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     events = []
     calls = []
+    question = "제주도까지 어떤 교통편으로 가시나요?"
+    choices = ["비행기", "배"]
 
     def respond(messages, info):
         calls.append(len(events))
@@ -2846,17 +2853,22 @@ def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(db, dog,
                 ToolCallPart("search_products", {"target": "new", "query": "물그릇"}),
                 ToolCallPart("search_products", {"target": "new", "query": "담요"}),
             ])
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
-            "action": "results", "headline": "이동 중에는 접이식 물그릇이 편해요.",
-            "item_picks": [{"item_key": "item:1", "product_ids": [str(bowl)]}],
-        })])
+        fields = info.output_tools[0].parameters_json_schema["properties"]
+        assert "action" not in fields and "follow_up_question" in fields
+        output = {"headline": "평소 마시는 물을 챙겨 주세요."}
+        if recommends_product:
+            output["item_picks"] = [{"item_key": "item:1", "product_ids": [str(bowl)]}]
+        if asks_follow_up:
+            output.update(follow_up_question=question, quick_replies=choices)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
 
     async def replay():
         chat = await chat_store.load_chat(dog.user_id, dog.id, None)
         await chat_store.save_chat(chat, {})
         try:
             answer = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
-                pet_id=dog.id, session_id=chat.session_id, message="여행 가야하는데 뭐 준비할까?",
+                pet_id=dog.id, session_id=chat.session_id,
+                message="다음주에 제주도 가야하는데, 뭐 준비해야돼?",
             ), model=FunctionModel(respond), on_progress=events.append)
             updates = [e["text"] for e in events[:calls[1]] if e["kind"] == "guidance"]
             assert "물그릇" in updates[0] and "담요" not in updates[0]
@@ -2870,7 +2882,11 @@ def test_trip_guidance_and_read_only_rows_arrive_before_final_selection(db, dog,
             assert [r["cards"][0]["productId"] for r in previews[-1]["table"]] == [
                 str(bowl), str(blanket),
             ]
-            assert [p.product_id for p in answer.result.recommended] == [bowl]
+            assert len(calls) == 2
+            recommendations = [p.product_id for p in answer.result.recommended]
+            assert recommendations == ([bowl] if recommends_product else [])
+            assert (question in answer.reply) == asks_follow_up
+            assert answer.quick_replies == (choices if asks_follow_up else [])
             restored = await agent.read_chat_session(dog.user_id, dog.id, chat.session_id)
             assert restored.table == answer.table and restored.messages[-1].text == answer.reply
         finally:

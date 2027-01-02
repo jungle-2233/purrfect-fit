@@ -90,11 +90,12 @@ def _finish_items(
                if item.state.unresolved_constraint]
     if blocked:
         reply = "\n".join(dict.fromkeys([*blocked, reply]))
+    show_quick_replies = output.has_follow_up_question() and pending is None
     return TurnDraft(
         reply, result=result, previous_chest_cm=previous_chest,
         asked_measurement=pending_answer.asked_measurement if pending_answer else None,
         measurement_question_text=measurement_question_text,
-        quick_replies=output.quick_replies if output.action == "ask" and pending is None else [],
+        quick_replies=output.quick_replies if show_quick_replies else [],
         searched_key="all" if len(turn.items) > 1 else journey.active_key,
     )
 
@@ -154,7 +155,7 @@ def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
             ]),
         )
         answer.conditions = condition_labels(turn.state.scope, context.categories)
-        if output.action == "ask":
+        if output.has_follow_up_question():
             answer.quick_replies = output.quick_replies
         return answer
 
