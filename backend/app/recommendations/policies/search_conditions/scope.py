@@ -1,6 +1,6 @@
 """모델이 전달한 검색 조건을 기존 범위와 카탈로그 기준에 맞춰 적용한다."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pet_changes.schemas import Measurement
 from app.pets.schemas import PetRead
+from app.recommendations.policies.purchases import OrderLookup, PurchaseIntent
 from app.snack_verdicts.service import EDIBLE
 
 MAX_QUERY_LENGTH = 500
@@ -53,6 +54,14 @@ class RequestedCondition(BaseModel):
 
 class UserRequirements(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    purchase: PurchaseIntent | None = Field(
+        default=None,
+        description=(
+            "일반 추천 요청은 생략. 사용자가 재구매·추가·교체 의사를 명시한 경우에만 replace. "
+            "기존 물건을 쓰기로 한 품목은 새 후보를 찾지 않아도 기존 target과 함께 reuse. "
+            "과거 주문·옵션만 조회하면 품목 keywords와 함께 history."
+        ),
+    )
     confirm_override: bool = False
     other_pet: bool = False
     prefer_cheaper: bool = False
@@ -80,7 +89,7 @@ class UserRequirements(BaseModel):
 
 class SearchRequest(UserRequirements):
     target: str | None = Field(
-        default=None, description="조회할 품목의 식별자. 품목명이나 검색어는 넣지 않는다.",
+        default=None, description="기존 품목은 표의 키를 재시도에도 유지한다. 새 독립 품목은 new.",
     )
     keywords: str | None = Field(
         default=None, max_length=MAX_QUERY_LENGTH,
@@ -108,6 +117,7 @@ class SearchRequest(UserRequirements):
 
 
 class SearchScope(BaseModel):
+    purchase: PurchaseIntent | None = Field(default=None, exclude_if=lambda value: value is None)
     # 독립 품목은 0건이어도 이름을 기억한다. 추론한 이름을 재검색의 필수 조건으로 쓰지 않는다.
     item_label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     category_code: str = Field(max_length=500)
@@ -170,6 +180,8 @@ class TurnContext:
     session_pet: PetRead | None = None
     previous_chest_cm: float | None = None
     remeasure: tuple[Measurement, ...] = ()
+    orders: OrderLookup = field(default_factory=OrderLookup, compare=False, repr=False)
+    selected_ids: frozenset[UUID] = frozenset()
 
 
 def _check_pet_name(context: TurnContext, pet_name: str | None) -> str | None:
@@ -280,7 +292,10 @@ def exploration_scope(
         if not scope.category_filter:
             plan.category_code = preferred
             plan.category_inferred = True
-    terms = dict.fromkeys(request.query.split())
+    # 저장된 품목을 키만으로 이어가도 전체 카탈로그로 넓어지지 않게 한다.
+    # 기존 제목은 임시 탐색어로만 사용하고 새 필수 조건으로 저장하지 않는다.
+    fallback = scope.item_label if request.target and not scope.query else None
+    terms = dict.fromkeys((request.query.strip() or fallback or "").split())
     # 반려견 쇼핑몰의 공통 수식어만 일치하는 상품이 대안으로 섞이지 않게 한다.
     specific = [t for t in terms if t not in {"강아지", "반려견", "애견"}]
     required = set(scope.query.split())
@@ -296,6 +311,7 @@ def exploration_scope(
 
 def prepare_search(
     context: TurnContext, request: SearchRequest, previous: SearchState,
+    *, candidate_categories: set[str] | None = None,
 ) -> SearchState:
     """인자 오류는 모델에 돌려보내고, 실제 조건 충돌은 직전 범위를 보존해 안내한다."""
     def blocked(reason: str) -> SearchState:
@@ -370,6 +386,8 @@ def prepare_search(
     if len(query) > MAX_QUERY_LENGTH:
         raise SearchArgumentError(f"검색어를 {MAX_QUERY_LENGTH}자 이내로 줄이세요.")
     scope.query = query
+    if request.purchase or any(term not in terms for term in new_terms):
+        scope.purchase = request.purchase
     # 정렬은 이번 요청에서 다시 정한다. 같은 턴의 추가 탐색은 이 범위를 공유한다.
     scope.preferred_tags = []
     scope.prefer_cheaper = request.prefer_cheaper
@@ -377,12 +395,24 @@ def prepare_search(
     if reason := _apply_conditions(scope, conditions, limits):
         return blocked(reason)
     excluded = {tag for tag, wanted in scope.traits.items() if not wanted}
-    if excluded and not scope.category_code:
+    if excluded:
         matching = [category for category, traits in TRAITS_BY_CATEGORY.items()
                     if excluded <= traits.keys()]
-        if len(matching) != 1:
+        # 명시한 상품군이 우선이다. 혼합 후보는 호환되는 상품군으로 좁힐 수 있다.
+        categories = {scope.category_code} if scope.category_code else (
+            candidate_categories if inherited else None
+        )
+        if categories and categories.isdisjoint(matching):
+            raise SearchArgumentError(
+                "이 품목에는 해당 제외 태그를 적용할 수 없어요. 다른 상품군으로 바꾸지 말고 "
+                "확인할 수 없는 필수 조건은 other로 전달하세요."
+            )
+        if categories == set() and not (query or request.query.strip()):
+            raise SearchArgumentError("후보가 없는 품목은 target을 유지하고 품목명도 보내세요.")
+        if not scope.category_code and len(matching) != 1:
             return blocked("제외 조건을 적용할 상품 종류를 알려 주세요.")
-        scope.category_code = matching[0]
+        if not scope.category_code:
+            scope.category_code = matching[0]
     scope.excluded_ingredients = limits.copy() if scope.category_filter in EDIBLE else []
     if not (
         scope.category_code or query or inherited or scope.traits or request.query.strip()

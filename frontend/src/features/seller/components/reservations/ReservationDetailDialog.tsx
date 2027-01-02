@@ -5,13 +5,14 @@ import { petFacts } from "../../petFacts";
 import type { SellerReservation, SellerReservationDetail } from "../../reservationTypes";
 import { dayOf, deadlineText, priceText, stayText, timeText, dayText, waitingOf } from "../../reservations";
 import { fetchSellerReservation } from "../../reservationsApi";
+import { RecordSection } from "./RecordSection";
 import { useReservations } from "./ReservationContext";
 import { ActionNotice, ReservationActions, ReservationBadge } from "./ReservationParts";
 
 export function ReservationDetailDialog({ reservation, onClose }: { reservation: SellerReservation; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
-  const { now } = useReservations();
+  const { now, writeRecord } = useReservations();
   const { reservationId, petName, serviceName, status, createdAt, approvalExpiresAt } = reservation;
   const [detail, setDetail] = useState<SellerReservationDetail | "failed">();
   const isWaiting = waitingOf([reservation], now).length > 0;
@@ -49,6 +50,7 @@ export function ReservationDetailDialog({ reservation, onClose }: { reservation:
         {!detail && <p role="status" className="py-6 text-center text-(--sub)">자세한 내용을 불러오는 중이에요.</p>}
         {detail === "failed" && <p role="alert" className="font-bold text-(--danger)">자세한 내용을 불러오지 못했어요. 닫았다가 다시 열어 주세요.</p>}
         {detail && detail !== "failed" && <DetailBody detail={detail} today={dayOf(now)} />}
+        {status === "completed" && <RecordSection reservation={reservation} onWrite={() => { ref.current?.close(); writeRecord(reservation); }} />}
         <ActionNotice id="reservation-detail-error" />
         <div className="flex justify-end gap-2 empty:hidden">
           <ReservationActions reservation={reservation} onDone={() => ref.current?.close()} />
