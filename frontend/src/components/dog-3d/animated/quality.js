@@ -125,6 +125,10 @@ export function keepSmooth(
 
   return {
     reset: restart,
+    /** 털을 늘릴 만큼 늘렸는지. 늘리는 동안에는 화면이 조금씩 끊길 수 있다 */
+    get isSettled() {
+      return !busy && !rehearsing && !climbing && (above(getDog().level) === undefined || performance.now() < restUntil);
+    },
     /** 움직이지 않을 때는 속도를 잴 수 없고 가끔만 그리므로, 이 기기에서 가장 고운 단계로 바로 올린다. 털을 심는 동안 다시 움직이기 시작했으면 올리지 않는다. */
     async finest(isStill = () => true) {
       const dog = getDog();

@@ -7,10 +7,11 @@ import * as THREE from "three";
 import { fitDog } from "../animated/fit.js";
 import { DOGS, readDog } from "../clothes/test-dogs.mjs";
 import { makeCap, makeCone, makeCrown } from "./hats.js";
+import { finish } from "../clothes/turns.js";
 import { measureHead } from "./head.js";
 import { HEADWEAR } from "./items.js";
 
-const MAKERS = { cone: makeCone, cap: makeCap, crown: makeCrown };
+const MAKERS = { cone: (...all) => finish(makeCone(...all)), cap: makeCap, crown: makeCrown };
 const IMAGES = new URL("../../../../public/headwear/", import.meta.url);
 const kit = { image: () => new THREE.Texture() };
 

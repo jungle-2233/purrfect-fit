@@ -1,10 +1,12 @@
 // 강아지 머리의 겉면을 잰다. 모자를 강아지마다 다른 머리, 귀, 눈, 털 두께에 맞추는 데 쓴다.
 // 좌표: 치수를 맞춘 기본 자세(m, 위 +Y, 앞 +Z, 강아지의 왼쪽 +X). 고개를 움직이면 머리뼈의 행렬이 통째로 옮긴다.
 import { fitPos } from "../animated/fit.js";
+import { finish } from "../clothes/turns.js";
 
 const AROUND = 72; // 가로로 재는 방향의 수
 const DOWN = 36; // 정수리 ~ 턱 밑으로 재는 방향의 수
 export const FINE = 180; // 겉면을 촘촘하게 볼 때 가로로 나눈 칸의 수
+const REST = 200; // 이만큼 셈할 때마다 쉬어도 되는 자리를 둔다
 const HAIRS = 60000; // 털 두께를 잴 때 보는 털의 수
 
 export const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k);
@@ -31,7 +33,10 @@ export const wayOf = (u, v) => {
  * @param dog { meta, reach, skin: { pos, idx, bone, wgt }, fur, eye } eye = 두 눈의 점(기본 모형)
  * @param f fitDog의 결과
  */
-export function measureHead(dog, f) {
+export const measureHead = (dog, f) => finish(measuringHead(dog, f));
+
+/** measureHead를 나눠서 한다(turns.js). 한 번에 재면 화면이 멈춘다 */
+export function* measuringHead(dog, f) {
   const { meta, skin, fur } = dog,
     names = meta.bones.map((b) => b.name),
     isEar = names.map((n) => /^ear/.test(n)),
@@ -42,6 +47,7 @@ export function measureHead(dog, f) {
     ear = new Float32Array(n),
     head = new Float32Array(n);
   for (let i = 0; i < n; i++) {
+    if (i % REST === 0) yield;
     pos.set(fitPos(f, [skin.pos[i * 3], skin.pos[i * 3 + 1], skin.pos[i * 3 + 2]]), i * 3);
     const o = i * 4,
       w = [skin.wgt[o] / 255, skin.wgt[o + 1] / 255];
@@ -71,13 +77,15 @@ export function measureHead(dog, f) {
   const { idx } = skin,
     tris = [];
   for (let t = 0; t < idx.length; t += 3) {
+    if (t % (REST * 3) === 0) yield;
     const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
     if (ear[a] + ear[b] + ear[c] > 0.2 || head[a] + head[b] + head[c] < 0.6) continue;
     tris.push([sub(at(a), middle), sub(at(b), middle), sub(at(c), middle)]);
   }
   const far = new Float32Array(AROUND * DOWN),
     near = new Float32Array(AROUND * DOWN).fill(1e9);
-  for (const tri of tris) {
+  for (const [t, tri] of tris.entries()) {
+    if (t % REST === 0) yield;
     // 삼각형이 덮는 방향만 본다
     const s = tri.map((p) => spot(unit(p)));
     let [u0, u1] = [Math.min(...s.map((q) => q[0])), Math.max(...s.map((q) => q[0]))];
@@ -106,6 +114,7 @@ export function measureHead(dog, f) {
     step = Math.max(1, Math.floor(fur.n / HAIRS)),
     most = fur.root instanceof Uint16Array ? 65535 : 255;
   for (let i = 0; i < fur.n; i += step) {
+    if (i % (step * REST) === 0) yield;
     const o = i * 4,
       own = [fur.wgt[o] / 255, fur.wgt[o + 1] / 255];
     own.push(Math.max(0, 1 - own[0] - own[1]));
@@ -124,6 +133,7 @@ export function measureHead(dog, f) {
   }
   const coat = Float32Array.from(lift, (list) => (list.length < 4 ? 0 : list.sort((a, b) => a - b)[Math.floor(list.length * 0.7)]));
   fill(coat);
+  yield;
   blur(coat, 2);
   blur(bone, 1);
   for (const map of [coat, bone]) calmPoles(map);
@@ -137,6 +147,8 @@ export function measureHead(dog, f) {
       cell = (a, b) => map[b * AROUND + ((a + AROUND) % AROUND)];
     return mix(mix(cell(i, j), cell(i + 1, j), x - i), mix(cell(i, j + 1), cell(i + 1, j + 1), x - i), y - j);
   };
+
+  yield;
 
   // 귀뿌리: 머리통 바로 바깥의 귀 살이 놓인 방향들
   const ears = [1, -1].map((side) => {
@@ -159,11 +171,13 @@ export function measureHead(dog, f) {
     return best;
   });
 
+  yield;
   const earUp = Math.max(...earTop) > middle[1] + read(bone, [0, 1, 0]) + 0.012 * f.scale;
 
   // 방향마다 가장 먼 살(귀도 함께)까지의 거리. 살이 모자 위로 비집고 나오는 자리를 찾는 데 쓴다
   const peak = new Float32Array(FINE * FINE * 0.5);
   for (let t = 0; t < idx.length; t += 3) {
+    if (t % (REST * 3) === 0) yield;
     const own = [idx[t], idx[t + 1], idx[t + 2]];
     if (own.every((i) => ear[i] < 0.07) && own.some((i) => head[i] < 0.5)) continue;
     const tri = own.map((i) => sub(at(i), middle)),

@@ -23,6 +23,8 @@ const LENS = 20; // 세로로 보이는 각도
 const PLATE = 0.62;
 const EYE_LEVEL = 0.502;
 const BASE_LENGTH = 0.56; // 기본 강아지의 주둥이 끝에서 꼬리털 끝까지(m)
+const LEAP = 1.9; // 방방 뛸 때 하트까지의 높이(서 있을 때 머리 높이의 배수)
+const SWAY = 40; // 걸을 때 좌우로 더 나가는 폭(px)
 const PIXELS = 2; // 칸이 작아서 보통 화면에서도 2배로 그린다. 1배로 그리면 털이 점점이 거칠게 보인다
 const FIELD_PIXELS = 1.25; // 들판은 화면을 꽉 채워서 덜 촘촘하게 그린다
 const GROW = [0.5, 1.1]; // 화면에서 강아지가 기본보다 작아지고 커지는 한계. 1.1보다 크면 휴대폰에서 돌릴 때 옆이 잘린다
@@ -69,6 +71,7 @@ export function createDogStage(box) {
   let headroom = 0; // 쓰고 있는 모자의 높이 ÷ 강아지 길이. 모자를 바꾸면 서서히 따라간다
   const redraw = () => { dirty = true; };
   controls.addEventListener("change", redraw);
+  const trials = []; // 안 보이게 한 번 그려 볼 것들(tryOut)
   let radius = 1; // 받침 반지름(m)
   let serviceNo = 0; // 서비스 장면을 불러오는 사이에 다른 장면을 골랐는지 가리는 번호
   let outing = null; // 들판에 나가 있는 동안(outing.js)
@@ -150,6 +153,12 @@ export function createDogStage(box) {
       for (const y of [0, -0.09]) add(new THREE.Vector3(Math.sin(a) * radius, y * radius, dog.feetZ + Math.cos(a) * radius), 0);
     }
     play.eachThing(add);
+    if (play.isShow) {
+      // 방방 뛰거나 걸을 때 넓히면 화면이 끊기므로, 가만히 서 있을 때 미리 넓혀 둔다
+      add(new THREE.Vector3(0, motion.rest.head.y * LEAP, dog.feetZ), 0);
+      spread[0] -= SWAY;
+      spread[2] += SWAY;
+    }
     return spread;
   }
 
@@ -169,11 +178,33 @@ export function createDogStage(box) {
     redraw();
   }
 
+  /** 안 보이게 한 번 그려 본다. 다음 장면을 그리기 바로 전에 그리고 지운다. 한 장면에 하나씩만 해서 멈춤을 나눈다 */
+  const tryOut = (one, isCast) => new Promise((done) => {
+    trials.push({ one, isCast, done });
+    redraw();
+  });
+  function runTrial() {
+    if (outing || trials.length === 0) return;
+    const { one, isCast, done } = trials.shift();
+    if (isCast) {
+      dog.tryCast(one);
+    } else {
+      const { visible } = dog.group;
+      dog.group.visible = false;
+      scene.add(one);
+      renderer.render(scene, camera);
+      scene.remove(one);
+      dog.group.visible = visible;
+    }
+    done();
+  }
+
   function draw(seconds) {
+    runTrial();
     dog.update(seconds, camera, outing ? (outing.party?.dots(outing.dots()) ?? outing.dots()) : area.height * area.pixels * view.zoom);
     play.update(seconds);
     floor.update(seconds);
-    if (!outing && area.cover(extent(), seconds, play.isShowing)) {
+    if (!outing && area.cover(extent(), seconds, play.isShow)) {
       controls.rotateSpeed = area.fullHeight / area.height;
       applyZoom();
     }
@@ -244,6 +275,18 @@ export function createDogStage(box) {
     signal: stopping.signal,
     isCrowded: () => dog.isCrowded(),
   });
+
+  function makeServices() {
+    const made = createServices({ scene, floor, getDog: () => dog });
+    made.setRadius(radius);
+    return made;
+  }
+
+  /** 한꺼번에 만들면 화면이 멈춰서 하나씩 만든다 */
+  function* scenesToTry() {
+    yield dog.tongueSample();
+    yield* play.sceneSamples(makeServices);
+  }
 
   /** 여러 마리가 있는 들판에서는 속도를 따로 잰다 */
   const pace = () => outing?.party?.quality ?? quality;
@@ -507,12 +550,30 @@ export function createDogStage(box) {
     },
     stopFeeding() { feedNo++; play.stopFeeding(); },
     /** 곧 입힐 옷(DogOutfit)을 입히지 않고 만들어만 둔다. 다 되면 끝난다 */
-    prepare: (outfit) => dog.prepare(outfit, camera, scene),
+    prepare: async (outfit) => dog.prepare(outfit, camera, scene, tryOut),
+    /** 뛸 때 나오는 혀와 하트, 서비스 장면의 소품을 그릴 준비를 미리 한다 */
+    async prepareScenes() {
+      await loadServices();
+      const mine = dog;
+      for (const one of dog ? scenesToTry() : []) {
+        await renderer.compileAsync(one, camera, scene);
+        if (stopping.signal.aborted || dog !== mine) return;
+        await tryOut(one, false);
+      }
+    },
+    /** 털을 다 늘리고 하던 몸짓도 끝나서 가만히 서 있을 때까지 기다린다. 털은 until(performance.now()의 시각)까지만 기다린다 */
+    async untilCalm(signal, until) {
+      const isReady = () => play.isCalm && (still || quality.isSettled || performance.now() > until);
+      while (!signal.aborted && !isReady()) await new Promise((next) => { setTimeout(next, 100); });
+    },
+    /** 서비스를 차례로 보여 주기 시작하고 끝낸다 */
+    setShow(on) { play.setShow(on); redraw(); },
     /** 서비스 장면("walk" "vet" "hotel")의 소품과 자세를 보여 준다. null이면 치우고 평소 모습으로 돌아간다 */
     async showService(name) {
-      const mine = ++serviceNo, createServices = await loadServices();
+      const mine = ++serviceNo;
+      await loadServices();
       if (mine !== serviceNo || !dog || (name && (still || away || outing))) return;
-      play.showService(() => { const made = createServices({ scene, floor, getDog: () => dog }); made.setRadius(radius); return made; }, name);
+      play.showService(makeServices, name);
     },
     /** 기기에 맞춰 털 수가 바뀔 때 알려 준다. */
     onStrands(callback) { onStrandsChange = callback; },
@@ -543,7 +604,8 @@ export function createDogStage(box) {
 const loadField = () => import("./field.js").then(({ createField }) => createField);
 const loadParty = () => import("../walk/party.js").then(({ createParty }) => createParty);
 const loadMeal = () => import("./meal.js").then(({ createMeal }) => createMeal);
-const loadServices = () => import("./services.js").then(({ createServices }) => createServices);
+let createServices; // 서비스 장면을 처음 보일 때 불러온다
+const loadServices = async () => { ({ createServices } = await import("./services.js")); };
 const loadGames = () => import("./games.js").then(({ createGames }) => createGames);
 
 function startDirection() {

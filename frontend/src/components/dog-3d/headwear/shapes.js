@@ -168,8 +168,9 @@ export const chance = (seed) => () => {
 /**
  * 짧은 실이 빽빽한 방울이나 털 테두리.
  * @param roots [{ at 뿌리, way 뻗는 방향, long 길이 }], colors [뿌리 색, 끝 색]
+ * 실이 많아서 나눠서 만든다(turns.js)
  */
-export function tufts(roots, wide, [low, high], { bend = 0.25, seed = 7 } = {}) {
+export function* tufts(roots, wide, [low, high], { bend = 0.25, seed = 7 } = {}) {
   const random = chance(seed),
     from = new THREE.Color(low),
     to = new THREE.Color(high),
@@ -177,7 +178,8 @@ export function tufts(roots, wide, [low, high], { bend = 0.25, seed = 7 } = {}) 
     nor = [],
     col = [],
     index = [];
-  for (const { at, way, long, out = way } of roots) {
+  for (const [i, { at, way, long, out = way }] of roots.entries()) {
+    if (i % 100 === 0) yield;
     const lean = unit(add(way, [random() - 0.5, random() - 0.5, random() - 0.5], bend * 2)),
       side = unit(cross(lean, [random() - 0.5, random() - 0.5, random() - 0.5])),
       other = cross(lean, side),
