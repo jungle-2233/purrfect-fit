@@ -3,6 +3,7 @@ import { RoundCheckbox } from "@/components/RoundCheckbox";
 import type { DogProfile } from "@/entities/pet/types";
 import { usePlaceQuote } from "../hooks/usePlaceQuote";
 import { optionLabel, quoteSchedule, scheduleLimits, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
+import { AssetImage } from "@/components/AssetImage";
 import { QuoteSummary } from "./QuoteSummary";
 import { ReservationReview } from "./ReservationReview";
 
@@ -86,6 +87,10 @@ export function QuoteForm({ place, services, pets }: {
         </select>
         {service.description && <span className="font-normal text-foreground-muted">{service.description}</span>}
       </label>
+      {service.imageUrl && (
+        <AssetImage src={service.imageUrl} alt={service.name + (hotel ? " 객실 사진" : " 미용 예시")}
+          className="aspect-[2/1] w-full rounded-2xl object-cover" />
+      )}
       {!!service.extraOptions?.length && (
         <fieldset className="grid gap-1">
           <legend className="mb-2 text-sm font-bold">추가 옵션 (선택)</legend>

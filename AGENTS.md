@@ -2,6 +2,12 @@
 
 프론트엔드 규칙은 `frontend/AGENTS.md`, 백엔드 규칙은 `backend/AGENTS.md`에 있다.
 
+펫 에이전트 코드나 테스트를 바꿀 때는 변경할 내용에 해당하는 지침을 먼저 읽는다.
+
+- [기능 연결·대화 실행·저장](backend/app/pet_agent/AGENTS.md)
+- [반려견 변화 검증·프로필 반영](backend/app/pet_changes/AGENTS.md)
+- [쇼핑·추천·상품 판정](backend/app/recommendations/AGENTS.md)
+
 ## 커밋
 
 - 커밋 하나에 `frontend/`와 `backend/` 변경을 함께 넣지 않는다. 둘 다 고쳤으면 나눈다. (CI `commit-check`가 검사)

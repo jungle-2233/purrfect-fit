@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Note } from "@/components/Card";
 import { useToast } from "@/components/useToast";
-import { servicesLabel } from "../../placeTodos";
+import { currentServices, servicesLabel } from "../../placeTodos";
 import type { PlaceService, PricePhotoRead, SellerPlace, ServiceDraft, ServiceType } from "../../placeTypes";
 import { bandLabel, won } from "../../serviceForm";
 import { SellerStatusBadge } from "../SellerStatusBadge";
@@ -25,6 +25,7 @@ function Services({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
   const [editing, setEditing] = useState<{ type: ServiceType; service?: PlaceService | ServiceDraft }>();
   const [read, setRead] = useState<PricePhotoRead>({ services: [], notes: [] });
   const { toast, showToast } = useToast();
+  const services = currentServices(place);
 
   // 저장했거나 뺀 초안을 지운다. 마지막 초안이면 확인할 내용도 함께 지운다
   const dropDraft = (draft: PlaceService | ServiceDraft | undefined) =>
@@ -66,9 +67,9 @@ function Services({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
         />
       ) : (
         <>
-          {place.services.length === 0 && <Note>아직 등록한 것이 없어요. 하나 이상 있어야 가게를 공개할 수 있어요.</Note>}
+          {services.length === 0 && <Note>아직 등록한 것이 없어요. 하나 이상 있어야 가게를 공개할 수 있어요.</Note>}
           <ul className="grid gap-3">
-            {place.services.map((service) => (
+            {services.map((service) => (
               <li key={service.serviceId} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-(--line) bg-white p-5">
                 <div className="grid gap-1.5">
                   <h2 className="flex items-center gap-2 text-base font-bold">

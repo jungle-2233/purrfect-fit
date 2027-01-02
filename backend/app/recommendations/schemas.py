@@ -1,9 +1,17 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field, StringConstraints, computed_field, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    PrivateAttr,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
 from app.core.schemas import ApiModel
+from app.pet_agent.schemas import ChatMessageView
 from app.size_verdicts.schemas import ProductSizeVerdict
 from app.snack_verdicts.schemas import Reason
 
@@ -121,6 +129,7 @@ class EvaluatedProductView(ShoppingProduct):
 
 
 class RecommendationResultView(ApiModel):
+    _purchase_history: dict = PrivateAttr(default_factory=dict)
     pet_id: UUID | None = None
     include_ambiguous: bool = False
     recommended: list[EvaluatedProductView] = Field(default_factory=list)
@@ -220,6 +229,11 @@ class WornPreview(ApiModel):
     size_label: Annotated[str, StringConstraints(min_length=1, max_length=100)]
 
 
+class SaveSelectionsRequest(ApiModel):
+    pet_id: UUID
+    selections: dict[str, ProductIds]
+
+
 class ShoppingTurnRequest(ApiModel):
     preview: WornPreview | None = None
     pet_id: UUID
@@ -281,20 +295,18 @@ class ShoppingTurnResponse(ApiModel):
     session_id: UUID
 
 
-class ChatMessageView(ApiModel):
-    role: Literal["user", "assistant"]
-    text: str
-
-
-class ChatSessionView(ApiModel):
+class SelectionView(ApiModel):
     measurements: SessionMeasurements
     table: list[ShoppingRow] = Field(default_factory=list)
     session_id: UUID
     pet_id: UUID
-    messages: list[ChatMessageView]
-    active_conditions: list[str] = Field(default_factory=list)
     replacement: Replacement | None = None
     replacement_unavailable: bool = False
+
+
+class ChatSessionView(SelectionView):
+    messages: list[ChatMessageView]
+    active_conditions: list[str] = Field(default_factory=list)
 
 
 class EvaluateRequest(ApiModel):

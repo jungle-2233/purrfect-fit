@@ -1,7 +1,6 @@
 import asyncio
 import json
 from contextlib import nullcontext
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -179,7 +178,7 @@ def test_search_refreshes_visible_check_after_filtering_and_review_deletion(
     def unavailable(*args, **kwargs):
         raise OperationalError("unavailable", {}, None)
 
-    monkeypatch.setattr(agent, "personal_evidence", unavailable)
+    monkeypatch.setattr("app.recommendations.basket.personal_evidence", unavailable)
     assert "조회 실패" in search()["error"]
 
 
@@ -218,20 +217,12 @@ def test_follow_up_refreshes_without_search_and_distinguishes_failure(db, purcha
     )
     table = [ShoppingRow(key="coat", label="패딩", cards=[card])]
     context = agent.TurnContext(user.id, pet.id, pet.name, "전에 어땠어?", set(), {})
-    turn = agent.ShoppingTurn(context, agent.SearchState(), retry_deadline=0)
+    turn = agent.ShoppingConversation(context, agent.SearchState(), retry_deadline=0)
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
-    prompts = []
-
-    async def capture(_, prompt, **kwargs):
-        prompts.append(json.loads(prompt)["table"][0])
-        return SimpleNamespace(output=None, conversation=None)
-
-    monkeypatch.setattr(agent, "run_agent_guarded", capture)
-    chat = agent.Chat(agent.Conversation(), "test", {})
 
     def latest():
-        asyncio.run(agent._run_shopper(chat, turn, table, [], object()))
-        return prompts[-1]["own_size_experience"]
+        prompt = asyncio.run(agent._shopping_prompt(turn, table, []))
+        return json.loads(prompt)["table"][0]["own_size_experience"]
 
     assert {"aspect": "사이즈", "value": "딱 맞았어요"} in latest()[0]["answers"]
     review.answers = {"size": "small"}
@@ -243,5 +234,5 @@ def test_follow_up_refreshes_without_search_and_distinguishes_failure(db, purcha
     def unavailable(*args, **kwargs):
         raise OperationalError("unavailable", {}, None)
 
-    monkeypatch.setattr(agent, "personal_evidence", unavailable)
+    monkeypatch.setattr("app.recommendations.basket.personal_evidence", unavailable)
     assert "조회 실패" in latest()["error"]

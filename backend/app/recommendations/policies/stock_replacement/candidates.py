@@ -1,14 +1,14 @@
 """품절 알림에서 호출할 읽기 전용 후보 탐색. 한 번의 호출은 한 번의 조건 판정이다."""
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.pet_changes.agent.profile import age_months
 from app.pets.schemas import PetRead
-from app.pets.service import KST, get_pet
+from app.pets.service import get_pet
 from app.products.ingredients import normalize_name
 from app.products.schemas import Option
 from app.recommendations.policies.product_suitability import SHOPPING_POLICY, evaluate_products
@@ -132,14 +132,6 @@ def _grams(name: str, option: Option) -> float | None:
             amount, unit = weights[0]
             return float(amount) * (1000 if unit == "kg" else 1) or None
     return None
-
-
-def age_months(pet: PetRead) -> int | None:
-    birth = pet.birth_date
-    if not birth:
-        return None
-    today = datetime.now(KST).date()
-    return (today.year - birth.year) * 12 + today.month - birth.month - int(today.day < birth.day)
 
 
 def _matches_feeding_age(record: ProductRecord, option: Option, months: int | None) -> bool | None:

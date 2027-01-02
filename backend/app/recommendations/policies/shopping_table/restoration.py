@@ -1,6 +1,7 @@
 """사용자가 선택한 행을 복원하고 현재 판정에 따라 표시·선택 가능 범위를 정한다."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -20,7 +21,6 @@ from app.recommendations.schemas import (
     PanelTarget,
     RecommendationResultView,
     ShoppingRow,
-    ShoppingTurnRequest,
     TableSelection,
 )
 from app.recommendations.turn_state import (
@@ -75,6 +75,7 @@ def restore_table(
     unknown_ingredients: Callable[[list[str]], list[str]],
     db: Session,
     stock_cards: list[StockAlternative] | None = None,
+    current_results: dict[str, RecommendationResultView] | None = None,
 ) -> tuple[list[ShoppingRow], list[StockAlternative]]:
     """세션에는 후보 ID와 검색 조건만 남기고 화면 복원과 선택 때 다시 판정한다."""
     rows = []
@@ -107,8 +108,11 @@ def restore_table(
         exclusions = list(dict.fromkeys([*scope.excluded_ingredients, *limits]))
         effective = scope.model_copy(update={"excluded_ingredients": exclusions})
         result = evaluate(
-            context, effective, candidate_ids=set(journey.candidates[key]),
+            replace(context, selected_ids=frozenset(journey.selected.get(key, []))),
+            effective, candidate_ids=set(journey.candidates[key]),
         )
+        if current_results is not None:
+            current_results[key] = result
         by_id = {p.product_id: p for p in [
             *result.recommended, *result.needs_check, *result.excluded,
         ]}
@@ -221,8 +225,10 @@ def remember_item_search(
     if turn.recovering_answer and not (answer.asked_measurement or answer.initial_measurement_ids):
         return None
 
-    if turn.items:
-        previous_scope = journey.searches.get(item.saved_key) if item.saved_key else None
+    if not item.saved_key:
+        previous_scope = None
+    elif turn.items:
+        previous_scope = journey.searches.get(item.saved_key)
         if previous_scope:
             journey.active_key = item.saved_key
     else:
@@ -231,8 +237,8 @@ def remember_item_search(
             previous_scope = None
 
     measured = any(
-        change.kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
-        for change in turn.changes
+        kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
+        for kind in turn.applied_change_kinds
     )
     result = answer.result
     # 대화 추천은 이 품목의 후보 순서만 바꾼다. 나머지는 검색 순서를 유지한다.
@@ -254,15 +260,17 @@ def remember_item_search(
     return journey.active_key
 
 
-def apply_regular_selections(journey: ShoppingTable, payload: ShoppingTurnRequest) -> int:
-    if payload.selections is not None:
+def apply_regular_selections(
+    journey: ShoppingTable, selections: dict[str, list[UUID]] | None,
+) -> int:
+    if selections is not None:
         # 품절 교체는 별도 승인 흐름만 변경할 수 있다. 일반 선택은 아래 _read_table에서
         # 기존 후보와 현재 추천 판정을 대조한 뒤에만 모델과 저장소에 전달한다.
         regular = {
-            key: product_ids for key, product_ids in payload.selections.items()
+            key: product_ids for key, product_ids in selections.items()
             if key in journey.searches and key != "stock"
         }
-        ignored = len(payload.selections) - len(regular)
+        ignored = len(selections) - len(regular)
         journey.selected = regular | {k: v for k, v in journey.selected.items() if k == "stock"}
         return ignored
     return 0

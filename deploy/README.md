@@ -253,7 +253,7 @@ sudo /opt/dog-gpu/repo/tools/dog-model/gpu/test.sh crowd # 여러 명이 동시�
 | --- | --- | --- |
 | `/purrfect-fit/LLM_PROVIDER` | String | `google`, `openai`, `bedrock` 중 하나. `bedrock`은 아래 "채팅과 후기 AI를 Bedrock으로 바꾸기"를 먼저 합니다 |
 | `/purrfect-fit/LLM_MODEL` | String | 쓸 모델 이름 |
-| `/purrfect-fit/PHOTO_LLM_PROVIDER` | String | (선택) 사진 읽기만 다른 AI를 쓸 때. 예: `google` |
+| `/purrfect-fit/PHOTO_LLM_PROVIDER` | String | (선택) 사진 읽기와 상담의 위험 찾기만 다른 AI를 쓸 때. 예: `google` |
 | `/purrfect-fit/PHOTO_LLM_MODEL` | String | (선택) 위와 함께 넣습니다. 예: `gemini-3.5-flash-lite` |
 | `/purrfect-fit/GEMINI_API_KEY`, `OPENAI_API_KEY` | SecureString | 위에 적은 회사의 API 키. 두 회사를 쓰면 둘 다 |
 | `/purrfect-fit/DOG_CLOTHES_URL` | String | `http://dog-clothes:8101` |
@@ -383,6 +383,13 @@ AI 건강 상담에 답할 가상 병원 2곳도 한 번만 넣습니다. 첫 �
 ```bash
 read -rs DEMO_VET_PASSWORD && export DEMO_VET_PASSWORD
 sudo --preserve-env=DEMO_VET_PASSWORD docker exec -e DEMO_VET_PASSWORD purrfect-fit-server-backend-1 python -m app.consults.seed
+```
+
+AI 건강 상담에서 보여 줄 근거 자료를 넣고, 담당자가 원문과 비교한 번호만 검토 표시를 합니다. 검토 표시가 없으면 화면에 나오지 않습니다. 요약이 바뀌면 `load`가 검토 표시를 지우므로 다시 검토합니다.
+
+```bash
+sudo docker exec purrfect-fit-server-backend-1 python -m app.consults.sources load
+sudo docker exec purrfect-fit-server-backend-1 python -m app.consults.sources review 검토한-사람의-이메일 1 2 5
 ```
 
 ## 알아둘 점

@@ -65,9 +65,3 @@ class PostRead(ApiModel):
 class PostList(ApiModel):
     posts: list[PostRead]
     has_more: bool
-
-
-class FoundProduct(ApiModel):
-    """사진 속 상품을 산 주문 상품 번호. 찾지 못했으면 null이다."""
-
-    order_item_id: UUID | None

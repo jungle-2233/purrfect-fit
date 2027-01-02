@@ -8,13 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.pets.service import KST
 from app.places.models import Place, PlaceService, ServiceAvailability
-from app.places.schemas import BusinessHours, QuoteRead
+from app.places.schemas import BusinessHours, QuoteRead, QuoteRequest
 from app.reservations.models import Reservation
-from app.reservations.schemas import ReservationCreate
 
 
 def reservation_period(
-    place: Place, service: PlaceService, data: ReservationCreate, quote: QuoteRead
+    place: Place, service: PlaceService, data: QuoteRequest, quote: QuoteRead
 ) -> tuple[datetime, datetime]:
     if service.service_type == "hotel":
         if not (
@@ -63,6 +62,19 @@ def active_reservations(now: datetime):
     return or_(
         Reservation.status == "confirmed",
         and_(Reservation.status == "pending", Reservation.approval_expires_at > now),
+    )
+
+
+def find_overlapping_reservation(
+    db: Session, pet_id: UUID, start: datetime, end: datetime, now: datetime
+) -> Reservation | None:
+    return db.scalar(
+        select(Reservation).where(
+            Reservation.pet_id == pet_id,
+            Reservation.start_at < end,
+            Reservation.end_at > start,
+            active_reservations(now),
+        )
     )
 
 

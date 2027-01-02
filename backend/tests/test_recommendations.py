@@ -19,6 +19,9 @@ from app.codes.models import CommonCode
 from app.codes.seed import sync_codes
 from app.main import app
 from app.orders.models import Order, OrderItem
+from app.pet_agent.registry import shopping_change_tools
+from app.pet_agent.runtime import execution
+from app.pet_changes.agent.reported import ReportedChange
 from app.pets import service as pets_service
 from app.pets.models import Pet, PetAllergy
 from app.pets.schemas import Allergy, PetRead, Preferences
@@ -35,7 +38,7 @@ from app.recommendations import agent
 from app.recommendations.io import chat_store
 from app.recommendations.io.presentation import _blocked_summary
 from app.recommendations.io.product_evidence import _product_facts
-from app.recommendations.policies.pet_changes.reported import ReportedChange
+from app.recommendations.policies.candidate_retrieval import find_candidates
 from app.recommendations.policies.product_suitability import (
     SHOPPING_POLICY,
     evaluate_products,
@@ -715,13 +718,13 @@ def test_only_inferred_category_may_change_during_search(client, db, monkeypatch
 
 def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypatch):
     purposes = []
-    run = agent.run_agent_guarded
+    run = execution.run_agent_guarded
 
     async def record(*args, **kwargs):
         purposes.append(kwargs["purpose"])
         return await run(*args, **kwargs)
 
-    monkeypatch.setattr(agent, "run_agent_guarded", record)
+    monkeypatch.setattr(execution, "run_agent_guarded", record)
     pet = client.post(
         "/api/pets",
         json={
@@ -1036,6 +1039,42 @@ def test_budget_follow_up_rechecks_offer_without_raising_cap(clothing_budget_cha
     updated, seen = send(session=first["sessionId"], budget=33000, message="그 가격까지 볼게")
     assert "기본가 33,000원 이하" in updated["activeConditions"]
     assert not updated["result"]["recommended"] and not seen["available_ids"]
+
+
+def test_save_selections_without_turn(clothing_budget_chat, client, monkeypatch, db):
+    add, send = clothing_budget_chat
+    first, second = add(33000), add(35000)
+    initial, _ = send(budget=80000, message="8만원 이내 방수 조끼")
+    monkeypatch.setattr(agent, "resolve_model", lambda: pytest.fail("선택은 AI를 부르지 않는다"))
+    key = initial["table"][0]["key"]
+    ids = [str(first.product_id), str(second.product_id)]
+    path = f"/api/pet-agent/sessions/{initial['sessionId']}"
+    pet = {"petId": initial["petId"]}
+
+    def read():
+        return client.get(path, params=pet).json()
+
+    def save(picks):
+        response = client.put(f"{path}/selections", json={**pet, "selections": picks})
+        assert response.status_code == 200, response.text
+        return response.json()["table"][0]["selectedIds"]
+
+    before = read()
+    assert save({key: [*ids, ids[0], str(uuid4())]}) == ids
+    assert read()["table"][0]["selectedIds"] == ids
+    stock = {**pet, "selections": {"stock": ids}}
+    other_pet = {"petId": str(uuid4()), "selections": {}}
+    assert client.put(f"{path}/selections", json=stock).status_code == 409
+    assert client.put(f"{path}/selections", json=other_pet).status_code == 404
+    assert read()["table"][0]["selectedIds"] == ids
+    first.stock = 0
+    db.flush()
+    assert save({key: ids}) == ids[1:]
+    assert save({}) == []
+    after = read()
+    assert after["table"][0]["selectedIds"] == []
+    assert after["messages"] == before["messages"]
+    assert after["activeConditions"] == before["activeConditions"]
 
 
 def test_budget_comparison_keeps_selection_and_refusal_keeps_cap(clothing_budget_chat):
@@ -1438,7 +1477,7 @@ def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
         user.id, pet.id, pet.name, "닭은 잘못 말했어. 소 알레르기야.", set(), {},
         session_pet=current_pet,
     )
-    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), session_id=uuid4())
+    turn = agent.ShoppingConversation(context, SearchState(), float("inf"), session_id=uuid4())
     ctx = SimpleNamespace(deps=turn)
     changes = [ReportedChange(kind="allergy", name="소")]
     apply_changes = agent.pet_changes.apply_changes
@@ -1449,15 +1488,18 @@ def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
 
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent.pet_changes, "apply_changes", fail_once)
+    tools = shopping_change_tools(session_factory=lambda: agent.Session)
 
     with pytest.raises(ModelRetry, match="변화 반영 실패"):
-        asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
-    result = asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+        asyncio.run(tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+    result = asyncio.run(
+        tools.record_pet_changes(ctx, changes, corrected_allergy="닭"),
+    )
 
     assert result["allergy_correction"] == {"name": "닭", "status": "profile_edit_required"}
     assert result["allergies"] == ["닭", "소"]
     with pytest.raises(ModelRetry, match="확정된 변화만 한 번에"):
-        asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+        asyncio.run(tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
@@ -2051,7 +2093,7 @@ def test_result_cards_follow_selection_and_can_be_empty():
     )
     context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "옷", set(), {})
     for indices in ([2, 0], []):
-        turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+        turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
         turn.search.answer = agent.TurnDraft("", result=result)
         turn.search.candidates = {p.product_id: p for p in result.recommended}
         ids = [result.recommended[i].product_id for i in indices]
@@ -2059,6 +2101,37 @@ def test_result_cards_follow_selection_and_can_be_empty():
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
         answer = _finish_turn(turn, output)
         assert [item.product_id for item in answer.result.recommended] == ids
+
+
+def test_selection_keeps_item_ownership_and_rechecks_current_candidates():
+    from app.recommendations.policies.recommendation_selection.checks import (
+        resolve_turn_selection,
+    )
+
+    pet = _make_pet()
+    context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "두 품목", set(), {})
+    turn = agent.ShoppingConversation(context, SearchState(), 0)
+    result = evaluate_products(
+        products=[_make_record(name=name) for name in ("가", "나")],
+        pet=pet, ports=_stub_ports(), policy=SHOPPING_POLICY,
+    )
+    for key, card in zip(("a", "b"), result.recommended, strict=True):
+        item = agent.ItemSearch(SearchState())
+        item.candidates[card.product_id] = card
+        turn.items[key] = item
+
+    ids = [card.product_id for card in reversed(result.recommended)]
+    output = agent.ShoppingAnswer(action="results", product_ids=ids)
+    agent.validate_product_ids(SimpleNamespace(deps=turn), output)
+    picks = resolve_turn_selection(turn, output)
+    assert [card.product_id for card in picks.ordered] == ids
+    assert picks.by_item == {"b": [result.recommended[1]], "a": [result.recommended[0]]}
+
+    turn.items["b"].clear_candidates()
+    with pytest.raises(ValueError, match="available_ids"):
+        resolve_turn_selection(turn, output)
+    with pytest.raises(ModelRetry, match="available_ids"):
+        agent.validate_product_ids(SimpleNamespace(deps=turn), output)
 
 
 def test_answer_parts_become_lines_the_screen_can_split():
@@ -2180,7 +2253,7 @@ def test_tool_limit_does_not_save_a_partial_turn(client, db, monkeypatch):
 
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(repeat), "test"))
-    monkeypatch.setattr(agent, "store_turn", unexpected_save)
+    monkeypatch.setattr(execution, "store_turn", unexpected_save)
     response = client.post("/api/pet-agent/turns", json={
         "petId": pet["petId"], "message": "옷 찾아줘",
     })
@@ -2211,7 +2284,7 @@ def test_invalid_product_reference_is_not_saved(follow_up_chat, monkeypatch):
     async def unexpected_save(*args, **kwargs):
         pytest.fail("검증 실패 응답을 저장했습니다.")
 
-    monkeypatch.setattr(agent, "store_turn", unexpected_save)
+    monkeypatch.setattr(execution, "store_turn", unexpected_save)
     turn("고민이에요", action="reply", guidance="별 패딩 M 재고가 있어요.",
          product_ids=[str(uuid4())], expected_status=503)
     assert not calls
@@ -2534,10 +2607,9 @@ def test_product_detail_close_fit_counts_other_dogs_even_without_review_text(
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     candidate = SimpleNamespace(product_id=product.id, name=product.name)
     result = SimpleNamespace(recommended=[candidate], needs_check=[])
-    context = SimpleNamespace(user_id=db.get(Pet, pet_id).user_id, pet_id=pet_id)
-    turn = SimpleNamespace(
-        answer=agent.TurnDraft("", result=result), context=context, detail_ids=set(),
-    )
+    context = agent.TurnContext(db.get(Pet, pet_id).user_id, pet_id, "콩이", "후기", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+    turn.search.answer = agent.TurnDraft("", result=result)
     ctx = SimpleNamespace(deps=turn)
     first = asyncio.run(agent.tools.product_detail(ctx, product.id, include_reviews=True))
     assert first["close_fit"] is None
@@ -2573,7 +2645,9 @@ def test_detail_is_scoped_to_returned_candidates(index, monkeypatch):
         size=SimpleNamespace(recommended_size_label="M", availability="available"),
     )
     result = SimpleNamespace(recommended=[candidate], needs_check=[], excluded=[])
-    turn = SimpleNamespace(answer=agent.TurnDraft("", result=result), detail_ids=set())
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "우비 상세", set(), {})
+    turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+    turn.search.answer = agent.TurnDraft("", result=result)
     target = item.product_id if index == 0 else uuid4()
     detail = asyncio.run(agent.tools.product_detail(SimpleNamespace(deps=turn), target))
     assert turn.detail_ids == ({item.product_id} if index == 0 else set())
@@ -2779,7 +2853,7 @@ def test_medical_word_alone_does_not_stop_clothing_search(follow_up_chat):
 
 
 def test_turn_prompt_keeps_same_prefix_for_equivalent_profile_and_search():
-    from app.recommendations.io.model_input.instructions import profile_state
+    from app.pet_changes.agent.profile import profile_state
 
     pet = _make_pet(preferences=Preferences(like=["조끼", "가벼운 옷"]))
     scope = agent.SearchScope(category_code="clothes", query="패딩",
@@ -2800,7 +2874,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
     from scripts.situation_eval import INSTRUCTIONS
 
     turn, _, _ = follow_up_chat
-    run = agent.run_agent_guarded
+    run = execution.run_agent_guarded
     instructions = []
 
     async def capture(*args, **kwargs):
@@ -2812,7 +2886,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
         ))
         return result
 
-    monkeypatch.setattr(agent, "run_agent_guarded", capture)
+    monkeypatch.setattr(execution, "run_agent_guarded", capture)
     first = turn("추천해줘")
     turn("그중 도그아이만", session_id=first["sessionId"])
     initial, followup = instructions
@@ -2830,7 +2904,7 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
 ):
     turn, pet_id, _ = follow_up_chat
     prompts = []
-    run = agent.run_agent_guarded
+    run = execution.run_agent_guarded
 
     async def capture(interpreter, prompt, **kwargs):
         result = await run(interpreter, prompt, **kwargs)
@@ -2843,7 +2917,7 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
         prompts.append((profiles[-1], prompt))
         return result
 
-    monkeypatch.setattr(agent, "run_agent_guarded", capture)
+    monkeypatch.setattr(execution, "run_agent_guarded", capture)
     first = turn("추천해줘")
     sid = first["sessionId"]
     updated = client.patch(f"/api/pets/{pet_id}", json={
@@ -2921,7 +2995,7 @@ def test_existing_chat_uses_current_state_and_keeps_legacy_profile_hidden(follow
 def test_chat_continues_after_answer_to_product_question(client, follow_up_chat, monkeypatch):
     turn, pet_id, evaluations = follow_up_chat
     histories = []
-    run_agent = agent.run_agent_guarded
+    run_agent = execution.run_agent_guarded
 
     async def record_model_history(*args, **kwargs):
         with capture_run_messages() as messages:
@@ -2929,7 +3003,7 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
         histories.append([part for message in messages for part in message.parts])
         return result
 
-    monkeypatch.setattr(agent, "run_agent_guarded", record_model_history)
+    monkeypatch.setattr(execution, "run_agent_guarded", record_model_history)
     clarification = turn(
         "산책할 때 쓸 거 찾아줘",
         conditions=[{
@@ -3746,6 +3820,92 @@ def first_screen_pet(client, db):
     return pet
 
 
+def test_shopping_requirements_apply_checks_in_order_without_mutating_input():
+    from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+
+    snack = _make_record(category="snack", raw_ingredients="닭")
+    clothes = _make_record(tags=["leg_insertion"])
+    products = [snack, clothes]
+    aliases = {"닭": "chicken", "닭고기": "chicken"}
+    scope = SearchScope(category_code="", query="", required_ingredients=["닭고기"])
+    matched = evaluate_requirements(products, scope, load_aliases=lambda: aliases)
+    assert matched.products == [snack] and matched.blocked_by_reason is None
+
+    scope.traits = {"leg_insertion": False}
+    excluded = evaluate_requirements(products, scope, load_aliases=lambda: aliases)
+    assert not excluded.products and "제외 조건" in excluded.blocked_by_reason
+
+    missing = evaluate_requirements(products, scope, load_aliases=lambda: {})
+    assert not missing.products
+    assert missing.blocked_by_reason == "요청한 원료가 확인된 상품이 없어요."
+    assert products == [snack, clothes]
+
+
+def test_shopping_requirements_load_only_selected_evidence_and_keep_order():
+    from app.recommendations.policies.requirement_evaluation import evaluate_requirements
+
+    products = [_make_record(name=name, tags=["no_leg_insertion"]) for name in ("나", "가")]
+    scope = SearchScope(category_code="clothes", query="", traits={"leg_insertion": False})
+    matched = evaluate_requirements(
+        products, scope, load_aliases=lambda: pytest.fail("원료 조건이 없는 검색"),
+    )
+    assert matched.products == products and matched.blocked_by_reason is None
+
+
+def test_extra_discovery_expands_exploration_but_never_saved_scope(db, first_screen_pet):
+    pet = first_screen_pet
+    tags = ["waterproof", "no_leg_insertion", "walking"]
+    a = _add_product(db, "등지퍼 우비", "clothes", tags=tags, sizes=(27, 40, 30))
+    b = _add_product(db, "등지퍼 우비 B", "clothes", tags=tags, sizes=(27, 40, 30))
+    c = _add_product(db, "후드 우비", "clothes", tags=tags[:2], sizes=(27, 40, 30))
+    unknown = _add_product(db, "우비", "clothes", tags=tags[:1], sizes=(27, 40, 30))
+    scope = SearchScope(
+        category_code="clothes", query="우비", traits={"waterproof": True},
+        exploration_query="등지퍼", exploration_tags=["walking"], budget=10000,
+    )
+    extra = {b, c, uuid4()}
+    for name, category, features in [
+        ("우비", "outdoor", tags), ("우비", "clothes", []), ("조끼", "clothes", tags),
+    ]:
+        extra.add(_add_product(db, name, category, tags=features))
+    expensive = _add_product(db, "우비", "clothes", tags=tags)
+    hidden = _add_product(db, "우비", "clothes", tags=tags)
+    db.get(Product, expensive).price = 10001
+    db.get(Product, hidden).is_active = False
+    db.flush()
+    extra.update({expensive, hidden})
+    found = find_candidates(db, scope, additional_ids=extra)
+    assert found.catalog_ids == {a, b}
+    assert found.additional_ids == {b, c}
+
+    def search(**kwargs):
+        result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope, **kwargs)
+        assert not result.needs_check and not result.excluded
+        return [item.product_id for item in result.recommended]
+
+    original = search()
+    assert set(original) == {a, b}
+    assert search(additional_ids=extra) == [*original, c]
+    assert search(additional_ids=extra, candidate_ids={b, c}) == [b, c]
+    assert search(additional_ids=extra, candidate_ids=set()) == []
+
+    # 새 출처가 찾았어도 프로필의 다리 끼움 기피를 확인할 수 없으면 권하지 않는다.
+    result = evaluate_shopping_turn(db, pet.user_id, pet.id, scope, additional_ids={unknown})
+    assert [p.product_id for p in result.needs_check] == [unknown]
+
+
+def test_extra_discovery_preserves_ingredient_and_stock_checks(db, first_screen_pet):
+    pet = first_screen_pet
+    unsafe = _add_product(db, "트릿", "snack", ingredient=("닭", "chicken"))
+    sold = _add_product(db, "큐브", "snack", ingredient=("소", "beef"), stock=0)
+    scope = SearchScope(category_code="snack", query="", exploration_query="육포")
+    result = evaluate_shopping_turn(
+        db, pet.user_id, pet.id, scope, additional_ids={unsafe, sold},
+    )
+    assert not result.recommended
+    assert {p.product_id for p in result.excluded} == {unsafe, sold}
+
+
 def test_exploration_uses_description_text_but_not_images_or_missing_required_tags(
     db, first_screen_pet,
 ):
@@ -4333,8 +4493,8 @@ def test_read_table_and_evaluate_search_open_single_db_session(monkeypatch, trac
 
     monkeypatch.setattr(agent, "Session", counting_session)
     monkeypatch.setattr(agent, "evaluate_shopping_turn", evaluate)
-    monkeypatch.setattr(agent, "personal_evidence", lambda *args, **kwargs: {})
-    monkeypatch.setattr(agent, "_search_evidence", evidence)
+    monkeypatch.setattr("app.recommendations.basket.personal_evidence", lambda *args: {})
+    monkeypatch.setattr("app.recommendations.io.product_evidence._search_evidence", evidence)
     monkeypatch.setattr(
         "app.recommendations.policies.shopping_table.restoration.load_visible_products",
         lambda *args, **kwargs: [],

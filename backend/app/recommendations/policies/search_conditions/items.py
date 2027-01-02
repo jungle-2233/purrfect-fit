@@ -1,6 +1,6 @@
 """품목별 조건을 유지하고 재검색 가능 범위를 판단한다."""
 
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import ModelRetry, RunContext, ToolCallPart
 
 from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.policies.search_conditions.scope import (
@@ -49,6 +49,15 @@ def _shared_limits(turn: ShoppingTurn) -> list[str]:
     return list(dict.fromkeys(name for state in states for name in state.retained_ingredients()))
 
 
+def validate_search_batch(turn: ShoppingTurn, calls: list[ToolCallPart]) -> None:
+    searches = [p for p in calls if p.tool_name == "search_products"]
+    if len(searches) <= 1:
+        return
+    if any(not p.args_as_dict().get("target") for p in searches):
+        raise ModelRetry(f"품목마다 target에 {NEW_ITEM_TARGET} 또는 기존 item_key를 지정하세요.")
+    turn.multiple_items_requested = True
+
+
 def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) -> None:
     turn = ctx.deps
     search = turn.search
@@ -59,6 +68,9 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
         if target not in turn.items:
             if target != NEW_ITEM_TARGET and target not in turn.saved_scopes:
                 raise ModelRetry("현재 표나 이번 검색 결과의 item_key를 사용하세요.")
+            # 인자 검증에서 거절되면 turn.items에 남지 않는다. 같은 턴의 재시도에만 쓴다.
+            if target in turn.saved_scopes:
+                turn.requested_saved_key = target
             if request.confirm_override:
                 raise ModelRetry("target을 지정한 품목 검색에는 confirm_override를 넣지 마세요.")
             if target != NEW_ITEM_TARGET and request.category is not None:
@@ -71,8 +83,9 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
                     or (request.keywords or "").strip() or request.query.strip()
                 ):
                     raise ModelRetry(
-                        "이 행의 확정 품목이 없어요. 기존 후보로 대상을 알 수 있다면 "
-                        "keywords에 넣고, 모호하면 상품을 새로 찾기 전에 어떤 품목인지 확인하세요."
+                        f"이 행의 확정 품목이 없어요. target='{target}'과 예산을 유지하고 "
+                        "추론한 품목명은 query에, 보호자가 지정한 종류는 keywords에 넣으세요. "
+                        "대상이 모호하면 먼저 확인하세요."
                     )
             return
         search = turn.items[target]
@@ -88,11 +101,35 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
             raise ModelRetry("이번 턴에 교체한 이전 검색어를 keywords에서 빼세요.")
 
 
+def _untargeted_search(turn: ShoppingTurn, request: SearchRequest) -> ItemSearch:
+    """여러 행 중 하나를 수정하려면 대상이 필요하다. 새 탐색에는 공통 제한만 넘긴다."""
+    if turn.search.answer or len(turn.saved_scopes) < 2:
+        return turn.search
+    if turn.requested_saved_key:
+        raise SearchArgumentError(
+            f"재시도에도 target='{turn.requested_saved_key}'을 유지하세요. "
+            f"새 품목은 target='{NEW_ITEM_TARGET}'입니다."
+        )
+    if request.confirm_override or (turn.asked_measurement and request == SearchRequest()):
+        return turn.search
+
+    if not (request.category or request.query.strip() or (request.keywords or "").strip()
+            or request.preferred_category or request.tags or any(
+                c.kind == "product_tag" and not c.negated for c in request.conditions
+            )):
+        raise SearchArgumentError("조건을 변경할 품목의 키를 target에 넣으세요.")
+    return ItemSearch(SearchState(
+        ingredient_limits=_shared_limits(turn), pending_conditions=turn.previous.pending_conditions,
+    ))
+
+
 def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | None, ItemSearch]:
     key = request.target
+    if key is None:
+        return None, _untargeted_search(turn, request)
     if key == NEW_ITEM_TARGET:
         key = f"item:{len(turn.items) + 1}"
-    search = turn.items.get(key) if key else turn.search
+    search = turn.items.get(key)
     if search is None:
         search = ItemSearch(SearchState(
             scope=turn.saved_scopes.get(key), ingredient_limits=_shared_limits(turn),

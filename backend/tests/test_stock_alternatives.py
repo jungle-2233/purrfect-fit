@@ -10,6 +10,9 @@ from pydantic_ai.messages import ModelResponse, StatePart, ToolCallPart, ToolRet
 from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import update
 
+from app.pet_agent.registry import shopping_change_tools
+from app.pet_agent.runtime import execution
+from app.pet_changes.agent.reported import ReportedChange
 from app.pets.models import Pet
 from app.products.models import (
     IngredientAlias,
@@ -19,7 +22,6 @@ from app.products.models import (
     ProductSize,
 )
 from app.recommendations.io.product_evidence import _product_facts
-from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.recommendation_selection.checks import (
     _item_candidates,
     _visible_candidates,
@@ -257,14 +259,17 @@ def test_turn_remeasurement_matches_reloaded_changes(db, dog, monkeypatch, first
     pet = agent.get_pet(db, dog.user_id, dog.id)
     context = agent.TurnContext(dog.user_id, dog.id, "콩이", "살 빠졌고 가슴은 34", set(), {},
                                 session_pet=pet)
-    turn = agent.ShoppingTurn(context, agent.SearchState(), 0, session_id=uuid4())
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0, session_id=uuid4())
     changes = [ReportedChange(kind="weight_loss"),
                ReportedChange(kind="chest_cm", value=34, measured_today=today)]
     if first == "chest_cm":
         changes.reverse()
 
-    result = asyncio.run(agent.tools.record_pet_changes(SimpleNamespace(deps=turn), changes))
-    agent.pet_changes.record_chat_changes(db, dog.user_id, dog.id, turn.session_id, turn.changes)
+    tools = shopping_change_tools(session_factory=lambda: agent.Session)
+    result = asyncio.run(tools.record_pet_changes(SimpleNamespace(deps=turn), changes))
+    agent.pet_changes.record_chat_changes(
+        db, dog.user_id, dog.id, turn.session_id, turn.change.changes,
+    )
     restored = agent.pet_changes.read_changes(db, dog.user_id, dog.id, turn.session_id)
 
     assert result["remeasure"] == restored.remeasure == ([] if today else ["chest_cm"])
@@ -280,7 +285,7 @@ def test_valid_chest_rejects_redundant_measurement_request(db, dog, action):
     pet = agent.get_pet(db, dog.user_id, dog.id)
     context = agent.TurnContext(dog.user_id, dog.id, "콩이", "산책할 옷", set(), {},
                                 session_pet=pet)
-    turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
     turn.search.answer = agent.TurnDraft("조회 완료")
     output = agent.ShoppingAnswer(action=action, measurement_target="chest_cm")
 
@@ -595,6 +600,230 @@ def test_independent_inferred_items_keep_their_own_conditions(db, dog, monkeypat
     asyncio.run(run())
 
 
+@pytest.fixture
+def item_chat(db, dog, monkeypatch):
+    from app.recommendations import agent
+    from app.recommendations.io import chat_store
+    from app.recommendations.schemas import ShoppingTurnRequest
+
+    monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
+    session_id = None
+    events = []
+
+    async def send(message, *searches, selections=None):
+        nonlocal session_id
+        calls = list(searches)
+        events.clear()
+
+        def respond(messages, info):
+            if calls:
+                return ModelResponse(parts=[ToolCallPart("search_products", args)
+                                            for args in calls.pop(0)])
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "action": "reply", "headline": "조건을 확인했어요.",
+            })])
+
+        result = await agent.run_shopping_turn(dog.user_id, ShoppingTurnRequest(
+            pet_id=dog.id, session_id=session_id, message=message, selections=selections,
+        ), model=FunctionModel(respond), on_progress=events.append)
+        session_id = result.session_id
+        assert not calls
+        restored = await agent.read_chat_session(dog.user_id, dog.id, session_id)
+        assert restored.table == result.table
+        assert restored.active_conditions == result.active_conditions
+        return result
+
+    async def cleanup():
+        async with chat_store._open_store(write=True) as store:
+            await store.delete(str(session_id), scope=f"{dog.user_id}:{dog.id}")
+
+    yield send, events
+    if session_id:
+        asyncio.run(cleanup())
+
+
+def test_untargeted_exploration_does_not_inherit_or_replace_an_independent_item(db, item_chat):
+    send, events = item_chat
+    bowl = product_option(db, "물그릇", category="living", price=9000).product_id
+    mat = product_option(db, "쿨링 매트", category="living", price=20000).product_id
+    budget = dict(kind="budget", value="10000", priority="required", negated=False)
+
+    async def replay():
+        first = await send("담요랑 만 원 이하 물그릇", [
+            {"target": "new", "query": "담요"},
+            {"target": "new", "query": "물그릇", "conditions": [budget]},
+        ])
+        blanket, bowl_row = first.table
+        result = await send("더워 보여", [{"query": "매트", "preferred_category": "living"}],
+                            [{"query": "쿨링"}], selections={bowl_row.key: [bowl]})
+        assert result.table[:2] == [blanket, bowl_row.model_copy(update={"selected_ids": [bowl]})]
+        assert len(result.table) == 3
+        assert [c.product_id for c in result.table[2].cards] == [mat]
+        assert not any("10,000" in label for label in result.active_conditions)
+        previews = [e["table"] for e in events if e["kind"] == "tablePreview"]
+        assert len(previews) == 2
+        assert all([r["key"] for r in rows] == [r.key for r in result.table] for rows in previews)
+
+    asyncio.run(replay())
+
+
+def test_untargeted_empty_item_survives_another_search_and_can_be_retried(db, item_chat):
+    send, _ = item_chat
+    bowl = product_option(db, "물그릇", category="living").product_id
+    coat = product_option(db, "패딩", category="clothes", chest=42).product_id
+
+    async def replay():
+        first = await send("담요와 물그릇", [{"target": "new", "query": name}
+                                         for name in ("담요", "물그릇")])
+        blanket, water = first.table
+        added = await send("옷도 볼까?", [{"query": "방한복"}],
+                           selections={water.key: [bowl]})
+        _, _, empty = added.table
+        assert not empty.cards
+
+        other = await send("담요 다시 찾아줘.", [{"target": blanket.key, "query": "담요"}])
+        rows = {row.key: row for row in other.table}
+        assert empty.key in rows
+        assert rows[empty.key] == empty and empty.label == "방한복"
+
+        result = await send("패딩으로 찾아줘.", [{"target": empty.key, "query": "패딩"}])
+        retried = {row.key: row for row in result.table}
+        assert retried.keys() == rows.keys()
+        assert [card.product_id for card in retried[empty.key].cards] == [coat]
+        assert retried[water.key].selected_ids == [bowl]
+
+    asyncio.run(replay())
+
+
+def test_budget_without_item_does_not_change_the_last_of_multiple_rows(db, item_chat):
+    send, events = item_chat
+    product_option(db, "물그릇", category="living")
+    budget = dict(kind="budget", value="10000", priority="required", negated=False)
+
+    async def replay():
+        first = await send("담요와 물그릇", [{"target": "new", "keywords": name}
+                                        for name in ("담요", "물그릇")])
+        result = await send("만 원 이하로", [{"conditions": [budget]}])
+        assert result.table == first.table
+        assert result.active_conditions == first.active_conditions
+        assert not any(e["kind"] == "tablePreview" for e in events)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("correct_target", [False, True])
+def test_missing_target_after_rejected_budget_never_replaces_another_item(
+    db, dog, item_chat, correct_target,
+):
+    from app.recommendations.io import chat_store
+
+    bowl = product_option(db, "물그릇", category="living").product_id
+    send, events = item_chat
+    budget = dict(kind="budget", value="30000", priority="required", negated=False)
+
+    async def replay():
+        first = await send("눈밭에서 오래 놀 거야.",
+                           [{"target": "new", "query": name} for name in ("방한복", "물그릇")])
+        coat, other = first.table
+        assert not coat.cards and other.cards[0].product_id == bowl
+        result = await send(
+            "옷만 3만 원 이하로 다시 찾아줘.",
+            [{"target": coat.key, "conditions": [budget]}],
+            [{"keywords": "방한복", "conditions": [budget]}],
+            [{"target": coat.key, "query": "겨울옷", "conditions": [budget]}
+             if correct_target else {"keywords": "겨울옷", "conditions": [budget]}],
+            selections={other.key: [bowl]},
+        )
+        rows = {row.key: row for row in result.table}
+        assert set(rows) == {coat.key, other.key}
+        assert rows[other.key].label == other.label
+        assert rows[other.key].cards == other.cards
+        assert rows[other.key].selected_ids == [bowl]
+        assert rows[coat.key].label == coat.label and not rows[coat.key].cards
+        assert sum(e["kind"] == "tablePreview" for e in events) == int(correct_target)
+        saved = await chat_store.load_chat(dog.user_id, dog.id, first.session_id)
+        scopes = saved.metadata["table"]["searches"]
+        assert scopes[other.key]["budget"] is None
+        assert scopes[coat.key]["budget"] == (30000 if correct_target else None)
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize(("initial", "retry", "trait"), [
+    ({"query": "장난감", "preferred_category": "toy"}, {}, "rustling"),
+    ({"query": "장난감"}, {"query": "장난감"}, "rustling"),
+    ({"category": "toy"}, {}, "thickness_thick"),
+])
+def test_incompatible_exclusion_keeps_saved_item_and_selection(
+    db, item_chat, initial, retry, trait,
+):
+    toy = product_option(db, "장난감", category="toy").product_id
+    product_option(db, "패딩", category="clothes", chest=42)
+    send, events = item_chat
+
+    async def replay():
+        first = await send("혼자 놀 장난감을 찾아줘.", [{"target": "new", **initial}])
+        row, = first.table
+        assert [c.product_id for c in row.cards] == [toy]
+        result = await send("이 소재는 안 돼.", [{"target": row.key, **retry, "conditions": [
+            dict(kind="product_tag", value=trait, priority="required", negated=True),
+        ]}], selections={row.key: [toy]})
+        assert not any(e["kind"] in {"catalogChecked", "tablePreview"} for e in events)
+        assert result.active_conditions == first.active_conditions
+        assert result.table == [row.model_copy(update={"selected_ids": [toy]})]
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("initial_query", ["방한복", "겨울", "패딩"])
+def test_clothing_exclusion_can_narrow_empty_mixed_or_clothing_rows(db, item_chat, initial_query):
+    send, events = item_chat
+    product_option(db, "겨울 담요", category="living")
+    coat = product_option(db, "겨울 패딩", category="clothes", chest=42,
+                          tags=["thickness_thin"]).product_id
+
+    async def replay():
+        first = await send("겨울에 쓸 거야.", [{"target": "new", "query": initial_query}])
+        row, = first.table
+        assert len(row.cards) == {"방한복": 0, "겨울": 2, "패딩": 1}[initial_query]
+        result = await send("패딩 중 두꺼운 건 빼줘.", [{
+            "target": row.key, "query": "패딩", "conditions": [
+                dict(kind="product_tag", value="thickness_thick",
+                     priority="required", negated=True),
+            ],
+        }])
+        assert any(e["kind"] == "catalogChecked" for e in events)
+        narrowed, = result.table
+        assert narrowed.key == row.key
+        assert [c.product_id for c in narrowed.cards] == [coat]
+        assert "두꺼운 옷 제외" in result.active_conditions
+
+    asyncio.run(replay())
+
+
+@pytest.mark.parametrize("with_candidate", [True, False])
+def test_implicit_single_item_exclusion_cannot_switch_to_all_clothes(
+    db, item_chat, with_candidate,
+):
+    send, events = item_chat
+    if with_candidate:
+        product_option(db, "장난감", category="toy")
+    product_option(db, "패딩", category="clothes", chest=42, tags=["thickness_thin"])
+
+    async def replay():
+        first = await send("혼자 놀 거 찾아줘.", [{"target": "new", "query": "장난감"}])
+        row, = first.table
+        assert bool(row.cards) == with_candidate
+        result = await send("두꺼운 건 제외해 줘.", [{"conditions": [
+            dict(kind="product_tag", value="thickness_thick", priority="required", negated=True),
+        ]}])
+        assert result.table == first.table
+        assert result.active_conditions == first.active_conditions
+        assert not any(e["kind"] == "tablePreview" for e in events)
+
+    asyncio.run(replay())
+
+
 def test_saved_item_retry_identifies_which_argument_to_correct():
     from types import SimpleNamespace
 
@@ -671,7 +900,7 @@ def test_explicit_new_item_cannot_hide_an_unsupported_requirement(db, dog, monke
     context = agent.TurnContext(dog.user_id, dog.id, dog.name, "순면 조끼만", set(),
                                 {"clothes": "의류"})
     previous = agent.SearchState(scope=agent.SearchScope(category_code="food", query="사료"))
-    turn = agent.ShoppingTurn(context, previous, float("inf"))
+    turn = agent.ShoppingConversation(context, previous, float("inf"))
     ctx = SimpleNamespace(deps=turn)
 
     async def run():
@@ -800,8 +1029,9 @@ def test_item_limit_does_not_let_another_item_expand_a_single_selection():
     ids = [uuid4() for _ in range(4)]
     first = SimpleNamespace(candidates=dict.fromkeys(ids))
     second = SimpleNamespace(candidates={uuid4(): None})
-    turn = SimpleNamespace(answer=None, awaiting_change_validation=False,
-                           items={"옷": first, "사료": second})
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "옷과 사료", set(), {})
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
+    turn.items = {"옷": first, "사료": second}
     output = agent.ShoppingAnswer(action="results", product_ids=ids)
     with pytest.raises(ModelRetry, match="3개"):
         agent.validate_product_ids(SimpleNamespace(deps=turn), output)
@@ -1162,7 +1392,7 @@ def test_stock_conversation_preserves_restrictions(db, dog, monkeypatch):
     {"kind": "chest_cm", "answers_current_measurement": True, "value": 38},
 ])
 def test_change_requires_valid_fields_and_question_context(change):
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
+    from app.pet_changes.agent.reported import ReportedChange
 
     with pytest.raises(ValueError):
         ReportedChange(**change).verified(uuid4(), "38cm야")
@@ -1172,8 +1402,8 @@ def test_change_requires_valid_fields_and_question_context(change):
 def test_current_chest_answer_keeps_original_message(message):
     from datetime import datetime
 
+    from app.pet_changes.agent.reported import ReportedChange
     from app.pets.service import KST
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
 
     change = ReportedChange(kind="chest_cm", value=40, answers_current_measurement=True)
     result = change.verified(uuid4(), message, asked_measurement="chest_cm")
@@ -1202,7 +1432,7 @@ def test_measurement_target_round_trip(kind, label):
 
 
 def test_chest_question_does_not_date_unrelated_measurements():
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
+    from app.pet_changes.agent.reported import ReportedChange
 
     old = ReportedChange(kind="chest_cm", value=38)
     assert old.verified(uuid4(), "예전에 38", asked_measurement="chest_cm").happened_on is None
@@ -1287,7 +1517,7 @@ def test_stream_change_persistence_and_retry_exhaustion(db, dog, monkeypatch, va
             committed.set()
             await release.wait()
 
-        monkeypatch.setattr(agent, "store_turn", pause_after_commit)
+        monkeypatch.setattr(execution, "store_turn", pause_after_commit)
         payload = router.ShoppingTurnRequest(
             pet_id=dog.id, session_id=chat.session_id, message="살 빠졌어. 패딩 찾아줘",
         )
@@ -1691,7 +1921,7 @@ def test_completed_search_without_measurements_preserves_only_valid_table_candid
     cup = product_option(db, "세척컵", category="living")
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     context = agent.TurnContext(dog.user_id, dog.id, dog.name, "외출 용품", set(), {})
-    turn = agent.ShoppingTurn(context, agent.SearchState(), float("inf"))
+    turn = agent.ShoppingConversation(context, agent.SearchState(), float("inf"))
     journey = agent.ShoppingTable()
     ctx = SimpleNamespace(deps=turn)
 
@@ -2223,7 +2453,7 @@ def test_table_selection_survives_stale_approval_and_restore(
         try:
             viewed = await send("후보 보기")
             assert viewed.table[0].selected_id is None
-            monkeypatch.setattr(agent, "store_turn", select_before_approval)
+            monkeypatch.setattr(execution, "store_turn", select_before_approval)
             with pytest.raises(ConversationConflict):
                 await send("응")
 
@@ -2283,8 +2513,9 @@ def test_stock_correction_uses_change_card_and_preserves_purchase_limits(db, dog
                                 session_pet=pet)
     stock = agent.StockSearch(product_id=uuid4(), option_id=uuid4(), quantity=1)
     state = agent.SearchState(ingredient_limits=["닭"])
-    turn = agent.ShoppingTurn(context, state, 0, stock=stock, session_id=uuid4())
-    result = asyncio.run(agent.tools.record_pet_changes(
+    turn = agent.ShoppingConversation(context, state, 0, stock=stock, session_id=uuid4())
+    tools = shopping_change_tools(session_factory=lambda: agent.Session)
+    result = asyncio.run(tools.record_pet_changes(
         SimpleNamespace(deps=turn), [ReportedChange(kind="allergy", name="오리")], "닭",
     ))
     assert result["allergy_correction"]["status"] == "confirmation_required"
@@ -2731,9 +2962,9 @@ def test_legacy_table_does_not_restore_unverified_cross_item_cards(db, dog, monk
 def test_correction_keeps_measurement_date_even_when_unknown(measured_days_ago):
     from datetime import UTC, datetime, timedelta
 
+    from app.pet_changes.agent.reported import ReportedChange
     from app.pet_changes.schemas import ChangeRead
     from app.pets.service import KST
-    from app.recommendations.policies.pet_changes.reported import ReportedChange
 
     now = datetime.now(UTC)
     day = None if measured_days_ago is None else (now - timedelta(days=measured_days_ago)).date()

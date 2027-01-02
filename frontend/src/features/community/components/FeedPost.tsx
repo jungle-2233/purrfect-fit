@@ -10,6 +10,7 @@ import type { PhotoPost, Reaction } from "../types";
 import { PhotoSlides } from "./PhotoSlides";
 import { PostMenu } from "./PostMenu";
 import { ReportForm } from "./ReportForm";
+import { TryOnLink } from "./TryOnLink";
 import { cardStyle, tagStyle } from "./styles";
 
 type Props = {
@@ -72,10 +73,13 @@ export function FeedPost({ post, dog, now, canAct, onReact, onReport, onDelete, 
       {isLong && <button type="button" aria-expanded={isOpen} aria-label={`${petName}의 글 ${isOpen ? "접기" : "더 보기"}`} onClick={() => setIsOpen(!isOpen)} className="min-h-11 cursor-pointer text-[14px] text-foreground-muted hover:underline">{isOpen ? "접기" : "더 보기"}</button>}
       {hashtags.length > 0 && <p className="mt-1 text-[14px] font-bold break-words text-brand">{hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
       {products.map(({ productId, name, isActive }) => {
-        const row = "mt-2.5 flex min-h-11 items-center justify-between gap-2 rounded-[14px] bg-white px-3.5 text-[14px] font-bold";
+        const row = "flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-[14px] bg-white px-3.5 text-[14px] font-bold";
         return isActive
-          ? <Link key={productId} href={`/products/${productId}`} onClick={onLeave} className={`${row} text-brand hover:bg-surface-muted`}><span className="truncate">{name}</span><span className="shrink-0">상품 보기 ›</span></Link>
-          : <p key={productId} className={row}><span className="truncate">{name}</span><span className="shrink-0 font-normal text-foreground-muted">판매 끝</span></p>;
+          ? <div key={productId} className="mt-2.5 flex gap-2">
+              <Link href={`/products/${productId}`} onClick={onLeave} className={`${row} text-brand hover:bg-surface-muted`}><span className="truncate">{name}</span><span className="shrink-0">상품 보기 ›</span></Link>
+              <TryOnLink productId={productId} name={name} onLeave={onLeave} />
+            </div>
+          : <p key={productId} className={`mt-2.5 ${row}`}><span className="truncate">{name}</span><span className="shrink-0 font-normal text-foreground-muted">판매 끝</span></p>;
       })}
     </article>
   );

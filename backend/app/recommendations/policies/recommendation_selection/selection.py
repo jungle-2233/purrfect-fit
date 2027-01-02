@@ -1,8 +1,8 @@
 """품목별 선택을 확정하고 다음 질문에 이어갈 품목을 정한다."""
 
 from dataclasses import replace
-from uuid import UUID
 
+from app.pet_agent.safety import safety_notice
 from app.recommendations.io.presentation import (
     _fallback_result_reply,
     _result_notices,
@@ -10,18 +10,15 @@ from app.recommendations.io.presentation import (
     measurement_prompt,
 )
 from app.recommendations.io.structured_response import ShoppingAnswer
-from app.recommendations.policies.recommendation_selection.candidates import (
-    resolve_item_recommendations,
-    resolve_recommendations,
-)
 from app.recommendations.policies.recommendation_selection.checks import (
-    _item_candidates,
     _resolve_item_checks,
+    resolve_turn_selection,
+    uses_table_picks,
 )
 from app.recommendations.policies.search_conditions.scope import SearchState, condition_labels
 from app.recommendations.policies.shopping_table.restoration import remember_item_search
 from app.recommendations.policies.shopping_table.rows import ShoppingTable
-from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView
+from app.recommendations.schemas import RecommendationResultView
 from app.recommendations.turn_state import (
     _CHEST_QUESTION,
     MAX_CHECK_CARDS_PER_ITEM,
@@ -34,25 +31,19 @@ from app.recommendations.turn_state import (
 def _finish_items(
     turn: ShoppingTurn, output: ShoppingAnswer, journey: ShoppingTable,
 ) -> TurnDraft:
-    cards_by_item = (
-        resolve_item_recommendations(_item_candidates(turn), output)
-        if output.action == "results" else {}
+    selection = resolve_turn_selection(turn, output)
+    result = RecommendationResultView(
+        pet_id=turn.context.pet_id, recommended=selection.ordered,
     )
-    unique_cards: dict[UUID, EvaluatedProductView] = {}
-    for cards in cards_by_item.values():
-        for card in cards:
-            unique_cards.setdefault(card.product_id, card)
-    if output.product_ids:
-        selected = [unique_cards[pid] for pid in output.product_ids]
-    else:
-        selected = list(unique_cards.values())
-    result = RecommendationResultView(pet_id=turn.context.pet_id, recommended=selected)
     pending = None
     pending_key = None
     pending_answer = None
     for item_key, item in turn.items.items():
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
+            continue
+        if item.confirmed_from_table:
+            journey.searches[item_key] = scope
             continue
         _resolve_item_checks(answer, output)
         if answer.asked_measurement and (
@@ -63,12 +54,21 @@ def _finish_items(
             pending_key = None
         if not answer.result:
             continue
-        key = remember_item_search(turn, item, journey, chat_picks=cards_by_item.get(item_key, []))
+        key = remember_item_search(
+            turn, item, journey, chat_picks=selection.by_item.get(item_key, []),
+        )
         if answer is pending_answer:
             pending_key = key
         result.needs_check.extend(answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM])
         result.excluded.extend(answer.result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM])
         turn.search.state = item.state
+
+    for key, picks in selection.by_item.items():
+        if key not in turn.items and picks:
+            ids = [card.product_id for card in picks]
+            journey.candidates[key] = ids + [i for i in journey.candidates[key] if i not in ids]
+            journey.active_key = key
+            turn.search.state = turn.previous.model_copy(update={"scope": journey.searches[key]})
 
     # 실측 답변은 대기하던 품목으로 이어진다. 완료한 품목은 표에 남긴다.
     if pending:
@@ -101,18 +101,15 @@ def _finish_items(
 
 def _finish_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> TurnDraft:
     context, answer = turn.context, turn.answer
-    if output.safety == "urgent":
-        return TurnDraft("즉시 동물병원에 연락해 진료를 받아 주세요. 응급 상황일 수 있어요.")
-    if output.safety == "medical":
-        return TurnDraft("진단이나 치료, 약 사용은 아이의 상태를 아는 수의사와 상의해 주세요.")
+    if output.safety:
+        return TurnDraft(safety_notice(output.safety))
 
     if answer:
         _resolve_item_checks(answer, output)
         if answer.result:
-            selected = resolve_recommendations(
-                turn.search.candidates, output.product_ids,
-                has_explanation=bool(answer.asked_measurement) or bool(output.message()),
-            ) if output.action == "results" else []
+            selected = resolve_turn_selection(
+                turn, output, includes_question=bool(answer.asked_measurement),
+            ).ordered
             # 상품 판정은 그대로 두고 대화에서 권할 상품만 별도로 구성한다.
             result = answer.result.model_copy(update={"recommended": selected})
             if selected:
@@ -186,10 +183,11 @@ def _recover_answer(turn: ShoppingTurn) -> ShoppingAnswer | None:
     for answer in searches:
         if answer and (target := answer.remeasurement_target()):
             break
-    if not (turn.changes or target or any(a and a.initial_measurement_ids for a in searches)):
+    if not (turn.applied_change_kinds or target
+            or any(a and a.initial_measurement_ids for a in searches)):
         return None
     turn.recovering_answer = True
-    notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.changes else ""
+    notice = "알려주신 변화를 이번 대화에 반영했어요." if turn.applied_change_kinds else ""
     target = target or turn.primary_remeasurement
     if target:
         return ShoppingAnswer(action="ask", measurement_target=target, reply=notice)
@@ -203,14 +201,12 @@ def finish_shopping_reply(
 ) -> TurnDraft:
     if output.safety:
         return _finish_turn(turn, output)
+    if uses_table_picks(turn, output) or any(i.confirmed_from_table for i in turn.items.values()):
+        return _finish_items(turn, output, journey)
     if turn.items:
         item = next(iter(turn.items.values()))
         if len(turn.items) == 1 and item.answer is turn.answer:
             turn.search = item
-            if output.item_picks:
-                output = output.model_copy(update={
-                    "product_ids": output.item_picks[0].product_ids, "item_picks": [],
-                })
         elif output.action == "results" or any(
             search.answer and search.answer.result for search in turn.items.values()
         ):

@@ -11,6 +11,7 @@ from app.recommendations.policies.search_conditions.scope import (
     SearchState,
     TurnContext,
 )
+from app.recommendations.policies.shopping_table.rows import ShoppingTable
 from app.recommendations.policies.stock_replacement.candidates import (
     PendingStockQuestion,
     StockAlternative,
@@ -39,7 +40,7 @@ def stock_response_for_turn(turn: ShoppingTurn, output: ShoppingAnswer) -> Shopp
         # 구버전 해제 질문도 독립적으로 지정한 구매 제한까지 지울 수 없다.
         turn.stock.consume_question()
         return None
-    if turn.changes and output.stock_action == "accept":
+    if turn.applied_change_kinds and output.stock_action == "accept":
         return output.model_copy(update={"stock_action": None})
     return output
 
@@ -84,9 +85,10 @@ def prepare_stock_view(
     metadata: dict, product_id: UUID, option_id: UUID, quantity: int,
 ) -> StockSearch:
     """기존 검색 조건을 이어받고 새 열람 질문 전에 이전 교체 승인을 만료시킨다."""
+    table = ShoppingTable.model_validate(metadata.get("table", {}))
     stock = StockSearch(
         product_id=product_id, option_id=option_id, quantity=quantity,
-        **metadata.pop("table", {}),
+        **table.model_dump(),
     )
     if metadata.get("stock"):
         old = StockSearch.model_validate(metadata["stock"])

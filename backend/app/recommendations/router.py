@@ -20,6 +20,7 @@ from app.recommendations.agent import (
     prepare_stock_chat,
     read_chat_session,
     run_shopping_turn,
+    save_selections,
 )
 from app.recommendations.first_screen import get_first_screen
 from app.recommendations.schemas import (
@@ -27,6 +28,8 @@ from app.recommendations.schemas import (
     EvaluateRequest,
     FirstScreenView,
     RecommendationResultView,
+    SaveSelectionsRequest,
+    SelectionView,
     ShoppingTurnRequest,
     ShoppingTurnResponse,
     StockEntry,
@@ -134,6 +137,18 @@ async def _stream_turn(user_id: UUID, payload: ShoppingTurnRequest):
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@agent_router.put("/sessions/{session_id}/selections")
+async def update_selections(
+    session_id: UUID, payload: SaveSelectionsRequest, user_id: CurrentUserId,
+) -> SelectionView:
+    try:
+        return await save_selections(user_id, payload.pet_id, session_id, payload.selections)
+    except ConversationConflict as error:
+        raise HTTPException(409, "다른 요청으로 대화가 바뀌었어요. 다시 확인해 주세요.") from error
+    except (PostgresError, SQLAlchemyError) as error:
+        raise HTTPException(503, "선택을 저장하지 못했어요.") from error
 
 
 @agent_router.get("/sessions/{session_id}")

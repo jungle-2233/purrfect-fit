@@ -14,6 +14,7 @@ export function optionLabel(option: QuoteOption) {
 }
 
 export type QuoteService = {
+  imageUrl?: string | null;
   serviceId: string;
   serviceType: "grooming" | "hotel";
   name: string;

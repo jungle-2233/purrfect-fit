@@ -14,7 +14,7 @@ from app.core.images import build_public_image_url
 from app.main import app
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
-from app.seller.models import SellerProductConfig, SellerStore
+from app.seller.models import SellerAiInspection, SellerProductConfig, SellerStore
 from app.seller.seed import ensure_seller_seed
 from app.seller.service import get_seller_dashboard
 from app.users.models import AuthIdentity, User
@@ -169,6 +169,30 @@ def test_seed_refuses_preexisting_non_seller_demo_email(
 
     with pytest.raises(RuntimeError, match="일반 계정"):
         ensure_seller_seed(db_session)
+
+
+def test_dashboard_names_ingredient_and_size_checks(db_session: Session) -> None:
+    ensure_seller_seed(db_session)
+    config = db_session.scalar(select(SellerProductConfig).limit(1))
+    assert config is not None
+    checks = [
+        SellerAiInspection(
+            product_id=config.product_id,
+            inspection_type="ai_extract",
+            target_field=field,
+            evidence_summary="시험",
+            status="pending",
+        )
+        for field in ("raw_ingredients", "chest_cm")
+    ]
+    db_session.add_all(checks)
+    db_session.flush()
+    requests = get_seller_dashboard(db_session, config.store_id).urgent_requests
+    titles = {request.request_id: request.title for request in requests}
+    assert [titles[check.id] for check in checks] == [
+        "원료 확인 요청",
+        "[공통] 상세 치수 확인 요청 (chest_cm)",
+    ]
 
 
 def test_dashboard_image_url_request_id_and_today_new_orders(

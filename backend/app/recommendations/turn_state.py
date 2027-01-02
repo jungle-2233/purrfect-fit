@@ -5,7 +5,9 @@ from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from app.pet_changes.schemas import ChangeInput, ChangeRead, Measurement
+from app.pet_changes.agent.application import CHEST_QUESTION as _CHEST_QUESTION
+from app.pet_changes.agent.application import AllergyCorrection
+from app.pet_changes.schemas import ChangeKind, Measurement
 from app.recommendations.basket import WearEvidence
 from app.recommendations.policies.recommendation_selection.candidates import PeerReviewRanking
 from app.recommendations.policies.search_conditions.scope import (
@@ -17,7 +19,6 @@ from app.recommendations.policies.search_conditions.scope import (
 from app.recommendations.policies.stock_replacement.candidates import StockAlternative, StockSearch
 from app.recommendations.schemas import EvaluatedProductView, RecommendationResultView, WornPreview
 
-_CHEST_QUESTION = "체중이 달라졌다고 하셔서요. 지금 가슴둘레를 재면 몇 cm인가요?"
 _INITIAL_CHEST_QUESTION = "사이즈를 확인하려면 가슴둘레가 필요해요. 지금 재면 몇 cm인가요?"
 MAX_CHECK_CARDS_PER_ITEM = 3
 MAX_EXCLUDED_CARDS_PER_ITEM = 3
@@ -87,6 +88,7 @@ class ItemSearch:
     requirements: UserRequirements | None = None
     candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
     saved_key: str | None = None
+    confirmed_from_table: bool = False
     # 모델에 공개한 candidates와 달리 표에는 공개 한도 밖의 추천 가능 상품도 남긴다.
     table_candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
 
@@ -95,24 +97,19 @@ class ItemSearch:
         self.table_candidates.clear()
 
 
-class AllergyCorrection(TypedDict):
-    name: str
-    status: Literal["confirmation_required", "profile_edit_required", "not_found"]
-
-
 @dataclass
 class ShoppingTurn:
+    """상품 판정에 필요한 사실과 후보. 변화 원문과 저장할 기록은 소유하지 않는다."""
+
     context: TurnContext
     previous: SearchState
     retry_deadline: float
     stock: StockSearch | None = None
     session_id: UUID | None = None
-    changes: list[ChangeInput] = field(default_factory=list)
-    allergy_correction: AllergyCorrection | None = None
+    applied_change_kinds: tuple[ChangeKind, ...] = field(default=(), init=False)
+    added_allergies: tuple[str, ...] = field(default=(), init=False)
+    allergy_correction: AllergyCorrection | None = field(default=None, init=False)
     asked_measurement: Measurement | None = None
-    known_changes: list[ChangeRead] = field(default_factory=list)
-    measurement_question: TurnDraft | None = None
-    awaiting_change_validation: bool = False
     recovering_answer: bool = False
     on_progress: ProgressCallback | None = None
     publish_table: Callable[["ShoppingTurn"], None] | None = None
@@ -123,10 +120,23 @@ class ShoppingTurn:
     multiple_items_requested: bool = False
     items: dict[str, ItemSearch] = field(default_factory=dict)
     saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
+    saved_categories: dict[str, set[str]] = field(default_factory=dict)
+    requested_saved_key: str | None = None
+    table_results: dict[str, RecommendationResultView] = field(default_factory=dict)
+    table_picks: dict[str, dict[UUID, EvaluatedProductView]] = field(default_factory=dict)
     detail_ids: set[UUID] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.search = ItemSearch(self.previous)
+
+    @property
+    def can_search(self) -> bool:
+        """쇼핑만 사용하는 경우에는 다른 업무의 검증을 기다리지 않는다."""
+        return True
+
+    def republish_table_preview(self) -> None:
+        if self.publish_table and self.has_table_preview:
+            self.publish_table(self)
 
     @property
     def state(self) -> SearchState:

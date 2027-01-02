@@ -1,12 +1,12 @@
 """확인 카드의 노출 범위와 실측 대기, 추천 선택의 유효성을 판단한다."""
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from pydantic_ai import ModelRetry
 
 from app.recommendations.io.presentation import measurement_prompt
 from app.recommendations.io.structured_response import ShoppingAnswer
-from app.recommendations.policies.pet_changes.application import _CHANGE_LABELS
 from app.recommendations.policies.recommendation_selection.candidates import (
     InvalidProductSelection,
     recommendation_candidates,
@@ -126,20 +126,54 @@ def _validate_check_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> Non
         raise ModelRetry("여러 품목에 나온 후보입니다. 범위를 좁히거나 check_ids에서 빼세요.")
 
 
+@dataclass(frozen=True)
+class ResolvedSelection:
+    ordered: list[EvaluatedProductView]
+    by_item: dict[str, list[EvaluatedProductView]]
+
+
+def resolve_turn_selection(
+    turn: ShoppingTurn, output: ShoppingAnswer, *, includes_question: bool = False,
+) -> ResolvedSelection:
+    """모델 응답 검사와 최종 조립 모두 그 시점의 공개 후보로 다시 판단한다."""
+    if output.action != "results":
+        return ResolvedSelection([], {})
+
+    if turn.items or uses_table_picks(turn, output):
+        available = _item_candidates(turn)
+        if uses_table_picks(turn, output):
+            available = {**turn.table_picks, **available}
+        by_item = resolve_item_recommendations(available, output)
+        unique = {}
+        for cards in by_item.values():
+            for card in cards:
+                unique.setdefault(card.product_id, card)
+        # 평면 응답은 품목을 넘나드는 모델의 원래 순서를 복원한다.
+        ordered = ([unique[pid] for pid in output.product_ids]
+                   if output.product_ids else list(unique.values()))
+        return ResolvedSelection(ordered, by_item)
+
+    if output.item_picks:
+        raise InvalidProductSelection("item_key 없는 단일 검색에는 product_ids를 사용하세요.")
+    if not turn.answer:
+        raise InvalidProductSelection("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
+    if turn.answer.result is None:
+        if output.product_ids:
+            raise InvalidProductSelection("최신 recommended의 product_id만 중복 없이 선택하세요.")
+        return ResolvedSelection([], {})
+
+    selected = resolve_recommendations(
+        turn.search.candidates, output.product_ids,
+        has_explanation=includes_question or bool(output.message()),
+    )
+    return ResolvedSelection(selected, {})
+
+
 def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAnswer:
     # 안전 안내는 상품 선택이나 생성 문구를 사용하지 않는다.
     if output.safety:
         return output
 
-    if turn.awaiting_change_validation:
-        if question := turn.measurement_question:
-            return ShoppingAnswer(action="ask", reply=question.reply)
-        raise ModelRetry("변화 검증이 끝나지 않았어요. 원문을 확인하고 다시 전달하세요.")
-
-    answer = turn.answer
-    target = output.measurement_target
-    if target and getattr(turn.context.session_pet, target, None) is not None:
-        raise ModelRetry(f"현재 {_CHANGE_LABELS[target]} 값이 확인됐어요. 실측 요청은 빼세요.")
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":
@@ -148,21 +182,7 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
         return output
 
     try:
-        if turn.items:
-            resolve_item_recommendations(_item_candidates(turn), output)
-        elif output.item_picks:
-            raise InvalidProductSelection("item_key 없는 단일 검색에는 product_ids를 사용하세요.")
-        elif not answer:
-            raise InvalidProductSelection("먼저 상품을 조회하거나 상품 선택 없이 답하세요.")
-        elif answer.result is None:
-            if ids:
-                raise InvalidProductSelection(
-                    "최신 recommended의 product_id만 중복 없이 선택하세요."
-                )
-        else:
-            resolve_recommendations(
-                turn.search.candidates, ids, has_explanation=bool(output.message()),
-            )
+        resolve_turn_selection(turn, output)
     except InvalidProductSelection as error:
         raise ModelRetry(str(error)) from error
     return output
@@ -170,6 +190,19 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
 
 def _item_candidates(turn: ShoppingTurn) -> dict[str, dict[UUID, EvaluatedProductView]]:
     return {key: item.candidates for key, item in turn.items.items()}
+
+
+def uses_table_picks(turn: ShoppingTurn, output: ShoppingAnswer) -> bool:
+    """새 조건·프로필 또는 새 검색 결과가 생기면 첫 판정의 선택 권한을 넘기지 않는다."""
+    if turn.items and not turn.answer:
+        return False
+    if (not turn.table_picks or output.action != "results" or output.conditions
+            or not (output.product_ids or output.item_picks)
+            or turn.applied_change_kinds or turn.stock or turn.allergy_correction):
+        return False
+    if not turn.items:
+        return turn.answer is None
+    return all(item.confirmed_from_table for item in turn.items.values())
 
 
 def _visible_candidates(turn: ShoppingTurn) -> list[EvaluatedProductView]:
