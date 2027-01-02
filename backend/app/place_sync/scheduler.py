@@ -11,6 +11,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.db import engine, import_models
+from app.place_sync import policy
 from app.place_sync.collect import Keys, collect
 from app.place_sync.match import compare
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
@@ -80,6 +81,8 @@ def latest_snapshot(db: Session) -> PlaceSyncLog | None:
 
 
 def cleanup(db: Session, root: Path, now: datetime) -> None:
+    policy.expire_backups(db, now)
+    db.commit()
     # 실패가 오래 이어져도 다음 비교에 필요한 마지막 정상 수집본은 남긴다.
     latest = latest_snapshot(db)
     if latest and not (root / str(latest.id) / "licenses.json").is_file():
@@ -115,12 +118,14 @@ def cleanup(db: Session, root: Path, now: datetime) -> None:
 
 def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
     # 전용 잠금을 획득한 뒤에만 호출한다. 강제 종료로 남은 실행을 정리한다.
-    db.execute(
+    interrupted = db.execute(
         update(PlaceSyncLog)
         .where(*job_filters(), PlaceSyncLog.status == "running")
         .values(status="failed", finished_at=now, error_summary="실행 중단")
     )
     day = now.astimezone(KST).date().isoformat()
+    if interrupted.rowcount:
+        policy.notify("이전 수집 실행 중단")
     if daily and db.scalar(
         select(PlaceSyncLog.id).where(
             *job_filters(), PlaceSyncLog.input_manifest["scheduledDay"].astext == day
@@ -173,9 +178,13 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
         }
         review = any(result["placeCounts"].get(k) for k in ("change_candidate", "review"))
         changed = any(k not in ("unchanged", "baseline") for k in result["deltaCounts"])
-        log.status = "pending_review" if review or changed else "success"
+        reason = policy.stop_reason(result)
+        log.error_summary = reason
+        log.status = "pending_review" if reason or review or changed else "success"
         log.finished_at = datetime.now(UTC)
         db.commit()
+        if reason:
+            policy.notify(reason)
         return log.status
     except Exception as exc:  # noqa: BLE001
         # 예외 본문에는 요청 URL이나 인증키가 포함될 수 있다.
@@ -190,6 +199,7 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
             )
         )
         db.commit()
+        policy.notify(f"{stage} 실패")
         return "failed"
 
 
@@ -241,6 +251,7 @@ def main():
                 status = execute(args.root, daily=True)
             except Exception as exc:  # noqa: BLE001
                 print(f"DB 연결 또는 이력 저장 실패 ({type(exc).__name__})", flush=True)
+                policy.notify("수집 DB 연결 또는 이력 저장 실패")
                 time.sleep(60)
                 continue
             print(status, flush=True)

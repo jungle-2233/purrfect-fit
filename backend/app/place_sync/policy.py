@@ -1,0 +1,85 @@
+"""정기 비교와 실제 반영 직전에 같은 중단 기준을 사용한다."""
+
+import json
+import os
+from datetime import timedelta
+from http.client import HTTPException, HTTPSConnection
+from urllib.parse import urlsplit
+
+from sqlalchemy import select
+
+from app.place_sync.models import PlaceSyncLog
+
+APPLY_JOB = "mois-place-update"
+RETENTION = timedelta(days=30)
+
+
+def eligible_places(report: dict) -> dict[str, str]:
+    # 겸업은 한 업체로 계산한다. 일부만 확정된 업체는 분모에도 넣지 않는다.
+    matched = set()
+    unconfirmed = set()
+    for row in report["licenses"]:
+        if row["matchStatus"] == "matched":
+            matched.add(row["sourceKey"])
+        elif row["matchStatus"] != "excluded" and row["status"] == "active":
+            unconfirmed.add(row["sourceKey"])
+    matched -= unconfirmed
+    return {
+        p["sourceKey"]: p["action"]
+        for p in report["places"]
+        if p["sourceKey"] in matched and p["action"] in ("unchanged", "change_candidate")
+    }
+
+
+def stop_reason(report: dict) -> str | None:
+    delta = report["deltaCounts"]
+    if delta.get("missing") or delta.get("not_observed"):
+        return "인허가 누락"
+    eligible = eligible_places(report)
+    changed = sum(action == "change_candidate" for action in eligible.values())
+    if changed and (changed >= 100 or changed * 20 >= len(eligible)):
+        return f"대량 변경 {changed}/{len(eligible)}곳, 수동 검토 필요"
+    return None
+
+
+def notify(reason: str) -> None:
+    """고정된 사유와 집계만 전달하고 웹훅 주소와 예외 본문은 출력하지 않는다."""
+    url = os.getenv("PLACE_SYNC_DISCORD_WEBHOOK_URL")
+    if not url:
+        print("공공데이터 개발 알림 미설정", flush=True)
+        return
+    try:
+        target = urlsplit(url)
+        if (
+            target.scheme != "https"
+            or target.hostname != "discord.com"
+            or not target.path.startswith("/api/webhooks/")
+        ):
+            raise ValueError
+        body = json.dumps({"content": f"[공공데이터] {reason}", "allowed_mentions": {"parse": []}})
+        conn = HTTPSConnection("discord.com", timeout=5)
+        try:
+            conn.request("POST", target.path, body, {"Content-Type": "application/json"})
+            if not 200 <= conn.getresponse().status < 300:
+                raise ValueError
+        finally:
+            conn.close()
+    except HTTPException, OSError, ValueError:
+        print("공공데이터 개발 알림 전송 실패", flush=True)
+
+
+def expire_backups(db, now):
+    query = (
+        select(PlaceSyncLog)
+        .where(
+            PlaceSyncLog.mode == "apply",
+            PlaceSyncLog.input_manifest["job"].astext == APPLY_JOB,
+            PlaceSyncLog.input_manifest["backup"].is_not(None),
+            PlaceSyncLog.finished_at <= now - RETENTION,
+        )
+        .with_for_update()
+    )
+    for log in db.scalars(query):
+        manifest = dict(log.input_manifest)
+        del manifest["backup"]
+        log.input_manifest = manifest
