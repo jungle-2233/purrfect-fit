@@ -15,6 +15,7 @@ from app.seller.models import SellerStore
 
 @pytest.fixture
 def feed(monkeypatch):
+    monkeypatch.setenv("DISCORD_WEBHOOK_DATA_ALERT", "")
     records = {}
     for kind in collect.SERVICES:
         monkeypatch.setenv(f"DATA_GO_KR_{kind.upper()}_KEY", "test-only")
@@ -174,7 +175,9 @@ def test_corrupt_baseline_stops_comparison(db, tmp_path, feed):
     assert logs(db)[-1].error_summary == "기준 파일 확인 실패 (ValueError)"
 
 
-def test_scheduler_protects_places_and_licenses(db, tmp_path, feed):
+def test_scheduler_protects_places_and_licenses(db, tmp_path, feed, monkeypatch):
+    alerts = []
+    monkeypatch.setattr(scheduler.policy, "notify", alerts.append)
     store = SellerStore(store_name="seller")
     db.add(store)
     db.flush()
@@ -214,6 +217,8 @@ def test_scheduler_protects_places_and_licenses(db, tmp_path, feed):
     assert scheduler.run(db, tmp_path, datetime.now(UTC), daily=False) == "pending_review"
     (log,) = logs(db)
     assert log.counts["placeCounts"] == {"change_candidate": 1}
+    assert alerts == [log.error_summary]
+    assert "대량 변경 1/1" in log.error_summary
     report = json.loads((tmp_path / log.report_key).read_bytes())
     assert report["licenseCounts"]["excluded"] == 1
     assert original.name == "old" and original.updated_at == stamp
