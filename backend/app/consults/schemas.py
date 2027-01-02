@@ -7,6 +7,11 @@ from pydantic import StringConstraints
 from app.core.schemas import ApiModel
 
 Topic = Literal["vomiting", "diarrhea", "skin", "food", "vaccination"]
+# 바로 병원에 가야 하는 까닭. 뜻은 answers.py의 DANGER_REASONS에 있다
+Danger = Literal[
+    "breathing", "collapse", "seizure", "color", "bleeding", "belly", "urine",
+    "injury", "swelling", "temperature", "stuck", "swallowed", "other",
+]  # fmt: skip
 # sent 보냄, taken 수의사가 맡음, answered 답변 도착, asked 추가 질문, done 끝
 Status = Literal["sent", "taken", "answered", "asked", "done"]
 

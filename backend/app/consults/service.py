@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.consults import sources, vets
-from app.consults.answers import TOPIC_ANSWERS, UNKNOWN_ANSWER, URGENT_ANSWER
+from app.consults.answers import TOPIC_ANSWERS, UNKNOWN_ANSWER, urgent_answer
 from app.consults.models import Consult, VetLicense
 from app.consults.reading import Reading
 from app.consults.schemas import ConsultCreate, ConsultRead, PetSnapshot
@@ -45,10 +45,12 @@ def ask(db: Session, user_id: UUID, data: ConsultCreate, reading: Reading | None
         raise HTTPException(409, "지워진 상담입니다. 다시 물어봐 주세요.")
 
     by_topic = {}
-    if not reading.is_urgent:
+    if not reading.dangers:
         by_topic = {topic: sources.find_usable(db, topic) for topic in reading.topics}
     lines = [TOPIC_ANSWERS[topic] for topic, found in by_topic.items() if found]
-    answer = URGENT_ANSWER if reading.is_urgent else "\n".join(lines) or UNKNOWN_ANSWER
+    answer = "\n".join(lines) or UNKNOWN_ANSWER
+    if reading.dangers:
+        answer = urgent_answer(reading.dangers)
     snapshot = PetSnapshot(
         allergies=[item.name for item in pet.allergies],
         **pet.model_dump(include=PetSnapshot.model_fields.keys() - {"allergies"}),
@@ -61,7 +63,7 @@ def ask(db: Session, user_id: UUID, data: ConsultCreate, reading: Reading | None
         pet_snapshot=snapshot.model_dump(mode="json", by_alias=True),
         topic=reading.topics[0] if reading.topics else None,
         question=data.question,
-        is_urgent=reading.is_urgent,
+        is_urgent=bool(reading.dangers),
         ai_answer=answer,
         ai_sources=[
             one.model_dump(mode="json", by_alias=True)
