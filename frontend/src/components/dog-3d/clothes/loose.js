@@ -7,6 +7,8 @@ const TOP = COLS / 2;
 const PRESSED = 0.25; // 딱 맞는 옷 밑에서 털이 눌리고 남는 높이. 서 있던 높이의 몇 배
 const FOLDED = 0.1; // 남는 천 가운데 주름으로 접히는 몫
 const LOW = 0.72; // 배에서 바닥까지의 높이 가운데 천이 처질 수 있는 몫. 넘는 천은 접힌 것으로 본다
+const LEGGED = 0.45; // 바지가 이어진 옷은 가랑이에 걸려 이만큼만 처진다. 더 처지면 걸을 때 소매와 바지가 몸판을 뚫고 나온다
+const CROWDED = 0.25; // LOW까지 처지고도 남는 둘레 가운데 천에 남겨 옆으로 부풀고 주름지게 하는 몫. 다 남기면 천이 바닥에 깔린다
 const HEM = 0.06; // 접어 박은 밑단은 몸판보다 이만큼 좁다
 const BAND = 0.16; // 시보리나 고무줄이 든 밑단은 더 오므라든다
 // 줄마다의 둘레를 옷본에서 재면 배 쪽이 길어서 너무 길고, 몸을 가로질러 재면 비스듬히 처지는 몫이 빠진다. 둘을 이만큼 섞는다
@@ -49,6 +51,7 @@ export function* hangLoose(
   { rows, base, share, lens, cut, arm, grow, wants, over, squash, thick, item, hole },
 ) {
   const banded = item.shape.hemBand > 0,
+    droop = item.shape.legs ? LEGGED : LOW,
     laid = layOut(base, { rows, lens, cut, share, arm, grow }),
     pos = new Float32Array(rows * COLS * 3),
     line = Array.from({ length: TOP + 1 }, () => [0, 0, 0]),
@@ -65,7 +68,7 @@ export function* hangLoose(
   for (let i = 0; i < rows; i++) {
     const own = halfRow(laid, i, 0, line),
       goal = own + (goals[i] - own) * (1 - FOLDED);
-    let [low, high] = [0, LOW * laid(i, 0)[1]];
+    let [low, high] = [0, droop * laid(i, 0)[1]];
     if (halfRow(laid, i, high, line) > goal)
       for (let k = 0; k < 9; k++) {
         const middle = (low + high) / 2;
@@ -73,6 +76,7 @@ export function* hangLoose(
         else low = middle;
       }
     drops[i] = high;
+    goals[i] = own + Math.min(goals[i] - own, mix(halfRow(laid, i, high, line) - own, goals[i] - own, CROWDED) / (1 - FOLDED));
   }
   const calm = blur(drops, rows, 1, 4, 0);
   for (let i = 0; i < rows; i++) {
@@ -98,7 +102,9 @@ export function* hangLoose(
         return to;
       },
     arms = hole(on(pos)), // 구멍은 옷감이 처지기 전에 한 번만 정한다
-    out = keepOut(body, thick * 0.6),
+    // 천은 배가 처질 수 있는 데까지만 내려온다. 더 내려오면 앞다리 구멍이 발까지 끌려 내려가 다리가 천을 뚫은 것처럼 보인다
+    low = (1 - droop) * Math.min(...Array.from({ length: rows }, (_, i) => base(i, 0)[1])),
+    out = keepOut(body, thick * 0.6, low),
     moved = yield* settle({ from: pos, rows, cut, halves: goals, squash, hole: arms.hole, out }),
     much = smooth(0, FULL, over);
   if (much < 1)

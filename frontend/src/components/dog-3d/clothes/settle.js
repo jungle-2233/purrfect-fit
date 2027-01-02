@@ -55,8 +55,8 @@ function legColumns(body) {
   };
 }
 
-/** 점이 털에 눌린 몸 속이나 꼬리 뒤로 들어가지 않게 하는 함수. 몸통에 닿았으면 true를 돌려준다 */
-export function keepOut(body, thick) {
+/** 점이 털에 눌린 몸 속이나 꼬리 뒤로 들어가거나 low(m)보다 낮게 내려가지 않게 하는 함수. 몸통에 닿았으면 true를 돌려준다 */
+export function keepOut(body, thick, low = 0.01 * body.scale) {
   const S = body.scale,
     legs = legColumns(body),
     names = body.dog.meta.bones,
@@ -82,7 +82,7 @@ export function keepOut(body, thick) {
     // 꼬리: 등 가운데의 천은 꼬리 앞에서 멈추고, 옆의 천만 엉덩이로 내려간다
     if (Math.abs(q[o]) < 0.02 * S && Math.abs(q[o + 1] - tail[1]) < 0.06 * S)
       q[o + 2] = Math.max(q[o + 2], tail[2] + 0.004 * S);
-    q[o + 1] = Math.max(q[o + 1], 0.01 * S);
+    q[o + 1] = Math.max(q[o + 1], low);
     return touched;
   };
 }
