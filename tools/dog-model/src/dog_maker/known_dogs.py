@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .shape import CORES, PARTS
+from .shape import CORES, PARTS, each
 
 HOW_MANY = 3  # 한 번에 빌려 오는 강아지 수
 FEW = 60_000  # 이 강아지의 털 가운데 자리를 견줄 만큼만 고른다
@@ -30,6 +30,7 @@ def _known():
 
 def ready() -> None:
     _known()
+    _heads()
 
 
 def short(features):
@@ -75,20 +76,22 @@ def usual(root, parts):
     return common(root, parts, boxes(root, parts), _known()["boxes"])
 
 
-def choose(photos):
-    """사진과 가장 닮은 강아지들의 칸(참·거짓). photos: 사진마다 [돌린 것마다 칸들의 특징(short)]"""
+def alike(turns):
+    """사진의 칸마다, 미리 만들어 둔 강아지마다 가장 닮은 칸과 닮은 정도. turns: 사진을 돌린 것마다 칸들의 특징(short)"""
     known = _known()
     starts = np.flatnonzero(np.r_[True, np.diff(known["dog"]) > 0])
-    like = []  # 사진의 칸마다 강아지마다 가장 닮은 정도
-    for turns in photos:
-        each = [np.maximum.reduceat(seen @ known["seen"].T, starts, axis=1) for seen in turns]
-        like.append(max(each, key=lambda best: best.max(1).mean()))
+    each = [np.maximum.reduceat(seen @ known["seen"].T, starts, axis=1) for seen in turns]
+    return max(each, key=lambda best: best.max(1).mean())
+
+
+def choose(like):
+    """사진과 가장 닮은 강아지들의 칸(참·거짓). like: 사진마다의 alike"""
     like = np.concatenate(like)
     chosen, best = [], np.zeros(len(like), np.float32)
     for _ in range(HOW_MANY):  # 앞에서 고른 강아지와 안 닮은 칸을 채워 줄 강아지를 고른다
         chosen.append(int(np.maximum(best[:, None], like).mean(0).argmax()))
         best = np.maximum(best, like[:, chosen[-1]])
-    return np.isin(known["dog"], chosen)
+    return np.isin(_known()["dog"], chosen)
 
 
 def looks(use):
@@ -119,7 +122,9 @@ def parts_of(seen, top=12):
     """사진의 칸마다 강아지의 어느 부위인지(PARTS 차례의 비율). seen: 칸마다의 특징(short)"""
     known, parts = _heads()
     like = seen @ known.T
-    near = np.argpartition(-like, top, 1)[:, :top]
+    # 닮은 것을 고르는 일이 가장 오래 걸려, 칸을 나눠 여러 코어에서 한다
+    rows = np.array_split(like, max(len(like) // 100, 1))
+    near = np.concatenate(each(lambda some: np.argpartition(-some, top, 1)[:, :top], rows))
     close = np.take_along_axis(like, near, 1)
     weight = np.exp((close - close.max(1, keepdims=True)) * 25)
     return (parts[near] * (weight / weight.sum(1, keepdims=True))[..., None]).sum(1)

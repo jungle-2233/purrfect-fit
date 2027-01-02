@@ -1,7 +1,7 @@
 import { won, type Quote } from "../quote";
 
-export function QuoteSummary({ quote, pending, onContinue }: {
-  quote: Quote | null; pending: boolean; onContinue: () => void;
+export function QuoteSummary({ quote, pending, onContinue, hospital = false }: {
+  hospital?: boolean; quote: Quote | null; pending: boolean; onContinue: () => void;
 }) {
   const summary = quote?.nights != null ? `${quote.nights}박` :
     quote?.durationMinutes != null ? `약 ${quote.durationMinutes}분` : null;
@@ -9,7 +9,7 @@ export function QuoteSummary({ quote, pending, onContinue }: {
     <>
       <div className="grid gap-3 border-t border-surface-border pt-4 text-sm" aria-live="polite">
         {quote?.estimatedPrice === null && <p>{quote.unavailableMessage || "선택한 조건으로 견적을 계산할 수 없어요."}</p>}
-        {quote?.basePrice != null && (
+        {!hospital && quote?.basePrice != null && (
           <dl className="grid gap-2">
             <div className="flex justify-between gap-3"><dt>기본 요금</dt><dd>{won(quote.basePrice)}</dd></div>
             {quote.options.map((option) => <div className="flex justify-between gap-3" key={option.optionId}>
@@ -17,7 +17,7 @@ export function QuoteSummary({ quote, pending, onContinue }: {
             </div>)}
           </dl>
         )}
-        {!!quote?.onSiteFeeNotes.length && <div className="rounded-xl bg-surface-muted p-3">
+        {!hospital && !!quote?.onSiteFeeNotes.length && <div className="rounded-xl bg-surface-muted p-3">
           <p className="font-bold">현장 확인 비용 · 예상 합계에서 제외</p>
           <ul className="mt-1 list-disc space-y-1 pl-4">
             {quote.onSiteFeeNotes.map((note, index) => <li key={index}>{note}</li>)}
@@ -28,8 +28,8 @@ export function QuoteSummary({ quote, pending, onContinue }: {
       <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex items-center justify-between gap-3 border-t border-surface-border bg-surface px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:m-0 md:border-0 md:p-0"
         aria-live="polite">
         <div className="min-w-0">
-          <p className="text-xs text-foreground-muted">예상 요금{summary && ` · ${summary}`}</p>
-          <p className="text-lg font-bold text-brand">{quote?.estimatedPrice != null ? won(quote.estimatedPrice) : "—"}</p>
+          <p className="text-xs text-foreground-muted">{hospital ? "진료비" : "예상 요금"}{summary && ` · ${summary}`}</p>
+          <p className="text-lg font-bold text-brand">{hospital ? "진료 후 결정" : quote?.estimatedPrice != null ? won(quote.estimatedPrice) : "—"}</p>
         </div>
         {quote?.estimatedPrice != null ? (
           <button type="button" onClick={onContinue}

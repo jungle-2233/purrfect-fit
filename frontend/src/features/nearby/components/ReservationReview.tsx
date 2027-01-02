@@ -9,13 +9,14 @@ type ReviewProps = {
   petName: string;
   serviceName: string;
   request: QuoteRequest;
+  requestNote?: string;
   quote: Quote & { estimatedPrice: number };
   onEdit: () => void;
 };
 
 const primary = "min-h-12 rounded-xl bg-brand px-4 text-sm font-bold text-white hover:bg-brand-hover disabled:opacity-60";
 
-export function ReservationReview({ place, petName, serviceName, request, quote, onEdit }: ReviewProps) {
+export function ReservationReview({ place, petName, serviceName, request, requestNote, quote, onEdit }: ReviewProps) {
   const [requirementsRead, setRequirementsRead] = useState(false);
   const [policyRead, setPolicyRead] = useState(false);
   const [application, setApplication] = useState(false);
@@ -27,6 +28,7 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
   const requirements = place.requirements ?? [];
   const policy = place.cancelPolicy ?? null;
   const canContinue = (!requirements.length || requirementsRead) && (!policy || policyRead);
+  const hospital = place.categories?.includes("hospital");
   const hotel = "checkInDate" in request;
   const title = receipt ? (receipt.status === "confirmed" ? "예약이 확정됐어요" : "예약 신청을 접수했어요") :
     application ? "예약 신청 내용 확인" : "이용 조건과 취소 규정";
@@ -50,7 +52,8 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
         {quote.options.map((option) => (
           <ReviewRow key={option.optionId} label={option.name} value={won(option.amount)} />
         ))}
-        <ReviewRow label={receipt ? "예약 요금" : "예상 요금"} value={won(receipt?.totalPrice ?? quote.estimatedPrice)} />
+        {requestNote && <ReviewRow label="증상 및 요청사항" value={requestNote} />}
+        <ReviewRow label={receipt ? "예약 요금" : "예상 요금"} value={hospital ? "진료 후 결정" : won(receipt?.totalPrice ?? quote.estimatedPrice)} />
         {quote.bookingMode && <ReviewRow label="확정 방식" value={quote.bookingMode === "auto" ? "즉시 확정" : "판매자 승인 후 확정"} />}
         {quote.durationMinutes != null && <ReviewRow label="예상 소요 시간" value={`${quote.durationMinutes}분`} />}
         {quote.nights != null && <ReviewRow label="숙박 기간" value={`${quote.nights}박`} />}
@@ -65,7 +68,7 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
         </div>
       ) : application ? (
         <>
-          {!!quote.onSiteFeeNotes.length && (
+          {!hospital && !!quote.onSiteFeeNotes.length && (
             <section className="grid gap-1 text-sm" aria-label="현장 확인 비용">
               <h3 className="font-bold">현장 확인 비용 · 예상 합계에서 제외</h3>
               <ul className="list-disc space-y-1 pl-4">
@@ -79,6 +82,7 @@ export function ReservationReview({ place, petName, serviceName, request, quote,
           <button type="button" disabled={pending || !canContinue || !quote.bookingMode} className={primary}
             onClick={() => void submit({
               ...request,
+              ...(requestNote && { requestNote }),
               placeId: place.placeId,
               reviewedQuote: quote,
               requirements,

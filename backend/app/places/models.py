@@ -58,7 +58,7 @@ class PlaceService(Timestamps, Base):
 
     __tablename__ = "place_services"
     __table_args__ = (
-        CheckConstraint("service_type IN ('grooming', 'hotel')", name="service_type"),
+        CheckConstraint("service_type IN ('grooming', 'hotel', 'hospital')", name="service_type"),
         CheckConstraint("price >= 0", name="price"),
         CheckConstraint("duration_minutes > 0", name="duration_minutes"),
         CheckConstraint("capacity > 0", name="capacity"),

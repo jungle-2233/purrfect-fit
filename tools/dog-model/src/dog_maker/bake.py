@@ -7,12 +7,11 @@ from itertools import pairwise
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
-from scipy.spatial import cKDTree
 
-from . import coat, fast, rig
+from . import coat, fast, on_gpu, rig
 from .binio import Bin
 from .memory import in_pieces
-from .shape import CORES, fold, halves, nrm, step
+from .shape import CORES, fold, halves, nearest, nrm, step
 from .stopping import check, with_reasons
 
 GROWN = 90_000  # 그늘을 계산할 때 심는 털 수
@@ -41,8 +40,23 @@ def _sky(count=16):
     return np.stack([np.cos(turn) * r, np.sin(turn) * r, z], 1).astype(np.float32)
 
 
+def _side(p, n):
+    """자리와 살의 방향을 함께 견줄 값"""
+    return np.concatenate([p, n * 0.006], 1)
+
+
+def _each(work, many):
+    """many마다 work를 여러 코어로 한다. GPU에는 차례로 시킨다"""
+    if on_gpu.on():
+        return map(work, many)
+    with ThreadPoolExecutor(BESIDE) as pool:
+        return list(pool.map(with_reasons(work), many))
+
+
 def _blur(a, sigma):
     """scipy의 gaussian_filter와 같은 답을 여러 코어로 낸다. 한 방향씩 뭉개고, 그 방향이 아닌 쪽으로 나눠 맡는다"""
+    if on_gpu.on():
+        return on_gpu.blur(a, sigma)
     with ThreadPoolExecutor(BESIDE) as pool:
         for axis in range(3):
             out, side = np.empty_like(a), 1 if axis == 0 else 0
@@ -65,11 +79,11 @@ class _Shade:
     def __init__(self, B, pos, width, grid):
         # 강아지가 있는 칸만 둔다. 둘레에 빈 칸을 남겨 두어 그 밖은 비었다고 봐도 답이 같다
         ends = ((pos.reshape(-1, 3) - CORNER) / CELL).astype(np.int32)
-        lo = np.maximum(ends.min(0) - SPARE, 0)
-        hi = np.minimum(ends.max(0) + SPARE + 1, SHAPE)
+        lo = np.maximum(on_gpu.to_cpu(ends.min(0)) - SPARE, 0)
+        hi = np.minimum(on_gpu.to_cpu(ends.max(0)) + SPARE + 1, SHAPE)
         self.corner, self.shape = CORNER + lo * CELL, hi - lo
         a, c = pos[:, :-1], pos[:, 1:]
-        length, fur = np.linalg.norm(c - a, axis=2), np.zeros(self.shape, np.float32)
+        length, fur = np.linalg.norm(c - a, axis=2), np.zeros(self.shape, np.float32, like=pos)
         with ThreadPoolExecutor(1) as beside:
             solid = beside.submit(_solid, grid, lo, hi)
             for u in (0.17, 0.5, 0.83):
@@ -81,7 +95,7 @@ class _Shade:
                 ).reshape(self.shape)
             fur /= CELL**3
             self.density = _blur(fur, 0.8)
-            self.density += solid.result() * 900
+            self.density += on_gpu.to_gpu(solid.result()) * 900
         self.curl = _blur(fur, 1.5)
         self.k = B.shade * 222e3 / len(pos)
 
@@ -101,13 +115,16 @@ class _Shade:
             found.append((grid[tuple(hi)] - grid[tuple(lo)]) / (hi[i] - lo[i]).astype(grid.dtype))
         return np.stack(found, 1)
 
-    def march(self, p, d, steps, k):
-        """p에서 d 쪽으로 나아가며 털에 막히지 않고 남는 빛"""
+    def place(self, p):
+        """p가 몇 번째 칸인지(소수). x, y, z 따로"""
+        return [((p[..., c] - self.corner[c]) / CELL).astype(np.float32) for c in range(3)]
+
+    def march(self, at, d, steps, k):
+        """at(place의 답)에서 d 쪽으로 나아가며 털에 막히지 않고 남는 빛"""
         check()
         ends = [steps[0] * 0.5, *((x + y) / 2 for x, y in pairwise(steps)), steps[-1] * 1.15]
-        across = [((p[..., c] - self.corner[c]) / CELL).astype(np.float32) for c in range(3)]
         go = np.array([d * x / CELL for x in steps], np.float32)
-        total = fast.through(self.density, across, go, np.diff(ends).astype(np.float32))
+        total = fast.through(self.density, at, go, np.diff(ends).astype(np.float32))
         return np.exp(-total * k * self.k)
 
 
@@ -118,17 +135,17 @@ def _light_fur(B, H, shade):
     lit = getattr(B, "EYELIT", (0.26, 0.46, 0.6))  # 눈 둘레 털의 가장 어두운 정도(뿌리, 끝, 햇빛)
 
     # 가까운 털끼리 이어서 재면 격자에서 가까운 자리를 이어 읽어 빠르다
-    near = np.lexsort(((root - CORNER) / 0.02).astype(np.int32).T)
-    half = pos[near, ::2]
-    ao, total = np.zeros(half.shape[:2], np.float32), 0
+    if on_gpu.on():
+        near = np.arange(len(pos), like=pos)
+    else:
+        near = np.lexsort(((root - CORNER) / 0.02).astype(np.int32).T)
+    half = shade.place(pos[near, ::2])
+    ao, total = np.zeros(half[0].shape, np.float32, like=pos), 0
     sky, steps = _sky(), [0.002, 0.0045, 0.008, 0.014, 0.024, 0.040, 0.064]
-    with ThreadPoolExecutor(BESIDE) as pool:
-        for d, light in zip(
-            sky, pool.map(with_reasons(lambda d: shade.march(half, d, steps, 0.15)), sky)
-        ):
-            w = 0.55 + 0.45 * d[2]
-            ao += w * light
-            total += w
+    for d, light in zip(sky, _each(lambda d: shade.march(half, d, steps, 0.15), sky)):
+        w = 0.55 + 0.45 * d[2]
+        ao += w * light
+        total += w
     ao[near] = ao / total
     ao = np.stack(
         [
@@ -139,7 +156,8 @@ def _light_fur(B, H, shade):
     )
     ao = np.maximum(ao, eye(root)[:, None] * np.linspace(lit[0], lit[1], K))
     sun = [
-        shade.march(pos[:, i], SUN, [0.0022, 0.005, 0.009, 0.015, 0.024], 0.20) for i in (4, 6, 8)
+        shade.march(shade.place(pos[:, i]), SUN, [0.0022, 0.005, 0.009, 0.015, 0.024], 0.20)
+        for i in (4, 6, 8)
     ]
     sun = np.maximum(np.stack(sun, 1).mean(1), eye(root) * lit[2])
 
@@ -149,9 +167,7 @@ def _light_fur(B, H, shade):
     g = np.random.default_rng(4).choice(len(pos), min(len(pos), 45000), replace=False)
     g = g[sleek[g] > 0.3]
     if (sleek > 0.3).sum() > 1000 and len(g) >= 100:
-        _, j = cKDTree(np.c_[root[g], nor[g] * 0.006]).query(
-            np.c_[root[i], nor[i] * 0.006], k=40, workers=BESIDE
-        )
+        _, j = nearest(_side(root[g], nor[g]), _side(root[i], nor[i]), 40, BESIDE)
         k = sleek[i]
         flat = getattr(B, "FLATAO", 0.0) * k[:, None]
         ao_g, sun_g = ao[g], sun[g]
@@ -176,24 +192,20 @@ def _light_fur(B, H, shade):
 def _light_skin(B, S, H, shade, sleek, eye):
     """살마다의 그늘(ao)과, 그 위에 선 털의 높이(h), 색(c)"""
     height = ((H["pos"] - H["root"][:, None]) * H["nor"][:, None]).sum(2).max(1)
-    near, j = cKDTree(H["root"]).query(S["p"], k=12, workers=BESIDE)
+    near, j = nearest(H["root"], S["p"], 12, BESIDE)
     high = np.where(near[:, 0] < 0.006, np.median(height[j], 1), 0)
-    ao, total = np.zeros(len(S["p"]), np.float32), 0
-    sky, steps, above = _sky(), [0.004, 0.008, 0.014, 0.024, 0.040, 0.064], S["p"] + S["n"] * 0.003
-    with ThreadPoolExecutor(BESIDE) as pool:
-        for d, light in zip(
-            sky, pool.map(with_reasons(lambda d: shade.march(above, d, steps, 0.15)), sky)
-        ):
-            w = 0.55 + 0.45 * d[2]
-            facing = np.clip((S["n"] @ d) * 3 + 0.4, 0, 1)
-            ao += w * facing * light
-            total += w * 0.55
+    ao, total = np.zeros(len(S["p"]), np.float32, like=S["p"]), 0
+    sky, steps = _sky(), [0.004, 0.008, 0.014, 0.024, 0.040, 0.064]
+    above = shade.place(S["p"] + S["n"] * 0.003)
+    for d, light in zip(sky, _each(lambda d: shade.march(above, d, steps, 0.15), sky)):
+        w = 0.55 + 0.45 * d[2]
+        facing = np.clip((S["n"] @ d) * 3 + 0.4, 0, 1)
+        ao += w * facing * light
+        total += w * 0.55
     ao /= total
     if (sleek > 0.3).sum() > 1000:
         g = np.random.default_rng(5).choice(len(ao), min(len(ao), 40000), replace=False)
-        _, m = cKDTree(np.c_[S["p"][g], S["n"][g] * 0.006]).query(
-            np.c_[S["p"], S["n"] * 0.006], k=24, workers=BESIDE
-        )
+        _, m = nearest(_side(S["p"][g], S["n"][g]), _side(S["p"], S["n"]), 24, BESIDE)
         ao += (ao[g][m].mean(1) - ao) * np.median(sleek[j], 1)
     color = S["c"]
     if (
@@ -236,15 +248,23 @@ class _File:
         self.parts.append(data)
         self.size += len(data)
 
+    def join(self, other):
+        for name, (kind, at, count) in other.index.items():
+            self.index[name] = [kind, at + self.size, count]
+        self.parts += other.parts
+        self.size += other.size
+
     def pack(self, meta):
         head = json.dumps({**meta, "arrays": self.index}).encode()
         head += b" " * (-(len(head) + 4) % 8)
         return Bin(struct.pack("<I", len(head)) + head + b"".join(self.parts))
 
 
-def _moves(p):
-    """뼈를 따라 움직이는 정도(뼈 번호, 무게)와 숨 쉴 때 부푸는 정도"""
-    return *rig.top3(rig.bones(p)), rig.breath(p)
+@on_gpu.run
+def _moves(p, is_cut):
+    """뼈를 따라 움직이는 정도(뼈 번호, 무게)와 숨 쉴 때 부푸는 정도. is_cut: 여러 코어로 나눈다. 나눈 자리에서 끝자리가 달라질 수 있다"""
+    f = lambda some: (*rig.top3(rig.bones(p[some])), rig.breath(p[some]))
+    return halves(f, len(p)) if is_cut else f(slice(None))
 
 
 def _put_fur(file, H, width):
@@ -263,7 +283,7 @@ def _put_fur(file, H, width):
     ext = np.maximum(np.abs(delta).max((1, 2)), 0.001)
     reach = float(np.ceil(ext.max() * 200) / 200)
     q = np.clip(np.round((delta / ext[:, None, None] * 0.5 + 0.5) * 510), 0, 511).astype(np.uint32)
-    bone, weight, breath = halves(lambda some: _moves(H["root"][some]), len(root))
+    bone, weight, breath = _moves(H["root"], True)
     arrays = {
         "root": np.c_[_u16((root - lo) / size), _u16(ext / reach)],
         "pts": q[..., 0] | q[..., 1] << 9 | q[..., 2] << 18,
@@ -287,8 +307,8 @@ def _put_skin(file, body):
     S, C = body["Skin"], body["Claws"]
     join = lambda key: np.concatenate([S[key], C[key]])
     p = join("p")
-    bone, weight = rig.top3(rig.bones(p))
-    breath = np.r_[rig.breath(S["p"]), np.zeros(len(C["p"]))]
+    bone, weight, breath = _moves(p, False)
+    breath[len(S["p"]) :] = 0  # 발톱
     file.put("sPos", _to_web(p).astype(np.float32))
     file.put("sNor", np.c_[_i8(_to_web(join("n"))), np.zeros(len(p), np.int8)])
     file.put("sCol", np.zeros((len(p), 4), np.uint8))
@@ -347,18 +367,26 @@ def _breed_meta(B, name, reach):
     }
 
 
-def plant(B, body, name="made"):
-    """몸에 털을 심는다 → (강아지(Bin), 그늘을 잴 때 쓸 털). 색은 품종의 보통 색이고 그늘은 아직 없다"""
-    rig.setup()
-    H = coat.grow(body["Skin"], GROWN * 1.06, body["Grid"])
+def grow(body):
+    """몸(body.make_body)에 털을 심는다"""
+    want = GROWN * 1.06
+    each = coat.how_many(body["Skin"], want)
+    H = coat.grow(body["Skin"], want, each, body["Grid"])
     r = np.random.default_rng(2)
     order = r.permutation(len(H["pos"]))[:GROWN]
     H = {k: v[order] for k, v in H.items()}
     H["width"] = H["rad"] * 4.6  # 웹에서 그리는 굵기
+    return H
 
-    file = _File()
+
+def plant(B, body, hair, name="made"):
+    """몸과 털을 묶는다 → (강아지(Bin), 그늘을 잴 때 쓸 털). 색은 품종의 보통 색이고 그늘은 아직 없다. hair: grow의 답을 주는 함수"""
+    rig.setup()
+    file, skin = _File(), _File()
+    _put_skin(skin, body)  # 털이 다 나기를 기다리는 동안 먼저 한다
+    H = hair()
     lo, size, reach = _put_fur(file, {k: v[:KEPT] for k, v in H.items()}, H["width"][:KEPT])
-    _put_skin(file, body)
+    file.join(skin)
     bones = [
         {"name": n, "parent": rig.P[n], "at": [rig.J[n][0], rig.J[n][2], -rig.J[n][1]]}
         for n in rig.NAMES
@@ -376,13 +404,21 @@ def plant(B, body, name="made"):
     return file.pack(meta), H
 
 
-def light(B, body, file, H):
-    """plant의 답을 받아, 털과 살에 그늘과 햇빛을 넣은 새 Bin을 돌려준다"""
-    shade = _Shade(B, H["pos"], H["width"], body["Grid"])
+@on_gpu.run
+def _all_light(B, H, S, grid):
+    """털의 그늘(ao), 햇빛(sun), 빛을 받는 방향(normal)과 _light_skin의 답"""
+    shade = _Shade(B, H["pos"], H["width"], grid)
     H = {k: v[:KEPT] for k, v in H.items()}  # 나머지는 그늘에만 쓴다
     ao, sun, normal, sleek, eye = _light_fur(B, H, shade)
+    return ao, sun, normal, _light_skin(B, S, H, shade, sleek, eye)
+
+
+def light(B, body, file, H):
+    """plant의 답을 받아, 털과 살에 그늘과 햇빛을 넣은 새 Bin을 돌려준다"""
+    keys = ("pos", "width", "root", "nor", "len", "w")
+    ao, sun, normal, skin = _all_light(B, {k: H[k] for k in keys}, body["Skin"], body["Grid"])
     lit = _lit_fur(file.arr("pts"), ao, sun, normal, np.random.default_rng(3))
-    lit |= _lit_skin(B, file.arr("sWgt"), _light_skin(B, body["Skin"], H, shade, sleek, eye))
+    lit |= _lit_skin(B, file.arr("sWgt"), skin)
     file = file.copy()
     for name, a in lit.items():
         file.put(name, a)

@@ -17,7 +17,7 @@ export function useQuoteInputs(placeId: string) {
     async function load() {
       const place = await fetchQuotePlace(placeId, controller.signal);
       let petList: PetList = { status: "ready", pets: [] };
-      if ((place.isDemo || place.trialAvailable) && !place.categories.includes("hospital") && place.services?.length) {
+      if ((place.trialAvailable || (place.isDemo && !place.categories.includes("hospital"))) && place.services?.length) {
         try {
           const pets = await fetchDogProfiles(controller.signal);
           petList = { status: "ready", pets };

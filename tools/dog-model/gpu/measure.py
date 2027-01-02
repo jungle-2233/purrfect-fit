@@ -133,7 +133,12 @@ def make_all(dogs: dict[str, dict], out: Path, label: str, times: int) -> None:
     for again in range(times):
         for name, photos in dogs.items():
             maker._jobs.clear()
-            for function in (read_photos.see, models.find_dog, models.see_image):
+            for function in (
+                read_photos.see,
+                read_photos.see_face,
+                models.find_dog,
+                models.see_image,
+            ):
                 forget(function)
             began = time.time()
             data = maker.make_dog(photos, weight_of=lambda: KG)

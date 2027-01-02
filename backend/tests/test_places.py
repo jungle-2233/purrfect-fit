@@ -58,9 +58,16 @@ def test_service_keeps_prices_by_weight(db, place):
     assert flat.weight_pricing is None
 
 
+def test_hospital_accepts_consultation_service(db):
+    hospital = add(db, Place(name="동물병원", categories=["hospital"]))
+    row = add(db, service(hospital, service_type="hospital", name="진료 예약", price=0))
+    db.refresh(row)
+    assert (row.place_id, row.service_type) == (hospital.id, "hospital")
+
+
 @pytest.mark.parametrize(
     "wrong",
-    [{"service_type": "hospital"}, {"price": -1}, {"duration_minutes": 0}, {"capacity": 0}],
+    [{"service_type": "unknown"}, {"price": -1}, {"duration_minutes": 0}, {"capacity": 0}],
 )
 def test_service_rejects_wrong_values(db, place, wrong):
     with pytest.raises(IntegrityError):
