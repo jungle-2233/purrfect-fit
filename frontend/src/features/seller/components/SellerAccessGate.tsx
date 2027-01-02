@@ -91,7 +91,7 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
             판매자센터는 로그인 후 이용할 수 있어요
           </h1>
           <p className="text-sm leading-6 text-(--sub)">
-            로그인하면 스토어를 관리하거나 미용실·호텔을 등록할 수 있어요.
+            로그인하면 병원·미용실·호텔·쇼핑몰을 등록하고 관리할 수 있어요.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <Link
@@ -116,9 +116,9 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
     return (
       <AccessShell>
         <PlaceRegisterCard
-          onCreated={(created) => {
-            setPlace(created);
-            setState("authorized");
+          onCreated={() => {
+            setState("loading");
+            setRetryKey((prev) => prev + 1);
           }}
         />
       </AccessShell>

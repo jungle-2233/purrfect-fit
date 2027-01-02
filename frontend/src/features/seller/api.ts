@@ -16,6 +16,11 @@ export async function fetchSellerAccess(): Promise<{ state: SellerAccessState; s
   }
 }
 
+/** 상품을 파는 쇼핑몰로 입점한다. */
+export function openShop(name: string): Promise<void> {
+  return apiRequest("/api/seller/store", { method: "POST", body: { name } });
+}
+
 export async function fetchSellerDashboard(): Promise<SellerDashboardData> {
   try {
     return await apiRequest<SellerDashboardData>("/api/seller/dashboard", {
