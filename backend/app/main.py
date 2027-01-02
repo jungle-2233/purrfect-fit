@@ -45,6 +45,7 @@ from app.size_verdicts.router import router as size_verdicts_router
 from app.snack_verdicts.router import router as snack_verdicts_router
 from app.users.router import router as users_router
 from app.visit_records.router import router as visit_records_router
+from app.walks.admin_router import router as walk_reports_router
 from app.walks.cleanup import clean as clean_walks
 from app.walks.live import router as walk_live_router
 from app.walks.router import router as walks_router
@@ -97,6 +98,7 @@ app.include_router(place_favorites_router, prefix="/api")
 app.include_router(place_reviews_router, prefix="/api")
 app.include_router(penpals_router, prefix="/api")
 app.include_router(penpal_reports_router, prefix="/api")
+app.include_router(walk_reports_router, prefix="/api")
 app.include_router(places_router, prefix="/api")
 app.include_router(hospitals_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
