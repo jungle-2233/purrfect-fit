@@ -50,6 +50,7 @@ def _search(
             "placeId": str(row.place.place_id),
             "placeName": row.place.name,
             "distanceMeters": row.place.distance_meters,
+            "trialAvailable": row.place.trial_available,
             "serviceId": str(row.service_id) if row.service_id else None,
             "serviceName": row.service_name,
             "quote": row.quote.model_dump(mode="json", by_alias=True) if row.quote else None,
