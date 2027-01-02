@@ -6,7 +6,6 @@ import { PawIcon } from "@/components/icons";
 import { breedName } from "@/entities/pet/breeds";
 import type { DogProfile } from "@/entities/pet/types";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
-import { productImage } from "@/entities/product/api";
 import { useHomeRecommendations } from "../hooks/useHomeRecommendations";
 import { HomeProductCard } from "./HomeProductCard";
 
@@ -226,7 +225,7 @@ function HomeRecommendationCards({ dog }: { dog: DogProfile }) {
           key={item.productId}
           product={{
             ...item,
-            imageUrl: productImage(item),
+            imageUrl: item.imageUrl,
             imageFit: "contain",
             price: `${item.price.toLocaleString("ko-KR")}원`,
           }}

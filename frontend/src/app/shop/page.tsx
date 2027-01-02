@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { ShopHeader } from "@/components/ShopHeader";
 import { HomeShowcase } from "@/features/catalog/components/HomeShowcase";
 import { MissYou } from "@/features/pet-agent/miss-you/MissYou";
+
+export const metadata: Metadata = { title: "쇼핑 | 이렇개딱맞냥" };
 
 export default function ShopPage() {
   return (

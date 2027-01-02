@@ -74,7 +74,7 @@ export class Motion {
     this.panting = false; this.breathing = 0; this.holding = false;          // 헥헥거릴지, 그 정도, 입에 물건을 물었는지
     this.bow = 0; this.wantBow = false;                                      // 물건을 물려고 고개를 숙인 정도
     this.dive = 0;                                                           // 음식을 먹으려고 고개를 숙인 정도(0~1). meal.js가 매 장면 정한다
-    this.run = 0; this.wantRun = false; this.pace = 0; this.dash = 0; this.steer = 0; this.glide = this.glided = 1; this.sweep = this.push = 0; this.roams = false;                       // 달리는 정도, 나아가는 빠르기(m/s), 힘껏 달리는 정도, 도는 빠르기(라디안/초), 발을 내딛는 만큼 몸이 나아가는 정도, 들판에 나갔는지
+    this.run = 0; this.wantRun = false; this.pace = 0; this.dash = 0; this.steer = 0; this.glide = this.glided = 1; this.sweep = this.push = 0; this.roams = this.isGroundStill = false;                       // 달리는 정도, 나아가는 빠르기(m/s), 힘껏 달리는 정도, 도는 빠르기(라디안/초), 발을 내딛는 만큼 몸이 나아가는 정도, 들판에 나갔는지
     this.at = { x: 0, z: 0, yaw: 0 }; this.away = new THREE.Matrix4();       // 받침 가운데에서 옮겨 간 자리와 보는 방향
     this.own = new Float32Array(this.now.length); this.lids = 0; this.lift = 0; this.reachZ = 0;
     this.wagI = 0; this.wagT = 0; this.wagNow = [...WAGS[0]];

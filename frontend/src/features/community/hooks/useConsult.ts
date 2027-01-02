@@ -5,49 +5,51 @@ import { CONSULT_PATH } from "../text";
 import type { Consult, ConsultQuestion, ConsultTopic } from "../types";
 import { useSubmit } from "./useSubmit";
 
-/** 수의사에게 보내기 전까지의 상담 하나. lines는 보호자가 차례로 적은 말이다. */
+/** 보호자가 한 번 물은 말과 그 답. 답을 기다리거나 못 받았으면 null */
+export type Turn = { text: string; reply: Consult | null };
+
+/** 수의사에게 보내기 전까지의 상담 하나. turns는 묻고 답한 차례대로다. */
 export function useConsult(petId: string | undefined, onSent: (consults: Consult[], consultId: string, isShown: boolean) => void) {
   const [picked, setPicked] = useState<ConsultTopic | null>(null);
   const [asked, setAsked] = useState<ConsultQuestion | null>(null);
-  const [lines, setLines] = useState<string[]>([]);
-  const [reply, setReply] = useState<Consult | null>(null);
+  const [turns, setTurns] = useState<Turn[]>([]);
   const asking = useSubmit();
   const sending = useSubmit();
   const latest = useRef(0);
-  const topic = reply?.topic ?? asked?.topic ?? picked;
+  const reply = turns.at(-1)?.reply ?? null;
+  const topic = picked ?? reply?.topic ?? asked?.topic ?? null;
 
   /** 비우고 새 질문을 기다린다. 주제를 고르면 다음 질문을 그 주제로 묻는다. */
   function reset(topicToAsk: ConsultTopic | null = null) {
     latest.current += 1; // 그만둔 질문의 답이 늦게 와도 쓰지 않는다
     setPicked(topicToAsk);
     setAsked(null);
-    setLines([]);
-    setReply(null);
+    setTurns([]);
   }
 
-  /** 답을 못 받아 다시 물을 때만 앞의 consultId를 그대로 쓴다. */
-  async function ask(nextTopic: ConsultTopic | null, nextLines: string[], consultId: string = crypto.randomUUID()) {
+  /** 서버는 마지막 상담만 남기므로 앞에 한 말까지 이어서 보낸다. 답을 못 받아 다시 물을 때만 앞의 consultId를 그대로 쓴다. */
+  async function ask(nextTopic: ConsultTopic | null, text: string, before: Turn[], consultId: string = crypto.randomUUID()) {
     if (!petId) return;
     reset();
     const request = latest.current;
-    const question = { consultId, petId, topic: nextTopic, question: nextLines.join("\n") };
+    const question = { consultId, petId, topic: nextTopic, question: [...before.map((turn) => turn.text), text].join("\n") };
     setAsked(question);
-    setLines(nextLines);
+    setTurns([...before, { text, reply: null }]);
     await asking.submit(async () => {
       const answer = await askAi(question);
-      if (request === latest.current) setReply(answer);
+      if (request === latest.current) setTurns([...before, { text, reply: answer }]);
     }, "답을 받지 못했어요.");
   }
 
   return {
-    topic, lines, reply, reset,
+    topic, turns, reply, reset, pick: setPicked,
     isAsking: asking.isSaving, askError: asking.error,
     isSending: sending.isSaving, sendError: sending.error,
-    /** 앞에 적은 말과 상관없이 새로 묻는다. */
-    start: (question: string, next = topicOf(question)) => ask(next, [question]),
-    /** 앞에 적은 말에 증상을 더해 묻는다. */
-    tell: (text: string) => ask(topicOf(text) ?? topic, [...lines, text]),
-    retry: () => ask(topic, lines, asked?.consultId),
+    /** 앞에 적은 말과 상관없이 새로 묻는다. 고른 주제와 다른 것을 물으면 물은 말을 따른다. */
+    start: (text: string, chosen: ConsultTopic | null) => ask(topicOf(text) ?? chosen, text, []),
+    /** 이어서 묻는다. 앞의 주제를 넘기면 다른 것을 물어도 그 안내가 섞여서, 이어진 말인지는 서버가 고른다. */
+    tell: (text: string) => ask(topicOf(text) ?? picked, text, turns),
+    retry: () => ask(asked?.topic ?? null, turns.at(-1)?.text ?? "", turns.slice(0, -1), asked?.consultId),
     send: (toEveryone: boolean) =>
       sending.submit(async () => {
         if (!asked || !reply) return;

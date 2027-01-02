@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { ApiError } from "@/lib/apiClient";
 import { nextPanel, regularSelections, restoredPanel } from "../recommendationPanel";
-import { fetchChatSession, prepareStock, sendShoppingTurn } from "../shoppingApi";
+import { fetchChatSession, prepareStock, sendShoppingTurn, type PlaceSearchLocation } from "../shoppingApi";
 import type { SoldOutCartOption } from "../cartStock";
 import type { ReplacementConfirmation, RowPick, ShoppingTurnResponse, TableSelection, WornPreview } from "../types";
 import {
@@ -142,7 +142,7 @@ async function refreshPanel(checkingReplacement = false) {
 
 type ApplyApproval = (answer: ShoppingTurnResponse, signal: AbortSignal) => Promise<void>;
 
-async function send(text: string, selection?: TableSelection, apply?: ApplyApproval, preview?: WornPreview, confirmation?: ReplacementConfirmation) {
+async function send(text: string, selection?: TableSelection, apply?: ApplyApproval, preview?: WornPreview, confirmation?: ReplacementConfirmation, location?: PlaceSearchLocation) {
   const { owner, petId, turn, sessionId, isRestoring } = getTalk();
   if (!text || !owner || isRestoring || turn?.status === "sending") return;
   if (!petId) {
@@ -157,7 +157,7 @@ async function send(text: string, selection?: TableSelection, apply?: ApplyAppro
     if (signal.aborted) return;
     const selections = sessionId ? regularSelections(getTalk().panel) ?? readSelections(owner, sessionId) : undefined;
     const answer = await sendShoppingTurn(petId, text, signal, sessionId, selection,
-      confirmation ? undefined : (kind) => showTurnProgress(signal, kind), preview, selections, confirmation);
+      confirmation ? undefined : (kind) => showTurnProgress(signal, kind), preview, selections, confirmation, location);
     if (signal.aborted) return;
     if (answer.petId !== petId) throw new Error("반려견이 달라요.");
     // 서버가 검증한 선택을 저장했으므로 미전송 선택을 지운다. 새로고침 시 서버에서 복원한다.
@@ -261,7 +261,8 @@ export function useShoppingTurn(petId: string | null, owner: string | null, setD
     activeConditions: conversation.activeConditions,
     clear,
     stop() { stopTurn(); resumeSelectionSave(); },
-    send: (text: string, preview?: WornPreview) => send(text, undefined, apply, preview),
+    send: (text: string, preview?: WornPreview, location?: PlaceSearchLocation) =>
+      send(text, undefined, apply, preview, undefined, location),
     approve(confirmation: ReplacementConfirmation) {
       if (getTalk().panel?.replacement?.offerRevision === confirmation.offerRevision) {
         return send("교체 승인", undefined, apply, undefined, confirmation);

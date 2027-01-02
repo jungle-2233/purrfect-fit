@@ -5,6 +5,7 @@ import { clamp, step } from "./acts.js";
 import { makeBed, makeLeash, makeSign, makeStethoscope, makeSuitcase, makeTree } from "./service-props.js";
 
 const IN = 0.5, OUT = 0.22; // 소품이 나타나고 사라지는 시간(초)
+const STEPS = 0.75; // 제자리에서 걸을 때 발을 내딛는 정도. 땅이 그대로라 보폭이 크면 발이 미끄러져 보인다
 const LIE = 0.7; // 엎드리는 시간
 const HUSHED = new Set(["vet", "hotel"]); // 입을 다물고 있는 장면
 const FLOOR = { walk: "#cfe0b4", vet: "#d5e8e4", hotel: "#eedbc9" };
@@ -34,6 +35,7 @@ export function createServices({ scene, getDog, floor }) {
     for (const one of shown) one.left ??= 0;
     floor.tint(FLOOR[name] ?? null);
     const dog = getDog(), { motion } = dog;
+    motion.eases = true; // 하던 몸짓을 뚝 끊지 않고 서서히 푼다
     motion.acting = null;
     if (motion.action === "walk") motion.action = null;
     (SCENES[name] ?? []).forEach(([make, right = 0, back = 0, size = 1], i) => {
@@ -52,7 +54,8 @@ export function createServices({ scene, getDog, floor }) {
     /** motion.js가 자세를 만들 때 */
     pose(P, dt) {
       const { motion } = getDog();
-      if (now === "walk") { motion.action = "walk"; motion.left = 1; }
+      if (now === "walk") { motion.action = "walk"; motion.left = 1; motion.glide = STEPS; motion.isGroundStill = true; }
+      else if (motion.walk === 0) motion.isGroundStill = false;
       lie = clamp(lie + (now === "hotel" ? dt : -dt) / LIE);
       if (HUSHED.has(now)) motion.holding = true;
       if (lie > 0) doze(P, motion, step(0, 1, lie));

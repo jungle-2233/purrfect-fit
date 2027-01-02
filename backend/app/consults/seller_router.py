@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, Query
 
 from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
 from app.consults import seller_service as service
-from app.consults.schemas import AnswerCreate, VetConsultRead
+from app.consults import vets
+from app.consults.schemas import AnswerCreate, HospitalCreate, VetConsultRead
 from app.core.db import DbSession
 
 router = APIRouter(
@@ -24,6 +25,12 @@ def list_consults(
     """open은 지금 맡을 수 있는 상담, mine은 우리 병원이 맡았거나 답한 상담이다."""
     read = service.list_open if view == "open" else service.list_mine
     return read(db, user.user_id, limit, offset)
+
+
+@router.post("/hospital", status_code=204)
+def open_hospital(data: HospitalCreate, db: DbSession, user: CurrentUserStrict) -> None:
+    """병원으로 입점한다. 판매자가 아니던 계정만 할 수 있다."""
+    vets.open_hospital(db, user.user_id, data)
 
 
 @router.post("/{consult_id}/claim")

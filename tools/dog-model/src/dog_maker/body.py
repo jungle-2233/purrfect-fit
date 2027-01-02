@@ -137,6 +137,10 @@ def _eyes(B, rings=24, around=48):
     p, i = np.concatenate(points), np.concatenate(faces)
     m = np.where(p[:, :1] < 0, V(-1, 1, 1), V(1, 1, 1))
     n = nrm(p - B.EYE * m)
+    # 눈에 비친 빛이 작고 눈꺼풀 바로 밑에 맺히게, 겉면을 실제보다 볼록하고 조금 아래를 보는 것으로 칠한다.
+    # 공 모양 그대로면 가운데에 크게 번들거려 단추 눈으로 보인다
+    gaze = B.GAZE * m
+    shine = nrm(n + 0.30 * (n - (n * gaze).sum(1, keepdims=True) * gaze) - V(0, 0, 0.10))
     # 눈동자 색: 가운데(동공)부터의 각도로 정한다
     angle = np.degrees(
         np.arccos(
@@ -150,7 +154,7 @@ def _eyes(B, rings=24, around=48):
         (V(0.001, 0.001, 0.001), step(33, 29, angle)),
     ):
         c = c + (color - c) * t[:, None]
-    return _part(p, i, n, c)
+    return _part(p, i, shine, c)
 
 
 def _lids(B, around=72):
@@ -174,12 +178,17 @@ def _lids(B, around=72):
         tx, ty = -a * np.sin(t) + s * B.APEX * B.EYE_R * np.sin(2 * t), b * np.cos(t)
         away = nrm(ty[:, None] * side - tx[:, None] * up)
         edges.append([q - out * 0.0005, q + out * 0.0004])
+        # 눈꼬리와 눈앞머리: 검은 테가 양쪽 끝에서 뾰족하게 길어진다. 눈앞머리는 더 길고 아래로 처진다
+        inner = s * np.cos(t) > 0
+        tip = np.abs(np.cos(t)) ** 9 * B.EYE_R * np.where(inner, 0.46, 0.36)
+        tip = tip * (0.35 if B.VEIL else 1)
+        corner = (np.sign(np.cos(t)) * tip)[:, None] * side - (tip * inner * 0.35)[:, None] * up
         for wide, high in (
             (0.0004, 0.0003),
             (0.0008 + 0.8 * B.EYE_RIM, 0.0003),
             (0.0013 + B.EYE_RIM, -0.0005),
         ):
-            lifted.append(q + away * wide + out * 0.0012)
+            lifted.append(q + away * wide + corner * min(wide / 0.0008, 1) + out * 0.0012)
             highs.append(np.full(around, high))
     p, high = np.concatenate(lifted), np.concatenate(highs)
     for _ in range(6):  # 두 눈의 세 줄을 한꺼번에 살 위로 옮긴다
@@ -198,6 +207,9 @@ def _lids(B, around=72):
     c = np.repeat([B.EYE * V(-1, 1, 1), B.EYE], len(p) // 2, 0)
     if ((n * (p - c)).sum(1) < 0).mean() > 0.5:
         i, n = i[:, ::-1], -n
+    # 젖은 살이지만 얇아서, 굽은 대로 빛을 받으면 눈을 두른 회색 고리로 보인다
+    gaze = np.repeat([B.GAZE * V(-1, 1, 1), B.GAZE], len(p) // 2, 0)
+    n = nrm(0.15 * n + gaze)
     return {"EyeRim": _part(p, i, n, DARK)}
 
 

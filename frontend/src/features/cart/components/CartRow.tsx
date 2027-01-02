@@ -1,7 +1,7 @@
 import { ColorSizePicker } from "@/components/ColorSizePicker";
 import { hasSaleColors } from "@/entities/product/wornOption";
-import Image from "next/image";
 import Link from "next/link";
+import { AssetImage } from "@/components/AssetImage";
 import { useCartDialog } from "@/components/CartDialog";
 import { TrashIcon } from "@/components/icons";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
@@ -32,8 +32,8 @@ export function CartRow({ product, line, lines, amount, dispatch, onRemove }: Ro
                 event.preventDefault();
                 navigateFromCart(href);
               }} aria-label={product.name} className="relative aspect-square overflow-hidden rounded-[18px] bg-white sm:row-span-2">
-        <Image unoptimized fill sizes="124px" src={product.imageUrl} alt=""
-          className={product.imageFit === "contain" ? "object-contain" : "object-cover"} />
+        <AssetImage src={product.imageUrl} alt=""
+          className={`absolute inset-0 size-full ${product.imageFit === "contain" ? "object-contain" : "object-cover"}`} />
       </Link>
       <div className="min-w-0 pt-1">
         <Link href={href} onNavigate={event => {

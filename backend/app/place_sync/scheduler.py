@@ -1,4 +1,4 @@
-"""행안부 인허가 수집·비교 전용 작업. 웹 서버와 별도 프로세스로 실행한다."""
+"""행안부 인허가 수집·비교와 선택적 신규 업체 등록. 웹 서버와 별도로 실행한다."""
 
 import argparse
 import hashlib
@@ -11,10 +11,12 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.db import engine, import_models
+from app.place_sync import policy
 from app.place_sync.collect import Keys, collect
 from app.place_sync.match import compare
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.place_sync.normalize import KST
+from app.place_sync.register import register_new
 from app.places.models import Place
 
 JOB = "mois-daily"
@@ -80,6 +82,8 @@ def latest_snapshot(db: Session) -> PlaceSyncLog | None:
 
 
 def cleanup(db: Session, root: Path, now: datetime) -> None:
+    policy.expire_backups(db, now)
+    db.commit()
     # 실패가 오래 이어져도 다음 비교에 필요한 마지막 정상 수집본은 남긴다.
     latest = latest_snapshot(db)
     if latest and not (root / str(latest.id) / "licenses.json").is_file():
@@ -113,14 +117,16 @@ def cleanup(db: Session, root: Path, now: datetime) -> None:
     db.commit()
 
 
-def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
+def run(db: Session, root: Path, now: datetime, *, daily: bool, register: bool = False) -> str:
     # 전용 잠금을 획득한 뒤에만 호출한다. 강제 종료로 남은 실행을 정리한다.
-    db.execute(
+    interrupted = db.execute(
         update(PlaceSyncLog)
         .where(*job_filters(), PlaceSyncLog.status == "running")
         .values(status="failed", finished_at=now, error_summary="실행 중단")
     )
     day = now.astimezone(KST).date().isoformat()
+    if interrupted.rowcount:
+        policy.notify("이전 수집 실행 중단")
     if daily and db.scalar(
         select(PlaceSyncLog.id).where(
             *job_filters(), PlaceSyncLog.input_manifest["scheduledDay"].astext == day
@@ -155,11 +161,21 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
         path = folder / "licenses.json"
         counts = collect(path, Keys())
         current, digest = load_snapshot(path)
+        if current["counts"] != counts:
+            raise ValueError("수집 건수 불일치")
         stage = "업체 조회"
         places, blocked = read_places(db)
         db.commit()
         stage = "비교"
         result = compare(places, current, prior, blocked=blocked)
+        registration_stop = None
+        if register and prior is not None:
+            stage = "신규 업체 등록"
+            created, registration_stop = register_new(db, run_id, current, result)
+            if created:
+                # 반영 후 guard에서 재계산해도 같은 결과가 나오도록 최종 상태를 기록한다.
+                places, blocked = read_places(db)
+                result = compare(places, current, prior, blocked=blocked)
         result["baseline"] = prior is None
         stage = "보고서 저장"
         report = folder / "report.json"
@@ -172,10 +188,18 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
             **{k: result[k] for k in ("deltaCounts", "placeCounts", "licenseCounts")},
         }
         review = any(result["placeCounts"].get(k) for k in ("change_candidate", "review"))
-        changed = any(k not in ("unchanged", "baseline") for k in result["deltaCounts"])
-        log.status = "pending_review" if review or changed else "success"
+        # 누락은 아래 stop_reason에서 인허가별 제외 여부까지 확인한다.
+        changed = any(
+            k not in ("unchanged", "baseline") and k not in policy.MISSING_DELTAS
+            for k in result["deltaCounts"]
+        )
+        reason = registration_stop or policy.stop_reason(result)
+        log.error_summary = reason
+        log.status = "pending_review" if reason or review or changed else "success"
         log.finished_at = datetime.now(UTC)
         db.commit()
+        if reason:
+            policy.notify(reason)
         return log.status
     except Exception as exc:  # noqa: BLE001
         # 예외 본문에는 요청 URL이나 인증키가 포함될 수 있다.
@@ -190,10 +214,11 @@ def run(db: Session, root: Path, now: datetime, *, daily: bool) -> str:
             )
         )
         db.commit()
+        policy.notify(f"{stage} 실패")
         return "failed"
 
 
-def execute(root: Path, *, daily: bool) -> str:
+def execute(root: Path, *, daily: bool, register: bool = False) -> str:
     # 수집 중에는 트랜잭션을 열지 않고 같은 PostgreSQL 세션에서 잠금만 유지한다.
     with engine.connect() as conn:
         try:
@@ -201,7 +226,7 @@ def execute(root: Path, *, daily: bool) -> str:
                 return "busy"
             conn.commit()
             with Session(conn, expire_on_commit=False) as db:
-                status = run(db, root, datetime.now(UTC), daily=daily)
+                status = run(db, root, datetime.now(UTC), daily=daily, register=register)
                 if status != "already_run":
                     try:
                         cleanup(db, root, datetime.now(UTC))
@@ -227,10 +252,13 @@ def main():
     mode.add_argument("--once", action="store_true", help="수동 실행 또는 재시도")
     mode.add_argument("--daily", action="store_true", help="매일 KST 지정 시각 실행")
     parser.add_argument("--hour", type=int, choices=range(24), default=3)
+    parser.add_argument(
+        "--register-new", action="store_true", help="신규 업체 자동 공개 및 보류 재검사"
+    )
     args = parser.parse_args()
     import_models()
     if args.once:
-        status = execute(args.root, daily=False)
+        status = execute(args.root, daily=False, register=args.register_new)
         print(status)
         raise SystemExit(1 if status in ("busy", "failed") else 0)
 
@@ -238,9 +266,10 @@ def main():
         now = datetime.now(KST)
         if now.hour >= args.hour:
             try:
-                status = execute(args.root, daily=True)
+                status = execute(args.root, daily=True, register=args.register_new)
             except Exception as exc:  # noqa: BLE001
                 print(f"DB 연결 또는 이력 저장 실패 ({type(exc).__name__})", flush=True)
+                policy.notify("수집 DB 연결 또는 이력 저장 실패")
                 time.sleep(60)
                 continue
             print(status, flush=True)

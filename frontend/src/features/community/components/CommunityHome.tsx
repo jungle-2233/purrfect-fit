@@ -20,7 +20,7 @@ import { AskBar } from "./AskBar";
 import { HurryCard } from "./ConsultAside";
 import { ConsultIntro } from "./ConsultIntro";
 import { ConsultStrip } from "./ConsultStrip";
-import { ConsultTalk, SentTalk } from "./ConsultTalk";
+import { ConsultTalk, LATEST_ID, SentTalk } from "./ConsultTalk";
 import { ExampleDogStage } from "./ExampleDogStage";
 import { Feed, FEED_ID } from "./Feed";
 import { FindIntro } from "./FindIntro";
@@ -41,6 +41,8 @@ const ASK_ID = "consult-ask";
 const URGENT_ID = "find-urgent";
 /** 홈은 강아지 양옆에 사진을 펼치고, 찾을 때는 양옆에 글이 들어간다. 상담은 홈과 같은 자리를 쓴다. */
 const WIDE_GRID = "xl:-mx-24 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_372px_minmax(0,1fr)] xl:gap-3 min-[1400px]:gap-6";
+/** 질문하기 전 넓은 화면: 오른쪽 칸이 맨 아래 줄까지 걸쳐서, 병원 지도를 펼쳐도 입력칸이 밀리지 않는다. 늘어난 높이는 1fr인 마지막 줄이 받는다. */
+const START_GRID = "xl:-mx-24 xl:grid xl:grid-cols-[minmax(0,1fr)_372px_minmax(0,1fr)] xl:grid-rows-[auto_auto_auto_auto_1fr]";
 const SIDE_GRID = "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-6";
 
 /** 비슷한 친구를 먼저 고르고, 모자라면 가장 새 글로 채운다. */
@@ -77,11 +79,13 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   const following = useSubmit();
   const active = consults.items && activeConsult(consults.items);
   const opened = consults.items?.find((item) => item.consultId === consultId);
-  const lines = isNew ? consult.lines : [];
+  const lines = isNew ? consult.turns.map(({ text }) => text) : [];
+  const isStarting = isNew && lines.length === 0;
   const isTalking = lines.length > 0 || opened !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
   const example = consultTopics.find(({ topic }) => topic === consult.topic)?.example;
-  const titleRef = useFocusOnChange(`${finds.join()} ${consultId} ${lines.length} ${lines.at(-1)} ${opened?.status}`, isTalking ? ASK_ID : isUrgentFind ? URGENT_ID : null);
+  // 답이 길면 물은 말이 화면 아래에 남아서, 답이 온 뒤에도 한 번 더 내려간다
+  const titleRef = useFocusOnChange(`${finds.join()} ${consultId} ${lines.length} ${lines.at(-1)} ${consult.reply?.consultId} ${opened?.status}`, lines.length > 1 ? LATEST_ID : isTalking ? ASK_ID : isUrgentFind ? URGENT_ID : null);
 
   const name = dog?.name ?? "우리 아이";
   // 아직 모르거나 불러오지 못했으면 소식이 있다고도 없다고도 말하지 않는다
@@ -102,12 +106,13 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   function openConsult(text?: string, topic?: ConsultTopic | null) {
     consult.reset(topic);
     if (!isNew) router[isConsulting ? "replace" : "push"](CONSULT_PATH, { scroll: false });
-    if (text && dog) void consult.start(text, topic ?? undefined);
+    if (text && dog) void consult.start(text, topic ?? null);
   }
 
-  /** 주제만 고른다. 질문은 보호자가 입력칸에 쓴다. */
+  /** 주제만 고른다. 질문은 보호자가 입력칸에 쓴다. 상담 중이면 앞의 말을 그대로 둔다. */
   function pickTopic(topic: ConsultTopic) {
-    openConsult(undefined, topic);
+    if (lines.length > 0) consult.pick(topic);
+    else openConsult(undefined, topic);
     inputRef.current?.focus();
   }
 
@@ -137,23 +142,23 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
 
   return (
     // 상담 중에 피드를 숨겨도 스크롤 막대가 남게 해서 강아지가 옆으로 밀리지 않는다
-    <div className={`flex flex-col gap-5 lg:gap-6 ${isConsulting ? "min-h-dvh" : ""}`}>
+    <div className={`flex flex-col gap-5 lg:gap-6 ${isConsulting ? "min-h-dvh" : ""} ${isStarting ? `${START_GRID} ${active ? "" : "xl:-mt-6"}` : ""}`}>
       {isUrgentFind && <div id={URGENT_ID} className="mx-auto flex w-full max-w-[760px] scroll-mt-4 flex-col gap-5"><UrgentNotice key={finds.join()} hospitals={hospitals} /></div>}
-      {!isFinding && active && <ConsultStrip consult={active} />}
-      <div className={`grid grid-cols-[minmax(0,1fr)] gap-5 ${isFinding ? SIDE_GRID : WIDE_GRID}`}>
+      {!isFinding && active && <div className="flex xl:col-span-full xl:row-start-1"><ConsultStrip consult={active} /></div>}
+      <div className={`grid grid-cols-[minmax(0,1fr)] gap-5 ${isFinding ? SIDE_GRID : isStarting ? "md:grid-cols-2 xl:contents" : WIDE_GRID}`}>
         {isHome ? (
           <section aria-label="친구 사진" className="flex items-start justify-center gap-3 empty:hidden md:justify-end xl:empty:block min-[1400px]:gap-6">{friendCard(0)}{friendCard(1)}</section>
         ) : (
-          <section aria-label={isConsulting ? "상담하기" : "찾은 결과"} className={`flex min-w-0 flex-col items-start gap-3.5 ${isFinding ? "lg:pt-12" : "xl:pl-24"}`}>
+          <section aria-label={isConsulting ? "상담하기" : "찾은 결과"} className={`flex min-w-0 flex-col items-start gap-3.5 ${isFinding ? "lg:pt-12" : `xl:pl-24 ${isStarting ? "xl:col-start-1 xl:row-start-2" : ""}`}`}>
             {isConsulting ? (
-              <><BackButton onClick={goHome} />{facts && <p className="text-[14px] break-keep text-foreground-muted">{facts}</p>}</>
+              <><BackButton label="친구들 소식으로" onClick={goHome} />{facts && <p className="text-[14px] break-keep text-foreground-muted">{facts}</p>}</>
             ) : (
               <FindIntro finds={finds} count={feed.items?.length ?? null} hasMore={feed.hasMore} isFailed={feed.isFailed} titleRef={titleRef} onBack={goHome}
                 onDrop={(dropped) => router.replace(findPath(finds.filter((item) => item !== dropped)), { scroll: false })} />
             )}
           </section>
         )}
-        <div className={`flex min-w-0 flex-col items-center ${isFinding ? "lg:pt-[30px]" : "max-xl:order-first md:max-xl:col-span-2"}`}>
+        <div className={`flex min-w-0 flex-col items-center ${isFinding ? "lg:pt-[30px]" : "max-xl:order-first md:max-xl:col-span-2"} ${isStarting ? "xl:col-start-2 xl:row-start-2" : ""}`}>
           {!isFinding && (
             <TodayBubble dogName={name} title={news.title} detail={news.detail} titleRef={isTalking ? undefined : titleRef}
               consultTitle={isConsulting ? bubbleTitle : undefined}>
@@ -171,10 +176,11 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
           </section>
         )}
         {isFinding && <div className="min-w-0 lg:pt-12"><FoundProducts posts={feed.items ?? []} onLeave={feed.leave} /></div>}
-        {isConsulting && !isTalking && <div className="flex min-w-0 flex-col gap-3.5 xl:ml-auto xl:w-[300px]"><HurryCard key={consultId} hospitals={hospitals} /></div>}
+        {isConsulting && !isTalking && <div className={`flex min-w-0 flex-col gap-3.5 xl:ml-auto xl:w-[300px] ${isStarting ? "xl:col-start-3 xl:row-start-2 xl:row-end-6" : ""}`}><HurryCard key={consultId} hospitals={hospitals} /></div>}
       </div>
       {isConsulting && (
-        <div id={ASK_ID} className="scroll-mt-4">
+        <div id={ASK_ID} className={`scroll-mt-4 ${isTalking ? "sticky top-0 z-30 bg-personalized pb-2" : ""} ${isStarting ? "xl:col-span-full xl:row-start-3 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
+          {isTalking && <div className="mx-auto w-full max-w-[760px]"><BackButton label="상담 처음으로" onClick={() => openConsult()} /></div>}
           <AskBar key="consult" inputRef={inputRef} label={opened?.status === "answered" ? "추가 질문하기" : "증상 말하기"} onSend={tell} placeholder={placeholder}
             note={following.error ?? "진단이나 처방이 아닌 상담이에요. 답변까지 시간이 걸릴 수 있어요. 응급이면 24시간 동물병원에 연락하세요."}
             maxLength={Math.max(0, QUESTION_MAX - (lines.length > 0 ? lines.join("\n").length + 1 : 0))} isDisabled={(!dog && !opened) || consult.isAsking || consult.isSending || following.isSaving} />
@@ -198,8 +204,10 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
       )}
       {isConsulting && (
         <>
-          <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
-            isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
+          <div className={`flex flex-col ${isStarting ? "xl:col-span-full xl:row-start-4 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
+            <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
+              isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
+          </div>
           {lines.length > 0 ? <ConsultTalk consult={consult} sent={consults.items ?? []} newsRef={titleRef} hospitals={hospitals} />
             : opened ? <SentTalk consult={opened} newsRef={titleRef} onAskEveryone={async () => consults.setItems(await askEveryVet(opened.consultId))} hospitals={hospitals} />
             : !isNew && !needsLogin && <MissingConsult isLoading={!consults.items && !consults.isFailed} isFailed={consults.isFailed} />}
@@ -215,11 +223,11 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
   );
 }
 
-function BackButton({ onClick }: { onClick: () => void }) {
+function BackButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className="flex min-h-11 cursor-pointer items-center gap-1.5 text-[14px] font-bold text-brand hover:underline">
       <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 6l-6 6 6 6" /></svg>
-      친구들 소식으로
+      {label}
     </button>
   );
 }

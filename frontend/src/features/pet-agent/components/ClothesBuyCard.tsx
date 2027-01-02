@@ -51,7 +51,7 @@ export function ClothesBuyCard({ item, option, needsColor }: { item: PurchasePro
         <>
           {option && (
             <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 text-[14px] break-keep">
+              <p className="min-w-0 text-[14px] break-keep wrap-anywhere">
                 <b>{option.name}{isSized && " 사이즈"}</b>
                 <span className="block text-[13px] text-foreground-muted">재고 {option.stock}개{option.extraPrice > 0 && ` · 추가금 ${won(option.extraPrice)}`}</span>
               </p>

@@ -24,6 +24,17 @@ export type QuoteService = {
   weightPricing: { price: number }[] | null;
 };
 
+export function quotePath(placeId: string, preferHotel = false) {
+  return `/nearby/${placeId}/quote${preferHotel ? "?service=hotel" : ""}`;
+}
+
+export function initialQuoteService(
+  services: Pick<QuoteService, "serviceId" | "serviceType">[], preferHotel: boolean,
+) {
+  return (preferHotel ? services.find(service => service.serviceType === "hotel") : undefined)
+    ?.serviceId ?? services[0]?.serviceId;
+}
+
 export type QuotePlace = {
   placeId: string;
   name: string;

@@ -11,6 +11,8 @@ import { getTalk } from "../talkStore";
 import { recheckReplacement } from "../recheckReplacement";
 import { useProducts } from "@/entities/product/useProducts";
 import { wearProduct } from "@/entities/product/wornProduct";
+import { locateBrowser } from "@/lib/browserLocation";
+import type { PlaceSearchLocation } from "../shoppingApi";
 import { fetchRecommendations } from "../api";
 import { PetStage, type DogState } from "./PetStage";
 import { toDogSize } from "../dogSize";
@@ -26,6 +28,7 @@ import { PageProfile } from "../pageProfile";
 import { useFeeding } from "../play/useFeeding";
 import { tryOnIds } from "../try-on/readyOutfits";
 import { useCardAction } from "../try-on/useCardAction";
+import { useQuiet } from "../service-show/useQuiet";
 import { useServiceShow } from "../service-show/useServiceShow";
 import { useTryOn } from "../try-on/useTryOn";
 import { TryOnBar } from "../try-on/TryOnBar";
@@ -98,6 +101,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const pet = profile.status === "ready" ? profile.dog : null;
   const petName = pet?.name ?? null;
   const [text, setText] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const cart = useCart();
   const chat = useShoppingTurn(pet?.petId ?? null, owner, setText, cartApproval(owner, cart));
@@ -154,11 +159,11 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const takeOff = () => wearProduct(null);
   const aimAt = useReadyOutfits(profile, tryOnIds(turn ? "results" : "recommend", clothes, chat.panel ?? undefined), wornProductId);
 
-  const [isTouched, setIsTouched] = useState(false); // 화면을 누르거나 글을 쓰면 서비스 보여 주기를 멈춘다
-  const serviceShow = useServiceShow(!turn && !isTouched && !isStill && !text && wornProductId === null && !groom.isOpen && dogState === "shown");
+  const isQuiet = useQuiet(); // 화면을 누르거나 글을 쓰면 서비스 보여 주기를 멈췄다가, 한동안 가만히 두면 다시 한다
+  const serviceShow = useServiceShow(!turn && isQuiet && !isStill && !text && wornProductId === null && !groom.isOpen && dogState === "shown");
 
   const isBusy = turn?.status === "sending" || chat.isRestoring || profile.status === "loading";
-  const send = (message: string) => {
+  const send = (message: string, location?: PlaceSearchLocation) => {
     const trimmed = message.trim();
     if (!trimmed || isBusy) return;
     setText((current) => (current.trim() === trimmed ? "" : current)); // 다시 시도할 때 새로 쓰던 글은 남긴다
@@ -167,7 +172,26 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     setTalkPick(null);
     const preview = wornProductId && !tryOn.isLoading && tryOn.outfit && table?.some(row => row.fittings?.[wornProductId])
       ? { productId: wornProductId, sizeLabel: tryOn.outfit.sizeLabel } : undefined;
-    void chat.send(trimmed, preview);
+    setLocationError(null);
+    void chat.send(trimmed, preview, location);
+  };
+  const sendWithLocation = async () => {
+    if (isBusy || locating || !pet || !owner || !text.trim()) return;
+    const sessionId = getTalk().sessionId;
+    setLocating(true);
+    setLocationError(null);
+    try {
+      const { latitude, longitude } = await locateBrowser();
+      const active = getTalk();
+      if (currentOwner(pet.petId) === owner && active.petId === pet.petId
+        && active.sessionId === sessionId && active.turn?.status !== "sending") {
+        send(text, { latitude, longitude });
+      }
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "현재 위치를 확인하지 못했어요.");
+    } finally {
+      setLocating(false);
+    }
   };
   const askWeight = () => {
     setText(current => current.trim() ? current : "방금 몸무게 재 보니 ");
@@ -192,7 +216,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
     <ShoppingReadOnly value={turn?.status === "sending"}>
     <div
       // 강아지가 칸을 넘어가도 이 안(data-dog-room)에서는 잘리지 않는다. 상품 창에 가 있을 때 화면을 돌리면 남는 옛 그림은 화면을 넓히지 않게 자른다(overflow-x-clip). 헤더 뒤까지 배경색을 채운다. 위쪽 여백은 ShopHeader의 글자 메뉴 헤더 높이와 같다
-      data-dog-room onPointerDownCapture={() => setIsTouched(true)} className="relative -mt-[76px] flex flex-1 flex-col overflow-x-clip bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
+      data-dog-room className="relative -mt-[76px] flex flex-1 flex-col overflow-x-clip bg-(--tint) pt-[76px] transition-colors duration-500 motion-reduce:transition-none"
       // 흰 옷이면 배경이 순백이 되어 그 위의 반투명 흰색 버튼이 사라지므로 밝기를 0.96까지만 올린다
       style={{ "--tint": stageTint(wornHex) ?? "var(--personalized)" } as CSSProperties}
     >
@@ -265,7 +289,16 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
           <CommandBar prompt={petName ? `${petName}에게 말하기` : "펫 에이전트에게 말하기"} inputRef={inputRef}
             placeholder={turn ? undefined : `${petName ? `${petName}에게` : "펫 에이전트에게"} 말하거나 상품을 검색해 보세요`}
             text={text} onChange={setText} onSend={() => send(text)}
-            onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy} />
+            onStop={turn?.status === "sending" ? stop : undefined} isBusy={isBusy || locating} />
+          {pet && owner && (
+            <div className="mt-1 text-center">
+              <button type="button" onClick={sendWithLocation} disabled={isBusy || locating || !text.trim()}
+                className="min-h-11 px-3 text-sm font-medium text-brand disabled:opacity-50">
+                {locating ? "현재 위치 확인 중" : "현재 위치와 함께 보내기"}
+              </button>
+              {locationError && <p role="status" className="text-sm text-foreground-muted">{locationError}</p>}
+            </div>
+          )}
           {!turn && (
             <Link href="/products" className="mx-auto mt-2 flex min-h-11 w-fit items-center px-4 text-[14px] font-medium text-brand underline decoration-brand/35 underline-offset-[5px] hover:decoration-brand sm:text-[15px] lg:-mb-3">
               전체 상품 보기

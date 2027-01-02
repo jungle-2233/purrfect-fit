@@ -1,4 +1,3 @@
-import { productImage } from "@/entities/product/api";
 import type { DogProfile } from "@/entities/pet/types";
 import type { FirstProduct, HomeProduct, ProductCategory } from "./types";
 
@@ -20,7 +19,7 @@ export function toHomeProduct(item: FirstProduct): HomeProduct {
     brand: item.brand,
     category: item.tab,
     price: item.price,
-    imageUrl: productImage(item),
+    imageUrl: item.imageUrl,
     imageFit: FOOD.includes(item.tab) ? "contain" : "cover",
     actionLabel: item.isShoes ? "신겨보기" : ACTION[item.tab],
     check: item.check,

@@ -76,7 +76,7 @@ function Stage({ item, recommendation }: ClothesStageProps) {
         <div className="mt-5 grid grid-cols-[minmax(0,1fr)] items-center gap-8 md:grid-cols-2 lg:mt-0 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)_minmax(0,320px)]">
           {/* 좁은 화면에서는 콩이를 먼저 보여 준다. */}
           <div className="space-y-6 max-md:order-1 md:max-lg:col-span-2">
-            <div className="break-keep">
+            <div className="break-keep wrap-anywhere">
               <h1 className={title[1] ? "text-[15px] text-foreground-muted" : "text-[30px] leading-[1.25] font-extrabold tracking-[-0.03em]"}>{item.name}</h1>
               {title[1] && (
                 <p role={role} className="mt-1.5 text-[36px] leading-[1.2] font-extrabold tracking-[-0.03em] xl:text-[44px]">{title[0]}<br />{title[1]}</p>
@@ -105,7 +105,7 @@ function Stage({ item, recommendation }: ClothesStageProps) {
                 {item.options.map(({ optionId, name, stock }) => (
                   <button key={optionId} type="button" disabled={stock <= 0} aria-pressed={optionId === option?.optionId}
                     title={stock <= 0 ? "품절" : undefined} onClick={() => pick(optionId)}
-                    className="min-h-12 min-w-12 rounded-full bg-surface-muted px-3 text-[15px] font-bold enabled:hover:bg-brand-soft disabled:line-through disabled:opacity-50 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:hover:bg-brand">
+                    className="min-h-12 max-w-full min-w-12 rounded-full bg-surface-muted px-3 text-[15px] font-bold wrap-anywhere enabled:hover:bg-brand-soft disabled:line-through disabled:opacity-50 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:hover:bg-brand">
                     {name}
                   </button>
                 ))}

@@ -259,15 +259,18 @@ def test_silent_connection_is_closed(db, host, guest, walk_id, same_db, monkeypa
         "ended": lambda: move(db, walk_id, starts_at=later(hours=-3)),
         "signed_out": lambda: revoke_all_user_sessions(db, guest.user_id),
     }[why]
-    monkeypatch.setattr(live, "CHECK_EVERY", 0.01)
-    with inside(host, walk_id) as friend, inside(guest, walk_id) as silent:
-        sleep(0.1)  # 참가자이면 여러 번 확인해도 가만히 있을 수 있다
-        friend.send_json({"type": "say", "text": "안녕"})
-        assert silent.receive_json()["text"] == "안녕"
-        with same_db:
-            end()
-        code = live.LOGIN_NEEDED if why == "signed_out" else live.NOT_MEMBER
-        assert closed_with(silent) == code  # guest는 끝까지 아무것도 보내지 않았다
+    with inside(host, walk_id) as friend:
+        # friend가 들어온 뒤에 줄인다. 진짜 서버와 달리 테스트 연결은
+        # 듣기를 멈추는 순간 온 말을 잃어서, friend의 채팅이 사라질 수 있다
+        monkeypatch.setattr(live, "CHECK_EVERY", 0.01)
+        with inside(guest, walk_id) as silent:
+            sleep(0.1)  # 참가자이면 여러 번 확인해도 가만히 있을 수 있다
+            friend.send_json({"type": "say", "text": "안녕"})
+            assert silent.receive_json()["text"] == "안녕"
+            with same_db:
+                end()
+            code = live.LOGIN_NEEDED if why == "signed_out" else live.NOT_MEMBER
+            assert closed_with(silent) == code  # guest는 끝까지 아무것도 보내지 않았다
 
 
 def test_still_dogs_play_and_everyone_sees_the_same(host, guest, walk_id, monkeypatch):
