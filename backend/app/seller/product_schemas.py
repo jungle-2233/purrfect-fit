@@ -40,9 +40,12 @@ class SizeTableInput(StrictModel):
     rows: Annotated[list[SizeInput], Field(min_length=1, max_length=20)]
 
 
+Stock = Annotated[int, Field(ge=0, le=100_000)]
+
+
 class OptionInput(StrictModel):
     name: Annotated[str, _text(20)]
-    stock: Annotated[int, Field(ge=0, le=100_000)]
+    stock: Stock
 
 
 class ProductCreate(StrictModel):
@@ -72,7 +75,12 @@ class ProductCreated(ApiModel):
 
 
 class SaleStatusUpdate(StrictModel):
-    sale_status: Literal["on_sale", "pending_review"]
+    sale_status: Literal["on_sale", "sold_out", "pending_review"]
+
+
+class StockUpdate(StrictModel):
+    stock: Stock
+    seen_stock: int  # 판매자가 화면에서 본 재고. 그사이 주문으로 줄었으면 덮어쓰지 않는다
 
 
 class SizeRead(ApiModel):

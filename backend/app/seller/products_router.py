@@ -18,6 +18,7 @@ from app.seller.product_schemas import (
     SaleStatusUpdate,
     SizeReview,
     SizeTableInput,
+    StockUpdate,
 )
 
 products_router = APIRouter(prefix="/products", dependencies=[Depends(ensure_allowed_origin)])
@@ -40,6 +41,14 @@ def set_sale_status(
     product_id: UUID, data: SaleStatusUpdate, db: DbSession, user: CurrentUserStrict
 ) -> None:
     products_service.set_sale_status(db, user.user_id, product_id, data.sale_status)
+
+
+@products_router.put("/{product_id}/options/{option_id}/stock", status_code=204)
+def set_stock(
+    product_id: UUID, option_id: UUID, data: StockUpdate, db: DbSession, user: CurrentUserStrict
+) -> None:
+    """옵션 하나의 재고를 고친다. 화면을 연 뒤 재고가 바뀌었으면 409를 보낸다."""
+    products_service.set_stock(db, user.user_id, product_id, option_id, data)
 
 
 @products_router.get("/{product_id}/sizes")

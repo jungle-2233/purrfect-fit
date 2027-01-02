@@ -208,6 +208,41 @@ def test_start_selling(client, db, shop):
     assert client.get(f"/api/products/{product_id}").status_code == 200
 
 
+def product_on_screen(api):
+    return api.get("/api/seller/dashboard").json()["products"][0]
+
+
+def test_stock_and_sold_out(client, db, shop):
+    product_id = created(shop)
+    small, medium = product_on_screen(shop)["options"]
+    assert (small["name"], small["stock"], medium["name"]) == ("S", 10, "M")
+    url = f"/api/seller/products/{product_id}"
+
+    def save(api, stock, seen_stock, option=small):
+        body = {"stock": stock, "seenStock": seen_stock}
+        return api.put(f"{url}/options/{option['optionId']}/stock", json=body)
+
+    assert save(shop, 25, 10).status_code == 204
+    # 화면을 연 사이 주문이 들어와 줄어든 재고를 덮어쓰지 않는다
+    late = save(shop, 30, 10)
+    assert late.status_code == 409 and "25개" in late.json()["detail"]
+    assert save(shop, -1, 25).status_code == 422
+    assert save(open_shop(db, "옆집"), 0, 25).status_code == 404
+    assert product_on_screen(shop)["stock"] == 33
+
+    # 재고가 남아도 품절로 둘 수 있고, 다시 팔 수 있다
+    for status in ("sold_out", "on_sale"):
+        assert shop.put(f"{url}/sale-status", json={"saleStatus": status}).status_code == 204
+        assert product_on_screen(shop)["saleStatus"] == status
+        assert client.get(f"/api/products/{product_id}").json()["isSoldOut"] == (
+            status == "sold_out"
+        )
+
+    assert save(shop, 0, 25).status_code == 204
+    assert save(shop, 0, 8, medium).status_code == 204
+    assert product_on_screen(shop)["saleStatus"] == "sold_out"
+
+
 def test_size_status(db, shop, monkeypatch):
     product_id = created(shop)
     no_photo = created(shop, details=0)
