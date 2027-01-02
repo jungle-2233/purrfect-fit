@@ -1,8 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { splitReply } from "./replyText.ts";
+import { replyQuoteHref, splitReply } from "./replyText.ts";
 
 const shown = (reply) => splitReply(reply).text.map(({ text, isKey }) => (isKey ? `**${text}**` : text));
+
+test("업체 견적 링크는 후보 설명 바로 뒤에서 기존 미용·호텔 견적 주소로 연결된다", () => {
+  const quote = "/nearby/d6aa1fc3-7a39-5510-8225-64e8f3d557a7/quote";
+  const { text } = splitReply(
+    `미용 업체\n미용실 · 200m\n[견적 확인](${quote})\n호텔 업체\n호텔 · 300m\n[견적 확인](${quote}?service=hotel)`,
+  );
+  assert.equal(text[1].text, "미용실 · 200m");
+  assert.equal(replyQuoteHref(text[2].text), quote);
+  assert.equal(text[4].text, "호텔 · 300m");
+  assert.equal(replyQuoteHref(text[5].text), `${quote}?service=hotel`);
+  assert.equal(replyQuoteHref(`[견적 확인](https://example.com${quote})`), undefined);
+  assert.equal(replyQuoteHref(`[견적 확인](${quote}?service=hotel&petId=123)`), undefined);
+});
 
 test("질문이 없으면 첫 문장만 굵게 보여 준다", () => {
   assert.deepEqual(shown("무스탕 패딩을 추천해요.\n안감이 보송해요. 여유는 1.5cm예요."),
