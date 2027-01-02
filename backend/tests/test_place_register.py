@@ -230,7 +230,8 @@ def test_sync_defers_closure_only_with_same_kind_reissue(db, feed, evidence):
         pending.place_id = place.id
         db.commit()
     old.update(status="closed", payloadHash="closed")
-    assert feed(replacement, sync=True) == "pending_review"
+    incoming = () if evidence == "linked_pending" else (replacement,)
+    assert feed(*incoming, sync=True) == "pending_review"
     assert links(db)["reissue"].match_reason == "new-place:duplicate"
     counts = scheduler.latest_snapshot(db).counts["placeSync"]
     notices = select(Notification).where(Notification.user_id == user.id)
