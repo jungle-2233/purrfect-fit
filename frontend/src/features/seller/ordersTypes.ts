@@ -37,6 +37,8 @@ export interface SellerOrder {
   confirmedAt: string | null;
   shippedAt: string | null;
   deliveredAt: string | null;
+  /** 구매자에게 알린 발송 예정일("2027-01-08"). 알린 적이 없으면 null */
+  delayedUntil: string | null;
   items: SellerOrderItem[];
 }
 
@@ -55,6 +57,8 @@ export interface SellerOrdersResponse {
   offset: number;
   orders: SellerOrder[];
 }
+
+export type DelayReason = "restock" | "busy" | "carrier";
 
 export interface ShipSellerOrderPayload {
   carrier: string;

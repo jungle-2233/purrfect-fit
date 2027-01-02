@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ErrorText } from "@/components/Card";
+import { shortDay } from "../delayNotice";
 import {
   DEFAULT_SELLER_COURIER,
   SELLER_CARRIERS,
@@ -27,6 +28,7 @@ interface Props {
   ) => Promise<boolean>;
   onRequestDeliver: (order: SellerOrder, shipment: ShipmentSelector) => void;
   onOpenDetail: (order: SellerOrder) => void;
+  onRequestDelay: (order: SellerOrder) => void;
 }
 
 function TrackingInputs({
@@ -70,6 +72,19 @@ function TrackingInputs({
   );
 }
 
+function DelayAction({ order, busy, onRequest }: { order: SellerOrder; busy: boolean; onRequest: (order: SellerOrder) => void }) {
+  const { orderCode, delayedUntil } = order;
+  const label = delayedUntil ? "날짜 다시 알리기" : "발송 지연 알리기";
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      {delayedUntil && <span className="text-[11px] text-(--sub)">지연 안내 보냄 · {shortDay(delayedUntil)} 발송 예정</span>}
+      <button type="button" disabled={busy} aria-label={`${orderCode} ${label}`} onClick={() => onRequest(order)} className="h-8 shrink-0 cursor-pointer rounded-lg border border-(--line) bg-white px-2.5 text-xs font-bold text-(--sub) hover:border-(--brand) disabled:opacity-50">
+        {label}
+      </button>
+    </div>
+  );
+}
+
 export function SellerOrdersTableRow({
   order,
   busy,
@@ -80,7 +95,7 @@ export function SellerOrdersTableRow({
   onRequestShip,
   onUpdateTracking,
   onRequestDeliver,
-  onOpenDetail,
+  onOpenDetail, onRequestDelay,
 }: Props) {
   const shipments = listShippingShipments(order.items);
   const [carrier, setCarrier] = useState<string>(DEFAULT_SELLER_COURIER);
@@ -183,6 +198,7 @@ export function SellerOrdersTableRow({
               상세
             </button>
           </div>
+          {(hasNewItems || hasPreparingItems) && <DelayAction order={order} busy={busy} onRequest={onRequestDelay} />}
           {shipments.map(({ key, shipment }) => (
             <div key={key} role="group" aria-label={`${order.orderCode} 배송 ${formatShipment(shipment)}`} className="flex flex-wrap items-center justify-end gap-1.5">
               <span className="text-[11px] tabular-nums text-(--sub)">{formatShipment(shipment)}</span>
