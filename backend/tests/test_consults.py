@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from app.auth.security import create_access_token
-from app.consults.answers import is_urgent
+from app.consults.answers import find_dangers
 from app.consults.models import Consult, ConsultSource, RegularVet, VetLicense
 from app.core.config import settings
 from app.main import app
@@ -200,7 +200,7 @@ def test_asking_rejects_wrong_question(client, pet, question):
     ],
 )
 def test_is_urgent(question, expected):
-    assert is_urgent(question) is expected
+    assert bool(find_dangers(question)) is expected
 
 
 # 프론트 consult.test.mjs와 같은 문장이다
@@ -234,7 +234,7 @@ def test_is_urgent(question, expected):
     ],
 )
 def test_finds_danger_words(question):
-    assert is_urgent(question)
+    assert find_dangers(question)
 
 
 @pytest.mark.parametrize(
@@ -256,7 +256,7 @@ def test_finds_danger_words(question):
     ],
 )
 def test_ordinary_words_are_not_urgent(question):
-    assert not is_urgent(question)
+    assert not find_dangers(question)
 
 
 def test_urgent_consult_is_not_sent(client, ask):
