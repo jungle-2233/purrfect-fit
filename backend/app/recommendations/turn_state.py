@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
@@ -9,7 +10,11 @@ from app.pet_changes.agent.application import CHEST_QUESTION as _CHEST_QUESTION
 from app.pet_changes.agent.application import AllergyCorrection
 from app.pet_changes.schemas import ChangeKind, Measurement
 from app.recommendations.basket import WearEvidence
-from app.recommendations.policies.recommendation_selection.candidates import PeerReviewRanking
+from app.recommendations.policies.recommendation_selection.candidates import (
+    PeerReviewRanking,
+    recommendation_candidates,
+)
+from app.recommendations.policies.requirement_evaluation import CheckedProduct, PurchaseEvaluation
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -35,12 +40,22 @@ class TurnDraft:
     previous_chest_cm: float | None = None
     experiences: WearEvidence = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
+    checked_products: dict[UUID, CheckedProduct] = field(default_factory=dict, kw_only=True)
     peer_review_ranking: PeerReviewRanking | None = field(default=None, kw_only=True)
     asked_measurement: Measurement | None = None
     remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
     initial_measurement_ids: set[UUID] = field(default_factory=set)
     stock_cards: list[StockAlternative] | None = None
     measurement_question_text: str = _CHEST_QUESTION
+
+    @cached_property
+    def visible_recommendations(self) -> tuple[EvaluatedProductView, ...]:
+        """이번 조회의 공개 순서를 고정한다. 재검색은 새 TurnDraft에서 다시 정한다."""
+        if self.result is None:
+            return ()
+        return tuple(recommendation_candidates(
+            self.result, peer_review_ranking=self.peer_review_ranking,
+        ))
 
     def remeasurement_target(self, preferred: Measurement | None = None) -> Measurement | None:
         """검색에서 확인한 치수 중 모델이 요청한 값 또는 첫 후보의 우선 치수를 고른다."""
@@ -91,10 +106,17 @@ class ItemSearch:
     confirmed_from_table: bool = False
     # 모델에 공개한 candidates와 달리 표에는 공개 한도 밖의 추천 가능 상품도 남긴다.
     table_candidates: dict[UUID, EvaluatedProductView] = field(default_factory=dict)
+    evaluation: PurchaseEvaluation | None = None
 
     def clear_candidates(self) -> None:
         self.candidates.clear()
         self.table_candidates.clear()
+        if self.evaluation:
+            self.evaluation.invalidate()
+
+    def revoke_product(self, pid: UUID) -> None:
+        self.candidates.pop(pid, None)
+        self.table_candidates.pop(pid, None)
 
 
 @dataclass
@@ -120,6 +142,7 @@ class ShoppingTurn:
     multiple_items_requested: bool = False
     items: dict[str, ItemSearch] = field(default_factory=dict)
     saved_scopes: dict[str, SearchScope] = field(default_factory=dict)
+    previous_evaluations: dict[str, PurchaseEvaluation] = field(default_factory=dict)
     saved_categories: dict[str, set[str]] = field(default_factory=dict)
     requested_saved_key: str | None = None
     table_results: dict[str, RecommendationResultView] = field(default_factory=dict)
@@ -137,6 +160,15 @@ class ShoppingTurn:
     def republish_table_preview(self) -> None:
         if self.publish_table and self.has_table_preview:
             self.publish_table(self)
+
+    @property
+    def last_search(self) -> ItemSearch:
+        return next((s for s in self.items.values() if s.answer is self.answer), self.search)
+
+    @property
+    def requires_review(self) -> bool:
+        return any(s.evaluation and s.evaluation.requires_review
+                   for s in (self.search, *self.items.values()))
 
     @property
     def state(self) -> SearchState:

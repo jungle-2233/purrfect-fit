@@ -40,7 +40,14 @@ def refresh_after_change(
 
     turn.search.answer = None
     turn.search.clear_candidates()
-    turn.items.clear()
+    # 평가 중인 품목은 근거만 폐기한다. 프로필 변경으로 구매 요구가 해제되지는 않는다.
+    for key, item in list(turn.items.items()):
+        if item.evaluation:
+            item.answer = None
+            item.clear_candidates()
+            item.confirmed_from_table = False
+        else:
+            del turn.items[key]
     turn.detail_ids.clear()
     turn.republish_table_preview()
 

@@ -50,6 +50,38 @@ def present_turn(
     )
 
 
+def present_reviewed_reply(turn: ShoppingTurn, answer: TurnDraft) -> None:
+    """자유 문장·선택지 대신 최종 검증을 통과한 카드와 서버 안내로만 구성한다."""
+    result = answer.result
+    lines = []
+    if result and result.recommended:
+        names = ", ".join(" ".join(card.name.split()) for card in result.recommended)
+        lines.append(f"조건을 확인한 상품은 {names}입니다.")
+    for item in turn.items.values() if turn.items else [turn.search]:
+        evaluation = item.evaluation
+        if item.state.unresolved_constraint:
+            lines.append(item.state.unresolved_constraint)
+            continue
+        if not evaluation or not evaluation.requires_review:
+            continue
+        observed = item.answer.result if item.answer else None
+        if evaluation.unavailable:
+            lines.append("상품 정보가 바뀌었거나 현재 상세 자료를 확인할 수 없어요.")
+        elif observed and observed.blocked_by_reason:
+            lines.append(observed.blocked_by_reason)
+        elif evaluation.published:
+            selected = {c.product_id for c in result.recommended} if result else set()
+            if not selected.intersection(evaluation.published):
+                lines.append("추가 필수 조건을 확인할 근거가 부족해요.")
+        elif not answer.asked_measurement:
+            lines.append("추가 필수 조건까지 확인한 상품이 없어요.")
+    lines.extend(_result_notices(result, previous_chest=answer.previous_chest_cm))
+    if answer.asked_measurement:
+        lines.append(answer.measurement_question_text)
+    answer.quick_replies = []
+    answer.reply = "\n".join(dict.fromkeys(lines)) or "필수 조건을 다시 확인해 주세요."
+
+
 def _blocked_summary(
     checks: list[EvaluatedProductView], excluded: list[EvaluatedProductView],
 ) -> str:
