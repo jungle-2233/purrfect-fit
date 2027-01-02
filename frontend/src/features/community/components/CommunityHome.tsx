@@ -26,6 +26,7 @@ import { Feed, FEED_ID } from "./Feed";
 import { FindIntro } from "./FindIntro";
 import { FoundProducts } from "./FoundProducts";
 import { FriendCard } from "./FriendCard";
+import { PastConsults } from "./PastConsults";
 import { PhotoUpload } from "./PhotoUpload";
 import { cardStyle, mainButton, softButton, TALK_WIDTH } from "./styles";
 import { TodayBubble } from "./TodayBubble";
@@ -192,6 +193,7 @@ function Home({ dog, needsLogin, hospitals }: { dog: DogProfile | null; needsLog
           <div className={`flex flex-col ${isStarting ? "xl:col-span-full xl:row-start-4 xl:mx-auto xl:w-[calc(100%-632px)]" : ""}`}>
             <ConsultIntro dog={dog} needsLogin={needsLogin} path={consultPath(consultId)} topic={opened ? opened.topic : consult.topic} status={opened?.status}
               isBusy={consult.isAsking || consult.isSending} onPickTopic={pickTopic} onRestart={() => openConsult()} />
+            {isStarting && <PastConsults consults={consults.items} isFailed={consults.isFailed} />}
           </div>
         </div>
       )}
