@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.products import size_checks
 from app.products.models import Product
@@ -78,6 +78,35 @@ def test_suggestion_goes_away_when_reviews_do(db, shop):  # noqa: F811
     db.delete(db.scalars(select(Review).where(Review.product_id == product_id)).first())
     db.flush()
     assert waiting(shop) == []
+
+
+def test_opening_again_saves_nothing(db, shop):  # noqa: F811
+    first, second = created(shop, sizes=SIZES), created(shop, sizes=SIZES)
+    say(db, first, "small", 3)
+    for size in ("S", "M"):
+        say(db, second, "large", 3, size=size)
+    assert len(waiting(shop)) == 3
+    seen = []
+
+    def watch(conn, cursor, statement, *rest):
+        seen.append(statement)
+
+    event.listen(db.get_bind(), "before_cursor_execute", watch)
+    try:
+        assert shop.get("/api/seller/dashboard").status_code == 200
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", watch)
+    assert any("seller_ai_inspections" in text for text in seen)
+    assert not [
+        text
+        for text in seen
+        if "seller_ai_inspections" in text
+        and not text.startswith("SELECT")
+        or "FROM seller_stores" in text
+        and "FOR NO KEY UPDATE" in text
+    ]
+    say(db, first, "small")  # 후기가 늘면 까닭만 고친다
+    assert sorted(item["evidence"][:8] for item in waiting(shop))[1] == "M 후기 4마리"
 
 
 def test_apply_numberless_suggestion(client, db, shop):  # noqa: F811

@@ -8,7 +8,7 @@ from collections import defaultdict
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.products.models import Product, ProductOption, ProductSize
@@ -23,6 +23,7 @@ from app.seller.product_schemas import (
     FitIssue,
     ResolvedCorrection,
     SizeInput,
+    SizeRead,
     SizeTableInput,
 )
 from app.seller.product_sizes import PART_NAMES, save_checked, saved_rows, shoe_ids
@@ -37,15 +38,43 @@ def suggest(db: Session, store_id: UUID) -> None:
 
     판매자가 한 번 정한 사이즈는 그 뒤에 쓴 후기만 센다. 후기가 지워져 모자라면 제안도 지운다.
     """
-    # 두 화면이 함께 불러도 제안이 두 번 생기지 않게 한 줄로 세운다
+    if not _changes(db, store_id):
+        return  # 화면을 열 때마다 잠그거나 저장하지 않는다
+    # 두 화면이 함께 불러도 제안이 두 번 생기지 않게 한 줄로 세우고 다시 본다
     db.execute(
         select(SellerStore.id).where(SellerStore.id == store_id).with_for_update(key_share=True)
     )
+    for (product_id, size_label), row, evidence in _changes(db, store_id):
+        if row is None:
+            db.add(
+                SellerAiInspection(
+                    product_id=product_id,
+                    inspection_type="fit_correction",
+                    target_field=SIZE_FIELD,
+                    size_label=size_label,
+                    evidence_summary=evidence,
+                )
+            )
+        elif evidence is None:
+            db.delete(row)
+        else:
+            row.evidence_summary = evidence
+    db.commit()
+
+
+def _changes(
+    db: Session, store_id: UUID
+) -> list[tuple[tuple[UUID, str | None], SellerAiInspection | None, str | None]]:
+    """새로 만들거나 고치거나 지울 제안. (상품과 사이즈, 지금 제안, 새 까닭)"""
     owned = owned_product_ids_select(store_id)
     decided = {}
     numbered: set[tuple[UUID, str | None]] = set()
     waiting: dict[tuple[UUID, str | None], SellerAiInspection] = {}
-    for row in db.scalars(select(SellerAiInspection).where(IS_FIT, _in(owned))):
+    for row in db.scalars(
+        select(SellerAiInspection)
+        .where(IS_FIT, _in(owned))
+        .execution_options(populate_existing=True)  # 잠근 뒤에는 새로 읽는다
+    ):
         key = (row.product_id, row.size_label)
         if row.status != "pending":
             if row.resolved_at and (key not in decided or decided[key] < row.resolved_at):
@@ -62,32 +91,32 @@ def suggest(db: Session, store_id: UUID) -> None:
         # 이제 팔지 않는 사이즈는 뺀다
         ProductSize.id.in_(select(ProductOption.size_id).where(ProductOption.is_active)),
     )
+    size = Review.answers["size"].astext
+    # 작거나 컸다는 후기가 모자란 사이즈는 읽지 않는다
+    enough = (
+        select(Review.product_id, Review.size_label)
+        .where(Review.product_id.in_(owned))
+        .group_by(Review.product_id, Review.size_label)
+        .having(
+            or_(*(func.count().filter(size == value) >= MIN_DOGS for value in ("small", "large")))
+        )
+    )
     for review in db.scalars(
-        select(Review).join(ProductSize, same_size).where(Review.product_id.in_(owned))
+        select(Review)
+        .join(ProductSize, same_size)
+        .where(tuple_(Review.product_id, Review.size_label).in_(enough))
     ):
         key = (review.product_id, review.size_label)
         if key not in decided or review.created_at > decided[key]:
             reviews[key].append(review)
 
+    changes = []
     for key in reviews.keys() | waiting.keys():
         evidence = None if key in numbered else _evidence(key[1], reviews.get(key, []))
         row = waiting.get(key)
-        if evidence is None:
-            if row is not None:
-                db.delete(row)
-        elif row is None:
-            db.add(
-                SellerAiInspection(
-                    product_id=key[0],
-                    inspection_type="fit_correction",
-                    target_field=SIZE_FIELD,
-                    size_label=key[1],
-                    evidence_summary=evidence,
-                )
-            )
-        else:
-            row.evidence_summary = evidence
-    db.commit()
+        if evidence != (row.evidence_summary if row else None):
+            changes.append((key, row, evidence))
+    return changes
 
 
 def list_corrections(db: Session, store_id: UUID) -> FitCorrectionList:
@@ -96,12 +125,15 @@ def list_corrections(db: Session, store_id: UUID) -> FitCorrectionList:
     shoes = shoe_ids(db, list(products.values()))
     mine = select(SellerAiInspection).where(IS_FIT, _in(owned))
     corrections = []
+    sizes: dict[UUID, dict[str, SizeRead]] = {}
     for row in db.scalars(
         mine.where(SellerAiInspection.status == "pending").order_by(
             SellerAiInspection.created_at, SellerAiInspection.id
         )
     ):
-        saved = {size.label: size for size in saved_rows(db, row.product_id)}
+        if row.product_id not in sizes:
+            sizes[row.product_id] = {size.label: size for size in saved_rows(db, row.product_id)}
+        saved = sizes[row.product_id]
         if row.size_label not in saved:
             continue  # 이제 팔지 않는 사이즈
         part = _part(row)
