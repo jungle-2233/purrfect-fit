@@ -1,6 +1,7 @@
 // 강아지에게 옷을 입히고 벗긴다. 옷 모양은 사이즈표와 강아지 치수로 만든다(tailor.js).
 import * as THREE from "three";
 import { poseBack } from "./back.js";
+import { besideCloth } from "./beside.js";
 import { CLOTH_FRAG, CLOTH_SHADOW, CLOTH_VERT, POSED } from "./cloth-shader.js";
 import { makeFabric } from "./fabric.js";
 import { FUR_FRAG, furVert } from "./fur.js";
@@ -34,6 +35,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
   let made = null; // 입고 있는 옷(tailor.js)
   let dress = null; // 그 옷의 모양(parcel.js)
   let swing = null; // 그 옷의 남는 천(swing.js). 몸에 맞는 옷은 null
+  let beside = null; // 긁는 뒷발이 그 옷을 비켜 가게 재는 것(beside.js)
   let meshes = [];
   let turn = 0;
   let round = 0; // 입은 옷을 다시 만든 횟수
@@ -77,7 +79,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
       m.geometry.dispose(); // 그래픽 카드에서만 비운다. 다시 입으면 저절로 올라간다
     }
     meshes = [];
-    made = dress = null;
+    made = dress = beside = null;
     swing?.dispose();
     swing = null;
     U.uBack.value.forEach((ring) => ring.set(0, 0, 0, 0));
@@ -121,7 +123,8 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
         swing = createSwing(dress.slack, U);
         swing.put();
       }
-      veil.put(geometry, dress.hooded);
+      beside = besideCloth(geometry, dog.meta.bones.map((b) => b.name), U.uFit.value.w);
+      veil.put(geometry);
     }
     tailor.wear(next);
     marks.put(next);
@@ -197,6 +200,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
     },
     /** 움직일 때마다. motion = 화면의 강아지를 움직이는 뼈대, dt = 지난 시간(초), isSmall = 화면에서 작게 보여 천의 흔들림을 셈하지 않을지 */
     pose(motion, dt, isSmall) {
+      motion.beside = beside;
       if (!dress) return;
       const { back, swings } = dress;
       if (back) poseBack(back, motion.now, U.uBack);
