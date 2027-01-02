@@ -12,7 +12,7 @@ const groups: { title: string; items: { label: string; href?: string }[] }[] = [
       { label: "아이 프로필", href: "/dog-profile" },
     ],
   },
-  { title: "쇼핑", items: [{ label: "주문 · 배송", href: "/my-page/orders" }, { label: "자주 구매", href: "/my-page/frequent" }, { label: "찜한 상품", href: "/my-page/wishlist" }] },
+  { title: "쇼핑", items: [{ label: "주문 · 배송", href: "/my-page/orders" }, { label: "배송지 관리", href: "/my-page/addresses" }, { label: "자주 구매", href: "/my-page/frequent" }, { label: "찜한 상품", href: "/my-page/wishlist" }] },
   { title: "내 활동", items: [
     { label: "예약 내역", href: "/my-page/reservations" },
     { label: "내 업체 후기", href: "/my-page/place-reviews" },

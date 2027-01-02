@@ -13,6 +13,7 @@
 | 후기 | `backend/app/reviews/models.py` |
 | 주문 | `backend/app/orders/models.py` |
 | 회원 | `backend/app/users/models.py` |
+| 회원 배송지 | `backend/app/users/models.py`의 `user_addresses`. 회원당 최대 10개이며 첫 등록 시 기본 배송지로 지정한다. `is_default`가 참인 행은 `user_id`별로 최대 한 개만 허용한다. 회원 삭제 시 함께 삭제하며 기존 주문 주소는 변경하지 않는다. [배송지 규칙](order.md) |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |
 | 공공데이터 인허가·갱신 실행 기록 | `backend/app/place_sync/models.py`. 인허가별 현재 상태와 실행별 결과를 관리한다. |

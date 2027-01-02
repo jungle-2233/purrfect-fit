@@ -1,5 +1,7 @@
 # ruff: noqa: S105, S106
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,12 +10,108 @@ from sqlalchemy.orm import Session
 
 from app.core.db import engine
 from app.main import app
-from app.users.models import User, UserConsent
+from app.users.models import User, UserAddress, UserConsent
 
 URL = "/api/users/me"
 EMAIL = "member@users.test"
 PASSWORD = "strongpass123"
 NEW_PASSWORD = "newpass456!"
+
+
+def test_address_book(member):
+    user_id = member.get("/api/auth/me").json()["userId"]
+    path = URL + "/addresses"
+    params = {"expectedUserId": user_id}
+    data = {
+        "recipientName": "테스트",
+        "phone": "010-1234-5678",
+        "postalCode": "01234",
+        "address": "서울시 예시로 10",
+        "addressDetail": "101호",
+        "label": "집",
+    }
+    location = path + "/default/location"
+    assert member.get(location, params=params).json() is None
+    assert member.get(path, params={"expectedUserId": str(uuid4())}).status_code == 409
+    assert member.post(path, params=params, json={**data, "phone": "123"}).status_code == 422
+    first = member.post(path, params=params, json=data)
+    assert first.status_code == 201
+    assert first.json()["isDefault"] and first.json()["phone"] == "01012345678"
+    assert member.get(location, params=params).json() == {"address": data["address"]}
+    second = member.post(path, params=params, json={**data, "label": "회사"}).json()
+    assert not second["isDefault"]
+    second_path = path + "/" + second["addressId"]
+    assert (
+        member.patch(
+            second_path, params=params, json={**data, "address": "서울시 예시로 20"}
+        ).status_code
+        == 204
+    )
+    assert member.patch(second_path + "/default", params=params).status_code == 204
+    assert member.get(location, params=params).json() == {"address": "서울시 예시로 20"}
+    rows = member.get(path, params=params)
+    assert rows.headers["cache-control"] == "no-store"
+    assert [row["isDefault"] for row in rows.json()] == [True, False]
+    assert member.delete(second_path, params=params).status_code == 204
+    assert member.get(location, params=params).json() == {"address": data["address"]}
+    assert member.delete(path + "/" + first.json()["addressId"], params=params).status_code == 204
+    assert member.get(location, params=params).json() is None
+
+
+def test_address_isolation(member):
+    path = URL + "/addresses"
+    params = {"expectedUserId": member.get("/api/auth/me").json()["userId"]}
+    data = {
+        "recipientName": "테스트",
+        "phone": "01012345678",
+        "postalCode": "01234",
+        "address": "서울시 예시로 10",
+    }
+    with Session(engine) as db:
+        other = User(email=f"{uuid4()}@example.com", display_name="다른 회원")
+        db.add(other)
+        db.flush()
+        row = UserAddress(
+            user_id=other.id,
+            recipient_name="다른 회원",
+            phone="01012345678",
+            postal_code="01234",
+            address="서울시 예시로 11",
+            is_default=True,
+        )
+        db.add(row)
+        db.commit()
+        try:
+            target = path + "/" + str(row.id)
+            assert member.get(path, params=params).json() == []
+            assert member.get(path + "/default/location", params=params).json() is None
+            assert member.patch(target, params=params, json=data).status_code == 404
+            assert member.patch(target + "/default", params=params).status_code == 404
+            assert member.delete(target, params=params).status_code == 404
+        finally:
+            db.delete(other)
+            db.commit()
+
+
+def test_address_limit(member):
+    params = {"expectedUserId": member.get("/api/auth/me").json()["userId"]}
+    path = URL + "/addresses"
+
+    def register(index):
+        data = {
+            "recipientName": "테스트",
+            "phone": "01012345678",
+            "postalCode": "01234",
+            "address": f"서울시 예시로 {index + 1}",
+        }
+        result = member.post(path, params=params, json=data)
+        return result.status_code
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert sorted(pool.map(register, range(11))) == [201] * 10 + [409]
+    rows = member.get(path, params=params).json()
+    assert len(rows) == 10
+    assert sum(row["isDefault"] for row in rows) == 1
 
 
 @pytest.fixture

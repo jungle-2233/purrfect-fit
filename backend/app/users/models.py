@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps
@@ -18,6 +18,27 @@ class User(Timestamps, Base):
     email: Mapped[str]
     display_name: Mapped[str]
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class UserAddress(Timestamps, Base):
+    """회원 배송지. 주문에 저장된 배송지와 독립적으로 관리한다."""
+
+    __tablename__ = "user_addresses"
+    __table_args__ = (
+        Index(
+            "uq_user_addresses_default", "user_id", unique=True, postgresql_where=text("is_default")
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str | None] = mapped_column(String(30))
+    recipient_name: Mapped[str]
+    phone: Mapped[str]
+    postal_code: Mapped[str] = mapped_column(String(5))
+    address: Mapped[str]
+    address_detail: Mapped[str | None]
+    is_default: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
 
 class AuthIdentity(Base):
