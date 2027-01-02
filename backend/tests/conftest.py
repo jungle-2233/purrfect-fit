@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.auth.rate_limit import login_limit, signup_limit
 from app.auth.security import create_access_token
 from app.codes.seed import sync_codes
 from app.core.ai import AiCallError
@@ -22,6 +23,13 @@ def no_dog_clothes(monkeypatch):
     monkeypatch.setattr(settings, "dog_clothes_url", "")
     monkeypatch.setattr(settings, "read_labels_per_day", 0)
     monkeypatch.setattr(settings, "read_sizes_per_day", 0)
+
+
+@pytest.fixture(autouse=True)
+def no_rate_limit_left():
+    # 테스트는 모두 같은 주소로 요청해서, 앞 테스트가 센 횟수가 남으면 막힌다
+    login_limit.clear()
+    signup_limit.clear()
 
 
 @pytest.fixture(autouse=True)
