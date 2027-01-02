@@ -1,3 +1,5 @@
+import type { QuotePrefill } from "@/lib/quotePrefill";
+
 export type QuoteOption = {
   optionId: string;
   name: string;
@@ -24,8 +26,10 @@ export type QuoteService = {
   weightPricing: { price: number }[] | null;
 };
 
-export function quotePath(placeId: string, preferHotel = false) {
-  return `/nearby/${placeId}/quote${preferHotel ? "?service=hotel" : ""}`;
+export function quotePath(placeId: string, preferHotel = false, prefill?: QuotePrefill) {
+  const params = new URLSearchParams(preferHotel ? { service: "hotel" } : {});
+  for (const [key, value] of Object.entries(prefill ?? {})) params.set(key, value);
+  return `/nearby/${placeId}/quote${params.size ? `?${params}` : ""}`;
 }
 
 export function initialQuoteService(
@@ -33,6 +37,36 @@ export function initialQuoteService(
 ) {
   return (preferHotel ? services.find(service => service.serviceType === "hotel") : undefined)
     ?.serviceId ?? services[0]?.serviceId;
+}
+
+export function initialQuoteFields(
+  services: Pick<QuoteService, "serviceId" | "serviceType">[],
+  pets: { petId: string }[],
+  preferHotel: boolean,
+  prefill: QuotePrefill = {},
+) {
+  const hasPrefill = Object.keys(prefill).length > 0;
+  const kind = preferHotel ? "hotel" : "grooming";
+  const candidates = hasPrefill ? services.filter(service => service.serviceType === kind) : services;
+  const serviceId = candidates.find(service => service.serviceId === prefill.serviceId)?.serviceId ??
+    initialQuoteService(candidates.length ? candidates : services, preferHotel);
+  const petId = pets.find(pet => pet.petId === prefill.petId)?.petId ?? pets[0].petId;
+  const fields = { petId, serviceId, date: "", time: "", checkOut: "" };
+  if (!candidates.length) return fields;
+  if (kind === "hotel") {
+    const date = prefill.checkInDate ?? "";
+    const limits = scheduleLimits(date);
+    if (!limits.valid) return fields;
+    const checkOut = prefill.checkOutDate ?? "";
+    return { ...fields, date, checkOut: quoteSchedule("hotel", date, "", checkOut) ? checkOut : "" };
+  }
+  if (!prefill.startAt || !isDay(prefill.startAt.slice(0, 10))) return fields;
+  const start = Date.parse(prefill.startAt);
+  if (!Number.isFinite(start)) return fields;
+  const local = new Date(start + 9 * 60 * 60 * 1000).toISOString();
+  const date = local.slice(0, 10);
+  const time = local.slice(11, 16);
+  return quoteSchedule("grooming", date, time, "") ? { ...fields, date, time } : fields;
 }
 
 export type QuotePlace = {
