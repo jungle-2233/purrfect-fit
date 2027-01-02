@@ -4,7 +4,7 @@ import type { DogProfile } from "@/entities/pet/types";
 import { withParticle } from "@/lib/particle";
 import { blockReason, dayText, greetingCounts, greetingText, labelOf, matchText, MEETING_SPOTS, paceText, seatsLeft, timeText, WEIGHT_LIMITS, weightRange } from "../text";
 import type { Walk, WalkState } from "../types";
-import { ErrorText, Facts, Intro, mainButton, Side } from "./parts";
+import { ErrorText, Facts, Intro, mainButton, Side, TemperLink } from "./parts";
 
 const card = "min-h-[76px] shrink-0 rounded-[22px] border-2 px-4 py-3 text-left transition hover:bg-white";
 
@@ -45,6 +45,7 @@ export function ListScreen({ dog, state, error }: { dog: DogProfile; state: Walk
             <span className="text-[14px] font-semibold text-brand">{seatsLeft(walk)}자리 남음</span>
           </div>
         )}
+        {temper && <TemperLink />}
       </Side>
       <div role="group" aria-label="열린 산책 모임" className="flex min-w-0 gap-2 overflow-x-auto p-1 [grid-area:bottom] lg:justify-center-safe">
         {walks.map((other) => (

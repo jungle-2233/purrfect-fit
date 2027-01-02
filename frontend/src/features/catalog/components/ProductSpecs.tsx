@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { AssetImage } from "@/components/AssetImage";
 import type { ProductDetail, PurchaseProduct } from "@/entities/product/api";
 import { InfoTabs, ShippingInfo } from "./InfoParts";
 import { isEdible } from "../petFit";
@@ -24,7 +24,7 @@ export function ProductSpecs({ detail, item, recommendedPetId }: {
       {detail.description?.length ? detail.description.map((block, index) =>
         block.type === "text"
           ? <p key={index} className="whitespace-pre-line leading-7">{block.text}</p>
-          : <Image key={index} unoptimized width={900} height={900} src={block.imageUrl}
+          : <AssetImage key={index} width={900} height={900} src={block.imageUrl}
               alt={item.name + " 상세 사진"} className="mx-auto h-auto max-w-full" />
       ) : <p>등록된 상세 설명이 없어요.</p>}
     </section>

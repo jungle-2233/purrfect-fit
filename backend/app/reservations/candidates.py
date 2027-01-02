@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.pets.service import get_pet
-from app.places.models import PlaceService
+from app.places.models import Place, PlaceService
+from app.places.public_reference import PublicReference, read_public_reference
 from app.places.schemas import QuoteRead, QuoteRequest, ServiceType
 from app.places.search import NearbyPlaceRead, list_nearby
 from app.reservations.service import ReservationPeriodNotFuture, check_booking_conditions
@@ -18,10 +19,12 @@ from app.reservations.service import ReservationPeriodNotFuture, check_booking_c
 @dataclass(frozen=True)
 class BookingCandidate:
     place: NearbyPlaceRead
-    service_id: UUID
-    service_name: str
+    service_id: UUID | None
+    service_name: str | None
     quote: QuoteRead | None
     reason: str | None
+    public_reference: PublicReference | None = None
+    requirements: tuple[str, ...] = ()
 
 
 def list_booking_candidates(
@@ -37,7 +40,7 @@ def list_booking_candidates(
     check_out_date: date | None = None,
     max_budget: int | None = None,
 ) -> list[BookingCandidate]:
-    """등록 메뉴만 비교한다. 체험용 예시 메뉴는 생성하지 않는다."""
+    """등록 메뉴를 비교하고 공공데이터 업체의 참고 정보도 함께 반환한다."""
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
         raise HTTPException(422, "검색 위치를 확인해 주세요.")
     if max_budget is not None and max_budget < 0:
@@ -56,8 +59,33 @@ def list_booking_candidates(
     places = {
         row.place_id: row for row in nearby if row.is_demo and "hospital" not in row.categories
     }
-    if not places:
-        return []
+    public_places = {row.place_id: row for row in nearby if not row.is_demo}
+    results = []
+    if public_places:
+        for place in db.scalars(
+            select(Place).where(
+                Place.id.in_(public_places),
+                Place.is_active.is_(True),
+                Place.is_demo.is_(False),
+                Place.store_id.is_(None),
+                Place.source_key.is_not(None),
+            )
+        ):
+            reference = read_public_reference(place.description)
+            if reference is None:
+                continue
+            # 공개 요금은 원문 단위가 일정하지 않아 예산과 빈자리 판정에 쓰지 않는다.
+            results.append(
+                BookingCandidate(
+                    place=public_places[place.id],
+                    service_id=None,
+                    service_name=None,
+                    quote=None,
+                    reason="실제 요금과 예약 가능 여부는 업체 확인이 필요합니다.",
+                    public_reference=reference,
+                    requirements=tuple(place.requirements),
+                )
+            )
 
     services = db.scalars(
         select(PlaceService)
@@ -68,7 +96,6 @@ def list_booking_candidates(
         )
         .order_by(PlaceService.name, PlaceService.id)
     ).all()
-    results = []
     for service in services:
         place = places[service.place_id]
         data = QuoteRequest(

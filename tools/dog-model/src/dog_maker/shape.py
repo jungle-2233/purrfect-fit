@@ -628,6 +628,17 @@ def lids(p):
     return ball, np.maximum(np.sqrt((a / oa) ** 2 + (b / ob) ** 2) - 1, -f / 0.004) * 0.0085
 
 
+def lid_corner(q):
+    """눈꼬리와 눈앞머리로 뾰족하게 길어진 검은 테(body._lids)에 든 정도(0~1)"""
+    side = nrm(np.cross(B.GAZE, V(0, 0, 1)))
+    d = q - B.EYE
+    a, b = d @ side, d @ np.cross(side, B.GAZE)
+    far = (np.abs(a) / B.OPEN[0] - 0.85) / np.where(a > 0, 0.72, 0.60)
+    b = b - B.SLANT * a + np.where(a > 0, 0.35 * 0.46, 0) * B.EYE_R * np.clip(far, 0, 1)
+    thick = 0.42 * B.EYE_R * np.clip(1 - far, 0, 1)
+    return step(0, -0.0006, np.float32(np.abs(b) - thick)) * (far > 0)
+
+
 def eye_gap(q):
     """눈알 가운데서 잰 거리. 눈꺼풀이 열린 테두리에서 잰 거리에 눈알 반지름을 더해, 눈을 작게 뜬 강아지도 테두리 바로 옆까지 털이 나게 한다"""
     r = np.linalg.norm(q - B.EYE, axis=1)

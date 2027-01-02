@@ -1,69 +1,36 @@
-import { useEffect, useState } from "react";
-import { useDogProfile } from "@/entities/pet/useDogProfile";
-import { getProduct } from "@/entities/product/api";
+"use client";
+
+import { useEffect, useSyncExternalStore } from "react";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { ApiError } from "@/lib/apiClient";
-import { fetchMyOrders } from "../api";
-import { currentPurchase, readFrequent } from "../frequent";
-import { visibleState } from "../reviews";
-import type { FrequentPurchase } from "../types";
+import {
+  getFrequentPurchases,
+  getServerFrequentPurchases,
+  loadFrequentPurchases,
+  retryFrequentItem,
+  subscribeFrequentPurchases,
+  type FrequentItem,
+} from "../frequentPurchaseCache";
 
-async function loadItem(item: FrequentPurchase, signal: AbortSignal) {
-  try {
-    return currentPurchase(item, await getProduct(item.productId, signal));
-  } catch (error) {
-    signal.throwIfAborted();
-    const missing = error instanceof ApiError && error.status === 404;
-    return { ...item, brand: "", price: null, status: missing ? "missing" as const : "failed" as const };
-  }
-}
-
-export type FrequentItem = Awaited<ReturnType<typeof loadItem>>;
-type State = { status: "ready"; items: FrequentItem[] } | { status: "failed" | "login" };
-
-async function load(signal: AbortSignal): Promise<State> {
-  const purchases = await readFrequent(before => fetchMyOrders(before, signal), signal);
-  const items: FrequentItem[] = [];
-  // 상품 수가 많아도 한 번에 보내는 상세 요청 수를 제한한다.
-  const batch = 5;
-  for (let i = 0; i < purchases.length; i += batch) {
-    signal.throwIfAborted();
-    items.push(...await Promise.all(purchases.slice(i, i + batch).map(item => loadItem(item, signal))));
-  }
-  return { status: "ready", items };
-}
+export type { FrequentItem } from "../frequentPurchaseCache";
 
 export function useFrequentPurchases() {
-  const userId = useMockSession().session?.userId ?? null;
-  const dog = useDogProfile();
-  const [loaded, setLoaded] = useState<{ userId: string; state: State; signal: AbortSignal } | null>(null);
+  const { session, restoring } = useMockSession();
+  const userId = session?.userId ?? null;
+  const entry = useSyncExternalStore(
+    subscribeFrequentPurchases, getFrequentPurchases, getServerFrequentPurchases,
+  );
+  const loadedUserId = entry?.userId;
   useEffect(() => {
-    if (!userId) return;
-    const controller = new AbortController();
-    load(controller.signal).then(state => {
-      if (!controller.signal.aborted) setLoaded({ userId, state, signal: controller.signal });
-    }).catch(error => {
-      if (controller.signal.aborted) return;
-      const login = error instanceof ApiError && error.status === 401;
-      setLoaded({ userId, state: { status: login ? "login" : "failed" }, signal: controller.signal });
-    });
-    return () => controller.abort();
-  }, [userId]);
+    if (userId) loadFrequentPurchases(userId);
+  }, [userId, loadedUserId]);
+
+  const state = !userId
+    ? { status: restoring ? "loading" as const : "login" as const }
+    : entry?.userId === userId ? entry.state : { status: "loading" as const };
+
   async function retry(item: FrequentItem) {
-    if (item.status !== "failed" || !loaded || loaded.userId !== userId) return;
-    const { signal } = loaded;
-    if (signal.aborted) return;
-    try {
-      const updated = await loadItem(item, signal);
-      setLoaded(now => {
-        if (now?.signal !== signal || signal.aborted || now.state.status !== "ready") return now;
-        const items = now.state.items.map(row => row === item ? updated : row);
-        return { ...now, state: { status: "ready", items } };
-      });
-    } catch (error) {
-      if (!signal.aborted) throw error;
-    }
+    if (userId) await retryFrequentItem(userId, item);
   }
 
-  return { state: visibleState(userId, dog.status === "ready" && dog.needsLogin, loaded), retry };
+  return { state, retry };
 }

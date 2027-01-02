@@ -12,6 +12,19 @@ const { sendShoppingTurn } = await import("./shoppingApi.ts");
 const frame = (event) => `data: ${JSON.stringify(event)}\r\n\r\n`;
 const send = (progress) => sendShoppingTurn("p", "조끼", new AbortController().signal, undefined, undefined, progress);
 
+test("현재 위치를 함께 보내면 이번 채팅 요청에만 좌표를 전달한다", async (t) => {
+  const location = { latitude: 37, longitude: 127 };
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    bodies.push(JSON.parse(init.body));
+    return Response.json({});
+  });
+  const signal = new AbortController().signal;
+  await sendShoppingTurn("p", "미용실", signal, "s", undefined, undefined, undefined, undefined, undefined, location);
+  await sendShoppingTurn("p", "패딩", signal, "s");
+  assert.deepEqual(bodies.map(body => body.placeSearchLocation), [location, undefined]);
+});
+
 test("입혀 본 사이즈는 다음 발화에만 전달하고 구매 선택으로 보내지 않는다", async (t) => {
   const preview = { productId: "coat", sizeLabel: "M" };
   t.mock.method(globalThis, "fetch", async (_, init) => {

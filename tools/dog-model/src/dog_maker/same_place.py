@@ -283,3 +283,46 @@ def match(
         hair_color(unlab(goal - [HIDDEN, 0, 0]), light[fix], shine[fix]), 0.003, 1
     )
     return out
+
+
+def relief(full, light, shine, root, normal, face, photos, solid, close=None):
+    """한 가지 색 강아지의 얼굴 굴곡. 눈구멍, 이마에서 콧등으로 꺾이는 자리, 주둥이 옆은 사진에서 조금 어둡고 콧등과 볼은 밝다.
+    이 밝고 어두움은 털 색이 아니라 그늘이지만, 고르게 다 지우면 3D의 빛만으로는 얼굴이 밋밋한 공처럼 보인다.
+    두 쪽이 똑같이 밝거나 어두운 만큼만 되돌린다. 한쪽만 어두운 것은 그날의 햇빛이다. photos, close: match와 같다"""
+    at = np.flatnonzero(face)
+    if solid < 0.05 or not photos or len(at) < 500:
+        return full
+    light, shine = light[at], shine[at, None] * KEY
+    made = lab(on_screen(full[at] * light + shine))
+    _, few, close, close_twin = close or neighbors(root, normal, face)
+    ones, way = np.ones(len(few)), normal[at][few]
+    close_few, twin_few = ([x[few] for x in pair] for pair in (close, close_twin))
+
+    def bumps(value, weight):
+        """넓게 바뀌는 밝기를 빼고 두 쪽을 평균한 굴곡"""
+        value = value - np.c_[ones, way] @ smooth_light(value - 50, weight, way, 60) - 50
+        other, there = around(twin_few, value[:, None], weight + 1e-4, WIDE)
+        sure = weight + there
+        return (value * weight + other[:, 0] * there) / np.maximum(sure, 1e-4), sure
+
+    total, much = np.zeros(len(few)), np.full(len(few), 1e-4)
+    for color, weight, _ in photos:
+        w = weight[at][few]
+        if w.sum() < 150:
+            continue
+        seen, near = around(close_few, lab(color[at][few])[:, :1], w, WIDE)
+        bump, sure = bumps(seen[:, 0], w * near)
+        total += bump * sure
+        much += sure
+    now, _ = around(close_few, made[few, :1], ones, WIDE)
+    gap = np.clip(total / much - bumps(now[:, 0], ones)[0], -18, 9)
+    gap = gap * step(0.10, 0.40, np.float32(much)) * 0.85 * solid
+    log.debug("얼굴 굴곡 %s", np.percentile(gap, [5, 25, 50, 75, 95]).round(1).tolist())
+    move = around(close, gap[:, None], ones, WIDE)[0][:, 0]
+    fix = np.flatnonzero(np.abs(move) > 0.5)
+    goal = made[fix]
+    goal[:, 1:] *= np.clip((goal[:, 0] + move[fix]) / np.maximum(goal[:, 0], 1), 0.6, 1.1)[:, None]
+    goal[:, 0] = np.clip(goal[:, 0] + move[fix], 1, 97)
+    out = full.copy()
+    out[at[fix]] = np.clip(hair_color(unlab(goal), light[fix], shine[fix]), 0.003, 1)
+    return out

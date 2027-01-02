@@ -60,6 +60,7 @@ def build_shopping_agent(
     )
     from app.recommendations.policies.search_conditions.items import validate_search_batch
 
+    from .place_search import shopping_place_search
     from .shopping import ShoppingConversation, validate_product_ids
 
     changes = shopping_change_tools(session_factory)
@@ -73,6 +74,7 @@ def build_shopping_agent(
             Capability(id="measurements", instructions=MEASUREMENT_ACTIONS),
             Capability(id="allergies", instructions=ALLERGY_ACTIONS),
             *shopping_capabilities(tools),
+            shopping_place_search(),
             Capability(id="presentation", instructions=presentation),
             ChangesFirst(changes, validate_search_batch),
             WrapUpAtLimits(prompt="추가 조회 없이 지금까지 확인한 근거로 최종 답변을 주세요."),

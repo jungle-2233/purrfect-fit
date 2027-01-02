@@ -1,6 +1,6 @@
-import Image from "next/image";
 import Link from "next/link";
 import type { ComponentType } from "react";
+import { AssetImage } from "@/components/AssetImage";
 import { ShopHeader } from "@/components/ShopHeader";
 import type { ProductDetail, ProductSummary, PurchaseProduct } from "@/entities/product/api";
 import type { Recommendation } from "@/entities/product/recommendation";
@@ -42,7 +42,7 @@ function Description({ detail }: { detail: ProductDetail }) {
     <section aria-label="상품 설명" className="space-y-5">
       {detail.description.map((block, index) => block.type === "text"
         ? <p key={index} className="text-[16px] leading-[1.75] whitespace-pre-line">{block.text}</p>
-        : <Image key={index} unoptimized width={900} height={900} src={block.imageUrl}
+        : <AssetImage key={index} width={900} height={900} src={block.imageUrl}
             alt={`${detail.name} 상세 사진`} className="mx-auto h-auto max-w-full rounded-[28px]" />)}
     </section>
   );

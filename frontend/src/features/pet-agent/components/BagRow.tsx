@@ -4,7 +4,6 @@ import { CardWatch } from "../try-on/useVisibleCards";
 import { AssetImage } from "@/components/AssetImage";
 import { HeartIcon } from "@/components/HeartIcon";
 import { won } from "@/entities/cart/cart";
-import { productImage } from "@/entities/product/api";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { ALLERGY_PROMPT, cardReasons, cardSummary, exclusionReason } from "../recommendationPanel";
 import type { SizeBadge } from "../try-on/sizeText";
@@ -60,7 +59,7 @@ export function BagRow({ item, petId, needsCheck = false, preview, pick, variant
       <div className="flex items-center gap-3">
         {/* 사진이 카드 버튼을 덮어서, 사진을 눌러도 버튼이 눌리게 비켜 준다 */}
         <div className="pointer-events-none relative size-[72px] shrink-0 self-start">
-          <AssetImage src={productImage(item)} alt="" loading="eager" className="size-full rounded-[16px] object-cover" />
+          <AssetImage src={item.imageUrl} alt="" loading="eager" className="size-full rounded-[16px] object-cover" />
           {preview?.label && (
             <span className={`absolute bottom-1.5 left-1/2 w-max -translate-x-1/2 rounded-full px-2 py-0.5 text-[12px] leading-[1.4] font-bold ${preview.isOn ? "bg-brand text-white" : "bg-white text-foreground-muted"}`}>{preview.label}</span>
           )}

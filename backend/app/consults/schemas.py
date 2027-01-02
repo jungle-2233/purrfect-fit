@@ -42,6 +42,14 @@ class RegularVetUpdate(ApiModel):
     place_id: UUID
 
 
+class HospitalCreate(ApiModel):
+    """병원 입점. 면허번호는 저장만 하고 어디에도 보내지 않는다."""
+
+    name: Annotated[str, _text(50)]
+    vet_name: Annotated[str, _text(30)]
+    license_number: Annotated[str, _text(30)]
+
+
 class VetRead(ApiModel):
     """상담에 답할 수 있는 병원."""
 

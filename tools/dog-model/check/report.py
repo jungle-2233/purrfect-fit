@@ -39,6 +39,7 @@ WORSE = {
     "light": 4.0,
     "breed": 1.0,
     "ears": 0.15,
+    "hair": 0.4,
 }  # 이만큼 넘게 커지면 나빠졌다고 적는다
 
 
@@ -48,15 +49,15 @@ def flat(picture):
     return page
 
 
-def breeds(dogs):
+def breeds(looks):
     """그림마다 견종 이름과 닮은 점수의 평균"""
-    seen = [models.match_texts(models.see_image(kind._crop(dog, False)), G) for dog in dogs]
+    seen = [models.match_texts(look, G) for look in looks]
     return {name: float(np.mean([s[name] for s in seen])) for name in G}
 
 
 def compare(photos, shots):
     """photos, shots: {방향: Dog} → 색기 차이, 밝기 차이(+면 3D가 밝다), 사진에서 1등인 견종과 그 견종에 모자란 점수,
-    이마에 견준 귀 높이의 너비 차이(-면 3D의 귀가 묻혔다)"""
+    이마에 견준 귀 높이의 너비 차이(-면 3D의 귀가 묻혔다), 털 길이 차이(+면 3D의 털이 짧다)"""
     off = {}
     for side in photos.keys() & shots.keys():
         real, made = (ruler.measure(d[side], side != "front")["zones"] for d in (photos, shots))
@@ -69,17 +70,27 @@ def compare(photos, shots):
         return {}  # 사진과 3D에서 같이 보이는 부위가 없다
     zones = {n: sum(g * w for g, w in v) / sum(w for _, w in v) for n, v in off.items()}
     ears = [ruler.ears_wide(d["front"]) if "front" in d else None for d in (photos, shots)]
-    real, made = breeds(photos.values()), breeds(shots.values())
+    looks = [
+        [models.see_image(kind._crop(dog, False)) for dog in dogs.values()]
+        for dogs in (photos, shots)
+    ]
+    real, made = map(breeds, looks)
     top = max(real, key=real.get)
     return {
         "color": float(np.mean([np.hypot(*g[1:]) for g in zones.values()])),
         "light": float(np.median([g[0] for g in zones.values()])),
         "breed": max(made.values()) - made[top],
         "ears": ears[1] - ears[0] if None not in ears else 0.0,
+        "hair": ruler.hair_times(*looks),
         "name": top,
         "looks": max(made, key=made.get),
         "zones": {n: [round(float(x), 1) for x in g] for n, g in zones.items()},
     }
+
+
+def hair(result):
+    """3D의 털이 사진의 몇 배로 보이는지. 전에 만든 결과에는 없을 수 있다"""
+    return f"사진의 {np.exp(-result['hair']):.1f}배" if "hair" in result else "안 잼"
 
 
 def one(folder, out, browser):
@@ -155,11 +166,11 @@ def main():
             if not now:
                 lines.append(f"- {len(made)}. {name}: 견줄 부위가 없음. 그림을 눈으로 본다")
                 continue
-            line = f"- {len(made)}. {name}: 색 차이 {now['color']:.1f}, 밝기 차이 {now['light']:+.1f}, 귀 너비 차이 {now['ears']:+.2f}, 사진은 {now['name']}, 3D는 {now['looks']}"
+            line = f"- {len(made)}. {name}: 색 차이 {now['color']:.1f}, 밝기 차이 {now['light']:+.1f}, 귀 너비 차이 {now['ears']:+.2f}, 털은 {hair(now)}, 사진은 {now['name']}, 3D는 {now['looks']}"
             old = asked.before and asked.before / name / "result.json"
             if old and old.exists() and (old := json.loads(old.read_text())):
-                line += f" (전에는 {old['color']:.1f}, {old['light']:+.1f}, {old['ears']:+.2f}, {old['looks']})"
-                if any(abs(now[k]) > abs(old[k]) + much for k, much in WORSE.items()):
+                line += f" (전에는 {old['color']:.1f}, {old['light']:+.1f}, {old['ears']:+.2f}, {hair(old)}, {old['looks']})"
+                if any(abs(now[k]) > abs(old.get(k, np.inf)) + much for k, much in WORSE.items()):
                     worse.append(name)
             lines.append(line)
             print(line, flush=True)

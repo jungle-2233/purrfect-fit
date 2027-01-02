@@ -40,6 +40,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
   let turn = 0;
   let round = 0; // 입은 옷을 다시 만든 횟수
   let shown = 0; // 지금 그리는 털 수
+  let isClosed = false;
   let coming = []; // 곧 입을 것 같은 옷들(DogOutfit)
   const marks = createMarks({ dog, U, fur, skin });
   const tailor = createTailor({ dog, pose, onMarks, isGuest });
@@ -61,16 +62,18 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
   }
   const both = { side: THREE.DoubleSide };
   const clothMaterial = () => material("cloth", CLOTH_VERT, CLOTH_FRAG, both);
+  const pileMaterial = (layers) => material(`fur${layers}`, furVert(POSED, layers), FUR_FRAG, both);
   const threadMaterial = () => material("thread", stitchVert(POSED), STITCH_FRAG);
   const castMaterial = () => {
     const uniforms = { ...U, uShade: { value: null }, uCloth: { value: null }, uWeave: { value: null } };
     return material("cast", CLOTH_VERT, CLOTH_SHADOW, { ...both, uniforms });
   };
 
-  const veil = createVeil(U, () => {
+  const veilMaterial = () => {
     const uniforms = { ...U, uShade: { value: null }, uVeil: { value: null } };
     return material("veil", CLOTH_VERT, CLOTH_SHADOW, { side: THREE.FrontSide, uniforms });
-  });
+  };
+  const veil = createVeil(U, veilMaterial);
 
   /** 옷을 벗긴다 */
   function clear() {
@@ -116,7 +119,7 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
       if (thread) add(group, thread, threadMaterial());
       if (pile) {
         const layers = pile.instanceCount;
-        add(group, pile, material(`fur${layers}`, furVert(POSED, layers), FUR_FRAG, both));
+        add(group, pile, pileMaterial(layers));
       }
       U.uMoves.value = picture;
       if (dress.slack) {
@@ -184,6 +187,16 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
       prepare();
       return true;
     },
+    /** 옷 한 벌을 바로 만들어 두기만 하고 입히지는 않는다. 다음에 wear를 부르면 기다리지 않고 입는다. @returns 셰이더를 준비할 것들 [화면, 그림자] */
+    async prepare(outfit) {
+      const next = readOutfit(outfit);
+      if (!next) throw new Error(`3D로 입힐 수 없는 옷: ${outfit.item.productId} ${outfit.sizeLabel}`);
+      const [, ready] = await Promise.all([print(next), tailor.make(next.item, next.size, needed, () => !isClosed)]),
+        [cloth, cast] = this.samples(),
+        layers = ready?.dress.fur?.instanceCount;
+      if (layers) cloth.add(new THREE.Mesh(cloth.geometry, pileMaterial(layers)));
+      return [[cloth], [cast]];
+    },
     /** 곧 입을 것 같은 옷들(DogOutfit)을 쉬는 동안 미리 만들어 둔다. 앞에 있는 것부터 만든다 */
     plan(outfits) {
       coming = outfits;
@@ -227,12 +240,16 @@ export function createWardrobe({ dog, U, fur, skin, group, caster, mat, pose, is
     },
     /** 처음 입힐 때 화면이 멈추지 않게, 옷을 그리는 셰이더를 미리 준비할 것들. 앞은 화면, 뒤는 그림자에 그린다 */
     samples() {
-      const blank = new THREE.BufferGeometry(),
-        cloth = new THREE.Mesh(blank, clothMaterial());
+      // position이 없는 모양으로 준비하면 three.js가 다른 셰이더로 여겨서, 입힐 때 또 준비한다
+      const blank = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3)),
+        cloth = new THREE.Mesh(blank, clothMaterial()),
+        cast = new THREE.Mesh(blank, castMaterial());
       cloth.add(new THREE.Mesh(blank, threadMaterial()));
-      return [cloth, new THREE.Mesh(blank, castMaterial())];
+      cast.add(new THREE.Mesh(blank, veilMaterial()));
+      return [cloth, cast];
     },
     dispose() {
+      isClosed = true;
       turn++; // 만들고 있던 옷이 다 되어도 입히지 않는다
       clear();
       tailor.close();

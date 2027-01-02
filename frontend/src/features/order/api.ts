@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/apiClient";
 import { listAddresses } from "@/entities/address/api";
 import type { CartLine } from "@/entities/cart/types";
+import { notifyOrderHistoryChange } from "@/entities/order/orderHistoryChange";
 import type { Checkout, DeliveryAddress, Receipt } from "@/entities/order/storage";
 
 type Address = {
@@ -50,6 +51,7 @@ export async function lookupAttempt(expectedUserId: string, idempotencyKey: stri
   const result = await apiRequest<ServerReceipt | null>("/api/orders/attempt", {
     method: "POST", body: { expectedUserId, idempotencyKey },
   });
+  if (result) notifyOrderHistoryChange(expectedUserId, result.orderId);
   return result ? toReceipt(result) : null;
 }
 
@@ -70,5 +72,6 @@ export async function createOrder(
       })),
     },
   });
+  notifyOrderHistoryChange(expectedUserId, result.orderId);
   return toReceipt(result);
 }

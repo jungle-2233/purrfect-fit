@@ -117,6 +117,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     stopFeeding() { meal?.stop(); },
     /** 서비스 장면을 보여 준다. create = createServices(services.js)로 만드는 함수. name이 null이면 치운다 */
     showService(create, name) { if (name && state !== 'idle') return; if (name) { meal?.stop(); service ??= create(); } service?.show(name); },
+    get isShowing() { return Boolean(service?.isOn); },
     setStill(yes) { still = yes; if (yes) { meal?.dispose(); meal = null; } },
     get back() { return Math.max(entrance?.back ?? 0, step(0, 1, tall)); },
     /** 들판에서 뛰어다니기를 켜고 끈다. onMark(x, z) = 땅을 눌렀을 때, toys = 장난감 놀이(games.js). 없으면 뛰어다니기만 한다. way = 산책 모임의 조종 { heading(): 키로 가는 쪽(라디안)이나 null, spot: 처음 서는 자리, pastime(P, dt, 사용자가 움직이는지): 다른 강아지와 놀거나 놀다가 일어나는 중이면 자세를 만들고 true }. 주면 땅을 눌러 뛰는 일도 way가 runTo로 시킨다 */

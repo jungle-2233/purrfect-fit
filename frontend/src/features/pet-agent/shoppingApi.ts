@@ -18,6 +18,7 @@ export type TurnProgress =
 export type TablePreview = { kind: "tablePreview"; petId: string; sessionId: string; table: ShoppingRow[] };
 type PreviewEvent = { kind: "guidance"; text: string } | TablePreview;
 export type TurnUpdate = TurnProgress | PreviewEvent;
+export type PlaceSearchLocation = { latitude: number; longitude: number };
 
 type TurnEvent =
   | PreviewEvent
@@ -83,11 +84,12 @@ export async function sendShoppingTurn(
   preview?: WornPreview,
   selections?: Record<string, string[]>,
   replacementConfirmation?: ReplacementConfirmation,
+  placeSearchLocation?: PlaceSearchLocation,
 ): Promise<ShoppingTurnResponse> {
   const response = await requestApiResponse("/api/pet-agent/turns", {
     method: "POST",
     headers: { Accept: onProgress ? "text/event-stream" : "application/json" },
-    body: { petId, message, sessionId, selection, preview, selections, replacementConfirmation },
+    body: { petId, message, sessionId, selection, preview, selections, replacementConfirmation, placeSearchLocation },
     signal,
   });
   if (onProgress && response.headers.get("content-type")?.startsWith("text/event-stream")) {

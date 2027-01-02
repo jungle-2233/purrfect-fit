@@ -2,18 +2,18 @@ import { useRef, useState, type FormEvent } from "react";
 import { RoundCheckbox } from "@/components/RoundCheckbox";
 import type { DogProfile } from "@/entities/pet/types";
 import { usePlaceQuote } from "../hooks/usePlaceQuote";
-import { optionLabel, quoteSchedule, scheduleLimits, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
+import { initialQuoteService, optionLabel, quoteSchedule, scheduleLimits, won, type QuotePlace, type QuoteService, type Schedule } from "../quote";
 import { AssetImage } from "@/components/AssetImage";
 import { QuoteSummary } from "./QuoteSummary";
 import { ReservationReview } from "./ReservationReview";
 
 const field = "min-h-12 min-w-0 w-full rounded-xl border border-surface-border bg-white px-3 text-sm text-foreground";
 
-export function QuoteForm({ place, services, pets }: {
-  place: QuotePlace; services: QuoteService[]; pets: DogProfile[];
+export function QuoteForm({ place, services, pets, preferHotel = false }: {
+  place: QuotePlace; services: QuoteService[]; pets: DogProfile[]; preferHotel?: boolean;
 }) {
   const [petId, setPetId] = useState(pets[0].petId);
-  const [serviceId, setServiceId] = useState(services[0].serviceId);
+  const [serviceId, setServiceId] = useState(() => initialQuoteService(services, preferHotel));
   const [selected, setSelected] = useState<string[]>([]);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");

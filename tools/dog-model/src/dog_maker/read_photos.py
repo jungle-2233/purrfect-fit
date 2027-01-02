@@ -12,7 +12,7 @@ from dog_look.gpu import DEVICE, run
 from PIL import Image
 from scipy import ndimage as nd
 
-from . import beside, eyes, known_dogs, nose, warm
+from . import beside, eyes, hair, known_dogs, nose, warm
 from .cutout import SIDE, TURNED_SIDE, Cutout, cut_out
 from .dino import MEAN, STD, dino_model, features
 from .later import Later, urgent
@@ -477,6 +477,7 @@ def read(images):
         {n: versus(v, CURLY, BRUSHED) for n, v in V.items()}
     )  # 온몸이 한 색인지, 털이 곱슬인지
     out["ball"] = mean({n: versus(v, BALL, HANGING) for n, v in H.items()}) if H else None
+    out["hair"] = mean({n: hair.seen(v, H.get(n)) for n, v in V.items()})
     names = {n: models.match_texts(v, {t: (t,) for t in SHADE}) for n, v in V.items()}
     out["shade"], out["one"], out["neutral"], out["black"] = shade(
         {t: mean({n: q[t] for n, q in names.items()}) for t in SHADE}

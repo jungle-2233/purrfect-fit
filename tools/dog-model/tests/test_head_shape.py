@@ -2,11 +2,13 @@
 
 import copy
 import unittest
+from types import SimpleNamespace as Some
 
 import numpy as np
 
 from dog_maker import head_shape, known_dogs, like_photo
 from dog_maker.anydog import Any
+from dog_maker.cam import Ro
 from dog_maker.head_shape import ROUND, TALL, TURN, WIDE
 from dog_maker.shape import PARTS
 from dog_maker.table import T
@@ -22,6 +24,7 @@ def seen(side, top, ears=0.0):
         head=head - 0.012 * hang * (ears > 0),
         apart=float(ears > 0),
         at=(side, -0.03) if ears else None,
+        back=0.0,
         ear=np.full(len(ROUND), 0.03) if ears else None,
         sure=1.0,
     )
@@ -58,6 +61,34 @@ class Outline(unittest.TestCase):
         ball, loose = (head_shape.cut(look, v, 1.0) for v in (5.0, 1.0))
         self.assertLess(ball["apart"], 0.3)
         self.assertEqual((ball["comb"], loose["comb"]), (0.0, 1.0))
+
+    def test_the_chest_below_the_chin_is_not_the_head(self):
+        """정면에서는 턱 밑으로 가슴털이 이어져 보여 머리가 가슴까지 내려왔다"""
+        low = lambda *chin: head_shape.cut(seen(0.08, 0.12), 1.0, 1.0, *chin)["head"][-1]
+        self.assertLess(low(), 0.08)
+        self.assertLess(low(0.060), low(0.075))
+        self.assertLess(low(0.075), 0.085)
+        side = head_shape.cut(seen(0.08, 0.12), 1.0, 1.0)["head"][9]
+        self.assertAlmostEqual(side, 0.08, delta=0.008)  # 옆은 그대로
+
+    def test_the_chin_is_measured_on_the_side_photo(self):
+        across = np.array([[0, 1, 0], [0, 0, -1], [-1, 0, 0]], float)  # 왼쪽에서 본 카메라
+        middle = head_shape.MIDDLE
+        cam = [*Ro.from_matrix(across).as_rotvec(), *(-across @ (middle + [1.0, 0, 0]))]
+        c = dict(cam=cam, f=1000, w=600, h=600, sz=60, sil=0.02)
+        x, y = np.meshgrid(np.arange(600) - 300, np.arange(600) - 300)
+        y_, z_ = x / 1000, -y / 1000  # 머리 가운데에서 잰 자리(m). 얼굴은 왼쪽을 본다
+        head = np.hypot((y_ + 0.03) / 0.09, z_ / 0.07) < 1
+        for body, want in ((y_ > 0.03, 0.07), (y_ > -0.2, None)):
+            dog = head | (body & (z_ < 0))
+            found = head_shape.chin(Some(found={"left": Some(mask=dog)}), {"left": c})
+            if want is None:
+                self.assertIsNone(found)
+            else:
+                self.assertAlmostEqual(found, want, delta=0.006)
+        front = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)
+        c["cam"] = [*Ro.from_matrix(front).as_rotvec(), *(-front @ (middle - [0, 1.0, 0]))]
+        self.assertIsNone(head_shape.chin(Some(found={"left": Some(mask=head)}), {"left": c}))
 
 
 class Heads(unittest.TestCase):

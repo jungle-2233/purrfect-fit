@@ -582,6 +582,13 @@ async def _prepare_shopping(
         known_changes=session.known.changes,
     )
     turn.search.saved_key = journey.active_key
+    if payload.place_search_location is not None:
+        from app.reservations.agent.tools import PlaceSearchContext
+
+        location = payload.place_search_location
+        turn.place_search_context = PlaceSearchContext(
+            user_id, turn.context.pet_id, location.latitude, location.longitude,
+        )
     prior_question = stock.current_question() if stock else None
     prompt = await _shopping_prompt(turn, table, session.cards)
     if model is None:
@@ -622,6 +629,11 @@ async def _decide_shopping(
         output, conversation = outcome.output, outcome.conversation
 
     answer = await _apply_shopping_answer(turn, output, journey)
+    if turn.place_search_results and not output.safety:
+        from app.pet_agent.place_search import render_place_results
+
+        places = render_place_results(turn.place_search_results)
+        answer.reply = "\n\n".join(part for part in (answer.reply, places) if part)
     if turn.guidance and not output.safety and not turn.recovering_answer:
         answer.reply = f"{turn.guidance}\n{answer.reply}"
     response = await _build_turn_response(

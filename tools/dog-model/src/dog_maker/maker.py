@@ -9,7 +9,7 @@ from collections import OrderedDict
 from dog_look.models import at_work, name_of
 from dog_look.reader import open_image
 
-from . import anydog, shape
+from . import anydog, shape, to_photo
 from .bake import grow, light, plant
 from .body import color_skin, make_body
 from .fit_face import fit, same_look
@@ -119,7 +119,7 @@ def _make(job, step) -> bytes:
             step("fur")
             hair = aside(grow, begun["bare"])  # 오래 걸려서, 살에 색을 넣는 동안 옆에서 한다
             begun["body"] = color_skin(dog, begun["bare"])
-            begun["fur"] = plant(dog, begun["body"], hair)
+            begun["fur"] = plant(dog, begun["body"], lambda: to_photo.fit(job, cams, dog, hair()))
         file, fur = begun["fur"]
 
         def add_light():
