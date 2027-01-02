@@ -38,7 +38,7 @@ export function SizeReviewPage({ productId }: { productId: string }) {
   const reload = () => setReloadKey((prev) => prev + 1);
   const isWaiting = review?.status === "reading" && !isTyping;
   return (
-    <SellerFrame title="사이즈 확인" subtitle={review?.name} activeHref="/seller#products">
+    <SellerFrame title="사이즈 확인" subtitle={review?.name} activeHref="/seller/products">
       {error && (
         <Card title="불러오지 못했어요">
           <p role="alert" className="mb-3 text-sm text-(--sub)">{error}</p>
@@ -53,7 +53,7 @@ export function SizeReviewPage({ productId }: { productId: string }) {
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setIsTyping(true)} className={plainButton}>직접 적기</button>
               <button type="button" onClick={reload} className={plainButton}>다 읽었는지 보기</button>
-              <Link href="/seller#products" className={plainButton}>상품 목록으로</Link>
+              <Link href="/seller/products" className={plainButton}>상품 목록으로</Link>
             </div>
           ) : (
             <div className="grid items-start gap-5 lg:grid-cols-2">

@@ -1,4 +1,4 @@
-"""판매자가 새 상품을 등록하고, 등록 대기 상품의 판매를 시작한다."""
+"""판매자가 새 상품을 등록하고, 판매 상태와 재고를 고친다."""
 
 from uuid import UUID
 
@@ -16,7 +16,7 @@ from app.products.service import check_ingredient_codes, read_with_saved_aliases
 from app.products.size_checks import CLOTHES
 from app.seller.models import SellerProductConfig, SellerStore
 from app.seller.product_photos import ProductForm
-from app.seller.product_schemas import ProductCreate, ProductCreated
+from app.seller.product_schemas import ProductCreate, ProductCreated, StockUpdate
 from app.seller.product_sizes import SHOES, save_sizes, size_statuses
 
 
@@ -57,6 +57,30 @@ def set_sale_status(db: Session, user_id: UUID, product_id: UUID, sale_status: s
     if config is None:
         raise HTTPException(404, "상품을 찾을 수 없습니다.")
     config.sale_status = sale_status
+    db.commit()
+
+
+def set_stock(
+    db: Session, user_id: UUID, product_id: UUID, option_id: UUID, data: StockUpdate
+) -> None:
+    option = db.scalar(
+        select(ProductOption)
+        .join(SellerProductConfig, SellerProductConfig.product_id == ProductOption.product_id)
+        .where(
+            ProductOption.id == option_id,
+            ProductOption.product_id == product_id,
+            ProductOption.is_active,
+            SellerProductConfig.store_id == _store_id(db, user_id),
+        )
+        .with_for_update(of=ProductOption)  # 주문이 재고를 빼는 것과 겹치지 않게 한다
+    )
+    if option is None:
+        raise HTTPException(404, "옵션을 찾을 수 없습니다.")
+    if option.stock != data.seen_stock:
+        raise HTTPException(
+            409, f"그사이 재고가 {option.stock}개로 바뀌었어요. 확인하고 다시 저장해 주세요."
+        )
+    option.stock = data.stock
     db.commit()
 
 

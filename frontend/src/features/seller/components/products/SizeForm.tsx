@@ -71,7 +71,7 @@ export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () 
       <div className="mt-4"><BasisChips isShoes={isShoes} value={basis} onChange={setBasis} /></div>
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         <ErrorText id="size-form-error">{error}</ErrorText>
-        <Link href="/seller#products" className={plainButton}>{isSaved ? "상품 목록으로" : "나중에 하기"}</Link>
+        <Link href="/seller/products" className={plainButton}>{isSaved ? "상품 목록으로" : "나중에 하기"}</Link>
         <button type="button" disabled={isSaving} onClick={submit} className={primaryButton}>{isSaving ? "저장하는 중" : isSaved ? "고친 값 저장" : "확인하고 저장"}</button>
       </div>
     </Card>
