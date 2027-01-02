@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -105,6 +105,19 @@ def test_signup_rejects_duplicate_email_ignoring_case(client: TestClient):
 
     second = client.post("/api/auth/signup", json=_signup_payload(email="DUP@auth.test"))
     assert second.status_code == 409
+
+
+def test_email_saved_with_capitals_is_still_found(client: TestClient, db_session: Session):
+    client.post("/api/auth/signup", json=_signup_payload())
+    # 가입 화면을 거치지 않고 넣은 회원은 대문자가 남아 있을 수 있다
+    db_session.execute(
+        update(User).where(User.email == "kim@auth.test").values(email="Kim@auth.test")
+    )
+    db_session.commit()
+
+    login = {"email": " KIM@auth.test ", "password": "strongpass123", "rememberMe": False}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    assert client.post("/api/auth/signup", json=_signup_payload()).status_code == 409
 
 
 def test_signup_validation_errors(client: TestClient):
