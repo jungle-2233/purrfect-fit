@@ -10,6 +10,24 @@ from app.reservations.models import Reservation
 from app.seller.models import SellerStore
 
 
+def notify_license_unavailable(db: Session, row: Reservation) -> bool:
+    """같은 예약의 휴폐업 안내는 재실행해도 한 번만 저장한다."""
+    snapshot = row.quote_snapshot
+    return create_notification(
+        db,
+        user_id=row.user_id,
+        event_key=f"reservation:{row.id}:license_unavailable",
+        type="reservation_license_unavailable",
+        message=(
+            f"{snapshot['placeName']} · {snapshot['serviceName']} "
+            f"{row.start_at.astimezone(KST):%m월 %d일 %H:%M} · "
+            "[체험 예약] 해당 업종의 휴업 또는 폐업이 확인됐어요. "
+            "기존 예약은 유지되며 실제 업체에는 전달되지 않습니다."
+        ),
+        link=f"/my-page/reservations/{row.id}",
+    )
+
+
 def notify_reservation(db: Session, row: Reservation) -> None:
     guardian = seller = None
     event = row.status
