@@ -25,6 +25,7 @@ const pop = (t) => { const k = clamp(t) - 1; return 1 + 2.4 * k ** 3 + 1.4 * k *
 
 /** @param parts { scene, getDog(), floor } */
 export function createServices({ scene, getDog, floor }) {
+  const samples = []; // 셰이더를 미리 준비하려고 만들어 둔 소품들. 버리면 셰이더도 함께 버려진다
   const shown = []; // 나와 있는 소품 { prop, t, left(치우기 시작한 뒤의 시간) }
   let now = null, lie = 0, radius = 1;
 
@@ -49,6 +50,10 @@ export function createServices({ scene, getDog, floor }) {
 
   return {
     show,
+    /** 셰이더를 미리 준비할 때 쓸 소품을 하나씩 내준다 */
+    *samples() {
+      for (const [i, [make]] of Object.values(SCENES).flat().entries()) yield (samples[i] ??= make(getDog())).group;
+    },
     get isOn() { return now !== null; },
     setRadius(r) { radius = r; },
     /** motion.js가 자세를 만들 때 */
@@ -77,7 +82,7 @@ export function createServices({ scene, getDog, floor }) {
       const box = new THREE.Box3(), at = new THREE.Vector3();
       for (const { prop } of shown) if (prop.group.visible) { box.setFromObject(prop.group); for (const y of [box.min.y, box.max.y]) add(box.getCenter(at).setY(y), 0.05); }
     },
-    dispose() { for (const { prop } of shown.splice(0)) { scene.remove(prop.group); prop.dispose(); } },
+    dispose() { for (const { prop } of shown.splice(0)) { scene.remove(prop.group); prop.dispose(); } samples.splice(0).forEach((one) => one.dispose()); },
   };
 }
 

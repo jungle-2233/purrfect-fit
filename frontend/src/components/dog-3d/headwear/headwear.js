@@ -1,10 +1,15 @@
 // 모자를 씌우고 벗긴다. 머리뼈에 붙어서 고개를 따라 움직이고, 밑에 눌린 털은 모자 안쪽에 머문다.
 import * as THREE from "three";
-import { add, len, measureHead, spot, sub, unit } from "./head.js";
+import { finish, inTurns } from "../clothes/turns.js";
+import { add, len, measureHead, measuringHead, spot, sub, unit } from "./head.js";
 import { makeCap, makeCone, makeCrown } from "./hats.js";
 import { HEADWEAR } from "./items.js";
 
-const MAKERS = { cone: makeCone, cap: makeCap, crown: makeCrown };
+const MAKERS = {
+  cone: makeCone,
+  *cap(...all) { return makeCap(...all); },
+  *crown(...all) { return makeCrown(...all); },
+};
 const IMAGES = "/headwear/"; // 모자의 무늬 그림이 있는 폴더(public)
 const WIDE = 384; // 머리 둘레로 나눈 칸 수
 const TALL = 192;
@@ -79,7 +84,10 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
     const names = [item.texture, item.bump ?? "weave.webp", item.shade, item.patch?.texture, item.letters].filter(Boolean);
     await Promise.all(
       names.map(async (name) => {
-        if (!images.has(name)) images.set(name, await loader.loadAsync(IMAGES + name));
+        if (images.has(name)) return;
+        const texture = await loader.loadAsync(IMAGES + name);
+        await texture.image.decode?.().catch(() => {}); // 미리 풀어 두지 않으면 처음 그릴 때 푸느라 화면이 멈춘다
+        images.set(name, texture);
       }),
     );
   }
@@ -94,11 +102,16 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
     },
   };
 
-  /** 모자의 모양(parts)으로 화면과 그림자에 그릴 것과, 털을 누르는 지도를 만든다 */
-  function finish(item, parts) {
+  /**
+   * 화면과 그림자에 그릴 모자와, 털을 누르는 지도를 만든다. 나눠서 만든다(turns.js)
+   * @param mine 잰 머리. 만드는 사이에 치수가 바뀌면 head가 비므로 따로 받는다
+   */
+  function* making(item, mine) {
+    const parts = yield* MAKERS[item.kind](mine, item, kit);
+    yield;
     // 머리뼈를 따라 움직이기 전, 바로 선 자세에서 잰다
     const top = Math.max(...parts.map(({ mesh }) => new THREE.Box3().setFromObject(mesh).max.y)),
-      crown = head.middle[1] + head.reach([0, 1, 0]);
+      crown = mine.middle[1] + mine.reach([0, 1, 0]);
     const meshes = [],
       darks = [];
     for (const { mesh, soft } of parts) {
@@ -112,7 +125,7 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
         }
       });
     }
-    return { item, meshes, darks, cover: coverMap(head, parts), rise: top - crown > LOW * head.scale ? top - crown : 0 };
+    return { item, meshes, darks, cover: yield* coverMap(mine, parts), rise: top - crown > LOW * mine.scale ? top - crown : 0 };
   }
 
   function build() {
@@ -123,7 +136,7 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
     now = kept.get(item);
     if (!now) {
       head ??= measureHead(dog, fit);
-      now = finish(item, MAKERS[item.kind](head, item, kit));
+      now = finish(making(item, head));
     }
     seen.add(...now.meshes);
     if (now.darks.length) shadow.add(...now.darks);
@@ -167,13 +180,10 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
       await fetchImages(item);
       while (!kept.has(item)) {
         const mine = fit;
-        await rest();
-        head ??= measureHead(dog, fit);
-        await rest();
+        const measured = head ?? (await inTurns(measuringHead(dog, mine), rest));
         if (mine !== fit) continue; // 그사이 치수가 바뀌었으면 다시 잰다
-        const parts = MAKERS[item.kind](head, item, kit);
-        await rest();
-        const made = finish(item, parts);
+        head = measured;
+        const made = await inTurns(making(item, measured), rest);
         if (mine === fit && !kept.has(item)) kept.set(item, made);
         else throwAway(made);
       }
@@ -216,7 +226,7 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
 }
 
 /** 머리 가운데에서 방향마다 모자 안쪽까지의 거리. 안 덮인 방향은 0 */
-function coverMap(head, parts) {
+function* coverMap(head, parts) {
   const map = new Float32Array(WIDE * TALL),
     gap = GAP * Math.max(0.7, head.scale),
     put = (i, j, d) => {
@@ -230,6 +240,7 @@ function coverMap(head, parts) {
         { index } = mesh.geometry,
         p = (i) => sub([position.getX(i), position.getY(i), position.getZ(i)], head.middle);
       for (let t = 0; t < index.count; t += 3) {
+        if (t % 300 === 0) yield;
         const tri = [0, 1, 2].map((k) => p(index.getX(t + k))),
           size = Math.max(...[0, 1, 2].map((k) => len(sub(unit(tri[k]), unit(tri[(k + 1) % 3]))))),
           n = Math.max(1, Math.ceil((size * WIDE) / 5));
