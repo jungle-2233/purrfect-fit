@@ -17,6 +17,8 @@ export function PetMenu() {
       ? `/login?next=${encodeURIComponent(pathname)}`
       : "/login";
 
+  if (session?.accountType === "seller") return null; // 판매자는 반려견을 등록하지 않는다
+
   const registered = profile.status === "ready" ? profile.dog : null;
   const registeredName = registered?.name ?? {
     loading: "확인 중이에요",

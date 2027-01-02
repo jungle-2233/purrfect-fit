@@ -43,7 +43,7 @@ export function SellerFrame({
           href="/"
           className="shrink-0 rounded-lg border border-(--surface-border) bg-white px-3 py-1.5 text-xs font-bold text-(--foreground-muted) transition hover:border-(--brand) hover:text-(--brand)"
         >
-          쇼핑몰로 가기 ↗
+          메인으로 가기 ↗
         </Link>
       </header>
 
