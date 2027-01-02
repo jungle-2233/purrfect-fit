@@ -53,7 +53,7 @@ test("위험한 말 목록이 백엔드와 같다", () => {
   const words = list(front, "const URGENT", "const EATEN", /String\.raw`(.+?)`/g);
   assert.ok(words.length > 0);
   assert.equal(words, list(back, "_URGENT = ", "_EATEN = ", /r"(.+)"/g));
-  assert.equal(front.match(/const EATEN = \/(.+)\/;/)[1], list(back, "_EATEN = ", "URGENT_ANSWER = ", /r"(.+)"/g).replaceAll("||", "|"));
+  assert.equal(front.match(/const EATEN = \/(.+)\/;/)[1], list(back, "_EATEN = ", "DANGER_REASONS", /r"(.+)"/g).replaceAll("||", "|"));
 });
 
 // 백엔드 test_consults.py와 같은 문장이다
