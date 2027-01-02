@@ -3,26 +3,25 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Card, ErrorText } from "@/components/Card";
-import { oddCells, PARTS, toSizeTable, type Basis, type Part } from "../../productForm";
+import { oddCells, PART_NAMES, partsOf, toSizeTable, type Basis } from "../../productForm";
 import { approveSizes } from "../../productsApi";
 import type { SizeReview } from "../../productTypes";
 import { plainButton, primaryButton } from "../place/fields";
 import { useSave } from "../place/useSave";
-import { BasisChips } from "./BasisChips";
-
-const PART_NAMES: Record<Part, string> = { neck: "목둘레", chest: "가슴둘레", back: "등길이" };
-const SAVED_BASIS = { garment: "옷을 잰 치수예요.", body: "강아지 몸 치수예요." };
+import { basisLabel, BasisChips } from "./BasisChips";
 
 /** AI가 읽은 값을 고치거나 빈칸을 채워 저장한다. 저장된 사이즈는 보기만 한다. */
 export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () => void }) {
+  const { isShoes } = review;
   const isSaved = review.status === "saved";
+  const parts = partsOf(isShoes);
   const [rows, setRows] = useState(review.rows);
   const [basis, setBasis] = useState<Basis>(review.measureType);
   const { isSaving, error, setError, save } = useSave();
   const odd = oddCells(rows);
 
   function submit() {
-    const result = toSizeTable(rows, basis);
+    const result = toSizeTable(rows, basis, isShoes);
     if ("error" in result) return setError(result.error);
     void save(async () => {
       await approveSizes(review.productId, result.table);
@@ -36,14 +35,14 @@ export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () 
         <thead>
           <tr className="text-left text-xs text-(--sub)">
             <th scope="col" className="w-1/5 pb-2 font-normal">사이즈</th>
-            {PARTS.map((part) => <th key={part} scope="col" className="pb-2 pl-2 font-normal">{PART_NAMES[part]}</th>)}
+            {parts.map((part) => <th key={part} scope="col" className="pb-2 pl-2 font-normal">{PART_NAMES[part]}</th>)}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={row.label}>
               <th scope="row" className="py-1 text-left font-bold break-words">{row.label}</th>
-              {PARTS.map((part) => {
+              {parts.map((part) => {
                 const isOdd = odd.has(`${row.label}.${part}`);
                 return (
                   <td key={part} className="py-1 pl-2">
@@ -59,14 +58,14 @@ export function SizeForm({ review, onSaved }: { review: SizeReview; onSaved: () 
       </table>
       {isSaved ? (
         <p className="mt-3 text-xs text-(--sub)">
-          {review.measureType ? SAVED_BASIS[review.measureType] : "무엇을 잰 치수인지 몰라서 사이즈 추천이 \"모름\"으로 나와요."}
+          {review.measureType ? `${basisLabel(review.measureType, isShoes)}예요.` : "무엇을 잰 치수인지 몰라서 사이즈 추천이 \"모름\"으로 나와요."}
         </p>
       ) : (
         <>
           <p className="mt-2 mb-4 text-xs text-(--sub)">
             모르는 칸은 비워 두세요.{odd.size > 0 && " 노란 칸은 앞 사이즈보다 작아서 다시 봐 주세요."}
           </p>
-          <BasisChips value={basis} onChange={setBasis} />
+          <BasisChips isShoes={isShoes} value={basis} onChange={setBasis} />
         </>
       )}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">

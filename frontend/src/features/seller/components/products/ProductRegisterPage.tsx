@@ -22,7 +22,7 @@ export function ProductRegisterPage() {
   const [cover, setCover] = useState<File | null>(null);
   const [details, setDetails] = useState<File[]>([]);
   const { isSaving, error, setError, save } = useSave();
-  const { category } = form;
+  const { category, isShoes } = form;
   function change(values: Partial<ProductForm>) {
     setForm((prev) => ({ ...prev, ...values }));
     setError(undefined);
@@ -52,6 +52,15 @@ export function ProductRegisterPage() {
             <Chip key={value} isOn={category === value} onClick={() => change({ category: value })}>{label}</Chip>
           ))}
         </div>
+        {isClothes(category) && (
+          <fieldset className="mt-4">
+            <legend className="mb-2 text-sm font-bold">옷인가요, 신발인가요?</legend>
+            <div className="flex flex-wrap gap-2">
+              <Chip isOn={!isShoes} onClick={() => change({ isShoes: false, basis: null })}>옷</Chip>
+              <Chip isOn={isShoes} onClick={() => change({ isShoes: true, basis: null })}>신발</Chip>
+            </div>
+          </fieldset>
+        )}
       </Card>
 
       <Card title="2. 기본 정보">
@@ -70,10 +79,12 @@ export function ProductRegisterPage() {
       {isClothes(category) ? (
         <Card title="4. 사이즈와 재고">
           <p className="mb-4 text-xs leading-5 text-(--sub)">
-            치수를 모두 비워 두면 상세 사진의 사이즈표를 AI가 나중에 차례대로 읽어요. 읽지 못하면 사진을 보고 직접 적을 수 있어요.
+            {isShoes
+              ? "신발 사이즈표는 AI가 읽지 않아요. 발길이와 발볼을 적고, 모르는 칸은 비워 두세요."
+              : "치수를 모두 비워 두면 상세 사진의 사이즈표를 AI가 나중에 차례대로 읽어요. 읽지 못하면 사진을 보고 직접 적을 수 있어요."}
           </p>
-          <OptionRows rows={form.rows} onChange={(rows) => change({ rows })} />
-          {hasSizes(form.rows) && <div className="mt-4"><BasisChips value={form.basis} onChange={(basis) => change({ basis })} /></div>}
+          <OptionRows isShoes={isShoes} rows={form.rows} onChange={(rows) => change({ rows })} />
+          {hasSizes(form.rows, isShoes) && <div className="mt-4"><BasisChips isShoes={isShoes} value={form.basis} onChange={(basis) => change({ basis })} /></div>}
         </Card>
       ) : (
         <Card title={isEdible(category) ? "4. 재고와 원료" : "4. 재고"}>

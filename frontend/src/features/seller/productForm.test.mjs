@@ -40,3 +40,12 @@ test("작아지는 치수를 찾는다", () => {
   const table = [["S", "34"], ["M", "38~40"], ["L", "36"], ["XL", "50"]].map(([label, chest]) => ({ ...emptyRow(label), chest }));
   assert.deepEqual([...oddCells(table)], ["L.chest"]);
 });
+
+test("신발은 발 치수만 보낸다", () => {
+  const typed = [{ ...rows[0], chest: "34", footWidth: "3.5" }, rows[1]];
+  assert.match(make({ isShoes: true, rows: typed }).error, /무엇을 잰/);
+  const { input } = make({ isShoes: true, rows: typed, basis: "body" });
+  assert.deepEqual([input.isShoes, input.sizes.rows[0].footWidth, input.sizes.rows[0].chest], [true, "3.5", ""]);
+  assert.equal(make({ isShoes: true, rows: [{ ...rows[0], chest: "34" }] }).input.sizes, null);
+  assert.equal(make({ category: "snack", stock: "3", isShoes: true }).input.isShoes, false);
+});
