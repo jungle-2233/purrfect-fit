@@ -1,4 +1,4 @@
-import type { Greeting, MeetingSpot, Pace, Temper, Walk, WeightLimit } from "./types";
+import type { Greeting, MeetingSpot, Pace, Temper, Walk, WalkReportReason, WeightLimit } from "./types";
 
 type Options<T> = { value: T; label: string }[];
 
@@ -33,6 +33,16 @@ export const WEIGHT_LIMITS: Options<WeightLimit> = [
 export const MEETING_SPOTS: Options<MeetingSpot> = [
   { value: "visitor_center", label: "방문자센터 앞" },
   { value: "horse_statue", label: "군마상 앞" },
+];
+
+export const REPORT_REASONS: { code: WalkReportReason; label: string }[] = [
+  { code: "danger", label: "강아지가 다치거나 위험했어요" },
+  { code: "false_temper", label: "성향을 다르게 적었어요" },
+  { code: "abuse", label: "욕설이나 비방" },
+  { code: "sexual", label: "성적인 내용" },
+  { code: "contact", label: "원하지 않는 연락처나 만남 요구" },
+  { code: "spam", label: "광고나 사기" },
+  { code: "other", label: "그 밖의 이유" },
 ];
 
 export const labelOf = <T,>(options: Options<T>, value: T) => options.find((option) => option.value === value)?.label ?? "";

@@ -1,12 +1,12 @@
-"""마치기, 거절, 차단, 신고."""
+"""마치기, 거절, 차단, 신고. 산책 모임의 차단도 block_user를 쓴다."""
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.penpals.matching import KEEP, now
+from app.penpals.matching import KEEP, is_open, lock_members, now
 from app.penpals.models import Penpal, PenpalLetter, PenpalReport, UserBlock
 from app.penpals.schemas import PenpalState, ReportInput
 from app.penpals.service import (
@@ -65,17 +65,33 @@ def _block(db: Session, user_id: UUID, penpal_id: UUID) -> Penpal:
     is_visible = find_visible(db, user_id, penpal_id) is not None
     if not is_visible and not _is_late_first_letter(row, user_id):
         raise not_found()
-    added = db.scalar(
-        insert(UserBlock)
-        .values(blocker_user_id=user_id, blocked_user_id=other_side(row, user_id)[0])
-        .on_conflict_do_nothing(index_elements=["blocker_user_id", "blocked_user_id"])
-        .returning(UserBlock.id)
-    )
-    if added is None:  # 이미 처리한 신고를 다시 받지 않는다
+    # 이미 처리한 신고를 다시 받지 않는다
+    if not _save_block(db, user_id, other_side(row, user_id)[0]):
         raise not_found()
     if is_visible:
         _finish(db, row, user_id, "blocked")
     return row
+
+
+def block_user(db: Session, user_id: UUID, other_id: UUID) -> None:
+    """펜팔 밖에서 차단한다. 펜팔 중이면 함께 끝낸다. 저장(commit)은 부르는 쪽이 한다."""
+    lock_members(db, user_id, other_id)
+    _save_block(db, user_id, other_id)
+    pair = tuple_(Penpal.sender_user_id, Penpal.receiver_user_id)
+    both = [(user_id, other_id), (other_id, user_id)]
+    if row := db.scalar(select(Penpal).where(is_open(), pair.in_(both))):
+        _finish(db, row, user_id, "blocked")
+
+
+def _save_block(db: Session, user_id: UUID, other_id: UUID) -> bool:
+    """이미 차단했으면 False."""
+    added = db.scalar(
+        insert(UserBlock)
+        .values(blocker_user_id=user_id, blocked_user_id=other_id)
+        .on_conflict_do_nothing(index_elements=["blocker_user_id", "blocked_user_id"])
+        .returning(UserBlock.id)
+    )
+    return added is not None
 
 
 def _is_late_first_letter(row: Penpal, user_id: UUID) -> bool:

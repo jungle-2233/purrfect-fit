@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -46,6 +46,7 @@ class SellerOrderSchema(ApiModel):
     confirmed_at: datetime | None = None
     shipped_at: datetime | None = None
     delivered_at: datetime | None = None
+    delayed_until: date | None = None  # 구매자에게 알린 발송 예정일. 알린 적이 없으면 null
     items: list[SellerOrderItemSchema]
 
 
@@ -77,6 +78,11 @@ class ShipmentSelector(ApiModel):
 
 class DeliverOrderRequest(ApiModel):
     shipment: ShipmentSelector
+
+
+class DelayNoticeRequest(ApiModel):
+    ship_date: date
+    reason: Literal["restock", "busy", "carrier"]
 
 
 class UpdateOrderTrackingRequest(ShipOrderRequest):

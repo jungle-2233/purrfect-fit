@@ -154,6 +154,7 @@ def test_member_sees_no_private_values(host, guest):
     [member] = host.walks()[walk_id]["confirmed"]["members"]
     assert set(member) == {
         "memberId", "name", "imageUrl", "weightBandKg", "walkGreeting", "isHost", "customModelId",
+        "isBlocked", "isReported",
     }  # fmt: skip
 
 

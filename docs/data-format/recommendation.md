@@ -35,7 +35,7 @@
 
 ## ✅ 교체 승인과 대화별 변화 (#441, #435, #443)
 
-- `POST /api/pet-agent/turns`는 `sessionId`를 생략하면 새 대화를 시작하고, 기존 `sessionId`를 보내면 그 대화에서 이어갑니다. 기존 대화를 복제하지 않습니다. `branch`를 포함한 요청은 원본 대화에 잘못 저장되는 일을 막기 위해 `422`로 거절합니다.
+- `POST /api/pet-agent/turns`는 `sessionId`를 생략하면 새 대화를 시작하고, 기존 `sessionId`를 보내면 그 대화에서 이어갑니다. 산책 모임 준비는 첫 요청에만 `walkId`를 함께 보냅니다([산책 모임](walk.md)). 기존 대화를 복제하지 않습니다. `branch`를 포함한 요청은 원본 대화에 잘못 저장되는 일을 막기 위해 `422`로 거절합니다.
 - `POST /api/pet-agent/turns`에서 `replacement`가 있을 때 제안 단계는 `approved: false`, `approvalId: null`입니다. 서버가 직전 제안의 조건을 재검증하고 승인을 확정하면 `approved: true`와 UUID 문자열 `approvalId`를 반환합니다. 같은 승인 결과를 다시 직렬화해도 ID는 같고, 같은 상품·가격이라도 새 제안에 다시 동의하면 새 ID입니다.
 - `approvalId`는 승인 건을 식별합니다. 장바구니 교체 완료를 보장하지 않습니다. 교체 쪽에서 같은 ID의 중복 반영을 막고 결과가 불확실하면 장바구니를 확인합니다. 승인 ID가 없는 응답으로는 교체하지 않습니다.
 - #511: 대화 조회와 턴 응답의 `replacement`는 현재 검증된 대기 제안 또는 이미 확인한 승인을 전달합니다. 대기 제안의 `offerRevision`은 제안과 함께 저장된 대화 버전입니다. 버튼 승인 요청은 `replacementConfirmation`에 이 버전과 `sourceProductId`, `sourceOptionId`, `productId`, `optionId`, `quantity`, `unitPrice`를 보내며, 조건이 달라지면 기존 버튼으로 승인할 수 없습니다.

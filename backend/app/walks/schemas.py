@@ -2,9 +2,10 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints, model_validator
 
 from app.core.schemas import ApiModel
+from app.penpals.schemas import Detail
 
 Greeting = Literal["friendly", "shy", "reactive", "unknown"]
 Pace = Literal["slow", "normal", "fast"]
@@ -50,6 +51,17 @@ class NoticeInput(ApiModel):
     ]
 
 
+class ReportInput(ApiModel):
+    reason: Literal["abuse", "sexual", "contact", "spam", "danger", "false_temper", "other"]
+    detail: Detail | None = None  # 채팅이 남지 않아 어떤 이유든 적을 수 있다
+
+    @model_validator(mode="after")
+    def other_needs_detail(self) -> "ReportInput":
+        if self.reason == "other" and self.detail is None:
+            raise ValueError("그 밖의 이유는 어떤 일인지 적어 주세요.")
+        return self
+
+
 class DogRead(ApiModel):
     """누구에게나 보이는 참가 강아지. 이름, 사진, 정확한 몸무게, 입질 경험은 넣지 않는다."""
 
@@ -57,10 +69,17 @@ class DogRead(ApiModel):
     walk_greeting: Greeting
 
 
-class MemberRead(DogRead):
-    member_id: UUID  # 들판의 실시간 연결에서 누구인지 알아볼 때 쓴다
+class FriendRead(ApiModel):
+    """차단하고 신고할 수 있는 다른 참가자"""
+
+    member_id: UUID  # 들판의 실시간 연결에서도 누구인지 알아볼 때 쓴다
     name: str
     image_url: str | None
+    is_blocked: bool  # 내가 차단했는지. 상대가 나를 차단한 것은 알려 주지 않는다
+    is_reported: bool  # 이 모임에서 내가 신고했는지
+
+
+class MemberRead(FriendRead, DogRead):
     is_host: bool
     custom_model_id: str | None  # 사진으로 만든 3D의 번호. 없거나 끝난 모임이면 null
 
@@ -74,6 +93,7 @@ class NoticeRead(ApiModel):
 class ConfirmedRead(ApiModel):
     meeting_spot: str
     members: list[MemberRead]
+    left_members: list[FriendRead]  # 나와 함께 확정됐다가 참가를 취소한 사람
     notices: list[NoticeRead]  # 새 공지부터
 
 

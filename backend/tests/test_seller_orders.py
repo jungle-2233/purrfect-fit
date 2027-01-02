@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -9,9 +9,11 @@ from sqlalchemy.orm import Session
 from app.auth.security import hash_password
 from app.core.db import engine, get_db
 from app.main import app
+from app.notifications.models import Notification
 from app.orders.models import Order, OrderItem
 from app.products.models import Product, ProductOption
 from app.seller.models import SellerProductConfig, SellerStore
+from app.seller.service import KST
 from app.users.models import AuthIdentity, User
 
 ORIGIN = {"Origin": "http://localhost:3000"}
@@ -465,6 +467,78 @@ def test_order_action_only_changes_selected_shipment(db_session: Session, action
             )
             db_session.refresh(other_store)
             assert (other_store.tracking_number, other_store.status) == ("11111111", "shipping")
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_delay_notice_reaches_only_the_buyer(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller = _create_user(db_session, password, "판매자")
+    other = _create_user(db_session, password, "옆집 판매자")
+    buyer = _create_user(db_session, password, "구매자")
+    _, product, option = _create_store_product(db_session, seller, "가게", "누빔 조끼", 30000)
+    _create_store_product(db_session, other, "옆집", "간식", 5000)
+    order = Order(
+        user_id=buyer.id,
+        subtotal=30000,
+        shipping=3000,
+        total=33000,
+        recipient_name="홍길동",
+        phone="010-1111-2222",
+        postal_code="06236",
+        address="서울",
+        payment_method="card",
+    )
+    db_session.add(order)
+    db_session.flush()
+    item = OrderItem(
+        order_id=order.id,
+        product_id=product.id,
+        option_id=option.id,
+        name=product.name,
+        option=option.name,
+        quantity=1,
+        unit_price=30000,
+        status="preparing",
+    )
+    db_session.add(item)
+    db_session.flush()
+
+    today = datetime.now(KST).date()
+    first, later = today + timedelta(days=6), today + timedelta(days=9)
+    app.dependency_overrides[get_db] = lambda: db_session
+    client, neighbor = TestClient(app, headers=ORIGIN), TestClient(app, headers=ORIGIN)
+
+    def send(ship_date, api=client, reason="restock"):
+        body = {"shipDate": str(ship_date), "reason": reason}
+        return api.post(f"/api/seller/orders/{order.id}/delay", json=body)
+
+    try:
+        _login(client, seller.email, password)
+        _login(neighbor, other.email, password)
+        assert send(first, neighbor).status_code == 404
+        for wrong in (today - timedelta(days=1), today + timedelta(days=91)):
+            assert send(wrong).status_code == 400
+        assert send(first, reason="lazy").status_code == 422
+
+        assert send(first).json()["delayedUntil"] == str(first)
+        assert send(first).status_code == 409  # 두 번 눌러도 한 번만 간다
+        assert send(later).status_code == 200
+        assert send(first).status_code == 200  # 날짜를 되돌려도 다시 알린다
+        listed = client.get("/api/seller/orders").json()["orders"][0]
+        assert listed["delayedUntil"] == str(first)
+
+        notices = db_session.query(Notification).filter_by(type="order_delay").all()
+        notices = [notice for notice in notices if str(order.id) in notice.event_key]
+        assert len(notices) == 3
+        assert {notice.user_id for notice in notices} == {buyer.id}
+        assert f"상품 입고가 미뤄져 '누빔 조끼' 발송이 늦어지고 있어요. {first.month}월 " in next(
+            notice.message for notice in notices if str(first) in notice.event_key
+        )
+
+        item.status = "shipping"
+        db_session.flush()
+        assert send(later).status_code == 409
     finally:
         app.dependency_overrides.clear()
 

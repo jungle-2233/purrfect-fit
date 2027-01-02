@@ -3,7 +3,7 @@ import { DelayedSkeleton } from "./DelayedSkeleton";
 export const SELLER_PAGE_META = {
   dashboard: {
     title: "홈 대시보드",
-    subtitle: "오늘의 할 일과 등록 상품 현황을 한눈에 관리해요.",
+    subtitle: "오늘의 할 일을 한눈에 확인해요.",
   },
 } as const;
 

@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import { HeaderMenu } from "@/components/HeaderMenu";
+import { ReportDialog } from "@/components/ReportDialog";
+import { failureText, reportPenpal } from "../api";
 import { useEnding } from "../hooks/useEnding";
+import { REPORT_REASONS } from "../text";
 import type { PenpalState, PenpalThread } from "../types";
-import { ReportDialog } from "./ReportDialog";
 
 interface ThreadMenuProps {
   thread: PenpalThread;
@@ -43,7 +45,13 @@ export function ThreadMenu({ thread, onEnded }: ThreadMenuProps) {
       </HeaderMenu>
       <p role="alert" className="absolute top-full right-0 mt-1 w-max max-w-[260px] text-right text-[13px] font-bold text-danger empty:hidden">{error}</p>
       {dialog}
-      {isReporting && <ReportDialog thread={thread} onClose={() => setIsReporting(false)} onReported={(next) => onEnded(next, null)} />}
+      {isReporting && (
+        <ReportDialog dogName={thread.dog.name} reasons={REPORT_REASONS}
+          detail={`운영팀이 지금까지의 편지를 확인해요. ${thread.status === "ended" ? "" : "펜팔은 바로 끝나고 "}다시는 만나지 않아요.`}
+          sentDetail={`${thread.dog.name} 보호자와의 펜팔을 끝냈어요. 앞으로 다시 만나지 않아요.`} sentLabel="목록으로 가기"
+          send={(draft) => reportPenpal(thread.penpalId, draft)} failureText={failureText}
+          onClose={() => setIsReporting(false)} onReported={(next) => onEnded(next, null)} />
+      )}
     </div>
   );
 }

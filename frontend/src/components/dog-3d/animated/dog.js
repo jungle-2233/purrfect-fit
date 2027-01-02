@@ -345,7 +345,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   const dressRough = () => { for (const name of ['aUnder', 'aPress']) rough.setAttribute(name, sg.getAttribute(name)); };   // 성긴 살도 옷에 덮인 자리를 숨긴다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, skin: { pos: a.sPos, bone: a.sBone }, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, prepare, tryCast, tongueSample: () => new THREE.Mesh(tongue.mesh.geometry, tongue.mesh.material), headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
+    group, motion, breed, skin: { pos: a.sPos, bone: a.sBone }, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, shell: feel.shell, wear, prepare, tryCast, tongueSample: () => new THREE.Mesh(tongue.mesh.geometry, tongue.mesh.material), headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {
