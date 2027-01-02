@@ -21,6 +21,7 @@ from app.seller.models import (
     SellerSpecCell,
     SellerStore,
 )
+from app.seller.product_sizes import size_statuses
 from app.seller.schemas import (
     DashboardProductItemSchema,
     SellerDashboardBadgesSchema,
@@ -240,6 +241,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
             )
         )
 
+    sizes = size_statuses(db, products)
     product_items: list[DashboardProductItemSchema] = []
     for prod in products:
         cfg = configs[prod.id]
@@ -274,6 +276,7 @@ def get_seller_dashboard(db: Session, store_id: UUID) -> SellerDashboardResponse
                 inspection_status=inspection_status,  # type: ignore[arg-type]
                 pending_cell_count=pending_count,
                 published_spec_version=cfg.published_spec_version,
+                size_status=sizes[prod.id][0] if prod.id in sizes else None,
                 image_url=build_public_image_url(prod.s3_key),
                 updated_at=cfg.updated_at,
             )
