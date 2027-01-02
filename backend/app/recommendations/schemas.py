@@ -247,6 +247,8 @@ class ShoppingTurnRequest(ApiModel):
     pet_id: UUID
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     session_id: UUID | None = None
+    # 산책 모임 준비 대화를 시작하는 첫 요청에만 보낸다. 이후에는 서버가 대화에서 읽는다.
+    walk_id: UUID | None = None
     selection: TableSelection | None = None
     # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
     selections: dict[str, ProductIds] | None = None
@@ -260,6 +262,12 @@ class ShoppingTurnRequest(ApiModel):
         if isinstance(data, dict) and "branch" in data:
             raise ValueError("대화 분기는 지원하지 않아요. branch를 빼고 보내 주세요.")
         return data
+
+    @model_validator(mode="after")
+    def check_walk(self):
+        if self.walk_id and self.session_id:
+            raise ValueError("산책 모임은 새 대화를 시작할 때만 연결할 수 있어요.")
+        return self
 
     @model_validator(mode="after")
     def check_replacement_confirmation(self):

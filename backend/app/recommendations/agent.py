@@ -150,6 +150,8 @@ from app.recommendations.turn_state import (
     TurnDraft,
 )
 from app.recommendations.turn_state import TurnProgress as TurnProgress
+from app.walks.agent.chat import attach_walk, restore_walk
+from app.walks.context import WalkContext
 
 logger = logging.getLogger(__name__)
 RESPONSE_TARGET_SECONDS = 5.0
@@ -478,6 +480,7 @@ class _ShoppingSession:
     table: list[ShoppingRow]
     cards: list[StockAlternative]
     current_results: dict[str, RecommendationResultView]
+    walk: WalkContext | None
 
 
 @dataclass(frozen=True)
@@ -493,7 +496,11 @@ async def run_shopping_turn(
     shopper_agent: Agent[ShoppingConversation, ShoppingAnswer] | None = None,
 ) -> ShoppingTurnResponse:
     started = monotonic()
-    open_chat = partial(load_chat, user_id, payload.pet_id, payload.session_id)
+
+    async def open_chat() -> Chat:
+        chat = await load_chat(user_id, payload.pet_id, payload.session_id)
+        return attach_walk(chat, payload.walk_id)
+
     if payload.selection or payload.replacement_confirmation:
         chat = await open_chat()
         session = await _restore_shopping(chat, user_id, payload)
@@ -520,6 +527,9 @@ async def run_shopping_turn(
 async def _restore_shopping(
     chat: Chat, user_id: UUID, payload: ShoppingTurnRequest,
 ) -> _ShoppingSession:
+    # 버튼 선택은 모델을 부르지 않아 모임 정보가 필요 없다
+    is_direct = payload.selection or payload.replacement_confirmation
+    walk = None if is_direct else await restore_walk(chat, user_id, payload.pet_id)
     previous = SearchState.model_validate(chat.metadata)
     journey = _load_journey(chat.metadata)
     stock = journey if isinstance(journey, StockSearch) else None
@@ -542,7 +552,9 @@ async def _restore_shopping(
         None if stock else current_results,
     )
 
-    return _ShoppingSession(context, previous, known, journey, table, cards, current_results)
+    return _ShoppingSession(
+        context, previous, known, journey, table, cards, current_results, walk,
+    )
 
 
 async def _run_direct_action(
@@ -597,6 +609,7 @@ async def _prepare_shopping(
         if on_progress and not stock else None,
         preview=payload.preview,
         known_changes=session.known.changes,
+        walk=session.walk,
     )
     turn.search.saved_key = journey.active_key
     if payload.place_search_location is not None:
