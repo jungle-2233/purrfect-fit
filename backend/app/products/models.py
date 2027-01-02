@@ -68,13 +68,14 @@ class ProductSize(Timestamps, Base):
 
 
 class ProductSizeFitCondition(Timestamps, Base):
-    """판매자가 확인한 상품 규격별 수치 조건. 두 체중 조건의 단위는 kg이다."""
+    """판매자가 확인한 상품 규격별 수치 조건. 체중은 kg, 신발의 발 치수는 cm다."""
 
     __tablename__ = "product_size_fit_conditions"
     __table_args__ = (
         UniqueConstraint("size_id", "condition_code"),
         CheckConstraint(
-            "condition_code IN ('recommended_dog_weight_kg', 'max_load_kg')",
+            "condition_code IN ('recommended_dog_weight_kg', 'max_load_kg',"
+            " 'foot_length_cm', 'foot_width_cm')",
             name="condition_code",
         ),
         CheckConstraint(

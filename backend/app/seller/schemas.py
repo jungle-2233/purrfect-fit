@@ -6,6 +6,7 @@ from pydantic import StringConstraints
 
 from app.core.schemas import ApiModel
 from app.pets.schemas import StrictModel, Text
+from app.seller.product_schemas import SizeStatus
 
 SaleStatus = Literal["on_sale", "sold_out", "pending_review"]
 InspectionStatus = Literal["verified", "needs_review", "unconfirmed"]
@@ -67,6 +68,7 @@ class DashboardProductItemSchema(ApiModel):
     inspection_status: InspectionStatus
     pending_cell_count: int
     published_spec_version: int
+    size_status: SizeStatus | None  # 옷이 아니면 null
     image_url: str
     updated_at: datetime
 

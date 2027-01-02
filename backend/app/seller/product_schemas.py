@@ -1,0 +1,95 @@
+"""상품 등록과 사이즈 확인의 요청·응답 모양"""
+
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import Field, StringConstraints, model_validator
+
+from app.core.schemas import ApiModel
+from app.pets.schemas import StrictModel
+
+MeasureType = Literal["garment", "body"]  # 옷을 잰 치수 / 맞는 강아지 몸 치수. 모르면 null
+# reading 읽을 차례를 기다림, needs_check AI가 확인을 부탁함, by_hand 직접 적어야 함, saved 저장됨
+SizeStatus = Literal["reading", "needs_check", "by_hand", "saved"]
+
+
+def _text(max_length: int, min_length: int = 1) -> StringConstraints:
+    # PostgreSQL은 NUL 문자를 저장하지 못한다
+    return StringConstraints(
+        strip_whitespace=True,
+        min_length=min_length,
+        max_length=max_length,
+        pattern=r"^[^\x00]*$",
+    )
+
+
+class SizeInput(StrictModel):
+    """사이즈 하나의 치수(cm). "34"나 "28~32"처럼 적고, 모르면 비운다."""
+
+    label: Annotated[str, _text(100)]  # 전에 등록한 긴 옵션 이름도 받는다
+    neck: Annotated[str, _text(20, 0)] = ""
+    chest: Annotated[str, _text(20, 0)] = ""
+    back: Annotated[str, _text(20, 0)] = ""
+    # 신발만 적는다
+    foot_length: Annotated[str, _text(20, 0)] = ""
+    foot_width: Annotated[str, _text(20, 0)] = ""
+
+
+class SizeTableInput(StrictModel):
+    measure_type: MeasureType | None
+    rows: Annotated[list[SizeInput], Field(min_length=1, max_length=20)]
+
+
+class OptionInput(StrictModel):
+    name: Annotated[str, _text(20)]
+    stock: Annotated[int, Field(ge=0, le=100_000)]
+
+
+class ProductCreate(StrictModel):
+    product_id: UUID  # 화면이 만든다. 같은 번호로 다시 보내면 새 상품이 생기지 않는다
+    name: Annotated[str, _text(100)]
+    brand: Annotated[str, _text(50)]
+    category: str
+    price: Annotated[int, Field(ge=100, le=100_000_000)]
+    sale_status: Literal["on_sale", "pending_review"]
+    options: Annotated[list[OptionInput], Field(min_length=1, max_length=20)]
+    search_keywords: Annotated[list[Annotated[str, _text(20)]], Field(max_length=10)] = []
+    raw_ingredients: Annotated[str, _text(3000, 0)] = ""
+    is_shoes: bool = False  # 의류·패션 중 신발
+    sizes: SizeTableInput | None = None  # 옷이나 신발의 치수를 직접 적었을 때만
+
+    @model_validator(mode="after")
+    def check_names(self) -> Self:
+        names = [option.name for option in self.options]
+        if len(set(names)) != len(names):
+            raise ValueError("같은 옵션 이름이 두 번 있습니다.")
+        return self
+
+
+class ProductCreated(ApiModel):
+    product_id: UUID
+    size_status: SizeStatus | None  # 옷이 아니면 null
+
+
+class SaleStatusUpdate(StrictModel):
+    sale_status: Literal["on_sale", "pending_review"]
+
+
+class SizeRead(ApiModel):
+    label: str
+    neck: str
+    chest: str
+    back: str
+    foot_length: str
+    foot_width: str
+
+
+class SizeReview(ApiModel):
+    product_id: UUID
+    name: str
+    is_shoes: bool  # true면 발길이와 발볼만, 아니면 목·가슴·등만 쓴다
+    status: SizeStatus
+    reason: str | None  # AI가 확인을 부탁한 까닭이나 직접 적어야 하는 까닭
+    photos: list[str]  # 대표 사진, 상세 사진 순서
+    measure_type: MeasureType | None
+    rows: list[SizeRead]  # AI가 읽었거나 저장된 값. 모르는 칸은 빈 글자

@@ -1,4 +1,4 @@
-const CATEGORY_LABELS: Record<string, string> = {
+export const CATEGORY_LABELS: Record<string, string> = {
   clothes: "의류·패션",
   outdoor: "산책·외출",
   food: "사료",
