@@ -10,6 +10,7 @@ const DOWN = 10; // 위에서 아래로 나눈 줄 수
 const STEPS = 70;
 const FAN = 0.55; // 빳빳한 치마가 옆으로 퍼지는 정도
 const DROOP = 0.3; // 빳빳한 치마의 끝이 처지는 정도
+const USUAL = 0.6; // 치마가 강아지 등의 이 몫보다 길면 큰 치마다
 const FALL = 0.00045; // 한 걸음마다 빨라지는 거리(m)
 
 /**
@@ -21,6 +22,7 @@ export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) 
   const long = lengthCm / 100,
     S = body.scale,
     push = keepOut(body, thick + 0.0045),
+    spare = Math.max(0, long - (body.fit.measured.backCm / 100) * USUAL), // 큰 치마의 남는 길이는 꼬리에 걸리지 않는 양옆으로 늘어진다
     tail = body.at(body.dog.meta.bones.find(({ name }) => name === "tail0").at),
     cols = HALF * 2 + 1,
     X = new Float64Array(cols * DOWN * 3),
@@ -43,7 +45,7 @@ export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) 
       // 등 가운데는 꼬리 앞에서 끝난다
       free = Math.max(
         0.3 * long,
-        (from[2] - tail[2]) * 1.1 + mix(0.6, 2.6, stiff) * Math.max(0, Math.abs(from[0]) - 0.012 * S),
+        (from[2] - tail[2]) * 1.1 + mix(0.6, 2.6, stiff) * Math.max(0, Math.abs(from[0]) - 0.012 * S) + spare * smooth(0.02 * S, 0.055 * S, Math.abs(from[0])),
       ),
       ends = Math.min(long * (1 - 0.94 * smooth(0.5, 1, Math.abs(q)) ** 1.4), free); // 배 쪽 끝은 밑단으로 둥글게 스며든다. 길게 남기면 끈처럼 늘어진다
     rest[j] = ends / (DOWN - 1);
@@ -89,7 +91,7 @@ export function makeSkirt(body, skirt, { surface, share, lens, thick, fabric }) 
         for (let k = 0; k < 3; k++) {
           const stand = from[k] + aim[k] * ends * t * (1 - DROOP * t) - (k === 1 ? ends * DROOP * t * t : 0),
             o = (i * cols + j) * 3 + k;
-          X[o] = mix(X[o], stand, stiff);
+          X[o] = mix(X[o], stand, stiff * (1 - spare / long)); // 길수록 천의 무게로 더 처진다
         }
       }
     }
