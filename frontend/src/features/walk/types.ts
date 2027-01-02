@@ -73,7 +73,16 @@ export type Walk = Omit<WalkPlan, "meetingSpot"> & {
 /** 내가 참가하기로 확정된 모임 */
 export type ConfirmedWalk = Walk & { confirmed: NonNullable<Walk["confirmed"]> };
 
-export type WalkState = { temper: Temper | null; walks: Walk[] };
+/** 내가 참가를 취소한 모임. 나와 함께 확정됐던 친구만 30일 동안 온다. */
+export type LeftWalk = { walkId: string; startsAt: string; friends: WalkFriend[] };
+
+/** 지난 산책에 보이는 모임: 끝났거나, 모임장이 취소했거나, 내가 참가를 취소한(left) 모임 */
+export type PastWalk = Pick<Walk, "walkId" | "startsAt" | "role"> & {
+  status: Walk["status"] | "left";
+  confirmed: { members: (WalkFriend & { isHost?: boolean })[]; leftMembers: WalkFriend[] };
+};
+
+export type WalkState = { temper: Temper | null; walks: Walk[]; leftWalks: LeftWalk[] };
 
 /** 관리자가 보는 신고 한 줄. 회원 번호와 이메일은 서버가 보내지 않는다. */
 export type WalkReportSummary = {

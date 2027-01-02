@@ -5,7 +5,7 @@ import { ReportDialog } from "@/components/ReportDialog";
 import { useConfirm } from "@/components/useConfirm";
 import { failureText, type reportMember } from "../api";
 import { REPORT_REASONS } from "../text";
-import type { ConfirmedWalk, WalkFriend } from "../types";
+import type { PastWalk, WalkFriend } from "../types";
 
 export type FriendActions = {
   onBlock: (memberId: string, onDone: () => void) => void;
@@ -14,7 +14,7 @@ export type FriendActions = {
 };
 
 type Props = FriendActions & {
-  walk: ConfirmedWalk;
+  walk: PastWalk;
   isBusy: boolean;
   /** 참가자는 참가를, 모임장은 모임을 취소한다. 끝난 모임이면 없다. */
   onCancel?: () => void;

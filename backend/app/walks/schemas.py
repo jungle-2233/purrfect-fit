@@ -105,9 +105,18 @@ class WalkRead(WalkPlan):
     confirmed: ConfirmedRead | None  # 확정된 사람에게만 보낸다
 
 
+class LeftWalkRead(ApiModel):
+    """내가 참가를 취소한 모임. 만남 위치와 공지, 내가 나간 뒤에 온 사람은 보내지 않는다."""
+
+    walk_id: UUID
+    starts_at: datetime
+    friends: list[FriendRead]  # 나와 함께 확정됐던 사람
+
+
 class WalkState(ApiModel):
     temper: Temper | None
     walks: list[WalkRead]
+    left_walks: list[LeftWalkRead]
 
 
 class ReportSummary(ApiModel):

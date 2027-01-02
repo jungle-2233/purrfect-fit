@@ -153,6 +153,42 @@ def test_person_who_came_back_is_listed_once(host, guest, walk_id):
     assert [one["name"] for one in left] == ["콩이"]
 
 
+def test_people_who_left_still_see_friends_they_met(db, host, guest, walk_id):
+    gone = Member(db, "두부")
+    gone.join(walk_id)
+    gone.leave(walk_id)
+    gone.join(walk_id)  # 나갔다가 다시 와도 한 번만 보인다
+    guest.leave(walk_id)
+    late = Member(db, "호두")
+    late.join(walk_id)
+    db.execute(
+        update(WalkMember).where(WalkMember.user_id == late.user_id).values(created_at=later())
+    )
+    db.commit()
+
+    def left_walks(who):
+        return who.http.get(URL, params={"petId": str(who.pet_id)}).json()["leftWalks"]
+
+    [left] = left_walks(guest)
+    assert set(left) == {"walkId", "startsAt", "friends"}  # 만남 위치와 공지는 보내지 않는다
+    assert left["walkId"] == walk_id
+    assert sorted(one["name"] for one in left["friends"]) == ["두부", "보리"]
+    assert left_walks(host) == left_walks(gone) == left_walks(late) == []
+    for friend in left["friends"]:
+        response = guest.report(walk_id, friend["memberId"])
+        assert response.status_code == 200
+    [left] = response.json()["leftWalks"]
+    assert all(one["isBlocked"] and one["isReported"] for one in left["friends"])
+    move(db, walk_id, starts_at=later(days=-30, minutes=-41))
+    assert left_walks(guest) == []
+    move(db, walk_id, starts_at=later(days=1))
+    other = Member(db, "초코")
+    other.join(walk_id)
+    other.leave(walk_id)
+    other.join(walk_id)
+    assert left_walks(other) == []  # 다시 참가했으면 walks에만 있다
+
+
 @pytest.mark.parametrize("kind", ["block", "report"])
 def test_only_people_of_the_walk(db, host, guest, walk_id, kind):
     other = Member(db)
