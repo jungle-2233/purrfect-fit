@@ -5,10 +5,11 @@ from uuid import uuid4
 import pytest
 from pydantic_ai import ModelResponse, TextPart
 
+from app.pet_agent.runtime import conversation as chat_store
+from app.pet_agent.runtime import execution
 from app.pet_changes.schemas import ChangesRead
 from app.pets.schemas import PetRead
 from app.recommendations import agent
-from app.recommendations.io import chat_store
 from app.recommendations.io.presentation import _result_reply
 from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.schemas import (
@@ -92,7 +93,7 @@ def test_lone_comparison_preserves_name_even_when_note_does_not_repeat_it():
 def test_other_item_answer_keeps_its_scope_while_clothing_is_waiting(action):
     context = agent.TurnContext(uuid4(), uuid4(), "콩이", "사료는 어떤 용량이 좋아?", set(), {})
     food_state = agent.SearchState(scope=agent.SearchScope(category_code="food", query="사료"))
-    turn = agent.ShoppingTurn(replace(context, remeasure=("chest_cm",)), food_state, 0)
+    turn = agent.ShoppingConversation(replace(context, remeasure=("chest_cm",)), food_state, 0)
     food_answer = agent.TurnDraft("사료는 어떤 용량으로 찾을까요?")
     turn.search.answer = food_answer
     turn.items["패딩"] = agent.ItemSearch(
@@ -136,7 +137,8 @@ def _first_and_restored_replies(
             return await chat_store.load_chat(user, pet, session)
         return saved[session]
 
-    async def shopper(chat, turn, *_):
+    async def shopper(*args, deps: agent.ShoppingConversation, conversation, **kwargs):
+        turn = deps
         food = _food_result("연어 사료", "recommended", "safe", "알레르기 원료 없음",
                             warnings=["구매 전 소분 단위를 확인해 주세요."])
         blocked = _food_result("치킨 사료", "excluded", "has", "알레르기 원료 포함: 닭")
@@ -187,8 +189,8 @@ def _first_and_restored_replies(
                 {"kind": "passed", "name": "다른 패딩", "note": "가슴둘레가 몇 cm인가요?"},
             ],
         )
-        chat.conversation.messages.append(ModelResponse(parts=[TextPart("모델 내부 문구")]))
-        return output, chat.conversation
+        conversation.messages.append(ModelResponse(parts=[TextPart("모델 내부 문구")]))
+        return execution.AiRunResult(output, "test", None, 0, conversation)
 
     monkeypatch.setattr(agent, "load_chat", load)
     monkeypatch.setattr(chat_store, "save_chat", save)
@@ -196,7 +198,8 @@ def _first_and_restored_replies(
         agent, "_read_shopping_context", lambda *_: (pet, {}, known, previous_chest),
     )
     monkeypatch.setattr(agent, "_read_table", lambda *_: ([], []))
-    monkeypatch.setattr(agent, "_run_shopper", shopper)
+    monkeypatch.setattr(agent, "resolve_model", lambda: (object(), "test"))
+    monkeypatch.setattr(execution, "run_agent_guarded", shopper)
 
     async def run():
         response = await agent.run_shopping_turn(

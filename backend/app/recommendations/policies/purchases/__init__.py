@@ -162,7 +162,7 @@ def purchase_guidance(
     products: list[ProductRecord], pet: PetRead,
 ) -> dict:
     if scope.purchase == "reuse":
-        return {"reuse_confirmed": True}
+        return confirmed_reuse()
     if orders is None:
         return {"error": "주문 이력 조회 실패"}
     if not orders:
@@ -196,5 +196,14 @@ def purchase_guidance(
             "more": len(evidence) > 3}
 
 
+def confirmed_reuse() -> dict:
+    return {"reuse_confirmed": True}
+
+
+def should_ask_reuse(history: dict) -> bool:
+    """재사용에 동의한 뒤에는 구매 권유만 멈추고 같은 질문을 반복하지 않는다."""
+    return bool(history.get("ask_reuse"))
+
+
 def hold_recommendation(history: dict) -> bool:
-    return bool(history.get("ask_reuse") or history.get("reuse_confirmed"))
+    return should_ask_reuse(history) or bool(history.get("reuse_confirmed"))

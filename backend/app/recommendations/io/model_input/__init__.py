@@ -7,11 +7,6 @@ from app.codes.product_tags import PRODUCT_TAGS
 from app.recommendations.basket import EXPERIENCE_GUIDANCE
 from app.recommendations.io.product_evidence import DETAIL_ACTIONS
 from app.recommendations.io.tool_definitions import ShoppingTools
-from app.recommendations.policies.pet_changes.instructions import (
-    ALLERGY_ACTIONS,
-    CHANGE_ACTIONS,
-    MEASUREMENT_ACTIONS,
-)
 from app.recommendations.policies.product_suitability import SUITABILITY_GUIDANCE
 from app.recommendations.policies.purchases.instructions import PURCHASE_GUIDANCE
 from app.recommendations.policies.recommendation_selection.instructions import SELECTION_GUIDANCE
@@ -32,7 +27,6 @@ from .instructions import (
     CARD_GUIDANCE,
     REPLY_STYLE,
     SHOPPING_POLICY,
-    profile_state,
     turn_prompt,
 )
 from .tools import TURN_ACTIONS
@@ -41,33 +35,6 @@ __all__ = [
     "CARD_GUIDANCE", "REPLY_STYLE", "SHOPPING_POLICY", "TURN_ACTIONS",
     "shopping_capabilities", "turn_prompt",
 ]
-
-
-def pet_changes(tools: ShoppingTools) -> Capability[ShoppingTurn]:
-    changes = Capability[ShoppingTurn](id="pet_changes", instructions=CHANGE_ACTIONS)
-    changes.tool(sequential=True)(tools.record_pet_changes)
-
-    @changes.state(authority="none")
-    def profile(ctx: RunContext[ShoppingTurn]) -> dict | None:
-        context = ctx.deps.context
-        if context.session_pet is None:
-            return None
-        return profile_state(context.session_pet, context.remeasure)
-
-    @changes.state(authority="none")
-    def previous_changes(ctx: RunContext[ShoppingTurn]) -> list[dict] | None:
-        """턴을 시작할 때 이미 반영된 이력만 전달한다. 원문과 내부 ID는 제외한다."""
-        if not ctx.deps.known_changes:
-            return None
-        return [
-            change.model_dump(
-                mode="json", exclude_none=True,
-                include={"kind", "value", "name", "is_saved", "happened_on"},
-            )
-            for change in ctx.deps.known_changes
-        ]
-
-    return changes
 
 
 def product_search(tools: ShoppingTools) -> Capability[ShoppingTurn]:
@@ -91,9 +58,6 @@ def product_details(tools: ShoppingTools) -> Capability[ShoppingTurn]:
 
 def shopping_capabilities(tools: ShoppingTools) -> list[Capability[ShoppingTurn]]:
     return [
-        pet_changes(tools),
-        Capability(id="measurements", instructions=MEASUREMENT_ACTIONS),
-        Capability(id="allergies", instructions=ALLERGY_ACTIONS),
         product_search(tools),
         Capability(id="budget", instructions=BUDGET_ACTIONS),
         product_details(tools),

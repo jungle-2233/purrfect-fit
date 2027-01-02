@@ -2,7 +2,11 @@
 
 from uuid import UUID
 
-from app.recommendations.policies.purchases import hold_recommendation
+from app.recommendations.policies.purchases import (
+    confirmed_reuse,
+    hold_recommendation,
+    should_ask_reuse,
+)
 from app.recommendations.policies.recommendation_selection.candidates import (
     recommendation_candidates,
     update_candidates,
@@ -45,18 +49,18 @@ def confirmed_table_result(
     turn: ShoppingTurn, request: SearchRequest,
 ) -> RecommendationResultView | None:
     """재사용에만 동의했다면 다른 행의 재판정과 기존 비교 순서를 그대로 쓴다."""
-    if (request.purchase != "reuse" or not request.target or turn.changes
+    if (request.purchase != "reuse" or not request.target or turn.applied_change_kinds
             or turn.allergy_correction or turn.recovering_answer
             or (turn.answer and not turn.items)
             or any(not item.confirmed_from_table for item in turn.items.values())
             or request.model_dump(exclude_defaults=True, exclude={"target", "purchase"})):
         return None
     restored = turn.table_results.get(request.target)
-    if not restored or not restored._purchase_history.get("ask_reuse"):
+    if not restored or not should_ask_reuse(restored._purchase_history):
         return None
 
     result = restored.model_copy()
-    result._purchase_history = {"reuse_confirmed": True}
+    result._purchase_history = confirmed_reuse()
     return result
 
 

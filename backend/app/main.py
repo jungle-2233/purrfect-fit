@@ -20,6 +20,7 @@ from app.orders.router import router as orders_router
 from app.penpals.admin_router import router as penpal_reports_router
 from app.penpals.cleanup import clean as clean_penpals
 from app.penpals.router import router as penpals_router
+from app.pet_agent.runtime.conversation import chat_pool
 from app.pet_changes.router import router as pet_changes_router
 from app.pet_models.router import router as pet_models_router
 from app.pets.router import router as pets_router
@@ -33,7 +34,6 @@ from app.product_models.watch import watch as watch_clothes
 from app.products.router import router as products_router
 from app.products.watch_labels import watch as watch_labels
 from app.products.watch_sizes import watch as watch_sizes
-from app.recommendations.io.chat_store import chat_pool
 from app.recommendations.router import agent_router
 from app.recommendations.router import router as recommendations_router
 from app.reservations.expiry import watch as watch_reservation_expiry
