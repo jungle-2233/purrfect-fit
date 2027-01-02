@@ -52,11 +52,11 @@ uv run python -m app.place_sync.scheduler /var/lib/place-sync --once
 - 실행 UUID 디렉터리에 licenses.json과 report.json을 저장한다. DB 이력에서 완료된
   실행의 파일만 사용한다. 실패한 실행에 파일이 남아 있어도 비교 기준으로 쓰지 않는다.
   자료에는 상호·주소·전화가 포함되므로 접근 권한과 보관 기간을 관리한다.
-- dry_run 모드로 place_sync_logs에만 기록한다. 업체 변경·검토 후보나 인허가 증감이
+- 기본 실행은 dry_run 모드로 place_sync_logs에만 기록한다. 업체 변경·검토 후보나 인허가 증감이
   있으면 pending_review, 없으면 success다. 실패 시 failed와 단계·예외 종류를 남긴다.
   DB 자체 장애 시에는 로그 저장이 불가능할 수 있으므로 프로세스 출력도 확인한다.
   인허가 연결은 현재 DB의 place_licenses를 읽으며 로컬 검토표의 임시 연결을 가져오지
-  않는다. 매칭 결과는 [검토 안내](MATCHING.md)를 따른다. 업체와 인허가는 수정하지 않는다.
+  않는다. 매칭 결과는 [검토 안내](MATCHING.md)를 따른다. 기본 실행은 업체와 인허가를 수정하지 않는다.
 
 ```sql
 SELECT id, started_at, finished_at, status, counts, report_key, error_summary
@@ -64,6 +64,29 @@ FROM place_sync_logs
 WHERE mode = 'dry_run' AND input_manifest->>'job' = 'mois-daily'
 ORDER BY started_at DESC LIMIT 10;
 ```
+
+## 신규 업체 자동 등록 및 재검사 (#735)
+
+기본값은 꺼짐이다. 격리 DB로 검증할 때만 위 수집 명령의 `--once` 또는
+`--daily`에 `--register-new`를 추가한다. 이 옵션은 실제로 업체와 연결을 저장한다.
+첫 수집은 기준본만 만든다. 이후 직전 수집에 없던 영업 중 인허가와 이 작업이
+보류했던 인허가를 검사한다. 옵션을 켜기 전에 이미 수집한 업체를 소급 등록하지 않는다.
+
+- 상호, 마스킹되지 않은 주소, 국내 범위의 좌표가 있는 미용업·동물병원만 공개한다.
+  전화번호는 선택 사항이다. 위탁관리업은 실제 숙박 근거가 없어 보류한다.
+- 공개·비공개·판매자 업체 또는 최신 수집의 다른 영업 중 인허가와 정규화한 상호나
+  유효한 전화번호가 하나라도 같으면 보류한다. 판정이 불확실한 겸업을 합치지 않는다.
+  [읽기 전용 비교](MATCHING.md)는 복수 근거가 있는 후보를 보여 주므로 결과가 다를 수 있다.
+- 보류 건은 업체를 만들지 않고 `place_licenses`에 업체 ID 없이 `pending`으로 저장한다.
+  `match_reason`이 `new-place:`로 시작하는 미연결 보류 건만 다음 실행에서 다시 검사한다.
+  원본이 사라지면 기존 보류 상태를 유지한다. 기존 수동 검토·확정·제외 연결은 수정하지 않는다.
+- 기존 누락·대량 변경 차단을 유지한다. 기존 비교 대상이 있으면 신규 공개 예정 건을
+  분자와 분모에 포함한 5% 기준도 검사한다. 기존 비교 대상이 없더라도 100곳 이상이면 차단한다.
+  차단된 후보는 다음 수집에서 다시 검사한다.
+- 등록·연결·보고서 저장 중 실패하면 해당 실행의 DB 변경을 되돌린다. 등록 이력은
+  `place_sync_logs`에서 `mode='apply'`, `input_manifest->>'job'='mois-register'`로 조회한다.
+  `snapshotId`는 수집 실행, `createdPlaceIds`는 공개한 업체 ID 목록이다.
+  기존 정보 수정용 원복 명령은 신규 업체를 삭제하지 않는다.
 
 ## 인허가 누락 검토와 반영 재개
 
