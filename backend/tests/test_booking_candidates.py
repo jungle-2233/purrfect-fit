@@ -10,10 +10,11 @@ from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import func, select
 
 from app.notifications.models import Notification
-from app.pet_agent.place_search import render_place_results
+from app.pet_agent.place_search import render_place_results, select_place_results
 from app.pet_agent.runtime import conversation
 from app.pets.models import Pet
 from app.pets.service import KST
+from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.places.models import Place, PlaceService, ServiceAvailability
 from app.places.public_reference import END, START
 from app.recommendations import agent
@@ -101,7 +102,9 @@ def test_public_reference_and_trial_quote_are_separate_in_search_tool(
     assert reference["confirmedRequirements"] == ["사전예약 필수, 당일 예약 불가"]
     assert reference["publicDataReference"]["priceText"] == "3kg 미만 소형견 가위컷 110000원"
     assert reference["quote"] is None and reference["serviceId"] is None
-    assert reference["reason"] == "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다."
+    assert reference["recommendationStatus"] == "needs_confirmation"
+    assert "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다." in reference["reason"]
+    assert "인허가 상태는 확인이 필요합니다." in reference["reason"]
     assert trial["publicDataReference"] is None
     assert trial["quoteLabel"] == "체험용 예약 견적"
     assert trial["quote"]["estimatedPrice"] == 20000
@@ -110,6 +113,9 @@ def test_public_reference_and_trial_quote_are_separate_in_search_tool(
 def test_chat_shows_public_rule_reference_price_and_trial_quote(
     client, db, pet, monkeypatch, nearby_reference_places,
 ):
+    _, limited = add_menu(db, "체중 제한 미용실", 37.002, "grooming", 15000)
+    limited.weight_pricing = [{"maxKg": 3, "price": 15000, "durationMinutes": 60}]
+    db.flush()
     memory = InMemoryConversationStore()
     monkeypatch.setattr(conversation, "_open_store", lambda **_: nullcontext(memory))
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
@@ -139,10 +145,13 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
     assert response.status_code == 200, response.text
     answer = response.json()
     reply = answer["reply"]
-    assert "웃개 · 0m" in reply
+    assert "확인 필요 · 웃개 · 0m" in reply
     assert "확인된 이용 규정 · 사전예약 필수, 당일 예약 불가" in reply
     assert "공공데이터 참고 요금 · 3kg 미만 소형견 가위컷 110000원" in reply
     assert "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다." in reply
+    assert "추천 · 가상 미용실" in reply
+    assert "불가 · 체중 제한 미용실" in reply
+    assert "3.2kg 아이는 이용할 수 없는 서비스예요." in reply
     assert "체험용 예약 견적 · 20,000원" in reply
     for place in nearby_reference_places:
         assert f"[견적 확인](/nearby/{place.id}/quote)" in reply
@@ -156,6 +165,7 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
 def test_only_quote_eligible_hotel_candidates_get_a_hotel_link():
     place_id = uuid4()
     reference_only_id = uuid4()
+    unavailable_id = uuid4()
     hotel = {
         "placeId": str(place_id),
         "placeName": "호텔",
@@ -167,13 +177,18 @@ def test_only_quote_eligible_hotel_candidates_get_a_hotel_link():
         "publicDataReference": None,
         "quote": None,
         "reason": "실제 요금과 예약 가능 여부는 업체 확인이 필요합니다.",
+        "recommendationStatus": "needs_confirmation",
     }
     reference_only = {**hotel, "placeId": str(reference_only_id), "trialAvailable": False}
+    unavailable = {
+        **hotel, "placeId": str(unavailable_id), "recommendationStatus": "unavailable",
+    }
 
-    reply = render_place_results({"hotel": [hotel, reference_only]})
+    reply = render_place_results({"hotel": [hotel, reference_only, unavailable]})
 
     assert f"[견적 확인](/nearby/{place_id}/quote?service=hotel)" in reply
     assert str(reference_only_id) not in reply
+    assert str(unavailable_id) not in reply
 
 
 @pytest.mark.parametrize("kind", ["grooming", "hotel"])
@@ -298,3 +313,148 @@ def test_invalid_pet_is_not_treated_as_an_empty_search(db, pet):
     with pytest.raises(HTTPException) as error:
         search(uuid4())
     assert error.value.status_code == 404
+
+
+def search_reply(db, pet, monkeypatch, kind, *, budget=None):
+    monkeypatch.setattr(place_search_tools, "Session", lambda _: nullcontext(db))
+    day = datetime.now(KST).date() + timedelta(days=2)
+    start = datetime.combine(day, time(14), tzinfo=KST) if kind == "grooming" else None
+    check_in = day if kind == "hotel" else None
+    check_out = day + timedelta(days=2) if kind == "hotel" else None
+    rows = place_search_tools._search(
+        place_search_tools.PlaceSearchContext(pet.user_id, pet.id, 37, 127),
+        kind, start, check_in, check_out, budget,
+    )
+    return render_place_results({kind: select_place_results(rows)})
+
+
+def test_peak_fee_is_included_in_candidate_budget(db, pet, monkeypatch):
+    _, room = add_menu(db, "성수기 호텔", 37, "hotel", 40000)
+    peak_day = datetime.now(KST).date() + timedelta(days=3)
+    room.extra_options = [
+        {
+            "id": str(uuid4()),
+            "name": "성수기",
+            "applyMode": "auto",
+            "amountType": "percent",
+            "amount": 20,
+            "autoRule": "date_range",
+            "startsOn": peak_day.isoformat(),
+            "endsOn": peak_day.isoformat(),
+        }
+    ]
+    db.flush()
+
+    assert "추천 · 성수기 호텔" in search_reply(db, pet, monkeypatch, "hotel", budget=88000)
+    reply = search_reply(db, pet, monkeypatch, "hotel", budget=87999)
+    assert "요청 조건을 충족한 업체를 확인하지 못했어요." in reply
+    assert "불가 · 성수기 호텔" in reply
+    assert "견적 88,000원이 예산 87,999원을 초과해요." in reply
+
+
+@pytest.mark.parametrize("kind", ["grooming", "hotel"])
+def test_existing_reservation_blocks_only_full_candidate(db, pet, monkeypatch, kind):
+    full, service = add_menu(db, "만석 업체", 37, kind, 20000)
+    add_menu(db, "빈자리 업체", 37.002, kind, 20000)
+    other_pet = Pet(user_id=pet.user_id, name="두부", weight_kg=4)
+    db.add(other_pet)
+    db.flush()
+    day = datetime.now(KST).date() + timedelta(days=2)
+    if kind == "hotel":
+        # 조회의 두 번째 숙박일만 채운다.
+        start = datetime.combine(day + timedelta(days=1), full.check_in_time, tzinfo=KST)
+        end = datetime.combine(day + timedelta(days=2), full.check_out_time, tzinfo=KST)
+    else:
+        start = datetime.combine(day, time(14), tzinfo=KST)
+        end = start + timedelta(hours=1)
+    db.add(
+        Reservation(
+            user_id=pet.user_id,
+            pet_id=other_pet.id,
+            service_id=service.id,
+            start_at=start,
+            end_at=end,
+            total_price=20000,
+            status="confirmed",
+            booking_mode="auto",
+            quote_snapshot={},
+            selected_options=[],
+        )
+    )
+    db.flush()
+
+    reply = search_reply(db, pet, monkeypatch, kind)
+    assert "추천 · 빈자리 업체" in reply
+    assert "불가 · 만석 업체" in reply
+    assert "선택한 일정에 남은 자리가 없어요." in reply
+
+
+def test_candidate_distinguishes_unverified_vaccination_from_neuter_requirement(
+    db,
+    pet,
+    monkeypatch,
+):
+    vaccinated, _ = add_menu(db, "접종 확인 호텔", 37, "hotel", 20000)
+    neutered, _ = add_menu(db, "중성화 조건 호텔", 37.001, "hotel", 20000)
+    ambiguous, _ = add_menu(db, "문의 필요 호텔", 37.002, "hotel", 20000)
+    vaccinated.requirements = ["종합백신을 맞은 아이만 이용할 수 있어요"]
+    neutered.requirements = ["중성화한 아이만 숙박할 수 있어요"]
+    ambiguous.requirements = ["중성화하지 않았어도 숙박할 수 있어요"]
+    pet.neuter_status = "intact"
+    db.flush()
+
+    reply = search_reply(db, pet, monkeypatch, "hotel")
+    assert "확인 필요 · 접종 확인 호텔" in reply
+    assert "예방접종 조건을 충족하는지 확인해 주세요." in reply
+    assert "불가 · 중성화 조건 호텔" in reply
+    assert "중성화한 반려견만 이용할 수 있어요." in reply
+    assert "확인 필요 · 문의 필요 호텔" in reply
+
+    pet.neuter_status = "neutered"
+    db.flush()
+    assert "추천 · 중성화 조건 호텔" in search_reply(db, pet, monkeypatch, "hotel")
+
+
+def test_public_candidate_uses_license_for_requested_service(
+    db,
+    pet,
+    monkeypatch,
+    nearby_reference_places,
+):
+    place = db.scalar(select(Place).where(Place.name == "웃개"))
+    place.categories = ["grooming", "hotel"]
+    now = datetime.now(KST)
+    snapshot = PlaceSyncLog(mode="apply", status="success", started_at=now)
+    db.add(snapshot)
+    db.flush()
+    for license_type, status, match in [
+        ("grooming", "suspended", "matched"),
+        ("boarding", "closed", "pending"),
+    ]:
+        db.add(
+            PlaceLicense(
+                place_id=place.id,
+                source="mois",
+                license_type=license_type,
+                management_no=license_type,
+                status=status,
+                match_status=match,
+                last_seen_at=now,
+                last_seen_run_id=snapshot.id,
+                payload_hash="test",
+            )
+        )
+    db.flush()
+
+    assert "웃개" not in search_reply(db, pet, monkeypatch, "grooming")
+    reply = search_reply(db, pet, monkeypatch, "hotel")
+    assert "확인 필요 · 웃개" in reply
+    assert "이 업종의 인허가 상태는 확인이 필요합니다." in reply
+
+    boarding = db.scalar(select(PlaceLicense).where(PlaceLicense.license_type == "boarding"))
+    boarding.status = "active"
+    boarding.match_status = "matched"
+    db.flush()
+    reply = search_reply(db, pet, monkeypatch, "hotel")
+    assert "확인 필요 · 웃개" in reply  # 실제 요금과 빈자리 확인은 별도로 필요하다.
+    assert "이 업종의 인허가 상태는 확인이 필요합니다." not in reply
