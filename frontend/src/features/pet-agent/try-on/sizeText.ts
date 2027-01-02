@@ -11,6 +11,7 @@ export type SizeBadge = { isSafe: boolean; text: string };
 function shortVerdict(size: SizeVerdict): string {
   if (size.verdict === "fit") return "잘 맞아요";
   const part = (["chest", "neck", "back"] as const).find(key => size[key].verdict === size.verdict && size[key].slackCm !== null);
+  if (size.verdict === "unfit" && !part) return "안 맞아요"; // 하네스처럼 몸 치수 범위와 견주면 얼마나 벗어났는지는 모른다
   if (size.verdict === "unknown" || !part) return "확인 필요";
   const isSmall = size[part].slackCm! <= 5; // reasonOf와 같은 기준
   const word = part === "back" ? (isSmall ? "짧아요" : "길어요") : isSmall ? "작아요" : "커요";

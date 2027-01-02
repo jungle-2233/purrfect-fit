@@ -5,9 +5,10 @@ import { fetchClothFolder } from "@/components/dog-3d/productClothes";
 import { useShownStage } from "@/components/dog-3d/shownStage";
 import { SERVICES } from "./services";
 
-const FIRST_WAIT_MS = 1200; // 강아지가 나온 뒤 첫 장면까지
+const CALM_MS = 7000; // 털을 늘리느라 바쁜 처음 몇 초를 기다리는 시간. 옷을 만드는 시간까지 더해서 길어도 이만큼이다
+const FIRST_WAIT_MS = 600; // 준비가 끝난 뒤 첫 옷을 입을 때까지. 준비하는 몇 초 동안은 평소 모습으로 서 있다
 const STAND_MS = 700; // 엎드려 있다가 일어나는 시간
-const DRESSED_MS = 500; // 옷을 입은 뒤 걷기 시작할 때까지
+const DRESSED_MS = 500; // 옷을 입은 뒤 뛰거나 걷기 시작할 때까지
 
 /** 장면마다 입을 옷을 미리 받는다. 못 받은 옷은 건너뛴다. */
 async function loadOutfits(): Promise<Record<string, DogOutfit[]>> {
@@ -43,12 +44,17 @@ async function play({ stage, outfits, wear, signal }: Show) {
     const timer = setTimeout(end, ms);
     signal.addEventListener("abort", end);
   });
+  const calmUntil = performance.now() + CALM_MS;
   // 입을 옷을 먼저 다 만들어 둔다. 입히면서 만들면 그동안 앞의 옷을 입은 채로 멈춰 있는다
   const ready = new Set<DogOutfit>();
   for (const outfit of Object.values(outfits).flat()) {
     if (signal.aborted) return;
     await stage.prepare(outfit).then(() => ready.add(outfit), () => {}); // 못 만든 옷은 건너뛴다
   }
+  await stage.prepareScenes().catch(() => {}); // 못 해도 장면은 나온다
+  await stage.untilCalm(signal, calmUntil);
+  if (signal.aborted) return;
+  stage.setShow(true);
   await wait(FIRST_WAIT_MS);
   for (let index = 0; !signal.aborted; index = (index + 1) % SERVICES.length) {
     const { id, scene, seconds } = SERVICES[index];
@@ -62,8 +68,10 @@ async function play({ stage, outfits, wear, signal }: Show) {
       if (signal.aborted) return;
       await wear(outfit); // 가만히 서 있을 때 갈아입힌다
       if (signal.aborted) return;
-      if (!scene) stage.cheer(); // 새 옷을 입을 때마다 신나서 방방 뛴다
-      await wait(scene ? DRESSED_MS : seconds * 1000);
+      await wait(DRESSED_MS);
+      if (scene || signal.aborted) continue;
+      stage.cheer(); // 새 옷을 입을 때마다 신나서 방방 뛴다
+      await wait(seconds * 1000);
     }
     if (!scene || signal.aborted) continue;
     void stage.showService(scene);
@@ -105,6 +113,7 @@ export function useServiceShow(isOn: boolean): ServiceShow {
       stopping.abort();
       waiting.current = null;
       setOutfit(null);
+      stage.setShow(false);
       void stage.showService(null);
     };
   }, [isPlaying, stage, outfits]);

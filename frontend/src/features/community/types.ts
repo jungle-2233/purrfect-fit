@@ -67,6 +67,7 @@ export type Consult = {
   aiSources: { sourceId: string; title: string; publisher: string; url: string; summary: string }[];
   /** 수의사에게 보내지 않았으면 null */
   status: ConsultStatus | null;
+  sentAt: string | null;
   /** 보낼 때의 단골 병원 이름 */
   regularVetName: string | null;
   /** 다른 수의사도 맡을 수 있다. */

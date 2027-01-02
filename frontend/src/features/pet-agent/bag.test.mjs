@@ -90,7 +90,16 @@ test("기존 조끼 옵션의 수량은 합계에 한 번만 반영하고 다른
 });
 
 test("옷은 입혀 보고, 먹는 상품은 먹여 보고, 나머지는 상세만 본다", () => {
-  assert.deepEqual(["clothes", "food", "snack", "health", "outdoor"].map(previewOf), ["wear", "eat", "eat", "eat", null]);
+  const preview = category => previewOf({ category, productId: "x" });
+  assert.deepEqual(["clothes", "food", "snack", "health", "outdoor"].map(preview), ["wear", "eat", "eat", "eat", null]);
+});
+
+test("3D가 준비된 하네스는 옷처럼 입혀 보고, 같은 산책·외출 상품인 이동가방은 입히지 않는다. 옵션은 지금처럼 직접 고른다", () => {
+  const harness = { ...cloth("d964b07c-392f-51a8-87d5-2221fc47a69a", "xs", "available"), category: "outdoor" };
+  assert.equal(previewOf(harness), "wear");
+  assert.equal(previewOf({ ...harness, productId: "carrier" }), null);
+  assert.ok(picksOption(harness));
+  assert.deepEqual(firstPicks({ result: { recommended: [harness] } }), []); // 누르기 전에는 골라 두지 않는다
 });
 
 test("3D 옷이 없으면 고르기만 하고, 만드는 중이면 준비 중으로 알리고, 모르면 입혀 볼 수 있게 둔다", () => {

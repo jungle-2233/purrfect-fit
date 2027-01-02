@@ -300,13 +300,27 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
     if (rough) dressRough();
     return isDone;
   }
-  /** 곧 입힐 상품을 입히지 않고 만들어만 두고, 그리는 셰이더도 준비한다. 그러면 갈아입힐 때 화면이 멈추지 않는다 */
-  async function prepare(outfit, camera, scene) {
+  const tried = new WeakSet();   // 한 번 그려 본 재질
+  /**
+   * 곧 입힐 상품을 입히지 않고 만들어만 두고, 그릴 준비도 한다. 그러면 갈아입힐 때 화면이 멈추지 않는다
+   * @param tryOut (그릴 것, 그림자에 그릴 것인지) => Promise. 안 보이게 한 번 그려 본다(dog-stage.js)
+   */
+  async function prepare(outfit, camera, scene, tryOut) {
     if (outfit.item.footwear) return;
-    const [seen, cast] = outfit.item.headwear ? await headwear.prepare(outfit, breathe) : await wardrobe.prepare(outfit);
-    const old = renderer.getRenderTarget(), ready = seen.map(one => renderer.compileAsync(one, camera, scene));
-    renderer.setRenderTarget(rt); ready.push(...cast.map(one => renderer.compileAsync(one, cam, caster))); renderer.setRenderTarget(old); await Promise.all(ready);
-    for (const one of seen) one.traverse(o => { for (const key of ['map', 'bumpMap']) if (o.material?.[key]) renderer.initTexture(o.material[key]); });
+    const [seen, cast, images = []] = outfit.item.headwear ? await headwear.prepare(outfit, breathe) : await wardrobe.prepare(outfit);
+    for (const one of seen) { await renderer.compileAsync(one, camera, scene); await breathe(); }   // 한꺼번에 하면 그동안 화면이 멈춘다
+    for (const one of cast) { const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); const ready = renderer.compileAsync(one, cam, caster); renderer.setRenderTarget(old); await ready; await breathe(); }
+    const pictures = new Set(images); for (const one of seen) one.traverse(o => { for (const key of ['map', 'bumpMap']) if (o.material?.[key]) pictures.add(o.material[key]); });
+    for (const one of pictures) { renderer.initTexture(one); await breathe(); }
+    // 셰이더를 준비해 둬도 그래픽 카드는 처음 그릴 때 마저 준비하느라 멈춘다. 가만히 서 있는 동안 하나씩 그려 본다
+    for (const [list, isCast] of [[seen, false], [cast, true]]) {
+      const looks = []; for (const one of list) one.traverse(o => { if (o.isMesh && !tried.has(o.material)) { tried.add(o.material); looks.push(o); } });
+      for (const o of looks) { const copy = new THREE.Mesh(o.geometry, o.material); copy.frustumCulled = false; await tryOut(copy, isCast); }   // 모자는 쓰고 있을 수도 있어서 옮기지 않고 따로 그린다
+    }
+  }
+  /** 그림자에 그릴 것을 한 번 그려 본다. 곧 update가 지우고 다시 그린다 */
+  function tryCast(one) {
+    const old = renderer.getRenderTarget(); cast.visible = false; caster.add(one); renderer.setRenderTarget(rt); renderer.render(caster, cam); renderer.setRenderTarget(old); caster.remove(one); cast.visible = true;
   }
   function setFit(newSize = {}, newRatios = ratios) {
     size = newSize; ratios = newRatios; const f = fitDog(size, ratios, breed), u = fitUniforms(f), at = p => fitPos(f, p); U.uFit.value.fromArray(u.uFit); U.uFit2.value.fromArray(u.uFit2); U.uBelly.value = u.uBelly; U.uRise.value.fromArray(u.uRise); U.uMid.value = at([0, 0.228, 0])[1];
@@ -331,7 +345,7 @@ export async function loadDog(renderer, base, signal, level = 0, dresses = true,
   const dressRough = () => { for (const name of ['aUnder', 'aPress']) rough.setAttribute(name, sg.getAttribute(name)); };   // 성긴 살도 옷에 덮인 자리를 숨긴다
   const dog = {
     onRedraw() {},   // 옷이 뒤늦게 바뀌어 다시 그려야 할 때 부른다. 멈춘 화면은 바뀐 것이 있을 때만 그린다(dog-stage.js)
-    group, motion, breed, skin: { pos: a.sPos, bone: a.sBone }, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, prepare, headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
+    group, motion, breed, skin: { pos: a.sPos, bone: a.sBone }, touch: feel.touch, press: feel.press, lowest: feel.lowest, crown: feel.crown, wear, prepare, tryCast, tongueSample: () => new THREE.Mesh(tongue.mesh.geometry, tongue.mesh.material), headwear, footwear, fitMap, planOutfits: wardrobe.plan, isCrowded: wardrobe.isCrowded, get wornId() { return headwear.wornId ?? footwear.wornId ?? wardrobe.wornId; }, setFit, setLook, salon, get loaded() { return fur.n; }, get strands() { return wanted; }, get isSmall() { return small; },
     get level() { return level; },
     /** slowly = 털 수를 한 번에 바꾸지 않고 update에서 조금씩 바꾼다. */
     setLevel(n, slowly = false) {

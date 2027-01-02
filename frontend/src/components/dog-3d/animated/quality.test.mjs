@@ -69,6 +69,16 @@ test("빠른 기기는 털을 한 단계씩 늘려 끝까지 올라간다", asyn
   assert.equal(dog.loads, 1);
 });
 
+test("털을 늘리는 동안에는 바쁘다고 하고, 다 늘리면 한가하다고 한다", async () => {
+  const dog = makeDog();
+  const quality = control(dog);
+  await run(quality, dog, () => 4, 1);
+  assert.equal(quality.isSettled, false);
+  await run(quality, dog, () => 4);
+  assert.equal(dog.level, FULL);
+  assert.equal(quality.isSettled, true);
+});
+
 test("휴대폰도 매끄러우면 털을 더 받아 버티는 데까지 늘린다", async () => {
   const dog = makeDog();
   await run(control(dog, { touch: true }), dog, device(1)); // 약 16만 올까지 버틴다
