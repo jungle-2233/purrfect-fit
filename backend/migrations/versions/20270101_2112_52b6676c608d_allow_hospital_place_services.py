@@ -1,7 +1,7 @@
 """allow hospital place services
 
 Revision ID: 52b6676c608d
-Revises: aa447ec1fdb0
+Revises: 341e216f5dc8
 Create Date: 2027-01-01 21:12:52.887317
 
 """
@@ -9,7 +9,7 @@ Create Date: 2027-01-01 21:12:52.887317
 from alembic import op
 
 revision = "52b6676c608d"
-down_revision = "aa447ec1fdb0"
+down_revision = "341e216f5dc8"
 branch_labels = None
 depends_on = None
 
