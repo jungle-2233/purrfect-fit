@@ -1,6 +1,6 @@
 # 검증 안내와 재개 절차
 
-**현재 기록**: 2027-01-02 · 기존 동작 보존에 이어 [검증용 구성의 비교 결과](#검증용-구성의-비교-결과)까지 기록했다. 수치 계산, 여러 자료의 의미 해석, 실제 모델 측정과 운영 전환은 제외했다.
+**현재 기록**: 2027-01-02 · [구매 조건과 검사 시점 비교](#구매-조건과-검사-시점-비교)에서 기존 정책 적용과 모델 요청 수를 확인했다. [기존 검사 연결 제안](#검증용-구성의-비교-결과)과 [계산 단독 검증](#계산-단독-검증)은 이전 실험 기록이다. 여러 자료의 의미 해석, 실제 모델 측정과 운영 전환은 제외했다.
 
 ## 다시 시작할 때
 
@@ -76,7 +76,7 @@ demo: error: 공유 DB 대상 불일치 또는 지원하지 않는 연결 설정
 
 ## F · 실제 추천 경로 검증
 
-2027-01-02 · `d22e6268` 기준으로 T010–T015만 진행한다. 앞서 준비한 전용 `shopping` DB(UTC), 외부 연결 차단과 모델 요청 금지를 유지한다.
+2027-01-02 · 공통 경로는 `d22e6268`, 계산 확장은 `e146bd9e`를 기준으로 비교했다. 앞서 준비한 전용 `shopping` DB(UTC), 외부 연결 차단과 모델 요청 금지를 유지했다.
 
 - T010: `tests/test_recommendations.py`의 `default_shopper` 3건과 `tests/test_situation_eval.py`의 기본 구성 검사 3건 통과. 연어만 든 간식 1개 추천, 닭 혼합 1개 제외, 소만 든 간식은 원료 검사에서 탈락했다. 판매자 설명에 한 장 폭 40cm, 나란히 설치 가능이라고 적은 합성 매트(재고 2개)의 두 조건 모두 `other`로 차단됐다. `TestModel`로 `record_pet_changes`, `search_products`, `product_detail`, `final_result`의 설명·스키마와 지침 14개를 비교용으로 확보했다.
 
@@ -134,19 +134,71 @@ demo: error: 공유 DB 대상 불일치 또는 지원하지 않는 연결 설정
 
 ### 평가 방법의 독립 확장 검증
 
-[SC-005](spec.md#measurable-outcomes) · **현재 미검증**. T015까지의 공통 경로를 기준으로 삼는다. [기존 정책 교체 결과](#동작-보존과-독립-변경-검증)는 비교 자료이며 새 방법을 추가한 결과는 별도로 기록한다.
+[SC-005](spec.md#measurable-outcomes) · **기존 도구를 선택해 사용할 수 있는 구조를 검증했다.** 실제 모델의 자율 선택 정확도는 미측정이다. [연결 제안](#검증용-구성의-비교-결과)은 추가 검사를 실행하지 않았다. 아래 계산 실험은 개발자가 새 방법을 연결한 기록이다. 근거 해석·조합 실험은 이번 범위에서 제외한다.
 
-1. **계산만 연결 / 근거 해석만 연결**: 다른 방법을 연결하지 않은 상태로 각각 `run_shopping_turn()`에서 검색부터 최종 본문·카드까지 확인한다. [독립 실행 사례](#공통-처리와-독립-검증)에서 근거 변경 전후의 판정과 추천 자격을 대조한다.
-2. **함께 연결**: 같은 상품·옵션에 수량 조건과 포장 조건을 모두 요구한다. 둘 다 충족한 경우에서 한 조건씩 불충족 또는 근거 부족으로 바꾼다. 그대로 둔 조건의 판정은 단독 실행과 같아야 하고, 다른 필수 조건까지 모두 충족할 때만 권할 수 있다.
-3. **코드 대조**: 각 경우에 기준 버전, 실행 사례와 결과, 변경한 파일·함수와 이유를 남긴다. 두 방법을 함께 쓸 때만 필요한 변경도 구분한다. 후보 탐색·상품군 적합성 판정에 필요했던 수정 건수와 공통 실행부가 방법별 규칙·상태를 해석한 위치 수를 근거와 함께 기록한다. 둘 다 0이어야 한다. 특히 근거가 바뀌었을 때 누가 이전 판정을 폐기하는지 호출부까지 확인한다.
+1. 전용 판정 정책이 없는 상품과 미확인 필수 요구를 고정한다. `run_shopping_turn()`에서 AI가 요청한 검사, 실제 실행, 돌려받은 결과와 최종 본문·카드를 대조한다.
+2. 검사 생략·오선택·자료 부족 시 미확인 조건을 통과시키지 않는지 확인한다. 기존 필수 검사는 항상 유지한다. 같은 자료로 확인된 결과는 중복 실행하지 않는다.
+3. 상품군 전용 규칙이나 후보 탐색 변경 없이 처리했는지, 공통 실행부가 검사 규칙과 상태를 해석하는 곳이 없는지 기록한다.
 
 각 경우의 기록 끝에 통과·실패·미검증 중 하나와 이유를 적는다. 기능 검사만 통과했거나 코드 대조 기록이 빠졌으면 구조 검증은 미완료다.
 
+#### 전용 정책이 없는 상품군에서의 도구 선택 결과
+
+`e146bd9e` 이후 검증용 `build_shopper(evaluate_conditions=True)`로 `run_shopping_turn()`을 실행했다. `FunctionModel`로 검사 선택과 생략을 통제했다. `living` 매트와 `food` 사료는 `suitability/categories/registry.py`의 전용 정책과 하네스 식별에 해당하지 않는다. DB에 존재하는 판매 카테고리 내에서 전용 판정 정책이 없다는 의미다.
+
+- **등록 태그**: `test_selected_check_controls_review_without_category_policy`에서 처음에 미확인인 방수 조건을 유지했다. 방수 태그가 있는 매트에 `check_product_tags`를 요청했을 때만 본문과 카드에 남았다. 검사를 생략하거나 `check_ingredients`를 선택하거나, 태그가 없거나, `waterproof_cover` 및 `waterproof아님`만 있을 때는 같은 권유가 거절됐다. 6건 중 유효한 권유 1건, 오추천 0건. 저장 후 다시 읽은 본문·표도 대조했다.
+- **포함 원료**: `test_selected_ingredient_check_uses_current_candidates_once`에서 같은 사료 품목의 `check_ingredients` 결과를 보고 연어가 확인된 상품만 권했다. 소고기 상품은 연어 미확인, 닭 혼합 상품은 기존 알레르기 검사에서 제외됐다. 도구를 두 번 호출했을 때 `has_required_ingredients()`는 공개된 두 상품에 각 한 번 실행됐다. `test_selected_checks_reuse_only_the_same_positive_fact`에서 기존 필수 검사로 확인된 원료는 별칭 재조회 없이 재사용하고 제외·포장 조건에 전용하지 않았다.
+- **범위와 수명**: `test_selected_checks_are_scoped_to_item_and_publication`에서 같은 상품·같은 조건도 다른 품목에 결과가 전달되지 않았다. 잘못된 키와 중복 요청은 거절했고 상세 재조회 후 새 버전만 제출해도 재검사 없이 통과할 수 없었다. `test_ingredient_check_cannot_publish_after_source_replaced`에서는 원료 조회 중 교체된 근거의 결과를 반환하지 않았다.
+- **발견한 문제**: 도구 연결 전 `Unknown tool name: 'check_ingredients'. Available tools: 'final_result', 'product_detail', 'record_pet_changes', 'search_products'`. 연결 후 `waterproof아님`만으로 `{'surface': 'met'}`이 반환돼, 기존 `validate_tags()`로 등록 코드와 충돌 여부를 확인한 후 `match_traits()`에 상품 태그만 전달했다. 원료 조회 중 교체 사례의 `AssertionError: assert 'error' in {'criterion_results': ...}`는 조회 후 공개 자료의 동일성을 확인해 해결했다.
+- **당시 확인한 범위**: 조회 후 검사 도구의 실행과 실제 추천을 확인했다. 이후 기피 동의 등에서 입력 경로에 따른 차이를 발견해 [조건 확정과 사전 선택](#구매-조건과-검사-시점-비교)을 보완했다.
+
+`backend/`에서 격리 DB와 모델 요청 차단 후 `tests/test_recommendations.py tests/test_situation_eval.py -k 'ingredient_check or selected_check or check_links or requirement_evaluation_is_an_isolated'` 12건 통과. 도구를 별도로 호출하면 해당 호출과 결과를 읽는 모델 요청이 추가될 수 있다. 첫 요구 해석의 정확성, 실제 호출 비용과 지연은 이 결과로 알 수 없다.
+
+**사전 선택 도입 전**: `uv run --frozen pytest` 전체 2,232건 통과(114.03초). 직전 결과 2,222건 중 누락 0건, 추가 10건이다. `uv run --frozen ruff check .`, `uv run --frozen alembic check`, `git diff --check e146bd9e` 통과. 기본 구성의 도구·출력 4개와 지침 14개는 최초 원본과 같았다.
+
+#### 구매 조건과 검사 시점 비교
+
+`run_shopping_turn()`에 `FunctionModel`을 전달해 같은 반려견과 방수 태그가 있는 매트 한 개로 네 번의 독립 대화를 실행했다. 각 대화에서 “방수되는 매트 찾아줘”를 입력하고 `keywords="매트"`를 사용했다. 일반 구성은 `conditions`로 필수 태그를 걸었다. 검증용 구성은 `criteria`에 `key="surface"`, `subject="product_tag"`, `expected="waterproof"`를 지정하고 검사 시점만 바꿨다. 모두 같은 상품을 추천했다.
+
+| 구성과 행동 | 모델 요청 | 모의 입력 토큰 추정 | 추가 태그 검사 실행 |
+| --- | ---: | ---: | ---: |
+| 기본 구성의 기존 필터 | 2 | 838 | 0 |
+| 첫 검색에서 `check="check_product_tags"` 선택 | 2 | 872 | 1 |
+| 첫 검색 결과를 보고 `check_product_tags` 선택 | 3 | 1,363 | 1 |
+| 사전 선택 후 같은 검사를 다시 요청 | 3 | 1,365 | 1 |
+
+`app.core.ai`의 요청별 `requests`, `input_tokens`와 `match_traits()` 호출을 대조했다. 입력량은 `FunctionModel`의 메시지 기반 근삿값이다. 실제 모델의 토큰·비용·응답 시간으로 사용하지 않는다. 같은 근거로 검사를 반복하지 않아도 모델이 별도 요청을 보내면 왕복은 발생한다. 원문 해석이나 추가 조회 필요성은 이 실험에서 통제했다.
+
+- **조건 확정**: 수정 전 `criteria`만 보냈을 때 기피 특징 동의, 포함·제외 충돌, 미등록 원료 안내가 모두 빠졌다. `test_review_conditions_preserve_search_decisions`에서 기본 경로와 사전·사후 선택의 검색 차단 사유, 본문, 카드와 표를 대조했다. 세 사례 모두 차이 0건이다. `test_review_checks_cannot_override_exclusions_or_consent`는 제외를 포함 검사로 전달하거나 다른 검사를 지정하거나 동의와 새 조건을 섞는 입력을 차단한다.
+- **검사 시점**: `test_planned_checks_finish_with_search_and_answer`에서 한 응답에 방수 매트와 연어 사료의 검색·검사를 요청했다. 두 번째 모델 요청으로 두 상품을 추천했다. 닭이 든 사료는 제외됐고 검토 상품은 표의 직접 선택 대상이 되지 않았다. `test_check_timing_does_not_change_filters_or_saved_conditions`에서는 조회 시점에 따라 소고기 사료가 검토 대상에서 빠지던 문제를 수정했다. 첫 조회와 재검색에서 검토 대상은 같고, 명시한 필수 원료 필터가 있으면 두 조회 모두 유지한다.
+- **상태와 책임**: `test_review_tag_keeps_product_policy_but_not_table_permissions`에서 기존 필터를 유지하고 같은 턴의 재검색까지 상품군 판정에 요청 특징을 전달했다. 저장 직전 상태와 복원 상태를 비교해 임시 태그가 남지 않음을 확인했다. `policies/product_suitability.py`의 `evaluate_shopping_turn()`은 구매 이력과 상품군 판정에 쓸 범위를 `SearchScope.for_product_policy()`로 받는다. 검사별 실행·근거 재사용은 `PurchaseEvaluation._verify_features()`에 있다. `e146bd9e` 대비 `policies/candidate_retrieval.py`, `suitability/`, `policies/recommendation_selection/`, `policies/shopping_table/`, `pet_agent/`는 변경하지 않았다.
+
+**최종 확인**: `backend/`에서 전용 DB를 사용하고 외부 모델 요청을 차단했다. `uv run --frozen pytest` 전체 2,239건 통과(137.93초). 직전 2,232건 중 누락 0건, 추가 7건이다. 중간에 임시 저장소 용량이 부족해 전용 DB를 옮긴 뒤 재실행했다. `uv run --frozen ruff check .`, `uv run --frozen alembic check`, `git diff --check e146bd9e` 통과. 기본 구성의 도구·출력 4개와 지침 14개는 원본과 일치했다.
+
+### 계산 단독 검증
+
+2027-01-02 · `e146bd9e` 기준. 검증용 `build_shopper(evaluate_conditions=True, verified_measurements=...)`와 `FunctionModel`로 `run_shopping_turn()`을 실행했다. `tests/test_recommendations.py`의 `requirement_turn`은 응답마다 저장 후 다시 읽은 본문과 표를 대조했다. `_mat_spec()`은 기존 `_sample_mat()`과 같은 합성 매트의 판매자 설명과 옵션에 한 장의 유효 폭과 나란히 합산 가능한 배치를 연결한다. [출처 계약](contracts/selection.md#동일-옵션의-규격과-구매-가능-수량)에 따라 모델이 제공한 숫자로 상품 규격을 채우지 않는다.
+
+- **같은 매트, 다른 비교**: 변경 전 `test_measurement_turn_width_boundary`의 ‘이상’에서 카드가 비어 `AssertionError: assert [] == [UUID(...)]`가 발생했다. 계산 연결 후 40cm 두 장이 80cm 이상일 때 새 제안만으로 본문과 카드에 상품 하나가 남았다. 80cm 초과는 카드와 권유 문구가 모두 없었다. 기본 구성은 두 경우 모두 기존 차단을 유지했다.
+- **값과 출처**: 20g 한 봉과 세 봉 합계 0.06kg을 확인했다. 내용량으로 단백질량을 주장하거나 질량과 부피를 섞은 경우, 12개를 2개로 줄이거나 목표 180을 80으로 바꾼 제안은 막았다. 합산 배치 미확인·불일치, 다른 옵션, 설명 변경·잘림, 규격 누락·충돌도 차단했다. 상세에서 완전한 자료를 새로 받으면 다시 계산했다. 프로필 갱신이나 40cm에서 35cm로 바뀐 설명을 조회한 뒤에는 직전 버전으로 권할 수 없었다.
+- **구매 가능 여부**: 기본가 9,000원, 추가금 1,000원인 같은 옵션 두 개는 총 20,000원까지 허용했다. 총예산 19,999원 또는 재고 한 개이면 폭을 충족해도 차단했다. 다른 옵션의 재고를 더하지 않았다.
+- **정정·철회**: 별도 요청에 앞선 품목 상태를 제공한 도구·정책 검사에서 42cm 두 장은 80cm 이상을 통과하고 90cm 초과로 정정하면 탈락했다. 폭만 철회하면 수량과 총예산을 다시 확인했다. 다른 선호와 다른 품목은 유지됐다. 이 두 검사는 저장된 대화에서 새 요구를 복원하는 능력을 검증하지 않는다.
+- **오류 구별**: `test_measurement_first_interpretation_error_is_observable`은 ‘초과’를 첫 요청부터 ‘이상’으로 잘못 전달했다. 이때 서버가 ‘이상’을 적용해 원래 발화와 어긋난 추천이 1건 발생했다. 처음에 ‘초과’를 보낸 뒤 최종 제안에서 ‘이상’으로 바꾸면 거절했다. 전자는 의도적으로 주입한 최초 해석 오류이며 실제 모델의 오류율은 미측정이다.
+- **호출 집계**: 전용 `related` DB에서 `-k 'measurement_turn or measurement_first_interpretation'`으로 대화 29건을 재생했다. 추천 6건(최초 해석 오류 주입 1건 포함), 권유 없음 23건. 모의 모델 요청 85회, `search_products` 30회, `product_detail` 2회, `record_pet_changes` 1회, `final_result` 52회였다. 잘못된 구매 제안을 정정하는 요청을 포함한다.
+
+**전체 검사**: 격리 DB에서 `uv run --frozen pytest` 2,222건 통과(107.95초). 기존 2,186건 누락 없이 36건 추가(대화 29건, 정정·철회 2건, 규격·수량 입력 5건). `uv run --frozen ruff check .`, `uv run --frozen alembic check` 통과. 기본 구성의 도구·출력 4개와 지침 14개는 T010에 확보한 원본과 일치했다.
+
+**구조 판정: 계산 단독 통과.** `git diff e146bd9e`와 변경 전후 함수·클래스 대조 결과, 후보 탐색과 상품군별 판정 수정은 각각 0건, 공통 실행부에서 계산 규칙·상태를 해석하는 곳은 0건이다. `find_candidates()`, `evaluate_shopping_turn()`, `suitability/`, `pet_agent/runtime/`, `resolve_turn_selection()`은 그대로다. 다음은 계산을 연결하면서 바꾼 범위다.
+
+- `agent.py`의 `build_shopper()`와 `io/tool_definitions.py`의 `EvaluationTools`는 검증용 자료를 전달한다. 기본 도구와 `run_shopping_turn()`의 실행 순서는 유지했다. `io/structured_response.py`의 `CriterionEvidence`는 최초 요구와 대조할 수치 제안을 받는다.
+- `policies/search_conditions/scope.py`는 비교 기준과 변경 입력을 검증한다. `turn_state.py`의 `ShoppingTurn.previous_evaluations`는 요청 시작 시 제공한 이전 상태다. `policies/search_conditions/items.py`의 `validate_search_args()`와 `search_target()`은 `_continued_evaluation()`으로 대상 품목의 변경을 확인하고 유효한 요구만 새 평가에 전달한다.
+- `policies/requirement_evaluation.py`의 `PurchaseEvaluation`은 `PublishedProduct`의 최신 옵션과 `VerifiedMeasurement`를 대조하고 `_compare_measurement()`와 `_can_buy()`로 수치와 구매 가능 여부를 각각 판단한다. 기존 `invalidate()`·`replace_detail()`이 이전 공개 근거를 폐기하며, 최종 선택 시 같은 제안도 다시 계산한다. `tests/test_recommendations.py`에 경계·반례와 실제 경로 대조를 추가했다.
+
 ### 모의 검증 기록
 
-T024에서 기준 커밋·환경·입력·기대 근거와 실제 결과를 남긴다. A·B·C별로 추천 가능·불가 사례 수, 올바른 권유와 오추천, 근거 오류, 실패·복구, 모의 모델 요청·도구 호출 수를 분모와 함께 적는다. [기존 검사 결과 재사용](#기존-검사-결과-재사용)의 비교 결과도 기록한다. 첫 요구부터 틀린 입력, 올바른 요구 뒤에 틀린 제안, 올바른 제안을 잘못 판정한 경우를 분리한다. 의도적으로 넣은 해석 오류는 모델의 실제 오류율에 넣지 않는다.
+기준 커밋·환경·입력·기대 근거와 실제 결과를 남긴다. 첫 요구부터 틀린 입력, 올바른 요구 뒤에 틀린 검사 선택, 올바른 선택을 잘못 판정한 경우를 분리한다. 의도적으로 넣은 해석 오류는 모델의 실제 오류율에 넣지 않는다.
 
-F 완료에는 구조화된 요구에 대한 서버 처리, 검증 실패 시 우회 방지, [SC-005의 세 경우](#평가-방법의-독립-확장-검증) 통과가 모두 필요하다. SC-002의 실제 본문 의미, SC-003의 해석 정확성, SC-004는 실측 대기로 남긴다.
+F 완료에는 구조화된 요구에 대한 서버 처리, 검증 실패 시 우회 방지, [기존 검사 선택과 실행](#평가-방법의-독립-확장-검증) 확인이 필요하다. 실제 모델의 선택 정확성·본문 의미와 응답 시간은 실측 대기로 남긴다.
 
 ## 실측 승인 후
 
