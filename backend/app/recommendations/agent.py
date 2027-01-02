@@ -604,7 +604,7 @@ async def _prepare_shopping(
 
         location = payload.place_search_location
         turn.place_search_context = PlaceSearchContext(
-            user_id, turn.context.pet_id, location.latitude, location.longitude,
+            user_id, turn.context.pet_id, location.latitude, location.longitude, location.label,
         )
     prior_question = stock.current_question() if stock else None
     prompt = await _shopping_prompt(turn, table, session.cards)
@@ -649,7 +649,10 @@ async def _decide_shopping(
     if turn.place_search_results and not output.safety:
         from app.pet_agent.place_search import render_place_results
 
-        places = render_place_results(turn.place_search_results)
+        location = turn.place_search_context
+        places = render_place_results(
+            turn.place_search_results, location.label if location else None,
+        )
         answer.reply = "\n\n".join(part for part in (answer.reply, places) if part)
     if (turn.guidance and not output.safety
             and not turn.recovering_answer and not turn.requires_review):

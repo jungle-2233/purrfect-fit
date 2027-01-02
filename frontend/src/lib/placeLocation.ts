@@ -1,5 +1,7 @@
 import { loadMapSdk } from "@/lib/kakaoMaps";
-import type { SearchCenter } from "./places";
+
+export type SearchCenter = { latitude: number; longitude: number; label: string };
+export const SEOUL_FOREST_STATION = { latitude: 37.54365, longitude: 127.04469, label: "서울숲역" };
 
 export async function searchAddresses(query: string): Promise<SearchCenter[]> {
   const sdk = await loadMapSdk();

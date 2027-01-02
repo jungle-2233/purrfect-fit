@@ -140,11 +140,12 @@ def test_chat_shows_public_rule_reference_price_and_trial_quote(
     response = client.post("/api/pet-agent/turns", json={
         "petId": str(pet.id),
         "message": "이 위치에서 모레 오후 2시에 갈 미용실을 추천해줘.",
-        "placeSearchLocation": {"latitude": 37, "longitude": 127},
+        "placeSearchLocation": {"latitude": 37, "longitude": 127, "label": "기본 배송지"},
     })
     assert response.status_code == 200, response.text
     answer = response.json()
     reply = answer["reply"]
+    assert "검색 기준 · 기본 배송지" in reply
     assert "확인 필요 · 웃개 · 0m" in reply
     assert "확인된 이용 규정 · 사전예약 필수, 당일 예약 불가" in reply
     assert "공공데이터 참고 요금 · 3kg 미만 소형견 가위컷 110000원" in reply

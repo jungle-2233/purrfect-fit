@@ -22,6 +22,7 @@ class PlaceSearchContext:
     pet_id: UUID
     latitude: float
     longitude: float
+    label: str | None = None
 
 
 def _search(

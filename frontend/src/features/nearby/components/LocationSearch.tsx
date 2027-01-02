@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { searchLocations, type LocationOption } from "../location";
+import { searchLocations, type LocationOption } from "@/lib/placeLocation";
 import { centers, type SearchCenter } from "../places";
 
 export function LocationSearch({ initial, onSearch, onChoose }: { initial: string; onSearch: (term: string) => void; onChoose: (center: SearchCenter) => void }) {
