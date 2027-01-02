@@ -8,7 +8,6 @@ export const LETTER_MAX = 500;
 /** 답장 대기를 포함한 동시 펜팔 수. 받은 첫 편지도 따로 이만큼 쌓인다. */
 export const SLOT_MAX = 3;
 
-export const REPORT_DETAIL_MAX = 200;
 export const REPORT_REASONS: { code: ReportReason; label: string }[] = [
   { code: "abuse", label: "욕설이나 비방" },
   { code: "sexual", label: "성적인 내용" },

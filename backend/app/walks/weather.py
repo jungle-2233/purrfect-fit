@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 # 다른 동네가 생기면 위치마다 따로 받아야 한다
 SEOUL_FOREST = {"latitude": 37.5444, "longitude": 127.0374}
 VALUES = "weather_code,temperature_2m,is_day"
+NAMES = VALUES.split(",")
 URL = "https://api.open-meteo.com/v1/forecast?" + urlencode(
     {
         **SEOUL_FOREST, "current": VALUES, "hourly": VALUES, "timezone": "Asia/Seoul",
@@ -84,18 +85,26 @@ def _to_weather(code: int, temperature_c: float, is_day: int) -> Weather:
     return Weather(sky=sky, strength=strength, temperature_c=temperature_c, is_day=bool(is_day))
 
 
-def _fetch() -> tuple[Weather, dict[int, Weather]]:
-    with urlopen(URL, timeout=TIMEOUT) as response:  # noqa: S310 - 주소가 정해져 있다
-        reply = json.load(response)
-    names = VALUES.split(",")
-    hourly = reply["hourly"]
-    hours = {
+def _to_hours(hourly: dict) -> dict[int, Weather]:
+    return {
         time // 3600: _to_weather(*values)
-        for time, *values in zip(hourly["time"], *(hourly[name] for name in names), strict=True)
+        for time, *values in zip(hourly["time"], *(hourly[name] for name in NAMES), strict=True)
         # 모르는 번호나 빈 값이 있는 시간은 추측하지 않고 뺀다
         if values[0] in SKIES and None not in values
     }
-    return _to_weather(*(reply["current"][name] for name in names)), hours
+
+
+def _fetch() -> tuple[Weather, dict[int, Weather]]:
+    with urlopen(URL, timeout=TIMEOUT) as response:  # noqa: S310 - 주소가 정해져 있다
+        reply = json.load(response)
+    now = _to_weather(*(reply["current"][name] for name in NAMES))
+    try:
+        hours = _to_hours(reply["hourly"])
+    # 예보만 잘못됐으면 지금 날씨는 쓰고, 예보는 없는 것으로 둔다
+    except (ValueError, KeyError, TypeError) as error:
+        logger.warning("시간별 예보를 읽지 못했다: %r", error)
+        hours = {}
+    return now, hours
 
 
 async def _refresh() -> None:
