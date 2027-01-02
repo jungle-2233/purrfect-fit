@@ -1,10 +1,11 @@
 import { apiRequest } from "@/lib/apiClient";
-import type { MemberInfoChange, SignupPayload } from "./types";
+import type { AccountType, MemberInfoChange, SignupPayload } from "./types";
 
 export interface AuthUserDto {
   userId: string;
   email: string;
   displayName: string;
+  accountType: AccountType;
   marketingOptIn: boolean;
 }
 
@@ -46,6 +47,7 @@ export function signupWithEmailApi(payload: SignupPayload): Promise<AuthUserDto>
       agreedTerms: payload.agreedTerms,
       agreedPrivacy: payload.agreedPrivacy,
       marketingOptIn: payload.marketingOptIn,
+      accountType: payload.accountType,
       rememberMe: Boolean(payload.rememberMe),
     },
     skipRefresh: true,

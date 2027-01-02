@@ -29,7 +29,7 @@ def list_consults(
 
 @router.post("/hospital", status_code=204)
 def open_hospital(data: HospitalCreate, db: DbSession, user: CurrentUserStrict) -> None:
-    """병원으로 입점한다. 판매자가 아니던 계정만 할 수 있다."""
+    """병원으로 입점한다. 가게가 없는 판매자 계정만 할 수 있다."""
     vets.open_hospital(db, user.user_id, data)
 
 
