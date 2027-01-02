@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { InvalidOrder, OrderScreen } from "@/features/order/components/OrderScreen";
 import { parseOrder } from "@/features/order/directOrder";
 import { OrderedDog } from "@/features/pet-agent/components/OrderedDog";
+
+export const metadata: Metadata = { title: "주문서 | 이렇개딱맞냥" };
 
 export default async function Page({ searchParams }: PageProps<"/order">) {
   const order = parseOrder(await searchParams);
