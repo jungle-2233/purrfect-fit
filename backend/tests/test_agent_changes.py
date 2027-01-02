@@ -104,6 +104,50 @@ def test_shopping_alone_does_not_instruct_the_model_to_record_measurements():
     assert ALLERGY_ACTIONS.strip() not in instructions
 
 
+@pytest.mark.parametrize("correct_with_detail", [True, False])
+def test_repeated_product_detail_does_not_exhaust_retries_during_change_validation(
+    pet, correct_with_detail,
+):
+    product_id = str(uuid4())
+    invalid = ToolCallPart("record_pet_changes", {"changes": [{"kind": "chest", "value": 38}]})
+    corrected = ToolCallPart("record_pet_changes", {"changes": [
+        {"kind": "chest_cm", "value": 38, "measured_today": True},
+    ]})
+    batches = [
+        [invalid, ToolCallPart("product_detail", {"product_id": product_id})],
+        [ToolCallPart("product_detail", {"product_id": product_id})],
+    ]
+    if correct_with_detail:
+        batches[1].insert(0, corrected)
+    else:
+        batches.append([corrected])
+    detail_results = []
+
+    def respond(messages, info):
+        detail_results.extend(
+            part.content for part in messages[-1].parts
+            if isinstance(part, ToolReturnPart) and part.tool_name == "product_detail"
+        )
+        if batches:
+            return ModelResponse(batches.pop(0))
+        return ModelResponse([ToolCallPart("final_result", {
+            "action": "reply", "headline": "가슴둘레를 확인했어요.",
+        })])
+
+    async def check():
+        payload = agent.ShoppingTurnRequest(
+            pet_id=pet.id, message="오늘 가슴둘레 38cm야. 상세 보여줘",
+        )
+        answer = await agent.run_shopping_turn(pet.user_id, payload, model=FunctionModel(respond))
+        restored = await agent.read_chat_session(pet.user_id, pet.id, answer.session_id)
+        assert restored.measurements.chest_cm == 38
+
+    asyncio.run(check())
+    blocked = {"error": "변화 검증 후 상세 조회를 다시 요청하세요."}
+    no_candidate = {"error": "최근 조회한 후보 ID를 확인하세요."}
+    assert detail_results == [blocked, no_candidate if correct_with_detail else blocked]
+
+
 def test_only_verified_change_invalidates_search_and_refreshes_preview(db, pet):
     profile = agent.get_pet(db, pet.user_id, pet.id)
     context = agent.TurnContext(pet.user_id, pet.id, pet.name, "38", set(), {}, session_pet=profile)

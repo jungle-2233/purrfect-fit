@@ -59,6 +59,10 @@ class ShoppingTools:
     ) -> dict:
         """이번 턴 검색 후에만 상세 조회. include_reviews로 타인 후기 발췌와 착용 통계를 본다."""
         turn = ctx.deps
+        # 같은 응답의 선행 도구가 실행된 뒤에야 조회 가능 여부가 확정된다.
+        if not turn.can_search:
+            return {"error": "변화 검증 후 상세 조회를 다시 요청하세요."}
+
         candidates = _visible_candidates(turn)
         item = next((card for card in candidates if card.product_id == product_id), None)
         if item is None:

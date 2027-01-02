@@ -1,8 +1,6 @@
 """서비스와 평가가 공유하는 쇼핑 기능. 각 기능은 자신의 지침·상태·도구만 등록한다."""
 
-from uuid import UUID
-
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.capabilities import Capability
 
 from app.codes.product_tags import PRODUCT_TAGS
@@ -53,14 +51,8 @@ def product_search(tools: ShoppingTools) -> Capability[ShoppingTurn]:
 
 
 def product_details(tools: ShoppingTools) -> Capability[ShoppingTurn]:
-    def validate_detail(
-        ctx: RunContext[ShoppingTurn], product_id: UUID, include_reviews: bool = False,
-    ) -> None:
-        if not ctx.deps.can_search:
-            raise ModelRetry("변화 검증 후 상세 조회를 다시 요청하세요.")
-
     details = Capability[ShoppingTurn](id="product_details", instructions=DETAIL_ACTIONS)
-    details.tool(sequential=True, args_validator=validate_detail)(tools.product_detail)
+    details.tool(sequential=True)(tools.product_detail)
     return details
 
 
