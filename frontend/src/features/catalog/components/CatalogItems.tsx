@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import { AssetImage } from "@/components/AssetImage";
 import { HeartIcon } from "@/components/HeartIcon";
-import { productImage, type ProductSummary } from "@/entities/product/api";
+import type { ProductSummary } from "@/entities/product/api";
 import { useWishlist } from "@/entities/product/useWishlist";
 import { won } from "@/entities/cart/cart";
 
@@ -13,8 +13,8 @@ function CatalogCard({ product }: { product: ProductSummary }) {
     <article className="relative min-w-0">
       <Link href={`/products/${product.productId}`} className="group block">
         <div className="relative aspect-square overflow-hidden rounded-xl bg-surface">
-          <Image fill unoptimized src={productImage(product)} alt="" sizes="(max-width:768px) 45vw, 300px"
-            className="object-contain transition-transform group-hover:scale-105" />
+          <AssetImage src={product.imageUrl} alt=""
+            className="absolute inset-0 size-full object-contain transition-transform group-hover:scale-105" />
           {product.isSoldOut && <span className="absolute bottom-3 left-3 rounded bg-black/75 px-3 py-1 text-sm text-white">품절</span>}
         </div>
         <p className="mt-3 text-xs text-foreground-muted">{product.brand}</p>

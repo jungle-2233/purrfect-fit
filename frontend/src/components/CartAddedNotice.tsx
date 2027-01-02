@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { summarize } from "@/entities/cart/cart";
 import type { CartLine } from "@/entities/cart/types";
-import { productImage } from "@/entities/product/api";
 import { useProducts } from "@/entities/product/useProducts";
 import { AssetImage } from "./AssetImage";
 import { CART_LINK_ID } from "./CartLink";
@@ -29,7 +28,7 @@ export function CartAddedNotice({ added, onOpenCart }: { added: CartLine[]; onOp
     <section aria-label="장바구니 담기 알림" style={{ top, right }}
       className="fixed z-50 flex w-[min(400px,calc(100vw-24px))] items-center gap-3.5 rounded-[26px] bg-white/75 p-3 text-foreground shadow-[0_14px_30px_rgba(92,61,38,0.13)] backdrop-blur-xl">
       {tail !== null && <span aria-hidden style={{ right: tail }} className="absolute -top-[7px] size-3.5 rotate-45 bg-white/75 [clip-path:polygon(0_0,100%_0,0_100%)]" />}
-      {first ? <AssetImage src={productImage(first.product)} alt="" loading="eager" className="size-[60px] shrink-0 rounded-[16px] bg-surface-muted object-cover" />
+      {first ? <AssetImage src={first.product.imageUrl} alt="" loading="eager" className="size-[60px] shrink-0 rounded-[16px] bg-surface-muted object-cover" />
         : !ready && !error && <div aria-hidden className="skeleton-shimmer size-[60px] shrink-0 rounded-[16px]" />}
       <div className="min-w-0 flex-1">
         <p className="font-bold tracking-[-0.01em]">장바구니에 담았어요</p>
