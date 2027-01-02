@@ -12,6 +12,7 @@ from app.recommendations.io.structured_response import ShoppingAnswer
 from app.recommendations.policies.recommendation_selection.checks import (
     _resolve_item_checks,
     resolve_turn_selection,
+    uses_table_picks,
 )
 from app.recommendations.policies.search_conditions.scope import SearchState, condition_labels
 from app.recommendations.policies.shopping_table.restoration import remember_item_search
@@ -40,6 +41,9 @@ def _finish_items(
         scope, answer = item.state.scope, item.answer
         if not scope or not answer:
             continue
+        if item.confirmed_from_table:
+            journey.searches[item_key] = scope
+            continue
         _resolve_item_checks(answer, output)
         if answer.asked_measurement and (
             pending_answer is None or answer.asked_measurement == output.measurement_target
@@ -57,6 +61,13 @@ def _finish_items(
         result.needs_check.extend(answer.result.needs_check[:MAX_CHECK_CARDS_PER_ITEM])
         result.excluded.extend(answer.result.excluded[:MAX_EXCLUDED_CARDS_PER_ITEM])
         turn.search.state = item.state
+
+    for key, picks in selection.by_item.items():
+        if key not in turn.items and picks:
+            ids = [card.product_id for card in picks]
+            journey.candidates[key] = ids + [i for i in journey.candidates[key] if i not in ids]
+            journey.active_key = key
+            turn.search.state = turn.previous.model_copy(update={"scope": journey.searches[key]})
 
     # 실측 답변은 대기하던 품목으로 이어진다. 완료한 품목은 표에 남긴다.
     if pending:
@@ -190,6 +201,8 @@ def finish_shopping_reply(
 ) -> TurnDraft:
     if output.safety:
         return _finish_turn(turn, output)
+    if uses_table_picks(turn, output) or any(i.confirmed_from_table for i in turn.items.values()):
+        return _finish_items(turn, output, journey)
     if turn.items:
         item = next(iter(turn.items.values()))
         if len(turn.items) == 1 and item.answer is turn.answer:
