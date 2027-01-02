@@ -12,7 +12,7 @@ from app.pets.service import get_pet
 from app.places.models import PlaceService
 from app.places.schemas import QuoteRead, QuoteRequest, ServiceType
 from app.places.search import NearbyPlaceRead, list_nearby
-from app.reservations.service import check_booking_conditions
+from app.reservations.service import ReservationPeriodNotFuture, check_booking_conditions
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,9 @@ def list_booking_candidates(
             )
             reason = quote.unavailable_message
         except HTTPException as exc:
-            if exc.status_code != 409:
+            if exc.status_code != 409 and not (
+                service_type == "hotel" and isinstance(exc, ReservationPeriodNotFuture)
+            ):
                 raise
             quote = None
             reason = exc.detail

@@ -9,6 +9,7 @@ from app.notifications.models import Notification
 from app.pets.models import Pet
 from app.pets.service import KST
 from app.places.models import Place, PlaceService, ServiceAvailability
+from app.reservations import service as reservation_service
 from app.reservations.candidates import list_booking_candidates
 from app.reservations.models import Reservation
 
@@ -106,6 +107,55 @@ def test_nearby_menu_checks_keep_distance_order_and_failures(db, pet, kind):
     assert all(row.quote.unavailable_reason == "weight_unknown" for row in search())
     assert db.scalar(select(func.count()).select_from(Reservation)) == 0
     assert db.scalar(select(func.count()).select_from(Notification)) == 0
+
+
+def test_today_hotel_search_keeps_candidates_with_later_check_in(db, pet, monkeypatch):
+    class Afternoon(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 1, 2, 14, 30, tzinfo=KST).astimezone(tz)
+
+    monkeypatch.setattr(reservation_service, "datetime", Afternoon)
+    early, _ = add_menu(db, "입실 시각이 지난 곳", 37.001, "hotel", 20000)
+    early.check_in_time = time(14)
+    add_menu(db, "입실 가능한 곳", 37.01, "hotel", 20000)
+    db.flush()
+    day = Afternoon.now(KST).date()
+
+    results = list_booking_candidates(
+        db,
+        pet.user_id,
+        pet.id,
+        latitude=37,
+        longitude=127,
+        service_type="hotel",
+        check_in_date=day,
+        check_out_date=day + timedelta(days=1),
+    )
+
+    assert len(results) == 2
+    assert results[0].quote is None
+    assert results[0].reason == "현재보다 늦은 이용 일정을 선택해 주세요."
+    assert results[1].quote.estimated_price == 20000
+    assert results[1].reason is None
+
+
+@pytest.mark.parametrize(("offset", "nights", "reason"), [(91, 1, "90일"), (1, 31, "30박")])
+def test_hotel_search_rejects_invalid_dates_for_all_candidates(db, pet, offset, nights, reason):
+    add_menu(db, "호텔", 37.001, "hotel", 20000)
+    day = datetime.now(KST).date() + timedelta(days=offset)
+    with pytest.raises(HTTPException, match=reason) as error:
+        list_booking_candidates(
+            db,
+            pet.user_id,
+            pet.id,
+            latitude=37,
+            longitude=127,
+            service_type="hotel",
+            check_in_date=day,
+            check_out_date=day + timedelta(days=nights),
+        )
+    assert error.value.status_code == 422
 
 
 def test_invalid_pet_is_not_treated_as_an_empty_search(db, pet):
