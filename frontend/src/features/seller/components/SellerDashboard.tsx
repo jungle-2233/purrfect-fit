@@ -96,7 +96,7 @@ function ProductTableCard({ products, onChanged }: { products: SellerDashboardPr
       return (
         product.name.toLowerCase().includes(normalized) ||
         product.brand.toLowerCase().includes(normalized) ||
-        formatSellerCategoryPath(product.category, product.categoryDetail)
+        formatSellerCategoryPath(product.categoryName, product.categoryDetail)
           .toLowerCase()
           .includes(normalized)
       );
@@ -174,7 +174,7 @@ function ProductTableCard({ products, onChanged }: { products: SellerDashboardPr
                           <div className="min-w-0">
                             <p className="text-[11px] font-semibold text-(--sub)">
                               {product.brand} ·{" "}
-                              {formatSellerCategoryPath(product.category, product.categoryDetail)}
+                              {formatSellerCategoryPath(product.categoryName, product.categoryDetail)}
                             </p>
                             <p className="truncate font-bold text-foreground">{product.name}</p>
                           </div>

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AssetImage } from "@/components/AssetImage";
+import { useState } from "react";
 import { Card, ErrorText } from "@/components/Card";
 import { checkPhoto } from "@/lib/photo";
 import { PhotoPicker } from "../place/PhotoPicker";
+import { LocalPhoto } from "./LocalPhoto";
 
 const MAX_DETAILS = 9; // 아래 세 값은 서버의 product_photos.py와 같다
 const MAX_MB = 15;
@@ -46,7 +46,7 @@ export function PhotosCard({ note, cover, details, onCover, onDetails }: Props) 
       <div className="flex flex-wrap gap-3">
         {cover ? (
           <div className={`${TILE} border-(--line)`}>
-            <Preview photo={cover} alt="대표 사진" />
+            <LocalPhoto photo={cover} alt="대표 사진" />
             <span aria-hidden className="absolute top-1.5 left-1.5 rounded-md bg-(--brand) px-1.5 py-0.5 text-[11px] font-bold text-white">대표</span>
             <PhotoPicker label="대표 사진 바꾸기" isDisabled={false} onPick={pickCover}
               className="absolute inset-x-1.5 bottom-1.5 grid h-9 cursor-pointer place-items-center rounded-lg bg-white/90 text-xs font-bold text-(--brand)">
@@ -58,7 +58,7 @@ export function PhotosCard({ note, cover, details, onCover, onDetails }: Props) 
         )}
         {details.map((photo, index) => (
           <div key={`${photo.name}-${index}`} className={`${TILE} border-(--line)`}>
-            <Preview photo={photo} alt={`상세 사진 ${index + 1}`} />
+            <LocalPhoto photo={photo} alt={`상세 사진 ${index + 1}`} />
             <button type="button" aria-label={`상세 사진 ${index + 1} 빼기`} onClick={() => onDetails(details.filter((_, other) => other !== index))}
               className="absolute top-0 right-0 grid size-11 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--brand)">
               {/* 보이는 동그라미보다 누르는 곳을 넓게 둔다 */}
@@ -73,17 +73,4 @@ export function PhotosCard({ note, cover, details, onCover, onDetails }: Props) 
       <div className="mt-3 empty:hidden"><ErrorText id="product-photos-error">{error}</ErrorText></div>
     </Card>
   );
-}
-
-function Preview({ photo, alt }: { photo: File; alt: string }) {
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    const next = URL.createObjectURL(photo);
-    const timer = setTimeout(() => setUrl(next));
-    return () => {
-      clearTimeout(timer);
-      URL.revokeObjectURL(next);
-    };
-  }, [photo]);
-  return url ? <AssetImage src={url} alt={alt} className="size-full object-cover" /> : null;
 }

@@ -1,19 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Card, ErrorText } from "@/components/Card";
+import { useMockSession } from "@/entities/session/useMockSession";
 import { dataUrlToBlob, shrinkPhoto } from "@/lib/photo";
-import { CATEGORY_LABELS } from "../../categories";
-import { EMPTY_PRODUCT, hasSizes, isClothes, isEdible, MAX_KEYWORDS, toProductInput, type ProductForm } from "../../productForm";
+import { useProductChoices } from "../../hooks/useProductChoices";
+import { clearDraft, readDraft, saveDraft } from "../../productDraft";
+import { EMPTY_PRODUCT, hasSizes, isClothes, isEdible, MAX_KEYWORDS, missingFields, toProductInput, type ProductForm } from "../../productForm";
 import { createProduct } from "../../productsApi";
 import type { ProductInput } from "../../productTypes";
 import { Chip, InputField, plainButton, primaryButton, TextArea } from "../place/fields";
 import { useSave } from "../place/useSave";
 import { SellerFrame } from "../SellerFrame";
 import { BasisChips } from "./BasisChips";
+import { FeaturesCard } from "./FeaturesCard";
 import { OptionRows } from "./OptionRows";
 import { PhotosCard } from "./PhotosCard";
+import { ProductPreview } from "./ProductPreview";
 
 export function ProductRegisterPage() {
   const router = useRouter();
@@ -22,10 +26,32 @@ export function ProductRegisterPage() {
   const [cover, setCover] = useState<File | null>(null);
   const [details, setDetails] = useState<File[]>([]);
   const { isSaving, error, setError, save } = useSave();
+  const [notice, setNotice] = useState("");
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isDraftHidden, setIsDraftHidden] = useState(false);
+  const userId = useMockSession().session?.userId;
+  const draft = useMemo(() => (userId ? readDraft(userId) : null), [userId]);
+  const { choices, isFailed, retry } = useProductChoices();
   const { category, isShoes } = form;
+  const chosen = choices?.categories.find(({ code }) => code === category);
+  const features = (isClothes(category) && isShoes ? choices?.shoeFeatures : chosen?.features) ?? [];
+  const missing = missingFields(form, !!cover);
   function change(values: Partial<ProductForm>) {
     setForm((prev) => ({ ...prev, ...values }));
     setError(undefined);
+    setNotice("");
+  }
+  /** 고를 수 있는 특징이 달라지므로 전에 고른 것은 지운다. */
+  function changeKind(values: Partial<ProductForm>) {
+    change({ ...values, tags: [], isStretchy: null });
+  }
+  function keepDraft() {
+    if (!userId || !saveDraft(userId, form)) return setError("이 브라우저에 임시저장하지 못했어요.");
+    setNotice("이 브라우저에 임시저장했어요. 사진은 저장되지 않아 다시 골라야 해요.");
+  }
+  function dropDraft() {
+    if (userId) clearDraft(userId);
+    setIsDraftHidden(true);
   }
   const field = (key: "name" | "brand" | "price" | "keywords" | "stock" | "ingredients") => ({
     value: form[key],
@@ -33,6 +59,7 @@ export function ProductRegisterPage() {
   });
 
   function submit(saleStatus: ProductInput["saleStatus"]) {
+    setNotice("");
     const result = toProductInput(form, saleStatus);
     if ("error" in result) return setError(result.error);
     if (!cover) return setError("대표 사진을 골라 주세요.");
@@ -40,24 +67,42 @@ export function ProductRegisterPage() {
       const shrunk = await shrinkPhoto(cover).catch(() => null);
       if (!shrunk) return setError("대표 사진을 읽지 못했어요. 다른 사진을 골라 주세요.");
       const { sizeStatus } = await createProduct(productId, result.input, dataUrlToBlob(shrunk), details);
+      if (userId) clearDraft(userId);
       router.push(sizeStatus && sizeStatus !== "saved" ? `/seller/products/${productId}/sizes` : "/seller#products");
     });
   }
 
   return (
     <SellerFrame title="상품 등록" subtitle="팔 상품의 정보와 사진을 적어요." activeHref="/seller/products/new">
+      {draft && !isDraftHidden && form === EMPTY_PRODUCT && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-(--notice) px-5 py-3">
+          <p className="text-sm font-bold text-(--brand)">임시저장한 상품이 있어요{draft.name.trim() && `: ${draft.name.trim()}`}</p>
+          <div className="flex gap-2">
+            <button type="button" className={plainButton} onClick={dropDraft}>지우기</button>
+            <button type="button" className={primaryButton} onClick={() => change(draft)}>이어 쓰기</button>
+          </div>
+        </div>
+      )}
+
       <Card title="1. 어떤 상품인가요?">
+        {isFailed && (
+          <div className="flex flex-wrap items-center gap-3">
+            <ErrorText id="product-choices-error">상품 종류를 불러오지 못했어요.</ErrorText>
+            <button type="button" className={plainButton} onClick={retry}>다시 시도</button>
+          </div>
+        )}
+        {!choices && !isFailed && <p role="status" className="text-sm text-(--sub)">상품 종류를 불러오는 중이에요.</p>}
         <div className="flex flex-wrap gap-2">
-          {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-            <Chip key={value} isOn={category === value} onClick={() => change({ category: value })}>{label}</Chip>
+          {choices?.categories.map(({ code, name }) => (
+            <Chip key={code} isOn={category === code} onClick={() => category !== code && changeKind({ category: code })}>{name}</Chip>
           ))}
         </div>
         {isClothes(category) && (
           <fieldset className="mt-4">
             <legend className="mb-2 text-sm font-bold">옷인가요, 신발인가요?</legend>
             <div className="flex flex-wrap gap-2">
-              <Chip isOn={!isShoes} onClick={() => change({ isShoes: false, basis: null })}>옷</Chip>
-              <Chip isOn={isShoes} onClick={() => change({ isShoes: true, basis: null })}>신발</Chip>
+              <Chip isOn={!isShoes} onClick={() => isShoes && changeKind({ isShoes: false, basis: null })}>옷</Chip>
+              <Chip isOn={isShoes} onClick={() => !isShoes && changeKind({ isShoes: true, basis: null })}>신발</Chip>
             </div>
           </fieldset>
         )}
@@ -95,11 +140,23 @@ export function ProductRegisterPage() {
         </Card>
       )}
 
+      {choices && features.length > 0 && (
+        <FeaturesCard features={features} conflicts={choices.conflicts} tags={form.tags} onTags={(tags) => change({ tags })}
+          asksStretch={isClothes(category) && !isShoes} isStretchy={form.isStretchy} onStretch={(isStretchy) => change({ isStretchy })} />
+      )}
+
+      <p className="text-right text-xs font-bold text-(--sub)">
+        {missing.length ? `아직 안 채운 필수 항목 ${missing.length}개: ${missing.join(", ")}` : "필수 항목을 모두 채웠어요."}
+      </p>
       <div className="flex flex-wrap items-center justify-end gap-2">
+        <p role="status" className="text-xs font-bold text-(--brand)">{notice}</p>
         <ErrorText id="product-register-error">{error}</ErrorText>
+        <button type="button" disabled={isSaving} className={plainButton} onClick={keepDraft}>임시저장</button>
+        <button type="button" className={plainButton} onClick={() => setIsPreviewOpen(true)}>미리보기</button>
         <button type="button" disabled={isSaving} className={plainButton} onClick={() => submit("pending_review")}>등록 대기로 저장</button>
         <button type="button" disabled={isSaving} className={primaryButton} onClick={() => submit("on_sale")}>{isSaving ? "저장하는 중" : "판매 시작"}</button>
       </div>
+      {isPreviewOpen && <ProductPreview form={form} features={features} cover={cover} details={details} onClose={() => setIsPreviewOpen(false)} />}
     </SellerFrame>
   );
 }

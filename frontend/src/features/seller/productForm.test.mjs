@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
 
-const { EMPTY_PRODUCT, emptyRow, oddCells, toProductInput } = await import("./productForm.ts");
+const hooks = registerHooks({
+  resolve: (name, context, next) => next(name === "./productForm" ? "./productForm.ts" : name, context),
+});
+
+const { EMPTY_PRODUCT, emptyRow, missingFields, oddCells, toggleTag, toProductInput } = await import("./productForm.ts");
+const { clearDraft, readDraft, saveDraft } = await import("./productDraft.ts");
+hooks.deregister();
 
 const rows = [
   { ...emptyRow("S"), stock: "10" },
@@ -48,4 +55,43 @@ test("신발은 발 치수만 보낸다", () => {
   assert.deepEqual([input.isShoes, input.sizes.rows[0].footWidth, input.sizes.rows[0].chest], [true, "3.5", ""]);
   assert.equal(make({ isShoes: true, rows: [{ ...rows[0], chest: "34" }] }).input.sizes, null);
   assert.equal(make({ category: "snack", stock: "3", isShoes: true }).input.isShoes, false);
+});
+
+test("안 채운 필수 항목을 모두 알려 준다", () => {
+  assert.deepEqual(missingFields(EMPTY_PRODUCT, false), ["상품 종류", "상품 이름", "브랜드", "가격", "대표 사진", "재고"]);
+  assert.deepEqual(missingFields(form(), true), []);
+  assert.deepEqual(missingFields(form({ rows: [{ ...rows[0], label: " ", chest: "34" }] }), true), ["사이즈 이름", "무엇을 잰 치수인지"]);
+  assert.deepEqual(missingFields(form({ category: "snack", stock: "" }), true), ["재고"]);
+});
+
+test("함께 고를 수 없는 특징은 새로 고른 것만 남는다", () => {
+  const conflicts = [["none", "legs"], ["none", "suit"]];
+  assert.deepEqual(toggleTag(["legs", "suit", "warm"], "none", conflicts), ["warm", "none"]);
+  assert.deepEqual(toggleTag(["none"], "legs", conflicts), ["legs"]);
+  assert.deepEqual(toggleTag(["legs"], "suit", conflicts), ["legs", "suit"]);
+  assert.deepEqual(toggleTag(["legs", "suit"], "suit", conflicts), ["legs"]);
+});
+
+test("늘어나는 정도는 옷만 보낸다", () => {
+  assert.equal(make({ isStretchy: true }).input.isStretchy, true);
+  assert.equal(make({ isStretchy: true, isShoes: true }).input.isStretchy, null);
+});
+
+test("임시저장은 회원마다 따로 두고, 없던 칸은 빈 값으로 채운다", () => {
+  const saved = new Map();
+  globalThis.localStorage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, text) => saved.set(key, text), removeItem: (key) => saved.delete(key) };
+  try {
+    assert.equal(saveDraft("a", form({ tags: ["velcro"] })), true);
+    assert.deepEqual(readDraft("a"), form({ tags: ["velcro"] }));
+    assert.equal(readDraft("b"), null);
+    saved.set("seller-product-draft:b", JSON.stringify({ name: "간식", tags: [], rows: [{ label: "S" }] }));
+    assert.deepEqual(readDraft("b"), { ...EMPTY_PRODUCT, name: "간식", rows: [emptyRow("S")] });
+    saved.set("seller-product-draft:b", "{깨진 글");
+    assert.equal(readDraft("b"), null);
+    clearDraft("a");
+    assert.equal(readDraft("a"), null);
+  } finally {
+    delete globalThis.localStorage;
+  }
+  assert.equal(saveDraft("a", EMPTY_PRODUCT), false);
 });
