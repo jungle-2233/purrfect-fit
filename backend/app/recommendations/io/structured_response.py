@@ -5,7 +5,8 @@ from contextlib import suppress
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.pet_changes.schemas import Measurement
 from app.recommendations.policies.search_conditions.scope import (
@@ -82,9 +83,8 @@ class ShoppingAnswer(BaseModel):
     """최종 답변. 추가 조회나 변화 기록이 필요 없으면 첫 응답에 바로 선택한다."""
 
     model_config = ConfigDict(extra="forbid")
-    action: Literal["ask", "reply", "results"] = Field(
-        description="구매 권유나 상품 결과는 results(질문 포함), 질문만 ask, 설명만 reply.",
-    )
+    # 서버의 기존 조립 분기와 이전 모델 출력 재생에만 사용한다.
+    action: SkipJsonSchema[Literal["ask", "reply", "results"] | None] = None
     panel_target: str | None = Field(
         default=None,
         description="전체 예산·여러 품목 비교·선택 목록은 '전체', 특정 상품 상세는 table의 name, "
@@ -103,7 +103,7 @@ class ShoppingAnswer(BaseModel):
     )
     headline: str = Field(
         default="",
-        description="결론 또는 일반 질문 한 문장. 구매를 권하면 무엇을 고를지 직접 말한다.",
+        description="결론 한 문장. 구매를 권하면 무엇을 고를지 직접 말한다. 질문만 하면 비운다.",
     )
     reply: str = Field(
         default="", max_length=500,
@@ -112,6 +112,11 @@ class ShoppingAnswer(BaseModel):
     items: list[ReplyItem] = Field(
         default_factory=list,
         description="본문에 없는 상품별 비교나 제외 이유. 단순 추천이나 용도 안내만 하면 [].",
+    )
+    follow_up_question: str = Field(
+        default="",
+        description="답변이나 상품 추천과 함께 물을 후속 질문 한 문장. "
+        "없거나 실측만 요청하면 비운다.",
     )
     quick_replies: list[str] = Field(default_factory=list)
     product_ids: list[UUID] = Field(
@@ -130,7 +135,7 @@ class ShoppingAnswer(BaseModel):
     )
     check_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_ITEM_PICKS,
-        description="results에서만 사용. 한 품목의 최신 needs_check에만 있는 직접 확인 상품 ID. "
+        description="한 품목의 최신 needs_check에만 있는 직접 확인 상품 ID. "
         "서버가 이미 표시하는 awaiting_measurement 후보는 고를 필요가 없다.",
     )
     conditions: list[RequestedCondition] = Field(default_factory=list)
@@ -139,6 +144,14 @@ class ShoppingAnswer(BaseModel):
         default=None,
         description="지금 요청할 실측 항목 하나. 요청하지 않으면 null.",
     )
+    _legacy_ask_headline: bool = PrivateAttr(default=False)
+
+    def model_post_init(self, context: object) -> None:
+        # 서버가 나중에 추론한 ask는 모델이 예전 형식으로 보낸 ask와 다르다.
+        self._legacy_ask_headline = self.action == "ask" and not self.follow_up_question.strip()
+
+    def has_legacy_ask_headline(self) -> bool:
+        return self._legacy_ask_headline
 
     def message(self, *, notices: Sequence[str] = (), question: str = "") -> str:
         """정해진 표시 형식으로 합쳐 화면과 대화 이력에 같은 답을 남긴다."""
@@ -177,7 +190,12 @@ class ShoppingAnswer(BaseModel):
                 item_lines.append(" | ".join((label, name, note)))
 
         parts = [*body, headline] if headline.endswith("?") else [headline, *body]
-        return "\n".join(dict.fromkeys(filter(None, [*parts, *notices, question, *item_lines])))
+        return "\n".join(dict.fromkeys(filter(None, [
+            *parts, *notices, question, self.follow_up_question.strip(), *item_lines,
+        ])))
+
+    def has_follow_up_question(self) -> bool:
+        return bool(self.follow_up_question.strip()) or self.action == "ask"
 
     def is_unconditional_acceptance(self) -> bool:
         """추가 조건이나 질문이 섞인 답으로 이전 제안을 실행하지 않는다."""
@@ -185,7 +203,7 @@ class ShoppingAnswer(BaseModel):
             self.action == "reply" and self.stock_action == "accept"
             and not self.safety and not self.conditions
             and not self.product_ids and not self.item_picks and not self.check_ids
-            and self.measurement_target is None
+            and not self.has_follow_up_question() and self.measurement_target is None
         )
 
     @field_validator("items", mode="before")
@@ -220,5 +238,5 @@ class ShoppingAnswer(BaseModel):
 class EvaluationAnswer(ShoppingAnswer):
     proposals: list[PurchaseProposal] = Field(
         default_factory=list, max_length=MAX_TURN_TOOLS * MAX_VISIBLE_RECOMMENDATIONS,
-        description="results에서만 검토 상품별 구매 제안 또는 근거 부족·불충족 보고.",
+        description="추가 검토가 필요한 상품별 구매 제안 또는 근거 부족·불충족 보고.",
     )

@@ -19,7 +19,7 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 - 다음 발화에서 `turn_prompt()`는 품목별 조건과 판정 개수를 `table_summary`로, 후보 일부와 유효한 사용자 선택 전부를 `table`로 전달한다. `selected`는 재검증한 현재 선택이다. 과거 대화나 대화 추천으로 채우지 않는다.
 - `table`의 `status`는 상품의 `bucket`, `size_status`는 `ShoppingSize.status`다. `recommended` 중에도 `ambiguous`가 있어 `size`와 `closest_size`를 구별한다. `slack_cm`은 `limiting_part`의 치수 차이로만 설명한다.
 - 이번 턴에 다시 판정한 표에서 조건 그대로 고를 때 `prepare_table_picks()`가 공개한 `table`의 `available_id`만 직접 추천한다. 관련 주문 근거가 있거나 주문 조회 실패, 재사용·교체 상태, 미확정 조건이 있으면 이 경로를 쓰지 않는다. 새 검색이나 프로필·조건 변경 뒤에는 `uses_table_picks()`가 기존 자격을 차단한다. 다른 행의 단순 재사용 동의는 `confirmed_table_result()`로 처리하며 기존 선택과 후보 순서를 유지한다.
-- 구매를 권할 때 `action=results`로 문장과 추천 목록을 일치시킨다. 같은 사이즈의 후기가 엇갈리면 현재 판정에 따른 조언에 두 평가를 함께 전한다. 가격·후기 등 사실만 확인하는 질문은 최신 `table`로 충분하면 `action=reply`로 답한다.
+- 구매를 권하는 상품만 `ShoppingAnswer.product_ids` 또는 `item_picks`에 담는다. 후속 질문은 별도 `follow_up_question`에 담으며 추천과 함께 보낼 수 있다. `action`은 서버가 기존 응답을 조립할 때 쓰는 내부 분기다. 같은 사이즈의 후기가 엇갈리면 현재 판정에 따른 조언에 두 평가를 함께 전한다. 가격·후기 등 사실만 묻고 최신 `table`로 충분하면 상품 선택 없이 답한다.
 
 ## 코드 구조와 진입점
 
