@@ -12,21 +12,13 @@ import type { SellerPlace } from "../../placeTypes";
 import { plainButton, textButton } from "./fields";
 import { PhotoPicker } from "./PhotoPicker";
 import { PhotoPreview } from "./PhotoPreview";
-import { PlacePage } from "./PlacePage";
 import { useSave } from "./useSave";
 
 const MAX_PHOTOS = 5; // 서버의 MAX_PHOTOS와 같다
 const TILE_BUTTON = "min-h-8 cursor-pointer rounded-lg bg-white/90 px-2 text-xs font-bold text-(--brand) hover:bg-white disabled:cursor-default disabled:opacity-50";
 
-export function PhotosPage() {
-  return (
-    <PlacePage title="사진" activeHref="/seller/photos">
-      {(place, setPlace) => <Photos place={place} setPlace={setPlace} />}
-    </PlacePage>
-  );
-}
-
-function Photos({ place, setPlace }: { place: SellerPlace; setPlace: (place: SellerPlace) => void }) {
+/** 가게 정보 화면의 사진 구역. 저장 버튼 없이 고르는 즉시 저장된다. */
+export function PlacePhotos({ place, setPlace }: { place: SellerPlace; setPlace: (place: SellerPlace) => void }) {
   /** 미리보기에서 보는 메뉴. null이면 가게 화면이다. */
   const [shownId, setShownId] = useState<string | null>(null);
   const { isSaving, error, setError, save } = useSave();
@@ -62,12 +54,12 @@ function Photos({ place, setPlace }: { place: SellerPlace; setPlace: (place: Sel
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:grid-cols-1">
       {dialog}
       <div className="grid min-w-0 gap-4">
         <div className="empty:hidden"><ErrorText id="place-photos-error">{error}</ErrorText></div>
         <Card title="가게 사진">
-          <p className="mb-3 text-xs text-(--sub)">맨 앞 사진이 대표 사진이에요 · {photos.length} / {MAX_PHOTOS}장 · {PHOTO_GUIDE}</p>
+          <p className="mb-3 text-xs text-(--sub)">사진은 고르면 바로 저장돼요. 맨 앞이 대표 사진이에요 · {photos.length} / {MAX_PHOTOS}장 · {PHOTO_GUIDE}</p>
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {photos.map(({ photoId, imageUrl }, index) => (
               <li key={photoId} className="relative aspect-square overflow-hidden rounded-xl border border-(--line)">
