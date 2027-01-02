@@ -18,7 +18,7 @@ export function locateBrowser(): Promise<SearchCenter> {
   });
 }
 
-async function searchAddresses(query: string): Promise<SearchCenter[]> {
+export async function searchAddresses(query: string): Promise<SearchCenter[]> {
   const sdk = await loadMapSdk();
   return new Promise((resolve, reject) => {
     new sdk.services.Geocoder().addressSearch(query, (results, status) => {
