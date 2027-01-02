@@ -1,16 +1,19 @@
 """상담에 답할 수 있는 병원과 보호자의 단골 병원."""
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import Row, Select, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.consults.models import RegularVet, VetLicense
-from app.consults.schemas import VetRead
+from app.consults.schemas import HospitalCreate, VetRead
 from app.places.models import Place
 from app.seller.models import SellerStore
+from app.seller.stores import open_store
 
 CONSULT_LINK = "/seller?consult={}"  # 병원 계정이 알림에서 여는 상담 화면
 
@@ -29,6 +32,31 @@ def _answerable() -> Select[tuple[UUID, str, UUID]]:
             VetLicense.verified_at.is_not(None),
         )
     )
+
+
+def open_hospital(db: Session, user_id: UUID, data: HospitalCreate) -> None:
+    store = open_store(db, user_id, data.name)
+    # 주소가 없어 내 주변 병원에는 나오지 않고, 상담에 답할 병원으로만 쓴다
+    place = Place(
+        store_id=store.id, name=data.name, categories=["hospital"], is_active=True, is_demo=True
+    )
+    db.add(place)
+    db.flush()
+    # shortcut: 시연용으로 면허를 확인하지 않고 바로 답하게 한다.
+    # 실제 사용자에게 공개하기 전에 verified_at을 비워 저장하고, 팀이 확인하는 단계를 넣는다
+    db.add(
+        VetLicense(
+            place_id=place.id,
+            vet_name=data.vet_name,
+            license_number=data.license_number,
+            verified_at=datetime.now(UTC),
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(409, "이미 등록된 면허번호입니다.") from error
 
 
 def list_vets(db: Session, user_id: UUID) -> list[VetRead]:

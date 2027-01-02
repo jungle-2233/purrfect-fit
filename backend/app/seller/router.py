@@ -3,13 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
-from app.auth.dependencies import CurrentUserStrict
+from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin
 from app.core.db import DbSession
 from app.seller import service
 from app.seller.models import SellerStore
 from app.seller.orders_router import orders_router
 from app.seller.reviews_router import reviews_router
-from app.seller.schemas import SellerAccessResponse, SellerDashboardResponse
+from app.seller.schemas import SellerAccessResponse, SellerDashboardResponse, StoreCreate
+from app.seller.stores import open_store
 
 
 def require_seller_store(
@@ -31,6 +32,13 @@ SellerStoreDep = Annotated[SellerStore, Depends(require_seller_store)]
 router = APIRouter(prefix="/seller", tags=["seller"])
 router.include_router(orders_router)
 router.include_router(reviews_router)
+
+
+@router.post("/store", status_code=204, dependencies=[Depends(ensure_allowed_origin)])
+def open_shop(data: StoreCreate, db: DbSession, user: CurrentUserStrict) -> None:
+    """상품을 파는 쇼핑몰로 입점한다. 미용실·호텔은 /seller/places, 병원은 /seller/consults다."""
+    open_store(db, user.user_id, data.name)
+    db.commit()
 
 
 @router.get("/access", response_model=SellerAccessResponse)

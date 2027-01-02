@@ -3,6 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 from app.core.schemas import ApiModel
+from app.pets.schemas import StrictModel, Text
 
 SaleStatus = Literal["on_sale", "sold_out", "pending_review"]
 InspectionStatus = Literal["verified", "needs_review", "unconfirmed"]
@@ -11,6 +12,10 @@ InspectionStatus = Literal["verified", "needs_review", "unconfirmed"]
 class SellerStoreSchema(ApiModel):
     store_id: UUID
     store_name: str
+
+
+class StoreCreate(StrictModel):
+    name: Text
 
 
 class SellerAccessResponse(ApiModel):
