@@ -15,7 +15,7 @@ import { locateBrowser } from "@/lib/browserLocation";
 import { searchAddresses, searchLocations, SEOUL_FOREST_STATION } from "@/lib/placeLocation";
 import { defaultLocation } from "@/entities/address/api";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { resolvePlaceLocation, wantsPlaceSearch } from "../placeSearchLocation";
+import { previousVenueRequest, resolvePlaceLocation, wantsPlaceSearch } from "../placeSearchLocation";
 import type { PlaceSearchLocation } from "../shoppingApi";
 import { fetchRecommendations } from "../api";
 import { PetStage, type DogState } from "./PetStage";
@@ -184,7 +184,8 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
   const sendFromChat = async (message: string) => {
     if (isBusy || locatingRef.current || !message.trim()) return;
     const previous = getTalk();
-    if (!pet || !owner || !wantsPlaceSearch(message, previous.turn?.text)) {
+    const previousRequest = previousVenueRequest(previous.conversation.messages);
+    if (!pet || !owner || !wantsPlaceSearch(message, previousRequest)) {
       send(message);
       return;
     }
@@ -198,7 +199,7 @@ function Flow({ owner, profile }: { owner: string | null; profile: ReturnType<ty
         defaultAddress: () => session?.userId ? defaultLocation(session.userId) : Promise.resolve(null),
         geocode: searchAddresses,
         fallback: SEOUL_FOREST_STATION,
-      }, wantsPlaceSearch(message) ? undefined : previous.turn?.text);
+      }, wantsPlaceSearch(message) ? undefined : previousRequest);
       const active = getTalk();
       if (currentOwner(pet.petId) === owner && active.petId === pet.petId
         && active.sessionId === previous.sessionId && active.turn === previous.turn) {
