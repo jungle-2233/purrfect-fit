@@ -138,7 +138,10 @@ def test_outsider_sees_only_summary(host, guest):
     walk = guest.walks()[walk_id]
     assert walk["dogs"] == [{"weightBandKg": 4, "walkGreeting": "friendly"}]
     assert (walk["role"], walk["confirmed"]) == (None, None)
-    text = json.dumps(guest.state(), ensure_ascii=False)
+    state = guest.state()
+    for shown in state["walks"]:
+        del shown["startsAt"]  # 시각이 54.7초이면 몸무게 4.7로 잘못 본다
+    text = json.dumps(state, ensure_ascii=False)
     for secret in ("보리", "visitor_center", "front.jpg", "4.7", str(host.user_id), "비밀 이름"):
         assert secret not in text
 
