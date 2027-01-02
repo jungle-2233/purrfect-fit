@@ -1,3 +1,5 @@
+import type { AccountType } from "@/entities/session/types";
+
 const AUTH_ROUTES = new Set(["/login", "/signup"]);
 
 /**
@@ -23,4 +25,33 @@ export function resolveSafeReturnPath(raw: string | null | undefined): string {
   }
 
   return raw;
+}
+
+function isSellerPath(path: string): boolean {
+  return /^\/seller(?:[/?#]|$)/.test(path);
+}
+
+/** 처음에 골라 둘 회원 종류. 판매자센터에서 왔으면 판매자다. */
+export function initialAccountType(type: string | null, next: string | null): AccountType {
+  if (type === "buyer" || type === "seller") return type;
+  return isSellerPath(resolveSafeReturnPath(next)) ? "seller" : "buyer";
+}
+
+/** 판매자는 판매자센터로, 소비자는 보던 화면으로 간다. */
+export function afterLogin(next: string | null, type: AccountType): string {
+  const path = resolveSafeReturnPath(next);
+  if (type === "seller") return isSellerPath(path) ? path : "/seller";
+  return isSellerPath(path) ? "/pet-agent" : path;
+}
+
+/** 소비자는 반려견을 등록하고, 주문하다 가입했으면 등록한 뒤 주문서로 돌아간다. */
+export function afterSignup(next: string | null, type: AccountType): string {
+  const path = afterLogin(next, type);
+  if (type === "seller") return path;
+  return /^\/order(?:\?|$)/.test(path) ? `/onboarding?next=${encodeURIComponent(path)}` : "/onboarding";
+}
+
+/** 로그인과 회원가입 화면을 오가도 고른 종류와 돌아갈 곳이 남는다. */
+export function authHref(page: "/login" | "/signup", next: string | null, type: AccountType): string {
+  return `${page}?${new URLSearchParams({ type, ...(next && { next }) })}`;
 }

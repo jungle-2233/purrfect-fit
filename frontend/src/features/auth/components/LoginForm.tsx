@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMockSession } from "@/entities/session/useMockSession";
-import { resolveSafeReturnPath } from "../returnPath";
+import { afterLogin, authHref, initialAccountType } from "../returnPath";
+import { AccountTypePicker } from "./AccountTypePicker";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
 import { PasswordInput } from "./PasswordInput";
 import { PawCheckbox } from "@/components/PawCheckbox";
@@ -18,6 +19,8 @@ export function LoginForm() {
   const searchParams = useSearchParams();
   const { session, login, logout } = useMockSession();
 
+  const nextParam = searchParams.get("next");
+  const [accountType, setAccountType] = useState(() => initialAccountType(searchParams.get("type"), nextParam));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -28,12 +31,6 @@ export function LoginForm() {
   if (session) {
     return <ActiveSessionPanel session={session} onLogout={logout} />;
   }
-
-  const nextParam = searchParams.get("next");
-  const returnPath = resolveSafeReturnPath(nextParam);
-  const signupHref = nextParam
-    ? `/signup?next=${encodeURIComponent(nextParam)}`
-    : "/signup";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,7 +49,8 @@ export function LoginForm() {
 
       setErrorMessage(null);
       setNoticeMessage(null);
-      router.push(returnPath);
+      // 소비자를 고른 채 로그인해도 판매자 계정이면 판매자센터로 간다
+      router.push(afterLogin(nextParam, result.accountType === "seller" ? "seller" : accountType));
     } finally {
       setIsSubmitting(false);
     }
@@ -83,6 +81,12 @@ export function LoginForm() {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-9 space-y-4" noValidate>
+          <AccountTypePicker
+            value={accountType}
+            onChange={setAccountType}
+            notes={{ buyer: "로그인하면 보던 화면으로 돌아가요.", seller: "로그인하면 판매자센터로 가요." }}
+          />
+
           <div>
             <label htmlFor="login-email" className="mb-1.5 block text-xs font-bold text-[#332a26]">
               이메일
@@ -158,7 +162,7 @@ export function LoginForm() {
         <div className="mt-6 flex items-center justify-between border-t border-[#f1eeec] pt-5 text-xs">
           <span className="text-[#786b63]">아직 회원이 아니신가요?</span>
           <Link
-            href={signupHref}
+            href={authHref("/signup", nextParam, accountType)}
             className="whitespace-nowrap font-bold text-[#1f1917] underline underline-offset-4 hover:text-brand"
           >
             회원가입

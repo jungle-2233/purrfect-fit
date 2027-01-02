@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/Logo";
+import { useMockSession } from "@/entities/session/useMockSession";
 import { fetchSellerAccess, type SellerAccessState } from "../api";
 import { fetchVetConsults } from "../consultsApi";
 import type { VetConsults } from "../consultTypes";
@@ -11,7 +12,7 @@ import { fetchMyPlace } from "../placeApi";
 import type { SellerPlace } from "../placeTypes";
 import { ConsultProvider } from "./consults/ConsultContext";
 import { PlaceProvider } from "./place/PlaceContext";
-import { plainButton } from "./place/fields";
+import { plainButton, primaryButton } from "./place/fields";
 import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
 import { ReservationProvider } from "./reservations/ReservationContext";
 import { AccessGateSkeletonCard } from "./SellerSkeletons";
@@ -40,6 +41,8 @@ function AccessShell({ children }: { children: ReactNode }) {
 
 export function SellerAccessGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { logout } = useMockSession();
   const [state, setState] = useState<SellerAccessState | "loading">("loading");
   const [place, setPlace] = useState<SellerPlace | null>();
   const [consults, setConsults] = useState<VetConsults | null>();
@@ -101,12 +104,8 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
             >
               로그인하기
             </Link>
-            <Link
-              href="/"
-              className="inline-flex h-10 items-center rounded-xl border border-(--line) bg-white px-5 text-sm font-bold text-(--brand) transition hover:bg-(--field)"
-            >
-              쇼핑몰로 가기
-            </Link>
+            <Link href="/signup?type=seller" className={plainButton}>판매자 회원가입</Link>
+            <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
           </div>
         </section>
       </AccessShell>
@@ -127,7 +126,33 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (state === "forbidden") {
+  if (state === "buyer") {
+    return (
+      <AccessShell>
+        <section className="grid w-full max-w-md justify-items-center gap-4 rounded-2xl border border-(--line) bg-white p-8 text-center">
+          <h1 className="text-xl font-extrabold text-foreground">소비자 계정으로 로그인했어요</h1>
+          <p className="text-sm leading-6 text-(--sub)">
+            가게는 판매자 계정으로만 만들 수 있어요. 판매자로 가입할 때는 다른 이메일을 써 주세요.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                router.push("/signup?type=seller");
+              }}
+              className={primaryButton}
+            >
+              로그아웃하고 판매자로 가입하기
+            </button>
+            <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
+          </div>
+        </section>
+      </AccessShell>
+    );
+  }
+
+  if (state === "noStore") {
     return (
       <AccessShell>
         <PlaceRegisterCard

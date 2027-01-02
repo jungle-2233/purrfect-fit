@@ -17,7 +17,7 @@ const KINDS = {
 };
 type Kind = keyof typeof KINDS;
 
-/** 판매자가 아닌 계정이 입점하는 첫 화면. 만들면 업종에 맞는 판매자센터가 열린다. */
+/** 아직 가게가 없는 판매자가 입점하는 첫 화면. 만들면 업종에 맞는 판매자센터가 열린다. */
 export function PlaceRegisterCard({ onCreated }: { onCreated: () => void }) {
   const [kind, setKind] = useState<Kind>();
   const [name, setName] = useState("");

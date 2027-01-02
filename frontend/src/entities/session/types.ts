@@ -11,10 +11,14 @@ export const AUTH_PROVIDER_LABELS: Record<AuthProvider, string> = {
   google: "Google",
 };
 
+/** 가입할 때 정한다. buyer는 소비자, seller는 판매자 */
+export type AccountType = "buyer" | "seller";
+
 export interface MockUserSession {
   userId: string;
   email: string;
   displayName: string;
+  accountType: AccountType;
   provider?: AuthProvider;
   marketingOptIn?: boolean;
   activePetId: string | null;
@@ -28,6 +32,7 @@ export interface SignupPayload {
   agreedTerms: boolean;
   agreedPrivacy: boolean;
   marketingOptIn: boolean;
+  accountType: AccountType;
   rememberMe?: boolean;
 }
 
@@ -47,4 +52,6 @@ export interface AuthState {
 export interface LoginResult {
   ok: boolean;
   error?: string;
+  /** 로그인한 계정의 종류. 성공했을 때만 있다 */
+  accountType?: AccountType;
 }
