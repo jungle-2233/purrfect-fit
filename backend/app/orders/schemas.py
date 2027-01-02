@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field, StrictInt, field_validator
 from app.core.schemas import ApiModel
 
 
-class CheckoutInput(ApiModel):
+class DeliveryInput(ApiModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid", hide_input_in_errors=True)
 
     recipient_name: str
@@ -15,8 +15,6 @@ class CheckoutInput(ApiModel):
     postal_code: str
     address: str
     address_detail: str | None = None
-    delivery_request: str | None = None
-    payment_method: str
 
     @field_validator("*")
     @classmethod
@@ -56,9 +54,19 @@ class CheckoutInput(ApiModel):
             raise ValueError("도로명과 건물번호 또는 지번을 입력해 주세요.")
         return value
 
-    @field_validator("address_detail", "delivery_request")
+    @field_validator("address_detail")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:
+        return value or None
+
+
+class CheckoutInput(DeliveryInput):
+    delivery_request: str | None = None
+    payment_method: str
+
+    @field_validator("delivery_request")
+    @classmethod
+    def empty_request(cls, value: str | None) -> str | None:
         return value or None
 
     @field_validator("payment_method")

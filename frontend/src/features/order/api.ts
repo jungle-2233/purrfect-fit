@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/apiClient";
+import { listAddresses } from "@/entities/address/api";
 import type { CartLine } from "@/entities/cart/types";
 import type { Checkout, DeliveryAddress, Receipt } from "@/entities/order/storage";
 
@@ -24,6 +25,11 @@ function toReceipt(row: ServerReceipt): Receipt {
     subtotal: row.subtotal, shipping: row.shipping, total: row.total,
     checkout: { delivery: delivery(row), request: row.deliveryRequest ?? "", payment: row.paymentMethod },
   };
+}
+
+export async function fetchDefaultDelivery(userId: string) {
+  const row = (await listAddresses(userId)).find(address => address.isDefault);
+  return row ? delivery(row) : null;
 }
 
 export async function fetchAddresses(userId: string) {

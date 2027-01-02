@@ -1,5 +1,6 @@
 // 실행: node --test src/features/community/consult.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
@@ -42,6 +43,27 @@ test("위험한 말과 상담 주제를 가려낸다", () => {
 test("홈에서 사진을 찾아도 위험한 말은 병원 안내로 이어진다", () => {
   for (const text of ["피를 토해요", "포도를 먹었어요", "경련을 해요", "피를 토하는 사진 보여줘"]) assert.equal(isUrgent(findLabel(text)), true, text);
   for (const text of ["산책 옷 입은 사진 보여줘", "어제부터 토해요"]) assert.equal(isUrgent(findLabel(text)), false, text);
+});
+
+test("위험한 말 목록이 백엔드와 같다", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const list = (code, start, end, word) => [...code.slice(code.indexOf(start), code.indexOf(end)).matchAll(word)].map(([, words]) => words).join("|");
+  const front = read("./consultText.ts");
+  const back = read("../../../../backend/app/consults/answers.py");
+  const words = list(front, "const URGENT", "const EATEN", /String\.raw`(.+?)`/g);
+  assert.ok(words.length > 0);
+  assert.equal(words, list(back, "_URGENT = ", "_EATEN = ", /r"(.+)"/g));
+  assert.equal(front.match(/const EATEN = \/(.+)\/;/)[1], list(back, "_EATEN = ", "URGENT_ANSWER = ", /r"(.+)"/g).replaceAll("||", "|"));
+});
+
+// 백엔드 test_consults.py와 같은 문장이다
+test("다친 것과 삼킨 것도 위험으로 보고, 평범한 말은 걸리지 않는다", () => {
+  for (const text of [
+    "차에 치였어요", "불러도 반응이 없어요", "소변을 못 봐요", "목에 뭐가 걸렸어요", "뒷다리를 못 써요", "까만 변을 봤어요", "토하려는데 안 나와요", "침대에서 떨어졌어요", "다른 개한테 물렸어요", "벌에 쏘이고 얼굴이 부었어요", "몸이 차가워요", "감전됐어요", "새끼가 안 나와요", "항문에서 실이 나와요", "건전지를 삼켰어요", "초코 과자를 먹었어요", "타이레놀을 먹었어요", "양파 먹고 토해요", "피가나요", "숨 고르게 못 쉬어요", "숨 고르기 힘들어해요", "혀 내민 상태로 보라색이에요", "혀를 내밀고 있는데 보라색이에요", "검은 변",
+  ]) assert.equal(isUrgent(findLabel(text)), true, text);
+  for (const text of [
+    "초코를 안고 간식을 먹었어요", "개껌을 먹었어요", "숨바꼭질을 좋아해요", "커피색 푸들인데 사료를 먹었어요", "포도막염 약을 먹었어요", "포도 먹고 싶어요", "경기도 하남 산책길", "사료가 다 떨어졌어요", "양말 신은 사진", "배변패드에 오줌을 싸요", "산책하다 숨 고르는 사진", "혀 내민 사진 보라색 옷", "몸이 차가운 날 산책",
+  ]) assert.equal(isUrgent(findLabel(text)), false, text);
 });
 
 test("적어 둔 알레르기와 같은 주제의 지난 답변을 알려 준다", () => {
