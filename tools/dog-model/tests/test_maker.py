@@ -115,7 +115,7 @@ class KnownDogs(unittest.TestCase):
         mine = known["seen"][known["dog"] == dog]
         place = known["place"][known["dog"] == dog]
         root, normal, parts = place[:, :3], place[:, 3:6] / 0.02, place[:, 6:] / 0.05
-        use = known_dogs.choose([[mine]])
+        use = known_dogs.choose([known_dogs.alike([mine])])
         seen = known_dogs.looks(use)
         at = known_dogs.places(use, known_dogs.usual(root, parts), normal, parts)
         np.testing.assert_allclose((mine @ seen.T).max(1), (mine**2).sum(1), rtol=0.05)
@@ -380,12 +380,14 @@ class Stopping(unittest.TestCase):
             "fit": ({}, {}),
             "refine": None,
             "look": None,
-            "make_body": {"body": 1},
+            "make_body": {"bare": 1},
+            "grow": None,
+            "color_skin": {"body": 1},
             "plant": (mock.Mock(), None),
             "light": None,
         }.items():
             self.enterContext(mock.patch.object(maker, name, work(name, answer)))
-        paint_dog = lambda *args: args[7]() or work("paint", b"dog")()  # args[7]: 그늘을 넣는 함수
+        paint_dog = lambda *args: args[8]() or work("paint", b"dog")()  # args[8]: 그늘을 넣는 함수
         self.enterContext(mock.patch.object(maker, "paint", paint_dog))
         self.enterContext(mock.patch.object(maker, "anydog"))
         self.enterContext(mock.patch.object(maker, "shape"))

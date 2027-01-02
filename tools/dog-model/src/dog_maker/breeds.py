@@ -64,7 +64,9 @@ class Ctx:
         c.mo = B.lip(c.q, rig_jaw(B, c.q))
 
     def side(c, *v):
-        return np.stack([c.sg * v[0], np.full(c.m, v[1]), np.full(c.m, v[2])], 1).astype(np.float32)
+        return np.stack(
+            [c.sg * v[0], np.full(c.m, v[1], like=c.p), np.full(c.m, v[2], like=c.p)], 1
+        ).astype(np.float32)
 
 
 def rig_jaw(B, q):

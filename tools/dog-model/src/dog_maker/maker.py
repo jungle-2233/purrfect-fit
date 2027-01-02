@@ -2,21 +2,21 @@
 
 import contextlib
 import functools
-import hashlib
 import logging
 import time
 from collections import OrderedDict
 
-from dog_look.models import at_work
+from dog_look.models import at_work, name_of
 from dog_look.reader import open_image
 
 from . import anydog, shape
-from .bake import light, plant
-from .body import make_body
+from .bake import grow, light, plant
+from .body import color_skin, make_body
 from .fit_face import fit, same_look
-from .later import Aside, Later
+from .later import Aside
+from .look import look, look_ahead, match_cells
 from .memory import give_back
-from .paint import look, look_ahead, paint
+from .paint import paint
 from .ratio import fix_ratios
 from .read_photos import Job, read
 from .refine import refine
@@ -33,15 +33,20 @@ class _WeightChanged(Exception):
     """만드는 도중에 몸무게가 들어와 모습이 달라짐"""
 
 
-_jobs: OrderedDict[bytes, Job] = OrderedDict()  # 최근에 읽은 강아지들. 메모리에만 둔다
+_jobs: OrderedDict[str, Job] = OrderedDict()  # 최근에 읽은 강아지들. 메모리에만 둔다
 KEEP_JOBS = 3
 
 
 def _read(photos) -> Job:
     """사진을 읽는다. 최근에 읽은 사진이면 그 답을 쓴다. 몸무게를 넣기 전에 만들기 시작하고, 넣은 뒤에 같은 사진이 다시 온다"""
-    images = dict(zip(photos, shape.each(open_image, photos.values())))
-    text = repr([(name, image.size) for name, image in images.items()]).encode()
-    key = hashlib.sha256(text + b"".join(image.tobytes() for image in images.values())).digest()
+
+    def load(photo):
+        image = open_image(photo)
+        name_of(image)
+        return image
+
+    images = dict(zip(photos, shape.each(load, photos.values())))
+    key = repr([(name, name_of(image)) for name, image in images.items()])
     job = _jobs.pop(key, None) or read(images)
     if job is None:
         raise NoDog
@@ -96,7 +101,7 @@ def _make(job, step) -> bytes:
     코어 하나로만 도는 계산이 많아, 서로 기다리지 않는 일은 옆에서 같이 한다"""
     begun = job.begun
     if job.ahead is None:
-        job.ahead = Later(functools.partial(look_ahead, job))
+        job.ahead = look_ahead(job)
     if "face" not in begun:
         step("face")
         shaped, cams = fit(job)
@@ -108,11 +113,13 @@ def _make(job, step) -> bytes:
     step("body")
     with Aside() as aside:
         seen = aside(look, job, cams, dog)
-        if "body" not in begun:
-            begun["body"] = make_body(dog)
+        if "bare" not in begun:
+            begun["bare"] = make_body(dog)
         if "fur" not in begun:
             step("fur")
-            begun["fur"] = plant(dog, begun["body"])
+            hair = aside(grow, begun["bare"])  # 오래 걸려서, 살에 색을 넣는 동안 옆에서 한다
+            begun["body"] = color_skin(dog, begun["bare"])
+            begun["fur"] = plant(dog, begun["body"], hair)
         file, fur = begun["fur"]
 
         def add_light():
@@ -124,7 +131,10 @@ def _make(job, step) -> bytes:
             return fix_ratios(job, shaped, lit.copy()).h["breed"]["ratios"]
 
         step("color")
-        data = paint(job, shaped, cams, dog, file.copy(), fur, seen(), add_light, ratios, aside)
+        match = functools.partial(match_cells, job, cams, dog, seen())
+        data = paint(
+            job, shaped, cams, dog, file.copy(), fur, seen(), match, add_light, ratios, aside
+        )
     begun.clear()
     job.ahead = None
     return data

@@ -4,7 +4,7 @@ type Rate = { price: number; durationMinutes: number | null };
 type Band = Rate & { overKg: number | null; maxKg: number | null };
 export type Service = Rate & {
   serviceId: string; name: string; description: string | null;
-  serviceType: "grooming" | "hotel"; weightPricing: Band[] | null;
+  serviceType: "grooming" | "hotel" | "hospital"; weightPricing: Band[] | null;
 };
 export type Detail = PlaceInfo & {
   isDemo: boolean; trialAvailable: boolean; is24Hours: boolean | null; hoursNote: string | null;

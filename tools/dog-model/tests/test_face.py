@@ -4,12 +4,14 @@
 
 import copy
 import unittest
+from unittest import mock
 
 import numpy as np
 
 from dog_maker import like_photo as lp
 from dog_maker import shape
 from dog_maker.anydog import Any
+from dog_maker.body import color_skin, make_body
 from dog_maker.refine import ear_fluff
 from dog_maker.table import T
 
@@ -125,6 +127,16 @@ class Ears(unittest.TestCase):
             far.append(dog.EAR_TIP[0])
         self.assertLess(low[1], low[0] - 0.004)
         self.assertGreater(far[1], far[0] + 0.008)
+
+
+class Body(unittest.TestCase):
+    def test_making_the_body_does_not_change_the_dog(self):
+        """몸의 나머지를 만드는 동안 옆에서 같은 품종 값을 읽으며 털을 심는다. 그사이에 값이 바뀌면 털이 만들 때마다 다르게 난다"""
+        dog = load("beagle")
+        bare = make_body(dog)
+        with mock.patch.object(Any, "__setattr__", side_effect=AssertionError("품종 값을 고쳤다")):
+            body = color_skin(dog, bare)
+        self.assertLess({"Skin", "Grid", "Nose", "Claws", "Eye"}, set(body))
 
 
 class Undercoat(unittest.TestCase):

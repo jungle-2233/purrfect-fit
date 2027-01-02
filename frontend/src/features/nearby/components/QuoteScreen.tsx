@@ -42,7 +42,7 @@ function QuoteContent({ placeId, onRetry }: { placeId: string; onRetry: () => vo
         {place.description && <p className="mt-3 whitespace-pre-line text-sm leading-6">{place.description}</p>}
       </section>
       <section className={card} aria-label="견적 조건">
-        {(!place.isDemo && !place.trialAvailable) || place.categories.includes("hospital") ? <p>이 업체는 견적을 제공하지 않아요.</p> :
+        {!place.trialAvailable && (!place.isDemo || place.categories.includes("hospital")) ? <p>이 업체는 견적을 제공하지 않아요.</p> :
           !place.services?.length ? <p>현재 견적을 조회할 수 있는 메뉴나 객실이 없어요.</p> :
           petList.status === "login" ? (
             <><p>내 반려견의 견적을 확인하려면 로그인해 주세요.</p>

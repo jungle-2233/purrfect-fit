@@ -66,11 +66,11 @@ class Later[T]:
 
 
 class Aside:
-    """main이 기다리지 않아도 되는 일을 옆의 스레드 하나에 차례로 맡긴다. 맡기면 답을 주는 함수가 나온다.
+    """main이 기다리지 않아도 되는 일을 옆의 스레드 둘에 차례로 맡긴다. 맡기면 답을 주는 함수가 나온다.
     답이 아직 나오는 중이면, main은 기다리는 동안 아직 시작 안 한 일을 뒤에서부터 한다"""
 
     def __init__(self) -> None:
-        self._pool = ThreadPoolExecutor(1)
+        self._pool = ThreadPoolExecutor(2)
         self._all: list[Later] = []
 
     def __enter__(self) -> "Aside":

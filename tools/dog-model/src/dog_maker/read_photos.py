@@ -12,7 +12,7 @@ from dog_look.gpu import DEVICE, run
 from PIL import Image
 from scipy import ndimage as nd
 
-from . import eyes, known_dogs, nose, warm
+from . import beside, eyes, known_dogs, nose, warm
 from .cutout import SIDE, TURNED_SIDE, Cutout, cut_out
 from .dino import MEAN, STD, dino_model, features
 from .later import Later, urgent
@@ -34,7 +34,7 @@ class Job:
     weight_kg: float | None = None
     begun: dict = field(default_factory=dict)  # 만들다 멈췄을 때, 끝낸 단계의 답
     begun_kg: float | None = None  # begun을 만들 때의 몸무게
-    ahead: Later | None = (
+    ahead: dict[str, Later] | None = (
         None  # 색을 칠할 때 쓸 것 가운데 사진만 있으면 되는 것(paint.look_ahead). 몸무게가 바뀌어도 같다
     )
     made: dict = field(default_factory=dict)  # 몸무게(없으면 None) → 다 만든 dog.bin
@@ -118,11 +118,12 @@ def face(im, mask, p):
     return e, no, sz
 
 
-def width(L, m, n, d):
+def width(im, n, d):
     """코 폭: 찾은 자리에서 이어지는 까만 덩어리의 가로"""
     r = 0.40 * d
     x0, y0 = max(int(n[0] - r), 0), max(int(n[1] - r), 0)
-    c = nd.gaussian_filter(L[y0 : int(n[1] + r), x0 : int(n[0] + r)], max(0.02 * d, 0.5))
+    part = np.array(im)[y0 : int(n[1] + r), x0 : int(n[0] + r)]
+    c = nd.gaussian_filter(part @ np.array([0.3, 0.59, 0.11]), max(0.02 * d, 0.5))
     Y, X = np.mgrid[: c.shape[0], : c.shape[1]]
     q = np.hypot(X + x0 - n[0], Y + y0 - n[1])
     # 얼굴이 납작하거나 작게 찍히면 눈과 코가 몇 픽셀 사이라 한 칸도 안 들어간다
@@ -267,7 +268,7 @@ def versus(view, a, b):
 @torch.no_grad()
 def attr(im, m):
     """부위 값(털 길이·종류, 귀, 꼬리...)을 사진에서 바로 읽기. attr_fit.py가 품종 사진으로 만든 식"""
-    y, x = np.nonzero(m)
+    y, x = (np.flatnonzero(m.any(way)) for way in (1, 0))
     k = im.width / m.shape[1]
     cx, cy = (x.max() + x.min()) / 2 * k, (y.max() + y.min()) / 2 * k
     r = max(np.ptp(x), np.ptp(y)) * 0.56 * k
@@ -294,6 +295,7 @@ def _ratio(dog):
 
 def ready():
     """AI를 모두 불러오고, 사진과 견줄 문장들을 미리 읽어 둔다. 문장은 이것이 전부라서, 문장 읽는 부분은 치운다"""
+    beside.get_ready()
     reader.get_ready()
     models.touch(dino_model())
     known_dogs.ready()
@@ -394,7 +396,6 @@ def _see(g) -> Seen:
         body = beside.submit(models.see_image, kind._crop(g, False))
         parts = beside.submit(attr, im, g.mask)
         models.use_idle_cores()
-        L = np.array(im) @ np.array([0.3, 0.59, 0.11])
         e, no, sz = see_face(im)
         d_ = np.hypot(*(np.array(no[:2]) - np.mean([v[:2] for v in e], 0))) if e and no else sz / 2
         r = _ratio(g)
@@ -402,7 +403,7 @@ def _see(g) -> Seen:
         head = models.see_image(kind._crop(g, True)) if g.scores[:5].min() > 0.25 else None
         photo = dict(
             size=im.size,
-            pt=dict(eyes=e, nose=no, nw=width(L, g.mask, no, d_) if no else None, sz=float(sz)),
+            pt=dict(eyes=e, nose=no, nw=width(im, no, d_) if no else None, sz=float(sz)),
             ratio={k: float(v) for k, v in r[0].items()},
             curled=bool(r[2]),
             standing=_is_standing(g),

@@ -75,7 +75,7 @@ def chain(p, joints, r):
         n /= np.linalg.norm(n)
         t.append(step(-r[i - 1], r[i - 1], (p - joints[i]) @ n))
     out = []
-    k = np.ones(len(p), np.float32)
+    k = np.ones(len(p), np.float32, like=p)
     for x in t:
         out.append(k * (1 - x))
         k = k * x
@@ -88,7 +88,7 @@ def bones(p):
     HIND = B.HIND
     q = fold(p)
     d = owners(q)
-    W = np.zeros((len(p), len(NAMES)), np.float32)
+    W = np.zeros((len(p), len(NAMES)), np.float32, like=p)
     L = p[:, 0] >= 0
 
     def share(items):

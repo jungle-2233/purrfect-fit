@@ -95,7 +95,7 @@ def _guardian_options(service: PlaceService) -> list[PublicOption]:
 
 class PublicService(ApiModel):
     service_id: UUID
-    service_type: Literal["grooming", "hotel"]
+    service_type: Literal["grooming", "hotel", "hospital"]
     name: str
     description: str | None
     price: int
