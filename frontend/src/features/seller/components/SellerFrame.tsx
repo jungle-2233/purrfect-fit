@@ -56,6 +56,16 @@ export function SellerFrame({
           <div className="mx-auto grid w-full max-w-[1200px] gap-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="grid gap-1">
+                {/* 모든 화면이 홈 바로 아래라, 방문 기록 대신 늘 홈으로 돌아간다 */}
+                {activeHref && activeHref !== "/seller" && (
+                  <Link
+                    href="/seller"
+                    className="flex min-h-11 items-center gap-1 justify-self-start text-sm font-bold text-(--brand) hover:underline"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 6l-6 6 6 6" /></svg>
+                    홈으로
+                  </Link>
+                )}
                 <h1 className="text-[22px] leading-7 font-extrabold tracking-tight text-foreground">
                   {title}
                 </h1>

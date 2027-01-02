@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 import type { SellerPlace } from "../../placeTypes";
 import { SellerFrame } from "../SellerFrame";
-import { plainButton } from "./fields";
 import { usePlace } from "./PlaceContext";
 
 type Props = {
@@ -21,10 +19,7 @@ export function PlacePage({ title, activeHref, children }: Props) {
     return (
       <SellerFrame title={isUnknown ? "가게 관리" : "등록한 가게가 없어요"} activeHref={activeHref}>
         {!isUnknown && (
-          <section className="grid justify-items-start gap-3 rounded-2xl border border-(--line) bg-white p-6 text-sm text-(--sub)">
-            <p>미용실이나 호텔을 등록한 계정에서 쓰는 화면이에요.</p>
-            <Link href="/seller" className={plainButton}>홈으로 가기</Link>
-          </section>
+          <p className="rounded-2xl border border-(--line) bg-white p-6 text-sm text-(--sub)">미용실이나 호텔을 등록한 계정에서 쓰는 화면이에요.</p>
         )}
       </SellerFrame>
     );

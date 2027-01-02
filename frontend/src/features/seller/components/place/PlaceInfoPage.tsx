@@ -10,6 +10,7 @@ import { AddressField } from "./AddressField";
 import { CategoryChips } from "./CategoryChips";
 import { Chip, InputField, primaryButton, TextArea } from "./fields";
 import { PlacePage } from "./PlacePage";
+import { PlacePhotos } from "./PlacePhotos";
 import { useSave } from "./useSave";
 
 const BOOKING_MODES = [
@@ -20,7 +21,12 @@ const BOOKING_MODES = [
 export function PlaceInfoPage() {
   return (
     <PlacePage title="가게 정보" activeHref="/seller/place">
-      {(place, setPlace) => <InfoForm place={place} setPlace={setPlace} />}
+      {(place, setPlace) => (
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <InfoForm place={place} setPlace={setPlace} />
+          <PlacePhotos place={place} setPlace={setPlace} />
+        </div>
+      )}
     </PlacePage>
   );
 }
@@ -78,7 +84,7 @@ function InfoForm({ place, setPlace }: { place: SellerPlace; setPlace: (place: S
   }
 
   return (
-    <form onSubmit={submit} className="grid max-w-3xl gap-4">
+    <form onSubmit={submit} className="grid min-w-0 gap-4">
       <Card title="기본 정보">
         <div className="grid gap-4">
           <CategoryChips value={form.categories} onChange={(categories) => change({ categories })} />
