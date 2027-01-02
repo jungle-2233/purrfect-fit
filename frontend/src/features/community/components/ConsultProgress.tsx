@@ -13,11 +13,11 @@ type Props = {
 };
 
 /** 수의사에게 보낸 상담의 답: 자료 안내, 수의사 답변, 추가 질문과 그 답 */
-export function ConsultProgress({ consult, newsRef, onFindHospital }: Props & { onFindHospital: () => void }) {
+export function ConsultProgress({ consult, newsRef, hospitals }: Props & { hospitals: ReactNode }) {
   const { status, vetName, vetAnswer, followUp, followUpVetName, followUpAnswer } = consult;
   return (
     <>
-      {followUp && isUrgent(followUp) && <UrgentNotice onFindHospital={onFindHospital} />}
+      {followUp && isUrgent(followUp) && <UrgentNotice key={consult.consultId} hospitals={hospitals} />}
       {!followUp && <ReplyCard consult={consult} />}
       {vetAnswer && (
         <VetAnswer name={vetName} text={vetAnswer} titleRef={status === "answered" ? newsRef : undefined}>
