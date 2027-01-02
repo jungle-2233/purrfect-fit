@@ -11,6 +11,7 @@ import { fetchMyPlace } from "../placeApi";
 import type { SellerPlace } from "../placeTypes";
 import { ConsultProvider } from "./consults/ConsultContext";
 import { PlaceProvider } from "./place/PlaceContext";
+import { plainButton } from "./place/fields";
 import { PlaceRegisterCard } from "./place/PlaceRegisterCard";
 import { ReservationProvider } from "./reservations/ReservationContext";
 import { AccessGateSkeletonCard } from "./SellerSkeletons";
@@ -107,6 +108,20 @@ export function SellerAccessGate({ children }: { children: ReactNode }) {
               쇼핑몰로 가기
             </Link>
           </div>
+        </section>
+      </AccessShell>
+    );
+  }
+
+  if (state === "hospitalWaiting") {
+    return (
+      <AccessShell>
+        <section className="grid w-full max-w-md justify-items-center gap-4 rounded-2xl border border-(--line) bg-white p-8 text-center">
+          <h1 className="text-xl font-extrabold text-foreground">면허를 확인하고 있어요</h1>
+          <p className="text-sm leading-6 text-(--sub)">
+            {storeName} 등록을 마쳤어요. 팀이 면허를 확인하면 보호자의 건강 상담에 답할 수 있어요.
+          </p>
+          <Link href="/" className={plainButton}>쇼핑몰로 가기</Link>
         </section>
       </AccessShell>
     );

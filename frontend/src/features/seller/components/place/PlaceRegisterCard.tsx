@@ -10,7 +10,7 @@ import { Chip, InputField, plainButton, primaryButton } from "./fields";
 import { useSave } from "./useSave";
 
 const KINDS = {
-  hospital: { label: "병원", nameLabel: "병원 이름", note: "등록하면 바로 보호자의 건강 상담에 답할 수 있어요." },
+  hospital: { label: "병원", nameLabel: "병원 이름", note: "면허를 확인한 뒤 보호자의 건강 상담에 답할 수 있어요." },
   grooming: { label: "미용실", nameLabel: "가게 이름", note: "먼저 비공개로 만들어져요. 나머지 정보를 채운 뒤 직접 공개하면 돼요." },
   hotel: { label: "호텔", nameLabel: "가게 이름", note: "먼저 비공개로 만들어져요. 나머지 정보를 채운 뒤 직접 공개하면 돼요." },
   shop: { label: "쇼핑몰", nameLabel: "쇼핑몰 이름", note: "등록하면 상품과 주문을 관리하는 화면이 열려요." },
