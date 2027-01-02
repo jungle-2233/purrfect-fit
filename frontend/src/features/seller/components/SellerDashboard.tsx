@@ -19,6 +19,7 @@ import {
   getSaleStatusBadgeProps,
   SellerStatusBadge,
 } from "./SellerStatusBadge";
+import { ProductActions } from "./products/ProductActions";
 import { UrgentRequestsCard } from "./UrgentRequestsCard";
 
 type SaleStatusFilter = "all" | SellerSaleStatus;
@@ -83,7 +84,7 @@ function KpiTiles({ kpis }: { kpis: SellerDashboardKpis }) {
   );
 }
 
-function ProductTableCard({ products }: { products: SellerDashboardProduct[] }) {
+function ProductTableCard({ products, onChanged }: { products: SellerDashboardProduct[]; onChanged: () => void }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<SaleStatusFilter>("all");
 
@@ -139,7 +140,7 @@ function ProductTableCard({ products }: { products: SellerDashboardProduct[] }) 
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-(--line) bg-(--field) text-xs text-(--sub)">
                   <th className="px-3 py-2.5 font-bold">상품</th>
@@ -147,6 +148,7 @@ function ProductTableCard({ products }: { products: SellerDashboardProduct[] }) 
                   <th className="px-3 py-2.5 font-bold">재고</th>
                   <th className="px-3 py-2.5 font-bold">판매 상태</th>
                   <th className="px-3 py-2.5 font-bold">정보 확인</th>
+                  <th className="px-3 py-2.5 font-bold">할 일</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-(--line)">
@@ -189,6 +191,9 @@ function ProductTableCard({ products }: { products: SellerDashboardProduct[] }) 
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <SellerStatusBadge tone={infoBadge.tone} label={infoBadge.label} />
+                      </td>
+                      <td className="px-3 py-3">
+                        <ProductActions product={product} onChanged={onChanged} />
                       </td>
                     </tr>
                   );
@@ -262,7 +267,7 @@ export function SellerDashboard() {
     >
       <KpiTiles kpis={data.kpis} />
       <UrgentRequestsCard badges={data.badges} />
-      <ProductTableCard products={data.products} />
+      <ProductTableCard products={data.products} onChanged={() => setReloadKey((prev) => prev + 1)} />
     </SellerFrame>
   );
 }

@@ -61,7 +61,7 @@
 3. **목줄 검증:** 실제 착용 목둘레 범위가 확인된 표를 확보한 뒤 같은 범위 비교를 재사용한다. 길이 조절 표시나 전체 길이만 있는 상품은 재사용 대상이 아니다.
 4. **이동장·가방 연결:** 옵션별 반려견 체중 기준을 어디에서 검증·저장·조회할지 먼저 확인한다. 현재 확인한 `Product`·`ProductSize`·`ProductOption`에는 이를 담는 전용 필드가 없다. 기존 구조에 맞는 표면을 확인하지 못하면 저장 구조를 별도 제안하고 승인받은 뒤 구현한다.
 
-**✅ 규격별 적합 조건 저장:** `product_size_fit_conditions`에 `size_id`, `condition_code`, 하한·상한과 경계 포함 여부를 저장한다. `ProductOption.size_id`로 같은 규격의 여러 색상 옵션이 조건을 공유한다. `recommended_dog_weight_kg`는 반려견 권장 체중, `max_load_kg`는 최대 하중이며 단위는 모두 kg이다. 예를 들어 권장 체중 4kg 미만(`max_inclusive=false`)과 최대 하중 6kg 이하는 같은 규격에 별도 행으로 저장한다. 기존 `garment`/`body` 치수표는 유지한다.
+**✅ 규격별 적합 조건 저장:** `product_size_fit_conditions`에 `size_id`, `condition_code`, 하한·상한과 경계 포함 여부를 저장한다. `ProductOption.size_id`로 같은 규격의 여러 색상 옵션이 조건을 공유한다. `recommended_dog_weight_kg`는 반려견 권장 체중, `max_load_kg`는 최대 하중이며 단위는 kg이다. 신발은 `foot_length_cm`(발길이), `foot_width_cm`(발볼)를 cm로 저장한다(2027-01-02 추가). 예를 들어 권장 체중 4kg 미만(`max_inclusive=false`)과 최대 하중 6kg 이하는 같은 규격에 별도 행으로 저장한다. 기존 `garment`/`body` 치수표는 유지한다.
 
 이번 변경은 저장 구조를 추가한다. 실제 판매자 수치 등록, 검수 경로와 체중 외 필수 조건의 유무 표현은 별도 작업이다. 이동장·가방은 현재처럼 `확인 필요`로 안내하며, 하중을 통과했다는 사실만으로 맞춤 추천하지 않는다.
 

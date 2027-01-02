@@ -30,6 +30,18 @@
   판매자 설정이 없으면 상품의 `isActive`를 따릅니다. 판매자 품절 지정 또는
   재고가 있는 활성 옵션이 없는 경우에도 상품은 표시하고 `isSoldOut`을 true로 보냅니다.
 
+## ✅ 판매자의 상품 등록과 사이즈 확인 (2027-01-02)
+
+- `POST /api/seller/products`는 상품 정보(`data`, JSON)와 대표 사진(`cover`) 1장, 상세 사진(`details`) 9장까지를 한 번에 저장합니다. `productId`는 화면이 만들고, 같은 번호로 다시 보내면 한 번만 등록합니다.
+- 치수는 `"34"`나 `"28~32"`처럼 글자로 보내고 모르면 비웁니다. 옷 치수(`garment`)의 범위는 작은 값만 저장합니다.
+- `sizeStatus`는 `reading`(AI가 읽을 차례를 기다림), `needs_check`(확인 필요), `by_hand`(직접 적어야 함), `saved`(저장됨)입니다. 옷이 아니면 null입니다.
+- `GET`·`PUT /api/seller/products/{productId}/sizes`로 사진을 보며 확인하거나 직접 적습니다. 저장하면 `product_sizes`, `product_options.size_id`, `products.size_measure_type`, 확인 기록의 `approved`가 함께 바뀝니다. 하나라도 실패하면 모두 저장하지 않습니다.
+- 무엇을 잰 치수인지 모르면 `size_measure_type`은 null이고, 사이즈 추천은 `unknown`입니다.
+- 신발은 `isShoes: true`로 등록하고 `products.tags`에 `shoes`를 넣습니다. 치수는 목·가슴·등 대신 `footLength`(발길이), `footWidth`(발볼)를 받고 `product_size_fit_conditions`에 `foot_length_cm`, `foot_width_cm`로 저장합니다. 숫자가 하나면 `min_value`와 `max_value`에 같은 값을, 범위면 작은 값은 `min_value`, 큰 값은 `max_value`에 넣고 양쪽 경계를 모두 포함합니다. `garment`의 범위는 옷 치수처럼 작은 값 하나로 봅니다.
+- 신발은 AI가 읽은 사이즈를 쓰지 않아 `sizeStatus`가 `by_hand`나 `saved`입니다. 강아지 프로필에 발 치수가 없어서 사이즈 판정은 지금처럼 보호자가 직접 재는 안내입니다.
+- 이미 저장된 사이즈는 아직 고칠 수 없습니다(409). 사이즈를 나중에 고쳐도 이미 만든 3D 옷은 바뀌지 않습니다.
+- `PUT /api/seller/products/{productId}/sale-status`로 등록 대기 상품의 판매를 시작합니다.
+
 ## ✅ 상품의 3D 옷 (2026-12-27)
 
 - `GET /api/products/{productId}/clothes`는 `status`와 색상별 `clothes`를 보냅니다.
