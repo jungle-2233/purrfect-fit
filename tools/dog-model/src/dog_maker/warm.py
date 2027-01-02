@@ -20,6 +20,7 @@ def examples():
     some = {T: r.normal(0, 1, 1300).astype(T) for T in (F4, F8)}
     ball, tilt = ((0.01, -0.05, 0.02), (0.05, 0.1, 0.06)), shape.rx(14)
     bone = (0.03, -0.1, 0.02), (0.04, 0.09, -0.05)
+    ear = r.uniform(-0.04, 0.08, (3, 50, 24)).astype(F4)
     grid = r.normal(0, 0.1, (9, 11, 13)).astype(F4)
     near, share = r.integers(0, 1300, (400, 8)), r.random((400, 8))
     # Pillow의 사진은 고칠 수 없는 배열로 온다. numba는 그것을 다른 모양으로 본다
@@ -46,7 +47,12 @@ def examples():
         "ell": [(p, *ball), (p, *ball, tilt)],
         "cone": [(p, *bone, 0.03, 0.02), (p, *bone, F8(0.03), F8(0.02))],
         "rcone": [(p, *bone, 0.05, 0.02), (p, *bone, 0.02, 0.05)],
+        "leaf": [
+            (*ear.astype(T), F4(0.06), 0.03, 0.0044, 0.01, 0.08, 0.56, pinch)
+            for T, pinch in ((F4, 0.0), (F4, 0.8), (F8, 0.8))
+        ],
         "between": [(grid, r.integers(0, n - 1, 20), t, k) for k, n in enumerate(grid.shape)],
+        "within": [(grid, 0.02), (grid, 0.5)],
         "lookup": [(grid, (r.random((1300, 3)) * 14 - 1).astype(F4))],
         "through": [(grid, [r.uniform(-2, 14, (40, 5)).astype(F4) for _ in range(3)], *walk)],
         "blend": [
@@ -68,6 +74,7 @@ def examples():
         ],
         "fewer": [(*ball_, 1200)],
         "crossed": [(grid,)],
+        "middle": [(photo, alone, thick, r.integers(0, 6, (9, 2)), 14)],
         "turns": [(r.normal(0, 1, (7, 3)),)],
         "_settle": [
             (p.astype(T) * 2 + T((0, -0.1, 0.2)), 0.2, -0.1, 0.03, -0.2, 0.3, 0.01, -0.02)
@@ -77,6 +84,7 @@ def examples():
         "binary_erosion": [(alone,)],
         "binary_opening": [(alone,)],
         "binary_fill_holes": [(thick,)],
+        "distance_transform_edt": [(alone,), (thick,)],
     }
 
 

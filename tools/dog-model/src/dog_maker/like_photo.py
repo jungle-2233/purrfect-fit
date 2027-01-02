@@ -9,9 +9,10 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
 
-from . import fast
+from . import fast, on_gpu
 from . import ndimage as nd
-from .shape import CORES, PARTS, nearest, step
+from .shape import CORES, PARTS, nearest, rows, step
+from .shape import each as each_of
 from .stand import photo_trunk, side_view, standing, trunk_of
 
 log = logging.getLogger(__name__)
@@ -106,11 +107,15 @@ def off_screen(shown):
     return c + np.where(low < 0.04, np.sqrt(low / 6.25) - low, 0.04)[..., None]
 
 
+@on_gpu.run
 def photo_zones(kinds, like, photo, cell):
     """사진의 칸마다 ZONES의 비중. kinds: 견준 3D 칸들의 ZONES 비중, like: 그 칸(줄)과 사진의 칸(열)이 닮은 정도,
     photo: 어느 사진의 칸인지, cell: 줄과 칸 번호"""
     # 줄과 칸을 바꿔서 고른다. 그대로 고르면 한 칸의 값이 메모리에 흩어져 있어 오래 걸린다
-    best = np.argpartition(-like.T, VOTES, 1)[:, :VOTES].T
+    if on_gpu.on():
+        best = on_gpu.most(like.T, VOTES).T
+    else:
+        best = np.argpartition(-like.T, VOTES, 1)[:, :VOTES].T
     score = np.take_along_axis(like, best, 0)
     score = np.exp((score - score.max(0)) / 0.03)
     votes = (score[..., None] * kinds[best]).sum(0) / score.sum(0)[:, None]
@@ -390,8 +395,10 @@ def moves(
         a, b = of_photo[:, c] * seen, of_some[:, c] * sure_
         size = min(a.sum(), b.sum() / 50)
         each[c] = 0 if alone[c] else gap(c, a, b) if size > 6 else whole
-    move, told = np.zeros_like(made), {}
-    for z, name in enumerate(ZONES):
+
+    def zone_moves(z):
+        """부위 z에서 갈래마다 옮길 만큼(to), 고르게 할 정도(flat), 고르게 할 때의 가운데 색(usual)"""
+        name = ZONES[z]
         a = photo_zone[:, z, None] * of_photo
         b = weigh[:, z, None] * of_some
         has_a, has_b = a.sum(0) / max(a.sum(), 1e-6), b.sum(0) / max(b.sum(), 1e-6)
@@ -422,11 +429,25 @@ def moves(
                     and pale[c] <= pale[main]
                 ):
                     to[c] = to[c] * (1 - sure) + gap(main, a[:, main], b[:, c], name) * sure
-        for c in range(m):
-            off = calm - middle(calm_, b[:, c]) if flat[c].any() else 0.0
-            share = (made_zone[:, z] * of_made[:, c])[:, None]
-            move += share * (to[c] - off * flat[c][[0, 1, 1]])
-        told[name] = to[int(has_b.argmax())].round().astype(int).tolist(), flat.round(1).tolist()
+        usual = [middle(calm_, b[:, c]) if flat[c].any() else None for c in range(m)]
+        return to, flat, usual, int(has_b.argmax())
+
+    found = each_of(zone_moves, range(len(ZONES)))
+
+    def move_of(at):
+        move = np.zeros_like(made[at])
+        for z, (to, flat, usual, _) in enumerate(found):
+            for c in range(m):
+                off = calm[at] - usual[c] if usual[c] is not None else 0.0
+                share = (made_zone[at, z] * of_made[at, c])[:, None]
+                move += share * (to[c] - off * flat[c][[0, 1, 1]])
+        return move
+
+    move = rows(move_of, len(made))
+    told = {
+        name: (to[most].round().astype(int).tolist(), flat.round(1).tolist())
+        for name, (to, flat, _, most) in zip(ZONES, found)
+    }
     w = int(pale.argmax())
     if (
         pale[w] > 0.5

@@ -10,11 +10,11 @@ is_fine() {
   case "$(curl -s --max-time 5 localhost:8200/health)" in *'"isBroken":true'*) return 1 ;; esac
 }
 
-# 함께 만들 강아지 수. 한 마리에 vCPU 2개, 메모리 4GB, GPU 메모리 3.3GB를 잡는다(g6.2xlarge에서 4마리에 14.1GB, 11.7GB를 썼다)
+# 함께 만들 강아지 수. 한 마리에 vCPU 2개, 메모리 6GB, GPU 메모리 3.3GB를 잡는다(g6.2xlarge에서 4마리에 24.5GB, 12.7GB를 썼다)
 makers_for_this_server() {
   local cpu ram gpu
   cpu=$(($(nproc) / 2))
-  ram=$(awk '/^MemTotal/ {print int($2 / 4000000)}' /proc/meminfo)
+  ram=$(awk '/^MemTotal/ {print int($2 / 6000000)}' /proc/meminfo)
   gpu=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | awk 'NR == 1 {print int($1 / 3300)}')
   printf '%s\n' "$cpu" "$ram" "$gpu" | sort -n | head -1 | awk '{print ($1 < 1) ? 1 : $1}'
 }
