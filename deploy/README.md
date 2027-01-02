@@ -363,6 +363,80 @@ sudo docker exec purrfect-fit-server-backend-1 python -m app.products.size_check
 
 끄려면 값을 지우고 다시 배포합니다. 저장한 사이즈는 그대로 남습니다.
 
+## 사이트 주소가 바뀌지 않게 하기와 바꾸기
+
+지금 주소는 `https://3-34-166-163.sslip.io`입니다. `sslip.io`는 이름에 적힌 IP(`3.34.166.163`)로 연결해 주는 외부 서비스라서, **IP가 바뀌면 사이트 주소도 바뀝니다.**
+
+### 주소가 유지되는 조건
+
+EC2 → **Elastic IPs**에 `3.34.166.163`이 있고, **Associated instance ID**가 EC2 `purrfect-fit`이어야 합니다.
+
+| 하는 일 | 주소 |
+| --- | --- |
+| EC2를 재부팅하거나 껐다 켜기, 사양 바꾸기 | 그대로 |
+| EC2를 지우고(Terminate) 새로 만들기 | 고정 IP는 계정에 남습니다. 새 서버에 연결하면 그대로 |
+| 고정 IP 연결만 끊기(Disassociate) | 사이트가 끊깁니다. 다시 연결하면 그대로 |
+| 고정 IP를 반납하기(**Release**) | 주소를 잃습니다. 다른 사람이 그 IP를 받을 수 있으니 **누르지 않습니다** |
+
+`sslip.io`에 장애가 나면 서버가 멀쩡해도 사이트가 열리지 않을 수 있습니다.
+
+### 서버를 새로 만들었을 때 (주소는 그대로)
+
+옛 서버를 지우기 전에 위 "만든 3D 강아지를 S3에 두기"의 "모두 옮겨졌습니다"를 확인합니다.
+
+1. "0. 먼저 있어야 하는 것"대로 새 서버를 준비합니다. 보안 그룹은 옛 서버와 같은 것을 씁니다. DB와 GPU 서버가 그 보안 그룹을 보고 접속을 받습니다
+2. EC2 → **Elastic IPs** → `3.34.166.163` 선택 → **Actions** → **Associate Elastic IP address** → 새 서버를 고릅니다. 옛 서버에 연결돼 있으면 **Allow this Elastic IP address to be reassociated**도 체크합니다. 이때부터 배포가 끝날 때까지 사이트가 끊깁니다
+3. 새 서버의 `인스턴스ID`로 GitHub 변수 `EC2_INSTANCE_ID`와 역할 `purrfect-fit-deploy`의 인라인 정책을 고칩니다
+4. Actions → `deploy` → **Run workflow**(dev)를 누릅니다. HTTPS 인증서는 저절로 새로 받습니다
+
+### 고정 IP를 반납해 버렸을 때
+
+1. 콘솔 위쪽의 CloudShell에서 되찾아 봅니다. 다른 계정이 이미 받아 갔으면 되찾을 수 없습니다
+
+```bash
+aws ec2 allocate-address --region ap-northeast-2 --domain vpc --address 3.34.166.163
+```
+
+2. 되찾았으면 **Elastic IPs**에서 EC2 `purrfect-fit`에 연결합니다. 주소는 그대로입니다
+3. 못 찾았으면 **Allocate Elastic IP address**로 새로 받아 연결하고, 아래 순서로 주소를 바꿉니다. 새 주소는 IP의 점을 `-`로 바꾼 `새-IP.sslip.io`입니다. 예: `1.2.3.4` → `1-2-3-4.sslip.io`. 옛 주소에서 넘겨 줄 수 없으니 사용자에게 새 주소를 알립니다
+
+### 주소를 바꾸는 순서
+
+1. 새 주소가 고정 IP로 연결되는지 봅니다. `dig +short 새주소`에 고정 IP가 나와야 합니다. 도메인을 샀으면 A 레코드를 고정 IP로 둡니다
+2. S3 → `purrfect-fit-images-2233` → **Permissions** → **CORS**의 `AllowedOrigins`에 `https://새주소`를 **더합니다**. 빠지면 3D 옷 입히기가 실패합니다
+3. [카카오 개발자 사이트](https://developers.kakao.com) → 앱 → **플랫폼 키** → JavaScript 키의 **JavaScript SDK 도메인**에 `https://새주소`를 더합니다. 빠지면 지도가 나오지 않습니다
+4. 옛 주소도 아직 이 서버로 연결되면, `Caddyfile` 맨 아래에 이것을 더한 PR을 올려 승인까지 받아 둡니다. **아직 머지하지 않습니다.** 없으면 옛 주소는 바로 끊깁니다
+
+```
+옛주소 {
+	redir https://{$DOMAIN}{uri} 308
+}
+```
+
+5. Parameter Store의 `/purrfect-fit/DOMAIN`을 `새주소`로 바꿉니다. `https://`는 뺍니다. HTTPS 인증서와 로그인을 허용하는 주소가 이 값을 따라 바뀝니다
+6. 4번의 PR을 머지하고, Actions → `deploy` → **Run workflow**(dev)를 누릅니다. 5번보다 먼저 머지하면 같은 주소가 두 번 적혀 배포가 실패합니다
+7. GPU 서버를 쓰면 켜서 아래를 실행합니다. 안 하면 새 버전이 배포돼도 옛 코드에 머뭅니다
+
+```bash
+sudo /opt/dog-gpu/repo/tools/dog-model/gpu/setup.sh 새주소
+```
+
+8. 아래 "주소를 바꾼 뒤 확인하기"를 마치면 S3와 카카오에서 옛 주소를 지웁니다
+
+배포가 실패하면 이전 버전이 옛 주소로 다시 켜집니다. 바로 고칠 수 없으면 `DOMAIN`도 옛 주소로 돌려놓고, 머지한 4번의 PR도 되돌립니다. `DOMAIN`만 돌려놓으면 다음 배포도 실패합니다.
+
+사용자는 모두 다시 로그인해야 합니다. 장바구니와 찜한 상품은 회원 것도 브라우저에만 저장돼 있어 새 주소로 옮겨지지 않습니다. 주문 내역은 DB에 있어 그대로입니다. 바꾸기 전에 미리 알립니다.
+
+### 주소를 바꾼 뒤 확인하기
+
+| 확인할 것 | 방법 |
+| --- | --- |
+| HTTPS | `https://새주소`가 경고 없이 열립니다 |
+| 로그인 | 로그인하고 새로고침해도 유지됩니다. "허용되지 않은 요청 출처입니다."가 나오면 `DOMAIN` 값을 봅니다. 소셜 로그인은 없어서 콜백 주소는 바꿀 것이 없습니다 |
+| 3D 옷 | 내 옷장의 "입혀보기"에서 옷이 입혀집니다 |
+| 지도 | 내 주변에서 지도가 보입니다 |
+| 옛 주소 | 4번을 했으면 새 주소로 넘어갑니다 |
+
 ## 서버에서 확인하기
 
 EC2 → 연결 → Session Manager로 들어갑니다. 저장소가 공개라 GitHub에는 실패한 단계만 나오고, 자세한 내용은 서버에 있습니다.

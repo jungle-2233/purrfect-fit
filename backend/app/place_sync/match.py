@@ -40,6 +40,11 @@ def phone(value):
 
 
 def distance(a, b):
+    meters = distance_meters(a, b)
+    return round(meters, 1) if meters is not None else None
+
+
+def distance_meters(a, b):
     coords = [row.get(field) for row in (a, b) for field in ("latitude", "longitude")]
     if None in coords:
         return None
@@ -48,7 +53,7 @@ def distance(a, b):
         sin((lat - other_lat) / 2) ** 2
         + cos(lat) * cos(other_lat) * sin((lon - other_lon) / 2) ** 2
     )
-    return round(12742000 * asin(sqrt(min(1, h))), 1)
+    return 12742000 * asin(sqrt(min(1, h)))
 
 
 def signals(row):
@@ -81,18 +86,47 @@ def differences(place, row):
     return changes
 
 
+class EvidenceIndex:
+    """업체와 인허가 모두 같은 비교 근거를 사용한다."""
+
+    def __init__(self, records):
+        self.records = records
+        self.lookup = defaultdict(set)
+        for key, record in records.items():
+            for field, value in signals(record).items():
+                if value:
+                    self.lookup[field, value].add(key)
+
+    def matches(self, row, linked=None, state=None):
+        hits = defaultdict(list)
+        if linked:
+            hits[linked].append(state)
+        for field, value in signals(row).items():
+            if value:
+                for key in self.lookup[field, value]:
+                    hits[key].append(field)
+        for key in sorted(hits):
+            evidence = hits[key]
+            meters = distance(self.records[key], row)
+            if meters is not None and meters <= 75:
+                evidence.append("nearby")
+            # 같은 건물의 주소와 좌표는 서로 독립적인 근거가 아니다.
+            if key != linked and (
+                len(evidence) < 2 or not {"name", "phone"}.intersection(evidence)
+            ):
+                continue
+            yield key, evidence, meters
+
+
 class PlaceIndex:
     def __init__(self, places):
         self.places = indexed(
             (p for p in places if not p.get("isDemo") and p.get("storeId") is None),
             lambda p: p["sourceKey"],
         )
-        self.lookup = defaultdict(set)
+        self.evidence = EvidenceIndex(self.places)
         self.links = {}
         for key, place in self.places.items():
-            for field, value in signals(place).items():
-                if value:
-                    self.lookup[field, value].add(key)
             for link in place.get("licenses", []):
                 identity = license_key(link)
                 if link["matchStatus"] not in ("matched", "pending", "excluded"):
@@ -104,25 +138,9 @@ class PlaceIndex:
     def candidates(self, row):
         identity = license_key(row)
         linked, state = self.links.get(identity, (None, None))
-        hits = defaultdict(list)
-        if linked:
-            hits[linked].append(state)
-        for field, value in signals(row).items():
-            if value:
-                for key in self.lookup[field, value]:
-                    hits[key].append(field)
         result = []
-        for key in sorted(hits):
-            evidence = hits[key]
+        for key, evidence, meters in self.evidence.matches(row, linked, state):
             place = self.places[key]
-            meters = distance(place, row)
-            if meters is not None and meters <= 75:
-                evidence.append("nearby")
-            # 같은 건물의 주소와 좌표는 서로 독립적인 근거가 아니다.
-            if key != linked and (
-                len(evidence) < 2 or not {"name", "phone"}.intersection(evidence)
-            ):
-                continue
             result.append(
                 {
                     "sourceKey": key,

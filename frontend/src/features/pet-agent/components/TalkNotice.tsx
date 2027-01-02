@@ -7,7 +7,6 @@ import { AssetImage } from "@/components/AssetImage";
 import { PawIcon } from "@/components/icons";
 import { DOG_PROFILE_CHANGE } from "@/entities/pet/api";
 import { useDogProfile } from "@/entities/pet/useDogProfile";
-import { productImage } from "@/entities/product/api";
 import { talkNotice, type TalkNoticeText } from "../talkNotice";
 import { getTalk, NO_TALK, resetTalk, stopTurn, subscribeTalk, type Turn } from "../talkStore";
 
@@ -52,7 +51,7 @@ function Finished({ turn, notice }: { turn: Turn; notice: TalkNoticeText }) {
         {pictures.length ? (
           <span className="flex shrink-0 pl-1">
             {pictures.map((item) => (
-              <AssetImage key={item.productId} src={productImage(item)} alt="" loading="eager" className="size-10 rounded-[13px] border-2 border-white bg-white object-cover not-first:-ml-3" />
+              <AssetImage key={item.productId} src={item.imageUrl} alt="" loading="eager" className="size-10 rounded-[13px] border-2 border-white bg-white object-cover not-first:-ml-3" />
             ))}
           </span>
         ) : (

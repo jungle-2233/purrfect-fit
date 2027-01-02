@@ -6,6 +6,7 @@ from uuid import UUID, uuid5
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.place_sync.closure import ensure_license_available
 from app.places.models import Place, PlaceService
 
 
@@ -76,6 +77,7 @@ def booking_service(
     if allows_trial(place):
         for service in trial_services(place):
             if service.id == service_id:
+                ensure_license_available(db, place, service.service_type)
                 return trial_settings(place), service
     elif place.is_demo and "hospital" not in place.categories:
         service = db.get(PlaceService, service_id)

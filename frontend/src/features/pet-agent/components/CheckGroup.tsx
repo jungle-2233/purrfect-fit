@@ -1,5 +1,4 @@
 import { AssetImage } from "@/components/AssetImage";
-import { productImage } from "@/entities/product/api";
 import { checkHint } from "../recommendationPanel";
 import type { ShoppingProduct } from "../types";
 
@@ -39,7 +38,7 @@ export function CheckGroup({ items, startsOpen, pickedCount, notice, shortNotice
         </div>
         <div aria-hidden className="flex shrink-0 -space-x-3.5 group-open/check:hidden">
           {items.slice(0, FIRST_COUNT).map(item => (
-            <AssetImage key={item.productId} src={productImage(item)} alt="" className="size-10 rounded-[12px] border-2 border-warn-soft object-cover" />
+            <AssetImage key={item.productId} src={item.imageUrl} alt="" className="size-10 rounded-[12px] border-2 border-warn-soft object-cover" />
           ))}
         </div>
         <Chevron className="text-warn group-open/check:rotate-180" />

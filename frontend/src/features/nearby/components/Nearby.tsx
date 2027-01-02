@@ -6,6 +6,7 @@ import { PlaceHeart } from "./PlaceHeart";
 import "./explore.css";
 import { fetchNearbyPlaces } from "../api";
 import { categories, categoryLabels, distanceLabel, mapLink, nearbyPath, matchesPlaceName, restoreSelection } from "../places";
+import { quotePath } from "../quote";
 import type { Category, Place, SearchCenter, NearbySnapshot } from "../places";
 import { useNearbyCenter } from "../hooks/useNearbyCenter";
 import { LocationSearch } from "./LocationSearch";
@@ -156,7 +157,7 @@ function Results({ filter, path, center, category, initial, remember }: ResultsP
                     <a href={mapLink(place)} target="_blank" rel="noopener noreferrer"
                       className="rounded-full bg-surface-muted px-4 py-2">길찾기 ↗</a>
                     {(place.trialAvailable || (place.isDemo && !place.categories.includes("hospital"))) && (
-                      <Link onNavigate={rememberList} href={`/nearby/${place.placeId}/quote`}
+                      <Link onNavigate={rememberList} href={quotePath(place.placeId, category === "hotel")}
                         className="rounded-full bg-surface-muted px-3 py-2 hover:bg-white">{place.categories.includes("hospital") ? "진료 예약" : "맞춤 견적"}</Link>
                     )}
                   </div>

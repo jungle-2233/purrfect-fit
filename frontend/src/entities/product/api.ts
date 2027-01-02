@@ -1,6 +1,5 @@
 import { tagLabels } from "@/entities/product/tags";
 import { apiRequest } from "@/lib/apiClient";
-import { localImages } from "./localImages";
 
 export type ProductSummary = {
   productId: string;
@@ -58,12 +57,6 @@ export function categoryName(code: string) {
   return Object.hasOwn(labels, code) ? labels[code] : code;
 }
 
-export function productImage(item: Pick<ProductSummary, "productId" | "imageUrl">) {
-  // 복제 상품은 원본의 로컬 이미지 경로를 공유해도 구매 ID는 그대로 쓴다.
-  const source = /^\/?products\/([0-9a-f-]{36})\/main\.png$/.exec(item.imageUrl)?.[1];
-  return localImages[item.productId] ?? (source && localImages[source]) ?? item.imageUrl;
-}
-
 const request = { cache: "no-store", skipRefresh: true } as const;
 
 export function listProducts(q: string, category: string, sort: Sort, page: number) {
@@ -92,7 +85,6 @@ export function purchaseProduct(data: ProductDetail) {
   return {
     ...data,
     category: categoryName(data.category),
-    imageUrl: productImage(data),
     imageFit: "contain",
     unitPrice: data.price,
     price: data.price.toLocaleString("ko-KR") + "원",

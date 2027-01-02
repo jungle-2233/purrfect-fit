@@ -92,7 +92,7 @@ export function useWalks(petId: string, place: string) {
     isBusy,
     loadError,
     error: error?.place === place ? error.text : loadError,
-    /** 다른 참가자가 들어왔거나 실시간 연결이 끊겼을 때 부른다. */
+    /** 다른 참가자가 들어오거나 나갔거나 실시간 연결이 끊겼을 때 부른다. */
     refresh,
     saveTemper: (temper: Temper, onDone: () => void) => run(() => saveTemper(petId, temper), "저장하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     join: (walkId: string, onDone: () => void) => run(() => joinWalk(petId, walkId), "신청하지 못했어요. 한 번 더 눌러 주세요.", onDone),

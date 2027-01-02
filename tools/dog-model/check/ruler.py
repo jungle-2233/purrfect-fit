@@ -2,7 +2,7 @@
 부위마다의 색, 크기, 생김새를 낸다. 3D의 부위를 이미 안다고 해서 다른 방법으로 재면 두 값을 견줄 수 없다."""
 
 import numpy as np
-from dog_look import photo_ratio
+from dog_look import models, photo_ratio
 from dog_maker import known_dogs
 from dog_maker.dino import CELL, features
 from dog_maker.like_photo import ZONES, lab  # noqa: F401  (lab은 report.py가 쓴다)
@@ -12,6 +12,20 @@ from scipy import ndimage as nd
 
 SIDE = 518  # DINOv2가 배운 그림 크기
 SMALL = 3  # 칸이 이보다 적게 보이는 부위는 재지 않는다
+
+
+# 길고 덥수룩한 털과 짧고 매끈한 털. 3D의 털만 늘였다 줄였다 하며 찍어 보니 이 점수 차이가 털 길이를 따라 움직였다
+SLOPE, LEVEL = 0.35, 0.21  # 점수 차이 → 몇 배인지의 로그
+FLUFFY = (
+    "a dog with a thick fluffy double coat",
+    "a dog with long fluffy fur",
+    "a fluffy dog",
+)
+SLEEK = (
+    "a dog with a short smooth coat",
+    "a short haired dog with sleek fur",
+    "a dog with very short fur",
+)
 
 
 def linear(image):
@@ -129,3 +143,16 @@ def measure(dog, side_view):
             ratios = {}
         out["ratios"] = {k: float(v) for k, v in ratios.items()}
     return out
+
+
+def fluff(look):
+    """강아지만 잘라 낸 그림의 특징(SigLIP) → 털이 길어 보이는 점수"""
+    score = models.match_texts(look, {text: (text,) for text in FLUFFY + SLEEK})
+    return float(np.mean([score[t] for t in FLUFFY]) - np.mean([score[t] for t in SLEEK]))
+
+
+def hair_times(photos, shots):
+    """사진과 3D에서 온몸을 잘라 본 특징들 → 사진의 털이 3D의 몇 배로 보이는지의 로그(ln). 0이면 같고, 0.4면 1.5배, 0.7이면 2배다.
+    강아지 399마리에서 얼굴을 같은 각도로 견준 값과의 상관은 0.72라, 한 마리의 값보다 여러 마리의 숫자를 본다"""
+    gap = np.mean([fluff(v) for v in photos]) - np.mean([fluff(v) for v in shots])
+    return float(SLOPE * gap + LEVEL)

@@ -52,18 +52,24 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
   let fit = null,
     head = null, // 지금 치수로 잰 머리. 처음 쓸 때 잰다
     worn = null, // { productId, item } item은 items.js의 한 줄
+    now = null, // 쓰고 있는 모자(finish가 만든 것)
     rise = 0,
     turn = 0;
+  const kept = new Map(); // 미리 만들어 둔 모자(prepare). 벗어도 버리지 않아서 다시 쓸 때 화면이 멈추지 않는다
 
-  function clear() {
-    for (const one of [seen, shadow]) {
+  function throwAway({ meshes, darks, cover }) {
+    for (const one of [...meshes, ...darks])
       one.traverse((o) => {
         o.geometry?.dispose();
         o.material?.dispose();
       });
-      one.clear();
-    }
-    U.uHat.value?.dispose();
+    cover.dispose();
+  }
+
+  function clear() {
+    for (const one of [seen, shadow]) one.clear();
+    if (now && kept.get(now.item) !== now) throwAway(now);
+    now = null;
     U.uHat.value = null;
     U.uHatAt.value.set(0, 0, 0, 0);
   }
@@ -88,29 +94,52 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
     },
   };
 
-  function build() {
-    clear();
-    rise = 0;
-    if (!worn) return;
-    head ??= measureHead(dog, fit);
-    const parts = MAKERS[worn.item.kind](head, worn.item, kit);
+  /** 모자의 모양(parts)으로 화면과 그림자에 그릴 것과, 털을 누르는 지도를 만든다 */
+  function finish(item, parts) {
     // 머리뼈를 따라 움직이기 전, 바로 선 자세에서 잰다
     const top = Math.max(...parts.map(({ mesh }) => new THREE.Box3().setFromObject(mesh).max.y)),
       crown = head.middle[1] + head.reach([0, 1, 0]);
-    rise = top - crown > LOW * head.scale ? top - crown : 0;
+    const meshes = [],
+      darks = [];
     for (const { mesh, soft } of parts) {
-      seen.add(mesh);
+      meshes.push(mesh);
       mesh.traverse((o) => {
         o.frustumCulled = false;
         if (o.isMesh && !soft) {
           const dark = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
           dark.frustumCulled = false;
-          shadow.add(dark);
+          darks.push(dark);
         }
       });
     }
-    U.uHat.value = coverMap(head, parts);
+    return { item, meshes, darks, cover: coverMap(head, parts), rise: top - crown > LOW * head.scale ? top - crown : 0 };
+  }
+
+  function build() {
+    clear();
+    rise = 0;
+    if (!worn) return;
+    const { item } = worn;
+    now = kept.get(item);
+    if (!now) {
+      head ??= measureHead(dog, fit);
+      now = finish(item, MAKERS[item.kind](head, item, kit));
+    }
+    seen.add(...now.meshes);
+    if (now.darks.length) shadow.add(...now.darks);
+    rise = now.rise;
+    U.uHat.value = now.cover;
     U.uHatAt.value.set(...head.middle, 1);
+  }
+
+  /** 씌울 모자를 고른다. outfit이 null이면 null */
+  function pick(outfit) {
+    if (!outfit) return null;
+    const size = outfit.item.sizes?.find(({ sizeLabel }) => sizeLabel === outfit.sizeLabel),
+      wanted = size?.headwear ?? outfit.item.headwear, // 옵션마다 모양이 다른 모자도 있다(기본꼬깔, 리본꼬깔)
+      item = HEADWEAR.find(({ id }) => id === wanted);
+    if (!item) throw new Error(`3D로 씌울 수 없는 모자: ${wanted}`);
+    return item;
   }
 
   return {
@@ -120,16 +149,36 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
      */
     async wear(outfit) {
       const mine = ++turn,
-        size = outfit?.item.sizes?.find(({ sizeLabel }) => sizeLabel === outfit.sizeLabel),
-        wanted = size?.headwear ?? outfit?.item.headwear, // 옵션마다 모양이 다른 모자도 있다(기본꼬깔, 리본꼬깔)
-        item = outfit && HEADWEAR.find(({ id }) => id === wanted);
-      if (outfit && !item) throw new Error(`3D로 씌울 수 없는 모자: ${wanted}`);
+        item = pick(outfit);
       if (item) await fetchImages(item);
       if (mine !== turn) return false;
       worn = item && { productId: outfit.item.productId, item };
       build();
       redraw();
       return true;
+    },
+    /**
+     * 곧 씌울 모자를 미리 만들어 두고, 치수가 바뀔 때까지 버리지 않는다. 한 번에 만들면 화면이 멈춰서 조금씩 나눠 만든다.
+     * @param rest 밀린 장면을 그리게 잠깐 비켜 주는 함수
+     * @returns 셰이더를 준비할 것들 [화면, 그림자]
+     */
+    async prepare(outfit, rest) {
+      const item = pick(outfit);
+      await fetchImages(item);
+      while (!kept.has(item)) {
+        const mine = fit;
+        await rest();
+        head ??= measureHead(dog, fit);
+        await rest();
+        if (mine !== fit) continue; // 그사이 치수가 바뀌었으면 다시 잰다
+        const parts = MAKERS[item.kind](head, item, kit);
+        await rest();
+        const made = finish(item, parts);
+        if (mine === fit && !kept.has(item)) kept.set(item, made);
+        else throwAway(made);
+      }
+      const { meshes, darks } = kept.get(item);
+      return [meshes, darks];
     },
     /** 모자가 머리 위로 솟은 높이(m). 챙 모자처럼 낮은 것은 0 */
     get rise() {
@@ -141,6 +190,9 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
     setFit(f) {
       fit = f;
       head = null;
+      const old = [...kept.values()];
+      kept.clear();
+      for (const one of old) if (one !== now) throwAway(one);
       if (worn) build();
     },
     /** 고개가 움직일 때마다. m = 머리뼈의 행렬(rigidOf) */
@@ -156,6 +208,8 @@ export function createHeadwear({ dog, U, group, caster, redraw }) {
     dispose() {
       turn++;
       clear();
+      kept.forEach(throwAway);
+      kept.clear();
       images.forEach((one) => one.dispose());
     },
   };

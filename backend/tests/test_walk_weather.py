@@ -1,7 +1,9 @@
 """산책 모임 장소의 날씨. 진짜 날씨 서버는 부르지 않는다."""
 
+import asyncio
 import io
 import json
+from datetime import UTC, datetime, timedelta
 from http.client import BadStatusLine, IncompleteRead
 from urllib.error import URLError
 
@@ -12,6 +14,7 @@ from app.main import app
 from app.walks import weather
 
 URL = "/api/walks/weather"
+NOON = datetime(2027, 1, 2, 12, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -28,7 +31,12 @@ def sky(monkeypatch):
             if self.code is None:
                 raise URLError("끊김")
             current = {"weather_code": self.code, "temperature_2m": 7.3, "is_day": 1}
-            return io.BytesIO(json.dumps({"current": current}).encode())
+            noon = int(NOON.timestamp())
+            hourly = {
+                "time": [noon, noon + 3600, noon + 7200], "weather_code": [71, 1234, 0],
+                "temperature_2m": [-3.0, 1.0, None], "is_day": [1, 1, 1],
+            }  # fmt: skip
+            return io.BytesIO(json.dumps({"current": current, "hourly": hourly}).encode())
 
     fake = Sky()
     monkeypatch.setattr(weather, "kept", weather.Kept())
@@ -88,3 +96,28 @@ def test_unknown_code_is_not_guessed(client, sky):
 def test_needs_login(sky):
     assert TestClient(app).get(URL).status_code == 401
     assert sky.calls == 0
+
+
+def forecast(**after):
+    return asyncio.run(weather.get_forecast(NOON + timedelta(**after)))
+
+
+def test_forecast_of_the_hour_shares_one_request(client, sky):
+    client.get(URL)
+    found = forecast(minutes=59)
+    assert (found.sky, found.strength, found.temperature_c) == ("snow", 1, -3.0)
+    assert sky.calls == 1
+
+
+def test_missing_forecast_is_not_guessed(sky):
+    # 모르는 번호, 빈 기온, 예보에 없는 시각
+    assert [forecast(hours=hours) for hours in (1, 2, 200)] == [None] * 3
+
+
+def test_old_forecast_is_dropped_when_server_stays_down(sky):
+    assert forecast()
+    sky.code = None
+    sky.now += weather.KEEP
+    assert forecast()
+    sky.now += weather.TOO_OLD
+    assert forecast() is None

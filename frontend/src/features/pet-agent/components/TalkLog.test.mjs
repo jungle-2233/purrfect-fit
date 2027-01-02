@@ -40,6 +40,18 @@ function renderTalk(turn, approvalNotice) {
   }));
 }
 
+test("추천과 복원된 답변에서 호텔 견적 화면을 여는 링크를 표시한다", () => {
+  const href = "/nearby/d6aa1fc3-7a39-5510-8225-64e8f3d557a7/quote?service=hotel";
+  const reply = `호텔 업체\n달밤 강아지 호텔 · 300m\n[견적 확인](${href})`;
+  const fresh = renderTalk({ status: "answered", text: "호텔 찾아줘", answer: { reply } });
+  const restored = renderTalk({ status: "restored", text: "호텔 찾아줘", reply });
+
+  for (const html of [fresh, restored]) {
+    assert.ok(html.includes(`href="${href}"`));
+    assert.match(html, />견적 확인<\/a>/);
+  }
+});
+
 test("이전 교체 안내가 있어도 새 요청의 실패 메시지와 재시도를 보여 준다", () => {
   const html = renderTalk({
     status: "failed", text: "다른 옷을 찾아 줘", message: "추천을 확인하지 못했어요.",

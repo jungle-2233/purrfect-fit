@@ -234,6 +234,11 @@ class SaveSelectionsRequest(ApiModel):
     selections: dict[str, ProductIds]
 
 
+class PlaceSearchLocation(ApiModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
 class ShoppingTurnRequest(ApiModel):
     preview: WornPreview | None = None
     pet_id: UUID
@@ -243,6 +248,7 @@ class ShoppingTurnRequest(ApiModel):
     # 일반 상품만 동기화한다. 생략하면 기존 선택 유지, 빈 객체면 모두 해제.
     selections: dict[str, ProductIds] | None = None
     replacement_confirmation: ReplacementConfirmation | None = None
+    place_search_location: PlaceSearchLocation | None = None
 
     @model_validator(mode="before")
     @classmethod

@@ -24,7 +24,7 @@ export function HurryCard({ hospitals }: { hospitals: ReactNode }) {
 }
 
 /** 보낼 내용을 보여 주고, 누르면 바로 보낸다. */
-export function SendCard({ pet, consult: { lines, isAsking, isSending, sendError, send } }: { pet: Consult["pet"]; consult: ReturnType<typeof useConsult> }) {
+export function SendCard({ pet, consult: { turns, isAsking, isSending, sendError, send } }: { pet: Consult["pet"]; consult: ReturnType<typeof useConsult> }) {
   const { items: vets, isFailed } = useList(fetchVets);
   const regular = vets?.find(({ isRegular }) => isRegular);
   const button = (label: string, style: string, toEveryone: boolean) => (
@@ -42,7 +42,7 @@ export function SendCard({ pet, consult: { lines, isAsking, isSending, sendError
             </p>
             <div className="mt-3 rounded-2xl bg-personalized px-3.5 py-2.5 text-[13px]">
               <b>보낼 내용</b>
-              <p tabIndex={0} aria-label="보낼 내용" className="max-h-[60px] overflow-y-auto wrap-anywhere whitespace-pre-line text-foreground-muted">{[...lines, dogFacts(pet)].filter(Boolean).join("\n")}</p>
+              <p tabIndex={0} aria-label="보낼 내용" className="max-h-[60px] overflow-y-auto wrap-anywhere whitespace-pre-line text-foreground-muted">{[...turns.map(({ text }) => text), dogFacts(pet)].filter(Boolean).join("\n")}</p>
             </div>
             <div className="mt-3 flex flex-col gap-2">
               {regular ? <>{button("단골 병원에 보내기", mainButton, false)}{button("다른 수의사에게도 질문 남기기", softButton, true)}</> : button("수의사에게 물어보기", mainButton, false)}

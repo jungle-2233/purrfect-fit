@@ -115,7 +115,9 @@ class BlackMuzzle(unittest.TestCase):
         self.assertLess(now(1.0, 0.0, BLACK, FAWN, FAWN), 40)
         self.assertGreater(now(0.0, 0.0, BLACK, FAWN, FAWN), 60)
         # 흰 털이 섞인 주둥이(복서)는 무늬고, 검은 데가 없으면 검게 하지 않는다
-        self.assertGreater(now(1.0, 1.0, BLACK, WHITE, FAWN), 80)
+        self.assertGreater(now(1.0, 0.0, BLACK, WHITE, FAWN), 80)
+        # 주둥이가 늘 검은 퍼그의 흰 털은 무늬가 아니라 번쩍인 빛이다
+        self.assertLess(now(1.0, 1.0, BLACK, WHITE, FAWN), 45)
         self.assertGreater(now(1.0, 1.0, FAWN, FAWN, FAWN), 60)
 
     def test_grey_lips_split_into_black_and_white(self):

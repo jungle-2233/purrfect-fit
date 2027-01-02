@@ -39,6 +39,8 @@ test("참가 강아지를 우리 아이와 견줘 사실만 적는다", () => {
   assert.equal(matchText(walk(), null), "세 마리가 함께 걸어요.");
   assert.equal(greetingText(walk()), "한 마리는 낯을 가려서 천천히 인사할게요.");
   assert.equal(greetingText(walk({ dogs: [dog(3, "shy"), dog(7, "reactive")] })), "짖거나 달려드는 친구가 있어요.");
+  assert.equal(greetingText(walk({ allowsReactive: true, dogs: [dog(3)] })), "입질 경험이 있거나 달려드는 친구도 올 수 있어요.");
+  assert.equal(greetingText(walk({ dogs: [dog(3)] })), "다른 강아지와 잘 어울리는 친구들이에요.");
   assert.equal(weightRange(walk()), "3~5kg대");
   assert.equal(greetingCounts(walk()), "잘 어울려요 2 · 낯가려요 1");
 });

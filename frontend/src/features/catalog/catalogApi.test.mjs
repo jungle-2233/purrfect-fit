@@ -12,7 +12,7 @@ registerHooks({
 const { loadHomeShelves } = await import("./homeShelves.ts");
 const { comparisonProduct, loadCandidates, relatedItems } = await import("./comparisonCatalog.ts");
 const { cardReasons, findAlternatives, ingredientPreview, verdictIds } = await import("./alternatives.ts");
-const { productImage } = await import("../../entities/product/api.ts");
+const { purchaseProduct } = await import("../../entities/product/api.ts");
 
 const wise = "5b4e1281-9a46-4875-a379-c5d4f50f1d32";
 const salmon = "78053124-716c-4225-b213-6edc4ff471b8";
@@ -79,18 +79,18 @@ function serve(t, data, size = 20) {
   return pages;
 }
 
-test("데모 홈은 API의 다섯 ID를 유지하고 복사된 상품의 이미지만 원본과 공유한다", async t => {
+test("데모 홈과 상품 상세는 상품 ID와 서버 이미지 주소를 유지한다", async t => {
   serve(t, rows);
   const { latest, best, foodSnacks } = await loadHomeShelves();
   assert.deepEqual(latest.map(p => p.productId), [wise, salmon, mixed, vest, coat]);
   assert.deepEqual(foodSnacks.map(p => p.productId), [wise, salmon, mixed]);
   assert.equal(best.all[0].productId, vest);
   assert.equal(best.all[0].reviewCount, 4);
-  assert.equal(best.all[0].imageUrl, "/catalog/vest.png");
+  assert.equal(best.all[0].imageUrl, "/products/" + originalVest + "/main.png");
   assert.equal(best.all[0].price, "39,000원");
   assert.equal(best.walk.length, 0);
   const imageUrl = "https://cdn.example/products/" + originalVest + "/main.png";
-  assert.equal(productImage({ productId: vest, imageUrl }), imageUrl);
+  assert.equal(purchaseProduct({ ...rows[3], productId: originalVest, imageUrl }).imageUrl, imageUrl);
 });
 
 test("사료 비교는 페이지를 넘겨 후보를 찾고 닭 포함 상품을 제외하며 모름과 안전을 구분한다", async t => {

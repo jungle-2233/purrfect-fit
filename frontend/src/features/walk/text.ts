@@ -81,9 +81,11 @@ export function matchText({ dogs }: Walk, weightKg: number | null): string {
   return gaps.length === dogs.length ? "저보다 작은 친구들이에요." : `${all}가 함께 걸어요.`;
 }
 
-export function greetingText({ dogs }: Walk): string {
+/** 입질 경험은 서버가 알려 주지 않는다. 받는 모임이면 모두 잘 어울린다고 말하지 않고, 올 수 있다고만 적는다. */
+export function greetingText({ dogs, allowsReactive }: Walk): string {
   const count = (greeting: Greeting) => dogs.filter((dog) => dog.walkGreeting === greeting).length;
   if (count("reactive") > 0) return "짖거나 달려드는 친구가 있어요.";
+  if (allowsReactive) return "입질 경험이 있거나 달려드는 친구도 올 수 있어요.";
   if (count("shy") > 0) return `${COUNTS[count("shy")]} 마리는 낯을 가려서 천천히 인사할게요.`;
   return count("unknown") > 0 ? "다른 강아지를 만난 적이 적은 친구가 있어요." : "다른 강아지와 잘 어울리는 친구들이에요.";
 }

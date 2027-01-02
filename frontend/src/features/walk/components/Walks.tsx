@@ -73,9 +73,10 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
       ),
     };
   }
+  if (view === "temper") return { screen: <TemperScreen saved={temper} isBusy={isBusy} error={error} onSave={(next) => void api.saveTemper(next, toList)} /> };
   const isApplying = view === "apply" && walk && !walk.role;
   const isOpening = view === "new" && walks.every(({ role }) => role !== "host");
-  if ((isApplying || isOpening) && !temper) return { screen: <TemperScreen isBusy={isBusy} error={error} onSave={(next) => void api.saveTemper(next, () => window.scrollTo(0, 0))} /> };
+  if ((isApplying || isOpening) && !temper) return { screen: <TemperScreen saved={null} isBusy={isBusy} error={error} onSave={(next) => void api.saveTemper(next, () => window.scrollTo(0, 0))} /> };
   if (isApplying && temper) {
     return { screen: <ApplyScreen walk={walk} weightKg={dog.weightKg} temper={temper} isBusy={isBusy} error={error} onJoin={() => void api.join(walk.walkId, () => toField(walk.walkId))} /> };
   }
@@ -87,7 +88,7 @@ function useScreen(dog: DogProfile, params: URLSearchParams, isFieldOpen: boolea
       ),
     };
   }
-  return { screen: walks.length === 0 ? <EmptyScreen error={error} /> : <ListScreen dog={dog} state={{ temper, walks }} error={error} /> };
+  return { screen: walks.length === 0 ? <EmptyScreen hasTemper={temper !== null} error={error} /> : <ListScreen dog={dog} state={{ temper, walks }} error={error} /> };
 }
 
 /** 종 알림에서 끝났거나 취소된 모임을 열었을 때 */

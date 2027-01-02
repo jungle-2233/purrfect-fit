@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { defaultLocation } from "@/entities/address/api";
 import { initialCenter } from "../initialCenter";
-import { locateBrowser, searchAddresses } from "../location";
+import { locateBrowser } from "@/lib/browserLocation";
+import { searchAddresses } from "../location";
 import { centers, type SearchCenter } from "../places";
 
 const fallback = { ...centers.성동구, label: centers.성동구.station };

@@ -173,7 +173,7 @@ export function createDogStage(box) {
     dog.update(seconds, camera, outing ? (outing.party?.dots(outing.dots()) ?? outing.dots()) : area.height * area.pixels * view.zoom);
     play.update(seconds);
     floor.update(seconds);
-    if (!outing && area.cover(extent(), seconds)) {
+    if (!outing && area.cover(extent(), seconds, play.isShowing)) {
       controls.rotateSpeed = area.fullHeight / area.height;
       applyZoom();
     }
@@ -506,6 +506,8 @@ export function createDogStage(box) {
       if (mine === feedNo && dog && !still && !away && !outing) await play.feed(createMeal, look, reaction);
     },
     stopFeeding() { feedNo++; play.stopFeeding(); },
+    /** 곧 입힐 옷(DogOutfit)을 입히지 않고 만들어만 둔다. 다 되면 끝난다 */
+    prepare: (outfit) => dog.prepare(outfit, camera, scene),
     /** 서비스 장면("walk" "vet" "hotel")의 소품과 자세를 보여 준다. null이면 치우고 평소 모습으로 돌아간다 */
     async showService(name) {
       const mine = ++serviceNo, createServices = await loadServices();

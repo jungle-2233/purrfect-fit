@@ -197,3 +197,22 @@ test("브라우저에만 두려고 만들던 옷을 누르면, 하던 일을 이
   same(dog, await make(tailor, 2000), small);
   assert.deepEqual([asked.length, asked.sent.length], [1, 1]);
 });
+
+test("화면이 버린 옷을 다시 부탁하면, 일꾼이 계산표를 갖고 있어도 옷 모양까지 다시 보낸다", async () => {
+  for (const shelf of [null, memoryShelf()]) {
+    const dog = dogWith(2000),
+      answers = [];
+    hireWorker({ shelf });
+    const worker = new globalThis.Worker();
+    worker.onmessage = ({ data }) => answers.push(data);
+    worker.postMessage({ type: "dog", dog, pose: { nod: 0, earGather: [0, 0], mouth: [0, 0.272, 0.285] }, keeps: { tables: 2, shelf: 2 } });
+    worker.postMessage({ type: "fit", fit, style });
+    for (const id of [1, 2]) {
+      worker.postMessage({ type: "make", id, rank: 0, key: "옷", item, size: small, from: 0, to: 2000, isDressed: false, isLast: false });
+      await until(() => answers.length === id);
+      assert.ok(answers[id - 1].dress, `${id}번째 답에 옷 모양이 없다`);
+      for (const made of shelf?.clothes.values() ?? []) assert.ok(made.dress, "옷 모양이 빠진 옷을 브라우저에 두었다");
+      shelf?.clothes.clear();
+    }
+  }
+});
