@@ -1,10 +1,14 @@
-"""회원 배송지 목록과 기본 배송지."""
+"""회원 배송지 목록과 기본 배송지.
+
+Revision ID: ab569d70c601
+Revises: 52b6676c608d
+"""
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "ab569d70c601"
-down_revision = "341e216f5dc8"
+down_revision = "52b6676c608d"
 branch_labels = None
 depends_on = None
 
