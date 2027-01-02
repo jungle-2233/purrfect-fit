@@ -2,11 +2,11 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_current_claims
+from app.auth.dependencies import check_session, get_current_claims
 from app.auth.schemas import AuthUserResponse
 from app.auth.security import AccessTokenClaims, hash_password, verify_password
 from app.auth.service import get_latest_marketing_opt_in
@@ -15,8 +15,16 @@ from app.users.models import AuthIdentity, AuthSession, User, UserConsent
 from app.users.schemas import PasswordChange, UserUpdate
 
 
-def get_current_user_id(claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]) -> UUID:
-    """지금 로그인한 회원의 번호를 돌려준다. 로그인하지 않았으면 401로 답한다."""
+def get_current_user_id(
+    request: Request, claims: Annotated[AccessTokenClaims, Depends(get_current_claims)]
+) -> UUID:
+    """지금 로그인한 회원의 번호를 돌려준다. 로그인하지 않았으면 401로 답한다.
+
+    내용을 바꾸는 요청은 로그아웃한 기기를 바로 막는다.
+    보기만 하는 요청은 토큰이 끝날 때까지 통과한다.
+    """
+    if request.method != "GET":
+        check_session(claims)
     return claims.user_id
 
 
