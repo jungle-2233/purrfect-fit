@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from app.core.db import engine
 from app.pets.models import Pet
 from app.place_favorites.models import PlaceFavorite
-from app.place_sync import guard, policy, refresh_confirmed, scheduler
+from app.place_sync import auto_refresh, guard, policy, refresh_confirmed, scheduler
 from app.place_sync.guard import PlaceState, inspect_latest, restore_places
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.place_sync.normalize import normalize
@@ -143,13 +143,22 @@ def test_threshold_counts_distinct_matched_places(changed, total, blocked):
         dict(sourceKey=str(i), action="change_candidate" if i < changed else "unchanged")
         for i in range(total)
     ]
-    rows = [dict(sourceKey=str(i), matchStatus="matched", delta="unchanged") for i in range(total)]
+    rows = [
+        dict(
+            sourceKey=str(i), matchStatus="matched", delta="updated" if i < changed else "unchanged"
+        )
+        for i in range(total)
+    ]
     report = dict(
         places=places + [dict(sourceKey="pending", action="change_candidate")],
         licenses=rows + rows[:1],
         deltaCounts={},
     )
     assert bool(policy.stop_reason(report)) is blocked
+    for row in rows:
+        row["delta"] = "unchanged"
+    assert policy.stop_reason(report) is None
+    assert bool(policy.stop_reason(report, daily=False)) is blocked
     report["licenses"].append(dict(delta="missing", matchStatus=None))
     assert policy.stop_reason(report) == "인허가 누락"
 
@@ -224,6 +233,73 @@ def batch(db, tmp_path, monkeypatch):
     monkeypatch.setattr(scheduler, "collect", collect)
     assert scheduler.run(db, tmp_path, now, daily=False) == "pending_review"
     return scheduler.latest_snapshot(db).id, {"data-go-kr:0": {"address": "new"}}
+
+
+def test_initial_refresh_requires_exact_approval_once(db, tmp_path, monkeypatch, batch):
+    run_id, _ = batch
+    data = json.loads((tmp_path / str(run_id) / "licenses.json").read_bytes())
+    for i in range(2):
+        place = db.scalar(select(Place).where(Place.source_key == f"data-go-kr:{i}"))
+        place.address = "서울 강남구 테헤란로 12, 1층"
+        place.latitude, place.longitude = 37.5, 127.0
+        data["licenses"][i].update(
+            address="서울 강남구 테헤란로 12, 2층",
+            latitude=37.50001,
+            longitude=127.0,
+            payloadHash=f"new{i}",
+        )
+    db.commit()
+
+    def collect(path, keys):
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data["counts"]
+
+    monkeypatch.setattr(scheduler, "collect", collect)
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    with pytest.raises(ValueError, match="대량 변경"):
+        auto_refresh.run(db, tmp_path, initial=True)
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    assert not auto_refresh.run(db, tmp_path)["fields"]
+    preview = auto_refresh.run(db, tmp_path, initial=True)
+    assert len(preview["changes"]) == 2
+    with pytest.raises(ValueError, match="승인값"):
+        auto_refresh.run(db, tmp_path, initial=True, apply=True, approval="wrong")
+    assert place.address.endswith("1층")
+    result = auto_refresh.run(db, tmp_path, initial=True, apply=True, approval=preview["approval"])
+    assert result["updated"] == 2
+    assert place.address.endswith("2층")
+    with pytest.raises(ValueError, match="최초 정리 완료"):
+        auto_refresh.run(db, tmp_path, initial=True)
+    guard.restore_run(db, UUID(result["auditId"]))
+    db.refresh(place)
+    assert place.address.endswith("1층")
+
+
+def test_daily_refresh(db, tmp_path, monkeypatch, batch):
+    run_id, _ = batch
+    data = json.loads((tmp_path / str(run_id) / "licenses.json").read_bytes())
+    place = db.scalar(select(Place).where(Place.source_key == "data-go-kr:0"))
+    assert not auto_refresh.run(db, tmp_path, max_distance_m=10, apply=True)["updated"]
+
+    def collect(path, keys):
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data["counts"]
+
+    monkeypatch.setattr(scheduler, "collect", collect)
+    place.address = "new"
+    db.commit()
+    data["licenses"][0].update(phone="0212345678", payloadHash="changed")
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    preview = auto_refresh.run(db, tmp_path, max_distance_m=10)
+    assert preview["fields"] == {place.source_key: ["phone"]}
+    assert place.phone is None
+    result = auto_refresh.run(db, tmp_path, max_distance_m=10, apply=True)
+    assert result["updated"] == 1
+    assert place.phone == "0212345678" and place.address == "new"
+    assert auto_refresh.run(db, tmp_path, max_distance_m=10, apply=True)["updated"] == 0
+    guard.restore_run(db, UUID(result["auditId"]))
+    db.refresh(place)
+    assert place.phone is None
 
 
 @pytest.mark.parametrize("state", ["matched", "pending", "excluded", "excluded_no_place"])

@@ -40,6 +40,11 @@ def phone(value):
 
 
 def distance(a, b):
+    meters = distance_meters(a, b)
+    return round(meters, 1) if meters is not None else None
+
+
+def distance_meters(a, b):
     coords = [row.get(field) for row in (a, b) for field in ("latitude", "longitude")]
     if None in coords:
         return None
@@ -48,7 +53,7 @@ def distance(a, b):
         sin((lat - other_lat) / 2) ** 2
         + cos(lat) * cos(other_lat) * sin((lon - other_lon) / 2) ** 2
     )
-    return round(12742000 * asin(sqrt(min(1, h))), 1)
+    return 12742000 * asin(sqrt(min(1, h)))
 
 
 def signals(row):
