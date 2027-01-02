@@ -88,12 +88,17 @@ def run(
     apply=False,
     initial=False,
     approval=None,
+    scheduled_run_id=None,
 ):
     if max_distance_m != 10:
         raise ValueError("허용 거리는 10m입니다.")
     if approval and not initial:
         raise ValueError("최초 정리 전용 승인값입니다.")
     log, current, previous = guard.load_collections(db, root)
+    if scheduled_run_id is not None and (
+        log.id != scheduled_run_id or initial or not apply or previous is None
+    ):
+        raise ValueError("통합 실행과 최신 일일 수집본 불일치")
     if initial and db.scalar(
         select(PlaceSyncLog.id)
         .where(
@@ -188,7 +193,14 @@ def run(
     ):
         if any(getattr(place, f) != by_key[place.source_key][f] for f in (*FIELDS, "name")):
             raise ValueError("자동 갱신 판단 이후 업체 정보 변경")
-    audit = guard._apply_plan(db, root, log.id, plan, automatic="initial" if initial else "daily")
+    audit = guard._apply_plan(
+        db,
+        root,
+        log.id,
+        plan,
+        automatic="initial" if initial else "daily",
+        commit=scheduled_run_id is None,
+    )
     return {**result, **audit.counts, "auditId": str(audit.id)}
 
 

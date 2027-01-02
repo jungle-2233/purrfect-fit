@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
+from app.place_sync import policy
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.places.models import Place, PlaceService
 from app.reservations.models import Reservation
@@ -33,16 +34,48 @@ def ensure_license_available(db: Session, place: Place, service_type: str) -> No
         raise HTTPException(409, "해당 업종의 휴업 또는 폐업으로 예약할 수 없어요.")
 
 
+def status_stop_reason(report, links, records, new_count):
+    """일반 정보 비교에서 검토 대상으로 빠진 휴폐업도 업체별로 한 번만 센다."""
+    from app.place_sync.match import license_key
+
+    targets = set()
+    changed = set()
+    for row in report["licenses"]:
+        if row["matchStatus"] != "matched":
+            continue
+        key = row["sourceKey"]
+        targets.add(key)
+        identity = license_key(row)
+        record = records.get(identity)
+        if not record or record["status"] not in CLOSED | {"active"}:
+            continue
+        link = links[identity]
+        if link.status != record["status"]:
+            if row["action"] == "stale_review":
+                return "인허가 상태 갱신 시각 역전"
+            changed.add(key)
+    if not changed:
+        return None
+    changed.update(policy.daily_changes(report, policy.eligible_places(report)))
+    total = len(targets) + new_count
+    count = len(changed) + new_count
+    if count >= 100 or count * 20 >= total:
+        return f"영업 상태 포함 대량 변경 {count}/{total}곳, 수동 검토 필요"
+    return None
+
+
 def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
     """Apply one explicitly approved snapshot in the caller's transaction."""
-    from app.place_sync.guard import _read_collection, _verified
+    from app.place_sync.guard import _verify_report, load_collections
     from app.place_sync.match import snapshot
 
-    summary, _ = _verified(db, root)
-    if summary["runId"] != str(run_id):
+    log, current, previous = load_collections(db, root)
+    if log.id != run_id:
         raise ValueError("승인한 수집본이 최신 수집본과 다릅니다.")
-    log = db.get(PlaceSyncLog, run_id)
-    records = snapshot(_read_collection(root, log))
+    _verify_report(
+        db, root, log, current, previous, daily=bool(log.input_manifest.get("syncPlaces"))
+    )
+    records = snapshot(current)
     places = db.scalars(
         select(Place)
         .where(
