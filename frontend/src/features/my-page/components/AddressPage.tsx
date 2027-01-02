@@ -2,6 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { LoginCard } from "@/components/LoginCard";
+import { useConfirm } from "@/components/useConfirm";
+import { ApiError } from "@/lib/apiClient";
+import { addressError, type AddressAction } from "../addressError";
 import { useMockSession } from "@/entities/session/useMockSession";
 import {
   changeDefault, deleteAddress, listAddresses, saveAddress, type SavedAddress,
@@ -21,6 +24,7 @@ const fields = [
 ] as const;
 
 function AddressBook({ userId }: { userId: string }) {
+  const { confirm, dialog } = useConfirm();
   const [rows, setRows] = useState<SavedAddress[] | null>(null);
   const [editing, setEditing] = useState<SavedAddress | "new" | null>(null);
   const [error, setError] = useState("");
@@ -32,8 +36,8 @@ function AddressBook({ userId }: { userId: string }) {
     let active = true;
     listAddresses(userId).then(data => {
       if (active) setRows(data);
-    }).catch(() => {
-      if (active) setError("배송지 목록을 불러오지 못했어요.");
+    }).catch(error => {
+      if (active) setError(addressError("list", error instanceof ApiError ? error : undefined));
     });
     return () => { active = false; };
   }, [userId, reload]);
@@ -44,15 +48,15 @@ function AddressBook({ userId }: { userId: string }) {
     setReload(n => n + 1);
   }
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(kind: AddressAction, action: () => Promise<unknown>) {
     setBusy(true);
     setError("");
     try {
       await action();
       setEditing(null);
       refresh();
-    } catch {
-      setError("변경을 저장하지 못했어요. 이름, 휴대폰 번호, 우편번호와 주소를 확인하고 다시 시도해 주세요.");
+    } catch (error) {
+      setError(addressError(kind, error instanceof ApiError ? error : undefined));
     } finally {
       setBusy(false);
     }
@@ -62,7 +66,7 @@ function AddressBook({ userId }: { userId: string }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const value = (key: string) => String(form.get(key) ?? "").trim();
-    void run(() => saveAddress(userId, {
+    void run("save", () => saveAddress(userId, {
       label: value("label") || null, recipientName: value("recipientName"), phone: value("phone"),
       postalCode: value("postalCode"), address: value("address"), addressDetail: value("addressDetail") || null,
     }, current?.addressId));
@@ -70,6 +74,7 @@ function AddressBook({ userId }: { userId: string }) {
 
   return (
     <>
+      {dialog}
       <div className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold">내 배송지 {rows && <span className="text-brand">{rows.length} / 10</span>}</h2>
@@ -83,6 +88,7 @@ function AddressBook({ userId }: { userId: string }) {
       {editing ? (
         <form className={panel} onSubmit={submit}>
           <h2 className="mb-4 text-lg font-bold">{current ? "배송지 수정" : "배송지 추가"}</h2>
+          <p className="mb-4 text-sm text-(--sub)">테스트용 서비스입니다. 실제 이름, 연락처, 주소 대신 예시 정보를 입력해 주세요.</p>
           <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
             {fields.map(([key, title, placeholder, maxLength]) => (
               <label key={key} className={key.startsWith("address") ? "sm:col-span-2" : ""}>
@@ -109,11 +115,13 @@ function AddressBook({ userId }: { userId: string }) {
           <p className="mt-1 text-sm text-(--sub)">{row.recipientName} · {row.phone}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {!row.isDefault && <button className={button} disabled={busy}
-              onClick={() => void run(() => changeDefault(userId, row.addressId))}>기본 배송지로 지정</button>}
+              onClick={() => void run("default", () => changeDefault(userId, row.addressId))}>기본 배송지로 지정</button>}
             <button className={button} disabled={busy} onClick={() => { setEditing(row); setError(""); }}>수정</button>
-            <button className={button} disabled={busy} onClick={() => {
-              const notice = row.isDefault && rows.length > 1 ? " 남은 배송지 중 가장 최근에 등록한 곳이 기본 배송지가 돼요." : "";
-              if (window.confirm("이 배송지를 삭제할까요?" + notice)) void run(() => deleteAddress(userId, row.addressId));
+            <button className={button} disabled={busy} onClick={async () => {
+              const detail = row.isDefault && rows.length > 1 ? "남은 배송지 중 가장 최근에 등록한 곳이 기본 배송지가 돼요." : "삭제한 배송지는 복구할 수 없어요.";
+              if (await confirm("이 배송지를 삭제할까요?", "삭제", { detail, isDanger: true })) {
+                await run("delete", () => deleteAddress(userId, row.addressId));
+              }
             }}>삭제</button>
           </div>
         </article>
