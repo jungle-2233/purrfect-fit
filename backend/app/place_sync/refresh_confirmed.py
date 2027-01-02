@@ -72,7 +72,7 @@ def preview(db: Session, root: Path) -> tuple[ReviewedPlan, dict[str, str]]:
     return ReviewedPlan(run_id=UUID(summary["runId"]), changes=candidates), review
 
 
-def _replay(db: Session, log: PlaceSyncLog, plan: ReviewedPlan) -> dict:
+def _replay(db: Session, log: PlaceSyncLog, plan: ReviewedPlan | None) -> dict:
     backup = log.input_manifest.get("backup")
     if not backup or log.input_manifest.get("restoredAt"):
         raise ValueError("이미 반영된 실행의 복구본이 없거나 원복되었습니다.")
@@ -85,7 +85,7 @@ def _replay(db: Session, log: PlaceSyncLog, plan: ReviewedPlan) -> dict:
             if before[field] != after[field]
         }
         recorded[before["source_key"]] = fields
-    if recorded != plan.changes:
+    if plan is not None and recorded != plan.changes:
         raise ValueError("이미 반영한 실행의 검토 내용과 다릅니다.")
     targets = {
         place.source_key: place for place in db.scalars(

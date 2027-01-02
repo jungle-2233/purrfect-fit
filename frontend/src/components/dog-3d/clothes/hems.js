@@ -4,6 +4,7 @@ import { clamp, COLS, lerpList, mix, smooth } from "./grid.js";
 const BELLY = 0.56; // 배판이 끝나는 자리. 등 길이의 몇 배
 const BELLY_MOST = 0.64; // 더 길면 뒷다리에 걸린다
 const BIG = 0.08; // 가슴둘레가 이만큼(m) 남으면 등 쪽 밑단이 꼬리 양옆으로 엉덩이까지 다 내려온다
+const SHORT = 0.36; // 치마가 달린 큰 옷도 꼬리 앞에 등의 이 몫만큼은 치마가 얹힐 자리를 남긴다
 const THIGH = 1.1; // 배 쪽 몸이 이만큼 굵어지면 뒷다리가 시작된 것으로 본다
 
 /**
@@ -16,7 +17,12 @@ export function hemsOf(body, { shape, size, share, lay, backPath, backLen, skirt
   // 가슴 자리에서 옷이 남을수록 남는 등 길이가 꼬리 양옆으로 엉덩이까지 더 내려온다
   const S = body.scale,
     big = smooth(0, BIG * S, over),
-    rump = (a) => mix(body.tail + 0.003 * S + skirt, body.tail * 0.35, big * smooth(0.14, 0.3, a)),
+    // 치마가 등에 얹힐 길이. 큰 옷은 몸판이 등을 먼저 덮고, 치마는 남는 자리에 얹혀 엉덩이 너머로 늘어진다.
+    // 치마 길이를 다 남기면 몸판이 목 쪽으로 몰려, 남는 천이 앞다리 사이로 흘러내린다
+    back = backPath.to(body.tail),
+    onBack = Math.min(skirt, Math.max(back * SHORT, back - backLen)),
+    sweep = skirt ? 0 : big, // 치마는 곧은 허리선에 달린다. 허리선이 꼬리 양옆으로 꺾여 내려가면 치마가 겹쳐 서로 뚫는다
+    rump = (a) => mix(body.tail + 0.003 * S + onBack, body.tail * 0.35, sweep * smooth(0.14, 0.3, a)),
     backTo = (d, a = 0) => Math.max(backPath(d), rump(a)),
     side = lerpList(shape.hem, 1),
     /** 옆선에서 배 가운데로 가며 밑단이 올라가는 몫 0 ~ 1. 배 쪽 사진에서 읽은 곡선(shape.rise)이 있으면 그대로 따른다 */
