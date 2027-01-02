@@ -35,7 +35,7 @@ def eligible_places(report: dict) -> dict[str, str]:
 MISSING_DELTAS = {"missing", "not_observed"}
 
 
-def stop_reason(report: dict) -> str | None:
+def stop_reason(report: dict, *, new_count: int = 0) -> str | None:
     # 원본 집계에는 제외된 인허가도 남는다. 검토를 마친 행만 중단 판단에서 뺀다.
     if any(
         row["delta"] in MISSING_DELTAS and row["matchStatus"] != "excluded"
@@ -46,6 +46,11 @@ def stop_reason(report: dict) -> str | None:
     changed = sum(action == "change_candidate" for action in eligible.values())
     if changed and (changed >= 100 or changed * 20 >= len(eligible)):
         return f"대량 변경 {changed}/{len(eligible)}곳, 수동 검토 필요"
+    total = len(eligible) + new_count
+    if new_count and (
+        changed + new_count >= 100 or (eligible and (changed + new_count) * 20 >= total)
+    ):
+        return f"신규 포함 대량 변경 {changed + new_count}/{total}곳, 수동 검토 필요"
     return None
 
 

@@ -9,7 +9,6 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.db import engine, import_models
-from app.place_sync.guard import load_collections
 from app.place_sync.match import EvidenceIndex, Key, signals, snapshot
 from app.place_sync.models import PlaceLicense
 from app.places.models import Place
@@ -21,6 +20,8 @@ def _identity(key: Key) -> dict:
 
 
 def check_duplicates(db: Session, root: Path) -> dict:
+    from app.place_sync.guard import load_collections
+
     log, current, previous = load_collections(db, root)
     records = snapshot(current)
     if previous is None:
@@ -39,6 +40,18 @@ def check_duplicates(db: Session, root: Path) -> dict:
     if not added:
         return dict(runId=str(log.id), baseline=False, counts={}, candidates=[])
 
+    existing = place_index(db)
+    peers = EvidenceIndex(active)
+    candidates = [_candidate(key, active[key], existing, peers) for key in added]
+    return dict(
+        runId=str(log.id),
+        baseline=False,
+        counts=dict(Counter(item["action"] for item in candidates)),
+        candidates=candidates,
+    )
+
+
+def place_index(db: Session) -> EvidenceIndex:
     # 판매자 업체도 중복 여부만 대조한다. 소유자 정보나 연락처는 출력하지 않는다.
     places = {
         str(row["id"]): row
@@ -55,44 +68,38 @@ def check_duplicates(db: Session, root: Path) -> dict:
             ).where(Place.is_demo.is_(False))
         ).mappings()
     }
-    existing = EvidenceIndex(places)
-    peers = EvidenceIndex(active)
-    candidates = []
-    for key in added:
-        row = active[key]
-        matches = [
-            dict(
-                placeId=place_id,
-                isActive=places[place_id]["is_active"],
-                categories=places[place_id]["categories"],
-                evidence=evidence,
-                distanceM=meters,
-            )
-            for place_id, evidence, meters in existing.matches(row)
-        ]
-        others = [
-            dict(**_identity(other), evidence=evidence, distanceM=meters)
-            for other, evidence, meters in peers.matches(row)
-            if other != key
-        ]
-        evidence = signals(row)
-        if matches or others:
-            action = "duplicate_review"
-        elif not evidence["name"] or not (
-            evidence["address"]
-            or evidence["phone"]
-            or (row.get("latitude") is not None and row.get("longitude") is not None)
-        ):
-            action = "insufficient_evidence"
-        else:
-            action = "new_candidate"
-        candidates.append(dict(**_identity(key), action=action, places=matches, licenses=others))
-    return dict(
-        runId=str(log.id),
-        baseline=False,
-        counts=dict(Counter(item["action"] for item in candidates)),
-        candidates=candidates,
-    )
+    return EvidenceIndex(places)
+
+
+def _candidate(key, row, existing, peers):
+    places = existing.records
+    matches = [
+        dict(
+            placeId=place_id,
+            isActive=places[place_id]["is_active"],
+            categories=places[place_id]["categories"],
+            evidence=evidence,
+            distanceM=meters,
+        )
+        for place_id, evidence, meters in existing.matches(row)
+    ]
+    others = [
+        dict(**_identity(other), evidence=evidence, distanceM=meters)
+        for other, evidence, meters in peers.matches(row)
+        if other != key
+    ]
+    evidence = signals(row)
+    if matches or others:
+        action = "duplicate_review"
+    elif not evidence["name"] or not (
+        evidence["address"]
+        or evidence["phone"]
+        or (row.get("latitude") is not None and row.get("longitude") is not None)
+    ):
+        action = "insufficient_evidence"
+    else:
+        action = "new_candidate"
+    return dict(**_identity(key), action=action, places=matches, licenses=others)
 
 
 def main():
