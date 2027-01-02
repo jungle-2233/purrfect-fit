@@ -15,6 +15,7 @@ from app.recommendations.policies.recommendation_selection.candidates import (
     MAX_DETAILED_CANDIDATES,
     MAX_VISIBLE_EXCLUSIONS,
 )
+from app.recommendations.policies.requirement_evaluation import PublishedProduct
 from app.recommendations.policies.search_conditions.scope import TurnContext
 from app.recommendations.schemas import EvaluatedProductView
 from app.recommendations.turn_state import TurnDraft
@@ -37,6 +38,18 @@ close_fit은 가슴둘레 차이가 within_cm 이내인 dog_count마리 중 최�
 최다 구매를 적합 판정으로 간주하지 않는다. 서버 추천 사이즈와 다르면 차이를 밝히고
 같은 사이즈만 참고한다. null이면 발췌로 통계를 추정하지 않는다.
 """
+
+
+def published_options(product: PublishedProduct) -> dict:
+    """옵션 ID와 규격의 연결만 공개한다. 재고와 추가금은 조회 시점의 서버 자료다."""
+    return {
+        "source": product.source,
+        "revision": str(product.revision),
+        "options": [
+            option.model_dump(mode="json", include={"option_id", "size_id", "name"})
+            for option in product.review_options()
+        ],
+    }
 
 
 def _fit_summaries(db: Session, pet: PetRead, ids: set[UUID]) -> dict[UUID, dict]:

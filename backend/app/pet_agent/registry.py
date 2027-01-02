@@ -53,7 +53,6 @@ def build_shopping_agent(
         TURN_ACTIONS,
         shopping_capabilities,
     )
-    from app.recommendations.io.structured_response import ShoppingAnswer
     from app.recommendations.policies.pet_changes.instructions import (
         ALLERGY_ACTIONS,
         MEASUREMENT_ACTIONS,
@@ -65,7 +64,7 @@ def build_shopping_agent(
 
     changes = shopping_change_tools(session_factory)
     agent = Agent(
-        deps_type=ShoppingConversation, output_type=ShoppingAnswer,
+        deps_type=ShoppingConversation, output_type=tools.output_type,
         instructions=SHOPPING_POLICY + TURN_ACTIONS, retries=1,
         model_settings={"parallel_tool_calls": True},
         capabilities=[

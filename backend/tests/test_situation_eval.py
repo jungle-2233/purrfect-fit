@@ -119,6 +119,65 @@ def test_variants_keep_the_service_contract_when_wording_changes():
     assert service.replace(REPLY_STYLE.strip(), "").split() == without_style.split()
 
 
+def test_requirement_evaluation_is_an_isolated_search_and_output_contract():
+    from pydantic_ai.models.test import TestModel
+
+    from app.recommendations import agent
+
+    def contract(shopper):
+        model = TestModel(call_tools=[], custom_output_args={"action": "reply"})
+        context = agent.TurnContext(uuid4(), uuid4(), "콩이", "안내", set(), {})
+        turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
+        shopper.run_sync(context.message, deps=turn, model=model)
+        params = model.last_model_request_parameters
+        output, = params.output_tools
+        assert output.name == "final_result"
+        tools = {t.name: t.parameters_json_schema for t in params.function_tools}
+        return tools, output.parameters_json_schema, {
+            str(p.id): p.content for p in params.instruction_parts
+        }
+
+    baseline = contract(agent.shopper)
+    tools, output, instructions = contract(agent.build_shopper(evaluate_conditions=True))
+    assert baseline[0].keys() == {"search_products", "product_detail", "record_pet_changes"}
+    assert tools.keys() == baseline[0].keys() | {"check_product_tags", "check_ingredients"}
+    assert "criteria" not in baseline[0]["search_products"]["properties"]
+    assert "proposals" not in baseline[1]["properties"]
+    assert {"target", "criteria", "check_links"} <= tools["search_products"]["properties"].keys()
+    assert "proposals" in output["properties"]
+    assert "capability:requirement_evaluation" in instructions
+    del instructions["capability:presentation"]
+    assert contract(agent.build_shopper(evaluate_conditions=True, presentation=())) == (
+        tools, output, instructions,
+    )
+    assert contract(agent.shopper) == baseline
+
+
+def test_evaluation_search_and_final_result_cannot_run_together():
+    from pydantic_ai import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from app.recommendations import agent
+
+    context = agent.TurnContext(uuid4(), uuid4(), "콩이", "안내", set(), {})
+    turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
+    calls = []
+
+    def respond(messages, info):
+        calls.append(messages[-1].parts)
+        if len(calls) == 1:
+            return ModelResponse(parts=[
+                ToolCallPart("search_products", {"target": "new"}),
+                ToolCallPart("final_result", {"action": "reply", "headline": "폐기"}),
+            ])
+        return ModelResponse(parts=[ToolCallPart("final_result", {"action": "reply"})])
+
+    result = agent.build_shopper(evaluate_conditions=True).run_sync(
+        context.message, deps=turn, model=FunctionModel(respond),
+    )
+    assert len(calls) == 2 and not turn.items and not result.output.headline
+
+
 def test_public_cases_keep_observations_hidden():
     assert set(cases) == {f"I{i:02}" for i in range(1, 13)} | {"I09-control"}
     assert cases["I01"].initial == cases["I02"].initial == cases["I03"].initial

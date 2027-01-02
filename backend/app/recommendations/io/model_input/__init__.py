@@ -6,10 +6,11 @@ from pydantic_ai.capabilities import Capability
 from app.codes.product_tags import PRODUCT_TAGS
 from app.recommendations.basket import EXPERIENCE_GUIDANCE
 from app.recommendations.io.product_evidence import DETAIL_ACTIONS
-from app.recommendations.io.tool_definitions import ShoppingTools
+from app.recommendations.io.tool_definitions import EvaluationTools, ShoppingTools
 from app.recommendations.policies.product_suitability import SUITABILITY_GUIDANCE
 from app.recommendations.policies.purchases.instructions import PURCHASE_GUIDANCE
 from app.recommendations.policies.recommendation_selection.instructions import SELECTION_GUIDANCE
+from app.recommendations.policies.requirement_evaluation import EVALUATION_GUIDANCE
 from app.recommendations.policies.search_conditions.instructions import (
     BUDGET_ACTIONS,
     RESULT_ACTIONS,
@@ -57,7 +58,7 @@ def product_details(tools: ShoppingTools) -> Capability[ShoppingTurn]:
 
 
 def shopping_capabilities(tools: ShoppingTools) -> list[Capability[ShoppingTurn]]:
-    return [
+    capabilities = [
         product_search(tools),
         Capability(id="budget", instructions=BUDGET_ACTIONS),
         product_details(tools),
@@ -68,3 +69,11 @@ def shopping_capabilities(tools: ShoppingTools) -> list[Capability[ShoppingTurn]
         Capability(id="recommendation_selection", instructions=SELECTION_GUIDANCE),
         Capability(id="stock", instructions=[STOCK_GUARD, stock_instructions]),
     ]
+    if isinstance(tools, EvaluationTools):
+        checks = Capability[ShoppingTurn](
+            id="requirement_evaluation", instructions=EVALUATION_GUIDANCE,
+        )
+        checks.tool(sequential=True)(tools.check_product_tags)
+        checks.tool(sequential=True)(tools.check_ingredients)
+        capabilities.append(checks)
+    return capabilities

@@ -9,9 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError,
 from pydantic.json_schema import SkipJsonSchema
 
 from app.pet_changes.schemas import Measurement
-from app.recommendations.policies.search_conditions.scope import RequestedCondition
+from app.recommendations.policies.search_conditions.scope import (
+    MeasurementCriterion,
+    RequestedCondition,
+)
 
 MAX_TURN_TOOLS = 4
+MAX_VISIBLE_RECOMMENDATIONS = 8
 MAX_ITEM_PICKS = 3
 MAX_QUICK_REPLIES = 4
 MAX_QUICK_REPLY_LENGTH = 25
@@ -54,6 +58,25 @@ class ItemPicks(BaseModel):
         min_length=1, max_length=MAX_ITEM_PICKS,
         description=_PICK_IDS,
     )
+
+
+class CriterionEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=40, description="최초 요청의 조건 키")
+    fields: list[str] = Field(default_factory=list, max_length=8, description="공개된 자료의 필드")
+    measurement: MeasurementCriterion | None = Field(
+        default=None, description="수치 비교는 최초 수용한 조건과 같은 기준을 제출한다.",
+    )
+
+
+class PurchaseProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_key: str | None = Field(default=None, description="다품목은 검색 결과의 item_key")
+    product_id: UUID
+    option_id: UUID | None = None
+    revision: UUID = Field(description="이 상품의 가장 최근 공개 근거 버전")
+    decision: Literal["recommend", "insufficient", "unmet"]
+    evidence: list[CriterionEvidence] = Field(default_factory=list, max_length=12)
 
 
 class ShoppingAnswer(BaseModel):
@@ -210,3 +233,10 @@ class ShoppingAnswer(BaseModel):
                 return []
             replies.append(text)
         return replies
+
+
+class EvaluationAnswer(ShoppingAnswer):
+    proposals: list[PurchaseProposal] = Field(
+        default_factory=list, max_length=MAX_TURN_TOOLS * MAX_VISIBLE_RECOMMENDATIONS,
+        description="추가 검토가 필요한 상품별 구매 제안 또는 근거 부족·불충족 보고.",
+    )

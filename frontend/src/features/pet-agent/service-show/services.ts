@@ -2,15 +2,15 @@
 type Service = {
   id: "dress" | "walk" | "vet" | "hotel";
   scene: "walk" | "vet" | "hotel" | null;
-  /** 이 장면에서 입을 옷 [public 안의 폴더, 사이즈]. 여러 벌이면 차례로 갈아입는다. */
-  looks: [string, string][];
+  /** 이 장면에서 입을 옷이 있는 public 안의 폴더. 사이즈는 강아지에 맞춘다(fitOutfit.ts). 여러 벌이면 차례로 갈아입는다. */
+  looks: string[];
   /** 옷을 갈아입은 뒤부터 잰 시간. 옷이 여러 벌이면 한 벌마다 이만큼 보여 준다. */
   seconds: number;
 };
 
 export const SERVICES: Service[] = [
-  { id: "dress", scene: null, seconds: 4.8, looks: [["service-show/fleece-bee", "M"], ["product-clothes/headwear-party-pink-heart", "M"]] },
-  { id: "walk", scene: "walk", seconds: 4.5, looks: [["product-clothes/harness-cotton-blue", "M"]] },
+  { id: "dress", scene: null, seconds: 4.8, looks: ["service-show/fleece-bee", "product-clothes/headwear-party-pink-heart"] },
+  { id: "walk", scene: "walk", seconds: 4.5, looks: ["product-clothes/harness-cotton-blue"] },
   { id: "vet", scene: "vet", seconds: 3.2, looks: [] },
   { id: "hotel", scene: "hotel", seconds: 3.6, looks: [] },
 ];

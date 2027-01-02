@@ -54,6 +54,7 @@ from app.recommendations.io.model_input.instructions import visible_table_cards
 from app.recommendations.io.presentation import (
     _describe_allergy_result,
     _result_notices,
+    present_reviewed_reply,
     present_turn,
 )
 from app.recommendations.io.product_evidence import (
@@ -63,7 +64,7 @@ from app.recommendations.io.product_evidence import (
 )
 from app.recommendations.io.search_result import publish_search, publish_table_preview
 from app.recommendations.io.structured_response import MAX_TURN_TOOLS, ShoppingAnswer
-from app.recommendations.io.tool_definitions import ShoppingTools
+from app.recommendations.io.tool_definitions import EvaluationTools, ShoppingTools
 from app.recommendations.policies.pet_changes.application import (
     _purchase_conditions,
     _verify_ingredient_limits,
@@ -89,9 +90,13 @@ from app.recommendations.policies.recommendation_selection.selection import (
     _recover_answer,
     finish_shopping_reply,
 )
+from app.recommendations.policies.requirement_evaluation import CheckedProduct, VerifiedMeasurement
 from app.recommendations.policies.search_conditions.items import (
+    apply_verified_scope,
     finalize_search_conditions,
+    history_scope,
     prepare_evaluation,
+    prepare_item_scope,
     retry_scope,
 )
 from app.recommendations.policies.search_conditions.scope import (
@@ -101,9 +106,11 @@ from app.recommendations.policies.search_conditions.scope import (
     SearchState,
     TurnContext,
     condition_labels,
-    exploration_scope,
-    prepare_search,
 )
+from app.recommendations.policies.search_conditions.scope import (
+    exploration_scope as exploration_scope,
+)
+from app.recommendations.policies.search_conditions.scope import prepare_search as prepare_search
 from app.recommendations.policies.shopping_table.restoration import (
     _apply_table_selection,
     _load_journey,
@@ -166,16 +173,21 @@ def _record_changes(
         pet_changes.record_chat_changes(db, user_id, pet_id, session_id, changes)
 
 
-def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
+def _read_ingredient_aliases(*, db: Session | None = None) -> dict[str, str]:
     with nullcontext(db) if db is not None else Session(engine) as session:
-        aliases = load_alias_map(session)
-        return [name for name in names if normalize_name(name) not in aliases]
+        return load_alias_map(session)
+
+
+def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
+    aliases = _read_ingredient_aliases(db=db)
+    return [name for name in names if normalize_name(name) not in aliases]
 
 
 def _read_shopping_result(
     db: Session, context: TurnContext, scope: SearchScope, *,
     candidate_ids: set[UUID] | None = None, check_deadline: Callable[[], None] | None = None,
     check_related_orders: bool = False,
+    checked_products: dict[UUID, CheckedProduct] | None = None,
 ) -> RecommendationResultView:
     return evaluate_shopping_turn(
         db, context.user_id, context.pet_id, scope, check_deadline=check_deadline,
@@ -183,6 +195,7 @@ def _read_shopping_result(
         session_pet=context.session_pet, candidate_ids=candidate_ids,
         order_lookup=context.orders, selected_ids=context.selected_ids,
         check_related_orders=check_related_orders,
+        checked_products=checked_products,
     )
 
 
@@ -196,10 +209,16 @@ def _read_table_experiences(context: TurnContext, table: list[ShoppingRow]) -> W
 
 async def _evaluate_search(
     context: TurnContext, scope: SearchScope, *, check_deadline: Callable[[], None] | None,
+    collect_checks: bool = False,
 ) -> TurnDraft:
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
-            result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
+            # 마감 뒤 도착한 결과가 현재 품목을 바꾸지 않도록 조회 안에서만 수집한다.
+            checked: dict[UUID, CheckedProduct] = {}
+            result = _read_shopping_result(
+                db, context, scope, check_deadline=check_deadline,
+                **({"checked_products": checked} if collect_checks else {}),
+            )
             if check_deadline:
                 check_deadline()
             peer_review_ranking = read_peer_review_ranking(db, context, scope, result.recommended)
@@ -207,6 +226,11 @@ async def _evaluate_search(
                 context, scope, result, peer_review_ranking=peer_review_ranking,
             )
             attach_search_evidence(db, context, answer, visible, check_deadline=check_deadline)
+            if checked:
+                answer.checked_products = {
+                    c.product_id: checked[c.product_id] for c in answer.visible_recommendations
+                    if c.product_id in checked
+                }
             return answer
 
     return await to_thread(evaluate_and_load)
@@ -289,7 +313,10 @@ async def _observe_search(
     limit = _within_retry_deadline(turn.retry_deadline) if retry else nullcontext()
     try:
         async with limit as check_deadline:
-            answer = await _evaluate_search(turn.context, scope, check_deadline=check_deadline)
+            answer = await _evaluate_search(
+                turn.context, scope, check_deadline=check_deadline,
+                collect_checks=search.evaluation is not None,
+            )
     except RetryDeadlineExceeded:
         return {"error": "재검색 시간이 끝났어요. 직전 판정으로 답하세요."}
 
@@ -304,60 +331,38 @@ async def _observe_search(
 
 
 async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchRequest) -> dict:
-    previous = search.state
     if request.purchase == "history":
-        # 명시한 과거 품목에는 직전 쇼핑의 검색어·예산을 합치지 않는다.
-        if request.keywords or request.query or request.category:
-            previous = SearchState()
         try:
-            state = prepare_search(turn.context, request, previous)
-            if state.unresolved_constraint or not state.scope:
-                return {"error": state.unresolved_constraint or "주문한 품목을 알려 주세요."}
-            history = exploration_scope(state.scope, request, turn.context.categories)
+            history = history_scope(turn, search.state, request)
         except SearchArgumentError as error:
             raise ModelRetry(str(error)) from error
+        if isinstance(history, dict):
+            return history
         return await to_thread(_read_previous_orders, turn.context, history)
 
-    if search.answer and (previous.scope or previous.unresolved_constraint):
-        if not search.answer.result or not previous.scope:
-            return {"error": search.answer.reply}
-        try:
-            plan = retry_scope(turn, previous.scope, request)
-        except SearchArgumentError as error:
-            raise ModelRetry(str(error)) from error
-        return await _observe_search(turn, search, plan, retry=True)
+    try:
+        retry = retry_scope(turn, search, request)
+    except SearchArgumentError as error:
+        raise ModelRetry(str(error)) from error
+    if isinstance(retry, dict):
+        return retry
+    if retry is not None:
+        return await _observe_search(turn, search, retry, retry=True)
 
     try:
         conditions = await to_thread(
             _purchase_conditions, turn.context.session_pet, request.conditions, Session,
         )
-        state = prepare_search(
-            turn.context, request.model_copy(update={"conditions": conditions}), previous,
-            candidate_categories=turn.saved_categories.get(search.saved_key),
-        )
-        scope = state.scope
-        if scope and not state.unresolved_constraint:
-            plan = exploration_scope(scope, request, turn.context.categories)
+        state, plan = prepare_item_scope(turn, search, request, conditions)
     except SearchArgumentError as error:
         raise ModelRetry(str(error)) from error
-    search.state = await _verify_ingredient_limits(
-        previous, state, turn.context.session_pet, _unknown_ingredients, Session,
+
+    verified = await _verify_ingredient_limits(
+        search.state, state, turn.context.session_pet, _unknown_ingredients, Session,
     )
-    if search.state.unresolved_constraint:
-        search.answer = TurnDraft(search.state.unresolved_constraint)
-        return {"error": search.answer.reply}
-    if not scope:
-        # 조회 대상이 비어 있다는 사실만 전달한다. 서버 문구는 모델이 묻지 못할 때만 쓴다.
-        search.answer = TurnDraft("어떤 상품을 찾으시나요?")
-        return {"searched": False, "missing": "search_target"}
-
-    plan.required_ingredients = search.state.scope.required_ingredients.copy()
-    search.requirements = request.requirements()
-
-    # target을 생략해도 별도로 시작한 품목은 0건일 때 복원할 이름이 필요하다.
-    starts_independent_item = search is not turn.search and search.saved_key is None
-    if not turn.stock and starts_independent_item:
-        search.state.scope.item_label = scope.query or plan.exploration_query or None
+    plan = apply_verified_scope(turn, search, request, verified, plan)
+    if isinstance(plan, dict):
+        return plan
 
     if result := confirmed_table_result(turn, request):
         search.confirmed_from_table = True
@@ -383,9 +388,20 @@ tools = ShoppingTools(
 
 def build_shopper(
     *, presentation: tuple[str, ...] = (REPLY_STYLE, CARD_GUIDANCE),
+    evaluate_conditions: bool = False,
+    verified_measurements: tuple[VerifiedMeasurement, ...] = (),
 ) -> Agent[ShoppingConversation, ShoppingAnswer]:
-    """평가에서도 표현 지침만 바꾸고 도구·상태·검증은 서비스와 공유한다."""
-    return build_shopping_agent(tools, session_factory=lambda: Session, presentation=presentation)
+    """검증용 검색과 출력은 생성 시 함께 선택한다. 기본 Agent는 변경하지 않는다."""
+    selected = (
+        EvaluationTools(
+            tools.search_one, tools.read_detail, verified_measurements,
+            read_aliases=_read_ingredient_aliases,
+        )
+        if evaluate_conditions else tools
+    )
+    return build_shopping_agent(
+        selected, session_factory=lambda: Session, presentation=presentation,
+    )
 
 
 shopper = build_shopper()
@@ -474,6 +490,7 @@ class _ReplyContext:
 async def run_shopping_turn(
     user_id: UUID, payload: ShoppingTurnRequest, *, model: Model | None = None,
     on_progress: ProgressCallback | None = None,
+    shopper_agent: Agent[ShoppingConversation, ShoppingAnswer] | None = None,
 ) -> ShoppingTurnResponse:
     started = monotonic()
     open_chat = partial(load_chat, user_id, payload.pet_id, payload.session_id)
@@ -483,7 +500,7 @@ async def run_shopping_turn(
         return await _run_direct_action(chat, session, payload)
 
     response, revision = await run_agent_turn(
-        open_chat, shopper,
+        open_chat, shopper_agent if shopper_agent is not None else shopper,
         partial(_prepare_shopping, user_id=user_id, payload=payload, started=started,
                 model=model, on_progress=on_progress),
         _decide_shopping,
@@ -587,7 +604,7 @@ async def _prepare_shopping(
 
         location = payload.place_search_location
         turn.place_search_context = PlaceSearchContext(
-            user_id, turn.context.pet_id, location.latitude, location.longitude,
+            user_id, turn.context.pet_id, location.latitude, location.longitude, location.label,
         )
     prior_question = stock.current_question() if stock else None
     prompt = await _shopping_prompt(turn, table, session.cards)
@@ -632,9 +649,13 @@ async def _decide_shopping(
     if turn.place_search_results and not output.safety:
         from app.pet_agent.place_search import render_place_results
 
-        places = render_place_results(turn.place_search_results)
+        location = turn.place_search_context
+        places = render_place_results(
+            turn.place_search_results, location.label if location else None,
+        )
         answer.reply = "\n\n".join(part for part in (answer.reply, places) if part)
-    if turn.guidance and not output.safety and not turn.recovering_answer:
+    if (turn.guidance and not output.safety
+            and not turn.recovering_answer and not turn.requires_review):
         answer.reply = f"{turn.guidance}\n{answer.reply}"
     response = await _build_turn_response(
         chat, turn, journey, answer, model_cards=state.cards,
@@ -664,7 +685,7 @@ async def _resolve_turn_answer(
         turn.search.state = turn.previous
         return TurnDraft(question.reply, asked_measurement=question.asked_measurement)
     stock_output = stock_response_for_turn(turn, output)
-    if turn.stock and stock_output:
+    if turn.stock and stock_output and not turn.requires_review:
         answer = await to_thread(
             _stock_reply, turn.context, turn.stock, stock_output,
             new_allergies=list(turn.added_allergies),
@@ -690,6 +711,8 @@ async def _apply_shopping_answer(
         )
         output = output.model_copy(update={"conditions": conditions})
     answer = await _resolve_turn_answer(turn, output, journey)
+    if turn.requires_review and not output.safety and not turn.change.measurement_question:
+        present_reviewed_reply(turn, answer)
     if not turn.answer and turn.state is not previous:
         turn.search.state = await _verify_ingredient_limits(
             previous, turn.state, turn.context.session_pet, _unknown_ingredients, Session,

@@ -1,3 +1,5 @@
+import type { SizeStatus } from "./productTypes";
+
 export type SellerSaleStatus = "on_sale" | "sold_out" | "pending_review";
 export type SellerInspectionStatus = "verified" | "needs_review" | "unconfirmed";
 
@@ -46,6 +48,8 @@ export interface SellerDashboardProduct {
   inspectionStatus: SellerInspectionStatus;
   pendingCellCount: number;
   publishedSpecVersion: number;
+  /** 옷이 아니면 null */
+  sizeStatus: SizeStatus | null;
   imageUrl: string;
   updatedAt: string;
 }

@@ -3,6 +3,7 @@ import type { Stage } from "@/components/dog-3d/AnimatedDogViewer";
 import type { DogOutfit } from "@/components/dog-3d/clothItem";
 import { fetchClothFolder } from "@/components/dog-3d/productClothes";
 import { useShownStage } from "@/components/dog-3d/shownStage";
+import { createFitter } from "./fitOutfit";
 import { SERVICES } from "./services";
 
 const CALM_MS = 7000; // 털을 늘리느라 바쁜 처음 몇 초를 기다리는 시간. 옷을 만드는 시간까지 더해서 길어도 이만큼이다
@@ -13,9 +14,9 @@ const DRESSED_MS = 500; // 옷을 입은 뒤 뛰거나 걷기 시작할 때까�
 /** 장면마다 입을 옷을 미리 받는다. 못 받은 옷은 건너뛴다. */
 async function loadOutfits(): Promise<Record<string, DogOutfit[]>> {
   const all = await Promise.all(SERVICES.map(async ({ id, looks }) => {
-    const outfits = await Promise.all(looks.map(async ([folder, size]) => {
+    const outfits = await Promise.all(looks.map(async (folder) => {
       const cloth = await fetchClothFolder(folder).catch(() => null);
-      return cloth ? [{ ...cloth, sizeLabel: size }] : [];
+      return cloth ? [{ ...cloth, sizeLabel: cloth.item.sizes[0].sizeLabel }] : [];
     }));
     return [id, outfits.flat()] as const;
   }));
@@ -44,12 +45,13 @@ async function play({ stage, outfits, wear, signal }: Show) {
     const timer = setTimeout(end, ms);
     signal.addEventListener("abort", end);
   });
+  const fit = createFitter(() => stage.measured());
   const calmUntil = performance.now() + CALM_MS;
   // 입을 옷을 먼저 다 만들어 둔다. 입히면서 만들면 그동안 앞의 옷을 입은 채로 멈춰 있는다
   const ready = new Set<DogOutfit>();
   for (const outfit of Object.values(outfits).flat()) {
     if (signal.aborted) return;
-    await stage.prepare(outfit).then(() => ready.add(outfit), () => {}); // 못 만든 옷은 건너뛴다
+    await stage.prepare(fit(outfit)).then(() => ready.add(outfit), () => {}); // 못 만든 옷은 건너뛴다
   }
   await stage.prepareScenes().catch(() => {}); // 못 해도 장면은 나온다
   await stage.untilCalm(signal, calmUntil);
@@ -63,7 +65,8 @@ async function play({ stage, outfits, wear, signal }: Show) {
       void stage.showService(null);
       await wait(STAND_MS);
     }
-    for (const outfit of looks) {
+    for (const look of looks) {
+      const outfit = fit(look);
       await stage.prepare(outfit).catch(() => {}); // 그사이 치수가 바뀌었으면 다시 만든다
       if (signal.aborted) return;
       await wear(outfit); // 가만히 서 있을 때 갈아입힌다
