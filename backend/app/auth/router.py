@@ -8,11 +8,13 @@ from app.auth.dependencies import (
     ensure_allowed_origin,
     get_current_claims,
 )
+from app.auth.rate_limit import login_limit, signup_limit
 from app.auth.schemas import AuthUserResponse, LoginRequest, MessageResponse, SignupRequest
 from app.auth.service import (
     IssuedAuthResult,
     RecentRefreshRotationError,
     authenticate_with_email,
+    normalize_email,
     register_user_with_email,
     revoke_all_user_sessions,
     revoke_session_family_by_refresh_token,
@@ -22,6 +24,11 @@ from app.core.config import settings
 from app.core.db import DbSession
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _client_ip(request: Request) -> str:
+    # 배포 서버에서는 Caddy가 적어 준 접속자의 주소다 (Dockerfile의 --forwarded-allow-ips)
+    return request.client.host if request.client else ""
 
 
 def _set_auth_cookies(response: Response, result: IssuedAuthResult) -> None:
@@ -68,7 +75,10 @@ def _clear_auth_cookies(response: Response) -> None:
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(ensure_allowed_origin)],
 )
-def signup(payload: SignupRequest, response: Response, db: DbSession) -> AuthUserResponse:
+def signup(
+    payload: SignupRequest, request: Request, response: Response, db: DbSession
+) -> AuthUserResponse:
+    signup_limit.take(_client_ip(request))
     result = register_user_with_email(db, payload)
     _set_auth_cookies(response, result)
     return result.user
@@ -79,8 +89,14 @@ def signup(payload: SignupRequest, response: Response, db: DbSession) -> AuthUse
     response_model=AuthUserResponse,
     dependencies=[Depends(ensure_allowed_origin)],
 )
-def login(payload: LoginRequest, response: Response, db: DbSession) -> AuthUserResponse:
+def login(
+    payload: LoginRequest, request: Request, response: Response, db: DbSession
+) -> AuthUserResponse:
+    # 이메일만 보고 막으면 남이 일부러 틀려 주인을 막을 수 있어 주소와 함께 센다
+    attempt = f"{_client_ip(request)} {normalize_email(payload.email)}"
+    login_limit.take(attempt)
     result = authenticate_with_email(db, payload)
+    login_limit.forget(attempt)
     _set_auth_cookies(response, result)
     return result.user
 
