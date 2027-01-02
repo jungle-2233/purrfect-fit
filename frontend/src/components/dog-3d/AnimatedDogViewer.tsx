@@ -72,6 +72,8 @@ export type FieldWalk = {
 export type Stage = {
   load(baseUrl: string, size: DogSize, look: DogLook | null): Promise<void>;
   usualSize(): DogSize | null;
+  /** 지금 나온 몸을 잰 치수(cm). 모르던 치수도 짐작한 값으로 들어 있다. */
+  measured(): { neckCm: number; chestCm: number; backCm: number } | null;
   setSize(size: DogSize): void;
   setLook(look: DogLook | null): void;
   wear(outfit: DogOutfit | null): Promise<boolean>;
