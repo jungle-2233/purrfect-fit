@@ -3,6 +3,7 @@
 from asyncio import to_thread
 from datetime import date
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, Field
@@ -112,7 +113,9 @@ def render_place_results(results: dict[str, list[dict]], location_label: str | N
             if row["reason"]:
                 section.append(row["reason"])
             if status != "unavailable" and (row["serviceId"] or row["trialAvailable"]):
-                service_query = "?service=hotel" if service_type == "hotel" else ""
+                params = {"service": "hotel"} if service_type == "hotel" else {}
+                params.update(row.get("quotePrefill", {}))
+                service_query = f"?{urlencode(params)}" if params else ""
                 section.append(f"[견적 확인](/nearby/{row['placeId']}/quote{service_query})")
         sections.append("\n".join(section))
     return "\n\n".join(sections)

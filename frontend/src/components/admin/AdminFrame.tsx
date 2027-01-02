@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/Logo";
+import { AdminNav } from "./AdminNav";
 
 /** 관리자 화면의 틀. 판매자센터와 같은 모양의 머리글을 쓴다. */
 export function AdminFrame({ children }: { children: ReactNode }) {
@@ -15,7 +16,7 @@ export function AdminFrame({ children }: { children: ReactNode }) {
           쇼핑몰로 가기 ↗
         </Link>
       </header>
-      <main className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col gap-5 px-4 py-6 lg:px-8">{children}</main>
+      <main className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col gap-5 px-4 py-6 lg:px-8"><AdminNav />{children}</main>
     </div>
   );
 }

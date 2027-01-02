@@ -32,7 +32,7 @@ def list_reports(db: Session, admin_id: UUID, status: str, page: int) -> ReportL
     ).all()
     has_more, rows = len(rows) > PAGE_SIZE, rows[:PAGE_SIZE]
     user_ids = {row.reported_user_id for row in rows}
-    names = _dog_names(db, user_ids)
+    names = dog_names(db, user_ids)
     counts = _report_counts(db, user_ids)
     suspended = _suspended(db, user_ids)
     return ReportList(
@@ -55,7 +55,7 @@ def read_report(db: Session, admin_id: UUID, report_id: UUID) -> ReportDetail | 
     if row is None:
         return None
     reported_id = row.reported_user_id
-    names = _dog_names(db, {row.reporter_user_id, reported_id})
+    names = dog_names(db, {row.reporter_user_id, reported_id})
     summary = _summary(
         row,
         names.get(reported_id),
@@ -122,8 +122,8 @@ def _summary(
     )
 
 
-def _dog_names(db: Session, user_ids: Collection[UUID]) -> dict[UUID, str]:
-    """개개팅에 참여하는, 먼저 등록한 강아지의 이름"""
+def dog_names(db: Session, user_ids: Collection[UUID]) -> dict[UUID, str]:
+    """먼저 등록한 강아지의 이름. 개개팅에는 이 강아지로 참여한다"""
     query = (
         select(Pet.user_id, Pet.name)
         .where(Pet.user_id.in_(user_ids))

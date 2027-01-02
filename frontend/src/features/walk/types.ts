@@ -1,3 +1,5 @@
+import type { ReportStatus } from "@/lib/adminReports";
+
 /** 다른 강아지를 만났을 때: 잘 어울림, 낯가림, 짖거나 달려듦, 모름 */
 export type Greeting = "friendly" | "shy" | "reactive" | "unknown";
 export type Pace = "slow" | "normal" | "fast";
@@ -72,3 +74,28 @@ export type Walk = Omit<WalkPlan, "meetingSpot"> & {
 export type ConfirmedWalk = Walk & { confirmed: NonNullable<Walk["confirmed"]> };
 
 export type WalkState = { temper: Temper | null; walks: Walk[] };
+
+/** 관리자가 보는 신고 한 줄. 회원 번호와 이메일은 서버가 보내지 않는다. */
+export type WalkReportSummary = {
+  reportId: string;
+  status: ReportStatus;
+  reason: WalkReportReason;
+  detail: string | null;
+  createdAt: string;
+  /** 신고할 때의 이름 */
+  reportedDogName: string;
+  /** 지금까지 산책 모임에서 신고당한 횟수 */
+  reportCount: number;
+};
+
+/** 모임과 성향은 모두 신고할 때 복사해 둔 것이다. */
+export type WalkReportDetail = WalkReportSummary & Pick<WalkPlan, "startsAt" | "meetingSpot"> & {
+  /** 강아지를 지웠으면 null */
+  reporterDogName: string | null;
+  handledAt: string | null;
+  /** 모임장이 보낸 공지. 먼저 보낸 것부터 */
+  notices: Omit<WalkNotice, "noticeId">[];
+  isReportedHost: boolean;
+  walkGreeting: Greeting | null;
+  walkBite: Temper["walkBite"] | null;
+};

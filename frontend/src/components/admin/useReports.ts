@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { adminFailure, fetchReports, type AdminFailure } from "../adminApi";
-import type { ReportPage, ReportStatus } from "../types";
+import { adminFailure, type AdminFailure, type ReportPage, type ReportStatus } from "@/lib/adminReports";
 
-/** 신고 목록 한 쪽 */
-export function useReports(status: ReportStatus, page: number) {
-  const [reports, setReports] = useState<ReportPage | null>(null);
+/** 신고 목록 한 쪽. fetchReports는 그릴 때마다 새로 만들지 않은 함수여야 한다. */
+export function useReports<Row>(fetchReports: (status: ReportStatus, page: number) => Promise<ReportPage<Row>>, status: ReportStatus, page: number) {
+  const [reports, setReports] = useState<ReportPage<Row> | null>(null);
   const [failure, setFailure] = useState<AdminFailure | null>(null);
   const [tries, setTries] = useState(0);
 
@@ -20,7 +19,7 @@ export function useReports(status: ReportStatus, page: number) {
     return () => {
       isActive = false;
     };
-  }, [status, page, tries]);
+  }, [fetchReports, status, page, tries]);
 
   function retry() {
     setFailure(null);

@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
-registerHooks({ resolve: (name, context, next) => next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context) });
+const src = new URL("../../", import.meta.url);
+registerHooks({
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL(`${name.slice(2)}.ts`, src).href, context);
+    return next(name.startsWith("./") && !name.endsWith(".ts") ? `${name}.ts` : name, context);
+  },
+});
 const { bubbleText, opensTalk, replacementState } = await import("./talkView.ts");
 
 const answered = (answer) => ({ status: "answered", text: "겨울 옷", answer });

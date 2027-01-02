@@ -1,6 +1,6 @@
 """개개팅 테스트에서 함께 쓰는 보호자 한 명. 자기 로그인으로 API를 부른다."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -9,7 +9,7 @@ from app.auth.security import create_access_token
 from app.main import app
 from app.penpals.models import PenpalMember
 from app.pets.models import Pet, PetImage
-from app.users.models import User
+from app.users.models import AuthSession, User
 
 URL = "/api/penpals"
 
@@ -80,3 +80,17 @@ def befriend(sender, receiver):
     penpal_id = send(sender, receiver)
     assert receiver.reply(penpal_id).status_code == 200
     return penpal_id
+
+
+def strict_client(db, user_id):
+    """관리자 API는 로그인 기록까지 확인하므로 기록이 있는 로그인을 만든다."""
+    family_id = uuid4()
+    expires_at = datetime.now(UTC) + timedelta(hours=1)
+    db.add(
+        AuthSession(
+            user_id=user_id, family_id=family_id, token_hash=uuid4().hex, expires_at=expires_at
+        )
+    )
+    db.commit()
+    token = create_access_token(user_id=user_id, family_id=family_id, token_version=0)
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})

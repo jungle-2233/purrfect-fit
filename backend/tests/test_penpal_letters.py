@@ -438,6 +438,13 @@ def test_p02_p03_private_values_stay_hidden(db, pair):
     }
 
 
+def test_dog_without_birth_date_has_no_age(db, pair):
+    me, bori = pair
+    db.get(Pet, bori.pet_id).birth_date = None
+    db.commit()
+    assert me.state()["drawn"]["dog"]["ageMonths"] is None
+
+
 def add_model(db, guardian):
     image = db.scalar(select(PetImage).where(PetImage.pet_id == guardian.pet_id))
     db.add(PetModel(

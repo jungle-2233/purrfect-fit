@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -132,7 +132,7 @@ def register_user_with_email(
     if not payload.agreed_terms or not payload.agreed_privacy:
         raise HTTPException(status_code=400, detail="필수 약관에 동의해 주세요.")
 
-    existing = db.scalar(select(User.id).where(User.email == normalized_email))
+    existing = db.scalar(select(User.id).where(func.lower(User.email) == normalized_email))
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -209,7 +209,7 @@ def authenticate_with_email(
     row = db.execute(
         select(User, AuthIdentity.password_hash)
         .join(AuthIdentity, AuthIdentity.user_id == User.id)
-        .where(User.email == normalized_email, AuthIdentity.provider == "email")
+        .where(func.lower(User.email) == normalized_email, AuthIdentity.provider == "email")
     ).first()
     if row is None or not row[1]:
         verify_password(payload.password, _DUMMY_PASSWORD_HASH)
