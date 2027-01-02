@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from penpal_guardian import Guardian
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import engine
@@ -18,7 +18,8 @@ from app.penpals.models import UserBlock
 from app.pets.models import Pet
 from app.pets.service import KST
 from app.users.models import User
-from app.walks.models import Walk, WalkMember
+from app.walks.cleanup import delete_expired
+from app.walks.models import Walk, WalkMember, WalkNotice
 
 URL = "/api/walks"
 TEMPER = {"walkGreeting": "friendly", "walkBite": "no", "walkPace": "slow", "walkMinutes": 40}
@@ -308,6 +309,37 @@ def test_finished_walk_stays_thirty_days_for_members(db, host, guest):
     assert walk_id not in guest.walks()
     move(db, walk_id, starts_at=later(days=1), cancelled_at=later(days=-31))
     assert walk_id not in guest.walks()
+
+
+def test_walks_are_deleted_after_thirty_days(db, host, guest):
+    def remaining():
+        db.expire_all()
+        return [
+            db.scalar(select(func.count()).select_from(model).where(column == walk_id))
+            for model, column in (
+                (Walk, Walk.id), (WalkMember, WalkMember.walk_id), (WalkNotice, WalkNotice.walk_id)
+            )
+        ]  # fmt: skip
+
+    for expired, kept in (
+        # 30일은 시작이 아니라 끝난 때(40분 뒤)부터 센다
+        ({"starts_at": later(days=-30, minutes=-41)}, {"starts_at": later(days=-30, minutes=-39)}),
+        (
+            {"starts_at": later(days=-25), "cancelled_at": later(days=-30, minutes=-1)},
+            {"starts_at": later(days=-25), "cancelled_at": later(days=-29)},
+        ),
+    ):
+        walk_id = host.opened()
+        guest.join(walk_id)
+        host.send(walk_id)
+        delete_expired(db)
+        assert remaining() == [1, 2, 1]  # 아직 시작하지 않은 모임
+        move(db, walk_id, **kept)
+        delete_expired(db)
+        assert remaining() == [1, 2, 1]
+        move(db, walk_id, **expired)
+        delete_expired(db)
+        assert remaining() == [0, 0, 0]
 
 
 @pytest.mark.parametrize("is_blocker", [True, False])
