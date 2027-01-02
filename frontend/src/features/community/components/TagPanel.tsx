@@ -14,6 +14,8 @@ export function TagPanel({ current, onPick }: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   const { items, isFailed, retry } = useList(fetchTaggable);
   const [picked, setPicked] = useState(current?.orderItemId ?? null);
+  // 목록을 아직 못 받았으면 전에 붙인 태그를 그대로 둔다
+  const chosen = items ? items.find(({ orderItemId }) => orderItemId === picked) ?? null : current;
 
   useEffect(() => title.current?.focus(), []);
 
@@ -43,9 +45,8 @@ export function TagPanel({ current, onPick }: Props) {
               {option(null, "태그 안 함", "상품 없이 사진만 올려요.")}
             </>}
       </div>
-      {/* 산 상품이 없거나 불러오지 못해도 글로 돌아갈 수 있고, 그때 전에 붙인 태그는 그대로 둔다 */}
-      <button type="button" onClick={() => onPick(items ? items.find(({ orderItemId }) => orderItemId === picked) ?? null : current)} className={`mt-auto w-full shrink-0 ${mainButton}`}>
-        {picked ? "태그 붙이기" : "태그 없이 쓰기"}
+      <button type="button" onClick={() => onPick(chosen)} className={`mt-auto w-full shrink-0 ${mainButton}`}>
+        {chosen ? "태그 붙이기" : "태그 없이 쓰기"}
       </button>
     </div>
   );
