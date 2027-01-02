@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 from app.place_sync.models import PlaceLicense, PlaceSyncLog
 from app.places.models import Place, PlaceService
 from app.reservations.models import Reservation
-from app.reservations.notifications import LICENSE_UNAVAILABLE, notify_reservation
+from app.reservations.notifications import notify_license_unavailable
 
 CLOSED = {"closed", "suspended"}
-LICENSE_TYPES = {"grooming": "grooming", "hotel": "boarding"}
+LICENSE_TYPES = {"grooming": "grooming", "hotel": "boarding", "hospital": "hospital"}
 
 
 def ensure_license_available(db: Session, place: Place, service_type: str) -> None:
@@ -105,13 +105,9 @@ def apply_statuses(db: Session, root: Path, run_id: UUID) -> dict:
         for row in reservations:
             if row.start_at <= datetime.now(UTC):
                 continue
-            row.status = "canceled"
-            row.canceled_by = "system"
-            row.canceled_at = datetime.now(UTC)
-            row.cancellation_reason = LICENSE_UNAVAILABLE
-            notify_reservation(db, row)
-            counts["canceled"] += 1
-    result = {"license_updates": counts["license_updates"], "canceled": counts["canceled"]}
+            if notify_license_unavailable(db, row):
+                counts["notified"] += 1
+    result = {"license_updates": counts["license_updates"], "notified": counts["notified"]}
     if any(result.values()):
         db.add(
             PlaceSyncLog(
