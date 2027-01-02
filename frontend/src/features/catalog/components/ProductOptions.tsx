@@ -43,13 +43,13 @@ export function ProductOptions({ item, children, initialSizeId }: {
           </p>}
         </div>
       ) : (
-        <fieldset className="mt-6">
+        <fieldset className="mt-6 min-w-0">
           <legend className="mb-2 font-bold">{item.option}</legend>
           <div className="flex flex-wrap gap-2">
             {item.options.map(option => (
               <button key={option.optionId} type="button" disabled={!option.stock || item.soldOut}
                 aria-pressed={option.optionId === choice} onClick={() => select(option.optionId)}
-                className="min-w-16 rounded-lg border border-[#ccd8cf] px-5 py-3 font-bold disabled:opacity-50 aria-pressed:bg-safe aria-pressed:text-white">
+                className="max-w-full min-w-16 rounded-lg border border-[#ccd8cf] px-5 py-3 font-bold wrap-anywhere disabled:opacity-50 aria-pressed:bg-safe aria-pressed:text-white">
                 {option.name}{option.extraPrice > 0 && ' +' + option.extraPrice.toLocaleString("ko-KR") + '원'}
                 {option.stock && !item.soldOut ? ' · 재고 ' + option.stock + '개' : ' · 품절'}
               </button>
@@ -73,8 +73,8 @@ export function ProductOptions({ item, children, initialSizeId }: {
       </div>
       {children}
       <div aria-live="polite" className="my-5 flex items-center justify-between border-t border-surface-border pt-4">
-        <span>선택한 옵션 · {selected?.name ?? "없음"}</span>
-        <strong className="text-xl">{total}</strong>
+        <span className="min-w-0 wrap-anywhere">선택한 옵션 · {selected?.name ?? "없음"}</span>
+        <strong className="shrink-0 text-xl">{total}</strong>
       </div>
       <div className="flex gap-2">
         <button type="button" aria-label="찜하기" aria-pressed={liked} onClick={toggle}
