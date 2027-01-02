@@ -17,7 +17,7 @@ from app.products.size_checks import CLOTHES
 from app.seller.models import SellerProductConfig, SellerStore
 from app.seller.product_photos import ProductForm
 from app.seller.product_schemas import ProductCreate, ProductCreated
-from app.seller.product_sizes import SHOES, add_sizes, size_statuses
+from app.seller.product_sizes import SHOES, save_sizes, size_statuses
 
 
 def create_product(db: Session, user_id: UUID, form: ProductForm) -> ProductCreated:
@@ -89,7 +89,7 @@ def _add(db: Session, store_id: UUID, data: ProductCreate, keys: list[str]) -> N
     )
     db.flush()
     if data.sizes is not None:
-        add_sizes(db, product, options, data.sizes)
+        save_sizes(db, product, options, data.sizes)
     # 사전이 비어 있으면 모든 원료가 "모름"이 되므로 나누지 않는다. 원문은 남는다
     if data.raw_ingredients and db.scalar(select(IngredientAlias.alias).limit(1)):
         rows = read_with_saved_aliases(db, data.raw_ingredients)
