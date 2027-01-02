@@ -1,3 +1,5 @@
+import type { ReportStatus } from "@/lib/adminReports";
+
 /** 상대에게 보이는 강아지. 표시 이름, 이메일, 정확한 몸무게와 치수는 서버가 보내지 않는다. */
 export type PenpalDog = {
   petId: string;
@@ -74,11 +76,6 @@ export type ReportSummary = {
   /** 지금 이용이 정지돼 있는지 */
   isSuspended: boolean;
 };
-
-/** received는 확인 전, handled는 처리함 */
-export type ReportStatus = "received" | "handled";
-
-export type ReportPage = { items: ReportSummary[]; page: number; hasMore: boolean };
 
 export type ReportDetail = ReportSummary & {
   reporterDogName: string | null;
