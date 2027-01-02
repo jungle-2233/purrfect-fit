@@ -94,6 +94,7 @@ def _issue_session_tokens(
             user_id=user.id,
             email=user.email,
             display_name=user.display_name,
+            account_type=user.account_type,
             marketing_opt_in=marketing_opt_in,
         ),
         access_token=access_token,
@@ -138,7 +139,11 @@ def register_user_with_email(
             detail="이미 가입된 이메일입니다.",
         )
 
-    user = User(email=normalized_email, display_name=display_name)
+    user = User(
+        email=normalized_email,
+        display_name=display_name,
+        account_type=payload.account_type,
+    )
     db.add(user)
     try:
         db.flush()
@@ -349,5 +354,6 @@ def load_verified_user_for_sensitive_action(
         user_id=user.id,
         email=user.email,
         display_name=user.display_name,
+        account_type=user.account_type,
         marketing_opt_in=get_latest_marketing_opt_in(db, user.id),
     )

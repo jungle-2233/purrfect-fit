@@ -15,6 +15,7 @@ export function ActiveSessionPanel({
   session,
   onLogout,
 }: ActiveSessionPanelProps) {
+  const isSeller = session.accountType === "seller";
   const providerLabel = AUTH_PROVIDER_LABELS[session.provider ?? "email"];
 
   return (
@@ -25,7 +26,7 @@ export function ActiveSessionPanel({
             로그인됨
           </h1>
           <p className="mt-2 text-sm text-[#786b63]">
-            현재 계정으로 쇼핑을 계속할 수 있습니다.
+            {isSeller ? "판매자 계정으로 로그인했습니다." : "현재 계정으로 쇼핑을 계속할 수 있습니다."}
           </p>
         </div>
 
@@ -43,10 +44,10 @@ export function ActiveSessionPanel({
 
         <div className="mt-6 space-y-2.5">
           <Link
-            href="/shop"
+            href={isSeller ? "/seller" : "/shop"}
             className="flex h-12 w-full items-center justify-center rounded-[6px] bg-brand text-sm font-bold text-white transition hover:bg-brand-hover"
           >
-            쇼핑 계속하기
+            {isSeller ? "판매자센터로 가기" : "쇼핑 계속하기"}
           </Link>
           <button
             type="button"

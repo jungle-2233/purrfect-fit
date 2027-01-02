@@ -1,8 +1,11 @@
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
 
 from app.core.schemas import ApiModel
+
+AccountType = Literal["buyer", "seller"]
 
 
 class SignupRequest(ApiModel):
@@ -13,6 +16,7 @@ class SignupRequest(ApiModel):
     agreed_privacy: bool
     marketing_opt_in: bool = False
     remember_me: bool = False
+    account_type: AccountType = "buyer"
 
 
 class LoginRequest(ApiModel):
@@ -25,6 +29,7 @@ class AuthUserResponse(ApiModel):
     user_id: UUID
     email: str
     display_name: str
+    account_type: AccountType = "buyer"
     marketing_opt_in: bool = False
 
 

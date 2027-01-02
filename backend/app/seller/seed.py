@@ -73,7 +73,9 @@ def _get_or_create_demo_seller_user(db: Session) -> tuple[User, SellerStore | No
             )
         return existing_user, existing_store
 
-    user = User(email=DEMO_SELLER_EMAIL, display_name="이렇개딱맞냥 판매자")
+    user = User(
+        email=DEMO_SELLER_EMAIL, display_name="이렇개딱맞냥 판매자", account_type="seller"
+    )
     db.add(user)
     db.flush()
     return user, None
