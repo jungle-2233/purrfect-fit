@@ -68,6 +68,8 @@ export class Motion {
     this.pose = new Pose(); this.acting = null; this.actT = 0; this.toward = 1; this.facing = 0;             // 하고 있는 몸짓(acts.js)과 시작한 뒤의 시간
     this.extra = null;                                                      // 놀 때 자세를 더하는 함수(play.js)
     this.eases = false; this.cut = null;                                     // 몸짓이 도중에 끊기면 뚝 멈추지 않고 서서히 풀지, 풀고 있는 몸짓 { name, t, k }
+    this.beside = null;                                                     // 입은 옷을 긁는 뒷발이 비켜 가게 재는 것(../clothes/beside.js)
+    this.aside = [0, 0]; this.aside.fresh = true; this.dt = 0;               // 긁는 발과 발목이 옷을 비킨 길이(m), 새로 긁기 시작했는지
     this.over = null;                                                       // 다 만든 자세를 통째로 눕히거나 굴리는 함수(../walk/romp.js)
     this.panting = false; this.breathing = 0; this.holding = false;          // 헥헥거릴지, 그 정도, 입에 물건을 물었는지
     this.bow = 0; this.wantBow = false;                                      // 물건을 물려고 고개를 숙인 정도
@@ -117,7 +119,7 @@ export class Motion {
   play(name) { const act = ACTS[name]; this.action = act ? null : name; this.left = TIMES[this.action] ?? 0; if (act) { this.acting = name; this.actT = 0; } if (name === 'lick' && this.lick < 0.05) this.lickT = 0; }
 
   update(dt) {
-    dt = Math.min(dt, 0.1); this.time += dt; const B = this.b, R = this.rest, m = this.scale;
+    this.dt = dt = Math.min(dt, 0.1); this.time += dt; const B = this.b, R = this.rest, m = this.scale;
     if (this.action) { this.left -= dt; if (this.left <= 0) this.action = null; }
     const to = (v, on, sec) => clamp(v + (on ? dt : -dt) / sec);
     this.walk = to(this.walk, this.action === 'walk' && this.lick < 0.25, this.roams ? STEP_EASE : 0.7); this.lick = to(this.lick, this.action === 'lick' && this.walk < 0.25, 1.15);
@@ -254,7 +256,7 @@ export class Motion {
     if (around) F.applyAxisAngle(Y, around);
     const S = B[n1 + k].getWorldPosition(V()); if (more.reach > 0) { const long = R[n1 + k].distanceTo(R[n2 + k]) + R[n2 + k].distanceTo(R[n3 + k]) + R[n3 + k].distanceTo(R[n4 + k]); F.lerp(_b.set(S.x * 0.92 + more.x * M, S.y + more.up * long, S.z + more.ahead * long), more.reach); }
     const qt = new THREE.Quaternion().setFromAxisAngle(Y, around).multiply(_q.setFromAxisAngle(X, tilt * D2R)), mid = V().copy(R[n3 + k]).sub(R[n4 + k]).applyQuaternion(qt).add(F), scratching = !front && k === 'L' ? this.pose.scratch : 0;
-    if (scratching > 0) this.toNeck(scratching, F, mid, qt); paw.copy(F);
+    if (scratching > 0) this.toNeck(scratching, F, mid, qt); else if (!front && k === 'L') this.aside.fresh = true; paw.copy(F);
     const l1 = R[n1 + k].distanceTo(R[n2 + k]), l2 = R[n2 + k].distanceTo(R[n3 + k]), d = V().copy(mid).sub(S), len = Math.min(d.length(), (l1 + l2) * 0.9995); d.normalize();
     const a = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)), rear = this.pose.rear, pole = V((front ? 0.3 * rear : 0.35 * this.pose.sit + 0.35 * scratching + 0.3 * rear) * (k === 'L' ? 1 : -1), 0, front ? -1 : 1);
     if (scratching > 0) pole.lerp(_b.crossVectors(d, X).setX(0.2), scratching);   // 긁을 때는 다리가 위로 향하므로 무릎도 위로 굽는다. 앞으로 굽히면 무릎이 거꾸로 꺾인다
@@ -275,7 +277,24 @@ export class Motion {
   toNeck(k, F, mid, qt) {
     const B = this.b, R = this.rest, m = this.scale, hip = B.thighL.getWorldPosition(V()), bone = V().copy(R.hmetaL).sub(R.hpawL), long = bone.length(), l = (R.thighL.distanceTo(R.shinL) + R.shinL.distanceTo(R.hmetaL)) * 0.97;
     const goal = V(0.052 * m, -0.012 * m, 0.004 * m).applyMatrix4(B.neck2.matrixWorld), back = V().copy(hip).sub(goal).normalize(); back.x += 0.35; back.y -= 0.25; back.normalize();
-    goal.addScaledVector(back, (0.006 + 0.016 * this.pose.scratchAt) * m); const knee = V().copy(goal).addScaledVector(back, long), d = V().copy(knee).sub(hip), far = d.length(); if (far > l) { knee.copy(hip).addScaledVector(d, l / far); goal.copy(knee).addScaledVector(back, -long); }
-    F.lerp(goal, k); mid.lerp(knee, k); qt.slerp(new THREE.Quaternion().setFromUnitVectors(bone.normalize(), V().copy(mid).sub(F).normalize()), k); mid.copy(R.hmetaL).sub(R.hpawL).applyQuaternion(qt).add(F);
+    goal.addScaledVector(back, 0.006 * m); const knee = V().copy(goal).addScaledVector(back, long), d = V();
+    const pull = () => { const far = d.copy(knee).sub(hip).length(); if (far > l) { d.multiplyScalar(l / far - 1); knee.add(d); goal.add(d); } };
+    if (this.beside) this.dodge(goal, knee, pull);   // 긁는 박자마다 다시 재면 발이 옷의 굴곡을 따라 튀므로, 박자의 가운데에서 한 번만 잰다
+    const beat = V().copy(back).multiplyScalar(0.016 * this.pose.scratchAt * m); if (this.beside) beat.projectOnPlane(_a.set(1, 0, 0).transformDirection(B.chest.matrixWorld)); goal.add(beat); knee.add(beat); pull();   // 옷 위에서는 옷을 따라 긁는다
+    // 발등은 서 있을 때와 거의 반대로 서서, 한 번에 돌리면 조금만 비켜도 발바닥이 홱 뒤집힌다. 늘 같은 길(back)을 거쳐 돌린다
+    const turned = new THREE.Quaternion().setFromUnitVectors(back, V().copy(knee).sub(goal).normalize()).multiply(_p.setFromUnitVectors(bone.normalize(), back));
+    F.lerp(goal, k); qt.slerp(turned, k); mid.copy(R.hmetaL).sub(R.hpawL).applyQuaternion(qt).add(F);
+  }
+
+  /**
+   * 옷을 입었으면 긁는 다리를 옷 바깥으로 비킨다. 비킨 만큼 다리가 안 닿으면 몸 쪽으로 당겼다가 다시 비킨다.
+   * 긁는 박자마다 고개와 옷이 흔들려 재는 값이 오르내리므로, 비킨 길이(aside)는 얼른 늘리고 천천히 줄인다
+   */
+  dodge(goal, knee, pull) {
+    const side = V(1, 0, 0).transformDirection(this.b.chest.matrixWorld), mid = V(), g = V().copy(goal), n = V().copy(knee), need = [0, 0], { aside, dt } = this; this.beside.follow(this); pull();
+    const move = (i, p, by) => { need[i] += by; p.addScaledVector(side, by); };
+    for (let i = 0; i < 4; i++) { move(0, goal, this.beside.push(goal, side)); move(1, knee, this.beside.push(knee, side)); const both = this.beside.push(mid.copy(goal).lerp(knee, 0.5), side); move(0, goal, both); move(1, knee, both); pull(); }
+    need.forEach((to, i) => { aside[i] += (to - aside[i]) * (aside.fresh ? 1 : 1 - Math.exp(-dt * (to > aside[i] ? 18 : 0.8))); }); aside.fresh = false;
+    goal.copy(g).addScaledVector(side, aside[0]); knee.copy(n).addScaledVector(side, aside[1]); pull();
   }
 }
