@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 export function useList<T>(load: () => Promise<T[]>) {
   const [items, setItems] = useState<T[] | null>(null);
   const [isFailed, setIsFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let ignore = false;
@@ -18,7 +19,12 @@ export function useList<T>(load: () => Promise<T[]>) {
     return () => {
       ignore = true;
     };
-  }, [load]);
+  }, [load, attempt]);
 
-  return { items, isFailed, setItems };
+  function retry() {
+    setIsFailed(false);
+    setAttempt((count) => count + 1);
+  }
+
+  return { items, isFailed, setItems, retry };
 }
