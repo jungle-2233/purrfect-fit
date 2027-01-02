@@ -35,7 +35,7 @@ Application · 제품 조합부
 
 **합의한 경계:** `Application`이 `Runtime`과 기능을 각각 가져온다. 기능을 추가해도 `Runtime`은 그대로다. 기능 내부의 판단만 바꾸면 `Application`도 그대로다. 직접 행동은 모델 실행 밖에서 담당 업무를 호출한다.
 
-**구현 기준:** `2dca9b92`에서 분리했다. `prepare`·`decide`는 제품별로 한 쌍만 연결한다. [배치 근거와 다른 안](research.md#기능을-어디에-둘-것인가) · [구현 검증 결과](quickstart.md#구현-검증-결과)
+**구현과 제안의 구분:** `2dca9b92`는 분리 전 비교 기준이다. `4f69d483`에서 공통 실행과 기능을 분리하고 `e3e109f1`에서 상세 조회의 허용 여부를 확인하는 시점을 고쳤다. 현재 공개 API는 쇼핑과 변화 상담을 함께 제공한다. 아래 공통 지침 초안과 예약 등 확장 예시는 운영에 등록하지 않았다. [배치 근거와 다른 안](research.md#기능을-어디에-둘-것인가) · [구현 검증 결과](quickstart.md#구현-검증-결과)
 
 ### 보호자가 질문한 뒤 다시 열기까지
 
@@ -106,7 +106,7 @@ app/
 
 ### 1. 누가 무엇을 가져오는가
 
-화살표는 **코드의 의존 방향**이다. 제품 조합부는 실행부와 개별 기능을 각각 가져온다. 실행부에서 특정 업무로 향하는 의존은 없다.
+화살표는 **주요 책임 사이의 의존 방향**이다. 제품 조합부는 실행부와 개별 기능을 각각 가져온다. 실행부에서 특정 업무로 향하는 의존은 없다. 제품 조합부에는 `pet_agent/`의 구성 코드뿐 아니라 `recommendations/agent.py`의 쇼핑 요청 준비와 결과 조합도 포함된다.
 
 ```mermaid
 flowchart TD
@@ -125,8 +125,9 @@ flowchart TD
     Policy --> Domain["기존 업무 서비스"]
 ```
 
-- **제품 구성 시:** `Application`이 각 기능이 제공한 `Capability`, 필수 검증, 제품 공통 안전 규칙과 명시적 입출력 타입을 묶어 단일 `Agent`를 만든다. 요청별 허용 범위에 맞춰 지침과 도구를 선택한다. 필수 검증은 지연 로딩에 맡기지 않는다. 공유 인스턴스에 사용자별 상태를 두지 않는다.
-- **요청 시:** 제품이 요청과 허용 범위를 묶어 준비 함수와 결과 조합 함수를 넘긴다. `Runtime`은 그 함수를 호출할 수 있지만 구체적인 제품 모듈을 가져오지 않는다. 기능끼리도 상대의 내부 모듈을 가져오지 않는다.
+- **제품 구성 시:** `Application`이 기능별 `Capability`, 필수 검증, 안전 규칙과 입출력 타입을 묶어 제품 구성마다 `Agent` 하나를 만든다. `build_shopping_agent()`와 `build_change_agent()`가 각각 사용할 기능을 정한다.
+- **요청 시:** 제품은 `prepare`와 `decide`를 한 쌍으로 넘긴다. `Runtime`은 이 함수들을 호출하며 구체적인 제품 모듈을 가져오지 않는다. 요청별 상태는 `prepare()`가 만든 `PreparedTurn.deps`와 `PreparedTurn.state`에 둔다.
+- **남아 있는 의존:** `pet_agent/application.py`의 변화 상담은 쇼핑을 불러오지 않는다. 반대로 쇼핑 도구는 `ChangeTurn` 없이 쓸 수 있어도 `recommendations/turn_state.py`는 `pet_changes/agent/application.py`에서 `CHEST_QUESTION`과 `AllergyCorrection`을 가져온다. 변화 상담을 제거하려면 이 의존과 `recommendations/agent.py`의 변화 복원·기록도 확인해야 한다.
 - **공유 업무:** 같은 판단이 필요하면 직접 행동과 모델 도구 모두 담당 기능의 일반 함수를 쓴다. 도메인 서비스는 모델의 존재를 몰라도 된다.
 
 ### 기능 등록 예시
@@ -154,15 +155,15 @@ build_shopping_agent() → Agent[ShoppingConversation, ShoppingAnswer]
 ```
 
 - **등록 단위:** 지침만 제공하는 기능은 `Capability(instructions=...)` 하나로 충분하다. 쇼핑처럼 여러 개를 반환해도 된다. 복원·직접 행동만 쓰는 업무는 모델에 등록할 필요가 없다. 제품은 쇼핑 내부의 구매 정책이나 품목별 재시도까지 각각 등록하지 않는다.
-- **동적 선택:** 등록된 범위에서 요청마다 공개할 지침과 도구를 선택한다. 제품의 명시적 출력에 남은 비활성 기능의 값은 상시 검증이 거절한다. 등록을 늦출 수 있는 도구와 필수 검증을 같은 조건으로 숨기지 않는다.
-- **한 곳에서만 등록:** 변화 기능을 제품에서 직접 연결하는 구성에서는 쇼핑 목록에서 같은 변화 지침·도구를 뺀다. 기존 `build_shopper()`와 서비스·평가에서 같은 쇼핑 등록 함수를 재사용한다. 복합 제품에 별도 `shopper`를 중첩하지 않는다. `registry.py`를 불러오는 것만으로 선택하지 않은 업무까지 초기화되면 제거가 불가능하다. 해당 업무를 쓰는 구성에서만 가져온다.
+- **요청별 차이:** 현재 두 구성의 도구 목록은 구성 시 정한다. `CurrentRunOnly`는 변화 상담에서 모델에 전달할 대화 이력을 이번 실행으로 제한한다. 향후 요청마다 도구를 다르게 공개하더라도 필수 출력 검증은 유지해야 한다.
+- **한 곳에서만 등록:** `shopping_capabilities()`는 쇼핑 전용 지침과 도구를 제공한다. `build_shopping_agent()`가 변화 기능과 두 업무를 함께 쓸 때의 지침을 추가한다. 서비스와 평가 모두 `build_shopper()`를 거친다.
 
 **변화 기능을 따라가면** 다음 네 곳의 책임이 보인다. `ChangeTools`는 [제품별 입력](data-model.md#제품별-입력과-출력)에서 `ChangeTurn`만 꺼내 검증한다.
 
-| 위치 | 현재 `464506ea` | 분리 후 책임 |
+| 위치 | 분리 전 조사 시점 `464506ea` | 현재 구현 |
 |---|---|---|
 | 모델에 공개 | `pet_changes(tools)` → `CHANGE_ACTIONS`, `record_pet_changes`, `profile`, `previous_changes` | 변화의 `capability.py`가 자체 지침·도구·공개 상태를 묶는다. 실측 후 검색을 재개하는 지침은 쇼핑이 제공하고 두 기능을 함께 쓰는 제품에서만 연결한다. |
-| 도구 실행 | `ShoppingTools.record_pet_changes()` → `self.apply_changes` → `apply_reported_changes()` → `ReportedChange.verified()` | 변화의 `tools.py`는 요청별 변화 처리 함수를 부른다. 변화 업무는 정정·검증 대기·현재 값 갱신을 맡아 검증 결과와 변경 사실을 반환한다. |
+| 도구 실행 | `ShoppingTools.record_pet_changes()` → `self.apply_changes` → `apply_reported_changes()` → `ReportedChange.verified()` | `ChangeTools.record_pet_changes()`가 `self.state(ctx.deps)`로 `ChangeTurn`을 얻어 `apply_reported_changes()`에 넘긴다. `ReportedChange.verified()`가 실측과 정정 대상을 대조한다. |
 | 변경 전파 | `apply_reported_changes()`가 쇼핑 후보를 비우고 `ShoppingTools.record_pet_changes()`가 조건부로 `turn.publish_table(turn)`을 호출한다. | 제품은 변경 사실을 연결된 소비자에 전달한다. 쇼핑이 후보 무효화와 미리보기 갱신을 결정한다. 변화만 제공할 때는 표나 쇼핑 타입이 필요 없다. |
 | 응답과 복원 | `previous_measurement()`와 `turn_metadata()`로 질문 대상을 이어 간다. | 변화가 질문 대상과 답의 유효성을 판단하고 제품이 채택한 질문만 남긴다. [단독·조합 반례](#테스트-구조)로 확인한다. |
 
@@ -172,7 +173,7 @@ build_shopping_agent() → Agent[ShoppingConversation, ShoppingAnswer]
 |---|---|---|
 | 대화 전체 | `Runtime` | 열기 → 입력 준비 → 모델 실행과 검증 → 조합 → 저장을 지킨다. |
 | 기능 사이 | 제품 구성과 기능이 공개한 선행 조건 | `after_model_request`에서 제품이 변화 요청을 먼저 처리하도록 연결한다. 변화 기능이 인자 검사 전에 대기를 시작하고 검증 완료 시 해제한다. |
-| 기능 내부 | 해당 기능의 업무 함수 | 쇼핑이 대기 여부를 읽고 검색 허용을 판단한다. 허용된 경우 조회 → 판정 → 후보 갱신을 명시적으로 호출한다. |
+| 기능 내부 | 해당 기능의 업무 함수 | `ShoppingTools.search_products()`와 `ShoppingTools.product_detail()`이 실행 시 `turn.can_search`를 확인한다. 검증 대기 중에는 조회 없이 안내를 반환한다. |
 
 **Hook의 순서와 도구의 순서는 따로 확인한다.** `ChangesFirst.after_model_request()`는 혼합 요청 검사, `validate_search_batch()`가 연결된 경우 다품목 검사, `ChangeTurn.begin_validation()`의 중복·검증 대기 판단을 차례로 호출한다. 그 뒤 변화 도구를 앞으로 옮긴다. 변화만 쓰는 구성에서도 변화의 검사는 한 번 실행한다.
 
@@ -211,7 +212,7 @@ build_shopping_agent() → Agent[ShoppingConversation, ShoppingAnswer]
 
 #### 기능별 지침을 작성하는 기준
 
-`build_shopper()`는 현재 `SHOPPING_POLICY + TURN_ACTIONS`와 `shopping_capabilities()`를 함께 사용한다. 위 초안을 기존 지침 앞에 덧붙이면 쇼핑 전용 역할과 범위 제한이 남는다. 먼저 기존 판단을 아래 기준으로 나누고, 같은 판단을 두 곳에 적어 등록 순서로 충돌을 해결하지 않는다.
+`build_shopper()`가 호출하는 `build_shopping_agent()`에서 `SHOPPING_POLICY + TURN_ACTIONS`와 `shopping_capabilities()`를 함께 사용한다. 위 초안을 기존 지침 앞에 덧붙이면 쇼핑 전용 역할과 범위 제한이 남는다. 먼저 기존 판단을 아래 기준으로 나누고, 같은 판단을 두 곳에 적어 등록 순서로 충돌을 해결하지 않는다.
 
 | 작성할 내용 | 둘 곳과 확인할 조건 |
 |---|---|
@@ -221,7 +222,7 @@ build_shopping_agent() → Agent[ShoppingConversation, ShoppingAnswer]
 | 결과가 다음 판단을 어떻게 바꾸는가 | 기능이 성공·정상 0건·실패·미확정의 의미를 설명한다. 예: `applied`이고 `is_saved=false`면 이번 대화에 반영됐고 프로필에는 저장되지 않았다. 추가 탐색이나 다른 업무를 재개할 조건은 그 결과를 쓰는 기능이 제공한다. |
 | 언제 멈추거나 정정하는가 | 모델이 잘못 만든 인자는 검증 피드백으로 고친다. 사용자 정보 부족으로 돌리지 않는다. 조회 실패를 0건으로 처리하지 않는다. 한도에 이르면 미확인 사실을 채워 넣지 않는다. 필수 검증을 통과할 수 없으면 [실패와 취소](contracts/turn.md#실패와-취소)를 따른다. |
 
-**한 번의 실행 안에서 판단은 반복될 수 있다.** `464506ea`의 쇼핑은 조회가 필요 없으면 첫 응답에서 `final_result`를 단독으로 호출해 끝낼 수 있다. 변화와 검색을 함께 요청할 때는 서버가 검증 순서를 보장하고, 모델은 결과를 받은 뒤 답한다. 도구와 최종 답변을 섞으면 `ShoppingToolOrder.after_model_request()`가 `ModelRetry`로 정정을 요구한다. 이때의 정정 문구와 `WrapUpAtLimits`의 마무리 지시도 점검한다. 최초 입력만 점검하면 재시도에서 달라지는 행동을 놓친다. `final_result`나 쇼핑의 호출 한도를 다른 제품에 강제하지 않는다.
+**한 번의 실행 안에서 판단은 반복될 수 있다.** 쇼핑은 조회가 필요 없으면 첫 응답에서 `final_result`를 단독으로 호출해 끝낼 수 있다. 변화와 검색을 함께 요청할 때는 서버가 검증 순서를 보장하고, 모델은 결과를 받은 뒤 답한다. 도구와 최종 답변을 섞으면 `ChangesFirst.after_model_request()`가 `ModelRetry`로 정정을 요구한다. 이때의 정정 문구와 `WrapUpAtLimits`의 마무리 지시도 점검한다. 최초 입력만 점검하면 재시도에서 달라지는 행동을 놓친다. `final_result`나 쇼핑의 호출 한도를 다른 제품에 강제하지 않는다.
 
 기능을 뺐을 때는 공통 지침에 남은 지원 약속과 거절 문구도 확인한다. 기능별 판단이 충돌하면 함께 사용하는 제품에서 적용 범위를 정하고, 안전·권한과 충돌하는 제안은 서버가 거절한다. 동시 질문 수나 부분 실패 노출은 이 초안으로 정하지 않는다. [프롬프팅 검증 사례](quickstart.md#모델에-전달된-지침과-행동-대조)
 
@@ -236,17 +237,17 @@ sequenceDiagram
     participant S as 대화 저장소
     participant M as 단일 Agent
     participant F as 담당 기능
-    A->>R: run_agent_turn(접근 조건, Agent, prepare, decide)
-    R->>S: 접근 검사 후 대화 열기
+    A->>R: run_agent_turn(open_chat, agent, prepare, decide, limits=limits)
+    R->>S: open_chat()으로 접근 검사와 대화 열기
     S-->>R: 이력, 상태, 읽은 버전
-    R->>A: prepare(chat, 실행 한도)
+    R->>A: prepare(chat)
     A->>F: 허용된 상태 복원 및 입력 연결
     F-->>A: 현재 근거, 요청별 상태와 읽기 함수
-    A-->>R: prompt, deps, 결과 조합용 상태
-    R->>M: run_agent_guarded(Agent, prompt, deps, conversation)
+    A-->>R: PreparedTurn(prompt, deps, state, model)
+    R->>M: run_agent_guarded()에 입력과 대화, 모델, 한도 전달
     loop 모델 응답마다
         opt 도구 요청이 있음
-            M->>F: 인자와 선행 조건 검사 후 업무 호출
+            M->>F: 인자 검사 후 도구 실행 시 선행 조건 확인
             F-->>M: 근거 또는 거절 사유
         end
         opt 최종 출력 제안이 있음
@@ -257,19 +258,23 @@ sequenceDiagram
         end
     end
     M-->>R: 검증한 출력과 실행 이력 또는 실행 오류
-    R->>A: decide(chat, 준비 결과, 실행 결과 또는 오류)
+    R->>A: decide(chat, prepared, outcome)
     A->>F: 현재 근거로 결과 재확인 또는 복구 판단
     F-->>A: 채택 가능한 결과와 상태 변경
-    A-->>R: 저장할 내용과 응답 초안 또는 중단
+    A-->>R: TurnDecision 또는 예외
     alt 저장할 답변이 있음
         R->>S: 읽은 버전으로 본문과 상태 함께 저장
         alt 저장 성공
             S-->>R: 새 revision
-            opt 별도 업무 기록이 필요함
-                R->>F: 제품이 연결한 후속 기록 실행
-                F-->>R: 성공 또는 기록 실패
+            opt after_save가 있음
+                R->>F: decision.after_save()
+                F-->>R: 완료 또는 예외
             end
-            R-->>A: 성공 시 초안과 새 버전, 실패 시 저장된 범위
+            alt 후속 기록 실패
+                R-->>A: 예외 전파, 저장된 대화는 유지
+            else 후속 기록 완료 또는 생략
+                R-->>A: decision.draft, revision
+            end
         else 버전 충돌
             S-->>R: ConversationConflict
             R-->>A: 후속 기록 없이 충돌 반환
@@ -279,7 +284,7 @@ sequenceDiagram
     end
 ```
 
-접근 거절·준비 실패는 모델 호출 전에 끝난다. 모델은 조회 없이 바로 답할 수도 있다. `ModelRetry`는 모델 실행 안에서 처리한다. `decide`는 모델 실행이 끝난 뒤에 호출하며 새로운 모델 재시도를 시작하지 않는다. 성공한 경우에만 `Application`이 새 버전을 담당 기능에 전달해 응답을 완성한다.
+접근 거절·준비 실패는 모델 호출 전에 끝난다. `ModelRetry`는 모델 실행 안에서 처리한다. `decide()`는 모델 실행이 끝난 뒤에 호출하며 새 모델 재시도를 시작하지 않는다. `store_turn()`과 `after_save()`는 별도 트랜잭션이다. 둘 사이의 취소는 `_commit_turn()`이 막지만 후속 기록 실패로 저장된 대화가 되돌아가지는 않는다.
 
 ### 3. 호출부에서 보이는 계약
 
@@ -290,20 +295,18 @@ Application: 자연어 요청 처리
   open_chat = 인증된 주체와 요청 대상·대화 식별 정보를 묶은 열기 함수
   draft, revision = await run_agent_turn(
       open_chat, agent, prepare=이 요청의 입력 구성, decide=이 제품의 결과 조합, limits=실행 한도)
-  return 저장된 본문을 유지하면서 draft에 revision 반영
+  return draft  # 쇼핑의 미승인 교체안에만 반환된 revision을 offer_revision으로 반영
 
 Runtime: run_agent_turn(open_chat, agent: Agent[D, O], prepare, decide, *, limits)
   chat = await open_chat()
   prepared = await prepare(chat)
   try:
-      run = await run_agent_guarded(agent, prepared.prompt, deps=prepared.deps,
-                                    conversation=chat.conversation, ...)
+      outcome = await run_agent_guarded(agent, prepared.prompt, deps=prepared.deps,
+                                        conversation=chat.conversation, ...)
   except AiCallError as error:
-      decision = await decide(chat, prepared, error)
-  else:
-      decision = await decide(chat, prepared, run)
-  if 중단 결정: 실패 전파
-  revision = await 대화 저장 및 성공 시에만 후속 기록(chat, decision)
+      outcome = error
+  decision = await decide(chat, prepared, outcome)  # 복구할 수 없으면 예외 전파
+  revision = await _commit_turn(chat, decision)
   return decision.draft, revision
 ```
 
@@ -327,7 +330,7 @@ Runtime: run_agent_turn(open_chat, agent: Agent[D, O], prepare, decide, *, limit
 
 이용 안내만 추가하면 첫 번째 지침으로 끝난다. 기존 조회에 근거를 더할 때는 업무 함수 안에서 연결한다. 모델이 독립적으로 요청해야 할 때만 도구를 추가한다.
 
-**예: “오늘 재니 7kg이야. 옷도 찾아줘.”** 아래는 현행 함수에서 목표 책임으로 넘어가는 지점이다.
+**예: “오늘 재니 7kg이야. 옷도 찾아줘.”** 모델이 변화 기록과 상품 검색을 함께 요청한 경우의 실행 경로다.
 
 1. `ChangesFirst.after_model_request()`가 변화와 검색 사이의 실행 순서, `final_result`와 도구 요청의 혼합을 검사한다. `record_pet_changes` 중복·검증 대기는 변화 기능, `search_products`의 다품목 규칙은 쇼핑이 판단한다.
 2. `apply_reported_changes()`가 검증을 마치면 `ChangeTools.record_pet_changes()`가 `on_verified`로 연결한 `share_verified_profile()`에 결과를 전달한다. 쇼핑의 `refresh_after_change()`가 현재 프로필과 후보·미리보기를 갱신한다. 실측을 다시 물어야 하면 `on_question`으로 기존 미리보기만 다시 보낸다. 검증 대기 중에는 검색과 상세 조회, 이전 후보 확정을 막는다.
@@ -352,7 +355,7 @@ Runtime: run_agent_turn(open_chat, agent: Agent[D, O], prepare, decide, *, limit
 
 | 연결 지점 | 변화 상담만 제공 | 쇼핑을 추가할 때의 차이 |
 |---|---|---|
-| 제품 구성 | 변화 지침·도구, 제품 안전 안내와 출력 검증을 등록한다. | 쇼핑 지침·도구와 결과 타입·검증을 연결한다. 두 업무가 함께 있을 때만 실측 후 검색 재개 지침과 도구 순서를 추가한다. |
+| 제품 구성 | `build_change_agent()`는 변화 지침·도구, `ChangesFirst`, `CurrentRunOnly`, 안전 안내와 출력 검증을 등록한다. | `build_shopping_agent()`는 `CurrentRunOnly`를 쓰지 않는다. `ChangesFirst`에 `validate_search_batch()`를 연결하고 쇼핑 지침·도구, 실측·알레르기 확인 후 검색 재개 지침과 출력 검증을 등록한다. |
 | `prepare` | 직전 질문, 대화에 유효한 프로필과 변화 이력을 복원한다. | 쇼핑이 표와 선택을 복원한다. 제품이 변화 기능의 현재 값 읽기와 쇼핑의 근거 갱신을 연결한다. |
 | 모델 실행 중 | 변화 도구가 직전 질문과 항목을 대조하고 유효한 값과 변경 사실을 돌려준다. | 제품이 연결한 함수가 변경 사실을 쇼핑에 전달한다. 쇼핑은 자기 후보를 지우고 다음 조회 직전에 최신 값을 읽는다. |
 | `decide` | 안전 안내와 실제로 물을 항목을 정한다. 변화 기록이 필요하면 후속 기록 함수를 반환한다. | 쇼핑이 검사한 결과와 질문도 조합한다. 모델이 쇼핑 결과를 생략해도 선택과 승인 유효성은 확인한다. |
@@ -360,7 +363,7 @@ Runtime: run_agent_turn(open_chat, agent: Agent[D, O], prepare, decide, *, limit
 
 쇼핑 대화를 제거하면 오른쪽 열의 연결과 직접 행동 진입을 함께 끊는다. 기존 대화 기록을 읽기 위해 쇼핑 대화 모듈을 불러오지 않는다. [요청별 객체와 함수 연결 예시](data-model.md#한-요청에서-값이-바뀌는-경로)에서 두 기능이 상대의 상태를 직접 쓰지 않는 방법을 확인할 수 있다.
 
-**제거 단위는 사용자가 이용하는 업무와 그 의존 관계로 정한다.** 쇼핑 대화를 빼도 홈·목록과 `pet_changes/recheck.py`가 쓰는 `recommendations/ports.py` 및 상품 판정은 남을 수 있다. 상품 재판정까지 뺀 제품은 변화 기록만 사용하려고 `recheck()`와 상품 판정을 불러올 필요가 없어야 한다. 현재 `main.py`의 `chat_pool()`과 `pet_changes/router.py`의 `load_chat()`도 독립적인 대화 저장 경로를 사용해야 한다.
+**제거 단위는 사용자가 이용하는 업무와 그 의존 관계로 정한다.** 쇼핑 대화를 빼도 홈·목록과 `pet_changes/recheck.py`가 쓰는 `recommendations/ports.py` 및 상품 판정은 남을 수 있다. `main.py`의 `chat_pool`과 `pet_changes/router.py`의 `load_chat`은 모두 `pet_agent/runtime/conversation.py`에서 직접 가져온다. 변화 상담 단독 구성의 검증 범위는 `run_change_turn()`이며, 전체 HTTP 앱에서 쇼핑 패키지를 삭제한 상태까지 검증한 것은 아니다.
 
 ### 새 기능을 붙이는 예시
 
@@ -410,9 +413,9 @@ app/reservations/agent/             읽기 전용 상담을 추가할 경우의 
 | 정욱 · 예약 (#660) | 업체 탐색·견적·일정 재확인, 동의와 제안 만료 | 읽기와 신청의 경계를 먼저 정한다. 공식 프로필과 대화 중 변화가 다를 때의 처리, 독립 예산과 후보, 복합 질문·부분 실패·신청 범위는 별도 결정이다. |
 | 실행·주문 (#700·#704) | 실행 지속과 결과 조회는 실행 수명, 주문 생성은 기존 주문 업무 | 화면 밖 실행의 의미, 작업 식별·접근·실패 조회, 승인할 조건과 중복 요청 처리, 테스트 결제 범위를 정한 뒤에만 연결한다. |
 
-**충돌을 막으려면:** `agent.py`·`io/model_input/`의 등록, `schemas.py`의 기존 외부 계약, `io/chat_store.py`의 전체 저장과 `policies/shopping_table/`의 행 변경은 서로 영향을 준다. 기능별 담당자는 자기 입력·검증 결과·보존할 상태를 먼저 명시하고 제품 담당자가 연결한다. 표를 쓰지 않는 기능은 새 표 행을 요구하지 않는다. `workspaceStorage.ts`의 대화 구분만 바꿔서는 서버의 재접근 권한을 보장할 수 없다.
+**충돌을 막으려면:** `pet_agent/registry.py`의 제품 구성, `recommendations/io/model_input/`의 쇼핑 등록, `recommendations/schemas.py`의 외부 계약, `recommendations/io/chat_store.py`의 쇼핑 상태 조합과 `policies/shopping_table/`의 행 변경은 서로 영향을 준다. 대화 자체의 저장과 충돌 검사는 `pet_agent/runtime/conversation.py`가 맡는다. 기능별 담당자는 자기 입력·검증 결과·보존할 상태를 먼저 명시하고 제품 담당자가 연결한다. 표를 쓰지 않는 기능은 새 표 행을 요구하지 않는다. `workspaceStorage.ts`의 대화 구분만 바꿔서는 서버의 재접근 권한을 보장할 수 없다.
 
-**보존할 기존 분리:** #664·#675의 `suitability/` 정책과 #707에서 논의한 `candidate_retrieval.py`를 활용한다. `464506ea`에서는 이미 `evaluate_shopping_turn()`이 `find_candidates()`를 호출한다. 오프라인 점검은 운영 시점의 `validate_selection()`을 대신하지 않는다. #679도 이 버전에 구매 정책이 있으므로 초기 논의의 신규 작업으로 다시 잡지 않는다. [코드 기준의 차이](research.md#대화에서-확인한-범위와-근거)
+**보존할 기존 분리:** `evaluate_shopping_turn()`은 `candidate_retrieval.py`의 `find_candidates()`로 후보를 찾고 `suitability/`의 정책으로 판정한다. 관련 주문을 확인할 때는 `purchase_guidance()`로 구매 이력 근거를 만든다. 오프라인 점검과 별개로 운영 시점에 `validate_selection()`으로 선택을 검증한다. [분리 전 조사와 구현 기준의 차이](research.md#대화에서-확인한-범위와-근거)
 
 ## Technical Context
 
@@ -427,7 +430,7 @@ app/reservations/agent/             읽기 전용 상담을 추가할 경우의 
 | 원칙 | 설계에 반영한 위치 | 판정 |
 |---|---|---|
 | 의도 해석과 사실 검증 분리 | 2·4절의 모델 실행과 업무 판단 | 충족 |
-| 특정 발화 예외 금지, 기존 동작 보존 | 4·5절 및 외부 경로 계약 | 고정 행동 15개 사례 일치 |
+| 특정 발화 예외 금지, 기존 동작 보존 | 4·5절 및 외부 경로 계약 | 분리 직후 고정 행동 15건 일치. 재생에 없던 `product_detail` 재요청은 별도 회귀 테스트로 확인 |
 | 일반 추천 5초 목표, 안전 검사 유지 | 기존 호출 한도와 상시 검증, [측정 결과](quickstart.md#구현-검증-결과) | 일반 추천 2건 충족, 복합 요청 별도 |
 | 같은 규칙의 중복 검사 지양 | 기존 반례와 새로 필요한 구성 대조 분리 | 실행·복원·조합 경계만 추가 |
 
@@ -454,7 +457,8 @@ tests/
 | 변경 출발점 | 기능 안에서 따라갈 곳 | 기존 반례와 추가로 확인할 경계 |
 |---|---|---|
 | `pet_changes()`의 변화 도구 | `apply_reported_changes()` → `ReportedChange.verified()`로 직전 질문과 답의 대상 확인 | `test_stock_alternatives.py`의 `test_measurement_target_round_trip()`과 `test_agent_changes.py`의 `test_only_the_delivered_question_qualifies_a_short_answer()`를 대조한다. |
-| `purchase_history` 지침과 `product_search()` 조회 도구 | `purchases/instructions.py`의 `PURCHASE_GUIDANCE`가 지침이다. 일반 조회에서 `evaluate_shopping_turn()`이 `purchase_guidance()`를, `apply_search_result()`가 `hold_recommendation()`을 호출한다. | `464506ea`의 `test_chat_purchases.py`에서 `test_reuse_holds_only_chat_picks_and_repeat_survives_restore()`로 재사용 질문 중에도 비교 후보가 남는지 본다. |
+| 변화 검증과 상세 재요청 | `ShoppingTools.product_detail()`이 실행 시점에 `turn.can_search`를 검사한다. | `test_agent_changes.py`의 `test_repeated_product_detail_does_not_exhaust_retries_during_change_validation()`에서 정정과 재요청을 함께 또는 따로 보내도 대화와 실측값이 남는지 확인한다. |
+| `purchase_history` 지침과 `product_search()` 조회 도구 | `purchases/instructions.py`의 `PURCHASE_GUIDANCE`가 지침이다. 일반 조회에서 `evaluate_shopping_turn()`이 `purchase_guidance()`를, `apply_search_result()`가 `hold_recommendation()`을 호출한다. | `test_chat_purchases.py`에서 `test_reuse_holds_only_chat_picks_and_repeat_survives_restore()`로 재사용 질문 중에도 비교 후보가 남는지 본다. |
 | 제품의 기능 선택 | `build_shopper()` → `build_shopping_agent()` → `shopping_capabilities()` → 실제 요청의 `instruction_parts` | `test_situation_eval.py`의 `test_shopper_keeps_judgment_instructions_when_presentation_is_disabled()`와 대조한다. 제거한 기능의 도구 호출 지시가 남거나 재연결 시 지침이 중복되면 실패다. |
 | 공통 저장과 취소 | `store_turn()` → `save_chat()` 및 저장 시작 후 취소 보호 | `test_recommendations.py`의 `test_harness_keeps_messages_and_search_state_consistent_on_failed_or_stale_save()`와 `test_stream_sends_progress_before_answer_and_cancels_on_close()`를 확인한다. |
 
