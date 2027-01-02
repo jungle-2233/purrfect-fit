@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { MouseEvent, ReactNode } from "react";
 
 export const mainButton = "inline-flex min-h-[52px] items-center justify-center rounded-full bg-brand px-6 text-[15px] font-bold text-white transition hover:bg-brand-hover disabled:opacity-60";
@@ -36,6 +37,11 @@ export function Facts({ rows }: { rows: [label: string, value: string][] }) {
       ))}
     </dl>
   );
+}
+
+/** 저장한 산책 성향을 고치러 가는 링크 */
+export function TemperLink() {
+  return <Link href="/walk?view=temper" className="inline-flex min-h-11 items-center self-start text-[14px] font-semibold text-brand underline underline-offset-4">산책 성향 고치기</Link>;
 }
 
 /** 굵은 한 줄과 설명 */

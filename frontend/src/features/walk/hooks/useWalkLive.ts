@@ -9,7 +9,7 @@ export type Line = { id: number; memberId: string; text: string };
 const KEEP = 50; // 남겨 두는 채팅 줄 수. 서버에는 저장하지 않는다
 const without = (ids: ReadonlySet<string>, gone: string) => new Set([...ids].filter((id) => id !== gone));
 
-/** 들판에 지금 들어와 있는 참가자와 채팅. refresh는 모임을 다시 받는다. 다른 참가자가 들어왔거나, 모임이 끝났거나, 로그인이 풀렸을 때 부른다. worn은 내 강아지가 입은 옷이고, 갈아입었을 때만 새 객체를 넘긴다. */
+/** 들판에 지금 들어와 있는 참가자와 채팅. refresh는 모임을 다시 받는다. 다른 참가자가 들어오거나 나갔거나, 모임이 끝났거나, 로그인이 풀렸을 때 부른다. worn은 내 강아지가 입은 옷이고, 갈아입었을 때만 새 객체를 넘긴다. */
 export function useWalkLive(walkId: string, refresh: () => Promise<void>, worn: Worn | null) {
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const [me, setMe] = useState<string | null>(null);
@@ -46,6 +46,7 @@ export function useWalkLive(walkId: string, refresh: () => Promise<void>, worn: 
         } else if (message.type === "left") {
           setOnline((before) => without(before, message.memberId));
           meeting.lead(message.memberId, null);
+          tryRefresh(); // 참가를 취소한 친구일 수 있다
         } else if (message.type === "move") {
           const { memberId, x, z, yaw, fast, auto } = message;
           meeting.lead(memberId, { x, z, yaw, fast, auto });
