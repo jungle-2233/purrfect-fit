@@ -22,7 +22,8 @@ const fakes = {
     export const sendNotice = (walkId, noticeId) => send("notice", noticeId);
     export const fetchWalks = () => new Promise((resolve) => globalThis.reads.push((name) => resolve({ temper: null, walks: [name] })));
     export const joinWalk = async () => { throw new Error("자리가 다 찼어요."); };
-    export const [ leaveWalk, saveTemper] = Array(2).fill(() => {});
+    export const reportMember = async () => ({ temper: null, walks: ["신고한 뒤"] });
+    export const [blockMember, leaveWalk, saveTemper] = Array(3).fill(() => {});
     export const isRefused = (cause) => cause.message === "자리가 다 찼어요.";
     export const failureText = (cause, text) => text;`,
 };
@@ -109,4 +110,12 @@ test("친구가 들어와 다시 읽은 목록도 늦게 오면 새 목록을 �
   older("옛 목록");
   await cameIn;
   assert.deepEqual(globalThis.shown.walks, ["새 공지"]);
+});
+
+test("신고하는 동안 읽던 옛 목록은 신고한 뒤의 목록을 덮지 않는다", async () => {
+  const walks = useWalks("pet", "view=field");
+  await walks.report("walk", "member", { reason: "danger", detail: null });
+  globalThis.reads[0]("신고하기 전");
+  await new Promise(setImmediate);
+  assert.deepEqual(globalThis.shown.walks, ["신고한 뒤"]);
 });

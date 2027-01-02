@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { NOTICE_OPENED } from "@/components/notifications/inbox";
-import { cancelWalk, failureText, fetchWalks, isRefused, joinWalk, leaveWalk, openWalk, saveTemper, sendNotice } from "../api";
+import { blockMember, cancelWalk, failureText, fetchWalks, isRefused, joinWalk, leaveWalk, openWalk, reportMember, saveTemper, sendNotice } from "../api";
 import type { Temper, WalkPlan, WalkState } from "../types";
 
 /**
@@ -87,6 +87,13 @@ export function useWalks(petId: string, place: string) {
     });
   }
 
+  /** 못 보내면 오류를 낸다. 안내는 신고 창이 한다. */
+  async function report(walkId: string, memberId: string, draft: Parameters<typeof reportMember>[2]) {
+    const next = await reportMember(walkId, memberId, draft);
+    reading.current++;
+    setState(next);
+  }
+
   return {
     state,
     isBusy,
@@ -99,6 +106,8 @@ export function useWalks(petId: string, place: string) {
     leave: (walkId: string, onDone: () => void) => run(() => leaveWalk(walkId), "취소하지 못했어요. 한 번 더 눌러 주세요.", onDone),
     open,
     notify,
+    block: (walkId: string, memberId: string, onDone: () => void) => run(() => blockMember(walkId, memberId), "차단하지 못했어요. 한 번 더 눌러 주세요.", onDone),
+    report,
     cancel: (walkId: string, onDone: () => void) => run(() => cancelWalk(walkId), "모임을 취소하지 못했어요. 한 번 더 눌러 주세요.", onDone),
   };
 }
