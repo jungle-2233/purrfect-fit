@@ -154,11 +154,11 @@ def test_threshold_counts_distinct_matched_places(changed, total, blocked):
         licenses=rows + rows[:1],
         deltaCounts={},
     )
-    assert bool(policy.stop_reason(report)) is blocked
+    assert bool(policy.stop_reason(report, daily=True)) is blocked
     for row in rows:
         row["delta"] = "unchanged"
-    assert policy.stop_reason(report) is None
-    assert bool(policy.stop_reason(report, daily=False)) is blocked
+    assert policy.stop_reason(report, daily=True) is None
+    assert bool(policy.stop_reason(report)) is blocked
     report["licenses"].append(dict(delta="missing", matchStatus=None))
     assert policy.stop_reason(report) == "인허가 누락"
 
@@ -259,7 +259,9 @@ def test_initial_refresh_requires_exact_approval_once(db, tmp_path, monkeypatch,
     with pytest.raises(ValueError, match="대량 변경"):
         auto_refresh.run(db, tmp_path, initial=True)
     scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
-    assert not auto_refresh.run(db, tmp_path)["fields"]
+    held = auto_refresh.run(db, tmp_path)
+    assert not held["fields"]
+    assert set(held["review"]) == {"data-go-kr:0", "data-go-kr:1"}
     preview = auto_refresh.run(db, tmp_path, initial=True)
     assert len(preview["changes"]) == 2
     with pytest.raises(ValueError, match="승인값"):
@@ -273,6 +275,37 @@ def test_initial_refresh_requires_exact_approval_once(db, tmp_path, monkeypatch,
     guard.restore_run(db, UUID(result["auditId"]))
     db.refresh(place)
     assert place.address.endswith("1층")
+
+
+def test_daily_missed_change_stays_in_review(db, tmp_path, monkeypatch, batch):
+    run_id, _ = batch
+    data = json.loads((tmp_path / str(run_id) / "licenses.json").read_bytes())
+    key = "data-go-kr:0"
+    place = db.scalar(select(Place).where(Place.source_key == key))
+    place.address = "서울 강남구 테헤란로 12, 1층"
+    db.commit()
+    row = data["licenses"][0]
+    row.update(address=place.address, payloadHash="address")
+
+    def collect(path, keys):
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data["counts"]
+
+    monkeypatch.setattr(scheduler, "collect", collect)
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    row.update(phone="0298765432", payloadHash="phone")
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    assert auto_refresh.run(db, tmp_path)["fields"] == {key: ["phone"]}
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    held = auto_refresh.run(db, tmp_path, apply=True)
+    assert held["updated"] == 0 and not held["fields"]
+    assert held["review"] == {key: "미반영 차이 확인: phone"}
+    row.update(address="서울 강남구 테헤란로 12, 2층", payloadHash="detail")
+    scheduler.run(db, tmp_path, datetime.now(UTC), daily=False)
+    result = auto_refresh.run(db, tmp_path, apply=True)
+    assert result["fields"] == {key: ["address"]}
+    assert result["review"] == held["review"]
+    assert place.phone is None and place.address == row["address"]
 
 
 def test_daily_refresh(db, tmp_path, monkeypatch, batch):

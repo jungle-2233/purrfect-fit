@@ -140,7 +140,10 @@ def run(
         ):
             review[key] = "연결·상태 또는 기준 수집본 확인"
             continue
+        # 미실행·차단된 날의 차이와 수동 수정은 구분할 수 없다. 재반영 대신 검토로 남긴다.
+        remaining = {field for row in rows for field in row["changes"]}
         if not initial and not any(r["delta"] == "updated" for r in rows):
+            review[key] = "미반영 차이 확인: " + ", ".join(sorted(remaining))
             continue
         decisions = [
             initial_changes(by_key[key], now[match.license_key(r)])
@@ -153,8 +156,11 @@ def run(
         fields, reason = combine(decisions)
         if reason:
             review[key] = reason
-        elif fields:
+            continue
+        if fields:
             plan[key] = fields
+        if not initial and (pending := remaining - fields.keys()):
+            review[key] = "미반영 차이 확인: " + ", ".join(sorted(pending))
     result = {
         "runId": str(log.id),
         "review": review,

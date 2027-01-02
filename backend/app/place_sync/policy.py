@@ -35,7 +35,7 @@ def eligible_places(report: dict) -> dict[str, str]:
 MISSING_DELTAS = {"missing", "not_observed"}
 
 
-def stop_reason(report: dict, *, new_count: int = 0, daily: bool = True) -> str | None:
+def stop_reason(report: dict, *, new_count: int = 0, daily: bool = False) -> str | None:
     # 원본 집계에는 제외된 인허가도 남는다. 검토를 마친 행만 중단 판단에서 뺀다.
     if any(
         row["delta"] in MISSING_DELTAS and row["matchStatus"] != "excluded"
