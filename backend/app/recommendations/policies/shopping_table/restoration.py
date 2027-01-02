@@ -237,8 +237,8 @@ def remember_item_search(
             previous_scope = None
 
     measured = any(
-        change.kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
-        for change in turn.changes
+        kind in ("neck_cm", "chest_cm", "back_cm", "weight_kg")
+        for kind in turn.applied_change_kinds
     )
     result = answer.result
     # 대화 추천은 이 품목의 후보 순서만 바꾼다. 나머지는 검색 순서를 유지한다.

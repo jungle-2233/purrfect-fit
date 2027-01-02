@@ -7,6 +7,7 @@ from pydantic_ai.conversation_store import ConversationConflict
 
 from app.auth.dependencies import ensure_allowed_origin
 from app.core.db import DbSession
+from app.pet_agent.runtime.conversation import load_chat
 from app.pet_changes import recheck as rechecks
 from app.pet_changes import service
 from app.pet_changes.schemas import (
@@ -19,7 +20,6 @@ from app.pet_changes.schemas import (
     SaveResult,
     VoidInput,
 )
-from app.recommendations.io.chat_store import load_chat
 from app.users.service import CurrentUserId
 
 router = APIRouter(

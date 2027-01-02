@@ -19,6 +19,9 @@ from app.codes.models import CommonCode
 from app.codes.seed import sync_codes
 from app.main import app
 from app.orders.models import Order, OrderItem
+from app.pet_agent.registry import shopping_change_tools
+from app.pet_agent.runtime import execution
+from app.pet_changes.agent.reported import ReportedChange
 from app.pets import service as pets_service
 from app.pets.models import Pet, PetAllergy
 from app.pets.schemas import Allergy, PetRead, Preferences
@@ -36,7 +39,6 @@ from app.recommendations.io import chat_store
 from app.recommendations.io.presentation import _blocked_summary
 from app.recommendations.io.product_evidence import _product_facts
 from app.recommendations.policies.candidate_retrieval import find_candidates
-from app.recommendations.policies.pet_changes.reported import ReportedChange
 from app.recommendations.policies.product_suitability import (
     SHOPPING_POLICY,
     evaluate_products,
@@ -716,13 +718,13 @@ def test_only_inferred_category_may_change_during_search(client, db, monkeypatch
 
 def test_chat_turn_evaluates_only_supported_interpretation(client, db, monkeypatch):
     purposes = []
-    run = agent.run_agent_guarded
+    run = execution.run_agent_guarded
 
     async def record(*args, **kwargs):
         purposes.append(kwargs["purpose"])
         return await run(*args, **kwargs)
 
-    monkeypatch.setattr(agent, "run_agent_guarded", record)
+    monkeypatch.setattr(execution, "run_agent_guarded", record)
     pet = client.post(
         "/api/pets",
         json={
@@ -1475,7 +1477,7 @@ def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
         user.id, pet.id, pet.name, "닭은 잘못 말했어. 소 알레르기야.", set(), {},
         session_pet=current_pet,
     )
-    turn = agent.ShoppingTurn(context, SearchState(), float("inf"), session_id=uuid4())
+    turn = agent.ShoppingConversation(context, SearchState(), float("inf"), session_id=uuid4())
     ctx = SimpleNamespace(deps=turn)
     changes = [ReportedChange(kind="allergy", name="소")]
     apply_changes = agent.pet_changes.apply_changes
@@ -1486,15 +1488,18 @@ def test_allergy_correction_can_be_retried_after_changes_fail(db, monkeypatch):
 
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent.pet_changes, "apply_changes", fail_once)
+    tools = shopping_change_tools(session_factory=lambda: agent.Session)
 
     with pytest.raises(ModelRetry, match="변화 반영 실패"):
-        asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
-    result = asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+        asyncio.run(tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+    result = asyncio.run(
+        tools.record_pet_changes(ctx, changes, corrected_allergy="닭"),
+    )
 
     assert result["allergy_correction"] == {"name": "닭", "status": "profile_edit_required"}
     assert result["allergies"] == ["닭", "소"]
     with pytest.raises(ModelRetry, match="확정된 변화만 한 번에"):
-        asyncio.run(agent.tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
+        asyncio.run(tools.record_pet_changes(ctx, changes, corrected_allergy="닭"))
 
 
 def test_comparison_is_bound_to_visible_search_candidates(client, db, monkeypatch):
@@ -2088,7 +2093,7 @@ def test_result_cards_follow_selection_and_can_be_empty():
     )
     context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "옷", set(), {})
     for indices in ([2, 0], []):
-        turn = agent.ShoppingTurn(context, agent.SearchState(), 0)
+        turn = agent.ShoppingConversation(context, agent.SearchState(), 0)
         turn.search.answer = agent.TurnDraft("", result=result)
         turn.search.candidates = {p.product_id: p for p in result.recommended}
         ids = [result.recommended[i].product_id for i in indices]
@@ -2105,7 +2110,7 @@ def test_selection_keeps_item_ownership_and_rechecks_current_candidates():
 
     pet = _make_pet()
     context = agent.TurnContext(uuid4(), pet.pet_id, "콩이", "두 품목", set(), {})
-    turn = agent.ShoppingTurn(context, SearchState(), 0)
+    turn = agent.ShoppingConversation(context, SearchState(), 0)
     result = evaluate_products(
         products=[_make_record(name=name) for name in ("가", "나")],
         pet=pet, ports=_stub_ports(), policy=SHOPPING_POLICY,
@@ -2248,7 +2253,7 @@ def test_tool_limit_does_not_save_a_partial_turn(client, db, monkeypatch):
 
     monkeypatch.setattr(agent, "Session", lambda _: nullcontext(db))
     monkeypatch.setattr(agent, "resolve_model", lambda: (FunctionModel(repeat), "test"))
-    monkeypatch.setattr(agent, "store_turn", unexpected_save)
+    monkeypatch.setattr(execution, "store_turn", unexpected_save)
     response = client.post("/api/pet-agent/turns", json={
         "petId": pet["petId"], "message": "옷 찾아줘",
     })
@@ -2279,7 +2284,7 @@ def test_invalid_product_reference_is_not_saved(follow_up_chat, monkeypatch):
     async def unexpected_save(*args, **kwargs):
         pytest.fail("검증 실패 응답을 저장했습니다.")
 
-    monkeypatch.setattr(agent, "store_turn", unexpected_save)
+    monkeypatch.setattr(execution, "store_turn", unexpected_save)
     turn("고민이에요", action="reply", guidance="별 패딩 M 재고가 있어요.",
          product_ids=[str(uuid4())], expected_status=503)
     assert not calls
@@ -2845,7 +2850,7 @@ def test_medical_word_alone_does_not_stop_clothing_search(follow_up_chat):
 
 
 def test_turn_prompt_keeps_same_prefix_for_equivalent_profile_and_search():
-    from app.recommendations.io.model_input.instructions import profile_state
+    from app.pet_changes.agent.profile import profile_state
 
     pet = _make_pet(preferences=Preferences(like=["조끼", "가벼운 옷"]))
     scope = agent.SearchScope(category_code="clothes", query="패딩",
@@ -2866,7 +2871,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
     from scripts.situation_eval import INSTRUCTIONS
 
     turn, _, _ = follow_up_chat
-    run = agent.run_agent_guarded
+    run = execution.run_agent_guarded
     instructions = []
 
     async def capture(*args, **kwargs):
@@ -2878,7 +2883,7 @@ def test_shopping_policy_is_shared_but_eval_actions_stay_out_of_service(
         ))
         return result
 
-    monkeypatch.setattr(agent, "run_agent_guarded", capture)
+    monkeypatch.setattr(execution, "run_agent_guarded", capture)
     first = turn("추천해줘")
     turn("그중 도그아이만", session_id=first["sessionId"])
     initial, followup = instructions
@@ -2896,7 +2901,7 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
 ):
     turn, pet_id, _ = follow_up_chat
     prompts = []
-    run = agent.run_agent_guarded
+    run = execution.run_agent_guarded
 
     async def capture(interpreter, prompt, **kwargs):
         result = await run(interpreter, prompt, **kwargs)
@@ -2909,7 +2914,7 @@ def test_interpreter_receives_fresh_profile_without_polluting_history(
         prompts.append((profiles[-1], prompt))
         return result
 
-    monkeypatch.setattr(agent, "run_agent_guarded", capture)
+    monkeypatch.setattr(execution, "run_agent_guarded", capture)
     first = turn("추천해줘")
     sid = first["sessionId"]
     updated = client.patch(f"/api/pets/{pet_id}", json={
@@ -2987,7 +2992,7 @@ def test_existing_chat_uses_current_state_and_keeps_legacy_profile_hidden(follow
 def test_chat_continues_after_answer_to_product_question(client, follow_up_chat, monkeypatch):
     turn, pet_id, evaluations = follow_up_chat
     histories = []
-    run_agent = agent.run_agent_guarded
+    run_agent = execution.run_agent_guarded
 
     async def record_model_history(*args, **kwargs):
         with capture_run_messages() as messages:
@@ -2995,7 +3000,7 @@ def test_chat_continues_after_answer_to_product_question(client, follow_up_chat,
         histories.append([part for message in messages for part in message.parts])
         return result
 
-    monkeypatch.setattr(agent, "run_agent_guarded", record_model_history)
+    monkeypatch.setattr(execution, "run_agent_guarded", record_model_history)
     clarification = turn(
         "산책할 때 쓸 거 찾아줘",
         conditions=[{

@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from app.core.schemas import ApiModel
+from app.pet_agent.schemas import ChatMessageView
 from app.size_verdicts.schemas import ProductSizeVerdict
 from app.snack_verdicts.schemas import Reason
 
@@ -292,11 +293,6 @@ class ShoppingTurnResponse(ApiModel):
     active_conditions: list[str] = Field(default_factory=list)
     result: ShoppingResults | None = None
     session_id: UUID
-
-
-class ChatMessageView(ApiModel):
-    role: Literal["user", "assistant"]
-    text: str
 
 
 class SelectionView(ApiModel):
