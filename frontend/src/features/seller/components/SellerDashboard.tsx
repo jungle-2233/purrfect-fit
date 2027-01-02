@@ -6,6 +6,7 @@ import { AssetImage } from "@/components/AssetImage";
 import { Card } from "@/components/Card";
 import { fetchSellerDashboard } from "../api";
 import { formatSellerCategoryPath } from "../categories";
+import { needsSizeCheck, sizeCheckPath } from "../sizeTodo";
 import type {
   SellerDashboardData,
   SellerDashboardKpis,
@@ -176,7 +177,11 @@ function ProductTableCard({ products, onChanged }: { products: SellerDashboardPr
                               {product.brand} ·{" "}
                               {formatSellerCategoryPath(product.category, product.categoryDetail)}
                             </p>
-                            <p className="truncate font-bold text-foreground">{product.name}</p>
+                            {needsSizeCheck(product) ? (
+                              <Link href={sizeCheckPath(product.productId)} className="block truncate font-bold text-foreground hover:underline">{product.name}</Link>
+                            ) : (
+                              <p className="truncate font-bold text-foreground">{product.name}</p>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -266,7 +271,7 @@ export function SellerDashboard() {
       activeHref="/seller"
     >
       <KpiTiles kpis={data.kpis} />
-      <UrgentRequestsCard badges={data.badges} />
+      <UrgentRequestsCard badges={data.badges} products={data.products} />
       <ProductTableCard products={data.products} onChanged={() => setReloadKey((prev) => prev + 1)} />
     </SellerFrame>
   );
