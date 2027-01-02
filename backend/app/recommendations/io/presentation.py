@@ -59,6 +59,9 @@ def present_reviewed_reply(turn: ShoppingTurn, answer: TurnDraft) -> None:
         lines.append(f"조건을 확인한 상품은 {names}입니다.")
     for item in turn.items.values() if turn.items else [turn.search]:
         evaluation = item.evaluation
+        if item.state.unresolved_constraint:
+            lines.append(item.state.unresolved_constraint)
+            continue
         if not evaluation or not evaluation.requires_review:
             continue
         observed = item.answer.result if item.answer else None

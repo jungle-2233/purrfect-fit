@@ -1,10 +1,11 @@
 """모델이 전달한 검색 조건을 기존 범위와 카탈로그 기준에 맞춰 적용한다."""
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from app.codes.product_tags import PRODUCT_TAGS
 from app.pet_changes.schemas import Measurement
@@ -115,12 +116,16 @@ class SearchRequest(UserRequirements):
         description="모두 있어야 통과하는 임시 필터. 사용 장면·선호는 넣지 않는다.",
     )
 
+    @property
+    def purchase_conditions(self) -> list[RequestedCondition]:
+        return self.conditions
+
     def requirements(self) -> UserRequirements:
         # 품목 키와 이번 탐색 표현은 제외하고, 설명 문구가 달라도 같은 조건으로 비교한다.
-        return UserRequirements(**self.model_dump(
-            include=set(UserRequirements.model_fields),
-            exclude={"conditions": {"__all__": {"label"}}},
-        ))
+        return UserRequirements(
+            **self.model_dump(include=set(UserRequirements.model_fields) - {"conditions"}),
+            conditions=[c.model_copy(update={"label": ""}) for c in self.purchase_conditions],
+        )
 
     def validate_retry(self, confirmed: UserRequirements) -> None:
         if not confirmed.allows_retry(self.requirements()):
@@ -132,7 +137,7 @@ class SearchRequest(UserRequirements):
 
 
 class PurchaseCriterion(BaseModel):
-    """검색 필터로 표현할 수 없어 조회 후 확인해야 하는 품목별 요구."""
+    """이번 턴에 상품별 근거로 확인할 품목별 요구."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
     key: str = Field(pattern=r"^[\w-]{1,40}$", description="품목 안에서 중복 없는 조건 키")
@@ -141,35 +146,150 @@ class PurchaseCriterion(BaseModel):
     negated: bool = False
 
 
+FeatureSubject = Literal["product_tag", "ingredient"]
+
+
+class FeatureCheck(StrEnum):
+    TAGS = "check_product_tags"
+    INGREDIENTS = "check_ingredients"
+
+    @property
+    def subject(self) -> FeatureSubject:
+        return _CHECK_SUBJECTS[self]
+
+
+_CHECK_SUBJECTS: dict[FeatureCheck, FeatureSubject] = {
+    FeatureCheck.TAGS: "product_tag",
+    FeatureCheck.INGREDIENTS: "ingredient",
+}
+
+
 class FeatureCriterion(PurchaseCriterion):
-    expected: str = Field(min_length=1, max_length=200)
+    expected: str = Field(
+        min_length=1, max_length=200,
+        description="subject가 product_tag면 등록 태그 코드, ingredient면 포함할 원료명.",
+    )
+    check: FeatureCheck | None = Field(
+        default=None, description="첫 검색과 함께 실행할 포함 검사. 후보를 보고 고를 때만 생략.",
+    )
+
+    @model_validator(mode="after")
+    def validate_check(self) -> "FeatureCriterion":
+        if self.negated and self.subject in _CHECK_SUBJECTS.values():
+            raise ValueError("특징·원료 제외는 conditions에 negated=true로 지정하세요.")
+        if self.check and not self.accepts_check(self.check.subject):
+            raise ValueError("검사와 일치하는 포함 조건을 지정하세요.")
+        return self
+
+    def accepts_check(self, subject: FeatureSubject) -> bool:
+        return not self.negated and self.subject == subject
+
+    def as_condition(self) -> RequestedCondition | None:
+        for subject in _CHECK_SUBJECTS.values():
+            if self.subject == subject:
+                return RequestedCondition(
+                    kind=subject, value=self.expected, priority=self.priority, negated=self.negated,
+                )
+        return None
 
 
-class MeasurementCriterion(PurchaseCriterion):
-    quantity: int = Field(strict=True, gt=0)
-    arrangement: str = Field(min_length=1, max_length=80)
-    unit: Literal["mm", "cm", "m", "g", "kg", "ml", "l"]
+MeasurementUnit = Literal["mm", "cm", "m", "g", "kg", "ml", "l"]
+
+
+class MeasurementTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    unit: MeasurementUnit
     comparison: Literal["gt", "gte", "lt", "lte", "eq"]
     threshold: float = Field(strict=True, ge=0, allow_inf_nan=False)
+
+
+class MeasurementCriterion(PurchaseCriterion, MeasurementTarget):
+    quantity: int = Field(strict=True, gt=0)
+    arrangement: str = Field(min_length=1, max_length=80)
     total_budget: int | None = Field(default=None, strict=True, ge=0)
+
+
+class MeasurementCorrection(MeasurementTarget):
+    key: str
+
+
+class MeasurementWithdrawal(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    key: str
+    withdraw: Literal[True]
+
+
+class RemainingQuantity(BaseModel):
+    """측정 기준만 철회한 뒤에도 같은 판매 옵션에서 확인할 구매 조건."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    key: str
+    priority: Literal["required", "preferred"]
+    quantity: int
+    total_budget: int | None
 
 
 class EvaluationRequest(SearchRequest):
     criteria: list[FeatureCriterion | MeasurementCriterion] = Field(
         default_factory=list, max_length=12,
-        description="기존 conditions로 확인할 수 없는 추가 요구. 같은 품목 재검색 때는 생략.",
+        description="검사할 요구. conditions와 중복하지 않는다. 같은 품목 재검색 때는 생략.",
     )
     check_links: dict[str, Literal["ingredient", "excluded_trait"]] = Field(
         default_factory=dict, max_length=12,
         description="선택 사항. 조건 키(ingredient:원료명, excluded_trait:코드 등)와 검사.",
     )
+    measurement_change: MeasurementCorrection | MeasurementWithdrawal | None = Field(
+        default=None, description="이전 요청의 target과 조건 키를 지정해 측정 기준만 정정·철회.",
+    )
+
+    @property
+    def purchase_conditions(self) -> list[RequestedCondition]:
+        """검사 방법과 무관하게 기존 구매 정책에서 해석할 조건을 한 번씩 전달한다."""
+        conditions = self.conditions.copy()
+        for condition in self.review_conditions():
+            if condition not in conditions:
+                conditions.append(condition)
+        return conditions
+
+    def review_conditions(self) -> list[RequestedCondition]:
+        return [
+            condition for c in self.criteria
+            if isinstance(c, FeatureCriterion) and (condition := c.as_condition())
+        ]
+
+    def candidate_filters(self, scope: "SearchScope", previous: "SearchState") -> "SearchScope":
+        """검증을 통과한 새 포함 요구만 상품별로 확인한다. 기존 필터는 완화하지 않는다."""
+        fixed = {(c.kind, c.value) for c in [*previous.pending_conditions, *self.conditions]
+                 if c.priority == "required"}
+        if inherited := previous.inherited_scope(self):
+            fixed.update(("product_tag", tag) for tag in inherited.traits)
+            fixed.update(("ingredient", name) for name in inherited.required_ingredients)
+
+        review = {(c.kind, c.value) for c in self.review_conditions()
+                  if c.priority == "required" and not c.negated} - fixed
+        if not review:
+            return scope
+        return scope.model_copy(update={
+            "traits": {k: v for k, v in scope.traits.items()
+                       if not v or ("product_tag", k) not in review},
+            "required_ingredients": [v for v in scope.required_ingredients
+                                     if ("ingredient", v) not in review],
+        })
 
     @model_validator(mode="after")
     def unique_criteria(self) -> "EvaluationRequest":
         if len({c.key for c in self.criteria}) != len(self.criteria):
             raise ValueError("추가 조건마다 서로 다른 키를 사용하세요.")
-        if self.purchase == "history" and (self.criteria or self.check_links):
+        quantities = {c.quantity for c in self.criteria if isinstance(c, MeasurementCriterion)
+                      and c.priority == "required"}
+        if len(quantities) > 1:
+            raise ValueError("같은 옵션의 구매 수량을 일치시키세요.")
+        if self.purchase == "history" and (
+            self.criteria or self.check_links or self.measurement_change
+        ):
             raise ValueError("주문 이력 조회와 구매 조건 확인을 분리하세요.")
+        if self.confirm_override and (self.criteria or self.measurement_change):
+            raise ValueError("기피 조건 동의와 새 조건 요청을 분리하세요.")
         return self
 
 
@@ -189,6 +309,21 @@ class SearchScope(BaseModel):
     excluded_ingredients: list[str] = Field(default_factory=list)
     required_ingredients: list[str] = Field(default_factory=list)
     prefer_cheaper: bool = False
+    # 탐색용 사본에만 설정한다. 표·복원용 범위에는 이번 턴의 추가 요구를 넣지 않는다.
+    _review_tags: frozenset[str] = PrivateAttr(default=frozenset())
+
+    def include_review_tags(self, requirements: UserRequirements) -> None:
+        self._review_tags = frozenset(
+            c.value for c in requirements.conditions if c.kind == "product_tag" and c.value
+            and c.priority == "required" and not c.negated and c.value not in self.traits
+        )
+
+    def for_product_policy(self) -> "SearchScope":
+        """후보를 넓게 조회해도 재사용·상품군 정책에는 요청한 특징을 모두 전달한다."""
+        if not self._review_tags:
+            return self
+        traits = self.traits | dict.fromkeys(self._review_tags, True)
+        return self.model_copy(update={"traits": traits})
 
     @property
     def category_filter(self) -> str | None:
@@ -376,13 +511,14 @@ def prepare_search(
             "unresolved_constraint": reason, "pending_override": None,
         })
 
+    requested = request.purchase_conditions
     if request.other_pet:
         return blocked("선물 받을 아이의 치수를 확인해 주세요.")
     if reason := _check_pet_name(context, request.pet_name):
         return blocked(reason)
     if request.confirm_override:
         if previous.pending_override and not (
-            request.conditions or request.category or request.keywords
+            requested or request.category or request.keywords
             or request.replace_ingredients
             or request.prefer_cheaper or request.query or request.tags or request.preferred_category
         ):
@@ -400,7 +536,7 @@ def prepare_search(
     if context.session_pet:
         known.update(a.name for a in context.session_pet.allergies)
     current = [
-        item for item in request.conditions
+        item for item in requested
         if not (item.kind == "ingredient" and item.negated and item.value in known
                 and not item.independent_of_allergy)
     ]

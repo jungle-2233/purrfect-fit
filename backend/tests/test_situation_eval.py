@@ -133,13 +133,14 @@ def test_requirement_evaluation_is_an_isolated_search_and_output_contract():
         output, = params.output_tools
         assert output.name == "final_result"
         tools = {t.name: t.parameters_json_schema for t in params.function_tools}
-        assert tools.keys() == {"search_products", "product_detail", "record_pet_changes"}
         return tools, output.parameters_json_schema, {
             str(p.id): p.content for p in params.instruction_parts
         }
 
     baseline = contract(agent.shopper)
     tools, output, instructions = contract(agent.build_shopper(evaluate_conditions=True))
+    assert baseline[0].keys() == {"search_products", "product_detail", "record_pet_changes"}
+    assert tools.keys() == baseline[0].keys() | {"check_product_tags", "check_ingredients"}
     assert "criteria" not in baseline[0]["search_products"]["properties"]
     assert "proposals" not in baseline[1]["properties"]
     assert {"target", "criteria", "check_links"} <= tools["search_products"]["properties"].keys()

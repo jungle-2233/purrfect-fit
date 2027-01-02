@@ -86,11 +86,12 @@ def evaluate_shopping_turn(
     candidates = find_candidates(
         db, scope, allowed_ids=candidate_ids, additional_ids=additional_ids,
     )
+    policy_scope = scope.for_product_policy()
     matching_ids = candidates.ids
     lookup = order_lookup or OrderLookup()
     ids = frozenset(matching_ids)
     need_history = candidate_ids is None or check_related_orders
-    orders = (lookup.related(db, user_id, scope, ids) if need_history
+    orders = (lookup.related(db, user_id, policy_scope, ids) if need_history
               else lookup.for_candidates(db, user_id, ids))
 
     def with_history(
@@ -98,7 +99,7 @@ def evaluate_shopping_turn(
     ) -> RecommendationResultView:
         # 구매 이력 안내는 이번 구매 조건으로 좁히기 전의 상품을 기준으로 한다.
         if need_history:
-            result._purchase_history = purchase_guidance(db, orders, scope, discovered, pet)
+            result._purchase_history = purchase_guidance(db, orders, policy_scope, discovered, pet)
         return result
 
     if not matching_ids:
@@ -122,7 +123,7 @@ def evaluate_shopping_turn(
         frozenset(o.product_id for o in orders or ()), scope.purchase, selected_ids, orders is None,
     )
     result = _evaluate_pet_suitability(
-        requirements.products, pet, scope,
+        requirements.products, pet, policy_scope,
         ports=build_shopping_ports(
             db, previous_chest_cm=previous_chest_cm, read_purchase=repeats.evaluate,
         ),

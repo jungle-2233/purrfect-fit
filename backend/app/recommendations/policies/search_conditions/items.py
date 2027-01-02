@@ -7,6 +7,9 @@ from app.recommendations.policies.requirement_evaluation import PurchaseEvaluati
 from app.recommendations.policies.search_conditions.scope import (
     NEW_ITEM_TARGET,
     EvaluationRequest,
+    MeasurementCriterion,
+    MeasurementWithdrawal,
+    RemainingQuantity,
     RequestedCondition,
     SearchArgumentError,
     SearchRequest,
@@ -21,6 +24,8 @@ from app.snack_verdicts.service import EDIBLE
 
 def prepare_evaluation(turn: ShoppingTurn, search: ItemSearch, scope: SearchScope) -> dict | None:
     """적용할 구매 조건과 프로필 없이 판정할 수 없는 검색을 구분한다."""
+    if search.evaluation and search.requirements:
+        scope.include_review_tags(search.requirements)
     category = scope.category_filter
     if not category or category in EDIBLE:
         scope.excluded_ingredients = list(dict.fromkeys([
@@ -66,6 +71,11 @@ def validate_search_args(ctx: RunContext[ShoppingTurn], request: SearchRequest) 
     turn = ctx.deps
     search = turn.search
     target = request.target
+    if isinstance(request, EvaluationRequest) and target not in turn.items:
+        try:
+            _continued_evaluation(turn, request)
+        except SearchArgumentError as error:
+            raise ModelRetry(str(error)) from error
     if target is not None:
         if (search.answer or search.evaluation) and not turn.items:
             raise ModelRetry("단일 검색의 재조회는 target을 생략하세요.")
@@ -129,10 +139,42 @@ def _untargeted_search(turn: ShoppingTurn, request: SearchRequest) -> ItemSearch
 
     if not (request.category or request.query.strip() or (request.keywords or "").strip()
             or request.preferred_category or request.tags or any(
-                c.kind == "product_tag" and not c.negated for c in request.conditions
+                c.kind == "product_tag" and not c.negated for c in request.purchase_conditions
             )):
         raise SearchArgumentError("조건을 변경할 품목의 키를 target에 넣으세요.")
     return _start_item_search(turn)
+
+
+def _continued_evaluation(
+    turn: ShoppingTurn, request: EvaluationRequest,
+) -> PurchaseEvaluation | None:
+    """이전 요청의 요구만 이어받는다. 근거·권유 자격은 이번 조회로 다시 얻는다."""
+    target = request.target
+    change = request.measurement_change
+    previous = turn.previous_evaluations.get(target) if target else None
+    if previous is None:
+        if change or (turn.previous_evaluations and not target):
+            raise SearchArgumentError("측정 조건을 이어갈 기존 품목 키를 지정하세요.")
+        return None
+    if "criteria" in request.model_fields_set and tuple(request.criteria) != previous.criteria:
+        raise SearchArgumentError("기존 품목은 바꿀 측정 기준만 지정하세요.")
+    if not change:
+        return PurchaseEvaluation(previous.criteria, request.check_links.copy())
+
+    matches = [c for c in previous.criteria if c.key == change.key]
+    if len(matches) != 1 or not isinstance(matches[0], MeasurementCriterion):
+        raise SearchArgumentError("이 품목에서 바꿀 측정 조건 하나를 지정하세요.")
+
+    original = matches[0]
+    if isinstance(change, MeasurementWithdrawal):
+        replacement = RemainingQuantity(
+            key=original.key, priority=original.priority,
+            quantity=original.quantity, total_budget=original.total_budget,
+        )
+    else:
+        replacement = original.model_copy(update=change.model_dump(exclude={"key"}))
+    criteria = tuple(replacement if c is original else c for c in previous.criteria)
+    return PurchaseEvaluation(criteria, request.check_links.copy())
 
 
 def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | None, ItemSearch]:
@@ -141,7 +183,13 @@ def search_target(turn: ShoppingTurn, request: SearchRequest) -> tuple[str | Non
         return None, _untargeted_search(turn, request)
     if key == NEW_ITEM_TARGET:
         key = f"item:{len(turn.items) + 1}"
-    return key, turn.items.get(key) or _start_item_search(turn, key)
+    if key in turn.items:
+        return key, turn.items[key]
+
+    item = _start_item_search(turn, key)
+    if isinstance(request, EvaluationRequest):
+        item.evaluation = _continued_evaluation(turn, request)
+    return key, item
 
 
 def history_scope(
@@ -195,6 +243,7 @@ def apply_verified_scope(
     state: SearchState, plan: SearchScope | None,
 ) -> SearchScope | dict:
     """대기·차단 상태는 남기되 실제 조회 가능한 요청만 재검색 기준으로 확정한다."""
+    previous = search.state
     search.state = state
     if isinstance(request, EvaluationRequest) and search.evaluation is None:
         search.evaluation = PurchaseEvaluation(tuple(request.criteria), request.check_links.copy())
@@ -205,7 +254,10 @@ def apply_verified_scope(
         search.answer = TurnDraft("어떤 상품을 찾으시나요?")
         return {"searched": False, "missing": "search_target"}
 
-    # 원료 검증에서 이전 포함 조건이 해제됐을 수 있다.
+    # 동의·원료 검증이 끝난 뒤에만 공개 상품에서 확인할 조건을 필터에서 분리한다.
+    if isinstance(request, EvaluationRequest):
+        state.scope = request.candidate_filters(state.scope, previous)
+        plan.traits = state.scope.traits.copy()
     plan.required_ingredients = state.scope.required_ingredients.copy()
     search.requirements = request.requirements()
     if not turn.stock and search is not turn.search and search.saved_key is None:

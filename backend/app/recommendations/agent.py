@@ -90,7 +90,7 @@ from app.recommendations.policies.recommendation_selection.selection import (
     _recover_answer,
     finish_shopping_reply,
 )
-from app.recommendations.policies.requirement_evaluation import CheckedProduct
+from app.recommendations.policies.requirement_evaluation import CheckedProduct, VerifiedMeasurement
 from app.recommendations.policies.search_conditions.items import (
     apply_verified_scope,
     finalize_search_conditions,
@@ -173,10 +173,14 @@ def _record_changes(
         pet_changes.record_chat_changes(db, user_id, pet_id, session_id, changes)
 
 
-def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
+def _read_ingredient_aliases(*, db: Session | None = None) -> dict[str, str]:
     with nullcontext(db) if db is not None else Session(engine) as session:
-        aliases = load_alias_map(session)
-        return [name for name in names if normalize_name(name) not in aliases]
+        return load_alias_map(session)
+
+
+def _unknown_ingredients(names: list[str], *, db: Session | None = None) -> list[str]:
+    aliases = _read_ingredient_aliases(db=db)
+    return [name for name in names if normalize_name(name) not in aliases]
 
 
 def _read_shopping_result(
@@ -385,10 +389,15 @@ tools = ShoppingTools(
 def build_shopper(
     *, presentation: tuple[str, ...] = (REPLY_STYLE, CARD_GUIDANCE),
     evaluate_conditions: bool = False,
+    verified_measurements: tuple[VerifiedMeasurement, ...] = (),
 ) -> Agent[ShoppingConversation, ShoppingAnswer]:
     """검증용 검색과 출력은 생성 시 함께 선택한다. 기본 Agent는 변경하지 않는다."""
     selected = (
-        EvaluationTools(tools.search_one, tools.read_detail) if evaluate_conditions else tools
+        EvaluationTools(
+            tools.search_one, tools.read_detail, verified_measurements,
+            read_aliases=_read_ingredient_aliases,
+        )
+        if evaluate_conditions else tools
     )
     return build_shopping_agent(
         selected, session_factory=lambda: Session, presentation=presentation,

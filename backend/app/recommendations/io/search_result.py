@@ -179,10 +179,6 @@ def publish_search(
     }
     if evaluation := search.evaluation:
         observation["criteria"] = [c.model_dump() for c in evaluation.criteria]
-        observation["criterion_results"] = {
-            str(pid): evaluation.criterion_results(product)
-            for pid, product in evaluation.published.items()
-        }
         if evaluation.check_links:
             observation["confirmed_links"] = {
                 str(pid): evaluation.confirmed_links(product)

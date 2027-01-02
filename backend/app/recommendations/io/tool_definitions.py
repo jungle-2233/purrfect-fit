@@ -2,7 +2,7 @@
 
 from asyncio import to_thread
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from pydantic_ai import RunContext, ToolOutput
@@ -12,9 +12,11 @@ from app.recommendations.io.product_evidence import MAX_DESCRIPTION_CHARS, publi
 from app.recommendations.io.search_result import publish_search_guidance
 from app.recommendations.io.structured_response import EvaluationAnswer, ShoppingAnswer
 from app.recommendations.policies.recommendation_selection.checks import _visible_candidates
+from app.recommendations.policies.requirement_evaluation import VerifiedMeasurement
 from app.recommendations.policies.search_conditions.items import search_target
 from app.recommendations.policies.search_conditions.scope import (
     EvaluationRequest,
+    FeatureCheck,
     SearchArgumentError,
     SearchRequest,
     TurnContext,
@@ -112,11 +114,52 @@ class ShoppingTools:
         return facts
 
 
+@dataclass(frozen=True)
 class EvaluationTools(ShoppingTools):
     output_type = ToolOutput(EvaluationAnswer, name="final_result")
+    verified_measurements: tuple[VerifiedMeasurement, ...] = ()
+    read_aliases: Callable[[], dict[str, str]] = field(kw_only=True)
+
+    async def check_product_tags(
+        self, ctx: RunContext[ShoppingTurn], keys: list[str], item_key: str | None = None,
+    ) -> dict:
+        """한 품목의 최신 후보에서 product_tag 조건 키들에 해당하는 등록 태그를 확인한다."""
+        return await self._check_features(ctx.deps, item_key, FeatureCheck.TAGS, keys)
+
+    async def check_ingredients(
+        self, ctx: RunContext[ShoppingTurn], keys: list[str], item_key: str | None = None,
+    ) -> dict:
+        """한 품목의 최신 먹거리 후보에서 ingredient 조건 키들의 원료 포함 여부를 확인한다."""
+        return await self._check_features(ctx.deps, item_key, FeatureCheck.INGREDIENTS, keys)
+
+    async def _check_features(
+        self, turn: ShoppingTurn, item_key: str | None,
+        check: FeatureCheck, keys: list[str],
+    ) -> dict:
+        if not turn.can_search:
+            return {"error": "변화 검증 후 상품을 다시 조회하세요."}
+        item = turn.items.get(item_key) if item_key is not None else (
+            None if turn.items else turn.search
+        )
+        if not item or not item.evaluation:
+            return {"error": "이번 조회에서 받은 품목 키를 확인하세요."}
+        return await item.evaluation.check_features(
+            check.subject, keys, lambda: to_thread(self.read_aliases),
+        )
 
     async def search_products(
         self, ctx: RunContext[ShoppingTurn], request: EvaluationRequest,
     ) -> dict:
-        """한 품목의 기존 조건과 조회 후 확인할 요구를 함께 전달한다."""
-        return await super().search_products(ctx, request)
+        """한 품목을 검색하고 함께 선택한 검사 결과까지 반환한다."""
+        result = await super().search_products(ctx, request)
+        if "criteria" not in result:
+            return result
+        item = ctx.deps.items[result["item_key"]] if "item_key" in result else ctx.deps.search
+        evaluation = item.evaluation
+        if not evaluation:
+            return {"error": "현재 품목의 구매 조건을 확인할 수 없어요."}
+        evaluation.verified_measurements = self.verified_measurements
+        checks = await evaluation.run_planned_checks(lambda: to_thread(self.read_aliases))
+        if "error" in checks:
+            return checks
+        return {**result, **checks}

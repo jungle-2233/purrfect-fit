@@ -70,7 +70,10 @@ def shopping_capabilities(tools: ShoppingTools) -> list[Capability[ShoppingTurn]
         Capability(id="stock", instructions=[STOCK_GUARD, stock_instructions]),
     ]
     if isinstance(tools, EvaluationTools):
-        capabilities.append(
-            Capability(id="requirement_evaluation", instructions=EVALUATION_GUIDANCE)
+        checks = Capability[ShoppingTurn](
+            id="requirement_evaluation", instructions=EVALUATION_GUIDANCE,
         )
+        checks.tool(sequential=True)(tools.check_product_tags)
+        checks.tool(sequential=True)(tools.check_ingredients)
+        capabilities.append(checks)
     return capabilities
