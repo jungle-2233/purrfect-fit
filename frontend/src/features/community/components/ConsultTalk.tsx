@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import { isUrgent } from "../consultText";
 import type { useConsult } from "../hooks/useConsult";
 import type { Consult } from "../types";
 import { HurryCard, SendCard } from "./ConsultAside";
@@ -43,10 +44,10 @@ export function ConsultTalk({ consult, sent, newsRef, hospitals }: Props) {
 
 type SentProps = { consult: Consult; newsRef: Ref<HTMLHeadingElement>; onAskEveryone: () => Promise<void>; hospitals: ReactNode };
 
-/** 수의사에게 보낸 상담을 열었을 때 */
+/** 수의사에게 보낸 상담을 열었을 때. 추가 질문이 위험하면 병원 안내가 두 번 나오지 않게 오른쪽 안내를 뺀다. */
 export function SentTalk({ consult, newsRef, onAskEveryone, hospitals }: SentProps) {
   return (
-    <TalkLayout side={<><ConsultWaiting consult={consult} newsRef={newsRef} onAskEveryone={onAskEveryone} /><HurryCard key={consult.consultId} hospitals={hospitals} /></>}>
+    <TalkLayout side={<><ConsultWaiting consult={consult} newsRef={newsRef} onAskEveryone={onAskEveryone} />{!isUrgent(consult.followUp ?? "") && <HurryCard key={consult.consultId} hospitals={hospitals} />}</>}>
       <MyWords lines={consult.question.split("\n")} />
       <ConsultProgress consult={consult} newsRef={newsRef} hospitals={hospitals} />
     </TalkLayout>
