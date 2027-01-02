@@ -85,7 +85,7 @@ export function createPlay({ scene, camera, controls, element, getDog, redraw })
     games?.pose(P, dt); meal?.pose(P, dt); if (meal?.isOn || service?.isOn) idle = WAIT[1]; service?.pose(P, dt);
     if (state === 'leave') go(m.at.x, m.at.z, dt, { stop: 1, yaw: 0 }); // 제자리에서 앞으로 돌아선다
     if (state === 'idle') { if (m.at.x || m.at.z || Math.abs(m.at.yaw) > 0) { const k = Math.exp(-dt * 6); m.at.x *= k; m.at.z *= k; m.at.yaw *= k; if (Math.abs(m.at.yaw) + Math.abs(m.at.x) + Math.abs(m.at.z) < 0.002) { m.at.x = m.at.z = m.at.yaw = 0; m.roams = false; } } if (isShow) idle = WAIT[0]; else if (!m.acting && !m.action && !hand && petting.glad === 0) { idle -= dt; if (idle <= 0 && !still) { m.play(IDLE[turnNo++ % IDLE.length]); idle = mix(...WAIT, random()); } } }
-    runner.settle(); if (state === 'idle' && m.walk === 0) m.glide = 1; // 받침 위에서 제자리걸음을 할 때는 발을 다 내딛는다
+    runner.settle(); service?.stride(); if (state === 'idle' && m.walk === 0) m.glide = 1; // 받침 위에서 제자리걸음을 할 때는 발을 다 내딛는다
     if (burst && (burst.wait -= dt) <= 0) { drop(); burst.wait = 0.11; if (--burst.n <= 0) burst = null; }
   }
   /** 손 밑의 털을 누른다. 강아지가 움직여도 손은 화면의 그 자리에 있으므로 매 장면 다시 찾는다 */

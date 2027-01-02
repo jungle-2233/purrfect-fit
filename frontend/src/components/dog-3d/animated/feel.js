@@ -86,5 +86,7 @@ export function createFeel({ motion, skin, uniforms: U, covered = () => false })
     for (let i = 0; i < n; i += 5) if (heads.includes(skin.bone[i * 4])) head.push(rest[i * 3 + 1] + fluff[i * 3 + 1] * thick, rest[i * 3 + 2] + fluff[i * 3 + 2] * thick);
     return { back, head };
   }
-  return { fit, touch, press, lowest, crown };
+  /** 서 있을 때의 겉. 치수를 맞춘 살에 털을 thick(0~1)만큼 얹은 점들 [x, y, z, ...] */
+  const shell = (thick) => rest.map((v, i) => v + fluff[i] * thick);
+  return { fit, touch, press, lowest, crown, shell };
 }
