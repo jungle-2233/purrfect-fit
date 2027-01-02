@@ -47,7 +47,7 @@ ROOM = {"serviceType": "hotel", "name": "스탠다드룸", "price": 40000, "capa
 @pytest.fixture
 def login(db):
     def switch():
-        user = User(email=f"{uuid4()}@example.com", display_name="사장님")
+        user = User(email=f"{uuid4()}@example.com", display_name="사장님", account_type="seller")
         db.add(user)
         db.commit()
         me = AuthUserResponse(

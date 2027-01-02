@@ -8,15 +8,19 @@ from app.core.db import Base, Timestamps
 
 
 class User(Timestamps, Base):
-    """보호자 한 명. 프로필과 현재 토큰 세대 번호만 둔다."""
+    """회원 한 명. 프로필, 소비자·판매자 구분, 현재 토큰 세대 번호만 둔다."""
 
     __tablename__ = "users"
     # 대소문자만 다른 이메일도 같은 이메일로 본다
-    __table_args__ = (Index("uq_users_email_lower", text("lower(email)"), unique=True),)
+    __table_args__ = (
+        Index("uq_users_email_lower", text("lower(email)"), unique=True),
+        CheckConstraint("account_type IN ('buyer', 'seller')", name="account_type"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     email: Mapped[str]
     display_name: Mapped[str]
+    account_type: Mapped[str] = mapped_column(default="buyer", server_default="buyer")
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
 
 

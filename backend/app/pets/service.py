@@ -18,6 +18,7 @@ from app.pets.models import Pet, PetAllergy, PetImage
 from app.pets.schemas import Allergy, Angle, PetCreate, PetImageRead, PetRead, PetUpdate
 from app.products.ingredients import normalize_name
 from app.users.models import User
+from app.users.service import require_account_type
 
 MAX_PETS = 3
 KST = timezone(timedelta(hours=9))
@@ -33,6 +34,7 @@ def get_pet(db: Session, user_id: UUID, pet_id: UUID) -> PetRead:
 
 
 def create_pet(db: Session, user_id: UUID, data: PetCreate) -> PetRead:
+    require_account_type(db, user_id, "buyer")
     # 동시에 등록해도 3마리를 넘지 않게 회원 줄을 잠그고 센다
     db.execute(select(User.id).where(User.id == user_id).with_for_update())
     count = db.scalar(select(func.count()).select_from(Pet).where(Pet.user_id == user_id))
