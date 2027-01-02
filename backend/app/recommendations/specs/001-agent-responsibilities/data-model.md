@@ -16,7 +16,7 @@
 
 `ShoppingAnswer`에는 현재 `safety`와 `measurement_target`도 있다. 기존 쇼핑 단독 경로는 이 타입을 유지한다. 복합 출력에서는 같은 안전 구분이나 질문을 두 군데서 받지 않도록 [필드별 책임](../../../../../docs/pet-agent-responsibilities.md#출력-모델이-제안하는-값과-서버가-결정하는-값)을 나눠 명시한다. `O`는 모델 제안이다. 조회 근거, 승인 권한과 최종 저장 내용은 서버에 남긴다.
 
-`ShoppingTools.search_products()`와 `product_details()`의 인자 검증은 `ShoppingTurn.can_search`만 읽는다. 쇼핑 단독이면 바로 조회할 수 있고 `ShoppingConversation`에서는 변화 검증이 끝나야 한다. 검증 대기 상태는 `ChangeTurn`만 바꾼다.
+`ShoppingTools.search_products()`와 `ShoppingTools.product_detail()`은 각 도구를 실행할 때 `turn.can_search`를 확인한다. 쇼핑 단독이면 바로 조회할 수 있고, `ShoppingConversation`에서는 같은 응답의 `record_pet_changes()`가 먼저 실행돼 검증 대기를 해제할 수 있다. 대기가 계속되면 두 도구는 조회 없이 안내를 반환하므로 인자 검증 재시도 횟수를 소모하지 않는다. 검증 대기 상태는 `ChangeTurn`만 바꾼다.
 
 ## 한 요청에서 값이 바뀌는 경로
 
