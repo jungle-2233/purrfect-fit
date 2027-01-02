@@ -536,9 +536,29 @@ def test_delay_notice_reaches_only_the_buyer(db_session: Session) -> None:
             notice.message for notice in notices if str(first) in notice.event_key
         )
 
+        assert send(later).status_code == 429  # 한 주문에 하루 3번까지
+        for notice in notices:
+            notice.created_at -= timedelta(days=1)
+        db_session.flush()
+        assert send(later).status_code == 200  # 다음 날에는 다시 보낼 수 있다
+
         item.status = "shipping"
         db_session.flush()
-        assert send(later).status_code == 409
+        assert send(first).status_code == 409
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SADeprecationWarning")
+def test_store_without_orders_gets_an_empty_list(db_session: Session) -> None:
+    password = f"Pw-{uuid4().hex}"
+    seller = _create_user(db_session, password, "판매자")
+    _create_store_product(db_session, seller, "새 가게", "조끼", 30000)
+    app.dependency_overrides[get_db] = lambda: db_session
+    client = TestClient(app, headers=ORIGIN)
+    try:
+        _login(client, seller.email, password)
+        assert client.get("/api/seller/orders").json()["orders"] == []
     finally:
         app.dependency_overrides.clear()
 
