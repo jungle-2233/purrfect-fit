@@ -38,8 +38,9 @@ def login(db, user):
     return TestClient(app, headers={"Authorization": f"Bearer {token}"})
 
 
-def new_user(db, name):
-    return add(db, User(email=f"{uuid4()}@example.com", display_name=name))
+def new_user(db, name, account_type="buyer"):
+    email = f"{uuid4()}@example.com"
+    return add(db, User(email=email, display_name=name, account_type=account_type))
 
 
 @pytest.fixture
@@ -60,7 +61,7 @@ def pet(db, guardian):
 
 class Hospital:
     def __init__(self, db, name, **place):
-        self.user = new_user(db, name)
+        self.user = new_user(db, name, "seller")
         store = add(db, SellerStore(user_id=self.user.id, store_name=name))
         values = {"is_active": True, "is_demo": True, "categories": ["hospital"]} | place
         self.place = add(db, Place(store_id=store.id, name=name, **values))
@@ -488,7 +489,7 @@ def open_hospital(api, license_number):
 def test_new_hospital_waits_for_license_check(client, db, send, monkeypatch):
     monkeypatch.setattr(settings, "vet_trial", False)
     send()
-    vet = login(db, new_user(db, "수의사"))
+    vet = login(db, new_user(db, "수의사", "seller"))
     assert open_hospital(vet, uuid4().hex[:20]).status_code == 204
     assert vet.get("/api/seller/access").json()["isHospitalWaiting"] is True
     assert vet.get("/api/seller/consults?view=open").status_code == 403
@@ -499,7 +500,7 @@ def test_new_hospital_answers_right_away_in_trial(client, db, send, monkeypatch)
     monkeypatch.setattr(settings, "vet_trial", True)
     consult_id = send()["consultId"]
     number = uuid4().hex[:20]
-    vet = login(db, new_user(db, "수의사"))
+    vet = login(db, new_user(db, "수의사", "seller"))
     assert vet.get("/api/seller/consults?view=open").status_code == 403
     reply = open_hospital(vet, number)
     assert reply.status_code == 204, reply.text
@@ -512,14 +513,14 @@ def test_new_hospital_answers_right_away_in_trial(client, db, send, monkeypatch)
 
     # 계정 하나에 가게 하나, 면허번호 하나에 병원 하나
     assert open_hospital(vet, uuid4().hex[:20]).status_code == 409
-    other = login(db, new_user(db, "다른 수의사"))
+    other = login(db, new_user(db, "다른 수의사", "seller"))
     db.commit()  # 면허번호가 겹치면 저장하지 않은 것을 모두 되돌린다
     assert open_hospital(other, number).status_code == 409
     assert other.get("/api/seller/access").status_code == 403
 
 
 def test_new_shop_opens_empty_center(client, db):
-    owner = login(db, new_user(db, "쇼핑몰"))
+    owner = login(db, new_user(db, "쇼핑몰", "seller"))
     assert owner.post("/api/seller/store", json={"name": " "}).status_code == 422
     assert owner.post("/api/seller/store", json={"name": "가" * 51}).status_code == 422
     assert owner.post("/api/seller/store", json={"name": "새 쇼핑몰"}).status_code == 204

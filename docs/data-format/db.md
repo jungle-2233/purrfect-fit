@@ -12,7 +12,7 @@
 | 상품 | `backend/app/products/models.py`, `backend/app/product_models/models.py`(3D 옷) |
 | 후기 | `backend/app/reviews/models.py` |
 | 주문 | `backend/app/orders/models.py` |
-| 회원 | `backend/app/users/models.py` |
+| 회원 | `backend/app/users/models.py`. `account_type`은 `buyer`(소비자)와 `seller`(판매자) 중 하나이며 가입할 때 정하고 바꾸지 않는다. 판매자는 주문과 반려견 등록을, 소비자는 가게 만들기를 할 수 없다 |
 | 회원 배송지 | `backend/app/users/models.py`의 `user_addresses`. 회원당 최대 10개이며 첫 등록 시 기본 배송지로 지정한다. `is_default`가 참인 행은 `user_id`별로 최대 한 개만 허용한다. 회원 삭제 시 함께 삭제하며 기존 주문 주소는 변경하지 않는다. [배송지 규칙](order.md) |
 | 판매자센터 | `backend/app/seller/models.py` |
 | 미용실·호텔·동물병원 | `backend/app/places/models.py`. JSON 칸의 형식은 [가게 DB 제안서](../store-db-proposal.md) |

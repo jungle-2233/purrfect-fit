@@ -36,7 +36,9 @@ def folder(tmp_path, monkeypatch):
 @pytest.fixture
 def login(client, db):
     def switch():
-        user = User(email=f"{uuid4()}@example.com", display_name="사장님")
+        user = User(
+            email=f"{uuid4()}@example.com", display_name="사장님", account_type="seller"
+        )
         db.add(user)
         db.commit()
         me = AuthUserResponse(

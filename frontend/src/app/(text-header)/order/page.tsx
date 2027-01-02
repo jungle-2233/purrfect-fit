@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BuyerOnly } from "@/components/BuyerOnly";
 import { InvalidOrder, OrderScreen } from "@/features/order/components/OrderScreen";
 import { parseOrder } from "@/features/order/directOrder";
 import { OrderedDog } from "@/features/pet-agent/components/OrderedDog";
@@ -11,6 +12,8 @@ export default async function Page({ searchParams }: PageProps<"/order">) {
   return order.kind === "invalid-quantity" || order.kind === "invalid-option" || order.kind === "invalid-product" ? (
     <InvalidOrder reason={order.kind} />
   ) : (
-    <OrderScreen key={JSON.stringify(direct) ?? "cart"} direct={direct} OrderedDog={OrderedDog} />
+    <BuyerOnly>
+      <OrderScreen key={JSON.stringify(direct) ?? "cart"} direct={direct} OrderedDog={OrderedDog} />
+    </BuyerOnly>
   );
 }

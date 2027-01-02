@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMockSession } from "@/entities/session/useMockSession";
 import { ActiveSessionPanel } from "./ActiveSessionPanel";
 import { PasswordInput } from "./PasswordInput";
-import { resolveSafeReturnPath } from "../returnPath";
+import { afterSignup, authHref, initialAccountType } from "../returnPath";
+import { AccountTypePicker } from "./AccountTypePicker";
 import { SignupTerms } from "./SignupTerms";
 
 export function SignupForm() {
@@ -14,6 +15,8 @@ export function SignupForm() {
   const searchParams = useSearchParams();
   const { session, signup, logout } = useMockSession();
 
+  const nextParam = searchParams.get("next");
+  const [accountType, setAccountType] = useState(() => initialAccountType(searchParams.get("type"), nextParam));
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,11 +31,6 @@ export function SignupForm() {
   if (session) {
     return <ActiveSessionPanel session={session} onLogout={logout} />;
   }
-
-  const nextParam = searchParams.get("next");
-  const loginHref = nextParam
-    ? `/login?next=${encodeURIComponent(nextParam)}`
-    : "/login";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,6 +48,7 @@ export function SignupForm() {
         agreedTerms,
         agreedPrivacy,
         marketingOptIn,
+        accountType,
       });
       if (!result.ok) {
         setErrorMessage(result.error ?? "회원가입에 실패했습니다.");
@@ -59,9 +58,7 @@ export function SignupForm() {
 
       setErrorMessage(null);
       setNoticeMessage(null);
-      const next = resolveSafeReturnPath(nextParam);
-      router.push(next === "/order" || next.startsWith("/order?")
-        ? "/onboarding?next=" + encodeURIComponent(next) : "/onboarding");
+      router.push(afterSignup(nextParam, accountType));
     } finally {
       setIsSubmitting(false);
     }
@@ -91,6 +88,15 @@ export function SignupForm() {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-4" noValidate>
+          <AccountTypePicker
+            value={accountType}
+            onChange={setAccountType}
+            notes={{
+              buyer: "가입한 뒤 반려견을 등록해요. 가게는 만들 수 없어요.",
+              seller: "가입한 뒤 가게를 만들어요. 주문은 할 수 없어요.",
+            }}
+          />
+
           <SignupIdentityFields
             name={name}
             email={email}
@@ -157,7 +163,7 @@ export function SignupForm() {
         <div className="mt-6 flex items-center justify-between border-t border-[#f1eeec] pt-5 text-xs">
           <span className="text-[#786b63]">이미 계정이 있으신가요?</span>
           <Link
-            href={loginHref}
+            href={authHref("/login", nextParam, accountType)}
             className="whitespace-nowrap font-bold text-[#1f1917] underline underline-offset-4 hover:text-brand"
           >
             로그인
@@ -194,7 +200,7 @@ function SignupIdentityFields({
           autoComplete="name"
           value={name}
           onChange={(event) => onChangeName(event.target.value)}
-          placeholder="보호자 이름을 입력해 주세요"
+          placeholder="이름을 입력해 주세요"
           className="h-11 w-full rounded-[6px] border border-surface-border bg-[#f8f4f0]/60 px-3.5 text-sm text-[#1f1917] placeholder:text-[#9c8f87] transition focus:border-[#1f1917] focus:bg-white focus:outline-none"
         />
       </div>

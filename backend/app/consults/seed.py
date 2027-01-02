@@ -68,7 +68,7 @@ def _add_account(db: Session, key: str, email: str, name: str, password: str | N
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         # 누군가 먼저 가입한 계정에 상담을 볼 권한을 주지 않는다
         raise ValueError(f"{email}이 이미 다른 계정으로 가입되어 있습니다.")
-    user = User(email=email, display_name=name)
+    user = User(email=email, display_name=name, account_type="seller")
     db.add(user)
     db.flush()
     db.add(AuthIdentity(user_id=user.id, provider="email", password_hash=hash_password(password)))
