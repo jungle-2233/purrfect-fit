@@ -32,7 +32,7 @@ def _read_collection(root: Path, log: PlaceSyncLog):
     return data
 
 
-def _verified(db: Session, root: Path) -> tuple[dict, dict]:
+def load_collections(db: Session, root: Path) -> tuple[PlaceSyncLog, dict, dict | None]:
     """호출한 트랜잭션이 끝날 때까지 수집·연결과 같은 잠금을 유지한다."""
     _lock(db)
     log = db.scalar(
@@ -61,7 +61,11 @@ def _verified(db: Session, root: Path) -> tuple[dict, dict]:
         previous = _read_collection(root, prior)
     elif manifest["baseline"] is not True or manifest.get("previousRunId"):
         raise ValueError("최초 수집 여부 불일치")
+    return log, current, previous
 
+
+def _verified(db: Session, root: Path) -> tuple[dict, dict]:
+    log, current, previous = load_collections(db, root)
     if log.report_key != f"{log.id}/report.json":
         raise ValueError("비교 보고서 경로 불일치")
     saved = json.loads((root / log.report_key).read_bytes())

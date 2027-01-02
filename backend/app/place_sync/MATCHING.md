@@ -40,9 +40,33 @@ uv run python -m app.place_sync.match places.json current.json previous.json rep
 - review는 복수 후보, 일부 업종만 연결된 겸업, 영업 상태 변경, 오래된 자료 등 추가 확인이 필요한 경우다. unmatched는 연결 근거가 부족한 업체, keep_hidden은 기존 비공개 업체다. 영업 중인 위탁관리업이라고 바로 숙박 가능 업체가 되지는 않는다.
 - licenseCounts는 인허가별 판정, placeCounts는 업체별 판정이다. 다른 업종의 인허가나 연결되지 않은 과거 폐업 이력을 해당 업체 전체의 폐업 근거로 사용하지 않는다.
 
+## 신규 인허가 중복 검사 (#735)
+
+백엔드에서 스케줄러와 같은 DB 및 영속 경로로 실행한다.
+
+```bash
+uv run python -m app.place_sync.duplicates /var/lib/place-sync
+```
+
+최신 수집과 직전 수집의 해시·업종별 건수·식별자를 확인한다. 첫 수집은 기준본으로만
+사용한다. 직전 수집에 없던 영업 중 인허가 중 DB에 연결 이력(검토 대기·제외 포함)이
+없는 건만 검사한다. 재검사 결과는 같은 수집본과 DB 상태에서 동일하다.
+
+일반 연결 검사와 달리 중복 확인에는 판매자 관리 업체도 포함한다. 비공개 업체를
+포함하고 가상 업체는 뺀다. 최신 수집본의 다른 영업 중 인허가도 업종에 관계없이
+대조한다. 같은 업체로 보이는 겸업 인허가도 합치지 않고 각각 검토 대상으로 남긴다.
+
+- `duplicate_review`는 기존 업체 또는 다른 인허가와 복수의 근거가 일치한다.
+  `places`와 `licenses`에서 식별자, 일치 근거와 거리를 확인한다.
+- `insufficient_evidence`는 상호와 함께 대조할 수 있는 주소·전화·좌표 등의 근거가 부족하다.
+- `new_candidate`는 현재 비교 범위에서 중복 근거가 발견되지 않은 건이다. 개업이나 등록 승인을 의미하지 않는다.
+
+결과는 표준 출력으로만 제공한다. 정기 보고서, 업체, 연결, 예약을 수정하지 않으며
+위탁관리업에 호텔 서비스를 부여하지 않는다.
+
 ## 검증
 
-`uv run pytest tests/test_place_match.py tests/test_place_sync.py`로 매칭과 인허가 DB 제약을 함께 점검한다.
+`uv run pytest tests/test_place_match.py tests/test_place_sync.py tests/test_place_duplicates.py`로 매칭·중복 검사와 인허가 DB 제약을 함께 점검한다.
 
 ## 기존 업체 인허가 연결
 
