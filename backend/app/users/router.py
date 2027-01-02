@@ -6,10 +6,11 @@ from app.auth.dependencies import CurrentUserStrict, ensure_allowed_origin, get_
 from app.auth.schemas import AuthUserResponse
 from app.auth.security import AccessTokenClaims
 from app.core.db import DbSession
-from app.users import service
+from app.users import addresses, service
 from app.users.schemas import PasswordChange, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(ensure_allowed_origin)])
+router.include_router(addresses.router)
 
 
 @router.patch("/me")
