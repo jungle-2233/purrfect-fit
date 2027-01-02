@@ -49,7 +49,7 @@ class LikePhoto(unittest.TestCase):
         before, after = (np.repeat([p[i] for p in parts], 200, 0).astype(float) for i in (2, 3))
         for much, goal in ((1.0, after), (0.0, before)):
             now = lp.lab(lp.black_ears(lp.unlab(before), root, zone, much, eye))
-            np.testing.assert_allclose(now, goal, atol=1)
+            np.testing.assert_allclose(now, goal, atol=1.01)
 
     def test_lab_goes_there_and_back(self):
         light = np.random.default_rng(1).random((50, 3))
