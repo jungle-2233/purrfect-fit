@@ -55,6 +55,18 @@ def db():
         transaction.rollback()
 
 
+@pytest.fixture(autouse=True)
+def no_session_check(request, monkeypatch):
+    # 테스트는 로그인 기록 없이 토큰만 만들어 쓴다. 확인 자체는 test_auth가 real_session으로 본다
+    if "real_session" not in request.fixturenames:
+        monkeypatch.setattr("app.users.service.check_session", lambda claims: None)
+
+
+@pytest.fixture
+def real_session():
+    """로그아웃한 기기인지 진짜로 확인한다."""
+
+
 @pytest.fixture
 def client(db, monkeypatch):
     user = User(email=f"{uuid4()}@example.com", display_name="테스트 보호자")
