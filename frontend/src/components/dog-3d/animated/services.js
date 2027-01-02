@@ -6,6 +6,7 @@ import { makeBed, makeLeash, makeSign, makeStethoscope, makeSuitcase, makeTree }
 
 const IN = 0.5, OUT = 0.22; // 소품이 나타나고 사라지는 시간(초)
 const LIE = 0.7; // 엎드리는 시간
+const HUSHED = new Set(["vet", "hotel"]); // 입을 다물고 있는 장면
 const FLOOR = { walk: "#cfe0b4", vet: "#d5e8e4", hotel: "#eedbc9" };
 
 /** 화면에서 본 자리를 받침 위의 자리로. right = 오른쪽, back = 강아지 뒤(받침 반지름의 배수). 처음 보는 각도(dog-stage.js의 START)에 맞췄다 */
@@ -28,6 +29,7 @@ export function createServices({ scene, getDog, floor }) {
 
   function show(name) {
     if (name === now) return;
+    if (HUSHED.has(now)) getDog().motion.holding = false; // 나갈 때 한 번만 푼다. 매번 풀면 먹는 동안 다문 입(meal.js)까지 풀린다
     now = name;
     for (const one of shown) one.left ??= 0;
     floor.tint(FLOOR[name] ?? null);
@@ -52,7 +54,7 @@ export function createServices({ scene, getDog, floor }) {
       const { motion } = getDog();
       if (now === "walk") { motion.action = "walk"; motion.left = 1; }
       lie = clamp(lie + (now === "hotel" ? dt : -dt) / LIE);
-      motion.holding = now === "hotel" || now === "vet";
+      if (HUSHED.has(now)) motion.holding = true;
       if (lie > 0) doze(P, motion, step(0, 1, lie));
       if (now === "vet") { P.turn("neck1", -6); P.turn("head", 2, 0, 7 * Math.sin(motion.time * 1.7)); P.calm *= 0.45; }
     },
