@@ -63,4 +63,4 @@ Application · 제품 구성과 요청 처리
 - 구성을 바꿨다면 [test_agent_changes.py](../../tests/test_agent_changes.py)에서 기능 단독·결합·제거 후 재연결을 대조한다. 입력 오류와 정정이 이어져도 이전 근거가 사용되지 않고, 대화를 다시 열었을 때 검증한 값과 실제 전달한 질문만 이어져야 한다.
 - 내부 판단만 바꿨다면 해당 기능의 반례와 **결과가 유지돼야 할 다른 기능의 사례**를 함께 확인한다. 예를 들어 [구매품 재사용](../../tests/test_chat_purchases.py) 기준이 달라져도 실측 인정 기준은 유지해야 한다.
 
-추가 자료(선택): [설계 이유와 대안](../../../docs/pet-agent-responsibilities.md) · [기능 추가 예시](../recommendations/specs/001-agent-responsibilities/plan.md#새-기능을-붙이는-예시) · [검증 기록](../recommendations/specs/001-agent-responsibilities/quickstart.md). 모두 일반 Markdown으로 읽을 수 있으며, 작업에 Spec Kit 설치나 명령 실행은 필요 없다.
+추가 자료(선택): [설계 이유와 대안](../../../docs/pet-agent-responsibilities.md) · [기능 추가 예시: #660 미용 견적·일정 조회](../recommendations/specs/001-agent-responsibilities/plan.md#새-기능을-붙이는-예시) · [검증 기록](../recommendations/specs/001-agent-responsibilities/quickstart.md). 모두 일반 Markdown으로 읽을 수 있으며, 작업에 Spec Kit 설치나 명령 실행은 필요 없다.

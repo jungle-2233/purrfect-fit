@@ -364,7 +364,27 @@ Runtime: run_agent_turn(open_chat, agent: Agent[D, O], prepare, decide, *, limit
 
 ### 새 기능을 붙이는 예시
 
-**가정:** 예약 가능 조건을 읽어 안내하는 업무가 채택됐다고 하자. 기존 `reservations/service.py`의 `check_booking_conditions()`를 사용한다. 실제 예약 신청, 공식 프로필과 대화상 체중의 우선순위는 이 예시에서 결정하지 않는다.
+**예시: [#660](https://github.com/jungle-2233/purrfect-fit/issues/660) 중 미용 견적과 일정 조회만 연결한다면?** 아래는 기존 예약 서비스를 에이전트에 연결하는 방법을 설명하는 예시다. 실제 예약 신청이나 공식 프로필과 대화상 체중의 우선순위는 여기서 결정하지 않는다.
+
+> “이 미용실에서 토요일 오후 2시에 콩이 미용 가능해? 5만 원까지 생각 중이야.”
+
+업체·서비스가 정해지지 않았다면 먼저 어느 곳의 어떤 미용인지 묻는다. 아래는 인증한 보호자와 반려견, 선택한 업체·서비스, 시간대가 포함된 시작 시각을 확인한 뒤 **동기 DB 조회 함수 안에서** 실행할 부분이다.
+
+```python
+from app.places.schemas import QuoteRequest
+from app.reservations.service import check_booking_conditions
+
+data = QuoteRequest(pet_id=pet_id, service_id=service_id, start_at=start_at)
+quote = check_booking_conditions(db, user_id, place_id, data, max_budget=50_000)
+```
+
+[조회 서비스](../../../reservations/service.py)의 결과에 따라 답변에 쓸 근거가 달라진다.
+
+- `quote.estimated_price`가 있으면 조회 시점의 견적과 신청 가능 여부까지만 안내한다. `create_reservation()`은 호출하지 않는다.
+- 금액이 `None`이면 일정 검사 전에 반환된 결과다. `quote.unavailable_reason`으로 체중 미등록과 수용 범위 초과를 구분하고 빈자리가 있다고 단정하지 않는다.
+- 예산 초과와 일정 중복은 모두 `409`일 수 있다. 상태 코드만으로 사유를 추측하지 않는다. [기존 예약 테스트](../../../../tests/test_reservations.py)의 `test_condition_check_uses_quote_total_without_writing()`과 `test_condition_check_keeps_weight_and_availability_reasons()`에서 반환값과 실패 사례를 확인한다.
+
+**에이전트에 연결할 경우의 역할 분담** (아래 파일은 배치 예시):
 
 ```text
 app/reservations/agent/             읽기 전용 상담을 추가할 경우의 배치 예시
@@ -375,7 +395,7 @@ app/reservations/agent/             읽기 전용 상담을 추가할 경우의 
 ```
 
 1. **기능 담당자:** `tools.py`에서 필요한 입력과 조회 실패의 의미를 정한다. `validation.py`는 실제로 조회하지 않은 업체나 견적을 거절한다. 질문 문구와 실제 조건 검사는 같은 업무에서 찾을 수 있다.
-2. **제품 담당자:** `registry.py`에서 이 기능의 `Capability`를 선택하고, 독립적인 출력이 필요하면 제품 출력 타입과 검증 연결을 함께 추가한다. `application.py`에서 허용된 입력과 질문 채택을 연결한다. `ShoppingAnswer`에 예약 필드를 넣지 않는다.
+2. **제품 담당자:** [registry.py](../../../pet_agent/registry.py)에서 이 기능의 `Capability`를 선택하고, 독립적인 출력이 필요하면 제품 출력 타입과 검증 연결을 함께 추가한다. 제품의 `prepare()`에서 허용된 입력을 전달하고 `decide()`에서 사용자에게 보낼 질문과 답변을 정한다. `ShoppingAnswer`에 예약 필드를 넣지 않는다.
 3. **상태가 필요해진 경우:** 날짜를 다음 요청까지 이어갈 때만 해당 기능에 `state.py`와 `restoration.py`의 역할을 추가하고 제품의 복원·저장 경로에 연결한다. 신청이 추가되면 승인 유효성은 담당 업무가 관리하고 직접 요청은 기존 서비스로 보낸다.
 4. **변경 대조:** 업체 조건 하나가 바뀌면 예약 판단과 그 반례만 달라진다. 제품에서 예약을 빼면 등록·입출력·상태 연결과 관련 지침을 제거한다. 쇼핑과 `Runtime`의 수정이 필요하면 의존 관계를 다시 살핀다.
 
