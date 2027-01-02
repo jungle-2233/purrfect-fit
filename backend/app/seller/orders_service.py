@@ -1,7 +1,7 @@
 import re
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -27,6 +27,7 @@ from app.seller.service import KST, build_order_status_subquery, owned_product_i
 VALID_ORDER_STATUSES = frozenset({"new", "preparing", "shipping", "delivered"})
 DELAY_TYPE = "order_delay"
 MAX_DELAY_DAYS = 90
+MAX_DELAY_NOTICES_PER_DAY = 3
 # 화면의 미리 보기(frontend delayNotice.ts)와 같은 문구여야 한다
 DELAY_REASONS = {
     "restock": "상품 입고가 미뤄져",
@@ -175,6 +176,8 @@ def _delay_key(order_id: UUID, store_id: UUID) -> str:
 
 def _delay_dates(db: Session, orders: Sequence[Order], store_id: UUID) -> dict[UUID, list[date]]:
     """주문마다 구매자에게 알린 발송 예정일을 보낸 순서대로 돌려준다."""
+    if not orders:
+        return defaultdict(list)
     keys = db.scalars(
         select(Notification.event_key).where(
             Notification.user_id.in_({order.user_id for order in orders}),
@@ -359,6 +362,19 @@ def notify_delay(
     sent = _delay_dates(db, [order], store_id)[order.id]
     if sent and sent[-1] == ship_date:
         raise HTTPException(409, "이미 같은 날짜로 알렸어요.")
+    sent_today = db.scalar(
+        select(func.count()).where(
+            Notification.user_id == order.user_id,
+            Notification.event_key.startswith(_delay_key(order.id, store_id)),
+            Notification.created_at >= datetime.combine(today, time.min, KST),
+        )
+    )
+    if sent_today >= MAX_DELAY_NOTICES_PER_DAY:
+        raise HTTPException(
+            429,
+            f"한 주문에는 하루에 {MAX_DELAY_NOTICES_PER_DAY}번까지만 알릴 수 있어요. "
+            "내일 다시 알려 주세요.",
+        )
 
     name = waiting[0].name + (f" 외 {len(waiting) - 1}건" if len(waiting) > 1 else "")
     create_notification(
