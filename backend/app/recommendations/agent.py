@@ -74,6 +74,9 @@ from app.recommendations.policies.product_suitability import (
     evaluate_shopping_turn,
 )
 from app.recommendations.policies.purchases import purchase_guidance, should_ask_reuse
+from app.recommendations.policies.recommendation_selection.peer_reviews import (
+    read_peer_review_ranking,
+)
 from app.recommendations.policies.recommendation_selection.results import (
     apply_search_result,
     budget_comparison_scope,
@@ -197,7 +200,12 @@ async def _evaluate_search(
     def evaluate_and_load() -> TurnDraft:
         with Session(engine) as db:
             result = _read_shopping_result(db, context, scope, check_deadline=check_deadline)
-            answer, visible = prepare_search_result(context, scope, result)
+            if check_deadline:
+                check_deadline()
+            peer_review_ranking = read_peer_review_ranking(db, context, scope, result.recommended)
+            answer, visible = prepare_search_result(
+                context, scope, result, peer_review_ranking=peer_review_ranking,
+            )
             attach_search_evidence(db, context, answer, visible, check_deadline=check_deadline)
             return answer
 
@@ -353,7 +361,7 @@ async def _search_one(turn: ShoppingTurn, search: ItemSearch, request: SearchReq
 
     if result := confirmed_table_result(turn, request):
         search.confirmed_from_table = True
-        answer, _ = prepare_search_result(turn.context, plan, result)
+        answer, _ = prepare_search_result(turn.context, plan, result, peer_review_ranking=None)
         waiting = apply_search_result(turn, search, plan, answer, retry=False)
         return publish_search(turn, search, plan, answer, waiting)
 

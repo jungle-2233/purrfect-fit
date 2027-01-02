@@ -32,6 +32,11 @@ from app.reservations.schemas import (
 from app.seller.models import SellerStore
 
 
+class ReservationPeriodNotFuture(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(422, "현재보다 늦은 이용 일정을 선택해 주세요.")
+
+
 def check_booking_conditions(
     db: Session, user_id: UUID, place_id: UUID, data: QuoteRequest, *, max_budget: int | None = None
 ) -> QuoteRead:
@@ -61,7 +66,7 @@ def _future_reservation_period(
     start, end = reservation_period(place, service, data, quote)
     now = datetime.now(UTC)
     if not now < start < end:
-        raise HTTPException(422, "현재보다 늦은 이용 일정을 선택해 주세요.")
+        raise ReservationPeriodNotFuture()
     return start, end, now
 
 

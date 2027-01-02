@@ -9,6 +9,7 @@ from app.pet_changes.agent.application import CHEST_QUESTION as _CHEST_QUESTION
 from app.pet_changes.agent.application import AllergyCorrection
 from app.pet_changes.schemas import ChangeKind, Measurement
 from app.recommendations.basket import WearEvidence
+from app.recommendations.policies.recommendation_selection.candidates import PeerReviewRanking
 from app.recommendations.policies.search_conditions.scope import (
     SearchScope,
     SearchState,
@@ -34,6 +35,7 @@ class TurnDraft:
     previous_chest_cm: float | None = None
     experiences: WearEvidence = field(default_factory=dict)
     evidence: dict[UUID, dict] = field(default_factory=dict)
+    peer_review_ranking: PeerReviewRanking | None = field(default=None, kw_only=True)
     asked_measurement: Measurement | None = None
     remeasurements_by_product: dict[UUID, tuple[Measurement, ...]] = field(default_factory=dict)
     initial_measurement_ids: set[UUID] = field(default_factory=set)

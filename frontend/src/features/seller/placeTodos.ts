@@ -18,7 +18,7 @@ export function placeTodos({ categories, missing }: Pick<SellerPlace, "categorie
   // 서버에 새 항목이 생겨도 사라지지 않게 나머지는 모두 가게 정보에 둔다
   const info = missing.filter((name) => !hours.includes(name) && !services.includes(name));
   return [
-    { label: "가게 정보", href: "/seller/place", detail: "주소, 연락처, 예약 받는 방식", missing: info },
+    { label: "가게 정보", href: "/seller/place", detail: "주소, 연락처, 예약 받는 방식, 사진", missing: info },
     { label: "영업시간 · 휴무", href: "/seller/hours", detail: "요일마다 여는 시간과 쉬는 시간", missing: hours },
     { label: servicesLabel(categories), href: "/seller/services", detail: "체중별 가격과 추가금", missing: services },
   ];
