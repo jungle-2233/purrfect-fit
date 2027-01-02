@@ -25,12 +25,12 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 
 `router.py`에서 요청이 갈린다. API 요청·응답 형식은 `schemas.py`에 있다.
 
-- **쇼핑 대화** — `agent.py`의 `run_shopping_turn()`이 직접 행동과 자연어 요청을 구분한다. 자연어는 `app/pet_agent/runtime/execution.py`의 `run_agent_turn()`에 `_prepare_shopping()`과 `_decide_shopping()`을 넘긴다. `app/pet_agent/shopping.py`의 `ShoppingConversation`이 `turn_state.py`의 `ShoppingTurn`과 변화 상태 `ChangeTurn`을 연결한다.
-  - `app/pet_agent/registry.py`의 `build_shopping_agent()`와 `build_change_agent()`에서 제품별 기능을 선택한다. `shopping_capabilities()`에는 쇼핑만으로 쓸 수 있는 지침과 도구를 둔다. 두 기능을 함께 쓸 때의 검색 재개 지침과 결과 전달은 제품에서 연결한다.
-  - `app/pet_changes/agent/`는 변화 해석·검증 대기·실측 질문과 현재 프로필을 맡는다. `policies/pet_changes/`는 검증 결과를 받아 쇼핑 후보와 미리보기를 갱신하고 구매 조건을 다룬다. `policies/search_conditions/`는 품목별 검색 조건을 담당한다.
+- **쇼핑 대화** — `agent.py`의 `run_shopping_turn()`이 직접 행동과 자연어 요청을 구분한다. 자연어는 `run_agent_turn()`에 `_prepare_shopping()`과 `_decide_shopping()`을 넘긴다. 기능 연결·실행·저장 순서를 바꿀 때는 [펫 에이전트 지침](../pet_agent/AGENTS.md)을 따른다.
+  - 쇼핑 도구와 정책은 `turn_state.py`의 `ShoppingTurn`으로 동작해야 한다. `shopping_capabilities()`에는 쇼핑 단독으로 쓸 수 있는 지침과 도구만 둔다. 변화 상담까지 조합하는 진입점은 `ShoppingConversation`을 사용한다.
+  - [반려견 변화 검증](../pet_changes/AGENTS.md) 후 `policies/pet_changes/`에서 쇼핑 후보와 미리보기를 갱신하고 구매 조건을 다룬다. `policies/search_conditions/`는 품목별 검색 조건을 담당한다.
   - `policies/purchases/`는 보호자 주문 조회와 같은 상품의 재추천 자격, 이전 주문 옵션의 재사용 질문을 담당한다. `OrderLookup`은 한 요청 동안 주문 사실만 재사용한다. 현재 치수 판정과 주문을 특정 반려견의 착용 경험으로 연결하지 않는다.
   - `policies/recommendation_selection/`은 후보 공개와 최종 선택 검증, `policies/shopping_table/`은 품목별 선택과 복원, `policies/stock_replacement/`는 품절 대안과 승인을 맡는다.
-  - `io/model_input/`은 쇼핑 지침·상태·도구 등록, `io/structured_response.py`는 모델 출력 형식, `io/presentation.py`는 사용자에게 보여줄 답변, `io/chat_store.py`는 쇼핑이 저장할 상태를 담당한다. 대화 접근·조회·저장은 `app/pet_agent/runtime/conversation.py`에서 관리한다.
+  - `io/model_input/`은 쇼핑 지침·상태·도구 등록, `io/structured_response.py`는 모델 출력 형식, `io/presentation.py`는 사용자에게 보여줄 답변, `io/chat_store.py`는 쇼핑이 저장할 상태를 담당한다.
 - **대화 밖 추천** — `first_screen.py`는 펫 에이전트 첫 화면, `service.py`는 홈·목록 추천과 상품 재평가의 진입점이다.
 - **공통 상품 판정** — `policies/product_suitability.py`의 `evaluate_shopping_turn()`이 검색·예산 조건을 적용한 뒤 `suitability/evaluator.py`의 `evaluate_products()`를 호출한다. 홈·목록도 같은 평가 함수를 사용한다. 화면별 결과가 다르면 반려견 정보와 조건, `SHOPPING_POLICY`와 `CATALOG_POLICY`의 차이부터 확인한다.
 
@@ -38,9 +38,9 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 
 ## 책임을 나누는 기준
 
-- **LLM**은 대화 맥락에서 대상·단위·정정·동의의 의미를 해석한다. 질문, 도구 호출, 후보 선택과 보류 여부도 결정한다. 서버는 원문을 대화 이력에 보존하되 발화나 `quote`를 문자열 규칙으로 다시 해석하거나 모델에 원문 복사를 요구하지 않는다.
+- **LLM**은 대화 맥락에서 대상·단위·정정·동의의 의미를 해석하고 질문, 도구 호출, 후보 선택과 보류 여부를 결정한다. 발화 원문과 `quote` 처리는 [펫 에이전트 지침](../pet_agent/AGENTS.md)을 따른다.
 - **대화 표현**은 질문에 먼저 답하고 결정에 필요한 근거를 전한다. 정보 누락·조건 불일치·근거 충돌은 구체적인 사실로 설명한다. “단정하기 어려워요”, “추천을 보류할게요”처럼 모델의 확신 수준이나 내부 결정을 선언하지 않는다. 실제 조회 실패와 안전 경고는 분명히 알린다.
-- **`agent.py`**는 쇼핑 입력과 결과 조합·복구를 결정한다. 실행 한도와 저장 순서는 `run_agent_turn()`이 지킨다. 직접 선택과 교체 확인처럼 이미 행동이 정해진 요청은 모델을 거치지 않는다.
+- **`agent.py`**는 쇼핑 입력과 결과 조합·복구를 결정한다. 직접 선택과 교체 확인은 `_run_direct_action()`에서 처리한다.
 - **`policies/`**는 구조화된 요청을 현재 대화와 실제 후보에 대조한다. 모델의 인자 오류를 사용자 정보 부족으로 처리하지 않는다.
 - **`io/`**는 판정 결과를 전달한다. 답변 문구에서 상품의 적합성이나 승인 여부를 추론하지 않는다.
 
@@ -72,12 +72,10 @@ LLM이 검색 범위를 정하면 서버가 판정한 추천 가능 상품을 �
 
 ## 상태를 바꿀 때 지킬 것
 
-모델에 전달하는 `profile`은 현재 유효한 값, `previous_changes`는 턴 시작 전 이력, `message`는 이번 발화다. 이력을 새 변화로 기록하거나 사용자 데이터를 모델 지침에 섞지 않는다.
-
-- **현재 판정과 이력:** 같은 변화는 적용 직후와 대화 복원 후에 같은 기준으로 판정한다. 예를 들어 재측정 여부는 `required_measurements()`의 결과인 `TurnContext.remeasure`를 따른다. 필요한 치수가 없으면 질문 여부와 관계없이 해당 의류를 확인 필요로 남긴다.
+- **프로필과 후보:** `refresh_after_change()`는 검증한 프로필 사본으로 `TurnContext`를 교체하고 이번 턴의 후보·품목별 검색 결과·상세 조회 자격을 비운다. 실측을 다시 묻는 동안에는 기존 미리보기만 다시 보낸다. 재측정 여부는 `TurnContext.remeasure`를 따른다. 필요한 치수가 없으면 질문 여부와 관계없이 해당 의류를 확인 필요로 남긴다.
 - **구매와 착용:** `RepurchasePolicy.evaluate()`는 개별 상품을, `purchase_guidance()`는 판매 후보가 없는 경우까지 포함해 품목을 판단한다. `hold_recommendation()`이 참이면 `ItemSearch.candidates`만 비우고 표의 비교 후보를 유지한다. 개인 후기는 공개 후보를 정한 뒤 `basket.py`에서 보호자·반려견·구매 옵션과 사이즈를 대조한다. 주문과 후기의 조회 실패를 빈 목록으로 해석하지 않는다.
-- **조건과 승인:** 대화에 반영한 변화와 프로필 저장을 구분한다. 알레르기 정정만으로 기존 제한을 풀지 않으며, 해제 승인 뒤에도 `independent_of_allergy`로 지정한 구매 제외는 유지한다. 권한·대상·가격·재고와 승인 유효성은 실행 시 서버가 확인한다.
-- **저장과 복원:** `io/chat_store.py`에서 자기 상태만 교체하고 다른 업무의 기록은 보존한다. `app/pet_agent/runtime/conversation.py`의 `revision` 충돌 검사를 유지해 늦게 도착한 응답이 사용자의 직접 선택을 덮거나 유효하지 않은 승인을 남기지 않게 한다. 쇼핑을 뺀 구성과 재연결은 `tests/test_agent_changes.py`로 대조한다.
+- **조건과 승인:** 알레르기 정정만으로 기존 제한을 풀지 않으며, 해제 승인 뒤에도 `independent_of_allergy`로 지정한 구매 제외는 유지한다. 권한·대상·가격·재고와 승인 유효성은 실행 시 서버가 확인한다.
+- **저장과 복원:** `io/chat_store.py`에서 자기 상태만 교체하고 다른 업무의 기록은 보존한다. `journey_metadata()`는 `table`과 `stock` 바로 아래의 미인식 필드를 원래 위치에 남긴다. 교체 제안의 `offer_revision`은 저장 성공 후 받은 버전으로 채운다.
 
 ## 문제를 고치고 검증할 때
 
